@@ -69,10 +69,11 @@ jobs:
         run: npm i --no-audit --no-fund --no-save --no-package-lock unkernel@$UK_VERSION
       - name: b.py in the guest (python3 installed with apk/apt through the host network)
         run: |
-          mkdir -p w out && cp tests/bench/b-compare/b.py tests/bench/b-compare/unkernel-run.sh w/
-          timeout 3300 node node_modules/unkernel/dist/cli.mjs --distro ${{ matrix.distro }} --mem 1024 --mount ./w:/work --timeout 3200 \
-            --input "{4}sh /work/unkernel-run.sh ${{ matrix.distro }} $SCALES $BUDGET\n" > out/unkernel-console-${{ matrix.distro }}.log 2>&1 || echo "cli exit $?"
-          cp w/${{ matrix.distro }}.txt out/unkernel-${{ matrix.distro }}.log
+          # run outside the checkout: the repo has an alpine/ folder, and the CLI reads --distro alpine as that path
+          U=$RUNNER_TEMP/uk; mkdir -p $U/w out && cp tests/bench/b-compare/b.py tests/bench/b-compare/unkernel-run.sh $U/w/
+          (cd $U && timeout 3300 node $GITHUB_WORKSPACE/node_modules/unkernel/dist/cli.mjs --distro ${{ matrix.distro }} --mem 1024 --mount ./w:/work --timeout 3200 \
+            --input "{4}sh /work/unkernel-run.sh ${{ matrix.distro }} $SCALES $BUDGET\n") > out/unkernel-console-${{ matrix.distro }}.log 2>&1 || echo "cli exit $?"
+          cp $U/w/${{ matrix.distro }}.txt out/unkernel-${{ matrix.distro }}.log
           tail -40 out/unkernel-${{ matrix.distro }}.log
           grep -q '@@T done' out/unkernel-${{ matrix.distro }}.log
       - uses: actions/upload-artifact@v4
