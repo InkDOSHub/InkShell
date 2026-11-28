@@ -60,26 +60,35 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        distro: [alpine, debian]
+        include:
+          - { distro: alpine, setup: plain }
+          - { distro: debian, setup: plain }
+          - { distro: alpine, setup: wasm } # "mixture": the guest runs InkShell's catalog WASM tools through unkernel's kwwasi (--wasi)
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 24 }
       - name: unkernel from npm (pinned version)
         run: npm i --no-audit --no-fund --no-save --no-package-lock unkernel@$UK_VERSION
+      - name: Catalog WASM tools for the guest (same list as InkShell + catalog), as plain files in w/bin
+        if: matrix.setup == 'wasm'
+        run: |
+          sh tests/bench/b-compare/inkshell-tools.sh out/ztools.tar coreutils hashtools sed onetrue-awk tar gzip grep
+          U=$RUNNER_TEMP/uk; mkdir -p $U/t $U/w/bin && tar -xf out/ztools.tar -C $U/t && cp -L $U/t/usr/local/bin/* $U/w/bin/ && chmod 755 $U/w/bin/* && ls $U/w/bin | tr '\n' ' '
       - name: b.py in the guest (python3 installed with apk/apt through the host network)
         run: |
           # run outside the checkout: the repo has an alpine/ folder, and the CLI reads --distro alpine as that path
           U=$RUNNER_TEMP/uk; mkdir -p $U/w out && cp tests/bench/b-compare/b.py tests/bench/b-compare/unkernel-run.sh $U/w/
-          (cd $U && timeout 3300 node $GITHUB_WORKSPACE/node_modules/unkernel/dist/cli.mjs --distro ${{ matrix.distro }} --mem 1024 --mount ./w:/work --timeout 3200 \
-            --input "{4}sh /work/unkernel-run.sh ${{ matrix.distro }} $SCALES $BUDGET\n") > out/unkernel-console-${{ matrix.distro }}.log 2>&1 || echo "cli exit $?"
-          cp $U/w/${{ matrix.distro }}.txt out/unkernel-${{ matrix.distro }}.log
-          tail -40 out/unkernel-${{ matrix.distro }}.log
-          grep -q '@@T done' out/unkernel-${{ matrix.distro }}.log
+          N=${{ matrix.distro }}; WASI=; BIN=; [ "${{ matrix.setup }}" = wasm ] && { N=$N-wasm; WASI=--wasi; BIN=/work/bin; }
+          (cd $U && timeout 3300 node $GITHUB_WORKSPACE/node_modules/unkernel/dist/cli.mjs --distro ${{ matrix.distro }} --mem 1024 --mount ./w:/work --timeout 3200 $WASI \
+            --input "{4}sh /work/unkernel-run.sh $N $SCALES $BUDGET $BIN\n") > out/unkernel-console-$N.log 2>&1 || echo "cli exit $?"
+          cp $U/w/$N.txt out/unkernel-$N.log
+          tail -40 out/unkernel-$N.log
+          grep -q '@@T done' out/unkernel-$N.log
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: log-unkernel-${{ matrix.distro }}
+          name: log-unkernel-${{ matrix.distro }}-${{ matrix.setup }}
           path: out/
   report:
     needs: [inkshell, unkernel]
@@ -98,7 +107,7 @@ jobs:
         run: |
           ls -R logs
           node tests/bench/b-compare/report.mjs "InkShell busybox=logs/inkshell-busybox.log" "InkShell + catalog=logs/inkshell-catalog.log" \
-            "unkernel Alpine=logs/unkernel-alpine.log" "unkernel Debian=logs/unkernel-debian.log" | tee report.md
+            "unkernel Alpine=logs/unkernel-alpine.log" "unkernel Debian=logs/unkernel-debian.log" "unkernel Alpine + WASM=logs/unkernel-alpine-wasm.log" | tee report.md
       - uses: actions/upload-artifact@v4
         with:
           name: b-compare-report
