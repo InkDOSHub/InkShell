@@ -1,0 +1,104 @@
+name: b.py compare (InkShell vs unkernel)
+# Same script (tests/bench/b-compare/b.py, sha256 cfaf5cf1...) on each engine, same runner, same Node, same job.
+#  - InkShell: committed engine.wasm (x86-64 JIT) + Alpine 3.21 x86-64, with x86 python3 (b.py needs subprocess,
+#    which the WASM python3 does not have), in 2 setups: busybox only, and with the catalog WASM text/archive tools.
+#  - unkernel: npm package (real Linux kernel in wasm + aarch64 JIT), Alpine 3.24 and Debian 13 aarch64 guests.
+# unkernel needs JSPI (Node 24+), so every job runs Node 24. Measurement only: nothing from unkernel is committed.
+on:
+  workflow_dispatch:
+    inputs:
+      scales: { description: 'b.py SCALES (L1,L2,...)', default: '0.05,0.25,1' }
+      budget: { description: 'b.py BUDGET (seconds; it stops before a level that would pass it)', default: '300' }
+      unkernel_version: { description: 'npm version of unkernel', default: '0.2.0-261127-3b71fa5' }
+  pull_request:
+    paths:
+      - '.github/workflows/b-compare.yml'
+      - 'tests/bench/b-compare/**'
+permissions:
+  contents: read
+concurrency:
+  group: b-compare-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+env:
+  SCALES: ${{ inputs.scales || '0.05,0.25,1' }}
+  BUDGET: ${{ inputs.budget || '300' }}
+  UK_VERSION: ${{ inputs.unkernel_version || '0.2.0-261127-3b71fa5' }}
+jobs:
+  inkshell:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        setup: [busybox, catalog]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: x86 python3 for Alpine 3.21 (same recipe as bench.yml)
+        run: |
+          mkdir -p out
+          timeout 300 docker run --rm -v "$PWD":/w -w /w alpine:3.21 sh -c \
+            'mkdir /x && apk add -q --root /x --initdb --allow-untrusted --no-scripts --repositories-file /etc/apk/repositories python3 &&
+             tar -C /x -cf out/zpkgs.tar usr/bin usr/lib lib etc/ssl 2>/dev/null; ls -la out'
+      - name: Catalog WASM tools (sha256 checked); not findutils (WASM find has no -exec) and not the WASM python3 (no subprocess)
+        if: matrix.setup == 'catalog'
+        run: sh tests/bench/b-compare/inkshell-tools.sh out/ztools.tar coreutils hashtools sed onetrue-awk tar gzip grep
+      - name: b.py on the InkShell engine
+        run: |
+          EXTRA=; [ "${{ matrix.setup }}" = catalog ] && EXTRA="ztools.tar=out/ztools.tar"
+          timeout 3300 node tests/bench-engine.mjs engine.wasm b.py=tests/bench/b-compare/b.py run.sh=tests/bench/b-compare/inkshell-run.sh zpkgs.tar=out/zpkgs.tar $EXTRA -- sh /root/run.sh "$SCALES" "$BUDGET" 2>&1 | tee out/inkshell-${{ matrix.setup }}.log | cut -f2 | tail -60
+          grep -q '@@T done' out/inkshell-${{ matrix.setup }}.log
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: log-inkshell-${{ matrix.setup }}
+          path: out/inkshell-${{ matrix.setup }}.log
+  unkernel:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        distro: [alpine, debian]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: unkernel from npm (pinned version)
+        run: npm i --no-audit --no-fund --no-save --no-package-lock unkernel@$UK_VERSION
+      - name: b.py in the guest (python3 installed with apk/apt through the host network)
+        run: |
+          mkdir -p w out && cp tests/bench/b-compare/b.py tests/bench/b-compare/unkernel-run.sh w/
+          timeout 3300 node node_modules/unkernel/dist/cli.mjs --distro ${{ matrix.distro }} --mem 1024 --mount ./w:/work --timeout 3200 \
+            --input "{4}sh /work/unkernel-run.sh ${{ matrix.distro }} $SCALES $BUDGET\n" > out/unkernel-console-${{ matrix.distro }}.log 2>&1 || echo "cli exit $?"
+          cp w/${{ matrix.distro }}.txt out/unkernel-${{ matrix.distro }}.log
+          tail -40 out/unkernel-${{ matrix.distro }}.log
+          grep -q '@@T done' out/unkernel-${{ matrix.distro }}.log
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: log-unkernel-${{ matrix.distro }}
+          path: out/
+  report:
+    needs: [inkshell, unkernel]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: actions/download-artifact@v4
+        with:
+          path: logs
+          pattern: 'log-*'
+          merge-multiple: true
+      - name: Table in the job summary
+        run: |
+          ls -R logs
+          node tests/bench/b-compare/report.mjs "InkShell busybox=logs/inkshell-busybox.log" "InkShell + catalog=logs/inkshell-catalog.log" \
+            "unkernel Alpine=logs/unkernel-alpine.log" "unkernel Debian=logs/unkernel-debian.log" | tee report.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: b-compare-report
+          path: report.md
