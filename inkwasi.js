@@ -102,6 +102,46 @@ class Program {
   }
 }
 
+/** A compiled program: its Module, the key/slot wasi.js uses and, for a JS program, its bytes. */
+async function compileEntry(bytes, key) {
+  const module = await WebAssembly.compile(bytes);
+  const k = KNOWN[fastKey(bytes)];
+  // a JS program (inkvideo: only a custom section naming it) runs as JS in the Worker: it needs its bytes
+  return { module, key, slot: k || cwdSlot(bytes), js: jsProgram(bytes) ? bytes : null };
+}
+
+/* Item M11d: a stub that apk installs for a big catalog file this page's site also serves (catalog/mirror.txt):
+   the 8-byte wasm header and one custom section "inksoc.mirror" whose text is "SHA256 SIZE NAME". The real module
+   comes from opts.fetchModule(sha256) (the page fetches it from its own site, outside the guest channels), is checked
+   against the sha256 and size, compiled once and kept by sha256 (every stub of that file shares it). */
+const STUB = 'inksoc.mirror';
+function stubOf(b) {
+  if (b.length < 12 || b.length > 4096 || b[8] !== 0) return null;
+  let i = 9, n = 0, sh = 0;
+  for (;;) { const x = b[i++]; n |= (x & 127) << sh; sh += 7; if (!(x & 128)) break; if (sh > 21) return null; }
+  const end = i + n, nl = b[i++];
+  if (end > b.length || nl !== STUB.length || new TextDecoder().decode(b.subarray(i, i + nl)) !== STUB) return null;
+  const m = /^([0-9a-f]{64}) (\d+) ?(\S*)/.exec(new TextDecoder().decode(b.subarray(i + nl, end)));
+  return m ? { sha: m[1], size: +m[2], name: m[3] || '?' } : null;
+}
+const hex = (buf) => Array.from(new Uint8Array(buf), (x) => x.toString(16).padStart(2, '0')).join('');
+async function fromMirror(srv, stub, remember) {
+  const key = 'sha:' + stub.sha, have = srv.mods.get(key);
+  if (have) return have;
+  if (!srv.mirrorGets.has(key)) srv.mirrorGets.set(key, (async () => {
+    const again = `run: apk del ${stub.name} && apk add --no-mirror ${stub.name}`;
+    const bytes = srv.opts.fetchModule ? await srv.opts.fetchModule(stub.sha).catch((err) => { throw new Error(`${stub.name}: this page's mirror failed (${err && err.message || err}); ${again}`); }) : null;
+    if (!bytes) throw new Error(`${stub.name}: installed from this page's mirror, which does not have it now (sha256 ${stub.sha.slice(0, 12)}); ${again}`);
+    const got = hex(await crypto.subtle.digest('SHA-256', bytes));
+    if (bytes.length !== stub.size || got !== stub.sha) throw new Error(`${stub.name}: checksum mismatch from this page's mirror (${got}); ${again}`);
+    srv.stats.mirror++;
+    const e = await compileEntry(bytes, 'uk:' + key);
+    remember(key, e);
+    return e;
+  })().finally(() => srv.mirrorGets.delete(key)));
+  return srv.mirrorGets.get(key);
+}
+
 let nodeWorker = null; // node:worker_threads' Worker, loaded once
 
 /** A program Worker (inkwasi-worker.js) whose messages go to the program it runs now (w.prog). */
@@ -176,14 +216,15 @@ function listenServiceWorker(srv) {
  * Serves InkShell's WebAssembly programs for the guest of `vsock` (an unkernel kernel's vm.vsock).
  * opts: port (1031), workerUrl (inkwasi-worker.js), sid (pages without cross-origin isolation: the
  * service worker session, see sw.js), wasiWorkerUrl, modules (compiled modules kept, 8), log(msg), prof (log each
- * program's phases in ms and its number of calls).
+ * program's phases in ms and its number of calls), fetchModule(sha256) -> Uint8Array | null (item M11d: the module
+ * behind an apk stub, from the page's own site).
  */
 export function serveInkWasi(vsock, opts = {}) {
   const port = opts.port || INKWASI_PORT;
   const workerUrl = opts.workerUrl || new URL('./inkwasi-worker.js', import.meta.url);
   const shared = isNode || (typeof crossOriginIsolated !== 'undefined' && crossOriginIsolated);
-  const srv = { opts, log: opts.log, byPid: new Map(), programs: new Set(), mods: new Map(), sending: new Map(), idle: [], workerUrl, closed: false,
-    stats: { programs: 0, children: 0, received: 0, cached: 0, running: 0 } };
+  const srv = { opts, log: opts.log, byPid: new Map(), programs: new Set(), mods: new Map(), sending: new Map(), mirrorGets: new Map(), idle: [], workerUrl, closed: false,
+    stats: { programs: 0, children: 0, received: 0, cached: 0, running: 0, mirror: 0 } };
   const bc = !shared && opts.sid ? listenServiceWorker(srv) : null;
   const keep = opts.modules || 8;
   const remember = (id, e) => { srv.mods.delete(id); srv.mods.set(id, e); while (srv.mods.size > keep) srv.mods.delete(srv.mods.keys().next().value); srv.stats.cached = srv.mods.size; };
@@ -229,10 +270,8 @@ export function serveInkWasi(vsock, opts = {}) {
       if (ok) {
         srv.stats.received++;
         try {
-          const module = await WebAssembly.compile(bytes);
-          const k = KNOWN[fastKey(bytes)];
-          // a JS program (inkvideo: only a custom section naming it) runs as JS in the Worker: it needs its bytes
-          e = { module, key: 'uk:' + id, slot: k || cwdSlot(bytes), js: jsProgram(bytes) ? bytes : null };
+          const stub = stubOf(bytes);
+          e = stub ? await fromMirror(srv, stub, remember) : await compileEntry(bytes, 'uk:' + id);
           remember(id, e);
         } catch (err) { e = { error: String(err && err.message || err) }; }
       }
