@@ -1,0 +1,248 @@
+/* inkwasi (item M3, InkShell, MIT): the guest half of InkShell's WebAssembly bridge on the unkernel kernel.
+ *
+ * binfmt_misc hands every "\0asm\1\0\0\0" file to this program (registered with flag P by
+ * /usr/local/sbin/inksoc-uk-setup, in place of unkernel's kwwasi). It connects to the host over vsock
+ * (CID 2, port 1031), sends argv, environment, its buffer and the module file's identity, sends the
+ * module when the host asks for it, and then serves "remote Linux calls": the host (inkwasi.js, which
+ * runs the program with InkShell's wasi.js) sends one call at a time with x86-64 numbers and argument
+ * layouts (what wasi.js speaks), this process makes it as an aarch64 Linux call of its own and answers
+ * with the result and the first OUTLEN bytes of its buffer. So the program's files, pipes, terminal,
+ * sockets and children are this process's, in the guest: a child is a fork of this process that
+ * connects again (CHILD frame) and is driven the same way (dup2, chdir, execve), as on InkShell's own kernel.
+ *
+ * Frames (little endian), both ways [u32 payload length][u32 type][payload]:
+ *   guest -> host: 1 HELLO  u32 pid, u32 size, u64 base, u64 dev, ino, file size, mtime ns, ctime ns,
+ *                          then "path\0argv0\0argv1...\0\0ENV=1\0..." (wasi.js parseInfo)
+ *                  2 CHILD  u32 pid, u32 parent pid (a fork of a served process, before any call)
+ *                  3 DATA   module bytes (when asked), 4 END (no payload)
+ *                  5 REPLY  i64 r, then OUTLEN bytes of the buffer
+ *   host -> guest: 16 NEED  u32 (1 = send the module, 0 = the host has it)
+ *                  17 CALL  u32 nr (x86-64), u32 outlen, u32 datalen, u32 0, i64 a[6], data (copied to the buffer first)
+ * nr 231 (exit_group) ends this process; nr 59 (execve) answers only when it fails (the vsock socket is
+ * close-on-exec: the host reads the close as success); nr 57 (fork) answers the child's pid.
+ * Built freestanding (no libc): tools/inkwasi/build.sh. */
+typedef unsigned long u64;
+typedef long i64;
+typedef unsigned int u32;
+typedef int i32;
+typedef unsigned short u16;
+typedef unsigned char u8;
+
+#define PORT 1031
+#define BUFSZ (2u << 20)  /* the buffer the host writes data to / reads results from */
+#define SIZE (1u << 20)   /* what the host is told (wasi.js chunk size); the rest is slack for path + stat */
+
+static i64 sc(i64 n, i64 a, i64 b, i64 c, i64 d, i64 e, i64 f)
+{
+  register i64 x8 __asm__("x8") = n;
+  register i64 x0 __asm__("x0") = a;
+  register i64 x1 __asm__("x1") = b;
+  register i64 x2 __asm__("x2") = c;
+  register i64 x3 __asm__("x3") = d;
+  register i64 x4 __asm__("x4") = e;
+  register i64 x5 __asm__("x5") = f;
+  __asm__ volatile("svc 0" : "+r"(x0) : "r"(x8), "r"(x1), "r"(x2), "r"(x3), "r"(x4), "r"(x5) : "memory");
+  return x0;
+}
+#define S0(n) sc(n, 0, 0, 0, 0, 0, 0)
+#define S1(n, a) sc(n, (i64)(a), 0, 0, 0, 0, 0)
+#define S2(n, a, b) sc(n, (i64)(a), (i64)(b), 0, 0, 0, 0)
+#define S3(n, a, b, c) sc(n, (i64)(a), (i64)(b), (i64)(c), 0, 0, 0)
+#define S4(n, a, b, c, d) sc(n, (i64)(a), (i64)(b), (i64)(c), (i64)(d), 0, 0)
+#define S5(n, a, b, c, d, e) sc(n, (i64)(a), (i64)(b), (i64)(c), (i64)(d), (i64)(e), 0)
+
+enum { A_GETCWD = 17, A_DUP3 = 24, A_FCNTL = 25, A_IOCTL = 29, A_MKDIRAT = 34, A_UNLINKAT = 35, A_SYMLINKAT = 36,
+  A_LINKAT = 37, A_FTRUNCATE = 46, A_CHDIR = 49, A_OPENAT = 56, A_CLOSE = 57, A_PIPE2 = 59, A_GETDENTS64 = 61,
+  A_LSEEK = 62, A_READ = 63, A_WRITE = 64, A_PREAD = 67, A_PWRITE = 68, A_PPOLL = 73, A_READLINKAT = 78,
+  A_FSTATAT = 79, A_FSTAT = 80, A_EXIT = 93, A_EXIT_GROUP = 94, A_NANOSLEEP = 101, A_KILL = 129, A_GETPID = 172,
+  A_GETPPID = 173, A_SOCKET = 198, A_CONNECT = 203, A_SENDTO = 206, A_CLONE = 220, A_EXECVE = 221, A_MMAP = 222,
+  A_WAIT4 = 260, A_RENAMEAT2 = 276 };
+
+static void *mcpy(void *d, const void *s, u64 n) { u8 *a = d; const u8 *b = s; while (n--) *a++ = *b++; return d; }
+static u64 slen(const char *s) { u64 n = 0; while (s[n]) n++; return n; }
+static void say(const char *m) { S3(A_WRITE, 2, m, slen(m)); }
+static __attribute__((noreturn)) void die(int code) { for (;;) S1(A_EXIT_GROUP, code); }
+
+static int ch = -1;
+static u8 *buf;
+
+static int put(const void *p, u64 n)
+{
+  const u8 *b = p;
+  while (n) { i64 w = S3(A_WRITE, ch, b, n); if (w == -4) continue; if (w <= 0) return -1; b += w; n -= (u64)w; }
+  return 0;
+}
+static int get(void *p, u64 n)
+{
+  u8 *b = p;
+  while (n) { i64 r = S3(A_READ, ch, b, n); if (r == -4) continue; if (r <= 0) return -1; b += r; n -= (u64)r; }
+  return 0;
+}
+static int frame(u32 type, const void *p, u32 n, const void *q, u32 m)
+{
+  u32 h[2] = { n + m, type };
+  return put(h, 8) || put(p, n) || (m && put(q, m)) ? -1 : 0;
+}
+
+static int connect_host(void)
+{
+  i64 s = S3(A_SOCKET, 40 /* AF_VSOCK */, 1 | 0x80000 /* SOCK_STREAM | SOCK_CLOEXEC */, 0);
+  if (s < 0) return -1;
+  struct { u16 family, r1; u32 port, cid; u8 flags, zero[3]; } a = { 40, 0, PORT, 2, 0, { 0, 0, 0 } };
+  if (S3(A_CONNECT, s, &a, sizeof a) < 0) { S1(A_CLOSE, s); return -1; }
+  ch = (int)s;
+  return 0;
+}
+
+/* x86-64 open flags <-> aarch64 (O_DIRECTORY, O_NOFOLLOW, O_DIRECT, O_LARGEFILE differ; the rest is the same) */
+static i64 oflags_in(i64 f)
+{
+  i64 o = f & ~(i64)(0x10000 | 0x20000 | 0x4000 | 0x8000);
+  if (f & 0x10000) o |= 0x4000;
+  if (f & 0x20000) o |= 0x8000;
+  if (f & 0x4000) o |= 0x10000;
+  if (f & 0x8000) o |= 0x20000;
+  return o;
+}
+static i64 oflags_out(i64 f)
+{
+  if (f < 0) return f;
+  i64 o = f & ~(i64)(0x4000 | 0x8000 | 0x10000 | 0x20000);
+  if (f & 0x4000) o |= 0x10000;
+  if (f & 0x8000) o |= 0x20000;
+  if (f & 0x10000) o |= 0x4000;
+  if (f & 0x20000) o |= 0x8000;
+  return o;
+}
+/* aarch64 struct stat (128 bytes) -> x86-64 struct stat (144 bytes), in place; times are at the same offsets */
+static void stat_out(u8 *p)
+{
+  u32 mode, nlink, uid, gid; u64 rdev; i32 blksize;
+  mcpy(&mode, p + 16, 4); mcpy(&nlink, p + 20, 4); mcpy(&uid, p + 24, 4); mcpy(&gid, p + 28, 4);
+  mcpy(&rdev, p + 32, 8); mcpy(&blksize, p + 56, 4);
+  u64 nl = nlink, z = 0; i64 bs = blksize;
+  mcpy(p + 16, &nl, 8); mcpy(p + 24, &mode, 4); mcpy(p + 28, &uid, 4); mcpy(p + 32, &gid, 4); mcpy(p + 36, &z, 4);
+  mcpy(p + 40, &rdev, 8); mcpy(p + 56, &bs, 8);
+  mcpy(p + 128, &z, 8); mcpy(p + 136, &z, 8);
+}
+
+/* one call, x86-64 number and layout */
+static i64 call(u32 nr, i64 *a)
+{
+  i64 r;
+  switch (nr) {
+  case 0: return S3(A_READ, a[0], a[1], a[2]);
+  case 1: return S3(A_WRITE, a[0], a[1], a[2]);
+  case 3: return S1(A_CLOSE, a[0]);
+  case 5: r = S2(A_FSTAT, a[0], a[1]); if (r == 0) stat_out((u8 *)a[1]); return r;
+  case 7: { /* poll(fds, n, ms) */
+    struct { i64 s, ns; } ts = { a[2] / 1000, (a[2] % 1000) * 1000000 };
+    return sc(A_PPOLL, a[0], a[1], a[2] < 0 ? 0 : (i64)&ts, 0, 8, 0);
+  }
+  case 8: return S3(A_LSEEK, a[0], a[1], a[2]);
+  case 16: return S3(A_IOCTL, a[0], a[1], a[2]);
+  case 17: return S4(A_PREAD, a[0], a[1], a[2], a[3]);
+  case 18: return S4(A_PWRITE, a[0], a[1], a[2], a[3]);
+  case 33: if (a[0] == a[1]) { r = S2(A_FCNTL, a[0], 1); return r < 0 ? r : a[1]; } return S3(A_DUP3, a[0], a[1], 0);
+  case 35: return S2(A_NANOSLEEP, a[0], a[1]);
+  case 41: return S3(A_SOCKET, a[0], a[1], a[2]);
+  case 42: return S3(A_CONNECT, a[0], a[1], a[2]);
+  case 44: return sc(A_SENDTO, a[0], a[1], a[2], a[3], a[4], a[5]);
+  case 59: return S3(A_EXECVE, a[0], a[1], a[2]);
+  case 61: return S4(A_WAIT4, a[0], a[1], a[2], a[3]);
+  case 62: return S2(A_KILL, a[0], a[1]);
+  case 72: /* fcntl: F_GETFL's answer and F_SETFL's argument carry open flags */
+    if (a[1] == 3) return oflags_out(S2(A_FCNTL, a[0], 3));
+    if (a[1] == 4) return S3(A_FCNTL, a[0], 4, oflags_in(a[2]));
+    return S3(A_FCNTL, a[0], a[1], a[2]);
+  case 77: return S2(A_FTRUNCATE, a[0], a[1]);
+  case 79: return S2(A_GETCWD, a[0], a[1]);
+  case 80: return S1(A_CHDIR, a[0]);
+  case 217: return S3(A_GETDENTS64, a[0], a[1], a[2]);
+  case 257: return S4(A_OPENAT, a[0], a[1], oflags_in(a[2]), a[3]);
+  case 258: return S3(A_MKDIRAT, a[0], a[1], a[2]);
+  case 262: r = S4(A_FSTATAT, a[0], a[1], a[2], a[3]); if (r == 0) stat_out((u8 *)a[2]); return r;
+  case 263: return S3(A_UNLINKAT, a[0], a[1], a[2]);
+  case 264: return S5(A_RENAMEAT2, a[0], a[1], a[2], a[3], 0);
+  case 265: return S5(A_LINKAT, a[0], a[1], a[2], a[3], a[4]);
+  case 266: return S3(A_SYMLINKAT, a[0], a[1], a[2]);
+  case 267: return S4(A_READLINKAT, a[0], a[1], a[2], a[3]);
+  case 293: return S2(A_PIPE2, a[0], a[1]);
+  default: return -38; /* ENOSYS */
+  }
+}
+
+static __attribute__((noreturn)) void serve(void)
+{
+  for (;;) {
+    u32 h[2]; struct { u32 nr, outlen, datalen, pad; i64 a[6]; } c;
+    if (get(h, 8) || h[1] != 17 || h[0] < sizeof c || get(&c, sizeof c)) die(126);
+    if (c.datalen != h[0] - sizeof c || c.datalen > BUFSZ || c.outlen > BUFSZ) die(126);
+    if (get(buf, c.datalen)) die(126);
+    i64 r;
+    if (c.nr == 231) die((int)c.a[0]);
+    if (c.nr == 57) { /* fork: the child connects again and is served on its own connection */
+      r = sc(A_CLONE, 17 /* SIGCHLD */, 0, 0, 0, 0, 0);
+      if (r == 0) {
+        S1(A_CLOSE, ch); ch = -1;
+        if (connect_host()) die(126);
+        u32 k[2] = { (u32)S0(A_GETPID), (u32)S0(A_GETPPID) };
+        if (frame(2, k, 8, 0, 0)) die(126);
+        continue;
+      }
+    } else r = call(c.nr, c.a);
+    if (frame(5, &r, 8, buf, c.outlen)) die(126);
+  }
+}
+
+__attribute__((used)) void cmain(i64 *sp)
+{
+  int argc = (int)sp[0];
+  char **argv = (char **)(sp + 1), **envp = argv + argc + 1;
+  /* flag P: [this, file, the caller's argv[0], argv[1]...] */
+  if (argc < 3) { say("inkwasi: run by binfmt_misc (flag P) only\n"); die(126); }
+  const char *file = argv[1], *a0 = argv[2];
+  int slash = 0; for (const char *p = a0; *p; p++) if (*p == '/') slash = 1;
+  if (!slash) a0 = file; /* found through $PATH: the path exec ran (a link's own name), as kwwasi does */
+  i64 fd = S4(A_OPENAT, -100, file, 0x80000, 0);
+  if (fd < 0) { say("inkwasi: cannot open the program file\n"); die(126); }
+  i64 m = sc(A_MMAP, 0, BUFSZ + 4096, 3, 0x22, -1, 0);
+  if (m < 0 && m > -4096) die(126);
+  buf = (u8 *)m;
+  u8 st[144];
+  if (S2(A_FSTAT, fd, st) < 0) die(126);
+  if (connect_host()) { say("inkwasi: no WebAssembly host on vsock port 1031 (start the page's or test's serveInkWasi)\n"); die(126); }
+  /* HELLO: header, then the info strings, built in the buffer */
+  struct { u32 pid, size; u64 base, dev, ino, fsize, mt, ct; } hi;
+  u64 t;
+  hi.pid = (u32)S0(A_GETPID); hi.size = SIZE; hi.base = (u64)buf;
+  mcpy(&hi.dev, st, 8); mcpy(&hi.ino, st + 8, 8); mcpy(&hi.fsize, st + 48, 8);
+  mcpy(&t, st + 88, 8); hi.mt = t * 1000000000u; mcpy(&t, st + 96, 8); hi.mt += t;
+  mcpy(&t, st + 104, 8); hi.ct = t * 1000000000u; mcpy(&t, st + 112, 8); hi.ct += t;
+  u64 n = 0;
+#define ADD(s) do { u64 l_ = slen(s) + 1; if (n + l_ + 1 > BUFSZ) { say("inkwasi: arguments too long\n"); die(126); } mcpy(buf + n, s, l_); n += l_; } while (0)
+  ADD(file); ADD(a0);
+  for (int i = 3; i < argc; i++) ADD(argv[i]);
+  buf[n++] = 0;
+  for (char **e = envp; *e; e++) ADD(*e);
+  if (frame(1, &hi, sizeof hi, buf, (u32)n)) die(126);
+  u32 h[2], need;
+  if (get(h, 8) || h[1] != 16 || h[0] != 4 || get(&need, 4)) die(126);
+  if (need) {
+    for (;;) {
+      i64 r = S3(A_READ, fd, buf, 256 << 10);
+      if (r == -4) continue;
+      if (r < 0) die(126);
+      if (r == 0) break;
+      if (frame(3, buf, (u32)r, 0, 0)) die(126);
+    }
+    if (frame(4, 0, 0, 0, 0)) die(126);
+  }
+  S1(A_CLOSE, fd);
+  serve();
+}
+
+__attribute__((naked, noreturn)) void _start(void)
+{
+  __asm__ volatile("mov x0, sp\n\tbl cmain\n\tmov x0, #126\n\tmov x8, #94\n\tsvc 0");
+}

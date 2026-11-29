@@ -1,0 +1,37 @@
+name: M3 catalog on unkernel
+# InkShell's WebAssembly catalog (apk add python3, grep, sed, jq, make, clang, git, vim, less) in an unkernel
+# Alpine guest from Node 24, through InkShell's own bridge (inkwasi.js + guest inkwasi + wasi.js), not kwwasi.
+on:
+  push:
+    paths: ['inkwasi.js', 'inkwasi-worker.js', 'wasi.js', 'tools/inkwasi/**', 'overlay/usr/local/sbin/inksoc-uk-setup', 'overlay/usr/local/bin/apk',
+      'tests/m3-catalog.mjs', 'tests/m3-prep.sh', '.github/workflows/m3-catalog.yml']
+  workflow_dispatch:
+env:
+  UK_VERSION: 0.2.0-261127-3b71fa5
+jobs:
+  m3:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: unkernel from npm (pinned version)
+        run: npm i --no-audit --no-fund --no-save --no-package-lock unkernel@$UK_VERSION
+      - name: syntax
+        run: node --check inkwasi.js && node --check inkwasi-worker.js && node --check tests/m3-catalog.mjs && sh -n overlay/usr/local/sbin/inksoc-uk-setup && sh -n overlay/usr/local/bin/apk
+      - name: guest inkwasi rebuilds to the committed file
+        run: |
+          sh tools/inkwasi/build.sh $RUNNER_TEMP/inkwasi && file $RUNNER_TEMP/inkwasi
+          cmp $RUNNER_TEMP/inkwasi overlay/usr/lib/inksoc/inkwasi && echo "same bytes" || echo "::warning::tools/inkwasi/build.sh gives other bytes here (clang $(clang --version | head -1)); the test uses the committed file"
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/m3/cat
+          key: m3-cat-${{ hashFiles('overlay/etc/inksoc/wasm-catalog') }}
+      - name: catalog files (sha256 checked) + overlay into the mount folder
+        run: timeout 300 sh tests/m3-prep.sh $RUNNER_TEMP/m3 python3 py3-pip jq grep sed make git vim less clang
+      - name: catalog in the guest
+        # run outside the checkout: the repo has an alpine/ folder
+        run: |
+          F=; node --v8-options | grep -q -- '--experimental-wasm-exnref' && F=--experimental-wasm-exnref
+          cd $RUNNER_TEMP && timeout 900 node $F $GITHUB_WORKSPACE/tests/m3-catalog.mjs $RUNNER_TEMP/m3

@@ -1,0 +1,25 @@
+#!/bin/sh
+# unkernel guest (item M3): InkShell's WebAssembly catalog on the new kernel.
+# usage: inksoc-uk-setup [DIR]   (as root; DIR = a copy of InkShell's overlay/, e.g. a mount from the page or a test)
+# 1. with DIR: installs the pieces of the overlay the catalog needs (apk wrapper + catalog, python helpers,
+#    clang driver, pip, profile, this script and the guest half of the bridge, /usr/lib/inksoc/inkwasi);
+# 2. binfmt_misc: WebAssembly files run through inkwasi (InkShell's host, inkwasi.js, vsock port 1031)
+#    instead of unkernel's kwwasi (its entry "wasi" is turned off: one interpreter per magic).
+set -e
+# (one write per line written to register: printf %s, no newline after)
+D=${1%/}
+if [ -n "$D" ]; then
+  mkdir -p /etc/inksoc /etc/profile.d /usr/local/bin /usr/local/sbin /usr/local/libexec /usr/lib/inksoc
+  cp -a "$D/etc/inksoc/." /etc/inksoc/
+  cp "$D/etc/profile.d/inksoc.sh" /etc/profile.d/inksoc.sh
+  for f in apk pip pip3 openssl; do cp "$D/usr/local/bin/$f" /usr/local/bin/; done
+  cp "$D/usr/local/libexec/clang-driver" "$D/usr/local/libexec/inksoc-tls" /usr/local/libexec/
+  cp "$D/usr/local/sbin/inksoc-uk-setup" /usr/local/sbin/
+  cp "$D/usr/lib/inksoc/inkwasi" /usr/lib/inksoc/inkwasi
+  chmod 755 /usr/local/bin/apk /usr/local/bin/pip /usr/local/bin/pip3 /usr/local/bin/openssl /usr/local/libexec/clang-driver /usr/local/libexec/inksoc-tls /usr/local/sbin/inksoc-uk-setup /usr/lib/inksoc/inkwasi
+fi
+b=/proc/sys/fs/binfmt_misc
+[ -e $b/register ] || mount -t binfmt_misc binfmt_misc $b
+[ -e $b/wasi ] && echo -1 > $b/wasi
+[ -e $b/inkwasi ] || printf '%s' ':inkwasi:M::\x00asm\x01\x00\x00\x00::/usr/lib/inksoc/inkwasi:P' > $b/register
+echo "inksoc-uk-setup: WebAssembly programs run through inkwasi"
