@@ -154,3 +154,21 @@ jobs:
       - name: Page test without a service worker (sha256sum WASM on a 64 MB /mnt file)
         timeout-minutes: 8
         run: timeout 300 node tests/page-wasi-nosw.mjs tests/hashsum.wasm
+  page-unkernel:
+    # item M2: index.html?engine=unkernel boots Alpine (aarch64) on unkernel in the page's xterm; Chromium >= 137 has JSPI
+    runs-on: ubuntu-24.04 # Playwright 1.55 has no browsers for ubuntu-latest (26.04)
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: vendor/unkernel matches the pinned npm package and release image
+        timeout-minutes: 3
+        run: timeout 150 sh tools/vendor-unkernel.sh --check
+      - name: Playwright (Chromium with JSPI)
+        run: |
+          npm i -s --no-save --no-package-lock playwright@1.55.0 && npx playwright install --with-deps chromium
+      - name: Page test on unkernel (load -> prompt, uname -m)
+        timeout-minutes: 6
+        run: timeout 300 node tests/page-unkernel.mjs
