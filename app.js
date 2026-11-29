@@ -19,6 +19,8 @@ const term = new Terminal({
   theme: { background: '#0b0b0d' },
 });
 term.open($('term'));
+// URLs printed in the terminal open in a new tab (tap works on iPad Safari)
+try { term.loadAddon(new WebLinksAddon.WebLinksAddon((ev, uri) => { window.open(uri, '_blank', 'noopener,noreferrer'); })); } catch (e) { console.warn('web-links addon', e); }
 
 // size the terminal to its box (no fit add-on: measure one character)
 function fit() {
