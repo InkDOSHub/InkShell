@@ -1,6 +1,18 @@
 /* Alpine Linux terminal page: xterm.js in front, the engine (worker.js) behind. */
 'use strict';
 const $ = (id) => document.getElementById(id);
+// item M6: the default engine is unkernel (a real Linux kernel in WebAssembly, unkernel.js; same messages as
+// worker.js) where the browser has WebAssembly JSPI and memory64; elsewhere, with ?engine=x86 (alias ?engine=inksoc),
+// and when unkernel fails or does not boot in time, the old engine InkSoC (x86-64) opens by itself.
+// UK_DEFAULT = false keeps unkernel only behind ?engine=unkernel: the owner's gates (ROADMAP M6, tests/m6-gates.mjs)
+// failed on browser memory (peak RSS 756 MB Chromium / 1968 MB WebKit > 700 MB), so InkSoC stays the default for now.
+const UK_DEFAULT = false;
+const ENGINE = new URLSearchParams(location.search).get('engine');
+const JSPI = typeof WebAssembly === 'object' && typeof WebAssembly.Suspending === 'function' && typeof WebAssembly.promising === 'function';
+// memory64: a module with one 64-bit memory (limits flag 4) validates
+const MEM64 = (() => { try { return WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 5, 3, 1, 4, 1])); } catch (e) { return false; } })();
+let UK = ENGINE === 'unkernel' || (UK_DEFAULT && ENGINE !== 'x86' && ENGINE !== 'inksoc' && JSPI && MEM64);
+const UK_AUTO = UK && ENGINE !== 'unkernel'; // chosen by the page: falls back to InkSoC by itself
 const term = new Terminal({
   convertEol: true, cursorBlink: true, fontSize: 14, scrollback: 5000,
   fontFamily: 'ui-monospace, Menlo, "SF Mono", Consolas, monospace',
@@ -53,7 +65,7 @@ $('calib').onclick = async () => {
   $('calib').disabled = true;
   await stop(true);
   limits.set(Object.assign(limits.get(), { calib: { mb: 0, running: true } }));
-  const c = new Worker('worker.js?v=100');
+  const c = new Worker('worker.js?v=101');
   c.onmessage = (ev) => {
     const d = ev.data; if (d.type !== 'calib') return;
     const s = limits.get();
@@ -78,12 +90,12 @@ showData();
 $('erase').onclick = () => {
   if (!confirm('Erase your Linux user, files and installed programs, and start again from a clean Alpine?')) return;
   stop(false).then(() => {
-    const r = new Worker('worker.js?v=100');
+    const r = new Worker('worker.js?v=101');
     r.onmessage = () => { r.terminate(); pref.set('alpine-user', ''); showData(); };
     r.postMessage({ type: 'reset' });
   });
 };
-if (/[?&]engine=unkernel(&|$)/.test(location.search)) fetch('vendor/unkernel/VERSION').then((r) => r.text()).then((v) => { $('engine-text').textContent = 'Engine: unkernel ' + v.trim() + ' (a real Linux kernel in WebAssembly, GPL-2.0, github.com/pithings/unkernel; Alpine aarch64). Test engine: the store, folders and WebAssembly programs are on the default engine for now.'; }).catch(() => {});
+if (UK) fetch('vendor/unkernel/VERSION').then((r) => r.text()).then((v) => { $('engine-text').textContent = 'Engine: unkernel ' + v.trim() + ' (a real Linux kernel in WebAssembly, GPL-2.0, github.com/pithings/unkernel; Alpine aarch64). The old engine, InkSoC (x86-64), stays as the reserve: add ?engine=x86 to the address.'; }).catch(() => {});
 else fetch('engine-version.txt?x=' + Date.now()).then((r) => r.text()).then((v) => { $('engine-text').textContent = 'Engine: InkSoC ' + v.trim() + ' (the Windows engine version, plus the Linux part)'; }).catch(() => {});
 $('start').onclick = () => { $('panel').hidden = true; fit(); term.reset(); start(); term.focus(); };
 // Settings page: opened from the ☰ menu; the red X goes back to the terminal (and starts Linux if it is not running)
@@ -149,9 +161,6 @@ function wasiStart(m) {
 let ctrl = false;
 const send = (t) => { if (w) w.postMessage({ type: 'key', data: t }); };
 
-// item M2: ?engine=unkernel runs unkernel (a real Linux kernel in WebAssembly, unkernel.js) behind the same
-// messages as worker.js; the default engine stays InkSoC until the migration (M3-M6) is done
-const UK = new URLSearchParams(location.search).get('engine') === 'unkernel';
 function ukEngine() {
   let eng = null, dead = false;
   const q = [];
@@ -161,18 +170,18 @@ function ukEngine() {
     terminate() { dead = true; if (eng) eng.stop(); },
   };
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
-  import('./unkernel.js?v=2').then((mod) => {
+  import('./unkernel.js?v=3').then((mod) => {
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);
     if (dead) eng.stop();
-  }, (e) => emit({ type: 'done', error: 'unkernel did not load: ' + e.message }));
+  }, (e) => emit({ type: 'done', boot: true, error: 'unkernel did not load: ' + e.message }));
   return fake;
 }
 function start() {
   if (starting || w) return;
   starting = true;
   term.write(UK ? '\x1b[2mStarting Alpine Linux on unkernel (a Linux kernel in WebAssembly, aarch64)…\x1b[0m\r\n' : '\x1b[2mStarting Alpine Linux on InkSoC…\x1b[0m\r\n');
-  w = UK ? ukEngine() : new Worker('worker.js?v=100');
+  w = UK ? ukEngine() : new Worker('worker.js?v=101');
   starting = false;
   w.onmessage = (ev) => {
     const m = ev.data;
@@ -188,6 +197,12 @@ function start() {
     else if (m.type === 'info') { pref.set('alpine-user', m.user || ''); }
     else if (m.type === 'wasi-start') wasiStart(m);
     else if (m.type === 'wasi-end') { const pp = WPROF && wprofPage.get(m.pid); if (pp) { pp.push(['wend-msg', wnow()]); (window.__wprofEng ||= {})[m.pid] = m.prof; } wasiEnd(m.pid); if (pp) { pp.push(['terminated', wnow()]); wprofPage.delete(m.pid); } }
+    else if (m.type === 'done' && m.boot && UK && UK_AUTO) { // unkernel could not boot here: InkSoC instead
+      term.write('\r\n\x1b[33m[unkernel did not start (' + (m.error || '?') + '): opening the x86 engine, InkSoC]\x1b[0m\r\n');
+      if (w) w.terminate();
+      w = null; UK = false; window.__ukFallback = m.error || 'boot';
+      start();
+    }
     else if (m.type === 'done') {
       term.write('\r\n\x1b[2m[' + (m.error ? 'stopped: ' + m.error : 'Linux ended') + ']\x1b[0m\r\n');
       if (w) w.terminate();
@@ -199,7 +214,7 @@ function start() {
   fit();
   if (WPROF) w.postMessage({ type: 'wasi-prof', on: true });
   w.postMessage({ type: 'start', rows: term.rows, cols: term.cols, network, poolMb: budget().pool, targetMb: 8192, sw: swOn() });
-  for (const [root, m] of mounted) { w.postMessage({ type: 'mount', root, list: m.list }); shareFiles(m); } // mounted before a restart
+  for (const [root, m] of mounted) { w.postMessage({ type: 'mount', root, list: m.list, src: m.src }); shareFiles(m); } // mounted before a restart
 }
 
 let lastEnter = 0;
@@ -464,6 +479,7 @@ async function mountDir(dir) {
       else { let size = 0; try { size = (await e.getFile()).size; } catch (er) {} files.set(p, e); lines.push('F\t' + p + '\t' + size); }
     }
   };
+  if (UK) return { root, dir, src: dir, files, list: '', ro: false }; // unkernel reads the folder itself, in slices (mnt-fs.js)
   note('reading the folder list of ' + dir.name + '…');
   await walk(dir, root);
   let ro = true;
@@ -482,12 +498,12 @@ function mountFiles(list) { // the folder input: a read-only copy
     p += '/' + parts[parts.length - 1];
     files.set(p, f); lines.push('F\t' + p + '\t' + f.size);
   }
-  return { root, dir: null, files, list: lines.join('\n'), ro: true };
+  return { root, dir: null, src: list, files, list: lines.join('\n'), ro: true };
 }
 // Without a service worker WebAssembly programs run inside the engine's worker, blocked: it reads the
 // device files itself (FileReaderSync), so it gets the File objects beforehand (see worker.js wasiServe)
 async function shareFiles(m, only) {
-  if (!w || swOn()) return;
+  if (!w || swOn() || UK) return;
   let batch = [];
   const flush = () => { if (batch.length && w) w.postMessage({ type: 'mfiles', files: batch }); batch = []; };
   for (const [p, h] of (only ? [[only, m.files.get(only)]] : m.files)) {
@@ -499,8 +515,8 @@ async function shareFiles(m, only) {
 function addMount(m) {
   mounted.set(m.root, m);
   if (!w) $('start').click();
-  if (w) { w.postMessage({ type: 'mount', root: m.root, list: m.list }); shareFiles(m); }
-  note(m.root + ': ' + m.files.size + ' files' + (m.ro ? ', read-only (this browser does not let pages write to folders; ☰ Files brings results out)' : ', changes go back to the folder') + '.  cd ' + m.root);
+  if (w) { w.postMessage({ type: 'mount', root: m.root, list: m.list, src: m.src }); shareFiles(m); }
+  note(m.root + ': ' + (UK ? 'mounted' : m.files.size + ' files') + (m.ro ? ', read-only (this browser does not let pages write to folders; ☰ Files brings results out)' : ', changes go back to the folder') + '.  cd ' + m.root);
 }
 $('mount').onclick = async () => {
   if (window.showDirectoryPicker) {

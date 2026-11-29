@@ -25,7 +25,7 @@ async function until(re, ms = 120000) {
 }
 const send = (t) => p.evaluate((t) => send(t), t);
 const fail = async (m) => { console.log('FAIL ' + m); await b.close().catch(() => {}); srv.kill(); process.exit(1); };
-await p.goto(`http://localhost:${PORT}/index.html?wasiprof=1`);
+await p.goto(`http://localhost:${PORT}/index.html?engine=x86&wasiprof=1`);
 if (!(await p.waitForFunction(() => !!(navigator.serviceWorker && navigator.serviceWorker.controller), null, { timeout: 30000 }).then(() => true, () => false))) await fail('no service worker');
 await p.evaluate(() => { if (!w) start(); });
 if (!(await until(/New UNIX username/))) await fail('boot');

@@ -1,10 +1,15 @@
-// Browser test (CI, Chromium with JSPI): index.html?engine=unkernel boots Alpine on unkernel (item M2) in the
-// page's own xterm; `uname -m` says aarch64. Measures page load -> first shell prompt (1 rep).
+// Browser test (CI, Chromium with JSPI): index.html (default engine = unkernel since item M6) boots Alpine on
+// unkernel (item M2) in the page's own xterm; `uname -m` says aarch64. Item M6: `apk add jq` from the WebAssembly
+// catalog (InkShell's bridge inkwasi.js through the service worker), ☰ Store installs sed, inkvideo info (WebCodecs),
+// folders at /mnt (a file list = the folder input, an OPFS handle = showDirectoryPicker) read in slices.
+// Catalog files come from the test's own /mnt/cat (no download in the guest): tests/jq.wasm, tests/sed.wasm.
+// Measures page load -> first shell prompt (1 rep), WebAssembly set-up, apk add jq.
 // usage: node tests/page-unkernel.mjs   (from the repo root; serves it on :8124 with Range support)
 import { chromium } from 'playwright';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.txt': 'text/plain' };
 const root = process.cwd();
@@ -42,16 +47,27 @@ async function until(re, ms) {
     await p.waitForTimeout(200);
   }
 }
-let promptMs = -1;
+let promptMs = -1, wasiMs = -1, jqMs = -1, storeMs = -1;
+const has = (re) => text().then((s) => re.test(s));
+async function untilAll(re, ms) { // re matched after the last marker typed
+  const t0 = Date.now();
+  for (;;) {
+    if (await has(re)) return true;
+    if (Date.now() - t0 > ms) { console.log('---- terminal ----\n' + (await text()).slice(-2500)); return false; }
+    await p.waitForTimeout(250);
+  }
+}
 try {
   const t0 = Date.now();
-  await p.goto('http://localhost:8124/index.html?engine=unkernel&mem=384');
+  await p.goto('http://localhost:8124/index.html?mem=384');
+  const def = await p.evaluate(() => UK_DEFAULT); // false = the owner's gates (M6) keep unkernel behind ?engine=unkernel
+  if (!def) await p.goto('http://localhost:8124/index.html?engine=unkernel&mem=384');
   await p.evaluate(() => { if (!w) $('start').click(); });
-  // the prompt (the console is a shell, no login): Alpine on unkernel prints "~ ⇒ "; also accept $ and #.
-  // A page tip (M7 inkdos-setup) may print right after the prompt, so the prompt need not be the last text.
-  const ok = await until({ test: (s) => /Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m.test(s.replace(/\s+$/, '')) }, 180000);
+  // the prompt (the console is a shell, no login): Alpine on unkernel prints "~ ⇒ "; also accept $ and #
+  const ok = await until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 180000); // a line ending in the prompt (a notice may follow it)
   promptMs = Date.now() - t0;
-  check(ok, 'Alpine boots on unkernel to a shell prompt');
+  check(ok, 'default page (no ?engine) boots Alpine on unkernel to a shell prompt');
+  check(await p.evaluate(() => UK && !!window.__uk), def ? 'the default engine is unkernel (Chromium has JSPI)' : 'unkernel via ?engine=unkernel (default = InkSoC)');
   console.log('unkernel stages + user space (ms since boot()):', JSON.stringify(await p.evaluate(() => window.__uk && [window.__uk.stages, window.__uk.userspace])));
   await send('uname -m; echo ok-unkernel\r');
   const lines = () => text().then((s) => s.split('\n').map((l) => l.trim()));
@@ -59,11 +75,70 @@ try {
   for (let i = 0; i < 150 && !got; i++) { const l = await lines(); got = l.includes('aarch64') && l.includes('ok-unkernel'); if (!got) await p.waitForTimeout(200); }
   check(got, 'uname -m = aarch64, echo ok-unkernel', (await text()).slice(-1500));
   check(await p.evaluate(() => !document.getElementById('uk-nosupport')), 'no "browser cannot run" notice');
+
+  // item M6: overlay + inksoc-uk-setup + the bridge, and the service worker controls the page
+  const ready = await p.waitForFunction(() => window.__uk && window.__uk.wasi !== 'starting', null, { timeout: 120000 }).then(() => true, () => false);
+  const st = await p.evaluate(() => ({ wasi: window.__uk.wasi, ms: window.__uk.wasiMs, sw: !!(navigator.serviceWorker && navigator.serviceWorker.controller) }));
+  wasiMs = st.ms ?? -1;
+  check(ready && st.wasi === 'ready' && st.sw, 'WebAssembly catalog set up (overlay, inksoc-uk-setup, inkwasi.js) + service worker', JSON.stringify(st));
+  await send('echo "path=$PATH"; command -v apk; id -u; echo diag-done\r');
+  await untilAll(/diag-done\s*\n[\s\S]*[$#⇒]/, 20000);
+
+  // two folders at /mnt: a file list (the folder input of iPad Safari) with the catalog files, and an OPFS
+  // folder handle (what showDirectoryPicker gives): both read by mnt-fs.js in slices
+  const cat = fs.readFileSync('overlay/etc/inksoc/wasm-catalog', 'utf8').split('\n');
+  const local = ['jq', 'sed'].map((n) => { const c = cat.find((l) => l.split('\t')[0] === n).split('\t'); c[1] = '/mnt/cat/' + n; return c.join('\t'); }).join('\n') + '\n';
+  const jqSha = crypto.createHash('sha256').update(fs.readFileSync('tests/jq.wasm')).digest('hex');
+  await p.evaluate(async () => {
+    const f = async (u, n) => new File([await (await fetch(u)).blob()], n);
+    const src = [{ path: 'cat/jq', file: await f('/tests/jq.wasm', 'jq') }, { path: 'cat/sed', file: await f('/tests/sed.wasm', 'sed') },
+      { path: 'cat/hello.txt', file: new File(['hello from the page\n'], 'hello.txt') }];
+    addMount({ root: '/mnt/cat', dir: null, src, files: new Map(), list: '', ro: true });
+    const opfs = await navigator.storage.getDirectory(), d = await opfs.getDirectoryHandle('pick', { create: true });
+    const wr = await (await d.getFileHandle('note.txt', { create: true })).createWritable(); await wr.write('picked folder note\n'); await wr.close();
+    addMount(await mountDir(d));
+  });
+  await p.waitForFunction(() => (window.__uk.mounts || []).length === 2, null, { timeout: 30000 }).catch(() => {});
+  await p.evaluate((t) => window.__uk.vm.exec('sh', ['-c', 'cat > /etc/inksoc/wasm-catalog.local'], { user: 'root', input: t }), local);
+  await send('cat /mnt/cat/hello.txt /mnt/pick/note.txt; sha256sum /mnt/cat/jq; echo mnt-done\r');
+  check(await untilAll(new RegExp('hello from the page\\s*\\npicked folder note\\s*\\n' + jqSha + '\\s+/mnt/cat/jq\\s*\\nmnt-done'), 60000), '/mnt: a file list and an OPFS folder handle read (sha256 of /mnt/cat/jq = the file)');
+
+  // apk add jq: the WebAssembly catalog build, run through inkwasi
+  let t1 = Date.now();
+  await send(`apk add jq 2>&1 | tail -n 3; echo '{"a":[1,2,3]}' | jq -c '.a|map(.*2)'; echo jq-rc=$?\r`);
+  check(await untilAll(/OK: jq installed[\s\S]*\[2,4,6\]\s*\njq-rc=0/, 180000), 'apk add jq (WebAssembly catalog) + jq runs: [2,4,6]');
+  jqMs = Date.now() - t1;
+
+  // ☰ Store: install sed
+  t1 = Date.now();
+  await p.evaluate(() => $('store').click());
+  const row = await p.waitForSelector('#st .pkg[data-name="sed"] button', { timeout: 120000 }).then(() => true, () => false);
+  check(row, '☰ Store lists the catalog (sed row)');
+  if (row) {
+    await p.evaluate(() => document.querySelector('#st .pkg[data-name="sed"] button').click());
+    const done = await p.waitForFunction(() => /sed installed|Could not install sed/.test($('st-msg').textContent), null, { timeout: 180000 }).then(() => true, () => false);
+    const msg = await p.evaluate(() => $('st-msg').textContent + '\n' + $('st-log').textContent);
+    storeMs = Date.now() - t1;
+    check(done && /sed installed/.test(msg), '☰ Store: Install sed', msg.slice(-800));
+  }
+  await p.evaluate(() => $('st-x').click());
+  await send(`ls /var/lib/inksoc-wasm; echo hello | sed 's/l/L/g'; echo sed-done\r`);
+  check(await untilAll(/sed\s[\s\S]*heLLo\s*\nsed-done/, 60000), 'sed from the store is installed (/var/lib/inksoc-wasm/sed) and runs');
+
+  // inkvideo: the JS program of the catalog in its own Worker, with this browser's WebCodecs
+  await send('inkvideo info; echo iv1-rc=$?\r');
+  check(await untilAll(/WebCodecs: yes[\s\S]*iv1-rc=0/, 60000), 'inkvideo info: WebCodecs in the program\'s Worker');
+
+  // network: the InkDOS Hub Wisp relay (first choice of unkernel.js); reported, not required (outside service)
+  await send('timeout 30 wget -q -T 20 -O - http://example.com 2>&1 | grep -o -m1 "Example Domain" || echo net-no; echo net-done\r');
+  await untilAll(/net-done\s*\n[\s\S]*[$#⇒]/, 45000);
+  console.log('network through the Hub Wisp relay: ' + ((await has(/Example Domain\s*\nnet-done/)) ? 'ok' : 'no (not required)'));
 } catch (e) {
   check(false, 'test ran', String(e && e.stack || e));
 }
+console.log(`unkernel: WebAssembly set-up ${wasiMs} ms, apk add jq + run ${jqMs} ms, store install sed ${storeMs} ms`);
 console.log(`page load -> shell prompt (unkernel, Chromium, 1 rep): ${promptMs} ms`);
-if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `| unkernel page (Chromium ${browser.version()}) | page load -> shell prompt | ${promptMs} ms |\n`);
+if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `| unkernel page (Chromium ${browser.version()}) | page load -> shell prompt | ${promptMs} ms |\n| unkernel page | WebAssembly set-up (overlay + inksoc-uk-setup) | ${wasiMs} ms |\n| unkernel page | apk add jq + jq run | ${jqMs} ms |\n| unkernel page | ☰ Store install sed | ${storeMs} ms |\n`);
 await browser.close();
 srv.close();
 const pass = results.filter(Boolean).length;

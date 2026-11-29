@@ -12,7 +12,7 @@
 // SharedArrayBuffer (Node, cross-origin isolated pages); on a page that is not isolated the program
 // runs in wasi-worker.js and its calls go through the service worker (sw.js, "__wasi?s=SID") to the
 // BroadcastChannel this host listens on (opts.sid), the same path the old engine uses.
-import { cwdSlot, fastKey, KNOWN, unpack, pack } from './wasi.js?v=24';
+import { cwdSlot, fastKey, KNOWN, unpack, pack, jsProgram } from './wasi.js?v=24';
 
 export const INKWASI_PORT = 1031;
 const BUFSZ = 2 << 20; // the guest buffer's size (inkwasi.c BUFSZ): most a call may carry either way
@@ -148,7 +148,7 @@ function runViaServiceWorker(prog, start, srv) {
   prog.runner = w;
   w.onmessage = (e) => prog.onMessage(e.data);
   w.onerror = () => prog.onMessage({ type: 'done', code: 134 });
-  w.postMessage({ pid: prog.pid, sid: srv.opts.sid, info: prog.info, bytes: null, key: start.key, module: start.module, base: start.base, size: start.size, slots: [[start.key, start.slot]], spawn: 1 });
+  w.postMessage({ pid: prog.pid, sid: srv.opts.sid, info: prog.info, bytes: start.bytes || null, key: start.key, module: start.module, base: start.base, size: start.size, slots: [[start.key, start.slot]], spawn: 1 });
 }
 
 /** The service worker's requests ({op:"call"|"wait", pid, nr, a, outLen} + data) -> answers, as worker.js gives them. */
@@ -231,7 +231,8 @@ export function serveInkWasi(vsock, opts = {}) {
         try {
           const module = await WebAssembly.compile(bytes);
           const k = KNOWN[fastKey(bytes)];
-          e = { module, key: 'uk:' + id, slot: k || cwdSlot(bytes) };
+          // a JS program (inkvideo: only a custom section naming it) runs as JS in the Worker: it needs its bytes
+          e = { module, key: 'uk:' + id, slot: k || cwdSlot(bytes), js: jsProgram(bytes) ? bytes : null };
           remember(id, e);
         } catch (err) { e = { error: String(err && err.message || err) }; }
       }
@@ -247,7 +248,7 @@ export function serveInkWasi(vsock, opts = {}) {
       if (w && !m.dead && !srv.closed && srv.idle.length < 2) { w.prog = null; prog.runner = null; srv.idle.push(w); }
       prog.end();
     };
-    const start = { prof: !!opts.prof, pid, info, key: e.key, module: e.module, slot: e.slot ? { ptr: e.slot.ptr, lit: e.slot.lit } : null, base, size };
+    const start = { prof: !!opts.prof, pid, info, key: e.key, module: e.module, bytes: e.js ? e.js.slice() : null, slot: e.slot ? { ptr: e.slot.ptr, lit: e.slot.lit } : null, base, size };
     if (shared) runShared(prog, start, srv).catch((err) => { srv.log && srv.log('runShared: ' + err); prog.end(); });
     else if (bc) runViaServiceWorker(prog, start, srv);
     else await fail('inkwasi: this page cannot run WebAssembly programs (no SharedArrayBuffer and no service worker session)', 126);
