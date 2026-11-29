@@ -7,7 +7,10 @@
    On boot: overlay.tar goes into the guest and inksoc-uk-setup installs the WebAssembly catalog (apk add) and
    inkvideo; their programs run through InkShell's bridge (inkwasi.js, item M3) in Workers whose calls go
    through the service worker (sw.js, the page is not cross-origin isolated).
-   Page parameters: ?mem=MiB (default 384), ?net=0, ?wisp=wss://..., ?data=0 (no persistent disk). */
+   Item M11c: big catalog files are also served by this site (catalog/, GitHub Pages, same origin); the page mounts
+   them read-only at /run/inksoc-mirror/SHA256 (read in 1 MB Range requests, mnt-fs.js) and apk copies from there
+   instead of downloading through the guest network (whose traffic leaves ~3.5 bytes of garbage per byte in WebKit, M11).
+   Page parameters: ?mem=MiB (default 384), ?net=0, ?wisp=wss://..., ?data=0 (no persistent disk), ?ukmirror=0 (no mirror). */
 import { createKernel, checkSupport, ConsoleRouter } from './vendor/unkernel/web.mjs?v=1';
 import { serveInkWasi } from './inkwasi.js?v=1';
 import { hostMount } from './mnt-fs.js?v=1';
@@ -15,6 +18,22 @@ import { hostMount } from './mnt-fs.js?v=1';
 const HUB_WISP = 'wss://hub.inkdos.workers.dev/net/wisp/'; // the InkDOS Hub relay (worker.js: its reserve; here the first choice)
 const PUBLIC_WISP = 'wss://wisp.mercurywork.shop/v86/';
 const DISTRO = new URL('vendor/unkernel/alpine.erofs', location.href).href;
+const MIRROR = '/run/inksoc-mirror';
+
+/* a file of this site as a Blob-like for mnt-fs.js filesFs: each slice is one Range request (206 only; anything
+   else is an error, so the guest's read fails and apk falls back to wget) */
+function httpBlob(url, size, st) {
+  const get = async (a, b) => {
+    const r = await fetch(url, { headers: { Range: 'bytes=' + a + '-' + (b - 1) } });
+    if (r.status !== 206) { r.body && r.body.cancel().catch(() => {}); throw new Error(url + ': HTTP ' + r.status + ' to a Range request'); }
+    const buf = await r.arrayBuffer();
+    if (buf.byteLength !== b - a) throw new Error(url + ': short piece');
+    st.pieces++; st.bytes += buf.byteLength;
+    return buf;
+  };
+  return { size, name: url.split('/').pop(), lastModified: 0,
+    slice: (a, b) => ({ arrayBuffer: () => get(a, b).catch(() => get(a, b)) }) }; // one retry
+}
 
 // one tab owns the persistent disk; another tab gets a copy in memory
 function dataLock() {
@@ -64,7 +83,7 @@ export function boot({ emit }) {
   }
   async function setupWasi() {
     const tw = performance.now();
-    const r = await fetch(new URL('overlay.tar?v=46', location.href));
+    const r = await fetch(new URL('overlay.tar?v=48', location.href));
     if (!r.ok) throw new Error('overlay.tar: HTTP ' + r.status);
     const tar = new Uint8Array(await r.arrayBuffer());
     const sid = (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2)).replace(/-/g, '');
@@ -72,6 +91,8 @@ export function boot({ emit }) {
     if (!vm) return;
     const res = await root('D=/run/inksoc-overlay; rm -rf $D && mkdir -p $D && tar -xf - -C $D && sh $D/usr/local/sbin/inksoc-uk-setup $D && rm -rf $D', [], { input: tar });
     if (res.exitCode !== 0) throw new Error('inksoc-uk-setup: ' + (res.stderr || res.stdout).trim().split('\n').pop());
+    if (!vm) return;
+    if (q.get('ukmirror') !== '0') await mirror().catch((e) => { info.mirror = { err: String(e && e.message || e) }; });
     if (!vm) return;
     wasi = serveInkWasi(vm.vsock, { sid, wasiWorkerUrl: new URL('wasi-worker.js?v=95', location.href).href, log: (x) => console.log('[inkwasi] ' + x) });
     info.wasi = sw ? 'ready' : 'no service worker';
@@ -82,6 +103,21 @@ export function boot({ emit }) {
       const h = await root('for d in /home/*/; do [ -d "$d" ] && { echo "${d%/}"; exit; }; done; echo /root');
       home = h.stdout.trim() || '/root';
     } catch (e) {}
+  }
+
+  /* item M11c: catalog/mirror.txt (SHA256 TAB SIZE TAB PATH) -> /run/inksoc-mirror/SHA256, read-only */
+  async function mirror() {
+    const r = await fetch(new URL('catalog/mirror.txt?v=1', location.href));
+    if (!r.ok) throw new Error('catalog/mirror.txt: HTTP ' + r.status);
+    const st = info.mirror = { files: 0, pieces: 0, bytes: 0 };
+    const src = [];
+    for (const ln of (await r.text()).split('\n')) {
+      const c = ln.split('\t');
+      if (ln[0] === '#' || c.length < 3 || !/^[0-9a-f]{64}$/.test(c[0])) continue;
+      src.push({ path: c[0], file: httpBlob(new URL(c[2].trim(), r.url).href, +c[1], st) });
+    }
+    st.files = src.length;
+    if (src.length) await mount({ root: MIRROR, src });
   }
 
   /* ☰ Store: the same catalog as apk add; Install / Remove run "apk add/del NAME" as root, not in your shell */

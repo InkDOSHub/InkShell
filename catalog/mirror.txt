@@ -1,0 +1,5 @@
+# Item M11c: catalog files also served by this site (GitHub Pages, same origin as the page; ~1 GB per site, 100 MB per file).
+# The unkernel page mounts them read-only at /run/inksoc-mirror/SHA256 and apk copies from there (else wget from the
+# release URL in overlay/etc/inksoc/wasm-catalog, which stays the source of truth). Fields separated by TABs:
+# sha256	size	path (relative to this file; ?v= = the release tag)
+f6be0227b97e4295298d9489d99718f80d62100e209a982b5c0fdeb4cbac1fd3	30915451	python3.wasm?v=37

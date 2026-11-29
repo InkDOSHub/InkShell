@@ -28,21 +28,14 @@ progress() { # NAME BYTES TOTAL
   if [ "$t" -ge 2097152 ]; then printf '\r%s: %d/%d MB %d%%' "$1" $(($2 / 1048576)) $((t / 1048576)) "$p" >&2
   else printf '\r%s: %d/%d KB %d%%' "$1" $(($2 / 1024)) $(((t + 1023) / 1024)) "$p" >&2; fi
 }
-install_one() {
-  e=$(entry "$1"); url=$(field "$e" 2); sum=$(field "$e" 3); size=$(field "$e" 4); lic=$(field "$e" 5); files=$(field "$e" 6)
-  main=${files%%,*}
-  arch=; case "$main" in */) arch=1; main=${main%/} ;; esac # an archive unpacked into the folder $main
-  with=$(field "$e" 8 | tr ',' ' ') # 8th field (optional): more catalog names installed with this one (python3: py3-pip)
-  if [ -f "$DB/$1" ] && [ "$(head -n1 "$DB/$1")" = "$sum" ] && [ -e "$main" ]; then echo "$1 (WebAssembly) is already installed"; install_with $with; return; fi
-  echo "($1) WebAssembly build, $lic, $((${size:-0} / 1048576)) MB"
-  mkdir -p "$(dirname "$main")" "$DB" || return 1
-  tmp="$main.apk-new"
+download() { # NAME SOURCE [quiet]: SOURCE (url, file://, /path) into $tmp, checked against $sum; 0 = ok
+  src=$2; quiet=$3
   rm -f "$tmp" "$tmp.fail" "$tmp.err"
   fetch() {
-    case "$url" in
-      file://*) cat "${url#file://}" ;;
-      /*) cat "$url" ;;
-      *) wget -q -O - "$url" 2>> "$tmp.err" ;;
+    case "$src" in
+      file://*) cat "${src#file://}" ;;
+      /*) cat "$src" ;;
+      *) wget -q -O - "$src" 2>> "$tmp.err" ;;
     esac || : > "$tmp.fail"
   }
   # progress while it downloads: "NAME: 12/25 MB 48%", one line updated with \r, on a terminal or
@@ -65,20 +58,40 @@ install_one() {
   # (wget -c, a Range request), up to 3 times; only for http(s), a local file has nothing to resume
   tries=0
   while [ -e "$tmp.fail" ] && [ "$tries" -lt 3 ]; do
-    case "$url" in file://*|/*) break ;; esac
+    case "$src" in file://*|/*) break ;; esac
     tries=$((tries + 1)); rm -f "$tmp.fail"
     echo "$1: connection lost at $(($(stat -c %s "$tmp" 2>/dev/null || echo 0) / 1024)) KB, continuing ($tries/3)" >&2
     sleep "${INKSOC_RETRY_WAIT:-2}"
-    wget -q -c -T 60 -O "$tmp" "$url" 2>> "$tmp.err" || : > "$tmp.fail"
+    wget -q -c -T 60 -O "$tmp" "$src" 2>> "$tmp.err" || : > "$tmp.fail"
   done
   if [ -e "$tmp.fail" ]; then
-    echo "ERROR: $1: download failed: $url" >&2
-    if [ -s "$tmp.err" ]; then tail -n 4 "$tmp.err" | sed 's/^/  /' >&2; else echo "  (wget gave no message: the connection was closed)" >&2; fi
+    [ -n "$quiet" ] || echo "ERROR: $1: download failed: $src" >&2
+    if [ -z "$quiet" ] && [ -s "$tmp.err" ]; then tail -n 4 "$tmp.err" | sed 's/^/  /' >&2; elif [ -z "$quiet" ]; then echo "  (wget gave no message: the connection was closed)" >&2; fi
     rm -f "$tmp" "$tmp.fail" "$tmp.err"; return 1
   fi
   rm -f "$tmp.err"
   got=$(sha256sum "$tmp" | cut -d' ' -f1)
   [ "$got" = "$sum" ] || { rm -f "$tmp"; echo "ERROR: $1: checksum mismatch ($got)" >&2; return 1; }
+  return 0
+}
+install_one() {
+  e=$(entry "$1"); url=$(field "$e" 2); sum=$(field "$e" 3); size=$(field "$e" 4); lic=$(field "$e" 5); files=$(field "$e" 6)
+  main=${files%%,*}
+  arch=; case "$main" in */) arch=1; main=${main%/} ;; esac # an archive unpacked into the folder $main
+  with=$(field "$e" 8 | tr ',' ' ') # 8th field (optional): more catalog names installed with this one (python3: py3-pip)
+  if [ -f "$DB/$1" ] && [ "$(head -n1 "$DB/$1")" = "$sum" ] && [ -e "$main" ]; then echo "$1 (WebAssembly) is already installed"; install_with $with; return; fi
+  echo "($1) WebAssembly build, $lic, $((${size:-0} / 1048576)) MB"
+  mkdir -p "$(dirname "$main")" "$DB" || return 1
+  tmp="$main.apk-new"
+  # item M11c: on the unkernel engine the page mounts big catalog files of its own site at /run/inksoc-mirror/SHA256
+  # (read by the page, outside the guest network); copy from there, else (or if that fails) wget the release URL
+  mir=/run/inksoc-mirror/$sum
+  if [ -r "$mir" ] && [ -z "$INKSOC_NO_MIRROR" ]; then
+    echo "$1: from this page's mirror" >&2
+    download "$1" "file://$mir" quiet || { echo "$1: the mirror failed, downloading $url" >&2; download "$1" "$url" || return 1; }
+  else
+    download "$1" "$url" || return 1
+  fi
   if [ -n "$arch" ]; then
     echo "$1: unpacking into $main" >&2
     rm -rf "$main" && mkdir -p "$main" && tar -xzf "$tmp" -C "$main" || { rm -rf "$tmp" "$main"; echo "ERROR: $1: unpack failed" >&2; return 1; }
