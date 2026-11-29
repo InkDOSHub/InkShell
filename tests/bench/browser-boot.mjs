@@ -69,7 +69,7 @@ async function one(type, name) {
     await p.addInitScript(INIT);
     p.on('pageerror', (e) => console.log(`[${name} page error]`, e.message));
     const t0 = Date.now();
-    await p.goto(`http://localhost:${PORT}/index.html`, { waitUntil: 'load' });
+    await p.goto(`http://localhost:${PORT}/index.html?engine=x86`, { waitUntil: 'load' });
     const pageload = await p.evaluate(() => performance.timeOrigin + performance.getEntriesByType('navigation')[0].loadEventEnd);
     const c = await visit(p, `${name} cold`, true);
     const cold = { ...c.t.marks, pageload, navStart: c.t.navStart, user: c.t.hits.user, pwsent: c.t.hits.pwsent, done: c.t.hits.done, shell: c.t.hits.shell, sent: c.sent, ls: c.t.hits.ls };

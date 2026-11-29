@@ -1,11 +1,18 @@
-/* The unkernel engine (item M2, behind ?engine=unkernel): a real Linux kernel compiled to WebAssembly
-   (npm unkernel, vendored in vendor/unkernel/) boots Alpine (aarch64) on this page's thread.
+/* The unkernel engine (item M2; the page's default engine since item M6, where the browser has WebAssembly JSPI):
+   a real Linux kernel compiled to WebAssembly (npm unkernel, vendored in vendor/unkernel/) boots Alpine (aarch64)
+   on this page's thread. The old engine (InkSoC, x86-64, worker.js) stays as the reserve: ?engine=x86.
    app.js talks to it like to worker.js: boot() returns { post(msg), stop() } and answers through emit({ type, ... }).
-   Messages used: start, key, resize, save; the rest (store, mounts, WASI bridge) is the default engine's (items M3-M6).
+   Messages: start, key, resize, save, store / store-do (☰ Store), ls / get / put / rm (☰ Files, upload),
+   mount ({ root, src }: a folder of this device at /mnt/NAME, read in slices by mnt-fs.js, item M4).
+   On boot: overlay.tar goes into the guest and inksoc-uk-setup installs the WebAssembly catalog (apk add) and
+   inkvideo; their programs run through InkShell's bridge (inkwasi.js, item M3) in Workers whose calls go
+   through the service worker (sw.js, the page is not cross-origin isolated).
    Page parameters: ?mem=MiB (default 384), ?net=0, ?wisp=wss://..., ?data=0 (no persistent disk). */
 import { createKernel, checkSupport, ConsoleRouter } from './vendor/unkernel/web.mjs?v=1';
+import { serveInkWasi } from './inkwasi.js?v=1';
+import { hostMount } from './mnt-fs.js?v=1';
 
-const HUB_WISP = 'wss://hub.inkdos.workers.dev/net/wisp/'; // the InkDOS Hub relay (same as worker.js)
+const HUB_WISP = 'wss://hub.inkdos.workers.dev/net/wisp/'; // the InkDOS Hub relay (worker.js: its reserve; here the first choice)
 const PUBLIC_WISP = 'wss://wisp.mercurywork.shop/v86/';
 const DISTRO = new URL('vendor/unkernel/alpine.erofs', location.href).href;
 
@@ -22,13 +29,13 @@ function dataLock() {
 
 function noSupport(why) {
   const u = new URL(location.href);
-  u.searchParams.delete('engine');
+  u.searchParams.set('engine', 'x86');
   const d = document.createElement('div');
   d.id = 'uk-nosupport';
   d.style.cssText = 'position:fixed;left:12px;right:12px;bottom:72px;z-index:50;padding:12px 14px;border-radius:10px;background:#2a1d00;color:#ffd27a;font:14px/1.4 system-ui,sans-serif';
   d.textContent = 'This browser cannot run the unkernel engine (' + why + '). It needs WebAssembly JSPI: Chrome or Edge 137+, Firefox 153+, Safari 27 or iPadOS 27. ';
   const a = document.createElement('a');
-  a.href = u.href; a.textContent = 'Open the default engine'; a.style.color = '#fff';
+  a.href = u.href; a.textContent = 'Open the x86 engine (InkSoC)'; a.style.color = '#fff';
   d.appendChild(a);
   document.body.appendChild(d);
   return u.href;
@@ -38,9 +45,147 @@ export function boot({ emit }) {
   const q = new URLSearchParams(location.search);
   const out = (text) => emit({ type: 'out', text });
   const dim = (s) => out('\x1b[2m' + s + '\x1b[0m\r\n');
-  let vm = null, lock = null, dead = false, started = false, size = null;
+  let vm = null, lock = null, dead = false, started = false, size = null, wasi = null, home = '/root';
   const t0 = performance.now();
-  const info = (window.__uk = { t0, stages: [] });
+  const info = (window.__uk = { t0, stages: [], wasi: 'starting' });
+  const later = []; // messages that need the kernel (store, files, mounts) before it is up
+  const PATH = 'export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin; ';
+  const root = (cmd, args = [], o = {}) => vm.exec('sh', ['-c', PATH + cmd, ...args], { user: 'root', timeout: 120000, ...o });
+
+  /* item M6: the WebAssembly catalog (apk add) and inkvideo. overlay.tar into the guest, inksoc-uk-setup
+     (binfmt_misc -> inkwasi), then this page answers the programs' calls (inkwasi.js). */
+  async function swReady() {
+    const sw = navigator.serviceWorker;
+    if (!sw) return false;
+    if (sw.controller) return true;
+    await Promise.race([sw.ready.catch(() => {}), new Promise((r) => setTimeout(r, 8000))]);
+    for (let i = 0; i < 40 && !sw.controller; i++) await new Promise((r) => setTimeout(r, 100));
+    return !!sw.controller;
+  }
+  async function setupWasi() {
+    const tw = performance.now();
+    const r = await fetch(new URL('overlay.tar?v=46', location.href));
+    if (!r.ok) throw new Error('overlay.tar: HTTP ' + r.status);
+    const tar = new Uint8Array(await r.arrayBuffer());
+    const sid = (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2)).replace(/-/g, '');
+    const sw = await swReady();
+    if (!vm) return;
+    const res = await root('D=/run/inksoc-overlay; rm -rf $D && mkdir -p $D && tar -xf - -C $D && sh $D/usr/local/sbin/inksoc-uk-setup $D && rm -rf $D', [], { input: tar });
+    if (res.exitCode !== 0) throw new Error('inksoc-uk-setup: ' + (res.stderr || res.stdout).trim().split('\n').pop());
+    if (!vm) return;
+    wasi = serveInkWasi(vm.vsock, { sid, wasiWorkerUrl: new URL('wasi-worker.js?v=95', location.href).href, log: (x) => console.log('[inkwasi] ' + x) });
+    info.wasi = sw ? 'ready' : 'no service worker';
+    info.wasiMs = Math.round(performance.now() - tw);
+    info.inkwasi = wasi.stats;
+    if (!sw) dim('[WebAssembly programs need the service worker of this page: reload it once]');
+    try {
+      const h = await root('for d in /home/*/; do [ -d "$d" ] && { echo "${d%/}"; exit; }; done; echo /root');
+      home = h.stdout.trim() || '/root';
+    } catch (e) {}
+  }
+
+  /* ☰ Store: the same catalog as apk add; Install / Remove run "apk add/del NAME" as root, not in your shell */
+  const st = { q: [], job: null, log: '', done: null };
+  async function storeList() {
+    const r = await root('cat /etc/inksoc/wasm-catalog.local /etc/inksoc/wasm-catalog 2>/dev/null; echo @@; ls /var/lib/inksoc-wasm 2>/dev/null');
+    const [cat, inst] = r.stdout.split('\n@@\n'), have = new Set((inst || '').split('\n').filter(Boolean));
+    const seen = new Set(), items = [];
+    for (const ln of (cat || '').split('\n')) {
+      const c = ln.split('\t');
+      if (ln[0] === '#' || c.length < 6 || seen.has(c[0])) continue;
+      seen.add(c[0]);
+      items.push({ name: c[0], size: +c[3] || 0, license: c[4], desc: c[6] || '', installed: have.has(c[0]) });
+    }
+    return items;
+  }
+  async function storeSend() {
+    if (!vm || info.wasi === 'starting') { emit({ type: 'store', items: null }); return; }
+    const busy = st.q.map((j) => j.name); if (st.job) busy.unshift(st.job.name);
+    let items = [];
+    try { items = await storeList(); } catch (e) {}
+    emit({ type: 'store', items, job: st.job && { op: st.job.op, name: st.job.name }, busy, log: st.log, done: st.done, ready: !!wasi });
+  }
+  async function storePump() {
+    if (st.job || !st.q.length || !wasi) return;
+    const j = st.job = st.q.shift();
+    st.log = ''; st.done = null;
+    storeSend();
+    const tick = setInterval(() => {
+      root('cat /run/inksoc/store.log 2>/dev/null').then((r) => { if (st.job === j && r.stdout !== st.log) { st.log = r.stdout; storeSend(); } }, () => {});
+    }, 1000);
+    let rc = 1;
+    try {
+      const r = await root('mkdir -p /run/inksoc; INKSOC_PROGRESS=1 apk "$0" "$1" > /run/inksoc/store.log 2>&1 < /dev/null; e=$?; cat /run/inksoc/store.log; exit $e', [j.op, j.name], { timeout: 1800000 });
+      rc = r.exitCode; st.log = r.stdout;
+    } catch (e) { st.log += '\n' + (e && e.message || e); }
+    clearInterval(tick);
+    st.done = { op: j.op, name: j.name, rc }; st.job = null;
+    await storeSend();
+    storePump();
+  }
+  async function storeDo(m) {
+    if ((m.op !== 'add' && m.op !== 'del') || !/^[A-Za-z0-9._+][A-Za-z0-9._+-]*$/.test(m.name || '')) return;
+    const items = await storeList().catch(() => []); // only catalog names (as inksoc-store)
+    const it = items.find((x) => x.name === m.name);
+    if (!it || (m.op === 'del' && !it.installed)) return;
+    st.q.push({ op: m.op, name: m.name });
+    storePump();
+  }
+
+  /* ☰ Files and the upload button: your files, read and written by small root commands */
+  const userPath = (p) => [home, '/root', '/tmp', '/mnt'].some((r) => p.startsWith(r + '/'));
+  async function ls(path) {
+    path = (path || home).replace(/\/+$/, '') || '/';
+    let items = [];
+    try {
+      // stat's separator "/" cannot be in a name
+      const r = await root('cd -- "$0" || exit 1; stat -L -c "%F/%s/%n" -- * .[!.]* ..?* 2>/dev/null; exit 0', [path]);
+      for (const ln of r.stdout.split('\n')) {
+        const a = ln.indexOf('/'), b = ln.indexOf('/', a + 1);
+        if (a < 0 || b < 0) continue;
+        const name = ln.slice(b + 1);
+        if (!name) continue;
+        items.push(ln.slice(0, a) === 'directory' ? { name, dir: true } : { name, size: +ln.slice(a + 1, b) || 0 });
+      }
+    } catch (e) { items = []; }
+    items.sort((x, y) => (y.dir ? 1 : 0) - (x.dir ? 1 : 0) || x.name.localeCompare(y.name));
+    return { path, items, home };
+  }
+  async function files(m) {
+    if (m.type === 'ls') emit({ type: 'ls', ...(await ls(m.path)) });
+    else if (m.type === 'get') {
+      let data = null;
+      try { const r = await vm.exec('cat', ['--', m.path], { user: 'root', encoding: 'buffer', maxBuffer: 1 << 30, timeout: 600000 }); if (r.exitCode === 0) data = r.stdout; } catch (e) {}
+      emit({ type: 'file', path: m.path, data, to: m.to });
+    } else if (m.type === 'put') {
+      const p = m.name.startsWith('/') ? m.name : home + '/' + m.name;
+      await root('mkdir -p -- "$(dirname -- "$0")" && cat > "$0" && chown "$(stat -c %u:%g -- "$1")" -- "$0"', [p, home], { input: new Uint8Array(m.data), timeout: 600000 }).catch(() => {});
+    } else if (m.type === 'rm') {
+      const parent = m.path.replace(/\/[^/]*$/, '') || '/';
+      let ok = false;
+      if (userPath(m.path) && !/(^|\/)\.\.?(\/|$)/.test(m.path)) ok = await root('rm -rf -- "$0"', [m.path]).then((r) => r.exitCode === 0, () => false);
+      emit({ type: 'ls', ...(await ls(parent)), removed: ok ? m.path : null });
+    }
+  }
+
+  /* a folder of this device at /mnt/NAME (item M4: File.slice reads, writes of the changed pieces only) */
+  const mounted = new Set();
+  async function mount(m) {
+    if (!m.src || mounted.has(m.root)) return;
+    mounted.add(m.root);
+    try {
+      const spec = hostMount(m.src);
+      await root('mkdir -p -- "$0"', [m.root]);
+      await vm.mount(m.root, spec.fs, { readOnly: spec.readOnly });
+      info.mounts = [...mounted];
+    } catch (e) { mounted.delete(m.root); dim('[' + m.root + ': could not mount (' + (e && e.message || e) + ')]'); }
+  }
+  function handle(m) {
+    if (m.type === 'store') storeSend();
+    else if (m.type === 'store-do') storeDo(m);
+    else if (m.type === 'mount') mount(m);
+    else files(m);
+  }
 
   async function begin(m) {
     started = true;
@@ -49,7 +194,7 @@ export function boot({ emit }) {
     if (!sup.ok) {
       const why = sup.problems.join('; ');
       const href = noSupport(why);
-      out('\x1b[33mThis browser cannot run the unkernel engine: ' + why + '\x1b[0m\r\nThe default engine: ' + href + '\r\n');
+      out('\x1b[33mThis browser cannot run the unkernel engine: ' + why + '\x1b[0m\r\nThe x86 engine (InkSoC): ' + href + '\r\n');
       emit({ type: 'done', error: 'no JSPI in this browser' });
       return;
     }
@@ -91,6 +236,9 @@ export function boot({ emit }) {
       .then(() => dim('Hub terminal commands (apps/comandos): run  inkdos-setup  once to install their tools (python3, ffmpeg, ImageMagick, qpdf, 7-Zip).'))
       .catch((e) => console.log('inkdos-setup not installed: ' + (e && e.message || e)));
     if (dead) { vm.stop(); return; }
+    for (const x of later.splice(0)) handle(x);
+    setupWasi().then(() => { if (wasi) { dim('WebAssembly catalog: apk add NAME (or ☰ Store); inkvideo uses this browser\'s WebCodecs.'); storePump(); } },
+      (e) => { info.wasi = 'error: ' + (e && e.message || e); dim('[WebAssembly catalog not ready: ' + info.wasi + ']'); });
     vm.exited.then((r) => { if (lock) lock.release(); if (!dead) emit({ type: 'done', error: r && r.kind !== 'halt' && r.kind !== 'stopped' ? r.reason || r.kind : '' }); });
     document.addEventListener('visibilitychange', () => { if (document.hidden && vm) Promise.resolve(vm.sync()).catch(() => {}); });
   }
@@ -101,7 +249,12 @@ export function boot({ emit }) {
       else if (m.type === 'key') { if (vm) Promise.resolve(vm.write(m.data)).catch(() => {}); }
       else if (m.type === 'resize') { if (vm && m.cols && m.rows) vm.resize(m.cols, m.rows); }
       else if (m.type === 'save') { if (vm) Promise.resolve(vm.sync()).then(() => emit({ type: 'saved' }), () => emit({ type: 'saved' })); else emit({ type: 'saved' }); }
+      else if (['store', 'store-do', 'mount', 'ls', 'get', 'put', 'rm'].includes(m.type)) {
+        if (vm) handle(m);
+        else if (m.type === 'store') emit({ type: 'store', items: null }); // the page asks again each second
+        else { if (m.type === 'ls') emit({ type: 'ls', path: m.path, items: null }); later.push(m); }
+      }
     },
-    stop() { dead = true; if (vm) { vm.stop(); vm = null; } if (lock) lock.release(); },
+    stop() { dead = true; if (wasi) { wasi.close(); wasi = null; } if (vm) { vm.stop(); vm = null; } if (lock) lock.release(); },
   };
 }

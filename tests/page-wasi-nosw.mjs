@@ -27,7 +27,7 @@ async function until(re, ms = 120000) {
 }
 const send = (t) => p.evaluate((t) => send(t), t);
 try {
-  await p.goto('http://localhost:8124/index.html');
+  await p.goto('http://localhost:8124/index.html?engine=x86');
   check(await p.evaluate(() => !swOn()), 'no service worker controls the page');
   await p.evaluate(() => { if (!w) start(); });
   check(await until(/New UNIX username/), 'Linux starts on the page');

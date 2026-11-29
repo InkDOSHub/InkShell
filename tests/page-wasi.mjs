@@ -25,7 +25,7 @@ async function until(re, ms = 120000) {
 }
 const send = (t) => p.evaluate((t) => send(t), t);
 try {
-  await p.goto('http://localhost:8123/index.html');
+  await p.goto('http://localhost:8123/index.html?engine=x86');
   // the first visit installs the service worker; it takes control at once (clients.claim)
   const sw = await p.waitForFunction(() => !!(navigator.serviceWorker && navigator.serviceWorker.controller), null, { timeout: 30000 }).then(() => true, () => false);
   check(sw, 'service worker controls the page');
