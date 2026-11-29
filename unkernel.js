@@ -320,7 +320,7 @@ export function boot({ emit }) {
       .catch((e) => console.log('inkdos-setup not installed: ' + (e && e.message || e)));
     if (dead) { vm.stop(); return; }
     for (const x of later.splice(0)) handle(x);
-    setupWasi().then(() => { if (wasi) { dim('WebAssembly catalog: apk add NAME (or ☰ Store); inkvideo uses this browser\'s WebCodecs.'); storePump(); } },
+    setupWasi().then(() => { if (wasi) { dim('WebAssembly catalog: apk add NAME (or the menu, WASM programs); inkvideo uses this browser\'s WebCodecs.'); storePump(); } },
       (e) => { info.wasi = 'error: ' + (e && e.message || e); dim('[WebAssembly catalog not ready: ' + info.wasi + ']'); });
     vm.exited.then((r) => { if (lock) lock.release(); if (!dead) emit({ type: 'done', error: r && r.kind !== 'halt' && r.kind !== 'stopped' ? r.reason || r.kind : '' }); });
     document.addEventListener('visibilitychange', () => { if (document.hidden && vm) Promise.resolve(vm.sync()).catch(() => {}); });
