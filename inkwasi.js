@@ -194,21 +194,26 @@ function runViaServiceWorker(prog, start, srv) {
 
 /** The service worker's requests ({op:"call"|"wait", pid, nr, a, outLen} + data) -> answers, as worker.js gives them. */
 function listenServiceWorker(srv) {
-  const bc = new BroadcastChannel('inkshell-wasi-' + srv.opts.sid), inflight = new Map();
+  const bc = new BroadcastChannel('inkshell-wasi-' + srv.opts.sid), inflight = new Map(), last = new Map();
   const reply = (id, h, data) => { const b = pack(h, data); bc.postMessage({ id, body: b.buffer }, [b.buffer]); };
+  const answer = (id, res) => { if (res.gone) reply(id, { gone: 1 }); else reply(id, { r: res.r }, res.out); };
   bc.onmessage = async (e) => {
     const { id, body } = e.data, { h, out } = unpack(new Uint8Array(body));
     const prog = srv.byPid.get(h.pid);
     if (h.op === 'call') {
-      if (!prog) { reply(id, { gone: 1 }); return; }
-      inflight.set(h.pid, prog.request(h.pid, h.nr, h.a || [], out.length ? out : null, h.outLen || 0));
+      if (!prog) { last.delete(h.pid); reply(id, { gone: 1 }); return; }
+      // item M19: the Worker sends a call again when its request failed; the same seq is the same call (not made twice)
+      const l = last.get(h.pid), f0 = inflight.get(h.pid);
+      if (h.seq && l && l.seq === h.seq) { answer(id, l.res); return; }
+      if (!(h.seq && f0 && f0.seq === h.seq)) inflight.set(h.pid, { seq: h.seq, p: prog.request(h.pid, h.nr, h.a || [], out.length ? out : null, h.outLen || 0) });
     }
-    const p = inflight.get(h.pid);
-    if (!p) { reply(id, { gone: 1 }); return; }
-    const res = await Promise.race([p, new Promise((r) => setTimeout(() => r(null), 12000))]);
+    const f = inflight.get(h.pid);
+    if (!f) { reply(id, { gone: 1 }); return; }
+    const res = await Promise.race([f.p, new Promise((r) => setTimeout(() => r(null), 12000))]);
     if (!res) { reply(id, { pending: 1 }); return; }
-    inflight.delete(h.pid);
-    if (res.gone) reply(id, { gone: 1 }); else reply(id, { r: res.r }, res.out);
+    if (inflight.get(h.pid) === f) inflight.delete(h.pid);
+    if (f.seq) { last.delete(h.pid); last.set(h.pid, { seq: f.seq, res }); while (last.size > 64) last.delete(last.keys().next().value); }
+    answer(id, res);
   };
   return bc;
 }
@@ -287,9 +292,9 @@ export function serveInkWasi(vsock, opts = {}) {
       const w = prog.runner;
       if (!prog.exited) { // item M19: the Worker died (or ended) without exit_group: the stub would wait for a call forever
         srv.stats.lost = (srv.stats.lost || 0) + 1;
-        srv.log && srv.log(`${prog.argv0()}: Worker ended without exit (${m.dead ? 'error: ' + m.why : 'code ' + m.code}) after ${prog.calls} calls, try ${prog.tries + 1}`);
+        srv.log && srv.log(`${prog.argv0()}: Worker ended without exit (${m.dead ? 'error: ' : 'code ' + m.code + ' '}${m.why || ''}) after ${prog.calls} calls, try ${prog.tries + 1}`);
         if (w) { try { w.terminate(); } catch {} w.prog = null; prog.runner = null; }
-        if (m.dead && !prog.calls && prog.tries < 2 && !srv.closed) { prog.tries++; srv.stats.restarts = (srv.stats.restarts || 0) + 1; setTimeout(launch, 50 * prog.tries); return; } // never ran: start it again
+        if ((m.dead || m.code === -1) && !prog.calls && prog.tries < 2 && !srv.closed) { prog.tries++; srv.stats.restarts = (srv.stats.restarts || 0) + 1; setTimeout(launch, 50 * prog.tries); return; } // never ran: start it again
         prog.request(pid, 231, [m.code || 134]); prog.end(); return;
       }
       if (w && !m.dead && !srv.closed && srv.idle.length < 2) { w.prog = null; prog.runner = null; srv.idle.push(w); }

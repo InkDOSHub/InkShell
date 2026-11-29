@@ -13,19 +13,24 @@ onmessage = async (ev) => {
   prof && prof('onmessage');
   const { args, envs } = parseInfo(info);
   const url = new URL('__wasi?s=' + encodeURIComponent(sid), self.location).href;
+  // item M19: a request that fails (WebKit: the first sync XHR of a second WASM program at once) is sent again, up to 6 times
+  // (10..320 ms apart); the call's seq lets the host answer a repeat from the call it already has instead of making it twice
+  let why = '', seq = 0;
   const post = (h, data) => {
-    const t0 = dbg ? performance.now() : 0, q = new XMLHttpRequest();
-    q.open('POST', url, false);
-    q.responseType = 'arraybuffer';
-    try { q.send(pack(h, data)); } catch (e) { throw new Exit(-1); }
-    if (q.status !== 200) throw new Exit(-1);
-    if (dbg) { calls.n++; calls.ms += performance.now() - t0; }
-    return unpack(new Uint8Array(q.response));
+    const body = pack(h, data);
+    for (let i = 0; ; i++) {
+      const t0 = dbg ? performance.now() : 0, q = new XMLHttpRequest();
+      let ok = false;
+      try { q.open('POST', url, false); q.responseType = 'arraybuffer'; q.send(body); ok = q.status === 200; if (!ok) why = 'HTTP ' + q.status; } catch (e) { why = String(e && (e.name || e.message) || e); }
+      if (ok) { if (dbg) { calls.n++; calls.ms += performance.now() - t0; } return unpack(new Uint8Array(q.response)); }
+      if (i >= 6) throw new Exit(-1);
+      const until = performance.now() + 10 * (1 << i); while (performance.now() < until); // no Atomics.wait here (no SharedArrayBuffer)
+    }
   };
   const sys1 = (nr, a = [], data, outLen = 0, to = pid) => { // to: a child this program forked (item 78)
-    let r = post({ op: 'call', pid: to, nr, a, outLen }, data);
+    let r = post({ op: 'call', pid: to, nr, a, outLen, seq: ++seq }, data);
     while (r.h.pending) r = post({ op: 'wait', pid: to });
-    if (r.h.gone) { if (to !== pid) return { r: -3, out: null }; throw new Exit(-1); }
+    if (r.h.gone) { if (to !== pid) return { r: -3, out: null }; why = 'gone (nr ' + nr + ')'; throw new Exit(-1); }
     return { r: r.h.r, out: r.out };
   };
   // item M19: the stub answers AGAIN (-1000) for a read/write still blocked on a pipe after its own 20 ms poll: ask again
@@ -36,5 +41,5 @@ onmessage = async (ev) => {
     slots: new Map(slots || []), prof, onSlot: (k, slot) => postMessage({ type: 'slot', key: k, slot }),
     // the compiled module goes back to the page, which hands it to the next Worker of the same file
     onModule: (k, mod) => { try { postMessage({ type: 'module', key: k, module: mod }); } catch {} } });
-  postMessage({ type: 'done', pid, code });
+  postMessage({ type: 'done', pid, code, why });
 };
