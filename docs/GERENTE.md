@@ -112,6 +112,7 @@ Autorizações em vigor (semana 3, até ter 1/12): sem teto de 30 pts; 27/11 sem
 
 ## 10. Log (1 linha por merge, mais nova em cima)
 Formato: `AAAA-MM-DD | #PR | item | resultado curto | próximo passo`
+- 2026-11-29 | #160 (draft) | M14 ☰ Arquivos/upload no unkernel | travado: 4 rodadas = teto; Chromium tudo verde, WebKit 27.2 escrita no /mnt falha no OPFS do Playwright ("out of memory"); 2 pts queimados | retomar 1x com sonda OPFS no WebKit do CI
 - 2026-11-29 | #158 | regra 2 em paralelo | dono: "autorizo quebrar a regra 2 em paralelo" → até 4 itens; crédito 55% (dono) | M11 + M12 (velocidade) + M13 (.pyc) + M14 (☰ Arquivos/upload/escrita /mnt no unkernel)
 - 2026-11-29 | M13 | .pyc da stdlib python3 WASM | hipótese do M9 falsa: `python312.zip` tem 460 .pyc (magic 3.12) e 0 .py; PIL também .pyc; nada a consertar (1 pt, 0 rodadas) | só com medida: zip store (sem deflate) / custo de `site` / Liftoff vs TurboFan
 - 2026-11-29 | #156 | M10 medir memória do navegador por parte (unkernel) | feito (2 rodadas = teto): PSS por processo, `?mem` 384/256/192 (L2 mesmos hashes); [CI-WebKit 27.2] piso 274, boot 487, `apk add` 843 (maior degrau), pico L2 892, 12 WASM 984; [CI-Chromium 159] 165/314/550/583/621; `?mem` 192 vs 384 só ~10-16 MB; ~36 (WebKit) / ~23 (Chromium) MB por Worker WASM [ESTIMADO]; teto proposto por parte somando 700 no ROADMAP M10 | decidir: fila de Workers (<= 4), medir o degrau do `apk add` por etapa, antes de mexer em `?mem`
