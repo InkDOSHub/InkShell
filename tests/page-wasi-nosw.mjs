@@ -27,7 +27,9 @@ async function until(re, ms = 120000) {
 }
 const send = (t) => p.evaluate((t) => send(t), t);
 try {
+  // the default page (no ?engine): Chromium 131 here has no WebAssembly JSPI, so the page picks InkSoC by itself (item M6)
   await p.goto('http://localhost:8124/index.html');
+  check(await p.evaluate(() => !UK), 'no JSPI here: the default page opens InkSoC (x86) by itself');
   check(await p.evaluate(() => !swOn()), 'no service worker controls the page');
   await p.evaluate(() => { if (!w) start(); });
   check(await until(/New UNIX username/), 'Linux starts on the page');

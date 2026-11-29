@@ -66,7 +66,7 @@ async function step(name, cmd, re, ms, bytes, expectOk = false, want = null) {
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\\/]/g, '\\$&');
 try {
   phase = 'boot'; const tb = Date.now();
-  await p.goto('http://localhost:8125/index.html' + (E.RD ? '?rd=' + E.RD : ''));
+  await p.goto('http://localhost:8125/index.html?engine=x86' + (E.RD ? '&rd=' + E.RD : ''));
   if (sw === 'allow') check(await p.waitForFunction(() => !!(navigator.serviceWorker && navigator.serviceWorker.controller), null, { timeout: 30000 }).then(() => true, () => false), 'service worker controls the page');
   else check(await p.evaluate(() => !swOn()), 'no service worker controls the page');
   await p.evaluate(() => { if (!w) start(); });

@@ -1,4 +1,4 @@
-// One WebAssembly program of the unkernel guest (item M3), in a Worker of its own (Node worker_threads or a
+// One WebAssembly program (or a JS program: inkvideo, which may end asynchronously) of the unkernel guest (item M3), in a Worker of its own (Node worker_threads or a
 // page's Worker), started by inkwasi.js. InkShell's wasi.js runs it; each Linux call it makes is a synchronous
 // request over a SharedArrayBuffer to inkwasi.js, which has the guest process (inkwasi) make it.
 import { runModule, parseInfo, Exit } from './wasi.js?v=24';
@@ -8,7 +8,7 @@ const wt = node ? await import('node:worker_threads') : null;
 const post = (m) => (node ? wt.parentPort.postMessage(m) : self.postMessage(m));
 const onMsg = (f) => (node ? wt.parentPort.on('message', f) : (self.onmessage = (e) => f(e.data)));
 
-onMsg((m) => {
+onMsg(async (m) => {
   const ctl = new Int32Array(m.sab, 0, 8), f64 = new Float64Array(m.sab, 32, 7), data = new Uint8Array(m.sab, 128);
   const { args, envs } = parseInfo(m.info);
   const sys = (nr, a = [], d, outLen = 0, to = m.pid) => {
@@ -27,7 +27,7 @@ onMsg((m) => {
   let calls = 0, callMs = 0; const sys0 = sys, sysP = P ? (...q) => { const c0 = performance.now(); calls++; try { return sys0(...q); } finally { callMs += performance.now() - c0; } } : sys;
   let code = 134;
   try {
-    code = runModule({ bytes: null, key: m.key, module: m.module, args, envs, base: m.base, size: m.size, sys: sysP, spawn: 2, prof,
+    code = await runModule({ bytes: m.bytes || null, key: m.key, module: m.module, args, envs, base: m.base, size: m.size, sys: sysP, spawn: 2, prof,
       slots: new Map([[m.key, m.slot]]) });
   } catch (e) { if (e instanceof Exit) code = e.code; }
   if (P) post({ type: 'prof', marks: P.join(', ') + ', calls ' + calls + ' (' + callMs.toFixed(1) + ' ms)' });

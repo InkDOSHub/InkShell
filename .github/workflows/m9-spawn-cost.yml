@@ -1,0 +1,31 @@
+name: M9 WASM spawn cost
+# Item M9 (measure only): phases of a WebAssembly program start on the unkernel engine from Node 24 (tests/m9-spawn-cost.mjs).
+on:
+  push:
+    paths: ['tests/m9-spawn-cost.mjs', '.github/workflows/m9-spawn-cost.yml']
+  workflow_dispatch:
+env:
+  UK_VERSION: 0.2.0-261127-3b71fa5
+jobs:
+  m9:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: unkernel from npm (pinned version)
+        run: npm i --no-audit --no-fund --no-save --no-package-lock unkernel@$UK_VERSION
+      - name: syntax
+        run: node --check tests/m9-spawn-cost.mjs
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/m3/cat
+          key: m3-cat-${{ hashFiles('overlay/etc/inksoc/wasm-catalog') }}
+      - name: catalog files (sha256 checked) + overlay into the mount folder
+        run: timeout 300 sh tests/m3-prep.sh $RUNNER_TEMP/m3 python3 py3-pip grep
+      - name: measure
+        # run outside the checkout: the repo has an alpine/ folder
+        run: |
+          F=; node --v8-options | grep -q -- '--experimental-wasm-exnref' && F=--experimental-wasm-exnref
+          cd $RUNNER_TEMP && timeout 600 node $F $GITHUB_WORKSPACE/tests/m9-spawn-cost.mjs $RUNNER_TEMP/m3 | tee m9.log | grep -v '^\[inkwasi\]'

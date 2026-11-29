@@ -155,9 +155,11 @@ jobs:
         timeout-minutes: 8
         run: timeout 300 node tests/page-wasi-nosw.mjs tests/hashsum.wasm
   page-unkernel:
-    # item M2: index.html?engine=unkernel boots Alpine (aarch64) on unkernel in the page's xterm; Chromium >= 137 has JSPI
+    # items M2 + M6: index.html (default engine = unkernel where JSPI exists) boots Alpine (aarch64) on unkernel in the
+    # page's xterm; Chromium >= 137 has JSPI. M6: apk add jq, ☰ Store, inkvideo, /mnt folders on the default page
+    # + the owner's M6 gates (tests/m6-gates.mjs), in sequence on this same runner after the light test
     runs-on: ubuntu-24.04 # Playwright 1.55 has no browsers for ubuntu-latest (26.04)
-    timeout-minutes: 15
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -169,6 +171,45 @@ jobs:
       - name: Playwright (Chromium with JSPI)
         run: |
           npm i -s --no-save --no-package-lock playwright@1.55.0 && npx playwright install --with-deps chromium
-      - name: Page test on unkernel (load -> prompt, uname -m)
+      - name: jq and sed from the WebAssembly catalog (URL and sha256 from the catalog; the page mounts them at /mnt/cat)
+        timeout-minutes: 3
+        run: |
+          for n in jq sed; do
+            e=$(awk -F '\t' -v n="$n" '$1 == n' overlay/etc/inksoc/wasm-catalog); f=tests/$n.wasm
+            timeout 120 curl -fsSL --retry 3 -o "$f" "$(printf '%s' "$e" | cut -f2)"
+            echo "$(printf '%s' "$e" | cut -f3)  $f" | sha256sum -c
+          done
+      - name: Page test on unkernel, the default page (load -> prompt, uname -m, apk add jq, ☰ Store, inkvideo, /mnt)
+        timeout-minutes: 11
+        run: timeout 600 node tests/page-unkernel.mjs
+      - name: M6 gates input (Alpine 3.21 x86 python3 for InkSoC, as b-compare; unkernel gets Alpine aarch64 python3 with apk add --native)
         timeout-minutes: 6
-        run: timeout 300 node tests/page-unkernel.mjs
+        run: |
+          timeout 300 docker run --rm -v "$PWD":/w -w /w alpine:3.21 sh -c \
+            'mkdir /x && apk add -q --root /x --initdb --allow-untrusted --no-scripts --repositories-file /etc/apk/repositories python3 &&
+             tar -C /x -cf tests/zpkgs.tar usr/bin usr/lib lib etc/ssl 2>/dev/null; ls -la tests/zpkgs.tar'
+      - name: M6 gates (fallback, boot <= 3 s, b.py L1+L2 unkernel vs InkSoC, browser RSS <= 700 MB) [CI-Chromium]
+        timeout-minutes: 50
+        run: timeout 2900 node tests/m6-gates.mjs
+  m6-gates-webkit:
+    # the owner's M6 gates in WebKit too (the iPad engine): Playwright 1.65.1 = WebKit with JSPI + memory64 (probe #154)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Playwright 1.65.1 (WebKit)
+        run: timeout 400 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
+      - name: M6 gates input (Alpine 3.21 x86 python3 for InkSoC, as b-compare; unkernel gets Alpine aarch64 python3 with apk add --native)
+        timeout-minutes: 6
+        run: |
+          timeout 300 docker run --rm -v "$PWD":/w -w /w alpine:3.21 sh -c \
+            'mkdir /x && apk add -q --root /x --initdb --allow-untrusted --no-scripts --repositories-file /etc/apk/repositories python3 &&
+             tar -C /x -cf tests/zpkgs.tar usr/bin usr/lib lib etc/ssl 2>/dev/null; ls -la tests/zpkgs.tar'
+      - name: M6 gates in WebKit (fallback, boot <= 3 s, b.py L1+L2 unkernel vs InkSoC, browser RSS <= 700 MB) [CI-WebKit]
+        timeout-minutes: 60
+        env:
+          BROWSER: webkit
+        run: timeout 3500 node tests/m6-gates.mjs
