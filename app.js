@@ -2,10 +2,16 @@
 'use strict';
 const $ = (id) => document.getElementById(id);
 // item M6: the default engine is unkernel (a real Linux kernel in WebAssembly, unkernel.js; same messages as
-// worker.js) where the browser has WebAssembly JSPI; elsewhere, and with ?engine=x86, the old engine InkSoC (x86-64)
+// worker.js) where the browser has WebAssembly JSPI and memory64; elsewhere, with ?engine=x86 (alias ?engine=inksoc),
+// and when unkernel fails or does not boot in time, the old engine InkSoC (x86-64) opens by itself.
+// UK_DEFAULT = false keeps unkernel only behind ?engine=unkernel (the owner's gates, ROADMAP M6).
+const UK_DEFAULT = true;
 const ENGINE = new URLSearchParams(location.search).get('engine');
 const JSPI = typeof WebAssembly === 'object' && typeof WebAssembly.Suspending === 'function' && typeof WebAssembly.promising === 'function';
-const UK = ENGINE === 'unkernel' || (ENGINE !== 'x86' && JSPI);
+// memory64: a module with one 64-bit memory (limits flag 4) validates
+const MEM64 = (() => { try { return WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 5, 3, 1, 4, 1])); } catch (e) { return false; } })();
+let UK = ENGINE === 'unkernel' || (UK_DEFAULT && ENGINE !== 'x86' && ENGINE !== 'inksoc' && JSPI && MEM64);
+const UK_AUTO = UK && ENGINE !== 'unkernel'; // chosen by the page: falls back to InkSoC by itself
 const term = new Terminal({
   convertEol: true, cursorBlink: true, fontSize: 14, scrollback: 5000,
   fontFamily: 'ui-monospace, Menlo, "SF Mono", Consolas, monospace',
@@ -167,7 +173,7 @@ function ukEngine() {
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);
     if (dead) eng.stop();
-  }, (e) => emit({ type: 'done', error: 'unkernel did not load: ' + e.message }));
+  }, (e) => emit({ type: 'done', boot: true, error: 'unkernel did not load: ' + e.message }));
   return fake;
 }
 function start() {
@@ -190,6 +196,12 @@ function start() {
     else if (m.type === 'info') { pref.set('alpine-user', m.user || ''); }
     else if (m.type === 'wasi-start') wasiStart(m);
     else if (m.type === 'wasi-end') { const pp = WPROF && wprofPage.get(m.pid); if (pp) { pp.push(['wend-msg', wnow()]); (window.__wprofEng ||= {})[m.pid] = m.prof; } wasiEnd(m.pid); if (pp) { pp.push(['terminated', wnow()]); wprofPage.delete(m.pid); } }
+    else if (m.type === 'done' && m.boot && UK && UK_AUTO) { // unkernel could not boot here: InkSoC instead
+      term.write('\r\n\x1b[33m[unkernel did not start (' + (m.error || '?') + '): opening the x86 engine, InkSoC]\x1b[0m\r\n');
+      if (w) w.terminate();
+      w = null; UK = false; window.__ukFallback = m.error || 'boot';
+      start();
+    }
     else if (m.type === 'done') {
       term.write('\r\n\x1b[2m[' + (m.error ? 'stopped: ' + m.error : 'Linux ended') + ']\x1b[0m\r\n');
       if (w) w.terminate();

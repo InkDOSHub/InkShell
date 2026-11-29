@@ -195,7 +195,7 @@ export function boot({ emit }) {
       const why = sup.problems.join('; ');
       const href = noSupport(why);
       out('\x1b[33mThis browser cannot run the unkernel engine: ' + why + '\x1b[0m\r\nThe x86 engine (InkSoC): ' + href + '\r\n');
-      emit({ type: 'done', error: 'no JSPI in this browser' });
+      emit({ type: 'done', boot: true, error: 'no JSPI in this browser' });
       return;
     }
     const mem = Math.max(128, Math.min(4096, parseInt(q.get('mem'), 10) || 384));
@@ -214,18 +214,26 @@ export function boot({ emit }) {
       onUserOutput: (text) => out(text),
       onUserspace: (why) => { info.userspace = [why, Math.round(performance.now() - t0)]; },
     });
+    // ?ukfail=1 (tests): a boot that fails; ?uktimeout=MS (default 30000): a boot slower than that counts as failed
+    const limit = Math.max(1000, parseInt(q.get('uktimeout'), 10) || 30000);
+    let timer = null;
     try {
-      vm = await createKernel({
+      if (q.get('ukfail') === '1') throw new Error('boot failure forced by ?ukfail=1');
+      vm = await Promise.race([createKernel({
         distro: DISTRO, memoryMiB: mem, net, disks, worker: false,
         consoleSize: size,
         onOutput: (b) => router.write(b),
         onProgress: (p) => { if (p.stage !== last) { last = p.stage; info.stages.push([p.stage, Math.round(performance.now() - t0)]); } },
         log: (s) => console.log(s),
-      });
+      }).then((k) => { if (dead || timer === 'late') k.stop(); return k; }),
+      new Promise((res, rej) => { timer = setTimeout(() => { timer = 'late'; rej(new Error('no boot within ' + limit + ' ms')); }, limit); })]);
+      clearTimeout(timer);
     } catch (e) {
+      clearTimeout(timer);
       const why = (e && e.message) || String(e);
-      if (e && e.stage === 'support') noSupport(why);
-      emit({ type: 'done', error: 'unkernel: ' + why });
+      if (e && e.stage === 'support' && q.get('engine') === 'unkernel') noSupport(why);
+      vm = null;
+      emit({ type: 'done', boot: true, error: 'unkernel: ' + why });
       if (lock) lock.release();
       return;
     }
