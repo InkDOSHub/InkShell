@@ -20,9 +20,25 @@
   #keys{display:flex;gap:4px;padding:6px;overflow-x:auto;background:var(--term);border-top:1px solid #222}
   #keys button{font:13px ui-monospace,Menlo,monospace;background:#26262b;color:#ddd;border:0;border-radius:6px;padding:6px 10px;min-width:40px}
   #keys button.on{background:#7c3aed;color:#fff}
-  #info{display:none;padding:10px 14px;font-size:13px;color:var(--muted);background:var(--card);border-bottom:1px solid var(--border)}
-  #info.show{display:block}
-  #info code{font-size:12px}
+  #about p{margin:0 0 8px;line-height:1.45}
+  #about code{font-size:12px}
+  .pg .fila{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-top:8px}
+  .pg .fila .v{font-variant-numeric:tabular-nums;color:var(--muted);font-size:13px}
+  .pg input[type=range]{width:100%;margin:6px 0 0;accent-color:var(--accent)}
+  .pg .marcas{position:relative;height:16px;margin:2px 8px 0;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+  .pg .marcas span{position:absolute;top:0;transform:translateX(-50%);white-space:nowrap}
+  .pg .marcas span::before{content:"";position:absolute;left:50%;top:-5px;width:1px;height:4px;background:currentColor;opacity:.6}
+  .pg .marcas span:first-child{transform:none;margin-left:-8px}
+  .pg .marcas span:last-child:not(:first-child){transform:translateX(-100%);margin-left:8px}
+  .pg .marcas span:first-child::before{left:8px}
+  .pg .marcas span:last-child:not(:first-child)::before{left:auto;right:8px}
+  .pg .marcas span.off{opacity:.35}
+  .pg label.chk{align-items:center}
+  .pg input[type=checkbox]{accent-color:var(--accent);width:16px;height:16px;margin:0}
+  .pg .medidor{height:6px;border-radius:3px;background:var(--btn);border:1px solid var(--border);overflow:hidden;margin-top:4px}
+  .pg .medidor i{display:block;height:100%;width:0;background:var(--accent);transition:width .4s}
+  .pg #apply{font:inherit;font-size:14px;background:var(--btn);border:1px solid var(--accent);border-radius:8px;color:var(--text);padding:8px 12px;cursor:pointer}
+  .pg #apply[hidden]{display:none}
   /* Settings: a page of its own over the terminal; its bar has only a small red X back to the terminal */
   .pg{position:fixed;inset:0;z-index:2000;display:flex;flex-direction:column;background:var(--bg);color:var(--text);padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left)}
   .pg[hidden]{display:none}
@@ -83,7 +99,7 @@
     #dl .grade{grid-template-columns:repeat(auto-fill,minmax(86px,1fr))}
   }
   /* inside InkOS (?inkos=1) the window is the terminal: only the menu stays in the bar */
-  /* Store: the WebAssembly catalog, one row per package */
+  /* WASM programs (was Store): the WebAssembly catalog, one row per package */
   #st-list{display:flex;flex-direction:column;gap:8px}
   #st .pkg{display:flex;align-items:center;gap:12px;border:1px solid var(--border);border-radius:10px;padding:10px 12px;background:var(--card)}
   #st .pkg .d{flex:1;min-width:0}
@@ -102,15 +118,14 @@
   <span class="ink-title"><img src="/assets/icones-inkdos/terminal.svg?v=3" alt="" style="width:22px;height:22px;vertical-align:-5px;margin-right:6px">Alpine Linux</span>
   <button class="ink-btn" id="up" type="button">Send a file to your home folder</button>
   <button class="ink-btn" id="down" type="button">Files</button>
-  <button class="ink-btn" id="exp" type="button">Exportar (Linux → download)</button>
-  <button class="ink-btn" id="imp" type="button">Importar (arquivo → Linux)</button>
-  <button class="ink-btn" id="store" type="button">Store</button>
+  <button class="ink-btn" id="exp" type="button">Export (Linux → download)</button>
+  <button class="ink-btn" id="imp" type="button">Import (file → Linux)</button>
+  <button class="ink-btn" id="store" type="button">WASM programs</button>
   <button class="ink-btn" id="mount" type="button">Mount a folder of this device</button>
   <button class="ink-btn" id="save" type="button">Save files now</button>
   <button class="ink-btn" id="settings" type="button">Settings</button>
   <button class="ink-btn" id="i" type="button">About</button>
 </header>
-<div id="info">Alpine Linux on unkernel, a real Linux kernel compiled to WebAssembly (Alpine aarch64; GPL-2.0, github.com/pithings/unkernel), with <code>?engine=unkernel</code> in browsers with WebAssembly JSPI (Chrome/Edge 137+, Safari and iPadOS 27). By default (and with <code>?engine=x86</code>), Alpine Linux 3.21 (x86-64) on InkSoC, our own engine: it plays the part of the Linux kernel, like WSL 1, and runs Alpine's real programs. The first start creates your user and password. Your files are kept in this browser between visits. Type <code>help</code> for the guide. Network: <b>wisp</b> = a public wisp server (the one used by v86 Linux terminals), or none. Memory follows InkSoC: programs see 8 GB, the real RAM in use is half of this device's limit (Calibrate memory), and the rest goes to a swap file in this browser. The ☰ menu sends files to your home folder; ☰ Files shows them and saves them to this device; ☰ Store installs WebAssembly programs (python3, ruby). <b>Mount a folder</b> shows a folder of this device (iCloud Drive, On My iPad, a disk) at <code>/mnt/NAME</code>: programs read its files when they open them, and what they change or create goes back into the real folder within two seconds (where the browser lets a page write to folders; otherwise the folder is read-only and ☰ Files brings results out). BusyBox is GPL-2.0 (busybox.net); Alpine's packages keep their own licenses (alpinelinux.org).</div>
 <div id="box"><div id="term"></div>
 </div>
 <div id="keys">
@@ -122,22 +137,43 @@
 <div id="panel" class="pg" hidden>
 <div class="barra"><b>Settings</b><button id="fechar" class="fechar" type="button" title="Back to the terminal" aria-label="Back to the terminal"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 2l8 8M10 2l-8 8"/></svg></button></div>
 <div class="rolar"><div class="card">
-  <fieldset><legend>System</legend>
-    <label><input type="radio" name="sys" value="3.21" checked><span><strong>Alpine 3.21</strong> <span class="nota">x86-64 · stable</span></span></label>
+  <fieldset><legend>Distro</legend>
+    <label><input type="radio" name="sys" value="unkernel"><span><strong>Alpine Linux</strong> <span class="nota">aarch64 · unkernel, a real Linux kernel in WebAssembly</span></span></label>
+    <label><input type="radio" name="sys" value="x86"><span><strong>Alpine Linux 3.21</strong> <span class="nota">x86-64 · InkSoC, the reserve engine</span></span></label>
     <div class="nota" id="engine-text">Engine: InkSoC</div>
   </fieldset>
-  <fieldset><legend>Network</legend>
-    <label><input type="radio" name="net" value="wisp"><span><strong>wisp</strong> <span class="nota">the InkDOS Hub relay (unkernel) or a public server (InkSoC, the one used by v86 Linux terminals), the other one as reserve</span></span></label>
-    <label><input type="radio" name="net" value="off"><span><strong>No network</strong></span></label>
+  <fieldset id="res"><legend>Machine</legend>
+    <div class="fila"><span>Cores</span><span class="v" id="cpu-v"></span></div>
+    <input type="range" id="cpu-r" min="0" step="1" aria-label="Cores">
+    <div class="marcas" id="cpu-m"></div>
+    <div class="nota" id="cpu-n"></div>
+    <div class="fila"><span>Memory</span><span class="v" id="mem-v"></span></div>
+    <input type="range" id="mem-r" min="0" step="1" aria-label="Memory">
+    <div class="marcas" id="mem-m"></div>
+    <div class="fila"><span>Disk</span><span class="v" id="disk-v"></span></div>
+    <input type="range" id="disk-r" min="0" step="1" aria-label="Disk">
+    <div class="marcas" id="disk-m"></div>
+    <div class="nota" id="disk-n">Space for your files in this browser. It only grows: a smaller size keeps the current one.</div>
   </fieldset>
   <fieldset><legend>Memory</legend>
     <div class="nota" id="mem-text"></div>
     <div class="linha"><button id="calib" type="button">Calibrate memory</button></div>
   </fieldset>
+  <fieldset><legend>Network</legend>
+    <label class="chk"><input type="checkbox" id="net-on"><span><strong>Internet</strong> <span class="nota">through a wisp relay</span></span></label>
+    <label class="chk relay"><input type="checkbox" id="net-hub"><span>InkDOS Hub relay <span class="nota">first choice</span></span></label>
+    <label class="chk relay"><input type="checkbox" id="net-pub"><span>Public relay <span class="nota">the one used by v86 Linux terminals</span></span></label>
+  </fieldset>
+  <fieldset id="use"><legend>In use now</legend>
+    <div class="fila"><span>RAM</span><span class="v" id="use-ram-v">—</span></div><div class="medidor"><i id="use-ram"></i></div>
+    <div class="fila"><span>CPU</span><span class="v" id="use-cpu-v">—</span></div><div class="medidor"><i id="use-cpu"></i></div>
+    <div class="fila"><span>Page heap</span><span class="v" id="use-heap-v">—</span></div><div class="medidor"><i id="use-heap"></i></div>
+  </fieldset>
   <fieldset><legend>Your Linux</legend>
     <div class="nota" id="data-text"></div>
     <div class="linha"><button id="erase" class="perigo" type="button">Erase and start from zero</button></div>
   </fieldset>
+  <button id="apply" type="button" hidden>Restart with these settings</button>
   <button id="start" type="button" hidden>Start</button>
 </div></div>
 </div>
@@ -153,6 +189,27 @@
   <symbol id="ic-disk" viewBox="0 0 20 20"><rect x="2.5" y="5" width="15" height="10" rx="2" fill="none" stroke="#8e8e93" stroke-width="1.6"/><circle cx="14" cy="12" r="1" fill="#8e8e93"/></symbol>
   <symbol id="ic-side-folder" viewBox="0 0 20 20"><path d="M2.5 5.5a1.5 1.5 0 0 1 1.5-1.5h4l1.6 1.8H16a1.5 1.5 0 0 1 1.5 1.5v7.7a1.5 1.5 0 0 1-1.5 1.5H4a1.5 1.5 0 0 1-1.5-1.5z" fill="none" stroke="#0a84ff" stroke-width="1.6" stroke-linejoin="round"/></symbol>
 </svg>
+<div id="about" class="pg" hidden>
+<div class="barra"><b>About</b><button class="fechar" id="about-x" type="button" title="Back to the terminal" aria-label="Back to the terminal"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 2l8 8M10 2l-8 8"/></svg></button></div>
+<div class="rolar"><div class="card">
+  <fieldset><legend>Alpine Linux in the browser</legend>
+    <p>A Linux terminal that runs offline in this browser. The first start creates your user and password, like WSL. Your files stay in this browser between visits. Type <code>help</code> for the guide.</p>
+    <p class="nota" id="about-engine"></p>
+  </fieldset>
+  <fieldset><legend>Engines</legend>
+    <p><strong>unkernel</strong> (default where the browser has WebAssembly JSPI and memory64: Safari and iPadOS, Chrome and Edge): a real Linux kernel compiled to WebAssembly, running Alpine Linux for aarch64. GPL-2.0, github.com/pithings/unkernel.</p>
+    <p><strong>InkSoC</strong> (reserve, and in other browsers; <code>?engine=x86</code>): our own engine. It plays the part of the Linux kernel, like WSL 1, and runs Alpine Linux 3.21 for x86-64. If unkernel cannot start here, InkSoC opens by itself.</p>
+  </fieldset>
+  <fieldset><legend>Menu</legend>
+    <p><strong>Files</strong> shows your home folder and saves files to this device. <strong>Send a file</strong> puts one in your home folder. <strong>Export</strong> and <strong>Import</strong> move files and folders between Linux and this device.</p>
+    <p><strong>WASM programs</strong> installs WebAssembly builds of programs (python3, ruby and more); on unkernel, <code>apk add</code> also installs any native Alpine package. <strong>Mount a folder</strong> shows a folder of this device (iCloud Drive, On My iPad, a disk) at <code>/mnt/NAME</code>; what programs change goes back into the real folder within two seconds where the browser allows it, otherwise the folder is read-only and Export brings results out.</p>
+    <p><strong>Monitor</strong> shows guest RAM, CPU and the page memory. <strong>Settings</strong> chooses the distro, cores, memory, disk and network.</p>
+  </fieldset>
+  <fieldset><legend>Licenses</legend>
+    <p class="nota">unkernel and its Linux kernel: GPL-2.0 (github.com/pithings/unkernel). BusyBox: GPL-2.0 (busybox.net). Alpine's packages keep their own licenses (alpinelinux.org). Network relay: wisp (the InkDOS Hub relay, or a public one).</p>
+  </fieldset>
+</div></div>
+</div>
 <div id="dl" class="pg" hidden>
 <div class="barra"><b>Files</b><button class="fechar" id="dl-x" type="button" title="Back to the terminal" aria-label="Back to the terminal"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 2l8 8M10 2l-8 8"/></svg></button></div>
 <div class="rolar">
@@ -166,7 +223,7 @@
 <div id="dl-menu" hidden></div>
 </div>
 <div id="st" class="pg" hidden>
-<div class="barra"><b>Store</b><button class="fechar" id="st-x" type="button" title="Back to the terminal" aria-label="Back to the terminal"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 2l8 8M10 2l-8 8"/></svg></button></div>
+<div class="barra"><b>WASM programs</b><button class="fechar" id="st-x" type="button" title="Back to the terminal" aria-label="Back to the terminal"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 2l8 8M10 2l-8 8"/></svg></button></div>
 <div class="rolar"><div class="card">
   <div class="nota">WebAssembly builds: they run directly in the browser, much faster than x86 programs. Install is the same as <code>apk add NAME</code> in the terminal (your own entries go in <code>/etc/inksoc/wasm-catalog.local</code>).</div>
   <div id="st-list"></div>
@@ -178,7 +235,7 @@
 <input type="file" id="mountdir" webkitdirectory multiple hidden>
 <script src="vendor/xterm.js?v=1"></script>
 <script src="vendor/xterm-addon-web-links.js?v=1"></script>
-<script src="app.js?v=112"></script>
-<script src="monitor.js?v=2"></script>
+<script src="app.js?v=113"></script>
+<script src="monitor.js?v=3"></script>
 </body>
 </html>

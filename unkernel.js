@@ -267,13 +267,19 @@ export function boot({ emit }) {
       emit({ type: 'done', boot: true, error: 'no JSPI in this browser' });
       return;
     }
-    const mem = Math.max(128, Math.min(4096, parseInt(q.get('mem'), 10) || 384));
+    // Settings (app.js, start message `uk`): cores, memory, disk size, relays; the address (?mem=, ?net=0, ?wisp=) wins
+    const uk = m.uk || {};
+    const mem = Math.max(128, Math.min(4096, parseInt(q.get('mem'), 10) || uk.mem || 384));
+    const cpus = Math.max(1, Math.min(8, uk.cpus || 1));
+    const relays = [uk.hub !== false && HUB_WISP, uk.pub !== false && PUBLIC_WISP].filter(Boolean);
     let net;
-    if (m.network !== 'off' && q.get('net') !== '0') net = { kind: 'net', backend: { kind: 'wisp', servers: q.get('wisp') ? [q.get('wisp')] : [HUB_WISP, PUBLIC_WISP] } };
+    if (m.network !== 'off' && q.get('net') !== '0') net = { kind: 'net', backend: { kind: 'wisp', servers: q.get('wisp') ? [q.get('wisp')] : (relays.length ? relays : [HUB_WISP, PUBLIC_WISP]) } };
     const disks = [];
     if (q.get('data') !== '0') {
       lock = await dataLock();
-      disks.push({ kind: 'data', template: 'bundled', mode: lock.mode });
+      const disk = { kind: 'data', template: 'bundled', mode: lock.mode };
+      if (uk.diskGiB > 0) disk.size = uk.diskGiB * 1073741824; // the saved disk only grows (unkernel relabels it, the guest resizes its file system)
+      disks.push(disk);
       if (lock.mode !== 'persistent') dim('[another tab has the saved disk: this tab\'s /data is a copy in memory]');
     }
     let last = '';
@@ -289,7 +295,7 @@ export function boot({ emit }) {
     try {
       if (q.get('ukfail') === '1') throw new Error('boot failure forced by ?ukfail=1');
       vm = await Promise.race([createKernel({
-        distro: DISTRO, memoryMiB: mem, net, disks, worker: false,
+        distro: DISTRO, memoryMiB: mem, net, disks, worker: false, ...(cpus > 1 ? { cpus } : {}),
         consoleSize: size,
         onOutput: (b) => router.write(b),
         onProgress: (p) => { if (p.stage !== last) { last = p.stage; info.stages.push([p.stage, Math.round(performance.now() - t0)]); } },
@@ -314,7 +320,7 @@ export function boot({ emit }) {
       .catch((e) => console.log('inkdos-setup not installed: ' + (e && e.message || e)));
     if (dead) { vm.stop(); return; }
     for (const x of later.splice(0)) handle(x);
-    setupWasi().then(() => { if (wasi) { dim('WebAssembly catalog: apk add NAME (or ☰ Store); inkvideo uses this browser\'s WebCodecs.'); storePump(); } },
+    setupWasi().then(() => { if (wasi) { dim('WebAssembly catalog: apk add NAME (or the menu, WASM programs); inkvideo uses this browser\'s WebCodecs.'); storePump(); } },
       (e) => { info.wasi = 'error: ' + (e && e.message || e); dim('[WebAssembly catalog not ready: ' + info.wasi + ']'); });
     vm.exited.then((r) => { if (lock) lock.release(); if (!dead) emit({ type: 'done', error: r && r.kind !== 'halt' && r.kind !== 'stopped' ? r.reason || r.kind : '' }); });
     document.addEventListener('visibilitychange', () => { if (document.hidden && vm) Promise.resolve(vm.sync()).catch(() => {}); });

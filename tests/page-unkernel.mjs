@@ -84,6 +84,25 @@ try {
   console.log('monitor:', mon);
   check(/RAM \d+\/\d+ MiB · CPU (\d+ %|—) · heap/.test(mon), 'Monitor entry shows RAM, CPU and heap', mon);
 
+  // shell UI: About is a window; Settings has the cores/memory/disk sliders with their points, network checkboxes, live bars
+  const ui = await p.evaluate(() => {
+    $('i').click(); const about = !$('about').hidden && /unkernel/.test($('about').textContent);
+    return { about };
+  });
+  await p.screenshot({ path: 'ui-about.png' }).catch(() => {});
+  await p.evaluate(() => { $('about-x').click(); $('settings').click(); });
+  await p.waitForTimeout(4500);
+  await p.screenshot({ path: 'ui-settings.png', fullPage: true }).catch(() => {});
+  Object.assign(ui, await p.evaluate(() => {
+    const r = { sliders: ['cpu', 'mem', 'disk'].map((k) => ($(k + '-r').type === 'range' ? $(k + '-m').children.length : 0)).join(','),
+      net: $('net-on').type === 'checkbox' && $('net-on').checked, distro: document.querySelector('input[name=sys][value=unkernel]').checked,
+      bars: $('use-ram-v').textContent, memV: $('mem-v').textContent };
+    $('fechar').click();
+    return r;
+  }));
+  check(ui.about && /^\d+,\d+,\d+$/.test(ui.sliders) && !/(^|,)0(,|$)/.test(ui.sliders) && ui.net && ui.distro && /MiB/.test(ui.bars) && ui.memV === '384 MB',
+    'About window + Settings: sliders with points (cores, memory, disk), network checkbox, distro, live RAM bar', JSON.stringify(ui));
+
   // item M6: overlay + inksoc-uk-setup + the bridge, and the service worker controls the page
   const ready = await p.waitForFunction(() => window.__uk && window.__uk.wasi !== 'starting', null, { timeout: 120000 }).then(() => true, () => false);
   const st = await p.evaluate(() => ({ wasi: window.__uk.wasi, ms: window.__uk.wasiMs, sw: !!(navigator.serviceWorker && navigator.serviceWorker.controller) }));
