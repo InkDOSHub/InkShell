@@ -7,7 +7,7 @@
 //  3. `gzip -c | gzip -dc | sha256sum` on 1 MB (and 64 KB) with both gzip as WASM, 120 s cap: does it hang; on a hang the guest's process states,
 //     /proc/PID/wchan and /proc/PID/syscall of each side (63 = read, 64 = write on aarch64) say which side waits. Variants: one side busybox.
 //  4. the same steps on InkSoC (busybox only: no WASM there).
-// Times are measured inside the guest with `date +%s%N` (one timer for every case). Every number is [CI-Chromium] or [CI-WebKit].
+// Times are measured inside the guest from /proc/uptime (10 ms steps; one timer for every case). Every number is [CI-Chromium] or [CI-WebKit].
 // usage: node tests/m18-wasm-speed.mjs   (repo root; Playwright pinned in the workflow; BROWSER=webkit; ONLY=unkernel|inksoc; GITHUB_STEP_SUMMARY gets the tables)
 import { chromium, webkit } from 'playwright';
 import http from 'node:http';
@@ -74,14 +74,14 @@ async function sh(t, cmd, cap = 60000) {
   const s = await t.until(new RegExp(`M18E${id}2\\s*\\n`), cap, true);
   return s;
 }
-const lines = (s, label) => [...(s || '').matchAll(/^M18\|([\w-]+)\|(-?\d+)\|(.*?)\s*$/gm)].filter((m) => !label || m[1] === label).map((m) => ({ label: m[1], ms: +m[2], extra: m[3] }));
+const lines = (s, label) => [...(s || '').matchAll(/M18\|([\w-]+)\|(-?\d+)\|(.*?)\s*$/gm)].filter((m) => !label || m[1] === label).map((m) => ({ label: m[1], ms: +m[2], extra: m[3] }));
 const first = (s, label) => lines(s, label)[0];
 
 // a command in the background (a hang cannot stop the test): resolves with its M18 line or null at the cap
 async function bg(t, label, script, cap, diag) {
   const id = ++seq;
   await t.p.evaluate(() => term.clear());
-  await t.send(`( ${script} ) & echo M18B${id}$((1+1))\r`);
+  await t.send(`( ${script} ) & echo; echo M18B${id}$((1+1))\r`);
   const t0 = Date.now(); let s;
   for (;;) {
     s = await t.text();
@@ -102,10 +102,10 @@ async function procs(t) {
   return { procs: [...(s || '').matchAll(/^M18P\|(\d+)\|([^|]*)\|([^|]*)\|([^|]*)\|(.*?)\s*$/gm)].map((m) => `${m[2]}[${m[1]}] state ${m[3]} wchan ${m[4] || '-'} syscall ${m[5] || '-'}`), inkwasi: ik };
 }
 
-const MSFN = 'ms(){ n=$(date +%s%N); echo ${n%??????}; }';
+const MSFN = 'ms(){ read u _ </proc/uptime; echo ${u%.*}${u#*.}0; }'; // ms of guest uptime (10 ms steps): busybox date on unkernel has no %N
 async function guestSetup(t, wasm) {
   await sh(t, MSFN);
-  const o = await sh(t, 'echo "M18|date|$(ms)|$(date +%s%N)"; echo "M18|bb|0|$(/bin/busybox | head -n 1 | cut -c1-40)"; echo "M18|arch|0|$(uname -m) $(id -u)"; head -c 10485760 /dev/zero > /tmp/10m; head -c 1048576 /dev/zero > /tmp/1mz; head -c 1048576 /dev/urandom > /tmp/1m; head -c 65536 /dev/urandom > /tmp/64k; ls -l /tmp/10m /tmp/1m /tmp/64k | wc -l', 120000);
+  const o = await sh(t, 'echo "M18|date|$(ms)|$(cut -d\" \" -f1 /proc/uptime)"; echo "M18|bb|0|$(/bin/busybox | head -n 1 | cut -c1-40)"; echo "M18|arch|0|$(uname -m) $(id -u)"; head -c 10485760 /dev/zero > /tmp/10m; head -c 1048576 /dev/zero > /tmp/1mz; head -c 1048576 /dev/urandom > /tmp/1m; head -c 65536 /dev/urandom > /tmp/64k; ls -l /tmp/10m /tmp/1m /tmp/64k | wc -l', 120000);
   say(`[${TAG}] guest: ` + JSON.stringify(lines(o).map((x) => x.label + ' ' + x.ms + ' ' + x.extra)));
   if (wasm) {
     await sh(t, `printf '${TINY_PRINTF}' > /root/wtrue; chmod +x /root/wtrue`, 30000);
@@ -131,9 +131,17 @@ async function startsSection(t, R, wasm, profs) {
   const one = async (label, cmd) => { const s = await sh(t, `s=$(ms); ${cmd}; e=$(ms); echo "M18|${label}|$((e-s))|rc"`, 120000); return first(s, label)?.ms ?? NaN; };
   if (wasm) {
     R.starts.wasmFirst = await one('wfirst', '/root/wtrue');
-    const p0 = profs.length;
+    const p0 = profs.length, w0 = await t.p.evaluate(() => (window.__wprof || []).length);
     R.starts.wasm = await cmpStart(t, 'w30', '/root/wtrue');
     await t.p.waitForTimeout(1500);
+    const wp = await t.p.evaluate((n) => JSON.stringify((window.__wprof || []).slice(n)), w0).then(JSON.parse, () => []);
+    R.starts.wprofN = wp.length; R.starts.wprofSample = wp[0] || null; R.starts.consoleProfs = profs.length - p0;
+    const pairs = new Map();
+    for (const e of wp) {
+      const ev = [...(e.page || []).map((x) => ['page ' + x[0], x[1]]), ...(e.worker || []).map((x) => ['worker ' + x[0], x[1]])].sort((a, b) => a[1] - b[1]);
+      for (let i = 1; i < ev.length; i++) { const k = ev[i - 1][0] + ' -> ' + ev[i][0]; if (!pairs.has(k)) pairs.set(k, []); pairs.get(k).push(ev[i][1] - ev[i - 1][1]); }
+    }
+    R.starts.phases = [...pairs].map(([k, v]) => [k, med(v), v.length]);
     const mine = profs.slice(p0).filter((m) => /wtrue/.test(m)).map(parseProf);
     const d = (w, a, b) => (w[a] != null && w[b] != null ? w[a] - w[b] : undefined);
     const col = (fn) => med(mine.map(fn).filter((x) => x != null && Number.isFinite(x)));
@@ -188,7 +196,7 @@ async function runEngine(browser, eng) {
   const R = { eng, boot: -1 };
   const wasm = eng === 'unkernel', profs = [];
   try {
-    const t = await page(browser, BASE + (wasm ? '?engine=unkernel' : '?engine=inksoc'), profs);
+    const t = await page(browser, BASE + (wasm ? '?engine=unkernel&wasiprof=1' : '?engine=inksoc'), profs);
     if (wasm) {
       const ok = await t.until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 240000);
       R.boot = ok ? Date.now() - t.t0 : -1;
@@ -197,12 +205,13 @@ async function runEngine(browser, eng) {
       if (!ready || (await t.p.evaluate(() => window.__uk.wasi)) !== 'ready') throw new Error('WebAssembly catalog not ready');
       R.isolated = await t.p.evaluate(() => !!self.crossOriginIsolated);
       say(`[${TAG}] unkernel boot ${R.boot} ms, crossOriginIsolated ${R.isolated}, prof-patched unkernel.js served ${patched}x`);
-      await t.send('apk add gzip coreutils 2>&1 | tail -n 3; head -c 4 /usr/local/bin/gzip | /bin/busybox od -An -tx1 | sed "s/^/gzip-magic/"; ls -l /usr/local/bin/gzip /usr/local/bin/wc | wc -l; echo apk-done\r');
-      const a = await t.until(/apk-done\s*\n/, 300000);
+      await t.send('apk add gzip coreutils 2>&1 | tail -n 3; head -c 4 /usr/local/bin/gzip | /bin/busybox od -An -tx1 | sed "s/^/gzip-magic/"; ls -l /usr/local/bin/gzip /usr/local/bin/wc | wc -l; echo apk-$((1+1))\r');
+      const a = await t.until(/^apk-2\s*$/m, 300000);
       if (!a) throw new Error('apk add gzip coreutils');
-      const mg = /gzip-magic\s*([0-9a-f ]+)/.exec(a);
-      R.gzipMagic = mg ? mg[1].trim() : '?';
-      say(`[${TAG}] gzip magic after apk add: ${R.gzipMagic} (00 61 73 6d = WebAssembly)`);
+      const mg = await sh(t, 'echo "M18|magic|0|$(head -c 4 /usr/local/bin/gzip | /bin/busybox od -An -tx1)"; echo "M18|wc|0|$(head -c 4 /usr/local/bin/wc | /bin/busybox od -An -tx1)"', 30000);
+      R.gzipMagic = (first(mg, 'magic') || {}).extra || '?';
+      R.wcMagic = (first(mg, 'wc') || {}).extra || '?';
+      say(`[${TAG}] after apk add: gzip starts ${R.gzipMagic}, wc starts ${R.wcMagic} (00 61 73 6d = WebAssembly)`);
     } else {
       if (!(await t.until(/New UNIX username/, 120000))) throw new Error('InkSoC did not start');
       R.boot = Date.now() - t.t0;
@@ -232,11 +241,15 @@ await browser.close().catch(() => {});
 // ---- report ----
 const uk = runs.find((r) => r.eng === 'unkernel'), is = runs.find((r) => r.eng === 'inksoc');
 md(`### M18 WASM start cost and pipe speed [${TAG} ${ver}], one job, in sequence`, '');
-md(`boot: unkernel ${uk?.boot ?? '-'} ms, InkSoC ${is?.boot ?? '-'} ms; crossOriginIsolated (unkernel page): ${uk?.isolated}; gzip after apk add starts with bytes: ${uk?.gzipMagic ?? '-'} (00 61 73 6d = WebAssembly)`, '');
+md(`boot: unkernel ${uk?.boot ?? '-'} ms, InkSoC ${is?.boot ?? '-'} ms; crossOriginIsolated (unkernel page): ${uk?.isolated}; gzip after apk add starts with bytes: ${uk?.gzipMagic ?? '-'}, wc: ${uk?.wcMagic ?? '-'} (00 61 73 6d = WebAssembly)`, '');
 md(`#### 1. Start of a program, ms per start (30 starts in a loop, guest timer) [${TAG}]`, '', '| engine | program | first start | ms per start (30) | again (30) |', '|---|---|---|---|---|');
 if (uk?.starts) md(`| unkernel | trivial WASM (proc_exit) | ${f1(uk.starts.wasmFirst)} | ${f1(uk.starts.wasm)} | ${f1(uk.starts.wasm2)} |`);
 for (const r of [uk, is]) if (r?.starts) md(`| ${r.eng} | busybox /bin/true | - | ${f1(r.starts.bb)} | ${f1(r.starts.bb2)} |`);
-if (uk?.starts?.prof) {
+if (uk?.starts?.phases?.length) {
+  md('', `Phases of a WASM start, median ms over ${uk.starts.wprofN} starts (page and Worker timestamps of the page's own \`?wasiprof=1\` collector, consecutive events; total per start ${f1(uk.starts.wasm)} ms) [${TAG}]:`, '', '| from -> to | ms | n |', '|---|---|---|', ...uk.starts.phases.map(([k, v, n]) => `| ${k} | ${f1(v)} | ${n} |`));
+  if (uk.starts.wprofSample) md('', 'sample __wprof entry: `' + JSON.stringify(uk.starts.wprofSample).slice(0, 700) + '`');
+} else if (uk?.starts) md('', `no __wprof phases (entries ${uk.starts.wprofN}, console prof lines ${uk.starts.consoleProfs})`);
+if (uk?.starts?.prof && uk.starts.prof.n) {
   const p = uk.starts.prof, tot = uk.starts.wasm;
   md('', `Worker phases of the WASM start (median of ${p.n} starts, ms, from the \`[inkwasi]\` prof lines of the patched-on prof option) [${TAG}]:`, '', '| phase | ms |', '|---|---|',
     `| Worker: start message -> wasi.js setup | ${f1(p.setup)} |`, `| Worker: module lookup | ${f1(p.mod)} |`, `| Worker: build imports | ${f1(p.imports)} |`, `| Worker: WebAssembly.Instance (instantiate) | ${f1(p.inst)} |`,
@@ -252,7 +265,7 @@ md('', `#### 3. \`gzip -c FILE | gzip -dc | sha256sum\` (busybox sha256sum; cap 
 for (const r of [uk, is]) for (const x of r?.gz || []) md(`| ${r.eng} | ${x.name.split('|')[0]} | ${x.name.split('|')[1]} | ${x.hung ? 'HUNG (cap)' : x.ms} | ${x.hung ? '-' : x.ok ? 'yes' : 'NO ' + x.hash + ' vs ' + x.ref} | ${x.hung ? JSON.stringify(x.diag || '') : ''} |`);
 const errs = runs.filter((r) => r.err || r.errStarts || r.errPipes || r.errGz).map((r) => `${r.eng}: ${r.err || r.errStarts || r.errPipes || r.errGz}`);
 if (errs.length) md('', 'ERRORS: ' + errs.join('; '));
-md('', `All numbers [${TAG}]; measure only, no engine change. Times are guest wall time (\`date +%s%N\`), one timer for every case.`);
+md('', `All numbers [${TAG}]; measure only, no engine change. Times are guest wall time (/proc/uptime, 10 ms steps), one timer for every case.`);
 const out = OUT.join('\n');
 say(out);
 if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, out + '\n');
