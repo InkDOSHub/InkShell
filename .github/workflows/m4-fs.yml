@@ -1,0 +1,24 @@
+name: M4 host folder on unkernel
+# mnt-fs.js (filesFs / handleFs) mounted in an unkernel Alpine guest from Node 24 (JSPI):
+# ls, sha256sum 64 MB, dd past 4 GiB of a lazily generated 4.5 GiB file, Node RSS bounded, writes of dirty extents.
+on:
+  push:
+    paths: ['mnt-fs.js', 'tests/m4-fs.mjs', '.github/workflows/m4-fs.yml']
+  workflow_dispatch:
+env:
+  UK_VERSION: 0.2.0-261127-3b71fa5
+jobs:
+  m4:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: unkernel from npm (pinned version)
+        run: npm i --no-audit --no-fund --no-save --no-package-lock unkernel@$UK_VERSION
+      - name: syntax
+        run: node --check mnt-fs.js && node --check tests/m4-fs.mjs
+      - name: mount test in the guest
+        # run outside the checkout: the repo has an alpine/ folder
+        run: cd $RUNNER_TEMP && timeout 300 node $GITHUB_WORKSPACE/tests/m4-fs.mjs
