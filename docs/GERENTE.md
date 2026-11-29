@@ -162,4 +162,5 @@ Formato: `AAAA-MM-DD | #PR | item | resultado curto | próximo passo`
 - 2026-11-29 | DOC1 | README + docs/ABOUT.md | README rewritten in English (what it is, usage, "Our path" with [CI-*] tags, inspirations, third-party code, layout, tests); proposed GitHub About text in docs/ABOUT.md (owner pastes it in Settings); parallel-work rule and English-docs rule in CLAUDE.md (1 pt, 1 CI round) | next: manager hands About text to the owner; DOC2 = translate ROADMAP/GERENTE/docs
 - 2026-11-29 | #165 | M14b Exportar/Importar + /mnt somente leitura | feito, merge squash (2 de 2 rodadas de CI; WebKit 7/7 [CI-WebKit], Chromium 7/7 [CI-Chromium]) | próximo: M14 destravado só para UI; seguir a fila
 
+- 2026-11-29 | #180 | M15b WASM gzip/grep/sort on unkernel only where they win (resume of M15 #162) | in progress: round 1 of 4 running | next: read M6 gates [CI-Chromium] and [CI-WebKit]
 Registros mais antigos: `docs/LOG-ARQUIVO.md`.
