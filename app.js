@@ -4,8 +4,9 @@ const $ = (id) => document.getElementById(id);
 // item M6: the default engine is unkernel (a real Linux kernel in WebAssembly, unkernel.js; same messages as
 // worker.js) where the browser has WebAssembly JSPI and memory64; elsewhere, with ?engine=x86 (alias ?engine=inksoc),
 // and when unkernel fails or does not boot in time, the old engine InkSoC (x86-64) opens by itself.
-// UK_DEFAULT = false keeps unkernel only behind ?engine=unkernel (the owner's gates, ROADMAP M6).
-const UK_DEFAULT = true;
+// UK_DEFAULT = false keeps unkernel only behind ?engine=unkernel: the owner's gates (ROADMAP M6, tests/m6-gates.mjs)
+// failed on browser memory (peak RSS 756 MB Chromium / 1968 MB WebKit > 700 MB), so InkSoC stays the default for now.
+const UK_DEFAULT = false;
 const ENGINE = new URLSearchParams(location.search).get('engine');
 const JSPI = typeof WebAssembly === 'object' && typeof WebAssembly.Suspending === 'function' && typeof WebAssembly.promising === 'function';
 // memory64: a module with one 64-bit memory (limits flag 4) validates

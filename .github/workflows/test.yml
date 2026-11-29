@@ -182,14 +182,9 @@ jobs:
       - name: Page test on unkernel, the default page (load -> prompt, uname -m, apk add jq, ☰ Store, inkvideo, /mnt)
         timeout-minutes: 11
         run: timeout 600 node tests/page-unkernel.mjs
-      - name: M6 gates inputs (catalog python3 + pip wheel, sha256 checked; Alpine 3.21 x86 python3 for InkSoC, as b-compare)
+      - name: M6 gates input (Alpine 3.21 x86 python3 for InkSoC, as b-compare; unkernel gets Alpine aarch64 python3 with apk add --native)
         timeout-minutes: 6
         run: |
-          for n in python3:python3.wasm py3-pip:pip.whl; do
-            e=$(awk -F '\t' -v n="${n%%:*}" '$1 == n' overlay/etc/inksoc/wasm-catalog); f=tests/${n#*:}
-            timeout 200 curl -fsSL --retry 3 -o "$f" "$(printf '%s' "$e" | cut -f2)"
-            echo "$(printf '%s' "$e" | cut -f3)  $f" | sha256sum -c
-          done
           timeout 300 docker run --rm -v "$PWD":/w -w /w alpine:3.21 sh -c \
             'mkdir /x && apk add -q --root /x --initdb --allow-untrusted --no-scripts --repositories-file /etc/apk/repositories python3 &&
              tar -C /x -cf tests/zpkgs.tar usr/bin usr/lib lib etc/ssl 2>/dev/null; ls -la tests/zpkgs.tar'
@@ -207,14 +202,9 @@ jobs:
           node-version: 24
       - name: Playwright 1.65.1 (WebKit)
         run: timeout 400 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
-      - name: M6 gates inputs (catalog python3 + pip wheel, sha256 checked; Alpine 3.21 x86 python3 for InkSoC, as b-compare)
+      - name: M6 gates input (Alpine 3.21 x86 python3 for InkSoC, as b-compare; unkernel gets Alpine aarch64 python3 with apk add --native)
         timeout-minutes: 6
         run: |
-          for n in python3:python3.wasm py3-pip:pip.whl; do
-            e=$(awk -F '\t' -v n="${n%%:*}" '$1 == n' overlay/etc/inksoc/wasm-catalog); f=tests/${n#*:}
-            timeout 200 curl -fsSL --retry 3 -o "$f" "$(printf '%s' "$e" | cut -f2)"
-            echo "$(printf '%s' "$e" | cut -f3)  $f" | sha256sum -c
-          done
           timeout 300 docker run --rm -v "$PWD":/w -w /w alpine:3.21 sh -c \
             'mkdir /x && apk add -q --root /x --initdb --allow-untrusted --no-scripts --repositories-file /etc/apk/repositories python3 &&
              tar -C /x -cf tests/zpkgs.tar usr/bin usr/lib lib etc/ssl 2>/dev/null; ls -la tests/zpkgs.tar'

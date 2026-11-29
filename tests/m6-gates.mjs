@@ -4,10 +4,11 @@
 //  2. b.py L1 + L2 (SCALES=0.05,0.25) on unkernel vs InkSoC: the same output hashes, total time unkernel <= InkSoC
 //  3. browser memory: peak RSS (sum of the Chromium processes, sampled from /proc by ps) during the b.py run <= 700 MB
 //  + noise: L1 once more on unkernel only.
-// python3: unkernel = the WebAssembly catalog's python3 (apk add python3, files from /mnt/cat: no download in the guest);
+// python3: unkernel = Alpine 3.24's aarch64 python3 (apk add --native python3, through the Hub Wisp relay; the WebAssembly
+// python3 has no os.uname, which b.py calls first: round 3); b.py itself from /mnt/cat;
 // InkSoC = Alpine 3.21's x86 python3 (tests/zpkgs.tar, as b-compare: b.py needs subprocess pipes).
 // BROWSER=webkit runs the same gates in WebKit (Playwright 1.65.1: WebKit with JSPI + memory64). Every number is [CI-Chromium] or [CI-WebKit]. Exit 1 only when a measure could not be taken; the verdict is printed + in the summary.
-// usage: node tests/m6-gates.mjs   (repo root; needs tests/python3.wasm, tests/pip.whl, tests/zpkgs.tar)
+// usage: node tests/m6-gates.mjs   (repo root; needs tests/zpkgs.tar)
 import { chromium, webkit } from 'playwright';
 import http from 'node:http';
 import fs from 'node:fs';
@@ -34,7 +35,9 @@ const say = (s) => console.log(s);
 const strip = (s) => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
 // RSS of every Chromium process of this runner (KB -> MB); sampled every 500 ms while `on`
 const rssMb = () => { try { return execSync('ps -eo rss=,args=', { encoding: 'utf8' }).split('\n').filter((l) => /chrom|headless_shell|webkit|MiniBrowser/i.test(l) && !/\bnode\b/.test(l)).reduce((a, l) => a + (parseInt(l, 10) || 0), 0) / 1024; } catch (e) { return 0; } };
-function sampler() { let peak = 0; const t = setInterval(() => { peak = Math.max(peak, rssMb()); }, 500); return { stop() { clearInterval(t); return Math.round(Math.max(peak, rssMb())); } }; }
+// PSS (shared pages split between the processes; RSS counts them once per process): reported next to RSS, not a gate
+const pssMb = () => { try { let kb = 0; for (const l of execSync('ps -eo pid=,args=', { encoding: 'utf8' }).split('\n')) { if (!/chrom|headless_shell|webkit|MiniBrowser/i.test(l) || /\bnode\b/.test(l)) continue; try { kb += +(/^Pss:\s+(\d+)/m.exec(fs.readFileSync('/proc/' + parseInt(l, 10) + '/smaps_rollup', 'utf8')) || [0, 0])[1]; } catch (e) {} } return kb / 1024; } catch (e) { return 0; } };
+function sampler() { let peak = 0, pss = 0; const t = setInterval(() => { peak = Math.max(peak, rssMb()); pss = Math.max(pss, pssMb()); }, 500); return { stop() { clearInterval(t); return [Math.round(Math.max(peak, rssMb())), Math.round(pss)]; } }; }
 
 const WK = process.env.BROWSER === 'webkit', TAG = WK ? 'CI-WebKit' : 'CI-Chromium';
 const browser = await (WK ? webkit : chromium).launch();
@@ -70,7 +73,9 @@ const runB = async (t, scales, mark) => {
   await t.send(`cd /tmp && SCALES=${scales} BUDGET=1500 python3 ${t.bpy}; echo ${mark}-rc=$?\r`);
   const s = await t.until(new RegExp(mark + '-rc=\\d+\\s*\\n'), 40 * 60000);
   if (!s) { broken++; return null; }
-  return parseB(s);
+  const r = parseB(s);
+  if (!r.totals.L1) say('---- b.py gave no levels ----\n' + s.slice(-2500));
+  return r;
 };
 
 const res = {};
@@ -98,24 +103,20 @@ try {
     say('[' + TAG + '] unkernel: page load -> prompt ' + res.ukBoot + ' ms');
     const ready = await t.p.waitForFunction(() => window.__uk && window.__uk.wasi !== 'starting', null, { timeout: 120000 }).then(() => true, () => false);
     if (!ready || (await t.p.evaluate(() => window.__uk.wasi)) !== 'ready') { broken++; throw new Error('WebAssembly catalog not ready'); }
-    const cat = fs.readFileSync('overlay/etc/inksoc/wasm-catalog', 'utf8').split('\n');
-    const local = ['python3', 'py3-pip'].map((n) => { const c = cat.find((l) => l.split('\t')[0] === n).split('\t'); c[1] = '/mnt/cat/' + n; return c.join('\t'); }).join('\n') + '\n';
     await t.p.evaluate(async () => {
       const f = async (u, n) => new File([await (await fetch(u)).blob()], n);
       addMount({ root: '/mnt/cat', dir: null, files: new Map(), list: '', ro: true,
-        src: [{ path: 'cat/python3', file: await f('/tests/python3.wasm', 'python3') }, { path: 'cat/py3-pip', file: await f('/tests/pip.whl', 'py3-pip') },
-          { path: 'cat/b.py', file: await f('/tests/bench/b-compare/b.py', 'b.py') }] });
+        src: [{ path: 'cat/b.py', file: await f('/tests/bench/b-compare/b.py', 'b.py') }] });
     });
     await t.p.waitForFunction(() => (window.__uk.mounts || []).includes('/mnt/cat'), null, { timeout: 30000 });
-    await t.p.evaluate((x) => window.__uk.vm.exec('sh', ['-c', 'cat > /etc/inksoc/wasm-catalog.local'], { user: 'root', input: x }), local);
-    await t.send('apk add python3 2>&1 | grep "^OK:"; echo apk-done\r');
-    if (!(await t.until(/OK: python3 installed[\s\S]*apk-done\s*\n/, 300000))) { broken++; throw new Error('apk add python3'); }
+    await t.send('apk add --native python3 2>&1 | tail -n 1; python3 -c "import os,sys; print(\'py-ok\', os.uname().machine, sys.version.split()[0])"; echo apk-done\r');
+    if (!(await t.until(/py-ok aarch64[\s\S]*apk-done\s*\n/, 300000))) { broken++; throw new Error('apk add --native python3'); }
     t.bpy = '/mnt/cat/b.py';
     const m = sampler();
     res.uk = await runB(t, '0.05,0.25', 'bA');
     res.ukRss = m.stop();
     res.ukNoise = await runB(t, '0.05', 'bB');
-    say('[' + TAG + '] unkernel b.py ' + JSON.stringify(res.uk) + ' peak RSS ' + res.ukRss + ' MB; L1 again ' + JSON.stringify(res.ukNoise && res.ukNoise.totals));
+    say('[' + TAG + '] unkernel b.py ' + JSON.stringify(res.uk) + ' peak RSS/PSS ' + res.ukRss + ' MB; L1 again ' + JSON.stringify(res.ukNoise && res.ukNoise.totals));
     await t.ctx.close();
   }
 
@@ -139,7 +140,7 @@ try {
     const m = sampler();
     res.x = await runB(t, '0.05,0.25', 'bC');
     res.xRss = m.stop();
-    say('[' + TAG + '] InkSoC b.py ' + JSON.stringify(res.x) + ' peak RSS ' + res.xRss + ' MB');
+    say('[' + TAG + '] InkSoC b.py ' + JSON.stringify(res.x) + ' peak RSS/PSS ' + res.xRss + ' MB');
     await t.ctx.close();
   }
 } catch (e) { say('ERROR ' + (e && e.stack || e)); broken++; }
@@ -154,7 +155,7 @@ const G = [
   ['boot unkernel: page load -> prompt <= 3000 ms', res.ukBoot > 0 && res.ukBoot <= 3000, res.ukBoot + ' ms (InkSoC: user prompt ' + (res.xBoot ?? '-') + ' ms)'],
   ['b.py L1+L2 output hashes equal', names.length > 0 && !diff.length && !!(res.uk && res.uk.totals.L2 && res.x.totals.L2), names.length ? (diff.length ? 'differ: ' + diff.map((n) => `${n} ${res.uk.hashes[n]}/${res.x.hashes[n]}`).join('; ') : names.length + ' steps equal') : 'no hashes'],
   ['b.py L1+L2 total time unkernel <= InkSoC', ukT <= xT, `unkernel ${ukT.toFixed(1)} s (L1 ${res.uk?.totals.L1} + L2 ${res.uk?.totals.L2}), InkSoC ${xT.toFixed(1)} s (L1 ${res.x?.totals.L1} + L2 ${res.x?.totals.L2})`],
-  ['browser peak RSS during b.py L1+L2 <= 700 MB', res.ukRss > 0 && res.ukRss <= 700, `unkernel ${res.ukRss} MB, InkSoC ${res.xRss} MB`],
+  ['browser peak RSS during b.py L1+L2 <= 700 MB', !!res.ukRss && res.ukRss[0] > 0 && res.ukRss[0] <= 700, `unkernel RSS ${res.ukRss?.[0]} MB (PSS ${res.ukRss?.[1]}), InkSoC RSS ${res.xRss?.[0]} MB (PSS ${res.xRss?.[1]})`],
 ];
 const noise = res.ukNoise ? `L1 on unkernel: ${res.uk?.totals.L1} s, again ${res.ukNoise.totals.L1} s` : 'no 2nd L1';
 const md = [`### M6 gates [${TAG} ${ver}], one runner, in sequence`, '', '| gate | pass | measured |', '|---|---|---|',
