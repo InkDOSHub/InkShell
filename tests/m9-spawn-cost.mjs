@@ -1,4 +1,4 @@
-// M9: where does the start cost of a WebAssembly program go on the unkernel engine (measure only, no fix). (CI round 1)
+// M9: where does the start cost of a WebAssembly program go on the unkernel engine (measure only, no fix). (CI round 2)
 // node tests/m9-spawn-cost.mjs DIR   (DIR from tests/m3-prep.sh with python3 grep; needs `npm i unkernel@<pinned>`; GitHub Actions only)
 // Phases per run come from outside inkwasi.js: the vsock connection is wrapped (timestamps of connect, HELLO, NEED, first CALL,
 // exit_group CALL) and serveInkWasi's own opts.prof gives the Worker's marks (wasi.js setup/inst/ran, calls).
@@ -59,6 +59,7 @@ const must = async (cmd, to) => { const r = await sh(cmd, to); console.log(`$ ${
 await must('sh /mnt/m3/overlay/usr/local/sbin/inksoc-uk-setup /mnt/m3/overlay && cp /mnt/m3/wasm-catalog.local /etc/inksoc/ && cp /mnt/m3/wtrue /usr/local/bin/wtrue && chmod +x /usr/local/bin/wtrue && ls /proc/sys/fs/binfmt_misc');
 await must('apk add python3 grep 2>&1 | grep -E "^(OK|ERROR)"', 600000);
 
+await must("python3 -v -c pass 2>&1 | grep -cE '^# code object from'; python3 -v -c pass 2>&1 | grep -cE '^# (wrote|.*bytecode)'; python3 -c 'import sys;print(sys.path)'");
 const parseProf = (m) => {
   const o = {}, s = m.slice(m.indexOf(': ') + 2);
   for (const t of s.split(', ')) { const k = t.match(/^(\S+) ([\d.]+)$/); if (k) o[k[1].replace(/^mod:.*/, 'mod')] = +k[2]; }
@@ -70,6 +71,7 @@ const run = async (cmd) => {
   const r0 = recs.length, p0 = profs.length;
   const r = await sh('exec ' + cmd);
   const rec = recs.slice(r0).find((x) => x.first === 1);
+  if (!rec && r.code === 0 && cmd === 'true') return { total: r.ms }; // no WebAssembly: the exec floor
   if (!rec || r.code !== 0) return { fail: `exit ${r.code} ${r.out.slice(0, 200)} rec=${!!rec}` };
   const w = profs.length > p0 ? parseProf(profs[profs.length - 1]) : {};
   const end = r.t + r.ms, d = (a, b) => (w[a] != null && w[b] != null ? w[a] - w[b] : undefined);
@@ -87,7 +89,7 @@ const KEYS = [['total', 'total exec (sh + program)'], ['toConn', 'exec start -> 
   ['wRan', 'worker: instance -> _start returned'], ['wCallMs', 'worker: time inside synchronous bridge calls'], ['wCompute', 'worker: ran minus bridge calls (program own compute)']];
 const out = { N, rows: {} };
 const cases = [['python3 -c pass', 'python3 -c pass'], ['python3 -S -c pass', 'python3 -S -c pass'], ['python3 -I -S -c pass', 'python3 -I -S -c pass'],
-  ['grep (0.7 MB C wasm) -c x /dev/null', 'grep -c x /dev/null'], ['wtrue (tiny wasm, floor)', 'wtrue'], ['busybox true (no wasm, exec floor)', 'true']];
+  ['grep (0.7 MB C wasm) -c root /etc/passwd', 'grep -c root /etc/passwd'], ['wtrue (tiny wasm, floor)', 'wtrue'], ['busybox true (no wasm, exec floor)', 'true']];
 for (const [name, cmd] of cases) {
   const first = await run(cmd), warm = [];
   let fails = 0;
