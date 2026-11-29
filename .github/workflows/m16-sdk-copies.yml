@@ -1,0 +1,25 @@
+name: M16 SDK copies
+# Item M16 (measure only): garbage per byte pushed into the guest through the unkernel SDK host channels (9p/vsock, Wisp TCP),
+# JS churn control, and a test-only copy-free vsock host variant; WebKit, one job (tests/m16-sdk-copies.mjs).
+on:
+  push:
+    paths: ['tests/m16-sdk-copies.mjs', '.github/workflows/m16-sdk-copies.yml']
+  workflow_dispatch:
+jobs:
+  m16:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Playwright latest, pinned to the resolved version (WebKit)
+        run: |
+          V=$(npm view playwright version) && echo "playwright $V"
+          timeout 400 sh -c "npm i -s --no-save --no-package-lock playwright@$V && npx playwright install --with-deps webkit"
+      - name: syntax
+        run: node --check tests/m16-sdk-copies.mjs
+      - name: SDK channel garbage in WebKit [CI-WebKit]
+        timeout-minutes: 22
+        env: { BROWSER: webkit }
+        run: timeout 1300 node tests/m16-sdk-copies.mjs
