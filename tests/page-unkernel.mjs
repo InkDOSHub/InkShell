@@ -60,7 +60,7 @@ async function untilAll(re, ms) { // re matched after the last marker typed
 try {
   const t0 = Date.now();
   await p.goto('http://localhost:8124/index.html?mem=384');
-  const def = await p.evaluate(() => UK_DEFAULT); // false = the owner's gates (M6) keep unkernel behind ?engine=unkernel
+  const def = await p.evaluate(() => UK_DEFAULT); // true since 29/11 (owner): unkernel is the default where JSPI exists
   if (!def) await p.goto('http://localhost:8124/index.html?engine=unkernel&mem=384');
   await p.evaluate(() => { if (!w) $('start').click(); });
   // the prompt (the console is a shell, no login): Alpine on unkernel prints "~ ⇒ "; also accept $ and #
