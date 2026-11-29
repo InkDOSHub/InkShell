@@ -5,11 +5,13 @@
 #   owners of the folders it creates ("errors updating directory permissions").
 # - WebAssembly catalog (/etc/inksoc/wasm-catalog, and your own /etc/inksoc/wasm-catalog.local):
 #   "apk add NAME" for a name listed there installs its WebAssembly build (runs directly, much faster
-#   than x86 code); other names go to Alpine's apk unchanged. "apk add --x86 NAME" skips the catalog.
+#   than x86 code); other names go to Alpine's apk unchanged. "apk add --x86 NAME" skips the catalog
+#   ("--native" is the same: on the unkernel engine Alpine's packages are aarch64, item M3).
 # - A catalog entry whose first file ends in "/" (clang) is a .tar.gz unpacked into that folder; then
 #   /etc/inksoc/wasm-setup/NAME FOLDER (if there) finishes it and prints the paths it made (links...),
 #   which "apk del NAME" removes with the folder.
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+APK=/sbin/apk; [ -x $APK ] || APK=/usr/sbin/apk
 CATS="/etc/inksoc/wasm-catalog.local /etc/inksoc/wasm-catalog"
 DB=/var/lib/inksoc-wasm
 cmd=
@@ -110,7 +112,7 @@ add|del)
   n=$#; wasm=; x86=; seen=; prev=
   for a in "$@"; do
     case "$a" in
-      --x86) x86=1; continue ;;
+      --x86|--native) x86=1; continue ;;
       -*) set -- "$@" "$a"; prev=$a; continue ;;
     esac
     if [ -z "$seen" ] && [ "$a" = "$cmd" ]; then seen=1; set -- "$@" "$a"; continue; fi
@@ -127,15 +129,15 @@ add|del)
     left=; for a in "$@"; do case "$a" in -*|"$cmd") ;; *) left=1 ;; esac; done
     [ -z "$left" ] && exit "$rc"
   fi
-  /sbin/apk "$@" || rc=$?
+  $APK "$@" || rc=$?
   exit "$rc" ;;
 search)
-  /sbin/apk "$@"; rc=$?
+  $APK "$@"; rc=$?
   pat=; for a in "$@"; do case "$a" in -*|search) ;; *) pat=$a ;; esac; done
   for c in $CATS; do [ -f "$c" ] && cat "$c"; done | awk -F '\t' -v p="$pat" '!/^#/ && NF >= 6 && (p == "" || index(tolower($1 " " $7), tolower(p))) { print $1 " [wasm] " $7 }'
   exit "$rc" ;;
 info)
-  if [ "$#" -eq 1 ] && [ -d "$DB" ]; then /sbin/apk info; rc=$?; ls "$DB"; exit "$rc"; fi
+  if [ "$#" -eq 1 ] && [ -d "$DB" ]; then $APK info; rc=$?; ls "$DB"; exit "$rc"; fi
   last=; for a in "$@"; do last=$a; done
   e=$(entry "$last")
   if [ -n "$e" ] && [ "$last" != info ]; then
@@ -143,4 +145,4 @@ info)
     exit 0
   fi ;;
 esac
-exec /sbin/apk "$@"
+exec $APK "$@"
