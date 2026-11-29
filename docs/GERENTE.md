@@ -80,6 +80,7 @@ Autorizações em vigor (semana 3, até ter 1/12): sem teto de 30 pts; 27/11 sem
 
 ## 9. Estado atual (atualizar a cada merge)
 - **Semana 3** (até ter 1/12): 60, 61, 63, 64, 67, 68, 70, 72, 69, 76, 78, 79, 73, 80, 74, 81, 82, 75, 83, 84, 71, 86, 85, 77a, 88, 89, 77, 90, 93, 87 feitos; 62, 65, 66 travados.
+- **M11 travado (#157 draft, 29/11)**: o degrau de memória do `apk add` no unkernel é lixo do tráfego de rede do guest no heap do processo web (~3,5 bytes por byte baixado, WebKit não coleta sozinho); empurrão de GC no unkernel.js sem ganho. Caminho: baixar fora da rede do guest ou cortar cópias no SDK.
 - **M12 feito (#161, 29/11)**: +28% do unkernel no Chromium (33,3 vs 25,9 s) = 101% busybox aarch64 emulado em texto/bytes (gzip +2,0 s, pipeline sort/uniq/awk +2,0, grep/wc +1,2, sed +1,1, sort +0,8); python, spawn, I/O e WASM do catálogo (0 programas) não contribuem; `--no-liftoff` piora (+19%). Proposta: ferramentas de texto como WASM do catálogo (saldo est. −4 a −5 s) ou perfil do JIT aarch64; nada decidido.
 - **M10 feito (#156, 29/11)**: memória do unkernel no WebKit 27.2 (PSS): piso 274, boot 487, `apk add` 843, pico b.py L2 892, 12 programas WASM 984 (Chromium 165/314/550/583/621); `?mem` quase não pesa (192 vs 384 = ~10-16 MB); maior = web content + degrau do `apk add` (+356) + ~36 MB por Worker WASM. Tetos propostos (soma 700) e auto-proteção no ROADMAP M10; nada decidido, aguarda o dono/gerente.
 - **M9 feito (#155, 29/11)**: python vazio no unkernel = ~73 de ~110 ms é o próprio python rodando no WASM (sem .pyc na stdlib, hipótese; Liftoff a provar), não Worker/Module/ponte (~20 ms). Próximo corte barato: .pyc pré-compilado no catálogo.
@@ -112,6 +113,7 @@ Autorizações em vigor (semana 3, até ter 1/12): sem teto de 30 pts; 27/11 sem
 
 ## 10. Log (1 linha por merge, mais nova em cima)
 Formato: `AAAA-MM-DD | #PR | item | resultado curto | próximo passo`
+- 2026-11-29 | #157 (draft) | M11 cortar memória do `apk add` (unkernel) | travado: 3 rodadas, sem ganho; degrau = lixo da rede do guest no heap do processo web (wget 31 MB = +114 MB [CI-WebKit]), não JIT/disco/IndexedDB/`?mem`; empurrão de GC: 827 vs 825 MB [CI-WebKit], 551 vs 556 [CI-Chromium], hashes iguais; 2 pts queimados | retomar 1x só com download fora da rede do guest (fetch da página) ou patch das cópias Wisp->TCP no vendor
 - 2026-11-29 | #160 (draft) | M14 ☰ Arquivos/upload no unkernel | travado: 4 rodadas = teto; Chromium tudo verde, WebKit 27.2 escrita no /mnt falha no OPFS do Playwright ("out of memory"); 2 pts queimados | retomar 1x com sonda OPFS no WebKit do CI
 - 2026-11-29 | #158 | regra 2 em paralelo | dono: "autorizo quebrar a regra 2 em paralelo" → até 4 itens; crédito 55% (dono) | M11 + M12 (velocidade) + M13 (.pyc) + M14 (☰ Arquivos/upload/escrita /mnt no unkernel)
 - 2026-11-29 | M13 | .pyc da stdlib python3 WASM | hipótese do M9 falsa: `python312.zip` tem 460 .pyc (magic 3.12) e 0 .py; PIL também .pyc; nada a consertar (1 pt, 0 rodadas) | só com medida: zip store (sem deflate) / custo de `site` / Liftoff vs TurboFan
