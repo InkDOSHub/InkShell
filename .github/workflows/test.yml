@@ -2,9 +2,16 @@ name: Linux test
 # Builds the engine from engine-src and runs tests/linux-test.mjs (boots Alpine, 20+ checks)
 # against both the fresh build and the published engine.wasm.
 on:
+  # PRs run it once (pull_request); main runs it after a merge. Docs, prints and README-only changes do not run it.
   push:
+    branches: [main]
+    paths-ignore: ['**.md', 'docs/**', 'LICENSE*', 'THIRD_PARTY_LICENSES*', '.github/prints/**', 'tests/prints.mjs', '.github/workflows/prints.yml']
   pull_request:
+    paths-ignore: ['**.md', 'docs/**', 'LICENSE*', 'THIRD_PARTY_LICENSES*', '.github/prints/**', 'tests/prints.mjs', '.github/workflows/prints.yml']
   workflow_dispatch:
+concurrency: # a new push to the same PR stops the older run
+  group: test-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 jobs:
   test:
     runs-on: ubuntu-latest

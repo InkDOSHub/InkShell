@@ -6,10 +6,9 @@ name: Terminal benchmark
 # Results: the run's summary page; logs: the artifacts. Every PR (and every main push, which becomes
 # the baseline) also shows the engine numbers side by side with the last successful main run.
 on:
-  push:
-    branches: [main]
+  # InkSoC benchmark: only when the x86 engine or the bench itself changes (InkSoC is frozen; rule: bench only on performance items)
   pull_request:
-    paths-ignore: ['**.md', 'docs/**', 'ROADMAP.md', 'LICENSE*']
+    paths: ['engine.wasm', 'engine-src/**', 'worker.js', 'wasi.js', 'tests/bench/**']
   workflow_dispatch:
     inputs:
       big_mb: { description: 'Big file size (MB)', default: '1024' }
