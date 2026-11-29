@@ -56,6 +56,11 @@ Which side waits ([CI-WebKit], guest `/proc/PID` while hung; syscall 63 = read, 
 - `inkwasi` stats at the hang: `running: 1` (one program still counted running, the other already finished its Worker or never got served).
 Reading: the producer is stuck writing into a full pipe, and the consumer's stub is idle waiting for its next host call, whose answer the page never sends. The two programs' calls go through one serialized path on the page (their costs add up above), so a blocking `write` that waits for the reader can sit in front of the reader's `read` (head-of-line deadlock). That mechanism is [ESTIMADO] (the states are measured, the cause is not); Chromium escapes it by timing, WebKit does not.
 
+**Update (M19, #178)**: the head-of-line reading above was wrong. With pipes made non-blocking the hang stayed; the cause was
+that WebKit often starts the second WASM program's Worker outside the service worker (its first `__wasi` XHR gets HTTP 404), so that
+program ended at once without telling its stub, and the stub's pipe peer waited forever. `inkwasi.js` now starts such a program again.
+[CI-WebKit] WASM|WASM `cat | wc -c` 10 MB 6.99 MB/s, gzip|gzip ok; [CI-Chromium] 5.46 MB/s (no change).
+
 ## Biggest cost
 
 1. **Pipes between two WASM programs are serialized and slow: 5.5 MB/s [CI-Chromium] against 29 MB/s for busybox, and in WebKit they deadlock.** The WASM *writer* is the expensive side (+141 ms/MB), the reader +48 ms/MB [CI-Chromium]. This is the bridge (M16: ~8 JS buffers per byte, one round trip per read/write), not the programs.

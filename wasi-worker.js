@@ -13,8 +13,9 @@ onmessage = async (ev) => {
   prof && prof('onmessage');
   const { args, envs } = parseInfo(info);
   const url = new URL('__wasi?s=' + encodeURIComponent(sid), self.location).href;
-  // item M19: a request that fails (WebKit: the first sync XHR of a second WASM program at once) is sent again, up to 6 times
-  // (10..320 ms apart); the call's seq lets the host answer a repeat from the call it already has instead of making it twice
+  // item M19: a request that throws (network error) is sent again, up to 6 times (10..320 ms apart); the call's seq lets the
+  // host answer a repeat from the call it already has instead of making it twice. An HTTP error ends at once: WebKit may start
+  // a second WASM program's Worker outside the service worker (its XHR gets 404), and inkwasi.js starts such a program again.
   let why = '', seq = 0;
   const post = (h, data) => {
     const body = pack(h, data);
@@ -22,6 +23,7 @@ onmessage = async (ev) => {
       const t0 = dbg ? performance.now() : 0, q = new XMLHttpRequest();
       let ok = false;
       try { q.open('POST', url, false); q.responseType = 'arraybuffer'; q.send(body); ok = q.status === 200; if (!ok) why = 'HTTP ' + q.status; } catch (e) { why = String(e && (e.name || e.message) || e); }
+      if (!ok && why.startsWith('HTTP')) throw new Exit(-1);
       if (ok) { if (dbg) { calls.n++; calls.ms += performance.now() - t0; } return unpack(new Uint8Array(q.response)); }
       if (i >= 6) throw new Exit(-1);
       const until = performance.now() + 10 * (1 << i); while (performance.now() < until); // no Atomics.wait here (no SharedArrayBuffer)
