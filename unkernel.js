@@ -3,7 +3,7 @@
    app.js talks to it like to worker.js: boot() returns { post(msg), stop() } and answers through emit({ type, ... }).
    Messages used: start, key, resize, save; the rest (store, mounts, WASI bridge) is the default engine's (items M3-M6).
    Page parameters: ?mem=MiB (default 384), ?net=0, ?wisp=wss://..., ?data=0 (no persistent disk). */
-import { createKernel, checkSupport } from './vendor/unkernel/web.mjs?v=1';
+import { createKernel, checkSupport, ConsoleRouter } from './vendor/unkernel/web.mjs?v=1';
 
 const HUB_WISP = 'wss://hub.inkdos.workers.dev/net/wisp/'; // the InkDOS Hub relay (same as worker.js)
 const PUBLIC_WISP = 'wss://wisp.mercurywork.shop/v86/';
@@ -63,11 +63,17 @@ export function boot({ emit }) {
       if (lock.mode !== 'persistent') dim('[another tab has the saved disk: this tab\'s /data is a copy in memory]');
     }
     let last = '';
+    // kernel log lines go to the browser console (important ones also to the terminal, dim); programs' output to xterm
+    const router = new ConsoleRouter({
+      onKernelLine: (line, { important }) => { console.log('[kernel] ' + line); if (important) dim(line); },
+      onUserOutput: (text) => out(text),
+      onUserspace: (why) => { info.userspace = [why, Math.round(performance.now() - t0)]; },
+    });
     try {
       vm = await createKernel({
         distro: DISTRO, memoryMiB: mem, net, disks, worker: false,
         consoleSize: size,
-        onOutput: (b) => { if (!info.firstOut) info.firstOut = performance.now() - t0; out(b); },
+        onOutput: (b) => router.write(b),
         onProgress: (p) => { if (p.stage !== last) { last = p.stage; info.stages.push([p.stage, Math.round(performance.now() - t0)]); } },
         log: (s) => console.log(s),
       });
@@ -81,15 +87,15 @@ export function boot({ emit }) {
     info.vm = vm; info.bootMs = performance.now() - t0;
     if (dead) { vm.stop(); return; }
     vm.exited.then((r) => { if (lock) lock.release(); if (!dead) emit({ type: 'done', error: r && r.kind !== 'halt' && r.kind !== 'stopped' ? r.reason || r.kind : '' }); });
-    document.addEventListener('visibilitychange', () => { if (document.hidden && vm) vm.sync().catch(() => {}); });
+    document.addEventListener('visibilitychange', () => { if (document.hidden && vm) Promise.resolve(vm.sync()).catch(() => {}); });
   }
 
   return {
     post(m) {
       if (m.type === 'start') { if (!started) begin(m); }
-      else if (m.type === 'key') { if (vm) vm.write(m.data).catch(() => {}); }
+      else if (m.type === 'key') { if (vm) Promise.resolve(vm.write(m.data)).catch(() => {}); }
       else if (m.type === 'resize') { if (vm && m.cols && m.rows) vm.resize(m.cols, m.rows); }
-      else if (m.type === 'save') { if (vm) vm.sync().then(() => emit({ type: 'saved' }), () => emit({ type: 'saved' })); else emit({ type: 'saved' }); }
+      else if (m.type === 'save') { if (vm) Promise.resolve(vm.sync()).then(() => emit({ type: 'saved' }), () => emit({ type: 'saved' })); else emit({ type: 'saved' }); }
     },
     stop() { dead = true; if (vm) { vm.stop(); vm = null; } if (lock) lock.release(); },
   };

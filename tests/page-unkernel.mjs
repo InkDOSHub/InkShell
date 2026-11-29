@@ -47,12 +47,11 @@ try {
   const t0 = Date.now();
   await p.goto('http://localhost:8124/index.html?engine=unkernel&mem=384');
   await p.evaluate(() => { if (!w) $('start').click(); });
-  // the prompt: the last non-empty line ends in $ or # (the console is a shell, no login)
-  const promptRe = /[$#]\s*$/;
-  const ok = await until({ test: (s) => promptRe.test(s.replace(/\s+$/, '')) && /Starting Alpine Linux on unkernel[\s\S]*\S[\s\S]*[$#]\s*$/.test(s) }, 240000);
+  // the prompt (the console is a shell, no login): Alpine on unkernel prints "~ ⇒ "; also accept $ and #
+  const ok = await until({ test: (s) => /Alpine Linux[\s\S]*[$#⇒]$/.test(s.replace(/\s+$/, '')) }, 180000);
   promptMs = Date.now() - t0;
   check(ok, 'Alpine boots on unkernel to a shell prompt');
-  console.log('unkernel stages (ms since boot()):', JSON.stringify(await p.evaluate(() => window.__uk && window.__uk.stages)));
+  console.log('unkernel stages + user space (ms since boot()):', JSON.stringify(await p.evaluate(() => window.__uk && [window.__uk.stages, window.__uk.userspace])));
   await send('uname -m; echo ok-unkernel\r');
   const lines = () => text().then((s) => s.split('\n').map((l) => l.trim()));
   let got = false;
