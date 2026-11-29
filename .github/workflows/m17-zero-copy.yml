@@ -1,0 +1,26 @@
+name: M17 zero-copy SDK channels
+# Item M17: PSS step of `apk add python3` on unkernel with the patched SDK host channels (zero-copy recv + buffer pools)
+# vs the stock files (same job, WebKit), + the WASM gzip pipe probe. tests/m17-zero-copy.mjs
+on:
+  push:
+    paths: ['tests/m17-zero-copy.mjs', '.github/workflows/m17-zero-copy.yml', 'vendor/unkernel/INKSHELL.patch', 'inkwasi.js', 'mnt-fs.js']
+  workflow_dispatch:
+jobs:
+  m17:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Playwright latest, pinned to the resolved version (WebKit)
+        run: |
+          V=$(npm view playwright version) && echo "playwright $V"
+          timeout 500 sh -c "npm i -s --no-save --no-package-lock playwright@$V && npx playwright install --with-deps webkit"
+      - name: syntax
+        run: node --check tests/m17-zero-copy.mjs && node --check vendor/unkernel/_chunks/core.mjs && node --check inkwasi.js && node --check mnt-fs.js
+      - name: apk add python3 PSS step, patched vs stock, + WASM gzip pipe [CI-WebKit]
+        timeout-minutes: 45
+        env: { BROWSER: webkit }
+        run: timeout 2600 node tests/m17-zero-copy.mjs

@@ -82,10 +82,45 @@ function decodeVsockHeader(pkt) {
 		fwdCnt: dv.getUint32(40, true)
 	};
 }
+const POOL_MAX = 64;
+const POOL_MIN = 256;
+const poolFree = /* @__PURE__ */ new Map();
+const poolOwned = /* @__PURE__ */ new WeakSet();
+const poolIdle = /* @__PURE__ */ new WeakSet();
+function poolTake(size) {
+	const free = poolFree.get(size);
+	const ab = free?.pop();
+	if (ab) {
+		poolIdle.delete(ab);
+		return ab;
+	}
+	const fresh = new ArrayBuffer(size);
+	poolOwned.add(fresh);
+	return fresh;
+}
+function poolGive(u8) {
+	const ab = u8?.buffer;
+	if (!ab || !poolOwned.has(ab) || poolIdle.has(ab) || ab.byteLength === 0) return;
+	let free = poolFree.get(ab.byteLength);
+	if (!free) poolFree.set(ab.byteLength, free = []);
+	if (free.length >= POOL_MAX) return;
+	poolIdle.add(ab);
+	free.push(ab);
+}
+const VSOCK_POOL_BYTES = 44 + 65536;
+const vsockDv = /* @__PURE__ */ new WeakMap();
 function encodeVsockPacket(h, payload) {
 	const n = payload?.length ?? 0;
-	const pkt = new Uint8Array(44 + n);
-	const dv = new DataView(pkt.buffer);
+	let pkt, dv;
+	if (n >= POOL_MIN && 44 + n <= VSOCK_POOL_BYTES) {
+		const ab = poolTake(VSOCK_POOL_BYTES);
+		pkt = new Uint8Array(ab, 0, 44 + n);
+		dv = vsockDv.get(ab);
+		if (!dv) vsockDv.set(ab, dv = new DataView(ab));
+	} else {
+		pkt = new Uint8Array(44 + n);
+		dv = new DataView(pkt.buffer);
+	}
 	dv.setUint32(0, h.srcCid >>> 0, true);
 	dv.setUint32(4, Math.floor(h.srcCid / 2 ** 32), true);
 	dv.setUint32(8, h.dstCid >>> 0, true);
@@ -140,7 +175,10 @@ var VsockDevice = class {
 		return this.hostBusy?.() ?? "";
 	}
 	deliver(pkt) {
-		if (!this.enabled || this.#closed) return;
+		if (!this.enabled || this.#closed) {
+			poolGive(pkt);
+			return;
+		}
 		this.#queue.push(pkt);
 		this.#raise();
 	}
@@ -185,12 +223,14 @@ var VsockDevice = class {
 					this.#queue = this.#queue.slice(this.#head);
 					this.#head = 0;
 				}
+				const len = pkt.length;
 				if (buf) {
 					new Uint8Array(this.#memory().buffer).set(pkt.subarray(0, max >>> 0), Number(buf));
 					this.stats.toGuest++;
-					this.stats.toGuestBytes += pkt.length;
+					this.stats.toGuestBytes += len;
 				}
-				return pkt.length;
+				poolGive(pkt);
+				return len;
 			}
 		};
 	}
@@ -212,6 +252,7 @@ var VsockDevice = class {
 	}
 	close() {
 		this.#closed = true;
+		for (let i = this.#head; i < this.#queue.length; i++) poolGive(this.#queue[i]);
 		this.#queue = [];
 		this.#head = 0;
 		clearTimeout(this.#retry);
@@ -405,7 +446,7 @@ var Connection$1 = class {
 			this.#consume(bytes.length);
 			return;
 		}
-		this.#rx.push(bytes.slice());
+		this.#rx.push(bytes);
 		this.#rxBytes += bytes.length;
 		this.#pump();
 	}
@@ -439,7 +480,7 @@ var Connection$1 = class {
 		if (!data.length) return Promise.resolve();
 		return new Promise((resolve, reject) => {
 			this.#tx.push({
-				data: data.slice(),
+				data,
 				at: 0,
 				resolve,
 				reject
@@ -2801,11 +2842,19 @@ function serve9p(vsock, log = () => {}) {
 const enc$4 = new TextEncoder();
 const lenient = new TextDecoder();
 const strict = new TextDecoder("utf-8", { fatal: true });
+const writerDv = /* @__PURE__ */ new WeakMap();
 var Writer = class {
 	buf;
 	dv;
 	n = HDR$2;
-	constructor(size = 64) {
+	constructor(size = 64, pooled = false) {
+		if (pooled && size >= POOL_MIN && size <= MSIZE) {
+			const ab = poolTake(MSIZE);
+			this.buf = new Uint8Array(ab);
+			this.dv = writerDv.get(ab);
+			if (!this.dv) writerDv.set(ab, this.dv = new DataView(ab));
+			return;
+		}
 		this.buf = new Uint8Array(Math.max(size, HDR$2));
 		this.dv = new DataView(this.buf.buffer);
 	}
@@ -3225,14 +3274,18 @@ var Connection = class {
 		}
 	}
 	#send(frame) {
-		if (this.#done) return;
+		if (this.#done) {
+			poolGive(frame);
+			return;
+		}
 		const s = this.#session?.exp.stats;
 		if (s) {
 			const t = typeOf(frame);
 			if (t === Rlerror) s.errors++;
 			else if (t === 117) s.bytesRead += frame.length - HDR$2 - 4;
 		}
-		this.#writer.write(frame).catch(() => {});
+		const give = () => poolGive(frame);
+		this.#writer.write(frame).then(give, give);
 	}
 	#frame(frame) {
 		const type = typeOf(frame), tag = tagOf(frame);
@@ -3782,7 +3835,7 @@ var Session = class {
 				if (!file) throw new FsError(f.type === "dir" ? "EISDIR" : "EBADF");
 				const data = await file.read(offset, count);
 				const n = Math.min(data.length, count);
-				return new Writer(11 + n).u32(n).bytes(n === data.length ? data : data.subarray(0, n));
+				return new Writer(11 + n, true).u32(n).bytes(n === data.length ? data : data.subarray(0, n));
 			}
 			case Twrite: {
 				const f = this.#fid(r.u32());
@@ -17240,8 +17293,10 @@ var Kernel = class Kernel {
 			wasm_driver_net_recv(buf, max) {
 				const f = k.netRx.shift();
 				if (!f) return 0n;
+				const len = f.length;
 				if (buf) k.u8().set(f.subarray(0, Number(max)), Number(buf));
-				return BigInt(f.length);
+				poolGive(f);
+				return BigInt(len);
 			}
 		};
 	}
@@ -18602,6 +18657,8 @@ var TcpConn = class {
 		this.maybeDone();
 	}
 };
+const FRAME_POOL_BYTES = 2048;
+const frameDv = /* @__PURE__ */ new WeakMap();
 var NetStack = class {
 	backend;
 	log;
@@ -18712,12 +18769,20 @@ var NetStack = class {
 		else if (proto === PROTO_ICMP) this.icmpInput(f, dv, src, dst, l4, end);
 	}
 	ipFrame(src, dst, proto, l4len, dstMac = this.guestMac) {
-		const f = new Uint8Array(34 + l4len);
+		let f, dv;
+		if (34 + l4len <= FRAME_POOL_BYTES) {
+			const ab = poolTake(FRAME_POOL_BYTES);
+			f = new Uint8Array(ab, 0, 34 + l4len);
+			dv = frameDv.get(ab);
+			if (!dv) frameDv.set(ab, dv = new DataView(ab));
+		} else {
+			f = new Uint8Array(34 + l4len);
+			dv = new DataView(f.buffer);
+		}
 		f.set(dstMac, 0);
 		f.set(this.gwMac, 6);
 		f[12] = 8;
 		f[13] = 0;
-		const dv = new DataView(f.buffer);
 		f[14] = 69;
 		dv.setUint16(16, 20 + l4len);
 		dv.setUint16(18, this.ipId = this.ipId + 1 & 65535);

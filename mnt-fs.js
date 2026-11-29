@@ -63,6 +63,10 @@ class Reader {
       for (let i = i1 + 1; i <= Math.min(last, i1 + AHEAD); i++) piece(this.blob, this.key, i, size).catch(() => {});
     }
     this.end = off + len;
+    if (i0 === i1) { // inside one cached piece: a view of it, no copy (pieces are never written; item M17)
+      const buf = await piece(this.blob, this.key, i0, size), a = off - i0 * PIECE;
+      return buf.subarray(a, Math.min(a + len, buf.length));
+    }
     const out = new Uint8Array(len);
     for (let i = i0; i <= i1; i++) {
       const buf = await piece(this.blob, this.key, i, size);
@@ -160,9 +164,13 @@ class HandleFile {
   async read(off, len) {
     if (off >= this.size || len <= 0) return new Uint8Array(0);
     len = Math.min(len, this.size - off);
+    const base = await this.base(off, len);
+    let dirty = false; // no dirty extent in range: the base read as is (item M17: one copy less)
+    if (this.dirty.size) for (let e = Math.floor(off / EXT); e * EXT < off + len; e++) if (this.dirty.has(e)) { dirty = true; break; }
+    if (!dirty && base.length === len) return base;
     const out = new Uint8Array(len);
-    out.set(await this.base(off, len));
-    if (this.dirty.size) {
+    out.set(base);
+    if (dirty) {
       for (let e = Math.floor(off / EXT); e * EXT < off + len; e++) {
         const x = this.dirty.get(e); if (!x) continue;
         const a = Math.max(off, e * EXT), b = Math.min(off + len, e * EXT + EXT);

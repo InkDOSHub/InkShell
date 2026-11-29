@@ -8,9 +8,9 @@
    inkvideo; their programs run through InkShell's bridge (inkwasi.js, item M3) in Workers whose calls go
    through the service worker (sw.js, the page is not cross-origin isolated).
    Page parameters: ?mem=MiB (default 384), ?net=0, ?wisp=wss://..., ?data=0 (no persistent disk). */
-import { createKernel, checkSupport, ConsoleRouter } from './vendor/unkernel/web.mjs?v=1';
-import { serveInkWasi } from './inkwasi.js?v=1';
-import { hostMount } from './mnt-fs.js?v=1';
+import { createKernel, checkSupport, ConsoleRouter } from './vendor/unkernel/web.mjs?v=2';
+import { serveInkWasi } from './inkwasi.js?v=2';
+import { hostMount } from './mnt-fs.js?v=2';
 
 const HUB_WISP = 'wss://hub.inkdos.workers.dev/net/wisp/'; // the InkDOS Hub relay (worker.js: its reserve; here the first choice)
 const PUBLIC_WISP = 'wss://wisp.mercurywork.shop/v86/';

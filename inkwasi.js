@@ -34,8 +34,22 @@ class Reader {
     }
     this.n -= n; return out;
   }
-  async head() { if (!(await this.need(8))) return null; const h = this.take(8), d = new DataView(h.buffer); return { len: d.getUint32(0, true), type: d.getUint32(4, true) }; }
-  async frame(into, at) { const h = await this.head(); if (!h || !(await this.need(h.len))) return null; h.p = this.take(h.len, into && h.type === 3 ? into : null, at); return h; }
+  async head() {
+    if (!(await this.need(8))) return null;
+    if (!this.h8) { this.h8 = new Uint8Array(8); this.h8d = new DataView(this.h8.buffer); } // reused: no 8-byte buffer per frame (item M17)
+    this.take(8, this.h8); return { len: this.h8d.getUint32(0, true), type: this.h8d.getUint32(4, true) };
+  }
+  /** One frame. into/at: where a MODULE (type 3) goes. reuse: a REPLY (type 5) goes into this reader's scratch buffer, valid
+   *  until the next frame (Link.loop: its one caller copies the reply out before the guest can send the next one; item M17). */
+  async frame(into, at, reuse) {
+    const h = await this.head(); if (!h || !(await this.need(h.len))) return null;
+    if (into && h.type === 3) h.p = this.take(h.len, into, at);
+    else if (reuse && h.type === 5) {
+      if (!this.sc || this.sc.length < h.len) this.sc = new Uint8Array(Math.max(h.len, 65536));
+      h.p = this.take(h.len, this.sc.subarray(0, h.len));
+    } else h.p = this.take(h.len);
+    return h;
+  }
 }
 
 /** One guest process (a program's stub or a fork of it): its connection, one call at a time. */
@@ -48,22 +62,33 @@ class Link {
     d.setUint32(0, payload.length, true); d.setUint32(4, type, true); b.set(payload, 8);
     return this.w.write(b).catch(() => {});
   }
+  /** One CALL frame = its 72-byte head (frame header + call header, a buffer reused once its write is done) and then `data`
+   *  as its own write, no copy (item M17): the vsock host copies it into packets; `data` (a view of the program's
+   *  SharedArrayBuffer, or a message's bytes) stays untouched until the reply, which comes after the guest read all of it. */
   call(nr, a, data, outLen) {
     if (this.closed) return Promise.resolve({ closed: true });
-    const dl = data ? data.length : 0, p = new Uint8Array(64 + dl), d = new DataView(p.buffer);
-    d.setUint32(0, nr, true); d.setUint32(4, outLen, true); d.setUint32(8, dl, true);
-    for (let i = 0; i < 6; i++) d.setBigInt64(16 + 8 * i, BigInt(Math.trunc(Number(a[i] || 0))), true);
-    if (dl) p.set(data, 64);
-    return new Promise((res) => { this.wait = res; this.send(17, p); });
+    const dl = data ? data.length : 0, mine = !this.hbBusy;
+    if (mine && !this.hb) { this.hb = new Uint8Array(72); this.hd = new DataView(this.hb.buffer); }
+    const h = mine ? this.hb : new Uint8Array(72), d = mine ? this.hd : new DataView(h.buffer);
+    d.setUint32(0, 64 + dl, true); d.setUint32(4, 17, true);
+    d.setUint32(8, nr, true); d.setUint32(12, outLen, true); d.setUint32(16, dl, true); d.setUint32(20, 0, true);
+    for (let i = 0; i < 6; i++) d.setBigInt64(24 + 8 * i, BigInt(Math.trunc(Number(a[i] || 0))), true);
+    return new Promise((res) => {
+      this.wait = res;
+      if (mine) this.hbBusy = true;
+      const done = () => { if (mine) this.hbBusy = false; };
+      this.w.write(h).then(done, done);
+      if (dl) this.w.write(data).catch(() => {});
+    });
   }
   /** Reads REPLY frames until the connection ends; then onEnd. */
   async loop(onEnd) {
     for (;;) {
-      const f = await this.reader.frame().catch(() => null);
+      const f = await this.reader.frame(null, 0, true).catch(() => null);
       if (!f) break;
       if (f.type === 5 && this.wait) {
         const d = new DataView(f.p.buffer, f.p.byteOffset), r = Number(d.getBigInt64(0, true)), w = this.wait;
-        this.wait = null; w({ r, out: f.p.length > 8 ? f.p.slice(8) : null });
+        this.wait = null; w({ r, out: f.p.length > 8 ? f.p.subarray(8) : null }); // a view: the caller copies it out (SAB / message)
       }
     }
     this.closed = true;
@@ -134,7 +159,7 @@ async function runShared(prog, start, srv) {
     const s = Atomics.load(ctl, 0);
     if (s !== 1) { const r = Atomics.waitAsync(ctl, 0, s, 2000); if (r.async) await r.value; if (prog.ended) return; continue; }
     const to = ctl[1], nr = ctl[2], outLen = Math.min(ctl[3], BUFSZ), dl = ctl[4];
-    const a = Array.from(f64.subarray(0, 6)), d = dl ? data.slice(0, dl) : null;
+    const a = Array.from(f64.subarray(0, 6)), d = dl ? data.subarray(0, dl) : null; // a view: the Worker waits until the reply (item M17)
     const rep = await prog.request(to, nr, a, d, outLen);
     if (rep.gone) ctl[5] = 1;
     else { ctl[5] = 0; f64[6] = rep.r; const n = rep.out ? Math.min(rep.out.length, BUFSZ) : 0; if (n) data.set(rep.out.subarray(0, n)); ctl[6] = n; }
