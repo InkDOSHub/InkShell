@@ -69,9 +69,9 @@ function parseB(s) {
   }
   return { totals, hashes, steps };
 }
-const runB = async (t, scales, mark) => {
+const runB = async (t, scales, mark, env = '') => {
   await t.p.evaluate(() => term.clear());
-  await t.send(`cd /tmp && SCALES=${scales} BUDGET=1500 python3 ${t.bpy}; echo ${mark}-rc=$?\r`);
+  await t.send(`cd /tmp && ${env}SCALES=${scales} BUDGET=1500 python3 ${t.bpy}; echo ${mark}-rc=$?\r`);
   const s = await t.until(new RegExp(mark + '-rc=\\d+\\s*\\n'), 40 * 60000);
   if (!s) { broken++; return null; }
   const r = parseB(s);
@@ -113,6 +113,10 @@ try {
     await t.send('apk add --native python3 2>&1 | tail -n 1; python3 -c "import os,sys; print(\'py-ok\', os.uname().machine, sys.version.split()[0])"; echo apk-done\r');
     if (!(await t.until(/py-ok aarch64[\s\S]*apk-done\s*\n/, 300000))) { broken++; throw new Error('apk add --native python3'); }
     t.bpy = '/mnt/cat/b.py';
+    // item M15b A/B in this job: the same b.py with every gzip/grep/sort on busybox first (INKSOC_BUSYBOX=1: the dispatcher
+    // neither installs nor runs the WebAssembly builds), then the gated run with them
+    res.ukBB = await runB(t, '0.05,0.25', 'bZ', 'INKSOC_BUSYBOX=1 ');
+    say('[' + TAG + '] unkernel b.py, busybox gzip/grep/sort ' + JSON.stringify(res.ukBB));
     // item M15b: the first use of gzip/grep/sort installs their WebAssembly builds (inksoc-uk-setup's dispatcher), as a user
     // gets it; done here once, before the timed run (a user pays it once per disk)
     await t.send('echo ab | grep -c b; echo b a | sort; echo x | gzip -c | gzip -dc; for c in grep gzip sort; do command -v $c; done; id; ls -ld /var/lib/inksoc-lazy /run/inksoc-lazy; ls /run/inksoc-lazy; ps | grep "[a]pk"; tail -n 4 /run/inksoc-lazy/log; echo "wasm-db: $(ls /var/lib/inksoc-wasm | tr "\\n" " ")"; echo lazy-$((1+1))\r');
@@ -165,11 +169,12 @@ const G = [
   ['b.py L1+L2 unkernel <= InkSoC x 1.10 (owner auto-approval)', ukT <= xT * 1.10, `ratio ${(ukT / xT).toFixed(3)}; lazy WASM gzip/grep/sort installed: ${res.lazy}`],
   ['browser peak RSS during b.py L1+L2 <= 700 MB', !!res.ukRss && res.ukRss[0] > 0 && res.ukRss[0] <= 700, `unkernel RSS ${res.ukRss?.[0]} MB (PSS ${res.ukRss?.[1]}), InkSoC RSS ${res.xRss?.[0]} MB (PSS ${res.xRss?.[1]})`],
 ];
-const stepRows = names.map((n) => `| ${n} | ${res.uk.steps[n]} | ${res.x.steps[n]} |`);
+const stepRows = names.map((n) => `| ${n} | ${res.uk.steps[n]} | ${res.ukBB ? res.ukBB.steps[n] : '-'} | ${res.x.steps[n]} |`);
 const noise = res.ukNoise ? `L1 on unkernel: ${res.uk?.totals.L1} s, again ${res.ukNoise.totals.L1} s` : 'no 2nd L1';
 const md = [`### M6 gates [${TAG} ${ver}], one runner, in sequence`, '', '| gate | pass | measured |', '|---|---|---|',
   ...G.map(([n, ok, v]) => `| ${n} | ${ok ? 'PASS' : 'FAIL'} | [${TAG}] ${v} |`), `| noise (not a gate) | - | [${TAG}] ${noise} |`, '',
-  '| step (L1+L2 s) | unkernel | InkSoC |', '|---|---|---|', ...stepRows, '',
+  `M15b A/B: unkernel with busybox gzip/grep/sort ${sum(res.ukBB).toFixed(1)} s, with the WebAssembly builds ${ukT.toFixed(1)} s`, '',
+  '| step (L1+L2 s) | unkernel | unkernel busybox gzip/grep/sort | InkSoC |', '|---|---|---|---|', ...stepRows, '',
   `GATES: ${G.every((g) => g[1]) ? 'ALL PASS' : 'FAILED: ' + G.filter((g) => !g[1]).map((g) => g[0]).join(', ')}`].join('\n');
 say(md);
 if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, md + '\n');
