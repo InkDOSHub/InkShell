@@ -2,7 +2,7 @@
 
 <h1 align="center">InkShell</h1>
 
-<p align="center">A real Linux terminal in the browser: Alpine Linux with apk, internet and your files, on iPad, iPhone and PC.</p>
+<p align="center">A real Linux terminal in the browser: Alpine Linux on a real Linux kernel compiled to WebAssembly (unkernel), with apk, internet and your files, on iPad, iPhone and PC. InkSoC, our own x86-64 engine, stays as the reserve.</p>
 
 <p align="center"><b><a href="https://hub.inkdos.workers.dev/InkShell/">Open InkShell</a></b> · part of <a href="https://github.com/InkDOSHub/inkdoshub.github.io">InkDOS Hub</a> · MIT license</p>
 
@@ -10,11 +10,13 @@
 
 ## What it is
 
-InkShell is an Alpine Linux terminal that runs inside the browser. The main target is Safari/WebKit on the iPad (XeOS), then iPhone and PC. It works offline once loaded and is part of [InkDOS Hub](https://hub.inkdos.workers.dev/).
+InkShell is an Alpine Linux terminal that runs inside the browser, offline once loaded. The main target is Safari/WebKit on the iPad (XeOS), then iPhone and PC. It is part of [InkDOS Hub](https://hub.inkdos.workers.dev/).
 
+- **Main engine: unkernel.** A real Linux kernel compiled to WebAssembly ([pithings/unkernel](https://github.com/pithings/unkernel), GPL-2.0) runs Alpine Linux for aarch64. `apk add` installs native Alpine packages; some programs (python3, gzip, grep, sort) use faster WebAssembly builds from the InkShell catalog. Default in every browser with WebAssembly JSPI and memory64 (Safari and iPadOS, Chrome and Edge).
+- **Reserve mode: InkSoC.** Our own engine plays the part of the Linux kernel (like WSL 1) and runs Alpine Linux 3.21 for x86-64. It opens by itself when the browser lacks JSPI or memory64, or when unkernel fails or takes more than 30 s to start; `?engine=x86` forces it. InkSoC is frozen (bug fixes only) and also runs InkOS .exe files.
 - First start creates your user and password (`sudo` works); type `help` for the guide.
-- `apk` and internet go through a public WebSocket tunnel (wisp); if it cannot be reached, through the Hub's own relay (`/net/wisp/` on hub.inkdos.workers.dev, which cannot reach sites hosted on Cloudflare). Or no network.
-- Your files stay in this browser between visits. The ☰ menu has Files (upload/download), Store (WebAssembly programs) and mounting a folder of your device at `/mnt`.
+- Internet goes through a wisp relay (the InkDOS Hub relay first, a public one as reserve), or no network.
+- Your files stay in this browser between visits. The menu has Files (upload/download), Export/Import, WASM programs (the WebAssembly catalog), Monitor, mounting a folder of your device at `/mnt`, Settings and About.
 - Inside InkOS (`?inkos=1`) it becomes the Terminal app and the page header steps aside.
 
 ## How to use it
@@ -23,8 +25,8 @@ Open [hub.inkdos.workers.dev/InkShell/](https://hub.inkdos.workers.dev/InkShell/
 
 | Address | Engine |
 |---|---|
-| default (or `?engine=x86`, or `?engine=inksoc`) | InkSoC: Alpine 3.21 x86-64 on our own engine |
-| `?engine=unkernel` | unkernel: a real Linux kernel in WebAssembly (Alpine aarch64); needs WebAssembly JSPI and memory64 (Chrome/Edge 137+, Safari and iPadOS 27) |
+| default (or `?engine=unkernel`) | unkernel: a real Linux kernel in WebAssembly (Alpine aarch64); needs WebAssembly JSPI and memory64 (Chrome/Edge 137+, Safari and iPadOS 27); otherwise InkSoC opens by itself |
+| `?engine=x86` (or `?engine=inksoc`) | InkSoC, reserve mode: Alpine 3.21 x86-64 on our own engine |
 
 Default engine: unkernel in every browser with WebAssembly JSPI and memory64 (Safari/iPad/iPhone and Chrome/Edge; owner decision 29/11); InkSoC elsewhere. Automatic fallback: when unkernel is used, if the browser lacks JSPI or memory64, or boot fails or takes more than 30 s, the page switches back to InkSoC by itself (`?uktimeout=` changes the limit).
 

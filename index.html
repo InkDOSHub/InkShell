@@ -96,7 +96,7 @@
     #dl .grade{grid-template-columns:repeat(auto-fill,minmax(86px,1fr))}
   }
   /* inside InkOS (?inkos=1) the window is the terminal: only the menu stays in the bar */
-  /* Store: the WebAssembly catalog, one row per package */
+  /* WASM programs (was Store): the WebAssembly catalog, one row per package */
   #st-list{display:flex;flex-direction:column;gap:8px}
   #st .pkg{display:flex;align-items:center;gap:12px;border:1px solid var(--border);border-radius:10px;padding:10px 12px;background:var(--card)}
   #st .pkg .d{flex:1;min-width:0}
@@ -117,7 +117,7 @@
   <button class="ink-btn" id="down" type="button">Files</button>
   <button class="ink-btn" id="exp" type="button">Export (Linux → download)</button>
   <button class="ink-btn" id="imp" type="button">Import (file → Linux)</button>
-  <button class="ink-btn" id="store" type="button">Store</button>
+  <button class="ink-btn" id="store" type="button">WASM programs</button>
   <button class="ink-btn" id="mount" type="button">Mount a folder of this device</button>
   <button class="ink-btn" id="save" type="button">Save files now</button>
   <button class="ink-btn" id="settings" type="button">Settings</button>
@@ -199,7 +199,7 @@
   </fieldset>
   <fieldset><legend>Menu</legend>
     <p><strong>Files</strong> shows your home folder and saves files to this device. <strong>Send a file</strong> puts one in your home folder. <strong>Export</strong> and <strong>Import</strong> move files and folders between Linux and this device.</p>
-    <p><strong>Store</strong> installs WebAssembly programs (python3, ruby and more). <strong>Mount a folder</strong> shows a folder of this device (iCloud Drive, On My iPad, a disk) at <code>/mnt/NAME</code>; what programs change goes back into the real folder within two seconds where the browser allows it, otherwise the folder is read-only and Export brings results out.</p>
+    <p><strong>WASM programs</strong> installs WebAssembly builds of programs (python3, ruby and more); on unkernel, <code>apk add</code> also installs any native Alpine package. <strong>Mount a folder</strong> shows a folder of this device (iCloud Drive, On My iPad, a disk) at <code>/mnt/NAME</code>; what programs change goes back into the real folder within two seconds where the browser allows it, otherwise the folder is read-only and Export brings results out.</p>
     <p><strong>Monitor</strong> shows guest RAM, CPU and the page memory. <strong>Settings</strong> chooses the distro, cores, memory, disk and network.</p>
   </fieldset>
   <fieldset><legend>Licenses</legend>
@@ -220,7 +220,7 @@
 <div id="dl-menu" hidden></div>
 </div>
 <div id="st" class="pg" hidden>
-<div class="barra"><b>Store</b><button class="fechar" id="st-x" type="button" title="Back to the terminal" aria-label="Back to the terminal"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 2l8 8M10 2l-8 8"/></svg></button></div>
+<div class="barra"><b>WASM programs</b><button class="fechar" id="st-x" type="button" title="Back to the terminal" aria-label="Back to the terminal"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 2l8 8M10 2l-8 8"/></svg></button></div>
 <div class="rolar"><div class="card">
   <div class="nota">WebAssembly builds: they run directly in the browser, much faster than x86 programs. Install is the same as <code>apk add NAME</code> in the terminal (your own entries go in <code>/etc/inksoc/wasm-catalog.local</code>).</div>
   <div id="st-list"></div>
