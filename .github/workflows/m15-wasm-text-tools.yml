@@ -22,6 +22,6 @@ jobs:
           timeout 300 docker run --rm -v "$PWD":/w -w /w alpine:3.21 sh -c \
             'mkdir /x && apk add -q --root /x --initdb --allow-untrusted --no-scripts --repositories-file /etc/apk/repositories python3 &&
              tar -C /x -cf tests/zpkgs.tar usr/bin usr/lib lib etc/ssl 2>/dev/null; ls -la tests/zpkgs.tar'
-      - name: Text tools, 7 runs in sequence [CI-Chromium]
+      - name: Text tools, 8 runs in sequence [CI-Chromium]
         timeout-minutes: 68
         run: timeout 4000 node tests/m15-wasm-text-tools.mjs

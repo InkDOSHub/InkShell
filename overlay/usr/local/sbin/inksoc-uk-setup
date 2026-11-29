@@ -23,3 +23,24 @@ b=/proc/sys/fs/binfmt_misc
 [ -e $b/wasi ] && echo -1 > $b/wasi
 [ -e $b/inkwasi ] || printf '%s' ':inkwasi:M::\x00asm\x01\x00\x00\x00::/usr/lib/inksoc/inkwasi:P' > $b/register
 echo "inksoc-uk-setup: WebAssembly programs run through inkwasi"
+# item M15: lazy WebAssembly text tools. On this engine busybox is aarch64 code run by an emulator; for big input the catalog build is
+# much faster (M15 [CI-Chromium]: grep -c 0,12x, gzip compress 0,20x of the busybox time) but every start costs ~30 ms more, so only these
+# two are replaced, and only on first use: the stub installs the build (apk add, ~0,3-0,7 MB), then runs it. Offline or on any failure
+# it runs the busybox applet (and does not retry in this boot).
+mkdir -p /run/inksoc-lazy
+for pn in gzip:gzip gunzip:gzip zcat:gzip grep:grep egrep:grep fgrep:grep; do
+  n=${pn%%:*}; p=${pn##*:}
+  [ -e "/var/lib/inksoc-wasm/$p" ] && continue
+  cat > /usr/local/bin/$n <<STUB
+#!/bin/sh
+# M15-lazy: first use installs the WebAssembly build of $p; busybox if that fails
+L=/run/inksoc-lazy
+if [ ! -e \$L/$p.bad ] && mkdir \$L/$p.lock 2>/dev/null; then
+  INKSOC_RETRY_WAIT=0 /usr/local/bin/apk add $p >/dev/null 2>&1 </dev/null || :
+  rmdir \$L/$p.lock
+  if /bin/busybox grep -q M15-lazy /usr/local/bin/$n; then : > \$L/$p.bad; else exec /usr/local/bin/$n "\$@"; fi
+fi
+exec /bin/busybox $n "\$@"
+STUB
+  chmod 755 /usr/local/bin/$n
+done
