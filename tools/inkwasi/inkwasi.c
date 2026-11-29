@@ -18,6 +18,9 @@
  *                  5 REPLY  i64 r, then OUTLEN bytes of the buffer
  *   host -> guest: 16 NEED  u32 (1 = send the module, 0 = the host has it)
  *                  17 CALL  u32 nr (x86-64), u32 outlen, u32 datalen, u32 0, i64 a[6], data (copied to the buffer first)
+ * read/write (nr 0/1) on a pipe or FIFO never block (item M19): a full or empty pipe answers AGAIN (-1000, not an errno)
+ * and the host's Worker polls (nr 7, a short timeout) and asks again, so no call holds the bridge while the other
+ * side of the pipe waits for its own call (WASM|WASM pipes hung on WebKit, docs/M18-WASM-SPEED.md).
  * nr 231 (exit_group) ends this process; nr 59 (execve) answers only when it fails (the vsock socket is
  * close-on-exec: the host reads the close as success); nr 57 (fork) answers the child's pid.
  * Built freestanding (no libc): tools/inkwasi/build.sh. */
@@ -56,7 +59,7 @@ enum { A_GETCWD = 17, A_DUP3 = 24, A_FCNTL = 25, A_IOCTL = 29, A_MKDIRAT = 34, A
   A_LSEEK = 62, A_READ = 63, A_WRITE = 64, A_PREAD = 67, A_PWRITE = 68, A_PPOLL = 73, A_READLINKAT = 78,
   A_FSTATAT = 79, A_FSTAT = 80, A_EXIT = 93, A_EXIT_GROUP = 94, A_NANOSLEEP = 101, A_KILL = 129, A_GETPID = 172,
   A_GETPPID = 173, A_SOCKET = 198, A_CONNECT = 203, A_SENDTO = 206, A_CLONE = 220, A_EXECVE = 221, A_MMAP = 222,
-  A_WAIT4 = 260, A_RENAMEAT2 = 276 };
+  A_WAIT4 = 260, A_RENAMEAT2 = 276, A_PREADV2 = 286, A_PWRITEV2 = 287 };
 
 static void *mcpy(void *d, const void *s, u64 n) { u8 *a = d; const u8 *b = s; while (n--) *a++ = *b++; return d; }
 static u64 slen(const char *s) { u64 n = 0; while (s[n]) n++; return n; }
@@ -126,13 +129,36 @@ static void stat_out(u8 *p)
   mcpy(p + 128, &z, 8); mcpy(p + 136, &z, 8);
 }
 
+/* item M19: read/write that never block on a pipe. A descriptor the program made non-blocking itself keeps its EAGAIN;
+ * any other pipe/FIFO is read or written with RWF_NOWAIT (or, on a kernel without it for pipes, with O_NONBLOCK
+ * set around the call) and "would block" becomes AGAIN, which the host's Worker retries after a poll. */
+#define AGAIN (-1000)
+static int nowait = 1;
+static i64 rw(int wr, i64 *a)
+{
+  i64 fd = a[0], fl = S2(A_FCNTL, fd, 3), r;
+  u8 st[128]; u32 mode = 0;
+  if (fl < 0 || (fl & 04000) || S2(A_FSTAT, fd, st) < 0 || (mcpy(&mode, st + 16, 4), (mode & 0170000) != 0010000))
+    return S3(wr ? A_WRITE : A_READ, fd, a[1], a[2]);
+  struct { i64 base, len; } iov = { a[1], a[2] };
+  if (nowait) {
+    r = sc(wr ? A_PWRITEV2 : A_PREADV2, fd, (i64)&iov, 1, -1, -1, 8 /* RWF_NOWAIT */);
+    if (r != -95 && r != -22) return r == -11 ? AGAIN : r;
+    nowait = 0; /* EOPNOTSUPP / EINVAL: no RWF_NOWAIT on pipes here */
+  }
+  S3(A_FCNTL, fd, 4, fl | 04000);
+  r = S3(wr ? A_WRITE : A_READ, fd, a[1], a[2]);
+  S3(A_FCNTL, fd, 4, fl);
+  return r == -11 ? AGAIN : r;
+}
+
 /* one call, x86-64 number and layout */
 static i64 call(u32 nr, i64 *a)
 {
   i64 r;
   switch (nr) {
-  case 0: return S3(A_READ, a[0], a[1], a[2]);
-  case 1: return S3(A_WRITE, a[0], a[1], a[2]);
+  case 0: return rw(0, a);
+  case 1: return rw(1, a);
   case 3: return S1(A_CLOSE, a[0]);
   case 5: r = S2(A_FSTAT, a[0], a[1]); if (r == 0) stat_out((u8 *)a[1]); return r;
   case 7: { /* poll(fds, n, ms) */

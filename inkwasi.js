@@ -184,7 +184,7 @@ async function runShared(prog, start, srv) {
 
 /** Runs `prog` in wasi-worker.js, its calls through the service worker to this host's BroadcastChannel (pages that are not isolated). */
 function runViaServiceWorker(prog, start, srv) {
-  const w = new Worker(srv.opts.wasiWorkerUrl || 'wasi-worker.js?v=95', { type: 'module' });
+  const w = new Worker(srv.opts.wasiWorkerUrl || 'wasi-worker.js?v=96', { type: 'module' });
   prog.runner = w;
   w.onmessage = (e) => prog.onMessage(e.data);
   w.onerror = () => prog.onMessage({ type: 'done', code: 134 });
@@ -221,7 +221,7 @@ function listenServiceWorker(srv) {
  */
 export function serveInkWasi(vsock, opts = {}) {
   const port = opts.port || INKWASI_PORT;
-  const workerUrl = opts.workerUrl || new URL('./inkwasi-worker.js', import.meta.url);
+  const workerUrl = opts.workerUrl || new URL('./inkwasi-worker.js?v=2', import.meta.url);
   const shared = isNode || (typeof crossOriginIsolated !== 'undefined' && crossOriginIsolated);
   const srv = { opts, log: opts.log, byPid: new Map(), programs: new Set(), mods: new Map(), sending: new Map(), mirrorGets: new Map(), idle: [], workerUrl, closed: false,
     stats: { programs: 0, children: 0, received: 0, cached: 0, running: 0, mirror: 0 } };

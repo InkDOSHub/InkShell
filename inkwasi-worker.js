@@ -11,7 +11,7 @@ const onMsg = (f) => (node ? wt.parentPort.on('message', f) : (self.onmessage = 
 onMsg(async (m) => {
   const ctl = new Int32Array(m.sab, 0, 8), f64 = new Float64Array(m.sab, 32, 7), data = new Uint8Array(m.sab, 128);
   const { args, envs } = parseInfo(m.info);
-  const sys = (nr, a = [], d, outLen = 0, to = m.pid) => {
+  const sys1 = (nr, a = [], d, outLen = 0, to = m.pid) => {
     ctl[1] = to; ctl[2] = nr; ctl[3] = outLen; ctl[4] = d ? d.length : 0;
     for (let i = 0; i < 6; i++) f64[i] = a[i] || 0;
     if (d && d.length) data.set(d);
@@ -22,9 +22,18 @@ onMsg(async (m) => {
     if (gone) { if (to !== m.pid) return { r: -3, out: null }; throw new Exit(-1); }
     return { r, out };
   };
+  // item M19: the stub answers AGAIN (-1000) for a read/write that would block on a pipe; wait here (poll, 20 ms) and ask again
+  const sysNb = (nr, a = [], d, outLen = 0, to = m.pid) => {
+    for (;;) {
+      const rep = sys1(nr, a, d, outLen, to);
+      if (rep.r !== -1000 || (nr !== 0 && nr !== 1)) return rep;
+      const pf = new Uint8Array(8), v = new DataView(pf.buffer); v.setInt32(0, a[0], true); v.setInt16(4, nr ? 4 : 1, true);
+      sys1(7, [m.base, 1, 20], pf, 0, to);
+    }
+  };
   // m.prof (host opts.prof): ms since the start message at each phase of wasi.js + number of calls, posted at the end
   const t0 = performance.now(), P = m.prof ? [] : null, prof = P && ((e) => P.push(e + ' ' + (performance.now() - t0).toFixed(1)));
-  let calls = 0, callMs = 0; const sys0 = sys, sysP = P ? (...q) => { const c0 = performance.now(); calls++; try { return sys0(...q); } finally { callMs += performance.now() - c0; } } : sys;
+  let calls = 0, callMs = 0; const sys = sysNb, sys0 = sys, sysP = P ? (...q) => { const c0 = performance.now(); calls++; try { return sys0(...q); } finally { callMs += performance.now() - c0; } } : sys;
   let code = 134;
   try {
     code = await runModule({ bytes: m.bytes || null, key: m.key, module: m.module, args, envs, base: m.base, size: m.size, sys: sysP, spawn: 2, prof,
