@@ -79,6 +79,7 @@ Autorizações em vigor (semana 3, até ter 1/12): sem teto de 30 pts; 27/11 sem
 - Economia de contexto: nunca ler arquivos grandes inteiros sem necessidade; preferir Sonnet para docs, catálogo e ajustes simples.
 
 ## 9. Estado atual (atualizar a cada merge)
+- **Target architecture (owner, 29/11)**: unkernel becomes the Linux engine once the M6 gates pass; InkSoC stays only as runner of InkOS .exe files (legacy, phasing out, Wine-like) and as auto-fallback for browsers without JSPI/memory64; InkSoC frozen, bug fixes only.
 - **Semana 3** (até ter 1/12): 60, 61, 63, 64, 67, 68, 70, 72, 69, 76, 78, 79, 73, 80, 74, 81, 82, 75, 83, 84, 71, 86, 85, 77a, 88, 89, 77, 90, 93, 87 feitos; 62, 65, 66 travados.
 - **M11 travado (#157 draft, 29/11)**: o degrau de memória do `apk add` no unkernel é lixo do tráfego de rede do guest no heap do processo web (~3,5 bytes por byte baixado, WebKit não coleta sozinho); empurrão de GC no unkernel.js sem ganho. Caminho: baixar fora da rede do guest ou cortar cópias no SDK.
 - **M12 feito (#161, 29/11)**: +28% do unkernel no Chromium (33,3 vs 25,9 s) = 101% busybox aarch64 emulado em texto/bytes (gzip +2,0 s, pipeline sort/uniq/awk +2,0, grep/wc +1,2, sed +1,1, sort +0,8); python, spawn, I/O e WASM do catálogo (0 programas) não contribuem; `--no-liftoff` piora (+19%). Proposta: ferramentas de texto como WASM do catálogo (saldo est. −4 a −5 s) ou perfil do JIT aarch64; nada decidido.

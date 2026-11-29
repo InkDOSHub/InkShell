@@ -54,6 +54,8 @@ Numbers come from `ROADMAP.md` and `docs/GERENTE.md`. Tags: [CI-Chromium] and [C
 
 There is no M15 item in ROADMAP today; the migration runs up to M14.
 
+**Target architecture (owner decision, 29/11):** unkernel (the real Linux kernel in WASM) becomes the Linux engine once the M6 gates pass. InkSoC is kept only as (1) the runner for InkOS `.exe` files (legacy, being phased out; Wine-like) and (2) the automatic fallback for browsers without JSPI/memory64. InkSoC is frozen: bug fixes only.
+
 ## Inspirations
 
 As ideas only, no code copied:
