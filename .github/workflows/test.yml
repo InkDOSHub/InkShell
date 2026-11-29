@@ -123,6 +123,14 @@ jobs:
           mkdir -p $RUNNER_TEMP/a $RUNNER_TEMP/b
           tar -xf overlay.tar -C $RUNNER_TEMP/a && (cd overlay && cp -a etc usr $RUNNER_TEMP/b/)
           diff -r $RUNNER_TEMP/a $RUNNER_TEMP/b && echo "overlay.tar is up to date"
+      - name: catalog/mirror.txt (item M11c) matches its files and the catalog
+        run: |
+          grep -v '^#' catalog/mirror.txt | while IFS="$(printf '\t')" read -r sum size p; do
+            f=catalog/${p%%\?*}
+            [ "$(sha256sum "$f" | cut -d' ' -f1)" = "$sum" ] && [ "$(stat -c %s "$f")" = "$size" ] || { echo "BAD $f"; exit 1; }
+            awk -F '\t' -v s="$sum" -v n="$size" '$3 == s && $4 == n { ok = 1 } END { exit !ok }' overlay/etc/inksoc/wasm-catalog || { echo "not in wasm-catalog: $f"; exit 1; }
+            echo "ok $f"
+          done
   page:
     # the real page in Chromium: WebAssembly programs in their own Worker through the service worker
     runs-on: ubuntu-latest

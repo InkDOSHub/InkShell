@@ -7,14 +7,34 @@
    On boot: overlay.tar goes into the guest and inksoc-uk-setup installs the WebAssembly catalog (apk add) and
    inkvideo; their programs run through InkShell's bridge (inkwasi.js, item M3) in Workers whose calls go
    through the service worker (sw.js, the page is not cross-origin isolated).
-   Page parameters: ?mem=MiB (default 384), ?net=0, ?wisp=wss://..., ?data=0 (no persistent disk). */
+   Item M11d: big catalog .wasm files are also served by this site (catalog/, GitHub Pages, same origin; list in
+   catalog/mirror.txt). The page writes that list to /run/inksoc-mirror/list; apk then installs a small stub (a .wasm
+   with only a custom section: sha256, size, name) instead of downloading the module through the guest network, and
+   inkwasi.js fetches the real module from the mirror here, checks its sha256 and compiles it: the 31 MB never goes
+   through the guest channels (each byte that does leaves 2-3 bytes of garbage in WebKit, M16).
+   Page parameters: ?mem=MiB (default 384), ?net=0, ?wisp=wss://..., ?data=0 (no persistent disk), ?ukmirror=0 (no
+   stubs: apk downloads in the guest, as before). */
 import { createKernel, checkSupport, ConsoleRouter } from './vendor/unkernel/web.mjs?v=1';
-import { serveInkWasi } from './inkwasi.js?v=1';
+import { serveInkWasi } from './inkwasi.js?v=2';
 import { hostMount } from './mnt-fs.js?v=1';
 
 const HUB_WISP = 'wss://hub.inkdos.workers.dev/net/wisp/'; // the InkDOS Hub relay (worker.js: its reserve; here the first choice)
 const PUBLIC_WISP = 'wss://wisp.mercurywork.shop/v86/';
 const DISTRO = new URL('vendor/unkernel/alpine.erofs', location.href).href;
+const MIRROR_TXT = new URL('catalog/mirror.txt?v=2', location.href).href;
+
+/* item M11d: catalog/mirror.txt (SHA256 TAB SIZE TAB PATH) -> Map sha256 -> { size, url }; its text goes to the guest */
+async function mirrorList() {
+  const r = await fetch(MIRROR_TXT);
+  if (!r.ok) throw new Error('catalog/mirror.txt: HTTP ' + r.status);
+  const text = await r.text(), map = new Map();
+  for (const ln of text.split('\n')) {
+    const c = ln.split('\t');
+    if (ln[0] === '#' || c.length < 3 || !/^[0-9a-f]{64}$/.test(c[0])) continue;
+    map.set(c[0], { size: +c[1], url: new URL(c[2].trim(), r.url).href });
+  }
+  return { text, map };
+}
 
 // one tab owns the persistent disk; another tab gets a copy in memory
 function dataLock() {
@@ -64,7 +84,7 @@ export function boot({ emit }) {
   }
   async function setupWasi() {
     const tw = performance.now();
-    const r = await fetch(new URL('overlay.tar?v=46', location.href));
+    const r = await fetch(new URL('overlay.tar?v=49', location.href));
     if (!r.ok) throw new Error('overlay.tar: HTTP ' + r.status);
     const tar = new Uint8Array(await r.arrayBuffer());
     const sid = (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2)).replace(/-/g, '');
@@ -73,7 +93,24 @@ export function boot({ emit }) {
     const res = await root('D=/run/inksoc-overlay; rm -rf $D && mkdir -p $D && tar -xf - -C $D && sh $D/usr/local/sbin/inksoc-uk-setup $D && rm -rf $D', [], { input: tar });
     if (res.exitCode !== 0) throw new Error('inksoc-uk-setup: ' + (res.stderr || res.stdout).trim().split('\n').pop());
     if (!vm) return;
-    wasi = serveInkWasi(vm.vsock, { sid, wasiWorkerUrl: new URL('wasi-worker.js?v=95', location.href).href, log: (x) => console.log('[inkwasi] ' + x) });
+    // item M11d: the mirror list (a few hundred bytes) into the guest, so apk installs stubs for these files
+    const ml = await mirrorList().catch((e) => { info.mirror = { err: String(e && e.message || e) }; return null; });
+    const mst = info.mirror = info.mirror || { files: ml ? ml.map.size : 0, fetched: 0, bytes: 0, ms: 0, bad: 0, list: false };
+    if (ml && q.get('ukmirror') !== '0') {
+      const w = await root('mkdir -p /run/inksoc-mirror && cat > /run/inksoc-mirror/list', [], { input: new TextEncoder().encode(ml.text) }).catch(() => null);
+      mst.list = !!(w && w.exitCode === 0);
+    }
+    if (!vm) return;
+    const fetchModule = async (sha) => { // the module behind a stub: from this site, never through the guest
+      const m = ml && ml.map.get(sha);
+      if (!m) return null;
+      const t = performance.now(), r = await fetch(m.url);
+      if (!r.ok) throw new Error(m.url + ': HTTP ' + r.status);
+      const b = new Uint8Array(await r.arrayBuffer());
+      mst.fetched++; mst.bytes += b.length; mst.ms += Math.round(performance.now() - t);
+      return b;
+    };
+    wasi = serveInkWasi(vm.vsock, { sid, fetchModule, wasiWorkerUrl: new URL('wasi-worker.js?v=95', location.href).href, log: (x) => console.log('[inkwasi] ' + x) });
     info.wasi = sw ? 'ready' : 'no service worker';
     info.wasiMs = Math.round(performance.now() - tw);
     info.inkwasi = wasi.stats;

@@ -1,0 +1,26 @@
+name: M11 apk memory
+# Item M11: split the memory that stays after `apk add` on the unkernel engine (tests/m11-apk-memory.mjs).
+# Item M11c: `apk add python3` with the page's same-origin mirror vs without (?ukmirror=0), WebKit only (acceptance browser).
+# Item M11d: the same with a stub in the guest (the page fetches and compiles the module); acceptance = peak PSS.
+on:
+  push:
+    paths: ['tests/m11-apk-memory.mjs', '.github/workflows/m11-apk-memory.yml', 'catalog/**', 'unkernel.js', 'inkwasi.js', 'overlay.tar']
+  workflow_dispatch:
+jobs:
+  m11:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Playwright latest, pinned to the resolved version (WebKit)
+        run: |
+          V=$(npm view playwright version) && echo "playwright $V"
+          timeout 500 sh -c "npm i -s --no-save --no-package-lock playwright@$V && npx playwright install --with-deps webkit"
+      - name: syntax
+        run: node --check tests/m11-apk-memory.mjs
+      - name: apk add python3 + 1st run with / without the page mirror (stub) [CI-WebKit]
+        timeout-minutes: 25
+        env: { BROWSER: webkit }
+        run: timeout 1400 node tests/m11-apk-memory.mjs
