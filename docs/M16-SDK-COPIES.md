@@ -5,7 +5,8 @@ Item M16 (measure, 1 pt). SDK = `vendor/unkernel/_chunks/core.mjs` (the host sid
 its wasm Memory (guest RAM) and every host channel run in the page's main thread: all the copies below live in
 the WebKit web content process.
 
-Measure: `tests/m16-sdk-copies.mjs` (`m16-sdk-copies.yml`, 1 job, WebKit only). See "Measured" below.
+Measure: `tests/m16-sdk-copies.mjs` (`m16-sdk-copies.yml`, 1 job, WebKit only). See "Measured" at the end.
+WebKit on Linux (WPE) is not iPad Safari; same engine (JSC), so the rule should hold there [ESTIMADO].
 
 ## Map: page bytes to guest memory
 
@@ -68,13 +69,16 @@ through this twice (producer write, consumer read), on the page main thread that
 
 ## Root cause
 
-**One fresh ArrayBuffer per copy per packet, on the main thread.** Every channel allocates 2-4 short-lived typed
-arrays per byte (`slice()`, `new Uint8Array(44 + n)`, frames, 9p `Writer`, inkwasi frames), each bigger than JSC's
-inline typed array limit, so their bytes go to out-of-line backing stores (malloc/Gigacage). The GC frees the
-JS wrapper lazily, and WebKit then keeps the freed backing-store pages in the process (no prompt return to the OS),
-so PSS grows ~1x per byte allocated. The M11 GC nudge did not help because the bytes are allocated faster than
-they are collected/returned, not because they are live. Chromium has the same garbage but collects most of it
-(CDP GC -106 MB, M11).
+**WebKit keeps ~1 byte of PSS for every byte allocated in a short-lived typed array, at any size, until a rare full
+GC; every channel allocates 2-4 such buffers per byte on the main thread.** Measured control (plain JS in the page,
+kernel idle, nothing kept): 64 MB churned in 1514 B, 65580 B or 131072 B `Uint8Array`s leaves +67 / +65 / +64 MB of
+anonymous memory (1.05 / 1.02 / 1.00 bytes per byte) and it is still there after 15 s [CI-WebKit]. So the garbage is
+not one bad copy or one size class: it is the number of buffers allocated per byte. JSC does not start a full
+collection for out-of-line ArrayBuffer bytes soon enough; when one does run, it is returned (the 9p step after the
+churn dropped other anon by -171 MB [CI-WebKit]). That is also why the M11 GC nudge (allocate and drop a 64 MB
+ArrayBuffer) did nothing: it is one more allocation of the same kind. Chromium collects the same garbage (CDP GC
+-106 MB, M11). The fix is in our hands only as **fewer allocations per byte**: each removed copy saves ~1 byte of
+PSS per byte moved.
 
 ## Fix plan (root cause, not a workaround)
 
@@ -97,8 +101,9 @@ Cost / gain:
 
 | step | where | license | pts | expected gain |
 |---|---|---|---|---|
-| 1 + 2 (vsock + NIC, zero-copy recv, no defensive copies) | `vendor/unkernel` core.mjs (SDK host side) | MIT part of the SDK | 2 | garbage per byte in: network 2 -> 1 (browser's WS buffer stays), 9p 4 -> 2, bridge 2 -> 1; `apk add python3` +310 -> ~+150 MB, 1st python3 +150 -> ~+75 [ESTIMADO] |
-| 3 (pooled 9p/mnt-fs/inkwasi buffers) | core.mjs serve9p + InkShell `mnt-fs.js`, `inkwasi.js` | MIT + own code | 1 | 9p 2 -> ~0 (pooled), pipes ~8 -> ~2 buffers per byte [ESTIMADO] |
+| 1 + 2 (vsock + NIC, zero-copy recv, no defensive copies) | `vendor/unkernel` core.mjs (SDK host side) | MIT part of the SDK | 2 | ~-1 byte per byte per removed copy (measured rule): network 3.7 -> ~2.7 (WebSocket side stays), 9p ~4.5 -> ~2.5, bridge read-back -2 per byte; `apk add python3` +310 -> ~+220 MB, 1st python3 +150 -> ~+90 [ESTIMADO] |
+| 3 (pooled 9p/mnt-fs/inkwasi buffers) | core.mjs serve9p + InkShell `mnt-fs.js`, `inkwasi.js` | MIT + own code | 1 | 9p ~2.5 -> ~1 (Blob read stays), pipes ~8 -> ~2 buffers per byte (also faster) [ESTIMADO] |
+| 4 (biggest single cut for `apk add` + 1st run, from M11c) | keep big .wasm out of the guest: page fetches/caches the module, guest file = stub with sha256 | own code | 2 | removes the 31 MB download + read-back through the channels entirely: est. -200 to -300 MB [ESTIMADO] |
 | hang trace (vsock credit/stats during `gzip -c \| gzip -dc`) | test only | own | 1 (measure) | decides whether the hang is this channel's flow control |
 
 - The fix stays in the MIT SDK (host side JS: `VsockDevice`, `VsockHost`/`Connection`, `NetStack`, `serve9p`);
@@ -109,4 +114,20 @@ Cost / gain:
 
 ## Measured
 
-PENDING: filled from the M16 CI run (#172).
+`tests/m16-sdk-copies.mjs`, run 46273682391, WebKit (Playwright latest), `?mem=384`, PSS of the web content process,
+"other anon" = anonymous memory except the guest RAM reservation [CI-WebKit]:
+
+| path | MB in | Δ other anon MB | bytes of garbage per byte in | copies in JS (code) |
+|---|---|---|---|---|
+| JS churn control, 1514 B arrays | 64 | +67 | **1.05** | 1 per byte |
+| JS churn control, 65580 B arrays | 64 | +65 | **1.02** | 1 per byte |
+| JS churn control, 131072 B arrays | 64 | +64 | **1.00** | 1 per byte |
+| Wisp TCP: `wget` 31 MB to /dev/null | 31 | +116 (total PSS +143) | **3.74** | 2 SDK/page + the WebSocket's own (network process IPC) |
+| 9p `/mnt` read (`cat` 64 MB), stock SDK | 64 | not measurable here: a full GC ran during it (-171) | 4-5 [ESTIMADO] (4 page buffers + Blob read) | 4 |
+| 9p `/mnt` read, test-only nocopy vsock patch (no `slice()` in `Connection#write`, no 44+n packet) | 64 | +220 (total PSS +284) | **3.44** | 2 page buffers + Blob read |
+| inkwasi module read-back (1st python3 run, 31 MB), from M11/M11c | 31 | +145 / +154 total PSS | ~4.7 incl. compile [CI-WebKit, M11c] | 2 + module buffer + engine |
+
+All remained after 15 s rest (Δ -1 to -3 MB). Guest RAM grew 27 -> 91 MB in the 9p read (guest page cache, needed).
+The nocopy patch was only a probe of the vsock part; with 9p's other 2 buffers (`mnt-fs.js` `Reader.read` out, 9p
+`Writer`) and the Blob read still there it stays at 3.44, which fits "~1 byte per allocated byte". Stock 9p was not
+measured cleanly (the GC in that step); 1 CI round used of 2, no second round (owner credit).
