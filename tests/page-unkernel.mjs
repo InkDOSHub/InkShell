@@ -58,6 +58,22 @@ try {
   for (let i = 0; i < 150 && !got; i++) { const l = await lines(); got = l.includes('aarch64') && l.includes('ok-unkernel'); if (!got) await p.waitForTimeout(200); }
   check(got, 'uname -m = aarch64, echo ok-unkernel', (await text()).slice(-1500));
   check(await p.evaluate(() => !document.getElementById('uk-nosupport')), 'no "browser cannot run" notice');
+  // item M5: the ☰ Monitor page shows numbers (CPU, memory, disk, network, processes)
+  await p.evaluate(() => document.getElementById('mon-btn').click());
+  let mon = null;
+  for (let i = 0; i < 60 && !(mon && mon.ok); i++) {
+    await p.waitForTimeout(1000);
+    mon = await p.evaluate(() => {
+      const g = (n) => (document.querySelector(`[data-mon="${n}"]`) || {}).textContent || '';
+      const o = { cpu: g('cpu'), mem: g('mem'), disk: g('disk-root'), rx: g('rx'), procs: g('procs'), rows: document.querySelectorAll('#mon-ps tr').length, shown: !document.getElementById('mon').hidden };
+      o.ok = o.shown && /\d+ %/.test(o.cpu) && /\d.* of .*\d/.test(o.mem) && /\d.* of .*\d/.test(o.disk) && /\d/.test(o.rx) && +o.procs > 0 && o.rows > 0;
+      return o;
+    });
+  }
+  console.log('monitor:', JSON.stringify(mon));
+  check(!!(mon && mon.ok), 'Monitor page (☰) shows CPU, memory, disk, network and processes', JSON.stringify(mon));
+  await p.evaluate(() => document.getElementById('mon-x').click());
+  check(await p.evaluate(() => document.getElementById('mon').hidden), 'Monitor page closes');
 } catch (e) {
   check(false, 'test ran', String(e && e.stack || e));
 }
