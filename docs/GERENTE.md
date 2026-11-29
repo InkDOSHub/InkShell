@@ -80,6 +80,7 @@ Autorizações em vigor (semana 3, até ter 1/12): sem teto de 30 pts; 27/11 sem
 
 ## 9. Estado atual (atualizar a cada merge)
 - **Semana 3** (até ter 1/12): 60, 61, 63, 64, 67, 68, 70, 72, 69, 76, 78, 79, 73, 80, 74, 81, 82, 75, 83, 84, 71, 86, 85, 77a, 88, 89, 77, 90, 93, 87 feitos; 62, 65, 66 travados.
+- **M4 feito (#146, 29/11)**: `mnt-fs.js` pronto (filesFs/handleFs/hostMount), testado no Node com o unkernel; falta ligar na página quando o M2 entrar.
 - **Rodando**: — (gerente: sessão 013qXTaN, 27/11). 93 feito (#139): spawn WASM cut 75 -> 33 ms, grep 42 -> 32; resto = Worker nascer ~8 + XHR pelo service worker ~17 (próximo: 94 menos voltas / pool de Workers)
 - **Fila por uso (dono, 26/11: "siga essa ordem"; apps mais usados no terminal Linux que ainda estão incompletos aqui)**:
   1. ~~74 vim (2)~~ feito (#113)
@@ -104,6 +105,7 @@ Autorizações em vigor (semana 3, até ter 1/12): sem teto de 30 pts; 27/11 sem
 
 ## 10. Log (1 linha por merge, mais nova em cima)
 Formato: `AAAA-MM-DD | #PR | item | resultado curto | próximo passo`
+- 2026-11-29 | #146 | M4 /mnt por File.slice no unkernel | feito (1 rodada): `mnt-fs.js` filesFs (input de pasta, só leitura) + handleFs (handle, escrita só de extents sujos de 64 KB) + hostMount p/ a página; Node 24: sha256sum 64 MB certo, dd além de 4 GiB num arquivo virtual de 4,5 GiB certo (6 MB lidos), RSS +208 MB, 64 MB a 409 MB/s | ligar `hostMount` na página depois do M2; medir no iPad
 - 2026-11-28 | #144 | b.py compare (InkShell vs unkernel) | workflow do dono `b-compare.yml`: mesmo b.py no motor InkShell (busybox e + catálogo WASM, python3 x86) e no unkernel (Alpine, Debian, npm fixo), tabela no resumo do job; só medição, nada do unkernel commitado | rodar com padrões 0.05,0.25,1, depois 1,2
 - 2026-11-27 | #130 | 87 openssl em WASM | `wasm-tools-38` só com openssl.wasm (OpenSSL 3.5.4, Apache-2.0, 4,2 MB); `apk add openssl` = `/usr/local/bin/openssl-wasm` atrás do wrapper `openssl` do overlay (s_client segue no helper x86 p/ wget https; `/etc/inksoc/openssl.cnf` p/ `req`); dgst/enc -pbkdf2/rand/genpkey/req -x509/x509/passwd/base64 no teste Linux leve; sem s_client/s_server | 77 clang + make
 - 2026-11-27 | #142 | regra economia | CI espera em pausas de 60s (sem gh run watch) e, se falhar, só as últimas 50 linhas; compactar (/compact) a cada 3 merges; no manual ficam os 8 merges mais novos (mais esta linha); o resto está em docs/LOG-ARQUIVO.md | —
