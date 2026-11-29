@@ -47,8 +47,8 @@ try {
   const t0 = Date.now();
   await p.goto('http://localhost:8124/index.html?engine=unkernel&mem=384');
   await p.evaluate(() => { if (!w) $('start').click(); });
-  // the prompt (the console is a shell, no login): Alpine on unkernel prints "~ ⇒ "; also accept $ and #
-  const ok = await until({ test: (s) => /Alpine Linux[\s\S]*[$#⇒]$/.test(s.replace(/\s+$/, '')) }, 180000);
+  // the prompt (the console is a shell, no login): Alpine on unkernel prints "~ ⇒ "; also accept $ and #; the Hub hint (M7) is printed after it, so the prompt need not be the last text
+  const ok = await until({ test: (s) => /Welcome to Alpine Linux[\s\S]*[$#⇒]/.test(s) }, 180000);
   promptMs = Date.now() - t0;
   check(ok, 'Alpine boots on unkernel to a shell prompt');
   console.log('unkernel stages + user space (ms since boot()):', JSON.stringify(await p.evaluate(() => window.__uk && [window.__uk.stages, window.__uk.userspace])));
