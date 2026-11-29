@@ -1,6 +1,6 @@
 name: M3 catalog on unkernel
 # InkShell's WebAssembly catalog (apk add python3, grep, sed, jq, make, clang, git, vim, less) in an unkernel
-# Alpine guest from Node 24, through InkShell's own bridge (inkwasi.js + guest inkwasi + wasi.js), not kwwasi.
+# Alpine guest from Node 24 (push of these paths, or workflow_dispatch after merge), through InkShell's own bridge (inkwasi.js + guest inkwasi + wasi.js), not kwwasi.
 on:
   push:
     paths: ['inkwasi.js', 'inkwasi-worker.js', 'wasi.js', 'tools/inkwasi/**', 'overlay/usr/local/sbin/inksoc-uk-setup', 'overlay/usr/local/bin/apk',
