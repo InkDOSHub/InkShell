@@ -1,4 +1,4 @@
-// M9: where does the start cost of a WebAssembly program go on the unkernel engine (measure only, no fix).
+// M9: where does the start cost of a WebAssembly program go on the unkernel engine (measure only, no fix). (CI round 1)
 // node tests/m9-spawn-cost.mjs DIR   (DIR from tests/m3-prep.sh with python3 grep; needs `npm i unkernel@<pinned>`; GitHub Actions only)
 // Phases per run come from outside inkwasi.js: the vsock connection is wrapped (timestamps of connect, HELLO, NEED, first CALL,
 // exit_group CALL) and serveInkWasi's own opts.prof gives the Worker's marks (wasi.js setup/inst/ran, calls).
