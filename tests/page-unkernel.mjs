@@ -64,7 +64,7 @@ try {
   if (!def) await p.goto('http://localhost:8124/index.html?engine=unkernel&mem=384');
   await p.evaluate(() => { if (!w) $('start').click(); });
   // the prompt (the console is a shell, no login): Alpine on unkernel prints "~ ⇒ "; also accept $ and #
-  const ok = await until(/Alpine Linux[\s\S]*(⇒|[$#]) *$/m, 180000); // a line ending in the prompt (a notice may follow it)
+  const ok = await until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 180000); // a line ending in the prompt (a notice may follow it)
   promptMs = Date.now() - t0;
   check(ok, 'default page (no ?engine) boots Alpine on unkernel to a shell prompt');
   check(await p.evaluate(() => UK && !!window.__uk), def ? 'the default engine is unkernel (Chromium has JSPI)' : 'unkernel via ?engine=unkernel (default = InkSoC)');

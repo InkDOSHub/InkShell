@@ -93,7 +93,7 @@ try {
   // ---- 1-3. unkernel ----
   {
     const t = await page(BASE + '?engine=unkernel');
-    const ok = await t.until(/Alpine Linux[\s\S]*(⇒|[$#]) *$/m, 180000);
+    const ok = await t.until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 180000);
     res.ukBoot = ok ? Date.now() - t.t0 : -1;
     say('[' + TAG + '] unkernel: page load -> prompt ' + res.ukBoot + ' ms');
     const ready = await t.p.waitForFunction(() => window.__uk && window.__uk.wasi !== 'starting', null, { timeout: 120000 }).then(() => true, () => false);
@@ -108,7 +108,7 @@ try {
     });
     await t.p.waitForFunction(() => (window.__uk.mounts || []).includes('/mnt/cat'), null, { timeout: 30000 });
     await t.p.evaluate((x) => window.__uk.vm.exec('sh', ['-c', 'cat > /etc/inksoc/wasm-catalog.local'], { user: 'root', input: x }), local);
-    await t.send('apk add python3 2>&1 | tail -n 2; echo apk-done\r');
+    await t.send('apk add python3 2>&1 | grep "^OK:"; echo apk-done\r');
     if (!(await t.until(/OK: python3 installed[\s\S]*apk-done\s*\n/, 300000))) { broken++; throw new Error('apk add python3'); }
     t.bpy = '/mnt/cat/b.py';
     const m = sampler();
