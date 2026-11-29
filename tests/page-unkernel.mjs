@@ -75,6 +75,14 @@ try {
   for (let i = 0; i < 150 && !got; i++) { const l = await lines(); got = l.includes('aarch64') && l.includes('ok-unkernel'); if (!got) await p.waitForTimeout(200); }
   check(got, 'uname -m = aarch64, echo ok-unkernel', (await text()).slice(-1500));
   check(await p.evaluate(() => !document.getElementById('uk-nosupport')), 'no "browser cannot run" notice');
+  // item M5: the ☰ menu entry "Monitor" shows guest RAM, CPU and heap as plain text (refreshes every 2 s while visible)
+  let mon = '';
+  for (let i = 0; i < 40 && !/RAM \d+\/\d+ MiB · CPU (\d+ %|—) · heap/.test(mon); i++) {
+    await p.waitForTimeout(1000);
+    mon = await p.evaluate(() => (document.getElementById('mon-btn') || {}).textContent || '');
+  }
+  console.log('monitor:', mon);
+  check(/RAM \d+\/\d+ MiB · CPU (\d+ %|—) · heap/.test(mon), 'Monitor entry shows RAM, CPU and heap', mon);
 
   // item M6: overlay + inksoc-uk-setup + the bridge, and the service worker controls the page
   const ready = await p.waitForFunction(() => window.__uk && window.__uk.wasi !== 'starting', null, { timeout: 120000 }).then(() => true, () => false);
