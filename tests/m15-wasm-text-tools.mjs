@@ -7,7 +7,7 @@
 //   UK-SEL unkernel + only the tools where the micro says WebAssembly wins (big case < 0.85x busybox, the tiny x30 case not slower than 1.6x)
 //   UK-CAT2 = noise of UK-CAT.   Every number is [CI-Chromium]. Exit 1 only when UK-BB or IS-1 could not be measured.
 // usage: node tests/m15-wasm-text-tools.mjs   (repo root; needs tests/zpkgs.tar like m6-gates; ONLY=UK-BB,IS-1 to pick runs; SEL=gzip,sed forces UK-SEL)
-import { chromium } from 'playwright';
+import { chromium, webkit } from 'playwright';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -26,19 +26,18 @@ const srv = http.createServer((req, res) => {
   } else { res.writeHead(200, { ...h, 'content-length': size }); fs.createReadStream(p).pipe(res); }
 }).listen(8115);
 const BASE = 'http://localhost:8115/index.html';
-const TAG = 'CI-Chromium';
+const WK = process.env.BROWSER === 'webkit', TAG = WK ? 'CI-WebKit' : 'CI-Chromium';
 const say = (s) => console.log(s);
 const strip = (s) => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
 const CORE = 'cut tr uniq paste join comm fold nl expand unexpand od seq shuf split csplit fmt pr numfmt factor tsort base64 base32 basenc coreutils';
 // round 2: explicit sets (round 1: WebAssembly wins only on big file input with few spawns; pipes/tiny input lose 14-70x)
+// round 4: the real default (lazy gzip + grep + sort stubs of inksoc-uk-setup) against busybox-only and InkSoC
 const CONFIGS = [
   { id: 'UK-BB', eng: 'uk', nolazy: true, set: '-' }, { id: 'IS-1', eng: 'is' },
-  { id: 'UK-A', eng: 'uk', pk: 'gzip grep', set: 'gzip grep' },
-  { id: 'UK-B', eng: 'uk', pk: 'gzip grep coreutils', rm: CORE, set: 'gzip grep wc sort' },
-  { id: 'UK-C', eng: 'uk', pk: 'gzip grep coreutils sed', rm: CORE, set: 'gzip grep wc sort sed' },
-  { id: 'UK-LAZY', eng: 'uk', lazy: true, set: 'default (lazy gzip grep)' },
+  { id: 'UK-LAZY', eng: 'uk', lazy: true, set: 'default (lazy gzip grep sort)' }, { id: 'UK-LAZY2', eng: 'uk', lazy: true, set: 'default (lazy gzip grep sort)' },
   { id: 'UK-BB2', eng: 'uk', nolazy: true, set: '-' }, { id: 'IS-2', eng: 'is' },
 ].filter((c) => !process.env.ONLY || process.env.ONLY.split(',').includes(c.id));
+
 const GROUP = { 'base: laco py': 'python compute', 'base: sha256 py': 'python compute', 'gerar log (py)': 'python compute', 'parse log (py)': 'python compute', 'regex log (py)': 'python compute',
   'base: 100x /bin/true': 'spawn', 'find -exec (spawns)': 'spawn', 'laco com pipes': 'spawn', 'find|sort|xargs cat': 'spawn',
   'criar arquivos': 'files', 'tar criar+extrair': 'files' };
@@ -81,7 +80,7 @@ const BCMD = (bin, instr, bpy) => `cd /tmp && SCALES=0.05,0.25 BUDGET=1500 pytho
 
 async function runCfg(c) {
   const R = { id: c.id, eng: c.eng, flags: [], set: c.set };
-  const browser = await chromium.launch({ args: c.flags });
+  const browser = await (WK ? webkit : chromium).launch({ args: c.flags });
   R.ver = browser.version();
   try {
     let t;
@@ -104,8 +103,8 @@ async function runCfg(c) {
       if (c.pk || c.lazy || c.nolazy) {
         // /usr/local/bin can not be edited from the test shell: names kept on busybox are shadowed by links in ~/sh, first in PATH
         const shadow = (names) => `mkdir -p ~/sh; for n in ${names}; do ln -sf /bin/busybox ~/sh/$n; done; export PATH=$HOME/sh:$PATH; `;
-        await t.send((c.pk ? `apk add ${c.pk} 2>&1 | tail -n 2; ` : '') + (c.nolazy ? shadow('gzip gunzip zcat grep egrep fgrep') : '') + (c.rm ? shadow(c.rm) : '')
-          + `cd /tmp; id -u; for x in gzip grep wc sort sed awk uniq tr; do command -v $x; done | tr '\\n' ' '; echo; /bin/busybox grep -c M15-lazy /usr/local/bin/grep; echo; echo cat-$((1+1))\r`);
+        await t.send((c.pk ? `apk add ${c.pk} 2>&1 | tail -n 2; ` : '') + (c.nolazy ? shadow('gzip gunzip zcat grep egrep fgrep sort') : '') + (c.rm ? shadow(c.rm) : '')
+          + `cd /tmp; id -u; for x in gzip grep sort wc sed awk; do command -v $x; done | tr '\\n' ' '; echo; /bin/busybox grep -c M15-lazy /usr/local/bin/grep; echo; echo cat-$((1+1))\r`);
         const o = await t.until(/^cat-2\s*$/m, 600000);
         if (!o) throw new Error('apk add catalog');
         say(`[${TAG}] ${c.id} set: ${c.set}\n` + o.split('\n').slice(-12).join('\n'));
@@ -138,6 +137,7 @@ async function runCfg(c) {
     if (!s) throw new Error('b.py timeout');
     R.p = parse(s);
     R.wasmProgs = c.eng === 'uk' ? (await progs()) - p0 : null; R.progChanges = changes;
+    if (c.eng === 'uk') { await t.send('ls -la /run/inksoc-lazy /var/lib/inksoc-wasm 2>&1 | tail -n 12; tail -n 5 /run/inksoc-lazy/log; echo diag-$((1+1))\r'); const dg = await t.until(/^diag-2\s*$/m, 30000); if (dg) say(`[${TAG}] ${c.id} lazy diag:\n` + dg.split('\n').slice(-16).join('\n')); }
     if (!R.p.totals.L2) say('---- b.py gave no L2 ----\n' + s.slice(-2500));
     await t.p.evaluate(() => term.clear());
     say(`[${TAG}] ${c.id} ${R.ver} L1 ${R.p.totals.L1} L2 ${R.p.totals.L2} wasmProgs ${R.wasmProgs} boot ${R.boot} ms`);
@@ -158,7 +158,7 @@ const ver = runs.find((r) => r.ver)?.ver || '?';
 const md = [`### M15 WebAssembly text tools on unkernel: b.py L1+L2 [${TAG} ${ver}], one job, one machine`, ''];
 md.push('| run | catalog tools used | L1 s | L2 s | L1+L2 s | WASM programs started | boot ms | error |', '|---|---|---|---|---|---|---|---|');
 for (const r of runs) md.push(`| ${r.id} | ${r.set || '-'} | ${r.p?.totals.L1 ?? '-'} | ${r.p?.totals.L2 ?? '-'} | ${f1(tot(r.p ? r : null))} | ${r.wasmProgs ?? 'n/a'} | ${r.boot ?? '-'} | ${r.err || ''} |`);
-const GR = [['IS', ['IS-1', 'IS-2']], ['UK-BB', ['UK-BB', 'UK-BB2']], ['UK-A', ['UK-A']], ['UK-B', ['UK-B']], ['UK-C', ['UK-C']], ['UK-LAZY', ['UK-LAZY']]];
+const GR = [['IS', ['IS-1', 'IS-2']], ['UK-BB', ['UK-BB', 'UK-BB2']], ['UK-LAZY', ['UK-LAZY', 'UK-LAZY2']]];
 const avg = (ids) => { const v = ids.map(by).filter(Boolean).map(tot); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : NaN; };
 const T = Object.fromEntries(GR.map(([k, ids]) => [k, avg(ids)]));
 md.push('', `Means L1+L2 [${TAG}]: ` + GR.map(([k]) => `${k} ${f1(T[k])} s (${f1((T[k] / T.IS - 1) * 100)}% vs InkSoC, ${f1((T[k] / T['UK-BB'] - 1) * 100)}% vs busybox)`).join('; ') + '.');
@@ -168,7 +168,7 @@ const first = by('UK-BB') || by('IS-1');
 const names = first ? first.p.order : [];
 const hx = (id, n) => { const a = by(id)?.p.hashes[n], b = by('IS-1')?.p.hashes[n]; return a === undefined ? '-' : a === b ? '=' : a + '/' + b; };
 md.push('', `#### Per step, L1+L2 summed, seconds [${TAG}]; last column = hashes equal to InkSoC in every unkernel run`, '', '| step | ' + GR.map(([k]) => k).join(' | ') + ' | hash |', '|---|' + GR.map(() => '---|').join('') + '---|');
-for (const n of names) md.push(`| ${n} | ` + GR.map(([, ids]) => f2(m2(ids, n))).join(' | ') + ` | ${['UK-BB', 'UK-A', 'UK-B', 'UK-C', 'UK-LAZY'].map((id) => hx(id, n)).filter((x) => x !== '-').every((x) => x === '=') ? '=' : ['UK-BB', 'UK-A', 'UK-B', 'UK-C', 'UK-LAZY'].map((id) => hx(id, n)).join(' ')} |`);
+for (const n of names) md.push(`| ${n} | ` + GR.map(([, ids]) => f2(m2(ids, n))).join(' | ') + ` | ${['UK-BB', 'UK-LAZY', 'UK-LAZY2'].map((id) => hx(id, n)).filter((x) => x !== '-').every((x) => x === '=') ? '=' : ['UK-BB', 'UK-LAZY', 'UK-LAZY2'].map((id) => hx(id, n)).join(' ')} |`);
 md.push('', `All numbers [${TAG}]. Acceptance (ROADMAP M15): default (UK-LAZY) <= InkSoC in Chromium, hash equal; else no merge.`);
 const out = md.join('\n');
 say(out);

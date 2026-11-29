@@ -24,22 +24,29 @@ b=/proc/sys/fs/binfmt_misc
 [ -e $b/inkwasi ] || printf '%s' ':inkwasi:M::\x00asm\x01\x00\x00\x00::/usr/lib/inksoc/inkwasi:P' > $b/register
 echo "inksoc-uk-setup: WebAssembly programs run through inkwasi"
 # item M15: lazy WebAssembly text tools. On this engine busybox is aarch64 code run by an emulator; for big input the catalog build is
-# much faster (M15 [CI-Chromium]: grep -c 0,12x, gzip compress 0,20x of the busybox time) but every start costs ~30 ms more, so only these
-# two are replaced, and only on first use: the stub installs the build (apk add, ~0,3-0,7 MB), then runs it. Offline or on any failure
-# it runs the busybox applet (and does not retry in this boot). While an apk add runs (e.g. `apk add x | grep OK`) the stub also uses busybox.
+# much faster ([CI-Chromium] M15: grep -c 0,12x, gzip compress 0,20x, sort 0,58x of the busybox time) but every start costs ~30-60 ms more
+# and pipes into it are slow, so only gzip, grep and sort are replaced (sed, awk, wc, tr, sha256sum... lose in b.py: spawns), and only on
+# first use: the stub installs the three builds once (apk add gzip grep sort, ~10 MB, one lock), then runs the real one. Offline or on any
+# failure it runs the busybox applet (and does not retry in this boot). While an apk add runs (e.g. `apk add x | grep OK`) it uses busybox.
 mkdir -p /run/inksoc-lazy
-for pn in gzip:gzip gunzip:gzip zcat:gzip grep:grep egrep:grep fgrep:grep; do
-  n=${pn%%:*}; p=${pn##*:}
-  [ -e "/var/lib/inksoc-wasm/$p" ] && continue
+for n in gzip gunzip zcat grep egrep fgrep sort; do
+  [ -e "/var/lib/inksoc-wasm/$n" ] && continue
+  case $n in gunzip|zcat) [ -e /var/lib/inksoc-wasm/gzip ] && continue ;; egrep|fgrep) [ -e /var/lib/inksoc-wasm/grep ] && continue ;; esac
   cat > /usr/local/bin/$n <<STUB
 #!/bin/sh
-# M15-lazy: first use installs the WebAssembly build of $p; busybox if that fails
+# M15-lazy: first use installs the WebAssembly builds of gzip, grep and sort; busybox if that fails
 L=/run/inksoc-lazy
-if [ ! -e \$L/$p.bad ] && ! /bin/busybox ps | /bin/busybox grep -q "[a]pk add" && mkdir \$L/$p.lock 2>/dev/null; then
-  INKSOC_RETRY_WAIT=0 /usr/local/bin/apk add $p >/dev/null 2>&1 </dev/null || :
-  rmdir \$L/$p.lock
-  if /bin/busybox grep -q M15-lazy /usr/local/bin/$n; then : > \$L/$p.bad; else exec /usr/local/bin/$n "\$@"; fi
+isstub() { /bin/busybox grep -q M15-lazy /usr/local/bin/$n; }
+if isstub && [ ! -e \$L/bad ] && ! /bin/busybox ps | /bin/busybox grep -q "[a]pk add"; then
+  if mkdir \$L/lock 2>/dev/null; then
+    INKSOC_RETRY_WAIT=0 /usr/local/bin/apk add gzip grep sort > \$L/log 2>&1 </dev/null || :
+    rmdir \$L/lock
+    isstub && : > \$L/bad
+  else
+    i=0; while [ -d \$L/lock ] && [ \$i -lt 200 ]; do /bin/busybox sleep 0.3; i=\$((i+1)); done
+  fi
 fi
+isstub || exec /usr/local/bin/$n "\$@"
 exec /bin/busybox $n "\$@"
 STUB
   chmod 755 /usr/local/bin/$n

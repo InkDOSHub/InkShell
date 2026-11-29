@@ -25,3 +25,24 @@ jobs:
       - name: Text tools, 8 runs in sequence [CI-Chromium]
         timeout-minutes: 68
         run: timeout 4000 node tests/m15-wasm-text-tools.mjs
+  m15-webkit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Playwright 1.65.1 (WebKit with JSPI + memory64, as the M6 gates)
+        run: timeout 400 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
+      - name: Alpine 3.21 x86 python3 for InkSoC
+        timeout-minutes: 6
+        run: |
+          timeout 300 docker run --rm -v "$PWD":/w -w /w alpine:3.21 sh -c \
+            'mkdir /x && apk add -q --root /x --initdb --allow-untrusted --no-scripts --repositories-file /etc/apk/repositories python3 &&
+             tar -C /x -cf tests/zpkgs.tar usr/bin usr/lib lib etc/ssl 2>/dev/null; ls -la tests/zpkgs.tar'
+      - name: busybox-only vs lazy default vs InkSoC [CI-WebKit]
+        timeout-minutes: 60
+        env:
+          BROWSER: webkit
+          ONLY: UK-BB,IS-1,UK-LAZY
+        run: timeout 3500 node tests/m15-wasm-text-tools.mjs
