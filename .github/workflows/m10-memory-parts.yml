@@ -1,0 +1,30 @@
+name: M10 memory parts
+# Item M10 (measure only): where the browser memory of the unkernel engine goes (PSS per browser process + in-page parts),
+# ?mem= 384/256/192, WebKit first then Chromium, one job (tests/m10-memory-parts.mjs).
+on:
+  push:
+    paths: ['tests/m10-memory-parts.mjs', '.github/workflows/m10-memory-parts.yml']
+  workflow_dispatch:
+jobs:
+  m10:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Playwright latest, pinned to the resolved version (WebKit + Chromium)
+        run: |
+          V=$(npm view playwright version) && echo "playwright $V"
+          timeout 500 sh -c "npm i -s --no-save --no-package-lock playwright@$V && npx playwright install --with-deps chromium webkit"
+      - name: syntax
+        run: node --check tests/m10-memory-parts.mjs
+      - name: Memory parts in WebKit [CI-WebKit]
+        timeout-minutes: 32
+        env: { BROWSER: webkit }
+        run: timeout 1850 node tests/m10-memory-parts.mjs
+      - name: Memory parts in Chromium [CI-Chromium]
+        if: always()
+        timeout-minutes: 30
+        env: { BROWSER: chromium }
+        run: timeout 1750 node tests/m10-memory-parts.mjs
