@@ -28,6 +28,8 @@ Open [hub.inkdos.workers.dev/InkShell/](https://hub.inkdos.workers.dev/InkShell/
 
 Default engine: unkernel in every browser with WebAssembly JSPI and memory64 (Safari/iPad/iPhone and Chrome/Edge; owner decision 29/11); InkSoC elsewhere. Automatic fallback: when unkernel is used, if the browser lacks JSPI or memory64, or boot fails or takes more than 30 s, the page switches back to InkSoC by itself (`?uktimeout=` changes the limit).
 
+Settings (menu, Settings): distro (Alpine aarch64 on unkernel, or Alpine 3.21 x86-64 on InkSoC), and on unkernel sliders for cores (more than 1 needs a cross-origin isolated page), memory (256 MB to 4 GB, capped by Calibrate memory) and disk size (2 to 64 GB, sparse, only grows), network checkboxes (Internet on/off, InkDOS Hub relay, public relay) and live RAM/CPU/heap bars. A change while Linux runs shows "Restart with these settings"; `?mem=`, `?net=0` and `?wisp=` in the address still win. About opens in its own window.
+
 ## Limitations
 
 - **No incoming connections from outside.** Servers you start (`nc -l`, a web server, `sshd`) can only be reached from inside this terminal (`127.0.0.1`), because a browser page can't accept connections from the network. So `sshd` is not set up: only `ssh localhost` would reach it.

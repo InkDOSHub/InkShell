@@ -44,9 +44,6 @@ const NETS = ['wisp', 'off'];
 const pref = { get(k, d) { try { return localStorage.getItem(k) || d; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
 let network = pref.get('alpine-net', 'wisp');
 if (!NETS.includes(network)) network = 'wisp';
-document.querySelector('input[name=net][value=' + network + ']').checked = true;
-for (const r of document.querySelectorAll('input[name=net]')) r.onchange = () => { network = r.value; pref.set('alpine-net', network); if (w) w.postMessage({ type: 'net', network }); };
-
 // InkSoC's memory limits (same site, same storage): the lowest tab limit seen on this device
 const LS = 'inksoc-limits';
 const limits = { get() { try { return JSON.parse(localStorage.getItem(LS)) || {}; } catch (e) { return {}; } }, set(v) { try { localStorage.setItem(LS, JSON.stringify(v)); } catch (e) {} } };
@@ -81,6 +78,67 @@ $('calib').onclick = async () => {
   c.postMessage({ type: 'calibrate' });
 };
 
+
+/* ---- Settings: distro, machine (cores, memory, disk as sliders with their points), network checkboxes ----
+   unkernel reads them at boot (start message `uk`); ?mem= / ?net=0 / ?wisp= in the address still win.
+   A change while Linux runs shows "Restart with these settings". */
+const UKP = (() => { try { return JSON.parse(localStorage.getItem('uk-machine')) || {}; } catch (e) { return {}; } })();
+const saveUKP = () => { try { localStorage.setItem('uk-machine', JSON.stringify(UKP)); } catch (e) {} };
+const ISO = typeof crossOriginIsolated === 'boolean' && crossOriginIsolated; // more than 1 core needs SharedArrayBuffer
+const HW = Math.max(1, Math.min(8, navigator.hardwareConcurrency || 1));
+const CPU_PTS = [1, 2, 4, 6, 8].filter((n) => n <= HW);
+const MEM_PTS = [256, 384, 512, 768, 1024, 1536, 2048, 3072, 4096];
+const DISK_PTS = [2, 4, 8, 16, 32, 64]; // GiB, sparse: only written blocks take space
+const memMax = () => { const s = limits.get(); const lim = s.minLimit || (s.calib && !s.calib.running && s.calib.mb) || 0; return lim ? Math.max(384, Math.floor(lim * 0.75)) : 1024; };
+const gib = (n) => n + ' GB';
+const mib = (n) => (n >= 1024 ? (n / 1024) + ' GB' : n + ' MB');
+let dirty = false;
+const markDirty = () => { dirty = true; $('apply').hidden = !w; };
+function slider(id, pts, val, fmt, ok, onset) {
+  const r = $(id + '-r'), m = $(id + '-m'), v = $(id + '-v');
+  r.max = pts.length - 1;
+  let i = pts.indexOf(val); if (i < 0) i = pts.reduce((b, p, k) => (Math.abs(p - val) < Math.abs(pts[b] - val) ? k : b), 0);
+  r.value = i;
+  m.innerHTML = '';
+  for (const p of pts) { const t = document.createElement('span'); t.textContent = fmt(p).replace(' ', '\u202f'); if (!ok(p)) t.className = 'off'; m.appendChild(t); }
+  const show = () => { v.textContent = fmt(pts[r.value]); };
+  r.oninput = () => { let k = +r.value; while (k > 0 && !ok(pts[k])) k--; r.value = k; show(); onset(pts[k]); markDirty(); };
+  show();
+}
+function showMachine() {
+  $('res').hidden = !UK;
+  for (const e of document.querySelectorAll('.relay')) e.hidden = !UK;
+  $('use').hidden = !UK;
+  slider('cpu', CPU_PTS, ISO ? (UKP.cpus || 1) : 1, (n) => String(n), (n) => ISO || n === 1, (n) => { UKP.cpus = n; saveUKP(); });
+  $('cpu-r').disabled = !ISO || CPU_PTS.length < 2;
+  $('cpu-n').textContent = ISO ? (HW + ' on this device.') : 'One core here: more cores need a cross-origin isolated page.';
+  const mx = memMax();
+  slider('mem', MEM_PTS, UKP.mem || 384, mib, (n) => n <= mx, (n) => { UKP.mem = n; saveUKP(); });
+  const grown = UKP.diskGrown || 0;
+  slider('disk', DISK_PTS, Math.max(UKP.disk || 4, grown), gib, (n) => n >= grown || n === DISK_PTS.find((p) => p >= grown), (n) => { UKP.disk = Math.max(n, grown); saveUKP(); });
+  $('net-on').checked = network !== 'off';
+  $('net-hub').checked = UKP.hub !== false; $('net-pub').checked = UKP.pub !== false;
+  for (const id of ['net-hub', 'net-pub']) $(id).disabled = network === 'off';
+}
+for (const r of document.querySelectorAll('input[name=sys]')) {
+  r.checked = (r.value === 'unkernel') === UK;
+  r.onchange = () => { // another distro = the other engine: reload with it (files of each engine stay apart)
+    if (!confirm('Switch to ' + (r.value === 'unkernel' ? 'Alpine Linux on unkernel' : 'Alpine Linux 3.21 on InkSoC') + '? Linux saves your files and the page reloads.')) { r.checked = false; document.querySelector('input[name=sys][value=' + (UK ? 'unkernel' : 'x86') + ']').checked = true; return; }
+    stop(true).then(() => { const u = new URL(location.href); if (r.value === 'x86') u.searchParams.set('engine', 'x86'); else u.searchParams.set('engine', 'unkernel'); location.href = u.href; });
+  };
+}
+$('net-on').onchange = () => {
+  network = $('net-on').checked ? 'wisp' : 'off'; pref.set('alpine-net', network);
+  for (const id of ['net-hub', 'net-pub']) $(id).disabled = network === 'off';
+  if (w) { w.postMessage({ type: 'net', network }); if (UK) markDirty(); }
+};
+for (const [id, k] of [['net-hub', 'hub'], ['net-pub', 'pub']]) $(id).onchange = () => {
+  UKP[k] = $(id).checked;
+  if (!UKP.hub && !UKP.pub) { UKP[k === 'hub' ? 'pub' : 'hub'] = true; showMachine(); } // at least one relay
+  saveUKP(); markDirty();
+};
+const ukStart = () => { if (UKP.disk) { UKP.diskGrown = Math.max(UKP.diskGrown || 0, UKP.disk); saveUKP(); } return { cpus: ISO ? (UKP.cpus || 1) : 1, mem: Math.min(UKP.mem || 384, memMax()), diskGiB: UKP.disk || 0, hub: UKP.hub !== false, pub: UKP.pub !== false }; };
+
 const fmtMb = (b) => (b / 1048576).toFixed(b < 10485760 ? 1 : 0) + ' MB';
 async function showData() {
   let size = 0;
@@ -98,11 +156,12 @@ $('erase').onclick = () => {
     r.postMessage({ type: 'reset' });
   });
 };
-if (UK) fetch('vendor/unkernel/VERSION').then((r) => r.text()).then((v) => { $('engine-text').textContent = 'Engine: unkernel ' + v.trim() + ' (a real Linux kernel in WebAssembly, GPL-2.0, github.com/pithings/unkernel; Alpine aarch64). The old engine, InkSoC (x86-64), stays as the reserve: add ?engine=x86 to the address.'; }).catch(() => {});
-else fetch('engine-version.txt?x=' + Date.now()).then((r) => r.text()).then((v) => { $('engine-text').textContent = 'Engine: InkSoC ' + v.trim() + ' (the Windows engine version, plus the Linux part)'; }).catch(() => {});
+if (UK) fetch('vendor/unkernel/VERSION').then((r) => r.text()).then((v) => { $('engine-text').textContent = $('about-engine').textContent = 'Running now: unkernel ' + v.trim() + ' (Alpine Linux aarch64). InkSoC (x86-64) is the reserve.'; }).catch(() => {});
+else fetch('engine-version.txt?x=' + Date.now()).then((r) => r.text()).then((v) => { $('engine-text').textContent = $('about-engine').textContent = 'Running now: InkSoC ' + v.trim() + ' (Alpine Linux 3.21 x86-64).'; }).catch(() => {});
 $('start').onclick = () => { $('panel').hidden = true; fit(); term.reset(); start(); term.focus(); };
 // Settings page: opened from the ☰ menu; the red X goes back to the terminal (and starts Linux if it is not running)
-const openSettings = () => { $('info').classList.remove('show'); showMem(); showData(); $('start').hidden = !!w; $('panel').hidden = false; };
+const openSettings = () => { $('about').hidden = true; showMem(); showMachine(); showData(); $('start').hidden = !!w; $('apply').hidden = !(w && dirty); $('panel').hidden = false; };
+$('apply').onclick = () => { dirty = false; $('apply').hidden = true; stop(true).then(() => { $('panel').hidden = true; fit(); term.reset(); start(); term.focus(); }); };
 $('settings').onclick = openSettings;
 $('fechar').onclick = () => { if (!w) { $('start').click(); return; } $('panel').hidden = true; fit(); term.focus(); };
 // stops a running Linux; save = true lets it write the files first
@@ -173,7 +232,7 @@ function ukEngine() {
     terminate() { dead = true; if (eng) eng.stop(); },
   };
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
-  import('./unkernel.js?v=10').then((mod) => {
+  import('./unkernel.js?v=11').then((mod) => {
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);
     if (dead) eng.stop();
@@ -217,7 +276,7 @@ function start() {
   };
   fit();
   if (WPROF) w.postMessage({ type: 'wasi-prof', on: true });
-  w.postMessage({ type: 'start', rows: term.rows, cols: term.cols, network, poolMb: budget().pool, targetMb: 8192, sw: swOn() });
+  w.postMessage({ type: 'start', rows: term.rows, cols: term.cols, network, poolMb: budget().pool, targetMb: 8192, sw: swOn(), uk: ukStart() });
   for (const [root, m] of mounted) { w.postMessage({ type: 'mount', root, list: m.list, src: m.src }); shareFiles(m); } // mounted before a restart
 }
 
@@ -247,7 +306,8 @@ $('keys').addEventListener('click', (ev) => {
   term.focus();
 });
 
-$('i').onclick = () => $('info').classList.toggle('show');
+$('i').onclick = () => { $('panel').hidden = true; $('about').hidden = false; };
+$('about-x').onclick = () => { $('about').hidden = true; fit(); term.focus(); };
 $('save').onclick = () => { if (w) w.postMessage({ type: 'save' }); };
 $('up').onclick = () => $('file').click();
 // A file from the InkOS Finder (Hub assets/inkos-bridge.js): same as the upload
@@ -393,14 +453,14 @@ function dlReady(path, f, nm0) {
 }
 $('down').onclick = () => {
   if (!w) $('start').click();
-  $('info').classList.remove('show');
+  $('about').hidden = true;
   $('dl').hidden = false;
   $('dl-list').textContent = ''; $('dl-acts').hidden = true;
   dlReq(dlPath);
 };
 // item M14b: ☰ Exportar / Importar (same Files panel + same upload code; for browsers where /mnt is read-only)
 $('exp').onclick = () => {
-  $('info').classList.remove('show');
+  $('about').hidden = true;
   const p = (prompt('Exportar: caminho do arquivo ou pasta no Linux (pasta sai como .tar)', (dlHome || '/root') + '/') || '').trim();
   if (!p) return;
   if (!w) $('start').click();
@@ -408,7 +468,7 @@ $('exp').onclick = () => {
   dlPick(p.replace(/(.)\/+$/, '$1'), document.createElement('div'));
 };
 $('imp').onclick = () => {
-  $('info').classList.remove('show');
+  $('about').hidden = true;
   const d = prompt('Importar: pasta de destino no Linux (vazio = sua pasta home)', '');
   if (d === null) return;
   impDir = d.trim() || null;
@@ -471,7 +531,7 @@ function stShow(m) {
 }
 $('store').onclick = () => {
   if (!w) $('start').click();
-  $('info').classList.remove('show');
+  $('about').hidden = true;
   $('st').hidden = false;
   $('st-list').textContent = 'Loading…'; $('st-msg').textContent = ''; $('st-log').textContent = '';
   stReq();
