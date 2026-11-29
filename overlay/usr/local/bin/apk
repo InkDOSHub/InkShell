@@ -17,7 +17,7 @@ DB=/var/lib/inksoc-wasm
 cmd=
 for a in "$@"; do case "$a" in -*) ;; *) cmd=$a; break ;; esac; done
 if [ "$(id -u)" -ne 0 ]; then
-  case "$cmd" in add|del|update|upgrade|fix|cache|audit) exec sudo /usr/local/bin/apk "$@" ;; esac
+  case "$cmd" in add|del|update|upgrade|fix|cache|audit) exec sudo /usr/local/bin/apk ${INKSOC_NO_MIRROR:+--no-mirror} "$@" ;; esac
 fi
 entry() { for c in $CATS; do [ -f "$c" ] && cat "$c"; done | awk -F '\t' -v n="$1" '!/^#/ && $1 == n { print; exit }'; }
 field() { printf '%s\n' "$1" | cut -f"$2"; }
@@ -27,6 +27,15 @@ progress() { # NAME BYTES TOTAL
   p=$(($2 * 100 / t)); [ "$p" -gt 100 ] && p=100
   if [ "$t" -ge 2097152 ]; then printf '\r%s: %d/%d MB %d%%' "$1" $(($2 / 1048576)) $((t / 1048576)) "$p" >&2
   else printf '\r%s: %d/%d KB %d%%' "$1" $(($2 / 1024)) $(((t + 1023) / 1024)) "$p" >&2; fi
+}
+# item M11d: on the unkernel page, /run/inksoc-mirror/list (catalog/mirror.txt: SHA256 TAB SIZE TAB PATH) names the big
+# catalog .wasm files the page's own site serves. For those apk writes only a stub (the wasm header + one custom section
+# "inksoc.mirror" = "SHA256 SIZE NAME"); inkwasi.js then fetches the module from the site, checks it and compiles it,
+# so it never goes through the guest (network, disk, read-back). "apk add --no-mirror NAME" = the real file.
+MIRLIST=/run/inksoc-mirror/list
+stub() { # FILE SHA256 SIZE NAME
+  t="$2 $3 $4"; n=$((${#t} + 14)) # section: name length (1) + "inksoc.mirror" (13) + text; 2-byte LEB128 size
+  { printf '\000asm\001\000\000\000\000'; printf "\\$(printf %03o $((n % 128 + 128)))\\$(printf %03o $((n / 128)))"; printf '\015inksoc.mirror%s' "$t"; } > "$1"
 }
 install_one() {
   e=$(entry "$1"); url=$(field "$e" 2); sum=$(field "$e" 3); size=$(field "$e" 4); lic=$(field "$e" 5); files=$(field "$e" 6)
@@ -38,6 +47,11 @@ install_one() {
   mkdir -p "$(dirname "$main")" "$DB" || return 1
   tmp="$main.apk-new"
   rm -f "$tmp" "$tmp.fail" "$tmp.err"
+  if [ -z "$arch" ] && [ -z "$INKSOC_NO_MIRROR" ] && [ -r "$MIRLIST" ] && awk -F '\t' -v s="$sum" -v n="$size" '$1 == s && $2 == n { ok = 1 } END { exit !ok }' "$MIRLIST"; then
+    stub "$tmp" "$sum" "$size" "$1" && chmod 755 "$tmp" && mv -f "$tmp" "$main" || { rm -f "$tmp"; return 1; }
+    printf '%s\n%s\n' "$sum" "$main" > "$DB/$1"
+    echo "$1: from this page's mirror (a $(stat -c %s "$main")-byte stub here; the page loads the module when it runs)" >&2
+  else
   fetch() {
     case "$url" in
       file://*) cat "${url#file://}" ;;
@@ -93,6 +107,7 @@ install_one() {
     chmod 755 "$tmp" && mv -f "$tmp" "$main" || return 1
     printf '%s\n%s\n' "$sum" "$main" > "$DB/$1"
   fi
+  fi
   for f in $(printf '%s' "$files" | tr ',' ' '); do
     [ "$f" = "$main" ] || [ -n "$arch" ] && continue
     mkdir -p "$(dirname "$f")" && ln -sf "$main" "$f" && echo "$f" >> "$DB/$1"
@@ -113,6 +128,7 @@ add|del)
   for a in "$@"; do
     case "$a" in
       --x86|--native) x86=1; continue ;;
+      --no-mirror) INKSOC_NO_MIRROR=1; continue ;; # item M11d: the real file, not a stub
       -*) set -- "$@" "$a"; prev=$a; continue ;;
     esac
     if [ -z "$seen" ] && [ "$a" = "$cmd" ]; then seen=1; set -- "$@" "$a"; continue; fi
