@@ -80,24 +80,63 @@ try {
   check(dl.sha === up.sha && dl.size === up.size, 'download from ☰ Files: the Save link blob = the guest file', JSON.stringify(dl));
   await p.evaluate(() => $('dl-x').click());
 
+  // 2b. item M14b: ☰ Exportar (file and folder) and ☰ Importar
+  const exp = async (path) => p.evaluate(async ([path, S]) => {
+    const sha = (0, eval)(S);
+    window.prompt = () => path;
+    $('exp').click();
+    let a = null;
+    for (let i = 0; i < 600 && !a; i++) { await new Promise((r) => setTimeout(r, 100)); a = document.querySelector('#dl-acts a'); }
+    if (!a) return { err: $('dl-acts').textContent };
+    const buf = await (await fetch(a.href)).arrayBuffer();
+    return { sha: await sha(buf), size: buf.byteLength, name: a.download };
+  }, [path, SHA]);
+  const e1 = await exp('/tmp/up5.bin');
+  check(e1.sha === up.sha && e1.name === 'up5.bin', 'Exportar a file: download = the guest file', JSON.stringify(e1));
+  await send('mkdir -p /tmp/exd && echo hello-export > /tmp/exd/a.txt; echo exd-ready\r');
+  await until(/exd-ready\s*\n/, 30000);
+  const e2 = await exp('/tmp/exd');
+  check(e2.name === 'exd.tar' && e2.size >= 1024, 'Exportar a folder: download is exd.tar', JSON.stringify(e2));
+  await p.evaluate(() => $('dl-x').click());
+  const imp = new Uint8Array(70000); for (let i = 0; i < imp.length; i++) imp[i] = (i * 7) & 255;
+  await p.evaluate(() => { window.prompt = () => '/tmp/imp'; window.__putDone = 0; });
+  const [fc] = await Promise.all([p.waitForEvent('filechooser'), p.evaluate(() => $('imp').click())]);
+  await fc.setFiles({ name: 'imp.bin', mimeType: 'application/octet-stream', buffer: Buffer.from(imp) });
+  await p.waitForFunction(() => window.__putDone > 0, null, { timeout: 60000 }).catch(() => {});
+  const ih = await p.evaluate(async ([a, S]) => (0, eval)(S)(new Uint8Array(a)), [[...imp], SHA]);
+  await send('sha256sum /tmp/imp/imp.bin; echo imp-done\r');
+  const s3 = await until(/imp-done\s*\n/, 30000) || '';
+  check(s3.includes(ih + '  /tmp/imp/imp.bin'), 'Importar: the picked file lands in the chosen guest folder (sha256sum = the page)', s3.slice(-500));
+
   // 3. /mnt write: an OPFS folder handle (as showDirectoryPicker gives) and /mnt/browser
   const step = async (name, fn) => { const r = await p.evaluate(`(async () => { try { await (${fn})(); return 'ok'; } catch (e) { return e.name + ': ' + e.message; } })()`).catch((e) => 'evaluate: ' + e.message); console.log('step ' + name + ': ' + r); };
   await step('opfs', async () => { window.__pick = await (await navigator.storage.getDirectory()).getDirectoryHandle('pick', { create: true }); });
   await step('mount pick', async () => { addMount(await mountDir(window.__pick)); });
   await step('mount browser', async () => { await mountBrowserFolder(); });
-  await p.waitForFunction(() => (window.__uk.mounts || []).length === 2, null, { timeout: 30000 }).catch(() => {});
+  await p.waitForFunction(() => (window.__uk.mounts || []).length >= 1, null, { timeout: 30000 }).catch(() => {});
+  const why = await p.evaluate(() => window.__opfsWhy);
+  if (why) {
+    // OPFS cannot be written here (WebKit): /mnt/browser must be read-only with a clear message, not an error
+    console.log('OPFS write fails here: ' + why);
+    await send('echo x > /mnt/browser/x.txt; echo ro-done\r');
+    const s4 = await until(/ro-done\s*\n/, 60000) || '';
+    check(/somente leitura; use ☰ Exportar\/Importar/.test(s4) && /[Rr]ead-only file system/.test(s4),
+      '/mnt read-only: Portuguese message in the terminal and EROFS in the guest [OPFS: ' + why + ']', s4.slice(-800));
+  } else {
+    await p.waitForFunction(() => (window.__uk.mounts || []).length === 2, null, { timeout: 30000 }).catch(() => {});
   await send('echo written-in-guest > /mnt/pick/w.txt; dd if=/dev/urandom of=/mnt/pick/r.bin bs=1k count=300 2>/dev/null; sha256sum /mnt/pick/r.bin; cp /mnt/pick/r.bin /mnt/browser/b.bin; sha256sum /mnt/browser/b.bin; cat /mnt/pick/w.txt; echo w-done\r');
-  const s2 = await until(/written-in-guest\s*\nw-done/, 90000) || '';
-  const hs = [...s2.matchAll(/([0-9a-f]{64})  \/mnt\/(?:pick\/r|browser\/b)\.bin/g)].map((m) => m[1]);
-  const back = await p.evaluate(async (S) => {
-    const sha = (0, eval)(S);
-    const o = await navigator.storage.getDirectory();
-    const rd = async (dir, n) => { const f = await (await (await o.getDirectoryHandle(dir)).getFileHandle(n)).getFile(); return { t: await f.slice(0, 20).text(), sha: await sha(await f.arrayBuffer()), size: f.size }; };
-    return { w: await rd('pick', 'w.txt'), r: await rd('pick', 'r.bin'), b: await rd('mnt-browser', 'b.bin') };
-  }, SHA).catch((e) => ({ err: String(e) }));
-  console.log(JSON.stringify(back));
-  check(hs.length === 2 && hs[0] === hs[1] && !!back.r && back.r.size === 300 * 1024 && back.r.sha === hs[0] && back.b && back.b.sha === hs[0] && back.w && back.w.t.trim() === 'written-in-guest',
-    '/mnt write: the guest writes to an OPFS folder handle and /mnt/browser; read back from OPFS = same bytes', s2.slice(-800) + JSON.stringify(back));
+    const s2 = await until(/written-in-guest\s*\nw-done/, 90000) || '';
+    const hs = [...s2.matchAll(/([0-9a-f]{64})  \/mnt\/(?:pick\/r|browser\/b)\.bin/g)].map((m) => m[1]);
+    const back = await p.evaluate(async (S) => {
+      const sha = (0, eval)(S);
+      const o = await navigator.storage.getDirectory();
+      const rd = async (dir, n) => { const f = await (await (await o.getDirectoryHandle(dir)).getFileHandle(n)).getFile(); return { t: await f.slice(0, 20).text(), sha: await sha(await f.arrayBuffer()), size: f.size }; };
+      return { w: await rd('pick', 'w.txt'), r: await rd('pick', 'r.bin'), b: await rd('mnt-browser', 'b.bin') };
+    }, SHA).catch((e) => ({ err: String(e) }));
+    console.log(JSON.stringify(back));
+    check(hs.length === 2 && hs[0] === hs[1] && !!back.r && back.r.size === 300 * 1024 && back.r.sha === hs[0] && back.b && back.b.sha === hs[0] && back.w && back.w.t.trim() === 'written-in-guest',
+      '/mnt write: the guest writes to an OPFS folder handle and /mnt/browser; read back from OPFS = same bytes', s2.slice(-800) + JSON.stringify(back));
+  }
 } catch (e) {
   check(false, 'test ran', String(e && e.stack || e));
 }

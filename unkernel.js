@@ -159,7 +159,10 @@ export function boot({ emit }) {
       try {
         const L = (x) => console.log('[m14] get ' + x);
         L('spawn');
-        const p = await vm.spawn('cat', ['--', m.path], { user: 'root', pty: false });
+        // item M14b: a folder is exported as a .tar (busybox tar in the guest), a file as it is
+        const isDir = ((await vm.exec('test', ['-d', m.path], { user: 'root', timeout: 20000 }).catch(() => ({ exitCode: 1 }))).exitCode === 0);
+        if (isDir) { const i = m.path.replace(/\/+$/, '').lastIndexOf('/'); m.name = m.path.replace(/\/+$/, '').slice(i + 1) + '.tar'; m.argv = ['tar', ['-C', m.path.slice(0, i) || '/', '-c', '--', m.path.replace(/\/+$/, '').slice(i + 1)]]; }
+        const p = await (m.argv ? vm.spawn(m.argv[0], m.argv[1], { user: 'root', pty: false }) : vm.spawn('cat', ['--', m.path], { user: 'root', pty: false }));
         L('spawned');
         const parts = [], rd = p.stdout.getReader(), er = p.stderr.getReader();
         p.stdin.getWriter().close().catch(() => {}); // like exec(): the program sees EOF on stdin
@@ -170,7 +173,7 @@ export function boot({ emit }) {
         L('ended ' + JSON.stringify(end));
         if (end.type === 'exit' && end.code === 0) data = new Blob(parts);
       } catch (e) { console.log('[m14] get failed: ' + (e && e.message || e)); }
-      emit({ type: 'file', path: m.path, data, to: m.to });
+      emit({ type: 'file', path: m.path, name: m.name, data, to: m.to });
     } else if (m.type === 'put') {
       const p = m.name.startsWith('/') ? m.name : home + '/' + m.name;
       // item M14: a File goes into the guest in 1 MiB slices through a pipe (never whole in memory)
