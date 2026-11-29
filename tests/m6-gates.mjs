@@ -6,9 +6,9 @@
 //  + noise: L1 once more on unkernel only.
 // python3: unkernel = the WebAssembly catalog's python3 (apk add python3, files from /mnt/cat: no download in the guest);
 // InkSoC = Alpine 3.21's x86 python3 (tests/zpkgs.tar, as b-compare: b.py needs subprocess pipes).
-// Every number is [CI-Chromium]. Exit 1 only when a measure could not be taken; the verdict is printed + in the summary.
+// BROWSER=webkit runs the same gates in WebKit (Playwright 1.65.1: WebKit with JSPI + memory64). Every number is [CI-Chromium] or [CI-WebKit]. Exit 1 only when a measure could not be taken; the verdict is printed + in the summary.
 // usage: node tests/m6-gates.mjs   (repo root; needs tests/python3.wasm, tests/pip.whl, tests/zpkgs.tar)
-import { chromium } from 'playwright';
+import { chromium, webkit } from 'playwright';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -33,12 +33,13 @@ let broken = 0;
 const say = (s) => console.log(s);
 const strip = (s) => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
 // RSS of every Chromium process of this runner (KB -> MB); sampled every 500 ms while `on`
-const rssMb = () => { try { return execSync('ps -eo rss=,args=', { encoding: 'utf8' }).split('\n').filter((l) => /chrom|headless_shell/i.test(l) && !/\bnode\b/.test(l)).reduce((a, l) => a + (parseInt(l, 10) || 0), 0) / 1024; } catch (e) { return 0; } };
+const rssMb = () => { try { return execSync('ps -eo rss=,args=', { encoding: 'utf8' }).split('\n').filter((l) => /chrom|headless_shell|webkit|MiniBrowser/i.test(l) && !/\bnode\b/.test(l)).reduce((a, l) => a + (parseInt(l, 10) || 0), 0) / 1024; } catch (e) { return 0; } };
 function sampler() { let peak = 0; const t = setInterval(() => { peak = Math.max(peak, rssMb()); }, 500); return { stop() { clearInterval(t); return Math.round(Math.max(peak, rssMb())); } }; }
 
-const browser = await chromium.launch();
+const WK = process.env.BROWSER === 'webkit', TAG = WK ? 'CI-WebKit' : 'CI-Chromium';
+const browser = await (WK ? webkit : chromium).launch();
 const ver = browser.version();
-say('Chromium ' + ver);
+say(TAG + ' ' + ver);
 
 async function page(url) {
   const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 } });
@@ -94,7 +95,7 @@ try {
     const t = await page(BASE + '?engine=unkernel');
     const ok = await t.until(/Alpine Linux[\s\S]*(⇒|[$#]) *$/m, 180000);
     res.ukBoot = ok ? Date.now() - t.t0 : -1;
-    say('[CI-Chromium] unkernel: page load -> prompt ' + res.ukBoot + ' ms');
+    say('[' + TAG + '] unkernel: page load -> prompt ' + res.ukBoot + ' ms');
     const ready = await t.p.waitForFunction(() => window.__uk && window.__uk.wasi !== 'starting', null, { timeout: 120000 }).then(() => true, () => false);
     if (!ready || (await t.p.evaluate(() => window.__uk.wasi)) !== 'ready') { broken++; throw new Error('WebAssembly catalog not ready'); }
     const cat = fs.readFileSync('overlay/etc/inksoc/wasm-catalog', 'utf8').split('\n');
@@ -114,7 +115,7 @@ try {
     res.uk = await runB(t, '0.05,0.25', 'bA');
     res.ukRss = m.stop();
     res.ukNoise = await runB(t, '0.05', 'bB');
-    say('[CI-Chromium] unkernel b.py ' + JSON.stringify(res.uk) + ' peak RSS ' + res.ukRss + ' MB; L1 again ' + JSON.stringify(res.ukNoise && res.ukNoise.totals));
+    say('[' + TAG + '] unkernel b.py ' + JSON.stringify(res.uk) + ' peak RSS ' + res.ukRss + ' MB; L1 again ' + JSON.stringify(res.ukNoise && res.ukNoise.totals));
     await t.ctx.close();
   }
 
@@ -127,7 +128,7 @@ try {
     await t.send('pw1\r'); await t.until(/Retype/, 30000);
     await t.send('pw1\r');
     if (!(await t.until(/tester@inksoc/, 60000))) { broken++; throw new Error('InkSoC shell'); }
-    say('[CI-Chromium] InkSoC: page load -> user prompt ' + res.xBoot + ' ms');
+    say('[' + TAG + '] InkSoC: page load -> user prompt ' + res.xBoot + ' ms');
     for (const [name, url] of [['zpkgs.tar', '/tests/zpkgs.tar'], ['b.py', '/tests/bench/b-compare/b.py']])
       await t.p.evaluate(async ([n, u]) => { const d = await (await fetch(u)).arrayBuffer(); w.postMessage({ type: 'put', name: n, data: d }, [d]); }, [name, url]);
     await t.p.waitForTimeout(1000);
@@ -138,7 +139,7 @@ try {
     const m = sampler();
     res.x = await runB(t, '0.05,0.25', 'bC');
     res.xRss = m.stop();
-    say('[CI-Chromium] InkSoC b.py ' + JSON.stringify(res.x) + ' peak RSS ' + res.xRss + ' MB');
+    say('[' + TAG + '] InkSoC b.py ' + JSON.stringify(res.x) + ' peak RSS ' + res.xRss + ' MB');
     await t.ctx.close();
   }
 } catch (e) { say('ERROR ' + (e && e.stack || e)); broken++; }
@@ -156,8 +157,8 @@ const G = [
   ['browser peak RSS during b.py L1+L2 <= 700 MB', res.ukRss > 0 && res.ukRss <= 700, `unkernel ${res.ukRss} MB, InkSoC ${res.xRss} MB`],
 ];
 const noise = res.ukNoise ? `L1 on unkernel: ${res.uk?.totals.L1} s, again ${res.ukNoise.totals.L1} s` : 'no 2nd L1';
-const md = [`### M6 gates [CI-Chromium ${ver}], one runner, in sequence`, '', '| gate | pass | measured |', '|---|---|---|',
-  ...G.map(([n, ok, v]) => `| ${n} | ${ok ? 'PASS' : 'FAIL'} | [CI-Chromium] ${v} |`), `| noise (not a gate) | - | [CI-Chromium] ${noise} |`, '',
+const md = [`### M6 gates [${TAG} ${ver}], one runner, in sequence`, '', '| gate | pass | measured |', '|---|---|---|',
+  ...G.map(([n, ok, v]) => `| ${n} | ${ok ? 'PASS' : 'FAIL'} | [${TAG}] ${v} |`), `| noise (not a gate) | - | [${TAG}] ${noise} |`, '',
   `GATES: ${G.every((g) => g[1]) ? 'ALL PASS' : 'FAILED: ' + G.filter((g) => !g[1]).map((g) => g[0]).join(', ')}`].join('\n');
 say(md);
 if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, md + '\n');
