@@ -115,7 +115,7 @@ try {
     t.bpy = '/mnt/cat/b.py';
     // item M15b: the first use of gzip/grep/sort installs their WebAssembly builds (inksoc-uk-setup's dispatcher), as a user
     // gets it; done here once, before the timed run (a user pays it once per disk)
-    await t.send('echo ab | grep -c b; echo b a | sort; echo x | gzip -c | gzip -dc; command -v grep gzip sort; tail -n 3 /run/inksoc-lazy/log; echo "wasm-db: $(ls /var/lib/inksoc-wasm | tr "\\n" " ")"; echo lazy-$((1+1))\r');
+    await t.send('echo ab | grep -c b; echo b a | sort; echo x | gzip -c | gzip -dc; for c in grep gzip sort; do command -v $c; done; id; ls -ld /var/lib/inksoc-lazy /run/inksoc-lazy; ls /run/inksoc-lazy; ps | grep "[a]pk"; tail -n 4 /run/inksoc-lazy/log; echo "wasm-db: $(ls /var/lib/inksoc-wasm | tr "\\n" " ")"; echo lazy-$((1+1))\r');
     const lz = await t.until(/lazy-2\s*\n/, 300000);
     res.lazy = !!lz && /wasm-db:(?=[^\n]*\bgzip\b)(?=[^\n]*\bgrep\b)(?=[^\n]*\bsort\b)/.test(lz);
     say('[' + TAG + '] lazy WASM gzip/grep/sort installed: ' + res.lazy + '\n' + (lz || '').slice(-800));
