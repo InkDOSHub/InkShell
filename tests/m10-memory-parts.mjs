@@ -44,7 +44,7 @@ const MB = (b) => Math.round(b / 1048576);
 // ---- browser processes: PSS / RSS by class ----
 function classOf(args) {
   if (/^(bwrap|xdg-dbus-proxy|Xvfb|xvfb)/.test(args)) return null;
-  if (WK) { if (/WebKitWebProcess/.test(args)) return 'web'; if (/WebKitNetworkProcess/.test(args)) return 'net'; if (/WebKitGPUProcess/.test(args)) return 'gpu'; return 'ui'; }
+  if (WK) { if (/WebProcess/.test(args)) return 'web'; if (/NetworkProcess/.test(args)) return 'net'; if (/GPUProcess/.test(args)) return 'gpu'; return 'ui'; } // WPE/GTK WebKit: WPEWebProcess, WPENetworkProcess, ...
   const t = /--type=([\w-]+)/.exec(args);
   if (!t) return 'ui';
   if (t[1] === 'renderer') return 'web';
@@ -53,7 +53,7 @@ function classOf(args) {
   return 'other';
 }
 function procs() {
-  const o = { ui: 0, web: 0, net: 0, gpu: 0, other: 0, total: 0, rss: 0, n: 0 };
+  const o = { ui: 0, web: 0, net: 0, gpu: 0, other: 0, total: 0, rss: 0, n: 0 }, list = [];
   try {
     for (const l of execSync('ps -eo pid=,rss=,args=', { encoding: 'utf8' }).split('\n')) {
       const m = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(l);
@@ -62,10 +62,11 @@ function procs() {
       if (!c) continue;
       let kb = 0;
       try { kb = +(/^Pss:\s+(\d+)/m.exec(fs.readFileSync('/proc/' + m[1] + '/smaps_rollup', 'utf8')) || [0, 0])[1]; } catch (e) { continue; }
-      o[c] += kb / 1024; o.total += kb / 1024; o.rss += +m[2] / 1024; o.n++;
+      o[c] += kb / 1024; o.total += kb / 1024; o.rss += +m[2] / 1024; o.n++; list.push(c + ' ' + Math.round(kb / 1024) + ' ' + m[3].replace(/\s+--.*/, '').split('/').slice(-2).join('/').slice(0, 70));
     }
   } catch (e) {}
   for (const k of Object.keys(o)) o[k] = Math.round(o[k]);
+  if (process.env.PSLIST) say('  processes: ' + list.join(' | '));
   return o;
 }
 
@@ -100,9 +101,10 @@ async function inpage(p) {
 }
 
 async function freeMb(t) { // guest view: `free -m`
+  await t.p.waitForTimeout(1500);
   await t.p.evaluate(() => term.clear());
   await t.send('free -m; echo free-done\r');
-  const s = await t.until(/free-done\s*\n/, 20000);
+  const s = await t.until(/free-done\s*\n/, 30000);
   const m = s && [...s.matchAll(/^Mem:\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)/gm)].pop();
   return m ? { total: +m[1], used: +m[2], free: +m[3], cache: +m[5], avail: +m[6] } : null;
 }
@@ -188,8 +190,37 @@ async function runOne(mem) {
   return R;
 }
 
+// WebAssembly catalog programs (the page's real default: python3, jq run as WASM in Workers): 4 python3 + 8 jq alive at once (mem=384 only)
+async function runWasm() {
+  const R = { snaps: {} };
+  const browser = await (WK ? webkit : chromium).launch();
+  try {
+    const t = await page(browser, BASE + '?engine=unkernel&mem=384');
+    if (!(await t.until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 180000))) throw new Error('no prompt');
+    if (!(await t.p.waitForFunction(() => window.__uk && window.__uk.wasi !== 'starting', null, { timeout: 120000 }).then(() => true, () => false)) || (await t.p.evaluate(() => window.__uk.wasi)) !== 'ready') throw new Error('catalog not ready');
+    await t.send('apk add jq 2>&1 | tail -n 1; apk add python3 2>&1 | tail -n 1; python3 -c "print(\'wpy-ok\')"; echo wapk-done\r');
+    if (!(await t.until(/wapk-done\s*\n/, 300000))) throw new Error('apk add (WASM)');
+    await t.p.waitForTimeout(2000);
+    const snap = async (name) => { R.snaps[name] = { ps: procs(), ip: await inpage(t.p) }; say(`[${TAG}] wasm ${name}: PSS ${JSON.stringify(R.snaps[name].ps)} ip ${JSON.stringify(R.snaps[name].ip)}`); };
+    await snap('wasm-idle');
+    await t.p.evaluate(() => term.clear());
+    await t.send('(for i in 1 2 3 4; do python3 -c "import time; time.sleep(8)" & done; for i in 1 2 3 4 5 6 7 8; do (sleep 8 | jq .) & done; wait; echo wbg-done) &\r');
+    let peak = null;
+    for (let i = 0; i < 5; i++) { await t.p.waitForTimeout(1200); const ps = procs(), ip = await inpage(t.p); if (!peak || ps.total > peak.ps.total) peak = { ps, ip }; }
+    R.snaps['wasm-peak'] = peak; say(`[${TAG}] wasm peak: PSS ${JSON.stringify(peak.ps)} ip ${JSON.stringify(peak.ip)}`);
+    await t.until(/wbg-done\s*\n/, 120000);
+    await t.p.waitForTimeout(1500);
+    await snap('wasm-after');
+    await t.ctx.close();
+  } catch (e) { say('ERROR wasm ' + (e && e.stack || e)); R.err = String(e && e.message || e); }
+  await browser.close().catch(() => {});
+  return R;
+}
+
 const runs = [];
+process.env.PSLIST = '1';
 for (const mem of MEMS) runs.push(await runOne(mem));
+const wasm = await runWasm();
 
 // ---- report ----
 const ver = runs.find((r) => r.ver)?.ver || '?';
@@ -211,6 +242,9 @@ for (const r of runs) {
     md.push(`| ${k} | ${i.mems.map((b) => b < 0 ? '?' : MB(b)).join(' + ') || '-'} | ${i.made}/${i.ended}/${(i.workers || []).length} | ${(i.workers || []).map((b) => b < 0 ? b : MB(b)).join(', ') || '-'} | ${i.heap != null ? MB(i.heap) + '/' + MB(i.heapTotal) : 'n/a (no performance.memory)'} | ${i.mnt ? (i.mnt.peakCache / 1048576).toFixed(1) : '-'} | ${i.idb != null ? MB(i.idb) : '-'} | ${s.free ? `${s.free.used}/${s.free.cache}/${s.free.total}` : '-'} |`);
   }
 }
+md.push('', `#### WebAssembly catalog programs: 4 python3 + 8 jq running at once, ?mem=384 [${TAG}]`, '', '| stage | ui | web content | network | gpu | other | total | live Workers | program Memory per Worker (MB; -1 none, -2 unreadable) | Workers made/ended |', '|---|---|---|---|---|---|---|---|---|---|');
+for (const k of ['wasm-idle', 'wasm-peak', 'wasm-after']) { const s = wasm.snaps[k]; if (!s) continue; const i = s.ip || {}; md.push(`| ${k} | ${s.ps.ui} | ${s.ps.web} | ${s.ps.net} | ${s.ps.gpu} | ${s.ps.other} | **${s.ps.total}** | ${(i.workers || []).length} | ${(i.workers || []).map((b) => b < 0 ? b : MB(b)).join(', ') || '-'} | ${i.made ?? '-'}/${i.ended ?? '-'} |`); }
+if (wasm.err) md.push('', 'WASM run error: ' + wasm.err);
 const ok = runs[0] && runs[0].b && runs[0].b.totals.L2;
 md.push('', `Verdict: ${ok ? 'measured' : 'default run NOT measured'}; all numbers [${TAG}]; WebKit on Linux is not iPad Safari.`);
 const out = md.join('\n');
@@ -218,4 +252,4 @@ say(out);
 if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, out + '\n');
 srv.close();
 process.exit(ok ? 0 : 1);
-// round 1
+// round 2
