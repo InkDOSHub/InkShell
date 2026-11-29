@@ -170,7 +170,7 @@ function ukEngine() {
     terminate() { dead = true; if (eng) eng.stop(); },
   };
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
-  import('./unkernel.js?v=3').then((mod) => {
+  import('./unkernel.js?v=4').then((mod) => {
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);
     if (dead) eng.stop();
@@ -188,6 +188,7 @@ function start() {
     if (m.type === 'out') term.write(m.text);
     else if (m.type === 'file') dlGot(m);
     else if (m.type === 'ls') dlShow(m);
+    else if (m.type === 'put-done') { term.write('\r\n\x1b[2m[' + m.name + (m.ok ? ' saved as ' + m.path : ': could not be saved in Linux') + ']\x1b[0m\r\n'); window.__putDone = (window.__putDone || 0) + 1; }
     else if (m.type === 'store') stShow(m);
     else if (m.type === 'dbg') window.__dbg = m.d;
     else if (m.type === 'mfetch') mountFetch(m.paths);
@@ -254,16 +255,17 @@ window.addEventListener('inkos:file', async (e) => {
   if (!(f instanceof File)) return;
   e.preventDefault();
   if (!w) $('start').click();
+  upFile(f);
+});
+// item M14: on unkernel the File itself goes to the engine, which copies it into the guest in 1 MiB slices (no whole-file ArrayBuffer)
+async function upFile(f) {
+  if (UK && w) { w.postMessage({ type: 'put', name: f.name, file: f }); term.write('\r\n\x1b[2m[' + f.name + ' → your home folder, in slices…]\x1b[0m\r\n'); return; }
   const data = await f.arrayBuffer();
   if (w) w.postMessage({ type: 'put', name: f.name, data }, [data]);
   term.write('\r\n\x1b[2m[' + f.name + ' → your home folder]\x1b[0m\r\n');
-});
+}
 $('file').onchange = async () => {
-  for (const f of $('file').files) {
-    const data = await f.arrayBuffer();
-    if (w) w.postMessage({ type: 'put', name: f.name, data }, [data]);
-    term.write('\r\n\x1b[2m[' + f.name + ' → your home folder]\x1b[0m\r\n');
-  }
+  for (const f of [...$('file').files]) await upFile(f);
   $('file').value = '';
   send('');
 };
@@ -516,7 +518,7 @@ function addMount(m) {
   mounted.set(m.root, m);
   if (!w) $('start').click();
   if (w) { w.postMessage({ type: 'mount', root: m.root, list: m.list, src: m.src }); shareFiles(m); }
-  note(m.root + ': ' + (UK ? 'mounted' : m.files.size + ' files') + (m.ro ? ', read-only (this browser does not let pages write to folders; ☰ Files brings results out)' : ', changes go back to the folder') + '.  cd ' + m.root);
+  note(m.root + ': ' + (UK ? 'mounted' : m.files.size + ' files') + (m.ro ? ', read-only (this browser does not let pages write to device folders;' + (UK ? ' /mnt/browser is writable, stored in this browser;' : '') + ' ☰ Files brings results out)' : ', changes go back to the folder') + '.  cd ' + m.root);
 }
 $('mount').onclick = async () => {
   if (window.showDirectoryPicker) {
@@ -527,8 +529,16 @@ $('mount').onclick = async () => {
       addMount(await mountDir(dir));
     }
     catch (er) { if (er && er.name !== 'AbortError') note('could not mount: ' + er.message); }
-  } else $('mountdir').click();
+  } else { $('mountdir').click(); if (UK) mountBrowserFolder(); }
 };
+// item M14: no showDirectoryPicker (Safari/WebKit): /mnt/browser = a writable folder in this browser (OPFS)
+async function mountBrowserFolder() {
+  if (mounted.has('/mnt/browser') || !(navigator.storage && navigator.storage.getDirectory)) return;
+  try {
+    const d = await (await navigator.storage.getDirectory()).getDirectoryHandle('mnt-browser', { create: true });
+    const m = await mountDir(d); m.root = '/mnt/browser'; addMount(m);
+  } catch (er) { note('/mnt/browser: ' + er.message); }
+}
 $('mountdir').onchange = () => { const l = [...$('mountdir').files]; $('mountdir').value = ''; if (l.length) addMount(mountFiles(l)); };
 const mntStats = { read: 0, written: 0 }; // bytes read from and written to device folders (tests check them)
 const rootOf = (p) => { for (const r of mounted.keys()) if (p.startsWith(r + '/')) return r; return null; };
