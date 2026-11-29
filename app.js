@@ -100,7 +100,7 @@ function slider(id, pts, val, fmt, ok, onset) {
   let i = pts.indexOf(val); if (i < 0) i = pts.reduce((b, p, k) => (Math.abs(p - val) < Math.abs(pts[b] - val) ? k : b), 0);
   r.value = i;
   m.innerHTML = '';
-  for (const p of pts) { const t = document.createElement('span'); t.textContent = fmt(p).replace(' ', '\u202f'); if (!ok(p)) t.className = 'off'; m.appendChild(t); }
+  pts.forEach((p, k) => { const t = document.createElement('span'); t.textContent = fmt(p).replace(' ', '\u202f'); t.style.left = (pts.length > 1 ? (100 * k / (pts.length - 1)) : 0) + '%'; if (!ok(p)) t.className = 'off'; m.appendChild(t); });
   const show = () => { v.textContent = fmt(pts[r.value]); };
   r.oninput = () => { let k = +r.value; while (k > 0 && !ok(pts[k])) k--; r.value = k; show(); onset(pts[k]); markDirty(); };
   show();

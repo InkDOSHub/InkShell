@@ -25,10 +25,13 @@
   .pg .fila{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-top:8px}
   .pg .fila .v{font-variant-numeric:tabular-nums;color:var(--muted);font-size:13px}
   .pg input[type=range]{width:100%;margin:6px 0 0;accent-color:var(--accent)}
-  .pg .marcas{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);padding:0 2px;font-variant-numeric:tabular-nums}
-  .pg .marcas span{flex:1;text-align:center}
-  .pg .marcas span:first-child{text-align:left}
-  .pg .marcas span:last-child{text-align:right}
+  .pg .marcas{position:relative;height:16px;margin:2px 8px 0;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+  .pg .marcas span{position:absolute;top:0;transform:translateX(-50%);white-space:nowrap}
+  .pg .marcas span::before{content:"";position:absolute;left:50%;top:-5px;width:1px;height:4px;background:currentColor;opacity:.6}
+  .pg .marcas span:first-child{transform:none;margin-left:-8px}
+  .pg .marcas span:last-child:not(:first-child){transform:translateX(-100%);margin-left:8px}
+  .pg .marcas span:first-child::before{left:8px}
+  .pg .marcas span:last-child:not(:first-child)::before{left:auto;right:8px}
   .pg .marcas span.off{opacity:.35}
   .pg label.chk{align-items:center}
   .pg input[type=checkbox]{accent-color:var(--accent);width:16px;height:16px;margin:0}
