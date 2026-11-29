@@ -301,8 +301,10 @@ Fila proposta (ganho est. / pts): 89 awk WASM sem exnref ou fallback ao busybox 
 | 2026-11-29 | 4 | M11d: big catalog .wasm out of the guest (apk stub, page fetches/compiles from the Pages mirror) | #176 | 2 |
 | 2026-11-29 | 4 | M17: zero-copy recv + buffer pools in the SDK host channels (travado: apk add +294 vs +314 MB [CI-WebKit], target <= +220) | #175 | 3 (burned) |
 | 2026-11-29 | 4 | M19: WASM\|WASM pipes no longer hang on WebKit (non-blocking pipe I/O in the stub + restart of a Worker the service worker did not control; 6.99 MB/s [CI-WebKit], 5.46 [CI-Chromium]) | #178 | 2 |
-| 2026-11-29 | 4 | M6-webkit: unkernel default engine on WebKit (Safari/iPad/iPhone), InkSoC on Chromium/Firefox and as auto-fallback (owner decision) | this PR | 0.5 |
+| 2026-11-29 | 4 | M6-webkit: unkernel default engine on WebKit (Safari/iPad/iPhone), InkSoC on Chromium/Firefox and as auto-fallback (owner decision) | #179 | 0.5 |
 | 2026-11-29 | 4 | M15b: WebAssembly gzip/grep/sort on unkernel only where they win (A/B b.py -9.0 s [CI-Chromium] ratio 1.105, -11.1 s [CI-WebKit] 0.651; hashes 17/17) | #180 | 2 |
+| 2026-11-29 | 4 | M6-all: unkernel default engine in every browser with JSPI + memory64 (Chromium too; owner: ratio 1.105 vs 1.10 irrelevant), InkSoC as auto-fallback | this PR | 0.5 |
+| 2026-11-29 | 4 | M5b: ☰ Monitor shows on the default unkernel page (it needed ?engine=unkernel; missing on WebKit since #179) | this PR | 1 |
 
 ## Fora (sem ponto até o dono mandar)
 Compat Windows InkSoC; Steam/CEF/jogos/instaladores; Wine WASM; JIT x86 antes do terminal; Blink; x86→WASM no aparelho; inkbuild/compilar git/ssh/gcc/node; apps gráficos, servidores, threads WASI; visual Hub/InkOS que não sirva o terminal.

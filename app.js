@@ -4,11 +4,10 @@ const $ = (id) => document.getElementById(id);
 // item M6: the default engine is unkernel (a real Linux kernel in WebAssembly, unkernel.js; same messages as
 // worker.js) where the browser has WebAssembly JSPI and memory64; elsewhere, with ?engine=x86 (alias ?engine=inksoc),
 // and when unkernel fails or does not boot in time, the old engine InkSoC (x86-64) opens by itself.
-// UK_DEFAULT: unkernel is the default on WebKit (Safari, iPad, iPhone; owner 29/11, after M19 #178): there it is equal or
-// better than InkSoC in the M6 gates [CI-WebKit] (b.py L1+L2 40.4 vs 40.8 s, peak PSS 864 vs 1065 MB, 17/17 hashes vs 16/17).
-// Chromium/Firefox keep InkSoC (b.py 33.0 vs 26.1 s [CI-Chromium], gate x1.10 failed) until P2; ?engine=unkernel still forces it.
-const WEBKIT = /AppleWebKit/.test(navigator.userAgent) && !/Chrome\/|Chromium\/|Edg\/|Android/.test(navigator.userAgent);
-const UK_DEFAULT = WEBKIT;
+// UK_DEFAULT: unkernel is the default engine in every browser that has JSPI and memory64 (owner 29/11). WebKit since #179;
+// Chromium since M15b #180 (b.py L1+L2 30.5 vs InkSoC 27.6 s = x1.105 [CI-Chromium], owner: "10,5 é irrelevante").
+// Browsers without JSPI/memory64, ?engine=x86 (alias ?engine=inksoc) and a failed or slow unkernel boot open InkSoC.
+const UK_DEFAULT = true;
 const ENGINE = new URLSearchParams(location.search).get('engine');
 const JSPI = typeof WebAssembly === 'object' && typeof WebAssembly.Suspending === 'function' && typeof WebAssembly.promising === 'function';
 // memory64: a module with one 64-bit memory (limits flag 4) validates

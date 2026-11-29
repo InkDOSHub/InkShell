@@ -26,7 +26,7 @@ Open [hub.inkdos.workers.dev/InkShell/](https://hub.inkdos.workers.dev/InkShell/
 | default (or `?engine=x86`, or `?engine=inksoc`) | InkSoC: Alpine 3.21 x86-64 on our own engine |
 | `?engine=unkernel` | unkernel: a real Linux kernel in WebAssembly (Alpine aarch64); needs WebAssembly JSPI and memory64 (Chrome/Edge 137+, Safari and iPadOS 27) |
 
-Default engine: unkernel on Safari/iPad/iPhone (WebKit), InkSoC on Chrome/Edge/Firefox (owner decision 29/11). Automatic fallback: when unkernel is used, if the browser lacks JSPI or memory64, or boot fails or takes more than 30 s, the page switches back to InkSoC by itself (`?uktimeout=` changes the limit). unkernel is not the default yet: the owner's gates (time and memory) failed on 29/11 (`UK_DEFAULT = false` in `app.js`, ROADMAP M6).
+Default engine: unkernel in every browser with WebAssembly JSPI and memory64 (Safari/iPad/iPhone and Chrome/Edge; owner decision 29/11); InkSoC elsewhere. Automatic fallback: when unkernel is used, if the browser lacks JSPI or memory64, or boot fails or takes more than 30 s, the page switches back to InkSoC by itself (`?uktimeout=` changes the limit).
 
 ## Limitations
 
