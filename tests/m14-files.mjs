@@ -94,7 +94,7 @@ try {
   const e1 = await exp('/tmp/up5.bin');
   check(e1.sha === up.sha && e1.name === 'up5.bin', 'Exportar a file: download = the guest file', JSON.stringify(e1));
   await send('mkdir -p /tmp/exd && echo hello-export > /tmp/exd/a.txt; echo exd-ready\r');
-  await until(/exd-ready\s*\n/, 30000);
+  await until(/^exd-ready\s*$/m, 30000);
   const e2 = await exp('/tmp/exd');
   check(e2.name === 'exd.tar' && e2.size >= 1024, 'Exportar a folder: download is exd.tar', JSON.stringify(e2));
   await p.evaluate(() => $('dl-x').click());
@@ -105,7 +105,7 @@ try {
   await p.waitForFunction(() => window.__putDone > 0, null, { timeout: 60000 }).catch(() => {});
   const ih = await p.evaluate(async ([a, S]) => (0, eval)(S)(new Uint8Array(a)), [[...imp], SHA]);
   await send('sha256sum /tmp/imp/imp.bin; echo imp-done\r');
-  const s3 = await until(/imp-done\s*\n/, 30000) || '';
+  const s3 = await until(/^imp-done\s*$/m, 30000) || '';
   check(s3.includes(ih + '  /tmp/imp/imp.bin'), 'Importar: the picked file lands in the chosen guest folder (sha256sum = the page)', s3.slice(-500));
 
   // 3. /mnt write: an OPFS folder handle (as showDirectoryPicker gives) and /mnt/browser
