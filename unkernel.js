@@ -7,7 +7,7 @@
    On boot: overlay.tar goes into the guest and inksoc-uk-setup installs the WebAssembly catalog (apk add) and
    inkvideo; their programs run through InkShell's bridge (inkwasi.js, item M3) in Workers whose calls go
    through the service worker (sw.js, the page is not cross-origin isolated).
-   Page parameters: ?mem=MiB (default 384), ?net=0, ?wisp=wss://..., ?data=0 (no persistent disk). */
+   Page parameters: ?mem=MiB (default 384), ?net=0, ?ukjit=0 (no JIT, tests), ?wisp=wss://..., ?data=0 (no persistent disk). */
 import { createKernel, checkSupport, ConsoleRouter } from './vendor/unkernel/web.mjs?v=1';
 import { serveInkWasi } from './inkwasi.js?v=1';
 import { hostMount } from './mnt-fs.js?v=1';
@@ -221,6 +221,7 @@ export function boot({ emit }) {
       if (q.get('ukfail') === '1') throw new Error('boot failure forced by ?ukfail=1');
       vm = await Promise.race([createKernel({
         distro: DISTRO, memoryMiB: mem, net, disks, worker: false,
+        ...(q.get('ukjit') === '0' ? { jit: false } : {}), // ?ukjit=0 (tests, item M11): no JIT of guest code, to measure its memory
         consoleSize: size,
         onOutput: (b) => router.write(b),
         onProgress: (p) => { if (p.stage !== last) { last = p.stage; info.stages.push([p.stage, Math.round(performance.now() - t0)]); } },

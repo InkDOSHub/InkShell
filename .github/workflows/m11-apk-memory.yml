@@ -1,0 +1,29 @@
+name: M11 apk memory
+# Item M11: split (and then cut) the memory that stays after `apk add` on the unkernel engine (tests/m11-apk-memory.mjs), WebKit then Chromium, one job.
+on:
+  push:
+    paths: ['tests/m11-apk-memory.mjs', '.github/workflows/m11-apk-memory.yml']
+  workflow_dispatch:
+jobs:
+  m11:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Playwright latest, pinned to the resolved version (WebKit + Chromium)
+        run: |
+          V=$(npm view playwright version) && echo "playwright $V"
+          timeout 500 sh -c "npm i -s --no-save --no-package-lock playwright@$V && npx playwright install --with-deps chromium webkit"
+      - name: syntax
+        run: node --check tests/m11-apk-memory.mjs
+      - name: apk memory split in WebKit [CI-WebKit]
+        timeout-minutes: 25
+        env: { BROWSER: webkit }
+        run: timeout 1450 node tests/m11-apk-memory.mjs
+      - name: apk memory split in Chromium [CI-Chromium]
+        if: always()
+        timeout-minutes: 22
+        env: { BROWSER: chromium }
+        run: timeout 1250 node tests/m11-apk-memory.mjs

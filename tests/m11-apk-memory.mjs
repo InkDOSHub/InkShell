@@ -1,0 +1,207 @@
+// Item M11 step 1 (measure): split the memory step of `apk add --native python3` on the unkernel engine (M10: +356 MB PSS [CI-WebKit]).
+// Stages at ?mem=384 in the real page (?engine=unkernel): fetch only (network), install from the local files (extract + data disk),
+// sync (disk blocks to IndexedDB), python3 first run (JIT of guest code), warm runs, guest drop_caches, rest. The same with ?ukjit=0
+// (JIT off), and the WebAssembly catalog `apk add python3`. After each stage: PSS per browser process class + SDK counters read from
+// window.__uk.vm (JIT modules live/compiled, data disk blocks kept in JS, guest memory) + the guest's free/meminfo.
+// Every number is [CI-WebKit] or [CI-Chromium]. usage: BROWSER=webkit node tests/m11-apk-memory.mjs   (repo root; SCEN=native,nojit,wasm)
+import { chromium, webkit } from 'playwright';
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { execSync } from 'node:child_process';
+
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.txt': 'text/plain' };
+const root = process.cwd();
+const srv = http.createServer((req, res) => {
+  const u = new URL(req.url, 'http://x'), p = path.join(root, decodeURIComponent(u.pathname));
+  if (!p.startsWith(root) || !fs.existsSync(p) || !fs.statSync(p).isFile()) { res.writeHead(404); res.end(); return; }
+  const h = { 'content-type': TYPES[path.extname(p)] || 'application/octet-stream', 'accept-ranges': 'bytes', 'cache-control': 'no-store' };
+  if (u.pathname === '/wasi.js') { // test hook: expose the program Memory to page.workers()[i].evaluate
+    const s = fs.readFileSync(p, 'utf8').replace('mem = inst.exports.memory;', 'mem = inst.exports.memory; self.__mem = mem;');
+    res.writeHead(200, { ...h, 'content-length': Buffer.byteLength(s) }); res.end(s); return;
+  }
+  const size = fs.statSync(p).size;
+  const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+  if (m) {
+    const a = m[1] ? +m[1] : size - +m[2], b = m[1] && m[2] ? Math.min(+m[2], size - 1) : size - 1;
+    res.writeHead(206, { ...h, 'content-range': `bytes ${a}-${b}/${size}`, 'content-length': b - a + 1 });
+    fs.createReadStream(p, { start: a, end: b }).pipe(res);
+  } else { res.writeHead(200, { ...h, 'content-length': size }); fs.createReadStream(p).pipe(res); }
+}).listen(8128);
+const BASE = 'http://localhost:8128/index.html';
+
+const say = (s) => console.log(s);
+const strip = (s) => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
+const WK = process.env.BROWSER === 'webkit', TAG = WK ? 'CI-WebKit' : 'CI-Chromium';
+const MB = (b) => Math.round(b / 1048576);
+
+// ---- browser processes: PSS / RSS by class ----
+function classOf(args) {
+  if (/^(bwrap|xdg-dbus-proxy|Xvfb|xvfb)/.test(args)) return null;
+  if (WK) { if (/WebProcess/.test(args)) return 'web'; if (/NetworkProcess/.test(args)) return 'net'; if (/GPUProcess/.test(args)) return 'gpu'; return 'ui'; } // WPE/GTK WebKit: WPEWebProcess, WPENetworkProcess, ...
+  const t = /--type=([\w-]+)/.exec(args);
+  if (!t) return 'ui';
+  if (t[1] === 'renderer') return 'web';
+  if (t[1] === 'gpu-process') return 'gpu';
+  if (t[1] === 'utility' && /network/i.test(args)) return 'net';
+  return 'other';
+}
+function procs() {
+  const o = { ui: 0, web: 0, net: 0, gpu: 0, other: 0, total: 0, rss: 0, n: 0 }, list = [];
+  try {
+    for (const l of execSync('ps -eo pid=,rss=,args=', { encoding: 'utf8' }).split('\n')) {
+      const m = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(l);
+      if (!m || !/chrom|headless_shell|WebKit|MiniBrowser|pw_run/i.test(m[3]) || /\bnode\b/.test(m[3])) continue;
+      const c = classOf(m[3]);
+      if (!c) continue;
+      let kb = 0;
+      try { kb = +(/^Pss:\s+(\d+)/m.exec(fs.readFileSync('/proc/' + m[1] + '/smaps_rollup', 'utf8')) || [0, 0])[1]; } catch (e) { continue; }
+      o[c] += kb / 1024; o.total += kb / 1024; o.rss += +m[2] / 1024; o.n++; list.push(c + ' ' + Math.round(kb / 1024) + ' ' + m[3].replace(/\s+--.*/, '').split('/').slice(-2).join('/').slice(0, 70));
+    }
+  } catch (e) {}
+  for (const k of Object.keys(o)) o[k] = Math.round(o[k]);
+  if (process.env.PSLIST) say('  processes: ' + list.join(' | '));
+  return o;
+}
+
+
+// ---- in-page counters (test only, read from window.__uk.vm, the unkernel SDK objects) ----
+async function counters(p) {
+  const one = p.evaluate(async () => {
+    const o = {};
+    try {
+      const vm = window.__uk && window.__uk.vm, k = vm && vm.kernel;
+      if (!k) return { none: 1 };
+      try { o.guestMem = k.memory && k.memory.buffer ? Math.round(k.memory.buffer.byteLength / 1048576) : -1; } catch (e) {}
+      const j = k.jit && k.jit.stats;
+      if (j) o.jit = { on: j.enabled, compiled: j.compiled, live: j.live, maxLive: j.maxLive, freed: j.freed, retained: j.retained, maxRetained: j.maxRetained, bytes: j.bytes, ms: Math.round(j.compileMs) };
+      const b = k.block;
+      if (b) {
+        o.blk = b.stats ? { r: b.stats.reads, w: b.stats.writes, f: b.stats.flushes } : null; o.disks = [];
+        for (const d of b.disks || []) {
+          const x = { t: d && d.constructor ? d.constructor.name : '?' };
+          const c = d.mem ? d : d.inner && d.inner.mem ? d.inner : null;
+          if (c) { let n = 0; for (const v of c.mem.values()) n += v.length; x.memMB = +(n / 1048576).toFixed(1); x.mem = c.mem.size; x.dirty = c.dirty.size; x.ahead = c.ahead.size; x.stored = c.stored.size; x.saves = c.stats && c.stats.saves; }
+          const h = (d.inner && (d.inner.base || d.inner.inner)) || d.base;
+          if (h && h.chunks) x.httpMB = +((h.chunks.size * (h.chunkSize || 0)) / 1048576).toFixed(1);
+          o.disks.push(x);
+        }
+      }
+      const ik = window.__uk.inkwasi; if (ik) o.inkwasi = { ...ik };
+    } catch (e) { o.err = String(e && e.message || e); }
+    try { o.heap = performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : null; } catch (e) {}
+    try { const s = await navigator.storage.estimate(); o.idbMB = Math.round(s.usage / 1048576); } catch (e) {}
+    return o;
+  }).catch((e) => ({ err: String(e) }));
+  return Promise.race([one, new Promise((r) => setTimeout(() => r(null), 3000))]);
+}
+
+async function page(browser, url) {
+  const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+  const p = await ctx.newPage();
+  p.on('pageerror', (e) => say('[page error] ' + e.message));
+  const text = () => p.evaluate(() => { const b = term.buffer.active; let s = ''; for (let i = 0; i < b.length; i++) s += b.getLine(i).translateToString(true) + '\n'; return s; }).then(strip);
+  const until = async (re, ms) => { const t0 = Date.now(); for (;;) { const s = await text(); if (re.test(s)) return s; if (Date.now() - t0 > ms) { say('---- terminal ----\n' + s.slice(-2000)); return null; } await p.waitForTimeout(250); } };
+  const send = (t) => p.evaluate((t) => send(t), t);
+  const t0 = Date.now();
+  await p.goto(url);
+  await p.evaluate(() => { if (!w) $('start').click(); });
+  return { ctx, p, text, until, send, t0 };
+}
+let seq = 0;
+async function sh(t, cmd, ms = 600000) { // one shell line; its output between markers, exit code, ms
+  const id = 'q' + (++seq);
+  await t.p.evaluate(() => term.clear());
+  const t0 = Date.now();
+  await t.send(`echo ${id}-a; ${cmd}; echo ${id}-rc=$?\r`);
+  const s = await t.until(new RegExp(id + '-rc=\\d+\\s*\\n'), ms);
+  const took = Date.now() - t0;
+  if (!s) return { out: null, ms: took };
+  const a = s.lastIndexOf(id + '-a\n'), b = s.lastIndexOf(id + '-rc=');
+  return { out: s.slice(a >= 0 ? a + id.length + 3 : 0, b), rc: +(/-rc=(\d+)/.exec(s.slice(b)) || [0, -1])[1], ms: took };
+}
+async function guest(t) {
+  const r = await sh(t, "free -m | sed -n 2p; grep -E '^(Cached|Shmem|Buffers|AnonPages|Slab):' /proc/meminfo | tr -s ' ' | tr '\\n' ' '; echo; df -m / /tmp 2>/dev/null | tail -n 2 | tr -s ' ' | tr '\\n' ';'; echo", 60000);
+  if (!r.out) return null;
+  const L = r.out.split('\n').filter((x) => !/^\s*$/.test(x) && !/-a$/.test(x));
+  const m = /Mem:\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)/.exec(r.out);
+  return { free: m ? `${m[2]}/${m[5]}/${m[1]}` : '?', mi: (L.find((x) => /Cached:/.test(x)) || '').trim(), df: (L.find((x) => /;/.test(x)) || '').trim() };
+}
+
+async function boot(browser, q) {
+  const t = await page(browser, BASE + '?engine=unkernel&mem=384' + q);
+  if (!(await t.until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 180000))) throw new Error('no prompt');
+  const ready = await t.p.waitForFunction(() => window.__uk && window.__uk.wasi !== 'starting', null, { timeout: 120000 }).then(() => true, () => false);
+  if (!ready || (await t.p.evaluate(() => window.__uk.wasi)) !== 'ready') throw new Error('WebAssembly catalog not ready');
+  await t.p.waitForTimeout(4000);
+  return t;
+}
+
+// one scenario: [stage, shell line or async fn]; PSS + counters + guest view after each stage
+async function scenario(name, q, steps) {
+  const R = { name, rows: [] };
+  const browser = await (WK ? webkit : chromium).launch();
+  R.ver = browser.version();
+  try {
+    const t = await boot(browser, q);
+    const snap = async (stage, ms, rc) => {
+      await t.p.waitForTimeout(1500);
+      const row = { stage, ms, rc, ps: procs(), c: await counters(t.p), g: await guest(t) };
+      R.rows.push(row);
+      say(`[${TAG}] ${name} | ${stage} (${ms ?? '-'} ms rc ${rc ?? '-'}): PSS ${JSON.stringify(row.ps)} c ${JSON.stringify(row.c)} g ${JSON.stringify(row.g)}`);
+    };
+    await snap('idle');
+    for (const [stage, cmd, ms] of steps) {
+      if (typeof cmd === 'function') { const t0 = Date.now(); await cmd(t); await snap(stage, Date.now() - t0); continue; }
+      const r = await sh(t, cmd, ms || 600000);
+      if (r.out == null) { say(`${name} ${stage}: timeout`); R.err = stage + ' timeout'; break; }
+      say(`  ${stage} out: ${r.out.trim().split('\n').slice(-3).join(' | ').slice(0, 300)}`);
+      await snap(stage, r.ms, r.rc);
+    }
+    await t.ctx.close();
+  } catch (e) { say('ERROR ' + name + ' ' + (e && e.stack || e)); R.err = String(e && e.message || e); }
+  await browser.close().catch(() => {});
+  return R;
+}
+
+const PK = '/tmp/pk';
+const native = [
+  ['fetch: apk fetch -R python3 to /tmp (network only)', `/sbin/apk fetch -q -R -o ${PK} python3 2>&1 | tail -n 2; ls ${PK} | wc -l; du -sm ${PK}`],
+  ['install: apk add of the local files (extract + data disk, no network)', `/sbin/apk add -q --no-network ${PK}/*.apk 2>&1 | tail -n 2; rm -rf ${PK}`],
+  ['sync: guest sync + vm.sync (blocks to IndexedDB)', async (t) => { await sh(t, 'sync', 120000); await t.p.evaluate(() => window.__uk.vm.sync()).catch(() => {}); }],
+  ['python3 1st run (JIT of python)', 'python3 -c "import os,sys; print(\'py-ok\', os.uname().machine)"'],
+  ['python3 -c pass x5 (warm)', 'for i in 1 2 3 4 5; do python3 -c pass; done'],
+  ['guest drop_caches', 'sync; echo 3 > /proc/sys/vm/drop_caches'],
+  ['rest 15 s', async (t) => { await t.p.waitForTimeout(15000); }],
+];
+const wasm = [
+  ['apk add python3 (WASM catalog)', 'apk add python3 2>&1 | tail -n 1'],
+  ['python3 1st run (WASM)', 'python3 -c "print(\'wpy-ok\')"'],
+  ['python3 -c pass x5 (WASM, warm)', 'for i in 1 2 3 4 5; do python3 -c pass; done'],
+  ['rest 15 s', async (t) => { await t.p.waitForTimeout(15000); }],
+];
+const runs = [];
+for (const s of (process.env.SCEN || 'native,nojit,wasm').split(',')) {
+  if (s === 'native') runs.push(await scenario('native apk (JIT on)', '', native));
+  if (s === 'nojit') runs.push(await scenario('native apk (JIT off, ?ukjit=0)', '&ukjit=0', native));
+  if (s === 'wasm') runs.push(await scenario('WASM catalog apk', '', wasm));
+}
+
+// ---- report ----
+const md = [`### M11 apk add memory split [${TAG} ${runs.find((r) => r.ver)?.ver || '?'}], ?mem=384, PSS MB (smaps_rollup), one job`, ''];
+for (const r of runs) {
+  md.push(`#### ${r.name}${r.err ? ' (ERROR ' + r.err + ')' : ''}`, '', '| stage | ms | PSS total | Δ | web | net | ui | JIT live/compiled/retained, MB in | data disk in JS MB (blocks, dirty) | guest MB used/cache/total | guest meminfo kB | heap MB | IDB MB |', '|---|---|---|---|---|---|---|---|---|---|---|---|---|');
+  let prev = null;
+  for (const x of r.rows) {
+    const c = x.c || {}, j = c.jit, dd = (c.disks || []).filter((d) => d.memMB != null);
+    md.push(`| ${x.stage} | ${x.ms ?? '-'} | **${x.ps.total}** | ${prev != null ? (x.ps.total - prev >= 0 ? '+' : '') + (x.ps.total - prev) : '-'} | ${x.ps.web} | ${x.ps.net} | ${x.ps.ui} | ${j ? `${j.live}/${j.compiled}/${j.retained}, ${(j.bytes / 1048576).toFixed(1)}` : '-'} | ${dd.map((d) => `${d.memMB} (${d.mem}, ${d.dirty})`).join(' + ') || '-'} | ${x.g ? x.g.free : '-'} | ${x.g ? x.g.mi.replace(/ kB/g, '') : '-'} | ${c.heap ?? '-'} | ${c.idbMB ?? '-'} |`);
+    prev = x.ps.total;
+  }
+  md.push('');
+}
+md.push(`All numbers [${TAG}]; WebKit on Linux is not iPad Safari.`);
+const out = md.join('\n');
+say(out);
+if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, out + '\n');
+srv.close();
+process.exit(runs.some((r) => r.rows.length > 3) ? 0 : 1);
