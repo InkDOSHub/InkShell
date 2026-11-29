@@ -69,6 +69,7 @@ try {
   const dl = await p.evaluate(async (S) => {
     const sha = (0, eval)(S);
     $('down').click();
+    for (let i = 0; i < 300 && !$('dl-list').children.length; i++) await new Promise((r) => setTimeout(r, 100)); // the list answer clears the picked row
     dlPick('/tmp/up5.bin', document.createElement('div'));
     let a = null;
     for (let i = 0; i < 600 && !a; i++) { await new Promise((r) => setTimeout(r, 100)); a = document.querySelector('#dl-acts a'); }
@@ -80,11 +81,10 @@ try {
   await p.evaluate(() => $('dl-x').click());
 
   // 3. /mnt write: an OPFS folder handle (as showDirectoryPicker gives) and /mnt/browser
-  await p.evaluate(async () => {
-    const d = await (await navigator.storage.getDirectory()).getDirectoryHandle('pick', { create: true });
-    addMount(await mountDir(d));
-    await mountBrowserFolder();
-  });
+  const step = async (name, fn) => { const r = await p.evaluate(`(async () => { try { await (${fn})(); return 'ok'; } catch (e) { return e.name + ': ' + e.message; } })()`).catch((e) => 'evaluate: ' + e.message); console.log('step ' + name + ': ' + r); };
+  await step('opfs', async () => { window.__pick = await (await navigator.storage.getDirectory()).getDirectoryHandle('pick', { create: true }); });
+  await step('mount pick', async () => { addMount(await mountDir(window.__pick)); });
+  await step('mount browser', async () => { await mountBrowserFolder(); });
   await p.waitForFunction(() => (window.__uk.mounts || []).length === 2, null, { timeout: 30000 }).catch(() => {});
   await send('echo written-in-guest > /mnt/pick/w.txt; dd if=/dev/urandom of=/mnt/pick/r.bin bs=1k count=300 2>/dev/null; sha256sum /mnt/pick/r.bin; cp /mnt/pick/r.bin /mnt/browser/b.bin; sha256sum /mnt/browser/b.bin; cat /mnt/pick/w.txt; echo w-done\r');
   const s2 = await until(/written-in-guest\s*\nw-done/, 90000) || '';
