@@ -1,0 +1,6 @@
+# Items M11c/M11d: big catalog .wasm files also served by this site (GitHub Pages, same origin as the page; ~1 GB per
+# site, 100 MB per file). The unkernel page writes this list to /run/inksoc-mirror/list; apk then installs a small stub
+# for these files and the page (inkwasi.js) fetches the module from here, checks the sha256 and compiles it, outside
+# the guest. The release URL in overlay/etc/inksoc/wasm-catalog stays the source of truth (x86 engine, ?ukmirror=0,
+# apk add --no-mirror). Fields separated by TABs: sha256	size	path (relative to this file; ?v= = the release tag)
+f6be0227b97e4295298d9489d99718f80d62100e209a982b5c0fdeb4cbac1fd3	30915451	python3.wasm?v=37
