@@ -18,8 +18,8 @@
  *                  5 REPLY  i64 r, then OUTLEN bytes of the buffer
  *   host -> guest: 16 NEED  u32 (1 = send the module, 0 = the host has it)
  *                  17 CALL  u32 nr (x86-64), u32 outlen, u32 datalen, u32 0, i64 a[6], data (copied to the buffer first)
- * read/write (nr 0/1) on a pipe or FIFO never block (item M19): a full or empty pipe answers AGAIN (-1000, not an errno)
- * and the host's Worker polls (nr 7, a short timeout) and asks again, so no call holds the bridge while the other
+ * read/write (nr 0/1) on a pipe or FIFO never block (item M19): a full or empty pipe waits 20 ms at most, then answers
+ * AGAIN (-1000, not an errno) and the host's Worker asks again, so no call holds the bridge while the other
  * side of the pipe waits for its own call (WASM|WASM pipes hung on WebKit, docs/M18-WASM-SPEED.md).
  * nr 231 (exit_group) ends this process; nr 59 (execve) answers only when it fails (the vsock socket is
  * close-on-exec: the host reads the close as success); nr 57 (fork) answers the child's pid.
@@ -29,6 +29,7 @@ typedef long i64;
 typedef unsigned int u32;
 typedef int i32;
 typedef unsigned short u16;
+typedef short i16;
 typedef unsigned char u8;
 
 #define PORT 1031
@@ -131,7 +132,7 @@ static void stat_out(u8 *p)
 
 /* item M19: read/write that never block on a pipe. A descriptor the program made non-blocking itself keeps its EAGAIN;
  * any other pipe/FIFO is read or written with RWF_NOWAIT (or, on a kernel without it for pipes, with O_NONBLOCK
- * set around the call) and "would block" becomes AGAIN, which the host's Worker retries after a poll. */
+ * set around the call) and "would block" waits in a poll of 20 ms at most, then becomes AGAIN, which the host's Worker asks again. */
 #define AGAIN (-1000)
 static int nowait = 1;
 static i64 rw(int wr, i64 *a)
@@ -141,15 +142,22 @@ static i64 rw(int wr, i64 *a)
   if (fl < 0 || (fl & 04000) || S2(A_FSTAT, fd, st) < 0 || (mcpy(&mode, st + 16, 4), (mode & 0170000) != 0010000))
     return S3(wr ? A_WRITE : A_READ, fd, a[1], a[2]);
   struct { i64 base, len; } iov = { a[1], a[2] };
-  if (nowait) {
-    r = sc(wr ? A_PWRITEV2 : A_PREADV2, fd, (i64)&iov, 1, -1, -1, 8 /* RWF_NOWAIT */);
-    if (r != -95 && r != -22) return r == -11 ? AGAIN : r;
-    nowait = 0; /* EOPNOTSUPP / EINVAL: no RWF_NOWAIT on pipes here */
+  for (int k = 0;; k++) {
+    if (nowait) {
+      r = sc(wr ? A_PWRITEV2 : A_PREADV2, fd, (i64)&iov, 1, -1, -1, 8 /* RWF_NOWAIT */);
+      if (r == -95 || r == -22) { nowait = 0; continue; } /* EOPNOTSUPP / EINVAL: no RWF_NOWAIT on pipes here */
+    } else {
+      S3(A_FCNTL, fd, 4, fl | 04000);
+      r = S3(wr ? A_WRITE : A_READ, fd, a[1], a[2]);
+      S3(A_FCNTL, fd, 4, fl);
+    }
+    if (r != -11) return r;
+    if (k) return AGAIN;
+    /* would block: wait here a little (20 ms at most), once, before the host has to ask again */
+    struct { i32 fd; i16 ev, rev; } pf = { (i32)fd, wr ? 4 : 1, 0 };
+    struct { i64 s, ns; } ts = { 0, 20000000 };
+    sc(A_PPOLL, (i64)&pf, 1, (i64)&ts, 0, 8, 0);
   }
-  S3(A_FCNTL, fd, 4, fl | 04000);
-  r = S3(wr ? A_WRITE : A_READ, fd, a[1], a[2]);
-  S3(A_FCNTL, fd, 4, fl);
-  return r == -11 ? AGAIN : r;
 }
 
 /* one call, x86-64 number and layout */

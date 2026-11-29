@@ -22,14 +22,9 @@ onMsg(async (m) => {
     if (gone) { if (to !== m.pid) return { r: -3, out: null }; throw new Exit(-1); }
     return { r, out };
   };
-  // item M19: the stub answers AGAIN (-1000) for a read/write that would block on a pipe; wait here (poll, 20 ms) and ask again
+  // item M19: the stub answers AGAIN (-1000) for a read/write still blocked on a pipe after its own 20 ms poll: ask again
   const sysNb = (nr, a = [], d, outLen = 0, to = m.pid) => {
-    for (;;) {
-      const rep = sys1(nr, a, d, outLen, to);
-      if (rep.r !== -1000 || (nr !== 0 && nr !== 1)) return rep;
-      const pf = new Uint8Array(8), v = new DataView(pf.buffer); v.setInt32(0, a[0], true); v.setInt16(4, nr ? 4 : 1, true);
-      sys1(7, [m.base, 1, 20], pf, 0, to);
-    }
+    for (;;) { const rep = sys1(nr, a, d, outLen, to); if (rep.r !== -1000 || (nr !== 0 && nr !== 1)) return rep; }
   };
   // m.prof (host opts.prof): ms since the start message at each phase of wasi.js + number of calls, posted at the end
   const t0 = performance.now(), P = m.prof ? [] : null, prof = P && ((e) => P.push(e + ' ' + (performance.now() - t0).toFixed(1)));

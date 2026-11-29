@@ -75,7 +75,7 @@ class Link {
 
 /** A program: its main process and the forks it drives. */
 class Program {
-  constructor(srv, pid, link, info) { this.srv = srv; this.pid = pid; this.links = new Map([[pid, link]]); this.kidWait = new Map(); this.info = info; this.ended = false; this.runner = null; }
+  constructor(srv, pid, link, info) { this.srv = srv; this.pid = pid; this.links = new Map([[pid, link]]); this.kidWait = new Map(); this.info = info; this.ended = false; this.runner = null; this.calls = 0; this.exited = false; this.tries = 0; }
   kid(pid) {
     const l = this.links.get(pid); if (l) return Promise.resolve(l);
     return new Promise((res) => {
@@ -86,7 +86,8 @@ class Program {
   addKid(pid, link) { this.links.set(pid, link); this.srv.byPid.set(pid, this); const w = this.kidWait.get(pid); if (w) { this.kidWait.delete(pid); w(link); } }
   /** One call of process `to` (this program or a fork of it) -> { r, out } or { gone: true }. */
   async request(to, nr, a, data, outLen) {
-    if (nr === 231) { const l = this.links.get(to); if (l) l.call(231, a, null, 0); return { r: 0, out: null }; } // exit_group: no answer comes
+    if (to === this.pid) this.calls++;
+    if (nr === 231) { if (to === this.pid) this.exited = true; const l = this.links.get(to); if (l) l.call(231, a, null, 0); return { r: 0, out: null }; } // exit_group: no answer comes
     const link = to === this.pid ? this.links.get(to) : await this.kid(to);
     if (!link) return { gone: true };
     const rep = await link.call(nr, a, data, outLen);
@@ -155,7 +156,7 @@ async function newWorker(workerUrl) {
   } else {
     w = new Worker(workerUrl, { type: 'module' });
     w.onmessage = (e) => w.prog && w.prog.onMessage(e.data);
-    w.onerror = () => w.prog && w.prog.onMessage({ type: 'done', code: 134, dead: true });
+    w.onerror = (e) => { if (e && e.preventDefault) e.preventDefault(); if (w.prog) w.prog.onMessage({ type: 'done', code: 134, dead: true, why: e && (e.message || e.filename) || 'error' }); };
   }
   w.prog = null;
   return w;
@@ -187,7 +188,7 @@ function runViaServiceWorker(prog, start, srv) {
   const w = new Worker(srv.opts.wasiWorkerUrl || 'wasi-worker.js?v=96', { type: 'module' });
   prog.runner = w;
   w.onmessage = (e) => prog.onMessage(e.data);
-  w.onerror = () => prog.onMessage({ type: 'done', code: 134 });
+  w.onerror = (e) => { if (e && e.preventDefault) e.preventDefault(); prog.onMessage({ type: 'done', code: 134, dead: true, why: e && (e.message || e.filename) || 'error' }); };
   w.postMessage({ pid: prog.pid, sid: srv.opts.sid, info: prog.info, bytes: start.bytes || null, key: start.key, module: start.module, base: start.base, size: start.size, slots: [[start.key, start.slot]], spawn: 1 });
 }
 
@@ -282,14 +283,21 @@ export function serveInkWasi(vsock, opts = {}) {
     if (e.error) { await fail('inkwasi: ' + e.error, 127); return; }
     prog.onMessage = (m) => { // the program ended by itself: its Worker can run the next one
       if (m && m.type === 'prof' && srv.log) srv.log(`${prog.argv0()}: ${m.marks}`);
-      if (!m || m.type !== 'done') return;
+      if (!m || m.type !== 'done' || prog.ended) return;
       const w = prog.runner;
+      if (!prog.exited) { // item M19: the Worker died (or ended) without exit_group: the stub would wait for a call forever
+        srv.stats.lost = (srv.stats.lost || 0) + 1;
+        srv.log && srv.log(`${prog.argv0()}: Worker ended without exit (${m.dead ? 'error: ' + m.why : 'code ' + m.code}) after ${prog.calls} calls, try ${prog.tries + 1}`);
+        if (w) { try { w.terminate(); } catch {} w.prog = null; prog.runner = null; }
+        if (m.dead && !prog.calls && prog.tries < 2 && !srv.closed) { prog.tries++; srv.stats.restarts = (srv.stats.restarts || 0) + 1; setTimeout(launch, 50 * prog.tries); return; } // never ran: start it again
+        prog.request(pid, 231, [m.code || 134]); prog.end(); return;
+      }
       if (w && !m.dead && !srv.closed && srv.idle.length < 2) { w.prog = null; prog.runner = null; srv.idle.push(w); }
       prog.end();
     };
     const start = { prof: !!opts.prof, pid, info, key: e.key, module: e.module, bytes: e.js ? e.js.slice() : null, slot: e.slot ? { ptr: e.slot.ptr, lit: e.slot.lit } : null, base, size };
-    if (shared) runShared(prog, start, srv).catch((err) => { srv.log && srv.log('runShared: ' + err); prog.end(); });
-    else if (bc) runViaServiceWorker(prog, start, srv);
+    const launch = () => { if (prog.ended) return; if (shared) runShared(prog, start, srv).catch((err) => { srv.log && srv.log('runShared: ' + err); prog.end(); }); else runViaServiceWorker(prog, start, srv); };
+    if (shared || bc) launch();
     else await fail('inkwasi: this page cannot run WebAssembly programs (no SharedArrayBuffer and no service worker session)', 126);
   };
   const listener = vsock.listen(port, (conn) => { onConn(conn).catch((err) => { srv.log && srv.log('inkwasi: ' + err); try { conn.close(); } catch {} }); });

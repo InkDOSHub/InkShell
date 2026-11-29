@@ -35,6 +35,7 @@ say(TAG + ' ' + ver);
 const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 } });
 const p = await ctx.newPage();
 p.on('pageerror', (e) => say('[page error] ' + e.message));
+p.on('console', (m) => { const t = m.text(); if (/^\[inkwasi\]|error/i.test(t)) say('[console] ' + t.slice(0, 300)); });
 const text = () => p.evaluate(() => { const b = term.buffer.active; let s = ''; for (let i = 0; i < b.length; i++) s += b.getLine(i).translateToString(true) + '\n'; return s; }).then(strip);
 const until = async (re, ms) => { const t0 = Date.now(); for (;;) { const s = await text(); if (re.test(s)) return s; if (Date.now() - t0 > ms) { say('---- terminal ----\n' + s.slice(-1500)); return null; } await p.waitForTimeout(250); } };
 const send = (t) => p.evaluate((t) => send(t), t);
@@ -73,10 +74,10 @@ try {
   say(`[${TAG}] boot ${Date.now() - t0} ms, crossOriginIsolated ${await p.evaluate(() => !!self.crossOriginIsolated)}`);
   await send('apk add gzip coreutils 2>&1 | tail -n 3; echo apk-$((1+1))\r');
   if (!(await until(/^apk-2\s*$/m, 300000))) throw new Error('apk add gzip coreutils');
-  const mg = await sh('echo "M19|magic|0|$(head -c 4 /usr/local/bin/gzip | /bin/busybox od -An -tx1) / $(head -c 4 /usr/local/bin/wc | /bin/busybox od -An -tx1)"', 30000);
+  const mg = await sh('echo "M19|magic|$((0))|$(head -c 4 /usr/local/bin/gzip | /bin/busybox od -An -tx1) / $(head -c 4 /usr/local/bin/wc | /bin/busybox od -An -tx1)"', 30000);
   say(`[${TAG}] gzip / wc start with: ${(line(mg, 'magic') || {}).extra} (00 61 73 6d = WebAssembly)`);
   await sh('ms(){ read u _ </proc/uptime; echo ${u%.*}${u#*.}0; }; head -c 10485760 /dev/zero > /tmp/10m; head -c 1048576 /dev/zero > /tmp/1mz; echo', 120000);
-  const ref = line(await sh('echo "M19|ref|0|$(/bin/busybox seq 1 300000 | /bin/busybox wc -c)"', 60000), 'ref')?.extra?.trim() || '?';
+  const ref = line(await sh('echo "M19|ref|$((0))|$(/bin/busybox seq 1 300000 | /bin/busybox wc -c)"', 60000), 'ref')?.extra?.trim() || '?';
   const CASES = [
     ['bb|bb', '/bin/busybox cat', '/bin/busybox wc', 1, '/tmp/1mz', 120000], ['bb|bb', '/bin/busybox cat', '/bin/busybox wc', 10, '/tmp/10m', 240000],
     ['wasm|wasm', 'coreutils cat', '/usr/local/bin/wc', 1, '/tmp/1mz', 90000], ['wasm|wasm', 'coreutils cat', '/usr/local/bin/wc', 10, '/tmp/10m', 180000],
@@ -88,6 +89,7 @@ try {
     const row = { what: `cat | wc -c ${name} ${mb} MB`, ms: r.ms, hung: r.hung, ok, out: r.extra.trim(), want: String(mb * 1048576), mbs: r.hung ? NaN : mb / (r.ms / 1000), diag: r.diag };
     rows.push(row); if (!ok) bad++;
     say(`[${TAG}] ${row.what}: ` + (r.hung ? `HUNG (cap ${cap} ms) ${r.diag}` : `${r.ms} ms, ${f2(row.mbs)} MB/s, wc ${row.out} ${ok ? 'ok' : 'WRONG'}`));
+    say(`[${TAG}] inkwasi stats: ` + await p.evaluate(() => JSON.stringify(window.__uk && window.__uk.inkwasi)).catch(() => 'err'));
     if (r.hung) await sh('killall cat wc coreutils 2>/dev/null; sleep 1; echo', 30000);
   }
   {
