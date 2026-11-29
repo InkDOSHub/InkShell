@@ -284,6 +284,7 @@ Fila proposta (ganho est. / pts): 89 awk WASM sem exnref ou fallback ao busybox 
 | 2026-11-29 | 4 | M14: ☰ Arquivos/upload/escrita /mnt no unkernel (travado no teto, WebKit OPFS) | #160 | 2 (queimado) |
 | 2026-11-29 | 4 | M11b: download do `apk` pela página (travado sem CI: GitHub releases e Alpine CDN sem CORS; precisa host com CORS ou corte no SDK) | — | 1 (queimado) |
 | 2026-11-29 | 4 | M8: sonda WebKit/Chromium do CI (WebKit 27.2 tem JSPI + memory64; 18.2 não) | #154 | 0,5 |
+| 2026-11-29 | 4 | DOC1: README makeover + docs/ABOUT.md (docs only) | — | 1 |
 | 2026-11-29 | 4 | M14b: Exportar/Importar + /mnt somente leitura no WebKit | #165 | 1 |
 
 ## Fora (sem ponto até o dono mandar)
