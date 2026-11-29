@@ -18773,6 +18773,7 @@ var NetStack = class {
 		if (34 + l4len <= FRAME_POOL_BYTES) {
 			const ab = poolTake(FRAME_POOL_BYTES);
 			f = new Uint8Array(ab, 0, 34 + l4len);
+			f.fill(0);
 			dv = frameDv.get(ab);
 			if (!dv) frameDv.set(ab, dv = new DataView(ab));
 		} else {

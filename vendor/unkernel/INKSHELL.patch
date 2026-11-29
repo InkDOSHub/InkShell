@@ -1,5 +1,5 @@
 diff --git a/vendor/unkernel/_chunks/core.mjs b/vendor/unkernel/_chunks/core.mjs
-index 772db64..7c11bcd 100644
+index 772db64..fee37f8 100644
 --- a/vendor/unkernel/_chunks/core.mjs
 +++ b/vendor/unkernel/_chunks/core.mjs
 @@ -82,10 +82,45 @@ function decodeVsockHeader(pkt) {
@@ -177,7 +177,7 @@ index 772db64..7c11bcd 100644
  var NetStack = class {
  	backend;
  	log;
-@@ -18712,12 +18769,20 @@ var NetStack = class {
+@@ -18712,12 +18769,21 @@ var NetStack = class {
  		else if (proto === PROTO_ICMP) this.icmpInput(f, dv, src, dst, l4, end);
  	}
  	ipFrame(src, dst, proto, l4len, dstMac = this.guestMac) {
@@ -186,6 +186,7 @@ index 772db64..7c11bcd 100644
 +		if (34 + l4len <= FRAME_POOL_BYTES) {
 +			const ab = poolTake(FRAME_POOL_BYTES);
 +			f = new Uint8Array(ab, 0, 34 + l4len);
++			f.fill(0);
 +			dv = frameDv.get(ab);
 +			if (!dv) frameDv.set(ab, dv = new DataView(ab));
 +		} else {
