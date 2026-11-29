@@ -157,14 +157,19 @@ export function boot({ emit }) {
       // item M14: stdout is collected as Blob pieces (no maxBuffer, no one big Uint8Array)
       let data = null;
       try {
+        const L = (x) => console.log('[m14] get ' + x);
+        L('spawn');
         const p = await vm.spawn('cat', ['--', m.path], { user: 'root', pty: false });
+        L('spawned');
         const parts = [], rd = p.stdout.getReader(), er = p.stderr.getReader();
         p.stdin.getWriter().close().catch(() => {}); // like exec(): the program sees EOF on stdin
         er.read().then(function f(x) { if (!x.done) return er.read().then(f); }, () => {});
         for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); if (parts.length >= 16) parts.splice(0, parts.length, new Blob(parts)); }
+        L('stdout done, ' + parts.length);
         const end = await p.ended;
+        L('ended ' + JSON.stringify(end));
         if (end.type === 'exit' && end.code === 0) data = new Blob(parts);
-      } catch (e) {}
+      } catch (e) { console.log('[m14] get failed: ' + (e && e.message || e)); }
       emit({ type: 'file', path: m.path, data, to: m.to });
     } else if (m.type === 'put') {
       const p = m.name.startsWith('/') ? m.name : home + '/' + m.name;

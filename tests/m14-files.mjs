@@ -27,6 +27,7 @@ const WK = process.env.BROWSER === 'webkit', TAG = WK ? 'CI-WebKit' : 'CI-Chromi
 const browser = await (WK ? webkit : chromium).launch();
 console.log((WK ? 'WebKit ' : 'Chromium ') + browser.version());
 const p = await browser.newPage();
+p.on('console', (m) => { if (/\[m14\]/.test(m.text())) console.log(m.text().slice(0, 300)); });
 p.on('pageerror', (e) => console.log('[page error]', e.message));
 const results = [];
 const check = (ok, name, extra = '') => { results.push(ok); console.log((ok ? 'PASS ' : 'FAIL ') + name + ' [' + TAG + ']' + (ok ? '' : '\n' + extra)); };
