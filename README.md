@@ -6,8 +6,6 @@
 
 <p align="center"><b><a href="https://hub.inkdos.workers.dev/InkShell/">Open InkShell</a></b> · part of <a href="https://github.com/InkDOSHub/inkdoshub.github.io">InkDOS Hub</a> · MIT license</p>
 
-<p align="center"><img src=".github/prints/InkShell-alpine-iphone.png" width="28%" alt="Alpine Linux first start in InkShell on iPhone"></p>
-
 ## What it is
 
 InkShell is an Alpine Linux terminal that runs inside the browser, offline once loaded. The main target is Safari/WebKit on the iPad (XeOS), then iPhone and PC. It is part of [InkDOS Hub](https://hub.inkdos.workers.dev/).
