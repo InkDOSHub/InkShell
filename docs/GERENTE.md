@@ -113,6 +113,7 @@ Autorizações em vigor (semana 3, até ter 1/12): sem teto de 30 pts; 27/11 sem
 
 ## 10. Log (1 linha por merge, mais nova em cima)
 Formato: `AAAA-MM-DD | #PR | item | resultado curto | próximo passo`
+- 2026-11-29 | UI1 (draft) | links clicáveis no terminal | xterm-addon-web-links 0.9.0 vendorizado (MIT, p/ xterm 5.3.0), app.js?v=105; toque abre nova aba | próximo: fila
 - 2026-11-29 | #157 (draft) | M11 cortar memória do `apk add` (unkernel) | travado: 3 rodadas, sem ganho; degrau = lixo da rede do guest no heap do processo web (wget 31 MB = +114 MB [CI-WebKit]), não JIT/disco/IndexedDB/`?mem`; empurrão de GC: 827 vs 825 MB [CI-WebKit], 551 vs 556 [CI-Chromium], hashes iguais; 2 pts queimados | retomar 1x só com download fora da rede do guest (fetch da página) ou patch das cópias Wisp->TCP no vendor
 - 2026-11-29 | #160 (draft) | M14 ☰ Arquivos/upload no unkernel | travado: 4 rodadas = teto; Chromium tudo verde, WebKit 27.2 escrita no /mnt falha no OPFS do Playwright ("out of memory"); 2 pts queimados | retomar 1x com sonda OPFS no WebKit do CI
 - 2026-11-29 | #158 | regra 2 em paralelo | dono: "autorizo quebrar a regra 2 em paralelo" → até 4 itens; crédito 55% (dono) | M11 + M12 (velocidade) + M13 (.pyc) + M14 (☰ Arquivos/upload/escrita /mnt no unkernel)
