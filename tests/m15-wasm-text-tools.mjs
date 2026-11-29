@@ -32,12 +32,12 @@ const strip = (s) => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
 const CORE = 'cut tr uniq paste join comm fold nl expand unexpand od seq shuf split csplit fmt pr numfmt factor tsort base64 base32 basenc coreutils';
 // round 2: explicit sets (round 1: WebAssembly wins only on big file input with few spawns; pipes/tiny input lose 14-70x)
 const CONFIGS = [
-  { id: 'UK-BB', eng: 'uk' }, { id: 'IS-1', eng: 'is' },
+  { id: 'UK-BB', eng: 'uk', nolazy: true, set: '-' }, { id: 'IS-1', eng: 'is' },
   { id: 'UK-A', eng: 'uk', pk: 'gzip grep', set: 'gzip grep' },
   { id: 'UK-B', eng: 'uk', pk: 'gzip grep coreutils', rm: CORE, set: 'gzip grep wc sort' },
   { id: 'UK-C', eng: 'uk', pk: 'gzip grep coreutils sed', rm: CORE, set: 'gzip grep wc sort sed' },
   { id: 'UK-LAZY', eng: 'uk', lazy: true, set: 'default (lazy gzip grep)' },
-  { id: 'UK-BB2', eng: 'uk' }, { id: 'IS-2', eng: 'is' },
+  { id: 'UK-BB2', eng: 'uk', nolazy: true, set: '-' }, { id: 'IS-2', eng: 'is' },
 ].filter((c) => !process.env.ONLY || process.env.ONLY.split(',').includes(c.id));
 const GROUP = { 'base: laco py': 'python compute', 'base: sha256 py': 'python compute', 'gerar log (py)': 'python compute', 'parse log (py)': 'python compute', 'regex log (py)': 'python compute',
   'base: 100x /bin/true': 'spawn', 'find -exec (spawns)': 'spawn', 'laco com pipes': 'spawn', 'find|sort|xargs cat': 'spawn',
@@ -101,11 +101,14 @@ async function runCfg(c) {
       await t.p.waitForFunction(() => (window.__uk.mounts || []).includes('/mnt/cat'), null, { timeout: 30000 });
       await t.send('apk add --native python3 2>&1 | tail -n 1; python3 -c "import os,sys; print(\'py-ok\', os.uname().machine, sys.version.split()[0])"; echo apk-done\r');
       if (!(await t.until(/py-ok aarch64[\s\S]*apk-done\s*\n/, 300000))) throw new Error('apk add --native python3');
-      if (c.pk || c.lazy) {
-        await t.send(`${c.pk ? 'apk add ' + c.pk + ' 2>&1 | tail -n 2; ' : ''}${c.rm ? 'cd /usr/local/bin && rm -f ' + c.rm + '; cd /tmp; ' : ''}for x in gzip grep wc sort sed awk uniq tr; do command -v $x; done | tr '\\n' ' '; echo; head -c 60 /usr/local/bin/grep | head -n 2; echo cat-$((1+1))\r`);
+      if (c.pk || c.lazy || c.nolazy) {
+        // /usr/local/bin can not be edited from the test shell: names kept on busybox are shadowed by links in ~/sh, first in PATH
+        const shadow = (names) => `mkdir -p ~/sh; for n in ${names}; do ln -sf /bin/busybox ~/sh/$n; done; export PATH=$HOME/sh:$PATH; `;
+        await t.send((c.pk ? `apk add ${c.pk} 2>&1 | tail -n 2; ` : '') + (c.nolazy ? shadow('gzip gunzip zcat grep egrep fgrep') : '') + (c.rm ? shadow(c.rm) : '')
+          + `cd /tmp; id -u; for x in gzip grep wc sort sed awk uniq tr; do command -v $x; done | tr '\\n' ' '; echo; /bin/busybox grep -c M15-lazy /usr/local/bin/grep; echo; echo cat-$((1+1))\r`);
         const o = await t.until(/^cat-2\s*$/m, 600000);
         if (!o) throw new Error('apk add catalog');
-        say(`[${TAG}] ${c.id} set: ${c.set}\n` + o.split('\n').slice(-8).join('\n'));
+        say(`[${TAG}] ${c.id} set: ${c.set}\n` + o.split('\n').slice(-12).join('\n'));
       }
       R.b = '/mnt/cat/b.py'; R.i = '/mnt/cat/b-instr.py'; R.io = '/mnt/cat/tools-micro.py';
     } else {

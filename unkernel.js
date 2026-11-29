@@ -154,11 +154,43 @@ export function boot({ emit }) {
   async function files(m) {
     if (m.type === 'ls') emit({ type: 'ls', ...(await ls(m.path)) });
     else if (m.type === 'get') {
+      // item M14: stdout is collected as Blob pieces (no maxBuffer, no one big Uint8Array)
       let data = null;
-      try { const r = await vm.exec('cat', ['--', m.path], { user: 'root', encoding: 'buffer', maxBuffer: 1 << 30, timeout: 600000 }); if (r.exitCode === 0) data = r.stdout; } catch (e) {}
-      emit({ type: 'file', path: m.path, data, to: m.to });
+      try {
+        const L = (x) => console.log('[m14] get ' + x);
+        L('spawn');
+        // item M14b: a folder is exported as a .tar (busybox tar in the guest), a file as it is
+        const isDir = ((await vm.exec('test', ['-d', m.path], { user: 'root', timeout: 20000 }).catch(() => ({ exitCode: 1 }))).exitCode === 0);
+        if (isDir) { const i = m.path.replace(/\/+$/, '').lastIndexOf('/'); m.name = m.path.replace(/\/+$/, '').slice(i + 1) + '.tar'; m.argv = ['tar', ['-C', m.path.slice(0, i) || '/', '-c', '--', m.path.replace(/\/+$/, '').slice(i + 1)]]; }
+        const p = await (m.argv ? vm.spawn(m.argv[0], m.argv[1], { user: 'root', pty: false }) : vm.spawn('cat', ['--', m.path], { user: 'root', pty: false }));
+        L('spawned');
+        const parts = [], rd = p.stdout.getReader(), er = p.stderr.getReader();
+        p.stdin.getWriter().close().catch(() => {}); // like exec(): the program sees EOF on stdin
+        er.read().then(function f(x) { if (!x.done) return er.read().then(f); }, () => {});
+        for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); if (parts.length >= 16) parts.splice(0, parts.length, new Blob(parts)); }
+        L('stdout done, ' + parts.length);
+        const end = await p.ended;
+        L('ended ' + JSON.stringify(end));
+        if (end.type === 'exit' && end.code === 0) data = new Blob(parts);
+      } catch (e) { console.log('[m14] get failed: ' + (e && e.message || e)); }
+      emit({ type: 'file', path: m.path, name: m.name, data, to: m.to });
     } else if (m.type === 'put') {
       const p = m.name.startsWith('/') ? m.name : home + '/' + m.name;
+      // item M14: a File goes into the guest in 1 MiB slices through a pipe (never whole in memory)
+      if (m.file) {
+        let ok = false;
+        try {
+          const pr = await vm.spawn('sh', ['-c', PATH + 'mkdir -p -- "$(dirname -- "$0")" && cat > "$0" && chown "$(stat -c %u:%g -- "$1")" -- "$0"', p, home], { user: 'root', pty: false });
+          pr.stdout.pipeTo(new WritableStream()).catch(() => {}); pr.stderr.pipeTo(new WritableStream()).catch(() => {});
+          const w = pr.stdin.getWriter();
+          for (let off = 0; off < m.file.size; off += 1 << 20) await w.write(new Uint8Array(await m.file.slice(off, off + (1 << 20)).arrayBuffer()));
+          await w.close();
+          const end = await pr.ended;
+          ok = end.type === 'exit' && end.code === 0;
+        } catch (e) {}
+        emit({ type: 'put-done', name: m.name, path: p, ok });
+        return;
+      }
       await root('mkdir -p -- "$(dirname -- "$0")" && cat > "$0" && chown "$(stat -c %u:%g -- "$1")" -- "$0"', [p, home], { input: new Uint8Array(m.data), timeout: 600000 }).catch(() => {});
     } else if (m.type === 'rm') {
       const parent = m.path.replace(/\/[^/]*$/, '') || '/';
