@@ -84,7 +84,7 @@ Autorizações em vigor (semana 3, até ter 1/12): sem teto de 30 pts; 27/11 sem
 - **M7 feito (#150, 29/11)**: comandos do Hub rodam no unkernel (`inkdos-setup` sob demanda); falta conferir no navegador/iPad.
 - **M4 feito (#146, 29/11)**: `mnt-fs.js` pronto (filesFs/handleFs/hostMount), testado no Node com o unkernel; falta ligar na página quando o M2 entrar.
 - **Rodando**: — (gerente: sessão 013qXTaN, 27/11). 93 feito (#139): spawn WASM cut 75 -> 33 ms, grep 42 -> 32; resto = Worker nascer ~8 + XHR pelo service worker ~17 (próximo: 94 menos voltas / pool de Workers)
-- **M5 feito (29/11)**: ☰ Monitor no motor unkernel (`monitor.js`).
+- **M5 feito (29/11, mínimo)**: contador de RAM/CPU no ☰ do unkernel (`monitor.js`); painel Overview completo só se sobrar crédito.
 - **Migração unkernel (M0–M6)**: M2 feito (#147): `?engine=unkernel` abre Alpine aarch64 no terminal limpo (motor padrão segue InkSoC). M3 feito (#149, Node). Próximo: ligar M3/M4 na página,, M5 monitor, M6 loja/inkvideo + virar padrão
 - **Fila por uso (dono, 26/11: "siga essa ordem"; apps mais usados no terminal Linux que ainda estão incompletos aqui)**:
   1. ~~74 vim (2)~~ feito (#113)
@@ -109,7 +109,8 @@ Autorizações em vigor (semana 3, até ter 1/12): sem teto de 30 pts; 27/11 sem
 
 ## 10. Log (1 linha por merge, mais nova em cima)
 Formato: `AAAA-MM-DD | #152 | item | resultado curto | próximo passo`
-- 2026-11-29 | #152 | M5 monitor de recursos | feito: `monitor.js` (porte do Overview do unkernel, MIT): ☰ Monitor com CPU/memória/disco/rede/processos pelo SDK + /proc via `vm.exec`, só no unkernel; teste page-unkernel confere números | M6 loja/inkvideo/virar padrão
+- 2026-11-29 | #152 | M5 monitor de recursos | feito (versão mínima, dono 29/11, 1 pt): `monitor.js`, contador em texto no ☰ (RAM do guest, CPU %, heap JS ou —), a cada 2 s só com o menu visível, só no unkernel; teste page-unkernel confere | M6 loja/inkvideo/virar padrão
+- 2026-11-29 | (fix) | teste page-unkernel | vermelho desde #150: a dica do `inkdos-setup` sai depois do prompt; teste aceita prompt não-final | M5 + M6 em paralelo
 - 2026-11-29 | #149 | M3 catálogo WASM no unkernel | feito: ponte própria (kwwasi recusa imports `inksoc` e não deixa o `/dev/inksoc`): `inkwasi` (guest, C MIT 7 KB, binfmt_misc) + `inkwasi.js` (host, wasi.js sem mudança); `inksoc-uk-setup`; `apk add --native`; Node 24: python3 PIL+subprocess, clang hello, git, make, vim -es, less, grep, sed, jq certos; python3 -c pass 85 ms | M2 liga `serveInkWasi(vm.vsock, {sid})` + monta o overlay e roda `inksoc-uk-setup`; testar no navegador
 - 2026-11-29 | #150 | M7 comandos do Hub no unkernel | feito (1 rodada): `inkdos-setup` (apk: python3, pip, Pillow, ffmpeg, imagemagick+HEIC, qpdf, 7zip + pip.conf PEP 668) instalado pelo unkernel.js; teste m7-hub.yml roda as linhas exatas da página (inkfinder sizes/dupes/zip/unzip/images/video/test, inkclean, inksec, inkmenu->merge com pypdf via pip) todas verdes; autoteste inkfinder 9/9 em 115 s, pico 31 MB | falta testar no navegador/iPad com /mnt; M3 (catálogo WASM) segue
 - 2026-11-29 | #147 | M2 página no unkernel | `index.html?engine=unkernel`: Alpine 3.24 aarch64 no kernel do unkernel (npm fixo, `vendor/unkernel/`), mesmo xterm, `?mem=384`, disco persistente IndexedDB do SDK, Wisp do Hub; sem JSPI = aviso + link; carregar -> prompt 741 ms (Chromium, 1 rep); 3 rodadas | M3 ponte WASI, M4 /mnt (paralelo), M5 monitor, M6 loja/inkvideo

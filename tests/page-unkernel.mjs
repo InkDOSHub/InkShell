@@ -47,8 +47,9 @@ try {
   const t0 = Date.now();
   await p.goto('http://localhost:8124/index.html?engine=unkernel&mem=384');
   await p.evaluate(() => { if (!w) $('start').click(); });
-  // the prompt (the console is a shell, no login): Alpine on unkernel prints "~ ⇒ "; also accept $ and #; the Hub hint (M7) is printed after it, so the prompt need not be the last text
-  const ok = await until({ test: (s) => /Welcome to Alpine Linux[\s\S]*[$#⇒]/.test(s) }, 180000);
+  // the prompt (the console is a shell, no login): Alpine on unkernel prints "~ ⇒ "; also accept $ and #.
+  // A page tip (M7 inkdos-setup) may print right after the prompt, so the prompt need not be the last text.
+  const ok = await until({ test: (s) => /Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m.test(s.replace(/\s+$/, '')) }, 180000);
   promptMs = Date.now() - t0;
   check(ok, 'Alpine boots on unkernel to a shell prompt');
   console.log('unkernel stages + user space (ms since boot()):', JSON.stringify(await p.evaluate(() => window.__uk && [window.__uk.stages, window.__uk.userspace])));
@@ -58,22 +59,14 @@ try {
   for (let i = 0; i < 150 && !got; i++) { const l = await lines(); got = l.includes('aarch64') && l.includes('ok-unkernel'); if (!got) await p.waitForTimeout(200); }
   check(got, 'uname -m = aarch64, echo ok-unkernel', (await text()).slice(-1500));
   check(await p.evaluate(() => !document.getElementById('uk-nosupport')), 'no "browser cannot run" notice');
-  // item M5: the ☰ Monitor page shows numbers (CPU, memory, disk, network, processes)
-  await p.evaluate(() => document.getElementById('mon-btn').click());
-  let mon = null;
-  for (let i = 0; i < 60 && !(mon && mon.ok); i++) {
+  // item M5: the ☰ menu entry "Monitor" shows guest RAM, CPU and heap as plain text (refreshes every 2 s while visible)
+  let mon = '';
+  for (let i = 0; i < 40 && !/RAM \d+\/\d+ MiB · CPU (\d+ %|—) · heap/.test(mon); i++) {
     await p.waitForTimeout(1000);
-    mon = await p.evaluate(() => {
-      const g = (n) => (document.querySelector(`[data-mon="${n}"]`) || {}).textContent || '';
-      const o = { cpu: g('cpu'), mem: g('mem'), disk: g('disk-root'), rx: g('rx'), procs: g('procs'), rows: document.querySelectorAll('#mon-ps tr').length, shown: !document.getElementById('mon').hidden };
-      o.ok = o.shown && /\d+ %/.test(o.cpu) && /\d.* of .*\d/.test(o.mem) && /\d.* of .*\d/.test(o.disk) && /\d/.test(o.rx) && +o.procs > 0 && o.rows > 0;
-      return o;
-    });
+    mon = await p.evaluate(() => (document.getElementById('mon-btn') || {}).textContent || '');
   }
-  console.log('monitor:', JSON.stringify(mon));
-  check(!!(mon && mon.ok), 'Monitor page (☰) shows CPU, memory, disk, network and processes', JSON.stringify(mon));
-  await p.evaluate(() => document.getElementById('mon-x').click());
-  check(await p.evaluate(() => document.getElementById('mon').hidden), 'Monitor page closes');
+  console.log('monitor:', mon);
+  check(/RAM \d+\/\d+ MiB · CPU (\d+ %|—) · heap/.test(mon), 'Monitor entry shows RAM, CPU and heap', mon);
 } catch (e) {
   check(false, 'test ran', String(e && e.stack || e));
 }
