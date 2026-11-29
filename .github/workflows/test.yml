@@ -156,7 +156,7 @@ jobs:
         run: timeout 300 node tests/page-wasi-nosw.mjs tests/hashsum.wasm
   page-unkernel:
     # item M2: index.html?engine=unkernel boots Alpine (aarch64) on unkernel in the page's xterm; Chromium >= 137 has JSPI
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # Playwright 1.55 has no browsers for ubuntu-latest (26.04)
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
