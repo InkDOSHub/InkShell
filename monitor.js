@@ -1,9 +1,9 @@
 /* Minimal resource counter (item M5): a ☰ menu entry "Monitor" whose label shows guest RAM, CPU % and the page JS heap
-   (— where the browser has no performance.memory, e.g. WebKit). Only on the unkernel engine (?engine=unkernel).
+   (— where the browser has no performance.memory, e.g. WebKit). Only when the page runs the unkernel engine (UK in app.js: default or ?engine=unkernel).
    Idea from the stats overview of unkernel (github.com/pithings/unkernel, MIT); reads the guest's /proc through vm.exec
    (window.__uk.vm, published by unkernel.js), so no hook in app.js. Refreshes every 2 s, only while the menu is visible. */
 (() => {
-  if (!/[?&]engine=unkernel(&|$)/.test(location.search)) return;
+  if (typeof UK === 'undefined' || !UK) return; // app.js picked InkSoC
   const set = document.getElementById('settings');
   if (!set || !set.parentNode) return;
   const btn = document.createElement('button');
