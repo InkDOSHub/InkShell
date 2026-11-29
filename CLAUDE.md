@@ -7,7 +7,7 @@ Terminal Alpine Linux no navegador (iPad XeOS principal, iPhone Safari). Motor =
 - Contexto: ler `docs/graph/SUMMARY.md` ANTES de abrir código. Abrir só arquivo/trecho necessário (grep + offset/limit).
 - Nunca ler inteiro: `vendor/`, `engine.wasm`, `*.tar*`, `busybox`, `alpine/`, `engine-base.txt`, `linux.patch`.
 - Testes SÓ no GitHub Actions (`test.yml`, `bench.yml`). Local: só `cargo check`/build e sintaxe (`node --check`).
-- GPL: nunca no motor/página/worker (engine.wasm, *.js servidos). Permitido só como programa separado no catálogo WASM (`apk add`), com fonte publicado (link da versão + patches) e licença em THIRD_PARTY_LICENSES (o dono autorizou 26/11: "autorizo quebrar a regra sem GPL"). Sem fork/force-push.
+- GPL: nunca no motor/página/worker (engine.wasm, *.js servidos). Permitido só como programa separado no catálogo WASM (`apk add`), com fonte publicado (link da versão + patches) e licença em THIRD_PARTY_LICENSES (o dono autorizou 26/11: "autorizo quebrar a regra sem GPL"). Motor: o dono autorizou 29/11 ("autorizo quebrar a regra sem GPL no motor") o kernel do unkernel (GPL-2.0, npm) como motor novo (migração M0–M6 no ROADMAP); fonte dele = repositório pithings/unkernel na versão usada; o código próprio do InkShell (página, ponte, catálogo) continua sem GPL. Sem fork/force-push.
 
 ## Threads
 - **Gerente** (tarefa semanal ter 17:13 SP): mantém fila + pontos em `ROADMAP.md`, revisa, faz merge (ou libera auto-merge).

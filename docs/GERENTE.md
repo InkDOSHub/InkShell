@@ -104,7 +104,7 @@ Autorizações em vigor (semana 3, até ter 1/12): sem teto de 30 pts; 27/11 sem
 
 ## 10. Log (1 linha por merge, mais nova em cima)
 Formato: `AAAA-MM-DD | #PR | item | resultado curto | próximo passo`
-- 2026-11-29 | #145 | proposta de migração p/ o unkernel | dono: interface do InkShell (limpa) + monitor de recursos do unkernel; iPadOS 27; ROADMAP M0–M6; b-compare (#144) mistura unkernel + catálogo WASM L3 37,7 s | dono: frase da GPL no motor + teste M1 no iPad
+- 2026-11-29 | #145 | proposta de migração p/ o unkernel | dono: interface do InkShell (limpa) + monitor de recursos do unkernel; iPadOS 27; ROADMAP M0–M6; b-compare (#144) mistura unkernel + catálogo WASM L3 37,7 s | dono autorizou GPL no motor (29/11) e dispensou o M1; próximo: M2 + M4 em paralelo
 - 2026-11-28 | #144 | b.py compare (InkShell vs unkernel) | workflow do dono `b-compare.yml`: mesmo b.py no motor InkShell (busybox e + catálogo WASM, python3 x86) e no unkernel (Alpine, Debian, npm fixo), tabela no resumo do job; só medição, nada do unkernel commitado | rodar com padrões 0.05,0.25,1, depois 1,2
 - 2026-11-27 | #130 | 87 openssl em WASM | `wasm-tools-38` só com openssl.wasm (OpenSSL 3.5.4, Apache-2.0, 4,2 MB); `apk add openssl` = `/usr/local/bin/openssl-wasm` atrás do wrapper `openssl` do overlay (s_client segue no helper x86 p/ wget https; `/etc/inksoc/openssl.cnf` p/ `req`); dgst/enc -pbkdf2/rand/genpkey/req -x509/x509/passwd/base64 no teste Linux leve; sem s_client/s_server | 77 clang + make
 - 2026-11-27 | #142 | regra economia | CI espera em pausas de 60s (sem gh run watch) e, se falhar, só as últimas 50 linhas; compactar (/compact) a cada 3 merges; no manual ficam os 8 merges mais novos (mais esta linha); o resto está em docs/LOG-ARQUIVO.md | —
