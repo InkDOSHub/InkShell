@@ -115,7 +115,7 @@ Autorizações em vigor (semana 3, até ter 1/12): sem teto de 30 pts; 27/11 sem
 - **Contorno para o usuário**: comando WASM sem uma função → chamar a versão x86 pelo caminho completo (`busybox find ...`, `/usr/bin/python3` após `apk add --x86 python3`).
 
 ## 10. Log (1 linha por merge, mais nova em cima)
-- 2026-11-29 | #174 (draft) | M18 WASM start cost and pipe speed on unkernel (measure) | harness + workflow written, CI round 1 pending | next: fill docs/M18-WASM-SPEED.md from the CI numbers, then merge
+- 2026-11-29 | #174 | M18 WASM start cost and pipe speed on unkernel (measure) | done partly (2 of 2 CI rounds): WASM\|WASM pipe 5.5 MB/s vs busybox 29.4 [CI-Chromium], WASM\|WASM pipes HANG in WebKit (producer in write, consumer idle in read); WASM start not measured (test module exit 126; M9: 42-75 ms) | next: M18b (1 pt, redo starts; needs a round beyond the cap), then P1 non-blocking pipe I/O (2 pts) after M17/M11d
 - 2026-11-29 | #172 | M16 SDK copies (measure) | done, squash (1 of 2 CI rounds; WebKit: ~1 B PSS per allocated byte, Wisp 3.74 B/B, 9p 3.44 nocopy [CI-WebKit]) | next: SDK zero-copy recv + no slice() (2 pts) or big .wasm out of the guest (2 pts)
 Formato: `AAAA-MM-DD | #PR | item | resultado curto | próximo passo`
 - 2026-11-29 | #169 (draft) | M11c apk from a same-origin Pages mirror (unkernel) | blocked: 1 CI round, green, no gain: PSS after `apk add python3` 874 with the mirror vs 794 without [CI-WebKit] (+80; target -150), 2x faster (2,3 vs 4,7 s); 9p reads leave garbage like Wisp; 2,5 pts burned | other subsystem next; resume only with modules kept out of the guest (inkwasi.js compiles from the page) + manager OK
