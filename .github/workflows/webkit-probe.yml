@@ -1,0 +1,23 @@
+name: WebKit probe
+# Item M8: detect JSPI / memory64 / SAB / OPFS in the CI WebKit and Chromium (seconds, detect only).
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['tests/webkit-probe.mjs', '.github/workflows/webkit-probe.yml']
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        pw: ['1.49.1', 'latest']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Install Playwright ${{ matrix.pw }}
+        run: timeout 300 sh -c 'npm i -s --no-save --no-package-lock playwright@${{ matrix.pw }} && npx playwright install --with-deps chromium webkit'
+      - name: Probe
+        env: { PW: '${{ matrix.pw }}' }
+        run: timeout 120 node tests/webkit-probe.mjs
