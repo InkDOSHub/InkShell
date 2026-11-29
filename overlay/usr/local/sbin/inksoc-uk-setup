@@ -23,3 +23,47 @@ b=/proc/sys/fs/binfmt_misc
 [ -e $b/wasi ] && echo -1 > $b/wasi
 [ -e $b/inkwasi ] || printf '%s' ':inkwasi:M::\x00asm\x01\x00\x00\x00::/usr/lib/inksoc/inkwasi:P' > $b/register
 echo "inksoc-uk-setup: WebAssembly programs run through inkwasi"
+# item M15b: WebAssembly gzip, grep and sort where they win. On this engine busybox is aarch64 code run by an emulator; on big
+# input the catalog builds are much faster ([CI-Chromium] M15: grep -c 0.12x, gzip compress 0.20x, sort -k 0.15x of the busybox
+# time) but each start costs ~40 ms more (busybox ~1.5 ms). So only these three, and a small dispatcher in /usr/local/sbin (before
+# /usr/local/bin in PATH) picks per call: busybox for unpacking (gzip -d, gunzip, zcat: no WASM|WASM pipe) and for per-file calls
+# from find -exec / xargs (spawn storms); the WebAssembly build otherwise. First use installs the three ("apk add gzip grep sort",
+# coreutils.wasm comes from the page's mirror), once; offline or on failure busybox (tried again next boot); after "apk del" it
+# stays busybox; only root installs (a user never gets a sudo prompt from grep). INKSOC_BUSYBOX=1 = always busybox. sed, wc, awk, tar, find stay busybox (M15: lose in b.py, spawns/pipes).
+mkdir -p /usr/local/sbin /var/lib/inksoc-lazy /run/inksoc-lazy
+cat > /usr/local/sbin/inksoc-fast <<'STUB'
+#!/bin/sh
+# item M15b (inksoc-uk-setup): busybox or the WebAssembly build of gzip/grep/sort, per call
+n=${0##*/}
+case $n in gunzip|zcat) p=gzip ;; egrep|fgrep) p=grep ;; *) p=$n ;; esac
+w=/usr/local/bin/$n
+use=${INKSOC_BUSYBOX:+no}
+[ -z "$use" ] && read -r c 2>/dev/null < /proc/$PPID/comm && case $c in find|xargs) use=no ;; esac
+if [ -z "$use" ] && [ $p = gzip ]; then
+  [ $n = gzip ] || use=no
+  for a; do case $a in --) break ;; --decompress|--uncompress|--test|--list) use=no ;; --*) ;; -*[dtl]*) use=no ;; esac; done
+fi
+if [ -z "$use" ] && [ ! -x $w ] && [ ! -e /var/lib/inksoc-lazy/$p ] && [ ! -e /run/inksoc-lazy/bad ]; then
+  if [ -w /var/lib/inksoc-lazy ]; then /usr/local/sbin/inksoc-fast-install
+  else sudo -n /usr/local/sbin/inksoc-fast-install 2>/dev/null || :; fi # a user: only without a password prompt
+fi
+[ -z "$use" ] && [ -x $w ] && exec $w "$@"
+for d in /usr/sbin /usr/bin /sbin /bin; do [ -x $d/$n ] && exec $d/$n "$@"; done
+exec /bin/busybox $n "$@"
+STUB
+cat > /usr/local/sbin/inksoc-fast-install <<'STUB'
+#!/bin/sh
+# item M15b (inksoc-uk-setup): one install of the WebAssembly gzip, grep and sort (root), for inksoc-fast
+L=/run/inksoc-lazy
+/bin/busybox ps | /bin/busybox grep -qE "[a]pk (add|del|upgrade|fix)" && exit 0 # apk is running: busybox this time
+if /bin/busybox mkdir $L/lock 2>/dev/null; then
+  INKSOC_RETRY_WAIT=0 /usr/local/bin/apk add gzip grep sort > $L/log 2>&1 < /dev/null || :
+  for t in gzip grep sort; do [ -x /usr/local/bin/$t ] && : > /var/lib/inksoc-lazy/$t; done
+  [ -x /usr/local/bin/grep ] || : > $L/bad
+  /bin/busybox rmdir $L/lock
+else
+  i=0; while [ -d $L/lock ] && [ $i -lt 300 ]; do /bin/busybox sleep 0.2; i=$((i+1)); done
+fi
+STUB
+chmod 755 /usr/local/sbin/inksoc-fast /usr/local/sbin/inksoc-fast-install
+for n in gzip gunzip zcat grep egrep fgrep sort; do ln -sf inksoc-fast /usr/local/sbin/$n; done
