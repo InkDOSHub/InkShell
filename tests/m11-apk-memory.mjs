@@ -61,7 +61,31 @@ function procs() {
   } catch (e) {}
   for (const k of Object.keys(o)) o[k] = Math.round(o[k]);
   if (process.env.PSLIST) say('  processes: ' + list.join(' | '));
+  o.maps = webMaps();
   return o;
+}
+// round 2: inside the biggest web content process, PSS by mapping kind (/proc/PID/smaps): the big anonymous reservations (a wasm
+// Memory: the guest's RAM, a program's Memory), anonymous executable (compiled wasm/JS code), other anonymous (JS heap, malloc), files
+function webMaps() {
+  try {
+    let best = 0, pid = 0;
+    for (const l of execSync('ps -eo pid=,rss=,args=', { encoding: 'utf8' }).split('\n')) {
+      const m = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(l);
+      if (m && !/\bnode\b/.test(m[3]) && /chrom|headless_shell|WebKit|MiniBrowser|pw_run/i.test(m[3]) && classOf(m[3]) === 'web' && +m[2] > best) { best = +m[2]; pid = +m[1]; }
+    }
+    if (!pid) return null;
+    const o = { big: [], code: 0, anon: 0, file: 0 };
+    let cur = null;
+    const flush = () => { if (!cur) return; const mb = cur.pss / 1024; if (cur.anon && cur.size >= 256 * 1048576) o.big.push(`${(cur.size / 1073741824).toFixed(1)}G:${Math.round(mb)}`); else if (cur.anon && /x/.test(cur.perm)) o.code += mb; else if (cur.anon) o.anon += mb; else o.file += mb; };
+    for (const ln of fs.readFileSync('/proc/' + pid + '/smaps', 'utf8').split('\n')) {
+      const h = /^([0-9a-f]+)-([0-9a-f]+)\s+(\S+)\s+\S+\s+\S+\s+(\d+)\s*(.*)$/.exec(ln);
+      if (h) { flush(); cur = { size: Number(BigInt('0x' + h[2]) - BigInt('0x' + h[1])), perm: h[3], anon: h[4] === '0' && !/^\//.test(h[5]), pss: 0 }; continue; }
+      const p = /^Pss:\s+(\d+)/.exec(ln); if (p && cur) cur.pss = +p[1];
+    }
+    flush();
+    o.big = o.big.filter((x) => !/:0$/.test(x)); o.code = Math.round(o.code); o.anon = Math.round(o.anon); o.file = Math.round(o.file);
+    return o;
+  } catch (e) { return { err: String(e && e.message || e) }; }
 }
 
 
@@ -129,7 +153,7 @@ async function guest(t) {
 }
 
 async function boot(browser, q) {
-  const t = await page(browser, BASE + '?engine=unkernel&mem=384' + q);
+  const t = await page(browser, BASE + '?engine=unkernel' + (/mem=/.test(q) ? '' : '&mem=384') + q);
   if (!(await t.until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 180000))) throw new Error('no prompt');
   const ready = await t.p.waitForFunction(() => window.__uk && window.__uk.wasi !== 'starting', null, { timeout: 120000 }).then(() => true, () => false);
   if (!ready || (await t.p.evaluate(() => window.__uk.wasi)) !== 'ready') throw new Error('WebAssembly catalog not ready');
@@ -153,7 +177,7 @@ async function scenario(name, q, steps) {
     await snap('idle');
     for (const [stage, cmd, ms] of steps) {
       if (typeof cmd === 'function') { const t0 = Date.now(); await cmd(t); await snap(stage, Date.now() - t0); continue; }
-      const r = await sh(t, cmd, ms || 600000);
+      const r = cmd.root ? await asRoot(t, cmd.root, ms) : await sh(t, cmd, ms || 600000);
       if (r.out == null) { say(`${name} ${stage}: timeout`); R.err = stage + ' timeout'; break; }
       say(`  ${stage} out: ${r.out.trim().split('\n').slice(-3).join(' | ').slice(0, 300)}`);
       await snap(stage, r.ms, r.rc);
@@ -164,37 +188,52 @@ async function scenario(name, q, steps) {
   return R;
 }
 
-const PK = '/tmp/pk';
+// a root command through the SDK (vm.exec, as the page's ☰ Store does): the terminal user is not root (round 1: apk fetch/add failed)
+async function asRoot(t, cmd, ms = 600000) {
+  const t0 = Date.now();
+  const r = await t.p.evaluate(async ([c, ms]) => {
+    try { const r = await window.__uk.vm.exec('sh', ['-c', 'export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin; ' + c], { user: 'root', timeout: ms });
+      return { out: String(r.stdout || '') + String(r.stderr || ''), rc: r.exitCode }; } catch (e) { return { out: 'exec error ' + (e && e.message || e), rc: -1 }; }
+  }, [cmd, ms]).catch((e) => ({ out: 'evaluate error ' + e, rc: -1 }));
+  return { ...r, ms: Date.now() - t0 };
+}
+const gc = async (t) => { // Chromium: a real GC through CDP (garbage vs kept); WebKit: only a pause
+  if (WK) { await t.p.waitForTimeout(15000); return; }
+  try { const s = await t.ctx.newCDPSession(t.p); await s.send('HeapProfiler.collectGarbage'); await t.p.waitForTimeout(3000); await s.send('HeapProfiler.collectGarbage'); } catch (e) { say('gc: ' + e); }
+  await t.p.waitForTimeout(5000);
+};
+const PK = '/tmp/pk', PYURL = 'https://github.com/InkDOSHub/InkShell/releases/download/wasm-tools-37/python3.wasm';
 const native = [
-  ['fetch: apk fetch -R python3 to /tmp (network only)', `/sbin/apk fetch -q -R -o ${PK} python3 2>&1 | tail -n 2; ls ${PK} | wc -l; du -sm ${PK}`],
-  ['install: apk add of the local files (extract + data disk, no network)', `/sbin/apk add -q --no-network ${PK}/*.apk 2>&1 | tail -n 2; rm -rf ${PK}`],
-  ['sync: guest sync + vm.sync (blocks to IndexedDB)', async (t) => { await sh(t, 'sync', 120000); await t.p.evaluate(() => window.__uk.vm.sync()).catch(() => {}); }],
-  ['python3 1st run (JIT of python)', 'python3 -c "import os,sys; print(\'py-ok\', os.uname().machine)"'],
+  ['fetch: apk fetch -R python3 to /tmp (root; network + tmp file)', { root: `apk update -q >/dev/null 2>&1; /sbin/apk fetch -q -R -o ${PK} python3 2>&1 | tail -n 2; ls ${PK} | wc -l; du -sm ${PK}` }],
+  ['install: apk add of the local files (root; extract + data disk)', { root: `/sbin/apk add -q --no-network ${PK}/*.apk 2>&1 | tail -n 2; rm -rf ${PK}` }],
+  ['python3 1st run (native aarch64, JIT)', 'python3 -c "import os,sys; print(\'py-ok\', os.uname().machine)"'],
   ['python3 -c pass x5 (warm)', 'for i in 1 2 3 4 5; do python3 -c pass; done'],
-  ['guest drop_caches', 'sync; echo 3 > /proc/sys/vm/drop_caches'],
-  ['rest 15 s', async (t) => { await t.p.waitForTimeout(15000); }],
+  ['guest drop_caches (root)', { root: 'sync; echo 3 > /proc/sys/vm/drop_caches' }],
+  ['rest + GC', gc],
 ];
 const wasm = [
+  ['wget python3.wasm to /dev/null (network only, no disk)', `wget -q -O /dev/null ${PYURL}; echo got`],
+  ['wget python3.wasm to /tmp + rm (network + guest file)', `wget -q -O /tmp/p.wasm ${PYURL}; ls -l /tmp/p.wasm | tr -s ' ' | cut -d' ' -f5; rm -f /tmp/p.wasm`],
   ['apk add python3 (WASM catalog)', 'apk add python3 2>&1 | tail -n 1'],
-  ['python3 1st run (WASM)', 'python3 -c "print(\'wpy-ok\')"'],
+  ['python3 1st run (WASM: compile 31 MB Module)', 'python3 -c "print(\'wpy-ok\')"'],
   ['python3 -c pass x5 (WASM, warm)', 'for i in 1 2 3 4 5; do python3 -c pass; done'],
-  ['rest 15 s', async (t) => { await t.p.waitForTimeout(15000); }],
+  ['rest + GC', gc],
 ];
 const runs = [];
-for (const s of (process.env.SCEN || 'native,nojit,wasm').split(',')) {
-  if (s === 'native') runs.push(await scenario('native apk (JIT on)', '', native));
-  if (s === 'nojit') runs.push(await scenario('native apk (JIT off, ?ukjit=0)', '&ukjit=0', native));
+for (const s of (process.env.SCEN || 'wasm,wasm192,native').split(',')) {
+  if (s === 'native') runs.push(await scenario('native apk (root)', '', native));
   if (s === 'wasm') runs.push(await scenario('WASM catalog apk', '', wasm));
+  if (s === 'wasm192') runs.push(await scenario('WASM catalog apk, ?mem=192', '&mem=192', wasm));
 }
 
 // ---- report ----
-const md = [`### M11 apk add memory split [${TAG} ${runs.find((r) => r.ver)?.ver || '?'}], ?mem=384, PSS MB (smaps_rollup), one job`, ''];
+const md = [`### M11 apk add memory split [${TAG} ${runs.find((r) => r.ver)?.ver || '?'}], ?mem=384 unless named, PSS MB (smaps_rollup), one job`, ''];
 for (const r of runs) {
-  md.push(`#### ${r.name}${r.err ? ' (ERROR ' + r.err + ')' : ''}`, '', '| stage | ms | PSS total | Δ | web | net | ui | JIT live/compiled/retained, MB in | data disk in JS MB (blocks, dirty) | guest MB used/cache/total | guest meminfo kB | heap MB | IDB MB |', '|---|---|---|---|---|---|---|---|---|---|---|---|---|');
+  md.push(`#### ${r.name}${r.err ? ' (ERROR ' + r.err + ')' : ''}`, '', '| stage | ms | PSS total | Δ | web | net | ui | JIT live/compiled/retained, MB in | data disk in JS MB (blocks, dirty) | guest MB used/cache/total | guest meminfo kB | heap MB | IDB MB | web process maps MB: big anon (size:PSS) / code / other anon / files |', '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|');
   let prev = null;
   for (const x of r.rows) {
     const c = x.c || {}, j = c.jit, dd = (c.disks || []).filter((d) => d.memMB != null);
-    md.push(`| ${x.stage} | ${x.ms ?? '-'} | **${x.ps.total}** | ${prev != null ? (x.ps.total - prev >= 0 ? '+' : '') + (x.ps.total - prev) : '-'} | ${x.ps.web} | ${x.ps.net} | ${x.ps.ui} | ${j ? `${j.live}/${j.compiled}/${j.retained}, ${(j.bytes / 1048576).toFixed(1)}` : '-'} | ${dd.map((d) => `${d.memMB} (${d.mem}, ${d.dirty})`).join(' + ') || '-'} | ${x.g ? x.g.free : '-'} | ${x.g ? x.g.mi.replace(/ kB/g, '') : '-'} | ${c.heap ?? '-'} | ${c.idbMB ?? '-'} |`);
+    md.push(`| ${x.stage} | ${x.ms ?? '-'} | **${x.ps.total}** | ${prev != null ? (x.ps.total - prev >= 0 ? '+' : '') + (x.ps.total - prev) : '-'} | ${x.ps.web} | ${x.ps.net} | ${x.ps.ui} | ${j ? `${j.live}/${j.compiled}/${j.retained}, ${(j.bytes / 1048576).toFixed(1)}` : '-'} | ${dd.map((d) => `${d.memMB} (${d.mem}, ${d.dirty})`).join(' + ') || '-'} | ${x.g ? x.g.free : '-'} | ${x.g ? x.g.mi.replace(/ kB/g, '') : '-'} | ${c.heap ?? '-'} | ${c.idbMB ?? '-'} | ${x.ps.maps && !x.ps.maps.err ? `${x.ps.maps.big.join(' ') || '-'} / ${x.ps.maps.code} / ${x.ps.maps.anon} / ${x.ps.maps.file}` : '-'} |`);
     prev = x.ps.total;
   }
   md.push('');
