@@ -1,0 +1,35 @@
+name: M19 non-blocking pipes
+# Item M19: WASM|WASM pipes on the unkernel page must not hang (WebKit hung in M18) and keep M18's speed (tests/m19-nonblocking-pipe.mjs).
+# ONE job: Chromium (Playwright 1.55.0, as the M6 gates) then WebKit (Playwright 1.65.1), each with its own Playwright copy.
+on:
+  push:
+    paths: ['tests/m19-nonblocking-pipe.mjs', '.github/workflows/m19-nonblocking-pipe.yml', 'tools/inkwasi/**', 'overlay.tar', 'inkwasi.js', 'inkwasi-worker.js', 'wasi-worker.js']
+  workflow_dispatch:
+jobs:
+  m19:
+    runs-on: ubuntu-24.04 # Playwright 1.55 has no browsers for ubuntu-latest (26.04)
+    timeout-minutes: 58
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: syntax
+        run: node --check tests/m19-nonblocking-pipe.mjs && node --check inkwasi-worker.js && node --check wasi-worker.js
+      - name: Playwright 1.55.0 (Chromium) and 1.65.1 (WebKit)
+        timeout-minutes: 10
+        run: |
+          for v in 1.55.0:chromium 1.65.1:webkit; do d=$RUNNER_TEMP/pw-${v%%:*}; mkdir -p $d
+            (cd $d && timeout 300 sh -c "npm i -s --no-save --no-package-lock playwright@${v%%:*} && npx playwright install --with-deps ${v#*:}"); done
+      - name: WASM|WASM pipes [CI-Chromium]
+        timeout-minutes: 20
+        continue-on-error: true
+        id: chromium
+        env: { PW: '${{ runner.temp }}/pw-1.55.0/node_modules/playwright/index.mjs' }
+        run: timeout 1150 node tests/m19-nonblocking-pipe.mjs
+      - name: WASM|WASM pipes [CI-WebKit]
+        timeout-minutes: 20
+        id: webkit
+        env: { PW: '${{ runner.temp }}/pw-1.65.1/node_modules/playwright/index.mjs', BROWSER: webkit }
+        run: timeout 1150 node tests/m19-nonblocking-pipe.mjs
+      - name: both browsers passed
+        run: test "${{ steps.chromium.outcome }}" = success
