@@ -7,7 +7,7 @@ on:
 jobs:
   m11:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 80
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -19,11 +19,11 @@ jobs:
       - name: syntax
         run: node --check tests/m11-apk-memory.mjs
       - name: apk memory split in WebKit [CI-WebKit]
-        timeout-minutes: 25
+        timeout-minutes: 36
         env: { BROWSER: webkit }
-        run: timeout 1450 node tests/m11-apk-memory.mjs
+        run: timeout 2100 node tests/m11-apk-memory.mjs
       - name: apk memory split in Chromium [CI-Chromium]
         if: always()
-        timeout-minutes: 22
+        timeout-minutes: 33
         env: { BROWSER: chromium }
-        run: timeout 1250 node tests/m11-apk-memory.mjs
+        run: timeout 1900 node tests/m11-apk-memory.mjs

@@ -7,7 +7,7 @@
    On boot: overlay.tar goes into the guest and inksoc-uk-setup installs the WebAssembly catalog (apk add) and
    inkvideo; their programs run through InkShell's bridge (inkwasi.js, item M3) in Workers whose calls go
    through the service worker (sw.js, the page is not cross-origin isolated).
-   Page parameters: ?mem=MiB (default 384), ?net=0, ?ukjit=0 (no JIT, tests), ?wisp=wss://..., ?data=0 (no persistent disk). */
+   Page parameters: ?mem=MiB (default 384), ?net=0, ?ukjit=0 (no JIT, tests), ?ukgc=0 (no GC nudge, tests), ?wisp=wss://..., ?data=0 (no persistent disk). */
 import { createKernel, checkSupport, ConsoleRouter } from './vendor/unkernel/web.mjs?v=1';
 import { serveInkWasi } from './inkwasi.js?v=1';
 import { hostMount } from './mnt-fs.js?v=1';
@@ -25,6 +25,28 @@ function dataLock() {
       return new Promise((rel) => res({ mode: 'persistent', release: rel }));
     }).catch(() => res({ mode: 'snapshot', release() {} }));
   });
+}
+
+/* item M11: the browser's garbage of the guest's traffic. Each byte the guest downloads (apk add, wget) passes the
+   page about 3 times (WebSocket message, TCP segment frame for the guest) and each WebAssembly program sent to this
+   page (inkwasi) once more; WebKit keeps that garbage for a long time (M11 [CI-WebKit]: +110 MB PSS per 31 MB
+   downloaded, still there after 15 s idle). A big ArrayBuffer made and dropped at once (no page of it is touched)
+   makes the engine count that much memory and collect soon, as the SDK does for its JIT modules. Every second, only
+   after >= 4 MB of guest traffic or a new program, and once more when it stops. ?ukgc=0 turns it off (tests). */
+function gcNudge(vm, info, wasi) {
+  const k = vm && vm.kernel;
+  if (!k || typeof k.receiveFrame !== 'function') return;
+  let rx = 0, recv = 0, tail = false;
+  const orig = k.receiveFrame;
+  k.receiveFrame = function (f) { rx += f.length; return orig.call(this, f); };
+  info.gcNudges = 0;
+  const nudge = () => { try { const b = new ArrayBuffer(64 << 20); if (b.transfer) b.transfer(0); info.gcNudges++; } catch (e) {} };
+  const id = setInterval(() => {
+    if (k.result) { clearInterval(id); return; }
+    const w = wasi(), r = w ? w.stats.received : 0;
+    if (rx >= (4 << 20) || r !== recv) { rx = 0; recv = r; tail = true; nudge(); }
+    else if (tail && rx < 65536) { tail = false; nudge(); }
+  }, 1000);
 }
 
 function noSupport(why) {
@@ -239,6 +261,7 @@ export function boot({ emit }) {
       return;
     }
     info.vm = vm; info.bootMs = performance.now() - t0;
+    if (q.get('ukgc') !== '0') gcNudge(vm, info, () => wasi);
     // item M7: the Hub terminal commands need python3, ffmpeg, ImageMagick, qpdf, 7-Zip: `inkdos-setup` installs them on demand
     fetch(new URL('inkdos-setup.sh?v=1', location.href)).then((r) => r.ok ? r.text() : Promise.reject(new Error(r.status)))
       .then((t) => vm && vm.exec('sh', ['-c', 'cat > /usr/local/bin/inkdos-setup && chmod +x /usr/local/bin/inkdos-setup'], { user: 'root', input: t }))

@@ -112,6 +112,7 @@ async function counters(p) {
         }
       }
       const ik = window.__uk.inkwasi; if (ik) o.inkwasi = { ...ik };
+      o.gcNudges = window.__uk.gcNudges;
     } catch (e) { o.err = String(e && e.message || e); }
     try { o.heap = performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : null; } catch (e) {}
     try { const s = await navigator.storage.estimate(); o.idbMB = Math.round(s.usage / 1048576); } catch (e) {}
@@ -176,7 +177,7 @@ async function scenario(name, q, steps) {
     };
     await snap('idle');
     for (const [stage, cmd, ms] of steps) {
-      if (typeof cmd === 'function') { const t0 = Date.now(); await cmd(t); await snap(stage, Date.now() - t0); continue; }
+      if (typeof cmd === 'function') { const t0 = Date.now(); await cmd(t, R); await snap(stage, Date.now() - t0); continue; }
       const r = cmd.root ? await asRoot(t, cmd.root, ms) : await sh(t, cmd, ms || 600000);
       if (r.out == null) { say(`${name} ${stage}: timeout`); R.err = stage + ' timeout'; break; }
       say(`  ${stage} out: ${r.out.trim().split('\n').slice(-3).join(' | ').slice(0, 300)}`);
@@ -219,10 +220,47 @@ const wasm = [
   ['python3 -c pass x5 (WASM, warm)', 'for i in 1 2 3 4 5; do python3 -c pass; done'],
   ['rest + GC', gc],
 ];
+// round 3, the acceptance: the M10 sequence (apk add --native python3 in the terminal, python3 warm time, b.py L1+L2 peak + hashes),
+// with the fix (GC nudge after guest traffic, unkernel.js) and without it (?ukgc=0), same job
+function parseB(s) {
+  const totals = {}, hashes = {};
+  for (const m of s.matchAll(/^(L\d) => shell [\d.]+s \| python [\d.]+s \| total ([\d.]+)s/gm)) totals[m[1]] = +m[2];
+  const i = s.lastIndexOf('etapa (segundos)');
+  if (i >= 0) for (const ln of s.slice(i).split('\n').slice(1)) {
+    const m = /^(.{22})((?:\s+(?:[\d.]+|-))+)\s+(\S+)\s*$/.exec(ln);
+    if (!m) break;
+    hashes[m[1].trim()] = m[3];
+  }
+  return { totals, hashes };
+}
+const accept = [
+  ['apk add --native python3 (M10 step)', 'apk add --native python3 2>&1 | tail -n 1; python3 -c "import os,sys; print(\'py-ok\', os.uname().machine)"'],
+  ['python3 -c pass x10 (warm time)', async (t, R) => {
+    await sh(t, 'python3 -c pass', 60000);
+    const r = await sh(t, 'i=0; while [ $i -lt 10 ]; do python3 -c pass; i=$((i+1)); done', 120000);
+    R.warm = Math.round(r.ms / 10);
+  }],
+  ['b.py L1+L2 (peak = highest sample)', async (t, R) => {
+    await t.p.evaluate(async () => {
+      const f = async (u, n) => new File([await (await fetch(u)).blob()], n);
+      addMount({ root: '/mnt/cat', dir: null, files: new Map(), list: '', ro: true, src: [{ path: 'cat/b.py', file: await f('/tests/bench/b-compare/b.py', 'b.py') }] });
+    });
+    await t.p.waitForFunction(() => (window.__uk.mounts || []).includes('/mnt/cat'), null, { timeout: 30000 }).catch(() => {});
+    let peak = null, busy = false;
+    const timer = setInterval(() => { if (busy) return; busy = true; try { const ps = procs(); if (!peak || ps.total > peak.total) peak = ps; } finally { busy = false; } }, 1000);
+    const r = await sh(t, 'cd /tmp && SCALES=0.05,0.25 BUDGET=1500 python3 /mnt/cat/b.py; cd', 12 * 60000);
+    clearInterval(timer);
+    R.peak = peak; R.b = r.out ? parseB(r.out) : null;
+    say(`[${TAG}] ${R.name} b.py: peak ${JSON.stringify(peak)} b ${JSON.stringify(R.b)}`);
+  }],
+];
 const runs = [];
-for (const s of (process.env.SCEN || 'wasm,wasm192,native').split(',')) {
+for (const s of (process.env.SCEN || 'accept,accept0,wasm,wasm0').split(',')) {
+  if (s === 'accept') runs.push(await scenario('M10 sequence, fix on', '', accept));
+  if (s === 'accept0') runs.push(await scenario('M10 sequence, fix off (?ukgc=0)', '&ukgc=0', accept));
+  if (s === 'wasm') runs.push(await scenario('WASM catalog apk, fix on', '', wasm));
+  if (s === 'wasm0') runs.push(await scenario('WASM catalog apk, fix off (?ukgc=0)', '&ukgc=0', wasm));
   if (s === 'native') runs.push(await scenario('native apk (root)', '', native));
-  if (s === 'wasm') runs.push(await scenario('WASM catalog apk', '', wasm));
   if (s === 'wasm192') runs.push(await scenario('WASM catalog apk, ?mem=192', '&mem=192', wasm));
 }
 
@@ -235,6 +273,17 @@ for (const r of runs) {
     const c = x.c || {}, j = c.jit, dd = (c.disks || []).filter((d) => d.memMB != null);
     md.push(`| ${x.stage} | ${x.ms ?? '-'} | **${x.ps.total}** | ${prev != null ? (x.ps.total - prev >= 0 ? '+' : '') + (x.ps.total - prev) : '-'} | ${x.ps.web} | ${x.ps.net} | ${x.ps.ui} | ${j ? `${j.live}/${j.compiled}/${j.retained}, ${(j.bytes / 1048576).toFixed(1)}` : '-'} | ${dd.map((d) => `${d.memMB} (${d.mem}, ${d.dirty})`).join(' + ') || '-'} | ${x.g ? x.g.free : '-'} | ${x.g ? x.g.mi.replace(/ kB/g, '') : '-'} | ${c.heap ?? '-'} | ${c.idbMB ?? '-'} | ${x.ps.maps && !x.ps.maps.err ? `${x.ps.maps.big.join(' ') || '-'} / ${x.ps.maps.code} / ${x.ps.maps.anon} / ${x.ps.maps.file}` : '-'} |`);
     prev = x.ps.total;
+  }
+  md.push('');
+}
+const acc = runs.filter((r) => r.peak || r.warm);
+if (acc.length) {
+  const h0 = acc[0].b && JSON.stringify(acc[0].b.hashes);
+  md.push(`#### Acceptance (M10 sequence) [${TAG}]`, '', '| run | PSS after apk add | warm python3 -c pass ms (x10 in the terminal) | b.py L1 / L2 s | L2 peak PSS (ui/web/net) | L2 hashes = first run | GC nudges |', '|---|---|---|---|---|---|---|');
+  for (const r of acc) {
+    const a = r.rows.find((x) => /apk add/.test(x.stage)), last = r.rows[r.rows.length - 1];
+    const h = r.b && JSON.stringify(r.b.hashes);
+    md.push(`| ${r.name} | **${a ? a.ps.total : '-'}** | ${r.warm ?? '-'} | ${r.b ? `${r.b.totals.L1 ?? '-'} / ${r.b.totals.L2 ?? '-'}` : '-'} | ${r.peak ? `**${r.peak.total}** (${r.peak.ui}/${r.peak.web}/${r.peak.net})` : '-'} | ${h && Object.keys(r.b.hashes).length ? (h === h0 ? 'same' : 'DIFFERENT') : 'no hashes'} | ${last && last.c ? last.c.gcNudges ?? '-' : '-'} |`);
   }
   md.push('');
 }
