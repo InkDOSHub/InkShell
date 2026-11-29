@@ -1,0 +1,29 @@
+name: M14 files
+# Item M14: upload, download and /mnt write on the unkernel engine, WebKit and Chromium (tests/m14-files.mjs).
+on:
+  push:
+    paths: ['tests/m14-files.mjs', '.github/workflows/m14-files.yml', 'app.js', 'unkernel.js', 'mnt-fs.js']
+  workflow_dispatch:
+jobs:
+  m14:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Playwright latest, pinned to the resolved version (WebKit + Chromium)
+        run: |
+          V=$(npm view playwright version) && echo "playwright $V"
+          timeout 500 sh -c "npm i -s --no-save --no-package-lock playwright@$V && npx playwright install --with-deps chromium webkit"
+      - name: syntax
+        run: node --check tests/m14-files.mjs
+      - name: Files in WebKit
+        timeout-minutes: 6
+        env: { BROWSER: webkit }
+        run: timeout 330 node tests/m14-files.mjs
+      - name: Files in Chromium
+        if: always()
+        timeout-minutes: 6
+        env: { BROWSER: chromium }
+        run: timeout 330 node tests/m14-files.mjs

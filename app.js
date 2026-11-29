@@ -170,7 +170,7 @@ function ukEngine() {
     terminate() { dead = true; if (eng) eng.stop(); },
   };
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
-  import('./unkernel.js?v=3').then((mod) => {
+  import('./unkernel.js?v=6').then((mod) => {
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);
     if (dead) eng.stop();
@@ -188,6 +188,7 @@ function start() {
     if (m.type === 'out') term.write(m.text);
     else if (m.type === 'file') dlGot(m);
     else if (m.type === 'ls') dlShow(m);
+    else if (m.type === 'put-done') { term.write('\r\n\x1b[2m[' + m.name + (m.ok ? ' saved as ' + m.path : ': could not be saved in Linux') + ']\x1b[0m\r\n'); window.__putDone = (window.__putDone || 0) + 1; }
     else if (m.type === 'store') stShow(m);
     else if (m.type === 'dbg') window.__dbg = m.d;
     else if (m.type === 'mfetch') mountFetch(m.paths);
@@ -254,16 +255,20 @@ window.addEventListener('inkos:file', async (e) => {
   if (!(f instanceof File)) return;
   e.preventDefault();
   if (!w) $('start').click();
+  upFile(f);
+});
+// item M14: on unkernel the File itself goes to the engine, which copies it into the guest in 1 MiB slices (no whole-file ArrayBuffer)
+async function upFile(f, dir) {
+  const to = dir && UK ? dir.replace(/\/+$/, '') + '/' + f.name : f.name;
+  if (UK && w) { w.postMessage({ type: 'put', name: to, file: f }); term.write('\r\n\x1b[2m[' + f.name + ' → ' + (dir ? to : 'your home folder') + ', in slices…]\x1b[0m\r\n'); return; }
   const data = await f.arrayBuffer();
   if (w) w.postMessage({ type: 'put', name: f.name, data }, [data]);
   term.write('\r\n\x1b[2m[' + f.name + ' → your home folder]\x1b[0m\r\n');
-});
+}
+let impDir = null; // item M14b: destination folder of ☰ Importar (null = home folder)
 $('file').onchange = async () => {
-  for (const f of $('file').files) {
-    const data = await f.arrayBuffer();
-    if (w) w.postMessage({ type: 'put', name: f.name, data }, [data]);
-    term.write('\r\n\x1b[2m[' + f.name + ' → your home folder]\x1b[0m\r\n');
-  }
+  const dir = impDir; impDir = null;
+  for (const f of [...$('file').files]) await upFile(f, dir);
   $('file').value = '';
   send('');
 };
@@ -362,13 +367,13 @@ async function dlPick(path, el) {
 function dlGot(m) {
   if (!dlRow || dlRow.path !== m.path) return;
   if (!m.data) { $('dl-acts').textContent = 'Could not read this file.'; return; }
-  const name = m.path.split('/').pop() || 'file';
-  dlReady(m.path, new File([m.data], name, { type: mimeOf(name) }));
+  const name = m.name || m.path.split('/').pop() || 'file';
+  dlReady(m.path, new File([m.data], name, { type: mimeOf(name) }), name);
 }
-function dlReady(path, f) {
+function dlReady(path, f, nm0) {
   const box = $('dl-acts');
   if (!dlRow || dlRow.path !== path) return;
-  const name = path.split('/').pop() || 'file';
+  const name = nm0 || path.split('/').pop() || 'file';
   const file = f instanceof File && f.name === name ? f : new File([f], name, { type: mimeOf(name) });
   if (dlUrl) URL.revokeObjectURL(dlUrl);
   dlUrl = URL.createObjectURL(file);
@@ -389,6 +394,23 @@ $('down').onclick = () => {
   $('dl').hidden = false;
   $('dl-list').textContent = ''; $('dl-acts').hidden = true;
   dlReq(dlPath);
+};
+// item M14b: ☰ Exportar / Importar (same Files panel + same upload code; for browsers where /mnt is read-only)
+$('exp').onclick = () => {
+  $('info').classList.remove('show');
+  const p = (prompt('Exportar: caminho do arquivo ou pasta no Linux (pasta sai como .tar)', (dlHome || '/root') + '/') || '').trim();
+  if (!p) return;
+  if (!w) $('start').click();
+  $('dl').hidden = false; $('dl-list').textContent = '';
+  dlPick(p.replace(/(.)\/+$/, '$1'), document.createElement('div'));
+};
+$('imp').onclick = () => {
+  $('info').classList.remove('show');
+  const d = prompt('Importar: pasta de destino no Linux (vazio = sua pasta home)', '');
+  if (d === null) return;
+  impDir = d.trim() || null;
+  if (!w) $('start').click();
+  $('file').click();
 };
 $('dl-x').onclick = () => { $('dl').hidden = true; fit(); term.focus(); };
 
@@ -516,7 +538,8 @@ function addMount(m) {
   mounted.set(m.root, m);
   if (!w) $('start').click();
   if (w) { w.postMessage({ type: 'mount', root: m.root, list: m.list, src: m.src }); shareFiles(m); }
-  note(m.root + ': ' + (UK ? 'mounted' : m.files.size + ' files') + (m.ro ? ', read-only (this browser does not let pages write to folders; ☰ Files brings results out)' : ', changes go back to the folder') + '.  cd ' + m.root);
+  if (m.noWrite) return;
+  note(m.root + ': ' + (UK ? 'mounted' : m.files.size + ' files') + (m.ro ? ', read-only (this browser does not let pages write to device folders;' + (UK ? ' /mnt/browser is writable, stored in this browser;' : '') + ' ☰ Files brings results out)' : ', changes go back to the folder') + '.  cd ' + m.root);
 }
 $('mount').onclick = async () => {
   if (window.showDirectoryPicker) {
@@ -527,8 +550,28 @@ $('mount').onclick = async () => {
       addMount(await mountDir(dir));
     }
     catch (er) { if (er && er.name !== 'AbortError') note('could not mount: ' + er.message); }
-  } else $('mountdir').click();
+  } else { $('mountdir').click(); if (UK) mountBrowserFolder(); }
 };
+// item M14: no showDirectoryPicker (Safari/WebKit): /mnt/browser = a writable folder in this browser (OPFS)
+async function mountBrowserFolder() {
+  if (mounted.has('/mnt/browser') || !UK) return;
+  let d = null, why = 'OPFS not available';
+  try {
+    if (navigator.storage && navigator.storage.getDirectory) {
+      d = await (await navigator.storage.getDirectory()).getDirectoryHandle('mnt-browser', { create: true });
+      // item M14b: prove the write works (WebKit can fail here with UnknownError "out of memory")
+      const fh = await d.getFileHandle('.probe', { create: true });
+      const wr = await fh.createWritable(); await wr.write('ok'); await wr.close();
+      await d.removeEntry('.probe');
+    }
+  } catch (er) { d = null; why = (er && er.name ? er.name + ': ' : '') + (er && er.message || er); }
+  window.__opfsWhy = d ? '' : why;
+  if (d) { const m = await mountDir(d); m.root = '/mnt/browser'; addMount(m); return; }
+  // no writable OPFS: /mnt/browser is an empty read-only folder; Exportar/Importar bring files in and out
+  addMount({ root: '/mnt/browser', src: [], files: new Map(), list: '', ro: true, noWrite: true });
+  console.log('[m14] OPFS write failed: ' + why);
+  note('/mnt/browser: somente leitura; use ☰ Exportar/Importar');
+}
 $('mountdir').onchange = () => { const l = [...$('mountdir').files]; $('mountdir').value = ''; if (l.length) addMount(mountFiles(l)); };
 const mntStats = { read: 0, written: 0 }; // bytes read from and written to device folders (tests check them)
 const rootOf = (p) => { for (const r of mounted.keys()) if (p.startsWith(r + '/')) return r; return null; };
