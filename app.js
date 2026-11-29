@@ -83,7 +83,8 @@ $('erase').onclick = () => {
     r.postMessage({ type: 'reset' });
   });
 };
-fetch('engine-version.txt?x=' + Date.now()).then((r) => r.text()).then((v) => { $('engine-text').textContent = 'Engine: InkSoC ' + v.trim() + ' (the Windows engine version, plus the Linux part)'; }).catch(() => {});
+if (/[?&]engine=unkernel(&|$)/.test(location.search)) fetch('vendor/unkernel/VERSION').then((r) => r.text()).then((v) => { $('engine-text').textContent = 'Engine: unkernel ' + v.trim() + ' (a real Linux kernel in WebAssembly, GPL-2.0, github.com/pithings/unkernel; Alpine aarch64). Test engine: the store, folders and WebAssembly programs are on the default engine for now.'; }).catch(() => {});
+else fetch('engine-version.txt?x=' + Date.now()).then((r) => r.text()).then((v) => { $('engine-text').textContent = 'Engine: InkSoC ' + v.trim() + ' (the Windows engine version, plus the Linux part)'; }).catch(() => {});
 $('start').onclick = () => { $('panel').hidden = true; fit(); term.reset(); start(); term.focus(); };
 // Settings page: opened from the ☰ menu; the red X goes back to the terminal (and starts Linux if it is not running)
 const openSettings = () => { $('info').classList.remove('show'); showMem(); showData(); $('start').hidden = !!w; $('panel').hidden = false; };
@@ -148,11 +149,30 @@ function wasiStart(m) {
 let ctrl = false;
 const send = (t) => { if (w) w.postMessage({ type: 'key', data: t }); };
 
+// item M2: ?engine=unkernel runs unkernel (a real Linux kernel in WebAssembly, unkernel.js) behind the same
+// messages as worker.js; the default engine stays InkSoC until the migration (M3-M6) is done
+const UK = new URLSearchParams(location.search).get('engine') === 'unkernel';
+function ukEngine() {
+  let eng = null, dead = false;
+  const q = [];
+  const fake = {
+    onmessage: null,
+    postMessage(m) { if (eng) eng.post(m); else q.push(m); },
+    terminate() { dead = true; if (eng) eng.stop(); },
+  };
+  const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
+  import('./unkernel.js?v=2').then((mod) => {
+    eng = mod.boot({ emit });
+    for (const m of q.splice(0)) eng.post(m);
+    if (dead) eng.stop();
+  }, (e) => emit({ type: 'done', error: 'unkernel did not load: ' + e.message }));
+  return fake;
+}
 function start() {
   if (starting || w) return;
   starting = true;
-  term.write('\x1b[2mStarting Alpine Linux on InkSoC…\x1b[0m\r\n');
-  w = new Worker('worker.js?v=100');
+  term.write(UK ? '\x1b[2mStarting Alpine Linux on unkernel (a Linux kernel in WebAssembly, aarch64)…\x1b[0m\r\n' : '\x1b[2mStarting Alpine Linux on InkSoC…\x1b[0m\r\n');
+  w = UK ? ukEngine() : new Worker('worker.js?v=100');
   starting = false;
   w.onmessage = (ev) => {
     const m = ev.data;

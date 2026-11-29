@@ -1,0 +1,23 @@
+name: M7 Hub commands on unkernel
+# The page apps/comandos of the Hub builds python3 -c "...exec(urlopen(...SCRIPT.py))" lines; run them in the unkernel guest (Node 24, JSPI).
+on:
+  push:
+    paths: ['inkdos-setup.sh', 'tests/m7-hub.mjs', 'tests/m7-gen.py', '.github/workflows/m7-hub.yml']
+  workflow_dispatch:
+env:
+  UK_VERSION: 0.2.0-261127-3b71fa5
+jobs:
+  m7:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: unkernel from npm (pinned version)
+        run: npm i --no-audit --no-fund --no-save --no-package-lock unkernel@$UK_VERSION
+      - name: syntax
+        run: node --check tests/m7-hub.mjs && sh -n inkdos-setup.sh && python3 -m py_compile tests/m7-gen.py
+      - name: Hub command lines in the guest
+        # run outside the checkout: the repo has an alpine/ folder
+        run: cd $RUNNER_TEMP && timeout 2100 node $GITHUB_WORKSPACE/tests/m7-hub.mjs
