@@ -1,5 +1,5 @@
 name: M18 wasm speed
-# Item M18 (measure only): WebAssembly program start cost and pipe speed on unkernel vs InkSoC (tests/m18-wasm-speed.mjs). Chromium and WebKit, one job each.
+# Item M18 (measure only): WebAssembly program start cost and pipe speed on unkernel vs InkSoC (tests/m18-wasm-speed.mjs). Chromium and WebKit, one job each; runs on push to this branch (a workflow not on main cannot be dispatched).
 on:
   push:
     paths: ['tests/m18-wasm-speed.mjs', '.github/workflows/m18-wasm-speed.yml']
