@@ -80,6 +80,7 @@ Autorizações em vigor (semana 3, até ter 1/12): sem teto de 30 pts; 27/11 sem
 
 ## 9. Estado atual (atualizar a cada merge)
 - **Semana 3** (até ter 1/12): 60, 61, 63, 64, 67, 68, 70, 72, 69, 76, 78, 79, 73, 80, 74, 81, 82, 75, 83, 84, 71, 86, 85, 77a, 88, 89, 77, 90, 93, 87 feitos; 62, 65, 66 travados.
+- **M7 feito (#150, 29/11)**: comandos do Hub rodam no unkernel (`inkdos-setup` sob demanda); falta conferir no navegador/iPad.
 - **M4 feito (#146, 29/11)**: `mnt-fs.js` pronto (filesFs/handleFs/hostMount), testado no Node com o unkernel; falta ligar na página quando o M2 entrar.
 - **Rodando**: — (gerente: sessão 013qXTaN, 27/11). 93 feito (#139): spawn WASM cut 75 -> 33 ms, grep 42 -> 32; resto = Worker nascer ~8 + XHR pelo service worker ~17 (próximo: 94 menos voltas / pool de Workers)
 - **Migração unkernel (M0–M6)**: M2 feito (#147): `?engine=unkernel` abre Alpine aarch64 no terminal limpo (motor padrão segue InkSoC). Próximo: M3 ponte WASI, M4 /mnt, M5 monitor, M6 loja/inkvideo + virar padrão
@@ -106,6 +107,7 @@ Autorizações em vigor (semana 3, até ter 1/12): sem teto de 30 pts; 27/11 sem
 
 ## 10. Log (1 linha por merge, mais nova em cima)
 Formato: `AAAA-MM-DD | #PR | item | resultado curto | próximo passo`
+- 2026-11-29 | #150 | M7 comandos do Hub no unkernel | feito (1 rodada): `inkdos-setup` (apk: python3, pip, Pillow, ffmpeg, imagemagick+HEIC, qpdf, 7zip + pip.conf PEP 668) instalado pelo unkernel.js; teste m7-hub.yml roda as linhas exatas da página (inkfinder sizes/dupes/zip/unzip/images/video/test, inkclean, inksec, inkmenu->merge com pypdf via pip) todas verdes; autoteste inkfinder 9/9 em 115 s, pico 31 MB | falta testar no navegador/iPad com /mnt; M3 (catálogo WASM) segue
 - 2026-11-29 | #147 | M2 página no unkernel | `index.html?engine=unkernel`: Alpine 3.24 aarch64 no kernel do unkernel (npm fixo, `vendor/unkernel/`), mesmo xterm, `?mem=384`, disco persistente IndexedDB do SDK, Wisp do Hub; sem JSPI = aviso + link; carregar -> prompt 741 ms (Chromium, 1 rep); 3 rodadas | M3 ponte WASI, M4 /mnt (paralelo), M5 monitor, M6 loja/inkvideo
 - 2026-11-29 | (este PR) | M7 comandos do Hub | dono: os comandos de https://hub.inkdos.workers.dev/apps/comandos/ têm que funcionar no terminal novo; scripts usam urllib (rede), input(), os.system (ffmpeg, magick, qpdf, 7z), Pillow, pypdf por pip | M7 depois do M2
 - 2026-11-29 | #146 | M4 /mnt por File.slice no unkernel | feito (1 rodada): `mnt-fs.js` filesFs (input de pasta, só leitura) + handleFs (handle, escrita só de extents sujos de 64 KB) + hostMount p/ a página; Node 24: sha256sum 64 MB certo, dd além de 4 GiB num arquivo virtual de 4,5 GiB certo (6 MB lidos), RSS +208 MB, 64 MB a 409 MB/s | ligar `hostMount` na página depois do M2; medir no iPad
