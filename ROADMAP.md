@@ -116,7 +116,7 @@ Auditoria ENOSYS (item 27, bench #49, x86 Alpine; linux-test: só 435):
 | M1 | teste de 1 dia no iPad (roteiro: boot, `b.py` L3, aba em segundo plano, reabrir) | medição | 1 | dispensado pelo dono (29/11) | — |
 | M2 | página InkShell sobre o SDK do unkernel (terminal xterm + sessões do SDK, `?mem=384`), atrás de `?engine=unkernel`; motor atual continua padrão | migração | 3,5 | aberto (após M0/M1) | Alpine abre no terminal limpo |
 | M3 | ponte WASI do InkShell (cache de Module/cwd, Workers) no lugar do `kwwasi` web (protótipo nunca rodado em navegador): catálogo `apk add` roda no kernel novo | migração | 3,5 | aberto | python3/grep/clang do catálogo no unkernel |
-| M4 | `/mnt` do iPad como Fs 9p do SDK lendo por `File.slice` (pasta 12 GB, arquivo 10 GB sem RAM; escrita por trechos) | migração | 2 | aberto | hash 1 GB no CI, aba < 1 GB no iPad |
+| M4 | `/mnt` do iPad como Fs 9p do SDK lendo por `File.slice` (pasta 12 GB, arquivo 10 GB sem RAM; escrita por trechos) | migração | 2 | feito (#146, 1 rodada: módulo `mnt-fs.js` (MIT, sem código do unkernel): `filesFs(files)` p/ input de pasta/arrastar (iPad Safari, só leitura, EROFS), `handleFs(dirHandle)` p/ showDirectoryPicker/OPFS (leitura + escrita: extents sujos de 64 KB gravados com createWritable({keepExistingData:true}) + write({position}), ou createSyncAccessHandle no worker), `hostMount(src)` p/ a página ligar depois do M2. Leitura em pedaços de 1 MB, cache LRU único ≤ 16 MB, read-ahead de 4 pedaços. Teste `tests/m4-fs.mjs` (`m4-fs.yml`, Node 24, unkernel 0.2.0-261127-3b71fa5): ls -l, sha256sum 64 MB = host, dd skip=4000/4500 num arquivo virtual de 4,5 GiB = host (só 6 MB lidos do host cada), tail -c 100, RSS do Node +208 MB (< 300), escrita no shim de handle: 1 KB de dd = 64 KB gravados. **Leitura sequencial 64 MB no guest: 409 MB/s** (dd 422 MB/s). Falta: ligar na página (após M2) e medir no iPad) | hash 1 GB no CI, aba < 1 GB no iPad |
 | M5 | monitor de recursos (porte do Overview do unkernel, MIT: CPU, memória, disco, rede, processos) no menu ☰ | migração | 2 | aberto | monitor no ☰ |
 | M6 | loja ☰, inkvideo, relay Wisp do Hub no motor novo; motor x86 vira reserva | migração | 2 | aberto | teste Linux leve atual passa no motor novo |
 | — | io_uring, bpf, setns, seccomp, perf, pidfd, memfd | 0 | — | não apareceram; ficam ENOSYS |
@@ -260,6 +260,7 @@ Fila proposta (ganho est. / pts): 89 awk WASM sem exnref ou fallback ao busybox 
 | 2026-11-27 | 3 | 92: estudo shell WASM p/ scripts (dash WASM 403 KB, laço 28x; no-go agora, go condicional após pool de Workers; docs/wasm-shell-study.md) | #138 | 1 |
 | 2026-11-27 | 3 | 93: cache de Module + cwd slot do WASM acerta (versão p/ todo arquivo; sem cópia de bytes quando a página tem o Module) | #139 | 2 |
 | 2026-11-27 | 3 | 87: openssl em WASM no catálogo (OpenSSL 3.5.4, wasm-tools-38; teste Linux leve + 10 MB sha256) | #130 | 2 |
+| 2026-11-29 | 4 | M4: /mnt do iPad como mount do unkernel por File.slice (mnt-fs.js; 64 MB a 409 MB/s no guest, 4,5 GiB virtual sem RAM, escrita só de extents sujos) | #146 | 2 |
 
 ## Fora (sem ponto até o dono mandar)
 Compat Windows InkSoC; Steam/CEF/jogos/instaladores; Wine WASM; JIT x86 antes do terminal; Blink; x86→WASM no aparelho; inkbuild/compilar git/ssh/gcc/node; apps gráficos, servidores, threads WASI; visual Hub/InkOS que não sirva o terminal.
