@@ -159,6 +159,7 @@ export function boot({ emit }) {
       try {
         const p = await vm.spawn('cat', ['--', m.path], { user: 'root', pty: false });
         const parts = [], rd = p.stdout.getReader(), er = p.stderr.getReader();
+        p.stdin.getWriter().close().catch(() => {}); // like exec(): the program sees EOF on stdin
         er.read().then(function f(x) { if (!x.done) return er.read().then(f); }, () => {});
         for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); if (parts.length >= 16) parts.splice(0, parts.length, new Blob(parts)); }
         const end = await p.ended;
