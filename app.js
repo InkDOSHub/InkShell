@@ -108,9 +108,9 @@ function slider(id, pts, val, fmt, ok, onset) {
 function showMachine() {
   $('res').hidden = !UK;
   for (const e of document.querySelectorAll('.relay')) e.hidden = !UK;
-  slider('cpu', CPU_PTS, 1, (n) => String(n), (n) => ISO || n === 1, (n) => { UKP.cpus = n; saveUKP(); });
-  $('cpu-r').disabled = true; // the kernel here still runs 1 CPU (iPad 29/11: nproc 1 with 2 asked): no slider that does nothing
-  $('cpu-n').textContent = '1 core for now (' + HW + ' on this device): more cores come with a newer unkernel.';
+  slider('cpu', CPU_PTS, ISO ? (UKP.cpus || 1) : 1, (n) => String(n), (n) => ISO || n === 1, (n) => { UKP.cpus = n; saveUKP(); });
+  $('cpu-r').disabled = !ISO || CPU_PTS.length < 2;
+  $('cpu-n').textContent = ISO ? (HW + ' on this device.') : 'One core here: more cores need a cross-origin isolated page.';
   const mx = memMax();
   slider('mem', MEM_PTS, UKP.mem || 384, mib, (n) => n <= mx, (n) => { UKP.mem = n; saveUKP(); });
   const grown = UKP.diskGrown || 0;
@@ -145,13 +145,13 @@ function tune() {
   UKP.tunedFor = lim;
   const half = Math.min(memMax(), lim * 0.5);
   UKP.mem = MEM_PTS.filter((p) => p <= half).pop() || 384; if (UKP.mem < 384) UKP.mem = 384;
-  UKP.cpus = 1;
+  UKP.cpus = ISO ? Math.min(2, HW) : 1;
   UKP.disk = Math.max(UKP.disk || 0, UKP.diskGrown || 0, 8);
   saveUKP(); showMachine();
   $('mem-text').textContent = budget().text + ' Tuned: ' + UKP.cpus + (UKP.cpus > 1 ? ' cores, ' : ' core, ') + mib(UKP.mem) + ' of memory, ' + gib(UKP.disk) + ' disk.';
   if (UK && typeof w !== 'undefined' && w) markDirty();
 }
-const ukStart = () => { if (UKP.disk) { UKP.diskGrown = Math.max(UKP.diskGrown || 0, UKP.disk); saveUKP(); } return { cpus: 1, mem: Math.min(UKP.mem || 384, memMax()), diskGiB: UKP.disk || 0, hub: UKP.hub !== false, pub: UKP.pub !== false }; };
+const ukStart = () => { if (UKP.disk) { UKP.diskGrown = Math.max(UKP.diskGrown || 0, UKP.disk); saveUKP(); } return { cpus: ISO ? (UKP.cpus || 1) : 1, mem: Math.min(UKP.mem || 384, memMax()), diskGiB: UKP.disk || 0, hub: UKP.hub !== false, pub: UKP.pub !== false }; };
 
 const fmtMb = (b) => (b / 1048576).toFixed(b < 10485760 ? 1 : 0) + ' MB';
 async function showData() {
