@@ -33,6 +33,7 @@
   .pg .marcas span:first-child::before{left:8px}
   .pg .marcas span:last-child:not(:first-child)::before{left:auto;right:8px}
   .pg .marcas span.off{opacity:.35}
+  @media (max-width:520px){ .pg #mem-m span:nth-child(even){color:transparent} .pg #mem-m span::before{background:var(--muted,#888)} }
   .pg label.chk{align-items:center}
   .pg input[type=checkbox]{accent-color:var(--accent);width:16px;height:16px;margin:0}
   .pg .medidor{height:6px;border-radius:3px;background:var(--btn);border:1px solid var(--border);overflow:hidden;margin-top:4px}
@@ -157,7 +158,7 @@
   </fieldset>
   <fieldset><legend>Memory</legend>
     <div class="nota" id="mem-text"></div>
-    <div class="linha"><button id="calib" type="button">Calibrate memory</button></div>
+    <div class="linha"><button id="calib" type="button">Calibrate and tune</button></div>
   </fieldset>
   <fieldset><legend>Network</legend>
     <label class="chk"><input type="checkbox" id="net-on"><span><strong>Internet</strong> <span class="nota">through a wisp relay</span></span></label>
@@ -235,7 +236,7 @@
 <input type="file" id="mountdir" webkitdirectory multiple hidden>
 <script src="vendor/xterm.js?v=1"></script>
 <script src="vendor/xterm-addon-web-links.js?v=1"></script>
-<script src="app.js?v=115"></script>
+<script src="app.js?v=116"></script>
 <script src="monitor.js?v=3"></script>
 </body>
 </html>
