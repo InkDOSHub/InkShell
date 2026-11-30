@@ -291,8 +291,10 @@ export function boot({ emit }) {
     const cpus = Math.max(1, Math.min(8, uk.cpus || 1));
     // test (owner 29/11): ?smp=1 runs the kernel in Web Workers, as unkernel.dev does for more than 1 CPU (needs a
     // cross-origin isolated page, as the Hub). Without it the kernel runs in the page and gets 1 CPU (iPad: nproc 1).
-    const SMP = q.get('smp') === '1' && cpus > 1 && self.crossOriginIsolated === true;
-    if (q.get('smp') === '1') dim('[ .. ] Test ?smp=1: kernel in Web Workers ' + (SMP ? 'on' : 'off (needs Cores > 1 and an isolated page)'));
+    // Cores > 1 = the kernel in Web Workers (iPad 29/11: 2 awk at once 23.5 s vs ~35 s in the page; one task alone ~20%
+    // slower, 19.6 vs ~16 s). Cores = 1 = in the page, the fastest for one task. ?smp=0 forces the page.
+    const SMP = q.get('smp') !== '0' && cpus > 1 && self.crossOriginIsolated === true;
+    if (cpus > 1) dim('[ .. ] ' + (SMP ? 'Kernel in Web Workers (' + cpus + ' CPUs)' : 'Kernel in the page: 1 CPU (more need an isolated page)'));
     dim('[ .. ] Machine: ' + cpus + (cpus > 1 ? ' CPUs, ' : ' CPU, ') + mem + ' MiB of memory');
     const relays = [uk.hub !== false && HUB_WISP, uk.pub !== false && PUBLIC_WISP].filter(Boolean);
     let net;
