@@ -308,8 +308,8 @@ export function boot({ emit }) {
       onUserOutput: (text) => out(text),
       onUserspace: (why) => { info.userspace = [why, Math.round(performance.now() - t0)]; dim('[ OK ] Started Linux (' + info.userspace[1] + ' ms)'); },
     });
-    // ?ukfail=1 (tests): a boot that fails; ?uktimeout=MS (default 30000): a boot slower than that counts as failed
-    const limit = Math.max(1000, parseInt(q.get('uktimeout'), 10) || 30000);
+    // ?ukfail=1 (tests): a boot that fails; ?uktimeout=MS (default 300000): a boot slower than that counts as failed
+    const limit = Math.max(1000, parseInt(q.get('uktimeout'), 10) || 300000);
     let timer = null;
     try {
       if (q.get('ukfail') === '1') throw new Error('boot failure forced by ?ukfail=1');

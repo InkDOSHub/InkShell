@@ -12,8 +12,10 @@ const ENGINE = new URLSearchParams(location.search).get('engine');
 const JSPI = typeof WebAssembly === 'object' && typeof WebAssembly.Suspending === 'function' && typeof WebAssembly.promising === 'function';
 // memory64: a module with one 64-bit memory (limits flag 4) validates
 const MEM64 = (() => { try { return WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 5, 3, 1, 4, 1])); } catch (e) { return false; } })();
-let UK = ENGINE === 'unkernel' || (UK_DEFAULT && ENGINE !== 'x86' && ENGINE !== 'inksoc' && JSPI && MEM64);
-const UK_AUTO = UK && ENGINE !== 'unkernel'; // chosen by the page: falls back to InkSoC by itself
+// owner 29/11: the page always starts unkernel; InkSoC (x86-64) never opens by itself any more (it took the first
+// visit when unkernel was slow). If unkernel cannot start, Settings ends with a button that starts InkSoC (?engine=x86).
+let UK = ENGINE !== 'x86' && ENGINE !== 'inksoc';
+const UK_AUTO = false;
 const term = new Terminal({
   convertEol: true, cursorBlink: true, fontSize: 14, scrollback: 5000,
   fontFamily: 'ui-monospace, Menlo, "SF Mono", Consolas, monospace',
@@ -174,6 +176,11 @@ if (UK) fetch('vendor/unkernel/VERSION').then((r) => r.text()).then((v) => { $('
 else fetch('engine-version.txt?x=' + Date.now()).then((r) => r.text()).then((v) => { $('engine-text').textContent = $('about-engine').textContent = 'Running now: InkSoC ' + v.trim() + ' (Alpine Linux 3.21 x86-64).'; }).catch(() => {});
 $('start').onclick = () => { $('panel').hidden = true; fit(); term.reset(); start(); term.focus(); };
 // Settings page: opened from the ☰ menu; the red X goes back to the terminal (and starts Linux if it is not running)
+$('inksoc-go').onclick = () => { // the reserve engine, by the user's choice
+  const u = new URL(location.href); if (UK) u.searchParams.set('engine', 'x86'); else u.searchParams.delete('engine');
+  (w ? stop(true) : Promise.resolve()).then(() => { location.href = u.href; });
+};
+$('inksoc-go').textContent = UK ? 'Start InkSoC (x86-64) instead' : 'Back to unkernel';
 const openSettings = () => { $('about').hidden = true; showMem(); showMachine(); showData(); $('start').hidden = !!w; $('apply').hidden = !(w && dirty); $('panel').hidden = false; };
 $('apply').onclick = () => { dirty = false; $('apply').hidden = true; stop(true).then(() => { $('panel').hidden = true; fit(); term.reset(); start(); term.focus(); }); };
 $('settings').onclick = openSettings;
@@ -246,7 +253,7 @@ function ukEngine() {
     terminate() { dead = true; if (eng) eng.stop(); },
   };
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
-  import('./unkernel.js?v=14').then((mod) => {
+  import('./unkernel.js?v=15').then((mod) => {
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);
     if (dead) eng.stop();
@@ -280,7 +287,13 @@ function start() {
       w = null; UKP.cpus = 1; saveUKP();
       start();
     }
-    else if (m.type === 'done' && m.boot && UK && UK_AUTO) { // unkernel could not boot here: InkSoC instead
+    else if (m.type === 'done' && m.boot && UK) { // unkernel could not start here: say so; InkSoC only by the user's choice
+      term.write('\r\n\x1b[33m[unkernel did not start: ' + (m.error || '?') + ']\x1b[0m\r\nSettings, at the bottom: start the reserve engine, InkSoC (x86-64).\r\n');
+      if (w) w.terminate();
+      w = null; window.__ukFallback = m.error || 'boot';
+      setTimeout(() => { if (!w) { openSettings(); $('inksoc-go').scrollIntoView({ block: 'center' }); } }, 1500);
+    }
+    else if (false) { // unkernel could not boot here: InkSoC instead
       term.write('\r\n\x1b[33m[unkernel did not start (' + (m.error || '?') + '): opening the x86 engine, InkSoC]\x1b[0m\r\n');
       if (w) w.terminate();
       w = null; UK = false; window.__ukFallback = m.error || 'boot';

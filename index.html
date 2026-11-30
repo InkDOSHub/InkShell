@@ -167,7 +167,6 @@
 <div class="rolar"><div class="card">
   <fieldset><legend>Distro</legend>
     <label><input type="radio" name="sys" value="unkernel"><span><strong>Alpine Linux</strong> <span class="nota">aarch64 · unkernel, a real Linux kernel in WebAssembly</span></span></label>
-    <label><input type="radio" name="sys" value="x86"><span><strong>Alpine Linux 3.21</strong> <span class="nota">x86-64 · InkSoC, the reserve engine</span></span></label>
     <div class="nota" id="engine-text">Engine: InkSoC</div>
   </fieldset>
   <fieldset id="res"><legend>Machine</legend>
@@ -195,6 +194,10 @@
   <fieldset><legend>Your Linux</legend>
     <div class="nota" id="data-text"></div>
     <div class="linha"><button id="erase" class="perigo" type="button">Erase and start from zero</button></div>
+  </fieldset>
+  <fieldset><legend>Reserve engine</legend>
+    <div class="nota">InkSoC runs Alpine Linux 3.21 for x86-64 with our own engine. Use it only if unkernel does not start in this browser; it never opens by itself.</div>
+    <div class="linha"><button id="inksoc-go" type="button">Start InkSoC (x86-64) instead</button></div>
   </fieldset>
   <button id="apply" type="button" hidden>Restart with these settings</button>
   <button id="start" type="button" hidden>Start</button>
@@ -258,7 +261,7 @@
 <input type="file" id="mountdir" webkitdirectory multiple hidden>
 <script src="vendor/xterm.js?v=1"></script>
 <script src="vendor/xterm-addon-web-links.js?v=1"></script>
-<script src="app.js?v=119"></script>
+<script src="app.js?v=120"></script>
 <script src="monitor.js?v=5"></script>
 </body>
 </html>
