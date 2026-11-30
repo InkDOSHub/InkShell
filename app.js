@@ -73,7 +73,7 @@ $('calib').onclick = async () => {
     if (d.done) s.minLimit = Math.min(s.minLimit || Infinity, d.mb);
     limits.set(s);
     $('mem-text').textContent = d.done ? '' : 'Calibrating… ' + d.mb + ' MB';
-    if (d.done) { c.terminate(); $('calib').disabled = false; showMem(); }
+    if (d.done) { c.terminate(); $('calib').disabled = false; showMem(); tune(); }
   };
   c.postMessage({ type: 'calibrate' });
 };
@@ -137,6 +137,20 @@ for (const [id, k] of [['net-hub', 'hub'], ['net-pub', 'pub']]) $(id).onchange =
   if (!UKP.hub && !UKP.pub) { UKP[k === 'hub' ? 'pub' : 'hub'] = true; showMachine(); } // at least one relay
   saveUKP(); markDirty();
 };
+// Calibrate and tune (owner 29/11): after a calibration the machine sliders take the best values for this device:
+// memory = half of the measured limit (the highest point not above it, at least 384 MB), cores = 2 where the page
+// is cross-origin isolated (as unkernel.dev on iPhone; 1 elsewhere), disk = at least 8 GB (sparse, only what is written).
+function tune() {
+  const s = limits.get(); const lim = s.minLimit || (s.calib && s.calib.mb) || 0;
+  if (!lim) return;
+  const half = Math.min(memMax(), lim * 0.5);
+  UKP.mem = MEM_PTS.filter((p) => p <= half).pop() || 384; if (UKP.mem < 384) UKP.mem = 384;
+  UKP.cpus = ISO ? Math.min(2, HW) : 1;
+  UKP.disk = Math.max(UKP.disk || 0, UKP.diskGrown || 0, 8);
+  saveUKP(); showMachine();
+  $('mem-text').textContent = budget().text + ' Tuned: ' + UKP.cpus + (UKP.cpus > 1 ? ' cores, ' : ' core, ') + mib(UKP.mem) + ' of memory, ' + gib(UKP.disk) + ' disk.';
+  if (UK) markDirty();
+}
 const ukStart = () => { if (UKP.disk) { UKP.diskGrown = Math.max(UKP.diskGrown || 0, UKP.disk); saveUKP(); } return { cpus: ISO ? (UKP.cpus || 1) : 1, mem: Math.min(UKP.mem || 384, memMax()), diskGiB: UKP.disk || 0, hub: UKP.hub !== false, pub: UKP.pub !== false }; };
 
 const fmtMb = (b) => (b / 1048576).toFixed(b < 10485760 ? 1 : 0) + ' MB';
@@ -260,6 +274,12 @@ function start() {
     else if (m.type === 'info') { pref.set('alpine-user', m.user || ''); }
     else if (m.type === 'wasi-start') wasiStart(m);
     else if (m.type === 'wasi-end') { const pp = WPROF && wprofPage.get(m.pid); if (pp) { pp.push(['wend-msg', wnow()]); (window.__wprofEng ||= {})[m.pid] = m.prof; } wasiEnd(m.pid); if (pp) { pp.push(['terminated', wnow()]); wprofPage.delete(m.pid); } }
+    else if (m.type === 'done' && m.boot && UK && (UKP.cpus || 1) > 1) { // more than 1 core did not boot here: 1 core, still unkernel
+      term.write('\r\n\x1b[33m[unkernel did not start with ' + UKP.cpus + ' cores (' + (m.error || '?') + '): trying 1 core]\x1b[0m\r\n');
+      if (w) w.terminate();
+      w = null; UKP.cpus = 1; saveUKP();
+      start();
+    }
     else if (m.type === 'done' && m.boot && UK && UK_AUTO) { // unkernel could not boot here: InkSoC instead
       term.write('\r\n\x1b[33m[unkernel did not start (' + (m.error || '?') + '): opening the x86 engine, InkSoC]\x1b[0m\r\n');
       if (w) w.terminate();
