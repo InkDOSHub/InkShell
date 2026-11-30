@@ -1,19 +1,15 @@
 /* Resource monitors (items M5 + UI2), in the style of unkernel.dev's top bar (github.com/pithings/unkernel, MIT; idea only):
    a strip above the terminal with CPU, memory, disk and network, each an icon + a small level bar; a tap opens a floating
    card with a 2-minute graph and details; the last button opens a menu (status, Settings, About, save, restart).
-   Also the ☰ menu entry "Monitor" (RAM · CPU · heap) and the "In use now" bars of Settings.
    Only on the unkernel engine. One vm.exec of the guest's /proc every 2 s, only while the page is visible. */
 (() => {
   if (typeof UK === 'undefined' || !UK) return; // app.js picked InkSoC
   const $id = (i) => document.getElementById(i);
-  const set = $id('settings');
-  if (!set || !set.parentNode) return;
-  const btn = document.createElement('button');
-  btn.className = 'ink-btn'; btn.id = 'mon-btn'; btn.type = 'button'; btn.textContent = 'Monitor: …';
-  btn.title = 'Guest RAM · CPU · page JS heap';
-  set.parentNode.insertBefore(btn, set);
-  const mib = (n) => Math.round(n / 1048576);
-  const fmtB = (n) => (n >= 1073741824 ? (n / 1073741824).toFixed(1) + ' GB' : n >= 1048576 ? (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + ' MB' : Math.round(n / 1024) + ' KB');
+  // UI3 (owner 29/11): on unkernel the page's own ☰ menu goes away; its entries live in the machine menu of the bar.
+  // The header buttons stay in the page (hidden), so their handlers keep working; the Hub bar (deferred) then has no ☰.
+  const keep = document.createElement('div'); keep.hidden = true; keep.id = 'ink-hidden'; document.body.appendChild(keep);
+  for (const b of document.querySelectorAll('.ink-bar .ink-btn')) keep.appendChild(b);
+    const fmtB = (n) => (n >= 1073741824 ? (n / 1073741824).toFixed(1) + ' GB' : n >= 1048576 ? (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + ' MB' : Math.round(n / 1024) + ' KB');
   const rate = (n) => fmtB(n) + '/s';
   const up = (s) => (s < 60 ? Math.round(s) + ' s' : s < 3600 ? Math.round(s / 60) + ' min' : (s / 3600).toFixed(1) + ' h');
 
@@ -98,15 +94,6 @@
     const netMax = Math.max(1, ...hist.net), dMax = Math.max(1, ...hist.disk);
     lvl('ukb-cpu', (S.cpuP || 0) / 100); lvl('ukb-mem', memF); lvl('ukb-disk', dF); lvl('ukb-net', (S.rxS + S.txS) / netMax);
     const st = $id('ukb-st'); if (st) st.textContent = 'Running · up ' + up(S.upS);
-    const ram = S.mi.MemTotal ? mib(S.used) + '/' + mib(S.mi.MemTotal) + ' MiB' : '—';
-    const cpu = S.cpuP === null ? '—' : S.cpuP + ' %';
-    const pm = performance.memory;
-    btn.textContent = 'RAM ' + ram + ' · CPU ' + cpu + ' · heap ' + (pm ? mib(pm.usedJSHeapSize) + ' MiB' : '—');
-    const ub = (id, f, text) => { const b = $id(id); if (b) { b.style.width = Math.max(0, Math.min(100, f * 100)) + '%'; $id(id + '-v').textContent = text; } };
-    if ($id('use') && $id('use').offsetParent) {
-      ub('use-ram', memF, ram); ub('use-cpu', (S.cpuP || 0) / 100, cpu);
-      ub('use-heap', pm ? pm.usedJSHeapSize / pm.jsHeapSizeLimit : 0, pm ? mib(pm.usedJSHeapSize) + ' MiB' : '—');
-    }
     if (open) draw(dMax, netMax);
   }
   function graph(h, max) {
@@ -140,14 +127,14 @@
         kv([['Download', rate(S.rxS)], ['Upload', rate(S.txS)], ['Received', fmtB(S.rx)], ['Sent', fmtB(S.tx)]]);
     } else if (open === 'menu') {
       pop.innerHTML = `<div class="hd"><i class="dot"></i><b>${S ? 'Running' : 'Starting'}</b>${S ? `<span class="nota">up ${up(S.upS)}</span>` : ''}</div>` +
-        '<div class="mn"><button type="button" data-a="settings">Settings…</button><button type="button" data-a="about">About…</button>' +
-        '<button type="button" data-a="save">Save files now</button><button type="button" data-a="restart">Restart Linux</button></div>';
-      pop.querySelector('.mn').onclick = (ev) => {
+        '<div class="mn"><button type="button" data-a="down">Files</button><button type="button" data-a="store">WASM programs</button>' +
+        '<button type="button" data-a="mount">Mount a folder of this device</button></div>' +
+        '<div class="mn"><button type="button" data-a="settings">Settings…</button><button type="button" data-a="i">About…</button></div>' +
+        '<div class="mn"><button type="button" data-a="restart">Restart Linux</button></div>';
+      pop.onclick = (ev) => {
         const a = ev.target.closest('button') && ev.target.closest('button').dataset.a; if (!a) return;
         close();
-        if (a === 'settings') $id('settings').click();
-        else if (a === 'about') $id('i').click();
-        else if (a === 'save') $id('save').click();
+        if (a !== 'restart') { const t = $id(a); if (t) t.click(); }
         else if (a === 'restart' && typeof stop === 'function') stop(true).then(() => { prev = null; S = null; for (const k in hist) hist[k].length = 0; term.reset(); start(); });
       };
     }

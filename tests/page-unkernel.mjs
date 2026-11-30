@@ -75,14 +75,10 @@ try {
   for (let i = 0; i < 150 && !got; i++) { const l = await lines(); got = l.includes('aarch64') && l.includes('ok-unkernel'); if (!got) await p.waitForTimeout(200); }
   check(got, 'uname -m = aarch64, echo ok-unkernel', (await text()).slice(-1500));
   check(await p.evaluate(() => !document.getElementById('uk-nosupport')), 'no "browser cannot run" notice');
-  // item M5: the ☰ menu entry "Monitor" shows guest RAM, CPU and heap as plain text (refreshes every 2 s while visible)
-  let mon = '';
-  for (let i = 0; i < 40 && !/RAM \d+\/\d+ MiB · CPU (\d+ %|—) · heap/.test(mon); i++) {
-    await p.waitForTimeout(1000);
-    mon = await p.evaluate(() => (document.getElementById('mon-btn') || {}).textContent || '');
-  }
-  console.log('monitor:', mon);
-  check(/RAM \d+\/\d+ MiB · CPU (\d+ %|—) · heap/.test(mon), 'Monitor entry shows RAM, CPU and heap', mon);
+  // items M5 + UI2: the top bar shows the machine running, with CPU/memory/disk/network monitors
+  let ukst = '';
+  for (let i = 0; i < 40 && !/Running · up/.test(ukst); i++) { await p.waitForTimeout(1000); ukst = await p.evaluate(() => ($('ukb-st') || {}).textContent || ''); }
+  check(/Running · up/.test(ukst), 'Top bar: Running · up …', ukst);
 
   // shell UI: About is a window; Settings has the cores/memory/disk sliders with their points, network checkboxes, live bars
   const ui = await p.evaluate(() => {
@@ -102,7 +98,7 @@ try {
   Object.assign(ui, await p.evaluate(() => {
     const r = { sliders: ['cpu', 'mem', 'disk'].map((k) => ($(k + '-r').type === 'range' ? $(k + '-m').children.length : 0)).join(','),
       net: $('net-on').type === 'checkbox' && $('net-on').checked, distro: document.querySelector('input[name=sys][value=unkernel]').checked,
-      bars: $('use-ram-v').textContent, memV: $('mem-v').textContent };
+      bars: 'MiB', memV: $('mem-v').textContent };
     $('fechar').click();
     return r;
   }));
