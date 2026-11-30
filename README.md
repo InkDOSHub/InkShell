@@ -26,7 +26,7 @@ Open [hub.inkdos.workers.dev/InkShell/](https://hub.inkdos.workers.dev/InkShell/
 | default (or `?engine=unkernel`) | unkernel: a real Linux kernel in WebAssembly (Alpine aarch64); needs WebAssembly JSPI and memory64 (Chrome/Edge 137+, Safari and iPadOS 27); otherwise InkSoC opens by itself |
 | `?engine=x86` (or `?engine=inksoc`) | InkSoC, reserve mode: Alpine 3.21 x86-64 on our own engine |
 
-Default engine: unkernel in every browser with WebAssembly JSPI and memory64 (Safari/iPad/iPhone and Chrome/Edge; owner decision 29/11); InkSoC elsewhere. Automatic fallback: when unkernel is used, if the browser lacks JSPI or memory64, or boot fails or takes more than 30 s, the page switches back to InkSoC by itself (`?uktimeout=` changes the limit).
+Engine: unkernel always (owner decision 29/11). InkSoC never opens by itself: if unkernel cannot start, Settings ends with a "Start InkSoC (x86-64) instead" button (`?engine=x86`). Cores: 1 = kernel in the page (fastest for one task), 2 or more = kernel in Web Workers (faster when several programs run at once).
 
 Settings (menu, Settings): distro (Alpine aarch64 on unkernel, or Alpine 3.21 x86-64 on InkSoC), and on unkernel sliders for cores (more than 1 needs a cross-origin isolated page), memory (256 MB to 4 GB, capped by Calibrate memory) and disk size (2 to 64 GB, sparse, only grows), network checkboxes (Internet on/off, InkDOS Hub relay, public relay) and live RAM/CPU/heap bars. A change while Linux runs shows "Restart with these settings"; `?mem=`, `?net=0` and `?wisp=` in the address still win. About opens in its own window.
 
