@@ -14,6 +14,8 @@ if [ -n "$D" ]; then
   cp "$D/etc/profile.d/inksoc.sh" /etc/profile.d/inksoc.sh
   for f in apk pip pip3 openssl inkvideo bench; do cp "$D/usr/local/bin/$f" /usr/local/bin/; done
   cp "$D/usr/local/libexec/clang-driver" "$D/usr/local/libexec/inksoc-tls" "$D/usr/local/libexec/inkvideo-webcodecs" /usr/local/libexec/
+  cp "$D/usr/local/libexec/inksoc-net" /usr/local/libexec/; cp "$D/usr/local/sbin/inksoc-net" /usr/local/sbin/
+  chmod 755 /usr/local/libexec/inksoc-net /usr/local/sbin/inksoc-net
   cp "$D/usr/local/sbin/inksoc-uk-setup" /usr/local/sbin/
   cp "$D/usr/lib/inksoc/inkwasi" /usr/lib/inksoc/inkwasi
   chmod 755 /usr/local/bin/bench /usr/local/bin/apk /usr/local/bin/pip /usr/local/bin/pip3 /usr/local/bin/openssl /usr/local/bin/inkvideo /usr/local/libexec/inkvideo-webcodecs /usr/local/libexec/clang-driver /usr/local/libexec/inksoc-tls /usr/local/sbin/inksoc-uk-setup /usr/lib/inksoc/inkwasi
@@ -79,3 +81,8 @@ fi
 exec /bin/busybox awk "$@"
 STUB
 chmod 755 /usr/local/sbin/awk
+# network helper of WebAssembly programs (python3 urllib: /etc/inksoc/python/inksoc_net.py -> 127.0.0.1:9417),
+# as on InkSoC (/etc/inksoc/start); on unkernel it was missing, so WASM python3 had no network (iPhone 30/11)
+if [ -x /usr/local/sbin/inksoc-net ] && ! pgrep -f "/usr/local/sbin/inksoc-net" > /dev/null 2>&1; then
+  setsid /usr/local/sbin/inksoc-net < /dev/null > /dev/null 2>&1 &
+fi
