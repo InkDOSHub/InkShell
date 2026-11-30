@@ -1,5 +1,6 @@
 // Item M6, the owner's gates before unkernel may be the page's default engine (CI only, ONE job, same runner, in sequence):
-//  0. fallback: ?ukfail=1 (a forced unkernel boot failure) opens InkSoC by itself; ?engine=inksoc opens InkSoC
+//  0. fallback (owner 29/11: InkSoC never opens by itself): ?ukfail=1 says so and opens Settings at the 'Start InkSoC' button,
+//     the button opens InkSoC; ?engine=inksoc opens InkSoC
 //  1. boot: page load -> shell prompt on unkernel <= 3 s
 //  2. b.py L1 + L2 (SCALES=0.05,0.25) on unkernel vs InkSoC: the same output hashes, total time unkernel <= InkSoC
 //  3. browser memory: peak RSS (sum of the Chromium processes, sampled from /proc by ps) during the b.py run <= 700 MB
@@ -84,10 +85,15 @@ try {
   // ---- 0. fallback ----
   {
     const t = await page(BASE + '?ukfail=1');
-    const s = await t.until(/New UNIX username/, 120000);
-    const st = await t.p.evaluate(() => ({ UK, UK_DEFAULT, fb: window.__ukFallback || '' }));
-    res.fallback = !!s && !st.UK && (!st.UK_DEFAULT || /ukfail/.test(st.fb));
-    say((res.fallback ? 'PASS' : 'FAIL') + ' ?ukfail=1 -> InkSoC opens by itself ' + JSON.stringify(st));
+    const s = await t.until(/did not start[\s\S]*Start|reserve engine, InkSoC/, 120000);
+    await t.p.waitForTimeout(2500); // Settings opens 1.5 s after the failure
+    const st = await t.p.evaluate(() => ({ UK, fb: window.__ukFallback || '', settings: !$('panel').hidden, btn: ($('inksoc-go') || {}).textContent || '' }));
+    // the button: InkSoC starts only by the user's choice
+    await Promise.all([t.p.waitForNavigation({ timeout: 60000 }).catch(() => {}), t.p.evaluate(() => $('inksoc-go').click())]);
+    const s3 = await t.until(/New UNIX username/, 120000);
+    const after = await t.p.evaluate(() => ({ UK, url: location.search }));
+    res.fallback = !!s && /ukfail/.test(st.fb) && st.settings && /InkSoC/.test(st.btn) && !!s3 && !after.UK;
+    say((res.fallback ? 'PASS' : 'FAIL') + ' ?ukfail=1 -> message + Settings button -> InkSoC ' + JSON.stringify({ st, after }));
     await t.ctx.close();
     const t2 = await page(BASE + '?engine=inksoc');
     const s2 = await t2.until(/New UNIX username/, 120000);
@@ -162,7 +168,7 @@ const ukT = sum(res.uk), xT = sum(res.x);
 const names = res.uk && res.x ? Object.keys(res.x.hashes) : [];
 const diff = names.filter((n) => res.uk.hashes[n] !== res.x.hashes[n]);
 const G = [
-  ['fallback: ?ukfail=1 and ?engine=inksoc open InkSoC', !!(res.fallback && res.alias), res.fallback && res.alias ? 'yes' : 'no'],
+  ['fallback: ?ukfail=1 offers the InkSoC button (it opens InkSoC); ?engine=inksoc opens InkSoC', !!(res.fallback && res.alias), res.fallback && res.alias ? 'yes' : 'no'],
   ['boot unkernel: page load -> prompt <= 3000 ms', res.ukBoot > 0 && res.ukBoot <= 3000, res.ukBoot + ' ms (InkSoC: user prompt ' + (res.xBoot ?? '-') + ' ms)'],
   ['b.py L1+L2 output hashes equal', names.length > 0 && !diff.length && !!(res.uk && res.uk.totals.L2 && res.x.totals.L2), names.length ? (diff.length ? 'differ: ' + diff.map((n) => `${n} ${res.uk.hashes[n]}/${res.x.hashes[n]}`).join('; ') : names.length + ' steps equal') : 'no hashes'],
   ['b.py L1+L2 total time unkernel <= InkSoC', ukT <= xT, `unkernel ${ukT.toFixed(1)} s (L1 ${res.uk?.totals.L1} + L2 ${res.uk?.totals.L2}), InkSoC ${xT.toFixed(1)} s (L1 ${res.x?.totals.L1} + L2 ${res.x?.totals.L2})`],
