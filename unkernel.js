@@ -289,6 +289,10 @@ export function boot({ emit }) {
     const uk = m.uk || {};
     const mem = Math.max(128, Math.min(4096, parseInt(q.get('mem'), 10) || uk.mem || 384));
     const cpus = Math.max(1, Math.min(8, uk.cpus || 1));
+    // test (owner 29/11): ?smp=1 runs the kernel in Web Workers, as unkernel.dev does for more than 1 CPU (needs a
+    // cross-origin isolated page, as the Hub). Without it the kernel runs in the page and gets 1 CPU (iPad: nproc 1).
+    const SMP = q.get('smp') === '1' && cpus > 1 && self.crossOriginIsolated === true;
+    if (q.get('smp') === '1') dim('[ .. ] Test ?smp=1: kernel in Web Workers ' + (SMP ? 'on' : 'off (needs Cores > 1 and an isolated page)'));
     dim('[ .. ] Machine: ' + cpus + (cpus > 1 ? ' CPUs, ' : ' CPU, ') + mem + ' MiB of memory');
     const relays = [uk.hub !== false && HUB_WISP, uk.pub !== false && PUBLIC_WISP].filter(Boolean);
     let net;
@@ -314,7 +318,7 @@ export function boot({ emit }) {
     try {
       if (q.get('ukfail') === '1') throw new Error('boot failure forced by ?ukfail=1');
       vm = await Promise.race([createKernel({
-        distro: DISTRO, memoryMiB: mem, net, disks, worker: false, ...(cpus > 1 ? { cpus } : {}),
+        distro: DISTRO, memoryMiB: mem, net, disks, worker: SMP, ...(cpus > 1 ? { cpus } : {}),
         consoleSize: size,
         onOutput: (b) => router.write(b),
         onProgress: (p) => { bootLine(p, last); if (p.stage !== last) { last = p.stage; info.stages.push([p.stage, Math.round(performance.now() - t0)]); } },
