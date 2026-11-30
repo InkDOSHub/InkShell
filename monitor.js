@@ -1,45 +1,157 @@
-/* Minimal resource counter (item M5): a ☰ menu entry "Monitor" whose label shows guest RAM, CPU % and the page JS heap
-   (— where the browser has no performance.memory, e.g. WebKit). Only when the page runs the unkernel engine (UK in app.js: default or ?engine=unkernel).
-   Idea from the stats overview of unkernel (github.com/pithings/unkernel, MIT); reads the guest's /proc through vm.exec
-   (window.__uk.vm, published by unkernel.js), so no hook in app.js. Refreshes every 2 s, only while the menu or Settings ("In use now" bars) is visible. */
+/* Resource monitors (items M5 + UI2), in the style of unkernel.dev's top bar (github.com/pithings/unkernel, MIT; idea only):
+   a strip above the terminal with CPU, memory, disk and network, each an icon + a small level bar; a tap opens a floating
+   card with a 2-minute graph and details; the last button opens a menu (status, Settings, About, save, restart).
+   Also the ☰ menu entry "Monitor" (RAM · CPU · heap) and the "In use now" bars of Settings.
+   Only on the unkernel engine. One vm.exec of the guest's /proc every 2 s, only while the page is visible. */
 (() => {
   if (typeof UK === 'undefined' || !UK) return; // app.js picked InkSoC
-  const set = document.getElementById('settings');
+  const $id = (i) => document.getElementById(i);
+  const set = $id('settings');
   if (!set || !set.parentNode) return;
   const btn = document.createElement('button');
   btn.className = 'ink-btn'; btn.id = 'mon-btn'; btn.type = 'button'; btn.textContent = 'Monitor: …';
   btn.title = 'Guest RAM · CPU · page JS heap';
   set.parentNode.insertBefore(btn, set);
   const mib = (n) => Math.round(n / 1048576);
-  let prev = null, busy = false;
+  const fmtB = (n) => (n >= 1073741824 ? (n / 1073741824).toFixed(1) + ' GB' : n >= 1048576 ? (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + ' MB' : Math.round(n / 1024) + ' KB');
+  const rate = (n) => fmtB(n) + '/s';
+  const up = (s) => (s < 60 ? Math.round(s) + ' s' : s < 3600 ? Math.round(s / 60) + ' min' : (s / 3600).toFixed(1) + ' h');
+
+  // ---- the bar ----
+  const IC = {
+    cpu: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="5" y="5" width="10" height="10" rx="1.5"/><rect x="8" y="8" width="4" height="4"/><path d="M8 2v3M12 2v3M8 15v3M12 15v3M2 8h3M2 12h3M15 8h3M15 12h3"/></svg>',
+    mem: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2" y="6" width="16" height="8" rx="1.5"/><path d="M6 9v2M9 9v2M12 9v2M15 9v2M5 14v2M15 14v2"/></svg>',
+    disk: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><ellipse cx="10" cy="5" rx="6" ry="2.5"/><path d="M4 5v10c0 1.4 2.7 2.5 6 2.5s6-1.1 6-2.5V5M4 10c0 1.4 2.7 2.5 6 2.5s6-1.1 6-2.5"/></svg>',
+    net: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="10" cy="10" r="7.5"/><path d="M2.5 10h15M10 2.5c2.2 2.2 3.2 4.7 3.2 7.5S12.2 15.3 10 17.5M10 2.5C7.8 4.7 6.8 7.2 6.8 10s1 5.3 3.2 7.5"/></svg>',
+    menu: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="14" height="5" rx="2.5"/><rect x="3" y="11" width="14" height="5" rx="2.5"/><circle cx="7" cy="6.5" r="1" fill="currentColor"/><circle cx="13" cy="13.5" r="1" fill="currentColor"/></svg>',
+  };
+  const bar = $id('ukbar');
+  const NAMES = { cpu: 'CPU', mem: 'Memory', disk: 'Disk', net: 'Network' };
+  if (bar) {
+    bar.hidden = false;
+    bar.innerHTML = '<span class="st"><i class="dot"></i><span id="ukb-st">Starting…</span></span>' +
+      ['cpu', 'mem', 'disk', 'net'].map((k) => `<button type="button" class="ind" data-k="${k}" title="${NAMES[k]}" aria-label="${NAMES[k]}">${IC[k]}<span class="mb"><i id="ukb-${k}"></i></span></button>`).join('') +
+      `<button type="button" class="ind" data-k="menu" title="Machine" aria-label="Machine">${IC.menu}</button>`;
+    if (typeof fit === 'function') setTimeout(fit, 0); // the terminal is a bit shorter now
+  }
+  const pop = document.createElement('div'); pop.id = 'ukpop'; pop.hidden = true; document.body.appendChild(pop);
+  let open = null;
+  const close = () => { pop.hidden = true; open = null; for (const b of bar ? bar.querySelectorAll('.ind') : []) b.classList.remove('on'); };
+  if (bar) bar.addEventListener('click', (ev) => {
+    const b = ev.target.closest('.ind'); if (!b) return;
+    const k = b.dataset.k;
+    if (open === k) { close(); return; }
+    close(); open = k; b.classList.add('on');
+    const r = b.getBoundingClientRect();
+    pop.style.top = (r.bottom + 6) + 'px';
+    pop.style.right = Math.max(8, innerWidth - r.right - 8) + 'px';
+    pop.hidden = false; draw();
+  });
+  document.addEventListener('pointerdown', (ev) => { if (open && !pop.contains(ev.target) && !(bar && bar.contains(ev.target))) close(); });
+
+  // ---- samples ----
+  const N = 60; // 2 minutes at 2 s
+  const hist = { cpu: [], mem: [], disk: [], net: [] };
+  const push = (k, v) => { const h = hist[k]; h.push(v); if (h.length > N) h.shift(); };
+  let prev = null, busy = false, S = null, t0 = 0;
   async function sample() {
     const vm = window.__uk && window.__uk.vm;
-    const pan = document.getElementById('use');
-    const onPanel = pan && pan.offsetParent;
-    if (!vm || busy || (!btn.offsetParent && !onPanel)) return; // not booted, running, or nothing shown
+    if (!vm || busy || document.hidden) return;
     busy = true;
     try {
-      const r = await vm.exec('sh', ['-c', 'head -n1 /proc/stat; grep -E "^Mem(Total|Available):" /proc/meminfo'], { user: 'root', timeout: 5000 });
-      const L = (r.stdout || '').split('\n');
-      const c = L[0].trim().split(/\s+/).slice(1).map(Number);
-      let cpu = '—', cpuP = 0;
-      if (c.length >= 4) {
-        const idle = c[3] + (c[4] || 0), total = c.reduce((a, b) => a + b, 0);
-        if (prev && total > prev.total) { cpuP = Math.round(100 * (1 - (idle - prev.idle) / (total - prev.total))); cpu = cpuP + ' %'; }
-        prev = { idle, total };
+      const r = await vm.exec('sh', ['-c', 'cat /proc/stat; echo @L; cat /proc/loadavg; echo @M; cat /proc/meminfo; echo @U; cat /proc/uptime; echo @D; df -k / /data 2>/dev/null; echo @N; cat /proc/net/dev; echo @K; cat /proc/diskstats'], { user: 'root', timeout: 5000 });
+      const sec = {}; let cur = 'S';
+      for (const l of (r.stdout || '').split('\n')) { const m = /^@([A-Z])$/.exec(l); if (m) { cur = m[1]; continue; } (sec[cur] = sec[cur] || []).push(l); }
+      const now = performance.now();
+      const st = sec.S || [];
+      const c = (st[0] || '').trim().split(/\s+/).slice(1).map(Number);
+      const ncpu = st.filter((l) => /^cpu\d/.test(l)).length || 1;
+      const ctxt = +((st.find((l) => /^ctxt /.test(l)) || '').split(' ')[1] || 0);
+      const mi = {}; for (const l of sec.M || []) { const x = /^(\w+):\s+(\d+)/.exec(l); if (x) mi[x[1]] = +x[2] * 1024; }
+      const la = ((sec.L || [''])[0] || '').split(' ');
+      const upS = parseFloat(((sec.U || [''])[0] || '0').split(' ')[0]) || 0;
+      const df = (sec.D || []).slice(1).map((l) => l.trim().split(/\s+/)).filter((f) => f.length >= 6);
+      const dRoot = df[df.length - 1] || null; // /data when it exists, else /
+      let rx = 0, tx = 0;
+      for (const l of (sec.N || []).slice(2)) { const m = /^\s*([^:]+):\s*(.*)$/.exec(l); if (!m || m[1] === 'lo') continue; const f = m[2].trim().split(/\s+/).map(Number); rx += f[0] || 0; tx += f[8] || 0; }
+      let rd = 0, wr = 0;
+      for (const l of sec.K || []) { const f = l.trim().split(/\s+/); if (f.length > 9 && /^(vd|sd|pmem)[a-z]+$/.test(f[2])) { rd += +f[5] * 512; wr += +f[9] * 512; } }
+      const s = { idle: c[3] + (c[4] || 0), total: c.reduce((a, b) => a + b, 0), ctxt, rx, tx, rd, wr, t: now };
+      let cpuP = null, ctxS = 0, rxS = 0, txS = 0, rdS = 0, wrS = 0;
+      if (prev && s.total > prev.total) {
+        const dt = (now - prev.t) / 1000;
+        cpuP = Math.max(0, Math.min(100, Math.round(100 * (1 - (s.idle - prev.idle) / (s.total - prev.total)))));
+        ctxS = Math.round((ctxt - prev.ctxt) / dt); rxS = (rx - prev.rx) / dt; txS = (tx - prev.tx) / dt; rdS = (rd - prev.rd) / dt; wrS = (wr - prev.wr) / dt;
       }
-      const m = {};
-      for (const l of L) { const x = /^(\w+):\s+(\d+)/.exec(l); if (x) m[x[1]] = +x[2] * 1024; }
-      const ram = m.MemTotal ? mib(m.MemTotal - (m.MemAvailable || 0)) + '/' + mib(m.MemTotal) + ' MiB' : '—';
-      const pm = performance.memory;
-      const bar = (id, frac, text) => { const b = document.getElementById(id); if (b) { b.style.width = Math.max(0, Math.min(100, frac * 100)) + '%'; document.getElementById(id + '-v').textContent = text; } };
-      if (onPanel) {
-        bar('use-ram', m.MemTotal ? (m.MemTotal - (m.MemAvailable || 0)) / m.MemTotal : 0, ram);
-        bar('use-cpu', cpuP / 100, cpu);
-        bar('use-heap', pm ? pm.usedJSHeapSize / pm.jsHeapSizeLimit : 0, pm ? mib(pm.usedJSHeapSize) + ' MiB' : '—');
-      }
-      btn.textContent = 'RAM ' + ram + ' · CPU ' + cpu + ' · heap ' + (pm ? mib(pm.usedJSHeapSize) + ' MiB' : '—');
-    } catch (e) { /* guest busy: keep the last text */ } finally { busy = false; }
+      prev = s;
+      const used = mi.MemTotal ? mi.MemTotal - (mi.MemAvailable || 0) : 0;
+      S = { cpuP, ncpu, ctxS, la, upS, mi, used, dRoot, rxS, txS, rdS, wrS, rx, tx };
+      if (cpuP !== null) { push('cpu', cpuP); push('mem', mi.MemTotal ? 100 * used / mi.MemTotal : 0); push('disk', rdS + wrS); push('net', rxS + txS); }
+      paint();
+    } catch (e) { /* guest busy: keep the last values */ } finally { busy = false; }
   }
+  const lvl = (id, f) => { const e = $id(id); if (e) e.style.height = Math.max(0, Math.min(100, f * 100)) + '%'; };
+  function paint() {
+    if (!S) return;
+    const memF = S.mi.MemTotal ? S.used / S.mi.MemTotal : 0;
+    const dF = S.dRoot ? (+S.dRoot[2]) / (+S.dRoot[1] || 1) : 0;
+    const netMax = Math.max(1, ...hist.net), dMax = Math.max(1, ...hist.disk);
+    lvl('ukb-cpu', (S.cpuP || 0) / 100); lvl('ukb-mem', memF); lvl('ukb-disk', dF); lvl('ukb-net', (S.rxS + S.txS) / netMax);
+    const st = $id('ukb-st'); if (st) st.textContent = 'Running · up ' + up(S.upS);
+    const ram = S.mi.MemTotal ? mib(S.used) + '/' + mib(S.mi.MemTotal) + ' MiB' : '—';
+    const cpu = S.cpuP === null ? '—' : S.cpuP + ' %';
+    const pm = performance.memory;
+    btn.textContent = 'RAM ' + ram + ' · CPU ' + cpu + ' · heap ' + (pm ? mib(pm.usedJSHeapSize) + ' MiB' : '—');
+    const ub = (id, f, text) => { const b = $id(id); if (b) { b.style.width = Math.max(0, Math.min(100, f * 100)) + '%'; $id(id + '-v').textContent = text; } };
+    if ($id('use') && $id('use').offsetParent) {
+      ub('use-ram', memF, ram); ub('use-cpu', (S.cpuP || 0) / 100, cpu);
+      ub('use-heap', pm ? pm.usedJSHeapSize / pm.jsHeapSizeLimit : 0, pm ? mib(pm.usedJSHeapSize) + ' MiB' : '—');
+    }
+    if (open) draw(dMax, netMax);
+  }
+  function graph(h, max) {
+    const W = 300, H = 70, n = Math.max(h.length, 2);
+    const pts = h.map((v, i) => ((W * (i + N - h.length)) / (N - 1)).toFixed(1) + ',' + (H - (H * Math.min(v, max)) / max).toFixed(1)).join(' ');
+    return `<svg class="gr" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><line x1="0" y1="0.5" x2="${W}" y2="0.5" class="ln"/>` +
+      (h.length > 1 ? `<polyline points="${pts}" class="pl"/>` : '') + `</svg>`;
+    void n;
+  }
+  const kv = (rows) => '<div class="kv">' + rows.map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join('') + '</div>';
+  function draw(dMax, netMax) {
+    if (!open) return;
+    dMax = dMax || Math.max(1, ...hist.disk); netMax = netMax || Math.max(1, ...hist.net);
+    const head = (k, badge) => `<div class="hd">${IC[k]}<b>${NAMES[k] || 'Machine'}</b>${badge ? `<span class="bd">${badge}</span>` : ''}</div>`;
+    if (!S && open !== 'menu') { pop.innerHTML = head(open) + '<div class="nota">Waiting for Linux…</div>'; return; }
+    if (open === 'cpu') {
+      const [l1, l5, l15, tasks] = S.la;
+      pop.innerHTML = head('cpu', (S.cpuP ?? 0) + '% busy') + `<div class="sc">100%</div>` + graph(hist.cpu, 100) +
+        kv([['Load 1 · 5 · 15 min', [l1, l5, l15].join(' · ')], ['CPUs', S.ncpu + (S.ncpu > 1 ? ' CPUs' : ' CPU')], ['Tasks', (tasks || '—').replace('/', ' running of ')], ['Context switches', S.ctxS + '/s']]);
+    } else if (open === 'mem') {
+      const m = S.mi;
+      pop.innerHTML = head('mem', m.MemTotal ? Math.round(100 * S.used / m.MemTotal) + '% used' : '') + `<div class="sc">100%</div>` + graph(hist.mem, 100) +
+        kv([['Used', fmtB(S.used)], ['Total', fmtB(m.MemTotal || 0)], ['Available', fmtB(m.MemAvailable || 0)], ['Cache', fmtB(m.Cached || 0)], ['Swap used', fmtB((m.SwapTotal || 0) - (m.SwapFree || 0))], ['Page heap', performance.memory ? fmtB(performance.memory.usedJSHeapSize) : '—']]);
+    } else if (open === 'disk') {
+      const d = S.dRoot;
+      pop.innerHTML = head('disk', d ? Math.round(100 * (+d[2]) / (+d[1] || 1)) + '% full' : '') + `<div class="sc">${rate(dMax)}</div>` + graph(hist.disk, dMax) +
+        kv([['Used', d ? fmtB(+d[2] * 1024) : '—'], ['Size', d ? fmtB(+d[1] * 1024) : '—'], ['Read', rate(S.rdS)], ['Write', rate(S.wrS)], ['Mounted on', d ? d[5] : '—']]);
+    } else if (open === 'net') {
+      const on = typeof network === 'undefined' || network !== 'off';
+      pop.innerHTML = head('net', on ? 'wisp relay' : 'off') + `<div class="sc">${rate(netMax)}</div>` + graph(hist.net, netMax) +
+        kv([['Download', rate(S.rxS)], ['Upload', rate(S.txS)], ['Received', fmtB(S.rx)], ['Sent', fmtB(S.tx)]]);
+    } else if (open === 'menu') {
+      pop.innerHTML = `<div class="hd"><i class="dot"></i><b>${S ? 'Running' : 'Starting'}</b>${S ? `<span class="nota">up ${up(S.upS)}</span>` : ''}</div>` +
+        '<div class="mn"><button type="button" data-a="settings">Settings…</button><button type="button" data-a="about">About…</button>' +
+        '<button type="button" data-a="save">Save files now</button><button type="button" data-a="restart">Restart Linux</button></div>';
+      pop.querySelector('.mn').onclick = (ev) => {
+        const a = ev.target.closest('button') && ev.target.closest('button').dataset.a; if (!a) return;
+        close();
+        if (a === 'settings') $id('settings').click();
+        else if (a === 'about') $id('i').click();
+        else if (a === 'save') $id('save').click();
+        else if (a === 'restart' && typeof stop === 'function') stop(true).then(() => { prev = null; S = null; for (const k in hist) hist[k].length = 0; term.reset(); start(); });
+      };
+    }
+  }
+  t0 = performance.now(); void t0;
   setInterval(sample, 2000);
 })();

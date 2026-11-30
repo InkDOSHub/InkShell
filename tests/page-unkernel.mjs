@@ -90,6 +90,12 @@ try {
     return { about };
   });
   await p.screenshot({ path: 'ui-about.png' }).catch(() => {});
+  const bar = await p.evaluate(async () => {
+    const b = document.querySelector('#ukbar .ind[data-k=cpu]'); if (!b || $('ukbar').hidden) return 'no bar';
+    b.click(); await new Promise((r) => setTimeout(r, 300));
+    const t = $('ukpop').hidden ? 'closed' : $('ukpop').textContent; b.click(); return t;
+  });
+  check(/CPU[\s\S]*(Load|Waiting)/.test(bar), 'Top bar: CPU monitor opens its card', bar.slice(0, 200));
   await p.evaluate(() => { $('about-x').click(); $('settings').click(); });
   await p.waitForTimeout(4500);
   await p.screenshot({ path: 'ui-settings.png', fullPage: true }).catch(() => {});

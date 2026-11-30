@@ -65,6 +65,23 @@ export function boot({ emit }) {
   const q = new URLSearchParams(location.search);
   const out = (text) => emit({ type: 'out', text });
   const dim = (s) => out('\x1b[2m' + s + '\x1b[0m\r\n');
+  // boot steps as lines, like unkernel.dev ([ .. ] / [ OK ] with times), so a slow start does not look frozen
+  const STEP = { compile: 'Compiling the kernel', worker: 'Started the CPU workers', boot: 'Starting Linux' };
+  let dl = false;
+  const mb = (n) => (n / 1048576).toFixed(1) + ' MB';
+  function bootLine(p, last) {
+    const ms = Math.round(performance.now() - t0);
+    if (p.stage === 'download') {
+      const pct = p.total ? Math.floor(100 * p.loaded / p.total) + '%' : mb(p.loaded || 0);
+      if (p.done) { out('\r\x1b[2K'); dim('[ OK ] Downloaded the ' + (p.what || 'kernel') + (p.total ? ', ' + mb(p.total) : '') + ' (' + ms + ' ms)'); dl = false; }
+      else { out('\r\x1b[2K\x1b[2m[ .. ] Downloading the ' + (p.what || 'kernel') + ' ' + pct + '\x1b[0m'); dl = true; }
+      return;
+    }
+    if (p.stage === last) return;
+    if (dl) { out('\r\x1b[2K'); dl = false; }
+    if (p.stage === 'compiled') dim('[ OK ] Compiled the kernel' + (p.ms ? ' (' + Math.round(p.ms) + ' ms)' : ''));
+    else if (STEP[p.stage]) dim((p.stage === 'worker' ? '[ OK ] ' : '[ .. ] ') + STEP[p.stage] + ' (' + ms + ' ms)');
+  }
   let vm = null, lock = null, dead = false, started = false, size = null, wasi = null, home = '/root';
   const t0 = performance.now();
   const info = (window.__uk = { t0, stages: [], wasi: 'starting' });
@@ -267,10 +284,12 @@ export function boot({ emit }) {
       emit({ type: 'done', boot: true, error: 'no JSPI in this browser' });
       return;
     }
+    dim('[ OK ] Checked browser features (' + Math.round(performance.now() - t0) + ' ms)');
     // Settings (app.js, start message `uk`): cores, memory, disk size, relays; the address (?mem=, ?net=0, ?wisp=) wins
     const uk = m.uk || {};
     const mem = Math.max(128, Math.min(4096, parseInt(q.get('mem'), 10) || uk.mem || 384));
     const cpus = Math.max(1, Math.min(8, uk.cpus || 1));
+    dim('[ .. ] Machine: ' + cpus + (cpus > 1 ? ' CPUs, ' : ' CPU, ') + mem + ' MiB of memory');
     const relays = [uk.hub !== false && HUB_WISP, uk.pub !== false && PUBLIC_WISP].filter(Boolean);
     let net;
     if (m.network !== 'off' && q.get('net') !== '0') net = { kind: 'net', backend: { kind: 'wisp', servers: q.get('wisp') ? [q.get('wisp')] : (relays.length ? relays : [HUB_WISP, PUBLIC_WISP]) } };
@@ -287,7 +306,7 @@ export function boot({ emit }) {
     const router = new ConsoleRouter({
       onKernelLine: (line, { important }) => { console.log('[kernel] ' + line); if (important) dim(line); },
       onUserOutput: (text) => out(text),
-      onUserspace: (why) => { info.userspace = [why, Math.round(performance.now() - t0)]; },
+      onUserspace: (why) => { info.userspace = [why, Math.round(performance.now() - t0)]; dim('[ OK ] Started Linux (' + info.userspace[1] + ' ms)'); },
     });
     // ?ukfail=1 (tests): a boot that fails; ?uktimeout=MS (default 30000): a boot slower than that counts as failed
     const limit = Math.max(1000, parseInt(q.get('uktimeout'), 10) || 30000);
@@ -298,7 +317,7 @@ export function boot({ emit }) {
         distro: DISTRO, memoryMiB: mem, net, disks, worker: false, ...(cpus > 1 ? { cpus } : {}),
         consoleSize: size,
         onOutput: (b) => router.write(b),
-        onProgress: (p) => { if (p.stage !== last) { last = p.stage; info.stages.push([p.stage, Math.round(performance.now() - t0)]); } },
+        onProgress: (p) => { bootLine(p, last); if (p.stage !== last) { last = p.stage; info.stages.push([p.stage, Math.round(performance.now() - t0)]); } },
         log: (s) => console.log(s),
       }).then((k) => { if (dead || timer === 'late') k.stop(); return k; }),
       new Promise((res, rej) => { timer = setTimeout(() => { timer = 'late'; rej(new Error('no boot within ' + limit + ' ms')); }, limit); })]);

@@ -143,13 +143,14 @@ for (const [id, k] of [['net-hub', 'hub'], ['net-pub', 'pub']]) $(id).onchange =
 function tune() {
   const s = limits.get(); const lim = s.minLimit || (s.calib && s.calib.mb) || 0;
   if (!lim) return;
+  UKP.tunedFor = lim;
   const half = Math.min(memMax(), lim * 0.5);
   UKP.mem = MEM_PTS.filter((p) => p <= half).pop() || 384; if (UKP.mem < 384) UKP.mem = 384;
   UKP.cpus = ISO ? Math.min(2, HW) : 1;
   UKP.disk = Math.max(UKP.disk || 0, UKP.diskGrown || 0, 8);
   saveUKP(); showMachine();
   $('mem-text').textContent = budget().text + ' Tuned: ' + UKP.cpus + (UKP.cpus > 1 ? ' cores, ' : ' core, ') + mib(UKP.mem) + ' of memory, ' + gib(UKP.disk) + ' disk.';
-  if (UK) markDirty();
+  if (UK && typeof w !== 'undefined' && w) markDirty();
 }
 const ukStart = () => { if (UKP.disk) { UKP.diskGrown = Math.max(UKP.diskGrown || 0, UKP.disk); saveUKP(); } return { cpus: ISO ? (UKP.cpus || 1) : 1, mem: Math.min(UKP.mem || 384, memMax()), diskGiB: UKP.disk || 0, hub: UKP.hub !== false, pub: UKP.pub !== false }; };
 
@@ -246,7 +247,7 @@ function ukEngine() {
     terminate() { dead = true; if (eng) eng.stop(); },
   };
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
-  import('./unkernel.js?v=13').then((mod) => {
+  import('./unkernel.js?v=14').then((mod) => {
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);
     if (dead) eng.stop();
@@ -782,4 +783,6 @@ if (ta) { ta.setAttribute('autocapitalize', 'off'); ta.setAttribute('autocorrect
 // Inside InkOS (?inkos=1) the window is the terminal, so the page's own header (back link,
 // title) steps aside.
 if (new URLSearchParams(location.search).has('inkos')) document.body.classList.add('embed');
+// Calibrate and tune: on iPad the calibration reloads the tab, so a limit not tuned yet is tuned here, before Linux starts
+{ const s0 = limits.get(); const l0 = s0.minLimit || (s0.calib && !s0.calib.running && s0.calib.mb) || 0; if (l0 && UKP.tunedFor !== l0) tune(); }
 $('start').click();
