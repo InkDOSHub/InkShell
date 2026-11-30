@@ -296,9 +296,9 @@ export function boot({ emit }) {
     const SMP = q.get('smp') !== '0' && cpus > 1 && self.crossOriginIsolated === true;
     if (cpus > 1) dim('[ .. ] ' + (SMP ? 'Kernel in Web Workers (' + cpus + ' CPUs)' : 'Kernel in the page: 1 CPU (more need an isolated page)'));
     dim('[ .. ] Machine: ' + cpus + (cpus > 1 ? ' CPUs, ' : ' CPU, ') + mem + ' MiB of memory');
-    const relays = [uk.hub !== false && HUB_WISP, uk.pub !== false && PUBLIC_WISP].filter(Boolean);
+    // owner 30/11: no InkDOS Hub relay (a Cloudflare Worker cannot open TLS to Cloudflare-hosted sites, the Hub included): public relay only
     let net;
-    if (m.network !== 'off' && q.get('net') !== '0') net = { kind: 'net', backend: { kind: 'wisp', servers: q.get('wisp') ? [q.get('wisp')] : (relays.length ? relays : [HUB_WISP, PUBLIC_WISP]) } };
+    if (m.network !== 'off' && q.get('net') !== '0') net = { kind: 'net', backend: { kind: 'wisp', servers: q.get('wisp') ? [q.get('wisp')] : [PUBLIC_WISP] } };
     const disks = [];
     if (q.get('data') !== '0') {
       lock = await dataLock();
