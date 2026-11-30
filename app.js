@@ -112,7 +112,7 @@ function showMachine() {
   for (const e of document.querySelectorAll('.relay')) e.hidden = !UK;
   slider('cpu', CPU_PTS, ISO ? (UKP.cpus || 1) : 1, (n) => String(n), (n) => ISO || n === 1, (n) => { UKP.cpus = n; saveUKP(); });
   $('cpu-r').disabled = !ISO || CPU_PTS.length < 2;
-  $('cpu-n').textContent = ISO ? (HW + ' on this device.') : 'One core here: more cores need a cross-origin isolated page.';
+  $('cpu-n').textContent = ISO ? ('1 = fastest for one task. 2 or more = the kernel in Web Workers: faster when several programs run at once, about 20% slower for one. ' + HW + ' on this device.') : 'One core here: more cores need a cross-origin isolated page.';
   const mx = memMax();
   slider('mem', MEM_PTS, UKP.mem || 384, mib, (n) => n <= mx, (n) => { UKP.mem = n; saveUKP(); });
   const grown = UKP.diskGrown || 0;
@@ -147,7 +147,7 @@ function tune() {
   UKP.tunedFor = lim;
   const half = Math.min(memMax(), lim * 0.5);
   UKP.mem = MEM_PTS.filter((p) => p <= half).pop() || 384; if (UKP.mem < 384) UKP.mem = 384;
-  UKP.cpus = ISO ? Math.min(2, HW) : 1;
+  UKP.cpus = 1; // the fastest for one task; more cores = Web Workers, for parallel work
   UKP.disk = Math.max(UKP.disk || 0, UKP.diskGrown || 0, 8);
   saveUKP(); showMachine();
   $('mem-text').textContent = budget().text + ' Tuned: ' + UKP.cpus + (UKP.cpus > 1 ? ' cores, ' : ' core, ') + mib(UKP.mem) + ' of memory, ' + gib(UKP.disk) + ' disk.';
@@ -253,7 +253,7 @@ function ukEngine() {
     terminate() { dead = true; if (eng) eng.stop(); },
   };
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
-  import('./unkernel.js?v=16').then((mod) => {
+  import('./unkernel.js?v=17').then((mod) => {
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);
     if (dead) eng.stop();
