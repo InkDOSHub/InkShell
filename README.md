@@ -36,27 +36,18 @@ Settings (menu, Settings): distro (Alpine aarch64 on unkernel, or Alpine 3.21 x8
 - Timer signals (`alarm`, `setitimer`, `timer_create`) arrive at the program's next system call; a loop that never makes one doesn't get them.
 - No desktop or 3D graphics: it is a terminal.
 
-## Our path
+## How it works
 
-Numbers come from `ROADMAP.md` and `docs/GERENTE.md`. Tags: [CI-Chromium] and [CI-WebKit] = measured on a GitHub Actions runner (Playwright's WebKit, not the iPad's Safari); [ESTIMADO] = an estimate, not measured. No number here was measured on a real iPad.
+Numbers are from CI (GitHub Actions runners): [CI-Chromium] and [CI-WebKit] = Playwright's browsers, not a real iPad. Details in `ROADMAP.md` and `docs/GERENTE.md`.
 
-1. **Own engine (InkSoC x86).** [InkSoC](https://github.com/InkDOSHub/InkSoC) plays the part of the Linux kernel (system calls in WebAssembly, WSL 1 style) and runs Alpine's x86 programs with a JIT (`engine-src/`, [ENGINE.md](ENGINE.md)). Measured against v86 (item 58 in ROADMAP): 1.7x [CI-Chromium] and 1.3x [CI-WebKit] faster in total. x86 speed work is now frozen; the engine is the reserve.
-2. **WASM catalog.** Programs compiled to WebAssembly (`apk add python3`, `git`, `vim`, `clang`, `ffmpeg`, coreutils, sqlite, jq and more) run directly, without emulating x86. Example measured in CI (Actions runner): hashing 1 GB went from 70.9x native on x86 to 8.1x as WASM (item 33). Project focus since 26/11.
-3. **Disk and big files.** Files in blocks on OPFS and `/mnt` read through `File.slice`, never loading the whole file into RAM (items 4, 13, 15, 24).
-4. **Migration to unkernel (M0–M14).** On 29/11 the owner authorized the unkernel kernel (GPL-2.0) as the new engine. Status in ROADMAP:
-
-| Item | Status |
+| Part | What it does |
 |---|---|
-| M0 decision, M1 iPad test | decided; M1 waived by the owner |
-| M2 page on the SDK, M3 WASM catalog on our own bridge, M4 `/mnt` by `File.slice`, M5 monitor (minimal), M7 Hub commands, M6 wiring | done |
-| M8, M9, M10, M12, M13 (measurements) | done: e.g. [CI-WebKit] WebKit 27.2 has JSPI and memory64 (M8); `python3 -c pass` 110 ms [CI-Node] (M9); unkernel is 28% slower than InkSoC on b.py [CI-Chromium] (M12) |
-| M6 gates to become default | failed (time +28% [CI-Chromium]; memory above 700 MB); default stays InkSoC |
-| M11 (memory after `apk add`), M14 (Files and `/mnt` writes on unkernel) | blocked: no gain, or CI round cap reached |
-| M11b | blocked (#166): CORS on GitHub release assets and the Alpine CDN |
+| **unkernel** (main engine) | A real Linux kernel compiled to WebAssembly ([pithings/unkernel](https://github.com/pithings/unkernel), GPL-2.0) runs Alpine Linux for aarch64 in the page. `apk add` installs native Alpine packages. Starts in about 0.6 s [CI-Chromium][CI-WebKit]. |
+| **WASM programs** | Programs compiled to WebAssembly (python3, git, vim, clang, ffmpeg, coreutils, sqlite, jq and more) run beside the kernel through InkShell's own bridge, where they are faster or lighter than the native ones: e.g. gzip/grep/sort cut the b.py test from 34.6 to 23.5 s [CI-WebKit]; python3 from the catalog cut peak memory from 949 to 642 MB [CI-WebKit]. |
+| **Your files** | `/data` is saved in this browser (IndexedDB); `/mnt` shows folders of your device and reads big files through `File.slice`, in pieces, never the whole file in RAM. |
+| **InkSoC** (reserve mode) | Our own engine ([InkDOSHub/InkSoC](https://github.com/InkDOSHub/InkSoC), [ENGINE.md](ENGINE.md)) plays the part of the Linux kernel, like WSL 1, and runs Alpine Linux 3.21 for x86-64 with a JIT. It opens by itself where unkernel cannot run (no WebAssembly JSPI or memory64, or a failed start) and with `?engine=x86`. Frozen: bug fixes only. It also runs InkOS `.exe` files. |
 
-There is no M15 item in ROADMAP today; the migration runs up to M14.
-
-**Target architecture (owner decision, 29/11):** unkernel (the real Linux kernel in WASM) becomes the Linux engine once the M6 gates pass. InkSoC is kept only as (1) the runner for InkOS `.exe` files (legacy, being phased out; Wine-like) and (2) the automatic fallback for browsers without JSPI/memory64. InkSoC is frozen: bug fixes only.
+unkernel against InkSoC on the same test (b.py, in one CI job): 23.5 vs 36.1 s [CI-WebKit] and 30.5 vs 27.6 s [CI-Chromium]; unkernel gets all 17 output hashes right, InkSoC 16. Open work: peak memory on WebKit (946 MB, target 700) and WASM program start-up cost.
 
 ## Inspirations
 
@@ -72,10 +63,10 @@ Short list; full inventory, versions and obligations in [THIRD_PARTY_LICENSES.md
 | Name | Use | License | Link |
 |---|---|---|---|
 | xterm.js 5.3.0 (`vendor/xterm.js`) | terminal in the page | MIT | [xtermjs/xterm.js](https://github.com/xtermjs/xterm.js) |
-| unkernel 0.2.0-261127-3b71fa5 (`vendor/unkernel/`) | Linux kernel in WASM (`?engine=unkernel`) | SDK MIT; `unkernel.wasm` (Linux kernel, emulator) GPL-2.0; source: the repository at the version used | [pithings/unkernel](https://github.com/pithings/unkernel) |
+| unkernel 0.2.0-261127-3b71fa5 (`vendor/unkernel/`) | Linux kernel in WASM (the main engine) | SDK MIT; `unkernel.wasm` (Linux kernel, emulator) GPL-2.0; source: the repository at the version used | [pithings/unkernel](https://github.com/pithings/unkernel) |
 | Alpine Linux 3.21 (rootfs) and 3.24 aarch64 (unkernel) | the system | per package | [alpinelinux.org](https://alpinelinux.org) |
 | BusyBox 1.35.0 | starts the system | GPL-2.0 | [busybox.net](https://busybox.net) |
-| InkSoC | x86 engine | MIT | [InkDOSHub/InkSoC](https://github.com/InkDOSHub/InkSoC) |
+| InkSoC | x86 engine (reserve mode) | MIT | [InkDOSHub/InkSoC](https://github.com/InkDOSHub/InkSoC) |
 | WASM catalog (`apk add` only, separate programs): GNU grep, diffutils, patch, make, nano, git and others (vim uses the Vim license); clang/LLVM, OpenSSL, 7-Zip, FFmpeg, ImageMagick, qpdf, SQLite, jq, Lua, ripgrep, CPython, Ruby and others | catalog tools | GPL, LGPL, Apache, MIT, BSD, etc., each its own | table and sources in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) (section 3) |
 
 GPL programs of the catalog never enter the engine or the page: they are separate `.wasm` files downloaded on demand, with source published in the release [wasm-tools-5](https://github.com/InkDOSHub/InkShell/releases/tag/wasm-tools-5) and the later ones named in the inventory. The unkernel kernel (GPL-2.0) is the one exception in the engine, authorized by the owner.
