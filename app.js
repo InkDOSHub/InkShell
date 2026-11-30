@@ -301,6 +301,10 @@ $('keys').addEventListener('click', (ev) => {
   const b = ev.target.closest('button');
   if (!b) return;
   const k = b.dataset.k;
+  if (k === 'paste') { // iPhone: a long press does not offer Paste in the terminal; Safari shows its own Paste bubble here
+    if (navigator.clipboard && navigator.clipboard.readText) navigator.clipboard.readText().then((t) => { if (t) send(t.replace(/\r?\n/g, '\r')); }, () => {});
+    term.focus(); return;
+  }
   if (k === 'ctrl') { ctrl = !ctrl; b.classList.toggle('on', ctrl); }
   else send(K[k] || k);
   term.focus();
