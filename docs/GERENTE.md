@@ -142,12 +142,14 @@ Autorizações em vigor (semana 3, até ter 1/12): sem teto de 30 pts; 27/11 sem
     5. others: figlet, kilo, nnn, oathtool, gnu-pw-mgr, lzmadec, f2c, scheme-s7, shellcheck (Haskell: hard), checkbashisms (perl script), markdown-it (JS: qjs), imgcat (terminal images).
     6. big: llvm (we have clang), pandoc (Haskell), graphviz, texlive, jupyter, swift-format; editor web bundles (ace/codemirror/monaco) only if the Hub viewer request needs them.
   - First step (1 pt, Sonnet): read holzschu/a-shell-packages (needs repository access) to see which a-Shell .wasm files can be reused as they are (licence, plain WASI vs a-Shell-only imports) and which must be built here; then put the groups above in the queue with points.
+    - DONE 1/12 (A0): see docs/ASHELL-PACKAGES.md; groups queued as AS1-AS6 in ROADMAP.
 - **Fora**: teste do ruby (o dono: não fazer).
 - **Semana que vem**: continuar a fila acima de onde parar.
 - **PRs abertos de propósito**: #80 (não dar merge), #38 (teste iPad).
 - **Contorno para o usuário**: comando WASM sem uma função → chamar a versão x86 pelo caminho completo (`busybox find ...`, `/usr/bin/python3` após `apk add --x86 python3`).
 
 ## 10. Log (1 linha por merge, mais nova em cima)
+- 2026-12-01 | (this PR) | A0 a-Shell packages (read only, docs) | done: docs/ASHELL-PACKAGES.md; 57 a-Shell wasm checked, all import only wasi_snapshot_preview1 (7 add `ashell_getcwd/chdir/system`: shim needed); most reusable as is, licences to verify; BSD tools differ from Alpine (parity gaps); groups queued as AS1-AS6 in ROADMAP (~11,5 pts) | next: AS1 (2), AS2 gawk (1), AS3 small
 - 2026-12-01 | (this PR) | B1 mount as bridge on WebKit (measure, docs only) | done: reads are lazy already; a read-write bridge is impossible in Safari (no showDirectoryPicker); queue in docs/MNT-BRIDGE.md | next: B4 measure iPad copy, then B2 overlay + B3 save-out
 - 2026-12-01 | (this PR) | CONTROLE -> session 01Sq8Xj1 | manager handover (owner order) | next: swap fix, Viewer/Edit buttons, folder bridge, a-Shell group 1, Claude Code test
 - 2026-11-29 | M6-webkit | unkernel default on WebKit | owner decision after the M19 gate run (WebKit equal or better, Chromium x1.26 slower); `UK_DEFAULT = WEBKIT`, app.js?v=110, 1 CI round | next: P2, M18b, disk-write memory
