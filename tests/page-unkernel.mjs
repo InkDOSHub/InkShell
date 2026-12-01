@@ -165,6 +165,10 @@ try {
   check(await p.evaluate(() => $('dl').hidden) && await until(/nano '\/tmp\/x'\\''y\.txt'/, 10000), 'Files Edit: terminal shows nano with the quoted path, not run');
   await send('\x15');
 
+  // unkernel 0.3.0 check (reported, not a gate): does the guest kernel have swap?
+  await send(`echo SW-A; cat /proc/swaps; grep -i swap /proc/meminfo; uname -r; dd if=/dev/zero of=/tmp/sw bs=1M count=8 2>/dev/null; chmod 600 /tmp/sw; mkswap /tmp/sw 2>&1 | tail -n 1; sudo -n swapon /tmp/sw 2>&1 | tail -n 1; cat /proc/swaps; echo SW-B\r`);
+  if (await until(/SW-B\s*\n/, 30000)) { const t = await text(); console.log('[swap probe, CI-Chromium] ' + t.slice(t.lastIndexOf('SW-A'), t.lastIndexOf('SW-B')).replace(/\n+/g, ' / ')); }
+
   // network: the InkDOS Hub Wisp relay (first choice of unkernel.js); reported, not required (outside service)
   await send('timeout 30 wget -q -T 20 -O - http://example.com 2>&1 | grep -o -m1 "Example Domain" || echo net-no; echo net-done\r');
   await untilAll(/net-done\s*\n[\s\S]*[$#⇒]/, 45000);
