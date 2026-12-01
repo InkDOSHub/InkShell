@@ -730,6 +730,23 @@ EOF2
   for n in banner ncal col colrm column jot lam look morse rs; do curl -fsSL --retry 3 -o "$OUT/man-$n.txt" "https://raw.githubusercontent.com/holzschu/a-Shell-commands/master/man/man$([ $n = banner -o $n = morse ] && echo 6 || echo 1)/$n.$([ $n = banner -o $n = morse ] && echo 6 || echo 1)" || true; done
 }
 
+# item AS4: libxml2 and libxslt command-line tools as built by the a-Shell project, REUSED unchanged (same repository and release as
+# b_ashell above; sha256 pinned). Upstream: https://gitlab.gnome.org/GNOME/libxml2 (xmllint, xmlcatalog) and https://gitlab.gnome.org/GNOME/libxslt
+# (xsltproc, with libexslt); both MIT. They import ashell_getcwd (answered by wasi.js, item AS1). Their man pages go in the release.
+b_ashell_xml() {
+  base=https://github.com/holzschu/a-Shell-commands/releases/download/0.1
+  while read -r n sum; do
+    curl -fsSL --retry 3 -o "$OUT/$n.wasm" "$base/$n"
+    echo "$sum  $OUT/$n.wasm" | sha256sum -c -
+    [ "$(head -c 4 "$OUT/$n.wasm" | od -An -tx1 | tr -d ' \n')" = 0061736d ] || { echo "$n: not a wasm module"; exit 1; }
+    curl -fsSL --retry 3 -o "$OUT/man-$n.txt" "https://raw.githubusercontent.com/holzschu/a-Shell-commands/master/man/man1/$n.1" || true
+  done <<EOF2
+xmllint c6539d0f148ebf1eb13ef9eb9cb935a5673e1edadcc5fe35a79db4e099de7387
+xmlcatalog fcffbb465d9adfbcbf92e8ae05e6ac50e804b13cc5ca76f89c5f471de6aa9953
+xsltproc fc9eb0ef5f660aaa9da7c4a43a9367bfb827d735c07744ae9e7c5b9d17e73703
+EOF2
+}
+
 # b_ prefix: functions named zip, unzip... would hide those commands
-for t in "$@"; do case $t in 7zz) sevenzip ;; ffmpeg|magick|qpdf) $t ;; sqlite3|jq|lua|zip|unzip|rg|hashsum|coreutils|qjs|sed|find|awk|xz|tar|gzip|bzip2|zstd|bc|file|less|grep|vim|nano|curl|git|make|python3|diffutils|patch|openssl|ashell) b_$t ;; *) echo "unknown tool $t"; exit 2 ;; esac; done
+for t in "$@"; do case $t in 7zz) sevenzip ;; ffmpeg|magick|qpdf) $t ;; sqlite3|jq|lua|zip|unzip|rg|hashsum|coreutils|qjs|sed|find|awk|xz|tar|gzip|bzip2|zstd|bc|file|less|grep|vim|nano|curl|git|make|python3|diffutils|patch|openssl|ashell|ashell_xml) b_$t ;; *) echo "unknown tool $t"; exit 2 ;; esac; done
 ls -l "$OUT"
