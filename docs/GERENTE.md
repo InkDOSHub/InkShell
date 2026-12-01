@@ -79,6 +79,7 @@ Autorizações em vigor (semana 3, até ter 1/12): sem teto de 30 pts; 27/11 sem
 - Economia de contexto: nunca ler arquivos grandes inteiros sem necessidade; preferir Sonnet para docs, catálogo e ajustes simples.
 
 ## 9. Estado atual (atualizar a cada merge)
+- **Manager from Tue 1/12 18:40 SP: session 01Sq8Xj1 (owner: "a sessão atual vira o gerente"). Week 5 = Tue 1/12 17:00 -> Tue 8/12 17:00, cap 30 pts.**
 - **HANDOVER 30/11 (session 013qXTaN stops; back Fri 4/12 05:00 SP). Next manager = owner's other account, from Tue 1/12.** Credit 94% of the week at stop.
   - **Live now** (hub.inkdos.workers.dev/InkShell/, app.js?v=122): unkernel is the only automatic engine (boot limit 300 s); InkSoC only by the button at the bottom of Settings ("Reserve engine"). Top bar = Running status + CPU/memory/disk/network monitors with cards; one machine menu (Files, WASM programs, Mount, Settings, About, Restart); no ☰ on unkernel. Settings: Cores/Memory/Disk sliders, Calibrate and tune (memory = half the limit, disk >= 8 GB, cores = 1), network checkboxes. Cores: 1 = kernel in the page, 2+ = kernel in Web Workers (owner: the user decides; default depends on the device). Key bar has paste; `bench` exists on unkernel (its clock is broken there: date +%N missing).
   - **iPad numbers [iPad]** (unkernel, page mode): dd 32 MB 0.01 s, sha256 0.49-0.56 s, gzip 0.12 s, awk 3M 13.9-17.4 s; InkSoC: 0.02 / 1.35 / 1.28 / 27.7 s. Workers mode, 2 cores: 1 awk 19.6 s, 2 awk at once 23.5 s (page ~35 s).
@@ -147,6 +148,7 @@ Autorizações em vigor (semana 3, até ter 1/12): sem teto de 30 pts; 27/11 sem
 - **Contorno para o usuário**: comando WASM sem uma função → chamar a versão x86 pelo caminho completo (`busybox find ...`, `/usr/bin/python3` após `apk add --x86 python3`).
 
 ## 10. Log (1 linha por merge, mais nova em cima)
+- 2026-12-01 | (this PR) | CONTROLE -> session 01Sq8Xj1 | manager handover (owner order) | next: swap fix, Viewer/Edit buttons, folder bridge, a-Shell group 1, Claude Code test
 - 2026-11-29 | M6-webkit | unkernel default on WebKit | owner decision after the M19 gate run (WebKit equal or better, Chromium x1.26 slower); `UK_DEFAULT = WEBKIT`, app.js?v=110, 1 CI round | next: P2, M18b, disk-write memory
 - 2026-11-29 | #178 | M19 WASM\|WASM pipes on WebKit | done, squash (4 of 4 CI rounds): no hang [CI-WebKit] (cat\|wc 10 MB 6.99 MB/s, seq\|gzip\|gzip\|wc 2100 ms ok); [CI-Chromium] 5.46 MB/s (= M18 5.5, no speed gain); cause = WebKit Worker not controlled by the service worker (XHR 404), fixed by restart | next: P2 bigger/zero-copy bridge chunks (speed), M18b
 - 2026-11-29 | #174 | M18 WASM start cost and pipe speed on unkernel (measure) | done partly (2 of 2 CI rounds): WASM\|WASM pipe 5.5 MB/s vs busybox 29.4 [CI-Chromium], WASM\|WASM pipes HANG in WebKit (producer in write, consumer idle in read); WASM start not measured (test module exit 126; M9: 42-75 ms) | next: M18b (1 pt, redo starts; needs a round beyond the cap), then P1 non-blocking pipe I/O (2 pts) after M17/M11d
