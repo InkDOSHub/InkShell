@@ -79,6 +79,7 @@ Autorizações em vigor (semana 3, até ter 1/12): sem teto de 30 pts; 27/11 sem
 - Economia de contexto: nunca ler arquivos grandes inteiros sem necessidade; preferir Sonnet para docs, catálogo e ajustes simples.
 
 ## 9. Estado atual (atualizar a cada merge)
+- **1/12 S2 (claude/swap-s2): unkernel kernel rebuilt with CONFIG_SWAP=y (vendor/unkernel/KERNEL says source + sha256; `tools/vendor-unkernel.sh` would put back the npm kernel without swap: rerun `uk-kernel.yml` after any unkernel update). Boot makes /data/.inksoc-swap (min(4 GB, free/4)) and sets overcommit 1; iOS real RAM cap 1024 MB.**
 - **1/12 (claude/ui-viewer): owner requests 1 (Ctrl+V paste) and Files View/Edit buttons are done in code (app.js?v=127), waiting for CI; check on the iPad: Ctrl+V/Cmd+V paste, View on a PDF/image/text, Edit types nano.**
 - **Manager from Tue 1/12 18:40 SP: session 01Sq8Xj1 (owner: "a sessão atual vira o gerente"). Week 5 = Tue 1/12 17:00 -> Tue 8/12 17:00, cap 30 pts.**
 - **HANDOVER 30/11 (session 013qXTaN stops; back Fri 4/12 05:00 SP). Next manager = owner's other account, from Tue 1/12.** Credit 94% of the week at stop.
@@ -150,6 +151,7 @@ Autorizações em vigor (semana 3, até ter 1/12): sem teto de 30 pts; 27/11 sem
 - **Contorno para o usuário**: comando WASM sem uma função → chamar a versão x86 pelo caminho completo (`busybox find ...`, `/usr/bin/python3` após `apk add --x86 python3`).
 
 ## 10. Log (1 linha por merge, mais nova em cima)
+- 2026-12-01 | claude/swap-s2 | S2 kernel with swap (owner order 1/12) | in progress: kernel build in Actions (uk-kernel.yml commits vendor/unkernel/unkernel.wasm + KERNEL), then PR + s1-swap.yml proof | next: numbers, merge, close #216
 - 2026-12-01 | claude/unkernel-030 | Option A: vendor/unkernel -> 0.3.0-261130-3ef745b (tools/vendor-unkernel.sh, workflows UK_VERSION, THIRD_PARTY_LICENSES, README; app.js?v=128, unkernel.js?v=22) | PR open, 1 of 4 CI rounds | next: swap probe numbers, PSS vs main, owner measures Workers on iPad
 - 2026-12-01 | claude/ui-viewer | P1 Ctrl+V/Cmd+V paste + V1 Files window View/Edit | PR open, 1 CI round planned; app.js?v=127; View = Hub viewer hand-off (IndexedDB + viewer page), Edit types nano '<path>' | next: owner checks on iPad, folder bridge
 - 2026-12-01 | (this PR) | C1 Claude Code in the terminal (measure) | done (2 of 2 CI rounds): `claude --version` 2.1.333 works on the unkernel guest (aarch64 musl) by the image wrapper, `apk add nodejs` + npm, and the native installer, 1024 and 3072 MiB, ~220 s total, no OOM [CI-Node]; traps: no `npm`/`ripgrep` apk in main, npm needs --allow-scripts; NOT measured: Wisp relay, WebKit memory (385 MB binary + the npm package), login/TUI | next: C2 (page test + peak PSS) only if the owner asks
