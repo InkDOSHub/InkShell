@@ -22,6 +22,9 @@ const term = new Terminal({
   theme: { background: '#0b0b0d' },
 });
 term.open($('term'));
+// Ctrl+V / Cmd+V paste (owner 30/11): xterm turns Ctrl+V into ^V and cancels the key, so the browser never pastes.
+// Return false = xterm leaves the key alone, the browser's own paste event reaches its textarea (bracketed paste works).
+try { term.attachCustomKeyEventHandler((ev) => !(ev.type === 'keydown' && (ev.ctrlKey || ev.metaKey) && !ev.altKey && String(ev.key).toLowerCase() === 'v')); } catch (e) { console.warn('paste key', e); }
 // URLs printed in the terminal open in a new tab (tap works on iPad Safari)
 try { term.loadAddon(new WebLinksAddon.WebLinksAddon((ev, uri) => { window.open(uri, '_blank', 'noopener,noreferrer'); })); } catch (e) { console.warn('web-links addon', e); }
 
@@ -487,6 +490,48 @@ function dlReady(path, f, nm0) {
     box.append(b);
   }
   const a = document.createElement('a'); a.href = dlUrl; a.download = name; a.textContent = 'Save'; box.append(a);
+  const v = document.createElement('button'); v.type = 'button'; v.className = 'sec'; v.id = 'dl-view'; v.textContent = 'View';
+  v.onclick = () => dlView(file); box.append(v);
+  const e = document.createElement('button'); e.type = 'button'; e.className = 'sec'; e.id = 'dl-edit'; e.textContent = 'Edit';
+  e.onclick = () => dlEdit(path); box.append(e);
+}
+// Edit: back to the terminal with  nano '<path>'  typed (no Enter: the person may change the editor or the command)
+function dlEdit(path) {
+  $('dl').hidden = true; fit(); term.focus();
+  send("nano '" + path.replace(/'/g, "'\\''") + "'");
+}
+// View: the InkDOS Hub viewers (same origin as this page on the Hub). Same hand-off as the Hub's file launcher
+// (inicio/lancador.js): the file goes to IndexedDB and the viewer page opens with the id in the address.
+const VIEW_EXT = {
+  pdf: ['inkdos', 'pdf'], epub: ['inkdos', 'epub'], docx: ['inkdos', 'documents'], doc: ['inkdos', 'documents'], rtf: ['inkdos', 'documents'], odt: ['inkdos', 'documents'],
+  xlsx: ['inkdos', 'spreadsheets'], xls: ['inkdos', 'spreadsheets'], csv: ['inkdos', 'spreadsheets'], tsv: ['inkdos', 'spreadsheets'], ods: ['inkdos', 'spreadsheets'],
+  pptx: ['inkdos', 'presentations'], ppt: ['inkdos', 'presentations'], odp: ['inkdos', 'presentations'],
+  jpg: ['hub', 'foto'], jpeg: ['hub', 'foto'], png: ['hub', 'foto'], gif: ['hub', 'foto'], webp: ['hub', 'foto'], heic: ['hub', 'foto'], avif: ['hub', 'foto'], bmp: ['hub', 'foto'], svg: ['hub', 'foto'],
+  mp4: ['hub', 'video'], mov: ['hub', 'video'], m4v: ['hub', 'video'], webm: ['hub', 'video'], mkv: ['hub', 'video'],
+  mp3: ['hub', 'musica'], m4a: ['hub', 'musica'], aac: ['hub', 'musica'], wav: ['hub', 'musica'], ogg: ['hub', 'musica'], flac: ['hub', 'musica'], opus: ['hub', 'musica'],
+};
+for (const x of ['txt', 'md', 'markdown', 'log', 'ini', 'cfg', 'conf', 'toml', 'xml', 'json', 'yaml', 'yml', 'srt', 'vtt', 'sha256', 'md5']) VIEW_EXT[x] = ['inkdos', 'txt'];
+function dlIdb(db, store, key, val) {
+  return new Promise((ok, no) => {
+    const rq = indexedDB.open(db, 1);
+    rq.onupgradeneeded = () => rq.result.createObjectStore(store);
+    rq.onerror = () => no(rq.error);
+    rq.onsuccess = () => { const d = rq.result, tx = d.transaction(store, 'readwrite'); tx.objectStore(store).put(val, key); tx.oncomplete = () => { d.close(); ok(); }; tx.onerror = tx.onabort = () => { d.close(); no(tx.error); }; };
+  });
+}
+async function dlView(file) {
+  const ext = (file.name.split('.').pop() || '').toLowerCase(), r = VIEW_EXT[ext];
+  let tab = null; try { tab = window.open('', '_blank'); } catch (er) {} // opened on the tap; the address comes after the file is stored
+  const fallback = () => { if (tab) tab.location.replace(dlUrl); else $('dl-acts').append(' (allow pop-ups to view)'); }; // plain browser viewer
+  if (!r) { fallback(); return; }
+  try {
+    const id = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10), data = await file.arrayBuffer();
+    const rec = { name: file.name, type: file.type || '', lastModified: Date.now(), data, at: Date.now() };
+    let url;
+    if (r[0] === 'inkdos') { await dlIdb('inkdos-launch-handoff', 'files', id, rec); url = '/inkdos/apps/' + r[1] + '/index.html?suite=1#inkdos-launch=' + id; }
+    else { await dlIdb('inkdoshub-entrada', 'arquivos', id, { arquivos: [rec], at: Date.now() }); url = '/apps/' + r[1] + '/#ink-arquivos=' + id; }
+    if (tab) tab.location.replace(url); else location.href = url;
+  } catch (er) { fallback(); }
 }
 $('down').onclick = () => {
   if (!w) $('start').click();

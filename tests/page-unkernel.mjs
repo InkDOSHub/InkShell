@@ -161,6 +161,13 @@ try {
   await send('inkvideo info; echo iv1-rc=$?\r');
   check(await untilAll(/WebCodecs: yes[\s\S]*iv1-rc=0/, 60000), 'inkvideo info: WebCodecs in the program\'s Worker');
 
+  // Files window: View (Hub viewers) beside Save; Edit types nano '<path>' without Enter and goes back to the terminal
+  await p.evaluate(() => { $('down').click(); dlRow = { path: "/tmp/x'y.txt", el: null }; dlReady("/tmp/x'y.txt", new File(['hi'], "x'y.txt")); });
+  check(await p.evaluate(() => !!$('dl-view') && !!$('dl-edit') && !!$('dl-acts').querySelector('a[download]')), 'Files window: Save, View and Edit buttons');
+  await p.evaluate(() => $('dl-edit').click());
+  check(await p.evaluate(() => $('dl').hidden) && await until(/nano '\/tmp\/x'\\''y\.txt'/, 10000), 'Files Edit: terminal shows nano with the quoted path, not run');
+  await send('\x15');
+
   // network: the InkDOS Hub Wisp relay (first choice of unkernel.js); reported, not required (outside service)
   await send('timeout 30 wget -q -T 20 -O - http://example.com 2>&1 | grep -o -m1 "Example Domain" || echo net-no; echo net-done\r');
   await untilAll(/net-done\s*\n[\s\S]*[$#⇒]/, 45000);
