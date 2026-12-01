@@ -56,11 +56,13 @@ const limits = { get() { try { return JSON.parse(localStorage.getItem(LS)) || {}
   const s = limits.get();
   if (s.calib && s.calib.running && s.calib.mb) { s.calib.running = false; s.calib.note = 'the tab reloaded'; s.minLimit = Math.min(s.minLimit || Infinity, s.calib.mb); limits.set(s); }
 }
+// iOS/iPadOS (item S2): real guest RAM never above 1024 MB; bigger programs use the guest swap file on the data disk
+const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 function budget() {
   const s = limits.get();
   const lim = s.minLimit || (s.calib && !s.calib.running && s.calib.mb) || 0;
   if (!lim) return { pool: 256, text: 'Programs see 8 GB. Real RAM: a safe 256 MB, because this device was not calibrated yet; the rest goes to a swap file in this browser. Calibrate once to use more.' };
-  const pool = Math.max(128, Math.min(2048, Math.floor(lim * 0.5 / 64) * 64));
+  const pool = Math.max(128, Math.min(IOS ? 1024 : 2048, Math.floor(lim * 0.5 / 64) * 64));
   return { pool, text: `Programs see 8 GB. Real RAM: ${pool} MB (half of this device's limit, ${lim} MB); the rest goes to a swap file in this browser.` };
 }
 const showMem = () => { $('mem-text').textContent = budget().text; };
@@ -94,7 +96,7 @@ const HW = Math.max(1, Math.min(8, navigator.hardwareConcurrency || 1));
 const CPU_PTS = [1, 2, 4, 6, 8].filter((n) => n <= HW);
 const MEM_PTS = [256, 384, 512, 768, 1024, 1536, 2048, 3072, 4096];
 const DISK_PTS = [2, 4, 8, 16, 32, 64]; // GiB, sparse: only written blocks take space
-const memMax = () => { const s = limits.get(); const lim = s.minLimit || (s.calib && !s.calib.running && s.calib.mb) || 0; return lim ? Math.max(384, Math.floor(lim * 0.75)) : 1024; };
+const memMax = () => { const s = limits.get(); const lim = s.minLimit || (s.calib && !s.calib.running && s.calib.mb) || 0; return Math.min(IOS ? 1024 : 4096, lim ? Math.max(384, Math.floor(lim * 0.75)) : 1024); };
 const gib = (n) => n + ' GB';
 const mib = (n) => (n >= 1024 ? (n / 1024) + ' GB' : n + ' MB');
 let dirty = false;
@@ -256,7 +258,7 @@ function ukEngine() {
     terminate() { dead = true; if (eng) eng.stop(); },
   };
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
-  import('./unkernel.js?v=22').then((mod) => {
+  import('./unkernel.js?v=23').then((mod) => {
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);
     if (dead) eng.stop();

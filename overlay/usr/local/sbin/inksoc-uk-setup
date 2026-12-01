@@ -86,3 +86,33 @@ chmod 755 /usr/local/sbin/awk
 if [ -x /usr/local/sbin/inksoc-net ] && ! pgrep -f "/usr/local/sbin/inksoc-net" > /dev/null 2>&1; then
   setsid /usr/local/sbin/inksoc-net < /dev/null > /dev/null 2>&1 &
 fi
+# item S2 (swap back; kernel rebuilt with CONFIG_SWAP=y, vendor/unkernel/KERNEL): a swap file on the persistent data disk, so
+# a program that needs more memory than the guest RAM pages out to the disk instead of the browser getting a bigger Memory
+# (iOS/iPadOS kill the tab above ~1 GB of real RAM). Size = min(4 GB, free/4) of /data, made once in the background with
+# fallocate (no data written: the sparse disk stores nothing; dd of zeros only if swapon refuses it), then swapon at every boot.
+# vm.overcommit_memory=1: a big virtual map (> RAM + swap, e.g. 5 GB with few pages touched) succeeds; only touched pages count.
+# Every failure is ignored (no /data disk, kernel without swap, no space). INKSOC_SWAP=0 = off (the page sets it for ?swap=0
+# and for a tab whose /data is only a copy in memory). /run/inksoc-swap says what happened.
+if [ "${INKSOC_SWAP:-1}" != 0 ] && /bin/busybox grep -q ' /data ' /proc/mounts 2>/dev/null; then
+  echo 1 > /proc/sys/vm/overcommit_memory 2> /dev/null
+  (
+    f=/data/.inksoc-swap
+    /bin/busybox grep -q "$f" /proc/swaps 2>/dev/null && exit 0
+    mk() { # $1 = MB; fallocate, else (or with $2 = dd) zeros
+      rm -f $f.tmp
+      { [ "$2" != dd ] && fallocate -l ${1}M $f.tmp 2> /dev/null; } || dd if=/dev/zero of=$f.tmp bs=1M count=$1 2> /dev/null || { rm -f $f.tmp; return 1; }
+      chmod 600 $f.tmp && mkswap $f.tmp > /dev/null 2>&1 && mv $f.tmp $f
+    }
+    if [ ! -s $f ]; then
+      set -- $(/bin/busybox df -m /data | /bin/busybox tail -n 1)
+      mb=$(( ${4:-0} / 4 )); [ $mb -gt 4096 ] && mb=4096
+      [ $mb -ge 256 ] || { echo "no swap: /data has ${4:-0} MB free" > /run/inksoc-swap; exit 0; }
+      mk $mb || { echo "no swap: could not make $f" > /run/inksoc-swap; exit 0; }
+    fi
+    if ! swapon $f 2> /run/inksoc-swap.err; then
+      mb=$(( $(/bin/busybox wc -c < $f) / 1048576 )); rm -f $f
+      mk $mb dd && swapon $f 2> /run/inksoc-swap.err || { echo "no swap: $(cat /run/inksoc-swap.err)" > /run/inksoc-swap; exit 0; }
+    fi
+    echo "swap on $f ($(( $(/bin/busybox wc -c < $f) / 1048576 )) MB)" > /run/inksoc-swap
+  ) > /dev/null 2>&1 < /dev/null &
+fi

@@ -1,9 +1,10 @@
 name: S1 swap on unkernel
-# Item S1 (measure + small fix): does the unkernel guest kernel support swap, and does a program bigger than the guest RAM
-# (and > 4 GB virtual) survive with a swap file? (tests/s1-swap.mjs). ONE job: Chromium (Playwright 1.55.0) then WebKit (1.65.1).
+# Items S1 + S2: the kernel rebuilt with CONFIG_SWAP=y, the boot swap file on /data; a program bigger than the guest RAM
+# and a 5 GB virtual map must work (tests/s1-swap.mjs, exits 1 otherwise). ONE job: Chromium (Playwright 1.55.0) then WebKit (1.65.1).
 on:
-  push:
-    paths: ['tests/s1-swap.mjs', '.github/workflows/s1-swap.yml']
+  # S2 proof: on the PR when the kernel, the boot setup or the test change
+  pull_request:
+    paths: ['tests/s1-swap.mjs', '.github/workflows/s1-swap.yml', 'vendor/unkernel/unkernel.wasm', 'overlay.tar']
   workflow_dispatch:
 jobs:
   s1:
@@ -22,10 +23,10 @@ jobs:
             (cd $d && timeout 300 sh -c "npm i -s --no-save --no-package-lock playwright@${v%%:*} && npx playwright install --with-deps ${v#*:}"); done
       - name: Swap probe [CI-Chromium]
         timeout-minutes: 25
-        continue-on-error: true
         env: { PW: '${{ runner.temp }}/pw-1.55.0/node_modules/playwright/index.mjs' }
         run: timeout 1450 node tests/s1-swap.mjs
       - name: Swap probe [CI-WebKit]
+        if: ${{ !cancelled() }}
         timeout-minutes: 25
         env: { PW: '${{ runner.temp }}/pw-1.65.1/node_modules/playwright/index.mjs', BROWSER: webkit }
         run: timeout 1450 node tests/s1-swap.mjs

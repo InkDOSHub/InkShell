@@ -1,12 +1,10 @@
-// S1 (swap back, safe on iOS): does the unkernel guest kernel support swap, and does a program that needs more memory than the
-// guest RAM (and > 4 GB of virtual memory) survive with a swap file on the guest disk? Measure only (no served file is touched).
-// One browser per run (BROWSER=webkit, else Chromium; PW = path of the playwright package), unkernel page (?engine=unkernel), in sequence:
-//   1. probe: /proc/swaps, /proc/meminfo Swap*, /proc/config.gz, mkswap/swapon applets, mounts, free;
-//   2. 512 MB swap file: dd + mkswap + swapon (as root through sudo) and /proc/swaps again;
-//   3. native python3 (apk add --native): touch MemTotal+256 MB of an anonymous mmap and map 5 GB virtual (touch 1 page per GB);
-//      time, exit code, Swap* from /proc/meminfo, peak PSS of the browser (all processes, 2 s samples);
-//   4. swapoff, the same program without swap (for contrast, may be killed by the OOM killer).
-// Exit 1 only when the page does not boot. Every number is [CI-WebKit] or [CI-Chromium]; WebKit on Linux is not iPad Safari.
+// S1/S2 (swap back, safe on iOS): with the kernel rebuilt with CONFIG_SWAP=y (item S2, vendor/unkernel/KERNEL), the page's
+// boot makes a swap file on the persistent data disk (inksoc-uk-setup) and sets vm.overcommit_memory=1. Proof:
+//   1. probe: /run/inksoc-swap, /proc/swaps, /proc/meminfo Swap*, overcommit, kernel;
+//   2. native python3 (apk add --native): touch MemTotal+256 MB of an anonymous mmap and map 5 GB virtual (touch 1 page per GB);
+//      time, exit code, Swap* from /proc/meminfo, peak PSS of the browser (all processes, 2 s samples).
+// Exit 1 when the page does not boot or the proof fails (no swap, SwapTotal 0, or the program does not finish with rc 0).
+// One browser per run (BROWSER=webkit, else Chromium; PW = path of the playwright package). WebKit on Linux is not iPad Safari.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -61,7 +59,7 @@ async function sh(cmd, cap = 60000) {
   const s = await until(new RegExp(`^S1E${id}2\\s*$`, 'm'), cap);
   return s == null ? null : s.slice(0, s.search(new RegExp(`^S1E${id}2`, 'm')));
 }
-const rows = []; let err = '';
+const rows = [], ok = {}; let err = '';
 const rec = (k, v) => { rows.push([k, v]); say(`[${TAG}] ${k}: ${v}`); };
 const clean = (s) => (s || 'TIMEOUT').split('\n').map((x) => x.trim()).filter((x) => x && !/^\S*[$#⇒]\s*$/.test(x) && !/^[\w@~/.:-]*[$#⇒] /.test(x)).join(' / ');
 
@@ -97,20 +95,20 @@ async function hog(label, cap) {
 
 try {
   const t0 = Date.now();
-  await p.goto(BASE + '?engine=unkernel&swap=0');
+  await p.goto(BASE + '?engine=unkernel');
   await p.evaluate(() => { if (!w) $('start').click(); });
   if (!(await until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 240000))) throw new Error('no prompt');
   rec('boot', (Date.now() - t0) + ' ms, PSS ' + pss() + ' MB');
+  // the boot swap file is made in the background: wait for its status line
+  let st = '';
+  for (let i = 0; i < 60 && !/swap on|no swap/.test(st); i++) { st = clean(await sh('cat /run/inksoc-swap 2>/dev/null; echo .', 30000)); if (!/swap on|no swap/.test(st)) await p.waitForTimeout(5000); }
+  rec('boot swap file', st + ` (${Date.now() - t0} ms after load)`);
   rec('probe /proc/swaps', clean(await sh('cat /proc/swaps; echo done')));
-  rec('probe meminfo Swap', clean(await sh('grep -i swap /proc/meminfo; echo done')));
-  rec('probe config.gz', clean(await sh('zcat /proc/config.gz 2>&1 | grep -E "CONFIG_SWAP|ZSWAP|ZRAM|ZSMALLOC|CONFIG_MMU=" ; echo done')));
-  rec('probe applets', clean(await sh('busybox --list | grep -E "^(mkswap|swapon|swapoff)$"; echo done')));
-  rec('probe kernel', clean(await sh('uname -a; id -u; free -m | head -2; mount | grep -E " / | /data " ; df -m / | tail -1')));
-  rec('probe swapon -s', clean(await sh('sudo -n swapon -s 2>&1; echo rc=$?')));
-  // 512 MB swap file
-  const t1 = Date.now();
-  rec('swap file', clean(await sh('sudo -n sh -c "f=/s1swap; grep -q \\" /data \\" /proc/mounts && f=/data/s1swap; echo file=\\$f; dd if=/dev/zero of=\\$f bs=1M count=512 2>&1 | tail -n 1; chmod 600 \\$f; mkswap \\$f 2>&1; swapon \\$f 2>&1; echo swapon-rc=\\$?; echo \\$f > /tmp/sf"; cat /proc/swaps', 300000)) + ` (${Date.now() - t1} ms)`);
-  rec('PSS after dd', pss() + ' MB');
+  const swp = clean(await sh('grep -i swap /proc/meminfo; echo overcommit=$(cat /proc/sys/vm/overcommit_memory)'));
+  rec('probe meminfo Swap', swp);
+  rec('probe kernel', clean(await sh('uname -a; free -m | head -3; mount | grep -E " /data " ; df -m /data | tail -1')));
+  ok.swap = /swap on/.test(st) && +((/SwapTotal:\s*(\d+)/.exec(swp) || [0, 0])[1]) > 0;
+  rec('PSS after swap on', pss() + ' MB');
   // the memory program
   await sh("printf '%s\\n' " + PY.map((l) => "'" + l + "'").join(' ') + ' > /tmp/h.py; echo wrote', 30000);
   const t2 = Date.now();
@@ -119,16 +117,13 @@ try {
   const a = await hog('swap', 900000);
   rec('hog WITH swap', `${a.done ? 'rc ' + a.rc : 'HUNG'} in ${a.ms} ms, peak PSS ${a.peak} MB: ${a.out}`);
   rec('after hog', clean(await sh('cat /proc/swaps; free -m | head -3; dmesg 2>/dev/null | grep -iE "oom|out of memory|killed process" | tail -n 3; echo done', 60000)));
-  if (a.done) {
-    await sh('sudo -n swapoff $(cat /tmp/sf) 2>&1; echo off-rc=$?', 120000);
-    const b = await hog('noswap', 600000);
-    rec('hog WITHOUT swap', `${b.done ? 'rc ' + b.rc : 'HUNG'} in ${b.ms} ms, peak PSS ${b.peak} MB: ${b.out}`);
-  }
+  ok.hog = a.done && a.rc === 0 && /virtual 5 GB mapped/.test(a.out);
+  ok.peak = a.peak;
 } catch (e) { err = String(e && e.stack || e); say('ERROR ' + err); }
 await browser.close().catch(() => {});
 
-const out = [`### S1 swap on the unkernel guest [${TAG} ${ver}]`, '', '| step | result |', '|---|---|', ...rows.map(([k, v]) => `| ${k} | ${String(v).replace(/\|/g, '/')} |`), '', err ? 'ERROR: ' + err.split('\n')[0] : ''].join('\n');
+const out = [`### S1 swap on the unkernel guest [${TAG} ${ver}]`, '', '| step | result |', '|---|---|', ...rows.map(([k, v]) => `| ${k} | ${String(v).replace(/\|/g, '/')} |`), '', `proof: swap ${ok.swap ? 'ON' : 'NO'}, RAM+256 MB and 5 GB virtual ${ok.hog ? 'OK' : 'FAILED'}, peak PSS ${ok.peak} MB`, err ? 'ERROR: ' + err.split('\n')[0] : ''].join('\n');
 say(out);
 if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, out + '\n');
 srv.close();
-process.exit(rows.length > 2 ? 0 : 1);
+process.exit(ok.swap && ok.hog ? 0 : 1);
