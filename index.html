@@ -228,7 +228,7 @@
   </fieldset>
   <fieldset><legend>Menu</legend>
     <p><strong>Files</strong> shows your home folder and saves files to this device. <strong>Send a file</strong> puts one in your home folder. <strong>Export</strong> and <strong>Import</strong> move files and folders between Linux and this device.</p>
-    <p><strong>WASM programs</strong> installs WebAssembly builds of programs (python3, ruby and more); on unkernel, <code>apk add</code> also installs any native Alpine package. <strong>Mount a folder</strong> shows a folder of this device (iCloud Drive, On My iPad, a disk) at <code>/mnt/NAME</code>; what programs change goes back into the real folder within two seconds where the browser allows it, otherwise the folder is read-only and Export brings results out.</p>
+    <p><strong>WASM programs</strong> installs WebAssembly builds of programs (python3, ruby and more); on unkernel, <code>apk add</code> also installs any native Alpine package. <strong>Mount a folder</strong> shows a folder of this device (iCloud Drive, On My iPad, a disk) at <code>/mnt/NAME</code> (the terminal prints the path to copy; paste it when the Hub command menu asks for the folder, or <code>cd</code> there and press Enter); what programs change goes back into the real folder within two seconds where the browser allows it, otherwise the folder is read-only and Export brings results out.</p>
     <p><strong>Monitor</strong> shows guest RAM, CPU and the page memory. <strong>Settings</strong> chooses the distro, cores, memory, disk and network.</p>
   </fieldset>
   <fieldset><legend>Licenses</legend>
@@ -261,7 +261,7 @@
 <input type="file" id="mountdir" webkitdirectory multiple hidden>
 <script src="vendor/xterm.js?v=1"></script>
 <script src="vendor/xterm-addon-web-links.js?v=1"></script>
-<script src="app.js?v=126"></script>
+<script src="app.js?v=127"></script>
 <script src="monitor.js?v=5"></script>
 </body>
 </html>

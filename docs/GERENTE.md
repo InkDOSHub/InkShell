@@ -148,6 +148,7 @@ Autorizações em vigor (semana 3, até ter 1/12): sem teto de 30 pts; 27/11 sem
 - **Contorno para o usuário**: comando WASM sem uma função → chamar a versão x86 pelo caminho completo (`busybox find ...`, `/usr/bin/python3` após `apk add --x86 python3`).
 
 ## 10. Log (1 linha por merge, mais nova em cima)
+- 2026-12-01 | (this PR) | B5 Hub menu uses the mounted folder | inkmenu/inkfinder pick() = typed path or cwd, so the terminal now prints 'Path to copy: /mnt/NAME' + hint; ls check in page-unkernel; app.js?v=127 | next: B4 measure iPad copy, B2 overlay, B3 save-out
 - 2026-12-01 | (this PR) | B1 mount as bridge on WebKit (measure, docs only) | done: reads are lazy already; a read-write bridge is impossible in Safari (no showDirectoryPicker); queue in docs/MNT-BRIDGE.md | next: B4 measure iPad copy, then B2 overlay + B3 save-out
 - 2026-12-01 | (this PR) | CONTROLE -> session 01Sq8Xj1 | manager handover (owner order) | next: swap fix, Viewer/Edit buttons, folder bridge, a-Shell group 1, Claude Code test
 - 2026-11-29 | M6-webkit | unkernel default on WebKit | owner decision after the M19 gate run (WebKit equal or better, Chromium x1.26 slower); `UK_DEFAULT = WEBKIT`, app.js?v=110, 1 CI round | next: P2, M18b, disk-write memory
