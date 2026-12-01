@@ -79,10 +79,7 @@ Autorizações em vigor (semana 3, até ter 1/12): sem teto de 30 pts; 27/11 sem
 - Economia de contexto: nunca ler arquivos grandes inteiros sem necessidade; preferir Sonnet para docs, catálogo e ajustes simples.
 
 ## 9. Estado atual (atualizar a cada merge)
-<<<<<<< HEAD
-=======
 - **1/12 (claude/ui-viewer): owner requests 1 (Ctrl+V paste) and Files View/Edit buttons are done in code (app.js?v=127), waiting for CI; check on the iPad: Ctrl+V/Cmd+V paste, View on a PDF/image/text, Edit types nano.**
->>>>>>> origin/main
 - **Manager from Tue 1/12 18:40 SP: session 01Sq8Xj1 (owner: "a sessão atual vira o gerente"). Week 5 = Tue 1/12 17:00 -> Tue 8/12 17:00, cap 30 pts.**
 - **HANDOVER 30/11 (session 013qXTaN stops; back Fri 4/12 05:00 SP). Next manager = owner's other account, from Tue 1/12.** Credit 94% of the week at stop.
   - **Live now** (hub.inkdos.workers.dev/InkShell/, app.js?v=122): unkernel is the only automatic engine (boot limit 300 s); InkSoC only by the button at the bottom of Settings ("Reserve engine"). Top bar = Running status + CPU/memory/disk/network monitors with cards; one machine menu (Files, WASM programs, Mount, Settings, About, Restart); no ☰ on unkernel. Settings: Cores/Memory/Disk sliders, Calibrate and tune (memory = half the limit, disk >= 8 GB, cores = 1), network checkboxes. Cores: 1 = kernel in the page, 2+ = kernel in Web Workers (owner: the user decides; default depends on the device). Key bar has paste; `bench` exists on unkernel (its clock is broken there: date +%N missing).
@@ -154,15 +151,12 @@ Autorizações em vigor (semana 3, até ter 1/12): sem teto de 30 pts; 27/11 sem
 
 ## 10. Log (1 linha por merge, mais nova em cima)
 - 2026-12-01 | (this PR) | rule: tests end with a short `=== SUMMARY ===` log + step summary (owner) | CLAUDE.md, docs only | next: workers add it to tests they touch
-<<<<<<< HEAD
-=======
 - 2026-12-01 | #219 | AS1 a-Shell BSD tools (banner ncal col colrm column jot lam look morse rs) | done, squash (3 of 4 CI rounds): release wasm-tools-39 = a-Shell files reused unchanged (sha256 pinned), licences from the FreeBSD man headers; wasi.js got the shared shim `ashell_getcwd/chdir/fchdir/system` + AT_FDCWD (-2) for path_open (a-Shell libc has no preopen: round 1-2 failed with EBADF on every file argument) [CI-Node]; ncal vs busybox cal differs (listed); strings/hexdump/getopt/which left to busybox | next: AS4 xmllint/xsltproc/xmlcatalog (reuse the shim), AS2 gawk
 - 2026-12-01 | claude/unkernel-030 | Option A: vendor/unkernel -> 0.3.0-261130-3ef745b (tools/vendor-unkernel.sh, workflows UK_VERSION, THIRD_PARTY_LICENSES, README; app.js?v=128, unkernel.js?v=22) | PR open, 1 of 4 CI rounds | next: swap probe numbers, PSS vs main, owner measures Workers on iPad
 - 2026-12-01 | claude/ui-viewer | P1 Ctrl+V/Cmd+V paste + V1 Files window View/Edit | PR open, 1 CI round planned; app.js?v=127; View = Hub viewer hand-off (IndexedDB + viewer page), Edit types nano '<path>' | next: owner checks on iPad, folder bridge
 - 2026-12-01 | (this PR) | C1 Claude Code in the terminal (measure) | done (2 of 2 CI rounds): `claude --version` 2.1.333 works on the unkernel guest (aarch64 musl) by the image wrapper, `apk add nodejs` + npm, and the native installer, 1024 and 3072 MiB, ~220 s total, no OOM [CI-Node]; traps: no `npm`/`ripgrep` apk in main, npm needs --allow-scripts; NOT measured: Wisp relay, WebKit memory (385 MB binary + the npm package), login/TUI | next: C2 (page test + peak PSS) only if the owner asks
 - 2026-12-01 | (this PR) | A0 a-Shell packages (read only, docs) | done: docs/ASHELL-PACKAGES.md; 57 a-Shell wasm checked, all import only wasi_snapshot_preview1 (7 add `ashell_getcwd/chdir/system`: shim needed); most reusable as is, licences to verify; BSD tools differ from Alpine (parity gaps); groups queued as AS1-AS6 in ROADMAP (~11,5 pts) | next: AS1 (2), AS2 gawk (1), AS3 small
 - 2026-12-01 | (this PR) | B1 mount as bridge on WebKit (measure, docs only) | done: reads are lazy already; a read-write bridge is impossible in Safari (no showDirectoryPicker); queue in docs/MNT-BRIDGE.md | next: B4 measure iPad copy, then B2 overlay + B3 save-out
->>>>>>> origin/main
 - 2026-12-01 | (this PR) | CONTROLE -> session 01Sq8Xj1 | manager handover (owner order) | next: swap fix, Viewer/Edit buttons, folder bridge, a-Shell group 1, Claude Code test
 - 2026-11-29 | M6-webkit | unkernel default on WebKit | owner decision after the M19 gate run (WebKit equal or better, Chromium x1.26 slower); `UK_DEFAULT = WEBKIT`, app.js?v=110, 1 CI round | next: P2, M18b, disk-write memory
 - 2026-11-29 | #178 | M19 WASM\|WASM pipes on WebKit | done, squash (4 of 4 CI rounds): no hang [CI-WebKit] (cat\|wc 10 MB 6.99 MB/s, seq\|gzip\|gzip\|wc 2100 ms ok); [CI-Chromium] 5.46 MB/s (= M18 5.5, no speed gain); cause = WebKit Worker not controlled by the service worker (XHR 404), fixed by restart | next: P2 bigger/zero-copy bridge chunks (speed), M18b
