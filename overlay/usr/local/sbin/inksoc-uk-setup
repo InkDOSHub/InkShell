@@ -86,3 +86,22 @@ chmod 755 /usr/local/sbin/awk
 if [ -x /usr/local/sbin/inksoc-net ] && ! pgrep -f "/usr/local/sbin/inksoc-net" > /dev/null 2>&1; then
   setsid /usr/local/sbin/inksoc-net < /dev/null > /dev/null 2>&1 &
 fi
+# item S1 (swap back): a swap file on the persistent data disk, so a program that needs more memory than the guest RAM
+# (or maps > 4 GB virtual) pages out to the disk instead of the browser getting a bigger Memory (iOS/iPadOS kill the tab
+# above ~1 GB of real RAM). Size = min(4 GB, free/4) of /data; made once in the background (a swap file cannot be sparse), then
+# swapon at every boot. Every failure is ignored (no /data disk, kernel without swap, no space). INKSOC_SWAP=0 = off (the page
+# sets it for ?swap=0 and for a tab whose /data is only a copy in memory).
+if [ "${INKSOC_SWAP:-1}" != 0 ] && /bin/busybox grep -q ' /data ' /proc/mounts 2>/dev/null; then
+  (
+    f=/data/.inksoc-swap
+    /bin/busybox grep -q "$f" /proc/swaps 2>/dev/null && exit 0
+    if [ ! -s $f ]; then
+      set -- $(/bin/busybox df -m /data | /bin/busybox tail -n 1)
+      mb=$(( ${4:-0} / 4 )); [ $mb -gt 4096 ] && mb=4096
+      [ $mb -ge 256 ] || exit 0
+      rm -f $f.tmp
+      dd if=/dev/zero of=$f.tmp bs=1M count=$mb 2> /dev/null && chmod 600 $f.tmp && mkswap $f.tmp > /dev/null 2>&1 && mv $f.tmp $f || { rm -f $f.tmp; exit 0; }
+    fi
+    swapon $f 2> /dev/null && echo "inksoc-uk-setup: swap on $f ($(( $(/bin/busybox wc -c < $f) / 1048576 )) MB)" > /run/inksoc-swap
+  ) > /dev/null 2>&1 < /dev/null &
+fi

@@ -101,13 +101,13 @@ export function boot({ emit }) {
   }
   async function setupWasi() {
     const tw = performance.now();
-    const r = await fetch(new URL('overlay.tar?v=55', location.href));
+    const r = await fetch(new URL('overlay.tar?v=56', location.href));
     if (!r.ok) throw new Error('overlay.tar: HTTP ' + r.status);
     const tar = new Uint8Array(await r.arrayBuffer());
     const sid = (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2)).replace(/-/g, '');
     const sw = await swReady();
     if (!vm) return;
-    const res = await root('D=/run/inksoc-overlay; rm -rf $D && mkdir -p $D && tar -xf - -C $D && sh $D/usr/local/sbin/inksoc-uk-setup $D && rm -rf $D', [], { input: tar });
+    const res = await root('SW=' + (q.get('swap') === '0' || !lock || lock.mode !== 'persistent' ? 0 : 1) + '; D=/run/inksoc-overlay; rm -rf $D && mkdir -p $D && tar -xf - -C $D && INKSOC_SWAP=$SW sh $D/usr/local/sbin/inksoc-uk-setup $D && rm -rf $D', [], { input: tar });
     if (res.exitCode !== 0) throw new Error('inksoc-uk-setup: ' + (res.stderr || res.stdout).trim().split('\n').pop());
     if (!vm) return;
     // item M11d: the mirror list (a few hundred bytes) into the guest, so apk installs stubs for these files
@@ -287,7 +287,9 @@ export function boot({ emit }) {
     dim('[ OK ] Checked browser features (' + Math.round(performance.now() - t0) + ' ms)');
     // Settings (app.js, start message `uk`): cores, memory, disk size, relays; the address (?mem=, ?net=0, ?wisp=) wins
     const uk = m.uk || {};
-    const mem = Math.max(128, Math.min(4096, parseInt(q.get('mem'), 10) || uk.mem || 384));
+    // iOS/iPadOS WebKit: never above 1024 MB of real RAM (the tab is killed far above it); the rest of a big program goes to the guest swap file (item S1)
+    const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const mem = Math.max(128, Math.min(IOS ? 1024 : 4096, parseInt(q.get('mem'), 10) || uk.mem || 384));
     const cpus = Math.max(1, Math.min(8, uk.cpus || 1));
     // test (owner 29/11): ?smp=1 runs the kernel in Web Workers, as unkernel.dev does for more than 1 CPU (needs a
     // cross-origin isolated page, as the Hub). Without it the kernel runs in the page and gets 1 CPU (iPad: nproc 1).
