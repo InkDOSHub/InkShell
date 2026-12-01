@@ -35,18 +35,21 @@ async function sh(name, cmd, t = 300) {
 }
 
 await sh('guest', 'uname -a; cat /etc/alpine-release; free -m; df -m / | tail -1; nproc; ldd --version 2>&1 | head -1');
-// Claude Code on Alpine (musl) needs libgcc, libstdc++, ripgrep (Anthropic docs)
-const apk = await sh('apk add nodejs npm libgcc libstdc++ ripgrep curl bash', 'apk add nodejs npm libgcc libstdc++ ripgrep curl bash 2>&1 | tail -5');
-const node = await sh('node --version, npm --version, arch', 'node --version; npm --version; node -p "process.arch+\' \'+process.platform+\' \'+process.versions.v8"');
-await sh('npm registry reachable (npm view)', 'npm view @anthropic-ai/claude-code version engines optionalDependencies --json 2>&1 | head -30', 120);
-const inst = await sh('npm i -g @anthropic-ai/claude-code', 'export DISABLE_AUTOUPDATER=1; npm i -g @anthropic-ai/claude-code --no-audit --no-fund --loglevel=http 2>&1 | tail -25; ls -la $(npm root -g)/@anthropic-ai/ 2>&1 | head; du -sm $(npm root -g)/@anthropic-ai 2>&1');
-await sh('claude --version (npm)', 'export DISABLE_AUTOUPDATER=1 USE_BUILTIN_RIPGREP=0; command -v claude; claude --version 2>&1 | head -5', 120);
-await sh('claude --help (npm)', 'export DISABLE_AUTOUPDATER=1 USE_BUILTIN_RIPGREP=0; claude --help 2>&1 | head -8', 120);
+// round 1: one failing name (npm, ripgrep: not in Alpine 3.24 main/community here) made the whole `apk add` fail; add one by one.
+// The guest image has wrappers in /usr/lib/kw/bin (node, claude...) that install the real program on first use.
+await sh('wrappers', 'ls /usr/lib/kw/bin 2>&1 | head -40; echo PATH=$PATH; cat /etc/apk/repositories');
+for (const pkg of ['bash', 'curl', 'libgcc', 'libstdc++', 'ripgrep', 'nodejs', 'npm']) await sh('apk add ' + pkg, `apk add ${pkg} 2>&1 | tail -3; apk info -e ${pkg} >/dev/null && echo INSTALLED || echo MISSING`, 120);
+await sh('node --version, arch', 'command -v node; node --version; node -p "process.arch+\' \'+process.platform+\' \'+process.versions.v8"; command -v npm; npm --version');
+await sh('npm registry reachable (npm view)', 'npm view @anthropic-ai/claude-code version engines --json 2>&1 | head -12', 120);
+await sh('npm i -g @anthropic-ai/claude-code (scripts allowed)', 'export DISABLE_AUTOUPDATER=1; npm i -g --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code --no-audit --no-fund 2>&1 | tail -12; P=$(npm prefix -g); echo prefix=$P; ls -la $P/bin; du -sm $(npm root -g)/@anthropic-ai/* 2>&1; ls -la $(npm root -g)/@anthropic-ai/claude-code | head -20');
+await sh('claude --version (npm global, explicit path)', 'export DISABLE_AUTOUPDATER=1 USE_BUILTIN_RIPGREP=0; B=$(npm prefix -g)/bin/claude; ls -la $B; head -c 200 $B | head -3; $B --version 2>&1 | head -5', 120);
+await sh('claude --help (npm global)', 'export DISABLE_AUTOUPDATER=1 USE_BUILTIN_RIPGREP=0; $(npm prefix -g)/bin/claude --help 2>&1 | head -6', 120);
+await sh('claude --version (kw wrapper: first use installs the native build)', 'export DISABLE_AUTOUPDATER=1 USE_BUILTIN_RIPGREP=0; command -v claude; claude --version 2>&1 | head -5; ls -laL ~/.local/bin/claude; du -sm ~/.local/share/claude 2>&1; df -m /root | tail -1', 120);
 await sh('free + dmesg after npm', 'free -m; dmesg 2>/dev/null | grep -i -E "oom|out of memory|killed process|segfault|unhandled" | tail -5; echo done');
 
 // native installer (documented: curl -fsSL https://claude.ai/install.sh | bash); fetch first so the stop point is visible
-await sh('native installer: download install.sh', 'curl -fsSL -o /tmp/install.sh https://claude.ai/install.sh; echo rc=$?; wc -c /tmp/install.sh; head -c 600 /tmp/install.sh', 120);
-await sh('native installer: bash install.sh', 'export DISABLE_AUTOUPDATER=1; bash /tmp/install.sh 2>&1 | tail -25; ls -la ~/.local/bin ~/.local/share/claude 2>&1 | head');
+await sh('native installer: download install.sh', 'command -v curl bash; curl -fsSL -o /tmp/install.sh https://claude.ai/install.sh; echo rc=$?; wc -c /tmp/install.sh; head -c 600 /tmp/install.sh', 120);
+await sh('native installer: bash install.sh', 'export DISABLE_AUTOUPDATER=1; rm -rf ~/.local/share/claude ~/.local/bin/claude; bash /tmp/install.sh 2>&1 | tail -25; ls -la ~/.local/bin ~/.local/share/claude/versions 2>&1 | head');
 await sh('claude --version (native)', 'export DISABLE_AUTOUPDATER=1 USE_BUILTIN_RIPGREP=0; ~/.local/bin/claude --version 2>&1 | head -5', 120);
 await sh('final memory', 'free -m; ps | head -5');
 
