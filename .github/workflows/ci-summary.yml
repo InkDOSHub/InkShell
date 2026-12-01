@@ -1,0 +1,120 @@
+name: CI summary
+
+# Short per-run summary so agents never read full logs. Runs from the default branch only.
+on:
+  workflow_run:
+    workflows:
+      - "Archivers bench"
+      - "AS1 a-Shell tools on unkernel"
+      - "AS4 xml tools on unkernel"
+      - "b.py compare (InkShell vs unkernel)"
+      - "bc bench"
+      - "Terminal benchmark"
+      - "Big file in /mnt (WebKit)"
+      - "C1 Claude Code on unkernel"
+      - "Everyday commands bench"
+      - "Coreutils bench"
+      - "diff bench"
+      - "Engine build"
+      - "Code graph"
+      - "grep bench"
+      - "Init profile"
+      - "less bench"
+      - "M10 memory parts"
+      - "M11 apk memory"
+      - "M12 speed gap"
+      - "M14 files"
+      - "M16 SDK copies"
+      - "M18 wasm speed"
+      - "M19 non-blocking pipes"
+      - "M3 catalog on unkernel"
+      - "M4 host folder on unkernel"
+      - "M7 Hub commands on unkernel"
+      - "M9 WASM spawn cost"
+      - "Processes bench"
+      - "Linux test"
+      - "Text tools bench"
+      - "v86 compare"
+      - "WASI spawn profile"
+      - "WebAssembly tools"
+      - "WebKit benchmark"
+      - "WebKit probe"
+      - "WebKit WASM tools"
+      - "Store download over wisp"
+    types: [completed]
+
+permissions:
+  actions: read
+  pull-requests: write
+  contents: read
+
+jobs:
+  summary:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/github-script@v7.0.1
+        with:
+          script: |
+            const run = context.payload.workflow_run;
+            const {owner, repo} = context.repo;
+            const clean = s => s.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '')
+              .replace(/^\d{4}-\d\d-\d\dT[\d:.]+Z ?/, '');
+            const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun,
+              {owner, repo, run_id: run.id, per_page: 100});
+            const out = [`### ${run.name} @ ${run.head_sha.slice(0, 7)}: ${run.conclusion} ([run](${run.html_url}))`];
+            for (const j of jobs) {
+              const secs = j.started_at && j.completed_at ? Math.round((new Date(j.completed_at) - new Date(j.started_at)) / 1000) : 0;
+              out.push(`- ${j.name}: ${j.conclusion} (${secs}s)`);
+              let lines = [];
+              try {
+                const r = await github.rest.actions.downloadJobLogsForWorkflowRun({owner, repo, job_id: j.id});
+                lines = String(r.data).split('\n').map(clean);
+              } catch (e) { out.push(`  (log not available: ${e.status || e.message})`); continue; }
+              const i = lines.findIndex(l => l.includes('=== SUMMARY ==='));
+              if (i >= 0) {
+                const blk = [];
+                for (const l of lines.slice(i + 1)) {
+                  if (l.startsWith('##[')) break;
+                  if (l.trim()) blk.push(l);
+                  if (blk.length >= 15) break;
+                }
+                out.push(...blk.map(l => '  ' + l));
+              } else if (j.conclusion === 'failure') {
+                const step = (j.steps || []).find(s => s.conclusion === 'failure');
+                out.push(`  failed step: ${step ? step.name : '?'}`);
+                let end = lines.map(l => l.includes('##[error]')).lastIndexOf(true);
+                if (end < 0) end = lines.length - 1;
+                const tail = lines.slice(0, end + 1).filter(l => l.trim()).slice(-15);
+                out.push(...tail.map(l => '  ' + l));
+              }
+            }
+            const section = out.join('\n');
+            await core.summary.addRaw(section, true).write();
+
+            let pr = (run.pull_requests || [])[0]?.number;
+            if (!pr && run.head_branch) {
+              const l = await github.rest.pulls.list({owner, repo, state: 'open',
+                head: `${run.head_repository.owner.login}:${run.head_branch}`});
+              pr = l.data[0]?.number;
+            }
+            if (!pr) { core.info('no PR for this run'); return; }
+
+            const MARK = '<!-- ci-summary -->';
+            const comments = await github.paginate(github.rest.issues.listComments,
+              {owner, repo, issue_number: pr, per_page: 100});
+            const mine = comments.find(c => c.body.includes(MARK));
+            const secs = new Map();
+            if (mine) {
+              for (const m of mine.body.matchAll(/<!-- sec:(.*?) -->\n([\s\S]*?)\n<!-- \/sec -->/g)) secs.set(m[1], m[2]);
+            }
+            secs.set(run.name, section);
+            const build = limit => [MARK, ...[...secs].map(([n, s]) =>
+              `<!-- sec:${n} -->\n${s.split('\n').slice(0, limit).join('\n')}\n<!-- /sec -->`)].join('\n');
+            let body = build(1000);
+            for (const lim of [12, 4, 1]) {
+              if (body.split('\n').length <= 60) break;
+              body = build(lim);
+            }
+            if (mine) await github.rest.issues.updateComment({owner, repo, comment_id: mine.id, body});
+            else await github.rest.issues.createComment({owner, repo, issue_number: pr, body});
