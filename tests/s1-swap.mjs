@@ -97,7 +97,7 @@ async function hog(label, cap) {
 
 try {
   const t0 = Date.now();
-  await p.goto(BASE + '?engine=unkernel');
+  await p.goto(BASE + '?engine=unkernel&swap=0');
   await p.evaluate(() => { if (!w) $('start').click(); });
   if (!(await until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 240000))) throw new Error('no prompt');
   rec('boot', (Date.now() - t0) + ' ms, PSS ' + pss() + ' MB');
@@ -109,7 +109,7 @@ try {
   rec('probe swapon -s', clean(await sh('sudo -n swapon -s 2>&1; echo rc=$?')));
   // 512 MB swap file
   const t1 = Date.now();
-  rec('swap file', clean(await sh('sudo -n sh -c "dd if=/dev/zero of=/swapfile bs=1M count=512 2>&1 | tail -n 1; chmod 600 /swapfile; mkswap /swapfile 2>&1; swapon /swapfile 2>&1; echo swapon-rc=$?"; cat /proc/swaps', 300000)) + ` (${Date.now() - t1} ms)`);
+  rec('swap file', clean(await sh('sudo -n sh -c "f=/s1swap; grep -q \\" /data \\" /proc/mounts && f=/data/s1swap; echo file=\\$f; dd if=/dev/zero of=\\$f bs=1M count=512 2>&1 | tail -n 1; chmod 600 \\$f; mkswap \\$f 2>&1; swapon \\$f 2>&1; echo swapon-rc=\\$?; echo \\$f > /tmp/sf"; cat /proc/swaps', 300000)) + ` (${Date.now() - t1} ms)`);
   rec('PSS after dd', pss() + ' MB');
   // the memory program
   await sh("printf '%s\\n' " + PY.map((l) => "'" + l + "'").join(' ') + ' > /tmp/h.py; echo wrote', 30000);
@@ -120,7 +120,7 @@ try {
   rec('hog WITH swap', `${a.done ? 'rc ' + a.rc : 'HUNG'} in ${a.ms} ms, peak PSS ${a.peak} MB: ${a.out}`);
   rec('after hog', clean(await sh('cat /proc/swaps; free -m | head -3; dmesg 2>/dev/null | grep -iE "oom|out of memory|killed process" | tail -n 3; echo done', 60000)));
   if (a.done) {
-    await sh('sudo -n swapoff /swapfile 2>&1; echo off-rc=$?', 120000);
+    await sh('sudo -n swapoff $(cat /tmp/sf) 2>&1; echo off-rc=$?', 120000);
     const b = await hog('noswap', 600000);
     rec('hog WITHOUT swap', `${b.done ? 'rc ' + b.rc : 'HUNG'} in ${b.ms} ms, peak PSS ${b.peak} MB: ${b.out}`);
   }
