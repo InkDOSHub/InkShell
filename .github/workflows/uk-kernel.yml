@@ -118,3 +118,13 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -m "S2: unkernel kernel rebuilt with CONFIG_SWAP=y (pithings/unkernel ${UK_COMMIT::7})"
           for i in 1 2 3; do git pull -q --rebase origin "${GITHUB_REF_NAME}" && git push && break; sleep 5; done
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo '=== SUMMARY ==='
+            [ -f "$RUNNER_TEMP/k/kernel-up.wasm" ] && echo "OK kernels built: UP $(stat -c %s "$RUNNER_TEMP/k/kernel-up.wasm") B, SMP $(stat -c %s "$RUNNER_TEMP/k/kernel-smp.wasm") B" || echo "FAIL kernel build (see the build step)"
+            [ -f "$RUNNER_TEMP/k/kernel-config.diff" ] && echo "config diff: $(grep -c '^[-+][^-+]' "$RUNNER_TEMP/k/kernel-config.diff") lines changed: $(grep '^[-+][^-+]' "$RUNNER_TEMP/k/kernel-config.diff" | tr '\n' ' ' | cut -c1-300)"
+            grep -q 'identical' "$RUNNER_TEMP/rebundle.log" 2>/dev/null && echo "OK bundle: $(grep '^new bundle' "$RUNNER_TEMP/rebundle.log" | cut -c1-200)" || echo "FAIL or not reached: rebundle"
+            grep '^sha256' vendor/unkernel/KERNEL 2>/dev/null || true
+          } | tee -a "$GITHUB_STEP_SUMMARY"

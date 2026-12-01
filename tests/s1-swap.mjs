@@ -122,8 +122,18 @@ try {
 } catch (e) { err = String(e && e.stack || e); say('ERROR ' + err); }
 await browser.close().catch(() => {});
 
-const out = [`### S1 swap on the unkernel guest [${TAG} ${ver}]`, '', '| step | result |', '|---|---|', ...rows.map(([k, v]) => `| ${k} | ${String(v).replace(/\|/g, '/')} |`), '', `proof: swap ${ok.swap ? 'ON' : 'NO'}, RAM+256 MB and 5 GB virtual ${ok.hog ? 'OK' : 'FAILED'}, peak PSS ${ok.peak} MB`, err ? 'ERROR: ' + err.split('\n')[0] : ''].join('\n');
-say(out);
-if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, out + '\n');
+// detail table to the log; the short summary (owner rule 1/12) to s2-summary-<browser>.txt, printed + $GITHUB_STEP_SUMMARY by the workflow
+say(['', `### swap on the unkernel guest [${TAG} ${ver}]`, ...rows.map(([k, v]) => `${k}: ${v}`)].join('\n'));
+const get = (k) => String((rows.find((r) => r[0] === k) || [0, '-'])[1]).slice(0, 160);
+const sum = [
+  `[${TAG}] ${ok.swap && ok.hog ? 'OK' : 'FAIL'} swap proof (${ver})`,
+  `[${TAG}] boot: ${get('boot')}`,
+  `[${TAG}] ${ok.swap ? 'OK' : 'FAIL'} swap: ${get('boot swap file')}; ${get('probe meminfo Swap')}`,
+  `[${TAG}] ${ok.hog ? 'OK' : 'FAIL'} MemTotal+256 MB touched + 5 GB virtual map: ${get('hog WITH swap')}`,
+  `[${TAG}] peak PSS during the program: ${ok.peak ?? '-'} MB`,
+  ...(err ? [`[${TAG}] ERROR: ${err.split('\n')[0].slice(0, 200)}`] : []),
+].join('\n');
+fs.writeFileSync(`s2-summary-${WK ? 'webkit' : 'chromium'}.txt`, sum + '\n');
+say('=== SUMMARY ===\n' + sum);
 srv.close();
 process.exit(ok.swap && ok.hog ? 0 : 1);

@@ -30,3 +30,7 @@ jobs:
         timeout-minutes: 25
         env: { PW: '${{ runner.temp }}/pw-1.65.1/node_modules/playwright/index.mjs', BROWSER: webkit }
         run: timeout 1450 node tests/s1-swap.mjs
+      - name: Summary
+        if: always()
+        run: |
+          { echo '=== SUMMARY ==='; cat s2-summary-*.txt 2>/dev/null || echo 'FAIL no summary (the probe did not finish)'; } | tee -a "$GITHUB_STEP_SUMMARY"
