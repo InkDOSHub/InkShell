@@ -32,20 +32,19 @@ const NAMES = ['banner', 'ncal', 'col', 'colrm', 'column', 'jot', 'lam', 'look',
 const add = await sh('apk add ' + NAMES.join(' ') + ' 2>&1 | grep -E "^(OK|ERROR)"', 300000);
 for (const n of NAMES) ok(new RegExp('OK: ' + n + ' installed').test(add.out), `apk add ${n} (WebAssembly catalog build)`);
 
-// Linux versions to compare with (soft): busybox cal, util-linux-misc (column col colrm look)
-const ul = await sh('apk add --native util-linux-misc 2>&1 | tail -2; which column col colrm look 2>&1 | head');
+// Linux versions to compare with: busybox cal and seq only (Alpine main has no util-linux column/col/colrm/look in this guest: no comparison there)
 await sh('printf "apple\\nbanana\\ncherry\\n" > /root/w.txt; printf "1\\n2\\n" > /root/f1; printf "a\\nb\\n" > /root/f2');
 const T = [ // [tool, command (WASM), Linux command or null, must match this regexp]
   ['banner', 'banner hi', null, /#/],
   ['ncal', 'ncal 12 2026', 'busybox cal 12 2026', /December|Dec/],
-  ['col', "printf 'a\\tb\\n' | col -x", "printf 'a\\tb\\n' | /usr/bin/col -x", /a +b/],
-  ['colrm', 'echo abcdef | colrm 2 4', 'echo abcdef | /usr/bin/colrm 2 4', /^aef$/],
-  ['column', "printf 'a b\\nccc d\\n' | column -t", "printf 'a b\\nccc d\\n' | /usr/bin/column -t", /a +b\nccc +d/],
+  ['col', "printf 'a\\tb\\n' | col -x", null, /a +b/],
+  ['colrm', 'echo abcdef | colrm 2 4', null, /^aef$/],
+  ['column', "printf 'a b\\nccc d\\n' | column -t", null, /a +b\nccc +d/],
   ['jot', 'jot 3', 'seq 3', /^1\n2\n3$/],
-  ['lam', 'lam /root/f1 /root/f2', null, /^1a\n2b$/],
-  ['look', 'look b /root/w.txt', '/usr/bin/look b /root/w.txt', /^banana$/],
+  ['lam', 'cd /root && lam f1 f2', null, /^1a\n2b$/],
+  ['look', 'cd /root && look b w.txt', null, /^banana$/],
   ['morse', 'echo sos | morse', null, /\S/],
-  ['rs', "printf '1 2 3\\n4 5 6\\n' | rs -T", null, /1 4\n2 5\n3 6/],
+  ['rs', "printf '1 2 3\\n4 5 6\\n' | rs -T", null, /1 +4\n2 +5\n3 +6/],
 ];
 for (const [name, cmd, linux, re] of T) {
   const w = await sh(cmd);

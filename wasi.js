@@ -237,7 +237,7 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
   let nextFd = 3;
   const opendir = (p) => sys(257, [-100, BASE, 0x10000 | 0x80000], cstr(p)).r;
   const preopen = (lfd, name) => { if (lfd >= 0) { fds.set(nextFd, lfd); pre.set(nextFd++, name); } };
-  let slot = null, vroot = -1, cwdFd = -1, rootFd = -1, shellCwd = '/'; // shellCwd: what ashell_getcwd answers (a-Shell builds, item AS1)
+  let slot = null, vroot = -1, cwdFd = -1, rootFd = -1, shellCwd = '/', cwdChanged = false; // shellCwd: what ashell_getcwd answers (a-Shell builds, item AS1)
   const hints = []; // { h: path without the leading "/" or "./", abs: it began with "/" }
   const strip = (x) => { for (;;) { if (x[0] === '/') x = x.slice(1); else if (x.startsWith('./')) x = x.slice(2); else if (x === '.') x = ''; else break; } return x.replace(/\/+$/, ''); };
   const has = (lfd, name) => sys(262, [lfd, BASE, BASE + 4096, 0x100], cstr(name), 4096 + 144).r === 0;
@@ -393,9 +393,11 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
   const u8 = () => new Uint8Array(mem.buffer);
   const L = (fd) => fds.get(fd);
   const str = (p, n) => dec.decode(u8().slice(p, p + n));
-  const at = (fd, p) => (fd === vroot ? (pick(p) ? rootFd : cwdFd) : L(fd)); // the Linux fd for a path on fd
+  // a-Shell's wasi-libc (no preopen of the folder) calls path_open & co with dirfd = AT_FDCWD (-100): the process's own folder, as Linux openat
+  const at = (fd, p) => (fd === -100 ? -100 : fd === vroot ? (pick(p) ? rootFd : cwdFd) : L(fd)); // the Linux fd for a path on fd
   const pathCall = (nr, fd, p, n, extra = [], outLen = 0) => {
-    const s = str(p, n), lfd = at(fd, s); if (lfd == null) return { r: -9 };
+    let s = str(p, n); const lfd = at(fd, s); if (lfd == null) return { r: -9 };
+    if (fd === -100 && cwdChanged && s[0] !== '/') s = shellCwd + '/' + s; // after ashell_chdir
     return sys(nr, [lfd, BASE, ...extra], cstr(s), outLen);
   };
   const filestat = (b, ptr) => {
@@ -597,7 +599,7 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
       for (const s of ((t[0] === '/' ? '' : shellCwd + '/') + t).split('/')) { if (!s || s === '.') continue; if (s === '..') parts.pop(); else parts.push(s); }
       const abs = '/' + parts.join('/'), fd = opendir(abs);
       if (fd < 0) return errno(fd);
-      sys(3, [fd]); shellCwd = abs; return 0;
+      sys(3, [fd]); shellCwd = abs; cwdChanged = true; return 0;
     },
     ashell_fchdir: () => 52,
     ashell_system: (p, n) => {
