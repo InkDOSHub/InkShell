@@ -393,11 +393,11 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
   const u8 = () => new Uint8Array(mem.buffer);
   const L = (fd) => fds.get(fd);
   const str = (p, n) => dec.decode(u8().slice(p, p + n));
-  // a-Shell's wasi-libc (no preopen of the folder) calls path_open & co with dirfd = AT_FDCWD (-100): the process's own folder, as Linux openat
-  const at = (fd, p) => (fd === -100 ? -100 : fd === vroot ? (pick(p) ? rootFd : cwdFd) : L(fd)); // the Linux fd for a path on fd
+  // a-Shell's wasi-libc (no preopen of the folder) calls path_open & co with dirfd = AT_FDCWD (-2 in wasi-libc, -100 in musl headers): the process's own folder, as Linux openat
+  const at = (fd, p) => (fd === -2 || fd === -100 ? -100 : fd === vroot ? (pick(p) ? rootFd : cwdFd) : L(fd)); // the Linux fd for a path on fd
   const pathCall = (nr, fd, p, n, extra = [], outLen = 0) => {
     let s = str(p, n); const lfd = at(fd, s); if (lfd == null) return { r: -9 };
-    if (fd === -100 && cwdChanged && s[0] !== '/') s = shellCwd + '/' + s; // after ashell_chdir
+    if ((fd === -2 || fd === -100) && cwdChanged && s[0] !== '/') s = shellCwd + '/' + s; // after ashell_chdir
     return sys(nr, [lfd, BASE, ...extra], cstr(s), outLen);
   };
   const filestat = (b, ptr) => {
