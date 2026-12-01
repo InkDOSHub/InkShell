@@ -142,12 +142,14 @@ Autorizações em vigor (semana 3, até ter 1/12): sem teto de 30 pts; 27/11 sem
     5. others: figlet, kilo, nnn, oathtool, gnu-pw-mgr, lzmadec, f2c, scheme-s7, shellcheck (Haskell: hard), checkbashisms (perl script), markdown-it (JS: qjs), imgcat (terminal images).
     6. big: llvm (we have clang), pandoc (Haskell), graphviz, texlive, jupyter, swift-format; editor web bundles (ace/codemirror/monaco) only if the Hub viewer request needs them.
   - First step (1 pt, Sonnet): read holzschu/a-shell-packages (needs repository access) to see which a-Shell .wasm files can be reused as they are (licence, plain WASI vs a-Shell-only imports) and which must be built here; then put the groups above in the queue with points.
+    - DONE 1/12 (A0): see docs/ASHELL-PACKAGES.md; groups queued as AS1-AS6 in ROADMAP.
 - **Fora**: teste do ruby (o dono: não fazer).
 - **Semana que vem**: continuar a fila acima de onde parar.
 - **PRs abertos de propósito**: #80 (não dar merge), #38 (teste iPad).
 - **Contorno para o usuário**: comando WASM sem uma função → chamar a versão x86 pelo caminho completo (`busybox find ...`, `/usr/bin/python3` após `apk add --x86 python3`).
 
 ## 10. Log (1 linha por merge, mais nova em cima)
+- 2026-12-01 | (this PR) | A0 a-Shell packages (read only, docs) | done: docs/ASHELL-PACKAGES.md; 57 a-Shell wasm checked, all import only wasi_snapshot_preview1 (7 add `ashell_getcwd/chdir/system`: shim needed); most reusable as is, licences to verify; BSD tools differ from Alpine (parity gaps); groups queued as AS1-AS6 in ROADMAP (~11,5 pts) | next: AS1 (2), AS2 gawk (1), AS3 small
 - 2026-12-01 | (this PR) | CONTROLE -> session 01Sq8Xj1 | manager handover (owner order) | next: swap fix, Viewer/Edit buttons, folder bridge, a-Shell group 1, Claude Code test
 - 2026-11-29 | M6-webkit | unkernel default on WebKit | owner decision after the M19 gate run (WebKit equal or better, Chromium x1.26 slower); `UK_DEFAULT = WEBKIT`, app.js?v=110, 1 CI round | next: P2, M18b, disk-write memory
 - 2026-11-29 | #178 | M19 WASM\|WASM pipes on WebKit | done, squash (4 of 4 CI rounds): no hang [CI-WebKit] (cat\|wc 10 MB 6.99 MB/s, seq\|gzip\|gzip\|wc 2100 ms ok); [CI-Chromium] 5.46 MB/s (= M18 5.5, no speed gain); cause = WebKit Worker not controlled by the service worker (XHR 404), fixed by restart | next: P2 bigger/zero-copy bridge chunks (speed), M18b
