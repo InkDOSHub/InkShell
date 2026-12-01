@@ -131,6 +131,16 @@ Autorizações em vigor (semana 3, até ter 1/12): sem teto de 30 pts; 27/11 sem
   2. **Pasta montada = ponte, sem cópia**: a pasta local (app Arquivos do iPad, Explorer do Windows) aparece no terminal sem duplicar no aparelho, como o XeOS faz; fazer igual no Safari/WebKit. Risco conhecido: Safari não tem `showDirectoryPicker`; `<input webkitdirectory>` só lê e copia (ver `mnt-fs.js`, `app.js` item M14). Começar medindo o que o WebKit permite (1 pt) antes de prometer.
   3. **Swap de volta (auditoria antes de mexer)**: programas >4 GB de memória virtual no WebKit/iOS com teto seguro ~1 GB de RAM real. Mapear e LISTAR (arquivo, função/trecho, risco) antes de alterar código: (1) leitura/escrita de `ctl[0..7]` e `ctl[4]` pelos cores e pelo swap I/O worker com vários cores ao mesmo tempo; (2) como o unkernel traduz endereços x64 >4 GB e limita o pool de frames a ~1 GB; (3) bugs de offset 64 bits, buffers temporários, fallback em RAM e limpeza no encerramento; (4) o que não combina com `Atomics.wait`/OPFS no WebKit. Só depois corrigir.
   4. **Claude Code no terminal**: testar se o terminal instala e roda o Claude Code completo (ex.: `apk add --x86 nodejs npm` + `npm i -g @anthropic-ai/claude-code`, ou o instalador nativo) e anotar o caminho que funciona (ou onde trava).
+- **Owner request 1/12: a-Shell packages in our catalog, same behaviour as native ("portabilidade 100%")**:
+  - Rule for every catalog package (old and new): same options, output and exit codes as the native Alpine program. Proof = a test that runs the same commands on the x86 Alpine version and the WASM one and compares the output (ANSI stripped). Where WASI cannot do it (fork, threads, raw sockets, signals), the gap is listed in the catalog description and `apk add --x86 NAME` stays the fallback. Audit the 40+ packages already in the catalog against this rule (known gaps: vim `:!`, nano UTF-8/resize, git clone, curl FTP/-F, awk system()).
+  - a-Shell list (owner, `pkg search`) not yet in our catalog, grouped by work:
+    1. small BSD/util-linux text tools (1 item, one release): banner, cal, ncal, col, colrm, column, getopt, hexdump, jot, lam, look, rs, strings, which, morse, ufetch, base64/comm/csplit/cut/expand/fmt/fold/join/mktemp/nl/paste/printf/seq/split/unexpand (check first which ones our coreutils already gives).
+    2. gawk (GPL, separate program, like grep).
+    3. Rust/Go single binaries: bat, sd, fq, yq, glow, numbat, sg (ast-grep), age, minisign, betterleaks, json2csv.
+    4. libxml2/libxslt: xmllint, xmlcatalog, xsltproc.
+    5. others: figlet, kilo, nnn, oathtool, gnu-pw-mgr, lzmadec, f2c, scheme-s7, shellcheck (Haskell: hard), checkbashisms (perl script), markdown-it (JS: qjs), imgcat (terminal images).
+    6. big: llvm (we have clang), pandoc (Haskell), graphviz, texlive, jupyter, swift-format; editor web bundles (ace/codemirror/monaco) only if the Hub viewer request needs them.
+  - First step (1 pt, Sonnet): read holzschu/a-shell-packages (needs repository access) to see which a-Shell .wasm files can be reused as they are (licence, plain WASI vs a-Shell-only imports) and which must be built here; then put the groups above in the queue with points.
 - **Fora**: teste do ruby (o dono: não fazer).
 - **Semana que vem**: continuar a fila acima de onde parar.
 - **PRs abertos de propósito**: #80 (não dar merge), #38 (teste iPad).
