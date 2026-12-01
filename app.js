@@ -67,7 +67,7 @@ $('calib').onclick = async () => {
   $('calib').disabled = true;
   await stop(true);
   limits.set(Object.assign(limits.get(), { calib: { mb: 0, running: true } }));
-  const c = new Worker('worker.js?v=105');
+  const c = new Worker('worker.js?v=106');
   c.onmessage = (ev) => {
     const d = ev.data; if (d.type !== 'calib') return;
     const s = limits.get();
@@ -167,7 +167,7 @@ showData();
 $('erase').onclick = () => {
   if (!confirm('Erase your Linux user, files and installed programs, and start again from a clean Alpine?')) return;
   stop(false).then(() => {
-    const r = new Worker('worker.js?v=105');
+    const r = new Worker('worker.js?v=106');
     r.onmessage = () => { r.terminate(); pref.set('alpine-user', ''); showData(); };
     r.postMessage({ type: 'reset' });
   });
@@ -222,7 +222,7 @@ function wasiStart(m) {
   if (!m.bytes && !(m.key && wasiMods.has(m.key) && wasiSlots.has(m.key))) { if (w) w.postMessage({ type: 'wasi-bytes', pid: m.pid }); return; }
   const pp = WPROF ? [['start-msg', wnow()]] : null, nb = m.bytes ? m.bytes.byteLength : 0;
   if (pp) wprofPage.set(m.pid, pp);
-  const b = new Worker('wasi-worker.js?v=96', { type: 'module' });
+  const b = new Worker('wasi-worker.js?v=97', { type: 'module' });
   if (pp) pp.push(['worker-new', wnow()]);
   wasiWorkers.set(m.pid, b);
   b.onmessage = (ev) => {
@@ -253,7 +253,7 @@ function ukEngine() {
     terminate() { dead = true; if (eng) eng.stop(); },
   };
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
-  import('./unkernel.js?v=21').then((mod) => {
+  import('./unkernel.js?v=22').then((mod) => {
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);
     if (dead) eng.stop();
@@ -264,7 +264,7 @@ function start() {
   if (starting || w) return;
   starting = true;
   term.write(UK ? '\x1b[2mStarting Alpine Linux on unkernel (a Linux kernel in WebAssembly, aarch64)…\x1b[0m\r\n' : '\x1b[2mStarting Alpine Linux on InkSoC…\x1b[0m\r\n');
-  w = UK ? ukEngine() : new Worker('worker.js?v=105');
+  w = UK ? ukEngine() : new Worker('worker.js?v=106');
   starting = false;
   w.onmessage = (ev) => {
     const m = ev.data;

@@ -237,7 +237,7 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
   let nextFd = 3;
   const opendir = (p) => sys(257, [-100, BASE, 0x10000 | 0x80000], cstr(p)).r;
   const preopen = (lfd, name) => { if (lfd >= 0) { fds.set(nextFd, lfd); pre.set(nextFd++, name); } };
-  let slot = null, vroot = -1, cwdFd = -1, rootFd = -1;
+  let slot = null, vroot = -1, cwdFd = -1, rootFd = -1, shellCwd = '/'; // shellCwd: what ashell_getcwd answers (a-Shell builds, item AS1)
   const hints = []; // { h: path without the leading "/" or "./", abs: it began with "/" }
   const strip = (x) => { for (;;) { if (x[0] === '/') x = x.slice(1); else if (x.startsWith('./')) x = x.slice(2); else if (x === '.') x = ''; else break; } return x.replace(/\/+$/, ''); };
   const has = (lfd, name) => sys(262, [lfd, BASE, BASE + 4096, 0x100], cstr(name), 4096 + 144).r === 0;
@@ -259,6 +259,7 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
   try {
     const { r, out } = sys(79, [BASE, 4096], null, 4096);
     const cwd = r > 1 ? dec.decode(out.subarray(0, r - 1)) : '/';
+    shellCwd = cwd;
     slot = cwd !== '/' ? slotOf(bytes, slots, onSlot, key) : null;
     if (slot) { // real root at "/", the shell's folder becomes wasi-libc's cwd (see environ_get)
       envs = [...envs.filter((e) => !e.startsWith('PWD=')), 'PWD=' + cwd];
@@ -584,6 +585,26 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
       }
       if (wait > 0) { const ts = new Uint8Array(16), tv = new DataView(ts.buffer); tv.setBigUint64(0, BigInt(Math.floor(wait / 1e9)), true); tv.setBigUint64(8, BigInt(wait % 1e9), true); sys(35, [BASE, 0], ts); }
       d.setUint32(np, n, true); return 0;
+    },
+    // a-Shell's wasi-libc (holzschu/wasi-libc, programs of github.com/holzschu/a-Shell-commands) replaces getcwd/chdir/fchdir/system
+    // with imports in the wasi_snapshot_preview1 module itself (item AS1; shared by the catalog's a-Shell programs):
+    //   ashell_getcwd(buf, len, &used): the shell's folder; ashell_chdir(path, len): checked, then only what getcwd answers
+    //   (relative paths of fd calls still follow the folder the program started in); ashell_fchdir: not supported;
+    //   ashell_system(cmd, len): /bin/sh -c cmd through the host channel (spawnCall), waits; 0 = it ran (a-Shell gives no status)
+    ashell_getcwd: (buf, len, usedp) => { const b = enc.encode(shellCwd); if (b.length + 1 > len) return 68; u8().set(b, buf); dv().setUint32(usedp, b.length, true); return 0; },
+    ashell_chdir: (p, n) => {
+      const t = dec.decode(u8().slice(p, p + n)), parts = [];
+      for (const s of ((t[0] === '/' ? '' : shellCwd + '/') + t).split('/')) { if (!s || s === '.') continue; if (s === '..') parts.pop(); else parts.push(s); }
+      const abs = '/' + parts.join('/'), fd = opendir(abs);
+      if (fd < 0) return errno(fd);
+      sys(3, [fd]); shellCwd = abs; return 0;
+    },
+    ashell_fchdir: () => 52,
+    ashell_system: (p, n) => {
+      const a = spawnCall({ argv: ['/bin/sh', '-c', dec.decode(u8().slice(p, p + n))], cwd: shellCwd });
+      if (a.error) return a.error;
+      for (;;) { const { r } = sys(61, [a.pid, BASE, 0, 0], null, 4); if (r !== -4) break; } // EINTR: again
+      return 0;
     },
     sock_accept: () => 52, sock_recv: () => 52, sock_send: () => 52, sock_shutdown: () => 52,
   };

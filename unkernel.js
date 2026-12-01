@@ -15,7 +15,7 @@
    Page parameters: ?mem=MiB (default 384), ?net=0, ?wisp=wss://..., ?data=0 (no persistent disk), ?ukmirror=0 (no
    stubs: apk downloads in the guest, as before). */
 import { createKernel, checkSupport, ConsoleRouter } from './vendor/unkernel/web.mjs?v=1';
-import { serveInkWasi } from './inkwasi.js?v=3';
+import { serveInkWasi } from './inkwasi.js?v=4';
 import { hostMount } from './mnt-fs.js?v=1';
 
 const HUB_WISP = 'wss://hub.inkdos.workers.dev/net/wisp/'; // the InkDOS Hub relay (worker.js: its reserve; here the first choice)
@@ -127,7 +127,7 @@ export function boot({ emit }) {
       mst.fetched++; mst.bytes += b.length; mst.ms += Math.round(performance.now() - t);
       return b;
     };
-    wasi = serveInkWasi(vm.vsock, { sid, fetchModule, wasiWorkerUrl: new URL('wasi-worker.js?v=96', location.href).href, log: (x) => console.log('[inkwasi] ' + x) });
+    wasi = serveInkWasi(vm.vsock, { sid, fetchModule, wasiWorkerUrl: new URL('wasi-worker.js?v=97', location.href).href, log: (x) => console.log('[inkwasi] ' + x) });
     info.wasi = sw ? 'ready' : 'no service worker';
     info.wasiMs = Math.round(performance.now() - tw);
     info.inkwasi = wasi.stats;
