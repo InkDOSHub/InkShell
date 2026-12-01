@@ -6,7 +6,7 @@ on:
     paths: ['mnt-fs.js', 'tests/m4-fs.mjs', '.github/workflows/m4-fs.yml']
   workflow_dispatch:
 env:
-  UK_VERSION: 0.2.0-261127-3b71fa5
+  UK_VERSION: 0.3.0-261130-3ef745b
 jobs:
   m4:
     runs-on: ubuntu-latest
