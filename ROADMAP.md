@@ -325,6 +325,7 @@ Fila proposta (ganho est. / pts): 89 awk WASM sem exnref ou fallback ao busybox 
 | 2026-12-01 | 5 | C1: Claude Code in the terminal (measure; unkernel guest aarch64: image wrapper, npm and native installer all give `claude --version` 2.1.333, 1024 and 3072 MiB, 215-224 s for everything; page relay/WebKit memory not measured) | PR | 1 |
 | 2026-12-01 | 5 | AS1: a-Shell BSD tools in the catalog (wasm-tools-39, 10 tools, shim for ashell_* + AT_FDCWD in wasi.js, parity test) | #219 | 2 |
 | 2026-12-01 | 5 | AS4: xmllint, xmlcatalog, xsltproc in the catalog (wasm-tools-40; a-Shell builds reused, shim from AS1) | #222 | 1,5 |
+| 2026-12-01 | 5 | CI-SUM: ci-summary.yml (workflow_run) posts one short summary per workflow to the step summary and a single PR comment | PR | 1 |
 
 ## Fora (sem ponto até o dono mandar)
 Compat Windows InkSoC; Steam/CEF/jogos/instaladores; Wine WASM; JIT x86 antes do terminal; Blink; x86→WASM no aparelho; inkbuild/compilar git/ssh/gcc/node; apps gráficos, servidores, threads WASI; visual Hub/InkOS que não sirva o terminal.
