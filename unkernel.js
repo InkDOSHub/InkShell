@@ -14,7 +14,7 @@
    through the guest channels (each byte that does leaves 2-3 bytes of garbage in WebKit, M16).
    Page parameters: ?mem=MiB (default 384), ?net=0, ?wisp=wss://..., ?data=0 (no persistent disk), ?ukmirror=0 (no
    stubs: apk downloads in the guest, as before). */
-import { createKernel, checkSupport, ConsoleRouter } from './vendor/unkernel/web.mjs?v=1';
+import { createKernel, checkSupport, ConsoleRouter } from './vendor/unkernel/web.mjs?v=2';
 import { serveInkWasi } from './inkwasi.js?v=6';
 import { hostMount } from './mnt-fs.js?v=1';
 

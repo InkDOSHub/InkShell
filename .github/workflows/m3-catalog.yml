@@ -7,7 +7,7 @@ on:
       'tests/m3-catalog.mjs', 'tests/m3-prep.sh', '.github/workflows/m3-catalog.yml']
   workflow_dispatch:
 env:
-  UK_VERSION: 0.2.0-261127-3b71fa5
+  UK_VERSION: 0.3.0-261130-3ef745b
 jobs:
   m3:
     runs-on: ubuntu-latest
