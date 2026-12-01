@@ -81,3 +81,7 @@ Open points for the manager:
 - The owner rule "same behaviour as native Alpine" fails by design for BSD vs util-linux tools (group 1): suggest installing them under the BSD name only where Alpine has no equal program, and leaving `cal`, `hexdump`, `getopt`, `strings`, `which` to busybox/util-linux.
 - Every reused binary needs a licence check and a source link (a-Shell repository has none); the table's licence column is expected, not verified.
 - An a-Shell wasm built with the holzschu wasi-sdk fork may rely on its libc patches (`ashell_*`): the shim is small but unverified until a CI run executes each file.
+
+## Status
+
+- AS1 done (#219, 1/12): wasm-tools-39 has banner, ncal, col, colrm, column, jot, lam, look, morse, rs. Finding for AS2-AS6: a-Shell programs call path_open with dirfd AT_FDCWD (-2) and no preopen, and get/chdir/system through `ashell_*`: both are handled in `wasi.js` (shared). hexdump, getopt, which, strings stay with busybox (BSD licence not shown for strings: possibly LLVM).
