@@ -144,6 +144,7 @@ Auditoria ENOSYS (item 27, bench #49, x86 Alpine; linux-test: só 435):
 | AS4 | a-Shell group 4: xmllint, xmlcatalog, xsltproc (reuse + `ashell_getcwd`) | WASM catalog | 1,5 | open (week 5) | xmllint --noout, xsltproc sample green |
 | AS5 | a-Shell group 5: figlet, kilo, nnn, oathtool, gnu-pw-mgr, lzmainfo, f2c (+libf2c.a), scheme-s7, shellcheck, markdown-it (3 slices by risk; checkbashisms/imgcat/ufetch skipped) | WASM catalog | 3 | open (week 5) | each runs; shellcheck on a sample script |
 | AS6 | a-Shell group 6: measure pandoc 3.10 wasm, graphviz, swift-format (size, WebKit memory, imports) before any build; llvm/texlive/jupyter/editor bundles out | measurement | 1 | open (week 5; Sonnet, cap 2 CI rounds) | numbers in docs/ASHELL-PACKAGES.md; build items decided by the manager |
+| C1 | measure: install and run Claude Code in the terminal (`apk add nodejs`, `npm i -g @anthropic-ai/claude-code`, native installer; `--version`/`--help` only, no key) | measurement | 1 | **done (2 of 2 CI rounds)** [CI-Node unkernel] all 3 routes work at 1024 and 3072 MiB (docs/CLAUDE-CODE-TEST.md); not covered: Wisp relay, WebKit memory, login/TUI | answer to owner request 4 (30/11) |
 | — | io_uring, bpf, setns, seccomp, perf, pidfd, memfd | 0 | — | não apareceram; ficam ENOSYS |
 
 Recomendação (item 19): próximo item WASI = cache do `WebAssembly.Module` compilado por chave (mesmo Module reusado no node/worker; na página, Module guardado no worker do motor/IndexedDB e passado ao Worker do programa) + chave do cwd por caminho+tamanho+mtime do kernel em vez do hash de 25 MB. Ganho est.: compilação 17 + hash 11–38 + parte da compilação preguiçosa dentro do "Python puro" → 133 → ~60–75 ms (~45%), 2 pts. Medir antes com o Module reusado (bench pystart já mostra as fases). Ler o .wasm 2× (execve + wasi_module) custa só ~4 ms: não atacar.
@@ -317,6 +318,7 @@ Fila proposta (ganho est. / pts): 89 awk WASM sem exnref ou fallback ao busybox 
 | 2026-11-29 | 4 | UI2/UI3 + tune + cores modes + unkernel only (#188-#194, merged without CI by the owner's order) | #188-#194 | 5 |
 | 2026-12-01 | 5 | A0: a-Shell packages read (docs/ASHELL-PACKAGES.md: 57 wasm checked, all import only wasi_snapshot_preview1, 7 use `ashell_getcwd/chdir/system`; reuse almost all; groups AS1-AS6 queued, ~11,5 pts) | PR | 1 |
 | 2026-12-01 | 5 | B1: mount-as-bridge on WebKit (measure, docs only; verdict: lazy read-only + overlay + save-out) | PR | 1 |
+| 2026-12-01 | 5 | C1: Claude Code in the terminal (measure; unkernel guest aarch64: image wrapper, npm and native installer all give `claude --version` 2.1.333, 1024 and 3072 MiB, 215-224 s for everything; page relay/WebKit memory not measured) | PR | 1 |
 
 ## Fora (sem ponto até o dono mandar)
 Compat Windows InkSoC; Steam/CEF/jogos/instaladores; Wine WASM; JIT x86 antes do terminal; Blink; x86→WASM no aparelho; inkbuild/compilar git/ssh/gcc/node; apps gráficos, servidores, threads WASI; visual Hub/InkOS que não sirva o terminal.
