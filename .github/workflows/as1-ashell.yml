@@ -1,0 +1,33 @@
+name: AS1 a-Shell tools on unkernel
+# The a-Shell BSD tools of the catalog (banner ncal col colrm column jot lam look morse rs, release wasm-tools-39) in an unkernel Alpine
+# guest from Node 24, through InkShell's bridge (inkwasi.js + wasi.js incl. the ashell_* imports). Fails only on a crash or a missing tool;
+# differences from the Linux tools are printed as listed gaps. tests/as1-ashell.mjs
+on:
+  push:
+    paths: ['wasi.js', 'tests/as1-ashell.mjs', '.github/workflows/as1-ashell.yml', 'overlay/etc/inksoc/wasm-catalog']
+  workflow_dispatch:
+env:
+  UK_VERSION: 0.2.0-261127-3b71fa5
+jobs:
+  as1:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: unkernel from npm (pinned version)
+        run: npm i --no-audit --no-fund --no-save --no-package-lock unkernel@$UK_VERSION
+      - name: syntax
+        run: node --check wasi.js && node --check tests/as1-ashell.mjs
+      - name: catalog files (sha256 checked) + overlay into the mount folder, plus the shim fixture
+        run: |
+          timeout 300 sh tests/m3-prep.sh $RUNNER_TEMP/m3 banner ncal col colrm column jot lam look morse rs
+          # fixture, not shipped: the a-Shell strings imports ashell_getcwd (exercises the shim)
+          timeout 120 curl -fsSL --retry 3 -o $RUNNER_TEMP/m3/cat/strings https://github.com/holzschu/a-Shell-commands/releases/download/0.1/strings
+          echo "b2b31a61ee5747e7507d69125ac674ccc0d94f6728e3644aed2ff88ba8724bd4  $RUNNER_TEMP/m3/cat/strings" | sha256sum -c
+      - name: tools in the guest
+        # run outside the checkout: the repo has an alpine/ folder
+        run: |
+          F=; node --v8-options | grep -q -- '--experimental-wasm-exnref' && F=--experimental-wasm-exnref
+          cd $RUNNER_TEMP && timeout 900 node $F $GITHUB_WORKSPACE/tests/as1-ashell.mjs $RUNNER_TEMP/m3
