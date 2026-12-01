@@ -85,3 +85,4 @@ Open points for the manager:
 ## Status
 
 - AS1 done (#219, 1/12): wasm-tools-39 has banner, ncal, col, colrm, column, jot, lam, look, morse, rs. Finding for AS2-AS6: a-Shell programs call path_open with dirfd AT_FDCWD (-2) and no preopen, and get/chdir/system through `ashell_*`: both are handled in `wasi.js` (shared). hexdump, getopt, which, strings stay with busybox (BSD licence not shown for strings: possibly LLVM).
+- AS4 done (#222, 1/12): wasm-tools-40 has xmllint, xmlcatalog, xsltproc (libxml2 2.13.2, libxslt 1.1.42 + libexslt 0.8.23, MIT). No Alpine side-by-side test: those packages are not in the guest's Alpine main.
