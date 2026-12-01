@@ -4,7 +4,7 @@
 # kernel) + the Alpine image from the GitHub release of the same version (size + sha256 from distros.json).
 # usage: sh tools/vendor-unkernel.sh [--check]     (from the repo root)
 set -e
-V=0.2.0-261127-3b71fa5
+V=0.3.0-261130-3ef745b
 D=vendor/unkernel
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
