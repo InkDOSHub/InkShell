@@ -319,6 +319,7 @@ Fila proposta (ganho est. / pts): 89 awk WASM sem exnref ou fallback ao busybox 
 | 2026-11-29 | 4 | Live fixes: .nojekyll, Hub Range/25 MiB rule, paste key, bench on unkernel (#185-#187, Hub #110-#113) | #185-#187 | 2 |
 | 2026-11-29 | 4 | UI2/UI3 + tune + cores modes + unkernel only (#188-#194, merged without CI by the owner's order) | #188-#194 | 5 |
 | 2026-12-01 | 5 | Option A: vendor/unkernel 0.2.0 -> 0.3.0-261130-3ef745b (1 CI round planned) | claude/unkernel-030 | 2 |
+| 2026-12-01 | 5 | Small fixes: README update, bench clock from /proc/uptime, service worker reload once on first visit (binary-grep item: see GERENTE log) | claude/small-fixes-w5 | 3 |
 | 2026-12-01 | 5 | P1 Ctrl+V / Cmd+V paste + V1 Files window View/Edit buttons (1 CI round) | claude/ui-viewer | 3 |
 | 2026-12-01 | 5 | A0: a-Shell packages read (docs/ASHELL-PACKAGES.md: 57 wasm checked, all import only wasi_snapshot_preview1, 7 use `ashell_getcwd/chdir/system`; reuse almost all; groups AS1-AS6 queued, ~11,5 pts) | PR | 1 |
 | 2026-12-01 | 5 | B1: mount-as-bridge on WebKit (measure, docs only; verdict: lazy read-only + overlay + save-out) | PR | 1 |

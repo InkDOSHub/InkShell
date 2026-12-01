@@ -97,11 +97,14 @@ export function boot({ emit }) {
     if (sw.controller) return true;
     await Promise.race([sw.ready.catch(() => {}), new Promise((r) => setTimeout(r, 8000))]);
     for (let i = 0; i < 40 && !sw.controller; i++) await new Promise((r) => setTimeout(r, 100));
-    return !!sw.controller;
+    if (sw.controller) return true;
+    // first visit: the worker is active but does not control this page yet; one reload by itself (only once per tab session)
+    try { if (!sessionStorage.getItem('ukSwReload') && (await sw.getRegistration())?.active) { sessionStorage.setItem('ukSwReload', '1'); location.reload(); await new Promise(() => {}); } } catch (e) {}
+    return false;
   }
   async function setupWasi() {
     const tw = performance.now();
-    const r = await fetch(new URL('overlay.tar?v=55', location.href));
+    const r = await fetch(new URL('overlay.tar?v=56', location.href));
     if (!r.ok) throw new Error('overlay.tar: HTTP ' + r.status);
     const tar = new Uint8Array(await r.arrayBuffer());
     const sid = (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2)).replace(/-/g, '');
