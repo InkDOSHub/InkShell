@@ -1,6 +1,6 @@
 // AS4: xmllint, xmlcatalog, xsltproc (libxml2/libxslt, a-Shell builds reused unchanged) on the unkernel kernel through InkShell's bridge
 // (inkwasi.js + wasi.js incl. the shared ashell_getcwd shim and AT_FDCWD of item AS1). Fails only on a crash or a missing tool;
-// differences from Alpine's native tools (libxml2-utils, libxslt) are printed as listed gaps.
+// differences from Alpine's native tools (libxml2-utils, libxslt, from Alpine community) are printed as listed gaps.
 // node tests/as4-xml.mjs DIR   (DIR from tests/m3-prep.sh; needs `npm i unkernel@<pinned>`; GitHub Actions only)
 import { appendFileSync } from 'node:fs';
 import { createKernel, fetchDistro, nodeFs } from 'unkernel';
@@ -29,7 +29,7 @@ ok(setup.code === 0 && /enabled/.test(setup.out), 'binfmt_misc: .wasm files go t
 const add = await sh('apk add xmllint xmlcatalog xsltproc 2>&1 | grep -E "^(OK|ERROR)"', 300000);
 for (const n of ['xmllint', 'xmlcatalog', 'xsltproc']) ok(new RegExp('OK: ' + n + ' installed').test(add.out), `apk add ${n} (WebAssembly catalog build)`);
 // the Alpine tools to compare with, at /usr/bin (the WebAssembly ones are in /usr/local/bin, first in PATH)
-const nat = await sh('apk add --native libxml2-utils libxslt 2>&1 | tail -2; ls /usr/bin/xmllint /usr/bin/xmlcatalog /usr/bin/xsltproc 2>&1', 300000);
+const nat = await sh('apk add --native -X https://dl-cdn.alpinelinux.org/alpine/v3.24/community libxml2-utils libxslt 2>&1 | tail -3; ls /usr/bin/xmllint /usr/bin/xmlcatalog /usr/bin/xsltproc 2>&1', 300000);
 const haveNative = /\/usr\/bin\/xmllint/.test(nat.out) && !/No such/.test(nat.out);
 
 await sh(`cd /root && printf '<r><i n="1">x</i><i n="2">y</i></r>\\n' > a.xml && printf '<r><i>unclosed</r>\\n' > bad.xml && printf '<?xml version="1.0"?>\\n<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"><xsl:output method="text"/><xsl:template match="/"><xsl:for-each select="//i"><xsl:value-of select="@n"/>=<xsl:value-of select="."/>;</xsl:for-each></xsl:template></xsl:stylesheet>\\n' > t.xsl`);
