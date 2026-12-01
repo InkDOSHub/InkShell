@@ -703,6 +703,33 @@ b_python3() { # python3 = CPython 3.12.0 (PSF-2.0) from VMware Labs' libpython (
     --enable-multivalue --enable-exception-handling -o "$OUT/python3.wasm" "$py/packed.wasm" # libpython is built -O0 for this step, as VMware does
 }
 
+# item AS1: BSD text tools of the a-Shell project, REUSED as they are (not built here): holzschu/a-Shell-commands, release 0.1
+# (https://github.com/holzschu/a-Shell-commands/releases/tag/0.1; its commit of 1/12/2026 was 2e250cc). wasm32-wasi modules made with
+# the a-Shell wasi-sdk fork (holzschu/wasi-libc: getcwd/chdir/fchdir/system are imports "ashell_*" of wasi_snapshot_preview1, which
+# wasi.js answers). Every file is pinned by sha256; the man pages of the same repository carry the FreeBSD headers (The Regents of the
+# University of California, BSD-3-Clause: the advertising clause was rescinded 1999-07-22; cal/ncal: Wolfgang Helbig, BSD-2-Clause;
+# morse: Alexey Zelkin, BSD-3-Clause). The source of each is FreeBSD usr.bin/NAME (or usr.bin/cal for ncal, games/NAME).
+b_ashell() {
+  base=https://github.com/holzschu/a-Shell-commands/releases/download/0.1
+  while read -r n sum; do
+    curl -fsSL --retry 3 -o "$OUT/$n.wasm" "$base/$n"
+    echo "$sum  $OUT/$n.wasm" | sha256sum -c -
+    [ "$(head -c 4 "$OUT/$n.wasm" | od -An -tx1 | tr -d ' \n')" = 0061736d ] || { echo "$n: not a wasm module"; exit 1; }
+  done <<EOF2
+banner 4198131c0f193e7b370c23b2f4c4f05790525d3f9aa443206542fa6b571e1fa5
+ncal 7bfc0cbd6c13a774169cea296fe161339d21366ea4f09ab33ee0ba3223662f40
+col fcd8ff8b23c80846bc4458c539268fcf7bf2c852966ed99a528c5a5e1cdb8fd9
+colrm 9818c7530427de3341b14a42e2e4f5048e493f6b70ed9be4be9a305614c1ad0f
+column d6712d85c9f9861533ac8bda97a82f61e94c539e331c2e63fb82570c6c9a23de
+jot df312c265d18ba05bd52f49a8def6b34d535f27b447728cd8a3015772407a685
+lam fc77b1e0550487667248a40082841b2ff2ff4509382263075e9e7ca8217ada7e
+look c0d0b7aa0b39d53daec8cc86853c4a90629eed174e2c32374be0398cd43466ad
+morse b850ed5b948c03763de21bdcc793fbfe7d8cb2039469a5955faf3647ab3e8fff
+rs 490e97f1cf5f758fa648263f1f406d4e73ef2de4abc505fd4c48ba1375bb3582
+EOF2
+  for n in banner ncal col colrm column jot lam look morse rs; do curl -fsSL --retry 3 -o "$OUT/man-$n.txt" "https://raw.githubusercontent.com/holzschu/a-Shell-commands/master/man/man$([ $n = banner -o $n = morse ] && echo 6 || echo 1)/$n.$([ $n = banner -o $n = morse ] && echo 6 || echo 1)" || true; done
+}
+
 # b_ prefix: functions named zip, unzip... would hide those commands
-for t in "$@"; do case $t in 7zz) sevenzip ;; ffmpeg|magick|qpdf) $t ;; sqlite3|jq|lua|zip|unzip|rg|hashsum|coreutils|qjs|sed|find|awk|xz|tar|gzip|bzip2|zstd|bc|file|less|grep|vim|nano|curl|git|make|python3|diffutils|patch|openssl) b_$t ;; *) echo "unknown tool $t"; exit 2 ;; esac; done
+for t in "$@"; do case $t in 7zz) sevenzip ;; ffmpeg|magick|qpdf) $t ;; sqlite3|jq|lua|zip|unzip|rg|hashsum|coreutils|qjs|sed|find|awk|xz|tar|gzip|bzip2|zstd|bc|file|less|grep|vim|nano|curl|git|make|python3|diffutils|patch|openssl|ashell) b_$t ;; *) echo "unknown tool $t"; exit 2 ;; esac; done
 ls -l "$OUT"
