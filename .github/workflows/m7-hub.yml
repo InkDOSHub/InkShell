@@ -5,7 +5,7 @@ on:
     paths: ['inkdos-setup.sh', 'tests/m7-hub.mjs', 'tests/m7-gen.py', '.github/workflows/m7-hub.yml']
   workflow_dispatch:
 env:
-  UK_VERSION: 0.2.0-261127-3b71fa5
+  UK_VERSION: 0.3.0-261130-3ef745b
 jobs:
   m7:
     runs-on: ubuntu-24.04

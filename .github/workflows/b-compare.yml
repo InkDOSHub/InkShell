@@ -9,7 +9,7 @@ on:
     inputs:
       scales: { description: 'b.py SCALES (L1,L2,...)', default: '0.05,0.25,1' }
       budget: { description: 'b.py BUDGET (seconds; it stops before a level that would pass it)', default: '300' }
-      unkernel_version: { description: 'npm version of unkernel', default: '0.2.0-261127-3b71fa5' }
+      unkernel_version: { description: 'npm version of unkernel', default: '0.3.0-261130-3ef745b' }
   pull_request:
     paths:
       - '.github/workflows/b-compare.yml'
@@ -22,7 +22,7 @@ concurrency:
 env:
   SCALES: ${{ inputs.scales || '0.05,0.25,1' }}
   BUDGET: ${{ inputs.budget || '300' }}
-  UK_VERSION: ${{ inputs.unkernel_version || '0.2.0-261127-3b71fa5' }}
+  UK_VERSION: ${{ inputs.unkernel_version || '0.3.0-261130-3ef745b' }}
 jobs:
   inkshell:
     runs-on: ubuntu-24.04
