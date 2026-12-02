@@ -60,10 +60,16 @@ function swapTemplate(size) {
    Size = min(the setting, quota - usage - a reserve for /data (max(512 MB, 20% of the quota))), after persist() (asks the
    browser not to evict this storage; Safari may grant more). Below 64 MB: no swap disk (zram only). */
 const MiB = 1048576;
-async function swapPlan(wantMB) {
+async function swapPlan(wantMB, freed) {
   let persisted = false, quota = 0, usage = 0;
   try { if (navigator.storage.persist) persisted = await navigator.storage.persist(); } catch (e) {}
   try { const e = await navigator.storage.estimate(); quota = e.quota || 0; usage = e.usage || 0; } catch (e) {}
+  // item S4 [CI-WebKit]: estimate().usage keeps counting deleted files for a while; the swap files we just removed are not usage
+  if (freed > 0 && usage > 0) {
+    const was = usage;
+    for (let i = 0; i < 3 && usage > was - freed / 2; i++) { await new Promise((r) => setTimeout(r, 200)); try { usage = (await navigator.storage.estimate()).usage || 0; } catch (e) { break; } }
+    if (usage > was - freed / 2) usage = Math.max(0, was - freed); // the estimate did not follow
+  }
   const plan = { wantMB, quotaMB: Math.round(quota / MiB), usageMB: Math.round(usage / MiB), persisted };
   if (!quota) return Object.assign(plan, { mb: wantMB, why: 'the setting (this browser gives no storage estimate)' });
   plan.reserveMB = Math.round(Math.max(512 * MiB, quota * 0.2) / MiB);
@@ -78,7 +84,10 @@ async function swapPlan(wantMB) {
 async function swapClean(retries) {
   const top = await navigator.storage.getDirectory();
   let kw; try { kw = await top.getDirectoryHandle('kwdisk'); } catch (e) { return []; }
-  let left = [];
+  let left = [], freed = 0;
+  const size = async (d) => { let n = 0; try { for await (const [, h] of d.entries()) n += h.kind === 'directory' ? await size(h) : (await h.getFile()).size; } catch (e) {} return n; };
+  try { for await (const [name, h] of kw.entries()) if (/^inkswap/.test(name) && h.kind === 'directory') freed += await size(h); } catch (e) {}
+  left.freed = freed;
   for (let t = 0; t <= (retries || 0); t++) {
     left = [];
     const names = []; for await (const name of kw.keys()) if (/^inkswap/.test(name)) names.push(name);
@@ -86,6 +95,7 @@ async function swapClean(retries) {
     if (!left.length) break;
     await new Promise((r) => setTimeout(r, 100));
   }
+  left.freed = freed;
   return left;
 }
 async function swapDisks(mb) {
@@ -418,8 +428,9 @@ export function boot({ emit }) {
     const wantDisk = swap && (sdq ? sdq !== '0' : WEBKIT) && q.get('data') !== '0' && !!(navigator.storage && navigator.storage.getDirectory);
     const swapGiB = Math.max(1, Math.min(32, parseInt(q.get('swapgb'), 10) || uk.swapGiB || 8));
     swapMB = swapGiB * 1024;
-    if (wantDisk) { const left = await swapClean(0).catch(() => []); info.swapCleanLeft = left.length; } // item S4: before the plan counts the usage (old swap files are garbage)
-    const plan = wantDisk ? await swapPlan(swapMB) : null;
+    let swapFreed = 0;
+    if (wantDisk) { const left = await swapClean(0).catch(() => []); info.swapCleanLeft = left.length; swapFreed = left.freed || 0; } // item S4: before the plan counts the usage (old swap files are garbage)
+    const plan = wantDisk ? await swapPlan(swapMB, swapFreed) : null;
     if (plan) {
       swapMB = plan.mb; swapWhy = plan.why;
       try { localStorage.setItem('inksoc-swap-eff', JSON.stringify(Object.assign({ at: Date.now() }, plan))); } catch (e) {} // Settings > Memory shows it
