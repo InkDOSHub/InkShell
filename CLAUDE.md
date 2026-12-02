@@ -37,6 +37,8 @@ Projeto por esporte: nenhum agente/conta é dono do trabalho. Qualquer agente (C
 Antes de CADA item: `git fetch -q && git show origin/main:ROADMAP.md | grep ^CONTROLE:`. `PARAR` = parar já, sem novo commit. `seguir` = ok.
 
 ## Prioridade (custo-benefício)
+- **Ordem fixa (dono, 2/12)**: 1º (acima de tudo) memória/swap funcionando no iPad Safari sem derrubar a página; 2º terminal não quebrar (bugs de boot/dado/terminal); 3º ferramentas (catálogo a-Shell etc.); 4º testes/CI só se acelerar o 1º, senão descartar. Instalação do Playwright no CI fica como está (lenta, confiável): sem item novo nela.
+- Economia do limite de 5h (dono, 2/12): 1 frente por vez (a do 1º), respostas curtas, sem itens paralelos de outras prioridades.
 - Razão = ganho estimado (%) ÷ pontos. Anotar ganho est. na fila antes; ganho medido depois.
 - Diferença relativa entre as 2 melhores razões < 30% → escolher o que mais libera gargalo futuro. ≥ 30% → melhor razão. Empate → mais barato.
 - Meta: terminal Linux decente p/ o InkDOS Hub no WebKit (XeOS/iPad, tela externa), offline, arquivos fatiados (pastas 12 GB, arquivos 10 GB sem RAM). WASM primeiro; x86-64 (InkSoC) reserva.
