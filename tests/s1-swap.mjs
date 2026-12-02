@@ -117,9 +117,10 @@ try {
   const a = await hog('swap', 900000);
   rec('hog WITH swap', `${a.done ? 'rc ' + a.rc : 'HUNG'} in ${a.ms} ms, peak PSS ${a.peak} MB: ${a.out}`);
   rec('after hog', clean(await sh('cat /proc/swaps; free -m | head -3; dmesg 2>/dev/null | grep -iE "oom|out of memory|killed process" | tail -n 3; echo done', 60000)));
-  const hv = clean(await sh('grep -c "virtual 5 GB mapped" /tmp/h.out; cat /proc/sys/vm/swappiness', 30000));
+  // markers whose values differ from the echoed command (a wrapped command line keeps no prompt, so clean() keeps it)
+  const hv = clean(await sh('echo HV=$(grep -c "virtual 5 GB mapped" /tmp/h.out) SW=$(cat /proc/sys/vm/swappiness)', 30000));
   rec('5 GB virtual line in the output, swappiness', hv);
-  ok.hog = a.done && a.rc === 0 && /^1\b/.test(hv);
+  ok.hog = a.done && a.rc === 0 && /HV=1\b/.test(hv);
   ok.peak = a.peak;
 } catch (e) { err = String(e && e.stack || e); say('ERROR ' + err); }
 await browser.close().catch(() => {});
