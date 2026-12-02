@@ -56,8 +56,8 @@ async function boot(tag) {
   for (let i = 0; i < 20 && !/swap on|no swap/.test(st); i++) { st = await sh('cat /run/inksoc-swap 2>/dev/null; echo .', 30000); if (!/swap on|no swap/.test(st)) await p.waitForTimeout(3000); }
   R['swap_' + tag] = (/swap on[^)]*\)|no swap[^\n]*/.exec(st) || ['?'])[0];
 }
-async function memtest(tag) {
-  const mt = await sh(`memtest ${MT} 2>&1 | tail -n 3; echo RC=$?`, 900000);
+async function memtest(tag, ms = 900000) {
+  const mt = await sh(`memtest ${MT} 2>&1 | tail -n 3; echo RC=$?`, ms);
   const ok = /memtest OK/.test(mt); R.memtest.push(ok); say(`[${TAG}] memtest ${MT} ${tag}: ${ok ? 'OK' : 'FAIL ' + mt.slice(-150)}`);
 }
 try {
@@ -73,7 +73,7 @@ try {
   p = q;
   await boot('second'); // the boot of the next session also cleans
   R.mb.afterReload = await usage(p); say(`[${TAG}] usage after second boot ${R.mb.afterReload} MB; OPFS: ${(R.f2 = await files(p)).text}`);
-  await memtest('second');
+  if (/swap on/.test(R.swap_second || '')) await memtest('second', 300000); else { R.memtest.push(false); say(`[${TAG}] memtest second skipped: ${R.swap_second}`); }
   R.mb.afterMemtest2 = await usage(p);
 } catch (e) { err = String(e && e.message || e); say('ERROR ' + (e && e.stack || e)); }
 await ctx.close().catch(() => {});
