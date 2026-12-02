@@ -38,7 +38,7 @@ jobs:
           cp tests/bench/browser-cmds.sh tests/bench/cmds.tsv tests/bench/cmds-setup.sh out/
           ls $RUNNER_TEMP/pw/usr/local/bin | wc -l
       - name: Playwright (Chromium)
-        run: sh $GITHUB_WORKSPACE/.github/pw-install.sh 1.49.1 chromium
+        run: timeout 300 sh -c 'npm i -s --no-save --no-package-lock playwright@1.49.1 && npx playwright install --with-deps chromium'
       - name: VM vs native
         run: timeout 1700 node tests/bench/browser-cmds.mjs
       - uses: actions/upload-artifact@v4

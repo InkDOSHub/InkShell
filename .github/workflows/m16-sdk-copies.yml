@@ -16,7 +16,7 @@ jobs:
       - name: Playwright latest, pinned to the resolved version (WebKit)
         run: |
           V=$(npm view playwright version) && echo "playwright $V"
-          sh $GITHUB_WORKSPACE/.github/pw-install.sh $V webkit
+          timeout 400 sh -c "npm i -s --no-save --no-package-lock playwright@$V && npx playwright install --with-deps webkit"
       - name: syntax
         run: node --check tests/m16-sdk-copies.mjs
       - name: SDK channel garbage in WebKit [CI-WebKit]
