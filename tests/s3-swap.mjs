@@ -1,10 +1,13 @@
 // Item S3 (owner priority 1: Linux in the page may use far more memory than the RAM without Safari killing the page;
-// slow is fine, a crash is not). The page's DEFAULT settings in WebKit, guest RAM 512 MB (?mem=512): zram (half the guest
+// slow is fine, a crash is not). The page's DEFAULT settings in WebKit, guest RAM 384 MB (?mem=384, the WebKit cap since the S3 retake): zram (half the guest
 // RAM, LZ4, priority 100) + an 8 GB swap disk in OPFS with the kernel in a Web Worker (unkernel.js swapDisk).
 // Same program as T1 (#235): python3 (native) touches N MB of an anonymous mmap, one write per 4 KiB page.
 //   R. 200 MB (fits in the RAM): the speed of RAM;
 //   Z. MemAvailable + 60% of zram, with the swap disk off for this run (swapoff): the zram tier;
-//   D. 3072 MB with zram + the swap disk: the proof (rc 0) and peak PSS (all browser processes, 2 s samples).
+//   D. sized to fit this origin's storage quota (S3 retake: the swap disk is min(8 GB, quota - usage - a /data reserve);
+//      round 4: a ~1 GB CI quota ran out at ~975 MB of swap -> OOM): MemAvailable + 60% of zram + 85% of the swap disk,
+//      at most 1228 MB: the proof (rc 0, peak PSS < 1000 MB, all browser processes, 2 s samples);
+//   M. `memtest 512M` (the overlay command for the iPad proof) must end with "memtest OK".
 // Reported: idle base PSS, peak PSS, time, MB/s swapped (out + in), zram mm_stat, PSS growth per GB swapped out, the
 // slowdown of Z and D vs R (MB touched per second). Exit 1 when D does not finish with rc 0. Based on tests/t1-swap.mjs.
 import http from 'node:http';
@@ -106,7 +109,7 @@ async function run(key, mb, cap) {
   say(`[${TAG}] ${key}: ${JSON.stringify(r)}`);
   return r;
 }
-let sizeGB = 8, notes = [], boot = 0, idle = 0, st = '', zst = '', swaps = '', mm = '', info = '';
+let sizeGB = 8, dMB = 0, memt = '', notes = [], boot = 0, idle = 0, st = '', zst = '', swaps = '', mm = '', info = '';
 try {
   // the default (8 GB); when that does not boot with swap: 4 GB (diagnostic)
   for (const gb of [8, 4]) {
@@ -114,7 +117,7 @@ try {
     const t0 = Date.now();
     say(`boot with ${gb} GB of swap`);
     try {
-      await lim(p.goto(BASE + '?engine=unkernel&mem=512' + (gb !== 8 ? '&swapgb=' + gb : '')), 60000, 'load');
+      await lim(p.goto(BASE + '?engine=unkernel&mem=384' + (gb !== 8 ? '&swapgb=' + gb : '')), 60000, 'load');
       await lim(p.evaluate(() => { if (!w) $('start').click(); }), 30000, 'start');
       if (!(await until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 240000))) throw new Error('no prompt');
       boot = Date.now() - t0;
@@ -125,10 +128,10 @@ try {
       notes.push(`${gb} GB: ${st.slice(-120) || 'no status'}`);
     } catch (e) { notes.push(`${gb} GB: ${String(e && e.message || e).slice(0, 120)}`); say('boot try failed: ' + (e && e.message || e)); }
   }
-  zst = (/(?:no )?zram[^.]*?\)|no zram[^.]*/.exec(st) || ['-'])[0];
-  st = (/swap on[^)]*\)|no swap[^.]*/.exec(st) || ['?'])[0];
+  zst = (/(?:no )?zram on[^)]*\)|no zram[^\n]*/.exec(st) || ['-'])[0];
+  st = (/swap on[^)]*\)[^)]*\)|no swap[^\n]*/.exec(st) || ['?'])[0];
   info = await p.evaluate(() => JSON.stringify((window.__uk || {}).swap || {}));
-  swaps = await sh('tail -n +2 /proc/swaps | awk \'{print $1, $3"k", "prio", $5}\'; echo MT=$(awk \'/^MemTotal/ {print $2}\' /proc/meminfo)');
+  swaps = (await sh('echo SW: $(tail -n +2 /proc/swaps | awk \'{print $1, int($3/1024)"M", "prio", $5}\') MT=$(awk \'/^MemTotal/ {print int($2/1024)}\' /proc/meminfo)M')).replace(/^[\s\S]*SW: /, '');
   say(`[${TAG}] boot ${boot} ms; ${st}; ${zst}; ${info}; ${swaps}`);
   const apk = (await sh('for i in $(seq 1 18); do apk add --native python3 > /tmp/apk.log 2>&1 && break; sleep 10; done; tail -n 1 /tmp/apk.log; echo PY=$(command -v python3 >/dev/null && echo 1 || echo 0)', 600000)).slice(-160);
   if (!/PY=1/.test(apk)) throw new Error('python3 not installed: ' + apk);
@@ -145,7 +148,13 @@ try {
     await run('Z', zmb, 600000);
     await sh('for d in $(cat /tmp/sw.lst); do sudo -n swapon -p 10 $d; done; echo on', 120000);
   }
-  await run('D', 3072, 1800000);
+  const sw = JSON.parse(info || '{}'), av2 = await sh('echo MA=$(awk \'/^MemAvailable/ {print $2}\' /proc/meminfo)');
+  dMB = Math.min(1228, Math.round((val(av2, 'MA') || 0) / 1024 + (val(av, 'ZD') || 0) / 1048576 * 0.6 + (dev ? (sw.mb || 0) * 0.85 : 0)));
+  say(`[${TAG}] D size ${dMB} MB (swap disk ${sw.mb} MB: ${sw.why})`);
+  await run('D', dMB, 1800000);
+  const mt = await sh('memtest 512M 2>&1 | tail -n 3', 900000);
+  memt = (/memtest (OK|FAIL)[^\n]*/.exec(mt) || [mt.slice(-200) || 'no output'])[0].replace(/ echo S3E.*$/, '');
+  say(`[${TAG}] memtest: ${memt}`);
   mm = await sh('echo MM $(cat /sys/block/zram0/mm_stat 2>/dev/null); dmesg 2>/dev/null | grep -iE "oom|killed process" | tail -n 2');
 } catch (e) { err = String(e && e.message || e); say('ERROR ' + (e && e.stack || e)); }
 clearTimeout(dog);
@@ -156,19 +165,23 @@ function finish() {
 const D = R.D, Z = R.Z, RR = R.R;
 const slow = (x) => (x && RR && x.touch ? (RR.touch / x.touch).toFixed(1) + 'x' : '-');
 const f = (r) => r ? `rc ${r.rc} ${r.ok ? 'OK' : 'FAIL'}, ${r.mb} MB in ${r.pyS ?? (r.ms / 1000).toFixed(0)} s (${r.touch} MB/s touched), out ${r.outMB} / in ${r.inMB} MB, ${r.mbs} MB/s swapped, PSS ${r.pss0} -> peak ${r.peak} MB, +${r.perGB} MB/GB out` : 'not run';
+let sw = {}; try { sw = JSON.parse(info || '{}'); } catch (e) {}
+const pass = !!(D && D.ok && D.peak < 1000 && /memtest OK/.test(memt));
 const sum = [
-  `[${TAG}] ${D && D.ok ? 'OK' : 'FAIL'} S3 3 GB program on 512 MB guest RAM (${ver}); boot ${boot} ms`,
-  `[${TAG}] swap (${sizeGB} GB${notes.length ? '; ' + notes.join('; ') : ''}): ${st}; ${zst}; ${swaps.slice(0, 120)}; page ${info}`,
+  `[${TAG}] ${pass ? 'OK' : 'FAIL'} S3 ${dMB} MB program on 384 MB guest RAM (${ver}); boot ${boot} ms`,
+  `[${TAG}] storage quota ${sw.quotaMB} MB, used ${sw.usageMB} MB, reserve ${sw.reserveMB} MB, persisted ${sw.persisted} -> swap disk ${sw.mb} MB (${sw.why}); backend ${sw.backend}`,
+  `[${TAG}] guest: ${st}; ${zst}; ${swaps.slice(0, 120)}${notes.length ? '; ' + notes.join('; ') : ''}`,
   `[${TAG}] idle base PSS ${idle} MB`,
   `[${TAG}] R RAM only: ${f(RR)}`,
   `[${TAG}] Z zram only: ${f(Z)}; slowdown vs RAM ${slow(Z)}`,
   `[${TAG}] D zram + disk: ${f(D)}; slowdown vs RAM ${slow(D)}`,
   `[${TAG}] ${D && D.peak < 1000 ? 'OK' : 'FAIL'} page peak PSS < 1000 MB: ${D ? D.peak : '-'} MB`,
+  `[${TAG}] ${/memtest OK/.test(memt) ? 'OK' : 'FAIL'} memtest 512M: ${memt.slice(0, 220)}`,
   `[${TAG}] zram mm_stat (orig compr used limit max same compacted): ${mm.slice(0, 200)}`,
   ...(err ? [`[${TAG}] ERROR: ${err.slice(0, 300)}`] : []),
 ].join('\n');
 fs.writeFileSync('s3-summary.txt', sum + '\n');
 say('=== SUMMARY ===\n' + sum);
 srv.close();
-process.exit(D && D.ok ? 0 : 1);
+process.exit(pass ? 0 : 1);
 }

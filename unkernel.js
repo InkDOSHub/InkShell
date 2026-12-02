@@ -55,14 +55,31 @@ function swapTemplate(size) {
   for (let k = 0; k < n; k++) { v.setBigUint64(24 + 8 * k, BigInt(k * EXT / 4096), true); t[24 + 8 * n + 4096 * k] = 1; }
   return t;
 }
-async function swapDisks(gib) {
+/* item S3 retake: the swap disk never may fill this origin's storage quota. Round 4 [CI-WebKit]: a quota of ~1 GB ran out at
+   ~975 MB of swap -> QuotaExceededError -> "Write-error on swap-device" -> OOM kill, and /data's IndexedDB writes aborted too.
+   Size = min(the setting, quota - usage - a reserve for /data (max(512 MB, 20% of the quota))), after persist() (asks the
+   browser not to evict this storage; Safari may grant more). Below 64 MB: no swap disk (zram only). */
+const MiB = 1048576;
+async function swapPlan(wantMB) {
+  let persisted = false, quota = 0, usage = 0;
+  try { if (navigator.storage.persist) persisted = await navigator.storage.persist(); } catch (e) {}
+  try { const e = await navigator.storage.estimate(); quota = e.quota || 0; usage = e.usage || 0; } catch (e) {}
+  const plan = { wantMB, quotaMB: Math.round(quota / MiB), usageMB: Math.round(usage / MiB), persisted };
+  if (!quota) return Object.assign(plan, { mb: wantMB, why: 'the setting (this browser gives no storage estimate)' });
+  plan.reserveMB = Math.round(Math.max(512 * MiB, quota * 0.2) / MiB);
+  const room = Math.floor((quota - usage) / MiB) - plan.reserveMB;
+  if (room >= wantMB) return Object.assign(plan, { mb: wantMB, why: 'the setting' });
+  const mb = Math.max(0, Math.floor(room / 8) * 8);
+  return Object.assign(plan, { mb, why: `storage quota ${plan.quotaMB} MB, used ${plan.usageMB} MB, ${plan.reserveMB} MB kept for /data` });
+}
+async function swapDisks(mb) {
   const top = await navigator.storage.getDirectory();
   const kw = await top.getDirectoryHandle('kwdisk', { create: true });
   const left = [];
   for await (const name of kw.keys()) if (/^inkswap/.test(name)) { try { await kw.removeEntry(name, { recursive: true }); } catch (e) { left.push(name); } }
   const slot = [0, 1, 2, 3].find((i) => !left.some((n) => n.startsWith('inkswap' + i)));
   if (slot === undefined) throw new Error('every swap slot is in use by other tabs');
-  const size = gib * 1073741824 + 1048576;
+  const size = mb * MiB + MiB; // + 1 MiB: never the size of a /data disk (whole GiB)
   return [{ kind: 'data', backend: 'opfs', mode: 'persistent', name: 'inkswap' + slot, version: 'v1', template: swapTemplate(size), size }];
 }
 
@@ -112,7 +129,7 @@ export function boot({ emit }) {
     if (p.stage === 'compiled') dim('[ OK ] Compiled the kernel' + (p.ms ? ' (' + Math.round(p.ms) + ' ms)' : ''));
     else if (STEP[p.stage]) dim((p.stage === 'worker' ? '[ OK ] ' : '[ .. ] ') + STEP[p.stage] + ' (' + ms + ' ms)');
   }
-  let swap = false, zram = false, swapDev = 0, swapIdx = [], swapMB = 8192, vm = null, lock = null, dead = false, started = false, size = null, wasi = null, home = '/root';
+  let swap = false, zram = false, swapDev = 0, swapIdx = [], swapMB = 8192, swapWhy = '', vm = null, lock = null, dead = false, started = false, size = null, wasi = null, home = '/root';
   // item BF1: a saved disk that fails (IndexedDB write error, or the catalog cannot start on it) -> Linux again with
   // /data as a copy in memory, once, with a clear message; the saved disk is left as it was
   let startMsg = null, memData = false, setupDone = false;
@@ -137,7 +154,7 @@ export function boot({ emit }) {
   }
   async function setupWasi() {
     const tw = performance.now();
-    const r = await fetch(new URL('overlay.tar?v=64', location.href));
+    const r = await fetch(new URL('overlay.tar?v=65', location.href));
     if (!r.ok) throw new Error('overlay.tar: HTTP ' + r.status);
     const tar = new Uint8Array(await r.arrayBuffer());
     const sid = (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2)).replace(/-/g, '');
@@ -146,7 +163,7 @@ export function boot({ emit }) {
     // item BF1: busybox and the system PATH only. A WebAssembly program saved on the disk in /usr/local/bin (a catalog
     // tar, ...) must not run here: until inksoc-uk-setup switches binfmt_misc to inkwasi, unkernel's kwwasi takes it
     // (vsock port 1021, nobody serves it: "Connection reset by peer", iPad 2/12)
-    const SETUP = 'ZR=' + (zram ? 1 : 0) + '; SD=' + (swapDev || '') + '; SM=' + swapMB + '; SW=' + (!swap || swapDev || !lock || lock.mode !== 'persistent' ? 0 : 1) + '; B=/bin/busybox; D=/run/inksoc-overlay; $B rm -rf $D && $B mkdir -p $D && $B tar -xf - -C $D && PATH=/usr/sbin:/usr/bin:/sbin:/bin INKSOC_ZRAM=$ZR INKSOC_SWAPDEV=$SD INKSOC_SWAPMB=$SM INKSOC_SWAP=$SW $B sh $D/usr/local/sbin/inksoc-uk-setup $D && $B rm -rf $D';
+    const SETUP = 'ZR=' + (zram ? 1 : 0) + '; SD=' + (swapDev || '') + '; SM=' + swapMB + "; SY='" + swapWhy.replace(/[^\w .,:()%/-]/g, '') + "'; SW=" + (!swap || swapDev || swapWhy || !lock || lock.mode !== 'persistent' ? 0 : 1) + '; B=/bin/busybox; D=/run/inksoc-overlay; $B rm -rf $D && $B mkdir -p $D && $B tar -xf - -C $D && PATH=/usr/sbin:/usr/bin:/sbin:/bin INKSOC_ZRAM=$ZR INKSOC_SWAPDEV=$SD INKSOC_SWAPMB=$SM INKSOC_SWAPWHY="$SY" INKSOC_SWAP=$SW $B sh $D/usr/local/sbin/inksoc-uk-setup $D && $B rm -rf $D';
     let res = await root(SETUP, [], { input: tar });
     if (res.exitCode !== 0 && vm) { // once more (a slow disk, a busy guest)
       console.log('inksoc-uk-setup failed, trying again: ' + (res.stderr || res.stdout).trim());
@@ -367,10 +384,10 @@ export function boot({ emit }) {
     zram = q.get('zram') ? q.get('zram') !== '0' : !!uk.zram;
     // iOS/iPadOS WebKit: never above 1024 MB of real RAM (the tab is killed far above it); the rest of a big program goes to the
     // guest swap file on /data (item S2: kernel with CONFIG_SWAP, inksoc-uk-setup)
-    // item S3a: in WebKit (iPad crashes the page near 1 GB) guest RAM at most 512 MB; zram gives programs more room
+    // item S3a/S3 retake: in WebKit (iPad crashes the page near 1 GB) guest RAM at most 384 MB (idle base + guest < 1000 MB); zram gives programs more room
     const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     const WEBKIT = IOS || (/AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|Edg|Firefox|OPR/.test(navigator.userAgent));
-    const mem = Math.max(128, Math.min(WEBKIT ? 512 : 4096, parseInt(q.get('mem'), 10) || uk.mem || 384));
+    const mem = Math.max(128, Math.min(WEBKIT ? 384 : 4096, parseInt(q.get('mem'), 10) || uk.mem || 384));
     const cpus = Math.max(1, Math.min(8, uk.cpus || 1));
     // test (owner 29/11): ?smp=1 runs the kernel in Web Workers, as unkernel.dev does for more than 1 CPU (needs a
     // cross-origin isolated page, as the Hub). Without it the kernel runs in the page and gets 1 CPU (iPad: nproc 1).
@@ -385,11 +402,18 @@ export function boot({ emit }) {
     const sdq = q.get('swapdisk');
     const wantDisk = swap && (sdq ? sdq !== '0' : WEBKIT) && q.get('data') !== '0' && !!(navigator.storage && navigator.storage.getDirectory);
     const swapGiB = Math.max(1, Math.min(32, parseInt(q.get('swapgb'), 10) || uk.swapGiB || 8));
-    const swapSpecs = wantDisk ? await swapDisks(swapGiB).catch((e) => { dim('[no swap disk: ' + (e && e.message || e) + ']'); return null; }) : null;
-    swapDev = swapSpecs ? swapSpecs[0].size / 512 : 0; swapMB = swapGiB * 1024;
+    swapMB = swapGiB * 1024;
+    const plan = wantDisk ? await swapPlan(swapMB) : null;
+    if (plan) {
+      swapMB = plan.mb; swapWhy = plan.why;
+      try { localStorage.setItem('inksoc-swap-eff', JSON.stringify(Object.assign({ at: Date.now() }, plan))); } catch (e) {} // Settings > Memory shows it
+    }
+    const swapSpecs = plan && plan.mb >= 64 ? await swapDisks(plan.mb).catch((e) => { dim('[no swap disk: ' + (e && e.message || e) + ']'); return null; }) : null;
+    if (plan && plan.mb < 64) { swapWhy = 'only ' + plan.mb + ' MB left: ' + plan.why; dim('[no swap disk: ' + swapWhy + '; zram only]'); }
+    swapDev = swapSpecs ? swapSpecs[0].size / 512 : 0;
     const WORKER = SMP || !!swapSpecs;
     if (cpus > 1) dim('[ .. ] ' + (SMP ? 'Kernel in Web Workers (' + cpus + ' CPUs)' : 'Kernel in the page: 1 CPU (more need an isolated page)'));
-    else if (WORKER) dim('[ .. ] Kernel in a Web Worker (swap ' + swapGiB + ' GB in this browser\'s storage)');
+    else if (WORKER) dim('[ .. ] Kernel in a Web Worker (swap ' + swapMB + ' MB in this browser\'s storage' + (swapWhy && swapWhy !== 'the setting' ? ', capped: ' + swapWhy : '') + ')');
     dim('[ .. ] Machine: ' + cpus + (cpus > 1 ? ' CPUs, ' : ' CPU, ') + mem + ' MiB of memory');
     // owner 30/11: no InkDOS Hub relay (a Cloudflare Worker cannot open TLS to Cloudflare-hosted sites, the Hub included): public relay only
     let net;
@@ -405,7 +429,7 @@ export function boot({ emit }) {
     }
     swapIdx = swapSpecs ? swapSpecs.map((x, k) => disks.length + k) : [];
     if (swapSpecs) disks.push(...swapSpecs); // after /data: the guest finds them by their size (inksoc-uk-setup)
-    info.swap = { disk: swapSpecs ? swapSpecs.length : 0, worker: WORKER, zram };
+    info.swap = Object.assign({ disk: swapSpecs ? swapSpecs.length : 0, worker: WORKER, zram }, plan || {});
     let last = '';
     // kernel log lines go to the browser console (important ones also to the terminal, dim); programs' output to xterm
     const router = new ConsoleRouter({
@@ -442,7 +466,7 @@ export function boot({ emit }) {
     if (swapSpecs) {
       const di = (vm.disks || [])[swapIdx[0]];
       info.swap.backend = di ? di.backend || 'memory' : '?';
-      if (di && di.backend !== 'opfs') { swapDev = 0; dim('[no swap disk: ' + (di.notice || 'not in this browser\'s storage') + ']'); }
+      if (di && di.backend !== 'opfs') { swapDev = 0; swapWhy = 'the swap disk could not be kept in this browser\'s storage'; dim('[no swap disk: ' + (di.notice || 'not in this browser\'s storage') + ']'); }
     }
     // item M7: the Hub terminal commands need python3, ffmpeg, ImageMagick, qpdf, 7-Zip: `inkdos-setup` installs them on demand
     fetch(new URL('inkdos-setup.sh?v=1', location.href)).then((r) => r.ok ? r.text() : Promise.reject(new Error(r.status)))

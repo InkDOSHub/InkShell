@@ -138,9 +138,13 @@ if [ -n "${INKSOC_SWAPDEV:-}" ]; then
     /bin/busybox grep -q "^$d " /proc/swaps 2> /dev/null && { n=$((n + 1)); continue; }
     if mkswap $d > /dev/null 2>> /run/inksoc-swap.err && { swapon -p 10 $d 2> /dev/null || swapon $d 2>> /run/inksoc-swap.err; }; then n=$((n + 1)); fi
   done
-  if [ $n -gt 0 ]; then echo "swap on $n disk(s) /dev/wd* ($(( n * INKSOC_SWAPDEV / 2048 )) MB, in this browser's private storage)" > /run/inksoc-swap
+  # S3 retake: the size comes from the page (min(Settings, storage quota - usage - a /data reserve)); INKSOC_SWAPWHY says why
+  if [ $n -gt 0 ]; then echo "swap on $n disk(s) /dev/wd* (${INKSOC_SWAPMB:-?} MB, in this browser's private storage; size: ${INKSOC_SWAPWHY:-the setting})" > /run/inksoc-swap
   else echo "no swap: no disk of $INKSOC_SWAPDEV sectors $(cat /run/inksoc-swap.err 2> /dev/null)" > /run/inksoc-swap; fi
   /bin/busybox grep -q /data/.inksoc-swap /proc/swaps 2> /dev/null || rm -f /data/.inksoc-swap /data/.inksoc-swap.tmp 2> /dev/null
+fi
+if [ -z "${INKSOC_SWAPDEV:-}" ] && [ -n "${INKSOC_SWAPWHY:-}" ]; then
+  echo "no swap disk: $INKSOC_SWAPWHY (zram only)" > /run/inksoc-swap  # S3 retake: WebKit never falls back to the /data swap file
 fi
 if [ "${INKSOC_SWAP:-1}" != 0 ] && /bin/busybox grep -q ' /data ' /proc/mounts 2>/dev/null; then
   echo 1 > /proc/sys/vm/overcommit_memory 2> /dev/null

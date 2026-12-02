@@ -1,6 +1,6 @@
 name: S3 big swap on WebKit
-# Item S3: the page's default swap in WebKit (zram + an 8 GB OPFS swap disk, kernel in a Web Worker), guest RAM 512 MB:
-# a program touching 3 GB must finish (rc 0); reports idle base and peak PSS, time, MB/s, zram mm_stat, PSS per GB
+# Item S3: the page's default swap in WebKit (zram + an OPFS swap disk capped by the storage quota, kernel in a Web Worker), guest RAM 384 MB:
+# a program sized to the quota must finish (rc 0, peak PSS < 1000 MB), memtest 512M OK; reports idle base and peak PSS, time, MB/s, zram mm_stat, PSS per GB
 # swapped, slowdown vs RAM. tests/s3-swap.mjs, [CI-WebKit] only.
 on:
   pull_request:

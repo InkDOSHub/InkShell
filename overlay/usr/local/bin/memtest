@@ -1,0 +1,43 @@
+#!/bin/sh
+# memtest SIZE (item S3): touches SIZE of memory (e.g. 3G, 1500M; a plain number is MB) in one process, 4 KiB at a time,
+# half random / half blank like real data, then reads it all back. Every 128 MB it prints how much is touched, how much
+# sits in zram (compressed RAM) and in the swap disk, and the speed. Ends with "memtest OK" (or FAIL: the kernel killed it,
+# out of memory and swap). The proof that big programs run here: try `memtest 3G` on the iPad.
+case "$1" in
+  ''|-h|--help) echo "usage: memtest SIZE   (e.g. memtest 3G, memtest 800M)"; cat /run/inksoc-swap /run/inksoc-zram 2> /dev/null; exit 1 ;;
+esac
+s=$(echo "$1" | tr a-z A-Z)
+case "$s" in
+  *G) mb=$(( ${s%G} * 1024 )) ;; *GB) mb=$(( ${s%GB} * 1024 )) ;;
+  *M) mb=${s%M} ;; *MB) mb=${s%MB} ;; *) mb=$s ;;
+esac
+case "$mb" in ''|*[!0-9]*) echo "memtest: bad size: $1"; exit 1 ;; esac
+[ "$mb" -ge 1 ] || { echo "memtest: bad size: $1"; exit 1; }
+echo "memtest: $mb MB; RAM $(awk '/^MemTotal/ {print int($2/1024)}' /proc/meminfo) MB; $(cat /run/inksoc-zram 2> /dev/null || echo 'no zram'); $(cat /run/inksoc-swap 2> /dev/null || echo 'no swap')"
+awk -v mb="$mb" '
+function now(  l, u) { l = ""; getline l < "/proc/uptime"; close("/proc/uptime"); split(l, u, " "); return u[1] + 0 }
+function swaps(  l, f) { zr = 0; dk = 0
+  while ((getline l < "/proc/swaps") > 0) { split(l, f, " "); if (f[1] ~ /^\/dev\/zram/) zr += f[4]; else if (f[1] ~ /^\//) dk += f[4] }
+  close("/proc/swaps"); zr = int(zr / 1024); dk = int(dk / 1024) }
+function line(what, n, t0) { swaps(); d = now() - t0; if (d < 0.01) d = 0.01
+  printf "memtest: %d MB %s, zram %d MB, disk swap %d MB, %d MB/s\n", n, what, zr, dk, n / d; fflush() }
+BEGIN {
+  srand(); h = ""; for (i = 0; i < 2048; i++) h = h sprintf("%c", 33 + int(rand() * 94))
+  b = sprintf("%2040s", ""); pages = mb * 256; t0 = now(); maxz = 0; maxd = 0
+  for (i = 0; i < pages; i++) {
+    a[i] = h sprintf("%08d", i) b   # 4096 bytes, each page different
+    if (i % 32768 == 32767) { line("touched", (i + 1) / 256, t0); if (zr > maxz) maxz = zr; if (dk > maxd) maxd = dk }
+  }
+  line("touched", mb, t0); if (zr > maxz) maxz = zr; if (dk > maxd) maxd = dk; tw = now() - t0
+  t1 = now(); bad = 0
+  for (i = 0; i < pages; i++) {
+    if (substr(a[i], 2049, 8) + 0 != i) bad++
+    if (i % 32768 == 32767) line("read back", (i + 1) / 256, t1)
+  }
+  tr = now() - t1; if (tw < 0.01) tw = 0.01; if (tr < 0.01) tr = 0.01
+  if (bad) { printf "memtest FAIL: %d of %d pages wrong\n", bad, pages; exit 1 }
+  printf "memtest OK: %d MB touched in %.1f s (%d MB/s), read back in %.1f s (%d MB/s); most in zram %d MB, in the swap disk %d MB\n", mb, tw, mb / tw, tr, mb / tr, maxz, maxd
+}'
+rc=$?
+[ $rc -eq 0 ] || echo "memtest FAIL: exit $rc$([ $rc -eq 137 ] && echo ' (killed: out of memory and swap)')"
+exit $rc

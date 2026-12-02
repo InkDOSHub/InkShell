@@ -288,7 +288,7 @@
     <p><strong>Files</strong> shows your home folder and saves files to this device. <strong>Send a file</strong> puts one in your home folder. <strong>Export</strong> and <strong>Import</strong> move files and folders between Linux and this device.</p>
     <p><strong>WASM programs</strong> installs WebAssembly builds of programs (python3, ruby and more); on unkernel, <code>apk add</code> also installs any native Alpine package. <strong>Mount a folder</strong> shows a folder of this device (iCloud Drive, On My iPad, a disk) at <code>/mnt/NAME</code> (the terminal prints the path to copy; paste it when the Hub command menu asks for the folder, or <code>cd</code> there and press Enter); what programs change goes back into the real folder within two seconds where the browser allows it, otherwise the folder is read-only and Export brings results out.</p>
     <p><strong>Monitor</strong> shows guest RAM, CPU and the page memory. <strong>Settings</strong> chooses the distro, cores, memory, disk and network.</p>
-    <p><strong>Swap</strong>: programs that need more memory than the guest RAM use swap: memory kept on the disk, much slower than RAM but the page is not closed. On iPad, iPhone and Safari it is a swap disk in this browser's private storage (8 GB by default) with a compressed part in RAM (zram) first, and Linux runs in a Web Worker; elsewhere a swap file on your Linux disk. Settings &gt; Memory &gt; <em>Swap</em> turns it off or changes the size (then restart Linux).</p>
+    <p><strong>Swap</strong>: programs that need more memory than the guest RAM use swap: memory kept on the disk, much slower than RAM but the page is not closed. On iPad, iPhone and Safari it is a swap disk in this browser's private storage (8 GB by default, never more than this browser's storage quota allows: Settings &gt; Memory shows the size really used and why) with a compressed part in RAM (zram) first, and Linux runs in a Web Worker; elsewhere a swap file on your Linux disk. Settings &gt; Memory &gt; <em>Swap</em> turns it off or changes the size (then restart Linux). To see it work, type <code>memtest 3G</code>: it fills 3 GB of memory and prints how much went to zram and to the swap disk, and the speed; it ends with <code>memtest OK</code>.</p>
   </fieldset>
   <fieldset><legend>Licenses</legend>
     <p class="nota">unkernel and its Linux kernel: GPL-2.0 (github.com/pithings/unkernel). BusyBox: GPL-2.0 (busybox.net). Alpine's packages keep their own licenses (alpinelinux.org). Network relay: wisp (the InkDOS Hub relay, or a public one).</p>
@@ -320,7 +320,7 @@
 <input type="file" id="mountdir" webkitdirectory multiple hidden>
 <script src="vendor/xterm.js?v=1"></script>
 <script src="vendor/xterm-addon-web-links.js?v=1"></script>
-<script src="app.js?v=142"></script>
+<script src="app.js?v=143"></script>
 <script src="monitor.js?v=5"></script>
 </body>
 </html>
