@@ -25,7 +25,7 @@ BEGIN {
   srand(); h = ""; for (i = 0; i < 2048; i++) h = h sprintf("%c", 33 + int(rand() * 94))
   b = sprintf("%2040s", ""); pages = mb * 256; t0 = now(); maxz = 0; maxd = 0
   for (i = 0; i < pages; i++) {
-    a[i] = h sprintf("%08d", i) b   # 4096 bytes, each page different
+    a[i] = h sprintf("%8d", i) b   # 4096 bytes, each page different
     if (i % 32768 == 32767) { line("touched", (i + 1) / 256, t0); if (zr > maxz) maxz = zr; if (dk > maxd) maxd = dk }
   }
   line("touched", mb, t0); if (zr > maxz) maxz = zr; if (dk > maxd) maxd = dk; tw = now() - t0

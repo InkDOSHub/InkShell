@@ -154,7 +154,7 @@ export function boot({ emit }) {
   }
   async function setupWasi() {
     const tw = performance.now();
-    const r = await fetch(new URL('overlay.tar?v=65', location.href));
+    const r = await fetch(new URL('overlay.tar?v=66', location.href));
     if (!r.ok) throw new Error('overlay.tar: HTTP ' + r.status);
     const tar = new Uint8Array(await r.arrayBuffer());
     const sid = (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2)).replace(/-/g, '');
@@ -408,7 +408,8 @@ export function boot({ emit }) {
       swapMB = plan.mb; swapWhy = plan.why;
       try { localStorage.setItem('inksoc-swap-eff', JSON.stringify(Object.assign({ at: Date.now() }, plan))); } catch (e) {} // Settings > Memory shows it
     }
-    const swapSpecs = plan && plan.mb >= 64 ? await swapDisks(plan.mb).catch((e) => { dim('[no swap disk: ' + (e && e.message || e) + ']'); return null; }) : null;
+    // no OPFS (private window, ...): the S2 swap file on /data, capped by the same quota plan (INKSOC_SWAPMB)
+    const swapSpecs = plan && plan.mb >= 64 ? await swapDisks(plan.mb).catch((e) => { dim('[no swap disk: ' + (e && e.message || e) + ']'); swapWhy = ''; return null; }) : null;
     if (plan && plan.mb < 64) { swapWhy = 'only ' + plan.mb + ' MB left: ' + plan.why; dim('[no swap disk: ' + swapWhy + '; zram only]'); }
     swapDev = swapSpecs ? swapSpecs[0].size / 512 : 0;
     const WORKER = SMP || !!swapSpecs;
@@ -466,7 +467,7 @@ export function boot({ emit }) {
     if (swapSpecs) {
       const di = (vm.disks || [])[swapIdx[0]];
       info.swap.backend = di ? di.backend || 'memory' : '?';
-      if (di && di.backend !== 'opfs') { swapDev = 0; swapWhy = 'the swap disk could not be kept in this browser\'s storage'; dim('[no swap disk: ' + (di.notice || 'not in this browser\'s storage') + ']'); }
+      if (di && di.backend !== 'opfs') { swapDev = 0; swapWhy = ''; dim('[no swap disk: ' + (di.notice || 'not in this browser\'s storage') + ']'); }
     }
     // item M7: the Hub terminal commands need python3, ffmpeg, ImageMagick, qpdf, 7-Zip: `inkdos-setup` installs them on demand
     fetch(new URL('inkdos-setup.sh?v=1', location.href)).then((r) => r.ok ? r.text() : Promise.reject(new Error(r.status)))

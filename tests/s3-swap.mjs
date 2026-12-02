@@ -153,7 +153,7 @@ try {
   say(`[${TAG}] D size ${dMB} MB (swap disk ${sw.mb} MB: ${sw.why})`);
   await run('D', dMB, 1800000);
   const mt = await sh('memtest 512M 2>&1 | tail -n 3', 900000);
-  memt = (/memtest (OK|FAIL)[^\n]*/.exec(mt) || [mt.slice(-200) || 'no output'])[0].replace(/ echo S3E.*$/, '');
+  memt = (/memtest (OK|FAIL)[\s\S]*$/.exec(mt) || [mt.slice(-200) || 'no output'])[0];
   say(`[${TAG}] memtest: ${memt}`);
   mm = await sh('echo MM $(cat /sys/block/zram0/mm_stat 2>/dev/null); dmesg 2>/dev/null | grep -iE "oom|killed process" | tail -n 2');
 } catch (e) { err = String(e && e.message || e); say('ERROR ' + (e && e.stack || e)); }

@@ -68,7 +68,7 @@ const SWAP_PTS = [2, 4, 8, 16, 32]; // GB; only what is written takes space
 const swapGiB = () => UKP.swapGiB || 8;
 let freeGiB = Infinity, quotaMB = 0, usageMB = 0; // this browser's storage (navigator.storage.estimate)
 // item S3: measured [CI-WebKit] (tests/s3-swap.mjs): memory touched per second vs a program that fits in the RAM
-const SWAP_SLOW = { zram: 'about 2', disk: 'about 6' };
+const SWAP_SLOW = { zram: 'no slower than RAM (945 vs 667 MB/s touched)', disk: 'about 2.6 times slower (261 MB/s swapped vs 667 MB/s in RAM)' };
 function budget() {
   const s = limits.get();
   const lim = s.minLimit || (s.calib && !s.calib.running && s.calib.mb) || 0;
@@ -83,7 +83,7 @@ $('calib').onclick = async () => {
   $('calib').disabled = true;
   await stop(true);
   limits.set(Object.assign(limits.get(), { calib: { mb: 0, running: true } }));
-  const c = new Worker('worker.js?v=116');
+  const c = new Worker('worker.js?v=117');
   c.onmessage = (ev) => {
     const d = ev.data; if (d.type !== 'calib') return;
     const s = limits.get();
@@ -155,7 +155,7 @@ function showSwap() {
   sel.value = String(swapGiB());
   sel.disabled = !swapOn();
   $('swap-n').textContent = 'Swap is memory kept on the disk, so programs can use much more memory than the RAM above without the page being closed. It is much slower than RAM' +
-    (WEBKIT ? ` (measured: the compressed first part, zram, ${SWAP_SLOW.zram} times slower; the swap disk ${SWAP_SLOW.disk} times slower)` : '') +
+    (WEBKIT ? ` (measured in CI WebKit: the compressed first part, zram, ${SWAP_SLOW.zram}; the swap disk ${SWAP_SLOW.disk})` : '') +
     '. Only what is written takes space' + (freeGiB < Infinity ? ` (${Math.floor(freeGiB)} GB free in this browser)` : '') + '. Applies at the next start of Linux.' + swapEff();
 }
 // item S3 retake: the swap disk is never bigger than this origin's storage quota minus what is used and a reserve for /data
@@ -221,7 +221,7 @@ $('erase').onclick = () => {
   }
   if (!confirm('Erase your Linux user, files and installed programs, and start again from a clean Alpine?')) return;
   stop(false).then(() => {
-    const r = new Worker('worker.js?v=116');
+    const r = new Worker('worker.js?v=117');
     r.onmessage = () => { r.terminate(); pref.set('alpine-user', ''); showData(); };
     r.postMessage({ type: 'reset' });
   });
@@ -307,7 +307,7 @@ function ukEngine() {
     terminate() { dead = true; if (eng) eng.stop(); },
   };
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
-  import('./unkernel.js?v=36').then((mod) => {
+  import('./unkernel.js?v=37').then((mod) => {
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);
     if (dead) eng.stop();
@@ -318,7 +318,7 @@ function start() {
   if (starting || w) return;
   starting = true;
   term.write(UK ? '\x1b[2mStarting Alpine Linux on unkernel (a Linux kernel in WebAssembly, aarch64)…\x1b[0m\r\n' : '\x1b[2mStarting Alpine Linux on InkSoC…\x1b[0m\r\n');
-  w = UK ? ukEngine() : new Worker('worker.js?v=116');
+  w = UK ? ukEngine() : new Worker('worker.js?v=117');
   starting = false;
   w.onmessage = (ev) => {
     const m = ev.data;
