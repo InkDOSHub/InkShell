@@ -61,7 +61,7 @@ async function sh(cmd, cap = 60000) {
 }
 const rows = [], ok = {}; let err = '';
 const rec = (k, v) => { rows.push([k, v]); say(`[${TAG}] ${k}: ${v}`); };
-const clean = (s) => (s || 'TIMEOUT').split('\n').map((x) => x.trim()).filter((x) => x && !/^\S*[$#⇒]\s*$/.test(x) && !/^[\w@~/.:-]*[$#⇒] /.test(x)).join(' / ');
+const clean = (s) => (s || 'TIMEOUT').split('\n').map((x) => x.trim()).filter((x) => x && !/^\S*\s?[$#⇒]\s*$/.test(x) && !/^[\w@~/.:-]*\s?[$#⇒] /.test(x)).join(' / ');
 
 // python program: touch MemTotal+256 MB, then 5 GB of virtual memory with one page per GB
 const PY = [
@@ -117,7 +117,9 @@ try {
   const a = await hog('swap', 900000);
   rec('hog WITH swap', `${a.done ? 'rc ' + a.rc : 'HUNG'} in ${a.ms} ms, peak PSS ${a.peak} MB: ${a.out}`);
   rec('after hog', clean(await sh('cat /proc/swaps; free -m | head -3; dmesg 2>/dev/null | grep -iE "oom|out of memory|killed process" | tail -n 3; echo done', 60000)));
-  ok.hog = a.done && a.rc === 0 && /virtual 5 GB mapped/.test(a.out);
+  const hv = clean(await sh('grep -c "virtual 5 GB mapped" /tmp/h.out; cat /proc/sys/vm/swappiness', 30000));
+  rec('5 GB virtual line in the output, swappiness', hv);
+  ok.hog = a.done && a.rc === 0 && /^1\b/.test(hv);
   ok.peak = a.peak;
 } catch (e) { err = String(e && e.stack || e); say('ERROR ' + err); }
 await browser.close().catch(() => {});
@@ -128,8 +130,8 @@ const get = (k) => String((rows.find((r) => r[0] === k) || [0, '-'])[1]).slice(0
 const sum = [
   `[${TAG}] ${ok.swap && ok.hog ? 'OK' : 'FAIL'} swap proof (${ver})`,
   `[${TAG}] boot: ${get('boot')}`,
-  `[${TAG}] ${ok.swap ? 'OK' : 'FAIL'} swap: ${get('boot swap file')}; ${get('probe meminfo Swap')}`,
-  `[${TAG}] ${ok.hog ? 'OK' : 'FAIL'} MemTotal+256 MB touched + 5 GB virtual map: ${get('hog WITH swap')}`,
+  `[${TAG}] ${ok.swap ? 'OK' : 'FAIL'} swap: ${get('boot swap file')}; ${get('probe meminfo Swap')}; PSS after swap on ${get('PSS after swap on')}`,
+  `[${TAG}] ${ok.hog ? 'OK' : 'FAIL'} MemTotal+256 MB touched + 5 GB virtual map (rc 0, line found): ${get('hog WITH swap')}`,
   `[${TAG}] peak PSS during the program: ${ok.peak ?? '-'} MB`,
   ...(err ? [`[${TAG}] ERROR: ${err.split('\n')[0].slice(0, 200)}`] : []),
 ].join('\n');
