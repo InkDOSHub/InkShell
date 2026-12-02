@@ -81,11 +81,9 @@ async function phase(key, query, mb, setup, cap) {
     const sw = await sh('echo ST=$(awk \'/^SwapTotal/ {print $2}\' /proc/meminfo) MT=$(awk \'/^MemTotal/ {print $2}\' /proc/meminfo)');
     r.swapMB = Math.round((val(sw, 'ST') || 0) / 1024); r.ramMB = Math.round((val(sw, 'MT') || 0) / 1024);
     await sh("printf '%s\\n' " + PY(mb).map((l) => "'" + l + "'").join(' ') + ' > /tmp/t.py; echo wrote', 30000);
-    // python3 (native aarch64); once more if the first try did not install it (relay hiccup)
-    for (let i = 0; i < 2; i++) {
-      r.apk = (await sh('apk add --native python3 2>&1 | tail -n 2; echo PY=$(command -v python3 >/dev/null && echo 1 || echo 0)', 600000)).slice(-160);
-      if (/PY=1/.test(r.apk)) break;
-    }
+    // python3 (native aarch64)
+    // (the boot's own apk run can hold the database lock for a while: retry every 10 s, 3 min at most)
+    r.apk = (await sh('for i in $(seq 1 18); do apk add --native python3 > /tmp/apk.log 2>&1 && break; sleep 10; done; tail -n 1 /tmp/apk.log; echo PY=$(command -v python3 >/dev/null && echo 1 || echo 0)', 600000)).slice(-160);
     if (!/PY=1/.test(r.apk)) throw new Error(key + ': python3 not installed: ' + r.apk);
     const v0 = await sh('echo PO=$(awk \'/^pswpout/ {print $2}\' /proc/vmstat) PI=$(awk \'/^pswpin/ {print $2}\' /proc/vmstat)');
     await p.waitForTimeout(3000);
