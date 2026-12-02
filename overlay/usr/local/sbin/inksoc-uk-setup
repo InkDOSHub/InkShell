@@ -81,6 +81,13 @@ fi
 exec /bin/busybox awk "$@"
 STUB
 chmod 755 /usr/local/sbin/awk
+# item MK1: install mawk now, synchronously, so it is the awk at the first prompt (iPad 2/12, 1 CPU: first bench awk loop 3210 ms with
+# BusyBox awk while the lazy background "apk add mawk" fought the user for the CPU; 200 ms with mawk). Last step before the helpers,
+# after binfmt_misc points to inkwasi (no WebAssembly program runs before that). Root only (the page runs this as root), bounded by
+# timeout; offline or on failure BusyBox stays and the lazy install above is the fallback (it is tried again at the first awk).
+if [ -z "$INKSOC_BUSYBOX" ] && [ ! -x /usr/bin/mawk ] && [ -x /usr/local/bin/apk ] && [ "$(/bin/busybox id -u)" = 0 ]; then
+  /bin/busybox timeout 60 /usr/local/bin/apk add -q mawk > /dev/null 2>&1 < /dev/null || echo "inksoc-uk-setup: mawk not installed (BusyBox awk until it is)"
+fi
 # network helper of WebAssembly programs (python3 urllib: /etc/inksoc/python/inksoc_net.py -> 127.0.0.1:9417),
 # as on InkSoC (/etc/inksoc/start); on unkernel it was missing, so WASM python3 had no network (iPhone 30/11)
 if [ -x /usr/local/sbin/inksoc-net ] && ! pgrep -f "/usr/local/sbin/inksoc-net" > /dev/null 2>&1; then
