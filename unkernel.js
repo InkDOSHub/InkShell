@@ -72,11 +72,26 @@ async function swapPlan(wantMB) {
   const mb = Math.max(0, Math.floor(room / 8) * 8);
   return Object.assign(plan, { mb, why: `storage quota ${plan.quotaMB} MB, used ${plan.usageMB} MB, ${plan.reserveMB} MB kept for /data` });
 }
+/* item S4: give the space back. Swap content means nothing after a restart, but the files keep their size (iOS Settings > Safari >
+   Site Data showed ~3.3 GB after a memtest 3G). Only kwdisk/inkswap* is removed, never /data or saved files. Run at boot (before the
+   new disk is made) and when the page is really closed (pagehide, not a bfcache hide) after the kernel is stopped. */
+async function swapClean(retries) {
+  const top = await navigator.storage.getDirectory();
+  let kw; try { kw = await top.getDirectoryHandle('kwdisk'); } catch (e) { return []; }
+  let left = [];
+  for (let t = 0; t <= (retries || 0); t++) {
+    left = [];
+    const names = []; for await (const name of kw.keys()) if (/^inkswap/.test(name)) names.push(name);
+    for (const name of names) { try { await kw.removeEntry(name, { recursive: true }); } catch (e) { left.push(name); } }
+    if (!left.length) break;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  return left;
+}
 async function swapDisks(mb) {
   const top = await navigator.storage.getDirectory();
   const kw = await top.getDirectoryHandle('kwdisk', { create: true });
-  const left = [];
-  for await (const name of kw.keys()) if (/^inkswap/.test(name)) { try { await kw.removeEntry(name, { recursive: true }); } catch (e) { left.push(name); } }
+  const left = await swapClean(0);
   const slot = [0, 1, 2, 3].find((i) => !left.some((n) => n.startsWith('inkswap' + i)));
   if (slot === undefined) throw new Error('every swap slot is in use by other tabs');
   const size = mb * MiB + MiB; // + 1 MiB: never the size of a /data disk (whole GiB)
@@ -485,6 +500,8 @@ export function boot({ emit }) {
         info.wasi = why; dim('[WebAssembly catalog not ready: ' + why + ']');
       });
     me.exited.then((r) => { if (myLock) myLock.release(); if (!dead && vm === me) emit({ type: 'done', error: r && r.kind !== 'halt' && r.kind !== 'stopped' ? r.reason || r.kind : '' }); });
+    // item S4: page really closed/reloaded (not kept in the back-forward cache): stop the kernel (frees its open files), then delete the swap files
+    if (swapSpecs) addEventListener('pagehide', (ev) => { if (ev.persisted || !vm) return; try { vm.stop(); } catch (e) {} swapClean(20).catch(() => {}); });
     document.addEventListener('visibilitychange', () => { if (document.hidden && vm) Promise.resolve(vm.sync()).catch(() => {}); });
   }
 

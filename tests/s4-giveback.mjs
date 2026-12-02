@@ -1,0 +1,89 @@
+import http from 'node:http';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execSync } from 'node:child_process';
+
+const pw = await import(process.env.PW || 'playwright');
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.txt': 'text/plain' };
+const root = process.cwd();
+const srv = http.createServer((req, res) => {
+  const u = new URL(req.url, 'http://x'), p = path.join(root, decodeURIComponent(u.pathname));
+  if (!p.startsWith(root) || !fs.existsSync(p) || !fs.statSync(p).isFile()) { res.writeHead(404); res.end(); return; }
+  const size = fs.statSync(p).size, h = { 'content-type': TYPES[path.extname(p)] || 'application/octet-stream', 'accept-ranges': 'bytes', 'cache-control': 'no-store' };
+  const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+  if (m) {
+    const a = m[1] ? +m[1] : size - +m[2], b = m[1] && m[2] ? Math.min(+m[2], size - 1) : size - 1;
+    res.writeHead(206, { ...h, 'content-range': `bytes ${a}-${b}/${size}`, 'content-length': b - a + 1 });
+    fs.createReadStream(p, { start: a, end: b }).pipe(res);
+  } else { res.writeHead(200, { ...h, 'content-length': size }); fs.createReadStream(p).pipe(res); }
+}).listen(8134);
+const BASE = 'http://localhost:8134/index.html';
+const WK = process.env.BROWSER !== 'chromium', TAG = WK ? 'CI-WebKit' : 'CI-Chromium';
+const T0 = Date.now(), say = (s) => console.log(`[${Math.round((Date.now() - T0) / 1000)}s] ${s}`);
+const strip = (s) => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
+
+
+// a persistent profile (OPFS needs one in Playwright WebKit)
+const ctx = await (WK ? pw.webkit : pw.chromium).launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 's4-')), { viewport: { width: 1400, height: 900 } });
+let p = ctx.pages()[0] || await ctx.newPage();
+const lim = (pr, ms, what) => Promise.race([pr, new Promise((_, rej) => setTimeout(() => rej(new Error('page did not answer in ' + ms + ' ms: ' + what)), ms))]);
+const text = () => lim(p.evaluate(() => { const b = term.buffer.active; let s = ''; for (let i = 0; i < b.length; i++) s += b.getLine(i).translateToString(true) + '\n'; return s; }), 30000, 'read the terminal').then(strip);
+const until = async (re, ms) => { const t0 = Date.now(); for (;;) { const s = await text(); if (re.test(s)) return s; if (Date.now() - t0 > ms) { say('---- terminal ----\n' + s.slice(-1500)); return null; } await p.waitForTimeout(250); } };
+let seq = 0;
+const sh = async (cmd, ms = 60000) => {
+  const id = ++seq; await p.evaluate(() => term.clear());
+  await p.evaluate((t) => send(t), `${cmd}; echo S4E${id}$((1+1))\r`);
+  const s = await until(new RegExp(`^S4E${id}2\\s*$`, 'm'), ms);
+  return s == null ? '' : s.slice(0, s.search(new RegExp(`^S4E${id}2`, 'm'))).replace(/\s+/g, ' ');
+};
+const usage = async (pg) => Math.round((await lim(pg.evaluate(async () => (await navigator.storage.estimate()).usage || 0), 30000, 'estimate')) / 1048576);
+const MT = process.env.MEMTEST || '600M';
+const R = { mb: {}, memtest: [], boot: [] }; let err = '';
+async function boot(tag) {
+  const t0 = Date.now();
+  await lim(p.goto(BASE + '?engine=unkernel&mem=384'), 60000, 'load');
+  await lim(p.evaluate(() => { if (!w) $('start').click(); }), 30000, 'start');
+  if (!(await until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 240000))) throw new Error('no prompt (' + tag + ')');
+  const ms = Date.now() - t0; R.boot.push(ms); say(`[${TAG}] boot ${tag}: ${ms} ms`);
+  let st = '';
+  for (let i = 0; i < 20 && !/swap on|no swap/.test(st); i++) { st = await sh('cat /run/inksoc-swap 2>/dev/null; echo .', 30000); if (!/swap on|no swap/.test(st)) await p.waitForTimeout(3000); }
+  R['swap_' + tag] = (/swap on[^)]*\)|no swap[^\n]*/.exec(st) || ['?'])[0];
+}
+async function memtest(tag) {
+  const mt = await sh(`memtest ${MT} 2>&1 | tail -n 3; echo RC=$?`, 900000);
+  const ok = /memtest OK/.test(mt); R.memtest.push(ok); say(`[${TAG}] memtest ${MT} ${tag}: ${ok ? 'OK' : 'FAIL ' + mt.slice(-150)}`);
+}
+try {
+  await p.goto(BASE); R.mb.before = await usage(p); say(`[${TAG}] usage before boot ${R.mb.before} MB`);
+  await boot('first');
+  R.mb.booted = await usage(p); say(`[${TAG}] usage after boot ${R.mb.booted} MB`);
+  await memtest('first');
+  R.mb.afterMemtest = await usage(p); say(`[${TAG}] usage after memtest ${R.mb.afterMemtest} MB`);
+  // the page closes (pagehide) and another tab of the same origin looks at the storage BEFORE any new boot
+  const q = await ctx.newPage(); await q.goto(BASE);
+  await p.close(); await q.waitForTimeout(4000);
+  R.mb.afterClose = await usage(q); say(`[${TAG}] usage after closing the page (no new boot) ${R.mb.afterClose} MB`);
+  p = q;
+  await boot('second'); // the boot of the next session also cleans
+  R.mb.afterReload = await usage(p); say(`[${TAG}] usage after second boot ${R.mb.afterReload} MB`);
+  await memtest('second');
+  R.mb.afterMemtest2 = await usage(p);
+} catch (e) { err = String(e && e.message || e); say('ERROR ' + (e && e.stack || e)); }
+await ctx.close().catch(() => {});
+const m = R.mb, big = m.afterMemtest != null && m.booted != null ? m.afterMemtest - m.booted : null;
+const pass = !err && R.memtest.length === 2 && R.memtest.every(Boolean) && big > 100 && m.afterReload <= m.booted + 60;
+const sum = [
+  `[${TAG}] ${pass ? 'OK' : 'FAIL'} S4 swap give-back, memtest ${MT} on 384 MB guest RAM`,
+  `[${TAG}] storage usage MB: before boot ${m.before}, after boot ${m.booted}, after memtest ${m.afterMemtest} (+${big}), after closing page (no boot) ${m.afterClose}, after reload+boot ${m.afterReload}, after 2nd memtest ${m.afterMemtest2}`,
+  `[${TAG}] ${R.memtest[0] ? 'OK' : 'FAIL'} memtest first; ${R.memtest[1] ? 'OK' : 'FAIL'} memtest after reload (swap still works)`,
+  `[${TAG}] boot ms: first ${R.boot[0]}, second ${R.boot[1]}`,
+  `[${TAG}] guest: ${R.swap_first}; ${R.swap_second}`,
+  `[${TAG}] ${big > 100 ? 'OK' : 'FAIL'} swap disk was really used (+${big} MB)`,
+  `[${TAG}] ${m.afterReload <= m.booted + 60 ? 'OK' : 'FAIL'} usage after reload within 60 MB of the idle boot`,
+  ...(err ? [`[${TAG}] ERROR: ${err.slice(0, 300)}`] : []),
+].join('\n');
+fs.writeFileSync('s4-summary.txt', sum + '\n');
+say('=== SUMMARY ===\n' + sum);
+srv.close();
+process.exit(pass ? 0 : 1);
