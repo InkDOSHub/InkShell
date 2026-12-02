@@ -27,7 +27,7 @@ jobs:
       - name: T4 Safari [CI-Safari-macOS]
         timeout-minutes: 60
         env: { DRIVER: safari, SWAPGB: '4', MEMTEST: 3G }
-        run: timeout 3500 node tests/t4-bigswap.mjs
+        run: node tests/t4-bigswap.mjs
       - name: Summary
         if: always()
         run: |
