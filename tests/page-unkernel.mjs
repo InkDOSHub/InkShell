@@ -112,6 +112,11 @@ try {
   check(ready && st.wasi === 'ready' && st.sw, 'WebAssembly catalog set up (overlay, inksoc-uk-setup, inkwasi.js) + service worker', JSON.stringify(st));
   await send('echo "path=$PATH"; command -v apk; id -u; echo diag-done\r');
   await untilAll(/diag-done\s*\n[\s\S]*[$#⇒]/, 20000);
+  // item MK1: mawk is installed during set-up; the runner may be offline, so BusyBox awk also passes (the line says which one)
+  await send('awk -W version 2>&1 | head -n 1; awk "BEGIN{print 6*7}"; echo awk-done\r');
+  const awkOk = await untilAll(/(mawk 1\.\d|BusyBox)[^\n]*\n[\s\S]*42\s*\nawk-done/, 20000);
+  check(awkOk, 'awk works at the first prompt (mawk after set-up; BusyBox only if the apk install failed/offline)');
+  console.log('awk at first prompt:', /mawk/.test(await p.evaluate(() => document.body.innerText).catch(() => '')) ? 'mawk' : 'busybox/unknown');
 
   // two folders at /mnt: a file list (the folder input of iPad Safari) with the catalog files, and an OPFS
   // folder handle (what showDirectoryPicker gives): both read by mnt-fs.js in slices

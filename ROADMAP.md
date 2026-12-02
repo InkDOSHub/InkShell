@@ -330,6 +330,7 @@ Fila proposta (ganho est. / pts): 89 awk WASM sem exnref ou fallback ao busybox 
 | 2026-12-01 | 5 | AS1: a-Shell BSD tools in the catalog (wasm-tools-39, 10 tools, shim for ashell_* + AT_FDCWD in wasi.js, parity test) | #219 | 2 |
 | 2026-12-01 | 5 | AS4: xmllint, xmlcatalog, xsltproc in the catalog (wasm-tools-40; a-Shell builds reused, shim from AS1) | #222 | 1,5 |
 | 2026-12-01 | 5 | CI-SUM: ci-summary.yml (workflow_run) posts one short summary per workflow to the step summary and a single PR comment | PR | 1 |
+| 2026-12-02 | 5 | MK1: mawk installed synchronously in inksoc-uk-setup (after binfmt), BusyBox fallback kept | PR | 1 |
 | 2026-12-01 | 5 | S1: swap on unkernel, measured: kernel has no CONFIG_SWAP (0.2.0 and 0.3.0; measure only; #216 closed, superseded by S2) | #216 | 1 |
 | 2026-12-01 | 5 | S2: kernel rebuilt with CONFIG_SWAP=y, boot swap file, overcommit 1, iOS 1 GB RAM cap | claude/swap-s2 | 3.5 |
 
