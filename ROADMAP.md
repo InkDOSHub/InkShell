@@ -331,6 +331,7 @@ Fila proposta (ganho est. / pts): 89 awk WASM sem exnref ou fallback ao busybox 
 | 2026-12-01 | 5 | CI-SUM: ci-summary.yml (workflow_run) posts one short summary per workflow to the step summary and a single PR comment | PR | 1 |
 | 2026-12-02 | 5 | MK1: mawk installed synchronously in inksoc-uk-setup (after binfmt), BusyBox fallback kept | PR | 1 |
 | 2026-12-02 | 5 | CIPW: Playwright installs via .github/pw-install.sh (apt retries/timeouts + resumable retry attempts) in every workflow | claude/ci-playwright | 1 |
+| 2026-12-02 | 5 | DOC1: About tutorial (7 collapsible sections) + `inkmenu` command (wrapper of the Hub menu line; works after python3, proven by M7) | claude/about-tutorial | 1 |
 
 ## Fora (sem ponto até o dono mandar)
 Compat Windows InkSoC; Steam/CEF/jogos/instaladores; Wine WASM; JIT x86 antes do terminal; Blink; x86→WASM no aparelho; inkbuild/compilar git/ssh/gcc/node; apps gráficos, servidores, threads WASI; visual Hub/InkOS que não sirva o terminal.
