@@ -62,13 +62,11 @@ const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform ==
 // until a rare full GC (2147 MB peak PSS vs 1085 MB in Chromium, same program); Settings > Memory turns it on to measure
 const WEBKIT = IOS || (/AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|Edg|Firefox|OPR/.test(navigator.userAgent));
 const swapOn = () => (UKP.swap === undefined ? !WEBKIT : !!UKP.swap);
-// item S3a: zram (compressed swap inside the guest RAM, no host disk channel) is on by default in WebKit only
-const zramOn = () => WEBKIT;
 function budget() {
   const s = limits.get();
   const lim = s.minLimit || (s.calib && !s.calib.running && s.calib.mb) || 0;
   if (!lim) return { pool: 256, text: 'Programs see 8 GB. Real RAM: a safe 256 MB, because this device was not calibrated yet; the rest goes to a swap file in this browser. Calibrate once to use more.' };
-  const pool = Math.max(128, Math.min(WEBKIT ? 512 : 2048, Math.floor(lim * 0.5 / 64) * 64));
+  const pool = Math.max(128, Math.min(IOS ? 1024 : 2048, Math.floor(lim * 0.5 / 64) * 64));
   return { pool, text: `Programs see 8 GB. Real RAM: ${pool} MB (half of this device's limit, ${lim} MB); the rest goes to a swap file in this browser.` };
 }
 const showMem = () => { $('mem-text').textContent = budget().text; };
@@ -102,7 +100,7 @@ const HW = Math.max(1, Math.min(8, navigator.hardwareConcurrency || 1));
 const CPU_PTS = [1, 2, 4, 6, 8].filter((n) => n <= HW);
 const MEM_PTS = [256, 384, 512, 768, 1024, 1536, 2048, 3072, 4096];
 const DISK_PTS = [2, 4, 8, 16, 32, 64]; // GiB, sparse: only written blocks take space
-const memMax = () => { const s = limits.get(); const lim = s.minLimit || (s.calib && !s.calib.running && s.calib.mb) || 0; return Math.min(WEBKIT ? 512 : 4096, lim ? Math.max(384, Math.floor(lim * 0.75)) : 1024); };
+const memMax = () => { const s = limits.get(); const lim = s.minLimit || (s.calib && !s.calib.running && s.calib.mb) || 0; return Math.min(IOS ? 1024 : 4096, lim ? Math.max(384, Math.floor(lim * 0.75)) : 1024); };
 const gib = (n) => n + ' GB';
 const mib = (n) => (n >= 1024 ? (n / 1024) + ' GB' : n + ' MB');
 let dirty = false;
@@ -166,7 +164,7 @@ function tune() {
   $('mem-text').textContent = budget().text + ' Tuned: ' + UKP.cpus + (UKP.cpus > 1 ? ' cores, ' : ' core, ') + mib(UKP.mem) + ' of memory, ' + gib(UKP.disk) + ' disk.';
   if (UK && typeof w !== 'undefined' && w) markDirty();
 }
-const ukStart = () => { if (UKP.disk) { UKP.diskGrown = Math.max(UKP.diskGrown || 0, UKP.disk); saveUKP(); } return { cpus: ISO ? (UKP.cpus || 1) : 1, mem: Math.min(UKP.mem || 384, memMax()), diskGiB: UKP.disk || 0, hub: UKP.hub !== false, pub: UKP.pub !== false, swap: swapOn(), zram: zramOn() }; };
+const ukStart = () => { if (UKP.disk) { UKP.diskGrown = Math.max(UKP.diskGrown || 0, UKP.disk); saveUKP(); } return { cpus: ISO ? (UKP.cpus || 1) : 1, mem: Math.min(UKP.mem || 384, memMax()), diskGiB: UKP.disk || 0, hub: UKP.hub !== false, pub: UKP.pub !== false, swap: swapOn() }; };
 
 const fmtMb = (b) => (b / 1048576).toFixed(b < 10485760 ? 1 : 0) + ' MB';
 async function showData() {
@@ -175,9 +173,16 @@ async function showData() {
   const user = pref.get('alpine-user', '');
   $('data-text').textContent = size ? (user ? 'User ' + user + ' · ' : '') + fmtMb(size) + ' of files and programs saved in this browser.' : 'Nothing saved yet. The first start asks you to create a user and a password (like WSL).';
   $('erase').disabled = !size;
+  if (UK) { $('data-text').textContent = 'unkernel keeps /data and your changes to Linux (installed programs) in this browser (IndexedDB). Erase = start from a clean disk.'; $('erase').disabled = false; }
 }
 showData();
 $('erase').onclick = () => {
+  if (UK) { // item BF1: unkernel keeps /data and the root's changes in IndexedDB kwdisk:kwdata-v1; the next start makes it again from the template
+    if (!confirm('Erase the saved Linux disk of this browser (/data, installed programs, your changes) and start again from a clean Alpine? Copy files you need first with the Files window.')) return;
+    stop(false).then(() => new Promise((res) => { try { const r = indexedDB.deleteDatabase('kwdisk:kwdata-v1'); r.onsuccess = r.onerror = r.onblocked = () => res(); } catch (e) { res(); } }))
+      .then(() => { try { localStorage.removeItem('uk-disk-engine'); } catch (e) {} $('data-text').textContent = 'Saved disk erased: the next start makes a clean one.'; });
+    return;
+  }
   if (!confirm('Erase your Linux user, files and installed programs, and start again from a clean Alpine?')) return;
   stop(false).then(() => {
     const r = new Worker('worker.js?v=113');
@@ -266,7 +271,7 @@ function ukEngine() {
     terminate() { dead = true; if (eng) eng.stop(); },
   };
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
-  import('./unkernel.js?v=32').then((mod) => {
+  import('./unkernel.js?v=33').then((mod) => {
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);
     if (dead) eng.stop();

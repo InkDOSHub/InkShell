@@ -102,21 +102,6 @@ fi
 # through the SDK disk channel, whose buffers WebKit keeps as PSS until a rare full GC (M16), so swap must stay a last resort.
 # Every failure is ignored (no /data disk, kernel without swap, no space). INKSOC_SWAP=0 = off (the page sets it for ?swap=0
 # and for a tab whose /data is only a copy in memory). /run/inksoc-swap says what happened.
-# item S3a (zram, the default in WebKit = iOS/iPadOS/Safari): swap compressed inside the guest RAM (/dev/zram0, LZ4), size
-# 2x the guest RAM, priority 100 (before any swap file). No host disk channel, so no WebKit garbage (S2: a file swap raised
-# the tab PSS to ~2.1-2.5 GB). INKSOC_ZRAM=1 turns it on (the page decides, ?zram=0/1 wins). Status in /run/inksoc-zram.
-if [ "${INKSOC_ZRAM:-0}" = 1 ]; then
-  echo 1 > /proc/sys/vm/overcommit_memory 2> /dev/null
-  echo 1 > /proc/sys/vm/swappiness 2> /dev/null
-  z=/sys/block/zram0
-  if [ -e $z ] && ! /bin/busybox grep -q '^/dev/zram0 ' /proc/swaps 2>/dev/null; then
-    kb=$(/bin/busybox awk '/^MemTotal:/ { print $2 }' /proc/meminfo)
-    echo lz4 > $z/comp_algorithm 2> /dev/null
-    if echo $(( kb * 2 ))K > $z/disksize 2> /dev/null && mkswap /dev/zram0 > /dev/null 2>&1 && { swapon -p 100 /dev/zram0 2> /dev/null || swapon /dev/zram0 2> /run/inksoc-zram.err; }; then
-      echo "zram on /dev/zram0 ($(( kb * 2 / 1024 )) MB, $(/bin/busybox sed 's/.*\[\(.*\)\].*/\1/' $z/comp_algorithm))" > /run/inksoc-zram
-    else echo "no zram: $(cat /run/inksoc-zram.err 2> /dev/null)" > /run/inksoc-zram; fi
-  elif [ ! -e $z ]; then echo "no zram: kernel without CONFIG_ZRAM" > /run/inksoc-zram; fi
-fi
 if [ "${INKSOC_SWAP:-1}" != 0 ] && /bin/busybox grep -q ' /data ' /proc/mounts 2>/dev/null; then
   echo 1 > /proc/sys/vm/overcommit_memory 2> /dev/null
   echo 1 > /proc/sys/vm/swappiness 2> /dev/null

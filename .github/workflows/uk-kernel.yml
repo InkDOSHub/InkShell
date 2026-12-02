@@ -6,7 +6,7 @@ name: unkernel kernel with swap
 on:
   push:
     branches: ['claude/**']
-    paths: ['tools/unkernel-kernel.sh', 'tools/unkernel-config.py', 'tools/unkernel-rebundle.mjs', '.github/workflows/uk-kernel.yml']
+    paths: ['tools/unkernel-kernel.sh', 'tools/unkernel-rebundle.mjs', '.github/workflows/uk-kernel.yml']
   workflow_dispatch:
 permissions:
   contents: write
@@ -31,7 +31,7 @@ jobs:
           git clone -q --filter=blob:none https://github.com/pithings/unkernel "$UK"
           git -C "$UK" -c advice.detachedHead=false checkout -q "$UK_COMMIT"
           test "$(git -C "$UK" rev-parse HEAD)" = "$UK_COMMIT"
-          python3 tools/unkernel-config.py "$UK/kernel/patches/linux/wasm-add-kw_defconfig.patch"
+          sed -i 's/^+# CONFIG_SWAP is not set$/+CONFIG_SWAP=y/' "$UK/kernel/patches/linux/wasm-add-kw_defconfig.patch"
           echo "LLVM=$(sed -n 's/^LLVM_COMMIT=//p' "$UK/kernel/build.sh")" >> "$GITHUB_ENV"
           echo "LINUX=$(sed -n 's/^LINUX_BASE=//p' "$UK/kernel/build.sh")" >> "$GITHUB_ENV"
           echo "PATCHES=$(cat "$UK"/kernel/patches/linux/* | sha256sum | cut -c1-16)" >> "$GITHUB_ENV"
@@ -80,8 +80,8 @@ jobs:
             ${{ env.UK }}/vendor/build/kernel
             ${{ env.UK }}/vendor/build/kernel-smp
           key: uk-kernel-${{ env.LINUX }}-${{ env.PATCHES }}
-      - name: Build the UP and SMP kernels with CONFIG_SWAP=y and zram
-        timeout-minutes: 170
+      - name: Build the UP and SMP kernels with CONFIG_SWAP=y
+        timeout-minutes: 120
         run: |
           # the patch file was already edited above (cache key); the script's sed is then a no-op and its check still runs
           bash tools/unkernel-kernel.sh "$UK" "$RUNNER_TEMP/k"
@@ -103,7 +103,7 @@ jobs:
           {
             echo "unkernel.wasm = the bundle of npm unkernel@$UK_VERSION with its kernel rebuilt by InkShell item S2 (tools/unkernel-kernel.sh, .github/workflows/uk-kernel.yml)."
             echo "source: https://github.com/pithings/unkernel/tree/$UK_COMMIT (kernel/patches/linux on Linux v7.3.4 $LINUX, GPL-2.0)"
-            echo "change: kw_defconfig CONFIG_SWAP=y (S2) + CONFIG_ZRAM=y, CONFIG_ZRAM_BACKEND_LZ4=y, CONFIG_ZRAM_DEF_COMP_LZ4=y (S3a) (kw_defconfig-swap.patch, tools/unkernel-config.py); resulting .config difference: kernel-config.diff"
+            echo "change: kw_defconfig CONFIG_SWAP=y (kw_defconfig-swap.patch); resulting .config difference: kernel-config.diff"
             echo "kept from npm: base initramfs, command line, data disk template (byte for byte); web.mjs and _chunks unchanged"
             grep '^new kernel:' "$RUNNER_TEMP/rebundle.log"
             echo "sha256 $(sha256sum vendor/unkernel/unkernel.wasm | cut -d' ' -f1)"
@@ -116,7 +116,7 @@ jobs:
           git diff --cached --quiet && { echo "unchanged"; exit 0; }
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "S3a: unkernel kernel rebuilt with CONFIG_SWAP=y + zram LZ4 (pithings/unkernel ${UK_COMMIT::7})"
+          git commit -m "S2: unkernel kernel rebuilt with CONFIG_SWAP=y (pithings/unkernel ${UK_COMMIT::7})"
           for i in 1 2 3; do git pull -q --rebase origin "${GITHUB_REF_NAME}" && git push && break; sleep 5; done
       - name: Summary
         if: always()
