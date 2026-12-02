@@ -106,8 +106,8 @@ fi
 # 1. zram (INKSOC_ZRAM=1, the default in WebKit = iOS/iPadOS/Safari): /dev/zram0, LZ4, size = half the guest RAM
 #    (uncompressed), priority 100: the first tier, in the guest RAM, no host channel at all.
 # 2. the swap disks (INKSOC_SWAPDEV=<512-byte sectors>, the page adds them in Worker mode): kwblk disks kept by the SDK
-#    in this browser's private file system (OPFS), 1 GiB - 1 MiB each with every extent file open, written synchronously
-#    from the guest memory (no buffer per write, so no WebKit garbage); all wd* of that exact size, priority 10.
+#    in this browser's private file system (OPFS), N GiB + 1 MiB, its first GiB of extent files open from the start, written
+#    synchronously from the guest memory (no buffer per write, so no WebKit garbage); every wd* of that exact size, priority 10.
 # Linux swaps only under memory pressure (swappiness 10); overcommit 1 so a big mmap starts. Status: /run/inksoc-zram,
 # /run/inksoc-swap. A swap disk replaces the S2 swap file (removed from /data when it is not in use).
 if [ "${INKSOC_ZRAM:-0}" = 1 ] || [ -n "${INKSOC_SWAPDEV:-}" ]; then
@@ -138,7 +138,7 @@ if [ -n "${INKSOC_SWAPDEV:-}" ]; then
     /bin/busybox grep -q "^$d " /proc/swaps 2> /dev/null && { n=$((n + 1)); continue; }
     if mkswap $d > /dev/null 2>> /run/inksoc-swap.err && { swapon -p 10 $d 2> /dev/null || swapon $d 2>> /run/inksoc-swap.err; }; then n=$((n + 1)); fi
   done
-  if [ $n -gt 0 ]; then echo "swap on $n disks /dev/wd* ($(( n * INKSOC_SWAPDEV / 2048 )) MB, in this browser's private storage)" > /run/inksoc-swap
+  if [ $n -gt 0 ]; then echo "swap on $n disk(s) /dev/wd* ($(( n * INKSOC_SWAPDEV / 2048 )) MB, in this browser's private storage)" > /run/inksoc-swap
   else echo "no swap: no disk of $INKSOC_SWAPDEV sectors $(cat /run/inksoc-swap.err 2> /dev/null)" > /run/inksoc-swap; fi
   /bin/busybox grep -q /data/.inksoc-swap /proc/swaps 2> /dev/null || rm -f /data/.inksoc-swap /data/.inksoc-swap.tmp 2> /dev/null
 fi

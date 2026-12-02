@@ -108,7 +108,7 @@ async function run(key, mb, cap) {
 }
 let sizeGB = 8, notes = [], boot = 0, idle = 0, st = '', zst = '', swaps = '', mm = '', info = '';
 try {
-  // the default (8 GB = 8 disks, 1024 open OPFS files); when that does not boot with swap in 8 min: 4 GB (diagnostic)
+  // the default (8 GB); when that does not boot with swap: 4 GB (diagnostic)
   for (const gb of [8, 4]) {
     sizeGB = gb; st = '';
     const t0 = Date.now();

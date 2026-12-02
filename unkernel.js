@@ -39,19 +39,19 @@ async function mirrorList() {
   return { text, map };
 }
 
-/* item S3: the swap disks. SDK "data" disks in OPFS (kwdisk/inkswap<slot>d<k>-v1). The SDK's OPFS disk keeps 8 MiB extent
-   files and at most 128 of them open; a write to an extent that is not open waits for an async open and is copied
-   (S3 round 1: a 3 GB program was OOM-killed after 1.6 GB, +329 MB of page memory per GB). So the swap is split into
-   disks of 1 GiB - 1 MiB (128 extents each), and the template has one non-zero block per extent: the SDK creates and opens
-   every extent when it formats the disk at boot, so each swap write is synchronous and goes straight from the guest
-   memory to the file. The guest finds them by that size and swaps on all (same priority: Linux spreads the pages).
+/* item S3: the swap disk. An SDK "data" disk in OPFS (kwdisk/inkswap<slot>-v1), N GiB + 1 MiB (the guest finds it by that size).
+   The SDK's OPFS disk keeps 8 MiB extent files and at most 128 open; a write to an extent that is not open waits for an async
+   open and is copied (round 1: a 3 GB program was OOM-killed after 1.6 GB out, +329 MB of page memory per GB). The template
+   has one non-zero block in each of the first 128 extents, so the SDK opens them when it formats the disk at boot and the
+   first GiB of swap is written synchronously, straight from the guest memory. Not more: every open file reserves quota in
+   WebKit (round 3: 8 x 128 open files = QuotaExceededError, which also broke /data in IndexedDB).
    Swap content means nothing after a restart: old folders are removed first, so every start begins empty; a slot whose
    files are open (another tab) is skipped (4 slots). */
-const SWAP_DISK = 1073741824 - 1048576, EXT = 8388608;
-function swapTemplate() {
-  const n = Math.ceil(SWAP_DISK / EXT), t = new Uint8Array(24 + 8 * n + 4096 * n), v = new DataView(t.buffer);
+const EXT = 8388608;
+function swapTemplate(size) {
+  const n = Math.min(128, Math.ceil(size / EXT)), t = new Uint8Array(24 + 8 * n + 4096 * n), v = new DataView(t.buffer);
   for (let i = 0; i < 8; i++) t[i] = 'KWSPARS1'.charCodeAt(i);
-  v.setBigUint64(8, BigInt(SWAP_DISK), true); v.setUint32(16, 4096, true); v.setUint32(20, n, true);
+  v.setBigUint64(8, BigInt(size), true); v.setUint32(16, 4096, true); v.setUint32(20, n, true);
   for (let k = 0; k < n; k++) { v.setBigUint64(24 + 8 * k, BigInt(k * EXT / 4096), true); t[24 + 8 * n + 4096 * k] = 1; }
   return t;
 }
@@ -60,10 +60,10 @@ async function swapDisks(gib) {
   const kw = await top.getDirectoryHandle('kwdisk', { create: true });
   const left = [];
   for await (const name of kw.keys()) if (/^inkswap/.test(name)) { try { await kw.removeEntry(name, { recursive: true }); } catch (e) { left.push(name); } }
-  const slot = [0, 1, 2, 3].find((i) => !left.some((n) => n.startsWith('inkswap' + i + 'd')));
+  const slot = [0, 1, 2, 3].find((i) => !left.some((n) => n.startsWith('inkswap' + i)));
   if (slot === undefined) throw new Error('every swap slot is in use by other tabs');
-  const n = Math.max(1, Math.min(32, gib)), tpl = swapTemplate();
-  return Array.from({ length: n }, (_, k) => ({ kind: 'data', backend: 'opfs', mode: 'persistent', name: 'inkswap' + slot + 'd' + k, version: 'v1', template: tpl, size: SWAP_DISK }));
+  const size = gib * 1073741824 + 1048576;
+  return [{ kind: 'data', backend: 'opfs', mode: 'persistent', name: 'inkswap' + slot, version: 'v1', template: swapTemplate(size), size }];
 }
 
 // one tab owns the persistent disk; another tab gets a copy in memory
@@ -386,7 +386,7 @@ export function boot({ emit }) {
     const wantDisk = swap && (sdq ? sdq !== '0' : WEBKIT) && q.get('data') !== '0' && !!(navigator.storage && navigator.storage.getDirectory);
     const swapGiB = Math.max(1, Math.min(32, parseInt(q.get('swapgb'), 10) || uk.swapGiB || 8));
     const swapSpecs = wantDisk ? await swapDisks(swapGiB).catch((e) => { dim('[no swap disk: ' + (e && e.message || e) + ']'); return null; }) : null;
-    swapDev = swapSpecs ? SWAP_DISK / 512 : 0; swapMB = swapGiB * 1024;
+    swapDev = swapSpecs ? swapSpecs[0].size / 512 : 0; swapMB = swapGiB * 1024;
     const WORKER = SMP || !!swapSpecs;
     if (cpus > 1) dim('[ .. ] ' + (SMP ? 'Kernel in Web Workers (' + cpus + ' CPUs)' : 'Kernel in the page: 1 CPU (more need an isolated page)'));
     else if (WORKER) dim('[ .. ] Kernel in a Web Worker (swap ' + swapGiB + ' GB in this browser\'s storage)');
