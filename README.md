@@ -30,6 +30,16 @@ Engine: unkernel always (owner decision 29/11). InkSoC never opens by itself: if
 
 Settings (menu, Settings): distro (Alpine aarch64 on unkernel, or Alpine 3.21 x86-64 on InkSoC), and on unkernel sliders for cores (more than 1 needs a cross-origin isolated page), memory (256 MB to 4 GB, capped by Calibrate memory) and disk size (2 to 64 GB, sparse, only grows), network checkboxes (Internet on/off, InkDOS Hub relay, public relay) and live RAM/CPU/heap bars. A change while Linux runs shows "Restart with these settings"; `?mem=`, `?net=0` and `?wisp=` in the address still win. About opens in its own window.
 
+## Using the terminal
+
+- **Top bar:** Running status plus CPU, memory, disk and network monitors (tap one for its card).
+- **Machine menu** (one menu): Files, WASM programs, Mount, Settings, About, Restart. **Files** lists your Linux files: Save, Share, **View** (opens the file in the InkDOS Hub viewers: image, PDF, video, text, office; plain browser tab outside the Hub) and **Edit** (types `nano '<path>'` in the terminal, without Enter).
+- **Paste:** Ctrl+V and Cmd+V paste into the terminal (as well as the paste key in the key bar).
+- **Mount:** a mounted device folder is writable where the browser allows it; on Safari it is read-only for now, and an overlay that makes it writable is planned (see [docs/MNT-BRIDGE.md](docs/MNT-BRIDGE.md)). `/mnt/browser` is always writable.
+- **Claude Code** runs in the terminal on unkernel ([docs/CLAUDE-CODE-TEST.md](docs/CLAUDE-CODE-TEST.md)).
+- **Engines and cores:** unkernel 0.3.0 is the only engine that starts by itself; InkSoC starts only from the button at the bottom of Settings (reserve engine). Cores: 1 = kernel in the page, 2 or more = kernel in Web Workers.
+- `bench` times the terminal on both engines (clock from `/proc/uptime`).
+
 ## Limitations
 
 - **No incoming connections from outside.** Servers you start (`nc -l`, a web server, `sshd`) can only be reached from inside this terminal (`127.0.0.1`), because a browser page can't accept connections from the network. So `sshd` is not set up: only `ssh localhost` would reach it.
