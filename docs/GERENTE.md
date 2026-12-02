@@ -150,6 +150,7 @@ Autorizações em vigor (semana 3, até ter 1/12): sem teto de 30 pts; 27/11 sem
 - **Contorno para o usuário**: comando WASM sem uma função → chamar a versão x86 pelo caminho completo (`busybox find ...`, `/usr/bin/python3` após `apk add --x86 python3`).
 
 ## 10. Log (1 linha por merge, mais nova em cima)
+- 2026-12-01 | (this PR) | B5 Hub menu uses the mounted folder | inkmenu/inkfinder pick() = typed path or cwd, so the terminal now prints 'Path to copy: /mnt/NAME' + hint; ls check in page-unkernel; app.js?v=127 | next: B4 measure iPad copy, B2 overlay, B3 save-out
 - 2026-12-01 | (this PR) | CI-SUM ci-summary.yml: per-workflow summary in step summary + one PR comment `<!-- ci-summary -->` | squash; only testable after merge (workflow_run runs from main) | next: verify on next real run
 - 2026-12-01 | (this PR) | rule: tests end with a short `=== SUMMARY ===` log + step summary (owner) | CLAUDE.md, docs only | next: workers add it to tests they touch
 - 2026-12-01 | #222 | AS4 xmllint, xmlcatalog, xsltproc | done, squash (2 of 6 CI rounds): release wasm-tools-40 = a-Shell builds reused unchanged (libxml2 2.13.2, libxslt 1.1.42, MIT, sha256 pinned); shim of AS1 reused unchanged [CI-Node] 8/8 (paths, format, xpath, stdin, bad file exit 4, xslt, catalog); Alpine side-by-side not possible (libxml2-utils/libxslt not in the guest's Alpine main) | next: AS2 gawk (1), AS3 small
