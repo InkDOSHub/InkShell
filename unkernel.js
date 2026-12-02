@@ -359,6 +359,13 @@ export function boot({ emit }) {
       disks.push(disk);
       if (lock.mode !== 'persistent' && !memData) dim('[another tab has the saved disk: this tab\'s /data is a copy in memory]');
     }
+    // item T1 (prototype, test only): ?swapdev=MiB adds a swap disk in OPFS whose I/O allocates no buffer per request
+    // (swapdisk.js); the guest sees it as the next /dev/wd* (no file system: mkswap + swapon on it). Page mode only.
+    const swapMB = Math.min(65536, parseInt(q.get('swapdev'), 10) || 0);
+    if (swapMB > 0 && !SMP) {
+      try { const { openSwapDisk } = await import('./swapdisk.js?v=1'); const sd = await openSwapDisk(swapMB); window.__swapdisk = sd; disks.push(sd); dim('[ OK ] Swap disk ' + swapMB + ' MiB in OPFS (test)'); }
+      catch (e) { dim('[swap disk not attached: ' + ((e && e.message) || e) + ']'); }
+    }
     let last = '';
     // kernel log lines go to the browser console (important ones also to the terminal, dim); programs' output to xterm
     const router = new ConsoleRouter({

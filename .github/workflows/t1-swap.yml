@@ -1,0 +1,28 @@
+name: T1 swap without per-request buffers
+# Item T1 (measure + prototype): disk swap in WebKit, current path (S2 file on /data) vs a 4 GB OPFS swap disk whose I/O
+# allocates no buffer per request (swapdisk.js). Guest RAM 512 MB. tests/t1-swap.mjs, [CI-WebKit] only.
+on:
+  pull_request:
+    paths: ['tests/t1-swap.mjs', '.github/workflows/t1-swap.yml', 'swapdisk.js', 'swapdisk-worker.js']
+  workflow_dispatch:
+jobs:
+  t1:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: syntax
+        run: node --check tests/t1-swap.mjs && node --check swapdisk.js && node --check swapdisk-worker.js
+      - name: Playwright 1.65.1 (WebKit)
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
+      - name: T1 swap [CI-WebKit]
+        timeout-minutes: 55
+        env: { BROWSER: webkit }
+        run: timeout 3200 node tests/t1-swap.mjs
+      - name: Summary
+        if: always()
+        run: |
+          { echo '=== SUMMARY ==='; cat t1-summary.txt 2>/dev/null || echo 'FAIL no summary (the test did not finish)'; } | tee -a "$GITHUB_STEP_SUMMARY"
