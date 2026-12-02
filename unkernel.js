@@ -39,6 +39,23 @@ async function mirrorList() {
   return { text, map };
 }
 
+/* item S3: the swap disk spec. An SDK "data" disk in OPFS (kwdisk/inkswapN-v1, 8 MiB extent files, only written ones
+   take space) from an empty template, N GiB + 1 MiB (the guest finds it by that size). Swap content means nothing after a
+   restart: the folder is removed first, so every start begins empty. A slot whose files are open (another tab) cannot be
+   removed: the next slot (4 at most). */
+const KW_EMPTY = (bytes) => { const t = new Uint8Array(24), v = new DataView(t.buffer); for (let i = 0; i < 8; i++) t[i] = 'KWSPARS1'.charCodeAt(i); v.setBigUint64(8, BigInt(bytes), true); v.setUint32(16, 4096, true); return t; };
+async function swapDisk(gib) {
+  const top = await navigator.storage.getDirectory();
+  const kw = await top.getDirectoryHandle('kwdisk', { create: true });
+  for (let i = 0; i < 4; i++) {
+    const name = 'inkswap' + i;
+    try { await kw.removeEntry(name + '-v1', { recursive: true }); } catch (e) { if (e && e.name !== 'NotFoundError') continue; }
+    const size = gib * 1073741824 + 1048576;
+    return { kind: 'data', backend: 'opfs', mode: 'persistent', name, version: 'v1', template: KW_EMPTY(size), size };
+  }
+  throw new Error('every swap slot is in use by other tabs');
+}
+
 // one tab owns the persistent disk; another tab gets a copy in memory
 function dataLock() {
   if (!navigator.locks) return Promise.resolve({ mode: 'persistent', release() {} });
@@ -85,7 +102,7 @@ export function boot({ emit }) {
     if (p.stage === 'compiled') dim('[ OK ] Compiled the kernel' + (p.ms ? ' (' + Math.round(p.ms) + ' ms)' : ''));
     else if (STEP[p.stage]) dim((p.stage === 'worker' ? '[ OK ] ' : '[ .. ] ') + STEP[p.stage] + ' (' + ms + ' ms)');
   }
-  let swap = false, zram = false, vm = null, lock = null, dead = false, started = false, size = null, wasi = null, home = '/root';
+  let swap = false, zram = false, swapDev = 0, swapMB = 8192, vm = null, lock = null, dead = false, started = false, size = null, wasi = null, home = '/root';
   // item BF1: a saved disk that fails (IndexedDB write error, or the catalog cannot start on it) -> Linux again with
   // /data as a copy in memory, once, with a clear message; the saved disk is left as it was
   let startMsg = null, memData = false, setupDone = false;
@@ -110,7 +127,7 @@ export function boot({ emit }) {
   }
   async function setupWasi() {
     const tw = performance.now();
-    const r = await fetch(new URL('overlay.tar?v=62', location.href));
+    const r = await fetch(new URL('overlay.tar?v=63', location.href));
     if (!r.ok) throw new Error('overlay.tar: HTTP ' + r.status);
     const tar = new Uint8Array(await r.arrayBuffer());
     const sid = (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2)).replace(/-/g, '');
@@ -119,7 +136,7 @@ export function boot({ emit }) {
     // item BF1: busybox and the system PATH only. A WebAssembly program saved on the disk in /usr/local/bin (a catalog
     // tar, ...) must not run here: until inksoc-uk-setup switches binfmt_misc to inkwasi, unkernel's kwwasi takes it
     // (vsock port 1021, nobody serves it: "Connection reset by peer", iPad 2/12)
-    const SETUP = 'ZR=' + (zram ? 1 : 0) + '; SW=' + (!swap || !lock || lock.mode !== 'persistent' ? 0 : 1) + '; B=/bin/busybox; D=/run/inksoc-overlay; $B rm -rf $D && $B mkdir -p $D && $B tar -xf - -C $D && PATH=/usr/sbin:/usr/bin:/sbin:/bin INKSOC_ZRAM=$ZR INKSOC_SWAP=$SW $B sh $D/usr/local/sbin/inksoc-uk-setup $D && $B rm -rf $D';
+    const SETUP = 'ZR=' + (zram ? 1 : 0) + '; SD=' + (swapDev || '') + '; SM=' + swapMB + '; SW=' + (!swap || swapDev || !lock || lock.mode !== 'persistent' ? 0 : 1) + '; B=/bin/busybox; D=/run/inksoc-overlay; $B rm -rf $D && $B mkdir -p $D && $B tar -xf - -C $D && PATH=/usr/sbin:/usr/bin:/sbin:/bin INKSOC_ZRAM=$ZR INKSOC_SWAPDEV=$SD INKSOC_SWAPMB=$SM INKSOC_SWAP=$SW $B sh $D/usr/local/sbin/inksoc-uk-setup $D && $B rm -rf $D';
     let res = await root(SETUP, [], { input: tar });
     if (res.exitCode !== 0 && vm) { // once more (a slow disk, a busy guest)
       console.log('inksoc-uk-setup failed, trying again: ' + (res.stderr || res.stdout).trim());
@@ -349,7 +366,19 @@ export function boot({ emit }) {
     // Cores > 1 = the kernel in Web Workers (iPad 29/11: 2 awk at once 23.5 s vs ~35 s in the page; one task alone ~20%
     // slower, 19.6 vs ~16 s). Cores = 1 = in the page, the fastest for one task. ?smp=0 forces the page.
     const SMP = q.get('smp') !== '0' && cpus > 1 && self.crossOriginIsolated === true;
+    // item S3: the swap DISK (WebKit, where the swap file on /data left ~1 byte of page memory per byte swapped, S2/T1):
+    // an SDK disk kept in this browser's private file system (OPFS). Its synchronous file handles exist only in a worker,
+    // so with it the kernel runs in a Web Worker (1 CPU is enough, no isolation needed): each swap write then goes from the
+    // guest memory straight to the file, synchronously (no buffer per write, and no write waits for the page's event loop:
+    // in the page a 3 GB program was OOM-killed, T1). Size: Settings > Memory (default 8 GB); ?swapdisk=0/1 and ?swapgb=N win.
+    const sdq = q.get('swapdisk');
+    const wantDisk = swap && (sdq ? sdq !== '0' : WEBKIT) && q.get('data') !== '0' && !!(navigator.storage && navigator.storage.getDirectory);
+    const swapGiB = Math.max(1, Math.min(256, parseInt(q.get('swapgb'), 10) || uk.swapGiB || 8));
+    const swapSpec = wantDisk ? await swapDisk(swapGiB).catch((e) => { dim('[no swap disk: ' + (e && e.message || e) + ']'); return null; }) : null;
+    swapDev = swapSpec ? swapSpec.size / 512 : 0; swapMB = swapGiB * 1024;
+    const WORKER = SMP || !!swapSpec;
     if (cpus > 1) dim('[ .. ] ' + (SMP ? 'Kernel in Web Workers (' + cpus + ' CPUs)' : 'Kernel in the page: 1 CPU (more need an isolated page)'));
+    else if (WORKER) dim('[ .. ] Kernel in a Web Worker (swap disk ' + swapGiB + ' GB in this browser\'s storage)');
     dim('[ .. ] Machine: ' + cpus + (cpus > 1 ? ' CPUs, ' : ' CPU, ') + mem + ' MiB of memory');
     // owner 30/11: no InkDOS Hub relay (a Cloudflare Worker cannot open TLS to Cloudflare-hosted sites, the Hub included): public relay only
     let net;
@@ -363,6 +392,8 @@ export function boot({ emit }) {
       disks.push(disk);
       if (lock.mode !== 'persistent' && !memData) dim('[another tab has the saved disk: this tab\'s /data is a copy in memory]');
     }
+    if (swapSpec) disks.push(swapSpec); // after /data: the guest finds it by its size (inksoc-uk-setup)
+    info.swap = { disk: swapSpec ? swapGiB : 0, worker: WORKER, zram };
     let last = '';
     // kernel log lines go to the browser console (important ones also to the terminal, dim); programs' output to xterm
     const router = new ConsoleRouter({
@@ -376,7 +407,7 @@ export function boot({ emit }) {
     try {
       if (q.get('ukfail') === '1') throw new Error('boot failure forced by ?ukfail=1');
       vm = await Promise.race([createKernel({
-        kernel: KERNEL, distro: DISTRO, memoryMiB: mem, net, disks, worker: SMP, ...(cpus > 1 ? { cpus } : {}),
+        kernel: KERNEL, distro: DISTRO, memoryMiB: mem, net, disks, worker: WORKER, ...(cpus > 1 ? { cpus } : {}),
         consoleSize: size,
         onOutput: (b) => router.write(b),
         onDiskError: diskError,
@@ -395,6 +426,12 @@ export function boot({ emit }) {
       return;
     }
     info.vm = vm; info.bootMs = performance.now() - t0;
+    // item S3: the swap disk must be the OPFS file; when the SDK could not open it, it gives a disk in memory instead: no swapon then
+    if (swapSpec) {
+      const di = (vm.disks || [])[disks.indexOf(swapSpec)];
+      info.swap.backend = di ? di.backend || 'memory' : '?';
+      if (di && di.backend !== 'opfs') { swapDev = 0; dim('[no swap disk: ' + (di.notice || 'not in this browser\'s storage') + ']'); }
+    }
     // item M7: the Hub terminal commands need python3, ffmpeg, ImageMagick, qpdf, 7-Zip: `inkdos-setup` installs them on demand
     fetch(new URL('inkdos-setup.sh?v=1', location.href)).then((r) => r.ok ? r.text() : Promise.reject(new Error(r.status)))
       .then((t) => vm && vm.exec('sh', ['-c', 'cat > /usr/local/bin/inkdos-setup && chmod +x /usr/local/bin/inkdos-setup'], { user: 'root', input: t }))

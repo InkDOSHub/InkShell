@@ -1,0 +1,153 @@
+// Item S3 (owner priority 1: Linux in the page may use far more memory than the RAM without Safari killing the page;
+// slow is fine, a crash is not). The page's DEFAULT settings in WebKit, guest RAM 512 MB (?mem=512): zram (half the guest
+// RAM, LZ4, priority 100) + an 8 GB swap disk in OPFS with the kernel in a Web Worker (unkernel.js swapDisk).
+// Same program as T1 (#235): python3 (native) touches N MB of an anonymous mmap, one write per 4 KiB page.
+//   R. 200 MB (fits in the RAM): the speed of RAM;
+//   Z. MemAvailable + 60% of zram, with the swap disk off for this run (swapoff): the zram tier;
+//   D. 3072 MB with zram + the swap disk: the proof (rc 0) and peak PSS (all browser processes, 2 s samples).
+// Reported: idle base PSS, peak PSS, time, MB/s swapped (out + in), zram mm_stat, PSS growth per GB swapped out, the
+// slowdown of Z and D vs R (MB touched per second). Exit 1 when D does not finish with rc 0. Based on tests/t1-swap.mjs.
+import http from 'node:http';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execSync } from 'node:child_process';
+
+const pw = await import(process.env.PW || 'playwright');
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.txt': 'text/plain' };
+const root = process.cwd();
+const srv = http.createServer((req, res) => {
+  const u = new URL(req.url, 'http://x'), p = path.join(root, decodeURIComponent(u.pathname));
+  if (!p.startsWith(root) || !fs.existsSync(p) || !fs.statSync(p).isFile()) { res.writeHead(404); res.end(); return; }
+  const size = fs.statSync(p).size, h = { 'content-type': TYPES[path.extname(p)] || 'application/octet-stream', 'accept-ranges': 'bytes', 'cache-control': 'no-store' };
+  const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+  if (m) {
+    const a = m[1] ? +m[1] : size - +m[2], b = m[1] && m[2] ? Math.min(+m[2], size - 1) : size - 1;
+    res.writeHead(206, { ...h, 'content-range': `bytes ${a}-${b}/${size}`, 'content-length': b - a + 1 });
+    fs.createReadStream(p, { start: a, end: b }).pipe(res);
+  } else { res.writeHead(200, { ...h, 'content-length': size }); fs.createReadStream(p).pipe(res); }
+}).listen(8131);
+const BASE = 'http://localhost:8131/index.html';
+const WK = process.env.BROWSER !== 'chromium', TAG = WK ? 'CI-WebKit' : 'CI-Chromium';
+const say = (s) => console.log(s);
+const strip = (s) => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
+function pss() {
+  let t = 0;
+  try {
+    for (const l of execSync('ps -eo pid=,args=', { encoding: 'utf8' }).split('\n')) {
+      const m = /^\s*(\d+)\s+(.*)$/.exec(l);
+      if (!m || !/chrom|headless_shell|WebKit|MiniBrowser|pw_run/i.test(m[2]) || /\bnode\b|bwrap|xdg-dbus|Xvfb/.test(m[2])) continue;
+      try { t += +(/^Pss:\s+(\d+)/m.exec(fs.readFileSync('/proc/' + m[1] + '/smaps_rollup', 'utf8')) || [0, 0])[1] / 1024; } catch (e) {}
+    }
+  } catch (e) {}
+  return Math.round(t);
+}
+const PY = (mb) => [
+  'import mmap,time,sys',
+  `n=${mb}<<20`,
+  't=time.time()',
+  'm=mmap.mmap(-1,n)',
+  'for i in range(0,n,4096): m[i]=1',
+  's=0',
+  'for i in range(0,n,1<<20): s+=m[i]',
+  'print("S3R touched",n>>20,"MB in",round(time.time()-t,1),"s, check",s==(n>>20))',
+];
+
+// a persistent profile (OPFS needs one in Playwright WebKit)
+const ctx = await (WK ? pw.webkit : pw.chromium).launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 's3-')), { viewport: { width: 1400, height: 900 } });
+const ver = ctx.browser() ? ctx.browser().version() : (WK ? 'webkit' : 'chromium');
+const p = ctx.pages()[0] || await ctx.newPage();
+p.on('pageerror', (e) => say('[page error] ' + e.message));
+p.on('console', (m) => { const t = m.text(); if (/\[host\]|inksoc-uk-setup|swap/i.test(t)) say('[console] ' + t.slice(0, 300)); });
+const text = () => p.evaluate(() => { const b = term.buffer.active; let s = ''; for (let i = 0; i < b.length; i++) s += b.getLine(i).translateToString(true) + '\n'; return s; }).then(strip);
+const until = async (re, ms) => { const t0 = Date.now(); for (;;) { const s = await text(); if (re.test(s)) return s; if (Date.now() - t0 > ms) { say('---- terminal ----\n' + s.slice(-1500)); return null; } await p.waitForTimeout(250); } };
+let seq = 0;
+const sh = async (cmd, ms = 60000) => {
+  const id = ++seq; await p.evaluate(() => term.clear());
+  await p.evaluate((t) => send(t), `${cmd}; echo S3E${id}$((1+1))\r`);
+  const s = await until(new RegExp(`^S3E${id}2\\s*$`, 'm'), ms);
+  return s == null ? '' : s.slice(0, s.search(new RegExp(`^S3E${id}2`, 'm'))).replace(/\s+/g, ' ');
+};
+const val = (s, k) => { const m = new RegExp(k + '=(\\d+)').exec(s); return m ? +m[1] : null; };
+const R = {}; let err = '';
+const vm = async () => sh('echo PO=$(awk \'/^pswpout/ {print $2}\' /proc/vmstat) PI=$(awk \'/^pswpin/ {print $2}\' /proc/vmstat)');
+async function run(key, mb, cap) {
+  const r = (R[key] = { mb });
+  const v0 = await vm();
+  await p.waitForTimeout(3000);
+  r.pss0 = pss();
+  await sh("printf '%s\\n' " + PY(mb).map((l) => "'" + l + "'").join(' ') + ' > /tmp/t.py; echo wrote', 30000);
+  await p.evaluate(() => term.clear());
+  await p.evaluate((t) => send(t), `( timeout ${Math.round(cap / 1000)} python3 /tmp/t.py > /tmp/t.out 2>&1; echo "S3D|$?|" ) & echo started\r`);
+  const t1 = Date.now(); let peak = r.pss0, done = null;
+  for (;;) {
+    const m = /S3D\|(\d+)\|/.exec(await text());
+    peak = Math.max(peak, pss());
+    if (m) { done = +m[1]; break; }
+    if (Date.now() - t1 > cap + 60000) break;
+    await p.waitForTimeout(2000);
+  }
+  r.ms = Date.now() - t1; r.rc = done; r.peak = peak;
+  const out = await sh('echo OK=$(grep -c "check True" /tmp/t.out); tail -c 200 /tmp/t.out', 60000);
+  const v1 = await vm();
+  r.ok = done === 0 && val(out, 'OK') === 1;
+  r.out = out.slice(-160);
+  r.outMB = Math.round(((val(v1, 'PO') || 0) - (val(v0, 'PO') || 0)) * 4 / 1024);
+  r.inMB = Math.round(((val(v1, 'PI') || 0) - (val(v0, 'PI') || 0)) * 4 / 1024);
+  r.perGB = r.outMB > 0 ? Math.round((r.peak - r.pss0) / (r.outMB / 1024)) : null;
+  r.mbs = r.ms > 0 ? Math.round((r.outMB + r.inMB) / (r.ms / 1000)) : null;
+  r.touch = r.ms > 0 ? +(mb / (r.ms / 1000)).toFixed(1) : null; // MB touched per second (the program's speed)
+  say(`[${TAG}] ${key}: ${JSON.stringify(r)}`);
+  return r;
+}
+let boot = 0, idle = 0, st = '', zst = '', swaps = '', mm = '', info = '';
+try {
+  const t0 = Date.now();
+  await p.goto(BASE + '?engine=unkernel&mem=512');
+  await p.evaluate(() => { if (!w) $('start').click(); });
+  if (!(await until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 240000))) throw new Error('no prompt');
+  boot = Date.now() - t0;
+  for (let i = 0; i < 40 && !/swap on|no swap/.test(st); i++) { st = await sh('cat /run/inksoc-swap /run/inksoc-zram 2>/dev/null; echo .'); if (!/swap on|no swap/.test(st)) await p.waitForTimeout(3000); }
+  zst = (/(?:no )?zram[^.]*?\)|no zram[^.]*/.exec(st) || ['-'])[0];
+  st = (/swap on[^)]*\)|no swap[^.]*/.exec(st) || ['?'])[0];
+  info = await p.evaluate(() => JSON.stringify((window.__uk || {}).swap || {}));
+  swaps = await sh('tail -n +2 /proc/swaps | awk \'{print $1, $3"k", "prio", $5}\'; echo MT=$(awk \'/^MemTotal/ {print $2}\' /proc/meminfo)');
+  say(`[${TAG}] boot ${boot} ms; ${st}; ${zst}; ${info}; ${swaps}`);
+  const apk = (await sh('for i in $(seq 1 18); do apk add --native python3 > /tmp/apk.log 2>&1 && break; sleep 10; done; tail -n 1 /tmp/apk.log; echo PY=$(command -v python3 >/dev/null && echo 1 || echo 0)', 600000)).slice(-160);
+  if (!/PY=1/.test(apk)) throw new Error('python3 not installed: ' + apk);
+  await p.waitForTimeout(10000);
+  idle = pss();
+  say(`[${TAG}] idle base PSS ${idle} MB`);
+  await run('R', 200, 300000);
+  // Z: the zram tier alone: the swap disk off for this run
+  const dev = (/(\/dev\/wd\w+)/.exec(st) || [])[1];
+  const av = await sh('echo MA=$(awk \'/^MemAvailable/ {print $2}\' /proc/meminfo) ZD=$(cat /sys/block/zram0/disksize 2>/dev/null || echo 0)');
+  const zmb = Math.round((val(av, 'MA') || 0) / 1024 + (val(av, 'ZD') || 0) / 1048576 * 0.6);
+  if (dev && /zram on/.test(zst)) {
+    await sh(`sudo -n swapoff ${dev}; echo off`, 120000);
+    await run('Z', zmb, 600000);
+    await sh(`sudo -n swapon -p 10 ${dev}; echo on`, 120000);
+  }
+  await run('D', 3072, 1800000);
+  mm = await sh('echo MM $(cat /sys/block/zram0/mm_stat 2>/dev/null); dmesg 2>/dev/null | grep -iE "oom|killed process" | tail -n 2');
+} catch (e) { err = String(e && e.message || e); say('ERROR ' + (e && e.stack || e)); }
+await ctx.close().catch(() => {});
+
+const D = R.D, Z = R.Z, RR = R.R;
+const slow = (x) => (x && RR && x.touch ? (RR.touch / x.touch).toFixed(1) + 'x' : '-');
+const f = (r) => r ? `rc ${r.rc} ${r.ok ? 'OK' : 'FAIL'}, ${r.mb} MB in ${(r.ms / 1000).toFixed(0)} s (${r.touch} MB/s touched), out ${r.outMB} / in ${r.inMB} MB, ${r.mbs} MB/s swapped, PSS ${r.pss0} -> peak ${r.peak} MB, +${r.perGB} MB/GB out` : 'not run';
+const sum = [
+  `[${TAG}] ${D && D.ok ? 'OK' : 'FAIL'} S3 3 GB program on 512 MB guest RAM (${ver}); boot ${boot} ms`,
+  `[${TAG}] swap: ${st}; ${zst}; ${swaps.slice(0, 120)}; page ${info}`,
+  `[${TAG}] idle base PSS ${idle} MB`,
+  `[${TAG}] R RAM only: ${f(RR)}`,
+  `[${TAG}] Z zram only: ${f(Z)}; slowdown vs RAM ${slow(Z)}`,
+  `[${TAG}] D zram + disk: ${f(D)}; slowdown vs RAM ${slow(D)}`,
+  `[${TAG}] ${D && D.peak < 1000 ? 'OK' : 'FAIL'} page peak PSS < 1000 MB: ${D ? D.peak : '-'} MB`,
+  `[${TAG}] zram mm_stat (orig compr used limit max same compacted): ${mm.slice(0, 200)}`,
+  ...(err ? [`[${TAG}] ERROR: ${err.slice(0, 300)}`] : []),
+].join('\n');
+fs.writeFileSync('s3-summary.txt', sum + '\n');
+say('=== SUMMARY ===\n' + sum);
+srv.close();
+process.exit(D && D.ok ? 0 : 1);
