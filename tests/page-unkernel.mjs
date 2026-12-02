@@ -141,7 +141,7 @@ try {
     addMount({ root: '/mnt/ovl', dir: null, src, files: new Map(), list: '', ro: false, overlay: true });
   });
   await p.waitForFunction(() => (window.__uk.mounts || []).includes('/mnt/ovl'), null, { timeout: 30000 }).catch(() => {});
-  await send('echo two >> /mnt/ovl/a.txt; echo new > /mnt/ovl/c.txt; rm /mnt/ovl/b.txt; cat /mnt/ovl/a.txt /mnt/ovl/c.txt; ls /mnt/ovl | tr "\\n" " "; echo ovl-done\r');
+  await send('echo two >> /mnt/ovl/a.txt; echo new > /mnt/ovl/c.txt; rm /mnt/ovl/b.txt; sync; sleep 1; cat /mnt/ovl/a.txt /mnt/ovl/c.txt; ls /mnt/ovl | tr "\\n" " "; echo ovl-done\r');
   check(await untilAll(/one\s*\ntwo\s*\nnew\s*\na\.txt c\.txt\s*ovl-done/, 60000), '/mnt overlay on a file list: write (append), new file, delete, read back, ls');
   const ov = await p.evaluate(async () => {
     const fs = window.__uk.overlays['/mnt/ovl'];

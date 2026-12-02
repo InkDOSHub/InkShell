@@ -39,7 +39,7 @@ try {
     addMount({ root: '/mnt/ovl', dir: null, src, files: new Map(), list: '', ro: false, overlay: true });
   });
   await p.waitForFunction(() => ((window.__uk || {}).mounts || []).includes('/mnt/ovl'), null, { timeout: 60000 }).catch(() => {});
-  await p.evaluate(() => send('echo two >> /mnt/ovl/a.txt; echo new > /mnt/ovl/c.txt; rm /mnt/ovl/b.txt; cat /mnt/ovl/a.txt /mnt/ovl/c.txt; ls /mnt/ovl | tr "\\n" " "; echo ovl-done\r'));
+  await p.evaluate(() => send('echo two >> /mnt/ovl/a.txt; echo new > /mnt/ovl/c.txt; rm /mnt/ovl/b.txt; sync; sleep 1; cat /mnt/ovl/a.txt /mnt/ovl/c.txt; ls /mnt/ovl | tr "\\n" " "; echo ovl-done\r'));
   check(await until(/one\s*\ntwo\s*\nnew\s*\na\.txt c\.txt\s*ovl-done/, 90000), 'overlay: append, new file, delete, read back, ls');
   ov = await p.evaluate(async () => { const fs = window.__uk.overlays['/mnt/ovl']; return { ch: fs.changes().map((c) => c.kind + ' ' + c.path), a: await (await fs.blobOf('/a.txt')).text(), store: fs.storage() }; });
   check(JSON.stringify(ov.ch) === JSON.stringify(['modified /a.txt', 'deleted /b.txt', 'new /c.txt']) && ov.a === 'one\ntwo\n', 'changes() + blobOf() (storage: ' + ov.store + ')', JSON.stringify(ov));
