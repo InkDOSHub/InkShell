@@ -3,6 +3,7 @@
 //
 //   filesFs(files)      <input webkitdirectory> / drag-drop File list (iPad Safari): read-only
 //   handleFs(dirHandle) FileSystemDirectoryHandle (showDirectoryPicker, OPFS): read + write
+//   overlayFs(files)    a file list + a writable overlay in private storage (IndexedDB), changes()/blobOf() to save out
 //   hostMount(src)      either of the above -> { fs, readOnly } for createKernel({ mounts }) / vm.mount()
 //
 // A file is never read whole: each guest read asks File.slice(a, b).arrayBuffer() for 1 MB pieces,
@@ -125,6 +126,230 @@ export function filesFs(files) {
     },
     statfs: () => ({ bsize: 4096, blocks: 0, bfree: 0, files: items.length, ffree: 0 }),
   };
+}
+
+
+// ---- writable overlay on a read-only file list (WebKit: no showDirectoryPicker, B2) ----
+// The picked files stay read lazily (filesFs). Writes, new files, deletes and renames go to an overlay kept in
+// private storage (IndexedDB, 64 KB extents; RAM when IndexedDB is missing), never the whole file at once.
+// Reads: overlay extent first, else the real file (lazy). Nothing goes back to the real folder:
+// changes() lists what differs and blobOf(path) hands a file out (Save changes, B3).
+function extentStore() {
+  const mem = new Map();
+  const session = String(Date.now()).padStart(13, '0') + ':' + Math.random().toString(36).slice(2, 8);
+  let dbp = null;
+  const db = () => dbp || (dbp = new Promise((res) => {
+    try {
+      if (typeof indexedDB === 'undefined') return res(null);
+      const rq = indexedDB.open('inkshell-mnt-overlay', 1);
+      rq.onupgradeneeded = () => rq.result.createObjectStore('ext');
+      rq.onsuccess = () => { // old sessions (crashed tabs) older than a day go away
+        try { const t = rq.result.transaction('ext', 'readwrite'); t.objectStore('ext').delete(IDBKeyRange.upperBound(String(Date.now() - 864e5).padStart(13, '0') + '~')); } catch (e) {}
+        res(rq.result);
+      };
+      rq.onerror = () => res(null); rq.onblocked = () => res(null);
+    } catch (e) { res(null); }
+  }));
+  const k = (id, e) => session + ':' + id + ':' + e;
+  const req = (r) => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+  let dead = false; // IndexedDB failed once: keep going in RAM
+  return {
+    kind: () => (dead || typeof indexedDB === 'undefined') ? 'memory' : 'indexeddb',
+    async get(id, e) {
+      const d = dead ? null : await db();
+      if (!d) return mem.get(k(id, e));
+      try { return await req(d.transaction('ext').objectStore('ext').get(k(id, e))) || mem.get(k(id, e)); } catch (er) { return mem.get(k(id, e)); }
+    },
+    async put(id, e, u8) {
+      const d = dead ? null : await db();
+      if (d) { try { await req(d.transaction('ext', 'readwrite').objectStore('ext').put(u8, k(id, e))); mem.delete(k(id, e)); return; } catch (er) { dead = true; } }
+      mem.set(k(id, e), u8);
+    },
+    async drop(id) { // every extent of one file
+      const d = dead ? null : await db();
+      for (const key of [...mem.keys()]) if (key.startsWith(session + ':' + id + ':')) mem.delete(key);
+      if (d) { try { await req(d.transaction('ext', 'readwrite').objectStore('ext').delete(IDBKeyRange.bound(session + ':' + id + ':', session + ':' + id + ':~'))); } catch (er) {} }
+    },
+  };
+}
+
+export function overlayFs(files) {
+  const base = filesFs(files);
+  const store = extentStore();
+  const t0 = now();
+  const ent = new Map();   // path -> { type, id, size, mtimeMs, base, baseLimit, ext:Set, dirty:Map }
+  const gone = new Set();  // paths of the real folder that were deleted or renamed away
+  const norm = (p) => '/' + split(p).join('/');
+  const parentPath = (p) => p.slice(0, p.lastIndexOf('/')) || '/';
+  const hidden = (p) => { for (let q = p; q && q !== '/'; q = parentPath(q)) if (gone.has(q)) return true; return false; };
+  const baseAttr = (p) => { if (hidden(p)) throw err('ENOENT'); return base.getattr(p); };
+  const baseHas = (p) => { try { baseAttr(p); return true; } catch (e) { return false; } };
+  const exists = (p) => p === '/' || ent.has(p) || baseHas(p);
+  const isDir = (p) => p === '/' ? true : ent.has(p) ? ent.get(p).type === 'dir' : (baseHas(p) && base.getattr(p).type === 'dir');
+  const need = (p) => { if (!exists(p)) throw err('ENOENT'); };
+  const newId = () => 'o' + nextId++;
+  const attrOf = (e) => e.type === 'dir' ? { type: 'dir', mode: 0o755, mtimeMs: e.mtimeMs, nlink: 2 } : { type: 'file', mode: 0o644, size: e.size, mtimeMs: e.mtimeMs };
+  const parentOk = (p) => { const q = parentPath(p); need(q); if (!isDir(q)) throw err('ENOTDIR'); };
+  const flushEnt = async (e) => {
+    const list = [...e.dirty]; e.dirty = new Map();
+    for (const [x, u] of list) { await store.put(e.id, x, u); e.ext.add(x); }
+  };
+  const readExt = async (e, x) => { // one 64 KB extent of the file as it is now (zeros past the end)
+    const hit = e.dirty.get(x); if (hit) return hit;
+    if (e.ext.has(x)) { const u = await store.get(e.id, x); if (u) return u; }
+    const out = new Uint8Array(EXT);
+    const a = x * EXT, b = Math.min(a + EXT, e.baseLimit);
+    if (e.base && b > a) out.set(await e.base.read(a, b - a));
+    return out;
+  };
+  const promote = (p) => { // a real file is about to change: an entry with no data copied
+    let e = ent.get(p); if (e) return e;
+    const a = base.getattr(p); if (hidden(p)) throw err('ENOENT');
+    if (a.type === 'dir') throw err('EISDIR');
+    const h = base.open(p);
+    e = { type: 'file', id: newId(), size: a.size, mtimeMs: a.mtimeMs || t0, base: h, baseLimit: a.size, baseSize: a.size, real: true, ext: new Set(), dirty: new Map() };
+    ent.set(p, e); return e;
+  };
+  const handle = (e) => ({
+    read: guard(async (off, len) => {
+      if (off >= e.size || len <= 0) return new Uint8Array(0);
+      len = Math.min(len, e.size - off);
+      const out = new Uint8Array(len);
+      for (let x = Math.floor(off / EXT); x * EXT < off + len; x++) {
+        const a = Math.max(off, x * EXT), b = Math.min(off + len, x * EXT + EXT);
+        if (!e.dirty.has(x) && !e.ext.has(x)) { // untouched: straight from the real file
+          const lim = Math.min(b, e.baseLimit);
+          if (e.base && lim > a) out.set(await e.base.read(a, lim - a), a - off);
+          continue;
+        }
+        out.set((await readExt(e, x)).subarray(a - x * EXT, b - x * EXT), a - off);
+      }
+      return out;
+    }),
+    write: guard(async (off, data) => {
+      const end = off + data.length;
+      for (let x = Math.floor(off / EXT); x * EXT < end; x++) {
+        const a = Math.max(off, x * EXT), b = Math.min(end, x * EXT + EXT);
+        let u = e.dirty.get(x);
+        if (!u) { u = (b - a < EXT) ? new Uint8Array(await readExt(e, x)) : new Uint8Array(EXT); e.dirty.set(x, u); }
+        u.set(data.subarray(a - off, b - off), a - x * EXT);
+      }
+      e.size = Math.max(e.size, end); e.mtimeMs = now(); e.changed = true;
+      if (e.dirty.size * EXT >= DIRTY_MAX) await flushEnt(e);
+      return data.length;
+    }),
+    getattr: () => attrOf(e),
+    setattr: guard(async (a) => { if (a.size !== undefined) await truncate(e, a.size); if (a.mtimeMs) e.mtimeMs = a.mtimeMs; }),
+    fsync: guard(() => flushEnt(e)),
+    close: guard(() => flushEnt(e)),
+  });
+  async function truncate(e, size) {
+    for (const x of [...e.dirty.keys()]) if (x * EXT >= size) e.dirty.delete(x);
+    for (const x of [...e.ext]) if (x * EXT >= size) e.ext.delete(x);
+    if (size < e.size && size % EXT) { // the cut extent: bytes past the new end must read as zeros if the file grows again
+      const x = Math.floor(size / EXT), u = new Uint8Array(await readExt(e, x));
+      u.fill(0, size - x * EXT); e.dirty.set(x, u);
+    }
+    e.baseLimit = Math.min(e.baseLimit, size);
+    e.size = size; e.mtimeMs = now(); e.changed = true;
+  }
+  const kids = (p) => { // entries of the overlay directly under p
+    const out = new Map(), pre = p === '/' ? '/' : p + '/';
+    for (const [q, e] of ent) if (q.startsWith(pre) && !q.slice(pre.length).includes('/')) out.set(q.slice(pre.length), e.type);
+    return out;
+  };
+  const fsx = {
+    readOnly: false,
+    overlay: true,
+    storage: () => store.kind(),
+    getattr: guard(async (path) => {
+      const p = norm(path);
+      if (p === '/') return { type: 'dir', mode: 0o755, mtimeMs: t0, nlink: 2 };
+      const e = ent.get(p); if (e) return attrOf(e);
+      const a = baseAttr(p);
+      return a.type === 'dir' ? { ...a, mode: 0o755 } : { ...a, mode: 0o644 };
+    }),
+    readdir: guard(async (path) => {
+      const p = norm(path); need(p);
+      if (!isDir(p)) throw err('ENOTDIR');
+      const out = new Map();
+      if (baseHas(p) && base.getattr(p).type === 'dir') {
+        try { for (const k of base.readdir(p)) if (!gone.has((p === '/' ? '' : p) + '/' + k.name)) out.set(k.name, k.type); } catch (e) {}
+      }
+      for (const [n, t] of kids(p)) out.set(n, t);
+      return [...out].map(([name, type]) => ({ name, type }));
+    }),
+    open: guard(async (path, flags = {}) => {
+      const p = norm(path); need(p);
+      if (isDir(p)) throw err('EISDIR');
+      let e = ent.get(p);
+      if (!e && (flags.write || flags.truncate)) e = promote(p);
+      if (e) { if (flags.truncate) await truncate(e, 0); return handle(e); }
+      const r = base.open(p, flags);
+      return r;
+    }),
+    create: guard(async (path) => {
+      const p = norm(path);
+      if (exists(p)) throw err('EEXIST');
+      parentOk(p);
+      const e = { type: 'file', id: newId(), size: 0, mtimeMs: now(), base: null, baseLimit: 0, ext: new Set(), dirty: new Map(), changed: true };
+      ent.set(p, e); return handle(e);
+    }),
+    mkdir: guard(async (path) => {
+      const p = norm(path);
+      if (exists(p)) throw err('EEXIST');
+      parentOk(p);
+      ent.set(p, { type: 'dir', mtimeMs: now(), changed: true });
+    }),
+    remove: guard(async (path, dir) => {
+      const p = norm(path); need(p);
+      const d = isDir(p);
+      if (dir && !d) throw err('ENOTDIR');
+      if (!dir && d) throw err('EISDIR');
+      if (dir) { const l = await fsx.readdir(p); if (l.length) throw err('ENOTEMPTY'); }
+      const e = ent.get(p);
+      if (e) { ent.delete(p); if (e.type === 'file') await store.drop(e.id); }
+      if (baseHas(p)) gone.add(p);
+    }),
+    rename: guard(async (from, to) => {
+      const a = norm(from), b = norm(to); need(a);
+      if (a === b) return;
+      if (isDir(a)) throw err('EXDEV', 'folders cannot be renamed here');
+      parentOk(b);
+      if (exists(b)) { if (isDir(b)) throw err('EISDIR'); await fsx.remove(b, false); }
+      const inBase = baseHas(a), e = promote(a);
+      ent.delete(a); ent.set(b, e); e.changed = true;
+      if (inBase) { gone.add(a); e.moved = true; }
+    }),
+    setattr: guard(async (path, a) => {
+      const p = norm(path); need(p);
+      if (a.size === undefined) return;
+      if (isDir(p)) throw err('EISDIR');
+      await truncate(promote(p), a.size);
+    }),
+    statfs: () => ({ bsize: 4096, blocks: 1 << 22, bfree: 1 << 21, files: 1 << 20, ffree: 1 << 19 }),
+    async close() { for (const e of ent.values()) if (e.dirty) await flushEnt(e); },
+    // ---- for Save changes (B3) ----
+    changes() { // [{ path, kind: 'new' | 'modified' | 'deleted', size }] (folders alone are not listed unless empty)
+      const out = [];
+      for (const [p, e] of ent) {
+        if (e.type === 'dir') { if (!kids(p).size && e.changed) out.push({ path: p, kind: 'new', size: 0, dir: true }); continue; }
+        if (!e.changed) continue;
+        out.push({ path: p, kind: e.real && !e.moved ? 'modified' : 'new', size: e.size });
+      }
+      for (const g of gone) if (!ent.has(g)) out.push({ path: g, kind: 'deleted', size: 0 });
+      return out.sort((x, y) => x.path < y.path ? -1 : 1);
+    },
+    async blobOf(path) { // the file as it is now, from the overlay and the real file
+      const p = norm(path), e = ent.get(p);
+      if (!e || e.type !== 'file') throw err('ENOENT');
+      await flushEnt(e);
+      const h = handle(e), parts = [];
+      for (let a = 0; a < e.size; a += PIECE) parts.push(await h.read(a, Math.min(PIECE, e.size - a)));
+      return new Blob(parts, { type: 'application/octet-stream' });
+    },
+  };
+  return fsx;
 }
 
 // ---- read + write: FileSystemDirectoryHandle ----
@@ -345,7 +570,7 @@ export function handleFs(dirHandle, opts = {}) {
 }
 
 // For the page (after M2): a picked folder -> a mount spec for createKernel({ mounts }) or vm.mount(path, fs, opts).
-export function hostMount(src) {
-  const fs = src && typeof src.getDirectoryHandle === 'function' ? handleFs(src) : filesFs(src);
+export function hostMount(src, opts = {}) {
+  const fs = src && typeof src.getDirectoryHandle === 'function' ? handleFs(src) : opts.overlay ? overlayFs(src) : filesFs(src);
   return { fs, readOnly: fs.readOnly };
 }
