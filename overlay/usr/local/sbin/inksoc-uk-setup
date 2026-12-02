@@ -105,9 +105,9 @@ fi
 # item S3 (swap on the iPad: Linux may use far more memory than the RAM, slow but without the page being killed):
 # 1. zram (INKSOC_ZRAM=1, the default in WebKit = iOS/iPadOS/Safari): /dev/zram0, LZ4, size = half the guest RAM
 #    (uncompressed), priority 100: the first tier, in the guest RAM, no host channel at all.
-# 2. the swap disk (INKSOC_SWAPDEV=<512-byte sectors>, the page adds it in Worker mode): a kwblk disk kept by the SDK
-#    in this browser's private file system (OPFS), written synchronously from the guest memory (no buffer per write, so
-#    no WebKit garbage); the page sizes it N GiB + 1 MiB, so it is the one wd* of that exact size. Priority 10.
+# 2. the swap disks (INKSOC_SWAPDEV=<512-byte sectors>, the page adds them in Worker mode): kwblk disks kept by the SDK
+#    in this browser's private file system (OPFS), 1 GiB - 1 MiB each with every extent file open, written synchronously
+#    from the guest memory (no buffer per write, so no WebKit garbage); all wd* of that exact size, priority 10.
 # Linux swaps only under memory pressure (swappiness 10); overcommit 1 so a big mmap starts. Status: /run/inksoc-zram,
 # /run/inksoc-swap. A swap disk replaces the S2 swap file (removed from /data when it is not in use).
 if [ "${INKSOC_ZRAM:-0}" = 1 ] || [ -n "${INKSOC_SWAPDEV:-}" ]; then
@@ -127,12 +127,19 @@ if [ "${INKSOC_ZRAM:-0}" = 1 ]; then
 fi
 if [ -n "${INKSOC_SWAPDEV:-}" ]; then
   INKSOC_SWAP=0
-  d=; for b in /sys/block/wd*; do [ "$(cat $b/size 2> /dev/null)" = "$INKSOC_SWAPDEV" ] && d=/dev/${b##*/}; done
-  if [ -z "$d" ]; then echo "no swap: no disk of $INKSOC_SWAPDEV sectors" > /run/inksoc-swap
-  elif /bin/busybox grep -q "^$d " /proc/swaps 2> /dev/null; then :
-  elif mkswap $d > /dev/null 2> /run/inksoc-swap.err && { swapon -p 10 $d 2> /dev/null || swapon $d 2>> /run/inksoc-swap.err; }; then
-    echo "swap on $d ($(( INKSOC_SWAPDEV / 2048 )) MB, disk in this browser's private storage)" > /run/inksoc-swap
-  else echo "no swap: $(cat /run/inksoc-swap.err 2> /dev/null)" > /run/inksoc-swap; fi
+  # more free memory kept aside: swap writes in flight need room (S3 round 1: OOM kill with 1.6 GB out)
+  echo 32768 > /proc/sys/vm/min_free_kbytes 2> /dev/null
+  echo 300 > /proc/sys/vm/watermark_scale_factor 2> /dev/null
+  echo 0 > /proc/sys/vm/page-cluster 2> /dev/null
+  n=0; mb=0; : > /run/inksoc-swap.err
+  for b in /sys/block/wd*; do
+    [ "$(cat $b/size 2> /dev/null)" = "$INKSOC_SWAPDEV" ] || continue
+    d=/dev/${b##*/}
+    /bin/busybox grep -q "^$d " /proc/swaps 2> /dev/null && { n=$((n + 1)); continue; }
+    if mkswap $d > /dev/null 2>> /run/inksoc-swap.err && { swapon -p 10 $d 2> /dev/null || swapon $d 2>> /run/inksoc-swap.err; }; then n=$((n + 1)); fi
+  done
+  if [ $n -gt 0 ]; then echo "swap on $n disks /dev/wd* ($(( n * INKSOC_SWAPDEV / 2048 )) MB, in this browser's private storage)" > /run/inksoc-swap
+  else echo "no swap: no disk of $INKSOC_SWAPDEV sectors $(cat /run/inksoc-swap.err 2> /dev/null)" > /run/inksoc-swap; fi
   /bin/busybox grep -q /data/.inksoc-swap /proc/swaps 2> /dev/null || rm -f /data/.inksoc-swap /data/.inksoc-swap.tmp 2> /dev/null
 fi
 if [ "${INKSOC_SWAP:-1}" != 0 ] && /bin/busybox grep -q ' /data ' /proc/mounts 2>/dev/null; then

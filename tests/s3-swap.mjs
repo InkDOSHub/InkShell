@@ -96,7 +96,8 @@ async function run(key, mb, cap) {
   r.inMB = Math.round(((val(v1, 'PI') || 0) - (val(v0, 'PI') || 0)) * 4 / 1024);
   r.perGB = r.outMB > 0 ? Math.round((r.peak - r.pss0) / (r.outMB / 1024)) : null;
   r.mbs = r.ms > 0 ? Math.round((r.outMB + r.inMB) / (r.ms / 1000)) : null;
-  r.touch = r.ms > 0 ? +(mb / (r.ms / 1000)).toFixed(1) : null; // MB touched per second (the program's speed)
+  const py = /touched \d+ MB in ([\d.]+) s/.exec(out); r.pyS = py ? +py[1] : null; // the program's own clock
+  r.touch = r.pyS ? +(mb / Math.max(0.1, r.pyS)).toFixed(1) : null; // MB touched per second
   say(`[${TAG}] ${key}: ${JSON.stringify(r)}`);
   return r;
 }
@@ -135,7 +136,7 @@ await ctx.close().catch(() => {});
 
 const D = R.D, Z = R.Z, RR = R.R;
 const slow = (x) => (x && RR && x.touch ? (RR.touch / x.touch).toFixed(1) + 'x' : '-');
-const f = (r) => r ? `rc ${r.rc} ${r.ok ? 'OK' : 'FAIL'}, ${r.mb} MB in ${(r.ms / 1000).toFixed(0)} s (${r.touch} MB/s touched), out ${r.outMB} / in ${r.inMB} MB, ${r.mbs} MB/s swapped, PSS ${r.pss0} -> peak ${r.peak} MB, +${r.perGB} MB/GB out` : 'not run';
+const f = (r) => r ? `rc ${r.rc} ${r.ok ? 'OK' : 'FAIL'}, ${r.mb} MB in ${r.pyS ?? (r.ms / 1000).toFixed(0)} s (${r.touch} MB/s touched), out ${r.outMB} / in ${r.inMB} MB, ${r.mbs} MB/s swapped, PSS ${r.pss0} -> peak ${r.peak} MB, +${r.perGB} MB/GB out` : 'not run';
 const sum = [
   `[${TAG}] ${D && D.ok ? 'OK' : 'FAIL'} S3 3 GB program on 512 MB guest RAM (${ver}); boot ${boot} ms`,
   `[${TAG}] swap: ${st}; ${zst}; ${swaps.slice(0, 120)}; page ${info}`,

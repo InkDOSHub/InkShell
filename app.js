@@ -64,7 +64,7 @@ const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform ==
 const WEBKIT = IOS || (/AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|Edg|Firefox|OPR/.test(navigator.userAgent));
 const swapOn = () => UKP.swap !== false;
 const zramOn = () => WEBKIT;
-const SWAP_PTS = [2, 4, 8, 16, 32, 64, 128]; // GB; only what is written takes space
+const SWAP_PTS = [2, 4, 8, 16, 32]; // GB; only what is written takes space
 const swapGiB = () => UKP.swapGiB || 8;
 let freeGiB = Infinity; // GB free in this browser's storage (navigator.storage.estimate)
 // item S3: measured [CI-WebKit] (tests/s3-swap.mjs): memory touched per second vs a program that fits in the RAM

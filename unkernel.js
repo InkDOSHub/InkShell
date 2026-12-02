@@ -39,21 +39,31 @@ async function mirrorList() {
   return { text, map };
 }
 
-/* item S3: the swap disk spec. An SDK "data" disk in OPFS (kwdisk/inkswapN-v1, 8 MiB extent files, only written ones
-   take space) from an empty template, N GiB + 1 MiB (the guest finds it by that size). Swap content means nothing after a
-   restart: the folder is removed first, so every start begins empty. A slot whose files are open (another tab) cannot be
-   removed: the next slot (4 at most). */
-const KW_EMPTY = (bytes) => { const t = new Uint8Array(24), v = new DataView(t.buffer); for (let i = 0; i < 8; i++) t[i] = 'KWSPARS1'.charCodeAt(i); v.setBigUint64(8, BigInt(bytes), true); v.setUint32(16, 4096, true); return t; };
-async function swapDisk(gib) {
+/* item S3: the swap disks. SDK "data" disks in OPFS (kwdisk/inkswap<slot>d<k>-v1). The SDK's OPFS disk keeps 8 MiB extent
+   files and at most 128 of them open; a write to an extent that is not open waits for an async open and is copied
+   (S3 round 1: a 3 GB program was OOM-killed after 1.6 GB, +329 MB of page memory per GB). So the swap is split into
+   disks of 1 GiB - 1 MiB (128 extents each), and the template has one non-zero block per extent: the SDK creates and opens
+   every extent when it formats the disk at boot, so each swap write is synchronous and goes straight from the guest
+   memory to the file. The guest finds them by that size and swaps on all (same priority: Linux spreads the pages).
+   Swap content means nothing after a restart: old folders are removed first, so every start begins empty; a slot whose
+   files are open (another tab) is skipped (4 slots). */
+const SWAP_DISK = 1073741824 - 1048576, EXT = 8388608;
+function swapTemplate() {
+  const n = Math.ceil(SWAP_DISK / EXT), t = new Uint8Array(24 + 8 * n + 4096 * n), v = new DataView(t.buffer);
+  for (let i = 0; i < 8; i++) t[i] = 'KWSPARS1'.charCodeAt(i);
+  v.setBigUint64(8, BigInt(SWAP_DISK), true); v.setUint32(16, 4096, true); v.setUint32(20, n, true);
+  for (let k = 0; k < n; k++) { v.setBigUint64(24 + 8 * k, BigInt(k * EXT / 4096), true); t[24 + 8 * n + 4096 * k] = 1; }
+  return t;
+}
+async function swapDisks(gib) {
   const top = await navigator.storage.getDirectory();
   const kw = await top.getDirectoryHandle('kwdisk', { create: true });
-  for (let i = 0; i < 4; i++) {
-    const name = 'inkswap' + i;
-    try { await kw.removeEntry(name + '-v1', { recursive: true }); } catch (e) { if (e && e.name !== 'NotFoundError') continue; }
-    const size = gib * 1073741824 + 1048576;
-    return { kind: 'data', backend: 'opfs', mode: 'persistent', name, version: 'v1', template: KW_EMPTY(size), size };
-  }
-  throw new Error('every swap slot is in use by other tabs');
+  const left = [];
+  for await (const name of kw.keys()) if (/^inkswap/.test(name)) { try { await kw.removeEntry(name, { recursive: true }); } catch (e) { left.push(name); } }
+  const slot = [0, 1, 2, 3].find((i) => !left.some((n) => n.startsWith('inkswap' + i + 'd')));
+  if (slot === undefined) throw new Error('every swap slot is in use by other tabs');
+  const n = Math.max(1, Math.min(32, gib)), tpl = swapTemplate();
+  return Array.from({ length: n }, (_, k) => ({ kind: 'data', backend: 'opfs', mode: 'persistent', name: 'inkswap' + slot + 'd' + k, version: 'v1', template: tpl, size: SWAP_DISK }));
 }
 
 // one tab owns the persistent disk; another tab gets a copy in memory
@@ -102,7 +112,7 @@ export function boot({ emit }) {
     if (p.stage === 'compiled') dim('[ OK ] Compiled the kernel' + (p.ms ? ' (' + Math.round(p.ms) + ' ms)' : ''));
     else if (STEP[p.stage]) dim((p.stage === 'worker' ? '[ OK ] ' : '[ .. ] ') + STEP[p.stage] + ' (' + ms + ' ms)');
   }
-  let swap = false, zram = false, swapDev = 0, swapIdx = -1, swapMB = 8192, vm = null, lock = null, dead = false, started = false, size = null, wasi = null, home = '/root';
+  let swap = false, zram = false, swapDev = 0, swapIdx = [], swapMB = 8192, vm = null, lock = null, dead = false, started = false, size = null, wasi = null, home = '/root';
   // item BF1: a saved disk that fails (IndexedDB write error, or the catalog cannot start on it) -> Linux again with
   // /data as a copy in memory, once, with a clear message; the saved disk is left as it was
   let startMsg = null, memData = false, setupDone = false;
@@ -328,7 +338,7 @@ export function boot({ emit }) {
   }
   function diskError(i, e) {
     const why = (e && (e.name ? e.name + ': ' : '') + (e.message || e)) || 'unknown error';
-    if (i === swapIdx) { (info.swapErrors = info.swapErrors || []).push(why); console.log('[host] swap disk error: ' + why); return; } // item S3: not /data
+    if (swapIdx.includes(i)) { (info.swapErrors = info.swapErrors || []).push(why); console.log('[host] swap disk error: ' + why); return; } // item S3: not /data
     (info.diskErrors = info.diskErrors || []).push(why);
     console.log('[host] data disk error: ' + why);
     if (info.diskErrors.length > 1) return; // one message
@@ -374,12 +384,12 @@ export function boot({ emit }) {
     // in the page a 3 GB program was OOM-killed, T1). Size: Settings > Memory (default 8 GB); ?swapdisk=0/1 and ?swapgb=N win.
     const sdq = q.get('swapdisk');
     const wantDisk = swap && (sdq ? sdq !== '0' : WEBKIT) && q.get('data') !== '0' && !!(navigator.storage && navigator.storage.getDirectory);
-    const swapGiB = Math.max(1, Math.min(256, parseInt(q.get('swapgb'), 10) || uk.swapGiB || 8));
-    const swapSpec = wantDisk ? await swapDisk(swapGiB).catch((e) => { dim('[no swap disk: ' + (e && e.message || e) + ']'); return null; }) : null;
-    swapDev = swapSpec ? swapSpec.size / 512 : 0; swapMB = swapGiB * 1024;
-    const WORKER = SMP || !!swapSpec;
+    const swapGiB = Math.max(1, Math.min(32, parseInt(q.get('swapgb'), 10) || uk.swapGiB || 8));
+    const swapSpecs = wantDisk ? await swapDisks(swapGiB).catch((e) => { dim('[no swap disk: ' + (e && e.message || e) + ']'); return null; }) : null;
+    swapDev = swapSpecs ? SWAP_DISK / 512 : 0; swapMB = swapGiB * 1024;
+    const WORKER = SMP || !!swapSpecs;
     if (cpus > 1) dim('[ .. ] ' + (SMP ? 'Kernel in Web Workers (' + cpus + ' CPUs)' : 'Kernel in the page: 1 CPU (more need an isolated page)'));
-    else if (WORKER) dim('[ .. ] Kernel in a Web Worker (swap disk ' + swapGiB + ' GB in this browser\'s storage)');
+    else if (WORKER) dim('[ .. ] Kernel in a Web Worker (swap ' + swapGiB + ' GB in this browser\'s storage)');
     dim('[ .. ] Machine: ' + cpus + (cpus > 1 ? ' CPUs, ' : ' CPU, ') + mem + ' MiB of memory');
     // owner 30/11: no InkDOS Hub relay (a Cloudflare Worker cannot open TLS to Cloudflare-hosted sites, the Hub included): public relay only
     let net;
@@ -393,9 +403,9 @@ export function boot({ emit }) {
       disks.push(disk);
       if (lock.mode !== 'persistent' && !memData) dim('[another tab has the saved disk: this tab\'s /data is a copy in memory]');
     }
-    swapIdx = swapSpec ? disks.length : -1;
-    if (swapSpec) disks.push(swapSpec); // after /data: the guest finds it by its size (inksoc-uk-setup)
-    info.swap = { disk: swapSpec ? swapGiB : 0, worker: WORKER, zram };
+    swapIdx = swapSpecs ? swapSpecs.map((x, k) => disks.length + k) : [];
+    if (swapSpecs) disks.push(...swapSpecs); // after /data: the guest finds them by their size (inksoc-uk-setup)
+    info.swap = { disk: swapSpecs ? swapSpecs.length : 0, worker: WORKER, zram };
     let last = '';
     // kernel log lines go to the browser console (important ones also to the terminal, dim); programs' output to xterm
     const router = new ConsoleRouter({
@@ -429,8 +439,8 @@ export function boot({ emit }) {
     }
     info.vm = vm; info.bootMs = performance.now() - t0;
     // item S3: the swap disk must be the OPFS file; when the SDK could not open it, it gives a disk in memory instead: no swapon then
-    if (swapSpec) {
-      const di = (vm.disks || [])[disks.indexOf(swapSpec)];
+    if (swapSpecs) {
+      const di = (vm.disks || [])[swapIdx[0]];
       info.swap.backend = di ? di.backend || 'memory' : '?';
       if (di && di.backend !== 'opfs') { swapDev = 0; dim('[no swap disk: ' + (di.notice || 'not in this browser\'s storage') + ']'); }
     }
