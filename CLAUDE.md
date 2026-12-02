@@ -38,6 +38,7 @@ Antes de CADA item: `git fetch -q && git show origin/main:ROADMAP.md | grep ^CON
 
 ## Prioridade (custo-benefício)
 - **Ordem fixa (dono, 2/12)**: 1º (acima de tudo) memória/swap funcionando no iPad Safari sem derrubar a página; 2º terminal não quebrar (bugs de boot/dado/terminal); 3º ferramentas (catálogo a-Shell etc.); 4º testes/CI só se acelerar o 1º, senão descartar. Instalação do Playwright no CI fica como está (lenta, confiável): sem item novo nela.
+- Falha só na instalação (dono, 2/12): repetir SÓ o job que falhou (`gh api -X POST .../actions/runs/<id>/rerun-failed-jobs`), nunca o run todo; o que passou fica valendo.
 - Economia do limite de 5h (dono, 2/12): 1 frente por vez (a do 1º), respostas curtas, sem itens paralelos de outras prioridades.
 - Razão = ganho estimado (%) ÷ pontos. Anotar ganho est. na fila antes; ganho medido depois.
 - Diferença relativa entre as 2 melhores razões < 30% → escolher o que mais libera gargalo futuro. ≥ 30% → melhor razão. Empate → mais barato.
