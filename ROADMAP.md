@@ -335,6 +335,8 @@ Fila proposta (ganho est. / pts): 89 awk WASM sem exnref ou fallback ao busybox 
 | 2026-12-02 | 5 | BF1: boot after the 0.3.0 upgrade (catalog set-up busybox-only, /data in memory on a disk error, Erase resets the unkernel disk, upgrade test) | #228 | 2 |
 | 2026-12-01 | 5 | S1: swap on unkernel, measured: kernel has no CONFIG_SWAP (0.2.0 and 0.3.0; measure only; #216 closed, superseded by S2) | #216 | 1 |
 | 2026-12-01 | 5 | S2: kernel rebuilt with CONFIG_SWAP=y, boot swap file, overcommit 1, iOS 1 GB RAM cap | #223 | 3.5 |
+| 2026-12-02 | 5 | CIPW: Playwright install via image (discarded, owner 2/12: install stays as is; burned) | #230 closed | 1 |
+| 2026-12-02 | 5 | DOC1: About tutorial (7 collapsible sections) + `inkmenu` command (wrapper of the Hub menu line; works after python3, proven by M7) | #231 | 1 |
 
 ## Fora (sem ponto até o dono mandar)
 Compat Windows InkSoC; Steam/CEF/jogos/instaladores; Wine WASM; JIT x86 antes do terminal; Blink; x86→WASM no aparelho; inkbuild/compilar git/ssh/gcc/node; apps gráficos, servidores, threads WASI; visual Hub/InkOS que não sirva o terminal.

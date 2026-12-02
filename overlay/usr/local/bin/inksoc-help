@@ -43,6 +43,7 @@ ${b}Files${n}
 
 ${b}Speed${n}
   bench           CPU, memory, compression and file test, with times
+  inkmenu         InkDOS Hub menu: files, PDF, images, media (numbered; needs inkdos-setup once)
 
 ${b}Not yet${n}
   Programs with several threads, servers that listen on a port, graphical apps.
