@@ -132,6 +132,9 @@ try {
   await send('cat /mnt/cat/hello.txt /mnt/pick/note.txt; sha256sum /mnt/cat/jq; echo mnt-done\r');
   check(await untilAll(new RegExp('hello from the page\\s*\\npicked folder note\\s*\\n' + jqSha + '\\s+/mnt/cat/jq\\s*\\nmnt-done'), 60000), '/mnt: a file list and an OPFS folder handle read (sha256 of /mnt/cat/jq = the file)');
 
+  await send('ls /mnt/cat /mnt/pick; echo ls-done\r');
+  check(await untilAll(/hello\.txt[\s\S]*note\.txt[\s\S]*ls-done|note\.txt[\s\S]*hello\.txt[\s\S]*ls-done/, 30000), 'ls /mnt/NAME lists the mounted files (hello.txt, note.txt)');
+
   // apk add jq: the WebAssembly catalog build, run through inkwasi
   let t1 = Date.now();
   await send(`apk add jq 2>&1 | tail -n 3; echo '{"a":[1,2,3]}' | jq -c '.a|map(.*2)'; echo jq-rc=$?\r`);

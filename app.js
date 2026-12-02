@@ -684,7 +684,7 @@ function addMount(m) {
   if (!w) $('start').click();
   if (w) { w.postMessage({ type: 'mount', root: m.root, list: m.list, src: m.src }); shareFiles(m); }
   if (m.noWrite) return;
-  note(m.root + ': ' + (UK ? 'mounted' : m.files.size + ' files') + (m.ro ? ', read-only (this browser does not let pages write to device folders;' + (UK ? ' /mnt/browser is writable, stored in this browser;' : '') + ' ☰ Files brings results out)' : ', changes go back to the folder') + '.  cd ' + m.root);
+  note(m.root + ': ' + (UK ? 'mounted' : m.files.size + ' files') + (m.ro ? ', read-only (this browser does not let pages write to device folders;' + (UK ? ' /mnt/browser is writable, stored in this browser;' : '') + ' ☰ Files brings results out)' : ', changes go back to the folder') + '.  Path to copy: ' + m.root + '  (Hub menu: paste it when it asks for the folder, or  cd ' + m.root + '  and press Enter alone)');
 }
 $('mount').onclick = async () => {
   if (window.showDirectoryPicker) {
