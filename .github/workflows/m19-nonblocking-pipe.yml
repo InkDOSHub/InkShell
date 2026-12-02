@@ -16,10 +16,10 @@ jobs:
       - name: syntax
         run: node --check tests/m19-nonblocking-pipe.mjs && node --check inkwasi-worker.js && node --check wasi-worker.js
       - name: Playwright 1.55.0 (Chromium) and 1.65.1 (WebKit)
-        timeout-minutes: 10
+        timeout-minutes: 30
         run: |
           for v in 1.55.0:chromium 1.65.1:webkit; do d=$RUNNER_TEMP/pw-${v%%:*}; mkdir -p $d
-            (cd $d && timeout 300 sh -c "npm i -s --no-save --no-package-lock playwright@${v%%:*} && npx playwright install --with-deps ${v#*:}"); done
+            (cd $d && sh $GITHUB_WORKSPACE/.github/pw-install.sh ${v%%:*} ${v#*:}); done
       - name: WASM|WASM pipes [CI-Chromium]
         timeout-minutes: 20
         continue-on-error: true

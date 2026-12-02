@@ -14,7 +14,7 @@ jobs:
         with: { node-version: 24 }
       - name: Playwright 1.55.0 (Chromium with JSPI, as the M6 gates)
         timeout-minutes: 6
-        run: timeout 300 sh -c 'npm i -s --no-save --no-package-lock playwright@1.55.0 && npx playwright install --with-deps chromium'
+        run: sh $GITHUB_WORKSPACE/.github/pw-install.sh 1.55.0 chromium
       - name: syntax
         run: node --check tests/m18-wasm-speed.mjs
       - name: Start cost, pipes, gzip pipe on unkernel and InkSoC [CI-Chromium]
@@ -29,7 +29,7 @@ jobs:
         with: { node-version: 24 }
       - name: Playwright 1.65.1 (WebKit with JSPI + memory64, as the M6 gates)
         timeout-minutes: 8
-        run: timeout 400 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
+        run: sh $GITHUB_WORKSPACE/.github/pw-install.sh 1.65.1 webkit
       - name: syntax
         run: node --check tests/m18-wasm-speed.mjs
       - name: Start cost, pipes, gzip pipe on unkernel and InkSoC [CI-WebKit]

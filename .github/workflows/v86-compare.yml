@@ -48,7 +48,7 @@ jobs:
           rm -rf package v86-0.5.476.tgz
           sha256sum * | tee ../v86-files.sha256
       - name: Playwright (Chromium + WebKit)
-        run: timeout 300 sh -c 'npm i -s --no-save --no-package-lock playwright@1.49.1 && npx playwright install --with-deps chromium webkit'
+        run: sh $GITHUB_WORKSPACE/.github/pw-install.sh 1.49.1 chromium webkit
       - name: Compare, 4 engines x 2 browsers
         env:
           REPS: ${{ inputs.reps || '3' }}

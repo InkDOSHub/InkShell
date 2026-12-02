@@ -153,7 +153,7 @@ jobs:
           $RUNNER_TEMP/wasi-sdk-24.0-x86_64-linux/bin/clang -O2 -o tests/wasihello.wasm tests/src/wasihello.c
       - name: Playwright (Chromium)
         run: |
-          npm i -s --no-save --no-package-lock playwright@1.49.1 && npx playwright install --with-deps chromium
+          sh $GITHUB_WORKSPACE/.github/pw-install.sh 1.49.1 chromium
       - name: Engine from engine-src (the bot publishes engine.wasm later)
         run: |
           rustup target add wasm32-unknown-unknown
@@ -185,7 +185,7 @@ jobs:
         run: timeout 150 sh tools/vendor-unkernel.sh --check
       - name: Playwright (Chromium with JSPI)
         run: |
-          npm i -s --no-save --no-package-lock playwright@1.55.0 && npx playwright install --with-deps chromium
+          sh $GITHUB_WORKSPACE/.github/pw-install.sh 1.55.0 chromium
       - name: jq and sed from the WebAssembly catalog (URL and sha256 from the catalog; the page mounts them at /mnt/cat)
         timeout-minutes: 3
         run: |
@@ -223,7 +223,7 @@ jobs:
         with:
           node-version: 24
       - name: Playwright 1.65.1 (WebKit)
-        run: timeout 400 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
+        run: sh $GITHUB_WORKSPACE/.github/pw-install.sh 1.65.1 webkit
       - name: M6 gates input (Alpine 3.21 x86 python3 for InkSoC, as b-compare; unkernel gets Alpine aarch64 python3 with apk add --native)
         timeout-minutes: 6
         run: |

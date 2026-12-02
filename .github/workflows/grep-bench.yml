@@ -33,6 +33,6 @@ jobs:
           cp tests/bench/browser-grep.sh out/
           ls -la out out/tools; tar tvf out/ztools.tar
       - name: Playwright (Chromium)
-        run: timeout 900 sh -c 'npm i -s --no-save --no-package-lock playwright@1.49.1 && npx playwright install --with-deps chromium'
+        run: sh $GITHUB_WORKSPACE/.github/pw-install.sh 1.49.1 chromium
       - name: busybox vs WebAssembly in Chromium
         run: timeout 1200 node tests/bench/browser-grep.mjs

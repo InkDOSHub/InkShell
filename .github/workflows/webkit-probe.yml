@@ -17,7 +17,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 24 }
       - name: Install Playwright ${{ matrix.pw }}
-        run: timeout 300 sh -c 'npm i -s --no-save --no-package-lock playwright@${{ matrix.pw }} && npx playwright install --with-deps chromium webkit'
+        run: sh $GITHUB_WORKSPACE/.github/pw-install.sh ${{ matrix.pw }} chromium webkit
       - name: Probe
         env: { PW: '${{ matrix.pw }}' }
         run: timeout 120 node tests/webkit-probe.mjs

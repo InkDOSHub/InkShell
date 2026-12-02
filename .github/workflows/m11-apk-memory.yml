@@ -17,7 +17,7 @@ jobs:
       - name: Playwright latest, pinned to the resolved version (WebKit)
         run: |
           V=$(npm view playwright version) && echo "playwright $V"
-          timeout 500 sh -c "npm i -s --no-save --no-package-lock playwright@$V && npx playwright install --with-deps webkit"
+          sh $GITHUB_WORKSPACE/.github/pw-install.sh $V webkit
       - name: syntax
         run: node --check tests/m11-apk-memory.mjs
       - name: apk add python3 + 1st run with / without the page mirror (stub) [CI-WebKit]

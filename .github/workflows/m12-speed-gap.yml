@@ -13,7 +13,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 24 }
       - name: Playwright 1.55.0 (Chromium with JSPI, as the M6 gates)
-        run: npm i -s --no-save --no-package-lock playwright@1.55.0 && npx playwright install --with-deps chromium
+        run: sh $GITHUB_WORKSPACE/.github/pw-install.sh 1.55.0 chromium
       - name: syntax
         run: node --check tests/m12-speed-gap.mjs
       - name: Alpine 3.21 x86 python3 for InkSoC (as the M6 gates)

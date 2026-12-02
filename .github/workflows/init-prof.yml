@@ -29,6 +29,6 @@ jobs:
           mkdir -p ../out && cp target/wasm32-unknown-unknown/release/inksoc.wasm ../out/engine-initprof.wasm
           cd .. && git show origin/main:engine.wasm > out/engine-main.wasm
       - name: Playwright (Chromium + WebKit)
-        run: timeout 300 sh -c 'npm i -s --no-save --no-package-lock playwright@1.49.1 && npx playwright install --with-deps chromium webkit'
+        run: sh $GITHUB_WORKSPACE/.github/pw-install.sh 1.49.1 chromium webkit
       - name: x.init by sub-step (node, Chromium, WebKit)
         run: timeout 300 node --expose-gc tests/bench/init-prof.mjs out/engine-initprof.wasm engine.wasm out/engine-main.wasm

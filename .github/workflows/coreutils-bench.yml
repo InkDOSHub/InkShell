@@ -35,6 +35,6 @@ jobs:
           cp tests/bench/browser-coreutils.sh out/
           ls -la out out/tools; tar tvf out/ztools.tar | head -5
       - name: Playwright (Chromium + WebKit)
-        run: timeout 300 sh -c 'npm i -s --no-save --no-package-lock playwright@1.49.1 && npx playwright install --with-deps chromium webkit'
+        run: sh $GITHUB_WORKSPACE/.github/pw-install.sh 1.49.1 chromium webkit
       - name: busybox vs WebAssembly in both browsers
         run: timeout 2100 node tests/bench/browser-coreutils.mjs

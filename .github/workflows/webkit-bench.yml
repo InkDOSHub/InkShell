@@ -50,7 +50,7 @@ jobs:
           tar --format=ustar -C $RUNNER_TEMP/pw -cf out/zpywasm.tar usr
           ls -la out
       - name: Playwright (Chromium + WebKit)
-        run: timeout 300 sh -c 'npm i -s --no-save --no-package-lock playwright@1.49.1 && npx playwright install --with-deps chromium webkit'
+        run: sh $GITHUB_WORKSPACE/.github/pw-install.sh 1.49.1 chromium webkit
       - name: Bench in both browsers
         env:
           HOTS: ${{ github.event_name == 'workflow_dispatch' && inputs.hots || '' }}
@@ -67,6 +67,6 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - name: Playwright (Chromium + WebKit)
-        run: timeout 300 sh -c 'npm i -s --no-save --no-package-lock playwright@1.49.1 && npx playwright install --with-deps chromium webkit'
+        run: sh $GITHUB_WORKSPACE/.github/pw-install.sh 1.49.1 chromium webkit
       - name: Boot to prompt, 3 runs per browser
         run: timeout 900 node tests/bench/browser-boot.mjs
