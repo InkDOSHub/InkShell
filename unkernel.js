@@ -23,7 +23,7 @@ const HUB_WISP = 'wss://hub.inkdos.workers.dev/net/wisp/'; // the InkDOS Hub rel
 const PUBLIC_WISP = 'wss://wisp.mercurywork.shop/v86/';
 const DISTRO = new URL('vendor/unkernel/alpine.erofs', location.href).href;
 // item S2: the npm bundle with its kernel rebuilt with CONFIG_SWAP=y (vendor/unkernel/KERNEL); ?v= so browsers drop the old one
-const KERNEL = new URL('vendor/unkernel/unkernel.wasm?v=2', location.href);
+const KERNEL = new URL('vendor/unkernel/unkernel.wasm?v=3', location.href);
 const MIRROR_TXT = new URL('catalog/mirror.txt?v=3', location.href).href;
 
 /* item M11d: catalog/mirror.txt (SHA256 TAB SIZE TAB PATH) -> Map sha256 -> { size, url }; its text goes to the guest */
