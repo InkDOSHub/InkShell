@@ -42,7 +42,7 @@ const files = (pg) => lim(pg.evaluate(async () => {
   let n = 0, b = 0, bad = 0;
   const walk = async (d) => { for await (const [k, h] of d.entries()) { if (h.kind === 'directory') await walk(h); else { n++; try { b += (await h.getFile()).size; } catch (e) { bad++; } } } };
   try { await walk(await navigator.storage.getDirectory()); } catch (e) {}
-  return `${n} files, ${Math.round(b / 1048576)} MB read, ${bad} unreadable`;
+  return { n, mb: Math.round(b / 1048576), text: `${n} files, ${Math.round(b / 1048576)} MB read, ${bad} unreadable` };
 }), 60000, 'walk');
 const MT = process.env.MEMTEST || '600M';
 const R = { mb: {}, memtest: [], boot: [] }; let err = '';
@@ -69,25 +69,25 @@ try {
   // the page closes (pagehide) and another tab of the same origin looks at the storage BEFORE any new boot
   const q = await ctx.newPage(); await q.goto(BASE);
   await p.close(); await q.waitForTimeout(4000);
-  R.mb.afterClose = await usage(q); say(`[${TAG}] usage after closing the page (no new boot) ${R.mb.afterClose} MB; OPFS: ${R.f1 = await files(q)}`);
+  R.mb.afterClose = await usage(q); say(`[${TAG}] usage after closing the page (no new boot) ${R.mb.afterClose} MB; OPFS: ${(R.f1 = await files(q)).text}`);
   p = q;
   await boot('second'); // the boot of the next session also cleans
-  R.mb.afterReload = await usage(p); say(`[${TAG}] usage after second boot ${R.mb.afterReload} MB; OPFS: ${R.f2 = await files(p)}`);
+  R.mb.afterReload = await usage(p); say(`[${TAG}] usage after second boot ${R.mb.afterReload} MB; OPFS: ${(R.f2 = await files(p)).text}`);
   await memtest('second');
   R.mb.afterMemtest2 = await usage(p);
 } catch (e) { err = String(e && e.message || e); say('ERROR ' + (e && e.stack || e)); }
 await ctx.close().catch(() => {});
 const m = R.mb, big = m.afterMemtest != null && m.booted != null ? m.afterMemtest - m.booted : null;
-const pass = !err && R.memtest.length === 2 && R.memtest.every(Boolean) && big > 100 && m.afterReload <= m.booted + 60;
+const pass = !err && R.memtest.length === 2 && R.memtest.every(Boolean) && big > 100 && R.f1 && R.f1.mb < 20 && /swap on/.test(R.swap_second || '');
 const sum = [
   `[${TAG}] ${pass ? 'OK' : 'FAIL'} S4 swap give-back, memtest ${MT} on 384 MB guest RAM`,
   `[${TAG}] storage usage MB: before boot ${m.before}, after boot ${m.booted}, after memtest ${m.afterMemtest} (+${big}), after closing page (no boot) ${m.afterClose}, after reload+boot ${m.afterReload}, after 2nd memtest ${m.afterMemtest2}`,
   `[${TAG}] ${R.memtest[0] ? 'OK' : 'FAIL'} memtest first; ${R.memtest[1] ? 'OK' : 'FAIL'} memtest after reload (swap still works)`,
   `[${TAG}] boot ms: first ${R.boot[0]}, second ${R.boot[1]}`,
-  `[${TAG}] OPFS after close: ${R.f1}; after 2nd boot: ${R.f2}`,
+  `[${TAG}] OPFS after close: ${R.f1 && R.f1.text}; after 2nd boot: ${R.f2 && R.f2.text}`,
   `[${TAG}] guest: ${R.swap_first}; ${R.swap_second}`,
   `[${TAG}] ${big > 100 ? 'OK' : 'FAIL'} swap disk was really used (+${big} MB)`,
-  `[${TAG}] ${m.afterReload <= m.booted + 60 ? 'OK' : 'FAIL'} usage after reload within 60 MB of the idle boot`,
+  `[${TAG}] ${R.f1 && R.f1.mb < 20 ? 'OK' : 'FAIL'} swap files gone after closing the page (OPFS bytes; estimate().usage may lag in WebKit)`,
   ...(err ? [`[${TAG}] ERROR: ${err.slice(0, 300)}`] : []),
 ].join('\n');
 fs.writeFileSync('s4-summary.txt', sum + '\n');
