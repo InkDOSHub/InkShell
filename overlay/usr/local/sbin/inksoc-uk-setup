@@ -114,9 +114,9 @@ if [ "${INKSOC_SWAP:-1}" != 0 ] && /bin/busybox grep -q ' /data ' /proc/mounts 2
       mk $mb || { echo "no swap: could not make $f" > /run/inksoc-swap; exit 0; }
     fi
     if ! swapon $f 2> /run/inksoc-swap.err; then
-      mb=$(( $(/bin/busybox wc -c < $f) / 1048576 )); rm -f $f
+      mb=$(( $(/bin/busybox stat -c %s $f) / 1048576 )); rm -f $f
       mk $mb dd && swapon $f 2> /run/inksoc-swap.err || { echo "no swap: $(cat /run/inksoc-swap.err)" > /run/inksoc-swap; exit 0; }
     fi
-    echo "swap on $f ($(( $(/bin/busybox wc -c < $f) / 1048576 )) MB, made by $how)" > /run/inksoc-swap
+    echo "swap on $f ($(( $(/bin/busybox stat -c %s $f) / 1048576 )) MB, made by $how)" > /run/inksoc-swap
   ) > /dev/null 2>&1 < /dev/null &
 fi
