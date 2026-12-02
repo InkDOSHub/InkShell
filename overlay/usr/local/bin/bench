@@ -1,6 +1,7 @@
 #!/bin/sh
 # Quick speed test of this terminal (no network). Times are in milliseconds.
-now() { date +%s%N 2>/dev/null | cut -c1-13; }
+# ms from /proc/uptime (10 ms steps): `date +%N` is missing on unkernel's busybox
+now() { read -r u _ < /proc/uptime; f=${u#*.}; f=${f#0}; echo $((${u%.*} * 1000 + ${f:-0} * 10)); }
 t() { s=$(now); "$@" >/dev/null 2>&1; e=$(now); echo $((e - s)); }
 d=${TMPDIR:-/tmp}/bench.$$; mkdir -p "$d"
 case "$(uname -m)" in x86_64) e=InkSoC ;; *) e=unkernel ;; esac

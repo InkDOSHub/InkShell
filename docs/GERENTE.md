@@ -151,6 +151,7 @@ Autorizações em vigor (semana 3, até ter 1/12): sem teto de 30 pts; 27/11 sem
 
 ## 10. Log (1 linha por merge, mais nova em cima)
 - 2026-12-02 | (this PR) | B2+B3 writable overlay on file-list mounts + Save changes | overlayFs (IndexedDB extents), Save changes dialog (Share sheet / download / .tar); page-unkernel test | next: B4 measure iPad copy
+- 2026-12-01 | claude/small-fixes-w5 | README update, bench clock via /proc/uptime, one-time reload when the service worker does not control the page on first visit | PR open, 1 CI round; binary-grep item NOT done: no command-not-found helper exists in the repo, the WASM grep is GNU grep (already prints 'grep: X: binary file matches'); only the busybox fallback prints 'Binary file X matches' | next: owner says which helper he meant
 - 2026-12-01 | (this PR) | B5 Hub menu uses the mounted folder | inkmenu/inkfinder pick() = typed path or cwd, so the terminal now prints 'Path to copy: /mnt/NAME' + hint; ls check in page-unkernel; app.js?v=127 | next: B4 measure iPad copy, B2 overlay, B3 save-out
 - 2026-12-01 | (this PR) | CI-SUM ci-summary.yml: per-workflow summary in step summary + one PR comment `<!-- ci-summary -->` | squash; only testable after merge (workflow_run runs from main) | next: verify on next real run
 - 2026-12-01 | (this PR) | rule: tests end with a short `=== SUMMARY ===` log + step summary (owner) | CLAUDE.md, docs only | next: workers add it to tests they touch
