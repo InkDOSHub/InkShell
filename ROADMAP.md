@@ -345,7 +345,7 @@ Fila proposta (ganho est. / pts): 89 awk WASM sem exnref ou fallback ao busybox 
 | 2026-12-02 | 5 | S3 retake: swap disk capped by the storage quota, WebKit guest RAM 384 MB, `memtest` | #236 | 1.5 |
 | 2026-12-02 | 5 | T4: real Safari big swap measured (Safari 27.2 macOS: memtest 3G rc 0 on 384 MB RAM, footprint peak 1159 MB; Linux WebKit quota 1000 MB) | #237 draft | 2 |
 | 2026-12-02 | 5 | C2: Claude Code install-to-run in real Safari (macOS Safari 27.2: all steps rc 0, footprint peak 777 MB, no crash; 656 s) | #238 | 2 |
-| 2026-12-02 | 5 | S4: swap space give-back (swapClean at boot + pagehide, 1-4 CI rounds) | #PR | 2 |
+| 2026-12-02 | 5 | S4: swap space give-back (swapClean at boot + pagehide, 1-4 CI rounds) | #239 | 2 |
 
 ## Fora (sem ponto até o dono mandar)
 Compat Windows InkSoC; Steam/CEF/jogos/instaladores; Wine WASM; JIT x86 antes do terminal; Blink; x86→WASM no aparelho; inkbuild/compilar git/ssh/gcc/node; apps gráficos, servidores, threads WASI; visual Hub/InkOS que não sirva o terminal.
