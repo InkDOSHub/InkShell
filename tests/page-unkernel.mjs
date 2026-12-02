@@ -83,7 +83,9 @@ try {
   // shell UI: About is a window; Settings has the cores/memory/disk sliders with their points, network checkboxes, live bars
   const ui = await p.evaluate(() => {
     $('i').click(); const about = !$('about').hidden && /unkernel/.test($('about').textContent);
-    return { about };
+    const heads = [...document.querySelectorAll('#about details summary')].map((e) => e.textContent.trim());
+    const tut = ['Getting started', 'Your files', 'Editing a file', 'Installing programs', 'inkmenu', 'Measuring', 'Starting over'].every((h) => heads.some((t) => t.includes(h)));
+    return { about, tut, heads: heads.length };
   });
   await p.screenshot({ path: 'ui-about.png' }).catch(() => {});
   const bar = await p.evaluate(async () => {
@@ -102,6 +104,7 @@ try {
     $('fechar').click();
     return r;
   }));
+  check(ui.tut && ui.heads === 7, 'About window has the 7 tutorial sections (getting started ... starting over)', JSON.stringify({ tut: ui.tut, heads: ui.heads }));
   check(ui.about && /^\d+,\d+,\d+$/.test(ui.sliders) && !/(^|,)0(,|$)/.test(ui.sliders) && ui.net && ui.distro && /MiB/.test(ui.bars) && ui.memV === '384 MB',
     'About window + Settings: sliders with points (cores, memory, disk), network checkbox, distro, live RAM bar', JSON.stringify(ui));
 
@@ -112,6 +115,9 @@ try {
   check(ready && st.wasi === 'ready' && st.sw, 'WebAssembly catalog set up (overlay, inksoc-uk-setup, inkwasi.js) + service worker', JSON.stringify(st));
   await send('echo "path=$PATH"; command -v apk; id -u; echo diag-done\r');
   await untilAll(/diag-done\s*\n[\s\S]*[$#⇒]/, 20000);
+  // item DOC1: the `inkmenu` wrapper is installed by set-up (the full menu run is covered by the M7 workflow)
+  await send('command -v inkmenu; sh -n /usr/local/bin/inkmenu && echo inkmenu-syntax-ok\r');
+  check(await untilAll(/\/usr\/local\/bin\/inkmenu\s*\n[\s\S]*inkmenu-syntax-ok/, 20000), 'inkmenu command is installed in the guest (wrapper parses)');
   // item MK1: mawk is installed during set-up; the runner may be offline, so BusyBox awk also passes (the line says which one)
   await send('awk -W version 2>&1 | head -n 1; awk "BEGIN{print 6*7}"; echo awk-done\r');
   const awkOk = await untilAll(/(mawk 1\.\d|BusyBox)[^\n]*\n[\s\S]*42\s*\nawk-done/, 20000);

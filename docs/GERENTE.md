@@ -218,4 +218,6 @@ Formato: `AAAA-MM-DD | #PR | item | resultado curto | próximo passo`
 - 2026-11-29 | #188-#194 | Calibrate and tune; top bar monitors + boot lines; unkernel-style menu; cores modes; unkernel only (InkSoC by button) | merged without CI (owner), checked live on iPad | next: CI on main, Option A
 - 2026-11-30 | handover | session 013qXTaN stops at 94% weekly credit | see HANDOVER in 9. Estado atual | next: owner's other account from Tue 1/12
 - 2026-12-02 | MK1 | mawk ready at first prompt: inksoc-uk-setup runs `apk add mawk` (timeout 60, root) after binfmt; lazy background install stays as fallback | in PR (branch claude/mawk-mk1) | next: check awk -W version after boot on iPad
+- 2026-12-02 | CIPW | descartado (owner 2/12: Playwright install stays as is, slow but reliable); 1 pt burned | #230 closed | next: none
+- 2026-12-02 | DOC1 | About tutorial (7 collapsible sections: start, files, editing, installing, inkmenu, bench, erase) + `inkmenu` wrapper in overlay (runs inkdos-setup if python3 is missing, then the Hub inkmenu.py v12); test checks headings and that the wrapper is installed | in PR (branch claude/about-tutorial) | next: owner tries `inkmenu` on the iPad
 Registros mais antigos: `docs/LOG-ARQUIVO.md`.
