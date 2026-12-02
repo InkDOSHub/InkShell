@@ -1,0 +1,52 @@
+name: BF1 upgrade (saved disk 0.2.0 -> 0.3.0)
+# item BF1: the page before #220 (unkernel 0.2.0) and then this branch boot in the SAME browser profile
+# (tests/bf1-upgrade.mjs), Chromium and WebKit. main before the fix (85e40ff) is booted in between and reported.
+on:
+  pull_request:
+    paths: ['unkernel.js', 'app.js', 'overlay/usr/local/sbin/inksoc-uk-setup', 'tests/bf1-upgrade.mjs', '.github/workflows/bf1-upgrade.yml']
+  workflow_dispatch:
+concurrency:
+  group: bf1-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  upgrade:
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Old page (before #220, unkernel 0.2.0) and main before the fix, as git worktrees
+        timeout-minutes: 3
+        run: |
+          git worktree add ../old f771b03^ -q
+          git worktree add ../main 85e40ff -q
+          cat ../old/vendor/unkernel/VERSION ../main/vendor/unkernel/VERSION vendor/unkernel/VERSION
+      - name: A WebAssembly file for the wasmtar scenario (sed from the catalog)
+        timeout-minutes: 3
+        run: |
+          e=$(awk -F '\t' '$1 == "sed"' overlay/etc/inksoc/wasm-catalog)
+          timeout 120 curl -fsSL --retry 3 -o tests/sed.wasm "$(printf '%s' "$e" | cut -f2)"
+          echo "$(printf '%s' "$e" | cut -f3)  tests/sed.wasm" | sha256sum -c
+      - name: Playwright
+        timeout-minutes: 8
+        run: |
+          if [ ${{ matrix.browser }} = webkit ]; then v=1.65.1; else v=1.55.0; fi
+          timeout 400 sh -c "npm i -s --no-save --no-package-lock playwright@$v && npx playwright install --with-deps ${{ matrix.browser }}"
+      - name: Upgrade test [${{ matrix.browser }}]
+        timeout-minutes: 30
+        env:
+          BROWSER: ${{ matrix.browser }}
+          OLD: ../old
+          MAIN: ../main
+        run: timeout 1700 node tests/bf1-upgrade.mjs
+      - name: Summary when the test did not end
+        if: failure()
+        run: grep -q "=== SUMMARY ===" "$GITHUB_STEP_SUMMARY" 2>/dev/null || { echo "=== SUMMARY ==="; echo "FAIL bf1-upgrade did not finish (timeout or crash) [${{ matrix.browser }}]"; } | tee -a "$GITHUB_STEP_SUMMARY"

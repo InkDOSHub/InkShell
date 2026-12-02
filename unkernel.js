@@ -83,6 +83,9 @@ export function boot({ emit }) {
     else if (STEP[p.stage]) dim((p.stage === 'worker' ? '[ OK ] ' : '[ .. ] ') + STEP[p.stage] + ' (' + ms + ' ms)');
   }
   let vm = null, lock = null, dead = false, started = false, size = null, wasi = null, home = '/root';
+  // item BF1: a saved disk that fails (IndexedDB write error, or the catalog cannot start on it) -> Linux again with
+  // /data as a copy in memory, once, with a clear message; the saved disk is left as it was
+  let startMsg = null, memData = false, setupDone = false;
   const t0 = performance.now();
   const info = (window.__uk = { t0, stages: [], wasi: 'starting' });
   const later = []; // messages that need the kernel (store, files, mounts) before it is up
@@ -107,7 +110,17 @@ export function boot({ emit }) {
     const sid = (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2)).replace(/-/g, '');
     const sw = await swReady();
     if (!vm) return;
-    const res = await root('D=/run/inksoc-overlay; rm -rf $D && mkdir -p $D && tar -xf - -C $D && sh $D/usr/local/sbin/inksoc-uk-setup $D && rm -rf $D', [], { input: tar });
+    // item BF1: busybox and the system PATH only. A WebAssembly program saved on the disk in /usr/local/bin (a catalog
+    // tar, ...) must not run here: until inksoc-uk-setup switches binfmt_misc to inkwasi, unkernel's kwwasi takes it
+    // (vsock port 1021, nobody serves it: "Connection reset by peer", iPad 2/12)
+    const SETUP = 'B=/bin/busybox; D=/run/inksoc-overlay; $B rm -rf $D && $B mkdir -p $D && $B tar -xf - -C $D && PATH=/usr/sbin:/usr/bin:/sbin:/bin $B sh $D/usr/local/sbin/inksoc-uk-setup $D && $B rm -rf $D';
+    let res = await root(SETUP, [], { input: tar });
+    if (res.exitCode !== 0 && vm) { // once more (a slow disk, a busy guest)
+      console.log('inksoc-uk-setup failed, trying again: ' + (res.stderr || res.stdout).trim());
+      await new Promise((r) => setTimeout(r, 2000));
+      if (!vm) return;
+      res = await root(SETUP, [], { input: tar });
+    }
     if (res.exitCode !== 0) throw new Error('inksoc-uk-setup: ' + (res.stderr || res.stdout).trim().split('\n').pop());
     if (!vm) return;
     // item M11d: the mirror list (a few hundred bytes) into the guest, so apk installs stubs for these files
@@ -273,8 +286,34 @@ export function boot({ emit }) {
     else files(m);
   }
 
+  // item BF1: the saved disk failed: Linux again with /data as a copy in memory (once); false when that is not possible
+  function restartInMemory(why) {
+    if (memData || dead || !vm || !lock || lock.mode !== 'persistent' || !startMsg) return false;
+    memData = true;
+    info.diskMode = 'memory';
+    dim('[' + why + ']');
+    dim('[Restarting Linux with /data as a copy in memory: the WebAssembly catalog works, but changes in this tab are NOT saved. Your saved disk is left as it was. If this repeats: Files window to copy your files out, then Settings to reset the disk.]');
+    const old = vm;
+    vm = null; setupDone = false;
+    if (wasi) { wasi.close(); wasi = null; }
+    if (lock) { lock.release(); lock = null; }
+    try { Promise.resolve(old.stop()).catch(() => {}); } catch (e) {}
+    info.wasi = 'starting';
+    begin(startMsg);
+    return true;
+  }
+  function diskError(i, e) {
+    const why = (e && (e.name ? e.name + ': ' : '') + (e.message || e)) || 'unknown error';
+    (info.diskErrors = info.diskErrors || []).push(why);
+    console.log('[host] data disk error: ' + why);
+    if (info.diskErrors.length > 1) return; // one message
+    if (!setupDone && restartInMemory('The saved disk (/data) could not be written: ' + why)) return;
+    dim('[The saved disk (/data) could not be written: ' + why + '. Changes from now on may stay in memory only; the Files window copies files out.]');
+  }
+
   async function begin(m) {
     started = true;
+    startMsg = m;
     size = { cols: m.cols || 80, rows: m.rows || 24 };
     const sup = await checkSupport().catch((e) => ({ ok: false, problems: [String(e && e.message || e)] }));
     if (!sup.ok) {
@@ -301,11 +340,12 @@ export function boot({ emit }) {
     if (m.network !== 'off' && q.get('net') !== '0') net = { kind: 'net', backend: { kind: 'wisp', servers: q.get('wisp') ? [q.get('wisp')] : [PUBLIC_WISP] } };
     const disks = [];
     if (q.get('data') !== '0') {
-      lock = await dataLock();
-      const disk = { kind: 'data', template: 'bundled', mode: lock.mode };
+      lock = memData ? { mode: 'snapshot', release() {} } : await dataLock();
+      // in memory (another tab, or BF1): a copy of the saved disk when it is at most 256 MiB, else a fresh /data
+      const disk = { kind: 'data', template: 'bundled', mode: lock.mode, ...(lock.mode !== 'persistent' ? { snapshotLimit: 268435456 } : {}) };
       if (uk.diskGiB > 0) disk.size = uk.diskGiB * 1073741824; // the saved disk only grows (unkernel relabels it, the guest resizes its file system)
       disks.push(disk);
-      if (lock.mode !== 'persistent') dim('[another tab has the saved disk: this tab\'s /data is a copy in memory]');
+      if (lock.mode !== 'persistent' && !memData) dim('[another tab has the saved disk: this tab\'s /data is a copy in memory]');
     }
     let last = '';
     // kernel log lines go to the browser console (important ones also to the terminal, dim); programs' output to xterm
@@ -323,6 +363,7 @@ export function boot({ emit }) {
         distro: DISTRO, memoryMiB: mem, net, disks, worker: SMP, ...(cpus > 1 ? { cpus } : {}),
         consoleSize: size,
         onOutput: (b) => router.write(b),
+        onDiskError: diskError,
         onProgress: (p) => { bootLine(p, last); if (p.stage !== last) { last = p.stage; info.stages.push([p.stage, Math.round(performance.now() - t0)]); } },
         log: (s) => console.log(s),
       }).then((k) => { if (dead || timer === 'late') k.stop(); return k; }),
@@ -345,9 +386,15 @@ export function boot({ emit }) {
       .catch((e) => console.log('inkdos-setup not installed: ' + (e && e.message || e)));
     if (dead) { vm.stop(); return; }
     for (const x of later.splice(0)) handle(x);
-    setupWasi().then(() => { if (wasi) { dim('WebAssembly catalog: apk add NAME (or the menu, WASM programs); inkvideo uses this browser\'s WebCodecs.'); storePump(); } },
-      (e) => { info.wasi = 'error: ' + (e && e.message || e); dim('[WebAssembly catalog not ready: ' + info.wasi + ']'); });
-    vm.exited.then((r) => { if (lock) lock.release(); if (!dead) emit({ type: 'done', error: r && r.kind !== 'halt' && r.kind !== 'stopped' ? r.reason || r.kind : '' }); });
+    const me = vm, myLock = lock;
+    setupWasi().then(() => { if (vm === me) setupDone = true; if (wasi && vm === me) { dim('WebAssembly catalog: apk add NAME (or the menu, WASM programs); inkvideo uses this browser\'s WebCodecs.'); storePump(); } },
+      (e) => {
+        if (vm !== me) return;
+        const why = 'error: ' + (e && e.message || e);
+        if (restartInMemory('WebAssembly catalog not ready on the saved disk (' + why + ')')) return;
+        info.wasi = why; dim('[WebAssembly catalog not ready: ' + why + ']');
+      });
+    me.exited.then((r) => { if (myLock) myLock.release(); if (!dead && vm === me) emit({ type: 'done', error: r && r.kind !== 'halt' && r.kind !== 'stopped' ? r.reason || r.kind : '' }); });
     document.addEventListener('visibilitychange', () => { if (document.hidden && vm) Promise.resolve(vm.sync()).catch(() => {}); });
   }
 

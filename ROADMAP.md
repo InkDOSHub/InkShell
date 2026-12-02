@@ -149,6 +149,7 @@ Auditoria ENOSYS (item 27, bench #49, x86 Alpine; linux-test: só 435):
 | — | io_uring, bpf, setns, seccomp, perf, pidfd, memfd | 0 | — | não apareceram; ficam ENOSYS |
 | P1 | **Ctrl+V / Cmd+V paste** back in the terminal (owner 30/11): xterm turned Ctrl+V into ^V and cancelled the key; custom key handler lets the browser paste | UI | 1 | PR open (claude/ui-viewer, week 5) | Ctrl+V / Cmd+V paste on iPad/PC keyboard |
 | V1 | **Files window: View + Edit buttons** (owner 30/11): View opens the file in the Hub viewers (same hand-off as the Hub launcher: IndexedDB + viewer page; plain tab fallback); Edit types `nano '<path>'` in the terminal, no Enter | UI | 2 | PR open (claude/ui-viewer, week 5) | View opens image/PDF/text/video; Edit types the command |
+| BF1 | **bug (owner's iPad 2/12): after the 0.3.0 deploy the boot said `WebAssembly catalog not ready: inksoc-uk-setup: inkwasi: connect to the host (vsock port 1021)` and `I/O error, dev wdb`** on a profile with a disk saved by 0.2.0; upgrade test (tests/bf1-upgrade.mjs, same profile, Chromium + WebKit), busybox-only catalog set-up (a WebAssembly file saved in /usr/local/bin ran under unkernel's kwwasi, port 1021, nobody serves it), setup tried twice, a disk error or a catalog failure at boot = Linux again with /data in memory + message | bug | 2 | PR open (claude/bootfix-w5, week 5, cap 4 CI rounds) | catalog ready after the upgrade in both browsers |
 
 Recomendação (item 19): próximo item WASI = cache do `WebAssembly.Module` compilado por chave (mesmo Module reusado no node/worker; na página, Module guardado no worker do motor/IndexedDB e passado ao Worker do programa) + chave do cwd por caminho+tamanho+mtime do kernel em vez do hash de 25 MB. Ganho est.: compilação 17 + hash 11–38 + parte da compilação preguiçosa dentro do "Python puro" → 133 → ~60–75 ms (~45%), 2 pts. Medir antes com o Module reusado (bench pystart já mostra as fases). Ler o .wasm 2× (execve + wasi_module) custa só ~4 ms: não atacar.
 
@@ -328,6 +329,7 @@ Fila proposta (ganho est. / pts): 89 awk WASM sem exnref ou fallback ao busybox 
 | 2026-12-01 | 5 | AS1: a-Shell BSD tools in the catalog (wasm-tools-39, 10 tools, shim for ashell_* + AT_FDCWD in wasi.js, parity test) | #219 | 2 |
 | 2026-12-01 | 5 | AS4: xmllint, xmlcatalog, xsltproc in the catalog (wasm-tools-40; a-Shell builds reused, shim from AS1) | #222 | 1,5 |
 | 2026-12-01 | 5 | CI-SUM: ci-summary.yml (workflow_run) posts one short summary per workflow to the step summary and a single PR comment | PR | 1 |
+| 2026-12-02 | 5 | BF1: boot after the 0.3.0 upgrade (catalog set-up busybox-only, /data in memory on a disk error, upgrade test) | PR | 2 |
 
 ## Fora (sem ponto até o dono mandar)
 Compat Windows InkSoC; Steam/CEF/jogos/instaladores; Wine WASM; JIT x86 antes do terminal; Blink; x86→WASM no aparelho; inkbuild/compilar git/ssh/gcc/node; apps gráficos, servidores, threads WASI; visual Hub/InkOS que não sirva o terminal.
