@@ -364,7 +364,7 @@ export function boot({ emit }) {
     const swapMB = Math.min(65536, parseInt(q.get('swapdev'), 10) || 0);
     if (swapMB > 0 && !SMP) {
       try { const { openSwapDisk } = await import('./swapdisk.js?v=1'); const sd = await openSwapDisk(swapMB); window.__swapdisk = sd; disks.push(sd); dim('[ OK ] Swap disk ' + swapMB + ' MiB in OPFS (test)'); }
-      catch (e) { dim('[swap disk not attached: ' + ((e && e.message) || e) + ']'); }
+      catch (e) { window.__swapdiskErr = String((e && e.message) || e); dim('[swap disk not attached: ' + window.__swapdiskErr + ']'); }
     }
     let last = '';
     // kernel log lines go to the browser console (important ones also to the terminal, dim); programs' output to xterm

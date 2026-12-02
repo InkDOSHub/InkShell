@@ -20,7 +20,7 @@ const srv = http.createServer((req, res) => {
 const BASE = 'http://localhost:8131/index.html';
 // Item T1 (measure + prototype, [CI-WebKit]): can disk swap grow to GBs in WebKit without the page PSS growing?
 //   A. current path: the S2 swap file on /data (IndexedDB data disk, ~1 GB file), program touches 1024 MB;
-//   B. prototype: ?swapdev=4096 = a 4 GB swap disk in OPFS with no buffer allocated per request (swapdisk.js),
+//   B. prototype: ?swapdev=6144 = a 6 GB swap disk in OPFS with no buffer allocated per request (swapdisk.js),
 //      program touches 3072 MB. Guest RAM 512 MB (?mem=512) in both.
 // Each: rc, time, pages swapped out/in (/proc/vmstat), PSS before / peak (all browser processes, 2 s samples),
 // PSS growth per GB swapped out, swap throughput MB/s. Exit 1 when B does not finish with rc 0.
@@ -48,13 +48,16 @@ const PY = (mb) => [
   'for i in range(0,n,1<<20): s+=m[i]',
   'print("T1R touched",n>>20,"MB in",round(time.time()-t,1),"s, check",s==(n>>20))',
 ];
-const browser = await (WK ? webkit : (await import(process.env.PW || 'playwright')).chromium).launch();
-const ver = browser.version();
+// one browser per phase, persistent profile (OPFS needs one), closed after the phase so its memory does not count in the next
+const os = await import('node:os');
+const launch = async () => { const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't1-')); return (WK ? webkit : (await import(process.env.PW || 'playwright')).chromium).launchPersistentContext(dir, { viewport: { width: 1400, height: 900 } }); };
+let ver = '?';
 const res = {}; let err = '';
 async function phase(key, query, mb, setup, cap) {
   const r = (res[key] = { query, mb });
-  const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 } });
-  const p = await ctx.newPage();
+  const ctx = await launch();
+  ver = ctx.browser() ? ctx.browser().version() : (WK ? 'webkit' : 'chromium');
+  const p = ctx.pages()[0] || await ctx.newPage();
   p.on('pageerror', (e) => say('[page error] ' + e.message));
   const text = () => p.evaluate(() => { const b = term.buffer.active; let s = ''; for (let i = 0; i < b.length; i++) s += b.getLine(i).translateToString(true) + '\n'; return s; }).then(strip);
   const until = async (re, ms) => { const t0 = Date.now(); for (;;) { const s = await text(); if (re.test(s)) return s; if (Date.now() - t0 > ms) { say('---- terminal ----\n' + s.slice(-1500)); return null; } await p.waitForTimeout(250); } };
@@ -73,6 +76,7 @@ async function phase(key, query, mb, setup, cap) {
     if (!(await until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 240000))) throw new Error(key + ': no prompt');
     r.boot = Date.now() - t0;
     say(`[${TAG}] ${key}: booted in ${r.boot} ms`);
+    r.attach = await p.evaluate(() => window.__swapdiskErr || (window.__swapdisk ? 'attached' : '-'));
     r.setup = await setup(sh);
     const sw = await sh('echo ST=$(awk \'/^SwapTotal/ {print $2}\' /proc/meminfo) MT=$(awk \'/^MemTotal/ {print $2}\' /proc/meminfo)');
     r.swapMB = Math.round((val(sw, 'ST') || 0) / 1024); r.ramMB = Math.round((val(sw, 'MT') || 0) / 1024);
@@ -112,10 +116,9 @@ await phase('A file swap on /data (IndexedDB)', 'swap=1', 1024, async (sh) => {
   return (/swap on[^)]*\)/.exec(st) || /no swap[^.]*/.exec(st) || ['?'])[0];
 }, 900000);
 // B. prototype: OPFS swap disk without per-request buffers
-await phase('B OPFS swap disk (prototype)', 'swap=0&swapdev=4096', 3072, async (sh) => {
-  return (await sh('d=$(for b in /sys/block/wd*; do [ "$(cat $b/size)" = 8388608 ] && basename $b; done | tail -n 1); echo DEV=$d; sudo -n sh -c "mkswap /dev/$d >/dev/null 2>&1 && swapon /dev/$d && echo 1 > /proc/sys/vm/overcommit_memory && echo 1 > /proc/sys/vm/swappiness && echo SWAPON=1"', 120000)).match(/DEV=\S*|SWAPON=1/g)?.join(' ') || '?';
+await phase('B OPFS swap disk (prototype)', 'swap=0&swapdev=6144', 3072, async (sh) => {
+  return (await sh('d=$(for b in /sys/block/wd*; do [ "$(cat $b/size)" = 12582912 ] && basename $b; done | tail -n 1); echo DEV=$d; [ -n "$d" ] && ! grep -q "^/dev/$d " /proc/mounts && sudo -n sh -c "mkswap /dev/$d >/dev/null 2>&1 && swapon /dev/$d && echo 1 > /proc/sys/vm/overcommit_memory && echo 1 > /proc/sys/vm/swappiness && echo SWAPON=1"', 120000)).match(/DEV=\S*|SWAPON=1/g)?.join(' ') || '?';
 }, 1500000);
-await browser.close().catch(() => {});
 
 const f = (r) => r ? `rc ${r.rc} ${r.ok ? 'OK' : 'FAIL'}, ${r.mb} MB touched in ${Math.round((r.ms || 0) / 1000)} s, guest RAM ${r.ramMB} MB, swap ${r.swapMB} MB (${r.setup}), out ${r.outMB} MB / in ${r.inMB} MB, ${r.mbs} MB/s, PSS ${r.pss0} -> peak ${r.peak} MB, +${r.perGB} MB per GB swapped out` : 'not run';
 const A = res['A file swap on /data (IndexedDB)'], B = res['B OPFS swap disk (prototype)'];
@@ -123,7 +126,7 @@ const sum = [
   `[${TAG}] ${B && B.ok ? 'OK' : 'FAIL'} T1 swap without per-request buffers (${ver})`,
   `[${TAG}] A current (file on /data): ${f(A)}`,
   `[${TAG}] B prototype (OPFS disk): ${f(B)}`,
-  `[${TAG}] B swap disk host stats: ${B ? B.dev : '-'}`,
+  `[${TAG}] B swap disk: ${B ? B.attach : '-'}; host stats ${B ? B.dev : '-'}`,
   `[${TAG}] B peak PSS < 1000 MB: ${B && B.peak < 1000 ? 'yes' : 'no'} (${B ? B.peak : '-'} MB)`,
   ...(err ? [`[${TAG}] ERROR: ${err.slice(0, 300)}`] : []),
 ].join('\n');
