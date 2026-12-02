@@ -418,6 +418,7 @@ export function boot({ emit }) {
     const wantDisk = swap && (sdq ? sdq !== '0' : WEBKIT) && q.get('data') !== '0' && !!(navigator.storage && navigator.storage.getDirectory);
     const swapGiB = Math.max(1, Math.min(32, parseInt(q.get('swapgb'), 10) || uk.swapGiB || 8));
     swapMB = swapGiB * 1024;
+    if (wantDisk) { const left = await swapClean(0).catch(() => []); info.swapCleanLeft = left.length; } // item S4: before the plan counts the usage (old swap files are garbage)
     const plan = wantDisk ? await swapPlan(swapMB) : null;
     if (plan) {
       swapMB = plan.mb; swapWhy = plan.why;

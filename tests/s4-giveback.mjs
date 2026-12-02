@@ -38,6 +38,12 @@ const sh = async (cmd, ms = 60000) => {
   return s == null ? '' : s.slice(0, s.search(new RegExp(`^S4E${id}2`, 'm'))).replace(/\s+/g, ' ');
 };
 const usage = async (pg) => Math.round((await lim(pg.evaluate(async () => (await navigator.storage.estimate()).usage || 0), 30000, 'estimate')) / 1048576);
+const files = (pg) => lim(pg.evaluate(async () => {
+  let n = 0, b = 0, bad = 0;
+  const walk = async (d) => { for await (const [k, h] of d.entries()) { if (h.kind === 'directory') await walk(h); else { n++; try { b += (await h.getFile()).size; } catch (e) { bad++; } } } };
+  try { await walk(await navigator.storage.getDirectory()); } catch (e) {}
+  return `${n} files, ${Math.round(b / 1048576)} MB read, ${bad} unreadable`;
+}), 60000, 'walk');
 const MT = process.env.MEMTEST || '600M';
 const R = { mb: {}, memtest: [], boot: [] }; let err = '';
 async function boot(tag) {
@@ -63,10 +69,10 @@ try {
   // the page closes (pagehide) and another tab of the same origin looks at the storage BEFORE any new boot
   const q = await ctx.newPage(); await q.goto(BASE);
   await p.close(); await q.waitForTimeout(4000);
-  R.mb.afterClose = await usage(q); say(`[${TAG}] usage after closing the page (no new boot) ${R.mb.afterClose} MB`);
+  R.mb.afterClose = await usage(q); say(`[${TAG}] usage after closing the page (no new boot) ${R.mb.afterClose} MB; OPFS: ${R.f1 = await files(q)}`);
   p = q;
   await boot('second'); // the boot of the next session also cleans
-  R.mb.afterReload = await usage(p); say(`[${TAG}] usage after second boot ${R.mb.afterReload} MB`);
+  R.mb.afterReload = await usage(p); say(`[${TAG}] usage after second boot ${R.mb.afterReload} MB; OPFS: ${R.f2 = await files(p)}`);
   await memtest('second');
   R.mb.afterMemtest2 = await usage(p);
 } catch (e) { err = String(e && e.message || e); say('ERROR ' + (e && e.stack || e)); }
@@ -78,6 +84,7 @@ const sum = [
   `[${TAG}] storage usage MB: before boot ${m.before}, after boot ${m.booted}, after memtest ${m.afterMemtest} (+${big}), after closing page (no boot) ${m.afterClose}, after reload+boot ${m.afterReload}, after 2nd memtest ${m.afterMemtest2}`,
   `[${TAG}] ${R.memtest[0] ? 'OK' : 'FAIL'} memtest first; ${R.memtest[1] ? 'OK' : 'FAIL'} memtest after reload (swap still works)`,
   `[${TAG}] boot ms: first ${R.boot[0]}, second ${R.boot[1]}`,
+  `[${TAG}] OPFS after close: ${R.f1}; after 2nd boot: ${R.f2}`,
   `[${TAG}] guest: ${R.swap_first}; ${R.swap_second}`,
   `[${TAG}] ${big > 100 ? 'OK' : 'FAIL'} swap disk was really used (+${big} MB)`,
   `[${TAG}] ${m.afterReload <= m.booted + 60 ? 'OK' : 'FAIL'} usage after reload within 60 MB of the idle boot`,
