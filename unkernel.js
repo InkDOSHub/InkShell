@@ -84,7 +84,7 @@ export function boot({ emit }) {
     if (p.stage === 'compiled') dim('[ OK ] Compiled the kernel' + (p.ms ? ' (' + Math.round(p.ms) + ' ms)' : ''));
     else if (STEP[p.stage]) dim((p.stage === 'worker' ? '[ OK ] ' : '[ .. ] ') + STEP[p.stage] + ' (' + ms + ' ms)');
   }
-  let vm = null, lock = null, dead = false, started = false, size = null, wasi = null, home = '/root';
+  let swap = false, vm = null, lock = null, dead = false, started = false, size = null, wasi = null, home = '/root';
   const t0 = performance.now();
   const info = (window.__uk = { t0, stages: [], wasi: 'starting' });
   const later = []; // messages that need the kernel (store, files, mounts) before it is up
@@ -112,7 +112,7 @@ export function boot({ emit }) {
     const sid = (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2)).replace(/-/g, '');
     const sw = await swReady();
     if (!vm) return;
-    const res = await root('SW=' + (q.get('swap') === '0' || !lock || lock.mode !== 'persistent' ? 0 : 1) + '; D=/run/inksoc-overlay; rm -rf $D && mkdir -p $D && tar -xf - -C $D && INKSOC_SWAP=$SW sh $D/usr/local/sbin/inksoc-uk-setup $D && rm -rf $D', [], { input: tar });
+    const res = await root('SW=' + (!swap || !lock || lock.mode !== 'persistent' ? 0 : 1) + '; D=/run/inksoc-overlay; rm -rf $D && mkdir -p $D && tar -xf - -C $D && INKSOC_SWAP=$SW sh $D/usr/local/sbin/inksoc-uk-setup $D && rm -rf $D', [], { input: tar });
     if (res.exitCode !== 0) throw new Error('inksoc-uk-setup: ' + (res.stderr || res.stdout).trim().split('\n').pop());
     if (!vm) return;
     // item M11d: the mirror list (a few hundred bytes) into the guest, so apk installs stubs for these files
@@ -292,6 +292,8 @@ export function boot({ emit }) {
     dim('[ OK ] Checked browser features (' + Math.round(performance.now() - t0) + ' ms)');
     // Settings (app.js, start message `uk`): cores, memory, disk size, relays; the address (?mem=, ?net=0, ?wisp=) wins
     const uk = m.uk || {};
+    // swap file (item S2): Settings (app.js swapOn(): off by default in WebKit); ?swap=0 / ?swap=1 wins
+    swap = q.get('swap') ? q.get('swap') !== '0' : !!uk.swap;
     // iOS/iPadOS WebKit: never above 1024 MB of real RAM (the tab is killed far above it); the rest of a big program goes to the
     // guest swap file on /data (item S2: kernel with CONFIG_SWAP, inksoc-uk-setup)
     const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);

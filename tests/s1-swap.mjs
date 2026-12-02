@@ -95,7 +95,7 @@ async function hog(label, cap) {
 
 try {
   const t0 = Date.now();
-  await p.goto(BASE + '?engine=unkernel');
+  await p.goto(BASE + '?engine=unkernel&swap=1'); // swap is off by default in WebKit (item S2): ask for it
   await p.evaluate(() => { if (!w) $('start').click(); });
   if (!(await until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 240000))) throw new Error('no prompt');
   rec('boot', (Date.now() - t0) + ' ms, PSS ' + pss() + ' MB');
