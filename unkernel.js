@@ -102,7 +102,7 @@ export function boot({ emit }) {
     if (p.stage === 'compiled') dim('[ OK ] Compiled the kernel' + (p.ms ? ' (' + Math.round(p.ms) + ' ms)' : ''));
     else if (STEP[p.stage]) dim((p.stage === 'worker' ? '[ OK ] ' : '[ .. ] ') + STEP[p.stage] + ' (' + ms + ' ms)');
   }
-  let swap = false, zram = false, swapDev = 0, swapMB = 8192, vm = null, lock = null, dead = false, started = false, size = null, wasi = null, home = '/root';
+  let swap = false, zram = false, swapDev = 0, swapIdx = -1, swapMB = 8192, vm = null, lock = null, dead = false, started = false, size = null, wasi = null, home = '/root';
   // item BF1: a saved disk that fails (IndexedDB write error, or the catalog cannot start on it) -> Linux again with
   // /data as a copy in memory, once, with a clear message; the saved disk is left as it was
   let startMsg = null, memData = false, setupDone = false;
@@ -328,6 +328,7 @@ export function boot({ emit }) {
   }
   function diskError(i, e) {
     const why = (e && (e.name ? e.name + ': ' : '') + (e.message || e)) || 'unknown error';
+    if (i === swapIdx) { (info.swapErrors = info.swapErrors || []).push(why); console.log('[host] swap disk error: ' + why); return; } // item S3: not /data
     (info.diskErrors = info.diskErrors || []).push(why);
     console.log('[host] data disk error: ' + why);
     if (info.diskErrors.length > 1) return; // one message
@@ -350,7 +351,7 @@ export function boot({ emit }) {
     dim('[ OK ] Checked browser features (' + Math.round(performance.now() - t0) + ' ms)');
     // Settings (app.js, start message `uk`): cores, memory, disk size, relays; the address (?mem=, ?net=0, ?wisp=) wins
     const uk = m.uk || {};
-    // swap file (item S2): Settings (app.js swapOn(): off by default in WebKit); ?swap=0 / ?swap=1 wins
+    // swap (items S2/S3): Settings > Memory > Swap (app.js swapOn(), on by default); ?swap=0 / ?swap=1 wins
     swap = q.get('swap') ? q.get('swap') !== '0' : !!uk.swap;
     // zram (item S3a): compressed swap in the guest RAM, the default in WebKit (app.js zramOn()); ?zram=0/1 wins
     zram = q.get('zram') ? q.get('zram') !== '0' : !!uk.zram;
@@ -392,6 +393,7 @@ export function boot({ emit }) {
       disks.push(disk);
       if (lock.mode !== 'persistent' && !memData) dim('[another tab has the saved disk: this tab\'s /data is a copy in memory]');
     }
+    swapIdx = swapSpec ? disks.length : -1;
     if (swapSpec) disks.push(swapSpec); // after /data: the guest finds it by its size (inksoc-uk-setup)
     info.swap = { disk: swapSpec ? swapGiB : 0, worker: WORKER, zram };
     let last = '';
