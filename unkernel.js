@@ -18,6 +18,7 @@ import { createKernel, checkSupport, ConsoleRouter } from './vendor/unkernel/web
 import { serveInkWasi } from './inkwasi.js?v=6';
 import { hostMount } from './mnt-fs.js?v=1';
 
+const UK_VERSION = '0.3.0-261130-3ef745b'; // = vendor/unkernel/VERSION; item BF1: which engine last used the saved disk (localStorage uk-disk-engine)
 const HUB_WISP = 'wss://hub.inkdos.workers.dev/net/wisp/'; // the InkDOS Hub relay (worker.js: its reserve; here the first choice)
 const PUBLIC_WISP = 'wss://wisp.mercurywork.shop/v86/';
 const DISTRO = new URL('vendor/unkernel/alpine.erofs', location.href).href;
@@ -291,8 +292,9 @@ export function boot({ emit }) {
     if (memData || dead || !vm || !lock || lock.mode !== 'persistent' || !startMsg) return false;
     memData = true;
     info.diskMode = 'memory';
-    dim('[' + why + ']');
-    dim('[Restarting Linux with /data as a copy in memory: the WebAssembly catalog works, but changes in this tab are NOT saved. Your saved disk is left as it was. If this repeats: Files window to copy your files out, then Settings to reset the disk.]');
+    let tag = null; try { tag = localStorage.getItem('uk-disk-engine'); } catch (e) {}
+    dim('[' + why + (tag === UK_VERSION ? '' : ' (this disk was saved by ' + (tag ? 'unkernel ' + tag : 'unkernel 0.2.0 or older') + ')') + ']');
+    dim('[Restarting Linux with /data as a copy in memory: the WebAssembly catalog works, but changes in this tab are NOT saved. Your saved disk is left as it was. If this repeats: Files window to copy your files out, then Settings, Erase, to reset the disk.]');
     const old = vm;
     vm = null; setupDone = false;
     if (wasi) { wasi.close(); wasi = null; }
@@ -387,7 +389,7 @@ export function boot({ emit }) {
     if (dead) { vm.stop(); return; }
     for (const x of later.splice(0)) handle(x);
     const me = vm, myLock = lock;
-    setupWasi().then(() => { if (vm === me) setupDone = true; if (wasi && vm === me) { dim('WebAssembly catalog: apk add NAME (or the menu, WASM programs); inkvideo uses this browser\'s WebCodecs.'); storePump(); } },
+    setupWasi().then(() => { if (vm === me) { setupDone = true; if (myLock && myLock.mode === 'persistent') try { localStorage.setItem('uk-disk-engine', UK_VERSION); } catch (e) {} } if (wasi && vm === me) { dim('WebAssembly catalog: apk add NAME (or the menu, WASM programs); inkvideo uses this browser\'s WebCodecs.'); storePump(); } },
       (e) => {
         if (vm !== me) return;
         const why = 'error: ' + (e && e.message || e);
