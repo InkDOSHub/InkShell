@@ -1,0 +1,54 @@
+name: T4 Safari big swap
+# Item T4 (measurement only): the S3 page with a multi-GB swap disk, guest RAM 384 MB, `memtest 3G`.
+#   A) real Safari on macOS (safaridriver): quota, swap size chosen, memtest result, WebContent RSS/footprint peak.
+#   B) Playwright WebKit on Linux: quota; memtest only when the quota is >= 3500 MB.
+# tests/t4-bigswap.mjs. Never merged; results go to the manager.
+on:
+  push:
+    branches: ['claude/t4-safari-bigswap']
+    paths: ['tests/t4-bigswap.mjs', '.github/workflows/t4-safari-bigswap.yml']
+  workflow_dispatch:
+jobs:
+  safari-macos:
+    runs-on: macos-latest
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: syntax
+        run: node --check tests/t4-bigswap.mjs
+      - name: safaridriver + selenium
+        timeout-minutes: 8
+        run: |
+          sudo safaridriver --enable
+          npm i -s --no-save --no-package-lock selenium-webdriver@4.27.0
+          sw_vers; df -h / | tail -n 1
+      - name: T4 Safari [CI-Safari-macOS]
+        timeout-minutes: 60
+        env: { DRIVER: safari, SWAPGB: '4', MEMTEST: 3G }
+        run: timeout 3500 node tests/t4-bigswap.mjs
+      - name: Summary
+        if: always()
+        run: |
+          { echo '=== SUMMARY ==='; cat t4-safari-summary.txt 2>/dev/null || echo 'FAIL no summary (the test did not finish)'; } | tee -a "$GITHUB_STEP_SUMMARY"
+  webkit-linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: syntax
+        run: node --check tests/t4-bigswap.mjs
+      - name: Playwright 1.65.1 (WebKit)
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
+      - name: T4 WebKit [CI-WebKit]
+        timeout-minutes: 60
+        env: { DRIVER: webkit, SWAPGB: '4', MEMTEST: 3G }
+        run: timeout 3500 node tests/t4-bigswap.mjs
+      - name: Summary
+        if: always()
+        run: |
+          { echo '=== SUMMARY ==='; cat t4-webkit-summary.txt 2>/dev/null || echo 'FAIL no summary (the test did not finish)'; } | tee -a "$GITHUB_STEP_SUMMARY"
