@@ -33,3 +33,28 @@ Whole script (all routes, 12 steps): 215 s at 1024 MiB, 224 s at 3072 MiB. Peak 
 ## Next (not done; needs the owner's OK and a key held by the owner)
 
 - C2 (1-2 pts): the same route A inside the page test (Chromium + WebKit), peak PSS and time with the relay; then a real `claude -p "say ok"` on the owner's device with the owner's own key typed in the terminal (never stored in the repo or CI).
+
+## C2 real Safari (item C2, measured 2026-12-02, round 1 of 2)
+
+Question (owner): the complete version, install to run, always in a Safari engine. Test: `tests/c2-claude-code-safari.mjs` + `.github/workflows/c2-claude-code-safari.yml`: real Safari 27.2 on a macOS runner (safaridriver), the InkShell page from the branch (= main), `?engine=unkernel&mem=384&swap=1&swapgb=4` (S3: swap disk 4096 MB in OPFS + zram), internet through the page's public Wisp relay, commands typed in the page terminal. No API key anywhere.
+
+**Result [CI-Safari-macOS]: everything works, no crash, no reload.** Total 656 s. RSS = WebContent RSS peak during the step, fp = `footprint` peak (physical footprint, what iOS counts), both in MB.
+
+| Step | rc | Time | RSS peak | fp peak | Guest swap used | Storage used after |
+|---|---|---|---|---|---|---|
+| net check (wget example.com) | 0 | 3 s | 613 | 326 | 0 | 133 MB |
+| `apk add nodejs` | 0 | 46 s | 957 | 596 | 0 | 199 MB |
+| npm (via the image wrapper, node 26 download; `apk add npm` is not in main) | 0 | 136 s | 1221 | 607 | 0 | 444 MB |
+| `npm i -g --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code` | 0 | 364 s | 1508 | 777 | 0 | 1013 MB |
+| `claude --version` (2.1.333 at C1; 2.1.334 now) | 0 | 5 s | 1543 | 683 | 0 | 1013 MB |
+| `claude --help` | 0 | 7 s | 1628 | 660 | 0 | 1014 MB |
+| `claude` interactive, no key, until the first screen | 0 | 15 s | 1649 | 722 | n/a | 1014 MB |
+
+Quota 78643 MB, 0 MB used before; swap 4096 MB (OPFS) + zram. First screen: "Welcome to Claude Code v2.1.334" with the logo (theme/login prompt follows); text captured from xterm.js.
+
+Findings:
+- Footprint peak 777 MB (during `npm i`, the 385 MB binary download + write) stays under the ~1000 MB page limit seen in T4; RSS peak 1649 MB is higher but RSS is not what iOS counts. The guest swap was never used (guest page cache absorbed it), so the swap disk did not matter here.
+- Slowest part: `npm i` 364 s (download through the Wisp relay + IndexedDB/OPFS writes) and the npm wrapper's node download 136 s; the whole install is about 9 min. C1 on host sockets took ~90 s for the same: the relay + page is about 4x slower.
+- Storage: 1 GB used after the install.
+- Not clean: after the two Ctrl+C the marker command `echo BACK21` was not seen within 60 s (`shell not back after Ctrl+C`): claude was probably still running or the TUI needed another key to exit. Not investigated (no second round; measurement only).
+- Not covered: login/conversation (needs a key by rule), iPad hardware (macOS Safari has far more RAM than an iPad; the footprint is the number to compare).
