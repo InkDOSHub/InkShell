@@ -11,8 +11,13 @@ const root = process.cwd();
 const srv = http.createServer((req, res) => {
   const p = path.join(root, decodeURIComponent(new URL(req.url, 'http://x').pathname));
   if (!p.startsWith(root) || !fs.existsSync(p) || !fs.statSync(p).isFile()) { res.writeHead(404); res.end(); return; }
-  res.writeHead(200, { 'content-type': TYPES[path.extname(p)] || 'application/octet-stream', 'cache-control': 'no-store' });
-  fs.createReadStream(p).pipe(res);
+  const size = fs.statSync(p).size, h = { 'content-type': TYPES[path.extname(p)] || 'application/octet-stream', 'accept-ranges': 'bytes', 'cache-control': 'no-store' };
+  const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+  if (m) {
+    const a = m[1] ? +m[1] : size - +m[2], b = m[1] && m[2] ? Math.min(+m[2], size - 1) : size - 1;
+    res.writeHead(206, { ...h, 'content-range': `bytes ${a}-${b}/${size}`, 'content-length': b - a + 1 });
+    fs.createReadStream(p, { start: a, end: b }).pipe(res);
+  } else { res.writeHead(200, { ...h, 'content-length': size }); fs.createReadStream(p).pipe(res); }
 }).listen(8125);
 const WK = process.env.BROWSER === 'webkit';
 const browser = await (WK ? webkit : chromium).launch();
@@ -26,8 +31,7 @@ const text = () => p.evaluate(() => { const b = term.buffer.active; let s = ''; 
 const until = async (re, ms) => { const t0 = Date.now(); for (;;) { const s = await text(); if (re.test(s)) return true; if (Date.now() - t0 > ms) { console.log('---- terminal ----\n' + s.slice(-1500)); return false; } await p.waitForTimeout(250); } };
 let ov = {}, listed = '';
 try {
-  await p.goto('http://localhost:8125/index.html?mem=384');
-  if (!(await p.evaluate(() => UK_DEFAULT))) await p.goto('http://localhost:8125/index.html?engine=unkernel&mem=384');
+  await p.goto('http://localhost:8125/index.html?engine=unkernel');
   await p.evaluate(() => { if (!w) $('start').click(); });
   check(await until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 240000), 'unkernel boots to a prompt');
   await p.evaluate(() => {
