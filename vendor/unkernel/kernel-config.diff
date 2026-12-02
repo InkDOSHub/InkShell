@@ -1,0 +1,12 @@
+--- kw_defconfig (upstream, CONFIG_SWAP off)
++++ kw_defconfig + CONFIG_SWAP=y (InkShell S2)
+@@ -316,7 +316,8 @@
+ #
+ # Memory Management options
+ #
+-# CONFIG_SWAP is not set
++CONFIG_SWAP=y
++# CONFIG_ZSWAP is not set
+ 
+ #
+ # Slab allocator options

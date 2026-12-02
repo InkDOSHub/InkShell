@@ -1,0 +1,7 @@
+unkernel.wasm = the bundle of npm unkernel@0.3.0-261130-3ef745b with its kernel rebuilt by InkShell item S2 (tools/unkernel-kernel.sh, .github/workflows/uk-kernel.yml).
+source: https://github.com/pithings/unkernel/tree/3ef745b6d1bbe3c0af1f96cb0ed5591bf7ea2d56 (kernel/patches/linux on Linux v7.3.4 7595a62d45ee1a2297eafa5f2ef5d0a45142d84d, GPL-2.0)
+change: kw_defconfig CONFIG_SWAP=y (kw_defconfig-swap.patch); resulting .config difference: kernel-config.diff
+kept from npm: base initramfs, command line, data disk template (byte for byte); web.mjs and _chunks unchanged
+new kernel: {"banner":"Linux version 7.3.4+ (unkernel@unkernel) (Ubuntu clang version 22.1.8 (++20260714014902+ca7933e47d3a-1~exp1~20260714135019.80), LLD 22.1.8 (https://github.com/llvm/llvm-project.git 356a596e0d75982efd20b1559f38e014c5f4fb92)) #6d50e51a7b02 Mon Nov 30 11:42:45 UTC 2026","smp":false,"abi":4,"cpuStart":false,"memory64":false}
+sha256 828227ca26399707f1e99c07ff573c545f5f6fe8b0847201292c9215ca07ae6b
+npm-sha256 a0a4efd7c0d321fab7fb1d287659550586fc7aad0cd41c645fe0e3f090ba12ab

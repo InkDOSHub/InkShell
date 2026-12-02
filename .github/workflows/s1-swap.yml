@@ -1,0 +1,36 @@
+name: S1 swap on unkernel
+# Items S1 + S2: the kernel rebuilt with CONFIG_SWAP=y, the boot swap file on /data; a program bigger than the guest RAM
+# and a 5 GB virtual map must work (tests/s1-swap.mjs, exits 1 otherwise). ONE job: Chromium (Playwright 1.55.0) then WebKit (1.65.1).
+on:
+  # S2 proof: on the PR when the kernel, the boot setup or the test change
+  pull_request:
+    paths: ['tests/s1-swap.mjs', '.github/workflows/s1-swap.yml', 'vendor/unkernel/unkernel.wasm', 'overlay.tar']
+  workflow_dispatch:
+jobs:
+  s1:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 58
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: syntax
+        run: node --check tests/s1-swap.mjs
+      - name: Playwright 1.55.0 (Chromium) and 1.65.1 (WebKit)
+        timeout-minutes: 10
+        run: |
+          for v in 1.55.0:chromium 1.65.1:webkit; do d=$RUNNER_TEMP/pw-${v%%:*}; mkdir -p $d
+            (cd $d && timeout 300 sh -c "npm i -s --no-save --no-package-lock playwright@${v%%:*} && npx playwright install --with-deps ${v#*:}"); done
+      - name: Swap probe [CI-Chromium]
+        timeout-minutes: 25
+        env: { PW: '${{ runner.temp }}/pw-1.55.0/node_modules/playwright/index.mjs' }
+        run: timeout 1450 node tests/s1-swap.mjs
+      - name: Swap probe [CI-WebKit]
+        if: ${{ !cancelled() }}
+        timeout-minutes: 25
+        env: { PW: '${{ runner.temp }}/pw-1.65.1/node_modules/playwright/index.mjs', BROWSER: webkit }
+        run: timeout 1450 node tests/s1-swap.mjs
+      - name: Summary
+        if: always()
+        run: |
+          { echo '=== SUMMARY ==='; cat s2-summary-*.txt 2>/dev/null || echo 'FAIL no summary (the probe did not finish)'; } | tee -a "$GITHUB_STEP_SUMMARY"

@@ -16,7 +16,16 @@ echo "$want  $T/alpine.erofs" | sha256sum -c -
 P=$T/package
 FILES="web.mjs _chunks/core.mjs _chunks/vk-host.mjs _chunks/vk-shader.mjs unkernel.wasm"
 if [ "$1" = --check ]; then
-  for f in $FILES; do cmp "$P/dist/$f" "$D/$f"; done
+  for f in $FILES; do
+    # item S2: unkernel.wasm may be the npm bundle with its kernel rebuilt (CONFIG_SWAP=y; vendor/unkernel/KERNEL says how):
+    # then it must match KERNEL's sha256, and KERNEL's npm-sha256 must be this npm bundle
+    if [ "$f" = unkernel.wasm ] && [ -f "$D/KERNEL" ]; then
+      grep -qx "npm-sha256 $(sha256sum "$P/dist/$f" | cut -d' ' -f1)" "$D/KERNEL"
+      grep -qx "sha256 $(sha256sum "$D/$f" | cut -d' ' -f1)" "$D/KERNEL"
+      echo "unkernel.wasm = rebuilt kernel (vendor/unkernel/KERNEL), npm bundle base checked"; continue
+    fi
+    cmp "$P/dist/$f" "$D/$f"
+  done
   cmp "$T/alpine.erofs" "$D/alpine.erofs"
   for f in LICENSE LICENSE-MIT THIRD-PARTY.md; do cmp "$P/$f" "$D/$f"; done
   echo "vendor/unkernel matches unkernel@$V"
@@ -24,6 +33,8 @@ if [ "$1" = --check ]; then
 fi
 mkdir -p "$D/_chunks"
 for f in $FILES; do cp "$P/dist/$f" "$D/$f"; done
+rm -f "$D/KERNEL" "$D/kernel-config.diff" "$D/kw_defconfig-swap.patch"
+echo "note: unkernel.wasm is now the npm kernel (no swap); run .github/workflows/uk-kernel.yml to rebuild it with CONFIG_SWAP=y (item S2)"
 cp "$T/alpine.erofs" "$D/alpine.erofs"
 cp "$P/LICENSE" "$P/LICENSE-MIT" "$P/THIRD-PARTY.md" "$D/"
 echo "$V" > "$D/VERSION"

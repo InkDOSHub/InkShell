@@ -188,6 +188,7 @@
   <fieldset><legend>Memory</legend>
     <div class="nota" id="mem-text"></div>
     <div class="linha"><button id="calib" type="button">Calibrate and tune</button></div>
+    <label class="chk"><input type="checkbox" id="swap-on"><span><strong>Swap file (experimental on iPad)</strong> <span class="nota">up to 4 GB on your Linux disk, so programs can use more memory than the RAM above; on by default except in Safari and on iPad/iPhone; applies at the next start</span></span></label>
   </fieldset>
   <fieldset><legend>Network</legend>
     <label class="chk"><input type="checkbox" id="net-on"><span><strong>Internet</strong> <span class="nota">through a public wisp relay</span></span></label>
@@ -285,6 +286,7 @@
     <p><strong>Files</strong> shows your home folder and saves files to this device. <strong>Send a file</strong> puts one in your home folder. <strong>Export</strong> and <strong>Import</strong> move files and folders between Linux and this device.</p>
     <p><strong>WASM programs</strong> installs WebAssembly builds of programs (python3, ruby and more); on unkernel, <code>apk add</code> also installs any native Alpine package. <strong>Mount a folder</strong> shows a folder of this device (iCloud Drive, On My iPad, a disk) at <code>/mnt/NAME</code> (the terminal prints the path to copy; paste it when the Hub command menu asks for the folder, or <code>cd</code> there and press Enter); what programs change goes back into the real folder within two seconds where the browser allows it, otherwise the folder is read-only and Export brings results out.</p>
     <p><strong>Monitor</strong> shows guest RAM, CPU and the page memory. <strong>Settings</strong> chooses the distro, cores, memory, disk and network.</p>
+    <p><strong>Swap</strong>: programs that need more memory than the guest RAM use a swap file on your Linux disk. It is off by default on iPad, iPhone and Safari (experimental there): turn it on in Settings &gt; Memory &gt; <em>Swap file</em>, then restart Linux.</p>
   </fieldset>
   <fieldset><legend>Licenses</legend>
     <p class="nota">unkernel and its Linux kernel: GPL-2.0 (github.com/pithings/unkernel). BusyBox: GPL-2.0 (busybox.net). Alpine's packages keep their own licenses (alpinelinux.org). Network relay: wisp (the InkDOS Hub relay, or a public one).</p>
@@ -316,7 +318,7 @@
 <input type="file" id="mountdir" webkitdirectory multiple hidden>
 <script src="vendor/xterm.js?v=1"></script>
 <script src="vendor/xterm-addon-web-links.js?v=1"></script>
-<script src="app.js?v=140"></script>
+<script src="app.js?v=141"></script>
 <script src="monitor.js?v=5"></script>
 </body>
 </html>

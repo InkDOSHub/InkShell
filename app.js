@@ -56,11 +56,17 @@ const limits = { get() { try { return JSON.parse(localStorage.getItem(LS)) || {}
   const s = limits.get();
   if (s.calib && s.calib.running && s.calib.mb) { s.calib.running = false; s.calib.note = 'the tab reloaded'; s.minLimit = Math.min(s.minLimit || Infinity, s.calib.mb); limits.set(s); }
 }
+// iOS/iPadOS (item S2): real guest RAM never above 1024 MB; bigger programs use the guest swap file on the data disk
+const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+// item S2: the guest swap file is off by default in WebKit (iOS/iPadOS and Safari): there every swap write stays as page memory
+// until a rare full GC (2147 MB peak PSS vs 1085 MB in Chromium, same program); Settings > Memory turns it on to measure
+const WEBKIT = IOS || (/AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|Edg|Firefox|OPR/.test(navigator.userAgent));
+const swapOn = () => (UKP.swap === undefined ? !WEBKIT : !!UKP.swap);
 function budget() {
   const s = limits.get();
   const lim = s.minLimit || (s.calib && !s.calib.running && s.calib.mb) || 0;
   if (!lim) return { pool: 256, text: 'Programs see 8 GB. Real RAM: a safe 256 MB, because this device was not calibrated yet; the rest goes to a swap file in this browser. Calibrate once to use more.' };
-  const pool = Math.max(128, Math.min(2048, Math.floor(lim * 0.5 / 64) * 64));
+  const pool = Math.max(128, Math.min(IOS ? 1024 : 2048, Math.floor(lim * 0.5 / 64) * 64));
   return { pool, text: `Programs see 8 GB. Real RAM: ${pool} MB (half of this device's limit, ${lim} MB); the rest goes to a swap file in this browser.` };
 }
 const showMem = () => { $('mem-text').textContent = budget().text; };
@@ -94,7 +100,7 @@ const HW = Math.max(1, Math.min(8, navigator.hardwareConcurrency || 1));
 const CPU_PTS = [1, 2, 4, 6, 8].filter((n) => n <= HW);
 const MEM_PTS = [256, 384, 512, 768, 1024, 1536, 2048, 3072, 4096];
 const DISK_PTS = [2, 4, 8, 16, 32, 64]; // GiB, sparse: only written blocks take space
-const memMax = () => { const s = limits.get(); const lim = s.minLimit || (s.calib && !s.calib.running && s.calib.mb) || 0; return lim ? Math.max(384, Math.floor(lim * 0.75)) : 1024; };
+const memMax = () => { const s = limits.get(); const lim = s.minLimit || (s.calib && !s.calib.running && s.calib.mb) || 0; return Math.min(IOS ? 1024 : 4096, lim ? Math.max(384, Math.floor(lim * 0.75)) : 1024); };
 const gib = (n) => n + ' GB';
 const mib = (n) => (n >= 1024 ? (n / 1024) + ' GB' : n + ' MB');
 let dirty = false;
@@ -120,6 +126,7 @@ function showMachine() {
   slider('mem', MEM_PTS, UKP.mem || 384, mib, (n) => n <= mx, (n) => { UKP.mem = n; saveUKP(); });
   const grown = UKP.diskGrown || 0;
   slider('disk', DISK_PTS, Math.max(UKP.disk || 4, grown), gib, (n) => n >= grown || n === DISK_PTS.find((p) => p >= grown), (n) => { UKP.disk = Math.max(n, grown); saveUKP(); });
+  $('swap-on').checked = swapOn();
   $('net-on').checked = network !== 'off';
   $('net-hub').checked = UKP.hub !== false; $('net-pub').checked = UKP.pub !== false;
   for (const id of ['net-hub', 'net-pub']) $(id).disabled = network === 'off';
@@ -131,6 +138,7 @@ for (const r of document.querySelectorAll('input[name=sys]')) {
     stop(true).then(() => { const u = new URL(location.href); if (r.value === 'x86') u.searchParams.set('engine', 'x86'); else u.searchParams.set('engine', 'unkernel'); location.href = u.href; });
   };
 }
+$('swap-on').onchange = () => { UKP.swap = $('swap-on').checked; saveUKP(); }; // applies at the next start of Linux
 $('net-on').onchange = () => {
   network = $('net-on').checked ? 'wisp' : 'off'; pref.set('alpine-net', network);
   for (const id of ['net-hub', 'net-pub']) $(id).disabled = network === 'off';
@@ -156,7 +164,7 @@ function tune() {
   $('mem-text').textContent = budget().text + ' Tuned: ' + UKP.cpus + (UKP.cpus > 1 ? ' cores, ' : ' core, ') + mib(UKP.mem) + ' of memory, ' + gib(UKP.disk) + ' disk.';
   if (UK && typeof w !== 'undefined' && w) markDirty();
 }
-const ukStart = () => { if (UKP.disk) { UKP.diskGrown = Math.max(UKP.diskGrown || 0, UKP.disk); saveUKP(); } return { cpus: ISO ? (UKP.cpus || 1) : 1, mem: Math.min(UKP.mem || 384, memMax()), diskGiB: UKP.disk || 0, hub: UKP.hub !== false, pub: UKP.pub !== false }; };
+const ukStart = () => { if (UKP.disk) { UKP.diskGrown = Math.max(UKP.diskGrown || 0, UKP.disk); saveUKP(); } return { cpus: ISO ? (UKP.cpus || 1) : 1, mem: Math.min(UKP.mem || 384, memMax()), diskGiB: UKP.disk || 0, hub: UKP.hub !== false, pub: UKP.pub !== false, swap: swapOn() }; };
 
 const fmtMb = (b) => (b / 1048576).toFixed(b < 10485760 ? 1 : 0) + ' MB';
 async function showData() {
@@ -263,7 +271,7 @@ function ukEngine() {
     terminate() { dead = true; if (eng) eng.stop(); },
   };
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
-  import('./unkernel.js?v=33').then((mod) => {
+  import('./unkernel.js?v=34').then((mod) => {
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);
     if (dead) eng.stop();
