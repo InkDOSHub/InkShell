@@ -214,4 +214,5 @@ Formato: `AAAA-MM-DD | #PR | item | resultado curto | próximo passo`
 - 2026-11-29 | #188-#194 | Calibrate and tune; top bar monitors + boot lines; unkernel-style menu; cores modes; unkernel only (InkSoC by button) | merged without CI (owner), checked live on iPad | next: CI on main, Option A
 - 2026-11-30 | handover | session 013qXTaN stops at 94% weekly credit | see HANDOVER in 9. Estado atual | next: owner's other account from Tue 1/12
 - 2026-12-02 | MK1 | mawk ready at first prompt: inksoc-uk-setup runs `apk add mawk` (timeout 60, root) after binfmt; lazy background install stays as fallback | in PR (branch claude/mawk-mk1) | next: check awk -W version after boot on iPad
+- 2026-12-02 | T3 | tools/memtab.html test page (per-tab memory limit, second tab holds memory for first?) | in PR | next: owner opens inkdoshub.github.io/InkShell/tools/memtab.html on the iPad and reports the numbers
 Registros mais antigos: `docs/LOG-ARQUIVO.md`.

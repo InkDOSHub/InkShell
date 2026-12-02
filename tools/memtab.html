@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>memtab: Safari memory per tab test</title>
+<style>
+body{font:16px/1.4 -apple-system,system-ui,sans-serif;margin:0;padding:16px;max-width:640px;background:#fff;color:#111}
+@media(prefers-color-scheme:dark){body{background:#111;color:#eee}button{background:#333;color:#eee}}
+button{font-size:17px;padding:12px;margin:4px 4px 4px 0;border-radius:8px;border:1px solid #888}
+pre{white-space:pre-wrap;background:#8882;padding:8px;border-radius:6px}
+</style></head><body>
+<h2>memtab <span id="role"></span></h2>
+<ol>
+<li>Tab A: press "Allocate until crash". When Safari reloads the page, note "last reached".</li>
+<li>Reload, press "Open second tab", then allocate 800 MB in each tab.</li>
+<li>Switch between the tabs, then run the BroadcastChannel test (stay in tab A for 60 s, then run it again).</li>
+</ol>
+<p>Held by this tab: <b id="held">0</b> MB</p>
+<p>
+<button id="b1">Allocate +100 MB</button>
+<button id="b2">Allocate until crash</button>
+<button id="b3">Open second tab</button>
+<button id="b4">Free memory</button>
+<button id="b5">Test: B stores 64 MB</button>
+<button id="b6">Test: read back from B</button>
+</p>
+<pre id="log"></pre>
+<script>
+var q=new URLSearchParams(location.search),role=q.get('role')==='b'?'b':'a';
+document.getElementById('role').textContent='(tab '+role.toUpperCase()+')';
+var blocks=[],held=0,$=function(i){return document.getElementById(i)};
+var lines=[];function log(s){lines.push(s);if(lines.length>30)lines.shift();$('log').textContent=lines.join('\n')}
+function ls(k,v){try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch(e){return null}}
+function show(){$('held').textContent=held}
+function alloc(mb){var b=new Uint8Array(mb*1048576);for(var i=0;i<b.length;i+=4096)b[i]=(i>>12)|1;blocks.push(b);held+=mb;show();return b}
+function summary(){log('last reached: A='+(ls('memtab_last_a')||'-')+' MB, B='+(ls('memtab_last_b')||'-')+' MB (this tab '+held+' MB)')}
+function sum(b){var s=0;for(var i=0;i<b.length;i+=4096)s=(s+b[i]+i)>>>0;return s}
+summary();
+$('b1').onclick=function(){try{alloc(100);ls('memtab_last_'+role,held);summary()}catch(e){log('alloc failed: '+e)}};
+$('b2').onclick=function(){
+  (function step(){try{alloc(100);ls('memtab_last_'+role,held);}catch(e){log('alloc failed at '+held+' MB: '+e);return}
+    log('reached '+held+' MB');setTimeout(step,30)})()};
+$('b3').onclick=function(){var w=window.open(location.pathname+'?role=b','_blank');if(!w)log('popup blocked')};
+$('b4').onclick=function(){blocks=[];held=0;show();log('freed')};
+var bc=typeof BroadcastChannel!=='undefined'?new BroadcastChannel('memtab'):null;
+var store=null,t0=0,lastSeen=0,pendingSum=null;
+if(bc){
+  bc.onmessage=function(ev){var m=ev.data;
+    if(role==='b'&&m.t==='store'){store=alloc(64);for(var i=0;i<store.length;i++)store[i]=(i*7+1)&255;
+      var c=0;for(var j=0;j<store.length;j++)c=(c+store[j])>>>0;pendingSum=c;bc.postMessage({t:'stored',sum:c});log('stored 64 MB for A')}
+    else if(role==='b'&&m.t==='read'){var c2=0;if(store)for(var k=0;k<store.length;k++)c2=(c2+store[k])>>>0;bc.postMessage({t:'data',sum:c2,ok:!!store})}
+    else if(role==='a'&&m.t==='stored'){pendingSum=m.sum;log('B answered "stored" in '+Math.round(performance.now()-t0)+' ms, checksum '+m.sum)}
+    else if(role==='a'&&m.t==='data'){log('B answered read in '+Math.round(performance.now()-t0)+' ms; checksum '+m.sum+(m.ok&&m.sum===pendingSum?' MATCH (B alive, data intact)':' MISMATCH or data lost'))}};
+}
+var waitTimer=null;
+function ask(msg,label){if(role!=='a'){log('run this from tab A');return}
+  if(!bc){log('no BroadcastChannel');return}
+  t0=performance.now();bc.postMessage(msg);log('asked B: '+label+' (after '+Math.round((Date.now()-(+ls('memtab_ask')||Date.now()))/1000)+' s since first ask)');
+  clearTimeout(waitTimer);waitTimer=setTimeout(function(){log('no answer from B in 10 s (B discarded, frozen or closed)')},10000)}
+$('b5').onclick=function(){ls('memtab_ask',Date.now());ask({t:'store'},'store 64 MB')};
+$('b6').onclick=function(){ask({t:'read'},'read back')};
+if(bc)bc.addEventListener('message',function(){clearTimeout(waitTimer)});
+</script></body></html>
