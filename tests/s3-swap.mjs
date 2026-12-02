@@ -29,7 +29,7 @@ const srv = http.createServer((req, res) => {
 }).listen(8131);
 const BASE = 'http://localhost:8131/index.html';
 const WK = process.env.BROWSER !== 'chromium', TAG = WK ? 'CI-WebKit' : 'CI-Chromium';
-const say = (s) => console.log(s);
+const T0 = Date.now(), say = (s) => console.log(`[${Math.round((Date.now() - T0) / 1000)}s] ${s}`);
 const strip = (s) => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
 function pss() {
   let t = 0;
@@ -58,8 +58,11 @@ const ctx = await (WK ? pw.webkit : pw.chromium).launchPersistentContext(fs.mkdt
 const ver = ctx.browser() ? ctx.browser().version() : (WK ? 'webkit' : 'chromium');
 const p = ctx.pages()[0] || await ctx.newPage();
 p.on('pageerror', (e) => say('[page error] ' + e.message));
+p.on('crash', () => { err += 'page crashed; '; say('[page crash]'); });
+p.on('worker', (wk) => say('[worker] ' + wk.url().slice(0, 80)));
 p.on('console', (m) => { const t = m.text(); if (/\[host\]|inksoc-uk-setup|swap/i.test(t)) say('[console] ' + t.slice(0, 300)); });
-const text = () => p.evaluate(() => { const b = term.buffer.active; let s = ''; for (let i = 0; i < b.length; i++) s += b.getLine(i).translateToString(true) + '\n'; return s; }).then(strip);
+const lim = (pr, ms, what) => Promise.race([pr, new Promise((_, rej) => setTimeout(() => rej(new Error('page did not answer in ' + ms + ' ms: ' + what)), ms))]);
+const text = () => lim(p.evaluate(() => { const b = term.buffer.active; let s = ''; for (let i = 0; i < b.length; i++) s += b.getLine(i).translateToString(true) + '\n'; return s; }), 30000, 'read the terminal').then(strip);
 const until = async (re, ms) => { const t0 = Date.now(); for (;;) { const s = await text(); if (re.test(s)) return s; if (Date.now() - t0 > ms) { say('---- terminal ----\n' + s.slice(-1500)); return null; } await p.waitForTimeout(250); } };
 let seq = 0;
 const sh = async (cmd, ms = 60000) => {
@@ -70,6 +73,8 @@ const sh = async (cmd, ms = 60000) => {
 };
 const val = (s, k) => { const m = new RegExp(k + '=(\\d+)').exec(s); return m ? +m[1] : null; };
 const R = {}; let err = '';
+// a watchdog: the SUMMARY is written even when the browser hangs (the workflow's timeout would kill it silently)
+const dog = setTimeout(() => { err += 'watchdog: no end after 50 min; '; say('WATCHDOG'); finish(); }, 50 * 60000);
 const vm = async () => sh('echo PO=$(awk \'/^pswpout/ {print $2}\' /proc/vmstat) PI=$(awk \'/^pswpin/ {print $2}\' /proc/vmstat)');
 async function run(key, mb, cap) {
   const r = (R[key] = { mb });
@@ -101,14 +106,25 @@ async function run(key, mb, cap) {
   say(`[${TAG}] ${key}: ${JSON.stringify(r)}`);
   return r;
 }
-let boot = 0, idle = 0, st = '', zst = '', swaps = '', mm = '', info = '';
+let sizeGB = 8, notes = [], boot = 0, idle = 0, st = '', zst = '', swaps = '', mm = '', info = '';
 try {
-  const t0 = Date.now();
-  await p.goto(BASE + '?engine=unkernel&mem=512');
-  await p.evaluate(() => { if (!w) $('start').click(); });
-  if (!(await until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 240000))) throw new Error('no prompt');
-  boot = Date.now() - t0;
-  for (let i = 0; i < 40 && !/swap on|no swap/.test(st); i++) { st = await sh('cat /run/inksoc-swap /run/inksoc-zram 2>/dev/null; echo .'); if (!/swap on|no swap/.test(st)) await p.waitForTimeout(3000); }
+  // the default (8 GB = 8 disks, 1024 open OPFS files); when that does not boot with swap in 8 min: 4 GB (diagnostic)
+  for (const gb of [8, 4]) {
+    sizeGB = gb; st = '';
+    const t0 = Date.now();
+    say(`boot with ${gb} GB of swap`);
+    try {
+      await lim(p.goto(BASE + '?engine=unkernel&mem=512' + (gb !== 8 ? '&swapgb=' + gb : '')), 60000, 'load');
+      await lim(p.evaluate(() => { if (!w) $('start').click(); }), 30000, 'start');
+      if (!(await until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 240000))) throw new Error('no prompt');
+      boot = Date.now() - t0;
+      say(`prompt after ${boot} ms; ${await lim(p.evaluate(() => JSON.stringify((window.__uk || {}).swap || {})), 30000, 'info')}`);
+      for (let i = 0; i < 20 && !/swap on|no swap/.test(st); i++) { st = await sh('cat /run/inksoc-swap /run/inksoc-zram 2>/dev/null; echo .', 30000); if (!/swap on|no swap/.test(st)) await p.waitForTimeout(3000); }
+      say('swap status: ' + st.slice(-200));
+      if (/swap on/.test(st)) break;
+      notes.push(`${gb} GB: ${st.slice(-120) || 'no status'}`);
+    } catch (e) { notes.push(`${gb} GB: ${String(e && e.message || e).slice(0, 120)}`); say('boot try failed: ' + (e && e.message || e)); }
+  }
   zst = (/(?:no )?zram[^.]*?\)|no zram[^.]*/.exec(st) || ['-'])[0];
   st = (/swap on[^)]*\)|no swap[^.]*/.exec(st) || ['?'])[0];
   info = await p.evaluate(() => JSON.stringify((window.__uk || {}).swap || {}));
@@ -121,25 +137,28 @@ try {
   say(`[${TAG}] idle base PSS ${idle} MB`);
   await run('R', 200, 300000);
   // Z: the zram tier alone: the swap disk off for this run
-  const dev = (/(\/dev\/wd\w+)/.exec(st) || [])[1];
+  const dev = /swap on/.test(st);
   const av = await sh('echo MA=$(awk \'/^MemAvailable/ {print $2}\' /proc/meminfo) ZD=$(cat /sys/block/zram0/disksize 2>/dev/null || echo 0)');
   const zmb = Math.round((val(av, 'MA') || 0) / 1024 + (val(av, 'ZD') || 0) / 1048576 * 0.6);
   if (dev && /zram on/.test(zst)) {
-    await sh(`sudo -n swapoff ${dev}; echo off`, 120000);
+    await sh('for d in $(awk \'/^\\/dev\\/wd/ {print $1}\' /proc/swaps); do sudo -n swapoff $d; echo $d; done > /tmp/sw.lst; echo off', 300000);
     await run('Z', zmb, 600000);
-    await sh(`sudo -n swapon -p 10 ${dev}; echo on`, 120000);
+    await sh('for d in $(cat /tmp/sw.lst); do sudo -n swapon -p 10 $d; done; echo on', 120000);
   }
   await run('D', 3072, 1800000);
   mm = await sh('echo MM $(cat /sys/block/zram0/mm_stat 2>/dev/null); dmesg 2>/dev/null | grep -iE "oom|killed process" | tail -n 2');
 } catch (e) { err = String(e && e.message || e); say('ERROR ' + (e && e.stack || e)); }
+clearTimeout(dog);
 await ctx.close().catch(() => {});
+finish();
+function finish() {
 
 const D = R.D, Z = R.Z, RR = R.R;
 const slow = (x) => (x && RR && x.touch ? (RR.touch / x.touch).toFixed(1) + 'x' : '-');
 const f = (r) => r ? `rc ${r.rc} ${r.ok ? 'OK' : 'FAIL'}, ${r.mb} MB in ${r.pyS ?? (r.ms / 1000).toFixed(0)} s (${r.touch} MB/s touched), out ${r.outMB} / in ${r.inMB} MB, ${r.mbs} MB/s swapped, PSS ${r.pss0} -> peak ${r.peak} MB, +${r.perGB} MB/GB out` : 'not run';
 const sum = [
   `[${TAG}] ${D && D.ok ? 'OK' : 'FAIL'} S3 3 GB program on 512 MB guest RAM (${ver}); boot ${boot} ms`,
-  `[${TAG}] swap: ${st}; ${zst}; ${swaps.slice(0, 120)}; page ${info}`,
+  `[${TAG}] swap (${sizeGB} GB${notes.length ? '; ' + notes.join('; ') : ''}): ${st}; ${zst}; ${swaps.slice(0, 120)}; page ${info}`,
   `[${TAG}] idle base PSS ${idle} MB`,
   `[${TAG}] R RAM only: ${f(RR)}`,
   `[${TAG}] Z zram only: ${f(Z)}; slowdown vs RAM ${slow(Z)}`,
@@ -152,3 +171,4 @@ fs.writeFileSync('s3-summary.txt', sum + '\n');
 say('=== SUMMARY ===\n' + sum);
 srv.close();
 process.exit(D && D.ok ? 0 : 1);
+}
