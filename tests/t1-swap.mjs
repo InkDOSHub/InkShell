@@ -81,7 +81,12 @@ async function phase(key, query, mb, setup, cap) {
     const sw = await sh('echo ST=$(awk \'/^SwapTotal/ {print $2}\' /proc/meminfo) MT=$(awk \'/^MemTotal/ {print $2}\' /proc/meminfo)');
     r.swapMB = Math.round((val(sw, 'ST') || 0) / 1024); r.ramMB = Math.round((val(sw, 'MT') || 0) / 1024);
     await sh("printf '%s\\n' " + PY(mb).map((l) => "'" + l + "'").join(' ') + ' > /tmp/t.py; echo wrote', 30000);
-    await sh('apk add --native python3 2>&1 | tail -n 1', 600000);
+    // python3 (native aarch64); once more if the first try did not install it (relay hiccup)
+    for (let i = 0; i < 2; i++) {
+      r.apk = (await sh('apk add --native python3 2>&1 | tail -n 2; echo PY=$(command -v python3 >/dev/null && echo 1 || echo 0)', 600000)).slice(-160);
+      if (/PY=1/.test(r.apk)) break;
+    }
+    if (!/PY=1/.test(r.apk)) throw new Error(key + ': python3 not installed: ' + r.apk);
     const v0 = await sh('echo PO=$(awk \'/^pswpout/ {print $2}\' /proc/vmstat) PI=$(awk \'/^pswpin/ {print $2}\' /proc/vmstat)');
     await p.waitForTimeout(3000);
     r.pss0 = pss();
@@ -126,7 +131,7 @@ const sum = [
   `[${TAG}] ${B && B.ok ? 'OK' : 'FAIL'} T1 swap without per-request buffers (${ver})`,
   `[${TAG}] A current (file on /data): ${f(A)}`,
   `[${TAG}] B prototype (OPFS disk): ${f(B)}`,
-  `[${TAG}] B swap disk: ${B ? B.attach : '-'}; host stats ${B ? B.dev : '-'}`,
+  `[${TAG}] B swap disk: ${B ? B.attach : '-'}; host stats ${B ? B.dev : '-'}; apk: ${B ? String(B.apk).slice(-90) : '-'}`,
   `[${TAG}] B peak PSS < 1000 MB: ${B && B.peak < 1000 ? 'yes' : 'no'} (${B ? B.peak : '-'} MB)`,
   ...(err ? [`[${TAG}] ERROR: ${err.slice(0, 300)}`] : []),
 ].join('\n');
