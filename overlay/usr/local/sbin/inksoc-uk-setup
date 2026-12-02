@@ -12,13 +12,13 @@ if [ -n "$D" ]; then
   mkdir -p /etc/inksoc /etc/profile.d /usr/local/bin /usr/local/sbin /usr/local/libexec /usr/lib/inksoc
   cp -a "$D/etc/inksoc/." /etc/inksoc/
   cp "$D/etc/profile.d/inksoc.sh" /etc/profile.d/inksoc.sh
-  for f in apk pip pip3 openssl inkvideo bench inkmenu; do cp "$D/usr/local/bin/$f" /usr/local/bin/; done
+  for f in apk pip pip3 openssl inkvideo bench inkmenu memtest; do cp "$D/usr/local/bin/$f" /usr/local/bin/; done
   cp "$D/usr/local/libexec/clang-driver" "$D/usr/local/libexec/inksoc-tls" "$D/usr/local/libexec/inkvideo-webcodecs" /usr/local/libexec/
   cp "$D/usr/local/libexec/inksoc-net" /usr/local/libexec/; cp "$D/usr/local/sbin/inksoc-net" /usr/local/sbin/
   chmod 755 /usr/local/libexec/inksoc-net /usr/local/sbin/inksoc-net
   cp "$D/usr/local/sbin/inksoc-uk-setup" /usr/local/sbin/
   cp "$D/usr/lib/inksoc/inkwasi" /usr/lib/inksoc/inkwasi
-  chmod 755 /usr/local/bin/bench /usr/local/bin/inkmenu /usr/local/bin/apk /usr/local/bin/pip /usr/local/bin/pip3 /usr/local/bin/openssl /usr/local/bin/inkvideo /usr/local/libexec/inkvideo-webcodecs /usr/local/libexec/clang-driver /usr/local/libexec/inksoc-tls /usr/local/sbin/inksoc-uk-setup /usr/lib/inksoc/inkwasi
+  chmod 755 /usr/local/bin/bench /usr/local/bin/inkmenu /usr/local/bin/memtest /usr/local/bin/apk /usr/local/bin/pip /usr/local/bin/pip3 /usr/local/bin/openssl /usr/local/bin/inkvideo /usr/local/libexec/inkvideo-webcodecs /usr/local/libexec/clang-driver /usr/local/libexec/inksoc-tls /usr/local/sbin/inksoc-uk-setup /usr/lib/inksoc/inkwasi
 fi
 b=/proc/sys/fs/binfmt_misc
 [ -e $b/register ] || mount -t binfmt_misc binfmt_misc $b
@@ -102,6 +102,50 @@ fi
 # through the SDK disk channel, whose buffers WebKit keeps as PSS until a rare full GC (M16), so swap must stay a last resort.
 # Every failure is ignored (no /data disk, kernel without swap, no space). INKSOC_SWAP=0 = off (the page sets it for ?swap=0
 # and for a tab whose /data is only a copy in memory). /run/inksoc-swap says what happened.
+# item S3 (swap on the iPad: Linux may use far more memory than the RAM, slow but without the page being killed):
+# 1. zram (INKSOC_ZRAM=1, the default in WebKit = iOS/iPadOS/Safari): /dev/zram0, LZ4, size = half the guest RAM
+#    (uncompressed), priority 100: the first tier, in the guest RAM, no host channel at all.
+# 2. the swap disks (INKSOC_SWAPDEV=<512-byte sectors>, the page adds them in Worker mode): kwblk disks kept by the SDK
+#    in this browser's private file system (OPFS), N GiB + 1 MiB, its first GiB of extent files open from the start, written
+#    synchronously from the guest memory (no buffer per write, so no WebKit garbage); every wd* of that exact size, priority 10.
+# Linux swaps only under memory pressure (swappiness 10); overcommit 1 so a big mmap starts. Status: /run/inksoc-zram,
+# /run/inksoc-swap. A swap disk replaces the S2 swap file (removed from /data when it is not in use).
+if [ "${INKSOC_ZRAM:-0}" = 1 ] || [ -n "${INKSOC_SWAPDEV:-}" ]; then
+  echo 1 > /proc/sys/vm/overcommit_memory 2> /dev/null
+  echo 10 > /proc/sys/vm/swappiness 2> /dev/null
+fi
+if [ "${INKSOC_ZRAM:-0}" = 1 ]; then
+  z=/sys/block/zram0
+  [ -e $z ] || modprobe zram > /dev/null 2>&1
+  if [ -e $z ] && ! /bin/busybox grep -q '^/dev/zram0 ' /proc/swaps 2>/dev/null; then
+    kb=$(/bin/busybox awk '/^MemTotal:/ { print $2 }' /proc/meminfo)
+    echo lz4 > $z/comp_algorithm 2> /dev/null
+    if echo $(( kb / 2 ))K > $z/disksize 2> /run/inksoc-zram.err && mkswap /dev/zram0 > /dev/null 2>> /run/inksoc-zram.err && { swapon -p 100 /dev/zram0 2> /dev/null || swapon /dev/zram0 2>> /run/inksoc-zram.err; }; then
+      echo "zram on /dev/zram0 ($(( kb / 2048 )) MB, $(/bin/busybox sed 's/.*\[\(.*\)\].*/\1/' $z/comp_algorithm))" > /run/inksoc-zram
+    else echo "no zram: $(cat /run/inksoc-zram.err 2> /dev/null)" > /run/inksoc-zram; fi
+  elif [ ! -e $z ]; then echo "no zram: kernel without CONFIG_ZRAM" > /run/inksoc-zram; fi
+fi
+if [ -n "${INKSOC_SWAPDEV:-}" ]; then
+  INKSOC_SWAP=0
+  # more free memory kept aside: swap writes in flight need room (S3 round 1: OOM kill with 1.6 GB out)
+  echo 32768 > /proc/sys/vm/min_free_kbytes 2> /dev/null
+  echo 300 > /proc/sys/vm/watermark_scale_factor 2> /dev/null
+  echo 0 > /proc/sys/vm/page-cluster 2> /dev/null
+  n=0; mb=0; : > /run/inksoc-swap.err
+  for b in /sys/block/wd*; do
+    [ "$(cat $b/size 2> /dev/null)" = "$INKSOC_SWAPDEV" ] || continue
+    d=/dev/${b##*/}
+    /bin/busybox grep -q "^$d " /proc/swaps 2> /dev/null && { n=$((n + 1)); continue; }
+    if mkswap $d > /dev/null 2>> /run/inksoc-swap.err && { swapon -p 10 $d 2> /dev/null || swapon $d 2>> /run/inksoc-swap.err; }; then n=$((n + 1)); fi
+  done
+  # S3 retake: the size comes from the page (min(Settings, storage quota - usage - a /data reserve)); INKSOC_SWAPWHY says why
+  if [ $n -gt 0 ]; then echo "swap on $n disk(s) /dev/wd* (${INKSOC_SWAPMB:-?} MB, in this browser's private storage; size: ${INKSOC_SWAPWHY:-the setting})" > /run/inksoc-swap
+  else echo "no swap: no disk of $INKSOC_SWAPDEV sectors $(cat /run/inksoc-swap.err 2> /dev/null)" > /run/inksoc-swap; fi
+  /bin/busybox grep -q /data/.inksoc-swap /proc/swaps 2> /dev/null || rm -f /data/.inksoc-swap /data/.inksoc-swap.tmp 2> /dev/null
+fi
+if [ -z "${INKSOC_SWAPDEV:-}" ] && [ -n "${INKSOC_SWAPWHY:-}" ]; then
+  echo "no swap disk: $INKSOC_SWAPWHY (zram only)" > /run/inksoc-swap  # S3 retake: WebKit never falls back to the /data swap file
+fi
 if [ "${INKSOC_SWAP:-1}" != 0 ] && /bin/busybox grep -q ' /data ' /proc/mounts 2>/dev/null; then
   echo 1 > /proc/sys/vm/overcommit_memory 2> /dev/null
   echo 1 > /proc/sys/vm/swappiness 2> /dev/null
@@ -116,7 +160,7 @@ if [ "${INKSOC_SWAP:-1}" != 0 ] && /bin/busybox grep -q ' /data ' /proc/mounts 2
     }
     if [ ! -s $f ]; then
       set -- $(/bin/busybox df -m /data | /bin/busybox tail -n 1)
-      mb=$(( ${4:-0} / 4 )); [ $mb -gt 4096 ] && mb=4096
+      mb=$(( ${4:-0} / 4 )); mx=${INKSOC_SWAPMB:-4096}; [ $mb -gt $mx ] && mb=$mx  # S3: the size from Settings caps it
       [ $mb -ge 256 ] || { echo "no swap: /data has ${4:-0} MB free" > /run/inksoc-swap; exit 0; }
       mk $mb || { echo "no swap: could not make $f" > /run/inksoc-swap; exit 0; }
     fi

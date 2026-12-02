@@ -1,0 +1,29 @@
+name: S3 big swap on WebKit
+# Item S3: the page's default swap in WebKit (zram + an OPFS swap disk capped by the storage quota, kernel in a Web Worker), guest RAM 384 MB:
+# a program sized to the quota must finish (rc 0, peak PSS < 1000 MB), memtest 512M OK; reports idle base and peak PSS, time, MB/s, zram mm_stat, PSS per GB
+# swapped, slowdown vs RAM. tests/s3-swap.mjs, [CI-WebKit] only.
+on:
+  pull_request:
+    paths: ['tests/s3-swap.mjs', '.github/workflows/s3-swap.yml', 'unkernel.js', 'overlay.tar', 'vendor/unkernel/unkernel.wasm']
+  workflow_dispatch:
+jobs:
+  s3:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: syntax
+        run: node --check tests/s3-swap.mjs && node --check unkernel.js && node --check app.js
+      - name: Playwright 1.65.1 (WebKit)
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
+      - name: S3 swap [CI-WebKit]
+        timeout-minutes: 58
+        env: { BROWSER: webkit }
+        run: timeout 3400 node tests/s3-swap.mjs
+      - name: Summary
+        if: always()
+        run: |
+          { echo '=== SUMMARY ==='; cat s3-summary.txt 2>/dev/null || echo 'FAIL no summary (the test did not finish)'; } | tee -a "$GITHUB_STEP_SUMMARY"
