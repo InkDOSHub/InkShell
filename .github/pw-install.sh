@@ -12,6 +12,8 @@ if timeout 400 docker pull -q "$img" >/dev/null && c=$(docker create "$img") &&
    mkdir -p "$HOME/.cache/ms-playwright" && d=$(mktemp -d) &&
    docker cp "$c:/ms-playwright/." "$HOME/.cache/ms-playwright/" &&
    docker cp "$c:/usr/lib/x86_64-linux-gnu/." "$d/" && sudo cp -an "$d/." /usr/lib/x86_64-linux-gnu/ && sudo ldconfig && rm -rf "$d" &&
+   for x in /usr/share /usr/libexec /etc/fonts /etc/alternatives; do d=$(mktemp -d) && docker cp "$c:$x/." "$d/" 2>/dev/null && sudo cp -an "$d/." "$x/"; rm -rf "$d"; done &&
+   sudo fc-cache -f >/dev/null 2>&1; true &&
    docker rm "$c" >/dev/null; then
   :
 else
