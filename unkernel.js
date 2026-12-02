@@ -84,7 +84,7 @@ export function boot({ emit }) {
     if (p.stage === 'compiled') dim('[ OK ] Compiled the kernel' + (p.ms ? ' (' + Math.round(p.ms) + ' ms)' : ''));
     else if (STEP[p.stage]) dim((p.stage === 'worker' ? '[ OK ] ' : '[ .. ] ') + STEP[p.stage] + ' (' + ms + ' ms)');
   }
-  let swap = false, vm = null, lock = null, dead = false, started = false, size = null, wasi = null, home = '/root';
+  let swap = false, zram = false, vm = null, lock = null, dead = false, started = false, size = null, wasi = null, home = '/root';
   const t0 = performance.now();
   const info = (window.__uk = { t0, stages: [], wasi: 'starting' });
   const later = []; // messages that need the kernel (store, files, mounts) before it is up
@@ -112,7 +112,7 @@ export function boot({ emit }) {
     const sid = (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2)).replace(/-/g, '');
     const sw = await swReady();
     if (!vm) return;
-    const res = await root('SW=' + (!swap || !lock || lock.mode !== 'persistent' ? 0 : 1) + '; D=/run/inksoc-overlay; rm -rf $D && mkdir -p $D && tar -xf - -C $D && INKSOC_SWAP=$SW sh $D/usr/local/sbin/inksoc-uk-setup $D && rm -rf $D', [], { input: tar });
+    const res = await root('ZR=' + (zram ? 1 : 0) + '; SW=' + (!swap || !lock || lock.mode !== 'persistent' ? 0 : 1) + '; D=/run/inksoc-overlay; rm -rf $D && mkdir -p $D && tar -xf - -C $D && INKSOC_ZRAM=$ZR INKSOC_SWAP=$SW sh $D/usr/local/sbin/inksoc-uk-setup $D && rm -rf $D', [], { input: tar });
     if (res.exitCode !== 0) throw new Error('inksoc-uk-setup: ' + (res.stderr || res.stdout).trim().split('\n').pop());
     if (!vm) return;
     // item M11d: the mirror list (a few hundred bytes) into the guest, so apk installs stubs for these files
@@ -294,10 +294,14 @@ export function boot({ emit }) {
     const uk = m.uk || {};
     // swap file (item S2): Settings (app.js swapOn(): off by default in WebKit); ?swap=0 / ?swap=1 wins
     swap = q.get('swap') ? q.get('swap') !== '0' : !!uk.swap;
+    // zram (item S3a): compressed swap in the guest RAM, the default in WebKit (app.js zramOn()); ?zram=0/1 wins
+    zram = q.get('zram') ? q.get('zram') !== '0' : !!uk.zram;
     // iOS/iPadOS WebKit: never above 1024 MB of real RAM (the tab is killed far above it); the rest of a big program goes to the
     // guest swap file on /data (item S2: kernel with CONFIG_SWAP, inksoc-uk-setup)
+    // item S3a: in WebKit (iPad crashes the page near 1 GB) guest RAM at most 512 MB; zram gives programs more room
     const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-    const mem = Math.max(128, Math.min(IOS ? 1024 : 4096, parseInt(q.get('mem'), 10) || uk.mem || 384));
+    const WEBKIT = IOS || (/AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|Edg|Firefox|OPR/.test(navigator.userAgent));
+    const mem = Math.max(128, Math.min(WEBKIT ? 512 : 4096, parseInt(q.get('mem'), 10) || uk.mem || 384));
     const cpus = Math.max(1, Math.min(8, uk.cpus || 1));
     // test (owner 29/11): ?smp=1 runs the kernel in Web Workers, as unkernel.dev does for more than 1 CPU (needs a
     // cross-origin isolated page, as the Hub). Without it the kernel runs in the page and gets 1 CPU (iPad: nproc 1).
