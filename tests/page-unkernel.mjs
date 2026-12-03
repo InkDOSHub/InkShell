@@ -210,6 +210,10 @@ try {
   const c2b = await nv();
   await p.evaluate(() => $('nudge-later').click());
   const c2c = await nv();
+  // item B1: really hidden (computed display), snooze key stored, label names the relay in use
+  const b1 = await p.evaluate(() => [getComputedStyle($('nudge')).display, +localStorage.getItem('ink.exportSnooze') > Date.now() + 2 * 86400000, $('net-label').textContent]);
+  check(b1[0] === 'none' && b1[1], 'B1: Later really hides the banner (display none) and stores the 3-day snooze', JSON.stringify(b1.slice(0, 2)));
+  check(/own relay|public relay|custom relay/.test(b1[2]) && !/public wisp relay/.test(b1[2]), 'B1: network label names the relay in use', b1[2]);
   await p.evaluate(() => { localStorage.removeItem('ink.lastExport'); localStorage.removeItem('ink.exportSnooze'); __nudge.check(); });
   const c2d = await nv();
   check(!c2a && c2b && !c2c && c2d, 'export reminder: hidden after a recent export; shown when old/never with a file; Later hides it', JSON.stringify([c2a, c2b, c2c, c2d]));

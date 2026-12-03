@@ -312,7 +312,7 @@ function ukEngine() {
     terminate() { dead = true; if (eng) eng.stop(); },
   };
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
-  import('./unkernel.js?v=46').then((mod) => {
+  import('./unkernel.js?v=47').then((mod) => {
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);
     if (dead) eng.stop();
@@ -621,8 +621,9 @@ $('imp').onclick = () => {
    a small banner; it never blocks the terminal. Not shown inside InkOS (?inkos=1). All text via textContent. */
 const NUDGE_EXP = 'ink.lastExport', NUDGE_SNZ = 'ink.exportSnooze', NUDGE_MS = 3 * 86400000;
 let nudgeProbe = false, nudgeFiles = false;
-const lsGet = (k) => { try { return +localStorage.getItem(k) || 0; } catch (e) { return 0; } };
-const lsSet = (k, v) => { try { localStorage.setItem(k, String(v)); } catch (e) {} };
+const lsMem = {}; // item B1: in-memory copy, so Later still hides for the session when localStorage throws
+const lsGet = (k) => { try { const v = +localStorage.getItem(k) || 0; return Math.max(v, lsMem[k] || 0); } catch (e) { return lsMem[k] || 0; } };
+const lsSet = (k, v) => { lsMem[k] = +v; try { localStorage.setItem(k, String(v)); } catch (e) {} };
 function nudgeStandalone() {
   try { return navigator.standalone === true || matchMedia('(display-mode: standalone)').matches; } catch (e) { return false; }
 }
@@ -631,7 +632,8 @@ function nudgeCheck() {
   const now = Date.now();
   const show = !nudgeStandalone() && !new URLSearchParams(location.search).has('inkos') && nudgeFiles &&
     now - lsGet(NUDGE_EXP) > NUDGE_MS && now > lsGet(NUDGE_SNZ);
-  el.hidden = !show;
+  // item B1: the inline display:flex beat the hidden attribute (Later did nothing), so set display too
+  el.hidden = !show; el.style.display = show ? 'flex' : 'none';
 }
 function nudgeProbed(m) {
   nudgeProbe = false;
@@ -641,7 +643,7 @@ function nudgeProbed(m) {
 function nudgeMarkExport() { lsSet(NUDGE_EXP, Date.now()); nudgeCheck(); }
 (() => {
   const el = document.createElement('div'); el.id = 'nudge'; el.hidden = true; el.setAttribute('role', 'status');
-  el.style.cssText = 'position:fixed;left:8px;right:8px;bottom:8px;z-index:50;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 12px;border-radius:10px;background:#2b2b31;color:#f2f2f4;font-size:13px;box-shadow:0 2px 12px #0006';
+  el.style.cssText = 'display:none;position:fixed;left:8px;right:8px;bottom:8px;z-index:50;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 12px;border-radius:10px;background:#2b2b31;color:#f2f2f4;font-size:13px;box-shadow:0 2px 12px #0006';
   const t = document.createElement('span'); t.style.flex = '1 1 240px';
   t.textContent = "Safari may erase this site's data after about 7 days without use. Export your files (menu > Export) or add InkShell to the Home Screen.";
   const mk = (id, label, fn) => { const b = document.createElement('button'); b.type = 'button'; b.id = id; b.textContent = label; b.style.cssText = 'font:inherit;padding:4px 12px;border-radius:8px;border:1px solid #888;background:transparent;color:inherit'; b.onclick = fn; return b; };
