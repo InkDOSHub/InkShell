@@ -192,7 +192,7 @@ try {
 } catch (e) { say('public listing failed: ' + e.message); }
 if (!iso) { say('=== SUMMARY ===\nFAIL: no public ISO listing'); process.exit(1); }
 const HOST = 'dl-cdn.alpinelinux.org', PATHN = `/alpine/latest-stable/releases/x86_64/${iso}`, URL_ = `http://${HOST}${PATHN}`;
-const REQ = `GET ${PATHN} HTTP/1.1\r\nHost: ${HOST}\r\nConnection: close\r\n\r\n`;
+const REQ = `GET ${PATHN} HTTP/1.1\r\nHost: ${HOST}\r\nRange: bytes=0-33554431\r\nConnection: close\r\n\r\n`;
 const pct = (a, q) => { if (!a.length) return null; const b = [...a].sort((x, y) => x - y); return +b[Math.min(b.length - 1, Math.floor(q * b.length))].toFixed(1); };
 const R = { rows: [], notes: [] };
 const row = (stage, mbs, extra) => { R.rows.push({ stage, mbs, ...extra }); say(`[${TAG}] ${stage}: ${mbs} MB/s ${JSON.stringify(extra)}`); };
@@ -205,18 +205,19 @@ try {
   await t.p.waitForTimeout(6000);
   R.inPage = !!(await N1(t.p));
   const raw = async (label) => { const r = await t.p.evaluate(RAW, [PUBLIC_WISP, HOST, 80, REQ, 32]); row(label, r.ms ? +((r.bytes / 1048576) / (r.ms / 1000)).toFixed(2) : 0, { ms: Math.round(r.ms || 0), msgs: r.msgs, err: r.err }); return r; };
-  await raw('R1 page JS WebSocket, public relay, no Range, stop at 32 MB (control, before)');
+  await raw('R1 page JS WebSocket, public relay, Range 32 MB (control, before)');
   const who = await sh(t, 'id -un; echo HOME=$HOME; df -h $HOME /tmp 2>&1 | tail -2', 30000);
   say('guest user: ' + (who.out || '?').replace(/\n/g, ' | '));
   R.notes.push('guest: ' + (who.out || '?').replace(/\s+/g, ' ').slice(0, 120));
   // (b) guest wget, no pipe, Range 32 MB, to /dev/null, with arrival/ACK logs
   await t.p.evaluate(() => { const N = window.__n1; N.wsLog = []; N.txLog = []; N.log = 1; });
   const n0 = await N1(t.p), t0 = Date.now();
-  const g = await sh(t, `wget -q -O /dev/null --header 'Range: bytes=0-33554431' ${URL_}; echo wgetrc=$?`, 900000);
+  const g = await sh(t, `timeout 30 wget -q -O /dev/null ${URL_}; echo wgetrc=$?`, 900000);
   const ms = Date.now() - t0, n1 = await N1(t.p);
   const log = await t.p.evaluate(() => { const N = window.__n1; N.log = 0; return { ws: N.wsLog, tx: N.txLog }; });
   const d = (k) => (n1 && n0 ? Math.round(n1[k] - n0[k]) : null);
-  row('G1 guest wget -O /dev/null (Range 32 MB, no pipe), public relay', +(32 / (ms / 1000)).toFixed(2), { ms, rc: g.out && g.out.trim().slice(-14), wsMsgs: d('wsMsgs'), wsMs: d('wsMs'), copyMs: d('copyMs'), txMs: d('txMs'), frames: d('rxFrames') });
+  const mbIn = (d('wsBytes') || 0) / 1048576;
+  row('G1 guest wget -O /dev/null (no pipe, no Range, 30 s cap), public relay', +(mbIn / (ms / 1000)).toFixed(2), { ms, mbIn: +mbIn.toFixed(1), rc: g.out && g.out.trim().slice(-10), wsMsgs: d('wsMsgs'), wsMs: d('wsMs'), copyMs: d('copyMs'), txMs: d('txMs'), frames: d('rxFrames') });
   // (a) gaps
   const ws = log.ws, tx = log.tx, gaps = [];
   for (let i = 1; i < ws.length; i++) gaps.push(ws[i][0] - ws[i - 1][0]);
@@ -239,10 +240,11 @@ try {
   R.gaps = st; say('GAPS ' + JSON.stringify(st));
   await raw('R2 page JS WebSocket, public relay again (control, after)');
   // (c) disk: wget local relay is gone here (public only); use the public relay file to $HOME and dd to $HOME, sync timed separately
-  const w = await sh(t, `cd $HOME && wget -q -O n1b.bin --header 'Range: bytes=0-33554431' ${URL_}; echo wgetrc=$?; ls -l n1b.bin 2>&1 | head -1`, 900000);
-  row('D1 guest wget -> $HOME file (public relay, no sync)', +(32 / (w.ms / 1000)).toFixed(2), { ms: w.ms, out: w.out && w.out.trim().replace(/\s+/g, ' ').slice(-60) });
+  const w = await sh(t, `cd $HOME && timeout 20 wget -q -O n1b.bin ${URL_}; echo wgetrc=$?; ls -l n1b.bin 2>&1 | head -1`, 900000);
+  const sz = +((/\s(\d{6,})\s/.exec(w.out || '') || [0, 0])[1]) / 1048576;
+  row('D1 guest wget -> $HOME file (public relay, 20 s cap, no sync)', +(sz / (w.ms / 1000)).toFixed(2), { ms: w.ms, mb: +sz.toFixed(1), out: w.out && w.out.trim().replace(/\s+/g, ' ').slice(-60) });
   const sy = await sh(t, 'sync; echo synced', 600000);
-  row('D2 sync after D1 (flush to disk)', +(32 / (sy.ms / 1000)).toFixed(2), { ms: sy.ms });
+  row('D2 sync after D1 (flush to disk)', +(sz / (sy.ms / 1000)).toFixed(2), { ms: sy.ms });
   await sh(t, 'cd $HOME && rm -f n1b.bin; sync', 120000);
   const dd = await sh(t, 'cd $HOME && dd if=/dev/zero of=n1bd.bin bs=1M count=32 2>&1 | tail -1; sync; echo done', 600000);
   row('D3 guest dd 32 MB -> $HOME + sync (disk alone, no network)', +(32 / (dd.ms / 1000)).toFixed(2), { ms: dd.ms, out: dd.out && dd.out.trim().replace(/\s+/g, ' ').slice(-70) });
@@ -258,8 +260,8 @@ for (const x of R.rows) md.push(`| ${x.stage} | **${x.mbs}** | ${JSON.stringify(
 md.push('', 'gaps: ' + JSON.stringify(R.gaps), '', R.notes.join(' | '), `core.mjs served patched ${patched} time(s) (instrumentation only).`);
 const g = R.gaps || {}, byS = (p) => R.rows.find((x) => x.stage.startsWith(p)) || {};
 const sum = ['=== SUMMARY ===',
-  `R1 page WS public ${byS('R1').mbs} MB/s, R2 after ${byS('R2').mbs} MB/s [${TAG}]`,
-  `G1 guest wget no pipe public ${byS('G1').mbs} MB/s, ${byS('G1').ms} ms, rc ${byS('G1').rc}, ws ${byS('G1').wsMs} copy ${byS('G1').copyMs} ack ${byS('G1').txMs} ms`,
+  `R1 page WS public ${byS('R1').mbs} MB/s (${byS('R1').err || 'ok'}), R2 after ${byS('R2').mbs} MB/s (${byS('R2').err || 'ok'}) [${TAG}]`,
+  `G1 guest wget no pipe public ${byS('G1').mbs} MB/s, ${byS('G1').mbIn} MB in ${byS('G1').ms} ms, rc ${byS('G1').rc}, ws ${byS('G1').wsMs} copy ${byS('G1').copyMs} ack ${byS('G1').txMs} ms`,
   `ws msgs ${g.msgs}, gap median ${g.gapMedianMs} p90 ${g.gapP90Ms} max ${g.gapMaxMs} ms; gaps>20ms: ${g.bigGaps} (median ${g.bigGapMedianMs} ms, ${g.bigGapShareOfTime} of time)`,
   `guest pkts ${g.guestPkts}, rcv window min ${g.winMin} median ${g.winMedian}, zero-window ${g.zeroWinPkts}`,
   `per big gap: guest pkts median ${g.acksPerBigGapMedian}, next msg after last guest pkt median ${g.msgAfterLastAckMsMedian} ms`,
