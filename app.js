@@ -801,7 +801,8 @@ async function saveChanges() {
     box.style.cssText = 'position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:16px';
     document.body.appendChild(box);
   }
-  box.hidden = false; box.textContent = '';
+  box.style.display = 'flex'; box.textContent = ''; // inline display:flex beats the hidden attribute, so show/hide by style
+  box.onclick = (ev) => { if (ev.target === box) { box.style.display = 'none'; term.focus(); } };
   const card = document.createElement('div');
   card.style.cssText = 'background:#1c1c1e;color:#eee;max-width:560px;width:100%;max-height:80vh;overflow:auto;border-radius:12px;padding:16px;font:14px system-ui,sans-serif';
   const h = document.createElement('div'); h.style.cssText = 'font-weight:600;margin-bottom:8px'; h.textContent = 'Changes in mounted folders';
@@ -828,7 +829,7 @@ async function saveChanges() {
     mk(navigator.canShare ? 'Share / Save to Files' : 'Download', () => out('share'));
     if (files.length > 1 || navigator.canShare) mk('Download as .tar', () => out('tar'));
   }
-  mk('Close', () => { box.hidden = true; term.focus(); });
+  mk('Close', () => { box.style.display = 'none'; term.focus(); });
   card.append(h, pre, row, msg); box.appendChild(card);
 }
 $('msave').onclick = () => { $('st') && ($('st').hidden = true); saveChanges(); };
