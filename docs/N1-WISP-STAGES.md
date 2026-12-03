@@ -79,3 +79,30 @@ Reading:
   with a working control (and a second relay) would make it firm.
 - Suggested N2: relay speed probe at boot (1 MB over each relay, pick the fastest) plus parallel Range streams for big catalog files in `apk`
   (curl/`wget` 4 streams); 2 pts, est. up to 4x if the cap is per stream [ESTIMADO].
+
+## N1 correction and N2 (relay choice)
+
+**Correction to N1:** the page-JS "control" stages (199-237 MB/s) opened the Wisp stream with type byte 0 (invalid; TCP is 1), so the relay closed it at
+once and the MB/s was bogus. Redone with type 1 (node 22 WebSocket on a dev machine, same code as the page): the public relay
+`wisp.mercurywork.shop` gives **0.46 MB/s per WebSocket**, the same for 1 stream or 4 streams on that socket (aggregate 0.45), and 4 separate
+WebSockets scale linearly (0.93 / 1.86 MB/s for 2 / 4). So the cap is per WebSocket connection at the relay, not the page, SDK or guest.
+`wss://anura.pro/` gave 1.5 MB/s for one stream and did not cap 4 streams (4 MB/s aggregate) from the same machine; `wisp.run`, `wisp.rhw.one`
+and the Hub relay did not answer.
+
+N2 built `wisp-probe.js` (probe each relay with ~1 MB of plain HTTP, 2.5 s box, 1 h localStorage cache, fallback = current relay unless a
+candidate is 1.5x faster; `unkernel.js` awaits it where the network spec is built, `?wisp=` still wins). Gain test `tests/n2-gain.mjs`
+(`n2-wisp-fast.yml`, [CI-WebKit 27.2], 1 rep, guest `wget -O /dev/null` of an Alpine ISO, 30 s cap):
+
+| run | MB/s | relay |
+|---|---|---|
+| BEFORE (`?wisp=` old relay, no probe) | 0.57 (17.3 MB) | mercurywork |
+| AFTER (default, probe) | 0.59 (17.7 MB) | mercurywork kept: probe on the runner read anura 0.93 vs mercurywork 0.85 MB/s, under the 1.5x rule |
+
+**No gain on the CI runner, so no merge.** The relay speeds are network-dependent: from the dev machine anura was 3x faster, from the GitHub
+runner they are alike (and the 1 MB probe itself is TCP-ramp limited). The page-JS control in the WebKit page returned 0 bytes in all 6 runs (timeout;
+cause not found, 4 of 4 CI rounds used), so it is not a CI datum. Parallel Range was not built: catalog/apk downloads run in the guest (CORS blocks a
+page fetch, M11b), and a single guest wget is one TCP stream on one WebSocket. The real general lever is the per-WebSocket cap: a vendor patch giving each
+guest TCP connection (or each pair of connections) its own WebSocket would multiply the rate for npm/apk with several connections, not for a single big wget.
+`downloads.claude.ai` serves Range (206, GCS, `accept-ranges: bytes`; `claude.zst` 140 MB, the 385 MB is after unzstd). The `claude` wrapper lives in the
+guest image (`/usr/lib/kw/bin/claude`, inside `vendor/unkernel/alpine.erofs`), not in this repo: the reuse-the-installed-binary change (b) needs the wrapper
+source (or an overlay shadow in `/usr/local/bin` placed before it in PATH) and was not done.
