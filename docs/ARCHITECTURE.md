@@ -1,0 +1,377 @@
+# InkShell: how it works (full technical document)
+
+Item DOC3, 2026-12-03. This document explains the whole machine: what runs where, why it is built this way, what was measured and what was not.
+
+**Rule of this document:** every number comes from `ROADMAP.md`, `docs/*.md` or a merged PR, with its tag. If something was never measured, the text says **not measured**.
+
+Tags: **[CI-WebKit]** = Playwright WebKit on a Linux GitHub runner (WebKit 27.2 unless another version is written); **[CI-Chromium]** = Playwright Chromium on a runner (140 unless written); **[CI-Node]** = Node 24 on a runner; **[CI-Safari-macOS]** = real Safari 27.2 on a macOS runner; **[dev machine]** = a developer computer. **None of these is a real iPad.** A real iPad was measured only by the owner by hand, and those results are not in the repository as numbers.
+
+Contents: 1 Goal · 2 The machine · 3 JIT · 4 Speed · 5 Memory · 6 Storage · 7 Network · 8 Testing and licenses.
+
+---
+
+## 1. Goal and why this platform is unusual
+
+**Goal:** a real Linux terminal (Alpine Linux) inside the web page, first for Safari on iPad (and the XeOS host app), then iPhone Safari and PC. After the first load it works offline, except for things that need the internet. It is one app of [InkDOS Hub](https://hub.inkdos.workers.dev/).
+
+Why not a normal app? On iPhone and iPad the rules of the platform shape every decision:
+
+| Rule of the platform | Consequence for InkShell |
+|---|---|
+| Every browser on iOS and iPadOS uses WebKit (Safari's engine). | There is one engine to target. Chrome-only features do not exist there. Example measured in the CI: WebKit has no `showDirectoryPicker` (M8, B1). |
+| No native app for us, no sideloading: the user opens a web page. | Everything must be a web page: HTML, JavaScript, WebAssembly. Nothing to install. |
+| Just-in-time (JIT) compilation of machine code is allowed only inside WebKit (and Safari); an app or a page cannot generate its own machine code. | An emulator cannot make its own native code. The only JIT it can use is WebKit's WebAssembly compiler. See section 3. |
+| Memory limits: the system ends a tab that uses too much. | The design budget is about 1 GB for the whole tab (section 5). The owner's goal is a page peak under 1000 MB. |
+| Site data can be erased by the browser after a period without use (about 7 days in Safari). | Export/Import, "open it from the home screen", and a clear warning in the README. |
+| Only WebKit APIs: no raw TCP sockets, no way to write back to a user-chosen folder. | A relay for the network (section 7) and an overlay plus "Save changes" for device folders (section 6). |
+
+Offline matters because the target use is a tablet used away from a desk: after the first load the page, the kernel, the Alpine image and installed programs come from the browser's storage (service worker `sw.js`, IndexedDB, OPFS).
+
+---
+
+## 2. The machine in WebAssembly mode
+
+### 2.1 Layers
+
+```mermaid
+flowchart TB
+  subgraph Page["Page: index.html, app.js"]
+    UI["xterm.js terminal plus menus: Files, Store, Mount, Settings, Monitor, About"]
+    UKJS["unkernel.js: boot, relay choice, swap plan, storage"]
+    MNT["mnt-fs.js: 9p file system for the mount folder"]
+    MON["monitor.js: resource panel"]
+  end
+  subgraph SW["Service worker sw.js"]
+    SWB["offline cache and bridge channel for pages without cross-origin isolation"]
+  end
+  subgraph Kernel["Kernel: unkernel SDK, web.mjs"]
+    LK["Linux kernel compiled to WebAssembly, aarch64, memory64, JSPI"]
+    HJIT["host JIT: guest code to WebAssembly modules"]
+    CH["host channels: vsock, NIC, 9p, block disk"]
+  end
+  subgraph Guest["Guest: Alpine Linux 3.24 aarch64"]
+    SH["busybox, apk, native Alpine programs"]
+    STUB["inkwasi stub: binfmt_misc handler for .wasm files"]
+    OV["overlay commands: dl, memtest, inkmenu, inkvideo, apk wrapper"]
+  end
+  subgraph Bridge["WASI bridge"]
+    IW["inkwasi.js: compile once, one Worker per program"]
+    WW["wasi-worker.js and wasi.js: WASI calls"]
+  end
+  CAT["WASM catalog: python3, git, clang, vim, jq ... separate .wasm files"]
+  MIRROR["same-origin Pages mirror of big catalog files"]
+  RELAY["Wisp relay on the internet"]
+  STORE["Browser storage: IndexedDB for /data, OPFS for swap disk"]
+  UI --> UKJS --> LK
+  LK --> HJIT
+  LK --> CH
+  CH --> MNT
+  CH --> RELAY
+  CH --> STORE
+  SH --> STUB --> IW --> WW
+  IW --> CAT
+  IW --> MIRROR
+  SW --> IW
+```
+
+### 2.2 Element by element
+
+**Page (`index.html`, `app.js`).** A normal web page. The terminal is xterm.js 5.3.0 (MIT, `vendor/xterm.js`). `app.js` builds the three-line menu: Files (upload, download, view, edit), Export/Import, Mount, WASM programs (the "Store"), Settings (memory, swap, cores, network), Monitor, About. It also holds the engine choice: `UK_DEFAULT = true`, so the unkernel is the default in every browser that has JSPI and memory64 (owner decision 29/11, WebKit since #179). If the browser lacks them or boot fails, the page falls back to the reserve engine (section 2.8).
+
+**Engine: unkernel.** [pithings/unkernel](https://github.com/pithings/unkernel) is a real Linux kernel compiled to WebAssembly (aarch64, with a guest of Alpine Linux 3.24 aarch64, `vendor/unkernel/alpine.erofs`). The vendored version is `0.3.0-261130-3ef745b` (file `vendor/unkernel/VERSION`, and the unkernel row of `THIRD_PARTY_LICENSES.md`). The SDK is MIT; `unkernel.wasm` (the kernel) is GPL-2.0. Since item S2 the kernel is rebuilt in GitHub Actions (`uk-kernel.yml`) with swap and later zram support; see `vendor/unkernel/KERNEL` and `kernel-config.diff`. It needs WebAssembly JSPI and memory64. Measured support [CI-WebKit 27.2]: JSPI yes, memory64 yes, `SharedArrayBuffer` only with COOP+COEP, OPFS quota 1000 MB, no `showDirectoryPicker`, no `performance.memory` (M8). Safari and iPadOS 27 have JSPI (owner confirmed on iPadOS 27, M0).
+
+**Kernel in a Worker versus in the page.** Settings has a "cores" setting: 1 means the kernel runs on the page thread, 2 or more means kernel work runs in Web Workers (README). In WebKit the default is the kernel in a Web Worker with the swap disk (item S3): this keeps the swap disk's synchronous OPFS writes off the page's event loop. Consequence found by F1: the Wisp WebSocket, the TCP stack and the NIC queue live in the SDK's inline kernel Worker, not in the page; this is why a hook on the page's `window.WebSocket` never fired (F2).
+
+**WASI bridge and the WASM catalog.** Many programs come as separate WebAssembly files (python3, git, clang, vim, jq, sqlite, ripgrep, OpenSSL, ffmpeg and more; the full list is in `overlay/etc/inksoc/wasm-catalog`). `apk add NAME` installs the WASM build; `apk add --native NAME` installs the Alpine aarch64 package instead. Catalog lines hold name, url, sha256, size, license, files, description. The bridge keeps InkShell's own `wasi.js` (the unkernel's own WASI host refused imports outside WASI, which vim and nano need, and owns the fd table; M3) and replaces only the layer below it:
+
+| Piece | What it does |
+|---|---|
+| `inkwasi` in the guest (own C code, MIT, 7 KB aarch64, no libc) | registered by `binfmt_misc`; when the shell runs a `.wasm` file it makes the Linux calls the bridge asks for (x86-64 call numbers translated to aarch64; a fork becomes a new vsock connection) |
+| `inkwasi.js` on the host | compiles the module once per file version, reuses Workers, talks over a `SharedArrayBuffer` channel or, on a page without cross-origin isolation, through `wasi-worker.js` and the service worker `sw.js` |
+| `wasi.js`, `wasi-worker.js` | the WASI calls for the program (files, pipes, tty, `/mnt`, cwd) |
+| `inksoc-uk-setup` | installs the overlay into the guest at boot |
+
+Measured: `python3 -c pass` takes 110 ms median in the guest [CI-Node] (M9; 85 ms in the first M3 test); nearly all of it, about 73 ms, is Python itself running in WebAssembly. The first run, which has to compile and send a 31 MB module, takes 315 ms [CI-Node].
+
+**Same-origin mirror (item M11d).** Big catalog files are mirrored on the same GitHub Pages site as the page (the release hosts of GitHub send no CORS header, so the page cannot fetch them, M11b). `apk add` writes only a small stub: a WebAssembly header plus a custom section `inksoc.mirror` with sha256, size and name. When the program runs, `inkwasi.js` gets the bytes from the mirror by a page `fetch`, checks sha256 and size, compiles, and keeps the module by sha256. Switches: `?ukmirror=0`, `apk add --no-mirror`. The point is memory: the bytes never pass through the guest (section 5). Measured [CI-WebKit]: peak PSS over `apk add python3` and the first run 949 MB without the stub, 642 MB with it (-307 MB); guest file 106 bytes against 31 MB.
+
+**`/dev/inksoc` bridge.** The x86 reserve engine has a device `/dev/inksoc` for tty, process and network helpers. On the unkernel the same job is done by the `inkwasi` stub and vsock; programs that spawn children (make, git, subprocess) work through it (M3).
+
+**Overlay commands** (`overlay/usr/local/bin`): `dl` (download through the browser, section 7), `memtest SIZE` (touches memory to prove the swap plan on a device), `inkmenu` (wrapper of the Hub command menu), `inkvideo` (WebCodecs H.264/HEVC, a JavaScript program fed with the bytes), `apk` (wrapper that knows the catalog), `pip`, `openssl`, `sudo`, `bench`, `inksoc-help`. `inkdos-setup` installs what the Hub scripts need (python3, pillow, ffmpeg, imagemagick, qpdf, 7zip).
+
+**Storage and network** are described in sections 6 and 7.
+
+### 2.3 Boot
+
+Measured: page load to prompt 741 ms [CI-Chromium 140] in the first M2 test (kernel compiled in 48 ms, boot starts at 137 ms, "Welcome to Alpine" at 381 ms). Gate test M6: 593 ms [CI-Chromium], 912 ms [CI-WebKit]. Real iPad: not measured by CI.
+
+### 2.4 Monitor
+
+`monitor.js` (menu Monitor) is a port, with no code copied, of the idea and layout of the unkernel web app's overview: CPU, memory, disk, network, processes. It reads guest data through the SDK.
+
+### 2.5 Safety switches
+
+`?mem=MiB`, `?net=0`, `?wisp=wss://...` (only `wss://`, SEC3), `?data=0`, `?swap=0|1`, `?swapdisk=0|1`, `?swapgb=N`, `?zram=0|1`, `?ukmirror=0`, `?ukjit=0`, `?engine=x86`. Query values beat saved settings.
+
+### 2.6 Why a real kernel and not an emulated shell
+
+Earlier InkShell ran its own x86 engine. The owner moved to the unkernel (M0, decided 29/11) because a real kernel with Alpine's aarch64 packages gave the Hub commands (`inkfinder`, `inkclean`, `inksec`, `inkmedia`) a complete system (M7), and the comparison `b-compare` #144 (L3) showed the unkernel with the WASM catalog at 37.7 s against 65 to 127 s on the old engine, with catalog hangs gone (M0 row).
+
+### 2.7 What the guest sees
+
+Alpine 3.24 aarch64 (`apk`, busybox 1.37), a root file system from an EROFS image (4 MB) plus a persistent data disk for `/data`, and `/mnt` for device folders.
+
+### 2.8 Reserve engine
+
+InkSoC (own x86-64 emulator in Rust, `engine-src/`, `engine.wasm`, Alpine 3.21 x86-64) stays as a reserve. It starts only from the button at the bottom of Settings or `?engine=x86`, and the page also falls back to it automatically when JSPI or memory64 is missing or boot takes more than 30 s (`?uktimeout=`). Its speed work is frozen (section 3.3).
+
+---
+
+## 3. JIT: the Apple barrier
+
+### 3.1 The only JIT that exists on iOS
+
+On iOS and iPadOS a page cannot create executable machine code itself. The only fast path is **WebAssembly**: the page gives WebKit a WebAssembly module and WebKit's own compiler (in JavaScriptCore, a JIT) turns it into ARM machine code. Everything fast in InkShell goes through this one door.
+
+```mermaid
+flowchart LR
+  A["Guest program: aarch64 or x86 or WASM"] --> B["Our translation: guest code to WebAssembly"]
+  B --> C["WebKit compiles WebAssembly: the allowed JIT"]
+  C --> D["ARM machine code on the iPad"]
+```
+
+Every layer costs time. A program that is native on a PC is here: guest instruction set, then WebAssembly, then JIT-compiled ARM. The extra translation layer (guest to WebAssembly) is the price of the Apple rule; a native emulator on a PC could emit machine code directly. A program that is **already WebAssembly** (the catalog, section 2.2) skips the first translation, which is one reason the project's focus is "WASM first".
+
+### 3.2 How guest code runs on the unkernel
+
+The kernel and the programs of the native Alpine system are aarch64 instructions. The unkernel SDK includes a host JIT: the kernel module imports `kw_host_jit_compile` and `jit_free` (found by `grep` in `vendor/unkernel/web.mjs`, which was not read whole), so hot guest code is compiled to WebAssembly modules at run time and run by the browser. Evidence in the repository: in M11 `?ukjit=0` switches this off, with 470 to 530 live modules and about 8 MB of code measured [CI-WebKit]. The inner workings of the SDK's JIT were **not studied** by InkShell; they belong to the upstream project.
+
+Measured consequences:
+
+- The JIT is not the memory problem: with `?ukjit=0` the `apk add` memory step was +307 MB against +334 MB with it [CI-WebKit] (M11).
+- Speed against the old x86 engine on the same Python benchmark: see section 4 (M12). The cause named by M12 is compute of the emulated aarch64 busybox, not I/O or spawn.
+- V8 tiers up on its own: forcing only the top tier (`--no-liftoff`) made it slower (unkernel +19%, InkSoC +11%, [CI-Chromium 140], M12).
+
+### 3.3 The older x86 JIT (InkSoC), frozen
+
+InkSoC had its own JIT: it groups hot x86 basic blocks into "regions" and emits a WebAssembly module per region once a block has run `HOT` times. Work done (CI numbers from the item rows):
+
+| Item | Result |
+|---|---|
+| 46 | fib(32): native 3.74 ms; first run 138 to 140 ms (37x); steady **14.5x** native; fib(42) 6.3 s against 438 ms (14.4x). Warm-up is 62% of the first run (Rust translation, `new Module`, V8 lazy compile). 28 regions held only 32 unique blocks (88% were copies) |
+| 48 and 52 | Sweep of `HOT` and region size. Default raised from 40 to **500** (region 16 blocks). [CI-WebKit 18.2] python3 x86 second `-c pass`: 1956 to 1124 ms (-43%); fewer and larger modules also cut WebKit's compile time (it is about 4x more expensive than V8) |
+| 49 | Region without copies: **travado**, a regression of more than 5% (sort +5.5%, python +6.3%) even though python start fell 20% |
+| 54 | After HOT 500 and x.init 2 ms: page to prompt 290 ms [CI-Chromium 131] and 347 ms [CI-WebKit 18.2] (was 634 and 779) |
+| 55 | Measuring JIT compile cost in WebKit against Chromium: travado, partial data only |
+| 59, 60, 63, 66 | calls-faster work and measurements; 66 travado |
+
+**Why it is frozen.** The owner froze x86 speed on 26/11 ("Velocidade do motor x86 CONGELADA", `CLAUDE.md`): the gains were small against the cost, and the unkernel replaced the engine as the main one. The x86 engine receives only bug fixes. Dedicated tests: `bench.yml`.
+
+---
+
+## 4. Speed against native: only what was measured
+
+**Not measured:** the unkernel against real native hardware; any test on a real iPad of the speed numbers (the iPad was used by the owner by hand only); the Hub's own commands against native.
+
+| What | Number | Tag and item |
+|---|---|---|
+| InkSoC x86, steady fib(32) against native | **14.5x** slower | CI, item 46 |
+| InkSoC x86 `cpubench` total against native | 6.2x (Chromium 131), 7.6x (WebKit 18.2) | CI, item 58 |
+| InkSoC x86 against v86 (same job) | v86 1.7x slower on total (Chromium), 1.3x (WebKit); v86 wins on short calls (cold code) | CI, item 58 |
+| python3 `-c pass` second run, x86 against WASM, Chromium to WebKit | x86 496 to 1384 ms; WASM 65 to 105 ms | CI, item 47, [CI-Chromium 131] to [CI-WebKit 18.2] |
+| python3 loop 1M, x86 against WASM, Chromium to WebKit | x86 1747 to 3282 ms; WASM 436 to 365 ms | CI, item 47 |
+| python3 `-c pass` on the unkernel, WASM catalog, median of 20 | **110 ms** | [CI-Node], M9 |
+| `b.py` L1+L2 (the "daily commands" script), unkernel against InkSoC | 33.2 against 25.9 s (+28.4%) | [CI-Chromium 140], M12 |
+| same script | 40.2 against 39.4 s (+2%) | [CI-WebKit], M6 |
+| busybox `true` start | 1.7 / 1.3 ms (unkernel) against 1.3 / 1.3 ms (x86), first 30 / again | [CI-Chromium], M18 |
+| WASM program start, old measurement | 42 to 75 ms per start against busybox 1.3 to 2 ms | [CI-Chromium 131], M9 |
+| pipe of two WASM programs, 10 MB | 5.46 MB/s [CI-Chromium], 6.99 MB/s [CI-WebKit]; busybox pipe 29.4 MB/s [CI-Chromium] | M19, M18 |
+| reading `/mnt`, sequential 64 MB, in the guest | 409 MB/s | [CI-Node], M4 |
+| swap disk, 539 MB written out | 261 MB/s, about 2.6x slower than RAM | [CI-WebKit], S3 |
+
+**Honest gaps.**
+
+1. On the unkernel the gap to the old engine on text tools is in the emulated aarch64 busybox code (gzip 2.27x slower, shell loop 1.81x slower than InkSoC) while some loops are faster (awk 0.73x, sha256sum 0.81x) [CI-Chromium 140], M12. Why the SDK's JIT is slower on byte loops is not known.
+2. WASM programs pay a start cost (about 110 ms for python3) and a slow pipe path (one serialized bridge). M19 fixed the WebKit hang of two WASM programs in a pipe; it did not make Chromium faster.
+3. WebKit is slower than Chromium in compile cost (x86 JIT modules: 526 ms in V8 against 2100 ms in JavaScriptCore for the same 7287 modules, item 47). Real iPad hardware may differ: not measured.
+
+---
+
+## 5. Memory
+
+This is the central constraint, so it has the most measurements.
+
+### 5.1 The hard limit
+
+The owner reports that iOS ends the tab near 1 GB (a page that touches that much is unloaded; the code comment in `unkernel.js` says "iPad crashes the page near 1 GB"). The owner's goal is a page peak under 1000 MB. Real Safari on macOS gave footprint peaks of 1159 MB (`memtest 3G`, T4) and 777 MB (installing and starting Claude Code, C2) [CI-Safari-macOS]; those peaks are not iPad numbers.
+
+### 5.2 Findings
+
+| Item | Finding |
+|---|---|
+| **MEM1** (#249) | [CI-WebKit] peak PSS **1370 MB** in one realistic sequence (boot, `apk add python3`, 60 MB `wget`, `apk add --native nodejs`, `memtest 512M`): JS heap and other anonymous memory 736 MB (54%), guest WebAssembly memory 360 MB (26%), files 143, net and UI 100, code 30. WebKit's garbage collector (GC) ran fully once near **750 MB** anonymous memory (743 down to 391). Network garbage 3.2 bytes per byte received |
+| **M10** (#156) | PSS by part at `?mem=384`: blank page 274 MB; after boot 487 MB; after `apk add --native python3` 843 MB (the biggest step, +356); `?mem` 192 instead of 384 saves only 10 to 16 MB [CI-WebKit] |
+| **M11, M11c** | The step is not the JIT (`?ukjit=0`: +307 against +334), not IndexedDB, not `?mem`; it is **garbage from every byte that enters the guest** through the SDK host channels (about 2 to 3 bytes left per byte). Copying the file from a mirror into the guest made it worse (+80 MB). Forced GC nudge in the page: no gain |
+| **M16** | WebKit keeps about 1 byte of PSS per byte allocated in short-lived typed arrays until a rare full GC; the channels allocate 2 to 4 buffers per byte (Wisp TCP 3.74 B/B) |
+| **M11d** (#176) | Keep big `.wasm` out of the guest: peak PSS 949 to 642 MB (-307 MB) |
+| **M17** | Zero-copy receive in the SDK: only -20 MB; travado |
+| **F1** | Fewer JS copies in the Wisp path: garbage 3.4 to 1.8 bytes per byte, and the whole-sequence peak did **not** fall (1098-1118 to 1153-1169 MB) because WebKit's natural GC near 750 MB anonymous sets the ceiling. travado |
+| **F2 and F2b** | Forced GC bursts by received volume: F2's hook never fired (socket is in the Worker); F2b bursts fired but the peak got **worse** (off 1100-1114, burst 1279-1291 MB). descartado |
+| **F3** (#267) | The swap-disk write path leaves almost no garbage: **0.05 MB of anonymous memory per MB swapped** (about 680 MB swapped). The 20x lower figure than MEM1's estimate; no fix needed |
+| **F4** (#264) | Guest RAM default in WebKit **256 MB** (was 384): s3 test on 256 gave page **peak PSS 815 MB** (at 384 on the same day: 946 to 1009), a program sized to the quota ran with rc 0 |
+| **S3** | Idle base 816 MB; `memtest` of 820 MB on 384 MB RAM rc 0, 539 MB out at 261 MB/s, peak PSS 937 MB; about **+65 MB PSS per GB swapped** |
+| **D2** | `dl` adds web PSS +158 to +290 MB per 34 MB download with range pieces: retained JS garbage of the fetch and bridge copies |
+
+Measurement lesson: **less garbage does not lower the peak** when WebKit's GC fires near 750 MB anyway. The levers that worked: keep bytes out of the guest (M11d), fewer guest and swap pages in RAM (F4, zram, disk swap).
+
+### 5.3 The memory tiers
+
+```mermaid
+flowchart TB
+  R["Guest RAM: WebAssembly memory, 256 MB default in WebKit"]
+  Z["zram: compressed swap inside the guest RAM, priority 100, half of the RAM size"]
+  O["OPFS swap disk: sized from the storage quota, 8 GB default setting"]
+  F["Swap file on /data: fallback only, not in WebKit"]
+  R -->|"pages out first"| Z
+  Z -->|"then"| O
+  O -.->|"if OPFS fails"| F
+```
+
+- **Guest RAM** (`?mem=`): 256 MB default in WebKit since F4. The wasm64 memory counts only touched pages.
+- **zram** (S3, kernel rebuilt with CONFIG_ZRAM and LZ4): the first tier, half of the guest RAM, priority 100. Measured [CI-WebKit]: a 378 MB program ran with rc 0 at 945 MB/s (not slower).
+- **OPFS swap disk** (S3): an SDK disk in OPFS (`kwdisk/inkswapN-v1`) written with synchronous file calls straight from guest memory. Size = min(Settings value, quota - usage - max(512 MB, 20% of quota)) after `navigator.storage.persist()`; below 64 MB: zram only. [CI-WebKit] with a 1000 MB quota this gave a 488 MB disk plus 183 MB zram. The size setting goes 2 to 128 GB; sizes above free storage are turned off. S4 deletes the swap disks at boot and on `pagehide` so iOS "Site Data" does not keep several GB (the owner saw 3.3 GB after `memtest 3G`).
+- **Swap file on `/data`** (S2): the older design, still the fallback outside WebKit (kernel with CONFIG_SWAP, `fallocate`, overcommit 1). In WebKit it is not used: it raised the page to 2.1 to 2.6 GB PSS [CI-WebKit] because every swap write passed through the SDK buffers.
+
+### 5.4 Why swap is set this way
+
+The policy is "slow is fine, a crash is not" (owner). So: little real RAM (256 MB), compressed memory first, a disk after it, and a low swappiness value (1 in S2's measurement, 10 in S3) so the kernel does not reclaim eagerly while the working set fits. A program that needs more memory than the tab can hold runs slower instead of killing the tab. The cost measured: about 2.6x slower than RAM for pages that really leave RAM (S3, [CI-WebKit]). The exact swappiness effect on a real iPad is **not measured**.
+
+### 5.5 The budget
+
+```mermaid
+flowchart LR
+  A["Browser floor, blank page: 274 MB, CI-WebKit M10"] --> B["Page, SDK, JS heap, code"]
+  B --> C["Guest RAM 256 MB plus zram"]
+  C --> D["Swap disk: +65 MB PSS per GB swapped, S3"]
+  D --> E["Target: stay under 1000 MB, tab ended near 1 GB"]
+```
+
+Measured examples against the budget: s3 test on 256 MB RAM peak 815 MB; same on 384 MB 946 to 1009 MB; the long MEM1 sequence 1136 down to 931 MB (average, with F4's 256 MB, round 1 of the F4 job) [CI-WebKit].
+
+### 5.6 How the platform squeezes a web app (facts)
+
+- The system ends a tab that uses too much memory; the page cannot catch it in time.
+- A tab in the background can be frozen or unloaded; programs of the running session stop, while files remain (section 6).
+- Site data (IndexedDB, OPFS, caches) can be erased after about 7 days without use; "home screen" use and `navigator.storage.persist()` help but do not promise.
+- No JIT outside WebKit (section 3). No `SharedArrayBuffer` without COOP and COEP headers, and those headers would break pages of the Hub that share the origin (M2), so the main path uses the service worker bridge.
+
+---
+
+## 6. Storage and persistence
+
+| Place | What | How it is kept |
+|---|---|---|
+| `/data` | the user's home and installed programs | the SDK data disk in IndexedDB, with a lock (one tab owns it; a second tab gets an in-memory copy). The disk size is a Settings slider |
+| OPFS swap disk | swap pages only | private browser storage, deleted at boot and on `pagehide` (S4) |
+| `/mnt/NAME` | a folder of the device | read in 1 MB pieces with `File.slice`, one LRU cache of at most 16 MB, read-ahead of 4 pieces; never the whole file in RAM |
+| `/mnt/browser` | writable, a **copy** in OPFS | exists only if a write probe passes; otherwise it is empty and read-only and the message says to use Export/Import (M14b) |
+| Export / Import | a file or folder (as `.tar`) to and from the device | reuse the Files panel and the sliced upload |
+
+**Why Safari cannot write back.** WebKit has no `showDirectoryPicker`, gives no writable handle for a chosen folder, and OPFS is private. A read-write bridge is **impossible** in plain Safari (B1, `docs/MNT-BRIDGE.md`). So on WebKit the mount is a lazy read-only view; changes are written into an overlay and a banner lists them; **Save changes** hands them over through the Share sheet or a download. Desktop Chromium and the XeOS host (which adds its own picker) get the real folder: dirty 64 KB extents are written back. Measured [CI-Node]: a 4.5 GiB virtual file read by `dd` and `sha256sum` without loading it, only about 6 MB read from the host per `dd` call (M4).
+
+**What survives.** Closing or reloading the tab keeps files in `/data`, installed packages and settings. A killed tab (for example by low memory) loses the **running session**: programs, shell, anything in RAM. Safari may erase all site data after about 7 days unused: Export often.
+
+**How the user uses it.** Open the menu: Files to upload and download; Mount to pick a folder (`/mnt`); Export to keep a backup; Settings > Memory for swap and RAM; `memtest 3G` in the terminal to prove a device handles big memory.
+
+---
+
+## 7. Network
+
+### 7.1 Why a relay
+
+A browser page cannot open a raw TCP or UDP socket. It has `fetch` and WebSocket only. The guest's kernel has a real TCP/IP stack, so its packets are carried over a WebSocket to a **Wisp relay**, a server that opens the real sockets. TLS is done inside the guest (see D1's note below).
+
+### 7.2 Which relay
+
+- The public relay `wss://wisp.mercurywork.shop/v86/` is the one used now.
+- An InkDOS Hub relay existed and was removed from the unkernel path on 30/11 (owner decision, `docs/GERENTE.md`, section 9): a Cloudflare Worker cannot open sockets to Cloudflare hosts (TLS end-of-file on `hub.inkdos.workers.dev` itself), and a binary-message problem was found. The history is in the commits of the Hub repository `inkdoshub.github.io`, which was not readable from this worker session; the exact dates are therefore not repeated here. Some code (`HUB_WISP` in `unkernel.js`) still accepts that address as a known value.
+- `?wisp=` accepts only `wss://`; another relay shows a banner (SEC3). `?net=0` switches the network off.
+
+### 7.3 Measured speed
+
+| Path | Number | Item |
+|---|---|---|
+| Page JavaScript WebSocket alone | 237 MB/s (local relay), 199 MB/s (public) [CI-WebKit] | N1 |
+| Guest `wget` through a local relay | 53 (cold) to 105 (warm) MB/s [CI-WebKit] | N1 |
+| Guest `wget` through the public relay | **0.57 to 1.24 MB/s** [CI-WebKit]; page idle 99.6 to 99.8% | N1, N1b, N2 |
+| Public relay on a dev machine, **per WebSocket** | 0.46 MB/s with 1 or 4 streams alike; 4 sockets together 1.86 MB/s; another candidate (anura) 1.5 MB/s | N2, [dev machine] |
+| Gaps between messages | one message of about 62 KB every 131 ms, regular; the guest's TCP window never zero (0 of 977 packets) | N1b |
+
+Reading: the slowness is on the relay side (pacing per WebSocket), medium confidence (N1b's control run failed). It is not the page, not the SDK copies, not the disk (41 MB/s `dd`, N1b).
+
+### 7.4 Limits and workarounds
+
+- **CORS.** A page `fetch` works only for hosts that send `Access-Control-Allow-Origin`: npm and PyPI do (`*`); the Alpine CDN, GitHub releases, `downloads.claude.ai` do not (D1, M11b).
+- **`dl URL [OUT]`** (D2): downloads through the browser inside the program's Worker (2 MB `Range` pieces, one guest write each) for `registry.npmjs.org`, `files.pythonhosted.org`, `pypi.org`. Measured [CI-WebKit], 33.7 MB PyPI wheel: **26 to 62 MB/s** end to end, against 0.58 MB/s for `wget` over Wisp; sha256 equal. D1: page `fetch` 92 to 99 MB/s (stream), 128 MB/s (arrayBuffer). The memory caveat is real (section 5): +158 to +290 MB of web PSS per 34 MB; do not chain several 100 MB downloads on an iPad.
+- **Same-origin mirror** (M11d): big catalog `.wasm` files are fetched by the page from GitHub Pages, no relay.
+- **No inbound.** Servers started in the guest are reachable only inside the terminal.
+- **Guest TLS.** The guest has no TLS client of its own in the plain image: `wget https` hung, `curl` was a shim (D1). The WASM catalog provides curl and Python with TLS through the bridge (item 82, 76).
+
+### 7.5 A download, step by step
+
+```mermaid
+sequenceDiagram
+  participant U as User in terminal
+  participant G as Guest program
+  participant K as Kernel and SDK Worker
+  participant R as Wisp relay
+  participant S as Server
+  Note over U,S: Path A: apk add, wget. About 0.5 MB/s
+  U->>G: wget URL
+  G->>K: TCP through the NIC
+  K->>R: Wisp frames over a WebSocket
+  R->>S: real TCP
+  S-->>R: bytes
+  R-->>K: one message about every 131 ms
+  K-->>G: frames, about 3 bytes of JS garbage per byte
+  Note over U,S: Path B: dl, npm and PyPI. 26 to 62 MB/s
+  U->>G: dl URL
+  G->>K: ask the program Worker
+  K->>S: fetch with 2 MB Range pieces, from the browser
+  S-->>K: bytes
+  K-->>G: write into the guest file
+```
+
+### 7.6 In progress
+
+- **N3**: measure the relays and F1's `wispcopy` speed (running now; no numbers yet, **not measured** here).
+- **F1** (fewer copies) was travado, its code stays on the draft PR #258, default off.
+- A possible **own relay limited to the Hub** (Cloudflare Worker pass-through with a host allowlist for Alpine and Claude hosts, "D3"): a design note only (`docs/D1-BROWSER-DL.md`), not built; the Cloudflare free-plan limits and terms are the doubt.
+
+---
+
+## 8. Testing method and licenses
+
+### 8.1 Testing
+
+- Tests run **only on GitHub Actions**: `test.yml` is a light Linux test on every pull request; there is one measurement workflow per item (`m10-memory-parts.yml`, `s3-swap.yml`, `f4-guest-ram.yml`, `d2-dl.yml` and others); benchmarks in `bench.yml`.
+- Browsers: Playwright WebKit (27.2 for the new engine; 18.2 in older rows), Playwright Chromium (131, 140, 159 in different rows), Node 24, and real Safari 27.2 on a macOS runner for two items (T4, C2).
+- Playwright WebKit on Linux is **not** Safari on iPad: memory behavior, quotas and speed can differ. The tag on each number says where it was taken. A final check on the owner's iPad (`docs/TESTE-IPAD.md`, `memtest 3G`) is by hand.
+- Every job ends with a `=== SUMMARY ===` block; a bot comment on the pull request collects the summaries.
+- Each item has a cap on CI rounds (2 x points) and "no gain means not done": items that failed are recorded as `travado` or `descartado` with their numbers (for example M11, M17, F1, F2b, N2 in this document).
+
+### 8.2 Licenses
+
+| Part | License |
+|---|---|
+| InkShell's own code: page, bridge, catalog tooling, scripts | MIT |
+| unkernel SDK | MIT |
+| unkernel kernel (`unkernel.wasm`) | GPL-2.0, a separate piece; source: the pithings/unkernel repository at the version used |
+| Catalog programs | each their own (GPL, LGPL, BSD, Apache and others); GPL programs are separate `.wasm` files downloaded on demand, with source and patches published |
+| Alpine Linux, busybox | per package; busybox GPL-2.0 |
+
+Rule of the project (`CLAUDE.md`): GPL code never enters the page, the worker or the bridge. The owner authorized the GPL-2.0 kernel as the engine on 29/11. Full inventory: [THIRD_PARTY_LICENSES.md](../THIRD_PARTY_LICENSES.md).
+
+---
+
+Related documents: [README](../README.md), [ROADMAP](../ROADMAP.md) (all items and numbers), [docs/MEM1-PAGE-MEMORY.md](MEM1-PAGE-MEMORY.md), [docs/M16-SDK-COPIES.md](M16-SDK-COPIES.md), [docs/M18-WASM-SPEED.md](M18-WASM-SPEED.md), [docs/N1-WISP-STAGES.md](N1-WISP-STAGES.md), [docs/D1-BROWSER-DL.md](D1-BROWSER-DL.md), [docs/MNT-BRIDGE.md](MNT-BRIDGE.md).

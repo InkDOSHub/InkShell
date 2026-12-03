@@ -6,6 +6,8 @@
 
 <p align="center"><b><a href="https://hub.inkdos.workers.dev/InkShell/">Open InkShell</a></b> · part of <a href="https://github.com/InkDOSHub/inkdoshub.github.io">InkDOS Hub</a> · MIT license</p>
 
+**[How it works: full technical document](docs/ARCHITECTURE.md)** (engine, JIT, memory, storage, network, measured numbers).
+
 ## What it is
 
 InkShell is a Linux terminal (Alpine Linux) that runs inside the web page. It is built first for Safari on the iPad (and the XeOS host app), then iPhone and PC. After the first load it works offline, except for things that need the internet (installing programs, downloads).
