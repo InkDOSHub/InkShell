@@ -231,6 +231,7 @@ async function scenario(name, q) {
     const df = await sh(t, 'df -h / /tmp /dev/shm /root 2>&1 | head -6; mount | grep -E " / | /root | /tmp " | head -3', 30000);
     say('guest fs: ' + (df.out || '?').replace(/\n/g, ' | '));
     await run('3 guest wget -> /dev/null (local relay)', SIZE_MB, wg('/dev/null', LOCAL));
+    await run('3b guest wget -> /dev/null again (warm, local relay)', SIZE_MB, wg('/dev/null', LOCAL));
     await run('4 guest wget -> /tmp file (local relay)', SIZE_MB, async () => { const o = await wg('/tmp/n1.bin', LOCAL)(); await sh(t, 'rm -f /tmp/n1.bin', 30000); return o; });
     await run('5 guest wget -> /root file, no sync (local relay)', SIZE_MB, wg('/root/n1.bin', LOCAL));
     await run('6 guest sync after 5 (flush to the data disk)', SIZE_MB, async () => { const r = await sh(t, 'sync; echo synced', 600000); return r.out ? 'ok' : 'timeout'; });
@@ -253,9 +254,9 @@ async function publicGuest() {
     if (!(await t.until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 180000))) throw new Error('no prompt');
     await t.p.waitForTimeout(8000);
     const n0 = await N1(t.p), t0 = Date.now();
-    const r = await sh(t, `wget -q -O /dev/null --header 'Range: bytes=0-${(SIZE_MB << 20) - 1}' ${PUB.url}; echo wgetrc=$?`, 600000);
+    const r = await sh(t, `wget -q -O - ${PUB.url} | head -c ${SIZE_MB << 20} | wc -c; echo piperc=$?`, 600000);
     const ms = Date.now() - t0, d = dN(n0, await N1(t.p));
-    R.rows.push({ stage: '8 guest wget -> /dev/null (PUBLIC relay)', mbIn: SIZE_MB, ms, mbs: +(SIZE_MB / (ms / 1000)).toFixed(2), d, out: r.out && r.out.trim().slice(-40) });
+    R.rows.push({ stage: '8 guest wget -> /dev/null (PUBLIC relay)', mbIn: SIZE_MB, ms, mbs: +(SIZE_MB / (ms / 1000)).toFixed(2), d, out: r.out && r.out.trim().replace(/\s+/g, ' ').slice(-40) });
     say(`[${TAG}] public guest: ${ms} ms, ${R.rows[0].mbs} MB/s, counters ${JSON.stringify(d)} out ${r.out && r.out.trim().slice(-40)}`);
     await t.ctx.close();
   } catch (e) { say('ERROR public guest ' + (e && e.stack || e)); R.err = String(e && e.message || e); }
@@ -281,7 +282,8 @@ for (const r of runs) {
 }
 md.push(`core.mjs served patched ${patched} time(s) (instrumentation only). WebKit on Linux is not iPad Safari. Local relay = node on the runner, 16 KB DATA packets from memory.`);
 const sum = ['=== SUMMARY ==='];
-const line = (r, x) => `${r.name.slice(0, 7)} | ${x.stage.slice(0, 62)}: ${f1(x.out && x.out.mbs ? x.out.mbs : x.mbs)} MB/s, anon +${f1(x.anonD)} MB [${TAG}]`;
+const pm = (x, k) => (x.d && x.mbIn ? Math.round((x.d[k] || 0) / x.mbIn) : '-'); // ms per MB on the page main thread
+const line = (r, x) => `${r.name.slice(0, 3)}|${x.stage.slice(0, 40)}: ${f1(x.out && x.out.mbs ? x.out.mbs : x.mbs)} MB/s, ms/MB ws ${pm(x, 'wsMs')} copy ${pm(x, 'copyMs')} ack ${pm(x, 'txMs')} wall ${x.mbIn ? Math.round(x.ms / x.mbIn) : '-'}, anon +${f1(x.anonD)} MB, ${typeof x.out === 'string' ? x.out.slice(-24) : ''} [${TAG}]`;
 runs.forEach((r, i) => r.rows.filter((x, j) => i === 0 || j === 2 || r.name.startsWith('guest')).forEach((x) => sum.push(line(r, x))));
 if (!runs.some((r) => r.rows.length)) sum.push('FAIL: no stage ran');
 const out = md.join('\n') + '\n\n' + sum.slice(0, 15).join('\n');
