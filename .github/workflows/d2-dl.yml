@@ -1,0 +1,44 @@
+name: D2 dl
+# Item D2: guest command `dl URL OUT` = browser fetch streamed into the guest file in ~1 MB chunks (npm / PyPI hosts only).
+# WebKit, 1 job, 1 file (~30 MB PyPI wheel), 1 rep: MB/s, sha256 guest vs runner, web PSS peak. Result: ROADMAP D2, docs/D1-BROWSER-DL.md.
+on:
+  push:
+    paths: ['tests/d2-dl.mjs', 'dl.js', '.github/workflows/d2-dl.yml']
+  workflow_dispatch:
+jobs:
+  d2:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Playwright latest, pinned to the resolved version (WebKit)
+        run: |
+          V=$(npm view playwright version) && echo "playwright $V"
+          timeout 400 sh -c "npm i -s --no-save --no-package-lock playwright@$V && npx playwright install --with-deps webkit"
+      - name: syntax
+        run: node --check tests/d2-dl.mjs && node --check dl.js
+      - name: Runner side - the wheel and its sha256
+        timeout-minutes: 5
+        run: |
+          URL=$(timeout 60 curl -s https://pypi.org/pypi/scipy/json | python3 -c "
+          import json,sys
+          for f in json.load(sys.stdin)['urls']:
+            if 'manylinux_2_27_x86_64' in f['filename'] and f['filename'].endswith('.whl'): print(f['url']); break")
+          [ -n "$URL" ] || URL=https://registry.npmjs.org/typescript/-/typescript-5.6.3.tgz
+          echo "$URL" > d2-url.txt
+          timeout 120 curl -sL -m 110 -o d2-ref.bin "$URL"
+          sha256sum d2-ref.bin | cut -d' ' -f1 > d2-sha.txt
+          stat -c %s d2-ref.bin > d2-size.txt
+          rm d2-ref.bin
+          cat d2-url.txt d2-sha.txt d2-size.txt
+      - name: dl in the guest [CI-WebKit]
+        timeout-minutes: 12
+        env: { BROWSER: webkit }
+        run: |
+          set -o pipefail
+          timeout 700 node tests/d2-dl.mjs 2>&1 | tee d2.log
+      - name: Summary
+        if: always()
+        run: sed -n '/=== SUMMARY ===/,$p' d2.log | tee -a "$GITHUB_STEP_SUMMARY" || echo "no SUMMARY block"

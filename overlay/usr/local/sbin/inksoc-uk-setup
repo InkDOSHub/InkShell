@@ -12,13 +12,13 @@ if [ -n "$D" ]; then
   mkdir -p /etc/inksoc /etc/profile.d /usr/local/bin /usr/local/sbin /usr/local/libexec /usr/lib/inksoc
   cp -a "$D/etc/inksoc/." /etc/inksoc/
   cp "$D/etc/profile.d/inksoc.sh" /etc/profile.d/inksoc.sh
-  for f in apk pip pip3 openssl inkvideo bench inkmenu memtest; do cp "$D/usr/local/bin/$f" /usr/local/bin/; done
+  for f in apk pip pip3 openssl inkvideo bench inkmenu memtest dl; do cp "$D/usr/local/bin/$f" /usr/local/bin/; done
   cp "$D/usr/local/libexec/clang-driver" "$D/usr/local/libexec/inksoc-tls" "$D/usr/local/libexec/inkvideo-webcodecs" /usr/local/libexec/
   cp "$D/usr/local/libexec/inksoc-net" /usr/local/libexec/; cp "$D/usr/local/sbin/inksoc-net" /usr/local/sbin/
   chmod 755 /usr/local/libexec/inksoc-net /usr/local/sbin/inksoc-net
   cp "$D/usr/local/sbin/inksoc-uk-setup" /usr/local/sbin/
   cp "$D/usr/lib/inksoc/inkwasi" /usr/lib/inksoc/inkwasi
-  chmod 755 /usr/local/bin/bench /usr/local/bin/inkmenu /usr/local/bin/memtest /usr/local/bin/apk /usr/local/bin/pip /usr/local/bin/pip3 /usr/local/bin/openssl /usr/local/bin/inkvideo /usr/local/libexec/inkvideo-webcodecs /usr/local/libexec/clang-driver /usr/local/libexec/inksoc-tls /usr/local/sbin/inksoc-uk-setup /usr/lib/inksoc/inkwasi
+  chmod 755 /usr/local/bin/bench /usr/local/bin/inkmenu /usr/local/bin/memtest /usr/local/bin/dl /usr/local/bin/apk /usr/local/bin/pip /usr/local/bin/pip3 /usr/local/bin/openssl /usr/local/bin/inkvideo /usr/local/libexec/inkvideo-webcodecs /usr/local/libexec/clang-driver /usr/local/libexec/inksoc-tls /usr/local/sbin/inksoc-uk-setup /usr/lib/inksoc/inkwasi
 fi
 b=/proc/sys/fs/binfmt_misc
 [ -e $b/register ] || mount -t binfmt_misc binfmt_misc $b

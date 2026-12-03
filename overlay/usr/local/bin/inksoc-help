@@ -41,6 +41,9 @@ ${b}Files${n}
                   inkvideo info [f] | decode in.mov [out.y4m] | transcode in.mov out.mp4 -s 1280x-1
   The start panel's "Erase and start from zero" gives you a clean Alpine again.
 
+  dl URL [OUT]    download through the browser (much faster than wget here, https works):
+                  only registry.npmjs.org, files.pythonhosted.org, pypi.org
+
 ${b}Speed${n}
   bench           CPU, memory, compression and file test, with times
   inkmenu         InkDOS Hub menu: files, PDF, images, media (numbered; needs inkdos-setup once)
