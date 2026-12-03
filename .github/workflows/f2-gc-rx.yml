@@ -22,10 +22,10 @@ jobs:
         timeout-minutes: 55
         env: { BROWSER: webkit, NOMEM: '1' }
         run: |
-          for m in 0 eden graph clone str; do
+          for m in 0 eden graph clone str all; do
             GC=$m OUT=f2-$m timeout 600 node tests/mem1-page-memory.mjs > f2-$m.log 2>&1 || true
           done
       - name: Summary
         if: always()
         run: |
-          { echo '=== SUMMARY ==='; for m in 0 eden graph clone str; do grep -h "PEAK PSS\|idle -> end\|MEM1 page memory timeline" f2-$m-summary.txt 2>/dev/null || echo "FAIL $m no summary"; done; } | tee -a "$GITHUB_STEP_SUMMARY"
+          { echo '=== SUMMARY ==='; for m in 0 eden graph clone str all; do grep -h "PEAK PSS\|gc bursts\|MEM1 page memory timeline\|\] 3 wget\|\] 4 apk" f2-$m-summary.txt 2>/dev/null || echo "FAIL $m no summary"; done; } | tee -a "$GITHUB_STEP_SUMMARY"

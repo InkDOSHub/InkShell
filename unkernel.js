@@ -137,15 +137,17 @@ export function boot({ emit }) {
   const q = new URLSearchParams(location.search);
   /* item F2: WebKit keeps the Wisp receive garbage (~3.2 B per byte, MEM1) until a rare full GC (at ~750 MB of anon it dropped 743 -> 391 MB).
      Every 16 MB received by any WebSocket, run a short burst that may make WebKit collect early. ?ukgc=MODE (0 = off) picks the burst:
-     eden (millions of short-lived small objects), graph (a 1M-object graph kept then dropped), clone (structuredClone + MessageChannel of 32 MB), str (big flat strings). */
+     all (the four), eden (millions of short-lived small objects), graph (a 1M-object graph kept then dropped), clone (structuredClone + MessageChannel of 32 MB), str (big flat strings). */
   const gcMode = q.get('ukgc') || '0';
   if (gcMode !== '0' && window.WebSocket) {
-    const burst = {
+    const burst0 = {
       eden() { let x; for (let i = 0; i < 4e6; i++) x = { a: i, b: [i] }; return x; },
       graph() { const a = []; for (let i = 0; i < 1e6; i++) a.push({ i, p: [i, i] }); a.length = 0; },
       clone() { const b = new ArrayBuffer(32 << 20); structuredClone(b); const c = new MessageChannel(); c.port1.onmessage = () => c.port1.close(); c.port2.postMessage(b.slice(0, 1 << 20)); c.port2.close(); },
       str() { for (let i = 0; i < 4; i++) { const s = 'x'.repeat(1 << 24) + i; s.charCodeAt(s.length - 1); } },
-    }[gcMode];
+    };
+    burst0.all = () => { burst0.eden(); burst0.graph(); burst0.clone(); burst0.str(); };
+    const burst = burst0[gcMode];
     if (burst) {
       const WS = window.WebSocket; let acc = 0, busy = false;
       window.WebSocket = new Proxy(WS, { construct(t, a, nt) {

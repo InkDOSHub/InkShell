@@ -145,6 +145,7 @@ try {
   if (!process.env.NOMEM) await stg('6 memtest 512M (zram + swap disk)', () => sh('memtest 512M 2>&1 | tail -n 2', 900000));
   if (!process.env.NOMEM) await stg('7 rest 15 s', async () => { await p.waitForTimeout(15000); });
 } catch (e) { err += String(e && e.message || e); say('ERROR ' + (e && e.stack || e)); }
+let bursts = '?'; try { bursts = await lim(p.evaluate(() => (window.__uk || {}).gcBursts || 0), 5000, 'bursts'); } catch (e) {}
 clearInterval(timer); clearTimeout(dog);
 await ctx.close().catch(() => {});
 finish();
@@ -160,6 +161,7 @@ function finish() {
     `[${TAG}] PEAK PSS ${top.total} MB at ${top.t} s in "${top.stage}": web ${top.web} (guest wasm Memory ${top.big}, code ${top.code}, other anon ${top.anon}, files ${top.file}) + net ${top.net} + ui ${top.ui} + gpu ${top.gpu}`,
     ...rows.map((r) => `[${TAG}] ${r.name}: ${Math.round(r.ms / 1000)} s, peak ${r.peak.total} (Memory ${r.peak.big}, anon ${r.peak.anon}, code ${r.peak.code}, file ${r.peak.file}, other procs ${r.peak.net + r.peak.ui + r.peak.gpu}); end ${r.end.total}; guest anon ${r.g && r.g.anon} cache ${r.g && r.g.cache} swapUsed ${r.g && r.g.swapUsed} zram ${r.g && r.g.zramUsed}/${r.g && r.g.zramOrig} rx ${r.g && r.g.rxMB} MB`),
     `[${TAG}] idle -> end: PSS ${idle ? idle.end.total : '-'} -> ${after ? after.end.total : '-'}; anon ${idle ? idle.end.anon : '-'} -> ${after ? after.end.anon : '-'}; Memory ${idle ? idle.end.big : '-'} -> ${after ? after.end.big : '-'}`,
+    `[${TAG}] gc bursts run: ${bursts}`,
     ...(err ? [`[${TAG}] ERROR: ${err.slice(0, 300)}`] : []),
   ].join('\n');
   fs.writeFileSync((process.env.OUT || 'mem1') + '-summary.txt', sum + '\n');
