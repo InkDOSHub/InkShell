@@ -93,7 +93,7 @@ $('calib').onclick = async () => {
   await stop(true);
   await new Promise((r) => setTimeout(r, wk ? 1500 : 200)); // the stopped kernel's Web Worker, swap file and memory go first
   limits.set(Object.assign(limits.get(), { calib: { mb: 0, running: true } }));
-  const c = new Worker('worker.js?v=119');
+  const c = new Worker('worker.js?v=123');
   c.onmessage = (ev) => {
     const d = ev.data; if (d.type !== 'calib') return;
     const s = limits.get();
@@ -262,7 +262,7 @@ $('erase').onclick = () => {
   }
   if (!confirm('Erase your Linux user, files and installed programs, and start again from a clean Alpine?')) return;
   stop(false).then(() => {
-    const r = new Worker('worker.js?v=119');
+    const r = new Worker('worker.js?v=123');
     r.onmessage = () => { r.terminate(); pref.set('alpine-user', ''); showData(); };
     r.postMessage({ type: 'reset' });
   });
@@ -348,7 +348,7 @@ function ukEngine() {
     terminate() { dead = true; if (eng) eng.stop(); },
   };
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
-  import('./unkernel.js?v=47').then((mod) => {
+  import('./unkernel.js?v=51').then((mod) => {
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);
     if (dead) eng.stop();
@@ -361,7 +361,7 @@ function start() {
   term.write(UK ? '\x1b[2mStarting Alpine Linux on unkernel (a Linux kernel in WebAssembly, aarch64)…\x1b[0m\r\n' : '\x1b[2mStarting Alpine Linux on InkSoC…\x1b[0m\r\n');
   if (bootFallback) { term.write('\x1b[33m[' + bootFallback + ': starting with the safe defaults, ' + DEF_MEM + ' MB of memory, 1 core]\x1b[0m\r\n'); bootFallback = ''; }
   bootMark(true); bootTail = '';
-  w = UK ? ukEngine() : new Worker('worker.js?v=119');
+  w = UK ? ukEngine() : new Worker('worker.js?v=123');
   starting = false;
   nudgeProbe = true; w.postMessage({ type: 'ls', path: '' }); // C2: are there user files? (answered once the shell is up)
   w.onmessage = (ev) => {
@@ -662,8 +662,9 @@ $('imp').onclick = () => {
    a small banner; it never blocks the terminal. Not shown inside InkOS (?inkos=1). All text via textContent. */
 const NUDGE_EXP = 'ink.lastExport', NUDGE_SNZ = 'ink.exportSnooze', NUDGE_MS = 3 * 86400000;
 let nudgeProbe = false, nudgeFiles = false;
-const lsGet = (k) => { try { return +localStorage.getItem(k) || 0; } catch (e) { return 0; } };
-const lsSet = (k, v) => { try { localStorage.setItem(k, String(v)); } catch (e) {} };
+const lsMem = {}, lsOnly = {}; // item B1: in-memory copy, used when localStorage throws, so Later still hides for the session
+const lsGet = (k) => { if (lsOnly[k]) return lsMem[k] || 0; try { return +localStorage.getItem(k) || 0; } catch (e) { return lsMem[k] || 0; } };
+const lsSet = (k, v) => { lsMem[k] = +v; try { localStorage.setItem(k, String(v)); delete lsOnly[k]; } catch (e) { lsOnly[k] = true; } };
 function nudgeStandalone() {
   try { return navigator.standalone === true || matchMedia('(display-mode: standalone)').matches; } catch (e) { return false; }
 }
@@ -672,7 +673,8 @@ function nudgeCheck() {
   const now = Date.now();
   const show = !nudgeStandalone() && !new URLSearchParams(location.search).has('inkos') && nudgeFiles &&
     now - lsGet(NUDGE_EXP) > NUDGE_MS && now > lsGet(NUDGE_SNZ);
-  el.hidden = !show;
+  // item B1: the inline display:flex beat the hidden attribute (Later did nothing), so set display too
+  el.hidden = !show; el.style.display = show ? 'flex' : 'none';
 }
 function nudgeProbed(m) {
   nudgeProbe = false;
@@ -682,7 +684,7 @@ function nudgeProbed(m) {
 function nudgeMarkExport() { lsSet(NUDGE_EXP, Date.now()); nudgeCheck(); }
 (() => {
   const el = document.createElement('div'); el.id = 'nudge'; el.hidden = true; el.setAttribute('role', 'status');
-  el.style.cssText = 'position:fixed;left:8px;right:8px;bottom:8px;z-index:50;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 12px;border-radius:10px;background:#2b2b31;color:#f2f2f4;font-size:13px;box-shadow:0 2px 12px #0006';
+  el.style.cssText = 'display:none;position:fixed;left:8px;right:8px;bottom:8px;z-index:50;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 12px;border-radius:10px;background:#2b2b31;color:#f2f2f4;font-size:13px;box-shadow:0 2px 12px #0006';
   const t = document.createElement('span'); t.style.flex = '1 1 240px';
   t.textContent = "Safari may erase this site's data after about 7 days without use. Export your files (menu > Export) or add InkShell to the Home Screen.";
   const mk = (id, label, fn) => { const b = document.createElement('button'); b.type = 'button'; b.id = id; b.textContent = label; b.style.cssText = 'font:inherit;padding:4px 12px;border-radius:8px;border:1px solid #888;background:transparent;color:inherit'; b.onclick = fn; return b; };

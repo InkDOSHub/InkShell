@@ -232,6 +232,14 @@ export async function tokenizeRelays(list, note) {
   return out.length ? out : [ANURA_WISP, PUBLIC_WISP];
 }
 const bare = (u) => { try { const x = new URL(u); x.search = ''; return x.href; } catch (e) { return u; } };
+// item B1: text for the network label from the relay actually in use (own / public fallback / custom)
+export function relayLabel(url) {
+  let h = '';
+  try { h = new URL(url).host; } catch (e) {}
+  if (url === OWN_WISP) return 'through our own relay (wisp)';
+  if (url === ANURA_WISP || url === PUBLIC_WISP) return 'through a public relay (' + h + ')';
+  return 'through a custom relay (' + h + ')';
+}
 function relayBanner(host) {
   const d = document.createElement('div');
   d.id = 'uk-relay-banner';
@@ -589,6 +597,7 @@ export function boot({ emit }) {
       for (const u of pick.skipped) dim('[network: relay ' + new URL(u).host + ' did not answer, trying the next]');
       if (pick.skipped.length) info.relaySkipped = pick.skipped.map(bare);
       info.relay = bare(pick.url);
+      try { const nl = document.getElementById('net-label'); if (nl) nl.textContent = relayLabel(bare(pick.url)); } catch (e) {}
       net = { kind: 'net', backend: { kind: 'wisp', servers: [pick.url] } };
     }
     const disks = [];
