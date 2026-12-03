@@ -28,7 +28,7 @@ jobs:
       - name: Summary
         if: always()
         run: |
-          { echo '=== SUMMARY ==='; for m in off stat 1; do echo "-- mode $m"; cat f3-summary-$m.txt 2>/dev/null || echo "FAIL no summary for mode $m"; done; } | tee -a "$GITHUB_STEP_SUMMARY"
+          { echo '=== SUMMARY ==='; for m in off stat 1; do grep -h "F3 mode\|swapped:\|PSS before\|garbage per MB\|ERROR" f3-summary-$m.txt 2>/dev/null | cut -c1-330 || true; [ -s f3-summary-$m.txt ] || echo "FAIL no summary for mode $m"; done; } | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: f3, path: 'f3-*.log' }

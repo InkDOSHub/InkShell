@@ -150,11 +150,9 @@ function finish() {
   const st = R.sc && R.sc.stats || {};
   const ok = R.rc === 0 && /memtest OK/.test(R.mt || '');
   const sum = [
-    `[${TAG}] ${ok ? 'OK' : 'FAIL'} F3 mode=${MODE}: memtest ${MB}M rc ${R.rc} (${(R.mt || '').slice(0, 80)}), ${R.ms ? Math.round(R.ms / 1000) : '-'} s; ${R.swap}; ${R.zram}`,
-    `[${TAG}] patch: ${R.sc ? JSON.stringify({ applied: (R.sc.applied || []).length, missed: R.sc.missed, error: R.sc.error }) : 'off'}`,
+    `[${TAG}] ${ok ? 'OK' : 'FAIL'} F3 mode=${MODE}: memtest ${MB}M rc ${R.rc} (${(R.mt || '').slice(0, 80)}), ${R.ms ? Math.round(R.ms / 1000) : '-'} s; ${R.swap}; patch ${R.sc ? (R.sc.applied || []).length + ' applied, missed ' + JSON.stringify(R.sc.missed) : 'off'}`,
     `[${TAG}] swapped: out ${R.outMB} MB, in ${R.inMB} MB (guest vmstat); Worker block ops ${st.ops ?? '-'} (rd ${st.rd ?? '-'}, wr ${st.wr ?? '-'}), segments ${st.segs ?? '-'}, MB read ${st.bytesRead != null ? Math.round(st.bytesRead / 1048576) : '-'} / written ${st.bytesWritten != null ? Math.round(st.bytesWritten / 1048576) : '-'}, async waits ${st.waits ?? '-'}`,
-    `[${TAG}] page PSS before ${b.total} -> peak ${pk.total} -> after 15 s ${af.total} MB (web ${b.web} -> ${pk.web} -> ${af.web})`,
-    `[${TAG}] other anon (JS heap+malloc) before ${b.anon} -> peak ${R.pkAnon} -> after ${af.anon} MB; wasm Memory ${b.big} -> ${pk.big} -> ${af.big} MB`,
+    `[${TAG}] PSS before ${b.total} -> peak ${pk.total} -> after ${af.total} MB; other anon (JS heap) ${b.anon} -> peak ${R.pkAnon} -> after ${af.anon}; wasm Memory ${b.big} -> ${pk.big} -> ${af.big}`,
     `[${TAG}] garbage per MB swapped (anon growth / (out+in)): ${gr != null && sw ? (gr / sw).toFixed(2) : '-'} MB/MB (growth ${gr} MB over ${sw} MB); per MB out: ${gr != null && R.outMB ? (gr / R.outMB).toFixed(2) : '-'}`,
     `[${TAG}] anon series (every ~6 s): ${(R.series || '').slice(0, 200)}`,
     ...(err ? [`[${TAG}] ERROR: ${err.slice(0, 300)}`] : []),
