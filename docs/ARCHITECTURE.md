@@ -293,7 +293,9 @@ A browser page cannot open a raw TCP or UDP socket. It has `fetch` and WebSocket
 
 ### 7.2 Which relay
 
-- The public relay `wss://wisp.mercurywork.shop/v86/` is the one used now.
+- **Order (item R1, `unkernel.js` `pickRelay`)**: the page tries the relays one by one, each for at most 4 s (WebSocket open plus the Wisp CONTINUE packet), and gives the SDK only the first that answers (the SDK itself would race a list and take the fastest to answer, which is not a preference). (1) our own relay `wss://wisp.feitores-varanda-0a.workers.dev/` (source `relay/worker.js`, Cloudflare Worker on a separate account, not the Hub's), (2) `wss://anura.pro/`, (3) `wss://wisp.mercurywork.shop/v86/` as the last resort. The three are "ours/known": no banner (SEC3). Why: N3 measured, one raw Wisp stream, 24 MB file: mercurywork 0.48 MB/s, anura 33 MB/s, curl direct 377 MB/s [CI-WebKit runner], so the old default relay was the bottleneck.
+- **Own relay locks** (`relay/README.md`): only Origin `https://hub.inkdos.workers.dev`, `https://inkdoshub.github.io`, `http://localhost[:port]`; private/loopback/link-local/CGNAT IP literals and localhost names refused; ports 25, 465, 587 refused; at most 16 streams per socket; TCP only. A Worker cannot open sockets to Cloudflare-hosted hosts, so those streams CLOSE at once.
+- The public relay `wss://wisp.mercurywork.shop/v86/` was the only default before R1.
 - An InkDOS Hub relay existed and was removed from the unkernel path on 30/11 (owner decision, `docs/GERENTE.md`, section 9): a Cloudflare Worker cannot open sockets to Cloudflare hosts (TLS end-of-file on `hub.inkdos.workers.dev` itself), and a binary-message problem was found. The history is in the commits of the Hub repository `inkdoshub.github.io`, which was not readable from this worker session; the exact dates are therefore not repeated here. Some code (`HUB_WISP` in `unkernel.js`) still accepts that address as a known value.
 - Earlier history (inkdoshub.github.io commits): the Hub tunnel was added on 5/11 on the Cloudflare Worker (Wisp for Linux, DNS over HTTPS); on 12/11 it read empty frames after Cloudflare started delivering binary WebSocket messages as Blob (fixed by reading them as ArrayBuffer), and the same day the Alpine terminal switched to the public relay only. Today `wss://hub.inkdos.workers.dev/net/wisp/` answers 404.
 - `?wisp=` accepts only `wss://`; another relay shows a banner (SEC3). `?net=0` switches the network off.
@@ -302,6 +304,8 @@ A browser page cannot open a raw TCP or UDP socket. It has `fetch` and WebSocket
 
 | Path | Number | Item |
 |---|---|---|
+| Raw Wisp client, 1 stream, 24 MB http file, from the runner | mercurywork 0.48, anura 33, curl direct 377 MB/s [CI-WebKit runner] | N3 round 1 |
+| Own relay (R1), 24.4 MB http file | raw Wisp client 17.4 MB/s, **guest `wget` 16.8 MB/s** [CI-WebKit 27.2]; anura guest 36, raw 109 (N3 round 2) | R1, N3 |
 | Page JavaScript WebSocket alone | 237 MB/s (local relay), 199 MB/s (public) [CI-WebKit] | N1 |
 | Guest `wget` through a local relay | 53 (cold) to 105 (warm) MB/s [CI-WebKit] | N1 |
 | Guest `wget` through the public relay | **0.57 to 1.24 MB/s** [CI-WebKit]; page idle 99.6 to 99.8% | N1, N1b, N2 |

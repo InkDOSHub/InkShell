@@ -1,0 +1,29 @@
+name: R1 own relay
+# Item R1: raw Wisp client + lock checks + guest wget through our Cloudflare Worker relay (relay/worker.js); WebKit, 1 job (tests/r1-relay.mjs).
+on:
+  push:
+    paths: ['tests/r1-relay.mjs', '.github/workflows/r1-relay.yml']
+  workflow_dispatch:
+jobs:
+  r1:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Playwright latest + ws (WebKit)
+        run: |
+          V=$(npm view playwright version) && echo "playwright $V"
+          timeout 400 sh -c "npm i -s --no-save --no-package-lock playwright@$V ws && npx playwright install --with-deps webkit"
+      - name: syntax
+        run: node --check tests/r1-relay.mjs && node --check relay/worker.js
+      - name: Relay check [CI-WebKit]
+        timeout-minutes: 18
+        env: { BROWSER: webkit }
+        run: |
+          set -o pipefail
+          timeout 900 node tests/r1-relay.mjs 2>&1 | tee r1.log
+      - name: Summary
+        if: always()
+        run: sed -n '/=== SUMMARY ===/,$p' r1.log | tee -a "$GITHUB_STEP_SUMMARY" || echo "no SUMMARY block"
