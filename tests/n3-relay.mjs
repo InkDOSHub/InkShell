@@ -1,3 +1,4 @@
+// (run 1)
 // Item N3 (measure only): is the ~0.5 MB/s guest download limit the RELAY or OUR CLIENT (SDK Wisp/TCP + guest)?
 // One job, WebKit, same runner, INTERLEAVED: for each round (3) every cell is run once, the order rotated per round.
 // Cells: relay {wisp.mercurywork.shop (default), anura.pro} x wispcopy {0,1} = the real page, guest `wget -O /dev/null` of one ~25 MB
