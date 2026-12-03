@@ -2,63 +2,58 @@
 
 <h1 align="center">InkShell</h1>
 
-<p align="center">A real Linux terminal in the browser: Alpine Linux on a real Linux kernel compiled to WebAssembly (unkernel), with apk, internet and your files, on iPad, iPhone and PC. InkSoC, our own x86-64 engine, stays as the reserve.</p>
+<p align="center">A real Linux computer in your browser: type commands, install programs and keep your files, on iPad, iPhone and PC. Nothing to install.</p>
 
 <p align="center"><b><a href="https://hub.inkdos.workers.dev/InkShell/">Open InkShell</a></b> · part of <a href="https://github.com/InkDOSHub/inkdoshub.github.io">InkDOS Hub</a> · MIT license</p>
 
 ## What it is
 
-InkShell is an Alpine Linux terminal that runs inside the browser, offline once loaded. The main target is Safari/WebKit on the iPad (XeOS), then iPhone and PC. It is part of [InkDOS Hub](https://hub.inkdos.workers.dev/).
+InkShell is a Linux terminal (Alpine Linux) that runs inside the web page. It is built first for Safari on the iPad (and the XeOS host app), then iPhone and PC. After the first load it works offline, except for things that need the internet (installing programs, downloads).
 
-- **Main engine: unkernel.** A real Linux kernel compiled to WebAssembly ([pithings/unkernel](https://github.com/pithings/unkernel), GPL-2.0) runs Alpine Linux for aarch64. `apk add` installs native Alpine packages; some programs (python3, gzip, grep, sort) use faster WebAssembly builds from the InkShell catalog. Default in every browser with WebAssembly JSPI and memory64 (Safari and iPadOS, Chrome and Edge).
-- **Reserve mode: InkSoC.** Our own engine plays the part of the Linux kernel (like WSL 1) and runs Alpine Linux 3.21 for x86-64. It opens by itself when the browser lacks JSPI or memory64, or when unkernel fails or takes more than 30 s to start; `?engine=x86` forces it. InkSoC is frozen (bug fixes only) and also runs InkOS .exe files.
-- First start creates your user and password (`sudo` works); type `help` for the guide.
-- Internet goes through a wisp relay (the InkDOS Hub relay first, a public one as reserve), or no network.
-- Your files stay in this browser between visits. The menu has Files (upload/download), Export/Import, WASM programs (the WebAssembly catalog), Monitor, mounting a folder of your device at `/mnt`, Settings and About.
-- Inside InkOS (`?inkos=1`) it becomes the Terminal app and the page header steps aside.
+On first start you create a user and password (`sudo` works). Type `help` for the guide.
 
-## How to use it
+## What you can do
 
-Open [hub.inkdos.workers.dev/InkShell/](https://hub.inkdos.workers.dev/InkShell/). Nothing to install.
+- **Install programs:** `apk add python3`, `apk add git`, and so on. Many are also offered as faster WebAssembly builds (the "WASM programs" menu entry).
+- **Download files:** `dl URL` downloads from npm and PyPI through the browser, which is fast (tens of MB/s). Other hosts work with `wget`, through a relay, at about 0.5 MB/s.
+- **Keep your files:** `/data` is saved in this browser. The menu (the three-line button) has Files (upload, download, view, edit), Export/Import, Mount, Settings, Monitor and About.
+- **Use folders of your device:** Mount puts a folder at `/mnt`. Safari cannot write back to a device folder directly, so changes made there wait until you press **Save changes**, which hands them over through the Share sheet or a download. `/mnt/browser` is always writable.
+- **Run big programs on small memory:** memory is stretched with compressed memory (zram) plus a swap disk kept in the browser's private storage (OPFS). Tune it in Settings > Memory; `memtest SIZE` (for example `memtest 3G`) checks it on your device. Slow is fine, a crash is not.
 
-| Address | Engine |
+## Keep your work safe
+
+- **Safari may erase a site's data after about 7 days without use.** Export often (menu, Export) and open InkShell from the home screen, which helps keep its data.
+- **Your files survive closing the tab; your running session does not.** If the tab is killed (for example by low memory), programs stop and are lost, but files in `/data` stay.
+- Use Export/Import to move everything to another device or keep a backup.
+
+## Limits
+
+- No incoming connections from outside: servers you start (a web server, `sshd`) are reachable only from inside the terminal (`127.0.0.1`).
+- It is a terminal: no desktop or 3D graphics.
+- Timer signals (`alarm`, `setitimer`) arrive at the program's next system call.
+
+## How it works (technical)
+
+- **Engine: unkernel.** A real Linux kernel compiled to WebAssembly ([pithings/unkernel](https://github.com/pithings/unkernel), 0.3.0) runs Alpine Linux for aarch64 in the page; `apk add` installs native Alpine packages. It needs WebAssembly JSPI and memory64 (Chrome/Edge 137+, Safari and iPadOS 27). Cores in Settings: 1 = kernel in the page, 2 or more = kernel in Web Workers.
+- **Reserve: InkSoC.** Our own x86-64 engine ([InkDOSHub/InkSoC](https://github.com/InkDOSHub/InkSoC), [ENGINE.md](ENGINE.md)) runs Alpine 3.21 x86-64. It is frozen (bug fixes only) and starts only from the button at the bottom of Settings or with `?engine=x86`.
+- **WASM programs:** python3, git, vim, clang, ffmpeg, coreutils, sqlite, jq and more run beside the kernel through InkShell's own bridge, as separate `.wasm` files fetched on demand.
+- **Files:** `/data` lives in the browser (IndexedDB); `/mnt` reads device files in pieces through `File.slice`, never the whole file in RAM.
+- **Network:** Wisp relay (the InkDOS Hub relay first, a public one as reserve), or none (`?net=0`); `?wisp=` accepts only `wss://` URLs.
+- Inside InkOS (`?inkos=1`) it becomes the Terminal app.
+- Numbers in the docs come from GitHub Actions ([CI-Chromium], [CI-WebKit]), not a real iPad. Details: `ROADMAP.md`, `docs/GERENTE.md`, `docs/ABOUT.md`.
+
+### Repository layout
+
+| Path | What |
 |---|---|
-| default (or `?engine=unkernel`) | unkernel: a real Linux kernel in WebAssembly (Alpine aarch64); needs WebAssembly JSPI and memory64 (Chrome/Edge 137+, Safari and iPadOS 27); otherwise InkSoC opens by itself |
-| `?engine=x86` (or `?engine=inksoc`) | InkSoC, reserve mode: Alpine 3.21 x86-64 on our own engine |
-
-Engine: unkernel always (owner decision 29/11). InkSoC never opens by itself: if unkernel cannot start, Settings ends with a "Start InkSoC (x86-64) instead" button (`?engine=x86`). Cores: 1 = kernel in the page (fastest for one task), 2 or more = kernel in Web Workers (faster when several programs run at once).
-
-Settings (menu, Settings): distro (Alpine aarch64 on unkernel, or Alpine 3.21 x86-64 on InkSoC), and on unkernel sliders for cores (more than 1 needs a cross-origin isolated page), memory (256 MB to 4 GB, capped by Calibrate memory) and disk size (2 to 64 GB, sparse, only grows), network checkboxes (Internet on/off, InkDOS Hub relay, public relay) and live RAM/CPU/heap bars. A change while Linux runs shows "Restart with these settings"; `?mem=`, `?net=0` and `?wisp=` in the address still win; `?wisp=` takes only `wss://` URLs, and a relay that is not ours shows a warning banner. About opens in its own window.
-
-## Using the terminal
-
-- **Top bar:** Running status plus CPU, memory, disk and network monitors (tap one for its card).
-- **Machine menu** (one menu): Files, WASM programs, Mount, Settings, About, Restart. **Files** lists your Linux files: Save, Share, **View** (opens the file in the InkDOS Hub viewers: image, PDF, video, text, office; plain browser tab outside the Hub) and **Edit** (types `nano '<path>'` in the terminal, without Enter).
-- **Paste:** Ctrl+V and Cmd+V paste into the terminal (as well as the paste key in the key bar).
-- **Mount:** a mounted device folder is writable where the browser allows it; on Safari it is read-only for now, and an overlay that makes it writable is planned (see [docs/MNT-BRIDGE.md](docs/MNT-BRIDGE.md)). `/mnt/browser` is always writable.
-- **Claude Code** runs in the terminal on unkernel ([docs/CLAUDE-CODE-TEST.md](docs/CLAUDE-CODE-TEST.md)).
-- **Engines and cores:** unkernel 0.3.0 is the only engine that starts by itself; InkSoC starts only from the button at the bottom of Settings (reserve engine). Cores: 1 = kernel in the page, 2 or more = kernel in Web Workers.
-- `bench` times the terminal on both engines (clock from `/proc/uptime`).
-
-## Limitations
-
-- **No incoming connections from outside.** Servers you start (`nc -l`, a web server, `sshd`) can only be reached from inside this terminal (`127.0.0.1`), because a browser page can't accept connections from the network. So `sshd` is not set up: only `ssh localhost` would reach it.
-- Timer signals (`alarm`, `setitimer`, `timer_create`) arrive at the program's next system call; a loop that never makes one doesn't get them.
-- No desktop or 3D graphics: it is a terminal.
-- **Swap** (programs bigger than the guest RAM): a swap file on the Linux disk, on by default except on iPad/iPhone/Safari, where it is experimental (swap writes raise the page memory in WebKit). Turn it on in Settings > Memory > *Swap file*, then restart Linux.
-
-## How it works
-
-Numbers are from CI (GitHub Actions runners): [CI-Chromium] and [CI-WebKit] = Playwright's browsers, not a real iPad. Details in `ROADMAP.md` and `docs/GERENTE.md`.
-
-| Part | What it does |
-|---|---|
-| **unkernel** (main engine) | A real Linux kernel compiled to WebAssembly ([pithings/unkernel](https://github.com/pithings/unkernel), GPL-2.0) runs Alpine Linux for aarch64 in the page. `apk add` installs native Alpine packages. Starts in about 0.6 s [CI-Chromium][CI-WebKit]. |
-| **WASM programs** | Programs compiled to WebAssembly (python3, git, vim, clang, ffmpeg, coreutils, sqlite, jq and more) run beside the kernel through InkShell's own bridge, where they are faster or lighter than the native ones: e.g. gzip/grep/sort cut the b.py test from 34.6 to 23.5 s [CI-WebKit]; python3 from the catalog cut peak memory from 949 to 642 MB [CI-WebKit]. |
-| **Your files** | `/data` is saved in this browser (IndexedDB); `/mnt` shows folders of your device and reads big files through `File.slice`, in pieces, never the whole file in RAM. |
-| **InkSoC** (reserve mode) | Our own engine ([InkDOSHub/InkSoC](https://github.com/InkDOSHub/InkSoC), [ENGINE.md](ENGINE.md)) plays the part of the Linux kernel, like WSL 1, and runs Alpine Linux 3.21 for x86-64 with a JIT. It opens by itself where unkernel cannot run (no WebAssembly JSPI or memory64, or a failed start) and with `?engine=x86`. Frozen: bug fixes only. It also runs InkOS `.exe` files. |
-
-unkernel against InkSoC on the same test (b.py, in one CI job): 23.5 vs 36.1 s [CI-WebKit] and 30.5 vs 27.6 s [CI-Chromium]; unkernel gets all 17 output hashes right, InkSoC 16. Open work: peak memory on WebKit (946 MB, target 700) and WASM program start-up cost.
+| `index.html`, `app.js`, `worker.js`, `sw.js` | page, engine worker, service worker |
+| `unkernel.js`, `inkwasi*.js`, `mnt-fs.js`, `monitor.js`, `dl.js` | unkernel engine glue, WASI bridge, `/mnt`, monitor, `dl` |
+| `wasi.js`, `wasi-worker.js`, `inkvideo.js` | WASM catalog programs |
+| `engine.wasm`, `engine-src/`, `linux.patch`, `engine-base.txt` | InkSoC engine |
+| `overlay/`, `alpine-rootfs.tar.gz`, `busybox` | what InkShell adds on top of Alpine; x86 root file system |
+| `vendor/` | xterm.js and unkernel |
+| `tools/`, `tests/`, `.github/workflows/` | build tools, tests and CI (tests run only on GitHub Actions) |
+| `docs/`, `ROADMAP.md`, `CLAUDE.md` | handbook, code map, queue and project rules |
 
 ## Inspirations
 
@@ -66,6 +61,7 @@ As ideas only, no code copied:
 
 - **Fabrice Bellard, [JSLinux](https://bellard.org/jslinux/) and [TinyEMU](https://bellard.org/tinyemu/)**: loading files over HTTP on demand, and importing/exporting files of the Linux system in the browser.
 - **[v86](https://github.com/copy/v86)** (BSD-2): used only as a speed yardstick (item 58).
+- **[unkernel](https://github.com/pithings/unkernel)** (MIT SDK, GPL-2.0 kernel build): the engine itself; InkShell builds on it, see License below.
 
 ## Third-party code used
 
@@ -110,4 +106,10 @@ Other InkDOS Hub repositories: [Hub](https://github.com/InkDOSHub/inkdoshub.gith
 
 ## License
 
-Code made here: [MIT](LICENSE). Third party: see "Third-party code used" and [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+- **InkShell's own code** (the page, the bridge, the catalog tooling, scripts) is [MIT](LICENSE).
+- **The Linux kernel** used by the engine ([unkernel](https://github.com/pithings/unkernel), GPL-2.0) and **some catalog programs** (GPL, LGPL, Apache, BSD and others) keep their own licenses. Each one is listed in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) with its version and a link to its source.
+- GPL code runs only as the kernel or as separate programs (separate `.wasm` files, downloaded on demand); it is not mixed into InkShell's MIT code.
+
+## Part of InkDOS Hub
+
+InkShell is one of the apps of [InkDOS Hub](https://hub.inkdos.workers.dev/), a free, open-source home screen of tools for iPad, iPhone and PC. Other repositories: [Hub](https://github.com/InkDOSHub/inkdoshub.github.io) · [InkSoC](https://github.com/InkDOSHub/InkSoC) · [InkCam](https://github.com/InkDOSHub/InkCam) · [InkMind](https://github.com/InkDOSHub/InkMind) · [InkArcade](https://github.com/InkDOSHub/InkArcade) · [InkBench](https://github.com/InkDOSHub/InkBench)
