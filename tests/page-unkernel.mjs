@@ -216,6 +216,31 @@ try {
   await send(`echo SW-A; cat /proc/swaps; grep -i swap /proc/meminfo; uname -r; dd if=/dev/zero of=/tmp/sw bs=1M count=8 2>/dev/null; chmod 600 /tmp/sw; mkswap /tmp/sw 2>&1 | tail -n 1; sudo -n swapon /tmp/sw 2>&1 | tail -n 1; cat /proc/swaps; echo SW-B\r`);
   if (await until(/SW-B\s*\n/, 30000)) { const t = await text(); console.log('[swap probe, CI-Chromium] ' + t.slice(t.lastIndexOf('SW-A'), t.lastIndexOf('SW-B')).replace(/\n+/g, ' / ')); }
 
+  // item S1: session snapshot. Boot 1 installed /etc/profile.d (the first shell predates it), so reload once, cd, reload again
+  const reboot = async () => {
+    await p.reload();
+    await p.evaluate(() => { if (!w) $('start').click(); });
+    const up = await until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 180000);
+    await p.waitForFunction(() => window.__uk && window.__uk.wasi !== 'starting', null, { timeout: 120000 }).catch(() => {});
+    return up;
+  };
+  var s1 = 'not run';
+  try {
+    const up1 = await reboot();
+    await send('mkdir -p ~/s1dir/sub && cd ~/s1dir/sub && [ "$PWD" = "$HOME/s1dir/sub" ] && echo s1-set-y""es\r');
+    const setOk = await until(/s1-set-yes/, 20000);
+    await send('echo s1 hist-marker-7391; sleep 1; echo s1-fl""ush\r');
+    await until(/s1-flush\s*\n/, 20000);
+    const up2 = await reboot();
+    await send('[ "$PWD" = "$HOME/s1dir/sub" ] && echo s1-pwd-y""es; [ -s "$HISTFILE.cwd" ] && echo s1-file-y""es; echo s1-env=$ENV; echo s1-hist=$(grep -c hist-marker-7391 "$HISTFILE" 2>/dev/null); echo s1-do""ne\r');
+    const doneOk = await until(/s1-done\s*\n/, 30000);
+    const t = await text();
+    const cwdOk = /s1-pwd-yes/.test(t), hist = (t.match(/s1-hist=(\d+)/) || [])[1];
+    s1 = `cwd ${cwdOk ? 'restored' : 'NOT restored'}, history lines with marker: ${hist}; file ${/s1-file-yes/.test(t)} env ${(t.match(/s1-env=(\S*)/) || [])[1]} up ${up1}/${up2} set ${setOk} done ${doneOk}` + (cwdOk ? '' : ' tail: ' + t.slice(-350).replace(/\s*\n+/g, ' | '));
+    check(up1 && up2 && cwdOk, 'session snapshot (S1): cd ~/s1dir/sub, reload, the shell starts there', t.slice(-1500));
+    console.log('[S1 history, reported not gate] ' + s1 );
+  } catch (e) { check(false, 'session snapshot (S1) ran', String(e && e.stack || e)); }
+
   // network: the InkDOS Hub Wisp relay (first choice of unkernel.js); reported, not required (outside service)
   await send('timeout 30 wget -q -T 20 -O - http://example.com 2>&1 | grep -o -m1 "Example Domain" || echo net-no; echo net-done\r');
   await untilAll(/net-done\s*\n[\s\S]*[$#⇒]/, 45000);
@@ -230,7 +255,7 @@ await browser.close();
 srv.close();
 const pass = results.filter(Boolean).length;
 console.log(`${pass}/${results.length} passed`);
-const summary = '=== SUMMARY ===\n' + (names.length > 12 ? names.filter((n) => n.startsWith('FAIL')).concat(['OK   ' + names.filter((n) => n.startsWith('OK')).length + ' checks (incl. export reminder)']) : names).map((n) => n.slice(0, 160)).join('\n') + `\n${pass}/${results.length} passed; prompt ${promptMs} ms, jq ${jqMs} ms [CI-Chromium]`;
+const summary = '=== SUMMARY ===\n' + (names.length > 12 ? names.filter((n) => n.startsWith('FAIL')).concat(['OK   ' + names.filter((n) => n.startsWith('OK')).length + ' checks (incl. export reminder, S1)']) : names).map((n) => n.slice(0, 160)).join('\n') + `\n${pass}/${results.length} passed; prompt ${promptMs} ms, jq ${jqMs} ms [CI-Chromium]; S1 ${s1}`;
 console.log(summary);
 if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, '```\n' + summary + '\n```\n');
 process.exit(pass === results.length && results.length ? 0 : 1);

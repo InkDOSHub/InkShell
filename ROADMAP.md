@@ -392,6 +392,7 @@ Fila proposta (ganho est. / pts): 89 awk WASM sem exnref ou fallback ao busybox 
 | 2026-12-03 | 5 | R2: relay fallback to anura for Cloudflare-hosted hosts (owner waiver "30 pts na fila Q2") | PR draft claude/r2-relay-cf-fallback | 2 |
 | 2026-12-03 | 5 | SEC5: workflow hygiene (ci-summary sanitising, env for inputs, SHA pin, sha256 of release downloads; waivers "30 pts na fila Q2", "1 frente por vez") | PR claude/sec5-workflows | 1 |
 | 2026-12-03 | 5 | C2-export: export reminder banner + storage persisted line (owner waivers "30 pts na fila Q2", "1 frente por vez") | PR claude/c2-export-reminder | 1 |
+| 2026-12-03 | 5 | S1 (session snapshot): shell returns to its last `cd` directory after a reload; `~/.ash_history` set (owner waivers "30 pts na fila Q2", past 90% credit) | PR claude/s1-session-snapshot | 2 |
 
 ## Fora (sem ponto até o dono mandar)
 Compat Windows InkSoC; Steam/CEF/jogos/instaladores; Wine WASM; JIT x86 antes do terminal; Blink; x86→WASM no aparelho; inkbuild/compilar git/ssh/gcc/node; apps gráficos, servidores, threads WASI; visual Hub/InkOS que não sirva o terminal.
