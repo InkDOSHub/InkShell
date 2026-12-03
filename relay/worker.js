@@ -12,6 +12,10 @@ const CONNECT_MS = 10000;
 const FALLBACK = 'https://anura.pro/'; // public Wisp relay, only for hosts a Worker cannot reach itself (Cloudflare-hosted)
 const FALLBACK_MS = 8000;     // anura must open and accept the stream within this time
 const BAD_PORTS = new Set([25, 465, 587]);
+const ALLOWED_PORTS = new Set([80, 443, 22, 9418]); // R3: http, https, ssh, git; anything else is refused
+const MAX_BYTES = 2 * 1024 * 1024 * 1024; // R3: DATA bytes (both directions) per WebSocket session
+const MAX_OPENS = 60;         // R3: CONNECTs per minute per WebSocket session (fixed window)
+const OPEN_WINDOW_MS = 60000;
 
 // Wisp close reasons
 const R_UNSPEC = 0x01, R_NETERR = 0x03, R_INVALID = 0x41, R_UNREACH = 0x42, R_TIMEOUT = 0x43, R_BLOCKED = 0x48, R_THROTTLED = 0x49;
@@ -74,6 +78,16 @@ function session(ws) {
   let chain = Promise.resolve(); // messages in order, even if a runtime hands us a Blob
   const send = (u8) => { try { ws.send(u8); } catch (e) {} };
   const close = (id, reason) => send(pkt(4, id, Uint8Array.of(reason)));
+  let total = 0, opens = 0, winStart = Date.now(), over = false; // R3: plain counters, nothing per chunk beyond an add and a compare
+  const count = (n) => { // true = byte cap reached: every stream gets CLOSE 0x49, then the socket closes
+    total += n;
+    if (total <= MAX_BYTES || over) return over;
+    over = true;
+    for (const [sid, st] of streams) { st.kill(); close(sid, R_THROTTLED); }
+    streams.clear();
+    try { ws.close(1000, 'byte cap'); } catch (e) {}
+    return true;
+  };
 
   send(cont(0, BUFFER));
 
@@ -102,11 +116,14 @@ function session(ws) {
 
   function open(id, p) {
     if (id === 0 || streams.has(id) || p.length < 4) return close(id, R_INVALID);
+    const now = Date.now();
+    if (now - winStart >= OPEN_WINDOW_MS) { winStart = now; opens = 0; }
+    if (over || ++opens > MAX_OPENS) return close(id, R_THROTTLED); // R3: counted before any lock, refused attempts count too
     const kind = p[0], port = p[1] | (p[2] << 8);
     let host;
     try { host = new TextDecoder('utf-8', { fatal: true }).decode(p.subarray(3)); } catch (e) { return close(id, R_INVALID); }
     if (kind !== 1) return close(id, R_BLOCKED);               // TCP only
-    if (!port || BAD_PORTS.has(port) || blockedHost(host)) return close(id, R_BLOCKED);
+    if (!port || !ALLOWED_PORTS.has(port) || BAD_PORTS.has(port) || blockedHost(host)) return close(id, R_BLOCKED);
     if (streams.size >= MAX_STREAMS) return close(id, R_THROTTLED);
 
     let sock;
@@ -116,7 +133,7 @@ function session(ws) {
     const early = []; // data written before connect() answered: replayed if the stream falls back
     const s = {
       write(u8) {
-        if (dead) return;
+        if (dead || count(u8.length)) return;
         queued += u8.length; pending++;
         if (!isUp && queued <= MAX_QUEUED) early.push(u8.slice());
         if (queued > MAX_QUEUED) return fail(R_THROTTLED);
@@ -156,7 +173,7 @@ function session(ws) {
         close(id, reason);
       };
       s.write = (u8) => {
-        if (ended) return;
+        if (ended || count(u8.length)) return;
         if (!up) { qbytes += u8.length; if (qbytes > MAX_QUEUED) return finish(R_THROTTLED); queue.push(u8.slice()); return; }
         try { out.send(pkt(2, 1, u8)); } catch (e) { return finish(R_NETERR); }
         if (++forwarded >= REFILL_EVERY) { forwarded = 0; send(cont(id, BUFFER)); }
@@ -184,6 +201,7 @@ function session(ws) {
               queue.length = 0;
             } else if (m[0] === 2 && sid === 1) {
               const body = m.subarray(5);
+              if (count(body.length)) return;
               for (let o = 0; o < body.length; o += CHUNK) send(pkt(2, id, body.subarray(o, o + CHUNK)));
             } else if (m[0] === 4 && sid === 1) finish(m[5] === 0x02 ? 0x02 : (m[5] || R_NETERR));
           }).catch(() => {});
@@ -198,6 +216,7 @@ function session(ws) {
         for (;;) {
           const { value, done: eof } = await reader.read();
           if (eof || dead) break;
+          if (count(value.length)) break;
           for (let o = 0; o < value.length; o += CHUNK) send(pkt(2, id, value.subarray(o, o + CHUNK)));
         }
         if (!dead) { dead = true; streams.delete(id); close(id, 0x02); } // 0x02 = voluntary end
