@@ -152,6 +152,7 @@ Autorizações em vigor (semana 3, até ter 1/12): sem teto de 30 pts; 27/11 sem
 - **Contorno para o usuário**: comando WASM sem uma função → chamar a versão x86 pelo caminho completo (`busybox find ...`, `/usr/bin/python3` após `apk add --x86 python3`).
 
 ## 10. Log (1 linha por merge, mais nova em cima)
+- 2026-12-03 | N1 (PR open, 1 pt, measure) | Wisp download stages: local relay + public relay, page WebSocket vs guest wget (SDK Wisp/TCP/NIC) vs disk write, WebKit 1 size 1 rep | tests/n1-wisp-stages.mjs + n1-wisp-stages.yml; results in docs/N1-WISP-STAGES.md after CI | next: pick the fix for the slow stage
 - 2026-12-02 | #227 | B2+B3 writable overlay on file-list mounts + Save changes | overlayFs (IndexedDB extents), Save changes dialog (Share sheet / download / .tar); page-unkernel test | merged main (S3/S4/C2) in round 6: app.js?v=148, unkernel.js?v=43, mnt-fs.js?v=2 | next: B4 measure iPad copy
 - 2026-12-03 | #227 | B2+B3 merge | merged with red s3 PSS job (1137 MB, pre-existing since S3) under owner waiver; iPad Save changes test pending | N1
 - 2026-12-02 | #239 (draft) | S4 swap space give-back (2 pts) | `swapClean()` in unkernel.js: swap files (`kwdisk/inkswap*` only) deleted at boot and on pagehide; `s4-giveback.yml` measures usage before/after memtest/after close/after reload | S4 result: CI green incl. [CI-WebKit] s4 (5 of 5 rounds; a Playwright-install timeout rerun not counted): memtest 600M OK before/after reload, swap files 62 -> 0 after close, boot 1104/1615 ms | next: manager merges
