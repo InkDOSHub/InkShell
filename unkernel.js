@@ -17,10 +17,12 @@
 import { createKernel, checkSupport, ConsoleRouter } from './vendor/unkernel/web.mjs?v=2';
 import { serveInkWasi } from './inkwasi.js?v=6';
 import { hostMount } from './mnt-fs.js?v=2';
+import { pickRelay } from './wisp-probe.js?v=1';
 
 const UK_VERSION = '0.3.0-261130-3ef745b'; // = vendor/unkernel/VERSION; item BF1: which engine last used the saved disk (localStorage uk-disk-engine)
 const HUB_WISP = 'wss://hub.inkdos.workers.dev/net/wisp/'; // the InkDOS Hub relay (worker.js: its reserve; here the first choice)
 const PUBLIC_WISP = 'wss://wisp.mercurywork.shop/v86/';
+const WISP_CANDIDATES = ['wss://anura.pro/']; // item N2: probed against PUBLIC_WISP at boot (wisp-probe.js); the fallback stays PUBLIC_WISP
 const DISTRO = new URL('vendor/unkernel/alpine.erofs', location.href).href;
 // item S2: the npm bundle with its kernel rebuilt with CONFIG_SWAP=y (vendor/unkernel/KERNEL); ?v= so browsers drop the old one
 const KERNEL = new URL('vendor/unkernel/unkernel.wasm?v=3', location.href);
@@ -404,6 +406,8 @@ export function boot({ emit }) {
     dim('[ OK ] Checked browser features (' + Math.round(performance.now() - t0) + ' ms)');
     // Settings (app.js, start message `uk`): cores, memory, disk size, relays; the address (?mem=, ?net=0, ?wisp=) wins
     const uk = m.uk || {};
+    // item N2: probe the relays in the background while the rest of the boot runs (cached 1 h); awaited where the network is built
+    const relayP = q.get('wisp') || q.get('net') === '0' ? null : pickRelay(PUBLIC_WISP, WISP_CANDIDATES).catch(() => null);
     // swap (items S2/S3): Settings > Memory > Swap (app.js swapOn(), on by default); ?swap=0 / ?swap=1 wins
     swap = q.get('swap') ? q.get('swap') !== '0' : !!uk.swap;
     // zram (item S3a): compressed swap in the guest RAM, the default in WebKit (app.js zramOn()); ?zram=0/1 wins
@@ -447,7 +451,9 @@ export function boot({ emit }) {
     dim('[ .. ] Machine: ' + cpus + (cpus > 1 ? ' CPUs, ' : ' CPU, ') + mem + ' MiB of memory');
     // owner 30/11: no InkDOS Hub relay (a Cloudflare Worker cannot open TLS to Cloudflare-hosted sites, the Hub included): public relay only
     let net;
-    if (m.network !== 'off' && q.get('net') !== '0') net = { kind: 'net', backend: { kind: 'wisp', servers: q.get('wisp') ? [q.get('wisp')] : [PUBLIC_WISP] } };
+    let relay = q.get('wisp') || PUBLIC_WISP;
+    if (relayP) { const pk = await relayP; if (pk) { relay = pk.url; info.relay = pk; dim('[ OK ] Wisp relay ' + pk.url.replace(/^wss:\/\//, '') + (pk.cached ? ' (cached)' : ' (probe ' + JSON.stringify(pk.rates) + ' MB/s)')); } }
+    if (m.network !== 'off' && q.get('net') !== '0') net = { kind: 'net', backend: { kind: 'wisp', servers: [relay] } };
     const disks = [];
     if (q.get('data') !== '0') {
       lock = memData ? { mode: 'snapshot', release() {} } : await dataLock();
