@@ -24,7 +24,7 @@ On first start you create a user and password (`sudo` works). Type `help` for th
 
 ## Keep your work safe
 
-- **Safari may erase a site's data after about 7 days without use.** Export often (menu, Export) and open InkShell from the home screen, which helps keep its data.
+- **Safari may erase a site's data after about 7 days without use.** Export often (menu, Export) and open InkShell from the home screen, which helps keep its data. When it is not a Home Screen app, you have files and the last Export is older than 3 days, a small banner reminds you (Export now / Later).
 - **Your files survive closing the tab; your running session does not.** If the tab is killed (for example by low memory), programs stop and are lost, but files in `/data` stay.
 - Use Export/Import to move everything to another device or keep a backup.
 

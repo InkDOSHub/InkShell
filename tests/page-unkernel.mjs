@@ -189,6 +189,22 @@ try {
   await send('inkvideo info; echo iv1-rc=$?\r');
   check(await untilAll(/WebCodecs: yes[\s\S]*iv1-rc=0/, 60000), 'inkvideo info: WebCodecs in the program\'s Worker');
 
+  // C2: export reminder banner (Chromium is not standalone, no ?inkos): recent export = hidden; old/never + a file = shown; Later hides
+  await send('echo c2 > ~/c2note.txt; echo c2-made\r');
+  await untilAll(/c2-made\s*\n/, 30000);
+  await p.evaluate(() => { localStorage.setItem('ink.lastExport', String(Date.now())); localStorage.removeItem('ink.exportSnooze'); nudgeProbe = true; w.postMessage({ type: 'ls', path: '' }); });
+  await p.waitForFunction(() => !nudgeProbe, null, { timeout: 30000 }).catch(() => {});
+  const nv = () => p.evaluate(() => !$('nudge').hidden);
+  const c2a = await nv();
+  await p.evaluate(() => { localStorage.setItem('ink.lastExport', String(Date.now() - 4 * 86400000)); __nudge.check(); });
+  const c2b = await nv();
+  await p.evaluate(() => $('nudge-later').click());
+  const c2c = await nv();
+  await p.evaluate(() => { localStorage.removeItem('ink.lastExport'); localStorage.removeItem('ink.exportSnooze'); __nudge.check(); });
+  const c2d = await nv();
+  check(!c2a && c2b && !c2c && c2d, 'export reminder: hidden after a recent export; shown when old/never with a file; Later hides it', JSON.stringify([c2a, c2b, c2c, c2d]));
+  await p.evaluate(() => { localStorage.setItem('ink.lastExport', String(Date.now())); __nudge.check(); });
+
   // Files window: View (Hub viewers) beside Save; Edit types nano '<path>' without Enter and goes back to the terminal
   await p.evaluate(() => { $('down').click(); dlRow = { path: "/tmp/x'y.txt", el: null }; dlReady("/tmp/x'y.txt", new File(['hi'], "x'y.txt")); });
   check(await p.evaluate(() => !!$('dl-view') && !!$('dl-edit') && !!$('dl-acts').querySelector('a[download]')), 'Files window: Save, View and Edit buttons');
@@ -214,7 +230,7 @@ await browser.close();
 srv.close();
 const pass = results.filter(Boolean).length;
 console.log(`${pass}/${results.length} passed`);
-const summary = '=== SUMMARY ===\n' + names.map((n) => n.slice(0, 160)).join('\n') + `\n${pass}/${results.length} passed; prompt ${promptMs} ms, jq ${jqMs} ms [CI-Chromium]`;
+const summary = '=== SUMMARY ===\n' + (names.length > 12 ? names.filter((n) => n.startsWith('FAIL')).concat(['OK   ' + names.filter((n) => n.startsWith('OK')).length + ' checks (incl. export reminder)']) : names).map((n) => n.slice(0, 160)).join('\n') + `\n${pass}/${results.length} passed; prompt ${promptMs} ms, jq ${jqMs} ms [CI-Chromium]`;
 console.log(summary);
 if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, '```\n' + summary + '\n```\n');
 process.exit(pass === results.length && results.length ? 0 : 1);
