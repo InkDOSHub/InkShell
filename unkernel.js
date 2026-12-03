@@ -135,6 +135,29 @@ function noSupport(why) {
 
 export function boot({ emit }) {
   const q = new URLSearchParams(location.search);
+  /* item F2: WebKit keeps the Wisp receive garbage (~3.2 B per byte, MEM1) until a rare full GC (at ~750 MB of anon it dropped 743 -> 391 MB).
+     Every 16 MB received by any WebSocket, run a short burst that may make WebKit collect early. ?ukgc=MODE (0 = off) picks the burst:
+     eden (millions of short-lived small objects), graph (a 1M-object graph kept then dropped), clone (structuredClone + MessageChannel of 32 MB), str (big flat strings). */
+  const gcMode = q.get('ukgc') || '0';
+  if (gcMode !== '0' && window.WebSocket) {
+    const burst = {
+      eden() { let x; for (let i = 0; i < 4e6; i++) x = { a: i, b: [i] }; return x; },
+      graph() { const a = []; for (let i = 0; i < 1e6; i++) a.push({ i, p: [i, i] }); a.length = 0; },
+      clone() { const b = new ArrayBuffer(32 << 20); structuredClone(b); const c = new MessageChannel(); c.port1.onmessage = () => c.port1.close(); c.port2.postMessage(b.slice(0, 1 << 20)); c.port2.close(); },
+      str() { for (let i = 0; i < 4; i++) { const s = 'x'.repeat(1 << 24) + i; s.charCodeAt(s.length - 1); } },
+    }[gcMode];
+    if (burst) {
+      const WS = window.WebSocket; let acc = 0, busy = false;
+      window.WebSocket = new Proxy(WS, { construct(t, a, nt) {
+        const ws = Reflect.construct(t, a, nt);
+        ws.addEventListener('message', (e) => {
+          const d = e.data; acc += (d && (d.byteLength || d.size || d.length)) || 0;
+          if (acc >= (16 << 20) && !busy) { acc = 0; busy = true; setTimeout(() => { try { burst(); (window.__uk || {}).gcBursts = (((window.__uk || {}).gcBursts) || 0) + 1; } catch (er) {} busy = false; }, 0); }
+        });
+        return ws;
+      } });
+    }
+  }
   const out = (text) => emit({ type: 'out', text });
   const dim = (s) => out('\x1b[2m' + s + '\x1b[0m\r\n');
   // boot steps as lines, like unkernel.dev ([ .. ] / [ OK ] with times), so a slow start does not look frozen

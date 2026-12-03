@@ -1,0 +1,31 @@
+name: F2 GC by rx volume
+# Item F2: which burst (ukgc=eden|graph|clone|str) makes WebKit collect the Wisp garbage early; MEM1 sequence (python3, 60 MB wget, nodejs)
+# per mode, 1 rep, WebKit. tests/mem1-page-memory.mjs with GC=<mode>. Result: docs/MEM1-PAGE-MEMORY.md (F2 section).
+on:
+  pull_request:
+    paths: ['unkernel.js', 'tests/mem1-page-memory.mjs', '.github/workflows/f2-gc-rx.yml']
+  workflow_dispatch:
+jobs:
+  f2:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: syntax
+        run: node --check tests/mem1-page-memory.mjs && node --check unkernel.js
+      - name: Playwright 1.65.1 (WebKit)
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
+      - name: MEM1 sequence per mode [CI-WebKit]
+        timeout-minutes: 55
+        env: { BROWSER: webkit, NOMEM: '1' }
+        run: |
+          for m in 0 eden graph clone str; do
+            GC=$m OUT=f2-$m timeout 600 node tests/mem1-page-memory.mjs > f2-$m.log 2>&1 || true
+          done
+      - name: Summary
+        if: always()
+        run: |
+          { echo '=== SUMMARY ==='; for m in 0 eden graph clone str; do grep -h "PEAK PSS\|idle -> end\|MEM1 page memory timeline" f2-$m-summary.txt 2>/dev/null || echo "FAIL $m no summary"; done; } | tee -a "$GITHUB_STEP_SUMMARY"

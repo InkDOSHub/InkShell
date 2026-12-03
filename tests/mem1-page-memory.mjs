@@ -132,7 +132,7 @@ const dog = setTimeout(() => { err += 'watchdog 40 min; '; say('WATCHDOG'); fini
 let boot = 0;
 try {
   const t0 = Date.now();
-  await lim(p.goto(BASE + '?engine=unkernel&mem=384'), 60000, 'load');
+  await lim(p.goto(BASE + '?engine=unkernel&mem=384' + (process.env.GC ? '&ukgc=' + process.env.GC : '')), 60000, 'load');
   await lim(p.evaluate(() => { if (!w) $('start').click(); }), 30000, 'start');
   if (!(await until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 240000))) throw new Error('no prompt');
   boot = Date.now() - t0;
@@ -142,8 +142,8 @@ try {
   if (isoUrl) await stg('3 wget ~60 MB public file -> /dev/null', () => sh(`timeout 540 wget -q -O /dev/null ${isoUrl}; echo rc=$?`, 600000));
   await stg('4 apk add --native nodejs', () => sh('timeout 540 apk add --native nodejs 2>&1 | tail -n 1; echo rc=$?', 600000));
   await stg('5 rest 20 s', async () => { await p.waitForTimeout(20000); });
-  await stg('6 memtest 512M (zram + swap disk)', () => sh('memtest 512M 2>&1 | tail -n 2', 900000));
-  await stg('7 rest 15 s', async () => { await p.waitForTimeout(15000); });
+  if (!process.env.NOMEM) await stg('6 memtest 512M (zram + swap disk)', () => sh('memtest 512M 2>&1 | tail -n 2', 900000));
+  if (!process.env.NOMEM) await stg('7 rest 15 s', async () => { await p.waitForTimeout(15000); });
 } catch (e) { err += String(e && e.message || e); say('ERROR ' + (e && e.stack || e)); }
 clearInterval(timer); clearTimeout(dog);
 await ctx.close().catch(() => {});
@@ -156,14 +156,14 @@ function finish() {
   const idle = R('1'), after = R('7');
   const d = (a, b, k) => (a && b ? b[k] - a[k] : '-');
   const sum = [
-    `[${TAG}] ${tl.length ? 'OK' : 'FAIL'} MEM1 page memory timeline (${ver}); boot ${boot} ms; ${tl.length} samples every 2 s`,
+    `[${TAG}] ${tl.length ? 'OK' : 'FAIL'} MEM1 page memory timeline ukgc=${process.env.GC || '(default)'} (${ver}); boot ${boot} ms; ${tl.length} samples every 2 s`,
     `[${TAG}] PEAK PSS ${top.total} MB at ${top.t} s in "${top.stage}": web ${top.web} (guest wasm Memory ${top.big}, code ${top.code}, other anon ${top.anon}, files ${top.file}) + net ${top.net} + ui ${top.ui} + gpu ${top.gpu}`,
     ...rows.map((r) => `[${TAG}] ${r.name}: ${Math.round(r.ms / 1000)} s, peak ${r.peak.total} (Memory ${r.peak.big}, anon ${r.peak.anon}, code ${r.peak.code}, file ${r.peak.file}, other procs ${r.peak.net + r.peak.ui + r.peak.gpu}); end ${r.end.total}; guest anon ${r.g && r.g.anon} cache ${r.g && r.g.cache} swapUsed ${r.g && r.g.swapUsed} zram ${r.g && r.g.zramUsed}/${r.g && r.g.zramOrig} rx ${r.g && r.g.rxMB} MB`),
     `[${TAG}] idle -> end: PSS ${idle ? idle.end.total : '-'} -> ${after ? after.end.total : '-'}; anon ${idle ? idle.end.anon : '-'} -> ${after ? after.end.anon : '-'}; Memory ${idle ? idle.end.big : '-'} -> ${after ? after.end.big : '-'}`,
     ...(err ? [`[${TAG}] ERROR: ${err.slice(0, 300)}`] : []),
   ].join('\n');
-  fs.writeFileSync('mem1-summary.txt', sum + '\n');
-  fs.writeFileSync('mem1-timeline.json', JSON.stringify({ tl, rows }));
+  fs.writeFileSync((process.env.OUT || 'mem1') + '-summary.txt', sum + '\n');
+  fs.writeFileSync((process.env.OUT || 'mem1') + '-timeline.json', JSON.stringify({ tl, rows }));
   say('=== SUMMARY ===\n' + sum);
   srv.close();
   process.exit(tl.length && !err ? 0 : 1);
