@@ -23,6 +23,7 @@ on:
       - "M10 memory parts"
       - "M11 apk memory"
       - "MEM1 page memory"
+      - "F1 Wisp copy"
       - "M12 speed gap"
       - "M14 files"
       - "M16 SDK copies"

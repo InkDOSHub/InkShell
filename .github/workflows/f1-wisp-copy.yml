@@ -1,0 +1,34 @@
+name: F1 Wisp copy
+# Item F1: A/B of ?wispcopy=0|1 (wispcopy.js: pooled frames + cached Memory views in the kernel Worker). Per mode one run of the MEM1 sequence
+# (25 MB wget, python3, 60 MB wget, nodejs; no memtest), WebKit, 2 runs each (0,1,0,1). Result: docs/MEM1-PAGE-MEMORY.md (F1 section).
+on:
+  pull_request:
+    paths: ['wispcopy.js', 'unkernel.js', 'tests/mem1-page-memory.mjs', '.github/workflows/f1-wisp-copy.yml']
+  workflow_dispatch:
+jobs:
+  f1:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: syntax
+        run: node --check tests/mem1-page-memory.mjs && node --check unkernel.js && node --check wispcopy.js
+      - name: Playwright 1.65.1 (WebKit)
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
+      - name: MEM1 sequence per mode [CI-WebKit]
+        timeout-minutes: 60
+        env: { BROWSER: webkit, NOMEM: '1', WGET25: '1' }
+        run: |
+          for r in a0 a1 b0 b1; do
+            WISPCOPY=${r#?} OUT=f1-$r timeout 840 node tests/mem1-page-memory.mjs > f1-$r.log 2>&1 || true
+          done
+      - name: Summary
+        if: always()
+        run: |
+          { echo '=== SUMMARY ==='; for r in a0 a1 b0 b1; do grep -h "PEAK PSS\|25 MB wget\|state " f1-$r-summary.txt 2>/dev/null | cut -c1-210 | sed "s/^/$r /" || true; [ -s f1-$r-summary.txt ] || echo "FAIL $r no summary"; done; } | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: f1, path: 'f1-*.log' }

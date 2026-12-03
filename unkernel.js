@@ -17,6 +17,7 @@
 import { createKernel, checkSupport, ConsoleRouter } from './vendor/unkernel/web.mjs?v=2';
 import { serveInkWasi } from './inkwasi.js?v=7';
 import { hostMount } from './mnt-fs.js?v=2';
+import { install as wispCopy, WISPCOPY_DEFAULT } from './wispcopy.js?v=1';
 
 const UK_VERSION = '0.3.0-261130-3ef745b'; // = vendor/unkernel/VERSION; item BF1: which engine last used the saved disk (localStorage uk-disk-engine)
 const HUB_WISP = 'wss://hub.inkdos.workers.dev/net/wisp/'; // the InkDOS Hub relay (worker.js: its reserve; here the first choice)
@@ -160,6 +161,9 @@ export function boot({ emit }) {
   let startMsg = null, memData = false, setupDone = false;
   const t0 = performance.now();
   const info = (window.__uk = { t0, stages: [], wasi: 'starting' });
+  // item F1: fewer copies on the Wisp receive path in the SDK's kernel Worker (wispcopy.js); ?wispcopy=0|1
+  info.wispcopy = {};
+  if (q.get('wispcopy') ? q.get('wispcopy') !== '0' : WISPCOPY_DEFAULT) wispCopy(info.wispcopy);
   const later = []; // messages that need the kernel (store, files, mounts) before it is up
   const PATH = 'export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin; ';
   const root = (cmd, args = [], o = {}) => vm.exec('sh', ['-c', PATH + cmd, ...args], { user: 'root', timeout: 120000, ...o });

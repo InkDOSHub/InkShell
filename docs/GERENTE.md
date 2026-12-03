@@ -236,4 +236,5 @@ Formato: `AAAA-MM-DD | #PR | item | resultado curto | próximo passo`
 - 2026-12-02 | MK1 | mawk ready at first prompt: inksoc-uk-setup runs `apk add mawk` (timeout 60, root) after binfmt; lazy background install stays as fallback | in PR (branch claude/mawk-mk1) | next: check awk -W version after boot on iPad
 - 2026-12-02 | CIPW | descartado (owner 2/12: Playwright install stays as is, slow but reliable); 1 pt burned | #230 closed | next: none
 - 2026-12-02 | DOC1 | About tutorial (7 collapsible sections: start, files, editing, installing, inkmenu, bench, erase) + `inkmenu` wrapper in overlay (runs inkdos-setup if python3 is missing, then the Hub inkmenu.py v12); test checks headings and that the wrapper is installed | in PR (branch claude/about-tutorial) | next: owner tries `inkmenu` on the iPad
+- 2026-12-03 | F1 | Wisp zero-copy: socket is in the SDK's kernel Worker (inline minified string), so `wispcopy.js` patches the worker source at the `Blob` boundary; A/B pending | in PR (branch claude/f1-wisp-copy) | next: read `f1-wisp-copy.yml` SUMMARY, decide default
 Registros mais antigos: `docs/LOG-ARQUIVO.md`.
