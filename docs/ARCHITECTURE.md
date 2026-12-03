@@ -322,6 +322,8 @@ Reading: the slowness is on the relay side (pacing per WebSocket), medium confid
 - **No inbound.** Servers started in the guest are reachable only inside the terminal.
 - **Guest TLS.** The guest has no TLS client of its own in the plain image: `wget https` hung, `curl` was a shim (D1). The WASM catalog provides curl and Python with TLS through the bridge (item 82, 76).
 
+- **Phase timing (item P1)**: on a terminal, the `apk` wrapper ends `apk add|upgrade|fix|update` with `apk: download 24.4 MB in 1.5 s (16.3 MB/s) | install 2.1 s | total 3.8 s`; download = the window where the guest rx counter grew (sampled every 0.5 s), install = total minus download, so slow download points at the relay and slow install at swap/disk.
+
 ### 7.5 A download, step by step
 
 ```mermaid
