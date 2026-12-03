@@ -131,3 +131,4 @@ const out = sum.join('\n');
 say(out);
 if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, '```\n' + out + '\n```\n');
 process.exit(bad || !gain ? 1 : 0);
+
