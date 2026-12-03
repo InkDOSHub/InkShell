@@ -1,0 +1,25 @@
+name: N2 Wisp fast
+# Item N2: relay control (page JS, 1 vs 4 streams, candidate relays) and, later, the before/after guest download (tests/n2-gain.mjs).
+on:
+  push:
+    paths: ['tests/n2-relay-control.mjs', 'tests/n2-gain.mjs', '.github/workflows/n2-wisp-fast.yml']
+  workflow_dispatch:
+jobs:
+  control:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Playwright WebKit
+        run: |
+          V=$(npm view playwright version) && timeout 400 sh -c "npm i -s --no-save --no-package-lock playwright@$V ws@8 && npx playwright install --with-deps webkit"
+      - name: Relay control [CI-WebKit]
+        timeout-minutes: 18
+        run: |
+          set -o pipefail
+          timeout 1000 node tests/n2-relay-control.mjs 2>&1 | tee n2c.log
+      - name: Summary
+        if: always()
+        run: sed -n '/=== SUMMARY ===/,$p' n2c.log | tee -a "$GITHUB_STEP_SUMMARY" || echo "no SUMMARY block"
