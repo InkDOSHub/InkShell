@@ -621,9 +621,9 @@ $('imp').onclick = () => {
    a small banner; it never blocks the terminal. Not shown inside InkOS (?inkos=1). All text via textContent. */
 const NUDGE_EXP = 'ink.lastExport', NUDGE_SNZ = 'ink.exportSnooze', NUDGE_MS = 3 * 86400000;
 let nudgeProbe = false, nudgeFiles = false;
-const lsMem = {}; // item B1: in-memory copy, so Later still hides for the session when localStorage throws
-const lsGet = (k) => { try { const v = +localStorage.getItem(k) || 0; return Math.max(v, lsMem[k] || 0); } catch (e) { return lsMem[k] || 0; } };
-const lsSet = (k, v) => { lsMem[k] = +v; try { localStorage.setItem(k, String(v)); } catch (e) {} };
+const lsMem = {}, lsOnly = {}; // item B1: in-memory copy, used when localStorage throws, so Later still hides for the session
+const lsGet = (k) => { if (lsOnly[k]) return lsMem[k] || 0; try { return +localStorage.getItem(k) || 0; } catch (e) { return lsMem[k] || 0; } };
+const lsSet = (k, v) => { lsMem[k] = +v; try { localStorage.setItem(k, String(v)); delete lsOnly[k]; } catch (e) { lsOnly[k] = true; } };
 function nudgeStandalone() {
   try { return navigator.standalone === true || matchMedia('(display-mode: standalone)').matches; } catch (e) { return false; }
 }
