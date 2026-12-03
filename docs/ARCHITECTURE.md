@@ -295,6 +295,7 @@ A browser page cannot open a raw TCP or UDP socket. It has `fetch` and WebSocket
 
 - The public relay `wss://wisp.mercurywork.shop/v86/` is the one used now.
 - An InkDOS Hub relay existed and was removed from the unkernel path on 30/11 (owner decision, `docs/GERENTE.md`, section 9): a Cloudflare Worker cannot open sockets to Cloudflare hosts (TLS end-of-file on `hub.inkdos.workers.dev` itself), and a binary-message problem was found. The history is in the commits of the Hub repository `inkdoshub.github.io`, which was not readable from this worker session; the exact dates are therefore not repeated here. Some code (`HUB_WISP` in `unkernel.js`) still accepts that address as a known value.
+- Earlier history (inkdoshub.github.io commits): the Hub tunnel was added on 5/11 on the Cloudflare Worker (Wisp for Linux, DNS over HTTPS); on 12/11 it read empty frames after Cloudflare started delivering binary WebSocket messages as Blob (fixed by reading them as ArrayBuffer), and the same day the Alpine terminal switched to the public relay only. Today `wss://hub.inkdos.workers.dev/net/wisp/` answers 404.
 - `?wisp=` accepts only `wss://`; another relay shows a banner (SEC3). `?net=0` switches the network off.
 
 ### 7.3 Measured speed
