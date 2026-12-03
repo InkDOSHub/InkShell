@@ -121,6 +121,37 @@ del_one() {
   rm -f "$DB/$1"; echo "($1) WebAssembly build removed"
 }
 
+# item P1: on a terminal (or the page's Store), Alpine's "apk add|upgrade|fix|update" ends with one line telling the network
+# part from the disk/CPU part: "apk: download 24.4 MB in 1.5 s (16.3 MB/s) | install 2.1 s | total 3.8 s". apk streams (it
+# installs each package while the next downloads), so "download" = the window in which the guest's receive counter
+# (/proc/net/dev, no "lo") grew, sampled every 0.5 s by a background loop; install = total - download. Only shell builtins
+# and /proc/uptime (centiseconds), so it does not change apk's output, behaviour or exit code. Quiet when not a terminal.
+rxsum() { RX=0; while read -r l; do case "$l" in *:*) i=${l%%:*}; i=${i##* }; [ "$i" = lo ] && continue; set -- ${l#*:}; RX=$((RX + $1)) ;; esac; done < /proc/net/dev; }
+nowcs() { read -r u _ < /proc/uptime; CS=${u%.*}${u#*.}; CS=${CS#"${CS%%[!0]*}"}; : "${CS:=0}"; }
+sec1() { v=$(((${1} + 5) / 10)); S="$((v / 10)).$((v % 10)) s"; } # centiseconds -> "1.5 s"
+timed_apk() {
+  if [ -z "$INKSOC_PROGRESS" ] && ! [ -t 2 ]; then $APK "$@"; return $?; fi
+  [ -r /proc/net/dev ] && [ -r /proc/uptime ] || { $APK "$@"; return $?; }
+  tl=/tmp/.apk-timing.$$; : > "$tl"; rxsum; rx0=$RX; nowcs; t0=$CS
+  ( pc=$t0; last=$rx0; while :; do sleep 0.5; rxsum; if [ "$RX" -gt "$last" ]; then nowcs; echo "$pc $CS $RX" >> "$tl"; last=$RX; fi; nowcs; pc=$CS; done ) 2>/dev/null &
+  sp=$!
+  $APK "$@"; rc=$?
+  kill "$sp" 2>/dev/null; wait "$sp" 2>/dev/null
+  rxsum; rxe=$RX; nowcs; tot=$((CS - t0)); [ "$tot" -ge 1 ] || tot=1
+  ds=0; db=$((rxe - rx0)); a=; z=
+  while read -r x y _; do [ -z "$a" ] && a=$x; z=$y; done < "$tl"
+  rm -f "$tl"
+  [ -n "$a" ] && ds=$((z - a)); [ "$ds" -ge 1 ] || ds=1; [ "$ds" -gt "$tot" ] && ds=$tot
+  sec1 $tot; T=$S
+  if [ -z "$a" ] || [ "$db" -lt 1024 ]; then printf 'apk: no download | total %s\n' "$T" >&2
+  else
+    sec1 $ds; D=$S; sec1 $((tot - ds)); I=$S
+    if [ "$db" -ge 1048576 ]; then m=$((db * 10 / 1048576)); sz="$((m / 10)).$((m % 10)) MB"; else sz="$((db / 1024)) KB"; fi
+    r=$((db * 1000 / (1048576 * ds))); printf 'apk: download %s in %s (%s.%s MB/s) | install %s | total %s\n' "$sz" "$D" "$((r / 10))" "$((r % 10))" "$I" "$T" >&2
+  fi
+  return $rc
+}
+
 case "$cmd" in
 add|del)
   # split the names: WebAssembly ones are handled here, the rest (and all options) go to apk
@@ -145,7 +176,7 @@ add|del)
     left=; for a in "$@"; do case "$a" in -*|"$cmd") ;; *) left=1 ;; esac; done
     [ -z "$left" ] && exit "$rc"
   fi
-  $APK "$@" || rc=$?
+  if [ "$cmd" = add ]; then timed_apk "$@" || rc=$?; else $APK "$@" || rc=$?; fi
   exit "$rc" ;;
 search)
   $APK "$@"; rc=$?
@@ -161,4 +192,5 @@ info)
     exit 0
   fi ;;
 esac
+case "$cmd" in upgrade|fix|update) timed_apk "$@"; exit $? ;; esac
 exec $APK "$@"

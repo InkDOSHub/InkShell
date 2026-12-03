@@ -47,7 +47,7 @@ async function until(re, ms) {
     await p.waitForTimeout(200);
   }
 }
-let promptMs = -1, wasiMs = -1, jqMs = -1, storeMs = -1;
+let timing = 'n/a', promptMs = -1, wasiMs = -1, jqMs = -1, storeMs = -1;
 const has = (re) => text().then((s) => re.test(s));
 async function untilAll(re, ms) { // re matched after the last marker typed
   const t0 = Date.now();
@@ -169,6 +169,16 @@ try {
   check(await untilAll(/OK: jq installed[\s\S]*\[2,4,6\]\s*\njq-rc=0/, 180000), 'apk add jq (WebAssembly catalog) + jq runs: [2,4,6]');
   jqMs = Date.now() - t1;
 
+  // item P1: native Alpine "apk add" ends with a phase-timing line (download | install | total); needs the relay, so a failed apk is reported, not gated
+  await send('apk add --native --no-cache tree 2>&1; echo tree-rc=$?\r');
+  if (await untilAll(/tree-rc=\d+/, 240000)) {
+    const tt = await text();
+    const rcm = tt.match(/tree-rc=(\d+)/), line = (tt.match(/^apk: (?:download [\d.]+ (?:MB|KB) in [\d.]+ s \([\d.]+ MB\/s\) \| install [\d.]+ s|no download) \| total [\d.]+ s$/m) || [])[0];
+    if (rcm && rcm[1] === '0') check(!!line, 'apk add (native, tree) ends with the phase-timing line', tt.slice(-1200));
+    else console.log('apk add --native tree failed (network?), timing line not checked');
+    timing = line || 'n/a';
+  } else check(false, 'apk add --native tree finished', '');
+
   // ☰ Store: install sed
   t1 = Date.now();
   await p.evaluate(() => $('store').click());
@@ -230,7 +240,8 @@ await browser.close();
 srv.close();
 const pass = results.filter(Boolean).length;
 console.log(`${pass}/${results.length} passed`);
-const summary = '=== SUMMARY ===\n' + (names.length > 12 ? names.filter((n) => n.startsWith('FAIL')).concat(['OK   ' + names.filter((n) => n.startsWith('OK')).length + ' checks (incl. export reminder)']) : names).map((n) => n.slice(0, 160)).join('\n') + `\n${pass}/${results.length} passed; prompt ${promptMs} ms, jq ${jqMs} ms [CI-Chromium]`;
+const failed = names.filter((n) => n.startsWith('FAIL')).slice(0, 10).map((n) => n.slice(0, 160)); // <= 15 lines in all
+const summary = '=== SUMMARY ===\n' + failed.join('\n') + (failed.length ? '\n' : '') + `${pass}/${results.length} checks passed (${failed.length ? 'FAIL above' : 'all OK'}); prompt ${promptMs} ms, jq ${jqMs} ms [CI-Chromium]\n${timing} [CI-Chromium]`;
 console.log(summary);
 if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, '```\n' + summary + '\n```\n');
 process.exit(pass === results.length && results.length ? 0 : 1);

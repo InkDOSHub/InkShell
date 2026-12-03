@@ -152,6 +152,7 @@ Autorizações em vigor (semana 3, até ter 1/12): sem teto de 30 pts; 27/11 sem
 - **Contorno para o usuário**: comando WASM sem uma função → chamar a versão x86 pelo caminho completo (`busybox find ...`, `/usr/bin/python3` após `apk add --x86 python3`).
 
 ## 10. Log (1 linha por merge, mais nova em cima)
+- 2026-12-03 | P1 phase timing (PR claude/p1-phase-timing, 1 pt, 1 CI round planned) | `overlay/usr/local/bin/apk` prints download/install/total line (rx counter from /proc/net/dev, /proc/uptime, tty only); overlay.tar rebuilt, `overlay.tar?v=` 69 (unkernel.js) / 63 (worker.js); page-unkernel checks the line | awaiting CI, not merged | next: manager review
 - 2026-12-03 | N3 (#270, 1 pt, measure, closed: docs only) | relay vs client | relay-bound: guest wget mercurywork 0.60, anura 36.11 MB/s [CI-WebKit]; wispcopy no gain | next: R1 merged (own relay 16.8 MB/s); README/ARCHITECTURE updated
 - 2026-12-03 | R1 (PR #272 draft, 3 pts, 1 CI round) | own Wisp relay deployed (script `wisp`, workers.dev, separate account), page order own > anura.pro > mercurywork, locks tested | done, not merged: raw 17.4 MB/s, guest wget 16.8 MB/s [CI-WebKit] vs 0.5 before; locks all pass | next: manager review/merge; guest numbers of anura (36) are higher, own kept first by owner request
 - 2026-12-03 | F4 (PR #264, 1 pt + waiver round) | WebKit default guest RAM 256 MB | merged: s3 on 256 rc 0, peak PSS 815 MB [CI-WebKit] (was 946-1009 at 384) | next: N3 (measure relays + F1 wispcopy speed)
