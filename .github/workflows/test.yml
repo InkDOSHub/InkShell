@@ -236,6 +236,11 @@ jobs:
         env:
           BROWSER: webkit
         run: timeout 420 node tests/b2-overlay.mjs
+      - name: B2-cal calibrate without a reload, Linux back after it; bogus saved values + unfinished start boot at the default [CI-WebKit]
+        timeout-minutes: 14
+        env:
+          BROWSER: webkit
+        run: timeout 800 node tests/b2-calibrate.mjs
       - name: M6 gates input (Alpine 3.21 x86 python3 for InkSoC, as b-compare; unkernel gets Alpine aarch64 python3 with apk add --native)
         timeout-minutes: 6
         run: |

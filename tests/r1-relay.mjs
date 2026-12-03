@@ -73,6 +73,7 @@ function wisp(origin, conn, wantBytes) {
     });
   });
 }
+const NRAW = Math.max(3, +process.env.RAW_REPS || 3); // R2b: RAW_REPS=5 via env
 const mbs = (r) => (r && r.bytes >= FILE.size * 0.98 && r.ms > 0 ? r.bytes / 1048576 / (r.ms / 1000) : null);
 const f2 = (x) => (x == null ? 'n/a' : x.toFixed(2));
 let rawMbs = null, guestMbs = null, guestRelay = null;
@@ -80,9 +81,9 @@ const browser = await (WK ? webkit : chromium).launch(); const ver = browser.ver
 try {
   // ---- 1. raw speed ----
   const reps = [];
-  for (let i = 0; i < 3; i++) { const r = await wisp('http://localhost', { host: HOST, port: 80, get: PATHN }, FILE.size); const v = mbs(r); if (v != null) reps.push(v); }
-  rawMbs = reps.length ? reps.slice().sort((a, b) => a - b)[reps.length >> 1] : null; // median of 3
-  row(rawMbs != null, 'raw Wisp client through the relay (Origin http://localhost), 1 stream, 3 reps', `median ${f2(rawMbs)} MB/s (${reps.map(f2).join(' / ')}) [${TAG} runner]`);
+  for (let i = 0; i < NRAW; i++) { const r = await wisp('http://localhost', { host: HOST, port: 80, get: PATHN }, FILE.size); const v = mbs(r); if (v != null) reps.push(v); }
+  rawMbs = reps.length ? reps.slice().sort((a, b) => a - b)[reps.length >> 1] : null; // median of NRAW
+  row(rawMbs != null, 'raw Wisp client through the relay (Origin http://localhost), 1 stream, ' + NRAW + ' reps', `median ${f2(rawMbs)} MB/s (${reps.map(f2).join(' / ')}) [${TAG} runner]`);
 
   // ---- 2. locks ----
   const a = await wisp(null, null);
