@@ -347,11 +347,11 @@ sequenceDiagram
   K-->>G: write into the guest file
 ```
 
-### 7.6 In progress
+### 7.6 Results and what is left
 
-- **N3**: measure the relays and F1's `wispcopy` speed (running now; no numbers yet, **not measured** here).
-- **F1** (fewer copies) was travado, its code stays on the draft PR #258, default off.
-- A possible **own relay limited to the Hub** (Cloudflare Worker pass-through with a host allowlist for Alpine and Claude hosts, "D3"): a design note only (`docs/D1-BROWSER-DL.md`), not built; the Cloudflare free-plan limits and terms are the doubt.
+- **N3** (PR #270, measure only) [CI-WebKit 27.2], 24.4 MB http apk, 3 reps interleaved, median MB/s: raw Wisp client mercurywork 0.48, anura 108.85; guest `wget` mercurywork 0.60 (wispcopy 0.55), anura 36.11 (wispcopy 33.48). Verdict: the old limit was the **relay**, not our client; F1's `wispcopy` gives no gain (stays off).
+- **R1** (PR #272): own relay first, guest `wget` 16.8 MB/s (about 30x the old 0.5 MB/s); anura second, mercurywork last.
+- Left: hosts behind Cloudflare cannot be reached through our relay (it closes those streams fast); the page switches relays only when one does not answer at all, so such hosts fail on the first relay today. A per-stream fallback is not built.
 
 ---
 
