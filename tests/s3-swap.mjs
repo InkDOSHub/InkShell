@@ -16,6 +16,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execSync } from 'node:child_process';
 
+const S3MEM = process.env.S3_MEM || '256'; // item F4: WebKit default guest RAM
 const pw = await import(process.env.PW || 'playwright');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.txt': 'text/plain' };
 const root = process.cwd();
@@ -117,7 +118,7 @@ try {
     const t0 = Date.now();
     say(`boot with ${gb} GB of swap`);
     try {
-      await lim(p.goto(BASE + '?engine=unkernel&mem=384' + (gb !== 8 ? '&swapgb=' + gb : '')), 60000, 'load');
+      await lim(p.goto(BASE + '?engine=unkernel&mem=' + S3MEM + (gb !== 8 ? '&swapgb=' + gb : '')), 60000, 'load');
       await lim(p.evaluate(() => { if (!w) $('start').click(); }), 30000, 'start');
       if (!(await until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 240000))) throw new Error('no prompt');
       boot = Date.now() - t0;
@@ -168,7 +169,7 @@ const f = (r) => r ? `rc ${r.rc} ${r.ok ? 'OK' : 'FAIL'}, ${r.mb} MB in ${r.pyS 
 let sw = {}; try { sw = JSON.parse(info || '{}'); } catch (e) {}
 const pass = !!(D && D.ok && D.peak < 1000 && /memtest OK/.test(memt));
 const sum = [
-  `[${TAG}] ${pass ? 'OK' : 'FAIL'} S3 ${dMB} MB program on 384 MB guest RAM (${ver}); boot ${boot} ms`,
+  `[${TAG}] ${pass ? 'OK' : 'FAIL'} S3 ${dMB} MB program on ${S3MEM} MB guest RAM (${ver}); boot ${boot} ms`,
   `[${TAG}] storage quota ${sw.quotaMB} MB, used ${sw.usageMB} MB, reserve ${sw.reserveMB} MB, persisted ${sw.persisted} -> swap disk ${sw.mb} MB (${sw.why}); backend ${sw.backend}`,
   `[${TAG}] guest: ${st}; ${zst}; ${swaps.slice(0, 120)}${notes.length ? '; ' + notes.join('; ') : ''}`,
   `[${TAG}] idle base PSS ${idle} MB`,
