@@ -1,3 +1,4 @@
+// (round 1)
 // Item D2: the guest command `dl URL OUT` (browser fetch streamed into a guest file in ~1 MB chunks) on the booted terminal page.
 // Checks: MB/s end to end (proof step: < 3 MB/s = travado), sha256 in the guest == the runner's (d2-sha.txt), web-process PSS peak
 // while it runs, a host that is not allowlisted gets a clear error. Numbers [CI-WebKit]. usage: BROWSER=webkit node tests/d2-dl.mjs
