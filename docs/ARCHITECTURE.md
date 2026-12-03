@@ -305,7 +305,7 @@ A browser page cannot open a raw TCP or UDP socket. It has `fetch` and WebSocket
 | Path | Number | Item |
 |---|---|---|
 | Raw Wisp client, 1 stream, 24 MB http file, from the runner | mercurywork 0.48, anura 33, curl direct 377 MB/s [CI-WebKit runner] | N3 round 1 |
-| Own relay (R1), raw and guest `wget` | **not measured yet**: deploy blocked (the Cloudflare token cannot write Workers scripts); `tests/r1-relay.mjs` is ready | R1 |
+| Own relay (R1), 24.4 MB http file | raw Wisp client 17.4 MB/s, **guest `wget` 16.8 MB/s** [CI-WebKit 27.2]; anura guest 36, raw 109 (N3 round 2) | R1, N3 |
 | Page JavaScript WebSocket alone | 237 MB/s (local relay), 199 MB/s (public) [CI-WebKit] | N1 |
 | Guest `wget` through a local relay | 53 (cold) to 105 (warm) MB/s [CI-WebKit] | N1 |
 | Guest `wget` through the public relay | **0.57 to 1.24 MB/s** [CI-WebKit]; page idle 99.6 to 99.8% | N1, N1b, N2 |

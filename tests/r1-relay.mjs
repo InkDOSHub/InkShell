@@ -125,7 +125,7 @@ try {
 await browser.close().catch(() => {}); srv.close();
 const gain = guestMbs != null && guestMbs >= 1.0;
 const bad = rows.filter((r) => r.startsWith('FAIL')).length;
-const sum = ['=== SUMMARY ===', `[${TAG} ${ver}] ${FILE.name} ${(FILE.size / 1048576).toFixed(1)} MB via ${RELAY}`, ...rows.map((r) => r.slice(0, 150)),
+const sum = ['=== SUMMARY ===', `[${TAG} ${ver}] ${FILE.name} ${(FILE.size / 1048576).toFixed(1)} MB via ${RELAY}`, ...rows.filter((r) => !/ CONNECT /.test(r)).map((r) => r.slice(0, 150)), `${rows.filter((r) => / CONNECT /.test(r) && r.startsWith('OK')).length}/${rows.filter((r) => / CONNECT /.test(r)).length} refused CONNECTs OK (127.0.0.1, 169.254, 10.x, CGNAT, localhost, port 25, UDP)`,
   `raw ${f2(rawMbs)} MB/s | guest ${f2(guestMbs)} MB/s | gain vs 0.5 baseline: ${gain ? 'YES (>=2x)' : 'NO'} | ${rows.length - bad}/${rows.length} OK`].slice(0, 15);
 const out = sum.join('\n');
 say(out);
