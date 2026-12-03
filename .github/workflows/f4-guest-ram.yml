@@ -7,7 +7,7 @@ on:
 jobs:
   f4:
     runs-on: ubuntu-24.04
-    timeout-minutes: 140
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -18,11 +18,11 @@ jobs:
         timeout-minutes: 12
         run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
       - name: F4 guest RAM A/B [CI-WebKit]
-        timeout-minutes: 125
-        env: { BROWSER: webkit }
+        timeout-minutes: 85
+        env: { BROWSER: webkit, F4_SEQ: '0', F4_DEADLINE_MIN: '75' }
         run: |
           set -o pipefail
-          timeout 7400 node tests/f4-guest-ram.mjs 2>&1 | tee f4.log
+          timeout 5000 node tests/f4-guest-ram.mjs 2>&1 | tee f4.log
       - name: Summary
         if: always()
         run: |

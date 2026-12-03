@@ -87,8 +87,9 @@ try {
 
 const lim = (pr, ms, what) => Promise.race([pr, new Promise((_, rej) => setTimeout(() => rej(new Error('page did not answer in ' + ms + ' ms: ' + what)), ms))]);
 const MT = process.env.F4_MEMTEST || '820M';
-const ORDER = (process.env.F4_ORDER || '384,256,384,256,320').split(',').map(Number);
+const ORDER = (process.env.F4_ORDER || (process.env.F4_SEQ === '0' ? '384,256,320,384,256' : '384,256,384,256,320')).split(',').map(Number);
 const DEADLINE = +(process.env.F4_DEADLINE_MIN || 100) * 60000; // do not start a run after this
+const SEQ = process.env.F4_SEQ !== '0'; // F4_SEQ=0: memtest only, fresh boot per run (round 2: the sequence data is in)
 const results = [];
 
 async function runOnce(mem, rep) {
@@ -117,7 +118,7 @@ async function runOnce(mem, rep) {
     say(`[${TAG}] mem=${mem} rep${rep} ${name}: ${ms} ms; peak PSS ${pk.total} (Memory ${pk.big}, anon ${pk.anon}); ${out.slice(-90)}`);
     return ms;
   }
-  const dog = setTimeout(() => { r.err += 'watchdog 28 min; '; say('WATCHDOG'); ctx.close().catch(() => {}); }, 28 * 60000);
+  const dog = setTimeout(() => { r.err += 'watchdog; '; say('WATCHDOG'); ctx.close().catch(() => {}); }, (SEQ ? 28 : 16) * 60000);
   try {
     const t0 = Date.now();
     await lim(p.goto(BASE + '?engine=unkernel&mem=' + mem), 60000, 'load');
@@ -125,15 +126,15 @@ async function runOnce(mem, rep) {
     if (!(await until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#\u21d2](?: |$)/m, 240000))) throw new Error('no prompt');
     r.boot = Date.now() - t0;
     await stg('1 boot + 10 s idle', async () => { await p.waitForTimeout(10000); return await sh('echo MT=$(awk \'/^MemTotal/ {print int($2/1024)}\' /proc/meminfo); cat /run/inksoc-swap /run/inksoc-zram 2>/dev/null | tr "\\n" " "', 30000); });
-    r.seqMs += await stg('2 apk add python3', () => sh('timeout 300 apk add --no-mirror python3 2>&1 | tail -n 1; echo rc=$?', 330000));
-    if (isoUrl) r.seqMs += await stg('3 wget ~60 MB', () => sh(`timeout 300 wget -q -O /dev/null ${isoUrl}; echo rc=$?`, 330000));
-    r.seqMs += await stg('4 apk add nodejs', () => sh('timeout 300 apk add --native nodejs 2>&1 | tail -n 1; echo rc=$?', 330000));
-    await stg('5 rest 20 s', async () => { await p.waitForTimeout(20000); });
-    const pk = peakOf(tl); r.peak = pk.total; r.peakStage = pk.stage; r.anonAtPeak = pk.anon; r.bigAtPeak = pk.big;
+    if (SEQ) r.seqMs += await stg('2 apk add python3', () => sh('timeout 300 apk add --no-mirror python3 2>&1 | tail -n 1; echo rc=$?', 330000));
+    if (SEQ && isoUrl) r.seqMs += await stg('3 wget ~60 MB', () => sh(`timeout 300 wget -q -O /dev/null ${isoUrl}; echo rc=$?`, 330000));
+    if (SEQ) r.seqMs += await stg('4 apk add nodejs', () => sh('timeout 300 apk add --native nodejs 2>&1 | tail -n 1; echo rc=$?', 330000));
+    if (SEQ) await stg('5 rest 20 s', async () => { await p.waitForTimeout(20000); });
+    const pk = peakOf(tl); r.peak = SEQ ? pk.total : 0; r.idle = pk.total; r.peakStage = pk.stage; r.anonAtPeak = pk.anon; r.bigAtPeak = pk.big;
     // memtest 820M (the s3 D program): rc and its own peak PSS
     const i1 = tl.length; stage = 'memtest'; const t1 = Date.now();
-    const o = await sh(`memtest ${MT} > /tmp/mt.log 2>&1; echo rc=$?; tail -n 2 /tmp/mt.log`, 1500000);
-    r.mtMs = Date.now() - t1; r.mtOut = (o || 'no answer').slice(-200);
+    const o = await sh(`memtest ${MT} > /tmp/mt.log 2>&1; echo rc=$?; tail -n 2 /tmp/mt.log; dmesg 2>/dev/null | grep -iE 'oom|killed process' | tail -n 2; echo MA=$(awk '/^MemAvailable/ {print int($2/1024)}' /proc/meminfo)`, SEQ ? 1500000 : 720000);
+    r.mtMs = Date.now() - t1; r.mtOut = (o || 'no answer').slice(-320);
     r.mtRc = (/rc=(\d+)/.exec(o || '') || [])[1] ?? null; r.mtOk = r.mtRc === '0' && /memtest OK/.test(o || '');
     r.mtPeak = peakOf(tl.slice(i1)).total;
     say(`[${TAG}] mem=${mem} rep${rep} memtest ${MT}: rc ${r.mtRc} ${r.mtOk ? 'OK' : 'FAIL'} ${Math.round(r.mtMs / 1000)} s peak PSS ${r.mtPeak}; ${r.mtOut.slice(-120)}`);
@@ -154,16 +155,16 @@ for (const mem of ORDER) {
 clearTimeout(dog2);
 finish();
 function finish() {
-  const by = (m) => results.filter((r) => r.mem === m && r.peak > 0);
+  const by = (m) => results.filter((r) => r.mem === m && (SEQ ? r.peak > 0 : true));
   const mean = (a, k) => (a.length ? Math.round(a.reduce((s, r) => s + r[k], 0) / a.length) : null);
   const m384 = by(384), m256 = by(256);
   const gain = mean(m384, 'peak') != null && mean(m256, 'peak') != null ? mean(m384, 'peak') - mean(m256, 'peak') : null;
   const t384 = mean(m384, 'seqMs'), t256 = mean(m256, 'seqMs'), ratio = t384 && t256 ? +(t256 / t384).toFixed(2) : null;
   const mtAll = m256.length > 0 && m256.every((r) => r.mtOk);
-  const win = gain != null && gain >= 80 && mtAll && ratio != null && ratio <= 1.5;
+  const win = SEQ && gain != null && gain >= 80 && mtAll && ratio != null && ratio <= 1.5;
   const sum = [
-    `[${TAG}] ${win ? 'GAIN' : 'NO GAIN'} F4 guest RAM 256 vs 384 (${ver0}): whole-sequence peak PSS ${mean(m384, 'peak')} -> ${mean(m256, 'peak')} MB (gain ${gain} MB, rule >= 80); memtest ${MT} on 256: ${mtAll ? 'rc 0 all' : 'FAIL'}; seq time ${ratio}x (rule <= 1.5)`,
-    ...results.map((r) => `[${TAG}] mem=${r.mem} rep${r.rep}: peak PSS ${r.peak} (${r.peakStage.slice(0, 14)}, anon ${r.anonAtPeak}, Memory ${r.bigAtPeak}); boot ${Math.round(r.boot / 1000)} s, seq ${Math.round(r.seqMs / 1000)} s; memtest rc ${r.mtRc} ${Math.round(r.mtMs / 1000)} s peak ${r.mtPeak}${r.err ? ' ERR ' + r.err.slice(0, 80) : ''}`),
+    `[${TAG}] ${SEQ ? (win ? 'GAIN' : 'NO GAIN') : 'MEMTEST-ONLY'} F4 guest RAM 256 vs 384 (${ver0}): whole-sequence peak PSS ${mean(m384, 'peak')} -> ${mean(m256, 'peak')} MB (gain ${gain} MB, rule >= 80); memtest ${MT} on 256: ${m256.length ? '' : 'no run '}${mtAll ? 'rc 0 all' : 'FAIL'}; seq time ${ratio}x (rule <= 1.5)`,
+    ...results.map((r) => `[${TAG}] mem=${r.mem} rep${r.rep}: peak PSS ${r.peak} (${r.peakStage.slice(0, 14)}, anon ${r.anonAtPeak}, Memory ${r.bigAtPeak}); boot ${Math.round(r.boot / 1000)} s, seq ${Math.round(r.seqMs / 1000)} s; memtest rc ${r.mtRc} ${Math.round(r.mtMs / 1000)} s peak ${r.mtPeak} ${r.mtOk ? '' : r.mtOut.slice(-150)}${r.err ? ' ERR ' + r.err.slice(0, 80) : ''}`),
   ].join('\n');
   fs.writeFileSync('f4-summary.txt', sum + '\n');
   fs.writeFileSync('f4-results.json', JSON.stringify(results));
