@@ -48,7 +48,7 @@ const check = (name, ok, extra = '') => { R.checks.push({ name, ok }); say(`${ok
 const browser = await (WK ? webkit : chromium).launch();
 const ver = browser.version();
 let seq = 0;
-async function runMode(mode, iso, control) {
+async function runMode(mode, iso, control, flag = '') {
   ISO = iso;
   const M = (R.modes[mode] = {});
   const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 } });
@@ -93,11 +93,11 @@ async function runMode(mode, iso, control) {
       await p.waitForTimeout(3000);
     }
     const t0 = Date.now();
-    const m1 = await withPss(() => sh(`cd /tmp && dl ${URL1} w.whl`, 280000));
+    const m1 = await withPss(() => sh(`cd /tmp && dl ${flag} ${URL1} w.whl`, 280000));
     r = m1.v; M.pss = { base: m1.base, peak: m1.peak, after: m1.after, d: m1.d };
     const flat = (r.out || '').replace(/\s+/g, ' ');
-    const m = /dl: \S+: (\d+) bytes \(([\d.]+) MB\) in ([\d.]+) s = ([\d.]+) MB\/s \(guest writes ([\d.]+) s, chunk (\d+) KB\)/.exec(flat);
-    M.dl = m ? { bytes: +m[1], mb: +m[2], s: +m[3], mbs: +m[4], wr: +m[5], chunk: +m[6] } : null;
+    const m = /dl: \S+: (\d+) bytes \(([\d.]+) MB\) in ([\d.]+) s = ([\d.]+) MB\/s \(guest writes ([\d.]+) s, chunk (\d+) KB, (\w+)\)/.exec(flat);
+    M.dl = m ? { bytes: +m[1], mb: +m[2], s: +m[3], mbs: +m[4], wr: +m[5], chunk: +m[6], how: m[7] } : null;
     say(`[${TAG}] [${mode}] dl output: ${flat.slice(-300)}`);
     check(`[${mode}] dl rc 0 and final line`, r.rc === 0 && !!M.dl, 'rc ' + r.rc);
     const sz = await sh('stat -c %s /tmp/w.whl; sha256sum /tmp/w.whl', 280000);
@@ -111,13 +111,14 @@ async function runMode(mode, iso, control) {
   } catch (e) { say(`ERROR [${mode}] ` + (e && e.stack || e)); M.err = String(e && e.message || e); }
   await ctx.close().catch(() => {});
 }
-await runMode('plain', false, true);   // like every other CI page test: no COOP/COEP, program calls through the service worker
+await runMode('plain', false, true);   // like every other CI page test: no COOP/COEP, program calls through the service worker; 2 MB range requests
+await runMode('plain-stream', false, false, '-s'); // one streamed request (round 2 behaviour)
 await runMode('isolated', true, false); // like the real site (hub.inkdos.workers.dev): SharedArrayBuffer channel
 await browser.close().catch(() => {});
 
 const sum = ['=== SUMMARY ===', `D2 dl [${TAG} ${WK ? ver : ver}] ${URL1.split('/').pop().slice(0, 40)} ${(SIZE / 1048576).toFixed(1)} MB; sha256 runner ${SHA.slice(0, 12)}`];
 for (const [k, M] of Object.entries(R.modes)) {
-  if (M.dl) sum.push(`${k}: ${M.dl.mbs} MB/s end to end (${M.dl.s} s), guest writes ${M.dl.wr} s = ${M.deliv} MB/s, chunk ${M.dl.chunk} KB; sha ${M.gsha ? M.gsha.slice(0, 12) : 'none'}`);
+  if (M.dl) sum.push(`${k}: ${M.dl.mbs} MB/s end to end (${M.dl.s} s), guest writes ${M.dl.wr} s = ${M.deliv} MB/s, chunk ${M.dl.chunk} KB ${M.dl.how}; sha ${M.gsha ? M.gsha.slice(0, 12) : 'none'}`);
   else sum.push(`${k}: no final line ${M.err || ''}`.slice(0, 120));
   if (M.pss) sum.push(`${k}: web PSS ${M.pss.base} -> peak ${M.pss.peak} (+${M.pss.d} MB, ${(M.pss.d / (SIZE / 1048576)).toFixed(1)} B/B) -> after ${M.pss.after}${M.ctl ? '; control guest dd: +' + M.ctl.d : ''}`);
 }
