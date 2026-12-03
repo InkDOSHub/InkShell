@@ -1,0 +1,27 @@
+name: S4 swap give-back on WebKit
+# Item S4: memtest uses the OPFS swap disk, the page closes/reloads: storage usage must fall back near the idle value, memtest rc 0 again, boot ms.
+on:
+  pull_request:
+    paths: ['tests/s4-giveback.mjs', '.github/workflows/s4-giveback.yml', 'unkernel.js', 'overlay.tar', 'app.js', 'vendor/unkernel/unkernel.wasm']
+  workflow_dispatch:
+jobs:
+  s4:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: syntax
+        run: node --check tests/s4-giveback.mjs && node --check unkernel.js && node --check app.js
+      - name: Playwright 1.65.1 (WebKit)
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
+      - name: S4 give-back [CI-WebKit]
+        timeout-minutes: 20
+        env: { BROWSER: webkit }
+        run: timeout 1100 node tests/s4-giveback.mjs
+      - name: Summary
+        if: always()
+        run: |
+          { echo '=== SUMMARY ==='; cat s4-summary.txt 2>/dev/null || echo 'FAIL no summary (the test did not finish)'; } | tee -a "$GITHUB_STEP_SUMMARY"

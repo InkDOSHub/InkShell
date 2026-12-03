@@ -60,10 +60,16 @@ function swapTemplate(size) {
    Size = min(the setting, quota - usage - a reserve for /data (max(512 MB, 20% of the quota))), after persist() (asks the
    browser not to evict this storage; Safari may grant more). Below 64 MB: no swap disk (zram only). */
 const MiB = 1048576;
-async function swapPlan(wantMB) {
+async function swapPlan(wantMB, freed) {
   let persisted = false, quota = 0, usage = 0;
   try { if (navigator.storage.persist) persisted = await navigator.storage.persist(); } catch (e) {}
   try { const e = await navigator.storage.estimate(); quota = e.quota || 0; usage = e.usage || 0; } catch (e) {}
+  // item S4 [CI-WebKit]: estimate().usage keeps counting deleted files for a while; the swap files we just removed are not usage
+  if (freed > 0 && usage > 0) {
+    const was = usage;
+    for (let i = 0; i < 3 && usage > was - freed / 2; i++) { await new Promise((r) => setTimeout(r, 200)); try { usage = (await navigator.storage.estimate()).usage || 0; } catch (e) { break; } }
+    if (usage > was - freed / 2) usage = Math.max(0, was - freed); // the estimate did not follow
+  }
   const plan = { wantMB, quotaMB: Math.round(quota / MiB), usageMB: Math.round(usage / MiB), persisted };
   if (!quota) return Object.assign(plan, { mb: wantMB, why: 'the setting (this browser gives no storage estimate)' });
   plan.reserveMB = Math.round(Math.max(512 * MiB, quota * 0.2) / MiB);
@@ -72,11 +78,30 @@ async function swapPlan(wantMB) {
   const mb = Math.max(0, Math.floor(room / 8) * 8);
   return Object.assign(plan, { mb, why: `storage quota ${plan.quotaMB} MB, used ${plan.usageMB} MB, ${plan.reserveMB} MB kept for /data` });
 }
+/* item S4: give the space back. Swap content means nothing after a restart, but the files keep their size (iOS Settings > Safari >
+   Site Data showed ~3.3 GB after a memtest 3G). Only kwdisk/inkswap* is removed, never /data or saved files. Run at boot (before the
+   new disk is made) and when the page is really closed (pagehide, not a bfcache hide) after the kernel is stopped. */
+async function swapClean(retries) {
+  const top = await navigator.storage.getDirectory();
+  let kw; try { kw = await top.getDirectoryHandle('kwdisk'); } catch (e) { return []; }
+  let left = [], freed = 0;
+  const size = async (d) => { let n = 0; try { for await (const [, h] of d.entries()) n += h.kind === 'directory' ? await size(h) : (await h.getFile()).size; } catch (e) {} return n; };
+  try { for await (const [name, h] of kw.entries()) if (/^inkswap/.test(name) && h.kind === 'directory') freed += await size(h); } catch (e) {}
+  left.freed = freed;
+  for (let t = 0; t <= (retries || 0); t++) {
+    left = [];
+    const names = []; for await (const name of kw.keys()) if (/^inkswap/.test(name)) names.push(name);
+    for (const name of names) { try { await kw.removeEntry(name, { recursive: true }); } catch (e) { left.push(name); } }
+    if (!left.length) break;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  left.freed = freed;
+  return left;
+}
 async function swapDisks(mb) {
   const top = await navigator.storage.getDirectory();
   const kw = await top.getDirectoryHandle('kwdisk', { create: true });
-  const left = [];
-  for await (const name of kw.keys()) if (/^inkswap/.test(name)) { try { await kw.removeEntry(name, { recursive: true }); } catch (e) { left.push(name); } }
+  const left = await swapClean(0);
   const slot = [0, 1, 2, 3].find((i) => !left.some((n) => n.startsWith('inkswap' + i)));
   if (slot === undefined) throw new Error('every swap slot is in use by other tabs');
   const size = mb * MiB + MiB; // + 1 MiB: never the size of a /data disk (whole GiB)
@@ -403,9 +428,12 @@ export function boot({ emit }) {
     const wantDisk = swap && (sdq ? sdq !== '0' : WEBKIT) && q.get('data') !== '0' && !!(navigator.storage && navigator.storage.getDirectory);
     const swapGiB = Math.max(1, Math.min(32, parseInt(q.get('swapgb'), 10) || uk.swapGiB || 8));
     swapMB = swapGiB * 1024;
-    const plan = wantDisk ? await swapPlan(swapMB) : null;
+    let swapFreed = 0;
+    if (wantDisk) { const left = await swapClean(0).catch(() => []); info.swapCleanLeft = left.length; swapFreed = left.freed || 0; try { const h = JSON.parse(localStorage.getItem('inksoc-swap-last') || 'null'); localStorage.removeItem('inksoc-swap-last'); if (h && Date.now() - h.at < 3600000) swapFreed = Math.max(swapFreed, (h.mb || 0) * MiB); } catch (e) {} } // item S4: before the plan counts the usage (old swap files are garbage)
+    const plan = wantDisk ? await swapPlan(swapMB, swapFreed) : null;
     if (plan) {
       swapMB = plan.mb; swapWhy = plan.why;
+      try { localStorage.setItem('inksoc-swap-last', JSON.stringify({ mb: plan.mb, at: Date.now() })); } catch (e) {} // item S4: the previous session's swap files are gone but WebKit's estimate() lags; next boot subtracts this
       try { localStorage.setItem('inksoc-swap-eff', JSON.stringify(Object.assign({ at: Date.now() }, plan))); } catch (e) {} // Settings > Memory shows it
     }
     // no OPFS (private window, ...): the S2 swap file on /data, capped by the same quota plan (INKSOC_SWAPMB)
@@ -485,6 +513,8 @@ export function boot({ emit }) {
         info.wasi = why; dim('[WebAssembly catalog not ready: ' + why + ']');
       });
     me.exited.then((r) => { if (myLock) myLock.release(); if (!dead && vm === me) emit({ type: 'done', error: r && r.kind !== 'halt' && r.kind !== 'stopped' ? r.reason || r.kind : '' }); });
+    // item S4: page really closed/reloaded (not kept in the back-forward cache): stop the kernel (frees its open files), then delete the swap files
+    if (swapSpecs) addEventListener('pagehide', (ev) => { if (ev.persisted || !vm) return; try { vm.stop(); } catch (e) {} swapClean(20).catch(() => {}); });
     document.addEventListener('visibilitychange', () => { if (document.hidden && vm) Promise.resolve(vm.sync()).catch(() => {}); });
   }
 
