@@ -325,11 +325,12 @@ function start() {
   term.write(UK ? '\x1b[2mStarting Alpine Linux on unkernel (a Linux kernel in WebAssembly, aarch64)…\x1b[0m\r\n' : '\x1b[2mStarting Alpine Linux on InkSoC…\x1b[0m\r\n');
   w = UK ? ukEngine() : new Worker('worker.js?v=118');
   starting = false;
+  nudgeProbe = true; w.postMessage({ type: 'ls', path: '' }); // C2: are there user files? (answered once the shell is up)
   w.onmessage = (ev) => {
     const m = ev.data;
     if (m.type === 'out') term.write(m.text);
     else if (m.type === 'file') dlGot(m);
-    else if (m.type === 'ls') dlShow(m);
+    else if (m.type === 'ls') { if (nudgeProbe && m.items && $('dl').hidden) nudgeProbed(m); else dlShow(m); }
     else if (m.type === 'put-done') { term.write('\r\n\x1b[2m[' + m.name + (m.ok ? ' saved as ' + m.path : ': could not be saved in Linux') + ']\x1b[0m\r\n'); window.__putDone = (window.__putDone || 0) + 1; }
     else if (m.type === 'store') stShow(m);
     else if (m.type === 'dbg') window.__dbg = m.d;
@@ -533,6 +534,7 @@ function dlGot(m) {
 function dlReady(path, f, nm0) {
   const box = $('dl-acts');
   if (!dlRow || dlRow.path !== path) return;
+  nudgeMarkExport();
   const name = nm0 || path.split('/').pop() || 'file';
   const file = f instanceof File && f.name === name ? f : new File([f], name, { type: mimeOf(name) });
   if (dlUrl) URL.revokeObjectURL(dlUrl);
@@ -614,6 +616,40 @@ $('imp').onclick = () => {
   if (!w) $('start').click();
   $('file').click();
 };
+/* ---- C2: export reminder. Safari erases script-writable site data after ~7 days without use (not for a
+   Home Screen app). Not standalone + user files in the home folder + last Export > 3 days ago (or never) =
+   a small banner; it never blocks the terminal. Not shown inside InkOS (?inkos=1). All text via textContent. */
+const NUDGE_EXP = 'ink.lastExport', NUDGE_SNZ = 'ink.exportSnooze', NUDGE_MS = 3 * 86400000;
+let nudgeProbe = false, nudgeFiles = false;
+const lsGet = (k) => { try { return +localStorage.getItem(k) || 0; } catch (e) { return 0; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, String(v)); } catch (e) {} };
+function nudgeStandalone() {
+  try { return navigator.standalone === true || matchMedia('(display-mode: standalone)').matches; } catch (e) { return false; }
+}
+function nudgeCheck() {
+  const el = $('nudge'); if (!el) return;
+  const now = Date.now();
+  const show = !nudgeStandalone() && !new URLSearchParams(location.search).has('inkos') && nudgeFiles &&
+    now - lsGet(NUDGE_EXP) > NUDGE_MS && now > lsGet(NUDGE_SNZ);
+  el.hidden = !show;
+}
+function nudgeProbed(m) {
+  nudgeProbe = false;
+  nudgeFiles = (m.items || []).some((it) => !it.name.startsWith('.')); // your own files, not the shell's dotfiles
+  nudgeCheck();
+}
+function nudgeMarkExport() { lsSet(NUDGE_EXP, Date.now()); nudgeCheck(); }
+(() => {
+  const el = document.createElement('div'); el.id = 'nudge'; el.hidden = true; el.setAttribute('role', 'status');
+  el.style.cssText = 'position:fixed;left:8px;right:8px;bottom:8px;z-index:50;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 12px;border-radius:10px;background:#2b2b31;color:#f2f2f4;font-size:13px;box-shadow:0 2px 12px #0006';
+  const t = document.createElement('span'); t.style.flex = '1 1 240px';
+  t.textContent = "Safari may erase this site's data after about 7 days without use. Export your files (menu > Export) or add InkShell to the Home Screen.";
+  const mk = (id, label, fn) => { const b = document.createElement('button'); b.type = 'button'; b.id = id; b.textContent = label; b.style.cssText = 'font:inherit;padding:4px 12px;border-radius:8px;border:1px solid #888;background:transparent;color:inherit'; b.onclick = fn; return b; };
+  el.append(t, mk('nudge-now', 'Export now', () => { $('exp').click(); }), mk('nudge-later', 'Later', () => { lsSet(NUDGE_SNZ, Date.now() + NUDGE_MS); nudgeCheck(); }));
+  document.body.append(el);
+  window.__nudge = { check: nudgeCheck, setFiles: (v) => { nudgeFiles = !!v; nudgeCheck(); } };
+  try { if (navigator.storage && navigator.storage.persisted) navigator.storage.persisted().then((p) => { const n = $('persist-n'); if (n) n.textContent = 'Storage kept: ' + (p ? 'yes' : 'no') + (p ? '.' : ' (Safari may erase it after about 7 days without use; Export often).'); }).catch(() => {}); } catch (e) {}
+})();
 $('dl-x').onclick = () => { $('dl').hidden = true; fit(); term.focus(); };
 
 /* ---- Store: the WebAssembly catalog (☰ Store) ----
