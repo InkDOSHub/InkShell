@@ -16,7 +16,8 @@ jobs:
         run: |
           V=$(npm view playwright version) && timeout 400 sh -c "npm i -s --no-save --no-package-lock playwright@$V ws@8 && npx playwright install --with-deps webkit"
       - name: Control + before/after guest download [CI-WebKit]
-        timeout-minutes: 18
+        timeout-minutes: 22
+        env: { BROWSER: webkit }
         run: |
           set -o pipefail
           timeout 1300 node tests/n2-gain.mjs 2>&1 | tee n2g.log
