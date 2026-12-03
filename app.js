@@ -65,7 +65,9 @@ const WEBKIT = IOS || (/AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chrom
 const swapOn = () => UKP.swap !== false;
 const zramOn = () => WEBKIT;
 // item F4: default guest RAM in WebKit (the cap stays 384 MB; `?wkmem=N` flips the default for tests, `?mem=` still wins). Flips to the F4 winner only with a measured gain.
-const WK_MEM = 256;
+// item PEAK1: 192 MB (was 256). In a swap run every guest page gets touched, so the wasm Memory reaches its full size on top of the
+// JS heap WebKit has not collected yet: DISK1 runs peaked at 1036-1053 MB with 256 and 798-818 MB with 192 [CI-WebKit], swap MB/s -0 to -7%.
+const WK_MEM = 192;
 const DEF_MEM = WEBKIT ? Math.max(128, Math.min(384, +new URLSearchParams(location.search).get('wkmem') || WK_MEM)) : 384;
 const SWAP_PTS = [2, 4, 8, 16, 32]; // GB; only what is written takes space
 const swapGiB = () => UKP.swapGiB || 8;
@@ -75,7 +77,7 @@ const SWAP_SLOW = { zram: 'no slower than RAM (945 vs 667 MB/s touched)', disk: 
 function budget() {
   const s = limits.get();
   const lim = s.minLimit || (s.calib && !s.calib.running && s.calib.mb) || 0;
-  if (!lim) return { pool: 256, text: 'Programs see 8 GB. Real RAM: a safe 256 MB, because this device was not calibrated yet; the rest goes to swap in this browser (Swap below). Calibrate once to use more.' };
+  if (!lim) return { pool: DEF_MEM, text: 'Programs see 8 GB. Real RAM: a safe ' + DEF_MEM + ' MB, because this device was not calibrated yet; the rest goes to swap in this browser (Swap below). Calibrate once to use more.' };
   const pool = Math.max(128, Math.min(WEBKIT ? DEF_MEM : 2048, Math.floor(lim * 0.5 / 64) * 64));
   return { pool, text: `Programs see 8 GB. Real RAM: ${pool} MB (half of this device's limit, ${lim} MB); the rest goes to swap in this browser (Swap below).` };
 }
@@ -119,13 +121,13 @@ const saveUKP = () => { try { localStorage.setItem('uk-machine', JSON.stringify(
 const ISO = typeof crossOriginIsolated === 'boolean' && crossOriginIsolated; // more than 1 core needs SharedArrayBuffer
 const HW = Math.max(1, Math.min(8, navigator.hardwareConcurrency || 1));
 const CPU_PTS = [1, 2, 4, 6, 8].filter((n) => n <= HW);
-const MEM_PTS = [256, 384, 512, 768, 1024, 1536, 2048, 3072, 4096];
+const MEM_PTS = [...(WEBKIT ? [192] : []), 256, 384, 512, 768, 1024, 1536, 2048, 3072, 4096];
 const DISK_PTS = [2, 4, 8, 16, 32, 64]; // GiB, sparse: only written blocks take space
 const memMax = () => { const s = limits.get(); const lim = s.minLimit || (s.calib && !s.calib.running && s.calib.mb) || 0; return Math.min(WEBKIT ? 384 : 4096, lim ? Math.max(384, Math.floor(lim * 0.75)) : 1024); };
 // WebKit: until the user moves the memory slider the default (DEF_MEM) applies, also over a value saved by an older version or by tune()
 const memEff = () => (WEBKIT && !UKP.memUser ? DEF_MEM : (UKP.mem || DEF_MEM));
 // item B2-cal: saved values are checked at load (a bad one is dropped: the default applies), and a start that did not reach the
-// prompt (the tab was killed or the engine hung) makes this start use the safe defaults: memory DEF_MEM (WebKit 256 MB), 1 core.
+// prompt (the tab was killed or the engine hung) makes this start use the safe defaults: memory DEF_MEM (WebKit 192 MB, PEAK1), 1 core.
 const BOOT_KEY = 'inkshell-boot';
 let bootFallback = '';
 {

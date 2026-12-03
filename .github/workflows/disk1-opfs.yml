@@ -12,8 +12,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { variant: default, mem: '256', q: '' }
-          - { variant: mem192, mem: '192', q: '' }
+          - { variant: default-a, mem: '', q: '' }
+          - { variant: default-b, mem: '', q: '' }
+          - { variant: old256, mem: '256', q: '' }
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -21,7 +22,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 24 }
       - name: syntax
-        run: node --check tests/disk1-opfs.mjs && node --check unkernel.js
+        run: node --check tests/disk1-opfs.mjs && node --check unkernel.js && node --check app.js
       - name: Playwright 1.65.1 (WebKit)
         timeout-minutes: 12
         run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'

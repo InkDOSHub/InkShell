@@ -15,7 +15,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execSync } from 'node:child_process';
 
-const S3MEM = process.env.S3_MEM || '256'; // item F4: WebKit default guest RAM
+const S3MEM = process.env.S3_MEM ?? '256'; // item F4: WebKit default guest RAM; PEAK1: S3_MEM='' = no ?mem=, the page's own default (192 in WebKit)
 const Q = process.env.Q || '', VAR = process.env.VARIANT || 'default';
 const pw = await import(process.env.PW || 'playwright');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.txt': 'text/plain' };
@@ -174,11 +174,12 @@ async function run(key, mb, cap, inc) {
   return r;
 }
 const cs = () => sh("awk '{print int($1*100)}' /proc/uptime", 30000).then((s) => +(/(\d+)\s*$/.exec(s) || [0, 0])[1]);
+let memTotal = 0;
 const A = {}; let boot = 0, idle = 0, mm = '', st = '', info = '', notes = [];
 let sizeMB = 0;
 try {
   const t0 = Date.now();
-  await lim(p.goto(BASE + '?engine=unkernel&mem=' + S3MEM + Q), 60000, 'load');
+  await lim(p.goto(BASE + '?engine=unkernel' + (S3MEM ? '&mem=' + S3MEM : '') + Q), 60000, 'load');
   await lim(p.evaluate(() => { if (!w) $('start').click(); }), 30000, 'start');
   if (!(await until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 240000))) throw new Error('no prompt');
   boot = Date.now() - t0;
@@ -212,7 +213,8 @@ try {
   notes.push('apk add python3: ' + bdelta(bP, await blk()));
   setPhase('idle');
   await p.waitForTimeout(10000); idle = pss();
-  const av = await sh('echo MA=$(awk \'/^MemAvailable/ {print $2}\' /proc/meminfo)');
+  const av = await sh('echo MA=$(awk \'/^MemAvailable/ {print $2}\' /proc/meminfo) MT=$(awk \'/^MemTotal/ {print int($2/1024)}\' /proc/meminfo)');
+  memTotal = val(av, 'MT');
   sizeMB = Math.round((val(av, 'MA') || 0) / 1024 + Math.min(400, (sw.mb || 400) * 0.7));
   say(`[${TAG}] idle PSS ${idle} MB; swap test size ${sizeMB} MB (swap disk ${sw.mb} MB)`);
   // I2: incompressible, zram off -> only the OPFS swap disk
@@ -235,7 +237,7 @@ function finish() {
   const ph = (k) => PH[k] ? `${PH[k].first.total}->${PH[k].peak.total}` : '-';
   const pass = !!(A.w && R.I2 && R.I2.ok && peak && peak < 1000);
   const sum = [
-    `[${TAG}] ${pass ? 'OK' : 'FAIL'} DISK1 variant ${VAR} (${Q || 'no extra switch'}) guest RAM ${S3MEM} MB (${ver}); boot ${boot} ms; idle PSS ${idle} MB`,
+    `[${TAG}] ${pass ? 'OK' : 'FAIL'} DISK1 variant ${VAR} (${Q || 'no extra switch'}) guest RAM ${S3MEM || 'page default'} MB (${ver}), guest MemTotal ${memTotal} MB; boot ${boot} ms; idle PSS ${idle} MB`,
     `[${TAG}] PSS by phase first->peak MB: boot ${ph('boot')}, A ${ph('A')}, apk ${ph('apk')}, idle ${ph('idle')}, I2 ${ph('I2-pre')}|${ph('I2')}, C ${ph('C-pre')}|${ph('C')}, I1 ${ph('I1-pre')}|${ph('I1')}`,
     `[${TAG}] peak phase ${all.length ? all[0][0] : '-'} at ${all.length ? all[0][1].peak.t : 0} s: ${bd(all.length && all[0][1].peak)}; idle first ${bd(PH.idle && PH.idle.first)}`,
     `[${TAG}] ${notes.join('; ').slice(0, 300)}`,
