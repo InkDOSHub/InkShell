@@ -5,7 +5,7 @@ on:
     paths: ['relay/**', 'tests/r1-relay.mjs', '.github/workflows/r1-relay.yml']
   workflow_dispatch:
     inputs:
-      raw_reps: { description: 'raw speed reps (R2b: 5)', default: '3' }
+      raw_reps: { description: 'raw speed reps (R2b: 5)', default: '5' }
 jobs:
   r1:
     runs-on: ubuntu-24.04
