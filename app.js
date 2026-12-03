@@ -93,7 +93,7 @@ $('calib').onclick = async () => {
   await stop(true);
   await new Promise((r) => setTimeout(r, wk ? 1500 : 200)); // the stopped kernel's Web Worker, swap file and memory go first
   limits.set(Object.assign(limits.get(), { calib: { mb: 0, running: true } }));
-  const c = new Worker('worker.js?v=121');
+  const c = new Worker('worker.js?v=124');
   c.onmessage = (ev) => {
     const d = ev.data; if (d.type !== 'calib') return;
     const s = limits.get();
@@ -262,7 +262,7 @@ $('erase').onclick = () => {
   }
   if (!confirm('Erase your Linux user, files and installed programs, and start again from a clean Alpine?')) return;
   stop(false).then(() => {
-    const r = new Worker('worker.js?v=121');
+    const r = new Worker('worker.js?v=124');
     r.onmessage = () => { r.terminate(); pref.set('alpine-user', ''); showData(); };
     r.postMessage({ type: 'reset' });
   });
@@ -348,7 +348,7 @@ function ukEngine() {
     terminate() { dead = true; if (eng) eng.stop(); },
   };
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
-  import('./unkernel.js?v=49').then((mod) => {
+  import('./unkernel.js?v=52').then((mod) => {
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);
     if (dead) eng.stop();
@@ -361,7 +361,7 @@ function start() {
   term.write(UK ? '\x1b[2mStarting Alpine Linux on unkernel (a Linux kernel in WebAssembly, aarch64)…\x1b[0m\r\n' : '\x1b[2mStarting Alpine Linux on InkSoC…\x1b[0m\r\n');
   if (bootFallback) { term.write('\x1b[33m[' + bootFallback + ': starting with the safe defaults, ' + DEF_MEM + ' MB of memory, 1 core]\x1b[0m\r\n'); bootFallback = ''; }
   bootMark(true); bootTail = '';
-  w = UK ? ukEngine() : new Worker('worker.js?v=121');
+  w = UK ? ukEngine() : new Worker('worker.js?v=124');
   starting = false;
   nudgeProbe = true; w.postMessage({ type: 'ls', path: '' }); // C2: are there user files? (answered once the shell is up)
   w.onmessage = (ev) => {
