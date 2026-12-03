@@ -223,7 +223,7 @@ The owner reports that iOS ends the tab near 1 GB (a page that touches that much
 | **F2 and F2b** | Forced GC bursts by received volume: F2's hook never fired (socket is in the Worker); F2b bursts fired but the peak got **worse** (off 1100-1114, burst 1279-1291 MB). descartado |
 | **F3** (#267) | The swap-disk write path leaves almost no garbage: **0.05 MB of anonymous memory per MB swapped** (about 680 MB swapped). The 20x lower figure than MEM1's estimate; no fix needed |
 | **F4** (#264) | Guest RAM default in WebKit **256 MB** (was 384): s3 test on 256 gave page **peak PSS 815 MB** (at 384 on the same day: 946 to 1009), a program sized to the quota ran with rc 0 |
-| **PEAK1** (#290) | DISK1 swap runs split by memory kind [CI-WebKit]: the swap path is not the growing buffer (+62 MB JS anon per 352 MB written). The peak = guest wasm Memory filling to its full size during swap (+111 MB at 256 MB) on top of 370-710 MB of JS heap not yet collected (mostly `apk add` garbage). Guest RAM default in WebKit **192 MB**: peaks 1053 / 911 MB (256) -> 818 / 836 / 996 MB (192), swap MB/s -7 to -16% |
+| **PEAK1** (#290) | DISK1 swap runs split by memory kind [CI-WebKit]: the swap path is not the growing buffer (+62 MB JS anon per 352 MB written). The peak = guest wasm Memory filling to its full size during swap (+111 MB at 256 MB) on top of 370-710 MB of JS heap not yet collected (mostly `apk add` garbage). Guest RAM default in WebKit **192 MB**: peaks 1053 / 911 MB (256) -> 818 / 836 / 996 / 878 MB (192), swap MB/s -7 to -16% |
 | **S3** | Idle base 816 MB; `memtest` of 820 MB on 384 MB RAM rc 0, 539 MB out at 261 MB/s, peak PSS 937 MB; about **+65 MB PSS per GB swapped** |
 | **D2** | `dl` adds web PSS +158 to +290 MB per 34 MB download with range pieces: retained JS garbage of the fetch and bridge copies |
 
@@ -261,7 +261,7 @@ flowchart LR
   D --> E["Target: stay under 1000 MB, tab ended near 1 GB"]
 ```
 
-Measured examples against the budget: DISK1 swap runs (PEAK1) on 192 MB RAM peak 818 to 996 MB, on 256 MB 911 to 1053 MB; s3 test on 256 MB RAM peak 815 MB; same on 384 MB 946 to 1009 MB; the long MEM1 sequence 1136 down to 931 MB (average, with F4's 256 MB, round 1 of the F4 job) [CI-WebKit].
+Measured examples against the budget: DISK1 swap runs (PEAK1) on 192 MB RAM peak 818 to 996 MB (mean 882), on 256 MB 911 to 1053 MB; s3 test on 256 MB RAM peak 815 MB; same on 384 MB 946 to 1009 MB; the long MEM1 sequence 1136 down to 931 MB (average, with F4's 256 MB, round 1 of the F4 job) [CI-WebKit].
 
 ### 5.6 How the platform squeezes a web app (facts)
 

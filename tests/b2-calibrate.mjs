@@ -1,6 +1,6 @@
 // item B2-cal (owner, iPad): Settings > Memory > Calibrate reloaded the tab and left the terminal frozen. In WebKit: calibrate stops
 // at 512 MB (no reload), Linux starts again and runs a command; then a reload with bogus saved values and an unfinished
-// previous start must boot at the safe default (256 MB, 1 core) to a prompt that runs a command.
+// previous start must boot at the safe default (WebKit 192 MB since PEAK1, 1 core) to a prompt that runs a command.
 // usage: BROWSER=webkit node tests/b2-calibrate.mjs   (repo root; GitHub Actions only)
 import { chromium, webkit } from 'playwright';
 import http from 'node:http';
@@ -55,7 +55,7 @@ try {
     localStorage.setItem('inkshell-boot', JSON.stringify({ at: Date.now() }));
   });
   await p.reload();
-  check(await until(/safe defaults, 256 MB of memory, 1 core|safe defaults, 384 MB/, 30000) && await until(/Machine: 1 CPU, (256|384) MiB of memory/, 240000), 'reload after an unfinished start: safe defaults (1 CPU, ' + (WK ? 256 : 384) + ' MiB)');
+  check(await until(/safe defaults, (192|384) MB of memory, 1 core/, 30000) && await until(/Machine: 1 CPU, (192|384) MiB of memory/, 240000), 'reload after an unfinished start: safe defaults (1 CPU, ' + (WK ? 192 : 384) + ' MiB)'); // PEAK1: WebKit default 192
   up3 = await upMs(240000);
   check(up3 >= 0 && await run('reload', 60000), 'after the reload: prompt and a command runs (' + up3 + ' ms)');
   saved = await p.evaluate(() => ({ uk: JSON.parse(localStorage.getItem('uk-machine') || '{}'), lim: JSON.parse(localStorage.getItem('inksoc-limits') || '{}') }));
