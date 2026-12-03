@@ -27,6 +27,7 @@ AP=$(timeout 60 curl -sL 'http://dl-cdn.alpinelinux.org/alpine/latest-stable/com
 import re,sys
 for m in re.finditer(r'href=\"([^\"]+\.apk)\"[^\n]*?\s(\d+)M\s*$', sys.stdin.read(), re.M):
   if 20 <= int(m.group(2)) <= 60: print(m.group(1)); break")
+[ -n "$AP" ] && echo "http://dl-cdn.alpinelinux.org/alpine/latest-stable/community/x86_64/$AP" > d1-apk-url.txt
 [ -n "$AP" ] && speed "alpine apk $AP (dl-cdn.alpinelinux.org)" "https://dl-cdn.alpinelinux.org/alpine/latest-stable/community/x86_64/$AP"
 # claude native binary: first 32 MB (Range)
 V=$(timeout 30 curl -s https://downloads.claude.ai/claude-code-releases/latest)

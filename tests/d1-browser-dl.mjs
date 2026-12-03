@@ -130,15 +130,17 @@ if (url) try {
   R.fetch.push({ where: 'terminal page (kernel idle), stream+count', u: url, ...f, pssD: webPss() - pb });
   say(`[${TAG}] terminal page fetch(count): ${JSON.stringify(f)}`);
   await t.p.waitForTimeout(3000);
-  const inst = await sh(t, 'command -v curl >/dev/null || apk add -q curl ca-certificates 2>&1 | tail -2; curl --version | head -1', 240000);
-  say('curl in the guest: ' + (inst.out || '?').trim().replace(/\s+/g, ' ').slice(0, 120));
+  // the guest's `curl` is a shim without TLS/-w and `apk add curl` failed (round 1), so: busybox wget over plain http. Same relay and
+  // path as every guest download (apk, N1 stage 8); the file is an Alpine apk (no CORS, so not fetchable by the page) of a similar size.
+  const aurl = rd('d1-apk-url.txt');
   const g0 = Date.now();
-  const r = await sh(t, `curl -sS -L -o /dev/null -m 280 -w 'size=%{size_download} time=%{time_total} speed=%{speed_download}' ${url}; echo`, 300000);
-  const o = r.out ? r.out.trim() : '';
-  const m = /size=(\d+) time=([\d.]+) speed=([\d.]+)/.exec(o);
-  R.guest = m ? { bytes: +m[1], s: +m[2], mbs: +(+m[3] / 1048576).toFixed(2) } : { err: o.slice(-160) || 'no output' };
-  R.guest.wallMs = Date.now() - g0;
-  say(`[${TAG}] guest curl over Wisp: ${JSON.stringify(R.guest)}`);
+  const r = await sh(t, `wget -q -O - ${aurl} | wc -c`, 300000);
+  const gms = Date.now() - g0, bytes = r.out ? +(/(\d+)\s*$/.exec(r.out.trim()) || [0, 0])[1] : 0;
+  R.guest = bytes ? { bytes, s: +(gms / 1000).toFixed(1), mbs: +((bytes / 1048576) / (gms / 1000)).toFixed(2), what: aurl.split('/').pop() } : { err: (r.out || 'no output').trim().slice(-160) };
+  const sec = await sh(t, `timeout 60 wget -q -O /dev/null ${url}; echo https-wget-rc=$?`, 90000);
+  R.guestHttps = sec.out ? sec.out.trim().replace(/\s+/g, ' ').slice(-80) : 'no output';
+  say('guest wget https of the PyPI file: ' + R.guestHttps);
+  say(`[${TAG}] guest wget over Wisp: ${JSON.stringify(R.guest)}`);
   await t.ctx.close();
 } catch (e) { say('ERROR terminal ' + (e && e.stack || e)); R.guestErr = String(e && e.message || e); }
 await browser.close().catch(() => {});
@@ -149,7 +151,7 @@ const curl = rd('d1-curl.txt').split('\n').filter(Boolean);
 const sum = ['=== SUMMARY ==='];
 sum.push(`D1 [${TAG} ${ver}] file ${R.url ? R.url.split('/').pop().slice(0, 60) : 'NONE (page fetch failed: CORS?)'}`);
 for (const x of R.fetch) sum.push(`page fetch ${x.where}: ${x.err ? 'FAIL ' + x.err : f1(x.mbs) + ' MB/s (' + (x.bytes / 1048576).toFixed(1) + ' MB, ' + Math.round(x.ms) + ' ms)'}${x.pssD != null ? ', web PSS ' + (x.pssD >= 0 ? '+' : '') + x.pssD + ' MB' : ''}`);
-sum.push(R.guest && !R.guest.err ? `guest curl via Wisp (default relay): ${R.guest.mbs} MB/s (${(R.guest.bytes / 1048576).toFixed(1)} MB in ${R.guest.s} s)` : `guest curl via Wisp: FAIL ${R.guest ? R.guest.err : R.guestErr || 'not run'}`);
+sum.push(R.guest && !R.guest.err ? `guest wget http via Wisp (default relay, ${R.guest.what}): ${R.guest.mbs} MB/s (${(R.guest.bytes / 1048576).toFixed(1)} MB in ${R.guest.s} s); https wget: ${R.guestHttps}` : `guest wget via Wisp: FAIL ${R.guest ? R.guest.err : R.guestErr || 'not run'}`);
 for (const l of curl.filter((l) => /MB\/s/.test(l))) sum.push('runner curl ' + l.replace(/ \(.*?\)(:)/, '$1').slice(0, 130));
 const g = R.guest && R.guest.mbs, pf = R.fetch.find((x) => /terminal/.test(x.where) && x.mbs);
 if (g && pf) sum.push(`page fetch / guest Wisp = ${(pf.mbs / g).toFixed(1)}x`);
