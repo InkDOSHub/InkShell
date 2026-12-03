@@ -434,7 +434,8 @@ $('file').onchange = async () => {
 let dlPath = null, dlRow = null, dlUrl = null;
 const dlReq = (path) => { if (w) w.postMessage({ type: 'ls', path }); };
 const human = (n) => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : n < 1073741824 ? (n / 1048576).toFixed(1) + ' MB' : (n / 1073741824).toFixed(2) + ' GB';
-const MIME = { txt: 'text/plain', pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', zip: 'application/zip', mp3: 'audio/mpeg', mp4: 'video/mp4', csv: 'text/csv', json: 'application/json', html: 'text/html',
+// SEC1: html is shown as text (a guest file as text/html would run its scripts in this page's origin, shared with the Hub apps)
+const MIME = { txt: 'text/plain', pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', zip: 'application/zip', mp3: 'audio/mpeg', mp4: 'video/mp4', csv: 'text/csv', json: 'application/json', html: 'text/plain',
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' };
 const mimeOf = (n) => MIME[(n.split('.').pop() || '').toLowerCase()] || 'application/octet-stream';
 const ICON = (id) => '<svg aria-hidden="true"><use href="#' + id + '"></use></svg>';
