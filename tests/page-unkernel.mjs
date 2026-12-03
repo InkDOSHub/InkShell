@@ -227,18 +227,18 @@ try {
   var s1 = 'not run';
   try {
     const up1 = await reboot();
-    await send('mkdir -p /root/s1dir/sub && cd /root/s1dir/sub && echo s1-set-$(pwd)\r');
-    const setOk = await until(/s1-set-\/root\/s1dir\/sub/, 20000);
+    await send('mkdir -p ~/s1dir/sub && cd ~/s1dir/sub && [ "$PWD" = "$HOME/s1dir/sub" ] && echo s1-set-y""es\r');
+    const setOk = await until(/s1-set-yes/, 20000);
     await send('echo s1 hist-marker-7391; sleep 1; echo s1-fl""ush\r');
     await until(/s1-flush\s*\n/, 20000);
     const up2 = await reboot();
-    await send('echo s1-pwd=$(pwd); echo s1-hist=$(grep -c hist-marker-7391 /root/.ash_history 2>/dev/null); echo s1-diag $HISTFILE $0; echo s1-do""ne\r');
+    await send('[ "$PWD" = "$HOME/s1dir/sub" ] && echo s1-pwd-y""es; echo s1-hist=$(grep -c hist-marker-7391 "$HISTFILE" 2>/dev/null); echo s1-do""ne\r');
     const doneOk = await until(/s1-done\s*\n/, 30000);
     const t = await text();
-    const cwdOk = /s1-pwd=\/root\/s1dir\/sub/.test(t), hist = (t.match(/s1-hist=(\d+)/) || [])[1];
+    const cwdOk = /s1-pwd-yes/.test(t), hist = (t.match(/s1-hist=(\d+)/) || [])[1];
     s1 = `cwd ${cwdOk ? 'restored' : 'NOT restored'}, history lines with marker: ${hist}; up ${up1}/${up2} set ${setOk} done ${doneOk}` + (cwdOk ? '' : ' tail: ' + t.slice(-350).replace(/\s*\n+/g, ' | '));
-    check(up1 && up2 && cwdOk, 'session snapshot (S1): cd /root/s1dir/sub, reload, the shell starts in /root/s1dir/sub', t.slice(-1500));
-    console.log('[S1 history, reported not gate] ' + s1 + ' ; ' + (t.match(/s1-diag [^\n]*/) || [''])[0]);
+    check(up1 && up2 && cwdOk, 'session snapshot (S1): cd ~/s1dir/sub, reload, the shell starts there', t.slice(-1500));
+    console.log('[S1 history, reported not gate] ' + s1 );
   } catch (e) { check(false, 'session snapshot (S1) ran', String(e && e.stack || e)); }
 
   // network: the InkDOS Hub Wisp relay (first choice of unkernel.js); reported, not required (outside service)
