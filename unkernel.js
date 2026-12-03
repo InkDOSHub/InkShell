@@ -239,7 +239,7 @@ export function boot({ emit }) {
   }
   async function setupWasi() {
     const tw = performance.now();
-    const r = await fetch(new URL('overlay.tar?v=69', location.href));
+    const r = await fetch(new URL('overlay.tar?v=71', location.href));
     if (!r.ok) throw new Error('overlay.tar: HTTP ' + r.status);
     const tar = new Uint8Array(await r.arrayBuffer());
     const sid = (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2)).replace(/-/g, '');
@@ -248,7 +248,7 @@ export function boot({ emit }) {
     // item BF1: busybox and the system PATH only. A WebAssembly program saved on the disk in /usr/local/bin (a catalog
     // tar, ...) must not run here: until inksoc-uk-setup switches binfmt_misc to inkwasi, unkernel's kwwasi takes it
     // (vsock port 1021, nobody serves it: "Connection reset by peer", iPad 2/12)
-    const SETUP = 'ZR=' + (zram ? 1 : 0) + '; SD=' + (swapDev || '') + '; SM=' + swapMB + "; SY='" + swapWhy.replace(/[^\w .,:()%/-]/g, '') + "'; SW=" + (!swap || swapDev || swapWhy || !lock || lock.mode !== 'persistent' ? 0 : 1) + '; B=/bin/busybox; D=/run/inksoc-overlay; $B rm -rf $D && $B mkdir -p $D && $B tar -xf - -C $D && PATH=/usr/sbin:/usr/bin:/sbin:/bin INKSOC_ZRAM=$ZR INKSOC_SWAPDEV=$SD INKSOC_SWAPMB=$SM INKSOC_SWAPWHY="$SY" INKSOC_SWAP=$SW $B sh $D/usr/local/sbin/inksoc-uk-setup $D && $B rm -rf $D';
+    const SETUP = 'echo 1 > /proc/sys/kernel/printk; ZR=' + (zram ? 1 : 0) + '; SD=' + (swapDev || '') + '; SM=' + swapMB + "; SY='" + swapWhy.replace(/[^\w .,:()%/-]/g, '') + "'; SW=" + (!swap || swapDev || swapWhy || !lock || lock.mode !== 'persistent' ? 0 : 1) + '; B=/bin/busybox; D=/run/inksoc-overlay; $B rm -rf $D && $B mkdir -p $D && $B tar -xf - -C $D && PATH=/usr/sbin:/usr/bin:/sbin:/bin INKSOC_ZRAM=$ZR INKSOC_SWAPDEV=$SD INKSOC_SWAPMB=$SM INKSOC_SWAPWHY="$SY" INKSOC_SWAP=$SW $B sh $D/usr/local/sbin/inksoc-uk-setup $D && $B rm -rf $D';
     let res = await root(SETUP, [], { input: tar });
     if (res.exitCode !== 0 && vm) { // once more (a slow disk, a busy guest)
       console.log('inksoc-uk-setup failed, trying again: ' + (res.stderr || res.stdout).trim());
@@ -474,6 +474,8 @@ export function boot({ emit }) {
     const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     const WEBKIT = IOS || (/AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|Edg|Firefox|OPR/.test(navigator.userAgent));
     const mem = Math.max(128, Math.min(WEBKIT ? 384 : 4096, parseInt(q.get('mem'), 10) || uk.mem || 384));
+    // item B4: a private tab (or blocked storage) cannot make the swap disk: say so in one clear line, keep the raw error in the console
+    const noSwapTab = (raw) => { console.debug('[no swap disk] ' + raw); globalThis.__inkNoSwap = true; try { dispatchEvent(new Event('ink-noswap')); } catch (e) {} dim('[no swap disk in this tab (private browsing or storage blocked): memory is limited to ' + mem + ' MiB]'); };
     const cpus = Math.max(1, Math.min(8, uk.cpus || 1));
     // test (owner 29/11): ?smp=1 runs the kernel in Web Workers, as unkernel.dev does for more than 1 CPU (needs a
     // cross-origin isolated page, as the Hub). Without it the kernel runs in the page and gets 1 CPU (iPad: nproc 1).
@@ -498,7 +500,7 @@ export function boot({ emit }) {
       try { localStorage.setItem('inksoc-swap-eff', JSON.stringify(Object.assign({ at: Date.now() }, plan))); } catch (e) {} // Settings > Memory shows it
     }
     // no OPFS (private window, ...): the S2 swap file on /data, capped by the same quota plan (INKSOC_SWAPMB)
-    const swapSpecs = plan && plan.mb >= 64 ? await swapDisks(plan.mb).catch((e) => { dim('[no swap disk: ' + (e && e.message || e) + ']'); swapWhy = ''; return null; }) : null;
+    const swapSpecs = plan && plan.mb >= 64 ? await (q.get('ukswapfail') === '1' ? Promise.reject(new Error('swap failure forced by ?ukswapfail=1')) : swapDisks(plan.mb)).catch((e) => { noSwapTab(e && e.message || e); swapWhy = ''; return null; }) : null;
     if (plan && plan.mb < 64) { swapWhy = 'only ' + plan.mb + ' MB left: ' + plan.why; dim('[no swap disk: ' + swapWhy + '; zram only]'); }
     swapDev = swapSpecs ? swapSpecs[0].size / 512 : 0;
     const WORKER = SMP || !!swapSpecs;
@@ -566,7 +568,7 @@ export function boot({ emit }) {
     if (swapSpecs) {
       const di = (vm.disks || [])[swapIdx[0]];
       info.swap.backend = di ? di.backend || 'memory' : '?';
-      if (di && di.backend !== 'opfs') { swapDev = 0; swapWhy = ''; dim('[no swap disk: ' + (di.notice || 'not in this browser\'s storage') + ']'); }
+      if (di && di.backend !== 'opfs') { swapDev = 0; swapWhy = ''; noSwapTab(di.notice || 'not in this browser\'s storage'); }
     }
     // item M7: the Hub terminal commands need python3, ffmpeg, ImageMagick, qpdf, 7-Zip: `inkdos-setup` installs them on demand
     fetch(new URL('inkdos-setup.sh?v=1', location.href)).then((r) => r.ok ? r.text() : Promise.reject(new Error(r.status)))

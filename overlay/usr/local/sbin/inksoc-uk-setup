@@ -6,6 +6,8 @@
 # 2. binfmt_misc: WebAssembly files run through inkwasi (InkShell's host, inkwasi.js, vsock port 1031)
 #    instead of unkernel's kwwasi (its entry "wasi" is turned off: one interpreter per magic).
 set -e
+# item B4: kernel messages (printk) never reach the terminal while the user types; `dmesg` still reads the log
+echo 1 > /proc/sys/kernel/printk 2> /dev/null || true
 # (one write per line written to register: printf %s, no newline after)
 D=${1%/}
 if [ -n "$D" ]; then

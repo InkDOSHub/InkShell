@@ -93,7 +93,7 @@ $('calib').onclick = async () => {
   await stop(true);
   await new Promise((r) => setTimeout(r, wk ? 1500 : 200)); // the stopped kernel's Web Worker, swap file and memory go first
   limits.set(Object.assign(limits.get(), { calib: { mb: 0, running: true } }));
-  const c = new Worker('worker.js?v=119');
+  const c = new Worker('worker.js?v=121');
   c.onmessage = (ev) => {
     const d = ev.data; if (d.type !== 'calib') return;
     const s = limits.get();
@@ -262,7 +262,7 @@ $('erase').onclick = () => {
   }
   if (!confirm('Erase your Linux user, files and installed programs, and start again from a clean Alpine?')) return;
   stop(false).then(() => {
-    const r = new Worker('worker.js?v=119');
+    const r = new Worker('worker.js?v=121');
     r.onmessage = () => { r.terminate(); pref.set('alpine-user', ''); showData(); };
     r.postMessage({ type: 'reset' });
   });
@@ -348,7 +348,7 @@ function ukEngine() {
     terminate() { dead = true; if (eng) eng.stop(); },
   };
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
-  import('./unkernel.js?v=47').then((mod) => {
+  import('./unkernel.js?v=49').then((mod) => {
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);
     if (dead) eng.stop();
@@ -361,7 +361,7 @@ function start() {
   term.write(UK ? '\x1b[2mStarting Alpine Linux on unkernel (a Linux kernel in WebAssembly, aarch64)…\x1b[0m\r\n' : '\x1b[2mStarting Alpine Linux on InkSoC…\x1b[0m\r\n');
   if (bootFallback) { term.write('\x1b[33m[' + bootFallback + ': starting with the safe defaults, ' + DEF_MEM + ' MB of memory, 1 core]\x1b[0m\r\n'); bootFallback = ''; }
   bootMark(true); bootTail = '';
-  w = UK ? ukEngine() : new Worker('worker.js?v=119');
+  w = UK ? ukEngine() : new Worker('worker.js?v=121');
   starting = false;
   nudgeProbe = true; w.postMessage({ type: 'ls', path: '' }); // C2: are there user files? (answered once the shell is up)
   w.onmessage = (ev) => {
@@ -661,7 +661,12 @@ $('imp').onclick = () => {
    Home Screen app). Not standalone + user files in the home folder + last Export > 3 days ago (or never) =
    a small banner; it never blocks the terminal. Not shown inside InkOS (?inkos=1). All text via textContent. */
 const NUDGE_EXP = 'ink.lastExport', NUDGE_SNZ = 'ink.exportSnooze', NUDGE_MS = 3 * 86400000;
-let nudgeProbe = false, nudgeFiles = false;
+let nudgeProbe = false, nudgeFiles = false, nudgePrivate = false, nudgePrivClosed = false;
+const NUDGE_TXT = "Safari may erase this site's data after about 7 days without use. Export your files (menu > Export) or add InkShell to the Home Screen.";
+const nudgeSetPrivate = () => { nudgePrivate = true; nudgeCheck(); };
+try { if (globalThis.__inkNoSwap) nudgePrivate = true; addEventListener('ink-noswap', nudgeSetPrivate); } catch (e) {}
+// no OPFS (private tab in Safari): the same signal as a swap disk that cannot be made
+try { if (navigator.storage && navigator.storage.getDirectory) navigator.storage.getDirectory().catch(nudgeSetPrivate); } catch (e) { nudgeSetPrivate(); }
 const lsMem = {}, lsOnly = {}; // item B1: in-memory copy, used when localStorage throws, so Later still hides for the session
 const lsGet = (k) => { if (lsOnly[k]) return lsMem[k] || 0; try { return +localStorage.getItem(k) || 0; } catch (e) { return lsMem[k] || 0; } };
 const lsSet = (k, v) => { lsMem[k] = +v; try { localStorage.setItem(k, String(v)); delete lsOnly[k]; } catch (e) { lsOnly[k] = true; } };
@@ -671,14 +676,19 @@ function nudgeStandalone() {
 function nudgeCheck() {
   const el = $('nudge'); if (!el) return;
   const now = Date.now();
-  const show = !nudgeStandalone() && !new URLSearchParams(location.search).has('inkos') && nudgeFiles &&
-    now - lsGet(NUDGE_EXP) > NUDGE_MS && now > lsGet(NUDGE_SNZ);
+  const quiet = nudgeStandalone() || new URLSearchParams(location.search).has('inkos');
+  // item B4: a private tab erases everything on close: a short note with only Close, whatever the files or the last Export
+  const priv = !quiet && nudgePrivate && !nudgePrivClosed;
+  const show = priv || (!quiet && !nudgePrivate && nudgeFiles && now - lsGet(NUDGE_EXP) > NUDGE_MS && now > lsGet(NUDGE_SNZ));
+  const set = (id, on) => { const x = $(id); if (x) x.style.display = on ? '' : 'none'; };
+  const nt = $('nudge-t'); if (nt) nt.textContent = priv ? 'Private tab: everything is erased when you close it. Use Export to keep files.' : NUDGE_TXT;
+  set('nudge-now', !priv); set('nudge-later', !priv); set('nudge-close', priv);
   // item B1: the inline display:flex beat the hidden attribute (Later did nothing), so set display too
   el.hidden = !show; el.style.display = show ? 'flex' : 'none';
 }
 function nudgeProbed(m) {
   nudgeProbe = false;
-  nudgeFiles = (m.items || []).some((it) => !it.name.startsWith('.')); // your own files, not the shell's dotfiles
+  nudgeFiles = Array.isArray(m.items) && m.items.some((it) => !it.name.startsWith('.')); // your own files, not the shell's dotfiles
   nudgeCheck();
 }
 function nudgeMarkExport() { lsSet(NUDGE_EXP, Date.now()); nudgeCheck(); }
@@ -686,11 +696,12 @@ function nudgeMarkExport() { lsSet(NUDGE_EXP, Date.now()); nudgeCheck(); }
   const el = document.createElement('div'); el.id = 'nudge'; el.hidden = true; el.setAttribute('role', 'status');
   el.style.cssText = 'display:none;position:fixed;left:8px;right:8px;bottom:8px;z-index:50;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 12px;border-radius:10px;background:#2b2b31;color:#f2f2f4;font-size:13px;box-shadow:0 2px 12px #0006';
   const t = document.createElement('span'); t.style.flex = '1 1 240px';
-  t.textContent = "Safari may erase this site's data after about 7 days without use. Export your files (menu > Export) or add InkShell to the Home Screen.";
+  t.id = 'nudge-t'; t.textContent = NUDGE_TXT;
   const mk = (id, label, fn) => { const b = document.createElement('button'); b.type = 'button'; b.id = id; b.textContent = label; b.style.cssText = 'font:inherit;padding:4px 12px;border-radius:8px;border:1px solid #888;background:transparent;color:inherit'; b.onclick = fn; return b; };
-  el.append(t, mk('nudge-now', 'Export now', () => { $('exp').click(); }), mk('nudge-later', 'Later', () => { lsSet(NUDGE_SNZ, Date.now() + NUDGE_MS); nudgeCheck(); }));
+  el.append(t, mk('nudge-now', 'Export now', () => { $('exp').click(); }), mk('nudge-later', 'Later', () => { lsSet(NUDGE_SNZ, Date.now() + NUDGE_MS); nudgeCheck(); }), mk('nudge-close', 'Close', () => { nudgePrivClosed = true; nudgeCheck(); }));
   document.body.append(el);
-  window.__nudge = { check: nudgeCheck, setFiles: (v) => { nudgeFiles = !!v; nudgeCheck(); } };
+  nudgeCheck();
+  window.__nudge = { check: nudgeCheck, setPrivate: (v) => { nudgePrivate = !!v; nudgePrivClosed = false; nudgeCheck(); }, probed: nudgeProbed, setFiles: (v) => { nudgeFiles = !!v; nudgeCheck(); } };
   try { if (navigator.storage && navigator.storage.persisted) navigator.storage.persisted().then((p) => { const n = $('persist-n'); if (n) n.textContent = 'Storage kept: ' + (p ? 'yes' : 'no') + (p ? '.' : ' (Safari may erase it after about 7 days without use; Export often).'); }).catch(() => {}); } catch (e) {}
 })();
 $('dl-x').onclick = () => { $('dl').hidden = true; fit(); term.focus(); };

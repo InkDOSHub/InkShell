@@ -219,6 +219,21 @@ try {
   check(!c2a && c2b && !c2c && c2d, 'export reminder: hidden after a recent export; shown when old/never with a file; Later hides it', JSON.stringify([c2a, c2b, c2c, c2d]));
   await p.evaluate(() => { localStorage.setItem('ink.lastExport', String(Date.now())); __nudge.check(); });
 
+  // item B4: banner not shown with an empty home (only dotfiles); private tab = short note with only Close; no kernel lines after the prompt
+  await p.evaluate(() => { localStorage.removeItem('ink.lastExport'); localStorage.removeItem('ink.exportSnooze'); __nudge.setPrivate(false); __nudge.probed({ items: [{ name: '.profile' }] }); });
+  const b4a = await nv();
+  await p.evaluate(() => __nudge.probed({ items: [] }));
+  const b4b = await nv();
+  await p.evaluate(() => __nudge.setPrivate(true));
+  const b4c = await p.evaluate(() => [!$('nudge').hidden, $('nudge-t').textContent, getComputedStyle($('nudge-now')).display, getComputedStyle($('nudge-close')).display]);
+  await p.evaluate(() => $('nudge-close').click());
+  const b4d = await nv();
+  await p.evaluate(() => { __nudge.setPrivate(false); localStorage.setItem('ink.lastExport', String(Date.now())); __nudge.check(); });
+  check(!b4a && !b4b, 'B4: no banner when home has no user files', JSON.stringify([b4a, b4b]));
+  check(b4c[0] && /^Private tab: everything is erased/.test(b4c[1]) && b4c[2] === 'none' && b4c[3] !== 'none' && !b4d, 'B4: private tab note with only Close, Close hides it', JSON.stringify([b4c, b4d]));
+  const kl = (await text()).split('\n').filter((l) => /\[\s*\d+\.\d{6}\]/.test(l));
+  check(kl.length === 0, 'B4: no kernel log lines in the terminal', kl.slice(0, 2).join(' | '));
+
   // Files window: View (Hub viewers) beside Save; Edit types nano '<path>' without Enter and goes back to the terminal
   await p.evaluate(() => { $('down').click(); dlRow = { path: "/tmp/x'y.txt", el: null }; dlReady("/tmp/x'y.txt", new File(['hi'], "x'y.txt")); });
   check(await p.evaluate(() => !!$('dl-view') && !!$('dl-edit') && !!$('dl-acts').querySelector('a[download]')), 'Files window: Save, View and Edit buttons');
