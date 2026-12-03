@@ -86,7 +86,7 @@ async function runMode(mode, iso, control, flag = '') {
       r = await sh('dl https://dl-cdn.alpinelinux.org/alpine/x.apk /tmp/x');
       check('dl refuses a host without CORS, rc 2, suggests wget', r.rc === 2 && /not on the list[\s\S]*wget/.test(r.out || ''), (r.out || '').trim().replace(/\s+/g, ' ').slice(0, 80));
       r = await sh('dl; echo; test -e /tmp/x || echo nofile');
-      check('dl without arguments prints usage', /usage: dl URL/.test(r.out || '') && /nofile/.test(r.out || ''));
+      check('dl without arguments prints usage', /usage: dl \[-s\] URL/.test(r.out || '') && /nofile/.test(r.out || ''));
       await p.waitForTimeout(3000);
       const c = await withPss(() => sh(`dd if=/dev/urandom of=/tmp/ctl.bin bs=1M count=${Math.round((SIZE || 35e6) / 1048576)} 2>&1 | tail -1; rm -f /tmp/ctl.bin`, 200000));
       M.ctl = c; say(`[${TAG}] control (guest dd of the same size, no bridge): PSS ${c.base} -> peak ${c.peak} (+${c.d}) -> after ${c.after}`);
