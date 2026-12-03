@@ -9,6 +9,8 @@ const REFILL_EVERY = 16;      // send a CONTINUE after this many completed write
 const CHUNK = 65536;          // bytes per DATA message to the client
 const MAX_QUEUED = 8 << 20;   // bytes waiting to be written to one socket; above this the stream is closed
 const CONNECT_MS = 10000;
+const FALLBACK = 'https://anura.pro/'; // public Wisp relay, only for hosts a Worker cannot reach itself (Cloudflare-hosted)
+const FALLBACK_MS = 8000;     // anura must open and accept the stream within this time
 const BAD_PORTS = new Set([25, 465, 587]);
 
 // Wisp close reasons
@@ -110,16 +112,18 @@ function session(ws) {
     let sock;
     try { sock = connect({ hostname: host, port }); } catch (e) { return close(id, R_UNREACH); }
     const writer = sock.writable.getWriter();
-    let dead = false, queued = 0, pending = 0, done = 0;
+    let dead = false, queued = 0, pending = 0, done = 0, isUp = false, fb = false;
+    const early = []; // data written before connect() answered: replayed if the stream falls back
     const s = {
       write(u8) {
         if (dead) return;
         queued += u8.length; pending++;
+        if (!isUp && queued <= MAX_QUEUED) early.push(u8.slice());
         if (queued > MAX_QUEUED) return fail(R_THROTTLED);
         writer.write(u8.slice()).then(() => {
           queued -= u8.length; pending--;
           if (++done >= REFILL_EVERY && !dead) { done = 0; send(cont(id, Math.max(1, BUFFER - pending))); }
-        }, () => fail(R_NETERR));
+        }, () => { if (isUp && !fb) fail(R_NETERR); }); // before connect() answered, `opened` decides (fallback or fail)
       },
       kill() { if (dead) return; dead = true; try { sock.close(); } catch (e) {} },
     };
@@ -130,9 +134,64 @@ function session(ws) {
     sock.opened.then(() => {
       clearTimeout(timer);
       if (dead) return;
+      isUp = true; early.length = 0;
       send(cont(id, BUFFER));
       pump(sock.readable.getReader());
-    }, () => { clearTimeout(timer); fail(R_UNREACH); }); // e.g. a Cloudflare-hosted host: refused at once
+    }, () => { // e.g. a Cloudflare-hosted host: refused at once -> this one stream goes through the public relay
+      clearTimeout(timer);
+      if (dead) return;
+      fb = true;
+      try { sock.close(); } catch (e) {}
+      viaFallback();
+    });
+
+    // Fallback: one outbound WebSocket to anura per stream; this Worker is the Wisp client for stream 1 there.
+    // All locks (origin, host, port, TCP only, stream cap) were checked above, before connect() was tried.
+    function viaFallback() {
+      const queue = early.splice(0); let qbytes = queue.reduce((n, q) => n + q.length, 0), up = false, forwarded = 0, ended = false, out = null, ftimer = null;
+      const finish = (reason) => { // anura side is gone or failed: close our stream once
+        if (ended) return; ended = true; clearTimeout(ftimer); dead = true;
+        try { out && out.close(); } catch (e) {}
+        if (streams.get(id) === s) streams.delete(id);
+        close(id, reason);
+      };
+      s.write = (u8) => {
+        if (ended) return;
+        if (!up) { qbytes += u8.length; if (qbytes > MAX_QUEUED) return finish(R_THROTTLED); queue.push(u8.slice()); return; }
+        try { out.send(pkt(2, 1, u8)); } catch (e) { return finish(R_NETERR); }
+        if (++forwarded >= REFILL_EVERY) { forwarded = 0; send(cont(id, BUFFER)); }
+      };
+      s.kill = () => { if (ended) return; ended = true; clearTimeout(ftimer); dead = true; try { out && out.close(); } catch (e) {} };
+      dead = false; // s.write/kill are ours now
+      ftimer = setTimeout(() => finish(R_TIMEOUT), FALLBACK_MS);
+      const hb = new Uint8Array(3 + new TextEncoder().encode(host).length);
+      hb[0] = 1; hb[1] = port & 255; hb[2] = port >> 8; hb.set(new TextEncoder().encode(host), 3);
+      fetch(FALLBACK, { headers: { Upgrade: 'websocket', Origin: 'https://inkdoshub.github.io' } }).then((r) => {
+        out = r.webSocket;
+        if (!out) return finish(R_UNREACH);
+        out.accept(); out.binaryType = 'arraybuffer';
+        out.send(pkt(1, 1, hb));
+        let chain2 = Promise.resolve();
+        out.addEventListener('message', (ev) => {
+          chain2 = chain2.then(async () => {
+            const d = ev.data; if (typeof d === 'string' || ended) return;
+            const m = new Uint8Array(d instanceof ArrayBuffer ? d : await d.arrayBuffer());
+            if (m.length < 5) return;
+            const sid = new DataView(m.buffer, m.byteOffset, m.byteLength).getUint32(1, true);
+            if (m[0] === 3 && sid === 0 && !up) { // anura is ready (its stream-0 CONTINUE); the CONNECT is already sent, a failure comes back as CLOSE
+              up = true; clearTimeout(ftimer); send(cont(id, BUFFER));
+              for (const q of queue) out.send(pkt(2, 1, q));
+              queue.length = 0;
+            } else if (m[0] === 2 && sid === 1) {
+              const body = m.subarray(5);
+              for (let o = 0; o < body.length; o += CHUNK) send(pkt(2, id, body.subarray(o, o + CHUNK)));
+            } else if (m[0] === 4 && sid === 1) finish(m[5] === 0x02 ? 0x02 : (m[5] || R_NETERR));
+          }).catch(() => {});
+        });
+        out.addEventListener('close', () => finish(up ? 0x02 : R_UNREACH));
+        out.addEventListener('error', () => finish(R_NETERR));
+      }, () => finish(R_UNREACH));
+    }
 
     async function pump(reader) {
       try {
