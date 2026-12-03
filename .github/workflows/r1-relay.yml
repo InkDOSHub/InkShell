@@ -1,8 +1,8 @@
-name: R1 own relay
+name: R1 R2 own relay
 # Item R1: raw Wisp client + lock checks + guest wget through our Cloudflare Worker relay (relay/worker.js); WebKit, 1 job (tests/r1-relay.mjs).
 on:
   push:
-    paths: ['tests/r1-relay.mjs', '.github/workflows/r1-relay.yml']
+    paths: ['relay/**', 'tests/r1-relay.mjs', '.github/workflows/r1-relay.yml']
   workflow_dispatch:
 jobs:
   r1:
