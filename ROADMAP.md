@@ -400,6 +400,7 @@ Fila proposta (ganho est. / pts): 89 awk WASM sem exnref ou fallback ao busybox 
 | 2026-12-03 | 5 | R3: relay port allowlist + per-session byte and stream-rate limits | PR draft claude/r3-relay-limits | 2 |
 | 2026-12-03 | 5 | SEC5: workflow hygiene (ci-summary sanitising, env for inputs, SHA pin, sha256 of release downloads; waivers "30 pts na fila Q2", "1 frente por vez") | PR claude/sec5-workflows | 1 |
 | 2026-12-03 | 5 | C2-export: export reminder banner + storage persisted line (owner waivers "30 pts na fila Q2", "1 frente por vez") | PR claude/c2-export-reminder | 1 |
+| 2026-12-03 | 5 | B1: Later on export banner did nothing (inline display:flex beat `hidden`; fixed + in-memory fallback) and network label now names the relay in use (own / public host / custom) | PR claude/b1-later-relay-label | 1 |
 | 2026-12-03 | 5 | S1-snap: session snapshot (history + cwd), travado at 4/4 CI rounds (queimado; waiver "regra de 90%") | #280 | 2 |
 | 2026-12-03 | 5 | DISK1: honest disk speed, OPFS swap vs zram, /data fsync (WebKit, 1 rep; tests/disk1-opfs.mjs) | #288 | 1 |
 | 2026-12-03 | 5 | B2-cal: calibrate freeze on iPad (WebKit probe capped 512 MB, no reload, boot mark + saved-value check -> safe default 256 MB) | PR claude/b2-calibrate-freeze | 2 |
