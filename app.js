@@ -56,12 +56,25 @@ const limits = { get() { try { return JSON.parse(localStorage.getItem(LS)) || {}
   const s = limits.get();
   if (s.calib && s.calib.running && s.calib.mb) { s.calib.running = false; s.calib.note = 'the tab reloaded'; s.minLimit = Math.min(s.minLimit || Infinity, s.calib.mb); limits.set(s); }
 }
+// iOS/iPadOS (item S2): real guest RAM never above 1024 MB; bigger programs use the guest swap file on the data disk
+const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+// item S3: swap is on by default everywhere. In WebKit (iOS/iPadOS and Safari) it is a swap DISK in this browser's private
+// storage with the kernel in a Web Worker (unkernel.js swapDisk; the S2 swap file there left ~1 byte of page memory per byte
+// swapped), plus zram (compressed RAM) as the first tier; elsewhere the S2 swap file on /data. Size: Settings > Memory.
+const WEBKIT = IOS || (/AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|Edg|Firefox|OPR/.test(navigator.userAgent));
+const swapOn = () => UKP.swap !== false;
+const zramOn = () => WEBKIT;
+const SWAP_PTS = [2, 4, 8, 16, 32]; // GB; only what is written takes space
+const swapGiB = () => UKP.swapGiB || 8;
+let freeGiB = Infinity, quotaMB = 0, usageMB = 0; // this browser's storage (navigator.storage.estimate)
+// item S3: measured [CI-WebKit] (tests/s3-swap.mjs): memory touched per second vs a program that fits in the RAM
+const SWAP_SLOW = { zram: 'no slower than RAM (945 vs 667 MB/s touched)', disk: 'about 2.6 times slower (261 MB/s swapped vs 667 MB/s in RAM)' };
 function budget() {
   const s = limits.get();
   const lim = s.minLimit || (s.calib && !s.calib.running && s.calib.mb) || 0;
-  if (!lim) return { pool: 256, text: 'Programs see 8 GB. Real RAM: a safe 256 MB, because this device was not calibrated yet; the rest goes to a swap file in this browser. Calibrate once to use more.' };
-  const pool = Math.max(128, Math.min(2048, Math.floor(lim * 0.5 / 64) * 64));
-  return { pool, text: `Programs see 8 GB. Real RAM: ${pool} MB (half of this device's limit, ${lim} MB); the rest goes to a swap file in this browser.` };
+  if (!lim) return { pool: 256, text: 'Programs see 8 GB. Real RAM: a safe 256 MB, because this device was not calibrated yet; the rest goes to swap in this browser (Swap below). Calibrate once to use more.' };
+  const pool = Math.max(128, Math.min(WEBKIT ? 384 : 2048, Math.floor(lim * 0.5 / 64) * 64));
+  return { pool, text: `Programs see 8 GB. Real RAM: ${pool} MB (half of this device's limit, ${lim} MB); the rest goes to swap in this browser (Swap below).` };
 }
 const showMem = () => { $('mem-text').textContent = budget().text; };
 showMem();
@@ -70,7 +83,7 @@ $('calib').onclick = async () => {
   $('calib').disabled = true;
   await stop(true);
   limits.set(Object.assign(limits.get(), { calib: { mb: 0, running: true } }));
-  const c = new Worker('worker.js?v=112');
+  const c = new Worker('worker.js?v=117');
   c.onmessage = (ev) => {
     const d = ev.data; if (d.type !== 'calib') return;
     const s = limits.get();
@@ -94,7 +107,7 @@ const HW = Math.max(1, Math.min(8, navigator.hardwareConcurrency || 1));
 const CPU_PTS = [1, 2, 4, 6, 8].filter((n) => n <= HW);
 const MEM_PTS = [256, 384, 512, 768, 1024, 1536, 2048, 3072, 4096];
 const DISK_PTS = [2, 4, 8, 16, 32, 64]; // GiB, sparse: only written blocks take space
-const memMax = () => { const s = limits.get(); const lim = s.minLimit || (s.calib && !s.calib.running && s.calib.mb) || 0; return lim ? Math.max(384, Math.floor(lim * 0.75)) : 1024; };
+const memMax = () => { const s = limits.get(); const lim = s.minLimit || (s.calib && !s.calib.running && s.calib.mb) || 0; return Math.min(WEBKIT ? 384 : 4096, lim ? Math.max(384, Math.floor(lim * 0.75)) : 1024); };
 const gib = (n) => n + ' GB';
 const mib = (n) => (n >= 1024 ? (n / 1024) + ' GB' : n + ' MB');
 let dirty = false;
@@ -120,6 +133,8 @@ function showMachine() {
   slider('mem', MEM_PTS, UKP.mem || 384, mib, (n) => n <= mx, (n) => { UKP.mem = n; saveUKP(); });
   const grown = UKP.diskGrown || 0;
   slider('disk', DISK_PTS, Math.max(UKP.disk || 4, grown), gib, (n) => n >= grown || n === DISK_PTS.find((p) => p >= grown), (n) => { UKP.disk = Math.max(n, grown); saveUKP(); });
+  $('swap-on').checked = swapOn();
+  showSwap();
   $('net-on').checked = network !== 'off';
   $('net-hub').checked = UKP.hub !== false; $('net-pub').checked = UKP.pub !== false;
   for (const id of ['net-hub', 'net-pub']) $(id).disabled = network === 'off';
@@ -131,6 +146,35 @@ for (const r of document.querySelectorAll('input[name=sys]')) {
     stop(true).then(() => { const u = new URL(location.href); if (r.value === 'x86') u.searchParams.set('engine', 'x86'); else u.searchParams.set('engine', 'unkernel'); location.href = u.href; });
   };
 }
+// item S3: Settings > Memory > Swap: on/off and the size (default 8 GB; the sizes above this browser's free storage are off)
+if (navigator.storage && navigator.storage.estimate) navigator.storage.estimate().then((e) => { if (e && e.quota) { freeGiB = Math.max(0, (e.quota - (e.usage || 0)) / 1073741824); quotaMB = e.quota / 1048576; usageMB = (e.usage || 0) / 1048576; showSwap(); } }, () => {});
+function showSwap() {
+  const sel = $('swap-gb');
+  sel.innerHTML = '';
+  for (const n of SWAP_PTS) { const o = document.createElement('option'); o.value = n; o.textContent = n + ' GB'; o.disabled = n > freeGiB && n !== swapGiB(); sel.appendChild(o); }
+  sel.value = String(swapGiB());
+  sel.disabled = !swapOn();
+  $('swap-n').textContent = 'Swap is memory kept on the disk, so programs can use much more memory than the RAM above without the page being closed. It is much slower than RAM' +
+    (WEBKIT ? ` (measured in CI WebKit: the compressed first part, zram, ${SWAP_SLOW.zram}; the swap disk ${SWAP_SLOW.disk})` : '') +
+    '. Only what is written takes space' + (freeGiB < Infinity ? ` (${Math.floor(freeGiB)} GB free in this browser)` : '') + '. Applies at the next start of Linux.' + swapEff();
+}
+// item S3 retake: the swap disk is never bigger than this origin's storage quota minus what is used and a reserve for /data
+// (max(512 MB, 20% of the quota)): a full quota made swap writes fail (OOM kill) and stopped /data writes (round 4 [CI-WebKit])
+function swapEff() {
+  if (!WEBKIT || !swapOn()) return '';
+  let last = null; try { last = JSON.parse(localStorage.getItem('inksoc-swap-eff')); } catch (e) {}
+  const want = swapGiB() * 1024;
+  let t = '';
+  if (quotaMB) {
+    const reserve = Math.round(Math.max(512, quotaMB * 0.2)), room = Math.floor(quotaMB - usageMB) - reserve;
+    t = room >= want ? ` Swap disk at the next start: ${want / 1024} GB (the setting).`
+      : ` Swap disk at the next start: about ${Math.max(0, Math.floor(room / 8) * 8)} MB, not ${want / 1024} GB: this browser's storage quota is ${Math.round(quotaMB)} MB, ${Math.round(usageMB)} MB used, ${reserve} MB kept for /data.`;
+  }
+  if (last && last.wantMB) t += ` Last start: ${last.mb} MB (${last.why}).`;
+  return t;
+}
+$('swap-on').onchange = () => { UKP.swap = $('swap-on').checked; saveUKP(); showSwap(); markDirty(); }; // applies at the next start of Linux
+$('swap-gb').onchange = () => { UKP.swapGiB = +$('swap-gb').value; saveUKP(); markDirty(); };
 $('net-on').onchange = () => {
   network = $('net-on').checked ? 'wisp' : 'off'; pref.set('alpine-net', network);
   for (const id of ['net-hub', 'net-pub']) $(id).disabled = network === 'off';
@@ -156,7 +200,7 @@ function tune() {
   $('mem-text').textContent = budget().text + ' Tuned: ' + UKP.cpus + (UKP.cpus > 1 ? ' cores, ' : ' core, ') + mib(UKP.mem) + ' of memory, ' + gib(UKP.disk) + ' disk.';
   if (UK && typeof w !== 'undefined' && w) markDirty();
 }
-const ukStart = () => { if (UKP.disk) { UKP.diskGrown = Math.max(UKP.diskGrown || 0, UKP.disk); saveUKP(); } return { cpus: ISO ? (UKP.cpus || 1) : 1, mem: Math.min(UKP.mem || 384, memMax()), diskGiB: UKP.disk || 0, hub: UKP.hub !== false, pub: UKP.pub !== false }; };
+const ukStart = () => { if (UKP.disk) { UKP.diskGrown = Math.max(UKP.diskGrown || 0, UKP.disk); saveUKP(); } return { cpus: ISO ? (UKP.cpus || 1) : 1, mem: Math.min(UKP.mem || 384, memMax()), diskGiB: UKP.disk || 0, hub: UKP.hub !== false, pub: UKP.pub !== false, swap: swapOn(), swapGiB: swapGiB(), zram: zramOn() }; };
 
 const fmtMb = (b) => (b / 1048576).toFixed(b < 10485760 ? 1 : 0) + ' MB';
 async function showData() {
@@ -165,12 +209,19 @@ async function showData() {
   const user = pref.get('alpine-user', '');
   $('data-text').textContent = size ? (user ? 'User ' + user + ' · ' : '') + fmtMb(size) + ' of files and programs saved in this browser.' : 'Nothing saved yet. The first start asks you to create a user and a password (like WSL).';
   $('erase').disabled = !size;
+  if (UK) { $('data-text').textContent = 'unkernel keeps /data and your changes to Linux (installed programs) in this browser (IndexedDB). Erase = start from a clean disk.'; $('erase').disabled = false; }
 }
 showData();
 $('erase').onclick = () => {
+  if (UK) { // item BF1: unkernel keeps /data and the root's changes in IndexedDB kwdisk:kwdata-v1; the next start makes it again from the template
+    if (!confirm('Erase the saved Linux disk of this browser (/data, installed programs, your changes) and start again from a clean Alpine? Copy files you need first with the Files window.')) return;
+    stop(false).then(() => new Promise((res) => { try { const r = indexedDB.deleteDatabase('kwdisk:kwdata-v1'); r.onsuccess = r.onerror = r.onblocked = () => res(); } catch (e) { res(); } }))
+      .then(() => { try { localStorage.removeItem('uk-disk-engine'); } catch (e) {} $('data-text').textContent = 'Saved disk erased: the next start makes a clean one.'; });
+    return;
+  }
   if (!confirm('Erase your Linux user, files and installed programs, and start again from a clean Alpine?')) return;
   stop(false).then(() => {
-    const r = new Worker('worker.js?v=112');
+    const r = new Worker('worker.js?v=117');
     r.onmessage = () => { r.terminate(); pref.set('alpine-user', ''); showData(); };
     r.postMessage({ type: 'reset' });
   });
@@ -256,7 +307,7 @@ function ukEngine() {
     terminate() { dead = true; if (eng) eng.stop(); },
   };
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
-  import('./unkernel.js?v=30').then((mod) => {
+  import('./unkernel.js?v=43').then((mod) => {
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);
     if (dead) eng.stop();
@@ -267,7 +318,7 @@ function start() {
   if (starting || w) return;
   starting = true;
   term.write(UK ? '\x1b[2mStarting Alpine Linux on unkernel (a Linux kernel in WebAssembly, aarch64)…\x1b[0m\r\n' : '\x1b[2mStarting Alpine Linux on InkSoC…\x1b[0m\r\n');
-  w = UK ? ukEngine() : new Worker('worker.js?v=112');
+  w = UK ? ukEngine() : new Worker('worker.js?v=117');
   starting = false;
   w.onmessage = (ev) => {
     const m = ev.data;

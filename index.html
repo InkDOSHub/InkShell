@@ -47,6 +47,9 @@
   #keys button{font:13px ui-monospace,Menlo,monospace;background:#26262b;color:#ddd;border:0;border-radius:6px;padding:6px 10px;min-width:40px}
   #keys button.on{background:#7c3aed;color:#fff}
   #about p{margin:0 0 8px;line-height:1.45}
+  #about details{border:1px solid rgba(127,127,127,.35);border-radius:10px;margin:0 0 8px;padding:0 12px}
+  #about summary{cursor:pointer;font-weight:600;padding:10px 0}
+  #about details ul{margin:0 0 10px;padding-left:20px;line-height:1.5}
   #about code{font-size:12px}
   .pg .fila{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-top:8px}
   .pg .fila .v{font-variant-numeric:tabular-nums;color:var(--muted);font-size:13px}
@@ -186,6 +189,9 @@
   <fieldset><legend>Memory</legend>
     <div class="nota" id="mem-text"></div>
     <div class="linha"><button id="calib" type="button">Calibrate and tune</button></div>
+    <label class="chk"><input type="checkbox" id="swap-on"><span><strong>Swap</strong> <span class="nota">memory on the disk when programs need more than the RAM</span></span></label>
+    <div class="fila"><span>Swap size</span><select id="swap-gb" aria-label="Swap size"></select></div>
+    <div class="nota" id="swap-n"></div>
   </fieldset>
   <fieldset><legend>Network</legend>
     <label class="chk"><input type="checkbox" id="net-on"><span><strong>Internet</strong> <span class="nota">through a public wisp relay</span></span></label>
@@ -223,6 +229,58 @@
     <p>A Linux terminal that runs offline in this browser. The first start creates your user and password, like WSL. Your files stay in this browser between visits. Type <code>help</code> for the guide.</p>
     <p class="nota" id="about-engine"></p>
   </fieldset>
+  <fieldset id="tutorial"><legend>How to use it (tap a title)</legend>
+    <details><summary>1. Getting started</summary>
+      <ul>
+        <li>The black area is the terminal. You type a command and press Enter (Return). The prompt looks like <code>name:~$</code>; <code>~</code> is your home folder.</li>
+        <li>The row of keys under the terminal helps on a touch screen: <code>esc</code>, <code>tab</code> (completes names), <code>ctrl</code> (tap it, then a letter), <code>^C</code> (stop a running program), <code>^D</code> (end of input / log out), arrows (older commands), and <code>| ~ / -</code>.</li>
+        <li><code>paste</code> pastes what you copied. On a keyboard use Ctrl+V or Cmd+V.</li>
+        <li>Try <code>ls</code> (list files), <code>pwd</code> (where am I), <code>cd folder</code> (go into it), <code>cd ..</code> (go back). <code>help</code> prints a short guide.</li>
+      </ul>
+    </details>
+    <details><summary>2. Your files</summary>
+      <ul>
+        <li><strong>Files</strong> (top bar) shows your folders as icons. Tap a file for: <strong>Save</strong> (download it to this device), <strong>Save to Files / Share</strong> (the system sheet), <strong>View</strong> (open it in a viewer) and <strong>Edit</strong> (goes back to the terminal with <code>nano 'the file'</code> already typed; press Enter).</li>
+        <li><strong>Send a file</strong> and <strong>Import</strong> bring a file from this device into your home folder. <strong>Export</strong> takes a file or folder out (a folder comes as a .tar).</li>
+        <li>Where files live: your home folder (<code>~</code>, or <code>/root</code> for root) and <code>/data</code> are saved in this browser between visits. <code>/tmp</code> is temporary. <strong>Save files now</strong> writes everything right away.</li>
+        <li><strong>Mount a folder of this device</strong> (iCloud Drive, On My iPad, a disk) shows it at <code>/mnt/NAME</code>. The terminal prints the path. Where Safari does not let pages write to device folders it is read-only: copy results to your home folder and use Export.</li>
+      </ul>
+    </details>
+    <details><summary>3. Editing a file</summary>
+      <ul>
+        <li><code>nano notes.txt</code> opens (or creates) a file. Type normally. Save: Ctrl+O then Enter. Exit: Ctrl+X. On the touch keys: tap <code>ctrl</code>, then the letter <code>o</code> or <code>x</code>.</li>
+        <li>If it says <code>nano: not found</code>, run <code>apk add nano</code> first (a few seconds).</li>
+        <li>Also there: <code>vi</code> (always present; press <code>i</code> to type, Esc, then <code>:wq</code> and Enter to save and quit) and <code>vim</code> from the WASM programs.</li>
+        <li><code>cat file</code> shows a file, <code>less file</code> scrolls it (q to quit).</li>
+      </ul>
+    </details>
+    <details><summary>4. Installing programs</summary>
+      <ul>
+        <li><code>apk add NAME</code> installs a program (for example <code>apk add python3</code>); <code>apk search NAME</code> looks for one; <code>apk del NAME</code> removes it. Needs Internet (Settings).</li>
+        <li>Names marked [wasm] are WebAssembly builds: they run much faster here. The <strong>WASM programs</strong> button lists them with an Install button.</li>
+        <li><code>inkdos-setup</code> installs everything the InkDOS Hub command menu needs (python3, ffmpeg, ImageMagick, qpdf, 7-Zip). Run it once; it takes a few minutes.</li>
+      </ul>
+    </details>
+    <details><summary>5. The InkDOS menu (inkmenu)</summary>
+      <ul>
+        <li>Type <code>inkmenu</code>. It loads the InkDOS Hub menu from the Internet and shows numbered choices for files, PDF, images and media. Type a number and press Enter. It asks for the folder every time: type a path such as <code>/mnt/NAME</code>, or just press Enter to use the current folder.</li>
+        <li>First time: if python3 is missing, <code>inkmenu</code> runs <code>inkdos-setup</code> for you. You can also paste the long <code>python3 -c "..."</code> line from the Hub commands page; it does the same.</li>
+        <li>Needs Internet (Settings, Network). To work on device files, use <strong>Mount a folder</strong> first.</li>
+      </ul>
+    </details>
+    <details><summary>6. Measuring speed</summary>
+      <ul>
+        <li><code>bench</code> runs a short test (CPU, memory, compression, files) and prints times in milliseconds. Smaller is faster.</li>
+        <li><strong>Monitor</strong> (top bar of the machine) shows live CPU, memory, disk and network.</li>
+      </ul>
+    </details>
+    <details><summary>7. Starting over</summary>
+      <ul>
+        <li><strong>Settings, Erase and start from zero</strong> deletes your Linux user, all files saved in this browser (home folder, <code>/data</code>), and every program you installed, then gives you a clean Alpine. It cannot be undone. Export what you want to keep first.</li>
+        <li>Files in mounted device folders (<code>/mnt</code>) are not touched.</li>
+      </ul>
+    </details>
+  </fieldset>
   <fieldset><legend>Engines</legend>
     <p><strong>unkernel</strong> (default where the browser has WebAssembly JSPI and memory64: Safari and iPadOS, Chrome and Edge): a real Linux kernel compiled to WebAssembly, running Alpine Linux for aarch64. GPL-2.0, github.com/pithings/unkernel.</p>
     <p><strong>InkSoC</strong> (reserve, and in other browsers; <code>?engine=x86</code>): our own engine. It plays the part of the Linux kernel, like WSL 1, and runs Alpine Linux 3.21 for x86-64. If unkernel cannot start here, InkSoC opens by itself.</p>
@@ -231,6 +289,7 @@
     <p><strong>Files</strong> shows your home folder and saves files to this device. <strong>Send a file</strong> puts one in your home folder. <strong>Export</strong> and <strong>Import</strong> move files and folders between Linux and this device.</p>
     <p><strong>WASM programs</strong> installs WebAssembly builds of programs (python3, ruby and more); on unkernel, <code>apk add</code> also installs any native Alpine package. <strong>Mount a folder</strong> shows a folder of this device (iCloud Drive, On My iPad, a disk) at <code>/mnt/NAME</code> (the terminal prints the path to copy; paste it when the Hub command menu asks for the folder, or <code>cd</code> there and press Enter); what programs change goes back into the real folder within two seconds where the browser allows it, otherwise the folder is read-only and Export brings results out.</p>
     <p><strong>Monitor</strong> shows guest RAM, CPU and the page memory. <strong>Settings</strong> chooses the distro, cores, memory, disk and network.</p>
+    <p><strong>Swap</strong>: programs that need more memory than the guest RAM use swap: memory kept on the disk, much slower than RAM but the page is not closed. On iPad, iPhone and Safari it is a swap disk in this browser's private storage (8 GB by default, never more than this browser's storage quota allows: Settings &gt; Memory shows the size really used and why) with a compressed part in RAM (zram) first, and Linux runs in a Web Worker; elsewhere a swap file on your Linux disk. Settings &gt; Memory &gt; <em>Swap</em> turns it off or changes the size (then restart Linux). To see it work, type <code>memtest 3G</code>: it fills 3 GB of memory and prints how much went to zram and to the swap disk, and the speed; it ends with <code>memtest OK</code>.</p>
   </fieldset>
   <fieldset><legend>Licenses</legend>
     <p class="nota">unkernel and its Linux kernel: GPL-2.0 (github.com/pithings/unkernel). BusyBox: GPL-2.0 (busybox.net). Alpine's packages keep their own licenses (alpinelinux.org). Network relay: wisp (the InkDOS Hub relay, or a public one).</p>
@@ -262,7 +321,7 @@
 <input type="file" id="mountdir" webkitdirectory multiple hidden>
 <script src="vendor/xterm.js?v=1"></script>
 <script src="vendor/xterm-addon-web-links.js?v=1"></script>
-<script src="app.js?v=137"></script>
+<script src="app.js?v=148"></script>
 <script src="monitor.js?v=5"></script>
 </body>
 </html>

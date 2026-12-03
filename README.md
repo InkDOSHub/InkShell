@@ -45,6 +45,7 @@ Settings (menu, Settings): distro (Alpine aarch64 on unkernel, or Alpine 3.21 x8
 - **No incoming connections from outside.** Servers you start (`nc -l`, a web server, `sshd`) can only be reached from inside this terminal (`127.0.0.1`), because a browser page can't accept connections from the network. So `sshd` is not set up: only `ssh localhost` would reach it.
 - Timer signals (`alarm`, `setitimer`, `timer_create`) arrive at the program's next system call; a loop that never makes one doesn't get them.
 - No desktop or 3D graphics: it is a terminal.
+- **Swap** (programs bigger than the guest RAM): a swap file on the Linux disk, on by default except on iPad/iPhone/Safari, where it is experimental (swap writes raise the page memory in WebKit). Turn it on in Settings > Memory > *Swap file*, then restart Linux.
 
 ## How it works
 

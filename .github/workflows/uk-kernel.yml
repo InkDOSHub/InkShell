@@ -1,0 +1,130 @@
+name: unkernel kernel with swap
+# Item S2 (owner 1/12): rebuild the unkernel guest kernel (GPL-2.0) of the vendored npm version at its exact upstream commit
+# with CONFIG_SWAP=y (tools/unkernel-kernel.sh), put it into the npm bundle (tools/unkernel-rebundle.mjs) and commit
+# vendor/unkernel/unkernel.wasm + KERNEL (source, config change, sha256) + the config diff to this branch, as engine.yml does.
+# Steps and caches as upstream's release.yml (patched wasm-ld ~1 h cold, then cached).
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['tools/unkernel-kernel.sh', 'tools/unkernel-config.py', 'tools/unkernel-rebundle.mjs', '.github/workflows/uk-kernel.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: uk-kernel-${{ github.ref }}
+env:
+  UK_VERSION: 0.3.0-261130-3ef745b
+  UK_COMMIT: 3ef745b6d1bbe3c0af1f96cb0ed5591bf7ea2d56
+  UK: ${{ github.workspace }}/../uk
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: pithings/unkernel at the commit of the vendored npm version
+        timeout-minutes: 5
+        run: |
+          git clone -q --filter=blob:none https://github.com/pithings/unkernel "$UK"
+          git -C "$UK" -c advice.detachedHead=false checkout -q "$UK_COMMIT"
+          test "$(git -C "$UK" rev-parse HEAD)" = "$UK_COMMIT"
+          python3 tools/unkernel-config.py "$UK/kernel/patches/linux/wasm-add-kw_defconfig.patch"
+          echo "LLVM=$(sed -n 's/^LLVM_COMMIT=//p' "$UK/kernel/build.sh")" >> "$GITHUB_ENV"
+          echo "LINUX=$(sed -n 's/^LINUX_BASE=//p' "$UK/kernel/build.sh")" >> "$GITHUB_ENV"
+          echo "PATCHES=$(cat "$UK"/kernel/patches/linux/* | sha256sum | cut -c1-16)" >> "$GITHUB_ENV"
+          echo "LLVMPATCHES=$(cat "$UK"/kernel/patches/llvm/* | sha256sum | cut -c1-16)" >> "$GITHUB_ENV"
+      - name: clang 22 and host tools
+        timeout-minutes: 10
+        run: |
+          sudo install -d -m 0755 /etc/apt/keyrings
+          curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/keyrings/apt.llvm.org.asc >/dev/null
+          echo "deb [signed-by=/etc/apt/keyrings/apt.llvm.org.asc] http://apt.llvm.org/noble/ llvm-toolchain-noble-22 main" |
+            sudo tee /etc/apt/sources.list.d/llvm-22.list >/dev/null
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends clang-22 lld-22 llvm-22 cmake ninja-build flex bison bc m4 patch
+          echo /usr/lib/llvm-22/bin >> "$GITHUB_PATH"
+      - uses: mlugg/setup-zig@v2
+        with: { version: 0.16.0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      # the toolchain cache is saved right after its build, so a later failure keeps it
+      - name: Restore toolchain
+        id: tc
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ env.UK }}/vendor/build/lld22/bin/lld
+            ${{ env.UK }}/vendor/toolchain/bin
+          key: uk-toolchain-${{ env.LLVM }}-${{ env.LLVMPATCHES }}
+      - name: Build the patched wasm-ld (cold ~1 h)
+        if: steps.tc.outputs.cache-hit != 'true'
+        timeout-minutes: 150
+        run: cd "$UK" && kernel/build.sh toolchain
+      - name: Save toolchain
+        if: steps.tc.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ env.UK }}/vendor/build/lld22/bin/lld
+            ${{ env.UK }}/vendor/toolchain/bin
+          key: ${{ steps.tc.outputs.cache-primary-key }}
+      - name: Restore kernel tree and build
+        id: kt
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ env.UK }}/vendor/src/linux-wasm-kernel
+            ${{ env.UK }}/vendor/build/kernel
+            ${{ env.UK }}/vendor/build/kernel-smp
+          key: uk-kernel-${{ env.LINUX }}-${{ env.PATCHES }}
+      - name: Build the UP and SMP kernels with CONFIG_SWAP=y and zram
+        timeout-minutes: 170
+        run: |
+          # the patch file was already edited above (cache key); the script's sed is then a no-op and its check still runs
+          bash tools/unkernel-kernel.sh "$UK" "$RUNNER_TEMP/k"
+      - name: Save kernel tree and build
+        if: always() && steps.kt.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ env.UK }}/vendor/src/linux-wasm-kernel
+            ${{ env.UK }}/vendor/build/kernel
+            ${{ env.UK }}/vendor/build/kernel-smp
+          key: ${{ steps.kt.outputs.cache-primary-key }}
+      - name: Bundle with the npm initramfs, command line and data disk template
+        timeout-minutes: 10
+        run: |
+          (cd "$RUNNER_TEMP" && timeout 120 npm pack -q "unkernel@$UK_VERSION" >/dev/null && tar -xzf "unkernel-$UK_VERSION.tgz")
+          node tools/unkernel-rebundle.mjs "$UK" "$RUNNER_TEMP/package/dist/unkernel.wasm" "$RUNNER_TEMP/k/kernel-up.wasm" "$RUNNER_TEMP/k/kernel-smp.wasm" -o vendor/unkernel/unkernel.wasm | tee "$RUNNER_TEMP/rebundle.log"
+          cp "$RUNNER_TEMP/k/kernel-config.diff" "$RUNNER_TEMP/k/kw_defconfig-swap.patch" vendor/unkernel/
+          {
+            echo "unkernel.wasm = the bundle of npm unkernel@$UK_VERSION with its kernel rebuilt by InkShell item S2 (tools/unkernel-kernel.sh, .github/workflows/uk-kernel.yml)."
+            echo "source: https://github.com/pithings/unkernel/tree/$UK_COMMIT (kernel/patches/linux on Linux v7.3.4 $LINUX, GPL-2.0)"
+            echo "change: kw_defconfig CONFIG_SWAP=y (S2) + CONFIG_ZRAM=y, CONFIG_ZRAM_BACKEND_LZ4=y, CONFIG_ZRAM_DEF_COMP_LZ4=y (S3a) (kw_defconfig-swap.patch, tools/unkernel-config.py); resulting .config difference: kernel-config.diff"
+            echo "kept from npm: base initramfs, command line, data disk template (byte for byte); web.mjs and _chunks unchanged"
+            grep '^new kernel:' "$RUNNER_TEMP/rebundle.log"
+            echo "sha256 $(sha256sum vendor/unkernel/unkernel.wasm | cut -d' ' -f1)"
+            echo "npm-sha256 $(sha256sum "$RUNNER_TEMP/package/dist/unkernel.wasm" | cut -d' ' -f1)"
+          } > vendor/unkernel/KERNEL
+          cat vendor/unkernel/KERNEL
+      - name: Commit
+        run: |
+          git add vendor/unkernel
+          git diff --cached --quiet && { echo "unchanged"; exit 0; }
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "S3a: unkernel kernel rebuilt with CONFIG_SWAP=y + zram LZ4 (pithings/unkernel ${UK_COMMIT::7})"
+          for i in 1 2 3; do git pull -q --rebase origin "${GITHUB_REF_NAME}" && git push && break; sleep 5; done
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo '=== SUMMARY ==='
+            [ -f "$RUNNER_TEMP/k/kernel-up.wasm" ] && echo "OK kernels built: UP $(stat -c %s "$RUNNER_TEMP/k/kernel-up.wasm") B, SMP $(stat -c %s "$RUNNER_TEMP/k/kernel-smp.wasm") B" || echo "FAIL kernel build (see the build step)"
+            [ -f "$RUNNER_TEMP/k/kernel-config.diff" ] && echo "config diff: $(grep -c '^[-+][^-+]' "$RUNNER_TEMP/k/kernel-config.diff") lines changed: $(grep '^[-+][^-+]' "$RUNNER_TEMP/k/kernel-config.diff" | tr '\n' ' ' | cut -c1-300)"
+            grep -q 'identical' "$RUNNER_TEMP/rebundle.log" 2>/dev/null && echo "OK bundle: $(grep '^new bundle' "$RUNNER_TEMP/rebundle.log" | cut -c1-200)" || echo "FAIL or not reached: rebundle"
+            grep '^sha256' vendor/unkernel/KERNEL 2>/dev/null || true
+          } | tee -a "$GITHUB_STEP_SUMMARY"

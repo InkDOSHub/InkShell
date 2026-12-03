@@ -1,0 +1,8 @@
+#!/bin/sh
+# inkmenu: the InkDOS Hub numbered menu (files, PDF, images, media). Same as the long python3 -c line of the Hub page.
+# Needs python3 (and the tools of inkdos-setup for some jobs) and the network. Extra words go to the menu (e.g. "dev").
+if ! command -v python3 >/dev/null 2>&1; then
+  echo "inkmenu: python3 is not installed yet; running inkdos-setup (first time only, a few minutes)..."
+  inkdos-setup || exit 1
+fi
+exec python3 -c "import sys,urllib.request as u;sys.argv=['x']+sys.argv[1:];exec(u.urlopen(u.Request('https://hub.inkdos.workers.dev/apps/seguranca/native/inkmenu.py?v=12',headers={'User-Agent':'curl/8'})).read())" "$@"
