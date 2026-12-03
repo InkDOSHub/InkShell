@@ -232,11 +232,11 @@ try {
     await send('echo s1 hist-marker-7391; sleep 1; echo s1-fl""ush\r');
     await until(/s1-flush\s*\n/, 20000);
     const up2 = await reboot();
-    await send('[ "$PWD" = "$HOME/s1dir/sub" ] && echo s1-pwd-y""es; echo s1-hist=$(grep -c hist-marker-7391 "$HISTFILE" 2>/dev/null); echo s1-do""ne\r');
+    await send('[ "$PWD" = "$HOME/s1dir/sub" ] && echo s1-pwd-y""es; [ -s "$HISTFILE.cwd" ] && echo s1-file-y""es; echo s1-env=$ENV; echo s1-hist=$(grep -c hist-marker-7391 "$HISTFILE" 2>/dev/null); echo s1-do""ne\r');
     const doneOk = await until(/s1-done\s*\n/, 30000);
     const t = await text();
     const cwdOk = /s1-pwd-yes/.test(t), hist = (t.match(/s1-hist=(\d+)/) || [])[1];
-    s1 = `cwd ${cwdOk ? 'restored' : 'NOT restored'}, history lines with marker: ${hist}; up ${up1}/${up2} set ${setOk} done ${doneOk}` + (cwdOk ? '' : ' tail: ' + t.slice(-350).replace(/\s*\n+/g, ' | '));
+    s1 = `cwd ${cwdOk ? 'restored' : 'NOT restored'}, history lines with marker: ${hist}; file ${/s1-file-yes/.test(t)} env ${(t.match(/s1-env=(\S*)/) || [])[1]} up ${up1}/${up2} set ${setOk} done ${doneOk}` + (cwdOk ? '' : ' tail: ' + t.slice(-350).replace(/\s*\n+/g, ' | '));
     check(up1 && up2 && cwdOk, 'session snapshot (S1): cd ~/s1dir/sub, reload, the shell starts there', t.slice(-1500));
     console.log('[S1 history, reported not gate] ' + s1 );
   } catch (e) { check(false, 'session snapshot (S1) ran', String(e && e.stack || e)); }

@@ -1,0 +1,7 @@
+# Session snapshot (S1): $ENV of the interactive shell (chained, see profile.d/zz-inksoc-snapshot.sh)
+[ -n "$INKSOC_ENV0" ] && [ "$INKSOC_ENV0" != /etc/inksoc/snapshot-env ] && [ -r "$INKSOC_ENV0" ] && . "$INKSOC_ENV0"
+if [ -n "$HISTFILE" ] && [ "$PWD" = "${HOME:-/root}" ] && [ -r "$HISTFILE.cwd" ]; then
+  IFS= read -r INKSOC_D < "$HISTFILE.cwd" 2>/dev/null
+  [ -n "$INKSOC_D" ] && [ -d "$INKSOC_D" ] && command cd "$INKSOC_D" 2>/dev/null
+  unset INKSOC_D
+fi
