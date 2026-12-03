@@ -307,7 +307,7 @@ function ukEngine() {
     terminate() { dead = true; if (eng) eng.stop(); },
   };
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
-  import('./unkernel.js?v=42').then((mod) => {
+  import('./unkernel.js?v=43').then((mod) => {
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);
     if (dead) eng.stop();
@@ -364,7 +364,7 @@ function start() {
   fit();
   if (WPROF) w.postMessage({ type: 'wasi-prof', on: true });
   w.postMessage({ type: 'start', rows: term.rows, cols: term.cols, network, poolMb: budget().pool, targetMb: 8192, sw: swOn(), uk: ukStart() });
-  for (const [root, m] of mounted) { w.postMessage({ type: 'mount', root, list: m.list, src: m.src }); shareFiles(m); } // mounted before a restart
+  for (const [root, m] of mounted) { w.postMessage({ type: 'mount', root, list: m.list, src: m.src, overlay: !!m.overlay }); shareFiles(m); } // mounted before a restart
 }
 
 let lastEnter = 0;
@@ -716,7 +716,7 @@ function mountFiles(list) { // the folder input: a read-only copy
     p += '/' + parts[parts.length - 1];
     files.set(p, f); lines.push('F\t' + p + '\t' + f.size);
   }
-  return { root, dir: null, src: list, files, list: lines.join('\n'), ro: true };
+  return { root, dir: null, src: list, files, list: lines.join('\n'), ro: !UK, overlay: UK }; // unkernel: writable overlay in this browser (mnt-fs.js overlayFs), changes leave through Save changes
 }
 // Without a service worker WebAssembly programs run inside the engine's worker, blocked: it reads the
 // device files itself (FileReaderSync), so it gets the File objects beforehand (see worker.js wasiServe)
@@ -733,8 +733,9 @@ async function shareFiles(m, only) {
 function addMount(m) {
   mounted.set(m.root, m);
   if (!w) $('start').click();
-  if (w) { w.postMessage({ type: 'mount', root: m.root, list: m.list, src: m.src }); shareFiles(m); }
+  if (w) { w.postMessage({ type: 'mount', root: m.root, list: m.list, src: m.src, overlay: !!m.overlay }); shareFiles(m); }
   if (m.noWrite) return;
+  if (m.overlay) { note(m.root + ': mounted. Files are read from the device when a program opens them; what programs change stays in this browser. Path to copy: ' + m.root + '  (Hub menu: paste it when it asks for the folder, or  cd ' + m.root + '  and press Enter).  Save changes (machine menu) sends the changed files out.'); return; }
   note(m.root + ': ' + (UK ? 'mounted' : m.files.size + ' files') + (m.ro ? ', read-only (this browser does not let pages write to device folders;' + (UK ? ' /mnt/browser is writable, stored in this browser;' : '') + ' ☰ Files brings results out)' : ', changes go back to the folder') + '.  Path to copy: ' + m.root + '  (Hub menu: paste it when it asks for the folder, or  cd ' + m.root + '  and press Enter alone)');
 }
 $('mount').onclick = async () => {
@@ -768,6 +769,69 @@ async function mountBrowserFolder() {
   console.log('[m14] OPFS write failed: ' + why);
   note('/mnt/browser: somente leitura; use ☰ Exportar/Importar');
 }
+/* ---- Save changes (B3): a mount without a real bridge keeps the guest's changes in an overlay (mnt-fs.js);
+   this lists them and sends them out: Share sheet where the browser has it, else a download (one file or a .tar) ---- */
+const overlays = () => (window.__uk && window.__uk.overlays) || {};
+const refreshSave = () => { const b = $('msave'); if (b) b.hidden = !Object.keys(overlays()).length; };
+setInterval(refreshSave, 2000);
+function tarOf(items) { // ustar, files only; items = [{ name, data: Uint8Array }]
+  const enc = new TextEncoder(), parts = [];
+  const oct = (n, w) => n.toString(8).padStart(w - 1, '0') + '\0';
+  for (const it of items) {
+    const h = new Uint8Array(512), nm = enc.encode(it.name.replace(/^\/+/, ''));
+    let name = nm, prefix = new Uint8Array(0);
+    if (nm.length > 100) { const i = it.name.replace(/^\/+/, '').lastIndexOf('/', 154); if (i > 0) { prefix = enc.encode(it.name.replace(/^\/+/, '').slice(0, i)); name = enc.encode(it.name.replace(/^\/+/, '').slice(i + 1)); } }
+    h.set(name.subarray(0, 100), 0); h.set(enc.encode(oct(0o644, 8)), 100); h.set(enc.encode(oct(0, 8)), 108); h.set(enc.encode(oct(0, 8)), 116);
+    h.set(enc.encode(oct(it.data.length, 12)), 124); h.set(enc.encode(oct(Math.floor(Date.now() / 1000), 12)), 136);
+    h.set(enc.encode('        '), 148); h[156] = 48; h.set(enc.encode('ustar\0' + '00'), 257); h.set(prefix.subarray(0, 155), 345);
+    let sum = 0; for (const b of h) sum += b;
+    h.set(enc.encode(sum.toString(8).padStart(6, '0') + '\0 '), 148);
+    parts.push(h, it.data, new Uint8Array((512 - it.data.length % 512) % 512));
+  }
+  parts.push(new Uint8Array(1024));
+  return new Blob(parts, { type: 'application/x-tar' });
+}
+async function saveChanges() {
+  const all = Object.entries(overlays());
+  const ch = [];
+  for (const [root, fs] of all) for (const c of fs.changes()) ch.push({ root, fs, ...c, full: root + c.path });
+  let box = $('msave-box');
+  if (!box) {
+    box = document.createElement('div'); box.id = 'msave-box';
+    box.style.cssText = 'position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:16px';
+    document.body.appendChild(box);
+  }
+  box.hidden = false; box.textContent = '';
+  const card = document.createElement('div');
+  card.style.cssText = 'background:#1c1c1e;color:#eee;max-width:560px;width:100%;max-height:80vh;overflow:auto;border-radius:12px;padding:16px;font:14px system-ui,sans-serif';
+  const h = document.createElement('div'); h.style.cssText = 'font-weight:600;margin-bottom:8px'; h.textContent = 'Changes in mounted folders';
+  const pre = document.createElement('pre'); pre.id = 'msave-list'; pre.style.cssText = 'white-space:pre-wrap;font:12px ui-monospace,monospace;margin:0 0 12px';
+  const files = ch.filter((c) => !c.dir && c.kind !== 'deleted');
+  pre.textContent = ch.length ? ch.map((c) => c.kind.padEnd(9) + c.full + (c.kind === 'deleted' || c.dir ? '' : '  (' + c.size + ' bytes)')).join('\n') + (ch.some((c) => c.kind === 'deleted') ? '\n(deleted files cannot be sent: delete them in the Files app by hand)' : '') : 'Nothing changed.';
+  const row = document.createElement('div'); row.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap';
+  const mk = (t, f) => { const b = document.createElement('button'); b.className = 'ink-btn'; b.type = 'button'; b.textContent = t; b.onclick = f; row.appendChild(b); return b; };
+  const msg = document.createElement('div'); msg.id = 'msave-msg'; msg.style.cssText = 'margin-top:8px;font-size:12px;opacity:.8';
+  const out = async (mode) => {
+    try {
+      const items = [];
+      for (const c of files) items.push({ name: c.full.replace(/^\/mnt\//, ''), blob: await c.fs.blobOf(c.path) });
+      let file;
+      if (items.length === 1 && mode !== 'tar') file = new File([items[0].blob], items[0].name.split('/').pop());
+      else { const datas = []; for (const it of items) datas.push({ name: it.name, data: new Uint8Array(await it.blob.arrayBuffer()) }); file = new File([tarOf(datas)], 'mounted-changes.tar', { type: 'application/x-tar' }); }
+      if (mode === 'share' && navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: file.name }); msg.textContent = 'Shared ' + file.name + '.'; return; }
+      const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+      msg.textContent = 'Downloaded ' + file.name + (mode === 'share' ? ' (this browser has no share sheet for files)' : '') + '.';
+    } catch (er) { if (!(er && er.name === 'AbortError')) msg.textContent = 'Could not save: ' + (er && er.message || er); }
+  };
+  if (files.length) {
+    mk(navigator.canShare ? 'Share / Save to Files' : 'Download', () => out('share'));
+    if (files.length > 1 || navigator.canShare) mk('Download as .tar', () => out('tar'));
+  }
+  mk('Close', () => { box.hidden = true; term.focus(); });
+  card.append(h, pre, row, msg); box.appendChild(card);
+}
+$('msave').onclick = () => { $('st') && ($('st').hidden = true); saveChanges(); };
 $('mountdir').onchange = () => { const l = [...$('mountdir').files]; $('mountdir').value = ''; if (l.length) addMount(mountFiles(l)); };
 const mntStats = { read: 0, written: 0 }; // bytes read from and written to device folders (tests check them)
 const rootOf = (p) => { for (const r of mounted.keys()) if (p.startsWith(r + '/')) return r; return null; };

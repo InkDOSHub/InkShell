@@ -33,8 +33,8 @@ console.log('Chromium', browser.version());
 const p = await browser.newPage();
 p.on('pageerror', (e) => console.log('[page error]', e.message));
 p.on('console', (m) => { if (/error|warn/i.test(m.type())) console.log('[console]', m.text().slice(0, 300)); });
-const results = [];
-const check = (ok, name, extra = '') => { results.push(ok); console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : '\n' + extra)); };
+const results = [], names = [];
+const check = (ok, name, extra = '') => { results.push(ok); names.push((ok ? 'OK   ' : 'FAIL ') + name); console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : '\n' + extra)); };
 const strip = (s) => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
 const text = () => p.evaluate(() => { const b = term.buffer.active; let s = ''; for (let i = 0; i < b.length; i++) s += b.getLine(i).translateToString(true) + '\n'; return s; }).then(strip);
 const send = (t) => p.evaluate((t) => send(t), t);
@@ -146,6 +146,23 @@ try {
   await send('ls /mnt/cat /mnt/pick; echo ls-done\r');
   check(await untilAll(/hello\.txt[\s\S]*note\.txt[\s\S]*ls-done|note\.txt[\s\S]*hello\.txt[\s\S]*ls-done/, 30000), 'ls /mnt/NAME lists the mounted files (hello.txt, note.txt)');
 
+  // B2/B3: a file list (WebKit without showDirectoryPicker) with the writable overlay: write, read back, list the changes
+  await p.evaluate(() => {
+    const src = [{ path: 'ovl/a.txt', file: new File(['one\n'], 'a.txt') }, { path: 'ovl/b.txt', file: new File(['bee\n'], 'b.txt') }];
+    addMount({ root: '/mnt/ovl', dir: null, src, files: new Map(), list: '', ro: false, overlay: true });
+  });
+  await p.waitForFunction(() => (window.__uk.mounts || []).includes('/mnt/ovl'), null, { timeout: 30000 }).catch(() => {});
+  await send('echo two >> /mnt/ovl/a.txt; echo new > /mnt/ovl/c.txt; rm /mnt/ovl/b.txt; sync; sleep 1; cat /mnt/ovl/a.txt /mnt/ovl/c.txt; ls /mnt/ovl | tr "\\n" " "; echo ovl-done\r');
+  check(await untilAll(/one\s*\ntwo\s*\nnew\s*\na\.txt c\.txt\s*ovl-done/, 60000), '/mnt overlay on a file list: write (append), new file, delete, read back, ls');
+  const ov = await p.evaluate(async () => {
+    const fs = window.__uk.overlays['/mnt/ovl'];
+    return { ch: fs.changes().map((c) => c.kind + ' ' + c.path), a: await (await fs.blobOf('/a.txt')).text(), store: fs.storage() };
+  });
+  check(JSON.stringify(ov.ch) === JSON.stringify(['modified /a.txt', 'deleted /b.txt', 'new /c.txt']) && ov.a === 'one\ntwo\n', 'overlay changes() lists modified/deleted/new and blobOf() gives the new bytes (' + ov.store + ')', JSON.stringify(ov));
+  await p.evaluate(() => document.getElementById('msave').click());
+  const listed = await p.evaluate(() => (document.getElementById('msave-list') || {}).textContent || '');
+  check(/modified\s+\/mnt\/ovl\/a\.txt/.test(listed) && /new\s+\/mnt\/ovl\/c\.txt/.test(listed) && /deleted\s+\/mnt\/ovl\/b\.txt/.test(listed), 'Save changes lists the changed files', listed);
+
   // apk add jq: the WebAssembly catalog build, run through inkwasi
   let t1 = Date.now();
   await send(`apk add jq 2>&1 | tail -n 3; echo '{"a":[1,2,3]}' | jq -c '.a|map(.*2)'; echo jq-rc=$?\r`);
@@ -197,4 +214,7 @@ await browser.close();
 srv.close();
 const pass = results.filter(Boolean).length;
 console.log(`${pass}/${results.length} passed`);
+const summary = '=== SUMMARY ===\n' + names.map((n) => n.slice(0, 160)).join('\n') + `\n${pass}/${results.length} passed; prompt ${promptMs} ms, jq ${jqMs} ms [CI-Chromium]`;
+console.log(summary);
+if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, '```\n' + summary + '\n```\n');
 process.exit(pass === results.length && results.length ? 0 : 1);

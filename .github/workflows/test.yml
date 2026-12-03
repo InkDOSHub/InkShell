@@ -224,6 +224,11 @@ jobs:
           node-version: 24
       - name: Playwright 1.65.1 (WebKit)
         run: timeout 400 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
+      - name: B2/B3 overlay on a file-list mount + Save changes in WebKit [CI-WebKit]
+        timeout-minutes: 8
+        env:
+          BROWSER: webkit
+        run: timeout 420 node tests/b2-overlay.mjs
       - name: M6 gates input (Alpine 3.21 x86 python3 for InkSoC, as b-compare; unkernel gets Alpine aarch64 python3 with apk add --native)
         timeout-minutes: 6
         run: |

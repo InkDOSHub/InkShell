@@ -16,7 +16,7 @@
    stubs: apk downloads in the guest, as before). */
 import { createKernel, checkSupport, ConsoleRouter } from './vendor/unkernel/web.mjs?v=2';
 import { serveInkWasi } from './inkwasi.js?v=6';
-import { hostMount } from './mnt-fs.js?v=1';
+import { hostMount } from './mnt-fs.js?v=2';
 
 const UK_VERSION = '0.3.0-261130-3ef745b'; // = vendor/unkernel/VERSION; item BF1: which engine last used the saved disk (localStorage uk-disk-engine)
 const HUB_WISP = 'wss://hub.inkdos.workers.dev/net/wisp/'; // the InkDOS Hub relay (worker.js: its reserve; here the first choice)
@@ -348,7 +348,8 @@ export function boot({ emit }) {
     if (!m.src || mounted.has(m.root)) return;
     mounted.add(m.root);
     try {
-      const spec = hostMount(m.src);
+      const spec = hostMount(m.src, { overlay: !!m.overlay });
+      if (spec.fs.overlay) (info.overlays = info.overlays || {})[m.root] = spec.fs; // Save changes (app.js) lists and exports what the guest changed
       await root('mkdir -p -- "$0"', [m.root]);
       await vm.mount(m.root, spec.fs, { readOnly: spec.readOnly });
       info.mounts = [...mounted];
