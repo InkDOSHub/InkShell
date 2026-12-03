@@ -1,0 +1,29 @@
+name: N3 relay vs client
+# Item N3 (measure only): relay vs our client; mercurywork + anura x wispcopy 0/1, guest wget + raw node Wisp control; WebKit, 1 job, 3 reps interleaved (tests/n3-relay.mjs).
+on:
+  push:
+    paths: ['tests/n3-relay.mjs', '.github/workflows/n3-relay.yml']
+  workflow_dispatch:
+jobs:
+  n3:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Playwright latest, pinned to the resolved version (WebKit)
+        run: |
+          V=$(npm view playwright version) && echo "playwright $V"
+          timeout 400 sh -c "npm i -s --no-save --no-package-lock playwright@$V && npx playwright install --with-deps webkit"
+      - name: syntax
+        run: node --check tests/n3-relay.mjs
+      - name: Relay vs client [CI-WebKit]
+        timeout-minutes: 48
+        env: { BROWSER: webkit }
+        run: |
+          set -o pipefail
+          timeout 2800 node tests/n3-relay.mjs 2>&1 | tee n3.log
+      - name: Summary
+        if: always()
+        run: sed -n '/=== SUMMARY ===/,$p' n3.log | tee -a "$GITHUB_STEP_SUMMARY" || echo "no SUMMARY block"
