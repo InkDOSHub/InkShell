@@ -49,3 +49,33 @@ page JS (stage 2), delivers 32 MB in 0.16 s, so the relay and the WebSocket are 
 Same `wget -> /dev/null` on the public relay (no pipe), record per WebSocket message its arrival time and per guest ACK its send time, and
 the gap histogram: gaps before the next relay message with the guest idle = relay/Wisp (credit, per-stream buffering); gaps right after the
 guest window fills = SDK/guest TCP. Also write test files as the right user (`/home/<user>` or `su`) for the disk stage.
+
+## N1b: which side of the wait (2 of 2 CI rounds, runs 47006923746 + 47007122888)
+
+Test: `tests/n1b-wisp-gaps.mjs` (`n1b-wisp-gaps.yml`). Same instrumentation as N1 plus a log of every WebSocket message arrival time
+and every guest TCP packet (time, ack number, advertised window). Public relay, [CI-WebKit 27.2], 1 rep. Round 1 only fixed the test (a
+`Range` header makes busybox wget fail with "Partial Content"; the Range control stages returned 0 bytes); round 2 numbers:
+
+| measure | value |
+|---|---|
+| guest `wget -O /dev/null` (no pipe, no Range, 30 s cap) | 18 MB in 30.3 s = **0.6 MB/s** (rc 143 = the cap) |
+| WebSocket messages | 298 (~62 KB each); gap median **131 ms**, p90 135, max 141; 231 gaps > 20 ms = 99% of the time |
+| SDK work on the page main thread | handler 55 + NIC copy 4 + ACK 13 ms in 30 s (page idle 99.8%) |
+| guest receive window in its packets | min 497 B, median 10.5 KB, **zero-window packets: 0**; 977 guest packets |
+| next message after the last guest packet (per gap) | median 0 ms (guest ACKs arrive WITH the message, not before it) |
+| disk: sync after a 10 MB wget to `$HOME` | 253 ms; `dd` 32 MB + sync = 41 MB/s; `dd` to /tmp (tmpfs) 126 MB/s |
+| page JS WebSocket control on the public relay (R1/R2) | failed both times (0 bytes, no error): control missing |
+
+Reading:
+- The arrival gap is a near-constant **131 ms per 62 KB message** (0.47 MB/s): timer-like, not load-like. The guest never closed its window
+  (0 zero-window packets), the guest TCP stack and ACKs are not what waits, and the client sends the relay nothing but the request (Wisp
+  has no download credit in this SDK: `pause()/resume()` are no-ops on the Wisp stream). So the pacing is set **upstream of the page: in the
+  relay or its connection to the CDN** (a per-stream rate cap of about 0.5 MB/s fits the owner's 0.5-1 MB/s and the N1 1.24 MB/s run).
+- Not the culprit: page main thread (0.2% busy), WebSocket receive in the browser, SDK Wisp/TCP code, NIC copy, guest TCP window/ACK, guest
+  pipes (no pipe here), disk (41 MB/s, 80x faster than the download).
+- Caveat, stated plainly: the control that would prove "the same relay is fast for page JS right now" failed in this run (in N1 round 2
+  the same relay gave page JS 199 MB/s for a Range request of the same ISO, so a per-stream cap is not the whole story: that request may have been
+  CDN-cached or a different relay path). Confidence: relay/upstream pacing is the single remaining layer, medium confidence; one more run
+  with a working control (and a second relay) would make it firm.
+- Suggested N2: relay speed probe at boot (1 MB over each relay, pick the fastest) plus parallel Range streams for big catalog files in `apk`
+  (curl/`wget` 4 streams); 2 pts, est. up to 4x if the cap is per stream [ESTIMADO].
