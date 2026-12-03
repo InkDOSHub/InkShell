@@ -1,0 +1,37 @@
+name: F2b GC worker
+# Item F2 retake: A/B of forced GC bursts inside the kernel Worker (wispcopy.js, ?ukgc=) on the MEM1 sequence (25 MB wget, python3, 60 MB wget, nodejs; no memtest).
+# WebKit only, modes off / gc (eden+clone every 16 MB rx) / gc+wispcopy, 2 reps (interleaved). Gain rule: whole-sequence peak PSS lower by >= 100 MB, wget MB/s not down > 10%.
+on:
+  pull_request:
+    paths: ['wispcopy.js', 'unkernel.js', 'tests/mem1-page-memory.mjs', '.github/workflows/f2b-gc-worker.yml']
+  workflow_dispatch:
+jobs:
+  f2b:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: syntax
+        run: node --check tests/mem1-page-memory.mjs && node --check unkernel.js && node --check wispcopy.js
+      - name: Playwright 1.65.1 (WebKit)
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
+      - name: MEM1 sequence per mode [CI-WebKit]
+        timeout-minutes: 85
+        env: { BROWSER: webkit, NOMEM: '1', WGET25: '1' }
+        run: |
+          for r in a-off b-gc c-gcwc d-off e-gc f-gcwc; do
+            case $r in
+              *off) U=0; W=0;; *-gc) U=both; W=0;; *gcwc) U=both; W=1;;
+            esac
+            UKGC=$U WISPCOPY=$W OUT=f2b-$r timeout 840 node tests/mem1-page-memory.mjs > f2b-$r.log 2>&1 || true
+          done
+      - name: Summary
+        if: always()
+        run: |
+          { echo '=== SUMMARY ==='; for r in a-off b-gc c-gcwc d-off e-gc f-gcwc; do grep -h "AB peakPSS\|25 MB wget\|state " f2b-$r-summary.txt 2>/dev/null | cut -c1-230 | sed "s/^/$r /" || true; [ -s f2b-$r-summary.txt ] || echo "FAIL $r no summary"; done; } | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: f2b, path: 'f2b-*.log' }
