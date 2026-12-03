@@ -265,5 +265,6 @@ Formato: `AAAA-MM-DD | #PR | item | resultado curto | próximo passo`
 - 2026-12-03 | #290 | PEAK1 | not merged, owner decision (keep 256 MB guest RAM); finding kept in ROADMAP PEAK1-note; 2 pts spent | next: NET-GC instead
 - 2026-12-03 | #292 | B4 private tab | NOT merged: CI 2/2 rounds spent; last red = `test` python3 urllib via the external mercurywork relay (flaky; passed in R4 rounds); r1 and s1 green on rerun | next: one rerun of `test` tomorrow (new credit), merge if green
 - 2026-12-03 | iPad-real | memtest 11G with 16 GB swap: OK, 11264 MB touched in 221 s (51 MB/s), read back 283 s (39 MB/s), swap disk 12.9 GB, page alive inside InkDOS Hub; memtest 12G with 8 GB swap: clean OOM kill, prompt back; XeOS storage 14.49 GB afterwards | next: SWAP-SHRINK, MEMTEST-COUNT
-- 2026-12-03 | stop | credit 96% (owner) | queue for next session: B4 rerun, TS-MEM, NET-GC, SWAP-SHRINK, MEMTEST-COUNT, S1 retake (owner chose not today), iPad ~3 MB/s network, SEC4, SEC6, relay A/B `early`, Reddit reply to DryCloud5525 | next: new credit
+- 2026-12-03 | stop | credit 96% (owner) | queue for next session: TS-MEM, NET-GC, SWAP-SHRINK, MEMTEST-COUNT, S1 retake (owner chose not today), iPad ~3 MB/s network, SEC4, SEC6, relay A/B `early`, Reddit reply to DryCloud5525 | next: new credit
+- 2026-12-03 | #290, #292 | PEAK1, B4 | abandoned by owner ("Abandonar peak1 e B4"); PRs closed, not merged; points already spent stay in the board | next: -
 Registros mais antigos: `docs/LOG-ARQUIVO.md`.
