@@ -64,6 +64,9 @@ const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform ==
 const WEBKIT = IOS || (/AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|Edg|Firefox|OPR/.test(navigator.userAgent));
 const swapOn = () => UKP.swap !== false;
 const zramOn = () => WEBKIT;
+// item F4: default guest RAM in WebKit (the cap stays 384 MB; `?wkmem=N` flips the default for tests, `?mem=` still wins). Flips to the F4 winner only with a measured gain.
+const WK_MEM = 384;
+const DEF_MEM = WEBKIT ? Math.max(128, Math.min(384, +new URLSearchParams(location.search).get('wkmem') || WK_MEM)) : 384;
 const SWAP_PTS = [2, 4, 8, 16, 32]; // GB; only what is written takes space
 const swapGiB = () => UKP.swapGiB || 8;
 let freeGiB = Infinity, quotaMB = 0, usageMB = 0; // this browser's storage (navigator.storage.estimate)
@@ -73,7 +76,7 @@ function budget() {
   const s = limits.get();
   const lim = s.minLimit || (s.calib && !s.calib.running && s.calib.mb) || 0;
   if (!lim) return { pool: 256, text: 'Programs see 8 GB. Real RAM: a safe 256 MB, because this device was not calibrated yet; the rest goes to swap in this browser (Swap below). Calibrate once to use more.' };
-  const pool = Math.max(128, Math.min(WEBKIT ? 384 : 2048, Math.floor(lim * 0.5 / 64) * 64));
+  const pool = Math.max(128, Math.min(WEBKIT ? DEF_MEM : 2048, Math.floor(lim * 0.5 / 64) * 64));
   return { pool, text: `Programs see 8 GB. Real RAM: ${pool} MB (half of this device's limit, ${lim} MB); the rest goes to swap in this browser (Swap below).` };
 }
 const showMem = () => { $('mem-text').textContent = budget().text; };
@@ -108,6 +111,8 @@ const CPU_PTS = [1, 2, 4, 6, 8].filter((n) => n <= HW);
 const MEM_PTS = [256, 384, 512, 768, 1024, 1536, 2048, 3072, 4096];
 const DISK_PTS = [2, 4, 8, 16, 32, 64]; // GiB, sparse: only written blocks take space
 const memMax = () => { const s = limits.get(); const lim = s.minLimit || (s.calib && !s.calib.running && s.calib.mb) || 0; return Math.min(WEBKIT ? 384 : 4096, lim ? Math.max(384, Math.floor(lim * 0.75)) : 1024); };
+// WebKit: until the user moves the memory slider the default (DEF_MEM) applies, also over a value saved by an older version or by tune()
+const memEff = () => (WEBKIT && !UKP.memUser ? DEF_MEM : (UKP.mem || DEF_MEM));
 const gib = (n) => n + ' GB';
 const mib = (n) => (n >= 1024 ? (n / 1024) + ' GB' : n + ' MB');
 let dirty = false;
@@ -130,7 +135,7 @@ function showMachine() {
   $('cpu-r').disabled = !ISO || CPU_PTS.length < 2;
   $('cpu-n').textContent = ISO ? ('1 = fastest for one task. 2 or more = the kernel in Web Workers: faster when several programs run at once, about 20% slower for one. ' + HW + ' on this device.') : 'One core here: more cores need a cross-origin isolated page.';
   const mx = memMax();
-  slider('mem', MEM_PTS, UKP.mem || 384, mib, (n) => n <= mx, (n) => { UKP.mem = n; saveUKP(); });
+  slider('mem', MEM_PTS, memEff(), mib, (n) => n <= mx, (n) => { UKP.mem = n; UKP.memUser = true; saveUKP(); });
   const grown = UKP.diskGrown || 0;
   slider('disk', DISK_PTS, Math.max(UKP.disk || 4, grown), gib, (n) => n >= grown || n === DISK_PTS.find((p) => p >= grown), (n) => { UKP.disk = Math.max(n, grown); saveUKP(); });
   $('swap-on').checked = swapOn();
@@ -193,14 +198,14 @@ function tune() {
   if (!lim) return;
   UKP.tunedFor = lim;
   const half = Math.min(memMax(), lim * 0.5);
-  UKP.mem = MEM_PTS.filter((p) => p <= half).pop() || 384; if (UKP.mem < 384) UKP.mem = 384;
+  UKP.mem = MEM_PTS.filter((p) => p <= half).pop() || 384; if (UKP.mem < 384) UKP.mem = 384; if (WEBKIT) UKP.mem = DEF_MEM;
   UKP.cpus = 1; // the fastest for one task; more cores = Web Workers, for parallel work
   UKP.disk = Math.max(UKP.disk || 0, UKP.diskGrown || 0, 8);
   saveUKP(); showMachine();
   $('mem-text').textContent = budget().text + ' Tuned: ' + UKP.cpus + (UKP.cpus > 1 ? ' cores, ' : ' core, ') + mib(UKP.mem) + ' of memory, ' + gib(UKP.disk) + ' disk.';
   if (UK && typeof w !== 'undefined' && w) markDirty();
 }
-const ukStart = () => { if (UKP.disk) { UKP.diskGrown = Math.max(UKP.diskGrown || 0, UKP.disk); saveUKP(); } return { cpus: ISO ? (UKP.cpus || 1) : 1, mem: Math.min(UKP.mem || 384, memMax()), diskGiB: UKP.disk || 0, hub: UKP.hub !== false, pub: UKP.pub !== false, swap: swapOn(), swapGiB: swapGiB(), zram: zramOn() }; };
+const ukStart = () => { if (UKP.disk) { UKP.diskGrown = Math.max(UKP.diskGrown || 0, UKP.disk); saveUKP(); } return { cpus: ISO ? (UKP.cpus || 1) : 1, mem: Math.min(memEff(), memMax()), diskGiB: UKP.disk || 0, hub: UKP.hub !== false, pub: UKP.pub !== false, swap: swapOn(), swapGiB: swapGiB(), zram: zramOn() }; };
 
 const fmtMb = (b) => (b / 1048576).toFixed(b < 10485760 ? 1 : 0) + ' MB';
 async function showData() {
