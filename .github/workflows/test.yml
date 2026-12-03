@@ -186,6 +186,9 @@ jobs:
       - name: Playwright (Chromium with JSPI)
         run: |
           npm i -s --no-save --no-package-lock playwright@1.55.0 && npx playwright install --with-deps chromium
+      - name: SEC3 ?wisp= guard (wss only, banner for a custom relay) [CI-Chromium]
+        timeout-minutes: 6
+        run: timeout 300 node tests/sec3-wisp.mjs
       - name: jq and sed from the WebAssembly catalog (URL and sha256 from the catalog; the page mounts them at /mnt/cat)
         timeout-minutes: 3
         run: |

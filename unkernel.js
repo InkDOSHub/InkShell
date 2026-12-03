@@ -119,6 +119,32 @@ function dataLock() {
   });
 }
 
+// item SEC3: ?wisp= in the address is a relay chosen by whoever made the link, so only wss:// is accepted; a relay
+// that is not one of ours gets a visible (non-blocking) banner and a note in the terminal. Invalid values are ignored.
+export function relayFromQuery(raw) {
+  if (!raw) return { url: PUBLIC_WISP, custom: false, rejected: false };
+  let u = null;
+  try { u = new URL(raw); } catch (e) {}
+  if (!u || u.protocol !== 'wss:' || !u.hostname) return { url: PUBLIC_WISP, custom: false, rejected: true };
+  const href = u.href;
+  if (href === PUBLIC_WISP || href === HUB_WISP) return { url: href, custom: false, rejected: false };
+  return { url: href, custom: true, rejected: false, host: u.host };
+}
+function relayBanner(host) {
+  const d = document.createElement('div');
+  d.id = 'uk-relay-banner';
+  d.setAttribute('role', 'status');
+  d.style.cssText = 'position:fixed;left:12px;right:12px;top:48px;z-index:50;padding:8px 12px;border-radius:10px;background:#2a1d00;color:#ffd27a;font:13px/1.4 system-ui,sans-serif;display:flex;gap:10px;align-items:center';
+  const t = document.createElement('span');
+  t.style.flex = '1';
+  t.textContent = 'Network goes through a custom relay: ' + host;
+  const b = document.createElement('button');
+  b.textContent = 'OK'; b.style.cssText = 'background:none;border:1px solid #ffd27a;color:#ffd27a;border-radius:6px;padding:2px 10px';
+  b.onclick = () => d.remove();
+  d.append(t, b);
+  document.body.appendChild(d);
+}
+
 function noSupport(why) {
   const u = new URL(location.href);
   u.searchParams.set('engine', 'x86');
@@ -447,7 +473,12 @@ export function boot({ emit }) {
     dim('[ .. ] Machine: ' + cpus + (cpus > 1 ? ' CPUs, ' : ' CPU, ') + mem + ' MiB of memory');
     // owner 30/11: no InkDOS Hub relay (a Cloudflare Worker cannot open TLS to Cloudflare-hosted sites, the Hub included): public relay only
     let net;
-    if (m.network !== 'off' && q.get('net') !== '0') net = { kind: 'net', backend: { kind: 'wisp', servers: q.get('wisp') ? [q.get('wisp')] : [PUBLIC_WISP] } };
+    if (m.network !== 'off' && q.get('net') !== '0') {
+      const relay = relayFromQuery(q.get('wisp'));
+      if (relay.rejected) dim('[network: ?wisp= ignored, only wss:// relays are accepted; using the default relay]');
+      if (relay.custom) { dim('[network: custom relay ' + relay.host + ' (from the address)]'); relayBanner(relay.host); }
+      net = { kind: 'net', backend: { kind: 'wisp', servers: [relay.url] } };
+    }
     const disks = [];
     if (q.get('data') !== '0') {
       lock = memData ? { mode: 'snapshot', release() {} } : await dataLock();
