@@ -65,7 +65,7 @@ const WEBKIT = IOS || (/AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chrom
 const swapOn = () => UKP.swap !== false;
 const zramOn = () => WEBKIT;
 // item F4: default guest RAM in WebKit (the cap stays 384 MB; `?wkmem=N` flips the default for tests, `?mem=` still wins). Flips to the F4 winner only with a measured gain.
-const WK_MEM = 384;
+const WK_MEM = 256;
 const DEF_MEM = WEBKIT ? Math.max(128, Math.min(384, +new URLSearchParams(location.search).get('wkmem') || WK_MEM)) : 384;
 const SWAP_PTS = [2, 4, 8, 16, 32]; // GB; only what is written takes space
 const swapGiB = () => UKP.swapGiB || 8;
