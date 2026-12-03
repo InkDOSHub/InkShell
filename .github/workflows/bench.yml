@@ -304,7 +304,9 @@ jobs:
         with: { node-version: 22 }
       - name: wasi-sdk
         run: |
-          curl -fsSL https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-24/wasi-sdk-24.0-x86_64-linux.tar.gz | tar -xz -C $RUNNER_TEMP
+          curl -fsSL -o $RUNNER_TEMP/wasi-sdk.tar.gz https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-24/wasi-sdk-24.0-x86_64-linux.tar.gz
+          echo "c6c38aab56e5de88adf6c1ebc9c3ae8da72f88ec2b656fb024eda8d4167a0bc5  $RUNNER_TEMP/wasi-sdk.tar.gz" | sha256sum -c
+          tar -xz -C $RUNNER_TEMP -f $RUNNER_TEMP/wasi-sdk.tar.gz
           echo "CC=$RUNNER_TEMP/wasi-sdk-24.0-x86_64-linux/bin/clang" >> $GITHUB_ENV
       - name: Build probe and cpubench (WASI)
         run: |
@@ -327,6 +329,7 @@ jobs:
         continue-on-error: true
         run: |
           curl -fsSL -o out/python.wasm 'https://github.com/vmware-labs/webassembly-language-runtimes/releases/download/python%2F3.12.0%2B20231211-040d5a6/python-3.12.0.wasm'
+          echo "e5dc5a398b07b54ea8fdb503bf68fb583d533f10ec3f930963e02b9505f7a763  out/python.wasm" | sha256sum -c
           ls -la out/python.wasm
           mkdir -p $RUNNER_TEMP/p && cp tests/bench/pybench.py $RUNNER_TEMP/p/
           (echo '@@T begin:py-start'; WASI_DIR=$RUNNER_TEMP/p node tests/bench/wasi/run.mjs out/python.wasm -c pass; echo '@@T end:py-start'; \

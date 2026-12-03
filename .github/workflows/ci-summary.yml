@@ -59,8 +59,15 @@ jobs:
           script: |
             const run = context.payload.workflow_run;
             const {owner, repo} = context.repo;
-            const clean = s => s.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '')
-              .replace(/^\d{4}-\d\d-\d\dT[\d:.]+Z ?/, '');
+            // Log text is untrusted (a PR controls what its tests print): defuse @mentions, markdown images/links,
+            // raw HTML tags and HTML comments (they could fake our <!-- sec --> markers); the rest stays as is.
+            const defuse = s => s
+              .replace(/@(?=[A-Za-z0-9])/g, '@\u200b')
+              .replace(/!\[/g, '!\u200b[')
+              .replace(/\]\(/g, ']\u200b(')
+              .replace(/<(?=[A-Za-z!\/?])/g, '<\u200b');
+            const clean = s => defuse(s.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '')
+              .replace(/^\d{4}-\d\d-\d\dT[\d:.]+Z ?/, ''));
             const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun,
               {owner, repo, run_id: run.id, per_page: 100});
             const out = [`### ${run.name} @ ${run.head_sha.slice(0, 7)}: ${run.conclusion} ([run](${run.html_url}))`];

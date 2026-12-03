@@ -199,6 +199,22 @@ try {
   await send('inkvideo info; echo iv1-rc=$?\r');
   check(await untilAll(/WebCodecs: yes[\s\S]*iv1-rc=0/, 60000), 'inkvideo info: WebCodecs in the program\'s Worker');
 
+  // C2: export reminder banner (Chromium is not standalone, no ?inkos): recent export = hidden; old/never + a file = shown; Later hides
+  await send('echo c2 > ~/c2note.txt; echo c2-made\r');
+  await untilAll(/c2-made\s*\n/, 30000);
+  await p.evaluate(() => { localStorage.setItem('ink.lastExport', String(Date.now())); localStorage.removeItem('ink.exportSnooze'); nudgeProbe = true; w.postMessage({ type: 'ls', path: '' }); });
+  await p.waitForFunction(() => !nudgeProbe, null, { timeout: 30000 }).catch(() => {});
+  const nv = () => p.evaluate(() => !$('nudge').hidden);
+  const c2a = await nv();
+  await p.evaluate(() => { localStorage.setItem('ink.lastExport', String(Date.now() - 4 * 86400000)); __nudge.check(); });
+  const c2b = await nv();
+  await p.evaluate(() => $('nudge-later').click());
+  const c2c = await nv();
+  await p.evaluate(() => { localStorage.removeItem('ink.lastExport'); localStorage.removeItem('ink.exportSnooze'); __nudge.check(); });
+  const c2d = await nv();
+  check(!c2a && c2b && !c2c && c2d, 'export reminder: hidden after a recent export; shown when old/never with a file; Later hides it', JSON.stringify([c2a, c2b, c2c, c2d]));
+  await p.evaluate(() => { localStorage.setItem('ink.lastExport', String(Date.now())); __nudge.check(); });
+
   // Files window: View (Hub viewers) beside Save; Edit types nano '<path>' without Enter and goes back to the terminal
   await p.evaluate(() => { $('down').click(); dlRow = { path: "/tmp/x'y.txt", el: null }; dlReady("/tmp/x'y.txt", new File(['hi'], "x'y.txt")); });
   check(await p.evaluate(() => !!$('dl-view') && !!$('dl-edit') && !!$('dl-acts').querySelector('a[download]')), 'Files window: Save, View and Edit buttons');

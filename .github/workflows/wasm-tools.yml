@@ -34,7 +34,9 @@ jobs:
       - name: wasi-sdk-33
         if: steps.rel.outputs.done != '1'
         run: |
-          curl -fsSL https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-33/wasi-sdk-33.0-x86_64-linux.tar.gz | tar -xz -C $RUNNER_TEMP
+          curl -fsSL -o $RUNNER_TEMP/wasi-sdk.tar.gz https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-33/wasi-sdk-33.0-x86_64-linux.tar.gz
+          echo "0ba8b5bfaeb2adf3f29bab5841d76cf5318ab8e1642ea195f88baba1abd47bce  $RUNNER_TEMP/wasi-sdk.tar.gz" | sha256sum -c
+          tar -xz -C $RUNNER_TEMP -f $RUNNER_TEMP/wasi-sdk.tar.gz
           sudo apt-get install -y -qq ninja-build bison ncurses-bin ncurses-base >/dev/null
       - uses: actions/setup-python@v5 # python3: Pillow's bytecode (.pyc) is made by a host CPython 3.12
         if: steps.rel.outputs.done != '1' && matrix.tool == 'python3'

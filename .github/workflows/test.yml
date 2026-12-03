@@ -23,7 +23,9 @@ jobs:
           node-version: 22
       - name: WASI test program (wasi-sdk)
         run: |
-          curl -fsSL https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-24/wasi-sdk-24.0-x86_64-linux.tar.gz | tar -xz -C $RUNNER_TEMP
+          curl -fsSL -o $RUNNER_TEMP/wasi-sdk.tar.gz https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-24/wasi-sdk-24.0-x86_64-linux.tar.gz
+          echo "c6c38aab56e5de88adf6c1ebc9c3ae8da72f88ec2b656fb024eda8d4167a0bc5  $RUNNER_TEMP/wasi-sdk.tar.gz" | sha256sum -c
+          tar -xz -C $RUNNER_TEMP -f $RUNNER_TEMP/wasi-sdk.tar.gz
           $RUNNER_TEMP/wasi-sdk-24.0-x86_64-linux/bin/clang -O2 -o tests/wasihello.wasm tests/src/wasihello.c
           $RUNNER_TEMP/wasi-sdk-24.0-x86_64-linux/bin/clang -O2 -o tests/wasipwrite.wasm tests/src/wasipwrite.c
       - name: x86 test programs (Alpine gcc, static)
@@ -149,7 +151,9 @@ jobs:
           node-version: 22
       - name: WASI test program (wasi-sdk)
         run: |
-          curl -fsSL https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-24/wasi-sdk-24.0-x86_64-linux.tar.gz | tar -xz -C $RUNNER_TEMP
+          curl -fsSL -o $RUNNER_TEMP/wasi-sdk.tar.gz https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-24/wasi-sdk-24.0-x86_64-linux.tar.gz
+          echo "c6c38aab56e5de88adf6c1ebc9c3ae8da72f88ec2b656fb024eda8d4167a0bc5  $RUNNER_TEMP/wasi-sdk.tar.gz" | sha256sum -c
+          tar -xz -C $RUNNER_TEMP -f $RUNNER_TEMP/wasi-sdk.tar.gz
           $RUNNER_TEMP/wasi-sdk-24.0-x86_64-linux/bin/clang -O2 -o tests/wasihello.wasm tests/src/wasihello.c
       - name: Playwright (Chromium)
         run: |

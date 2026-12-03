@@ -61,10 +61,12 @@ jobs:
           timeout 120 curl -fsSL --retry 3 -o "$f" "$(printf '%s' "$e" | cut -f2)"
           echo "$(printf '%s' "$e" | cut -f3)  $f" | sha256sum -c
       - name: Sparse files (10 GB, or the largest size that fits)
+        env:
+          IN_BIG_MB: ${{ inputs.big_mb }}
         run: |
           df -h / "$RUNNER_TEMP" | tee df.txt
           avail=$(df -BM --output=avail "$RUNNER_TEMP" | tail -1 | tr -dc 0-9)
-          BIG_MB=10240; [ '${{ inputs.big_mb }}' -gt 0 ] 2>/dev/null && BIG_MB=${{ inputs.big_mb }}; [ $((avail - 3072)) -lt $BIG_MB ] && BIG_MB=$(( (avail - 3072) / 1024 * 1024 ))
+          BIG_MB=10240; [ "$IN_BIG_MB" -gt 0 ] 2>/dev/null && BIG_MB=$IN_BIG_MB; [ $((avail - 3072)) -lt $BIG_MB ] && BIG_MB=$(( (avail - 3072) / 1024 * 1024 ))
           [ "$BIG_MB" -lt 2048 ] && { echo "disk too small: ${avail} MB"; exit 1; }
           D=$RUNNER_TEMP/bigdir; mkdir -p $D
           # big.bin = zeros, except 64 random MB at 1000 MB (below 4 GiB), 5000 MB (above) and BIG-128 MB; s1g.bin = 1 GB of zeros; both sparse
