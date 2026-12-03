@@ -47,6 +47,27 @@ async function until(re, ms) {
     await p.waitForTimeout(200);
   }
 }
+// item B3: shell-level unit of the overlay apk wrapper with a fake real apk (no network): "--native" accepted by fix,
+// a cut download ("I/O error") is retried once via "apk fix <names>", other errors are not retried, timing line once.
+{
+  const { spawnSync } = await import('node:child_process');
+  const os = await import('node:os');
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'b3-'));
+  fs.writeFileSync(d + '/fake', `#!/bin/sh
+echo "ARGS: $*" >> ${d}/log
+case "$1" in --native*|*" --native"*) echo "ERROR: command line: unrecognized option 'native'" >&2; exit 99 ;; esac
+if [ -n "$FAKE_ALWAYS" ]; then echo "ERROR: unsatisfiable constraints" >&2; exit 1; fi
+if [ ! -e ${d}/once ] && [ "$1" = add ]; then : > ${d}/once; echo "ERROR: python3-3.14: failed to extract usr/lib/libpython3.so: I/O error" >&2; exit 1; fi
+echo done; exit 0
+`, { mode: 0o755 });
+  const run = (args, env = {}) => { try { fs.unlinkSync(d + '/log'); } catch {} try { fs.unlinkSync(d + '/once'); } catch {} const r = spawnSync('sh', [root + '/overlay/usr/local/bin/apk', ...args], { env: { PATH: process.env.PATH, INKSOC_APK: d + '/fake', INKSOC_RETRY_WAIT: '0', INKSOC_PROGRESS: '1', ...env }, encoding: 'utf8' }); let log = ''; try { log = fs.readFileSync(d + '/log', 'utf8'); } catch {} return { rc: r.status, out: r.stdout + r.stderr, log }; };
+  let r = run(['fix', '--native', '--no-cache', 'tree']);
+  check(r.rc === 0 && !/unrecognized/.test(r.out) && /ARGS: fix --no-cache tree/.test(r.log), 'B3 unit: apk fix --native is accepted (stripped before the real apk)', r.out + r.log);
+  r = run(['add', '--native', '--no-cache', 'python3']);
+  check(r.rc === 0 && /retrying \(1\/2\)/.test(r.out) && /ARGS: add --no-cache python3\nARGS: fix --no-cache python3/.test(r.log) && (r.out.match(/^apk: (download [0-9]|no download)/gm) || []).length === 1, 'B3 unit: add cut with I/O error -> apk fix <same names>, rc 0, one timing line', r.out + r.log);
+  r = run(['add', 'python3'], { FAKE_ALWAYS: '1' });
+  check(r.rc === 1 && !/retrying/.test(r.out) && r.log.trim().split('\n').length === 1, 'B3 unit: other errors (unsatisfiable) are not retried, rc kept', r.out + r.log);
+}
 let timing = 'n/a', promptMs = -1, wasiMs = -1, jqMs = -1, storeMs = -1;
 const has = (re) => text().then((s) => re.test(s));
 async function untilAll(re, ms) { // re matched after the last marker typed
@@ -178,6 +199,10 @@ try {
     else console.log('apk add --native tree failed (network?), timing line not checked');
     timing = line || 'n/a';
   } else check(false, 'apk add --native tree finished', '');
+  // item B3: "apk fix --native" must not die with "unrecognized option"
+  await send('apk fix --native --no-cache tree 2>&1 | tail -n 4; echo fix-done\r');
+  if (await untilAll(/fix-done/, 180000)) check(!/unrecognized option/.test(await text()), 'apk fix --native --no-cache tree: option accepted');
+  else check(false, 'apk fix --native finished', '');
 
   // ☰ Store: install sed
   t1 = Date.now();
