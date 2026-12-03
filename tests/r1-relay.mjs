@@ -112,14 +112,17 @@ try {
     w.on('error', () => {}); w.on('message', (d) => { const m = Buffer.from(d); if (m[0] === 3 && !up) { up = true; w.send(connectPkt(1, 1, HOST, 443)); } else if (m[0] === 3 && m.readUInt32LE(1) === 1) cont1 = true; else if (m[0] === 4) cl = m[5]; });
   });
   row(p443.cont1 && p443.cl == null, 'R3 port 443 allowed (stream opens, no CLOSE)', `cont=${p443.cont1} close=${p443.cl}`);
-  const rate = await new Promise((resolve) => {
-    const w = new WebSocket(RELAY, { headers: { Origin: 'http://localhost' } }); const got = {}; let up = false;
-    const t = setTimeout(() => { try { w.terminate(); } catch (e) {} resolve(got); }, 8000);
-    w.on('error', () => {});
-    w.on('message', (d) => { const m = Buffer.from(d); if (m[0] === 3 && !up) { up = true; for (let i = 1; i <= 70; i++) w.send(connectPkt(i, 1, '127.0.0.1', 80)); } else if (m[0] === 4) { got[m.readUInt32LE(1)] = m[5]; if (Object.keys(got).length >= 70) { clearTimeout(t); try { w.terminate(); } catch (e) {} resolve(got); } } });
+  const rateOnce = () => new Promise((resolve) => {
+    const w = new WebSocket(RELAY, { headers: { Origin: 'http://localhost' } }); const got = { _info: '' }; let up = false, nmsg = 0;
+    const t = setTimeout(() => { got._info += ' timeout msgs=' + nmsg; try { w.terminate(); } catch (e) {} resolve(got); }, 10000);
+    w.on('error', (e) => { got._info += ' err ' + e.message; });
+    w.on('close', (c) => { got._info += ' close ' + c; });
+    w.on('message', (d) => { nmsg++; const m = Buffer.from(d); if (m[0] === 3 && !up) { up = true; for (let i = 1; i <= 70; i++) w.send(connectPkt(i, 1, '127.0.0.1', 80)); } else if (m[0] === 4) { got[m.readUInt32LE(1)] = m[5]; if (Object.keys(got).length >= 71) { clearTimeout(t); try { w.terminate(); } catch (e) {} resolve(got); } } });
   });
+  let rate = await rateOnce();
+  if (Object.keys(rate).length < 2) { say('rate test retry: ' + rate._info); rate = await rateOnce(); }
   const n48 = Object.values(rate).filter((x) => x === 0x48).length, n49 = Object.values(rate).filter((x) => x === 0x49).length;
-  row(n48 === 60 && n49 === 10, 'R3 stream-rate limit: 70 CONNECTs in one session -> 60 refused by lock (0x48), 10 by rate (0x49)', `0x48=${n48} 0x49=${n49}`);
+  row(n48 === 60 && n49 === 10, 'R3 stream-rate limit: 70 CONNECTs in one session -> 60 refused by lock (0x48), 10 by rate (0x49)', `0x48=${n48} 0x49=${n49} ${rate._info || ''}`);
 
   // ---- 3. guest wget with the default relay order ----
   const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 } });
