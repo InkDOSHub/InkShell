@@ -12,9 +12,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { variant: default-a, mem: '', q: '' }
-          - { variant: default-b, mem: '', q: '' }
-          - { variant: old256, mem: '256', q: '' }
+          - { variant: default, mem: '', q: '' } # the page's own default guest RAM (192 MB in WebKit since PEAK1); add rows (mem: '256') to compare
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:

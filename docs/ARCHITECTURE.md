@@ -223,6 +223,7 @@ The owner reports that iOS ends the tab near 1 GB (a page that touches that much
 | **F2 and F2b** | Forced GC bursts by received volume: F2's hook never fired (socket is in the Worker); F2b bursts fired but the peak got **worse** (off 1100-1114, burst 1279-1291 MB). descartado |
 | **F3** (#267) | The swap-disk write path leaves almost no garbage: **0.05 MB of anonymous memory per MB swapped** (about 680 MB swapped). The 20x lower figure than MEM1's estimate; no fix needed |
 | **F4** (#264) | Guest RAM default in WebKit **256 MB** (was 384): s3 test on 256 gave page **peak PSS 815 MB** (at 384 on the same day: 946 to 1009), a program sized to the quota ran with rc 0 |
+| **PEAK1** (#290) | DISK1 swap runs split by memory kind [CI-WebKit]: the swap path is not the growing buffer (+62 MB JS anon per 352 MB written). The peak = guest wasm Memory filling to its full size during swap (+111 MB at 256 MB) on top of 370-710 MB of JS heap not yet collected (mostly `apk add` garbage). Guest RAM default in WebKit **192 MB**: peaks 1053 / 911 MB (256) -> 818 / 836 / 996 MB (192), swap MB/s -7 to -16% |
 | **S3** | Idle base 816 MB; `memtest` of 820 MB on 384 MB RAM rc 0, 539 MB out at 261 MB/s, peak PSS 937 MB; about **+65 MB PSS per GB swapped** |
 | **D2** | `dl` adds web PSS +158 to +290 MB per 34 MB download with range pieces: retained JS garbage of the fetch and bridge copies |
 
@@ -232,7 +233,7 @@ Measurement lesson: **less garbage does not lower the peak** when WebKit's GC fi
 
 ```mermaid
 flowchart TB
-  R["Guest RAM: WebAssembly memory, 256 MB default in WebKit"]
+  R["Guest RAM: WebAssembly memory, 192 MB default in WebKit"]
   Z["zram: compressed swap inside the guest RAM, priority 100, half of the RAM size"]
   O["OPFS swap disk: sized from the storage quota, 8 GB default setting"]
   F["Swap file on /data: fallback only, not in WebKit"]
@@ -241,26 +242,26 @@ flowchart TB
   O -.->|"if OPFS fails"| F
 ```
 
-- **Guest RAM** (`?mem=`): 256 MB default in WebKit since F4. The wasm64 memory counts only touched pages.
+- **Guest RAM** (`?mem=`): 192 MB default in WebKit since PEAK1 (256 since F4 before). The wasm64 memory counts only touched pages.
 - **zram** (S3, kernel rebuilt with CONFIG_ZRAM and LZ4): the first tier, half of the guest RAM, priority 100. Measured [CI-WebKit]: a 378 MB program ran with rc 0 at 945 MB/s (not slower). Real iPad [iPad-real] (owner, 3/12): `memtest 3G` OK, write 221 MB/s, read back 95 MB/s, zram 120 MB, swap disk 3379 MB.
 - **OPFS swap disk** (S3): an SDK disk in OPFS (`kwdisk/inkswapN-v1`) written with synchronous file calls straight from guest memory. Size = min(Settings value, quota - usage - max(512 MB, 20% of quota)) after `navigator.storage.persist()`; below 64 MB: zram only. [CI-WebKit] with a 1000 MB quota this gave a 488 MB disk plus 183 MB zram. The size setting goes 2 to 128 GB; sizes above free storage are turned off. S4 deletes the swap disks at boot and on `pagehide` so iOS "Site Data" does not keep several GB (the owner saw 3.3 GB after `memtest 3G`).
 - **Swap file on `/data`** (S2): the older design, still the fallback outside WebKit (kernel with CONFIG_SWAP, `fallocate`, overcommit 1). In WebKit it is not used: it raised the page to 2.1 to 2.6 GB PSS [CI-WebKit] because every swap write passed through the SDK buffers.
 
 ### 5.4 Why swap is set this way
 
-The policy is "slow is fine, a crash is not" (owner). So: little real RAM (256 MB), compressed memory first, a disk after it, and a low swappiness value (1 in S2's measurement, 10 in S3) so the kernel does not reclaim eagerly while the working set fits. A program that needs more memory than the tab can hold runs slower instead of killing the tab. The cost measured: about 2.6x slower than RAM for pages that really leave RAM (S3, [CI-WebKit]). The exact swappiness effect on a real iPad is **not measured**.
+The policy is "slow is fine, a crash is not" (owner). So: little real RAM (192 MB), compressed memory first, a disk after it, and a low swappiness value (1 in S2's measurement, 10 in S3) so the kernel does not reclaim eagerly while the working set fits. A program that needs more memory than the tab can hold runs slower instead of killing the tab. The cost measured: about 2.6x slower than RAM for pages that really leave RAM (S3, [CI-WebKit]). The exact swappiness effect on a real iPad is **not measured**.
 
 ### 5.5 The budget
 
 ```mermaid
 flowchart LR
   A["Browser floor, blank page: 274 MB, CI-WebKit M10"] --> B["Page, SDK, JS heap, code"]
-  B --> C["Guest RAM 256 MB plus zram"]
+  B --> C["Guest RAM 192 MB plus zram"]
   C --> D["Swap disk: +65 MB PSS per GB swapped, S3"]
   D --> E["Target: stay under 1000 MB, tab ended near 1 GB"]
 ```
 
-Measured examples against the budget: s3 test on 256 MB RAM peak 815 MB; same on 384 MB 946 to 1009 MB; the long MEM1 sequence 1136 down to 931 MB (average, with F4's 256 MB, round 1 of the F4 job) [CI-WebKit].
+Measured examples against the budget: DISK1 swap runs (PEAK1) on 192 MB RAM peak 818 to 996 MB, on 256 MB 911 to 1053 MB; s3 test on 256 MB RAM peak 815 MB; same on 384 MB 946 to 1009 MB; the long MEM1 sequence 1136 down to 931 MB (average, with F4's 256 MB, round 1 of the F4 job) [CI-WebKit].
 
 ### 5.6 How the platform squeezes a web app (facts)
 
