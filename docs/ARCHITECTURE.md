@@ -187,7 +187,11 @@ InkSoC had its own JIT: it groups hot x86 basic blocks into "regions" and emits 
 | WASM program start, old measurement | 42 to 75 ms per start against busybox 1.3 to 2 ms | [CI-Chromium 131], M9 |
 | pipe of two WASM programs, 10 MB | 5.46 MB/s [CI-Chromium], 6.99 MB/s [CI-WebKit]; busybox pipe 29.4 MB/s [CI-Chromium] | M19, M18 |
 | reading `/mnt`, sequential 64 MB, in the guest | 409 MB/s | [CI-Node], M4 |
-| swap disk, 539 MB written out | 261 MB/s, about 2.6x slower than RAM | [CI-WebKit], S3 |
+| swap disk, 539 MB written out (compressible data, zram-assisted) | 261 MB/s, about 2.6x slower than RAM | [CI-WebKit], S3 |
+| swap disk (OPFS), incompressible data, zram off, 492 MB program | 164 MB/s swapped (340 MB out); with zram on: 220 MB/s incompressible, 157 MB/s compressible. The 261 MB/s above was zram-assisted | [CI-WebKit], DISK1 |
+| `/data` file write, batched fsync, 512 MB incompressible | 1004 MB/s write, 1024 MB/s read back: an SDK write-back cache on a CI runner (`/data` is IndexedDB, not OPFS), not a disk speed | [CI-WebKit], DISK1 |
+| iPad: `memtest 3G`, write / read back, zram 120 MB, swap disk 3379 MB | OK, 221 MB/s / 95 MB/s | [iPad-real], owner 3/12 |
+| 385 MB install estimate | network 3 MB/s [iPad-real] = 128 s + disk 1.7 s at 221 MB/s: about 130 s, the network is the limit | DISK1 |
 
 **Honest gaps.**
 
