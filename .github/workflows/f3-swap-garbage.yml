@@ -1,0 +1,34 @@
+name: F3 swap garbage
+# Item F3 (measure only): JS garbage left by the swap disk path in WebKit. Per mode (off, stat, 1) one fresh boot (?mem=384, Worker kernel, OPFS swap
+# + zram) and `memtest 820M` alone; page PSS / other anon before-peak-after, MB swapped, garbage per MB swapped. tests/f3-swap-garbage.mjs, [CI-WebKit] only.
+on:
+  pull_request:
+    paths: ['tests/f3-swap-garbage.mjs', '.github/workflows/f3-swap-garbage.yml', 'swapcopy.js']
+  workflow_dispatch:
+jobs:
+  f3:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: syntax
+        run: node --check tests/f3-swap-garbage.mjs && node --check unkernel.js && node --check swapcopy.js && node --check app.js
+      - name: Playwright 1.65.1 (WebKit)
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
+      - name: memtest 820M per mode [CI-WebKit]
+        timeout-minutes: 40
+        env: { BROWSER: webkit }
+        run: |
+          for m in off stat 1; do
+            MODE=$m timeout 780 node tests/f3-swap-garbage.mjs > f3-$m.log 2>&1 || true
+          done
+      - name: Summary
+        if: always()
+        run: |
+          { echo '=== SUMMARY ==='; for m in off stat 1; do echo "-- mode $m"; cat f3-summary-$m.txt 2>/dev/null || echo "FAIL no summary for mode $m"; done; } | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: f3, path: 'f3-*.log' }
