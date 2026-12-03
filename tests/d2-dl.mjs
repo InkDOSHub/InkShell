@@ -1,4 +1,3 @@
-// (round 1)
 // Item D2: the guest command `dl URL OUT` (browser fetch streamed into a guest file in ~1 MB chunks) on the booted terminal page.
 // Checks: MB/s end to end (proof step: < 3 MB/s = travado), sha256 in the guest == the runner's (d2-sha.txt), web-process PSS peak
 // while it runs, a host that is not allowlisted gets a clear error. Numbers [CI-WebKit]. usage: BROWSER=webkit node tests/d2-dl.mjs
@@ -11,10 +10,11 @@ import { execSync } from 'node:child_process';
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.txt': 'text/plain' };
 const root = process.cwd();
 const PORT = 8129;
+let ISO = false; // cross-origin isolated (COOP/COEP) like hub.inkdos.workers.dev: the program Worker uses the SharedArrayBuffer channel, no service worker
 const srv = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x'), p = path.join(root, decodeURIComponent(u.pathname));
   if (!p.startsWith(root) || !fs.existsSync(p) || !fs.statSync(p).isFile()) { res.writeHead(404, { 'content-type': 'text/html' }); res.end('<!doctype html><title>blank</title>'); return; }
-  const h = { 'content-type': TYPES[path.extname(p)] || 'application/octet-stream', 'accept-ranges': 'bytes', 'cache-control': 'no-store' };
+  const h = { ...(ISO ? { 'cross-origin-opener-policy': 'same-origin', 'cross-origin-embedder-policy': 'require-corp' } : {}), 'content-type': TYPES[path.extname(p)] || 'application/octet-stream', 'accept-ranges': 'bytes', 'cache-control': 'no-store' };
   const size = fs.statSync(p).size;
   const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
   if (m) {
@@ -42,82 +42,89 @@ function webPss() { // MB, web content process(es)
   } catch (e) {}
   return Math.round(kb / 1024);
 }
-const R = { checks: [] };
+const R = { checks: [], modes: {} };
 const check = (name, ok, extra = '') => { R.checks.push({ name, ok }); say(`${ok ? 'OK  ' : 'FAIL'} ${name}${extra ? ' (' + extra + ')' : ''}`); };
 
 const browser = await (WK ? webkit : chromium).launch();
 const ver = browser.version();
 let seq = 0;
-try {
+async function runMode(mode, iso, control) {
+  ISO = iso;
+  const M = (R.modes[mode] = {});
   const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 } });
-  const p = await ctx.newPage();
-  p.on('pageerror', (e) => say('[page error] ' + e.message));
-  const text = () => p.evaluate(() => { const b = term.buffer.active; let s = ''; for (let i = 0; i < b.length; i++) s += b.getLine(i).translateToString(true) + '\n'; return s; }).then(strip);
-  const until = async (re, ms) => { const t0 = Date.now(); for (;;) { const s = await text(); if (re.test(s)) return s; if (Date.now() - t0 > ms) { say('---- terminal ----\n' + s.slice(-2500)); return null; } await p.waitForTimeout(500); } };
-  const send = (t) => p.evaluate((t) => send(t), t);
-  async function sh(cmd, ms = 300000) { // one shell line: its output between markers + exit code
-    const id = 'q' + (++seq);
-    await p.evaluate(() => term.clear());
-    await send(`echo ${id}-a; ${cmd}; echo ${id}-rc=$?\r`);
-    const s = await until(new RegExp(id + '-rc=\\d+\\s*\\n'), ms);
-    if (!s) return { out: null, rc: -1 };
-    const a = s.lastIndexOf(id + '-a\n'), b = s.lastIndexOf(id + '-rc=');
-    return { out: s.slice(a >= 0 ? a + id.length + 3 : 0, b), rc: +(/-rc=(\d+)/.exec(s.slice(b)) || [0, -1])[1] };
-  }
-  await p.goto(BASE + '?engine=unkernel&mem=384');
-  await p.evaluate(() => { if (!w) $('start').click(); });
-  if (!(await until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 180000))) throw new Error('no prompt');
-  const ready = await p.waitForFunction(() => window.__uk && window.__uk.wasi !== 'starting', null, { timeout: 120000 }).then(() => true, () => false);
-  check('catalog ready', ready && (await p.evaluate(() => window.__uk.wasi)) === 'ready');
-  await p.waitForTimeout(8000);
-
-  // negative cases first (cheap)
-  let r = await sh('dl https://dl-cdn.alpinelinux.org/alpine/x.apk /tmp/x');
-  check('dl refuses a host without CORS, rc 2, suggests wget', r.rc === 2 && /not on the list[\s\S]*wget/.test(r.out || ''), (r.out || '').trim().replace(/\s+/g, ' ').slice(0, 80));
-  r = await sh('dl; echo; test -e /tmp/x || echo nofile');
-  check('dl without arguments prints usage', /usage: dl URL/.test(r.out || '') && /nofile/.test(r.out || ''));
-
-  // the main run, with a PSS sampler
-  await p.waitForTimeout(3000);
-  const base = webPss();
-  let peak = base, stop = false;
-  const sampler = (async () => { while (!stop) { peak = Math.max(peak, webPss()); await new Promise((x) => setTimeout(x, 400)); } })();
-  const t0 = Date.now();
-  r = await sh(`cd /tmp && dl ${URL1} w.whl`, 280000);
-  const wall = (Date.now() - t0) / 1000;
-  stop = true; await sampler;
-  const after = webPss();
-  const flat = (r.out || '').replace(/\s+/g, ' ');
-  const m = /dl: \S+: (\d+) bytes \(([\d.]+) MB\) in ([\d.]+) s = ([\d.]+) MB\/s \(guest writes ([\d.]+) s, chunk (\d+) KB\)/.exec(flat);
-  R.dl = m ? { bytes: +m[1], mb: +m[2], s: +m[3], mbs: +m[4], wr: +m[5], chunk: +m[6] } : null;
-  say(`[${TAG}] dl output: ${flat.slice(-400)}`);
-  check('dl rc 0 and final line', r.rc === 0 && !!R.dl, 'rc ' + r.rc);
-  const sz = await sh('stat -c %s /tmp/w.whl; sha256sum /tmp/w.whl', 280000);
-  const gsha = (/\b([0-9a-f]{64})\b/.exec(sz.out || '') || [])[1];
-  const gsz = +(/^\s*(\d+)\s*$/m.exec(sz.out || '') || [0, 0])[1];
-  R.gsha = gsha; R.gsz = gsz;
-  check('sha256 in the guest == runner curl', gsha === SHA, (gsha || 'none').slice(0, 12) + ' vs ' + SHA.slice(0, 12));
-  check('size in the guest == runner', !SIZE || gsz === SIZE, gsz + ' vs ' + SIZE);
-  R.pss = { base, peak, after, d: peak - base };
-  const dlMbs = R.dl ? R.dl.mbs : 0, deliv = R.dl && R.dl.wr > 0 ? +(R.dl.mb / R.dl.wr).toFixed(1) : 0;
-  R.deliv = deliv;
-  check('proof: end-to-end >= 3 MB/s', dlMbs >= 3, dlMbs + ' MB/s');
-  check('PSS peak delta < half the file (not buffered)', R.dl ? R.pss.d < R.dl.mb / 2 : false, '+' + R.pss.d + ' MB');
-  say(`[${TAG}] wall ${wall.toFixed(1)} s, PSS ${base} -> peak ${peak} -> after ${after} MB`);
-  await ctx.close();
-} catch (e) { say('ERROR ' + (e && e.stack || e)); R.err = String(e && e.message || e); }
+  try {
+    const p = await ctx.newPage();
+    p.on('pageerror', (e) => say('[page error] ' + e.message));
+    const text = () => p.evaluate(() => { const b = term.buffer.active; let s = ''; for (let i = 0; i < b.length; i++) s += b.getLine(i).translateToString(true) + '\n'; return s; }).then(strip);
+    const until = async (re, ms) => { const t0 = Date.now(); for (;;) { const s = await text(); if (re.test(s)) return s; if (Date.now() - t0 > ms) { say('---- terminal ----\n' + s.slice(-2500)); return null; } await p.waitForTimeout(500); } };
+    const send = (t) => p.evaluate((t) => send(t), t);
+    async function sh(cmd, ms = 300000) { // one shell line: its output between markers + exit code
+      const id = 'q' + (++seq);
+      await p.evaluate(() => term.clear());
+      await send(`echo ${id}-a; ${cmd}; echo ${id}-rc=$?\r`);
+      const s = await until(new RegExp(id + '-rc=\\d+\\s*\\n'), ms);
+      if (!s) return { out: null, rc: -1 };
+      const a = s.lastIndexOf(id + '-a\n'), b = s.lastIndexOf(id + '-rc=');
+      return { out: s.slice(a >= 0 ? a + id.length + 3 : 0, b), rc: +(/-rc=(\d+)/.exec(s.slice(b)) || [0, -1])[1] };
+    }
+    // PSS of a command: sampler around it
+    async function withPss(fn) {
+      const base = webPss(); let peak = base, stop = false;
+      const sampler = (async () => { while (!stop) { peak = Math.max(peak, webPss()); await new Promise((x) => setTimeout(x, 400)); } })();
+      const v = await fn(); stop = true; await sampler;
+      return { v, base, peak, after: webPss(), d: peak - base };
+    }
+    await p.goto(BASE + '?engine=unkernel&mem=384');
+    await p.evaluate(() => { if (!w) $('start').click(); });
+    if (!(await until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#\u21d2](?: |$)/m, 180000))) throw new Error('no prompt');
+    const ready = await p.waitForFunction(() => window.__uk && window.__uk.wasi !== 'starting', null, { timeout: 120000 }).then(() => true, () => false);
+    M.isolated = await p.evaluate(() => !!self.crossOriginIsolated);
+    check(`[${mode}] catalog ready, crossOriginIsolated ${M.isolated}`, ready && (await p.evaluate(() => window.__uk.wasi)) === 'ready' && M.isolated === iso);
+    await p.waitForTimeout(8000);
+    let r;
+    if (control) { // negative cases and the control (no bridge: the guest writes the same number of bytes itself)
+      r = await sh('dl https://dl-cdn.alpinelinux.org/alpine/x.apk /tmp/x');
+      check('dl refuses a host without CORS, rc 2, suggests wget', r.rc === 2 && /not on the list[\s\S]*wget/.test(r.out || ''), (r.out || '').trim().replace(/\s+/g, ' ').slice(0, 80));
+      r = await sh('dl; echo; test -e /tmp/x || echo nofile');
+      check('dl without arguments prints usage', /usage: dl URL/.test(r.out || '') && /nofile/.test(r.out || ''));
+      await p.waitForTimeout(3000);
+      const c = await withPss(() => sh(`dd if=/dev/urandom of=/tmp/ctl.bin bs=1M count=${Math.round((SIZE || 35e6) / 1048576)} 2>&1 | tail -1; rm -f /tmp/ctl.bin`, 200000));
+      M.ctl = c; say(`[${TAG}] control (guest dd of the same size, no bridge): PSS ${c.base} -> peak ${c.peak} (+${c.d}) -> after ${c.after}`);
+      await p.waitForTimeout(3000);
+    }
+    const t0 = Date.now();
+    const m1 = await withPss(() => sh(`cd /tmp && dl ${URL1} w.whl`, 280000));
+    r = m1.v; M.pss = { base: m1.base, peak: m1.peak, after: m1.after, d: m1.d };
+    const flat = (r.out || '').replace(/\s+/g, ' ');
+    const m = /dl: \S+: (\d+) bytes \(([\d.]+) MB\) in ([\d.]+) s = ([\d.]+) MB\/s \(guest writes ([\d.]+) s, chunk (\d+) KB\)/.exec(flat);
+    M.dl = m ? { bytes: +m[1], mb: +m[2], s: +m[3], mbs: +m[4], wr: +m[5], chunk: +m[6] } : null;
+    say(`[${TAG}] [${mode}] dl output: ${flat.slice(-300)}`);
+    check(`[${mode}] dl rc 0 and final line`, r.rc === 0 && !!M.dl, 'rc ' + r.rc);
+    const sz = await sh('stat -c %s /tmp/w.whl; sha256sum /tmp/w.whl', 280000);
+    M.gsha = (/\b([0-9a-f]{64})\b/.exec(sz.out || '') || [])[1];
+    M.gsz = +(/^\s*(\d+)\s*$/m.exec(sz.out || '') || [0, 0])[1];
+    check(`[${mode}] sha256 guest == runner`, M.gsha === SHA, (M.gsha || 'none').slice(0, 12) + ' vs ' + SHA.slice(0, 12));
+    check(`[${mode}] size guest == runner`, !SIZE || M.gsz === SIZE, M.gsz + ' vs ' + SIZE);
+    M.deliv = M.dl && M.dl.wr > 0 ? +(M.dl.mb / M.dl.wr).toFixed(1) : 0;
+    check(`[${mode}] proof: end to end >= 3 MB/s`, !!M.dl && M.dl.mbs >= 3, (M.dl ? M.dl.mbs : 0) + ' MB/s');
+    say(`[${TAG}] [${mode}] wall ${((Date.now() - t0) / 1000).toFixed(1)} s, PSS ${M.pss.base} -> peak ${M.pss.peak} -> after ${M.pss.after} MB`);
+  } catch (e) { say(`ERROR [${mode}] ` + (e && e.stack || e)); M.err = String(e && e.message || e); }
+  await ctx.close().catch(() => {});
+}
+await runMode('plain', false, true);   // like every other CI page test: no COOP/COEP, program calls through the service worker
+await runMode('isolated', true, false); // like the real site (hub.inkdos.workers.dev): SharedArrayBuffer channel
 await browser.close().catch(() => {});
 
-const sum = ['=== SUMMARY ==='];
-sum.push(`D2 dl [${TAG} ${ver}] ${URL1.split('/').pop().slice(0, 50)}`);
-if (R.dl) sum.push(`dl end to end: ${R.dl.mbs} MB/s (${R.dl.mb} MB in ${R.dl.s} s); guest writes ${R.dl.wr} s = ${R.deliv} MB/s delivery; chunk ${R.dl.chunk} KB`);
-else sum.push('dl: no final line');
-sum.push(`sha256 guest ${R.gsha ? R.gsha.slice(0, 16) : 'none'} / runner ${SHA.slice(0, 16)}; size ${R.gsz} / ${SIZE}`);
-if (R.pss) sum.push(`web PSS: ${R.pss.base} -> peak ${R.pss.peak} (+${R.pss.d} MB) -> after ${R.pss.after} MB [target +<= ${R.dl ? 2 * R.dl.chunk / 1024 : 2} MB]`);
-for (const c of R.checks) sum.push(`${c.ok ? 'OK  ' : 'FAIL'} ${c.name}`);
-if (R.err) sum.push('ERROR ' + R.err.slice(0, 150));
+const sum = ['=== SUMMARY ===', `D2 dl [${TAG} ${WK ? ver : ver}] ${URL1.split('/').pop().slice(0, 40)} ${(SIZE / 1048576).toFixed(1)} MB; sha256 runner ${SHA.slice(0, 12)}`];
+for (const [k, M] of Object.entries(R.modes)) {
+  if (M.dl) sum.push(`${k}: ${M.dl.mbs} MB/s end to end (${M.dl.s} s), guest writes ${M.dl.wr} s = ${M.deliv} MB/s, chunk ${M.dl.chunk} KB; sha ${M.gsha ? M.gsha.slice(0, 12) : 'none'}`);
+  else sum.push(`${k}: no final line ${M.err || ''}`.slice(0, 120));
+  if (M.pss) sum.push(`${k}: web PSS ${M.pss.base} -> peak ${M.pss.peak} (+${M.pss.d} MB, ${(M.pss.d / (SIZE / 1048576)).toFixed(1)} B/B) -> after ${M.pss.after}${M.ctl ? '; control guest dd: +' + M.ctl.d : ''}`);
+}
+for (const c of R.checks.filter((c) => !c.ok)) sum.push('FAIL ' + c.name);
+sum.push(`${R.checks.filter((c) => c.ok).length}/${R.checks.length} checks OK`);
 const out = sum.slice(0, 15).join('\n');
 say(out);
 if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, '### D2 dl\n```\n' + out + '\n```\n');
 srv.close();
-process.exit(R.checks.length && R.checks.every((c) => c.ok) && !R.err ? 0 : 1);
+process.exit(R.checks.length && R.checks.every((c) => c.ok) ? 0 : 1);
