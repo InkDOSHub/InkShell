@@ -5,6 +5,10 @@
 //      then the same size with COMPRESSIBLE data and zram on (C, the S3 scenario: zram-assisted); then incompressible with zram on (I1).
 //   MB/s = pswpout+pswpin from /proc/vmstat over the run (the program's own clock for the touch speed). Peak PSS = all browser processes.
 // Based on tests/s3-swap.mjs (same harness, guest RAM S3_MEM, default 256).
+// Item PEAK1: a host-side sampler every 500 ms (no page calls) splits the PSS like tests/mem1-page-memory.mjs (web process by mapping kind:
+//   guest wasm Memory = anonymous reservations >= 256 MB virtual, code = anonymous executable, other anon = JS heap + malloc, files; plus the
+//   net and ui processes), per phase (a run's phase includes the 8 s after it, where DISK1 saw the PSS still rising), and the SDK block
+//   counters from the kernel Worker (vm.stats().block, posted every 500 ms). Q='&mem=192' etc. adds query switches (variants, VARIANT names it).
 import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -12,6 +16,7 @@ import path from 'node:path';
 import { execSync } from 'node:child_process';
 
 const S3MEM = process.env.S3_MEM || '256'; // item F4: WebKit default guest RAM
+const Q = process.env.Q || '', VAR = process.env.VARIANT || 'default';
 const pw = await import(process.env.PW || 'playwright');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.txt': 'text/plain' };
 const root = process.cwd();
@@ -30,17 +35,62 @@ const BASE = 'http://localhost:8132/index.html';
 const WK = process.env.BROWSER !== 'chromium', TAG = WK ? 'CI-WebKit' : 'CI-Chromium';
 const T0 = Date.now(), say = (s) => console.log(`[${Math.round((Date.now() - T0) / 1000)}s] ${s}`);
 const strip = (s) => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
-function pss() {
-  let t = 0;
+function classOf(args) {
+  if (/^(bwrap|xdg-dbus-proxy|Xvfb|xvfb)/.test(args)) return null;
+  if (WK) { if (/WebProcess/.test(args)) return 'web'; if (/NetworkProcess/.test(args)) return 'net'; if (/GPUProcess/.test(args)) return 'gpu'; return 'ui'; }
+  const t = /--type=([\w-]+)/.exec(args);
+  if (!t) return 'ui';
+  if (t[1] === 'renderer') return 'web';
+  if (t[1] === 'gpu-process') return 'gpu';
+  if (t[1] === 'utility' && /network/i.test(args)) return 'net';
+  return 'other';
+}
+// item PEAK1: PSS by process class (smaps_rollup) + the web process(es) by mapping kind (smaps), as tests/mem1-page-memory.mjs
+function sample() {
+  const o = { ui: 0, web: 0, net: 0, gpu: 0, other: 0, total: 0, big: 0, code: 0, anon: 0, file: 0, shm: 0 };
+  const pids = [];
   try {
     for (const l of execSync('ps -eo pid=,args=', { encoding: 'utf8' }).split('\n')) {
       const m = /^\s*(\d+)\s+(.*)$/.exec(l);
-      if (!m || !/chrom|headless_shell|WebKit|MiniBrowser|pw_run/i.test(m[2]) || /\bnode\b|bwrap|xdg-dbus|Xvfb/.test(m[2])) continue;
-      try { t += +(/^Pss:\s+(\d+)/m.exec(fs.readFileSync('/proc/' + m[1] + '/smaps_rollup', 'utf8')) || [0, 0])[1] / 1024; } catch (e) {}
+      if (!m || !/chrom|headless_shell|WebKit|MiniBrowser|pw_run/i.test(m[2]) || /\bnode\b/.test(m[2])) continue;
+      const c = classOf(m[2]);
+      if (!c) continue;
+      let r = '';
+      try { r = fs.readFileSync('/proc/' + m[1] + '/smaps_rollup', 'utf8'); } catch (e) { continue; }
+      const kb = +(/^Pss:\s+(\d+)/m.exec(r) || [0, 0])[1], sh = +(/^Pss_Shmem:\s+(\d+)/m.exec(r) || [0, 0])[1];
+      o[c] += kb / 1024; o.total += kb / 1024; o.shm += sh / 1024;
+      if (c === 'web') pids.push(m[1]);
     }
   } catch (e) {}
-  return Math.round(t);
+  for (const pid of pids) {
+    try {
+      let cur = null;
+      const flush = () => {
+        if (!cur) return; const mb = cur.pss / 1024;
+        if (cur.anon && cur.size >= 256 * 1048576) o.big += mb;
+        else if (cur.anon && /x/.test(cur.perm)) o.code += mb;
+        else if (cur.anon) o.anon += mb;
+        else o.file += mb;
+      };
+      for (const ln of fs.readFileSync('/proc/' + pid + '/smaps', 'utf8').split('\n')) {
+        const h = /^([0-9a-f]+)-([0-9a-f]+)\s+(\S+)\s+\S+\s+\S+\s+(\d+)\s*(.*)$/.exec(ln);
+        if (h) { flush(); cur = { size: Number(BigInt('0x' + h[2]) - BigInt('0x' + h[1])), perm: h[3], anon: h[4] === '0' && !/^\//.test(h[5]), pss: 0 }; continue; }
+        const p = /^Pss:\s+(\d+)/.exec(ln); if (p && cur) cur.pss = +p[1];
+      }
+      flush();
+    } catch (e) {}
+  }
+  for (const k of Object.keys(o)) o[k] = Math.round(o[k]);
+  return o;
 }
+const pss = () => sample().total;
+// the sampler: per phase the first sample and the sample with the highest total
+const PH = {}; let phase = 'boot';
+const setPhase = (n) => { phase = n; };
+const bd = (s) => s ? `${s.total} (guest wasm ${s.big}, code ${s.code}, other anon ${s.anon}, files ${s.file}; net ${s.net}, ui ${s.ui}, shmem ${s.shm})` : 'n/a';
+const sampler = setInterval(() => {
+  try { const s = sample(); s.t = Math.round((Date.now() - T0) / 100) / 10; const r = (PH[phase] = PH[phase] || { first: s, peak: s, n: 0 }); r.n++; if (s.total > r.peak.total) r.peak = s; r.last = s; } catch (e) {}
+}, 500);
 const PY = (mb, inc) => inc ? [
   'import mmap,time,os',
   `n=${mb}<<20`,
@@ -84,14 +134,19 @@ const val = (s, k) => { const m = new RegExp(k + '=(\\d+)').exec(s); return m ? 
 const R = {}; let err = '';
 // a watchdog: the SUMMARY is written even when the browser hangs (the workflow's timeout would kill it silently)
 const dog = setTimeout(() => { err += 'watchdog: no end after 30 min; '; say('WATCHDOG'); finish(); }, 30 * 60000);
-const vm = async () => sh('echo PO=$(awk \'/^pswpout/ {print $2}\' /proc/vmstat) PI=$(awk \'/^pswpin/ {print $2}\' /proc/vmstat)');
+const vm = async () => sh('echo PO=$(awk \'/^pswpout/ {print $2}\' /proc/vmstat) PI=$(awk \'/^pswpin/ {print $2}\' /proc/vmstat) SU=$(awk \'/^SwapTotal/ {t=$2} /^SwapFree/ {f=$2} END {print int((t-f)/1024)}\' /proc/meminfo) ZU=$(awk \'{print int($3/1048576)}\' /sys/block/zram0/mm_stat 2>/dev/null || echo 0)');
+// item PEAK1: the SDK block counters of the kernel Worker (all disks: /data in IndexedDB + the OPFS swap disk)
+const blk = () => lim(p.evaluate(() => { try { const s = window.__uk && __uk.vm && __uk.vm.stats && __uk.vm.stats(); return s && s.block ? { ...s.block } : null; } catch (e) { return null; } }), 10000, 'stats').catch(() => null);
+const bdelta = (a, b) => a && b ? `rd ${Math.round((b.bytesRead - a.bytesRead) / 1048576)} MB / wr ${Math.round((b.bytesWritten - a.bytesWritten) / 1048576)} MB in ${b.writes - a.writes} writes, ${b.async - a.async} async (copied)` : 'n/a';
 async function run(key, mb, cap, inc) {
   const r = (R[key] = { mb, inc: !!inc });
-  const v0 = await vm();
+  setPhase(key + '-pre');
+  const v0 = await vm(), b0 = await blk();
   await p.waitForTimeout(3000);
   r.pss0 = pss();
   await sh("printf '%s\\n' " + PY(mb, inc).map((l) => "'" + l + "'").join(' ') + ' > /tmp/t.py; echo wrote', 30000);
   await p.evaluate(() => term.clear());
+  setPhase(key);
   await p.evaluate((t) => send(t), `( timeout ${Math.round(cap / 1000)} python3 /tmp/t.py > /tmp/t.out 2>&1; echo "S3D|$?|" ) & echo started\r`);
   const t1 = Date.now(); let peak = r.pss0, done = null;
   for (;;) {
@@ -101,9 +156,12 @@ async function run(key, mb, cap, inc) {
     if (Date.now() - t1 > cap + 60000) break;
     await p.waitForTimeout(2000);
   }
-  r.ms = Date.now() - t1; r.rc = done; r.peak = peak;
+  r.ms = Date.now() - t1; r.rc = done;
+  await p.waitForTimeout(8000); // DISK1: the PSS kept rising after the program ended (I2 peak 1003, then 1043 before C)
   const out = await sh('echo OK=$(grep -c "check True" /tmp/t.out); tail -c 200 /tmp/t.out', 60000);
-  const v1 = await vm();
+  const v1 = await vm(), b1 = await blk();
+  r.blk = bdelta(b0, b1); r.swapUsed = val(v1, 'SU'); r.zram = val(v1, 'ZU');
+  r.peak = Math.max(peak, PH[key] ? PH[key].peak.total : 0); r.pk = PH[key] ? PH[key].peak : null; r.first = PH[key] ? PH[key].first : null;
   r.ok = done === 0 && val(out, 'OK') === 1;
   r.out = out.slice(-160);
   r.outMB = Math.round(((val(v1, 'PO') || 0) - (val(v0, 'PO') || 0)) * 4 / 1024);
@@ -120,7 +178,7 @@ const A = {}; let boot = 0, idle = 0, mm = '', st = '', info = '', notes = [];
 let sizeMB = 0;
 try {
   const t0 = Date.now();
-  await lim(p.goto(BASE + '?engine=unkernel&mem=' + S3MEM), 60000, 'load');
+  await lim(p.goto(BASE + '?engine=unkernel&mem=' + S3MEM + Q), 60000, 'load');
   await lim(p.evaluate(() => { if (!w) $('start').click(); }), 30000, 'start');
   if (!(await until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 240000))) throw new Error('no prompt');
   boot = Date.now() - t0;
@@ -129,6 +187,7 @@ try {
   say(`[${TAG}] boot ${boot} ms; ${st.slice(-200)}; ${info}`);
   const sw = JSON.parse(info || '{}');
   // ---- A: /data (IndexedDB SDK disk), incompressible file, batched fsync
+  setPhase('A'); const bA = await blk();
   await sh('rm -rf /data/d1; mkdir -p /data/d1; head -c 67108864 /dev/urandom > /tmp/r64; echo AV=$(df -m /data | awk \'NR==2 {print $4}\')', 120000).then((s) => { A.avail = val(s, 'AV'); });
   const n = Math.max(1, Math.min(8, Math.floor((A.avail || 600) / 64) - 1));
   A.mb = n * 64; A.pss0 = pss(); let peak = A.pss0;
@@ -145,9 +204,13 @@ try {
   A.w = Math.round(A.mb / (A.wMs / 1000)); A.nw = Math.round(64 / (A.nMs / 1000)); A.r = Math.round(A.mb / (A.rMs / 1000));
   say(`[${TAG}] A /data: ${JSON.stringify(A)}`);
   await sh('rm -rf /data/d1 /tmp/r64; sync; echo cleaned', 120000);
+  A.blk = bdelta(bA, await blk());
+  setPhase('apk'); const bP = await blk();
   // ---- B: swap
   const apk = (await sh('for i in $(seq 1 18); do apk add --native python3 > /tmp/apk.log 2>&1 && break; sleep 10; done; tail -n 1 /tmp/apk.log; echo PY=$(command -v python3 >/dev/null && echo 1 || echo 0)', 600000)).slice(-160);
   if (!/PY=1/.test(apk)) throw new Error('python3 not installed: ' + apk);
+  notes.push('apk add python3: ' + bdelta(bP, await blk()));
+  setPhase('idle');
   await p.waitForTimeout(10000); idle = pss();
   const av = await sh('echo MA=$(awk \'/^MemAvailable/ {print $2}\' /proc/meminfo)');
   sizeMB = Math.round((val(av, 'MA') || 0) / 1024 + Math.min(400, (sw.mb || 400) * 0.7));
@@ -158,26 +221,30 @@ try {
   await sh('while read d pr; do sudo -n swapon -p ${pr:-100} $d; done < /tmp/zr.lst; echo on', 120000);
   await run('C', sizeMB, 900000, false); // compressible + zram: the S3 scenario (zram-assisted)
   await run('I1', sizeMB, 900000, true); // incompressible + zram
+  setPhase('end');
   mm = await sh('echo MM $(cat /sys/block/zram0/mm_stat 2>/dev/null); dmesg 2>/dev/null | grep -iE "oom|killed process" | tail -n 2');
 } catch (e) { err = String(e && e.message || e); say('ERROR ' + (e && e.stack || e)); }
 clearTimeout(dog);
 await ctx.close().catch(() => {});
 finish();
 function finish() {
-  const f = (r) => r ? `rc ${r.rc} ${r.ok ? 'OK' : 'FAIL'}, ${r.mb} MB, out ${r.outMB} / in ${r.inMB} MB, ${r.mbs} MB/s swapped, touch ${r.touch} MB/s, PSS ${r.pss0} -> peak ${r.peak} MB` : 'not run';
-  const peaks = [A.peak, R.I2 && R.I2.peak, R.C && R.C.peak, R.I1 && R.I1.peak].filter((x) => x);
-  const peak = peaks.length ? Math.max(...peaks) : 0;
+  const f = (r) => r ? `rc ${r.rc} ${r.ok ? 'OK' : 'FAIL'}, ${r.mb} MB, out ${r.outMB} / in ${r.inMB} MB, ${r.mbs} MB/s swapped, touch ${r.touch} MB/s, PSS ${r.pss0} -> peak ${r.peak} MB; peak ${bd(r.pk)}; blk ${r.blk}` : 'not run';
+  clearInterval(sampler);
+  const all = Object.entries(PH).sort((a, b) => b[1].peak.total - a[1].peak.total);
+  const peak = all.length ? all[0][1].peak.total : 0;
+  const ph = (k) => PH[k] ? `${PH[k].first.total}->${PH[k].peak.total}` : '-';
   const pass = !!(A.w && R.I2 && R.I2.ok && peak && peak < 1000);
-  const inst = A.w ? (385 / 3).toFixed(0) + ' s net + ' + (385 / A.w).toFixed(1) + ' s disk (' + A.w + ' MB/s) = ' + (385 / 3 + 385 / A.w).toFixed(0) + ' s' : 'n/a';
   const sum = [
-    `[${TAG}] ${pass ? 'OK' : 'FAIL'} DISK1 guest RAM ${S3MEM} MB (${ver}); boot ${boot} ms; idle PSS ${idle} MB`,
-    `[${TAG}] A /data (IndexedDB SDK disk, incompressible file, ${A.mb} MB): write batched fsync ${A.w} MB/s, 64 MB no fsync+sync ${A.nw} MB/s, read back after drop_caches ${A.r} MB/s`,
+    `[${TAG}] ${pass ? 'OK' : 'FAIL'} DISK1 variant ${VAR} (${Q || 'no extra switch'}) guest RAM ${S3MEM} MB (${ver}); boot ${boot} ms; idle PSS ${idle} MB`,
+    `[${TAG}] PSS by phase first->peak MB: boot ${ph('boot')}, A ${ph('A')}, apk ${ph('apk')}, idle ${ph('idle')}, I2 ${ph('I2-pre')}|${ph('I2')}, C ${ph('C-pre')}|${ph('C')}, I1 ${ph('I1-pre')}|${ph('I1')}`,
+    `[${TAG}] peak phase ${all.length ? all[0][0] : '-'} at ${all.length ? all[0][1].peak.t : 0} s: ${bd(all.length && all[0][1].peak)}; idle first ${bd(PH.idle && PH.idle.first)}`,
+    `[${TAG}] ${notes.join('; ').slice(0, 300)}`,
+    `[${TAG}] A /data (IndexedDB SDK disk, incompressible file, ${A.mb} MB): write batched fsync ${A.w} MB/s, 64 MB no fsync+sync ${A.nw} MB/s, read back after drop_caches ${A.r} MB/s; blk ${A.blk}`,
     `[${TAG}] B swap disk (OPFS, incompressible, zram OFF) I2: ${f(R.I2)}`,
     `[${TAG}] B compressible + zram on (C, zram-assisted, the old 241-261 style): ${f(R.C)}`,
     `[${TAG}] B incompressible + zram on (I1): ${f(R.I1)}`,
     `[${TAG}] ${peak && peak < 1000 ? 'OK' : 'FAIL'} page peak PSS < 1000 MB: ${peak} MB`,
-    `[${TAG}] est. 385 MB install at 3 MB/s net [iPad-real]: ${inst}`,
-    `[${TAG}] zram mm_stat: ${mm.slice(0, 160)}`,
+    `[${TAG}] zram mm_stat: ${mm.slice(Math.max(0, mm.lastIndexOf('MM '))).slice(0, 160)}`,
     ...(err ? [`[${TAG}] ERROR: ${err.slice(0, 300)}`] : []),
   ].join('\n');
   fs.writeFileSync('disk1-summary.txt', sum + '\n');

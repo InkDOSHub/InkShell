@@ -5,8 +5,15 @@ on:
   pull_request:
     paths: ['tests/disk1-opfs.mjs', '.github/workflows/disk1-opfs.yml']
   workflow_dispatch:
+# Item PEAK1: the same run split by memory kind and phase (500 ms sampler + SDK block counters), one job per variant.
 jobs:
   disk1:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { variant: default, mem: '256', q: '' }
+          - { variant: mem192, mem: '192', q: '' }
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -20,9 +27,9 @@ jobs:
         run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
       - name: DISK1 [CI-WebKit]
         timeout-minutes: 32
-        env: { BROWSER: webkit, S3_MEM: '256' }
+        env: { BROWSER: webkit, S3_MEM: '${{ matrix.mem }}', VARIANT: '${{ matrix.variant }}', Q: '${{ matrix.q }}' }
         run: timeout 1800 node tests/disk1-opfs.mjs
       - name: Summary
         if: always()
         run: |
-          { echo '=== SUMMARY ==='; cat disk1-summary.txt 2>/dev/null || echo 'FAIL no summary (the test did not finish)'; } | tee -a "$GITHUB_STEP_SUMMARY"
+          { echo '=== SUMMARY === ${{ matrix.variant }}'; cat disk1-summary.txt 2>/dev/null || echo 'FAIL no summary (the test did not finish)'; } | tee -a "$GITHUB_STEP_SUMMARY"

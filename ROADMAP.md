@@ -404,6 +404,7 @@ Fila proposta (ganho est. / pts): 89 awk WASM sem exnref ou fallback ao busybox 
 | 2026-12-03 | 5 | DISK1: honest disk speed, OPFS swap vs zram, /data fsync (WebKit, 1 rep; tests/disk1-opfs.mjs) | #288 | 1 |
 | 2026-12-03 | 5 | B2-cal: calibrate freeze on iPad (WebKit probe capped 512 MB, no reload, boot mark + saved-value check -> safe default 256 MB) | PR claude/b2-calibrate-freeze | 2 |
 | 2026-12-03 | 5 | R2b: measure relay speed drop (live R3, [iPad-real] numbers recorded) | PR claude/r2b-relay-speed #283 | 1 |
+| 2026-12-03 | 5 | PEAK1: page peak PSS < 1000 MB in the DISK1 swap runs (find the growing buffer, cap it) | PR claude/peak1-page-peak | 2 |
 
 ## Fora (sem ponto até o dono mandar)
 Compat Windows InkSoC; Steam/CEF/jogos/instaladores; Wine WASM; JIT x86 antes do terminal; Blink; x86→WASM no aparelho; inkbuild/compilar git/ssh/gcc/node; apps gráficos, servidores, threads WASI; visual Hub/InkOS que não sirva o terminal.
