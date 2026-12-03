@@ -18,7 +18,9 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - name: Download through wisp (python3 is the big one, 26 MB; hashtools a small InkShell asset)
-        run: timeout 600 node tests/wisp-download.mjs ${{ github.event.inputs.names || 'python3 hashtools' }}
+        env:
+          NAMES: ${{ github.event.inputs.names || 'python3 hashtools' }}
+        run: timeout 600 node tests/wisp-download.mjs $NAMES
       - name: Build the engine
         run: |
           rustup target add wasm32-unknown-unknown
