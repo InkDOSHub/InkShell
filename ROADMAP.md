@@ -387,6 +387,7 @@ Fila proposta (ganho est. / pts): 89 awk WASM sem exnref ou fallback ao busybox 
 | 2026-12-03 | 5 | N3: relay vs client download measure (owner waiver "30 pts na fila Q2") | #270 (docs only) | 1 |
 | 2026-12-03 | 5 | R1: own Wisp relay (Cloudflare Worker, separate account) + relay order own > anura > mercurywork; deploy blocked by a read-only token (owner waiver "30 pts na fila Q2") | PR draft claude/r1-own-relay | 3 |
 | 2026-12-03 | 5 | C2-export: export reminder banner + storage persisted line (owner waivers "30 pts na fila Q2", "1 frente por vez") | PR claude/c2-export-reminder | 1 |
+| 2026-12-03 | 5 | S1 (session snapshot): shell returns to its last `cd` directory after a reload; `~/.ash_history` set (owner waivers "30 pts na fila Q2", past 90% credit) | PR claude/s1-session-snapshot | 2 |
 
 ## Fora (sem ponto até o dono mandar)
 Compat Windows InkSoC; Steam/CEF/jogos/instaladores; Wine WASM; JIT x86 antes do terminal; Blink; x86→WASM no aparelho; inkbuild/compilar git/ssh/gcc/node; apps gráficos, servidores, threads WASI; visual Hub/InkOS que não sirva o terminal.
