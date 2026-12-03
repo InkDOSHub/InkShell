@@ -103,7 +103,8 @@
       (h.length > 1 ? `<polyline points="${pts}" class="pl"/>` : '') + `</svg>`;
     void n;
   }
-  const kv = (rows) => '<div class="kv">' + rows.map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join('') + '</div>';
+  const esc = (t) => String(t).replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';'); // values come from the guest (df mount point, /proc text): never HTML (SEC1)
+  const kv = (rows) => '<div class="kv">' + rows.map(([k, v]) => `<div><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('') + '</div>';
   function draw(dMax, netMax) {
     if (!open) return;
     dMax = dMax || Math.max(1, ...hist.disk); netMax = netMax || Math.max(1, ...hist.net);
