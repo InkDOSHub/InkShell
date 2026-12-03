@@ -88,7 +88,7 @@ GPL programs of the catalog never enter the engine or the page: they are separat
 |---|---|
 | `index.html`, `app.js`, `worker.js`, `sw.js` | page, engine worker, service worker |
 | `unkernel.js`, `inkwasi*.js`, `mnt-fs.js`, `monitor.js` | unkernel engine: page, WASI bridge, `/mnt`, monitor |
-| `wasi.js`, `wasi-worker.js`, `inkvideo.js` | WASM catalog programs and inkvideo (WebCodecs) |
+| `wasi.js`, `wasi-worker.js`, `inkvideo.js`, `dl.js` | WASM catalog programs, inkvideo (WebCodecs) and `dl URL` (download through the browser: npm/PyPI hosts, streamed into the guest) |
 | `engine.wasm`, `engine-src/`, `linux.patch`, `engine-base.txt` | InkSoC engine and its Linux changes ([ENGINE.md](ENGINE.md)) |
 | `alpine-rootfs.tar.gz`, `busybox`, `overlay/` | Alpine root file system and what InkShell adds on top (`overlay/build.sh` packs `overlay.tar`) |
 | `vendor/` | xterm.js and unkernel |

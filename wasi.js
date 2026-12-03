@@ -27,6 +27,7 @@
 // Python's urllib uses it through /etc/inksoc/python (inksoc_net.py). Remote hosts need the program in
 // its own Worker (service worker path): inline runWasi blocks the engine's thread, so its WebSocket too.
 import { main as inkvideo } from './inkvideo.js?v=2';
+import { main as dl } from './dl.js?v=1';
 const E = { 101: 40, 103: 13, 104: 15, 107: 53, 110: 73, 111: 14, 113: 23, 1: 63, 2: 44, 4: 27, 5: 29, 9: 8, 11: 6, 12: 48, 13: 2, 17: 20, 18: 75, 20: 54, 21: 31, 22: 28, 24: 33, 28: 51, 29: 70, 30: 69, 32: 64, 36: 37, 38: 52, 39: 55, 40: 32, 95: 58 };
 const errno = (v) => E[-v] ?? 29;
 const ftype = (mode) => ({ 0o040000: 3, 0o100000: 4, 0o020000: 2, 0o060000: 1, 0o120000: 7, 0o140000: 6 })[mode & 0o170000] ?? 0;
@@ -84,7 +85,7 @@ export function runWasi(x, pid, opts = {}) {
 
 /** JS programs: a module that is only a custom section "inkshell.js" whose content names the program
  *  (e.g. /usr/local/libexec/inkvideo-webcodecs = "inkvideo"); it runs as JS with the same calls. */
-const JS = { inkvideo };
+const JS = { inkvideo, dl };
 export function jsProgram(bytes) {
   if (bytes.length > 64 || bytes[8] !== 0 || bytes[9] !== bytes.length - 10) return null;
   const d = new TextDecoder(), n = bytes[10];
