@@ -6,6 +6,8 @@
 
 <p align="center"><b><a href="https://hub.inkdos.workers.dev/InkShell/">Open InkShell</a></b> · part of <a href="https://github.com/InkDOSHub/inkdoshub.github.io">InkDOS Hub</a> · MIT license</p>
 
+**[How it works: full technical document](docs/ARCHITECTURE.md)** (engine, JIT, memory, storage, network, measured numbers).
+
 ## What it is
 
 InkShell is a Linux terminal (Alpine Linux) that runs inside the web page. It is built first for Safari on the iPad (and the XeOS host app), then iPhone and PC. After the first load it works offline, except for things that need the internet (installing programs, downloads).
@@ -38,7 +40,7 @@ On first start you create a user and password (`sudo` works). Type `help` for th
 - **Reserve: InkSoC.** Our own x86-64 engine ([InkDOSHub/InkSoC](https://github.com/InkDOSHub/InkSoC), [ENGINE.md](ENGINE.md)) runs Alpine 3.21 x86-64. It is frozen (bug fixes only) and starts only from the button at the bottom of Settings or with `?engine=x86`.
 - **WASM programs:** python3, git, vim, clang, ffmpeg, coreutils, sqlite, jq and more run beside the kernel through InkShell's own bridge, as separate `.wasm` files fetched on demand.
 - **Files:** `/data` lives in the browser (IndexedDB); `/mnt` reads device files in pieces through `File.slice`, never the whole file in RAM.
-- **Network:** Wisp relay (the InkDOS Hub relay first, a public one as reserve), or none (`?net=0`); `?wisp=` accepts only `wss://` URLs.
+- **Network:** Wisp relay (a public one; the InkDOS Hub relay is off), or none (`?net=0`); `?wisp=` accepts only `wss://` URLs.
 - Inside InkOS (`?inkos=1`) it becomes the Terminal app.
 - Numbers in the docs come from GitHub Actions ([CI-Chromium], [CI-WebKit]), not a real iPad. Details: `ROADMAP.md`, `docs/GERENTE.md`, `docs/ABOUT.md`.
 
