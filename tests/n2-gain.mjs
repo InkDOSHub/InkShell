@@ -31,6 +31,7 @@ const P = [
 const N1INIT = 'globalThis.__n1 = globalThis.__n1 || { t0: 0, tl: 0, wsMsgs: 0, wsBytes: 0, wsMs: 0, rxQ: 0, rxQMax: 0, shiftMs: 0, copyMs: 0, rxFrames: 0, rxBytes: 0, txMs: 0, txFrames: 0, log: 0, wsLog: [], txLog: [] };\n';
 let patched = 0;
 const srv = http.createServer((req, res) => {
+  if (req.url === '/blank') { res.writeHead(200, { 'content-type': 'text/html' }); res.end('<html><body>n2</body></html>'); return; }
   const u = new URL(req.url, 'http://x'), p = path.join(root, decodeURIComponent(u.pathname));
   if (!p.startsWith(root) || !fs.existsSync(p) || !fs.statSync(p).isFile()) { res.writeHead(404); res.end(); return; }
   const h = { 'content-type': TYPES[path.extname(p)] || 'application/octet-stream', 'accept-ranges': 'bytes', 'cache-control': 'no-store' };
@@ -212,7 +213,7 @@ let ver = '?';
 // 0. control: page JS (localhost origin, no kernel), 8 MB Range, 1 stream / 4 streams on 1 WebSocket / 4 WebSockets, per relay
 {
   const b = await (WK ? webkit : chromium).launch(); ver = b.version();
-  const p = await (await b.newContext()).newPage(); await p.goto('http://localhost:8128/README.md');
+  const p = await (await b.newContext()).newPage(); await p.goto('http://localhost:8128/blank');
   for (const relay of [OLD, NEW]) for (const [label, nws, per] of [['1 stream', 1, 1], ['4 streams/1 ws', 1, 4], ['4 WebSockets', 4, 1]]) {
     const r = await p.evaluate(RUN, [relay, nws, per, 8, 60000]).catch((e) => ({ err: String(e), bytes: 0, ms: 1, streams: [] }));
     row(`C ${relay.replace('wss://', '').slice(0, 14)} ${label}`, r.bytes ? +((r.bytes / 1048576) / (r.ms / 1000)).toFixed(2) : 0, { mb: +(r.bytes / 1048576).toFixed(1), ms: Math.round(r.ms), err: r.err });
