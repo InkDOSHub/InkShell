@@ -1,4 +1,4 @@
-// Item R1: our own Wisp relay (relay/worker.js on Cloudflare Workers). One job, WebKit.
+// Items R1 + R2 (R2: Cloudflare-hosted hosts fall back to anura per stream inside the Worker): our own Wisp relay (relay/worker.js on Cloudflare Workers). One job, WebKit.
 // 1. raw Wisp client (node `ws`, Origin http://localhost), one stream, the same ~25 MB Alpine apk as N3 -> MB/s
 // 2. locks: no Origin, foreign Origin, 127.0.0.1, 169.254.x, localhost, port 25, UDP stream -> refused; a Cloudflare-hosted host -> fast CLOSE
 // 3. guest `wget` in the page with the DEFAULT relay order (expect info.relay = the own relay) -> MB/s
@@ -94,8 +94,13 @@ try {
     const x = await wisp('http://localhost', c);
     row(x.closed != null && x.wall < 15000, 'CONNECT ' + name + ' refused', 'CLOSE 0x' + (x.closed || 0).toString(16) + ' in ' + Math.round(x.wall) + ' ms');
   }
-  const cf = await wisp('http://localhost', { host: 'cloudflare.com', port: 80 });
-  row(cf.closed != null && cf.wall < 15000, 'Cloudflare-hosted host: stream CLOSEd, no hang', 'CLOSE 0x' + (cf.closed || 0).toString(16) + ' in ' + Math.round(cf.wall) + ' ms');
+  // R2: a Cloudflare-hosted host (server: cloudflare) used to get CLOSE 0x42; now the Worker forwards that stream through anura
+  const cf = await wisp('http://localhost', { host: 'www.cloudflare.com', port: 80, get: '/cdn-cgi/trace' }, 100);
+  row(cf.ok && cf.bytes >= 100, 'R2 Cloudflare-hosted host (www.cloudflare.com:80) answers an HTTP GET (was CLOSE 0x42)', `${cf.bytes} body B in ${Math.round(cf.wall)} ms ${cf.err || ''} [${TAG} runner]`);
+  const cfx = await wisp('http://localhost', { host: 'www.cloudflare.com', port: 25 });
+  row(cfx.closed === 0x48, 'R2 lock before fallback: Cloudflare host on port 25 still refused', 'CLOSE 0x' + (cfx.closed || 0).toString(16));
+  const cfp = await wisp('http://localhost', { host: '127.0.0.1', port: 80, get: '/' }, 1);
+  row(cfp.closed === 0x48, 'R2 lock before fallback: 127.0.0.1 with data still refused', 'CLOSE 0x' + (cfp.closed || 0).toString(16));
 
   // ---- 3. guest wget with the default relay order ----
   const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 } });
@@ -120,12 +125,19 @@ try {
   const rc = s ? +(/-rc=(\d+)/.exec(s.slice(s.lastIndexOf(id + '-rc='))) || [0, -1])[1] : -1;
   guestMbs = rc === 0 ? FILE.size / 1048576 / (ms / 1000) : null;
   row(rc === 0, 'guest wget, default relay order', `${f2(guestMbs)} MB/s rc=${rc} ${Math.round(ms / 1000)} s [${TAG}] (baseline 0.5; gain wanted >= 1.0)`);
+  await p.evaluate(() => term.clear());
+  await p.evaluate((t) => send(t), `echo r2x-a; timeout 60 wget -q -O /tmp/cf.txt http://www.cloudflare.com/cdn-cgi/trace; echo r2x-rc=$?; grep -c '^h=www.cloudflare.com' /tmp/cf.txt; echo r2x-end\r`);
+  const s2 = await until(/r2x-end\s*\n/, 90000);
+  const rc2 = s2 ? (/r2x-rc=(\d+)\s*\n(\d+)/.exec(s2.slice(s2.lastIndexOf('r2x-a'))) || []) : [];
+  row(rc2[1] === '0' && rc2[2] === '1', 'R2 guest wget of http://www.cloudflare.com/cdn-cgi/trace (Cloudflare-hosted)', `rc=${rc2[1]} match=${rc2[2]} [${TAG}]`);
   await ctx.close();
 } catch (e) { row(false, 'test crashed', String(e && e.message || e).slice(0, 100)); }
 await browser.close().catch(() => {}); srv.close();
 const gain = guestMbs != null && guestMbs >= 1.0;
+row(rawMbs != null && rawMbs >= 17.4 * 0.8, 'R2 no regression: raw speed within 20% of R1 (17.4 MB/s)', `${f2(rawMbs)} MB/s`);
+row(guestMbs != null && guestMbs >= 16.8 * 0.8, 'R2 no regression: guest wget within 20% of R1 (16.8 MB/s)', `${f2(guestMbs)} MB/s`);
 const bad = rows.filter((r) => r.startsWith('FAIL')).length;
-const sum = ['=== SUMMARY ===', `[${TAG} ${ver}] ${FILE.name} ${(FILE.size / 1048576).toFixed(1)} MB via ${RELAY}`, ...rows.filter((r) => !/ CONNECT /.test(r)).map((r) => r.slice(0, 150)), `${rows.filter((r) => / CONNECT /.test(r) && r.startsWith('OK')).length}/${rows.filter((r) => / CONNECT /.test(r)).length} refused CONNECTs OK (127.0.0.1, 169.254, 10.x, CGNAT, localhost, port 25, UDP)`,
+const sum = ['=== SUMMARY ===', `[${TAG} ${ver}] ${FILE.name} ${(FILE.size / 1048576).toFixed(1)} MB via ${RELAY}`, ...rows.filter((r) => !/ CONNECT |lock before fallback/.test(r)).map((r) => r.slice(0, 150)), `${rows.filter((r) => / CONNECT |lock before fallback/.test(r) && r.startsWith('OK')).length}/${rows.filter((r) => / CONNECT |lock before fallback/.test(r)).length} refused CONNECTs/locks OK (127.0.0.1, 169.254, 10.x, CGNAT, localhost, port 25, UDP)`,
   `raw ${f2(rawMbs)} MB/s | guest ${f2(guestMbs)} MB/s | gain vs 0.5 baseline: ${gain ? 'YES (>=2x)' : 'NO'} | ${rows.length - bad}/${rows.length} OK`].slice(0, 15);
 const out = sum.join('\n');
 say(out);
