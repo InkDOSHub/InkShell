@@ -19,8 +19,13 @@ import { serveInkWasi } from './inkwasi.js?v=7';
 import { hostMount } from './mnt-fs.js?v=2';
 
 const UK_VERSION = '0.3.0-261130-3ef745b'; // = vendor/unkernel/VERSION; item BF1: which engine last used the saved disk (localStorage uk-disk-engine)
-const HUB_WISP = 'wss://hub.inkdos.workers.dev/net/wisp/'; // the InkDOS Hub relay (worker.js: its reserve; here the first choice)
+const HUB_WISP = 'wss://hub.inkdos.workers.dev/net/wisp/'; // the old InkDOS Hub relay: still a known value, not a default
 const PUBLIC_WISP = 'wss://wisp.mercurywork.shop/v86/';
+const ANURA_WISP = 'wss://anura.pro/';
+const OWN_WISP = 'wss://wisp.feitores-varanda-0a.workers.dev/'; // item R1: our relay (relay/worker.js, Cloudflare Worker, own account)
+// item R1: default relays in order of preference; the page tries them one by one (the SDK would race them instead)
+const DEFAULT_RELAYS = [OWN_WISP, ANURA_WISP, PUBLIC_WISP];
+const RELAY_PROBE_MS = 4000;
 const DISTRO = new URL('vendor/unkernel/alpine.erofs', location.href).href;
 // item S2: the npm bundle with its kernel rebuilt with CONFIG_SWAP=y (vendor/unkernel/KERNEL); ?v= so browsers drop the old one
 const KERNEL = new URL('vendor/unkernel/unkernel.wasm?v=3', location.href);
@@ -122,13 +127,34 @@ function dataLock() {
 // item SEC3: ?wisp= in the address is a relay chosen by whoever made the link, so only wss:// is accepted; a relay
 // that is not one of ours gets a visible (non-blocking) banner and a note in the terminal. Invalid values are ignored.
 export function relayFromQuery(raw) {
-  if (!raw) return { url: PUBLIC_WISP, custom: false, rejected: false };
+  if (!raw) return { url: DEFAULT_RELAYS[0], list: DEFAULT_RELAYS, custom: false, rejected: false };
   let u = null;
   try { u = new URL(raw); } catch (e) {}
-  if (!u || u.protocol !== 'wss:' || !u.hostname) return { url: PUBLIC_WISP, custom: false, rejected: true };
+  if (!u || u.protocol !== 'wss:' || !u.hostname) return { url: DEFAULT_RELAYS[0], list: DEFAULT_RELAYS, custom: false, rejected: true };
   const href = u.href;
-  if (href === PUBLIC_WISP || href === HUB_WISP) return { url: href, custom: false, rejected: false };
-  return { url: href, custom: true, rejected: false, host: u.host };
+  if (DEFAULT_RELAYS.includes(href) || href === HUB_WISP) return { url: href, list: [href], custom: false, rejected: false };
+  return { url: href, list: [href], custom: true, rejected: false, host: u.host };
+}
+// item R1: the first relay of the list whose WebSocket opens and sends the Wisp CONTINUE packet within RELAY_PROBE_MS.
+// None answers: the first one (the SDK then reports "unavailable" as before). Returns { url, skipped: [urls that failed] }.
+export async function pickRelay(list) {
+  const skipped = [];
+  if (list.length < 2) return { url: list[0], skipped };
+  for (const url of list) {
+    const ok = await new Promise((res) => {
+      let ws, t;
+      const fin = (v) => { clearTimeout(t); try { ws.close(); } catch (e) {} res(v); };
+      try { ws = new WebSocket(url); } catch (e) { res(false); return; }
+      ws.binaryType = 'arraybuffer';
+      t = setTimeout(() => fin(false), RELAY_PROBE_MS);
+      ws.onerror = () => fin(false);
+      ws.onclose = () => fin(false);
+      ws.onmessage = (e) => { const b = new Uint8Array(e.data); fin(b.length >= 9 && b[0] === 3); };
+    });
+    if (ok) return { url, skipped };
+    skipped.push(url);
+  }
+  return { url: list[0], skipped };
 }
 function relayBanner(host) {
   const d = document.createElement('div');
@@ -471,13 +497,17 @@ export function boot({ emit }) {
     if (cpus > 1) dim('[ .. ] ' + (SMP ? 'Kernel in Web Workers (' + cpus + ' CPUs)' : 'Kernel in the page: 1 CPU (more need an isolated page)'));
     else if (WORKER) dim('[ .. ] Kernel in a Web Worker (swap ' + swapMB + ' MB in this browser\'s storage' + (swapWhy && swapWhy !== 'the setting' ? ', capped: ' + swapWhy : '') + ')');
     dim('[ .. ] Machine: ' + cpus + (cpus > 1 ? ' CPUs, ' : ' CPU, ') + mem + ' MiB of memory');
-    // owner 30/11: no InkDOS Hub relay (a Cloudflare Worker cannot open TLS to Cloudflare-hosted sites, the Hub included): public relay only
+    // item R1: own relay first, then anura.pro, then the public mercurywork relay (the old Hub relay stays out)
     let net;
     if (m.network !== 'off' && q.get('net') !== '0') {
       const relay = relayFromQuery(q.get('wisp'));
       if (relay.rejected) dim('[network: ?wisp= ignored, only wss:// relays are accepted; using the default relay]');
       if (relay.custom) { dim('[network: custom relay ' + relay.host + ' (from the address)]'); relayBanner(relay.host); }
-      net = { kind: 'net', backend: { kind: 'wisp', servers: [relay.url] } };
+      const pick = await pickRelay(relay.list);
+      for (const u of pick.skipped) dim('[network: relay ' + new URL(u).host + ' did not answer, trying the next]');
+      if (pick.skipped.length) info.relaySkipped = pick.skipped;
+      info.relay = pick.url;
+      net = { kind: 'net', backend: { kind: 'wisp', servers: [pick.url] } };
     }
     const disks = [];
     if (q.get('data') !== '0') {

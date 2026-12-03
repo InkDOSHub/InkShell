@@ -1,0 +1,133 @@
+// Item R1: our own Wisp relay (relay/worker.js on Cloudflare Workers). One job, WebKit.
+// 1. raw Wisp client (node `ws`, Origin http://localhost), one stream, the same ~25 MB Alpine apk as N3 -> MB/s
+// 2. locks: no Origin, foreign Origin, 127.0.0.1, 169.254.x, localhost, port 25, UDP stream -> refused; a Cloudflare-hosted host -> fast CLOSE
+// 3. guest `wget` in the page with the DEFAULT relay order (expect info.relay = the own relay) -> MB/s
+// usage: BROWSER=webkit node tests/r1-relay.mjs   (RELAY=wss://..., WGET_CAP=300)
+import { chromium, webkit } from 'playwright';
+import WebSocket from 'ws';
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { execSync } from 'node:child_process';
+
+const RELAY = process.env.RELAY || 'wss://wisp.feitores-varanda-0a.workers.dev/';
+const CAP = +(process.env.WGET_CAP || 300), PORT = 8131;
+const WK = process.env.BROWSER === 'webkit', TAG = WK ? 'CI-WebKit' : 'CI-Chromium';
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml' };
+const root = process.cwd();
+const srv = http.createServer((req, res) => { // Range answers: the SDK loads alpine.erofs with Range requests
+  const p = path.join(root, decodeURIComponent(new URL(req.url, 'http://x').pathname));
+  if (!p.startsWith(root) || !fs.existsSync(p) || !fs.statSync(p).isFile()) { res.writeHead(404); res.end(); return; }
+  const size = fs.statSync(p).size, h = { 'content-type': TYPES[path.extname(p)] || 'application/octet-stream', 'accept-ranges': 'bytes', 'cache-control': 'no-store' };
+  const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+  if (m) {
+    const a = m[1] ? +m[1] : size - +m[2], b = m[1] && m[2] ? Math.min(+m[2], size - 1) : size - 1;
+    res.writeHead(206, { ...h, 'content-range': `bytes ${a}-${b}/${size}`, 'content-length': b - a + 1 });
+    fs.createReadStream(p, { start: a, end: b }).pipe(res);
+  } else { res.writeHead(200, { ...h, 'content-length': size }); fs.createReadStream(p).pipe(res); }
+}).listen(PORT);
+const say = (s) => console.log(s);
+const strip = (s) => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
+const rows = [];
+const row = (ok, name, extra) => { rows.push((ok ? 'OK   ' : 'FAIL ') + name + (extra ? ' ' + extra : '')); say((ok ? 'PASS ' : 'FAIL ') + name + (extra ? ' ' + extra : '')); };
+
+let FILE = null;
+try {
+  const idx = execSync('curl -sS -m 60 http://dl-cdn.alpinelinux.org/alpine/latest-stable/main/x86_64/APKINDEX.tar.gz | tar xzO APKINDEX', { encoding: 'utf8', maxBuffer: 1 << 26 });
+  const c = [];
+  for (const b of idx.split('\n\n')) {
+    const g = (k) => (new RegExp('^' + k + ':(.*)$', 'm').exec(b) || [])[1];
+    const s = +g('S'); if (s >= 24e6 && s <= 27e6) c.push({ name: g('P') + '-' + g('V') + '.apk', size: s });
+  }
+  c.sort((a, b) => (a.name < b.name ? -1 : 1)); FILE = c[0] || null;
+} catch (e) { say('APKINDEX failed: ' + e.message); }
+if (!FILE) { console.log('=== SUMMARY ===\nFAIL: no ~25 MB apk found'); process.exit(1); }
+const HOST = 'dl-cdn.alpinelinux.org', PATHN = '/alpine/latest-stable/main/x86_64/' + FILE.name, URL_ = `http://${HOST}${PATHN}`;
+say(`file ${FILE.name} ${FILE.size} B, relay ${RELAY}`);
+
+const connectPkt = (id, kind, host, port) => { const h = Buffer.from(host), c = Buffer.alloc(8 + h.length); c[0] = 1; c.writeUInt32LE(id, 1); c[5] = kind; c.writeUInt16LE(port, 6); h.copy(c, 8); return c; };
+// one relay session: connect with `origin` (null = none); optional CONNECT; resolves { status, closed: reason|null, ms, bytes, mbs }
+function wisp(origin, conn, wantBytes) {
+  return new Promise((resolve) => {
+    const t00 = performance.now();
+    let ws, up = false, done = false, t0 = 0, tl = 0, bytes = 0, hdr = Buffer.alloc(0), status = null;
+    const fin = (o) => { if (done) return; done = true; clearTimeout(tm); try { ws.terminate(); } catch (e) {} resolve({ status, bytes, ms: tl - t0, wall: performance.now() - t00, ...o }); };
+    const tm = setTimeout(() => fin({ err: 'timeout' }), CAP * 1000);
+    ws = new WebSocket(RELAY, origin ? { headers: { Origin: origin } } : {});
+    ws.on('unexpected-response', (_q, r) => { status = r.statusCode; fin({ refused: true }); });
+    ws.on('error', (e) => fin({ err: String(e.message).slice(0, 60) }));
+    ws.on('close', () => fin({ err: wantBytes && bytes < wantBytes * 0.98 ? 'closed early' : null }));
+    ws.on('message', (data) => {
+      const m = Buffer.from(data), t = performance.now();
+      if (m[0] === 3 && !up) {
+        up = true;
+        if (!conn) return fin({ opened: true });
+        ws.send(connectPkt(1, conn.kind || 1, conn.host, conn.port));
+        if (conn.get) { const r = Buffer.from(`GET ${conn.get} HTTP/1.1\r\nHost: ${conn.host}\r\nConnection: close\r\n\r\n`), d = Buffer.alloc(5 + r.length); d[0] = 2; d.writeUInt32LE(1, 1); r.copy(d, 5); t0 = performance.now(); ws.send(d); }
+      } else if (m[0] === 2 && m.readUInt32LE(1) === 1) {
+        let body = m.subarray(5);
+        if (hdr !== null) { hdr = Buffer.concat([hdr, body]); const i = hdr.indexOf('\r\n\r\n'); if (i < 0) return; body = hdr.subarray(i + 4); hdr = null; }
+        if (body.length) { tl = t; bytes += body.length; }
+        if (wantBytes && bytes >= wantBytes) fin({ ok: true });
+      } else if (m[0] === 4 && m.readUInt32LE(1) === 1) fin({ closed: m[5] });
+    });
+  });
+}
+const mbs = (r) => (r && r.bytes >= FILE.size * 0.98 && r.ms > 0 ? r.bytes / 1048576 / (r.ms / 1000) : null);
+const f2 = (x) => (x == null ? 'n/a' : x.toFixed(2));
+let rawMbs = null, guestMbs = null, guestRelay = null;
+const browser = await (WK ? webkit : chromium).launch(); const ver = browser.version();
+try {
+  // ---- 1. raw speed ----
+  const r = await wisp('http://localhost', { host: HOST, port: 80, get: PATHN }, FILE.size);
+  rawMbs = mbs(r);
+  row(rawMbs != null, 'raw Wisp client through the relay (Origin http://localhost), 1 stream', `${f2(rawMbs)} MB/s ${r.err || ''} [${TAG} runner]`);
+
+  // ---- 2. locks ----
+  const a = await wisp(null, null);
+  row(a.refused && a.status === 403, 'no Origin refused', 'HTTP ' + a.status);
+  const b = await wisp('https://evil.example', null);
+  row(b.refused && b.status === 403, 'foreign Origin refused', 'HTTP ' + b.status);
+  const ok1 = await wisp('https://hub.inkdos.workers.dev', null), ok2 = await wisp('https://inkdoshub.github.io', null);
+  row(ok1.opened && ok2.opened, 'Hub and Pages Origins accepted');
+  for (const [name, c] of [['127.0.0.1:80', { host: '127.0.0.1', port: 80 }], ['169.254.169.254:80', { host: '169.254.169.254', port: 80 }], ['10.0.0.1:80', { host: '10.0.0.1', port: 80 }], ['100.64.0.1:80', { host: '100.64.0.1', port: 80 }], ['localhost:80', { host: 'localhost', port: 80 }], ['port 25 (8.8.8.8:25)', { host: '8.8.8.8', port: 25 }], ['UDP stream (8.8.8.8:53)', { host: '8.8.8.8', port: 53, kind: 2 }]]) {
+    const x = await wisp('http://localhost', c);
+    row(x.closed != null && x.wall < 15000, 'CONNECT ' + name + ' refused', 'CLOSE 0x' + (x.closed || 0).toString(16) + ' in ' + Math.round(x.wall) + ' ms');
+  }
+  const cf = await wisp('http://localhost', { host: 'cloudflare.com', port: 80 });
+  row(cf.closed != null && cf.wall < 15000, 'Cloudflare-hosted host: stream CLOSEd, no hang', 'CLOSE 0x' + (cf.closed || 0).toString(16) + ' in ' + Math.round(cf.wall) + ' ms');
+
+  // ---- 3. guest wget with the default relay order ----
+  const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+  const p = await ctx.newPage();
+  p.on('pageerror', (e) => say('[page error] ' + e.message));
+  const text = () => p.evaluate(() => { const b = term.buffer.active; let s = ''; for (let i = 0; i < b.length; i++) s += b.getLine(i).translateToString(true) + '\n'; return s; }).then(strip);
+  const until = async (re, ms) => { const t0 = Date.now(); for (;;) { const s = await text(); if (re.test(s)) return s; if (Date.now() - t0 > ms) { say('---- terminal ----\n' + s.slice(-1200)); return null; } await p.waitForTimeout(250); } };
+  await p.goto(`http://localhost:${PORT}/index.html?engine=unkernel&mem=384`);
+  await p.evaluate(() => { if (!w) $('start').click(); });
+  if (!(await until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 180000))) throw new Error('no prompt');
+  await p.waitForFunction(() => window.__uk && window.__uk.wasi !== 'starting', null, { timeout: 120000 }).catch(() => {});
+  await p.waitForTimeout(5000);
+  guestRelay = await p.evaluate(() => (window.__uk && window.__uk.relay) || null);
+  const skipped = await p.evaluate(() => (window.__uk && window.__uk.relaySkipped) || []);
+  row(guestRelay === RELAY, 'page default order uses the own relay first', `relay=${guestRelay} skipped=${skipped.length}`);
+  const id = 'r1x';
+  await p.evaluate(() => term.clear());
+  const t0 = Date.now();
+  await p.evaluate((t) => send(t), `echo ${id}-a; timeout ${CAP} wget -q -O /dev/null ${URL_}; echo ${id}-rc=$?\r`);
+  const s = await until(new RegExp(id + '-rc=\\d+\\s*\\n'), (CAP + 40) * 1000);
+  const ms = Date.now() - t0;
+  const rc = s ? +(/-rc=(\d+)/.exec(s.slice(s.lastIndexOf(id + '-rc='))) || [0, -1])[1] : -1;
+  guestMbs = rc === 0 ? FILE.size / 1048576 / (ms / 1000) : null;
+  row(rc === 0, 'guest wget, default relay order', `${f2(guestMbs)} MB/s rc=${rc} ${Math.round(ms / 1000)} s [${TAG}] (baseline 0.5; gain wanted >= 1.0)`);
+  await ctx.close();
+} catch (e) { row(false, 'test crashed', String(e && e.message || e).slice(0, 100)); }
+await browser.close().catch(() => {}); srv.close();
+const gain = guestMbs != null && guestMbs >= 1.0;
+const bad = rows.filter((r) => r.startsWith('FAIL')).length;
+const sum = ['=== SUMMARY ===', `[${TAG} ${ver}] ${FILE.name} ${(FILE.size / 1048576).toFixed(1)} MB via ${RELAY}`, ...rows.map((r) => r.slice(0, 150)),
+  `raw ${f2(rawMbs)} MB/s | guest ${f2(guestMbs)} MB/s | gain vs 0.5 baseline: ${gain ? 'YES (>=2x)' : 'NO'} | ${rows.length - bad}/${rows.length} OK`].slice(0, 15);
+const out = sum.join('\n');
+say(out);
+if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, '```\n' + out + '\n```\n');
+process.exit(bad || !gain ? 1 : 0);
