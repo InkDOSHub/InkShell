@@ -1,4 +1,6 @@
-// Items R1 + R2 + R3 (R3: port allowlist 80/443/22/9418, 60 opens/min and 2 GB per session; R2: Cloudflare-hosted hosts fall back to anura per stream inside the Worker): our own Wisp relay (relay/worker.js on Cloudflare Workers). One job, WebKit.
+// Items R1 + R2 + R3 + R4 (R4: the WebSocket needs a short token from POST /token after Turnstile; raw checks run on the CI
+// test Worker `wisp-ci` = same relay/worker.js with Cloudflare's always-pass Turnstile test secret and ONLY_HOSTS, R4 refusals on
+// the production Worker; the page must fall back to anura when Turnstile cannot run) (R3: port allowlist 80/443/22/9418, 60 opens/min and 2 GB per session; R2: Cloudflare-hosted hosts fall back to anura per stream inside the Worker): our own Wisp relay (relay/worker.js on Cloudflare Workers). One job, WebKit.
 // 1. raw Wisp client (node `ws`, Origin http://localhost), one stream, the same ~25 MB Alpine apk as N3 -> MB/s
 // 2. locks: no Origin, foreign Origin, 127.0.0.1, 169.254.x, localhost, port 25, UDP stream -> refused; a Cloudflare-hosted host -> fast CLOSE
 // 3. guest `wget` in the page with the DEFAULT relay order (expect info.relay = the own relay) -> MB/s
@@ -10,7 +12,19 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execSync } from 'node:child_process';
 
-const RELAY = process.env.RELAY || 'wss://wisp.feitores-varanda-0a.workers.dev/';
+const PROD = process.env.RELAY || 'wss://wisp.feitores-varanda-0a.workers.dev/';
+const CI_RELAY = process.env.CI_RELAY || 'wss://wisp-ci.feitores-varanda-0a.workers.dev/'; // R4: dummy Turnstile secret, ONLY_HOSTS
+const DUMMY = 'XXXX.DUMMY.TOKEN.XXXX', TSK_PASS = '1x00000000000000000000BB'; // Cloudflare's documented test response / invisible always-pass sitekey
+const httpsOf = (u) => u.replace(/^wss:/, 'https:').replace(/\/?$/, '/');
+async function getToken(relay, ttl, origin = 'http://localhost', response = DUMMY) { // -> { status, token }
+  try {
+    const r = await fetch(httpsOf(relay) + 'token', { method: 'POST', headers: { Origin: origin, 'content-type': 'text/plain' }, body: JSON.stringify({ response, ...(ttl ? { ttl } : {}) }) });
+    const j = r.ok ? await r.json() : null; return { status: r.status, token: j && j.token };
+  } catch (e) { return { status: 'err ' + e.message }; }
+}
+let tok = null, tokAt = 0;
+async function ciUrl() { if (!tok || Date.now() - tokAt > 480000) { tok = (await getToken(CI_RELAY)).token; tokAt = Date.now(); } return CI_RELAY + '?t=' + tok; }
+let RELAY = CI_RELAY; // raw checks below: wisp() uses the CI Worker with a fresh token unless a URL is given
 const CAP = +(process.env.WGET_CAP || 300), PORT = 8131;
 const WK = process.env.BROWSER === 'webkit', TAG = WK ? 'CI-WebKit' : 'CI-Chromium';
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml' };
@@ -43,17 +57,18 @@ try {
 } catch (e) { say('APKINDEX failed: ' + e.message); }
 if (!FILE) { console.log('=== SUMMARY ===\nFAIL: no ~25 MB apk found'); process.exit(1); }
 const HOST = 'dl-cdn.alpinelinux.org', PATHN = '/alpine/latest-stable/main/x86_64/' + FILE.name, URL_ = `http://${HOST}${PATHN}`;
-say(`file ${FILE.name} ${FILE.size} B, relay ${RELAY}`);
+say(`file ${FILE.name} ${FILE.size} B, relay ${CI_RELAY} (raw, token), R4 refusals on ${PROD}`);
 
 const connectPkt = (id, kind, host, port) => { const h = Buffer.from(host), c = Buffer.alloc(8 + h.length); c[0] = 1; c.writeUInt32LE(id, 1); c[5] = kind; c.writeUInt16LE(port, 6); h.copy(c, 8); return c; };
 // one relay session: connect with `origin` (null = none); optional CONNECT; resolves { status, closed: reason|null, ms, bytes, mbs }
-function wisp(origin, conn, wantBytes) {
+async function wisp(origin, conn, wantBytes, url) {
+  const target = url || await ciUrl();
   return new Promise((resolve) => {
     const t00 = performance.now();
     let ws, up = false, done = false, t0 = 0, tl = 0, bytes = 0, hdr = Buffer.alloc(0), status = null;
     const fin = (o) => { if (done) return; done = true; clearTimeout(tm); try { ws.terminate(); } catch (e) {} resolve({ status, bytes, ms: tl - t0, wall: performance.now() - t00, ...o }); };
     const tm = setTimeout(() => fin({ err: 'timeout' }), CAP * 1000);
-    ws = new WebSocket(RELAY, origin ? { headers: { Origin: origin } } : {});
+    ws = new WebSocket(target, origin ? { headers: { Origin: origin } } : {});
     ws.on('unexpected-response', (_q, r) => { status = r.statusCode; fin({ refused: true }); });
     ws.on('error', (e) => fin({ err: String(e.message).slice(0, 60) }));
     ws.on('close', () => fin({ err: wantBytes && bytes < wantBytes * 0.98 ? 'closed early' : null }));
@@ -79,6 +94,23 @@ const f2 = (x) => (x == null ? 'n/a' : x.toFixed(2));
 let rawMbs = null, guestMbs = null, guestRelay = null;
 const browser = await (WK ? webkit : chromium).launch(); const ver = browser.version();
 try {
+  // ---- 0. R4 tokens ----
+  const t0k = await getToken(CI_RELAY);
+  const hp = await wisp('http://localhost', null, 0, CI_RELAY + '?t=' + t0k.token);
+  row(t0k.status === 200 && !!hp.opened, 'R4 happy path (CI Worker): /token with the test Turnstile response -> token opens the relay', '/token HTTP ' + t0k.status + (hp.status ? ', ws HTTP ' + hp.status : ''));
+  const pt = await getToken(PROD);
+  row(pt.status === 403, 'R4 refuse: production /token rejects the test Turnstile response (real secret)', 'HTTP ' + pt.status);
+  const fo = await getToken(CI_RELAY, 0, 'https://evil.example');
+  row(fo.status === 403, 'R4 refuse: /token from a foreign Origin', 'HTTP ' + fo.status);
+  for (const [name, origin, q] of [['no token (Hub Origin)', 'https://hub.inkdos.workers.dev', ''], ['forged Origin, curl-style, no token', 'https://inkdoshub.github.io', ''], ['garbage token', 'https://hub.inkdos.workers.dev', '?t=garbage'], ['forged signature', 'https://hub.inkdos.workers.dev', '?t=' + (Math.floor(Date.now() / 1000) + 300) + '.' + 'A'.repeat(43)], ['CI token on production (other key)', 'https://hub.inkdos.workers.dev', '?t=' + t0k.token]]) {
+    const x = await wisp(origin, null, 0, PROD + q);
+    row(x.refused && x.status === 401, 'R4 refuse: production, ' + name, 'HTTP ' + x.status);
+  }
+  const short = await getToken(CI_RELAY, 5);
+  await new Promise((r) => setTimeout(r, 7000));
+  const ex = await wisp('http://localhost', null, 0, CI_RELAY + '?t=' + short.token);
+  row(short.token && ex.refused && ex.status === 401, 'R4 refuse: expired token (ttl 5 s, used after 7 s)', 'HTTP ' + ex.status);
+
   // ---- 1. raw speed ----
   const reps = [];
   for (let i = 0; i < NRAW; i++) { const r = await wisp('http://localhost', { host: HOST, port: 80, get: PATHN }, FILE.size); const v = mbs(r); if (v != null) reps.push(v); }
@@ -107,38 +139,66 @@ try {
   // R3: port allowlist and stream-open rate limit (no network needed for the rate check: refused CONNECTs count too)
   const p8 = await wisp('http://localhost', { host: '8.8.8.8', port: 8080 });
   row(p8.closed === 0x48, 'R3 port 8080 refused (allowlist 80/443/22/9418)', 'CLOSE 0x' + (p8.closed || 0).toString(16) + ' lock before fallback');
+  const u443 = await ciUrl();
   const p443 = await new Promise((resolve) => { // CONNECT dl-cdn:443: expect the stream's own CONTINUE (opened) and no CLOSE within 3 s
-    const w = new WebSocket(RELAY, { headers: { Origin: 'http://localhost' } }); let up = false, cl = null, cont1 = false;
+    const w = new WebSocket(u443, { headers: { Origin: 'http://localhost' } }); let up = false, cl = null, cont1 = false;
     const t = setTimeout(() => { try { w.terminate(); } catch (e) {} resolve({ cl, cont1 }); }, 3000 + 2000);
     w.on('error', () => {}); w.on('message', (d) => { const m = Buffer.from(d); if (m[0] === 3 && !up) { up = true; w.send(connectPkt(1, 1, HOST, 443)); } else if (m[0] === 3 && m.readUInt32LE(1) === 1) cont1 = true; else if (m[0] === 4) cl = m[5]; });
   });
   row(p443.cont1 && p443.cl == null, 'R3 port 443 allowed (stream opens, no CLOSE)', `cont=${p443.cont1} close=${p443.cl}`);
-  const rateOnce = () => new Promise((resolve) => {
-    const w = new WebSocket(RELAY, { headers: { Origin: 'http://localhost' } }); const got = { _info: '' }; let up = false, nmsg = 0;
+  const rateOnce = async () => { const ur = await ciUrl(); return new Promise((resolve) => {
+    const w = new WebSocket(ur, { headers: { Origin: 'http://localhost' } }); const got = { _info: '' }; let up = false, nmsg = 0;
     const t = setTimeout(() => { got._info += ' timeout msgs=' + nmsg; try { w.terminate(); } catch (e) {} resolve(got); }, 10000);
     w.on('error', (e) => { got._info += ' err ' + e.message; });
     w.on('close', (c) => { got._info += ' close ' + c; });
     w.on('message', (d) => { nmsg++; const m = Buffer.from(d); if (m[0] === 3 && !up) { up = true; for (let i = 1; i <= 70; i++) w.send(connectPkt(i, 1, '127.0.0.1', 80)); } else if (m[0] === 4) { got[m.readUInt32LE(1)] = m[5]; if (Object.keys(got).length >= 71) { clearTimeout(t); try { w.terminate(); } catch (e) {} resolve(got); } } });
-  });
+  }); };
   let rate = await rateOnce();
   if (Object.keys(rate).length < 2) { say('rate test retry: ' + rate._info); rate = await rateOnce(); }
   const n48 = Object.values(rate).filter((x) => x === 0x48).length, n49 = Object.values(rate).filter((x) => x === 0x49).length;
   row(n48 === 60 && n49 === 10, 'R3 stream-rate limit: 70 CONNECTs in one session -> 60 refused by lock (0x48), 10 by rate (0x49)', `0x48=${n48} 0x49=${n49} ${rate._info || ''}`);
 
-  // ---- 3. guest wget with the default relay order ----
+  // ---- 3a. R4 page fallback: Turnstile blocked -> own relay dropped, anura/mercurywork as before, terminal works ----
+  {
+    const c = await browser.newContext({ viewport: { width: 1200, height: 800 } });
+    await c.route(/challenges\.cloudflare\.com/, (r) => r.abort());
+    const q = await c.newPage();
+    await q.goto(`http://localhost:${PORT}/index.html?engine=unkernel&mem=384`);
+    await q.evaluate(() => { if (!w) $('start').click(); });
+    await q.waitForFunction(() => window.__uk && window.__uk.relay, null, { timeout: 60000 }).catch(() => {});
+    const fb = await q.evaluate(() => ({ relay: window.__uk && window.__uk.relay, tok: window.__uk && window.__uk.relayToken }));
+    const qt = () => q.evaluate(() => { const b = term.buffer.active; let s = ''; for (let i = 0; i < b.length; i++) s += b.getLine(i).translateToString(true) + '\n'; return s; }).then(strip);
+    let up = false; for (let i = 0; i < 720 && !up; i++) { up = /Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m.test(await qt()); if (!up) await q.waitForTimeout(250); }
+    row(fb.relay && !/feitores/.test(fb.relay) && /^fail/.test(fb.tok || '') && up, 'R4 page fallback: Turnstile blocked -> next relay, prompt OK', `relay=${fb.relay} token=${(fb.tok || '').slice(0, 50)} prompt=${up}`);
+    await c.close();
+  }
+  // ---- 3b. real Turnstile (production sitekey) in headless CI: information only ----
+  {
+    const c = await browser.newContext(); const q = await c.newPage();
+    await q.goto(`http://localhost:${PORT}/index.html?engine=unkernel&mem=384`);
+    await q.evaluate(() => { if (!w) $('start').click(); });
+    await q.waitForFunction(() => window.__uk && window.__uk.relay, null, { timeout: 60000 }).catch(() => {});
+    const re = await q.evaluate(() => ({ relay: window.__uk && window.__uk.relay, tok: window.__uk && window.__uk.relayToken }));
+    rows.push(`INFO R4 real Turnstile (prod sitekey) in headless ${TAG}: token=${(re.tok || 'none').slice(0, 50)} relay=${re.relay}`); say(rows[rows.length - 1]);
+    await c.close();
+  }
+
+  // ---- 3. guest wget, page with the CI Worker (?wisp=) and the always-pass test sitekey (?tsk=): the R4 page happy path ----
+  RELAY = CI_RELAY;
   const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 } });
   const p = await ctx.newPage();
   p.on('pageerror', (e) => say('[page error] ' + e.message));
   const text = () => p.evaluate(() => { const b = term.buffer.active; let s = ''; for (let i = 0; i < b.length; i++) s += b.getLine(i).translateToString(true) + '\n'; return s; }).then(strip);
   const until = async (re, ms) => { const t0 = Date.now(); for (;;) { const s = await text(); if (re.test(s)) return s; if (Date.now() - t0 > ms) { say('---- terminal ----\n' + s.slice(-1200)); return null; } await p.waitForTimeout(250); } };
-  await p.goto(`http://localhost:${PORT}/index.html?engine=unkernel&mem=384`);
+  await p.goto(`http://localhost:${PORT}/index.html?engine=unkernel&mem=384&wisp=${encodeURIComponent(CI_RELAY)}&tsk=${TSK_PASS}`);
   await p.evaluate(() => { if (!w) $('start').click(); });
   if (!(await until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 180000))) throw new Error('no prompt');
   await p.waitForFunction(() => window.__uk && window.__uk.wasi !== 'starting', null, { timeout: 120000 }).catch(() => {});
   await p.waitForTimeout(5000);
   guestRelay = await p.evaluate(() => (window.__uk && window.__uk.relay) || null);
   const skipped = await p.evaluate(() => (window.__uk && window.__uk.relaySkipped) || []);
-  row(guestRelay === RELAY, 'page default order uses the own relay first', `relay=${guestRelay} skipped=${skipped.length}`);
+  const gtok = await p.evaluate(() => (window.__uk && window.__uk.relayToken) || null);
+  row(guestRelay === RELAY && gtok === 'ok', 'R4 page happy path: Turnstile (test sitekey) -> /token -> relay with ?t=', `relay=${guestRelay} token=${gtok} skipped=${skipped.length}`);
   const gr = [];
   for (let i = 0; i < 3; i++) {
     const id = 'r1x' + i;
@@ -151,7 +211,7 @@ try {
     if (rc === 0) gr.push(FILE.size / 1048576 / (ms / 1000));
   }
   guestMbs = gr.length ? gr.slice().sort((a, b) => a - b)[gr.length >> 1] : null;
-  row(gr.length === 3, 'guest wget, default relay order, 3 reps', `median ${f2(guestMbs)} MB/s (${gr.map(f2).join(' / ')}) [${TAG}] (baseline 0.5; gain wanted >= 1.0)`);
+  row(gr.length === 3, 'guest wget via the CI Worker with a token, 3 reps', `median ${f2(guestMbs)} MB/s (${gr.map(f2).join(' / ')}) [${TAG}] (baseline 0.5; gain wanted >= 1.0)`);
   await p.evaluate(() => term.clear());
   await p.evaluate((t) => send(t), `echo r2x-a; timeout 60 wget -q -O /tmp/cf.txt http://www.cloudflare.com/cdn-cgi/trace; echo r2x-rc=$?; grep -c '^h=www.cloudflare.com' /tmp/cf.txt; echo r2x-end\r`);
   const s2 = await until(/r2x-end\s*\n/, 90000);
@@ -161,10 +221,10 @@ try {
 } catch (e) { row(false, 'test crashed', String(e && e.message || e).slice(0, 100)); }
 await browser.close().catch(() => {}); srv.close();
 const gain = guestMbs != null && guestMbs >= 1.0;
-row(rawMbs != null && rawMbs >= 12.3 * 0.8, 'R3 speed: raw within 20% of R2 (12.3 MB/s; R1 17.4)', `${f2(rawMbs)} MB/s`);
-row(guestMbs != null && guestMbs >= 12.0 * 0.8, 'R3 speed: guest wget within 20% of R2 (12.0 MB/s; R1 16.8)', `${f2(guestMbs)} MB/s`);
+row(rawMbs != null && rawMbs >= 12.06 * 0.8, 'R4 speed: raw within 20% of live R3 (R2b pooled 12.06; R3 PR 16.93 MB/s)', `${f2(rawMbs)} MB/s`);
+row(guestMbs != null && guestMbs >= 12.0 * 0.8, 'R4 speed: guest wget within 20% of R3/R2 (12.0; R3 PR 13.80 MB/s)', `${f2(guestMbs)} MB/s`);
 const bad = rows.filter((r) => r.startsWith('FAIL')).length;
-const sum = ['=== SUMMARY ===', `[${TAG} ${ver}] ${FILE.name} ${(FILE.size / 1048576).toFixed(1)} MB via ${RELAY}`, ...rows.filter((r) => !/ CONNECT |lock before fallback|Origin refused|Hub and Pages/.test(r)).map((r) => r.slice(0, 150)), `${rows.filter((r) => / CONNECT |lock before fallback|Origin refused|Hub and Pages/.test(r) && r.startsWith('OK')).length}/${rows.filter((r) => / CONNECT |lock before fallback|Origin refused|Hub and Pages/.test(r)).length} refused CONNECTs/locks/Origins OK (127.0.0.1, 169.254, 10.x, CGNAT, localhost, port 25, UDP, Origins)`,
+const sum = ['=== SUMMARY ===', `[${TAG} ${ver}] ${FILE.name} ${(FILE.size / 1048576).toFixed(1)} MB via ${RELAY}`, ...rows.filter((r) => !/ CONNECT |lock before fallback|Origin refused|Hub and Pages|R4 refuse/.test(r)).map((r) => r.slice(0, 150)), `${rows.filter((r) => / CONNECT |lock before fallback|Origin refused|Hub and Pages|R4 refuse/.test(r) && r.startsWith('OK')).length}/${rows.filter((r) => / CONNECT |lock before fallback|Origin refused|Hub and Pages|R4 refuse/.test(r)).length} refused CONNECTs/locks/Origins/R4 refusals OK (127.0.0.1, 169.254, 10.x, CGNAT, localhost, port 25, UDP, Origins, no/forged/garbage/expired token)`,
   `raw ${f2(rawMbs)} MB/s | guest ${f2(guestMbs)} MB/s | gain vs 0.5 baseline: ${gain ? 'YES (>=2x)' : 'NO'} | ${rows.length - bad}/${rows.length} OK`].slice(0, 15);
 const out = sum.join('\n');
 say(out);

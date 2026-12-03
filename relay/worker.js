@@ -1,4 +1,4 @@
-// InkShell Wisp relay (Cloudflare Worker). MIT, own code. See README.md.
+// InkShell Wisp relay (Cloudflare Worker). MIT, own code. See README.md. R4: WebSocket needs a short token from POST /token (Turnstile).
 // Wisp v1: CONNECT(1) DATA(2) CONTINUE(3) CLOSE(4); TCP only; TCP sockets from 'cloudflare:sockets'.
 import { connect } from 'cloudflare:sockets';
 
@@ -16,6 +16,8 @@ const ALLOWED_PORTS = new Set([80, 443, 22, 9418]); // R3: http, https, ssh, git
 const MAX_BYTES = 2 * 1024 * 1024 * 1024; // R3: DATA bytes (both directions) per WebSocket session
 const MAX_OPENS = 60;         // R3: CONNECTs per minute per WebSocket session (fixed window)
 const OPEN_WINDOW_MS = 60000;
+const TOKEN_TTL = 600;        // R4: seconds a relay token from POST /token is valid (a shorter `ttl` may be asked, min 5)
+const SITEVERIFY = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
 
 // Wisp close reasons
 const R_UNSPEC = 0x01, R_NETERR = 0x03, R_INVALID = 0x41, R_UNREACH = 0x42, R_TIMEOUT = 0x43, R_BLOCKED = 0x48, R_THROTTLED = 0x49;
@@ -58,22 +60,78 @@ const pkt = (type, id, payload) => {
 };
 const cont = (id, n) => { const b = new Uint8Array(4); new DataView(b.buffer).setUint32(0, n, true); return pkt(3, id, b); };
 
+// R4: short relay tokens. POST /token {response: <Turnstile response>} -> siteverify(TURNSTILE_SECRET) -> {token: "exp.sig", exp}
+// with sig = HMAC-SHA256(RELAY_HMAC, "wisp1:" + exp), base64url. The WebSocket upgrade needs ?t=<token>, unexpired.
+const enc = new TextEncoder();
+const b64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64u = (s) => { const b = atob(s.replace(/-/g, '+').replace(/_/g, '/')); const u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; };
+let keyFor = null, keyP = null;
+function hmacKey(secret) {
+  if (keyFor !== secret) { keyFor = secret; keyP = crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']); }
+  return keyP;
+}
+// 'ok' | 'missing' | 'bad' | 'expired'. crypto.subtle.verify compares in constant time.
+async function checkToken(t, secret) {
+  if (!t) return 'missing';
+  if (!secret || t.length > 200) return 'bad';
+  const m = /^(\d{1,12})\.([A-Za-z0-9_-]{43})$/.exec(t);
+  if (!m) return 'bad';
+  let sig; try { sig = unb64u(m[2]); } catch (e) { return 'bad'; }
+  if (sig.length !== 32) return 'bad';
+  const ok = await crypto.subtle.verify('HMAC', await hmacKey(secret), sig, enc.encode('wisp1:' + m[1]));
+  if (!ok) return 'bad';
+  const now = Math.floor(Date.now() / 1000), exp = +m[1];
+  return exp <= now ? 'expired' : exp > now + TOKEN_TTL + 60 ? 'bad' : 'ok';
+}
+const cors = (o) => (originOk(o) ? { 'access-control-allow-origin': o, vary: 'Origin' } : {});
+const reply = (status, body, o) => new Response(typeof body === 'string' ? body + '\n' : JSON.stringify(body), {
+  status, headers: { 'content-type': typeof body === 'string' ? 'text/plain' : 'application/json', 'cache-control': 'no-store', ...cors(o) } });
+async function issue(req, env) {
+  const o = req.headers.get('Origin');
+  if (!originOk(o)) return reply(403, 'forbidden origin', o);
+  if (!env.TURNSTILE_SECRET || !env.RELAY_HMAC) return reply(503, 'relay tokens not configured', o);
+  let body = {};
+  try { const raw = await req.text(); body = raw.length <= 4096 ? JSON.parse(raw) : {}; } catch (e) {}
+  const response = typeof body.response === 'string' ? body.response : '';
+  if (!response || response.length > 2048) return reply(400, 'missing Turnstile response', o);
+  const f = new FormData();
+  f.append('secret', env.TURNSTILE_SECRET); f.append('response', response);
+  const ip = req.headers.get('CF-Connecting-IP'); if (ip) f.append('remoteip', ip);
+  let v = null;
+  try { v = await (await fetch(SITEVERIFY, { method: 'POST', body: f })).json(); } catch (e) {}
+  if (!v || v.success !== true) return reply(403, 'Turnstile check failed', o);
+  const ttl = Math.max(5, Math.min(TOKEN_TTL, Math.floor(+body.ttl) || TOKEN_TTL)); // tests ask a short one to check expiry
+  const exp = Math.floor(Date.now() / 1000) + ttl;
+  const sig = await crypto.subtle.sign('HMAC', await hmacKey(env.RELAY_HMAC), enc.encode('wisp1:' + exp));
+  return reply(200, { token: exp + '.' + b64u(sig), exp }, o);
+}
+
 export default {
-  async fetch(req) {
+  async fetch(req, env) {
+    env = env || {};
     if ((req.headers.get('Upgrade') || '').toLowerCase() !== 'websocket') {
+      const path = new URL(req.url).pathname;
+      if (path === '/token' && req.method === 'OPTIONS') {
+        const o = req.headers.get('Origin');
+        return new Response(null, { status: originOk(o) ? 204 : 403, headers: { ...cors(o), 'access-control-allow-methods': 'POST', 'access-control-allow-headers': 'content-type', 'access-control-max-age': '600' } });
+      }
+      if (path === '/token' && req.method === 'POST') return issue(req, env);
       return new Response('InkShell Wisp relay: WebSocket only.\n', { status: 426, headers: { 'content-type': 'text/plain' } });
     }
     if (!originOk(req.headers.get('Origin'))) return new Response('forbidden origin\n', { status: 403 });
+    const why = await checkToken(new URL(req.url).searchParams.get('t'), env.RELAY_HMAC); // R4: Origin alone can be forged (curl)
+    if (why !== 'ok') return new Response('relay token ' + why + '\n', { status: 401 });
     const pair = new WebSocketPair();
     const [client, ws] = Object.values(pair);
     ws.accept();
     ws.binaryType = 'arraybuffer';
-    session(ws);
+    // ONLY_HOSTS (CI test Worker `wisp-ci` only, see README): a comma list; every other host is refused after all locks
+    session(ws, env.ONLY_HOSTS ? new Set(String(env.ONLY_HOSTS).toLowerCase().split(',').map((h) => h.trim()).filter(Boolean)) : null);
     return new Response(null, { status: 101, webSocket: client });
   },
 };
 
-function session(ws) {
+function session(ws, onlyHosts) {
   const streams = new Map();
   let chain = Promise.resolve(); // messages in order, even if a runtime hands us a Blob
   const send = (u8) => { try { ws.send(u8); } catch (e) {} };
@@ -124,6 +182,7 @@ function session(ws) {
     try { host = new TextDecoder('utf-8', { fatal: true }).decode(p.subarray(3)); } catch (e) { return close(id, R_INVALID); }
     if (kind !== 1) return close(id, R_BLOCKED);               // TCP only
     if (!port || !ALLOWED_PORTS.has(port) || BAD_PORTS.has(port) || blockedHost(host)) return close(id, R_BLOCKED);
+    if (onlyHosts && !onlyHosts.has(host.toLowerCase().replace(/\.$/, ''))) return close(id, R_BLOCKED); // CI test Worker only
     if (streams.size >= MAX_STREAMS) return close(id, R_THROTTLED);
 
     let sock;
