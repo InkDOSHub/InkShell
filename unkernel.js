@@ -156,6 +156,14 @@ export async function pickRelay(list) {
   }
   return { url: list[0], skipped };
 }
+// item B1: text for the network label from the relay actually in use (own / public fallback / custom)
+export function relayLabel(url) {
+  let h = '';
+  try { h = new URL(url).host; } catch (e) {}
+  if (url === OWN_WISP) return 'through our own relay (wisp)';
+  if (url === ANURA_WISP || url === PUBLIC_WISP) return 'through a public relay (' + h + ')';
+  return 'through a custom relay (' + h + ')';
+}
 function relayBanner(host) {
   const d = document.createElement('div');
   d.id = 'uk-relay-banner';
@@ -231,7 +239,7 @@ export function boot({ emit }) {
   }
   async function setupWasi() {
     const tw = performance.now();
-    const r = await fetch(new URL('overlay.tar?v=69', location.href));
+    const r = await fetch(new URL('overlay.tar?v=70', location.href));
     if (!r.ok) throw new Error('overlay.tar: HTTP ' + r.status);
     const tar = new Uint8Array(await r.arrayBuffer());
     const sid = (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2)).replace(/-/g, '');
@@ -507,6 +515,7 @@ export function boot({ emit }) {
       for (const u of pick.skipped) dim('[network: relay ' + new URL(u).host + ' did not answer, trying the next]');
       if (pick.skipped.length) info.relaySkipped = pick.skipped;
       info.relay = pick.url;
+      try { const nl = document.getElementById('net-label'); if (nl) nl.textContent = relayLabel(pick.url); } catch (e) {}
       net = { kind: 'net', backend: { kind: 'wisp', servers: [pick.url] } };
     }
     const disks = [];
