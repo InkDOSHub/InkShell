@@ -4,6 +4,8 @@ on:
   push:
     paths: ['relay/**', 'tests/r1-relay.mjs', '.github/workflows/r1-relay.yml']
   workflow_dispatch:
+    inputs:
+      raw_reps: { description: 'raw speed reps (R2b: 5)', default: '5' }
 jobs:
   r1:
     runs-on: ubuntu-24.04
@@ -20,7 +22,7 @@ jobs:
         run: node --check tests/r1-relay.mjs && node --check relay/worker.js
       - name: Relay check [CI-WebKit]
         timeout-minutes: 18
-        env: { BROWSER: webkit }
+        env: { BROWSER: webkit, RAW_REPS: '${{ inputs.raw_reps || 5 }}' }
         run: |
           set -o pipefail
           timeout 900 node tests/r1-relay.mjs 2>&1 | tee r1.log

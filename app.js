@@ -51,7 +51,7 @@ let network = pref.get('alpine-net', 'wisp');
 if (!NETS.includes(network)) network = 'wisp';
 // InkSoC's memory limits (same site, same storage): the lowest tab limit seen on this device
 const LS = 'inksoc-limits';
-const limits = { get() { try { return JSON.parse(localStorage.getItem(LS)) || {}; } catch (e) { return {}; } }, set(v) { try { localStorage.setItem(LS, JSON.stringify(v)); } catch (e) {} } };
+const limits = { get() { try { const v = JSON.parse(localStorage.getItem(LS)); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch (e) { return {}; } }, set(v) { try { localStorage.setItem(LS, JSON.stringify(v)); } catch (e) {} } };
 { // a calibration that was still running when the tab reloaded: the last step saved is the limit
   const s = limits.get();
   if (s.calib && s.calib.running && s.calib.mb) { s.calib.running = false; s.calib.note = 'the tab reloaded'; s.minLimit = Math.min(s.minLimit || Infinity, s.calib.mb); limits.set(s); }
@@ -81,29 +81,40 @@ function budget() {
 }
 const showMem = () => { $('mem-text').textContent = budget().text; };
 showMem();
+// item B2-cal (owner, iPad): the old probe filled memory until iOS killed the tab (about 1 GB); the reload then left the
+// terminal frozen. In WebKit the probe now stops at CALIB_WK_MB (page well under 1000 MB, no reload: the result is "at least"),
+// waits for the stopped Linux to let go of its memory and files first, and starts Linux again when it ends.
+const CALIB_WK_MB = 512;
 $('calib').onclick = async () => {
-  if (!confirm('Calibrating fills memory until the browser says no. The tab may reload once; that is expected and gives the limit.' + (w ? ' Linux saves your files and stops first.' : '') + ' Continue?')) return;
+  const wk = WEBKIT;
+  if (!confirm((wk ? 'Calibrating fills up to ' + CALIB_WK_MB + ' MB of memory to check this device (Safari closes tabs near 1 GB, so it stops well before).' : 'Calibrating fills memory until the browser says no. The tab may reload once; that is expected and gives the limit.') + (w ? ' Linux saves your files, stops, and starts again after.' : '') + ' Continue?')) return;
   $('calib').disabled = true;
+  const was = !!w;
   await stop(true);
+  await new Promise((r) => setTimeout(r, wk ? 1500 : 200)); // the stopped kernel's Web Worker, swap file and memory go first
   limits.set(Object.assign(limits.get(), { calib: { mb: 0, running: true } }));
-  const c = new Worker('worker.js?v=119');
+  const c = new Worker('worker.js?v=120');
   c.onmessage = (ev) => {
     const d = ev.data; if (d.type !== 'calib') return;
     const s = limits.get();
-    s.calib = { mb: d.mb, running: !d.done };
+    s.calib = { mb: d.mb, running: !d.done, ...(d.capped ? { capped: true } : {}) };
     if (d.done) s.minLimit = Math.min(s.minLimit || Infinity, d.mb);
     limits.set(s);
     $('mem-text').textContent = d.done ? '' : 'Calibrating… ' + d.mb + ' MB';
-    if (d.done) { c.terminate(); $('calib').disabled = false; showMem(); tune(); }
+    if (d.done) {
+      c.terminate(); $('calib').disabled = false; showMem(); tune();
+      if (d.capped) $('mem-text').textContent += ' (Checked up to ' + d.mb + ' MB: enough for this browser.)';
+      if (was) setTimeout(() => { if (!w) start(); }, wk ? 1500 : 0); // the probe's memory goes first
+    }
   };
-  c.postMessage({ type: 'calibrate' });
+  c.onerror = () => { c.terminate(); const s = limits.get(); if (s.calib) s.calib.running = false; limits.set(s); $('calib').disabled = false; showMem(); if (was && !w) start(); };
+  c.postMessage({ type: 'calibrate', maxMb: wk ? CALIB_WK_MB : 4096 });
 };
-
 
 /* ---- Settings: distro, machine (cores, memory, disk as sliders with their points), network checkboxes ----
    unkernel reads them at boot (start message `uk`); ?mem= / ?net=0 / ?wisp= in the address still win.
    A change while Linux runs shows "Restart with these settings". */
-const UKP = (() => { try { return JSON.parse(localStorage.getItem('uk-machine')) || {}; } catch (e) { return {}; } })();
+const UKP = (() => { try { const v = JSON.parse(localStorage.getItem('uk-machine')); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch (e) { return {}; } })();
 const saveUKP = () => { try { localStorage.setItem('uk-machine', JSON.stringify(UKP)); } catch (e) {} };
 const ISO = typeof crossOriginIsolated === 'boolean' && crossOriginIsolated; // more than 1 core needs SharedArrayBuffer
 const HW = Math.max(1, Math.min(8, navigator.hardwareConcurrency || 1));
@@ -113,6 +124,31 @@ const DISK_PTS = [2, 4, 8, 16, 32, 64]; // GiB, sparse: only written blocks take
 const memMax = () => { const s = limits.get(); const lim = s.minLimit || (s.calib && !s.calib.running && s.calib.mb) || 0; return Math.min(WEBKIT ? 384 : 4096, lim ? Math.max(384, Math.floor(lim * 0.75)) : 1024); };
 // WebKit: until the user moves the memory slider the default (DEF_MEM) applies, also over a value saved by an older version or by tune()
 const memEff = () => (WEBKIT && !UKP.memUser ? DEF_MEM : (UKP.mem || DEF_MEM));
+// item B2-cal: saved values are checked at load (a bad one is dropped: the default applies), and a start that did not reach the
+// prompt (the tab was killed or the engine hung) makes this start use the safe defaults: memory DEF_MEM (WebKit 256 MB), 1 core.
+const BOOT_KEY = 'inkshell-boot';
+let bootFallback = '';
+{
+  const okMb = (v) => typeof v === 'number' && v >= 64 && v <= 65536;
+  const s = limits.get(); let fixL = false;
+  if ('minLimit' in s && !okMb(s.minLimit)) { delete s.minLimit; fixL = true; }
+  if ('calib' in s && !(s.calib && typeof s.calib === 'object' && (s.calib.mb === 0 || okMb(s.calib.mb)))) { delete s.calib; fixL = true; }
+  else if (s.calib && s.calib.running) { s.calib.running = false; fixL = true; } // mb 0: the probe never saved a step
+  if (fixL) limits.set(s);
+  let fixU = false;
+  const drop = (k) => { if (k in UKP) { delete UKP[k]; fixU = true; } };
+  if ('mem' in UKP && !MEM_PTS.includes(UKP.mem)) { drop('mem'); drop('memUser'); }
+  if ('cpus' in UKP && !(Number.isInteger(UKP.cpus) && UKP.cpus >= 1 && UKP.cpus <= 8)) drop('cpus');
+  if ('disk' in UKP && !DISK_PTS.includes(UKP.disk)) drop('disk');
+  if ('diskGrown' in UKP && !DISK_PTS.includes(UKP.diskGrown)) drop('diskGrown');
+  if ('swapGiB' in UKP && ![2, 4, 8, 16, 32].includes(UKP.swapGiB)) drop('swapGiB');
+  let prev = null; try { prev = JSON.parse(localStorage.getItem(BOOT_KEY)); } catch (e) { prev = 'bad'; }
+  if (prev) { bootFallback = 'the last start did not reach the prompt'; drop('mem'); drop('memUser'); if (UKP.cpus !== 1) { UKP.cpus = 1; fixU = true; } }
+  if (fixU) saveUKP();
+  window.__bootFallback = bootFallback;
+}
+const bootMark = (on) => { try { if (on) localStorage.setItem(BOOT_KEY, JSON.stringify({ at: Date.now() })); else localStorage.removeItem(BOOT_KEY); } catch (e) {} };
+let bootTail = null; // the end of the output while a start has not reached the prompt yet
 const gib = (n) => n + ' GB';
 const mib = (n) => (n >= 1024 ? (n / 1024) + ' GB' : n + ' MB');
 let dirty = false;
@@ -226,7 +262,7 @@ $('erase').onclick = () => {
   }
   if (!confirm('Erase your Linux user, files and installed programs, and start again from a clean Alpine?')) return;
   stop(false).then(() => {
-    const r = new Worker('worker.js?v=119');
+    const r = new Worker('worker.js?v=120');
     r.onmessage = () => { r.terminate(); pref.set('alpine-user', ''); showData(); };
     r.postMessage({ type: 'reset' });
   });
@@ -312,7 +348,7 @@ function ukEngine() {
     terminate() { dead = true; if (eng) eng.stop(); },
   };
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
-  import('./unkernel.js?v=47').then((mod) => {
+  import('./unkernel.js?v=48').then((mod) => {
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);
     if (dead) eng.stop();
@@ -323,12 +359,17 @@ function start() {
   if (starting || w) return;
   starting = true;
   term.write(UK ? '\x1b[2mStarting Alpine Linux on unkernel (a Linux kernel in WebAssembly, aarch64)…\x1b[0m\r\n' : '\x1b[2mStarting Alpine Linux on InkSoC…\x1b[0m\r\n');
-  w = UK ? ukEngine() : new Worker('worker.js?v=119');
+  if (bootFallback) { term.write('\x1b[33m[' + bootFallback + ': starting with the safe defaults, ' + DEF_MEM + ' MB of memory, 1 core]\x1b[0m\r\n'); bootFallback = ''; }
+  bootMark(true); bootTail = '';
+  w = UK ? ukEngine() : new Worker('worker.js?v=120');
   starting = false;
   nudgeProbe = true; w.postMessage({ type: 'ls', path: '' }); // C2: are there user files? (answered once the shell is up)
   w.onmessage = (ev) => {
     const m = ev.data;
-    if (m.type === 'out') term.write(m.text);
+    if (m.type === 'out') {
+      term.write(m.text);
+      if (bootTail !== null) { bootTail = (bootTail + m.text).slice(-200); if (/[$#⇒] ?$/.test(bootTail.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\s+$/, ' '))) { bootTail = null; bootMark(false); } }
+    }
     else if (m.type === 'file') dlGot(m);
     else if (m.type === 'ls') { if (nudgeProbe && m.items && $('dl').hidden) nudgeProbed(m); else dlShow(m); }
     else if (m.type === 'put-done') { term.write('\r\n\x1b[2m[' + m.name + (m.ok ? ' saved as ' + m.path : ': could not be saved in Linux') + ']\x1b[0m\r\n'); window.__putDone = (window.__putDone || 0) + 1; }
@@ -621,8 +662,9 @@ $('imp').onclick = () => {
    a small banner; it never blocks the terminal. Not shown inside InkOS (?inkos=1). All text via textContent. */
 const NUDGE_EXP = 'ink.lastExport', NUDGE_SNZ = 'ink.exportSnooze', NUDGE_MS = 3 * 86400000;
 let nudgeProbe = false, nudgeFiles = false;
-const lsGet = (k) => { try { return +localStorage.getItem(k) || 0; } catch (e) { return 0; } };
-const lsSet = (k, v) => { try { localStorage.setItem(k, String(v)); } catch (e) {} };
+const lsMem = {}, lsOnly = {}; // item B1: in-memory copy, used when localStorage throws, so Later still hides for the session
+const lsGet = (k) => { if (lsOnly[k]) return lsMem[k] || 0; try { return +localStorage.getItem(k) || 0; } catch (e) { return lsMem[k] || 0; } };
+const lsSet = (k, v) => { lsMem[k] = +v; try { localStorage.setItem(k, String(v)); delete lsOnly[k]; } catch (e) { lsOnly[k] = true; } };
 function nudgeStandalone() {
   try { return navigator.standalone === true || matchMedia('(display-mode: standalone)').matches; } catch (e) { return false; }
 }
@@ -631,7 +673,8 @@ function nudgeCheck() {
   const now = Date.now();
   const show = !nudgeStandalone() && !new URLSearchParams(location.search).has('inkos') && nudgeFiles &&
     now - lsGet(NUDGE_EXP) > NUDGE_MS && now > lsGet(NUDGE_SNZ);
-  el.hidden = !show;
+  // item B1: the inline display:flex beat the hidden attribute (Later did nothing), so set display too
+  el.hidden = !show; el.style.display = show ? 'flex' : 'none';
 }
 function nudgeProbed(m) {
   nudgeProbe = false;
@@ -641,7 +684,7 @@ function nudgeProbed(m) {
 function nudgeMarkExport() { lsSet(NUDGE_EXP, Date.now()); nudgeCheck(); }
 (() => {
   const el = document.createElement('div'); el.id = 'nudge'; el.hidden = true; el.setAttribute('role', 'status');
-  el.style.cssText = 'position:fixed;left:8px;right:8px;bottom:8px;z-index:50;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 12px;border-radius:10px;background:#2b2b31;color:#f2f2f4;font-size:13px;box-shadow:0 2px 12px #0006';
+  el.style.cssText = 'display:none;position:fixed;left:8px;right:8px;bottom:8px;z-index:50;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 12px;border-radius:10px;background:#2b2b31;color:#f2f2f4;font-size:13px;box-shadow:0 2px 12px #0006';
   const t = document.createElement('span'); t.style.flex = '1 1 240px';
   t.textContent = "Safari may erase this site's data after about 7 days without use. Export your files (menu > Export) or add InkShell to the Home Screen.";
   const mk = (id, label, fn) => { const b = document.createElement('button'); b.type = 'button'; b.id = id; b.textContent = label; b.style.cssText = 'font:inherit;padding:4px 12px;border-radius:8px;border:1px solid #888;background:transparent;color:inherit'; b.onclick = fn; return b; };

@@ -20,7 +20,7 @@ On first start you create a user and password (`sudo` works). Type `help` for th
 - **Download files:** `dl URL` downloads from npm and PyPI through the browser, which is fast (tens of MB/s). Other hosts work with `wget` or `apk`, through a relay (our own first, about 17 MB/s measured on CI).
 - **Keep your files:** `/data` is saved in this browser. The menu (the three-line button) has Files (upload, download, view, edit), Export/Import, Mount, Settings, Monitor and About.
 - **Use folders of your device:** Mount puts a folder at `/mnt`. Safari cannot write back to a device folder directly, so changes made there wait until you press **Save changes**, which hands them over through the Share sheet or a download. `/mnt/browser` is always writable.
-- **Run big programs on small memory:** memory is stretched with compressed memory (zram) plus a swap disk kept in the browser's private storage (OPFS). Tune it in Settings > Memory; `memtest SIZE` (for example `memtest 3G`) checks it on your device. Slow is fine, a crash is not.
+- **Run big programs on small memory:** memory is stretched with compressed memory (zram) plus a swap disk kept in the browser's private storage (OPFS). Tune it in Settings > Memory; `memtest SIZE` (for example `memtest 3G`) checks it on your device. Slow is fine, a crash is not. Honest numbers: on an iPad `memtest 3G` passes, writing at 221 MB/s and reading back at 95 MB/s [iPad-real]; the swap disk alone (no compression help) is 164 MB/s on a CI runner [CI-WebKit], while the older 241-261 MB/s figure was zram-assisted.
 
 ## Keep your work safe
 

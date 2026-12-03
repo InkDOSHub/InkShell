@@ -418,7 +418,7 @@ onmessage = async (ev) => {
   if (d.type === 'net') { net = d.network; wsUrl = null; if (ws) { try { ws.close(); } catch (e) {} ws = null; } return; }
   if (d.type === 'save') { if (lx) { if (mounts.size) syncMounts(); await save(); } postMessage({ type: 'saved' }); return; }
   if (d.type === 'reset') { const root = await opfs(); if (root) { try { await root.removeEntry(SAVE); } catch (e) {} } postMessage({ type: 'reset' }); return; }
-  if (d.type === 'calibrate') { calibrate(); return; }
+  if (d.type === 'calibrate') { calibrate(d.maxMb); return; }
   if (d.type === 'wasi-sw') { wasiSw = !!d.on; return; }
   if (d.type === 'wasi-prof') { wprof = !!d.on; return; }
   if (d.type === 'start') { try { await run(d); } catch (e) { postMessage({ type: 'done', error: e.message }); } }
@@ -477,22 +477,22 @@ function storePump() {
 /* Memory calibration, the same as InkSoC's: grow a wasm memory 128 MB at a time, filled with
    random data (iOS compresses empty pages). The page saves each step; if the tab reloads,
    the last step saved is this device's limit. */
-async function calibrate() {
-  const step = 128, pagesPerStep = step * 16;
+async function calibrate(maxMb) {
+  const step = 128, pagesPerStep = step * 16, cap = Math.max(256, Math.min(4096, +maxMb || 4096)); // item B2-cal: WebKit sends 512 (no tab kill)
   const m = new WebAssembly.Memory({ initial: 16, maximum: 65536 });
   let mb = 1, seed = 2463534242;
   const touch = (fromMb, toMb) => {
     const u32 = new Uint32Array(m.buffer, fromMb * 1048576, (toMb - fromMb) * 262144);
     for (let i = 0; i < u32.length; i++) { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; u32[i] = seed; }
   };
-  while (mb + step <= 4096) {
+  while (mb + step <= (cap < 4096 ? cap + 1 : 4096)) {
     try { m.grow(pagesPerStep); } catch (e) { postMessage({ type: 'calib', mb, done: true }); return; }
     touch(mb, mb + step);
     mb += step;
     postMessage({ type: 'calib', mb });
     await new Promise((r) => setTimeout(r, 50));
   }
-  postMessage({ type: 'calib', mb, done: true });
+  postMessage({ type: 'calib', mb, done: true, capped: cap < 4096 });
 }
 
 /* Device folders mounted at /mnt/NAME (the page holds the folder; see app.js). The engine lists

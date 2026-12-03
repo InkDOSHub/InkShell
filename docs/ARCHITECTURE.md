@@ -187,7 +187,11 @@ InkSoC had its own JIT: it groups hot x86 basic blocks into "regions" and emits 
 | WASM program start, old measurement | 42 to 75 ms per start against busybox 1.3 to 2 ms | [CI-Chromium 131], M9 |
 | pipe of two WASM programs, 10 MB | 5.46 MB/s [CI-Chromium], 6.99 MB/s [CI-WebKit]; busybox pipe 29.4 MB/s [CI-Chromium] | M19, M18 |
 | reading `/mnt`, sequential 64 MB, in the guest | 409 MB/s | [CI-Node], M4 |
-| swap disk, 539 MB written out | 261 MB/s, about 2.6x slower than RAM | [CI-WebKit], S3 |
+| swap disk, 539 MB written out (compressible data, zram-assisted) | 261 MB/s, about 2.6x slower than RAM | [CI-WebKit], S3 |
+| swap disk (OPFS), incompressible data, zram off, 492 MB program | 164 MB/s swapped (340 MB out); with zram on: 220 MB/s incompressible, 157 MB/s compressible. The 261 MB/s above was zram-assisted | [CI-WebKit], DISK1 |
+| `/data` file write, batched fsync, 512 MB incompressible | 1004 MB/s write, 1024 MB/s read back: an SDK write-back cache on a CI runner (`/data` is IndexedDB, not OPFS), not a disk speed | [CI-WebKit], DISK1 |
+| iPad: `memtest 3G`, write / read back, zram 120 MB, swap disk 3379 MB | OK, 221 MB/s / 95 MB/s | [iPad-real], owner 3/12 |
+| 385 MB install estimate | network 3 MB/s [iPad-real] = 128 s + disk 1.7 s at 221 MB/s: about 130 s, the network is the limit | DISK1 |
 
 **Honest gaps.**
 
@@ -238,7 +242,7 @@ flowchart TB
 ```
 
 - **Guest RAM** (`?mem=`): 256 MB default in WebKit since F4. The wasm64 memory counts only touched pages.
-- **zram** (S3, kernel rebuilt with CONFIG_ZRAM and LZ4): the first tier, half of the guest RAM, priority 100. Measured [CI-WebKit]: a 378 MB program ran with rc 0 at 945 MB/s (not slower).
+- **zram** (S3, kernel rebuilt with CONFIG_ZRAM and LZ4): the first tier, half of the guest RAM, priority 100. Measured [CI-WebKit]: a 378 MB program ran with rc 0 at 945 MB/s (not slower). Real iPad [iPad-real] (owner, 3/12): `memtest 3G` OK, write 221 MB/s, read back 95 MB/s, zram 120 MB, swap disk 3379 MB.
 - **OPFS swap disk** (S3): an SDK disk in OPFS (`kwdisk/inkswapN-v1`) written with synchronous file calls straight from guest memory. Size = min(Settings value, quota - usage - max(512 MB, 20% of quota)) after `navigator.storage.persist()`; below 64 MB: zram only. [CI-WebKit] with a 1000 MB quota this gave a 488 MB disk plus 183 MB zram. The size setting goes 2 to 128 GB; sizes above free storage are turned off. S4 deletes the swap disks at boot and on `pagehide` so iOS "Site Data" does not keep several GB (the owner saw 3.3 GB after `memtest 3G`).
 - **Swap file on `/data`** (S2): the older design, still the fallback outside WebKit (kernel with CONFIG_SWAP, `fallocate`, overcommit 1). In WebKit it is not used: it raised the page to 2.1 to 2.6 GB PSS [CI-WebKit] because every swap write passed through the SDK buffers.
 
@@ -306,6 +310,8 @@ A browser page cannot open a raw TCP or UDP socket. It has `fetch` and WebSocket
 |---|---|---|
 | Raw Wisp client, 1 stream, 24 MB http file, from the runner | mercurywork 0.48, anura 33, curl direct 377 MB/s [CI-WebKit runner] | N3 round 1 |
 | Own relay (R1), 24.4 MB http file | raw Wisp client 17.4 MB/s, **guest `wget` 16.8 MB/s** [CI-WebKit 27.2]; anura guest 36, raw 109 (N3 round 2) | R1, N3 |
+| Own relay after R2/R3 (live, 2 CI runs, R2b), 24.4 MB | raw 14.50 (3 reps) and 10.38 MB/s (5 reps, 2.9 to 12.5), guest `wget` 13.75 and 12.07 MB/s [CI-WebKit 27.2]: lower than R1 (regression likely, cause not proven) | R2b |
+| **Real iPad** (Safari, home Wi-Fi, 3/12, live R3 relay): `apk add --native python3` 7.1 MB in 2.5 s, `apk fix python3` 8.3 MB in 2.5 s, `apk add htop` 434 KB in 1.0 s | **2.8, 3.2 and 0.4 MB/s** (the last is latency-bound) [iPad-real]; about 4 to 5x below CI; cause (Wi-Fi/ISP versus relay distance) unknown | R2b |
 | Page JavaScript WebSocket alone | 237 MB/s (local relay), 199 MB/s (public) [CI-WebKit] | N1 |
 | Guest `wget` through a local relay | 53 (cold) to 105 (warm) MB/s [CI-WebKit] | N1 |
 | Guest `wget` through the public relay | **0.57 to 1.24 MB/s** [CI-WebKit]; page idle 99.6 to 99.8% | N1, N1b, N2 |
