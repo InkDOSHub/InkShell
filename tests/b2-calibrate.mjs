@@ -55,7 +55,7 @@ try {
     localStorage.setItem('inkshell-boot', JSON.stringify({ at: Date.now() }));
   });
   await p.reload();
-  check(await until(/safe defaults, 256 MB of memory, 1 core|safe defaults, 384 MB/, 30000) && await until(/Machine: 1 CPU, (256|384) MiB of memory/, 240000), 'reload after an unfinished start: safe defaults (1 CPU, ' + (WK ? 256 : 384) + ' MiB)');
+  check(await until(/safe defaults, (256|320) MB of memory, 1 core|safe defaults, 384 MB/, 30000) && await until(/Machine: 1 CPU, (256|320|384) MiB of memory/, 240000), 'reload after an unfinished start: safe defaults (1 CPU, ' + (WK ? 320 : 384) + ' MiB)');
   up3 = await upMs(240000);
   check(up3 >= 0 && await run('reload', 60000), 'after the reload: prompt and a command runs (' + up3 + ' ms)');
   saved = await p.evaluate(() => ({ uk: JSON.parse(localStorage.getItem('uk-machine') || '{}'), lim: JSON.parse(localStorage.getItem('inksoc-limits') || '{}') }));

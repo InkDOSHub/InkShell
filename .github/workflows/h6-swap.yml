@@ -1,0 +1,58 @@
+name: H6 swap tuning
+# Item H6 (owner 4/12): with the bigger guest RAM (H5 candidate 320 MB), how the kernel splits the overflow between zram (RAM,
+# compressed) and the swap DISK: swappiness 10 (today) / 60 / 100, zram 50% (today) / 75% / 100% of the guest RAM. Set by a guest
+# command after boot (no site change). Daily programs memtest 250/350/450 MB: MB to the swap disk, MB to zram, page peak, time.
+# WebKit, 2 runs per config, configs in parallel (owner waiver 4/12).
+on:
+  pull_request:
+    paths: ['.github/workflows/h6-swap.yml']
+  workflow_dispatch:
+jobs:
+  h6:
+    strategy:
+      fail-fast: false
+      matrix:
+        cfg: [base, sw60, sw100, z75, z100, sw60-z75]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: syntax
+        run: node --check tests/mem1-page-memory.mjs
+      - name: Playwright 1.65.1 (WebKit)
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
+      - name: MEM1 urban ${{ matrix.cfg }}, RAM 320 MB [CI-WebKit]
+        timeout-minutes: 34
+        env:
+          BROWSER: webkit
+          MEM: '320'
+          NOMEM: '1'
+          NONODE: '1'
+          ONLYURBAN: '1'
+          URBAN: '1'
+          URBAN_SIZES: '250M,350M,450M'
+        run: |
+          z() { echo "swapoff /dev/zram0 && echo 1 > /sys/block/zram0/reset && echo $((320 * 1024 * $1 / 100))K > /sys/block/zram0/disksize && mkswap /dev/zram0 > /dev/null && swapon -p 100 /dev/zram0"; }
+          case "${{ matrix.cfg }}" in
+            base) pre='cat /proc/sys/vm/swappiness';;
+            sw60) pre='echo 60 > /proc/sys/vm/swappiness';;
+            sw100) pre='echo 100 > /proc/sys/vm/swappiness';;
+            z75) pre="$(z 75)";;
+            z100) pre="$(z 100)";;
+            sw60-z75) pre="echo 60 > /proc/sys/vm/swappiness; $(z 75)";;
+          esac
+          for r in a b; do PRE="$pre; cat /proc/sys/vm/swappiness; grep -v Filename /proc/swaps | tr -s ' ' | cut -d' ' -f1,3" OUT=h6-$r timeout 960 node tests/mem1-page-memory.mjs > h6-$r.log 2>&1 || true; done
+      - name: Summary
+        if: always()
+        run: |
+          { echo '=== SUMMARY ==='
+            for r in a b; do
+              f=h6-$r-summary.txt; [ -s $f ] || { echo "FAIL ${{ matrix.cfg }}-$r no summary"; continue; }
+              u() { l=$(grep -h "\] U memtest $1" $f); echo "$1: $(echo "$l" | grep -o ': [0-9]* s' | head -n 1 | tr -d ': ') peak $(echo "$l" | grep -o 'peak [0-9]*' | head -n 1 | grep -o '[0-9]*') $(echo "$l" | grep -o 'DISKMB=[0-9-]* ZRAMMB=[0-9-]*' | head -n 1)"; }
+              echo "${{ matrix.cfg }}-$r $(grep -h 'PEAK PSS' $f | sed 's/.*PEAK PSS/PEAK/; s/ at .* in "/ in "/; s/: web.*//' | cut -c1-50) | $(u 250M) | $(u 350M) | $(u 450M)"
+              grep -h '^\[.*PRE:' h6-$r.log | tail -n 1 | cut -c1-160
+            done; } | tee -a "$GITHUB_STEP_SUMMARY"
