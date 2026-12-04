@@ -165,7 +165,7 @@ try {
     const q = await c.newPage();
     await q.goto(`http://localhost:${PORT}/index.html?engine=unkernel&mem=384`);
     await q.evaluate(() => { if (!w) $('start').click(); });
-    await q.waitForFunction(() => window.__uk && window.__uk.relay, null, { timeout: 60000 }).catch(() => {});
+    await q.waitForFunction(() => window.__uk && window.__uk.relay && window.__uk.relay !== 'lazy', null, { timeout: 120000 }).catch(() => {}); // H4: chosen at the first guest connection (boot set-up's apk)
     const fb = await q.evaluate(() => ({ relay: window.__uk && window.__uk.relay, tok: window.__uk && window.__uk.relayToken }));
     const qt = () => q.evaluate(() => { const b = term.buffer.active; let s = ''; for (let i = 0; i < b.length; i++) s += b.getLine(i).translateToString(true) + '\n'; return s; }).then(strip);
     let up = false; for (let i = 0; i < 720 && !up; i++) { up = /Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m.test(await qt()); if (!up) await q.waitForTimeout(250); }
@@ -177,7 +177,7 @@ try {
     const c = await browser.newContext(); const q = await c.newPage();
     await q.goto(`http://localhost:${PORT}/index.html?engine=unkernel&mem=384`);
     await q.evaluate(() => { if (!w) $('start').click(); });
-    await q.waitForFunction(() => window.__uk && window.__uk.relay, null, { timeout: 60000 }).catch(() => {});
+    await q.waitForFunction(() => window.__uk && window.__uk.relay && window.__uk.relay !== 'lazy', null, { timeout: 120000 }).catch(() => {}); // H4: chosen at the first guest connection (boot set-up's apk)
     const re = await q.evaluate(() => ({ relay: window.__uk && window.__uk.relay, tok: window.__uk && window.__uk.relayToken }));
     rows.push(`INFO R4 real Turnstile (prod sitekey) in headless ${TAG}: token=${(re.tok || 'none').slice(0, 50)} relay=${re.relay}`); say(rows[rows.length - 1]);
     await c.close();

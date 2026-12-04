@@ -132,10 +132,14 @@ const dog = setTimeout(() => { err += 'watchdog 40 min; '; say('WATCHDOG'); fini
 let boot = 0, f1 = null;
 try {
   const t0 = Date.now();
-  await lim(p.goto(BASE + '?engine=unkernel&mem=384' + (process.env.WISPCOPY ? '&wispcopy=' + process.env.WISPCOPY : '') + (process.env.UKGC ? '&ukgc=' + process.env.UKGC : '') + (process.env.LAZYNET ? '&lazynet=' + process.env.LAZYNET : '')), 60000, 'load');
+  await lim(p.goto(BASE + '?engine=unkernel&mem=384' + (process.env.WISPCOPY ? '&wispcopy=' + process.env.WISPCOPY : '') + (process.env.UKGC ? '&ukgc=' + process.env.UKGC : '') + (process.env.QS || '') + (process.env.LAZYNET ? '&lazynet=' + process.env.LAZYNET : '')), 60000, 'load');
   await lim(p.evaluate(() => { if (!w) $('start').click(); }), 30000, 'start');
   if (!(await until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 240000))) throw new Error('no prompt');
   boot = Date.now() - t0;
+  if (process.env.REBOOT) { // item H4: a second boot (set-up done, /data kept) = the iPad's usual boot without network at start
+    await lim(p.reload(), 60000, 'reload'); await lim(p.evaluate(() => { if (!w) $('start').click(); }), 30000, 'start2');
+    if (!(await until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 240000))) throw new Error('no prompt after reload');
+  }
   say(`prompt after ${boot} ms`);
   await stg('1 boot + 10 s idle', async () => { await p.waitForTimeout(10000); return await sh('cat /run/inksoc-swap /run/inksoc-zram 2>/dev/null | tr "\\n" " "; echo', 30000); });
   if (process.env.WGET25 && isoUrl) await stg('1b wget 25 MB via Wisp', async () => {

@@ -1,6 +1,7 @@
 name: H4 lazy Turnstile
 # Item H4: Turnstile only at the guest's first network use (lazynet.js). Page PSS after boot + 10 s idle (no network yet) with the
 # lazy check (default) vs ?lazynet=0 (the old boot-time check), then a 60 MB wget must still work (relay picked at first use).
+# Round 2: a second boot (the first one's set-up apk is a network use) and the always-pass test sitekey (Turnstile fully loads).
 # WebKit, ?mem=384, 2 runs per config, configs in parallel (owner 4/12). The token happy path is checked by r1-relay.yml.
 on:
   pull_request:
@@ -30,6 +31,8 @@ jobs:
           BROWSER: webkit
           NOMEM: '1'
           NONODE: '1'
+          REBOOT: '1'
+          QS: '&tsk=1x00000000000000000000AA'
         run: |
           l=1; [ "${{ matrix.cfg }}" = eager ] && l=0
           for r in a b; do LAZYNET=$l OUT=h4-$r timeout 840 node tests/mem1-page-memory.mjs > h4-$r.log 2>&1 || true; done

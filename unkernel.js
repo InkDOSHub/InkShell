@@ -18,7 +18,7 @@ import { createKernel, checkSupport, ConsoleRouter } from './vendor/unkernel/web
 import { serveInkWasi } from './inkwasi.js?v=7';
 import { hostMount } from './mnt-fs.js?v=2';
 import { install as gcProbe } from './gcprobe.js?v=3';
-import { install as lazyNet } from './lazynet.js?v=1';
+import { install as lazyNet } from './lazynet.js?v=2';
 
 const UK_VERSION = '0.3.0-261130-3ef745b'; // = vendor/unkernel/VERSION; item BF1: which engine last used the saved disk (localStorage uk-disk-engine)
 const HUB_WISP = 'wss://hub.inkdos.workers.dev/net/wisp/'; // the old InkDOS Hub relay: still a known value, not a default
@@ -34,7 +34,7 @@ const OWN_RELAY_HOST = /(^|\.)feitores-varanda-0a\.workers\.dev$/; // wisp (prod
 const TS_SITEKEY = '0x4AAAAAAGeWfmyO-G3-w2yV'; // public Turnstile sitekey, widget inkshell-wisp (invisible)
 const TS_SCRIPT = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
 const TOKEN_WAIT_MS = 12000;
-const LAZY_WAIT_MS = 9000, LAZY_TOKEN_MS = 7000; // item H4: the SDK gives up on a relay after 10 s; the token gets 7 s, then the fallback
+const LAZY_WAIT_MS = 16000, LAZY_TOKEN_MS = TOKEN_WAIT_MS; // item H4: the token gets 12 s (as at boot before), then the fallback; the stand-in waits 16 s (lazynet.js stretches the SDK's 10 s)
 const DISTRO = new URL('vendor/unkernel/alpine.erofs', location.href).href;
 // item S2: the npm bundle with its kernel rebuilt with CONFIG_SWAP=y (vendor/unkernel/KERNEL); ?v= so browsers drop the old one
 const KERNEL = new URL('vendor/unkernel/unkernel.wasm?v=3', location.href);
