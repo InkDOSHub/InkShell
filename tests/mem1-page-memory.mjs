@@ -153,6 +153,8 @@ try {
   await stg('2 apk add python3 (WASM, 31 MB via Wisp)', () => sh('apk add --no-mirror python3 2>&1 | tail -n 1; echo rc=$?', 600000));
   if (process.env.CORNERS) await stg('P python3 x5, no install', () => sh('for i in 1 2 3 4 5; do python3 -c "print(sum(range(10**6)))"; done 2>&1 | tail -n 1; echo rc=$?', 300000));
   if (isoUrl) await stg('3 wget ~60 MB public file -> /dev/null', () => sh(`timeout 540 wget -q -O /dev/null ${isoUrl}; echo rc=$?`, 600000));
+  // item H5: daily programs of growing size in the guest RAM; how much goes to zram and to the swap DISK (write sectors of the device)
+  if (process.env.URBAN) for (const sz of ['150M', '250M', '350M']) await stg('U memtest ' + sz, () => sh("d=$(grep -v zram /proc/swaps | grep '^/dev' | head -n 1 | cut -d' ' -f1 | sed 's#/dev/##'); w() { if [ -n \"$d\" ]; then set -- $(cat /sys/block/$d/stat); echo $7; else echo 0; fi; }; z() { set -- $(cat /sys/block/zram0/stat 2>/dev/null || echo 0 0 0 0 0 0 0); echo $7; }; a=$(w); b=$(z); memtest " + sz + " 2>&1 | tail -n 1; echo DISKMB=$(( ($(w) - a) / 2048 )) ZRAMMB=$(( ($(z) - b) / 2048 ))", 600000));
   if (!process.env.NONODE) await stg('4 apk add --native nodejs', () => sh('timeout 540 apk add --native nodejs 2>&1 | tail -n 1; echo rc=$?', 600000));
   await stg('5 rest 20 s', async () => { await p.waitForTimeout(20000); });
   if (!process.env.NOMEM) await stg('6 memtest 512M (zram + swap disk)', () => sh('memtest 512M 2>&1 | tail -n 2', 900000));
@@ -172,7 +174,7 @@ function finish() {
   const sum = [
     `[${TAG}] ${tl.length ? 'OK' : 'FAIL'} MEM1 page memory timeline (${ver}); boot ${boot} ms; ${tl.length} samples every 2 s`,
     `[${TAG}] PEAK PSS ${top.total} MB at ${top.t} s in "${top.stage}": web ${top.web} (guest wasm Memory ${top.big}, code ${top.code}, other anon ${top.anon}, files ${top.file}) + net ${top.net} + ui ${top.ui} + gpu ${top.gpu}`,
-    ...rows.map((r) => `[${TAG}] ${r.name}: ${Math.round(r.ms / 1000)} s, peak ${r.peak.total} (Memory ${r.peak.big}, anon ${r.peak.anon}, code ${r.peak.code}, file ${r.peak.file}, other procs ${r.peak.net + r.peak.ui + r.peak.gpu}); end ${r.end.total}; guest anon ${r.g && r.g.anon} cache ${r.g && r.g.cache} swapUsed ${r.g && r.g.swapUsed} zram ${r.g && r.g.zramUsed}/${r.g && r.g.zramOrig} rx ${r.g && r.g.rxMB} MB`),
+    ...rows.map((r) => `[${TAG}] ${r.name}: ${Math.round(r.ms / 1000)} s, peak ${r.peak.total} (Memory ${r.peak.big}, anon ${r.peak.anon}, code ${r.peak.code}, file ${r.peak.file}, other procs ${r.peak.net + r.peak.ui + r.peak.gpu}); end ${r.end.total}; guest anon ${r.g && r.g.anon} cache ${r.g && r.g.cache} swapUsed ${r.g && r.g.swapUsed} zram ${r.g && r.g.zramUsed}/${r.g && r.g.zramOrig} rx ${r.g && r.g.rxMB} MB${r.name.startsWith('U ') ? '; ' + String(r.out || '').slice(-70) : ''}`),
     `[${TAG}] idle -> end: PSS ${idle ? idle.end.total : '-'} -> ${after ? after.end.total : '-'}; anon ${idle ? idle.end.anon : '-'} -> ${after ? after.end.anon : '-'}; Memory ${idle ? idle.end.big : '-'} -> ${after ? after.end.big : '-'}`,
     `[${TAG}] wispcopy=${process.env.WISPCOPY || '(default)'} state ${wc}`,
     `[${TAG}] ukgc=${process.env.UKGC || 'off'} (item H1) state ${gc}`,
