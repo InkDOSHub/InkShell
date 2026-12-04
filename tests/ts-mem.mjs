@@ -129,6 +129,7 @@ function finish() {
     `[${TAG}] with - without: boot ${dd('boot')} ms, PSS +10 s ${dd('pss10')} MB, +40 s ${dd('pss40')} MB, peak ${dd('peak')} MB, download ${dd('dl')} ms (lower is better)`,
     `[${TAG}] relay token: with = ${[...new Set(out.filter((r) => r.mode === 'with').map((r) => r.tok))].join(' | ')}; without = ${[...new Set(out.filter((r) => r.mode === 'without').map((r) => r.tok))].join(' | ')}`,
     `[${TAG}] download rc: ${out.map((r) => r.dlrc).join(',')}`,
+    `[${TAG}] ${(dd('pss10') !== '-' && dd('pss10') <= 30) ? 'OK' : 'FAIL'} TS-FIX goal: Turnstile costs <= 30 MB at +10 s (${dd('pss10')} MB); ${(g('without', 'boot') != null && g('without', 'boot') < 5000) ? 'OK' : 'FAIL'} blocked script boot < 5 s (${g('without', 'boot')} ms)`,
     `[${TAG}] ${err ? 'ERROR: ' + err.slice(0, 300) : 'OK all runs finished'}`,
   ].join('\n');
   fs.writeFileSync('ts-mem-summary.txt', sum + '\n');
