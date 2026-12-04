@@ -3,10 +3,9 @@ name: GC-RATE garbage collection burst size
 # buffers we can pool, so the lever left is how often the GC runs. H3 (#310): a burst every 4 MB received (default) gave 1041 MB
 # whole-sequence peak vs 1154 at 16 MB. Here 1 / 2 / 4 MB at guest RAM 320 MB (H5), H3 sequence (boot, dd, 25 MB wget, python3,
 # 60 MB wget, nodejs), WebKit, two jobs per size x 2 runs = 4 runs per size. Peak PSS and stage times (cost of more GC).
+# Result (#319): whole-sequence peak avg 1 MB 1076, 2 MB 1085, 4 MB 1159 (4 runs each); stage times equal. Default now 2 MB.
 on:
-  pull_request:
-    paths: ['.github/workflows/gc-rate.yml']
-  workflow_dispatch:
+  workflow_dispatch: # GC-RATE done; kept to compare burst sizes by hand
 jobs:
   gcrate:
     strategy:
