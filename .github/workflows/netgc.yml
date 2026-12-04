@@ -24,7 +24,7 @@ jobs:
         timeout-minutes: 25
         env:
           BROWSER: webkit
-          VARIANTS: a,base
+          VARIANTS: a,base,qf
         run: timeout 1440 node tests/netgc.mjs 2>&1 | tee netgc.log
       - name: Summary
         if: always()

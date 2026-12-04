@@ -16,6 +16,7 @@ import { chromium, webkit } from 'playwright';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import { execSync } from 'node:child_process';
 import { WebSocketServer } from 'ws';
 
@@ -166,18 +167,22 @@ const rows = [];
 let seq = 0, lastScreen = '';
 for (const v of (process.env.VARIANTS || 'base,q,f,qf').split(',')) {
   VARIANT = v;
-  const browser = await (WK ? webkit : chromium).launch();
   const row = { v, runs: [] };
+  // NET-GC2 round 2: a persistent profile, like a real Safari (and mem1): a throwaway context had no room for the OPFS swap disk,
+  // and with no swap disk the kernel runs in the page (core.mjs), not in the Worker (web.mjs) the iPad uses (round 1's census)
+  let ctx = null;
   try {
-    const ctx = await browser.newContext({ viewport: { width: 1200, height: 800 } });
+    ctx = await (WK ? webkit : chromium).launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 'netgc-')), { viewport: { width: 1200, height: 800 } });
     if (/a/.test(v)) await ctx.addInitScript(inj('page'));
-    const p = await ctx.newPage();
+    const p = ctx.pages()[0] || await ctx.newPage();
     p.on('pageerror', (e) => say('[page error] ' + e.message));
     const text = () => p.evaluate(() => { const b = term.buffer.active; let s = ''; for (let i = 0; i < b.length; i++) s += b.getLine(i).translateToString(true) + '\n'; return s; }).then(strip);
     const until = async (re, ms) => { const t0 = Date.now(); for (;;) { const s = await text(); if (re.test(s)) return s; if (Date.now() - t0 > ms) { lastScreen = s.slice(-300).replace(/\s+/g, ' '); say('---- terminal ----\n' + s.slice(-1200)); return null; } await p.waitForTimeout(250); } };
     await p.goto(`http://localhost:${PORT}/index.html?engine=unkernel&mem=384&ukgc=off&wisp=${encodeURIComponent('ws://localhost:' + RELAY + '/')}`);
     await p.evaluate(() => { if (!w) $('start').click(); });
-    if (!(await until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 180000))) throw new Error('no prompt');
+    const boot = await until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 180000);
+    if (!boot) throw new Error('no prompt');
+    row.mode = (boot.match(/Kernel in [^\]\n]*|no swap disk[^\]\n]*/g) || ['?']).join('; ').slice(0, 90);
     await p.waitForTimeout(6000);
     for (let r = 0; r < 2; r++) {
       const id = 'g' + (++seq);
@@ -194,10 +199,8 @@ for (const v of (process.env.VARIANTS || 'base,q,f,qf').split(',')) {
       if (/a/.test(v)) { await p.waitForTimeout(4500); x.census = diff(c0, ALC); }
       row.runs.push(x); say(`[${TAG}] ${v} run ${r + 1}: ${JSON.stringify(x)}`);
     }
-    row.pool = await p.evaluate(() => null).catch(() => null);
-    await ctx.close();
   } catch (e) { row.err = String(e && e.message || e) + (lastScreen ? ' | screen: ' + lastScreen.slice(-160) : ''); say('ERROR ' + v + ' ' + row.err); }
-  await browser.close().catch(() => {});
+  if (ctx) await ctx.close().catch(() => {});
   rows.push(row);
 }
 
@@ -248,7 +251,7 @@ function census() { // per realm: allocated MB per MB received (buffers only), o
   return out;
 }
 const sum = ['=== SUMMARY ===', `[${TAG}] NET-GC: guest wget ${SIZE_MB} MB via a local Wisp relay, ?ukgc=off, 2 runs per variant; anon = web process anonymous PSS growth (peak - before) per MB`,
-  ...rows.map((r) => `${r.err || r.runs.some((x) => x.rc !== 0) ? 'FAIL' : 'OK  '} ${NAMES[r.v] || r.v}: ${avg(r)} MB/MB (${r.runs.map((x) => `+${x.dAnon} MB, ${x.s} s, ${x.mbs} MB/s, peak PSS ${x.pssPeak}`).join(' | ')})${r.err ? ' ERR ' + r.err : ''}`),
+  ...rows.map((r) => `${r.err || r.runs.some((x) => x.rc !== 0) ? 'FAIL' : 'OK  '} ${NAMES[r.v] || r.v}: ${avg(r)} MB/MB (${r.runs.map((x) => `+${x.dAnon} MB, ${x.s} s, ${x.mbs} MB/s, peak PSS ${x.pssPeak}`).join(' | ')})${r.mode ? ' [' + r.mode + ']' : ''}${r.err ? ' ERR ' + r.err : ''}`),
   `RESULT garbage per MB: ${rows.map((r) => r.v + ' ' + avg(r)).join(', ')} (gain wanted: a variant <= base / 2)`,
   ...census(),
 ].join('\n');
