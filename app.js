@@ -77,12 +77,12 @@ const SWAP_SLOW = { zram: 'no slower than RAM (945 vs 667 MB/s touched)', disk: 
 function budget() {
   const s = limits.get();
   const lim = s.minLimit || (s.calib && !s.calib.running && s.calib.mb) || 0;
-  if (!lim) return { pool: 256, text: 'Programs see 8 GB. Real RAM: a safe 256 MB, because this device was not calibrated yet; the rest goes to swap in this browser (Swap below). Calibrate once to use more.' };
+  if (!lim) return { pool: WEBKIT ? DEF_MEM : 256, text: (WEBKIT ? 'Programs see 8 GB. Real RAM: ' + memEff() + ' MB, safe for Safari; the rest goes to swap in this browser (Swap below). Calibrate only if Safari closed this tab: it can pick a lower step for this device.' : 'Programs see 8 GB. Real RAM: a safe 256 MB, because this device was not calibrated yet; the rest goes to swap in this browser (Swap below). Calibrate once to use more.') + lowHint };
   const pool = Math.max(128, Math.min(WEBKIT ? DEF_MEM : 2048, Math.floor(lim * 0.5 / 64) * 64));
+  if (WEBKIT) return { pool: memEff(), text: `Programs see 8 GB. Real RAM: ${memEff()} MB (checked: this device had at least ${lim} MB to spare); the rest goes to swap in this browser (Swap below).` + lowHint };
   return { pool, text: `Programs see 8 GB. Real RAM: ${pool} MB (half of this device's limit, ${lim} MB); the rest goes to swap in this browser (Swap below).` };
 }
-const showMem = () => { $('mem-text').textContent = budget().text; };
-showMem();
+const showMem = () => { $('mem-text').textContent = budget().text; }; // first call after lowHint (item H7), below
 // item B2-cal (owner, iPad): the old probe filled memory until iOS killed the tab (about 1 GB); the reload then left the
 // terminal frozen. In WebKit the probe now stops at CALIB_WK_MB (page well under 1000 MB, no reload: the result is "at least"),
 // waits for the stopped Linux to let go of its memory and files first, and starts Linux again when it ends.
@@ -106,12 +106,95 @@ $('calib').onclick = async () => {
     if (d.done) {
       c.terminate(); $('calib').disabled = false; showMem(); tune();
       if (d.capped) $('mem-text').textContent += ' (Checked up to ' + d.mb + ' MB: enough for this browser.)';
-      if (was) setTimeout(() => { if (!w) start(); }, wk ? 1500 : 0); // the probe's memory goes first
+      if (was) setTimeout(() => { if (!w) start(); }, wk ? 4000 : 0); // the probe's memory goes first (iPhone: 1.5 s was too short)
     }
   };
   c.onerror = () => { c.terminate(); const s = limits.get(); if (s.calib) s.calib.running = false; limits.set(s); $('calib').disabled = false; showMem(); if (was && !w) start(); };
   c.postMessage({ type: 'calibrate', maxMb: wk ? CALIB_WK_MB : 4096 });
 };
+
+// item ST1 (owner 4/12: "a button in Settings that measures it all on my iPhone"): Settings > Memory > Test memory on this device.
+// Safari gives a page no way to read its own memory, so on the device this measures what matters there: does the tab survive each
+// step (every step is saved before it starts: if Safari closes the tab, the next load says where), internet speed through the relay,
+// how much goes to zram and to the swap disk. Then, owner 4/12 ("push the page until it falls"): programs of 1, 2, 3, 4 GB through
+// swap, and a room probe with no cap (128 MB steps, each saved) until Safari refuses or closes the tab: the device's real limit.
+// The commands are typed into the running shell, as a user would. ?selftest=small = short sizes (CI).
+const ST_KEY = 'inkshell-selftest', ST_LAST = 'inkshell-selftest-last';
+const ST_URL = 'http://dl-cdn.alpinelinux.org/alpine/v3.21/releases/x86_64/alpine-standard-3.21.0-x86_64.iso';
+const ST_SMALL = new URLSearchParams(location.search).get('selftest') === 'small';
+let stCap = null, stSeq = 0;
+const stGet = (k) => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } };
+const stSet = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+const stVal = (t, k) => { const m = new RegExp(k + '=(-?\\d+)').exec(t || ''); return m ? +m[1] : null; };
+function stRun(cmd, ms) { // type a command, wait for its end marker in the output, return the output before it
+  const mk = 'STX' + (++stSeq) + 'E';
+  stCap = ''; send(cmd + '; echo ' + mk + '$((1+1))\r');
+  const t0 = Date.now();
+  return new Promise((res) => { const tick = () => {
+    const t = (stCap || '').replace(/\x1b\[[0-9;?]*[A-Za-z]/g, ''), i = t.indexOf(mk + '2');
+    if (i >= 0) { stCap = null; res(t.slice(0, i)); } else if (!w || Date.now() - t0 > ms) { stCap = null; res(null); } else setTimeout(tick, 250);
+  }; tick(); });
+}
+const ST_DW = "d=$(grep -v zram /proc/swaps | grep '^/dev' | head -n 1 | cut -d' ' -f1 | sed 's#/dev/##'); dw() { if [ -n \"$d\" ]; then set -- $(cat /sys/block/$d/stat); echo $7; else echo 0; fi; }; zw() { set -- $(cat /sys/block/zram0/stat 2>/dev/null || echo 0 0 0 0 0 0 0); echo $7; }; a=$(dw); b=$(zw); e=0; ";
+const ST_DE = "; echo RC=$e DISKMB=$(( ($(dw) - a) / 2048 )) ZRAMMB=$(( ($(zw) - b) / 2048 ))";
+// item NET-AFTER: why a download stopped: wget's last message, the relay, and how the relay connection closed (gcprobe.js closes)
+function stNetWhy(t) {
+  const e = /WERR=([^\n]*)/.exec(t || ''), u = window.__uk || {}, cl = ((u.gc && u.gc.stats) || {}).closes || [];
+  return '; wget: ' + ((e && e[1].trim()) || '-') + '; relay ' + (u.relay || '?') + '; closes ' + (cl.length ? cl.slice(-4).map((c) => (c.ws != null ? 'ws ' + c.ws + (c.why ? ' ' + c.why : '') : 'wisp ' + c.wisp + ' s' + c.sid) + ' @' + c.t + 's/' + c.rxKB + 'KB').join(', ') : 'none');
+}
+function stLines(r) {
+  const L = ['InkShell memory test, ' + new Date(r.at).toISOString().slice(0, 16).replace('T', ' ') + ' UTC, ' + (IOS ? 'iOS/iPadOS ' : '') + (WEBKIT ? 'WebKit' : 'other browser') + (r.small ? ', small sizes' : '')];
+  if (r.info) L.push('Linux RAM ' + r.info.ram + ' MB, swap ' + r.info.swap + ' MB (zram + disk), app.js ' + (document.querySelector('script[src^="app.js"]') || {}).getAttribute?.('src'));
+  for (const x of r.steps || []) L.push(x.name + ': ' + (x.s != null ? x.s + ' s' : '') + (x.mbs != null ? ', ' + x.mbs + ' MB/s' : '') + (x.disk != null ? ', swap disk ' + x.disk + ' MB, zram ' + x.zram + ' MB' : '') + (x.room != null ? ' the page took ' + x.room + ' MB more' + (x.capped ? ' (probe cap)' : ', then Safari refused more (the tab stayed open)') : '') + (x.ok ? ', ok' : ', FAILED' + (x.why ? ' (' + x.why + ')' : '')));
+  L.push(r.killed ? 'TAB CLOSED by the browser during: ' + r.killed + ' (the steps above finished): this is the device limit' : r.running ? 'running…' : 'Tab survived every step.');
+  return L;
+}
+function memtShow(r) {
+  const o = $('st-out'); if (!o) return;
+  o.textContent = r ? stLines(r).join('\n') : ''; $('st-copy').hidden = !r || r.running;
+}
+{ // a test that was running when the page went away: the browser closed the tab during that step
+  const r = stGet(ST_KEY);
+  if (r && r.running) { r.running = false; r.killed = r.step || '?'; stSet(ST_LAST, r); stSet(ST_KEY, null); }
+}
+async function selfTest() {
+  if (!UK || !w || bootTail !== null) { alert('Start Linux first and wait for the prompt.'); return; }
+  if (!confirm('Test memory on this device until it gives up: about ' + (ST_SMALL ? 2 : 10) + ' minutes. It types commands into the terminal (let any running program finish first), downloads ' + (ST_SMALL ? 16 : 128) + ' MB from the Alpine mirror through the relay, runs programs of ' + (ST_SMALL ? '64 MB to 384 MB' : '150 MB to 4 GB') + ' in Linux (zram and the swap disk), then asks for more and more memory until Safari says no. Safari will probably CLOSE THIS TAB near the end: that is the measurement. Linux saves your files first only at the normal steps, so Export what you need before. Open the page again and Settings shows the result. Continue?')) return;
+  $('selftest').disabled = true;
+  const r = { at: Date.now(), small: ST_SMALL, running: true, steps: [] };
+  const save = (step) => { r.step = step; stSet(ST_KEY, r); memtShow(r); };
+  try {
+    save('info');
+    const inf = await stRun("echo RAM=$(awk '/MemTotal/{print int($2/1024)}' /proc/meminfo) SWAP=$(awk '/SwapTotal/{print int($2/1024)}' /proc/meminfo)", 30000);
+    r.info = { ram: stVal(inf, 'RAM'), swap: stVal(inf, 'SWAP') };
+    const net = async (name) => {
+      save(name); const mb = ST_SMALL ? 8 : 64, t0 = Date.now();
+      const t = await stRun(ST_DW + 'n=$(timeout 600 wget -O - ' + ST_URL + ' 2>/tmp/st-wg | head -c ' + (mb << 20) + ' | wc -c); echo BYTES=$n; echo WERR=$(grep -v "^Connecting\\|^saving\\|^ *$" /tmp/st-wg | tail -n 1 | tr -c "A-Za-z0-9.:%/_-" " " | cut -c1-90)' + ST_DE, 660000);
+      const s = (Date.now() - t0) / 1000, b = stVal(t, 'BYTES');
+      r.steps.push({ name, s: +s.toFixed(1), mbs: b ? +(b / 1048576 / s).toFixed(2) : null, disk: stVal(t, 'DISKMB'), zram: stVal(t, 'ZRAMMB'), ok: b === mb << 20, why: t == null ? 'no answer' : b !== mb << 20 ? 'got ' + b + ' bytes' + stNetWhy(t) : '' });
+    };
+    const mt = async (sz) => {
+      const name = 'memtest ' + sz; save(name); const t0 = Date.now();
+      const t = await stRun(ST_DW + 'memtest ' + sz + ' > /tmp/st-mt 2>&1 || e=$?; tail -n 1 /tmp/st-mt' + ST_DE, 900000);
+      r.steps.push({ name, s: +((Date.now() - t0) / 1000).toFixed(1), disk: stVal(t, 'DISKMB'), zram: stVal(t, 'ZRAMMB'), ok: stVal(t, 'RC') === 0, why: t == null ? 'no answer' : 'rc ' + stVal(t, 'RC') });
+    };
+    await net('internet ' + (ST_SMALL ? 8 : 64) + ' MB');
+    for (const sz of ST_SMALL ? ['64M', '128M', '256M'] : ['150M', '250M', '450M', '768M']) await mt(sz);
+    await net('internet again ' + (ST_SMALL ? 8 : 64) + ' MB');
+    for (const sz of ST_SMALL ? ['384M'] : ['1G', '2G', '3G', '4G']) await mt(sz); // past the RAM, through swap, until it fails
+    save('rest 20 s'); await new Promise((x) => setTimeout(x, 20000));
+    save('room probe 0 MB');
+    const room = await new Promise((res) => { const c = new Worker('worker.js?v=123'); const end = (v) => { c.terminate(); res(v); }; const to = setTimeout(() => end({ mb: 0, err: 'timeout' }), 300000);
+      c.onmessage = (ev) => { const d = ev.data; if (d.type !== 'calib') return; if (d.done) { clearTimeout(to); end(d); } else save('room probe ' + (d.mb - 1) + ' MB (the page asked Safari for that much more)'); };
+      c.onerror = () => { clearTimeout(to); end({ mb: 0, err: 'error' }); }; c.postMessage({ type: 'calibrate', maxMb: ST_SMALL ? 256 : 4096 }); });
+    r.steps.push({ name: 'room probe', room: Math.max(0, (room.mb || 1) - 1), capped: !!room.capped, ok: !room.err, why: room.err || '' });
+  } catch (e) { r.steps.push({ name: 'error', ok: false, why: String(e && e.message || e).slice(0, 80) }); }
+  r.running = false; delete r.step; stSet(ST_KEY, null); stSet(ST_LAST, r); memtShow(r);
+  $('selftest').disabled = false;
+}
+$('selftest').onclick = () => { selfTest(); };
+$('st-copy').onclick = () => { const t = $('st-out').textContent; (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => { $('st-copy').textContent = 'Copied'; setTimeout(() => { $('st-copy').textContent = 'Copy result'; }, 1500); }, () => { const a = document.createElement('textarea'); a.value = t; document.body.appendChild(a); a.select(); try { document.execCommand('copy'); } catch (e) {} a.remove(); }); };
+memtShow(stGet(ST_LAST));
 
 /* ---- Settings: distro, machine (cores, memory, disk as sliders with their points), network checkboxes ----
    unkernel reads them at boot (start message `uk`); ?mem= / ?net=0 / ?wisp= in the address still win.
@@ -121,7 +204,7 @@ const saveUKP = () => { try { localStorage.setItem('uk-machine', JSON.stringify(
 const ISO = typeof crossOriginIsolated === 'boolean' && crossOriginIsolated; // more than 1 core needs SharedArrayBuffer
 const HW = Math.max(1, Math.min(8, navigator.hardwareConcurrency || 1));
 const CPU_PTS = [1, 2, 4, 6, 8].filter((n) => n <= HW);
-const MEM_PTS = [256, 384, 512, 768, 1024, 1536, 2048, 3072, 4096];
+const MEM_PTS = [256, 320, 384, 512, 768, 1024, 1536, 2048, 3072, 4096];
 const DISK_PTS = [2, 4, 8, 16, 32, 64]; // GiB, sparse: only written blocks take space
 const memMax = () => { const s = limits.get(); const lim = s.minLimit || (s.calib && !s.calib.running && s.calib.mb) || 0; return Math.min(WEBKIT ? 384 : 4096, lim ? Math.max(384, Math.floor(lim * 0.75)) : 1024); };
 // WebKit: until the user moves the memory slider the default (DEF_MEM) applies, also over a value saved by an older version or by tune()
@@ -150,6 +233,20 @@ let bootFallback = '';
   window.__bootFallback = bootFallback;
 }
 const bootMark = (on) => { try { if (on) localStorage.setItem(BOOT_KEY, JSON.stringify({ at: Date.now() })); else localStorage.removeItem(BOOT_KEY); } catch (e) {} };
+// item H7: a session that reached the prompt and then ended without pagehide (Safari closed the tab for memory, or iOS killed it)
+// leaves ALIVE_KEY behind. The next load only SUGGESTS one memory step lower in Settings > Memory; it never changes the setting
+// (owner 4/12: nothing automatic). Calibrate is the only thing that applies a lower step, and only when the user presses it.
+const ALIVE_KEY = 'inkshell-alive';
+const aliveMark = (on) => { try { if (on) localStorage.setItem(ALIVE_KEY, String(memEff())); else localStorage.removeItem(ALIVE_KEY); } catch (e) {} };
+let lowHint = '';
+{
+  let was = null; try { was = localStorage.getItem(ALIVE_KEY); localStorage.removeItem(ALIVE_KEY); } catch (e) {}
+  const lower = MEM_PTS.filter((p) => p < memEff()).pop();
+  if (was && WEBKIT && lower) lowHint = ` The last session ended without closing (Safari may have closed the tab for memory). If it happens again, set Memory one step lower, ${lower} MB, or press Calibrate.`;
+}
+addEventListener('pagehide', () => aliveMark(false));
+showMem();
+let bootTries = 0; // item CAL-RESTART: unkernel start attempts that failed in a row (reset at the prompt)
 let bootTail = null; // the end of the output while a start has not reached the prompt yet
 const gib = (n) => n + ' GB';
 const mib = (n) => (n >= 1024 ? (n / 1024) + ' GB' : n + ' MB');
@@ -236,7 +333,11 @@ function tune() {
   if (!lim) return;
   UKP.tunedFor = lim;
   const half = Math.min(memMax(), lim * 0.5);
-  UKP.mem = MEM_PTS.filter((p) => p <= half).pop() || 384; if (UKP.mem < 384) UKP.mem = 384; if (WEBKIT) UKP.mem = DEF_MEM;
+  UKP.mem = MEM_PTS.filter((p) => p <= half).pop() || 384; if (UKP.mem < 384) UKP.mem = 384;
+  // item H7: in WebKit the probe stops at CALIB_WK_MB, so it only tells "this device had at least that much to spare". Capped =
+  // the default (DEF_MEM, H5); stopped early (Safari refused memory) = one step down (256 MB). Never above the default: the page
+  // peak at 384 MB guest RAM is ~100 MB higher (H5) and Safari closes tabs near 1 GB.
+  if (WEBKIT) { const c = s.calib || {}; UKP.mem = c.capped ? DEF_MEM : 256; UKP.memUser = UKP.mem !== DEF_MEM; if (!UKP.memUser) delete UKP.memUser; }
   UKP.cpus = 1; // the fastest for one task; more cores = Web Workers, for parallel work
   UKP.disk = Math.max(UKP.disk || 0, UKP.diskGrown || 0, 8);
   saveUKP(); showMachine();
@@ -284,6 +385,7 @@ $('settings').onclick = openSettings;
 $('fechar').onclick = () => { if (!w) { $('start').click(); return; } $('panel').hidden = true; fit(); term.focus(); };
 // stops a running Linux; save = true lets it write the files first
 function stop(save) {
+  aliveMark(false);
   if (!w) return Promise.resolve();
   const old = w; w = null;
   return new Promise((res) => {
@@ -350,7 +452,7 @@ function ukEngine() {
     terminate() { dead = true; if (eng) eng.stop(); },
   };
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
-  import('./unkernel.js?v=66').then((mod) => {
+  import('./unkernel.js?v=67').then((mod) => {
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);
     if (dead) eng.stop();
@@ -370,7 +472,8 @@ function start() {
     const m = ev.data;
     if (m.type === 'out') {
       term.write(m.text);
-      if (bootTail !== null) { bootTail = (bootTail + m.text).slice(-200); if (/[$#⇒] ?$/.test(bootTail.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\s+$/, ' '))) { bootTail = null; bootMark(false); } }
+      if (stCap !== null) stCap = (stCap + m.text).slice(-8000); // item ST1: the self-test reads its command's output
+      if (bootTail !== null) { bootTail = (bootTail + m.text).slice(-200); if (/[$#⇒] ?$/.test(bootTail.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\s+$/, ' '))) { bootTail = null; bootMark(false); aliveMark(true); bootTries = 0; } }
     }
     else if (m.type === 'file') dlGot(m);
     else if (m.type === 'ls') { if (nudgeProbe && m.items && $('dl').hidden) nudgeProbed(m); else dlShow(m); }
@@ -389,6 +492,14 @@ function start() {
       if (w) w.terminate();
       w = null; UKP.cpus = 1; saveUKP();
       start();
+    }
+    else if (m.type === 'done' && m.boot && UK && bootTries < 2 && !new URLSearchParams(location.search).has('ukfail')) { // item CAL-RESTART: try again before giving up (iPhone after Calibrate:
+      // the probe's 512 MB was not given back yet when Linux started again, "kernel worker failed to start"; closing the tab fixed it)
+      bootTries++; const wait = bootTries * 5;
+      term.write('\r\n\x1b[33m[unkernel did not start (' + (m.error || '?') + '): the browser may still be giving memory back; trying again in ' + wait + ' s]\x1b[0m\r\n');
+      if (w) w.terminate();
+      w = null;
+      setTimeout(() => { if (!w) start(); }, wait * 1000);
     }
     else if (m.type === 'done' && m.boot && UK) { // unkernel could not start here: say so; InkSoC only by the user's choice
       term.write('\r\n\x1b[33m[unkernel did not start: ' + (m.error || '?') + ']\x1b[0m\r\nSettings, at the bottom: start the reserve engine, InkSoC (x86-64).\r\n');
