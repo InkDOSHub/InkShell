@@ -8,8 +8,7 @@
    a 10 s timer becomes `extend` ms (CI: the boot set-up's apk is the first use and Turnstile + fallback can pass 10 s). A guest that never uses the network never loads Turnstile. ?lazynet=0: the old boot-time check. */
 const shim = (hostRe, wait, extend) => `(()=>{const H=new RegExp(${JSON.stringify(hostRe)}),P=self.WebSocket;if(!P||P.__inkLazy)return;
 const bare=(u)=>{try{const x=new URL(u);return H.test(x.hostname)&&!x.searchParams.has('t')}catch(e){return false}};
-let c=null,n=0,done=false;const T=self.setTimeout;self.setTimeout=function(f,d,...a){if(d===10000&&!done)d=${extend};return T.call(self,f,d,...a)};
-let c=null,n=0;const asks=new Map();const ch=()=>{if(c)return c;try{c=new BroadcastChannel('inksoc-net');c.onmessage=(e)=>{const d=e.data;if(d&&d.answer&&asks.has(d.id)){asks.get(d.id)(d.url);asks.delete(d.id)}}}catch(e){}return c};
+let c=null,n=0,done=false;const T=self.setTimeout;self.setTimeout=function(f,d,...a){if(d===10000&&!done)d=${extend};return T.call(self,f,d,...a)};const asks=new Map();const ch=()=>{if(c)return c;try{c=new BroadcastChannel('inksoc-net');c.onmessage=(e)=>{const d=e.data;if(d&&d.answer&&asks.has(d.id)){asks.get(d.id)(d.url);asks.delete(d.id)}}}catch(e){}return c};
 const ask=(u)=>new Promise((res)=>{const id=Date.now()+'-'+(++n)+'-'+Math.random();asks.set(id,res);const b=ch();if(b)b.postMessage({ask:1,id,url:u});setTimeout(()=>{if(asks.has(id)){asks.delete(id);res(null)}},${wait})});
 function L(u,p){if(!bare(u))return p===undefined?new P(u):new P(u,p);
 const s={url:u,binaryType:'blob',readyState:0,bufferedAmount:0,protocol:'',extensions:'',onopen:null,onerror:null,onclose:null,onmessage:null,_q:[],_w:null,_x:false,
