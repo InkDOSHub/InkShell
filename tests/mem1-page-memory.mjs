@@ -132,7 +132,7 @@ const dog = setTimeout(() => { err += 'watchdog 40 min; '; say('WATCHDOG'); fini
 let boot = 0, f1 = null;
 try {
   const t0 = Date.now();
-  await lim(p.goto(BASE + '?engine=unkernel&mem=384' + (process.env.WISPCOPY ? '&wispcopy=' + process.env.WISPCOPY : '') + (process.env.UKGC ? '&ukgc=' + process.env.UKGC : '')), 60000, 'load');
+  await lim(p.goto(BASE + '?engine=unkernel&mem=' + (process.env.MEM || 384) + (process.env.WISPCOPY ? '&wispcopy=' + process.env.WISPCOPY : '') + (process.env.UKGC ? '&ukgc=' + process.env.UKGC : '')), 60000, 'load');
   await lim(p.evaluate(() => { if (!w) $('start').click(); }), 30000, 'start');
   if (!(await until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 240000))) throw new Error('no prompt');
   boot = Date.now() - t0;
