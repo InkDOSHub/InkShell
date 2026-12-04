@@ -128,7 +128,8 @@ async function stg(name, fn) {
   rows.push(r);
   say(`[${TAG}] ${name}: ${ms} ms; peak PSS ${pk.total} (web ${pk.web}: guest Memory ${pk.big} code ${pk.code} anon ${pk.anon} file ${pk.file}; net ${pk.net} ui ${pk.ui} gpu ${pk.gpu}); end PSS ${last.total}; guest ${JSON.stringify(g)}; ${out.slice(-100)}`);
 }
-const dog = setTimeout(() => { err += 'watchdog 40 min; '; say('WATCHDOG'); finish(); }, 40 * 60000);
+const DOG = process.env.HX ? 52 : 40;
+const dog = setTimeout(() => { err += 'watchdog ' + DOG + ' min; '; say('WATCHDOG'); finish(); }, DOG * 60000);
 let boot = 0, f1 = null;
 try {
   const t0 = Date.now();
@@ -148,6 +149,25 @@ try {
     f1 = { mb: +mb.toFixed(1), s: +(ms / 1000).toFixed(1), mbps: +(mb / (ms / 1000)).toFixed(2), anon: a1.anon - a0.anon, pss: pk.total - a0.total, perMB: +((a1.anon - a0.anon) / Math.max(mb, 1)).toFixed(2) };
     return JSON.stringify(f1);
   });
+  // item HX (owner 4/12): all memory items on at once (H5 320 MB, GC bursts every 2 MB, H6 swap settings, H7 defaults), one tab, no
+  // reload, 3 laps: idle (10 min in lap 1, HX_IDLE s after), daily (lap 1 installs python3 + nodejs; python3 x3, node, 60 MB wget),
+  // long trip (memtest HX_TRIP: the CI storage quota of 1000 MB caps the swap disk near 490 MB, so 768M, not 1-3 GB), daily again.
+  // Per lap: page peak, MB written to the swap disk in daily stages (want ~0), trip rc, end PSS vs lap 1, daily time vs lap 1.
+  if (process.env.HX) {
+    const DW = "d=$(grep -v zram /proc/swaps | grep '^/dev' | head -n 1 | cut -d' ' -f1 | sed 's#/dev/##'); w() { if [ -n \"$d\" ]; then set -- $(cat /sys/block/$d/stat); echo $7; else echo 0; fi; }; a=$(w); e=0; ";
+    const DE = "; echo rc=$e DISKMB=$(( ($(w) - a) / 2048 ))", TRIP = process.env.HX_TRIP || '768M';
+    for (let L = 1; L <= 3; L++) {
+      await stg(`L${L} idle`, async () => { await p.waitForTimeout((L === 1 ? +(process.env.HX_IDLE1 || 600) : +(process.env.HX_IDLE || 120)) * 1000); });
+      const daily = (tag) => stg(`L${L} ${tag}`, () => sh(DW + (L === 1 && tag === 'daily' ? 'apk add --no-mirror python3 > /dev/null 2>&1 || e=1; timeout 540 apk add --native nodejs > /dev/null 2>&1 || e=2; ' : '') +
+        'for i in 1 2 3; do python3 -c "print(sum(range(10**6)))" > /dev/null || e=3; done; node -e "console.log([...Array(1e5).keys()].reduce((a,b)=>a+b))" > /dev/null || e=4; ' +
+        (isoUrl ? `timeout 300 wget -q -O /dev/null ${isoUrl} || e=5` : 'true') + DE, 900000));
+      await daily('daily');
+      await stg(`L${L} trip memtest ${TRIP}`, () => sh(DW + `memtest ${TRIP} > /tmp/hx-mt 2>&1 || e=$?; tail -n 1 /tmp/hx-mt` + DE, 900000));
+      await daily('daily2');
+    }
+    for (const k of ['URBAN', 'CORNERS', 'WGET25']) delete process.env[k];
+    Object.assign(process.env, { ONLYURBAN: '1', NONODE: '1', NOMEM: '1' });
+  }
   // item H3: one corner at a time. D = disk writes without network; P = WASM program runs (page side), after python3 is installed
   if (process.env.CORNERS) await stg('D dd 100 MB to disk, no network', () => sh('dd if=/dev/urandom of=/root/h3.bin bs=1M count=100 2>&1 | tail -n 1; sync; rm -f /root/h3.bin; sync; echo rc=$?', 300000));
   // item H6: a guest command after boot (swappiness, zram size) and URBAN-only runs (no install stages)
@@ -166,6 +186,15 @@ let wc = '?', gc = '?'; try { wc = await lim(p.evaluate(() => JSON.stringify((wi
 clearInterval(timer); clearTimeout(dog);
 await ctx.close().catch(() => {});
 finish();
+function hx() { // item HX: one line per lap + the verdict
+  const lap = (L) => { const rs = rows.filter((r) => r.name.startsWith(`L${L} `)), g = (n) => rs.find((r) => r.name === `L${L} ${n}` || r.name.startsWith(`L${L} ${n} `));
+    if (!rs.length) return null; const d1 = g('daily'), d2 = g('daily2'), tr = g('trip');
+    return { L, peak: Math.max(...rs.map((r) => r.peak.total)), disk: [d1, d2].map((r) => (r ? val(r.out, 'DISKMB') : null)), drc: [d1, d2].map((r) => (r ? val(r.out, 'rc') : null)), trc: tr ? val(tr.out, 'rc') : null, tdisk: tr ? val(tr.out, 'DISKMB') : null, ts: tr ? Math.round(tr.ms / 1000) : null, end: d2 ? d2.end.total : null, d2s: d2 ? Math.round(d2.ms / 1000) : null }; };
+  const ls = [1, 2, 3].map(lap), l1 = ls[0];
+  const ok = (x) => x && x.peak < 1000 && x.disk.every((d) => d !== null && d <= 16) && x.drc.every((r) => r === 0) && x.trc === 0 && (!l1 || x.end <= l1.end + 60) && (!l1 || x.d2s <= Math.max(l1.d2s * 1.3, l1.d2s + 5));
+  return [...ls.map((x, i) => (x ? `[${TAG}] ${ok(x) ? 'OK  ' : 'FAIL'} HX lap ${x.L}: peak ${x.peak} MB (< 1000); daily swap disk ${x.disk.join('/')} MB (<= 16), rc ${x.drc.join('/')}; trip rc ${x.trc} in ${x.ts} s, disk ${x.tdisk} MB; end PSS ${x.end} MB (lap 1 ${l1 && l1.end}); daily2 ${x.d2s} s (lap 1 ${l1 && l1.d2s})` : `[${TAG}] FAIL HX lap ${i + 1}: not run`)),
+    `[${TAG}] HX RESULT ${ls.every(ok) ? 'OK' : 'FAIL'}: ${ls.map((x, i) => 'lap ' + (i + 1) + ' ' + (ok(x) ? 'ok' : 'fail')).join(', ')}`];
+}
 function finish() {
   say('timeline (t s | stage | total | web guestMem code anon file | net ui gpu | top anon maps):');
   for (const s of tl.filter((_, i) => i % 3 === 0 || i === tl.length - 1)) console.log(`  ${s.t}\t${s.stage.slice(0, 22)}\t${s.total}\t${s.web}: ${s.big} ${s.code} ${s.anon} ${s.file}\t${s.net} ${s.ui} ${s.gpu}\t${s.topAnon.join(',')}\t${s.bigList.join(' ')}`);
@@ -181,6 +210,7 @@ function finish() {
     `[${TAG}] wispcopy=${process.env.WISPCOPY || '(default)'} state ${wc}`,
     `[${TAG}] ukgc=${process.env.UKGC || 'off'} (item H1) state ${gc}`,
     ...(f1 ? [`[${TAG}] 25 MB wget: ${f1.mb} MB in ${f1.s} s = ${f1.mbps} MB/s; anon +${f1.anon} MB (${f1.perMB} MB per MB), peak PSS +${f1.pss} MB`] : []),
+    ...(process.env.HX ? hx() : []),
     ...(err ? [`[${TAG}] ERROR: ${err.slice(0, 300)}`] : []),
   ].join('\n');
   fs.writeFileSync((process.env.OUT || 'mem1') + '-summary.txt', sum + '\n');
