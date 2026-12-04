@@ -190,6 +190,8 @@
     <div class="nota" id="mem-text"></div>
     <div class="nota" id="persist-n"></div>
     <div class="linha"><button id="calib" type="button">Calibrate and tune</button></div>
+    <div class="linha"><button id="selftest" type="button">Test memory on this device</button> <button id="st-copy" type="button" hidden>Copy result</button></div>
+    <div class="nota" id="st-out" style="white-space:pre-wrap"></div>
     <label class="chk"><input type="checkbox" id="swap-on"><span><strong>Swap</strong> <span class="nota">memory on the disk when programs need more than the RAM</span></span></label>
     <div class="fila"><span>Swap size</span><select id="swap-gb" aria-label="Swap size"></select></div>
     <div class="nota" id="swap-n"></div>
@@ -323,7 +325,7 @@
 <input type="file" id="mountdir" webkitdirectory multiple hidden>
 <script src="vendor/xterm.js?v=1"></script>
 <script src="vendor/xterm-addon-web-links.js?v=1"></script>
-<script src="app.js?v=179"></script>
+<script src="app.js?v=180"></script>
 <script src="monitor.js?v=7"></script>
 </body>
 </html>
