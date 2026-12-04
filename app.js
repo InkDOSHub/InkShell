@@ -77,12 +77,12 @@ const SWAP_SLOW = { zram: 'no slower than RAM (945 vs 667 MB/s touched)', disk: 
 function budget() {
   const s = limits.get();
   const lim = s.minLimit || (s.calib && !s.calib.running && s.calib.mb) || 0;
-  if (!lim) return { pool: 256, text: 'Programs see 8 GB. Real RAM: a safe 256 MB, because this device was not calibrated yet; the rest goes to swap in this browser (Swap below). Calibrate once to use more.' };
+  if (!lim) return { pool: WEBKIT ? DEF_MEM : 256, text: (WEBKIT ? 'Programs see 8 GB. Real RAM: ' + memEff() + ' MB, safe for Safari; the rest goes to swap in this browser (Swap below). Calibrate only if Safari closed this tab: it can pick a lower step for this device.' : 'Programs see 8 GB. Real RAM: a safe 256 MB, because this device was not calibrated yet; the rest goes to swap in this browser (Swap below). Calibrate once to use more.') + lowHint };
   const pool = Math.max(128, Math.min(WEBKIT ? DEF_MEM : 2048, Math.floor(lim * 0.5 / 64) * 64));
+  if (WEBKIT) return { pool: memEff(), text: `Programs see 8 GB. Real RAM: ${memEff()} MB (checked: this device had at least ${lim} MB to spare); the rest goes to swap in this browser (Swap below).` + lowHint };
   return { pool, text: `Programs see 8 GB. Real RAM: ${pool} MB (half of this device's limit, ${lim} MB); the rest goes to swap in this browser (Swap below).` };
 }
-const showMem = () => { $('mem-text').textContent = budget().text; };
-showMem();
+const showMem = () => { $('mem-text').textContent = budget().text; }; // first call after lowHint (item H7), below
 // item B2-cal (owner, iPad): the old probe filled memory until iOS killed the tab (about 1 GB); the reload then left the
 // terminal frozen. In WebKit the probe now stops at CALIB_WK_MB (page well under 1000 MB, no reload: the result is "at least"),
 // waits for the stopped Linux to let go of its memory and files first, and starts Linux again when it ends.
@@ -121,7 +121,7 @@ const saveUKP = () => { try { localStorage.setItem('uk-machine', JSON.stringify(
 const ISO = typeof crossOriginIsolated === 'boolean' && crossOriginIsolated; // more than 1 core needs SharedArrayBuffer
 const HW = Math.max(1, Math.min(8, navigator.hardwareConcurrency || 1));
 const CPU_PTS = [1, 2, 4, 6, 8].filter((n) => n <= HW);
-const MEM_PTS = [256, 384, 512, 768, 1024, 1536, 2048, 3072, 4096];
+const MEM_PTS = [256, 320, 384, 512, 768, 1024, 1536, 2048, 3072, 4096];
 const DISK_PTS = [2, 4, 8, 16, 32, 64]; // GiB, sparse: only written blocks take space
 const memMax = () => { const s = limits.get(); const lim = s.minLimit || (s.calib && !s.calib.running && s.calib.mb) || 0; return Math.min(WEBKIT ? 384 : 4096, lim ? Math.max(384, Math.floor(lim * 0.75)) : 1024); };
 // WebKit: until the user moves the memory slider the default (DEF_MEM) applies, also over a value saved by an older version or by tune()
@@ -150,6 +150,19 @@ let bootFallback = '';
   window.__bootFallback = bootFallback;
 }
 const bootMark = (on) => { try { if (on) localStorage.setItem(BOOT_KEY, JSON.stringify({ at: Date.now() })); else localStorage.removeItem(BOOT_KEY); } catch (e) {} };
+// item H7: a session that reached the prompt and then ended without pagehide (Safari closed the tab for memory, or iOS killed it)
+// leaves ALIVE_KEY behind. The next load only SUGGESTS one memory step lower in Settings > Memory; it never changes the setting
+// (owner 4/12: nothing automatic). Calibrate is the only thing that applies a lower step, and only when the user presses it.
+const ALIVE_KEY = 'inkshell-alive';
+const aliveMark = (on) => { try { if (on) localStorage.setItem(ALIVE_KEY, String(memEff())); else localStorage.removeItem(ALIVE_KEY); } catch (e) {} };
+let lowHint = '';
+{
+  let was = null; try { was = localStorage.getItem(ALIVE_KEY); localStorage.removeItem(ALIVE_KEY); } catch (e) {}
+  const lower = MEM_PTS.filter((p) => p < memEff()).pop();
+  if (was && WEBKIT && lower) lowHint = ` The last session ended without closing (Safari may have closed the tab for memory). If it happens again, set Memory one step lower, ${lower} MB, or press Calibrate.`;
+}
+addEventListener('pagehide', () => aliveMark(false));
+showMem();
 let bootTail = null; // the end of the output while a start has not reached the prompt yet
 const gib = (n) => n + ' GB';
 const mib = (n) => (n >= 1024 ? (n / 1024) + ' GB' : n + ' MB');
@@ -236,7 +249,11 @@ function tune() {
   if (!lim) return;
   UKP.tunedFor = lim;
   const half = Math.min(memMax(), lim * 0.5);
-  UKP.mem = MEM_PTS.filter((p) => p <= half).pop() || 384; if (UKP.mem < 384) UKP.mem = 384; if (WEBKIT) UKP.mem = DEF_MEM;
+  UKP.mem = MEM_PTS.filter((p) => p <= half).pop() || 384; if (UKP.mem < 384) UKP.mem = 384;
+  // item H7: in WebKit the probe stops at CALIB_WK_MB, so it only tells "this device had at least that much to spare". Capped =
+  // the default (DEF_MEM, H5); stopped early (Safari refused memory) = one step down (256 MB). Never above the default: the page
+  // peak at 384 MB guest RAM is ~100 MB higher (H5) and Safari closes tabs near 1 GB.
+  if (WEBKIT) { const c = s.calib || {}; UKP.mem = c.capped ? DEF_MEM : 256; UKP.memUser = UKP.mem !== DEF_MEM; if (!UKP.memUser) delete UKP.memUser; }
   UKP.cpus = 1; // the fastest for one task; more cores = Web Workers, for parallel work
   UKP.disk = Math.max(UKP.disk || 0, UKP.diskGrown || 0, 8);
   saveUKP(); showMachine();
@@ -284,6 +301,7 @@ $('settings').onclick = openSettings;
 $('fechar').onclick = () => { if (!w) { $('start').click(); return; } $('panel').hidden = true; fit(); term.focus(); };
 // stops a running Linux; save = true lets it write the files first
 function stop(save) {
+  aliveMark(false);
   if (!w) return Promise.resolve();
   const old = w; w = null;
   return new Promise((res) => {
@@ -370,7 +388,7 @@ function start() {
     const m = ev.data;
     if (m.type === 'out') {
       term.write(m.text);
-      if (bootTail !== null) { bootTail = (bootTail + m.text).slice(-200); if (/[$#⇒] ?$/.test(bootTail.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\s+$/, ' '))) { bootTail = null; bootMark(false); } }
+      if (bootTail !== null) { bootTail = (bootTail + m.text).slice(-200); if (/[$#⇒] ?$/.test(bootTail.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\s+$/, ' '))) { bootTail = null; bootMark(false); aliveMark(true); } }
     }
     else if (m.type === 'file') dlGot(m);
     else if (m.type === 'ls') { if (nudgeProbe && m.items && $('dl').hidden) nudgeProbed(m); else dlShow(m); }
