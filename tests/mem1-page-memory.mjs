@@ -132,7 +132,7 @@ const dog = setTimeout(() => { err += 'watchdog 40 min; '; say('WATCHDOG'); fini
 let boot = 0, f1 = null;
 try {
   const t0 = Date.now();
-  await lim(p.goto(BASE + '?engine=unkernel&mem=384' + (process.env.WISPCOPY ? '&wispcopy=' + process.env.WISPCOPY : '') + (process.env.UKGC ? '&ukgc=' + process.env.UKGC : '')), 60000, 'load');
+  await lim(p.goto(BASE + '?engine=unkernel&mem=' + (process.env.MEM || 384) + (process.env.WISPCOPY ? '&wispcopy=' + process.env.WISPCOPY : '') + (process.env.UKGC ? '&ukgc=' + process.env.UKGC : '') + (process.env.UKGCMB ? '&ukgcmb=' + process.env.UKGCMB : '')), 60000, 'load');
   await lim(p.evaluate(() => { if (!w) $('start').click(); }), 30000, 'start');
   if (!(await until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 240000))) throw new Error('no prompt');
   boot = Date.now() - t0;
@@ -148,7 +148,10 @@ try {
     f1 = { mb: +mb.toFixed(1), s: +(ms / 1000).toFixed(1), mbps: +(mb / (ms / 1000)).toFixed(2), anon: a1.anon - a0.anon, pss: pk.total - a0.total, perMB: +((a1.anon - a0.anon) / Math.max(mb, 1)).toFixed(2) };
     return JSON.stringify(f1);
   });
+  // item H3: one corner at a time. D = disk writes without network; P = WASM program runs (page side), after python3 is installed
+  if (process.env.CORNERS) await stg('D dd 100 MB to disk, no network', () => sh('dd if=/dev/urandom of=/root/h3.bin bs=1M count=100 2>&1 | tail -n 1; sync; rm -f /root/h3.bin; sync; echo rc=$?', 300000));
   await stg('2 apk add python3 (WASM, 31 MB via Wisp)', () => sh('apk add --no-mirror python3 2>&1 | tail -n 1; echo rc=$?', 600000));
+  if (process.env.CORNERS) await stg('P python3 x5, no install', () => sh('for i in 1 2 3 4 5; do python3 -c "print(sum(range(10**6)))"; done 2>&1 | tail -n 1; echo rc=$?', 300000));
   if (isoUrl) await stg('3 wget ~60 MB public file -> /dev/null', () => sh(`timeout 540 wget -q -O /dev/null ${isoUrl}; echo rc=$?`, 600000));
   if (!process.env.NONODE) await stg('4 apk add --native nodejs', () => sh('timeout 540 apk add --native nodejs 2>&1 | tail -n 1; echo rc=$?', 600000));
   await stg('5 rest 20 s', async () => { await p.waitForTimeout(20000); });
