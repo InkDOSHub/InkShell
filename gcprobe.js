@@ -10,7 +10,7 @@
    H3 (test): mode both = worker as above + the same busy timer on the page (its own JS heap: WASM programs, file channel, terminal).
    H3 round 2: ?ukgcmb=N = burst every N MB received (default 4, was 16; nodejs install = 25 MB in 6 s outran it).
    Counters go to the page over BroadcastChannel (window.__uk.gc). */
-const EVERY = 4 << 20; // H3 round 2: 4 MB (nodejs install 25 MB in 6 s): peak 1059 vs 1168 MB at 16 MB, ~4 ms per burst
+const EVERY = 2 << 20; // GC-RATE (#319, 320 MB, 4 runs each): whole-sequence peak 1 MB 1076, 2 MB 1085, 4 MB 1159 avg; 2 MB = same gain as 1 MB with half the bursts. H3 round 2: 4 MB (nodejs install 25 MB in 6 s): peak 1059 vs 1168 MB at 16 MB, ~4 ms per burst
 const BURST = `(()=>{let a=[];for(let i=0;i<48;i++){let b=new Uint8Array(1<<20);b[0]=i;a.push(b)}let o=[];for(let i=0;i<200000;i++)o.push({i});return a.length+o.length})()`;
 const prefix = (mode, every) => `const __inkGC=(()=>{const c=(()=>{try{return new BroadcastChannel('inksoc-gc')}catch(e){return null}})();
 const s={mode:${JSON.stringify(mode)},rx:0,next:${every},bursts:0,ms:0,sockets:0};
