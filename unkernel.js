@@ -569,6 +569,14 @@ export function boot({ emit }) {
     swapMB = swapGiB * 1024;
     let swapFreed = 0;
     if (wantDisk) { const left = await swapClean(0).catch(() => []); info.swapCleanLeft = left.length; swapFreed = left.freed || 0; try { const h = JSON.parse(localStorage.getItem('inksoc-swap-last') || 'null'); localStorage.removeItem('inksoc-swap-last'); if (h && Date.now() - h.at < 3600000) swapFreed = Math.max(swapFreed, (h.mb || 0) * MiB); } catch (e) {} } // item S4: before the plan counts the usage (old swap files are garbage)
+    // item SWAP-SHRINK: with the swap disk off (Settings swap off, ?swapdisk=0, a non-WebKit browser) the old swap files of an
+    // earlier session were never removed (iPad XeOS: 14.49 GB kept after memtest 11G with swap then turned off). Remove them
+    // here too; a file still open by another tab stays (removeEntry fails) and is tried again next boot.
+    if (!wantDisk && q.get('data') !== '0' && navigator.storage && navigator.storage.getDirectory) {
+      const gone = await swapClean(0).catch(() => null);
+      if (gone && gone.freed >= 64 * MiB) dim('[old swap files removed: ' + Math.round(gone.freed / MiB) + ' MB given back to this device]');
+      info.swapCleanOff = gone ? Math.round((gone.freed || 0) / MiB) : -1;
+    }
     const plan = wantDisk ? await swapPlan(swapMB, swapFreed) : null;
     if (plan) {
       swapMB = plan.mb; swapWhy = plan.why;

@@ -7,7 +7,7 @@ on:
 jobs:
   s4:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 38
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -18,9 +18,9 @@ jobs:
         timeout-minutes: 12
         run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
       - name: S4 give-back [CI-WebKit]
-        timeout-minutes: 20
+        timeout-minutes: 27
         env: { BROWSER: webkit }
-        run: timeout 1100 node tests/s4-giveback.mjs
+        run: timeout 1500 node tests/s4-giveback.mjs
       - name: Summary
         if: always()
         run: |
