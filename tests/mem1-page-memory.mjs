@@ -128,6 +128,7 @@ async function stg(name, fn) {
   rows.push(r);
   say(`[${TAG}] ${name}: ${ms} ms; peak PSS ${pk.total} (web ${pk.web}: guest Memory ${pk.big} code ${pk.code} anon ${pk.anon} file ${pk.file}; net ${pk.net} ui ${pk.ui} gpu ${pk.gpu}); end PSS ${last.total}; guest ${JSON.stringify(g)}; ${out.slice(-100)}`);
 }
+let wc = "?", gc = "?";
 const DOG = process.env.HX ? 52 : 40;
 const dog = setTimeout(() => { err += 'watchdog ' + DOG + ' min; '; say('WATCHDOG'); finish(); }, DOG * 60000);
 let boot = 0, f1 = null;
@@ -150,14 +151,14 @@ try {
     return JSON.stringify(f1);
   });
   // item HX (owner 4/12): all memory items on at once (H5 320 MB, GC bursts every 2 MB, H6 swap settings, H7 defaults), one tab, no
-  // reload, 3 laps: idle (10 min in lap 1, HX_IDLE s after), daily (lap 1 installs python3 + nodejs; python3 x3, node, 60 MB wget),
-  // long trip (memtest HX_TRIP: the CI storage quota of 1000 MB caps the swap disk near 490 MB, so 768M, not 1-3 GB), daily again.
+  // reload, 3 laps: idle (5 min in lap 1, HX_IDLE s after), daily (lap 1 installs python3 + nodejs; python3 x3, node, 60 MB wget),
+  // long trip (memtest HX_TRIP: the CI storage quota of 1000 MB caps the swap disk near 490 MB, 768M hung the CI guest for 15 min in round 1, so 512M (s3 runs it in ~5 s)), daily again.
   // Per lap: page peak, MB written to the swap disk in daily stages (want ~0), trip rc, end PSS vs lap 1, daily time vs lap 1.
   if (process.env.HX) {
     const DW = "d=$(grep -v zram /proc/swaps | grep '^/dev' | head -n 1 | cut -d' ' -f1 | sed 's#/dev/##'); w() { if [ -n \"$d\" ]; then set -- $(cat /sys/block/$d/stat); echo $7; else echo 0; fi; }; a=$(w); e=0; ";
-    const DE = "; echo rc=$e DISKMB=$(( ($(w) - a) / 2048 ))", TRIP = process.env.HX_TRIP || '768M';
+    const DE = "; echo rc=$e DISKMB=$(( ($(w) - a) / 2048 ))", TRIP = process.env.HX_TRIP || '512M';
     for (let L = 1; L <= 3; L++) {
-      await stg(`L${L} idle`, async () => { await p.waitForTimeout((L === 1 ? +(process.env.HX_IDLE1 || 600) : +(process.env.HX_IDLE || 120)) * 1000); });
+      await stg(`L${L} idle`, async () => { await p.waitForTimeout((L === 1 ? +(process.env.HX_IDLE1 || 300) : +(process.env.HX_IDLE || 60)) * 1000); });
       const daily = (tag) => stg(`L${L} ${tag}`, () => sh(DW + (L === 1 && tag === 'daily' ? 'apk add --no-mirror python3 > /dev/null 2>&1 || e=1; timeout 540 apk add --native nodejs > /dev/null 2>&1 || e=2; ' : '') +
         'for i in 1 2 3; do python3 -c "print(sum(range(10**6)))" > /dev/null || e=3; done; node -e "console.log([...Array(1e5).keys()].reduce((a,b)=>a+b))" > /dev/null || e=4; ' +
         (isoUrl ? `timeout 300 wget -q -O /dev/null ${isoUrl} || e=5` : 'true') + DE, 900000));
@@ -182,7 +183,7 @@ try {
   if (!process.env.NOMEM) await stg('6 memtest 512M (zram + swap disk)', () => sh('memtest 512M 2>&1 | tail -n 2', 900000));
   if (!process.env.NOMEM) await stg('7 rest 15 s', async () => { await p.waitForTimeout(15000); });
 } catch (e) { err += String(e && e.message || e); say('ERROR ' + (e && e.stack || e)); }
-let wc = '?', gc = '?'; try { wc = await lim(p.evaluate(() => JSON.stringify((window.__uk || {}).wispcopy || {})), 5000, 'wispcopy'); gc = await lim(p.evaluate(() => JSON.stringify((window.__uk || {}).gc || {})), 5000, 'gc'); } catch (e) {}
+try { wc = await lim(p.evaluate(() => JSON.stringify((window.__uk || {}).wispcopy || {})), 5000, 'wispcopy'); gc = await lim(p.evaluate(() => JSON.stringify((window.__uk || {}).gc || {})), 5000, 'gc'); } catch (e) {}
 clearInterval(timer); clearTimeout(dog);
 await ctx.close().catch(() => {});
 finish();
