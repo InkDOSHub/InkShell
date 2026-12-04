@@ -64,8 +64,10 @@ const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform ==
 const WEBKIT = IOS || (/AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|Edg|Firefox|OPR/.test(navigator.userAgent));
 const swapOn = () => UKP.swap !== false;
 const zramOn = () => WEBKIT;
-// item F4: default guest RAM in WebKit (the cap stays 384 MB; `?wkmem=N` flips the default for tests, `?mem=` still wins). Flips to the F4 winner only with a measured gain.
-const WK_MEM = 256;
+// item F4: default guest RAM in WebKit (the cap stays 384 MB; `?wkmem=N` flips the default for tests, `?mem=` still wins).
+// item H5: 320 MB (was 256): a 250 MB program runs with 0 MB on the swap disk (256: ~135 MB) and the worst page peak stays
+// ~1100 MB vs ~1300 at 256 [CI-WebKit]; 384 waited on NET-GC cutting the network garbage, which it did not.
+const WK_MEM = 320;
 const DEF_MEM = WEBKIT ? Math.max(128, Math.min(384, +new URLSearchParams(location.search).get('wkmem') || WK_MEM)) : 384;
 const SWAP_PTS = [2, 4, 8, 16, 32]; // GB; only what is written takes space
 const swapGiB = () => UKP.swapGiB || 8;
@@ -125,7 +127,7 @@ const memMax = () => { const s = limits.get(); const lim = s.minLimit || (s.cali
 // WebKit: until the user moves the memory slider the default (DEF_MEM) applies, also over a value saved by an older version or by tune()
 const memEff = () => (WEBKIT && !UKP.memUser ? DEF_MEM : (UKP.mem || DEF_MEM));
 // item B2-cal: saved values are checked at load (a bad one is dropped: the default applies), and a start that did not reach the
-// prompt (the tab was killed or the engine hung) makes this start use the safe defaults: memory DEF_MEM (WebKit 256 MB), 1 core.
+// prompt (the tab was killed or the engine hung) makes this start use the safe defaults: memory DEF_MEM (WebKit 320 MB, item H5), 1 core.
 const BOOT_KEY = 'inkshell-boot';
 let bootFallback = '';
 {
@@ -348,7 +350,7 @@ function ukEngine() {
     terminate() { dead = true; if (eng) eng.stop(); },
   };
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
-  import('./unkernel.js?v=62').then((mod) => {
+  import('./unkernel.js?v=65').then((mod) => {
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);
     if (dead) eng.stop();
