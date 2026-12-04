@@ -137,6 +137,11 @@ function stRun(cmd, ms) { // type a command, wait for its end marker in the outp
 }
 const ST_DW = "d=$(grep -v zram /proc/swaps | grep '^/dev' | head -n 1 | cut -d' ' -f1 | sed 's#/dev/##'); dw() { if [ -n \"$d\" ]; then set -- $(cat /sys/block/$d/stat); echo $7; else echo 0; fi; }; zw() { set -- $(cat /sys/block/zram0/stat 2>/dev/null || echo 0 0 0 0 0 0 0); echo $7; }; a=$(dw); b=$(zw); e=0; ";
 const ST_DE = "; echo RC=$e DISKMB=$(( ($(dw) - a) / 2048 )) ZRAMMB=$(( ($(zw) - b) / 2048 ))";
+// item NET-AFTER: why a download stopped: wget's last message, the relay, and how the relay connection closed (gcprobe.js closes)
+function stNetWhy(t) {
+  const e = /WERR=([^\n]*)/.exec(t || ''), u = window.__uk || {}, cl = ((u.gc && u.gc.stats) || {}).closes || [];
+  return '; wget: ' + ((e && e[1].trim()) || '-') + '; relay ' + (u.relay || '?') + '; closes ' + (cl.length ? cl.slice(-4).map((c) => (c.ws != null ? 'ws ' + c.ws + (c.why ? ' ' + c.why : '') : 'wisp ' + c.wisp + ' s' + c.sid) + ' @' + c.t + 's/' + c.rxKB + 'KB').join(', ') : 'none');
+}
 function stLines(r) {
   const L = ['InkShell memory test, ' + new Date(r.at).toISOString().slice(0, 16).replace('T', ' ') + ' UTC, ' + (IOS ? 'iOS/iPadOS ' : '') + (WEBKIT ? 'WebKit' : 'other browser') + (r.small ? ', small sizes' : '')];
   if (r.info) L.push('Linux RAM ' + r.info.ram + ' MB, swap ' + r.info.swap + ' MB (zram + disk), app.js ' + (document.querySelector('script[src^="app.js"]') || {}).getAttribute?.('src'));
@@ -164,9 +169,9 @@ async function selfTest() {
     r.info = { ram: stVal(inf, 'RAM'), swap: stVal(inf, 'SWAP') };
     const net = async (name) => {
       save(name); const mb = ST_SMALL ? 8 : 64, t0 = Date.now();
-      const t = await stRun(ST_DW + 'n=$(timeout 600 wget -q -O - ' + ST_URL + ' | head -c ' + (mb << 20) + ' | wc -c); echo BYTES=$n' + ST_DE, 660000);
+      const t = await stRun(ST_DW + 'n=$(timeout 600 wget -O - ' + ST_URL + ' 2>/tmp/st-wg | head -c ' + (mb << 20) + ' | wc -c); echo BYTES=$n; echo WERR=$(grep -v "^Connecting\\|^saving\\|^ *$" /tmp/st-wg | tail -n 1 | tr -c "A-Za-z0-9.:%/_-" " " | cut -c1-90)' + ST_DE, 660000);
       const s = (Date.now() - t0) / 1000, b = stVal(t, 'BYTES');
-      r.steps.push({ name, s: +s.toFixed(1), mbs: b ? +(b / 1048576 / s).toFixed(2) : null, disk: stVal(t, 'DISKMB'), zram: stVal(t, 'ZRAMMB'), ok: b === mb << 20, why: t == null ? 'no answer' : b !== mb << 20 ? 'got ' + b + ' bytes' : '' });
+      r.steps.push({ name, s: +s.toFixed(1), mbs: b ? +(b / 1048576 / s).toFixed(2) : null, disk: stVal(t, 'DISKMB'), zram: stVal(t, 'ZRAMMB'), ok: b === mb << 20, why: t == null ? 'no answer' : b !== mb << 20 ? 'got ' + b + ' bytes' + stNetWhy(t) : '' });
     };
     const mt = async (sz) => {
       const name = 'memtest ' + sz; save(name); const t0 = Date.now();
@@ -447,7 +452,7 @@ function ukEngine() {
     terminate() { dead = true; if (eng) eng.stop(); },
   };
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
-  import('./unkernel.js?v=66').then((mod) => {
+  import('./unkernel.js?v=67').then((mod) => {
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);
     if (dead) eng.stop();
