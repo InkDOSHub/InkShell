@@ -11,7 +11,11 @@
 // get __alcCensus (below) injected: every typed array / ArrayBuffer / DataView / slice / subarray / Promise / postMessage is
 // counted by kind, 1 in 16 call sites sampled with its stack; sites are mapped back to the SDK source text. Tells which code
 // allocates per MB received (q/f above did not cut the garbage: the TCP queue and the IP frames are not the source).
-// usage: BROWSER=webkit node tests/netgc.mjs   (VARIANTS=a,base for NET-GC2)
+// item WK-GC (measure, owner 4/12: "find what makes WebKit make the garbage"): one trigger at a time, kernel in the Worker,
+// web process anon growth per run (64 MB moved each): base = guest wget over Wisp (all of it); w = a bare WebSocket opened inside
+// the kernel Worker receiving 64 MB in 16 KB messages, dropped (browser + socket only, no kernel); k = 64 MB through a pipe inside
+// the guest (dd | cat: kernel CPU only, no JS I/O, no idle); i = 2000 short sleeps in the guest (idle/wake: JSPI suspend + timers).
+// usage: BROWSER=webkit node tests/netgc.mjs   (VARIANTS=a,base for NET-GC2; VARIANTS=base,w,k,i for WK-GC)
 import { chromium, webkit } from 'playwright';
 import http from 'node:http';
 import fs from 'node:fs';
@@ -81,16 +85,21 @@ function __alcCensus(TAG, URLR) {
 }
 const ALC = {}, BLOB = {}; // latest census report per realm; decoded Worker source per realm (to map stack columns)
 const CENSUS_URL = 'http://localhost:8150/__alc';
+// WK-GC w: inside the kernel Worker, wait for the test's go (/__cmd), then a bare WebSocket takes SIZE_MB and drops it
+const WSRX = `(function(){var T=${SIZE_MB << 20};var tk=setInterval(function(){fetch('http://localhost:8150/__cmd').then(function(r){return r.text();}).then(function(t){if(t!=='ws')return;clearInterval(tk);var got=0;var ws=new WebSocket('ws://localhost:8152/');ws.binaryType='arraybuffer';ws.onmessage=function(m){got+=m.data.byteLength;if(got>=T){ws.close();fetch('http://localhost:8150/__wsdone?b='+got);}};}).catch(function(){});},400);})();`;
+let CMD = '', WSDONE = 0;
 const inj = (tag) => '(' + __alcCensus.toString() + ')(' + JSON.stringify(tag) + ',' + JSON.stringify(CENSUS_URL) + ');';
-function injectWorker(s, call, tag) { // put the census first in the inline Worker source (a "..." literal); keep the decoded text
+function injectWorker(s, call, tag, code = inj(tag)) { // put the census first in the inline Worker source (a "..." literal); keep the decoded text
   const head = call + '("/*unkernel-worker:', i = s.indexOf(head); if (i < 0 || s.indexOf(head, i + 1) >= 0) throw new Error('worker literal not found once: ' + call);
   const q = i + call.length + 1; let j = q + 1; while (s[j] !== '"') j += s[j] === '\\' ? 2 : 1;
-  const m = s.indexOf('*/', q) + 2, out = s.slice(0, m) + JSON.stringify(inj(tag)).slice(1, -1) + s.slice(m);
+  const m = s.indexOf('*/', q) + 2, out = s.slice(0, m) + JSON.stringify(code).slice(1, -1) + s.slice(m);
   BLOB[tag] = new Function('return ' + out.slice(q, j + 1 + (out.length - s.length)))();
   return out;
 }
 const srv = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x'), p = path.join(root, decodeURIComponent(u.pathname));
+  if (u.pathname === '/__cmd') { res.writeHead(200, { 'content-type': 'text/plain', 'access-control-allow-origin': '*' }); res.end(CMD); CMD = ''; return; }
+  if (u.pathname === '/__wsdone') { WSDONE = +u.searchParams.get('b') || 1; res.writeHead(204); res.end(); return; }
   if (u.pathname === '/__alc') { let b = ''; req.on('data', (d) => { b += d; }); req.on('end', () => { try { ALC[u.searchParams.get('t')] = JSON.parse(b); } catch (e) {} res.writeHead(204); res.end(); }); return; }
   if (!p.startsWith(root) || !fs.existsSync(p) || !fs.statSync(p).isFile()) { res.writeHead(404); res.end(); return; }
   const h = { 'content-type': TYPES[path.extname(p)] || 'application/octet-stream', 'cache-control': 'no-store' };
@@ -103,7 +112,8 @@ const srv = http.createServer((req, res) => {
   if (u.pathname === '/vendor/unkernel/web.mjs' && VARIANT !== 'base') {
     let s = fs.readFileSync(p, 'utf8');
     for (const [a, b] of [...(/q/.test(VARIANT) ? Q : []), ...(/f/.test(VARIANT) ? F : [])]) { if (s.split(a).length !== 2) throw new Error('patch text not found once: ' + a.slice(0, 40)); s = s.replace(a, () => b); }
-    if (/a/.test(VARIANT)) { s = injectWorker(s, 'inlineWorkerUrl', 'kernel'); s = injectWorker(s, 'inlineCpuUrl', 'cpu'); }
+    if (VARIANT === 'w') s = injectWorker(s, 'inlineWorkerUrl', 'kernel', WSRX);
+    if (VARIANT === 'a') { s = injectWorker(s, 'inlineWorkerUrl', 'kernel'); s = injectWorker(s, 'inlineCpuUrl', 'cpu'); }
     res.writeHead(200, { ...h, 'content-length': Buffer.byteLength(s) }); res.end(s); return;
   }
   const size = fs.statSync(p).size, m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || ''); // the SDK reads the Alpine image by Range
@@ -114,6 +124,8 @@ const srv = http.createServer((req, res) => {
   } else { res.writeHead(200, { ...h, 'accept-ranges': 'bytes', 'content-length': size }); fs.createReadStream(p).pipe(res); }
 }).listen(PORT);
 // local Wisp v1 relay: any CONNECT gets, after its first DATA (the request), an HTTP 200 of SIZE_MB in 16 KB DATA packets
+const wsx = new WebSocketServer({ port: RELAY + 1 }); // WK-GC w: plain binary stream, 16 KB messages, as fast as the socket drains
+wsx.on('connection', (ws) => { let left = SIZE_MB << 20; const pump = () => { while (left > 0 && ws.bufferedAmount < (4 << 20)) { const n = Math.min(left, 16384); ws.send(Buffer.alloc(n, 0x62)); left -= n; } if (left > 0) setTimeout(pump, 2); }; pump(); });
 const wss = new WebSocketServer({ port: RELAY });
 const wp = (t, id, body) => { const b = Buffer.alloc(5 + body.length); b[0] = t; b.writeUInt32LE(id, 1); Buffer.from(body).copy(b, 5); return b; };
 const chunk = Buffer.alloc(16384, 0x61);
@@ -173,7 +185,7 @@ for (const v of (process.env.VARIANTS || 'base,q,f,qf').split(',')) {
   let ctx = null;
   try {
     ctx = await (WK ? webkit : chromium).launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 'netgc-')), { viewport: { width: 1200, height: 800 } });
-    if (/a/.test(v)) await ctx.addInitScript(inj('page'));
+    if (v === 'a') await ctx.addInitScript(inj('page'));
     const p = ctx.pages()[0] || await ctx.newPage();
     p.on('pageerror', (e) => say('[page error] ' + e.message));
     const text = () => p.evaluate(() => { const b = term.buffer.active; let s = ''; for (let i = 0; i < b.length; i++) s += b.getLine(i).translateToString(true) + '\n'; return s; }).then(strip);
@@ -191,12 +203,17 @@ for (const v of (process.env.VARIANTS || 'base,q,f,qf').split(',')) {
       const c0 = JSON.parse(JSON.stringify(ALC));
       const a = web(); let peak = a; const t0 = Date.now();
       const iv = setInterval(() => { const s = web(); if (s && peak && s.anon > peak.anon) peak = s; }, 250);
-      await p.evaluate((t) => send(t), `echo ${id}-a; wget -q -O /dev/null http://netgc.test/big; echo ${id}-rc=$?\r`);
-      const s = await until(new RegExp(id + '-rc=\\d+\\s*\\n'), 300000);
+      let s = null;
+      if (v === 'w') { WSDONE = 0; CMD = 'ws'; const t1 = Date.now(); while (!WSDONE && Date.now() - t1 < 120000) await p.waitForTimeout(100); s = `${id}-rc=${WSDONE ? 0 : 1}\n`; }
+      else {
+        const cmd = { k: 'dd if=/dev/zero bs=64k count=' + (SIZE_MB * 16) + ' 2>/dev/null | cat > /dev/null', i: 'n=0; while [ $n -lt 2000 ]; do usleep 1000; n=$((n+1)); done' }[v] || 'wget -q -O /dev/null http://netgc.test/big';
+        await p.evaluate((t) => send(t), `echo ${id}-a; ${cmd}; echo ${id}-rc=$?\r`);
+        s = await until(new RegExp(id + '-rc=\\d+\\s*\\n'), 300000);
+      }
       clearInterval(iv);
       const ms = Date.now() - t0, rc = s ? +(new RegExp(id + '-rc=(\\d+)').exec(s) || [0, -1])[1] : -1;
       const x = { rc, s: +(ms / 1000).toFixed(1), mbs: +(SIZE_MB / (ms / 1000)).toFixed(1), anon0: a && a.anon, anonPeak: peak && peak.anon, dAnon: a && peak ? peak.anon - a.anon : null, perMB: a && peak ? +((peak.anon - a.anon) / SIZE_MB).toFixed(2) : null, pssPeak: peak && peak.pss };
-      if (/a/.test(v)) { await p.waitForTimeout(4500); x.census = diff(c0, ALC); }
+      if (v === 'a') { await p.waitForTimeout(4500); x.census = diff(c0, ALC); }
       row.runs.push(x); say(`[${TAG}] ${v} run ${r + 1}: ${JSON.stringify(x)}`);
     }
   } catch (e) { row.err = String(e && e.message || e) + (lastScreen ? ' | screen: ' + lastScreen.slice(-160) : ''); say('ERROR ' + v + ' ' + row.err); }
@@ -224,11 +241,11 @@ function where(tag, site) { // 'kind | frame < frame < frame' -> function name +
   const code = ln ? ln.slice(Math.max(0, g.col - 25), g.col + 45).replace(/\s+/g, ' ') : '';
   return `${kind} @ ${f.map((x) => x.fn).join('<')}${g.url ? ' ' + (g.url.startsWith('blob:') ? tag : path.basename(new URL(g.url).pathname)) + ':' + g.line + ':' + g.col : ''}${code ? ' `' + code + '`' : ''}`;
 }
-const NAMES = { base: 'base (SDK as is)', q: 'q  ring-buffer TCP queue', f: 'f  frame pool', qf: 'qf both', a: 'a  census (instrumented, anon not comparable)' };
+const NAMES = { base: 'base (SDK as is)', q: 'q  ring-buffer TCP queue', f: 'f  frame pool', qf: 'qf both', a: 'a  census (instrumented, anon not comparable)', w: 'w  bare WebSocket in the kernel Worker', k: 'k  guest pipe dd|cat (kernel CPU only)', i: 'i  2000 guest sleeps (idle/wake, per 64 MB = per run)' };
 const avg = (r) => { const xs = r.runs.filter((x) => x.rc === 0 && x.perMB != null).map((x) => x.perMB); return xs.length ? +(xs.reduce((a, b) => a + b, 0) / xs.length).toFixed(2) : null; };
 const base = rows.find((r) => r.v === 'base');
 function census() { // per realm: allocated MB per MB received (buffers only), objects per MB (views, promises), top sites by bytes
-  const ra = rows.find((r) => /a/.test(r.v)); if (!ra) return [];
+  const ra = rows.find((r) => r.v === 'a'); if (!ra) return [];
   const runs = ra.runs.filter((x) => x.census); if (!runs.length) return ['FAIL census: no report from the page or the Workers'];
   const mb = SIZE_MB * runs.length, tot = {}, sites = {}, full = [];
   for (const x of runs) for (const [t, d] of Object.entries(x.census)) {
@@ -257,5 +274,5 @@ const sum = ['=== SUMMARY ===', `[${TAG}] NET-GC: guest wget ${SIZE_MB} MB via a
 ].join('\n');
 say(sum);
 fs.writeFileSync('netgc-summary.txt', sum + '\n');
-wss.close(); srv.close();
+wss.close(); wsx.close(); srv.close();
 process.exit(0);
