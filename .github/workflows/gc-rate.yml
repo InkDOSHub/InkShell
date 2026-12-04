@@ -1,0 +1,47 @@
+name: GC-RATE garbage collection burst size
+# Item GC-RATE (measure, owner 4/12: "the most effective next step"). NET-GC2 (#318): the page growth per MB received is not the JS
+# buffers we can pool, so the lever left is how often the GC runs. H3 (#310): a burst every 4 MB received (default) gave 1041 MB
+# whole-sequence peak vs 1154 at 16 MB. Here 1 / 2 / 4 MB at guest RAM 320 MB (H5), H3 sequence (boot, dd, 25 MB wget, python3,
+# 60 MB wget, nodejs), WebKit, two jobs per size x 2 runs = 4 runs per size. Peak PSS and stage times (cost of more GC).
+on:
+  pull_request:
+    paths: ['.github/workflows/gc-rate.yml']
+  workflow_dispatch:
+jobs:
+  gcrate:
+    strategy:
+      fail-fast: false
+      matrix:
+        cfg: [mb1, mb2, mb4, mb1b, mb2b, mb4b]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: syntax
+        run: node --check tests/mem1-page-memory.mjs && node --check unkernel.js && node --check gcprobe.js
+      - name: Playwright 1.65.1 (WebKit)
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
+      - name: MEM1 burst ${{ matrix.cfg }} [CI-WebKit]
+        timeout-minutes: 44
+        env: { BROWSER: webkit, NOMEM: '1', WGET25: '1', CORNERS: '1' }
+        run: |
+          mb=$(echo ${{ matrix.cfg }} | tr -dc 0-9)
+          for r in a b; do MEM=320 UKGCMB=$mb OUT=gr-$r timeout 1260 node tests/mem1-page-memory.mjs > gr-$r.log 2>&1 || true; done
+      - name: Summary
+        if: always()
+        run: |
+          { echo '=== SUMMARY ==='
+            for r in a b; do
+              f=gr-$r-summary.txt; [ -s $f ] || { echo "FAIL ${{ matrix.cfg }}-$r no summary"; continue; }
+              st() { grep -h "\] $1" $f | grep -oE "[0-9.]+ s|peak [0-9]*" | head -n 2 | tr '\n' ' '; }
+              echo "${{ matrix.cfg }}-$r $(grep -h 'PEAK PSS' $f | sed 's/.*PEAK PSS/PEAK/; s/ at .* in "/ in "/; s/: web.*//' | cut -c1-60) | wget60 $(st "3 wget") | node $(st "4 apk")"
+            done; } | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gr-${{ matrix.cfg }}
+          path: gr-*
+          if-no-files-found: ignore
