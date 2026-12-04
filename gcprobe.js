@@ -7,6 +7,7 @@
    extra memory by the JS heap, the trigger of a full collection) + 200k small objects, all dropped at once.
    H2 round 2: the peak moved to apk installs (disk writes, not only network), so a second trigger: a 1 s timer in the Worker that
    fires late (>= 60 ms: the kernel kept the Worker busy) 4 times runs the same burst (worker mode); an idle guest costs nothing.
+   H3 (test): mode both = worker as above + the same busy timer on the page (its own JS heap: WASM programs, file channel, terminal).
    Counters go to the page over BroadcastChannel (window.__uk.gc). */
 const EVERY = 16 << 20;
 const BURST = `(()=>{let a=[];for(let i=0;i<48;i++){let b=new Uint8Array(1<<20);b[0]=i;a.push(b)}let o=[];for(let i=0;i<200000;i++)o.push({i});return a.length+o.length})()`;
@@ -14,10 +15,10 @@ const prefix = (mode) => `const __inkGC=(()=>{const c=(()=>{try{return new Broad
 const s={mode:${JSON.stringify(mode)},rx:0,next:${EVERY},bursts:0,ms:0,sockets:0};
 const W=self.WebSocket;if(W){self.WebSocket=class extends W{constructor(...a){super(...a);s.sockets++;this.addEventListener('message',(e)=>{
 const d=e.data;s.rx+=d&&(d.byteLength||d.size||d.length)||0;if(s.rx<s.next)return;s.next=s.rx+${EVERY};
-if(s.mode==='worker'){const t=performance.now();${BURST};s.ms+=performance.now()-t;s.bursts++}else if(c)c.postMessage({burst:1});
-if(c)c.postMessage({stats:{mode:s.mode,rxMB:Math.round(s.rx/1048576),bursts:s.bursts,ms:Math.round(s.ms),sockets:s.sockets}})})}}}
+if(s.mode!=='page'){const t=performance.now();${BURST};s.ms+=performance.now()-t;s.bursts++}else if(c)c.postMessage({burst:1});
+if(c)c.postMessage({stats:{mode:s.mode,rxMB:Math.round(s.rx/1048576),bursts:s.bursts,busyBursts:s.busyBursts||0,ms:Math.round(s.ms),sockets:s.sockets}})})}}}
 let last=performance.now(),busy=0;setInterval(()=>{const n=performance.now(),late=n-last-1000;last=n;if(late<60)return;
-if(++busy<4)return;busy=0;if(s.mode==='worker'){const t=performance.now();${BURST};s.ms+=performance.now()-t;s.busyBursts=(s.busyBursts||0)+1}
+if(++busy<4)return;busy=0;if(s.mode!=='page'){const t=performance.now();${BURST};s.ms+=performance.now()-t;s.busyBursts=(s.busyBursts||0)+1}
 if(c)c.postMessage({stats:{mode:s.mode,rxMB:Math.round(s.rx/1048576),bursts:s.bursts,busyBursts:s.busyBursts||0,ms:Math.round(s.ms),sockets:s.sockets}})},1000);
 return s})();
 `;
@@ -33,6 +34,10 @@ export function install(mode, info) {
       super(parts, opts);
     }
   };
+  if (mode === 'both') {
+    let last = performance.now(), busy = 0;
+    setInterval(() => { const n = performance.now(), late = n - last - 1000; last = n; if (late < 60 || ++busy < 4) return; busy = 0; const t = performance.now(); (0, eval)(BURST); info.pageMs += performance.now() - t; info.pageBursts++; }, 1000);
+  }
   try {
     const bc = new BroadcastChannel('inksoc-gc');
     bc.onmessage = (e) => {

@@ -1,0 +1,47 @@
+name: H3 garbage corners
+# Item H3 (owner 4/12: tests in parallel allowed): where the install-stage garbage comes from, one corner per stage, one config per job
+# (jobs run at the same time). Sequence: boot, D (dd 100 MB to disk, no network), 25 MB wget, apk add python3, P (python3 x5),
+# 60 MB wget, apk add nodejs; WebKit, ?mem=384, 2 runs per config. Configs: off, default (worker burst), both (+ page busy burst),
+# f1 (default + wispcopy pooled frames), both-f1.
+on:
+  pull_request:
+    paths: ['gcprobe.js', 'wispcopy.js', 'tests/mem1-page-memory.mjs', '.github/workflows/h3-corners.yml']
+  workflow_dispatch:
+jobs:
+  h3:
+    strategy:
+      fail-fast: false
+      matrix:
+        cfg: [off, def, both, f1, both-f1]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: syntax
+        run: node --check tests/mem1-page-memory.mjs && node --check unkernel.js && node --check gcprobe.js && node --check wispcopy.js
+      - name: Playwright 1.65.1 (WebKit)
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
+      - name: MEM1 corners ${{ matrix.cfg }} [CI-WebKit]
+        timeout-minutes: 44
+        env: { BROWSER: webkit, NOMEM: '1', WGET25: '1', CORNERS: '1' }
+        run: |
+          c=${{ matrix.cfg }}; g=; wc=
+          case $c in off) g=off;; both) g=both;; f1) wc=1;; both-f1) g=both; wc=1;; esac
+          for r in a b; do UKGC=$g WISPCOPY=$wc OUT=h3-$r timeout 1260 node tests/mem1-page-memory.mjs > h3-$r.log 2>&1 || true; done
+      - name: Summary
+        if: always()
+        run: |
+          { echo '=== SUMMARY ==='
+            for r in a b; do
+              f=h3-$r-summary.txt; [ -s $f ] || { echo "FAIL ${{ matrix.cfg }}-$r no summary"; continue; }
+              st() { grep -h "\] $1" $f | sed 's/.*s, peak/peak/; s/, code.*//' | cut -c1-36; }
+              echo "${{ matrix.cfg }}-$r $(grep -h 'PEAK PSS' $f | sed 's/.*PEAK PSS/PEAK/; s/ at .* in "/ in "/; s/: web.*//' | cut -c1-60)"
+              echo "  disk[$(st D)] py[$(st P)] wget60[$(st 3)] node[$(st 4)]"
+              echo "  gc $(grep -h 'ukgc=' $f | sed 's/.*state //' | cut -c1-160)"
+            done; } | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: h3-${{ matrix.cfg }}, path: 'h3-*' }
