@@ -152,6 +152,7 @@ Autorizações em vigor (semana 3, até ter 1/12): sem teto de 30 pts; 27/11 sem
 - **Contorno para o usuário**: comando WASM sem uma função → chamar a versão x86 pelo caminho completo (`busybox find ...`, `/usr/bin/python3` após `apk add --x86 python3`).
 
 ## 10. Log (1 linha por merge, mais nova em cima)
+- 2026-12-04 | H1 (#306, 1 pt, measure, 1 of 2 CI rounds) | allocation burst every 16 MB received, inside the kernel Worker | 60 MB wget stage peak PSS [CI-WebKit]: off 1295/1162 MB, worker 834/911 (anon -350 MB), page 1162/845 (mixed); bursts cost ~47 ms per 160 MB | next: H2 (worker burst default on in WebKit, check whole sequence)
 - 2026-12-04 | TS-FIX (#302 draft, 2 pts, 1 of 4 CI rounds) | travado: Turnstile in a throwaway frame | no gain [CI-WebKit 27.2]: +164 MB at +10 s with vs without (was +177), blocked boot 12.5 s (goal < 5 s); frame removal does not give WebKit memory back | next: NET-GC; lazy token (first guest connection) only with owner OK
 - 2026-12-04 | SWAP-SHRINK (#299, 2 pts, 2 of 4 CI rounds) | old swap files removed also when the swap disk is off | OPFS 489 -> 0 MB [CI-WebKit]; unkernel.js?v=52, app.js?v=163; s3 flaked 1005 MB once (idle base 971 MB, Turnstile +177 MB per TS-MEM) | next: TS-FIX
 - 2026-12-04 | TS-MEM (#298, 1 pt, measure, 1 of 2 CI rounds) | Turnstile cost [CI-WebKit 27.2, 3+3 runs] | with Turnstile page PSS 735 MB vs 556 without (+177 MB kept; anon +127); boot 3.9 s vs 13.0 s (blocked script waits the 12 s token timeout) | next: TS-FIX (2 pts) before NET-GC
