@@ -1,0 +1,29 @@
+name: NET-GC where the network garbage is made
+# Item NET-GC (measure, owner 4/12): which step of the SDK network path in the kernel Worker makes the JS garbage per MB received.
+# Variants of the Worker source served by the test only: base, q (ring-buffer TCP queue), f (frame pool), qf (both); ?ukgc=off.
+on:
+  pull_request:
+    paths: ['tests/netgc.mjs', '.github/workflows/netgc.yml']
+  workflow_dispatch:
+jobs:
+  netgc:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: syntax
+        run: node --check tests/netgc.mjs
+      - name: Playwright 1.65.1 + ws (WebKit)
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 ws && npx playwright install --with-deps webkit'
+      - name: NET-GC [CI-WebKit]
+        timeout-minutes: 25
+        env:
+          BROWSER: webkit
+        run: timeout 1440 node tests/netgc.mjs 2>&1 | tee netgc.log
+      - name: Summary
+        if: always()
+        run: '{ cat netgc-summary.txt 2>/dev/null || { echo "=== SUMMARY ==="; echo "FAIL netgc did not finish"; grep -E "ERROR|run [12]:" netgc.log | tail -n 8; }; } | tee -a "$GITHUB_STEP_SUMMARY"'
