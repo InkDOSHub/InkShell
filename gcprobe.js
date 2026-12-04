@@ -1,10 +1,13 @@
-/* item H1 (measure, tests only): where does WebKit keep the Wisp garbage, and can a short allocation burst make it collect early?
-   ?ukgc=worker|page (no param = off, nothing installed). The Wisp WebSocket lives in the SDK's inline kernel Worker (F1 finding), so
+/* items H1 (measure) and H2 (default on in WebKit): make WebKit collect the Wisp garbage early with a short allocation burst.
+   ?ukgc=off|worker|page (WebKit default: worker; elsewhere off). H1 [CI-WebKit 27.2], 60 MB wget stage peak PSS: off 1295/1162 MB,
+   worker 834/911 (anon -350 MB), page mixed. The Wisp WebSocket lives in the SDK's inline kernel Worker (F1 finding), so
    the page never sees it (F2 hooked window.WebSocket: 0 bursts). Here `Blob` is wrapped before the SDK builds its Worker and a small
    prefix is put in front of the worker source: it wraps the Worker's WebSocket to count received bytes; every 16 MB received it runs
    a burst IN THE WORKER (mode worker) or asks the page to run the same burst (mode page). Burst = 48 x 1 MB ArrayBuffers (counted as
    extra memory by the JS heap, the trigger of a full collection) + 200k small objects, all dropped at once.
-   Counters go to the page over BroadcastChannel (window.__uk.gc). No change to the default path. */
+   H2 round 2: the peak moved to apk installs (disk writes, not only network), so a second trigger: a 1 s timer in the Worker that
+   fires late (>= 60 ms: the kernel kept the Worker busy) 4 times runs the same burst (worker mode); an idle guest costs nothing.
+   Counters go to the page over BroadcastChannel (window.__uk.gc). */
 const EVERY = 16 << 20;
 const BURST = `(()=>{let a=[];for(let i=0;i<48;i++){let b=new Uint8Array(1<<20);b[0]=i;a.push(b)}let o=[];for(let i=0;i<200000;i++)o.push({i});return a.length+o.length})()`;
 const prefix = (mode) => `const __inkGC=(()=>{const c=(()=>{try{return new BroadcastChannel('inksoc-gc')}catch(e){return null}})();
@@ -13,6 +16,9 @@ const W=self.WebSocket;if(W){self.WebSocket=class extends W{constructor(...a){su
 const d=e.data;s.rx+=d&&(d.byteLength||d.size||d.length)||0;if(s.rx<s.next)return;s.next=s.rx+${EVERY};
 if(s.mode==='worker'){const t=performance.now();${BURST};s.ms+=performance.now()-t;s.bursts++}else if(c)c.postMessage({burst:1});
 if(c)c.postMessage({stats:{mode:s.mode,rxMB:Math.round(s.rx/1048576),bursts:s.bursts,ms:Math.round(s.ms),sockets:s.sockets}})})}}}
+let last=performance.now(),busy=0;setInterval(()=>{const n=performance.now(),late=n-last-1000;last=n;if(late<60)return;
+if(++busy<4)return;busy=0;if(s.mode==='worker'){const t=performance.now();${BURST};s.ms+=performance.now()-t;s.busyBursts=(s.busyBursts||0)+1}
+if(c)c.postMessage({stats:{mode:s.mode,rxMB:Math.round(s.rx/1048576),bursts:s.bursts,busyBursts:s.busyBursts||0,ms:Math.round(s.ms),sockets:s.sockets}})},1000);
 return s})();
 `;
 

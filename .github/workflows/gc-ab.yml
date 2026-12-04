@@ -1,0 +1,40 @@
+name: GC A/B
+# Items H1/H2: allocation burst every 16 MB received, inside the kernel Worker (gcprobe.js, default on in WebKit since H2).
+# H2 check: the WHOLE MEM1 sequence without memtest (boot, 25 MB wget, apk add python3, 60 MB wget, apk add --native nodejs, rest),
+# WebKit, ?mem=384, ?ukgc=off vs the default, interleaved, 2 runs each. Gain rule: whole-sequence peak PSS lower by >= 100 MB.
+on:
+  pull_request:
+    paths: ['gcprobe.js', 'tests/mem1-page-memory.mjs', '.github/workflows/gc-ab.yml']
+  workflow_dispatch:
+jobs:
+  gcab:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 85
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: syntax
+        run: node --check tests/mem1-page-memory.mjs && node --check unkernel.js && node --check gcprobe.js
+      - name: Playwright 1.65.1 (WebKit)
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
+      - name: MEM1 sequence, off vs default [CI-WebKit]
+        timeout-minutes: 68
+        env: { BROWSER: webkit, NOMEM: '1', WGET25: '1' }
+        run: |
+          for r in a-off a-def b-off b-def; do
+            m=; [ "${r#??}" = off ] && m=off
+            UKGC=$m OUT=gc-$r timeout 960 node tests/mem1-page-memory.mjs > gc-$r.log 2>&1 || true
+          done
+      - name: Summary
+        if: always()
+        run: |
+          { echo '=== SUMMARY ==='
+            for r in a-off a-def b-off b-def; do
+              f=gc-$r-summary.txt; [ -s $f ] || { echo "FAIL $r no summary"; continue; }
+              echo "$r $(grep -h 'PEAK PSS' $f | sed 's/.*PEAK PSS/PEAK/; s/: web.*//' | cut -c1-90) | 60MB $(grep -h '] 3 wget' $f | sed 's/.*s, peak/peak/; s/, code.*//' | cut -c1-40) | node $(grep -h '] 4 apk' $f | sed 's/.*s, peak/peak/; s/, code.*//' | cut -c1-40) | $(grep -h 'ukgc=' $f | sed "s/.*\"stats\"://" | cut -c1-90)"
+            done; } | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: gc-ab, path: 'gc-*' }
