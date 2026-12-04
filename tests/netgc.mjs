@@ -7,7 +7,11 @@
 // into one reused buffer, then dropped at once); f = frame pool (2 KB buffers given back after wasm_driver_net_recv); qf = both.
 // Each variant: fresh browser, ?ukgc=off (no GC bursts, the raw garbage), local Wisp relay (node) serving SIZE_MB of HTTP,
 // guest wget -> /dev/null 2x; web process anonymous PSS sampled every 250 ms: growth (peak - before) per MB.
-// usage: BROWSER=webkit node tests/netgc.mjs
+// item NET-GC2 (measure, owner 4/12: "measure another part of the engine"): variant a = census. The page and the kernel Workers
+// get __alcCensus (below) injected: every typed array / ArrayBuffer / DataView / slice / subarray / Promise / postMessage is
+// counted by kind, 1 in 16 call sites sampled with its stack; sites are mapped back to the SDK source text. Tells which code
+// allocates per MB received (q/f above did not cut the garbage: the TCP queue and the IP frames are not the source).
+// usage: BROWSER=webkit node tests/netgc.mjs   (VARIANTS=a,base for NET-GC2)
 import { chromium, webkit } from 'playwright';
 import http from 'node:http';
 import fs from 'node:fs';
@@ -30,8 +34,63 @@ const F = [['let a=new Uint8Array(34+r);a.set(i,0)', 'let a=34+r<=2048?(self.__f
   ['wasm_driver_net_recv(t,n){let r=e.netRx.shift();return r?(t&&e.u8().set(r.subarray(0,Number(n)),Number(t)),BigInt(r.length)):0n}',
    'wasm_driver_net_recv(t,n){let r=e.netRx.shift();if(!r)return 0n;t&&e.u8().set(r.subarray(0,Number(n)),Number(t));let L=r.length;r.buffer.byteLength===2048&&r.byteOffset===0&&((self.__fp=self.__fp||[]).length<4096)&&self.__fp.push(r.buffer);return BigInt(L)}']];
 let VARIANT = 'base';
+// item NET-GC2 census (test only, injected by tests/netgc.mjs variant a): counts every JS buffer allocation in this realm
+// (typed arrays, DataView, ArrayBuffer, slice/subarray, postMessage) by kind, and samples 1 in 16 call sites (stack), weighted.
+// Reports to the test server every 2 s (absolute URL: workers run from blob: URLs).
+// census function, serialized into the page and the kernel Workers
+function __alcCensus(TAG, URLR) {
+  if (self.__alcOn) return; self.__alcOn = 1;
+  const K = {}, S = {}; let n = 0, dirty = 0;
+  const NL = String.fromCharCode(10);
+  function __alcSite() {
+    const fr = String(new Error().stack || '').split(NL).map((l) => l.trim()).filter((l) => l && l.indexOf('__alc') < 0 && l.indexOf('[native code]') < 0 && !/^(at Object\.)?construct\b|^Error\b/.test(l));
+    return fr.slice(0, 3).join(' < ');
+  }
+  function __alcNote(kind, bytes) {
+    const k = K[kind] || (K[kind] = [0, 0]); k[0]++; k[1] += bytes; dirty = 1;
+    if ((++n & 15) === 0) { const s = kind + ' | ' + __alcSite(); const e = S[s] || (S[s] = [0, 0]); e[0] += 16; e[1] += bytes * 16; }
+  }
+  const isBuf = (x) => x && typeof x === 'object' && (x instanceof ArrayBuffer || (typeof SharedArrayBuffer !== 'undefined' && x instanceof SharedArrayBuffer));
+  for (const name of ['Uint8Array', 'Int8Array', 'Uint16Array', 'Int16Array', 'Uint32Array', 'Int32Array', 'Float32Array', 'Float64Array', 'BigUint64Array', 'DataView', 'ArrayBuffer']) {
+    const C = self[name]; if (!C) continue;
+    self[name] = new Proxy(C, { construct(t, a, nt) {
+      const o = Reflect.construct(t, a, nt);
+      if (name === 'ArrayBuffer') __alcNote('new ArrayBuffer', o.byteLength);
+      else if (isBuf(a[0])) __alcNote('new ' + name + ' (view)', 0);
+      else __alcNote('new ' + name, o.byteLength);
+      return o;
+    } });
+  }
+  const TA = Object.getPrototypeOf(Uint8Array.prototype);
+  const wrap = (obj, m, kind, size) => { const f = obj[m]; if (!f) return; obj[m] = function __alcWrap(...a) { const r = f.apply(this, a); __alcNote(kind, size(r, a)); return r; }; };
+  wrap(TA, 'slice', 'typed.slice', (r) => r.byteLength);
+  wrap(TA, 'subarray', 'typed.subarray (view)', () => 0);
+  wrap(ArrayBuffer.prototype, 'slice', 'ArrayBuffer.slice', (r) => r.byteLength);
+  if (typeof self.postMessage === 'function' && typeof document === 'undefined') wrap(self, 'postMessage', 'postMessage', (r, a) => (a[0] && a[0].byteLength) || 0);
+  if (self.MessagePort) wrap(MessagePort.prototype, 'postMessage', 'port.postMessage', (r, a) => (a[0] && a[0].byteLength) || 0);
+  if (self.WebSocket) wrap(WebSocket.prototype, 'send', 'ws.send', (r, a) => (a[0] && a[0].byteLength) || 0);
+  if (self.Promise) { const P = self.Promise; self.Promise = new Proxy(P, { construct(t, a, nt) { __alcNote('new Promise', 0); return Reflect.construct(t, a, nt); } }); }
+  wrap(self, 'setTimeout', 'setTimeout', () => 0);
+  const _f = self.fetch && self.fetch.bind(self);
+  setInterval(() => {
+    if (!dirty || !_f) return; dirty = 0;
+    const es = Object.entries(S), top = [...es.sort((x, y) => y[1][1] - x[1][1]).slice(0, 25), ...es.sort((x, y) => y[1][0] - x[1][0]).slice(0, 15)];
+    _f(URLR + '?t=' + TAG, { method: 'POST', body: JSON.stringify({ tag: TAG, kinds: K, sites: Object.fromEntries(top) }) }).catch(() => {});
+  }, 2000);
+}
+const ALC = {}, BLOB = {}; // latest census report per realm; decoded Worker source per realm (to map stack columns)
+const CENSUS_URL = 'http://localhost:8150/__alc';
+const inj = (tag) => '(' + __alcCensus.toString() + ')(' + JSON.stringify(tag) + ',' + JSON.stringify(CENSUS_URL) + ');';
+function injectWorker(s, call, tag) { // put the census first in the inline Worker source (a "..." literal); keep the decoded text
+  const head = call + '("/*unkernel-worker:', i = s.indexOf(head); if (i < 0 || s.indexOf(head, i + 1) >= 0) throw new Error('worker literal not found once: ' + call);
+  const q = i + call.length + 1; let j = q + 1; while (s[j] !== '"') j += s[j] === '\\' ? 2 : 1;
+  const m = s.indexOf('*/', q) + 2, out = s.slice(0, m) + JSON.stringify(inj(tag)).slice(1, -1) + s.slice(m);
+  BLOB[tag] = new Function('return ' + out.slice(q, j + 1 + (out.length - s.length)))();
+  return out;
+}
 const srv = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x'), p = path.join(root, decodeURIComponent(u.pathname));
+  if (u.pathname === '/__alc') { let b = ''; req.on('data', (d) => { b += d; }); req.on('end', () => { try { ALC[u.searchParams.get('t')] = JSON.parse(b); } catch (e) {} res.writeHead(204); res.end(); }); return; }
   if (!p.startsWith(root) || !fs.existsSync(p) || !fs.statSync(p).isFile()) { res.writeHead(404); res.end(); return; }
   const h = { 'content-type': TYPES[path.extname(p)] || 'application/octet-stream', 'cache-control': 'no-store' };
   if (u.pathname === '/unkernel.js') { // test only: the page accepts wss:// relays; let it use the local ws:// relay
@@ -43,6 +102,7 @@ const srv = http.createServer((req, res) => {
   if (u.pathname === '/vendor/unkernel/web.mjs' && VARIANT !== 'base') {
     let s = fs.readFileSync(p, 'utf8');
     for (const [a, b] of [...(/q/.test(VARIANT) ? Q : []), ...(/f/.test(VARIANT) ? F : [])]) { if (s.split(a).length !== 2) throw new Error('patch text not found once: ' + a.slice(0, 40)); s = s.replace(a, () => b); }
+    if (/a/.test(VARIANT)) { s = injectWorker(s, 'inlineWorkerUrl', 'kernel'); s = injectWorker(s, 'inlineCpuUrl', 'cpu'); }
     res.writeHead(200, { ...h, 'content-length': Buffer.byteLength(s) }); res.end(s); return;
   }
   const size = fs.statSync(p).size, m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || ''); // the SDK reads the Alpine image by Range
@@ -110,6 +170,7 @@ for (const v of (process.env.VARIANTS || 'base,q,f,qf').split(',')) {
   const row = { v, runs: [] };
   try {
     const ctx = await browser.newContext({ viewport: { width: 1200, height: 800 } });
+    if (/a/.test(v)) await ctx.addInitScript(inj('page'));
     const p = await ctx.newPage();
     p.on('pageerror', (e) => say('[page error] ' + e.message));
     const text = () => p.evaluate(() => { const b = term.buffer.active; let s = ''; for (let i = 0; i < b.length; i++) s += b.getLine(i).translateToString(true) + '\n'; return s; }).then(strip);
@@ -122,6 +183,7 @@ for (const v of (process.env.VARIANTS || 'base,q,f,qf').split(',')) {
       const id = 'g' + (++seq);
       await p.evaluate(() => term.clear());
       await p.waitForTimeout(1500);
+      const c0 = JSON.parse(JSON.stringify(ALC));
       const a = web(); let peak = a; const t0 = Date.now();
       const iv = setInterval(() => { const s = web(); if (s && peak && s.anon > peak.anon) peak = s; }, 250);
       await p.evaluate((t) => send(t), `echo ${id}-a; wget -q -O /dev/null http://netgc.test/big; echo ${id}-rc=$?\r`);
@@ -129,6 +191,7 @@ for (const v of (process.env.VARIANTS || 'base,q,f,qf').split(',')) {
       clearInterval(iv);
       const ms = Date.now() - t0, rc = s ? +(new RegExp(id + '-rc=(\\d+)').exec(s) || [0, -1])[1] : -1;
       const x = { rc, s: +(ms / 1000).toFixed(1), mbs: +(SIZE_MB / (ms / 1000)).toFixed(1), anon0: a && a.anon, anonPeak: peak && peak.anon, dAnon: a && peak ? peak.anon - a.anon : null, perMB: a && peak ? +((peak.anon - a.anon) / SIZE_MB).toFixed(2) : null, pssPeak: peak && peak.pss };
+      if (/a/.test(v)) { await p.waitForTimeout(4500); x.census = diff(c0, ALC); }
       row.runs.push(x); say(`[${TAG}] ${v} run ${r + 1}: ${JSON.stringify(x)}`);
     }
     row.pool = await p.evaluate(() => null).catch(() => null);
@@ -138,12 +201,56 @@ for (const v of (process.env.VARIANTS || 'base,q,f,qf').split(',')) {
   rows.push(row);
 }
 
-const NAMES = { base: 'base (SDK as is)', q: 'q  ring-buffer TCP queue', f: 'f  frame pool', qf: 'qf both' };
+function diff(a, b) { // census growth during one run, per realm: kinds [count, bytes], sampled sites [count, bytes]
+  const o = {};
+  for (const [t, r] of Object.entries(b)) {
+    const z = a[t] || { kinds: {}, sites: {} }, d = { kinds: {}, sites: {} };
+    for (const [k, v] of Object.entries(r.kinds || {})) { const w = z.kinds[k] || [0, 0]; if (v[0] > w[0]) d.kinds[k] = [v[0] - w[0], v[1] - w[1]]; }
+    for (const [k, v] of Object.entries(r.sites || {})) { const w = z.sites[k] || [0, 0]; if (v[0] > w[0]) d.sites[k] = [v[0] - w[0], v[1] - w[1]]; }
+    o[t] = d;
+  }
+  return o;
+}
+function where(tag, site) { // 'kind | frame < frame < frame' -> function name + 50 chars of source at the first frame
+  const [kind, fr = ''] = site.split(' | ');
+  const f = fr.split(' < ').map((x) => { const m = /^(?:at )?(.*?)[@ (]*((?:blob:)?https?:\/\/[^\s)]+?):(\d+):(\d+)\)?$/.exec(x); return m ? { fn: m[1] || '?', url: m[2], line: +m[3], col: +m[4] } : { fn: x.slice(0, 30) }; });
+  const g = f[0] || {}; let src = null;
+  if (g.url && g.url.startsWith('blob:')) src = BLOB[tag] || null;
+  else if (g.url) { try { src = fs.readFileSync(path.join(root, new URL(g.url).pathname), 'utf8'); } catch (e) {} }
+  const ln = src && g.line ? (src.split('\n')[g.line - 1] || '') : '';
+  const code = ln ? ln.slice(Math.max(0, g.col - 25), g.col + 45).replace(/\s+/g, ' ') : '';
+  return `${kind} @ ${f.map((x) => x.fn).join('<')}${g.url ? ' ' + (g.url.startsWith('blob:') ? tag : path.basename(new URL(g.url).pathname)) + ':' + g.line + ':' + g.col : ''}${code ? ' `' + code + '`' : ''}`;
+}
+const NAMES = { base: 'base (SDK as is)', q: 'q  ring-buffer TCP queue', f: 'f  frame pool', qf: 'qf both', a: 'a  census (instrumented, anon not comparable)' };
 const avg = (r) => { const xs = r.runs.filter((x) => x.rc === 0 && x.perMB != null).map((x) => x.perMB); return xs.length ? +(xs.reduce((a, b) => a + b, 0) / xs.length).toFixed(2) : null; };
 const base = rows.find((r) => r.v === 'base');
+function census() { // per realm: allocated MB per MB received (buffers only), objects per MB (views, promises), top sites by bytes
+  const ra = rows.find((r) => /a/.test(r.v)); if (!ra) return [];
+  const runs = ra.runs.filter((x) => x.census); if (!runs.length) return ['FAIL census: no report from the page or the Workers'];
+  const mb = SIZE_MB * runs.length, tot = {}, sites = {}, full = [];
+  for (const x of runs) for (const [t, d] of Object.entries(x.census)) {
+    const T = tot[t] || (tot[t] = {}); for (const [k, v] of Object.entries(d.kinds)) { const e = T[k] || (T[k] = [0, 0]); e[0] += v[0]; e[1] += v[1]; }
+    for (const [k, v] of Object.entries(d.sites)) { const key = t + '\t' + k, e = sites[key] || (sites[key] = [0, 0]); e[0] += v[0]; e[1] += v[1]; }
+  }
+  const out = [];
+  for (const [t, T] of Object.entries(tot)) {
+    const by = Object.entries(T).sort((x, y) => y[1][1] - x[1][1] || y[1][0] - x[1][0]);
+    const bytes = by.reduce((s, [k, v]) => s + (/view|Promise|setTimeout|postMessage|send/.test(k) ? 0 : v[1]), 0);
+    out.push(`CENSUS ${t}: buffers ${(bytes / 1048576 / mb).toFixed(2)} MB per MB; ` + by.slice(0, 6).map(([k, v]) => `${k} ${Math.round(v[0] / mb)}/MB ${(v[1] / 1048576 / mb).toFixed(2)} MB/MB`).join(', '));
+    for (const [k, v] of by) full.push(`kind ${t} ${k}: ${v[0]} allocs, ${(v[1] / 1048576).toFixed(1)} MB in ${mb} MB`);
+  }
+  const top = Object.entries(sites).sort((x, y) => y[1][1] - x[1][1]);
+  for (const [k, v] of top) { const [t, s] = k.split('\t'); full.push(`site ${t} ${(v[1] / 1048576 / mb).toFixed(3)} MB/MB ${Math.round(v[0] / mb)}/MB ${where(t, s)} || ${s}`); }
+  out.push(...top.filter(([, v]) => v[1] > 0).slice(0, 5).map(([k, v]) => { const [t, s] = k.split('\t'); return `SITE ${t} ${(v[1] / 1048576 / mb).toFixed(2)} MB/MB: ${where(t, s)}`.slice(0, 300); }));
+  const cnt = Object.entries(sites).sort((x, y) => y[1][0] - x[1][0]).filter(([k]) => /view|Promise|setTimeout/.test(k)).slice(0, 2);
+  out.push(...cnt.map(([k, v]) => { const [t, s] = k.split('\t'); return `SITE ${t} ${Math.round(v[0] / mb)} objects/MB: ${where(t, s)}`.slice(0, 300); }));
+  fs.writeFileSync('netgc-census.txt', full.join('\n') + '\n'); say(full.join('\n'));
+  return out;
+}
 const sum = ['=== SUMMARY ===', `[${TAG}] NET-GC: guest wget ${SIZE_MB} MB via a local Wisp relay, ?ukgc=off, 2 runs per variant; anon = web process anonymous PSS growth (peak - before) per MB`,
   ...rows.map((r) => `${r.err || r.runs.some((x) => x.rc !== 0) ? 'FAIL' : 'OK  '} ${NAMES[r.v] || r.v}: ${avg(r)} MB/MB (${r.runs.map((x) => `+${x.dAnon} MB, ${x.s} s, ${x.mbs} MB/s, peak PSS ${x.pssPeak}`).join(' | ')})${r.err ? ' ERR ' + r.err : ''}`),
   `RESULT garbage per MB: ${rows.map((r) => r.v + ' ' + avg(r)).join(', ')} (gain wanted: a variant <= base / 2)`,
+  ...census(),
 ].join('\n');
 say(sum);
 fs.writeFileSync('netgc-summary.txt', sum + '\n');
