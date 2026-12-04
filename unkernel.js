@@ -18,7 +18,6 @@ import { createKernel, checkSupport, ConsoleRouter } from './vendor/unkernel/web
 import { serveInkWasi } from './inkwasi.js?v=7';
 import { hostMount } from './mnt-fs.js?v=2';
 import { install as gcProbe } from './gcprobe.js?v=6';
-import { install as wispCopy, WISPCOPY_DEFAULT } from './wispcopy.js?v=1';
 
 const UK_VERSION = '0.3.0-261130-3ef745b'; // = vendor/unkernel/VERSION; item BF1: which engine last used the saved disk (localStorage uk-disk-engine)
 const HUB_WISP = 'wss://hub.inkdos.workers.dev/net/wisp/'; // the old InkDOS Hub relay: still a known value, not a default
@@ -306,9 +305,6 @@ export function boot({ emit }) {
     const m = q.get('ukgc') || (wk ? 'worker' : 'off');
     if (m === 'worker' || m === 'page' || m === 'both') gcProbe(m, (info.gc = {}), (Math.max(1, Math.min(64, parseInt(q.get('ukgcmb'), 10) || 4)) << 20));
   }
-  // item F1/H3: fewer copies on the Wisp receive path in the kernel Worker (wispcopy.js); ?wispcopy=0|1 (default off until measured)
-  info.wispcopy = {};
-  if (q.get('wispcopy') ? q.get('wispcopy') !== '0' : WISPCOPY_DEFAULT) wispCopy(info.wispcopy);
   const later = []; // messages that need the kernel (store, files, mounts) before it is up
   const PATH = 'export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin; ';
   const root = (cmd, args = [], o = {}) => vm.exec('sh', ['-c', PATH + cmd, ...args], { user: 'root', timeout: 120000, ...o });

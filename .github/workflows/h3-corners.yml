@@ -5,11 +5,10 @@ name: H3 garbage corners
 # f1 (default + wispcopy pooled frames), both-f1; plus an early H5 look at guest RAM 256 / 512 MB with the default (def-256, def-512).
 # Round 1: disk (D) and python (P) add ~0; garbage still comes with network (apk nodejs: 25 MB in 6 s, +200-270 MB); def best (1072 avg),
 # both 1162, f1 1318, off 1302. Round 2: burst every 8 / 4 MB (?ukgcmb=): def(16) 1168, 8 MB 1142, 4 MB 1059, both-8 1198.
-# Round 3: 4 MB as the default (def, def2) vs 16 MB (def-16, def-16b), 4 runs each.
+# Round 3: 4 MB as the default (def, def2) vs 16 MB (def-16, def-16b): 1032 vs 1222. All rounds: 4 MB 1041 avg (6 runs), 16 MB 1154 (6).
+# f1 (wispcopy) gave no gain and was removed.
 on:
-  pull_request:
-    paths: ['gcprobe.js', 'wispcopy.js', 'tests/mem1-page-memory.mjs', '.github/workflows/h3-corners.yml']
-  workflow_dispatch:
+  workflow_dispatch: # H3 done (#310); kept to compare burst settings by hand
 jobs:
   h3:
     strategy:
@@ -23,7 +22,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 24 }
       - name: syntax
-        run: node --check tests/mem1-page-memory.mjs && node --check unkernel.js && node --check gcprobe.js && node --check wispcopy.js
+        run: node --check tests/mem1-page-memory.mjs && node --check unkernel.js && node --check gcprobe.js
       - name: Playwright 1.65.1 (WebKit)
         timeout-minutes: 12
         run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
