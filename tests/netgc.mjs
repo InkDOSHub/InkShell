@@ -15,7 +15,12 @@
 // web process anon growth per run (64 MB moved each): base = guest wget over Wisp (all of it); w = a bare WebSocket opened inside
 // the kernel Worker receiving 64 MB in 16 KB messages, dropped (browser + socket only, no kernel); k = 64 MB through a pipe inside
 // the guest (dd | cat: kernel CPU only, no JS I/O, no idle); i = 2000 short sleeps in the guest (idle/wake: JSPI suspend + timers).
-// usage: BROWSER=webkit node tests/netgc.mjs   (VARIANTS=a,base for NET-GC2; VARIANTS=base,w,k,i for WK-GC)
+// item WARM1 (measure): WK-GC round 2 showed the 2nd wget in a tab grows +0 MB: the growth is a one-time high-water mark. Variants
+// warm (?ukgc=off) and warmg (default GC bursts): in one tab wget 4 MB, then 64 MB, then 64 MB; anon level vs before the first
+// step after each, and after 30 s idle. If 4 MB already reaches most of it, the mark is a warm-up, not the size of the transfer.
+// WARM1 round 2: round 1 gave 4 MB +15 MB, then 64 MB +200 (the 4 MB went at 14 MB/s, the 64 at 120 MB/s): is the mark set by the
+// rate? r3 / r20 / rmax = one 64 MB wget at 3 MB/s (iPad-like) / 20 MB/s / unpaced, each the first transfer of a fresh profile.
+// usage: BROWSER=webkit node tests/netgc.mjs   (VARIANTS=a,base for NET-GC2; VARIANTS=base,w,k,i for WK-GC; warm,warmg for WARM1)
 import { chromium, webkit } from 'playwright';
 import http from 'node:http';
 import fs from 'node:fs';
@@ -149,11 +154,14 @@ wss.on('connection', (ws) => {
     }
     else if (b[0] === 2 && st.get(id) && !st.get(id).sent) {
       st.get(id).sent = true;
-      const total = SIZE_MB << 20, head = Buffer.from(`HTTP/1.1 200 OK\r\nContent-Length: ${total}\r\nConnection: close\r\n\r\n`);
+      const want = /GET \/big(\d+)(?:r(\d+))?/.exec(b.subarray(5).toString()), total = (want ? +want[1] : SIZE_MB) << 20, head = Buffer.from(`HTTP/1.1 200 OK\r\nContent-Length: ${total}\r\nConnection: close\r\n\r\n`);
       let left = total; ws.send(wp(2, id, head));
+      const rate = want && want[2] ? +want[2] * 1048576 : 0, t0 = Date.now(); // WARM1 round 2: /big64r4 = 64 MB at 4 MB/s
       const pump = () => {
-        while (left > 0 && ws.bufferedAmount < (4 << 20)) { const n = Math.min(left, chunk.length); ws.send(wp(2, id, chunk.subarray(0, n))); left -= n; }
-        if (left > 0) setTimeout(pump, 1); else ws.send(wp(4, id, [2]));
+        const cap = rate ? Math.max(0, Math.floor(rate * (Date.now() - t0) / 1000) - (total - left)) : Infinity;
+        let sent = 0;
+        while (left > 0 && ws.bufferedAmount < (4 << 20) && sent < cap) { const n = Math.min(left, chunk.length); ws.send(wp(2, id, chunk.subarray(0, n))); left -= n; sent += n; }
+        if (left > 0) setTimeout(pump, rate ? 5 : 1); else ws.send(wp(4, id, [2]));
       };
       pump();
     } else if (b[0] === 4) st.delete(id);
@@ -197,14 +205,15 @@ for (const v of (process.env.VARIANTS || 'base,q,f,qf').split(',')) {
     p.on('pageerror', (e) => say('[page error] ' + e.message));
     const text = () => p.evaluate(() => { const b = term.buffer.active; let s = ''; for (let i = 0; i < b.length; i++) s += b.getLine(i).translateToString(true) + '\n'; return s; }).then(strip);
     const until = async (re, ms) => { const t0 = Date.now(); for (;;) { const s = await text(); if (re.test(s)) return s; if (Date.now() - t0 > ms) { lastScreen = s.slice(-300).replace(/\s+/g, ' '); say('---- terminal ----\n' + s.slice(-1200)); return null; } await p.waitForTimeout(250); } };
-    await p.goto(`http://localhost:${PORT}/index.html?engine=unkernel&mem=384&ukgc=off&wisp=${encodeURIComponent('ws://localhost:' + RELAY + '/')}`);
+    await p.goto(`http://localhost:${PORT}/index.html?engine=unkernel&mem=384${v === 'warmg' ? '' : '&ukgc=off'}&wisp=${encodeURIComponent('ws://localhost:' + RELAY + '/')}`);
     await p.evaluate(() => { if (!w) $('start').click(); });
     const boot = await until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 180000);
     if (!boot) throw new Error('no prompt');
     row.mode = (boot.match(/Kernel in [^\]\n]*|no swap disk[^\]\n]*/g) || ['?']).join('; ').slice(0, 90);
     await p.waitForTimeout(6000);
-    for (let r = 0; r < 2; r++) {
-      const id = 'g' + (++seq);
+    const plan = /^warm/.test(v) ? [4, 64, 64] : /^r\d+$/.test(v) ? [SIZE_MB + v] : /^rmax$/.test(v) ? [SIZE_MB] : [SIZE_MB, SIZE_MB], b0 = web();
+    for (let r = 0; r < plan.length; r++) {
+      const MBR = parseInt(plan[r], 10), PATH = String(plan[r]), id = 'g' + (++seq);
       await p.evaluate(() => term.clear());
       await p.waitForTimeout(1500);
       const c0 = JSON.parse(JSON.stringify(ALC));
@@ -214,17 +223,18 @@ for (const v of (process.env.VARIANTS || 'base,q,f,qf').split(',')) {
       let s = null;
       if (v === 'w') { WSDONE = 0; CMD = 'ws'; const t1 = Date.now(); while (!WSDONE && Date.now() - t1 < 120000) await p.waitForTimeout(100); s = `${id}-rc=${WSDONE ? 0 : 1}\n`; }
       else {
-        const cmd = { k: 'dd if=/dev/zero bs=64k count=' + (SIZE_MB * 16) + ' 2>/dev/null | cat > /dev/null', i: 'n=0; while [ $n -lt 2000 ]; do usleep 1000; n=$((n+1)); done' }[v] || 'wget -q -O /dev/null http://netgc.test/big';
+        const cmd = { k: 'dd if=/dev/zero bs=64k count=' + (SIZE_MB * 16) + ' 2>/dev/null | cat > /dev/null', i: 'n=0; while [ $n -lt 2000 ]; do usleep 1000; n=$((n+1)); done' }[v] || 'wget -q -O /dev/null http://netgc.test/big' + PATH;
         await p.evaluate((t) => send(t), `echo ${id}-a; ${cmd}; echo ${id}-rc=$?\r`);
         s = await until(new RegExp(id + '-rc=\\d+\\s*\\n'), 300000);
       }
       clearInterval(iv);
       const ms = Date.now() - t0, rc = s ? +(new RegExp(id + '-rc=(\\d+)').exec(s) || [0, -1])[1] : -1;
-      const x = { rc, s: +(ms / 1000).toFixed(1), mbs: +(SIZE_MB / (ms / 1000)).toFixed(1), anon0: a && a.anon, anonPeak: peak && peak.anon, dAnon: a && peak ? peak.anon - a.anon : null, perMB: a && peak ? +((peak.anon - a.anon) / SIZE_MB).toFixed(2) : null, pssPeak: peak && peak.pss };
-      await p.waitForTimeout(700); x.idles = IDLE - i0;
+      const x = { rc, s: +(ms / 1000).toFixed(1), mb: MBR, mbs: +(MBR / (ms / 1000)).toFixed(1), anon0: a && a.anon, anonPeak: peak && peak.anon, dAnon: a && peak ? peak.anon - a.anon : null, perMB: a && peak ? +((peak.anon - a.anon) / MBR).toFixed(2) : null, pssPeak: peak && peak.pss };
+      await p.waitForTimeout(700); x.idles = IDLE - i0; const e1 = web(); x.lvl = e1 && b0 ? e1.anon - b0.anon : null;
       if (v === 'a') { await p.waitForTimeout(4500); x.census = diff(c0, ALC); }
       row.runs.push(x); say(`[${TAG}] ${v} run ${r + 1}: ${JSON.stringify(x)}`);
     }
+    if (/^warm/.test(v)) { await p.waitForTimeout(30000); const e2 = web(); row.after30 = e2 && b0 ? e2.anon - b0.anon : null; }
   } catch (e) { row.err = String(e && e.message || e) + (lastScreen ? ' | screen: ' + lastScreen.slice(-160) : ''); say('ERROR ' + v + ' ' + row.err); }
   if (ctx) await ctx.close().catch(() => {});
   rows.push(row);
@@ -250,7 +260,7 @@ function where(tag, site) { // 'kind | frame < frame < frame' -> function name +
   const code = ln ? ln.slice(Math.max(0, g.col - 25), g.col + 45).replace(/\s+/g, ' ') : '';
   return `${kind} @ ${f.map((x) => x.fn).join('<')}${g.url ? ' ' + (g.url.startsWith('blob:') ? tag : path.basename(new URL(g.url).pathname)) + ':' + g.line + ':' + g.col : ''}${code ? ' `' + code + '`' : ''}`;
 }
-const NAMES = { base: 'base (SDK as is)', q: 'q  ring-buffer TCP queue', f: 'f  frame pool', qf: 'qf both', a: 'a  census (instrumented, anon not comparable)', c: 'c  network wake-ups coalesced (1 ms)', w: 'w  bare WebSocket in the kernel Worker', k: 'k  guest pipe dd|cat (kernel CPU only)', i: 'i  2000 guest sleeps (idle/wake, per 64 MB = per run)' };
+const NAMES = { base: 'base (SDK as is)', q: 'q  ring-buffer TCP queue', f: 'f  frame pool', qf: 'qf both', a: 'a  census (instrumented, anon not comparable)', c: 'c  network wake-ups coalesced (1 ms)', r3: 'r3   64 MB at 3 MB/s (iPad-like), first transfer', r20: 'r20  64 MB at 20 MB/s, first transfer', rmax: 'rmax 64 MB unpaced (~120 MB/s), first transfer', warm: 'warm  4, 64, 64 MB in one tab, ?ukgc=off', warmg: 'warmg 4, 64, 64 MB, default GC bursts (2 MB)', w: 'w  bare WebSocket in the kernel Worker', k: 'k  guest pipe dd|cat (kernel CPU only)', i: 'i  2000 guest sleeps (idle/wake, per 64 MB = per run)' };
 const avg = (r) => { const xs = r.runs.filter((x) => x.rc === 0 && x.perMB != null).map((x) => x.perMB); return xs.length ? +(xs.reduce((a, b) => a + b, 0) / xs.length).toFixed(2) : null; };
 const base = rows.find((r) => r.v === 'base');
 function census() { // per realm: allocated MB per MB received (buffers only), objects per MB (views, promises), top sites by bytes
@@ -277,7 +287,7 @@ function census() { // per realm: allocated MB per MB received (buffers only), o
   return out;
 }
 const sum = ['=== SUMMARY ===', `[${TAG}] NET-GC: guest wget ${SIZE_MB} MB via a local Wisp relay, ?ukgc=off, 2 runs per variant; anon = web process anonymous PSS growth (peak - before) per MB`,
-  ...rows.map((r) => `${r.err || r.runs.some((x) => x.rc !== 0) ? 'FAIL' : 'OK  '} ${NAMES[r.v] || r.v}: ${avg(r)} MB/MB (${r.runs.map((x) => `+${x.dAnon} MB, ${x.s} s, ${x.mbs} MB/s, ${x.idles} idles, peak PSS ${x.pssPeak}`).join(' | ')})${r.mode ? ' [' + r.mode + ']' : ''}${r.err ? ' ERR ' + r.err : ''}`),
+  ...rows.map((r) => `${r.err || r.runs.some((x) => x.rc !== 0) ? 'FAIL' : 'OK  '} ${NAMES[r.v] || r.v}: ${avg(r)} MB/MB (${r.runs.map((x) => `+${x.dAnon} MB, ${x.s} s, ${x.mbs} MB/s, ${x.idles} idles, peak PSS ${x.pssPeak}`).join(' | ')})${/^warm/.test(r.v) ? ' levels vs start: ' + r.runs.map((x) => x.mb + ' MB +' + x.lvl).join(', ') + ', 30 s idle +' + r.after30 : ''}${r.mode ? ' [' + r.mode.slice(0, 22) + ']' : ''}${r.err ? ' ERR ' + r.err : ''}`),
   `RESULT garbage per MB: ${rows.map((r) => r.v + ' ' + avg(r)).join(', ')} (gain wanted: a variant <= base / 2)`,
   ...census(),
 ].join('\n');
