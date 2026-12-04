@@ -4,7 +4,8 @@ name: H3 garbage corners
 # 60 MB wget, apk add nodejs; WebKit, ?mem=384, 2 runs per config. Configs: off, default (worker burst), both (+ page busy burst),
 # f1 (default + wispcopy pooled frames), both-f1; plus an early H5 look at guest RAM 256 / 512 MB with the default (def-256, def-512).
 # Round 1: disk (D) and python (P) add ~0; garbage still comes with network (apk nodejs: 25 MB in 6 s, +200-270 MB); def best (1072 avg),
-# both 1162, f1 1318, off 1302. Round 2: burst every 8 / 4 MB (?ukgcmb=).
+# both 1162, f1 1318, off 1302. Round 2: burst every 8 / 4 MB (?ukgcmb=): def(16) 1168, 8 MB 1142, 4 MB 1059, both-8 1198.
+# Round 3: 4 MB as the default (def, def2) vs 16 MB (def-16, def-16b), 4 runs each.
 on:
   pull_request:
     paths: ['gcprobe.js', 'wispcopy.js', 'tests/mem1-page-memory.mjs', '.github/workflows/h3-corners.yml']
@@ -14,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        cfg: [def, def-8, def-4, both-8]
+        cfg: [def, def-16, def2, def-16b]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -31,7 +32,7 @@ jobs:
         env: { BROWSER: webkit, NOMEM: '1', WGET25: '1', CORNERS: '1' }
         run: |
           c=${{ matrix.cfg }}; g=; wc=; mem=384; mb=
-          case $c in off) g=off;; both) g=both;; f1) wc=1;; both-f1) g=both; wc=1;; def-256) mem=256;; def-512) mem=512;; def-8) mb=8;; def-4) mb=4;; both-8) g=both; mb=8;; esac
+          case $c in off) g=off;; both) g=both;; f1) wc=1;; both-f1) g=both; wc=1;; def-256) mem=256;; def-512) mem=512;; def-8) mb=8;; def-16|def-16b) mb=16;; def-4) mb=4;; both-8) g=both; mb=8;; esac
           for r in a b; do MEM=$mem UKGC=$g UKGCMB=$mb WISPCOPY=$wc OUT=h3-$r timeout 1260 node tests/mem1-page-memory.mjs > h3-$r.log 2>&1 || true; done
       - name: Summary
         if: always()

@@ -17,7 +17,7 @@
 import { createKernel, checkSupport, ConsoleRouter } from './vendor/unkernel/web.mjs?v=2';
 import { serveInkWasi } from './inkwasi.js?v=7';
 import { hostMount } from './mnt-fs.js?v=2';
-import { install as gcProbe } from './gcprobe.js?v=5';
+import { install as gcProbe } from './gcprobe.js?v=6';
 import { install as wispCopy, WISPCOPY_DEFAULT } from './wispcopy.js?v=1';
 
 const UK_VERSION = '0.3.0-261130-3ef745b'; // = vendor/unkernel/VERSION; item BF1: which engine last used the saved disk (localStorage uk-disk-engine)
@@ -304,7 +304,7 @@ export function boot({ emit }) {
   {
     const wk = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) || (/AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|Edg|Firefox|OPR/.test(navigator.userAgent));
     const m = q.get('ukgc') || (wk ? 'worker' : 'off');
-    if (m === 'worker' || m === 'page' || m === 'both') gcProbe(m, (info.gc = {}), (Math.max(1, Math.min(64, parseInt(q.get('ukgcmb'), 10) || 16)) << 20));
+    if (m === 'worker' || m === 'page' || m === 'both') gcProbe(m, (info.gc = {}), (Math.max(1, Math.min(64, parseInt(q.get('ukgcmb'), 10) || 4)) << 20));
   }
   // item F1/H3: fewer copies on the Wisp receive path in the kernel Worker (wispcopy.js); ?wispcopy=0|1 (default off until measured)
   info.wispcopy = {};
