@@ -144,7 +144,7 @@ function stLines(r) {
   L.push(r.killed ? 'TAB CLOSED by the browser during: ' + r.killed + ' (the steps above finished): this is the device limit' : r.running ? 'running…' : 'Tab survived every step.');
   return L;
 }
-function stShow(r) {
+function memtShow(r) {
   const o = $('st-out'); if (!o) return;
   o.textContent = r ? stLines(r).join('\n') : ''; $('st-copy').hidden = !r || r.running;
 }
@@ -157,7 +157,7 @@ async function selfTest() {
   if (!confirm('Test memory on this device until it gives up: about ' + (ST_SMALL ? 2 : 10) + ' minutes. It types commands into the terminal (let any running program finish first), downloads ' + (ST_SMALL ? 16 : 128) + ' MB from the Alpine mirror through the relay, runs programs of ' + (ST_SMALL ? '64 MB to 384 MB' : '150 MB to 4 GB') + ' in Linux (zram and the swap disk), then asks for more and more memory until Safari says no. Safari will probably CLOSE THIS TAB near the end: that is the measurement. Linux saves your files first only at the normal steps, so Export what you need before. Open the page again and Settings shows the result. Continue?')) return;
   $('selftest').disabled = true;
   const r = { at: Date.now(), small: ST_SMALL, running: true, steps: [] };
-  const save = (step) => { r.step = step; stSet(ST_KEY, r); stShow(r); };
+  const save = (step) => { r.step = step; stSet(ST_KEY, r); memtShow(r); };
   try {
     save('info');
     const inf = await stRun("echo RAM=$(awk '/MemTotal/{print int($2/1024)}' /proc/meminfo) SWAP=$(awk '/SwapTotal/{print int($2/1024)}' /proc/meminfo)", 30000);
@@ -184,12 +184,12 @@ async function selfTest() {
       c.onerror = () => { clearTimeout(to); end({ mb: 0, err: 'error' }); }; c.postMessage({ type: 'calibrate', maxMb: ST_SMALL ? 256 : 4096 }); });
     r.steps.push({ name: 'room probe', room: Math.max(0, (room.mb || 1) - 1), capped: !!room.capped, ok: !room.err, why: room.err || '' });
   } catch (e) { r.steps.push({ name: 'error', ok: false, why: String(e && e.message || e).slice(0, 80) }); }
-  r.running = false; delete r.step; stSet(ST_KEY, null); stSet(ST_LAST, r); stShow(r);
+  r.running = false; delete r.step; stSet(ST_KEY, null); stSet(ST_LAST, r); memtShow(r);
   $('selftest').disabled = false;
 }
 $('selftest').onclick = () => { selfTest(); };
 $('st-copy').onclick = () => { const t = $('st-out').textContent; (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => { $('st-copy').textContent = 'Copied'; setTimeout(() => { $('st-copy').textContent = 'Copy result'; }, 1500); }, () => { const a = document.createElement('textarea'); a.value = t; document.body.appendChild(a); a.select(); try { document.execCommand('copy'); } catch (e) {} a.remove(); }); };
-stShow(stGet(ST_LAST));
+memtShow(stGet(ST_LAST));
 
 /* ---- Settings: distro, machine (cores, memory, disk as sliders with their points), network checkboxes ----
    unkernel reads them at boot (start message `uk`); ?mem= / ?net=0 / ?wisp= in the address still win.
