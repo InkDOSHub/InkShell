@@ -195,10 +195,7 @@ try {
   if (!(await until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 180000))) throw new Error('no prompt');
   await p.waitForFunction(() => window.__uk && window.__uk.wasi !== 'starting', null, { timeout: 120000 }).catch(() => {});
   await p.waitForTimeout(5000);
-  guestRelay = await p.evaluate(() => (window.__uk && window.__uk.relay) || null);
-  const skipped = await p.evaluate(() => (window.__uk && window.__uk.relaySkipped) || []);
-  const gtok = await p.evaluate(() => (window.__uk && window.__uk.relayToken) || null);
-  row(guestRelay === RELAY && gtok === 'ok', 'R4 page happy path: Turnstile (test sitekey) -> /token -> relay with ?t=', `relay=${guestRelay} token=${gtok} skipped=${skipped.length}`);
+  // item H4: the relay (and its token) is chosen at the guest's first network use, so it is read after the wgets
   const gr = [];
   for (let i = 0; i < 3; i++) {
     const id = 'r1x' + i;
@@ -210,6 +207,10 @@ try {
     const rc = s ? +(/-rc=(\d+)/.exec(s.slice(s.lastIndexOf(id + '-rc='))) || [0, -1])[1] : -1;
     if (rc === 0) gr.push(FILE.size / 1048576 / (ms / 1000));
   }
+  guestRelay = await p.evaluate(() => (window.__uk && window.__uk.relay) || null);
+  const skipped = await p.evaluate(() => (window.__uk && window.__uk.relaySkipped) || []);
+  const gtok = await p.evaluate(() => (window.__uk && window.__uk.relayToken) || null);
+  row(guestRelay === RELAY && gtok === 'ok', 'R4 page happy path: Turnstile (test sitekey) -> /token -> relay with ?t=', `relay=${guestRelay} token=${gtok} skipped=${skipped.length}`);
   guestMbs = gr.length ? gr.slice().sort((a, b) => a - b)[gr.length >> 1] : null;
   row(gr.length === 3, 'guest wget via the CI Worker with a token, 3 reps', `median ${f2(guestMbs)} MB/s (${gr.map(f2).join(' / ')}) [${TAG}] (baseline 0.5; gain wanted >= 1.0)`);
   await p.evaluate(() => term.clear());
