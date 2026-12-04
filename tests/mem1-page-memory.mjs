@@ -132,10 +132,14 @@ const dog = setTimeout(() => { err += 'watchdog 40 min; '; say('WATCHDOG'); fini
 let boot = 0, f1 = null;
 try {
   const t0 = Date.now();
-  await lim(p.goto(BASE + '?engine=unkernel&mem=' + (process.env.MEM || 384) + (process.env.WISPCOPY ? '&wispcopy=' + process.env.WISPCOPY : '') + (process.env.UKGC ? '&ukgc=' + process.env.UKGC : '') + (process.env.UKGCMB ? '&ukgcmb=' + process.env.UKGCMB : '')), 60000, 'load');
+  await lim(p.goto(BASE + '?engine=unkernel&mem=' + (process.env.MEM || 384) + (process.env.WISPCOPY ? '&wispcopy=' + process.env.WISPCOPY : '') + (process.env.UKGC ? '&ukgc=' + process.env.UKGC : '') + (process.env.UKGCMB ? '&ukgcmb=' + process.env.UKGCMB : '') + (process.env.LAZYNET ? '&lazynet=' + process.env.LAZYNET : '') + (process.env.QS || '')), 60000, 'load');
   await lim(p.evaluate(() => { if (!w) $('start').click(); }), 30000, 'start');
   if (!(await until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 240000))) throw new Error('no prompt');
   boot = Date.now() - t0;
+  if (process.env.REBOOT) { // item H4: a second boot (set-up done, /data kept) = the iPad's usual boot without network at start
+    await lim(p.reload(), 60000, 'reload'); await lim(p.evaluate(() => { if (!w) $('start').click(); }), 30000, 'start2');
+    if (!(await until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 240000))) throw new Error('no prompt after reload');
+  }
   say(`prompt after ${boot} ms`);
   await stg('1 boot + 10 s idle', async () => { await p.waitForTimeout(10000); return await sh('cat /run/inksoc-swap /run/inksoc-zram 2>/dev/null | tr "\\n" " "; echo', 30000); });
   if (process.env.WGET25 && isoUrl) await stg('1b wget 25 MB via Wisp', async () => {
@@ -158,6 +162,7 @@ try {
   if (!process.env.NOMEM) await stg('6 memtest 512M (zram + swap disk)', () => sh('memtest 512M 2>&1 | tail -n 2', 900000));
   if (!process.env.NOMEM) await stg('7 rest 15 s', async () => { await p.waitForTimeout(15000); });
 } catch (e) { err += String(e && e.message || e); say('ERROR ' + (e && e.stack || e)); }
+let ln = '?'; try { ln = await lim(p.evaluate(() => JSON.stringify({ l: (window.__uk || {}).lazynet || null, relay: (window.__uk || {}).relay, tok: (window.__uk || {}).relayToken })), 5000, 'lazynet'); } catch (e) {}
 let wc = '?', gc = '?'; try { wc = await lim(p.evaluate(() => JSON.stringify((window.__uk || {}).wispcopy || {})), 5000, 'wispcopy'); gc = await lim(p.evaluate(() => JSON.stringify((window.__uk || {}).gc || {})), 5000, 'gc'); } catch (e) {}
 clearInterval(timer); clearTimeout(dog);
 await ctx.close().catch(() => {});
@@ -176,6 +181,7 @@ function finish() {
     `[${TAG}] idle -> end: PSS ${idle ? idle.end.total : '-'} -> ${after ? after.end.total : '-'}; anon ${idle ? idle.end.anon : '-'} -> ${after ? after.end.anon : '-'}; Memory ${idle ? idle.end.big : '-'} -> ${after ? after.end.big : '-'}`,
     `[${TAG}] wispcopy=${process.env.WISPCOPY || '(default)'} state ${wc}`,
     `[${TAG}] ukgc=${process.env.UKGC || 'off'} (item H1) state ${gc}`,
+    `[${TAG}] lazynet=${process.env.LAZYNET || '(default)'} (item H4) state ${ln}`,
     ...(f1 ? [`[${TAG}] 25 MB wget: ${f1.mb} MB in ${f1.s} s = ${f1.mbps} MB/s; anon +${f1.anon} MB (${f1.perMB} MB per MB), peak PSS +${f1.pss} MB`] : []),
     ...(err ? [`[${TAG}] ERROR: ${err.slice(0, 300)}`] : []),
   ].join('\n');

@@ -18,6 +18,7 @@ import { createKernel, checkSupport, ConsoleRouter } from './vendor/unkernel/web
 import { serveInkWasi } from './inkwasi.js?v=7';
 import { hostMount } from './mnt-fs.js?v=2';
 import { install as gcProbe } from './gcprobe.js?v=6';
+import { install as lazyNet } from './lazynet.js?v=3';
 
 const UK_VERSION = '0.3.0-261130-3ef745b'; // = vendor/unkernel/VERSION; item BF1: which engine last used the saved disk (localStorage uk-disk-engine)
 const HUB_WISP = 'wss://hub.inkdos.workers.dev/net/wisp/'; // the old InkDOS Hub relay: still a known value, not a default
@@ -33,6 +34,7 @@ const OWN_RELAY_HOST = /(^|\.)feitores-varanda-0a\.workers\.dev$/; // wisp (prod
 const TS_SITEKEY = '0x4AAAAAAGeWfmyO-G3-w2yV'; // public Turnstile sitekey, widget inkshell-wisp (invisible)
 const TS_SCRIPT = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
 const TOKEN_WAIT_MS = 12000;
+const LAZY_WAIT_MS = 16000, LAZY_TOKEN_MS = TOKEN_WAIT_MS; // item H4: the token gets 12 s (as at boot before), then the fallback; the stand-in waits 16 s (lazynet.js stretches the SDK's 10 s)
 const DISTRO = new URL('vendor/unkernel/alpine.erofs', location.href).href;
 // item S2: the npm bundle with its kernel rebuilt with CONFIG_SWAP=y (vendor/unkernel/KERNEL); ?v= so browsers drop the old one
 const KERNEL = new URL('vendor/unkernel/unkernel.wasm?v=3', location.href);
@@ -324,7 +326,7 @@ export function boot({ emit }) {
   }
   async function setupWasi() {
     const tw = performance.now();
-    const r = await fetch(new URL('overlay.tar?v=70', location.href));
+    const r = await fetch(new URL('overlay.tar?v=71', location.href));
     if (!r.ok) throw new Error('overlay.tar: HTTP ' + r.status);
     const tar = new Uint8Array(await r.arrayBuffer());
     const sid = (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2)).replace(/-/g, '');
@@ -548,7 +550,9 @@ export function boot({ emit }) {
     }
     dim('[ OK ] Checked browser features (' + Math.round(performance.now() - t0) + ' ms)');
     // item R4: the Turnstile check for our relay runs while the swap and disks are prepared (awaited at the relay pick)
-    if (m.network !== 'off' && q.get('net') !== '0') for (const u of relayFromQuery(q.get('wisp')).list) if (ownRelay(u)) relayWithToken(u).catch(() => {});
+    // item H4: by default the check waits for the guest's first network use (lazynet.js); ?lazynet=0 = here, as before
+    const LAZY = q.get('lazynet') !== '0';
+    if (!LAZY && m.network !== 'off' && q.get('net') !== '0') for (const u of relayFromQuery(q.get('wisp')).list) if (ownRelay(u)) relayWithToken(u).catch(() => {});
     // Settings (app.js, start message `uk`): cores, memory, disk size, relays; the address (?mem=, ?net=0, ?wisp=) wins
     const uk = m.uk || {};
     // swap (items S2/S3): Settings > Memory > Swap (app.js swapOn(), on by default); ?swap=0 / ?swap=1 wins
@@ -606,6 +610,26 @@ export function boot({ emit }) {
       const relay = relayFromQuery(q.get('wisp'));
       if (relay.rejected) dim('[network: ?wisp= ignored, only wss:// relays are accepted; using the default relay]');
       if (relay.custom) { dim('[network: custom relay ' + relay.host + ' (from the address)]'); relayBanner(relay.host); }
+      if (LAZY && ownRelay(relay.list[0])) {
+        // item H4: the SDK gets our relay's bare address; the first guest connection asks here for the real one
+        const rest = relay.list.filter((u) => !ownRelay(u)), fall = rest.length ? rest[0] : ANURA_WISP;
+        const setRelay = (url) => { info.relay = bare(url); try { const nl = document.getElementById('net-label'); if (nl) nl.textContent = relayLabel(bare(url)); } catch (e) {} };
+        info.lazynet = {};
+        lazyNet(info.lazynet, OWN_RELAY_HOST.source, LAZY_WAIT_MS, async () => {
+          let timer;
+          try {
+            const url = await Promise.race([relayWithToken(relay.list[0]), new Promise((_, rej) => { timer = setTimeout(() => rej(new Error('no token within ' + LAZY_TOKEN_MS / 1000 + ' s')), LAZY_TOKEN_MS); })]);
+            info.relayToken = 'ok'; setRelay(url); return url;
+          } catch (e) {
+            const why = String(e && e.message || e);
+            info.relayToken = 'fail: ' + why; info.relaySkipped = [bare(relay.list[0])];
+            dim('[network: own relay check failed (' + why + '), using ' + new URL(fall).host + ']');
+            setRelay(fall); return fall;
+          } finally { clearTimeout(timer); }
+        });
+        info.relay = 'lazy';
+        net = { kind: 'net', backend: { kind: 'wisp', servers: [bare(relay.list[0])] } };
+      } else {
       const list = await tokenizeRelays(relay.list, (why) => { // item R4
         info.relayToken = why ? 'fail: ' + why : 'ok';
         if (why) dim('[network: own relay check failed (' + why + '), trying the next]');
@@ -616,6 +640,7 @@ export function boot({ emit }) {
       info.relay = bare(pick.url);
       try { const nl = document.getElementById('net-label'); if (nl) nl.textContent = relayLabel(bare(pick.url)); } catch (e) {}
       net = { kind: 'net', backend: { kind: 'wisp', servers: [pick.url] } };
+      }
     }
     const disks = [];
     if (q.get('data') !== '0') {

@@ -85,8 +85,17 @@ chmod 755 /usr/local/sbin/awk
 # BusyBox awk while the lazy background "apk add mawk" fought the user for the CPU; 200 ms with mawk). Last step before the helpers,
 # after binfmt_misc points to inkwasi (no WebAssembly program runs before that). Root only (the page runs this as root), bounded by
 # timeout; offline or on failure BusyBox stays and the lazy install above is the fallback (it is tried again at the first awk).
+# item H4: mawk kept on the saved disk (/data/.inksoc/bin): the root file system is new at each boot, so MK1 fetched mawk at
+# every boot, a network use (and with it the Turnstile check, ~164 MB of page memory in WebKit) even for a session without network
+K=/data/.inksoc/bin/mawk
+if [ -z "$INKSOC_BUSYBOX" ] && [ ! -x /usr/bin/mawk ] && [ -x $K ]; then
+  cp $K /usr/bin/mawk 2>/dev/null && chmod 755 /usr/bin/mawk && /usr/bin/mawk 'BEGIN { exit 0 }' 2>/dev/null || rm -f /usr/bin/mawk $K
+fi
 if [ -z "$INKSOC_BUSYBOX" ] && [ ! -x /usr/bin/mawk ] && [ -x /usr/local/bin/apk ] && [ "$(/bin/busybox id -u)" = 0 ]; then
   /bin/busybox timeout 60 /usr/local/bin/apk add -q mawk > /dev/null 2>&1 < /dev/null || echo "inksoc-uk-setup: mawk not installed (BusyBox awk until it is)"
+fi
+if [ -x /usr/bin/mawk ] && [ ! -x $K ] && /bin/busybox grep -q ' /data ' /proc/mounts 2>/dev/null; then
+  mkdir -p /data/.inksoc/bin 2>/dev/null && cp /usr/bin/mawk $K.tmp 2>/dev/null && mv $K.tmp $K 2>/dev/null || rm -f $K.tmp
 fi
 # network helper of WebAssembly programs (python3 urllib: /etc/inksoc/python/inksoc_net.py -> 127.0.0.1:9417),
 # as on InkSoC (/etc/inksoc/start); on unkernel it was missing, so WASM python3 had no network (iPhone 30/11)

@@ -1,0 +1,53 @@
+name: H4 lazy Turnstile
+# Item H4: Turnstile only at the guest's first network use (lazynet.js). Page PSS after boot + 10 s idle (no network yet) with the
+# lazy check (default) vs ?lazynet=0 (the old boot-time check), then a 60 MB wget must still work (relay picked at first use).
+# Round 2: a second boot (the first one's set-up apk is a network use) and the always-pass test sitekey (Turnstile fully loads).
+# WebKit, ?mem=384, 2 runs per config, configs in parallel (owner 4/12). The token happy path is checked by r1-relay.yml.
+on:
+  pull_request:
+    paths: ['lazynet.js', '.github/workflows/h4-lazy.yml']
+  workflow_dispatch:
+jobs:
+  h4:
+    strategy:
+      fail-fast: false
+      matrix:
+        cfg: [lazy, eager]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: syntax
+        run: node --check tests/mem1-page-memory.mjs && node --check unkernel.js && node --check lazynet.js
+      - name: Playwright 1.65.1 (WebKit)
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
+      - name: MEM1 boot + wget ${{ matrix.cfg }} [CI-WebKit]
+        timeout-minutes: 30
+        env:
+          BROWSER: webkit
+          NOMEM: '1'
+          NONODE: '1'
+          REBOOT: '1'
+          QS: '&tsk=1x00000000000000000000AA'
+        run: |
+          l=1; [ "${{ matrix.cfg }}" = eager ] && l=0
+          for r in a b; do LAZYNET=$l OUT=h4-$r timeout 840 node tests/mem1-page-memory.mjs > h4-$r.log 2>&1 || true; done
+      - name: Summary
+        if: always()
+        run: |
+          { echo '=== SUMMARY ==='
+            for r in a b; do
+              f=h4-$r-summary.txt; [ -s $f ] || { echo "FAIL ${{ matrix.cfg }}-$r no summary"; continue; }
+              st() { grep -h "\] $1" $f | sed 's/.*s, peak/peak/; s/, code.*//' | cut -c1-40; }
+              echo "${{ matrix.cfg }}-$r boot[$(st 1)] wget60[$(st 3)] $(grep -h '\] 3 wget' $f | grep -o 'rc=[0-9]*' | tail -n 1)"
+              echo "  $(grep -h 'lazynet=' $f | sed 's/.*state //' | cut -c1-200)"
+            done; } | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: h4-${{ matrix.cfg }}
+          path: 'h4-*'
