@@ -1,0 +1,38 @@
+name: TS-MEM Turnstile cost
+# Item TS-MEM (measure only): page memory and boot time with vs without the R4 Turnstile iframe (tests/ts-mem.mjs).
+# WebKit only, 3 runs per mode, alternating.
+on:
+  pull_request:
+    paths: ['tests/ts-mem.mjs', '.github/workflows/ts-mem.yml']
+  workflow_dispatch:
+jobs:
+  tsmem:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: syntax
+        run: node --check tests/ts-mem.mjs
+      - name: Playwright 1.65.1 (WebKit)
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
+      - name: TS-MEM Turnstile cost [CI-WebKit]
+        timeout-minutes: 56
+        env: { BROWSER: webkit }
+        run: |
+          set -o pipefail
+          timeout 3200 node tests/ts-mem.mjs 2>&1 | tee ts-mem.log
+      - name: Summary
+        if: always()
+        run: |
+          { echo '=== SUMMARY ==='; cat ts-mem-summary.txt 2>/dev/null || echo 'FAIL no summary (the test did not finish)'; } | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ts-mem
+          path: |
+            ts-mem.log
+            ts-mem.json
+            ts-mem-summary.txt
