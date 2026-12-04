@@ -106,7 +106,7 @@ $('calib').onclick = async () => {
     if (d.done) {
       c.terminate(); $('calib').disabled = false; showMem(); tune();
       if (d.capped) $('mem-text').textContent += ' (Checked up to ' + d.mb + ' MB: enough for this browser.)';
-      if (was) setTimeout(() => { if (!w) start(); }, wk ? 1500 : 0); // the probe's memory goes first
+      if (was) setTimeout(() => { if (!w) start(); }, wk ? 4000 : 0); // the probe's memory goes first (iPhone: 1.5 s was too short)
     }
   };
   c.onerror = () => { c.terminate(); const s = limits.get(); if (s.calib) s.calib.running = false; limits.set(s); $('calib').disabled = false; showMem(); if (was && !w) start(); };
@@ -163,6 +163,7 @@ let lowHint = '';
 }
 addEventListener('pagehide', () => aliveMark(false));
 showMem();
+let bootTries = 0; // item CAL-RESTART: unkernel start attempts that failed in a row (reset at the prompt)
 let bootTail = null; // the end of the output while a start has not reached the prompt yet
 const gib = (n) => n + ' GB';
 const mib = (n) => (n >= 1024 ? (n / 1024) + ' GB' : n + ' MB');
@@ -388,7 +389,7 @@ function start() {
     const m = ev.data;
     if (m.type === 'out') {
       term.write(m.text);
-      if (bootTail !== null) { bootTail = (bootTail + m.text).slice(-200); if (/[$#⇒] ?$/.test(bootTail.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\s+$/, ' '))) { bootTail = null; bootMark(false); aliveMark(true); } }
+      if (bootTail !== null) { bootTail = (bootTail + m.text).slice(-200); if (/[$#⇒] ?$/.test(bootTail.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\s+$/, ' '))) { bootTail = null; bootMark(false); aliveMark(true); bootTries = 0; } }
     }
     else if (m.type === 'file') dlGot(m);
     else if (m.type === 'ls') { if (nudgeProbe && m.items && $('dl').hidden) nudgeProbed(m); else dlShow(m); }
@@ -407,6 +408,14 @@ function start() {
       if (w) w.terminate();
       w = null; UKP.cpus = 1; saveUKP();
       start();
+    }
+    else if (m.type === 'done' && m.boot && UK && bootTries < 2 && !new URLSearchParams(location.search).has('ukfail')) { // item CAL-RESTART: try again before giving up (iPhone after Calibrate:
+      // the probe's 512 MB was not given back yet when Linux started again, "kernel worker failed to start"; closing the tab fixed it)
+      bootTries++; const wait = bootTries * 5;
+      term.write('\r\n\x1b[33m[unkernel did not start (' + (m.error || '?') + '): the browser may still be giving memory back; trying again in ' + wait + ' s]\x1b[0m\r\n');
+      if (w) w.terminate();
+      w = null;
+      setTimeout(() => { if (!w) start(); }, wait * 1000);
     }
     else if (m.type === 'done' && m.boot && UK) { // unkernel could not start here: say so; InkSoC only by the user's choice
       term.write('\r\n\x1b[33m[unkernel did not start: ' + (m.error || '?') + ']\x1b[0m\r\nSettings, at the bottom: start the reserve engine, InkSoC (x86-64).\r\n');

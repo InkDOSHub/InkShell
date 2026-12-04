@@ -152,6 +152,7 @@ Autorizações em vigor (semana 3, até ter 1/12): sem teto de 30 pts; 27/11 sem
 - **Contorno para o usuário**: comando WASM sem uma função → chamar a versão x86 pelo caminho completo (`busybox find ...`, `/usr/bin/python3` após `apk add --x86 python3`).
 
 ## 10. Log (1 linha por merge, mais nova em cima)
+- 2026-12-04 | CAL-RESTART (#326, 1 pt) | iPhone: Linux did not start after Calibrate until the tab was reopened | restart waits 4 s after the probe in WebKit; a failed unkernel start retries twice (5 s, 10 s) | owner checks on the iPhone
 - 2026-12-04 | H7 (#323, 2 pts) | opt-in tuning in WebKit: Calibrate keeps 320 MB (capped probe) or lowers to 256; a tab closed without pagehide only suggests one step lower; 320 on the slider | b2-calibrate [CI-WebKit] | HX (all together, 3 laps without reload), H8
 - 2026-12-04 | WARM1 (#322, 1 pt, measure, 2 of 2 CI rounds) | first-transfer mark: sizes 4/64/64 MB in one tab, then 64 MB at 3/20/max MB/s [CI-WebKit] | ~3.3 MB garbage per MB up to a plateau of ~+210-225 MB (Worker heap budget), rate does not matter; GC bursts give it back after (0 at 30 s); explains why q/f/coalescing showed no gain | iPad check of the plateau; H7, HX, H8
 - 2026-12-04 | WK-GC (#320, 1 pt, measure, 2 of 2 CI rounds) | one trigger at a time, 64 MB each [CI-WebKit] | guest CPU ~0, bare WebSocket 0.95 MB/MB, idle/wake ~3 KB each but wget has only ~150 idles per 64 MB; coalesced wakes: no gain; 2nd wget in the same tab +0 MB in all variants: the growth is a one-time high-water mark of the first transfer | WARM1, then H7, HX, H8
