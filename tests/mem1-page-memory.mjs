@@ -150,11 +150,13 @@ try {
   });
   // item H3: one corner at a time. D = disk writes without network; P = WASM program runs (page side), after python3 is installed
   if (process.env.CORNERS) await stg('D dd 100 MB to disk, no network', () => sh('dd if=/dev/urandom of=/root/h3.bin bs=1M count=100 2>&1 | tail -n 1; sync; rm -f /root/h3.bin; sync; echo rc=$?', 300000));
-  await stg('2 apk add python3 (WASM, 31 MB via Wisp)', () => sh('apk add --no-mirror python3 2>&1 | tail -n 1; echo rc=$?', 600000));
+  // item H6: a guest command after boot (swappiness, zram size) and URBAN-only runs (no install stages)
+  if (process.env.PRE) say('PRE: ' + await sh(process.env.PRE, 60000));
+  if (!process.env.ONLYURBAN) await stg('2 apk add python3 (WASM, 31 MB via Wisp)', () => sh('apk add --no-mirror python3 2>&1 | tail -n 1; echo rc=$?', 600000));
   if (process.env.CORNERS) await stg('P python3 x5, no install', () => sh('for i in 1 2 3 4 5; do python3 -c "print(sum(range(10**6)))"; done 2>&1 | tail -n 1; echo rc=$?', 300000));
-  if (isoUrl) await stg('3 wget ~60 MB public file -> /dev/null', () => sh(`timeout 540 wget -q -O /dev/null ${isoUrl}; echo rc=$?`, 600000));
+  if (isoUrl && !process.env.ONLYURBAN) await stg('3 wget ~60 MB public file -> /dev/null', () => sh(`timeout 540 wget -q -O /dev/null ${isoUrl}; echo rc=$?`, 600000));
   // item H5: daily programs of growing size in the guest RAM; how much goes to zram and to the swap DISK (write sectors of the device)
-  if (process.env.URBAN) for (const sz of ['150M', '250M', '350M']) await stg('U memtest ' + sz, () => sh("d=$(grep -v zram /proc/swaps | grep '^/dev' | head -n 1 | cut -d' ' -f1 | sed 's#/dev/##'); w() { if [ -n \"$d\" ]; then set -- $(cat /sys/block/$d/stat); echo $7; else echo 0; fi; }; z() { set -- $(cat /sys/block/zram0/stat 2>/dev/null || echo 0 0 0 0 0 0 0); echo $7; }; a=$(w); b=$(z); memtest " + sz + " 2>&1 | tail -n 1; echo DISKMB=$(( ($(w) - a) / 2048 )) ZRAMMB=$(( ($(z) - b) / 2048 ))", 600000));
+  if (process.env.URBAN) for (const sz of (process.env.URBAN_SIZES || '150M,250M,350M').split(',')) await stg('U memtest ' + sz, () => sh("d=$(grep -v zram /proc/swaps | grep '^/dev' | head -n 1 | cut -d' ' -f1 | sed 's#/dev/##'); w() { if [ -n \"$d\" ]; then set -- $(cat /sys/block/$d/stat); echo $7; else echo 0; fi; }; z() { set -- $(cat /sys/block/zram0/stat 2>/dev/null || echo 0 0 0 0 0 0 0); echo $7; }; a=$(w); b=$(z); memtest " + sz + " 2>&1 | tail -n 1; echo DISKMB=$(( ($(w) - a) / 2048 )) ZRAMMB=$(( ($(z) - b) / 2048 ))", 600000));
   if (!process.env.NONODE) await stg('4 apk add --native nodejs', () => sh('timeout 540 apk add --native nodejs 2>&1 | tail -n 1; echo rc=$?', 600000));
   await stg('5 rest 20 s', async () => { await p.waitForTimeout(20000); });
   if (!process.env.NOMEM) await stg('6 memtest 512M (zram + swap disk)', () => sh('memtest 512M 2>&1 | tail -n 2', 900000));
