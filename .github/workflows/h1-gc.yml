@@ -1,0 +1,40 @@
+name: H1 GC where
+# Item H1 (measure): does an allocation burst every 16 MB received, run IN the kernel Worker (?ukgc=worker) or on the page (?ukgc=page),
+# make WebKit collect the Wisp garbage early? MEM1 sequence without nodejs/memtest (boot, 25 MB wget, apk add python3, 60 MB wget),
+# WebKit, ?mem=384, modes off/worker/page interleaved, 2 runs each. Gain signal: anon peak of the 60 MB wget stage lower than off.
+on:
+  pull_request:
+    paths: ['gcprobe.js', 'tests/mem1-page-memory.mjs', '.github/workflows/h1-gc.yml']
+  workflow_dispatch:
+jobs:
+  h1:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 85
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: syntax
+        run: node --check tests/mem1-page-memory.mjs && node --check unkernel.js && node --check gcprobe.js
+      - name: Playwright 1.65.1 (WebKit)
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
+      - name: MEM1 short sequence per mode [CI-WebKit]
+        timeout-minutes: 70
+        env: { BROWSER: webkit, NOMEM: '1', NONODE: '1', WGET25: '1' }
+        run: |
+          for r in a-off a-worker a-page b-off b-worker b-page; do
+            m=${r#??}; [ "$m" = off ] && m=
+            UKGC=$m OUT=h1-$r timeout 660 node tests/mem1-page-memory.mjs > h1-$r.log 2>&1 || true
+          done
+      - name: Summary
+        if: always()
+        run: |
+          { echo '=== SUMMARY ==='
+            for r in a-off a-worker a-page b-off b-worker b-page; do
+              f=h1-$r-summary.txt; [ -s $f ] || { echo "FAIL $r no summary"; continue; }
+              echo "$r $(grep -h '3 wget' $f | sed 's/.*peak/peak/' | cut -c1-110) | $(grep -h 'ukgc=' $f | sed 's/.*state //' | cut -c1-150)"
+            done; } | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: h1, path: 'h1-*' }

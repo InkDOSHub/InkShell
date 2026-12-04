@@ -17,6 +17,7 @@
 import { createKernel, checkSupport, ConsoleRouter } from './vendor/unkernel/web.mjs?v=2';
 import { serveInkWasi } from './inkwasi.js?v=7';
 import { hostMount } from './mnt-fs.js?v=2';
+import { install as gcProbe } from './gcprobe.js?v=1';
 
 const UK_VERSION = '0.3.0-261130-3ef745b'; // = vendor/unkernel/VERSION; item BF1: which engine last used the saved disk (localStorage uk-disk-engine)
 const HUB_WISP = 'wss://hub.inkdos.workers.dev/net/wisp/'; // the old InkDOS Hub relay: still a known value, not a default
@@ -296,6 +297,8 @@ export function boot({ emit }) {
   let startMsg = null, memData = false, setupDone = false;
   const t0 = performance.now();
   const info = (window.__uk = { t0, stages: [], wasi: 'starting' });
+  // item H1 (tests only): ?ukgc=worker|page counts Wisp bytes in the kernel Worker and runs an allocation burst every 16 MB (gcprobe.js)
+  if (/^(worker|page)$/.test(q.get('ukgc') || '')) gcProbe(q.get('ukgc'), (info.gc = {}));
   const later = []; // messages that need the kernel (store, files, mounts) before it is up
   const PATH = 'export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin; ';
   const root = (cmd, args = [], o = {}) => vm.exec('sh', ['-c', PATH + cmd, ...args], { user: 'root', timeout: 120000, ...o });
