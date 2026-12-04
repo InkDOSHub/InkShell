@@ -86,6 +86,13 @@ async function swapPlan(wantMB, freed) {
   if (!quota) return Object.assign(plan, { mb: wantMB, why: 'the setting (this browser gives no storage estimate)' });
   plan.reserveMB = Math.round(Math.max(512 * MiB, quota * 0.2) / MiB);
   const room = Math.floor((quota - usage) / MiB) - plan.reserveMB;
+  // item PRIV1 (owner's iPhone, private tab, 4/12): quota ~1 GB, swap disk ~330 MB, and the tab was closed at memtest 450M while
+  // the normal tab ran memtest 4G. A private tab keeps its files in memory, so a swap disk there takes the tab's own memory.
+  // A quota under 2 GB on a phone/tablet browser = no swap disk (zram only: the guest kills a too-big program, the tab lives).
+  // CI serves on localhost with a ~1 GB quota on a real disk: the rule is off there unless ?swapsmall=1 (its test).
+  const sq = new URLSearchParams(location.search);
+  if (quota < 2048 * MiB && (sq.get('swapsmall') === '1' || !/^(localhost|127\.0\.0\.1)$/.test(location.hostname)))
+    return Object.assign(plan, { mb: 0, small: true, why: `small storage quota ${plan.quotaMB} MB (a private tab? its files live in the tab's memory, so a swap disk there would use the memory it should save)` });
   if (room >= wantMB) return Object.assign(plan, { mb: wantMB, why: 'the setting' });
   const mb = Math.max(0, Math.floor(room / 8) * 8);
   return Object.assign(plan, { mb, why: `storage quota ${plan.quotaMB} MB, used ${plan.usageMB} MB, ${plan.reserveMB} MB kept for /data` });
@@ -595,7 +602,7 @@ export function boot({ emit }) {
     }
     // no OPFS (private window, ...): the S2 swap file on /data, capped by the same quota plan (INKSOC_SWAPMB)
     const swapSpecs = plan && plan.mb >= 64 ? await swapDisks(plan.mb).catch((e) => { dim('[no swap disk: ' + (e && e.message || e) + ']'); swapWhy = ''; return null; }) : null;
-    if (plan && plan.mb < 64) { swapWhy = 'only ' + plan.mb + ' MB left: ' + plan.why; dim('[no swap disk: ' + swapWhy + '; zram only]'); }
+    if (plan && plan.mb < 64) { swapWhy = (plan.small ? '' : 'only ' + plan.mb + ' MB left: ') + plan.why; dim('[no swap disk: ' + swapWhy + '; zram only]'); }
     swapDev = swapSpecs ? swapSpecs[0].size / 512 : 0;
     const WORKER = SMP || !!swapSpecs;
     if (cpus > 1) dim('[ .. ] ' + (SMP ? 'Kernel in Web Workers (' + cpus + ' CPUs)' : 'Kernel in the page: 1 CPU (more need an isolated page)'));

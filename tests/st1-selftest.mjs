@@ -47,6 +47,14 @@ try {
   await p.waitForTimeout(2000);
   const k = await p.evaluate(() => $('st-out').textContent);
   check(/TAB CLOSED by the browser during: memtest 450M/.test(k), 'a test cut short is reported on the next load with its step', k);
+  if (WK) { // item PRIV1: a small storage quota (private tab) boots with no swap disk, zram only
+    await p.evaluate(() => localStorage.removeItem('inkshell-selftest-last'));
+    await p.goto('http://localhost:8133/index.html?engine=unkernel&swapsmall=1');
+    await p.evaluate(() => { if (!w) $('start').click(); });
+    await p.waitForFunction(() => !!w && bootTail === null, null, { timeout: 240000, polling: 500 }).catch(() => {});
+    const scr = await p.evaluate(() => { const b = term.buffer.active; let s = ''; for (let i = 0; i < b.length; i++) s += (b.getLine(i)?.translateToString(true) || '') + '\n'; return s; });
+    check(/no swap disk: small storage quota/.test(scr) && /zram only/.test(scr), 'PRIV1: small quota (private tab) boots without a swap disk, zram only', scr.split('\n').filter((l) => /swap/.test(l)).join(' | ').slice(0, 300));
+  }
 } catch (e) { check(false, 'test ran', String(e && e.stack || e)); }
 const sum = ['=== SUMMARY ===', ...names, `${names.length - bad}/${names.length} passed ${TAG}`, ...report.split('\n').slice(1, 10).map((l) => TAG + ' ' + l)].join('\n');
 console.log(sum);

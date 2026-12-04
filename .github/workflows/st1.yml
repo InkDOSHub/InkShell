@@ -2,7 +2,7 @@ name: ST1 memory self-test button
 # Item ST1: Settings > Memory > Test memory on this device, small sizes, WebKit; and a test cut short reported on the next load.
 on:
   pull_request:
-    paths: ['app.js', 'index.html', 'tests/st1-selftest.mjs', '.github/workflows/st1.yml']
+    paths: ['app.js', 'index.html', 'unkernel.js', 'tests/st1-selftest.mjs', '.github/workflows/st1.yml']
   workflow_dispatch:
 jobs:
   st1:
