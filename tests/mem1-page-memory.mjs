@@ -129,22 +129,33 @@ async function stg(name, fn) {
   say(`[${TAG}] ${name}: ${ms} ms; peak PSS ${pk.total} (web ${pk.web}: guest Memory ${pk.big} code ${pk.code} anon ${pk.anon} file ${pk.file}; net ${pk.net} ui ${pk.ui} gpu ${pk.gpu}); end PSS ${last.total}; guest ${JSON.stringify(g)}; ${out.slice(-100)}`);
 }
 const dog = setTimeout(() => { err += 'watchdog 40 min; '; say('WATCHDOG'); finish(); }, 40 * 60000);
-let boot = 0;
+let boot = 0, f1 = null;
 try {
   const t0 = Date.now();
-  await lim(p.goto(BASE + '?engine=unkernel&mem=384'), 60000, 'load');
+  await lim(p.goto(BASE + '?engine=unkernel&mem=384' + (process.env.WISPCOPY ? '&wispcopy=' + process.env.WISPCOPY : '') + (process.env.UKGC ? '&ukgc=' + process.env.UKGC : '')), 60000, 'load');
   await lim(p.evaluate(() => { if (!w) $('start').click(); }), 30000, 'start');
   if (!(await until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 240000))) throw new Error('no prompt');
   boot = Date.now() - t0;
   say(`prompt after ${boot} ms`);
   await stg('1 boot + 10 s idle', async () => { await p.waitForTimeout(10000); return await sh('cat /run/inksoc-swap /run/inksoc-zram 2>/dev/null | tr "\\n" " "; echo', 30000); });
+  if (process.env.WGET25 && isoUrl) await stg('1b wget 25 MB via Wisp', async () => {
+    // item F1: exact rx bytes from the NIC counter, wall time on the host; garbage per byte = anon growth / MB received
+    const rx = async () => val(await sh('echo RXB=$(awk \'/eth0|enp|ens/ {gsub(":"," "); print $2}\' /proc/net/dev | head -n 1)', 30000), 'RXB');
+    const r0 = await rx(), a0 = sample(), t1 = Date.now();
+    await sh(`timeout 300 sh -c 'wget -q -O - ${isoUrl} | head -c 26214400 > /dev/null'; echo rc=$?`, 330000);
+    const ms = Date.now() - t1, r1 = await rx(), a1 = sample();
+    const mb = (r1 - r0) / 1048576; let pk = a1; for (const x of tl.slice(-Math.ceil(ms / 2000) - 2)) if (x.total > pk.total) pk = x;
+    f1 = { mb: +mb.toFixed(1), s: +(ms / 1000).toFixed(1), mbps: +(mb / (ms / 1000)).toFixed(2), anon: a1.anon - a0.anon, pss: pk.total - a0.total, perMB: +((a1.anon - a0.anon) / Math.max(mb, 1)).toFixed(2) };
+    return JSON.stringify(f1);
+  });
   await stg('2 apk add python3 (WASM, 31 MB via Wisp)', () => sh('apk add --no-mirror python3 2>&1 | tail -n 1; echo rc=$?', 600000));
   if (isoUrl) await stg('3 wget ~60 MB public file -> /dev/null', () => sh(`timeout 540 wget -q -O /dev/null ${isoUrl}; echo rc=$?`, 600000));
-  await stg('4 apk add --native nodejs', () => sh('timeout 540 apk add --native nodejs 2>&1 | tail -n 1; echo rc=$?', 600000));
+  if (!process.env.NONODE) await stg('4 apk add --native nodejs', () => sh('timeout 540 apk add --native nodejs 2>&1 | tail -n 1; echo rc=$?', 600000));
   await stg('5 rest 20 s', async () => { await p.waitForTimeout(20000); });
-  await stg('6 memtest 512M (zram + swap disk)', () => sh('memtest 512M 2>&1 | tail -n 2', 900000));
-  await stg('7 rest 15 s', async () => { await p.waitForTimeout(15000); });
+  if (!process.env.NOMEM) await stg('6 memtest 512M (zram + swap disk)', () => sh('memtest 512M 2>&1 | tail -n 2', 900000));
+  if (!process.env.NOMEM) await stg('7 rest 15 s', async () => { await p.waitForTimeout(15000); });
 } catch (e) { err += String(e && e.message || e); say('ERROR ' + (e && e.stack || e)); }
+let wc = '?', gc = '?'; try { wc = await lim(p.evaluate(() => JSON.stringify((window.__uk || {}).wispcopy || {})), 5000, 'wispcopy'); gc = await lim(p.evaluate(() => JSON.stringify((window.__uk || {}).gc || {})), 5000, 'gc'); } catch (e) {}
 clearInterval(timer); clearTimeout(dog);
 await ctx.close().catch(() => {});
 finish();
@@ -160,10 +171,13 @@ function finish() {
     `[${TAG}] PEAK PSS ${top.total} MB at ${top.t} s in "${top.stage}": web ${top.web} (guest wasm Memory ${top.big}, code ${top.code}, other anon ${top.anon}, files ${top.file}) + net ${top.net} + ui ${top.ui} + gpu ${top.gpu}`,
     ...rows.map((r) => `[${TAG}] ${r.name}: ${Math.round(r.ms / 1000)} s, peak ${r.peak.total} (Memory ${r.peak.big}, anon ${r.peak.anon}, code ${r.peak.code}, file ${r.peak.file}, other procs ${r.peak.net + r.peak.ui + r.peak.gpu}); end ${r.end.total}; guest anon ${r.g && r.g.anon} cache ${r.g && r.g.cache} swapUsed ${r.g && r.g.swapUsed} zram ${r.g && r.g.zramUsed}/${r.g && r.g.zramOrig} rx ${r.g && r.g.rxMB} MB`),
     `[${TAG}] idle -> end: PSS ${idle ? idle.end.total : '-'} -> ${after ? after.end.total : '-'}; anon ${idle ? idle.end.anon : '-'} -> ${after ? after.end.anon : '-'}; Memory ${idle ? idle.end.big : '-'} -> ${after ? after.end.big : '-'}`,
+    `[${TAG}] wispcopy=${process.env.WISPCOPY || '(default)'} state ${wc}`,
+    `[${TAG}] ukgc=${process.env.UKGC || 'off'} (item H1) state ${gc}`,
+    ...(f1 ? [`[${TAG}] 25 MB wget: ${f1.mb} MB in ${f1.s} s = ${f1.mbps} MB/s; anon +${f1.anon} MB (${f1.perMB} MB per MB), peak PSS +${f1.pss} MB`] : []),
     ...(err ? [`[${TAG}] ERROR: ${err.slice(0, 300)}`] : []),
   ].join('\n');
-  fs.writeFileSync('mem1-summary.txt', sum + '\n');
-  fs.writeFileSync('mem1-timeline.json', JSON.stringify({ tl, rows }));
+  fs.writeFileSync((process.env.OUT || 'mem1') + '-summary.txt', sum + '\n');
+  fs.writeFileSync((process.env.OUT || 'mem1') + '-timeline.json', JSON.stringify({ tl, rows }));
   say('=== SUMMARY ===\n' + sum);
   srv.close();
   process.exit(tl.length && !err ? 0 : 1);

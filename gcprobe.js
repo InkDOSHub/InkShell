@@ -1,0 +1,37 @@
+/* item H1 (measure, tests only): where does WebKit keep the Wisp garbage, and can a short allocation burst make it collect early?
+   ?ukgc=worker|page (no param = off, nothing installed). The Wisp WebSocket lives in the SDK's inline kernel Worker (F1 finding), so
+   the page never sees it (F2 hooked window.WebSocket: 0 bursts). Here `Blob` is wrapped before the SDK builds its Worker and a small
+   prefix is put in front of the worker source: it wraps the Worker's WebSocket to count received bytes; every 16 MB received it runs
+   a burst IN THE WORKER (mode worker) or asks the page to run the same burst (mode page). Burst = 48 x 1 MB ArrayBuffers (counted as
+   extra memory by the JS heap, the trigger of a full collection) + 200k small objects, all dropped at once.
+   Counters go to the page over BroadcastChannel (window.__uk.gc). No change to the default path. */
+const EVERY = 16 << 20;
+const BURST = `(()=>{let a=[];for(let i=0;i<48;i++){let b=new Uint8Array(1<<20);b[0]=i;a.push(b)}let o=[];for(let i=0;i<200000;i++)o.push({i});return a.length+o.length})()`;
+const prefix = (mode) => `const __inkGC=(()=>{const c=(()=>{try{return new BroadcastChannel('inksoc-gc')}catch(e){return null}})();
+const s={mode:${JSON.stringify(mode)},rx:0,next:${EVERY},bursts:0,ms:0,sockets:0};
+const W=self.WebSocket;if(W){self.WebSocket=class extends W{constructor(...a){super(...a);s.sockets++;this.addEventListener('message',(e)=>{
+const d=e.data;s.rx+=d&&(d.byteLength||d.size||d.length)||0;if(s.rx<s.next)return;s.next=s.rx+${EVERY};
+if(s.mode==='worker'){const t=performance.now();${BURST};s.ms+=performance.now()-t;s.bursts++}else if(c)c.postMessage({burst:1});
+if(c)c.postMessage({stats:{mode:s.mode,rxMB:Math.round(s.rx/1048576),bursts:s.bursts,ms:Math.round(s.ms),sockets:s.sockets}})})}}}
+return s})();
+`;
+
+export function install(mode, info) {
+  const B0 = window.Blob;
+  Object.assign(info, { mode, patched: 0, pageBursts: 0, pageMs: 0, stats: null });
+  window.Blob = class extends B0 {
+    constructor(parts, opts) {
+      if (Array.isArray(parts) && parts.length === 1 && typeof parts[0] === 'string' && parts[0].startsWith('/*unkernel-worker:web*/')) {
+        parts = [parts[0].replace('/*unkernel-worker:web*/', () => '/*unkernel-worker:web*/' + prefix(mode))]; info.patched++;
+      }
+      super(parts, opts);
+    }
+  };
+  try {
+    const bc = new BroadcastChannel('inksoc-gc');
+    bc.onmessage = (e) => {
+      if (e.data && e.data.stats) info.stats = e.data.stats;
+      if (e.data && e.data.burst && mode === 'page') { const t = performance.now(); (0, eval)(BURST); info.pageMs += performance.now() - t; info.pageBursts++; }
+    };
+  } catch (e) {}
+}
