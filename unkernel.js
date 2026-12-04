@@ -17,7 +17,7 @@
 import { createKernel, checkSupport, ConsoleRouter } from './vendor/unkernel/web.mjs?v=2';
 import { serveInkWasi } from './inkwasi.js?v=7';
 import { hostMount } from './mnt-fs.js?v=2';
-import { install as gcProbe } from './gcprobe.js?v=3';
+import { install as gcProbe } from './gcprobe.js?v=6';
 import { install as lazyNet } from './lazynet.js?v=3';
 
 const UK_VERSION = '0.3.0-261130-3ef745b'; // = vendor/unkernel/VERSION; item BF1: which engine last used the saved disk (localStorage uk-disk-engine)
@@ -301,11 +301,11 @@ export function boot({ emit }) {
   const info = (window.__uk = { t0, stages: [], wasi: 'starting' });
   // items H1/H2: count Wisp bytes in the kernel Worker and run a short allocation burst there every 16 MB received, so WebKit
   // collects the network garbage early (H1 [CI-WebKit]: 60 MB wget peak 1295/1162 -> 834/911 MB). Default on in WebKit
-  // (iOS/iPadOS/Safari); ?ukgc=off|worker|page wins (page = H1 comparison only)
+  // (iOS/iPadOS/Safari); ?ukgc=off|worker|page|both wins (page = H1 comparison; both = H3 test: worker + page busy timer)
   {
     const wk = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) || (/AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|Edg|Firefox|OPR/.test(navigator.userAgent));
     const m = q.get('ukgc') || (wk ? 'worker' : 'off');
-    if (m === 'worker' || m === 'page') gcProbe(m, (info.gc = {}));
+    if (m === 'worker' || m === 'page' || m === 'both') gcProbe(m, (info.gc = {}), (Math.max(1, Math.min(64, parseInt(q.get('ukgcmb'), 10) || 4)) << 20));
   }
   const later = []; // messages that need the kernel (store, files, mounts) before it is up
   const PATH = 'export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin; ';
