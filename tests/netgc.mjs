@@ -45,7 +45,12 @@ const srv = http.createServer((req, res) => {
     for (const [a, b] of [...(/q/.test(VARIANT) ? Q : []), ...(/f/.test(VARIANT) ? F : [])]) { if (s.split(a).length !== 2) throw new Error('patch text not found once: ' + a.slice(0, 40)); s = s.replace(a, () => b); }
     res.writeHead(200, { ...h, 'content-length': Buffer.byteLength(s) }); res.end(s); return;
   }
-  res.writeHead(200, { ...h, 'content-length': fs.statSync(p).size }); fs.createReadStream(p).pipe(res);
+  const size = fs.statSync(p).size, m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || ''); // the SDK reads the Alpine image by Range
+  if (m) {
+    const a = m[1] ? +m[1] : size - +m[2], b = m[1] && m[2] ? Math.min(+m[2], size - 1) : size - 1;
+    res.writeHead(206, { ...h, 'accept-ranges': 'bytes', 'content-range': `bytes ${a}-${b}/${size}`, 'content-length': b - a + 1 });
+    fs.createReadStream(p, { start: a, end: b }).pipe(res);
+  } else { res.writeHead(200, { ...h, 'accept-ranges': 'bytes', 'content-length': size }); fs.createReadStream(p).pipe(res); }
 }).listen(PORT);
 // local Wisp v1 relay: any CONNECT gets, after its first DATA (the request), an HTTP 200 of SIZE_MB in 16 KB DATA packets
 const wss = new WebSocketServer({ port: RELAY });
