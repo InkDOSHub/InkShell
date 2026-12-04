@@ -1,5 +1,6 @@
 // item BYOB1 (measure only): does a "bring your own buffer" download (fetch body + ReadableStreamBYOBReader, one reused buffer)
 // leave less JS garbage in WebKit than the WebSocket path the Wisp relay uses today (a new ArrayBuffer per message)?
+// Round 2: paced at RATE MB/s (round 1 sent 200 MB in 0.8 s: ws +9 MB only); wsx = ws + a copy per message like the SDK's Wisp parse.
 // Local servers only: HTTP /stream (chunked) and a WebSocket server sending 16 KB binary messages (like Wisp frames).
 // Each mode runs in a fresh browser context, inside a Web Worker (where the kernel's network lives), MB MB received, no forced GC.
 // Measured from /proc: web process PSS and its anonymous memory (smaps), baseline before vs peak during the transfer.
@@ -12,18 +13,19 @@ import { WebSocketServer } from 'ws';
 
 const pw = await import(process.env.PW || 'playwright');
 const WK = process.env.BROWSER !== 'chromium', TAG = WK ? 'CI-WebKit' : 'CI-Chromium';
-const MB = +(process.env.MB || 200), CHUNK = 16384;
+const MB = +(process.env.MB || 200), CHUNK = 16384, RATE = +(process.env.RATE || 20); // MB/s, like a real Wisp download
+const PER_TICK = Math.round(RATE * 1048576 / 100); // bytes per 10 ms
 const T0 = Date.now(), say = (s) => console.log(`[${Math.round((Date.now() - T0) / 1000)}s] ${s}`);
 const block = Buffer.alloc(1 << 20); for (let i = 0; i < block.length; i++) block[i] = (i * 2654435761) >>> 24;
 
 const PAGE = `<!doctype html><meta charset=utf-8><title>byob1</title><script>
 const W = \`
 onmessage = async (e) => {
-  const { mode, url, wsurl, total } = e.data, t0 = performance.now(); let got = 0, msgs = 0, err = null, byob = 'n/a';
+  const keep = []; const { mode, url, wsurl, total } = e.data, t0 = performance.now(); let got = 0, msgs = 0, err = null, byob = 'n/a';
   try {
-    if (mode === 'ws') {
+    if (mode === 'ws' || mode === 'wsx') {
       await new Promise((res, rej) => { const ws = new WebSocket(wsurl); ws.binaryType = 'arraybuffer';
-        ws.onmessage = (m) => { got += m.data.byteLength; msgs++; if (got >= total) { ws.close(); res(); } };
+        ws.onmessage = (m) => { got += m.data.byteLength; msgs++; if (mode === 'wsx') { const u = new Uint8Array(m.data), dv = new DataView(m.data); const c = u.slice(5); keep.push({ id: dv.getUint32(1, true), c }); if (keep.length > 8) keep.shift(); } if (got >= total) { ws.close(); res(); } };
         ws.onerror = () => rej(new Error('ws error')); ws.onclose = () => res(); });
     } else {
       const r = await fetch(url); const body = r.body;
@@ -48,7 +50,7 @@ const srv = http.createServer((req, res) => {
     const n = +(u.searchParams.get('mb') || MB);
     res.writeHead(200, { 'content-type': 'application/octet-stream', 'cache-control': 'no-store' });
     let left = n * 1048576, off = 0;
-    const pump = () => { while (left > 0) { const k = Math.min(CHUNK, left); const ok = res.write(block.subarray(off, off + k)); left -= k; off = (off + k) % (block.length - CHUNK); if (!ok) { res.once('drain', pump); return; } } res.end(); };
+    const pump = () => { let tick = 0; while (left > 0 && tick < PER_TICK) { const k = Math.min(CHUNK, left); const ok = res.write(block.subarray(off, off + k)); left -= k; tick += k; off = (off + k) % (block.length - CHUNK); if (!ok) { res.once('drain', pump); return; } } if (left > 0) setTimeout(pump, 10); else res.end(); };
     pump(); return;
   }
   res.writeHead(200, { 'content-type': 'text/html' }); res.end(PAGE);
@@ -56,7 +58,7 @@ const srv = http.createServer((req, res) => {
 const wss = new WebSocketServer({ port: 8141 });
 wss.on('connection', (ws) => {
   let left = MB * 1048576, off = 0;
-  const pump = () => { while (left > 0) { if (ws.bufferedAmount > 4 << 20) { setTimeout(pump, 2); return; } const k = Math.min(CHUNK, left); ws.send(block.subarray(off, off + k)); left -= k; off = (off + k) % (block.length - CHUNK); } };
+  const pump = () => { let tick = 0; while (left > 0 && tick < PER_TICK) { if (ws.bufferedAmount > 4 << 20) break; const k = Math.min(CHUNK, left); ws.send(block.subarray(off, off + k)); left -= k; tick += k; off = (off + k) % (block.length - CHUNK); } if (left > 0) setTimeout(pump, 10); };
   pump();
 });
 
@@ -83,7 +85,7 @@ function web() { // web process PSS + its anonymous memory (MB)
 }
 
 const rows = [];
-const modes = (process.env.MODES || 'ws,fetch,byob,ws,fetch,byob').split(',');
+const modes = (process.env.MODES || 'ws,wsx,fetch,byob,ws,wsx,fetch,byob').split(',');
 for (const mode of modes) {
   const ctx = await (WK ? pw.webkit : pw.chromium).launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 'byob-')), {});
   const p = ctx.pages()[0] || await ctx.newPage();
@@ -92,7 +94,7 @@ for (const mode of modes) {
   const base = web(); let peak = base;
   const iv = setInterval(() => { const s = web(); if (s.pss > peak.pss) peak = s; }, 200);
   let r;
-  try { r = await Promise.race([p.evaluate((c) => window.run(c), { mode, url: '/stream?mb=' + MB, wsurl: 'ws://localhost:8141/', total: MB * 1048576 }), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout 180 s')), 180000))]); }
+  try { r = await Promise.race([p.evaluate((c) => window.run(c), { mode, url: 'http://localhost:8140/stream?mb=' + MB, wsurl: 'ws://localhost:8141/', total: MB * 1048576 }), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout 60 s')), 60000))]); }
   catch (e) { r = { got: 0, msgs: 0, ms: 0, err: e.message, byob: '?' }; }
   clearInterval(iv);
   await p.waitForTimeout(1000); const end = web();
@@ -106,9 +108,9 @@ const avg = (m, k) => { const xs = rows.filter((r) => r.mode === m && !r.err).ma
 const ok = (m) => rows.some((r) => r.mode === m && !r.err && r.mb >= MB * 0.99);
 const byobRow = rows.find((r) => r.mode === 'byob') || {};
 const sum = ['=== SUMMARY ===',
-  `[${TAG}] BYOB1: ${MB} MB per run, in a Web Worker, local servers, no forced GC (anon = web process anonymous PSS growth, peak - before)`,
+  `[${TAG}] BYOB1: ${MB} MB per run at ${RATE} MB/s, in a Web Worker, local servers, no forced GC (anon = web process anonymous PSS growth, peak - before)`,
   `${ok('byob') ? 'OK  ' : 'FAIL'} BYOB reader on a fetch body: ${byobRow.byob}${byobRow.err ? ' err ' + byobRow.err : ''}`,
-  ...['ws', 'fetch', 'byob'].map((m) => `${ok(m) ? 'OK  ' : 'FAIL'} ${m.padEnd(5)} peak PSS +${avg(m, 'dPss')} MB, anon +${avg(m, 'dAnon')} MB (${rows.filter((r) => r.mode === m).map((r) => r.perMB).join(' / ')} MB anon per MB), ${rows.filter((r) => r.mode === m).map((r) => r.s + ' s').join(' / ')}`),
+  ...['ws', 'wsx', 'fetch', 'byob'].map((m) => `${ok(m) ? 'OK  ' : 'FAIL'} ${m.padEnd(5)} peak PSS +${avg(m, 'dPss')} MB, anon +${avg(m, 'dAnon')} MB (${rows.filter((r) => r.mode === m).map((r) => r.perMB).join(' / ')} MB anon per MB), ${rows.filter((r) => r.mode === m).map((r) => r.s + ' s').join(' / ')}`),
   `RESULT byob vs ws anon: ${avg('byob', 'dAnon')} vs ${avg('ws', 'dAnon')} MB (gain wanted: byob <= ws / 3)`,
 ].join('\n');
 console.log(sum);
