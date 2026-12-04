@@ -35,6 +35,12 @@ const strip = (s) => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
 // patches of the minified Worker source inside web.mjs (a string literal: no double quotes, backslashes or newlines here)
 const Q = [['var st=class{chunks=[];head=0;length=0;push(e){e.length&&(this.chunks.push(e),this.length+=e.length)}drop(e){for(this.length-=e;e>0;){let t=this.chunks[0].length-this.head;if(e<t){this.head+=e;return}e-=t,this.chunks.shift(),this.head=0}}copyTo(e,t,n,r){let i=0,a=this.head+n;for(;a>=this.chunks[i].length;)a-=this.chunks[i++].length;for(;r>0;){let n=this.chunks[i++],o=Math.min(r,n.length-a);e.set(n.subarray(a,a+o),t),t+=o,r-=o,a=0}}};',
   'var st=class{b=new Uint8Array(1<<20);h=0;length=0;push(e){if(!e.length)return;let n=this.length+e.length;if(n>this.b.length){let c=this.b.length;for(;c<n;)c*=2;let x=new Uint8Array(c);this.copyTo(x,0,0,this.length);this.b=x;this.h=0}let L=this.b.length,w=(this.h+this.length)%L,k=Math.min(e.length,L-w);this.b.set(e.subarray(0,k),w);k<e.length&&this.b.set(e.subarray(k),0);this.length=n}drop(e){this.length-=e;this.h=this.length?(this.h+e)%this.b.length:0}copyTo(e,t,n,r){let L=this.b.length,s=(this.h+n)%L,k=Math.min(r,L-s);e.set(this.b.subarray(s,s+k),t);k<r&&e.set(this.b.subarray(0,r-k),t+k)}};']];
+// WK-GC round 2: count the kernel's idle waits (each = a JSPI suspend + Promise + timers; variant i: ~11 KB of garbage each), and
+// C = coalesce the wake-ups from the network: wake() waits 1 ms so the WebSocket messages of that ms share one wake
+const IDL = [['t.stats.idles++;', 't.stats.idles++,self.__idl=(self.__idl||0)+1;']];
+const C = [['wake(){let e=this.idleWake;this.idleWake=null,e&&e()}', 'wake(){if(this.__wq)return;this.__wq=1;setTimeout(()=>{this.__wq=0;let e=this.idleWake;this.idleWake=null,e&&e()},1)}']];
+const IDLREP = `(function(){var s=-1;setInterval(function(){var n=self.__idl||0;if(n!==s){s=n;fetch('http://localhost:8150/__idl?n='+n).catch(function(){});}},300);})();`;
+let IDLE = 0;
 const F = [['let a=new Uint8Array(34+r);a.set(i,0)', 'let a=34+r<=2048?(self.__fp&&self.__fp.length?new Uint8Array(self.__fp.pop(),0,34+r):new Uint8Array(new ArrayBuffer(2048),0,34+r)):new Uint8Array(34+r);a.fill(0);a.set(i,0)'],
   ['wasm_driver_net_recv(t,n){let r=e.netRx.shift();return r?(t&&e.u8().set(r.subarray(0,Number(n)),Number(t)),BigInt(r.length)):0n}',
    'wasm_driver_net_recv(t,n){let r=e.netRx.shift();if(!r)return 0n;t&&e.u8().set(r.subarray(0,Number(n)),Number(t));let L=r.length;r.buffer.byteLength===2048&&r.byteOffset===0&&((self.__fp=self.__fp||[]).length<4096)&&self.__fp.push(r.buffer);return BigInt(L)}']];
@@ -86,7 +92,7 @@ function __alcCensus(TAG, URLR) {
 const ALC = {}, BLOB = {}; // latest census report per realm; decoded Worker source per realm (to map stack columns)
 const CENSUS_URL = 'http://localhost:8150/__alc';
 // WK-GC w: inside the kernel Worker, wait for the test's go (/__cmd), then a bare WebSocket takes SIZE_MB and drops it
-const WSRX = `(function(){var T=${SIZE_MB << 20};var tk=setInterval(function(){fetch('http://localhost:8150/__cmd').then(function(r){return r.text();}).then(function(t){if(t!=='ws')return;clearInterval(tk);var got=0;var ws=new WebSocket('ws://localhost:8152/');ws.binaryType='arraybuffer';ws.onmessage=function(m){got+=m.data.byteLength;if(got>=T){ws.close();fetch('http://localhost:8150/__wsdone?b='+got);}};}).catch(function(){});},400);})();`;
+const WSRX = `(function(){var T=${SIZE_MB << 20};var tk=setInterval(function(){fetch('http://localhost:8150/__cmd').then(function(r){return r.text();}).then(function(t){if(t!=='ws')return;var got=0;var ws=new WebSocket('ws://localhost:8152/');ws.binaryType='arraybuffer';ws.onmessage=function(m){got+=m.data.byteLength;if(got>=T){ws.close();fetch('http://localhost:8150/__wsdone?b='+got);}};}).catch(function(){});},400);})();`;
 let CMD = '', WSDONE = 0;
 const inj = (tag) => '(' + __alcCensus.toString() + ')(' + JSON.stringify(tag) + ',' + JSON.stringify(CENSUS_URL) + ');';
 function injectWorker(s, call, tag, code = inj(tag)) { // put the census first in the inline Worker source (a "..." literal); keep the decoded text
@@ -98,6 +104,7 @@ function injectWorker(s, call, tag, code = inj(tag)) { // put the census first i
 }
 const srv = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x'), p = path.join(root, decodeURIComponent(u.pathname));
+  if (u.pathname === '/__idl') { IDLE = +u.searchParams.get('n') || 0; res.writeHead(204); res.end(); return; }
   if (u.pathname === '/__cmd') { res.writeHead(200, { 'content-type': 'text/plain', 'access-control-allow-origin': '*' }); res.end(CMD); CMD = ''; return; }
   if (u.pathname === '/__wsdone') { WSDONE = +u.searchParams.get('b') || 1; res.writeHead(204); res.end(); return; }
   if (u.pathname === '/__alc') { let b = ''; req.on('data', (d) => { b += d; }); req.on('end', () => { try { ALC[u.searchParams.get('t')] = JSON.parse(b); } catch (e) {} res.writeHead(204); res.end(); }); return; }
@@ -109,11 +116,11 @@ const srv = http.createServer((req, res) => {
     const out = s.replace(a, () => "(u.protocol !== 'wss:' && !(u.protocol === 'ws:' && u.hostname === 'localhost')) || !u.hostname");
     res.writeHead(200, { ...h, 'content-length': Buffer.byteLength(out) }); res.end(out); return;
   }
-  if (u.pathname === '/vendor/unkernel/web.mjs' && VARIANT !== 'base') {
+  if (u.pathname === '/vendor/unkernel/web.mjs') {
     let s = fs.readFileSync(p, 'utf8');
-    for (const [a, b] of [...(/q/.test(VARIANT) ? Q : []), ...(/f/.test(VARIANT) ? F : [])]) { if (s.split(a).length !== 2) throw new Error('patch text not found once: ' + a.slice(0, 40)); s = s.replace(a, () => b); }
-    if (VARIANT === 'w') s = injectWorker(s, 'inlineWorkerUrl', 'kernel', WSRX);
-    if (VARIANT === 'a') { s = injectWorker(s, 'inlineWorkerUrl', 'kernel'); s = injectWorker(s, 'inlineCpuUrl', 'cpu'); }
+    for (const [a, b] of [...IDL, ...(/q/.test(VARIANT) ? Q : []), ...(/f/.test(VARIANT) ? F : []), ...(/c/.test(VARIANT) ? C : [])]) { if (s.split(a).length !== 2) throw new Error('patch text not found once: ' + a.slice(0, 40)); s = s.replace(a, () => b); }
+    if (VARIANT === 'a') { s = injectWorker(s, 'inlineWorkerUrl', 'kernel', inj('kernel') + IDLREP); s = injectWorker(s, 'inlineCpuUrl', 'cpu'); }
+    else s = injectWorker(s, 'inlineWorkerUrl', 'idl', IDLREP + (VARIANT === 'w' ? WSRX : ''));
     res.writeHead(200, { ...h, 'content-length': Buffer.byteLength(s) }); res.end(s); return;
   }
   const size = fs.statSync(p).size, m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || ''); // the SDK reads the Alpine image by Range
@@ -201,6 +208,7 @@ for (const v of (process.env.VARIANTS || 'base,q,f,qf').split(',')) {
       await p.evaluate(() => term.clear());
       await p.waitForTimeout(1500);
       const c0 = JSON.parse(JSON.stringify(ALC));
+      const i0 = IDLE;
       const a = web(); let peak = a; const t0 = Date.now();
       const iv = setInterval(() => { const s = web(); if (s && peak && s.anon > peak.anon) peak = s; }, 250);
       let s = null;
@@ -213,6 +221,7 @@ for (const v of (process.env.VARIANTS || 'base,q,f,qf').split(',')) {
       clearInterval(iv);
       const ms = Date.now() - t0, rc = s ? +(new RegExp(id + '-rc=(\\d+)').exec(s) || [0, -1])[1] : -1;
       const x = { rc, s: +(ms / 1000).toFixed(1), mbs: +(SIZE_MB / (ms / 1000)).toFixed(1), anon0: a && a.anon, anonPeak: peak && peak.anon, dAnon: a && peak ? peak.anon - a.anon : null, perMB: a && peak ? +((peak.anon - a.anon) / SIZE_MB).toFixed(2) : null, pssPeak: peak && peak.pss };
+      await p.waitForTimeout(700); x.idles = IDLE - i0;
       if (v === 'a') { await p.waitForTimeout(4500); x.census = diff(c0, ALC); }
       row.runs.push(x); say(`[${TAG}] ${v} run ${r + 1}: ${JSON.stringify(x)}`);
     }
@@ -241,7 +250,7 @@ function where(tag, site) { // 'kind | frame < frame < frame' -> function name +
   const code = ln ? ln.slice(Math.max(0, g.col - 25), g.col + 45).replace(/\s+/g, ' ') : '';
   return `${kind} @ ${f.map((x) => x.fn).join('<')}${g.url ? ' ' + (g.url.startsWith('blob:') ? tag : path.basename(new URL(g.url).pathname)) + ':' + g.line + ':' + g.col : ''}${code ? ' `' + code + '`' : ''}`;
 }
-const NAMES = { base: 'base (SDK as is)', q: 'q  ring-buffer TCP queue', f: 'f  frame pool', qf: 'qf both', a: 'a  census (instrumented, anon not comparable)', w: 'w  bare WebSocket in the kernel Worker', k: 'k  guest pipe dd|cat (kernel CPU only)', i: 'i  2000 guest sleeps (idle/wake, per 64 MB = per run)' };
+const NAMES = { base: 'base (SDK as is)', q: 'q  ring-buffer TCP queue', f: 'f  frame pool', qf: 'qf both', a: 'a  census (instrumented, anon not comparable)', c: 'c  network wake-ups coalesced (1 ms)', w: 'w  bare WebSocket in the kernel Worker', k: 'k  guest pipe dd|cat (kernel CPU only)', i: 'i  2000 guest sleeps (idle/wake, per 64 MB = per run)' };
 const avg = (r) => { const xs = r.runs.filter((x) => x.rc === 0 && x.perMB != null).map((x) => x.perMB); return xs.length ? +(xs.reduce((a, b) => a + b, 0) / xs.length).toFixed(2) : null; };
 const base = rows.find((r) => r.v === 'base');
 function census() { // per realm: allocated MB per MB received (buffers only), objects per MB (views, promises), top sites by bytes
@@ -268,7 +277,7 @@ function census() { // per realm: allocated MB per MB received (buffers only), o
   return out;
 }
 const sum = ['=== SUMMARY ===', `[${TAG}] NET-GC: guest wget ${SIZE_MB} MB via a local Wisp relay, ?ukgc=off, 2 runs per variant; anon = web process anonymous PSS growth (peak - before) per MB`,
-  ...rows.map((r) => `${r.err || r.runs.some((x) => x.rc !== 0) ? 'FAIL' : 'OK  '} ${NAMES[r.v] || r.v}: ${avg(r)} MB/MB (${r.runs.map((x) => `+${x.dAnon} MB, ${x.s} s, ${x.mbs} MB/s, peak PSS ${x.pssPeak}`).join(' | ')})${r.mode ? ' [' + r.mode + ']' : ''}${r.err ? ' ERR ' + r.err : ''}`),
+  ...rows.map((r) => `${r.err || r.runs.some((x) => x.rc !== 0) ? 'FAIL' : 'OK  '} ${NAMES[r.v] || r.v}: ${avg(r)} MB/MB (${r.runs.map((x) => `+${x.dAnon} MB, ${x.s} s, ${x.mbs} MB/s, ${x.idles} idles, peak PSS ${x.pssPeak}`).join(' | ')})${r.mode ? ' [' + r.mode + ']' : ''}${r.err ? ' ERR ' + r.err : ''}`),
   `RESULT garbage per MB: ${rows.map((r) => r.v + ' ' + avg(r)).join(', ')} (gain wanted: a variant <= base / 2)`,
   ...census(),
 ].join('\n');
