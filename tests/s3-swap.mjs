@@ -16,7 +16,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execSync } from 'node:child_process';
 
-const S3MEM = process.env.S3_MEM || '256'; // item F4: WebKit default guest RAM
+const S3MEM = process.env.S3_MEM || '320'; // items F4, H5: WebKit default guest RAM
 const pw = await import(process.env.PW || 'playwright');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.txt': 'text/plain' };
 const root = process.cwd();

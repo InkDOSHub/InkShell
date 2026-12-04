@@ -560,7 +560,8 @@ export function boot({ emit }) {
     // item S3a/S3 retake: in WebKit (iPad crashes the page near 1 GB) guest RAM at most 384 MB (idle base + guest < 1000 MB); zram gives programs more room
     const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     const WEBKIT = IOS || (/AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|Edg|Firefox|OPR/.test(navigator.userAgent));
-    const mem = Math.max(128, Math.min(WEBKIT ? 384 : 4096, parseInt(q.get('mem'), 10) || uk.mem || 384));
+    // item H5: an explicit ?mem= may go up to 512 MB in WebKit (to measure the bigger "battery"); the Settings value stays capped at 384
+    const mem = Math.max(128, Math.min(WEBKIT ? (parseInt(q.get('mem'), 10) ? 512 : 384) : 4096, parseInt(q.get('mem'), 10) || uk.mem || 384));
     const cpus = Math.max(1, Math.min(8, uk.cpus || 1));
     // test (owner 29/11): ?smp=1 runs the kernel in Web Workers, as unkernel.dev does for more than 1 CPU (needs a
     // cross-origin isolated page, as the Hub). Without it the kernel runs in the page and gets 1 CPU (iPad: nproc 1).
