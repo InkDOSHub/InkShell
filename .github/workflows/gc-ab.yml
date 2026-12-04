@@ -33,7 +33,7 @@ jobs:
           { echo '=== SUMMARY ==='
             for r in a-off a-def b-off b-def; do
               f=gc-$r-summary.txt; [ -s $f ] || { echo "FAIL $r no summary"; continue; }
-              echo "$r $(grep -h 'PEAK PSS' $f | sed 's/.*PEAK PSS/PEAK/; s/: web.*//' | cut -c1-90) | 60MB $(grep -h '3 wget' $f | sed 's/.*s, peak/peak/; s/, code.*//' | cut -c1-40) | node $(grep -h '4 apk' $f | sed 's/.*s, peak/peak/; s/, code.*//' | cut -c1-40) | $(grep -h 'ukgc=' $f | sed 's/.*"stats"://' | cut -c1-70)"
+              echo "$r $(grep -h 'PEAK PSS' $f | sed 's/.*PEAK PSS/PEAK/; s/: web.*//' | cut -c1-90) | 60MB $(grep -h '] 3 wget' $f | sed 's/.*s, peak/peak/; s/, code.*//' | cut -c1-40) | node $(grep -h '] 4 apk' $f | sed 's/.*s, peak/peak/; s/, code.*//' | cut -c1-40) | $(grep -h 'ukgc=' $f | sed "s/.*\"stats\"://" | cut -c1-90)"
             done; } | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
