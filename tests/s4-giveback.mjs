@@ -46,9 +46,9 @@ const files = (pg) => lim(pg.evaluate(async () => {
 }), 60000, 'walk');
 const MT = process.env.MEMTEST || '600M';
 const R = { mb: {}, memtest: [], boot: [] }; let err = '';
-async function boot(tag) {
+async function boot(tag, extra = '') {
   const t0 = Date.now();
-  await lim(p.goto(BASE + '?engine=unkernel&mem=384'), 60000, 'load');
+  await lim(p.goto(BASE + '?engine=unkernel&mem=384' + extra), 60000, 'load');
   await lim(p.evaluate(() => { if (!w) $('start').click(); }), 30000, 'start');
   if (!(await until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 240000))) throw new Error('no prompt (' + tag + ')');
   const ms = Date.now() - t0; R.boot.push(ms); say(`[${TAG}] boot ${tag}: ${ms} ms`);
@@ -75,10 +75,24 @@ try {
   R.mb.afterReload = await usage(p); say(`[${TAG}] usage after second boot ${R.mb.afterReload} MB; OPFS: ${(R.f2 = await files(p)).text}`);
   if (/swap on/.test(R.swap_second || '')) await memtest('second', 300000); else { R.memtest.push(false); say(`[${TAG}] memtest second skipped: ${R.swap_second}`); }
   R.mb.afterMemtest2 = await usage(p);
+  // item SWAP-SHRINK: a session killed without pagehide (iPad/XeOS) leaves its swap files; the next boot with the swap disk OFF
+  // must remove them too. Plant a 200 MB leftover kwdisk/inkswap3, then boot with ?swapdisk=0.
+  const r = await ctx.newPage(); await r.goto(BASE); await p.close(); p = r;
+  await lim(p.evaluate(async () => {
+    const kw = await (await navigator.storage.getDirectory()).getDirectoryHandle('kwdisk', { create: true });
+    const d = await kw.getDirectoryHandle('inkswap3', { create: true });
+    const w = await (await d.getFileHandle('leftover', { create: true })).createWritable();
+    const chunk = new Uint8Array(8 << 20).fill(7); for (let i = 0; i < 25; i++) await w.write(chunk); await w.close();
+  }), 120000, 'plant leftover');
+  R.f3 = await files(p); say(`[${TAG}] planted leftover: ${R.f3.text}`);
+  await boot('swapoff', '&swapdisk=0');
+  R.f4 = await files(p); R.offMsg = /old swap files removed: \d+ MB/.exec(await text()) || null;
+  say(`[${TAG}] after boot with swap disk off: ${R.f4.text}; message: ${R.offMsg && R.offMsg[0]}`);
 } catch (e) { err = String(e && e.message || e); say('ERROR ' + (e && e.stack || e)); }
 await ctx.close().catch(() => {});
 const m = R.mb, big = m.afterMemtest != null && m.booted != null ? m.afterMemtest - m.booted : null;
-const pass = !err && R.memtest.length === 2 && R.memtest.every(Boolean) && big > 100 && R.f1 && R.f1.mb < 20 && /swap on/.test(R.swap_second || '');
+const shrink = R.f3 && R.f4 && R.f3.mb >= 190 && R.f4.mb < 20;
+const pass = !err && R.memtest.length === 2 && R.memtest.every(Boolean) && big > 100 && R.f1 && R.f1.mb < 20 && /swap on/.test(R.swap_second || '') && shrink;
 const sum = [
   `[${TAG}] ${pass ? 'OK' : 'FAIL'} S4 swap give-back, memtest ${MT} on 384 MB guest RAM`,
   `[${TAG}] storage usage MB: before boot ${m.before}, after boot ${m.booted}, after memtest ${m.afterMemtest} (+${big}), after closing page (no boot) ${m.afterClose}, after reload+boot ${m.afterReload}, after 2nd memtest ${m.afterMemtest2}`,
@@ -88,6 +102,7 @@ const sum = [
   `[${TAG}] guest: ${R.swap_first}; ${R.swap_second}`,
   `[${TAG}] ${big > 100 ? 'OK' : 'FAIL'} swap disk was really used (+${big} MB)`,
   `[${TAG}] ${R.f1 && R.f1.mb < 20 ? 'OK' : 'FAIL'} swap files gone after closing the page (OPFS bytes; estimate().usage may lag in WebKit)`,
+  `[${TAG}] ${shrink ? 'OK' : 'FAIL'} SWAP-SHRINK: leftover swap files removed by a boot with the swap disk OFF (OPFS ${R.f3 && R.f3.mb} -> ${R.f4 && R.f4.mb} MB; ${R.offMsg ? R.offMsg[0] : 'no message'})`,
   ...(err ? [`[${TAG}] ERROR: ${err.slice(0, 300)}`] : []),
 ].join('\n');
 fs.writeFileSync('s4-summary.txt', sum + '\n');
