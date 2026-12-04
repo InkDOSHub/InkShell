@@ -3,6 +3,8 @@ name: H3 garbage corners
 # (jobs run at the same time). Sequence: boot, D (dd 100 MB to disk, no network), 25 MB wget, apk add python3, P (python3 x5),
 # 60 MB wget, apk add nodejs; WebKit, ?mem=384, 2 runs per config. Configs: off, default (worker burst), both (+ page busy burst),
 # f1 (default + wispcopy pooled frames), both-f1; plus an early H5 look at guest RAM 256 / 512 MB with the default (def-256, def-512).
+# Round 1: disk (D) and python (P) add ~0; garbage still comes with network (apk nodejs: 25 MB in 6 s, +200-270 MB); def best (1072 avg),
+# both 1162, f1 1318, off 1302. Round 2: burst every 8 / 4 MB (?ukgcmb=).
 on:
   pull_request:
     paths: ['gcprobe.js', 'wispcopy.js', 'tests/mem1-page-memory.mjs', '.github/workflows/h3-corners.yml']
@@ -12,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        cfg: [off, def, both, f1, both-f1, def-256, def-512]
+        cfg: [def, def-8, def-4, both-8]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -28,18 +30,18 @@ jobs:
         timeout-minutes: 44
         env: { BROWSER: webkit, NOMEM: '1', WGET25: '1', CORNERS: '1' }
         run: |
-          c=${{ matrix.cfg }}; g=; wc=; mem=384
-          case $c in off) g=off;; both) g=both;; f1) wc=1;; both-f1) g=both; wc=1;; def-256) mem=256;; def-512) mem=512;; esac
-          for r in a b; do MEM=$mem UKGC=$g WISPCOPY=$wc OUT=h3-$r timeout 1260 node tests/mem1-page-memory.mjs > h3-$r.log 2>&1 || true; done
+          c=${{ matrix.cfg }}; g=; wc=; mem=384; mb=
+          case $c in off) g=off;; both) g=both;; f1) wc=1;; both-f1) g=both; wc=1;; def-256) mem=256;; def-512) mem=512;; def-8) mb=8;; def-4) mb=4;; both-8) g=both; mb=8;; esac
+          for r in a b; do MEM=$mem UKGC=$g UKGCMB=$mb WISPCOPY=$wc OUT=h3-$r timeout 1260 node tests/mem1-page-memory.mjs > h3-$r.log 2>&1 || true; done
       - name: Summary
         if: always()
         run: |
           { echo '=== SUMMARY ==='
             for r in a b; do
               f=h3-$r-summary.txt; [ -s $f ] || { echo "FAIL ${{ matrix.cfg }}-$r no summary"; continue; }
-              st() { grep -h "\] $1" $f | sed 's/.*s, peak/peak/; s/, code.*//' | cut -c1-36; }
+              st() { grep -h "\] $1" $f | grep -o "peak [0-9]* (Memory [0-9]*, anon [0-9]*" | head -n 1; }
               echo "${{ matrix.cfg }}-$r $(grep -h 'PEAK PSS' $f | sed 's/.*PEAK PSS/PEAK/; s/ at .* in "/ in "/; s/: web.*//' | cut -c1-60)"
-              echo "  disk[$(st D)] py[$(st P)] wget60[$(st 3)] node[$(st 4)]"
+              echo "  disk[$(st "D dd")] py[$(st "P py")] wget60[$(st "3 wget")] node[$(st "4 apk")]"
               echo "  gc $(grep -h 'ukgc=' $f | sed 's/.*state //' | cut -c1-160)"
             done; } | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
