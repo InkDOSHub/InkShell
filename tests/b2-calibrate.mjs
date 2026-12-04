@@ -48,17 +48,20 @@ try {
   check(!calib.running && calib.mb > 0 && (!WK || (calib.capped && calib.mb <= 513)), 'calibrate ends without a reload (' + calib.mb + ' MB' + (calib.capped ? ', capped' : '') + ', ' + calMs + ' ms)', JSON.stringify(calib));
   up2 = await upMs(240000);
   check(up2 >= 0 && await run('aftercal', 60000), 'Linux starts again after calibrate and runs a command (' + up2 + ' ms)');
+  if (WK) { const t7 = await p.evaluate(() => ({ mem: memEff(), text: $('mem-text').textContent })); check(t7.mem === 320 && /at least \d+ MB to spare/.test(t7.text), 'H7: a capped calibration keeps the default 320 MB, never more (' + t7.mem + ' MB)', JSON.stringify(t7)); }
   // the iPad case: the tab reloads with a bad saved value and a start that never reached the prompt
   await p.evaluate(() => {
     localStorage.setItem('uk-machine', JSON.stringify({ mem: 99999, memUser: true, cpus: 'x', disk: -1 }));
     localStorage.setItem('inksoc-limits', JSON.stringify({ minLimit: -5, calib: { mb: 'zz', running: true } }));
     localStorage.setItem('inkshell-boot', JSON.stringify({ at: Date.now() }));
+    addEventListener('pagehide', () => localStorage.setItem('inkshell-alive', '320')); // item H7: as if Safari had closed the running tab
   });
   await p.reload();
   check(await until(/safe defaults, (256|320) MB of memory, 1 core|safe defaults, 384 MB/, 30000) && await until(/Machine: 1 CPU, (256|320|384) MiB of memory/, 240000), 'reload after an unfinished start: safe defaults (1 CPU, ' + (WK ? 320 : 384) + ' MiB)');
   up3 = await upMs(240000);
   check(up3 >= 0 && await run('reload', 60000), 'after the reload: prompt and a command runs (' + up3 + ' ms)');
   saved = await p.evaluate(() => ({ uk: JSON.parse(localStorage.getItem('uk-machine') || '{}'), lim: JSON.parse(localStorage.getItem('inksoc-limits') || '{}') }));
+  if (WK) { const h7 = await p.evaluate(() => ({ mem: memEff(), user: !!UKP.memUser, text: $('mem-text').textContent })); check(h7.mem === 320 && !h7.user && /one step lower, 256 MB/.test(h7.text), 'H7: after a session closed without pagehide, Settings only suggests 256 MB, the setting stays ' + h7.mem + ' MB', JSON.stringify(h7)); }
   check(!('mem' in saved.uk) && !('disk' in saved.uk) && !('minLimit' in saved.lim) && !('calib' in saved.lim), 'bogus saved values dropped', JSON.stringify(saved));
 } catch (e) { check(false, 'test ran', String(e && e.stack || e)); }
 const summary = '=== SUMMARY ===\n' + names.join('\n') + `\n${names.length - bad}/${names.length} passed ${tag}; boot ${up1} ms, calibrate ${calMs} ms (${calib.mb || '?'} MB), restart ${up2} ms, safe-default boot ${up3} ms ${tag}`;
