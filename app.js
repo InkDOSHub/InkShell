@@ -116,7 +116,8 @@ $('calib').onclick = async () => {
 // item ST1 (owner 4/12: "a button in Settings that measures it all on my iPhone"): Settings > Memory > Test memory on this device.
 // Safari gives a page no way to read its own memory, so on the device this measures what matters there: does the tab survive each
 // step (every step is saved before it starts: if Safari closes the tab, the next load says where), internet speed through the relay,
-// how much goes to zram and to the swap disk, and at the end how much memory the page could still take (a 256 MB probe).
+// how much goes to zram and to the swap disk. Then, owner 4/12 ("push the page until it falls"): programs of 1, 2, 3, 4 GB through
+// swap, and a room probe with no cap (128 MB steps, each saved) until Safari refuses or closes the tab: the device's real limit.
 // The commands are typed into the running shell, as a user would. ?selftest=small = short sizes (CI).
 const ST_KEY = 'inkshell-selftest', ST_LAST = 'inkshell-selftest-last';
 const ST_URL = 'http://dl-cdn.alpinelinux.org/alpine/v3.21/releases/x86_64/alpine-standard-3.21.0-x86_64.iso';
@@ -139,8 +140,8 @@ const ST_DE = "; echo RC=$e DISKMB=$(( ($(dw) - a) / 2048 )) ZRAMMB=$(( ($(zw) -
 function stLines(r) {
   const L = ['InkShell memory test, ' + new Date(r.at).toISOString().slice(0, 16).replace('T', ' ') + ' UTC, ' + (IOS ? 'iOS/iPadOS ' : '') + (WEBKIT ? 'WebKit' : 'other browser') + (r.small ? ', small sizes' : '')];
   if (r.info) L.push('Linux RAM ' + r.info.ram + ' MB, swap ' + r.info.swap + ' MB (zram + disk), app.js ' + (document.querySelector('script[src^="app.js"]') || {}).getAttribute?.('src'));
-  for (const x of r.steps || []) L.push(x.name + ': ' + (x.s != null ? x.s + ' s' : '') + (x.mbs != null ? ', ' + x.mbs + ' MB/s' : '') + (x.disk != null ? ', swap disk ' + x.disk + ' MB, zram ' + x.zram + ' MB' : '') + (x.room != null ? ' at least ' + x.room + ' MB more' + (x.capped ? '' : ' (Safari refused more)') : '') + (x.ok ? ', ok' : ', FAILED' + (x.why ? ' (' + x.why + ')' : '')));
-  L.push(r.killed ? 'TAB CLOSED by the browser during: ' + r.killed + ' (the steps above finished)' : r.running ? 'running…' : 'Tab survived every step.');
+  for (const x of r.steps || []) L.push(x.name + ': ' + (x.s != null ? x.s + ' s' : '') + (x.mbs != null ? ', ' + x.mbs + ' MB/s' : '') + (x.disk != null ? ', swap disk ' + x.disk + ' MB, zram ' + x.zram + ' MB' : '') + (x.room != null ? ' the page took ' + x.room + ' MB more' + (x.capped ? ' (probe cap)' : ', then Safari refused more (the tab stayed open)') : '') + (x.ok ? ', ok' : ', FAILED' + (x.why ? ' (' + x.why + ')' : '')));
+  L.push(r.killed ? 'TAB CLOSED by the browser during: ' + r.killed + ' (the steps above finished): this is the device limit' : r.running ? 'running…' : 'Tab survived every step.');
   return L;
 }
 function stShow(r) {
@@ -153,7 +154,7 @@ function stShow(r) {
 }
 async function selfTest() {
   if (!UK || !w || bootTail !== null) { alert('Start Linux first and wait for the prompt.'); return; }
-  if (!confirm('Test memory on this device: about ' + (ST_SMALL ? 1 : 5) + ' minutes. It types commands into the terminal (let any running program finish first), downloads ' + (ST_SMALL ? 16 : 128) + ' MB from the Alpine mirror through the relay, fills ' + (ST_SMALL ? '64 to 256' : '150 to 768') + ' MB of memory in Linux (zram and the swap disk), then checks how much more memory the page could take (256 MB). If Safari closes the tab, open it again: Settings shows where it stopped. Continue?')) return;
+  if (!confirm('Test memory on this device until it gives up: about ' + (ST_SMALL ? 2 : 10) + ' minutes. It types commands into the terminal (let any running program finish first), downloads ' + (ST_SMALL ? 16 : 128) + ' MB from the Alpine mirror through the relay, runs programs of ' + (ST_SMALL ? '64 MB to 384 MB' : '150 MB to 4 GB') + ' in Linux (zram and the swap disk), then asks for more and more memory until Safari says no. Safari will probably CLOSE THIS TAB near the end: that is the measurement. Linux saves your files first only at the normal steps, so Export what you need before. Open the page again and Settings shows the result. Continue?')) return;
   $('selftest').disabled = true;
   const r = { at: Date.now(), small: ST_SMALL, running: true, steps: [] };
   const save = (step) => { r.step = step; stSet(ST_KEY, r); stShow(r); };
@@ -175,11 +176,13 @@ async function selfTest() {
     await net('internet ' + (ST_SMALL ? 8 : 64) + ' MB');
     for (const sz of ST_SMALL ? ['64M', '128M', '256M'] : ['150M', '250M', '450M', '768M']) await mt(sz);
     await net('internet again ' + (ST_SMALL ? 8 : 64) + ' MB');
+    for (const sz of ST_SMALL ? ['384M'] : ['1G', '2G', '3G', '4G']) await mt(sz); // past the RAM, through swap, until it fails
     save('rest 20 s'); await new Promise((x) => setTimeout(x, 20000));
-    save('room left (256 MB probe)');
-    const room = await new Promise((res) => { const c = new Worker('worker.js?v=123'); const end = (v) => { c.terminate(); res(v); }; const to = setTimeout(() => end({ mb: 0, err: 'timeout' }), 60000);
-      c.onmessage = (ev) => { const d = ev.data; if (d.type === 'calib' && d.done) { clearTimeout(to); end(d); } }; c.onerror = () => { clearTimeout(to); end({ mb: 0, err: 'error' }); }; c.postMessage({ type: 'calibrate', maxMb: 256 }); });
-    r.steps.push({ name: 'room left', room: Math.max(0, (room.mb || 1) - 1), capped: !!room.capped, ok: !room.err, why: room.err || '' });
+    save('room probe 0 MB');
+    const room = await new Promise((res) => { const c = new Worker('worker.js?v=123'); const end = (v) => { c.terminate(); res(v); }; const to = setTimeout(() => end({ mb: 0, err: 'timeout' }), 300000);
+      c.onmessage = (ev) => { const d = ev.data; if (d.type !== 'calib') return; if (d.done) { clearTimeout(to); end(d); } else save('room probe ' + (d.mb - 1) + ' MB (the page asked Safari for that much more)'); };
+      c.onerror = () => { clearTimeout(to); end({ mb: 0, err: 'error' }); }; c.postMessage({ type: 'calibrate', maxMb: ST_SMALL ? 256 : 4096 }); });
+    r.steps.push({ name: 'room probe', room: Math.max(0, (room.mb || 1) - 1), capped: !!room.capped, ok: !room.err, why: room.err || '' });
   } catch (e) { r.steps.push({ name: 'error', ok: false, why: String(e && e.message || e).slice(0, 80) }); }
   r.running = false; delete r.step; stSet(ST_KEY, null); stSet(ST_LAST, r); stShow(r);
   $('selftest').disabled = false;

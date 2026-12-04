@@ -1,5 +1,5 @@
 // item ST1: Settings > Memory > "Test memory on this device" runs to the end in WebKit with ?selftest=small (8 MB downloads through
-// the relay, memtest 64/128/256M, 256 MB room probe), every step ok, the report shows; then a test left "running" (as if Safari had
+// the relay, memtest 64/128/256/384M, 256 MB room probe (the full mode has no cap and goes until the tab is closed)), every step ok, the report shows; then a test left "running" (as if Safari had
 // closed the tab mid-step) is reported on the next load with the step's name. usage: BROWSER=webkit node tests/st1-selftest.mjs
 import http from 'node:http';
 import fs from 'node:fs';
@@ -40,7 +40,7 @@ try {
   report = await p.evaluate(() => $('st-out').textContent);
   console.log(report);
   const steps = (r && r.steps) || [];
-  check(!!r && steps.length === 6 && steps.every((x) => x.ok), 'self-test ran every step ok in ' + Math.round((Date.now() - t0) / 1000) + ' s (' + steps.length + ' steps)', JSON.stringify(r));
+  check(!!r && steps.length === 7 && steps.every((x) => x.ok), 'self-test ran every step ok in ' + Math.round((Date.now() - t0) / 1000) + ' s (' + steps.length + ' steps)', JSON.stringify(r));
   check(/Tab survived every step/.test(report) && !(await p.evaluate(() => $('st-copy').hidden)), 'report shown with Copy result');
   await p.evaluate(() => localStorage.setItem('inkshell-selftest', JSON.stringify({ at: Date.now(), running: true, step: 'memtest 450M', steps: [] })));
   await p.reload();
