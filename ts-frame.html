@@ -1,0 +1,32 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>relay check</title>
+<!-- item TS-FIX: the R4 Turnstile check runs in this throwaway same-origin frame. It posts the token (or the error) to the
+     page, and the page then removes the frame, so Turnstile's script and its own frame leave the page's memory
+     (TS-MEM: +177 MB kept when Turnstile ran in the page itself). No other code here. -->
+<body style="margin:0">
+<div id="b"></div>
+<script>
+(() => {
+  const k = new URLSearchParams(location.search).get('k') || '';
+  let sent = false;
+  const post = (m) => { if (sent) return; sent = true; parent.postMessage(Object.assign({ inkTs: 1 }, m), location.origin); };
+  if (!/^(0x[\w-]{20,40}|[123]x0{20}[AB]{2})$/.test(k)) { post({ error: 'bad sitekey' }); return; }
+  const late = setTimeout(() => post({ error: 'Turnstile script did not load' }), 5000); // a blocked script fails fast
+  const s = document.createElement('script');
+  s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'; s.async = true;
+  s.onerror = () => post({ error: 'Turnstile script blocked' });
+  s.onload = () => {
+    clearTimeout(late);
+    if (!window.turnstile) { post({ error: 'Turnstile did not load' }); return; }
+    try {
+      window.turnstile.render(document.getElementById('b'), { sitekey: k, retry: 'never', 'refresh-expired': 'never',
+        callback: (r) => post({ response: r }),
+        'error-callback': (c) => { post({ error: 'Turnstile error ' + c }); return true; },
+        'timeout-callback': () => post({ error: 'Turnstile timeout' }),
+        'unsupported-callback': () => post({ error: 'Turnstile unsupported' }) });
+    } catch (e) { post({ error: String(e && e.message || e) }); }
+  };
+  document.head.appendChild(s);
+})();
+</script>

@@ -3,7 +3,7 @@ name: TS-MEM Turnstile cost
 # WebKit only, 3 runs per mode, alternating.
 on:
   pull_request:
-    paths: ['tests/ts-mem.mjs', '.github/workflows/ts-mem.yml']
+    paths: ['tests/ts-mem.mjs', '.github/workflows/ts-mem.yml', 'unkernel.js', 'ts-frame.html']
   workflow_dispatch:
 jobs:
   tsmem:

@@ -30,7 +30,6 @@ const RELAY_PROBE_MS = 4000;
 // and the next one (anura, mercurywork) is used exactly as before, so the terminal never depends on Turnstile.
 const OWN_RELAY_HOST = /(^|\.)feitores-varanda-0a\.workers\.dev$/; // wisp (production) and wisp-ci (CI test Worker)
 const TS_SITEKEY = '0x4AAAAAAGeWfmyO-G3-w2yV'; // public Turnstile sitekey, widget inkshell-wisp (invisible)
-const TS_SCRIPT = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
 const TOKEN_WAIT_MS = 12000;
 const DISTRO = new URL('vendor/unkernel/alpine.erofs', location.href).href;
 // item S2: the npm bundle with its kernel rebuilt with CONFIG_SWAP=y (vendor/unkernel/KERNEL); ?v= so browsers drop the old one
@@ -162,32 +161,27 @@ export async function pickRelay(list) {
   }
   return { url: list[0], skipped };
 }
-let tsLoad = null;
-function loadTurnstile() {
-  if (window.turnstile) return Promise.resolve(window.turnstile);
-  return tsLoad || (tsLoad = new Promise((res, rej) => {
-    const s = document.createElement('script');
-    s.src = TS_SCRIPT; s.async = true;
-    s.onload = () => (window.turnstile ? res(window.turnstile) : rej(new Error('Turnstile did not load')));
-    s.onerror = () => { tsLoad = null; s.remove(); rej(new Error('Turnstile script blocked')); };
-    document.head.appendChild(s);
-  }));
-}
+// item TS-FIX: Turnstile runs in a throwaway same-origin frame (ts-frame.html) that posts the token; the frame is then removed,
+// so Turnstile's script and frame do not stay in the page (TS-MEM [CI-WebKit]: +177 MB kept when it ran in the page).
 function turnstileResponse(sitekey) {
-  return loadTurnstile().then((ts) => new Promise((res, rej) => {
-    const box = document.createElement('div');
-    box.style.cssText = 'position:fixed;left:0;bottom:0;width:0;height:0;overflow:hidden';
-    document.body.appendChild(box);
-    let id = null, done = false;
-    const end = (f, v) => { if (done) return; done = true; try { if (id != null) ts.remove(id); } catch (e) {} box.remove(); f(v); };
-    try {
-      id = ts.render(box, { sitekey, retry: 'never', 'refresh-expired': 'never',
-        callback: (r) => end(res, r),
-        'error-callback': (c) => { end(rej, new Error('Turnstile error ' + c)); return true; },
-        'timeout-callback': () => end(rej, new Error('Turnstile timeout')),
-        'unsupported-callback': () => end(rej, new Error('Turnstile unsupported')) });
-    } catch (e) { end(rej, e); }
-  }));
+  return new Promise((res, rej) => {
+    const f = document.createElement('iframe');
+    f.setAttribute('aria-hidden', 'true'); f.tabIndex = -1;
+    f.style.cssText = 'position:fixed;left:0;bottom:0;width:1px;height:1px;border:0;opacity:0;pointer-events:none';
+    let done = false;
+    const end = (fn, v) => {
+      if (done) return; done = true; removeEventListener('message', on); clearTimeout(t);
+      try { f.src = 'about:blank'; } catch (e) {} setTimeout(() => f.remove(), 0); fn(v);
+    };
+    const on = (ev) => {
+      if (ev.source !== f.contentWindow || ev.origin !== location.origin || !ev.data || !ev.data.inkTs) return;
+      if (typeof ev.data.response === 'string') end(res, ev.data.response); else end(rej, new Error(ev.data.error || 'Turnstile failed'));
+    };
+    const t = setTimeout(() => end(rej, new Error('Turnstile frame did not answer')), TOKEN_WAIT_MS - 500);
+    addEventListener('message', on);
+    f.src = new URL('ts-frame.html?v=1&k=' + encodeURIComponent(sitekey), location.href).href;
+    document.body.appendChild(f);
+  });
 }
 // ?tsk= (tests only): one of Cloudflare's documented dummy sitekeys; their responses pass only the CI Worker (test secret)
 function sitekey() {
