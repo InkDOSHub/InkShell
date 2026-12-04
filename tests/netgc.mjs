@@ -57,7 +57,11 @@ wss.on('connection', (ws) => {
   ws.on('message', (d) => {
     const b = Buffer.from(d); if (b.length < 5) return;
     const id = b.readUInt32LE(1);
-    if (b[0] === 1) st.set(id, { sent: false });
+    if (b[0] === 1) { // CONNECT: only netgc.test is served; any other host (boot set-up's apk, DNS) is refused at once (0x42 unreachable)
+      const host = b.subarray(8).toString();
+      if (host !== 'netgc.test') { ws.send(wp(4, id, [0x42])); return; }
+      st.set(id, { sent: false });
+    }
     else if (b[0] === 2 && st.get(id) && !st.get(id).sent) {
       st.get(id).sent = true;
       const total = SIZE_MB << 20, head = Buffer.from(`HTTP/1.1 200 OK\r\nContent-Length: ${total}\r\nConnection: close\r\n\r\n`);
@@ -94,7 +98,7 @@ function web() { // the biggest web content process: total PSS and anonymous (no
 }
 
 const rows = [];
-let seq = 0;
+let seq = 0, lastScreen = '';
 for (const v of (process.env.VARIANTS || 'base,q,f,qf').split(',')) {
   VARIANT = v;
   const browser = await (WK ? webkit : chromium).launch();
@@ -104,7 +108,7 @@ for (const v of (process.env.VARIANTS || 'base,q,f,qf').split(',')) {
     const p = await ctx.newPage();
     p.on('pageerror', (e) => say('[page error] ' + e.message));
     const text = () => p.evaluate(() => { const b = term.buffer.active; let s = ''; for (let i = 0; i < b.length; i++) s += b.getLine(i).translateToString(true) + '\n'; return s; }).then(strip);
-    const until = async (re, ms) => { const t0 = Date.now(); for (;;) { const s = await text(); if (re.test(s)) return s; if (Date.now() - t0 > ms) { say('---- terminal ----\n' + s.slice(-1200)); return null; } await p.waitForTimeout(250); } };
+    const until = async (re, ms) => { const t0 = Date.now(); for (;;) { const s = await text(); if (re.test(s)) return s; if (Date.now() - t0 > ms) { lastScreen = s.slice(-300).replace(/\s+/g, ' '); say('---- terminal ----\n' + s.slice(-1200)); return null; } await p.waitForTimeout(250); } };
     await p.goto(`http://localhost:${PORT}/index.html?engine=unkernel&mem=384&ukgc=off&wisp=${encodeURIComponent('ws://localhost:' + RELAY + '/')}`);
     await p.evaluate(() => { if (!w) $('start').click(); });
     if (!(await until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 180000))) throw new Error('no prompt');
@@ -124,7 +128,7 @@ for (const v of (process.env.VARIANTS || 'base,q,f,qf').split(',')) {
     }
     row.pool = await p.evaluate(() => null).catch(() => null);
     await ctx.close();
-  } catch (e) { row.err = String(e && e.message || e); say('ERROR ' + v + ' ' + row.err); }
+  } catch (e) { row.err = String(e && e.message || e) + (lastScreen ? ' | screen: ' + lastScreen.slice(-160) : ''); say('ERROR ' + v + ' ' + row.err); }
   await browser.close().catch(() => {});
   rows.push(row);
 }
