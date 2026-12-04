@@ -152,11 +152,8 @@ Autorizações em vigor (semana 3, até ter 1/12): sem teto de 30 pts; 27/11 sem
 - **Contorno para o usuário**: comando WASM sem uma função → chamar a versão x86 pelo caminho completo (`busybox find ...`, `/usr/bin/python3` após `apk add --x86 python3`).
 
 ## 10. Log (1 linha por merge, mais nova em cima)
-<<<<<<< HEAD
 - 2026-12-04 | GC-RATE (#319, 1 pt, measure + default, 2 of 2 CI rounds, merged with s3 red: owner waiver "CI verde no GC-RATE", s3 peak 1071 MB, from H5 320 MB) | GC burst every 1/2/4 MB at 320 MB, H3 sequence, 4 runs each [CI-WebKit] | peak avg 1076 / 1085 / 1159 MB, times equal; default 4 -> 2 MB (-74 MB) | WK-GC (which trigger grows the page), H7, HX, H8
-=======
 - 2026-12-04 | NET-GC2 (#318, 1 pt, measure, 2 of 2 CI rounds) | allocation census in page + kernel Workers during wget 64 MB [CI-WebKit] | JS buffers 1.04 MB/MB (ipFrame), ~4000 views/MB; NET-GC #315 had run the kernel in the page (throwaway profile, no swap disk); in the Worker qf still no gain (3.03 vs 2.62 MB/MB): the garbage we can pool is not what grows the page | GC-RATE (bursts every 1/2/4 MB), then H7, HX, H8
->>>>>>> origin/main
 - 2026-12-04 | H6 (#317, 1 pt, measure, 1 of 2 CI rounds) | swappiness 10/60/100 and zram 50/75/100% at 320 MB, memtest 250/350/450M [CI-WebKit] | no gain: swap-disk MB and page peak equal within noise in all 6 configs; settings kept | NET-GC2 (who allocates the garbage), H7, HX, H8
 - 2026-12-04 | H5 (#316, 2 pts, 3 of 4 CI rounds, merged with s3 red: owner waiver "CI verde no H5", s3 page peak 1048 / 1011 MB vs 1000 cap) | WebKit default guest RAM 256 -> 320 MB | 250 MB program: swap disk 135 -> 0 MB; worst page peak ~1100 MB (256: ~1300, 384: ~1200, 512: ~1500) [CI-WebKit] | H6 swap tuning at 320 MB
 - 2026-12-04 | NET-GC (#315, 1 pt, measure, 3 of 2 CI rounds, owner +1) | ring-buffer TCP queue (q) and 2 KB frame pool (f) patched into the SDK worker only in the test, wget 64 MB via local Wisp relay [CI-WebKit] | no gain: anon per MB base 2.82, q 3.48, f 3.26, qf 3.22 (goal <= 1.41); rounds 1-2 failed on the test relay (any host, no Range) | H5 at 320 MB (not 384), H6 winner, then H7, HX, H8
