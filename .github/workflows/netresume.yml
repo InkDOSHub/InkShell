@@ -22,7 +22,8 @@ jobs:
         timeout-minutes: 15
         env:
           BROWSER: webkit
-        run: timeout 840 node tests/netresume.mjs 2>&1 | tee netresume.log
+        shell: bash
+        run: set -o pipefail; timeout 840 node tests/netresume.mjs 2>&1 | tee netresume.log
       - name: Summary
         if: always()
         run: '{ cat netresume-summary.txt 2>/dev/null || { echo "=== SUMMARY ==="; echo "FAIL netresume did not finish"; tail -n 8 netresume.log; }; } | tee -a "$GITHUB_STEP_SUMMARY"'
