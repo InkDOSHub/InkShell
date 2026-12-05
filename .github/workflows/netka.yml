@@ -1,0 +1,24 @@
+name: NET-KA relay keepalive
+# Item NET-KA (measure): 3 x 240 MB in one relay session, without and with the page keepalive (gcprobe.js ?ukka=1).
+on:
+  pull_request:
+    paths: ['tests/netka.mjs', '.github/workflows/netka.yml']
+  workflow_dispatch:
+jobs:
+  netka:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Playwright 1.65.1 (WebKit)
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
+      - name: NET-KA [CI-WebKit]
+        timeout-minutes: 22
+        env: { BROWSER: webkit }
+        run: timeout 1260 node tests/netka.mjs 2>&1 | tee netka.log || true
+      - name: Summary
+        if: always()
+        run: sed -n '/=== SUMMARY ===/,$p' netka.log | tail -n 15
