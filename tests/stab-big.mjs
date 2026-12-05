@@ -1,0 +1,110 @@
+// Item STAB-BIG (owner 5/12: "what works must work for big files"): the real page (unkernel, WebKit, ?net=0) with
+// A. a 1 GB file in ~ (the saved disk): create from /dev/urandom, sha256sum, cp, sha256sum of the copy (must match), rm;
+// B. a 2 GB file in a folder of this device at /mnt (folder input, read in slices by mnt-fs.js): sha256sum (vs native),
+//    dd 256 MB from the middle; C. the shell is still alive. Page memory (web content PSS) and free disk at every step.
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import crypto from 'node:crypto';
+import { execSync } from 'node:child_process';
+import { webkit, chromium } from 'playwright';
+
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.txt': 'text/plain' };
+const root = process.cwd();
+const PORT = 8180, MB = 1048576, A_MB = +(process.env.A_MB || 1024), B_MB = +(process.env.B_MB || 2048), CAP = +(process.env.CAP || 1500);
+const WK = process.env.BROWSER !== 'chromium', TAG = WK ? 'CI-WebKit' : 'CI-Chromium';
+const say = (s) => console.log(s);
+const strip = (s) => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
+const out = []; let ok = true;
+const check = (c, msg) => { out.push(`${c ? 'OK  ' : 'FAIL'} ${msg}`); if (!c) ok = false; };
+const done = () => { out.push(`RESULT ${ok ? 'PASS' : 'FAIL'}`); const s = ['=== SUMMARY ===', ...out].join('\n'); say(s); fs.writeFileSync('stab-big-summary.txt', s + '\n'); };
+
+function web() { // the biggest web content process: total PSS (MB)
+  try {
+    let best = 0, pid = 0;
+    for (const l of execSync('ps -eo pid=,rss=,args=', { encoding: 'utf8' }).split('\n')) {
+      const m = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(l);
+      if (!m || /\bnode\b/.test(m[3])) continue;
+      if ((WK ? /WebProcess/ : /--type=renderer/).test(m[3]) && +m[2] > best) { best = +m[2]; pid = +m[1]; }
+    }
+    if (!pid) return null;
+    let pss = 0; for (const ln of fs.readFileSync('/proc/' + pid + '/smaps_rollup', 'utf8').split('\n')) { const p = /^Pss:\s+(\d+)/.exec(ln); if (p) pss += +p[1]; }
+    return Math.round(pss / 1024);
+  } catch (e) { return null; }
+}
+
+// B: a 2 GB file in a folder of "this device": 64 MB of random data at the start, the rest a hole (zeros); native sha256
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stabbig-'));
+const big = path.join(dir, 'big.bin');
+{ const fd = fs.openSync(big, 'w'); const r = crypto.randomBytes(64 * MB); fs.writeSync(fd, r, 0, r.length, 0); fs.ftruncateSync(fd, B_MB * MB); fs.closeSync(fd); }
+const B_SHA = execSync(`sha256sum ${big}`, { encoding: 'utf8' }).split(' ')[0];
+const MID_SHA = execSync(`dd if=${big} bs=1M skip=${Math.floor(B_MB / 2)} count=256 2>/dev/null | sha256sum`, { encoding: 'utf8' }).split(' ')[0];
+
+const srv = http.createServer((req, res) => {
+  const u = new URL(req.url, 'http://x'), p = path.join(root, decodeURIComponent(u.pathname));
+  if (!p.startsWith(root) || !fs.existsSync(p) || !fs.statSync(p).isFile()) { res.writeHead(404); res.end(); return; }
+  const h = { 'content-type': TYPES[path.extname(p)] || 'application/octet-stream', 'cache-control': 'no-store' };
+  const size = fs.statSync(p).size, m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+  if (m) {
+    const a = m[1] ? +m[1] : size - +m[2], b = m[1] && m[2] ? Math.min(+m[2], size - 1) : size - 1;
+    res.writeHead(206, { ...h, 'accept-ranges': 'bytes', 'content-range': `bytes ${a}-${b}/${size}`, 'content-length': b - a + 1 });
+    fs.createReadStream(p, { start: a, end: b }).pipe(res);
+  } else { res.writeHead(200, { ...h, 'accept-ranges': 'bytes', 'content-length': size }); fs.createReadStream(p).pipe(res); }
+}).listen(PORT);
+
+let ctx = null, peak = 0;
+try {
+  ctx = await (WK ? webkit : chromium).launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-p-')), { viewport: { width: 1200, height: 800 } });
+  const p = ctx.pages()[0] || await ctx.newPage();
+  p.on('pageerror', (e) => say('[page error] ' + e.message));
+  const text = () => p.evaluate(() => { const b = term.buffer.active; let s = ''; for (let i = 0; i < b.length; i++) s += b.getLine(i).translateToString(true) + '\n'; return s; }).then(strip);
+  const until = async (re, ms) => { const t0 = Date.now(); for (;;) { const s = await text(); if (re.test(s)) return s; if (Date.now() - t0 > ms) { say('---- terminal ----\n' + s.slice(-1200)); return null; } await p.waitForTimeout(300); } };
+  const iv = setInterval(() => { const v = web(); if (v && v > peak) peak = v; }, 500);
+  await p.goto(`http://localhost:${PORT}/index.html?engine=unkernel&net=0`);
+  await p.evaluate(() => { if (!w) $('start').click(); });
+  if (!await until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 180000)) throw new Error('no prompt');
+  await p.waitForTimeout(5000);
+  let k = 0;
+  // one step: run, wait for the end marker, read KEY=value pairs; time and page memory
+  const step = async (name, cmd, ms) => {
+    const id = 'b' + (++k); peak = 0; const t0 = Date.now();
+    await p.evaluate(() => term.clear()); await p.waitForTimeout(400);
+    await p.evaluate((t) => send(t), `${cmd}; echo ${id}""-END\r`);
+    const s = await until(new RegExp('(?:^|\\n)' + id + '-END\\s*\\n'), ms);
+    const v = (key) => { const m = [...(s || '').matchAll(new RegExp(key + '=([^\\s$]\\S*)', 'g'))]; return m.length ? m[m.length - 1][1] : undefined; };
+    const r = { s: (Date.now() - t0) / 1000, pss: peak, v, done: !!s };
+    say(`[${TAG}] ${name}: ${r.done ? 'done' : 'NOT DONE'} in ${r.s.toFixed(1)} s, page PSS peak ${peak} MB`);
+    return r;
+  };
+  const df = 'AV=$(df -m ~ | awk \'NR==2 {print $4}\')';
+  // A
+  let r = await step('A create', `rm -f ~/b ~/b2; ${df}; head -c ${A_MB * MB} /dev/urandom > ~/b; sync; echo RC=$? SZ=$(stat -c %s ~/b) AV=$AV`, 600000);
+  check(r.done && +r.v('SZ') === A_MB * MB, `A ${A_MB} MB file in ~ created: ${r.s.toFixed(0)} s (${(A_MB / r.s).toFixed(1)} MB/s), free before ${r.v('AV')} MB, page peak ${r.pss} MB`);
+  r = await step('A sha', 'H1=$(sha256sum ~/b | cut -c1-64); echo H1=$H1', 600000); const h1 = r.v('H1');
+  check(r.done && /^[0-9a-f]{64}$/.test(h1 || ''), `A sha256sum ${A_MB} MB: ${r.s.toFixed(0)} s (${(A_MB / r.s).toFixed(1)} MB/s), page peak ${r.pss} MB`);
+  r = await step('A cp', `cp ~/b ~/b2; sync; ${df}; echo H2=$(sha256sum ~/b2 | cut -c1-64) AV2=$AV`, 900000);
+  check(r.done && r.v('H2') === h1, `A cp + sha256sum of the copy: ${r.s.toFixed(0)} s, copy ${r.v('H2') === h1 ? 'matches' : 'DIFFERS'}, free ${r.v('AV2')} MB, page peak ${r.pss} MB`);
+  r = await step('A rm', `rm -f ~/b ~/b2; sync; ${df}; echo AV3=$AV`, 300000);
+  check(r.done, `A rm: ${r.s.toFixed(1)} s, free after ${r.v('AV3')} MB`);
+  // B
+  await p.setInputFiles('#mountdir', dir);
+  r = await step('B mount', 'i=0; while [ $i -lt 60 ] && ! ls /mnt/*/big.bin >/dev/null 2>&1; do sleep 1; i=$((i+1)); done; echo BF=$(ls /mnt/*/big.bin) BS=$(stat -c %s /mnt/*/big.bin)', 120000);
+  const bf = r.v('BF');
+  check(r.done && +r.v('BS') === B_MB * MB, `B folder at ${bf} with the ${B_MB} MB file (size ${r.v('BS')})`);
+  if (bf) {
+    r = await step('B sha', `echo BH=$(sha256sum ${bf} | cut -c1-64)`, 900000);
+    check(r.done && r.v('BH') === B_SHA, `B sha256sum ${B_MB} MB from /mnt: ${r.s.toFixed(0)} s (${(B_MB / r.s).toFixed(1)} MB/s), ${r.v('BH') === B_SHA ? 'matches native' : 'DIFFERS from native'}, page peak ${r.pss} MB`);
+    r = await step('B dd', `echo BM=$(dd if=${bf} bs=1M skip=${Math.floor(B_MB / 2)} count=256 2>/dev/null | sha256sum | cut -c1-64)`, 300000);
+    check(r.done && r.v('BM') === MID_SHA, `B dd 256 MB from the middle: ${r.s.toFixed(1)} s, ${r.v('BM') === MID_SHA ? 'matches' : 'DIFFERS'}, page peak ${r.pss} MB`);
+  }
+  r = await step('C alive', 'echo AL=$((6*7))', 60000);
+  check(r.v('AL') === '42', 'C shell still alive');
+  clearInterval(iv);
+} catch (e) { check(false, String(e && e.message || e)); }
+if (ctx) await ctx.close().catch(() => {});
+srv.close();
+const peaks = out.map((l) => +((/page peak (\d+) MB/.exec(l) || [])[1] || 0));
+check(Math.max(...peaks) <= CAP, `page peak ${Math.max(...peaks)} MB <= ${CAP} MB [${TAG}]`);
+done();
+process.exit(ok ? 0 : 1);
