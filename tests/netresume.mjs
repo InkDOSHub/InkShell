@@ -1,7 +1,7 @@
 // Item NET-RESUME (owner 5/12: "big downloads must work, even with a hiccup"): the relay (Cloudflare free plan) can drop a
 // long session (~200 MB of CPU budget). The guest's wget wrapper (overlay/usr/local/bin/wget) continues with -c (HTTP Range).
 // Test: a local Wisp relay that DROPS the WebSocket every DROP_MB sent per session, serving a deterministic SIZE_MB file
-// with Range support. The guest runs a plain "wget -O /data/r.bin URL"; the file's sha256 must match, after >= 1 drop.
+// with Range support. The guest runs a plain "wget -O ~/r.bin URL"; the file's sha256 must match, after >= 1 drop.
 // Also: wget -O - (stdout) is passed through unchanged (bytes counted).
 import http from 'node:http';
 import fs from 'node:fs';
@@ -59,13 +59,14 @@ wss.on('connection', (ws) => {
     if (b[0] === 1) { const host = b.subarray(8).toString(); if (host !== 'resume.test') { ws.send(wp(4, id, [0x42])); return; } st.set(id, { req: '', on: false }); }
     else if (b[0] === 2 && st.get(id) && !st.get(id).on) {
       const s = st.get(id); s.req += b.subarray(5).toString('latin1'); if (!s.req.includes('\r\n\r\n')) return; s.on = true;
-      const r = /\r\nrange:\s*bytes=(\d+)-/i.exec(s.req), a = r ? Math.min(+r[1], SIZE) : 0; if (r) RANGES++;
-      const head = r ? `HTTP/1.1 206 Partial Content\r\nContent-Range: bytes ${a}-${SIZE - 1}/${SIZE}\r\nContent-Length: ${SIZE - a}\r\nConnection: close\r\n\r\n`
-        : `HTTP/1.1 200 OK\r\nAccept-Ranges: bytes\r\nContent-Length: ${SIZE}\r\nConnection: close\r\n\r\n`;
+      const SZ = /GET \/s /.test(s.req) ? 4 << 20 : SIZE; // /s = a small 4 MB file (A), /f = the big one
+      const r = /\r\nrange:\s*bytes=(\d+)-/i.exec(s.req), a = r ? Math.min(+r[1], SZ) : 0; if (r) RANGES++;
+      const head = r ? `HTTP/1.1 206 Partial Content\r\nContent-Range: bytes ${a}-${SZ - 1}/${SZ}\r\nContent-Length: ${SZ - a}\r\nConnection: close\r\n\r\n`
+        : `HTTP/1.1 200 OK\r\nAccept-Ranges: bytes\r\nContent-Length: ${SZ}\r\nConnection: close\r\n\r\n`;
       tx(wp(2, id, Buffer.from(head))); let pos = a;
       const pump = () => {
-        while (!dead && pos < SIZE && ws.bufferedAmount < (4 << 20) && st.has(id)) { const x = slice(pos, BL); tx(wp(2, id, x)); pos += x.length; }
-        if (dead || !st.has(id)) return; if (pos < SIZE) setTimeout(pump, 1); else ws.send(wp(4, id, [2]));
+        while (!dead && pos < SZ && ws.bufferedAmount < (4 << 20) && st.has(id)) { const x = slice(pos, BL); tx(wp(2, id, x)); pos += x.length; }
+        if (dead || !st.has(id)) return; if (pos < SZ) setTimeout(pump, 1); else ws.send(wp(4, id, [2]));
       };
       pump();
     } else if (b[0] === 4) st.delete(id);
@@ -83,20 +84,23 @@ try {
   await p.evaluate(() => { if (!w) $('start').click(); });
   if (!await until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 180000)) throw new Error('no prompt');
   await p.waitForTimeout(5000);
-  const sh = async (cmd, id, ms) => { await p.evaluate(() => term.clear()); await p.waitForTimeout(800); await p.evaluate((t) => send(t), `${cmd}; echo ${id}-END\r`); const s = await until(new RegExp(id + '-END\\s*\\n'), ms); if (!s) throw new Error(id + ': no end'); return s; };
-  // A: stdout passes through (no resume): 4 MB counted; the relay is not dropped (4 MB < DROP)
-  const sA = await sh(`echo A=$(wget -q -O - http://resume.test/f 2>/dev/null | head -c 4194304 | wc -c) X`, 'a', 120000);
+  const sh = async (cmd, id, ms) => { await p.evaluate(() => term.clear()); await p.waitForTimeout(800); await p.evaluate((t) => send(t), `${cmd}; echo ${id}""-END\r`); const s = await until(new RegExp('(?:^|\\n)' + id + '-END\\s*\\n'), ms); if (!s) throw new Error(id + ': no end'); return s; };
+  const sW = await sh('echo W=$(command -v wget) X', 'w', 60000);
+  const W = (/W=(\S+) X/.exec(sW.split('\n').filter((l) => !/echo/.test(l)).join('\n')) || [])[1];
+  out.push(`${W === '/usr/local/bin/wget' ? 'OK  ' : 'FAIL'} wrapper installed: wget = ${W}`);
+  // A: stdout passes through (no resume): the 4 MB file counted
+  const sA = await sh(`echo A=$(wget -q -O - http://resume.test/s 2>/dev/null | wc -c) X`, 'a', 120000);
   const A = +((/A=(\d+) X/.exec(sA)) || [0, -1])[1];
   out.push(`${A === 4194304 ? 'OK  ' : 'FAIL'} A stdout pass-through: ${A} bytes`);
   // B: a big download to a file, dropped every ${DROP >> 20} MB: the wrapper continues; sha256 must match
   const d0 = DROPS, r0 = RANGES, t0 = Date.now();
-  const sB = await sh(`rm -f /data/r.bin; wget -O /data/r.bin http://resume.test/f 2>/tmp/wg; echo RC=$? SZ=$(stat -c %s /data/r.bin) H=$(sha256sum /data/r.bin | cut -c1-64) CONT=$(grep -c continuing /tmp/wg); tail -n 3 /tmp/wg | tr '\\n' '|' | cut -c1-200; echo; rm -f /data/r.bin`, 'b', 900000);
+  const sB = await sh(`rm -f ~/r.bin; wget -O ~/r.bin http://resume.test/f 2>/tmp/wg; echo RC=$? SZ=$(stat -c %s ~/r.bin) H=$(sha256sum ~/r.bin | cut -c1-64) CONT=$(grep -c continuing /tmp/wg); tail -n 3 /tmp/wg | tr '\\n' '|' | cut -c1-200; echo; rm -f ~/r.bin`, 'b', 900000);
   const s = (Date.now() - t0) / 1000, g = (k) => { const m = [...sB.matchAll(new RegExp(k + '=([^\\s$]\\S*)', 'g'))]; return m.length ? m[m.length - 1][1] : undefined; };
   const okB = g('RC') === '0' && +g('SZ') === SIZE && g('H') === SHA && DROPS > d0 && RANGES > r0;
   out.push(`${okB ? 'OK  ' : 'FAIL'} B ${SIZE >> 20} MB to a file over a relay dropped every ${DROP >> 20} MB: rc=${g('RC')} size=${g('SZ')} sha256 ${g('H') === SHA ? 'match' : 'MISMATCH'}`);
   out.push(`     drops=${DROPS - d0} range requests=${RANGES - r0} wrapper continues=${g('CONT')} time=${s.toFixed(0)} s (${((SIZE >> 20) / s).toFixed(1)} MB/s) [${TAG}]`);
   if (!okB) out.push('     wget said: ' + ((/\n([^\n]*\|[^\n]*)\n/.exec(sB) || [])[1] || '?').slice(0, 200));
-  ok = A === 4194304 && okB;
+  ok = W === '/usr/local/bin/wget' && A === 4194304 && okB;
 } catch (e) { out.push('FAIL ' + (e && e.message || e)); }
 if (ctx) await ctx.close().catch(() => {});
 out.push(`RESULT ${ok ? 'PASS' : 'FAIL'}`);
