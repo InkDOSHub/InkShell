@@ -139,7 +139,7 @@ const ST_DW = "d=$(grep -v zram /proc/swaps | grep '^/dev' | head -n 1 | cut -d'
 const ST_DE = "; echo RC=$e DISKMB=$(( ($(dw) - a) / 2048 )) ZRAMMB=$(( ($(zw) - b) / 2048 ))";
 // item NET-AFTER: why a download stopped: wget's last message, the relay, and how the relay connection closed (gcprobe.js closes)
 function stNetWhy(t) {
-  const e = /WERR=([^\n]*)/.exec(t || ''), u = window.__uk || {}, cl = ((u.gc && u.gc.stats) || {}).closes || [];
+  const e = [...(t || '').matchAll(/WERR=([^\n$]*)\n/g)].pop() /* the last one: the typed command line holds 'WERR=$(' too */, u = window.__uk || {}, cl = ((u.gc && u.gc.stats) || {}).closes || [];
   return '; wget: ' + ((e && e[1].trim()) || '-') + '; relay ' + (u.relay || '?') + '; closes ' + (cl.length ? cl.slice(-4).map((c) => (c.ws != null ? 'ws ' + c.ws + (c.why ? ' ' + c.why : '') : 'wisp ' + c.wisp + ' s' + c.sid) + ' @' + c.t + 's/' + c.rxKB + 'KB').join(', ') : 'none');
 }
 function stLines(r) {

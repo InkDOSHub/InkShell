@@ -1,0 +1,24 @@
+name: NET-AFTER2 relay session
+# Item NET-AFTER2 (measure): one guest session through the CI relay Worker: full downloads, an aborted one, a slow reader, then a small one.
+on:
+  pull_request:
+    paths: ['tests/net2-relay-session.mjs', '.github/workflows/net2.yml']
+  workflow_dispatch:
+jobs:
+  net2:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Playwright 1.65.1 (WebKit)
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
+      - name: NET-AFTER2 [CI-WebKit]
+        timeout-minutes: 22
+        env: { BROWSER: webkit }
+        run: timeout 1260 node tests/net2-relay-session.mjs 2>&1 | tee net2.log || true
+      - name: Summary
+        if: always()
+        run: sed -n '/=== SUMMARY ===/,$p' net2.log | tail -n 15
