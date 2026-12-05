@@ -120,7 +120,7 @@ function stNetWhy(t) {
   return '; wget: ' + ((e && e[1].trim()) || '-') + '; relay ' + (u.relay || '?') + '; closes ' + (cl.length ? cl.slice(-4).map((c) => (c.ws != null ? 'ws ' + c.ws + (c.why ? ' ' + c.why : '') : c.rotate != null ? 'rotated after ' + c.rotate + ' MB' : 'wisp ' + c.wisp + ' s' + c.sid) + ' @' + c.t + 's/' + c.rxKB + 'KB').join(', ') : 'none');
 }
 function stLines(r) {
-  const L = ['InkShell memory test, ' + new Date(r.at).toISOString().slice(0, 16).replace('T', ' ') + ' UTC, ' + (IOS ? 'iOS/iPadOS ' : '') + (WEBKIT ? 'WebKit' : 'other browser') + (r.small ? ', small sizes' : '')];
+  const L = ['InkShell memory test, ' + new Date(r.at).toISOString().slice(0, 16).replace('T', ' ') + ' UTC, ' + (IOS ? 'iOS/iPadOS ' : '') + (WEBKIT ? 'WebKit' : 'other browser') + (r.small ? ', small sizes' : '') + (r.full === false && !r.small ? ', up to 1 GB' : r.full ? ', up to the limit' : '')];
   if (r.info) L.push('Linux RAM ' + r.info.ram + ' MB, swap ' + r.info.swap + ' MB (zram + disk), app.js ' + (document.querySelector('script[src^="app.js"]') || {}).getAttribute?.('src'));
   for (const x of r.steps || []) L.push(x.name + ': ' + (x.s != null ? x.s + ' s' : '') + (x.mbs != null ? ', ' + x.mbs + ' MB/s' : '') + (x.disk != null ? ', swap disk ' + x.disk + ' MB, zram ' + x.zram + ' MB' : '') + (x.room != null ? ' the page took ' + x.room + ' MB more' + (x.capped ? ' (probe cap)' : ', then Safari refused more (the tab stayed open)') : '') + (x.ok ? ', ok' : ', FAILED' + (x.why ? ' (' + x.why + ')' : '')));
   L.push(r.killed ? 'TAB CLOSED by the browser during: ' + r.killed + ' (the steps above finished): this is the device limit' : r.running ? 'running…' : 'Tab survived every step.');
@@ -134,11 +134,15 @@ function memtShow(r) {
   const r = stGet(ST_KEY);
   if (r && r.running) { r.running = false; r.killed = r.step || '?'; stSet(ST_LAST, r); stSet(ST_KEY, null); }
 }
-async function selfTest() {
+// item ST-1G (owner 5/12: "faz o limite de 1G por padrao"): the button goes up to 1 GB (about 2 GB written to the swap disk) and
+// skips the room probe; "up to the limit" (2-4 GB, ~9 GB written and erased, then the room probe until Safari says no) is a separate button
+async function selfTest(full) {
   if (!UK || !w || bootTail !== null) { alert('Start Linux first and wait for the prompt.'); return; }
-  if (!confirm('Test memory on this device until it gives up: about ' + (ST_SMALL ? 2 : 10) + ' minutes. It types commands into the terminal (let any running program finish first), downloads ' + (ST_SMALL ? 16 : 128) + ' MB from the Alpine mirror through the relay, runs programs of ' + (ST_SMALL ? '64 MB to 384 MB' : '150 MB to 4 GB') + ' in Linux (zram and the swap disk), then asks for more and more memory until Safari says no. Safari will probably CLOSE THIS TAB near the end: that is the measurement. Linux saves your files first only at the normal steps, so Export what you need before. Open the page again and Settings shows the result. Continue?')) return;
-  $('selftest').disabled = true;
-  const r = { at: Date.now(), small: ST_SMALL, running: true, steps: [] };
+  const fullTxt = 'runs programs of ' + (ST_SMALL ? '64 MB to 384 MB' : '150 MB to 4 GB (about 9 GB written to this device\'s storage and erased)') + ' in Linux (zram and the swap disk), then asks for more and more memory until Safari says no. Safari will probably CLOSE THIS TAB near the end: that is the measurement. Linux saves your files first only at the normal steps, so Export what you need before. Open the page again and Settings shows the result.';
+  const quickTxt = 'runs programs of 150 MB to 1 GB in Linux (zram and the swap disk; about 2 GB written to this device\'s storage and erased). The tab should stay open.';
+  if (!confirm('Test memory on this device' + (full ? ' until it gives up' : '') + ': about ' + (ST_SMALL ? 2 : full ? 10 : 3) + ' minutes. It types commands into the terminal (let any running program finish first), downloads ' + (ST_SMALL ? 16 : 128) + ' MB from the Alpine mirror through the relay, ' + (full || ST_SMALL ? fullTxt : quickTxt) + ' Continue?')) return;
+  $('selftest').disabled = true; $('selftest-full').disabled = true;
+  const r = { at: Date.now(), small: ST_SMALL, full: !!full, running: true, steps: [] };
   const save = (step) => { r.step = step; stSet(ST_KEY, r); memtShow(r); };
   try {
     save('info');
@@ -158,18 +162,21 @@ async function selfTest() {
     await net('internet ' + ST_NET_MB);
     for (const sz of ST_SMALL ? ['64M', '128M', '256M'] : ['150M', '250M', '450M', '768M']) await mt(sz);
     await net('internet again ' + ST_NET_MB);
-    for (const sz of ST_SMALL ? ['384M'] : ['1G', '2G', '3G', '4G']) await mt(sz); // past the RAM, through swap, until it fails
+    for (const sz of ST_SMALL ? ['384M'] : full ? ['1G', '2G', '3G', '4G'] : ['1G']) await mt(sz); // past the RAM, through swap (full: until it fails)
+    if (full || ST_SMALL) {
     save('rest 20 s'); await new Promise((x) => setTimeout(x, 20000));
     save('room probe 0 MB');
     const room = await new Promise((res) => { const c = new Worker('worker.js?v=126'); const end = (v) => { c.terminate(); res(v); }; const to = setTimeout(() => end({ mb: 0, err: 'timeout' }), 300000);
       c.onmessage = (ev) => { const d = ev.data; if (d.type !== 'calib') return; if (d.done) { clearTimeout(to); end(d); } else save('room probe ' + (d.mb - 1) + ' MB (the page asked Safari for that much more)'); };
       c.onerror = () => { clearTimeout(to); end({ mb: 0, err: 'error' }); }; c.postMessage({ type: 'calibrate', maxMb: ST_SMALL ? 256 : 4096 }); });
     r.steps.push({ name: 'room probe', room: Math.max(0, (room.mb || 1) - 1), capped: !!room.capped, ok: !room.err, why: room.err || '' });
+    }
   } catch (e) { r.steps.push({ name: 'error', ok: false, why: String(e && e.message || e).slice(0, 80) }); }
   r.running = false; delete r.step; stSet(ST_KEY, null); stSet(ST_LAST, r); memtShow(r);
-  $('selftest').disabled = false;
+  $('selftest').disabled = false; $('selftest-full').disabled = false;
 }
-$('selftest').onclick = () => { selfTest(); };
+$('selftest').onclick = () => { selfTest(false); };
+$('selftest-full').onclick = () => { selfTest(true); };
 $('st-copy').onclick = () => { const t = $('st-out').textContent; (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => { $('st-copy').textContent = 'Copied'; setTimeout(() => { $('st-copy').textContent = 'Copy result'; }, 1500); }, () => { const a = document.createElement('textarea'); a.value = t; document.body.appendChild(a); a.select(); try { document.execCommand('copy'); } catch (e) {} a.remove(); }); };
 memtShow(stGet(ST_LAST));
 
