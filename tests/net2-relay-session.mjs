@@ -1,3 +1,4 @@
+// item NET-FIX (5/12): A2 must now pass (the session is rotated when idle after ~96 MB) and rotations >= 1.
 // item NET-AFTER2 (measure, owner's iPhone 4/12): the self-test's download stopped and the relay WebSocket closed with 1006 after
 // ~184 MB received in one session, though only 64 MB were asked (wget | head -c 64M). Hypothesis: the relay (relay/worker.js pump)
 // reads the TCP socket as fast as the server sends and calls ws.send() with no backpressure; a slow reader (iPhone) or an aborted
@@ -53,7 +54,7 @@ try {
   await p.waitForFunction(() => !!w && bootTail === null, null, { timeout: 240000, polling: 500 });
   await p.waitForTimeout(3000);
   console.log('relay ' + await p.evaluate(() => (window.__uk || {}).relay) + ' mode ' + await p.evaluate(() => JSON.stringify((window.__uk || {}).gc || {})));
-  await run('A1 fast full 240 MB', W(ISO), 320000);
+  await run('A1 fast full 240 MB', W(ISO) + '; sleep 4', 320000); // NET-FIX: idle after ~240 MB -> the Worker rotates the session
   await run('A2 fast full 240 MB', W(ISO), 320000);
   await run('B aborted at 64 MB', `n=$(timeout 300 wget -O - ${ISO} 2>/tmp/wg | head -c 67108864 | wc -c); echo BYTES=$n; sleep 10`, 330000);
   await run('C slow reader 60 MB at ~5 MB/s', `n=$(timeout 300 wget -O - ${ISO} 2>/tmp/wg | (i=0; while [ $i -lt 120 ]; do head -c 524288 > /dev/null || break; sleep 0.1; i=$((i+1)); done) ; echo x); sleep 10`, 330000);
@@ -63,8 +64,8 @@ const last = rows.length ? rows[rows.length - 1].stats : {};
 const cl = (last.closes || []).map((c) => (c.ws != null ? 'ws ' + c.ws : 'wisp ' + c.wisp) + '@' + Math.round(c.rxKB / 1024) + 'MB').join(', ') || 'none';
 const sum = ['=== SUMMARY ===', `${TAG} NET-AFTER2: one session via ${CI_RELAY}; per step rc / s / MB received by the kernel Worker WebSocket (total)`,
   ...rows.map((r) => `${r.done && (r.rc === '0' || r.rc == null) ? 'OK  ' : 'FAIL'} ${r.name}: rc ${r.rc ?? '-'}, ${r.s} s${r.bytes ? ', ' + Math.round(r.bytes / 1048576) + ' MB to the reader' : ''}, ws rx ${r.stats.rxMB ?? '?'} MB, sockets ${r.stats.sockets ?? '?'}${r.werr ? ', wget: ' + r.werr : ''}`),
-  `${TAG} closes seen: ${cl}`,
-  `RESULT ${rows.length === 5 && rows[4].rc === '0' ? 'network alive after all steps' : 'network DEAD or steps missing'}${err ? '; ERROR ' + err : ''}`].join('\n');
+  `${TAG} closes seen: ${cl}; rotations ${last.rotations ?? '-'}, fresh-token sockets ${last.fresh ?? '-'}`,
+  `RESULT ${rows.length === 5 && rows[1].rc === '0' && rows[4].rc === '0' && last.rotations >= 1 ? 'OK NET-FIX: rotated, the 2nd full download and the last one ok' : 'FAIL NET-FIX: ' + (rows[1] ? 'A2 rc ' + rows[1].rc : 'A2 missing') + ', rotations ' + last.rotations}${err ? '; ERROR ' + err : ''}`].join('\n');
 console.log(sum);
 if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, '```\n' + sum + '\n```\n');
 await ctx.close(); srv.close(); process.exit(0);
