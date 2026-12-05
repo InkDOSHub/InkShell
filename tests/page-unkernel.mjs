@@ -64,7 +64,7 @@ echo done; exit 0
   let r = run(['fix', '--native', '--no-cache', 'tree']);
   check(r.rc === 0 && !/unrecognized/.test(r.out) && /ARGS: fix --no-cache tree/.test(r.log), 'B3 unit: apk fix --native is accepted (stripped before the real apk)', r.out + r.log);
   r = run(['add', '--native', '--no-cache', 'python3']);
-  check(r.rc === 0 && /retrying \(1\/2\)/.test(r.out) && /ARGS: add --no-cache python3\nARGS: fix --no-cache python3/.test(r.log) && (r.out.match(/^apk: (download [0-9]|no download)/gm) || []).length === 1, 'B3 unit: add cut with I/O error -> apk fix <same names>, rc 0, one timing line', r.out + r.log);
+  check(r.rc === 0 && /continuing with what is missing \(1\/10\)/.test(r.out) && /ARGS: add --no-cache python3\nARGS: fix --no-cache python3/.test(r.log) && (r.out.match(/^apk: (download [0-9]|no download)/gm) || []).length === 1, 'B3 unit: add cut with I/O error -> apk fix <same names>, rc 0, one timing line', r.out + r.log);
   r = run(['add', 'python3'], { FAKE_ALWAYS: '1' });
   check(r.rc === 1 && !/retrying/.test(r.out) && r.log.trim().split('\n').length === 1, 'B3 unit: other errors (unsatisfiable) are not retried, rc kept', r.out + r.log);
 }
