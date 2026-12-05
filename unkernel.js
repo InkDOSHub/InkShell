@@ -17,7 +17,7 @@
 import { createKernel, checkSupport, ConsoleRouter } from './vendor/unkernel/web.mjs?v=2';
 import { serveInkWasi } from './inkwasi.js?v=7';
 import { hostMount } from './mnt-fs.js?v=2';
-import { install as gcProbe } from './gcprobe.js?v=10';
+import { install as gcProbe } from './gcprobe.js?v=11';
 
 const UK_VERSION = '0.3.0-261130-3ef745b'; // = vendor/unkernel/VERSION; item BF1: which engine last used the saved disk (localStorage uk-disk-engine)
 const HUB_WISP = 'wss://hub.inkdos.workers.dev/net/wisp/'; // the old InkDOS Hub relay: still a known value, not a default
@@ -303,7 +303,8 @@ export function boot({ emit }) {
   {
     const wk = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) || (/AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|Edg|Firefox|OPR/.test(navigator.userAgent));
     const m = q.get('ukgc') || (wk ? 'worker' : 'off');
-    if (m === 'worker' || m === 'page' || m === 'both') gcProbe(m, (info.gc = {}), (Math.max(1, Math.min(64, parseInt(q.get('ukgcmb'), 10) || 2)) << 20));
+    if (m === 'worker' || m === 'page' || m === 'both') gcProbe(m, (info.gc = {}), (Math.max(1, Math.min(64, parseInt(q.get('ukgcmb'), 10) || 2)) << 20),
+      q.has('ukrot') ? Math.max(0, parseInt(q.get('ukrot'), 10) || 0) << 20 : undefined, Math.max(0, parseInt(q.get('ukka'), 10) || 0) << 20); // NET-KA: ?ukrot=MB ?ukka=MB
   }
   const later = []; // messages that need the kernel (store, files, mounts) before it is up
   const PATH = 'export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin; ';

@@ -20,35 +20,39 @@ const EVERY = 2 << 20; // GC-RATE (#319, 320 MB, 4 runs each): whole-sequence pe
 // to the closing socket ("Connection reset"); now the SDK's onclose is called at once and taken off the socket. The relay token in
 // the URL lives 10 min, so the page sends a fresh relay URL (relayUrl over the same channel) and a new socket to the same relay uses it.
 const ROTATE = 96 << 20;
+// item NET-KA (measure, owner 5/12: "no paid plan, the limit must go"): does a session live longer when the page sends the relay a tiny
+// packet every KA bytes received? (Cloudflare may count CPU per incoming message.) Wisp CONTINUE for stream 0xffffffff: our relay
+// ignores a packet for a stream it does not have (relay/worker.js handle), so no redeploy. Own relay only. ?ukka=MB (0 = off),
+// ?ukrot=MB (rotation, 0 = off) in unkernel.js.
 const BURST = `(()=>{let a=[];for(let i=0;i<48;i++){let b=new Uint8Array(1<<20);b[0]=i;a.push(b)}let o=[];for(let i=0;i<200000;i++)o.push({i});return a.length+o.length})()`;
-const prefix = (mode, every) => `const __inkGC=(()=>{const c=(()=>{try{return new BroadcastChannel('inksoc-gc')}catch(e){return null}})();
-const s={mode:${JSON.stringify(mode)},rx:0,next:${every},bursts:0,ms:0,sockets:0,closes:[],rotations:0,fresh:0};
-const P=()=>{if(c)c.postMessage({stats:{mode:s.mode,rxMB:Math.round(s.rx/1048576),bursts:s.bursts,busyBursts:s.busyBursts||0,ms:Math.round(s.ms),sockets:s.sockets,closes:s.closes,rotations:s.rotations,fresh:s.fresh}})};
+const prefix = (mode, every, rot, ka) => `const __inkGC=(()=>{const c=(()=>{try{return new BroadcastChannel('inksoc-gc')}catch(e){return null}})();
+const s={mode:${JSON.stringify(mode)},rx:0,next:${every},bursts:0,ms:0,sockets:0,closes:[],rotations:0,fresh:0,ka:0};
+const P=()=>{if(c)c.postMessage({stats:{mode:s.mode,rxMB:Math.round(s.rx/1048576),bursts:s.bursts,busyBursts:s.busyBursts||0,ms:Math.round(s.ms),sockets:s.sockets,closes:s.closes,rotations:s.rotations,fresh:s.fresh,ka:s.ka}})};
 const K=(o)=>{o.t=Math.round(performance.now()/1000);o.rxKB=Math.round(s.rx/1024);s.closes.push(o);if(s.closes.length>8)s.closes.shift();P()};
 let tok=null;const live=new Set();if(c)c.addEventListener('message',(e)=>{if(e.data&&e.data.relayUrl)tok=e.data.relayUrl});
 const sid=(u)=>(u[1]|u[2]<<8|u[3]<<16|u[4]<<24)>>>0;
 const W=self.WebSocket;if(W){self.WebSocket=class extends W{constructor(u,...a){if(tok&&typeof u==='string'){try{const x=new URL(u),y=new URL(tok);if(x.host===y.host&&x.pathname===y.pathname&&u!==tok){u=tok;s.fresh++}}catch(e){}}
-super(u,...a);s.sockets++;const m=this.__ink={rx:0,open:new Set(),last:performance.now()};live.add(this);
+super(u,...a);s.sockets++;const m=this.__ink={rx:0,open:new Set(),last:performance.now(),kaNext:${ka},own:/feitores-varanda-0a[.]workers[.]dev$/.test((()=>{try{return new URL(u).hostname}catch(e){return''}})())};live.add(this);
 this.addEventListener('close',(e)=>{live.delete(this);K({ws:e.code,why:String(e.reason||'').slice(0,40),clean:e.wasClean})});this.addEventListener('message',(e)=>{
-const d=e.data,n=d&&(d.byteLength||d.size||d.length)||0;s.rx+=n;m.rx+=n;m.last=performance.now();if(d instanceof ArrayBuffer&&d.byteLength>=6&&d.byteLength<16){const u=new Uint8Array(d);if(u[0]===4){m.open.delete(sid(u));K({wisp:'0x'+u[5].toString(16),sid:sid(u)})}}if(s.rx<s.next)return;s.next=s.rx+${every};
+const d=e.data,n=d&&(d.byteLength||d.size||d.length)||0;s.rx+=n;m.rx+=n;m.last=performance.now();if(${ka}>0&&m.own&&m.rx>=m.kaNext){m.kaNext=m.rx+${ka};try{W.prototype.send.call(this,new Uint8Array([3,255,255,255,255,0,0,0,0]));s.ka++}catch(e){}}if(d instanceof ArrayBuffer&&d.byteLength>=6&&d.byteLength<16){const u=new Uint8Array(d);if(u[0]===4){m.open.delete(sid(u));K({wisp:'0x'+u[5].toString(16),sid:sid(u)})}}if(s.rx<s.next)return;s.next=s.rx+${every};
 if(s.mode!=='page'){const t=performance.now();${BURST};s.ms+=performance.now()-t;s.bursts++}else if(c)c.postMessage({burst:1});
 P()})}
 send(d){try{const u=d instanceof ArrayBuffer?new Uint8Array(d):ArrayBuffer.isView(d)?new Uint8Array(d.buffer,d.byteOffset,d.byteLength):null;if(u&&u.length>=5){if(u[0]===1)this.__ink.open.add(sid(u));else if(u[0]===4)this.__ink.open.delete(sid(u))}}catch(e){}return super.send(d)}}}
 let last=performance.now(),busy=0;setInterval(()=>{const n=performance.now(),late=n-last-1000;last=n;
-for(const w of live){const m=w.__ink;if(w.readyState===1&&m.rx>=${ROTATE}&&m.open.size===0&&n-m.last>1500){live.delete(w);s.rotations++;K({rotate:Math.round(m.rx/1048576)});const f=w.onclose;w.onclose=null;try{w.close(1000,'rotate')}catch(e){}if(f)try{f.call(w,new Event('close'))}catch(e){}}}
+for(const w of live){const m=w.__ink;if(w.readyState===1&&${rot}>0&&m.rx>=${rot}&&m.open.size===0&&n-m.last>1500){live.delete(w);s.rotations++;K({rotate:Math.round(m.rx/1048576)});const f=w.onclose;w.onclose=null;try{w.close(1000,'rotate')}catch(e){}if(f)try{f.call(w,new Event('close'))}catch(e){}}}
 if(late<60)return;
 if(++busy<4)return;busy=0;if(s.mode!=='page'){const t=performance.now();${BURST};s.ms+=performance.now()-t;s.busyBursts=(s.busyBursts||0)+1}
 P()},1000);
 return s})();
 `;
 
-export function install(mode, info, every = EVERY) {
+export function install(mode, info, every = EVERY, rot = ROTATE, ka = 0) {
   const B0 = window.Blob;
-  Object.assign(info, { mode, everyMB: every >> 20, patched: 0, pageBursts: 0, pageMs: 0, stats: null });
+  Object.assign(info, { mode, rotMB: rot >> 20, kaMB: ka >> 20, everyMB: every >> 20, patched: 0, pageBursts: 0, pageMs: 0, stats: null });
   window.Blob = class extends B0 {
     constructor(parts, opts) {
       if (Array.isArray(parts) && parts.length === 1 && typeof parts[0] === 'string' && parts[0].startsWith('/*unkernel-worker:web*/')) {
-        parts = [parts[0].replace('/*unkernel-worker:web*/', () => '/*unkernel-worker:web*/' + prefix(mode, every))]; info.patched++;
+        parts = [parts[0].replace('/*unkernel-worker:web*/', () => '/*unkernel-worker:web*/' + prefix(mode, every, rot, ka))]; info.patched++;
       }
       super(parts, opts);
     }
