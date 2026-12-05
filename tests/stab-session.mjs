@@ -37,7 +37,7 @@ const srv = http.createServer((req, res) => {
 const URL0 = `http://localhost:${PORT}/index.html?engine=unkernel&net=0`;
 const PROMPT = /Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m;
 const WARN = /did not start|I\/O error|copy in memory|NOT saved|failed/i;
-let ctx = null, p = null;
+let ctx = null, p = null, prof = null;
 const text = () => p.evaluate(() => { const b = term.buffer.active; let s = ''; for (let i = 0; i < b.length; i++) s += b.getLine(i).translateToString(true) + '\n'; return s; }).then(strip);
 const until = async (re, ms) => { const t0 = Date.now(); for (;;) { let s = ''; try { s = await text(); } catch (e) {} if (re.test(s)) return s; if (Date.now() - t0 > ms) { say('---- terminal ----\n' + s.slice(-1200)); return null; } await p.waitForTimeout(250); } };
 let k = 0;
@@ -60,7 +60,7 @@ const boot = async (how) => {
 };
 
 try {
-  const prof = fs.mkdtempSync(path.join(os.tmpdir(), 'ssn-'));
+  prof = fs.mkdtempSync(path.join(os.tmpdir(), 'ssn-'));
   ctx = await (WK ? webkit : chromium).launchPersistentContext(prof, { viewport: { width: 1200, height: 800 } });
   p = ctx.pages()[0] || await ctx.newPage();
   p.on('pageerror', (e) => say('[page error] ' + e.message));
@@ -80,8 +80,15 @@ try {
   let killed = 0;
   for (const l of execSync('ps -eo pid=,args=', { encoding: 'utf8' }).split('\n')) { const m = /^\s*(\d+)\s+(.*)$/.exec(l); if (m && !/\bnode\b/.test(m[2]) && (WK ? /WebProcess/ : /--type=renderer/).test(m[2])) { try { process.kill(+m[1], 'SIGKILL'); killed++; } catch (e) {} } }
   await new Promise((r) => setTimeout(r, 2000));
-  try { await p.close(); } catch (e) {}
-  p = await ctx.newPage(); p.on('pageerror', (e) => say('[page error] ' + e.message));
+  // round 1: Playwright's WebKit closed the whole browser when its only web process died; like Safari opened again,
+  // a new browser on the same profile (the saved disk, OPFS, localStorage stay in the profile folder)
+  try { p = await ctx.newPage(); } catch (e) {
+    note('3 the browser closed with its web process: reopened on the same profile');
+    try { await ctx.close(); } catch (e2) {}
+    ctx = await (WK ? webkit : chromium).launchPersistentContext(prof, { viewport: { width: 1200, height: 800 } });
+    p = ctx.pages()[0] || await ctx.newPage();
+  }
+  p.on('pageerror', (e) => say('[page error] ' + e.message));
   b = await boot('goto');
   check(killed > 0 && !!b, `3 tab killed (${killed} web process(es) SIGKILL), new tab: boot ${b ? (b.ms / 1000).toFixed(1) + ' s' : 'no prompt'}${b && b.warn ? ' (' + b.warn + ')' : ''}`);
   v = await sh('echo KEEP=$(cat ~/keep.txt 2>/dev/null || echo none) K2=$(cat ~/k2.txt 2>/dev/null || echo none)');

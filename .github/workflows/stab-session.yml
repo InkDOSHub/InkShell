@@ -1,5 +1,5 @@
 name: STAB-SESSION what ends a session and what survives
-# Item STAB-BIG (owner 5/12): 1 GB in ~ and 2 GB from /mnt on the real page (unkernel, WebKit). Measurement.
+# Item STAB-SESSION (owner 5/12): reload, tab killed, repeated boots on the real page (unkernel, WebKit). Measurement.
 on:
   pull_request:
     paths: ['tests/stab-session.mjs', '.github/workflows/stab-session.yml']
