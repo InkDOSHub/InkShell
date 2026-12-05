@@ -232,11 +232,11 @@ Item grande (3,5) pode ser fatiado pelo worker em sub-PRs; somar pontos por fati
 
 ## Fila STAB (owner 5/12: stabilization; "what works today must work with consistency and session persistence, also with big files; evaluate speed; it is still a terminal adapted to the web, be aware of that limit for some workloads")
 
-Order (manager): measure first, then fix only what the measurement shows. Each starts only with points available (week 5 is past 30 pts: needs the owner's waiver or the new week, Tue 8/12 17:00 SP).
+Order (manager): measure first, then fix only what the measurement shows. Owner waiver 5/12: "autorizo quebrar a regra 30 pts na fila STAB" (+1 per item, one at a time).
 
 | # | Item | Pts | Est. gain | State |
 |---|---|---|---|---|
-| STAB-SPEED | measure the current engine (unkernel, WebKit CI) vs native on the same runner: shell loop 1000, python3 start, gzip + sha256 of 100 MB, apk add of a small package, boot to prompt. 1 browser, 1 rep, SUMMARY with x-native per row | 1 | a number for "how fast" + where the time goes | open |
+| STAB-SPEED | measure the current engine (unkernel, WebKit CI) vs native on the same runner: shell loop 1000, python3 start, gzip + sha256 of 100 MB, apk add of a small package, boot to prompt. 1 browser, 1 rep, SUMMARY with x-native per row | 1 | a number for "how fast" + where the time goes | **in progress (PR open, 0 of 2 CI rounds)** |
 | STAB-BIG | measure big files on the current engine (WebKit CI): 1 GB file in ~ (create, sha256sum, gzip, cp, rm), 2 GB file read from /mnt (File.slice), page PSS each step; what breaks or grows | 1 | list of big-file failures to fix | open |
 | STAB-SESSION | measure what ends a session and what survives: reload, tab in background (WebKit page hidden N min), kernel worker start failures (owner iPhone 5/12: "kernel worker failed to start", retries); boot-to-prompt; what is kept (files, history, cwd, installed packages) | 1 | the top cause of a lost session, with a number | open |
 | STAB-LIMITS | doc: "What this terminal is for" (README + About): workloads that fit / do not fit, with the measured numbers (RAM 303 MB + 8 GB swap, disk 164 MB/s, relay cuts with auto-continue, Safari 7-day erase, speed from STAB-SPEED) | 1 | the owner and users know the limits | open (after STAB-SPEED) |
