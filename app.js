@@ -111,6 +111,8 @@ function stRun(cmd, ms) { // type a command, wait for its end marker in the outp
 }
 const ST_DW = "d=$(grep -v zram /proc/swaps | grep '^/dev' | head -n 1 | cut -d' ' -f1 | sed 's#/dev/##'); dw() { if [ -n \"$d\" ]; then set -- $(cat /sys/block/$d/stat); echo $7; else echo 0; fi; }; zw() { set -- $(cat /sys/block/zram0/stat 2>/dev/null || echo 0 0 0 0 0 0 0); echo $7; }; a=$(dw); b=$(zw); e=0; ";
 const ST_DE = "; echo RC=$e DISKMB=$(( ($(dw) - a) / 2048 )) ZRAMMB=$(( ($(zw) - b) / 2048 ))";
+// item ST-RANGE (owner 5/12): the download steps ask the server for exactly 64 MB (HTTP Range); before, `wget | head -c` kept
+// pulling the whole 240 MB ISO, which used up the relay's CPU budget (Cloudflare 10 ms on the free plan) so the next step failed.
 // item NET-AFTER: why a download stopped: wget's last message, the relay, and how the relay connection closed (gcprobe.js closes)
 function stNetWhy(t) {
   const e = [...(t || '').matchAll(/WERR=([^\n$]*)\n/g)].pop() /* the last one: the typed command line holds 'WERR=$(' too */, u = window.__uk || {}, cl = ((u.gc && u.gc.stats) || {}).closes || [];
@@ -143,7 +145,7 @@ async function selfTest() {
     r.info = { ram: stVal(inf, 'RAM'), swap: stVal(inf, 'SWAP') };
     const net = async (name) => {
       save(name); const mb = ST_SMALL ? 8 : 64, t0 = Date.now();
-      const t = await stRun(ST_DW + 'n=$(timeout 600 wget -O - ' + ST_URL + ' 2>/tmp/st-wg | head -c ' + (mb << 20) + ' | wc -c); echo BYTES=$n; echo WERR=$(grep -v "^Connecting\\|^saving\\|^ *$" /tmp/st-wg | tail -n 1 | tr -c "A-Za-z0-9.:%/_-" " " | cut -c1-90)' + ST_DE, 660000);
+      const t = await stRun(ST_DW + 'n=$(timeout 600 wget --header "Range: bytes=0-' + ((mb << 20) - 1) + '" -O - ' + ST_URL + ' 2>/tmp/st-wg | head -c ' + (mb << 20) + ' | wc -c); echo BYTES=$n; echo WERR=$(grep -v "^Connecting\\|^saving\\|^ *$" /tmp/st-wg | tail -n 1 | tr -c "A-Za-z0-9.:%/_-" " " | cut -c1-90)' + ST_DE, 660000);
       const s = (Date.now() - t0) / 1000, b = stVal(t, 'BYTES');
       r.steps.push({ name, s: +s.toFixed(1), mbs: b ? +(b / 1048576 / s).toFixed(2) : null, disk: stVal(t, 'DISKMB'), zram: stVal(t, 'ZRAMMB'), ok: b === mb << 20, why: t == null ? 'no answer' : b !== mb << 20 ? 'got ' + b + ' bytes' + stNetWhy(t) : '' });
     };
