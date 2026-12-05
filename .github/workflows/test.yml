@@ -236,7 +236,7 @@ jobs:
         env:
           BROWSER: webkit
         run: timeout 420 node tests/b2-overlay.mjs
-      - name: B2-cal calibrate without a reload, Linux back after it; bogus saved values + unfinished start boot at the default [CI-WebKit]
+      - name: B2-cal boot, no Calibrate button (NO-CAL), bogus saved values + unfinished start boot at the default [CI-WebKit]
         timeout-minutes: 14
         env:
           BROWSER: webkit
