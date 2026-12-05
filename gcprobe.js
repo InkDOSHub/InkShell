@@ -20,6 +20,9 @@ const EVERY = 2 << 20; // GC-RATE (#319, 320 MB, 4 runs each): whole-sequence pe
 // to the closing socket ("Connection reset"); now the SDK's onclose is called at once and taken off the socket. The relay token in
 // the URL lives 10 min, so the page sends a fresh relay URL (relayUrl over the same channel) and a new socket to the same relay uses it.
 const ROTATE = 96 << 20;
+// RELAY-DO: a relay session with no open stream and nothing received for IDLE ms is closed too (the SDK opens a new one when a
+// program connects): on the relay a Durable Object is billed while its WebSocket is open (free plan: ~28 h of objects per day).
+const IDLE = 60000;
 // item NET-KA (measure, owner 5/12: "no paid plan, the limit must go"): does a session live longer when the page sends the relay a tiny
 // packet every KA bytes received? (Cloudflare may count CPU per incoming message.) Wisp CONTINUE for stream 0xffffffff: our relay
 // ignores a packet for a stream it does not have (relay/worker.js handle), so no redeploy. Own relay only. ?ukka=MB (0 = off),
@@ -39,7 +42,7 @@ if(s.mode!=='page'){const t=performance.now();${BURST};s.ms+=performance.now()-t
 P()})}
 send(d){try{const u=d instanceof ArrayBuffer?new Uint8Array(d):ArrayBuffer.isView(d)?new Uint8Array(d.buffer,d.byteOffset,d.byteLength):null;if(u&&u.length>=5){if(u[0]===1)this.__ink.open.add(sid(u));else if(u[0]===4)this.__ink.open.delete(sid(u))}}catch(e){}return super.send(d)}}}
 let last=performance.now(),busy=0;setInterval(()=>{const n=performance.now(),late=n-last-1000;last=n;
-for(const w of live){const m=w.__ink;if(w.readyState===1&&${rot}>0&&m.rx>=${rot}&&m.open.size===0&&n-m.last>1500){live.delete(w);s.rotations++;K({rotate:Math.round(m.rx/1048576)});const f=w.onclose;w.onclose=null;try{w.close(1000,'rotate')}catch(e){}if(f)try{f.call(w,new Event('close'))}catch(e){}}}
+for(const w of live){const m=w.__ink;if(w.readyState===1&&m.open.size===0&&n-m.last>1500&&((${rot}>0&&m.rx>=${rot})||n-m.last>${IDLE})){live.delete(w);s.rotations++;K({rotate:Math.round(m.rx/1048576)});const f=w.onclose;w.onclose=null;try{w.close(1000,'rotate')}catch(e){}if(f)try{f.call(w,new Event('close'))}catch(e){}}}
 if(late<60)return;
 if(++busy<4)return;busy=0;if(s.mode!=='page'){const t=performance.now();${BURST};s.ms+=performance.now()-t;s.busyBursts=(s.busyBursts||0)+1}
 P()},1000);

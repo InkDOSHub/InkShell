@@ -47,6 +47,26 @@ and the page happy path (`?wisp=<wisp-ci>&tsk=1x00000000000000000000BB`, the alw
 accepts only Cloudflare's dummy sitekeys in `?tsk=`) there, and the token refusals against production. Deploy like `wisp`,
 with metadata `"bindings":[{"type":"plain_text","name":"ONLY_HOSTS","text":"dl-cdn.alpinelinux.org,www.cloudflare.com"}]`.
 
+### RELAY-DO: one Durable Object per session (free plan)
+
+Cloudflare's dashboard (owner, 5/12) showed "Exceeded CPU Time Limits" on `wisp`. The free plan gives 10 ms of CPU per request, and a
+plain Worker's WebSocket session shares one budget, so a session died after ~180-247 MB (NET-AFTER2). In a Durable Object "each
+incoming HTTP request or WebSocket message resets the remaining available CPU time" (Durable Objects limits page), and Durable
+Objects with SQLite storage are on the free plan. So with the binding `RELAY` the Worker checks Origin and token as before, then
+hands the session to a new `Relay` object; the page sends a 9-byte keepalive every few hundred KB it receives (gcprobe.js `?ukka=`)
+and closes a session idle for 60 s (an open session keeps its object billed: free quota 13,000 GB-s/day = ~28 h of objects).
+Nothing is stored. Deploy (test Worker first, measure with `tests/netka.mjs`, then production):
+
+```
+curl -X PUT "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT/workers/scripts/wisp-ci" -H "Authorization: Bearer $TOKEN" \
+  -F 'metadata={"main_module":"worker.js","compatibility_date":"2026-10-01","keep_bindings":["secret_text"],"bindings":[{"type":"plain_text","name":"ONLY_HOSTS","text":"dl-cdn.alpinelinux.org,www.cloudflare.com"},{"type":"durable_object_namespace","name":"RELAY","class_name":"Relay"}],"migrations":{"new_tag":"v1","new_sqlite_classes":["Relay"]}};type=application/json' \
+  -F 'worker.js=@relay/worker.js;type=application/javascript+module'
+```
+
+Production `wisp`: the same, script name `wisp`, without the `ONLY_HOSTS` binding. Later deploys: the same command without
+`migrations` (the class is already there). Rollback: deploy the same `worker.js` without the `RELAY` binding (the session runs in
+the Worker as before; the class must stay exported because the migration created it).
+
 ## Fallback (R2)
 
 For one stream whose `connect()` was refused, the Worker opens an outbound WebSocket to `https://anura.pro/` (`fetch` with

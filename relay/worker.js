@@ -121,15 +121,31 @@ export default {
     if (!originOk(req.headers.get('Origin'))) return new Response('forbidden origin\n', { status: 403 });
     const why = await checkToken(new URL(req.url).searchParams.get('t'), env.RELAY_HMAC); // R4: Origin alone can be forged (curl)
     if (why !== 'ok') return new Response('relay token ' + why + '\n', { status: 401 });
-    const pair = new WebSocketPair();
-    const [client, ws] = Object.values(pair);
-    ws.accept();
-    ws.binaryType = 'arraybuffer';
-    // ONLY_HOSTS (CI test Worker `wisp-ci` only, see README): a comma list; every other host is refused after all locks
-    session(ws, env.ONLY_HOSTS ? new Set(String(env.ONLY_HOSTS).toLowerCase().split(',').map((h) => h.trim()).filter(Boolean)) : null);
-    return new Response(null, { status: 101, webSocket: client });
+    // RELAY-DO: with the Durable Object binding RELAY (README: deploy), each session runs in its own object, whose CPU budget is
+    // renewed by every incoming WebSocket message (the page sends a tiny keepalive while it downloads, gcprobe.js). Without the
+    // binding, the session runs here as before (one CPU budget for the whole session: Cloudflare "Exceeded CPU Time Limits").
+    if (env.RELAY) return env.RELAY.get(env.RELAY.newUniqueId()).fetch(req);
+    return accept(env);
   },
 };
+
+export class Relay {
+  constructor(state, env) { this.env = env || {}; }
+  async fetch(req) {
+    if ((req.headers.get('Upgrade') || '').toLowerCase() !== 'websocket') return new Response('WebSocket only\n', { status: 426 });
+    return accept(this.env); // the Worker above already checked Origin and the token
+  }
+}
+
+function accept(env) {
+  const pair = new WebSocketPair();
+  const [client, ws] = Object.values(pair);
+  ws.accept();
+  ws.binaryType = 'arraybuffer';
+  // ONLY_HOSTS (CI test Worker `wisp-ci` only, see README): a comma list; every other host is refused after all locks
+  session(ws, env.ONLY_HOSTS ? new Set(String(env.ONLY_HOSTS).toLowerCase().split(',').map((h) => h.trim()).filter(Boolean)) : null);
+  return new Response(null, { status: 101, webSocket: client });
+}
 
 function session(ws, onlyHosts) {
   const streams = new Map();
