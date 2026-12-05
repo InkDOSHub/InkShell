@@ -17,7 +17,7 @@
 import { createKernel, checkSupport, ConsoleRouter } from './vendor/unkernel/web.mjs?v=2';
 import { serveInkWasi } from './inkwasi.js?v=7';
 import { hostMount } from './mnt-fs.js?v=2';
-import { install as gcProbe } from './gcprobe.js?v=8';
+import { install as gcProbe } from './gcprobe.js?v=10';
 
 const UK_VERSION = '0.3.0-261130-3ef745b'; // = vendor/unkernel/VERSION; item BF1: which engine last used the saved disk (localStorage uk-disk-engine)
 const HUB_WISP = 'wss://hub.inkdos.workers.dev/net/wisp/'; // the old InkDOS Hub relay: still a known value, not a default
@@ -617,6 +617,13 @@ export function boot({ emit }) {
       info.relay = bare(pick.url);
       try { const nl = document.getElementById('net-label'); if (nl) nl.textContent = relayLabel(bare(pick.url)); } catch (e) {}
       net = { kind: 'net', backend: { kind: 'wisp', servers: [pick.url] } };
+      // item NET-FIX: the kernel Worker closes a relay session after ~96 MB when idle (gcprobe.js) and the SDK reopens it with the
+      // URL it was given, whose token (R4) expires in 10 min: keep a fresh tokened URL there (relayWithToken renews 60 s before expiry)
+      if (ownRelay(bare(pick.url))) {
+        let bc = null; try { bc = new BroadcastChannel('inksoc-gc'); } catch (e) {}
+        const fresh = () => relayWithToken(bare(pick.url)).then((u) => { if (bc) bc.postMessage({ relayUrl: u }); }).catch(() => {});
+        if (bc) { fresh(); setInterval(fresh, 120000); }
+      }
     }
     const disks = [];
     if (q.get('data') !== '0') {

@@ -2,7 +2,7 @@ name: NET-AFTER2 relay session
 # Item NET-AFTER2 (measure): one guest session through the CI relay Worker: full downloads, an aborted one, a slow reader, then a small one.
 on:
   pull_request:
-    paths: ['tests/net2-relay-session.mjs', '.github/workflows/net2.yml']
+    paths: ['tests/net2-relay-session.mjs', '.github/workflows/net2.yml', 'gcprobe.js', 'unkernel.js']
   workflow_dispatch:
 jobs:
   net2:
@@ -18,7 +18,7 @@ jobs:
       - name: NET-AFTER2 [CI-WebKit]
         timeout-minutes: 22
         env: { BROWSER: webkit }
-        run: timeout 1260 node tests/net2-relay-session.mjs 2>&1 | tee net2.log || true
+        run: timeout 1260 node tests/net2-relay-session.mjs 2>&1 | tee net2.log; grep -q 'RESULT OK' net2.log
       - name: Summary
         if: always()
         run: sed -n '/=== SUMMARY ===/,$p' net2.log | tail -n 15
