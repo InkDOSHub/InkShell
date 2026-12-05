@@ -1,0 +1,29 @@
+name: STAB-SPEED current engine vs native
+# Item STAB-SPEED (owner 5/12): the real page (unkernel, WebKit) vs native busybox on the same runner. Measurement only.
+on:
+  pull_request:
+    paths: ['tests/stab-speed.mjs', '.github/workflows/stab-speed.yml']
+  workflow_dispatch:
+jobs:
+  stab-speed:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: syntax
+        run: node --check tests/stab-speed.mjs
+      - name: busybox (native reference) + Playwright 1.65.1 (WebKit)
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'sudo apt-get install -y -q busybox-static >/dev/null 2>&1 || true; npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
+      - name: STAB-SPEED [CI-WebKit]
+        timeout-minutes: 15
+        shell: bash
+        env:
+          BROWSER: webkit
+        run: set -o pipefail; timeout 840 node tests/stab-speed.mjs 2>&1 | tee stab-speed.log
+      - name: Summary
+        if: always()
+        run: '{ cat stab-speed-summary.txt 2>/dev/null || { echo "=== SUMMARY ==="; echo "FAIL stab-speed did not finish"; tail -n 8 stab-speed.log; }; } | tee -a "$GITHUB_STEP_SUMMARY"'
