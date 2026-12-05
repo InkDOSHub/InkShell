@@ -61,7 +61,7 @@ try {
   await run('D small download after', W(IDX), 120000);
 } catch (e) { err = String(e && e.stack || e).slice(0, 300); }
 const last = rows.length ? rows[rows.length - 1].stats : {};
-const cl = (last.closes || []).map((c) => (c.ws != null ? 'ws ' + c.ws : 'wisp ' + c.wisp) + '@' + Math.round(c.rxKB / 1024) + 'MB').join(', ') || 'none';
+const cl = (last.closes || []).map((c) => (c.ws != null ? 'ws ' + c.ws : c.rotate != null ? 'rotate' : 'wisp ' + c.wisp) + '@' + Math.round(c.rxKB / 1024) + 'MB').join(', ') || 'none';
 const sum = ['=== SUMMARY ===', `${TAG} NET-AFTER2: one session via ${CI_RELAY}; per step rc / s / MB received by the kernel Worker WebSocket (total)`,
   ...rows.map((r) => `${r.done && (r.rc === '0' || r.rc == null) ? 'OK  ' : 'FAIL'} ${r.name}: rc ${r.rc ?? '-'}, ${r.s} s${r.bytes ? ', ' + Math.round(r.bytes / 1048576) + ' MB to the reader' : ''}, ws rx ${r.stats.rxMB ?? '?'} MB, sockets ${r.stats.sockets ?? '?'}${r.werr ? ', wget: ' + r.werr : ''}`),
   `${TAG} closes seen: ${cl}; rotations ${last.rotations ?? '-'}, fresh-token sockets ${last.fresh ?? '-'}`,

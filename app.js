@@ -140,7 +140,7 @@ const ST_DE = "; echo RC=$e DISKMB=$(( ($(dw) - a) / 2048 )) ZRAMMB=$(( ($(zw) -
 // item NET-AFTER: why a download stopped: wget's last message, the relay, and how the relay connection closed (gcprobe.js closes)
 function stNetWhy(t) {
   const e = [...(t || '').matchAll(/WERR=([^\n$]*)\n/g)].pop() /* the last one: the typed command line holds 'WERR=$(' too */, u = window.__uk || {}, cl = ((u.gc && u.gc.stats) || {}).closes || [];
-  return '; wget: ' + ((e && e[1].trim()) || '-') + '; relay ' + (u.relay || '?') + '; closes ' + (cl.length ? cl.slice(-4).map((c) => (c.ws != null ? 'ws ' + c.ws + (c.why ? ' ' + c.why : '') : 'wisp ' + c.wisp + ' s' + c.sid) + ' @' + c.t + 's/' + c.rxKB + 'KB').join(', ') : 'none');
+  return '; wget: ' + ((e && e[1].trim()) || '-') + '; relay ' + (u.relay || '?') + '; closes ' + (cl.length ? cl.slice(-4).map((c) => (c.ws != null ? 'ws ' + c.ws + (c.why ? ' ' + c.why : '') : c.rotate != null ? 'rotated after ' + c.rotate + ' MB' : 'wisp ' + c.wisp + ' s' + c.sid) + ' @' + c.t + 's/' + c.rxKB + 'KB').join(', ') : 'none');
 }
 function stLines(r) {
   const L = ['InkShell memory test, ' + new Date(r.at).toISOString().slice(0, 16).replace('T', ' ') + ' UTC, ' + (IOS ? 'iOS/iPadOS ' : '') + (WEBKIT ? 'WebKit' : 'other browser') + (r.small ? ', small sizes' : '')];
@@ -452,7 +452,7 @@ function ukEngine() {
     terminate() { dead = true; if (eng) eng.stop(); },
   };
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
-  import('./unkernel.js?v=68').then((mod) => {
+  import('./unkernel.js?v=69').then((mod) => {
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);
     if (dead) eng.stop();

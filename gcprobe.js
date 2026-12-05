@@ -15,7 +15,9 @@
 const EVERY = 2 << 20; // GC-RATE (#319, 320 MB, 4 runs each): whole-sequence peak 1 MB 1076, 2 MB 1085, 4 MB 1159 avg; 2 MB = same gain as 1 MB with half the bursts. H3 round 2: 4 MB (nodejs install 25 MB in 6 s): peak 1059 vs 1168 MB at 16 MB, ~4 ms per burst
 // item NET-FIX (owner 5/12): our relay's WebSocket session dies (1006) after ~180-240 MB (NET-AFTER2 [CI-WebKit]: 242 MB; owner's
 // iPhone: 184 MB; fits the free plan's CPU cap per request). So a session that carried ROTATE bytes is closed by us when no stream is
-// open (CONNECT/CLOSE seen in both directions) and it was quiet 1.5 s; the SDK opens a new one for the next stream. The relay token in
+// open (CONNECT/CLOSE seen in both directions) and it was quiet 1.5 s; the SDK opens a new one for the next stream. Round 2:
+// the SDK forgot the socket only on its close event, which comes late (the relay does not answer the close), so the next stream went
+// to the closing socket ("Connection reset"); now the SDK's onclose is called at once and taken off the socket. The relay token in
 // the URL lives 10 min, so the page sends a fresh relay URL (relayUrl over the same channel) and a new socket to the same relay uses it.
 const ROTATE = 96 << 20;
 const BURST = `(()=>{let a=[];for(let i=0;i<48;i++){let b=new Uint8Array(1<<20);b[0]=i;a.push(b)}let o=[];for(let i=0;i<200000;i++)o.push({i});return a.length+o.length})()`;
@@ -33,7 +35,7 @@ if(s.mode!=='page'){const t=performance.now();${BURST};s.ms+=performance.now()-t
 P()})}
 send(d){try{const u=d instanceof ArrayBuffer?new Uint8Array(d):ArrayBuffer.isView(d)?new Uint8Array(d.buffer,d.byteOffset,d.byteLength):null;if(u&&u.length>=5){if(u[0]===1)this.__ink.open.add(sid(u));else if(u[0]===4)this.__ink.open.delete(sid(u))}}catch(e){}return super.send(d)}}}
 let last=performance.now(),busy=0;setInterval(()=>{const n=performance.now(),late=n-last-1000;last=n;
-for(const w of live){const m=w.__ink;if(w.readyState===1&&m.rx>=${ROTATE}&&m.open.size===0&&n-m.last>1500){live.delete(w);s.rotations++;K({rotate:Math.round(m.rx/1048576)});try{w.close(1000,'rotate')}catch(e){}}}
+for(const w of live){const m=w.__ink;if(w.readyState===1&&m.rx>=${ROTATE}&&m.open.size===0&&n-m.last>1500){live.delete(w);s.rotations++;K({rotate:Math.round(m.rx/1048576)});const f=w.onclose;w.onclose=null;try{w.close(1000,'rotate')}catch(e){}if(f)try{f.call(w,new Event('close'))}catch(e){}}}
 if(late<60)return;
 if(++busy<4)return;busy=0;if(s.mode!=='page'){const t=performance.now();${BURST};s.ms+=performance.now()-t;s.busyBursts=(s.busyBursts||0)+1}
 P()},1000);
