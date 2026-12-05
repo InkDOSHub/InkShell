@@ -1,0 +1,28 @@
+name: NET-RESUME big download over a dropping relay
+# Item NET-RESUME (owner 5/12): the guest's wget continues a download to a file after the relay drops the session.
+on:
+  pull_request:
+    paths: ['tests/netresume.mjs', '.github/workflows/netresume.yml', 'overlay.tar', 'overlay/usr/local/bin/wget', 'overlay/usr/local/bin/apk']
+  workflow_dispatch:
+jobs:
+  netresume:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: syntax
+        run: node --check tests/netresume.mjs && sh -n overlay/usr/local/bin/wget && sh -n overlay/usr/local/bin/apk
+      - name: Playwright 1.65.1 + ws (WebKit)
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 ws && npx playwright install --with-deps webkit'
+      - name: NET-RESUME [CI-WebKit]
+        timeout-minutes: 15
+        env:
+          BROWSER: webkit
+        run: timeout 840 node tests/netresume.mjs 2>&1 | tee netresume.log
+      - name: Summary
+        if: always()
+        run: '{ cat netresume-summary.txt 2>/dev/null || { echo "=== SUMMARY ==="; echo "FAIL netresume did not finish"; tail -n 8 netresume.log; }; } | tee -a "$GITHUB_STEP_SUMMARY"'

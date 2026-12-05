@@ -132,7 +132,8 @@ nowcs() { read -r u _ < /proc/uptime; CS=${u%.*}${u#*.}; CS=${CS#"${CS%%[!0]*}"}
 sec1() { v=$(((${1} + 5) / 10)); S="$((v / 10)).$((v % 10)) s"; } # centiseconds -> "1.5 s"
 # item B3: apk streams (downloads and extracts at once), so a cut connection shows up as "failed to extract ...: I/O error"
 # and leaves one package broken. apk_try runs apk; if "add|upgrade|fix" fails AND its messages show a cut download, it
-# runs "apk fix <same args>" (add) or repeats the command, up to 2 times. Exit code = the last attempt's. Only stderr is
+# runs "apk fix <same args>" (add) or repeats the command, up to 2 times (NET-RESUME 5/12: 10, INKSOC_APK_TRIES: a big
+# install over the relay's ~200 MB sessions finishes package by package). Exit code = the last attempt's. Only stderr is
 # looked at (it still reaches the terminal through tee); stdout is untouched.
 apk_try() {
   case "$cmd" in add|upgrade|fix) ;; *) $APK "$@"; return $?; esac
@@ -141,8 +142,8 @@ apk_try() {
     : > "$ef"; echo 1 > "$rf"
     { { $APK "$@"; echo $? > "$rf"; } 2>&1 1>&3 | tee "$ef" >&2; } 3>&1
     read -r rc < "$rf"
-    if [ "$rc" -ne 0 ] && [ "$tries" -lt 2 ] && grep -qE 'I/O error|network error|unexpected end of file|temporary error' "$ef"; then
-      tries=$((tries + 1)); echo "apk: download was cut, retrying ($tries/2)..." >&2
+    if [ "$rc" -ne 0 ] && [ "$tries" -lt "${INKSOC_APK_TRIES:-10}" ] && grep -qE 'I/O error|network error|unexpected end of file|temporary error' "$ef"; then
+      tries=$((tries + 1)); echo "apk: download was cut, continuing with what is missing ($tries/${INKSOC_APK_TRIES:-10})..." >&2
       sleep "${INKSOC_RETRY_WAIT:-2}"
       if [ "$cmd" = add ]; then
         # same options, "fix" instead of "add" (the names are left, --virtual and its name are not)
