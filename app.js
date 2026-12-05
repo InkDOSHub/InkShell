@@ -161,7 +161,7 @@ async function selfTest() {
     for (const sz of ST_SMALL ? ['384M'] : ['1G', '2G', '3G', '4G']) await mt(sz); // past the RAM, through swap, until it fails
     save('rest 20 s'); await new Promise((x) => setTimeout(x, 20000));
     save('room probe 0 MB');
-    const room = await new Promise((res) => { const c = new Worker('worker.js?v=123'); const end = (v) => { c.terminate(); res(v); }; const to = setTimeout(() => end({ mb: 0, err: 'timeout' }), 300000);
+    const room = await new Promise((res) => { const c = new Worker('worker.js?v=125'); const end = (v) => { c.terminate(); res(v); }; const to = setTimeout(() => end({ mb: 0, err: 'timeout' }), 300000);
       c.onmessage = (ev) => { const d = ev.data; if (d.type !== 'calib') return; if (d.done) { clearTimeout(to); end(d); } else save('room probe ' + (d.mb - 1) + ' MB (the page asked Safari for that much more)'); };
       c.onerror = () => { clearTimeout(to); end({ mb: 0, err: 'error' }); }; c.postMessage({ type: 'calibrate', maxMb: ST_SMALL ? 256 : 4096 }); });
     r.steps.push({ name: 'room probe', room: Math.max(0, (room.mb || 1) - 1), capped: !!room.capped, ok: !room.err, why: room.err || '' });
@@ -323,7 +323,7 @@ $('erase').onclick = () => {
   }
   if (!confirm('Erase your Linux user, files and installed programs, and start again from a clean Alpine?')) return;
   stop(false).then(() => {
-    const r = new Worker('worker.js?v=123');
+    const r = new Worker('worker.js?v=125');
     r.onmessage = () => { r.terminate(); pref.set('alpine-user', ''); showData(); };
     r.postMessage({ type: 'reset' });
   });
@@ -410,7 +410,7 @@ function ukEngine() {
     terminate() { dead = true; if (eng) eng.stop(); },
   };
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
-  import('./unkernel.js?v=69').then((mod) => {
+  import('./unkernel.js?v=71').then((mod) => {
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);
     if (dead) eng.stop();
@@ -423,7 +423,7 @@ function start() {
   term.write(UK ? '\x1b[2mStarting Alpine Linux on unkernel (a Linux kernel in WebAssembly, aarch64)…\x1b[0m\r\n' : '\x1b[2mStarting Alpine Linux on InkSoC…\x1b[0m\r\n');
   if (bootFallback) { term.write('\x1b[33m[' + bootFallback + ': starting with the safe defaults, ' + DEF_MEM + ' MB of memory, 1 core]\x1b[0m\r\n'); bootFallback = ''; }
   bootMark(true); bootTail = '';
-  w = UK ? ukEngine() : new Worker('worker.js?v=123');
+  w = UK ? ukEngine() : new Worker('worker.js?v=125');
   starting = false;
   nudgeProbe = true; w.postMessage({ type: 'ls', path: '' }); // C2: are there user files? (answered once the shell is up)
   w.onmessage = (ev) => {

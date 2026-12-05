@@ -1,0 +1,39 @@
+#!/bin/sh
+# wget for this terminal (item NET-RESUME, owner 5/12: "big downloads must work, even with a hiccup").
+# The relay can drop a long connection (Cloudflare free plan CPU budget, ~200 MB per session). When a download to a FILE
+# stops with an error after it grew, this runs busybox wget again with -c (HTTP Range: continue where it stopped), up to
+# INKSOC_WGET_TRIES times (30) while the file keeps growing. A download to stdout (-O -) or a POST is passed through
+# unchanged (nothing to continue from). The real wget: busybox.
+BB=/bin/busybox; [ -x "$BB" ] || exec /usr/bin/wget "$@"
+out=; dir=; url=; post=; prev=
+for a in "$@"; do
+  case "$prev" in
+    -O) out=$a; prev=; continue ;;
+    -P) dir=$a; prev=; continue ;;
+    -o|-U|-T|-Y|--header|--post-file|--user-agent) prev=; continue ;;
+  esac
+  case "$a" in
+    -O|-P|-o|-U|-T|-Y|--header|--post-file|--user-agent) prev=$a ;;
+    -O*) out=${a#-O} ;;
+    --output-document=*) out=${a#*=} ;;
+    --directory-prefix=*) dir=${a#*=} ;;
+    --post-data*|--post-file*) post=1 ;;
+    -*) ;;
+    *) [ -z "$url" ] && url=$a || url=MANY ;;
+  esac
+done
+[ "$out" = - ] || [ "${out#/dev/}" != "$out" ] || [ -n "$post" ] || [ -z "$url" ] || [ "$url" = MANY ] && exec "$BB" wget "$@"
+f=$out
+if [ -z "$f" ]; then b=${url%%[?#]*}; b=${b##*/}; f=${b:-index.html}; [ -n "$dir" ] && f=$dir/$f; fi
+max=${INKSOC_WGET_TRIES:-30}; n=0; stuck=0; last=-1; cont=
+while :; do
+  "$BB" wget $cont "$@"; rc=$?
+  [ "$rc" -eq 0 ] && exit 0
+  [ -s "$f" ] || exit "$rc"
+  sz=$(stat -c %s "$f" 2>/dev/null || echo 0)
+  if [ "$sz" -gt "$last" ]; then stuck=0; else stuck=$((stuck + 1)); fi
+  [ "$stuck" -ge 3 ] || [ "$n" -ge "$max" ] && exit "$rc"
+  last=$sz; n=$((n + 1)); cont=-c
+  echo "wget: the connection dropped at $((sz / 1048576)) MB; continuing where it stopped ($n/$max)..." >&2
+  sleep "${INKSOC_RETRY_WAIT:-2}"
+done
