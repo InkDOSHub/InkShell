@@ -6,7 +6,7 @@
 //   Z. MemAvailable + 60% of zram, with the swap disk off for this run (swapoff): the zram tier;
 //   D. sized to fit this origin's storage quota (S3 retake: the swap disk is min(8 GB, quota - usage - a /data reserve);
 //      round 4: a ~1 GB CI quota ran out at ~975 MB of swap -> OOM): MemAvailable + 60% of zram + 85% of the swap disk,
-//      at most 1228 MB: the proof (rc 0, peak PSS < 1000 MB, all browser processes, 2 s samples);
+//      at most 1228 MB: the proof (rc 0, peak PSS < 1500 MB (CAP1500; was 1000), all browser processes, 2 s samples);
 //   M. `memtest 512M` (the overlay command for the iPad proof) must end with "memtest OK".
 // Reported: idle base PSS, peak PSS, time, MB/s swapped (out + in), zram mm_stat, PSS growth per GB swapped out, the
 // slowdown of Z and D vs R (MB touched per second). Exit 1 when D does not finish with rc 0. Based on tests/t1-swap.mjs.
@@ -167,7 +167,10 @@ const D = R.D, Z = R.Z, RR = R.R;
 const slow = (x) => (x && RR && x.touch ? (RR.touch / x.touch).toFixed(1) + 'x' : '-');
 const f = (r) => r ? `rc ${r.rc} ${r.ok ? 'OK' : 'FAIL'}, ${r.mb} MB in ${r.pyS ?? (r.ms / 1000).toFixed(0)} s (${r.touch} MB/s touched), out ${r.outMB} / in ${r.inMB} MB, ${r.mbs} MB/s swapped, PSS ${r.pss0} -> peak ${r.peak} MB, +${r.perGB} MB/GB out` : 'not run';
 let sw = {}; try { sw = JSON.parse(info || '{}'); } catch (e) {}
-const pass = !!(D && D.ok && D.peak < 1000 && /memtest OK/.test(memt));
+// item CAP1500 (owner 5/12): the page cap was 1000 MB (an old iPad limit); the owner's iPhone self-test (4/12) kept the tab alive
+// with the page plus 1.0-1.3 GB more (room probe), and every s3 since H5 (RAM 320) peaked 1011-1110 MB. Cap now 1500 MB (env CAP).
+const CAP = +(process.env.CAP || 1500);
+const pass = !!(D && D.ok && D.peak < CAP && /memtest OK/.test(memt));
 const sum = [
   `[${TAG}] ${pass ? 'OK' : 'FAIL'} S3 ${dMB} MB program on ${S3MEM} MB guest RAM (${ver}); boot ${boot} ms`,
   `[${TAG}] storage quota ${sw.quotaMB} MB, used ${sw.usageMB} MB, reserve ${sw.reserveMB} MB, persisted ${sw.persisted} -> swap disk ${sw.mb} MB (${sw.why}); backend ${sw.backend}`,
@@ -176,7 +179,7 @@ const sum = [
   `[${TAG}] R RAM only: ${f(RR)}`,
   `[${TAG}] Z zram only: ${f(Z)}; slowdown vs RAM ${slow(Z)}`,
   `[${TAG}] D zram + disk: ${f(D)}; slowdown vs RAM ${slow(D)}`,
-  `[${TAG}] ${D && D.peak < 1000 ? 'OK' : 'FAIL'} page peak PSS < 1000 MB: ${D ? D.peak : '-'} MB`,
+  `[${TAG}] ${D && D.peak < CAP ? 'OK' : 'FAIL'} page peak PSS < ${CAP} MB: ${D ? D.peak : '-'} MB`,
   `[${TAG}] ${/memtest OK/.test(memt) ? 'OK' : 'FAIL'} memtest 512M: ${memt.slice(0, 220)}`,
   `[${TAG}] zram mm_stat (orig compr used limit max same compacted): ${mm.slice(0, 200)}`,
   ...(err ? [`[${TAG}] ERROR: ${err.slice(0, 300)}`] : []),
