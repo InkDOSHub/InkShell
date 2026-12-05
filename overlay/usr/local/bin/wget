@@ -22,7 +22,7 @@ for a in "$@"; do
     *) [ -z "$url" ] && url=$a || url=MANY ;;
   esac
 done
-[ "$out" = - ] || [ -n "$post" ] || [ -z "$url" ] || [ "$url" = MANY ] && exec "$BB" wget "$@"
+[ "$out" = - ] || [ "${out#/dev/}" != "$out" ] || [ -n "$post" ] || [ -z "$url" ] || [ "$url" = MANY ] && exec "$BB" wget "$@"
 f=$out
 if [ -z "$f" ]; then b=${url%%[?#]*}; b=${b##*/}; f=${b:-index.html}; [ -n "$dir" ] && f=$dir/$f; fi
 max=${INKSOC_WGET_TRIES:-30}; n=0; stuck=0; last=-1; cont=
