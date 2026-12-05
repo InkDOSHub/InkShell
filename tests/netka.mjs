@@ -1,5 +1,5 @@
 // item NET-KA (measure, owner 5/12: free plan only, "the limit must go"): the own relay session dies after ~240 MB (NET-AFTER2/NET-FIX,
-// iPhone 184-247 MB). Does a tiny packet from the page every 1 MB received (gcprobe.js ?ukka=1) keep it alive? Two fresh pages
+// iPhone 184-247 MB). Does a tiny packet from the page every 256 KB received (gcprobe.js ?ukka=256, KB; RELAY-DO: the relay session in a Durable Object) keep it alive? Two fresh pages
 // through the CI Worker `wisp-ci`, rotation off (?ukrot=0): "off" (no keepalive) and "ka" (keepalive 1 MB); each runs 3 full 240 MB
 // downloads in a row (~720 MB in one session). Gain wanted: "ka" 3/3 ok on 1 socket while "off" dies. usage: BROWSER=webkit node tests/netka.mjs
 import http from 'node:http';
@@ -53,7 +53,7 @@ async function variant(name, extra) {
   await ctx.close();
 }
 await variant('off', '&ukka=0');
-await variant('ka', '&ukka=1');
+await variant('ka', '&ukka=256'); // RELAY-DO: 256 KB
 const line = (nm) => { const r = out[nm] || []; return `${nm.padEnd(3)}: ` + r.map((x, i) => `#${i + 1} rc ${x.rc} ${x.s}s rx ${x.rxMB} MB sockets ${x.sockets}${nm === 'ka' ? ' ka ' + x.ka : ''}`).join(' | ') + (r.length ? ' | closes ' + (r[r.length - 1].closes || 'none') : ' not run'); };
 const ok = (nm) => (out[nm] || []).length === 3 && out[nm].every((x) => x.rc === 0) && out[nm][2].sockets === 1;
 const sum = ['=== SUMMARY ===', `${TAG} NET-KA: 3 x 240 MB in one relay session (wisp-ci), rotation off; gain wanted: ka 3/3 on 1 socket, off dies`,

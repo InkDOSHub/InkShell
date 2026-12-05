@@ -25,7 +25,7 @@ const ROTATE = 96 << 20;
 const IDLE = 60000;
 // item NET-KA (measure, owner 5/12: "no paid plan, the limit must go"): does a session live longer when the page sends the relay a tiny
 // packet every KA bytes received? (Cloudflare may count CPU per incoming message.) Wisp CONTINUE for stream 0xffffffff: our relay
-// ignores a packet for a stream it does not have (relay/worker.js handle), so no redeploy. Own relay only. ?ukka=MB (0 = off),
+// ignores a packet for a stream it does not have (relay/worker.js handle), so no redeploy. Own relay only. ?ukka=KB (0 = off),
 // ?ukrot=MB (rotation, 0 = off) in unkernel.js.
 const BURST = `(()=>{let a=[];for(let i=0;i<48;i++){let b=new Uint8Array(1<<20);b[0]=i;a.push(b)}let o=[];for(let i=0;i<200000;i++)o.push({i});return a.length+o.length})()`;
 const prefix = (mode, every, rot, ka) => `const __inkGC=(()=>{const c=(()=>{try{return new BroadcastChannel('inksoc-gc')}catch(e){return null}})();
