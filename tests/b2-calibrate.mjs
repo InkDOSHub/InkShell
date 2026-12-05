@@ -1,5 +1,4 @@
-// item B2-cal (owner, iPad): Settings > Memory > Calibrate reloaded the tab and left the terminal frozen. In WebKit: calibrate stops
-// at 512 MB (no reload), Linux starts again and runs a command; then a reload with bogus saved values and an unfinished
+// item B2-cal (owner, iPad): boot to a prompt; item NO-CAL (5/12): no Calibrate button any more; then a reload with bogus saved values and an unfinished
 // previous start must boot at the safe default (256 MB, 1 core) to a prompt that runs a command.
 // usage: BROWSER=webkit node tests/b2-calibrate.mjs   (repo root; GitHub Actions only)
 import { chromium, webkit } from 'playwright';
@@ -39,16 +38,10 @@ try {
   await p.evaluate(() => { if (!w) $('start').click(); });
   up1 = await upMs(240000);
   check(up1 >= 0 && await run('first', 60000), 'boot to a prompt, the boot mark cleared, a command runs (' + up1 + ' ms)');
+  // item NO-CAL (owner 5/12): the Calibrate button is gone; old saved calibration values are dropped at load
   await p.evaluate(() => openSettings());
-  const t0 = Date.now();
-  await p.click('#calib');
-  await p.waitForFunction(() => { try { const c = JSON.parse(localStorage.getItem('inksoc-limits')).calib; return c && !c.running && c.mb > 0; } catch (e) { return false; } }, null, { timeout: 120000, polling: 250 }).catch(() => {});
-  calMs = Date.now() - t0;
-  calib = await p.evaluate(() => JSON.parse(localStorage.getItem('inksoc-limits') || '{}').calib || {});
-  check(!calib.running && calib.mb > 0 && (!WK || (calib.capped && calib.mb <= 513)), 'calibrate ends without a reload (' + calib.mb + ' MB' + (calib.capped ? ', capped' : '') + ', ' + calMs + ' ms)', JSON.stringify(calib));
-  up2 = await upMs(240000);
-  check(up2 >= 0 && await run('aftercal', 60000), 'Linux starts again after calibrate and runs a command (' + up2 + ' ms)');
-  if (WK) { const t7 = await p.evaluate(() => ({ mem: memEff(), text: $('mem-text').textContent })); check(t7.mem === 320 && /at least \d+ MB to spare/.test(t7.text), 'H7: a capped calibration keeps the default 320 MB, never more (' + t7.mem + ' MB)', JSON.stringify(t7)); }
+  const noCal = await p.evaluate(() => !document.getElementById('calib') && !/Calibrate/.test(document.getElementById('mem-text').textContent));
+  check(noCal, 'NO-CAL: no Calibrate button, no Calibrate text in Settings > Memory');
   // the iPad case: the tab reloads with a bad saved value and a start that never reached the prompt
   await p.evaluate(() => {
     localStorage.setItem('uk-machine', JSON.stringify({ mem: 99999, memUser: true, cpus: 'x', disk: -1 }));
@@ -64,7 +57,7 @@ try {
   if (WK) { const h7 = await p.evaluate(() => ({ mem: memEff(), user: !!UKP.memUser, text: $('mem-text').textContent })); check(h7.mem === 320 && !h7.user && /one step lower, 256 MB/.test(h7.text), 'H7: after a session closed without pagehide, Settings only suggests 256 MB, the setting stays ' + h7.mem + ' MB', JSON.stringify(h7)); }
   check(!('mem' in saved.uk) && !('disk' in saved.uk) && !('minLimit' in saved.lim) && !('calib' in saved.lim), 'bogus saved values dropped', JSON.stringify(saved));
 } catch (e) { check(false, 'test ran', String(e && e.stack || e)); }
-const summary = '=== SUMMARY ===\n' + names.join('\n') + `\n${names.length - bad}/${names.length} passed ${tag}; boot ${up1} ms, calibrate ${calMs} ms (${calib.mb || '?'} MB), restart ${up2} ms, safe-default boot ${up3} ms ${tag}`;
+const summary = '=== SUMMARY ===\n' + names.join('\n') + `\n${names.length - bad}/${names.length} passed ${tag}; boot ${up1} ms, safe-default boot ${up3} ms ${tag}`;
 console.log(summary);
 if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, '```\n' + summary + '\n```\n');
 await browser.close(); srv.close();

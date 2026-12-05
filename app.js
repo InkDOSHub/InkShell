@@ -52,9 +52,9 @@ if (!NETS.includes(network)) network = 'wisp';
 // InkSoC's memory limits (same site, same storage): the lowest tab limit seen on this device
 const LS = 'inksoc-limits';
 const limits = { get() { try { const v = JSON.parse(localStorage.getItem(LS)); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch (e) { return {}; } }, set(v) { try { localStorage.setItem(LS, JSON.stringify(v)); } catch (e) {} } };
-{ // a calibration that was still running when the tab reloaded: the last step saved is the limit
+{ // item NO-CAL: calibration values saved by older versions are dropped
   const s = limits.get();
-  if (s.calib && s.calib.running && s.calib.mb) { s.calib.running = false; s.calib.note = 'the tab reloaded'; s.minLimit = Math.min(s.minLimit || Infinity, s.calib.mb); limits.set(s); }
+  if ('calib' in s || 'minLimit' in s) { delete s.calib; delete s.minLimit; limits.set(s); }
 }
 // iOS/iPadOS (item S2): real guest RAM never above 1024 MB; bigger programs use the guest swap file on the data disk
 const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -77,41 +77,15 @@ const SWAP_SLOW = { zram: 'no slower than RAM (945 vs 667 MB/s touched)', disk: 
 function budget() {
   const s = limits.get();
   const lim = s.minLimit || (s.calib && !s.calib.running && s.calib.mb) || 0;
-  if (!lim) return { pool: WEBKIT ? DEF_MEM : 256, text: (WEBKIT ? 'Programs see 8 GB. Real RAM: ' + memEff() + ' MB, safe for Safari; the rest goes to swap in this browser (Swap below). Calibrate only if Safari closed this tab: it can pick a lower step for this device.' : 'Programs see 8 GB. Real RAM: a safe 256 MB, because this device was not calibrated yet; the rest goes to swap in this browser (Swap below). Calibrate once to use more.') + lowHint };
+  if (!lim) return { pool: WEBKIT ? DEF_MEM : 256, text: (WEBKIT ? 'Programs see 8 GB. Real RAM: ' + memEff() + ' MB, safe for Safari; the rest goes to swap in this browser (Swap below). If Safari closes this tab, set Memory one step lower.' : 'Programs see 8 GB. Real RAM: a safe 256 MB, the rest goes to swap in this browser (Swap below). Set Memory below to use more.') + lowHint };
   const pool = Math.max(128, Math.min(WEBKIT ? DEF_MEM : 2048, Math.floor(lim * 0.5 / 64) * 64));
   if (WEBKIT) return { pool: memEff(), text: `Programs see 8 GB. Real RAM: ${memEff()} MB (checked: this device had at least ${lim} MB to spare); the rest goes to swap in this browser (Swap below).` + lowHint };
   return { pool, text: `Programs see 8 GB. Real RAM: ${pool} MB (half of this device's limit, ${lim} MB); the rest goes to swap in this browser (Swap below).` };
 }
 const showMem = () => { $('mem-text').textContent = budget().text; }; // first call after lowHint (item H7), below
-// item B2-cal (owner, iPad): the old probe filled memory until iOS killed the tab (about 1 GB); the reload then left the
-// terminal frozen. In WebKit the probe now stops at CALIB_WK_MB (page well under 1000 MB, no reload: the result is "at least"),
-// waits for the stopped Linux to let go of its memory and files first, and starts Linux again when it ends.
-const CALIB_WK_MB = 512;
-$('calib').onclick = async () => {
-  const wk = WEBKIT;
-  if (!confirm((wk ? 'Calibrating fills up to ' + CALIB_WK_MB + ' MB of memory to check this device (Safari closes tabs near 1 GB, so it stops well before).' : 'Calibrating fills memory until the browser says no. The tab may reload once; that is expected and gives the limit.') + (w ? ' Linux saves your files, stops, and starts again after.' : '') + ' Continue?')) return;
-  $('calib').disabled = true;
-  const was = !!w;
-  await stop(true);
-  await new Promise((r) => setTimeout(r, wk ? 1500 : 200)); // the stopped kernel's Web Worker, swap file and memory go first
-  limits.set(Object.assign(limits.get(), { calib: { mb: 0, running: true } }));
-  const c = new Worker('worker.js?v=123');
-  c.onmessage = (ev) => {
-    const d = ev.data; if (d.type !== 'calib') return;
-    const s = limits.get();
-    s.calib = { mb: d.mb, running: !d.done, ...(d.capped ? { capped: true } : {}) };
-    if (d.done) s.minLimit = Math.min(s.minLimit || Infinity, d.mb);
-    limits.set(s);
-    $('mem-text').textContent = d.done ? '' : 'Calibrating… ' + d.mb + ' MB';
-    if (d.done) {
-      c.terminate(); $('calib').disabled = false; showMem(); tune();
-      if (d.capped) $('mem-text').textContent += ' (Checked up to ' + d.mb + ' MB: enough for this browser.)';
-      if (was) setTimeout(() => { if (!w) start(); }, wk ? 4000 : 0); // the probe's memory goes first (iPhone: 1.5 s was too short)
-    }
-  };
-  c.onerror = () => { c.terminate(); const s = limits.get(); if (s.calib) s.calib.running = false; limits.set(s); $('calib').disabled = false; showMem(); if (was && !w) start(); };
-  c.postMessage({ type: 'calibrate', maxMb: wk ? CALIB_WK_MB : 4096 });
-};
+// item NO-CAL (owner 5/12: "tirar o calibrar"): the Calibrate button is gone. It stopped Linux to measure, and in WebKit it only
+// checked up to 512 MB ("at least 513 MB" on every iPhone); Settings > Memory > Test memory on this device (ST1) measures the real
+// limit with Linux running. Saved calibration values of older versions are dropped at load (below), so nothing tunes from them.
 
 // item ST1 (owner 4/12: "a button in Settings that measures it all on my iPhone"): Settings > Memory > Test memory on this device.
 // Safari gives a page no way to read its own memory, so on the device this measures what matters there: does the tab survive each
@@ -235,14 +209,14 @@ let bootFallback = '';
 const bootMark = (on) => { try { if (on) localStorage.setItem(BOOT_KEY, JSON.stringify({ at: Date.now() })); else localStorage.removeItem(BOOT_KEY); } catch (e) {} };
 // item H7: a session that reached the prompt and then ended without pagehide (Safari closed the tab for memory, or iOS killed it)
 // leaves ALIVE_KEY behind. The next load only SUGGESTS one memory step lower in Settings > Memory; it never changes the setting
-// (owner 4/12: nothing automatic). Calibrate is the only thing that applies a lower step, and only when the user presses it.
+// (owner 4/12: nothing automatic). Only the user applies a lower step (Memory in Settings).
 const ALIVE_KEY = 'inkshell-alive';
 const aliveMark = (on) => { try { if (on) localStorage.setItem(ALIVE_KEY, String(memEff())); else localStorage.removeItem(ALIVE_KEY); } catch (e) {} };
 let lowHint = '';
 {
   let was = null; try { was = localStorage.getItem(ALIVE_KEY); localStorage.removeItem(ALIVE_KEY); } catch (e) {}
   const lower = MEM_PTS.filter((p) => p < memEff()).pop();
-  if (was && WEBKIT && lower) lowHint = ` The last session ended without closing (Safari may have closed the tab for memory). If it happens again, set Memory one step lower, ${lower} MB, or press Calibrate.`;
+  if (was && WEBKIT && lower) lowHint = ` The last session ended without closing (Safari may have closed the tab for memory). If it happens again, set Memory one step lower, ${lower} MB.`;
 }
 addEventListener('pagehide', () => aliveMark(false));
 showMem();
@@ -325,25 +299,6 @@ for (const [id, k] of [['net-hub', 'hub'], ['net-pub', 'pub']]) $(id).onchange =
   if (!UKP.hub && !UKP.pub) { UKP[k === 'hub' ? 'pub' : 'hub'] = true; showMachine(); } // at least one relay
   saveUKP(); markDirty();
 };
-// Calibrate and tune (owner 29/11): after a calibration the machine sliders take the best values for this device:
-// memory = half of the measured limit (the highest point not above it, at least 384 MB), cores = 2 where the page
-// is cross-origin isolated (as unkernel.dev on iPhone; 1 elsewhere), disk = at least 8 GB (sparse, only what is written).
-function tune() {
-  const s = limits.get(); const lim = s.minLimit || (s.calib && s.calib.mb) || 0;
-  if (!lim) return;
-  UKP.tunedFor = lim;
-  const half = Math.min(memMax(), lim * 0.5);
-  UKP.mem = MEM_PTS.filter((p) => p <= half).pop() || 384; if (UKP.mem < 384) UKP.mem = 384;
-  // item H7: in WebKit the probe stops at CALIB_WK_MB, so it only tells "this device had at least that much to spare". Capped =
-  // the default (DEF_MEM, H5); stopped early (Safari refused memory) = one step down (256 MB). Never above the default: the page
-  // peak at 384 MB guest RAM is ~100 MB higher (H5) and Safari closes tabs near 1 GB.
-  if (WEBKIT) { const c = s.calib || {}; UKP.mem = c.capped ? DEF_MEM : 256; UKP.memUser = UKP.mem !== DEF_MEM; if (!UKP.memUser) delete UKP.memUser; }
-  UKP.cpus = 1; // the fastest for one task; more cores = Web Workers, for parallel work
-  UKP.disk = Math.max(UKP.disk || 0, UKP.diskGrown || 0, 8);
-  saveUKP(); showMachine();
-  $('mem-text').textContent = budget().text + ' Tuned: ' + UKP.cpus + (UKP.cpus > 1 ? ' cores, ' : ' core, ') + mib(UKP.mem) + ' of memory, ' + gib(UKP.disk) + ' disk.';
-  if (UK && typeof w !== 'undefined' && w) markDirty();
-}
 const ukStart = () => { if (UKP.disk) { UKP.diskGrown = Math.max(UKP.diskGrown || 0, UKP.disk); saveUKP(); } return { cpus: ISO ? (UKP.cpus || 1) : 1, mem: Math.min(memEff(), memMax()), diskGiB: UKP.disk || 0, hub: UKP.hub !== false, pub: UKP.pub !== false, swap: swapOn(), swapGiB: swapGiB(), zram: zramOn() }; };
 
 const fmtMb = (b) => (b / 1048576).toFixed(b < 10485760 ? 1 : 0) + ' MB';
@@ -1154,6 +1109,4 @@ if (ta) { ta.setAttribute('autocapitalize', 'off'); ta.setAttribute('autocorrect
 // Inside InkOS (?inkos=1) the window is the terminal, so the page's own header (back link,
 // title) steps aside.
 if (new URLSearchParams(location.search).has('inkos')) document.body.classList.add('embed');
-// Calibrate and tune: on iPad the calibration reloads the tab, so a limit not tuned yet is tuned here, before Linux starts
-{ const s0 = limits.get(); const l0 = s0.minLimit || (s0.calib && !s0.calib.running && s0.calib.mb) || 0; if (l0 && UKP.tunedFor !== l0) tune(); }
 $('start').click();
