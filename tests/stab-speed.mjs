@@ -1,6 +1,7 @@
 // Item STAB-SPEED (owner 5/12: stabilization, "evaluate the speed"): the current engine (unkernel in the real page, WebKit)
 // vs native busybox on the same CI runner, same commands. One browser, one rep (measurement item, proportional).
-// Guest: the page with ?net=0, commands typed into the terminal, timed inside the guest (date +%s%N, else /proc/uptime).
+// Guest: the page with ?net=0, commands typed into the terminal, timed by the page between screen markers (the guest clock
+// read 0 for every command in round 1).
 // Native: the same command lines under busybox sh on the runner. Boot to prompt timed from the page load.
 import http from 'node:http';
 import fs from 'node:fs';
@@ -60,7 +61,7 @@ const srv = http.createServer((req, res) => {
   } else { res.writeHead(200, { ...h, 'accept-ranges': 'bytes', 'content-length': size }); fs.createReadStream(p).pipe(res); }
 }).listen(PORT);
 
-let ctx = null, ok = false; const guest = {}; let bootMs = null;
+let ctx = null, ok = false; const guest = {}, gclock = {}; let bootMs = null;
 try {
   ctx = await (WK ? webkit : chromium).launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 'ss-p-')), { viewport: { width: 1200, height: 800 } });
   const p = ctx.pages()[0] || await ctx.newPage();
@@ -76,13 +77,20 @@ try {
   const sh = async (cmd, id, ms) => { await p.evaluate(() => term.clear()); await p.waitForTimeout(500); await p.evaluate((t) => send(t), `${cmd}; echo ${id}""-END\r`); const s = await until(new RegExp('(?:^|\\n)' + id + '-END\\s*\\n'), ms); if (!s) throw new Error(id + ': no end'); return s; };
   await sh(`D=~; ${NOW}`, 'n0', 30000);
   let k = 0;
+  // round 1: every guest-side timing read 0 ms (the guest clock, date and /proc/uptime, did not advance while a command ran):
+  // the guest time is taken by the page instead, from the start marker to the end marker on the screen (50 ms polling)
+  const at = async (re, ms) => { const t0 = Date.now(); for (;;) { const s = await text(); if (re.test(s)) return Date.now(); if (Date.now() - t0 > ms) return null; await p.waitForTimeout(50); } };
   for (const [n, c] of WORK) {
-    const s = await sh(line(n, c), 'w' + (++k), 300000);
-    const key = n.replace(/\W+/g, '_'), m = [...s.matchAll(new RegExp('R_' + key + '=(\\d+)', 'g'))];
-    guest[key] = m.length ? +m[m.length - 1][1] : null;
-    say(`[${TAG}] ${n}: guest ${guest[key]} ms, native ${native[key]} ms`);
+    const id = 'w' + (++k), key = n.replace(/\W+/g, '_');
+    await p.evaluate(() => term.clear()); await p.waitForTimeout(500);
+    await p.evaluate((t) => send(t), `echo ${id}""-S; ${line(n, c)}; echo ${id}""-E\r`);
+    const a = await at(new RegExp('(?:^|\\n)' + id + '-S\\s*\\n'), 60000), b = a && await at(new RegExp('(?:^|\\n)' + id + '-E\\s*\\n'), 300000);
+    const m = [...(await text()).matchAll(new RegExp('R_' + key + '=(\\d+)', 'g'))];
+    guest[key] = a && b ? b - a : null; gclock[key] = m.length ? +m[m.length - 1][1] : null;
+    say(`[${TAG}] ${n}: guest ${guest[key]} ms (guest clock says ${gclock[key]}), native ${native[key]} ms`);
   }
   ok = WORK.every(([n]) => guest[n.replace(/\W+/g, '_')] != null);
+  out.push(`guest clock during the runs: ${Object.values(gclock).join('/')} ms (0 = frozen clock; times below are from the page, +-60 ms)`);
 } catch (e) { out.push('FAIL ' + (e && e.message || e)); }
 if (ctx) await ctx.close().catch(() => {});
 srv.close();
