@@ -94,8 +94,11 @@ const showMem = () => { $('mem-text').textContent = budget().text; }; // first c
 // swap, and a room probe with no cap (128 MB steps, each saved) until Safari refuses or closes the tab: the device's real limit.
 // The commands are typed into the running shell, as a user would. ?selftest=small = short sizes (CI).
 const ST_KEY = 'inkshell-selftest', ST_LAST = 'inkshell-selftest-last';
-const ST_URL = 'http://dl-cdn.alpinelinux.org/alpine/v3.21/releases/x86_64/alpine-standard-3.21.0-x86_64.iso';
 const ST_SMALL = new URLSearchParams(location.search).get('selftest') === 'small';
+// item ST-RANGE round 2: busybox wget refuses an HTTP 206 (Range) answer, and `wget | head -c` kept pulling the whole 240 MB ISO
+// (it used up the relay's free CPU budget). Now a whole file of about the size wanted: alpine-virt ISO (~60 MB; CI: minirootfs ~3 MB).
+const ST_NET = ST_SMALL ? 'http://dl-cdn.alpinelinux.org/alpine/v3.21/releases/x86_64/alpine-minirootfs-3.21.0-x86_64.tar.gz' : 'http://dl-cdn.alpinelinux.org/alpine/v3.21/releases/x86_64/alpine-virt-3.21.0-x86_64.iso';
+const ST_NET_MB = ST_SMALL ? '(minirootfs, ~3 MB)' : '(alpine-virt ISO, ~60 MB)';
 let stCap = null, stSeq = 0;
 const stGet = (k) => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } };
 const stSet = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
@@ -142,19 +145,19 @@ async function selfTest() {
     const inf = await stRun("echo RAM=$(awk '/MemTotal/{print int($2/1024)}' /proc/meminfo) SWAP=$(awk '/SwapTotal/{print int($2/1024)}' /proc/meminfo)", 30000);
     r.info = { ram: stVal(inf, 'RAM'), swap: stVal(inf, 'SWAP') };
     const net = async (name) => {
-      save(name); const mb = ST_SMALL ? 8 : 64, t0 = Date.now();
-      const t = await stRun(ST_DW + 'n=$(timeout 600 wget -O - ' + ST_URL + ' 2>/tmp/st-wg | head -c ' + (mb << 20) + ' | wc -c); echo BYTES=$n; echo WERR=$(grep -v "^Connecting\\|^saving\\|^ *$" /tmp/st-wg | tail -n 1 | tr -c "A-Za-z0-9.:%/_-" " " | cut -c1-90)' + ST_DE, 660000);
-      const s = (Date.now() - t0) / 1000, b = stVal(t, 'BYTES');
-      r.steps.push({ name, s: +s.toFixed(1), mbs: b ? +(b / 1048576 / s).toFixed(2) : null, disk: stVal(t, 'DISKMB'), zram: stVal(t, 'ZRAMMB'), ok: b === mb << 20, why: t == null ? 'no answer' : b !== mb << 20 ? 'got ' + b + ' bytes' + stNetWhy(t) : '' });
+      save(name); const t0 = Date.now();
+      const t = await stRun(ST_DW + 'n=$( { timeout 600 wget -O - ' + ST_NET + ' 2>/tmp/st-wg; echo $? > /tmp/st-rc; } | wc -c); echo BYTES=$n WRC=$(cat /tmp/st-rc); echo WERR=$(grep -v "^Connecting\\|^saving\\|^ *$" /tmp/st-wg | tail -n 1 | tr -c "A-Za-z0-9.:%/_-" " " | cut -c1-90)' + ST_DE, 660000);
+      const s = (Date.now() - t0) / 1000, b = stVal(t, 'BYTES'), ok = stVal(t, 'WRC') === 0 && b > 1 << 20;
+      r.steps.push({ name, s: +s.toFixed(1), mbs: b ? +(b / 1048576 / s).toFixed(2) : null, disk: stVal(t, 'DISKMB'), zram: stVal(t, 'ZRAMMB'), ok, why: t == null ? 'no answer' : !ok ? 'got ' + b + ' bytes, wget rc ' + stVal(t, 'WRC') + stNetWhy(t) : '' });
     };
     const mt = async (sz) => {
       const name = 'memtest ' + sz; save(name); const t0 = Date.now();
       const t = await stRun(ST_DW + 'memtest ' + sz + ' > /tmp/st-mt 2>&1 || e=$?; tail -n 1 /tmp/st-mt' + ST_DE, 900000);
       r.steps.push({ name, s: +((Date.now() - t0) / 1000).toFixed(1), disk: stVal(t, 'DISKMB'), zram: stVal(t, 'ZRAMMB'), ok: stVal(t, 'RC') === 0, why: t == null ? 'no answer' : 'rc ' + stVal(t, 'RC') });
     };
-    await net('internet ' + (ST_SMALL ? 8 : 64) + ' MB');
+    await net('internet ' + ST_NET_MB);
     for (const sz of ST_SMALL ? ['64M', '128M', '256M'] : ['150M', '250M', '450M', '768M']) await mt(sz);
-    await net('internet again ' + (ST_SMALL ? 8 : 64) + ' MB');
+    await net('internet again ' + ST_NET_MB);
     for (const sz of ST_SMALL ? ['384M'] : ['1G', '2G', '3G', '4G']) await mt(sz); // past the RAM, through swap, until it fails
     save('rest 20 s'); await new Promise((x) => setTimeout(x, 20000));
     save('room probe 0 MB');
