@@ -17,6 +17,7 @@ const WK = process.env.BROWSER !== 'chromium', TAG = WK ? 'CI-WebKit' : 'CI-Chro
 const say = (s) => console.log(s);
 const strip = (s) => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
 const out = []; let ok = true;
+const note = (msg) => out.push(`     ${msg}`);
 const check = (c, msg) => { out.push(`${c ? 'OK  ' : 'FAIL'} ${msg}`); if (!c) ok = false; };
 const done = () => { out.push(`RESULT ${ok ? 'PASS' : 'FAIL'}`); const s = ['=== SUMMARY ===', ...out].join('\n'); say(s); fs.writeFileSync('stab-big-summary.txt', s + '\n'); };
 
@@ -83,14 +84,17 @@ try {
   check(r.done && +r.v('SZ') === A_MB * MB, `A ${A_MB} MB file in ~ created: ${r.s.toFixed(0)} s (${(A_MB / r.s).toFixed(1)} MB/s), free before ${r.v('AV')} MB, page peak ${r.pss} MB`);
   r = await step('A sha', 'H1=$(sha256sum ~/b | cut -c1-64); echo H1=$H1', 600000); const h1 = r.v('H1');
   check(r.done && /^[0-9a-f]{64}$/.test(h1 || ''), `A sha256sum ${A_MB} MB: ${r.s.toFixed(0)} s (${(A_MB / r.s).toFixed(1)} MB/s), page peak ${r.pss} MB`);
-  r = await step('A cp', `cp ~/b ~/b2; sync; ${df}; echo H2=$(sha256sum ~/b2 | cut -c1-64) AV2=$AV`, 900000);
+  r = await step('A cp', `ls -l ~/b | tr -s ' ' | cut -d' ' -f5 | sed 's/^/BSZ=/'; cp ~/b ~/b2 2>/tmp/cperr; echo CPRC=$? CPERR=$(head -c 80 /tmp/cperr | tr ' ' '_'); sync; ${df}; echo H2=$(sha256sum ~/b2 | cut -c1-64) AV2=$AV`, 900000);
+  note(`A cp: size of ~/b before ${r.v('BSZ')}, cp rc ${r.v('CPRC')} ${r.v('CPERR') || ''}`);
   check(r.done && r.v('H2') === h1, `A cp + sha256sum of the copy: ${r.s.toFixed(0)} s, copy ${r.v('H2') === h1 ? 'matches' : 'DIFFERS'}, free ${r.v('AV2')} MB, page peak ${r.pss} MB`);
   r = await step('A rm', `rm -f ~/b ~/b2; sync; ${df}; echo AV3=$AV`, 300000);
   check(r.done, `A rm: ${r.s.toFixed(1)} s, free after ${r.v('AV3')} MB`);
+  await p.waitForTimeout(30000); note(`A page memory 30 s after rm: ${web()} MB`);
   // B
   await p.setInputFiles('#mountdir', dir);
   r = await step('B mount', 'i=0; while [ $i -lt 60 ] && ! ls /mnt/*/big.bin >/dev/null 2>&1; do sleep 1; i=$((i+1)); done; echo BF=$(ls /mnt/*/big.bin) BS=$(stat -c %s /mnt/*/big.bin)', 120000);
   const bf = r.v('BF');
+  if (!bf) { const t = await text(); note('B screen: ' + t.split('\n').filter((l) => /mnt|mount|could not/i.test(l)).slice(-3).join(' | ').slice(0, 220)); const m = await step('B ls', 'echo LS=$(ls -la /mnt | tr -s " " | tr "\\n" ";" | head -c 200)', 30000); note('B ls /mnt: ' + (m.v('LS') || '?')); }
   check(r.done && +r.v('BS') === B_MB * MB, `B folder at ${bf} with the ${B_MB} MB file (size ${r.v('BS')})`);
   if (bf) {
     r = await step('B sha', `echo BH=$(sha256sum ${bf} | cut -c1-64)`, 900000);
