@@ -1,9 +1,10 @@
 name: DATA-OPFS ~ on OPFS, 1 GB
 # Item DATA-OPFS (owner 6/12): STAB-BIG A (1 GB in ~) with /data on OPFS (?dataopfs=1). Done when page PSS <= 1500 MB,
-# no read-only remount, the copy matches.
+# no read-only remount (past the browser quota: a clean "No space left"), the copy matches. Round 6: OPFS is the default
+# for a new disk in WebKit (v default/swap1/one-big), ?dataopfs=1 forced; the guest sees only the quota room.
 on:
   pull_request:
-    paths: ['unkernel.js', 'tests/stab-big.mjs', '.github/workflows/data-opfs.yml']
+    paths: ['unkernel.js', 'overlay.tar', 'overlay/usr/local/sbin/inksoc-uk-setup', 'tests/stab-big.mjs', '.github/workflows/data-opfs.yml']
   workflow_dispatch:
 jobs:
   data-opfs:
@@ -11,10 +12,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { v: base, a: '1024', extra: '' }
-          - { v: half, a: '512', extra: '' }
-          - { v: swap1, a: '1024', extra: '&swapgb=1' }
-          - { v: one-big, a: '1536', extra: '' }
+          - { v: default, a: '1024', d: '', extra: '' }
+          - { v: forced, a: '1024', d: '1', extra: '' }
+          - { v: swap1, a: '1024', d: '', extra: '&swapgb=1' }
+          - { v: one-big, a: '1536', d: '', extra: '' }
     name: data-opfs ${{ matrix.v }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -33,7 +34,7 @@ jobs:
         shell: bash
         env:
           BROWSER: webkit
-          DATAOPFS: '1'
+          DATAOPFS: ${{ matrix.d }}
           VARIANT: ${{ matrix.v }}
           A_MB: ${{ matrix.a }}
           EXTRA: ${{ matrix.extra }}

@@ -84,19 +84,25 @@ try {
     const kw = await p.evaluate(async () => { try { const d = await (await navigator.storage.getDirectory()).getDirectoryHandle('kwdisk'); const n = []; for await (const k of d.keys()) n.push(k); return n.join(','); } catch (e) { return 'none'; } });
     note(`OPFS kwdisk: ${kw}; dataopfs=${process.env.DATAOPFS || 'off'}; variant ${process.env.VARIANT || '-'} (A ${A_MB} MB${process.env.EXTRA ? ', ' + process.env.EXTRA : ''})`);
   }
+  { const ir = await p.evaluate(() => { try { return JSON.stringify({ room: info.dataRoom, opfs: !!info.dataOpfs, q: (info.swap || {}).quotaMB, u: (info.swap || {}).usageMB, sw: (info.swap || {}).mb }); } catch (e) { return '?'; } }).catch(() => '?'); note('page: ' + ir); }
+  { const m = await step('room', 'echo RM=$(tr " " "_" < /run/inksoc-room 2>/dev/null || echo none)', 30000); note('guest room: ' + (m.v('RM') || '?')); }
   { const m = await step('probe', "echo MT=$(grep ' /data ' /proc/mounts | cut -d' ' -f1,3,4 | tr ' ,' '__') HM=$(df -m ~ | awk 'NR==2 {print $1\"_\"$2\"_\"$6}')", 30000); note(`guest: /data ${m.v('MT')}; ~ on ${m.v('HM')}`); }
   // one step: run, wait for the end marker, read KEY=value pairs; time and page memory
   // A
-  let r = await step('A create', `rm -f ~/b ~/b2; ${df}; head -c ${A_MB * MB} /dev/urandom > ~/b; sync; echo RC=$? SZ=$(stat -c %s ~/b) AV=$AV`, 600000);
-  check(r.done && +r.v('SZ') === A_MB * MB, `A ${A_MB} MB file in ~ created: ${r.s.toFixed(0)} s (${(A_MB / r.s).toFixed(1)} MB/s), free before ${r.v('AV')} MB, page peak ${r.pss} MB`);
+  let r = await step('A create', `rm -f ~/b ~/b2; ${df}; head -c ${A_MB * MB} /dev/urandom > ~/b 2>/tmp/aerr; echo RC=$? AERR=$(head -c 60 /tmp/aerr | tr ' ' '_'); sync; echo SZ=$(stat -c %s ~/b) AV=$AV`, 600000);
+  // item DATA-OPFS: past this browser's quota the write must stop cleanly ("No space left on device"), /data still writable
+  const fullA = +r.v('SZ') === A_MB * MB, enospcA = /No_space/i.test(r.v('AERR') || '');
+  check(r.done && (fullA || enospcA), `A ${A_MB} MB file in ~ ${fullA ? 'created' : 'stopped: ' + (r.v('AERR') || '?') + ' at ' + Math.round(+r.v('SZ') / MB) + ' MB'}: ${r.s.toFixed(0)} s (${(A_MB / r.s).toFixed(1)} MB/s), free before ${r.v('AV')} MB, page peak ${r.pss} MB`);
   r = await step('A sha', 'H1=$(sha256sum ~/b | cut -c1-64); echo H1=$H1', 600000); const h1 = r.v('H1');
   check(r.done && /^[0-9a-f]{64}$/.test(h1 || ''), `A sha256sum ${A_MB} MB: ${r.s.toFixed(0)} s (${(A_MB / r.s).toFixed(1)} MB/s), page peak ${r.pss} MB`);
   r = await step('A cp', `ls -l ~/b | tr -s ' ' | cut -d' ' -f5 | sed 's/^/BSZ=/'; cp ~/b ~/b2 2>/tmp/cperr; echo CPRC=$? CPERR=$(head -c 80 /tmp/cperr | tr ' ' '_'); sync; ${df}; echo H2=$(sha256sum ~/b2 | cut -c1-64) AV2=$AV`, 900000);
   note(`A cp: size of ~/b before ${r.v('BSZ')}, cp rc ${r.v('CPRC')} ${r.v('CPERR') || ''}`);
   note('A kernel/disk log (last 4 matching): ' + (globalThis.KLOG.slice(-4).join(' | ') || 'none').slice(0, 600));
   { const m = await step('A dmesg', "echo DM=$(dmesg 2>&1 | grep -iE 'error|remount|read-only|abort|kwblk' | tail -n 4 | tr ' ' '_' | tr '\\n' ';' | head -c 600)", 30000); note('A dmesg: ' + (m.v('DM') || '?')); }
-  check(r.done && r.v('H2') === h1, `A cp + sha256sum of the copy: ${r.s.toFixed(0)} s, copy ${r.v('H2') === h1 ? 'matches' : 'DIFFERS'}, free ${r.v('AV2')} MB, page peak ${r.pss} MB`);
-  r = await step('A rm', `rm -f ~/b ~/b2; sync; ${df}; echo AV3=$AV`, 300000);
+  const enospcB = /No_space/i.test(r.v('CPERR') || '');
+  check(r.done && (r.v('H2') === h1 || enospcB), `A cp${enospcB ? ' stopped cleanly (No space left)' : ''} + sha256sum of the copy: ${r.s.toFixed(0)} s, copy ${r.v('H2') === h1 ? 'matches' : 'DIFFERS'}, free ${r.v('AV2')} MB, page peak ${r.pss} MB`);
+  r = await step('A rm', `rm -f ~/b ~/b2; sync; ${df}; echo AV3=$AV; echo ok > ~/rwtest && sync && echo RW=$(cat ~/rwtest); rm -f ~/rwtest; grep -q ' /data [^ ]* ro[, ]' /proc/mounts && echo RO=1`, 300000);
+  check(r.done && r.v('RW') === 'ok' && r.v('RO') !== '1', `A ~ still writable after: ${r.v('RW') === 'ok' && r.v('RO') !== '1' ? 'yes' : 'NO (read-only /data)'}`);
   check(r.done, `A rm: ${r.s.toFixed(1)} s, free after ${r.v('AV3')} MB`);
   await p.waitForTimeout(30000); note(`A page memory 30 s after rm: ${web()} MB`);
   if (!process.env.B_SKIP) {

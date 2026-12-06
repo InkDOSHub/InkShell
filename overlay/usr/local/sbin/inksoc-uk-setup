@@ -146,6 +146,20 @@ fi
 if [ -z "${INKSOC_SWAPDEV:-}" ] && [ -n "${INKSOC_SWAPWHY:-}" ]; then
   echo "no swap disk: $INKSOC_SWAPWHY (zram only)" > /run/inksoc-swap  # S3 retake: WebKit never falls back to the /data swap file
 fi
+# item DATA-OPFS: this browser may let the site store less than /data shows free (CI WebKit ~1-2 GB: past it a write fails
+# with QuotaExceededError and ext4 remounts /data read-only). The page sends the room in MB (INKSOC_DATAROOM, from
+# navigator.storage.estimate); a reserve file (fallocate: blocks marked, no data written, costs nothing in the browser)
+# takes the rest, so a big write ends with "No space left on device". Made again at every boot (the quota changes).
+if /bin/busybox grep -q ' /data ' /proc/mounts 2>/dev/null; then
+  r=/data/.inksoc-reserve; rm -f $r /run/inksoc-room
+  case "${INKSOC_DATAROOM:-}" in ''|-*|*[!0-9]*) ;; *)
+    set -- $(/bin/busybox df -m /data | /bin/busybox tail -n 1)
+    x=$(( ${4:-0} - INKSOC_DATAROOM ))
+    if [ $x -ge 64 ] && fallocate -l ${x}M $r 2> /dev/null; then
+      chmod 0 $r; echo "/data: $INKSOC_DATAROOM MB free in this browser's storage quota ($x MB held in $r)" > /run/inksoc-room
+    else rm -f $r; fi ;;
+  esac
+fi
 if [ "${INKSOC_SWAP:-1}" != 0 ] && /bin/busybox grep -q ' /data ' /proc/mounts 2>/dev/null; then
   echo 1 > /proc/sys/vm/overcommit_memory 2> /dev/null
   echo 1 > /proc/sys/vm/swappiness 2> /dev/null

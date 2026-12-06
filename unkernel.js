@@ -90,6 +90,16 @@ async function swapPlan(wantMB, freed) {
   const mb = Math.max(0, Math.floor(room / 8) * 8);
   return Object.assign(plan, { mb, why: `storage quota ${plan.quotaMB} MB, used ${plan.usageMB} MB, ${plan.reserveMB} MB kept for /data` });
 }
+/* item DATA-OPFS: how many MB /data may still grow in this browser: quota - usage - the swap disk about to be made - a margin
+   (open OPFS files reserve quota in WebKit, ext4 writes metadata). -1 = no estimate (no limit). */
+async function dataRoom(plan, swapOnDiskMB) {
+  let quota = 0, usage = 0;
+  if (plan && plan.quotaMB) { quota = plan.quotaMB * MiB; usage = plan.usageMB * MiB; }
+  else try { const e = await navigator.storage.estimate(); quota = e.quota || 0; usage = e.usage || 0; } catch (e) {}
+  if (!quota) return -1;
+  const margin = Math.max(128 * MiB, quota * 0.15);
+  return Math.max(0, Math.floor((quota - usage - margin) / MiB) - (swapOnDiskMB || 0));
+}
 /* item S4: give the space back. Swap content means nothing after a restart, but the files keep their size (iOS Settings > Safari >
    Site Data showed ~3.3 GB after a memtest 3G). Only kwdisk/inkswap* is removed, never /data or saved files. Run at boot (before the
    new disk is made) and when the page is really closed (pagehide, not a bfcache hide) after the kernel is stopped. */
@@ -291,7 +301,7 @@ export function boot({ emit }) {
     if (p.stage === 'compiled') dim('[ OK ] Compiled the kernel' + (p.ms ? ' (' + Math.round(p.ms) + ' ms)' : ''));
     else if (STEP[p.stage]) dim((p.stage === 'worker' ? '[ OK ] ' : '[ .. ] ') + STEP[p.stage] + ' (' + ms + ' ms)');
   }
-  let swap = false, zram = false, swapDev = 0, swapIdx = [], swapMB = 8192, swapWhy = '', vm = null, lock = null, dead = false, started = false, size = null, wasi = null, home = '/root';
+  let swap = false, zram = false, dataRoomMB = -1, swapDev = 0, swapIdx = [], swapMB = 8192, swapWhy = '', vm = null, lock = null, dead = false, started = false, size = null, wasi = null, home = '/root';
   // item BF1: a saved disk that fails (IndexedDB write error, or the catalog cannot start on it) -> Linux again with
   // /data as a copy in memory, once, with a clear message; the saved disk is left as it was
   let startMsg = null, memData = false, setupDone = false;
@@ -324,7 +334,7 @@ export function boot({ emit }) {
   }
   async function setupWasi() {
     const tw = performance.now();
-    const r = await fetch(new URL('overlay.tar?v=73', location.href));
+    const r = await fetch(new URL('overlay.tar?v=74', location.href));
     if (!r.ok) throw new Error('overlay.tar: HTTP ' + r.status);
     const tar = new Uint8Array(await r.arrayBuffer());
     const sid = (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2)).replace(/-/g, '');
@@ -333,7 +343,7 @@ export function boot({ emit }) {
     // item BF1: busybox and the system PATH only. A WebAssembly program saved on the disk in /usr/local/bin (a catalog
     // tar, ...) must not run here: until inksoc-uk-setup switches binfmt_misc to inkwasi, unkernel's kwwasi takes it
     // (vsock port 1021, nobody serves it: "Connection reset by peer", iPad 2/12)
-    const SETUP = 'ZR=' + (zram ? 1 : 0) + '; SD=' + (swapDev || '') + '; SM=' + swapMB + "; SY='" + swapWhy.replace(/[^\w .,:()%/-]/g, '') + "'; SW=" + (!swap || swapDev || swapWhy || !lock || lock.mode !== 'persistent' ? 0 : 1) + '; B=/bin/busybox; D=/run/inksoc-overlay; $B rm -rf $D && $B mkdir -p $D && $B tar -xf - -C $D && PATH=/usr/sbin:/usr/bin:/sbin:/bin INKSOC_ZRAM=$ZR INKSOC_SWAPDEV=$SD INKSOC_SWAPMB=$SM INKSOC_SWAPWHY="$SY" INKSOC_SWAP=$SW $B sh $D/usr/local/sbin/inksoc-uk-setup $D && $B rm -rf $D';
+    const SETUP = 'ZR=' + (zram ? 1 : 0) + '; SD=' + (swapDev || '') + '; SM=' + swapMB + "; SY='" + swapWhy.replace(/[^\w .,:()%/-]/g, '') + "'; DR=" + dataRoomMB + '; SW=' + (!swap || swapDev || swapWhy || !lock || lock.mode !== 'persistent' ? 0 : 1) + '; B=/bin/busybox; D=/run/inksoc-overlay; $B rm -rf $D && $B mkdir -p $D && $B tar -xf - -C $D && PATH=/usr/sbin:/usr/bin:/sbin:/bin INKSOC_ZRAM=$ZR INKSOC_SWAPDEV=$SD INKSOC_SWAPMB=$SM INKSOC_SWAPWHY="$SY" INKSOC_DATAROOM=$DR INKSOC_SWAP=$SW $B sh $D/usr/local/sbin/inksoc-uk-setup $D && $B rm -rf $D';
     let res = await root(SETUP, [], { input: tar });
     if (res.exitCode !== 0 && vm) { // once more (a slow disk, a busy guest)
       console.log('inksoc-uk-setup failed, trying again: ' + (res.stderr || res.stdout).trim());
@@ -530,6 +540,8 @@ export function boot({ emit }) {
     (info.diskErrors = info.diskErrors || []).push(why);
     console.log('[host] data disk error: ' + why);
     if (info.diskErrors.length > 1) return; // one message
+    // item DATA-OPFS: the browser's storage quota, not a broken disk: say so plainly
+    if (/quota/i.test(why)) { dim('[This browser\'s storage for this site is full (' + why + '). /data cannot save more: delete big files (rm) or free space on the device.]'); return; }
     if (!setupDone && restartInMemory('The saved disk (/data) could not be written: ' + why)) return;
     dim('[The saved disk (/data) could not be written: ' + why + '. Changes from now on may stay in memory only; the Files window copies files out.]');
   }
@@ -597,7 +609,28 @@ export function boot({ emit }) {
     const swapSpecs = plan && plan.mb >= 64 ? await swapDisks(plan.mb).catch((e) => { dim('[no swap disk: ' + (e && e.message || e) + ']'); swapWhy = ''; return null; }) : null;
     if (plan && plan.mb < 64) { swapWhy = 'only ' + plan.mb + ' MB left: ' + plan.why; dim('[no swap disk: ' + swapWhy + '; zram only]'); }
     swapDev = swapSpecs ? swapSpecs[0].size / 512 : 0;
-    const WORKER = SMP || !!swapSpecs;
+    // item DATA-OPFS: /data in OPFS (kwdisk/kwdata-v1) instead of IndexedDB. STAB-BIG [CI-WebKit]: 1 GB written to ~ on the
+    // IndexedDB disk = page 4.1-5.6 GB, 2-3.5 MB/s; in OPFS 0.7-1.1 GB, 18-31 MB/s. WebKit only (Chromium keeps IndexedDB) and
+    // only for a NEW disk: an existing IndexedDB /data stays where it is (no migration yet; Erase in Settings starts an OPFS one).
+    // ?dataopfs=1 forces it, ?dataopfs=0 keeps IndexedDB. The OPFS disk needs the kernel in a Worker.
+    let opfsData = false;
+    if (q.get('data') !== '0' && navigator.storage && navigator.storage.getDirectory) {
+      const dq = q.get('dataopfs');
+      let had = null; try { had = localStorage.getItem('inksoc-data-backend'); } catch (e) {}
+      if (dq === '1' || (had === 'opfs' && dq !== '0')) opfsData = true;
+      else if (dq !== '0' && WEBKIT && !had) {
+        let idb = true; // unknown = an IndexedDB disk may exist: keep it
+        try { if (indexedDB.databases) idb = (await indexedDB.databases()).some((d) => d.name === 'kwdisk:kwdata-v1'); } catch (e) {}
+        if (!idb) try { if (localStorage.getItem('uk-disk-engine')) idb = true; } catch (e) {}
+        opfsData = !idb;
+      }
+    }
+    // item DATA-OPFS: the browser may let this site store less than /data shows free (CI WebKit: ~1-2 GB; past it a write
+    // fails with QuotaExceededError and ext4 remounts /data read-only). The guest gets the room in MB (INKSOC_DATAROOM) and
+    // holds the rest in a reserve file, so a big write ends with "No space left on device" and /data stays writable.
+    dataRoomMB = q.get('data') !== '0' ? await dataRoom(plan, swapSpecs ? plan.mb : 0) : -1;
+    info.dataRoom = dataRoomMB;
+    const WORKER = SMP || !!swapSpecs || opfsData;
     if (cpus > 1) dim('[ .. ] ' + (SMP ? 'Kernel in Web Workers (' + cpus + ' CPUs)' : 'Kernel in the page: 1 CPU (more need an isolated page)'));
     else if (WORKER) dim('[ .. ] Kernel in a Web Worker (swap ' + swapMB + ' MB in this browser\'s storage' + (swapWhy && swapWhy !== 'the setting' ? ', capped: ' + swapWhy : '') + ')');
     dim('[ .. ] Machine: ' + cpus + (cpus > 1 ? ' CPUs, ' : ' CPU, ') + mem + ' MiB of memory');
@@ -634,7 +667,7 @@ export function boot({ emit }) {
       // item DATA-OPFS (STAB-BIG: 1 GB written to ~ on the IndexedDB disk = page 4-5.6 GB and then a read-only remount): /data in
       // OPFS (kwdisk/kwdata-v1, written from the kernel Worker like the swap disk, no page copy of the written blocks). Needs the
       // kernel in a Worker and the persistent lock. Round 1: only with ?dataopfs=1 (a fresh disk; no migration of the old one yet)
-      if (q.get('dataopfs') === '1' && WORKER && lock.mode === 'persistent') { disk.backend = 'opfs'; info.dataOpfs = true; }
+      if (opfsData && lock.mode === 'persistent') { disk.backend = 'opfs'; info.dataOpfs = true; try { localStorage.setItem('inksoc-data-backend', 'opfs'); } catch (e) {} }
       disks.push(disk);
       if (lock.mode !== 'persistent' && !memData) dim('[another tab has the saved disk: this tab\'s /data is a copy in memory]');
     }
