@@ -97,6 +97,15 @@ try {
   for (let i = 0; i < 150 && !got; i++) { const l = await lines(); got = l.includes('aarch64') && l.includes('ok-unkernel'); if (!got) await p.waitForTimeout(200); }
   check(got, 'uname -m = aarch64, echo ok-unkernel', (await text()).slice(-1500));
   check(await p.evaluate(() => !document.getElementById('uk-nosupport')), 'no "browser cannot run" notice');
+  // FILE-PICK: files dropped / picked go to ~/Inbox and their quoted path is typed at the cursor (no Enter)
+  await send('wc -c ');
+  await p.evaluate(() => typeFiles([new File(['hello-pick-123'], "it's a.pdf")]));
+  let typed = '';
+  for (let i = 0; i < 60 && !/Inbox\/it/.test(typed); i++) { await p.waitForTimeout(250); typed = (await text()).slice(-400); }
+  await send('; [ "$(stat -c %u ~/Inbox)" = "$(stat -c %u ~)" ] && echo inbox-owner-ok; echo pick-done\r');
+  let pk = '';
+  for (let i = 0; i < 60 && !/pick-done\s*$/m.test(pk.replace(/echo pick-done/g, '')); i++) { await p.waitForTimeout(250); pk = (await text()).slice(-600); }
+  check(/14 \/[^\n]*Inbox\/it's a\.pdf/.test(pk) && /^inbox-owner-ok/m.test(pk), "FILE-PICK: a picked file lands in ~/Inbox (owned by the user), its quoted path typed at the prompt", pk);
   // items M5 + UI2: the top bar shows the machine running, with CPU/memory/disk/network monitors
   let ukst = '';
   for (let i = 0; i < 40 && !/Running · up/.test(ukst); i++) { await p.waitForTimeout(1000); ukst = await p.evaluate(() => ($('ukb-st') || {}).textContent || ''); }
