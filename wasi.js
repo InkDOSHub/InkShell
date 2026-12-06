@@ -53,6 +53,9 @@ export function parseInfo(bytes) {
   // a shell that did not read /etc/profile.d (the unkernel login shell, iPhone 6/12: inkmenu "unknown url type: https") still gets it
   const name = String(parts[1] || parts[0] || '').split('/').pop();
   if (/^python3?(\.\d+)?(\.wasm)?$/.test(name) && !envs.some((e) => e.startsWith('PYTHONPATH='))) envs.unshift('PYTHONPATH=/etc/inksoc/python');
+  // FILES-UI: inkmenu saves its results in ~/Output (the folder the "files" key opens), also without /etc/profile.d
+  const home = envs.find((e) => e.startsWith('HOME='));
+  if (/^python3?(\.\d+)?(\.wasm)?$/.test(name) && home && !envs.some((e) => e.startsWith('INK_OUT='))) envs.unshift('INK_OUT=' + home.slice(5).replace(/\/+$/, '') + '/Output');
   return { path: parts[0], args: parts.slice(1, sep), envs };
 }
 

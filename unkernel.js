@@ -15,7 +15,7 @@
    Page parameters: ?mem=MiB (default 384), ?net=0, ?wisp=wss://..., ?data=0 (no persistent disk), ?ukmirror=0 (no
    stubs: apk downloads in the guest, as before). */
 import { createKernel, checkSupport, ConsoleRouter } from './vendor/unkernel/web.mjs?v=2';
-import { serveInkWasi } from './inkwasi.js?v=8';
+import { serveInkWasi } from './inkwasi.js?v=9';
 import { hostMount } from './mnt-fs.js?v=2';
 import { install as gcProbe } from './gcprobe.js?v=10';
 
@@ -41,7 +41,7 @@ const KERNEL = new URL('vendor/unkernel/unkernel.wasm?v=3', location.href);
 // kw.user=, which `kwbox tty login` reads for the console's user. ?user=NAME keeps another one (e.g. ?user=user).
 const BOOT_CMDLINE = 'console=hvc0 rdinit=/init';
 const CONSOLE_USER = (new URLSearchParams(location.search).get('user') || 'root').replace(/[^a-z0-9_-]/g, '') || 'root';
-const OVERLAY = new URL('overlay.tar?v=83', location.href).href;
+const OVERLAY = new URL('overlay.tar?v=84', location.href).href;
 const MIRROR_TXT = new URL('catalog/mirror.txt?v=3', location.href).href;
 
 /* item M11d: catalog/mirror.txt (SHA256 TAB SIZE TAB PATH) -> Map sha256 -> { size, url }; its text goes to the guest */
@@ -434,7 +434,7 @@ export function boot({ emit }) {
       mst.fetched++; mst.bytes += b.length; mst.ms += Math.round(performance.now() - t);
       return b;
     };
-    wasi = serveInkWasi(vm.vsock, { sid, fetchModule, wasiWorkerUrl: new URL('wasi-worker.js?v=101', location.href).href, log: (x) => console.log('[inkwasi] ' + x) });
+    wasi = serveInkWasi(vm.vsock, { sid, fetchModule, wasiWorkerUrl: new URL('wasi-worker.js?v=102', location.href).href, log: (x) => console.log('[inkwasi] ' + x) });
     info.wasi = sw ? 'ready' : 'no service worker';
     info.wasiMs = Math.round(performance.now() - tw);
     info.inkwasi = wasi.stats;
@@ -505,7 +505,11 @@ export function boot({ emit }) {
   /* ☰ Files and the upload button: your files, read and written by small root commands */
   const userPath = (p) => [home, '/root', '/tmp', '/mnt'].some((r) => p.startsWith(r + '/'));
   async function ls(path) {
+    // FILES-UI: "~/Output" (inkmenu results) and "~/Inbox" (picked files) are made on first use
+    const mk = /^~\/(Output|Inbox)$/.test(path || '');
+    if (path && path.startsWith('~/')) path = home + path.slice(1);
     path = (path || home).replace(/\/+$/, '') || '/';
+    if (mk) await root('mkdir -p -- "$0" && chown "$(stat -c %u:%g -- "$1")" -- "$0"', [path, home]).catch(() => {});
     let items = [];
     try {
       // stat's separator "/" cannot be in a name
