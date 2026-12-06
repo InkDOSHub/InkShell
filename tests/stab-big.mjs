@@ -30,7 +30,8 @@ function web() { // the biggest web content process: total PSS (MB)
       if ((WK ? /WebProcess/ : /--type=renderer/).test(m[3]) && +m[2] > best) { best = +m[2]; pid = +m[1]; }
     }
     if (!pid) return null;
-    let pss = 0; for (const ln of fs.readFileSync('/proc/' + pid + '/smaps_rollup', 'utf8').split('\n')) { const p = /^Pss:\s+(\d+)/.exec(ln); if (p) pss += +p[1]; }
+    let pss = 0, anon = 0; for (const ln of fs.readFileSync('/proc/' + pid + '/smaps_rollup', 'utf8').split('\n')) { const p = /^Pss:\s+(\d+)/.exec(ln); if (p) pss += +p[1]; const q = /^Pss_Anon:\s+(\d+)/.exec(ln); if (q) anon += +q[1]; }
+    globalThis.ANON = Math.round(anon / 1024);
     return Math.round(pss / 1024);
   } catch (e) { return null; }
 }
@@ -117,7 +118,17 @@ try {
     const pg = await p.evaluate(() => JSON.stringify({ page: [...mounted.keys()], worker: !!w, uk: (window.__uk && window.__uk.mounts) || null })).catch((e) => 'eval error ' + e.message); note('B page mounts: ' + pg);
     const pm = await step('B proc', "echo PM=$(grep -c ' /mnt' /proc/mounts) PL=$(grep ' /mnt' /proc/mounts | cut -d' ' -f2,3 | tr ' \\n' '_;' | head -c 200)", 30000); note(`B /proc/mounts: ${pm.v('PM')} ${pm.v('PL') || ''}`); }
   check(r.done && +r.v('BS') === B_MB * MB, `B folder at ${bf} with the ${B_MB} MB file (size ${r.v('BS')})`);
-  if (bf) {
+  if (bf && process.env.MNT_MEM) { // item MNT-MEM: does the page grow per MB read from /mnt, or only up to a bound?
+    const ms = () => p.evaluate(async () => { const m = await import('./mnt-fs.js?v=2'); const s = m.stats; return `slices ${s.slices}, sliced ${Math.round(s.sliced / 1048576)} MB, peak cache ${Math.round(s.peakCache / 1048576)} MB, hits ${s.hits}`; }).catch((e) => 'stats error ' + e.message);
+    const ram = await step('MEM ram', "echo MT=$(awk '/^MemTotal/ {print int($2/1024)}' /proc/meminfo)", 30000);
+    note(`MNT-MEM: guest RAM ${ram.v('MT')} MB; before reads page PSS ${web()} MB, anon ${globalThis.ANON} MB`);
+    for (const [name, n] of [['256 MB', 256], ['1 GB', 1024], ['2 GB', 2048], ['2 GB again', 2048]]) {
+      const m = await step('MEM ' + name, `dd if=${bf} of=/dev/null bs=1M count=${n} 2>/dev/null; echo CA=$(awk '/^Cached/ {print int($2/1024)}' /proc/meminfo)`, 600000);
+      check(m.done, `MNT-MEM read ${name}: ${m.s.toFixed(1)} s (${(n / m.s).toFixed(1)} MB/s), page PSS peak ${m.pss} MB, now ${web()} MB, anon ${globalThis.ANON} MB, guest Cached ${m.v('CA')} MB; ${await ms()}`);
+    }
+    await step('MEM drop', 'sync; echo 3 > /proc/sys/vm/drop_caches; echo DR=1', 60000);
+    await p.waitForTimeout(30000); note(`MNT-MEM 30 s after drop_caches: page PSS ${web()} MB, anon ${globalThis.ANON} MB`);
+  } else if (bf) {
     r = await step('B sha', `echo BH=$(sha256sum ${bf} | cut -c1-64)`, 900000);
     check(r.done && r.v('BH') === B_SHA, `B sha256sum ${B_MB} MB from /mnt: ${r.s.toFixed(0)} s (${(B_MB / r.s).toFixed(1)} MB/s), ${r.v('BH') === B_SHA ? 'matches native' : 'DIFFERS from native'}, page peak ${r.pss} MB`);
     r = await step('B dd', `echo BM=$(dd if=${bf} bs=1M skip=${Math.floor(B_MB / 2)} count=256 2>/dev/null | sha256sum | cut -c1-64)`, 300000);

@@ -1,6 +1,6 @@
 name: MNT-CI folder input at /mnt
 # Item MNT-CI: why /mnt (folder input) mounted nothing in STAB-BIG. Runs only part B of tests/stab-big.mjs
-# (A_SKIP=1) with a 2 GB file (round 1: 256 MB passed on both), on WebKit and Chromium, with page/worker/proc mount diagnostics.
+# (A_SKIP=1) with a 2 GB file. MNT-MEM (MNT_MEM=1): reads 256 MB, 1 GB, 2 GB, 2 GB again with page PSS/anon, guest Cached and mnt-fs stats; WebKit only.
 on:
   pull_request:
     paths: ['.github/workflows/mnt-ci.yml']
@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        browser: [webkit, chromium]
+        browser: [webkit]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -30,6 +30,7 @@ jobs:
           BROWSER: ${{ matrix.browser }}
           A_SKIP: '1'
           B_MB: '2048'
+          MNT_MEM: '1'
         run: set -o pipefail; timeout 800 node tests/stab-big.mjs 2>&1 | tee mnt.log
       - name: Summary
         if: always()
