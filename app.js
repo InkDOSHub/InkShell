@@ -494,7 +494,6 @@ let impDir = null; // destination folder of Import (null = home folder)
 let pickType = false, typeWait = null;
 async function typeFiles(fs) {
   fs = [...fs].filter((f) => f instanceof File); if (!fs.length) return;
-  if (!UK) { for (const f of fs) await upFile(f, null); return; }
   if (!w) $('start').click();
   typeWait = { left: fs.length, paths: [], bad: [] };
   term.write('\x1b[2m[' + (fs.length === 1 ? fs[0].name : fs.length + ' files') + ' → ~/Inbox…]\x1b[0m');
