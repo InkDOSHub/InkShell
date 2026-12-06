@@ -30,6 +30,8 @@ On first start you create a user and password (`sudo` works). Type `help` for th
 
 ## Limits
 
+What fits, what is slow and what does not fit, with measured numbers: [docs/LIMITS.md](docs/LIMITS.md).
+
 - No incoming connections from outside: servers you start (a web server, `sshd`) are reachable only from inside the terminal (`127.0.0.1`).
 - It is a terminal: no desktop or 3D graphics.
 - Timer signals (`alarm`, `setitimer`) arrive at the program's next system call.
