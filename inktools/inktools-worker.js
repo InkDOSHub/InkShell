@@ -6,7 +6,7 @@
    holds a Web Lock "inktools-<page>" while it lives; a run deletes the folders of pages that hold none any more.
    Without OPFS (e.g. a private window) or FileReaderSync, everything stays in memory as before. MIT, part of InkShell. */
 'use strict';
-importScripts('inktools-core.js?v=3');
+importScripts('inktools-core.js?v=4');
 
 async function clean(top, page) { // folders of closed pages (their Blobs are gone with them)
   let held = null;
@@ -36,7 +36,7 @@ self.onmessage = async (e) => {
   if (!rs) for (const k of Object.keys(files)) if (files[k] instanceof Blob) files[k] = new Uint8Array(await files[k].arrayBuffer());
   let r;
   try {
-    r = self.InkWasi.run(module, { args, files, stdin, env, store: h,
+    r = self.InkWasi.run(module, { args, files, stdin, env, store: h, onRead: (d, t, o) => self.postMessage({ progress: [d, t, o] }),
       readBlob: rs && ((b, s, t) => new Uint8Array(rs.readAsArrayBuffer(b.slice(s, t)))) });
   } catch (err) { r = { code: 1, stdout: new Uint8Array(0), stderr: new TextEncoder().encode('[InkTools: ' + (err && err.message || err) + ']\n'), files: {} }; }
   let disk = null, used = false;

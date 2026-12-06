@@ -76,7 +76,10 @@ try {
   const big = new Uint8Array(6 << 20); for (let o = 0; o < big.length; o += 65536) crypto.getRandomValues(big.subarray(o, o + 65536));
   const blobs = new Map(); const bb = new Blob([big]); blobs.set(bb, big); let reads = 0;
   const readBlob = (b, st, en) => { reads++; return blobs.get(b).slice(st, en); };
-  r = globalThis.InkWasi.run(z, { args: ['7zz', 'a', '-tzip', '-mx0', 'b.zip', 'big.bin'], files: { 'big.bin': bb }, readBlob, store });
+  const prog = [];
+  r = globalThis.InkWasi.run(z, { args: ['7zz', 'a', '-tzip', '-mx0', 'b.zip', 'big.bin'], files: { 'big.bin': bb }, readBlob, store, onRead: (d, t) => prog.push([d, t]) });
+  const pl = prog[prog.length - 1] || [0, 1];
+  check(prog.length >= 1 && pl[0] === pl[1] && pl[1] === big.length && prog.every((x, i) => !i || x[0] >= prog[i - 1][0]), 'node core: onRead progress rises to the input size (INKTOOLS-PROGRESS)', JSON.stringify(prog.slice(-4)));
   const bz = r.files['b.zip'];
   const blocksOk = bz && bz.blocks && bz.size > big.length;
   const zb = blocksOk ? new Uint8Array(bz.size) : new Uint8Array(0);
