@@ -29,7 +29,7 @@ const srv = http.createServer((req, res) => {
 }).listen(PORT);
 
 let ctx = null, ok = true;
-const row = (name, guestS, pageS) => { const good = guestS != null && pageS > 0 && Math.abs(guestS - pageS) <= Math.max(0.2 * pageS, 1.01); if (!good) ok = false; out.push(`${good ? 'OK  ' : 'FAIL'} ${name}: guest ${guestS ?? '?'} s vs page ${pageS.toFixed(1)} s`); };
+const row = (name, guestS, pageS) => { const good = guestS != null && pageS > 0 && Math.abs(guestS - pageS) <= Math.max(0.2 * pageS, 1.01); if (!good) ok = false; out.push(`${good ? 'OK  ' : 'FAIL'} ${name}: guest ${guestS ?? '?'} s vs page ${pageS == null ? "?" : pageS.toFixed(1)} s`); };
 try {
   ctx = await (WK ? webkit : chromium).launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 'sc-')), { viewport: { width: 1200, height: 800 } });
   const p = ctx.pages()[0] || await ctx.newPage();
@@ -65,11 +65,25 @@ try {
   await p.waitForTimeout(10000);
   r = await run(`echo IB=$(date +%s) IV=${UP}`); const pg = (Date.now() - t4) / 1000;
   row('4 idle at the prompt, date', r.v('IB') ? +r.v('IB') - ia : null, pg); row('4 idle at the prompt, /proc/uptime', r.v('IV') ? +(+r.v('IV') - iu).toFixed(2) : null, pg);
-  // 5 busybox time
-  r = await run('time sh -c \'i=0; while [ $i -lt 40000 ]; do i=$((i+1)); done\' 2>&1 | tail -n 3 | tr "\\n" " " | sed "s/^/TM=/;s/ /_/g"');
-  const tm = /real[_\s]*(?:(\d+)m)?\s*_*([\d.]+)s?/.exec(r.v('TM') || ''); const ts = tm ? (+(tm[1] || 0)) * 60 + +tm[2] : null;
-  row('5 busybox time of the busy loop (real)', ts, r.s);
-  out.push(`     5 time printed: ${(r.v('TM') || '?').replace(/_/g, ' ').slice(0, 80)}`);
+  // 6 STAB-CLOCK-FIX proof: a busy loop in the background, the clock read from the foreground every ~4 s; page time is
+  // taken when each reading appears, so the output delay cancels in the differences (guest delta / page delta per pair)
+  await p.evaluate((t) => send(t), "(i=0; while [ $i -lt 400000 ]; do i=$((i+1)); done) & echo BG-STARTED\r");
+  await at(/BG-STARTED/, 30000);
+  const smp = [];
+  for (let j = 0; j < 6; j++) {
+    const id = 'u' + j;
+    await p.evaluate((t) => send(t), `echo ${id}=$(cut -d' ' -f1 /proc/uptime)_$(date +%s)\r`);
+    const [tA, sc] = await at(new RegExp(id + '=([\\d.]+)_(\\d+)'), 60000);
+    const m = new RegExp(id + '=([\\d.]+)_(\\d+)').exec(sc || '');
+    if (m) smp.push({ page: tA / 1000, up: +m[1], date: +m[2] });
+    await p.waitForTimeout(4000);
+  }
+  if (smp.length >= 2) {
+    const a = smp[0], b = smp[smp.length - 1], dp = b.page - a.page, du = b.up - a.up, dd = b.date - a.date;
+    out.push(`     6 background busy loop, foreground reads: page ${dp.toFixed(1)} s, /proc/uptime ${du.toFixed(2)} s (${(100 * du / dp).toFixed(0)}%), date ${dd} s; samples ${smp.map((x) => (x.up - a.up).toFixed(1) + '/' + (x.page - a.page).toFixed(1)).join(' ')}`);
+    if (du / dp < 0.9) ok = false;
+  } else { ok = false; out.push('FAIL 6 fewer than 2 readings'); }
+  await p.evaluate((t) => send(t), 'kill %1 2>/dev/null; echo BG-DONE\r');
 } catch (e) { ok = false; out.push('FAIL ' + (e && e.message || e)); }
 if (ctx) await ctx.close().catch(() => {});
 srv.close();
