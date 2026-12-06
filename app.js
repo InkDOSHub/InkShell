@@ -408,7 +408,7 @@ function ukEngine() {
     terminate() { dead = true; if (eng) eng.stop(); },
   };
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
-  import('./unkernel.js?v=83').then((mod) => {
+  import('./unkernel.js?v=86').then((mod) => {
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);
     if (dead) eng.stop();
@@ -450,7 +450,14 @@ function start() {
     }
     else if (m.type === 'file') dlGot(m);
     else if (m.type === 'ls') { if (nudgeProbe && m.items && $('dl').hidden) nudgeProbed(m); else dlShow(m); }
-    else if (m.type === 'put-done') { term.write('\r\n\x1b[2m[' + m.name + (m.ok ? ' saved as ' + m.path : ': could not be saved in Linux') + ']\x1b[0m\r\n'); window.__putDone = (window.__putDone || 0) + 1; }
+    else if (m.type === 'put-done') {
+      if (!typeWait) term.write('\r\n\x1b[2m[' + m.name + (m.ok ? ' saved as ' + m.path : ': could not be saved in Linux') + ']\x1b[0m\r\n');
+      window.__putDone = (window.__putDone || 0) + 1;
+      if (typeWait) { // FILE-PICK: all files in, then their paths typed at the cursor (no Enter): a prompt asking for a path gets it
+        if (m.ok) typeWait.paths.push("'" + m.path.replace(/'/g, "'\\''") + "'"); else typeWait.bad.push(m.name);
+        if (--typeWait.left <= 0) { const t = typeWait; typeWait = null; if (t.bad.length) term.write('\x1b[33m[could not be saved in Linux: ' + t.bad.join(', ') + ']\x1b[0m'); if (t.paths.length) send(t.paths.join(' ')); }
+      }
+    }
     else if (m.type === 'store') stShow(m);
     else if (m.type === 'dbg') window.__dbg = m.d;
     else if (m.type === 'mfetch') mountFetch(m.paths);
@@ -515,6 +522,7 @@ $('keys').addEventListener('click', (ev) => {
   const b = ev.target.closest('button');
   if (!b) return;
   const k = b.dataset.k;
+  if (k === 'file') { pickType = true; impDir = null; $('file').click(); return; } // FILE-PICK: the tap opens the picker (Safari needs a tap)
   if (k === 'paste') { // iPhone: a long press does not offer Paste in the terminal; Safari shows its own Paste bubble here
     if (navigator.clipboard && navigator.clipboard.readText) navigator.clipboard.readText().then((t) => { if (t) send(t.replace(/\r?\n/g, '\r')); }, () => {});
     term.focus(); return;
@@ -546,12 +554,30 @@ async function upFile(f, dir) {
   term.write('\r\n\x1b[2m[' + f.name + ' → your home folder]\x1b[0m\r\n');
 }
 let impDir = null; // destination folder of Import (null = home folder)
+/* item FILE-PICK (owner iPad 6/12: inkmenu asks to "drag the folder here", no way to reach a PDF of the iPad): the "file" key
+   (a picker of this device: Files app, iCloud, photos) and a drop of files on the terminal (dragged from the Files app) copy
+   them to ~/Inbox and type their paths at the cursor, quoted, without Enter. inkmenu takes a file path as its folder. */
+let pickType = false, typeWait = null;
+async function typeFiles(fs) {
+  fs = [...fs].filter((f) => f instanceof File); if (!fs.length) return;
+  if (!UK) { for (const f of fs) await upFile(f, null); return; }
+  if (!w) $('start').click();
+  typeWait = { left: fs.length, paths: [], bad: [] };
+  term.write('\x1b[2m[' + (fs.length === 1 ? fs[0].name : fs.length + ' files') + ' → ~/Inbox…]\x1b[0m');
+  for (const f of fs) w.postMessage({ type: 'put', name: 'Inbox/' + f.name.replace(/[\/\x00]/g, '_'), file: f });
+}
 $('file').onchange = async () => {
-  const dir = impDir; impDir = null;
-  for (const f of [...$('file').files]) await upFile(f, dir);
-  $('file').value = '';
+  const dir = impDir, typing = pickType; impDir = null; pickType = false;
+  const fs = [...$('file').files]; $('file').value = '';
+  if (typing) { await typeFiles(fs); term.focus(); return; }
+  for (const f of fs) await upFile(f, dir);
   send('');
 };
+{
+  const box = $('term');
+  box.addEventListener('dragover', (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } });
+  box.addEventListener('drop', (e) => { if (!e.dataTransfer || !e.dataTransfer.files.length) return; e.preventDefault(); typeFiles(e.dataTransfer.files); term.focus(); });
+}
 
 /* ---- Files: a page like Settings that lists your Linux files ----
    No prompt() (apps like XeOS may not show it) and no click from a script after the file

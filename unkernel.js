@@ -545,7 +545,7 @@ export function boot({ emit }) {
       if (m.file) {
         let ok = false;
         try {
-          const pr = await vm.spawn('sh', ['-c', PATH + 'mkdir -p -- "$(dirname -- "$0")" && cat > "$0" && chown "$(stat -c %u:%g -- "$1")" -- "$0"', p, home], { user: 'root', pty: false });
+          const pr = await vm.spawn('sh', ['-c', PATH + 'd=$(dirname -- "$0"); n=; [ -d "$d" ] || n=1; mkdir -p -- "$d" && cat > "$0" && chown "$(stat -c %u:%g -- "$1")" -- "$0" && { [ -z "$n" ] || case $d in "$1"/*) chown "$(stat -c %u:%g -- "$1")" -- "$d" ;; esac; }', p, home], { user: 'root', pty: false });
           pr.stdout.pipeTo(new WritableStream()).catch(() => {}); pr.stderr.pipeTo(new WritableStream()).catch(() => {});
           const w = pr.stdin.getWriter();
           for (let off = 0; off < m.file.size; off += 1 << 20) await w.write(new Uint8Array(await m.file.slice(off, off + (1 << 20)).arrayBuffer()));
