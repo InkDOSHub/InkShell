@@ -81,12 +81,21 @@ async function untilAll(re, ms) { // re matched after the last marker typed
 }
 try {
   const t0 = Date.now();
+  // item BOOT-LOAD: the first import of unkernel.js fails (as in WebKit right after an update): the page must reload once by itself
+  let ukLoads = 0, navs = 0;
+  const onNav = (f) => { if (f === p.mainFrame()) navs++; };
+  p.on('framenavigated', onNav);
+  await p.route(/\/unkernel\.js\?v=/, (r) => (ukLoads++ === 0 ? r.abort() : r.continue()));
   await p.goto('http://localhost:8124/index.html?mem=384');
-  await p.evaluate(() => { if (!w) $('start').click(); });
+  for (let i = 0; i < 120 && navs < 2; i++) await p.waitForTimeout(250); // the reload (a service worker may fetch the module itself)
+  p.off('framenavigated', onNav); await p.unroute(/\/unkernel\.js\?v=/);
+  await p.waitForLoadState('load').catch(() => {});
+  await p.evaluate(() => { if (!w) $('start').click(); }).catch(() => {});
   // the prompt (the console is a shell, no login): Alpine on unkernel prints "~ ⇒ "; also accept $ and #
   const ok = await until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 180000); // a line ending in the prompt (a notice may follow it)
   promptMs = Date.now() - t0;
   check(ok, 'default page (no ?engine) boots Alpine on unkernel to a shell prompt');
+  check(ukLoads >= 1 && navs === 2 && !/did not load/.test(await text()), `BOOT-LOAD: a failed module import reloads the page once, then boots (aborted ${ukLoads}, page loads ${navs})`);
   check(await p.evaluate(() => !!window.__uk), 'the engine is unkernel');
   { const bt = await text(); check(!/base shell|SAFE MODE|cannot boot/.test(bt), 'BOOT-SAFE: the first boot (fresh profile) reaches Alpine, not the base shell', bt.slice(-800)); }
   const ra = await p.evaluate(() => ({ d: DEV_MEM, a: AUTO_MEM, eff: memEff() }));
@@ -108,7 +117,7 @@ try {
   for (let i = 0; i < 60 && !/pick-done\s*$/m.test(pk.replace(/echo pick-done/g, '')); i++) { await p.waitForTimeout(250); pk = (await text()).slice(-600); }
   check(/14 \/[^\n]*Inbox\/it's a\.pdf/.test(pk) && /^inbox-owner-ok/m.test(pk), "FILE-PICK: a picked file lands in ~/Inbox (owned by the user), its quoted path typed at the prompt", pk);
   // FILES-UI: the "files" key opens the file manager at ~/Output (made on first use), with "Select file"; python gets INK_OUT
-  await p.click('#keys [data-k="file"]');
+  await p.$eval('#keys [data-k="file"]', (b) => b.click()); // a DOM click: Playwright's "stable" wait timed out twice in CI (#384, #385) while the row is fine on the iPhone
   let fp = '';
   for (let i = 0; i < 60 && !/Output/.test(fp); i++) { await p.waitForTimeout(250); fp = await p.evaluate(() => (document.getElementById('dl').hidden ? 'hidden ' : '') + document.getElementById('dl-path').textContent); }
   const pickBtn = await p.evaluate(() => !!document.getElementById('dl-pick') && !document.getElementById('dl-pick').hidden);

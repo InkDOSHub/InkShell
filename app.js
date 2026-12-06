@@ -346,11 +346,27 @@ function ukEngine() {
     terminate() { dead = true; if (eng) eng.stop(); },
   };
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
+  const ss = (f) => { try { return f(sessionStorage); } catch (e) { return null; } };
+  let leaving = false; addEventListener('pagehide', () => { leaving = true; }, { once: true });
   import('./unkernel.js?v=94').then((mod) => {
+    ss((s) => s.removeItem('uk-import-retry'));
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);
     if (dead) eng.stop();
-  }, (e) => emit({ type: 'done', boot: true, error: 'unkernel did not load: ' + e.message }));
+  }, (e) => {
+    // item BOOT-LOAD: right after an update the new service worker takes over while the page is still importing its
+    // modules; WebKit then fails the import ("Importing a module script failed") and keeps that failure for the life of
+    // the page (iPhone 6/12). A reload loads them fine: do it once, show the error only if it fails again.
+    setTimeout(() => { // a moment later: an import cut because the page is being left (a navigation) is no reason to reload
+      if (leaving) return;
+      if (ss((s) => s.getItem('uk-import-retry')) === null && ss((s) => (s.setItem('uk-import-retry', '1'), true))) {
+        bootMark(false); // the kernel never started: not a failed boot (that would drop to the safe 384 MB, 1 core)
+        term.write('\x1b[2m[loading the terminal again after an update]\x1b[0m\r\n'); location.reload(); return;
+      }
+      ss((s) => s.removeItem('uk-import-retry'));
+      emit({ type: 'done', boot: true, error: 'unkernel did not load: ' + e.message });
+    }, 500);
+  });
   return fake;
 }
 // item RESTART-RELOAD: in WebKit a second unkernel in the same tab often fails ("kernel worker failed to start": the memory
