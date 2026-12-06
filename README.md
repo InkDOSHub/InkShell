@@ -40,7 +40,7 @@ What fits, what is slow and what does not fit, with measured numbers: [docs/LIMI
 ## How it works (technical)
 
 - **Engine: unkernel.** A real Linux kernel compiled to WebAssembly ([pithings/unkernel](https://github.com/pithings/unkernel), 0.3.0) runs Alpine Linux for aarch64 in the page; `apk add` installs native Alpine packages. It needs WebAssembly JSPI and memory64 (Chrome/Edge 137+, Safari and iPadOS 27). Cores in Settings: 1 = kernel in the page, 2 or more = kernel in Web Workers.
-- **Old engine: InkSoC (retired).** Our own x86-64 engine ([InkDOSHub/InkSoC](https://github.com/InkDOSHub/InkSoC)) left the page in item X86-OUT (6/12); the page runs only the unkernel and the WASM programs.
+- **Old engine: InkSoC (retired).** Our own x86-64 engine ([InkDOSHub/InkSoC](https://github.com/InkDOSHub/InkSoC)) left InkShell in item X86-OUT (6/12); its Linux test now lives in InkSoC (`linux/`). The page runs only the unkernel and the WASM programs.
 - **WASM programs:** python3, git, vim, clang, ffmpeg, coreutils, sqlite, jq and more run beside the kernel through InkShell's own bridge, as separate `.wasm` files fetched on demand.
 - **Files:** `/data` lives in the browser (OPFS, the private file system, in Safari; IndexedDB elsewhere; an older IndexedDB disk is moved to OPFS at the first start). The guest sees only the room the browser allows, so a full disk ends with `No space left on device`; `/mnt` reads device files in pieces through `File.slice`, never the whole file in RAM.
 - **Network:** Wisp relay, tried in order: our own Cloudflare Worker relay (`relay/`), then `wss://anura.pro/`, then `wss://wisp.mercurywork.shop/v86/`; or none (`?net=0`); `?wisp=` accepts only `wss://` URLs.
@@ -74,11 +74,10 @@ GPL programs of the catalog never enter the engine or the page: they are separat
 
 | Path | What |
 |---|---|
-| `index.html`, `app.js`, `worker.js`, `sw.js` | page, engine worker, service worker |
+| `index.html`, `app.js`, `probe-worker.js`, `sw.js` | page, storage room probe, service worker |
 | `unkernel.js`, `inkwasi*.js`, `mnt-fs.js`, `monitor.js` | unkernel engine: page, WASI bridge, `/mnt`, monitor |
 | `wasi.js`, `wasi-worker.js`, `inkvideo.js`, `dl.js` | WASM catalog programs, inkvideo (WebCodecs) and `dl URL` (download through the browser: npm/PyPI hosts, streamed into the guest) |
-| `engine.wasm`, `engine-src/`, `linux.patch`, `engine-base.txt` | InkSoC engine and its Linux changes ([ENGINE.md](ENGINE.md)) |
-| `alpine-rootfs.tar.gz`, `busybox`, `overlay/` | Alpine root file system and what InkShell adds on top (`overlay/build.sh` packs `overlay.tar`) |
+| `overlay/` | what InkShell adds on top of Alpine (`overlay/build.sh` packs `overlay.tar`) |
 | `vendor/` | xterm.js and unkernel |
 | `tools/` | engine sync, catalog build (`tools/wasm-tools/`), code graph |
 | `tests/` | tests and benchmarks (run on GitHub Actions) |

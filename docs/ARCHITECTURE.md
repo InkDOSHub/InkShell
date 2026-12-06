@@ -123,7 +123,7 @@ Alpine 3.24 aarch64 (`apk`, busybox 1.37), a root file system from an EROFS imag
 
 ### 2.8 Old engine (retired)
 
-InkSoC (own x86-64 emulator in Rust, `engine-src/`, `engine.wasm`, Alpine 3.21 x86-64) was the reserve engine until item X86-OUT (6/12). The owner retired it: the page has no `?engine=x86`, no Settings button and no automatic fallback; when JSPI or memory64 is missing or boot takes too long, the page says so and opens Settings. Its numbers in sections 3.3 and 4 stay as history.
+InkSoC (own x86-64 emulator in Rust, `engine-src/`, `engine.wasm`, Alpine 3.21 x86-64) was the reserve engine until item X86-OUT (6/12). The owner retired it; its source and Linux test now live only in InkDOSHub/InkSoC (`linux/`, `linux-x86.yml`): the page has no `?engine=x86`, no Settings button and no automatic fallback; when JSPI or memory64 is missing or boot takes too long, the page says so and opens Settings. Its numbers in sections 3.3 and 4 stay as history.
 
 ---
 
