@@ -36,7 +36,7 @@ const TOKEN_WAIT_MS = 12000;
 const DISTRO = new URL('vendor/unkernel/alpine.erofs?v=1', location.href).href; // ?v=: kept by sw.js (OFFLINE1); bump when the image changes
 // item S2: the npm bundle with its kernel rebuilt with CONFIG_SWAP=y (vendor/unkernel/KERNEL); ?v= so browsers drop the old one
 const KERNEL = new URL('vendor/unkernel/unkernel.wasm?v=3', location.href);
-const OVERLAY = new URL('overlay.tar?v=80', location.href).href;
+const OVERLAY = new URL('overlay.tar?v=81', location.href).href;
 const MIRROR_TXT = new URL('catalog/mirror.txt?v=3', location.href).href;
 
 /* item M11d: catalog/mirror.txt (SHA256 TAB SIZE TAB PATH) -> Map sha256 -> { size, url }; its text goes to the guest */
