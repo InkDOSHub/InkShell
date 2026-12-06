@@ -9,7 +9,7 @@
 //      at most 1228 MB: the proof (rc 0, peak PSS < 1500 MB (CAP1500; was 1000), all browser processes, 2 s samples);
 //   M. `memtest 512M` (the overlay command for the iPad proof) must end with "memtest OK".
 // Reported: idle base PSS, peak PSS, time, MB/s swapped (out + in), zram mm_stat, PSS growth per GB swapped out, the
-// slowdown of Z and D vs R (MB touched per second). Exit 1 when D does not finish with rc 0. Based on tests/t1-swap.mjs.
+// slowdown of Z and D vs R (MB touched per second). Exit 1 when D does not finish with rc 0. Started from the T1 swap test (since removed).
 import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';

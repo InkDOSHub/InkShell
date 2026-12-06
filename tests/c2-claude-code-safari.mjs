@@ -1,7 +1,7 @@
 // Item C2 (measurement): Claude Code from install to first screen, typed in the InkShell page terminal, in REAL Safari (macOS,
 // safaridriver). Page from the checkout, swap 4096 MB (S3), guest RAM 384 MB, internet through the page's Wisp relay.
 // NO API key anywhere. Writes c2-summary.txt after every step (partial results survive a timeout). Exit 0 unless the harness breaks.
-// Based on tests/t4-bigswap.mjs (T4).
+// Started from the T4 big-swap test (since removed).
 import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';

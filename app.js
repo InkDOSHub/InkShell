@@ -462,12 +462,6 @@ function start() {
       w = null; window.__ukFallback = m.error || 'boot';
       setTimeout(() => { if (!w) { openSettings(); $('inksoc-go').scrollIntoView({ block: 'center' }); } }, 1500);
     }
-    else if (false) { // unkernel could not boot here: InkSoC instead
-      term.write('\r\n\x1b[33m[unkernel did not start (' + (m.error || '?') + '): opening the x86 engine, InkSoC]\x1b[0m\r\n');
-      if (w) w.terminate();
-      w = null; UK = false; window.__ukFallback = m.error || 'boot';
-      start();
-    }
     else if (m.type === 'done') {
       term.write('\r\n\x1b[2m[' + (m.error ? 'stopped: ' + m.error : 'Linux ended') + ']\x1b[0m\r\n');
       if (w) w.terminate();
