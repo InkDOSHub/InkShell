@@ -9,5 +9,6 @@ ok(parseInfo(info('/usr/bin/python3', ['python3'], ['PYTHONPATH=/x'])).envs.filt
 ok(!parseInfo(info('/usr/bin/git', ['git', 'status'], ['HOME=/root'])).envs.some((e) => e.startsWith('PYTHONPATH=')), 'other programs are untouched');
 ok(parseInfo(info('/usr/bin/python3', ['python3'], ['HOME=/root/'])).envs.includes('INK_OUT=/root/Output'), 'FILES-UI: python3 without INK_OUT gets ~/Output (inkmenu results)');
 ok(parseInfo(info('/usr/bin/python3', ['python3'], ['HOME=/root', 'INK_OUT=/x'])).envs.filter((e) => e.startsWith('INK_OUT=')).join() === 'INK_OUT=/x', 'FILES-UI: an INK_OUT the user set is kept');
+ok(parseInfo(info('/usr/bin/python3', ['python3', '-m', 'pip'], ['HOME=/root'])).envs.includes('PIP_ROOT_USER_ACTION=ignore'), 'BOOT-SAFE: python3 (pip) gets PIP_ROOT_USER_ACTION=ignore (root console)');
 console.log('=== SUMMARY ===\nwasi-env: ' + (bad ? bad + ' FAIL' : 'OK'));
 process.exit(bad ? 1 : 0);
