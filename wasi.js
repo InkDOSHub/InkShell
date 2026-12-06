@@ -56,6 +56,7 @@ export function parseInfo(bytes) {
   // FILES-UI: inkmenu saves its results in ~/Output (the folder the "files" key opens), also without /etc/profile.d
   const home = envs.find((e) => e.startsWith('HOME='));
   if (/^python3?(\.\d+)?(\.wasm)?$/.test(name) && home && !envs.some((e) => e.startsWith('INK_OUT='))) envs.unshift('INK_OUT=' + home.slice(5).replace(/\/+$/, '') + '/Output');
+  if (/^python3?(\.\d+)?(\.wasm)?$/.test(name) && !envs.some((e) => e.startsWith('PIP_ROOT_USER_ACTION='))) envs.unshift('PIP_ROOT_USER_ACTION=ignore'); // root console: no pip warning (BOOT-SAFE)
   return { path: parts[0], args: parts.slice(1, sep), envs };
 }
 

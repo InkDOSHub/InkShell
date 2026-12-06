@@ -15,7 +15,7 @@
    Page parameters: ?mem=MiB (default 384), ?net=0, ?wisp=wss://..., ?data=0 (no persistent disk), ?ukmirror=0 (no
    stubs: apk downloads in the guest, as before). */
 import { createKernel, checkSupport, ConsoleRouter } from './vendor/unkernel/web.mjs?v=2';
-import { serveInkWasi } from './inkwasi.js?v=9';
+import { serveInkWasi } from './inkwasi.js?v=10';
 import { hostMount } from './mnt-fs.js?v=2';
 import { install as gcProbe } from './gcprobe.js?v=10';
 
@@ -33,7 +33,7 @@ const OWN_RELAY_HOST = /(^|\.)feitores-varanda-0a\.workers\.dev$/; // wisp (prod
 const TS_SITEKEY = '0x4AAAAAAGeWfmyO-G3-w2yV'; // public Turnstile sitekey, widget inkshell-wisp (invisible)
 const TS_SCRIPT = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
 const TOKEN_WAIT_MS = 12000;
-const DISTRO = new URL('vendor/unkernel/alpine.erofs?v=1', location.href).href; // ?v=: kept by sw.js (OFFLINE1); bump when the image changes
+const DISTRO = new URL('vendor/unkernel/alpine.erofs.gz?v=2', location.href).href; // plain erofs bytes; the .gz name keeps GitHub Pages from gzipping Range answers (BOOT-SAFE). ?v=: kept by sw.js (OFFLINE1); bump when the image changes
 // item S2: the npm bundle with its kernel rebuilt with CONFIG_SWAP=y (vendor/unkernel/KERNEL); ?v= so browsers drop the old one
 const KERNEL = new URL('vendor/unkernel/unkernel.wasm?v=3', location.href);
 // item ROOT (owner 6/12: "A", the terminal opens as root, no password): the kernel's own command line (custom section
@@ -41,7 +41,7 @@ const KERNEL = new URL('vendor/unkernel/unkernel.wasm?v=3', location.href);
 // kw.user=, which `kwbox tty login` reads for the console's user. ?user=NAME keeps another one (e.g. ?user=user).
 const BOOT_CMDLINE = 'console=hvc0 rdinit=/init';
 const CONSOLE_USER = (new URLSearchParams(location.search).get('user') || 'root').replace(/[^a-z0-9_-]/g, '') || 'root';
-const OVERLAY = new URL('overlay.tar?v=84', location.href).href;
+const OVERLAY = new URL('overlay.tar?v=85', location.href).href;
 const MIRROR_TXT = new URL('catalog/mirror.txt?v=3', location.href).href;
 
 /* item M11d: catalog/mirror.txt (SHA256 TAB SIZE TAB PATH) -> Map sha256 -> { size, url }; its text goes to the guest */
@@ -434,7 +434,7 @@ export function boot({ emit }) {
       mst.fetched++; mst.bytes += b.length; mst.ms += Math.round(performance.now() - t);
       return b;
     };
-    wasi = serveInkWasi(vm.vsock, { sid, fetchModule, wasiWorkerUrl: new URL('wasi-worker.js?v=102', location.href).href, log: (x) => console.log('[inkwasi] ' + x) });
+    wasi = serveInkWasi(vm.vsock, { sid, fetchModule, wasiWorkerUrl: new URL('wasi-worker.js?v=103', location.href).href, log: (x) => console.log('[inkwasi] ' + x) });
     info.wasi = sw ? 'ready' : 'no service worker';
     info.wasiMs = Math.round(performance.now() - tw);
     info.inkwasi = wasi.stats;

@@ -88,14 +88,15 @@ try {
   promptMs = Date.now() - t0;
   check(ok, 'default page (no ?engine) boots Alpine on unkernel to a shell prompt');
   check(await p.evaluate(() => !!window.__uk), 'the engine is unkernel');
+  { const bt = await text(); check(!/base shell|SAFE MODE|cannot boot/.test(bt), 'BOOT-SAFE: the first boot (fresh profile) reaches Alpine, not the base shell', bt.slice(-800)); }
   const ra = await p.evaluate(() => ({ d: DEV_MEM, a: AUTO_MEM, eff: memEff() }));
   check(ra.a === (ra.d >= 8 ? 1024 : ra.d >= 4 ? 512 : 384), `RAM-AUTO: Chromium default guest RAM follows deviceMemory (${ra.d} GB -> ${ra.a} MB) [CI-Chromium]`, JSON.stringify(ra));
   console.log('unkernel stages + user space (ms since boot()):', JSON.stringify(await p.evaluate(() => window.__uk && [window.__uk.stages, window.__uk.userspace])));
-  await send('uname -m; echo ok-unkernel\r');
+  await send('uname -m; echo ok-unkernel pip-$PIP_ROOT_USER_ACTION\r');
   const lines = () => text().then((s) => s.split('\n').map((l) => l.trim()));
   let got = false;
-  for (let i = 0; i < 150 && !got; i++) { const l = await lines(); got = l.includes('aarch64') && l.includes('ok-unkernel'); if (!got) await p.waitForTimeout(200); }
-  check(got, 'uname -m = aarch64, echo ok-unkernel', (await text()).slice(-1500));
+  for (let i = 0; i < 150 && !got; i++) { const l = await lines(); got = l.includes('aarch64') && l.includes('ok-unkernel pip-ignore'); if (!got) await p.waitForTimeout(200); }
+  check(got, 'uname -m = aarch64, echo ok-unkernel; BOOT-SAFE: PIP_ROOT_USER_ACTION=ignore in the login shell', (await text()).slice(-1500));
   check(await p.evaluate(() => !document.getElementById('uk-nosupport')), 'no "browser cannot run" notice');
   // FILE-PICK: files dropped / picked go to ~/Inbox and their quoted path is typed at the cursor (no Enter)
   await send('wc -c ');

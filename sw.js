@@ -105,11 +105,11 @@ async function slice(r, range, href) {
   let b = blobs.get(href);
   if (!b) { b = await r.blob(); blobs.set(href, b); }
   const size = b.size;
-  if (!m || (!m[1] && !m[2])) return new Response(b, { status: 200, headers: r.headers });
+  const h = new Headers(r.headers); h.delete('content-encoding'); // the cached body is already decoded (BOOT-SAFE)
+  if (!m || (!m[1] && !m[2])) { h.set('content-length', String(size)); return new Response(b, { status: 200, headers: h }); }
   const a = m[1] ? +m[1] : Math.max(0, size - +m[2]);
   const z = m[1] && m[2] ? Math.min(+m[2], size - 1) : size - 1;
   if (a >= size || a > z) return new Response(null, { status: 416, headers: { 'content-range': 'bytes */' + size } });
-  const h = new Headers(r.headers);
   h.set('content-range', `bytes ${a}-${z}/${size}`); h.set('content-length', String(z - a + 1)); h.set('accept-ranges', 'bytes');
   return new Response(b.slice(a, z + 1), { status: 206, headers: h });
 }
