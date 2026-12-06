@@ -38,6 +38,10 @@ self.addEventListener('message', (e) => {
   e.waitUntil((async () => {
     const c = await cacheOpen().catch(() => null);
     if (!c) return;
+    if (Array.isArray(e.data.shaKeep)) { // big catalog modules: drop the ones no installed program uses (apk del)
+      const want = new Set(e.data.shaKeep);
+      for (const k of await c.keys()) { const sh = new URL(k.url).searchParams.get('sha'); if (sh && !want.has(sh)) { blobs.delete(k.url); await c.delete(k); } }
+    }
     for (const href of list) {
       let u; try { u = new URL(href, location.href); } catch (x) { continue; }
       if (u.origin !== location.origin || !(u.searchParams.has('v') || u.searchParams.has('sha'))) continue;

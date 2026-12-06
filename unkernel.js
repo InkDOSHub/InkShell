@@ -133,10 +133,10 @@ async function dataToOpfs(dim) { // dim = the engine's dim-line printer
 /* item DATA-OPFS2: remove the moved IndexedDB copy's blocks (gives the browser storage back) after a good boot on OPFS */
 /* item OFFLINE1: after a good start, ask sw.js to keep the big versioned files (on a first visit the page was not
    under the service worker yet when they were fetched); next starts and offline starts read them from this browser */
-function keepFiles() {
+function keepFiles(shaKeep) {
   try {
     const sw = navigator.serviceWorker;
-    if (sw) sw.ready.then((r) => r.active && r.active.postMessage({ keep: [KERNEL.href, DISTRO, OVERLAY, MIRROR_TXT, new URL('inkdos-setup.sh?v=1', location.href).href] })).catch(() => {});
+    if (sw) sw.ready.then((r) => r.active && r.active.postMessage({ keep: [KERNEL.href, DISTRO, OVERLAY, MIRROR_TXT, new URL('inkdos-setup.sh?v=1', location.href).href], ...(shaKeep ? { shaKeep } : {}) })).catch(() => {});
   } catch (e) {}
 }
 
@@ -454,6 +454,15 @@ export function boot({ emit }) {
     }
     return items;
   }
+  // item OFFLINE1: the sha256 (first 16 hex, as in the ?sha= URLs) of every installed catalog program; sw.js drops cached
+  // modules outside this list, so a big program removed with apk del gives its space back at the next start
+  async function keptModules() {
+    const r = await root('cat /etc/inksoc/wasm-catalog.local /etc/inksoc/wasm-catalog 2>/dev/null; echo @@; ls /var/lib/inksoc-wasm 2>/dev/null');
+    const [cat, inst] = r.stdout.split('\n@@\n'), have = new Set((inst || '').split('\n').filter(Boolean)), keep = [];
+    if (inst === undefined) throw new Error('no list');
+    for (const ln of (cat || '').split('\n')) { const c = ln.split('\t'); if (have.has(c[0]) && /^[0-9a-f]{64}$/.test(c[2] || '')) keep.push(c[2].slice(0, 16)); }
+    return keep;
+  }
   async function storeSend() {
     if (!vm || info.wasi === 'starting') { emit({ type: 'store', items: null }); return; }
     const busy = st.q.map((j) => j.name); if (st.job) busy.unshift(st.job.name);
@@ -769,7 +778,7 @@ export function boot({ emit }) {
     if (dead) { vm.stop(); return; }
     for (const x of later.splice(0)) handle(x);
     const me = vm, myLock = lock;
-    setupWasi().then(() => { if (vm === me) { setupDone = true; if (myLock && myLock.mode === 'persistent') try { localStorage.setItem('uk-disk-engine', UK_VERSION); } catch (e) {} if (info.dataOpfs) clearMovedIdb(); keepFiles(); } if (wasi && vm === me) { dim('WebAssembly catalog: apk add NAME (or the menu, WASM programs); inkvideo uses this browser\'s WebCodecs.'); storePump(); } },
+    setupWasi().then(() => { if (vm === me) { setupDone = true; if (myLock && myLock.mode === 'persistent') try { localStorage.setItem('uk-disk-engine', UK_VERSION); } catch (e) {} if (info.dataOpfs) clearMovedIdb(); keptModules().then(keepFiles, () => keepFiles()); } if (wasi && vm === me) { dim('WebAssembly catalog: apk add NAME (or the menu, WASM programs); inkvideo uses this browser\'s WebCodecs.'); storePump(); } },
       (e) => {
         if (vm !== me) return;
         const why = 'error: ' + (e && e.message || e);
