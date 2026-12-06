@@ -91,7 +91,8 @@ try {
 } catch (e) { err = String(e && e.message || e); say('ERROR ' + (e && e.stack || e)); }
 await ctx.close().catch(() => {});
 const m = R.mb, big = m.afterMemtest != null && m.booted != null ? m.afterMemtest - m.booted : null;
-const shrink = R.f3 && R.f4 && R.f3.mb >= 190 && R.f4.mb < 20;
+// < 40 MB: the rest of OPFS is the data disk, which grew past 20 MB with the default WASM tools (WASM-DEFAULT2); the 200 MB leftover must be gone.
+const shrink = R.f3 && R.f4 && R.f3.mb >= 190 && R.f4.mb < 40 && R.f3.mb - R.f4.mb >= 190;
 const pass = !err && R.memtest.length === 2 && R.memtest.every(Boolean) && big > 100 && R.f1 && R.f1.mb < 20 && /swap on/.test(R.swap_second || '') && shrink;
 const sum = [
   `[${TAG}] ${pass ? 'OK' : 'FAIL'} S4 swap give-back, memtest ${MT} on 384 MB guest RAM (${process.env.S4_EXTRA ? 'data in IndexedDB' : 'data default'})${err ? ': ' + err.slice(0, 120) : ''}`,
