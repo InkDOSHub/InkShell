@@ -27,11 +27,11 @@ Projeto por esporte: nenhum agente/conta é dono do trabalho. Qualquer agente (C
 - Custo: modelo mais barato que der conta (Sonnet/similar); modelo caro só p/ motor/ponte difícil.
 
 ## Pontos
-- Semana = ter 17:00 → ter 17:00 SP (renova o plano). Teto 30 pts/semana (o dono; semana 3 (até ter 1/12) liberada sem teto: "autorizo quebrar a regra 30 pts", 26/11; itens: até 2 em paralelo só p/ programas simples do catálogo, grandes (rede, git, clang) 1 por vez ("autorizo quebrar a regra 1 por vez", 26/11)). Fácil 1, médio 2, difícil 3,5.
+- Semana = ter 17:00 → ter 17:00 SP. **Pontos = só métrica, sem teto (dono, 6/12: "tirar a regra dos pontos, mas manter a ideia deles apenas como métrica")**: o gerente segue desenvolvendo sem parar por pontos e pergunta ao dono se pode continuar quando a semana chegar perto de 30 pts (≈ 27). Histórico: teto antigo 30 pts/semana com as exceções abaixo.
 - Conversão: 15 pts ≈ 20% do crédito semanal (1 pt ≈ 1,3%). O dono informa o % real; se % real > pts × 1,3, valer o % real.
-- Antes de começar: somar pontos da semana em `ROADMAP.md`; se estoura, parar e responder "sem cota".
+- Antes de começar: somar pontos da semana em `ROADMAP.md`; se ≥ ~27, perguntar ao dono se pode continuar (não é "sem cota" automático).
 - Registrar linha no quadro de pontos no mesmo PR.
-- Fase estourou peso → último item da semana vai p/ seguinte.
+- Fase estourou peso → anotar no ROADMAP (sem mover item automaticamente).
 
 ## Chave do gerente
 Antes de CADA item: `git fetch -q && git show origin/main:ROADMAP.md | grep ^CONTROLE:`. `PARAR` = parar já, sem novo commit. `seguir` = ok.
