@@ -174,8 +174,10 @@ if [ "${INKSOC_SWAP:-1}" != 0 ] && /bin/busybox grep -q ' /data ' /proc/mounts 2
     }
     if [ ! -s $f ]; then
       set -- $(/bin/busybox df -m /data | /bin/busybox tail -n 1)
-      mb=$(( ${4:-0} / 4 )); mx=${INKSOC_SWAPMB:-4096}; [ $mb -gt $mx ] && mb=$mx  # S3: the size from Settings caps it
-      [ $mb -ge 256 ] || { echo "no swap: /data has ${4:-0} MB free" > /run/inksoc-swap; exit 0; }
+      mb=$(( ${4:-0} / 4 ))
+      [ $mb -lt 256 ] && { mb=$(( ${4:-0} / 2 )); [ $mb -gt 256 ] && mb=256; }  # DATA-OPFS2: /data shows only the quota room: up to half of it, 256 MB at most
+      mx=${INKSOC_SWAPMB:-4096}; [ $mb -gt $mx ] && mb=$mx  # S3: the size from Settings caps it
+      [ $mb -ge 128 ] || { echo "no swap: /data has ${4:-0} MB free" > /run/inksoc-swap; exit 0; }
       mk $mb || { echo "no swap: could not make $f" > /run/inksoc-swap; exit 0; }
     fi
     if ! swapon $f 2> /run/inksoc-swap.err; then

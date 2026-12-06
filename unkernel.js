@@ -90,6 +90,54 @@ async function swapPlan(wantMB, freed) {
   const mb = Math.max(0, Math.floor(room / 8) * 8);
   return Object.assign(plan, { mb, why: `storage quota ${plan.quotaMB} MB, used ${plan.usageMB} MB, ${plan.reserveMB} MB kept for /data` });
 }
+/* item DATA-OPFS2: true = /data lives in OPFS (kwdisk/kwdata-v1). A saved IndexedDB disk is moved there first with the SDK's
+   migrateDataDisk (needs a dedicated worker: datamove-worker.js): blocks are copied in batches of 4 MiB (no whole-disk copy in
+   memory), the quota is checked first, IndexedDB is marked " moved=opfs" and its blocks are removed after a good boot on OPFS.
+   A failed move (quota, error) keeps IndexedDB (false), with a message; the next boot tries again. Call with the data lock held. */
+async function dataToOpfs(dim) { // dim = the engine's dim-line printer
+  let had = null; try { had = localStorage.getItem('inksoc-data-backend'); } catch (e) {}
+  if (had === 'opfs') return true;
+  let idb = null; // null = unknown
+  try { if (indexedDB.databases) idb = (await indexedDB.databases()).some((d) => d.name === 'kwdisk:kwdata-v1'); } catch (e) {}
+  if (idb === false) { try { localStorage.setItem('inksoc-data-backend', 'opfs'); } catch (e) {} return true; } // a new disk
+  const r = await new Promise((res) => {
+    let w; try { w = new Worker('datamove-worker.js?v=2', { type: 'module' }); } catch (e) { res({ err: { name: 'Error', message: String(e && e.message || e) } }); return; }
+    let last = 0, seen = Date.now();
+    // no word from the worker for 60 s (a module that does not load, a stuck file handle): keep IndexedDB this time
+    const t0 = Date.now(); // and 180 s in all
+    const dog = setInterval(() => { if (Date.now() - seen > 60000 || Date.now() - t0 > 180000) { clearInterval(dog); w.terminate(); res({ err: { name: 'TimeoutError', message: 'the move did not finish (no answer in 60 s or 180 s in all)' } }); } }, 5000);
+    w.onmessage = (e) => {
+      const m = e.data || {}; seen = Date.now();
+      if (m.ready) console.log('[datamove] worker ready');
+      if (m.log) console.log('[datamove] ' + m.log);
+      if (m.err) console.log('[datamove] error: ' + m.err.name + ': ' + m.err.message);
+      if (m.p && m.p.total > 256 && Date.now() - last > 3000) { last = Date.now(); dim('[moving /data to faster storage: ' + Math.round(100 * m.p.done / m.p.total) + '%]'); }
+      if (m.ok || m.err) { clearInterval(dog); w.terminate(); res(m); }
+    };
+    w.onerror = (e) => { clearInterval(dog); w.terminate(); console.log('[datamove] worker error: ' + (e.message || '?')); res({ err: { name: 'Error', message: e.message || 'worker error' } }); };
+    w.postMessage({ go: 1 });
+  });
+  console.log('[datamove] result: ' + JSON.stringify(r).slice(0, 200));
+  if (r.ok) {
+    try { localStorage.setItem('inksoc-data-backend', 'opfs'); } catch (e) {}
+    dim('[/data moved to faster storage (OPFS): ' + Math.round((r.ok.bytes || 0) / MiB) + ' MB copied]');
+    return true;
+  }
+  const e = r.err || {};
+  // nothing to move (no disk, an empty store) or already moved: OPFS from now on
+  if (/holds no data disk|moved to OPFS already/.test(e.message || '')) { try { localStorage.setItem('inksoc-data-backend', 'opfs'); } catch (x) {} return true; }
+  dim('[/data stays in IndexedDB this time: ' + (e.name === 'DataDiskSpaceError' ? 'not enough browser storage to move it (' + e.message + ')' : e.message || 'move failed') + ']');
+  return false;
+}
+/* item DATA-OPFS2: remove the moved IndexedDB copy's blocks (gives the browser storage back) after a good boot on OPFS */
+async function clearMovedIdb() {
+  try {
+    if (!indexedDB.databases || !(await indexedDB.databases()).some((d) => d.name === 'kwdisk:kwdata-v1')) return;
+    const { clearMovedDataDisk } = await import('./vendor/unkernel/web.mjs?v=2');
+    const n = await clearMovedDataDisk({ log: (s) => console.log(s) });
+    if (n > 0) console.log('[host] data disk: removed ' + n + ' moved blocks from IndexedDB');
+  } catch (e) { console.log('[host] data disk: IndexedDB copy kept: ' + (e && e.message || e)); }
+}
 /* item DATA-OPFS: how many MB /data may still grow in this browser: quota - usage - the swap disk about to be made - a margin
    (open OPFS files reserve quota in WebKit, ext4 writes metadata). -1 = no estimate (no limit). */
 async function dataRoom(plan, swapOnDiskMB) {
@@ -334,7 +382,7 @@ export function boot({ emit }) {
   }
   async function setupWasi() {
     const tw = performance.now();
-    const r = await fetch(new URL('overlay.tar?v=75', location.href));
+    const r = await fetch(new URL('overlay.tar?v=76', location.href));
     if (!r.ok) throw new Error('overlay.tar: HTTP ' + r.status);
     const tar = new Uint8Array(await r.arrayBuffer());
     const sid = (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2)).replace(/-/g, '');
@@ -343,7 +391,7 @@ export function boot({ emit }) {
     // item BF1: busybox and the system PATH only. A WebAssembly program saved on the disk in /usr/local/bin (a catalog
     // tar, ...) must not run here: until inksoc-uk-setup switches binfmt_misc to inkwasi, unkernel's kwwasi takes it
     // (vsock port 1021, nobody serves it: "Connection reset by peer", iPad 2/12)
-    const SETUP = 'ZR=' + (zram ? 1 : 0) + '; SD=' + (swapDev || '') + '; SM=' + swapMB + "; SY='" + swapWhy.replace(/[^\w .,:()%/-]/g, '') + "'; DR=" + dataRoomMB + '; SW=' + (!swap || swapDev || swapWhy || !lock || lock.mode !== 'persistent' ? 0 : 1) + '; B=/bin/busybox; D=/run/inksoc-overlay; $B rm -rf $D && $B mkdir -p $D && $B tar -xf - -C $D && PATH=/usr/sbin:/usr/bin:/sbin:/bin INKSOC_ZRAM=$ZR INKSOC_SWAPDEV=$SD INKSOC_SWAPMB=$SM INKSOC_SWAPWHY="$SY" INKSOC_DATAROOM=$DR INKSOC_SWAP=$SW $B sh $D/usr/local/sbin/inksoc-uk-setup $D && $B rm -rf $D';
+    const SETUP = 'ZR=' + (zram ? 1 : 0) + '; SD=' + (swapDev || '') + '; SM=' + swapMB + "; SY='" + swapWhy.replace(/[^\w .,:()%/-]/g, '') + "'; DR=" + (info.dataOpfs ? dataRoomMB : -1) + '; SW=' + (!swap || swapDev || swapWhy || !lock || lock.mode !== 'persistent' ? 0 : 1) + '; B=/bin/busybox; D=/run/inksoc-overlay; $B rm -rf $D && $B mkdir -p $D && $B tar -xf - -C $D && PATH=/usr/sbin:/usr/bin:/sbin:/bin INKSOC_ZRAM=$ZR INKSOC_SWAPDEV=$SD INKSOC_SWAPMB=$SM INKSOC_SWAPWHY="$SY" INKSOC_DATAROOM=$DR INKSOC_SWAP=$SW $B sh $D/usr/local/sbin/inksoc-uk-setup $D && $B rm -rf $D';
     let res = await root(SETUP, [], { input: tar });
     if (res.exitCode !== 0 && vm) { // once more (a slow disk, a busy guest)
       console.log('inksoc-uk-setup failed, trying again: ' + (res.stderr || res.stdout).trim());
@@ -609,11 +657,12 @@ export function boot({ emit }) {
     const swapSpecs = plan && plan.mb >= 64 ? await swapDisks(plan.mb).catch((e) => { dim('[no swap disk: ' + (e && e.message || e) + ']'); swapWhy = ''; return null; }) : null;
     if (plan && plan.mb < 64) { swapWhy = 'only ' + plan.mb + ' MB left: ' + plan.why; dim('[no swap disk: ' + swapWhy + '; zram only]'); }
     swapDev = swapSpecs ? swapSpecs[0].size / 512 : 0;
-    // item DATA-OPFS: /data in OPFS (kwdisk/kwdata-v1) instead of IndexedDB. STAB-BIG [CI-WebKit]: 1 GB written to ~ on the
-    // IndexedDB disk = page 4.1-5.6 GB, 2-3.5 MB/s; in OPFS 0.7-1.1 GB, 18-31 MB/s. Only with ?dataopfs=1 for now (a fresh disk,
-    // no migration): round 6 made it the default for a new WebKit disk and S1 (swap file) / S4 (reload) broke. The OPFS disk
-    // needs the kernel in a Worker.
-    const opfsData = q.get('dataopfs') === '1' && q.get('data') !== '0' && !!(navigator.storage && navigator.storage.getDirectory);
+    // item DATA-OPFS2: /data in OPFS (kwdisk/kwdata-v1) instead of IndexedDB, by default in WebKit (Safari, iPad, iPhone).
+    // STAB-BIG [CI-WebKit]: 1 GB written to ~ on the IndexedDB disk = page 4.1-5.6 GB, 2-3.5 MB/s, then a read-only remount;
+    // in OPFS 0.7-1.0 GB, 18-31 MB/s. An existing IndexedDB disk is moved first (the SDK's migrateDataDisk, in a worker, after
+    // the lock below). ?dataopfs=1 forces OPFS (Chromium too), ?dataopfs=0 keeps IndexedDB. The OPFS disk needs the kernel in a Worker.
+    const dq = q.get('dataopfs');
+    const opfsData = q.get('data') !== '0' && !!(navigator.storage && navigator.storage.getDirectory) && (dq === '1' || (dq !== '0' && WEBKIT));
     // item DATA-OPFS: the browser may let this site store less than /data shows free (CI WebKit: ~1-2 GB; past it a write
     // fails with QuotaExceededError and ext4 remounts /data read-only). The guest gets the room in MB (INKSOC_DATAROOM) and
     // holds the rest in a reserve file, so a big write ends with "No space left on device" and /data stays writable.
@@ -656,7 +705,7 @@ export function boot({ emit }) {
       // item DATA-OPFS (STAB-BIG: 1 GB written to ~ on the IndexedDB disk = page 4-5.6 GB and then a read-only remount): /data in
       // OPFS (kwdisk/kwdata-v1, written from the kernel Worker like the swap disk, no page copy of the written blocks). Needs the
       // kernel in a Worker and the persistent lock. Round 1: only with ?dataopfs=1 (a fresh disk; no migration of the old one yet)
-      if (opfsData && lock.mode === 'persistent') { disk.backend = 'opfs'; info.dataOpfs = true; }
+      if (opfsData && lock.mode === 'persistent' && await dataToOpfs(dim)) { disk.backend = 'opfs'; info.dataOpfs = true; }
       disks.push(disk);
       if (lock.mode !== 'persistent' && !memData) dim('[another tab has the saved disk: this tab\'s /data is a copy in memory]');
     }
@@ -710,7 +759,7 @@ export function boot({ emit }) {
     if (dead) { vm.stop(); return; }
     for (const x of later.splice(0)) handle(x);
     const me = vm, myLock = lock;
-    setupWasi().then(() => { if (vm === me) { setupDone = true; if (myLock && myLock.mode === 'persistent') try { localStorage.setItem('uk-disk-engine', UK_VERSION); } catch (e) {} } if (wasi && vm === me) { dim('WebAssembly catalog: apk add NAME (or the menu, WASM programs); inkvideo uses this browser\'s WebCodecs.'); storePump(); } },
+    setupWasi().then(() => { if (vm === me) { setupDone = true; if (myLock && myLock.mode === 'persistent') try { localStorage.setItem('uk-disk-engine', UK_VERSION); } catch (e) {} if (info.dataOpfs) clearMovedIdb(); } if (wasi && vm === me) { dim('WebAssembly catalog: apk add NAME (or the menu, WASM programs); inkvideo uses this browser\'s WebCodecs.'); storePump(); } },
       (e) => {
         if (vm !== me) return;
         const why = 'error: ' + (e && e.message || e);

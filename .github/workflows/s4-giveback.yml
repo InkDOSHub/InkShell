@@ -6,6 +6,12 @@ on:
   workflow_dispatch:
 jobs:
   s4:
+    # item DATA-OPFS2: idb = /data in IndexedDB (?dataopfs=0, the swap give-back alone); opfs = the WebKit default (/data in OPFS)
+    strategy:
+      fail-fast: false
+      matrix:
+        data: [idb, opfs]
+    name: s4 ${{ matrix.data }}
     runs-on: ubuntu-24.04
     timeout-minutes: 38
     steps:
@@ -19,7 +25,7 @@ jobs:
         run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
       - name: S4 give-back [CI-WebKit]
         timeout-minutes: 27
-        env: { BROWSER: webkit }
+        env: { BROWSER: webkit, S4_EXTRA: "${{ matrix.data == 'idb' && '&dataopfs=0' || '' }}" }
         run: timeout 1500 node tests/s4-giveback.mjs
       - name: Summary
         if: always()
