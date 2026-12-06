@@ -34,6 +34,7 @@ self.addEventListener('fetch', (e) => {
 
 // the page names its big versioned files after a start (the first visit was not controlled yet): keep the missing ones
 self.addEventListener('message', (e) => {
+  if (e.data && e.data.erased) { blobs.clear(); return; } // Settings > Erase deleted the cache
   const list = e.data && Array.isArray(e.data.keep) ? e.data.keep : [];
   e.waitUntil((async () => {
     const c = await cacheOpen().catch(() => null);
@@ -74,6 +75,7 @@ async function fixed(req, u) {
   const hit = c && await c.match(u.href).catch(() => null);
   const range = req.headers.get('range');
   if (hit) return range ? slice(hit, range, u.href) : hit;
+  blobs.delete(u.href); // not cached (Erase deleted the cache): a blob read before belongs to the deleted copy
   if (range) { // first time: answer the range from the network and keep the whole file for next time
     if (c) keep(c, u).catch(() => {});
     return fetch(req);
@@ -91,6 +93,7 @@ async function keep(c, u) {
 
 async function store(c, u, r) {
   await c.put(u.href, r);
+  blobs.delete(u.href); // read the new copy, never one from a deleted cache (WebKit: its bytes are gone)
   for (const k of await c.keys()) { // older versions of the same file
     const o = new URL(k.url);
     if (o.pathname === u.pathname && o.href !== u.href && (o.searchParams.has('v') || o.searchParams.has('sha'))) { blobs.delete(o.href); await c.delete(k); }
