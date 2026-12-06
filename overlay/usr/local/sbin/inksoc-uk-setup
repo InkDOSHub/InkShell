@@ -25,6 +25,9 @@ b=/proc/sys/fs/binfmt_misc
 [ -e $b/wasi ] && echo -1 > $b/wasi
 [ -e $b/inkwasi ] || printf '%s' ':inkwasi:M::\x00asm\x01\x00\x00\x00::/usr/lib/inksoc/inkwasi:P' > $b/register
 echo "inksoc-uk-setup: WebAssembly programs run through inkwasi"
+# item MEMTEST-COUNT: memtest's memory disk (the user is not root). size= is only a cap, nothing is reserved;
+# memtest checks free RAM + swap before it writes.
+mkdir -p /run/memtest && { grep -q ' /run/memtest ' /proc/mounts || mount -t tmpfs -o size=64g,mode=1777 memtest /run/memtest; }
 # item M15b: WebAssembly gzip, grep and sort where they win. On this engine busybox is aarch64 code run by an emulator; on big
 # input the catalog builds are much faster ([CI-Chromium] M15: grep -c 0.12x, gzip compress 0.20x, sort -k 0.15x of the busybox
 # time) but each start costs ~40 ms more (busybox ~1.5 ms). So only these three, and a small dispatcher in /usr/local/sbin (before

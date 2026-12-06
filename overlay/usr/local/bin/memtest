@@ -23,11 +23,14 @@ if [ "$mb" -gt "$room" ]; then
   exit 1
 fi
 
-d=/run/memtest
-cleanup() { rm -rf "$d"/* 2> /dev/null; umount "$d" 2> /dev/null; rmdir "$d" 2> /dev/null; }
+d=/run/memtest; own=''
+# the boot script (root) mounts /run/memtest for everyone; as root, memtest can make it itself
+if ! grep -q ' /run/memtest ' /proc/mounts; then
+  mkdir -p "$d" 2> /dev/null && mount -t tmpfs -o size=$(( mb + 32 ))m memtest "$d" 2> /dev/null && own=1 || { echo "memtest FAIL: no memory disk at $d (made by the boot script; run it as root to make one)"; exit 1; }
+fi
+d=$d/$$; mkdir -p "$d" || { echo "memtest FAIL: cannot write in /run/memtest"; exit 1; }
+cleanup() { rm -rf "$d"; [ -n "$own" ] && umount /run/memtest 2> /dev/null; }
 trap 'cleanup; exit 130' INT TERM
-cleanup; mkdir -p "$d"
-mount -t tmpfs -o size=$(( mb + 32 ))m memtest "$d" 2> /dev/null || { echo "memtest FAIL: could not make a memory disk at $d (needs root)"; exit 1; }
 
 now() { cut -d' ' -f1 /proc/uptime; }
 # swap use (MB) of zram and of the swap disk; speed of a stage
