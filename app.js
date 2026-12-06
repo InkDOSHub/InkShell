@@ -917,7 +917,7 @@ async function mountBrowserFolder() {
   // no writable OPFS: /mnt/browser is an empty read-only folder; Exportar/Importar bring files in and out
   addMount({ root: '/mnt/browser', src: [], files: new Map(), list: '', ro: true, noWrite: true });
   console.log('[m14] OPFS write failed: ' + why);
-  note('/mnt/browser: somente leitura; use ☰ Exportar/Importar');
+  note('/mnt/browser: read-only here; use Export / Import in the top bar');
 }
 /* ---- Save changes (B3): a mount without a real bridge keeps the guest's changes in an overlay (mnt-fs.js);
    this lists them and sends them out: Share sheet where the browser has it, else a download (one file or a .tar) ---- */
