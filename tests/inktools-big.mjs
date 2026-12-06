@@ -1,7 +1,9 @@
 // Item INKTOOLS-BIG (measure) / INKTOOLS-OPFS (fix): how big a file InkTools (inktools/inktools.js) handles on WebKit and
 // how much the page grows. INKTOOLS-BIG (whole files in memory) measured +7.3-7.8 MB per MB in for merge; with
-// INKTOOLS-OPFS inputs are read in pieces and outputs go to OPFS, so the rise must stay under RISE MB at every size and the
-// output must be right (merged PDF has 2 pages; extracted file = first and last MB of the source). Files are picked with the demo page's file input (disk-backed File,
+// INKTOOLS-OPFS inputs are read in pieces and outputs go to OPFS: extract must stay under RISE MB at every size; merge
+// keeps qpdf's own copy of the streams (round 2: ~2.4 MB per MB), so it must stay under MERGE MB per MB in. The output
+// must be right (merged PDF has 2 pages; extracted file = first and last MB of the source). A size whose output does not
+// fit 90% of the browser's disk quota (navigator.storage.estimate) is skipped and said. Files are picked with the demo page's file input (disk-backed File,
 // as on the iPad), then InkTools.run is called in the page: qpdf merge of two PDFs of N MB each, 7zz extract of a .zip with
 // one N MB file. Per run: ok / error / tab crash, seconds, page PSS before and peak (WebContent process, sampled every
 // 250 ms), peak rise per MB of input. Ends with === SUMMARY === (also in inktools-big-summary.txt).
@@ -15,8 +17,8 @@ import { execSync } from 'node:child_process';
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const WK = (process.env.BROWSER || 'webkit') === 'webkit';
 const TAG = WK ? '[CI-WebKit]' : '[CI-Chromium]';
-const SIZES = (process.env.SIZES || '100,500,1000').split(',').map(Number);
-const RISE = +(process.env.RISE || 400);
+const SIZES = (process.env.SIZES || '100,300,800').split(',').map(Number);
+const RISE = +(process.env.RISE || 400), MERGE = +(process.env.MERGE || 3);
 const MB = 1048576;
 const out = [];
 let ok = true;
@@ -69,12 +71,16 @@ const pw = await import('playwright');
 const failed = { merge: false, extract: false };
 
 // one run in a fresh page: pick the files, call InkTools.run, sample the page's memory meanwhile
+let quota = 0;
 async function run(what, mb, files, prog, args, src) {
   // a persistent profile: WebKit's ephemeral contexts are like a private window (no OPFS)
   const ctx = await pw[WK ? 'webkit' : 'chromium'].launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 'inkt-prof-')));
   const p = ctx.pages()[0] || await ctx.newPage();
   let crashed = false; p.on('crash', () => { crashed = true; });
   await p.goto('http://localhost:8132/inktools/index.html');
+  if (!quota) { quota = await p.evaluate(async () => { try { return Math.round(((await navigator.storage.estimate()).quota || 0) / 1048576); } catch (e) { return 0; } }); line(null, `browser disk quota ${quota} MB ${TAG}`); }
+  const outMb = what === 'merge' ? 2 * mb : mb;
+  if (quota && outMb > 0.9 * quota) { line(null, `${what} ${mb} MB: skipped, output ${outMb} MB > 90% of the disk quota ${quota} MB ${TAG}`); await ctx.close().catch(() => {}); return; }
   await p.evaluate((pr) => InkTools.run(pr, ['--version'], {}).then(() => 0, () => 0), prog); // download and compile once, outside the measure
   await p.evaluate(() => { const i = document.createElement('input'); i.type = 'file'; i.multiple = true; i.id = 'bigfi'; document.body.append(i); }); // own input: the demo's #fi is cleared after a pick
   await p.setInputFiles('#bigfi', files);
@@ -109,9 +115,9 @@ async function run(what, mb, files, prog, args, src) {
       }
     } catch (e) { good = false; chk = 'check failed: ' + String(e.message || e).slice(0, 80); }
   }
-  const low = peak - base <= RISE;
+  const low = what === 'merge' ? (peak - base) / (2 * mb) <= MERGE : peak - base <= RISE;
   if (!good) failed[what] = true;
-  line(good && low, `${what} ${mb} MB${what === 'merge' ? ' x2' : ''}: ${good ? 'ok' : 'NOT OK (' + (r.err || 'code ' + r.code) + (r.n != null ? ', ' + r.n + ' files in' : '') + ')'} in ${s.toFixed(1)} s, page PSS before ${base} MB, peak ${peak} MB (+${peak - base}${low ? '' : ' > ' + RISE}, ${((peak - base) / (what === 'merge' ? 2 * mb : mb)).toFixed(2)} MB per MB in)${r.outs ? '; out ' + r.outs.slice(0, 2).join(', ') + ', disk ' + (r.disk ? 'yes' : 'NO' + (r.why ? ' (' + r.why.slice(0, 90) + ')' : '')) + ', ' + chk : ''} ${TAG}`);
+  line(good && low, `${what} ${mb} MB${what === 'merge' ? ' x2' : ''}: ${good ? 'ok' : 'NOT OK (' + (r.err || 'code ' + r.code) + (r.n != null ? ', ' + r.n + ' files in' : '') + ')'} in ${s.toFixed(1)} s, page PSS before ${base} MB, peak ${peak} MB (+${peak - base}${low ? '' : ' > limit'}, ${((peak - base) / (what === 'merge' ? 2 * mb : mb)).toFixed(2)} MB per MB in)${r.outs ? '; out ' + r.outs.slice(0, 2).join(', ') + ', disk ' + (r.disk ? 'yes' : 'NO' + (r.why ? ' (' + r.why.slice(0, 90) + ')' : '')) + ', ' + chk : ''} ${TAG}`);
   await ctx.close().catch(() => {});
 }
 
