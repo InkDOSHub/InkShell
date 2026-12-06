@@ -1,18 +1,19 @@
 name: inktools-big
-# INKTOOLS-BIG (measure): the biggest PDF merge (qpdf) and zip extract (7zz) InkTools handles in WebKit, page PSS peak per MB.
+# INKTOOLS-BIG (measure) / INKTOOLS-OPFS: big PDF merge (qpdf) and zip extract (7zz) in InkTools on WebKit, page PSS rise
+# must stay low (inputs read in pieces, outputs on OPFS) and outputs must be right.
 on:
   pull_request:
-    paths: ['tests/inktools-big.mjs', '.github/workflows/inktools-big.yml']
+    paths: ['inktools/**', 'tests/inktools-big.mjs', '.github/workflows/inktools-big.yml']
   workflow_dispatch:
     inputs:
       sizes:
         description: 'MB per input file, comma list'
-        default: '100,250,500'
+        default: '100,300,800'
 jobs:
   inktools-big:
     name: inktools-big
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -24,12 +25,12 @@ jobs:
         timeout-minutes: 12
         run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
       - name: merge and extract, growing sizes [CI-WebKit]
-        timeout-minutes: 16
+        timeout-minutes: 30
         shell: bash
         env:
           BROWSER: webkit
-          SIZES: ${{ inputs.sizes || '100,250,500' }}
-        run: set -o pipefail; timeout 900 node tests/inktools-big.mjs 2>&1 | tee inktools-big.log
+          SIZES: ${{ inputs.sizes || '100,300,800' }}
+        run: set -o pipefail; timeout 1700 node tests/inktools-big.mjs 2>&1 | tee inktools-big.log
       - name: Summary
         if: always()
         run: '{ cat inktools-big-summary.txt 2>/dev/null || { echo "=== SUMMARY ==="; echo "FAIL inktools-big did not finish"; tail -n 8 inktools-big.log; }; } | tee -a "$GITHUB_STEP_SUMMARY"'

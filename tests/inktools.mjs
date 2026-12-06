@@ -68,6 +68,25 @@ try {
   check(r.code === 0 && zip && zip[0] === 0x50 && zip[1] === 0x4b, 'node 7zz: zip a file and a folder', JSON.stringify({ code: r.code, out: td.decode(r.stdout).slice(-300), err: td.decode(r.stderr) }));
   r = globalThis.InkWasi.run(z, { args: ['7zz', 'x', '-y', '-oout', 'f.zip'], files: { 'f.zip': zip || new Uint8Array(0) } });
   check(r.code === 0 && r.files['out/red.png'] && r.files['out/docs/a.pdf'], 'node 7zz: extract it again (folders kept)', JSON.stringify({ code: r.code, files: Object.keys(r.files), err: td.decode(r.stderr) }));
+  // INKTOOLS-OPFS: a Blob input read in pieces (readBlob) and a >4 MB output in blocks of a disk store (a fake sync handle)
+  let disk = new Uint8Array(0);
+  const store = { truncate(n) { if (n > disk.length) { const d = new Uint8Array(n); d.set(disk); disk = d; } else disk = disk.slice(0, n); },
+    write(v, o) { if (o.at + v.length > disk.length) this.truncate(o.at + v.length); disk.set(v, o.at); return v.length; },
+    read(v, o) { const s = disk.subarray(o.at, o.at + v.length); v.set(s); return s.length; } };
+  const big = new Uint8Array(6 << 20); for (let o = 0; o < big.length; o += 65536) crypto.getRandomValues(big.subarray(o, o + 65536));
+  const blobs = new Map(); const bb = new Blob([big]); blobs.set(bb, big); let reads = 0;
+  const readBlob = (b, st, en) => { reads++; return blobs.get(b).slice(st, en); };
+  r = globalThis.InkWasi.run(z, { args: ['7zz', 'a', '-tzip', '-mx0', 'b.zip', 'big.bin'], files: { 'big.bin': bb }, readBlob, store });
+  const bz = r.files['b.zip'];
+  const blocksOk = bz && bz.blocks && bz.size > big.length;
+  const zb = blocksOk ? new Uint8Array(bz.size) : new Uint8Array(0);
+  if (blocksOk) bz.blocks.forEach((at, i) => zb.set(disk.subarray(at, at + Math.min(bz.block, bz.size - i * bz.block)), i * bz.block));
+  check(r.code === 0 && blocksOk && reads > 1, 'node core: Blob input read in pieces, 6 MB zip written to disk blocks', JSON.stringify({ code: r.code, out: bz && Object.keys(bz), reads, err: td.decode(r.stderr).slice(-200) }));
+  disk = new Uint8Array(0); const zbb = new Blob([zb]); blobs.set(zbb, zb);
+  r = globalThis.InkWasi.run(z, { args: ['7zz', 'x', '-y', '-oout', 'b.zip'], files: { 'b.zip': zbb }, readBlob, store });
+  const ob = r.files['out/big.bin']; let same = !!(ob && ob.blocks && ob.size === big.length);
+  if (same) ob.blocks.forEach((at, i) => { const n = Math.min(ob.block, ob.size - i * ob.block); if (Buffer.compare(Buffer.from(disk.subarray(at, at + n)), Buffer.from(big.subarray(i * ob.block, i * ob.block + n)))) same = false; });
+  check(r.code === 0 && same, 'node core: extract it from disk blocks back to disk blocks, same bytes', JSON.stringify({ code: r.code, files: Object.keys(r.files), err: td.decode(r.stderr).slice(-200) }));
 } catch (e) { check(false, 'node part ran', e && e.stack); }
 const nodeMs = Date.now() - t0;
 

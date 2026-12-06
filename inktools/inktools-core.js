@@ -1,6 +1,9 @@
 /* InkTools core (item INKTOOLS1): runs one WASI (preview1) command-line program, such as qpdf, ImageMagick or 7-Zip,
-   on files held in memory. No Linux and no terminal: the program sees a small file system with your files in "/" and
-   a "/tmp" folder. It returns its exit code, what it printed, and the files it created or changed.
+   on your files. No Linux and no terminal: the program sees a small file system with your files in "/" and a "/tmp"
+   folder. It returns its exit code, what it printed, and the files it created or changed.
+   Item INKTOOLS-OPFS: a file is a Uint8Array (in memory), a Blob/File (read in pieces with opts.readBlob, never copied
+   whole) or blocks of one disk file, opts.store (an OPFS sync access handle: a file that passes SPILL bytes moves
+   there in CH blocks), so big PDFs and archives do not have to fit in the tab's memory.
    A classic script: in a Worker (inktools-worker.js) or in node (tests/inktools.mjs) it sets self.InkWasi.run.
    MIT, part of InkShell (github.com/InkDOSHub/InkShell). No code of the programs themselves is here. */
 'use strict';
@@ -19,7 +22,11 @@
   const parent = (p) => (p === '/' ? '/' : p.slice(0, p.lastIndexOf('/')) || '/');
   const base = (p) => p.slice(p.lastIndexOf('/') + 1);
 
-  // opts: { args: [argv0, ...], files: {path: Uint8Array}, stdin: Uint8Array, env: {K: V} }
+  const SPILL = 4 << 20, WIN = 1 << 20, CH = 1 << 20; // to disk past 4 MB, in 1 MB blocks; a Blob is read in 1 MB windows
+
+  // opts: { args: [argv0, ...], files: {path: Uint8Array | Blob}, stdin: Uint8Array, env: {K: V},
+  //         readBlob(blob, start, end) -> Uint8Array (sync), store: FileSystemSyncAccessHandle (empty) }
+  // result files: {path: Uint8Array | Blob (an input, unchanged) | { blocks: [offset in store], size }}
   function run(module, opts) {
     const fs = new Map(); // absolute path -> { dir: true } | { buf: Uint8Array, size }
     const changed = new Set();
@@ -29,7 +36,9 @@
     fs.set('/dev', { dir: true }); for (const d of ['/dev/urandom', '/dev/random']) fs.set(d, { rand: true, buf: new Uint8Array(0), size: 0 });
     const mkdirs = (p) => { if (fs.has(p)) return; mkdirs(parent(p)); fs.set(p, { dir: true }); };
     for (const [name, data] of Object.entries(opts.files || {})) {
-      const p = norm(name), u = data instanceof Uint8Array ? data : new Uint8Array(data);
+      const p = norm(name);
+      if (typeof Blob !== 'undefined' && data instanceof Blob && opts.readBlob) { mkdirs(parent(p)); fs.set(p, { blob: data, size: data.size }); continue; }
+      const u = data instanceof Uint8Array ? data : new Uint8Array(data);
       mkdirs(parent(p)); fs.set(p, { buf: u, size: u.length });
     }
     const args = (opts.args || ['prog']).map(String);
@@ -44,15 +53,64 @@
     const u8 = () => new Uint8Array(mem.buffer);
     const str = (ptr, len) => dec.decode(u8().subarray(ptr, ptr + len));
 
-    function grow(n, size) { // room for size bytes
+    // a node's bytes: n.buf (memory), n.blob (read only, 1 MB window in n.win) or n.blocks (CH blocks of opts.store)
+    const disk = opts.store || null, free = []; let diskEnd = 0;
+    const alloc = () => { if (free.length) return free.pop(); diskEnd += CH; return diskEnd - CH; };
+    function diskIO(n, pos, b, write) { // b spans blocks: one read/write per block
+      let o = 0;
+      while (o < b.length) {
+        const at = pos + o, i = Math.floor(at / CH), k = Math.min(b.length - o, (i + 1) * CH - at);
+        while (n.blocks.length <= i) n.blocks.push(alloc());
+        const v = b.subarray(o, o + k), d = n.blocks[i] + (at - i * CH);
+        if (write) disk.write(v, { at: d }); else disk.read(v, { at: d });
+        o += k;
+      }
+    }
+    function readAt(n, pos, dst) { // fills dst from pos; returns bytes read
+      const l = Math.max(0, Math.min(dst.length, n.size - pos)); if (!l) return 0;
+      if (n.blocks) { diskIO(n, pos, dst.subarray(0, l), false); return l; }
+      if (n.blob) {
+        let o = 0;
+        while (o < l) {
+          const at = pos + o;
+          if (!n.win || at < n.winAt || at >= n.winAt + n.win.length) { n.winAt = at; n.win = opts.readBlob(n.blob, at, Math.min(n.size, at + Math.max(WIN, l - o))); if (!n.win.length) break; }
+          const k = Math.min(l - o, n.winAt + n.win.length - at); dst.set(n.win.subarray(at - n.winAt, at - n.winAt + k), o); o += k;
+        }
+        return o;
+      }
+      dst.set(n.buf.subarray(pos, pos + l)); return l;
+    }
+    function toDisk(n, size) { // a memory or Blob file that is written to: to disk once big (or to memory without a store)
+      if (n.blocks) return;
+      if (n.buf && size <= SPILL) return;
+      if (!disk) { if (n.blob) { const b = new Uint8Array(n.size); readAt(n, 0, b); n.buf = b; n.blob = n.win = null; } return; }
+      const old = n; const nn = { blocks: [] };
+      for (let o = 0; o < old.size; o += CH) { const b = new Uint8Array(Math.min(CH, old.size - o)); readAt(old, o, b); diskIO(nn, o, b, true); }
+      n.blocks = nn.blocks; n.buf = n.blob = n.win = null;
+    }
+    const Z = new Uint8Array(CH);
+    function zero(n, from, to) { for (let o = from; o < to; o += CH) diskIO(n, o, Z.subarray(0, Math.min(CH, to - o)), true); }
+    function grow(n, size) { // room for size bytes (memory files)
       if (size <= n.buf.length) return;
       let cap = Math.max(size, n.buf.length * 2, 4096);
       const b = new Uint8Array(cap); b.set(n.buf.subarray(0, n.size)); n.buf = b;
     }
-    function writeAt(n, path, pos, src) {
-      const end = pos + src.length;
-      grow(n, end); n.buf.set(src, pos); if (end > n.size) n.size = end; changed.add(path);
+    function setSize(n, path, s) {
+      changed.add(path);
+      if (s === 0) { drop(n); n.buf = new Uint8Array(0); n.blob = n.win = n.blocks = null; n.size = 0; return; }
+      toDisk(n, s);
+      if (n.blocks) { if (s > n.size) zero(n, n.size, s); else { const keep = Math.ceil(s / CH); while (n.blocks.length > keep) free.push(n.blocks.pop()); } }
+      else { grow(n, s); if (s > n.size) n.buf.fill(0, n.size, s); }
+      n.size = s;
     }
+    function writeAt(n, path, pos, src) { // src may be a view of the program's memory
+      const end = pos + src.length;
+      toDisk(n, end);
+      if (n.blocks) { if (pos > n.size) zero(n, n.size, pos); diskIO(n, pos, src, true); }
+      else { grow(n, end); n.buf.set(src, pos); }
+      if (end > n.size) n.size = end; changed.add(path);
+    }
+    function drop(n) { if (n && n.blocks) { free.push(...n.blocks); n.blocks = []; } } // a deleted file gives its blocks back
     function resolve(dirfd, ptr, len) {
       const d = fds.get(dirfd);
       if (!d || !d.dir) return null;
@@ -94,9 +152,8 @@
         const f = fds.get(fd); if (!f || f.dir) return E.BADF;
         let total = 0;
         for (const [p, l] of iovs(ptr, n)) {
-          const b = u8().slice(p, p + l);
-          if (f.std !== undefined) { const k = f.std === 2 ? 1 : 0; if (outLen[k] < LIMIT) { out[k].push(b); outLen[k] += l; } }
-          else { const node = fs.get(f.path); if (!node) return E.BADF; if (f.append) f.pos = node.size; writeAt(node, f.path, f.pos, b); f.pos += l; }
+          if (f.std !== undefined) { const k = f.std === 2 ? 1 : 0; if (outLen[k] < LIMIT) { out[k].push(u8().slice(p, p + l)); outLen[k] += l; } }
+          else { const node = fs.get(f.path); if (!node) return E.BADF; if (f.append) f.pos = node.size; writeAt(node, f.path, f.pos, u8().subarray(p, p + l)); f.pos += l; }
           total += l;
         }
         dv().setUint32(nPtr, total, true); return 0;
@@ -104,27 +161,27 @@
       fd_pwrite(fd, ptr, n, off, nPtr) {
         const f = fds.get(fd); if (!f || f.dir || f.std !== undefined) return E.BADF;
         const node = fs.get(f.path); let pos = Number(off), total = 0;
-        for (const [p, l] of iovs(ptr, n)) { writeAt(node, f.path, pos, u8().slice(p, p + l)); pos += l; total += l; }
+        for (const [p, l] of iovs(ptr, n)) { writeAt(node, f.path, pos, u8().subarray(p, p + l)); pos += l; total += l; }
         dv().setUint32(nPtr, total, true); return 0;
       },
       fd_read(fd, ptr, n, nPtr) {
         const f = fds.get(fd); if (!f || f.dir) return E.BADF;
         let total = 0;
         for (const [p, l] of iovs(ptr, n)) {
-          let src;
-          if (f.std === 0) { src = stdin.subarray(stdinPos, stdinPos + l); stdinPos += src.length; }
+          let got;
+          if (f.std === 0) { const src = stdin.subarray(stdinPos, stdinPos + l); stdinPos += src.length; u8().set(src, p); got = src.length; }
           else if (f.std !== undefined) return E.BADF;
           else { const node = fs.get(f.path);
-            if (node.rand) { src = new Uint8Array(l); for (let o = 0; o < l; o += 65536) crypto.getRandomValues(src.subarray(o, Math.min(l, o + 65536))); }
-            else { src = node.buf.subarray(f.pos, Math.min(node.size, f.pos + l)); f.pos += src.length; } }
-          u8().set(src, p); total += src.length; if (src.length < l) break;
+            if (node.rand) { for (let o = 0; o < l; o += 65536) crypto.getRandomValues(u8().subarray(p + o, p + Math.min(l, o + 65536))); got = l; }
+            else { got = readAt(node, f.pos, u8().subarray(p, p + l)); f.pos += got; } }
+          total += got; if (got < l) break;
         }
         dv().setUint32(nPtr, total, true); return 0;
       },
       fd_pread(fd, ptr, n, off, nPtr) {
         const f = fds.get(fd); if (!f || f.dir || f.std !== undefined) return E.BADF;
         const node = fs.get(f.path); let pos = Number(off), total = 0;
-        for (const [p, l] of iovs(ptr, n)) { const src = node.buf.subarray(pos, Math.min(node.size, pos + l)); u8().set(src, p); pos += src.length; total += src.length; if (src.length < l) break; }
+        for (const [p, l] of iovs(ptr, n)) { const got = readAt(node, pos, u8().subarray(p, p + l)); pos += got; total += got; if (got < l) break; }
         dv().setUint32(nPtr, total, true); return 0;
       },
       fd_seek(fd, off, whence, ptr) {
@@ -147,11 +204,11 @@
       fd_filestat_get(fd, ptr) { const f = fds.get(fd); if (!f) return E.BADF; filestat(ptr, f.std !== undefined ? null : fs.get(f.path), f.path ? inoOf(f.path) : fd + 1); return 0; },
       fd_filestat_set_size(fd, size) {
         const f = fds.get(fd); if (!f || f.dir || f.std !== undefined) return E.BADF;
-        const node = fs.get(f.path), s = Number(size); grow(node, s); if (s > node.size) node.buf.fill(0, node.size, s); node.size = s; changed.add(f.path); return 0;
+        setSize(fs.get(f.path), f.path, Number(size)); return 0;
       },
       fd_allocate(fd, off, len) {
         const f = fds.get(fd); if (!f || f.dir || f.std !== undefined) return E.BADF;
-        const node = fs.get(f.path), s = Number(off) + Number(len); if (s > node.size) { grow(node, s); node.buf.fill(0, node.size, s); node.size = s; changed.add(f.path); } return 0;
+        const node = fs.get(f.path), s = Number(off) + Number(len); if (s > node.size) setSize(node, f.path, s); return 0;
       },
       fd_filestat_set_times() { return 0; },
       fd_prestat_get(fd, ptr) { const f = fds.get(fd); if (!f || !f.pre) return E.BADF; const v = dv(); v.setUint8(ptr, 0); v.setUint32(ptr + 4, 1, true); return 0; },
@@ -185,7 +242,8 @@
         }
         if ((oflags & 2) && !node.dir) return E.NOTDIR;
         if (node.dir) { fds.set(nextFd, { path: p, dir: true }); dv().setUint32(fdPtr, nextFd++, true); return 0; }
-        if (oflags & 8) { node.size = 0; changed.add(p); }
+        if ((oflags & 8) && node.size) setSize(node, p, 0);
+        else if (oflags & 8) changed.add(p);
         fds.set(nextFd, { path: p, pos: 0, append: !!(fdflags & 1) }); dv().setUint32(fdPtr, nextFd++, true); return 0;
       },
       path_filestat_get(fd, flags, ptr, len, out) { const p = resolve(fd, ptr, len); if (!p) return E.BADF; const n = fs.get(p); if (!n) return E.NOENT; filestat(out, n, inoOf(p)); return 0; },
@@ -196,12 +254,13 @@
         for (const k of fs.keys()) if (k.startsWith(p + '/')) return E.NOTEMPTY;
         fs.delete(p); return 0;
       },
-      path_unlink_file(fd, ptr, len) { const p = resolve(fd, ptr, len); if (!p) return E.BADF; const n = fs.get(p); if (!n) return E.NOENT; if (n.dir) return E.ISDIR; fs.delete(p); changed.delete(p); return 0; },
+      path_unlink_file(fd, ptr, len) { const p = resolve(fd, ptr, len); if (!p) return E.BADF; const n = fs.get(p); if (!n) return E.NOENT; if (n.dir) return E.ISDIR; drop(n); fs.delete(p); changed.delete(p); return 0; },
       path_rename(fd, ptr, len, fd2, ptr2, len2) {
         const a = resolve(fd, ptr, len), b = resolve(fd2, ptr2, len2); if (!a || !b) return E.BADF;
         const n = fs.get(a); if (!n) return E.NOENT; if (!fs.get(parent(b))) return E.NOENT;
         const t = fs.get(b); if (t && t.dir && !n.dir) return E.ISDIR;
         const moves = [[a, n]]; if (n.dir) for (const [k, v] of fs) if (k.startsWith(a + '/')) moves.push([k, v]);
+        if (t && !t.dir && t !== n) drop(t);
         for (const [k] of moves) { fs.delete(k); changed.delete(k); }
         for (const [k, v] of moves) { const nk = b + k.slice(a.length); fs.set(nk, v); if (!v.dir) changed.add(nk); }
         return 0;
@@ -221,7 +280,7 @@
     }
     const cat = (a) => { const n = a.reduce((s, b) => s + b.length, 0), r = new Uint8Array(n); let o = 0; for (const b of a) { r.set(b, o); o += b.length; } return r; };
     const files = {};
-    for (const p of changed) { const n = fs.get(p); if (n && !n.dir) files[p.slice(1)] = n.buf.slice(0, n.size); }
+    for (const p of changed) { const n = fs.get(p); if (n && !n.dir) files[p.slice(1)] = n.blocks ? { blocks: n.blocks.slice(0, Math.ceil(n.size / CH)), size: n.size, block: CH } : n.blob ? n.blob : n.buf.slice(0, n.size); }
     return { code, stdout: cat(out[0]), stderr: cat(out[1]), files };
   }
   G.InkWasi = { run };
