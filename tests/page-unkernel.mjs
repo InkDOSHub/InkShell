@@ -88,6 +88,8 @@ try {
   promptMs = Date.now() - t0;
   check(ok, 'default page (no ?engine) boots Alpine on unkernel to a shell prompt');
   check(await p.evaluate(() => UK && !!window.__uk), 'the default engine is unkernel (no ?engine)');
+  const ra = await p.evaluate(() => ({ d: DEV_MEM, a: AUTO_MEM, eff: memEff() }));
+  check(ra.a === (ra.d >= 8 ? 1024 : ra.d >= 4 ? 512 : 384), `RAM-AUTO: Chromium default guest RAM follows deviceMemory (${ra.d} GB -> ${ra.a} MB) [CI-Chromium]`, JSON.stringify(ra));
   console.log('unkernel stages + user space (ms since boot()):', JSON.stringify(await p.evaluate(() => window.__uk && [window.__uk.stages, window.__uk.userspace])));
   await send('uname -m; echo ok-unkernel\r');
   const lines = () => text().then((s) => s.split('\n').map((l) => l.trim()));
@@ -131,7 +133,7 @@ try {
     return r;
   }));
   check(ui.tut && ui.heads === 8, 'About window has the 8 tutorial sections (getting started ... what fits)', JSON.stringify({ tut: ui.tut, heads: ui.heads }));
-  check(ui.about && /^\d+,\d+,\d+$/.test(ui.sliders) && !/(^|,)0(,|$)/.test(ui.sliders) && ui.net && ui.distro && /MiB/.test(ui.bars) && ui.memV === '384 MB',
+  check(ui.about && /^\d+,\d+,\d+$/.test(ui.sliders) && !/(^|,)0(,|$)/.test(ui.sliders) && ui.net && ui.distro && /MiB/.test(ui.bars) && ui.memV === ({ 1024: '1 GB', 512: '512 MB', 384: '384 MB' })[ra.a], // RAM-AUTO: the slider shows the default from deviceMemory
     'About window + Settings: sliders with points (cores, memory, disk), network checkbox, distro, live RAM bar', JSON.stringify(ui));
 
   // item M6: overlay + inksoc-uk-setup + the bridge, and the service worker controls the page
