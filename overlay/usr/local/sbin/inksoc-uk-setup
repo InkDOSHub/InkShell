@@ -25,6 +25,9 @@ b=/proc/sys/fs/binfmt_misc
 [ -e $b/wasi ] && echo -1 > $b/wasi
 [ -e $b/inkwasi ] || printf '%s' ':inkwasi:M::\x00asm\x01\x00\x00\x00::/usr/lib/inksoc/inkwasi:P' > $b/register
 echo "inksoc-uk-setup: WebAssembly programs run through inkwasi"
+# item MEMTEST-COUNT: memtest's memory disk (the user is not root). size= is only a cap, nothing is reserved;
+# memtest checks free RAM + swap before it writes.
+mkdir -p /run/memtest && { grep -q ' /run/memtest ' /proc/mounts || mount -t tmpfs -o size=64g,mode=1777 memtest /run/memtest; }
 # item ROOT (owner 6/12): the console runs as root (kw.user=root), home /root; the files of earlier versions stay in
 # /home/user, reachable as ~/user
 [ -d /home/user ] && [ ! -e /root/user ] && ln -s /home/user /root/user || true
