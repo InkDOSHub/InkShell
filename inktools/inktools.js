@@ -78,7 +78,7 @@
       });
       const td = new TextDecoder(), out = {};
       for (const [k, u] of Object.entries(r.files)) out[k] = u instanceof Blob ? u : new Blob([u]);
-      return { code: r.code, stdout: td.decode(r.stdout), stderr: td.decode(r.stderr), files: out, disk: !!r.disk };
+      return { code: r.code, stdout: td.decode(r.stdout), stderr: td.decode(r.stderr), files: out, disk: !!r.disk, why: r.why || '' };
     } finally { w.terminate(); }
   }
 

@@ -66,12 +66,13 @@ const srv = http.createServer((req, res) => {
 await new Promise((r) => srv.listen(8132, r));
 
 const pw = await import('playwright');
-const browser = await pw[WK ? 'webkit' : 'chromium'].launch();
 const failed = { merge: false, extract: false };
 
 // one run in a fresh page: pick the files, call InkTools.run, sample the page's memory meanwhile
 async function run(what, mb, files, prog, args, src) {
-  const ctx = await browser.newContext(); const p = await ctx.newPage();
+  // a persistent profile: WebKit's ephemeral contexts are like a private window (no OPFS)
+  const ctx = await pw[WK ? 'webkit' : 'chromium'].launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 'inkt-prof-')));
+  const p = ctx.pages()[0] || await ctx.newPage();
   let crashed = false; p.on('crash', () => { crashed = true; });
   await p.goto('http://localhost:8132/inktools/index.html');
   await p.evaluate((pr) => InkTools.run(pr, ['--version'], {}).then(() => 0, () => 0), prog); // download and compile once, outside the measure
@@ -88,7 +89,7 @@ async function run(what, mb, files, prog, args, src) {
         const x = await InkTools.run(pr, a, { files });
         const outs = Object.entries(x.files).filter(([n]) => !(n in files));
         window.__out = outs.length ? outs[0][1] : null;
-        return { code: x.code, disk: x.disk, n: Object.keys(files).length, err: x.stderr.replace(/\s+/g, ' ').slice(0, 160), outs: outs.map(([n, b]) => n + ' ' + Math.round(b.size / 1048576) + ' MB') };
+        return { code: x.code, disk: x.disk, why: x.why, n: Object.keys(files).length, err: x.stderr.replace(/\s+/g, ' ').slice(0, 160), outs: outs.map(([n, b]) => n + ' ' + Math.round(b.size / 1048576) + ' MB') };
       }, [prog, args]),
       new Promise((_, rej) => setTimeout(() => rej(new Error('timeout 420 s')), 420000)),
     ]);
@@ -110,7 +111,7 @@ async function run(what, mb, files, prog, args, src) {
   }
   const low = peak - base <= RISE;
   if (!good) failed[what] = true;
-  line(good && low, `${what} ${mb} MB${what === 'merge' ? ' x2' : ''}: ${good ? 'ok' : 'NOT OK (' + (r.err || 'code ' + r.code) + (r.n != null ? ', ' + r.n + ' files in' : '') + ')'} in ${s.toFixed(1)} s, page PSS before ${base} MB, peak ${peak} MB (+${peak - base}${low ? '' : ' > ' + RISE}, ${((peak - base) / (what === 'merge' ? 2 * mb : mb)).toFixed(2)} MB per MB in)${r.outs ? '; out ' + r.outs.slice(0, 2).join(', ') + ', disk ' + (r.disk ? 'yes' : 'NO') + ', ' + chk : ''} ${TAG}`);
+  line(good && low, `${what} ${mb} MB${what === 'merge' ? ' x2' : ''}: ${good ? 'ok' : 'NOT OK (' + (r.err || 'code ' + r.code) + (r.n != null ? ', ' + r.n + ' files in' : '') + ')'} in ${s.toFixed(1)} s, page PSS before ${base} MB, peak ${peak} MB (+${peak - base}${low ? '' : ' > ' + RISE}, ${((peak - base) / (what === 'merge' ? 2 * mb : mb)).toFixed(2)} MB per MB in)${r.outs ? '; out ' + r.outs.slice(0, 2).join(', ') + ', disk ' + (r.disk ? 'yes' : 'NO' + (r.why ? ' (' + r.why.slice(0, 90) + ')' : '')) + ', ' + chk : ''} ${TAG}`);
   await ctx.close().catch(() => {});
 }
 
@@ -129,7 +130,6 @@ try {
     }
   }
 } catch (e) { line(false, 'test ran: ' + String(e && e.message || e)); }
-await browser.close().catch(() => {});
 srv.close();
 line(!failed.merge && !failed.extract, `largest ok: merge ${failed.merge ? 'below the first failure' : 'all sizes'}, extract ${failed.extract ? 'below the first failure' : 'all sizes'} (sizes ${SIZES.join(', ')} MB) ${TAG}`);
 const sum = ['=== SUMMARY ===', ...out, `RESULT ${ok ? 'PASS' : 'FAIL'}`].join('\n');

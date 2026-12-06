@@ -22,7 +22,7 @@ async function clean(top, page) { // folders of closed pages (their Blobs are go
 
 self.onmessage = async (e) => {
   const { module, args, files, stdin, env, page, run } = e.data;
-  let fh = null, h = null, dir = null, top = null;
+  let fh = null, h = null, dir = null, top = null, why = '';
   const rs = typeof FileReaderSync !== 'undefined' ? new FileReaderSync() : null;
   try { // one disk file per run
     const root = await navigator.storage.getDirectory();
@@ -31,7 +31,8 @@ self.onmessage = async (e) => {
     dir = await top.getDirectoryHandle(page + '-' + run, { create: true });
     fh = await dir.getFileHandle('disk', { create: true });
     h = await fh.createSyncAccessHandle(); h.truncate(0);
-  } catch (err) { if (h) try { h.close(); } catch (x) {} h = null; }
+  } catch (err) { why = 'no OPFS: ' + (err && (err.name + ' ' + err.message) || err); if (h) try { h.close(); } catch (x) {} h = null; }
+  if (!rs) why += (why ? '; ' : '') + 'no FileReaderSync';
   if (!rs) for (const k of Object.keys(files)) if (files[k] instanceof Blob) files[k] = new Uint8Array(await files[k].arrayBuffer());
   let r;
   try {
@@ -47,7 +48,7 @@ self.onmessage = async (e) => {
     r.files[k] = new Blob(v.blocks.map((at, i) => disk.slice(at, at + Math.min(v.block, v.size - i * v.block))));
   }
   if (dir && !used) await top.removeEntry(page + '-' + run, { recursive: true }).catch(() => {});
-  r.disk = used;
+  r.disk = used; r.why = why;
   const t = [r.stdout.buffer, r.stderr.buffer].concat(Object.values(r.files).filter((u) => u instanceof Uint8Array).map((u) => u.buffer));
   self.postMessage(r, t);
 };
