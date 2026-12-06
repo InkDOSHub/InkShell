@@ -44,7 +44,7 @@
   #box{flex:1;min-height:0;overflow:hidden;background:var(--term);padding:6px;position:relative}
   #term{width:100%;height:100%}
   #keys{display:flex;gap:4px;padding:6px;overflow-x:auto;background:var(--term);border-top:1px solid #222}
-  #keys button{font:13px ui-monospace,Menlo,monospace;background:#26262b;color:#ddd;border:0;border-radius:6px;padding:6px 10px;min-width:40px}
+  #keys button{flex:1 1 0;font:13px ui-monospace,Menlo,monospace;background:#26262b;color:#ddd;border:0;border-radius:6px;padding:6px 4px;min-width:40px;white-space:nowrap}
   #keys button.on{background:#7c3aed;color:#fff}
   #about p{margin:0 0 8px;line-height:1.45}
   #about details{border:1px solid rgba(127,127,127,.35);border-radius:10px;margin:0 0 8px;padding:0 12px}
@@ -160,8 +160,6 @@
 <div id="keys">
   <button data-k="paste" title="Paste from the clipboard" aria-label="Paste">paste</button><button data-k="file" title="Files: your Linux files (opens at ~/Output, where inkmenu saves its results); Select file there picks files of this device" aria-label="Files">files</button><button data-k="esc">esc</button><button data-k="tab">tab</button><button data-k="ctrl" id="ctrl">ctrl</button>
   <button data-k="^C">^C</button><button data-k="^D">^D</button>
-  <button data-k="up">↑</button><button data-k="down">↓</button><button data-k="left">←</button><button data-k="right">→</button>
-  <button data-k="|">|</button><button data-k="~">~</button><button data-k="/">/</button><button data-k="-">-</button>
 </div>
 <div id="panel" class="pg" hidden>
 <div class="barra"><b>Settings</b><button id="fechar" class="fechar" type="button" title="Back to the terminal" aria-label="Back to the terminal"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 2l8 8M10 2l-8 8"/></svg></button></div>
@@ -229,7 +227,7 @@
     <details><summary>1. Getting started</summary>
       <ul>
         <li>The black area is the terminal. You type a command and press Enter (Return). The prompt looks like <code>name:~$</code>; <code>~</code> is your home folder.</li>
-        <li>The row of keys under the terminal helps on a touch screen: <code>esc</code>, <code>tab</code> (completes names), <code>ctrl</code> (tap it, then a letter), <code>^C</code> (stop a running program), <code>^D</code> (end of input / log out), arrows (older commands), and <code>| ~ / -</code>.</li>
+        <li>The row of keys under the terminal helps on a touch screen: <code>esc</code>, <code>tab</code> (completes names), <code>ctrl</code> (tap it, then a letter), <code>^C</code> (stop a running program), <code>^D</code> (end of input / log out). Older commands: <code>ctrl</code> then <code>p</code> (previous) or <code>n</code> (next).</li>
         <li><code>paste</code> pastes what you copied. On a keyboard use Ctrl+V or Cmd+V.</li>
         <li>Try <code>ls</code> (list files), <code>pwd</code> (where am I), <code>cd folder</code> (go into it), <code>cd ..</code> (go back). <code>help</code> prints a short guide.</li>
       </ul>
@@ -324,7 +322,7 @@
 <input type="file" id="mountdir" webkitdirectory multiple hidden>
 <script src="vendor/xterm.js?v=1"></script>
 <script src="vendor/xterm-addon-web-links.js?v=1"></script>
-<script src="app.js?v=226"></script>
+<script src="app.js?v=227"></script>
 <script src="monitor.js?v=10"></script>
 </body>
 </html>
