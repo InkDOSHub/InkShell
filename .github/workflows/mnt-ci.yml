@@ -3,7 +3,7 @@ name: MNT-CI folder input at /mnt
 # (A_SKIP=1) with a 2 GB file. MNT-MEM (MNT_MEM=1): reads 256 MB, 1 GB, 2 GB, 2 GB again with page PSS/anon, guest Cached and mnt-fs stats; WebKit only.
 on:
   pull_request:
-    paths: ['.github/workflows/mnt-ci.yml']
+    paths: ['.github/workflows/mnt-ci.yml', 'mnt-fs.js']
   workflow_dispatch:
 permissions:
   contents: read
