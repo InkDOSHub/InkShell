@@ -152,6 +152,7 @@ Autorizações em vigor (semana 3, até ter 1/12): sem teto de 30 pts; 27/11 sem
 - **Contorno para o usuário**: comando WASM sem uma função → chamar a versão x86 pelo caminho completo (`busybox find ...`, `/usr/bin/python3` após `apk add --x86 python3`).
 
 ## 10. Log (1 linha por merge, mais nova em cima)
+- 2026-12-06 | MEMTEST-COUNT (#377, 1 pt, 2 rounds + merge round) | memtest fills a tmpfs at /run/memtest (mounted by the root setup) with 16 MB files; room check; speed per stage [CI-WebKit] | done: s3 512M OK, s4 opfs/idb OK, st1 3/3; net2 red (wisp-ci relay reset), merged with owner waiver "autorizo quebrar a regra CI verde no #377" | next: PACE
 - 2026-12-06 | ROOT (#378, 1 pt, 2 rounds) | terminal opens as root (kw.user=root on the kernel cmdline; ?user=NAME keeps the old user), home /root, ~/user -> /home/user [CI-WebKit] | done: all jobs green, ROOTCHK=0:/root | next: MEMTEST-COUNT #377 (waits owner waiver for net2), PACE
 - 2026-12-04 | CAL-RESTART (#326, 1 pt) | iPhone: Linux did not start after Calibrate until the tab was reopened | restart waits 4 s after the probe in WebKit; a failed unkernel start retries twice (5 s, 10 s) | owner checks on the iPhone
 - 2026-12-04 | PRIV1 (#327, closed, 0 CI rounds read) | iPhone private tab closed at memtest 450M | no merge: owner leaves the private tab aside; risk: a normal tab on a nearly full device also has a small quota | NET-AFTER
