@@ -1,0 +1,90 @@
+// Item DATA-OPFS2: the move of a saved IndexedDB /data to OPFS (WebKit default). One persistent profile:
+// 1. boot with ?dataopfs=0 (IndexedDB), write a 16 MB file in ~, sha256; 2. boot with the default: the page moves the disk
+// ("/data moved to faster storage"), the file is there with the same sha, /data is OPFS; 3. reload: the file is still there.
+// Summary also has the boot times and the page memory.
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import { execSync } from 'node:child_process';
+import { webkit, chromium } from 'playwright';
+
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.txt': 'text/plain' };
+const root = process.cwd(), PORT = 8181;
+const WK = process.env.BROWSER !== 'chromium', TAG = WK ? 'CI-WebKit' : 'CI-Chromium';
+const strip = (s) => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
+const out = []; let ok = true;
+const note = (m) => out.push(`     ${m}`);
+const check = (c, m) => { out.push(`${c ? 'OK  ' : 'FAIL'} ${m}`); if (!c) ok = false; };
+function web() {
+  try {
+    let best = 0, pid = 0;
+    for (const l of execSync('ps -eo pid=,rss=,args=', { encoding: 'utf8' }).split('\n')) {
+      const m = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(l);
+      if (!m || /\bnode\b/.test(m[3])) continue;
+      if ((WK ? /WebProcess/ : /--type=renderer/).test(m[3]) && +m[2] > best) { best = +m[2]; pid = +m[1]; }
+    }
+    if (!pid) return null;
+    let pss = 0; for (const ln of fs.readFileSync('/proc/' + pid + '/smaps_rollup', 'utf8').split('\n')) { const p = /^Pss:\s+(\d+)/.exec(ln); if (p) pss += +p[1]; }
+    return Math.round(pss / 1024);
+  } catch (e) { return null; }
+}
+const srv = http.createServer((req, res) => {
+  const u = new URL(req.url, 'http://x'), p = path.join(root, decodeURIComponent(u.pathname));
+  if (!p.startsWith(root) || !fs.existsSync(p) || !fs.statSync(p).isFile()) { res.writeHead(404); res.end(); return; }
+  res.writeHead(200, { 'content-type': TYPES[path.extname(p)] || 'application/octet-stream', 'cache-control': 'no-store' });
+  fs.createReadStream(p).pipe(res);
+}).listen(PORT);
+
+let ctx = null, p = null, k = 0;
+const text = () => p.evaluate(() => { const b = term.buffer.active; let s = ''; for (let i = 0; i < b.length; i++) s += b.getLine(i).translateToString(true) + '\n'; return s; }).then(strip);
+const until = async (re, ms) => { const t0 = Date.now(); for (;;) { const s = await text(); if (re.test(s)) return s; if (Date.now() - t0 > ms) { console.log('---- terminal ----\n' + s.slice(-1500)); return null; } await p.waitForTimeout(300); } };
+const step = async (cmd, ms = 120000) => {
+  const id = 'm' + (++k);
+  await p.evaluate(() => term.clear()); await p.waitForTimeout(300);
+  await p.evaluate((t) => send(t), `${cmd}; echo ${id}""-END\r`);
+  const s = await until(new RegExp('(?:^|\\n)' + id + '-END\\s*\\n'), ms) || '';
+  return (key) => { const m = [...s.matchAll(new RegExp(key + '=(\\S+)', 'g'))]; return m.length ? m[m.length - 1][1] : undefined; };
+};
+const boot = async (q) => {
+  const t0 = Date.now();
+  await p.goto(`http://localhost:${PORT}/index.html?engine=unkernel&net=0${q}`);
+  await p.evaluate(() => { if (!w) $('start').click(); });
+  const s = await until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 240000);
+  if (!s) throw new Error('no prompt (' + q + ')');
+  await p.waitForTimeout(4000);
+  return { ms: Date.now() - t0, screen: await text() };
+};
+const kw = () => p.evaluate(async () => { try { const d = await (await navigator.storage.getDirectory()).getDirectoryHandle('kwdisk'); const n = []; for await (const x of d.keys()) n.push(x); return n.join(',') || 'empty'; } catch (e) { return 'none'; } });
+try {
+  ctx = await (WK ? webkit : chromium).launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 'mig-')), { viewport: { width: 1200, height: 800 } });
+  p = ctx.pages()[0] || await ctx.newPage();
+  p.on('console', (m) => { const t = m.text(); if (/data disk|moved|IndexedDB|OPFS/i.test(t)) console.log('[console] ' + t.slice(0, 200)); });
+  // 1. IndexedDB disk with a file
+  let b = await boot('&dataopfs=0');
+  let v = await step('head -c 16777216 /dev/urandom > ~/mig.bin; sync; echo H=$(sha256sum ~/mig.bin | cut -c1-64)');
+  const h = v('H');
+  check(/^[0-9a-f]{64}$/.test(h || ''), `1. IndexedDB /data: 16 MB file written (boot ${b.ms} ms, OPFS kwdisk: ${await kw()})`);
+  await p.goto('about:blank'); await p.waitForTimeout(3000);
+  // 2. default boot: the move
+  b = await boot('');
+  const moved = /\/data moved to faster storage[^\]]*\]/.exec(b.screen), stays = /\/data stays in IndexedDB[^\]]*\]/.exec(b.screen);
+  v = await step('echo H2=$(sha256sum ~/mig.bin 2>/dev/null | cut -c1-64) RM=$(tr " " "_" < /run/inksoc-room 2>/dev/null || echo none)');
+  const opfs = await kw(), ls = await p.evaluate(() => { try { return localStorage.getItem('inksoc-data-backend'); } catch (e) { return '?'; } });
+  check(!!moved, `2. move at boot: ${moved ? moved[0] : stays ? stays[0] : 'no message'} (boot ${b.ms} ms, page ${web()} MB)`);
+  check(v('H2') === h, `2. file after the move: ${v('H2') === h ? 'same sha256' : 'DIFFERS/missing (' + (v('H2') || '-') + ')'}; OPFS kwdisk: ${opfs}; backend ${ls}`);
+  note(`room: ${v('RM')}`);
+  await p.waitForTimeout(8000); // the moved IndexedDB blocks are removed after a good boot
+  const idb = await p.evaluate(async () => { try { return (await indexedDB.databases()).map((d) => d.name).join(',') || 'none'; } catch (e) { return '?'; } });
+  note(`IndexedDB databases after the move: ${idb}`);
+  await p.goto('about:blank'); await p.waitForTimeout(3000);
+  // 3. reload: still on OPFS, file still there
+  b = await boot('');
+  v = await step('echo H3=$(sha256sum ~/mig.bin 2>/dev/null | cut -c1-64); echo ok > ~/w && echo RW=$(cat ~/w)');
+  check(v('H3') === h && v('RW') === 'ok' && !/moved to faster storage/.test(b.screen), `3. reload: file ${v('H3') === h ? 'same sha256' : 'DIFFERS/missing'}, ~ writable ${v('RW') === 'ok' ? 'yes' : 'NO'}, no second move (boot ${b.ms} ms, page ${web()} MB)`);
+} catch (e) { check(false, String(e && e.message || e)); }
+if (ctx) await ctx.close().catch(() => {});
+srv.close();
+out.push(`RESULT ${ok ? 'PASS' : 'FAIL'} [${TAG}]`);
+const s = ['=== SUMMARY ===', ...out].join('\n'); console.log(s); fs.writeFileSync('migrate-summary.txt', s + '\n');
+process.exit(ok ? 0 : 1);

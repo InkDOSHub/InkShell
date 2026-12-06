@@ -48,7 +48,7 @@ const MT = process.env.MEMTEST || '600M';
 const R = { mb: {}, memtest: [], boot: [] }; let err = '';
 async function boot(tag, extra = '') {
   const t0 = Date.now();
-  await lim(p.goto(BASE + '?engine=unkernel&mem=384' + extra), 60000, 'load');
+  await lim(p.goto(BASE + '?engine=unkernel&mem=384' + (process.env.S4_EXTRA || '') + extra), 60000, 'load');
   await lim(p.evaluate(() => { if (!w) $('start').click(); }), 30000, 'start');
   if (!(await until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 240000))) throw new Error('no prompt (' + tag + ')');
   const ms = Date.now() - t0; R.boot.push(ms); say(`[${TAG}] boot ${tag}: ${ms} ms`);
@@ -58,7 +58,7 @@ async function boot(tag, extra = '') {
 }
 async function memtest(tag, ms = 900000) {
   const mt = await sh(`memtest ${MT} 2>&1 | tail -n 3; echo RC=$?`, ms);
-  const ok = /memtest OK/.test(mt); R.memtest.push(ok); say(`[${TAG}] memtest ${MT} ${tag}: ${ok ? 'OK' : 'FAIL ' + mt.slice(-150)}`);
+  const ok = /memtest OK/.test(mt); R.memtest.push(ok); if (tag === 'second') R.mt2 = mt; say(`[${TAG}] memtest ${MT} ${tag}: ${ok ? 'OK' : 'FAIL ' + mt.slice(-150)}`);
 }
 try {
   await p.goto(BASE); R.mb.before = await usage(p); say(`[${TAG}] usage before boot ${R.mb.before} MB`);
@@ -94,7 +94,8 @@ const m = R.mb, big = m.afterMemtest != null && m.booted != null ? m.afterMemtes
 const shrink = R.f3 && R.f4 && R.f3.mb >= 190 && R.f4.mb < 20;
 const pass = !err && R.memtest.length === 2 && R.memtest.every(Boolean) && big > 100 && R.f1 && R.f1.mb < 20 && /swap on/.test(R.swap_second || '') && shrink;
 const sum = [
-  `[${TAG}] ${pass ? 'OK' : 'FAIL'} S4 swap give-back, memtest ${MT} on 384 MB guest RAM`,
+  `[${TAG}] ${pass ? 'OK' : 'FAIL'} S4 swap give-back, memtest ${MT} on 384 MB guest RAM (${process.env.S4_EXTRA ? 'data in IndexedDB' : 'data default'})${err ? ': ' + err.slice(0, 120) : ''}`,
+  `[${TAG}] swap first: ${R.swap_first || '?'}; second: ${R.swap_second || '?'}; memtest second: ${(R.mt2 || '').slice(-140)}`,
   `[${TAG}] storage usage MB: before boot ${m.before}, after boot ${m.booted}, after memtest ${m.afterMemtest} (+${big}), after closing page (no boot) ${m.afterClose}, after reload+boot ${m.afterReload}, after 2nd memtest ${m.afterMemtest2}`,
   `[${TAG}] ${R.memtest[0] ? 'OK' : 'FAIL'} memtest first; ${R.memtest[1] ? 'OK' : 'FAIL'} memtest after reload (swap still works)`,
   `[${TAG}] boot ms: first ${R.boot[0]}, second ${R.boot[1]}`,

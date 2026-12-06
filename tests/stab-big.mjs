@@ -85,7 +85,7 @@ try {
     note(`OPFS kwdisk: ${kw}; dataopfs=${process.env.DATAOPFS || 'off'}; variant ${process.env.VARIANT || '-'} (A ${A_MB} MB${process.env.EXTRA ? ', ' + process.env.EXTRA : ''})`);
   }
   // item DATA-OPFS: inksoc-uk-setup runs after the prompt; wait for its /data room line (OPFS disk) before writing
-  { const m = await step('room', `i=0; while [ ! -e /run/inksoc-room ] && [ $i -lt ${process.env.DATAOPFS === '1' ? 60 : 0} ]; do sleep 1; i=$((i+1)); done; echo RM=$(tr " " "_" < /run/inksoc-room 2>/dev/null || echo none)`, 90000); note('guest room: ' + (m.v('RM') || '?')); }
+  { const m = await step('room', `i=0; while [ ! -e /run/inksoc-room ] && [ $i -lt ${process.env.DATAOPFS === '0' ? 0 : 60} ]; do sleep 1; i=$((i+1)); done; echo RM=$(tr " " "_" < /run/inksoc-room 2>/dev/null || echo none)`, 90000); note('guest room: ' + (m.v('RM') || '?')); }
   { const m = await step('probe', "echo MT=$(grep ' /data ' /proc/mounts | cut -d' ' -f1,3,4 | tr ' ,' '__') HM=$(df -m ~ | awk 'NR==2 {print $1\"_\"$2\"_\"$6}')", 30000); note(`guest: /data ${m.v('MT')}; ~ on ${m.v('HM')}`); }
   // one step: run, wait for the end marker, read KEY=value pairs; time and page memory
   // A

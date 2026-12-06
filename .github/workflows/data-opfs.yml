@@ -1,10 +1,11 @@
-name: DATA-OPFS ~ on OPFS, 1 GB
+name: DATA-OPFS ~ on OPFS, 1 GB + move
 # Item DATA-OPFS (owner 6/12): STAB-BIG A (1 GB in ~) with /data on OPFS (?dataopfs=1). Done when page PSS <= 1500 MB,
 # no read-only remount (past the browser quota: a clean "No space left"), the copy matches. Round 7: ?dataopfs=1 only;
-# the guest sees only the quota room (CI WebKit ~0.5 GB): small = everything fits, base/swap1 = a clean stop.
+# the guest sees only the quota room (CI WebKit ~0.5 GB): small = everything fits, base = a clean stop.
+# DATA-OPFS2: the same with the WebKit default (no ?dataopfs), plus the move of a saved IndexedDB /data (migrate job).
 on:
   pull_request:
-    paths: ['unkernel.js', 'overlay.tar', 'overlay/usr/local/sbin/inksoc-uk-setup', 'tests/stab-big.mjs', '.github/workflows/data-opfs.yml']
+    paths: ['unkernel.js', 'datamove-worker.js', 'tests/data-opfs2-migrate.mjs', 'overlay.tar', 'overlay/usr/local/sbin/inksoc-uk-setup', 'tests/stab-big.mjs', '.github/workflows/data-opfs.yml']
   workflow_dispatch:
 jobs:
   data-opfs:
@@ -12,9 +13,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { v: small, a: '192', d: '1', extra: '' }
-          - { v: base, a: '1024', d: '1', extra: '' }
-          - { v: swap1, a: '1024', d: '1', extra: '&swapgb=1' }
+          - { v: small, a: '192', d: '', extra: '' }
+          - { v: base, a: '1024', d: '', extra: '' }
     name: data-opfs ${{ matrix.v }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -42,3 +42,26 @@ jobs:
       - name: Summary
         if: always()
         run: '{ cat stab-big-summary.txt 2>/dev/null || { echo "=== SUMMARY ==="; echo "FAIL data-opfs did not finish"; tail -n 8 data-opfs.log; }; } | tee -a "$GITHUB_STEP_SUMMARY"'
+  migrate:
+    name: data-opfs migrate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: syntax
+        run: node --check tests/data-opfs2-migrate.mjs && node --check unkernel.js && node --check datamove-worker.js
+      - name: Playwright 1.65.1 (WebKit)
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
+      - name: Move IndexedDB /data to OPFS [CI-WebKit]
+        timeout-minutes: 15
+        shell: bash
+        env:
+          BROWSER: webkit
+        run: set -o pipefail; timeout 840 node tests/data-opfs2-migrate.mjs 2>&1 | tee migrate.log
+      - name: Summary
+        if: always()
+        run: '{ cat migrate-summary.txt 2>/dev/null || { echo "=== SUMMARY ==="; echo "FAIL migrate did not finish"; tail -n 8 migrate.log; }; } | tee -a "$GITHUB_STEP_SUMMARY"'
