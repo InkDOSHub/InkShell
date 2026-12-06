@@ -1,6 +1,6 @@
 name: MNT-CI folder input at /mnt
 # Item MNT-CI: why /mnt (folder input) mounted nothing in STAB-BIG. Runs only part B of tests/stab-big.mjs
-# (A_SKIP=1) with a 2 GB file. MNT-MEM (MNT_MEM=1): reads 256 MB, 1 GB, 2 GB, 2 GB again with page PSS/anon, guest Cached and mnt-fs stats; WebKit only.
+# (A_SKIP=1) with a 2 GB file. PACE (PACE=1): 1 GB reads unpaced, at 25 and at 12 MB/s, twice, page PSS peak each. MNT-MEM (MNT_MEM=1): reads 256 MB, 1 GB, 2 GB, 2 GB again with page PSS/anon, guest Cached and mnt-fs stats; WebKit only.
 on:
   pull_request:
     paths: ['.github/workflows/mnt-ci.yml']
@@ -10,7 +10,7 @@ permissions:
 jobs:
   mnt:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -24,14 +24,14 @@ jobs:
         timeout-minutes: 12
         run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps ${{ matrix.browser }}'
       - name: MNT-CI ${{ matrix.browser }}
-        timeout-minutes: 14
+        timeout-minutes: 18
         shell: bash
         env:
           BROWSER: ${{ matrix.browser }}
           A_SKIP: '1'
           B_MB: '2048'
-          MNT_MEM: '1'
-        run: set -o pipefail; timeout 800 node tests/stab-big.mjs 2>&1 | tee mnt.log
+          PACE: '1'
+        run: set -o pipefail; timeout 1050 node tests/stab-big.mjs 2>&1 | tee mnt.log
       - name: Summary
         if: always()
         run: '{ cat stab-big-summary.txt 2>/dev/null || { echo "=== SUMMARY ==="; echo "FAIL mnt-ci did not finish"; tail -n 8 mnt.log; }; } | tee -a "$GITHUB_STEP_SUMMARY"'
