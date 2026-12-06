@@ -23,7 +23,7 @@ terminal (no Linux RAM, no swap).
 </script>
 ```
 
-`InkTools.run(program, args, { files, stdin, env, onProgress })` returns `{ code, stdout, stderr, files }`:
+`InkTools.run(program, args, { files, stdin, env, onProgress })` returns `{ code, stdout, stderr, files, disk }`:
 
 - `program`: `qpdf`, `magick` (also `convert`, `identify`, `mogrify`) or `7zz` (also `7z`).
 - `files`: `{ name: File | Blob | ArrayBuffer | Uint8Array | string }`. Names may have folders (`in/a.pdf`).
@@ -31,6 +31,14 @@ terminal (no Linux RAM, no swap).
 - `files` in the result: every file the program created or changed, as Blobs (`out/page-1.pdf`, ...).
 - `code`: the exit code (0 = ok). `stdout` / `stderr`: what it printed, as text.
 - `onProgress(got, total)`: bytes of the program's first download (qpdf 6.6 MB, magick 5.5 MB, 7zz 2.1 MB).
+- `disk`: true when a big output was written to the browser's private disk (OPFS) instead of memory.
+
+Big files (item INKTOOLS-OPFS): a File or Blob is never copied whole; the program reads it in 1 MB pieces. A file the
+program writes moves to one OPFS disk file of the run once it passes 4 MB, and comes back as a Blob made of slices of
+that disk file. So the page does not grow with the file size (before: about 7.5 MB of page memory per MB merged,
+INKTOOLS-BIG). Output Blobs stay valid while the page is open; `InkTools.clear()` deletes this page's disk files
+earlier. Folders of closed pages are deleted by the next run (a Web Lock marks the pages still open). Without OPFS
+(e.g. a private window) everything stays in memory as before.
 
 Each run gets its own Worker, ended afterwards: the browser gets all of the memory back (important on iPad).
 Programs are downloaded once, checked against their SHA-256 and kept compiled while the page is open.
@@ -51,7 +59,9 @@ To host your own copy, copy the `inktools/` folder (scripts + `mods/`) to your s
 
 ## Limits
 
-- Files live in memory during a run: fine for documents and photos (hundreds of MB), not for 10 GB files.
+- With OPFS, the file size is bounded by the browser's disk quota, not by memory. The program's own memory still
+  counts: what it keeps while working (e.g. ImageMagick decodes a whole image) and a single read or write it asks for.
+- Without OPFS (private window), files live in memory: fine for documents and photos, not for GB files.
 - One thread; no network inside the programs.
 - Not in this first version: ffmpeg (17 MB, LGPL build), python. They work the same way and can be added.
 
