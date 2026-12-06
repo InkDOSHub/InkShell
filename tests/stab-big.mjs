@@ -62,11 +62,16 @@ try {
   const text = () => p.evaluate(() => { const b = term.buffer.active; let s = ''; for (let i = 0; i < b.length; i++) s += b.getLine(i).translateToString(true) + '\n'; return s; }).then(strip);
   const until = async (re, ms) => { const t0 = Date.now(); for (;;) { const s = await text(); if (re.test(s)) return s; if (Date.now() - t0 > ms) { say('---- terminal ----\n' + s.slice(-1200)); return null; } await p.waitForTimeout(300); } };
   const iv = setInterval(() => { const v = web(); if (v && v > peak) peak = v; }, 500);
-  await p.goto(`http://localhost:${PORT}/index.html?engine=unkernel&net=0`);
+  await p.goto(`http://localhost:${PORT}/index.html?engine=unkernel&net=0${process.env.DATAOPFS ? '&dataopfs=' + process.env.DATAOPFS : ''}`);
   await p.evaluate(() => { if (!w) $('start').click(); });
   if (!await until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 180000)) throw new Error('no prompt');
   await p.waitForTimeout(5000);
   let k = 0;
+  { // item DATA-OPFS: where /data lives (OPFS kwdisk entries in this browser) and how the guest sees it
+    const kw = await p.evaluate(async () => { try { const d = await (await navigator.storage.getDirectory()).getDirectoryHandle('kwdisk'); const n = []; for await (const k of d.keys()) n.push(k); return n.join(','); } catch (e) { return 'none'; } });
+    note(`OPFS kwdisk: ${kw}; dataopfs=${process.env.DATAOPFS || 'off'}`);
+  }
+  { const m = await step('probe', "echo MT=$(grep ' /data ' /proc/mounts | cut -d' ' -f1,3,4 | tr ' ,' '__') HM=$(df -m ~ | awk 'NR==2 {print $1\"_\"$2\"_\"$6}')", 30000); note(`guest: /data ${m.v('MT')}; ~ on ${m.v('HM')}`); }
   // one step: run, wait for the end marker, read KEY=value pairs; time and page memory
   const step = async (name, cmd, ms) => {
     const id = 'b' + (++k); peak = 0; const t0 = Date.now();
@@ -90,6 +95,7 @@ try {
   r = await step('A rm', `rm -f ~/b ~/b2; sync; ${df}; echo AV3=$AV`, 300000);
   check(r.done, `A rm: ${r.s.toFixed(1)} s, free after ${r.v('AV3')} MB`);
   await p.waitForTimeout(30000); note(`A page memory 30 s after rm: ${web()} MB`);
+  if (!process.env.B_SKIP) {
   // B
   await p.setInputFiles('#mountdir', dir);
   r = await step('B mount', 'i=0; while [ $i -lt 60 ] && ! ls /mnt/*/big.bin >/dev/null 2>&1; do sleep 1; i=$((i+1)); done; echo BF=$(ls /mnt/*/big.bin) BS=$(stat -c %s /mnt/*/big.bin)', 120000);
@@ -101,6 +107,7 @@ try {
     check(r.done && r.v('BH') === B_SHA, `B sha256sum ${B_MB} MB from /mnt: ${r.s.toFixed(0)} s (${(B_MB / r.s).toFixed(1)} MB/s), ${r.v('BH') === B_SHA ? 'matches native' : 'DIFFERS from native'}, page peak ${r.pss} MB`);
     r = await step('B dd', `echo BM=$(dd if=${bf} bs=1M skip=${Math.floor(B_MB / 2)} count=256 2>/dev/null | sha256sum | cut -c1-64)`, 300000);
     check(r.done && r.v('BM') === MID_SHA, `B dd 256 MB from the middle: ${r.s.toFixed(1)} s, ${r.v('BM') === MID_SHA ? 'matches' : 'DIFFERS'}, page peak ${r.pss} MB`);
+  }
   }
   r = await step('C alive', 'echo AL=$((6*7))', 60000);
   check(r.v('AL') === '42', 'C shell still alive');

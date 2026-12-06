@@ -631,6 +631,10 @@ export function boot({ emit }) {
       // in memory (another tab, or BF1): a copy of the saved disk when it is at most 256 MiB, else a fresh /data
       const disk = { kind: 'data', template: 'bundled', mode: lock.mode, ...(lock.mode !== 'persistent' ? { snapshotLimit: 268435456 } : {}) };
       if (uk.diskGiB > 0) disk.size = uk.diskGiB * 1073741824; // the saved disk only grows (unkernel relabels it, the guest resizes its file system)
+      // item DATA-OPFS (STAB-BIG: 1 GB written to ~ on the IndexedDB disk = page 4-5.6 GB and then a read-only remount): /data in
+      // OPFS (kwdisk/kwdata-v1, written from the kernel Worker like the swap disk, no page copy of the written blocks). Needs the
+      // kernel in a Worker and the persistent lock. Round 1: only with ?dataopfs=1 (a fresh disk; no migration of the old one yet)
+      if (q.get('dataopfs') === '1' && WORKER && lock.mode === 'persistent') { disk.backend = 'opfs'; info.dataOpfs = true; }
       disks.push(disk);
       if (lock.mode !== 'persistent' && !memData) dim('[another tab has the saved disk: this tab\'s /data is a copy in memory]');
     }
@@ -669,6 +673,7 @@ export function boot({ emit }) {
       return;
     }
     info.vm = vm; info.bootMs = performance.now() - t0;
+    try { info.dataBackend = q.get('data') !== '0' ? ((vm.disks || [])[0] || {}).backend || 'memory' : 'none'; } catch (e) {}
     // item S3: the swap disk must be the OPFS file; when the SDK could not open it, it gives a disk in memory instead: no swapon then
     if (swapSpecs) {
       const di = (vm.disks || [])[swapIdx[0]];
