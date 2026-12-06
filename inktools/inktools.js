@@ -62,7 +62,7 @@
     const files = {}, moves = [];
     for (const [k, v] of Object.entries(opt.files || {})) { files[k] = await bytes(v); moves.push(files[k].buffer); }
     const stdin = opt.stdin != null ? await bytes(opt.stdin) : null;
-    const w = new Worker(BASE + 'inktools-worker.js?v=1');
+    const w = new Worker(BASE + 'inktools-worker.js?v=2');
     try {
       const r = await new Promise((ok, bad) => {
         w.onmessage = (e) => ok(e.data);
