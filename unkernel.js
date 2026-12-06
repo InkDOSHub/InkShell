@@ -334,7 +334,7 @@ export function boot({ emit }) {
   }
   async function setupWasi() {
     const tw = performance.now();
-    const r = await fetch(new URL('overlay.tar?v=74', location.href));
+    const r = await fetch(new URL('overlay.tar?v=75', location.href));
     if (!r.ok) throw new Error('overlay.tar: HTTP ' + r.status);
     const tar = new Uint8Array(await r.arrayBuffer());
     const sid = (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2)).replace(/-/g, '');
@@ -610,25 +610,14 @@ export function boot({ emit }) {
     if (plan && plan.mb < 64) { swapWhy = 'only ' + plan.mb + ' MB left: ' + plan.why; dim('[no swap disk: ' + swapWhy + '; zram only]'); }
     swapDev = swapSpecs ? swapSpecs[0].size / 512 : 0;
     // item DATA-OPFS: /data in OPFS (kwdisk/kwdata-v1) instead of IndexedDB. STAB-BIG [CI-WebKit]: 1 GB written to ~ on the
-    // IndexedDB disk = page 4.1-5.6 GB, 2-3.5 MB/s; in OPFS 0.7-1.1 GB, 18-31 MB/s. WebKit only (Chromium keeps IndexedDB) and
-    // only for a NEW disk: an existing IndexedDB /data stays where it is (no migration yet; Erase in Settings starts an OPFS one).
-    // ?dataopfs=1 forces it, ?dataopfs=0 keeps IndexedDB. The OPFS disk needs the kernel in a Worker.
-    let opfsData = false;
-    if (q.get('data') !== '0' && navigator.storage && navigator.storage.getDirectory) {
-      const dq = q.get('dataopfs');
-      let had = null; try { had = localStorage.getItem('inksoc-data-backend'); } catch (e) {}
-      if (dq === '1' || (had === 'opfs' && dq !== '0')) opfsData = true;
-      else if (dq !== '0' && WEBKIT && !had) {
-        let idb = true; // unknown = an IndexedDB disk may exist: keep it
-        try { if (indexedDB.databases) idb = (await indexedDB.databases()).some((d) => d.name === 'kwdisk:kwdata-v1'); } catch (e) {}
-        if (!idb) try { if (localStorage.getItem('uk-disk-engine')) idb = true; } catch (e) {}
-        opfsData = !idb;
-      }
-    }
+    // IndexedDB disk = page 4.1-5.6 GB, 2-3.5 MB/s; in OPFS 0.7-1.1 GB, 18-31 MB/s. Only with ?dataopfs=1 for now (a fresh disk,
+    // no migration): round 6 made it the default for a new WebKit disk and S1 (swap file) / S4 (reload) broke. The OPFS disk
+    // needs the kernel in a Worker.
+    const opfsData = q.get('dataopfs') === '1' && q.get('data') !== '0' && !!(navigator.storage && navigator.storage.getDirectory);
     // item DATA-OPFS: the browser may let this site store less than /data shows free (CI WebKit: ~1-2 GB; past it a write
     // fails with QuotaExceededError and ext4 remounts /data read-only). The guest gets the room in MB (INKSOC_DATAROOM) and
     // holds the rest in a reserve file, so a big write ends with "No space left on device" and /data stays writable.
-    dataRoomMB = q.get('data') !== '0' ? await dataRoom(plan, swapSpecs ? plan.mb : 0) : -1;
+    dataRoomMB = opfsData ? await dataRoom(plan, swapSpecs ? plan.mb : 0) : -1; // the OPFS disk only, for now
     info.dataRoom = dataRoomMB;
     const WORKER = SMP || !!swapSpecs || opfsData;
     if (cpus > 1) dim('[ .. ] ' + (SMP ? 'Kernel in Web Workers (' + cpus + ' CPUs)' : 'Kernel in the page: 1 CPU (more need an isolated page)'));
@@ -667,7 +656,7 @@ export function boot({ emit }) {
       // item DATA-OPFS (STAB-BIG: 1 GB written to ~ on the IndexedDB disk = page 4-5.6 GB and then a read-only remount): /data in
       // OPFS (kwdisk/kwdata-v1, written from the kernel Worker like the swap disk, no page copy of the written blocks). Needs the
       // kernel in a Worker and the persistent lock. Round 1: only with ?dataopfs=1 (a fresh disk; no migration of the old one yet)
-      if (opfsData && lock.mode === 'persistent') { disk.backend = 'opfs'; info.dataOpfs = true; try { localStorage.setItem('inksoc-data-backend', 'opfs'); } catch (e) {} }
+      if (opfsData && lock.mode === 'persistent') { disk.backend = 'opfs'; info.dataOpfs = true; }
       disks.push(disk);
       if (lock.mode !== 'persistent' && !memData) dim('[another tab has the saved disk: this tab\'s /data is a copy in memory]');
     }

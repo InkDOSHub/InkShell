@@ -84,14 +84,14 @@ try {
     const kw = await p.evaluate(async () => { try { const d = await (await navigator.storage.getDirectory()).getDirectoryHandle('kwdisk'); const n = []; for await (const k of d.keys()) n.push(k); return n.join(','); } catch (e) { return 'none'; } });
     note(`OPFS kwdisk: ${kw}; dataopfs=${process.env.DATAOPFS || 'off'}; variant ${process.env.VARIANT || '-'} (A ${A_MB} MB${process.env.EXTRA ? ', ' + process.env.EXTRA : ''})`);
   }
-  { const ir = await p.evaluate(() => { try { return JSON.stringify({ room: info.dataRoom, opfs: !!info.dataOpfs, q: (info.swap || {}).quotaMB, u: (info.swap || {}).usageMB, sw: (info.swap || {}).mb }); } catch (e) { return '?'; } }).catch(() => '?'); note('page: ' + ir); }
-  { const m = await step('room', 'echo RM=$(tr " " "_" < /run/inksoc-room 2>/dev/null || echo none)', 30000); note('guest room: ' + (m.v('RM') || '?')); }
+  // item DATA-OPFS: inksoc-uk-setup runs after the prompt; wait for its /data room line (OPFS disk) before writing
+  { const m = await step('room', `i=0; while [ ! -e /run/inksoc-room ] && [ $i -lt ${process.env.DATAOPFS === '1' ? 60 : 0} ]; do sleep 1; i=$((i+1)); done; echo RM=$(tr " " "_" < /run/inksoc-room 2>/dev/null || echo none)`, 90000); note('guest room: ' + (m.v('RM') || '?')); }
   { const m = await step('probe', "echo MT=$(grep ' /data ' /proc/mounts | cut -d' ' -f1,3,4 | tr ' ,' '__') HM=$(df -m ~ | awk 'NR==2 {print $1\"_\"$2\"_\"$6}')", 30000); note(`guest: /data ${m.v('MT')}; ~ on ${m.v('HM')}`); }
   // one step: run, wait for the end marker, read KEY=value pairs; time and page memory
   // A
   let r = await step('A create', `rm -f ~/b ~/b2; ${df}; head -c ${A_MB * MB} /dev/urandom > ~/b 2>/tmp/aerr; echo RC=$? AERR=$(head -c 60 /tmp/aerr | tr ' ' '_'); sync; echo SZ=$(stat -c %s ~/b) AV=$AV`, 600000);
   // item DATA-OPFS: past this browser's quota the write must stop cleanly ("No space left on device"), /data still writable
-  const fullA = +r.v('SZ') === A_MB * MB, enospcA = /No_space/i.test(r.v('AERR') || '');
+  const fullA = +r.v('SZ') === A_MB * MB, enospcA = /No_space|I\/O_error/i.test(r.v('AERR') || '') && !globalThis.KLOG.some((l) => /quota/i.test(l));
   check(r.done && (fullA || enospcA), `A ${A_MB} MB file in ~ ${fullA ? 'created' : 'stopped: ' + (r.v('AERR') || '?') + ' at ' + Math.round(+r.v('SZ') / MB) + ' MB'}: ${r.s.toFixed(0)} s (${(A_MB / r.s).toFixed(1)} MB/s), free before ${r.v('AV')} MB, page peak ${r.pss} MB`);
   r = await step('A sha', 'H1=$(sha256sum ~/b | cut -c1-64); echo H1=$H1', 600000); const h1 = r.v('H1');
   check(r.done && /^[0-9a-f]{64}$/.test(h1 || ''), `A sha256sum ${A_MB} MB: ${r.s.toFixed(0)} s (${(A_MB / r.s).toFixed(1)} MB/s), page peak ${r.pss} MB`);

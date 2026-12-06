@@ -157,7 +157,7 @@ if /bin/busybox grep -q ' /data ' /proc/mounts 2>/dev/null; then
     x=$(( ${4:-0} - INKSOC_DATAROOM ))
     if [ $x -ge 64 ] && fallocate -l ${x}M $r 2> /dev/null; then
       chmod 0 $r; echo "/data: $INKSOC_DATAROOM MB free in this browser's storage quota ($x MB held in $r)" > /run/inksoc-room
-    else rm -f $r; fi ;;
+    else rm -f $r; echo "/data: $INKSOC_DATAROOM MB free in this browser's storage quota (no reserve needed)" > /run/inksoc-room; fi ;;
   esac
 fi
 if [ "${INKSOC_SWAP:-1}" != 0 ] && /bin/busybox grep -q ' /data ' /proc/mounts 2>/dev/null; then

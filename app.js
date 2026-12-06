@@ -318,7 +318,7 @@ async function showData() {
   const user = pref.get('alpine-user', '');
   $('data-text').textContent = size ? (user ? 'User ' + user + ' · ' : '') + fmtMb(size) + ' of files and programs saved in this browser.' : 'Nothing saved yet. The first start asks you to create a user and a password (like WSL).';
   $('erase').disabled = !size;
-  if (UK) { $('data-text').textContent = 'unkernel keeps /data and your changes to Linux (installed programs) in this browser (OPFS for a new disk in Safari, else IndexedDB). Erase = start from a clean disk.'; $('erase').disabled = false; }
+  if (UK) { $('data-text').textContent = 'unkernel keeps /data and your changes to Linux (installed programs) in this browser (IndexedDB). Erase = start from a clean disk.'; $('erase').disabled = false; }
 }
 showData();
 $('erase').onclick = () => {
@@ -326,7 +326,7 @@ $('erase').onclick = () => {
     if (!confirm('Erase the saved Linux disk of this browser (/data, installed programs, your changes) and start again from a clean Alpine? Copy files you need first with the Files window.')) return;
     stop(false).then(() => new Promise((res) => { try { const r = indexedDB.deleteDatabase('kwdisk:kwdata-v1'); r.onsuccess = r.onerror = r.onblocked = () => res(); } catch (e) { res(); } }))
       .then(() => navigator.storage.getDirectory().then((t) => t.getDirectoryHandle('kwdisk')).then((k) => k.removeEntry('kwdata-v1', { recursive: true })).catch(() => {})) // item DATA-OPFS: /data in OPFS too
-      .then(() => { try { localStorage.removeItem('uk-disk-engine'); localStorage.removeItem('inksoc-data-backend'); } catch (e) {} $('data-text').textContent = 'Saved disk erased: the next start makes a clean one.'; });
+      .then(() => { try { localStorage.removeItem('uk-disk-engine'); } catch (e) {} $('data-text').textContent = 'Saved disk erased: the next start makes a clean one.'; });
     return;
   }
   if (!confirm('Erase your Linux user, files and installed programs, and start again from a clean Alpine?')) return;
@@ -418,7 +418,7 @@ function ukEngine() {
     terminate() { dead = true; if (eng) eng.stop(); },
   };
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
-  import('./unkernel.js?v=74').then((mod) => {
+  import('./unkernel.js?v=75').then((mod) => {
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);
     if (dead) eng.stop();
