@@ -6,7 +6,7 @@
 
 <p align="center"><b><a href="https://hub.inkdos.workers.dev/InkShell/">Open InkShell</a></b> · part of <a href="https://github.com/InkDOSHub/inkdoshub.github.io">InkDOS Hub</a> · MIT license</p>
 
-**[How it works: full technical document](docs/ARCHITECTURE.md)** (engine, JIT, memory, storage, network, measured numbers).
+**[How it works: full technical document](docs/ARCHITECTURE.md)** (engine, JIT, memory, storage, network, measured numbers) · **[What fits and what does not](docs/LIMITS.md)**.
 
 ## What it is
 
@@ -41,23 +41,10 @@ What fits, what is slow and what does not fit, with measured numbers: [docs/LIMI
 - **Engine: unkernel.** A real Linux kernel compiled to WebAssembly ([pithings/unkernel](https://github.com/pithings/unkernel), 0.3.0) runs Alpine Linux for aarch64 in the page; `apk add` installs native Alpine packages. It needs WebAssembly JSPI and memory64 (Chrome/Edge 137+, Safari and iPadOS 27). Cores in Settings: 1 = kernel in the page, 2 or more = kernel in Web Workers.
 - **Reserve: InkSoC.** Our own x86-64 engine ([InkDOSHub/InkSoC](https://github.com/InkDOSHub/InkSoC), [ENGINE.md](ENGINE.md)) runs Alpine 3.21 x86-64. It is frozen (bug fixes only) and starts only from the button at the bottom of Settings or with `?engine=x86`.
 - **WASM programs:** python3, git, vim, clang, ffmpeg, coreutils, sqlite, jq and more run beside the kernel through InkShell's own bridge, as separate `.wasm` files fetched on demand.
-- **Files:** `/data` lives in the browser (IndexedDB); `/mnt` reads device files in pieces through `File.slice`, never the whole file in RAM.
+- **Files:** `/data` lives in the browser (OPFS, the private file system, in Safari; IndexedDB elsewhere; an older IndexedDB disk is moved to OPFS at the first start). The guest sees only the room the browser allows, so a full disk ends with `No space left on device`; `/mnt` reads device files in pieces through `File.slice`, never the whole file in RAM.
 - **Network:** Wisp relay, tried in order: our own Cloudflare Worker relay (`relay/`), then `wss://anura.pro/`, then `wss://wisp.mercurywork.shop/v86/`; or none (`?net=0`); `?wisp=` accepts only `wss://` URLs.
 - Inside InkOS (`?inkos=1`) it becomes the Terminal app.
 - Numbers in the docs come from GitHub Actions ([CI-Chromium], [CI-WebKit]), not a real iPad. Details: `ROADMAP.md`, `docs/GERENTE.md`, `docs/ABOUT.md`.
-
-### Repository layout
-
-| Path | What |
-|---|---|
-| `index.html`, `app.js`, `worker.js`, `sw.js` | page, engine worker, service worker |
-| `unkernel.js`, `inkwasi*.js`, `mnt-fs.js`, `monitor.js`, `dl.js` | unkernel engine glue, WASI bridge, `/mnt`, monitor, `dl` |
-| `wasi.js`, `wasi-worker.js`, `inkvideo.js` | WASM catalog programs |
-| `engine.wasm`, `engine-src/`, `linux.patch`, `engine-base.txt` | InkSoC engine |
-| `overlay/`, `alpine-rootfs.tar.gz`, `busybox` | what InkShell adds on top of Alpine; x86 root file system |
-| `vendor/` | xterm.js and unkernel |
-| `tools/`, `tests/`, `.github/workflows/` | build tools, tests and CI (tests run only on GitHub Actions) |
-| `docs/`, `ROADMAP.md`, `CLAUDE.md` | handbook, code map, queue and project rules |
 
 ## Inspirations
 
@@ -100,7 +87,7 @@ GPL programs of the catalog never enter the engine or the page: they are separat
 
 ## Tests
 
-Tests run only on GitHub Actions: `test.yml` (light Linux test on every PR), `bench.yml` and one measurement workflow per item. Locally, only build (`cargo check`) and syntax checks (`node --check`). Details in `CLAUDE.md`.
+Tests run only on GitHub Actions: `test.yml` (light Linux test) and the guard workflows (swap S1/S3/S4, BF1 upgrade, STAB-BIG, STAB-SESSION, DATA-OPFS, NET-RESUME, ST1) on every PR that touches what they cover; finished measurements and benchmarks run by hand (workflow_dispatch). Locally, only build (`cargo check`) and syntax checks (`node --check`). Details in `CLAUDE.md`.
 
 ## Part of InkDOS Hub
 
@@ -113,7 +100,3 @@ Other InkDOS Hub repositories: [Hub](https://github.com/InkDOSHub/inkdoshub.gith
 - **InkShell's own code** (the page, the bridge, the catalog tooling, scripts) is [MIT](LICENSE).
 - **The Linux kernel** used by the engine ([unkernel](https://github.com/pithings/unkernel), GPL-2.0) and **some catalog programs** (GPL, LGPL, Apache, BSD and others) keep their own licenses. Each one is listed in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) with its version and a link to its source.
 - GPL code runs only as the kernel or as separate programs (separate `.wasm` files, downloaded on demand); it is not mixed into InkShell's MIT code.
-
-## Part of InkDOS Hub
-
-InkShell is one of the apps of [InkDOS Hub](https://hub.inkdos.workers.dev/), a free, open-source home screen of tools for iPad, iPhone and PC. Other repositories: [Hub](https://github.com/InkDOSHub/inkdoshub.github.io) · [InkSoC](https://github.com/InkDOSHub/InkSoC) · [InkCam](https://github.com/InkDOSHub/InkCam) · [InkMind](https://github.com/InkDOSHub/InkMind) · [InkArcade](https://github.com/InkDOSHub/InkArcade) · [InkBench](https://github.com/InkDOSHub/InkBench)

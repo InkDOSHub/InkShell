@@ -1,9 +1,8 @@
 name: TS-MEM Turnstile cost
 # Item TS-MEM (measure only): page memory and boot time with vs without the R4 Turnstile iframe (tests/ts-mem.mjs).
 # WebKit only, 3 runs per mode, alternating.
+# Polish 6/12: measurement finished (see ROADMAP); run by hand (workflow_dispatch), not on every PR.
 on:
-  pull_request:
-    paths: ['tests/ts-mem.mjs', '.github/workflows/ts-mem.yml']
   workflow_dispatch:
 jobs:
   tsmem:

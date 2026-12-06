@@ -1,8 +1,7 @@
 name: F4 guest RAM
 # Item F4: WebKit guest RAM cap A/B, ?mem=384 vs 256 (320 once), reps interleaved on the same runner: MEM1 sequence peak PSS + memtest 820M (tests/f4-guest-ram.mjs).
+# Polish 6/12: measurement finished (see ROADMAP); run by hand (workflow_dispatch), not on every PR.
 on:
-  pull_request:
-    paths: ['tests/f4-guest-ram.mjs', '.github/workflows/f4-guest-ram.yml']
   workflow_dispatch:
 jobs:
   f4:

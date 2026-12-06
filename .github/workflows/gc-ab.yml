@@ -2,9 +2,8 @@ name: GC A/B
 # Items H1/H2: allocation burst every 16 MB received, inside the kernel Worker (gcprobe.js, default on in WebKit since H2).
 # H2 check: the WHOLE MEM1 sequence without memtest (boot, 25 MB wget, apk add python3, 60 MB wget, apk add --native nodejs, rest),
 # WebKit, ?mem=384, ?ukgc=off vs the default, interleaved, 2 runs each. Gain rule: whole-sequence peak PSS lower by >= 100 MB.
+# Polish 6/12: measurement finished (see ROADMAP); run by hand (workflow_dispatch), not on every PR.
 on:
-  pull_request:
-    paths: ['gcprobe.js', 'tests/mem1-page-memory.mjs', '.github/workflows/gc-ab.yml']
   workflow_dispatch:
 jobs:
   gcab:

@@ -1,8 +1,7 @@
 name: STAB-CLOCK guest clock vs page clock
 # Item STAB-CLOCK (owner 5/12): does the guest clock move during sleep, busy work and idle? Real page (unkernel, WebKit). Measurement.
+# Polish 6/12: measurement finished (see ROADMAP); run by hand (workflow_dispatch), not on every PR.
 on:
-  pull_request:
-    paths: ['tests/stab-clock.mjs', '.github/workflows/stab-clock.yml']
   workflow_dispatch:
 jobs:
   stab-clock:

@@ -666,7 +666,7 @@ export function boot({ emit }) {
     // item DATA-OPFS: the browser may let this site store less than /data shows free (CI WebKit: ~1-2 GB; past it a write
     // fails with QuotaExceededError and ext4 remounts /data read-only). The guest gets the room in MB (INKSOC_DATAROOM) and
     // holds the rest in a reserve file, so a big write ends with "No space left on device" and /data stays writable.
-    dataRoomMB = opfsData ? await dataRoom(plan, swapSpecs ? plan.mb : 0) : -1; // the OPFS disk only, for now
+    dataRoomMB = opfsData ? await dataRoom(plan, swapSpecs ? plan.mb : 0) : -1; // the OPFS disk only (IndexedDB has its own limits)
     info.dataRoom = dataRoomMB;
     const WORKER = SMP || !!swapSpecs || opfsData;
     if (cpus > 1) dim('[ .. ] ' + (SMP ? 'Kernel in Web Workers (' + cpus + ' CPUs)' : 'Kernel in the page: 1 CPU (more need an isolated page)'));
@@ -702,9 +702,8 @@ export function boot({ emit }) {
       // in memory (another tab, or BF1): a copy of the saved disk when it is at most 256 MiB, else a fresh /data
       const disk = { kind: 'data', template: 'bundled', mode: lock.mode, ...(lock.mode !== 'persistent' ? { snapshotLimit: 268435456 } : {}) };
       if (uk.diskGiB > 0) disk.size = uk.diskGiB * 1073741824; // the saved disk only grows (unkernel relabels it, the guest resizes its file system)
-      // item DATA-OPFS (STAB-BIG: 1 GB written to ~ on the IndexedDB disk = page 4-5.6 GB and then a read-only remount): /data in
-      // OPFS (kwdisk/kwdata-v1, written from the kernel Worker like the swap disk, no page copy of the written blocks). Needs the
-      // kernel in a Worker and the persistent lock. Round 1: only with ?dataopfs=1 (a fresh disk; no migration of the old one yet)
+      // item DATA-OPFS/DATA-OPFS2: /data in OPFS (written from the kernel Worker, no page copy of the written blocks); needs the
+      // persistent lock (OPFS has no in-memory copy mode). dataToOpfs moves a saved IndexedDB disk first.
       if (opfsData && lock.mode === 'persistent' && await dataToOpfs(dim)) { disk.backend = 'opfs'; info.dataOpfs = true; }
       disks.push(disk);
       if (lock.mode !== 'persistent' && !memData) dim('[another tab has the saved disk: this tab\'s /data is a copy in memory]');

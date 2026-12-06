@@ -2,13 +2,9 @@ name: Everyday commands bench
 # Item 88 (measure only): which everyday terminal commands still run on x86 (busybox) with every small catalog WASM
 # tool installed, and how slow each is vs the native runner. Chromium only, 2 reps in the VM. Started by hand or when a PR
 # touches these files.
+# Polish 6/12: measurement finished (see ROADMAP); run by hand (workflow_dispatch), not on every PR.
 on:
   workflow_dispatch:
-  pull_request:
-    paths:
-      - '.github/workflows/cmds-bench.yml'
-      - 'tests/bench/browser-cmds*'
-      - 'tests/bench/cmds*'
 permissions:
   contents: read
 concurrency:

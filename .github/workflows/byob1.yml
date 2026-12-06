@@ -1,9 +1,8 @@
 name: BYOB1 returnable buffers
 # Item BYOB1 (measure only, owner 4/12: first in the queue): does a fetch body read with a BYOB reader (one reused buffer) leave
 # less JS garbage in WebKit than the WebSocket path (a new ArrayBuffer per message, the Wisp relay today)? 200 MB per run, 2 runs per mode.
+# Polish 6/12: measurement finished (see ROADMAP); run by hand (workflow_dispatch), not on every PR.
 on:
-  pull_request:
-    paths: ['tests/byob1.mjs', '.github/workflows/byob1.yml']
   workflow_dispatch:
 jobs:
   byob1:

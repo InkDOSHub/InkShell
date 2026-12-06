@@ -2,12 +2,12 @@
 
 This is GitHub configuration (repository Settings), not code. The manager hands it to the owner, who pastes it there.
 
-**Description** (under 350 characters):
+**Description** (under 350 characters; updated 6/12):
 
-> Alpine Linux terminal in the browser, built for Safari/WebKit on iPad (also iPhone and PC). Works offline, with apk, internet and your files (big folders and files without loading them into RAM). WebAssembly program catalog (python3, git, vim, clang). Part of InkDOS Hub.
+> A real Linux computer in your browser: Alpine Linux on a Linux kernel compiled to WebAssembly (unkernel). Built for Safari on iPad, also iPhone and PC. Offline, apk add, your files kept in the browser, device folders at /mnt, swap for big programs. Part of InkDOS Hub.
 
 **Website:** https://hub.inkdos.workers.dev/InkShell/
 
-**Topics** (10):
+**Topics** (12):
 
-`terminal` `alpine-linux` `webassembly` `wasm` `browser` `ipad` `safari` `linux` `offline` `inkdos`
+`terminal` `alpine-linux` `webassembly` `wasm` `browser` `ipad` `iphone` `safari` `linux` `linux-kernel` `offline` `inkdos`

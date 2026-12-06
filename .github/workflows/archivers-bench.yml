@@ -3,13 +3,9 @@ name: Archivers bench
 # Item 68 (proof of gain): busybox x86 (JIT) vs WebAssembly gzip (zlib), xz (liblzma), tar (bsdtar), same run, in Chromium (V8) and
 # WebKit (JavaScriptCore, the iPad's engine): gzip -c / gunzip of a 64 MB text, xz -d, tar -c / -x of 4000 files (also with gzip),
 # start cold and warm. Runs when started by hand or when a PR touches these files.
+# Polish 6/12: measurement finished (see ROADMAP); run by hand (workflow_dispatch), not on every PR.
 on:
   workflow_dispatch:
-  pull_request:
-    paths:
-      - '.github/workflows/archivers-bench.yml'
-      - 'tests/bench/browser-archivers*'
-      - 'overlay/etc/inksoc/wasm-catalog'
 permissions:
   contents: read
 concurrency:
