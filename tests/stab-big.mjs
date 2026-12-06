@@ -91,7 +91,7 @@ try {
   // A
   let r = await step('A create', `rm -f ~/b ~/b2; ${df}; head -c ${A_MB * MB} /dev/urandom > ~/b 2>/tmp/aerr; echo RC=$? AERR=$(head -c 60 /tmp/aerr | tr ' ' '_'); sync; echo SZ=$(stat -c %s ~/b) AV=$AV`, 600000);
   // item DATA-OPFS: past this browser's quota the write must stop cleanly ("No space left on device"), /data still writable
-  const fullA = +r.v('SZ') === A_MB * MB, enospcA = /No_space|I\/O_error/i.test(r.v('AERR') || '') && !globalThis.KLOG.some((l) => /quota/i.test(l));
+  const fullA = +r.v('SZ') === A_MB * MB, enospcA = /No_space|I\/O_error/i.test(r.v('AERR') || '') && !globalThis.KLOG.some((l) => /QuotaExceeded|quota has been exceeded/i.test(l)) /* not ext4's 'Quota mode: disabled' */;
   check(r.done && (fullA || enospcA), `A ${A_MB} MB file in ~ ${fullA ? 'created' : 'stopped: ' + (r.v('AERR') || '?') + ' at ' + Math.round(+r.v('SZ') / MB) + ' MB'}: ${r.s.toFixed(0)} s (${(A_MB / r.s).toFixed(1)} MB/s), free before ${r.v('AV')} MB, page peak ${r.pss} MB`);
   r = await step('A sha', 'H1=$(sha256sum ~/b | cut -c1-64); echo H1=$H1', 600000); const h1 = r.v('H1');
   check(r.done && /^[0-9a-f]{64}$/.test(h1 || ''), `A sha256sum ${A_MB} MB: ${r.s.toFixed(0)} s (${(A_MB / r.s).toFixed(1)} MB/s), page peak ${r.pss} MB`);
