@@ -12,7 +12,7 @@
 
 InkShell is a Linux terminal (Alpine Linux) that runs inside the web page. It is built first for Safari on the iPad (and the XeOS host app), then iPhone and PC. After the first load it works offline, except for things that need the internet (installing programs, downloads).
 
-The terminal runs as root (no user or password to set up; your files are in `/home/user`, the home folder). Type `help` for the guide.
+The terminal runs as root (no user or password to set up; home is `/root`; files of earlier versions are in `~/user`). Type `help` for the guide.
 
 ## What you can do
 

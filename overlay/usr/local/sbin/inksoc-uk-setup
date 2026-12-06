@@ -25,8 +25,9 @@ b=/proc/sys/fs/binfmt_misc
 [ -e $b/wasi ] && echo -1 > $b/wasi
 [ -e $b/inkwasi ] || printf '%s' ':inkwasi:M::\x00asm\x01\x00\x00\x00::/usr/lib/inksoc/inkwasi:P' > $b/register
 echo "inksoc-uk-setup: WebAssembly programs run through inkwasi"
-# item ROOT (owner 6/12): the console runs as root (kw.user=root); root's home = the image user's folder, where the files are
-[ -d /home/user ] && grep -q '^root:[^:]*:0:0:[^:]*:/root:' /etc/passwd && sed -i 's#^\(root:[^:]*:0:0:[^:]*:\)/root:#\1/home/user:#' /etc/passwd
+# item ROOT (owner 6/12): the console runs as root (kw.user=root), home /root; the files of earlier versions stay in
+# /home/user, reachable as ~/user
+[ -d /home/user ] && [ ! -e /root/user ] && ln -s /home/user /root/user || true
 # item M15b: WebAssembly gzip, grep and sort where they win. On this engine busybox is aarch64 code run by an emulator; on big
 # input the catalog builds are much faster ([CI-Chromium] M15: grep -c 0.12x, gzip compress 0.20x, sort -k 0.15x of the busybox
 # time) but each start costs ~40 ms more (busybox ~1.5 ms). So only these three, and a small dispatcher in /usr/local/sbin (before
