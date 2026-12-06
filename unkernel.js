@@ -101,15 +101,19 @@ async function dataToOpfs() {
   try { if (indexedDB.databases) idb = (await indexedDB.databases()).some((d) => d.name === 'kwdisk:kwdata-v1'); } catch (e) {}
   if (idb === false) { try { localStorage.setItem('inksoc-data-backend', 'opfs'); } catch (e) {} return true; } // a new disk
   const r = await new Promise((res) => {
-    let w; try { w = new Worker('datamove-worker.js?v=1', { type: 'module' }); } catch (e) { res({ err: { name: 'Error', message: String(e && e.message || e) } }); return; }
-    let last = 0;
+    let w; try { w = new Worker('datamove-worker.js?v=2', { type: 'module' }); } catch (e) { res({ err: { name: 'Error', message: String(e && e.message || e) } }); return; }
+    let last = 0, seen = Date.now();
+    // no word from the worker for 60 s (a module that does not load, a stuck file handle): keep IndexedDB this time
+    const dog = setInterval(() => { if (Date.now() - seen > 60000) { clearInterval(dog); w.terminate(); res({ err: { name: 'TimeoutError', message: 'the move did not answer in 60 s' } }); } }, 5000);
     w.onmessage = (e) => {
-      const m = e.data || {};
-      if (m.log) console.log(m.log);
+      const m = e.data || {}; seen = Date.now();
+      if (m.ready) console.log('[datamove] worker ready');
+      if (m.log) console.log('[datamove] ' + m.log);
+      if (m.err) console.log('[datamove] error: ' + m.err.name + ': ' + m.err.message);
       if (m.p && m.p.total > 256 && Date.now() - last > 3000) { last = Date.now(); dim('[moving /data to faster storage: ' + Math.round(100 * m.p.done / m.p.total) + '%]'); }
-      if (m.ok || m.err) { w.terminate(); res(m); }
+      if (m.ok || m.err) { clearInterval(dog); w.terminate(); res(m); }
     };
-    w.onerror = (e) => { w.terminate(); res({ err: { name: 'Error', message: e.message || 'worker error' } }); };
+    w.onerror = (e) => { clearInterval(dog); w.terminate(); console.log('[datamove] worker error: ' + (e.message || '?')); res({ err: { name: 'Error', message: e.message || 'worker error' } }); };
     w.postMessage({ go: 1 });
   });
   if (r.ok) {

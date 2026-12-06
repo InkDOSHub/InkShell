@@ -32,11 +32,16 @@ function web() {
 const srv = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x'), p = path.join(root, decodeURIComponent(u.pathname));
   if (!p.startsWith(root) || !fs.existsSync(p) || !fs.statSync(p).isFile()) { res.writeHead(404); res.end(); return; }
-  res.writeHead(200, { 'content-type': TYPES[path.extname(p)] || 'application/octet-stream', 'cache-control': 'no-store' });
-  fs.createReadStream(p).pipe(res);
+  const h = { 'content-type': TYPES[path.extname(p)] || 'application/octet-stream', 'cache-control': 'no-store' };
+  const size = fs.statSync(p).size, m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+  if (m) { // the SDK reads the distro disk in ranges
+    const a = m[1] ? +m[1] : size - +m[2], b = m[1] && m[2] ? Math.min(+m[2], size - 1) : size - 1;
+    res.writeHead(206, { ...h, 'accept-ranges': 'bytes', 'content-range': `bytes ${a}-${b}/${size}`, 'content-length': b - a + 1 });
+    fs.createReadStream(p, { start: a, end: b }).pipe(res);
+  } else { res.writeHead(200, { ...h, 'accept-ranges': 'bytes', 'content-length': size }); fs.createReadStream(p).pipe(res); }
 }).listen(PORT);
 
-let ctx = null, p = null, k = 0;
+let ctx = null, p = null, k = 0; const DM = [];
 const text = () => p.evaluate(() => { const b = term.buffer.active; let s = ''; for (let i = 0; i < b.length; i++) s += b.getLine(i).translateToString(true) + '\n'; return s; }).then(strip);
 const until = async (re, ms) => { const t0 = Date.now(); for (;;) { const s = await text(); if (re.test(s)) return s; if (Date.now() - t0 > ms) { console.log('---- terminal ----\n' + s.slice(-1500)); return null; } await p.waitForTimeout(300); } };
 const step = async (cmd, ms = 120000) => {
@@ -59,7 +64,7 @@ const kw = () => p.evaluate(async () => { try { const d = await (await navigator
 try {
   ctx = await (WK ? webkit : chromium).launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 'mig-')), { viewport: { width: 1200, height: 800 } });
   p = ctx.pages()[0] || await ctx.newPage();
-  p.on('console', (m) => { const t = m.text(); if (/data disk|moved|IndexedDB|OPFS/i.test(t)) console.log('[console] ' + t.slice(0, 200)); });
+  p.on('console', (m) => { const t = m.text(); if (/data disk|moved|IndexedDB|OPFS|datamove/i.test(t)) { console.log('[console] ' + t.slice(0, 200)); if (/datamove/.test(t)) DM.push(t.slice(0, 140)); } });
   // 1. IndexedDB disk with a file
   let b = await boot('&dataopfs=0');
   let v = await step('head -c 16777216 /dev/urandom > ~/mig.bin; sync; echo H=$(sha256sum ~/mig.bin | cut -c1-64)');
@@ -73,7 +78,7 @@ try {
   const opfs = await kw(), ls = await p.evaluate(() => { try { return localStorage.getItem('inksoc-data-backend'); } catch (e) { return '?'; } });
   check(!!moved, `2. move at boot: ${moved ? moved[0] : stays ? stays[0] : 'no message'} (boot ${b.ms} ms, page ${web()} MB)`);
   check(v('H2') === h, `2. file after the move: ${v('H2') === h ? 'same sha256' : 'DIFFERS/missing (' + (v('H2') || '-') + ')'}; OPFS kwdisk: ${opfs}; backend ${ls}`);
-  note(`room: ${v('RM')}`);
+  note(`room: ${v('RM')}`); note('move log: ' + (DM.slice(-3).join(' | ') || 'none'));
   await p.waitForTimeout(8000); // the moved IndexedDB blocks are removed after a good boot
   const idb = await p.evaluate(async () => { try { return (await indexedDB.databases()).map((d) => d.name).join(',') || 'none'; } catch (e) { return '?'; } });
   note(`IndexedDB databases after the move: ${idb}`);
