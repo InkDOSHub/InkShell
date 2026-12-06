@@ -88,8 +88,10 @@ try {
   { const m = await step('room', `i=0; while [ ! -e /run/inksoc-room ] && [ $i -lt ${process.env.DATAOPFS === '0' ? 0 : 60} ]; do sleep 1; i=$((i+1)); done; echo RM=$(tr " " "_" < /run/inksoc-room 2>/dev/null || echo none)`, 90000); note('guest room: ' + (m.v('RM') || '?')); }
   { const m = await step('probe', "echo MT=$(grep ' /data ' /proc/mounts | cut -d' ' -f1,3,4 | tr ' ,' '__') HM=$(df -m ~ | awk 'NR==2 {print $1\"_\"$2\"_\"$6}')", 30000); note(`guest: /data ${m.v('MT')}; ~ on ${m.v('HM')}`); }
   // one step: run, wait for the end marker, read KEY=value pairs; time and page memory
-  // A
-  let r = await step('A create', `rm -f ~/b ~/b2; ${df}; head -c ${A_MB * MB} /dev/urandom > ~/b 2>/tmp/aerr; echo RC=$? AERR=$(head -c 60 /tmp/aerr | tr ' ' '_'); sync; echo SZ=$(stat -c %s ~/b) AV=$AV`, 600000);
+  // A (A_SKIP=1: item MNT-CI runs only B)
+  let r;
+  if (!process.env.A_SKIP) {
+  r = await step('A create', `rm -f ~/b ~/b2; ${df}; head -c ${A_MB * MB} /dev/urandom > ~/b 2>/tmp/aerr; echo RC=$? AERR=$(head -c 60 /tmp/aerr | tr ' ' '_'); sync; echo SZ=$(stat -c %s ~/b) AV=$AV`, 600000);
   // item DATA-OPFS: past this browser's quota the write must stop cleanly ("No space left on device"), /data still writable
   const fullA = +r.v('SZ') === A_MB * MB, enospcA = /No_space|I\/O_error/i.test(r.v('AERR') || '') && !globalThis.KLOG.some((l) => /QuotaExceeded|quota has been exceeded/i.test(l)) /* not ext4's 'Quota mode: disabled' */;
   check(r.done && (fullA || enospcA), `A ${A_MB} MB file in ~ ${fullA ? 'created' : 'stopped: ' + (r.v('AERR') || '?') + ' at ' + Math.round(+r.v('SZ') / MB) + ' MB'}: ${r.s.toFixed(0)} s (${(A_MB / r.s).toFixed(1)} MB/s), free before ${r.v('AV')} MB, page peak ${r.pss} MB`);
@@ -105,12 +107,15 @@ try {
   check(r.done && r.v('RW') === 'ok' && r.v('RO') !== '1', `A ~ still writable after: ${r.v('RW') === 'ok' && r.v('RO') !== '1' ? 'yes' : 'NO (read-only /data)'}`);
   check(r.done, `A rm: ${r.s.toFixed(1)} s, free after ${r.v('AV3')} MB`);
   await p.waitForTimeout(30000); note(`A page memory 30 s after rm: ${web()} MB`);
+  }
   if (!process.env.B_SKIP) {
   // B
   await p.setInputFiles('#mountdir', dir);
   r = await step('B mount', 'i=0; while [ $i -lt 60 ] && ! ls /mnt/*/big.bin >/dev/null 2>&1; do sleep 1; i=$((i+1)); done; echo BF=$(ls /mnt/*/big.bin) BS=$(stat -c %s /mnt/*/big.bin)', 120000);
   const bf = r.v('BF');
-  if (!bf) { const t = await text(); note('B screen: ' + t.split('\n').filter((l) => /mnt|mount|could not/i.test(l)).slice(-3).join(' | ').slice(0, 220)); const m = await step('B ls', 'echo LS=$(ls -la /mnt | tr -s " " | tr "\\n" ";" | head -c 200)', 30000); note('B ls /mnt: ' + (m.v('LS') || '?')); }
+  if (!bf) { const t = await text(); note('B screen: ' + t.split('\n').filter((l) => /mnt|mount|could not/i.test(l)).slice(-3).join(' | ').slice(0, 220)); const m = await step('B ls', 'echo LS=$(ls -la /mnt | tr -s " " | tr "\\n" ";" | head -c 200)', 30000); note('B ls /mnt: ' + (m.v('LS') || '?'));
+    const pg = await p.evaluate(() => JSON.stringify({ page: [...mounted.keys()], worker: !!w, uk: (window.__uk && window.__uk.mounts) || null })).catch((e) => 'eval error ' + e.message); note('B page mounts: ' + pg);
+    const pm = await step('B proc', "echo PM=$(grep -c ' /mnt' /proc/mounts) PL=$(grep ' /mnt' /proc/mounts | cut -d' ' -f2,3 | tr ' \\n' '_;' | head -c 200)", 30000); note(`B /proc/mounts: ${pm.v('PM')} ${pm.v('PL') || ''}`); }
   check(r.done && +r.v('BS') === B_MB * MB, `B folder at ${bf} with the ${B_MB} MB file (size ${r.v('BS')})`);
   if (bf) {
     r = await step('B sha', `echo BH=$(sha256sum ${bf} | cut -c1-64)`, 900000);

@@ -1,0 +1,36 @@
+name: MNT-CI folder input at /mnt
+# Item MNT-CI: why /mnt (folder input) mounted nothing in STAB-BIG. Runs only part B of tests/stab-big.mjs
+# (A_SKIP=1) with a 2 GB file (round 1: 256 MB passed on both), on WebKit and Chromium, with page/worker/proc mount diagnostics.
+on:
+  pull_request:
+    paths: ['.github/workflows/mnt-ci.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mnt:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [webkit, chromium]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Playwright 1.65.1
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps ${{ matrix.browser }}'
+      - name: MNT-CI ${{ matrix.browser }}
+        timeout-minutes: 14
+        shell: bash
+        env:
+          BROWSER: ${{ matrix.browser }}
+          A_SKIP: '1'
+          B_MB: '2048'
+        run: set -o pipefail; timeout 800 node tests/stab-big.mjs 2>&1 | tee mnt.log
+      - name: Summary
+        if: always()
+        run: '{ cat stab-big-summary.txt 2>/dev/null || { echo "=== SUMMARY ==="; echo "FAIL mnt-ci did not finish"; tail -n 8 mnt.log; }; } | tee -a "$GITHUB_STEP_SUMMARY"'

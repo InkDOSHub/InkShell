@@ -11,6 +11,7 @@ on:
       - "M10 memory parts"
       - "M11 apk memory"
       - "MEM1 page memory"
+      - "MNT-CI folder input at /mnt"
       - "M14 files"
       - "M16 SDK copies"
       - "M19 non-blocking pipes"
