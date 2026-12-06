@@ -6,15 +6,15 @@
 //   overlayFs(files)    a file list + a writable overlay in private storage (IndexedDB), changes()/blobOf() to save out
 //   hostMount(src)      either of the above -> { fs, readOnly } for createKernel({ mounts }) / vm.mount()
 //
-// A file is never read whole: each guest read asks File.slice(a, b).arrayBuffer() for 2 MB pieces,
+// A file is never read whole: each guest read asks File.slice(a, b).arrayBuffer() for 1 MB pieces,
 // kept in one small LRU (<= 16 MB for all files) with sequential read-ahead (pieces <= 2 MB keep the
 // WebKit web process bounded, item 65). Writes (handleFs) go to 64 KB dirty extents and reach the
 // folder as positioned writes of only those extents (createWritable({ keepExistingData: true }) +
 // write({ position }), item 24), or through createSyncAccessHandle when it exists (OPFS in a worker).
 
-const PIECE = 2 << 20;          // bytes per File.slice (item MNT-FIX: 1 MB -> 2 MB; 256 KB gave more garbage)
+const PIECE = 1 << 20;          // bytes per File.slice (item MNT-FIX measured 256 KB and 2 MB: both gave a higher page peak)
 const CACHE_MAX = 16 << 20;     // all cached pieces, every file
-const AHEAD = 2;                // pieces read ahead on a sequential read (4 MB)
+const AHEAD = 4;                // pieces read ahead on a sequential read
 const EXT = 64 << 10;           // dirty extent
 const DIRTY_MAX = 8 << 20;      // flush once this much is dirty
 
