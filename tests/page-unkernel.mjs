@@ -127,7 +127,7 @@ try {
     return r;
   }));
   check(ui.tut && ui.heads === 8, 'About window has the 8 tutorial sections (getting started ... what fits)', JSON.stringify({ tut: ui.tut, heads: ui.heads }));
-  check(ui.about && /^\d+,\d+,\d+$/.test(ui.sliders) && !/(^|,)0(,|$)/.test(ui.sliders) && ui.net && ui.distro && /MiB/.test(ui.bars) && ui.memV === '384 MB',
+  check(ui.about && /^\d+,\d+,\d+$/.test(ui.sliders) && !/(^|,)0(,|$)/.test(ui.sliders) && ui.net && ui.distro && /MiB/.test(ui.bars) && ui.memV === ({ 1024: '1 GB', 512: '512 MB', 384: '384 MB' })[ra.a], // RAM-AUTO: the slider shows the default from deviceMemory
     'About window + Settings: sliders with points (cores, memory, disk), network checkbox, distro, live RAM bar', JSON.stringify(ui));
 
   // item M6: overlay + inksoc-uk-setup + the bridge, and the service worker controls the page
