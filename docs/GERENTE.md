@@ -152,6 +152,7 @@ Autorizações em vigor (semana 3, até ter 1/12): sem teto de 30 pts; 27/11 sem
 - **Contorno para o usuário**: comando WASM sem uma função → chamar a versão x86 pelo caminho completo (`busybox find ...`, `/usr/bin/python3` após `apk add --x86 python3`).
 
 ## 10. Log (1 linha por merge, mais nova em cima)
+- 2026-12-06 | INKTOOLS-PROGRESS (#383, 1 pt, 1 round) | onRun(read, total, written) from the WASI core every ~250 ms | green, all runs reach 100% | next: Hub PR (owner merge); BentoPDF frames blank on iPhone (owner screenshot) to check
 - 2026-12-06 | FILES-UI (#382, 1 pt, 2 rounds) | files key -> file manager at ~/Output (Output/Inbox in sidebar), Select file in its bar, Files out of the ⋯ menu, INK_OUT=~/Output | green; s4 opfs flaked once (memtest after reload, no output), green on rerun | next: Hub #122 (owner merge) so inkmenu saves to ~/Output
 - 2026-12-06 | INKTOOLS-OPFS (#381, 3.5 pts, 3 rounds) | InkTools reads Files in 1 MB pieces, outputs > 4 MB to one OPFS disk file per run (Blob slices back) | extract flat +82 MB at 100-800 MB; merge 2.4 MB per MB (was 7.5, qpdf's own copy); CI WebKit quota 1000 MB | next: Hub inktools.js?v=3 bump (owner merge), FILES-UI
 - 2026-12-06 | INKTOOLS-BIG (#380, 1 pt, 2 rounds, measure; round 1 was a test bug: the demo clears #fi) | InkTools qpdf merge / 7zz extract 100-500 MB in WebKit, page PSS peak | page grows 7.3-7.8 MB per MB in for merge, 4.4-6.5 for extract (2x500 MB merge peak 7560 MB): ~100 MB PDFs / ~130 MB zip on a ~1 GB iPad tab | next: INKTOOLS-OPFS (owner decides)
