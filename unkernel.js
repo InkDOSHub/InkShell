@@ -540,6 +540,9 @@ export function boot({ emit }) {
       } catch (e) { console.log('[m14] get failed: ' + (e && e.message || e)); }
       emit({ type: 'file', path: m.path, name: m.name, data, to: m.to });
     } else if (m.type === 'put') {
+      if (!m.name.startsWith('/') && home === '/root') { // FILE-PICK: a file right after boot, before the set-up found the user's home
+        try { const h = await root('for d in /home/*/; do [ -d "$d" ] && { echo "${d%/}"; exit; }; done; echo /root'); home = h.stdout.trim() || '/root'; } catch (e) {}
+      }
       const p = m.name.startsWith('/') ? m.name : home + '/' + m.name;
       // item M14: a File goes into the guest in 1 MiB slices through a pipe (never whole in memory)
       if (m.file) {
