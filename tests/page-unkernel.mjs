@@ -117,7 +117,7 @@ try {
   for (let i = 0; i < 60 && !/pick-done\s*$/m.test(pk.replace(/echo pick-done/g, '')); i++) { await p.waitForTimeout(250); pk = (await text()).slice(-600); }
   check(/14 \/[^\n]*Inbox\/it's a\.pdf/.test(pk) && /^inbox-owner-ok/m.test(pk), "FILE-PICK: a picked file lands in ~/Inbox (owned by the user), its quoted path typed at the prompt", pk);
   // FILES-UI: the "files" key opens the file manager at ~/Output (made on first use), with "Select file"; python gets INK_OUT
-  await p.click('#keys [data-k="file"]');
+  await p.$eval('#keys [data-k="file"]', (b) => b.click()); // a DOM click: Playwright's "stable" wait timed out twice in CI (#384, #385) while the row is fine on the iPhone
   let fp = '';
   for (let i = 0; i < 60 && !/Output/.test(fp); i++) { await p.waitForTimeout(250); fp = await p.evaluate(() => (document.getElementById('dl').hidden ? 'hidden ' : '') + document.getElementById('dl-path').textContent); }
   const pickBtn = await p.evaluate(() => !!document.getElementById('dl-pick') && !document.getElementById('dl-pick').hidden);
