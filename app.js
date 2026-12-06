@@ -58,6 +58,11 @@ const zramOn = () => WEBKIT;
 // ~1100 MB vs ~1300 at 256 [CI-WebKit]; 384 waited on NET-GC cutting the network garbage, which it did not.
 const WK_MEM = 320;
 const DEF_MEM = WEBKIT ? Math.max(128, Math.min(384, +new URLSearchParams(location.search).get('wkmem') || WK_MEM)) : 384;
+// item RAM-AUTO (owner 6/12): outside WebKit (Chrome/Edge on Windows, Mac, Linux, Android) the default guest RAM follows the
+// device RAM the browser reports (navigator.deviceMemory, Chromium only, 8 = 8 GB or more): less swap on the disk, faster.
+// Phones and tablets stay at 512 at most (Android also closes tabs); Firefox/unknown stays 384; WebKit keeps DEF_MEM.
+const DEV_MEM = +navigator.deviceMemory || 0;
+const AUTO_MEM = WEBKIT ? DEF_MEM : DEV_MEM >= 8 && !/Android|Mobi/.test(navigator.userAgent) ? 1024 : DEV_MEM >= 4 ? 512 : DEF_MEM;
 const SWAP_PTS = [2, 4, 8, 16, 32]; // GB; only what is written takes space
 const swapGiB = () => UKP.swapGiB || 8;
 let freeGiB = Infinity, quotaMB = 0, usageMB = 0; // this browser's storage (navigator.storage.estimate)
@@ -66,7 +71,7 @@ const SWAP_SLOW = { zram: 'no slower than RAM (945 vs 667 MB/s touched)', disk: 
 function budget() {
   const s = limits.get();
   const lim = s.minLimit || (s.calib && !s.calib.running && s.calib.mb) || 0;
-  if (!lim) return { pool: WEBKIT ? DEF_MEM : 256, text: (WEBKIT ? 'Programs see 8 GB. Real RAM: ' + memEff() + ' MB, safe for Safari; the rest goes to swap in this browser (Swap below). If Safari closes this tab, set Memory one step lower.' : 'Programs see 8 GB. Real RAM: a safe 256 MB, the rest goes to swap in this browser (Swap below). Set Memory below to use more.') + lowHint };
+  if (!lim) return { pool: WEBKIT ? DEF_MEM : 256, text: (WEBKIT ? 'Programs see 8 GB. Real RAM: ' + memEff() + ' MB, safe for Safari; the rest goes to swap in this browser (Swap below). If Safari closes this tab, set Memory one step lower.' : 'Programs see 8 GB. Real RAM: ' + memEff() + ' MB' + (AUTO_MEM > DEF_MEM && !UKP.mem ? ' (picked from this device\'s ' + (DEV_MEM >= 8 ? '8 GB or more' : DEV_MEM + ' GB') + ' of RAM)' : '') + ', the rest goes to swap in this browser (Swap below). Set Memory below to change it.') + lowHint };
   const pool = Math.max(128, Math.min(WEBKIT ? DEF_MEM : 2048, Math.floor(lim * 0.5 / 64) * 64));
   if (WEBKIT) return { pool: memEff(), text: `Programs see 8 GB. Real RAM: ${memEff()} MB (checked: this device had at least ${lim} MB to spare); the rest goes to swap in this browser (Swap below).` + lowHint };
   return { pool, text: `Programs see 8 GB. Real RAM: ${pool} MB (half of this device's limit, ${lim} MB); the rest goes to swap in this browser (Swap below).` };
@@ -181,7 +186,7 @@ const MEM_PTS = [256, 320, 384, 512, 768, 1024, 1536, 2048, 3072, 4096];
 const DISK_PTS = [2, 4, 8, 16, 32, 64]; // GiB, sparse: only written blocks take space
 const memMax = () => { const s = limits.get(); const lim = s.minLimit || (s.calib && !s.calib.running && s.calib.mb) || 0; return Math.min(WEBKIT ? 384 : 4096, lim ? Math.max(384, Math.floor(lim * 0.75)) : 1024); };
 // WebKit: until the user moves the memory slider the default (DEF_MEM) applies, also over a value saved by an older version or by tune()
-const memEff = () => (WEBKIT && !UKP.memUser ? DEF_MEM : (UKP.mem || DEF_MEM));
+const memEff = () => (WEBKIT && !UKP.memUser ? DEF_MEM : (UKP.mem || (window.__bootFallback ? DEF_MEM : AUTO_MEM))); // a failed last start: the safe 384
 // item B2-cal: saved values are checked at load (a bad one is dropped: the default applies), and a start that did not reach the
 // prompt (the tab was killed or the engine hung) makes this start use the safe defaults: memory DEF_MEM (WebKit 320 MB, item H5), 1 core.
 const BOOT_KEY = 'inkshell-boot';
@@ -408,7 +413,7 @@ function ukEngine() {
     terminate() { dead = true; if (eng) eng.stop(); },
   };
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
-  import('./unkernel.js?v=86').then((mod) => {
+  import('./unkernel.js?v=87').then((mod) => {
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);
     if (dead) eng.stop();
