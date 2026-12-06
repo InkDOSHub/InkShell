@@ -15,7 +15,7 @@
    Page parameters: ?mem=MiB (default 384), ?net=0, ?wisp=wss://..., ?data=0 (no persistent disk), ?ukmirror=0 (no
    stubs: apk downloads in the guest, as before). */
 import { createKernel, checkSupport, ConsoleRouter } from './vendor/unkernel/web.mjs?v=2';
-import { serveInkWasi } from './inkwasi.js?v=7';
+import { serveInkWasi } from './inkwasi.js?v=8';
 import { hostMount } from './mnt-fs.js?v=2';
 import { install as gcProbe } from './gcprobe.js?v=10';
 
@@ -418,7 +418,7 @@ export function boot({ emit }) {
       mst.fetched++; mst.bytes += b.length; mst.ms += Math.round(performance.now() - t);
       return b;
     };
-    wasi = serveInkWasi(vm.vsock, { sid, fetchModule, wasiWorkerUrl: new URL('wasi-worker.js?v=100', location.href).href, log: (x) => console.log('[inkwasi] ' + x) });
+    wasi = serveInkWasi(vm.vsock, { sid, fetchModule, wasiWorkerUrl: new URL('wasi-worker.js?v=101', location.href).href, log: (x) => console.log('[inkwasi] ' + x) });
     info.wasi = sw ? 'ready' : 'no service worker';
     info.wasiMs = Math.round(performance.now() - tw);
     info.inkwasi = wasi.stats;

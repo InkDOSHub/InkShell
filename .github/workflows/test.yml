@@ -112,6 +112,9 @@ jobs:
       - name: apk add clang, C to WASI programs, make drives clang (item 77; WASM programs in worker threads)
         timeout-minutes: 12
         run: INK_CLANG=1 INK_WASI_THREADS=1 timeout 660 node tests/linux-test.mjs engine-src/target/wasm32-unknown-unknown/release/inksoc.wasm
+      - name: WASM python3 gets PYTHONPATH without a login shell (INKMENU-HTTPS)
+        timeout-minutes: 2
+        run: node tests/wasi-env.mjs
       - name: WASM exnref fallback (item 89)
         timeout-minutes: 2
         run: node tests/exnref-fallback.mjs
