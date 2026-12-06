@@ -81,12 +81,21 @@ async function untilAll(re, ms) { // re matched after the last marker typed
 }
 try {
   const t0 = Date.now();
+  // item BOOT-LOAD: the first import of unkernel.js fails (as in WebKit right after an update): the page must reload once by itself
+  let ukLoads = 0, navs = 0;
+  const onNav = (f) => { if (f === p.mainFrame()) navs++; };
+  p.on('framenavigated', onNav);
+  await p.route(/\/unkernel\.js\?v=/, (r) => (ukLoads++ === 0 ? r.abort() : r.continue()));
   await p.goto('http://localhost:8124/index.html?mem=384');
-  await p.evaluate(() => { if (!w) $('start').click(); });
+  for (let i = 0; i < 120 && navs < 2; i++) await p.waitForTimeout(250); // the reload (a service worker may fetch the module itself)
+  p.off('framenavigated', onNav); await p.unroute(/\/unkernel\.js\?v=/);
+  await p.waitForLoadState('load').catch(() => {});
+  await p.evaluate(() => { if (!w) $('start').click(); }).catch(() => {});
   // the prompt (the console is a shell, no login): Alpine on unkernel prints "~ ⇒ "; also accept $ and #
   const ok = await until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 180000); // a line ending in the prompt (a notice may follow it)
   promptMs = Date.now() - t0;
   check(ok, 'default page (no ?engine) boots Alpine on unkernel to a shell prompt');
+  check(ukLoads >= 1 && navs === 2 && !/did not load/.test(await text()), `BOOT-LOAD: a failed module import reloads the page once, then boots (aborted ${ukLoads}, page loads ${navs})`);
   check(await p.evaluate(() => !!window.__uk), 'the engine is unkernel');
   { const bt = await text(); check(!/base shell|SAFE MODE|cannot boot/.test(bt), 'BOOT-SAFE: the first boot (fresh profile) reaches Alpine, not the base shell', bt.slice(-800)); }
   const ra = await p.evaluate(() => ({ d: DEV_MEM, a: AUTO_MEM, eff: memEff() }));
