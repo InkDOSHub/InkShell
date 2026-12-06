@@ -143,43 +143,9 @@ jobs:
             awk -F '\t' -v s="$sum" -v n="$size" '$3 == s && $4 == n { ok = 1 } END { exit !ok }' overlay/etc/inksoc/wasm-catalog || { echo "not in wasm-catalog: $f"; exit 1; }
             echo "ok $f"
           done
-  page:
-    # the real page in Chromium: WebAssembly programs in their own Worker through the service worker
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - name: WASI test program (wasi-sdk)
-        run: |
-          curl -fsSL -o $RUNNER_TEMP/wasi-sdk.tar.gz https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-24/wasi-sdk-24.0-x86_64-linux.tar.gz
-          echo "c6c38aab56e5de88adf6c1ebc9c3ae8da72f88ec2b656fb024eda8d4167a0bc5  $RUNNER_TEMP/wasi-sdk.tar.gz" | sha256sum -c
-          tar -xz -C $RUNNER_TEMP -f $RUNNER_TEMP/wasi-sdk.tar.gz
-          $RUNNER_TEMP/wasi-sdk-24.0-x86_64-linux/bin/clang -O2 -o tests/wasihello.wasm tests/src/wasihello.c
-      - name: Playwright (Chromium)
-        run: |
-          npm i -s --no-save --no-package-lock playwright@1.49.1 && npx playwright install --with-deps chromium
-      - name: Engine from engine-src (the bot publishes engine.wasm later)
-        run: |
-          rustup target add wasm32-unknown-unknown
-          cd engine-src && cargo build --release --target wasm32-unknown-unknown
-          cp target/wasm32-unknown-unknown/release/inksoc.wasm ../engine.wasm
-      - name: Page test
-        run: node tests/page-wasi.mjs tests/wasihello.wasm
-      - name: hashsum from the WebAssembly catalog (URL and sha256 from the catalog)
-        run: |
-          e=$(awk -F '\t' '$1 == "hashtools"' overlay/etc/inksoc/wasm-catalog); f=tests/hashsum.wasm
-          curl -fsSL --retry 3 -o "$f" "$(printf '%s' "$e" | cut -f2)"
-          echo "$(printf '%s' "$e" | cut -f3)  $f" | sha256sum -c
-      - name: Page test without a service worker (sha256sum WASM on a 64 MB /mnt file)
-        timeout-minutes: 8
-        run: timeout 300 node tests/page-wasi-nosw.mjs tests/hashsum.wasm
   page-unkernel:
     # items M2 + M6: index.html (default engine = unkernel where JSPI exists) boots Alpine (aarch64) on unkernel in the
     # page's xterm; Chromium >= 137 has JSPI. M6: apk add jq, ☰ Store, inkvideo, /mnt folders on the default page
-    # + the owner's M6 gates (tests/m6-gates.mjs), in sequence on this same runner after the light test
     runs-on: ubuntu-24.04 # Playwright 1.55 has no browsers for ubuntu-latest (26.04)
     timeout-minutes: 75
     steps:
@@ -214,17 +180,9 @@ jobs:
           name: ui-screens
           path: ui-*.png
           if-no-files-found: ignore
-      - name: M6 gates input (Alpine 3.21 x86 python3 for InkSoC, as b-compare; unkernel gets Alpine aarch64 python3 with apk add --native)
-        timeout-minutes: 6
-        run: |
-          timeout 300 docker run --rm -v "$PWD":/w -w /w alpine:3.21 sh -c \
-            'mkdir /x && apk add -q --root /x --initdb --allow-untrusted --no-scripts --repositories-file /etc/apk/repositories python3 &&
-             tar -C /x -cf tests/zpkgs.tar usr/bin usr/lib lib etc/ssl 2>/dev/null; ls -la tests/zpkgs.tar'
-      - name: M6 gates (fallback, boot <= 3 s, b.py L1+L2 unkernel vs InkSoC, browser RSS <= 700 MB) [CI-Chromium]
-        timeout-minutes: 50
-        run: timeout 2900 node tests/m6-gates.mjs
+
   m6-gates-webkit:
-    # the owner's M6 gates in WebKit too (the iPad engine): Playwright 1.65.1 = WebKit with JSPI + memory64 (probe #154)
+    # WebKit (the iPad engine): Playwright 1.65.1 = WebKit with JSPI + memory64 (probe #154); the M6 gates vs InkSoC ended with X86-OUT
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     steps:
@@ -244,14 +202,4 @@ jobs:
         env:
           BROWSER: webkit
         run: timeout 800 node tests/b2-calibrate.mjs
-      - name: M6 gates input (Alpine 3.21 x86 python3 for InkSoC, as b-compare; unkernel gets Alpine aarch64 python3 with apk add --native)
-        timeout-minutes: 6
-        run: |
-          timeout 300 docker run --rm -v "$PWD":/w -w /w alpine:3.21 sh -c \
-            'mkdir /x && apk add -q --root /x --initdb --allow-untrusted --no-scripts --repositories-file /etc/apk/repositories python3 &&
-             tar -C /x -cf tests/zpkgs.tar usr/bin usr/lib lib etc/ssl 2>/dev/null; ls -la tests/zpkgs.tar'
-      - name: M6 gates in WebKit (fallback, boot <= 3 s, b.py L1+L2 unkernel vs InkSoC, browser RSS <= 700 MB) [CI-WebKit]
-        timeout-minutes: 60
-        env:
-          BROWSER: webkit
-        run: timeout 3500 node tests/m6-gates.mjs
+

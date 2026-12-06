@@ -157,7 +157,7 @@ async function selfTest(full) {
     if (full || ST_SMALL) {
     save('rest 20 s'); await new Promise((x) => setTimeout(x, 20000));
     save('room probe 0 MB');
-    const room = await new Promise((res) => { const c = new Worker('worker.js?v=127'); const end = (v) => { c.terminate(); res(v); }; const to = setTimeout(() => end({ mb: 0, err: 'timeout' }), 300000);
+    const room = await new Promise((res) => { const c = new Worker('probe-worker.js?v=1'); const end = (v) => { c.terminate(); res(v); }; const to = setTimeout(() => end({ mb: 0, err: 'timeout' }), 300000);
       c.onmessage = (ev) => { const d = ev.data; if (d.type !== 'calib') return; if (d.done) { clearTimeout(to); end(d); } else save('room probe ' + (d.mb - 1) + ' MB (the page asked Safari for that much more)'); };
       c.onerror = () => { clearTimeout(to); end({ mb: 0, err: 'error' }); }; c.postMessage({ type: 'calibrate', maxMb: ST_SMALL ? 256 : 4096 }); });
     r.steps.push({ name: 'room probe', room: Math.max(0, (room.mb || 1) - 1), capped: !!room.capped, ok: !room.err, why: room.err || '' });
@@ -330,46 +330,9 @@ function stop(save) {
 }
 
 let w = null, starting = false;
-// WebAssembly programs: each runs in its own Worker; the service worker carries their calls to the engine
-const wasiWorkers = new Map();
-const wasiSlots = new Map(); // wasi.js cwdSlot results by module (each program's Worker is new)
-const wasiMods = new Map(); // compiled WebAssembly.Module by file version (worker.js key); a few, newest last
 const swOn = () => !!(navigator.serviceWorker && navigator.serviceWorker.controller);
 if (navigator.serviceWorker) {
-  navigator.serviceWorker.register('sw.js?v=3').catch(() => {});
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (w) w.postMessage({ type: 'wasi-sw', on: swOn() }); });
-}
-// item 91 (debug, off unless the page URL has ?wasiprof=1): epoch-ms timestamps of each WebAssembly program's phases, collected in window.__wprof
-const WPROF = /[?&]wasiprof=1/.test(location.search), wnow = () => performance.timeOrigin + performance.now();
-window.__wprof = [];
-const wprofPage = new Map();
-function wasiEnd(pid) { const b = wasiWorkers.get(pid); if (b) { b.terminate(); wasiWorkers.delete(pid); } }
-// (debug, bench only: with ?wasiprof=1, window.__wasiNoMod = true turns the Module hand-over off)
-const wasiNoMod = () => WPROF && window.__wasiNoMod;
-function wasiHeldKeys() { if (w) w.postMessage({ type: 'wasi-mods', keys: wasiNoMod() ? [] : [...wasiMods.keys()].filter((k) => wasiSlots.has(k)) }); }
-function wasiStart(m) {
-  // item 93: no bytes = the engine thought this page holds the Module and cwd slot of that file version; else ask for them
-  if (!m.bytes && !(m.key && wasiMods.has(m.key) && wasiSlots.has(m.key))) { if (w) w.postMessage({ type: 'wasi-bytes', pid: m.pid }); return; }
-  const pp = WPROF ? [['start-msg', wnow()]] : null, nb = m.bytes ? m.bytes.byteLength : 0;
-  if (pp) wprofPage.set(m.pid, pp);
-  const b = new Worker('wasi-worker.js?v=101', { type: 'module' });
-  if (pp) pp.push(['worker-new', wnow()]);
-  wasiWorkers.set(m.pid, b);
-  b.onmessage = (ev) => {
-    if (ev.data.type === 'done') wasiEnd(m.pid);
-    else if (ev.data.type === 'prof') window.__wprof.push({ pid: m.pid, page: pp, worker: ev.data.prof, calls: ev.data.calls, bytes: nb, mod: !!m.module });
-    else if (ev.data.type === 'slot' && wasiSlots.size < 256) { wasiSlots.set(ev.data.key, ev.data.slot); if (wasiMods.has(ev.data.key)) wasiHeldKeys(); }
-    else if (ev.data.type === 'module' && ev.data.module) {
-      wasiMods.delete(ev.data.key); wasiMods.set(ev.data.key, ev.data.module);
-      while (wasiMods.size > 4) wasiMods.delete(wasiMods.keys().next().value);
-      wasiHeldKeys();
-    }
-  };
-  b.onerror = () => wasiEnd(m.pid);
-  m.slots = [...wasiSlots];
-  if (m.key && wasiMods.has(m.key) && !wasiNoMod()) { m.module = wasiMods.get(m.key); wasiMods.delete(m.key); wasiMods.set(m.key, m.module); }
-  if (pp) { m.prof = true; pp.push(['post-worker', wnow()]); }
-  b.postMessage(m, m.bytes ? [m.bytes.buffer] : []);
+  navigator.serviceWorker.register('sw.js?v=4').catch(() => {});
 }
 let ctrl = false;
 const send = (t) => { if (w) w.postMessage({ type: 'key', data: t }); };
@@ -383,7 +346,7 @@ function ukEngine() {
     terminate() { dead = true; if (eng) eng.stop(); },
   };
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
-  import('./unkernel.js?v=85').then((mod) => {
+  import('./unkernel.js?v=88').then((mod) => {
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);
     if (dead) eng.stop();
@@ -433,8 +396,6 @@ function start() {
     else if (m.type === 'range') { const r = ranges.get(m.id); if (r) { ranges.delete(m.id); r(m); } }
     else if (m.type === 'saved') term.write('\r\n\x1b[2m[files saved]\x1b[0m\r\n');
     else if (m.type === 'info') { pref.set('alpine-user', m.user || ''); }
-    else if (m.type === 'wasi-start') wasiStart(m);
-    else if (m.type === 'wasi-end') { const pp = WPROF && wprofPage.get(m.pid); if (pp) { pp.push(['wend-msg', wnow()]); (window.__wprofEng ||= {})[m.pid] = m.prof; } wasiEnd(m.pid); if (pp) { pp.push(['terminated', wnow()]); wprofPage.delete(m.pid); } }
     else if (m.type === 'done' && m.boot && (UKP.cpus || 1) > 1) { // more than 1 core did not boot here: 1 core, still unkernel
       term.write('\r\n\x1b[33m[unkernel did not start with ' + UKP.cpus + ' cores (' + (m.error || '?') + '): trying 1 core]\x1b[0m\r\n');
       if (w) w.terminate();
@@ -459,12 +420,10 @@ function start() {
       term.write('\r\n\x1b[2m[' + (m.error ? 'stopped: ' + m.error : 'Linux ended') + ']\x1b[0m\r\n');
       if (w) w.terminate();
       w = null;
-      for (const pid of [...wasiWorkers.keys()]) wasiEnd(pid);
       setTimeout(() => { if (!w) openSettings(); }, 1500);
     }
   };
   fit();
-  if (WPROF) w.postMessage({ type: 'wasi-prof', on: true });
   w.postMessage({ type: 'start', rows: term.rows, cols: term.cols, network, poolMb: budget().pool, targetMb: 8192, sw: swOn(), uk: ukStart() });
   for (const [root, m] of mounted) { w.postMessage({ type: 'mount', root, list: m.list, src: m.src, overlay: !!m.overlay }); } // mounted before a restart
 }
@@ -1007,7 +966,7 @@ async function mountSync(root, ops) {
       else if (o.op === 'write') {
         const fh = await (await dirFor(m, o.path, true)).getFileHandle(base, { create: true });
         const wr = await fh.createWritable(); await wr.write(o.data); await wr.close();
-        m.files.set(o.path, fh); shareFiles(m, o.path);
+        m.files.set(o.path, fh);
       } else if (o.op === 'wbig') { // a big file: written in 4 MB pieces as the worker hands them, never whole in memory
         const fh = await (await dirFor(m, o.path, true)).getFileHandle(base, { create: true });
         const wr = await fh.createWritable({ keepExistingData: false });
@@ -1021,7 +980,7 @@ async function mountSync(root, ops) {
           }
           await wr.close();
         } catch (er) { try { await wr.abort(); } catch (e2) {} throw er; }
-        m.files.set(o.path, fh); shareFiles(m, o.path);
+        m.files.set(o.path, fh);
       } else if (o.op === 'wpart') { // a big file changed in places: only those ranges are written, then the size if it changed
         const fh = await (await dirFor(m, o.path, true)).getFileHandle(base, { create: true });
         const r = (await inOpfs(fh)) ? await wPart(o, fh) : null;
@@ -1041,7 +1000,7 @@ async function mountSync(root, ops) {
             await wr.close();
           } catch (er) { try { await wr.abort(); } catch (e2) {} throw er; }
         }
-        m.files.set(o.path, fh); shareFiles(m, o.path);
+        m.files.set(o.path, fh);
       } else if (o.op === 'move') {
         const src = m.files.get(o.from);
         if (src && src.move) await src.move(await dirFor(m, o.path, true), base);

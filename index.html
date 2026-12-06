@@ -167,7 +167,7 @@
 <div class="rolar"><div class="card">
   <fieldset><legend>Distro</legend>
     <label><input type="radio" name="sys" value="unkernel"><span><strong>Alpine Linux</strong> <span class="nota">aarch64 · unkernel, a real Linux kernel in WebAssembly</span></span></label>
-    <div class="nota" id="engine-text">Engine: InkSoC</div>
+    <div class="nota" id="engine-text">Engine: unkernel</div>
   </fieldset>
   <fieldset id="res"><legend>Machine</legend>
     <div class="fila"><span>Cores</span><span class="v" id="cpu-v"></span></div>
@@ -199,10 +199,6 @@
   <fieldset><legend>Your Linux</legend>
     <div class="nota" id="data-text"></div>
     <div class="linha"><button id="erase" class="perigo" type="button">Erase and start from zero</button></div>
-  </fieldset>
-  <fieldset><legend>Reserve engine</legend>
-    <div class="nota">InkSoC runs Alpine Linux 3.21 for x86-64 with our own engine. Use it only if unkernel does not start in this browser; it never opens by itself.</div>
-    <div class="linha"><button id="inksoc-go" type="button">Start InkSoC (x86-64) instead</button></div>
   </fieldset>
   <button id="apply" type="button" hidden>Restart with these settings</button>
   <button id="start" type="button" hidden>Start</button>
@@ -288,9 +284,8 @@
           </ul>
         </details>
   </fieldset>
-  <fieldset><legend>Engines</legend>
-    <p><strong>unkernel</strong> (default where the browser has WebAssembly JSPI and memory64: Safari and iPadOS, Chrome and Edge): a real Linux kernel compiled to WebAssembly, running Alpine Linux for aarch64. GPL-2.0, github.com/pithings/unkernel.</p>
-    <p><strong>InkSoC</strong> (reserve, and in other browsers; <code>?engine=x86</code>): our own engine. It plays the part of the Linux kernel, like WSL 1, and runs Alpine Linux 3.21 for x86-64. If unkernel cannot start here, InkSoC opens by itself.</p>
+  <fieldset><legend>Engine</legend>
+    <p><strong>unkernel</strong> (needs WebAssembly JSPI and memory64: Safari and iPadOS, Chrome and Edge): a real Linux kernel compiled to WebAssembly, running Alpine Linux for aarch64. GPL-2.0, github.com/pithings/unkernel.</p>
   </fieldset>
   <fieldset><legend>Menu</legend>
     <p><strong>Files</strong> shows your home folder and saves files to this device. <strong>Import</strong> brings files from this device (into the folder open in Files, else your home folder); <strong>Export</strong> takes a file or folder out (a folder comes as a .tar).</p>
@@ -318,7 +313,7 @@
 <div id="st" class="pg" hidden>
 <div class="barra"><b>WASM programs</b><button class="fechar" id="st-x" type="button" title="Back to the terminal" aria-label="Back to the terminal"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 2l8 8M10 2l-8 8"/></svg></button></div>
 <div class="rolar"><div class="card">
-  <div class="nota">WebAssembly builds: they run directly in the browser, much faster than x86 programs. Install is the same as <code>apk add NAME</code> in the terminal (your own entries go in <code>/etc/inksoc/wasm-catalog.local</code>).</div>
+  <div class="nota">WebAssembly builds: they run directly in the browser, much faster than the Alpine (aarch64) programs. Install is the same as <code>apk add NAME</code> in the terminal (your own entries go in <code>/etc/inksoc/wasm-catalog.local</code>).</div>
   <div id="st-list"></div>
   <div class="nota" id="st-msg"></div>
   <pre id="st-log"></pre>
@@ -328,7 +323,7 @@
 <input type="file" id="mountdir" webkitdirectory multiple hidden>
 <script src="vendor/xterm.js?v=1"></script>
 <script src="vendor/xterm-addon-web-links.js?v=1"></script>
-<script src="app.js?v=219"></script>
-<script src="monitor.js?v=8"></script>
+<script src="app.js?v=221"></script>
+<script src="monitor.js?v=9"></script>
 </body>
 </html>
