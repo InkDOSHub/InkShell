@@ -192,6 +192,7 @@ InkSoC had its own JIT: it groups hot x86 basic blocks into "regions" and emits 
 | `/data` file write, batched fsync, 512 MB incompressible | 1004 MB/s write, 1024 MB/s read back: an SDK write-back cache on a CI runner (`/data` was IndexedDB then), not a disk speed | [CI-WebKit], DISK1 |
 | `/data` in OPFS (WebKit default since DATA-OPFS2), 1 GB written to `~` by `head /dev/urandom` | 18-31 MB/s write, sha256 32-145 MB/s, page memory 0.7-1.0 GB; IndexedDB before: 2-3.5 MB/s and 4.1-5.6 GB | [CI-WebKit], STAB-BIG, DATA-OPFS |
 | iPad: `memtest 3G`, write / read back, zram 120 MB, swap disk 3379 MB | OK, 221 MB/s / 95 MB/s | [iPad-real], owner 3/12 |
+| `bench` on an iPad (A16), BusyBox vs the faster installed versions (WASM catalog), 6/12 | grep 32 MB 9650 -> 20 ms (480x), awk loop 3390 -> 60 ms (WASM awk; mawk 210 ms), sort 300k lines 14010 -> 280 ms (50x), gzip 32 MB 11630 -> 1000 ms (12x), wc -l 770 -> 110 ms (7x), sha256 460 -> 180 ms (2.5x); total 40.8 s -> 2.5 s; shell loop 20k steps 810 ms (no WASM shell) | [iPad-real], BENCH-WASM |
 | 385 MB install estimate | network 3 MB/s [iPad-real] = 128 s + disk 1.7 s at 221 MB/s: about 130 s, the network is the limit | DISK1 |
 
 **Honest gaps.**

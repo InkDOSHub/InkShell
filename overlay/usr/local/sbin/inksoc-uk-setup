@@ -35,9 +35,9 @@ echo "inksoc-uk-setup: WebAssembly programs run through inkwasi"
 mkdir -p /usr/local/sbin /var/lib/inksoc-lazy /run/inksoc-lazy
 cat > /usr/local/sbin/inksoc-fast <<'STUB'
 #!/bin/sh
-# item M15b (inksoc-uk-setup): busybox or the WebAssembly build of gzip/grep/sort, per call
+# item M15b (inksoc-uk-setup): busybox or the WebAssembly build of gzip/grep/sort (+ md5sum/sha*sum, WASM-DEFAULT2), per call
 n=${0##*/}
-case $n in gunzip|zcat) p=gzip ;; egrep|fgrep) p=grep ;; *) p=$n ;; esac
+case $n in gunzip|zcat) p=gzip ;; egrep|fgrep) p=grep ;; md5sum|sha*sum) p=hashtools ;; *) p=$n ;; esac
 w=/usr/local/bin/$n
 use=${INKSOC_BUSYBOX:+no}
 [ -z "$use" ] && read -r c 2>/dev/null < /proc/$PPID/comm && case $c in find|xargs) use=no ;; esac
@@ -46,8 +46,12 @@ if [ -z "$use" ] && [ $p = gzip ]; then
   for a; do case $a in --) break ;; --decompress|--uncompress|--test|--list) use=no ;; --*) ;; -*[dtl]*) use=no ;; esac; done
 fi
 if [ -z "$use" ] && [ ! -x $w ] && [ ! -e /var/lib/inksoc-lazy/$p ] && [ ! -e /run/inksoc-lazy/bad ]; then
-  if [ -w /var/lib/inksoc-lazy ]; then /usr/local/sbin/inksoc-fast-install
+  if [ $p = hashtools ]; then i=no; else i=; fi # a hash: BusyBox now, the install in the background (small gain, no wait)
+  if [ -w /var/lib/inksoc-lazy ]; then
+    if [ -n "$i" ]; then /usr/local/sbin/inksoc-fast-install < /dev/null > /dev/null 2>&1 & else /usr/local/sbin/inksoc-fast-install; fi
+  elif [ -n "$i" ]; then sudo -n /usr/local/sbin/inksoc-fast-install < /dev/null > /dev/null 2>&1 &
   else sudo -n /usr/local/sbin/inksoc-fast-install 2>/dev/null || :; fi # a user: only without a password prompt
+  [ -n "$i" ] && use=no
 fi
 [ -z "$use" ] && [ -x $w ] && exec $w "$@"
 for d in /usr/sbin /usr/bin /sbin /bin; do [ -x $d/$n ] && exec $d/$n "$@"; done
@@ -59,7 +63,8 @@ cat > /usr/local/sbin/inksoc-fast-install <<'STUB'
 L=/run/inksoc-lazy
 /bin/busybox ps | /bin/busybox grep -qE "[a]pk (add|del|upgrade|fix)" && exit 0 # apk is running: busybox this time
 if /bin/busybox mkdir $L/lock 2>/dev/null; then
-  INKSOC_RETRY_WAIT=0 /usr/local/bin/apk add gzip grep sort > $L/log 2>&1 < /dev/null || :
+  INKSOC_RETRY_WAIT=0 /usr/local/bin/apk add gzip grep sort hashtools > $L/log 2>&1 < /dev/null || :
+  [ -x /usr/local/bin/sha256sum ] && : > /var/lib/inksoc-lazy/hashtools
   for t in gzip grep sort; do [ -x /usr/local/bin/$t ] && : > /var/lib/inksoc-lazy/$t; done
   [ -x /usr/local/bin/grep ] || : > $L/bad
   /bin/busybox rmdir $L/lock
@@ -68,7 +73,7 @@ else
 fi
 STUB
 chmod 755 /usr/local/sbin/inksoc-fast /usr/local/sbin/inksoc-fast-install
-for n in gzip gunzip zcat grep egrep fgrep sort; do ln -sf inksoc-fast /usr/local/sbin/$n; done
+for n in gzip gunzip zcat grep egrep fgrep sort md5sum sha1sum sha224sum sha256sum sha384sum sha512sum; do ln -sf inksoc-fast /usr/local/sbin/$n; done
 # default awk = mawk (iPad 29/11: 3M-loop awk 14.2 s with BusyBox awk, 0.96 s with mawk). mawk when installed;
 # otherwise BusyBox awk this time and one quiet "apk add mawk" in the background (any user). INKSOC_BUSYBOX=1 = BusyBox.
 cat > /usr/local/sbin/awk <<'STUB'

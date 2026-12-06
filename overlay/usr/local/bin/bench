@@ -7,6 +7,14 @@ t() { s=$(now); "$@" >/dev/null 2>&1; e=$(now); echo $((e - s)); }
 d=${TMPDIR:-/tmp}/bench.$$; mkdir -p "$d"; trap 'rm -rf "$d"' EXIT
 case "$(uname -m)" in x86_64) e=InkSoC ;; *) e=unkernel ;; esac
 printf '\033[1m%s bench\033[0m (%s)\n' "$e" "$(uname -m)"
+# the faster versions are installed first when missing (owner 6/12: a full comparison without typing apk add); offline or
+# on failure the column stays "-". BENCH_INSTALL=0 = never install.
+want=""; for x in onetrue-awk:/usr/local/bin/awk hashtools:/usr/local/bin/sha256sum gzip:/usr/local/bin/gzip sort:/usr/local/bin/sort coreutils:/usr/local/bin/wc grep:/usr/local/bin/grep; do
+  [ -x "${x#*:}" ] || want="$want ${x%%:*}"; done
+if [ -n "$want" ] && [ "${BENCH_INSTALL:-1}" != 0 ] && [ -x /usr/local/bin/apk ] && [ "$e" = unkernel ]; then
+  echo "Installing the faster versions for the comparison (once):$want"
+  /usr/local/bin/apk add -q $want < /dev/null 2>&1 | tail -n 3
+fi
 seq 1 300000 | busybox awk '{ print ($1 * 7919) % 100003, "line", $1 }' > "$d/txt"   # ~5 MB of text
 cat "$d/txt" "$d/txt" "$d/txt" "$d/txt" "$d/txt" "$d/txt" > "$d/big"                  # ~32 MB
 printf '  %-30s %9s %9s %7s\n' "" "BusyBox" "faster" "gain"
