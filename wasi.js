@@ -48,7 +48,12 @@ export class Exit { constructor(code) { this.code = code; } }
 export function parseInfo(bytes) {
   const parts = new TextDecoder().decode(bytes).split('\0');
   const sep = parts.indexOf('', 1);
-  return { path: parts[0], args: parts.slice(1, sep), envs: parts.slice(sep + 1).filter((s) => s) };
+  const envs = parts.slice(sep + 1).filter((s) => s);
+  // the catalog's python3 gets http/https and subprocess from /etc/inksoc/python (sitecustomize.py) through PYTHONPATH;
+  // a shell that did not read /etc/profile.d (the unkernel login shell, iPhone 6/12: inkmenu "unknown url type: https") still gets it
+  const name = String(parts[1] || parts[0] || '').split('/').pop();
+  if (/^python3?(\.\d+)?(\.wasm)?$/.test(name) && !envs.some((e) => e.startsWith('PYTHONPATH='))) envs.unshift('PYTHONPATH=/etc/inksoc/python');
+  return { path: parts[0], args: parts.slice(1, sep), envs };
 }
 
 /** Runs WebAssembly process `pid` (from x.wasi_next()) to its end inside the engine's own thread;
