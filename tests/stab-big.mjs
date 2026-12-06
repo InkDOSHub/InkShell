@@ -93,8 +93,8 @@ try {
   check(r.done && /^[0-9a-f]{64}$/.test(h1 || ''), `A sha256sum ${A_MB} MB: ${r.s.toFixed(0)} s (${(A_MB / r.s).toFixed(1)} MB/s), page peak ${r.pss} MB`);
   r = await step('A cp', `ls -l ~/b | tr -s ' ' | cut -d' ' -f5 | sed 's/^/BSZ=/'; cp ~/b ~/b2 2>/tmp/cperr; echo CPRC=$? CPERR=$(head -c 80 /tmp/cperr | tr ' ' '_'); sync; ${df}; echo H2=$(sha256sum ~/b2 | cut -c1-64) AV2=$AV`, 900000);
   note(`A cp: size of ~/b before ${r.v('BSZ')}, cp rc ${r.v('CPRC')} ${r.v('CPERR') || ''}`);
-  note('A kernel/disk log (first 3 matching): ' + (globalThis.KLOG.slice(0, 3).join(' | ') || 'none').slice(0, 400));
-  { const m = await step('A dmesg', "echo DM=$(dmesg 2>&1 | grep -iE 'ext4|error|wdb' | head -n 3 | tr ' ' '_' | tr '\\n' ';' | head -c 300)", 30000); note('A dmesg: ' + (m.v('DM') || '?')); }
+  note('A kernel/disk log (last 4 matching): ' + (globalThis.KLOG.slice(-4).join(' | ') || 'none').slice(0, 600));
+  { const m = await step('A dmesg', "echo DM=$(dmesg 2>&1 | grep -iE 'error|remount|read-only|abort|kwblk' | tail -n 4 | tr ' ' '_' | tr '\\n' ';' | head -c 600)", 30000); note('A dmesg: ' + (m.v('DM') || '?')); }
   check(r.done && r.v('H2') === h1, `A cp + sha256sum of the copy: ${r.s.toFixed(0)} s, copy ${r.v('H2') === h1 ? 'matches' : 'DIFFERS'}, free ${r.v('AV2')} MB, page peak ${r.pss} MB`);
   r = await step('A rm', `rm -f ~/b ~/b2; sync; ${df}; echo AV3=$AV`, 300000);
   check(r.done, `A rm: ${r.s.toFixed(1)} s, free after ${r.v('AV3')} MB`);
