@@ -81,7 +81,9 @@ try {
   b = await boot('');
   const d2 = dlms(b.screen);
   check(!hits.get('unkernel.wasm') && !hits.get('alpine.erofs') && !hits.get('overlay.tar'), `2. second start fetched none of the big files again (server: ${big()})`);
-  check(d1 != null && d2 != null && d2 < d1, `2. kernel "download" ${d1} -> ${d2} ms, boot ${b.ms} ms`);
+  // from this browser's cache through the service worker: ~1 s for 12.8 MB in CI WebKit; the first start here reads a
+  // localhost server (~0.2 s), so it is not the reference: a real network was 3-5 s on the owner's iPhone
+  check(d2 != null && d2 < 2500, `2. kernel from the cache ${d2} ms (first start, localhost server: ${d1} ms; iPhone network: 3000-5000 ms), boot ${b.ms} ms`);
   // 3. no network at all: the server stops
   await p.goto('about:blank'); await p.waitForTimeout(2000);
   await new Promise((r) => { srv.close(() => r()); for (const s of socks) s.destroy(); });
