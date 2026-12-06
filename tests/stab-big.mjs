@@ -59,6 +59,8 @@ try {
   ctx = await (WK ? webkit : chromium).launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-p-')), { viewport: { width: 1200, height: 800 } });
   const p = ctx.pages()[0] || await ctx.newPage();
   p.on('pageerror', (e) => say('[page error] ' + e.message));
+  const KLOG = []; p.on('console', (m) => { const t = m.text(); if (/EXT4|I\/O error|wdb|wda|blk_update|Buffer I\/O|remount|disk|quota/i.test(t)) { KLOG.push(t.slice(0, 160)); say('[console] ' + t.slice(0, 200)); } });
+  globalThis.KLOG = KLOG;
   const text = () => p.evaluate(() => { const b = term.buffer.active; let s = ''; for (let i = 0; i < b.length; i++) s += b.getLine(i).translateToString(true) + '\n'; return s; }).then(strip);
   const until = async (re, ms) => { const t0 = Date.now(); for (;;) { const s = await text(); if (re.test(s)) return s; if (Date.now() - t0 > ms) { say('---- terminal ----\n' + s.slice(-1200)); return null; } await p.waitForTimeout(300); } };
   const iv = setInterval(() => { const v = web(); if (v && v > peak) peak = v; }, 500);
@@ -91,6 +93,8 @@ try {
   check(r.done && /^[0-9a-f]{64}$/.test(h1 || ''), `A sha256sum ${A_MB} MB: ${r.s.toFixed(0)} s (${(A_MB / r.s).toFixed(1)} MB/s), page peak ${r.pss} MB`);
   r = await step('A cp', `ls -l ~/b | tr -s ' ' | cut -d' ' -f5 | sed 's/^/BSZ=/'; cp ~/b ~/b2 2>/tmp/cperr; echo CPRC=$? CPERR=$(head -c 80 /tmp/cperr | tr ' ' '_'); sync; ${df}; echo H2=$(sha256sum ~/b2 | cut -c1-64) AV2=$AV`, 900000);
   note(`A cp: size of ~/b before ${r.v('BSZ')}, cp rc ${r.v('CPRC')} ${r.v('CPERR') || ''}`);
+  note('A kernel/disk log (first 3 matching): ' + (globalThis.KLOG.slice(0, 3).join(' | ') || 'none').slice(0, 400));
+  { const m = await step('A dmesg', "echo DM=$(dmesg 2>&1 | grep -iE 'ext4|error|wdb' | head -n 3 | tr ' ' '_' | tr '\\n' ';' | head -c 300)", 30000); note('A dmesg: ' + (m.v('DM') || '?')); }
   check(r.done && r.v('H2') === h1, `A cp + sha256sum of the copy: ${r.s.toFixed(0)} s, copy ${r.v('H2') === h1 ? 'matches' : 'DIFFERS'}, free ${r.v('AV2')} MB, page peak ${r.pss} MB`);
   r = await step('A rm', `rm -f ~/b ~/b2; sync; ${df}; echo AV3=$AV`, 300000);
   check(r.done, `A rm: ${r.s.toFixed(1)} s, free after ${r.v('AV3')} MB`);
