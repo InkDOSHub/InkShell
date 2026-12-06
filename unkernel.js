@@ -36,7 +36,7 @@ const TOKEN_WAIT_MS = 12000;
 const DISTRO = new URL('vendor/unkernel/alpine.erofs?v=1', location.href).href; // ?v=: kept by sw.js (OFFLINE1); bump when the image changes
 // item S2: the npm bundle with its kernel rebuilt with CONFIG_SWAP=y (vendor/unkernel/KERNEL); ?v= so browsers drop the old one
 const KERNEL = new URL('vendor/unkernel/unkernel.wasm?v=3', location.href);
-const OVERLAY = new URL('overlay.tar?v=79', location.href).href;
+const OVERLAY = new URL('overlay.tar?v=80', location.href).href;
 const MIRROR_TXT = new URL('catalog/mirror.txt?v=3', location.href).href;
 
 /* item M11d: catalog/mirror.txt (SHA256 TAB SIZE TAB PATH) -> Map sha256 -> { size, url }; its text goes to the guest */
@@ -540,12 +540,15 @@ export function boot({ emit }) {
       } catch (e) { console.log('[m14] get failed: ' + (e && e.message || e)); }
       emit({ type: 'file', path: m.path, name: m.name, data, to: m.to });
     } else if (m.type === 'put') {
+      if (!m.name.startsWith('/') && home === '/root') { // FILE-PICK: a file right after boot, before the set-up found the user's home
+        try { const h = await root('for d in /home/*/; do [ -d "$d" ] && { echo "${d%/}"; exit; }; done; echo /root'); home = h.stdout.trim() || '/root'; } catch (e) {}
+      }
       const p = m.name.startsWith('/') ? m.name : home + '/' + m.name;
       // item M14: a File goes into the guest in 1 MiB slices through a pipe (never whole in memory)
       if (m.file) {
         let ok = false;
         try {
-          const pr = await vm.spawn('sh', ['-c', PATH + 'mkdir -p -- "$(dirname -- "$0")" && cat > "$0" && chown "$(stat -c %u:%g -- "$1")" -- "$0"', p, home], { user: 'root', pty: false });
+          const pr = await vm.spawn('sh', ['-c', PATH + 'd=$(dirname -- "$0"); n=; [ -d "$d" ] || n=1; mkdir -p -- "$d" && cat > "$0" && chown "$(stat -c %u:%g -- "$1")" -- "$0" && { [ -z "$n" ] || case $d in "$1"/*) chown "$(stat -c %u:%g -- "$1")" -- "$d" ;; esac; }', p, home], { user: 'root', pty: false });
           pr.stdout.pipeTo(new WritableStream()).catch(() => {}); pr.stderr.pipeTo(new WritableStream()).catch(() => {});
           const w = pr.stdin.getWriter();
           for (let off = 0; off < m.file.size; off += 1 << 20) await w.write(new Uint8Array(await m.file.slice(off, off + (1 << 20)).arrayBuffer()));

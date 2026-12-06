@@ -5,4 +5,4 @@ if ! command -v python3 >/dev/null 2>&1; then
   echo "inkmenu: python3 is not installed yet; running inkdos-setup (first time only, a few minutes)..."
   inkdos-setup || exit 1
 fi
-exec python3 -c "import sys,urllib.request as u;sys.argv=['x']+sys.argv[1:];exec(u.urlopen(u.Request('https://hub.inkdos.workers.dev/apps/seguranca/native/inkmenu.py?v=12',headers={'User-Agent':'curl/8'})).read())" "$@"
+exec python3 -c "import sys,urllib.request as u;sys.argv=['x']+sys.argv[1:];exec(u.urlopen(u.Request('https://hub.inkdos.workers.dev/apps/seguranca/native/inkmenu.py?v=13',headers={'User-Agent':'curl/8'})).read())" "$@"

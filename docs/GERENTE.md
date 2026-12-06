@@ -190,6 +190,7 @@ Autorizações em vigor (semana 3, até ter 1/12): sem teto de 30 pts; 27/11 sem
 - 2026-12-06 | SW-ERASE (bug, owner iPad print, 1 pt) | after Erase + Start: SAFE MODE, image /bin/sh does not run; a reboot fixed it. Cause: sw.js `blobs` kept a Blob of the deleted cache copy (WebKit drops its bytes). Fix: clear on Erase message, cache miss, new store; sw.js?v=3 | CI | owner retests Erase + Start
 - 2026-12-06 | RAM-AUTO (1 pt) | Chrome/Edge default guest RAM from deviceMemory (1024 desktop 8 GB+, 512 phone/4 GB) | CI | owner tries on a PC/Android
 - 2026-12-06 | XEOS-MEM1 (1 pt) | host memory bridge: page side + contract (docs/HOST-MEMORY.md) for the XeOS developer; XeOS is private, owner sends the doc | CI | XEOS-MEM2 only when XeOS sends the numbers
+- 2026-12-06 | FILE-PICK (2 pts) | "file" key + drop on the terminal -> ~/Inbox, quoted path typed | CI | Hub PR: inkmenu ask_folder accepts a file path (dirname); owner merges Hub
 - 2026-12-06 | owner: week 5 continues to ~90% of the credit (43% now, ~60 more pts) | INKTOOLS1 (3.5 pts) | CI | then a note for the XeOS developer (docs/INKTOOLS.md)
 - 2026-12-06 | owner: retire the InkSoC x86 terminal | X86-OUT slice 1 (3.5 pts) | CI | slice 2: delete worker.js, engine.wasm, engine-src/, busybox, alpine/, the node x86 `test` job; then TOOLS-APP1
 - 2026-12-06 | owner: x86 only in InkSoC, as a test; InkOS desktop is now InkSoC's app screen (InkSoC #60); InkOS/InkMind/InkArcade got archive notes (archiving itself is blocked for the session: owner does it in Settings) | X86-OUT slice 2 (2 pts) | CI | TOOLS-APP1
