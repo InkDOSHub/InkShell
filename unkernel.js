@@ -94,7 +94,7 @@ async function swapPlan(wantMB, freed) {
    migrateDataDisk (needs a dedicated worker: datamove-worker.js): blocks are copied in batches of 4 MiB (no whole-disk copy in
    memory), the quota is checked first, IndexedDB is marked " moved=opfs" and its blocks are removed after a good boot on OPFS.
    A failed move (quota, error) keeps IndexedDB (false), with a message; the next boot tries again. Call with the data lock held. */
-async function dataToOpfs() {
+async function dataToOpfs(dim) { // dim = the engine's dim-line printer
   let had = null; try { had = localStorage.getItem('inksoc-data-backend'); } catch (e) {}
   if (had === 'opfs') return true;
   let idb = null; // null = unknown
@@ -705,7 +705,7 @@ export function boot({ emit }) {
       // item DATA-OPFS (STAB-BIG: 1 GB written to ~ on the IndexedDB disk = page 4-5.6 GB and then a read-only remount): /data in
       // OPFS (kwdisk/kwdata-v1, written from the kernel Worker like the swap disk, no page copy of the written blocks). Needs the
       // kernel in a Worker and the persistent lock. Round 1: only with ?dataopfs=1 (a fresh disk; no migration of the old one yet)
-      if (opfsData && lock.mode === 'persistent' && await dataToOpfs()) { disk.backend = 'opfs'; info.dataOpfs = true; }
+      if (opfsData && lock.mode === 'persistent' && await dataToOpfs(dim)) { disk.backend = 'opfs'; info.dataOpfs = true; }
       disks.push(disk);
       if (lock.mode !== 'persistent' && !memData) dim('[another tab has the saved disk: this tab\'s /data is a copy in memory]');
     }
