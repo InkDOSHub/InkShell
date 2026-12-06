@@ -1,6 +1,6 @@
 /* The unkernel engine (item M2; the page's default engine since item M6, where the browser has WebAssembly JSPI):
    a real Linux kernel compiled to WebAssembly (npm unkernel, vendored in vendor/unkernel/) boots Alpine (aarch64)
-   on this page's thread. The old engine (InkSoC, x86-64, worker.js) stays as the reserve: ?engine=x86.
+   on this page's thread. It is the only engine since item X86-OUT (the old x86-64 engine InkSoC left the page).
    app.js talks to it like to worker.js: boot() returns { post(msg), stop() } and answers through emit({ type, ... }).
    Messages: start, key, resize, save, store / store-do (☰ Store), ls / get / put / rm (☰ Files, upload),
    mount ({ root, src }: a folder of this device at /mnt/NAME, read in slices by mnt-fs.js, item M4).

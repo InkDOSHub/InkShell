@@ -40,7 +40,7 @@ What fits, what is slow and what does not fit, with measured numbers: [docs/LIMI
 ## How it works (technical)
 
 - **Engine: unkernel.** A real Linux kernel compiled to WebAssembly ([pithings/unkernel](https://github.com/pithings/unkernel), 0.3.0) runs Alpine Linux for aarch64 in the page; `apk add` installs native Alpine packages. It needs WebAssembly JSPI and memory64 (Chrome/Edge 137+, Safari and iPadOS 27). Cores in Settings: 1 = kernel in the page, 2 or more = kernel in Web Workers.
-- **Reserve: InkSoC.** Our own x86-64 engine ([InkDOSHub/InkSoC](https://github.com/InkDOSHub/InkSoC), [ENGINE.md](ENGINE.md)) runs Alpine 3.21 x86-64. It is frozen (bug fixes only) and starts only from the button at the bottom of Settings or with `?engine=x86`.
+- **Old engine: InkSoC (retired).** Our own x86-64 engine ([InkDOSHub/InkSoC](https://github.com/InkDOSHub/InkSoC)) left the page in item X86-OUT (6/12); the page runs only the unkernel and the WASM programs.
 - **WASM programs:** python3, git, vim, clang, ffmpeg, coreutils, sqlite, jq and more run beside the kernel through InkShell's own bridge, as separate `.wasm` files fetched on demand.
 - **Files:** `/data` lives in the browser (OPFS, the private file system, in Safari; IndexedDB elsewhere; an older IndexedDB disk is moved to OPFS at the first start). The guest sees only the room the browser allows, so a full disk ends with `No space left on device`; `/mnt` reads device files in pieces through `File.slice`, never the whole file in RAM.
 - **Network:** Wisp relay, tried in order: our own Cloudflare Worker relay (`relay/`), then `wss://anura.pro/`, then `wss://wisp.mercurywork.shop/v86/`; or none (`?net=0`); `?wisp=` accepts only `wss://` URLs.
@@ -65,7 +65,7 @@ Short list; full inventory, versions and obligations in [THIRD_PARTY_LICENSES.md
 | unkernel 0.3.0-261130-3ef745b (`vendor/unkernel/`) | Linux kernel in WASM (the main engine) | SDK MIT; `unkernel.wasm` (Linux kernel, emulator) GPL-2.0; source: the repository at the version used | [pithings/unkernel](https://github.com/pithings/unkernel) |
 | Alpine Linux 3.21 (rootfs) and 3.24 aarch64 (unkernel) | the system | per package | [alpinelinux.org](https://alpinelinux.org) |
 | BusyBox 1.35.0 | starts the system | GPL-2.0 | [busybox.net](https://busybox.net) |
-| InkSoC | x86 engine (reserve mode) | MIT | [InkDOSHub/InkSoC](https://github.com/InkDOSHub/InkSoC) |
+| InkSoC | x86 engine (retired from the page, X86-OUT) | MIT | [InkDOSHub/InkSoC](https://github.com/InkDOSHub/InkSoC) |
 | WASM catalog (`apk add` only, separate programs): GNU grep, diffutils, patch, make, nano, git and others (vim uses the Vim license); clang/LLVM, OpenSSL, 7-Zip, FFmpeg, ImageMagick, qpdf, SQLite, jq, Lua, ripgrep, CPython, Ruby and others | catalog tools | GPL, LGPL, Apache, MIT, BSD, etc., each its own | table and sources in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) (section 3) |
 
 GPL programs of the catalog never enter the engine or the page: they are separate `.wasm` files downloaded on demand, with source published in the release [wasm-tools-5](https://github.com/InkDOSHub/InkShell/releases/tag/wasm-tools-5) and the later ones named in the inventory. The unkernel kernel (GPL-2.0) is the one exception in the engine, authorized by the owner.

@@ -1,10 +1,7 @@
-/* Alpine Linux terminal page: xterm.js in front, the engine behind (unkernel.js by default, worker.js = InkSoC x86-64). */
+/* Alpine Linux terminal page: xterm.js in front, the engine behind (unkernel.js: a real Linux kernel in WebAssembly). */
 'use strict';
 const $ = (id) => document.getElementById(id);
-// Engines: unkernel (a real Linux kernel in WebAssembly, unkernel.js; the default since M6, owner 29/11) and InkSoC (x86-64,
-// worker.js), the reserve: only with ?engine=x86 (alias ?engine=inksoc) or the button Settings shows when unkernel cannot start.
-const ENGINE = new URLSearchParams(location.search).get('engine');
-let UK = ENGINE !== 'x86' && ENGINE !== 'inksoc';
+// Engine: unkernel only (item X86-OUT, owner 6/12: the InkSoC x86-64 terminal was removed; InkSoC stays the Windows app).
 const term = new Terminal({
   convertEol: true, cursorBlink: true, fontSize: 14, scrollback: 5000,
   fontFamily: 'ui-monospace, Menlo, "SF Mono", Consolas, monospace',
@@ -131,7 +128,7 @@ function memtShow(r) {
 // item ST-1G (owner 5/12: "faz o limite de 1G por padrao"): the button goes up to 1 GB (about 2 GB written to the swap disk) and
 // skips the room probe; "up to the limit" (2-4 GB, ~9 GB written and erased, then the room probe until Safari says no) is a separate button
 async function selfTest(full) {
-  if (!UK || !w || bootTail !== null) { alert('Start Linux first and wait for the prompt.'); return; }
+  if (!w || bootTail !== null) { alert('Start Linux first and wait for the prompt.'); return; }
   const fullTxt = 'runs programs of ' + (ST_SMALL ? '64 MB to 384 MB' : '150 MB to 4 GB (about 9 GB written to this device\'s storage and erased)') + ' in Linux (zram and the swap disk), then asks for more and more memory until Safari says no. Safari will probably CLOSE THIS TAB near the end: that is the measurement. Linux saves your files first only at the normal steps, so Export what you need before. Open the page again and Settings shows the result.';
   const quickTxt = 'runs programs of 150 MB to 1 GB in Linux (zram and the swap disk; about 2 GB written to this device\'s storage and erased). The tab should stay open.';
   if (!confirm('Test memory on this device' + (full ? ' until it gives up' : '') + ': about ' + (ST_SMALL ? 2 : full ? 10 : 3) + ' minutes. It types commands into the terminal (let any running program finish first), downloads ' + (ST_SMALL ? 16 : 128) + ' MB from the Alpine mirror through the relay, ' + (full || ST_SMALL ? fullTxt : quickTxt) + ' Continue?')) return;
@@ -160,7 +157,7 @@ async function selfTest(full) {
     if (full || ST_SMALL) {
     save('rest 20 s'); await new Promise((x) => setTimeout(x, 20000));
     save('room probe 0 MB');
-    const room = await new Promise((res) => { const c = new Worker('worker.js?v=127'); const end = (v) => { c.terminate(); res(v); }; const to = setTimeout(() => end({ mb: 0, err: 'timeout' }), 300000);
+    const room = await new Promise((res) => { const c = new Worker('probe-worker.js?v=1'); const end = (v) => { c.terminate(); res(v); }; const to = setTimeout(() => end({ mb: 0, err: 'timeout' }), 300000);
       c.onmessage = (ev) => { const d = ev.data; if (d.type !== 'calib') return; if (d.done) { clearTimeout(to); end(d); } else save('room probe ' + (d.mb - 1) + ' MB (the page asked Safari for that much more)'); };
       c.onerror = () => { clearTimeout(to); end({ mb: 0, err: 'error' }); }; c.postMessage({ type: 'calibrate', maxMb: ST_SMALL ? 256 : 4096 }); });
     r.steps.push({ name: 'room probe', room: Math.max(0, (room.mb || 1) - 1), capped: !!room.capped, ok: !room.err, why: room.err || '' });
@@ -242,8 +239,6 @@ function slider(id, pts, val, fmt, ok, onset) {
   show();
 }
 function showMachine() {
-  $('res').hidden = !UK;
-  for (const e of document.querySelectorAll('.relay')) e.hidden = !UK;
   slider('cpu', CPU_PTS, ISO ? (UKP.cpus || 1) : 1, (n) => String(n), (n) => ISO || n === 1, (n) => { UKP.cpus = n; saveUKP(); });
   $('cpu-r').disabled = !ISO || CPU_PTS.length < 2;
   $('cpu-n').textContent = ISO ? ('1 = fastest for one task. 2 or more = the kernel in Web Workers: faster when several programs run at once, about 20% slower for one. ' + HW + ' on this device.') : 'One core here: more cores need a cross-origin isolated page.';
@@ -257,13 +252,7 @@ function showMachine() {
   $('net-hub').checked = UKP.hub !== false; $('net-pub').checked = UKP.pub !== false;
   for (const id of ['net-hub', 'net-pub']) $(id).disabled = network === 'off';
 }
-for (const r of document.querySelectorAll('input[name=sys]')) {
-  r.checked = (r.value === 'unkernel') === UK;
-  r.onchange = () => { // another distro = the other engine: reload with it (files of each engine stay apart)
-    if (!confirm('Switch to ' + (r.value === 'unkernel' ? 'Alpine Linux on unkernel' : 'Alpine Linux 3.21 on InkSoC') + '? Linux saves your files and the page reloads.')) { r.checked = false; document.querySelector('input[name=sys][value=' + (UK ? 'unkernel' : 'x86') + ']').checked = true; return; }
-    stop(true).then(() => { const u = new URL(location.href); if (r.value === 'x86') u.searchParams.set('engine', 'x86'); else u.searchParams.set('engine', 'unkernel'); location.href = u.href; });
-  };
-}
+for (const r of document.querySelectorAll('input[name=sys]')) r.checked = true; // one distro: Alpine on unkernel
 // item S3: Settings > Memory > Swap: on/off and the size (default 8 GB; the sizes above this browser's free storage are off)
 if (navigator.storage && navigator.storage.estimate) navigator.storage.estimate().then((e) => { if (e && e.quota) { freeGiB = Math.max(0, (e.quota - (e.usage || 0)) / 1073741824); quotaMB = e.quota / 1048576; usageMB = (e.usage || 0) / 1048576; showSwap(); } }, () => {});
 function showSwap() {
@@ -296,7 +285,7 @@ $('swap-gb').onchange = () => { UKP.swapGiB = +$('swap-gb').value; saveUKP(); ma
 $('net-on').onchange = () => {
   network = $('net-on').checked ? 'wisp' : 'off'; pref.set('alpine-net', network);
   for (const id of ['net-hub', 'net-pub']) $(id).disabled = network === 'off';
-  if (w) { w.postMessage({ type: 'net', network }); if (UK) markDirty(); }
+  if (w) { w.postMessage({ type: 'net', network }); markDirty(); }
 };
 for (const [id, k] of [['net-hub', 'hub'], ['net-pub', 'pub']]) $(id).onchange = () => {
   UKP[k] = $(id).checked;
@@ -306,40 +295,21 @@ for (const [id, k] of [['net-hub', 'hub'], ['net-pub', 'pub']]) $(id).onchange =
 const ukStart = () => { if (UKP.disk) { UKP.diskGrown = Math.max(UKP.diskGrown || 0, UKP.disk); saveUKP(); } return { cpus: ISO ? (UKP.cpus || 1) : 1, mem: Math.min(memEff(), memMax()), diskGiB: UKP.disk || 0, hub: UKP.hub !== false, pub: UKP.pub !== false, swap: swapOn(), swapGiB: swapGiB(), zram: zramOn() }; };
 
 const fmtMb = (b) => (b / 1048576).toFixed(b < 10485760 ? 1 : 0) + ' MB';
-async function showData() {
-  let size = 0;
-  try { const root = await navigator.storage.getDirectory(); size = (await (await root.getFileHandle('alpine-fs.tar')).getFile()).size; } catch (e) {}
-  const user = pref.get('alpine-user', '');
-  $('data-text').textContent = size ? (user ? 'User ' + user + ' · ' : '') + fmtMb(size) + ' of files and programs saved in this browser.' : 'Nothing saved yet. The first start asks you to create a user and a password (like WSL).';
-  $('erase').disabled = !size;
-  if (UK) { $('data-text').textContent = 'Your user, your files (home folder, /data) and the programs you installed are kept in this browser between visits. Erase = start again from a clean Alpine.'; $('erase').disabled = false; }
+function showData() {
+  $('erase').disabled = false;
+  $('data-text').textContent = 'Your user, your files (home folder, /data) and the programs you installed are kept in this browser between visits. Erase = start again from a clean Alpine.'; $('erase').disabled = false;
 }
 showData();
-$('erase').onclick = () => {
-  if (UK) { // item BF1/DATA-OPFS2: the saved disk is IndexedDB kwdisk:kwdata-v1 and/or OPFS kwdisk/kwdata-v1; the next start makes it again from the template
+$('erase').onclick = () => { // item BF1/DATA-OPFS2: the saved disk is IndexedDB kwdisk:kwdata-v1 and/or OPFS kwdisk/kwdata-v1; the next start makes it again from the template
     if (!confirm('Erase the saved Linux disk of this browser (/data, installed programs, your changes) and start again from a clean Alpine? Copy files you need first with the Files window.')) return;
     stop(false).then(() => new Promise((res) => { try { const r = indexedDB.deleteDatabase('kwdisk:kwdata-v1'); r.onsuccess = r.onerror = r.onblocked = () => res(); } catch (e) { res(); } }))
       .then(() => navigator.storage.getDirectory().then((t) => t.getDirectoryHandle('kwdisk')).then((k) => k.removeEntry('kwdata-v1', { recursive: true })).catch(() => {})) // item DATA-OPFS: /data in OPFS too
       .then(() => { try { const sw = navigator.serviceWorker && navigator.serviceWorker.controller; if (sw) sw.postMessage({ erased: true }); } catch (e) {} return self.caches ? caches.delete('inkshell-files-1') : null; }).catch(() => {}) // item OFFLINE1: kept kernel, image and programs: a clean start fetches them again
       .then(() => { try { localStorage.removeItem('uk-disk-engine'); localStorage.removeItem('inksoc-data-backend'); } catch (e) {} $('data-text').textContent = 'Saved disk erased: the next start makes a clean one.'; });
-    return;
-  }
-  if (!confirm('Erase your Linux user, files and installed programs, and start again from a clean Alpine?')) return;
-  stop(false).then(() => {
-    const r = new Worker('worker.js?v=127');
-    r.onmessage = () => { r.terminate(); pref.set('alpine-user', ''); showData(); };
-    r.postMessage({ type: 'reset' });
-  });
 };
-if (UK) fetch('vendor/unkernel/VERSION').then((r) => r.text()).then((v) => { $('engine-text').textContent = $('about-engine').textContent = 'Running now: unkernel ' + v.trim() + ' (Alpine Linux aarch64). InkSoC (x86-64) is the reserve.'; }).catch(() => {});
-else fetch('engine-version.txt?x=' + Date.now()).then((r) => r.text()).then((v) => { $('engine-text').textContent = $('about-engine').textContent = 'Running now: InkSoC ' + v.trim() + ' (Alpine Linux 3.21 x86-64).'; }).catch(() => {});
+fetch('vendor/unkernel/VERSION').then((r) => r.text()).then((v) => { $('engine-text').textContent = $('about-engine').textContent = 'Running now: unkernel ' + v.trim() + ' (Alpine Linux aarch64).'; }).catch(() => {});
 $('start').onclick = () => { $('panel').hidden = true; fit(); term.reset(); start(); term.focus(); };
 // Settings page: opened from the ☰ menu; the red X goes back to the terminal (and starts Linux if it is not running)
-$('inksoc-go').onclick = () => { // the reserve engine, by the user's choice
-  const u = new URL(location.href); if (UK) u.searchParams.set('engine', 'x86'); else u.searchParams.delete('engine');
-  (w ? stop(true) : Promise.resolve()).then(() => { location.href = u.href; });
-};
-$('inksoc-go').textContent = UK ? 'Start InkSoC (x86-64) instead' : 'Back to unkernel';
 const openSettings = () => { $('about').hidden = true; showMem(); showMachine(); showData(); $('start').hidden = !!w; $('apply').hidden = !(w && dirty); $('panel').hidden = false; };
 $('apply').onclick = () => { dirty = false; $('apply').hidden = true; stop(true).then(() => { $('panel').hidden = true; fit(); term.reset(); start(); term.focus(); }); };
 $('settings').onclick = openSettings;
@@ -360,46 +330,9 @@ function stop(save) {
 }
 
 let w = null, starting = false;
-// WebAssembly programs: each runs in its own Worker; the service worker carries their calls to the engine
-const wasiWorkers = new Map();
-const wasiSlots = new Map(); // wasi.js cwdSlot results by module (each program's Worker is new)
-const wasiMods = new Map(); // compiled WebAssembly.Module by file version (worker.js key); a few, newest last
 const swOn = () => !!(navigator.serviceWorker && navigator.serviceWorker.controller);
 if (navigator.serviceWorker) {
-  navigator.serviceWorker.register('sw.js?v=3').catch(() => {});
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (w) w.postMessage({ type: 'wasi-sw', on: swOn() }); });
-}
-// item 91 (debug, off unless the page URL has ?wasiprof=1): epoch-ms timestamps of each WebAssembly program's phases, collected in window.__wprof
-const WPROF = /[?&]wasiprof=1/.test(location.search), wnow = () => performance.timeOrigin + performance.now();
-window.__wprof = [];
-const wprofPage = new Map();
-function wasiEnd(pid) { const b = wasiWorkers.get(pid); if (b) { b.terminate(); wasiWorkers.delete(pid); } }
-// (debug, bench only: with ?wasiprof=1, window.__wasiNoMod = true turns the Module hand-over off)
-const wasiNoMod = () => WPROF && window.__wasiNoMod;
-function wasiHeldKeys() { if (w) w.postMessage({ type: 'wasi-mods', keys: wasiNoMod() ? [] : [...wasiMods.keys()].filter((k) => wasiSlots.has(k)) }); }
-function wasiStart(m) {
-  // item 93: no bytes = the engine thought this page holds the Module and cwd slot of that file version; else ask for them
-  if (!m.bytes && !(m.key && wasiMods.has(m.key) && wasiSlots.has(m.key))) { if (w) w.postMessage({ type: 'wasi-bytes', pid: m.pid }); return; }
-  const pp = WPROF ? [['start-msg', wnow()]] : null, nb = m.bytes ? m.bytes.byteLength : 0;
-  if (pp) wprofPage.set(m.pid, pp);
-  const b = new Worker('wasi-worker.js?v=101', { type: 'module' });
-  if (pp) pp.push(['worker-new', wnow()]);
-  wasiWorkers.set(m.pid, b);
-  b.onmessage = (ev) => {
-    if (ev.data.type === 'done') wasiEnd(m.pid);
-    else if (ev.data.type === 'prof') window.__wprof.push({ pid: m.pid, page: pp, worker: ev.data.prof, calls: ev.data.calls, bytes: nb, mod: !!m.module });
-    else if (ev.data.type === 'slot' && wasiSlots.size < 256) { wasiSlots.set(ev.data.key, ev.data.slot); if (wasiMods.has(ev.data.key)) wasiHeldKeys(); }
-    else if (ev.data.type === 'module' && ev.data.module) {
-      wasiMods.delete(ev.data.key); wasiMods.set(ev.data.key, ev.data.module);
-      while (wasiMods.size > 4) wasiMods.delete(wasiMods.keys().next().value);
-      wasiHeldKeys();
-    }
-  };
-  b.onerror = () => wasiEnd(m.pid);
-  m.slots = [...wasiSlots];
-  if (m.key && wasiMods.has(m.key) && !wasiNoMod()) { m.module = wasiMods.get(m.key); wasiMods.delete(m.key); wasiMods.set(m.key, m.module); }
-  if (pp) { m.prof = true; pp.push(['post-worker', wnow()]); }
-  b.postMessage(m, m.bytes ? [m.bytes.buffer] : []);
+  navigator.serviceWorker.register('sw.js?v=4').catch(() => {});
 }
 let ctrl = false;
 const send = (t) => { if (w) w.postMessage({ type: 'key', data: t }); };
@@ -413,7 +346,7 @@ function ukEngine() {
     terminate() { dead = true; if (eng) eng.stop(); },
   };
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
-  import('./unkernel.js?v=85').then((mod) => {
+  import('./unkernel.js?v=88').then((mod) => {
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);
     if (dead) eng.stop();
@@ -438,12 +371,12 @@ window.inkHostMemory = (m) => {
 let ukBooted = false;
 function start() {
   if (starting || w) return;
-  if (UK && ukBooted && new URLSearchParams(location.search).get('reload') !== '0') { term.write('\x1b[2m[restarting: reloading the page so the browser gives the memory back]\x1b[0m\r\n'); location.reload(); return; }
+  if (ukBooted && new URLSearchParams(location.search).get('reload') !== '0') { term.write('\x1b[2m[restarting: reloading the page so the browser gives the memory back]\x1b[0m\r\n'); location.reload(); return; }
   starting = true;
-  term.write(UK ? '\x1b[2mStarting Alpine Linux on unkernel (a Linux kernel in WebAssembly, aarch64)…\x1b[0m\r\n' : '\x1b[2mStarting Alpine Linux on InkSoC…\x1b[0m\r\n');
+  term.write('\x1b[2mStarting Alpine Linux on unkernel (a Linux kernel in WebAssembly, aarch64)…\x1b[0m\r\n');
   if (bootFallback) { term.write('\x1b[33m[' + bootFallback + ': starting with the safe defaults, ' + DEF_MEM + ' MB of memory, 1 core]\x1b[0m\r\n'); bootFallback = ''; }
   bootMark(true); bootTail = '';
-  w = UK ? ukEngine() : new Worker('worker.js?v=127');
+  w = ukEngine();
   starting = false;
   nudgeProbe = true; w.postMessage({ type: 'ls', path: '' }); // C2: are there user files? (answered once the shell is up)
   w.onmessage = (ev) => {
@@ -463,15 +396,13 @@ function start() {
     else if (m.type === 'range') { const r = ranges.get(m.id); if (r) { ranges.delete(m.id); r(m); } }
     else if (m.type === 'saved') term.write('\r\n\x1b[2m[files saved]\x1b[0m\r\n');
     else if (m.type === 'info') { pref.set('alpine-user', m.user || ''); }
-    else if (m.type === 'wasi-start') wasiStart(m);
-    else if (m.type === 'wasi-end') { const pp = WPROF && wprofPage.get(m.pid); if (pp) { pp.push(['wend-msg', wnow()]); (window.__wprofEng ||= {})[m.pid] = m.prof; } wasiEnd(m.pid); if (pp) { pp.push(['terminated', wnow()]); wprofPage.delete(m.pid); } }
-    else if (m.type === 'done' && m.boot && UK && (UKP.cpus || 1) > 1) { // more than 1 core did not boot here: 1 core, still unkernel
+    else if (m.type === 'done' && m.boot && (UKP.cpus || 1) > 1) { // more than 1 core did not boot here: 1 core, still unkernel
       term.write('\r\n\x1b[33m[unkernel did not start with ' + UKP.cpus + ' cores (' + (m.error || '?') + '): trying 1 core]\x1b[0m\r\n');
       if (w) w.terminate();
       w = null; UKP.cpus = 1; saveUKP();
       start();
     }
-    else if (m.type === 'done' && m.boot && UK && bootTries < 2 && !new URLSearchParams(location.search).has('ukfail')) { // item CAL-RESTART: try again before giving up (iPhone after Calibrate:
+    else if (m.type === 'done' && m.boot && bootTries < 2 && !new URLSearchParams(location.search).has('ukfail')) { // item CAL-RESTART: try again before giving up (iPhone after Calibrate:
       // the probe's 512 MB was not given back yet when Linux started again, "kernel worker failed to start"; closing the tab fixed it)
       bootTries++; const wait = bootTries * 5;
       term.write('\r\n\x1b[33m[unkernel did not start (' + (m.error || '?') + '): the browser may still be giving memory back; trying again in ' + wait + ' s]\x1b[0m\r\n');
@@ -479,24 +410,22 @@ function start() {
       w = null;
       setTimeout(() => { if (!w) start(); }, wait * 1000);
     }
-    else if (m.type === 'done' && m.boot && UK) { // unkernel could not start here: say so; InkSoC only by the user's choice
-      term.write('\r\n\x1b[33m[unkernel did not start: ' + (m.error || '?') + ']\x1b[0m\r\nSettings, at the bottom: start the reserve engine, InkSoC (x86-64).\r\n');
+    else if (m.type === 'done' && m.boot) { // unkernel could not start here: say so
+      term.write('\r\n\x1b[33m[unkernel did not start: ' + (m.error || '?') + ']\x1b[0m\r\nClose other tabs, then Settings > Start (or lower Memory).\r\n');
       if (w) w.terminate();
       w = null; window.__ukFallback = m.error || 'boot';
-      setTimeout(() => { if (!w) { openSettings(); $('inksoc-go').scrollIntoView({ block: 'center' }); } }, 1500);
+      setTimeout(() => { if (!w) openSettings(); }, 1500);
     }
     else if (m.type === 'done') {
       term.write('\r\n\x1b[2m[' + (m.error ? 'stopped: ' + m.error : 'Linux ended') + ']\x1b[0m\r\n');
       if (w) w.terminate();
       w = null;
-      for (const pid of [...wasiWorkers.keys()]) wasiEnd(pid);
       setTimeout(() => { if (!w) openSettings(); }, 1500);
     }
   };
   fit();
-  if (WPROF) w.postMessage({ type: 'wasi-prof', on: true });
   w.postMessage({ type: 'start', rows: term.rows, cols: term.cols, network, poolMb: budget().pool, targetMb: 8192, sw: swOn(), uk: ukStart() });
-  for (const [root, m] of mounted) { w.postMessage({ type: 'mount', root, list: m.list, src: m.src, overlay: !!m.overlay }); shareFiles(m); } // mounted before a restart
+  for (const [root, m] of mounted) { w.postMessage({ type: 'mount', root, list: m.list, src: m.src, overlay: !!m.overlay }); } // mounted before a restart
 }
 
 let lastEnter = 0;
@@ -544,8 +473,8 @@ window.addEventListener('inkos:file', async (e) => {
 });
 // item M14: on unkernel the File itself goes to the engine, which copies it into the guest in 1 MiB slices (no whole-file ArrayBuffer)
 async function upFile(f, dir) {
-  const to = dir && UK ? dir.replace(/\/+$/, '') + '/' + f.name : f.name;
-  if (UK && w) { w.postMessage({ type: 'put', name: to, file: f }); term.write('\r\n\x1b[2m[' + f.name + ' → ' + (dir ? to : 'your home folder') + ', in slices…]\x1b[0m\r\n'); return; }
+  const to = dir ? dir.replace(/\/+$/, '') + '/' + f.name : f.name;
+  if (w) { w.postMessage({ type: 'put', name: to, file: f }); term.write('\r\n\x1b[2m[' + f.name + ' → ' + (dir ? to : 'your home folder') + ', in slices…]\x1b[0m\r\n'); return; }
   const data = await f.arrayBuffer();
   if (w) w.postMessage({ type: 'put', name: f.name, data }, [data]);
   term.write('\r\n\x1b[2m[' + f.name + ' → your home folder]\x1b[0m\r\n');
@@ -864,7 +793,7 @@ async function mountDir(dir) {
       else { let size = 0; try { size = (await e.getFile()).size; } catch (er) {} files.set(p, e); lines.push('F\t' + p + '\t' + size); }
     }
   };
-  if (UK) return { root, dir, src: dir, files, list: '', ro: false }; // unkernel reads the folder itself, in slices (mnt-fs.js)
+  return { root, dir, src: dir, files, list: '', ro: false }; // unkernel reads the folder itself, in slices (mnt-fs.js)
   note('reading the folder list of ' + dir.name + '…');
   await walk(dir, root);
   let ro = true;
@@ -883,27 +812,15 @@ function mountFiles(list) { // the folder input: a read-only copy
     p += '/' + parts[parts.length - 1];
     files.set(p, f); lines.push('F\t' + p + '\t' + f.size);
   }
-  return { root, dir: null, src: list, files, list: lines.join('\n'), ro: !UK, overlay: UK }; // unkernel: writable overlay in this browser (mnt-fs.js overlayFs), changes leave through Save changes
-}
-// Without a service worker WebAssembly programs run inside the engine's worker, blocked: it reads the
-// device files itself (FileReaderSync), so it gets the File objects beforehand (see worker.js wasiServe)
-async function shareFiles(m, only) {
-  if (!w || swOn() || UK) return;
-  let batch = [];
-  const flush = () => { if (batch.length && w) w.postMessage({ type: 'mfiles', files: batch }); batch = []; };
-  for (const [p, h] of (only ? [[only, m.files.get(only)]] : m.files)) {
-    try { batch.push([p, h && h.getFile ? await h.getFile() : h || null]); } catch (er) { batch.push([p, null]); }
-    if (batch.length >= 500) flush();
-  }
-  flush();
+  return { root, dir: null, src: list, files, list: lines.join('\n'), ro: false, overlay: true }; // unkernel: writable overlay in this browser (mnt-fs.js overlayFs), changes leave through Save changes
 }
 function addMount(m) {
   mounted.set(m.root, m);
   if (!w) $('start').click();
-  if (w) { w.postMessage({ type: 'mount', root: m.root, list: m.list, src: m.src, overlay: !!m.overlay }); shareFiles(m); }
+  if (w) { w.postMessage({ type: 'mount', root: m.root, list: m.list, src: m.src, overlay: !!m.overlay }); }
   if (m.noWrite) return;
   if (m.overlay) { note(m.root + ': mounted. Files are read from the device when a program opens them; what programs change stays in this browser. Path to copy: ' + m.root + '  (Hub menu: paste it when it asks for the folder, or  cd ' + m.root + '  and press Enter).  Save changes (machine menu) sends the changed files out.'); return; }
-  note(m.root + ': ' + (UK ? 'mounted' : m.files.size + ' files') + (m.ro ? ', read-only (this browser does not let pages write to device folders;' + (UK ? ' /mnt/browser is writable, stored in this browser;' : '') + ' ☰ Files brings results out)' : ', changes go back to the folder') + '.  Path to copy: ' + m.root + '  (Hub menu: paste it when it asks for the folder, or  cd ' + m.root + '  and press Enter alone)');
+  note(m.root + ': mounted' + (m.ro ? ', read-only (this browser does not let pages write to device folders; /mnt/browser is writable, stored in this browser; ☰ Files brings results out)' : ', changes go back to the folder') + '.  Path to copy: ' + m.root + '  (Hub menu: paste it when it asks for the folder, or  cd ' + m.root + '  and press Enter alone)');
 }
 $('mount').onclick = async () => {
   if (window.showDirectoryPicker) {
@@ -914,11 +831,11 @@ $('mount').onclick = async () => {
       addMount(await mountDir(dir));
     }
     catch (er) { if (er && er.name !== 'AbortError') note('could not mount: ' + er.message); }
-  } else { $('mountdir').click(); if (UK) mountBrowserFolder(); }
+  } else { $('mountdir').click(); mountBrowserFolder(); }
 };
 // item M14: no showDirectoryPicker (Safari/WebKit): /mnt/browser = a writable folder in this browser (OPFS)
 async function mountBrowserFolder() {
-  if (mounted.has('/mnt/browser') || !UK) return;
+  if (mounted.has('/mnt/browser')) return;
   let d = null, why = 'OPFS not available';
   try {
     if (navigator.storage && navigator.storage.getDirectory) {
@@ -1049,7 +966,7 @@ async function mountSync(root, ops) {
       else if (o.op === 'write') {
         const fh = await (await dirFor(m, o.path, true)).getFileHandle(base, { create: true });
         const wr = await fh.createWritable(); await wr.write(o.data); await wr.close();
-        m.files.set(o.path, fh); shareFiles(m, o.path);
+        m.files.set(o.path, fh);
       } else if (o.op === 'wbig') { // a big file: written in 4 MB pieces as the worker hands them, never whole in memory
         const fh = await (await dirFor(m, o.path, true)).getFileHandle(base, { create: true });
         const wr = await fh.createWritable({ keepExistingData: false });
@@ -1063,7 +980,7 @@ async function mountSync(root, ops) {
           }
           await wr.close();
         } catch (er) { try { await wr.abort(); } catch (e2) {} throw er; }
-        m.files.set(o.path, fh); shareFiles(m, o.path);
+        m.files.set(o.path, fh);
       } else if (o.op === 'wpart') { // a big file changed in places: only those ranges are written, then the size if it changed
         const fh = await (await dirFor(m, o.path, true)).getFileHandle(base, { create: true });
         const r = (await inOpfs(fh)) ? await wPart(o, fh) : null;
@@ -1083,7 +1000,7 @@ async function mountSync(root, ops) {
             await wr.close();
           } catch (er) { try { await wr.abort(); } catch (e2) {} throw er; }
         }
-        m.files.set(o.path, fh); shareFiles(m, o.path);
+        m.files.set(o.path, fh);
       } else if (o.op === 'move') {
         const src = m.files.get(o.from);
         if (src && src.move) await src.move(await dirFor(m, o.path, true), base);

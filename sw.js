@@ -115,7 +115,7 @@ async function slice(r, range, href) {
 }
 
 // a small file that may change (the page itself, unversioned chunks): network first, the cached copy offline.
-// Kept under its path only (index.html?engine=x86 and index.html share one copy; engine-version.txt?x=TIME too).
+// Kept under its path only (index.html?mem=512 and index.html share one copy).
 async function fresh(req, u) {
   const key = u.origin + u.pathname;
   try {

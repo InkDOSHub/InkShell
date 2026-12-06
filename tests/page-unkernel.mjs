@@ -87,7 +87,7 @@ try {
   const ok = await until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 180000); // a line ending in the prompt (a notice may follow it)
   promptMs = Date.now() - t0;
   check(ok, 'default page (no ?engine) boots Alpine on unkernel to a shell prompt');
-  check(await p.evaluate(() => UK && !!window.__uk), 'the default engine is unkernel (no ?engine)');
+  check(await p.evaluate(() => !!window.__uk), 'the engine is unkernel');
   const ra = await p.evaluate(() => ({ d: DEV_MEM, a: AUTO_MEM, eff: memEff() }));
   check(ra.a === (ra.d >= 8 ? 1024 : ra.d >= 4 ? 512 : 384), `RAM-AUTO: Chromium default guest RAM follows deviceMemory (${ra.d} GB -> ${ra.a} MB) [CI-Chromium]`, JSON.stringify(ra));
   console.log('unkernel stages + user space (ms since boot()):', JSON.stringify(await p.evaluate(() => window.__uk && [window.__uk.stages, window.__uk.userspace])));
