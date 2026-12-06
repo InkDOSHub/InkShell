@@ -92,10 +92,10 @@ async function run(what, mb, files, prog, args, src) {
     r = await Promise.race([
       p.evaluate(async ([pr, a]) => {
         const files = {}; for (const f of document.getElementById('bigfi').files) files[f.name] = f;
-        const x = await InkTools.run(pr, a, { files });
+        const pg = []; const x = await InkTools.run(pr, a, { files, onRun: (d, t) => pg.push(Math.round(100 * d / t)) });
         const outs = Object.entries(x.files).filter(([n]) => !(n in files));
         window.__out = outs.length ? outs[0][1] : null;
-        return { code: x.code, disk: x.disk, why: x.why, n: Object.keys(files).length, err: x.stderr.replace(/\s+/g, ' ').slice(0, 160), outs: outs.map(([n, b]) => n + ' ' + Math.round(b.size / 1048576) + ' MB') };
+        return { code: x.code, prog: pg.length + ' updates, last ' + (pg.length ? pg[pg.length - 1] : '-') + '%', disk: x.disk, why: x.why, n: Object.keys(files).length, err: x.stderr.replace(/\s+/g, ' ').slice(0, 160), outs: outs.map(([n, b]) => n + ' ' + Math.round(b.size / 1048576) + ' MB') };
       }, [prog, args]),
       new Promise((_, rej) => setTimeout(() => rej(new Error('timeout 420 s')), 420000)),
     ]);
@@ -117,7 +117,7 @@ async function run(what, mb, files, prog, args, src) {
   }
   const low = what === 'merge' ? (peak - base) / (2 * mb) <= MERGE : peak - base <= RISE;
   if (!good) failed[what] = true;
-  line(good && low, `${what} ${mb} MB${what === 'merge' ? ' x2' : ''}: ${good ? 'ok' : 'NOT OK (' + (r.err || 'code ' + r.code) + (r.n != null ? ', ' + r.n + ' files in' : '') + ')'} in ${s.toFixed(1)} s, page PSS before ${base} MB, peak ${peak} MB (+${peak - base}${low ? '' : ' > limit'}, ${((peak - base) / (what === 'merge' ? 2 * mb : mb)).toFixed(2)} MB per MB in)${r.outs ? '; out ' + r.outs.slice(0, 2).join(', ') + ', disk ' + (r.disk ? 'yes' : 'NO' + (r.why ? ' (' + r.why.slice(0, 90) + ')' : '')) + ', ' + chk : ''} ${TAG}`);
+  line(good && low, `${what} ${mb} MB${what === 'merge' ? ' x2' : ''}: ${good ? 'ok' : 'NOT OK (' + (r.err || 'code ' + r.code) + (r.n != null ? ', ' + r.n + ' files in' : '') + ')'} in ${s.toFixed(1)} s, page PSS before ${base} MB, peak ${peak} MB (+${peak - base}${low ? '' : ' > limit'}, ${((peak - base) / (what === 'merge' ? 2 * mb : mb)).toFixed(2)} MB per MB in)${r.outs ? '; out ' + r.outs.slice(0, 2).join(', ') + ', progress ' + r.prog + ', disk ' + (r.disk ? 'yes' : 'NO' + (r.why ? ' (' + r.why.slice(0, 90) + ')' : '')) + ', ' + chk : ''} ${TAG}`);
   await ctx.close().catch(() => {});
 }
 

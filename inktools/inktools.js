@@ -61,7 +61,7 @@
     throw new Error('InkTools: a file must be a File, Blob, ArrayBuffer, Uint8Array or string');
   }
 
-  // run(program, args, { files, stdin, env, onProgress(gotBytes, totalBytes) }) -> { code, stdout, stderr, files: {name: Blob} }
+  // run(program, args, { files, stdin, env, onProgress(gotBytes, totalBytes), onRun(readBytes, inputBytes, writtenBytes) }) -> { code, stdout, stderr, files: {name: Blob} }
   async function run(prog, args, opt) {
     opt = opt || {};
     const name = ALIAS[prog] || prog;
@@ -69,10 +69,10 @@
     const files = {}, moves = [];
     for (const [k, v] of Object.entries(opt.files || {})) { files[k] = await bytes(v, true); if (files[k] instanceof Uint8Array) moves.push(files[k].buffer); }
     const stdin = opt.stdin != null ? await bytes(opt.stdin) : null;
-    const w = new Worker(BASE + 'inktools-worker.js?v=3');
+    const w = new Worker(BASE + 'inktools-worker.js?v=4');
     try {
       const r = await new Promise((ok, bad) => {
-        w.onmessage = (e) => ok(e.data);
+        w.onmessage = (e) => { if (e.data && e.data.progress) { if (opt.onRun) try { opt.onRun(e.data.progress[0], e.data.progress[1], e.data.progress[2]); } catch (x) {} } else ok(e.data); };
         w.onerror = (e) => { e.preventDefault && e.preventDefault(); bad(new Error('InkTools: ' + (e.message || 'the worker failed'))); };
         w.postMessage({ module, args: [prog].concat(args || []), files, stdin, env: opt.env, page: PAGE, run: ++runs }, moves);
       });

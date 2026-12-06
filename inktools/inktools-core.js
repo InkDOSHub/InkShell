@@ -25,7 +25,9 @@
   const SPILL = 4 << 20, WIN = 1 << 20, CH = 1 << 20; // to disk past 4 MB, in 1 MB blocks; a Blob is read in 1 MB windows
 
   // opts: { args: [argv0, ...], files: {path: Uint8Array | Blob}, stdin: Uint8Array, env: {K: V},
-  //         readBlob(blob, start, end) -> Uint8Array (sync), store: FileSystemSyncAccessHandle (empty) }
+  //         readBlob(blob, start, end) -> Uint8Array (sync), store: FileSystemSyncAccessHandle (empty),
+  //         onRead(done, total, written): bytes of the given files read so far (distinct 1 MB blocks) and bytes the
+  //         program wrote to files, about every 1% or 250 ms (INKTOOLS-PROGRESS) }
   // result files: {path: Uint8Array | Blob (an input, unchanged) | { blocks: [offset in store], size }}
   function run(module, opts) {
     const fs = new Map(); // absolute path -> { dir: true } | { buf: Uint8Array, size }
@@ -35,11 +37,22 @@
     // /dev/urandom and /dev/random: qpdf --encrypt (AES-256) reads them for its keys (crypto.getRandomValues)
     fs.set('/dev', { dir: true }); for (const d of ['/dev/urandom', '/dev/random']) fs.set(d, { rand: true, buf: new Uint8Array(0), size: 0 });
     const mkdirs = (p) => { if (fs.has(p)) return; mkdirs(parent(p)); fs.set(p, { dir: true }); };
+    // INKTOOLS-PROGRESS: which 1 MB blocks of each given file were read (a program may read the end first or twice)
+    let pDone = 0, pTotal = 0, pLast = -1, pAt = 0, pOut = 0;
+    const tell = () => {
+      const t = Date.now();
+      if (opts.onRead && ((pDone === pTotal && pLast !== pDone) || t - pAt >= 250)) { pLast = pDone; pAt = t; opts.onRead(pDone, pTotal, pOut); }
+    };
+    const seen = (n, pos, l) => {
+      if (!n.seen || !l) return;
+      for (let i = Math.floor(pos / CH), e = Math.floor((pos + l - 1) / CH); i <= e; i++) if (!n.seen[i]) { n.seen[i] = 1; pDone += Math.min(CH, n.size - i * CH); }
+      tell();
+    };
     for (const [name, data] of Object.entries(opts.files || {})) {
       const p = norm(name);
-      if (typeof Blob !== 'undefined' && data instanceof Blob && opts.readBlob) { mkdirs(parent(p)); fs.set(p, { blob: data, size: data.size }); continue; }
+      if (typeof Blob !== 'undefined' && data instanceof Blob && opts.readBlob) { mkdirs(parent(p)); fs.set(p, { blob: data, size: data.size, seen: new Uint8Array(Math.ceil(data.size / CH)) }); pTotal += data.size; continue; }
       const u = data instanceof Uint8Array ? data : new Uint8Array(data);
-      mkdirs(parent(p)); fs.set(p, { buf: u, size: u.length });
+      mkdirs(parent(p)); fs.set(p, { buf: u, size: u.length, seen: new Uint8Array(Math.ceil(u.length / CH)) }); pTotal += u.length;
     }
     const args = (opts.args || ['prog']).map(String);
     const env = Object.entries(Object.assign({ HOME: '/', PWD: '/', TMPDIR: '/tmp', LANG: 'C.UTF-8', TERM: 'dumb' }, opts.env || {})).map(([k, v]) => k + '=' + v);
@@ -68,6 +81,7 @@
     }
     function readAt(n, pos, dst) { // fills dst from pos; returns bytes read
       const l = Math.max(0, Math.min(dst.length, n.size - pos)); if (!l) return 0;
+      seen(n, pos, l);
       if (n.blocks) { diskIO(n, pos, dst.subarray(0, l), false); return l; }
       if (n.blob) {
         let o = 0;
@@ -104,7 +118,7 @@
       n.size = s;
     }
     function writeAt(n, path, pos, src) { // src may be a view of the program's memory
-      const end = pos + src.length;
+      const end = pos + src.length; pOut += src.length; tell();
       toDisk(n, end);
       if (n.blocks) { if (pos > n.size) zero(n, n.size, pos); diskIO(n, pos, src, true); }
       else { grow(n, end); n.buf.set(src, pos); }

@@ -31,6 +31,9 @@ terminal (no Linux RAM, no swap).
 - `files` in the result: every file the program created or changed, as Blobs (`out/page-1.pdf`, ...).
 - `code`: the exit code (0 = ok). `stdout` / `stderr`: what it printed, as text.
 - `onProgress(got, total)`: bytes of the program's first download (qpdf 6.6 MB, magick 5.5 MB, 7zz 2.1 MB).
+- `onRun(read, total, written)` (INKTOOLS-PROGRESS): while the program works, about every 250 ms: bytes of the given
+  files read so far (distinct 1 MB blocks) and bytes it wrote. Good for a progress bar of one big file; a program that
+  reads all input before writing (qpdf) reaches 100% read and then shows `written` growing.
 - `disk`: true when a big output was written to the browser's private disk (OPFS) instead of memory; `why`: why not (e.g. no OPFS in a private window).
 
 Big files (item INKTOOLS-OPFS): a File or Blob is never copied whole; the program reads it in 1 MB pieces. A file the
