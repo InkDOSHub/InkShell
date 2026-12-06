@@ -88,6 +88,8 @@ try {
   promptMs = Date.now() - t0;
   check(ok, 'default page (no ?engine) boots Alpine on unkernel to a shell prompt');
   check(await p.evaluate(() => UK && !!window.__uk), 'the default engine is unkernel (no ?engine)');
+  const ra = await p.evaluate(() => ({ d: DEV_MEM, a: AUTO_MEM, eff: memEff() }));
+  check(ra.a === (ra.d >= 8 ? 1024 : ra.d >= 4 ? 512 : 384), `RAM-AUTO: Chromium default guest RAM follows deviceMemory (${ra.d} GB -> ${ra.a} MB) [CI-Chromium]`, JSON.stringify(ra));
   console.log('unkernel stages + user space (ms since boot()):', JSON.stringify(await p.evaluate(() => window.__uk && [window.__uk.stages, window.__uk.userspace])));
   await send('uname -m; echo ok-unkernel\r');
   const lines = () => text().then((s) => s.split('\n').map((l) => l.trim()));
