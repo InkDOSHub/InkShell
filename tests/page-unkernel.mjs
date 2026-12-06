@@ -123,7 +123,7 @@ try {
     $('fechar').click();
     return r;
   }));
-  check(ui.tut && ui.heads === 7, 'About window has the 7 tutorial sections (getting started ... starting over)', JSON.stringify({ tut: ui.tut, heads: ui.heads }));
+  check(ui.tut && ui.heads === 8, 'About window has the 8 tutorial sections (getting started ... what fits)', JSON.stringify({ tut: ui.tut, heads: ui.heads }));
   check(ui.about && /^\d+,\d+,\d+$/.test(ui.sliders) && !/(^|,)0(,|$)/.test(ui.sliders) && ui.net && ui.distro && /MiB/.test(ui.bars) && ui.memV === '384 MB',
     'About window + Settings: sliders with points (cores, memory, disk), network checkbox, distro, live RAM bar', JSON.stringify(ui));
 
