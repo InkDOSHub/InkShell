@@ -33,9 +33,10 @@ const OWN_RELAY_HOST = /(^|\.)feitores-varanda-0a\.workers\.dev$/; // wisp (prod
 const TS_SITEKEY = '0x4AAAAAAGeWfmyO-G3-w2yV'; // public Turnstile sitekey, widget inkshell-wisp (invisible)
 const TS_SCRIPT = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
 const TOKEN_WAIT_MS = 12000;
-const DISTRO = new URL('vendor/unkernel/alpine.erofs', location.href).href;
+const DISTRO = new URL('vendor/unkernel/alpine.erofs?v=1', location.href).href; // ?v=: kept by sw.js (OFFLINE1); bump when the image changes
 // item S2: the npm bundle with its kernel rebuilt with CONFIG_SWAP=y (vendor/unkernel/KERNEL); ?v= so browsers drop the old one
 const KERNEL = new URL('vendor/unkernel/unkernel.wasm?v=3', location.href);
+const OVERLAY = new URL('overlay.tar?v=77', location.href).href;
 const MIRROR_TXT = new URL('catalog/mirror.txt?v=3', location.href).href;
 
 /* item M11d: catalog/mirror.txt (SHA256 TAB SIZE TAB PATH) -> Map sha256 -> { size, url }; its text goes to the guest */
@@ -130,6 +131,15 @@ async function dataToOpfs(dim) { // dim = the engine's dim-line printer
   return false;
 }
 /* item DATA-OPFS2: remove the moved IndexedDB copy's blocks (gives the browser storage back) after a good boot on OPFS */
+/* item OFFLINE1: after a good start, ask sw.js to keep the big versioned files (on a first visit the page was not
+   under the service worker yet when they were fetched); next starts and offline starts read them from this browser */
+function keepFiles(shaKeep) {
+  try {
+    const sw = navigator.serviceWorker;
+    if (sw) sw.ready.then((r) => r.active && r.active.postMessage({ keep: [KERNEL.href, DISTRO, OVERLAY, MIRROR_TXT, new URL('inkdos-setup.sh?v=1', location.href).href], ...(shaKeep ? { shaKeep } : {}) })).catch(() => {});
+  } catch (e) {}
+}
+
 async function clearMovedIdb() {
   try {
     if (!indexedDB.databases || !(await indexedDB.databases()).some((d) => d.name === 'kwdisk:kwdata-v1')) return;
@@ -382,7 +392,7 @@ export function boot({ emit }) {
   }
   async function setupWasi() {
     const tw = performance.now();
-    const r = await fetch(new URL('overlay.tar?v=77', location.href));
+    const r = await fetch(OVERLAY);
     if (!r.ok) throw new Error('overlay.tar: HTTP ' + r.status);
     const tar = new Uint8Array(await r.arrayBuffer());
     const sid = (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2)).replace(/-/g, '');
@@ -412,7 +422,8 @@ export function boot({ emit }) {
     const fetchModule = async (sha) => { // the module behind a stub: from this site, never through the guest
       const m = ml && ml.map.get(sha);
       if (!m) return null;
-      const t = performance.now(), r = await fetch(m.url);
+      const u = new URL(m.url, location.href); u.searchParams.set('sha', sha.slice(0, 16)); // OFFLINE1: same bytes = same URL, kept by sw.js
+      const t = performance.now(), r = await fetch(u.href);
       if (!r.ok) throw new Error(m.url + ': HTTP ' + r.status);
       const b = new Uint8Array(await r.arrayBuffer());
       mst.fetched++; mst.bytes += b.length; mst.ms += Math.round(performance.now() - t);
@@ -442,6 +453,15 @@ export function boot({ emit }) {
       items.push({ name: c[0], size: +c[3] || 0, license: c[4], desc: c[6] || '', installed: have.has(c[0]) });
     }
     return items;
+  }
+  // item OFFLINE1: the sha256 (first 16 hex, as in the ?sha= URLs) of every installed catalog program; sw.js drops cached
+  // modules outside this list, so a big program removed with apk del gives its space back at the next start
+  async function keptModules() {
+    const r = await root('cat /etc/inksoc/wasm-catalog.local /etc/inksoc/wasm-catalog 2>/dev/null; echo @@; ls /var/lib/inksoc-wasm 2>/dev/null');
+    const [cat, inst] = r.stdout.split('\n@@\n'), have = new Set((inst || '').split('\n').filter(Boolean)), keep = [];
+    if (inst === undefined) throw new Error('no list');
+    for (const ln of (cat || '').split('\n')) { const c = ln.split('\t'); if (have.has(c[0]) && /^[0-9a-f]{64}$/.test(c[2] || '')) keep.push(c[2].slice(0, 16)); }
+    return keep;
   }
   async function storeSend() {
     if (!vm || info.wasi === 'starting') { emit({ type: 'store', items: null }); return; }
@@ -758,7 +778,7 @@ export function boot({ emit }) {
     if (dead) { vm.stop(); return; }
     for (const x of later.splice(0)) handle(x);
     const me = vm, myLock = lock;
-    setupWasi().then(() => { if (vm === me) { setupDone = true; if (myLock && myLock.mode === 'persistent') try { localStorage.setItem('uk-disk-engine', UK_VERSION); } catch (e) {} if (info.dataOpfs) clearMovedIdb(); } if (wasi && vm === me) { dim('WebAssembly catalog: apk add NAME (or the menu, WASM programs); inkvideo uses this browser\'s WebCodecs.'); storePump(); } },
+    setupWasi().then(() => { if (vm === me) { setupDone = true; if (myLock && myLock.mode === 'persistent') try { localStorage.setItem('uk-disk-engine', UK_VERSION); } catch (e) {} if (info.dataOpfs) clearMovedIdb(); keptModules().then(keepFiles, () => keepFiles()); } if (wasi && vm === me) { dim('WebAssembly catalog: apk add NAME (or the menu, WASM programs); inkvideo uses this browser\'s WebCodecs.'); storePump(); } },
       (e) => {
         if (vm !== me) return;
         const why = 'error: ' + (e && e.message || e);

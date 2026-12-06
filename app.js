@@ -315,6 +315,7 @@ $('erase').onclick = () => {
     if (!confirm('Erase the saved Linux disk of this browser (/data, installed programs, your changes) and start again from a clean Alpine? Copy files you need first with the Files window.')) return;
     stop(false).then(() => new Promise((res) => { try { const r = indexedDB.deleteDatabase('kwdisk:kwdata-v1'); r.onsuccess = r.onerror = r.onblocked = () => res(); } catch (e) { res(); } }))
       .then(() => navigator.storage.getDirectory().then((t) => t.getDirectoryHandle('kwdisk')).then((k) => k.removeEntry('kwdata-v1', { recursive: true })).catch(() => {})) // item DATA-OPFS: /data in OPFS too
+      .then(() => (self.caches ? caches.delete('inkshell-files-1') : null)).catch(() => {}) // item OFFLINE1: kept kernel, image and programs: a clean start fetches them again
       .then(() => { try { localStorage.removeItem('uk-disk-engine'); localStorage.removeItem('inksoc-data-backend'); } catch (e) {} $('data-text').textContent = 'Saved disk erased: the next start makes a clean one.'; });
     return;
   }
@@ -360,7 +361,7 @@ const wasiSlots = new Map(); // wasi.js cwdSlot results by module (each program'
 const wasiMods = new Map(); // compiled WebAssembly.Module by file version (worker.js key); a few, newest last
 const swOn = () => !!(navigator.serviceWorker && navigator.serviceWorker.controller);
 if (navigator.serviceWorker) {
-  navigator.serviceWorker.register('sw.js?v=1').catch(() => {});
+  navigator.serviceWorker.register('sw.js?v=2').catch(() => {});
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (w) w.postMessage({ type: 'wasi-sw', on: swOn() }); });
 }
 // item 91 (debug, off unless the page URL has ?wasiprof=1): epoch-ms timestamps of each WebAssembly program's phases, collected in window.__wprof

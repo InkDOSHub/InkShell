@@ -25,7 +25,7 @@ Why not a normal app? On iPhone and iPad the rules of the platform shape every d
 | Site data can be erased by the browser after a period without use (about 7 days in Safari). | Export/Import, "open it from the home screen", and a clear warning in the README. |
 | Only WebKit APIs: no raw TCP sockets, no way to write back to a user-chosen folder. | A relay for the network (section 7) and an overlay plus "Save changes" for device folders (section 6). |
 
-Offline matters because the target use is a tablet used away from a desk: after the first load the page, the kernel, the Alpine image and installed programs come from the browser's storage (service worker `sw.js`, IndexedDB, OPFS).
+Offline matters because the target use is a tablet used away from a desk: after the first load the page, the kernel, the Alpine image and installed programs come from the browser's storage. Since item OFFLINE1 (2026-12-06) the service worker `sw.js` keeps every same-site file whose URL has a version (`?v=N`: kernel, Alpine image, `overlay.tar`, scripts) or a content hash (`?sha=`: big catalog modules behind apk stubs, such as python3) in the Cache API, served cache-first (byte ranges cut from the cached copy); other small files (the page) are network-first with the cached copy offline. Installed programs and your files live on `/data` (OPFS or IndexedDB). A new version of a file always comes with a new `?v=`, so updates are fetched once.
 
 ---
 
