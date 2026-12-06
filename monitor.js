@@ -105,6 +105,15 @@
   }
   const esc = (t) => String(t).replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';'); // values come from the guest (df mount point, /proc text): never HTML (SEC1)
   const kv = (rows) => '<div class="kv">' + rows.map(([k, v]) => `<div><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('') + '</div>';
+  // item XEOS-MEM1: numbers the app around the page pushed (window.inkHostMemory, docs/HOST-MEMORY.md); none in plain Safari
+  function hostRows() {
+    const h = window.INKHOST_MEM; if (!h || Date.now() - h.t > 10000) return [];
+    const r = [];
+    if (h.available !== null) r.push([h.host + ': room left', fmtB(h.available) + (h.limit ? ' of ' + fmtB(h.limit) : '')]);
+    if (h.app !== null || h.web !== null) r.push([h.host + ': in use', fmtB((h.app || 0) + (h.web || 0))]);
+    if (h.pressure) r.push([h.host + ': pressure', h.pressure]);
+    return r;
+  }
   function draw(dMax, netMax) {
     if (!open) return;
     dMax = dMax || Math.max(1, ...hist.disk); netMax = netMax || Math.max(1, ...hist.net);
@@ -117,7 +126,7 @@
     } else if (open === 'mem') {
       const m = S.mi;
       pop.innerHTML = head('mem', m.MemTotal ? Math.round(100 * S.used / m.MemTotal) + '% used' : '') + `<div class="sc">100%</div>` + graph(hist.mem, 100) +
-        kv([['Used', fmtB(S.used)], ['Total', fmtB(m.MemTotal || 0)], ['Available', fmtB(m.MemAvailable || 0)], ['Cache', fmtB(m.Cached || 0)], ['Swap used', fmtB((m.SwapTotal || 0) - (m.SwapFree || 0))], ['Page heap', performance.memory ? fmtB(performance.memory.usedJSHeapSize) : '—']]);
+        kv([['Used', fmtB(S.used)], ['Total', fmtB(m.MemTotal || 0)], ['Available', fmtB(m.MemAvailable || 0)], ['Cache', fmtB(m.Cached || 0)], ['Swap used', fmtB((m.SwapTotal || 0) - (m.SwapFree || 0))], ['Page heap', performance.memory ? fmtB(performance.memory.usedJSHeapSize) : '—']].concat(hostRows()));
     } else if (open === 'disk') {
       const d = S.dRoot;
       pop.innerHTML = head('disk', d ? Math.round(100 * (+d[2]) / (+d[1] || 1)) + '% full' : '') + `<div class="sc">${rate(dMax)}</div>` + graph(hist.disk, dMax) +
