@@ -84,6 +84,22 @@ try {
   // from this browser's cache through the service worker: ~1 s for 12.8 MB in CI WebKit; the first start here reads a
   // localhost server (~0.2 s), so it is not the reference: a real network was 3-5 s on the owner's iPhone
   check(d2 != null && d2 < 2500, `2. kernel from the cache ${d2} ms (first start, localhost server: ${d1} ms; iPhone network: 3000-5000 ms), boot ${b.ms} ms`);
+  // 2b. item RESTART-RELOAD: Settings > Apply (restart) after a booted kernel reloads the page and Linux starts again
+  {
+    let navs = 0; const onNav = (f) => { if (f === p.mainFrame()) navs++; }; p.on('framenavigated', onNav);
+    const t0 = Date.now();
+    await p.evaluate(() => term.clear());
+    await p.evaluate(() => { $('apply').hidden = false; $('apply').click(); });
+    await p.waitForTimeout(3000); // the reload: page scripts gone for a moment
+    let s2 = null;
+    for (const end = Date.now() + 240000; !s2 && Date.now() < end;) {
+      s2 = await text().then((x) => /Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m.test(x) ? x : null, () => null);
+      if (!s2) await p.waitForTimeout(1000);
+    }
+    p.off('framenavigated', onNav);
+    check(!!s2 && navs >= 1, `2b. restart (Settings > Apply) reloaded the page (${navs} navigation) and Linux started again (${Date.now() - t0} ms)`);
+    await p.waitForTimeout(3000);
+  }
   // 3. no network at all: the server stops
   await p.goto('about:blank'); await p.waitForTimeout(2000);
   await new Promise((r) => { srv.close(() => r()); for (const s of socks) s.destroy(); });
