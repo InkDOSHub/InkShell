@@ -1,6 +1,7 @@
 name: Code graph
 # Regenerates docs/graph/SUMMARY.md with graphify (tree-sitter AST, no LLM, no API key)
-# and commits it back to the branch it ran on. Raw graph uploaded as artifact.
+# and commits it back to the branch it ran on; on main (protected by the ruleset: changes go through a PR) it pushes to the
+# branch claude/graph-summary and a PR merges it. Raw graph uploaded as artifact.
 # Agents read SUMMARY.md before opening code (context economy, see CLAUDE.md).
 on:
   workflow_dispatch:
@@ -33,4 +34,4 @@ jobs:
           git add docs/graph/SUMMARY.md
           git diff --cached --quiet && exit 0
           git commit -m "Update code graph summary [skip ci]"
-          git push
+          if [ "$GITHUB_REF_NAME" = main ]; then git push -f origin HEAD:refs/heads/claude/graph-summary; else git push; fi
