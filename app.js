@@ -360,7 +360,7 @@ const wasiSlots = new Map(); // wasi.js cwdSlot results by module (each program'
 const wasiMods = new Map(); // compiled WebAssembly.Module by file version (worker.js key); a few, newest last
 const swOn = () => !!(navigator.serviceWorker && navigator.serviceWorker.controller);
 if (navigator.serviceWorker) {
-  navigator.serviceWorker.register('sw.js?v=1').catch(() => {});
+  navigator.serviceWorker.register('sw.js?v=2').catch(() => {});
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (w) w.postMessage({ type: 'wasi-sw', on: swOn() }); });
 }
 // item 91 (debug, off unless the page URL has ?wasiprof=1): epoch-ms timestamps of each WebAssembly program's phases, collected in window.__wprof
@@ -407,7 +407,7 @@ function ukEngine() {
     terminate() { dead = true; if (eng) eng.stop(); },
   };
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
-  import('./unkernel.js?v=80').then((mod) => {
+  import('./unkernel.js?v=81').then((mod) => {
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);
     if (dead) eng.stop();

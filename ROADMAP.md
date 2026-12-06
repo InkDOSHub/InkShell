@@ -466,6 +466,8 @@ Fila proposta (ganho est. / pts): 89 awk WASM sem exnref ou fallback ao busybox 
 | 2026-12-06 | 5 | DATA-OPFS2: OPFS /data by default in WebKit + move of the IndexedDB disk (waiver "30 pts no DATA-OPFS2") | #353 | 3.5 |
 | 2026-12-06 | 5 | POLISH: one Import button (no Send a file; imports into the folder open in Files), English Export/Import prompts, About item 8 (limits), dead code out of app.js, 28 finished measurement workflows manual-only, README duplicates out, ARCHITECTURE storage = OPFS + quota room, GitHub About text; 3 stale drafts closed (#280, #302, #312) (owner: "autorizo quebrar todas as regras") | this PR | 2 |
 | 2026-12-06 | 5 | STAB-LIMITS: docs/LIMITS.md, what fits / does not, measured numbers (waiver "30 pts na fila STAB") | this PR | 1 |
+| 2026-12-06 | 5 | INKMENU-HTTPS: WASM python3 gets PYTHONPATH when the shell did not set it (inkmenu https on the iPhone; points = metric only from today) | #358 | 1 |
+| 2026-12-06 | 5 | OFFLINE1: sw.js keeps kernel, Alpine image, overlay.tar, scripts and big catalog modules (?v= / ?sha=); second start without downloads; start without network | this PR | 2 |
 
 ## Fora (sem ponto até o dono mandar)
 Compat Windows InkSoC; Steam/CEF/jogos/instaladores; Wine WASM; JIT x86 antes do terminal; Blink; x86→WASM no aparelho; inkbuild/compilar git/ssh/gcc/node; apps gráficos, servidores, threads WASI; visual Hub/InkOS que não sirva o terminal.

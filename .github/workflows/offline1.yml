@@ -1,0 +1,30 @@
+name: offline1
+# OFFLINE1: sw.js keeps the kernel, the Alpine image, overlay.tar and the page in the browser; second start from the cache, start without network.
+on:
+  pull_request:
+    paths: ['sw.js', 'unkernel.js', 'app.js', 'index.html', 'tests/offline1.mjs', '.github/workflows/offline1.yml']
+  workflow_dispatch:
+jobs:
+  offline1:
+    name: offline1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: syntax
+        run: node --check tests/offline1.mjs && node --check sw.js && node --check unkernel.js
+      - name: Playwright 1.65.1 (WebKit)
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
+      - name: Second start from the cache, start offline [CI-WebKit]
+        timeout-minutes: 15
+        shell: bash
+        env:
+          BROWSER: webkit
+        run: set -o pipefail; timeout 840 node tests/offline1.mjs 2>&1 | tee offline1.log
+      - name: Summary
+        if: always()
+        run: '{ cat offline1-summary.txt 2>/dev/null || { echo "=== SUMMARY ==="; echo "FAIL offline1 did not finish"; tail -n 8 offline1.log; }; } | tee -a "$GITHUB_STEP_SUMMARY"'

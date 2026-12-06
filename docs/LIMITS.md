@@ -40,4 +40,5 @@ Numbers marked [CI] come from GitHub Actions runners; a real iPad/iPhone can be 
 
 - Safari may erase a site's data after about 7 days without use: Export often, or add InkShell to the Home Screen.
 - One tab owns the saved disk; a second tab gets a copy in memory.
+- After the first start the page, the kernel and big programs (python3) are kept in this browser: later starts do not download them again and the terminal opens without the network (programs that need the internet still need it).
 - Settings > Data > Erase removes the saved disk (both storages) and starts a clean one.
