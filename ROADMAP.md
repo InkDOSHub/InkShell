@@ -474,6 +474,7 @@ Fila proposta (ganho est. / pts): 89 awk WASM sem exnref ou fallback ao busybox 
 | 2026-12-06 | 5 | RESTART-RELOAD (bug, owner iPad print): after a kernel reached its prompt, a new start (reboot, Settings > Apply, Erase + Start) reloads the page instead of a 2nd unkernel in the tab ("kernel worker failed to start") | this PR | 1 |
 | 2026-12-06 | 5 | SW-ERASE (bug, owner iPad print): Erase then Start booted SAFE MODE ("/bin/sh does not run"): the service worker reused an in-memory blob of the Alpine image from the cache Erase deleted; drop it on Erase, on a cache miss and on a new store | this PR | 1 |
 | 2026-12-06 | 5 | RAM-AUTO (owner: computers and Android): outside WebKit the default guest RAM follows navigator.deviceMemory (Chromium): 8 GB+ desktop -> 1024 MB, 4 GB+ or phone -> 512, else 384; a failed last start keeps the safe 384; the slider still wins | this PR | 1 |
+| 2026-12-06 | 5 | XEOS-MEM1 (owner: XeOS Activity Monitor numbers): `window.inkHostMemory({...})` for an app around the page to push room left / footprint / pressure (public iOS APIs, contract docs/HOST-MEMORY.md); the Memory card shows them. XEOS-MEM2 (size RAM, react to pressure) waits for an app that sends them | this PR | 1 |
 
 ## Fora (sem ponto até o dono mandar)
 Compat Windows InkSoC; Steam/CEF/jogos/instaladores; Wine WASM; JIT x86 antes do terminal; Blink; x86→WASM no aparelho; inkbuild/compilar git/ssh/gcc/node; apps gráficos, servidores, threads WASI; visual Hub/InkOS que não sirva o terminal.

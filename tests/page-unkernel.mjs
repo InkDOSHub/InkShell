@@ -116,6 +116,12 @@ try {
     const t = $('ukpop').hidden ? 'closed' : $('ukpop').textContent; b.click(); return t;
   });
   check(/CPU[\s\S]*(Load|Waiting)/.test(bar), 'Top bar: CPU monitor opens its card', bar.slice(0, 200));
+  const hm = await p.evaluate(async () => { // XEOS-MEM1: a host app pushes its memory numbers; the Memory card shows them
+    const ok = window.inkHostMemory({ host: 'XeOS', available: 3.9e9, limit: 4e9, app: 65.8e6, web: 381e6, pressure: 'warning' });
+    const b = document.querySelector('#ukbar .ind[data-k=mem]'); if (!b) return 'no mem ' + ok;
+    b.click(); await new Promise((r) => setTimeout(r, 300)); const t = $('ukpop').textContent; b.click(); return ok + ' ' + t;
+  });
+  check(/^true[\s\S]*XeOS: room left[\s\S]*XeOS: pressure[\s\S]*warning/.test(hm), 'XEOS-MEM1: host memory numbers show in the Memory card', hm.slice(0, 300));
   await p.evaluate(() => { $('about-x').click(); $('settings').click(); });
   await p.waitForTimeout(4500);
   await p.screenshot({ path: 'ui-settings.png', fullPage: true }).catch(() => {});

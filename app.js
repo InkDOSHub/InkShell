@@ -424,6 +424,17 @@ function ukEngine() {
 // of the first one is not given back yet; iPad 6/12 after reboot, a memory change or Erase; closing the tab fixed it). After
 // a kernel has reached its prompt in this tab, a new start reloads the page instead: everything is given back, and the
 // kernel and the Alpine image now come from this browser's cache (OFFLINE1). ?reload=0 keeps the old in-tab restart.
+/* item XEOS-MEM1: an app that shows this page (XeOS on iPad) may push its native memory numbers here, about once a
+   second, by evaluating  window.inkHostMemory({...})  (contract: docs/HOST-MEMORY.md). Only shown for now (Memory card);
+   XEOS-MEM2 would size the Linux RAM and react to pressure. Safari alone never calls it: nothing changes there. */
+window.INKHOST_MEM = null;
+window.inkHostMemory = (m) => {
+  if (!m || typeof m !== 'object') return false;
+  const n = (v) => (typeof v === 'number' && isFinite(v) && v >= 0 ? v : null);
+  const pr = ['normal', 'warning', 'critical'].includes(m.pressure) ? m.pressure : null;
+  window.INKHOST_MEM = { host: String(m.host || 'host').slice(0, 40), available: n(m.available), limit: n(m.limit), app: n(m.app), web: n(m.web), pressure: pr, t: Date.now() };
+  return true;
+};
 let ukBooted = false;
 function start() {
   if (starting || w) return;
