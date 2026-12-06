@@ -470,6 +470,7 @@ Fila proposta (ganho est. / pts): 89 awk WASM sem exnref ou fallback ao busybox 
 | 2026-12-06 | 5 | STAB-LIMITS: docs/LIMITS.md, what fits / does not, measured numbers (waiver "30 pts na fila STAB") | this PR | 1 |
 | 2026-12-06 | 5 | INKMENU-HTTPS: WASM python3 gets PYTHONPATH when the shell did not set it (inkmenu https on the iPhone; points = metric only from today) | #358 | 1 |
 | 2026-12-06 | 5 | OFFLINE1: sw.js keeps kernel, Alpine image, overlay.tar, scripts and big catalog modules (?v= / ?sha=); second start without downloads; start without network | this PR | 2 |
+| 2026-12-06 | 5 | BENCH-WASM: `bench` shows each tool as BusyBox and as the faster version installed (WASM catalog, mawk) with the gain; page-unkernel prints it [CI-Chromium] | this PR | 1 |
 | 2026-12-06 | 5 | RESTART-RELOAD (bug, owner iPad print): after a kernel reached its prompt, a new start (reboot, Settings > Apply, Erase + Start) reloads the page instead of a 2nd unkernel in the tab ("kernel worker failed to start") | this PR | 1 |
 
 ## Fora (sem ponto até o dono mandar)

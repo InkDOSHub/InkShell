@@ -205,8 +205,8 @@ jobs:
             echo "$(printf '%s' "$e" | cut -f3)  $f" | sha256sum -c
           done
       - name: Page test on unkernel, the default page (load -> prompt, uname -m, apk add jq, ☰ Store, inkvideo, /mnt)
-        timeout-minutes: 11
-        run: timeout 600 node tests/page-unkernel.mjs
+        timeout-minutes: 16
+        run: timeout 900 node tests/page-unkernel.mjs
       - name: Screenshots of the About window and Settings
         if: always()
         uses: actions/upload-artifact@v4
