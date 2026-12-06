@@ -415,8 +415,14 @@ function ukEngine() {
   }, (e) => emit({ type: 'done', boot: true, error: 'unkernel did not load: ' + e.message }));
   return fake;
 }
+// item RESTART-RELOAD: in WebKit a second unkernel in the same tab often fails ("kernel worker failed to start": the memory
+// of the first one is not given back yet; iPad 6/12 after reboot, a memory change or Erase; closing the tab fixed it). After
+// a kernel has reached its prompt in this tab, a new start reloads the page instead: everything is given back, and the
+// kernel and the Alpine image now come from this browser's cache (OFFLINE1). ?reload=0 keeps the old in-tab restart.
+let ukBooted = false;
 function start() {
   if (starting || w) return;
+  if (UK && ukBooted && new URLSearchParams(location.search).get('reload') !== '0') { term.write('\x1b[2m[restarting: reloading the page so the browser gives the memory back]\x1b[0m\r\n'); location.reload(); return; }
   starting = true;
   term.write(UK ? '\x1b[2mStarting Alpine Linux on unkernel (a Linux kernel in WebAssembly, aarch64)…\x1b[0m\r\n' : '\x1b[2mStarting Alpine Linux on InkSoC…\x1b[0m\r\n');
   if (bootFallback) { term.write('\x1b[33m[' + bootFallback + ': starting with the safe defaults, ' + DEF_MEM + ' MB of memory, 1 core]\x1b[0m\r\n'); bootFallback = ''; }
@@ -429,7 +435,7 @@ function start() {
     if (m.type === 'out') {
       term.write(m.text);
       if (stCap !== null) stCap = (stCap + m.text).slice(-8000); // item ST1: the self-test reads its command's output
-      if (bootTail !== null) { bootTail = (bootTail + m.text).slice(-200); if (/[$#⇒] ?$/.test(bootTail.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\s+$/, ' '))) { bootTail = null; bootMark(false); aliveMark(true); bootTries = 0; } }
+      if (bootTail !== null) { bootTail = (bootTail + m.text).slice(-200); if (/[$#⇒] ?$/.test(bootTail.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\s+$/, ' '))) { bootTail = null; bootMark(false); aliveMark(true); ukBooted = true; bootTries = 0; } }
     }
     else if (m.type === 'file') dlGot(m);
     else if (m.type === 'ls') { if (nudgeProbe && m.items && $('dl').hidden) nudgeProbed(m); else dlShow(m); }
