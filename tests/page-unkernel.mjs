@@ -152,6 +152,9 @@ try {
   check(ready && st.wasi === 'ready' && st.sw, 'WebAssembly catalog set up (overlay, inksoc-uk-setup, inkwasi.js) + service worker', JSON.stringify(st));
   await send('echo "path=$PATH"; command -v apk; id -u; echo diag-done\r');
   await untilAll(/diag-done\s*\n[\s\S]*[$#⇒]/, 20000);
+  // item ROOT (owner 6/12): the console runs as root, home is the image user's folder
+  await send('echo ROOTCHK=$(id -u):$HOME; echo root-done\r');
+  check(await untilAll(/ROOTCHK=0:\/(?:root|home\/user)\s*\n[\s\S]*root-done/, 20000), 'console runs as root (id -u 0); HOME /home/user from the 2nd boot (the 1st console starts before set-up)');
   // item DOC1: the `inkmenu` wrapper is installed by set-up (the full menu run is covered by the M7 workflow)
   await send('command -v inkmenu; sh -n /usr/local/bin/inkmenu && echo inkmenu-syntax-ok\r');
   check(await untilAll(/\/usr\/local\/bin\/inkmenu\s*\n[\s\S]*inkmenu-syntax-ok/, 20000), 'inkmenu command is installed in the guest (wrapper parses)');

@@ -36,7 +36,12 @@ const TOKEN_WAIT_MS = 12000;
 const DISTRO = new URL('vendor/unkernel/alpine.erofs?v=1', location.href).href; // ?v=: kept by sw.js (OFFLINE1); bump when the image changes
 // item S2: the npm bundle with its kernel rebuilt with CONFIG_SWAP=y (vendor/unkernel/KERNEL); ?v= so browsers drop the old one
 const KERNEL = new URL('vendor/unkernel/unkernel.wasm?v=3', location.href);
-const OVERLAY = new URL('overlay.tar?v=80', location.href).href;
+// item ROOT (owner 6/12: "A", the terminal opens as root, no password): the kernel's own command line (custom section
+// "unkernel.cmdline" of unkernel.wasm, read with tools in the ROOT PR; check it again when the kernel changes) plus
+// kw.user=, which `kwbox tty login` reads for the console's user. ?user=NAME keeps another one (e.g. ?user=user).
+const BOOT_CMDLINE = 'console=hvc0 rdinit=/init';
+const CONSOLE_USER = (new URLSearchParams(location.search).get('user') || 'root').replace(/[^a-z0-9_-]/g, '') || 'root';
+const OVERLAY = new URL('overlay.tar?v=81', location.href).href;
 const MIRROR_TXT = new URL('catalog/mirror.txt?v=3', location.href).href;
 
 /* item M11d: catalog/mirror.txt (SHA256 TAB SIZE TAB PATH) -> Map sha256 -> { size, url }; its text goes to the guest */
@@ -748,6 +753,7 @@ export function boot({ emit }) {
       if (q.get('ukfail') === '1') throw new Error('boot failure forced by ?ukfail=1');
       vm = await Promise.race([createKernel({
         kernel: KERNEL, distro: DISTRO, memoryMiB: mem, net, disks, worker: WORKER, ...(cpus > 1 ? { cpus } : {}),
+        cmdline: BOOT_CMDLINE + ' kw.user=' + CONSOLE_USER, // item ROOT (owner 6/12): the console opens as root
         consoleSize: size,
         onOutput: (b) => router.write(b),
         onDiskError: diskError,
