@@ -35,9 +35,9 @@ const td = new TextDecoder();
 const t0 = Date.now();
 try {
   const q = mod('qpdf.wasm');
-  let r = globalThis.InkWasi.run(q, { args: ['qpdf', '--empty', '--pages', 'a.pdf', 'b b.pdf', '--', 'out/merged.pdf'], files: { 'a.pdf': pdf('one'), 'b b.pdf': pdf('two') } });
-  check(r.code === 0 && r.files['out/merged.pdf'] && td.decode(r.files['out/merged.pdf'].slice(0, 5)) === '%PDF-', 'node qpdf: merge 2 PDFs (a name with a space, an output folder)', JSON.stringify({ code: r.code, err: td.decode(r.stderr), files: Object.keys(r.files) }));
-  const merged = r.files['out/merged.pdf'];
+  let r = globalThis.InkWasi.run(q, { args: ['qpdf', '--empty', '--pages', 'a.pdf', 'in/b b.pdf', '--', 'merged.pdf'], files: { 'a.pdf': pdf('one'), 'in/b b.pdf': pdf('two') } });
+  check(r.code === 0 && r.files['merged.pdf'] && td.decode(r.files['merged.pdf'].slice(0, 5)) === '%PDF-', 'node qpdf: merge 2 PDFs (one in a folder, a name with a space)', JSON.stringify({ code: r.code, err: td.decode(r.stderr), files: Object.keys(r.files) }));
+  const merged = r.files['merged.pdf'];
   r = globalThis.InkWasi.run(q, { args: ['qpdf', '--show-npages', 'm.pdf'], files: { 'm.pdf': merged || new Uint8Array(0) } });
   check(r.code === 0 && td.decode(r.stdout).trim() === '2', 'node qpdf: the merged PDF has 2 pages', td.decode(r.stdout) + td.decode(r.stderr));
   r = globalThis.InkWasi.run(q, { args: ['qpdf', 'm.pdf', '--split-pages', 'p.pdf'], files: { 'm.pdf': merged || new Uint8Array(0) } });
