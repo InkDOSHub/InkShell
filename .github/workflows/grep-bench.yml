@@ -2,12 +2,9 @@ name: grep bench
 # Item 80 (Chromium only): busybox x86 (JIT) grep vs the catalog's WebAssembly grep,
 # same run: three searches on a ~10 MB file (one rep); the other checks are in test.yml.
 # Runs when started by hand or when a PR touches these files.
+# Polish 6/12: measurement finished (see ROADMAP); run by hand (workflow_dispatch), not on every PR.
 on:
   workflow_dispatch:
-  pull_request:
-    paths:
-      - '.github/workflows/grep-bench.yml'
-      - 'tests/bench/browser-grep*'
 permissions:
   contents: read
 concurrency:

@@ -4,16 +4,13 @@ name: b.py compare (InkShell vs unkernel)
 #    which the WASM python3 does not have), in 2 setups: busybox only, and with the catalog WASM text/archive tools.
 #  - unkernel: npm package (real Linux kernel in wasm + aarch64 JIT), Alpine 3.24 and Debian 13 aarch64 guests.
 # unkernel needs JSPI (Node 24+), so every job runs Node 24. Measurement only: nothing from unkernel is committed.
+# Polish 6/12: measurement finished (see ROADMAP); run by hand (workflow_dispatch), not on every PR.
 on:
   workflow_dispatch:
     inputs:
       scales: { description: 'b.py SCALES (L1,L2,...)', default: '0.05,0.25,1' }
       budget: { description: 'b.py BUDGET (seconds; it stops before a level that would pass it)', default: '300' }
       unkernel_version: { description: 'npm version of unkernel', default: '0.3.0-261130-3ef745b' }
-  pull_request:
-    paths:
-      - '.github/workflows/b-compare.yml'
-      - 'tests/bench/b-compare/**'
 permissions:
   contents: read
 concurrency:

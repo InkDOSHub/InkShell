@@ -7,6 +7,7 @@ name: WebKit benchmark
 # Item 59: STACKS (comma list, e.g. 1,0) = A/B of the JIT stack window (set_jit_stack), 2 alternated rounds.
 # Item 60: FIBS (comma list region:chain) = steady fib(32) per JIT region size and chaining on/off, 2 rounds.
 # A PR run does no HOT x region sweep and no STACKS A/B (only FIBS); start it by hand for those.
+# Polish 6/12: measurement finished (see ROADMAP); run by hand (workflow_dispatch), not on every PR.
 on:
   workflow_dispatch:
     inputs:
@@ -14,10 +15,6 @@ on:
       regions: { description: 'JIT region sizes in blocks to sweep (empty = engine default)', default: '16,32,64' }
       stacks: { description: 'JIT stack window A/B (set_jit_stack values, empty = none)', default: '1,0' }
       fibs: { description: 'steady fib per region:chain (item 60, empty = none)', default: '16:1,4:1,1:1,16:0' }
-  pull_request:
-    paths:
-      - '.github/workflows/webkit-bench.yml'
-      - 'tests/bench/browser*'
 permissions:
   contents: read
 concurrency:

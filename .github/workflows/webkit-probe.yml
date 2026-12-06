@@ -1,9 +1,8 @@
 name: WebKit probe
 # Item M8: detect JSPI / memory64 / SAB / OPFS in the CI WebKit and Chromium (seconds, detect only).
+# Polish 6/12: measurement finished (see ROADMAP); run by hand (workflow_dispatch), not on every PR.
 on:
   workflow_dispatch:
-  pull_request:
-    paths: ['tests/webkit-probe.mjs', '.github/workflows/webkit-probe.yml']
 jobs:
   probe:
     runs-on: ubuntu-24.04

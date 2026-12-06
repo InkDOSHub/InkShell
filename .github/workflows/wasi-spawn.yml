@@ -1,12 +1,9 @@
 name: WASI spawn profile
 # Item 91 (measure only): where the start of one WebAssembly program goes in the real page (engine Worker, one Worker per
 # program, service worker, Module cache). Chromium only, 2 reps of 50-spawn loops. Started by hand or when a PR touches these files.
+# Polish 6/12: measurement finished (see ROADMAP); run by hand (workflow_dispatch), not on every PR.
 on:
   workflow_dispatch:
-  pull_request:
-    paths:
-      - '.github/workflows/wasi-spawn.yml'
-      - 'tests/bench/wasi-spawn*'
 permissions:
   contents: read
 concurrency:

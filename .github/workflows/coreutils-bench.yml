@@ -3,13 +3,9 @@ name: Coreutils bench
 # same run, in Chromium (V8) and WebKit (JavaScriptCore, the iPad's engine): ls -la, sort, wc, cat, cp, cut, tr,
 # uniq, head/tail, seq, cp -r, start cold and warm. 3 reps, median. Runs when started by hand or when a PR
 # touches these files.
+# Polish 6/12: measurement finished (see ROADMAP); run by hand (workflow_dispatch), not on every PR.
 on:
   workflow_dispatch:
-  pull_request:
-    paths:
-      - '.github/workflows/coreutils-bench.yml'
-      - 'tests/bench/browser-coreutils*'
-      - 'overlay/etc/inksoc/wasm-catalog'
 permissions:
   contents: read
 concurrency:

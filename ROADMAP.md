@@ -464,6 +464,7 @@ Fila proposta (ganho est. / pts): 89 awk WASM sem exnref ou fallback ao busybox 
 | 2026-12-03 | 5 | PEAK1: page peak (guest 192 MB tried; not merged by owner decision) | PR #290 closed | 2
 | 2026-12-06 | 5 | DATA-OPFS: /data on OPFS behind ?dataopfs=1 + guest sees only the browser quota room (waivers "30 pts no DATA-OPFS", "teto de rodadas", "CI verde") | #352 | 3.5 |
 | 2026-12-06 | 5 | DATA-OPFS2: OPFS /data by default in WebKit + move of the IndexedDB disk (waiver "30 pts no DATA-OPFS2") | #353 | 3.5 |
+| 2026-12-06 | 5 | POLISH: one Import button (no Send a file; imports into the folder open in Files), English Export/Import prompts, About item 8 (limits), dead code out of app.js, 28 finished measurement workflows manual-only, README duplicates out, ARCHITECTURE storage = OPFS + quota room, GitHub About text; 3 stale drafts closed (#280, #302, #312) (owner: "autorizo quebrar todas as regras") | this PR | 2 |
 | 2026-12-06 | 5 | STAB-LIMITS: docs/LIMITS.md, what fits / does not, measured numbers (waiver "30 pts na fila STAB") | this PR | 1 |
 
 ## Fora (sem ponto até o dono mandar)

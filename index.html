@@ -146,10 +146,9 @@
 <header class="ink-bar">
   <a class="ink-home" href="/" data-icone="voltar">InkDOS Hub</a>
   <span class="ink-title"><img src="/assets/icones-inkdos/terminal.svg?v=3" alt="" style="width:22px;height:22px;vertical-align:-5px;margin-right:6px">Alpine Linux</span>
-  <button class="ink-btn" id="up" type="button">Send a file to your home folder</button>
   <button class="ink-btn" id="down" type="button">Files</button>
-  <button class="ink-btn" id="exp" type="button">Export (Linux → download)</button>
-  <button class="ink-btn" id="imp" type="button">Import (file → Linux)</button>
+  <button class="ink-btn" id="exp" type="button">Export (Linux → this device)</button>
+  <button class="ink-btn" id="imp" type="button">Import (this device → Linux)</button>
   <button class="ink-btn" id="store" type="button">WASM programs</button>
   <button class="ink-btn" id="mount" type="button">Mount a folder of this device</button>
   <button class="ink-btn" id="msave" type="button" hidden>Save changes of mounted folders</button>
@@ -244,7 +243,7 @@
     <details><summary>2. Your files</summary>
       <ul>
         <li><strong>Files</strong> (top bar) shows your folders as icons. Tap a file for: <strong>Save</strong> (download it to this device), <strong>Save to Files / Share</strong> (the system sheet), <strong>View</strong> (open it in a viewer) and <strong>Edit</strong> (goes back to the terminal with <code>nano 'the file'</code> already typed; press Enter).</li>
-        <li><strong>Send a file</strong> and <strong>Import</strong> bring a file from this device into your home folder. <strong>Export</strong> takes a file or folder out (a folder comes as a .tar).</li>
+        <li><strong>Import</strong> brings files from this device into the folder open in <strong>Files</strong> (else your home folder). <strong>Export</strong> takes a file or folder out (a folder comes as a .tar).</li>
         <li>Where files live: your home folder (<code>~</code>, or <code>/root</code> for root) and <code>/data</code> are saved in this browser between visits. <code>/tmp</code> is temporary. <strong>Save files now</strong> writes everything right away.</li>
         <li><strong>Mount a folder of this device</strong> (iCloud Drive, On My iPad, a disk) shows it at <code>/mnt/NAME</code>. The terminal prints the path. Where Safari does not let pages write to device folders it is read-only: copy results to your home folder and use Export.</li>
       </ul>
@@ -283,13 +282,21 @@
         <li>Files in mounted device folders (<code>/mnt</code>) are not touched.</li>
       </ul>
     </details>
+        <details><summary>8. What fits and what does not</summary>
+          <ul>
+            <li>Good for: the shell, scripts, text tools, editing, <code>apk add</code>, files up to a few hundred MB, reading big files from a mounted folder.</li>
+            <li>Slow: heavy CPU work (compressing, big builds) runs about 20-70 times slower than natively on the same device.</li>
+            <li>Storage: this browser decides how much the site may keep. <code>cat /run/inksoc-room</code> shows the room; past it a write stops with <code>No space left on device</code> and everything keeps working.</li>
+            <li>Programs stop when the tab closes or the device sleeps; your files stay. Measured numbers: <a href="https://github.com/InkDOSHub/InkShell/blob/main/docs/LIMITS.md" target="_blank" rel="noopener">docs/LIMITS.md</a>.</li>
+          </ul>
+        </details>
   </fieldset>
   <fieldset><legend>Engines</legend>
     <p><strong>unkernel</strong> (default where the browser has WebAssembly JSPI and memory64: Safari and iPadOS, Chrome and Edge): a real Linux kernel compiled to WebAssembly, running Alpine Linux for aarch64. GPL-2.0, github.com/pithings/unkernel.</p>
     <p><strong>InkSoC</strong> (reserve, and in other browsers; <code>?engine=x86</code>): our own engine. It plays the part of the Linux kernel, like WSL 1, and runs Alpine Linux 3.21 for x86-64. If unkernel cannot start here, InkSoC opens by itself.</p>
   </fieldset>
   <fieldset><legend>Menu</legend>
-    <p><strong>Files</strong> shows your home folder and saves files to this device. <strong>Send a file</strong> puts one in your home folder. <strong>Export</strong> and <strong>Import</strong> move files and folders between Linux and this device.</p>
+    <p><strong>Files</strong> shows your home folder and saves files to this device. <strong>Import</strong> brings files from this device (into the folder open in Files, else your home folder); <strong>Export</strong> takes a file or folder out (a folder comes as a .tar).</p>
     <p><strong>WASM programs</strong> installs WebAssembly builds of programs (python3, ruby and more); on unkernel, <code>apk add</code> also installs any native Alpine package. <strong>Mount a folder</strong> shows a folder of this device (iCloud Drive, On My iPad, a disk) at <code>/mnt/NAME</code> (the terminal prints the path to copy; paste it when the Hub command menu asks for the folder, or <code>cd</code> there and press Enter); what programs change goes back into the real folder within two seconds where the browser allows it, otherwise the folder is read-only and Export brings results out.</p>
     <p><strong>Monitor</strong> shows guest RAM, CPU and the page memory. <strong>Settings</strong> chooses the distro, cores, memory, disk and network.</p>
     <p><strong>Swap</strong>: programs that need more memory than the guest RAM use swap: memory kept on the disk, much slower than RAM but the page is not closed. On iPad, iPhone and Safari it is a swap disk in this browser's private storage (8 GB by default, never more than this browser's storage quota allows: Settings &gt; Memory shows the size really used and why) with a compressed part in RAM (zram) first, and Linux runs in a Web Worker; elsewhere a swap file on your Linux disk. Settings &gt; Memory &gt; <em>Swap</em> turns it off or changes the size (then restart Linux). To see it work, type <code>memtest 3G</code>: it fills 3 GB of memory and prints how much went to zram and to the swap disk, and the speed; it ends with <code>memtest OK</code>.</p>
@@ -324,7 +331,7 @@
 <input type="file" id="mountdir" webkitdirectory multiple hidden>
 <script src="vendor/xterm.js?v=1"></script>
 <script src="vendor/xterm-addon-web-links.js?v=1"></script>
-<script src="app.js?v=202"></script>
+<script src="app.js?v=204"></script>
 <script src="monitor.js?v=7"></script>
 </body>
 </html>

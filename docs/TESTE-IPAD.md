@@ -4,7 +4,7 @@ Manual terminal test. Replace `[ ]` with `[x]` and fill in the table at the end.
 Everything here was checked against `app.js`, `index.html`, `overlay/` and `ROADMAP.md`; what cannot be checked in the repo is marked "(not verified in the repo)".
 
 Conventions:
-- Terminal bar buttons (names from `index.html`): **Send a file**, **Files**, **Store**, **Mount a folder of this device**, **Save files now**, **Settings**, **About**. In the ROADMAP the menu appears as "☰" (the bar comes from the Hub: `/assets/barra.js`, not in this repo).
+- Terminal bar buttons (names from `index.html`): **Import**, **Files**, **Store**, **Mount a folder of this device**, **Save files now**, **Settings**, **About**. In the ROADMAP the menu appears as "☰" (the bar comes from the Hub: `/assets/barra.js`, not in this repo).
 - Network: Settings > Network = `wisp` (default) or `No network`.
 - `apk add` asks for the password (sudo): the one you created on first boot.
 - External screen: iPad only. iPhone does steps 1–11 and 15–17 as far as they fit; on iPhone `/mnt` is read-only (step 12).
@@ -30,7 +30,7 @@ Conventions:
     - [ ] **Read in the middle without pulling everything:** `dd if=/mnt/NAME/BIG.bin bs=1M skip=100 count=4 2>/dev/null | sha256sum` and compare with the same slice done on the computer (`dd ... | sha256sum`/`shasum -a 256`). Expected: fast (seconds) and equal hash.
     - [ ] `sha256sum /mnt/NAME/BIG.bin` (whole file) matches the computer's hash; write down the time. It may take long; the app must not freeze or close by itself.
     - [ ] **Write back:** `echo teste > /mnt/NAME/volta.txt` and `dd if=/dev/zero of=/mnt/NAME/z.bin bs=1M count=8`. Open the device's Files app: `volta.txt` and `z.bin` (8 MB) are in the folder. You may need **Save files now**.
-13. [ ] **Files / send.** **Send a file** sends a file to home (`ls ~`). **Files** opens the manager; download a file from home (e.g. the `z.zip` from /tmp, or a file created in `~`).
+13. [ ] **Files / send.** **Import** sends a file to home, or to the folder open in **Files** (`ls ~`). **Files** opens the manager; download a file from home (e.g. the `z.zip` from /tmp, or a file created in `~`).
 14. [ ] **Persistence.** Create `echo ficou > ~/p.txt`, **Save files now**, close the tab, open again: `cat ~/p.txt` → `ficou`.
 15. [ ] **External keyboard and shortcuts.** With a physical keyboard: type commands, Enter (once only, no double line), arrows ↑/↓ (history), Tab (completes), Ctrl+C (interrupts `sleep 30`), Ctrl+D (exits `cat`; `su`/`exit`). On screen without a physical keyboard: key bar (esc, tab, ctrl, ^C, ^D, arrows, `|`, `~`, `/`, `-`); `ctrl` + letter sends Ctrl+letter.
 16. [ ] **Rotation and virtual keyboard.** Rotate the iPad/iPhone: the terminal readjusts columns and rows (run `stty size` before and after, the value changes). Open the virtual keyboard: the key bar stays above it and the prompt stays visible.
@@ -59,7 +59,7 @@ Conventions:
 | 10 sqlite3 / jq / rg | | | |
 | 11 zip / unzip | | | |
 | 12 /mnt: list, dd skip=, sha256sum, write back | | | |
-| 13 Files / Send a file | | | |
+| 13 Files / Import | | | |
 | 14 Persistence | | | |
 | 15 External keyboard and shortcuts | | | |
 | 16 Rotation and virtual keyboard | | | |

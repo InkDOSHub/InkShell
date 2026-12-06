@@ -1,8 +1,7 @@
 name: STAB-SPEED current engine vs native
 # Item STAB-SPEED (owner 5/12): the real page (unkernel, WebKit) vs native busybox on the same runner. Measurement only.
+# Polish 6/12: measurement finished (see ROADMAP); run by hand (workflow_dispatch), not on every PR.
 on:
-  pull_request:
-    paths: ['tests/stab-speed.mjs', '.github/workflows/stab-speed.yml']
   workflow_dispatch:
 jobs:
   stab-speed:

@@ -3,9 +3,8 @@ name: NET-GC where the network garbage is made
 # Variants of the Worker source served by the test only: base, q (ring-buffer TCP queue), f (frame pool), qf (both); ?ukgc=off.
 # Item WK-GC: one trigger at a time (base wget, w bare WebSocket in the kernel Worker, k guest pipe, i guest sleeps).
 # Item NET-GC2: variant a = allocation census in the page and the kernel Workers (what allocates, where, per MB received).
+# Polish 6/12: measurement finished (see ROADMAP); run by hand (workflow_dispatch), not on every PR.
 on:
-  pull_request:
-    paths: ['tests/netgc.mjs', '.github/workflows/netgc.yml']
   workflow_dispatch:
 jobs:
   netgc:

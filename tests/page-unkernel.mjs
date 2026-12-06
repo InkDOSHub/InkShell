@@ -81,14 +81,12 @@ async function untilAll(re, ms) { // re matched after the last marker typed
 try {
   const t0 = Date.now();
   await p.goto('http://localhost:8124/index.html?mem=384');
-  const def = await p.evaluate(() => UK_DEFAULT); // true since 29/11 (owner): unkernel is the default where JSPI exists
-  if (!def) await p.goto('http://localhost:8124/index.html?engine=unkernel&mem=384');
   await p.evaluate(() => { if (!w) $('start').click(); });
   // the prompt (the console is a shell, no login): Alpine on unkernel prints "~ ⇒ "; also accept $ and #
   const ok = await until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 180000); // a line ending in the prompt (a notice may follow it)
   promptMs = Date.now() - t0;
   check(ok, 'default page (no ?engine) boots Alpine on unkernel to a shell prompt');
-  check(await p.evaluate(() => UK && !!window.__uk), def ? 'the default engine is unkernel (Chromium has JSPI)' : 'unkernel via ?engine=unkernel (default = InkSoC)');
+  check(await p.evaluate(() => UK && !!window.__uk), 'the default engine is unkernel (no ?engine)');
   console.log('unkernel stages + user space (ms since boot()):', JSON.stringify(await p.evaluate(() => window.__uk && [window.__uk.stages, window.__uk.userspace])));
   await send('uname -m; echo ok-unkernel\r');
   const lines = () => text().then((s) => s.split('\n').map((l) => l.trim()));
@@ -125,7 +123,7 @@ try {
     $('fechar').click();
     return r;
   }));
-  check(ui.tut && ui.heads === 7, 'About window has the 7 tutorial sections (getting started ... starting over)', JSON.stringify({ tut: ui.tut, heads: ui.heads }));
+  check(ui.tut && ui.heads === 8, 'About window has the 8 tutorial sections (getting started ... what fits)', JSON.stringify({ tut: ui.tut, heads: ui.heads }));
   check(ui.about && /^\d+,\d+,\d+$/.test(ui.sliders) && !/(^|,)0(,|$)/.test(ui.sliders) && ui.net && ui.distro && /MiB/.test(ui.bars) && ui.memV === '384 MB',
     'About window + Settings: sliders with points (cores, memory, disk), network checkbox, distro, live RAM bar', JSON.stringify(ui));
 

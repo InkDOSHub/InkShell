@@ -1,9 +1,8 @@
 name: DISK1 disk speed on WebKit
 # Item DISK1 (measurement): honest disk numbers on WebKit, guest RAM 256 MB: /data file write with batched fsync + read back after drop_caches
 # (incompressible), OPFS swap disk with incompressible data and zram off (I2), vs compressible + zram (C). tests/disk1-opfs.mjs, [CI-WebKit] only.
+# Polish 6/12: measurement finished (see ROADMAP); run by hand (workflow_dispatch), not on every PR.
 on:
-  pull_request:
-    paths: ['tests/disk1-opfs.mjs', '.github/workflows/disk1-opfs.yml']
   workflow_dispatch:
 jobs:
   disk1:

@@ -1,21 +1,10 @@
-/* Alpine Linux terminal page: xterm.js in front, the engine (worker.js) behind. */
+/* Alpine Linux terminal page: xterm.js in front, the engine behind (unkernel.js by default, worker.js = InkSoC x86-64). */
 'use strict';
 const $ = (id) => document.getElementById(id);
-// item M6: the default engine is unkernel (a real Linux kernel in WebAssembly, unkernel.js; same messages as
-// worker.js) where the browser has WebAssembly JSPI and memory64; elsewhere, with ?engine=x86 (alias ?engine=inksoc),
-// and when unkernel fails or does not boot in time, the old engine InkSoC (x86-64) opens by itself.
-// UK_DEFAULT: unkernel is the default engine in every browser that has JSPI and memory64 (owner 29/11). WebKit since #179;
-// Chromium since M15b #180 (b.py L1+L2 30.5 vs InkSoC 27.6 s = x1.105 [CI-Chromium], owner: "10,5 é irrelevante").
-// Browsers without JSPI/memory64, ?engine=x86 (alias ?engine=inksoc) and a failed or slow unkernel boot open InkSoC.
-const UK_DEFAULT = true;
+// Engines: unkernel (a real Linux kernel in WebAssembly, unkernel.js; the default since M6, owner 29/11) and InkSoC (x86-64,
+// worker.js), the reserve: only with ?engine=x86 (alias ?engine=inksoc) or the button Settings shows when unkernel cannot start.
 const ENGINE = new URLSearchParams(location.search).get('engine');
-const JSPI = typeof WebAssembly === 'object' && typeof WebAssembly.Suspending === 'function' && typeof WebAssembly.promising === 'function';
-// memory64: a module with one 64-bit memory (limits flag 4) validates
-const MEM64 = (() => { try { return WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 5, 3, 1, 4, 1])); } catch (e) { return false; } })();
-// owner 29/11: the page always starts unkernel; InkSoC (x86-64) never opens by itself any more (it took the first
-// visit when unkernel was slow). If unkernel cannot start, Settings ends with a button that starts InkSoC (?engine=x86).
 let UK = ENGINE !== 'x86' && ENGINE !== 'inksoc';
-const UK_AUTO = false;
 const term = new Terminal({
   convertEol: true, cursorBlink: true, fontSize: 14, scrollback: 5000,
   fontFamily: 'ui-monospace, Menlo, "SF Mono", Consolas, monospace',
@@ -318,11 +307,11 @@ async function showData() {
   const user = pref.get('alpine-user', '');
   $('data-text').textContent = size ? (user ? 'User ' + user + ' · ' : '') + fmtMb(size) + ' of files and programs saved in this browser.' : 'Nothing saved yet. The first start asks you to create a user and a password (like WSL).';
   $('erase').disabled = !size;
-  if (UK) { $('data-text').textContent = 'unkernel keeps /data and your changes to Linux (installed programs) in this browser (OPFS in Safari, IndexedDB elsewhere). Erase = start from a clean disk.'; $('erase').disabled = false; }
+  if (UK) { $('data-text').textContent = 'Your user, your files (home folder, /data) and the programs you installed are kept in this browser between visits. Erase = start again from a clean Alpine.'; $('erase').disabled = false; }
 }
 showData();
 $('erase').onclick = () => {
-  if (UK) { // item BF1: unkernel keeps /data and the root's changes in IndexedDB kwdisk:kwdata-v1; the next start makes it again from the template
+  if (UK) { // item BF1/DATA-OPFS2: the saved disk is IndexedDB kwdisk:kwdata-v1 and/or OPFS kwdisk/kwdata-v1; the next start makes it again from the template
     if (!confirm('Erase the saved Linux disk of this browser (/data, installed programs, your changes) and start again from a clean Alpine? Copy files you need first with the Files window.')) return;
     stop(false).then(() => new Promise((res) => { try { const r = indexedDB.deleteDatabase('kwdisk:kwdata-v1'); r.onsuccess = r.onerror = r.onblocked = () => res(); } catch (e) { res(); } }))
       .then(() => navigator.storage.getDirectory().then((t) => t.getDirectoryHandle('kwdisk')).then((k) => k.removeEntry('kwdata-v1', { recursive: true })).catch(() => {})) // item DATA-OPFS: /data in OPFS too
@@ -418,7 +407,7 @@ function ukEngine() {
     terminate() { dead = true; if (eng) eng.stop(); },
   };
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
-  import('./unkernel.js?v=79').then((mod) => {
+  import('./unkernel.js?v=80').then((mod) => {
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);
     if (dead) eng.stop();
@@ -526,7 +515,6 @@ $('keys').addEventListener('click', (ev) => {
 $('i').onclick = () => { $('panel').hidden = true; $('about').hidden = false; };
 $('about-x').onclick = () => { $('about').hidden = true; fit(); term.focus(); };
 $('save').onclick = () => { if (w) w.postMessage({ type: 'save' }); };
-$('up').onclick = () => $('file').click();
 // A file from the InkOS Finder (Hub assets/inkos-bridge.js): same as the upload
 // button. Linux starts if it is not running; the worker keeps the file until
 // the system is up.
@@ -545,7 +533,7 @@ async function upFile(f, dir) {
   if (w) w.postMessage({ type: 'put', name: f.name, data }, [data]);
   term.write('\r\n\x1b[2m[' + f.name + ' → your home folder]\x1b[0m\r\n');
 }
-let impDir = null; // item M14b: destination folder of ☰ Importar (null = home folder)
+let impDir = null; // destination folder of Import (null = home folder)
 $('file').onchange = async () => {
   const dir = impDir; impDir = null;
   for (const f of [...$('file').files]) await upFile(f, dir);
@@ -719,20 +707,18 @@ $('down').onclick = () => {
   $('dl-list').textContent = ''; $('dl-acts').hidden = true;
   dlReq(dlPath);
 };
-// item M14b: ☰ Exportar / Importar (same Files panel + same upload code; for browsers where /mnt is read-only)
+// Export / Import (same Files panel + same upload code; for browsers where /mnt is read-only)
 $('exp').onclick = () => {
   $('about').hidden = true;
-  const p = (prompt('Exportar: caminho do arquivo ou pasta no Linux (pasta sai como .tar)', (dlHome || '/root') + '/') || '').trim();
+  const p = (prompt('Export: path of a file or folder in Linux (a folder comes out as a .tar)', ((!$('dl').hidden && dlPath) || dlHome || '/root') + '/') || '').trim();
   if (!p) return;
   if (!w) $('start').click();
   $('dl').hidden = false; $('dl-list').textContent = '';
   dlPick(p.replace(/(.)\/+$/, '$1'), document.createElement('div'));
 };
-$('imp').onclick = () => {
+$('imp').onclick = () => { // into the folder open in Files, else the home folder (polish 6/12: one button, no question)
   $('about').hidden = true;
-  const d = prompt('Importar: pasta de destino no Linux (vazio = sua pasta home)', '');
-  if (d === null) return;
-  impDir = d.trim() || null;
+  impDir = (!$('dl').hidden && dlPath) || null;
   if (!w) $('start').click();
   $('file').click();
 };
@@ -931,7 +917,7 @@ async function mountBrowserFolder() {
   // no writable OPFS: /mnt/browser is an empty read-only folder; Exportar/Importar bring files in and out
   addMount({ root: '/mnt/browser', src: [], files: new Map(), list: '', ro: true, noWrite: true });
   console.log('[m14] OPFS write failed: ' + why);
-  note('/mnt/browser: somente leitura; use ☰ Exportar/Importar');
+  note('/mnt/browser: read-only here; use Export / Import in the top bar');
 }
 /* ---- Save changes (B3): a mount without a real bridge keeps the guest's changes in an overlay (mnt-fs.js);
    this lists them and sends them out: Share sheet where the browser has it, else a download (one file or a .tar) ---- */

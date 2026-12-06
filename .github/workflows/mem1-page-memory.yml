@@ -1,9 +1,8 @@
 name: MEM1 page memory
 # Item MEM1 (measure only): where the WebKit page memory goes during boot -> big install/download -> memtest (tests/mem1-page-memory.mjs).
 # WebKit only, 1 rep. Result: docs/MEM1-PAGE-MEMORY.md.
+# Polish 6/12: measurement finished (see ROADMAP); run by hand (workflow_dispatch), not on every PR.
 on:
-  pull_request:
-    paths: ['tests/mem1-page-memory.mjs', '.github/workflows/mem1-page-memory.yml']
   workflow_dispatch:
 jobs:
   mem1:

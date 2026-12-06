@@ -97,16 +97,20 @@ try {
   await until(/^exd-ready\s*$/m, 30000);
   const e2 = await exp('/tmp/exd');
   check(e2.name === 'exd.tar' && e2.size >= 1024, 'Exportar a folder: download is exd.tar', JSON.stringify(e2));
-  await p.evaluate(() => $('dl-x').click());
+  // Import (polish 6/12): no question; the file goes into the folder open in Files (here /tmp/imp)
+  await send('mkdir -p /tmp/imp; echo impdir-ready\r');
+  await until(/^impdir-ready\s*$/m, 30000);
+  await p.evaluate(async () => { dlReq('/tmp/imp'); for (let i = 0; i < 100 && !/\/tmp\/imp/.test($('dl-path').textContent); i++) await new Promise((r) => setTimeout(r, 100)); });
   const imp = new Uint8Array(70000); for (let i = 0; i < imp.length; i++) imp[i] = (i * 7) & 255;
-  await p.evaluate(() => { window.prompt = () => '/tmp/imp'; window.__putDone = 0; });
+  await p.evaluate(() => { window.__putDone = 0; });
   const [fc] = await Promise.all([p.waitForEvent('filechooser'), p.evaluate(() => $('imp').click())]);
   await fc.setFiles({ name: 'imp.bin', mimeType: 'application/octet-stream', buffer: Buffer.from(imp) });
   await p.waitForFunction(() => window.__putDone > 0, null, { timeout: 60000 }).catch(() => {});
+  await p.evaluate(() => $('dl-x').click());
   const ih = await p.evaluate(async ([a, S]) => (0, eval)(S)(new Uint8Array(a)), [[...imp], SHA]);
   await send('sha256sum /tmp/imp/imp.bin; echo imp-done\r');
   const s3 = await until(/^imp-done\s*$/m, 30000) || '';
-  check(s3.includes(ih + '  /tmp/imp/imp.bin'), 'Importar: the picked file lands in the chosen guest folder (sha256sum = the page)', s3.slice(-500));
+  check(s3.includes(ih + '  /tmp/imp/imp.bin'), 'Import: the picked file lands in the folder open in Files (sha256sum = the page)', s3.slice(-500));
 
   // 3. /mnt write: an OPFS folder handle (as showDirectoryPicker gives) and /mnt/browser
   const step = async (name, fn) => { const r = await p.evaluate(`(async () => { try { await (${fn})(); return 'ok'; } catch (e) { return e.name + ': ' + e.message; } })()`).catch((e) => 'evaluate: ' + e.message); console.log('step ' + name + ': ' + r); };
@@ -120,8 +124,8 @@ try {
     console.log('OPFS write fails here: ' + why);
     await send('echo x > /mnt/browser/x.txt; echo ro-done\r');
     const s4 = await until(/ro-done\s*\n/, 60000) || '';
-    check(/somente leitura; use ☰ Exportar\/Importar/.test(s4) && /[Rr]ead-only file system/.test(s4),
-      '/mnt read-only: Portuguese message in the terminal and EROFS in the guest [OPFS: ' + why + ']', s4.slice(-800));
+    check(/read-only here; use Export \/ Import/.test(s4) && /[Rr]ead-only file system/.test(s4),
+      '/mnt read-only: message in the terminal and EROFS in the guest [OPFS: ' + why + ']', s4.slice(-800));
   } else {
     await p.waitForFunction(() => (window.__uk.mounts || []).length === 2, null, { timeout: 30000 }).catch(() => {});
   await send('echo written-in-guest > /mnt/pick/w.txt; dd if=/dev/urandom of=/mnt/pick/r.bin bs=1k count=300 2>/dev/null; sha256sum /mnt/pick/r.bin; cp /mnt/pick/r.bin /mnt/browser/b.bin; sha256sum /mnt/browser/b.bin; cat /mnt/pick/w.txt; echo w-done\r');

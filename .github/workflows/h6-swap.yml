@@ -3,9 +3,8 @@ name: H6 swap tuning
 # compressed) and the swap DISK: swappiness 10 (today) / 60 / 100, zram 50% (today) / 75% / 100% of the guest RAM. Set by a guest
 # command after boot (no site change). Daily programs memtest 250/350/450 MB: MB to the swap disk, MB to zram, page peak, time.
 # WebKit, 2 runs per config, configs in parallel (owner waiver 4/12).
+# Polish 6/12: measurement finished (see ROADMAP); run by hand (workflow_dispatch), not on every PR.
 on:
-  pull_request:
-    paths: ['.github/workflows/h6-swap.yml']
   workflow_dispatch:
 jobs:
   h6:

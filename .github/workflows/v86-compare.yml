@@ -3,15 +3,11 @@ name: v86 compare
 # same runner, same job, same C source (tests/src/v86bench.c; x86-64 build for us, i386 build for v86, both musl static).
 # v86 (npm release build), its BIOS images and its buildroot kernel are downloaded here for the measurement only:
 # nothing from v86 is committed or served by the app.
+# Polish 6/12: measurement finished (see ROADMAP); run by hand (workflow_dispatch), not on every PR.
 on:
   workflow_dispatch:
     inputs:
       reps: { description: 'Runs per engine and browser (median)', default: '3' }
-  pull_request:
-    paths:
-      - '.github/workflows/v86-compare.yml'
-      - 'tests/bench/v86-compare*'
-      - 'tests/src/v86bench.c'
 permissions:
   contents: read
 concurrency:

@@ -1,6 +1,6 @@
 # InkShell: how it works (full technical document)
 
-Item DOC3, 2026-12-03. This document explains the whole machine: what runs where, why it is built this way, what was measured and what was not.
+Item DOC3, 2026-12-03; storage updated 2026-12-06 (DATA-OPFS, DATA-OPFS2). This document explains the whole machine: what runs where, why it is built this way, what was measured and what was not.
 
 **Rule of this document:** every number comes from `ROADMAP.md`, `docs/*.md` or a merged PR, with its tag. If something was never measured, the text says **not measured**.
 
@@ -61,7 +61,7 @@ flowchart TB
   CAT["WASM catalog: python3, git, clang, vim, jq ... separate .wasm files"]
   MIRROR["same-origin Pages mirror of big catalog files"]
   RELAY["Wisp relay on the internet"]
-  STORE["Browser storage: IndexedDB for /data, OPFS for swap disk"]
+  STORE["Browser storage: OPFS for /data (WebKit) and the swap disk; IndexedDB for /data elsewhere"]
   UI --> UKJS --> LK
   LK --> HJIT
   LK --> CH
@@ -189,7 +189,8 @@ InkSoC had its own JIT: it groups hot x86 basic blocks into "regions" and emits 
 | reading `/mnt`, sequential 64 MB, in the guest | 409 MB/s | [CI-Node], M4 |
 | swap disk, 539 MB written out (compressible data, zram-assisted) | 261 MB/s, about 2.6x slower than RAM | [CI-WebKit], S3 |
 | swap disk (OPFS), incompressible data, zram off, 492 MB program | 164 MB/s swapped (340 MB out); with zram on: 220 MB/s incompressible, 157 MB/s compressible. The 261 MB/s above was zram-assisted | [CI-WebKit], DISK1 |
-| `/data` file write, batched fsync, 512 MB incompressible | 1004 MB/s write, 1024 MB/s read back: an SDK write-back cache on a CI runner (`/data` is IndexedDB, not OPFS), not a disk speed | [CI-WebKit], DISK1 |
+| `/data` file write, batched fsync, 512 MB incompressible | 1004 MB/s write, 1024 MB/s read back: an SDK write-back cache on a CI runner (`/data` was IndexedDB then), not a disk speed | [CI-WebKit], DISK1 |
+| `/data` in OPFS (WebKit default since DATA-OPFS2), 1 GB written to `~` by `head /dev/urandom` | 18-31 MB/s write, sha256 32-145 MB/s, page memory 0.7-1.0 GB; IndexedDB before: 2-3.5 MB/s and 4.1-5.6 GB | [CI-WebKit], STAB-BIG, DATA-OPFS |
 | iPad: `memtest 3G`, write / read back, zram 120 MB, swap disk 3379 MB | OK, 221 MB/s / 95 MB/s | [iPad-real], owner 3/12 |
 | 385 MB install estimate | network 3 MB/s [iPad-real] = 128 s + disk 1.7 s at 221 MB/s: about 130 s, the network is the limit | DISK1 |
 
@@ -275,11 +276,13 @@ Measured examples against the budget: s3 test on 256 MB RAM peak 815 MB; same on
 
 | Place | What | How it is kept |
 |---|---|---|
-| `/data` | the user's home and installed programs | the SDK data disk in IndexedDB, with a lock (one tab owns it; a second tab gets an in-memory copy). The disk size is a Settings slider |
+| `/data` | the user's home and installed programs | the SDK data disk, with a lock (one tab owns it; a second tab gets an in-memory copy). WebKit: OPFS (`kwdisk/kwdata-v1`, written by the kernel Worker, no page copy of written blocks; DATA-OPFS/DATA-OPFS2); other browsers: IndexedDB. A saved IndexedDB disk is moved to OPFS at the first start (the SDK's `migrateDataDisk`, 4 MiB batches, quota checked first; the IndexedDB blocks are removed after a good boot). The disk size is a Settings slider |
 | OPFS swap disk | swap pages only | private browser storage, deleted at boot and on `pagehide` (S4) |
 | `/mnt/NAME` | a folder of the device | read in 1 MB pieces with `File.slice`, one LRU cache of at most 16 MB, read-ahead of 4 pieces; never the whole file in RAM |
 | `/mnt/browser` | writable, a **copy** in OPFS | exists only if a write probe passes; otherwise it is empty and read-only and the message says to use Export/Import (M14b) |
 | Export / Import | a file or folder (as `.tar`) to and from the device | reuse the Files panel and the sliced upload |
+
+**The browser's quota decides the real room.** The disk says 4 GB, but the browser may let the site keep less (CI WebKit: about 1 GB in all, 362 MB left for `/data`). Past it, a write failed with `QuotaExceededError` and ext4 remounted `/data` read-only (STAB-BIG). Now the page sends the room (quota - usage - the swap disk - a margin) to the guest, and `inksoc-uk-setup` holds the rest in a `fallocate` reserve file (`/data/.inksoc-reserve`, no data written, costs nothing in the browser): a big write ends with `No space left on device` and `/data` stays writable. `cat /run/inksoc-room` shows the room. Measured [CI-WebKit]: 1 GB in `~` on OPFS = page memory 0.7-1.0 GB (IndexedDB: 4.1-5.6 GB), write 18-31 MB/s (IndexedDB 2-3.5), 4-14 MB/s near the room; a 16 MB disk moved in under a second.
 
 **Why Safari cannot write back.** WebKit has no `showDirectoryPicker`, gives no writable handle for a chosen folder, and OPFS is private. A read-write bridge is **impossible** in plain Safari (B1, `docs/MNT-BRIDGE.md`). So on WebKit the mount is a lazy read-only view; changes are written into an overlay and a banner lists them; **Save changes** hands them over through the Share sheet or a download. Desktop Chromium and the XeOS host (which adds its own picker) get the real folder: dirty 64 KB extents are written back. Measured [CI-Node]: a 4.5 GiB virtual file read by `dd` and `sha256sum` without loading it, only about 6 MB read from the host per `dd` call (M4).
 

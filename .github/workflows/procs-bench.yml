@@ -1,10 +1,9 @@
 name: Processes bench
 # Item 78 (one small comparison): python3 subprocess and find -exec from WebAssembly programs (host channel
 # /dev/inksoc) vs x86 python3 / busybox find, in Chromium, 1 size, 1 rep. Light: no big files.
+# Polish 6/12: measurement finished (see ROADMAP); run by hand (workflow_dispatch), not on every PR.
 on:
   workflow_dispatch:
-  pull_request:
-    paths: ['.github/workflows/procs-bench.yml', 'tests/bench/procs-bench*']
 permissions:
   contents: read
 concurrency:
