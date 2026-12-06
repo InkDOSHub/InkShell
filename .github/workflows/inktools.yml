@@ -1,0 +1,30 @@
+name: inktools
+# INKTOOLS1: qpdf, ImageMagick and 7-Zip without Linux (inktools/): the WASI core in node, then the demo page in WebKit.
+on:
+  pull_request:
+    paths: ['inktools/**', 'tests/inktools.mjs', '.github/workflows/inktools.yml']
+  workflow_dispatch:
+jobs:
+  inktools:
+    name: inktools
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: syntax
+        run: for f in inktools/inktools.js inktools/inktools-core.js inktools/inktools-worker.js tests/inktools.mjs; do node --check $f; done
+      - name: Playwright 1.65.1 (WebKit)
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
+      - name: qpdf, magick, 7zz in node + demo page merge [CI-WebKit]
+        timeout-minutes: 6
+        shell: bash
+        env:
+          BROWSER: webkit
+        run: set -o pipefail; timeout 300 node tests/inktools.mjs 2>&1 | tee inktools.log
+      - name: Summary
+        if: always()
+        run: '{ cat inktools-summary.txt 2>/dev/null || { echo "=== SUMMARY ==="; echo "FAIL inktools did not finish"; tail -n 8 inktools.log; }; } | tee -a "$GITHUB_STEP_SUMMARY"'

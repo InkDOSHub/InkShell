@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>InkTools</title>
+<meta name="description" content="PDF, image and archive tools that run inside the browser (WebAssembly): nothing is uploaded.">
+<style>
+:root { --bg: #f6f6f4; --card: #fff; --fg: #1d1d1f; --mut: #6b6b70; --line: #dcdcd8; --acc: #2f6fde; --ok: #1f8a4c; --bad: #c0392b; color-scheme: light dark; }
+@media (prefers-color-scheme: dark) { :root { --bg: #111214; --card: #1b1c1f; --fg: #ececee; --mut: #9a9aa2; --line: #2e2f34; --acc: #6ea0ff; --ok: #4cc27f; --bad: #ff7a6b; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 760px; margin: 0 auto; padding: 20px 16px 48px; }
+h1 { font-size: 1.5rem; margin: 0 0 4px; } .sub { color: var(--mut); margin: 0 0 18px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin: 12px 0; }
+label.h { display: block; font-weight: 600; margin-bottom: 8px; }
+#drop { border: 2px dashed var(--line); border-radius: 10px; padding: 18px; text-align: center; color: var(--mut); }
+#drop.on { border-color: var(--acc); color: var(--acc); }
+button, select, input[type=text] { font: inherit; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); padding: 9px 12px; min-height: 44px; }
+button.p { background: var(--acc); border-color: var(--acc); color: #fff; font-weight: 600; }
+button:disabled { opacity: .5; }
+select, input[type=text] { width: 100%; }
+ul { list-style: none; padding: 0; margin: 8px 0 0; } li { display: flex; gap: 8px; align-items: center; justify-content: space-between; padding: 6px 0; border-top: 1px solid var(--line); word-break: break-all; }
+li:first-child { border-top: 0; } .sz { color: var(--mut); font-size: .85rem; white-space: nowrap; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+pre { white-space: pre-wrap; word-break: break-word; font: 13px/1.4 ui-monospace, Menlo, monospace; color: var(--mut); margin: 8px 0 0; max-height: 240px; overflow: auto; }
+.st { font-weight: 600; } .st.ok { color: var(--ok); } .st.bad { color: var(--bad); }
+a { color: var(--acc); } small { color: var(--mut); }
+</style>
+</head>
+<body>
+<main>
+  <h1>InkTools</h1>
+  <p class="sub">PDF, image and archive tools that run inside this browser (WebAssembly). Your files are not uploaded anywhere.</p>
+
+  <div class="card">
+    <label class="h">1. Files</label>
+    <div id="drop">Drop files here, or <button id="pick" type="button">Choose files</button></div>
+    <input type="file" id="fi" multiple hidden>
+    <ul id="in"></ul>
+  </div>
+
+  <div class="card">
+    <label class="h" for="act">2. What to do</label>
+    <select id="act">
+      <option value="merge">Merge PDFs into one</option>
+      <option value="split">Split a PDF into single pages</option>
+      <option value="img2pdf">Images to one PDF</option>
+      <option value="jpg">Images to JPG</option>
+      <option value="zip">Make a .zip</option>
+      <option value="unpack">Extract an archive (.zip, .7z, .tar...)</option>
+      <option value="cmd">Command (qpdf, magick or 7zz)</option>
+    </select>
+    <input type="text" id="cmd" hidden placeholder='e.g. qpdf --show-npages "my file.pdf"' autocapitalize="off" autocorrect="off" spellcheck="false">
+    <div class="row"><button class="p" id="go" type="button" disabled>Run</button><button id="clear" type="button">Clear files</button></div>
+  </div>
+
+  <div class="card" id="res" hidden>
+    <label class="h">3. Result <span id="st" class="st"></span></label>
+    <ul id="out"></ul>
+    <pre id="log"></pre>
+  </div>
+  <p><small>Programs: qpdf (Apache-2.0), ImageMagick (ImageMagick License), 7-Zip (LGPL-2.1 + BSD), built from their sources by
+  <a href="https://github.com/InkDOSHub/InkShell">InkShell</a>; licenses and sources in its THIRD_PARTY_LICENSES.md. Use it in your page or app: docs/INKTOOLS.md.</small></p>
+</main>
+<script src="inktools.js?v=1"></script>
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+let files = [];
+const fmt = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB');
+const is = (f, re) => re.test(f.name.toLowerCase());
+function add(list) {
+  for (const f of list) { let n = f.name.replace(/[\/\\]/g, '_'), i = 1; while (files.some((g) => g.name === n)) n = f.name.replace(/(\.[^.]*)?$/, '-' + (++i) + '$1'); files.push(new File([f], n)); }
+  show();
+}
+function show() {
+  $('in').textContent = '';
+  for (const f of files) { const li = document.createElement('li'); li.textContent = f.name; const s = document.createElement('span'); s.className = 'sz'; s.textContent = fmt(f.size); li.appendChild(s); $('in').appendChild(li); }
+  $('go').disabled = !files.length && $('act').value !== 'cmd';
+}
+$('pick').onclick = () => $('fi').click();
+$('fi').onchange = () => { add($('fi').files); $('fi').value = ''; };
+const dz = $('drop');
+dz.addEventListener('dragover', (e) => { e.preventDefault(); dz.classList.add('on'); });
+dz.addEventListener('dragleave', () => dz.classList.remove('on'));
+dz.addEventListener('drop', (e) => { e.preventDefault(); dz.classList.remove('on'); add(e.dataTransfer.files); });
+$('clear').onclick = () => { files = []; show(); };
+$('act').onchange = () => { $('cmd').hidden = $('act').value !== 'cmd'; show(); };
+
+function split(s) { // words, "quoted words" and 'quoted words'
+  const r = []; let m; const re = /"([^"]*)"|'([^']*)'|(\S+)/g;
+  while ((m = re.exec(s))) r.push(m[1] ?? m[2] ?? m[3]);
+  return r;
+}
+function jobs() {
+  const a = $('act').value, all = files.map((f) => f.name);
+  const pdf = files.filter((f) => is(f, /\.pdf$/)).map((f) => f.name), img = files.filter((f) => is(f, /\.(jpe?g|png|gif|webp|bmp|tiff?|heic)$/)).map((f) => f.name);
+  const need = (l, what) => { if (!l.length) throw new Error('Add ' + what + ' first.'); return l; };
+  if (a === 'merge') return [['qpdf', ['--empty', '--pages', ...need(pdf, 'PDF files'), '--', 'merged.pdf']]];
+  if (a === 'split') return need(pdf, 'a PDF').map((p) => ['qpdf', [p, '--split-pages', p.replace(/\.pdf$/i, '') + '-page.pdf']]);
+  if (a === 'img2pdf') return [['magick', [...need(img, 'images'), 'images.pdf']]];
+  if (a === 'jpg') return need(img, 'images').map((p) => ['magick', [p, '-quality', '85', p.replace(/\.[^.]*$/, '') + '.jpg']]);
+  if (a === 'zip') return [['7zz', ['a', '-tzip', 'files.zip', ...need(all, 'files')]]];
+  if (a === 'unpack') return need(files.filter((f) => is(f, /\.(zip|7z|tar|gz|tgz|xz|bz2|zst|rar)$/)).map((f) => f.name), 'an archive').map((p) => ['7zz', ['x', '-y', '-oextracted', p]]);
+  const w = split($('cmd').value); if (!w.length) throw new Error('Type a command.'); return [[w[0], w.slice(1)]];
+}
+$('go').onclick = async () => {
+  $('res').hidden = false; $('out').textContent = ''; $('log').textContent = ''; $('st').textContent = 'working…'; $('st').className = 'st'; $('go').disabled = true;
+  const t0 = performance.now(); let bad = 0; const got = {};
+  try {
+    const input = {}; for (const f of files) input[f.name] = f;
+    for (const [prog, args] of jobs()) {
+      $('log').textContent += '$ ' + prog + ' ' + args.map((x) => (/\s/.test(x) ? '"' + x + '"' : x)).join(' ') + '\n';
+      const r = await InkTools.run(prog, args, { files: input, onProgress: (g, t) => { $('st').textContent = 'downloading ' + prog + ' ' + Math.round(100 * g / t) + '%'; } });
+      $('st').textContent = 'working…';
+      $('log').textContent += r.stdout + r.stderr + (r.code ? '[exit code ' + r.code + ']\n' : '');
+      if (r.code) bad++;
+      Object.assign(got, r.files);
+    }
+  } catch (e) { bad++; $('log').textContent += String(e.message || e) + '\n'; }
+  const names = Object.keys(got).sort();
+  for (const n of names) {
+    const li = document.createElement('li'), a = document.createElement('a');
+    a.href = URL.createObjectURL(got[n]); a.download = n.split('/').pop(); a.textContent = n;
+    const s = document.createElement('span'); s.className = 'sz'; s.textContent = fmt(got[n].size);
+    li.append(a, s);
+    if (navigator.canShare) { const f = new File([got[n]], a.download); if (navigator.canShare({ files: [f] })) { const b = document.createElement('button'); b.textContent = 'Share / Save'; b.onclick = () => navigator.share({ files: [f] }).catch(() => {}); li.appendChild(b); } }
+    $('out').appendChild(li);
+  }
+  window.__inktoolsLast = { bad, names, ms: Math.round(performance.now() - t0), log: $('log').textContent };
+  $('st').textContent = (bad ? 'failed' : 'done') + ' in ' + ((performance.now() - t0) / 1000).toFixed(1) + ' s' + (names.length ? ', ' + names.length + ' file(s)' : '');
+  $('st').className = 'st ' + (bad ? 'bad' : 'ok');
+  $('go').disabled = false;
+};
+show();
+</script>
+</body>
+</html>
