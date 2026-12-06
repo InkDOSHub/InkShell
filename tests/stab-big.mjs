@@ -67,12 +67,6 @@ try {
   if (!await until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 180000)) throw new Error('no prompt');
   await p.waitForTimeout(5000);
   let k = 0;
-  { // item DATA-OPFS: where /data lives (OPFS kwdisk entries in this browser) and how the guest sees it
-    const kw = await p.evaluate(async () => { try { const d = await (await navigator.storage.getDirectory()).getDirectoryHandle('kwdisk'); const n = []; for await (const k of d.keys()) n.push(k); return n.join(','); } catch (e) { return 'none'; } });
-    note(`OPFS kwdisk: ${kw}; dataopfs=${process.env.DATAOPFS || 'off'}`);
-  }
-  { const m = await step('probe', "echo MT=$(grep ' /data ' /proc/mounts | cut -d' ' -f1,3,4 | tr ' ,' '__') HM=$(df -m ~ | awk 'NR==2 {print $1\"_\"$2\"_\"$6}')", 30000); note(`guest: /data ${m.v('MT')}; ~ on ${m.v('HM')}`); }
-  // one step: run, wait for the end marker, read KEY=value pairs; time and page memory
   const step = async (name, cmd, ms) => {
     const id = 'b' + (++k); peak = 0; const t0 = Date.now();
     await p.evaluate(() => term.clear()); await p.waitForTimeout(400);
@@ -84,6 +78,12 @@ try {
     return r;
   };
   const df = 'AV=$(df -m ~ | awk \'NR==2 {print $4}\')';
+  { // item DATA-OPFS: where /data lives (OPFS kwdisk entries in this browser) and how the guest sees it
+    const kw = await p.evaluate(async () => { try { const d = await (await navigator.storage.getDirectory()).getDirectoryHandle('kwdisk'); const n = []; for await (const k of d.keys()) n.push(k); return n.join(','); } catch (e) { return 'none'; } });
+    note(`OPFS kwdisk: ${kw}; dataopfs=${process.env.DATAOPFS || 'off'}`);
+  }
+  { const m = await step('probe', "echo MT=$(grep ' /data ' /proc/mounts | cut -d' ' -f1,3,4 | tr ' ,' '__') HM=$(df -m ~ | awk 'NR==2 {print $1\"_\"$2\"_\"$6}')", 30000); note(`guest: /data ${m.v('MT')}; ~ on ${m.v('HM')}`); }
+  // one step: run, wait for the end marker, read KEY=value pairs; time and page memory
   // A
   let r = await step('A create', `rm -f ~/b ~/b2; ${df}; head -c ${A_MB * MB} /dev/urandom > ~/b; sync; echo RC=$? SZ=$(stat -c %s ~/b) AV=$AV`, 600000);
   check(r.done && +r.v('SZ') === A_MB * MB, `A ${A_MB} MB file in ~ created: ${r.s.toFixed(0)} s (${(A_MB / r.s).toFixed(1)} MB/s), free before ${r.v('AV')} MB, page peak ${r.pss} MB`);
