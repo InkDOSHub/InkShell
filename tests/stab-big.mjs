@@ -64,7 +64,7 @@ try {
   const text = () => p.evaluate(() => { const b = term.buffer.active; let s = ''; for (let i = 0; i < b.length; i++) s += b.getLine(i).translateToString(true) + '\n'; return s; }).then(strip);
   const until = async (re, ms) => { const t0 = Date.now(); for (;;) { const s = await text(); if (re.test(s)) return s; if (Date.now() - t0 > ms) { say('---- terminal ----\n' + s.slice(-1200)); return null; } await p.waitForTimeout(300); } };
   const iv = setInterval(() => { const v = web(); if (v && v > peak) peak = v; }, 500);
-  await p.goto(`http://localhost:${PORT}/index.html?engine=unkernel&net=0${process.env.DATAOPFS ? '&dataopfs=' + process.env.DATAOPFS : ''}`);
+  await p.goto(`http://localhost:${PORT}/index.html?engine=unkernel&net=0${process.env.DATAOPFS ? '&dataopfs=' + process.env.DATAOPFS : ''}${process.env.EXTRA || ''}`);
   await p.evaluate(() => { if (!w) $('start').click(); });
   if (!await until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 180000)) throw new Error('no prompt');
   await p.waitForTimeout(5000);
@@ -82,7 +82,7 @@ try {
   const df = 'AV=$(df -m ~ | awk \'NR==2 {print $4}\')';
   { // item DATA-OPFS: where /data lives (OPFS kwdisk entries in this browser) and how the guest sees it
     const kw = await p.evaluate(async () => { try { const d = await (await navigator.storage.getDirectory()).getDirectoryHandle('kwdisk'); const n = []; for await (const k of d.keys()) n.push(k); return n.join(','); } catch (e) { return 'none'; } });
-    note(`OPFS kwdisk: ${kw}; dataopfs=${process.env.DATAOPFS || 'off'}`);
+    note(`OPFS kwdisk: ${kw}; dataopfs=${process.env.DATAOPFS || 'off'}; variant ${process.env.VARIANT || '-'} (A ${A_MB} MB${process.env.EXTRA ? ', ' + process.env.EXTRA : ''})`);
   }
   { const m = await step('probe', "echo MT=$(grep ' /data ' /proc/mounts | cut -d' ' -f1,3,4 | tr ' ,' '__') HM=$(df -m ~ | awk 'NR==2 {print $1\"_\"$2\"_\"$6}')", 30000); note(`guest: /data ${m.v('MT')}; ~ on ${m.v('HM')}`); }
   // one step: run, wait for the end marker, read KEY=value pairs; time and page memory

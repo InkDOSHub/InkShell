@@ -7,6 +7,15 @@ on:
   workflow_dispatch:
 jobs:
   data-opfs:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { v: base, a: '1024', extra: '' }
+          - { v: half, a: '512', extra: '' }
+          - { v: swap1, a: '1024', extra: '&swapgb=1' }
+          - { v: one-big, a: '1536', extra: '' }
+    name: data-opfs ${{ matrix.v }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -25,6 +34,9 @@ jobs:
         env:
           BROWSER: webkit
           DATAOPFS: '1'
+          VARIANT: ${{ matrix.v }}
+          A_MB: ${{ matrix.a }}
+          EXTRA: ${{ matrix.extra }}
           B_SKIP: '1'
         run: set -o pipefail; timeout 1740 node tests/stab-big.mjs 2>&1 | tee data-opfs.log
       - name: Summary
