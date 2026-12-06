@@ -29,7 +29,7 @@ const srv = http.createServer((req, res) => {
 }).listen(PORT);
 
 let ctx = null, ok = true;
-const row = (name, guestS, pageS) => { const good = guestS != null && pageS > 0 && Math.abs(guestS - pageS) <= Math.max(0.2 * pageS, 1.01); if (!good) ok = false; out.push(`${good ? 'OK  ' : 'FAIL'} ${name}: guest ${guestS ?? '?'} s vs page ${pageS.toFixed(1)} s`); };
+const row = (name, guestS, pageS) => { const good = guestS != null && pageS > 0 && Math.abs(guestS - pageS) <= Math.max(0.2 * pageS, 1.01); if (!good) ok = false; out.push(`${good ? 'OK  ' : 'FAIL'} ${name}: guest ${guestS ?? '?'} s vs page ${pageS == null ? "?" : pageS.toFixed(1)} s`); };
 try {
   ctx = await (WK ? webkit : chromium).launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 'sc-')), { viewport: { width: 1200, height: 800 } });
   const p = ctx.pages()[0] || await ctx.newPage();
