@@ -72,7 +72,8 @@ async function run(what, mb, files, prog, args) {
   let crashed = false; p.on('crash', () => { crashed = true; });
   await p.goto('http://localhost:8132/inktools/index.html');
   await p.evaluate((pr) => InkTools.run(pr, ['--version'], {}).then(() => 0, () => 0), prog); // download and compile once, outside the measure
-  await p.setInputFiles('#fi', files);
+  await p.evaluate(() => { const i = document.createElement('input'); i.type = 'file'; i.multiple = true; i.id = 'bigfi'; document.body.append(i); }); // own input: the demo's #fi is cleared after a pick
+  await p.setInputFiles('#bigfi', files);
   await p.waitForTimeout(3000);
   const base = web(); let peak = base;
   const iv = setInterval(() => { const v = web(); if (v > peak) peak = v; }, 250);
@@ -80,10 +81,10 @@ async function run(what, mb, files, prog, args) {
   try {
     r = await Promise.race([
       p.evaluate(async ([pr, a]) => {
-        const files = {}; for (const f of document.getElementById('fi').files) files[f.name] = f;
+        const files = {}; for (const f of document.getElementById('bigfi').files) files[f.name] = f;
         const x = await InkTools.run(pr, a, { files });
         const outs = Object.entries(x.files).filter(([n]) => !(n in files));
-        return { code: x.code, err: x.stderr.slice(-200), outs: outs.map(([n, b]) => n + ' ' + Math.round(b.size / 1048576) + ' MB') };
+        return { code: x.code, n: Object.keys(files).length, err: x.stderr.replace(/\s+/g, ' ').slice(0, 160), outs: outs.map(([n, b]) => n + ' ' + Math.round(b.size / 1048576) + ' MB') };
       }, [prog, args]),
       new Promise((_, rej) => setTimeout(() => rej(new Error('timeout 240 s')), 240000)),
     ]);
@@ -91,7 +92,7 @@ async function run(what, mb, files, prog, args) {
   clearInterval(iv);
   const s = (Date.now() - t0) / 1000, good = r.code === 0 && r.outs && r.outs.length > 0;
   if (!good) failed[what] = true;
-  line(good ? true : null, `${what} ${mb} MB${what === 'merge' ? ' x2' : ''}: ${good ? 'ok' : 'NOT OK (' + (r.err || 'code ' + r.code) + ')'} in ${s.toFixed(1)} s, page PSS before ${base} MB, peak ${peak} MB (+${peak - base}, ${((peak - base) / (what === 'merge' ? 2 * mb : mb)).toFixed(2)} MB per MB in)${good ? '; out ' + r.outs.slice(0, 2).join(', ') : ''} ${TAG}`);
+  line(good ? true : null, `${what} ${mb} MB${what === 'merge' ? ' x2' : ''}: ${good ? 'ok' : 'NOT OK (' + (r.err || 'code ' + r.code) + (r.n != null ? ', ' + r.n + ' files in' : '') + ')'} in ${s.toFixed(1)} s, page PSS before ${base} MB, peak ${peak} MB (+${peak - base}, ${((peak - base) / (what === 'merge' ? 2 * mb : mb)).toFixed(2)} MB per MB in)${good ? '; out ' + r.outs.slice(0, 2).join(', ') : ''} ${TAG}`);
   await ctx.close().catch(() => {});
 }
 
