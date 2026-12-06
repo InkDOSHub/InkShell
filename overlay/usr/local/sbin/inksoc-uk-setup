@@ -46,8 +46,12 @@ if [ -z "$use" ] && [ $p = gzip ]; then
   for a; do case $a in --) break ;; --decompress|--uncompress|--test|--list) use=no ;; --*) ;; -*[dtl]*) use=no ;; esac; done
 fi
 if [ -z "$use" ] && [ ! -x $w ] && [ ! -e /var/lib/inksoc-lazy/$p ] && [ ! -e /run/inksoc-lazy/bad ]; then
-  if [ -w /var/lib/inksoc-lazy ]; then /usr/local/sbin/inksoc-fast-install
+  if [ $p = hashtools ]; then i=no; else i=; fi # a hash: BusyBox now, the install in the background (small gain, no wait)
+  if [ -w /var/lib/inksoc-lazy ]; then
+    if [ -n "$i" ]; then /usr/local/sbin/inksoc-fast-install < /dev/null > /dev/null 2>&1 & else /usr/local/sbin/inksoc-fast-install; fi
+  elif [ -n "$i" ]; then sudo -n /usr/local/sbin/inksoc-fast-install < /dev/null > /dev/null 2>&1 &
   else sudo -n /usr/local/sbin/inksoc-fast-install 2>/dev/null || :; fi # a user: only without a password prompt
+  [ -n "$i" ] && use=no
 fi
 [ -z "$use" ] && [ -x $w ] && exec $w "$@"
 for d in /usr/sbin /usr/bin /sbin /bin; do [ -x $d/$n ] && exec $d/$n "$@"; done
