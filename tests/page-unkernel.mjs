@@ -106,6 +106,16 @@ try {
   let pk = '';
   for (let i = 0; i < 60 && !/pick-done\s*$/m.test(pk.replace(/echo pick-done/g, '')); i++) { await p.waitForTimeout(250); pk = (await text()).slice(-600); }
   check(/14 \/[^\n]*Inbox\/it's a\.pdf/.test(pk) && /^inbox-owner-ok/m.test(pk), "FILE-PICK: a picked file lands in ~/Inbox (owned by the user), its quoted path typed at the prompt", pk);
+  // FILES-UI: the "files" key opens the file manager at ~/Output (made on first use), with "Select file"; python gets INK_OUT
+  await p.click('#keys [data-k="file"]');
+  let fp = '';
+  for (let i = 0; i < 60 && !/Output/.test(fp); i++) { await p.waitForTimeout(250); fp = await p.evaluate(() => (document.getElementById('dl').hidden ? 'hidden ' : '') + document.getElementById('dl-path').textContent); }
+  const pickBtn = await p.evaluate(() => !!document.getElementById('dl-pick') && !document.getElementById('dl-pick').hidden);
+  await p.click('#dl-x');
+  await send('[ -d ~/Output ] && echo outdir-ok; echo out-done\r');
+  let fo = '';
+  for (let i = 0; i < 60 && !/^out-done/m.test(fo); i++) { await p.waitForTimeout(250); fo = (await text()).slice(-600); }
+  check(/Output/.test(fp) && !/hidden/.test(fp) && pickBtn && /^outdir-ok/m.test(fo), 'FILES-UI: files key opens the file manager at ~/Output (made on first use), Select file there', fp + ' | ' + fo.slice(-300));
   // items M5 + UI2: the top bar shows the machine running, with CPU/memory/disk/network monitors
   let ukst = '';
   for (let i = 0; i < 40 && !/Running · up/.test(ukst); i++) { await p.waitForTimeout(1000); ukst = await p.evaluate(() => ($('ukb-st') || {}).textContent || ''); }

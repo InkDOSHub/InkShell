@@ -7,5 +7,7 @@ const ok = (c, m) => { console.log((c ? 'OK   ' : 'FAIL ') + m); if (!c) bad++; 
 ok(parseInfo(info('/usr/bin/python3', ['python3', '-c', 'pass'], ['HOME=/root'])).envs.includes('PYTHONPATH=/etc/inksoc/python'), 'python3 without PYTHONPATH gets the helper folder');
 ok(parseInfo(info('/usr/bin/python3', ['python3'], ['PYTHONPATH=/x'])).envs.filter((e) => e.startsWith('PYTHONPATH=')).join() === 'PYTHONPATH=/x', 'a PYTHONPATH the user set is kept');
 ok(!parseInfo(info('/usr/bin/git', ['git', 'status'], ['HOME=/root'])).envs.some((e) => e.startsWith('PYTHONPATH=')), 'other programs are untouched');
+ok(parseInfo(info('/usr/bin/python3', ['python3'], ['HOME=/root/'])).envs.includes('INK_OUT=/root/Output'), 'FILES-UI: python3 without INK_OUT gets ~/Output (inkmenu results)');
+ok(parseInfo(info('/usr/bin/python3', ['python3'], ['HOME=/root', 'INK_OUT=/x'])).envs.filter((e) => e.startsWith('INK_OUT=')).join() === 'INK_OUT=/x', 'FILES-UI: an INK_OUT the user set is kept');
 console.log('=== SUMMARY ===\nwasi-env: ' + (bad ? bad + ' FAIL' : 'OK'));
 process.exit(bad ? 1 : 0);

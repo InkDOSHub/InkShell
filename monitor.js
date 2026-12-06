@@ -136,7 +136,7 @@
         kv([['Download', rate(S.rxS)], ['Upload', rate(S.txS)], ['Received', fmtB(S.rx)], ['Sent', fmtB(S.tx)]]);
     } else if (open === 'menu') {
       pop.innerHTML = `<div class="hd"><i class="dot"></i><b>${S ? 'Running' : 'Starting'}</b>${S ? `<span class="nota">up ${up(S.upS)}</span>` : ''}</div>` +
-        '<div class="mn"><button type="button" data-a="down">Files</button><button type="button" data-a="store">WASM programs</button>' +
+        '<div class="mn"><button type="button" data-a="store">WASM programs</button>' +
         '<button type="button" data-a="mount">Mount a folder of this device</button>' +
         ($id('msave') && !$id('msave').hidden ? '<button type="button" data-a="msave">Save changes of mounted folders…</button>' : '') + '</div>' +
         '<div class="mn"><button type="button" data-a="settings">Settings…</button><button type="button" data-a="i">About…</button></div>' +

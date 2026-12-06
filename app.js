@@ -346,7 +346,7 @@ function ukEngine() {
     terminate() { dead = true; if (eng) eng.stop(); },
   };
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
-  import('./unkernel.js?v=92').then((mod) => {
+  import('./unkernel.js?v=93').then((mod) => {
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);
     if (dead) eng.stop();
@@ -456,7 +456,7 @@ $('keys').addEventListener('click', (ev) => {
   const b = ev.target.closest('button');
   if (!b) return;
   const k = b.dataset.k;
-  if (k === 'file') { pickType = true; impDir = null; $('file').click(); return; } // FILE-PICK: the tap opens the picker (Safari needs a tap)
+  if (k === 'file') { openFiles('~/Output'); return; } // FILES-UI: the file manager at ~/Output; "Select file" there picks files of this device
   if (k === 'paste') { // iPhone: a long press does not offer Paste in the terminal; Safari shows its own Paste bubble here
     if (navigator.clipboard && navigator.clipboard.readText) navigator.clipboard.readText().then((t) => { if (t) send(t.replace(/\r?\n/g, '\r')); }, () => {});
     term.focus(); return;
@@ -535,7 +535,7 @@ function dlSide() {
     b.onclick = () => dlReq(path);
     nav.append(b);
   };
-  if (dlHome) add('ic-home', dlHome.split('/').pop() || 'Home', dlHome);
+  if (dlHome) { add('ic-home', dlHome.split('/').pop() || 'Home', dlHome); add('ic-side-folder', 'Output', dlHome + '/Output'); add('ic-side-folder', 'Inbox', dlHome + '/Inbox'); }
   for (const r of mounted.keys()) add('ic-side-folder', r.split('/').pop(), r);
   add('ic-disk', 'Linux (/)', '/');
 }
@@ -671,13 +671,16 @@ async function dlView(file) {
     if (tab) tab.location.replace(url); else location.href = url;
   } catch (er) { fallback(); }
 }
-$('down').onclick = () => {
+function openFiles(path) {
   if (!w) $('start').click();
   $('about').hidden = true;
   $('dl').hidden = false;
   $('dl-list').textContent = ''; $('dl-acts').hidden = true;
-  dlReq(dlPath);
-};
+  dlReq(path || dlPath);
+}
+$('down').onclick = () => openFiles();
+// FILES-UI: "Select file" (was the file key, FILE-PICK): files of this device -> ~/Inbox, their paths typed in the terminal
+$('dl-pick').onclick = () => { pickType = true; impDir = null; $('dl').hidden = true; fit(); $('file').click(); };
 // Export / Import (same Files panel + same upload code; for browsers where /mnt is read-only)
 $('exp').onclick = () => {
   $('about').hidden = true;
