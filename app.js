@@ -360,6 +360,7 @@ function ukEngine() {
     setTimeout(() => { // a moment later: an import cut because the page is being left (a navigation) is no reason to reload
       if (leaving) return;
       if (ss((s) => s.getItem('uk-import-retry')) === null && ss((s) => (s.setItem('uk-import-retry', '1'), true))) {
+        bootMark(false); // the kernel never started: not a failed boot (that would drop to the safe 384 MB, 1 core)
         term.write('\x1b[2m[loading the terminal again after an update]\x1b[0m\r\n'); location.reload(); return;
       }
       ss((s) => s.removeItem('uk-import-retry'));
