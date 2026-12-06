@@ -1,0 +1,44 @@
+name: DATA-OPFS ~ on OPFS, 1 GB
+# Item DATA-OPFS (owner 6/12): STAB-BIG A (1 GB in ~) with /data on OPFS (?dataopfs=1). Done when page PSS <= 1500 MB,
+# no read-only remount (past the browser quota: a clean "No space left"), the copy matches. Round 7: ?dataopfs=1 only;
+# the guest sees only the quota room (CI WebKit ~0.5 GB): small = everything fits, base/swap1 = a clean stop.
+on:
+  pull_request:
+    paths: ['unkernel.js', 'overlay.tar', 'overlay/usr/local/sbin/inksoc-uk-setup', 'tests/stab-big.mjs', '.github/workflows/data-opfs.yml']
+  workflow_dispatch:
+jobs:
+  data-opfs:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { v: small, a: '192', d: '1', extra: '' }
+          - { v: base, a: '1024', d: '1', extra: '' }
+          - { v: swap1, a: '1024', d: '1', extra: '&swapgb=1' }
+    name: data-opfs ${{ matrix.v }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: syntax
+        run: node --check tests/stab-big.mjs && node --check unkernel.js
+      - name: Playwright 1.65.1 (WebKit)
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
+      - name: DATA-OPFS [CI-WebKit]
+        timeout-minutes: 30
+        shell: bash
+        env:
+          BROWSER: webkit
+          DATAOPFS: ${{ matrix.d }}
+          VARIANT: ${{ matrix.v }}
+          A_MB: ${{ matrix.a }}
+          EXTRA: ${{ matrix.extra }}
+          B_SKIP: '1'
+        run: set -o pipefail; timeout 1740 node tests/stab-big.mjs 2>&1 | tee data-opfs.log
+      - name: Summary
+        if: always()
+        run: '{ cat stab-big-summary.txt 2>/dev/null || { echo "=== SUMMARY ==="; echo "FAIL data-opfs did not finish"; tail -n 8 data-opfs.log; }; } | tee -a "$GITHUB_STEP_SUMMARY"'

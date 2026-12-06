@@ -325,6 +325,7 @@ $('erase').onclick = () => {
   if (UK) { // item BF1: unkernel keeps /data and the root's changes in IndexedDB kwdisk:kwdata-v1; the next start makes it again from the template
     if (!confirm('Erase the saved Linux disk of this browser (/data, installed programs, your changes) and start again from a clean Alpine? Copy files you need first with the Files window.')) return;
     stop(false).then(() => new Promise((res) => { try { const r = indexedDB.deleteDatabase('kwdisk:kwdata-v1'); r.onsuccess = r.onerror = r.onblocked = () => res(); } catch (e) { res(); } }))
+      .then(() => navigator.storage.getDirectory().then((t) => t.getDirectoryHandle('kwdisk')).then((k) => k.removeEntry('kwdata-v1', { recursive: true })).catch(() => {})) // item DATA-OPFS: /data in OPFS too
       .then(() => { try { localStorage.removeItem('uk-disk-engine'); } catch (e) {} $('data-text').textContent = 'Saved disk erased: the next start makes a clean one.'; });
     return;
   }
@@ -417,7 +418,7 @@ function ukEngine() {
     terminate() { dead = true; if (eng) eng.stop(); },
   };
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
-  import('./unkernel.js?v=72').then((mod) => {
+  import('./unkernel.js?v=75').then((mod) => {
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);
     if (dead) eng.stop();

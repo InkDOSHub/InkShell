@@ -59,15 +59,16 @@ try {
   ctx = await (WK ? webkit : chromium).launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-p-')), { viewport: { width: 1200, height: 800 } });
   const p = ctx.pages()[0] || await ctx.newPage();
   p.on('pageerror', (e) => say('[page error] ' + e.message));
+  const KLOG = []; p.on('console', (m) => { const t = m.text(); if (/EXT4|I\/O error|wdb|wda|blk_update|Buffer I\/O|remount|disk|quota/i.test(t)) { KLOG.push(t.slice(0, 160)); say('[console] ' + t.slice(0, 200)); } });
+  globalThis.KLOG = KLOG;
   const text = () => p.evaluate(() => { const b = term.buffer.active; let s = ''; for (let i = 0; i < b.length; i++) s += b.getLine(i).translateToString(true) + '\n'; return s; }).then(strip);
   const until = async (re, ms) => { const t0 = Date.now(); for (;;) { const s = await text(); if (re.test(s)) return s; if (Date.now() - t0 > ms) { say('---- terminal ----\n' + s.slice(-1200)); return null; } await p.waitForTimeout(300); } };
   const iv = setInterval(() => { const v = web(); if (v && v > peak) peak = v; }, 500);
-  await p.goto(`http://localhost:${PORT}/index.html?engine=unkernel&net=0`);
+  await p.goto(`http://localhost:${PORT}/index.html?engine=unkernel&net=0${process.env.DATAOPFS ? '&dataopfs=' + process.env.DATAOPFS : ''}${process.env.EXTRA || ''}`);
   await p.evaluate(() => { if (!w) $('start').click(); });
   if (!await until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 180000)) throw new Error('no prompt');
   await p.waitForTimeout(5000);
   let k = 0;
-  // one step: run, wait for the end marker, read KEY=value pairs; time and page memory
   const step = async (name, cmd, ms) => {
     const id = 'b' + (++k); peak = 0; const t0 = Date.now();
     await p.evaluate(() => term.clear()); await p.waitForTimeout(400);
@@ -79,17 +80,32 @@ try {
     return r;
   };
   const df = 'AV=$(df -m ~ | awk \'NR==2 {print $4}\')';
+  { // item DATA-OPFS: where /data lives (OPFS kwdisk entries in this browser) and how the guest sees it
+    const kw = await p.evaluate(async () => { try { const d = await (await navigator.storage.getDirectory()).getDirectoryHandle('kwdisk'); const n = []; for await (const k of d.keys()) n.push(k); return n.join(','); } catch (e) { return 'none'; } });
+    note(`OPFS kwdisk: ${kw}; dataopfs=${process.env.DATAOPFS || 'off'}; variant ${process.env.VARIANT || '-'} (A ${A_MB} MB${process.env.EXTRA ? ', ' + process.env.EXTRA : ''})`);
+  }
+  // item DATA-OPFS: inksoc-uk-setup runs after the prompt; wait for its /data room line (OPFS disk) before writing
+  { const m = await step('room', `i=0; while [ ! -e /run/inksoc-room ] && [ $i -lt ${process.env.DATAOPFS === '1' ? 60 : 0} ]; do sleep 1; i=$((i+1)); done; echo RM=$(tr " " "_" < /run/inksoc-room 2>/dev/null || echo none)`, 90000); note('guest room: ' + (m.v('RM') || '?')); }
+  { const m = await step('probe', "echo MT=$(grep ' /data ' /proc/mounts | cut -d' ' -f1,3,4 | tr ' ,' '__') HM=$(df -m ~ | awk 'NR==2 {print $1\"_\"$2\"_\"$6}')", 30000); note(`guest: /data ${m.v('MT')}; ~ on ${m.v('HM')}`); }
+  // one step: run, wait for the end marker, read KEY=value pairs; time and page memory
   // A
-  let r = await step('A create', `rm -f ~/b ~/b2; ${df}; head -c ${A_MB * MB} /dev/urandom > ~/b; sync; echo RC=$? SZ=$(stat -c %s ~/b) AV=$AV`, 600000);
-  check(r.done && +r.v('SZ') === A_MB * MB, `A ${A_MB} MB file in ~ created: ${r.s.toFixed(0)} s (${(A_MB / r.s).toFixed(1)} MB/s), free before ${r.v('AV')} MB, page peak ${r.pss} MB`);
+  let r = await step('A create', `rm -f ~/b ~/b2; ${df}; head -c ${A_MB * MB} /dev/urandom > ~/b 2>/tmp/aerr; echo RC=$? AERR=$(head -c 60 /tmp/aerr | tr ' ' '_'); sync; echo SZ=$(stat -c %s ~/b) AV=$AV`, 600000);
+  // item DATA-OPFS: past this browser's quota the write must stop cleanly ("No space left on device"), /data still writable
+  const fullA = +r.v('SZ') === A_MB * MB, enospcA = /No_space|I\/O_error/i.test(r.v('AERR') || '') && !globalThis.KLOG.some((l) => /QuotaExceeded|quota has been exceeded/i.test(l)) /* not ext4's 'Quota mode: disabled' */;
+  check(r.done && (fullA || enospcA), `A ${A_MB} MB file in ~ ${fullA ? 'created' : 'stopped: ' + (r.v('AERR') || '?') + ' at ' + Math.round(+r.v('SZ') / MB) + ' MB'}: ${r.s.toFixed(0)} s (${(A_MB / r.s).toFixed(1)} MB/s), free before ${r.v('AV')} MB, page peak ${r.pss} MB`);
   r = await step('A sha', 'H1=$(sha256sum ~/b | cut -c1-64); echo H1=$H1', 600000); const h1 = r.v('H1');
   check(r.done && /^[0-9a-f]{64}$/.test(h1 || ''), `A sha256sum ${A_MB} MB: ${r.s.toFixed(0)} s (${(A_MB / r.s).toFixed(1)} MB/s), page peak ${r.pss} MB`);
   r = await step('A cp', `ls -l ~/b | tr -s ' ' | cut -d' ' -f5 | sed 's/^/BSZ=/'; cp ~/b ~/b2 2>/tmp/cperr; echo CPRC=$? CPERR=$(head -c 80 /tmp/cperr | tr ' ' '_'); sync; ${df}; echo H2=$(sha256sum ~/b2 | cut -c1-64) AV2=$AV`, 900000);
   note(`A cp: size of ~/b before ${r.v('BSZ')}, cp rc ${r.v('CPRC')} ${r.v('CPERR') || ''}`);
-  check(r.done && r.v('H2') === h1, `A cp + sha256sum of the copy: ${r.s.toFixed(0)} s, copy ${r.v('H2') === h1 ? 'matches' : 'DIFFERS'}, free ${r.v('AV2')} MB, page peak ${r.pss} MB`);
-  r = await step('A rm', `rm -f ~/b ~/b2; sync; ${df}; echo AV3=$AV`, 300000);
+  note('A kernel/disk log (last 4 matching): ' + (globalThis.KLOG.slice(-4).join(' | ') || 'none').slice(0, 600));
+  { const m = await step('A dmesg', "echo DM=$(dmesg 2>&1 | grep -iE 'error|remount|read-only|abort|kwblk' | tail -n 4 | tr ' ' '_' | tr '\\n' ';' | head -c 600)", 30000); note('A dmesg: ' + (m.v('DM') || '?')); }
+  const enospcB = /No_space/i.test(r.v('CPERR') || '');
+  check(r.done && (r.v('H2') === h1 || enospcB), `A cp${enospcB ? ' stopped cleanly (No space left)' : ''} + sha256sum of the copy: ${r.s.toFixed(0)} s, copy ${r.v('H2') === h1 ? 'matches' : 'DIFFERS'}, free ${r.v('AV2')} MB, page peak ${r.pss} MB`);
+  r = await step('A rm', `rm -f ~/b ~/b2; sync; ${df}; echo AV3=$AV; echo ok > ~/rwtest && sync && echo RW=$(cat ~/rwtest); rm -f ~/rwtest; grep -q ' /data [^ ]* ro[, ]' /proc/mounts && echo RO=1`, 300000);
+  check(r.done && r.v('RW') === 'ok' && r.v('RO') !== '1', `A ~ still writable after: ${r.v('RW') === 'ok' && r.v('RO') !== '1' ? 'yes' : 'NO (read-only /data)'}`);
   check(r.done, `A rm: ${r.s.toFixed(1)} s, free after ${r.v('AV3')} MB`);
   await p.waitForTimeout(30000); note(`A page memory 30 s after rm: ${web()} MB`);
+  if (!process.env.B_SKIP) {
   // B
   await p.setInputFiles('#mountdir', dir);
   r = await step('B mount', 'i=0; while [ $i -lt 60 ] && ! ls /mnt/*/big.bin >/dev/null 2>&1; do sleep 1; i=$((i+1)); done; echo BF=$(ls /mnt/*/big.bin) BS=$(stat -c %s /mnt/*/big.bin)', 120000);
@@ -101,6 +117,7 @@ try {
     check(r.done && r.v('BH') === B_SHA, `B sha256sum ${B_MB} MB from /mnt: ${r.s.toFixed(0)} s (${(B_MB / r.s).toFixed(1)} MB/s), ${r.v('BH') === B_SHA ? 'matches native' : 'DIFFERS from native'}, page peak ${r.pss} MB`);
     r = await step('B dd', `echo BM=$(dd if=${bf} bs=1M skip=${Math.floor(B_MB / 2)} count=256 2>/dev/null | sha256sum | cut -c1-64)`, 300000);
     check(r.done && r.v('BM') === MID_SHA, `B dd 256 MB from the middle: ${r.s.toFixed(1)} s, ${r.v('BM') === MID_SHA ? 'matches' : 'DIFFERS'}, page peak ${r.pss} MB`);
+  }
   }
   r = await step('C alive', 'echo AL=$((6*7))', 60000);
   check(r.v('AL') === '42', 'C shell still alive');
