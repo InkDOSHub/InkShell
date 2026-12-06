@@ -26,7 +26,7 @@ if [ "$1" = --check ]; then
     fi
     cmp "$P/dist/$f" "$D/$f"
   done
-  cmp "$T/alpine.erofs" "$D/alpine.erofs"
+  cmp "$T/alpine.erofs" "$D/alpine.erofs.gz" # .gz name: GitHub Pages gzips other types even for Range requests (BOOT-SAFE)
   for f in LICENSE LICENSE-MIT THIRD-PARTY.md; do cmp "$P/$f" "$D/$f"; done
   echo "vendor/unkernel matches unkernel@$V"
   exit 0
@@ -35,7 +35,7 @@ mkdir -p "$D/_chunks"
 for f in $FILES; do cp "$P/dist/$f" "$D/$f"; done
 rm -f "$D/KERNEL" "$D/kernel-config.diff" "$D/kw_defconfig-swap.patch"
 echo "note: unkernel.wasm is now the npm kernel (no swap); run .github/workflows/uk-kernel.yml to rebuild it with CONFIG_SWAP=y (item S2)"
-cp "$T/alpine.erofs" "$D/alpine.erofs"
+cp "$T/alpine.erofs" "$D/alpine.erofs.gz"
 cp "$P/LICENSE" "$P/LICENSE-MIT" "$P/THIRD-PARTY.md" "$D/"
 echo "$V" > "$D/VERSION"
 ls -l "$D" "$D/_chunks"

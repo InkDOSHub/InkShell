@@ -64,7 +64,7 @@ const boot = async (q) => {
   return { ms: Date.now() - t0, screen: await text() };
 };
 const dlms = (s) => { const m = /Downloaded the kernel[^(]*\((\d+) ms\)/.exec(s || ''); return m ? +m[1] : null; };
-const big = () => ['unkernel.wasm', 'alpine.erofs', 'overlay.tar'].map((n) => n + ' ' + (hits.get(n) || 0)).join(', ');
+const big = () => ['unkernel.wasm', 'alpine.erofs.gz', 'overlay.tar'].map((n) => n + ' ' + (hits.get(n) || 0)).join(', ');
 try {
   ctx = await (WK ? webkit : chromium).launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 'off-')), { viewport: { width: 1200, height: 800 } });
   p = ctx.pages()[0] || await ctx.newPage();
@@ -80,7 +80,7 @@ try {
   hits.clear(); await p.goto('about:blank'); await p.waitForTimeout(2000);
   b = await boot('');
   const d2 = dlms(b.screen);
-  check(!hits.get('unkernel.wasm') && !hits.get('alpine.erofs') && !hits.get('overlay.tar'), `2. second start fetched none of the big files again (server: ${big()})`);
+  check(!hits.get('unkernel.wasm') && !hits.get('alpine.erofs.gz') && !hits.get('overlay.tar'), `2. second start fetched none of the big files again (server: ${big()})`);
   // from this browser's cache through the service worker: ~1 s for 12.8 MB in CI WebKit; the first start here reads a
   // localhost server (~0.2 s), so it is not the reference: a real network was 3-5 s on the owner's iPhone
   check(d2 != null && d2 < 2500, `2. kernel from the cache ${d2} ms (first start, localhost server: ${d1} ms; iPhone network: 3000-5000 ms), boot ${b.ms} ms`);
