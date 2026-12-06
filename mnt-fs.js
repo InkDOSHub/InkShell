@@ -25,23 +25,23 @@ const split = (p) => p.split('/').filter(Boolean);
 // ---- piece cache (shared by every file of every mount) ----
 const cache = new Map(); // key -> { p: Promise<Uint8Array>, n }
 let cached = 0;
-export const stats = { slices: 0, sliced: 0, peakCache: 0, hits: 0, flushes: 0, flushed: 0 };
+export const stats = { slices: 0, sliced: 0, peakCache: 0, hits: 0, flushes: 0, flushed: 0, unused: 0, views: 0 };
 let nextId = 1;
 
 function evict() {
   for (const [k, e] of cache) {
     if (cached <= CACHE_MAX) break;
-    cache.delete(k); cached -= e.n;
+    cache.delete(k); cached -= e.n; if (!e.used) stats.unused += e.n; // item MNT-FIX: read-ahead that was never read
   }
 }
 function piece(blob, key, i, size) {
   const k = key + ':' + i;
   const e = cache.get(k);
-  if (e) { cache.delete(k); cache.set(k, e); stats.hits++; return e.p; }
+  if (e) { cache.delete(k); cache.set(k, e); stats.hits++; e.used = true; return e.p; }
   const a = i * PIECE, b = Math.min(size, a + PIECE), n = b - a;
   stats.slices++; stats.sliced += n;
   const p = Promise.resolve(blob.slice(a, b).arrayBuffer()).then((buf) => new Uint8Array(buf));
-  const ent = { p, n };
+  const ent = { p, n, used: false };
   p.catch(() => { if (cache.get(k) === ent) { cache.delete(k); cached -= n; } });
   cache.set(k, ent); cached += n;
   if (cached > stats.peakCache) stats.peakCache = cached;
@@ -64,6 +64,11 @@ class Reader {
       for (let i = i1 + 1; i <= Math.min(last, i1 + AHEAD); i++) piece(this.blob, this.key, i, size).catch(() => {});
     }
     this.end = off + len;
+    if (i0 === i1) { // item MNT-FIX: inside one piece, hand out a view (the 9p reply copies it), not a new copy per read
+      const buf = await piece(this.blob, this.key, i0, size), a = off - i0 * PIECE;
+      stats.views++;
+      return buf.subarray(a, Math.min(a + len, buf.length));
+    }
     const out = new Uint8Array(len);
     for (let i = i0; i <= i1; i++) {
       const buf = await piece(this.blob, this.key, i, size);

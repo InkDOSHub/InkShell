@@ -16,7 +16,7 @@
    stubs: apk downloads in the guest, as before). */
 import { createKernel, checkSupport, ConsoleRouter } from './vendor/unkernel/web.mjs?v=2';
 import { serveInkWasi } from './inkwasi.js?v=8';
-import { hostMount } from './mnt-fs.js?v=2';
+import { hostMount } from './mnt-fs.js?v=3';
 import { install as gcProbe } from './gcprobe.js?v=10';
 
 const UK_VERSION = '0.3.0-261130-3ef745b'; // = vendor/unkernel/VERSION; item BF1: which engine last used the saved disk (localStorage uk-disk-engine)
