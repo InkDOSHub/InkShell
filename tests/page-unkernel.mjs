@@ -36,6 +36,7 @@ p.on('console', (m) => { if (/error|warn/i.test(m.type())) console.log('[console
 const results = [], names = [];
 const check = (ok, name, extra = '') => { results.push(ok); names.push((ok ? 'OK   ' : 'FAIL ') + name); console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : '\n' + extra)); };
 const strip = (s) => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
+let benchLines = [];
 const text = () => p.evaluate(() => { const b = term.buffer.active; let s = ''; for (let i = 0; i < b.length; i++) s += b.getLine(i).translateToString(true) + '\n'; return s; }).then(strip);
 const send = (t) => p.evaluate((t) => send(t), t);
 async function until(re, ms) {
@@ -141,6 +142,13 @@ try {
   await send('awk -W version 2>&1 | head -n 1; awk "BEGIN{print 6*7}"; echo awk-done\r');
   const awkOk = await untilAll(/(mawk 1\.\d|BusyBox)[^\n]*\n[\s\S]*42\s*\nawk-done/, 20000);
   check(awkOk, 'awk works at the first prompt (mawk after set-up; BusyBox only if the apk install failed/offline)');
+  // item BENCH-WASM: bench runs each tool as BusyBox and as the faster version installed here (WASM catalog / mawk)
+  await p.evaluate(() => term.clear());
+  await send('bench; echo bench-done\r');
+  const benchOk = await untilAll(/Total: BusyBox only \d+ ms; with the faster versions installed here \d+ ms[\s\S]*bench-done/, 300000);
+  const bt = (await text()).split('\n').filter((l) => /^\s+(CPU|Hash|Compression|Sort|Count|Search|Shell|Files|Processes)|^Total|^Not installed/.test(l)).map((l) => l.trim().replace(/\s+/g, ' '));
+  check(benchOk, 'bench: BusyBox and faster-version columns, totals', bt.join('\n'));
+  benchLines = bt;
   console.log('awk at first prompt:', /mawk/.test(await p.evaluate(() => document.body.innerText).catch(() => '')) ? 'mawk' : 'busybox/unknown');
 
   // two folders at /mnt: a file list (the folder input of iPad Safari) with the catalog files, and an OPFS
@@ -268,7 +276,7 @@ srv.close();
 const pass = results.filter(Boolean).length;
 console.log(`${pass}/${results.length} passed`);
 const failed = names.filter((n) => n.startsWith('FAIL')).slice(0, 10).map((n) => n.slice(0, 160)); // <= 15 lines in all
-const summary = '=== SUMMARY ===\n' + failed.join('\n') + (failed.length ? '\n' : '') + `${pass}/${results.length} checks passed (${failed.length ? 'FAIL above' : 'all OK'}); prompt ${promptMs} ms, jq ${jqMs} ms [CI-Chromium]\n${timing} [CI-Chromium]`;
+const summary = '=== SUMMARY ===\n' + failed.join('\n') + (failed.length ? '\n' : '') + (benchLines.length ? benchLines.slice(0, 11).map((l) => '[CI-Chromium] ' + l).join('\n') + '\n' : '') + `${pass}/${results.length} checks passed (${failed.length ? 'FAIL above' : 'all OK'}); prompt ${promptMs} ms, jq ${jqMs} ms [CI-Chromium]\n${timing} [CI-Chromium]`;
 console.log(summary);
 if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, '```\n' + summary + '\n```\n');
 process.exit(pass === results.length && results.length ? 0 : 1);
