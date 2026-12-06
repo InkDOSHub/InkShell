@@ -104,7 +104,8 @@ async function dataToOpfs() {
     let w; try { w = new Worker('datamove-worker.js?v=2', { type: 'module' }); } catch (e) { res({ err: { name: 'Error', message: String(e && e.message || e) } }); return; }
     let last = 0, seen = Date.now();
     // no word from the worker for 60 s (a module that does not load, a stuck file handle): keep IndexedDB this time
-    const dog = setInterval(() => { if (Date.now() - seen > 60000) { clearInterval(dog); w.terminate(); res({ err: { name: 'TimeoutError', message: 'the move did not answer in 60 s' } }); } }, 5000);
+    const t0 = Date.now(); // and 180 s in all
+    const dog = setInterval(() => { if (Date.now() - seen > 60000 || Date.now() - t0 > 180000) { clearInterval(dog); w.terminate(); res({ err: { name: 'TimeoutError', message: 'the move did not finish (no answer in 60 s or 180 s in all)' } }); } }, 5000);
     w.onmessage = (e) => {
       const m = e.data || {}; seen = Date.now();
       if (m.ready) console.log('[datamove] worker ready');
@@ -116,6 +117,7 @@ async function dataToOpfs() {
     w.onerror = (e) => { clearInterval(dog); w.terminate(); console.log('[datamove] worker error: ' + (e.message || '?')); res({ err: { name: 'Error', message: e.message || 'worker error' } }); };
     w.postMessage({ go: 1 });
   });
+  console.log('[datamove] result: ' + JSON.stringify(r).slice(0, 200));
   if (r.ok) {
     try { localStorage.setItem('inksoc-data-backend', 'opfs'); } catch (e) {}
     dim('[/data moved to faster storage (OPFS): ' + Math.round((r.ok.bytes || 0) / MiB) + ' MB copied]');

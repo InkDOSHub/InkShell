@@ -41,7 +41,7 @@ const srv = http.createServer((req, res) => {
   } else { res.writeHead(200, { ...h, 'accept-ranges': 'bytes', 'content-length': size }); fs.createReadStream(p).pipe(res); }
 }).listen(PORT);
 
-let ctx = null, p = null, k = 0; const DM = [];
+let ctx = null, p = null, k = 0; const DM = [], T0 = Date.now();
 const text = () => p.evaluate(() => { const b = term.buffer.active; let s = ''; for (let i = 0; i < b.length; i++) s += b.getLine(i).translateToString(true) + '\n'; return s; }).then(strip);
 const until = async (re, ms) => { const t0 = Date.now(); for (;;) { const s = await text(); if (re.test(s)) return s; if (Date.now() - t0 > ms) { console.log('---- terminal ----\n' + s.slice(-1500)); return null; } await p.waitForTimeout(300); } };
 const step = async (cmd, ms = 120000) => {
@@ -64,7 +64,8 @@ const kw = () => p.evaluate(async () => { try { const d = await (await navigator
 try {
   ctx = await (WK ? webkit : chromium).launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 'mig-')), { viewport: { width: 1200, height: 800 } });
   p = ctx.pages()[0] || await ctx.newPage();
-  p.on('console', (m) => { const t = m.text(); if (/data disk|moved|IndexedDB|OPFS|datamove/i.test(t)) { console.log('[console] ' + t.slice(0, 200)); if (/datamove/.test(t)) DM.push(t.slice(0, 140)); } });
+  p.on('pageerror', (e) => DM.push('pageerror ' + String(e.message).slice(0, 100)));
+  p.on('console', (m) => { const t = m.text(); if (/data disk|moved|IndexedDB|OPFS|datamove|\[host\]|error/i.test(t)) { console.log('[console] ' + t.slice(0, 200)); DM.push(Math.round((Date.now() - T0) / 1000) + 's ' + t.slice(0, 110)); } });
   // 1. IndexedDB disk with a file
   let b = await boot('&dataopfs=0');
   let v = await step('head -c 16777216 /dev/urandom > ~/mig.bin; sync; echo H=$(sha256sum ~/mig.bin | cut -c1-64)');
@@ -87,7 +88,12 @@ try {
   b = await boot('');
   v = await step('echo H3=$(sha256sum ~/mig.bin 2>/dev/null | cut -c1-64); echo ok > ~/w && echo RW=$(cat ~/w)');
   check(v('H3') === h && v('RW') === 'ok' && !/moved to faster storage/.test(b.screen), `3. reload: file ${v('H3') === h ? 'same sha256' : 'DIFFERS/missing'}, ~ writable ${v('RW') === 'ok' ? 'yes' : 'NO'}, no second move (boot ${b.ms} ms, page ${web()} MB)`);
-} catch (e) { check(false, String(e && e.message || e)); }
+} catch (e) {
+  check(false, String(e && e.message || e));
+  // where it stopped: the last host/move console lines and the end of the terminal
+  for (const l of DM.slice(-6)) note('log ' + l);
+  try { note('terminal: ' + (await text()).trim().split('\n').slice(-3).join(' | ').slice(0, 220)); } catch (x) {}
+}
 if (ctx) await ctx.close().catch(() => {});
 srv.close();
 out.push(`RESULT ${ok ? 'PASS' : 'FAIL'} [${TAG}]`);
