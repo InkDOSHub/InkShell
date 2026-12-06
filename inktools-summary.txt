@@ -1,0 +1,14 @@
+=== SUMMARY ===
+OK   node qpdf: merge 2 PDFs (one in a folder, a name with a space)
+OK   node qpdf: the merged PDF has 2 pages
+OK   node qpdf: split into single pages
+OK   node qpdf: add a password (AES-256)
+OK   node qpdf: the locked PDF needs the password; remove it
+OK   node qpdf: a missing file is an error, not a crash
+OK   node magick: make a PNG
+OK   node magick: PNG to JPG
+OK   node magick: images to one PDF
+OK   node 7zz: zip a file and a folder
+OK   node 7zz: extract it again (folders kept)
+node part 205 ms; page merge 0 ms
+RESULT OK
