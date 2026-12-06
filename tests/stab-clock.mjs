@@ -65,11 +65,6 @@ try {
   await p.waitForTimeout(10000);
   r = await run(`echo IB=$(date +%s) IV=${UP}`); const pg = (Date.now() - t4) / 1000;
   row('4 idle at the prompt, date', r.v('IB') ? +r.v('IB') - ia : null, pg); row('4 idle at the prompt, /proc/uptime', r.v('IV') ? +(+r.v('IV') - iu).toFixed(2) : null, pg);
-  // 5 busybox time
-  r = await run('time sh -c \'i=0; while [ $i -lt 40000 ]; do i=$((i+1)); done\' 2>&1 | tail -n 3 | tr "\\n" " " | sed "s/^/TM=/;s/ /_/g"');
-  const tm = /real[_\s]*(?:(\d+)m)?\s*_*([\d.]+)s?/.exec(r.v('TM') || ''); const ts = tm ? (+(tm[1] || 0)) * 60 + +tm[2] : null;
-  row('5 busybox time of the busy loop (real)', ts, r.s);
-  out.push(`     5 time printed: ${(r.v('TM') || '?').replace(/_/g, ' ').slice(0, 80)}`);
   // 6 STAB-CLOCK-FIX proof: a busy loop in the background, the clock read from the foreground every ~4 s; page time is
   // taken when each reading appears, so the output delay cancels in the differences (guest delta / page delta per pair)
   await p.evaluate((t) => send(t), "(i=0; while [ $i -lt 400000 ]; do i=$((i+1)); done) & echo BG-STARTED\r");
