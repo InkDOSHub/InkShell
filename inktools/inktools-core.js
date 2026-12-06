@@ -25,6 +25,8 @@
     const changed = new Set();
     const now = BigInt(Date.now()) * 1000000n;
     fs.set('/', { dir: true }); fs.set('/tmp', { dir: true });
+    // /dev/urandom and /dev/random: qpdf --encrypt (AES-256) reads them for its keys (crypto.getRandomValues)
+    fs.set('/dev', { dir: true }); for (const d of ['/dev/urandom', '/dev/random']) fs.set(d, { rand: true, buf: new Uint8Array(0), size: 0 });
     const mkdirs = (p) => { if (fs.has(p)) return; mkdirs(parent(p)); fs.set(p, { dir: true }); };
     for (const [name, data] of Object.entries(opts.files || {})) {
       const p = norm(name), u = data instanceof Uint8Array ? data : new Uint8Array(data);
@@ -112,7 +114,9 @@
           let src;
           if (f.std === 0) { src = stdin.subarray(stdinPos, stdinPos + l); stdinPos += src.length; }
           else if (f.std !== undefined) return E.BADF;
-          else { const node = fs.get(f.path); src = node.buf.subarray(f.pos, Math.min(node.size, f.pos + l)); f.pos += src.length; }
+          else { const node = fs.get(f.path);
+            if (node.rand) { src = new Uint8Array(l); for (let o = 0; o < l; o += 65536) crypto.getRandomValues(src.subarray(o, Math.min(l, o + 65536))); }
+            else { src = node.buf.subarray(f.pos, Math.min(node.size, f.pos + l)); f.pos += src.length; } }
           u8().set(src, p); total += src.length; if (src.length < l) break;
         }
         dv().setUint32(nPtr, total, true); return 0;

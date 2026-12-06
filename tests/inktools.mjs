@@ -42,6 +42,13 @@ try {
   check(r.code === 0 && td.decode(r.stdout).trim() === '2', 'node qpdf: the merged PDF has 2 pages', td.decode(r.stdout) + td.decode(r.stderr));
   r = globalThis.InkWasi.run(q, { args: ['qpdf', 'm.pdf', '--split-pages', 'p.pdf'], files: { 'm.pdf': merged || new Uint8Array(0) } });
   check(r.code === 0 && Object.keys(r.files).length === 2, 'node qpdf: split into single pages', JSON.stringify({ code: r.code, files: Object.keys(r.files), err: td.decode(r.stderr) }));
+  // TOOLS-APP2: "Add a password" (AES-256 needs /dev/urandom) and "Remove a password"
+  r = globalThis.InkWasi.run(q, { args: ['qpdf', '--encrypt', '--user-password=pw', '--owner-password=pw', '--bits=256', '--', 'm.pdf', 'l.pdf'], files: { 'm.pdf': merged || new Uint8Array(0) } });
+  const locked = r.files['l.pdf'];
+  check(r.code === 0 && locked && !Object.keys(r.files).some((k) => k.startsWith('dev/')), 'node qpdf: add a password (AES-256)', td.decode(r.stderr));
+  r = globalThis.InkWasi.run(q, { args: ['qpdf', '--password=pw', '--decrypt', 'l.pdf', 'u.pdf'], files: { 'l.pdf': locked || new Uint8Array(0) } });
+  const r2 = globalThis.InkWasi.run(q, { args: ['qpdf', '--show-npages', 'l.pdf'], files: { 'l.pdf': locked || new Uint8Array(0) } });
+  check(r.code === 0 && r.files['u.pdf'] && r2.code !== 0, 'node qpdf: the locked PDF needs the password; remove it', td.decode(r.stderr) + ' / ' + td.decode(r2.stderr).slice(0, 80));
   r = globalThis.InkWasi.run(q, { args: ['qpdf', 'missing.pdf', 'x.pdf'] });
   check(r.code !== 0 && /missing\.pdf/.test(td.decode(r.stderr)), 'node qpdf: a missing file is an error, not a crash', td.decode(r.stderr));
 

@@ -1,7 +1,7 @@
 /* InkTools worker (item INKTOOLS1): one program run per Worker, then the page ends the Worker, so the browser gets all
    of its memory back (iPad: a run of ImageMagick can use hundreds of MB). MIT, part of InkShell. */
 'use strict';
-importScripts('inktools-core.js?v=1');
+importScripts('inktools-core.js?v=2');
 self.onmessage = (e) => {
   const { module, args, files, stdin, env } = e.data;
   let r;
