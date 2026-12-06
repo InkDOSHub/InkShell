@@ -118,7 +118,16 @@ try {
     const pg = await p.evaluate(() => JSON.stringify({ page: [...mounted.keys()], worker: !!w, uk: (window.__uk && window.__uk.mounts) || null })).catch((e) => 'eval error ' + e.message); note('B page mounts: ' + pg);
     const pm = await step('B proc', "echo PM=$(grep -c ' /mnt' /proc/mounts) PL=$(grep ' /mnt' /proc/mounts | cut -d' ' -f2,3 | tr ' \\n' '_;' | head -c 200)", 30000); note(`B /proc/mounts: ${pm.v('PM')} ${pm.v('PL') || ''}`); }
   check(r.done && +r.v('BS') === B_MB * MB, `B folder at ${bf} with the ${B_MB} MB file (size ${r.v('BS')})`);
-  if (bf && process.env.MNT_MEM) { // item MNT-MEM: does the page grow per MB read from /mnt, or only up to a bound?
+  if (bf && process.env.PACE) { // item PACE: does a slower read let WebKit's GC keep the page lower? 1 GB per run, paced in the guest
+    // (8 MB dd pieces + sleep), page cache dropped and 20 s of rest before each run; order repeated twice for the noise
+    for (const rate of [0, 25, 12, 0, 25, 12]) {
+      await step('PACE drop', 'sync; echo 3 > /proc/sys/vm/drop_caches; echo DR=1', 60000); await p.waitForTimeout(20000);
+      const base = web();
+      const nap = rate ? (8 / rate).toFixed(2) : '0';
+      const m = await step('PACE ' + (rate || 'full') , `i=0; while [ $i -lt 1024 ]; do dd if=${bf} of=/dev/null bs=1M skip=$i count=8 2>/dev/null; i=$((i+8)); [ ${nap} = 0 ] || sleep ${nap}; done; echo PD=$i`, 600000);
+      check(m.done && m.v('PD') === '1024', `PACE ${rate ? rate + ' MB/s target' : 'unpaced'}: 1 GB in ${m.s.toFixed(1)} s (${(1024 / m.s).toFixed(1)} MB/s real), page PSS before ${base} MB, peak ${m.pss} MB (+${m.pss - base}), after ${web()} MB`);
+    }
+  } else if (bf && process.env.MNT_MEM) { // item MNT-MEM: does the page grow per MB read from /mnt, or only up to a bound?
     const ms = () => p.evaluate(async () => { const m = await import('./mnt-fs.js?v=2'); const s = m.stats; return `slices ${s.slices}, sliced ${Math.round(s.sliced / 1048576)} MB, peak cache ${Math.round(s.peakCache / 1048576)} MB, hits ${s.hits}`; }).catch((e) => 'stats error ' + e.message);
     const ram = await step('MEM ram', "echo MT=$(awk '/^MemTotal/ {print int($2/1024)}' /proc/meminfo)", 30000);
     note(`MNT-MEM: guest RAM ${ram.v('MT')} MB; before reads page PSS ${web()} MB, anon ${globalThis.ANON} MB`);
