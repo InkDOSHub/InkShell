@@ -1,0 +1,29 @@
+name: STAB-BIG big files on the current engine
+# Item STAB-BIG (owner 5/12): 1 GB in ~ and 2 GB from /mnt on the real page (unkernel, WebKit). Measurement.
+on:
+  pull_request:
+    paths: ['tests/stab-big.mjs', '.github/workflows/stab-big.yml']
+  workflow_dispatch:
+jobs:
+  stab-big:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: syntax
+        run: node --check tests/stab-big.mjs
+      - name: Playwright 1.65.1 (WebKit)
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
+      - name: STAB-BIG [CI-WebKit]
+        timeout-minutes: 30
+        shell: bash
+        env:
+          BROWSER: webkit
+        run: set -o pipefail; timeout 1740 node tests/stab-big.mjs 2>&1 | tee stab-big.log
+      - name: Summary
+        if: always()
+        run: '{ cat stab-big-summary.txt 2>/dev/null || { echo "=== SUMMARY ==="; echo "FAIL stab-big did not finish"; tail -n 8 stab-big.log; }; } | tee -a "$GITHUB_STEP_SUMMARY"'
