@@ -95,7 +95,7 @@ Measured: `python3 -c pass` takes 110 ms median in the guest [CI-Node] (M9; 85 m
 
 **Same-origin mirror (item M11d).** Big catalog files are mirrored on the same GitHub Pages site as the page (the release hosts of GitHub send no CORS header, so the page cannot fetch them, M11b). `apk add` writes only a small stub: a WebAssembly header plus a custom section `inksoc.mirror` with sha256, size and name. When the program runs, `inkwasi.js` gets the bytes from the mirror by a page `fetch`, checks sha256 and size, compiles, and keeps the module by sha256. Switches: `?ukmirror=0`, `apk add --no-mirror`. The point is memory: the bytes never pass through the guest (section 5). Measured [CI-WebKit]: peak PSS over `apk add python3` and the first run 949 MB without the stub, 642 MB with it (-307 MB); guest file 106 bytes against 31 MB.
 
-**`/dev/inksoc` bridge.** The x86 reserve engine has a device `/dev/inksoc` for tty, process and network helpers. On the unkernel the same job is done by the `inkwasi` stub and vsock; programs that spawn children (make, git, subprocess) work through it (M3).
+**`/dev/inksoc` bridge.** The retired x86 engine had a device `/dev/inksoc` for tty, process and network helpers. On the unkernel the same job is done by the `inkwasi` stub and vsock; programs that spawn children (make, git, subprocess) work through it (M3).
 
 **Overlay commands** (`overlay/usr/local/bin`): `dl` (download through the browser, section 7), `memtest SIZE` (touches memory to prove the swap plan on a device), `inkmenu` (wrapper of the Hub command menu), `inkvideo` (WebCodecs H.264/HEVC, a JavaScript program fed with the bytes), `apk` (wrapper that knows the catalog), `pip`, `openssl`, `sudo`, `bench`, `inksoc-help`. `inkdos-setup` installs what the Hub scripts need (python3, pillow, ffmpeg, imagemagick, qpdf, 7zip).
 
@@ -121,9 +121,9 @@ Earlier InkShell ran its own x86 engine. The owner moved to the unkernel (M0, de
 
 Alpine 3.24 aarch64 (`apk`, busybox 1.37), a root file system from an EROFS image (4 MB) plus a persistent data disk for `/data`, and `/mnt` for device folders.
 
-### 2.8 Reserve engine
+### 2.8 Old engine (retired)
 
-InkSoC (own x86-64 emulator in Rust, `engine-src/`, `engine.wasm`, Alpine 3.21 x86-64) stays as a reserve. It starts only from the button at the bottom of Settings or `?engine=x86`, and the page also falls back to it automatically when JSPI or memory64 is missing or boot takes more than 30 s (`?uktimeout=`). Its speed work is frozen (section 3.3).
+InkSoC (own x86-64 emulator in Rust, `engine-src/`, `engine.wasm`, Alpine 3.21 x86-64) was the reserve engine until item X86-OUT (6/12). The owner retired it; its source and Linux test now live only in InkDOSHub/InkSoC (`linux/`, `linux-x86.yml`): the page has no `?engine=x86`, no Settings button and no automatic fallback; when JSPI or memory64 is missing or boot takes too long, the page says so and opens Settings. Its numbers in sections 3.3 and 4 stay as history.
 
 ---
 

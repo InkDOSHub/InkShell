@@ -1,9 +1,8 @@
 /* Resource monitors (items M5 + UI2), in the style of unkernel.dev's top bar (github.com/pithings/unkernel, MIT; idea only):
    a strip above the terminal with CPU, memory, disk and network, each an icon + a small level bar; a tap opens a floating
    card with a 2-minute graph and details; the last button opens a menu (status, Settings, About, save, restart).
-   Only on the unkernel engine. One vm.exec of the guest's /proc every 2 s, only while the page is visible. */
+   One vm.exec of the guest's /proc every 2 s, only while the page is visible. */
 (() => {
-  if (typeof UK === 'undefined' || !UK) return; // app.js picked InkSoC
   const $id = (i) => document.getElementById(i);
   // UI3 (owner 29/11): on unkernel the page's own ☰ menu goes away; its entries live in the machine menu of the bar.
   // The header buttons stay in the page (hidden), so their handlers keep working; the Hub bar (deferred) then has no ☰.
