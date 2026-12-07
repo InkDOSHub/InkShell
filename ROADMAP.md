@@ -187,7 +187,8 @@ Auditoria ENOSYS (item 27, bench #49, x86 Alpine; linux-test: só 435):
 | AS5 | a-Shell group 5: figlet, kilo, nnn, oathtool, gnu-pw-mgr, lzmainfo, f2c (+libf2c.a), scheme-s7, shellcheck, markdown-it (3 slices by risk; checkbashisms/imgcat/ufetch skipped) | WASM catalog | 3 | open (week 5) | each runs; shellcheck on a sample script |
 | AS6 | a-Shell group 6: measure pandoc 3.10 wasm, graphviz, swift-format (size, WebKit memory, imports) before any build; llvm/texlive/jupyter/editor bundles out | measurement | 1 | **done (#387, 2 of 2 rounds).** tests/as6-measure.mjs: all plain WASI (no other imports), all compile in WebKit (pandoc 489 ms, swift-format 333, dot 25). [CI-Node]: pandoc 55.9 MB, md→html 0.46 s, peak RSS 276 MB; swift-format 50.8 MB, format 0.3 s, 207 MB; graphviz dot 4.3 MB (26 programs), -Tsvg writes SVG but exits 1, named input file fails under Node WASI (stdin ok). Proposed: AS6a pandoc via mirror (2 pts), AS6b graphviz (1.5 pts); swift-format skipped (51 MB, Swift only). Round 1 lost to a test bug (argv offset) | numbers in docs/ASHELL-PACKAGES.md; build items decided by the manager |
 | AS6b | a-Shell group 6: Graphviz 12.0.0 in the catalog (a-Shell build reused, mirrored in wasm-tools-44) | WASM catalog | 1,5 | **done (#388, 3 of 3 rounds: wasm-tools build, tests, rerun of the net2 relay job).** `apk add graphviz`: dot with every layout (argv[0]), 22 more tools (gvpr, tred, ccomps, gc...), graphviz-fonts = Liberation 2.1.5 (OFL-1.1) under the names dot looks for; wasi.js sets DOTFONTPATH (the exit 1 of AS6 was the font search in iOS folders). tests/as6b-graphviz.mjs on unkernel: 17/17 OK, dot -Tsvg 94 ms | catalog sha256/size checked; as6b job green |
-| ALLWASM | `apk add --all-wasm`: every WebAssembly program of the catalog in one command (owner 7/12) | terminal | 0,5 | **done (#389, ROUNDS).** overlay apk: catalog names once, a failed one does not stop the rest, a count + the failed names at the end (rc 1); `inksoc-help` line; unit check in tests/page-unkernel.mjs (local catalog, no network) | unit check green |
+| ALLWASM | `apk add --all-wasm`: every WebAssembly program of the catalog in one command (owner 7/12) | terminal | 0,5 | **done (#389, 1 of 1 round; merged with the net2 relay job red: owner waiver "CI verde no #389", a reset of the CI relay, fixed since by NET-CI #393).** overlay apk: catalog names once, a failed one does not stop the rest, a count + the failed names at the end (rc 1); `inksoc-help` line; unit check in tests/page-unkernel.mjs (local catalog, no network) | unit check green |
+| BENCH-IOS | `tools/bench_ios.py`: one Python stdlib benchmark (loop, sha256 32 MB, zlib, sort 1M, write/read 128 MB, 20 os.system) run on the same iPad in a-Shell (native iOS Python) and in InkShell (WASM python3) for the x-native-iOS number (owner 7/12) | measurement | 0,5 | **done (#391 script, #392 numbers)** [iPhone-real, iPhone 17 Pro Max]: InkShell WASM python3 vs a-Shell native: loop 6.7x, sha256 33x, zlib 1.6x, sort 1.7x, write 5.3x, cached read 36x, 20 spawns 4x; geometric mean ~6x (docs/LIMITS.md) | table InkShell / a-Shell per task in docs/LIMITS.md |
 | C1 | measure: install and run Claude Code in the terminal (`apk add nodejs`, `npm i -g @anthropic-ai/claude-code`, native installer; `--version`/`--help` only, no key) | measurement | 1 | **done (2 of 2 CI rounds)** [CI-Node unkernel] all 3 routes work at 1024 and 3072 MiB (docs/CLAUDE-CODE-TEST.md); not covered: Wisp relay, WebKit memory, login/TUI | answer to owner request 4 (30/11) |
 | C2 | measure: Claude Code install-to-run in REAL Safari (macOS safaridriver, page with swap 4096 MB, Wisp relay): `apk add nodejs`, `npm i -g`, `--version`, `--help`, interactive first screen, no key | measurement | 2 | **done (1 of 2 CI rounds)** [CI-Safari-macOS] all steps rc 0, no crash/reload, 656 s total, footprint peak 777 MB (npm i), RSS peak 1649 MB, guest swap used 0, storage 1014 MB; first screen "Welcome to Claude Code" shown; Ctrl+C exit not confirmed (docs/CLAUDE-CODE-TEST.md) | owner request 2/12 |
 | C1-gh | GitHub cleanup, docs part (owner request 3/12): README rewritten to the current state (plain-language first, short technical part), License section, THIRD_PARTY_LICENSES intro + unkernel entry; old failed/cancelled runs deleted by the manager | docs | 1 | **done (docs only, light CI)** | clearer public repo |
@@ -232,6 +233,20 @@ Recomendação (item 19): próximo item WASI = cache do `WebAssembly.Module` com
 Ordem após item 7: 6 → 8 → 9 → pacotes catálogo → 11 → 10 (regra anti-insistência no CLAUDE.md).
 
 Item grande (3,5) pode ser fatiado pelo worker em sub-PRs; somar pontos por fatia.
+
+## Fila STABLE-1 (owner 7/12: end of year, slower pace, stabilize what exists; no new scope)
+
+"Minimally stable" = all rows below done. Frozen as post-stable (not started, rows kept): AS3b, AS5, AS6a (pandoc), SEC6, HASH-FAST.
+HASH-FAST (owner 7/12, after STABLE-1; owner: sha256sum is what matters): `sha256sum` (also sha1sum, sha384sum, sha512sum: the same browser API) through the page's WebCrypto for files up to ~64 MB (native SHA instructions; WebCrypto has no streaming, so bigger files stay on the WASM hashsum); measure first on the iPhone vs BENCH-IOS (sha256 97.5 MB/s WASM, 3094 MB/s a-Shell); ~2 pts. b3sum/xxhsum dropped (not the hashes people check downloads with).
+Baseline (BENCH-IOS #392): InkShell WASM python3 ~6x slower than a-Shell native on the owner's iPhone (geo mean).
+
+| # | Item | Pts | State |
+|---|---|---|---|
+| NET-CI | the CI relay test (net2) stops failing PRs on a reset of the free relay: A2 retried once on "Connection reset by peer", said in the SUMMARY; any other failure still fails | 1 | **done (#393, 1 of 2 rounds)**: in its own CI the A2 reset happened and the retry passed (RESULT OK, resets 1) |
+| SCORE | `docs/SCORE.md`: coverage, effectiveness (parity with Alpine tools), speed (x native CI + x a-Shell iPhone), stability (boot, session, CI green rate), from numbers already measured | 1 | queued |
+| IPAD-CHECK | owner's checklist on the iPad/iPhone: boot, reload, apk add, edit + save, files key, memtest 3G, offline reload | 0 | queued (owner) |
+| FIX-CHECK | fix only what IPAD-CHECK finds | ? | queued |
+| MNT-FIX | only if the owner uses big /mnt files; else a known limit in docs/LIMITS.md | (2) | owner decides |
 
 ## Fila STAB (owner 5/12: stabilization; "what works today must work with consistency and session persistence, also with big files; evaluate speed; it is still a terminal adapted to the web, be aware of that limit for some workloads")
 
@@ -509,6 +524,8 @@ Fila proposta (ganho est. / pts): 89 awk WASM sem exnref ou fallback ao busybox 
 | 2026-12-07 | 5 | AS6 (priority 3, measure): pandoc, graphviz, swift-format size/imports/Node run/WebKit compile | #387 | 1 |
 | 2026-12-07 | 5 | AS6b (priority 3): Graphviz (a-Shell build) + Liberation fonts in the catalog | #388 | 1,5 |
 | 2026-12-07 | 5 | ALLWASM: `apk add --all-wasm` | #389 | 0,5 |
+| 2026-12-07 | 5 | BENCH-IOS: tools/bench_ios.py (a-Shell native vs InkShell on the iPad) | #391 | 0,5 |
+| 2026-12-07 | 5 | NET-CI (STABLE-1): net2 relay test retries once after a relay reset | #393 | 1 |
 
 ## Fora (sem ponto até o dono mandar)
 Compat Windows InkSoC; Steam/CEF/jogos/instaladores; Wine WASM; JIT x86 antes do terminal; Blink; x86→WASM no aparelho; inkbuild/compilar git/ssh/gcc/node; apps gráficos, servidores, threads WASI; visual Hub/InkOS que não sirva o terminal.
