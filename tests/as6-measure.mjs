@@ -31,8 +31,8 @@ try {
   const dot = bins.find((b) => /\/dot(\.wasm)?$/.test(b)) || bins[0];
   const all = bins.reduce((s, b) => s + fs.statSync(path.join(W, b)).size, 0);
   console.log('graphviz bin/: ' + bins.map((b) => path.basename(b)).join(' ') + ' (' + MB(all) + ' in ' + bins.length + ' files)');
-  tools.push({ name: 'graphviz dot', archive: fs.statSync(path.join(W, 'gv.tar.gz')).size, file: path.join(W, dot), extra: bins.length + ' programs, ' + MB(all) + ' unpacked',
-    runs: [['-V'], ['-Tsvg', 'in.dot']], input: ['in.dot', 'digraph { a -> b; b -> c; }\n'] });
+  tools.push({ name: 'graphviz dot', argv0: 'dot', archive: fs.statSync(path.join(W, 'gv.tar.gz')).size, file: path.join(W, dot), extra: bins.length + ' programs, ' + MB(all) + ' unpacked',
+    stdin: 'digraph { a -> b; b -> c; }\n', runs: [['-V'], ['-Tsvg']], input: ['in.dot', 'digraph { a -> b; b -> c; }\n'] });
 } catch (e) { say('FAIL graphviz download: ' + e.message); }
 try {
   get('https://github.com/kkebo/swift-format/releases/download/604.0.0-wasm32-wasi/swift-format.wasm', path.join(W, 'swift-format.wasm'));
@@ -42,9 +42,9 @@ try {
 
 // --- static facts + Node WASI runs (each run in its own process: its peak RSS is that run's) -------------------------
 const RUN = `import { WASI } from 'node:wasi'; import fs from 'node:fs';
-const [file, dir, ...args] = process.argv.slice(1);
+const [file, dir, argv0, ...args] = process.argv.slice(2);
 const t0 = performance.now();
-const w = new WASI({ version: 'preview1', args: ['prog', ...args], preopens: { '/': dir, '.': dir }, env: { HOME: dir, PWD: '/' }, returnOnExit: true });
+const w = new WASI({ version: 'preview1', args: [argv0, ...args], preopens: { '/': dir, '.': dir }, env: { HOME: dir, PWD: '/' }, returnOnExit: true });
 const m = await WebAssembly.compile(fs.readFileSync(file));
 const stub = {}; for (const i of WebAssembly.Module.imports(m)) if (i.module !== 'wasi_snapshot_preview1' && i.kind === 'function') (stub[i.module] ||= {})[i.name] = () => 0;
 const inst = await WebAssembly.instantiate(m, { wasi_snapshot_preview1: w.wasiImport, ...stub });
@@ -67,12 +67,12 @@ for (const t of tools) {
   fs.writeFileSync(path.join(W, t.input[0]), t.input[1]);
   t.res = [];
   for (const a of t.runs) {
-    const r = spawnSync(process.execPath, [...XF, path.join(W, 'run.mjs'), t.file, W, ...a], { cwd: W, timeout: 280000, encoding: 'utf8', maxBuffer: 1 << 26 });
+    const r = spawnSync(process.execPath, [...XF, path.join(W, 'run.mjs'), t.file, W, t.argv0 || t.name, ...a], { cwd: W, timeout: 280000, encoding: 'utf8', maxBuffer: 1 << 26, input: t.stdin || '' });
     const m = /AS6RUN (\{.*\})/.exec(r.stderr || '');
     const j = m ? JSON.parse(m[1]) : { code: 'no result (' + (r.error ? r.error.code : 'exit ' + r.status) + ')', ms: null, rss: null };
-    const out = (r.stdout || '').trim();
+    const out = ((r.stdout || '') + (r.stderr || '').replace(/AS6RUN.*/, '').replace(/^\(node:\d+\).*\n?|^\(Use `node.*\n?/gm, '')).trim(); // -V of dot prints to stderr
     console.log(`--- ${t.name} ${a.join(' ')}: ${JSON.stringify(j)}\n${out.slice(0, 600)}\n${(r.stderr || '').replace(/AS6RUN.*/, '').trim().slice(0, 600)}`);
-    t.res.push({ args: a.join(' '), ok: j.code === 0 && out.length > 0, ms: j.ms, rss: j.rss, first: out.split('\n')[0].slice(0, 60) });
+    t.res.push({ args: a.join(' '), ok: j.code === 0 && out.length > 0, code: j.code, ms: j.ms, rss: j.rss, first: out.split('\n')[0].slice(0, 60) });
   }
 }
 
@@ -102,7 +102,7 @@ const sum = ['=== SUMMARY ==='];
 for (const t of tools) {
   const w = wk[t.name];
   sum.push(`${t.name}: wasm ${MB(t.size)}${t.archive ? ' (download ' + MB(t.archive) + ')' : ''}${t.extra ? ', ' + t.extra : ''}; non-WASI imports: ${t.imp.length ? t.imp.slice(0, 6).join(' ') + (t.imp.length > 6 ? ' +' + (t.imp.length - 6) : '') : 'none'}; ${t.mem}`);
-  sum.push('  [CI-Node] ' + t.res.map((r) => `${r.args}: ${r.ok ? 'OK' : 'FAIL'} ${r.ms} ms, peak RSS ${r.rss ? Math.round(r.rss / 1024) + ' MB' : '?'}${r.ok ? '' : ' (' + r.first + ')'}`).join('; ') + `; [CI-WebKit] compile ${w ? (w.ok ? w.ms + ' ms' : 'FAILS: ' + w.err) : '?'}`);
+  sum.push('  [CI-Node] ' + t.res.map((r) => `${r.args}: ${r.ok ? 'OK' : 'FAIL exit ' + r.code} ${r.ms} ms, peak RSS ${r.rss ? Math.round(r.rss / 1024) + ' MB' : '?'}${r.ok ? '' : ' (' + r.first + ')'}`).join('; ') + `; [CI-WebKit] compile ${w ? (w.ok ? w.ms + ' ms' : 'FAILS: ' + w.err) : '?'}`);
 }
 for (const l of lines) sum.push(l);
 console.log(sum.join('\n'));
