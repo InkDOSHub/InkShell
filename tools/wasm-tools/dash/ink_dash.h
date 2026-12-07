@@ -1,0 +1,66 @@
+/* Force-included (-include) for dash on WASI (item SH-WASM, measure): the signal interface wasi-libc hides
+   (only signal()/raise() exist), job-control calls, and wait3. Processes go through the host channel (compat.c). MIT, InkShell. */
+#ifndef INK_DASH_H
+#define INK_DASH_H
+#include <signal.h>
+#include <sys/types.h>
+#include <fcntl.h>
+#ifndef SA_RESTART
+struct sigaction { void (*sa_handler)(int); unsigned long sa_flags; sigset_t sa_mask; };
+#define SA_RESTART 0x10000000
+#define SIG_BLOCK 0
+#define SIG_UNBLOCK 1
+#define SIG_SETMASK 2
+#endif
+#ifndef SIGTSTP
+#define SIGTSTP 20
+#endif
+#ifndef SIGTTIN
+#define SIGTTIN 21
+#endif
+#ifndef SIGTTOU
+#define SIGTTOU 22
+#endif
+#ifndef SIGCONT
+#define SIGCONT 18
+#endif
+#ifndef SIGSTOP
+#define SIGSTOP 19
+#endif
+#ifndef SIGKILL
+#define SIGKILL 9
+#endif
+#ifndef SIGCHLD
+#define SIGCHLD 17
+#endif
+#ifndef SIGPIPE
+#define SIGPIPE 13
+#endif
+#ifndef F_DUPFD
+#define F_DUPFD 0
+#endif
+#ifndef F_DUPFD_CLOEXEC
+#define F_DUPFD_CLOEXEC 1030
+#endif
+int sigaction(int, const struct sigaction *, struct sigaction *);
+int sigemptyset(sigset_t *);
+int sigfillset(sigset_t *);
+int sigaddset(sigset_t *, int);
+int sigdelset(sigset_t *, int);
+int sigismember(const sigset_t *, int);
+int sigprocmask(int, const sigset_t *, sigset_t *);
+int sigsuspend(const sigset_t *);
+int kill(pid_t, int);
+int pipe(int[2]);
+int dup(int);
+int dup2(int, int);
+int execve(const char *, char *const[], char *const[]);
+pid_t vfork(void);
+pid_t getpgrp(void);
+int setpgid(pid_t, pid_t);
+pid_t tcgetpgrp(int);
+int tcsetpgrp(int, pid_t);
+struct rusage;
+pid_t wait3(int *, int, struct rusage *);
+pid_t ink_dash_spawn(char **argv, char **envp); /* ink_dash.c: start argv with stdin/stdout/stderr inherited */
+#endif
