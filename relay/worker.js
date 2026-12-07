@@ -2,7 +2,7 @@
 // Wisp v1: CONNECT(1) DATA(2) CONTINUE(3) CLOSE(4); TCP only; TCP sockets from 'cloudflare:sockets'.
 import { connect } from 'cloudflare:sockets';
 
-const ORIGINS = ['https://hub.inkdos.workers.dev', 'https://inkdoshub.github.io'];
+const ORIGINS = ['https://hub.inkdos.workers.dev', 'https://inkdoshub.github.io', 'https://vfydr2m9wk-ops.github.io']; // the last: owner's test fork (owner OK 7/12)
 const MAX_STREAMS = 16;       // per WebSocket
 const BUFFER = 128;           // DATA packets the client may have in flight per stream (the CONTINUE value)
 const REFILL_EVERY = 16;      // send a CONTINUE after this many completed writes
