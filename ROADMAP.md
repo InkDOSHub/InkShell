@@ -233,6 +233,20 @@ Ordem após item 7: 6 → 8 → 9 → pacotes catálogo → 11 → 10 (regra ant
 
 Item grande (3,5) pode ser fatiado pelo worker em sub-PRs; somar pontos por fatia.
 
+## Fila STABLE-1 (owner 7/12: end of year, slower pace, stabilize what exists; no new scope)
+
+"Minimally stable" = all rows below done. Frozen as post-stable (not started, rows kept): AS3b, AS5, AS6a (pandoc), SEC6, HASH-FAST.
+HASH-FAST (owner 7/12, after STABLE-1; owner: sha256sum is what matters): `sha256sum` (also sha1sum, sha384sum, sha512sum: the same browser API) through the page's WebCrypto for files up to ~64 MB (native SHA instructions; WebCrypto has no streaming, so bigger files stay on the WASM hashsum); measure first on the iPhone vs BENCH-IOS (sha256 97.5 MB/s WASM, 3094 MB/s a-Shell); ~2 pts. b3sum/xxhsum dropped (not the hashes people check downloads with).
+Baseline (BENCH-IOS #392): InkShell WASM python3 ~6x slower than a-Shell native on the owner's iPhone (geo mean).
+
+| # | Item | Pts | State |
+|---|---|---|---|
+| NET-CI | the CI relay test (net2) stops failing PRs on a reset of the free relay: A2 retried once on "Connection reset by peer", said in the SUMMARY; any other failure still fails | 1 | **done (#393, 1 of 2 rounds)**: in its own CI the A2 reset happened and the retry passed (RESULT OK, resets 1) |
+| SCORE | `docs/SCORE.md`: coverage, effectiveness (parity with Alpine tools), speed (x native CI + x a-Shell iPhone), stability (boot, session, CI green rate), from numbers already measured | 1 | queued |
+| IPAD-CHECK | owner's checklist on the iPad/iPhone: boot, reload, apk add, edit + save, files key, memtest 3G, offline reload | 0 | queued (owner) |
+| FIX-CHECK | fix only what IPAD-CHECK finds | ? | queued |
+| MNT-FIX | only if the owner uses big /mnt files; else a known limit in docs/LIMITS.md | (2) | owner decides |
+
 ## Fila STAB (owner 5/12: stabilization; "what works today must work with consistency and session persistence, also with big files; evaluate speed; it is still a terminal adapted to the web, be aware of that limit for some workloads")
 
 Order (manager): measure first, then fix only what the measurement shows. Owner waiver 5/12: "autorizo quebrar a regra 30 pts na fila STAB" (+1 per item); "autorizo quebrar a regra 1 por vez na fila STAB" (items in parallel). STAB-CLOCK is not in the points waiver.
@@ -509,6 +523,7 @@ Fila proposta (ganho est. / pts): 89 awk WASM sem exnref ou fallback ao busybox 
 | 2026-12-07 | 5 | AS6 (priority 3, measure): pandoc, graphviz, swift-format size/imports/Node run/WebKit compile | #387 | 1 |
 | 2026-12-07 | 5 | AS6b (priority 3): Graphviz (a-Shell build) + Liberation fonts in the catalog | #388 | 1,5 |
 | 2026-12-07 | 5 | BENCH-IOS: tools/bench_ios.py (a-Shell native vs InkShell on the iPad) | #391 | 0,5 |
+| 2026-12-07 | 5 | NET-CI (STABLE-1): net2 relay test retries once after a relay reset | #393 | 1 |
 
 ## Fora (sem ponto até o dono mandar)
 Compat Windows InkSoC; Steam/CEF/jogos/instaladores; Wine WASM; JIT x86 antes do terminal; Blink; x86→WASM no aparelho; inkbuild/compilar git/ssh/gcc/node; apps gráficos, servidores, threads WASI; visual Hub/InkOS que não sirva o terminal.
