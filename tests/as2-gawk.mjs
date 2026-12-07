@@ -1,4 +1,4 @@
-// AS2: GNU Awk 5.3.2 built here for WASI (tools/wasm-tools/build.sh b_gawk, release wasm-tools-42) on the unkernel kernel through
+// AS2: GNU Awk 5.3.2 built here for WASI (tools/wasm-tools/build.sh b_gawk, release wasm-tools-43) on the unkernel kernel through
 // InkShell's bridge (inkwasi.js + wasi.js). Each check: the WebAssembly gawk runs and gives the expected output; Alpine's own gawk
 // (apk add --native gawk, /usr/bin/gawk) runs the same command and any difference is listed as a gap.
 // node tests/as2-gawk.mjs DIR   (DIR from tests/m3-prep.sh; needs `npm i unkernel@<pinned>`; GitHub Actions only)
@@ -45,7 +45,7 @@ try {
     ['"cmd" | getline', `gawk 'BEGIN{"echo piped" | getline v; print v}'`, /^piped$/],
     ['print | "cmd"', `gawk 'BEGIN{print "b\\na" | "sort"; close("sort")}'`, /^a\nb$/],
     ['output to a file', "cd /root && gawk 'BEGIN{print \"saved\" > \"o.txt\"}' && cat o.txt", /^saved$/],
-    ['syntax error exit 2', "gawk 'BEGIN{print (}'; echo rc=$?", /syntax error[\s\S]*rc=2$/],
+    ['syntax error: message, exit 1', "gawk 'BEGIN{print (}' 2>&1; echo rc=$?", /syntax error[\s\S]*rc=1$/],
   ];
   for (const [name, cmd, re] of T) {
     const w = await sh(cmd);

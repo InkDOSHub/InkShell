@@ -375,6 +375,8 @@ b_gawk() { # GNU Awk 5.3.2 (GPL-3.0-or-later; a separate catalog program, source
   # write pipes (print | "cmd") use popen/pclose as gawk does on VMS/MinGW; popen, pclose and system() run the command through the host channel (compat, item 78). No |& (coprocesses).
   compat; dl "https://ftp.gnu.org/gnu/gawk/gawk-$GAWK.tar.xz" gawk
   sed -i 's/^#if defined(VMS) || defined(__MINGW32__)$/#if defined(VMS) || defined(__MINGW32__) || defined(__wasi__)/' "$WORK/gawk/io.c" "$WORK/gawk/builtin.c"
+  # stdin and popen pipes of the InkShell bridge report an unknown file type (st_mode 0): readable too, or gawk says "cannot open `-'"
+  grep -q '__wasi__' "$WORK/gawk/posix/gawkmisc.c" || sed -i 's#^\tcase S_IFCHR:\t/\* ttys, /dev/null, .. \*/$#\tcase 0: /* __wasi__: unknown type (a pipe of the host) */\n&#' "$WORK/gawk/posix/gawkmisc.c"
   # what WASI lacks and gawk still links: dup2 = fd_renumber (gawk reopens a closed stdin on /dev/null this way); dup only serves gawk_pclose's
   # "close() + pclose()" kludge, so it returns the same descriptor (the second close is the FILE's, its error is ignored); kill, execl: ENOSYS; getpgrp = 1
   printf '#include <errno.h>\n#include <sys/types.h>\n#include <wasi/api.h>\nint dup(int f) { return f; }\nint dup2(int f, int g) { if (f == g) return g; int e = __wasi_fd_renumber(f, g); if (e) { errno = e; return -1; } return g; }\nint kill(pid_t p, int s) { (void)p; (void)s; errno = ENOSYS; return -1; }\npid_t getpgrp(void) { return 1; }\nint execl(const char *p, const char *a, ...) { (void)p; (void)a; errno = ENOSYS; return -1; }\n' > "$WORK/gawk/ink_gawk.c"
