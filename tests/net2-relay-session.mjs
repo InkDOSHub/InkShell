@@ -55,17 +55,24 @@ try {
   await p.waitForTimeout(3000);
   console.log('relay ' + await p.evaluate(() => (window.__uk || {}).relay) + ' mode ' + await p.evaluate(() => JSON.stringify((window.__uk || {}).gc || {})));
   await run('A1 fast full 240 MB', W(ISO) + '; sleep 4', 320000); // NET-FIX: idle after ~240 MB -> the Worker rotates the session
-  await run('A2 fast full 240 MB', W(ISO), 320000);
+  const a2 = await run('A2 fast full 240 MB', W(ISO), 320000);
+  // NET-CI (STABLE-1): the free CI relay or the CDN behind it sometimes resets a TCP connection mid-download ("Connection reset by
+  // peer"); real downloads continue by themselves (wget/apk -c, NET-RESUME). Such a reset is retried once here, and said in the SUMMARY,
+  // so it does not make every PR red; any other failure (or a 2nd reset) still fails.
+  if (a2.rc !== '0' && /reset by peer/i.test(a2.werr || '')) await run('A2 retry after a relay reset', W(ISO), 320000);
   await run('B aborted at 64 MB', `n=$(timeout 300 wget -O - ${ISO} 2>/tmp/wg | head -c 67108864 | wc -c); echo BYTES=$n; sleep 10`, 330000);
   await run('C slow reader 60 MB at ~5 MB/s', `n=$(timeout 300 wget -O - ${ISO} 2>/tmp/wg | (i=0; while [ $i -lt 120 ]; do head -c 524288 > /dev/null || break; sleep 0.1; i=$((i+1)); done) ; echo x); sleep 10`, 330000);
   await run('D small download after', W(IDX), 120000);
 } catch (e) { err = String(e && e.stack || e).slice(0, 300); }
 const last = rows.length ? rows[rows.length - 1].stats : {};
+const byName = (re) => rows.filter((r) => re.test(r.name)).pop();
+const a2ok = (byName(/^A2/) || {}).rc === '0', dOk = (byName(/^D /) || {}).rc === '0', resets = rows.filter((r) => /reset by peer/i.test(r.werr || '')).length;
 const cl = (last.closes || []).map((c) => (c.ws != null ? 'ws ' + c.ws : c.rotate != null ? 'rotate' : 'wisp ' + c.wisp) + '@' + Math.round(c.rxKB / 1024) + 'MB').join(', ') || 'none';
 const sum = ['=== SUMMARY ===', `${TAG} NET-AFTER2: one session via ${CI_RELAY}; per step rc / s / MB received by the kernel Worker WebSocket (total)`,
   ...rows.map((r) => `${r.done && (r.rc === '0' || r.rc == null) ? 'OK  ' : 'FAIL'} ${r.name}: rc ${r.rc ?? '-'}, ${r.s} s${r.bytes ? ', ' + Math.round(r.bytes / 1048576) + ' MB to the reader' : ''}, ws rx ${r.stats.rxMB ?? '?'} MB, sockets ${r.stats.sockets ?? '?'}${r.werr ? ', wget: ' + r.werr : ''}`),
   `${TAG} closes seen: ${cl}; rotations ${last.rotations ?? '-'}, fresh-token sockets ${last.fresh ?? '-'}`,
-  `RESULT ${rows.length === 5 && rows[1].rc === '0' && rows[4].rc === '0' && last.rotations >= 1 ? 'OK NET-FIX: rotated, the 2nd full download and the last one ok' : 'FAIL NET-FIX: ' + (rows[1] ? 'A2 rc ' + rows[1].rc : 'A2 missing') + ', rotations ' + last.rotations}${err ? '; ERROR ' + err : ''}`].join('\n');
+  `relay/CDN resets seen: ${resets}${resets ? ' (A2 retried once: a reset is the free relay, not the page; NET-CI)' : ''}`,
+  `RESULT ${!err && a2ok && dOk && last.rotations >= 1 ? 'OK NET-FIX: rotated, the 2nd full download and the last one ok' : 'FAIL NET-FIX: A2 rc ' + ((byName(/^A2/) || {}).rc ?? 'missing') + ', D rc ' + ((byName(/^D /) || {}).rc ?? 'missing') + ', rotations ' + last.rotations}${err ? '; ERROR ' + err : ''}`].join('\n');
 console.log(sum);
 if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, '```\n' + sum + '\n```\n');
 await ctx.close(); srv.close(); process.exit(0);
