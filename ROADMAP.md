@@ -504,6 +504,7 @@ Fila proposta (ganho est. / pts): 89 awk WASM sem exnref ou fallback ao busybox 
 | 2026-12-06 | 5 | BOOT-SAFE + KEYS (priority 2): Alpine image as .gz (no Pages gzip/ETag mismatch), pip root warning off, shorter key row | #384 | 1 |
 | 2026-12-06 | 5 | BOOT-LOAD (priority 2): failed module import after an update reloads the page once | #385 | 1 |
 | 2026-12-07 | 5 | AS2 (priority 3): GNU Awk 5.3.2 built for WASI, catalog `gawk` | #386 | 2 |
+| 2026-12-07 | 5 | AS6 (priority 3, measure): pandoc, graphviz, swift-format size/imports/Node run/WebKit compile | (PR) | 1 |
 
 ## Fora (sem ponto até o dono mandar)
 Compat Windows InkSoC; Steam/CEF/jogos/instaladores; Wine WASM; JIT x86 antes do terminal; Blink; x86→WASM no aparelho; inkbuild/compilar git/ssh/gcc/node; apps gráficos, servidores, threads WASI; visual Hub/InkOS que não sirva o terminal.
