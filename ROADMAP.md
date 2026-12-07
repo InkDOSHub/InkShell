@@ -236,7 +236,7 @@ Item grande (3,5) pode ser fatiado pelo worker em sub-PRs; somar pontos por fati
 ## Fila STABLE-1 (owner 7/12: end of year, slower pace, stabilize what exists; no new scope)
 
 "Minimally stable" = all rows below done. Frozen as post-stable (not started, rows kept): AS3b, AS5, AS6a (pandoc), SEC6, HASH-FAST.
-HASH-FAST (owner 7/12, after STABLE-1): faster hashing for users: b3sum (BLAKE3) and xxhsum (xxHash) in the catalog (~1 pt, measure first), then `sha256sum` through the page's WebCrypto for files up to ~64 MB (native SHA instructions; one-shot API, bigger files stay on WASM; ~2 pts). Why: BENCH-IOS sha256 33x native; install checks are not the bottleneck (mirror modules already use WebCrypto).
+HASH-FAST (owner 7/12, after STABLE-1; owner: sha256sum is what matters): `sha256sum` (also sha1sum, sha384sum, sha512sum: the same browser API) through the page's WebCrypto for files up to ~64 MB (native SHA instructions; WebCrypto has no streaming, so bigger files stay on the WASM hashsum); measure first on the iPhone vs BENCH-IOS (sha256 97.5 MB/s WASM, 3094 MB/s a-Shell); ~2 pts. b3sum/xxhsum dropped (not the hashes people check downloads with).
 Baseline (BENCH-IOS #392): InkShell WASM python3 ~6x slower than a-Shell native on the owner's iPhone (geo mean).
 
 | # | Item | Pts | State |
