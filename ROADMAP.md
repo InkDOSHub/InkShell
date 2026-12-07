@@ -237,7 +237,7 @@ Item grande (3,5) pode ser fatiado pelo worker em sub-PRs; somar pontos por fati
 
 ## Fila STABLE-1 (owner 7/12: end of year, slower pace, stabilize what exists; no new scope)
 
-"Minimally stable" = all rows below done. Frozen as post-stable (not started, rows kept): PY-FAST (first), HASH-FAST, AS3b, AS5, AS6a (pandoc), SEC6.
+"Minimally stable" = all rows below done. Frozen as post-stable (not started, rows kept): Fila SPEED (PY-FAST first, below), AS3b, AS5, AS6a (pandoc), SEC6.
 PY-FAST (owner 7/12, first after STABLE-1; goal 1.5-2x native, BENCH-IOS loop is 6.7x): measure first (the 7 BENCH-IOS lines + pyperformance subset, iPhone). Options, cheapest first: (1) build flags: -O3 + `wasm-opt -O3`, PGO with a training run, `-fno-semantic-interposition`; (2) newer CPython (3.13/3.14: faster interpreter; 3.14 tail-calling interpreter needs WASM tail calls, Safari 18.2+); (3) skip the bridge where possible: python startup already snapshot; keep stdout/stat/open on the fast path, fewer syscalls per print; (4) hot C modules already native WASM (hashlib, zlib, json); add `_decimal`, `_sqlite3`, `pyexpat` if missing; (5) heavy work in WASM tools, not Python loops (e.g. numbers via numbat/awk); (6) optional: compile hot pure-Python modules with mypyc/Cython. A JIT is not possible inside WASM (no code generation at run time on iOS), so plain loops stay ~3-5x at best; library/IO work can get to ~1.5x. ~2-3 pts, split per option after the measure.
 HASH-FAST (owner 7/12, after STABLE-1; owner: sha256sum is what matters): `sha256sum` (also sha1sum, sha384sum, sha512sum: the same browser API) through the page's WebCrypto for files up to ~64 MB (native SHA instructions; WebCrypto has no streaming, so bigger files stay on the WASM hashsum); measure first on the iPhone vs BENCH-IOS (sha256 97.5 MB/s WASM, 3094 MB/s a-Shell); ~2 pts. b3sum/xxhsum dropped (not the hashes people check downloads with).
 Baseline (BENCH-IOS #392): InkShell WASM python3 ~6x slower than a-Shell native on the owner's iPhone (geo mean).
@@ -249,6 +249,24 @@ Baseline (BENCH-IOS #392): InkShell WASM python3 ~6x slower than a-Shell native 
 | IPAD-CHECK | owner's checklist on the iPad/iPhone: boot, reload, apk add, edit + save, files key, memtest 3G, offline reload | 0 | queued (owner) |
 | FIX-CHECK | fix only what IPAD-CHECK finds | ? | queued |
 | MNT-FIX | only if the owner uses big /mnt files; else a known limit in docs/LIMITS.md | (2) | owner decides |
+
+## Fila SPEED (owner 7/12: after STABLE-1; the slow tools that can move closer to native)
+
+Idea: heavy work compiled ahead of time (C/Rust -> WASM, near native), Python and the shell only give orders; the browser's own JIT where it exists (JavaScript).
+Every item measures first (BENCH-IOS on the iPhone or a CI bench); no gain measured = no merge. Order by gain / cost. Daily-use shares are estimates.
+Expected result: ~85-90% of daily use within 1.5-5x native. Plain Python loops stay ~3-5x and anything inside the emulated kernel stays slow (docs/SCORE.md).
+
+| # | Item | Today | Plan | Expected | Daily weight | Pts | State |
+|---|---|---|---|---|---|---|---|
+| PY-FAST | Python | loop 6.7x | see the note in Fila STABLE-1 (build flags, CPython 3.13/3.14, fewer bridge calls) | 3-5x | high | 2-3 | queued |
+| HASH-FAST | sha256sum etc. | 33x | WebCrypto of the page up to ~64 MB (note in Fila STABLE-1) | 2-5x | medium | 2 | queued |
+| JS-JIT | JavaScript (`qjs` is an interpreter) | ~20-50x, not measured | a `js`/`node`-like command that runs the script in the page's JavaScript engine (Safari JIT), files through the bridge | 1-2x | medium | 2-3 | queued |
+| PY-LIBS | numpy, pandas, pillow (pip installs pure Python only) | do not install | WASM wheels (the ones Pyodide builds) served by the catalog; check licenses and the CPython version match | run, heavy part near native | medium-high | 3 | queued |
+| BRIDGE-IO | file read/write and program start through the bridge | read 36x, write 5.3x, 20 starts 4x | bigger pieces, fewer copies page <-> kernel <-> program; keep compiled modules for repeated starts | 2-3x | high | 2-3 | queued (measure first) |
+| STAT-MANY | find, ls -R, git status on big folders | not measured | measure first; then batch stat calls in the bridge | ? | medium | 1 (measure) | queued |
+| MEDIA-SIMD | ffmpeg, ImageMagick | not measured | rebuild with WASM SIMD (Safari supports it) | 2-4x | low-medium | 2 | queued |
+| SH-WASM | shell scripts (BusyBox ash inside the kernel) | loop 68x | measure first a shell in WASM (dash/mrsh); fork is the hard part | 10-20x faster | high | 1 (measure), then ? | queued |
+| RUBY-LUA | ruby, lua | like Python | same treatment as PY-FAST | 3-5x | low | 1-2 | queued |
 
 ## Fila STAB (owner 5/12: stabilization; "what works today must work with consistency and session persistence, also with big files; evaluate speed; it is still a terminal adapted to the web, be aware of that limit for some workloads")
 
