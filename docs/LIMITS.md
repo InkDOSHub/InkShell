@@ -3,6 +3,7 @@
 InkShell runs real Alpine Linux (the unkernel engine: a Linux kernel compiled to WebAssembly) inside a browser tab.
 It is a full Linux shell, but it is a web page: the browser decides how much memory, storage and CPU it gets.
 This page lists what fits and what does not, with numbers measured in CI (WebKit, the engine of Safari on iPad and iPhone).
+Which tools run in WebAssembly and why, coverage and the platform limit: [SCORE.md](SCORE.md).
 Numbers marked [CI] come from GitHub Actions runners; a real iPad/iPhone can be faster or slower.
 
 ## Fits well
