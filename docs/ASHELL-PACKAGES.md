@@ -31,17 +31,17 @@ Points: 1 = easy, 2 = medium, 3.5 = hard (CLAUDE.md scale). "reuse" = copy the a
 | base64, comm, cut, expand, fmt, fold, join, nl, paste, seq, split, csplit, unexpand | yes | BSD / base64.sourceforge | plain WASI | **yes: uutils coreutils (+ busybox)** | skip (parity test vs Alpine only) | 0 |
 | ufetch | script, not wasm | MIT? | n/a | no | skip (own `fetch` would be a 0.5 pt UI item) | 0 |
 | gawk | yes (541 KB, GNU Awk 5.2.1) | GPL-3.0-or-later (separate program) | plain WASI + `ashell_system` | onetrue-awk, busybox awk | **built here instead (AS2, owner 7/12):** a-Shell publishes no source for its gawk changes, so its binary cannot meet GPL-3; GNU Awk 5.3.2 from ftp.gnu.org, `b_gawk` (wasm-tools-43), system()/pipes through the host channel (compat) | 2 |
-| bat | yes (`bat.wasm3`, 5.7 MB) | MIT OR Apache-2.0 | plain WASI | no | reuse | group 3 |
-| sd | yes (1.6 MB) | MIT | plain WASI | no | reuse | group 3 |
+| bat | yes (`bat.wasm3`, 5.7 MB) | MIT OR Apache-2.0 | plain WASI | no | **in the catalog (AS3a)** | AS3a (#PRN) |
+| sd | yes (1.6 MB) | MIT | plain WASI | no | **in the catalog (AS3a)** | AS3a (#PRN) |
 | fq | yes (`fq.wasm`, 25 MB) | MIT | plain WASI + sock_* | no | reuse + mirror | group 3 |
 | yq | yes (`yq.wasm`, 28 MB, mikefarah) | MIT | plain WASI + sock_* | no (jq only) | reuse + mirror | group 3 |
 | glow | yes (33 MB) | MIT | plain WASI + sock_* | no | reuse + mirror | group 3 |
-| numbat | yes (`numbat.wasm`, 2.0 MB, v1.24.0) | MIT OR Apache-2.0 | plain WASI | no | reuse | group 3 |
+| numbat | yes (`numbat.wasm`, 2.0 MB, v1.24.0) | MIT OR Apache-2.0 | plain WASI | no | **in the catalog (AS3a)** | AS3a (#PRN) |
 | sg (ast-grep 0.51.3) | yes (46 MB) | MIT | plain WASI | no | reuse + mirror | group 3 |
-| age | yes (`age.wasm3`, 6.4 MB) | BSD-3-Clause | plain WASI | no | reuse | group 3 |
-| minisign | yes (154 KB, v0.11) | ISC | plain WASI | no | reuse | group 3 |
+| age | yes (`age.wasm3`, 6.4 MB) | BSD-3-Clause | plain WASI | no | **in the catalog (AS3a)** | AS3a (#PRN) |
+| minisign | yes (154 KB, v0.11) | ISC | plain WASI | no | **in the catalog (AS3a)** | AS3a (#PRN) |
 | betterleaks | yes (`betterleaks.wasm`, 45 MB) | MIT (verify) | plain WASI + sock_* | no | reuse + mirror | group 3 |
-| json2csv | yes (309 KB) | MIT (buger/jsonparser) | plain WASI | no | reuse | group 3 |
+| json2csv | yes (309 KB) | MIT (buger/jsonparser) | plain WASI | no | **in the catalog (AS3a)** | AS3a (#PRN) |
 | xmllint, xmlcatalog | yes (2.7 MB, 1.2 MB) | MIT (libxml2) | plain WASI + `ashell_getcwd` | no (apk x86 `libxml2-utils` only) | reuse (shim getcwd) | group 4 |
 | xsltproc | yes (2.2 MB) | MIT (libxslt) | plain WASI + `ashell_getcwd` | no | reuse (shim getcwd) | group 4 |
 | figlet | tar.gz (150 KB, fonts + binary?) | BSD-3-Clause | not checked (inside tar) | no | reuse after unpack check | group 5 |
