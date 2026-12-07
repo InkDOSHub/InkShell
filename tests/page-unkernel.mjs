@@ -68,6 +68,15 @@ echo done; exit 0
   check(r.rc === 0 && /continuing with what is missing \(1\/10\)/.test(r.out) && /ARGS: add --no-cache python3\nARGS: fix --no-cache python3/.test(r.log) && (r.out.match(/^apk: (download [0-9]|no download)/gm) || []).length === 1, 'B3 unit: add cut with I/O error -> apk fix <same names>, rc 0, one timing line', r.out + r.log);
   r = run(['add', 'python3'], { FAKE_ALWAYS: '1' });
   check(r.rc === 1 && !/retrying/.test(r.out) && r.log.trim().split('\n').length === 1, 'B3 unit: other errors (unsatisfiable) are not retried, rc kept', r.out + r.log);
+  // item ALLWASM: "apk add --all-wasm" installs every catalog name once (local files), a bad one does not stop the rest, the real apk is not called
+  const crypto = await import('node:crypto');
+  const sha = (t) => crypto.createHash('sha256').update(t).digest('hex');
+  fs.writeFileSync(d + '/a', 'AAA'); fs.writeFileSync(d + '/b', 'BBB');
+  fs.writeFileSync(d + '/cat', ['# test catalog', `one\t${d}/a\t${sha('AAA')}\t3\tMIT\t${d}/bin/one,${d}/bin/uno\tone`, `bad\t${d}/b\t${sha('AAA')}\t3\tMIT\t${d}/bin/bad\tbad`,
+    `two\t${d}/b\t${sha('BBB')}\t3\tMIT\t${d}/bin/two\ttwo`, `one\t${d}/b\tx\t3\tMIT\t${d}/bin/one2\tsame name again`].join('\n') + '\n');
+  r = run(['add', '--all-wasm'], { INKSOC_CATS: d + '/cat', INKSOC_WASM_DB: d + '/db' });
+  check(r.rc === 1 && /--all-wasm: 2 of 3 WebAssembly programs installed; failed: bad/.test(r.out) && fs.existsSync(d + '/bin/two') && fs.existsSync(d + '/bin/uno') && !fs.existsSync(d + '/bin/one2') && r.log === '',
+    'ALLWASM unit: apk add --all-wasm installs every catalog name once, goes on after a failed one, says which failed', r.out + r.log);
 }
 let timing = 'n/a', promptMs = -1, wasiMs = -1, jqMs = -1, storeMs = -1;
 const has = (re) => text().then((s) => re.test(s));

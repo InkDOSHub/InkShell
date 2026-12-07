@@ -12,6 +12,7 @@ ${b}Packages (apk)${n}
   apk info                        what is installed
   Some names (python3, ruby) install a WebAssembly build: much faster here.
   apk search NAME shows them as [wasm]; apk add --x86 NAME gets the x86 one.
+  sudo apk add --all-wasm         every WebAssembly program of the catalog (~200 MB)
   Repositories: /etc/apk/repositories (main and community are on). To add
   edge/testing:  echo https://dl-cdn.alpinelinux.org/alpine/edge/testing | sudo tee -a /etc/apk/repositories
 
