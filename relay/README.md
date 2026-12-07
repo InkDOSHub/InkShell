@@ -11,7 +11,7 @@ handled in order).
 ## Locks
 
 - R4: and only with a valid relay token (`?t=`, see Token), else HTTP 401.
-- Only WebSocket upgrades whose `Origin` is `https://hub.inkdos.workers.dev`, `https://inkdoshub.github.io` or
+- Only WebSocket upgrades whose `Origin` is `https://hub.inkdos.workers.dev`, `https://inkdoshub.github.io`, `https://vfydr2m9wk-ops.github.io` (owner's test fork) or
   `http://localhost[:port]` (tests). Anything else gets HTTP 403.
 - R3: only TCP ports 80, 443, 22 and 9418 are allowed (anything else CLOSE 0x48). Per WebSocket session, in memory only (no KV): at most 60 CONNECTs per minute (fixed window, refused attempts count too; over = CLOSE 0x49) and 2 GB of DATA in both directions (over = every stream gets CLOSE 0x49, then the socket closes with code 1000). Counters only, nothing heavier per chunk.
 - Refused (CLOSE 0x48): private, loopback, link-local, CGNAT and multicast IP literals, `localhost` and `.local`/`.internal`
@@ -30,7 +30,7 @@ signed or expired token gets HTTP 401 (after the Origin check, which still answe
   CORS preflight) -> siteverify with `TURNSTILE_SECRET` -> `{"token": "<exp>.<sig>", "exp": <unix s>}` with
   `sig = base64url(HMAC-SHA256(RELAY_HMAC, "wisp1:" + exp))`, valid 600 s (a shorter `ttl`, at least 5 s, may be asked; tests
   use it). Checked with `crypto.subtle.verify` (constant time). The token is not single-use and is only checked at the upgrade.
-- Turnstile widget `inkshell-wisp`, mode invisible, domains `hub.inkdos.workers.dev`, `inkdoshub.github.io`, `localhost`;
+- Turnstile widget `inkshell-wisp`, mode invisible, domains `hub.inkdos.workers.dev`, `inkdoshub.github.io`, `vfydr2m9wk-ops.github.io` (owner's test fork InkShell-test, owner OK 7/12), `localhost`;
   public sitekey `0x4AAAAAAGeWfmyO-G3-w2yV` (in `unkernel.js`).
 - Worker secrets (never in the repository): `TURNSTILE_SECRET` (the widget secret), `RELAY_HMAC` (48 random bytes, base64).
   Set with `PUT /accounts/{id}/workers/scripts/wisp/secrets` `{"name":..., "text":..., "type":"secret_text"}`. Rotating
