@@ -4,6 +4,8 @@ Item DOC3, 2026-12-03; storage updated 2026-12-06 (DATA-OPFS, DATA-OPFS2). This 
 
 **Rule of this document:** every number comes from `ROADMAP.md`, `docs/*.md` or a merged PR, with its tag. If something was never measured, the text says **not measured**.
 
+Which tools run in WebAssembly vs BusyBox, coverage numbers and the platform limit: [SCORE.md](SCORE.md).
+
 Tags: **[CI-WebKit]** = Playwright WebKit on a Linux GitHub runner (WebKit 27.2 unless another version is written); **[CI-Chromium]** = Playwright Chromium on a runner (140 unless written); **[CI-Node]** = Node 24 on a runner; **[CI-Safari-macOS]** = real Safari 27.2 on a macOS runner; **[dev machine]** = a developer computer. **None of these is a real iPad.** A real iPad was measured only by the owner by hand, and those results are not in the repository as numbers.
 
 Contents: 1 Goal · 2 The machine · 3 JIT · 4 Speed · 5 Memory · 6 Storage · 7 Network · 8 Testing and licenses.
