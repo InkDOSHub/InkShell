@@ -1,4 +1,4 @@
-// AS3a: bat, sd, numbat, age (+ age-keygen), minisign, json2csv (a-Shell builds reused unchanged, release wasm-tools-45) on the unkernel
+// AS3a: bat, sd, numbat, age + age-keygen, minisign, json2csv (a-Shell builds reused unchanged, release wasm-tools-45) on the unkernel
 // kernel through InkShell's bridge (inkwasi.js + wasi.js). Each: apk add, --version, one real task (age: encrypt + decrypt round trip,
 // minisign: sign + verify). Fails only on a crash, a missing tool or a wrong result.
 // node tests/as3a-tools.mjs DIR   (DIR from tests/m3-prep.sh; needs `npm i unkernel@<pinned>`; GitHub Actions only)
