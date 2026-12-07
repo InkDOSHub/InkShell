@@ -378,7 +378,7 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
   /** One request line of the host channel "/dev/inksoc" (JSON, answer = one JSON line to read back):
    *  {"op":"spawn","argv":[...],"path":"/bin/x","cwd":"/x","env":["K=V"...],"stdin"|"stdout"|"stderr":"inherit"|"pipe"|"null"|FD|"stdout"}
    *  -> {"pid":N,"stdin":FD,...} (pipe ends: use FD, or open "/dev/inksoc/fd/FD" once to get it through a wasi-vfs); {"op":"wait","pid":N,"nohang":true} -> {"pid":N or 0,"status":wait status};
-   *  {"op":"kill","pid":N,"sig":15} -> {"r":0}; errors {"error":WASI errno,"msg":"..."}. New ops go here. */
+   *  {"op":"kill","pid":N,"sig":15} -> {"r":0}; {"op":"dup","fd":N,"min":M} / {"op":"dup2","from":A,"to":B} -> {"fd":N}; {"op":"pipe"} -> {"r":FD,"w":FD}; errors {"error":WASI errno,"msg":"..."}. New ops go here. */
   const ctlCall = (line) => {
     let q; try { q = JSON.parse(line); } catch { return { error: 28, msg: 'not JSON' }; }
     if (q.op === 'spawn') return spawnCall(q);
@@ -387,6 +387,40 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
       return r < 0 ? { error: errno(r), msg: 'wait' } : { pid: r, status: r ? new DataView(out.buffer, out.byteOffset).getInt32(0, true) : 0 };
     }
     if (q.op === 'kill') { const { r } = sys(62, [q.pid | 0, q.sig == null ? 15 : q.sig | 0]); return r < 0 ? { error: errno(r), msg: 'kill' } : { r: 0 }; }
+    // item SH-WASM2 (dash): descriptors that WASI has no call for. "dup" = a copy >= min; "dup2" = a copy at `to` (the guest
+    // number `to` itself when no other descriptor uses it, so 0/1/2 stay 0/1/2 for children; only for 0-2); "pipe" = both ends. Copies are
+    // close-on-exec in the guest: a child gets only what spawn puts on its 0/1/2.
+    if (q.op === 'dup' || q.op === 'dup2') {
+      const a = q.op === 'dup' ? q.fd | 0 : q.from | 0, la = L(a);
+      if (la == null || pre.has(a) || ctls.has(a)) return { error: 8, msg: q.op };
+      const used = (g) => { for (const v of fds.values()) if (v === g) return true; return false; };
+      if (q.op === 'dup2') {
+        const b = q.to | 0; if (b < 0 || pre.has(b)) return { error: 8, msg: 'dup2' };
+        if (a === b) return { fd: b };
+        ctls.delete(b); dirs.delete(b);
+        const lb = L(b);
+        if (lb != null) { const { r } = sys(33, [la, lb]); if (r < 0) return { error: errno(r), msg: 'dup2' }; }
+        else {
+          let g;
+          if (b <= 2 && !used(b)) { const { r } = sys(33, [la, b]); g = r < 0 ? -1 : b; } // only 0-2: other guest numbers may be the stub's own (its vsock)
+          if (g == null || g < 0) { const { r } = sys(72, [la, 1030, 0]); if (r < 0) return { error: errno(r), msg: 'dup2' }; g = r; }
+          fds.set(b, g); if (b >= nextFd) nextFd = b + 1;
+        }
+        if (tcp.has(a)) tcp.set(b, tcp.get(a)); else tcp.delete(b);
+        return { fd: b };
+      }
+      const { r } = sys(72, [la, 1030, 0]); if (r < 0) return { error: errno(r), msg: 'dup' };
+      let n = Math.max(3, q.min | 0); while (fds.has(n) || ctls.has(n)) n++;
+      fds.set(n, r); if (n >= nextFd) nextFd = n + 1; if (tcp.has(a)) tcp.set(n, tcp.get(a));
+      return { fd: n };
+    }
+    if (q.op === 'pipe') {
+      const { r, out } = sys(293, [BASE, 0x80000], null, 8);
+      if (r < 0) return { error: errno(r), msg: 'pipe' };
+      const pv = new DataView(out.buffer, out.byteOffset), rd = nextFd++, wr = nextFd++;
+      fds.set(rd, pv.getInt32(0, true)); fds.set(wr, pv.getInt32(4, true));
+      return { r: rd, w: wr };
+    }
     return { error: 28, msg: 'unknown op ' + q.op };
   };
   const ctlWrite = (c, bytes) => {
