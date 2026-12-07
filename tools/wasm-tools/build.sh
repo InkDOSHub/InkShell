@@ -391,11 +391,13 @@ b_gawk() { # GNU Awk 5.3.2 (GPL-3.0-or-later; a separate catalog program, source
 }
 
 b_dash() { # dash 0.5.12 (BSD-3-Clause; items SH-WASM, SH-WASM2): the POSIX shell as WebAssembly. No fork in WebAssembly (dash/wasi.patch):
-  # commands start through the host channel (dash/ink_dash.c: spawn, wait, kill, dup, dup2, pipe over /dev/inksoc); a pipeline runs its elements in turn with stdin/stdout on pipes; $(...), ( ) with output and & still say "Cannot fork".
+  # commands start through the host channel (dash/ink_dash.c: spawn, wait, kill, dup, dup2, pipe over /dev/inksoc); a sub-shell ($(...), ( ), &,
+  # a builtin in a pipeline) is a new dash started with the command's text and this shell's state (dash/ink_sub.c).
   # Signals: only signal()/raise() (wasi-libc emulation); no job control (JOBS=0); no line editing (libedit).
   compat; dl "http://gondor.apana.org.au/~herbert/dash/files/dash-$DASH.tar.gz" dash
   echo "6a474ac46e8b0b32916c4c60df694c82058d3297d8b385b74508030ca4a8f28a  $OUT/src-dash-$DASH.tar.gz" | sha256sum -c -
   grep -q ink_dash_spawn "$WORK/dash/src/jobs.c" || patch -d "$WORK/dash" -p1 < "$here/dash/wasi.patch"
+  cp "$here/dash/ink_sub.c" "$WORK/dash/src/" # fork emulation, included at the end of jobs.c (SH-WASM2b)
   cp "$here/dash/ink_dash.h" "$P/compat/"; $CC -O2 $EMU -I"$P/compat" -c "$here/dash/ink_dash.c" -o "$WORK/dash/ink_dash.o"
   # compat.h and ink_dash.h only at make time (forced during configure they break its function checks); mksignames etc. run on the build host
   (cd "$WORK/dash" && [ -f Makefile ] || CC_FOR_BUILD=cc CFLAGS="-O2 $EMU" LIBS="$EMUL" ./configure --host=$T --build=x86_64-linux-gnu --without-libedit --disable-lineno >/dev/null) &&

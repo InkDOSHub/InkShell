@@ -1,38 +1,3 @@
---- a/src/jobs.c
-+++ b/src/jobs.c
-@@ -70,6 +70,11 @@
- #include "memalloc.h"
- #include "error.h"
- #include "mystring.h"
-+#ifdef __wasi__
-+#include <errno.h>
-+#include <string.h>
-+#include "var.h"
-+#endif
- #include "system.h"
- 
- /* mode flags for set_curjob */
-@@ -968,7 +973,20 @@
- 	sigblockall(NULL);
- 	vforked++;
- 
-+#ifdef __wasi__
-+	/* SH-WASM: no vfork in WebAssembly; the host channel starts the command with this shell's 0/1/2 */
-+	pid = ink_dash_spawn(argv, environment());
-+	if (pid < 0) {
-+		int e = errno;
-+		vforked = 0;
-+		sigclearmask();
-+		freejob(jp);
-+		exitstatus = e == ENOENT ? 127 : 126;
-+		sh_error("%s: %s", argv[0], ink_dash_msg[0] ? ink_dash_msg : strerror(e));
-+	}
-+#else
- 	pid = vfork();
-+#endif
- 
- 	if (!pid) {
- 		forkchild(jp, n, FORK_FG);
 --- a/src/eval.c
 +++ b/src/eval.c
 @@ -62,6 +62,12 @@
@@ -48,7 +13,19 @@
  #ifndef SMALL
  #include "myhistedit.h"
  #endif
-@@ -555,6 +561,79 @@
+@@ -495,7 +501,11 @@
+ 		goto nofork;
+ 	}
+ 	jp = makejob(n, 1);
++#ifdef __wasi__
++	if (ink_forkshell(jp, n, backgnd, -1) == 0) {
++#else
+ 	if (forkshell(jp, n, backgnd) == 0) {
++#endif
+ 		flags |= EV_EXIT;
+ 		if (backgnd)
+ 			flags &=~ EV_TESTED;
+@@ -555,6 +565,101 @@
   * of all the rest.)
   */
  
@@ -56,11 +33,26 @@
 +int ink_pipemode;
 +pid_t ink_lastpid;
 +
++/* a plain external command (literal name, not a builtin or function): started directly, no new shell needed */
++STATIC int
++ink_external(union node *n)
++{
++	struct cmdentry e;
++	const char *p;
++
++	if (n->type != NCMD || !n->ncmd.args)
++		return 0;
++	for (p = n->ncmd.args->narg.text; *p; p++)
++		if ((signed char)*p >= CTL_FIRST && (signed char)*p <= CTL_LAST)
++			return 0;
++	find_command(n->ncmd.args->narg.text, &e, 0, pathval());
++	return e.cmdtype == CMDNORMAL || e.cmdtype == CMDUNKNOWN;
++}
++
 +/*
-+ * SH-WASM2: no fork in WebAssembly. The elements run in turn in this shell with stdin/stdout on the pipes: an external
-+ * command starts without waiting (evalcommand, ink_pm), a builtin, function or compound command runs here (so its
-+ * variables stay set, like ksh's last pipe element). Then every started program is waited for; the status is the last
-+ * element's. A builtin early in a pipeline that writes more than a pipe holds (64 KB) would block: not handled yet.
++ * SH-WASM2: no fork in WebAssembly. The elements start in turn with stdin/stdout on the pipes: an external command
++ * through the host channel (evalcommand, ink_pm), anything else in a new dash with its text and this shell's state
++ * (ink_forkshell, SH-WASM2b), none waited for until all run. Then every one is waited for; the status is the last one's.
 + */
 +STATIC int
 +ink_evalpipe(union node *n, int flags)
@@ -73,8 +65,10 @@
 +	pid_t pids[64];
 +	int sts[64];
 +
-+	if (n->npipe.backgnd)
-+		sh_error("a pipeline with & is not supported yet (no fork in WebAssembly)");
++	if (n->npipe.backgnd) { /* the whole pipeline in a new dash, not waited for */
++		ink_forkshell(makejob(n, 1), n, FORK_BG, -1);
++		return 0;
++	}
 +	flushall();
 +	s0 = fcntl(0, F_DUPFD, 10);
 +	s1 = fcntl(1, F_DUPFD, 10);
@@ -95,10 +89,15 @@
 +			close(pip[1]);
 +		} else if (s1 >= 0)
 +			dup2(s1, 1);
-+		ink_pipemode = lp->n->type == NCMD;
 +		ink_lastpid = 0;
-+		last = evaltree(lp->n, flags);
-+		ink_pipemode = 0;
++		if (ink_external(lp->n)) {
++			ink_pipemode = 1;
++			last = evaltree(lp->n, flags);
++			ink_pipemode = 0;
++		} else { /* builtin, function, compound: a new dash with its text (runs at the same time as the others) */
++			ink_lastpid = ink_forkshell(NULL, lp->n, FORK_NOJOB, -1);
++			last = 0;
++		}
 +		flushall();
 +		if (k < 64) {
 +			pids[k] = ink_lastpid;
@@ -128,7 +127,7 @@
  STATIC int
  evalpipe(union node *n, int flags)
  {
-@@ -565,6 +644,9 @@
+@@ -565,6 +670,9 @@
  	int pip[2];
  	int status = 0;
  
@@ -138,7 +137,19 @@
  	TRACE(("evalpipe(0x%lx) called\n", (long)n));
  	pipelen = 0;
  	for (lp = n->npipe.cmdlist ; lp ; lp = lp->next)
-@@ -747,6 +829,11 @@
+@@ -638,7 +746,11 @@
+ 	if (pipe(pip) < 0)
+ 		sh_error("Pipe call failed");
+ 	jp = makejob(n, 1);
++#ifdef __wasi__
++	if (ink_forkshell(jp, n, FORK_NOJOB, pip[1]) == 0) {
++#else
+ 	if (forkshell(jp, n, FORK_NOJOB) == 0) {
++#endif
+ 		FORCEINTON;
+ 		close(pip[0]);
+ 		if (pip[1] != 1) {
+@@ -747,6 +859,11 @@
  	char **nargv;
  	int vflags;
  	int vlocal;
@@ -150,7 +161,7 @@
  
  	errlinno = lineno = cmd->ncmd.linno;
  	if (funcline)
-@@ -897,7 +984,22 @@
+@@ -897,7 +1014,22 @@
  
  	default:
  		/* Fork off a child process if necessary. */
@@ -208,3 +219,119 @@
  		tryexec(argv[0], argv, envp);
  		e = errno;
  	} else {
+@@ -906,3 +924,16 @@
+ 
+ 	return 0;
+ }
++
++#ifdef __wasi__
++/* SH-WASM2b: every function, for the state a new dash takes (ink_sub.c) */
++void ink_eachfunc(void (*f)(const char *, union node *))
++{
++	struct tblentry **pp, *cmdp;
++
++	for (pp = cmdtable; pp < cmdtable + CMDTABLESIZE; pp++)
++		for (cmdp = *pp; cmdp; cmdp = cmdp->next)
++			if (cmdp->cmdtype == CMDFUNCTION)
++				f(cmdp->cmdname, &cmdp->param.func->n);
++}
++#endif
+--- a/src/jobs.c
++++ b/src/jobs.c
+@@ -70,6 +70,11 @@
+ #include "memalloc.h"
+ #include "error.h"
+ #include "mystring.h"
++#ifdef __wasi__
++#include <errno.h>
++#include <string.h>
++#include "var.h"
++#endif
+ #include "system.h"
+ 
+ /* mode flags for set_curjob */
+@@ -968,7 +973,20 @@
+ 	sigblockall(NULL);
+ 	vforked++;
+ 
++#ifdef __wasi__
++	/* SH-WASM: no vfork in WebAssembly; the host channel starts the command with this shell's 0/1/2 */
++	pid = ink_dash_spawn(argv, environment());
++	if (pid < 0) {
++		int e = errno;
++		vforked = 0;
++		sigclearmask();
++		freejob(jp);
++		exitstatus = e == ENOENT ? 127 : 126;
++		sh_error("%s: %s", argv[0], ink_dash_msg[0] ? ink_dash_msg : strerror(e));
++	}
++#else
+ 	pid = vfork();
++#endif
+ 
+ 	if (!pid) {
+ 		forkchild(jp, n, FORK_FG);
+@@ -1165,7 +1183,11 @@
+ waitproc(int block, int *status)
+ {
+ 	sigset_t oldmask;
++#ifdef __wasi__
++	int flags = block == DOWAIT_NONBLOCK ? WNOHANG : 0;
++#else
+ 	int flags = block == DOWAIT_BLOCK ? 0 : WNOHANG;
++#endif
+ 	int err;
+ 
+ #if JOBS
+@@ -1548,3 +1570,7 @@
+ 		jobno(job), job->nprocs, status, retval));
+ 	return retval;
+ }
++
++#ifdef __wasi__
++#include "ink_sub.c"
++#endif
+--- a/src/main.c
++++ b/src/main.c
+@@ -168,6 +168,9 @@
+ 	popstackmark(&smark);
+ state3:
+ 	state = 4;
++#ifdef __wasi__
++	ink_dash_subinit();
++#endif
+ 	if (minusc)
+ 		evalstring(minusc, sflag ? 0 : EV_EXIT);
+ 
+--- a/src/redir.c
++++ b/src/redir.c
+@@ -356,6 +356,11 @@
+ 		goto out;
+ 	}
+ 
++#ifdef __wasi__
++	close(pip[0]);
++	close(pip[1]);
++	return ink_heretmp(p, len);
++#endif
+ 	if (forkshell((struct job *)NULL, (union node *)NULL, FORK_NOJOB) == 0) {
+ 		close(pip[0]);
+ 		signal(SIGINT, SIG_IGN);
+--- a/src/var.c
++++ b/src/var.c
+@@ -672,3 +672,15 @@
+ 	}
+ 	return vpp;
+ }
++
++#ifdef __wasi__
++/* SH-WASM2b: every variable, for the state a new dash takes (ink_sub.c) */
++void ink_eachvar(void (*f)(struct var *))
++{
++	struct var **vpp, *vp;
++
++	for (vpp = vartab; vpp < vartab + VTABSIZE; vpp++)
++		for (vp = *vpp; vp; vp = vp->next)
++			f(vp);
++}
++#endif

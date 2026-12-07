@@ -68,5 +68,10 @@ extern char ink_dash_msg[160]; /* the host's words for the last failed request *
 extern int ink_pipemode; /* eval.c: a pipeline element is running; jobs.c starts its program without waiting */
 extern pid_t ink_lastpid;
 int ink_fcntl(int, int, ...);
+struct job;
+union node;
+int ink_forkshell(struct job *, union node *, int, int); /* ink_sub.c (SH-WASM2b): a sub-shell = a new dash with the text */
+void ink_dash_subinit(void); /* ink_sub.c: in that new dash, take the parent's state first */
+int ink_heretmp(const char *, size_t); /* ink_sub.c: big here-document in a deleted temp file */
 #define fcntl ink_fcntl /* F_DUPFD over the host channel (dash savefd) */
 #endif
