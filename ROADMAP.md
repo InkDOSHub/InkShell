@@ -556,6 +556,7 @@ Fila proposta (ganho est. / pts): 89 awk WASM sem exnref ou fallback ao busybox 
 | 2026-12-07 | 5 | SH-WASM2b: dash sub-shells as a new dash (fork emulation) | #398 | 3 |
 | 2026-12-07 | 5 | PY-FAST measure: python3.wasm vs native, wasm-opt -O3 | #399 | 1 |
 | 2026-12-07 | 5 | HASH-FAST: measure only, travado (read-bound) | #401 | 1 queimado |
+| 2026-12-07 | 5 | BENCH-NARROW: bench table fits a phone held upright (owner's iPhone) | #404 | 0.5 |
 | 2026-12-07 | 5 | SH-WASM2c: dash prompt escapes (owner's iPhone) | #402 | 0.5 |
 
 ## Fora (sem ponto até o dono mandar)

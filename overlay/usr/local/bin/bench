@@ -17,7 +17,18 @@ if [ -n "$want" ] && [ "${BENCH_INSTALL:-1}" != 0 ] && [ -x /usr/local/bin/apk ]
 fi
 seq 1 300000 | busybox awk '{ print ($1 * 7919) % 100003, "line", $1 }' > "$d/txt"   # ~5 MB of text
 cat "$d/txt" "$d/txt" "$d/txt" "$d/txt" "$d/txt" "$d/txt" > "$d/big"                  # ~32 MB
-printf '  %-30s %9s %9s %7s\n' "" "BusyBox" "faster" "gain"
+# narrow screens (a phone held upright, < 66 columns): the name on its own line, the numbers under it
+cols=$(stty size < /dev/tty 2>/dev/null | cut -d' ' -f2); cols=${cols:-${COLUMNS:-80}}
+[ "$cols" -gt 0 ] 2>/dev/null || cols=80
+if [ "$cols" -lt 66 ]; then
+  out3() { printf '  %s\n    %7s ms %7s %s %7s\n' "$1" "$2" "$3" "$([ "$3" = - ] && echo '  ' || echo ms)" "$4"; }
+  out1() { printf '  %s\n    %7s ms\n' "$1" "$2"; }
+  printf '    %10s %10s %7s\n' "BusyBox" "faster" "gain"
+else
+  out3() { if [ "$3" = - ]; then printf '  %-30s %6s ms %9s %7s\n' "$1" "$2" "-" ""; else printf '  %-30s %6s ms %6s ms %7s\n' "$1" "$2" "$3" "$4"; fi; }
+  out1() { printf '  %-30s %6s ms\n' "$1" "$2"; }
+  printf '  %-30s %9s %9s %7s\n' "" "BusyBox" "faster" "gain"
+fi
 tot_b=0; tot_f=0; miss=""
 # row NAME CATALOG_NAME FAST_PROGRAM 'ARGS' : ARGS (shell words) run after "busybox NAME_OF_TOOL" and after FAST_PROGRAM
 row() {
@@ -26,9 +37,9 @@ row() {
   if [ -x "$fp" ] && [ "$(readlink -f "$fp")" != /bin/busybox ]; then
     f=$(t sh -c "$fp $a"); tot_f=$((tot_f + f))
     g=$( [ "$f" -gt 0 ] && echo "$((b * 10 / f / 10)).$((b * 10 / f % 10))x" || echo ">${b}x")
-    printf '  %-30s %6s ms %6s ms %7s\n' "$n" "$b" "$f" "$g"
+    out3 "$n" "$b" "$f" "$g"
   else
-    tot_f=$((tot_f + b)); printf '  %-30s %6s ms %9s %7s\n' "$n" "$b" "-" ""; miss="$miss $h"
+    tot_f=$((tot_f + b)); out3 "$n" "$b" - ""; miss="$miss $h"
   fi
 }
 L="'BEGIN{s=0; for(i=0;i<300000;i++) s+=i*2+1; print s}'"
@@ -40,11 +51,11 @@ row "Sort: 300,000 lines" sort /usr/local/bin/sort "-n $d/txt"
 row "Count: wc -l of 32 MB" coreutils /usr/local/bin/wc "-l $d/big"
 row "Search: grep of 32 MB" grep /usr/local/bin/grep "-c 'line 29' $d/big"
 sh_=$(t sh -c 'i=0; while [ $i -lt 20000 ]; do i=$((i+1)); done')
-printf '  %-30s %6s ms\n' "Shell: 20,000 loop steps" "$sh_"
+out1 "Shell: 20,000 loop steps" "$sh_"
 w=$(t dd if=/dev/zero of="$d/f" bs=1M count=32)
-printf '  %-30s %6s ms\n' "Files: write 32 MB" "$w"
+out1 "Files: write 32 MB" "$w"
 p=$(t sh -c 'for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do /bin/true; done')
-printf '  %-30s %6s ms\n' "Processes: start 20 programs" "$p"
+out1 "Processes: start 20 programs" "$p"
 echo "Total: BusyBox only $((tot_b + sh_ + w + p)) ms; with the faster versions installed here $((tot_f + sh_ + w + p)) ms (lower is better)."
 [ -n "$miss" ] && echo "Not installed here (faster column empty):$miss  -> apk add$miss"
 exit 0
