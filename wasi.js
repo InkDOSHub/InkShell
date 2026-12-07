@@ -57,6 +57,8 @@ export function parseInfo(bytes) {
   const home = envs.find((e) => e.startsWith('HOME='));
   if (/^python3?(\.\d+)?(\.wasm)?$/.test(name) && home && !envs.some((e) => e.startsWith('INK_OUT='))) envs.unshift('INK_OUT=' + home.slice(5).replace(/\/+$/, '') + '/Output');
   if (/^python3?(\.\d+)?(\.wasm)?$/.test(name) && !envs.some((e) => e.startsWith('PIP_ROOT_USER_ACTION='))) envs.unshift('PIP_ROOT_USER_ACTION=ignore'); // root console: no pip warning (BOOT-SAFE)
+  // AS6b: Graphviz (a-Shell build) looks for fonts in iOS folders; the catalog's graphviz-fonts are in /usr/share/fonts/graphviz
+  if (/^(dot|neato|twopi|circo|fdp|sfdp|osage|patchwork|gvpack|gvmap|edgepaint)(\.wasm)?$/.test(name) && !envs.some((e) => e.startsWith('DOTFONTPATH='))) envs.unshift('DOTFONTPATH=/usr/share/fonts/graphviz');
   return { path: parts[0], args: parts.slice(1, sep), envs };
 }
 
