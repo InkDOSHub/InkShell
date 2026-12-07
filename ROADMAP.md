@@ -241,7 +241,7 @@ Baseline (BENCH-IOS #392): InkShell WASM python3 ~6x slower than a-Shell native 
 
 | # | Item | Pts | State |
 |---|---|---|---|
-| NET-CI | the CI relay test (net2) stops failing PRs on a reset of the free relay: A2 retried once on "Connection reset by peer", said in the SUMMARY; any other failure still fails | 1 | in progress (#393) |
+| NET-CI | the CI relay test (net2) stops failing PRs on a reset of the free relay: A2 retried once on "Connection reset by peer", said in the SUMMARY; any other failure still fails | 1 | **done (#393, 1 of 2 rounds)**: in its own CI the A2 reset happened and the retry passed (RESULT OK, resets 1) |
 | SCORE | `docs/SCORE.md`: coverage, effectiveness (parity with Alpine tools), speed (x native CI + x a-Shell iPhone), stability (boot, session, CI green rate), from numbers already measured | 1 | queued |
 | IPAD-CHECK | owner's checklist on the iPad/iPhone: boot, reload, apk add, edit + save, files key, memtest 3G, offline reload | 0 | queued (owner) |
 | FIX-CHECK | fix only what IPAD-CHECK finds | ? | queued |
