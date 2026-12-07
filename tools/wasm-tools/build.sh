@@ -802,6 +802,28 @@ b_ashell_graphviz() {
     tar --owner=0 --group=0 --numeric-owner --sort=name --mtime=@0 -cf - * | gzip -n -9 > "$OUT/graphviz-fonts.tgz")
 }
 
+# item AS3a: Rust/Go/C tools as built by the a-Shell project, REUSED unchanged (same repository and release as b_ashell; sha256 pinned):
+# bat 0.26.1 (MIT OR Apache-2.0, https://github.com/sharkdp/bat), sd 1.0.0 (MIT, https://github.com/chmln/sd), numbat 1.24.0 (MIT OR
+# Apache-2.0, https://github.com/sharkdp/numbat), age and age-keygen (BSD-3-Clause, https://github.com/FiloSottile/age), minisign 0.11
+# (ISC, https://github.com/jedisct1/minisign), json2csv (MIT, https://github.com/jehiah/json2csv). Plain WASI. Man pages where a-Shell has one.
+b_ashell_as3a() {
+  base=https://github.com/holzschu/a-Shell-commands/releases/download/0.1
+  while read -r n f sum; do
+    curl -fsSL --retry 3 -o "$OUT/$n.wasm" "$base/$f"
+    echo "$sum  $OUT/$n.wasm" | sha256sum -c -
+    [ "$(head -c 4 "$OUT/$n.wasm" | od -An -tx1 | tr -d ' \n')" = 0061736d ] || { echo "$n: not a wasm module"; exit 1; }
+    curl -fsSL --retry 3 -o "$OUT/man-$n.txt" "https://raw.githubusercontent.com/holzschu/a-Shell-commands/master/man/man1/$n.1" || rm -f "$OUT/man-$n.txt"
+  done <<EOF2
+bat bat.wasm3 c53f6391c75b4d001f11f877ad8f4c92454aeacfb8536357e3d51fdeb549ff55
+sd sd.wasm3 c097d224a834518c5114ddb45923570b908bdd8c7eb8d98e8eadfca48beed3ef
+numbat numbat.wasm 26f61d36ecfa6eca84c9d359f8e3951770730b50a9aa927f89dffb53eaa0a304
+age age.wasm3 98316d8754acb6c4c72f7cf0baa8c47206779dde945e76da63416705efb806d1
+age-keygen age-keygen.wasm3 660d1ea04623a1e56dba55c594dbd349742fff55f2abe9af258649bd31d4a080
+minisign minisign 83e113036906af4f28277a98438d9a487b98892dc52155e0a4e658c9d3d2e6ab
+json2csv json2csv f1aacfb105c7d69b19b4c7dfcec0ebd2ed14a29588cfecbb0ce35a7b99a6f6cc
+EOF2
+}
+
 # b_ prefix: functions named zip, unzip... would hide those commands
-for t in "$@"; do case $t in 7zz) sevenzip ;; ffmpeg|magick|qpdf) $t ;; sqlite3|jq|lua|zip|unzip|rg|hashsum|coreutils|qjs|sed|find|awk|xz|tar|gzip|bzip2|zstd|bc|file|less|grep|vim|nano|curl|git|make|python3|diffutils|patch|openssl|ashell|ashell_xml|ashell_graphviz|gawk) b_$t ;; *) echo "unknown tool $t"; exit 2 ;; esac; done
+for t in "$@"; do case $t in 7zz) sevenzip ;; ffmpeg|magick|qpdf) $t ;; sqlite3|jq|lua|zip|unzip|rg|hashsum|coreutils|qjs|sed|find|awk|xz|tar|gzip|bzip2|zstd|bc|file|less|grep|vim|nano|curl|git|make|python3|diffutils|patch|openssl|ashell|ashell_xml|ashell_graphviz|ashell_as3a|gawk) b_$t ;; *) echo "unknown tool $t"; exit 2 ;; esac; done
 ls -l "$OUT"
