@@ -30,7 +30,7 @@ Points: 1 = easy, 2 = medium, 3.5 = hard (CLAUDE.md scale). "reuse" = copy the a
 | hexdump, getopt, which, strings, mktemp, printf, expr, basename, dirname | yes (`strings` 410 KB, others 30-100 KB) | BSD; `strings` looks like LLVM (Apache-2.0 with LLVM exception) | plain WASI; `strings` needs `ashell_getcwd` | busybox has all (BSD output differs: hexdump -C, getopt) | optional: reuse only where the owner wants BSD behaviour; default = skip | group 1 (0.5) |
 | base64, comm, cut, expand, fmt, fold, join, nl, paste, seq, split, csplit, unexpand | yes | BSD / base64.sourceforge | plain WASI | **yes: uutils coreutils (+ busybox)** | skip (parity test vs Alpine only) | 0 |
 | ufetch | script, not wasm | MIT? | n/a | no | skip (own `fetch` would be a 0.5 pt UI item) | 0 |
-| gawk | yes (541 KB, GNU Awk 5.2.1) | GPL-3.0-or-later (separate program) | plain WASI + `ashell_system` | onetrue-awk, busybox awk | **built here instead (AS2, owner 7/12):** a-Shell publishes no source for its gawk changes, so its binary cannot meet GPL-3; GNU Awk 5.3.2 from ftp.gnu.org, `b_gawk` (wasm-tools-41), system()/pipes through the host channel (compat) | 2 |
+| gawk | yes (541 KB, GNU Awk 5.2.1) | GPL-3.0-or-later (separate program) | plain WASI + `ashell_system` | onetrue-awk, busybox awk | **built here instead (AS2, owner 7/12):** a-Shell publishes no source for its gawk changes, so its binary cannot meet GPL-3; GNU Awk 5.3.2 from ftp.gnu.org, `b_gawk` (wasm-tools-42), system()/pipes through the host channel (compat) | 2 |
 | bat | yes (`bat.wasm3`, 5.7 MB) | MIT OR Apache-2.0 | plain WASI | no | reuse | group 3 |
 | sd | yes (1.6 MB) | MIT | plain WASI | no | reuse | group 3 |
 | fq | yes (`fq.wasm`, 25 MB) | MIT | plain WASI + sock_* | no | reuse + mirror | group 3 |

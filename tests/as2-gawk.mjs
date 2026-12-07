@@ -1,4 +1,4 @@
-// AS2: GNU Awk 5.3.2 built here for WASI (tools/wasm-tools/build.sh b_gawk, release wasm-tools-41) on the unkernel kernel through
+// AS2: GNU Awk 5.3.2 built here for WASI (tools/wasm-tools/build.sh b_gawk, release wasm-tools-42) on the unkernel kernel through
 // InkShell's bridge (inkwasi.js + wasi.js). Each check: the WebAssembly gawk runs and gives the expected output; Alpine's own gawk
 // (apk add --native gawk, /usr/bin/gawk) runs the same command and any difference is listed as a gap.
 // node tests/as2-gawk.mjs DIR   (DIR from tests/m3-prep.sh; needs `npm i unkernel@<pinned>`; GitHub Actions only)
@@ -29,7 +29,7 @@ try {
   ok(setup.code === 0 && /enabled/.test(setup.out), 'binfmt_misc: .wasm files go to inkwasi');
   const add = await sh('apk add gawk 2>&1 | grep -E "^(OK|ERROR)"; command -v gawk', 300000);
   ok(/OK: gawk installed/.test(add.out) && /\/usr\/local\/bin\/gawk/.test(add.out), 'apk add gawk (WebAssembly catalog build, /usr/local/bin/gawk)');
-  const nat = await sh('apk add --native gawk 2>&1 | tail -2; ls /usr/bin/gawk 2>&1', 300000);
+  const nat = await sh('apk add --native -X https://dl-cdn.alpinelinux.org/alpine/v3.24/main gawk 2>&1 | tail -2; ls /usr/bin/gawk 2>&1', 300000);
   const haveNative = /^\/usr\/bin\/gawk$/m.test(nat.out);
   await sh("cd /root && printf 'a,1\\nb,2\\nc,39\\n' > t.csv && printf 'x y\\nz w\\n' > w.txt");
   const T = [ // [name, command, expected output]
@@ -45,11 +45,11 @@ try {
     ['"cmd" | getline', `gawk 'BEGIN{"echo piped" | getline v; print v}'`, /^piped$/],
     ['print | "cmd"', `gawk 'BEGIN{print "b\\na" | "sort"; close("sort")}'`, /^a\nb$/],
     ['output to a file', "cd /root && gawk 'BEGIN{print \"saved\" > \"o.txt\"}' && cat o.txt", /^saved$/],
-    ['syntax error exit 1', "gawk 'BEGIN{print (}'; echo rc=$?", /rc=1$/],
+    ['syntax error exit 2', "gawk 'BEGIN{print (}'; echo rc=$?", /syntax error[\s\S]*rc=2$/],
   ];
   for (const [name, cmd, re] of T) {
     const w = await sh(cmd);
-    ok(re.test(w.out) && !/LinkError|unreachable|Exec format/.test(w.out), `${name} [CI-Node]`);
+    ok(re.test(w.out) && !/LinkError|unreachable|Exec format/.test(w.out), `${name} [CI-Node]` + (re.test(w.out) ? '' : ': got ' + JSON.stringify(w.out.slice(0, 120))));
     if (haveNative) {
       const l = await sh(cmd.replace(/\bgawk\b/g, '/usr/bin/gawk'));
       if (l.out === w.out) same++; else { gaps++; console.log(`GAP ${name}:\n--- wasm\n${w.out}\n--- alpine\n${l.out}`); }

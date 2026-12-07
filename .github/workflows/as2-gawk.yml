@@ -1,5 +1,5 @@
 name: AS2 gawk on unkernel
-# GNU Awk 5.3.2 of the catalog (built here, release wasm-tools-41, b_gawk) in an unkernel Alpine guest from Node 24, through
+# GNU Awk 5.3.2 of the catalog (built here, release wasm-tools-42, b_gawk) in an unkernel Alpine guest from Node 24, through
 # InkShell's bridge (inkwasi.js + wasi.js): system(), pipes and files; compared with Alpine's own gawk. tests/as2-gawk.mjs
 on:
   push:
