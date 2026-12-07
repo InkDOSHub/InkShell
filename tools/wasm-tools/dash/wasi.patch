@@ -1,0 +1,210 @@
+--- a/src/jobs.c
++++ b/src/jobs.c
+@@ -70,6 +70,11 @@
+ #include "memalloc.h"
+ #include "error.h"
+ #include "mystring.h"
++#ifdef __wasi__
++#include <errno.h>
++#include <string.h>
++#include "var.h"
++#endif
+ #include "system.h"
+ 
+ /* mode flags for set_curjob */
+@@ -968,7 +973,20 @@
+ 	sigblockall(NULL);
+ 	vforked++;
+ 
++#ifdef __wasi__
++	/* SH-WASM: no vfork in WebAssembly; the host channel starts the command with this shell's 0/1/2 */
++	pid = ink_dash_spawn(argv, environment());
++	if (pid < 0) {
++		int e = errno;
++		vforked = 0;
++		sigclearmask();
++		freejob(jp);
++		exitstatus = e == ENOENT ? 127 : 126;
++		sh_error("%s: %s", argv[0], ink_dash_msg[0] ? ink_dash_msg : strerror(e));
++	}
++#else
+ 	pid = vfork();
++#endif
+ 
+ 	if (!pid) {
+ 		forkchild(jp, n, FORK_FG);
+--- a/src/eval.c
++++ b/src/eval.c
+@@ -62,6 +62,12 @@
+ #include "error.h"
+ #include "show.h"
+ #include "mystring.h"
++#ifdef __wasi__
++#include <errno.h>
++#include <fcntl.h>
++#include <string.h>
++#include <sys/wait.h>
++#endif
+ #ifndef SMALL
+ #include "myhistedit.h"
+ #endif
+@@ -555,6 +561,79 @@
+  * of all the rest.)
+  */
+ 
++#ifdef __wasi__
++int ink_pipemode;
++pid_t ink_lastpid;
++
++/*
++ * SH-WASM2: no fork in WebAssembly. The elements run in turn in this shell with stdin/stdout on the pipes: an external
++ * command starts without waiting (evalcommand, ink_pm), a builtin, function or compound command runs here (so its
++ * variables stay set, like ksh's last pipe element). Then every started program is waited for; the status is the last
++ * element's. A builtin early in a pipeline that writes more than a pipe holds (64 KB) would block: not handled yet.
++ */
++STATIC int
++ink_evalpipe(union node *n, int flags)
++{
++	struct nodelist *lp;
++	int prevfd = -1;
++	int pip[2];
++	int s0, s1;
++	int k = 0, i, last = 0;
++	pid_t pids[64];
++	int sts[64];
++
++	if (n->npipe.backgnd)
++		sh_error("a pipeline with & is not supported yet (no fork in WebAssembly)");
++	flushall();
++	s0 = fcntl(0, F_DUPFD, 10);
++	s1 = fcntl(1, F_DUPFD, 10);
++	flags &= ~EV_EXIT;
++	for (lp = n->npipe.cmdlist ; lp ; lp = lp->next) {
++		pip[0] = pip[1] = -1;
++		if (lp->next && pipe(pip) < 0) {
++			if (prevfd >= 0)
++				close(prevfd);
++			sh_error("Pipe call failed");
++		}
++		if (prevfd >= 0) {
++			dup2(prevfd, 0);
++			close(prevfd);
++		}
++		if (pip[1] >= 0) {
++			dup2(pip[1], 1);
++			close(pip[1]);
++		} else if (s1 >= 0)
++			dup2(s1, 1);
++		ink_pipemode = lp->n->type == NCMD;
++		ink_lastpid = 0;
++		last = evaltree(lp->n, flags);
++		ink_pipemode = 0;
++		flushall();
++		if (k < 64) {
++			pids[k] = ink_lastpid;
++			sts[k] = last;
++			k++;
++		}
++		prevfd = pip[0];
++	}
++	if (s0 >= 0) {
++		dup2(s0, 0);
++		close(s0);
++	}
++	if (s1 >= 0) {
++		dup2(s1, 1);
++		close(s1);
++	}
++	for (i = 0; i < k; i++)
++		if (pids[i] > 0) {
++			int st = 0;
++			ink_dash_waitpid(pids[i], &st);
++			sts[i] = WIFEXITED(st) ? WEXITSTATUS(st) : 128 + WTERMSIG(st);
++		}
++	return k ? sts[k - 1] : last;
++}
++#endif
++
+ STATIC int
+ evalpipe(union node *n, int flags)
+ {
+@@ -565,6 +644,9 @@
+ 	int pip[2];
+ 	int status = 0;
+ 
++#ifdef __wasi__
++	return ink_evalpipe(n, flags);
++#endif
+ 	TRACE(("evalpipe(0x%lx) called\n", (long)n));
+ 	pipelen = 0;
+ 	for (lp = n->npipe.cmdlist ; lp ; lp = lp->next)
+@@ -747,6 +829,11 @@
+ 	char **nargv;
+ 	int vflags;
+ 	int vlocal;
++#ifdef __wasi__
++	int ink_pm = ink_pipemode; /* this command is a pipeline element (ink_evalpipe) */
++
++	ink_pipemode = 0;
++#endif
+ 
+ 	errlinno = lineno = cmd->ncmd.linno;
+ 	if (funcline)
+@@ -897,7 +984,22 @@
+ 
+ 	default:
+ 		/* Fork off a child process if necessary. */
++#ifdef __wasi__
++		if (ink_pm) { /* SH-WASM2: a pipeline element: start it, the pipeline waits */
++			pid_t p = ink_dash_spawn(argv, environment());
++			if (p < 0) {
++				int e = errno;
++				status = e == ENOENT ? 127 : 126;
++				sh_error("%s: %s", argv[0], ink_dash_msg[0] ? ink_dash_msg : strerror(e));
++			}
++			ink_lastpid = p;
++			status = 0;
++			goto out;
++		}
++		if (1) { /* no exec in place: start and wait, EV_EXIT then exits with the status */
++#else
+ 		if (!(flags & EV_EXIT) || have_traps()) {
++#endif
+ 			INTOFF;
+ 			jp = vforkexec(cmd, argv, path, cmdentry.u.index);
+ 			break;
+--- a/src/exec.c
++++ b/src/exec.c
+@@ -33,6 +33,7 @@
+  */
+ 
+ #include <sys/types.h>
++#include <sys/wait.h>
+ #include <sys/stat.h>
+ #include <unistd.h>
+ #include <fcntl.h>
+@@ -113,7 +114,24 @@
+ 	int exerrno;
+ 
+ 	envp = environment();
++#ifdef __wasi__
++	/* SH-WASM2: a WebAssembly program cannot replace itself: start the command, wait, exit with its status */
++	(void)idx; (void)path;
++	{
++		int st = 0;
++		pid_t p;
++		flushall();
++		p = ink_dash_spawn(argv, envp);
++		if (p >= 0) {
++			ink_dash_waitpid(p, &st);
++			_exit(WIFEXITED(st) ? WEXITSTATUS(st) : 128 + WTERMSIG(st));
++		}
++		e = errno;
++	}
++	if (0) {
++#else
+ 	if (strchr(argv[0], '/') != NULL) {
++#endif
+ 		tryexec(argv[0], argv, envp);
+ 		e = errno;
+ 	} else {

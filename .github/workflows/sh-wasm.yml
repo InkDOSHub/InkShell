@@ -1,5 +1,5 @@
 name: SH-WASM dash (WebAssembly) vs BusyBox sh
-# dash 0.5.12 of the catalog (release wasm-tools-46, item SH-WASM, measure) vs the BusyBox sh of an unkernel Alpine guest from Node 24,
+# dash 0.5.12 of the catalog (release wasm-tools-47, items SH-WASM, SH-WASM2) vs the BusyBox sh of an unkernel Alpine guest from Node 24,
 # through InkShell's bridge (inkwasi.js + wasi.js): the same loop in both + which shell features work without fork. tests/sh-wasm.mjs
 on:
   push:
