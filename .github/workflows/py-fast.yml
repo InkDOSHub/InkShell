@@ -1,0 +1,30 @@
+name: PY-FAST python3.wasm vs native CPython (measure)
+# Item PY-FAST (Fila SPEED), measure first: the catalog python3.wasm (wasm-tools-37) in Node's WASI vs the runner's native
+# CPython 3.12, and the same file after binaryen wasm-opt -O3 (build-flag option). tests/py-fast.mjs. [CI-Node]
+on:
+  push:
+    paths: ['tests/py-fast.mjs', '.github/workflows/py-fast.yml']
+  workflow_dispatch:
+jobs:
+  pyfast:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12.0' }
+      - name: python3.wasm from the catalog (sha256 checked)
+        run: |
+          e=$(awk -F '\t' '$1 == "python3"' overlay/etc/inksoc/wasm-catalog)
+          timeout 300 curl -fsSL --retry 3 -o $RUNNER_TEMP/python3.wasm "$(printf '%s' "$e" | cut -f2)"
+          echo "$(printf '%s' "$e" | cut -f3)  $RUNNER_TEMP/python3.wasm" | sha256sum -c
+      - name: wasm-opt -O3 (binaryen version_123 release, pinned)
+        continue-on-error: true
+        run: |
+          timeout 300 curl -fsSL --retry 3 https://github.com/WebAssembly/binaryen/releases/download/version_123/binaryen-version_123-x86_64-linux.tar.gz | tar xz -C $RUNNER_TEMP
+          timeout 900 $RUNNER_TEMP/binaryen-version_123/bin/wasm-opt -O3 --enable-bulk-memory --enable-sign-ext --enable-mutable-globals --enable-nontrapping-float-to-int \
+            $RUNNER_TEMP/python3.wasm -o $RUNNER_TEMP/python3-o3.wasm && ls -l $RUNNER_TEMP/python3*.wasm
+      - name: measure
+        run: cd $RUNNER_TEMP && timeout 900 node $GITHUB_WORKSPACE/tests/py-fast.mjs $RUNNER_TEMP/python3.wasm $RUNNER_TEMP/python3-o3.wasm
