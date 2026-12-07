@@ -243,7 +243,7 @@ Baseline (BENCH-IOS #392): InkShell WASM python3 ~6x slower than a-Shell native 
 | # | Item | Pts | State |
 |---|---|---|---|
 | NET-CI | the CI relay test (net2) stops failing PRs on a reset of the free relay: A2 retried once on "Connection reset by peer", said in the SUMMARY; any other failure still fails | 1 | **done (#393, 1 of 2 rounds)**: in its own CI the A2 reset happened and the retry passed (RESULT OK, resets 1) |
-| SCORE | `docs/SCORE.md`: coverage, effectiveness (parity with Alpine tools), speed (x native CI + x a-Shell iPhone), stability (boot, session, CI green rate), from numbers already measured | 1 | done (#PR) |
+| SCORE | `docs/SCORE.md`: coverage, effectiveness (parity with Alpine tools), speed (x native CI + x a-Shell iPhone), stability (boot, session, CI green rate), from numbers already measured | 1 | done (#394) |
 | IPAD-CHECK | owner's checklist on the iPad/iPhone: boot, reload, apk add, edit + save, files key, memtest 3G, offline reload | 0 | queued (owner) |
 | FIX-CHECK | fix only what IPAD-CHECK finds | ? | queued |
 | MNT-FIX | only if the owner uses big /mnt files; else a known limit in docs/LIMITS.md | (2) | owner decides |
@@ -526,7 +526,7 @@ Fila proposta (ganho est. / pts): 89 awk WASM sem exnref ou fallback ao busybox 
 | 2026-12-07 | 5 | ALLWASM: `apk add --all-wasm` | #389 | 0,5 |
 | 2026-12-07 | 5 | BENCH-IOS: tools/bench_ios.py (a-Shell native vs InkShell on the iPad) | #391 | 0,5 |
 | 2026-12-07 | 5 | NET-CI (STABLE-1): net2 relay test retries once after a relay reset | #393 | 1 |
-| 2026-12-07 | 5 | SCORE (STABLE-1): docs/SCORE.md (tool decision, coverage, speed, stability, platform limit) | #PR | 1 |
+| 2026-12-07 | 5 | SCORE (STABLE-1): docs/SCORE.md (tool decision, coverage, speed, stability, platform limit) | #394 | 1 |
 
 ## Fora (sem ponto até o dono mandar)
 Compat Windows InkSoC; Steam/CEF/jogos/instaladores; Wine WASM; JIT x86 antes do terminal; Blink; x86→WASM no aparelho; inkbuild/compilar git/ssh/gcc/node; apps gráficos, servidores, threads WASI; visual Hub/InkOS que não sirva o terminal.
