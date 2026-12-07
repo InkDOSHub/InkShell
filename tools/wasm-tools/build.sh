@@ -767,6 +767,41 @@ xsltproc fc9eb0ef5f660aaa9da7c4a43a9367bfb827d735c07744ae9e7c5b9d17e73703
 EOF2
 }
 
+# item AS6b: Graphviz 12.0.0 (`dot -V`: 20240704.0754) as built by the a-Shell project, REUSED unchanged (same repository and release as
+# b_ashell above; the archive graphviz.tar.gz is sha256 pinned). Upstream: https://gitlab.com/graphviz/graphviz/-/tree/12.0.0, EPL-1.0
+# (LICENSE-graphviz.txt in the release). Plain WASI, except gvpr (ashell_system/getcwd, answered by wasi.js). dot holds every layout
+# (neato, twopi, circo, fdp, sfdp, osage, patchwork: picked by argv[0]); gxl2gv is also gv2gxl/dot2gxl/gxl2dot by argv[0]. Left out:
+# diffimg (its module does not validate) and the shell script gvmap.sh. dot's text layout (libgd + FreeType) needs font files: without
+# them it still draws but prints "Could not find/open font" and exits 1. graphviz-fonts.tgz = the Liberation fonts 2.1.5 (SIL OFL 1.1,
+# metric-compatible with Times New Roman, Arial and Courier New; from Alpine's font-liberation package, sha256 pinned) under the names
+# dot looks for (TimesNewRoman.ttf, Times.ttf, Arial.ttf, Helvetica.ttf, Courier.ttf, CourierNew.ttf: symbolic links); wasi.js points
+# DOTFONTPATH there for these programs.
+GV_TOOLS="dot acyclic bcomps ccomps cluster dijkstra edgepaint gc gml2gv graphml2gv gv2gml gvcolor gvgen gvmap gvpack gvpr gxl2gv mm2gv nop prune sccmap tred unflatten"
+b_ashell_graphviz() {
+  d=$WORK/graphviz; rm -rf "$d"; mkdir -p "$d/x" "$d/f" "$d/fonts"
+  curl -fsSL --retry 3 -o "$d/gv.tar.gz" https://github.com/holzschu/a-Shell-commands/releases/download/0.1/graphviz.tar.gz
+  echo "2aef8678fe2d4c2f6856223ac8a01123131e8db45956912a1fe39ffed1657ec9  $d/gv.tar.gz" | sha256sum -c -
+  tar -xzf "$d/gv.tar.gz" -C "$d/x"
+  for n in $GV_TOOLS; do
+    cp "$d/x/graphviz_install/bin/$n" "$OUT/$n.wasm"
+    [ "$(head -c 4 "$OUT/$n.wasm" | od -An -tx1 | tr -d ' \n')" = 0061736d ] || { echo "$n: not a wasm module"; exit 1; }
+    [ -f "$d/x/graphviz_install/man/man1/$n.1" ] && cp "$d/x/graphviz_install/man/man1/$n.1" "$OUT/man-$n.txt"
+  done
+  for n in neato twopi circo fdp sfdp osage patchwork; do cp "$d/x/graphviz_install/man/man1/$n.1" "$OUT/man-$n.txt" 2>/dev/null || true; done
+  curl -fsSL --retry 3 -o "$OUT/LICENSE-graphviz.txt" https://gitlab.com/graphviz/graphviz/-/raw/12.0.0/LICENSE
+  echo "cc07bd2bd6ba843a9a2865ed891d5a3b5835a64bab6fa90945403ee53965d46f  $OUT/LICENSE-graphviz.txt" | sha256sum -c -
+  curl -fsSL --retry 3 -o "$d/fl.apk" https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/font-liberation-2.1.5-r2.apk
+  echo "1885d07fa033c00cca3a354e7cc65dfc9ddc1c77eef31aa18911cbb908db56ef  $d/fl.apk" | sha256sum -c -
+  tar -xzf "$d/fl.apk" -C "$d/f" 2>/dev/null || true # an Alpine package = gzip'd tar segments (signature, control, data)
+  for s in Serif Sans Mono; do cp "$d/f/usr/share/fonts/liberation/Liberation$s-Regular.ttf" "$d/fonts/"; done
+  curl -fsSL --retry 3 -o "$d/fonts/LICENSE-Liberation-OFL.txt" https://raw.githubusercontent.com/liberationfonts/liberation-fonts/main/LICENSE
+  echo "93fed46019c38bbe566b479d22148e2e8a1e85ada614accb0211c37b2c61c19b  $d/fonts/LICENSE-Liberation-OFL.txt" | sha256sum -c -
+  (cd "$d/fonts" && ln -s LiberationSerif-Regular.ttf TimesNewRoman.ttf && ln -s LiberationSerif-Regular.ttf Times.ttf &&
+    ln -s LiberationSans-Regular.ttf Arial.ttf && ln -s LiberationSans-Regular.ttf Helvetica.ttf &&
+    ln -s LiberationMono-Regular.ttf Courier.ttf && ln -s LiberationMono-Regular.ttf CourierNew.ttf &&
+    tar --owner=0 --group=0 --numeric-owner --sort=name --mtime=@0 -cf - * | gzip -n -9 > "$OUT/graphviz-fonts.tgz")
+}
+
 # b_ prefix: functions named zip, unzip... would hide those commands
-for t in "$@"; do case $t in 7zz) sevenzip ;; ffmpeg|magick|qpdf) $t ;; sqlite3|jq|lua|zip|unzip|rg|hashsum|coreutils|qjs|sed|find|awk|xz|tar|gzip|bzip2|zstd|bc|file|less|grep|vim|nano|curl|git|make|python3|diffutils|patch|openssl|ashell|ashell_xml|gawk) b_$t ;; *) echo "unknown tool $t"; exit 2 ;; esac; done
+for t in "$@"; do case $t in 7zz) sevenzip ;; ffmpeg|magick|qpdf) $t ;; sqlite3|jq|lua|zip|unzip|rg|hashsum|coreutils|qjs|sed|find|awk|xz|tar|gzip|bzip2|zstd|bc|file|less|grep|vim|nano|curl|git|make|python3|diffutils|patch|openssl|ashell|ashell_xml|ashell_graphviz|gawk) b_$t ;; *) echo "unknown tool $t"; exit 2 ;; esac; done
 ls -l "$OUT"
