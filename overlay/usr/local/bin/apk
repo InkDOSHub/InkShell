@@ -10,11 +10,13 @@
 # - A catalog entry whose first file ends in "/" (clang) is a .tar.gz unpacked into that folder; then
 #   /etc/inksoc/wasm-setup/NAME FOLDER (if there) finishes it and prints the paths it made (links...),
 #   which "apk del NAME" removes with the folder.
+# - "apk add --all-wasm" installs every catalog program (item ALLWASM): one after another, a failed one does
+#   not stop the rest; ends with a count and the names that failed (run it again to retry only those).
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 APK=/sbin/apk; [ -x $APK ] || APK=/usr/sbin/apk
 [ -n "$INKSOC_APK" ] && APK=$INKSOC_APK # item B3: tests point this at a fake apk
-CATS="/etc/inksoc/wasm-catalog.local /etc/inksoc/wasm-catalog"
-DB=/var/lib/inksoc-wasm
+CATS=${INKSOC_CATS:-"/etc/inksoc/wasm-catalog.local /etc/inksoc/wasm-catalog"} # INKSOC_CATS, INKSOC_WASM_DB: tests only
+DB=${INKSOC_WASM_DB:-/var/lib/inksoc-wasm}
 cmd=
 for a in "$@"; do case "$a" in -*) ;; *) cmd=$a; break ;; esac; done
 if [ "$(id -u)" -ne 0 ] && [ -z "$INKSOC_APK" ]; then
@@ -185,10 +187,11 @@ timed_apk() {
 case "$cmd" in
 add|del)
   # split the names: WebAssembly ones are handled here, the rest (and all options) go to apk
-  n=$#; wasm=; x86=; seen=; prev=
+  n=$#; wasm=; x86=; seen=; prev=; all=
   for a in "$@"; do
     case "$a" in
       --x86|--native) x86=1; continue ;;
+      --all-wasm) [ "$cmd" = add ] && { all=1; continue; } ;;
       --no-mirror) INKSOC_NO_MIRROR=1; continue ;; # item M11d: the real file, not a stub
       -*) set -- "$@" "$a"; prev=$a; continue ;;
     esac
@@ -200,6 +203,15 @@ add|del)
   done
   shift "$n"
   rc=0
+  if [ -n "$all" ]; then # item ALLWASM: every catalog name once (the first catalog that has it wins, as entry does)
+    names=$(for c in $CATS; do [ -f "$c" ] && cat "$c"; done | awk -F '\t' '!/^#/ && NF >= 6 && !s[$1]++ { print $1 }')
+    ok=0; bad=
+    for nm in $names; do if install_one "$nm"; then ok=$((ok + 1)); else bad="$bad $nm"; fi; done # not $p: progress() sets p
+    echo "apk: --all-wasm: $ok of $(echo $names | wc -w) WebAssembly programs installed${bad:+; failed:$bad (run it again to retry them)}"
+    [ -n "$bad" ] && rc=1
+    left=; for a in "$@"; do case "$a" in -*|"$cmd") ;; *) left=1 ;; esac; done
+    [ -z "$left" ] && [ -z "$wasm" ] && exit "$rc"
+  fi
   for p in $wasm; do if [ "$cmd" = add ]; then install_one "$p" || rc=1; else del_one "$p"; fi; done
   # only options and the command left: nothing more for apk
   if [ -n "$wasm" ]; then
