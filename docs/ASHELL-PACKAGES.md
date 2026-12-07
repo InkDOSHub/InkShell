@@ -56,9 +56,9 @@ Points: 1 = easy, 2 = medium, 3.5 = hard (CLAUDE.md scale). "reuse" = copy the a
 | checkbashisms | Perl script (third-party release v2.24.1) | GPL-2.0-or-later | n/a | Alpine package (x86 path) | skip: use `apk add --x86` | 0 |
 | markdown-it | tar.gz (30 MB, JS) | MIT | JS (qjs) | quickjs yes | reuse as qjs script bundle; check size | group 5 (1) |
 | imgcat | shell script (iTerm2 protocol) | BSD-2-Clause | n/a | no | skip until the terminal draws inline images (UI item) | 0 |
-| pandoc | upstream `pandoc-3.10.wasm.zip` (jgm) | GPL-2.0-or-later | not checked | no | reuse upstream release | group 6 (measure first) |
-| swift-format | upstream kkebo/swift-format wasm | Apache-2.0 | not checked | no | reuse | group 6 (measure first) |
-| graphviz | tar.gz (4.5 MB) | EPL-1.0 / CPL | not checked | no | check | group 6 |
+| pandoc | upstream `pandoc-3.10.wasm.zip` (jgm; 15.5 MB zip, 55.9 MB wasm, sha256 b47c9de5…) | GPL-2.0-or-later | **AS6:** WASI only; [CI-Node] --version and markdown→html OK, ~0.45 s, peak RSS 271-276 MB (Node baseline included); [CI-WebKit] compiles in 489 ms | no | **catalog via mirror.txt** (big file), GPL separate program with the jgm source tag; measure a run's memory in WebKit in that item | AS6a (proposed, 2 pts) |
+| swift-format | upstream kkebo/swift-format wasm (604.0.0, 50.8 MB, sha256 73d0f9db…) | Apache-2.0 | **AS6:** WASI only; [CI-Node] --version and format OK, ~0.2-0.3 s, peak RSS 207-264 MB; [CI-WebKit] compiles in 333 ms | no | works, but 51 MB for a Swift-only formatter: **skip** unless the owner asks | — |
+| graphviz | a-Shell `graphviz.tar.gz` (4.3 MB: 26 programs, 10.2 MB unpacked; `dot` 4.3 MB, graphviz 12.0.0, sha256 4d80bf81…) | EPL-1.0 / CPL | **AS6:** WASI only; [CI-Node] `dot -V` OK 26 ms, peak RSS 159 MB; `dot -Tsvg` writes the SVG but exits 1, and cannot open a named input file under Node's WASI ("Bad file descriptor": stdin works); argv[0] picks the layout engine; [CI-WebKit] compiles in 25 ms | no | **catalog (small)** after checking the file open and exit 1 through the InkShell bridge | AS6b (proposed, 1.5 pts) |
 | llvm, llvm-18, llvm-22 | tar.gz | Apache-2.0 with LLVM exception | not checked | **clang 22 already in catalog** | skip | 0 |
 | texlive 2024-26, texlive_fonts | tar.gz 795 MB (2026) | many (LPPL, GPL...) | not checked | no | skip (size) | 0 |
 | Jupyter | tar.gz 65 MB | mixed | not checked | no | skip | 0 |
@@ -73,7 +73,7 @@ Points: 1 = easy, 2 = medium, 3.5 = hard (CLAUDE.md scale). "reuse" = copy the a
 | 3 | bat, sd, fq, yq, glow, numbat, sg, age, minisign, betterleaks, json2csv | 3 | reuse; 5 big ones through `catalog/mirror.txt`; split in 2 PRs (small: bat sd numbat age minisign json2csv; big: fq yq glow sg betterleaks) |
 | 4 | xmllint, xmlcatalog, xsltproc | 1.5 | reuse + `ashell_getcwd` shim; XML catalog path env |
 | 5 | figlet, kilo, nnn, oathtool, gnu-pw-mgr, lzmainfo, f2c (+libf2c.a), scheme-s7, shellcheck, markdown-it | 3 | reuse; split by risk: easy (kilo, figlet, oathtool, gnu-pw-mgr, lzmainfo) 1; nnn + f2c + s7 1; shellcheck + markdown-it 1; checkbashisms/imgcat/ufetch skipped |
-| 6 | pandoc, graphviz, swift-format (llvm/texlive/jupyter/editors out) | 1 (measure) | measure size, memory on WebKit, imports first; build items decided after |
+| 6 | pandoc, graphviz, swift-format (llvm/texlive/jupyter/editors out) | 1 (measure) | **measured (AS6, tests/as6-measure.mjs):** all three plain WASI and compile in WebKit; proposed AS6a pandoc (mirror, 2 pts), AS6b graphviz (1.5 pts); swift-format skipped |
 
 Total reuse plan: about 11.5 pts if all go ahead. Order by owner use: 1, 2, 3 (small), 5 (easy), 4, 3 (big), 5, 6.
 
