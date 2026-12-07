@@ -41,6 +41,7 @@ Since ALLWASM, `apk add --all-wasm` installs every catalog program at once. gzip
 |---|---|---|
 | Native iOS (a-Shell, same iPhone), Python benchmark | about **6x** slower overall (geometric mean); compression and sorting 1.6-1.7x; Python loop 6.7x; sha256 33x; cached read 36x; 20 program starts 4x | LIMITS.md, BENCH-IOS |
 | Native Linux (CI), BusyBox inside the kernel | 20-70x slower (shell loop 68x, awk 37x) | LIMITS.md |
+| BusyBox sh vs dash in WebAssembly (`apk add dash`, opt-in) | shell's own work (loops, tests, arithmetic) 9-12x faster in dash; but each `$(...)`, `( )` or `&` starts a new dash (~22 ms, BusyBox ~1.4 ms), so scripts full of `$(...)` are slower; same output on 34 POSIX snippets | SH-WASM2, CI |
 | BusyBox vs WebAssembly catalog, real iPad | grep 480x, sort 50x, gzip 12x, sha256 2.5x faster with WebAssembly | LIMITS.md |
 
 ## 3. Stability

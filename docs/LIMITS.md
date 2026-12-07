@@ -21,7 +21,7 @@ Numbers marked [CI] come from GitHub Actions runners; a real iPad/iPhone can be 
 
 | Work | Limit | Measured |
 |---|---|---|
-| CPU-heavy work (compressing, compiling big projects, long loops) | about 20-70 times slower than the same machine natively | shell loop 68x, awk 37x, `gzip -1` of random data ~1 MB/s (37x) [CI] |
+| CPU-heavy work (compressing, compiling big projects, long loops) | about 20-70 times slower than the same machine natively | shell loop 68x, awk 37x, `gzip -1` of random data ~1 MB/s (37x) [CI]; `apk add dash` runs shell loops 9-12x faster than BusyBox sh, but each `$(...)`/`( )`/`&` costs ~22 ms there (a new dash; no fork in WebAssembly) [CI-Node] |
 | The default BusyBox tools | the WebAssembly versions are much faster on big data; gzip, grep, sort and sha*sum switch to them by themselves at first use, others with `apk add` (run `bench` to compare) | iPad: grep 480x, sort 50x, gzip 12x, sha256 2.5x faster than BusyBox [iPad-real] |
 | Disk writes | about 2x native for plain writes, more for small random ones | 100 MB of zeros 1.8 s (1.7x) [CI] |
 | Memory | Linux gets 320 MB of RAM on Safari (Chrome/Edge: 1024 MB on an 8 GB+ computer, 512 MB on a phone) plus swap (zram + a swap disk in browser storage) | memtest 600 MB on 384 MB RAM passes; Settings > Memory > Test memory checks your device |
