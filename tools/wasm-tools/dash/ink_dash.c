@@ -1,13 +1,148 @@
-/* dash on WASI (item SH-WASM, measure): what wasi-libc lacks. A WebAssembly program cannot copy itself (no fork), so a simple
-   external command starts through the host channel (compat_spawn) and pipelines, subshells, & and $(...) report "Cannot fork".
-   Signals: only signal()/raise(). MIT, InkShell. */
+/* dash on WASI (items SH-WASM, SH-WASM2): what wasi-libc lacks. A WebAssembly program cannot copy itself (no fork):
+   external commands start through the host channel "/dev/inksoc" (wasi.js ctlCall: spawn, wait, kill, dup, dup2, pipe),
+   and a pipeline's elements run one after the other in this shell with their stdin/stdout on the pipes (jobs.c, eval.c
+   patches), external ones started without waiting. Signals: only signal()/raise(). MIT, InkShell. */
 #include <errno.h>
+#include <fcntl.h>
 #include <signal.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include <sys/types.h>
+#include <unistd.h>
 #include <wasi/api.h>
-#include "compat.h"
 #include "sys/wait.h"
 #include "ink_dash.h"
+#undef fcntl
+
+/* ---- the host channel ---- */
+static int ch = -1;
+char ink_dash_msg[160]; /* the host's words for the last failed request */
+typedef struct { char *b; size_t n, cap; } buf;
+static void put(buf *o, const char *s, size_t n)
+{
+  if (o->n + n + 1 > o->cap) {
+    size_t c = o->cap ? o->cap * 2 : 1024; while (c < o->n + n + 1) c *= 2;
+    char *b = realloc(o->b, c); if (!b) abort();
+    o->b = b; o->cap = c;
+  }
+  memcpy(o->b + o->n, s, n); o->n += n; o->b[o->n] = 0;
+}
+static void puts_(buf *o, const char *s) { put(o, s, strlen(s)); }
+static void putf(buf *o, const char *f, ...) { char t[96]; va_list a; va_start(a, f); vsnprintf(t, sizeof t, f, a); va_end(a); puts_(o, t); }
+static void str(buf *o, const char *s)
+{
+  puts_(o, "\"");
+  for (; *s; s++) {
+    unsigned char c = (unsigned char)*s; char e[8];
+    if (c == '"' || c == '\\') { e[0] = '\\'; e[1] = (char)c; put(o, e, 2); }
+    else if (c < 0x20) { snprintf(e, sizeof e, "\\u%04x", c); puts_(o, e); }
+    else put(o, (const char *)&c, 1);
+  }
+  puts_(o, "\"");
+}
+static long num(const char *a, const char *k, long def)
+{
+  char key[32]; snprintf(key, sizeof key, "\"%s\":", k);
+  const char *p = strstr(a, key);
+  return p ? strtol(p + strlen(key), NULL, 10) : def;
+}
+/* one request line -> its answer in ans; 0, or -1 with errno (and ink_dash_msg) */
+static int ask(buf *q, char *ans, size_t cap)
+{
+  ink_dash_msg[0] = 0;
+  if (ch < 0) {
+    ch = open("/dev/inksoc", O_RDWR);
+    if (ch < 0) { int e = errno; snprintf(ink_dash_msg, sizeof ink_dash_msg, "cannot open the host channel /dev/inksoc: %s", strerror(e)); free(q->b); errno = e; return -1; }
+  }
+  puts_(q, "\n");
+  for (size_t o = 0; o < q->n;) { ssize_t w = write(ch, q->b + o, q->n - o); if (w <= 0) { int e = errno; free(q->b); snprintf(ink_dash_msg, sizeof ink_dash_msg, "host channel write: %s", strerror(e)); errno = e; return -1; } o += (size_t)w; }
+  free(q->b);
+  size_t n = 0;
+  while (n + 1 < cap && (n == 0 || ans[n - 1] != '\n')) { ssize_t r = read(ch, ans + n, cap - 1 - n); if (r <= 0) { errno = EIO; snprintf(ink_dash_msg, sizeof ink_dash_msg, "host channel read failed"); return -1; } n += (size_t)r; }
+  ans[n] = 0;
+  long e = num(ans, "error", 0);
+  if (e) {
+    const char *m = strstr(ans, "\"msg\":\"");
+    if (m) { m += 7; size_t k = strcspn(m, "\""); if (k >= sizeof ink_dash_msg) k = sizeof ink_dash_msg - 1; memcpy(ink_dash_msg, m, k); ink_dash_msg[k] = 0; }
+    errno = (int)e; return -1;
+  }
+  return 0;
+}
+
+/* ---- processes ---- */
+pid_t ink_dash_spawn(char **argv, char **envp)
+{
+  buf q = {0}; char ans[512], cwd[1024];
+  puts_(&q, "{\"op\":\"spawn\",\"argv\":[");
+  for (int i = 0; argv[i]; i++) { if (i) puts_(&q, ","); str(&q, argv[i]); }
+  puts_(&q, "]");
+  if (getcwd(cwd, sizeof cwd) && strcmp(cwd, "/")) { puts_(&q, ",\"cwd\":"); str(&q, cwd); }
+  puts_(&q, ",\"env\":[");
+  for (char **e = envp; e && *e; e++) { if (e != envp) puts_(&q, ","); str(&q, *e); }
+  puts_(&q, "]}");
+  if (ask(&q, ans, sizeof ans) < 0) return -1;
+  return (pid_t)num(ans, "pid", -1);
+}
+/* statuses that wait3 (dash's dowait, any child) took: a pipeline element's pid is not in the job table, so its status is
+   kept here for ink_dash_waitpid (the last 64) */
+static struct { pid_t pid; int st; } seen[64];
+static int nseen, oldest;
+static pid_t ink_waitpid(pid_t p, int *s, int o)
+{
+  if (p > 0) for (int i = 0; i < nseen; i++) if (seen[i].pid == p) {
+    if (s) *s = seen[i].st;
+    seen[i].pid = 0; return p;
+  }
+  buf q = {0}; char ans[256];
+  putf(&q, "{\"op\":\"wait\",\"pid\":%d%s}", (int)p, (o & WNOHANG) ? ",\"nohang\":true" : "");
+  if (ask(&q, ans, sizeof ans) < 0) return -1;
+  int st = (int)num(ans, "status", 0); pid_t r = (pid_t)num(ans, "pid", -1);
+  if (s) *s = st;
+  if (p == -1 && r > 0) {
+    int k = nseen < 64 ? nseen++ : (oldest++ % 64);
+    seen[k].pid = r; seen[k].st = st;
+  }
+  return r;
+}
+pid_t wait3(int *st, int fl, struct rusage *ru) { (void)ru; return ink_waitpid(-1, st, fl & WNOHANG); }
+pid_t ink_dash_waitpid(pid_t p, int *st) { pid_t r; while ((r = ink_waitpid(p, st, 0)) < 0 && errno == EINTR); return r; }
+int kill(pid_t p, int s)
+{
+  buf q = {0}; char ans[128];
+  putf(&q, "{\"op\":\"kill\",\"pid\":%d,\"sig\":%d}", (int)p, s);
+  return ask(&q, ans, sizeof ans) < 0 ? -1 : 0;
+}
+
+/* ---- descriptors ---- */
+static int fdop(const char *req)
+{
+  buf q = {0}; char ans[128];
+  puts_(&q, req);
+  if (ask(&q, ans, sizeof ans) < 0) return -1;
+  return (int)num(ans, "fd", -1);
+}
+int dup(int f) { char t[64]; snprintf(t, sizeof t, "{\"op\":\"dup\",\"fd\":%d,\"min\":0}", f); return fdop(t); }
+int dup2(int f, int g) { char t[64]; snprintf(t, sizeof t, "{\"op\":\"dup2\",\"from\":%d,\"to\":%d}", f, g); return fdop(t); }
+int pipe(int f[2])
+{
+  buf q = {0}; char ans[128];
+  puts_(&q, "{\"op\":\"pipe\"}");
+  if (ask(&q, ans, sizeof ans) < 0) return -1;
+  f[0] = (int)num(ans, "r", -1); f[1] = (int)num(ans, "w", -1);
+  return 0;
+}
+int ink_fcntl(int fd, int cmd, ...)
+{
+  va_list a; va_start(a, cmd); int arg = va_arg(a, int); va_end(a);
+  if (cmd == F_DUPFD || cmd == F_DUPFD_CLOEXEC) { char t[64]; snprintf(t, sizeof t, "{\"op\":\"dup\",\"fd\":%d,\"min\":%d}", fd, arg); return fdop(t); }
+  if (cmd == F_SETFD) return 0; /* copies are close-on-exec already */
+  if (cmd == F_GETFD) return 0;
+  return fcntl(fd, cmd, arg);
+}
+
+/* ---- signals: only what wasi-libc emulates ---- */
 int sigaction(int sig, const struct sigaction *a, struct sigaction *old)
 {
   void (*prev)(int) = SIG_DFL;
@@ -23,19 +158,9 @@ int sigdelset(sigset_t *s, int n) { *s &= ~(1u << (n & 31)); return 0; }
 int sigismember(const sigset_t *s, int n) { return (*s >> (n & 31)) & 1; }
 int sigprocmask(int how, const sigset_t *s, sigset_t *old) { (void)how; (void)s; if (old) *old = 0; return 0; }
 int sigsuspend(const sigset_t *s) { (void)s; errno = EINTR; return -1; }
-int kill(pid_t p, int s) { (void)p; (void)s; errno = ENOSYS; return -1; }
-int pipe(int f[2]) { (void)f; errno = ENOSYS; return -1; }
-int dup(int f) { (void)f; errno = ENOSYS; return -1; }
-int dup2(int f, int g) { if (f == g) return g; int e = __wasi_fd_renumber(f, g); if (e) { errno = e; return -1; } return g; }
 int execve(const char *p, char *const a[], char *const e[]) { (void)p; (void)a; (void)e; errno = ENOSYS; return -1; }
 pid_t vfork(void) { errno = ENOSYS; return -1; }
 pid_t getpgrp(void) { return 1; }
 int setpgid(pid_t p, pid_t g) { (void)p; (void)g; return 0; }
 pid_t tcgetpgrp(int f) { (void)f; errno = ENOTTY; return -1; }
 int tcsetpgrp(int f, pid_t p) { (void)f; (void)p; errno = ENOTTY; return -1; }
-pid_t wait3(int *st, int fl, struct rusage *ru) { (void)ru; return waitpid(-1, st, fl & WNOHANG); }
-pid_t ink_dash_spawn(char **argv, char **envp)
-{
-  int io[3] = { COMPAT_INHERIT, COMPAT_INHERIT, COMPAT_INHERIT };
-  return compat_spawn(argv, envp, NULL, io);
-}

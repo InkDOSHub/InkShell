@@ -62,5 +62,11 @@ pid_t tcgetpgrp(int);
 int tcsetpgrp(int, pid_t);
 struct rusage;
 pid_t wait3(int *, int, struct rusage *);
-pid_t ink_dash_spawn(char **argv, char **envp); /* ink_dash.c: start argv with stdin/stdout/stderr inherited */
+pid_t ink_dash_spawn(char **argv, char **envp); /* ink_dash.c: start argv; its stdin/stdout/stderr = this shell's 0/1/2 now */
+pid_t ink_dash_waitpid(pid_t, int *); /* blocking wait for one pid, also one that wait3 already took */
+extern char ink_dash_msg[160]; /* the host's words for the last failed request */
+extern int ink_pipemode; /* eval.c: a pipeline element is running; jobs.c starts its program without waiting */
+extern pid_t ink_lastpid;
+int ink_fcntl(int, int, ...);
+#define fcntl ink_fcntl /* F_DUPFD over the host channel (dash savefd) */
 #endif
