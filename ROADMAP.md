@@ -555,6 +555,7 @@ Fila proposta (ganho est. / pts): 89 awk WASM sem exnref ou fallback ao busybox 
 | 2026-12-07 | 5 | SH-WASM2b: dash sub-shells as a new dash (fork emulation) | #398 | 3 |
 | 2026-12-07 | 5 | PY-FAST measure: python3.wasm vs native, wasm-opt -O3 | #399 | 1 |
 | 2026-12-07 | 5 | HASH-FAST: measure only, travado (read-bound) | #401 | 1 queimado |
+| 2026-12-07 | 5 | BENCH-NARROW: bench table fits a phone held upright (owner's iPhone) | #PR | 0.5 |
 
 ## Fora (sem ponto até o dono mandar)
 Compat Windows InkSoC; Steam/CEF/jogos/instaladores; Wine WASM; JIT x86 antes do terminal; Blink; x86→WASM no aparelho; inkbuild/compilar git/ssh/gcc/node; apps gráficos, servidores, threads WASI; visual Hub/InkOS que não sirva o terminal.
