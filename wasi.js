@@ -419,6 +419,26 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
     if ((fd === -2 || fd === -100) && cwdChanged && s[0] !== '/') s = shellCwd + '/' + s; // after ashell_chdir
     return sys(nr, [lfd, BASE, ...extra], cstr(s), outLen);
   };
+  // rename across disks, as mv does: copy a regular file (read/write in SIZE pieces through the host channel), keep its mode,
+  // then remove the source; a folder or another kind of file keeps EXDEV (the program then copies itself or reports it)
+  const moveAcross = (a, s1, b, s2) => {
+    const st = sys(262, [a, BASE, BASE + 4096, 0x100], s1, 4096 + 144); // newfstatat, no follow
+    if (st.r < 0) return errno(st.r);
+    const mode = new DataView(st.out.buffer, st.out.byteOffset + 4096).getUint32(24, true);
+    if ((mode & 0o170000) !== 0o100000) return errno(-18);
+    const src = sys(257, [a, BASE, 0x80000, 0], s1).r; if (src < 0) return errno(src);
+    const dst = sys(257, [b, BASE, 1 | 0x40 | 0x200 | 0x80000, mode & 0o7777], s2).r; // O_WRONLY|O_CREAT|O_TRUNC|O_CLOEXEC
+    if (dst < 0) { sys(3, [src]); return errno(dst); }
+    let r;
+    for (;;) {
+      const g = sys(0, [src, BASE, SIZE], null, SIZE); r = g.r; if (r <= 0) break;
+      const w = sys(1, [dst, BASE, r], g.out.subarray(0, r)); if (w.r !== r) { r = w.r < 0 ? w.r : -5; break; }
+    }
+    sys(3, [src]); const c = sys(3, [dst]).r;
+    if (r < 0 || c < 0) { sys(263, [b, BASE, 0], s2); return errno(r < 0 ? r : c); } // a half copy is removed, the source stays
+    sys(263, [a, BASE, 0], s1);
+    return 0;
+  };
   const filestat = (b, ptr) => {
     const s = new DataView(b.buffer, b.byteOffset), d = dv();
     const ns = (o) => BigInt(s.getUint32(o, true)) * 1000000000n + BigInt(s.getUint32(o + 8, true));
@@ -570,7 +590,9 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
     path_rename: (fd, p, n, fd2, p2, n2) => {
       const a = at(fd, str(p, n)), b = at(fd2, str(p2, n2)); if (a == null || b == null) return 8;
       const s1 = cstr(str(p, n)), s2 = cstr(str(p2, n2)), d = new Uint8Array(4096 + s2.length); d.set(s1); d.set(s2, 4096);
-      const { r } = sys(264, [a, BASE, b, BASE + 4096], d); return r < 0 ? errno(r) : 0;
+      const { r } = sys(264, [a, BASE, b, BASE + 4096], d);
+      if (r === -18) return moveAcross(a, s1, b, s2); // EXDEV: /tmp and ~ are different disks (AS3a: sd -i writes its temp file in TMPDIR)
+      return r < 0 ? errno(r) : 0;
     },
     path_readlink: (fd, p, n, buf, len, np) => { const { r, out } = pathCall(267, fd, p, n, [BASE + 4096, len], 4096 + len); if (r < 0) return errno(r); u8().set(out.subarray(4096, 4096 + r), buf); dv().setUint32(np, r, true); return 0; },
     path_symlink: (p, n, fd, p2, n2) => {
