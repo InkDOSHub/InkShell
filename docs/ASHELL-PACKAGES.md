@@ -30,7 +30,7 @@ Points: 1 = easy, 2 = medium, 3.5 = hard (CLAUDE.md scale). "reuse" = copy the a
 | hexdump, getopt, which, strings, mktemp, printf, expr, basename, dirname | yes (`strings` 410 KB, others 30-100 KB) | BSD; `strings` looks like LLVM (Apache-2.0 with LLVM exception) | plain WASI; `strings` needs `ashell_getcwd` | busybox has all (BSD output differs: hexdump -C, getopt) | optional: reuse only where the owner wants BSD behaviour; default = skip | group 1 (0.5) |
 | base64, comm, cut, expand, fmt, fold, join, nl, paste, seq, split, csplit, unexpand | yes | BSD / base64.sourceforge | plain WASI | **yes: uutils coreutils (+ busybox)** | skip (parity test vs Alpine only) | 0 |
 | ufetch | script, not wasm | MIT? | n/a | no | skip (own `fetch` would be a 0.5 pt UI item) | 0 |
-| gawk | yes (541 KB) | GPL-3.0-or-later (separate program) | plain WASI + `ashell_system` | onetrue-awk, busybox awk | reuse (shim `ashell_system`); source = gnu.org gawk version + a-Shell patches (find exact version: `gawk --version` after install) | 1 |
+| gawk | yes (541 KB, GNU Awk 5.2.1) | GPL-3.0-or-later (separate program) | plain WASI + `ashell_system` | onetrue-awk, busybox awk | **built here instead (AS2, owner 7/12):** a-Shell publishes no source for its gawk changes, so its binary cannot meet GPL-3; GNU Awk 5.3.2 from ftp.gnu.org, `b_gawk` (wasm-tools-41), system()/pipes through the host channel (compat) | 2 |
 | bat | yes (`bat.wasm3`, 5.7 MB) | MIT OR Apache-2.0 | plain WASI | no | reuse | group 3 |
 | sd | yes (1.6 MB) | MIT | plain WASI | no | reuse | group 3 |
 | fq | yes (`fq.wasm`, 25 MB) | MIT | plain WASI + sock_* | no | reuse + mirror | group 3 |
@@ -69,7 +69,7 @@ Points: 1 = easy, 2 = medium, 3.5 = hard (CLAUDE.md scale). "reuse" = copy the a
 | Group | Content | Pts | Notes |
 |---|---|---|---|
 | 1 | BSD/util-linux text tools: banner, ncal, col, colrm, column, jot, lam, look, morse, rs (+ optional hexdump/getopt/which BSD builds); shim for the 3 `ashell_*` imports; one release | 2 | reuse; 13 uutils tools + busybox ones are skipped (parity test vs Alpine only); parity gaps listed in the catalog description |
-| 2 | gawk | 1 | reuse; GPL-3 separate program: needs source link of the exact gawk version + a-Shell patches; `ashell_system` through the host process channel |
+| 2 | gawk | 2 | **built here (AS2):** GNU Awk 5.3.2, upstream source in the release, changes in `b_gawk`; system()/pipes through the host channel; no extensions/MPFR/|& |
 | 3 | bat, sd, fq, yq, glow, numbat, sg, age, minisign, betterleaks, json2csv | 3 | reuse; 5 big ones through `catalog/mirror.txt`; split in 2 PRs (small: bat sd numbat age minisign json2csv; big: fq yq glow sg betterleaks) |
 | 4 | xmllint, xmlcatalog, xsltproc | 1.5 | reuse + `ashell_getcwd` shim; XML catalog path env |
 | 5 | figlet, kilo, nnn, oathtool, gnu-pw-mgr, lzmainfo, f2c (+libf2c.a), scheme-s7, shellcheck, markdown-it | 3 | reuse; split by risk: easy (kilo, figlet, oathtool, gnu-pw-mgr, lzmainfo) 1; nnn + f2c + s7 1; shellcheck + markdown-it 1; checkbashisms/imgcat/ufetch skipped |
