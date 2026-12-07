@@ -57,6 +57,8 @@ export function parseInfo(bytes) {
   const home = envs.find((e) => e.startsWith('HOME='));
   if (/^python3?(\.\d+)?(\.wasm)?$/.test(name) && home && !envs.some((e) => e.startsWith('INK_OUT='))) envs.unshift('INK_OUT=' + home.slice(5).replace(/\/+$/, '') + '/Output');
   if (/^python3?(\.\d+)?(\.wasm)?$/.test(name) && !envs.some((e) => e.startsWith('PIP_ROOT_USER_ACTION='))) envs.unshift('PIP_ROOT_USER_ACTION=ignore'); // root console: no pip warning (BOOT-SAFE)
+  // AS3a: TMPDIR=/tmp when the shell has none (Linux default; sd -i and other Rust tools unwrap it: a panic without it)
+  if (!envs.some((e) => e.startsWith('TMPDIR='))) envs.push('TMPDIR=/tmp');
   // AS6b: Graphviz (a-Shell build) looks for fonts in iOS folders; the catalog's graphviz-fonts are in /usr/share/fonts/graphviz
   if (/^(dot|neato|twopi|circo|fdp|sfdp|osage|patchwork|gvpack|gvmap|edgepaint)(\.wasm)?$/.test(name) && !envs.some((e) => e.startsWith('DOTFONTPATH='))) envs.unshift('DOTFONTPATH=/usr/share/fonts/graphviz');
   return { path: parts[0], args: parts.slice(1, sep), envs };
@@ -197,6 +199,11 @@ export function fastKey(b) {
 }
 /** Shipped cwdSlot of the catalog modules, by fastKey (no search, no hash on the first run). */
 export const KNOWN = {};
+// null = the module has no wasi-libc cwd (older libc: relative paths follow the preopens); cwdSlot's search
+// finds a false "/" pointer in these (item AS3a: bat, sd, numbat of the a-Shell builds), so it is skipped
+KNOWN['5691307:85c895cb'] = null; // bat.wasm (a-Shell build, wasm-tools-45)
+KNOWN['1550890:93678730'] = null; // sd.wasm (a-Shell build, wasm-tools-45)
+KNOWN['1987642:ef01b8fa'] = null; // numbat.wasm (a-Shell build, wasm-tools-45)
 KNOWN['30915451:664cae6'] = { ptr: 5121112, lit: 792157 }; // python3.wasm (Pillow with FreeType/WebP/TIFF, item 86)
 KNOWN['24470606:a4a50657'] = { ptr: 20570696, lit: 16866701 }; // ruby.wasm
 KNOWN['2115894:7d0408b4'] = { ptr: 8487468, lit: 8416887 }; // 7zip.wasm
@@ -222,8 +229,8 @@ function slotOf(bytes, slots, onSlot, k) {
   let s, hit = !!k && slots.has(k); // item 93: a known file version needs no look at the bytes (the page may not send them)
   if (hit) s = slots.get(k);
   else {
-    const fk = fastKey(bytes), known = KNOWN[fk], key = k || (known ? fk : moduleKey(bytes));
-    hit = slots.has(key); s = hit ? slots.get(key) : known || cwdSlot(bytes);
+    const fk = fastKey(bytes), known = KNOWN[fk], key = k || (known !== undefined ? fk : moduleKey(bytes));
+    hit = slots.has(key); s = hit ? slots.get(key) : known !== undefined ? known : cwdSlot(bytes);
     if (!hit) { slots.set(key, s); if (onSlot) onSlot(key, s); }
   }
   cwdStats.push({ hit, ms: performance.now() - t });
@@ -412,6 +419,26 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
     if ((fd === -2 || fd === -100) && cwdChanged && s[0] !== '/') s = shellCwd + '/' + s; // after ashell_chdir
     return sys(nr, [lfd, BASE, ...extra], cstr(s), outLen);
   };
+  // rename across disks, as mv does: copy a regular file (read/write in SIZE pieces through the host channel), keep its mode,
+  // then remove the source; a folder or another kind of file keeps EXDEV (the program then copies itself or reports it)
+  const moveAcross = (a, s1, b, s2) => {
+    const st = sys(262, [a, BASE, BASE + 4096, 0x100], s1, 4096 + 144); // newfstatat, no follow
+    if (st.r < 0) return errno(st.r);
+    const mode = new DataView(st.out.buffer, st.out.byteOffset + 4096).getUint32(24, true);
+    if ((mode & 0o170000) !== 0o100000) return errno(-18);
+    const src = sys(257, [a, BASE, 0x80000, 0], s1).r; if (src < 0) return errno(src);
+    const dst = sys(257, [b, BASE, 1 | 0x40 | 0x200 | 0x80000, mode & 0o7777], s2).r; // O_WRONLY|O_CREAT|O_TRUNC|O_CLOEXEC
+    if (dst < 0) { sys(3, [src]); return errno(dst); }
+    let r;
+    for (;;) {
+      const g = sys(0, [src, BASE, SIZE], null, SIZE); r = g.r; if (r <= 0) break;
+      const w = sys(1, [dst, BASE, r], g.out.subarray(0, r)); if (w.r !== r) { r = w.r < 0 ? w.r : -5; break; }
+    }
+    sys(3, [src]); const c = sys(3, [dst]).r;
+    if (r < 0 || c < 0) { sys(263, [b, BASE, 0], s2); return errno(r < 0 ? r : c); } // a half copy is removed, the source stays
+    sys(263, [a, BASE, 0], s1);
+    return 0;
+  };
   const filestat = (b, ptr) => {
     const s = new DataView(b.buffer, b.byteOffset), d = dv();
     const ns = (o) => BigInt(s.getUint32(o, true)) * 1000000000n + BigInt(s.getUint32(o + 8, true));
@@ -563,7 +590,9 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
     path_rename: (fd, p, n, fd2, p2, n2) => {
       const a = at(fd, str(p, n)), b = at(fd2, str(p2, n2)); if (a == null || b == null) return 8;
       const s1 = cstr(str(p, n)), s2 = cstr(str(p2, n2)), d = new Uint8Array(4096 + s2.length); d.set(s1); d.set(s2, 4096);
-      const { r } = sys(264, [a, BASE, b, BASE + 4096], d); return r < 0 ? errno(r) : 0;
+      const { r } = sys(264, [a, BASE, b, BASE + 4096], d);
+      if (r === -18) return moveAcross(a, s1, b, s2); // EXDEV: /tmp and ~ are different disks (AS3a: sd -i writes its temp file in TMPDIR)
+      return r < 0 ? errno(r) : 0;
     },
     path_readlink: (fd, p, n, buf, len, np) => { const { r, out } = pathCall(267, fd, p, n, [BASE + 4096, len], 4096 + len); if (r < 0) return errno(r); u8().set(out.subarray(4096, 4096 + r), buf); dv().setUint32(np, r, true); return 0; },
     path_symlink: (p, n, fd, p2, n2) => {
