@@ -73,5 +73,6 @@ union node;
 int ink_forkshell(struct job *, union node *, int, int); /* ink_sub.c (SH-WASM2b): a sub-shell = a new dash with the text */
 void ink_dash_subinit(void); /* ink_sub.c: in that new dash, take the parent's state first */
 int ink_heretmp(const char *, size_t); /* ink_sub.c: big here-document in a deleted temp file */
+const char *ink_prompt(const char *); /* ink_sub.c (SH-WASM2c): bash/ash escapes of PS1 written out */
 #define fcntl ink_fcntl /* F_DUPFD over the host channel (dash savefd) */
 #endif

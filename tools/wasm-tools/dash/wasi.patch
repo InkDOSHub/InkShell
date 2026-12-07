@@ -303,6 +303,18 @@
  	if (minusc)
  		evalstring(minusc, sflag ? 0 : EV_EXIT);
  
+--- a/src/parser.c
++++ b/src/parser.c
+@@ -1622,6 +1622,9 @@
+ 		break;
+ 	}
+ 
++#ifdef __wasi__
++	prompt = ink_prompt(prompt); /* SH-WASM2c: the bash/ash escapes of Alpine's PS1 */
++#endif
+ 	return expandstr(prompt);
+ }
+ 
 --- a/src/redir.c
 +++ b/src/redir.c
 @@ -356,6 +356,11 @@

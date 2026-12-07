@@ -1,4 +1,4 @@
-// SH-WASM / SH-WASM2: dash 0.5.12 as WebAssembly (release wasm-tools-48) vs the BusyBox sh of the guest, on the unkernel kernel
+// SH-WASM / SH-WASM2: dash 0.5.12 as WebAssembly (release wasm-tools-49) vs the BusyBox sh of the guest, on the unkernel kernel
 // through InkShell's bridge (inkwasi.js + wasi.js). Measures the same shell loop in both, and lists which shell features work
 // without fork: commands, redirection, pipes and here-documents through the host channel, sub-shells ($(...), ( ), &, builtins
 // in a pipe) as a new dash with the command's text and the shell state (SH-WASM2b), and the same POSIX snippets in both shells.
@@ -63,6 +63,7 @@ const F = [
   ['exit status of ( exit 3 ) and cd inside ( )', 'cd /tmp; (cd / && exit 3); echo "$? $(pwd)"', /^3 \/tmp$/, 1],
   ['builtin loop writing 20000 lines into a pipe', 'i=0; while [ $i -lt 20000 ]; do echo line$i; i=$((i+1)); done | wc -l', /^\s*20000$/, 1],
   ['pipeline with & and $!', 'printf "a\\n" | cat > /tmp/bg.txt & p=$!; wait $p; cat /tmp/bg.txt; [ -n "$p" ] && echo pid', /^a\npid$/, 1],
+  ['interactive prompt: PS1 escapes written out (\\w -> ~)', "cd /root && echo 'echo hi' | PS1='\\[\\033[36m\\]\\w \\$ ' dash -i 2>&1 | tr -d '\\033'", /\[36m~ # hi/, 1],
   ['here-document bigger than a pipe write (5000 bytes)', 'cat <<EOF | wc -c\n' + 'x'.repeat(5000) + '\nEOF', /^\s*5001$/, 1],
 ];
 for (const [name, cmd, re, must] of F) {
