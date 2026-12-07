@@ -28,6 +28,25 @@ Numbers marked [CI] come from GitHub Actions runners; a real iPad/iPhone can be 
 | Writing near the storage limit | slower while the disk is almost full | 4-14 MB/s [CI] |
 | Long downloads | the free relay closes a session after some hundred MB; `wget` and `apk` continue where they stopped (`wget -O -` to a pipe cannot continue) | |
 
+## Against native iOS (same iPhone, item BENCH-IOS)
+
+`tools/bench_ios.py` (Python standard library only, best of 2) on one iPhone 17 Pro Max (iPhone18,2), 2026-12-07:
+a-Shell = native iOS Python 3.13; InkShell = the catalog python3 3.12 (WebAssembly in Safari, files on the Linux disk).
+
+| Task | a-Shell (native) | InkShell (WASM) | InkShell is |
+|---|---|---|---|
+| Python loop 3M | 0.100 s | 0.671 s | 6.7x slower |
+| sha256 32 MB | 0.010 s (3094 MB/s) | 0.328 s (97.5 MB/s) | 33x slower (native uses the CPU's SHA instructions) |
+| zlib -6, 6.7 MB text | 0.118 s (57 MB/s) | 0.191 s (35 MB/s) | 1.6x slower |
+| sort 1M floats | 0.113 s | 0.190 s | 1.7x slower |
+| write 128 MB + fsync | 0.043 s (2988 MB/s) | 0.227 s (564 MB/s) | 5.3x slower |
+| read 128 MB (cached) | 0.004 s | 0.144 s (887 MB/s) | 36x slower (native = a memory copy) |
+| 20 program starts | 0.011 s | 0.044 s | 4x slower |
+
+Geometric mean: about 6x slower than native for WebAssembly programs of the catalog. Plain compute (compression, sorting)
+is close to native (1.6-1.7x); hashing and cached reads are where native hardware shortcuts win. BusyBox tools that run
+inside the emulated kernel are slower still (20-70x in CI, see above): prefer the WebAssembly programs (`apk add`).
+
 ## Does not fit
 
 - Servers reachable from outside: programs listening on a port are reachable only from inside the terminal (`127.0.0.1`).
