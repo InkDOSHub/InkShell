@@ -197,6 +197,11 @@ export function fastKey(b) {
 }
 /** Shipped cwdSlot of the catalog modules, by fastKey (no search, no hash on the first run). */
 export const KNOWN = {};
+// null = the module has no wasi-libc cwd (older libc: relative paths follow the preopens); cwdSlot's search
+// finds a false "/" pointer in these (item AS3a: bat, sd, numbat of the a-Shell builds), so it is skipped
+KNOWN['5691307:85c895cb'] = null; // bat.wasm (a-Shell build, wasm-tools-45)
+KNOWN['1550890:93678730'] = null; // sd.wasm (a-Shell build, wasm-tools-45)
+KNOWN['1987642:ef01b8fa'] = null; // numbat.wasm (a-Shell build, wasm-tools-45)
 KNOWN['30915451:664cae6'] = { ptr: 5121112, lit: 792157 }; // python3.wasm (Pillow with FreeType/WebP/TIFF, item 86)
 KNOWN['24470606:a4a50657'] = { ptr: 20570696, lit: 16866701 }; // ruby.wasm
 KNOWN['2115894:7d0408b4'] = { ptr: 8487468, lit: 8416887 }; // 7zip.wasm
@@ -222,8 +227,8 @@ function slotOf(bytes, slots, onSlot, k) {
   let s, hit = !!k && slots.has(k); // item 93: a known file version needs no look at the bytes (the page may not send them)
   if (hit) s = slots.get(k);
   else {
-    const fk = fastKey(bytes), known = KNOWN[fk], key = k || (known ? fk : moduleKey(bytes));
-    hit = slots.has(key); s = hit ? slots.get(key) : known || cwdSlot(bytes);
+    const fk = fastKey(bytes), known = KNOWN[fk], key = k || (known !== undefined ? fk : moduleKey(bytes));
+    hit = slots.has(key); s = hit ? slots.get(key) : known !== undefined ? known : cwdSlot(bytes);
     if (!hit) { slots.set(key, s); if (onSlot) onSlot(key, s); }
   }
   cwdStats.push({ hit, ms: performance.now() - t });
