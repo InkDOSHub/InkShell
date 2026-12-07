@@ -1,0 +1,24 @@
+name: HASH-FAST sha256 in the page (measure)
+# Item HASH-FAST step 1: WebCrypto vs the catalog hashsum.wasm on 32 MB in the CI WebKit and Chromium, plus the copy cost
+# of the planned fast path. tests/hash-fast-measure.mjs. Run on change or by hand.
+on:
+  push:
+    paths: ['tests/hash-fast-measure.mjs', '.github/workflows/hash-fast.yml']
+  workflow_dispatch:
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Install Playwright
+        run: timeout 300 sh -c 'npm i -s --no-save --no-package-lock playwright@1.49.1 && npx playwright install --with-deps chromium webkit'
+      - name: hashsum.wasm from the catalog (sha256 checked)
+        run: |
+          e=$(awk -F '\t' '$1 == "hashtools"' overlay/etc/inksoc/wasm-catalog)
+          timeout 120 curl -fsSL --retry 3 -o $RUNNER_TEMP/hashsum.wasm "$(printf '%s' "$e" | cut -f2)"
+          echo "$(printf '%s' "$e" | cut -f3)  $RUNNER_TEMP/hashsum.wasm" | sha256sum -c
+      - name: measure
+        run: timeout 300 node tests/hash-fast-measure.mjs $RUNNER_TEMP/hashsum.wasm
