@@ -259,6 +259,8 @@ Expected result: ~85-90% of daily use within 1.5-5x native. Plain Python loops s
 | # | Item | Today | Plan | Expected | Daily weight | Pts | State |
 |---|---|---|---|---|---|---|---|
 | SH-WASM | shell scripts: dash 0.5.12 as WebAssembly (`apk add dash`, opt-in; /bin/sh stays BusyBox) | loop: BusyBox sh in the kernel | measure (owner 7/12, allowed during STABLE-1): same loop in both + which features work without fork; owner's fork vfydr2m9wk-ops/InkShell-test to try it on its own Pages | measured: loop 20000 BusyBox sh 835 ms, dash 96 ms = **8.7x** faster (incl. guest exec), `dash -c true` 20 ms [CI-Node]; without fork 3/11 work (built-ins, exit status, `( )`); not yet: external programs (spawn from dash answers ENOSYS while gawk/git spawn fine: cause open), redirection (needs dup in the host channel), pipes, `$(...)`, here-documents, `&` (need pipe + fork emulation: a new dash with the text) | high | 1 | **done (#396)**: next SH-WASM2 (~4-6 pts, owner decides) |
+| SH-WASM2a | dash: external commands, redirection, pipes, here-documents, `exec` without fork (host channel ops dup/dup2/pipe in wasi.js; dash/wasi.patch: pipeline elements in turn on pipes, exec = start + wait + exit) | 3/11 features | 25 POSIX snippets give the same output as BusyBox sh; loop speed kept | RESULT | high | 2 | in progress (#PR) |
+| SH-WASM2b | dash fork emulation: `$(...)`, `( )` in a pipe, `&`, `wait` (a new dash with the command's text + the shell state) | - | after 2a | - | high | 3 | queued |
 | PY-FAST | Python | loop 6.7x | see the note in Fila STABLE-1 (build flags, CPython 3.13/3.14, fewer bridge calls) | 3-5x | high | 2-3 | queued |
 | HASH-FAST | sha256sum etc. | 33x | WebCrypto of the page up to ~64 MB (note in Fila STABLE-1) | 2-5x | medium | 2 | queued |
 | JS-JIT | JavaScript (`qjs` is an interpreter) | ~20-50x, not measured | a `js`/`node`-like command that runs the script in the page's JavaScript engine (Safari JIT), files through the bridge | 1-2x | medium | 2-3 | queued |
@@ -549,6 +551,7 @@ Fila proposta (ganho est. / pts): 89 awk WASM sem exnref ou fallback ao busybox 
 | 2026-12-07 | 5 | NET-CI (STABLE-1): net2 relay test retries once after a relay reset | #393 | 1 |
 | 2026-12-07 | 5 | SCORE (STABLE-1): docs/SCORE.md (tool decision, coverage, speed, stability, platform limit) | #394 | 1 |
 | 2026-12-07 | 5 | SH-WASM (measure): dash as WebAssembly vs BusyBox sh | #396 | 1 |
+| 2026-12-07 | 5 | SH-WASM2a: dash commands, redirection, pipes without fork | #PR | 2 |
 
 ## Fora (sem ponto até o dono mandar)
 Compat Windows InkSoC; Steam/CEF/jogos/instaladores; Wine WASM; JIT x86 antes do terminal; Blink; x86→WASM no aparelho; inkbuild/compilar git/ssh/gcc/node; apps gráficos, servidores, threads WASI; visual Hub/InkOS que não sirva o terminal.
