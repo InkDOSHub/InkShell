@@ -554,3 +554,61 @@ int ink_heretmp(const char *p, size_t len)
 		sh_error("cannot read the here-document file: %s", strerror(errno));
 	return fd;
 }
+
+/* SH-WASM2c: Alpine's PS1 (and InkShell's) uses bash/ash escapes that dash does not know: \w \W \u \h \$ \n \\ \e \033 and
+   the \[ \] markers. Written out here; the rest goes to dash's own $VAR expansion (expandstr). */
+const char *ink_prompt(const char *p)
+{
+	static char out[2048];
+	const char *home = lookupvar("HOME"), *pwd = lookupvar("PWD"), *v;
+	size_t n = 0, hl = home ? strlen(home) : 0;
+	char tmp[8];
+
+	if (!strchr(p, '\\'))
+		return p;
+#define PUT(s) do { const char *s_ = (s); size_t l_ = strlen(s_); if (n + l_ < sizeof out) { memcpy(out + n, s_, l_); n += l_; } } while (0)
+	for (; *p; p++) {
+		if (*p != '\\' || !p[1]) {
+			tmp[0] = *p; tmp[1] = 0; PUT(tmp);
+			continue;
+		}
+		switch (*++p) {
+		case '[': case ']': break;
+		case 'e': PUT("\033"); break;
+		case '0':
+			if (p[1] == '3' && p[2] == '3') { PUT("\033"); p += 2; } else PUT("\\0");
+			break;
+		case 'n': PUT("\n"); break;
+		case '\\': PUT("\\\\"); break;
+		case 'w':
+			if (!pwd) pwd = "";
+			if (hl > 1 && !strncmp(pwd, home, hl) && (pwd[hl] == '/' || !pwd[hl])) { PUT("~"); PUT(pwd + hl); }
+			else PUT(pwd);
+			break;
+		case 'W':
+			if (!pwd) pwd = "";
+			if (hl > 1 && !strcmp(pwd, home)) PUT("~");
+			else { v = strrchr(pwd, '/'); PUT(v && v[1] ? v + 1 : pwd); }
+			break;
+		case 'u':
+			v = lookupvar("USER");
+			if (!v || !*v) v = lookupvar("LOGNAME");
+			PUT(v && *v ? v : (home && !strcmp(home, "/root") ? "root" : "user"));
+			break;
+		case 'h':
+		case 'H':
+			v = lookupvar("HOSTNAME");
+			PUT(v && *v ? v : "localhost");
+			break;
+		case '$':
+			v = lookupvar("USER");
+			PUT((v && !strcmp(v, "root")) || (home && !strcmp(home, "/root")) ? "#" : "$");
+			break;
+		default:
+			tmp[0] = '\\'; tmp[1] = *p; tmp[2] = 0; PUT(tmp);
+		}
+	}
+#undef PUT
+	out[n] = 0;
+	return out;
+}
