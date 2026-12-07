@@ -67,6 +67,10 @@ const wasm = async (file) => {
 };
 
 const res = { native: native(), wasm: await wasm(process.argv[2]) };
+// option 4 of PY-FAST: C accelerator modules missing in python3.wasm (pure-Python fallback = slower)
+const ACC = ['_json', '_pickle', '_datetime', '_decimal', '_heapq', '_bisect', '_random', '_struct', '_csv', '_elementtree', 'pyexpat', '_sqlite3', '_sha2', '_sha256', '_blake2', '_md5', 'zlib', 'binascii', 'math', '_statistics', 'array', 'unicodedata', '_ctypes', '_lzma', '_bz2', 'select', '_socket', '_ssl', 'readline'];
+writeFileSync(join(dir, 'acc.py'), 'import importlib\nm=[]\nfor n in ' + JSON.stringify(ACC) + ':\n    try: importlib.import_module(n)\n    except Exception: m.append(n)\nprint("missing " + (",".join(m) or "-"))\nimport json.decoder as d; print("json_c " + str(d.scanstring.__module__ != "json.decoder"))\n');
+const acc = await runWasm(process.argv[2], ['/w/acc.py']);
 if (process.argv[3] && existsSync(process.argv[3])) res.o3 = await wasm(process.argv[3]);
 console.log(JSON.stringify(res, null, 1));
 const names = ['loop', 'calls', 'dicts', 'json', 'regex', 'sha256', 'sort', 'start'];
@@ -78,6 +82,7 @@ for (const n of names) {
   sum.push(`${n}: ${a} / ${b} (${x(b, a)})` + (res.o3 ? ` / ${c} (${x(c, a)}; O3 vs now ${x(b, c)})` : ''));
 }
 const geo = (k) => { const v = names.filter((n) => res[k] && res[k][n] && res.native[n]).map((n) => res[k][n] / res.native[n]); return v.length ? Math.exp(v.reduce((s, y) => s + Math.log(y), 0) / v.length).toFixed(1) + 'x' : '?'; };
+sum.push('python3.wasm C modules ' + acc.out.trim().replace(/\s*\n\s*/g, '; '));
 sum.push(`geometric mean vs native: python3.wasm ${geo('wasm')}` + (res.o3 ? `, after wasm-opt -O3 ${res.o3.error ? 'FAIL ' + res.o3.error.slice(-120) : geo('o3')}` : ', wasm-opt -O3: not built'));
 console.log(sum.join('\n'));
 if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, sum.join('\n') + '\n');
