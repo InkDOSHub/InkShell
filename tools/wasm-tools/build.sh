@@ -3,7 +3,7 @@
 # usage: tools/wasm-tools/build.sh TOOL...   TOOL = ffmpeg | magick | qpdf | 7zz | sqlite3 | jq | lua | zip | unzip | rg | hashsum | coreutils | qjs | sed | find | awk | xz | tar | gzip | bzip2 | zstd | bc | file | less | grep | vim | nano | curl | git | make | python3 | diffutils | patch | openssl
 # env: WASI_SDK (wasi-sdk-33 or later: C++ exceptions), WORK (sources, build dirs), OUT (the .wasm files)
 # CI: .github/workflows/wasm-tools.yml builds them and publishes a GitHub release; the catalog points at it.
-# No GPL in the engine, the page, or the worker. GPL is only a separate catalog program, source in its release (owner, 26/11): GNU grep, nano, git, diffutils 3.12, patch 2.8.1 and make 4.4.1 (the b_* recipes in this file; see THIRD_PARTY_LICENSES.md). Everything else: ffmpeg is built without --enable-gpl and without external libraries (LGPL-2.1+),
+# No GPL in the engine, the page, or the worker. GPL is only a separate catalog program, source in its release (owner, 26/11): GNU grep, nano, git, diffutils 3.12, patch 2.8.1, make 4.4.1 and gawk 5.3.2 (the b_* recipes in this file; see THIRD_PARTY_LICENSES.md). Everything else: ffmpeg is built without --enable-gpl and without external libraries (LGPL-2.1+),
 # 7-Zip without the unRAR code (LGPL-2.1+ and BSD-3-Clause), qpdf (Apache-2.0), ImageMagick (its own Apache-style license),
 # SQLite (public domain), jq (MIT; oniguruma BSD-2-Clause inside), Lua (MIT), Info-ZIP zip/unzip (Info-ZIP license, BSD-style), ripgrep (MIT or Unlicense), hashsum (InkShell's own code, MIT), uutils coreutils (MIT), QuickJS-ng (MIT), uutils sed (MIT), uutils findutils find (MIT; oniguruma BSD-2-Clause inside), one-true-awk (MIT-style Bell Labs license), xz 5.8 (0BSD; liblzma public domain/0BSD), libarchive bsdtar (BSD-2-Clause, BSD-3-Clause; zlib license for zlib, 0BSD for liblzma), gzip (InkShell's own code on zlib, MIT), bzip2 1.0.8 (bzip2 license, BSD-style), zstd 1.5.7 (BSD-3-Clause option of its dual license), Gavin Howard's bc 7.0.3 (BSD-2-Clause; not GNU bc), file/libmagic 5.46 (BSD-2-Clause), less 692 (the BSD-2-Clause style Less License option of its dual license; the GPL-3.0 option is not used), curl (InkShell's own code, MIT).
 set -eu
@@ -26,7 +26,7 @@ CWDL="-Wl,--undefined=chdir"
 STACK="-Wl,-z,stack-size=8388608 $CWDL" # every tool's link line has $STACK
 
 ZLIB=1.3.1 PNG=1.6.44 JPEG=3.0.4 FFMPEG=5.1.9 MAGICK=7.1.1-41 QPDF=11.9.1 SEVENZIP=24.08
-SQLITE=3470200 SQLITE_YEAR=2024 JQ=1.7.1 ONIG=6.9.10 LUA=5.4.7 ZIP=3.0 UNZIP=6.0 RG=14.1.1 UUTILS=0.8.0 QJS=v0.18.0 USED=0.3.0 UFIND=0.9.1 OTAWK=2025-01-16 XZ=5.8.1 LIBARCHIVE=3.8.1 BZIP2=1.0.8 ZSTD=1.5.7 BC=7.0.3 FILE=5.46 LESS=692 GREP=3.12 VIM=9.1.1400 NANO=8.3 NCURSES=6.5 GIT=2.47.1 DIFFUTILS=3.12 PATCH=2.8.1 OPENSSL=3.5.4 GMAKE=4.4.1
+SQLITE=3470200 SQLITE_YEAR=2024 JQ=1.7.1 ONIG=6.9.10 LUA=5.4.7 ZIP=3.0 UNZIP=6.0 RG=14.1.1 UUTILS=0.8.0 QJS=v0.18.0 USED=0.3.0 UFIND=0.9.1 OTAWK=2025-01-16 XZ=5.8.1 LIBARCHIVE=3.8.1 BZIP2=1.0.8 ZSTD=1.5.7 BC=7.0.3 FILE=5.46 LESS=692 GREP=3.12 GAWK=5.3.2 VIM=9.1.1400 NANO=8.3 NCURSES=6.5 GIT=2.47.1 DIFFUTILS=3.12 PATCH=2.8.1 OPENSSL=3.5.4 GMAKE=4.4.1
 PYWLR=python%2F3.12.0%2B20231211-040d5a6 WASIVFS=0.4.0 BINARYEN=124 WASMTIME=44.0.0 FREETYPE=2.13.3 WEBP=1.5.0 TIFF=4.7.0 PILLOW=11.3.0 PILLOW_SHA=3828ee7586cd0b2091b6209e5ad53e20d0649bbe87164a459d0676e035e8f523
 PILLOW_URL=https://files.pythonhosted.org/packages/f3/0d/d0d6dea55cd152ce3d6767bb38a8fc10e33796ba4ba210cbab9354b6d238/pillow-$PILLOW.tar.gz
 
@@ -368,6 +368,26 @@ b_grep() { # GNU grep 3.12 (GPL-3.0-or-later; a separate catalog program, source
     ac_cv_func_fchdir=yes ac_cv_func_getdtablesize=yes ac_cv_func_pipe=yes gl_cv_func_fcntl_f_dupfd_cloexec=yes gl_cv_func_dup2_works=yes gl_cv_func_fdopendir_works=yes \
     ../configure --host=$T --disable-nls --disable-perl-regexp --disable-threads --disable-assert >/dev/null &&
     make -j"$J" -C lib GL_CFLAG_GNULIB_WARNINGS= >/dev/null && make -j"$J" -C src grep GL_CFLAG_GNULIB_WARNINGS= && cp src/grep "$OUT/grep.wasm")
+}
+
+b_gawk() { # GNU Awk 5.3.2 (GPL-3.0-or-later; a separate catalog program, source release in the GitHub release; item AS2): no dynamic extensions, MPFR, readline,
+  # persistent memory or NLS. WASI has no fork/pipe: PIPES_SIMULATED (gawk's own mode for systems without them) reads "cmd" | getline through popen, and the
+  # write pipes (print | "cmd") use popen/pclose as gawk does on VMS/MinGW; popen, pclose and system() run the command through the host channel (compat, item 78). No |& (coprocesses).
+  compat; dl "https://ftp.gnu.org/gnu/gawk/gawk-$GAWK.tar.xz" gawk
+  sed -i 's/^#if defined(VMS) || defined(__MINGW32__)$/#if defined(VMS) || defined(__MINGW32__) || defined(__wasi__)/' "$WORK/gawk/io.c" "$WORK/gawk/builtin.c"
+  # stdin and popen pipes of the InkShell bridge report an unknown file type (st_mode 0): readable too, or gawk says "cannot open `-'"
+  grep -q '__wasi__' "$WORK/gawk/posix/gawkmisc.c" || sed -i 's#^\tcase S_IFCHR:\t/\* ttys, /dev/null, .. \*/$#\tcase 0: /* __wasi__: unknown type (a pipe of the host) */\n&#' "$WORK/gawk/posix/gawkmisc.c"
+  # what WASI lacks and gawk still links: dup2 = fd_renumber (gawk reopens a closed stdin on /dev/null this way); dup only serves gawk_pclose's
+  # "close() + pclose()" kludge, so it returns the same descriptor (the second close is the FILE's, its error is ignored); kill, execl: ENOSYS; getpgrp = 1
+  printf '#include <errno.h>\n#include <sys/types.h>\n#include <wasi/api.h>\nint dup(int f) { return f; }\nint dup2(int f, int g) { if (f == g) return g; int e = __wasi_fd_renumber(f, g); if (e) { errno = e; return -1; } return g; }\nint kill(pid_t p, int s) { (void)p; (void)s; errno = ENOSYS; return -1; }\npid_t getpgrp(void) { return 1; }\nint execl(const char *p, const char *a, ...) { (void)p; (void)a; errno = ENOSYS; return -1; }\n' > "$WORK/gawk/ink_gawk.c"
+  $CC -O2 -c "$WORK/gawk/ink_gawk.c" -o "$WORK/gawk/ink_gawk.o"
+  # compat.h only at make time: force-included during configure it declares stdio, and every AC_CHECK_FUNCS test (snprintf, mkstemp...) fails.
+  # configure rewrites extension/Makefile even with --disable-extensions: an empty one in the build folder
+  rm -rf "$WORK/gawk/b" && mkdir -p "$WORK/gawk/b/extension" && touch "$WORK/gawk/b/extension/Makefile" && (cd "$WORK/gawk/b" && CFLAGS="-O2 $EMU $SJLJ" CPPFLAGS="-I$P/compat" \
+    LDFLAGS="-L$P/lib $STACK" LIBS="$WORK/gawk/ink_gawk.o -lcompat -lsetjmp $EMUL" \
+    ac_cv_func_tzset=yes ../configure --host=$T --disable-nls --disable-extensions --disable-mpfr --without-readline --disable-pma --disable-lint >/dev/null &&
+    m="-O2 -DPIPES_SIMULATED $EMU $SJLJ -I$P/compat -include compat.h -Wno-implicit-function-declaration" &&
+    make -j"$J" -C support CFLAGS="$m" && make -j"$J" gawk CFLAGS="$m" && cp gawk "$OUT/gawk.wasm")
 }
 
 b_nano() { # GNU nano 8.3 (GPL-3.0-or-later; a separate catalog program, source release in the GitHub release) over ncurses 6.5 (MIT-style license; terminal database = the built-in xterm-256color entry); termios/ioctl size over host calls (nano/tty.c); ASCII (no UTF-8), no spell checker, no ^T execute (no fork/pipe), no libmagic/mouse/browser
@@ -748,5 +768,5 @@ EOF2
 }
 
 # b_ prefix: functions named zip, unzip... would hide those commands
-for t in "$@"; do case $t in 7zz) sevenzip ;; ffmpeg|magick|qpdf) $t ;; sqlite3|jq|lua|zip|unzip|rg|hashsum|coreutils|qjs|sed|find|awk|xz|tar|gzip|bzip2|zstd|bc|file|less|grep|vim|nano|curl|git|make|python3|diffutils|patch|openssl|ashell|ashell_xml) b_$t ;; *) echo "unknown tool $t"; exit 2 ;; esac; done
+for t in "$@"; do case $t in 7zz) sevenzip ;; ffmpeg|magick|qpdf) $t ;; sqlite3|jq|lua|zip|unzip|rg|hashsum|coreutils|qjs|sed|find|awk|xz|tar|gzip|bzip2|zstd|bc|file|less|grep|vim|nano|curl|git|make|python3|diffutils|patch|openssl|ashell|ashell_xml|gawk) b_$t ;; *) echo "unknown tool $t"; exit 2 ;; esac; done
 ls -l "$OUT"
