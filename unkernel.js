@@ -41,7 +41,7 @@ const KERNEL = new URL('vendor/unkernel/unkernel.wasm?v=3', location.href);
 // kw.user=, which `kwbox tty login` reads for the console's user. ?user=NAME keeps another one (e.g. ?user=user).
 const BOOT_CMDLINE = 'console=hvc0 rdinit=/init';
 const CONSOLE_USER = (new URLSearchParams(location.search).get('user') || 'root').replace(/[^a-z0-9_-]/g, '') || 'root';
-const OVERLAY = new URL('overlay.tar?v=90', location.href).href;
+const OVERLAY = new URL('overlay.tar?v=92', location.href).href;
 const MIRROR_TXT = new URL('catalog/mirror.txt?v=3', location.href).href;
 
 /* item M11d: catalog/mirror.txt (SHA256 TAB SIZE TAB PATH) -> Map sha256 -> { size, url }; its text goes to the guest */

@@ -1,0 +1,35 @@
+--- a/src/jobs.c
++++ b/src/jobs.c
+@@ -70,6 +70,11 @@
+ #include "memalloc.h"
+ #include "error.h"
+ #include "mystring.h"
++#ifdef __wasi__
++#include <errno.h>
++#include <string.h>
++#include "var.h"
++#endif
+ #include "system.h"
+ 
+ /* mode flags for set_curjob */
+@@ -968,7 +973,20 @@
+ 	sigblockall(NULL);
+ 	vforked++;
+ 
++#ifdef __wasi__
++	/* SH-WASM: no vfork in WebAssembly; the host channel starts the command (PATH search on the host side) */
++	pid = ink_dash_spawn(argv, environment());
++	if (pid < 0) {
++		int e = errno;
++		vforked = 0;
++		sigclearmask();
++		freejob(jp);
++		exitstatus = e == ENOENT ? 127 : 126;
++		sh_error("%s: %s", argv[0], strerror(e));
++	}
++#else
+ 	pid = vfork();
++#endif
+ 
+ 	if (!pid) {
+ 		forkchild(jp, n, FORK_FG);

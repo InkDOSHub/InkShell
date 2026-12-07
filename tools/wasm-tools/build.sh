@@ -26,7 +26,7 @@ CWDL="-Wl,--undefined=chdir"
 STACK="-Wl,-z,stack-size=8388608 $CWDL" # every tool's link line has $STACK
 
 ZLIB=1.3.1 PNG=1.6.44 JPEG=3.0.4 FFMPEG=5.1.9 MAGICK=7.1.1-41 QPDF=11.9.1 SEVENZIP=24.08
-SQLITE=3470200 SQLITE_YEAR=2024 JQ=1.7.1 ONIG=6.9.10 LUA=5.4.7 ZIP=3.0 UNZIP=6.0 RG=14.1.1 UUTILS=0.8.0 QJS=v0.18.0 USED=0.3.0 UFIND=0.9.1 OTAWK=2025-01-16 XZ=5.8.1 LIBARCHIVE=3.8.1 BZIP2=1.0.8 ZSTD=1.5.7 BC=7.0.3 FILE=5.46 LESS=692 GREP=3.12 GAWK=5.3.2 VIM=9.1.1400 NANO=8.3 NCURSES=6.5 GIT=2.47.1 DIFFUTILS=3.12 PATCH=2.8.1 OPENSSL=3.5.4 GMAKE=4.4.1
+SQLITE=3470200 SQLITE_YEAR=2024 JQ=1.7.1 ONIG=6.9.10 LUA=5.4.7 ZIP=3.0 UNZIP=6.0 RG=14.1.1 UUTILS=0.8.0 QJS=v0.18.0 USED=0.3.0 UFIND=0.9.1 OTAWK=2025-01-16 XZ=5.8.1 LIBARCHIVE=3.8.1 BZIP2=1.0.8 ZSTD=1.5.7 BC=7.0.3 FILE=5.46 LESS=692 GREP=3.12 GAWK=5.3.2 VIM=9.1.1400 NANO=8.3 NCURSES=6.5 GIT=2.47.1 DIFFUTILS=3.12 PATCH=2.8.1 OPENSSL=3.5.4 GMAKE=4.4.1 DASH=0.5.12
 PYWLR=python%2F3.12.0%2B20231211-040d5a6 WASIVFS=0.4.0 BINARYEN=124 WASMTIME=44.0.0 FREETYPE=2.13.3 WEBP=1.5.0 TIFF=4.7.0 PILLOW=11.3.0 PILLOW_SHA=3828ee7586cd0b2091b6209e5ad53e20d0649bbe87164a459d0676e035e8f523
 PILLOW_URL=https://files.pythonhosted.org/packages/f3/0d/d0d6dea55cd152ce3d6767bb38a8fc10e33796ba4ba210cbab9354b6d238/pillow-$PILLOW.tar.gz
 
@@ -388,6 +388,21 @@ b_gawk() { # GNU Awk 5.3.2 (GPL-3.0-or-later; a separate catalog program, source
     ac_cv_func_tzset=yes ../configure --host=$T --disable-nls --disable-extensions --disable-mpfr --without-readline --disable-pma --disable-lint >/dev/null &&
     m="-O2 -DPIPES_SIMULATED $EMU $SJLJ -I$P/compat -include compat.h -Wno-implicit-function-declaration" &&
     make -j"$J" -C support CFLAGS="$m" && make -j"$J" gawk CFLAGS="$m" && cp gawk "$OUT/gawk.wasm")
+}
+
+b_dash() { # dash 0.5.12 (BSD-3-Clause; item SH-WASM, measure): the POSIX shell as WebAssembly. No fork in WebAssembly: a simple external command
+  # starts through the host channel (dash/vforkexec.patch + dash/ink_dash.c over compat_spawn); pipelines, subshells, & and $(...) say "Cannot fork".
+  # Signals: only signal()/raise() (wasi-libc emulation); no job control (JOBS=0); no line editing (libedit).
+  compat; dl "http://gondor.apana.org.au/~herbert/dash/files/dash-$DASH.tar.gz" dash
+  echo "6a474ac46e8b0b32916c4c60df694c82058d3297d8b385b74508030ca4a8f28a  $OUT/src-dash-$DASH.tar.gz" | sha256sum -c -
+  grep -q ink_dash_spawn "$WORK/dash/src/jobs.c" || patch -d "$WORK/dash" -p1 < "$here/dash/vforkexec.patch"
+  cp "$here/dash/ink_dash.h" "$P/compat/"; $CC -O2 $EMU -I"$P/compat" -c "$here/dash/ink_dash.c" -o "$WORK/dash/ink_dash.o"
+  # compat.h and ink_dash.h only at make time (forced during configure they break its function checks); mksignames etc. run on the build host
+  (cd "$WORK/dash" && [ -f Makefile ] || CC_FOR_BUILD=cc CFLAGS="-O2 $EMU" LIBS="$EMUL" ./configure --host=$T --build=x86_64-linux-gnu --without-libedit --disable-lineno >/dev/null) &&
+  # builtins.def is the C preprocessor's output of builtins.def.in: made first without the forced headers
+  (cd "$WORK/dash/src" && make builtins.def CFLAGS="-O2 -DJOBS=0 $EMU" >/dev/null) &&
+  (cd "$WORK/dash" && make -j"$J" CFLAGS="-O2 -DJOBS=0 $EMU $SJLJ -I$P/compat -include compat.h -include ink_dash.h -Wno-implicit-function-declaration" \
+    LDFLAGS="-L$P/lib $STACK" LIBS="$WORK/dash/ink_dash.o -lcompat -lsetjmp $EMUL" >/dev/null && cp src/dash "$OUT/dash.wasm")
 }
 
 b_nano() { # GNU nano 8.3 (GPL-3.0-or-later; a separate catalog program, source release in the GitHub release) over ncurses 6.5 (MIT-style license; terminal database = the built-in xterm-256color entry); termios/ioctl size over host calls (nano/tty.c); ASCII (no UTF-8), no spell checker, no ^T execute (no fork/pipe), no libmagic/mouse/browser
@@ -825,5 +840,5 @@ EOF2
 }
 
 # b_ prefix: functions named zip, unzip... would hide those commands
-for t in "$@"; do case $t in 7zz) sevenzip ;; ffmpeg|magick|qpdf) $t ;; sqlite3|jq|lua|zip|unzip|rg|hashsum|coreutils|qjs|sed|find|awk|xz|tar|gzip|bzip2|zstd|bc|file|less|grep|vim|nano|curl|git|make|python3|diffutils|patch|openssl|ashell|ashell_xml|ashell_graphviz|ashell_as3a|gawk) b_$t ;; *) echo "unknown tool $t"; exit 2 ;; esac; done
+for t in "$@"; do case $t in 7zz) sevenzip ;; ffmpeg|magick|qpdf) $t ;; sqlite3|jq|lua|zip|unzip|rg|hashsum|coreutils|qjs|sed|find|awk|xz|tar|gzip|bzip2|zstd|bc|file|less|grep|vim|nano|curl|git|make|python3|diffutils|patch|openssl|ashell|ashell_xml|ashell_graphviz|ashell_as3a|gawk|dash) b_$t ;; *) echo "unknown tool $t"; exit 2 ;; esac; done
 ls -l "$OUT"
