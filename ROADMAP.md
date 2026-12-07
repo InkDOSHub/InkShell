@@ -258,6 +258,7 @@ Expected result: ~85-90% of daily use within 1.5-5x native. Plain Python loops s
 
 | # | Item | Today | Plan | Expected | Daily weight | Pts | State |
 |---|---|---|---|---|---|---|---|
+| SH-WASM | shell scripts: dash 0.5.12 as WebAssembly (`apk add dash`, opt-in; /bin/sh stays BusyBox) | loop: BusyBox sh in the kernel | measure (owner 7/12, allowed during STABLE-1): same loop in both + which features work without fork; owner's fork vfydr2m9wk-ops/InkShell-test to try it on its own Pages | RESULT | high | 1 | in progress (#PR) |
 | PY-FAST | Python | loop 6.7x | see the note in Fila STABLE-1 (build flags, CPython 3.13/3.14, fewer bridge calls) | 3-5x | high | 2-3 | queued |
 | HASH-FAST | sha256sum etc. | 33x | WebCrypto of the page up to ~64 MB (note in Fila STABLE-1) | 2-5x | medium | 2 | queued |
 | JS-JIT | JavaScript (`qjs` is an interpreter) | ~20-50x, not measured | a `js`/`node`-like command that runs the script in the page's JavaScript engine (Safari JIT), files through the bridge | 1-2x | medium | 2-3 | queued |
@@ -265,7 +266,6 @@ Expected result: ~85-90% of daily use within 1.5-5x native. Plain Python loops s
 | BRIDGE-IO | file read/write and program start through the bridge | read 36x, write 5.3x, 20 starts 4x | bigger pieces, fewer copies page <-> kernel <-> program; keep compiled modules for repeated starts | 2-3x | high | 2-3 | queued (measure first) |
 | STAT-MANY | find, ls -R, git status on big folders | not measured | measure first; then batch stat calls in the bridge | ? | medium | 1 (measure) | queued |
 | MEDIA-SIMD | ffmpeg, ImageMagick | not measured | rebuild with WASM SIMD (Safari supports it) | 2-4x | low-medium | 2 | queued |
-| SH-WASM | shell scripts (BusyBox ash inside the kernel) | loop 68x | measure first a shell in WASM (dash/mrsh); fork is the hard part | 10-20x faster | high | 1 (measure), then ? | queued |
 | RUBY-LUA | ruby, lua | like Python | same treatment as PY-FAST | 3-5x | low | 1-2 | queued |
 
 ## Fila STAB (owner 5/12: stabilization; "what works today must work with consistency and session persistence, also with big files; evaluate speed; it is still a terminal adapted to the web, be aware of that limit for some workloads")
@@ -548,6 +548,7 @@ Fila proposta (ganho est. / pts): 89 awk WASM sem exnref ou fallback ao busybox 
 | 2026-12-07 | 5 | BENCH-IOS: tools/bench_ios.py (a-Shell native vs InkShell on the iPad) | #391 | 0,5 |
 | 2026-12-07 | 5 | NET-CI (STABLE-1): net2 relay test retries once after a relay reset | #393 | 1 |
 | 2026-12-07 | 5 | SCORE (STABLE-1): docs/SCORE.md (tool decision, coverage, speed, stability, platform limit) | #394 | 1 |
+| 2026-12-07 | 5 | SH-WASM (measure): dash as WebAssembly vs BusyBox sh | #PR | 1 |
 
 ## Fora (sem ponto até o dono mandar)
 Compat Windows InkSoC; Steam/CEF/jogos/instaladores; Wine WASM; JIT x86 antes do terminal; Blink; x86→WASM no aparelho; inkbuild/compilar git/ssh/gcc/node; apps gráficos, servidores, threads WASI; visual Hub/InkOS que não sirva o terminal.
