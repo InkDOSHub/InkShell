@@ -568,7 +568,7 @@ Fila proposta (ganho est. / pts): 89 awk WASM sem exnref ou fallback ao busybox 
 | 2026-12-07 | 5 | HASH-FAST: measure only, travado (read-bound) | #401 | 1 queimado |
 | 2026-12-07 | 5 | BENCH-NARROW: bench table fits a phone held upright (owner's iPhone) | #404 | 0.5 |
 | 2026-12-07 | 5 | SH-WASM2c: dash prompt escapes (owner's iPhone) | #402 | 0.5 |
-| 2026-12-08 | 6 | WDB-READ: measure the /data disk (wdb) read error near 1 GiB (owner iPhone), CI-WebKit test | PR #PRN | 1 |
+| 2026-12-08 | 6 | WDB-READ: measure the /data disk (wdb) read error near 1 GiB (owner iPhone), CI-WebKit test | #409 | 1 |
 
 ## Fora (sem ponto até o dono mandar)
 Compat Windows InkSoC; Steam/CEF/jogos/instaladores; Wine WASM; JIT x86 antes do terminal; Blink; x86→WASM no aparelho; inkbuild/compilar git/ssh/gcc/node; apps gráficos, servidores, threads WASI; visual Hub/InkOS que não sirva o terminal.
