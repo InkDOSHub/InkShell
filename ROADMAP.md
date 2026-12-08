@@ -572,7 +572,7 @@ Fila proposta (ganho est. / pts): 89 awk WASM sem exnref ou fallback ao busybox 
 | 2026-12-08 | 6 | WDB-RETRY: retry failed OPFS extent opens with LRU handle shedding + cause log (fix for the WDB-READ finding) | #410 | 1 |
 | 2026-12-08 | 6 | APK-RESUME: new relay session after the connect limit + apk waits 60 s on repeated reset | #412 | 1 |
 | 2026-12-08 | 6 | BENCH-FIX: `bench` repeats short tests (no 0/10 ms rows), grep row FAIL if the match count differs, Shell row dash column | #414 | 1 |
-| 2026-12-09 | 6 | SH-DEFAULT: dash as /bin/sh for scripts, login shell stays BusyBox, `inksh` escape hatch | PR# | 2 |
+| 2026-12-09 | 6 | SH-DEFAULT: dash as /bin/sh for scripts, login shell stays BusyBox, `inksh` escape hatch | #417 | 2 |
 
 ## Fora (sem ponto até o dono mandar)
 Compat Windows InkSoC; Steam/CEF/jogos/instaladores; Wine WASM; JIT x86 antes do terminal; Blink; x86→WASM no aparelho; inkbuild/compilar git/ssh/gcc/node; apps gráficos, servidores, threads WASI; visual Hub/InkOS que não sirva o terminal.
