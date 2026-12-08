@@ -68,6 +68,22 @@ echo done; exit 0
   check(r.rc === 0 && /continuing with what is missing \(1\/10\)/.test(r.out) && /ARGS: add --no-cache python3\nARGS: fix --no-cache python3/.test(r.log) && (r.out.match(/^apk: (download [0-9]|no download)/gm) || []).length === 1, 'B3 unit: add cut with I/O error -> apk fix <same names>, rc 0, one timing line', r.out + r.log);
   r = run(['add', 'python3'], { FAKE_ALWAYS: '1' });
   check(r.rc === 1 && !/retrying/.test(r.out) && r.log.trim().split('\n').length === 1, 'B3 unit: other errors (unsatisfiable) are not retried, rc kept', r.out + r.log);
+  // item APK-RESUME: two quick failures in a row (refused/reset connects) -> the wrapper waits INKSOC_LIMIT_WAIT, then retries and succeeds; bounded by the tries
+  fs.writeFileSync(d + '/fake2', `#!/bin/sh
+echo "ARGS: $*" >> ${d}/log
+n=$(cat ${d}/n 2>/dev/null || echo 0); echo $((n + 1)) > ${d}/n
+if [ "$1" = add ] && [ $n -lt 2 ]; then echo "ERROR: x: failed to extract usr/y: I/O error" >&2; exit 1; fi
+if [ "$1" = fix ] && [ $n -lt 2 ]; then echo "ERROR: network error (check Internet connection and firewall)" >&2; exit 1; fi
+echo done; exit 0
+`, { mode: 0o755 });
+  try { fs.unlinkSync(d + '/n'); } catch {}
+  const t0w = Date.now();
+  r = run(['add', 'python3'], { INKSOC_APK: d + '/fake2', INKSOC_LIMIT_WAIT: '2' });
+  check(r.rc === 0 && /connections keep failing \(relay limit\?\), waiting 2 s/.test(r.out) && Date.now() - t0w >= 2000 && r.log.trim().split('\n').length === 3,
+    'APK-RESUME unit: after 2 quick failures apk waits (limit wait) and the retry succeeds, rc 0', r.out + r.log);
+  try { fs.unlinkSync(d + '/n'); } catch {}
+  r = run(['add', 'python3'], { INKSOC_APK: d + '/fake2', INKSOC_LIMIT_WAIT: '0', INKSOC_APK_TRIES: '1' });
+  check(r.rc === 1 && r.log.trim().split('\n').length === 2, 'APK-RESUME unit: retries stay bounded (INKSOC_APK_TRIES=1 -> 2 runs, rc 1)', r.out + r.log);
   // item ALLWASM: "apk add --all-wasm" installs every catalog name once (local files), a bad one does not stop the rest, the real apk is not called
   const crypto = await import('node:crypto');
   const sha = (t) => crypto.createHash('sha256').update(t).digest('hex');
