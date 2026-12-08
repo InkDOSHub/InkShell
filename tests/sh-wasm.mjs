@@ -63,7 +63,7 @@ const F = [
   ['exit status of ( exit 3 ) and cd inside ( )', 'cd /tmp; (cd / && exit 3); echo "$? $(pwd)"', /^3 \/tmp$/, 1],
   ['builtin loop writing 20000 lines into a pipe', 'i=0; while [ $i -lt 20000 ]; do echo line$i; i=$((i+1)); done | wc -l', /^\s*20000$/, 1],
   ['pipeline with & and $!', 'printf "a\\n" | cat > /tmp/bg.txt & p=$!; wait $p; cat /tmp/bg.txt; [ -n "$p" ] && echo pid', /^a\npid$/, 1],
-  ['interactive prompt: PS1 escapes written out (\\w -> ~)', "cd /root && echo 'echo hi' | PS1='\\[\\033[36m\\]\\w \\$ ' dash -i 2>&1 | tr -d '\\033'", /\[36m~ # hi/, 1],
+  ['interactive prompt: PS1 escapes written out (\\w -> ~)', "cd /root && unset ENV && echo 'echo hi' | PS1='\\[\\033[36m\\]\\w \\$ ' dash -i 2>&1 | tr -d '\\033'", /\[36m~ # hi/, 1],
   ['here-document bigger than a pipe write (5000 bytes)', 'cat <<EOF | wc -c\n' + 'x'.repeat(5000) + '\nEOF', /^\s*5001$/, 1],
 ];
 for (const [name, cmd, re, must] of F) {
