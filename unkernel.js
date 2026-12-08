@@ -14,7 +14,7 @@
    through the guest channels (each byte that does leaves 2-3 bytes of garbage in WebKit, M16).
    Page parameters: ?mem=MiB (default 384), ?net=0, ?wisp=wss://..., ?data=0 (no persistent disk), ?ukmirror=0 (no
    stubs: apk downloads in the guest, as before). */
-import { createKernel, checkSupport, ConsoleRouter } from './vendor/unkernel/web.mjs?v=2';
+import { createKernel, checkSupport, ConsoleRouter } from './vendor/unkernel/web.mjs?v=3';
 import { serveInkWasi } from './inkwasi.js?v=15';
 import { hostMount } from './mnt-fs.js?v=2';
 import { install as gcProbe } from './gcprobe.js?v=10';
@@ -107,7 +107,7 @@ async function dataToOpfs(dim) { // dim = the engine's dim-line printer
   try { if (indexedDB.databases) idb = (await indexedDB.databases()).some((d) => d.name === 'kwdisk:kwdata-v1'); } catch (e) {}
   if (idb === false) { try { localStorage.setItem('inksoc-data-backend', 'opfs'); } catch (e) {} return true; } // a new disk
   const r = await new Promise((res) => {
-    let w; try { w = new Worker('datamove-worker.js?v=2', { type: 'module' }); } catch (e) { res({ err: { name: 'Error', message: String(e && e.message || e) } }); return; }
+    let w; try { w = new Worker('datamove-worker.js?v=3', { type: 'module' }); } catch (e) { res({ err: { name: 'Error', message: String(e && e.message || e) } }); return; }
     let last = 0, seen = Date.now();
     // no word from the worker for 60 s (a module that does not load, a stuck file handle): keep IndexedDB this time
     const t0 = Date.now(); // and 180 s in all
@@ -148,7 +148,7 @@ function keepFiles(shaKeep) {
 async function clearMovedIdb() {
   try {
     if (!indexedDB.databases || !(await indexedDB.databases()).some((d) => d.name === 'kwdisk:kwdata-v1')) return;
-    const { clearMovedDataDisk } = await import('./vendor/unkernel/web.mjs?v=2');
+    const { clearMovedDataDisk } = await import('./vendor/unkernel/web.mjs?v=3');
     const n = await clearMovedDataDisk({ log: (s) => console.log(s) });
     if (n > 0) console.log('[host] data disk: removed ' + n + ' moved blocks from IndexedDB');
   } catch (e) { console.log('[host] data disk: IndexedDB copy kept: ' + (e && e.message || e)); }

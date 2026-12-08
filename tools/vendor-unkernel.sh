@@ -14,6 +14,8 @@ curl -fsSL --retry 3 -o "$T/alpine.erofs" "https://github.com/pithings/unkernel/
 want=$(node -e 'const d=require(process.argv[1]).distros.find(x=>x.name==="alpine");console.log(d.sha256)' "$T/distros.json")
 echo "$want  $T/alpine.erofs" | sha256sum -c -
 P=$T/package
+# item WDB-RETRY: web.mjs carries a small patch (OPFS extent open retry); applied to the npm copy so --check and a re-vendor keep it
+node tools/patch-unkernel-opfs.mjs "$P/dist/web.mjs"
 FILES="web.mjs _chunks/core.mjs _chunks/vk-host.mjs _chunks/vk-shader.mjs unkernel.wasm"
 if [ "$1" = --check ]; then
   for f in $FILES; do

@@ -104,7 +104,7 @@ jobs:
             echo "unkernel.wasm = the bundle of npm unkernel@$UK_VERSION with its kernel rebuilt by InkShell item S2 (tools/unkernel-kernel.sh, .github/workflows/uk-kernel.yml)."
             echo "source: https://github.com/pithings/unkernel/tree/$UK_COMMIT (kernel/patches/linux on Linux v7.3.4 $LINUX, GPL-2.0)"
             echo "change: kw_defconfig CONFIG_SWAP=y (S2) + CONFIG_ZRAM=y, CONFIG_ZRAM_BACKEND_LZ4=y, CONFIG_ZRAM_DEF_COMP_LZ4=y (S3a) (kw_defconfig-swap.patch, tools/unkernel-config.py); resulting .config difference: kernel-config.diff"
-            echo "kept from npm: base initramfs, command line, data disk template (byte for byte); web.mjs and _chunks unchanged"
+            echo "kept from npm: base initramfs, command line, data disk template (byte for byte); _chunks unchanged; web.mjs = npm web.mjs + tools/patch-unkernel-opfs.mjs (item WDB-RETRY)"
             grep '^new kernel:' "$RUNNER_TEMP/rebundle.log"
             echo "sha256 $(sha256sum vendor/unkernel/unkernel.wasm | cut -d' ' -f1)"
             echo "npm-sha256 $(sha256sum "$RUNNER_TEMP/package/dist/unkernel.wasm" | cut -d' ' -f1)"
