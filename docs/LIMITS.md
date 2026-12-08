@@ -48,6 +48,25 @@ Geometric mean: about 6x slower than native for WebAssembly programs of the cata
 is close to native (1.6-1.7x); hashing and cached reads are where native hardware shortcuts win. BusyBox tools that run
 inside the emulated kernel are slower still (20-70x in CI, see above): prefer the WebAssembly programs (`apk add`).
 
+## Cores and RAM on the iPhone (owner's matrix, 8/12)
+
+iPhone 17 Pro Max, iOS 27.2.1, Safari, Hub page, `bench` once per config right after boot (fixed order 1 -> 2 -> 4 cores,
+so heat and cores are partly mixed; config read from the zram line, disk size not recorded). Totals in ms, BusyBox only ->
+with the faster versions:
+
+| Cores | 256 MB | 320 MB | 384 MB | Usable RAM at 256 / 384 MB | Kernel reserve |
+|---|---|---|---|---|---|
+| 1 | 36080 -> 1960 | 34600 -> 1880 | 35460 -> 1940 | 241 / 367 MiB | ~16 MiB |
+| 2 | 35940 -> 2070 | 34900 -> 2010 | 35380 -> 2030 | 231 / 357 MiB | ~26 MiB |
+| 4 | 36450 -> 2080 | 37560 -> 2060 | 35930 -> 2050 | 213 / 339 MiB | ~44 MiB |
+
+- RAM size does not change speed (the bench touches 32 MB, never swap).
+- 2 and 4 cores are 6-7% slower on this single-threaded bench (kernel in Web Workers instead of the page) and take guest
+  RAM; boot ~0.4 s slower. Until a parallel bench (BENCH-PAR) shows a gain, 1 core is the better choice on the iPhone.
+- Rows under ~100 ms (awk/grep faster, Files, 20 programs) are 10 ms clock steps: gains like grep 346-795x are noise (BENCH-FIX).
+- One run (1 core / 384 MB) printed "Started the CPU workers": with the swap disk on, WebKit runs the kernel in a worker
+  even with 1 core (unkernel.js); to check, not a bug yet.
+
 ## Does not fit
 
 - Servers reachable from outside: programs listening on a port are reachable only from inside the terminal (`127.0.0.1`).
