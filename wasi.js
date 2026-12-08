@@ -526,6 +526,8 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
     }
     return [0, total];
   };
+  // BRIDGE-IO: WASI-level counters of fd_read/fd_write (calls, bytes, ms) when the host asks (prof.io); one test when off
+  const iot = (k, np, f) => { if (!(prof && prof.io)) return f(); const t = performance.now(), e = f(); prof.io(k, e ? 0 : dv().getUint32(np, true), performance.now() - t); return e; };
   const done = ([err, n], np) => { if (!err) dv().setUint32(np, n, true); return err; };
   // the process ends: exit_group in the stub (its parent gets `code`)
   const exit = (code) => { prof && prof('exit'); try { sys(231, [code]); } catch {} throw new Exit(code); };
@@ -542,10 +544,10 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
     sched_yield: () => 0,
     proc_exit: (code) => exit(code),
     proc_raise: () => 52,
-    fd_write: (fd, iov, n, np) => done(write(fd, iov, n), np),
-    fd_pwrite: (fd, iov, n, off, np) => done(write(fd, iov, n, Number(off)), np),
-    fd_read: (fd, iov, n, np) => done(read(fd, iov, n), np),
-    fd_pread: (fd, iov, n, off, np) => done(read(fd, iov, n, Number(off)), np),
+    fd_write: (fd, iov, n, np) => iot(1, np, () => done(write(fd, iov, n), np)),
+    fd_pwrite: (fd, iov, n, off, np) => iot(1, np, () => done(write(fd, iov, n, Number(off)), np)),
+    fd_read: (fd, iov, n, np) => iot(0, np, () => done(read(fd, iov, n), np)),
+    fd_pread: (fd, iov, n, off, np) => iot(0, np, () => done(read(fd, iov, n, Number(off)), np)),
     fd_close: (fd) => { if (ctls.delete(fd)) return 0; const lfd = L(fd); if (lfd == null) return 8; const { r } = sys(3, [lfd]); fds.delete(fd); dirs.delete(fd); tcp.delete(fd); return r < 0 ? errno(r) : 0; },
     fd_seek: (fd, off, wh, p) => { const lfd = L(fd); if (lfd == null) return 8; const { r } = sys(8, [lfd, Number(off), wh]); if (r < 0) return errno(r); dv().setBigUint64(p, BigInt(r), true); return 0; },
     fd_tell: (fd, p) => w.fd_seek(fd, 0n, 1, p),
