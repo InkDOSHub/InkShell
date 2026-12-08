@@ -406,7 +406,7 @@ export function boot({ emit }) {
     // item BF1: busybox and the system PATH only. A WebAssembly program saved on the disk in /usr/local/bin (a catalog
     // tar, ...) must not run here: until inksoc-uk-setup switches binfmt_misc to inkwasi, unkernel's kwwasi takes it
     // (vsock port 1021, nobody serves it: "Connection reset by peer", iPad 2/12)
-    const SETUP = 'ZR=' + (zram ? 1 : 0) + '; SD=' + (swapDev || '') + '; SM=' + swapMB + "; SY='" + swapWhy.replace(/[^\w .,:()%/-]/g, '') + "'; DR=" + (info.dataOpfs ? dataRoomMB : -1) + '; SW=' + (!swap || swapDev || swapWhy || !lock || lock.mode !== 'persistent' ? 0 : 1) + '; SH=' + (sw && q.get('sh') !== 'busybox' ? 1 : 0) + '; B=/bin/busybox; D=/run/inksoc-overlay; $B rm -rf $D && $B mkdir -p $D && $B tar -xf - -C $D && PATH=/usr/sbin:/usr/bin:/sbin:/bin INKSOC_ZRAM=$ZR INKSOC_SWAPDEV=$SD INKSOC_SWAPMB=$SM INKSOC_SWAPWHY="$SY" INKSOC_DATAROOM=$DR INKSOC_SWAP=$SW INKSOC_SHDASH=$SH $B sh $D/usr/local/sbin/inksoc-uk-setup $D && $B rm -rf $D';
+    const SETUP = 'ZR=' + (zram ? 1 : 0) + '; SD=' + (swapDev || '') + '; SM=' + swapMB + "; SY='" + swapWhy.replace(/[^\w .,:()%/-]/g, '') + "'; DR=" + (info.dataOpfs ? dataRoomMB : -1) + '; SW=' + (!swap || swapDev || swapWhy || !lock || lock.mode !== 'persistent' ? 0 : 1) + '; B=/bin/busybox; D=/run/inksoc-overlay; $B rm -rf $D && $B mkdir -p $D && $B tar -xf - -C $D && PATH=/usr/sbin:/usr/bin:/sbin:/bin INKSOC_ZRAM=$ZR INKSOC_SWAPDEV=$SD INKSOC_SWAPMB=$SM INKSOC_SWAPWHY="$SY" INKSOC_DATAROOM=$DR INKSOC_SWAP=$SW $B sh $D/usr/local/sbin/inksoc-uk-setup $D && $B rm -rf $D';
     let res = await root(SETUP, [], { input: tar });
     if (res.exitCode !== 0 && vm) { // once more (a slow disk, a busy guest)
       console.log('inksoc-uk-setup failed, trying again: ' + (res.stderr || res.stdout).trim());
@@ -439,6 +439,13 @@ export function boot({ emit }) {
     info.wasiMs = Math.round(performance.now() - tw);
     info.inkwasi = wasi.stats;
     if (!sw) dim('[WebAssembly programs need the service worker of this page: reload it once]');
+    // item SH-DEFAULT: /bin/sh = dash (a WebAssembly program, so only now that the host above answers; inksh tests it first and
+    // keeps BusyBox on any failure). Not without the service worker, not with ?sh=busybox. The login shell stays BusyBox ash.
+    if (sw && q.get('sh') !== 'busybox') {
+      const r = await root('/usr/local/bin/inksh auto', [], { timeout: 90000 }).catch((e) => ({ stdout: '', stderr: String(e && e.message || e) }));
+      info.sh = ((r.stdout || '') + (r.stderr || '')).trim().split('\n').pop();
+      console.log('[inksh] ' + info.sh);
+    } else if (vm) root('echo "busybox (' + (sw ? '?sh=busybox' : 'no service worker') + ')" > /run/inksoc-sh').catch(() => {});
     try {
       const h = CONSOLE_USER === 'root' ? { stdout: '/root' } /* item ROOT: the console's home */ : await root('for d in /home/*/; do [ -d "$d" ] && { echo "${d%/}"; exit; }; done; echo /root');
       home = h.stdout.trim() || '/root';

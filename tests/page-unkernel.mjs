@@ -208,7 +208,7 @@ try {
   const awkOk = await untilAll(/(mawk 1\.\d|BusyBox)[^\n]*\n[\s\S]*42\s*\nawk-done/, 20000);
   check(awkOk, 'awk works at the first prompt (mawk after set-up; BusyBox only if the apk install failed/offline)');
   // item SH-DEFAULT: /bin/sh = dash (WebAssembly, shipped in the overlay) for scripts; the login shell stays BusyBox ash
-  await send(`echo SHL=$(readlink /bin/sh); echo SHS=$(head -n 1 /run/inksoc-sh); sh -c 'echo shok=$((6*7))'; printf '#!/bin/sh\\nx=$(echo sub)\\necho script-$x-$(echo a\\\\tb | wc -c)\\n' > /tmp/t.sh; chmod +x /tmp/t.sh; /tmp/t.sh; echo IEXE=$(readlink /proc/$$/exe); echo sh-$((1+2))done\r`);
+  await send(`i=0; while [ ! -s /run/inksoc-sh ] && [ $i -lt 120 ]; do sleep 0.5; i=$((i+1)); done; echo SHL=$(readlink /bin/sh); echo SHS=$(head -n 1 /run/inksoc-sh); sh -c 'echo shok=$((6*7))'; printf '#!/bin/sh\\nx=$(echo sub)\\necho script-$x-$(echo a\\\\tb | wc -c)\\n' > /tmp/t.sh; chmod +x /tmp/t.sh; /tmp/t.sh; echo IEXE=$(readlink /proc/$$/exe); echo sh-$((1+2))done\r`);
   const shOk = await untilAll(/sh-3done/, 60000);
   const shTxt = (await text()).replace(/\x1b\[[0-9;]*m/g, '');
   check(shOk && /SHL=\/usr\/bin\/dash/.test(shTxt) && /shok=42/.test(shTxt), '/bin/sh is dash (readlink + sh -c)', (shTxt.match(/SH[LS]=.*/g) || []).join(' | '));

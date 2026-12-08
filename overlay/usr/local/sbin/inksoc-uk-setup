@@ -199,12 +199,6 @@ if [ "${INKSOC_SWAP:-1}" != 0 ] && /bin/busybox grep -q ' /data ' /proc/mounts 2
     echo "swap on $f ($(( $(/bin/busybox stat -c %s $f) / 1048576 )) MB, made by $how)" > /run/inksoc-swap
   ) > /dev/null 2>&1 < /dev/null &
 fi
-# item SH-DEFAULT (owner 8/12): /bin/sh = dash (WebAssembly) for scripts; the login shell stays BusyBox ash (line editing).
-# The page sets INKSOC_SHDASH=1 (service worker up, no ?sh=busybox). `inksh` makes the switch only after a self-test and
-# leaves /bin/sh on BusyBox when anything fails, or when the owner ran `inksh busybox` (marker on /data). Tiny dispatchers
-# that run per command (inksoc-fast, awk, sudo, wget, helpers) keep `#!/bin/busybox sh`: a WASM start costs ~40 ms.
-if [ "${INKSOC_SHDASH:-0}" = 1 ] && [ -x /usr/local/bin/inksh ]; then
-  /bin/busybox timeout 90 /usr/local/bin/inksh auto || echo "inksoc-uk-setup: /bin/sh stays BusyBox (inksh failed)"
-else
-  echo "busybox (not asked: INKSOC_SHDASH is not 1)" > /run/inksoc-sh
-fi
+# item SH-DEFAULT (owner 8/12): /bin/sh = dash for scripts, the login shell stays BusyBox ash. NOT done here: dash is a WebAssembly
+# program and the page's host (inkwasi.js) answers only after this script ends; the page then runs `inksh auto` (self-test,
+# BusyBox fallback, escape hatch `inksh busybox`). Per-command dispatchers here keep `#!/bin/busybox sh` (a WASM start ~40 ms).
