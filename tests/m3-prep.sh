@@ -12,7 +12,16 @@ for n in "$@"; do
   e=$(awk -F '\t' -v n="$n" '!/^#/ && $1 == n' overlay/etc/inksoc/wasm-catalog)
   [ -n "$e" ] || { echo "no catalog entry: $n" >&2; exit 1; }
   f=$D/cat/$n
-  [ -s "$f" ] || timeout 300 curl -fsSL --retry 3 -o "$f" "$(printf '%s' "$e" | cut -f2)"
+  # a freshly published wasm-tools release can still be uploading (404 until the asset exists): poll, bounded to 5 min
+  u=$(printf '%s' "$e" | cut -f2)
+  if [ ! -s "$f" ]; then
+    end=$(( $(date +%s) + 300 ))
+    until timeout 120 curl -fsSL --retry 3 -o "$f" "$u"; do
+      rm -f "$f"
+      [ "$(date +%s)" -lt "$end" ] || { echo "catalog file $n not available after 5 min: $u" >&2; exit 1; }
+      echo "waiting for $u" >&2; sleep 10
+    done
+  fi
   echo "$(printf '%s' "$e" | cut -f3)  $f" | sha256sum -c >&2
   printf '%s\n' "$e" | awk -F '\t' -v OFS='\t' -v u="/mnt/m3/cat/$n" '{ $2 = u; print }' >> "$D/wasm-catalog.local"
 done
