@@ -41,7 +41,7 @@ const KERNEL = new URL('vendor/unkernel/unkernel.wasm?v=3', location.href);
 // kw.user=, which `kwbox tty login` reads for the console's user. ?user=NAME keeps another one (e.g. ?user=user).
 const BOOT_CMDLINE = 'console=hvc0 rdinit=/init';
 const CONSOLE_USER = (new URLSearchParams(location.search).get('user') || 'root').replace(/[^a-z0-9_-]/g, '') || 'root';
-const OVERLAY = new URL('overlay.tar?v=98', location.href).href;
+const OVERLAY = new URL('overlay.tar?v=99', location.href).href;
 const MIRROR_TXT = new URL('catalog/mirror.txt?v=3', location.href).href;
 
 /* item M11d: catalog/mirror.txt (SHA256 TAB SIZE TAB PATH) -> Map sha256 -> { size, url }; its text goes to the guest */
@@ -380,7 +380,7 @@ export function boot({ emit }) {
   }
   const later = []; // messages that need the kernel (store, files, mounts) before it is up
   const PATH = 'export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin; ';
-  const root = (cmd, args = [], o = {}) => vm.exec('sh', ['-c', PATH + cmd, ...args], { user: 'root', timeout: 120000, ...o });
+  const root = (cmd, args = [], o = {}) => vm.exec('/bin/busybox', ['sh', '-c', PATH + cmd, ...args], { user: 'root', timeout: 120000, ...o });
 
   /* item M6: the WebAssembly catalog (apk add) and inkvideo. overlay.tar into the guest, inksoc-uk-setup
      (binfmt_misc -> inkwasi), then this page answers the programs' calls (inkwasi.js). */
@@ -406,7 +406,7 @@ export function boot({ emit }) {
     // item BF1: busybox and the system PATH only. A WebAssembly program saved on the disk in /usr/local/bin (a catalog
     // tar, ...) must not run here: until inksoc-uk-setup switches binfmt_misc to inkwasi, unkernel's kwwasi takes it
     // (vsock port 1021, nobody serves it: "Connection reset by peer", iPad 2/12)
-    const SETUP = 'ZR=' + (zram ? 1 : 0) + '; SD=' + (swapDev || '') + '; SM=' + swapMB + "; SY='" + swapWhy.replace(/[^\w .,:()%/-]/g, '') + "'; DR=" + (info.dataOpfs ? dataRoomMB : -1) + '; SW=' + (!swap || swapDev || swapWhy || !lock || lock.mode !== 'persistent' ? 0 : 1) + '; B=/bin/busybox; D=/run/inksoc-overlay; $B rm -rf $D && $B mkdir -p $D && $B tar -xf - -C $D && PATH=/usr/sbin:/usr/bin:/sbin:/bin INKSOC_ZRAM=$ZR INKSOC_SWAPDEV=$SD INKSOC_SWAPMB=$SM INKSOC_SWAPWHY="$SY" INKSOC_DATAROOM=$DR INKSOC_SWAP=$SW $B sh $D/usr/local/sbin/inksoc-uk-setup $D && $B rm -rf $D';
+    const SETUP = 'ZR=' + (zram ? 1 : 0) + '; SD=' + (swapDev || '') + '; SM=' + swapMB + "; SY='" + swapWhy.replace(/[^\w .,:()%/-]/g, '') + "'; DR=" + (info.dataOpfs ? dataRoomMB : -1) + '; SW=' + (!swap || swapDev || swapWhy || !lock || lock.mode !== 'persistent' ? 0 : 1) + '; SH=' + (sw && q.get('sh') !== 'busybox' ? 1 : 0) + '; B=/bin/busybox; D=/run/inksoc-overlay; $B rm -rf $D && $B mkdir -p $D && $B tar -xf - -C $D && PATH=/usr/sbin:/usr/bin:/sbin:/bin INKSOC_ZRAM=$ZR INKSOC_SWAPDEV=$SD INKSOC_SWAPMB=$SM INKSOC_SWAPWHY="$SY" INKSOC_DATAROOM=$DR INKSOC_SWAP=$SW INKSOC_SHDASH=$SH $B sh $D/usr/local/sbin/inksoc-uk-setup $D && $B rm -rf $D';
     let res = await root(SETUP, [], { input: tar });
     if (res.exitCode !== 0 && vm) { // once more (a slow disk, a busy guest)
       console.log('inksoc-uk-setup failed, trying again: ' + (res.stderr || res.stdout).trim());
@@ -557,7 +557,7 @@ export function boot({ emit }) {
       if (m.file) {
         let ok = false;
         try {
-          const pr = await vm.spawn('sh', ['-c', PATH + 'd=$(dirname -- "$0"); n=; [ -d "$d" ] || n=1; mkdir -p -- "$d" && cat > "$0" && chown "$(stat -c %u:%g -- "$1")" -- "$0" && { [ -z "$n" ] || case $d in "$1"/*) chown "$(stat -c %u:%g -- "$1")" -- "$d" ;; esac; }', p, home], { user: 'root', pty: false });
+          const pr = await vm.spawn('/bin/busybox', ['sh', '-c', PATH + 'd=$(dirname -- "$0"); n=; [ -d "$d" ] || n=1; mkdir -p -- "$d" && cat > "$0" && chown "$(stat -c %u:%g -- "$1")" -- "$0" && { [ -z "$n" ] || case $d in "$1"/*) chown "$(stat -c %u:%g -- "$1")" -- "$d" ;; esac; }', p, home], { user: 'root', pty: false });
           pr.stdout.pipeTo(new WritableStream()).catch(() => {}); pr.stderr.pipeTo(new WritableStream()).catch(() => {});
           const w = pr.stdin.getWriter();
           for (let off = 0; off < m.file.size; off += 1 << 20) await w.write(new Uint8Array(await m.file.slice(off, off + (1 << 20)).arrayBuffer()));
@@ -786,7 +786,7 @@ export function boot({ emit }) {
     }
     // item M7: the Hub terminal commands need python3, ffmpeg, ImageMagick, qpdf, 7-Zip: `inkdos-setup` installs them on demand
     fetch(new URL('inkdos-setup.sh?v=1', location.href)).then((r) => r.ok ? r.text() : Promise.reject(new Error(r.status)))
-      .then((t) => vm && vm.exec('sh', ['-c', 'cat > /usr/local/bin/inkdos-setup && chmod +x /usr/local/bin/inkdos-setup'], { user: 'root', input: t }))
+      .then((t) => vm && vm.exec('/bin/busybox', ['sh', '-c', 'cat > /usr/local/bin/inkdos-setup && chmod +x /usr/local/bin/inkdos-setup'], { user: 'root', input: t }))
       .then(() => dim('Hub terminal commands (apps/comandos): run  inkdos-setup  once to install their tools (python3, ffmpeg, ImageMagick, qpdf, 7-Zip).'))
       .catch((e) => console.log('inkdos-setup not installed: ' + (e && e.message || e)));
     if (dead) { vm.stop(); return; }

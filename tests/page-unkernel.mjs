@@ -207,6 +207,19 @@ try {
   await send('awk -W version 2>&1 | head -n 1; awk "BEGIN{print 6*7}"; echo awk-done\r');
   const awkOk = await untilAll(/(mawk 1\.\d|BusyBox)[^\n]*\n[\s\S]*42\s*\nawk-done/, 20000);
   check(awkOk, 'awk works at the first prompt (mawk after set-up; BusyBox only if the apk install failed/offline)');
+  // item SH-DEFAULT: /bin/sh = dash (WebAssembly, shipped in the overlay) for scripts; the login shell stays BusyBox ash
+  await send(`echo SHL=$(readlink /bin/sh); echo SHS=$(head -n 1 /run/inksoc-sh); sh -c 'echo shok=$((6*7))'; printf '#!/bin/sh\\nx=$(echo sub)\\necho script-$x-$(echo a\\\\tb | wc -c)\\n' > /tmp/t.sh; chmod +x /tmp/t.sh; /tmp/t.sh; echo IEXE=$(readlink /proc/$$/exe); echo sh-$((1+2))done\r`);
+  const shOk = await untilAll(/sh-3done/, 60000);
+  const shTxt = (await text()).replace(/\x1b\[[0-9;]*m/g, '');
+  check(shOk && /SHL=\/usr\/bin\/dash/.test(shTxt) && /shok=42/.test(shTxt), '/bin/sh is dash (readlink + sh -c)', (shTxt.match(/SH[LS]=.*/g) || []).join(' | '));
+  check(/script-sub-4\b/.test(shTxt), '#!/bin/sh script runs under dash (sub-shell, echo escapes)', (shTxt.match(/script-.*/g) || []).join(' | '));
+  check(/IEXE=\/bin\/busybox/.test(shTxt), 'interactive login shell is still BusyBox ash', (shTxt.match(/IEXE=.*/g) || []).join(' | '));
+  const dashSum = crypto.createHash('sha256').update(fs.readFileSync('overlay/usr/lib/inksoc/dash.wasm')).digest('hex');
+  await send('sha256sum /usr/lib/inksoc/dash.wasm | cut -c1-64; inksh busybox >/dev/null; echo B=$(readlink /bin/sh); inksh dash >/dev/null; echo D=$(readlink /bin/sh); rm -f /data/.inksoc-sh-busybox; echo inksh-$((1+2))done\r');
+  const ihOk = await untilAll(/inksh-3done/, 60000);
+  const ihTxt = (await text()).replace(/\x1b\[[0-9;]*m/g, '');
+  check(ihOk && ihTxt.includes(dashSum), 'overlay dash.wasm is the catalog build (sha256)');
+  check(/B=(\/bin\/)?busybox/.test(ihTxt) && /D=\/usr\/bin\/dash/.test(ihTxt), 'inksh busybox / inksh dash switch /bin/sh (escape hatch)', (ihTxt.match(/[BD]=\S+/g) || []).join(' '));
   // item BENCH-WASM: bench runs each tool as BusyBox and as the faster version installed here (WASM catalog / mawk)
   await p.evaluate(() => term.clear());
   await send('bench; echo bench-done\r');

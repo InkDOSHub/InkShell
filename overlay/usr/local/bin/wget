@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/bin/busybox sh
 # wget for this terminal (item NET-RESUME, owner 5/12: "big downloads must work, even with a hiccup").
 # The relay can drop a long connection (Cloudflare free plan CPU budget, ~200 MB per session). When a download to a FILE
 # stops with an error after it grew, this runs busybox wget again with -c (HTTP Range: continue where it stopped), up to
