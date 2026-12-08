@@ -83,7 +83,18 @@ try {
   const sB = await sh(`for k in 1 2 3 4; do r=$(wget -q -T 20 -O - http://limit.test/s 2>/dev/null); [ -n "$r" ] && break; sleep 3; done; echo B=$r X`, 'b', 120000);
   const okB = /B=hello-limit-ok X/.test(sB);
   out.push(`${okB ? 'OK  ' : 'FAIL'} B fetch after the limit, same page (no reload)`);
-  ok = ok1 && okB;
+  // C (item APK-RESUME2): a multi-program WASM catalog install (--all-wasm) under the connect limit ends with every program installed;
+  // a re-run skips them (already installed, same checksum). Catalog = 12 entries, all http://limit.test/s (body hello-limit-ok);
+  // LIMIT per session is 6, so the pass hits 0x49 resets; the wrapper waits INKSOC_LIMIT_WAIT (5 s here) at 0 bytes, then a retry pass.
+  const NP = 12;
+  const sC = await sh(`rm -rf /tmp/arc; mkdir -p /tmp/arc; i=0; while [ $i -lt ${NP} ]; do i=$((i+1)); printf 'p%s\\thttp://limit.test/s\\tcd79d8664c4dbf24045384329fc39ed6d79cea6efcb1d25d67d11ff6ab67f186\\t14\\tMIT\\t/tmp/arc/p%s\\ttest\\n' $i $i; done > /tmp/arc/cat; INKSOC_APK=/bin/true INKSOC_CATS=/tmp/arc/cat INKSOC_WASM_DB=/tmp/arc/db INKSOC_LIMIT_WAIT=5 INKSOC_RETRY_WAIT=1 INKSOC_PROGRESS=1 apk add --all-wasm > /tmp/arc/log 2>&1; echo RC=$?; n=0; for f in /tmp/arc/p*; do [ -f $f ] && [ "$(cat $f)" = hello-limit-ok ] && n=$((n+1)); done; echo INST=$n X; grep -c 'waiting' /tmp/arc/log; tail -n 2 /tmp/arc/log`, 'c', 600000);
+  const inst = +((/INST=(\d+) X/.exec(sC)) || [0, -1])[1];
+  const sD = await sh(`INKSOC_APK=/bin/true INKSOC_CATS=/tmp/arc/cat INKSOC_WASM_DB=/tmp/arc/db apk add --all-wasm 2>&1 | grep -c 'already installed'; echo D X`, 'd', 120000);
+  const skipped = +((/\n(\d+)\s*\n[^\n]*D X/.exec(sD)) || [0, -1])[1];
+  const okC = inst === NP && skipped === NP;
+  out.push(`${okC ? 'OK  ' : 'FAIL'} C --all-wasm of ${NP} programs under the limit: ${inst} installed, re-run skipped ${skipped} [${TAG}]`);
+  if (!okC) out.push('     ' + sC.split('\n').slice(-6).join(' | ').slice(0, 400));
+  ok = ok1 && okB && okC;
 } catch (e) { out.push('FAIL ' + (e && e.message || e)); }
 if (ctx) await ctx.close().catch(() => {});
 out.push(`RESULT ${ok ? 'PASS' : 'FAIL'}`);

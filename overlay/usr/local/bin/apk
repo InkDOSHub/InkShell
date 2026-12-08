@@ -50,6 +50,11 @@ install_one() {
   mkdir -p "$(dirname "$main")" "$DB" || return 1
   tmp="$main.apk-new"
   rm -f "$tmp" "$tmp.fail" "$tmp.err"
+  # COOL: the previous program ended with a 0-byte failure (a refused connect): wait once before this one's first connect
+  if [ -n "$COOL" ]; then
+    COOL=; echo "apk: connections keep failing (relay limit?), waiting ${INKSOC_LIMIT_WAIT:-60} s before $1..." >&2
+    sleep "${INKSOC_LIMIT_WAIT:-60}"
+  fi
   if [ -z "$arch" ] && [ -z "$INKSOC_NO_MIRROR" ] && [ -r "$MIRLIST" ] && awk -F '\t' -v s="$sum" -v n="$size" '$1 == s && $2 == n { ok = 1 } END { exit !ok }' "$MIRLIST"; then
     stub "$tmp" "$sum" "$size" "$1" && chmod 755 "$tmp" && mv -f "$tmp" "$main" || { rm -f "$tmp"; return 1; }
     printf '%s\n%s\n' "$sum" "$main" > "$DB/$1"
@@ -80,15 +85,22 @@ install_one() {
   fi
   # the connection can drop in the middle of a big file (wisp tunnel): keep what came and continue it
   # (wget -c, a Range request), up to 3 times; only for http(s), a local file has nothing to resume
+  # item APK-RESUME2: a failure with 0 bytes is a refused/reset connect (the relay allows 60 connects per minute per session), so
+  # retrying 2 s later only hammers it: wait INKSOC_LIMIT_WAIT (60 s) instead; a failure after bytes came keeps the short wait.
   tries=0
   while [ -e "$tmp.fail" ] && [ "$tries" -lt 3 ]; do
     case "$url" in file://*|/*) break ;; esac
     tries=$((tries + 1)); rm -f "$tmp.fail"
-    echo "$1: connection lost at $(($(stat -c %s "$tmp" 2>/dev/null || echo 0) / 1024)) KB, continuing ($tries/3)" >&2
-    sleep "${INKSOC_RETRY_WAIT:-2}"
+    have=$(stat -c %s "$tmp" 2>/dev/null || echo 0)
+    echo "$1: connection lost at $((have / 1024)) KB, continuing ($tries/3)" >&2
+    if [ "$have" -eq 0 ]; then
+      echo "apk: connections keep failing (relay limit?), waiting ${INKSOC_LIMIT_WAIT:-60} s before the next try..." >&2
+      sleep "${INKSOC_LIMIT_WAIT:-60}"
+    else sleep "${INKSOC_RETRY_WAIT:-2}"; fi
     wget -q -c -T 60 -O "$tmp" "$url" 2>> "$tmp.err" || : > "$tmp.fail"
   done
   if [ -e "$tmp.fail" ]; then
+    [ "$(stat -c %s "$tmp" 2>/dev/null || echo 0)" -eq 0 ] && COOL=1
     echo "ERROR: $1: download failed: $url" >&2
     if [ -s "$tmp.err" ]; then tail -n 4 "$tmp.err" | sed 's/^/  /' >&2; else echo "  (wget gave no message: the connection was closed)" >&2; fi
     rm -f "$tmp" "$tmp.fail" "$tmp.err"; return 1
@@ -213,12 +225,21 @@ add|del)
     names=$(for c in $CATS; do [ -f "$c" ] && cat "$c"; done | awk -F '\t' '!/^#/ && NF >= 6 && !s[$1]++ { print $1 }')
     ok=0; bad=
     for nm in $names; do if install_one "$nm"; then ok=$((ok + 1)); else bad="$bad $nm"; fi; done # not $p: progress() sets p
+    if [ -n "$bad" ]; then # item APK-RESUME2: one more pass over the failed ones (installed ones are skipped by checksum)
+      echo "apk: retrying:$bad" >&2; again=$bad; bad=
+      for nm in $again; do if install_one "$nm"; then ok=$((ok + 1)); else bad="$bad $nm"; fi; done
+    fi
     echo "apk: --all-wasm: $ok of $(echo $names | wc -w) WebAssembly programs installed${bad:+; failed:$bad (run it again to retry them)}"
     [ -n "$bad" ] && rc=1
     left=; for a in "$@"; do case "$a" in -*|"$cmd") ;; *) left=1 ;; esac; done
     [ -z "$left" ] && [ -z "$wasm" ] && exit "$rc"
   fi
-  for p in $wasm; do if [ "$cmd" = add ]; then install_one "$p" || rc=1; else del_one "$p"; fi; done
+  bad=
+  for p in $wasm; do if [ "$cmd" = add ]; then install_one "$p" || bad="$bad $p"; else del_one "$p"; fi; done
+  if [ -n "$bad" ]; then # item APK-RESUME2: one more try for the failed ones
+    echo "apk: retrying:$bad" >&2; again=$bad
+    for p in $again; do install_one "$p" || rc=1; done
+  fi
   # only options and the command left: nothing more for apk
   if [ -n "$wasm" ]; then
     left=; for a in "$@"; do case "$a" in -*|"$cmd") ;; *) left=1 ;; esac; done
