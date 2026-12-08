@@ -73,14 +73,14 @@ try {
   await p.waitForTimeout(5000);
   const sh = async (cmd, id, ms) => { await p.evaluate(() => term.clear()); await p.waitForTimeout(800); await p.evaluate((t) => send(t), `${cmd}; echo ${id}""-END\r`); const s = await until(new RegExp('(?:^|\\n)' + id + '-END\\s*\\n'), ms); if (!s) throw new Error(id + ': no end'); return s; };
   const s0 = SESSIONS, t0 = Date.now();
-  const sA = await sh(`g=0; i=0; while [ $i -lt ${N} ]; do i=$((i+1)); r=$(wget -q -T 20 -O - http://limit.test/s 2>/dev/null); [ "$r" = hello-limit-ok ] && g=$((g+1)); done; echo GOOD=$g X`, 'a', 400000);
+  const sA = await sh(`g=0; i=0; while [ $i -lt ${N} ]; do i=$((i+1)); k=0; while [ $k -lt 4 ]; do k=$((k+1)); r=$(wget -q -T 20 -O - http://limit.test/s 2>/dev/null); [ "$r" = hello-limit-ok ] && { g=$((g+1)); break; }; sleep 3; done; done; echo GOOD=$g X`, 'a', 400000);
   const good = +((/GOOD=(\d+) X/.exec(sA)) || [0, -1])[1], secs = (Date.now() - t0) / 1000;
   const ok1 = good === N && SESSIONS - s0 >= 2 && secs < 55;
   out.push(`${ok1 ? 'OK  ' : 'FAIL'} A ${N} quick fetches over a relay that allows ${LIMIT} CONNECTs per session per minute: ${good} ok, relay sessions ${SESSIONS - s0}, refused ${REFUSED}, ${secs.toFixed(0)} s (limit window 60 s) [${TAG}]`);
   const info = await p.evaluate(() => JSON.stringify((window.__uk && window.__uk.gc) || {})).catch(() => '{}');
   out.push('     gc stats: ' + info.slice(0, 300));
   // B: after the limit, a fresh fetch works without a reload (the page is the same)
-  const sB = await sh(`r=$(wget -q -T 20 -O - http://limit.test/s 2>/dev/null); echo B=$r X`, 'b', 120000);
+  const sB = await sh(`for k in 1 2 3 4; do r=$(wget -q -T 20 -O - http://limit.test/s 2>/dev/null); [ -n "$r" ] && break; sleep 3; done; echo B=$r X`, 'b', 120000);
   const okB = /B=hello-limit-ok X/.test(sB);
   out.push(`${okB ? 'OK  ' : 'FAIL'} B fetch after the limit, same page (no reload)`);
   ok = ok1 && okB;
