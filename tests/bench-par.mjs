@@ -55,7 +55,7 @@ async function one(cores) {
     r.iso = await p.evaluate(() => String(crossOriginIsolated));
     await lim(p.evaluate(() => { if (!w) $('start').click(); }), 30000, 'start');
     if (!(await until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 240000))) throw new Error('no prompt');
-    const np = await sh('echo NP=$(nproc); ls /usr/local/bin/awk /usr/local/bin/gzip /usr/local/bin/sort 2>&1 | tr "\\n" " "', 30000);
+    const np = await sh('echo NP=$(nproc 2>/dev/null || grep -c ^processor /proc/cpuinfo); ls /usr/local/bin/awk /usr/local/bin/gzip /usr/local/bin/sort 2>&1 | tr "\\n" " "', 30000);
     r.nproc = (/NP=(\d+)/.exec(np) || [0, '?'])[1];
     say(`[${TAG}] cores ${cores}: isolated ${r.iso}, nproc ${r.nproc}; ${np.replace(/\s+/g, ' ').slice(-120)}`);
     const out = await sh(`BENCH_INSTALL=0 bench --par ${cores} 2>&1 | grep -E "^(PAR|usage)|not found"`, 600000);

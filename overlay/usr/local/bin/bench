@@ -22,7 +22,7 @@ t() {
 fmt() { if [ "$1" -ge 1000 ]; then echo $(($1 / 10)); else echo "$(($1 / 10)).$(($1 % 10))"; fi; }
 par=0
 if [ "$1" = --par ]; then
-  par=${2:-$(nproc 2>/dev/null || echo 2)}
+  par=${2:-$(grep -c "^processor" /proc/cpuinfo 2>/dev/null || echo 2)}
   case $par in ''|*[!0-9]*) echo "usage: bench [--par N]   (N = 1..8 copies at once)"; exit 2 ;; esac
   { [ "$par" -ge 1 ] && [ "$par" -le 8 ]; } || { echo "usage: bench [--par N]   (N = 1..8 copies at once)"; exit 2; }
 fi
@@ -56,9 +56,10 @@ if [ "$par" -gt 0 ]; then
     echo $((dt * 10 / k))
   }
   seq 1 100000 | busybox awk '{ print ($1 * 7919) % 100003, "line", $1 }' > "$d/ptxt"   # ~1.7 MB
-  ncpu=$(nproc 2>/dev/null || echo "?")
+  ncpu=$(nproc 2>/dev/null || grep -c '^processor' /proc/cpuinfo 2>/dev/null || echo "?")
   echo "Parallel bench: $par copies at once, nproc=$ncpu (1 copy / $par copies at once, speedup = $par x t1 / t$par)"
   prow() {
+    sh -c "$3" >/dev/null 2>&1   # warm-up: the first start of a WebAssembly program compiles it (would inflate t1)
     t1=$(tp 1 "$3"); tn=$(tp "$par" "$3")
     if [ "$tn" -gt 0 ]; then sp=$((par * t1 * 10 / tn)); else sp=0; fi
     printf '  %-6s %-8s %8s ms  x%s %8s ms  %s.%sx\n' "$1" "$2" "$(fmt "$t1")" "$par" "$(fmt "$tn")" "$((sp / 10))" "$((sp % 10))"
