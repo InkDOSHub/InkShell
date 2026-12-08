@@ -2,6 +2,7 @@
 # Quick speed test of this terminal (no network). Times are in milliseconds per run, from /proc/uptime (10 ms steps).
 # The clock is coarse, so a short test is repeated (1, 2, 4, ... times, x8 while < 20 ms) until the loop takes >= 200 ms,
 # then the time is divided by the repeats (one decimal below 100 ms). No row is read off a single 10 ms step.
+# bench --par N: N copies of the CPU-heavy rows at once (item BENCH-PAR), see the block before "seq 1 300000".
 # Each tool runs twice when it can: the built-in BusyBox version and the faster version this terminal installs
 # (WebAssembly from the catalog in /usr/local/bin, or Alpine's mawk). "-" = that version is not installed here.
 now() { read -r u _ < /proc/uptime; f=${u#*.}; f=${f#0}; echo $((${u%.*} * 1000 + ${f:-0} * 10)); }
@@ -19,6 +20,12 @@ t() {
 }
 # fmt TENTHS: "12.3" below 100 ms, whole ms from 100 ms up
 fmt() { if [ "$1" -ge 1000 ]; then echo $(($1 / 10)); else echo "$(($1 / 10)).$(($1 % 10))"; fi; }
+par=0
+if [ "$1" = --par ]; then
+  par=${2:-$(nproc 2>/dev/null || echo 2)}
+  case $par in ''|*[!0-9]*) echo "usage: bench [--par N]   (N = 1..8 copies at once)"; exit 2 ;; esac
+  { [ "$par" -ge 1 ] && [ "$par" -le 8 ]; } || { echo "usage: bench [--par N]   (N = 1..8 copies at once)"; exit 2; }
+fi
 d=${TMPDIR:-/tmp}/bench.$$; mkdir -p "$d"; trap 'rm -rf "$d"' EXIT
 case "$(uname -m)" in x86_64) e=InkSoC ;; *) e=unkernel ;; esac
 printf '\033[1m%s bench\033[0m (%s)\n' "$e" "$(uname -m)"
@@ -29,6 +36,43 @@ want=""; for x in onetrue-awk:/usr/local/bin/awk hashtools:/usr/local/bin/sha256
 if [ -n "$want" ] && [ "${BENCH_INSTALL:-1}" != 0 ] && [ -x /usr/local/bin/apk ] && [ "$e" = unkernel ]; then
   echo "Installing the faster versions for the comparison (once):$want"
   /usr/local/bin/apk add -q $want < /dev/null 2>&1 | tail -n 3
+fi
+if [ "$par" -gt 0 ]; then
+  # Parallel bench (item BENCH-PAR): the same job N times at once (background jobs + wait) against once. "speedup" = N x time(1 copy)
+  # / time(N copies at once): 1.0x = the copies ran one after another, N.0x = all N ran fully in parallel. Gate for more cores: >= 1.5x.
+  # tp N CMD: tenths of a millisecond for ONE batch of N copies at once (batches repeat until the loop is >= 200 ms)
+  tp() {
+    n=$1; c=$2; k=1
+    while :; do
+      s=$(now); i=0
+      while [ $i -lt $k ]; do
+        j=0; while [ $j -lt $n ]; do sh -c "$c" >/dev/null 2>&1 & j=$((j + 1)); done; wait
+        i=$((i + 1))
+      done
+      e=$(now); dt=$((e - s))
+      { [ $dt -ge 200 ] || [ $k -ge 64 ]; } && break
+      if [ $dt -lt 20 ]; then k=$((k * 8)); else k=$((k * 2)); fi
+    done
+    echo $((dt * 10 / k))
+  }
+  seq 1 100000 | busybox awk '{ print ($1 * 7919) % 100003, "line", $1 }' > "$d/ptxt"   # ~1.7 MB
+  ncpu=$(nproc 2>/dev/null || echo "?")
+  echo "Parallel bench: $par copies at once, nproc=$ncpu (1 copy / $par copies at once, speedup = $par x t1 / t$par)"
+  prow() {
+    t1=$(tp 1 "$3"); tn=$(tp "$par" "$3")
+    if [ "$tn" -gt 0 ]; then sp=$((par * t1 * 10 / tn)); else sp=0; fi
+    printf '  %-6s %-8s %8s ms  x%s %8s ms  %s.%sx\n' "$1" "$2" "$(fmt "$t1")" "$par" "$(fmt "$tn")" "$((sp / 10))" "$((sp % 10))"
+    echo "PAR cores=$ncpu n=$par row=$1 ver=$2 t1=$t1 tn=$tn speedup10=$sp"
+  }
+  isfast() { [ -x "$1" ] && [ "$(readlink -f "$1")" != /bin/busybox ]; }
+  PL="'BEGIN{s=0; for(i=0;i<100000;i++) s+=i*2+1; print s}'"
+  prow awk busybox "busybox awk $PL"
+  if isfast /usr/local/bin/awk; then prow awk faster "/usr/local/bin/awk $PL"; fi
+  prow gzip busybox "busybox gzip -c $d/ptxt"
+  if isfast /usr/local/bin/gzip; then prow gzip faster "/usr/local/bin/gzip -c $d/ptxt"; fi
+  prow sort busybox "busybox sort -n $d/ptxt"
+  if isfast /usr/local/bin/sort; then prow sort faster "/usr/local/bin/sort -n $d/ptxt"; fi
+  exit 0
 fi
 seq 1 300000 | busybox awk '{ print ($1 * 7919) % 100003, "line", $1 }' > "$d/txt"   # ~5 MB of text
 cat "$d/txt" "$d/txt" "$d/txt" "$d/txt" "$d/txt" "$d/txt" > "$d/big"                  # ~32 MB
