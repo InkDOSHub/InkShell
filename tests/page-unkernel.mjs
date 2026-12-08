@@ -210,9 +210,14 @@ try {
   // item BENCH-WASM: bench runs each tool as BusyBox and as the faster version installed here (WASM catalog / mawk)
   await p.evaluate(() => term.clear());
   await send('bench; echo bench-done\r');
-  const benchOk = await untilAll(/Total: BusyBox only \d+ ms; with the faster versions installed here \d+ ms[\s\S]*bench-done/, 300000);
+  const benchOk = await untilAll(/Total: BusyBox only \d+ ms; with the faster versions installed here [\d.]+ ms[\s\S]*bench-done/, 300000);
   const bt = (await text()).split('\n').filter((l) => /^\s+(CPU|Hash|Compression|Sort|Count|Search|Shell|Files|Processes)|^Total|^Not installed/.test(l)).map((l) => l.trim().replace(/\s+/g, ' '));
   check(benchOk, 'bench: BusyBox and faster-version columns, totals', bt.join('\n'));
+  // item BENCH-FIX: short rows are repeated (no 0 / 10 ms steps) and the Shell row has the dash column (when dash installed)
+  const zeroRows = bt.filter((l) => /^(CPU|Hash|Compression|Sort|Count|Search|Shell|Files|Processes)/.test(l) && /(^|\s)(0|10) ms/.test(l.replace(/^[^0-9-]*/, '')));
+  check(benchOk && zeroRows.length === 0, 'bench: no 0 ms / 10 ms rows (short tests are repeated)', zeroRows.join('\n'));
+  const shellRow = bt.find((l) => /^Shell/.test(l)) || '';
+  check(benchOk && /Shell: 20,000 loop steps (\d[\d.]* ms (-|FAIL|\d[\d.]* ms \S+)|\d[\d.]*)/.test(shellRow), 'bench: Shell row has the dash column', shellRow);
   benchLines = bt;
   console.log('awk at first prompt:', /mawk/.test(await p.evaluate(() => document.body.innerText).catch(() => '')) ? 'mawk' : 'busybox/unknown');
 
