@@ -17,7 +17,7 @@
 import { createKernel, checkSupport, ConsoleRouter } from './vendor/unkernel/web.mjs?v=3';
 import { serveInkWasi } from './inkwasi.js?v=15';
 import { hostMount } from './mnt-fs.js?v=2';
-import { install as gcProbe } from './gcprobe.js?v=10';
+import { install as gcProbe } from './gcprobe.js?v=11';
 
 const UK_VERSION = '0.3.0-261130-3ef745b'; // = vendor/unkernel/VERSION; item BF1: which engine last used the saved disk (localStorage uk-disk-engine)
 const HUB_WISP = 'wss://hub.inkdos.workers.dev/net/wisp/'; // the old InkDOS Hub relay: still a known value, not a default
@@ -41,7 +41,7 @@ const KERNEL = new URL('vendor/unkernel/unkernel.wasm?v=3', location.href);
 // kw.user=, which `kwbox tty login` reads for the console's user. ?user=NAME keeps another one (e.g. ?user=user).
 const BOOT_CMDLINE = 'console=hvc0 rdinit=/init';
 const CONSOLE_USER = (new URLSearchParams(location.search).get('user') || 'root').replace(/[^a-z0-9_-]/g, '') || 'root';
-const OVERLAY = new URL('overlay.tar?v=96', location.href).href;
+const OVERLAY = new URL('overlay.tar?v=97', location.href).href;
 const MIRROR_TXT = new URL('catalog/mirror.txt?v=3', location.href).href;
 
 /* item M11d: catalog/mirror.txt (SHA256 TAB SIZE TAB PATH) -> Map sha256 -> { size, url }; its text goes to the guest */
@@ -725,7 +725,8 @@ export function boot({ emit }) {
       if (ownRelay(bare(pick.url))) {
         let bc = null; try { bc = new BroadcastChannel('inksoc-gc'); } catch (e) {}
         const fresh = () => relayWithToken(bare(pick.url)).then((u) => { if (bc) bc.postMessage({ relayUrl: u }); }).catch(() => {});
-        if (bc) { fresh(); setInterval(fresh, 120000); }
+        // item APK-RESUME: a socket the relay closed before it said anything (expired/refused token) asks for a new token now (cache kept when still valid)
+        if (bc) { fresh(); setInterval(fresh, 120000); let nf = 0; bc.addEventListener('message', (e) => { if (e.data && e.data.needFresh && Date.now() - nf > 20000) { nf = Date.now(); relayTokens.delete(bare(pick.url)); relayFails.delete(bare(pick.url)); fresh(); } }); }
       }
     }
     const disks = [];

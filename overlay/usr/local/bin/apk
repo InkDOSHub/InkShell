@@ -139,14 +139,20 @@ sec1() { v=$(((${1} + 5) / 10)); S="$((v / 10)).$((v % 10)) s"; } # centiseconds
 # looked at (it still reaches the terminal through tee); stdout is untouched.
 apk_try() {
   case "$cmd" in add|upgrade|fix) ;; *) $APK "$@"; return $?; esac
-  ef=/tmp/.apk-err.$$; rf=/tmp/.apk-rc.$$; tries=0
+  ef=/tmp/.apk-err.$$; rf=/tmp/.apk-rc.$$; tries=0; quick=0
   while :; do
-    : > "$ef"; echo 1 > "$rf"
+    : > "$ef"; echo 1 > "$rf"; ts=$(date +%s)
     { { $APK "$@"; echo $? > "$rf"; } 2>&1 1>&3 | tee "$ef" >&2; } 3>&1
     read -r rc < "$rf"
     if [ "$rc" -ne 0 ] && [ "$tries" -lt "${INKSOC_APK_TRIES:-10}" ] && grep -qE 'I/O error|network error|unexpected end of file|temporary error' "$ef"; then
       tries=$((tries + 1)); echo "apk: download was cut, continuing with what is missing ($tries/${INKSOC_APK_TRIES:-10})..." >&2
-      sleep "${INKSOC_RETRY_WAIT:-2}"
+      # item APK-RESUME: an attempt that failed within 20 s twice in a row is a refused/reset connect (the relay allows 60 connects
+      # per minute per session; the page opens a new session, but give it a minute): wait INKSOC_LIMIT_WAIT (60 s), else the short wait
+      if [ $(($(date +%s) - ts)) -lt "${INKSOC_QUICK_S:-20}" ]; then quick=$((quick + 1)); else quick=0; fi
+      if [ "$quick" -ge 2 ]; then
+        echo "apk: connections keep failing (relay limit?), waiting ${INKSOC_LIMIT_WAIT:-60} s before the next try..." >&2
+        sleep "${INKSOC_LIMIT_WAIT:-60}"
+      else sleep "${INKSOC_RETRY_WAIT:-2}"; fi
       if [ "$cmd" = add ]; then
         # same options, "fix" instead of "add" (the names are left, --virtual and its name are not)
         w=$#; skip=; for a in "$@"; do

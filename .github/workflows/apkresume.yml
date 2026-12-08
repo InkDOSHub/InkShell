@@ -1,0 +1,29 @@
+name: APK-RESUME new relay session after the connect limit
+# Item APK-RESUME (owner 8/12): after the relay connect limit (CLOSE 0x49) the page opens a new relay session by itself.
+on:
+  pull_request:
+    paths: ['tests/apkresume.mjs', '.github/workflows/apkresume.yml', 'gcprobe.js', 'unkernel.js', 'overlay.tar', 'overlay/usr/local/bin/apk']
+  workflow_dispatch:
+jobs:
+  apkresume:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: syntax
+        run: node --check tests/apkresume.mjs && sh -n overlay/usr/local/bin/wget && sh -n overlay/usr/local/bin/apk
+      - name: Playwright 1.65.1 + ws (WebKit)
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 ws && npx playwright install --with-deps webkit'
+      - name: APK-RESUME [CI-WebKit]
+        timeout-minutes: 12
+        env:
+          BROWSER: webkit
+        shell: bash
+        run: set -o pipefail; timeout 600 node tests/apkresume.mjs 2>&1 | tee apkresume.log
+      - name: Summary
+        if: always()
+        run: '{ cat apkresume-summary.txt 2>/dev/null || { echo "=== SUMMARY ==="; echo "FAIL apkresume did not finish"; tail -n 8 apkresume.log; }; } | tee -a "$GITHUB_STEP_SUMMARY"'
