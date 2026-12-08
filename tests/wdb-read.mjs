@@ -6,6 +6,9 @@
 // (buffered, after drop_caches): sequentially, in random order, 1 MiB x 16 blocks across 1 GiB, and while memtest runs in the
 // background (swap disk wdc also in OPFS). Counts bad markers and "I/O error" lines in dmesg. Also records whether kernel
 // messages land in the terminal (echo to /dev/kmsg). [CI-WebKit]. Harness copied from tests/disk1-opfs.mjs.
+// Item WDB-RETRY: before 4 of the phases a fault is injected (BroadcastChannel 'uk-opfs-fail' = N: the next N extent opens throw a
+// DOMException; the patched SDK disk, tools/patch-unkernel-opfs.mjs, retries 3x with LRU handle shedding). Checks: reads still succeed,
+// markers intact, no 'I/O error' in dmesg, the cause line '[host] wdb: open retry ...' reached the console, no 'giving up'.
 import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -50,7 +53,8 @@ const p = ctx.pages()[0] || await ctx.newPage();
 p.on('pageerror', (e) => say('[page error] ' + e.message));
 p.on('crash', () => { err += 'page crashed; '; say('[page crash]'); });
 p.on('worker', (wk) => say('[worker] ' + wk.url().slice(0, 80)));
-p.on('console', (m) => { const t = m.text(); if (/\[host\]|inksoc-uk-setup|swap/i.test(t)) say('[console] ' + t.slice(0, 300)); });
+const retryLines = [];
+p.on('console', (m) => { const t = m.text(); if (/open retry/.test(t)) retryLines.push(t); if (/\[host\]|inksoc-uk-setup|swap/i.test(t)) say('[console] ' + t.slice(0, 300)); });
 const lim = (pr, ms, what) => Promise.race([pr, new Promise((_, rej) => setTimeout(() => rej(new Error('page did not answer in ' + ms + ' ms: ' + what)), ms))]);
 const text = () => lim(p.evaluate(() => { const b = term.buffer.active; let s = ''; for (let i = 0; i < b.length; i++) s += b.getLine(i).translateToString(true) + '\n'; return s; }), 30000, 'read the terminal').then(strip);
 const until = async (re, ms) => { const t0 = Date.now(); for (;;) { const s = await text(); if (re.test(s)) return s; if (Date.now() - t0 > ms) { say('---- terminal ----\n' + s.slice(-1500)); return null; } await p.waitForTimeout(250); } };
@@ -63,6 +67,7 @@ const sh = async (cmd, ms = 60000) => {
 };
 const val = (s, k) => { const m = new RegExp(k + '=(\\d+)').exec(s); return m ? +m[1] : null; };
 
+const inject = (n) => p.evaluate((k) => { const c = new BroadcastChannel('uk-opfs-fail'); c.postMessage(k); setTimeout(() => c.close(), 500); }, n).then(() => p.waitForTimeout(300));
 let err = '';
 const dog = setTimeout(() => { err += 'watchdog: no end after 40 min; '; say('WATCHDOG'); finish(); }, 40 * 60000);
 // guest script (base64 in chunks: a terminal line is at most ~4000 chars)
@@ -118,8 +123,11 @@ try {
   pk = /WDBPRINTK/.test(pr) ? 'YES (kernel message shown in the terminal)' : 'no';
   say(`[${TAG}] printk in terminal: ${pk}; ${pr.slice(-160)}`);
   await phase('w', 'w', 600000);
+  await inject(3); // WDB-RETRY: 3 failing opens (the most one open survives: tries at 0/50/250/1050 ms)
   await phase('seq', 'seq');
+  await inject(3);
   await phase('rnd1', 'rnd 1');
+  await inject(3);
   await phase('big', 'big', 900000);
   // memtest in the background (swap disk wdc busy) + reads of wdb
   await sh('sh /tmp/w.sh bg 700', 30000); // round 2: memtest 700 (1000 does not fit CI: 701 MB free), reads repeated until it ends
@@ -129,6 +137,7 @@ try {
   }
   for (let i = 0; i < 60; i++) { mtOut = await sh('sh /tmp/w.sh mt', 30000); if (/MTDONE=1/.test(mtOut)) break; await p.waitForTimeout(10000); }
   say(`[${TAG}] memtest: ${mtOut.slice(-200)}`);
+  await inject(3);
   await phase('seq_after', 'seq');
   tailMsg = await sh('sh /tmp/w.sh tail', 30000);
   const txt = await text();
@@ -139,14 +148,16 @@ await ctx.close().catch(() => {});
 finish();
 function finish() {
   const names = Object.keys(R);
+  const gaveUp = retryLines.filter((l) => /giving up/.test(l)).length, causeOk = retryLines.some((l) => /open failed \(NoModificationAllowedError: injected/.test(l)) && retryLines.some((l) => /open handles \S+=\d+/.test(l));
   const fails = names.filter((n) => bad(R[n].line));
-  const pass = names.length >= 7 && !fails.length && !err;
+  const pass = names.length >= 7 && !fails.length && !err && causeOk && !gaveUp;
   const sum = [
-    `[${TAG}] ${pass ? 'OK (no read error: not reproduced)' : 'FAIL (reproduced or incomplete)'} WDB-READ guest RAM ${S3MEM} MB (${ver}); boot ${boot} ms; ${quota}`,
+    `[${TAG}] ${pass ? 'OK (reads survive injected open failures)' : 'FAIL (read error, no cause line, or incomplete)'} WDB-RETRY guest RAM ${S3MEM} MB (${ver}); boot ${boot} ms; ${quota}`,
     `[${TAG}] ${info.replace(/\s+/g, ' ').slice(-110)}; ${names.length} phases, ${names.filter((n) => /^mt/.test(n)).length} read passes during memtest`,
     ...names.slice(0, 7).map((n) => `[${TAG}] ${bad(R[n].line) ? 'FAIL' : 'OK'} ${R[n].line.slice(0, 120)}`),
     `[${TAG}] ${fails.length ? 'FAIL' : 'OK'} failed phases: ${fails.map((n) => n + ' ' + R[n].line.slice(0, 60)).join('; ').slice(0, 200) || 'none'}`,
     `[${TAG}] memtest 700 MB in background: ${mtOut.replace(/\s+/g, ' ').slice(-110)}`,
+    `[${TAG}] ${causeOk ? 'OK' : 'FAIL'} cause line logged once per class (${retryLines.length} 'open retry' lines, ${gaveUp} gave up): ${(retryLines[0] || 'none').replace(/\s+/g, ' ').slice(0, 150)}`,
     `[${TAG}] kernel message (printk) lands in the terminal: ${pk}`,
     ...(tailMsg && /I\/O error/.test(tailMsg) ? [`[${TAG}] dmesg: ${tailMsg.slice(0, 280)}`] : []),
     ...(err ? [`[${TAG}] ERROR: ${err.slice(0, 250)}`] : []),

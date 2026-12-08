@@ -1,10 +1,10 @@
-name: WDB-READ big reads on the /data disk (WebKit)
+name: WDB-READ/WDB-RETRY big reads on the /data disk (WebKit)
 # Item WDB-READ (measurement): the owner's iPhone printed "I/O error, dev wdb, sector 2076928 (READ)" ~1 GiB into the /data disk.
 # tests/wdb-read.mjs makes >128 OPFS extents present (the SDK keeps at most 128 open) and reads them back, [CI-WebKit] only.
 on:
   workflow_dispatch:
   pull_request:
-    paths: ['tests/wdb-read.mjs', '.github/workflows/wdb-read.yml']
+    paths: ['tests/wdb-read.mjs', '.github/workflows/wdb-read.yml', 'vendor/unkernel/web.mjs', 'tools/patch-unkernel-opfs.mjs']
 jobs:
   wdb-read:
     runs-on: ubuntu-24.04
@@ -18,7 +18,7 @@ jobs:
       - name: Playwright 1.65.1 (WebKit)
         timeout-minutes: 12
         run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
-      - name: WDB-READ [CI-WebKit]
+      - name: WDB-RETRY [CI-WebKit]
         timeout-minutes: 32
         env: { BROWSER: webkit, S3_MEM: '256' }
         run: timeout 1800 node tests/wdb-read.mjs
