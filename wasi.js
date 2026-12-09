@@ -569,12 +569,40 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
   };
   // STAT-MANY-FIX: normalized path without "." and empty parts; null when it has ".." or starts with "/" (not cached)
   const normP = (q) => { if (!q || q[0] === '/') return null; const o = []; for (const c of q.split('/')) { if (c === '' || c === '.') continue; if (c === '..') return null; o.push(c); } return o.join('/'); };
+  const unl = new Map(); // linux fd -> Map(folder path -> stats asked without a listing)
+  const hiddenList = (lfd, dp) => { // list a folder the program did not list (open, getdents, close: 3+ calls once)
+    const o = sys(257, [lfd, BASE, 0x10000 | 0x80000, 0], cstr(dp || '.')).r; if (o < 0) return null;
+    const names = [], idx = new Map(); let bad = false;
+    for (;;) {
+      const { r, out } = sys(217, [o, BASE, 65536], null, 65536);
+      if (r <= 0) { bad = r < 0; break; }
+      const s = new DataView(out.buffer, out.byteOffset);
+      for (let q = 0; q < r;) {
+        const rl = s.getUint16(q + 16, true); let e = q + 19; while (e < q + rl && out[e]) e++;
+        const nm = dec.decode(out.subarray(q + 19, e)); q += rl;
+        if (nm === '.' || nm === '..' || nm.includes('\ufffd')) continue;
+        idx.set(nm, names.length); names.push(nm);
+      }
+      if (names.length > 20000) { bad = true; break; }
+    }
+    sys(3, [o]);
+    if (bad) return null;
+    let m = listed.get(lfd); if (!m) { if (listed.size > 64) listed.delete(listed.keys().next().value); listed.set(lfd, m = new Map()); }
+    if (m.size > 64) m.delete(m.keys().next().value);
+    const L = { names, idx, bs: 32 }; m.set(dp, L); return L;
+  };
   /** The cached lstat (144 bytes) of path q on linux fd lfd, fetching a batch of the entries of its folder when the program listed that
    *  folder; null = ask the guest the normal way. fl: 0x100 = the program does not follow a last link. */
   const statCached = (lfd, q, fl) => {
     const k = normP(q); if (!k) return null;
     const i = k.lastIndexOf('/'), dp = i < 0 ? '' : k.slice(0, i), nm = k.slice(i + 1);
-    const L = listed.get(lfd)?.get(dp); if (!L) return null;
+    let L = listed.get(lfd)?.get(dp);
+    if (!L) { // not listed by the program (an index refresh stats in path order before any folder is read): the 3rd stat in a folder lists it here
+      if (!scNr) return null;
+      let u = unl.get(lfd); if (!u) { if (unl.size > 64) unl.clear(); unl.set(lfd, u = new Map()); }
+      const c = (u.get(dp) || 0) + 1; u.set(dp, c); if (c !== 3) return null;
+      L = hiddenList(lfd, dp); if (!L) return null;
+    }
     const i0 = L.idx.get(nm); if (i0 === undefined) return null;
     let m = scs.get(lfd), e = m && m.get(k), now = performance.now();
     if (!e || now - e.t > SC_TTL) {
