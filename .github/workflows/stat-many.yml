@@ -2,7 +2,7 @@ name: STAT-MANY measure
 # Item STAT-MANY (measure only, no fix): find / ls -lR / du -s / git status on 10,000 files, BusyBox vs WebAssembly, with the bridge counters (tests/stat-many.mjs).
 on:
   push:
-    paths: ['tests/stat-many.mjs', '.github/workflows/stat-many.yml']
+    paths: ['tests/stat-many.mjs', 'wasi.js', 'overlay/usr/local/bin/apk', '.github/workflows/stat-many.yml']
   workflow_dispatch:
 env:
   UK_VERSION: 0.3.0-261130-3ef745b

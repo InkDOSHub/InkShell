@@ -254,16 +254,20 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
   // Correctness by construction: any other Linux call flushes the pending writes first (so every observer, a child, a stat, a read
   // of the same file, sees them in order), and the calls that touch a read-ahead file's offset give the unread bytes back first.
   // A failed flush (ENOSPC...) is kept in `werr` and surfaces on the next write / close / sync, or as exit code 1 at the end.
-  const WCAP = 256 << 10;
+  // PIPE-WRITE: the same gather for a PIPE (not a tty/socket, not O_NONBLOCK), up to PCAP, because a reader may be waiting: any other
+  // call flushes first (so a read/poll/close/dup/fork never sits behind buffered bytes), and a write finding the oldest byte older
+  // than PAGE_MS flushes too (a slow producer still streams). A write to another fd flushes first (stdout/stderr order kept).
+  // EPIPE shows at the flush: the program sees it on its next write (or at exit, silent as SIGPIPE would be).
+  const WCAP = 256 << 10, PCAP = envs.includes('INK_NOPIPEGATHER=1') ? 0 : 64 << 10, PAGE_MS = 8; // the env var is the test's "before"
   const rawSys = sys;
   const kinds = new Map(); // linux fd -> { reg: regular file, key: "dev:ino", size }
   const RA = new Map(); // linux fd -> { key, n: reads so far, buf: bytes fetched ahead, pos: how many the program has taken }
   const noRA = new Set(); // linux fds whose offset may be shared (dup'd) or that are written: no read-ahead
-  let wbuf = null, wlen = 0, wl = -1, wkey = '', werr = 0;
+  let wbuf = null, wlen = 0, wl = -1, wkey = '', werr = 0, wt = 0;
   const kind = (lfd) => {
     let k = kinds.get(lfd); if (k) return k;
-    const { r, out } = rawSys(5, [lfd, BASE], null, 144); k = { reg: false, key: '', size: 0 };
-    if (r >= 0 && out) { const v = new DataView(out.buffer, out.byteOffset); k.reg = (v.getUint32(24, true) & 0o170000) === 0o100000; k.key = v.getBigUint64(0, true) + ':' + v.getBigUint64(8, true); k.size = Number(v.getBigUint64(48, true)); }
+    const { r, out } = rawSys(5, [lfd, BASE], null, 144); k = { reg: false, pipe: false, key: '', size: 0 };
+    if (r >= 0 && out) { const v = new DataView(out.buffer, out.byteOffset); const m = v.getUint32(24, true) & 0o170000; k.reg = m === 0o100000; if (m === 0o010000) k.pipe = !(rawSys(72, [lfd, 3]).r & 0o4000); k.key = v.getBigUint64(0, true) + ':' + v.getBigUint64(8, true); k.size = Number(v.getBigUint64(48, true)); }
     kinds.set(lfd, k); return k;
   };
   const raDrop = (lfd) => { // forget the read-ahead of lfd; the kernel offset goes back to what the program has read
@@ -287,6 +291,7 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
       const f = a[0];
       if (nr === 3) { raDrop(f); RA.delete(f); noRA.delete(f); kinds.delete(f); }
       else if (nr === 1 || nr === 18 || nr === 20 || nr === 77 || nr === 8) raDrop(f);
+      else if (nr === 72 && a[1] === 4) kinds.delete(f); // F_SETFL: O_NONBLOCK may have changed
       else if (nr === 32 || nr === 33 || nr === 292 || (nr === 72 && (a[1] === 0 || a[1] === 1030))) { raDrop(f); noRA.add(f); if (nr !== 32 && nr !== 72) { raDrop(a[1]); RA.delete(a[1]); kinds.delete(a[1]); } }
     }
     return rawSys(nr, a, d, o, to);
@@ -552,14 +557,15 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
     if (ctls.has(fd)) { let t = 0; for (const [p, l] of iovs(iov, n)) { ctlWrite(ctls.get(fd), u8().slice(p, p + l)); t += l; } return [0, t]; }
     const lfd = L(fd); if (lfd == null) return [8, 0];
     const v = iovs(iov, n), tot = v.reduce((t, [, l]) => t + l, 0);
-    if (off == null && tot && tot < WCAP && !tcp.has(fd) && !dirs.has(fd) && kind(lfd).reg) { // a small write to a file: gather
-      raDrop(lfd); noRA.add(lfd);
-      if (wlen && (wl !== lfd || wlen + tot > WCAP)) flushW();
+    const gk = off == null && tot && tot < WCAP && !tcp.has(fd) && !dirs.has(fd) ? kind(lfd) : null, cap = gk && gk.pipe ? PCAP : WCAP;
+    if (gk && (gk.reg || gk.pipe) && tot < cap) { // a small write to a file or pipe: gather (PCAP 0: no pipe gather)
+      if (gk.reg) { raDrop(lfd); noRA.add(lfd); }
+      if (wlen && (wl !== lfd || wlen + tot > cap)) flushW();
       let e = takeErr(); if (e) return [errno(e), 0];
       if (!wbuf) wbuf = new Uint8Array(WCAP);
-      if (!wlen) { wl = lfd; wkey = kind(lfd).key; }
+      if (!wlen) { wl = lfd; wkey = gk.key; wt = gk.pipe ? performance.now() : 0; }
       for (const [p, l] of v) { wbuf.set(u8().subarray(p, p + l), wlen); wlen += l; }
-      if (wlen >= WCAP) { flushW(); e = takeErr(); if (e) return [errno(e), 0]; }
+      if (wlen >= cap || (gk.pipe && performance.now() - wt > PAGE_MS)) { flushW(); e = takeErr(); if (e) return [errno(e), 0]; }
       return [0, tot];
     }
     { const e = takeErr(); if (e) return [errno(e), 0]; }
@@ -608,7 +614,7 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
   // the process ends: exit_group in the stub (its parent gets `code`)
   const exit = (code) => {
     prof && prof('exit');
-    try { flushW(); if (werr) { werr = 0; if (!code) code = 1; const m = enc.encode(`${args[0] || 'wasm'}: write error\n`); sys(1, [2, BASE, m.length], m); } } catch {}
+    try { flushW(); if (werr === -32) werr = 0; if (werr) { werr = 0; if (!code) code = 1; const m = enc.encode(`${args[0] || 'wasm'}: write error\n`); sys(1, [2, BASE, m.length], m); } } catch {}
     try { sys(231, [code]); } catch {} throw new Exit(code);
   };
   const w = {
