@@ -20,6 +20,11 @@ async function run(file, script, name) {
 }
 const SCI = `
 import sys, time
+import traceback
+try:
+    import numpy.core._multiarray_umath as _m; print("probe _multiarray_umath OK")
+except BaseException:
+    print("probe FAIL " + traceback.format_exc().replace("\\n", " | ")[-1200:]); 
 t0 = time.perf_counter()
 import numpy as np
 print("t_import %.0f" % ((time.perf_counter() - t0) * 1000))
@@ -104,7 +109,7 @@ const sum = ['=== SUMMARY ===', 'PY-NUMPY [CI-Node]: ' + (ok ? 'PASS' : 'FAIL') 
   '1e6 vector op (a*b+1).sum(): wasm ' + tw + ' ms, native numpy ' + tn + ' ms = ' + (tw / tn).toFixed(1) + 'x (target <= 4x)',
   'matmul 120x120 (no BLAS): wasm ' + mw + ' ms, native ' + mn + ' ms = ' + (mw / mn).toFixed(0) + 'x [informational]',
   'plain python3 unchanged (no numpy, Pillow OK): ' + (plainOk ? 'OK' : 'FAIL')];
-if (!r.out.includes('t_import')) sum.push('output tail: ' + r.out.slice(-400).replace(/\n/g, ' | '));
+if (!r.out.includes('t_import')) sum.push('output tail: ' + r.out.slice(0, 1800).replace(/\n/g, ' | '));
 console.log(sum.join('\n'));
 if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, sum.join('\n') + '\n');
 process.exit(ok ? 0 : 1);
