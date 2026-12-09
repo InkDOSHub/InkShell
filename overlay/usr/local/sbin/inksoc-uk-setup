@@ -51,6 +51,12 @@ if [ -z "$use" ] && [ $p = gzip ]; then
   [ $n = gzip ] || use=no
   for a; do case $a in --) break ;; --decompress|--uncompress|--test|--list) use=no ;; --*) ;; -*[dtl]*) use=no ;; esac; done
 fi
+# item FIND-ROOT: the catalog find (uutils findutils) cannot do -xdev / -mount (walkdir: "same_file_system not supported on this platform" =
+# "Error: /: other error" at once on the first path): those calls go to BusyBox find. It is never installed lazily (apk add findutils).
+if [ $n = find ]; then
+  for a; do case $a in -xdev|-mount) use=no ;; esac; done
+  [ -x $w ] || use=no
+fi
 if [ -z "$use" ] && [ ! -x $w ] && [ ! -e /var/lib/inksoc-lazy/$p ] && [ ! -e /run/inksoc-lazy/bad ]; then
   if [ $p = hashtools ]; then i=no; else i=; fi # a hash: BusyBox now, the install in the background (small gain, no wait)
   if [ -w /var/lib/inksoc-lazy ]; then
@@ -79,7 +85,7 @@ else
 fi
 STUB
 chmod 755 /usr/local/sbin/inksoc-fast /usr/local/sbin/inksoc-fast-install
-for n in gzip gunzip zcat grep egrep fgrep sort md5sum sha1sum sha224sum sha256sum sha384sum sha512sum; do ln -sf inksoc-fast /usr/local/sbin/$n; done
+for n in find gzip gunzip zcat grep egrep fgrep sort md5sum sha1sum sha224sum sha256sum sha384sum sha512sum; do ln -sf inksoc-fast /usr/local/sbin/$n; done
 # default awk = mawk (iPad 29/11: 3M-loop awk 14.2 s with BusyBox awk, 0.96 s with mawk). mawk when installed;
 # otherwise BusyBox awk this time and one quiet "apk add mawk" in the background (any user). INKSOC_BUSYBOX=1 = BusyBox.
 cat > /usr/local/sbin/awk <<'STUB'
