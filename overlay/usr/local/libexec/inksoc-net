@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/bin/busybox sh
 # One connection of the WebAssembly network helper (/usr/local/sbin/inksoc-net), the program's socket on 0/1.
 # Reads "tcp|tls HOST PORT SECONDS", connects (nc -w SECONDS) and runs itself again as the relay
 # (INK_NET_MODE set): the server's socket on 0/1, the program's on 4/5. It says "OK" first, then

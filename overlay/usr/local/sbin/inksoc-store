@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/bin/busybox sh
 # Helper of the page's Store (☰ Store): runs "apk add NAME" / "apk del NAME" for packages of the
 # WebAssembly catalog when the page asks, without typing into your shell. /etc/inksoc/start runs it
 # as root. The page asks through /mnt/.inksoc/req, a file of a mount the page makes: reading it waits
