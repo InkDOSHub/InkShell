@@ -163,6 +163,7 @@ Autorizações em vigor (semana 3, até ter 1/12): sem teto de 30 pts; 27/11 sem
 - **Contorno para o usuário**: comando WASM sem uma função → chamar a versão x86 pelo caminho completo (`busybox find ...`, `/usr/bin/python3` após `apk add --x86 python3`).
 
 ## 10. Log (1 linha por merge, mais nova em cima)
+- 2026-12-10 | BOOT-4G (1 pt, CI round 1) | page served from cache + background refresh ("new version ready" note); kernel boot no longer waits for relay token/probe (1.2 s budget, then public relays); new job boot4g measures old vs new under a slow network | next: read boot4g SUMMARY, owner checks 4G on the iPhone
 - 2026-12-10 | TZ (0.5 pt) | guest clock in the browser time zone (owner iPhone showed UTC); light CI, owner checks `date` on the iPhone | next: BOOT-4G
 - 2026-12-10 | docs (LIMITS.md) | owner iPhone checks: background tab pauses and resumes without data loss; boot airplane 1.2 s / Wi-Fi 2.4-4.4 s / 4G 6.5 s; guest clock UTC | next: BOOT-4G, TZ
 - 2026-12-10 | MAIN-RED (1.5 pts, CI round 1) | main red after back-to-back merges: PY-EDIT #439 (stale base) silently reverted the unkernel.js part of SH-DEFAULT #417 (no `inksh auto`, no `/bin/busybox sh` for page root commands) -> dash/CWD-SNAP checks red; python3 imports `inksoc.tty_*` -> node:wasi python harnesses stubbed | restored hunks (unkernel.js v124) + test stubs; lesson: after a squash-merge of a stale branch, diff its served files against the previous main | next: CI result, then owner merge

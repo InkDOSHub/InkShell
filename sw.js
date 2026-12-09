@@ -5,7 +5,8 @@
    2. Item OFFLINE1: the page works without the network and starts faster. Same-site files with a version in the URL
       (?v=N: the kernel, the Alpine image, overlay.tar, the scripts) or a content hash (?sha=: catalog modules behind
       apk stubs, e.g. python3 31 MB) never change: served from this browser's cache, fetched once. Other small same-site
-      files (index.html, chunks without a version) come from the network first and from the cache when offline.
+      files (index.html, chunks without a version) come from the cache at once and are refreshed in the background
+      (item BOOT-4G: the page is told when the new copy differs); the first visit goes to the network.
       A byte range of a cached file (the SDK reads the Alpine image in ranges) is cut from the cached copy.
    Old versions of a file are dropped when a new one is stored. ?nocache=1 on the page URL is not needed: a new
    version always has a new ?v=. */
@@ -29,7 +30,7 @@ self.addEventListener('fetch', (e) => {
   if (u.pathname.endsWith('/__wasi') && e.request.method === 'POST') { e.respondWith(wasiCall(e.request, u)); return; }
   if (e.request.method !== 'GET' || u.pathname.endsWith('/sw.js')) return;
   if (u.searchParams.has('v') || u.searchParams.has('sha')) e.respondWith(fixed(e.request, u));
-  else if (e.request.mode === 'navigate' || /\.(m?js|css|html|txt|svg)$/.test(u.pathname) || u.pathname.endsWith('/')) e.respondWith(fresh(e.request, u));
+  else if (e.request.mode === 'navigate' || /\.(m?js|css|html|txt|svg)$/.test(u.pathname) || u.pathname.endsWith('/')) e.respondWith(fresh(e.request, u, e));
 });
 
 // the page names its big versioned files after a start (the first visit was not controlled yet): keep the missing ones
@@ -114,17 +115,37 @@ async function slice(r, range, href) {
   return new Response(b.slice(a, z + 1), { status: 206, headers: h });
 }
 
-// a small file that may change (the page itself, unversioned chunks): network first, the cached copy offline.
+// item BOOT-4G: a small file that may change (the page itself, unversioned chunks): stale-while-revalidate. The cached copy is
+// served at once (no round trip: on 4G that was most of the start); a background fetch refreshes it, and when the new copy
+// differs the page is told once ("a new version is ready"). No cached copy (first visit, Erase): the network, as before.
 // Kept under its path only (index.html?mem=512 and index.html share one copy).
-async function fresh(req, u) {
+const told = new Set();
+async function fresh(req, u, e) {
   const key = u.origin + u.pathname;
-  try {
+  const hit = await cacheOpen().then((c) => c.match(key)).catch(() => null);
+  const go = async () => {
     const r = await fetch(req);
-    if (r.ok && r.status === 200 && !req.headers.get('range')) { const copy = r.clone(); cacheOpen().then((c) => c.put(key, copy)).catch(() => {}); }
+    if (r.ok && r.status === 200 && !req.headers.get('range')) {
+      const copy = r.clone();
+      try {
+        const c = await cacheOpen();
+        if (hit && !told.has(key)) {
+          const [a, b] = await Promise.all([hit.clone().arrayBuffer(), r.clone().arrayBuffer()]);
+          if (!same(a, b)) { told.add(key); notify(); }
+        }
+        await c.put(key, copy);
+      } catch (x) {}
+    }
     return r;
-  } catch (err) {
-    const hit = await cacheOpen().then((c) => c.match(key)).catch(() => null);
-    if (hit) return hit;
-    throw err;
-  }
+  };
+  if (!hit) return go();
+  e.waitUntil(go().catch(() => {}));
+  return hit;
 }
+function same(a, b) {
+  if (a.byteLength !== b.byteLength) return false;
+  const x = new Uint8Array(a), y = new Uint8Array(b);
+  for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return false;
+  return true;
+}
+function notify() { self.clients.matchAll({ type: 'window' }).then((l) => { for (const c of l) c.postMessage({ newVersion: true }); }).catch(() => {}); }

@@ -332,7 +332,19 @@ function stop(save) {
 let w = null, starting = false;
 const swOn = () => !!(navigator.serviceWorker && navigator.serviceWorker.controller);
 if (navigator.serviceWorker) {
-  navigator.serviceWorker.register('sw.js?v=5').catch(() => {});
+  navigator.serviceWorker.register('sw.js?v=6').catch(() => {});
+  // item BOOT-4G: the service worker serves the page from its cache and refreshes it in the background; it says when the new copy differs
+  navigator.serviceWorker.addEventListener('message', (ev) => {
+    if (!ev.data || !ev.data.newVersion || document.getElementById('new-version')) return;
+    const d = document.createElement('div');
+    d.id = 'new-version';
+    d.setAttribute('style', 'position:fixed;left:50%;bottom:12px;transform:translateX(-50%);z-index:99999;background:#222;color:#eee;border:1px solid #555;border-radius:8px;padding:6px 12px;font:13px system-ui,sans-serif;max-width:90vw');
+    d.textContent = 'A new version is ready \u2014 reload to update ';
+    const x = document.createElement('button'); x.textContent = '\u00d7'; x.setAttribute('aria-label', 'Dismiss');
+    x.setAttribute('style', 'margin-left:8px;background:none;border:0;color:inherit;font-size:16px;cursor:pointer');
+    x.onclick = () => d.remove(); d.appendChild(x);
+    document.body.appendChild(d);
+  });
 }
 let ctrl = false;
 const send = (t) => { if (w) w.postMessage({ type: 'key', data: t }); };
@@ -348,7 +360,7 @@ function ukEngine() {
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
   const ss = (f) => { try { return f(sessionStorage); } catch (e) { return null; } };
   let leaving = false; addEventListener('pagehide', () => { leaving = true; }, { once: true });
-  import('./unkernel.js?v=125').then((mod) => {
+  import('./unkernel.js?v=126').then((mod) => {
     ss((s) => s.removeItem('uk-import-retry'));
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);
