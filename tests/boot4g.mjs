@@ -40,7 +40,7 @@ async function scenario(root, port, label, withUpdate) {
   const ctx = await (WK ? webkit : chromium).launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 'b4g-')), { viewport: { width: 1200, height: 800 } });
   const p = ctx.pages()[0] || await ctx.newPage();
   // relays and Turnstile hang (a slow 4G): same-site stays reachable
-  await ctx.route((u) => u.hostname !== 'localhost', async (r) => { await new Promise((x) => setTimeout(x, 15000)); r.abort().catch(() => {}); });
+  await ctx.route((u) => /^https?:/.test(u.protocol) && u.hostname !== 'localhost', async (r) => { await new Promise((x) => setTimeout(x, 15000)); r.abort().catch(() => {}); });
   await p.routeWebSocket(/^wss?:\/\/(?!localhost)/, () => {});
   const text = () => p.evaluate(() => { const b = term.buffer.active; let s = ''; for (let i = 0; i < b.length; i++) s += b.getLine(i).translateToString(true) + '\n'; return s; }).then(strip);
   const boot = async (q = '') => {
