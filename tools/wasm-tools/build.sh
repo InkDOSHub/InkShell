@@ -731,8 +731,8 @@ b_python3() { # python3 = CPython 3.12.0 (PSF-2.0) from VMware Labs' libpython (
     (cd "$WORK/xzpy" && CC="$xc" AR="$AR" RANLIB="$RANLIB" CFLAGS="-O2" ./configure --host=$T --prefix="$py/xzl" --disable-shared --enable-static --disable-threads --disable-nls --disable-xz \
       --disable-xzdec --disable-lzmadec --disable-lzmainfo --disable-scripts --disable-doc --disable-sandbox --disable-dependency-tracking 2>&1 | tail -5 &&
       make -j"$J" -C src/liblzma && make -C src/liblzma install >/dev/null); }
-  [ -f "$py/cp/Python-3.12.0/Modules/_lzmamodule.c" ] || { mkdir -p "$py/cp" && curl -fsSL --retry 3 -o "$py/cp/Python-3.12.0.tgz" https://www.python.org/ftp/python/3.12.0/Python-3.12.0.tgz &&
-    echo "$PYSRC_SHA  $py/cp/Python-3.12.0.tgz" | sha256sum -c - && tar -xzf "$py/cp/Python-3.12.0.tgz" -C "$py/cp" Python-3.12.0/Modules/_lzmamodule.c Python-3.12.0/Modules/clinic/_lzmamodule.c.h Python-3.12.0/Include/internal/pycore_blocks_output_buffer.h; }
+  [ -f "$py/cp/Python-3.12.0/Lib/rlcompleter.py" ] || { mkdir -p "$py/cp" && curl -fsSL --retry 3 -o "$py/cp/Python-3.12.0.tgz" https://www.python.org/ftp/python/3.12.0/Python-3.12.0.tgz &&
+    echo "$PYSRC_SHA  $py/cp/Python-3.12.0.tgz" | sha256sum -c - && tar -xzf "$py/cp/Python-3.12.0.tgz" -C "$py/cp" Python-3.12.0/Modules/_lzmamodule.c Python-3.12.0/Modules/clinic/_lzmamodule.c.h Python-3.12.0/Include/internal/pycore_blocks_output_buffer.h Python-3.12.0/Lib/rlcompleter.py; }
   pc=$py/cp/Python-3.12.0
   $xc -O2 -w -I"$py/lp/include/python3.12" -I"$py/xzl/include" -I"$pc/Include/internal" -I"$pc/Modules" -c "$pc/Modules/_lzmamodule.c" -o "$o/lzma_mod.o"
   $xc -O2 -w -I"$py/lp/include/python3.12" -c "$here/python/readline.c" -o "$o/readline_mod.o"
@@ -742,8 +742,9 @@ b_python3() { # python3 = CPython 3.12.0 (PSF-2.0) from VMware Labs' libpython (
     -Wl,-z,stack-size=524288 -Wl,--stack-first -Wl,--initial-memory=10485760 -lwasi-emulated-getpid -lwasi-emulated-signal -lwasi-emulated-process-clocks
   r=$py/root; rm -rf "$r"; d=$r/usr/local/lib/python3.12; mkdir -p "$d" # the tree VMware packs (stdlib zip, os.py landmark) + PIL
   cp -r "$py/lp/usr/local/lib/." "$r/usr/local/lib/"; mkdir -p "$d/site-packages"; cp -r "$s/PIL" "$d/site-packages/"; rm -f "$d/site-packages/PIL/"*.pyi
+  cp "$pc/Lib/rlcompleter.py" "$d/site-packages/" # the stdlib zip of libpython lacks it; the REPL's Tab completion and history (site.py) need it (item PY-EDIT)
   if python3 -c 'import sys; sys.exit(sys.version_info[:2] != (3, 12))' 2>/dev/null; then # the packed tree is read-only: ship the bytecode
-    python3 -m compileall -q --invalidation-mode unchecked-hash "$d/site-packages/PIL"; fi
+    python3 -m compileall -q --invalidation-mode unchecked-hash "$d/site-packages/PIL" "$d/site-packages/rlcompleter.py"; fi
   # = wasi-vfs pack (GUEST::HOST there, HOST::GUEST here), with wasm exceptions allowed
   "$py/wasmtime/wasmtime" wizer -S cli=y -W exceptions=y --preload inksoc="$here/python/inksoc-stub.wat" --dir "$r/usr::/usr" --env __WASI_VFS_PACKING=1 -f wasi_vfs_pack_fs -o "$py/packed.wasm" "$py/python.wasm"
   "$py/binaryen/bin/wasm-opt" -O2 --enable-bulk-memory --enable-sign-ext --enable-mutable-globals --enable-nontrapping-float-to-int --enable-reference-types \
