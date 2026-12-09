@@ -785,7 +785,7 @@ EOF2
   fi
   $ld -o "$py/python.wasm" "$o"/*.o $nobj $nlib "$pre/lib/libtiff.a" "$pre/lib/libwebpmux.a" "$pre/lib/libwebpdemux.a" "$pre/lib/libwebp.a" "$pre/lib/libsharpyuv.a" \
     "$pre/lib/libfreetype.a" "$jp/lib/libjpeg.a" -L"$py/lp/lib/wasm32-wasi" -lpython3.12 -L"$py/vfs" -lwasi_vfs "$X/share/wasi-sysroot/lib/wasm32-wasi/libsetjmp.a" \
-    -Wl,-z,stack-size=524288 -Wl,--stack-first -Wl,--initial-memory=10485760 -lwasi-emulated-getpid -lwasi-emulated-signal -lwasi-emulated-process-clocks
+    -Wl,-z,stack-size=524288 -Wl,--stack-first -Wl,--initial-memory=10485760 -lwasi-emulated-getpid -lwasi-emulated-signal -lwasi-emulated-process-clocks ${sci:+-lc-printscan-long-double}
   r=$py/root; rm -rf "$r"; d=$r/usr/local/lib/python3.12; mkdir -p "$d" # the tree VMware packs (stdlib zip, os.py landmark) + PIL
   cp -r "$py/lp/usr/local/lib/." "$r/usr/local/lib/"; mkdir -p "$d/site-packages"; cp -r "$s/PIL" "$d/site-packages/"; rm -f "$d/site-packages/PIL/"*.pyi
   if python3 -c 'import sys; sys.exit(sys.version_info[:2] != (3, 12))' 2>/dev/null; then # the packed tree is read-only: ship the bytecode
