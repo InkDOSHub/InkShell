@@ -1,6 +1,6 @@
-// Item BOOT-4G: the start does not wait for the network. Same page, slow network (every same-site request +400 ms, Turnstile and the
-// relays hang): time to "Started Linux" on the second visit, OLD (origin/main in ./old) vs NEW (this branch). Then NEW: an update of
-// index.html shows "A new version is ready" and the next reload serves it.
+// Items BOOT-4G/BOOT-INSTALLED: the start does not wait for the network. Same page, slow network (every same-site request +400 ms, Turnstile and the
+// relays hang): time to "Started Linux" on the second visit, OLD (origin/main in ./old) vs NEW (this branch). Then NEW: a deploy of
+// index.html is NOT picked up by a plain reload (installed copy) but is by Settings > UPDATE (item BOOT-INSTALLED).
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -62,17 +62,23 @@ async function scenario(root, port, label, withUpdate) {
     state.delay = DELAY; state.hits = 0;
     const b = await boot(); // second visit under the slow network
     note(`${label}: first visit ${a.linux} ms; second visit (+${DELAY} ms per request, relays hang) Started Linux ${b.linux} ms, page-to-Linux ${b.wall} ms, ${state.hits} same-site requests`);
-    if (withUpdate) {
+    if (withUpdate) { // item BOOT-INSTALLED: a deploy changes index.html; a plain reload keeps the installed copy; Settings > UPDATE brings the new one
       state.delay = 0; state.marker = '\n<!-- boot4g v2 -->';
-      await p.goto('about:blank'); await p.waitForTimeout(500);
-      await p.goto(`http://localhost:${port}/index.html?engine=unkernel&net=0`); // served from the cache, refreshed in the background
-      let shown = false;
-      for (let i = 0; i < 100 && !shown; i++) { shown = await p.evaluate(() => /new version is ready/i.test((document.getElementById('new-version') || {}).textContent || '')); if (!shown) await p.waitForTimeout(200); }
-      check(shown, `${label}: after an update of index.html the page shows "A new version is ready"`);
-      check(!/boot4g v2/.test(await p.content()), `${label}: that reload still served the cached copy (instant)`);
-      await p.goto('about:blank'); await p.waitForTimeout(500);
-      await p.goto(`http://localhost:${port}/index.html?engine=unkernel&net=0`);
-      check(/boot4g v2/.test(await p.content()), `${label}: the next reload serves the new index.html`);
+      const url = `http://localhost:${port}/index.html?engine=unkernel&net=0`;
+      for (let k = 1; k <= 2; k++) {
+        await p.goto('about:blank'); await p.waitForTimeout(500);
+        await p.goto(url); await p.waitForTimeout(k === 1 ? 4000 : 500);
+        check(!/boot4g v2/.test(await p.content()), `${label}: after a deploy, plain reload ${k} still serves the installed (old) copy`);
+      }
+      check(!(await p.evaluate(() => !!document.getElementById('new-version'))), `${label}: no "new version" popup`);
+      const ver = await p.evaluate(() => (document.getElementById('upd-ver') || {}).textContent || '');
+      check(/Installed version: \d+/.test(ver), `${label}: Settings > UPDATE shows "${ver}"`);
+      await p.evaluate(() => document.getElementById('upd-btn').click());
+      let fresh = false;
+      for (let i = 0; i < 100 && !fresh; i++) { await p.waitForTimeout(300); fresh = await p.content().then((t) => /boot4g v2/.test(t), () => false); }
+      check(fresh, `${label}: UPDATE serves the new copy after its reload`);
+      await p.goto('about:blank'); await p.waitForTimeout(500); await p.goto(url);
+      check(/boot4g v2/.test(await p.content()), `${label}: the next plain reload keeps the updated copy`);
     }
     return { ms: b.linux };
   } finally { await ctx.close().catch(() => {}); srv.close(); }

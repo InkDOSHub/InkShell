@@ -300,6 +300,50 @@ function showData() {
   $('data-text').textContent = 'Your user, your files (home folder, /data) and the programs you installed are kept in this browser between visits. Erase = start again from a clean Alpine.'; $('erase').disabled = false;
 }
 showData();
+// item BOOT-INSTALLED (owner 10/12): the page runs from its installed copy (sw.js, cache first on every network). Settings > UPDATE is
+// the one way to a newer copy: fresh index.html and the versioned files it names (cache 'no-store'), put into the service
+// worker's cache only when all of them arrived (offline: the old copy stays), then a reload.
+const SWCACHE = 'inkshell-files-1';
+const verOf = (t) => { const m = /app\.js\?v=(\d+)/.exec(t || ''); return m ? +m[1] : 0; };
+const updInstalled = verOf(Array.from(document.scripts).map((s) => s.getAttribute('src')).join(' '));
+$('upd-ver').textContent = 'Installed version: ' + (updInstalled || '?');
+const updFetch = (u) => fetch(u, { cache: 'no-store', credentials: 'same-origin' }).then((r) => { if (!r.ok || r.status !== 200) throw new Error(u + ' ' + r.status); return r; });
+async function updCheck() { // passive: a note, never a reload or popup
+  try {
+    const t = await (await updFetch(location.pathname)).text();
+    const v = verOf(t);
+    if (v && v !== updInstalled) $('upd-note').textContent = 'New version available (' + v + '). Tap Update now.';
+    else if (v) $('upd-note').textContent = 'You have the latest version.';
+  } catch (e) { $('upd-note').textContent = 'Cannot check for a new version now (offline?).'; }
+}
+$('upd-btn').onclick = async () => {
+  const note = $('upd-note'), btn = $('upd-btn');
+  btn.disabled = true; note.textContent = 'Updating...';
+  try {
+    if (!self.caches) throw new Error('no cache in this browser');
+    const html = await updFetch(location.pathname).then((r) => r.text());
+    const dir = new URL('.', location.href).href, got = new Map(), c = await caches.open(SWCACHE);
+    const refs = new Set(), grab = (t) => { for (const m of t.matchAll(/["'(=]\s*((?:\.\/)?[\w./-]+\.(?:m?js|css|tar|svg))\?v=(\d+)/g)) refs.add(m[1].replace(/^\.\//, '') + '?v=' + m[2]); };
+    grab(html);
+    for (const r of [...refs]) { // versioned files are immutable under their URL: fetch only those not kept yet; scripts also name their own imports
+      const u = new URL(r, dir).href;
+      let t = null;
+      const hit = await c.match(u).catch(() => null);
+      if (hit) { if (/\.m?js\?/.test(r)) t = await hit.clone().text(); }
+      else { const resp = await updFetch(u).catch(() => null); if (resp) { if (/\.m?js\?/.test(r)) t = await resp.clone().text(); got.set(u, resp); } } // index.html arrived, so we are online: a missing extra file is fetched at its first use instead
+      if (t) grab(t);
+    }
+    for (const r of [...refs]) { const u = new URL(r, dir).href; if (!got.has(u) && !await c.match(u).catch(() => null)) { const resp = await updFetch(u).catch(() => null); if (resp) got.set(u, resp); } }
+    for (const [u, resp] of got) await c.put(u, resp);
+    await c.put(new URL(location.pathname, location.origin).href, new Response(html, { headers: { 'content-type': 'text/html' } })); // last: the page only changes when everything arrived
+    note.textContent = 'Updated. Reloading...';
+    setTimeout(() => location.reload(), 300);
+  } catch (e) {
+    note.textContent = 'Could not update (' + (e && e.message || e) + '). Your installed version is kept; try again with a connection.';
+    btn.disabled = false;
+  }
+};
+updCheck();
 $('erase').onclick = () => { // item BF1/DATA-OPFS2: the saved disk is IndexedDB kwdisk:kwdata-v1 and/or OPFS kwdisk/kwdata-v1; the next start makes it again from the template
     if (!confirm('Erase the saved Linux disk of this browser (/data, installed programs, your changes) and start again from a clean Alpine? Copy files you need first with the Files window.')) return;
     stop(false).then(() => new Promise((res) => { try { const r = indexedDB.deleteDatabase('kwdisk:kwdata-v1'); r.onsuccess = r.onerror = r.onblocked = () => res(); } catch (e) { res(); } }))
@@ -332,19 +376,7 @@ function stop(save) {
 let w = null, starting = false;
 const swOn = () => !!(navigator.serviceWorker && navigator.serviceWorker.controller);
 if (navigator.serviceWorker) {
-  navigator.serviceWorker.register('sw.js?v=8').catch(() => {});
-  // item BOOT-4G: the service worker serves the page from its cache and refreshes it in the background; it says when the new copy differs
-  navigator.serviceWorker.addEventListener('message', (ev) => {
-    if (!ev.data || !ev.data.newVersion || document.getElementById('new-version')) return;
-    const d = document.createElement('div');
-    d.id = 'new-version';
-    d.setAttribute('style', 'position:fixed;left:50%;bottom:12px;transform:translateX(-50%);z-index:99999;background:#222;color:#eee;border:1px solid #555;border-radius:8px;padding:6px 12px;font:13px system-ui,sans-serif;max-width:90vw');
-    d.textContent = 'A new version is ready \u2014 reload to update ';
-    const x = document.createElement('button'); x.textContent = '\u00d7'; x.setAttribute('aria-label', 'Dismiss');
-    x.setAttribute('style', 'margin-left:8px;background:none;border:0;color:inherit;font-size:16px;cursor:pointer');
-    x.onclick = () => d.remove(); d.appendChild(x);
-    document.body.appendChild(d);
-  });
+  navigator.serviceWorker.register('sw.js?v=9').catch(() => {});
 }
 let ctrl = false;
 const send = (t) => { if (w) w.postMessage({ type: 'key', data: t }); };
@@ -360,7 +392,7 @@ function ukEngine() {
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
   const ss = (f) => { try { return f(sessionStorage); } catch (e) { return null; } };
   let leaving = false; addEventListener('pagehide', () => { leaving = true; }, { once: true });
-  import('./unkernel.js?v=128').then((mod) => {
+  import('./unkernel.js?v=129').then((mod) => {
     ss((s) => s.removeItem('uk-import-retry'));
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);

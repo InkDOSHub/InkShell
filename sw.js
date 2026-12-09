@@ -5,8 +5,8 @@
    2. Item OFFLINE1: the page works without the network and starts faster. Same-site files with a version in the URL
       (?v=N: the kernel, the Alpine image, overlay.tar, the scripts) or a content hash (?sha=: catalog modules behind
       apk stubs, e.g. python3 31 MB) never change: served from this browser's cache, fetched once. Other small same-site
-      files (index.html, chunks without a version) come from the cache at once and are refreshed in the background
-      (item BOOT-4G: the page is told when the new copy differs); the first visit goes to the network.
+      files (index.html, chunks without a version) also come from the cache first, on every network (item BOOT-INSTALLED: only
+      Settings > UPDATE brings a newer copy); the first visit goes to the network.
       A byte range of a cached file (the SDK reads the Alpine image in ranges) is cut from the cached copy.
    Old versions of a file are dropped when a new one is stored. ?nocache=1 on the page URL is not needed: a new
    version always has a new ?v=. */
@@ -28,9 +28,9 @@ self.addEventListener('fetch', (e) => {
   const u = new URL(e.request.url);
   if (u.origin !== location.origin) return;
   if (u.pathname.endsWith('/__wasi') && e.request.method === 'POST') { e.respondWith(wasiCall(e.request, u)); return; }
-  if (e.request.method !== 'GET' || u.pathname.endsWith('/sw.js')) return;
+  if (e.request.method !== 'GET' || u.pathname.endsWith('/sw.js') || e.request.cache === 'no-store') return; // no-store = Settings > UPDATE: straight to the network
   if (u.searchParams.has('v') || u.searchParams.has('sha')) e.respondWith(fixed(e.request, u));
-  else if (e.request.mode === 'navigate' || /\.(m?js|css|html|txt|svg)$/.test(u.pathname) || u.pathname.endsWith('/')) { let fin; e.waitUntil(new Promise((r) => { fin = r; })); e.respondWith(fresh(e.request, u, fin)); } // waitUntil must run in the event task, so the refresh is tied to this promise
+  else if (e.request.mode === 'navigate' || /\.(m?js|css|html|txt|svg)$/.test(u.pathname) || u.pathname.endsWith('/')) e.respondWith(fresh(e.request, u));
 });
 
 // the page names its big versioned files after a start (the first visit was not controlled yet): keep the missing ones
@@ -115,37 +115,16 @@ async function slice(r, range, href) {
   return new Response(b.slice(a, z + 1), { status: 206, headers: h });
 }
 
-// item BOOT-4G: a small file that may change (the page itself, unversioned chunks): stale-while-revalidate. The cached copy is
-// served at once (no round trip: on 4G that was most of the start); a background fetch refreshes it, and when the new copy
-// differs the page is told once ("a new version is ready"). No cached copy (first visit, Erase): the network, as before.
+// item BOOT-INSTALLED (owner 10/12): the page counts as an installed app. A small file that may change (the page itself,
+// unversioned chunks) comes from the cache at once on every network, never refreshed in the background and never announced.
+// The only way to a newer copy is Settings > UPDATE (app.js), which fetches with cache 'no-store' (not handled here) and
+// writes the cache. No cached copy (first visit, Erase): the network, and the copy is kept.
 // Kept under its path only (index.html?mem=512 and index.html share one copy).
-const told = new Set();
-async function fresh(req, u, fin) {
+async function fresh(req, u) {
   const key = u.origin + u.pathname;
   const hit = await cacheOpen().then((c) => c.match(key)).catch(() => null);
-  const go = async () => {
-    const r = await (hit ? fetch(u.origin + u.pathname + u.search, { cache: 'no-store' }) : fetch(req)); // background refresh: a plain request (the navigate request is for the page load only)
-    if (r.ok && r.status === 200 && !req.headers.get('range')) {
-      const copy = r.clone();
-      try {
-        const c = await cacheOpen();
-        if (hit && !told.has(key)) {
-          const [a, b] = await Promise.all([hit.clone().arrayBuffer(), r.clone().arrayBuffer()]);
-          if (!same(a, b)) { told.add(key); notify(); }
-        }
-        await c.put(key, copy);
-      } catch (x) { console.warn('sw refresh', x && x.message); }
-    }
-    return r;
-  };
-  if (!hit) return go().finally(fin);
-  go().catch(() => {}).finally(fin);
-  return hit;
+  if (hit) return hit;
+  const r = await fetch(req);
+  if (r.ok && r.status === 200 && !req.headers.get('range')) { const copy = r.clone(); cacheOpen().then((c) => c.put(key, copy)).catch(() => {}); }
+  return r;
 }
-function same(a, b) {
-  if (a.byteLength !== b.byteLength) return false;
-  const x = new Uint8Array(a), y = new Uint8Array(b);
-  for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return false;
-  return true;
-}
-function notify() { self.clients.matchAll({ type: 'window' }).then((l) => { for (const c of l) c.postMessage({ newVersion: true }); }).catch(() => {}); }

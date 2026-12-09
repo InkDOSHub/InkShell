@@ -1,5 +1,5 @@
 name: boot4g
-# BOOT-4G: boot under a slow network, old (main) vs new; stale-while-revalidate page with a "new version" note.
+# BOOT-4G: boot under a slow network, old (main) vs new; installed copy (cache first) + Settings > UPDATE.
 on:
   pull_request:
     paths: ['sw.js', 'unkernel.js', 'app.js', 'index.html', 'tests/boot4g.mjs', '.github/workflows/boot4g.yml']
@@ -23,7 +23,7 @@ jobs:
       - name: Playwright 1.65.1 (WebKit)
         timeout-minutes: 12
         run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
-      - name: Slow-network boot old vs new, update note [CI-WebKit]
+      - name: Slow-network boot old vs new, UPDATE button [CI-WebKit]
         timeout-minutes: 15
         shell: bash
         env:
