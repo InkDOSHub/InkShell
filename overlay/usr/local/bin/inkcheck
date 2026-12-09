@@ -265,6 +265,6 @@ else
 fi
 [ -n "$FAILED" ] && echo "failed steps:$FAILED"
 echo "INKCHECK $OKN/$M OK ($PCT%), $SKIPN skipped, $FAILN failed | $DEVSTR | $(date -u '+%Y-%m-%d %H:%M UTC') | ${SECS} s$([ $MODE = after ] && echo ' | after reload' || echo " | $ROUNDS round(s)")"
-echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') | $DEVSTR | $MODE rounds=$ROUNDS | $OKN/$M OK ($PCT%) skip=$SKIPN fail=$FAILN | ${SECS}s |$DETAIL" >> "$HOME/.inkcheck.log" 2> /dev/null; sync
+echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') | $DEVSTR | $MODE rounds=$ROUNDS | $OKN/$M OK ($PCT%) skip=$SKIPN fail=$FAILN | ${SECS}s |$DETAIL" >> "$HOME/.inkcheck.log" 2> /dev/null; $TO ${TO:+15} sync
 [ $MODE = full ] && [ -s "$P/marker" ] && echo "now reload the page and run:  inkcheck --after"
 [ $FAILN -eq 0 ]

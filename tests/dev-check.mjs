@@ -35,7 +35,8 @@ const PROMPT = /Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m;
 const WARN = /did not start|I\/O error|copy in memory|NOT saved|failed/i;
 let ctx = null, p = null, prof = null;
 const text = () => p.evaluate(() => { const b = term.buffer.active; let s = ''; for (let i = 0; i < b.length; i++) s += b.getLine(i).translateToString(true) + '\n'; return s; }).then(strip);
-const until = async (re, ms) => { const t0 = Date.now(); for (;;) { let s = ''; try { s = await text(); } catch (e) {} if (re.test(s)) return s; if (Date.now() - t0 > ms) { say('---- terminal ----\n' + s.slice(-1200)); return null; } await p.waitForTimeout(250); } };
+let lastScr = '';
+const until = async (re, ms) => { const t0 = Date.now(); for (;;) { let s = ''; try { s = await text(); } catch (e) {} if (re.test(s)) return s; if (Date.now() - t0 > ms) { say('---- terminal ----\n' + s.slice(-1200)); lastScr = s; return null; } await p.waitForTimeout(250); } };
 let k = 0;
 // run a command in the guest terminal, return its screen text (up to the end marker) or null
 const run = async (cmd, ms) => {
@@ -66,6 +67,7 @@ try {
   check(!!b, `boot ${b ? (b.ms / 1000).toFixed(1) + ' s' : 'no prompt'} [${TAG}]`);
   const t0 = Date.now();
   const s1 = await run('INKCHECK_BIG_MB=20 INKCHECK_MEM_MB=64 inkcheck --rounds 1 --device ci-' + TAG.toLowerCase(), 900000);
+  if (!s1) for (const l of lastScr.split('\n').filter((x) => x.trim()).slice(-8)) note('screen: ' + l.slice(0, 170));
   const sc1 = score(s1), r1 = rows(s1);
   check(!!s1 && !!sc1, `inkcheck finished with a SCORE line in ${((Date.now() - t0) / 1000).toFixed(0)} s (no hang)`);
   for (const r of r1) note(`run 1 step ${r.n} ${r.name}: ${r.st} ${r.ms} ms ${r.why}`.slice(0, 190));
