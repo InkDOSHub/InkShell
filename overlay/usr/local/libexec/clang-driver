@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/bin/busybox sh
 # clang, clang++, cc, c++ (item 77; apk add clang): C/C++ to WebAssembly (WASI) programs that run here.
 # clang is a WebAssembly program (YoWASP LLVM, /usr/local/lib/clang-wasm/llvm.wasm) and cannot start
 # other programs itself, so this driver asks it for its plan ("clang -###": the compile, which runs

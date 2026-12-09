@@ -86,7 +86,8 @@ try {
   await p.goto('about:blank'); await p.waitForTimeout(3000);
   // 3. reload: still on OPFS, file still there
   b = await boot('');
-  v = await step('echo H3=$(sha256sum ~/mig.bin 2>/dev/null | cut -c1-64); echo ok > ~/w && echo RW=$(cat ~/w)');
+  v = await step('echo H3=$(sha256sum ~/mig.bin 2>/dev/null | cut -c1-64); echo H3E=$(sha256sum ~/mig.bin 2>&1 | tr " " _ | cut -c1-90); ls -l ~/mig.bin; echo ok > ~/w && echo RW=$(cat ~/w)');
+  note(`reload: H3=${v('H3') || '-'} H3E=${v('H3E') || '-'}`);
   check(v('H3') === h && v('RW') === 'ok' && !/moved to faster storage/.test(b.screen), `3. reload: file ${v('H3') === h ? 'same sha256' : 'DIFFERS/missing'}, ~ writable ${v('RW') === 'ok' ? 'yes' : 'NO'}, no second move (boot ${b.ms} ms, page ${web()} MB)`);
 } catch (e) {
   check(false, String(e && e.message || e));
