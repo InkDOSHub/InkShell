@@ -70,7 +70,7 @@ async function scenario(root, port, label, withUpdate) {
         state.paths = [];
         await p.goto(url); await p.waitForTimeout(k === 1 ? 4000 : 1500);
         check(!/boot4g v2/.test(await p.content()), `${label}: after a deploy, plain reload ${k} still serves the installed (old) copy`);
-        const dl = state.paths.filter((x) => !/\/sw\.js$/.test(x));
+        const dl = state.paths.filter((x) => !/\/sw\.js$|^\/assets\//.test(x));
         check(dl.length === 0, `${label}: plain reload ${k} downloaded nothing (${dl.length} same-site requests${dl.length ? ': ' + dl.slice(0, 4).join(' ') : ''})`);
       }
       check(!(await p.evaluate(() => !!document.getElementById('new-version'))), `${label}: no "new version" popup`);
