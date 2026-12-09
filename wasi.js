@@ -249,6 +249,69 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
     let r; try { r = prog({ args, envs, sys, base: BASE, size: SIZE, inline }); } catch { return end(1); }
     return typeof r === 'number' ? end(r) : r.then(end, () => end(1));
   }
+  // BRIDGE-IO-FIX: fewer bridge calls. (1) small writes to a regular file are gathered into one WCAP buffer and sent as one call;
+  // (2) sequential reads of a regular file (opened here, not 0-2) fetch SIZE bytes at once and serve the program from them.
+  // Correctness by construction: any other Linux call flushes the pending writes first (so every observer, a child, a stat, a read
+  // of the same file, sees them in order), and the calls that touch a read-ahead file's offset give the unread bytes back first.
+  // A failed flush (ENOSPC...) is kept in `werr` and surfaces on the next write / close / sync, or as exit code 1 at the end.
+  const WCAP = 256 << 10;
+  const rawSys = sys;
+  const kinds = new Map(); // linux fd -> { reg: regular file, key: "dev:ino", size }
+  const RA = new Map(); // linux fd -> { key, n: reads so far, buf: bytes fetched ahead, pos: how many the program has taken }
+  const noRA = new Set(); // linux fds whose offset may be shared (dup'd) or that are written: no read-ahead
+  let wbuf = null, wlen = 0, wl = -1, wkey = '', werr = 0;
+  const kind = (lfd) => {
+    let k = kinds.get(lfd); if (k) return k;
+    const { r, out } = rawSys(5, [lfd, BASE], null, 144); k = { reg: false, key: '', size: 0 };
+    if (r >= 0 && out) { const v = new DataView(out.buffer, out.byteOffset); k.reg = (v.getUint32(24, true) & 0o170000) === 0o100000; k.key = v.getBigUint64(0, true) + ':' + v.getBigUint64(8, true); k.size = Number(v.getBigUint64(48, true)); }
+    kinds.set(lfd, k); return k;
+  };
+  const raDrop = (lfd) => { // forget the read-ahead of lfd; the kernel offset goes back to what the program has read
+    const g = RA.get(lfd); if (!g) return; RA.delete(lfd);
+    const un = g.buf ? g.buf.length - g.pos : 0; if (un > 0) rawSys(8, [lfd, -un, 1]);
+  };
+  const flushW = () => {
+    if (!wlen) return; const n = wlen, l = wl; wlen = 0;
+    raDrop(l); for (const [o, g] of [...RA]) if (g.key === wkey) raDrop(o); // a file written here is not served from an older read-ahead
+    for (let t = 0; t < n;) {
+      const c = wbuf.subarray(t, Math.min(n, t + SIZE)), { r } = rawSys(1, [l, BASE, c.length], c);
+      if (r <= 0) { werr = werr || (r < 0 ? r : -28); return; }
+      t += r;
+    }
+  };
+  const takeErr = () => { const e = werr; werr = 0; return e; };
+  // x86 numbers (the stub's table): 1 write, 3 close, 8 lseek, 18 pwrite, 20 writev, 32 dup, 33 dup2, 72 fcntl, 77 ftruncate, 292 dup3
+  sys = (nr, a, d, o, to) => {
+    if (wlen) flushW();
+    if (to === undefined && a) {
+      const f = a[0];
+      if (nr === 3) { raDrop(f); RA.delete(f); noRA.delete(f); kinds.delete(f); }
+      else if (nr === 1 || nr === 18 || nr === 20 || nr === 77 || nr === 8) raDrop(f);
+      else if (nr === 32 || nr === 33 || nr === 292 || (nr === 72 && (a[1] === 0 || a[1] === 1030))) { raDrop(f); noRA.add(f); if (nr !== 32 && nr !== 72) { raDrop(a[1]); RA.delete(a[1]); kinds.delete(a[1]); } }
+    }
+    return rawSys(nr, a, d, o, to);
+  };
+  /** Reads `want` bytes at the file position of lfd, through the read-ahead when the file is regular and read in sequence. */
+  const readSeq = (lfd, want) => {
+    if (want >= SIZE || lfd < 3 || noRA.has(lfd)) return sys(0, [lfd, BASE, want], null, want);
+    let g = RA.get(lfd);
+    if (!g) { const k = kind(lfd); if (!k.reg || k.size <= want) { noRA.add(lfd); return sys(0, [lfd, BASE, want], null, want); } RA.set(lfd, g = { key: k.key, n: 0, buf: null, pos: 0 }); }
+    if (wlen && wkey === g.key) { flushW(); if (!RA.has(lfd)) return sys(0, [lfd, BASE, want], null, want); }
+    if (++g.n < 2) return sys(0, [lfd, BASE, want], null, want); // the first read goes plain: a program that reads once pays nothing
+    let part = null;
+    if (g.buf && g.pos < g.buf.length) {
+      const k = Math.min(want, g.buf.length - g.pos), out = g.buf.subarray(g.pos, g.pos + k); g.pos += k;
+      if (k === want) return { r: k, out };
+      part = out; want -= k;
+    }
+    const { r, out } = sys(0, [lfd, BASE, SIZE], null, SIZE);
+    if (r < 0) return part ? { r: part.length, out: part } : { r, out };
+    g.buf = r > 0 ? out.subarray(0, r) : null; g.pos = 0; // `out` may be longer than r
+    const k = Math.min(want, r); g.pos = k;
+    if (!part) return { r: k, out: k ? out.subarray(0, k) : null };
+    const all = new Uint8Array(part.length + k); all.set(part); if (k) all.set(out.subarray(0, k), part.length);
+    return { r: all.length, out: all };
+  };
   const dec = new TextDecoder(), enc = new TextEncoder();
   const cstr = (s) => { const b = enc.encode(s), o = new Uint8Array(b.length + 1); o.set(b); return o; };
   // WASI fd -> Linux fd; 3... = the preopens (see "Folders" above)
@@ -488,9 +551,21 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
   const write = (fd, iov, n, off) => {
     if (ctls.has(fd)) { let t = 0; for (const [p, l] of iovs(iov, n)) { ctlWrite(ctls.get(fd), u8().slice(p, p + l)); t += l; } return [0, t]; }
     const lfd = L(fd); if (lfd == null) return [8, 0];
+    const v = iovs(iov, n), tot = v.reduce((t, [, l]) => t + l, 0);
+    if (off == null && tot && tot < WCAP && !tcp.has(fd) && !dirs.has(fd) && kind(lfd).reg) { // a small write to a file: gather
+      raDrop(lfd); noRA.add(lfd);
+      if (wlen && (wl !== lfd || wlen + tot > WCAP)) flushW();
+      let e = takeErr(); if (e) return [errno(e), 0];
+      if (!wbuf) wbuf = new Uint8Array(WCAP);
+      if (!wlen) { wl = lfd; wkey = kind(lfd).key; }
+      for (const [p, l] of v) { wbuf.set(u8().subarray(p, p + l), wlen); wlen += l; }
+      if (wlen >= WCAP) { flushW(); e = takeErr(); if (e) return [errno(e), 0]; }
+      return [0, tot];
+    }
+    { const e = takeErr(); if (e) return [errno(e), 0]; }
     let total = 0;
-    const all = new Uint8Array(iovs(iov, n).reduce((t, [, l]) => t + l, 0));
-    { let o = 0; for (const [p, l] of iovs(iov, n)) { all.set(u8().subarray(p, p + l), o); o += l; } }
+    const all = new Uint8Array(tot);
+    { let o = 0; for (const [p, l] of v) { all.set(u8().subarray(p, p + l), o); o += l; } }
     while (total < all.length) {
       const c = all.subarray(total, total + Math.min(SIZE, all.length - total));
       const { r } = tcp.has(fd) ? sys(44, [lfd, BASE, c.length, 0x4000, 0, 0], c) : off == null ? sys(1, [lfd, BASE, c.length], c) : sys(18, [lfd, BASE, c.length, off + total], c);
@@ -518,7 +593,7 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
           const { r: pr } = sys(7, [BASE, 1, tmo], pf);
           if (pr === 0) return total ? [0, total] : [73, 0];
         }
-        const { r, out } = off == null ? sys(0, [lfd, BASE, want], null, want) : sys(17, [lfd, BASE, want, off + total], null, want);
+        const { r, out } = off == null ? (tmo < 0 ? readSeq(lfd, want) : sys(0, [lfd, BASE, want], null, want)) : sys(17, [lfd, BASE, want, off + total], null, want);
         if (r < 0) return total ? [0, total] : [errno(r), 0];
         if (r === 0) return [0, total];
         u8().set(out.subarray(0, r), p + got); got += r; total += r;
@@ -531,7 +606,11 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
   const iot = (k, np, f) => { if (!(prof && prof.io)) return f(); const t = performance.now(), e = f(); prof.io(k, e ? 0 : dv().getUint32(np, true), performance.now() - t); return e; };
   const done = ([err, n], np) => { if (!err) dv().setUint32(np, n, true); return err; };
   // the process ends: exit_group in the stub (its parent gets `code`)
-  const exit = (code) => { prof && prof('exit'); try { sys(231, [code]); } catch {} throw new Exit(code); };
+  const exit = (code) => {
+    prof && prof('exit');
+    try { flushW(); if (werr) { werr = 0; if (!code) code = 1; const m = enc.encode(`${args[0] || 'wasm'}: write error\n`); sys(1, [2, BASE, m.length], m); } } catch {}
+    try { sys(231, [code]); } catch {} throw new Exit(code);
+  };
   const w = {
     args_get: (a, b) => strings(args, a, b), args_sizes_get: (a, b) => sizes(args, a, b),
     environ_get: (a, b) => { // the "PWD=..." string, in the program's memory now, becomes its cwd
@@ -549,10 +628,10 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
     fd_pwrite: (fd, iov, n, off, np) => iot(1, np, () => done(write(fd, iov, n, Number(off)), np)),
     fd_read: (fd, iov, n, np) => iot(0, np, () => done(read(fd, iov, n), np)),
     fd_pread: (fd, iov, n, off, np) => iot(0, np, () => done(read(fd, iov, n, Number(off)), np)),
-    fd_close: (fd) => { if (ctls.delete(fd)) return 0; const lfd = L(fd); if (lfd == null) return 8; const { r } = sys(3, [lfd]); fds.delete(fd); dirs.delete(fd); tcp.delete(fd); return r < 0 ? errno(r) : 0; },
+    fd_close: (fd) => { if (ctls.delete(fd)) return 0; const lfd = L(fd); if (lfd == null) return 8; const { r } = sys(3, [lfd]); fds.delete(fd); dirs.delete(fd); tcp.delete(fd); const e = takeErr(); return r < 0 ? errno(r) : e ? errno(e) : 0; },
     fd_seek: (fd, off, wh, p) => { const lfd = L(fd); if (lfd == null) return 8; const { r } = sys(8, [lfd, Number(off), wh]); if (r < 0) return errno(r); dv().setBigUint64(p, BigInt(r), true); return 0; },
     fd_tell: (fd, p) => w.fd_seek(fd, 0n, 1, p),
-    fd_sync: () => 0, fd_datasync: () => 0, fd_advise: () => 0, fd_allocate: () => 0,
+    fd_sync: () => { flushW(); const e = takeErr(); return e ? errno(e) : 0; }, fd_datasync: () => w.fd_sync(), fd_advise: () => 0, fd_allocate: () => 0,
     fd_fdstat_get: (fd, p) => {
       if (ctls.has(fd)) { const d = dv(); d.setUint8(p, 2); d.setUint8(p + 1, 0); d.setUint16(p + 2, 0, true); d.setUint32(p + 4, 0, true); d.setBigUint64(p + 8, 0x1fffffffn & ~0x24n, true); d.setBigUint64(p + 16, 0n, true); return 0; }
       const lfd = L(fd); if (lfd == null) return 8;
