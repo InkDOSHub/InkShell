@@ -392,12 +392,11 @@ export function boot({ emit }) {
   // item BF1: a saved disk that fails (IndexedDB write error, or the catalog cannot start on it) -> Linux again with
   // /data as a copy in memory, once, with a clear message; the saved disk is left as it was
   let startMsg = null, memData = false, setupDone = false;
-  /* item BOOT-POLISH (BOOT-ORDER): the shell prompt used to print first and the welcome lines (Hub commands, zram kernel line,
-     WebAssembly catalog) after it, so the prompt looked lost in the middle of text. The shell's own output is held until the
-     setup ends (the welcome lines print right away, they bypass the hold), then flushed: the prompt is the last line. A timer
-     (15 s after the first held byte) and every error/exit path release it, so the prompt can never be held back for good. */
-  let held = null;
-  const releaseHeld = (h, drop) => { if (!h || !h.on) return; h.on = false; clearTimeout(h.t); const b = h.buf.splice(0).join(''); if (b && !drop) out(b); };
+  /* item BOOT-POLISH (BOOT-ORDER): the shell prompt prints first and the welcome lines (Hub commands, WebAssembly catalog, zram
+     kernel line) after it, so the prompt looked lost in the middle of text. Round 2 [CI-WebKit]: holding the shell output until
+     the setup ended kept the boot from reaching the prompt (b2-calibrate), so the output flows as before; when the welcome lines
+     are out, one Enter (only if nothing was typed yet) makes the shell print a fresh prompt as the last line. */
+  let typed = false;
   const t0 = performance.now();
   const info = (window.__uk = { t0, stages: [], wasi: 'starting' });
   // items H1/H2: count Wisp bytes in the kernel Worker and run a short allocation burst there every 16 MB received, so WebKit
@@ -643,7 +642,7 @@ export function boot({ emit }) {
     dim('[' + why + (tag === UK_VERSION ? '' : ' (this disk was saved by ' + (tag ? 'unkernel ' + tag : 'unkernel 0.2.0 or older') + ')') + ']');
     dim('[Restarting Linux with /data as a copy in memory: the WebAssembly catalog works, but changes in this tab are NOT saved. Your saved disk is left as it was. If this repeats: Files window to copy your files out, then Settings, Erase, to reset the disk.]');
     const old = vm;
-    vm = null; setupDone = false; releaseHeld(held, true);
+    vm = null; setupDone = false;
     if (wasi) { wasi.close(); wasi = null; }
     if (lock) { lock.release(); lock = null; }
     try { Promise.resolve(old.stop()).catch(() => {}); } catch (e) {}
@@ -782,11 +781,10 @@ export function boot({ emit }) {
     if (swapSpecs) disks.push(...swapSpecs); // after /data: the guest finds them by their size (inksoc-uk-setup)
     info.swap = Object.assign({ disk: swapSpecs ? swapSpecs.length : 0, worker: WORKER, zram }, plan || {});
     let last = '';
-    const myHeld = held = { on: true, buf: [], t: 0 };
     // kernel log lines go to the browser console (important ones also to the terminal, dim); programs' output to xterm
     const router = new ConsoleRouter({
       onKernelLine: (line, { important }) => { console.log('[kernel] ' + line); if (important) dim(line); },
-      onUserOutput: (text) => { if (!myHeld.on) { out(text); return; } myHeld.buf.push(text); if (!myHeld.t) myHeld.t = setTimeout(() => releaseHeld(myHeld), 15000); },
+      onUserOutput: (text) => out(text),
       onUserspace: (why) => { info.userspace = [why, Math.round(performance.now() - t0)]; dim('[ OK ] Started Linux (' + info.userspace[1] + ' ms)'); },
     });
     // ?ukfail=1 (tests): a boot that fails; ?uktimeout=MS (default 300000): a boot slower than that counts as failed
@@ -809,7 +807,7 @@ export function boot({ emit }) {
       clearTimeout(timer);
       const why = (e && e.message) || String(e);
       if (e && e.stage === 'support' && q.get('engine') === 'unkernel') noSupport(why);
-      vm = null; releaseHeld(myHeld);
+      vm = null;
       emit({ type: 'done', boot: true, error: 'unkernel: ' + why });
       if (lock) lock.release();
       return;
@@ -837,8 +835,9 @@ export function boot({ emit }) {
         if (restartInMemory('WebAssembly catalog not ready on the saved disk (' + why + ')')) return;
         info.wasi = why; dim('[WebAssembly catalog not ready: ' + why + ']');
       });
-    Promise.all([setupP, hubLine]).then(() => releaseHeld(myHeld), () => releaseHeld(myHeld)); // BOOT-ORDER: welcome lines are out, now the prompt
-    me.exited.then((r) => { releaseHeld(myHeld); if (myLock) myLock.release(); if (!dead && vm === me) emit({ type: 'done', error: r && r.kind !== 'halt' && r.kind !== 'stopped' ? r.reason || r.kind : '' }); });
+    const freshPrompt = () => { if (!typed && vm === me && !dead) Promise.resolve(vm.write('\r')).catch(() => {}); }; // BOOT-ORDER: welcome lines are out, now a clean prompt last
+    Promise.all([setupP, hubLine]).then(freshPrompt, freshPrompt);
+    me.exited.then((r) => { if (myLock) myLock.release(); if (!dead && vm === me) emit({ type: 'done', error: r && r.kind !== 'halt' && r.kind !== 'stopped' ? r.reason || r.kind : '' }); });
     // item S4: page really closed/reloaded (not kept in the back-forward cache): stop the kernel (frees its open files), then delete the swap files
     if (swapSpecs) addEventListener('pagehide', (ev) => { if (ev.persisted || !vm) return; try { vm.stop(); } catch (e) {} swapClean(20).catch(() => {}); });
     document.addEventListener('visibilitychange', () => { if (document.hidden && vm) Promise.resolve(vm.sync()).catch(() => {}); });
@@ -847,7 +846,7 @@ export function boot({ emit }) {
   return {
     post(m) {
       if (m.type === 'start') { if (!started) begin(m); }
-      else if (m.type === 'key') { if (vm) Promise.resolve(vm.write(m.data)).catch(() => {}); }
+      else if (m.type === 'key') { typed = true; if (vm) Promise.resolve(vm.write(m.data)).catch(() => {}); }
       else if (m.type === 'resize') { if (vm && m.cols && m.rows) vm.resize(m.cols, m.rows); }
       else if (m.type === 'save') { if (vm) Promise.resolve(vm.sync()).then(() => emit({ type: 'saved' }), () => emit({ type: 'saved' })); else emit({ type: 'saved' }); }
       else if (['store', 'store-do', 'mount', 'ls', 'get', 'put', 'rm'].includes(m.type)) {
