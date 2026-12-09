@@ -47,7 +47,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        v: [bb, def, s3bb, bind, selftest, nopasswd]
+        v: [def, waitsh, waitsync, bbkill]
     name: data-opfs migrate ${{ matrix.v }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
