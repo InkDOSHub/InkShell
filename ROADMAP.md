@@ -591,6 +591,7 @@ Fila proposta (ganho est. / pts): 89 awk WASM sem exnref ou fallback ao busybox 
 | 2026-12-09 | 6 | CORES-AUTO step 1: CPU hotplug probe + idle-core cost (hotplug unsupported, item travado; option B waits for the owner) | #427 | 1 |
 | 2026-12-10 | 6 | H8: About section "How memory works" (hybrid car analogy, defaults, trade-offs, cores) | #431 | 1 |
 | 2026-12-10 | 6 | PY-LIBS measure: numpy/pandas/Pillow on python3.wasm (Pillow already in; numpy feasible, pandas not now) | #432 | 1 |
+| 2026-12-10 | 6 | STAT-MANY-FIX: batch stat of listed folder entries (stub nr 1000 + wasi.js cache, 50 ms) | PR pending | 2 |
 
 ## Fora (sem ponto até o dono mandar)
 Compat Windows InkSoC; Steam/CEF/jogos/instaladores; Wine WASM; JIT x86 antes do terminal; Blink; x86→WASM no aparelho; inkbuild/compilar git/ssh/gcc/node; apps gráficos, servidores, threads WASI; visual Hub/InkOS que não sirva o terminal.

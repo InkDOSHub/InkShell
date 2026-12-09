@@ -20,8 +20,8 @@ const sh = async (cmd, timeout = 300000) => {
 const must = async (cmd, to) => { const r = await sh(cmd, to); console.log(`$ ${cmd.slice(0, 200)}\n${r.out.slice(-400)}\n(exit ${r.code}, ${r.ms.toFixed(0)} ms)`); return r; };
 
 // bridge counters of every WebAssembly program that ran during one command (worker side: pre + wait + post per call kind; host side: guest round trip)
-const GROUPS = { stat: [4, 5, 6, 262, 332], getdents: [217], open: [257, 2], close: [3], write: [1, 20] };
-const NAMES = { 0: 'read', 1: 'write', 3: 'close', 4: 'stat', 5: 'fstat', 6: 'lstat', 8: 'lseek', 16: 'ioctl', 21: 'access', 72: 'fcntl', 79: 'getcwd', 89: 'readlink', 217: 'getdents64', 257: 'openat', 262: 'newfstatat', 269: 'faccessat', 332: 'statx' };
+const GROUPS = { stat: [4, 5, 6, 262, 332, 1000], nstat: [262], batch: [1000], getdents: [217], open: [257, 2], close: [3], write: [1, 20] };
+const NAMES = { 0: 'read', 1: 'write', 3: 'close', 4: 'stat', 5: 'fstat', 6: 'lstat', 8: 'lseek', 16: 'ioctl', 21: 'access', 72: 'fcntl', 79: 'getcwd', 89: 'readlink', 217: 'getdents64', 257: 'openat', 262: 'newfstatat', 1000: 'statbatch', 269: 'faccessat', 332: 'statx' };
 const settle = async () => { let n = -1; for (let i = 0; i < 20 && n !== logs.length; i++) { n = logs.length; await new Promise((ok) => setTimeout(ok, 300)); } }; // a program's IO record arrives after its exit
 const meas = async (cmd, to) => {
   await settle();
@@ -42,8 +42,8 @@ const meas = async (cmd, to) => {
 };
 
 const res = [];
-const setup = await must('sh /mnt/m3/overlay/usr/local/sbin/inksoc-uk-setup /mnt/m3/overlay && cp /mnt/m3/wasm-catalog.local /etc/inksoc/ && apk add coreutils findutils git 2>&1 | grep -E "^(OK|ERROR)|rror"', 600000);
-res.push([/OK/.test(setup.out), 'apk add coreutils findutils git']);
+const setup = await must('sh /mnt/m3/overlay/usr/local/sbin/inksoc-uk-setup /mnt/m3/overlay && cp /mnt/m3/wasm-catalog.local /etc/inksoc/ && apk add coreutils findutils git python3 2>&1 | grep -E "^(OK|ERROR)|rror"', 600000);
+res.push([/OK/.test(setup.out), 'apk add coreutils findutils git python3']);
 // warm up: compile each program once (module compile is a one-time cost, not metadata)
 await must('find /etc -maxdepth 0; coreutils ls /etc > /dev/null; git --version');
 await settle();
@@ -87,6 +87,32 @@ for (const B of places) {
     }
   } else res.push([false, `${B}: git init failed: ${gi.out.slice(-120)}`]);
 }
+
+// ---- STAT-MANY-FIX: the stat of a listed folder's entries comes in batches (stub nr 1000) and answers the next newfstatat of the program.
+// "before" = INK_NOSTATCACHE=1 (same build, cache off), "after" = default; 3 reps each, median; correctness checks run with the cache on.
+const sf = { off: { git: [], ls: [] }, on: { git: [], ls: [] } };
+for (let rep = 0; rep < 3; rep++) for (const m of ['off', 'on']) {
+  const E = m === 'off' ? 'INK_NOSTATCACHE=1 ' : '';
+  const g1 = await meas(`cd /root/tree && ${E}git status --porcelain | busybox wc -l`, 240000);
+  sf[m].git.push({ ms: Math.max(0.1, g1.ms - floor), nstat: g1.g.nstat.n, batch: g1.g.batch.n, calls: g1.tot.n, ok: g1.code === 0 && g1.out.split('\n').pop() === '0' });
+  const l1 = await meas(`cd /root/tree && ${E}coreutils ls -l d* > /dev/null`);
+  sf[m].ls.push({ ms: Math.max(0.1, l1.ms - floor), nstat: l1.g.nstat.n, batch: l1.g.batch.n, calls: l1.tot.n, ok: l1.code === 0 });
+}
+const smed = (a, k) => a.map((r) => r[k]).sort((p, q) => p - q)[a.length >> 1];
+for (const k of ['git', 'ls']) res.push([sf.off[k].every((r) => r.ok) && sf.on[k].every((r) => r.ok), `${k === 'git' ? 'git status (clean) prints no change' : 'coreutils ls -l d* exits 0'} with and without the stat cache`]);
+// correctness, cache on
+const lsA = await sh("cd /root/tree && for d in d1 d2 d3 d4; do busybox ls -l $d | awk 'NF>=9{print $5,$9}'; done | busybox md5sum; for d in d1 d2 d3 d4; do coreutils ls -l $d | awk 'NF>=9{print $5,$9}'; done | busybox md5sum");
+{ const [a, b] = lsA.out.split('\n').map((l) => l.split(' ')[0]); res.push([!!a && a === b, `ls -l names + sizes of d1..d4 identical to BusyBox (${(a || '?').slice(0, 8)} / ${(b || '?').slice(0, 8)})`]); }
+const gm = await sh("cd /root/tree && echo more >> d3/f7 && git status --porcelain; echo 7 > d3/f7; rm d4/f9; git status --porcelain; echo 9 > d4/f9; git status --porcelain | busybox wc -l");
+res.push([/^ M d3\/f7\n D d4\/f9\n0$/.test(gm.out), `git status after editing one file / deleting one: ${gm.out.replace(/\n/g, ' | ')}`]);
+await sh("cat > /tmp/stat-fix.py <<'EOF'\nimport os\nd='/root/tree/d5'\nnames=sorted(os.listdir(d))\nsz=[os.lstat(d+'/'+n).st_size for n in names]\nr=[]\nwith open(d+'/f1','a') as f:\n    f.write('x'*1000); f.flush()\n    r.append(os.lstat(d+'/f1').st_size==sz[names.index('f1')]+1000)\nnames=sorted(os.listdir(d)); [os.lstat(d+'/'+n) for n in names]\nos.truncate(d+'/f1', 3); r.append(os.lstat(d+'/f1').st_size==3)\nnames=sorted(os.listdir(d)); [os.lstat(d+'/'+n) for n in names]\nos.rename(d+'/f2', d+'/f2b'); r.append(not os.path.exists(d+'/f2') and os.lstat(d+'/f2b').st_size==sz[names.index('f2')])\nos.rename(d+'/f2b', d+'/f2')\nnames=sorted(os.listdir(d)); [os.lstat(d+'/'+n) for n in names]\nos.remove(d+'/f3'); r.append(not os.path.exists(d+'/f3'))\nwith open(d+'/f3','w') as f: f.write('3\\n')\nos.symlink('f4', d+'/ln')\nnames=sorted(os.listdir(d)); [os.lstat(d+'/'+n) for n in names]\nimport stat\nr.append(stat.S_ISLNK(os.lstat(d+'/ln').st_mode) and stat.S_ISREG(os.stat(d+'/ln').st_mode) and os.stat(d+'/ln').st_size==os.lstat(d+'/f4').st_size)\nos.remove(d+'/ln')\nwith open(d+'/f1','w') as f: f.write('1\\n')\nprint('PYSTAT', ''.join('1' if x else '0' for x in r))\nEOF");
+const py = await meas('cd /root && python3 /tmp/stat-fix.py 2>&1 | tail -3');
+res.push([/PYSTAT 11111$/.test(py.out), `python3 in one program: stat after append/truncate/rename/remove/symlink is current (${py.out.split('\n').pop().slice(-60)}); batch calls ${py.g.batch.n}, newfstatat ${py.g.nstat.n}`]);
+res.push([py.g.batch.n > 0, `the python run used the stat batch (${py.g.batch.n} calls)`]);
+const gOff = smed(sf.off.git, 'ms'), gOn = smed(sf.on.git, 'ms'), lOff = smed(sf.off.ls, 'ms'), lOn = smed(sf.on.ls, 'ms');
+const sfGain = (1 - gOn / gOff) * 100;
+res.push([sfGain >= 25, `GATE: git status (clean, ${FILES} files) ${gOff.toFixed(0)} ms -> ${gOn.toFixed(0)} ms (${sfGain.toFixed(0)}% less; needs >= 25%)`]);
+const statFix = `STAT-MANY-FIX [CI-Node] median of 3: git status clean ${gOff.toFixed(0)} -> ${gOn.toFixed(0)} ms (newfstatat ${smed(sf.off.git, 'nstat')} -> ${smed(sf.on.git, 'nstat')}, batch calls ${smed(sf.on.git, 'batch')}, bridge calls ${smed(sf.off.git, 'calls')} -> ${smed(sf.on.git, 'calls')}); ls -l d* ${lOff.toFixed(0)} -> ${lOn.toFixed(0)} ms (${((1 - lOn / lOff) * 100).toFixed(0)}% less; newfstatat ${smed(sf.off.ls, 'nstat')} -> ${smed(sf.on.ls, 'nstat')}, batch calls ${smed(sf.on.ls, 'batch')})`;
 
 // ---- PIPE-WRITE: small writes to a pipe are gathered (<= 64 KiB, flushed before any other call, at the end and after 8 ms): find | wc before (INK_NOPIPEGATHER=1) and after, plus correctness
 const pw = { off: [], on: [] }, FD = (pre) => `cd /root/tree && ${pre}/usr/local/bin/find d* -type f | busybox wc -l`; // d*: not the .git folder the git cases left
@@ -140,6 +166,7 @@ else {
     out.push(`RECOMMEND: metadata is NOT the bottleneck: ${worst.name} is ${worst.x.toFixed(1)}x BusyBox on ${worst.B} (${f0(w.ms)} ms) but the biggest call kind is ${t0 ? `${t0.name} ${t0.n} calls ${f0(t0.ms)} ms (${((100 * t0.ms) / w.ms).toFixed(0)}%)` : 'n/a'}, not a metadata call (stat+getdents+open+close ${f0(sMeta(w))} ms = ${((100 * sMeta(w)) / w.ms).toFixed(0)}%); the fix is BRIDGE-IO-FIX (coalesce small writes), not STAT-MANY. ${gitLine}; close STAT-MANY unless the owner wants git status faster`);
   } else out.push(`RECOMMEND: metadata is NOT a bottleneck: worst WASM/BusyBox ratio ${worst.x.toFixed(1)}x (${worst.name} on ${worst.B}, ${f0(w.ms)} ms, stat+getdents+open+close ${f0(sMeta(w))} ms = ${((100 * sMeta(w)) / w.ms).toFixed(0)}%). ${gitLine}; close STAT-MANY (no fix item)`);
 }
+out.push(statFix);
 out.push(`PIPE-WRITE [CI-Node] find | wc (${FILES} files, median of 3): before ${pwOff.toFixed(0)} ms, ${med(pw.off, 'writes')} write calls, ${med(pw.off, 'calls')} bridge calls; after ${pwOn.toFixed(0)} ms, ${med(pw.on, 'writes')} write calls, ${med(pw.on, 'calls')} bridge calls`);
 const text = out.join('\n');
 console.log(text);

@@ -264,6 +264,17 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
   const RA = new Map(); // linux fd -> { key, n: reads so far, buf: bytes fetched ahead, pos: how many the program has taken }
   const noRA = new Set(); // linux fds whose offset may be shared (dup'd) or that are written: no read-ahead
   let wbuf = null, wlen = 0, wl = -1, wkey = '', werr = 0, wt = 0;
+  // STAT-MANY-FIX: the stat of a folder's entries is fetched in batches (one bridge call, nr 1000 of the stub) after the program listed the
+  // folder, and answers its next path_filestat_get calls for SC_TTL ms. Only entries the batch fetched are cached, always as lstat (a link
+  // is never answered to a following stat). Any call that could change a stat (write to a regular file, open for writing/creating, unlink,
+  // rename, mkdir, link, truncate, dup2, spawn, wait...) clears everything first: every call not in SAFE, writes to a pipe/tty/socket excepted.
+  // A stub without nr 1000 answers ENOSYS once and the batch is off. INK_NOSTATCACHE=1 is the test's "before".
+  const SC_TTL = 50, SC_MAX = 256;
+  const scs = new Map(); // linux fd -> Map(path -> { t, st: 144 bytes, ln: is a link }): stats keyed by the fd and path the program used
+  const listed = new Map(); // linux fd -> Map(folder path -> { names, idx: name -> index, bs: batch size }): what fd_readdir saw
+  let scOn = SPAWN === 2 && !envs.includes('INK_NOSTATCACHE=1'), scNr = true;
+  const SAFE = new Set([0, 3, 4, 5, 6, 7, 8, 16, 17, 21, 35, 72, 79, 217, 257, 262, 1000, 267, 269, 332]); // reads (3: only that fd's entries go; 257: only when it opens to write)
+  const scClear = () => { if (scs.size) scs.clear(); };
   const kind = (lfd) => {
     let k = kinds.get(lfd); if (k) return k;
     const { r, out } = rawSys(5, [lfd, BASE], null, 144); k = { reg: false, pipe: false, key: '', size: 0 };
@@ -286,6 +297,11 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
   const takeErr = () => { const e = werr; werr = 0; return e; };
   // x86 numbers (the stub's table): 1 write, 3 close, 8 lseek, 18 pwrite, 20 writev, 32 dup, 33 dup2, 72 fcntl, 77 ftruncate, 292 dup3
   sys = (nr, a, d, o, to) => {
+    if (scs.size && !SAFE.has(nr)) {
+      if ((nr === 1 || nr === 18 || nr === 20 || nr === 44) && a && to === undefined) { if (kind(a[0]).reg) scClear(); }
+      else scClear();
+    } else if (nr === 3 && a && to === undefined) { scs.delete(a[0]); listed.delete(a[0]); }
+    else if (nr === 257 && scs.size && a && (a[2] & 0x243)) scClear();
     if (wlen) flushW();
     if (to === undefined && a) {
       const f = a[0];
@@ -371,6 +387,7 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
   } catch { return -1; } // ended before it started
   prof && prof('setup');
   const dirs = new Map(); // fd -> entries read by fd_readdir
+  const opened = new Map(); // fd of a folder opened by path_open -> [linux fd it was opened from, its normalized path] (STAT-MANY-FIX)
   const tcp = new Map(); // fd of a "/dev/tcp/IP/PORT" socket -> idle read timeout in ms (-1: none)
   const ctls = new Map(); // fd of "/dev/inksoc" (the host channel, see ctlCall) -> { inb: text written, out: answer bytes }
   // pipe ends that spawn handed out: a program whose fds are its own table (VMware python3's wasi-vfs) knows
@@ -550,12 +567,47 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
     d.setBigUint64(ptr + 24, s.getBigUint64(16, true), true); d.setBigUint64(ptr + 32, s.getBigUint64(48, true), true);
     d.setBigUint64(ptr + 40, ns(72), true); d.setBigUint64(ptr + 48, ns(88), true); d.setBigUint64(ptr + 56, ns(104), true);
   };
+  // STAT-MANY-FIX: normalized path without "." and empty parts; null when it has ".." or starts with "/" (not cached)
+  const normP = (q) => { if (!q || q[0] === '/') return null; const o = []; for (const c of q.split('/')) { if (c === '' || c === '.') continue; if (c === '..') return null; o.push(c); } return o.join('/'); };
+  /** The cached lstat (144 bytes) of path q on linux fd lfd, fetching a batch of the entries of its folder when the program listed that
+   *  folder; null = ask the guest the normal way. fl: 0x100 = the program does not follow a last link. */
+  const statCached = (lfd, q, fl) => {
+    const k = normP(q); if (!k) return null;
+    const i = k.lastIndexOf('/'), dp = i < 0 ? '' : k.slice(0, i), nm = k.slice(i + 1);
+    const L = listed.get(lfd)?.get(dp); if (!L) return null;
+    const i0 = L.idx.get(nm); if (i0 === undefined) return null;
+    let m = scs.get(lfd), e = m && m.get(k), now = performance.now();
+    if (!e || now - e.t > SC_TTL) {
+      if (!scNr) return null;
+      const parts = [], keys = []; let len = 0;
+      for (let c = 0, j = i0; c < L.names.length && keys.length < L.bs && len < 32768; c++, j = (j + 1) % L.names.length) {
+        const pk = dp ? dp + '/' + L.names[j] : L.names[j], o = m && m.get(pk);
+        if (c && o && now - o.t <= SC_TTL) continue;
+        const b = cstr(pk); parts.push(b); keys.push(pk); len += b.length;
+      }
+      const off = (len + 7) & ~7, d = new Uint8Array(len); let at = 0;
+      for (const b of parts) { d.set(b, at); at += b.length; }
+      const { r, out } = sys(1000, [lfd, BASE + off, keys.length, 0x100], d, off + 152 * keys.length);
+      if (r !== keys.length || !out) { if (r === -38) scNr = false; return null; }
+      L.bs = Math.min(SC_MAX, L.bs * 2);
+      if (!m) scs.set(lfd, m = new Map());
+      if (m.size > 2 * SC_MAX) for (const [pk, o] of m) if (now - o.t > SC_TTL) m.delete(pk);
+      const t = performance.now(), v = new DataView(out.buffer, out.byteOffset);
+      for (let q2 = 0; q2 < keys.length; q2++) {
+        const o = off + 152 * q2; if (v.getInt32(o, true) !== 0) continue;
+        m.set(keys[q2], { t, st: out.slice(o + 8, o + 152), ln: (v.getUint32(o + 8 + 24, true) & 0o170000) === 0o120000 });
+      }
+      e = m.get(k);
+    }
+    return e && !(e.ln && !fl) ? e.st : null; // fl 0: the program follows a last link: ask for real
+  };
   const strings = (list, ptrs, buf) => { const d = dv(); let o = buf; list.forEach((s, i) => { const b = cstr(s); d.setUint32(ptrs + 4 * i, o, true); u8().set(b, o); o += b.length; }); return 0; };
   const sizes = (list, a, b) => { dv().setUint32(a, list.length, true); dv().setUint32(b, list.reduce((t, s) => t + enc.encode(s).length + 1, 0), true); return 0; };
   const iovs = (p, n) => { const d = dv(), v = []; for (let i = 0; i < n; i++) v.push([d.getUint32(p + 8 * i, true), d.getUint32(p + 8 * i + 4, true)]); return v; };
   const write = (fd, iov, n, off) => {
     if (ctls.has(fd)) { let t = 0; for (const [p, l] of iovs(iov, n)) { ctlWrite(ctls.get(fd), u8().slice(p, p + l)); t += l; } return [0, t]; }
     const lfd = L(fd); if (lfd == null) return [8, 0];
+    if (scs.size && kind(lfd).reg) scClear(); // a stat of that file must see this write
     const v = iovs(iov, n), tot = v.reduce((t, [, l]) => t + l, 0);
     const gk = off == null && tot && tot < WCAP && !tcp.has(fd) && !dirs.has(fd) ? kind(lfd) : null, cap = gk && gk.pipe ? PCAP : WCAP;
     if (gk && (gk.reg || gk.pipe) && tot < cap) { // a small write to a file or pipe: gather (PCAP 0: no pipe gather)
@@ -634,7 +686,7 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
     fd_pwrite: (fd, iov, n, off, np) => iot(1, np, () => done(write(fd, iov, n, Number(off)), np)),
     fd_read: (fd, iov, n, np) => iot(0, np, () => done(read(fd, iov, n), np)),
     fd_pread: (fd, iov, n, off, np) => iot(0, np, () => done(read(fd, iov, n, Number(off)), np)),
-    fd_close: (fd) => { if (ctls.delete(fd)) return 0; const lfd = L(fd); if (lfd == null) return 8; const { r } = sys(3, [lfd]); fds.delete(fd); dirs.delete(fd); tcp.delete(fd); const e = takeErr(); return r < 0 ? errno(r) : e ? errno(e) : 0; },
+    fd_close: (fd) => { if (ctls.delete(fd)) return 0; const lfd = L(fd); if (lfd == null) return 8; const { r } = sys(3, [lfd]); fds.delete(fd); dirs.delete(fd); opened.delete(fd); tcp.delete(fd); const e = takeErr(); return r < 0 ? errno(r) : e ? errno(e) : 0; },
     fd_seek: (fd, off, wh, p) => { const lfd = L(fd); if (lfd == null) return 8; const { r } = sys(8, [lfd, Number(off), wh]); if (r < 0) return errno(r); dv().setBigUint64(p, BigInt(r), true); return 0; },
     fd_tell: (fd, p) => w.fd_seek(fd, 0n, 1, p),
     fd_sync: () => { flushW(); const e = takeErr(); return e ? errno(e) : 0; }, fd_datasync: () => w.fd_sync(), fd_advise: () => 0, fd_allocate: () => 0,
@@ -657,7 +709,7 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
     fd_filestat_set_times: () => 0,
     fd_prestat_get: (fd, p) => { if (!pre.has(fd)) return 8; dv().setUint32(p, 0, true); dv().setUint32(p + 4, enc.encode(pre.get(fd)).length, true); return 0; },
     fd_prestat_dir_name: (fd, p, n) => { if (!pre.has(fd)) return 8; u8().set(enc.encode(pre.get(fd)).subarray(0, n), p); return 0; },
-    fd_renumber: (a, b) => { const la = L(a), lb = L(b); if (la == null || lb == null) return 8; const { r } = sys(33, [la, lb]); if (r < 0) return errno(r); sys(3, [la]); fds.delete(a); if (tcp.has(a)) tcp.set(b, tcp.get(a)); else tcp.delete(b); tcp.delete(a); return 0; },
+    fd_renumber: (a, b) => { const la = L(a), lb = L(b); if (la == null || lb == null) return 8; const { r } = sys(33, [la, lb]); if (r < 0) return errno(r); sys(3, [la]); fds.delete(a); opened.delete(a); opened.delete(b); if (tcp.has(a)) tcp.set(b, tcp.get(a)); else tcp.delete(b); tcp.delete(a); return 0; },
     fd_readdir: (fd, buf, len, cookie, np) => {
       const lfd = L(fd); if (lfd == null) return 8;
       let list = dirs.get(fd);
@@ -676,6 +728,13 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
           }
         }
         dirs.set(fd, list);
+        const od = scOn && vroot < 0 && opened.get(fd);
+        if (od && list.length && list.length <= 200000) { // let the next path_filestat_get of these names fetch their stats in batches
+          const names = [], idx = new Map();
+          for (const e of list) { const nm = dec.decode(e.name); if (nm === '.' || nm === '..' || nm.includes('\ufffd')) continue; idx.set(nm, names.length); names.push(nm); }
+          const reg = (k, dp) => { let m = listed.get(k); if (!m) { if (listed.size > 64) listed.delete(listed.keys().next().value); listed.set(k, m = new Map()); } if (m.size > 64) m.delete(m.keys().next().value); m.set(dp, { names, idx, bs: 32 }); };
+          reg(od[0], od[1]); reg(lfd, ''); // by the folder's path from where it was opened, and by its own fd (a path relative to it)
+        }
       }
       let used = 0;
       for (let i = Number(cookie); i < list.length && used < len; i++) {
@@ -699,12 +758,22 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
       if (oflags & 1) fl |= 0x40; if (oflags & 4) fl |= 0x80; if (oflags & 8) fl |= 0x200;
       if (fdflags & 1) fl |= 0x400; if (fdflags & 4) fl |= 0x800; if (!(lookup & 1)) fl |= 0x20000;
       fl |= 0x80000; // O_CLOEXEC: the module's files are not for programs the stub would start
-      let { r } = pathCall(257, fd, p, n, [fl, 0o666]);
+      let { r } = pathCall(257, fd, p, n, [fl, 0o666]); const r0 = r;
       if (r === -21 && !(oflags & 2)) r = pathCall(257, fd, p, n, [0x10000 | 0x80000, 0]).r; // a folder opened to read it
       if (r < 0) return errno(r);
-      const nfd = nextFd++; fds.set(nfd, r); dv().setUint32(fdp, nfd, true); return 0;
+      const nfd = nextFd++; fds.set(nfd, r); dv().setUint32(fdp, nfd, true);
+      if (scOn && vroot < 0 && ((oflags & 2) || r0 === -21)) { const pl = L(fd), pn = normP(str(p, n)); if (pl != null && pl >= 0 && pn != null) opened.set(nfd, [pl, pn]); }
+      return 0;
     },
-    path_filestat_get: (fd, lookup, p, n, sp) => { const { r, out } = pathCall(262, fd, p, n, [BASE + 4096, lookup & 1 ? 0 : 0x100], 4096 + 144); if (r < 0) return errno(r); filestat(out.subarray(4096), sp); return 0; },
+    path_filestat_get: (fd, lookup, p, n, sp) => {
+      if (scOn && vroot < 0 && !cwdChanged && listed.size) { // STAT-MANY-FIX
+        const q = str(p, n), lfd = L(fd), fl = lookup & 1 ? 0 : 0x100;
+        if (lfd != null && lfd >= 0) {
+          const st = statCached(lfd, q, fl);
+          if (st) { filestat(st, sp); return 0; }
+        }
+      }
+      const { r, out } = pathCall(262, fd, p, n, [BASE + 4096, lookup & 1 ? 0 : 0x100], 4096 + 144); if (r < 0) return errno(r); filestat(out.subarray(4096), sp); return 0; },
     path_filestat_set_times: () => 0,
     path_create_directory: (fd, p, n) => { const { r } = pathCall(258, fd, p, n, [0o777]); return r < 0 ? errno(r) : 0; },
     path_unlink_file: (fd, p, n) => { const { r } = pathCall(263, fd, p, n, [0]); return r < 0 ? errno(r) : 0; },
