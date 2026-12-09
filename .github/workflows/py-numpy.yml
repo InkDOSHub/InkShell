@@ -1,0 +1,29 @@
+name: PY-NUMPY python3-sci (numpy on WASI)
+# Item PY-NUMPY: the catalog python3-sci.wasm (python3 + NumPy 1.26.4 built in) imports numpy and computes; python3 is unchanged. tests/py-numpy.mjs. [CI-Node]
+on:
+  push:
+    paths: ['tests/py-numpy.mjs', '.github/workflows/py-numpy.yml', 'overlay/etc/inksoc/wasm-catalog']
+  workflow_dispatch:
+jobs:
+  pynumpy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12.0' }
+      - name: python3-sci.wasm and python3.wasm from the catalog (sha256 checked)
+        run: |
+          for n in python3-sci python3; do
+            e=$(awk -F '\t' -v n=$n '$1 == n' overlay/etc/inksoc/wasm-catalog)
+            [ -n "$e" ] || { echo "catalog has no $n"; exit 1; }
+            timeout 300 curl -fsSL --retry 3 -o $RUNNER_TEMP/$n.wasm "$(printf '%s' "$e" | cut -f2)"
+            echo "$(printf '%s' "$e" | cut -f3)  $RUNNER_TEMP/$n.wasm" | sha256sum -c
+            [ "$(wc -c < $RUNNER_TEMP/$n.wasm)" = "$(printf '%s' "$e" | cut -f4)" ] || { echo "$n: size differs from the catalog"; exit 1; }
+          done
+      - name: native numpy (reference)
+        run: timeout 300 pip install --quiet numpy
+      - name: test
+        run: timeout 600 node tests/py-numpy.mjs $RUNNER_TEMP/python3-sci.wasm $RUNNER_TEMP/python3.wasm

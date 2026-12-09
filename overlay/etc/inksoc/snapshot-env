@@ -1,0 +1,9 @@
+# CWD-SNAP: $ENV of the interactive shell (chained, see profile.d/zz-inksoc-snapshot.sh): the original $ENV first, then the saved folder
+[ -n "$INKSOC_ENV0" ] && [ "$INKSOC_ENV0" != /etc/inksoc/snapshot-env ] && [ -r "$INKSOC_ENV0" ] && . "$INKSOC_ENV0"
+if [ "$PWD" = "${HOME:-/root}" ] && [ -r "$HOME/.inkcwd" ]; then
+  IFS= read -r INKSOC_D < "$HOME/.inkcwd" 2>/dev/null
+  [ -n "$INKSOC_D" ] && [ -d "$INKSOC_D" ] && command cd "$INKSOC_D" 2>/dev/null
+  unset INKSOC_D
+fi
+# the prompt saver goes in front of whatever PS1 the profile or the original $ENV left (the console's own prompt is not the one in inksoc.sh)
+case $PS1 in *.inkcwd*) ;; *) PS1='$({ read -r _d < "$HOME/.inkcwd"; [ "$_d" = "$PWD" ] || echo "$PWD" > "$HOME/.inkcwd"; } 2>/dev/null)'"$PS1" ;; esac
