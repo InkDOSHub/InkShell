@@ -307,7 +307,7 @@ const SWCACHE = 'inkshell-files-1';
 const verOf = (t) => { const m = /app\.js\?v=(\d+)/.exec(t || ''); return m ? +m[1] : 0; };
 const updInstalled = verOf(Array.from(document.scripts).map((s) => s.getAttribute('src')).join(' '));
 $('upd-ver').textContent = 'Installed version: ' + (updInstalled || '?');
-const updFetch = (u) => fetch(u, { cache: 'no-store', credentials: 'same-origin' }).then((r) => { if (!r.ok || r.status !== 200) throw new Error(u + ' ' + r.status); return r; });
+const updFetch = (u) => fetch(u, { cache: 'no-store', credentials: 'same-origin', headers: { 'x-ink-update': '1' } }).then((r) => { if (!r.ok || r.status !== 200) throw new Error(u + ' ' + r.status); return r; });
 async function updCheck() { // only when the user taps "Check" (a reload never downloads anything): the new version number and the approximate size
   const note = $('upd-note'); note.textContent = 'Checking...';
   try {
@@ -317,7 +317,7 @@ async function updCheck() { // only when the user taps "Check" (a reload never d
     for (const m of t.matchAll(/["'(=]\s*((?:\.\/)?[\w./-]+\.(?:m?js|css|tar|svg))\?v=(\d+)/g)) {
       const u = new URL(m[1].replace(/^\.\//, '') + '?v=' + m[2], dir).href;
       if (c && await c.match(u).catch(() => null)) continue;
-      const h = await fetch(u, { method: 'HEAD', cache: 'no-store' }).catch(() => null);
+      const h = await fetch(u, { method: 'HEAD', cache: 'no-store', headers: { 'x-ink-update': '1' } }).catch(() => null);
       if (h && h.ok) { n++; bytes += +h.headers.get('content-length') || 0; }
     }
     const size = bytes ? ' (about ' + (bytes < 1048576 ? Math.max(1, Math.round(bytes / 1024)) + ' KB' : (bytes / 1048576).toFixed(1) + ' MB') + ' to download)' : '';
@@ -385,7 +385,7 @@ function stop(save) {
 let w = null, starting = false;
 const swOn = () => !!(navigator.serviceWorker && navigator.serviceWorker.controller);
 if (navigator.serviceWorker) {
-  navigator.serviceWorker.register('sw.js?v=9').catch(() => {});
+  navigator.serviceWorker.register('sw.js?v=10').catch(() => {});
 }
 let ctrl = false;
 const send = (t) => { if (w) w.postMessage({ type: 'key', data: t }); };
