@@ -96,6 +96,19 @@ async function swapPlan(wantMB, freed) {
   const mb = Math.max(0, Math.floor(room / 8) * 8);
   return Object.assign(plan, { mb, why: `storage quota ${plan.quotaMB} MB, used ${plan.usageMB} MB, ${plan.reserveMB} MB kept for /data` });
 }
+/* item BOOT-POLISH (PRIV-DETECT): Safari's private tab gives no usable OPFS: creating the swap disk fails with a DOMException
+   UnknownError ("The operation failed for an unknown transient reason (e.g. out of memory)"). That raw text told the owner
+   nothing (iPhone 9/12). It counts as a private tab only when another signal agrees: a small or unknown storage quota (< 1024 MB)
+   or persist() refused. Returns the one-line notice for the terminal; priv = the private-tab case (also kept in info). */
+export function swapFailNotice(err, plan, memMB) {
+  const msg = String(err && err.message || err || '').trim();
+  const unknown = !!err && (err.name === 'UnknownError' || /transient reason/i.test(msg));
+  const p = plan || {};
+  const quotaSmall = !p.quotaMB || p.quotaMB < 1024, refused = p.persisted === false;
+  const priv = unknown && (quotaSmall || refused);
+  if (priv) return { priv, text: '[private tab? Safari gives no file storage here: no swap disk, memory limited to ' + memMB + ' MB. Files are lost when the tab closes: use Export (Files window) before closing, or open a normal tab]' };
+  return { priv, text: '[no swap disk this session: ' + (msg || 'not in this browser\'s storage') + '; memory limited to ' + memMB + ' MB]' };
+}
 /* item DATA-OPFS2: true = /data lives in OPFS (kwdisk/kwdata-v1). A saved IndexedDB disk is moved there first with the SDK's
    migrateDataDisk (needs a dedicated worker: datamove-worker.js): blocks are copied in batches of 4 MiB (no whole-disk copy in
    memory), the quota is checked first, IndexedDB is marked " moved=opfs" and its blocks are removed after a good boot on OPFS.
@@ -368,6 +381,12 @@ export function boot({ emit }) {
   // item BF1: a saved disk that fails (IndexedDB write error, or the catalog cannot start on it) -> Linux again with
   // /data as a copy in memory, once, with a clear message; the saved disk is left as it was
   let startMsg = null, memData = false, setupDone = false;
+  /* item BOOT-POLISH (BOOT-ORDER): the shell prompt used to print first and the welcome lines (Hub commands, zram kernel line,
+     WebAssembly catalog) after it, so the prompt looked lost in the middle of text. The shell's own output is held until the
+     setup ends (the welcome lines print right away, they bypass the hold), then flushed: the prompt is the last line. A timer
+     (15 s after the first held byte) and every error/exit path release it, so the prompt can never be held back for good. */
+  let held = null;
+  const releaseHeld = (h, drop) => { if (!h || !h.on) return; h.on = false; clearTimeout(h.t); const b = h.buf.splice(0).join(''); if (b && !drop) out(b); };
   const t0 = performance.now();
   const info = (window.__uk = { t0, stages: [], wasi: 'starting' });
   // items H1/H2: count Wisp bytes in the kernel Worker and run a short allocation burst there every 16 MB received, so WebKit
@@ -606,7 +625,7 @@ export function boot({ emit }) {
     dim('[' + why + (tag === UK_VERSION ? '' : ' (this disk was saved by ' + (tag ? 'unkernel ' + tag : 'unkernel 0.2.0 or older') + ')') + ']');
     dim('[Restarting Linux with /data as a copy in memory: the WebAssembly catalog works, but changes in this tab are NOT saved. Your saved disk is left as it was. If this repeats: Files window to copy your files out, then Settings, Erase, to reset the disk.]');
     const old = vm;
-    vm = null; setupDone = false;
+    vm = null; setupDone = false; releaseHeld(held, true);
     if (wasi) { wasi.close(); wasi = null; }
     if (lock) { lock.release(); lock = null; }
     try { Promise.resolve(old.stop()).catch(() => {}); } catch (e) {}
@@ -686,7 +705,7 @@ export function boot({ emit }) {
       try { localStorage.setItem('inksoc-swap-eff', JSON.stringify(Object.assign({ at: Date.now() }, plan))); } catch (e) {} // Settings > Memory shows it
     }
     // no OPFS (private window, ...): the S2 swap file on /data, capped by the same quota plan (INKSOC_SWAPMB)
-    const swapSpecs = plan && plan.mb >= 64 ? await swapDisks(plan.mb).catch((e) => { dim('[no swap disk: ' + (e && e.message || e) + ']'); swapWhy = ''; return null; }) : null;
+    const swapSpecs = plan && plan.mb >= 64 ? await swapDisks(plan.mb).catch((e) => { const n = swapFailNotice(e, plan, mem); info.privateTab = n.priv; dim(n.text); swapWhy = ''; return null; }) : null;
     if (plan && plan.mb < 64) { swapWhy = 'only ' + plan.mb + ' MB left: ' + plan.why; dim('[no swap disk: ' + swapWhy + '; zram only]'); }
     swapDev = swapSpecs ? swapSpecs[0].size / 512 : 0;
     // item DATA-OPFS2: /data in OPFS (kwdisk/kwdata-v1) instead of IndexedDB, by default in WebKit (Safari, iPad, iPhone).
@@ -745,10 +764,11 @@ export function boot({ emit }) {
     if (swapSpecs) disks.push(...swapSpecs); // after /data: the guest finds them by their size (inksoc-uk-setup)
     info.swap = Object.assign({ disk: swapSpecs ? swapSpecs.length : 0, worker: WORKER, zram }, plan || {});
     let last = '';
+    const myHeld = held = { on: true, buf: [], t: 0 };
     // kernel log lines go to the browser console (important ones also to the terminal, dim); programs' output to xterm
     const router = new ConsoleRouter({
       onKernelLine: (line, { important }) => { console.log('[kernel] ' + line); if (important) dim(line); },
-      onUserOutput: (text) => out(text),
+      onUserOutput: (text) => { if (!myHeld.on) { out(text); return; } myHeld.buf.push(text); if (!myHeld.t) myHeld.t = setTimeout(() => releaseHeld(myHeld), 15000); },
       onUserspace: (why) => { info.userspace = [why, Math.round(performance.now() - t0)]; dim('[ OK ] Started Linux (' + info.userspace[1] + ' ms)'); },
     });
     // ?ukfail=1 (tests): a boot that fails; ?uktimeout=MS (default 300000): a boot slower than that counts as failed
@@ -771,7 +791,7 @@ export function boot({ emit }) {
       clearTimeout(timer);
       const why = (e && e.message) || String(e);
       if (e && e.stage === 'support' && q.get('engine') === 'unkernel') noSupport(why);
-      vm = null;
+      vm = null; releaseHeld(myHeld);
       emit({ type: 'done', boot: true, error: 'unkernel: ' + why });
       if (lock) lock.release();
       return;
@@ -782,24 +802,25 @@ export function boot({ emit }) {
     if (swapSpecs) {
       const di = (vm.disks || [])[swapIdx[0]];
       info.swap.backend = di ? di.backend || 'memory' : '?';
-      if (di && di.backend !== 'opfs') { swapDev = 0; swapWhy = ''; dim('[no swap disk: ' + (di.notice || 'not in this browser\'s storage') + ']'); }
+      if (di && di.backend !== 'opfs') { swapDev = 0; swapWhy = ''; const n = swapFailNotice(di.notice ? { message: di.notice } : null, plan, mem); info.privateTab = n.priv; dim(n.text); }
     }
     // item M7: the Hub terminal commands need python3, ffmpeg, ImageMagick, qpdf, 7-Zip: `inkdos-setup` installs them on demand
-    fetch(new URL('inkdos-setup.sh?v=1', location.href)).then((r) => r.ok ? r.text() : Promise.reject(new Error(r.status)))
+    const hubLine = fetch(new URL('inkdos-setup.sh?v=1', location.href)).then((r) => r.ok ? r.text() : Promise.reject(new Error(r.status)))
       .then((t) => vm && vm.exec('sh', ['-c', 'cat > /usr/local/bin/inkdos-setup && chmod +x /usr/local/bin/inkdos-setup'], { user: 'root', input: t }))
       .then(() => dim('Hub terminal commands (apps/comandos): run  inkdos-setup  once to install their tools (python3, ffmpeg, ImageMagick, qpdf, 7-Zip).'))
       .catch((e) => console.log('inkdos-setup not installed: ' + (e && e.message || e)));
     if (dead) { vm.stop(); return; }
     for (const x of later.splice(0)) handle(x);
     const me = vm, myLock = lock;
-    setupWasi().then(() => { if (vm === me) { setupDone = true; if (myLock && myLock.mode === 'persistent') try { localStorage.setItem('uk-disk-engine', UK_VERSION); } catch (e) {} if (info.dataOpfs) clearMovedIdb(); keptModules().then(keepFiles, () => keepFiles()); } if (wasi && vm === me) { dim('WebAssembly catalog: apk add NAME (or the menu, WASM programs); inkvideo uses this browser\'s WebCodecs.'); storePump(); } },
+    const setupP = setupWasi().then(() => { if (vm === me) { setupDone = true; if (myLock && myLock.mode === 'persistent') try { localStorage.setItem('uk-disk-engine', UK_VERSION); } catch (e) {} if (info.dataOpfs) clearMovedIdb(); keptModules().then(keepFiles, () => keepFiles()); } if (wasi && vm === me) { dim('WebAssembly catalog: apk add NAME (or the menu, WASM programs); inkvideo uses this browser\'s WebCodecs.'); storePump(); } },
       (e) => {
         if (vm !== me) return;
         const why = 'error: ' + (e && e.message || e);
         if (restartInMemory('WebAssembly catalog not ready on the saved disk (' + why + ')')) return;
         info.wasi = why; dim('[WebAssembly catalog not ready: ' + why + ']');
       });
-    me.exited.then((r) => { if (myLock) myLock.release(); if (!dead && vm === me) emit({ type: 'done', error: r && r.kind !== 'halt' && r.kind !== 'stopped' ? r.reason || r.kind : '' }); });
+    Promise.all([setupP, hubLine]).then(() => releaseHeld(myHeld), () => releaseHeld(myHeld)); // BOOT-ORDER: welcome lines are out, now the prompt
+    me.exited.then((r) => { releaseHeld(myHeld); if (myLock) myLock.release(); if (!dead && vm === me) emit({ type: 'done', error: r && r.kind !== 'halt' && r.kind !== 'stopped' ? r.reason || r.kind : '' }); });
     // item S4: page really closed/reloaded (not kept in the back-forward cache): stop the kernel (frees its open files), then delete the swap files
     if (swapSpecs) addEventListener('pagehide', (ev) => { if (ev.persisted || !vm) return; try { vm.stop(); } catch (e) {} swapClean(20).catch(() => {}); });
     document.addEventListener('visibilitychange', () => { if (document.hidden && vm) Promise.resolve(vm.sync()).catch(() => {}); });

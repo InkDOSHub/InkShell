@@ -118,4 +118,9 @@ jobs:
         env:
           BROWSER: webkit
         run: timeout 800 node tests/b2-calibrate.mjs
+      - name: BOOT-POLISH prompt is the last line after the welcome text, private-tab notice for the OPFS UnknownError [CI-WebKit]
+        timeout-minutes: 12
+        env:
+          BROWSER: webkit
+        run: timeout 700 node tests/boot-polish.mjs
 
