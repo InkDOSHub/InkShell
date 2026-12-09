@@ -745,7 +745,7 @@ b_python3() { # python3 = CPython 3.12.0 (PSF-2.0) from VMware Labs' libpython (
   if python3 -c 'import sys; sys.exit(sys.version_info[:2] != (3, 12))' 2>/dev/null; then # the packed tree is read-only: ship the bytecode
     python3 -m compileall -q --invalidation-mode unchecked-hash "$d/site-packages/PIL"; fi
   # = wasi-vfs pack (GUEST::HOST there, HOST::GUEST here), with wasm exceptions allowed
-  "$py/wasmtime/wasmtime" wizer -S cli=y -W exceptions=y --dir "$r/usr::/usr" --env __WASI_VFS_PACKING=1 -f wasi_vfs_pack_fs -o "$py/packed.wasm" "$py/python.wasm"
+  "$py/wasmtime/wasmtime" wizer -S cli=y -W exceptions=y --preload inksoc="$here/python/inksoc-stub.wat" --dir "$r/usr::/usr" --env __WASI_VFS_PACKING=1 -f wasi_vfs_pack_fs -o "$py/packed.wasm" "$py/python.wasm"
   "$py/binaryen/bin/wasm-opt" -O2 --enable-bulk-memory --enable-sign-ext --enable-mutable-globals --enable-nontrapping-float-to-int --enable-reference-types \
     --enable-multivalue --enable-exception-handling -o "$OUT/python3.wasm" "$py/packed.wasm" # libpython is built -O0 for this step, as VMware does
 }
