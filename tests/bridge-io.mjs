@@ -19,12 +19,14 @@ WebAssembly.compile = async (b) => { const t = performance.now(); try { return a
 
 const vm = await createKernel({ distro: await fetchDistro('alpine'), memoryMiB: 1536, mounts: { '/mnt/m3': { fs: nodeFs(DIR), readOnly: true } } });
 const recs = [], logs = [];
+let TRACE = null; // BRIDGE-IO-FIX debug: nr:a0:a1:a2 of each call the host sends to the guest
 const u32 = (b, o) => ((b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0);
 const spy = { listen: (port, cb) => vm.vsock.listen(port, (conn) => { // timestamps of connect, HELLO, NEED, first CALL, exit_group CALL
   const r = { tConn: performance.now(), first: -1, tHello: 0, tNeed: 0, tCall1: 0, tExit: 0 }; recs.push(r);
   cb({ readable: { getReader: () => { const rd = conn.readable.getReader(); return { read: async () => { const x = await rd.read(); if (!r.tHello && x.value && x.value.length >= 8) { r.tHello = performance.now(); r.first = u32(x.value, 4); } return x; } }; } },
     writable: { getWriter: () => { const w = conn.writable.getWriter(); return { write: (b) => { const now = performance.now(), type = u32(b, 4);
-      if (type === 16 && !r.tNeed) r.tNeed = now; if (type === 17) { if (!r.tCall1) r.tCall1 = now; if (u32(b, 8) === 231) r.tExit = now; } return w.write(b); } }; } },
+      if (type === 16 && !r.tNeed) r.tNeed = now; if (type === 17 && TRACE) { const dv = new DataView(b.buffer, b.byteOffset); TRACE.push(`${dv.getUint32(8, true)}:${Number(dv.getBigInt64(24, true))}:${Number(dv.getBigInt64(32, true))}:${Number(dv.getBigInt64(40, true))}`); }
+      if (type === 17) { if (!r.tCall1) r.tCall1 = now; if (u32(b, 8) === 231) r.tExit = now; } return w.write(b); } }; } },
     close: () => conn.close() });
 }) };
 const host = serveInkWasi(spy, { prof: true, log: (m) => logs.push(m) });
@@ -113,11 +115,14 @@ for (const [name, cmd] of startCases) {
 }
 console.log('STARTS ' + JSON.stringify(starts));
 
+let out_trace = '';
 // BRIDGE-IO-FIX correctness: read-ahead and write gathering must not change a byte or hide an error
 {
+  TRACE = [];
   const c1 = await sh('/usr/local/bin/wc -lc /root/f | busybox tr -s " "; busybox wc -lc < /root/f | busybox tr -s " "');
   const l = c1.out.split('\n').map((x) => x.trim().split(' ').slice(0, 2).join(' '));
   res.push([l.length === 2 && l[0] === l[1], `read: WASM wc -lc = busybox (${l.join(' | ')})`]);
+  { const t = TRACE; TRACE = null; if (l[0] !== l[1]) { const rl = t.filter((x) => /^0:/.test(x)); console.log('TRACE calls ' + t.length + ' reads ' + rl.length + '; non-read: ' + t.filter((x) => !/^0:/.test(x)).slice(0, 40).join(' ') + '; read lens: ' + rl.map((x) => x.split(':')[3]).slice(0, 60).join(',')); out_trace = 'TRACE ' + t.length + ' calls; non-read ' + t.filter((x) => !/^0:/.test(x)).slice(-12).join(' ') + '; reads ' + rl.map((x) => Math.round(x.split(':')[3] / 1024)).join(',').slice(0, 300); } }
   const c2 = await sh('/usr/local/bin/seq 1 4500000 > /root/h; busybox cmp /root/h /root/g && echo SAME');
   res.push([/SAME/.test(c2.out), `write: WASM seq > file is byte-identical to busybox seq (${c2.out.slice(-60)})`]);
   const c3 = await sh('/usr/local/bin/coreutils cat /root/f > /root/f2; busybox cmp /root/f /root/f2 && echo SAME');
@@ -157,6 +162,7 @@ if (top) {
   const est = Math.min(60, (100 * save) / tot);
   out.push(`RECOMMEND: biggest layer in the WASM read = ${big[1]} ${num(big[2])} ms (${((100 * big[2]) / tot).toFixed(0)}%); top fix = ${per[big[0]]}; bigger pieces alone (${L.sysCalls} -> ${pieces} bridge calls at ${num(L.fixed * 1000)} us) saves ~${est.toFixed(0)}% of the read; queue item BRIDGE-IO-FIX, ${est >= 30 ? '3' : '2'} pts (est. gain ${est.toFixed(0)}-${Math.min(70, Math.round(est * 2))}%)`);
 }
+if (out_trace) out.push(out_trace);
 const text = out.join('\n');
 console.log(text);
 writeFileSync('bridge-io-summary.txt', text + '\n');
