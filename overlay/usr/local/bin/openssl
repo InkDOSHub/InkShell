@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/bin/busybox sh
 # InkShell: busybox wget runs "openssl s_client -quiet -connect HOST:PORT -servername NAME" for https
 # (stdin/stdout = its socketpair). busybox's own TLS is refused by some servers (github.com, where the
 # store's files are: alert 80), so this hands the connection to OpenSSL: Alpine's /usr/bin/ssl_client

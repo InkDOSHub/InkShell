@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/bin/busybox sh
 # sudo for this terminal: asks your password (root's password is the same) and runs the command as root
 [ "$(id -u)" -eq 0 ] && exec "$@"
 [ $# -eq 0 ] && { echo "usage: sudo COMMAND"; exit 1; }
