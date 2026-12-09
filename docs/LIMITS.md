@@ -120,3 +120,5 @@ Lower ms is better, higher gain is better. "faster" = the WebAssembly catalog bu
 - One tab owns the saved disk; a second tab gets a copy in memory.
 - After the first start the page, the kernel and big programs (python3) are kept in this browser: later starts do not download them again and the terminal opens without the network (programs that need the internet still need it).
 - Settings > Data > Erase removes the saved disk (both storages) and starts a clean one.
+- In the background (other app, home screen) iOS pauses the tab: running commands stop and continue when you come back, with no reload and no data lost (owner's iPhone, 10/12: a 5 s counter paused ~2 min, 17:47:54 -> 17:50:02, then went on). For long jobs (install, download, convert) keep Safari on screen.
+- Start time depends on the network today: airplane mode 1.2 s, Wi-Fi 2.4-4.4 s, 4G 6.5 s to the prompt (owner's iPhone, 10/12); the page checks for updates and relays before booting (BOOT-4G queued). The guest clock shows UTC, not local time (TZ queued).

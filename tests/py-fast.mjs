@@ -2,6 +2,8 @@
 // in Node's WASI vs the runner's native CPython 3.12, and the same python3.wasm after `wasm-opt -O3` (option 1 of PY-FAST:
 // build flags). 7 small workloads timed inside Python (no start-up) + the start-up itself. [CI-Node]: V8, not Safari.
 // node tests/py-fast.mjs PYWASM [PYWASM_O3]   (GitHub Actions only, .github/workflows/py-fast.yml)
+// python3 imports the terminal functions of the page (inksoc.*); "not a tty" answers (item MAIN-RED)
+const INKSOC_STUB = { tty_get: () => 1, tty_set: () => 1, tty_size: () => 1 };
 import { WASI } from 'node:wasi';
 import { readFileSync, writeFileSync, mkdtempSync, appendFileSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -53,7 +55,7 @@ const runWasm = async (file, args) => {
   const { openSync, closeSync } = await import('node:fs');
   const o = openSync(fd, 'w');
   const w = new WASI({ version: 'preview1', args: ['python3', ...args], env: { HOME: '/w' }, preopens: { '/w': dir }, stdout: o, stderr: o, returnOnExit: true });
-  const inst = await WebAssembly.instantiate(mods.get(file), w.getImportObject());
+  const inst = await WebAssembly.instantiate(mods.get(file), { ...w.getImportObject(), inksoc: INKSOC_STUB });
   const t0 = performance.now(); const rc = w.start(inst); const ms = performance.now() - t0;
   closeSync(o); out = readFileSync(fd, 'utf8');
   return { rc, out, ms };
