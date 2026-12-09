@@ -1,0 +1,42 @@
+name: BRIDGE-IO measure
+# Item BRIDGE-IO (measure only, no fix): where the time of a WebAssembly program's file read / write / start goes through the bridge.
+# guest = tests/bridge-io.mjs (Node, unkernel guest, opt-in counters of serveInkWasi opts.prof); sab = tests/bridge-io-sab.mjs (WebKit, the page <-> Worker channel alone).
+on:
+  push:
+    paths: ['tests/bridge-io.mjs', 'tests/bridge-io-sab.mjs', '.github/workflows/bridge-io.yml', 'inkwasi.js', 'inkwasi-worker.js']
+  workflow_dispatch:
+env:
+  UK_VERSION: 0.3.0-261130-3ef745b
+jobs:
+  guest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: syntax
+        run: for f in tests/bridge-io.mjs tests/bridge-io-sab.mjs inkwasi.js inkwasi-worker.js wasi.js; do node --check $f; done
+      - name: unkernel from npm (pinned version)
+        run: npm i --no-audit --no-fund --no-save --no-package-lock unkernel@$UK_VERSION
+      - name: catalog files (sha256 checked) + overlay into the mount folder
+        run: timeout 300 sh tests/m3-prep.sh $RUNNER_TEMP/m3 coreutils
+      - name: layers of read / write / start [CI-Node]
+        run: |
+          F=; node --v8-options | grep -q -- '--experimental-wasm-exnref' && F=--experimental-wasm-exnref
+          cd $RUNNER_TEMP && timeout 900 node $F $GITHUB_WORKSPACE/tests/bridge-io.mjs $RUNNER_TEMP/m3 2>&1 | tee bridge-io.log | grep -v '^\[inkwasi\]'
+      - name: Summary
+        if: always()
+        run: |
+          { echo '=== SUMMARY ==='; sed '1d' $RUNNER_TEMP/bridge-io-summary.txt 2>/dev/null || echo 'FAIL no summary (the test did not finish)'; } | tee -a "$GITHUB_STEP_SUMMARY"
+  sab:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Install Playwright
+        run: timeout 300 sh -c 'npm i -s --no-save --no-package-lock playwright@1.49.1 && npx playwright install --with-deps webkit'
+      - name: SAB channel [CI-WebKit]
+        run: timeout 300 env BROWSER=webkit node tests/bridge-io-sab.mjs
