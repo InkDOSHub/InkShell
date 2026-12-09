@@ -72,6 +72,12 @@ def pil():
     from PIL import Image
     im = Image.fromarray(np.arange(64, dtype=np.uint8).reshape(8, 8)); chk("pillow_fromarray", im.size == (8, 8) and int(np.asarray(im).sum()) == 2016)
 tryit("pillow", pil)
+def edit():
+    import lzma, readline
+    d = bytes(range(256)) * 40; z = lzma.compress(d)
+    chk("lzma_roundtrip", lzma.decompress(z) == d and len(z) < len(d), str(len(z)))
+    chk("readline_mod", hasattr(readline, "parse_and_bind") and hasattr(readline, "set_completer"))
+tryit("lzma_readline", edit)
 `;
 const PLAIN = `
 import sys
@@ -98,13 +104,13 @@ console.log(nat);
 const g = (re, s) => (s.match(re) || [])[1];
 const checks = [...r.out.matchAll(/^chk (\S+) (OK|FAIL)(.*)$/gm)];
 const bad = checks.filter((m) => m[2] !== 'OK').map((m) => m[1] + m[3]);
-const need = ['arange_sum', 'vec_value', 'linalg_inv', 'random_seed_repro', 'default_rng_repro'];
+const need = ['lzma_roundtrip', 'readline_mod', 'arange_sum', 'vec_value', 'linalg_inv', 'random_seed_repro', 'default_rng_repro'];
 const missing = need.filter((n) => !checks.some((m) => m[1] === n && m[2] === 'OK'));
 const plainOk = /plain numpy ImportError/.test(p.out) && /plain PIL OK/.test(p.out) && /plain sum 45/.test(p.out);
 const tw = +g(/t_vec1e6 ([\d.]+)/, r.out), tn = +g(/native_numpy_ms ([\d.]+)/, nat);
 const mw = +g(/t_matmul120 ([\d.]+)/, r.out), mn = +g(/native_matmul120_ms ([\d.]+)/, nat);
 const ok = r.rc === 0 && bad.length === 0 && missing.length === 0 && plainOk;
-const sum = ['=== SUMMARY ===', 'PY-NUMPY [CI-Node]: ' + (ok ? 'PASS' : 'FAIL') + ' (python3-sci rc=' + r.rc + ', plain python3 rc=' + p.rc + ')',
+const sum = ['=== SUMMARY ===', 'PY-NUMPY [CI-Node] (incl. PY-SCI-REBUILD: import lzma, readline): ' + (ok ? 'PASS' : 'FAIL') + ' (python3-sci rc=' + r.rc + ', plain python3 rc=' + p.rc + ')',
   'size: python3-sci ' + (statSync(sci).size / 1048576).toFixed(1) + ' MB, python3 ' + (statSync(plain).size / 1048576).toFixed(1) + ' MB, delta ' + ((statSync(sci).size - statSync(plain).size) / 1048576).toFixed(1) + ' MB (budget 12)',
   'numpy ' + (g(/numpy (\S+) int_/, r.out) || '?') + ', import ' + (g(/t_import (\d+)/, r.out) || '?') + ' ms',
   'checks OK ' + checks.filter((m) => m[2] === 'OK').length + '/' + checks.length + (bad.length ? ' FAIL: ' + bad.join('; ') : '') + (missing.length ? ' MISSING: ' + missing.join(',') : ''),
