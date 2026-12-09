@@ -24,6 +24,9 @@ PyMODINIT_FUNC PyInit__sfc64(void);
 PyMODINIT_FUNC PyInit_bit_generator(void);
 PyMODINIT_FUNC PyInit_mtrand(void);
 #endif
+/* item PY-EDIT: _lzma (CPython's own _lzmamodule.c over liblzma) and readline (python/readline.c: the REPL's line editor) */
+PyMODINIT_FUNC PyInit__lzma(void);
+PyMODINIT_FUNC PyInit_readline(void);
 
 int main(int argc, char **argv) {
 #ifndef INK_NO_PIL
@@ -47,5 +50,7 @@ int main(int argc, char **argv) {
     PyImport_AppendInittab("numpy.random.bit_generator", PyInit_bit_generator);
     PyImport_AppendInittab("numpy.random.mtrand", PyInit_mtrand);
 #endif
+    PyImport_AppendInittab("_lzma", PyInit__lzma);
+    PyImport_AppendInittab("readline", PyInit_readline);
     return Py_BytesMain(argc, argv);
 }

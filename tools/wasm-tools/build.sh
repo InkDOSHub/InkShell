@@ -27,7 +27,7 @@ STACK="-Wl,-z,stack-size=8388608 $CWDL" # every tool's link line has $STACK
 
 ZLIB=1.3.1 PNG=1.6.44 JPEG=3.0.4 FFMPEG=5.1.9 MAGICK=7.1.1-41 QPDF=11.9.1 SEVENZIP=24.08
 SQLITE=3470200 SQLITE_YEAR=2024 JQ=1.7.1 ONIG=6.9.10 LUA=5.4.7 ZIP=3.0 UNZIP=6.0 RG=14.1.1 UUTILS=0.8.0 QJS=v0.18.0 USED=0.3.0 UFIND=0.9.1 OTAWK=2025-01-16 XZ=5.8.1 LIBARCHIVE=3.8.1 BZIP2=1.0.8 ZSTD=1.5.7 BC=7.0.3 FILE=5.46 LESS=692 GREP=3.12 GAWK=5.3.2 VIM=9.1.1400 NANO=8.3 NCURSES=6.5 GIT=2.47.1 DIFFUTILS=3.12 PATCH=2.8.1 OPENSSL=3.5.4 GMAKE=4.4.1 DASH=0.5.12
-PYWLR=python%2F3.12.0%2B20231211-040d5a6 WASIVFS=0.4.0 BINARYEN=124 WASMTIME=44.0.0 FREETYPE=2.13.3 WEBP=1.5.0 TIFF=4.7.0 PILLOW=11.3.0 PILLOW_SHA=3828ee7586cd0b2091b6209e5ad53e20d0649bbe87164a459d0676e035e8f523
+PYSRC_SHA=51412956d24a1ef7c97f1cb5f70e185c13e3de1f50d131c0aac6338080687afb PYWLR=python%2F3.12.0%2B20231211-040d5a6 WASIVFS=0.4.0 BINARYEN=124 WASMTIME=44.0.0 FREETYPE=2.13.3 WEBP=1.5.0 TIFF=4.7.0 PILLOW=11.3.0 PILLOW_SHA=3828ee7586cd0b2091b6209e5ad53e20d0649bbe87164a459d0676e035e8f523
 PILLOW_URL=https://files.pythonhosted.org/packages/f3/0d/d0d6dea55cd152ce3d6767bb38a8fc10e33796ba4ba210cbab9354b6d238/pillow-$PILLOW.tar.gz
 NUMPY=1.26.4 NUMPY_SHA=2a02aba9ed12e4ac4eb3ea9421c420301a0c6460d9830d74a9df87efa4912010 CYTHON=3.0.11 # PY-NUMPY (python3-sci)
 
@@ -729,6 +729,16 @@ b_python3() { # python3 = CPython 3.12.0 (PSF-2.0) from VMware Labs' libpython (
   done; wait
   for f in "$s"/_imaging.c "$s"/decode.c "$s"/libImaging/*.c "$s"/_imagingmath.c "$s"/_imagingmorph.c "$s"/_imagingft.c "$s"/_webp.c; do
     [ -f "$o/$(basename "$(dirname "$f")")_$(basename "$f" .c).o" ] || { echo "python3: $f did not compile"; exit 1; }; done
+  # item PY-EDIT: _lzma = CPython 3.12.0's own Modules/_lzmamodule.c (PSF-2.0) over liblzma 5.8.1 (0BSD) built for this sysroot; readline = python/readline.c (InkShell, MIT)
+  [ -f "$py/xzl/lib/liblzma.a" ] || { dl "https://github.com/tukaani-project/xz/releases/download/v$XZ/xz-$XZ.tar.gz" xzpy
+    (cd "$WORK/xzpy" && CC="$xc" AR="$AR" RANLIB="$RANLIB" CFLAGS="-O2" ./configure --host=$T --prefix="$py/xzl" --disable-shared --enable-static --disable-threads --disable-nls --disable-xz \
+      --disable-xzdec --disable-lzmadec --disable-lzmainfo --disable-scripts --disable-doc --disable-sandbox --disable-dependency-tracking 2>&1 | tail -5 &&
+      make -j"$J" -C src/liblzma && make -C src/liblzma install >/dev/null); }
+  [ -f "$py/cp/Python-3.12.0/Lib/rlcompleter.py" ] || { mkdir -p "$py/cp" && curl -fsSL --retry 3 -o "$py/cp/Python-3.12.0.tgz" https://www.python.org/ftp/python/3.12.0/Python-3.12.0.tgz &&
+    echo "$PYSRC_SHA  $py/cp/Python-3.12.0.tgz" | sha256sum -c - && tar -xzf "$py/cp/Python-3.12.0.tgz" -C "$py/cp" Python-3.12.0/Modules/_lzmamodule.c Python-3.12.0/Modules/clinic/_lzmamodule.c.h Python-3.12.0/Include/internal/pycore_blocks_output_buffer.h Python-3.12.0/Lib/rlcompleter.py; }
+  pc=$py/cp/Python-3.12.0
+  $xc -O2 -w -I"$py/lp/include/python3.12" -I"$py/xzl/include" -I"$pc/Include/internal" -I"$pc/Modules" -c "$pc/Modules/_lzmamodule.c" -o "$o/lzma_mod.o"
+  $xc -O2 -w -I"$py/lp/include/python3.12" -c "$here/python/readline.c" -o "$o/readline_mod.o"
   nobj= nlib= ld=$xc
   if [ -n "$sci" ]; then # NumPy 1.26.4: meson cross build (wasi-sdk clang, no BLAS/LAPACK: numpy's lapack_lite, no threads, no SIMD dispatch); only the
     # object files are used: WASI has no dlopen, so the C modules are linked in as built-in modules (python/main.c, -DINK_NUMPY)
@@ -784,12 +794,13 @@ EOF2
     $xc -O2 -I"$py/lp/include/python3.12" -c "$here/python/main.c" -o "$o/main.o"
   fi
   $ld -o "$py/python.wasm" "$o"/*.o $nobj $nlib "$pre/lib/libtiff.a" "$pre/lib/libwebpmux.a" "$pre/lib/libwebpdemux.a" "$pre/lib/libwebp.a" "$pre/lib/libsharpyuv.a" \
-    "$pre/lib/libfreetype.a" "$jp/lib/libjpeg.a" -L"$py/lp/lib/wasm32-wasi" -lpython3.12 -L"$py/vfs" -lwasi_vfs "$X/share/wasi-sysroot/lib/wasm32-wasi/libsetjmp.a" \
+    "$pre/lib/libfreetype.a" "$jp/lib/libjpeg.a" "$py/xzl/lib/liblzma.a" -L"$py/lp/lib/wasm32-wasi" -lpython3.12 -L"$py/vfs" -lwasi_vfs "$X/share/wasi-sysroot/lib/wasm32-wasi/libsetjmp.a" \
     -Wl,-z,stack-size=524288 -Wl,--stack-first -Wl,--initial-memory=10485760 -lwasi-emulated-getpid -lwasi-emulated-signal -lwasi-emulated-process-clocks ${sci:+-lc-printscan-long-double}
   r=$py/root; rm -rf "$r"; d=$r/usr/local/lib/python3.12; mkdir -p "$d" # the tree VMware packs (stdlib zip, os.py landmark) + PIL
   cp -r "$py/lp/usr/local/lib/." "$r/usr/local/lib/"; mkdir -p "$d/site-packages"; cp -r "$s/PIL" "$d/site-packages/"; rm -f "$d/site-packages/PIL/"*.pyi
+  cp "$pc/Lib/rlcompleter.py" "$d/site-packages/" # the stdlib zip of libpython lacks it; the REPL's Tab completion and history (site.py) need it (item PY-EDIT)
   if python3 -c 'import sys; sys.exit(sys.version_info[:2] != (3, 12))' 2>/dev/null; then # the packed tree is read-only: ship the bytecode
-    python3 -m compileall -q --invalidation-mode unchecked-hash "$d/site-packages/PIL"; fi
+    python3 -m compileall -q --invalidation-mode unchecked-hash "$d/site-packages/PIL" "$d/site-packages/rlcompleter.py"; fi
   if [ -n "$sci" ]; then # NumPy's Python package (no tests, f2py, distutils, stubs, C sources); bytecode only (sourceless .pyc) when the host is CPython 3.12
     tar --exclude=tests --exclude='*.pyi' --exclude='*.c' --exclude='*.h' --exclude='*.cpp' --exclude='*.src' --exclude='*.in' --exclude='*.pyx' --exclude='*.pxd' --exclude='*.pxi' \
       --exclude='*.so' --exclude=meson.build --exclude=f2py --exclude=distutils --exclude=doc --exclude=_pyinstaller --exclude=array_api --exclude=_examples --exclude=include \
@@ -799,7 +810,7 @@ EOF2
       python3 -m compileall -q -b --invalidation-mode unchecked-hash "$d/site-packages/numpy" && find "$d/site-packages/numpy" -name '*.py' -delete; fi
   fi
   # = wasi-vfs pack (GUEST::HOST there, HOST::GUEST here), with wasm exceptions allowed
-  "$py/wasmtime/wasmtime" wizer -S cli=y -W exceptions=y --dir "$r/usr::/usr" --env __WASI_VFS_PACKING=1 -f wasi_vfs_pack_fs -o "$py/packed.wasm" "$py/python.wasm"
+  "$py/wasmtime/wasmtime" wizer -S cli=y -W exceptions=y --preload inksoc="$here/python/inksoc-stub.wat" --dir "$r/usr::/usr" --env __WASI_VFS_PACKING=1 -f wasi_vfs_pack_fs -o "$py/packed.wasm" "$py/python.wasm"
   "$py/binaryen/bin/wasm-opt" -O2 --enable-bulk-memory --enable-sign-ext --enable-mutable-globals --enable-nontrapping-float-to-int --enable-reference-types \
     --enable-multivalue --enable-exception-handling -o "$OUT/python3${sci:+-sci}.wasm" "$py/packed.wasm" # libpython is built -O0 for this step, as VMware does
 }
