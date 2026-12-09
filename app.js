@@ -332,7 +332,7 @@ function stop(save) {
 let w = null, starting = false;
 const swOn = () => !!(navigator.serviceWorker && navigator.serviceWorker.controller);
 if (navigator.serviceWorker) {
-  navigator.serviceWorker.register('sw.js?v=7').catch(() => {});
+  navigator.serviceWorker.register('sw.js?v=8').catch(() => {});
   // item BOOT-4G: the service worker serves the page from its cache and refreshes it in the background; it says when the new copy differs
   navigator.serviceWorker.addEventListener('message', (ev) => {
     if (!ev.data || !ev.data.newVersion || document.getElementById('new-version')) return;
@@ -360,7 +360,7 @@ function ukEngine() {
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
   const ss = (f) => { try { return f(sessionStorage); } catch (e) { return null; } };
   let leaving = false; addEventListener('pagehide', () => { leaving = true; }, { once: true });
-  import('./unkernel.js?v=127').then((mod) => {
+  import('./unkernel.js?v=128').then((mod) => {
     ss((s) => s.removeItem('uk-import-retry'));
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);

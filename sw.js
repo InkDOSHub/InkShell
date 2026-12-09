@@ -124,7 +124,7 @@ async function fresh(req, u, fin) {
   const key = u.origin + u.pathname;
   const hit = await cacheOpen().then((c) => c.match(key)).catch(() => null);
   const go = async () => {
-    const r = await fetch(req);
+    const r = await (hit ? fetch(u.origin + u.pathname + u.search, { cache: 'no-store' }) : fetch(req)); // background refresh: a plain request (the navigate request is for the page load only)
     if (r.ok && r.status === 200 && !req.headers.get('range')) {
       const copy = r.clone();
       try {
@@ -134,7 +134,7 @@ async function fresh(req, u, fin) {
           if (!same(a, b)) { told.add(key); notify(); }
         }
         await c.put(key, copy);
-      } catch (x) {}
+      } catch (x) { console.warn('sw refresh', x && x.message); }
     }
     return r;
   };

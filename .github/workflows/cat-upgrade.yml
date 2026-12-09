@@ -1,0 +1,25 @@
+name: CAT-UPGRADE installed programs survive a catalog update
+# Item CAT-UPGRADE (owner 10/12): a stub whose build left the mirror still runs (new catalog build or release download);
+# apk add / apk upgrade move installed WebAssembly programs to the catalog's current sha256. Node only, no browser.
+on:
+  pull_request:
+    paths: ['tests/cat-upgrade.mjs', '.github/workflows/cat-upgrade.yml', 'inkwasi.js', 'overlay/usr/local/bin/apk', 'unkernel.js']
+  workflow_dispatch:
+jobs:
+  cat-upgrade:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: syntax
+        run: node --check tests/cat-upgrade.mjs && sh -n overlay/usr/local/bin/apk
+      - name: CAT-UPGRADE [CI-Node]
+        timeout-minutes: 5
+        shell: bash
+        run: set -o pipefail; timeout 240 node tests/cat-upgrade.mjs 2>&1 | tee cat-upgrade.log
+      - name: Summary
+        if: always()
+        run: '{ cat cat-upgrade-summary.txt 2>/dev/null || { echo "=== SUMMARY ==="; echo "FAIL cat-upgrade did not finish"; tail -n 8 cat-upgrade.log; }; } | tee -a "$GITHUB_STEP_SUMMARY"'

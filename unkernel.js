@@ -15,7 +15,7 @@
    Page parameters: ?mem=MiB (default 384), ?net=0, ?wisp=wss://..., ?data=0 (no persistent disk), ?ukmirror=0 (no
    stubs: apk downloads in the guest, as before). */
 import { createKernel, checkSupport, ConsoleRouter } from './vendor/unkernel/web.mjs?v=3';
-import { serveInkWasi } from './inkwasi.js?v=22';
+import { serveInkWasi } from './inkwasi.js?v=23';
 import { hostMount } from './mnt-fs.js?v=2';
 import { install as gcProbe } from './gcprobe.js?v=12';
 
@@ -53,7 +53,7 @@ function tzArgs() {
   } catch { return ''; }
 }
 const CONSOLE_USER = (new URLSearchParams(location.search).get('user') || 'root').replace(/[^a-z0-9_-]/g, '') || 'root';
-const OVERLAY = new URL('overlay.tar?v=114', location.href).href;
+const OVERLAY = new URL('overlay.tar?v=115', location.href).href;
 const MIRROR_TXT = new URL('catalog/mirror.txt?v=4', location.href).href;
 
 /* item M11d: catalog/mirror.txt (SHA256 TAB SIZE TAB PATH) -> Map sha256 -> { size, url }; its text goes to the guest */
@@ -446,7 +446,21 @@ export function boot({ emit }) {
       mst.fetched++; mst.bytes += b.length; mst.ms += Math.round(performance.now() - t);
       return b;
     };
-    wasi = serveInkWasi(vm.vsock, { sid, fetchModule, wasiWorkerUrl: new URL('wasi-worker.js?v=115', location.href).href, log: (x) => console.log('[inkwasi] ' + x) });
+    // item CAT-UPGRADE: an installed stub names a build the mirror lost (catalog update): the guest's catalog says which one is current
+    const catalogSha = async (name) => {
+      if (!/^[\w.+-]+$/.test(name)) return null;
+      const r = await root("awk -F '\\t' -v n=" + name + " '!/^#/ && $1 == n { print $3; exit }' /etc/inksoc/wasm-catalog.local /etc/inksoc/wasm-catalog 2>/dev/null", [], { timeout: 20000 });
+      const sh = r && r.exitCode === 0 ? (r.stdout || '').trim() : '';
+      return /^[0-9a-f]{64}$/.test(sh) ? sh : null;
+    };
+    const refreshStub = async (name, mirrorOnly) => { // "apk add NAME" (stub for the new build) or "apk add --no-mirror NAME" (real file, release URL)
+      if (!/^[\w.+-]+$/.test(name)) return { ok: false, msg: 'bad name' };
+      const env = mirrorOnly ? 'INKSOC_MIRROR_ONLY=1 ' : 'INKSOC_LIMIT_WAIT=5 INKSOC_RETRY_WAIT=1 INKSOC_APK_TRIES=2 ';
+      const r = await root('f=/tmp/.catup.$$; ' + env + 'apk add ' + (mirrorOnly ? '' : '--no-mirror ') + name + ' > $f 2>&1 < /dev/null; rc=$?; tail -n 2 $f; rm -f $f; exit $rc', [], { timeout: mirrorOnly ? 60000 : 240000 }).catch((e) => ({ exitCode: 1, stdout: String(e && e.message || e) }));
+      const out = (r.stdout || '').trim().split('\n').pop();
+      return r.exitCode === 0 ? { ok: true } : { ok: false, msg: out.replace(/^ERROR: /, '').slice(0, 120) || 'offline?' };
+    };
+    wasi = serveInkWasi(vm.vsock, { sid, fetchModule, catalogSha, refreshStub, wasiWorkerUrl: new URL('wasi-worker.js?v=115', location.href).href, log: (x) => console.log('[inkwasi] ' + x) });
     info.wasi = sw ? 'ready' : 'no service worker';
     info.wasiMs = Math.round(performance.now() - tw);
     info.inkwasi = wasi.stats;

@@ -126,18 +126,36 @@ function stubOf(b) {
   return m ? { sha: m[1], size: +m[2], name: m[3] || '?' } : null;
 }
 const hex = (buf) => Array.from(new Uint8Array(buf), (x) => x.toString(16).padStart(2, '0')).join('');
+/* Item CAT-UPGRADE: a catalog update changes a file's sha256, so an installed stub can name a build the mirror no longer has.
+   Then (1) the catalog in the guest (opts.catalogSha(name)) names the new build: if the mirror has it, run that and let the guest
+   rewrite the stub (opts.refreshStub(name, true) = "apk add NAME", mirror only); (2) else the guest installs the real file from
+   the release URL (opts.refreshStub(name, false) = "apk add --no-mirror NAME"); this run stops with a message, the next one runs. */
 async function fromMirror(srv, stub, remember) {
   const key = 'sha:' + stub.sha, have = srv.mods.get(key);
   if (have) return have;
   if (!srv.mirrorGets.has(key)) srv.mirrorGets.set(key, (async () => {
-    const again = `run: apk del ${stub.name} && apk add --no-mirror ${stub.name}`;
-    const bytes = srv.opts.fetchModule ? await srv.opts.fetchModule(stub.sha).catch((err) => { throw new Error(`${stub.name}: this page's mirror failed (${err && err.message || err}); ${again}`); }) : null;
+    const o = srv.opts, again = `run: apk del ${stub.name} && apk add --no-mirror ${stub.name}`;
+    const get = (sha) => o.fetchModule(sha).catch((err) => { throw new Error(`${stub.name}: this page's mirror failed (${err && err.message || err}); ${again}`); });
+    let bytes = o.fetchModule ? await get(stub.sha) : null, sha = stub.sha, size = stub.size, note = null;
+    if (!bytes && o.fetchModule && o.catalogSha) { // the stub's build left the mirror: the catalog's newer one?
+      const cs = await Promise.resolve(o.catalogSha(stub.name)).catch(() => null);
+      if (cs && cs !== stub.sha && (bytes = await get(cs))) {
+        sha = cs; size = bytes.length; note = `${stub.name}: updated to the new catalog version`;
+        if (o.refreshStub) Promise.resolve(o.refreshStub(stub.name, true)).catch(() => {}); // the stub itself, in the background
+      }
+    }
+    if (!bytes && o.refreshStub) { // no newer build in the mirror: the real file from its release URL
+      const r = await Promise.resolve(o.refreshStub(stub.name, false)).catch((err) => ({ ok: false, msg: String(err && err.message || err) }));
+      if (r && r.ok) throw new Error(`${stub.name}: the mirror no longer has this build, so it was downloaded from its release page; run the command again`);
+      throw new Error(`${stub.name}: the mirror no longer has this build and the download did not work (${r && r.msg || 'offline?'}); connect to the network and run: apk add --no-mirror ${stub.name}`);
+    }
     if (!bytes) throw new Error(`${stub.name}: installed from this page's mirror, which does not have it now (sha256 ${stub.sha.slice(0, 12)}); ${again}`);
     const got = hex(await crypto.subtle.digest('SHA-256', bytes));
-    if (bytes.length !== stub.size || got !== stub.sha) throw new Error(`${stub.name}: checksum mismatch from this page's mirror (${got}); ${again}`);
+    if (bytes.length !== size || got !== sha) throw new Error(`${stub.name}: checksum mismatch from this page's mirror (${got}); ${again}`);
     srv.stats.mirror++;
-    const e = await compileEntry(bytes, 'uk:' + key);
-    remember(key, e);
+    const e = await compileEntry(bytes, 'uk:sha:' + sha);
+    e.note = note;
+    remember('sha:' + sha, e);
     return e;
   })().finally(() => srv.mirrorGets.delete(key)));
   return srv.mirrorGets.get(key);
@@ -295,6 +313,10 @@ export function serveInkWasi(vsock, opts = {}) {
     }
     link.loop(() => prog.end());
     if (e.error) { await fail('inkwasi: ' + e.error, 127); return; }
+    if (e.note) { // item CAT-UPGRADE: one dim line, once (the stub is rewritten meanwhile)
+      const nb = new TextEncoder().encode('\x1b[2m' + e.note + '\x1b[0m\n'); e.note = null;
+      await prog.request(pid, 1, [2, base, nb.length], nb, 0);
+    }
     prog.onMessage = (m) => { // the program ended by itself: its Worker can run the next one
       if (m && m.type === 'prof' && srv.log) { srv.log(`${prog.argv0()}: ${m.marks}`); if (m.io) srv.log(`${prog.argv0()}: IO ${JSON.stringify({ ...m.io, host: prog.hio || null })}`); }
       if (!m || m.type !== 'done' || prog.ended) return;
@@ -320,3 +342,5 @@ export function serveInkWasi(vsock, opts = {}) {
     close() { srv.closed = true; listener.close(); if (bc) bc.close(); for (const p of [...srv.programs]) p.end(); for (const w of srv.idle.splice(0)) try { w.terminate(); } catch {} },
   };
 }
+
+export { stubOf, fromMirror }; // item CAT-UPGRADE: tests
