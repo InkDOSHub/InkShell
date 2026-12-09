@@ -603,7 +603,7 @@ Fila proposta (ganho est. / pts): 89 awk WASM sem exnref ou fallback ao busybox 
 | 2026-12-10 | 6 | SH-DEFAULT-SYNC: sync before/after the /bin/sh switch (retake of SH-DEFAULT) | #417 | 0.5 |
 | 2026-12-10 | 6 | RUBY-LUA measure: lua.wasm 1.7x, ruby.wasm 3.6x vs native, wasm-opt -O3 no gain (closed) | #436 | 1 |
 | 2026-12-10 | 6 | CWD-SNAP: prompt saves the folder, shell restores it after reload (S1-snap retake) | #442 | 1 |
-| 2026-12-10 | 6 | BOOT-POLISH: private-tab notice for the OPFS UnknownError, prompt printed after the welcome lines | PR | 1 |
+| 2026-12-10 | 6 | BOOT-POLISH: private-tab notice for the OPFS UnknownError, prompt printed after the welcome lines | #447 | 1 |
 
 ## Fora (sem ponto até o dono mandar)
 Compat Windows InkSoC; Steam/CEF/jogos/instaladores; Wine WASM; JIT x86 antes do terminal; Blink; x86→WASM no aparelho; inkbuild/compilar git/ssh/gcc/node; apps gráficos, servidores, threads WASI; visual Hub/InkOS que não sirva o terminal.
