@@ -794,7 +794,7 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
       return 0;
     },
     path_filestat_get: (fd, lookup, p, n, sp) => {
-      if (scOn && vroot < 0 && !cwdChanged && listed.size) { // STAT-MANY-FIX
+      if (scOn && vroot < 0 && !cwdChanged) { // STAT-MANY-FIX
         const q = str(p, n), lfd = L(fd), fl = lookup & 1 ? 0 : 0x100;
         if (lfd != null && lfd >= 0) {
           const st = statCached(lfd, q, fl);
