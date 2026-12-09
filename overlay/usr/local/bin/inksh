@@ -1,0 +1,65 @@
+#!/bin/busybox sh
+# inksh: which shell is /bin/sh (item SH-DEFAULT).
+#   inksh            show it         inksh dash       /bin/sh = dash (WebAssembly, fast scripts)
+#   inksh status     same            inksh busybox    /bin/sh = BusyBox ash (the escape hatch; remembered on /data)
+# Scripts (#!/bin/sh, sh -c, apk post-install scripts) use /bin/sh; the terminal's own login shell is always BusyBox ash.
+# Changing needs root (sudo inksh busybox). The page's ?sh=busybox keeps BusyBox for that visit.
+W=/usr/lib/inksoc/dash.wasm   # shipped in the overlay: works offline
+DASH=/usr/bin/dash            # on every PATH (dash starts its sub-shells as "dash")
+M=/data/.inksoc-sh-busybox    # marker: BusyBox wanted at every boot
+ST=/run/inksoc-sh
+B=/bin/busybox
+# /bin/sh -> $SHX is a plain copy of BusyBox (safe at any boot, kept on the persistent root); dash is BIND-MOUNTED over it
+# for this boot only. A symlink straight to the WebAssembly dash would persist, and the next boot's scripts would run
+# before binfmt_misc/inkwasi exist (the data-opfs migrate test lost the session that way).
+SHX=/usr/lib/inksoc/shx
+mounted() { $B grep -q " $SHX " /proc/mounts 2>/dev/null; }
+cur() { if mounted; then echo dash; else echo busybox; fi; }
+say() { echo "$*" > $ST 2>/dev/null; echo "inksh: $*"; }
+to_busybox() {
+  while mounted; do $B umount $SHX 2>/dev/null || $B umount -l $SHX 2>/dev/null || break; done
+  $B ln -sf busybox /bin/sh.new && $B sync && $B mv -f /bin/sh.new /bin/sh; $B sync
+}
+to_dash() {
+  [ -r $W ] || { say "busybox (no $W)"; return 1; }
+  if ! $B cmp -s $W $DASH 2>/dev/null; then
+    $B cp $W $DASH.new && $B chmod 755 $DASH.new && $B mv -f $DASH.new $DASH || { say "busybox (cannot write $DASH)"; return 1; }
+  fi
+  # self-test of the program itself, before /bin/sh points to it: a sub-shell, a pipe, an exit status
+  o=$($B timeout 30 $DASH -c 'x=$(echo hi); echo "ok-$x"; echo p | cat; exit 3' 2>&1); rc=$?
+  case $o in "ok-hi
+p") [ $rc = 3 ] || { say "busybox (dash self-test: exit status $rc)"; return 1; } ;; *) say "busybox (dash self-test failed: $(echo "$o" | $B head -n 1))"; return 1 ;; esac
+  [ -x $SHX ] || { $B cp /bin/busybox $SHX.new && $B chmod 755 $SHX.new && $B mv -f $SHX.new $SHX; } || { say "busybox (cannot make $SHX)"; return 1; }
+  # SH-DEFAULT-SYNC: the copies and the link are on the disk BEFORE the link is switched (atomic rename), and again after:
+  # the page may close seconds later, and a torn /bin/sh at the next boot puts the kernel overlay in SAFE MODE
+  $B sync
+  $B ln -sf $SHX /bin/sh.new && $B mv -f /bin/sh.new /bin/sh && $B sync
+  mounted || $B mount --bind $DASH $SHX 2>/dev/null || { to_busybox; say "busybox (bind mount of dash failed)"; return 1; }
+  # and through /bin/sh itself (shebang + binfmt_misc); back to BusyBox if it does not answer
+  o=$($B timeout 30 /bin/sh -c 'echo "sh-$((6 * 7))"' 2>&1)
+  [ "$o" = sh-42 ] || { to_busybox; say "busybox (/bin/sh -> dash did not answer: $o)"; return 1; }
+  # login shells in /etc/passwd stay BusyBox ash (dash has no line editing)
+  $B sed -i 's#:/bin/sh$#:/bin/ash#' /etc/passwd 2>/dev/null
+  $B sync
+  say "dash (/bin/sh -> $SHX = dash for this boot; the login shell is BusyBox ash)"
+}
+case ${1:-status} in
+  status)
+    echo "/bin/sh is $(cur) ($($B readlink /bin/sh); dash is mounted over $SHX for one boot at a time)"
+    [ -r $ST ] && $B sed 's/^/boot: /' $ST
+    [ -e $M ] && echo "BusyBox is kept at every boot (rm $M or 'inksh dash' to undo)"
+    exit 0 ;;
+  auto)
+    if [ -e $M ]; then say "busybox (switched off by 'inksh busybox')"; to_busybox; exit 0; fi
+    to_dash || to_busybox; exit 0 ;;
+  dash|busybox)
+    [ "$($B id -u)" = 0 ] || { echo "inksh: needs root: sudo inksh $1"; exit 1; } ;;
+  *) echo "usage: inksh [status|dash|busybox]"; exit 1 ;;
+esac
+if [ "$1" = busybox ]; then
+  to_busybox || exit 1
+  { [ -d /data ] && : > $M; } 2>/dev/null && say "busybox (/bin/sh -> BusyBox; kept at every boot, 'inksh dash' undoes it)" || say "busybox (/bin/sh -> BusyBox for this session; no /data to remember it)"
+else
+  $B rm -f $M 2>/dev/null
+  to_dash || { to_busybox; exit 1; }
+fi

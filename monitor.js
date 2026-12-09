@@ -54,7 +54,7 @@
     if (!vm || busy || document.hidden) return;
     busy = true;
     try {
-      const r = await vm.exec('sh', ['-c', 'cat /proc/stat; echo @L; cat /proc/loadavg; echo @M; cat /proc/meminfo; echo @U; cat /proc/uptime; echo @D; df -k / /data 2>/dev/null; echo @N; cat /proc/net/dev; echo @K; cat /proc/diskstats'], { user: 'root', timeout: 5000 });
+      const r = await vm.exec('/bin/busybox', ['sh', '-c', 'cat /proc/stat; echo @L; cat /proc/loadavg; echo @M; cat /proc/meminfo; echo @U; cat /proc/uptime; echo @D; df -k / /data 2>/dev/null; echo @N; cat /proc/net/dev; echo @K; cat /proc/diskstats'], { user: 'root', timeout: 5000 });
       const sec = {}; let cur = 'S';
       for (const l of (r.stdout || '').split('\n')) { const m = /^@([A-Z])$/.exec(l); if (m) { cur = m[1]; continue; } (sec[cur] = sec[cur] || []).push(l); }
       const now = performance.now();
