@@ -56,6 +56,9 @@ fi
 if [ $n = find ]; then
   for a; do case $a in -xdev|-mount) use=no ;; esac; done
   [ -x $w ] || use=no
+  if [ "$use" = no ]; then # BusyBox find knows -xdev only, not GNU's -mount
+    k=0; for a; do [ "$a" = -mount ] && a=-xdev; set -- "$@" "$a"; k=$((k+1)); done; shift $k
+  fi
 fi
 if [ -z "$use" ] && [ ! -x $w ] && [ ! -e /var/lib/inksoc-lazy/$p ] && [ ! -e /run/inksoc-lazy/bad ]; then
   if [ $p = hashtools ]; then i=no; else i=; fi # a hash: BusyBox now, the install in the background (small gain, no wait)
