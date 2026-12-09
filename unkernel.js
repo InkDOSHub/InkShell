@@ -846,7 +846,7 @@ export function boot({ emit }) {
   return {
     post(m) {
       if (m.type === 'start') { if (!started) begin(m); }
-      else if (m.type === 'key') { typed = true; if (vm) Promise.resolve(vm.write(m.data)).catch(() => {}); }
+      else if (m.type === 'key') { if (!/^(\x1b\[(\?|>)?[\d;]*[Rcn]|\x1b\[[IO]|\x1b\][^\x07]*(\x07|\x1b\\))+$/.test(m.data)) typed = true; /* not the terminal's own replies (cursor/device reports, focus) */ if (vm) Promise.resolve(vm.write(m.data)).catch(() => {}); }
       else if (m.type === 'resize') { if (vm && m.cols && m.rows) vm.resize(m.cols, m.rows); }
       else if (m.type === 'save') { if (vm) Promise.resolve(vm.sync()).then(() => emit({ type: 'saved' }), () => emit({ type: 'saved' })); else emit({ type: 'saved' }); }
       else if (['store', 'store-do', 'mount', 'ls', 'get', 'put', 'rm'].includes(m.type)) {
