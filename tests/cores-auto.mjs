@@ -32,7 +32,9 @@ const strip = (s) => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
 const R = {}; // R[cores] = { boot, awk, memTotal, memAvail, nproc, hp: {...}, err }
 let err = '';
 const dog = setTimeout(() => { err += 'watchdog: no end after 18 min; '; say('WATCHDOG'); finish(); }, 18 * 60000);
-const AWK = `busybox awk 'BEGIN{for(i=0;i<300000;i++)s+=i;print s}' >/dev/null`;
+const AWK = `busybox awk 'BEGIN{for(i=0;i<1000000;i++)s+=i;print s}' >/dev/null`;
+// output keys are written as "@""@KEY=" so the echoed command line never matches /@@KEY=/ (round 1 parsed the echo)
+const K = (k) => `"@""@${k}="`;
 
 async function one(cores) {
   const r = R[cores] = { boot: 0, awk: 0, memTotal: 0, memAvail: 0, nproc: '?', hp: null, err: '' };
@@ -62,24 +64,24 @@ async function one(cores) {
     await sh(AWK, 120000); // warm-up
     const ts = [];
     for (let i = 0; i < 3; i++) {
-      const o = await sh(`s=$(date +%s%N); ${AWK}; e=$(date +%s%N); echo AWKMS=$(( (e-s)/1000000 ))`, 120000);
-      const m = /AWKMS=(\d+)/.exec(o); if (m) ts.push(+m[1]);
+      const o = await sh(`s=$(cut -d" " -f1 /proc/uptime); ${AWK}; e=$(cut -d" " -f1 /proc/uptime); echo ${K('AWKMS')}$(awk -v s=$s -v e=$e 'BEGIN{print int((e-s)*1000)}')`, 120000);
+      const m = /@@AWKMS=(\d+)/.exec(o); if (m) ts.push(+m[1]);
     }
     r.awk = ts.length ? Math.min(...ts) : 0;
-    say(`[${TAG}] cores ${cores}: boot ${r.boot} ms, nproc ${r.nproc}, awk 300k ${ts.join('/')} ms, MemTotal ${r.memTotal} MB, MemAvailable ${r.memAvail} MB`);
+    say(`[${TAG}] cores ${cores}: boot ${r.boot} ms, nproc ${r.nproc}, awk 1M ${ts.join('/')} ms, MemTotal ${r.memTotal} MB, MemAvailable ${r.memAvail} MB`);
     if (cores > 1) {
       const C = '/sys/devices/system/cpu';
       const o = await sh([
-        `echo ONLINE=$(cat ${C}/online 2>&1) POSSIBLE=$(cat ${C}/possible 2>&1) OFFLINE=$(cat ${C}/offline 2>&1)`,
-        `echo CPU1=$(ls ${C}/cpu1 2>&1 | tr '\\n' ' ')`,
-        `echo CFG=$( (zcat /proc/config.gz 2>/dev/null || cat /proc/config 2>/dev/null) | grep -E 'HOTPLUG_CPU|^CONFIG_SMP=|^CONFIG_NR_CPUS=|^CONFIG_CPUSETS=' | tr '\\n' ' ')`,
-        `[ -e ${C}/cpu1/online ] && echo HASFILE=1 || echo HASFILE=0`,
-        `echo 0 > ${C}/cpu1/online 2>/tmp/hp.err; echo OFFRC=$? OFFERR="$(cat /tmp/hp.err)" AFTER=$(cat ${C}/online)`,
-        `echo 1 > ${C}/cpu1/online 2>/tmp/hp.err; echo ONRC=$? AGAIN=$(cat ${C}/online)`,
-        `echo TASKSET=$(command -v taskset || echo none) CPUSET=$(cat /sys/fs/cgroup/cpuset.cpus.effective 2>&1 | head -c 60)`,
+        `echo ${K('ONLINE')}$(cat ${C}/online 2>&1)`, `echo ${K('POSSIBLE')}$(cat ${C}/possible 2>&1)`,
+        `echo ${K('CPU1')}$(ls ${C}/cpu1 2>&1 | tr '\\n' ' ')`,
+        `echo ${K('CFG')}$( (zcat /proc/config.gz 2>/dev/null || cat /proc/config 2>/dev/null) | grep -E 'HOTPLUG_CPU|^CONFIG_SMP=|^CONFIG_NR_CPUS=|^CONFIG_CPUSETS=' | tr '\\n' ' ')`,
+        `[ -e ${C}/cpu1/online ] && echo ${K('HASFILE')}1 || echo ${K('HASFILE')}0`,
+        `echo 0 > ${C}/cpu1/online 2>/tmp/hp.err; echo ${K('OFFRC')}$?; echo ${K('OFFERR')}$(cat /tmp/hp.err); echo ${K('AFTER')}$(cat ${C}/online)`,
+        `echo 1 > ${C}/cpu1/online 2>/dev/null; echo ${K('ONRC')}$?`,
+        `echo ${K('TASKSET')}$(command -v taskset || echo none)`, `echo ${K('CPUSET')}$(cat /sys/fs/cgroup/cpuset.cpus.effective 2>&1 | head -c 60)`,
       ].join('; '), 60000);
-      const g = (k) => ((new RegExp('^.*' + k + '=(.*)$', 'm').exec(o) || [0, ''])[1]).trim();
-      r.hp = { online: g('ONLINE').split(' ')[0], possible: g('POSSIBLE').split(' ')[0], cpu1: g('CPU1'), cfg: g('CFG'), file: g('HASFILE'), off: (/OFFRC=(\d+)/.exec(o) || [0, '?'])[1], offErr: (/OFFERR=(.*?) AFTER=/.exec(o) || [0, ''])[1], after: (/AFTER=(\S*)/.exec(o) || [0, '?'])[1], on: (/ONRC=(\d+)/.exec(o) || [0, '?'])[1], taskset: g('TASKSET') };
+      const g = (k) => ((new RegExp('^@@' + k + '=(.*)$', 'm').exec(o) || [0, ''])[1]).trim();
+      r.hp = { online: g('ONLINE'), possible: g('POSSIBLE'), cpu1: g('CPU1'), cfg: g('CFG'), file: g('HASFILE'), off: g('OFFRC') || '?', offErr: g('OFFERR'), after: g('AFTER') || '?', on: g('ONRC') || '?', taskset: g('TASKSET'), cpuset: g('CPUSET') };
       say(`[${TAG}] hotplug probe:\n${o.trim()}`);
     }
   } catch (e) { r.err = String(e && e.message || e).slice(0, 200); say('ERROR ' + (e && e.stack || e)); }
@@ -92,16 +94,16 @@ function finish() {
   const L = [];
   for (const c of CORES) {
     const r = R[c]; if (!r) continue;
-    L.push(`[${TAG}] cores ${c}: ` + (r.err ? 'FAIL ' + r.err : `boot ${r.boot} ms, awk 300k ${r.awk} ms (min of 3), nproc ${r.nproc}, MemTotal ${r.memTotal} MB, MemAvailable ${r.memAvail} MB`));
+    L.push(`[${TAG}] cores ${c}: ` + (r.err ? 'FAIL ' + r.err : `boot ${r.boot} ms, awk 1M ${r.awk} ms (min of 3, 10 ms steps), nproc ${r.nproc}, MemTotal ${r.memTotal} MB, MemAvailable ${r.memAvail} MB`));
   }
   const a = R[1], b = R[2];
   if (a && b && a.awk && b.awk) L.push(`[${TAG}] 2 cores (both online) vs 1: boot ${b.boot - a.boot >= 0 ? '+' : ''}${b.boot - a.boot} ms, awk ${((b.awk / a.awk - 1) * 100).toFixed(1)}%, MemAvailable ${b.memAvail - a.memAvail} MB`);
   const hp = b && b.hp;
   let verdict = 'INCOMPLETE';
   if (hp) {
-    verdict = hp.file === '1' && hp.off === '0' && /^0$/.test(hp.after) ? 'SUPPORTED' : 'UNSUPPORTED';
-    L.push(`[${TAG}] sysfs online=${hp.online} possible=${hp.possible} cpu1/online file=${hp.file === '1' ? 'yes' : 'no'}; config: ${hp.cfg || '(no /proc/config.gz)'}`);
-    L.push(`[${TAG}] echo 0 > cpu1/online: rc ${hp.off} ${hp.offErr ? '(' + hp.offErr.slice(0, 80) + ')' : ''} -> online=${hp.after}; back on rc ${hp.on}; taskset ${hp.taskset}`);
+    verdict = !hp.online ? 'INCOMPLETE' : hp.file === '1' && hp.off === '0' && /^0$/.test(hp.after) ? 'SUPPORTED' : 'UNSUPPORTED';
+    L.push(`[${TAG}] sysfs online=${hp.online} possible=${hp.possible} cpu1/online file=${hp.file === '1' ? 'yes' : 'no'} (cpu1: ${hp.cpu1.slice(0, 60)}); config: ${hp.cfg || '(no /proc/config.gz)'}`);
+    L.push(`[${TAG}] echo 0 > cpu1/online: rc ${hp.off} ${hp.offErr ? '(' + hp.offErr.slice(0, 80) + ')' : ''} -> online=${hp.after}; back on rc ${hp.on}; taskset ${hp.taskset}; cpuset ${hp.cpuset}`);
   }
   L.push(`[${TAG}] HOTPLUG: ${verdict}`);
   if (err) L.push(`[${TAG}] ERROR: ${err.slice(0, 200)}`);
