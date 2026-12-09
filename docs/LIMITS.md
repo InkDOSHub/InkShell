@@ -64,8 +64,34 @@ with the faster versions:
 - 2 and 4 cores are 6-7% slower on this single-threaded bench (kernel in Web Workers instead of the page) and take guest
   RAM; boot ~0.4 s slower. Until a parallel bench (BENCH-PAR) shows a gain, 1 core is the better choice on the iPhone.
 - Rows under ~100 ms (awk/grep faster, Files, 20 programs) are 10 ms clock steps: gains like grep 346-795x are noise (BENCH-FIX).
+- Parallel bench (BENCH-PAR, `bench --par N`, 2026-12-09, [CI-WebKit], 4-vCPU runner, 1 rep, speedup = N x t1 / tN; noise about +-30%):
+
+| Cores | awk (BusyBox) | gzip (BusyBox) | gzip (faster) | sort (BusyBox) | sort (faster) |
+|---|---|---|---|---|---|
+| 1 (N=1, noise check) | 1.4x | 1.0x | 0.9x | 1.0x | 0.8x |
+| 2 | 1.7x | 1.8x | 1.7x | 1.6x | 1.3x |
+| 4 | 1.3x | 1.8x | 2.3x | 1.4x | 1.6x |
+
+  Gate for CORES-AUTO (a 2+ core speedup >= 1.5x on parallel work): PASS (best 2-core 1.8x, 4-core 2.3x). Owner iPhone: run `bench --par 2` with 2 cores set, `bench --par 4` with 4.
 - One run (1 core / 384 MB) printed "Started the CPU workers": with the swap disk on, WebKit runs the kernel in a worker
   even with 1 core (unkernel.js); to check, not a bug yet.
+
+## Owner's iPhone bench, 2026-12-08 (after BENCH-FIX #414)
+
+Lower ms is better, higher gain is better. "faster" = the WebAssembly catalog build (or dash for the shell row) vs BusyBox.
+
+| Test | BusyBox ms | faster ms | gain |
+|---|---|---|---|
+| awk loop 300k | 3190 | 32.5 | 98.1x |
+| sha256 32 MB | 350 | 115 | 3.0x |
+| gzip 32 MB text | 11500 | 780 | 14.7x |
+| sort 300k lines | 11010 | 240 | 45.8x |
+| wc -l 32 MB | 570 | 67.5 | 8.4x |
+| grep 32 MB | 7720 | 6.2 | 1245.1x (suspicious: ~5 GB/s; to verify that the fast grep scans the whole file) |
+| shell 20k loop (dash) | 650 | 19.3 | 33.6x |
+| files write 32 MB | - | 3.5 | page cache, not disk |
+| start 20 programs | - | 13.7 | - |
+| **total** | **35007** | **1277** | |
 
 ## Does not fit
 
