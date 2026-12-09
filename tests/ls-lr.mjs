@@ -37,7 +37,7 @@ for (const B of ['/root', '/tmp']) {
   ok(w.out && w.out === b.out, `${B}: ls -lR names equal to BusyBox (${w.out.split(' ').length - 1} names)`);
   if (w.out !== b.out) console.log(`WASM:    ${w.out}\nBusyBox: ${b.out}`);
   const cp = await must(`coreutils cp -r ${T} ${T}2; echo "exit $?"; busybox diff -r ${T} ${T}2 && echo same`);
-  ok(/exit 0/.test(cp.out) && /same$/.test(cp.out), `${B}: coreutils cp -r then diff -r clean`);
+  ok(/exit 0/.test(cp.out) && /^same$/m.test(cp.out), `${B}: coreutils cp -r then diff -r clean`);
 }
 const fails = res.filter((r) => !r[0]).length;
 const out = ['=== SUMMARY ===', ...res.map(([p, m]) => `${p ? 'OK  ' : 'FAIL'} ${m} [CI-Node]`), fails ? `RESULT: ${fails} FAIL` : 'RESULT: all OK'];

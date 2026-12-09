@@ -1,10 +1,14 @@
+# CWD-SNAP: the prompt itself saves the folder (ash expands $(...) in PS1 at every prompt, builtins only, writes only when it changed;
+# a cd wrapper function was not active in the interactive shell, S1-snap #280). It prints nothing. Restore: zz-inksoc-snapshot.sh.
 # InkSoC terminal: the guide replaces the shell's built-in help; colors in ls and the prompt
 alias help=inksoc-help
 alias ls='ls --color=auto'
-if [ "$(id -u)" -eq 0 ]; then PS1='\[\033[1;31m\]\u@\h\[\033[0m\]:\[\033[1;34m\]\w\[\033[0m\]# '
-else PS1='\[\033[1;32m\]\u@\h\[\033[0m\]:\[\033[1;34m\]\w\[\033[0m\]$ '; fi
+if [ "$(id -u)" -eq 0 ]; then PS1='$({ read -r _d < "$HOME/.inkcwd"; [ "$_d" = "$PWD" ] || echo "$PWD" > "$HOME/.inkcwd"; } 2>/dev/null)\[\033[1;31m\]\u@\h\[\033[0m\]:\[\033[1;34m\]\w\[\033[0m\]# '
+else PS1='$({ read -r _d < "$HOME/.inkcwd"; [ "$_d" = "$PWD" ] || echo "$PWD" > "$HOME/.inkcwd"; } 2>/dev/null)\[\033[1;32m\]\u@\h\[\033[0m\]:\[\033[1;34m\]\w\[\033[0m\]$ '; fi
 # WebAssembly python3: urllib http/https through the network helper (/etc/inksoc/python)
 case ":$PYTHONPATH:" in *:/etc/inksoc/python:*) ;; *) export PYTHONPATH="/etc/inksoc/python${PYTHONPATH:+:$PYTHONPATH}" ;; esac
 # FILES-UI: inkmenu (Hub inkmedia.py) saves its results in ~/Output, the folder the "files" key opens
 export INK_OUT="$HOME/Output"
 export PIP_ROOT_USER_ACTION=ignore # the console is root: no pip warning about it
+# Session snapshot: command history survives a reload
+case $- in *i*) HISTFILE="${HOME:-/root}/.ash_history"; HISTSIZE=500; export HISTFILE HISTSIZE ;; esac
