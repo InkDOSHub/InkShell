@@ -21,3 +21,15 @@
      /* __EMSCRIPTEN__ is defined by emscripten: an LLVM-to-Web compiler */
      #define NPY_CPU_WASM
  #else
+--- a/numpy/core/_add_newdocs.py
++++ b/numpy/core/_add_newdocs.py
+@@ -4970,7 +4970,8 @@
+     See `global_state` for more information.
+     """)
+ 
+-add_newdoc('numpy.core._multiarray_tests', 'format_float_OSprintf_g',
++if False:  # WASI build: the test module _multiarray_tests is not built in
++  add_newdoc('numpy.core._multiarray_tests', 'format_float_OSprintf_g',
+     """
+     format_float_OSprintf_g(val, precision)
+ 

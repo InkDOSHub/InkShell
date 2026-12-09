@@ -12,7 +12,7 @@ on:
 permissions:
   contents: write
 env:
-  TAG: wasm-tools-50
+  TAG: wasm-tools-50-numpy
   PREV: "" # wasm-tools-44 holds only Graphviz (item AS6b); wasm-tools-43 holds only gawk (item AS2; -41 and -42 were earlier builds, not used: stubbed dup/dup2, then stdin/popen pipes of unknown file type refused); wasm-tools-40 holds only xmllint, xmlcatalog, xsltproc (item AS4); -39 only the a-Shell BSD tools, -38 only openssl: no copy from an earlier release
 concurrency:
   group: wasm-tools-${{ github.ref }}
