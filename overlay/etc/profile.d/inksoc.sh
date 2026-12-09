@@ -12,3 +12,9 @@ export INK_OUT="$HOME/Output"
 export PIP_ROOT_USER_ACTION=ignore # the console is root: no pip warning about it
 # Session snapshot: command history survives a reload
 case $- in *i*) HISTFILE="${HOME:-/root}/.ash_history"; HISTSIZE=500; export HISTFILE HISTSIZE ;; esac
+# TZ (owner 10/12): local time from the browser (kw.tzname / kw.tz on the kernel command line, set by unkernel.js)
+if [ -z "$TZ" ] && [ -r /proc/cmdline ]; then
+  for _a in $(cat /proc/cmdline); do case $_a in kw.tz=*) _tz=${_a#kw.tz=} ;; kw.tzname=*) _tzn=${_a#kw.tzname=} ;; esac; done
+  if [ -n "$_tzn" ] && [ -f "/usr/share/zoneinfo/$_tzn" ]; then export TZ="$_tzn"; elif [ -n "$_tz" ]; then export TZ="$_tz"; fi
+  unset _a _tz _tzn
+fi

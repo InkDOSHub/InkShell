@@ -604,6 +604,7 @@ Fila proposta (ganho est. / pts): 89 awk WASM sem exnref ou fallback ao busybox 
 | 2026-12-10 | 6 | RUBY-LUA measure: lua.wasm 1.7x, ruby.wasm 3.6x vs native, wasm-opt -O3 no gain (closed) | #436 | 1 |
 | 2026-12-10 | 6 | CWD-SNAP: prompt saves the folder, shell restores it after reload (S1-snap retake) | #442 | 1 |
 | 2026-12-10 | 6 | MAIN-RED: restore SH-DEFAULT page hunks lost in the PY-EDIT merge, inksoc stub in python node harnesses | #449 | 1.5 |
+| 2026-12-10 | 6 | TZ: guest uses the browser time zone (kw.tz POSIX offset + kw.tzname IANA on the kernel command line, TZ set in profile.d) | PR | 0.5 |
 
 ## Fora (sem ponto até o dono mandar)
 Compat Windows InkSoC; Steam/CEF/jogos/instaladores; Wine WASM; JIT x86 antes do terminal; Blink; x86→WASM no aparelho; inkbuild/compilar git/ssh/gcc/node; apps gráficos, servidores, threads WASI; visual Hub/InkOS que não sirva o terminal.
