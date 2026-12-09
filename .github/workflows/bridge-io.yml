@@ -3,7 +3,7 @@ name: BRIDGE-IO measure
 # guest = tests/bridge-io.mjs (Node, unkernel guest, opt-in counters of serveInkWasi opts.prof); sab = tests/bridge-io-sab.mjs (WebKit, the page <-> Worker channel alone).
 on:
   push:
-    paths: ['tests/bridge-io.mjs', 'tests/bridge-io-sab.mjs', '.github/workflows/bridge-io.yml', 'inkwasi.js', 'inkwasi-worker.js']
+    paths: ['tests/bridge-io.mjs', 'tests/bridge-io-sab.mjs', '.github/workflows/bridge-io.yml', 'inkwasi.js', 'inkwasi-worker.js', 'wasi.js']
   workflow_dispatch:
 env:
   UK_VERSION: 0.3.0-261130-3ef745b
