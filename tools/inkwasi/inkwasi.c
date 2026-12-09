@@ -21,6 +21,9 @@
  * read/write (nr 0/1) on a pipe or FIFO never block (item M19): a full or empty pipe waits 20 ms at most, then answers
  * AGAIN (-1000, not an errno) and the host's Worker asks again, so no call holds the bridge while the other
  * side of the pipe waits for its own call (WASM|WASM pipes hung on WebKit, docs/M18-WASM-SPEED.md).
+ * nr 1000 (STAT-MANY-FIX, not a Linux number) = newfstatat of many names in one call: a[0] dirfd, a[1] where to put the answers
+ * (inside the buffer), a[2] count N, a[3] flags; the buffer holds N NUL-terminated names; answer i (at a[1] + 152 * i) is
+ * [i64 r (0 or -errno)][x86-64 struct stat, 144 bytes]; the result is N. A stub without it answers ENOSYS (-38: the host stops asking).
  * nr 231 (exit_group) ends this process; nr 59 (execve) answers only when it fails (the vsock socket is
  * close-on-exec: the host reads the close as success); nr 57 (fork) answers the child's pid.
  * Built freestanding (no libc): tools/inkwasi/build.sh. */
@@ -195,6 +198,16 @@ static i64 call(u32 nr, i64 *a)
   case 217: return S3(A_GETDENTS64, a[0], a[1], a[2]);
   case 257: return S4(A_OPENAT, a[0], a[1], oflags_in(a[2]), a[3]);
   case 258: return S3(A_MKDIRAT, a[0], a[1], a[2]);
+  case 1000: {
+    const u8 *nm = buf; u8 *o = (u8 *)a[1];
+    for (i64 i = 0; i < a[2]; i++, o += 152) {
+      i64 e = S4(A_FSTATAT, a[0], nm, o + 8, a[3]);
+      if (e == 0) stat_out(o + 8);
+      mcpy(o, &e, 8);
+      nm += slen((const char *)nm) + 1;
+    }
+    return a[2];
+  }
   case 262: r = S4(A_FSTATAT, a[0], a[1], a[2], a[3]); if (r == 0) stat_out((u8 *)a[2]); return r;
   case 263: return S3(A_UNLINKAT, a[0], a[1], a[2]);
   case 264: return S5(A_RENAMEAT2, a[0], a[1], a[2], a[3], 0);
