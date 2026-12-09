@@ -558,7 +558,7 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
     const lfd = L(fd); if (lfd == null) return [8, 0];
     const v = iovs(iov, n), tot = v.reduce((t, [, l]) => t + l, 0);
     const gk = off == null && tot && tot < WCAP && !tcp.has(fd) && !dirs.has(fd) ? kind(lfd) : null, cap = gk && gk.pipe ? PCAP : WCAP;
-    if (gk && (gk.reg || gk.pipe) && tot < cap) // (PCAP 0: no pipe gather) { // a small write to a file or pipe: gather
+    if (gk && (gk.reg || gk.pipe) && tot < cap) { // a small write to a file or pipe: gather (PCAP 0: no pipe gather)
       if (gk.reg) { raDrop(lfd); noRA.add(lfd); }
       if (wlen && (wl !== lfd || wlen + tot > cap)) flushW();
       let e = takeErr(); if (e) return [errno(e), 0];
