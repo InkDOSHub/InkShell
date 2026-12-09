@@ -100,12 +100,14 @@ const T = {
   vi: [['--help / version rc', '$C --version 2>&1 | busybox head -n 1 | busybox wc -l']], view: [['--version rc', '$C --version 2>&1 | busybox head -n 1 | busybox wc -l']],
 };
 
+const T0 = performance.now(), DEADLINE = 660000; // the whole table must end before the workflow's 900 s step limit: the summary is written from whatever finished
+writeFileSync('shadow-audit-summary.txt', ['=== SUMMARY ===', `${res[0][0] ? 'OK  ' : 'FAIL'} apk add; shadowed applets (${shadow.length}): ${shadow.join(' ')}`, 'FAIL the table did not finish (partial file written before the cases)'].join('\n') + '\n');
 const floor = (await sh('true')).ms;
 // one command string -> {rc, out, err, ms}; the case itself runs in a subshell, stdout+stderr cut to 3000 / 300 bytes so a huge output cannot stall the bridge
 const run = async (name, impl, cmd) => {
   const C = impl === 'wasm' ? name : 'busybox ' + name;
   const script = `cd /tmp/sa; ( ${cmd.split('$C').join(C)} ) > /tmp/o.txt 2> /tmp/e.txt < /dev/null; echo "@@rc=$?"; busybox head -c 3000 /tmp/o.txt; echo; echo "@@err"; busybox head -c 300 /tmp/e.txt`;
-  const r = await sh('busybox timeout 100 sh -c \'' + script.replace(/'/g, `'\\''`) + '\' 2>&1', 150000);
+  const r = await sh('busybox timeout 40 sh -c \'' + script.replace(/'/g, `'\\''`) + '\' 2>&1', 60000);
   const m = /@@rc=(\d+)\n([\s\S]*?)\n?@@err\n([\s\S]*)$/.exec(r.stdout);
   return m ? { rc: +m[1], out: m[2], err: m[3].trim(), ms: Math.max(0.1, r.ms - floor) } : { rc: r.code === -1 ? -9 : 250, out: '', err: 'no result: ' + r.out.slice(0, 120), ms: r.ms - floor, broken: true };
 };
@@ -114,10 +116,14 @@ const rows = []; // {name, label, ok, why, wms, bms}
 const tested = Object.keys(T).filter((n) => shadow.includes(n));
 const untested = shadow.filter((n) => !T[n]);
 console.log('tested:', tested.join(' '), '| shadowed, no table:', untested.join(' '));
+const notRun = [], hung = new Set();
 for (const name of tested) {
   for (const [label, cmd, flag] of T[name]) {
+    if (hung.has(name) || performance.now() - T0 > DEADLINE) { notRun.push(name + (rows.some((r) => r.name === name) ? ' (part)' : '')); break; }
     const w = await run(name, 'wasm', cmd), b = await run(name, 'bb', cmd);
-    const w2 = await run(name, 'wasm', cmd), b2 = await run(name, 'bb', cmd); // second run: min time
+    let w2 = w, b2 = b; // second run only for the time (min of 2), and only when the first was quick
+    if (w.ms < 5000 && !w.broken) { w2 = await run(name, 'wasm', cmd); b2 = await run(name, 'bb', cmd); }
+    if (w.broken && w.ms > 35000) hung.add(name); // a hang: skip the rest of this command's cases
     const wms = Math.min(w.ms, w2.ms), bms = Math.min(b.ms, b2.ms);
     let why = '';
     if (b.broken && !w.broken) why = ''; // BusyBox cannot do it: nothing to compare against
@@ -132,20 +138,22 @@ for (const name of tested) {
 
 // ---- per command verdict
 const verdict = {};
-for (const name of tested) {
+const ran = tested.filter((n) => rows.some((r) => r.name === n));
+for (const name of ran) {
   const rs = rows.filter((r) => r.name === name), bad = rs.filter((r) => !r.ok);
   const slow = rs.filter((r) => r.wms > 2 * r.bms && r.wms - r.bms > 150).sort((p, q) => (q.wms - q.bms) - (p.wms - p.bms));
   const tw = rs.reduce((s, r) => s + r.wms, 0), tb = rs.reduce((s, r) => s + r.bms, 0);
   verdict[name] = { v: bad.length ? 'WORSE' : slow.length ? 'SLOWER' : 'OK', bad, slow, n: rs.length, tw, tb };
 }
-const vs = (k) => tested.filter((n) => verdict[n].v === k);
+const vs = (k) => ran.filter((n) => verdict[n].v === k);
 const short = (r) => `${r.label}: ${r.why}`.slice(0, 110);
 const out = ['=== SUMMARY ==='];
-out.push(`${res[0][0] ? 'OK  ' : 'FAIL'} apk add; ${shadow.length} BusyBox applets resolve to a catalog program (${shadow.join(' ')}); ${rows.length} cases on ${tested.length} commands [CI-Node]`);
+out.push(`${res[0][0] ? 'OK  ' : 'FAIL'} apk add; ${shadow.length} BusyBox applets resolve to a catalog program (${shadow.join(' ')}); ${rows.length} cases on ${ran.length} commands [CI-Node]`);
 out.push(`OK (${vs('OK').length}): ${vs('OK').join(' ') || '-'}`);
 out.push(`SLOWER (${vs('SLOWER').length}; WASM > 2x and > 150 ms more): ${vs('SLOWER').map((n) => { const s = verdict[n].slow[0]; return `${n} (${s.label} ${(s.wms / s.bms).toFixed(1)}x, ${s.wms.toFixed(0)} vs ${s.bms.toFixed(0)} ms)`; }).join('; ') || '-'}`);
 for (const n of vs('WORSE')) out.push(`WORSE ${n} (${verdict[n].bad.length}/${verdict[n].n} cases): ${short(verdict[n].bad[0])}${verdict[n].bad.length > 1 ? `; also: ${verdict[n].bad.slice(1, 3).map((r) => r.label).join(', ')}` : ''}`);
 if (untested.length) out.push(`UNTESTED (no table): ${untested.join(' ')}`);
+if (notRun.length) out.push(`NOT RUN (time budget or hang): ${notRun.join(' ')}`);
 const tests = vs('WORSE').length + vs('SLOWER').length;
 out.push(`RECOMMEND: ${tests ? `fall back to BusyBox or fix: ${[...vs('WORSE'), ...vs('SLOWER')].join(', ')}; per-command cases in shadow-audit-details.txt (artifact)` : 'no shadowed applet is worse than BusyBox on this table: nothing to fall back'}`);
 const det = [...out.slice(0, 1), ...rows.map((r) => `${r.ok ? 'ok   ' : 'WORSE'} ${r.name} [${r.label}] wasm ${r.wms.toFixed(0)} ms bb ${r.bms.toFixed(0)} ms${r.why ? ' | ' + r.why : ''}`)];
