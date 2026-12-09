@@ -1,0 +1,63 @@
+--- a/src/uucore/src/lib/features/fs.rs	2026-12-09 10:20:49.043982321 +0000
++++ b/src/uucore/src/lib/features/fs.rs	2026-12-09 10:24:13.698998558 +0000
+@@ -47,6 +47,8 @@
+     #[cfg(windows)] winapi_util::file::Information,
+     // WASI does not have nix::sys::stat, so we store std::fs::Metadata instead.
+     #[cfg(target_os = "wasi")] fs::Metadata,
++    // InkShell/LS-LR: (st_dev, st_ino) from libc stat; std's wasi MetadataExt is unstable
++    #[cfg(target_os = "wasi")] (u64, u64),
+ );
+ 
+ impl FileInformation {
+@@ -101,7 +103,24 @@
+             } else {
+                 fs::symlink_metadata(path.as_ref())
+             };
+-            Ok(Self(metadata?))
++            let metadata = metadata?;
++            use std::os::wasi::ffi::OsStrExt;
++            let c = std::ffi::CString::new(path.as_ref().as_os_str().as_bytes())
++                .map_err(|_| std::io::Error::from(std::io::ErrorKind::InvalidInput))?;
++            // SAFETY: c is a valid C string and st is a plain C struct that stat fills in
++            let ids = unsafe {
++                let mut st: libc::stat = std::mem::zeroed();
++                let r = if dereference {
++                    libc::stat(c.as_ptr(), &mut st)
++                } else {
++                    libc::lstat(c.as_ptr(), &mut st)
++                };
++                if r != 0 {
++                    return Err(std::io::Error::last_os_error());
++                }
++                (st.st_dev as u64, st.st_ino as u64)
++            };
++            Ok(Self(metadata, ids))
+         }
+     }
+ 
+@@ -191,12 +210,12 @@
+     }
+ }
+ 
+-// WASI: compare by file type and size as a basic heuristic since
+-// device/inode numbers are not available through std::fs::Metadata.
++// WASI (InkShell/LS-LR): device and inode, as on Unix. Upstream compares file type and size, which makes
++// two different folders of the same size "the same" (ls -R: "not listing already-listed directory").
+ #[cfg(target_os = "wasi")]
+ impl PartialEq for FileInformation {
+     fn eq(&self, other: &Self) -> bool {
+-        self.0.file_type() == other.0.file_type() && self.0.len() == other.0.len()
++        self.1 == other.1
+     }
+ }
+ 
+@@ -224,8 +243,7 @@
+         }
+         #[cfg(target_os = "wasi")]
+         {
+-            self.0.len().hash(state);
+-            self.0.file_type().is_dir().hash(state);
++            self.1.hash(state);
+         }
+     }
+ }
