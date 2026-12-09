@@ -1,0 +1,229 @@
+diff -u -r a/src/uu/ls/src/display.rs b/src/uu/ls/src/display.rs
+--- a/src/uu/ls/src/display.rs
++++ b/src/uu/ls/src/display.rs
+@@ -27,7 +27,7 @@
+ 
+ use ansi_width::ansi_width;
+ use glob::MatchOptions;
+-#[cfg(unix)]
++#[cfg(any(unix, target_os = "wasi"))]
+ use rustc_hash::FxHashMap;
+ use term_grid::{DEFAULT_SEPARATOR_SIZE, Direction, Filling, Grid, GridOptions};
+ 
+@@ -264,8 +264,8 @@
+         let nlink_len = display_symlink_count(md).len();
+         (
+             nlink_len,
+-            display_uname(md, config, &mut state.uid_cache).len(),
+-            display_group(md, config, &mut state.gid_cache).len(),
++            display_uname(md, entry, config, &mut state.uid_cache).len(),
++            display_group(md, entry, config, &mut state.gid_cache).len(),
+             size_len,
+             major_len,
+             minor_len,
+@@ -562,6 +562,7 @@
+ #[cfg(unix)]
+ fn display_uname<'a>(
+     metadata: &Metadata,
++    _item: &PathData,
+     config: &Config,
+     uid_cache: &'a mut FxHashMap<u32, String>,
+ ) -> &'a String {
+@@ -579,6 +580,7 @@
+ #[cfg(unix)]
+ fn display_group<'a>(
+     metadata: &Metadata,
++    _item: &PathData,
+     config: &Config,
+     gid_cache: &'a mut FxHashMap<u32, String>,
+ ) -> &'a String {
+@@ -592,13 +594,49 @@
+     })
+ }
+ 
+-#[cfg(not(unix))]
+-fn display_uname(_metadata: &Metadata, _config: &Config, _uid_cache: &mut ()) -> &'static str {
++// InkShell/LS-OWNER: WASI has no uid/gid in std::fs::Metadata. The InkShell bridge puts the Linux owner in the
++// padding of the WASI filestat (see uucore::fs::wasi_owner); the names come from /etc/passwd and /etc/group.
++#[cfg(target_os = "wasi")]
++fn display_uname<'a>(
++    _metadata: &Metadata,
++    item: &PathData,
++    config: &Config,
++    uid_cache: &'a mut FxHashMap<u32, String>,
++) -> &'a String {
++    let uid = uucore::fs::wasi_owner(item.path(), item.must_dereference).map(|o| o.0);
++    uid_cache
++        .entry(uid.unwrap_or(u32::MAX))
++        .or_insert_with(|| match uid {
++            None => "?".to_string(),
++            Some(uid) if config.long.numeric_uid_gid => uid.to_string(),
++            Some(uid) => uucore::fs::wasi_id_name("/etc/passwd", uid).unwrap_or_else(|| uid.to_string()),
++        })
++}
++
++#[cfg(target_os = "wasi")]
++fn display_group<'a>(
++    _metadata: &Metadata,
++    item: &PathData,
++    config: &Config,
++    gid_cache: &'a mut FxHashMap<u32, String>,
++) -> &'a String {
++    let gid = uucore::fs::wasi_owner(item.path(), item.must_dereference).map(|o| o.1);
++    gid_cache
++        .entry(gid.unwrap_or(u32::MAX))
++        .or_insert_with(|| match gid {
++            None => "?".to_string(),
++            Some(gid) if config.long.numeric_uid_gid => gid.to_string(),
++            Some(gid) => uucore::fs::wasi_id_name("/etc/group", gid).unwrap_or_else(|| gid.to_string()),
++        })
++}
++
++#[cfg(not(any(unix, target_os = "wasi")))]
++fn display_uname(_metadata: &Metadata, _item: &PathData, _config: &Config, _uid_cache: &mut ()) -> &'static str {
+     "somebody"
+ }
+ 
+-#[cfg(not(unix))]
+-fn display_group(_metadata: &Metadata, _config: &Config, _gid_cache: &mut ()) -> &'static str {
++#[cfg(not(any(unix, target_os = "wasi")))]
++fn display_group(_metadata: &Metadata, _item: &PathData, _config: &Config, _gid_cache: &mut ()) -> &'static str {
+     "somegroup"
+ }
+ 
+@@ -912,7 +950,7 @@
+         if config.long.owner {
+             state.display_buf.push(b' ');
+             state.display_buf.extend_pad_right(
+-                display_uname(md, config, &mut state.uid_cache),
++                display_uname(md, item, config, &mut state.uid_cache),
+                 padding.uname,
+             );
+         }
+@@ -920,7 +958,7 @@
+         if config.long.group {
+             state.display_buf.push(b' ');
+             state.display_buf.extend_pad_right(
+-                display_group(md, config, &mut state.gid_cache),
++                display_group(md, item, config, &mut state.gid_cache),
+                 padding.group,
+             );
+         }
+@@ -937,7 +975,7 @@
+         if config.long.author {
+             state.display_buf.push(b' ');
+             state.display_buf.extend_pad_right(
+-                display_uname(md, config, &mut state.uid_cache),
++                display_uname(md, item, config, &mut state.uid_cache),
+                 padding.uname,
+             );
+         }
+diff -u -r a/src/uu/ls/src/ls.rs b/src/uu/ls/src/ls.rs
+--- a/src/uu/ls/src/ls.rs
++++ b/src/uu/ls/src/ls.rs
+@@ -6,7 +6,7 @@
+ // spell-checker:ignore (ToDO) somegroup nlink tabsize dired subdired dtype colorterm stringly
+ // spell-checker:ignore nohash strtime clocale
+ 
+-#[cfg(unix)]
++#[cfg(any(unix, target_os = "wasi"))]
+ use rustc_hash::FxHashMap;
+ use rustc_hash::FxHashSet;
+ use std::borrow::Cow;
+@@ -987,13 +987,13 @@
+     // number of users/groups is very limited. It seems like nohash::IntMap
+     // performance was equivalent to BTreeMap.
+     // It's possible a simple vector linear(binary?) search implementation would be even faster.
+-    #[cfg(unix)]
++    #[cfg(any(unix, target_os = "wasi"))]
+     uid_cache: FxHashMap<u32, String>,
+-    #[cfg(unix)]
++    #[cfg(any(unix, target_os = "wasi"))]
+     gid_cache: FxHashMap<u32, String>,
+-    #[cfg(not(unix))]
++    #[cfg(not(any(unix, target_os = "wasi")))]
+     uid_cache: (),
+-    #[cfg(not(unix))]
++    #[cfg(not(any(unix, target_os = "wasi")))]
+     gid_cache: (),
+     recent_time_range: RangeInclusive<SystemTime>,
+     stack: Vec<DirData>,
+@@ -1013,13 +1013,13 @@
+     let mut state = ListState {
+         out: BufWriter::new(stdout()),
+         style_manager: config.color.as_ref().map(StyleManager::new),
+-        #[cfg(unix)]
++        #[cfg(any(unix, target_os = "wasi"))]
+         uid_cache: FxHashMap::default(),
+-        #[cfg(unix)]
++        #[cfg(any(unix, target_os = "wasi"))]
+         gid_cache: FxHashMap::default(),
+-        #[cfg(not(unix))]
++        #[cfg(not(any(unix, target_os = "wasi")))]
+         uid_cache: (),
+-        #[cfg(not(unix))]
++        #[cfg(not(any(unix, target_os = "wasi")))]
+         gid_cache: (),
+         // Time range for which to use the "recent" format. Anything from 0.5 year in the past to now
+         // (files with modification time in the future use "old" format).
+diff -u -r a/src/uucore/src/lib/features/fs.rs b/src/uucore/src/lib/features/fs.rs
+--- a/src/uucore/src/lib/features/fs.rs
++++ b/src/uucore/src/lib/features/fs.rs
+@@ -1258,3 +1258,57 @@
+         assert_eq!(fs::read(&path).unwrap(), b"foo");
+     }
+ }
++
++/// InkShell/LS-OWNER: owner (uid, gid) of a file on WASI. WASI has no owner, so the InkShell bridge puts the
++/// Linux uid in bytes 17..21 and the gid (24 bits) in bytes 21..24 of the filestat padding; std hides that
++/// padding, so the filestat is asked directly, with the folder opened by std. `None` when it cannot be read.
++#[cfg(target_os = "wasi")]
++pub fn wasi_owner(path: &Path, follow: bool) -> Option<(u32, u32)> {
++    use std::cell::RefCell;
++    use std::collections::HashMap;
++    thread_local! { static SEEN: RefCell<HashMap<(PathBuf, bool), Option<(u32, u32)>>> = RefCell::new(HashMap::new()); }
++    // ls asks twice per file (column widths, then the line): one filestat each
++    if let Some(r) = SEEN.with(|c| c.borrow().get(&(path.to_path_buf(), follow)).copied()) {
++        return r;
++    }
++    let r = wasi_owner_uncached(path, follow);
++    SEEN.with(|c| c.borrow_mut().insert((path.to_path_buf(), follow), r));
++    r
++}
++
++#[cfg(target_os = "wasi")]
++fn wasi_owner_uncached(path: &Path, follow: bool) -> Option<(u32, u32)> {
++    use std::os::fd::AsRawFd;
++    use std::os::wasi::ffi::OsStrExt;
++    #[link(wasm_import_module = "wasi_snapshot_preview1")]
++    unsafe extern "C" {
++        fn path_filestat_get(fd: i32, flags: i32, path: *const u8, len: usize, buf: *mut u8) -> u16;
++    }
++    let (dir, name) = match (path.parent(), path.file_name()) {
++        (Some(p), Some(n)) => (if p.as_os_str().is_empty() { Path::new(".") } else { p }, n),
++        _ => (path, OsStr::new(".")),
++    };
++    let d = fs::File::open(dir).ok()?;
++    let mut buf = [0u8; 64];
++    let name = name.as_bytes();
++    // SAFETY: the folder fd is open, name and buf are valid for the lengths given (filestat is 64 bytes)
++    let e = unsafe { path_filestat_get(d.as_raw_fd(), i32::from(follow), name.as_ptr(), name.len(), buf.as_mut_ptr()) };
++    if e != 0 {
++        return None;
++    }
++    let uid = u32::from_le_bytes([buf[17], buf[18], buf[19], buf[20]]);
++    let gid = u32::from_le_bytes([buf[21], buf[22], buf[23], 0]);
++    Some((uid, gid))
++}
++
++/// InkShell/LS-OWNER: name of an id in /etc/passwd or /etc/group (name:x:id:...); `None` when absent.
++#[cfg(target_os = "wasi")]
++pub fn wasi_id_name(file: &str, id: u32) -> Option<String> {
++    let text = fs::read_to_string(file).ok()?;
++    text.lines().find_map(|l| {
++        let mut f = l.split(':');
++        let name = f.next()?;
++        f.next()?;
++        (f.next()?.parse::<u32>().ok()? == id && !name.is_empty()).then(|| name.to_string())
++    })
++}
