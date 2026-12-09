@@ -89,7 +89,7 @@ for (const B of places) {
 }
 
 // ---- PIPE-WRITE: small writes to a pipe are gathered (<= 64 KiB, flushed before any other call, at the end and after 8 ms): find | wc before (INK_NOPIPEGATHER=1) and after, plus correctness
-const pw = { off: [], on: [] }, FD = '/usr/local/bin/find /root/tree -type f | busybox wc -l';
+const pw = { off: [], on: [] }, FD = 'cd /root/tree && /usr/local/bin/find d* -type f | busybox wc -l'; // d*: not the .git folder the git cases left
 for (let rep = 0; rep < 3; rep++) for (const m of ['off', 'on']) {
   const x = await meas((m === 'off' ? 'INK_NOPIPEGATHER=1 ' : '') + FD);
   pw[m].push({ ms: Math.max(0.1, x.ms - floor), writes: x.g.write.n, calls: x.tot.n, ok: x.out.split('\n').pop() === String(FILES) });
