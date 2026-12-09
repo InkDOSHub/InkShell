@@ -12,7 +12,7 @@
 // SharedArrayBuffer (Node, cross-origin isolated pages); on a page that is not isolated the program
 // runs in wasi-worker.js and its calls go through the service worker (sw.js, "__wasi?s=SID") to the
 // BroadcastChannel this host listens on (opts.sid), the same path the old engine uses.
-import { cwdSlot, fastKey, KNOWN, unpack, pack, jsProgram } from './wasi.js?v=37';
+import { cwdSlot, fastKey, KNOWN, unpack, pack, jsProgram } from './wasi.js?v=38';
 
 export const INKWASI_PORT = 1031;
 const BUFSZ = 2 << 20; // the guest buffer's size (inkwasi.c BUFSZ): most a call may carry either way
@@ -171,21 +171,30 @@ async function runShared(prog, start, srv) {
   w.prog = prog; prog.runner = w;
   if (!srv.idle.length) newWorker(srv.workerUrl).then((x) => { if (srv.closed || srv.idle.length >= 2) x.terminate(); else srv.idle.push(x); }, () => {}); // a spare for the next program
   w.postMessage({ ...start, sab });
+  // BRIDGE-IO (opt-in, srv.opts.prof): host side counters per call kind: worker -> host wake, copy in, guest round trip (vsock, stub, kernel), copy out
+  const ts = new Float64Array(sab, 88, 5), HP = srv.opts.prof ? (prog.hio = { ops: {}, wake: 0 }) : null, epoch = () => performance.timeOrigin + performance.now();
   for (;;) { // answer the program's calls; the worker sleeps in Atomics.wait meanwhile
     const s = Atomics.load(ctl, 0);
     if (s !== 1) { const r = Atomics.waitAsync(ctl, 0, s, 2000); if (r.async) await r.value; if (prog.ended) return; continue; }
+    const h0 = HP ? performance.now() : 0, wk = HP ? epoch() - ts[0] : 0;
     const to = ctl[1], nr = ctl[2], outLen = Math.min(ctl[3], BUFSZ), dl = ctl[4];
     const a = Array.from(f64.subarray(0, 6)), d = dl ? data.slice(0, dl) : null;
+    const h1 = HP ? performance.now() : 0;
     const rep = await prog.request(to, nr, a, d, outLen);
+    const h2 = HP ? performance.now() : 0;
     if (rep.gone) ctl[5] = 1;
     else { ctl[5] = 0; f64[6] = rep.r; const n = rep.out ? Math.min(rep.out.length, BUFSZ) : 0; if (n) data.set(rep.out.subarray(0, n)); ctl[6] = n; }
+    if (HP) {
+      const h3 = performance.now(), o = HP.ops[nr] || (HP.ops[nr] = { n: 0, wake: 0, in: 0, req: 0, out: 0 });
+      o.n++; o.wake += wk; o.in += h1 - h0; o.req += h2 - h1; o.out += h3 - h2; ts[1] = epoch();
+    }
     Atomics.store(ctl, 0, 2); Atomics.notify(ctl, 0);
   }
 }
 
 /** Runs `prog` in wasi-worker.js, its calls through the service worker to this host's BroadcastChannel (pages that are not isolated). */
 function runViaServiceWorker(prog, start, srv) {
-  const w = new Worker(srv.opts.wasiWorkerUrl || 'wasi-worker.js?v=109', { type: 'module' });
+  const w = new Worker(srv.opts.wasiWorkerUrl || 'wasi-worker.js?v=110', { type: 'module' });
   prog.runner = w;
   w.onmessage = (e) => prog.onMessage(e.data);
   w.onerror = (e) => { if (e && e.preventDefault) e.preventDefault(); prog.onMessage({ type: 'done', code: 134, dead: true, why: e && (e.message || e.filename) || 'error' }); };
@@ -227,7 +236,7 @@ function listenServiceWorker(srv) {
  */
 export function serveInkWasi(vsock, opts = {}) {
   const port = opts.port || INKWASI_PORT;
-  const workerUrl = opts.workerUrl || new URL('./inkwasi-worker.js?v=15', import.meta.url);
+  const workerUrl = opts.workerUrl || new URL('./inkwasi-worker.js?v=16', import.meta.url);
   const shared = isNode || (typeof crossOriginIsolated !== 'undefined' && crossOriginIsolated);
   const srv = { opts, log: opts.log, byPid: new Map(), programs: new Set(), mods: new Map(), sending: new Map(), mirrorGets: new Map(), idle: [], workerUrl, closed: false,
     stats: { programs: 0, children: 0, received: 0, cached: 0, running: 0, mirror: 0 } };
@@ -287,7 +296,7 @@ export function serveInkWasi(vsock, opts = {}) {
     link.loop(() => prog.end());
     if (e.error) { await fail('inkwasi: ' + e.error, 127); return; }
     prog.onMessage = (m) => { // the program ended by itself: its Worker can run the next one
-      if (m && m.type === 'prof' && srv.log) srv.log(`${prog.argv0()}: ${m.marks}`);
+      if (m && m.type === 'prof' && srv.log) { srv.log(`${prog.argv0()}: ${m.marks}`); if (m.io) srv.log(`${prog.argv0()}: IO ${JSON.stringify({ ...m.io, host: prog.hio || null })}`); }
       if (!m || m.type !== 'done' || prog.ended) return;
       const w = prog.runner;
       if (!prog.exited) { // item M19: the Worker died (or ended) without exit_group: the stub would wait for a call forever
