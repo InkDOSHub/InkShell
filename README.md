@@ -18,12 +18,21 @@ The terminal runs as root (no user or password to set up; home is `/root`; files
 
 - **Install programs:** `apk add python3`, `apk add git`, and so on. Many are also offered as faster WebAssembly builds (the "WASM programs" menu entry).
 - **Download files:** `dl URL` downloads from npm and PyPI through the browser, which is fast (tens of MB/s). Other hosts work with `wget` or `apk`, through a relay (our own first, about 17 MB/s measured on CI).
+- **Run JavaScript fast:** `js script.js args` or `js -e 'console.log(1+1)'` runs the script in the browser's own JavaScript engine (JIT), in a separate Worker, much faster than `qjs` (an interpreter). See "The `js` command" below.
 - **Keep your files:** `/data` is saved in this browser. The menu (the three-line button) has Files (upload, download, view, edit), Export/Import, Mount, Settings, Monitor and About.
 - **Use a file of your device in a command:** tap the `file` key (or drag files from the Files app onto the terminal). They are copied to `~/Inbox` and their path is typed at the cursor.
 - **Tools without the terminal:** [InkTools](docs/INKTOOLS.md) runs qpdf, ImageMagick and 7-Zip directly in any web page (merge PDFs, convert images, zip), no Linux needed.
 - **Use folders of your device:** Mount puts a folder at `/mnt`. Safari cannot write back to a device folder directly, so changes made there wait until you press **Save changes**, which hands them over through the Share sheet or a download. `/mnt/browser` is always writable.
 - **Run big programs on small memory:** memory is stretched with compressed memory (zram) plus a swap disk kept in the browser's private storage (OPFS). Tune it in Settings > Memory; `memtest SIZE` (for example `memtest 3G`) checks it on your device. Slow is fine, a crash is not. Honest numbers: on an iPad `memtest 3G` passes, writing at 221 MB/s and reading back at 95 MB/s [iPad-real]; the swap disk alone (no compression help) is 164 MB/s on a CI runner [CI-WebKit], while the older 241-261 MB/s figure was zram-assisted.
 - **Fast scripts:** `/bin/sh` is dash (WebAssembly, shipped with the page, works offline) so `#!/bin/sh` scripts run about 10x faster than with BusyBox sh; the terminal's own login shell stays BusyBox ash (line editing). `inksh` shows which one is active; `sudo inksh busybox` switches `/bin/sh` back (kept across restarts), `sudo inksh dash` undoes it; opening the page with `?sh=busybox` keeps BusyBox for that visit.
+
+## The `js` command
+
+A tiny `node`-like command: `js [-e CODE] [SCRIPT [ARGS...]]`. The script runs in the browser's JavaScript engine (Safari/WebKit JIT, V8 in Chrome), in a dedicated Worker that has no access to the page, its DOM or the relay token. Ctrl-C, `kill` and `timeout` end it, also in the middle of a loop.
+
+- **Works:** `console.log/error/warn`, `process.argv/env/exit/exitCode/cwd/stdout.write`, `require('fs')` (`readFileSync` as text or `Uint8Array`, `fd 0` = stdin, `writeFileSync`, `appendFileSync`, `existsSync`, `readdirSync`, `mkdirSync`, `unlinkSync`, `rmdirSync`), `require('path'|'os'|'util')`, `setTimeout`, promises and top-level `await`. The exit code is passed on.
+- **Does not work (for now):** npm modules and `import`, network (`fetch` is not offered), child processes, `Buffer`, `fs` streams and async `fs`. Files are read and written through the same bridge as other WASM programs, so very large files are slow.
+- **Not a security boundary:** it is your own script in your own Worker, like any program you run.
 
 ## Keep your work safe
 
@@ -78,7 +87,7 @@ GPL programs of the catalog never enter the engine or the page: they are separat
 |---|---|
 | `index.html`, `app.js`, `probe-worker.js`, `sw.js` | page, storage room probe, service worker |
 | `unkernel.js`, `inkwasi*.js`, `mnt-fs.js`, `monitor.js` | unkernel engine: page, WASI bridge, `/mnt`, monitor |
-| `wasi.js`, `wasi-worker.js`, `inkvideo.js`, `dl.js` | WASM catalog programs, inkvideo (WebCodecs) and `dl URL` (download through the browser: npm/PyPI hosts, streamed into the guest) |
+| `wasi.js`, `wasi-worker.js`, `inkvideo.js`, `dl.js`, `js.js` | WASM catalog programs, inkvideo (WebCodecs), `dl URL` (download through the browser: npm/PyPI hosts, streamed into the guest) and `js` (scripts in the browser's JIT) |
 | `overlay/` | what InkShell adds on top of Alpine (`overlay/build.sh` packs `overlay.tar`) |
 | `vendor/` | xterm.js and unkernel |
 | `tools/` | engine sync, catalog build (`tools/wasm-tools/`), code graph |

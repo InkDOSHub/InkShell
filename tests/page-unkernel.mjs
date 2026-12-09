@@ -161,7 +161,8 @@ try {
     $('i').click(); const about = !$('about').hidden && /unkernel/.test($('about').textContent);
     const heads = [...document.querySelectorAll('#about details summary')].map((e) => e.textContent.trim());
     const tut = ['Getting started', 'Your files', 'Editing a file', 'Installing programs', 'inkmenu', 'Measuring', 'Starting over'].every((h) => heads.some((t) => t.includes(h)));
-    return { about, tut, heads: heads.length };
+    const m = document.getElementById('about-mem'); const memOpen = !!m && (m.open = true, m.open) && /battery/.test(m.textContent) && /gasoline/.test(m.textContent);
+    return { about, tut, heads: heads.length, memOpen };
   });
   await p.screenshot({ path: 'ui-about.png' }).catch(() => {});
   const bar = await p.evaluate(async () => {
@@ -186,7 +187,7 @@ try {
     $('fechar').click();
     return r;
   }));
-  check(ui.tut && ui.heads === 8, 'About window has the 8 tutorial sections (getting started ... what fits)', JSON.stringify({ tut: ui.tut, heads: ui.heads }));
+  check(ui.tut && ui.heads === 9 && ui.memOpen, 'About window has the 9 tutorial sections (getting started ... how memory works) and the memory section opens', JSON.stringify({ tut: ui.tut, heads: ui.heads, memOpen: ui.memOpen }));
   check(ui.about && /^\d+,\d+,\d+$/.test(ui.sliders) && !/(^|,)0(,|$)/.test(ui.sliders) && ui.net && ui.distro && /MiB/.test(ui.bars) && ui.memV === ({ 1024: '1 GB', 512: '512 MB', 384: '384 MB' })[ra.a], // RAM-AUTO: the slider shows the default from deviceMemory
     'About window + Settings: sliders with points (cores, memory, disk), network checkbox, distro, live RAM bar', JSON.stringify(ui));
 

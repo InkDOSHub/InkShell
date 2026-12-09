@@ -18,7 +18,7 @@ cur() { if mounted; then echo dash; else echo busybox; fi; }
 say() { echo "$*" > $ST 2>/dev/null; echo "inksh: $*"; }
 to_busybox() {
   while mounted; do $B umount $SHX 2>/dev/null || $B umount -l $SHX 2>/dev/null || break; done
-  $B ln -sf busybox /bin/sh.new && $B mv -f /bin/sh.new /bin/sh
+  $B ln -sf busybox /bin/sh.new && $B sync && $B mv -f /bin/sh.new /bin/sh; $B sync
 }
 to_dash() {
   [ -r $W ] || { say "busybox (no $W)"; return 1; }
@@ -30,13 +30,17 @@ to_dash() {
   case $o in "ok-hi
 p") [ $rc = 3 ] || { say "busybox (dash self-test: exit status $rc)"; return 1; } ;; *) say "busybox (dash self-test failed: $(echo "$o" | $B head -n 1))"; return 1 ;; esac
   [ -x $SHX ] || { $B cp /bin/busybox $SHX.new && $B chmod 755 $SHX.new && $B mv -f $SHX.new $SHX; } || { say "busybox (cannot make $SHX)"; return 1; }
-  $B ln -sf $SHX /bin/sh.new && $B mv -f /bin/sh.new /bin/sh
+  # SH-DEFAULT-SYNC: the copies and the link are on the disk BEFORE the link is switched (atomic rename), and again after:
+  # the page may close seconds later, and a torn /bin/sh at the next boot puts the kernel overlay in SAFE MODE
+  $B sync
+  $B ln -sf $SHX /bin/sh.new && $B mv -f /bin/sh.new /bin/sh && $B sync
   mounted || $B mount --bind $DASH $SHX 2>/dev/null || { to_busybox; say "busybox (bind mount of dash failed)"; return 1; }
   # and through /bin/sh itself (shebang + binfmt_misc); back to BusyBox if it does not answer
   o=$($B timeout 30 /bin/sh -c 'echo "sh-$((6 * 7))"' 2>&1)
   [ "$o" = sh-42 ] || { to_busybox; say "busybox (/bin/sh -> dash did not answer: $o)"; return 1; }
   # login shells in /etc/passwd stay BusyBox ash (dash has no line editing)
   $B sed -i 's#:/bin/sh$#:/bin/ash#' /etc/passwd 2>/dev/null
+  $B sync
   say "dash (/bin/sh -> $SHX = dash for this boot; the login shell is BusyBox ash)"
 }
 case ${1:-status} in

@@ -1,0 +1,25 @@
+name: PY-LIBS numpy/pandas/Pillow on python3.wasm (measure)
+# Item PY-LIBS measure: what the catalog python3.wasm has today (Pillow built in, no numpy/pandas) and the gap to native numpy. tests/py-libs.mjs. [CI-Node]
+on:
+  push:
+    paths: ['tests/py-libs.mjs', '.github/workflows/py-libs.yml']
+  workflow_dispatch:
+jobs:
+  pylibs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12.0' }
+      - name: python3.wasm from the catalog (sha256 checked)
+        run: |
+          e=$(awk -F '\t' '$1 == "python3"' overlay/etc/inksoc/wasm-catalog)
+          timeout 300 curl -fsSL --retry 3 -o $RUNNER_TEMP/python3.wasm "$(printf '%s' "$e" | cut -f2)"
+          echo "$(printf '%s' "$e" | cut -f3)  $RUNNER_TEMP/python3.wasm" | sha256sum -c
+      - name: native numpy (reference)
+        run: timeout 300 pip install --quiet numpy
+      - name: measure
+        run: timeout 300 node tests/py-libs.mjs $RUNNER_TEMP/python3.wasm

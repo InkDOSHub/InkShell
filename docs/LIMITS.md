@@ -73,6 +73,19 @@ with the faster versions:
 | 4 | 1.3x | 1.8x | 2.3x | 1.4x | 1.6x |
 
   Gate for CORES-AUTO (a 2+ core speedup >= 1.5x on parallel work): PASS (best 2-core 1.8x, 4-core 2.3x). Owner iPhone: run `bench --par 2` with 2 cores set, `bench --par 4` with 4.
+- Owner's iPhone, `bench --par N` (2026-12-09, app.js v244, speedup = N x t1 / tN, higher is better):
+
+  | Row | 2 cores, N=2 | 4 cores, N=4 |
+  |---|---|---|
+  | awk BusyBox / faster | 1.4x / 1.3x | 2.1x / 2.4x |
+  | gzip BusyBox / faster | 1.6x / 1.7x | 2.3x / 2.2x |
+  | sort BusyBox / faster | 1.6x / 1.3x | 2.2x / 1.5x |
+
+  Gate on the iPhone: PASS (best 2-core 1.7x, 4-core 2.4x; all 4-core rows >= 1.5x, 3 of 6 at 2 cores). CORES-AUTO unblocked.
+- CORES-AUTO step 1 (2026-12-09, [CI-WebKit], 1 rep, PR #427): the unkernel kernel cannot take a CPU offline (no CPU hotplug:
+  `/sys/devices/system/cpu/cpu1/online` does not exist, `echo 0` fails), so "more cores only on demand" without a restart is not
+  possible today. An idle 2nd core costs: single-thread awk 1M +12.5% (7719 vs 6859 ms), guest MemAvailable -16 MB, boot about the same.
+  1 core stays the better default for single-threaded work; 2/4 cores only pay for parallel work (`bench --par`).
 - One run (1 core / 384 MB) printed "Started the CPU workers": with the swap disk on, WebKit runs the kernel in a worker
   even with 1 core (unkernel.js); to check, not a bug yet.
 
