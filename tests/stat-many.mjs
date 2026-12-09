@@ -20,7 +20,7 @@ const sh = async (cmd, timeout = 300000) => {
 const must = async (cmd, to) => { const r = await sh(cmd, to); console.log(`$ ${cmd.slice(0, 200)}\n${r.out.slice(-400)}\n(exit ${r.code}, ${r.ms.toFixed(0)} ms)`); return r; };
 
 // bridge counters of every WebAssembly program that ran during one command (worker side: pre + wait + post per call kind; host side: guest round trip)
-const GROUPS = { stat: [4, 5, 6, 262, 332], getdents: [217], open: [257, 2], close: [3] };
+const GROUPS = { stat: [4, 5, 6, 262, 332], getdents: [217], open: [257, 2], close: [3], write: [1, 20] };
 const NAMES = { 0: 'read', 1: 'write', 3: 'close', 4: 'stat', 5: 'fstat', 6: 'lstat', 8: 'lseek', 16: 'ioctl', 21: 'access', 72: 'fcntl', 79: 'getcwd', 89: 'readlink', 217: 'getdents64', 257: 'openat', 262: 'newfstatat', 269: 'faccessat', 332: 'statx' };
 const settle = async () => { let n = -1; for (let i = 0; i < 20 && n !== logs.length; i++) { n = logs.length; await new Promise((ok) => setTimeout(ok, 300)); } }; // a program's IO record arrives after its exit
 const meas = async (cmd, to) => {
@@ -88,6 +88,23 @@ for (const B of places) {
   } else res.push([false, `${B}: git init failed: ${gi.out.slice(-120)}`]);
 }
 
+// ---- PIPE-WRITE: small writes to a pipe are gathered (<= 64 KiB, flushed before any other call, at the end and after 8 ms): find | wc before (INK_NOPIPEGATHER=1) and after, plus correctness
+const pw = { off: [], on: [] }, FD = '/usr/local/bin/find /root/tree -type f | busybox wc -l';
+for (let rep = 0; rep < 3; rep++) for (const m of ['off', 'on']) {
+  const x = await meas((m === 'off' ? 'INK_NOPIPEGATHER=1 ' : '') + FD);
+  pw[m].push({ ms: Math.max(0.1, x.ms - floor), writes: x.g.write.n, calls: x.tot.n, ok: x.out.split('\n').pop() === String(FILES) });
+}
+const med = (a, k) => a.map((r) => r[k]).sort((p, q) => p - q)[a.length >> 1];
+const pwOff = med(pw.off, 'ms'), pwOn = med(pw.on, 'ms');
+res.push([pw.off.every((r) => r.ok) && pw.on.every((r) => r.ok), `find | wc counts ${FILES} lines with and without the pipe gather`]);
+const cor = async (name, cmd, test) => { const x = await sh('timeout 120 sh -c \'' + cmd + '\'', 150000); const ok = test(x.out); res.push([ok, `${name} -> ${x.out.slice(-80).replace(/\n/g, ' | ')}`]); };
+await cor('seq 1 100000 | wc -l', 'coreutils seq 1 100000 | busybox wc -l', (o) => o === '100000');
+await cor('yes | head -n1 ends', 'coreutils yes | busybox head -n1; echo end', (o) => /^y\s+end$/.test(o));
+await cor('stdout + stderr to one pipe keep order (same as without gather)', 'a=$(INK_NOPIPEGATHER=1 /usr/local/bin/find /root/tree/d0 /nonexistent /root/tree/d1 2>&1 | busybox grep -n nonexistent | busybox cut -d: -f1); b=$(/usr/local/bin/find /root/tree/d0 /nonexistent /root/tree/d1 2>&1 | busybox grep -n nonexistent | busybox cut -d: -f1); echo "$a/$b"', (o) => /^(\d+)\/\1$/.test(o));
+await cor('write then wait for the reader (no deadlock)', 'rm -f /tmp/pp; mkfifo /tmp/pp; (echo one; busybox head -n1 /tmp/pp > /dev/null) | coreutils tee /tmp/pp > /dev/null; echo rc=$?', (o) => o === 'rc=0');
+const gain = (1 - pwOn / pwOff) * 100;
+res.push([gain >= 20, `GATE: find | wc ${pwOff.toFixed(0)} ms -> ${pwOn.toFixed(0)} ms (${gain.toFixed(0)}% less; needs >= 20%)`]);
+
 // ---- SUMMARY
 const f0 = (v) => (v >= 100 ? v.toFixed(0) : v.toFixed(1));
 const out = ['=== SUMMARY ===', ...res.map(([ok, t]) => `${ok ? 'OK  ' : 'FAIL'} ${t}`)];
@@ -123,6 +140,7 @@ else {
     out.push(`RECOMMEND: metadata is NOT the bottleneck: ${worst.name} is ${worst.x.toFixed(1)}x BusyBox on ${worst.B} (${f0(w.ms)} ms) but the biggest call kind is ${t0 ? `${t0.name} ${t0.n} calls ${f0(t0.ms)} ms (${((100 * t0.ms) / w.ms).toFixed(0)}%)` : 'n/a'}, not a metadata call (stat+getdents+open+close ${f0(sMeta(w))} ms = ${((100 * sMeta(w)) / w.ms).toFixed(0)}%); the fix is BRIDGE-IO-FIX (coalesce small writes), not STAT-MANY. ${gitLine}; close STAT-MANY unless the owner wants git status faster`);
   } else out.push(`RECOMMEND: metadata is NOT a bottleneck: worst WASM/BusyBox ratio ${worst.x.toFixed(1)}x (${worst.name} on ${worst.B}, ${f0(w.ms)} ms, stat+getdents+open+close ${f0(sMeta(w))} ms = ${((100 * sMeta(w)) / w.ms).toFixed(0)}%). ${gitLine}; close STAT-MANY (no fix item)`);
 }
+out.push(`PIPE-WRITE [CI-Node] find | wc (${FILES} files, median of 3): before ${pwOff.toFixed(0)} ms, ${med(pw.off, 'writes')} write calls, ${med(pw.off, 'calls')} bridge calls; after ${pwOn.toFixed(0)} ms, ${med(pw.on, 'writes')} write calls, ${med(pw.on, 'calls')} bridge calls`);
 const text = out.join('\n');
 console.log(text);
 writeFileSync('stat-many-summary.txt', text + '\n');

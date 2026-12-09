@@ -222,7 +222,7 @@ add|del)
   shift "$n"
   rc=0
   if [ -n "$all" ]; then # item ALLWASM: every catalog name once (the first catalog that has it wins, as entry does)
-    names=$(for c in $CATS; do [ -f "$c" ] && cat "$c"; done | awk -F '\t' '!/^#/ && NF >= 6 && !s[$1]++ { print $1 }')
+    names=$(for c in $CATS; do [ -f "$c" ] && cat "$c"; done | awk -F '\t' '!/^#/ && NF >= 6 && !s[$1]++ { o[++k] = $1; n = split($8, w, ","); for (i = 1; i <= n; i++) c[w[i]] = 1 } END { for (i = 1; i <= k; i++) if (!c[o[i]]) print o[i] }') # item PIPE-WRITE: not the ones a program installs along (age-keygen came twice)
     ok=0; bad=
     for nm in $names; do if install_one "$nm"; then ok=$((ok + 1)); else bad="$bad $nm"; fi; done # not $p: progress() sets p
     if [ -n "$bad" ]; then # item APK-RESUME2: one more pass over the failed ones (installed ones are skipped by checksum)
