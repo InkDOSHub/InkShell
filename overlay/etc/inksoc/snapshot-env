@@ -5,3 +5,5 @@ if [ "$PWD" = "${HOME:-/root}" ] && [ -r "$HOME/.inkcwd" ]; then
   [ -n "$INKSOC_D" ] && [ -d "$INKSOC_D" ] && command cd "$INKSOC_D" 2>/dev/null
   unset INKSOC_D
 fi
+# the prompt saver goes in front of whatever PS1 the profile or the original $ENV left (the console's own prompt is not the one in inksoc.sh)
+case $PS1 in *.inkcwd*) ;; *) PS1='$({ read -r _d < "$HOME/.inkcwd"; [ "$_d" = "$PWD" ] || echo "$PWD" > "$HOME/.inkcwd"; } 2>/dev/null)'"$PS1" ;; esac

@@ -376,7 +376,7 @@ try {
     const msPlain = await roundTrips('B', 8);
     await send('PS1=; unset PS1; . /etc/profile.d/inksoc.sh; echo s1-ps1-b""ack\r'); await until(/s1-ps1-back\s*\n/, 20000);
     const up2 = await reboot();
-    await send('[ "$PWD" = "$HOME/s1dir/sub" ] && echo s1-pwd-y""es; echo s1-inkcwd=$(cat ~/.inkcwd); echo s1-hist=$(grep -c hist-marker-7391 "$HISTFILE" 2>/dev/null); echo s1-do""ne\r');
+    await send('[ "$PWD" = "$HOME/s1dir/sub" ] && echo s1-pwd-y""es; echo s1-inkcwd=$(cat ~/.inkcwd); echo s1-env=$ENV s1-ps1=${PS1%%\\[*}; echo s1-hist=$(grep -c hist-marker-7391 "$HISTFILE" 2>/dev/null); echo s1-do""ne\r');
     const doneOk = await until(/s1-done\s*\n/, 30000);
     const t = await text();
     const cwdOk = /s1-pwd-yes/.test(t), hist = (t.match(/s1-hist=(\d+)/) || [])[1];
