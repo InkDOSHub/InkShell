@@ -107,6 +107,19 @@ async function swapPlan(wantMB, freed) {
   const mb = Math.max(0, Math.floor(room / 8) * 8);
   return Object.assign(plan, { mb, why: `storage quota ${plan.quotaMB} MB, used ${plan.usageMB} MB, ${plan.reserveMB} MB kept for /data` });
 }
+/* item BOOT-POLISH (PRIV-DETECT): Safari's private tab gives no usable OPFS: creating the swap disk fails with a DOMException
+   UnknownError ("The operation failed for an unknown transient reason (e.g. out of memory)"). That raw text told the owner
+   nothing (iPhone 9/12). It counts as a private tab only when another signal agrees: a small or unknown storage quota (< 1024 MB)
+   or persist() refused. Returns the one-line notice for the terminal; priv = the private-tab case (also kept in info). */
+export function swapFailNotice(err, plan, memMB) {
+  const msg = String(err && err.message || err || '').trim();
+  const unknown = !!err && (err.name === 'UnknownError' || /transient reason/i.test(msg));
+  const p = plan || {};
+  const quotaSmall = !p.quotaMB || p.quotaMB < 1024, refused = p.persisted === false;
+  const priv = unknown && (quotaSmall || refused);
+  if (priv) return { priv, text: '[private tab? Safari gives no file storage here: no swap disk, memory limited to ' + memMB + ' MB. Files are lost when the tab closes: use Export (Files window) before closing, or open a normal tab]' };
+  return { priv, text: '[no swap disk this session: ' + (msg || 'not in this browser\'s storage') + '; memory limited to ' + memMB + ' MB]' };
+}
 /* item DATA-OPFS2: true = /data lives in OPFS (kwdisk/kwdata-v1). A saved IndexedDB disk is moved there first with the SDK's
    migrateDataDisk (needs a dedicated worker: datamove-worker.js): blocks are copied in batches of 4 MiB (no whole-disk copy in
    memory), the quota is checked first, IndexedDB is marked " moved=opfs" and its blocks are removed after a good boot on OPFS.
@@ -379,6 +392,11 @@ export function boot({ emit }) {
   // item BF1: a saved disk that fails (IndexedDB write error, or the catalog cannot start on it) -> Linux again with
   // /data as a copy in memory, once, with a clear message; the saved disk is left as it was
   let startMsg = null, memData = false, setupDone = false;
+  /* item BOOT-POLISH (BOOT-ORDER): the shell prompt prints first and the welcome lines (Hub commands, WebAssembly catalog, zram
+     kernel line) after it, so the prompt looked lost in the middle of text. Round 2 [CI-WebKit]: holding the shell output until
+     the setup ended kept the boot from reaching the prompt (b2-calibrate), so the output flows as before; when the welcome lines
+     are out, one Enter (only if nothing was typed yet) makes the shell print a fresh prompt as the last line. */
+  let typed = false;
   const t0 = performance.now();
   const info = (window.__uk = { t0, stages: [], wasi: 'starting' });
   // items H1/H2: count Wisp bytes in the kernel Worker and run a short allocation burst there every 16 MB received, so WebKit
@@ -718,7 +736,7 @@ export function boot({ emit }) {
       try { localStorage.setItem('inksoc-swap-eff', JSON.stringify(Object.assign({ at: Date.now() }, plan))); } catch (e) {} // Settings > Memory shows it
     }
     // no OPFS (private window, ...): the S2 swap file on /data, capped by the same quota plan (INKSOC_SWAPMB)
-    const swapSpecs = plan && plan.mb >= 64 ? await swapDisks(plan.mb).catch((e) => { dim('[no swap disk: ' + (e && e.message || e) + ']'); swapWhy = ''; return null; }) : null;
+    const swapSpecs = plan && plan.mb >= 64 ? await swapDisks(plan.mb).catch((e) => { const n = swapFailNotice(e, plan, mem); info.privateTab = n.priv; dim(n.text); swapWhy = ''; return null; }) : null;
     if (plan && plan.mb < 64) { swapWhy = 'only ' + plan.mb + ' MB left: ' + plan.why; dim('[no swap disk: ' + swapWhy + '; zram only]'); }
     swapDev = swapSpecs ? swapSpecs[0].size / 512 : 0;
     // item DATA-OPFS2: /data in OPFS (kwdisk/kwdata-v1) instead of IndexedDB, by default in WebKit (Safari, iPad, iPhone).
@@ -814,23 +832,25 @@ export function boot({ emit }) {
     if (swapSpecs) {
       const di = (vm.disks || [])[swapIdx[0]];
       info.swap.backend = di ? di.backend || 'memory' : '?';
-      if (di && di.backend !== 'opfs') { swapDev = 0; swapWhy = ''; dim('[no swap disk: ' + (di.notice || 'not in this browser\'s storage') + ']'); }
+      if (di && di.backend !== 'opfs') { swapDev = 0; swapWhy = ''; const n = swapFailNotice(di.notice ? { message: di.notice } : null, plan, mem); info.privateTab = n.priv; dim(n.text); }
     }
     // item M7: the Hub terminal commands need python3, ffmpeg, ImageMagick, qpdf, 7-Zip: `inkdos-setup` installs them on demand
-    fetch(new URL('inkdos-setup.sh?v=1', location.href)).then((r) => r.ok ? r.text() : Promise.reject(new Error(r.status)))
+    const hubLine = fetch(new URL('inkdos-setup.sh?v=1', location.href)).then((r) => r.ok ? r.text() : Promise.reject(new Error(r.status)))
       .then((t) => vm && vm.exec('/bin/busybox', ['sh', '-c', 'cat > /usr/local/bin/inkdos-setup && chmod +x /usr/local/bin/inkdos-setup'], { user: 'root', input: t }))
       .then(() => dim('Hub terminal commands (apps/comandos): run  inkdos-setup  once to install their tools (python3, ffmpeg, ImageMagick, qpdf, 7-Zip).'))
       .catch((e) => console.log('inkdos-setup not installed: ' + (e && e.message || e)));
     if (dead) { vm.stop(); return; }
     for (const x of later.splice(0)) handle(x);
     const me = vm, myLock = lock;
-    setupWasi().then(() => { if (vm === me) { setupDone = true; if (myLock && myLock.mode === 'persistent') try { localStorage.setItem('uk-disk-engine', UK_VERSION); } catch (e) {} if (info.dataOpfs) clearMovedIdb(); keptModules().then(keepFiles, () => keepFiles()); } if (wasi && vm === me) { dim('WebAssembly catalog: apk add NAME (or the menu, WASM programs); inkvideo uses this browser\'s WebCodecs.'); storePump(); } },
+    const setupP = setupWasi().then(() => { if (vm === me) { setupDone = true; if (myLock && myLock.mode === 'persistent') try { localStorage.setItem('uk-disk-engine', UK_VERSION); } catch (e) {} if (info.dataOpfs) clearMovedIdb(); keptModules().then(keepFiles, () => keepFiles()); } if (wasi && vm === me) { dim('WebAssembly catalog: apk add NAME (or the menu, WASM programs); inkvideo uses this browser\'s WebCodecs.'); storePump(); } },
       (e) => {
         if (vm !== me) return;
         const why = 'error: ' + (e && e.message || e);
         if (restartInMemory('WebAssembly catalog not ready on the saved disk (' + why + ')')) return;
         info.wasi = why; dim('[WebAssembly catalog not ready: ' + why + ']');
       });
+    const freshPrompt = () => { if (!typed && vm === me && !dead) Promise.resolve(vm.write('\r')).catch(() => {}); }; // BOOT-ORDER: welcome lines are out, now a clean prompt last
+    Promise.all([setupP, hubLine]).then(freshPrompt, freshPrompt);
     me.exited.then((r) => { if (myLock) myLock.release(); if (!dead && vm === me) emit({ type: 'done', error: r && r.kind !== 'halt' && r.kind !== 'stopped' ? r.reason || r.kind : '' }); });
     // item S4: page really closed/reloaded (not kept in the back-forward cache): stop the kernel (frees its open files), then delete the swap files
     if (swapSpecs) addEventListener('pagehide', (ev) => { if (ev.persisted || !vm) return; try { vm.stop(); } catch (e) {} swapClean(20).catch(() => {}); });
@@ -840,7 +860,7 @@ export function boot({ emit }) {
   return {
     post(m) {
       if (m.type === 'start') { if (!started) begin(m); }
-      else if (m.type === 'key') { if (vm) Promise.resolve(vm.write(m.data)).catch(() => {}); }
+      else if (m.type === 'key') { if (!/^(\x1b\[(\?|>)?[\d;]*[Rcn]|\x1b\[[IO]|\x1b\][^\x07]*(\x07|\x1b\\))+$/.test(m.data)) typed = true; /* not the terminal's own replies (cursor/device reports, focus) */ if (vm) Promise.resolve(vm.write(m.data)).catch(() => {}); }
       else if (m.type === 'resize') { if (vm && m.cols && m.rows) vm.resize(m.cols, m.rows); }
       else if (m.type === 'save') { if (vm) Promise.resolve(vm.sync()).then(() => emit({ type: 'saved' }), () => emit({ type: 'saved' })); else emit({ type: 'saved' }); }
       else if (['store', 'store-do', 'mount', 'ls', 'get', 'put', 'rm'].includes(m.type)) {
