@@ -40,7 +40,7 @@ export function main({ args, sys, base: BASE, size: SIZE, envs = [] }) {
   const open = (p, fl, mode = 0o644) => { const fd = sys(257, [-100, BASE, fl, mode], cstr(String(p))).r; if (fd < 0) throw fail(fd, 'open', p); return fd; };
   const readAll = (fd, name) => {
     const parts = []; let n = 0;
-    for (;;) { const g = sys(0, [fd, BASE, CH], null, CH); if (g.r < 0) throw fail(g.r, 'read', name); if (g.r === 0 || !g.out) break; parts.push(g.out); n += g.out.length; }
+    for (;;) { const g = sys(0, [fd, BASE, CH], null, CH); if (g.r < 0) throw fail(g.r, 'read', name); if (g.r === 0 || !g.out) break; const o = g.out.subarray(0, g.r); parts.push(o); n += o.length; }
     return parts.length === 1 ? parts[0] : cat(parts);
   };
   const toBytes = (d) => (typeof d === 'string' ? enc.encode(d) : d instanceof Uint8Array ? d : ArrayBuffer.isView(d) ? new Uint8Array(d.buffer, d.byteOffset, d.byteLength) : enc.encode(String(d)));
@@ -64,8 +64,8 @@ export function main({ args, sys, base: BASE, size: SIZE, envs = [] }) {
       try {
         for (;;) {
           const g = sys(217, [fd, BASE, CH], null, CH); if (g.r < 0) throw fail(g.r, 'scandir', p); if (g.r === 0 || !g.out) break;
-          const dv = new DataView(g.out.buffer, g.out.byteOffset, g.out.length);
-          for (let o = 0; o + 19 <= g.out.length;) { const len = dv.getUint16(o + 16, true); if (!len) break; let e = o + 19; while (e < o + len && g.out[e]) e++; const n = dec.decode(g.out.subarray(o + 19, e)); if (n !== '.' && n !== '..') names.push(n); o += len; }
+          const bs = g.out.subarray(0, g.r), dv = new DataView(bs.buffer, bs.byteOffset, bs.length);
+          for (let o = 0; o + 19 <= bs.length;) { const len = dv.getUint16(o + 16, true); if (!len) break; let e = o + 19; while (e < o + len && bs[e]) e++; const n = dec.decode(bs.subarray(o + 19, e)); if (n !== '.' && n !== '..') names.push(n); o += len; }
         }
       } finally { sys(3, [fd]); }
       return names.sort();

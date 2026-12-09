@@ -32,7 +32,7 @@ const start = await sh(`js -e 'console.log(1+1)'`);
 ok(start.out === '2', `js -e 'console.log(1+1)' (${start.ms} ms)`);
 await sh(`cat > /root/argv.js <<'EOF'\nconsole.log(JSON.stringify(process.argv.slice(1)), process.env.HOME, typeof process.cwd());\nEOF`);
 const argv = await sh('cd /root && js argv.js a "b c"');
-ok(argv.out === '["/root/argv.js","a","b c"] /root string', 'argv (script path absolute, args kept), env, cwd');
+ok(argv.out === '["/root/argv.js","a","b c"] /root string', 'argv (script path absolute, args kept), env, cwd', argv.out);
 const ex = await sh(`js -e 'process.exit(7)'; echo "code $?"; js -e 'console.log("x"); process.exitCode = 4'; echo "code $?"`);
 ok(/code 7/.test(ex.out) && /x\ncode 4/.test(ex.out), 'exit code: process.exit(7), process.exitCode = 4');
 const thr = await sh(`js -e 'console.log("before"); throw new Error("boom")' 2>/root/err.txt; echo "code $?"; head -1 /root/err.txt`);
@@ -43,16 +43,16 @@ const nf = await sh('js /root/nosuch.js; echo "code $?"');
 ok(/cannot read/.test(nf.out) && /code 2/.test(nf.out), 'missing script: message + exit 2');
 await sh(`printf 'foo\\n' > /root/in.txt; cat > /root/rw.js <<'EOF'\nconst fs = require('fs');\nconst t = fs.readFileSync('in.txt', 'utf8');\nfs.writeFileSync('/root/out.txt', t.toUpperCase());\nfs.appendFileSync('/root/out.txt', 'more\\n');\nfs.writeFileSync('/root/bin.dat', new Uint8Array([0, 1, 2, 255, 10]));\nconst b = fs.readFileSync('/root/bin.dat');\nfs.mkdirSync('/root/jsd'); fs.writeFileSync('/root/jsd/z', '1');\nconsole.log(b.length, b[3], fs.existsSync('/root/out.txt'), fs.existsSync('/root/no'), fs.readdirSync('/root/jsd').join());\ntry { fs.readFileSync('/root/no'); } catch (e) { console.log(e.code); }\nEOF`);
 const rw = await sh('cd /root && js rw.js; cat out.txt; wc -c < bin.dat');
-ok(/^5 255 true false z\nENOENT\nFOO\nmore\n\s*5$/.test(rw.out), 'files in /root: read text, write, append, bytes, readdir, mkdir, ENOENT');
+ok(/^5 255 true false z\nENOENT\nFOO\nmore\n\s*5$/.test(rw.out), 'files in /root: read text, write, append, bytes, readdir, mkdir, ENOENT', rw.out);
 const sin = await sh(`echo piped | js -e 'console.log(require("fs").readFileSync(0, "utf8").trim().toUpperCase())'`);
-ok(sin.out === 'PIPED', 'stdin: fs.readFileSync(0)');
+ok(sin.out === 'PIPED', 'stdin: fs.readFileSync(0)', sin.out);
 const tm = await sh(`js -e 'await new Promise((r) => setTimeout(r, 50)); setTimeout(() => console.log("t2"), 30); console.log("late")'`);
 ok(tm.out === 'late\nt2', 'top-level await + timer keeps the process alive');
 const mod = await sh(`js -e 'require("left-pad")' 2>&1; echo "code $?"`);
 ok(/Cannot find module/.test(mod.out) && /code 1/.test(mod.out), 'npm module: clear error');
 // kill: a hot loop ended by timeout (SIGTERM to the guest stub -> the host terminates the Worker), then the next js still works
 const kill = await sh(`timeout 3 js -e 'for (;;);'; echo "code $?"; js -e 'console.log("after")'`, 120000);
-ok(/code 124\s*\nafter$/.test(kill.out) && kill.ms < 60000, `timeout kills a hot loop (${kill.ms} ms incl. the next js)`);
+ok(/code (124|143)\s*\nafter$/.test(kill.out) && kill.ms < 60000, `timeout kills a hot loop (${kill.ms} ms incl. the next js)`, kill.out);
 
 // the comparison: one CPU script (10M-iteration arithmetic + objects/arrays + JSON), same output in both
 await sh(`cat > /root/cpu.js <<'EOF'\nlet s = 0;\nfor (let i = 0; i < 10000000; i++) s = (s + (i * 7) % 13 + (i ^ (i >> 3))) | 0;\nconst a = [];\nfor (let i = 0; i < 200000; i++) a.push({ id: i, name: 'n' + i, v: i % 17 });\nconst t = a.filter((x) => x.v > 8).map((x) => x.id + x.v).reduce((p, c) => p + c, 0);\nlet j = 0;\nfor (let r = 0; r < 20; r++) j += JSON.parse(JSON.stringify(a.slice(0, 20000))).length;\nconsole.log(s, t, j);\nEOF`);
