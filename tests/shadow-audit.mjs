@@ -1,7 +1,8 @@
 // SHADOW-AUDIT (measure only, no fix): after the WebAssembly catalog programs are installed, every command that resolves to a catalog program but is also a BusyBox applet is
 // compared with `busybox <applet>` on a table of common calls: exit code, output (whitespace-normalised), time. Rule behind it: a catalog version must never be worse than BusyBox.
-// node tests/shadow-audit.mjs DIR   (DIR from tests/m3-prep.sh with the packages listed in shadow-audit.yml; needs `npm i unkernel@<pinned>`; GitHub Actions only)
-import { writeFileSync } from 'node:fs';
+// Child process (the driver tests/shadow-audit-run.mjs starts it and restarts it after a case hung the whole VM; progress = sa-*.json* files in the cwd).
+// node tests/shadow-audit.mjs DIR PKGS...   (SA_START=n skips the first n cases; DIR from tests/m3-prep.sh with the packages listed in shadow-audit.yml; needs `npm i unkernel@<pinned>`; GitHub Actions only)
+import { writeFileSync, appendFileSync } from 'node:fs';
 import { createKernel, fetchDistro, nodeFs } from 'unkernel';
 import { serveInkWasi } from '../inkwasi.js';
 
@@ -9,16 +10,15 @@ const DIR = process.argv[2];
 const strip = (s) => String(s).replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\r/g, '');
 const vm = await createKernel({ distro: await fetchDistro('alpine'), memoryMiB: 1536, mounts: { '/mnt/m3': { fs: nodeFs(DIR), readOnly: true } } });
 const host = serveInkWasi(vm.vsock, { log: () => {} });
-let stage = 'boot';
-const sh = async (cmd, timeout = 300000) => {
-  const t = performance.now(); let r; stage = cmd.slice(0, 90);
+const mark = (o) => writeFileSync('sa-cur.json', JSON.stringify(o)); // read by the driver: where the child is (a stuck child is killed there)
+const sh = async (cmd, timeout = 300000, m) => {
+  const t = performance.now(); let r; mark({ ...(m || { stage: cmd.slice(0, 60) }), t: Date.now() });
   try { r = await Promise.race([vm.exec('sh', ['-c', '. /etc/profile; export HOME=/root; ' + cmd], { user: 'root', cwd: '/root', timeout }), new Promise((ok) => setTimeout(() => ok({ stdout: '', stderr: 'host timeout', exitCode: -2 }), timeout + 5000))]); }
   catch (e) { r = { stdout: '', stderr: 'exec failed: ' + (e && e.message), exitCode: -1 }; }
   return { out: strip(r.stdout + r.stderr).trim(), stdout: strip(r.stdout), code: r.exitCode, ms: performance.now() - t };
 };
 const must = async (cmd, to) => { const r = await sh(cmd, to); console.log(`$ ${cmd.slice(0, 160)}\n${r.out.slice(-400)}\n(exit ${r.code}, ${r.ms.toFixed(0)} ms)`); return r; };
 const res = [];
-const wd0 = setTimeout(() => { writeFileSync('shadow-audit-summary.txt', `=== SUMMARY ===\nFAIL watchdog 780 s before the table, stuck in: ${stage}\n`); process.exit(4); }, 780000); // setup / fixtures stage
 
 const setup = await must('sh /mnt/m3/overlay/usr/local/sbin/inksoc-uk-setup /mnt/m3/overlay && cp /mnt/m3/wasm-catalog.local /etc/inksoc/ && apk add ' + process.argv.slice(3).join(' ') + ' 2>&1 | grep -E "^(OK|ERROR)|rror"', 900000);
 res.push([/OK/.test(setup.out), 'apk add of the catalog programs']);
@@ -102,73 +102,39 @@ const T = {
   vi: [['--help / version rc', '$C --version 2>&1 | busybox head -n 1 | busybox wc -l']], view: [['--version rc', '$C --version 2>&1 | busybox head -n 1 | busybox wc -l']],
 };
 
-const T0 = performance.now(), DEADLINE = 660000; // the whole table must end before the workflow's 900 s step limit: the summary is written from whatever finished
-writeFileSync('shadow-audit-summary.txt', ['=== SUMMARY ===', `${res[0][0] ? 'OK  ' : 'FAIL'} apk add; shadowed applets (${shadow.length}): ${shadow.join(' ')}`, 'FAIL the table did not finish (partial file written before the cases)'].join('\n') + '\n');
 const floor = (await sh('true')).ms;
 // one command string -> {rc, out, err, ms}; the case itself runs in a subshell, stdout+stderr cut to 3000 / 300 bytes so a huge output cannot stall the bridge
 const run = async (name, impl, cmd) => {
   const C = impl === 'wasm' ? name : 'busybox ' + name;
   const script = `cd /tmp/sa; ( ${cmd.split('$C').join(C)} ) > /tmp/o.txt 2> /tmp/e.txt < /dev/null; echo "@@rc=$?"; busybox head -c 3000 /tmp/o.txt; echo; echo "@@err"; busybox head -c 300 /tmp/e.txt`;
-  const r = await sh('busybox timeout 40 sh -c \'' + script.replace(/'/g, `'\\''`) + '\' 2>&1', 60000);
+  const r = await sh('busybox timeout 40 sh -c \'' + script.replace(/'/g, `'\\''`) + '\' 2>&1', 60000, { idx: cur.idx, name, label: cur.label, impl });
   const m = /@@rc=(\d+)\n([\s\S]*?)\n?@@err\n([\s\S]*)$/.exec(r.stdout);
   return m ? { rc: +m[1], out: m[2], err: m[3].trim(), ms: Math.max(0.1, r.ms - floor) } : { rc: r.code === -1 ? -9 : 250, out: '', err: 'no result: ' + r.out.slice(0, 120), ms: r.ms - floor, broken: true };
 };
 const norm = (s) => s.split('\n').map((l) => l.replace(/[ \t]+/g, ' ').trim()).join('\n').replace(/\n+$/, '');
-clearTimeout(wd0);
-const wd = setTimeout(() => { try { finish(`watchdog 780 s, stuck in: ${stage}`); } catch (e) { console.log('finish failed', e); process.exit(3); } }, 780000);
-const rows = []; // {name, label, ok, why, wms, bms}
 const tested = Object.keys(T).filter((n) => shadow.includes(n));
 const untested = shadow.filter((n) => !T[n]);
-console.log('tested:', tested.join(' '), '| shadowed, no table:', untested.join(' '));
-const notRun = [], hung = new Set();
-for (const name of tested) {
-  for (const [label, cmd, flag] of T[name]) {
-    if (hung.has(name) || performance.now() - T0 > DEADLINE) { notRun.push(name + (rows.some((r) => r.name === name) ? ' (part)' : '')); break; }
-    const w = await run(name, 'wasm', cmd), b = await run(name, 'bb', cmd);
-    let w2 = w, b2 = b; // second run only for the time (min of 2), and only when the first was quick
-    if (w.ms < 5000 && !w.broken) { w2 = await run(name, 'wasm', cmd); b2 = await run(name, 'bb', cmd); }
-    if (w.broken && w.ms > 35000) hung.add(name); // a hang: skip the rest of this command's cases
-    const wms = Math.min(w.ms, w2.ms), bms = Math.min(b.ms, b2.ms);
-    let why = '';
-    if (b.broken && !w.broken) why = ''; // BusyBox cannot do it: nothing to compare against
-    else if (w.rc !== b.rc) why = `exit ${w.rc} vs BusyBox ${b.rc}${w.err ? ' (' + w.err.split('\n')[0].slice(0, 60) + ')' : ''}`;
-    else if (flag === 'e') { if (!!w.err !== !!b.err) why = `stderr ${w.err ? 'only WASM' : 'only BusyBox'}`; }
-    else if (norm(w.out) !== norm(b.out)) { const a = norm(w.out).split('\n'), c = norm(b.out).split('\n'); let i = 0; while (i < a.length && a[i] === c[i]) i++; why = `output differs at line ${i + 1}: WASM "${(a[i] || '<end>').slice(0, 40)}" vs BB "${(c[i] || '<end>').slice(0, 40)}"`; }
-    const row = { name, label, ok: !why, why, wms, bms, werr: w.err.slice(0, 80) };
-    rows.push(row);
-    console.log(`${row.ok ? 'ok   ' : 'WORSE'} ${name} [${label}] wasm ${wms.toFixed(0)} ms, bb ${bms.toFixed(0)} ms${why ? ' | ' + why : ''}`);
-  }
+writeFileSync('sa-shadow.json', JSON.stringify({ shadow, tested, untested, apk: res[0][0] }));
+const cases = [];
+for (const name of tested) for (const [label, cmd, flag] of T[name]) cases.push({ name, label, cmd, flag });
+console.log('tested:', tested.join(' '), '| shadowed, no table:', untested.join(' '), '|', cases.length, 'cases, start at', START);
+let cur = {};
+for (let idx = START; idx < cases.length; idx++) {
+  const { name, label, cmd, flag } = cases[idx];
+  cur = { idx, label };
+  const w = await run(name, 'wasm', cmd), b = await run(name, 'bb', cmd);
+  let w2 = w, b2 = b; // second run only for the time (min of 2), and only when the first was quick
+  if (w.ms < 5000 && !w.broken) { w2 = await run(name, 'wasm', cmd); b2 = await run(name, 'bb', cmd); }
+  const wms = Math.min(w.ms, w2.ms), bms = Math.min(b.ms, b2.ms);
+  let why = '';
+  if (b.broken && !w.broken) why = ''; // BusyBox cannot do it: nothing to compare against
+  else if (w.rc !== b.rc) why = `exit ${w.rc} vs BusyBox ${b.rc}${w.err ? ' (' + w.err.split('\n')[0].slice(0, 60) + ')' : ''}`;
+  else if (flag === 'e') { if (!!w.err !== !!b.err) why = `stderr ${w.err ? 'only WASM' : 'only BusyBox'}`; }
+  else if (norm(w.out) !== norm(b.out)) { const a = norm(w.out).split('\n'), c = norm(b.out).split('\n'); let i = 0; while (i < a.length && a[i] === c[i]) i++; why = `output differs at line ${i + 1}: WASM "${(a[i] || '<end>').slice(0, 40)}" vs BB "${(c[i] || '<end>').slice(0, 40)}"`; }
+  const row = { idx, name, label, ok: !why, why, wms, bms };
+  appendFileSync('sa-rows.jsonl', JSON.stringify(row) + '\n');
+  console.log(`${row.ok ? 'ok   ' : 'WORSE'} ${name} [${label}] wasm ${wms.toFixed(0)} ms, bb ${bms.toFixed(0)} ms${why ? ' | ' + why : ''}`);
 }
-
-function finish(reason) {
-// ---- per command verdict
-const verdict = {};
-const ran = tested.filter((n) => rows.some((r) => r.name === n));
-for (const name of ran) {
-  const rs = rows.filter((r) => r.name === name), bad = rs.filter((r) => !r.ok);
-  const slow = rs.filter((r) => r.wms > 2 * r.bms && r.wms - r.bms > 150).sort((p, q) => (q.wms - q.bms) - (p.wms - p.bms));
-  const tw = rs.reduce((s, r) => s + r.wms, 0), tb = rs.reduce((s, r) => s + r.bms, 0);
-  verdict[name] = { v: bad.length ? 'WORSE' : slow.length ? 'SLOWER' : 'OK', bad, slow, n: rs.length, tw, tb };
-}
-const vs = (k) => ran.filter((n) => verdict[n].v === k);
-const short = (r) => `${r.label}: ${r.why}`.slice(0, 110);
-const out = ['=== SUMMARY ==='];
-if (reason) out.push(`FAIL partial: ${reason}`);
-out.push(`${res[0][0] ? 'OK  ' : 'FAIL'} apk add; ${shadow.length} BusyBox applets resolve to a catalog program (${shadow.join(' ')}); ${rows.length} cases on ${ran.length} commands [CI-Node]`);
-out.push(`OK (${vs('OK').length}): ${vs('OK').join(' ') || '-'}`);
-out.push(`SLOWER (${vs('SLOWER').length}; WASM > 2x and > 150 ms more): ${vs('SLOWER').map((n) => { const s = verdict[n].slow[0]; return `${n} (${s.label} ${(s.wms / s.bms).toFixed(1)}x, ${s.wms.toFixed(0)} vs ${s.bms.toFixed(0)} ms)`; }).join('; ') || '-'}`);
-for (const n of vs('WORSE')) out.push(`WORSE ${n} (${verdict[n].bad.length}/${verdict[n].n} cases): ${short(verdict[n].bad[0])}${verdict[n].bad.length > 1 ? `; also: ${verdict[n].bad.slice(1, 3).map((r) => r.label).join(', ')}` : ''}`);
-if (untested.length) out.push(`UNTESTED (no table): ${untested.join(' ')}`);
-if (notRun.length) out.push(`NOT RUN (time budget or hang): ${notRun.join(' ')}`);
-const tests = vs('WORSE').length + vs('SLOWER').length;
-out.push(`RECOMMEND: ${tests ? `fall back to BusyBox or fix: ${[...vs('WORSE'), ...vs('SLOWER')].join(', ')}; per-command cases in shadow-audit-details.txt (artifact)` : 'no shadowed applet is worse than BusyBox on this table: nothing to fall back'}`);
-const det = [...out.slice(0, 1), ...rows.map((r) => `${r.ok ? 'ok   ' : 'WORSE'} ${r.name} [${r.label}] wasm ${r.wms.toFixed(0)} ms bb ${r.bms.toFixed(0)} ms${r.why ? ' | ' + r.why : ''}`)];
-const text = out.join('\n');
-console.log(text);
-writeFileSync('shadow-audit-summary.txt', text + '\n');
-writeFileSync('shadow-audit-details.txt', det.join('\n') + '\n');
+writeFileSync('sa-done', '1');
 host.close();
-process.exit(res.every((r) => r[0]) && !reason ? 0 : 1);
-}
-clearTimeout(wd);
-finish('');
+process.exit(0);

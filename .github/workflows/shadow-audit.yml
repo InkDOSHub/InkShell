@@ -2,7 +2,7 @@ name: SHADOW-AUDIT measure
 # Item SHADOW-AUDIT (measure only, no fix): BusyBox applets that resolve to a WebAssembly catalog program after the catalog install, WASM vs `busybox <applet>` (tests/shadow-audit.mjs).
 on:
   push:
-    paths: ['tests/shadow-audit.mjs', '.github/workflows/shadow-audit.yml']
+    paths: ['tests/shadow-audit.mjs', 'tests/shadow-audit-run.mjs', '.github/workflows/shadow-audit.yml']
   workflow_dispatch:
 env:
   UK_VERSION: 0.3.0-261130-3ef745b
@@ -16,7 +16,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 24 }
       - name: syntax
-        run: node --check tests/shadow-audit.mjs
+        run: node --check tests/shadow-audit.mjs && node --check tests/shadow-audit-run.mjs
       - name: unkernel from npm (pinned version)
         run: npm i --no-audit --no-fund --no-save --no-package-lock unkernel@$UK_VERSION
       - name: catalog files (sha256 checked) + overlay into the mount folder
@@ -24,7 +24,7 @@ jobs:
       - name: shadowed applets, WASM vs BusyBox [CI-Node]
         run: |
           F=; node --v8-options | grep -q -- '--experimental-wasm-exnref' && F=--experimental-wasm-exnref
-          cd $RUNNER_TEMP && timeout 900 node $F $GITHUB_WORKSPACE/tests/shadow-audit.mjs $RUNNER_TEMP/m3 $PKGS 2>&1 | tee shadow-audit.log | grep -v '^\[inkwasi\]'
+          cd $RUNNER_TEMP && timeout 1000 node $F $GITHUB_WORKSPACE/tests/shadow-audit-run.mjs $RUNNER_TEMP/m3 $PKGS 2>&1 | tee shadow-audit.log | grep -v '^\[inkwasi\]'
       - name: Summary
         if: always()
         run: |
