@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/bin/busybox sh
 # apk for this terminal.
 # - Commands that change the system (add, del, update...) need root, so for a normal user they go
 #   through sudo (asks your password), as "sudo apk ..." would. Run as a user, apk could not set the
