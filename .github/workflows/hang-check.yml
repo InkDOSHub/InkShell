@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 env:
   UK_VERSION: 0.3.0-261130-3ef745b
-  PKGS: coreutils sort hashtools sed findutils onetrue-awk tar gzip xz bzip2 bc less grep diffutils cmp patch unzip zip vim
+  PKGS: coreutils sort hashtools sed findutils onetrue-awk tar gzip xz bzip2 bc less grep diffutils cmp diff3 sdiff patch unzip zip vim
 jobs:
   hang-check:
     runs-on: ubuntu-latest

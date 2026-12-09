@@ -1,0 +1,29 @@
+name: DEV-CHECK inkcheck reliability score on the real page
+# Item DEV-CHECK (owner 9/12): the guest command inkcheck, then a page reload and inkcheck --after (unkernel, WebKit).
+on:
+  pull_request:
+    paths: ['tests/dev-check.mjs', '.github/workflows/dev-check.yml', 'overlay/usr/local/bin/inkcheck', 'overlay.tar']
+  workflow_dispatch:
+jobs:
+  dev-check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: syntax
+        run: sh -n overlay/usr/local/bin/inkcheck && node --check tests/dev-check.mjs
+      - name: Playwright 1.65.1 (WebKit)
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
+      - name: DEV-CHECK [CI-WebKit]
+        timeout-minutes: 25
+        shell: bash
+        env:
+          BROWSER: webkit
+        run: set -o pipefail; timeout 1440 node tests/dev-check.mjs 2>&1 | tee dev-check.log
+      - name: Summary
+        if: always()
+        run: '{ cat dev-check-summary.txt 2>/dev/null || { echo "=== SUMMARY ==="; echo "FAIL dev-check did not finish"; tail -n 8 dev-check.log; }; } | tee -a "$GITHUB_STEP_SUMMARY"'

@@ -60,6 +60,8 @@ install_one() {
     printf '%s\n%s\n' "$sum" "$main" > "$DB/$1"
     echo "$1: from this page's mirror (a $(stat -c %s "$main")-byte stub here; the page loads the module when it runs)" >&2
   else
+  # item CAT-UPGRADE: the page refreshes a stub in the background (INKSOC_MIRROR_ONLY): never a big download for that
+  if [ -n "$INKSOC_MIRROR_ONLY" ]; then echo "ERROR: $1: the new build is not in this page's mirror" >&2; return 1; fi
   fetch() {
     case "$url" in
       file://*) cat "${url#file://}" ;;
@@ -131,6 +133,20 @@ install_one() {
   install_with $with
 }
 install_with() { for w in "$@"; do [ -n "$(entry "$w")" ] && { install_one "$w" || return 1; }; done; return 0; }
+# item CAT-UPGRADE: "apk upgrade" also moves installed WebAssembly programs to the catalog's current build (checksum differs)
+upgrade_wasm() {
+  [ -d "$DB" ] || return 0
+  rcu=0
+  for f in "$DB"/*; do
+    [ -f "$f" ] || continue
+    n=${f##*/}; case "$n" in *.made) continue ;; esac
+    e=$(entry "$n"); [ -n "$e" ] || continue
+    [ "$(head -n1 "$f")" = "$(field "$e" 3)" ] && continue
+    echo "($n) newer WebAssembly build in the catalog, upgrading"
+    install_one "$n" || rcu=1
+  done
+  return $rcu
+}
 del_one() {
   tail -n +2 "$DB/$1" | while read -r f; do if [ -d "$f" ] && [ ! -L "$f" ]; then rm -rf "$f"; else rm -f "$f"; fi; done
   rm -f "$DB/$1"; echo "($1) WebAssembly build removed"
@@ -263,6 +279,8 @@ info)
 esac
 case "$cmd" in upgrade|fix|update)
   # item B3: --native (and --x86) mean nothing to the real apk: strip them, as "add" does
-  w=$#; for a in "$@"; do case "$a" in --native|--x86) ;; *) set -- "$@" "$a" ;; esac; done; shift "$w"
-  timed_apk "$@"; exit $? ;; esac
+  w=$#; for a in "$@"; do case "$a" in --native|--x86) ;; --no-mirror) INKSOC_NO_MIRROR=1 ;; *) set -- "$@" "$a" ;; esac; done; shift "$w"
+  rcw=0
+  if [ "$cmd" = upgrade ]; then upgrade_wasm || rcw=1; fi
+  timed_apk "$@"; rcx=$?; [ "$rcx" -ne 0 ] && exit "$rcx"; exit "$rcw" ;; esac
 exec $APK "$@"

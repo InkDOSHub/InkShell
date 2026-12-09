@@ -1,5 +1,7 @@
 // PY-LIBS measure (1 pt): can numpy/pandas/Pillow run on the catalog python3.wasm? [CI-Node]
 // node tests/py-libs.mjs PYWASM   (GitHub Actions only, .github/workflows/py-libs.yml)
+// python3 imports the terminal functions of the page (inksoc.*); "not a tty" answers (item MAIN-RED)
+const INKSOC_STUB = { tty_get: () => 1, tty_set: () => 1, tty_size: () => 1 };
 import { WASI } from 'node:wasi';
 import { readFileSync, writeFileSync, mkdtempSync, appendFileSync, openSync, closeSync, statSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -41,7 +43,7 @@ writeFileSync(join(dir, 'probe.py'), PROBE);
 const mod = await WebAssembly.compile(readFileSync(file));
 const o = join(dir, 'out.txt'); writeFileSync(o, ''); const fd = openSync(o, 'w');
 const w = new WASI({ version: 'preview1', args: ['python3', '/w/probe.py'], env: { HOME: '/w' }, preopens: { '/w': dir }, stdout: fd, stderr: fd, returnOnExit: true });
-const inst = await WebAssembly.instantiate(mod, w.getImportObject());
+const inst = await WebAssembly.instantiate(mod, { ...w.getImportObject(), inksoc: INKSOC_STUB });
 const rc = w.start(inst); closeSync(fd);
 const wasmOut = readFileSync(o, 'utf8');
 console.log(wasmOut);

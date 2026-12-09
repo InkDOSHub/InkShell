@@ -47,6 +47,7 @@ ${b}Files${n}
 
 ${b}Speed${n}
   bench           CPU, memory, compression and file test, with times
+  inkcheck        reliability checklist with a score (inkcheck --rounds 3; reload the page, then inkcheck --after)
   inkmenu         InkDOS Hub menu: files, PDF, images, media (numbered; needs inkdos-setup once)
 
 ${b}Not yet${n}

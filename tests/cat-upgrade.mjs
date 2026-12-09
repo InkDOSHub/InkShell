@@ -1,0 +1,97 @@
+// Item CAT-UPGRADE (owner 10/12): a catalog update must not break installed programs.
+// (1) inkwasi.js fromMirror: a stub whose sha256 left the mirror runs the catalog's newer build (one dim line, stub refreshed in the
+//     background), or falls back to the release download, or says clearly that it is offline; never hangs.
+// (2) apk wrapper: "apk add NAME" and "apk upgrade" move an installed WebAssembly program to the catalog's new sha256.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import { stubOf, fromMirror } from '../inkwasi.js';
+
+const root = process.cwd();
+const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
+const res = [];
+const check = (ok, name, extra) => { res.push([ok, name]); console.log((ok ? 'OK   ' : 'FAIL ') + name + (ok ? '' : '\n' + String(extra || '').slice(-800))); };
+const strip = (s) => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
+
+// ---- (1) inkwasi.js
+const sect = (name, text) => { // wasm custom section
+  const body = Buffer.concat([Buffer.from([name.length]), Buffer.from(name), Buffer.from(text)]);
+  return Buffer.concat([Buffer.from([0]), Buffer.from([body.length]), body]);
+};
+const wasm = (tag) => Buffer.concat([Buffer.from([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]), sect('tag', tag)]);
+const OLD = wasm('old-build'), NEW = wasm('new-build');
+const stubBytes = Buffer.concat([Buffer.from([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]), sect('inksoc.mirror', `${sha(OLD)} ${OLD.length} prog`)]);
+const stub = stubOf(new Uint8Array(stubBytes));
+check(stub && stub.sha === sha(OLD) && stub.name === 'prog', 'stubOf reads the stub', JSON.stringify(stub));
+const mk = (opts) => ({ mods: new Map(), mirrorGets: new Map(), stats: { mirror: 0 }, opts });
+const remember = (srv) => (k, e) => srv.mods.set(k, e);
+const mirror = new Map([[sha(NEW), NEW]]); // the mirror has only the new build
+
+{ // old build still in the mirror: runs it, no note
+  const m = new Map([[sha(OLD), OLD]]);
+  const srv = mk({ fetchModule: async (s) => m.get(s) || null });
+  const e = await fromMirror(srv, stub, remember(srv));
+  check(e && e.module && !e.note, 'build still in the mirror: runs, no update line');
+}
+{ // old build gone, the catalog names the new one, the mirror has it
+  const calls = [];
+  const srv = mk({ fetchModule: async (s) => mirror.get(s) || null, catalogSha: async () => sha(NEW), refreshStub: async (n, mo) => { calls.push([n, mo]); return { ok: true }; } });
+  const e = await fromMirror(srv, stub, remember(srv));
+  check(e && e.module && e.note === 'prog: updated to the new catalog version' && JSON.stringify(calls) === '[["prog",true]]' && srv.mods.has('sha:' + sha(NEW)),
+    'old sha not in the mirror: runs the catalog build, update line, stub refresh asked once (mirror only)', JSON.stringify([e && e.note, calls]));
+}
+{ // old build gone, no newer one in the mirror: the real file from the release URL (--no-mirror path), next run works
+  const calls = [];
+  const srv = mk({ fetchModule: async () => null, catalogSha: async () => sha(Buffer.from('not in mirror')), refreshStub: async (n, mo) => { calls.push([n, mo]); return { ok: true }; } });
+  const err = await fromMirror(srv, stub, remember(srv)).then(() => null, (x) => x);
+  check(err && /downloaded from its release page; run the command again/.test(err.message) && JSON.stringify(calls) === '[["prog",false]]', 'no newer build in the mirror: falls back to the release download automatically', err && err.message);
+}
+{ // offline: the download fails -> clear message, quickly
+  const srv = mk({ fetchModule: async () => null, catalogSha: async () => null, refreshStub: async () => ({ ok: false, msg: 'download failed: connection closed' }) });
+  const t = Date.now();
+  const err = await fromMirror(srv, stub, remember(srv)).then(() => null, (x) => x);
+  check(err && /connect to the network and run: apk add --no-mirror prog/.test(err.message) && /connection closed/.test(err.message) && Date.now() - t < 2000, 'offline: clear message, no hang', err && err.message);
+}
+{ // no helpers at all (old host): the old message
+  const srv = mk({ fetchModule: async () => null });
+  const err = await fromMirror(srv, stub, remember(srv)).then(() => null, (x) => x);
+  check(err && /does not have it now/.test(err.message), 'without page helpers: the old message stays');
+}
+
+// ---- (2) apk wrapper
+const d = fs.mkdtempSync(path.join(os.tmpdir(), 'catup-'));
+fs.mkdirSync(d + '/bin');
+fs.writeFileSync(d + '/fake', '#!/bin/sh\necho "FAKEAPK $*" >> ' + d + '/log\necho done\nexit 0\n', { mode: 0o755 });
+const catalog = (tag) => { // one program "prog" in two versions
+  fs.writeFileSync(d + '/v-' + tag, 'PROGRAM-' + tag);
+  fs.writeFileSync(d + '/cat', `# test\nprog\t${d}/v-${tag}\t${sha('PROGRAM-' + tag)}\t${('PROGRAM-' + tag).length}\tMIT\t${d}/bin/prog\ttest program\n`);
+};
+const apk = (args, env = {}) => {
+  const r = spawnSync('sh', [root + '/overlay/usr/local/bin/apk', ...args], { env: { PATH: process.env.PATH, INKSOC_APK: d + '/fake', INKSOC_CATS: d + '/cat', INKSOC_WASM_DB: d + '/db', ...env }, encoding: 'utf8', timeout: 60000 });
+  return { rc: r.status, out: strip((r.stdout || '') + (r.stderr || '')) };
+};
+catalog('1');
+let r = apk(['add', 'prog']);
+check(r.rc === 0 && fs.readFileSync(d + '/bin/prog', 'utf8') === 'PROGRAM-1', 'apk add installs the first build', r.out);
+r = apk(['add', 'prog']);
+check(/already installed/.test(r.out), 'apk add again, same build: already installed', r.out);
+catalog('2');
+r = apk(['add', 'prog']);
+check(r.rc === 0 && !/already installed/.test(r.out) && fs.readFileSync(d + '/bin/prog', 'utf8') === 'PROGRAM-2', 'apk add with a changed catalog sha upgrades it (no "already installed")', r.out);
+catalog('3');
+r = apk(['upgrade']);
+check(r.rc === 0 && /upgrading/.test(r.out) && fs.readFileSync(d + '/bin/prog', 'utf8') === 'PROGRAM-3' && /FAKEAPK upgrade/.test(fs.readFileSync(d + '/log', 'utf8')), 'apk upgrade moves installed WebAssembly programs to the catalog build and still runs the real apk upgrade', r.out);
+r = apk(['upgrade']);
+check(r.rc === 0 && !/upgrading/.test(r.out), 'apk upgrade again: nothing to do', r.out);
+catalog('4');
+r = apk(['add', 'prog'], { INKSOC_MIRROR_ONLY: '1' });
+check(r.rc === 1 && /not in this page's mirror/.test(r.out) && fs.readFileSync(d + '/bin/prog', 'utf8') === 'PROGRAM-3', 'background refresh (mirror only) never downloads a file', r.out);
+
+const failed = res.filter((x) => !x[0]).map((x) => 'FAIL ' + x[1]);
+const summary = ['=== SUMMARY ===', ...failed, `${res.length - failed.length}/${res.length} checks passed (${failed.length ? 'FAIL above' : 'all OK'}) [CI-Node]`].join('\n');
+console.log(summary);
+fs.writeFileSync('cat-upgrade-summary.txt', summary + '\n');
+if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, '```\n' + summary + '\n```\n');
+process.exit(failed.length ? 1 : 0);

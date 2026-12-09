@@ -15,7 +15,7 @@
    Page parameters: ?mem=MiB (default 384), ?net=0, ?wisp=wss://..., ?data=0 (no persistent disk), ?ukmirror=0 (no
    stubs: apk downloads in the guest, as before). */
 import { createKernel, checkSupport, ConsoleRouter } from './vendor/unkernel/web.mjs?v=3';
-import { serveInkWasi } from './inkwasi.js?v=22';
+import { serveInkWasi } from './inkwasi.js?v=23';
 import { hostMount } from './mnt-fs.js?v=2';
 import { install as gcProbe } from './gcprobe.js?v=12';
 
@@ -40,8 +40,19 @@ const KERNEL = new URL('vendor/unkernel/unkernel.wasm?v=3', location.href);
 // "unkernel.cmdline" of unkernel.wasm, read with tools in the ROOT PR; check it again when the kernel changes) plus
 // kw.user=, which `kwbox tty login` reads for the console's user. ?user=NAME keeps another one (e.g. ?user=user).
 const BOOT_CMDLINE = 'console=hvc0 rdinit=/init';
+/* item TZ (owner 10/12: the guest showed UTC): the browser's time zone for the guest. kw.tzname = IANA name (used when the
+   guest has /usr/share/zoneinfo/<name>, apk add tzdata), kw.tz = POSIX TZ for the current offset (musl needs no tzdata). */
+function tzArgs() {
+  try {
+    const m = -new Date().getTimezoneOffset(), a = Math.abs(m), hh = String(Math.floor(a / 60)).padStart(2, '0'), mm = a % 60;
+    const name = (Intl.DateTimeFormat().resolvedOptions().timeZone || '').replace(/[^A-Za-z0-9_+\/-]/g, '');
+    const label = (m < 0 ? '-' : '+') + hh + (mm ? String(mm).padStart(2, '0') : '');
+    const posix = '<' + label + '>' + (m > 0 ? '-' : '') + Math.floor(a / 60) + (mm ? ':' + String(mm).padStart(2, '0') : '');
+    return ' kw.tz=' + posix + (name ? ' kw.tzname=' + name : '');
+  } catch { return ''; }
+}
 const CONSOLE_USER = (new URLSearchParams(location.search).get('user') || 'root').replace(/[^a-z0-9_-]/g, '') || 'root';
-const OVERLAY = new URL('overlay.tar?v=112', location.href).href;
+const OVERLAY = new URL('overlay.tar?v=115', location.href).href;
 const MIRROR_TXT = new URL('catalog/mirror.txt?v=4', location.href).href;
 
 /* item M11d: catalog/mirror.txt (SHA256 TAB SIZE TAB PATH) -> Map sha256 -> { size, url }; its text goes to the guest */
@@ -380,7 +391,7 @@ export function boot({ emit }) {
   }
   const later = []; // messages that need the kernel (store, files, mounts) before it is up
   const PATH = 'export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin; ';
-  const root = (cmd, args = [], o = {}) => vm.exec('sh', ['-c', PATH + cmd, ...args], { user: 'root', timeout: 120000, ...o });
+  const root = (cmd, args = [], o = {}) => vm.exec('/bin/busybox', ['sh', '-c', PATH + cmd, ...args], { user: 'root', timeout: 120000, ...o });
 
   /* item M6: the WebAssembly catalog (apk add) and inkvideo. overlay.tar into the guest, inksoc-uk-setup
      (binfmt_misc -> inkwasi), then this page answers the programs' calls (inkwasi.js). */
@@ -434,11 +445,32 @@ export function boot({ emit }) {
       mst.fetched++; mst.bytes += b.length; mst.ms += Math.round(performance.now() - t);
       return b;
     };
-    wasi = serveInkWasi(vm.vsock, { sid, fetchModule, wasiWorkerUrl: new URL('wasi-worker.js?v=115', location.href).href, log: (x) => console.log('[inkwasi] ' + x) });
+    // item CAT-UPGRADE: an installed stub names a build the mirror lost (catalog update): the guest's catalog says which one is current
+    const catalogSha = async (name) => {
+      if (!/^[\w.+-]+$/.test(name)) return null;
+      const r = await root("awk -F '\\t' -v n=" + name + " '!/^#/ && $1 == n { print $3; exit }' /etc/inksoc/wasm-catalog.local /etc/inksoc/wasm-catalog 2>/dev/null", [], { timeout: 20000 });
+      const sh = r && r.exitCode === 0 ? (r.stdout || '').trim() : '';
+      return /^[0-9a-f]{64}$/.test(sh) ? sh : null;
+    };
+    const refreshStub = async (name, mirrorOnly) => { // "apk add NAME" (stub for the new build) or "apk add --no-mirror NAME" (real file, release URL)
+      if (!/^[\w.+-]+$/.test(name)) return { ok: false, msg: 'bad name' };
+      const env = mirrorOnly ? 'INKSOC_MIRROR_ONLY=1 ' : 'INKSOC_LIMIT_WAIT=5 INKSOC_RETRY_WAIT=1 INKSOC_APK_TRIES=2 ';
+      const r = await root('f=/tmp/.catup.$$; ' + env + 'apk add ' + (mirrorOnly ? '' : '--no-mirror ') + name + ' > $f 2>&1 < /dev/null; rc=$?; tail -n 2 $f; rm -f $f; exit $rc', [], { timeout: mirrorOnly ? 60000 : 240000 }).catch((e) => ({ exitCode: 1, stdout: String(e && e.message || e) }));
+      const out = (r.stdout || '').trim().split('\n').pop();
+      return r.exitCode === 0 ? { ok: true } : { ok: false, msg: out.replace(/^ERROR: /, '').slice(0, 120) || 'offline?' };
+    };
+    wasi = serveInkWasi(vm.vsock, { sid, fetchModule, catalogSha, refreshStub, wasiWorkerUrl: new URL('wasi-worker.js?v=115', location.href).href, log: (x) => console.log('[inkwasi] ' + x) });
     info.wasi = sw ? 'ready' : 'no service worker';
     info.wasiMs = Math.round(performance.now() - tw);
     info.inkwasi = wasi.stats;
     if (!sw) dim('[WebAssembly programs need the service worker of this page: reload it once]');
+    // item SH-DEFAULT: /bin/sh = dash (a WebAssembly program, so only now that the host above answers; inksh tests it first and
+    // keeps BusyBox on any failure). Not without the service worker, not with ?sh=busybox. The login shell stays BusyBox ash.
+    if (sw && q.get('sh') !== 'busybox') {
+      const r = await root('/usr/local/bin/inksh auto', [], { timeout: 90000 }).catch((e) => ({ stdout: '', stderr: String(e && e.message || e) }));
+      info.sh = ((r.stdout || '') + (r.stderr || '')).trim().split('\n').pop();
+      console.log('[inksh] ' + info.sh);
+    } else if (vm) root('echo "busybox (' + (sw ? '?sh=busybox' : 'no service worker') + ')" > /run/inksoc-sh').catch(() => {});
     try {
       const h = CONSOLE_USER === 'root' ? { stdout: '/root' } /* item ROOT: the console's home */ : await root('for d in /home/*/; do [ -d "$d" ] && { echo "${d%/}"; exit; }; done; echo /root');
       home = h.stdout.trim() || '/root';
@@ -557,7 +589,7 @@ export function boot({ emit }) {
       if (m.file) {
         let ok = false;
         try {
-          const pr = await vm.spawn('sh', ['-c', PATH + 'd=$(dirname -- "$0"); n=; [ -d "$d" ] || n=1; mkdir -p -- "$d" && cat > "$0" && chown "$(stat -c %u:%g -- "$1")" -- "$0" && { [ -z "$n" ] || case $d in "$1"/*) chown "$(stat -c %u:%g -- "$1")" -- "$d" ;; esac; }', p, home], { user: 'root', pty: false });
+          const pr = await vm.spawn('/bin/busybox', ['sh', '-c', PATH + 'd=$(dirname -- "$0"); n=; [ -d "$d" ] || n=1; mkdir -p -- "$d" && cat > "$0" && chown "$(stat -c %u:%g -- "$1")" -- "$0" && { [ -z "$n" ] || case $d in "$1"/*) chown "$(stat -c %u:%g -- "$1")" -- "$d" ;; esac; }', p, home], { user: 'root', pty: false });
           pr.stdout.pipeTo(new WritableStream()).catch(() => {}); pr.stderr.pipeTo(new WritableStream()).catch(() => {});
           const w = pr.stdin.getWriter();
           for (let off = 0; off < m.file.size; off += 1 << 20) await w.write(new Uint8Array(await m.file.slice(off, off + (1 << 20)).arrayBuffer()));
@@ -758,7 +790,7 @@ export function boot({ emit }) {
       if (q.get('ukfail') === '1') throw new Error('boot failure forced by ?ukfail=1');
       vm = await Promise.race([createKernel({
         kernel: KERNEL, distro: DISTRO, memoryMiB: mem, net, disks, worker: WORKER, ...(cpus > 1 ? { cpus } : {}),
-        cmdline: BOOT_CMDLINE + ' kw.user=' + CONSOLE_USER, // item ROOT (owner 6/12): the console opens as root
+        cmdline: BOOT_CMDLINE + ' kw.user=' + CONSOLE_USER + tzArgs(), // item ROOT (owner 6/12): the console opens as root; TZ: the browser's time zone
         consoleSize: size,
         onOutput: (b) => router.write(b),
         onDiskError: diskError,
@@ -786,7 +818,7 @@ export function boot({ emit }) {
     }
     // item M7: the Hub terminal commands need python3, ffmpeg, ImageMagick, qpdf, 7-Zip: `inkdos-setup` installs them on demand
     fetch(new URL('inkdos-setup.sh?v=1', location.href)).then((r) => r.ok ? r.text() : Promise.reject(new Error(r.status)))
-      .then((t) => vm && vm.exec('sh', ['-c', 'cat > /usr/local/bin/inkdos-setup && chmod +x /usr/local/bin/inkdos-setup'], { user: 'root', input: t }))
+      .then((t) => vm && vm.exec('/bin/busybox', ['sh', '-c', 'cat > /usr/local/bin/inkdos-setup && chmod +x /usr/local/bin/inkdos-setup'], { user: 'root', input: t }))
       .then(() => dim('Hub terminal commands (apps/comandos): run  inkdos-setup  once to install their tools (python3, ffmpeg, ImageMagick, qpdf, 7-Zip).'))
       .catch((e) => console.log('inkdos-setup not installed: ' + (e && e.message || e)));
     if (dead) { vm.stop(); return; }
