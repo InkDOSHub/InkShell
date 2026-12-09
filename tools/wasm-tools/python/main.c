@@ -8,6 +8,9 @@ PyMODINIT_FUNC PyInit__imagingft(void);
 PyMODINIT_FUNC PyInit__webp(void);
 PyMODINIT_FUNC PyInit__imagingmath(void);
 PyMODINIT_FUNC PyInit__imagingmorph(void);
+/* item PY-EDIT: _lzma (CPython's own _lzmamodule.c over liblzma) and readline (python/readline.c: the REPL's line editor) */
+PyMODINIT_FUNC PyInit__lzma(void);
+PyMODINIT_FUNC PyInit_readline(void);
 
 int main(int argc, char **argv) {
     PyImport_AppendInittab("PIL._imaging", PyInit__imaging);
@@ -15,5 +18,7 @@ int main(int argc, char **argv) {
     PyImport_AppendInittab("PIL._webp", PyInit__webp);
     PyImport_AppendInittab("PIL._imagingmath", PyInit__imagingmath);
     PyImport_AppendInittab("PIL._imagingmorph", PyInit__imagingmorph);
+    PyImport_AppendInittab("_lzma", PyInit__lzma);
+    PyImport_AppendInittab("readline", PyInit_readline);
     return Py_BytesMain(argc, argv);
 }
