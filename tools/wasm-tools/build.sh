@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds WebAssembly (WASI preview1) command-line tools for the catalog (apk add) from upstream sources.
-# usage: tools/wasm-tools/build.sh TOOL...   TOOL = ffmpeg | magick | qpdf | 7zz | sqlite3 | jq | lua | zip | unzip | rg | hashsum | coreutils | qjs | sed | find | awk | xz | tar | gzip | bzip2 | zstd | bc | file | less | grep | vim | nano | curl | git | make | python3 | diffutils | patch | openssl
+# usage: tools/wasm-tools/build.sh TOOL...   TOOL = ffmpeg | magick | qpdf | 7zz | sqlite3 | jq | lua | zip | unzip | rg | hashsum | coreutils | qjs | sed | find | awk | xz | tar | gzip | bzip2 | zstd | bc | file | less | grep | vim | nano | curl | git | make | python3 | python3-sci | diffutils | patch | openssl
 # env: WASI_SDK (wasi-sdk-33 or later: C++ exceptions), WORK (sources, build dirs), OUT (the .wasm files)
 # CI: .github/workflows/wasm-tools.yml builds them and publishes a GitHub release; the catalog points at it.
 # No GPL in the engine, the page, or the worker. GPL is only a separate catalog program, source in its release (owner, 26/11): GNU grep, nano, git, diffutils 3.12, patch 2.8.1, make 4.4.1 and gawk 5.3.2 (the b_* recipes in this file; see THIRD_PARTY_LICENSES.md). Everything else: ffmpeg is built without --enable-gpl and without external libraries (LGPL-2.1+),
@@ -29,6 +29,7 @@ ZLIB=1.3.1 PNG=1.6.44 JPEG=3.0.4 FFMPEG=5.1.9 MAGICK=7.1.1-41 QPDF=11.9.1 SEVENZ
 SQLITE=3470200 SQLITE_YEAR=2024 JQ=1.7.1 ONIG=6.9.10 LUA=5.4.7 ZIP=3.0 UNZIP=6.0 RG=14.1.1 UUTILS=0.8.0 QJS=v0.18.0 USED=0.3.0 UFIND=0.9.1 OTAWK=2025-01-16 XZ=5.8.1 LIBARCHIVE=3.8.1 BZIP2=1.0.8 ZSTD=1.5.7 BC=7.0.3 FILE=5.46 LESS=692 GREP=3.12 GAWK=5.3.2 VIM=9.1.1400 NANO=8.3 NCURSES=6.5 GIT=2.47.1 DIFFUTILS=3.12 PATCH=2.8.1 OPENSSL=3.5.4 GMAKE=4.4.1 DASH=0.5.12
 PYSRC_SHA=51412956d24a1ef7c97f1cb5f70e185c13e3de1f50d131c0aac6338080687afb PYWLR=python%2F3.12.0%2B20231211-040d5a6 WASIVFS=0.4.0 BINARYEN=124 WASMTIME=44.0.0 FREETYPE=2.13.3 WEBP=1.5.0 TIFF=4.7.0 PILLOW=11.3.0 PILLOW_SHA=3828ee7586cd0b2091b6209e5ad53e20d0649bbe87164a459d0676e035e8f523
 PILLOW_URL=https://files.pythonhosted.org/packages/f3/0d/d0d6dea55cd152ce3d6767bb38a8fc10e33796ba4ba210cbab9354b6d238/pillow-$PILLOW.tar.gz
+NUMPY=1.26.4 NUMPY_SHA=2a02aba9ed12e4ac4eb3ea9421c420301a0c6460d9830d74a9df87efa4912010 CYTHON=3.0.11 # PY-NUMPY (python3-sci)
 
 fetch() { # github repo, tag, dir name: shallow clone once into $WORK/dir; a source tarball goes next to the binaries (LGPL)
   [ -d "$WORK/$3" ] && return 0
@@ -669,6 +670,7 @@ b_openssl() { # OpenSSL 3.5 `openssl` command (Apache-2.0): dgst, enc, rand, gen
     cp apps/openssl "$OUT/openssl.wasm")
 }
 
+b_python3_sci() { b_python3 sci; } # PY-NUMPY: python3 + NumPy 1.26.4 (BSD-3-Clause) built in, a second catalog program (python3-sci.wasm)
 b_python3() { # python3 = CPython 3.12.0 (PSF-2.0) from VMware Labs' libpython (the same build as the earlier catalog python3, stdlib zip
   # inside by wasi-vfs) + Pillow 11.3.0 (MIT-CMU) with libjpeg-turbo 3.0.4 (IJG/BSD-3-Clause/zlib), FreeType 2.13.3 (FTL option of its
   # dual license, not the GPL one), libwebp 1.5.0 (BSD-3-Clause) and libtiff 4.7.0 (libtiff license); zlib comes in libpython.
@@ -678,6 +680,7 @@ b_python3() { # python3 = CPython 3.12.0 (PSF-2.0) from VMware Labs' libpython (
   # exception handling (exnref, python/shim/setjmp.h + wasi-sdk 33's libsetjmp), so a fatal libjpeg error is a Python OSError (item 86).
   # wasi-vfs 0.4.0's packer (an old wizer) takes no wasm exceptions: the stdlib is packed by `wasmtime wizer` with the same
   # init function (wasi_vfs_pack_fs) as `wasi-vfs pack`. lcms/openjpeg/raqm not included (no ImageCms, JPEG 2000, complex text layout).
+  sci=${1:-} # "sci": the same build plus NumPy (see the numpy block below), output python3-sci.wasm
   py=$WORK/py; mkdir -p "$py"; C20=$py/wasi-sdk-20.0; S20=$C20/share/wasi-sysroot; X=$WASI_SDK
   [ -d "$C20" ] || curl -fsSL --retry 3 https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-20/wasi-sdk-20.0-linux.tar.gz | tar -xz -C "$py"
   [ -f "$py/vfs/libwasi_vfs.a" ] || { curl -fsSL --retry 3 -o "$py/l.zip" https://github.com/kateinoigakukun/wasi-vfs/releases/download/v$WASIVFS/libwasi_vfs-wasm32-unknown-unknown.zip &&
@@ -736,19 +739,80 @@ b_python3() { # python3 = CPython 3.12.0 (PSF-2.0) from VMware Labs' libpython (
   pc=$py/cp/Python-3.12.0
   $xc -O2 -w -I"$py/lp/include/python3.12" -I"$py/xzl/include" -I"$pc/Include/internal" -I"$pc/Modules" -c "$pc/Modules/_lzmamodule.c" -o "$o/lzma_mod.o"
   $xc -O2 -w -I"$py/lp/include/python3.12" -c "$here/python/readline.c" -o "$o/readline_mod.o"
-  $xc -O2 -I"$py/lp/include/python3.12" -c "$here/python/main.c" -o "$o/main.o"
-  $xc -o "$py/python.wasm" "$o"/*.o "$pre/lib/libtiff.a" "$pre/lib/libwebpmux.a" "$pre/lib/libwebpdemux.a" "$pre/lib/libwebp.a" "$pre/lib/libsharpyuv.a" \
+  nobj= nlib= ld=$xc
+  if [ -n "$sci" ]; then # NumPy 1.26.4: meson cross build (wasi-sdk clang, no BLAS/LAPACK: numpy's lapack_lite, no threads, no SIMD dispatch); only the
+    # object files are used: WASI has no dlopen, so the C modules are linked in as built-in modules (python/main.c, -DINK_NUMPY)
+    nb=$py/np; nsrc=$nb/src; nbld=$nb/bld
+    if [ ! -d "$nsrc" ]; then mkdir -p "$nsrc" && curl -fsSL --retry 3 -o "$OUT/src-numpy-$NUMPY.tar.gz" "https://files.pythonhosted.org/packages/source/n/numpy/numpy-$NUMPY.tar.gz" &&
+      echo "$NUMPY_SHA  $OUT/src-numpy-$NUMPY.tar.gz" | sha256sum -c - && tar -xzf "$OUT/src-numpy-$NUMPY.tar.gz" -C "$nsrc" --strip-components=1 &&
+      patch -d "$nsrc" -p1 < "$here/patches/numpy/wasi.patch"; fi
+    if [ ! -x "$nb/venv/bin/python3" ]; then python3 -m venv "$nb/venv" && "$nb/venv/bin/pip" install -q "cython==$CYTHON"; fi
+    cat > "$nb/cross.ini" <<EOF2
+[binaries]
+c = ['$X/bin/clang', '--target=wasm32-wasi', '--sysroot=$S20']
+cpp = ['$X/bin/clang++', '--target=wasm32-wasi', '--sysroot=$S20']
+ar = '$X/bin/llvm-ar'
+ranlib = '$X/bin/llvm-ranlib'
+strip = '$X/bin/llvm-strip'
+python = '$here/python/numpy-fakepy.py'
+exe_wrapper = ['$py/wasmtime/wasmtime', 'run', '-W', 'exceptions=y']
+[built-in options]
+c_args = ['-I$here/python/shim', '-mllvm', '-wasm-enable-sjlj', '-mllvm', '-wasm-use-legacy-eh=false', '-Wno-deprecated', '-O2', '-D_WASI_EMULATED_SIGNAL', '-D_WASI_EMULATED_PROCESS_CLOCKS', '-D_WASI_EMULATED_MMAN', '-D_WASI_EMULATED_GETPID']
+cpp_args = ['-I$here/python/shim', '-mllvm', '-wasm-enable-sjlj', '-mllvm', '-wasm-use-legacy-eh=false', '-Wno-deprecated', '-O2', '-fno-exceptions', '-D_WASI_EMULATED_SIGNAL', '-D_WASI_EMULATED_PROCESS_CLOCKS', '-D_WASI_EMULATED_MMAN', '-D_WASI_EMULATED_GETPID']
+[host_machine]
+system = 'wasi'
+cpu_family = 'wasm32'
+cpu = 'wasm32'
+endian = 'little'
+[properties]
+needs_exe_wrapper = true
+longdouble_format = 'IEEE_QUAD_LE'
+EOF2
+    rm -rf "$nbld"
+    INK_PY_REAL="$nb/venv/bin/python3" INK_PY_INC="$py/lp/include/python3.12" PATH="$nb/venv/bin:$PATH" \
+      python3 "$nsrc/vendored-meson/meson/meson.py" setup "$nbld" "$nsrc" --cross-file "$nb/cross.ini" --buildtype=release -Dallow-noblas=true -Dblas=none -Dlapack=none \
+      -Ddisable-svml=true -Dcpu-baseline=none -Dcpu-dispatch=none -Ddisable-threading=true >"$nb/setup.log" 2>&1 || { tail -40 "$nb/setup.log"; exit 1; }
+    # the shared-module links fail by design (wasm-ld -shared): -k 0 builds every object and static library, then the check below
+    (cd "$nbld" && INK_PY_REAL="$nb/venv/bin/python3" INK_PY_INC="$py/lp/include/python3.12" PATH="$nb/venv/bin:$PATH" ninja -k 0 -j"$J" >"$nb/ninja.log" 2>&1) || true
+    grep -E "error:|Error " "$nb/ninja.log" | grep -v "wasm-ld: error: unknown argument\|linker command failed" | head -20 || true
+    # RandomState (mtrand) compiles distributions.c again with RAND_INT_TYPE = long (32 bit here), beside libnpyrandom's int64 copy: rename its
+    # global symbols (ink32_ prefix) so the two copies do not meet in the one static link
+    (cd "$nbld" && mp=numpy/random/mtrand.so.p; rm -f mt_rename.h
+      for t in $mp/src_distributions_distributions.c.o $mp/src_legacy_legacy-distributions.c.o; do
+        "$X/bin/llvm-nm" --defined-only --extern-only "$t" | awk '{print "#define " $3 " ink32_" $3}' >> mt_rename.h; done
+      for t in $mp/meson-generated_numpy_random_mtrand.pyx.c.o $mp/src_distributions_distributions.c.o $mp/src_legacy_legacy-distributions.c.o; do
+        c=$(ninja -t commands "$t" | tail -1); eval "$c -include $PWD/mt_rename.h" || exit 1; done) || { echo "python3-sci: mtrand rename failed"; exit 1; }
+    for d in numpy/core/_multiarray_umath numpy/linalg/_umath_linalg numpy/fft/_pocketfft_internal numpy/random/_bounded_integers numpy/random/_common numpy/random/_generator \
+      numpy/random/_mt19937 numpy/random/_pcg64 numpy/random/_philox numpy/random/_sfc64 numpy/random/bit_generator numpy/random/mtrand; do
+      ls "$nbld/$d.so.p/"*.o >/dev/null 2>&1 || { echo "python3-sci: no objects for $d"; tail -30 "$nb/ninja.log"; exit 1; }
+      nobj="$nobj $(ls "$nbld/$d.so.p/"*.o)"; done
+    nlib="$nbld/numpy/random/libnpyrandom.a $nbld/numpy/core/libnpymath.a $nbld/numpy/core/lib_multiarray_umath_mtargets.a"
+    for f in $nlib; do [ -f "$f" ] || { echo "python3-sci: $f missing"; tail -30 "$nb/ninja.log"; exit 1; }; done
+    ld="$X/bin/clang++ --target=wasm32-wasi --sysroot=$S20 -Wno-deprecated -Wl,--allow-multiple-definition" # numpy has C++ (sort, linalg, text reading): libc++ over the wasi-sdk 20 sysroot; rint/rintf are in both libwasi_vfs and libc (the same function)
+    $xc -O2 -DINK_NUMPY -I"$py/lp/include/python3.12" -c "$here/python/main.c" -o "$o/main.o"
+  else
+    $xc -O2 -I"$py/lp/include/python3.12" -c "$here/python/main.c" -o "$o/main.o"
+  fi
+  $ld -o "$py/python.wasm" "$o"/*.o $nobj $nlib "$pre/lib/libtiff.a" "$pre/lib/libwebpmux.a" "$pre/lib/libwebpdemux.a" "$pre/lib/libwebp.a" "$pre/lib/libsharpyuv.a" \
     "$pre/lib/libfreetype.a" "$jp/lib/libjpeg.a" "$py/xzl/lib/liblzma.a" -L"$py/lp/lib/wasm32-wasi" -lpython3.12 -L"$py/vfs" -lwasi_vfs "$X/share/wasi-sysroot/lib/wasm32-wasi/libsetjmp.a" \
-    -Wl,-z,stack-size=524288 -Wl,--stack-first -Wl,--initial-memory=10485760 -lwasi-emulated-getpid -lwasi-emulated-signal -lwasi-emulated-process-clocks
+    -Wl,-z,stack-size=524288 -Wl,--stack-first -Wl,--initial-memory=10485760 -lwasi-emulated-getpid -lwasi-emulated-signal -lwasi-emulated-process-clocks ${sci:+-lc-printscan-long-double}
   r=$py/root; rm -rf "$r"; d=$r/usr/local/lib/python3.12; mkdir -p "$d" # the tree VMware packs (stdlib zip, os.py landmark) + PIL
   cp -r "$py/lp/usr/local/lib/." "$r/usr/local/lib/"; mkdir -p "$d/site-packages"; cp -r "$s/PIL" "$d/site-packages/"; rm -f "$d/site-packages/PIL/"*.pyi
   cp "$pc/Lib/rlcompleter.py" "$d/site-packages/" # the stdlib zip of libpython lacks it; the REPL's Tab completion and history (site.py) need it (item PY-EDIT)
   if python3 -c 'import sys; sys.exit(sys.version_info[:2] != (3, 12))' 2>/dev/null; then # the packed tree is read-only: ship the bytecode
     python3 -m compileall -q --invalidation-mode unchecked-hash "$d/site-packages/PIL" "$d/site-packages/rlcompleter.py"; fi
+  if [ -n "$sci" ]; then # NumPy's Python package (no tests, f2py, distutils, stubs, C sources); bytecode only (sourceless .pyc) when the host is CPython 3.12
+    tar --exclude=tests --exclude='*.pyi' --exclude='*.c' --exclude='*.h' --exclude='*.cpp' --exclude='*.src' --exclude='*.in' --exclude='*.pyx' --exclude='*.pxd' --exclude='*.pxi' \
+      --exclude='*.so' --exclude=meson.build --exclude=f2py --exclude=distutils --exclude=doc --exclude=_pyinstaller --exclude=array_api --exclude=_examples --exclude=include \
+      --exclude=code_generators --exclude=src --exclude=conftest.py --exclude=setup.py --exclude=py.typed --exclude=_build_utils -C "$nsrc" -cf - numpy | tar -C "$d/site-packages" -xf -
+    cp "$nbld/numpy/__config__.py" "$nsrc/LICENSE.txt" "$nsrc/LICENSES_bundled.txt" "$d/site-packages/numpy/"
+    if python3 -c 'import sys; sys.exit(sys.version_info[:2] != (3, 12))' 2>/dev/null; then
+      python3 -m compileall -q -b --invalidation-mode unchecked-hash "$d/site-packages/numpy" && find "$d/site-packages/numpy" -name '*.py' -delete; fi
+  fi
   # = wasi-vfs pack (GUEST::HOST there, HOST::GUEST here), with wasm exceptions allowed
   "$py/wasmtime/wasmtime" wizer -S cli=y -W exceptions=y --preload inksoc="$here/python/inksoc-stub.wat" --dir "$r/usr::/usr" --env __WASI_VFS_PACKING=1 -f wasi_vfs_pack_fs -o "$py/packed.wasm" "$py/python.wasm"
   "$py/binaryen/bin/wasm-opt" -O2 --enable-bulk-memory --enable-sign-ext --enable-mutable-globals --enable-nontrapping-float-to-int --enable-reference-types \
-    --enable-multivalue --enable-exception-handling -o "$OUT/python3.wasm" "$py/packed.wasm" # libpython is built -O0 for this step, as VMware does
+    --enable-multivalue --enable-exception-handling -o "$OUT/python3${sci:+-sci}.wasm" "$py/packed.wasm" # libpython is built -O0 for this step, as VMware does
 }
 
 # item AS1: BSD text tools of the a-Shell project, REUSED as they are (not built here): holzschu/a-Shell-commands, release 0.1
@@ -853,5 +917,5 @@ EOF2
 }
 
 # b_ prefix: functions named zip, unzip... would hide those commands
-for t in "$@"; do case $t in 7zz) sevenzip ;; ffmpeg|magick|qpdf) $t ;; sqlite3|jq|lua|zip|unzip|rg|hashsum|coreutils|qjs|sed|find|awk|xz|tar|gzip|bzip2|zstd|bc|file|less|grep|vim|nano|curl|git|make|python3|diffutils|patch|openssl|ashell|ashell_xml|ashell_graphviz|ashell_as3a|gawk|dash) b_$t ;; *) echo "unknown tool $t"; exit 2 ;; esac; done
+for t in "$@"; do case $t in 7zz) sevenzip ;; ffmpeg|magick|qpdf) $t ;; sqlite3|jq|lua|zip|unzip|rg|hashsum|coreutils|qjs|sed|find|awk|xz|tar|gzip|bzip2|zstd|bc|file|less|grep|vim|nano|curl|git|make|python3|diffutils|patch|openssl|ashell|ashell_xml|ashell_graphviz|ashell_as3a|gawk|dash) b_$t ;; python3-sci) b_python3_sci ;; *) echo "unknown tool $t"; exit 2 ;; esac; done
 ls -l "$OUT"

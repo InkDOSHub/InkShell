@@ -39,7 +39,7 @@ jobs:
           tar -xz -C $RUNNER_TEMP -f $RUNNER_TEMP/wasi-sdk.tar.gz
           sudo apt-get install -y -qq ninja-build bison ncurses-bin ncurses-base >/dev/null
       - uses: actions/setup-python@v5 # python3: Pillow's bytecode (.pyc) is made by a host CPython 3.12
-        if: steps.rel.outputs.done != '1' && matrix.tool == 'python3'
+        if: steps.rel.outputs.done != '1' && (matrix.tool == 'python3' || matrix.tool == 'python3-sci')
         with: { python-version: '3.12' }
       - name: Build ${{ matrix.tool }}
         if: steps.rel.outputs.done != '1'
