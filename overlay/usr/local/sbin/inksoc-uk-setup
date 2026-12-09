@@ -69,7 +69,7 @@ cat > /usr/local/sbin/inksoc-fast-install <<'STUB'
 L=/run/inksoc-lazy
 /bin/busybox ps | /bin/busybox grep -qE "[a]pk (add|del|upgrade|fix)" && exit 0 # apk is running: busybox this time
 if /bin/busybox mkdir $L/lock 2>/dev/null; then
-  INKSOC_RETRY_WAIT=0 /usr/local/bin/apk add gzip grep sort hashtools > $L/log 2>&1 < /dev/null || :
+  INKSOC_RETRY_WAIT=0 INKSOC_LIMIT_WAIT=0 /usr/local/bin/apk add gzip grep sort hashtools > $L/log 2>&1 < /dev/null || :
   [ -x /usr/local/bin/sha256sum ] && : > /var/lib/inksoc-lazy/hashtools
   for t in gzip grep sort; do [ -x /usr/local/bin/$t ] && : > /var/lib/inksoc-lazy/$t; done
   [ -x /usr/local/bin/grep ] || : > $L/bad
