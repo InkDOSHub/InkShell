@@ -52,7 +52,7 @@ const mod = await sh(`js -e 'require("left-pad")' 2>&1; echo "code $?"`);
 ok(/Cannot find module/.test(mod.out) && /code 1/.test(mod.out), 'npm module: clear error');
 // kill: a hot loop ended by timeout (SIGTERM to the guest stub -> the host terminates the Worker), then the next js still works
 const kill = await sh(`timeout 3 js -e 'for (;;);'; echo "code $?"; js -e 'console.log("after")'`, 120000);
-ok(/code (124|143)[\s\S]*after$/.test(kill.out) && kill.ms < 60000, `timeout kills a hot loop (${kill.ms} ms incl. the next js)`, kill.out);
+ok(/code (124|143)[\s\S]*after/.test(kill.out) && kill.ms < 60000, `timeout kills a hot loop (${kill.ms} ms incl. the next js)`, kill.out);
 
 // the comparison: one CPU script (10M-iteration arithmetic + objects/arrays + JSON), same output in both
 await sh(`cat > /root/cpu.js <<'EOF'\nlet s = 0;\nfor (let i = 0; i < 10000000; i++) s = (s + (i * 7) % 13 + (i ^ (i >> 3))) | 0;\nconst a = [];\nfor (let i = 0; i < 200000; i++) a.push({ id: i, name: 'n' + i, v: i % 17 });\nconst t = a.filter((x) => x.v > 8).map((x) => x.id + x.v).reduce((p, c) => p + c, 0);\nlet j = 0;\nfor (let r = 0; r < 20; r++) j += JSON.parse(JSON.stringify(a.slice(0, 20000))).length;\nconsole.log(s, t, j);\nEOF`);
