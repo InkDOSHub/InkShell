@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/bin/busybox sh
 # memtest SIZE (items S3, MEMTEST-COUNT): fills SIZE of memory (e.g. 3G, 1500M; a plain number is MB) with files in a
 # memory disk (tmpfs, its pages swap like program memory), 16 MB at a time: each 4 KiB page half random text / half blank,
 # like real data. Then reads it all back and checks every file. Every 128 MB it prints how much is written, how much sits

@@ -46,6 +46,11 @@ jobs:
           mkdir -p $RUNNER_TEMP/a $RUNNER_TEMP/b
           tar -xf overlay.tar -C $RUNNER_TEMP/a && (cd overlay && cp -a etc usr $RUNNER_TEMP/b/)
           diff -r $RUNNER_TEMP/a $RUNNER_TEMP/b && echo "overlay.tar is up to date"
+      - name: overlay dash.wasm (item SH-DEFAULT) is the catalog build
+        run: |
+          want=$(awk -F '\t' '$1 == "dash" { print $3 }' overlay/etc/inksoc/wasm-catalog)
+          [ "$(sha256sum overlay/usr/lib/inksoc/dash.wasm | cut -d' ' -f1)" = "$want" ] && echo "dash.wasm ok" || { echo "overlay dash.wasm differs from the catalog entry"; exit 1; }
+          sh -n overlay/usr/local/bin/inksh && sh -n overlay/usr/local/sbin/inksoc-uk-setup
       - name: catalog/mirror.txt (item M11c) matches its files and the catalog
         run: |
           grep -v '^#' catalog/mirror.txt | while IFS="$(printf '\t')" read -r sum size p; do
