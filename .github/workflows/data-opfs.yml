@@ -9,6 +9,7 @@ on:
   workflow_dispatch:
 jobs:
   data-opfs:
+    if: false # SH-BISECT branch only: just the migrate matrix
     strategy:
       fail-fast: false
       matrix:
@@ -43,7 +44,11 @@ jobs:
         if: always()
         run: '{ cat stab-big-summary.txt 2>/dev/null || { echo "=== SUMMARY ==="; echo "FAIL data-opfs did not finish"; tail -n 8 data-opfs.log; }; } | tee -a "$GITHUB_STEP_SUMMARY"'
   migrate:
-    name: data-opfs migrate
+    strategy:
+      fail-fast: false
+      matrix:
+        v: [bb, def, s3bb, bind, selftest, nopasswd]
+    name: data-opfs migrate ${{ matrix.v }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -61,6 +66,7 @@ jobs:
         shell: bash
         env:
           BROWSER: webkit
+          SHV: ${{ matrix.v }}
         run: set -o pipefail; timeout 840 node tests/data-opfs2-migrate.mjs 2>&1 | tee migrate.log
       - name: Summary
         if: always()
