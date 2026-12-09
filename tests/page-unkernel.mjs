@@ -345,6 +345,55 @@ try {
   await send(`echo SW-A; cat /proc/swaps; grep -i swap /proc/meminfo; uname -r; dd if=/dev/zero of=/tmp/sw bs=1M count=8 2>/dev/null; chmod 600 /tmp/sw; mkswap /tmp/sw 2>&1 | tail -n 1; sudo -n swapon /tmp/sw 2>&1 | tail -n 1; cat /proc/swaps; echo SW-B\r`);
   if (await until(/SW-B\s*\n/, 30000)) { const t = await text(); console.log('[swap probe, CI-Chromium] ' + t.slice(t.lastIndexOf('SW-A'), t.lastIndexOf('SW-B')).replace(/\n+/g, ' / ')); }
 
+  // item CWD-SNAP: the prompt saves the folder in ~/.inkcwd; after a reload the shell starts there (a deleted folder: ~).
+  // Boot 1 installed /etc/profile.d (the first shell predates it), so reload once, cd, reload again
+  const reboot = async () => {
+    await p.reload();
+    await p.evaluate(() => { if (!w) $('start').click(); });
+    const up = await until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 180000);
+    await p.waitForFunction(() => window.__uk && window.__uk.wasi !== 'starting', null, { timeout: 120000 }).catch(() => {});
+    return up;
+  };
+  const roundTrips = async (tag, n) => { // mean ms from Enter to the next prompt of `echo rt<tag><i>`
+    let tot = 0;
+    for (let i = 0; i < n; i++) {
+      const t1 = Date.now();
+      await send(`echo rt""${tag}${i}\r`);
+      await until(new RegExp(`rt${tag}${i}\\s*\\n[^\\n]*[$#⇒](?: |$)`), 20000);
+      tot += Date.now() - t1;
+    }
+    return Math.round(tot / n);
+  };
+  var s1 = 'not run';
+  try {
+    const up1 = await reboot();
+    const msWith = await roundTrips('A', 8);
+    await send('mkdir -p ~/s1dir/sub ~/s1gone && cd ~/s1dir/sub && [ "$PWD" = "$HOME/s1dir/sub" ] && echo s1-set-y""es\r');
+    const setOk = await until(/s1-set-yes/, 20000);
+    await send('echo s1 hist-marker-7391; sleep 1; echo s1-fl""ush\r');
+    await until(/s1-flush\s*\n/, 20000);
+    await send('PS1="x# "; echo s1-ps1-pl""ain\r'); await until(/s1-ps1-plain\s*\n/, 20000);
+    const msPlain = await roundTrips('B', 8);
+    await send('PS1=; unset PS1; . /etc/profile.d/inksoc.sh; echo s1-ps1-b""ack\r'); await until(/s1-ps1-back\s*\n/, 20000);
+    const up2 = await reboot();
+    await send('[ "$PWD" = "$HOME/s1dir/sub" ] && echo s1-pwd-y""es; echo s1-inkcwd=$(cat ~/.inkcwd); echo s1-hist=$(grep -c hist-marker-7391 "$HISTFILE" 2>/dev/null); echo s1-do""ne\r');
+    const doneOk = await until(/s1-done\s*\n/, 30000);
+    const t = await text();
+    const cwdOk = /s1-pwd-yes/.test(t), hist = (t.match(/s1-hist=(\d+)/) || [])[1];
+    // deleted folder: save it, remove it, reload: the shell must start in ~ (no error, no hang)
+    await send('cd ~/s1gone && sleep 1; echo s1-in-go""ne\r'); await until(/s1-in-gone\s*\n/, 20000);
+    await send('cd ~ && rmdir ~/s1gone && sleep 1; echo s1-rm-d""one\r'); await until(/s1-rm-done\s*\n/, 20000);
+    await send('echo "$HOME/s1gone" > ~/.inkcwd; sync; echo s1-set-g""one\r'); await until(/s1-set-gone\s*\n/, 20000);
+    const up3 = await reboot();
+    await send('[ "$PWD" = "$HOME" ] && echo s1-home-y""es; echo s1-end""2\r');
+    await until(/s1-end2\s*\n/, 30000);
+    const t3 = await text(), homeOk = /s1-home-yes/.test(t3);
+    s1 = `cwd ${cwdOk ? 'restored' : 'NOT restored'}, deleted folder -> ~ ${homeOk}, history lines with marker: ${hist}; prompt round trip with the saver ${msWith} ms, plain PS1 ${msPlain} ms; up ${up1}/${up2}/${up3} set ${setOk} done ${doneOk}` + (cwdOk ? '' : ' tail: ' + t.slice(-350).replace(/\s*\n+/g, ' | '));
+    check(up1 && up2 && up3 && cwdOk, 'session snapshot (CWD-SNAP): cd ~/s1dir/sub, reload, the shell starts there', t.slice(-1500));
+    check(homeOk, 'CWD-SNAP: a saved folder that no longer exists -> the shell starts in ~', t3.slice(-800));
+    console.log('[CWD-SNAP] ' + s1);
+  } catch (e) { check(false, 'session snapshot (CWD-SNAP) ran', String(e && e.stack || e)); }
+
   // network: the InkDOS Hub Wisp relay (first choice of unkernel.js); reported, not required (outside service)
   await send('timeout 30 wget -q -T 20 -O - http://example.com 2>&1 | grep -o -m1 "Example Domain" || echo net-no; echo net-done\r');
   await untilAll(/net-done\s*\n[\s\S]*[$#⇒]/, 45000);
@@ -360,7 +409,7 @@ srv.close();
 const pass = results.filter(Boolean).length;
 console.log(`${pass}/${results.length} passed`);
 const failed = names.filter((n) => n.startsWith('FAIL')).slice(0, 10).map((n) => n.slice(0, 160)); // <= 15 lines in all
-const summary = '=== SUMMARY ===\n' + failed.join('\n') + (failed.length ? '\n' : '') + (benchLines.length ? benchLines.slice(0, 11).map((l) => '[CI-Chromium] ' + l).join('\n') + '\n' : '') + `${pass}/${results.length} checks passed (${failed.length ? 'FAIL above' : 'all OK'}); prompt ${promptMs} ms, jq ${jqMs} ms [CI-Chromium]\n${timing} [CI-Chromium]`;
+const summary = '=== SUMMARY ===\n' + failed.join('\n') + (failed.length ? '\n' : '') + (benchLines.length ? benchLines.slice(0, 11).map((l) => '[CI-Chromium] ' + l).join('\n') + '\n' : '') + `${pass}/${results.length} checks passed (${failed.length ? 'FAIL above' : 'all OK'}); prompt ${promptMs} ms, jq ${jqMs} ms [CI-Chromium]\n${timing} [CI-Chromium]\nCWD-SNAP: ${s1}`;
 console.log(summary);
 if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, '```\n' + summary + '\n```\n');
 process.exit(pass === results.length && results.length ? 0 : 1);
