@@ -1,0 +1,23 @@
+--- a/numpy/meson.build
++++ b/numpy/meson.build
+@@ -2,6 +2,9 @@
+ # assume for NumPy). For C++ it isn't needed, because libstdc++/libc++ is
+ # guaranteed to depend on it.
+ m_dep = cc.find_library('m', required : false)
++if not m_dep.found()
++  m_dep = declare_dependency() # WASI: libm is inside libc.a
++endif
+ mlib_linkflag = ''
+ if m_dep.found()
+   mlib_linkflag = '-lm'
+--- a/numpy/core/include/numpy/npy_cpu.h
++++ b/numpy/core/include/numpy/npy_cpu.h
+@@ -106,7 +106,7 @@
+     #define NPY_CPU_RISCV64
+ #elif defined(__loongarch__)
+     #define NPY_CPU_LOONGARCH
+-#elif defined(__EMSCRIPTEN__)
++#elif defined(__EMSCRIPTEN__) || defined(__wasm__)
+     /* __EMSCRIPTEN__ is defined by emscripten: an LLVM-to-Web compiler */
+     #define NPY_CPU_WASM
+ #else
