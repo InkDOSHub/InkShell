@@ -308,14 +308,24 @@ const verOf = (t) => { const m = /app\.js\?v=(\d+)/.exec(t || ''); return m ? +m
 const updInstalled = verOf(Array.from(document.scripts).map((s) => s.getAttribute('src')).join(' '));
 $('upd-ver').textContent = 'Installed version: ' + (updInstalled || '?');
 const updFetch = (u) => fetch(u, { cache: 'no-store', credentials: 'same-origin' }).then((r) => { if (!r.ok || r.status !== 200) throw new Error(u + ' ' + r.status); return r; });
-async function updCheck() { // passive: a note, never a reload or popup
+async function updCheck() { // only when the user taps "Check" (a reload never downloads anything): the new version number and the approximate size
+  const note = $('upd-note'); note.textContent = 'Checking...';
   try {
     const t = await (await updFetch(location.pathname)).text();
-    const v = verOf(t);
-    if (v && v !== updInstalled) $('upd-note').textContent = 'New version available (' + v + '). Tap Update now.';
-    else if (v) $('upd-note').textContent = 'You have the latest version.';
-  } catch (e) { $('upd-note').textContent = 'Cannot check for a new version now (offline?).'; }
+    const v = verOf(t), dir = new URL('.', location.href).href, c = self.caches ? await caches.open(SWCACHE) : null;
+    let bytes = 0, n = 0;
+    for (const m of t.matchAll(/["'(=]\s*((?:\.\/)?[\w./-]+\.(?:m?js|css|tar|svg))\?v=(\d+)/g)) {
+      const u = new URL(m[1].replace(/^\.\//, '') + '?v=' + m[2], dir).href;
+      if (c && await c.match(u).catch(() => null)) continue;
+      const h = await fetch(u, { method: 'HEAD', cache: 'no-store' }).catch(() => null);
+      if (h && h.ok) { n++; bytes += +h.headers.get('content-length') || 0; }
+    }
+    const size = bytes ? ' (about ' + (bytes < 1048576 ? Math.max(1, Math.round(bytes / 1024)) + ' KB' : (bytes / 1048576).toFixed(1) + ' MB') + ' to download)' : '';
+    if (v && v !== updInstalled) note.textContent = 'New version available: ' + v + size + '. Tap Update now to install it.';
+    else note.textContent = 'You have the latest version' + (n ? ' (some files changed' + size + ')' : '') + '.';
+  } catch (e) { note.textContent = 'Cannot check now (offline?). Your installed version keeps working.'; }
 }
+$('upd-chk').onclick = updCheck;
 $('upd-btn').onclick = async () => {
   const note = $('upd-note'), btn = $('upd-btn');
   btn.disabled = true; note.textContent = 'Updating...';
@@ -343,7 +353,6 @@ $('upd-btn').onclick = async () => {
     btn.disabled = false;
   }
 };
-updCheck();
 $('erase').onclick = () => { // item BF1/DATA-OPFS2: the saved disk is IndexedDB kwdisk:kwdata-v1 and/or OPFS kwdisk/kwdata-v1; the next start makes it again from the template
     if (!confirm('Erase the saved Linux disk of this browser (/data, installed programs, your changes) and start again from a clean Alpine? Copy files you need first with the Files window.')) return;
     stop(false).then(() => new Promise((res) => { try { const r = indexedDB.deleteDatabase('kwdisk:kwdata-v1'); r.onsuccess = r.onerror = r.onblocked = () => res(); } catch (e) { res(); } }))

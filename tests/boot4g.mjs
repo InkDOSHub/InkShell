@@ -16,10 +16,10 @@ const note = (m) => out.push(`     ${m}`);
 const check = (c, m) => { out.push(`${c ? 'OK  ' : 'FAIL'} ${m}`); if (!c) ok = false; };
 
 function serve(root, port) {
-  const state = { marker: '', delay: 0, hits: 0 };
+  const state = { marker: '', delay: 0, hits: 0, paths: [] };
   const srv = http.createServer((req, res) => {
     const u = new URL(req.url, 'http://x'), p = path.join(root, decodeURIComponent(u.pathname === '/' ? '/index.html' : u.pathname));
-    state.hits++;
+    state.hits++; state.paths.push(u.pathname);
     setTimeout(() => {
       if (!p.startsWith(root) || !fs.existsSync(p) || !fs.statSync(p).isFile()) { res.writeHead(404); res.end(); return; }
       const h = { 'content-type': TYPES[path.extname(p)] || 'application/octet-stream', 'cache-control': 'no-store' };
@@ -67,8 +67,11 @@ async function scenario(root, port, label, withUpdate) {
       const url = `http://localhost:${port}/index.html?engine=unkernel&net=0`;
       for (let k = 1; k <= 2; k++) {
         await p.goto('about:blank'); await p.waitForTimeout(500);
-        await p.goto(url); await p.waitForTimeout(k === 1 ? 4000 : 500);
+        state.paths = [];
+        await p.goto(url); await p.waitForTimeout(k === 1 ? 4000 : 1500);
         check(!/boot4g v2/.test(await p.content()), `${label}: after a deploy, plain reload ${k} still serves the installed (old) copy`);
+        const dl = state.paths.filter((x) => !/\/sw\.js$/.test(x));
+        check(dl.length === 0, `${label}: plain reload ${k} downloaded nothing (${dl.length} same-site requests${dl.length ? ': ' + dl.slice(0, 4).join(' ') : ''})`);
       }
       check(!(await p.evaluate(() => !!document.getElementById('new-version'))), `${label}: no "new version" popup`);
       const ver = await p.evaluate(() => (document.getElementById('upd-ver') || {}).textContent || '');
