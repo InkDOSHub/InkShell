@@ -1,0 +1,120 @@
+// STAT-MANY (measure only, no fix): metadata operations on a big folder (10,000 files in 200 folders) through the unkernel guest bridge.
+// find / ls -lR / du -s with BusyBox (kernel-native) vs the WebAssembly catalog programs (uutils find, uutils coreutils ls and du), and git status
+// (WebAssembly git, no native one offline), on /root (data disk) and /tmp. Counters from serveInkWasi opts.prof (opt-in): stat, getdents, open, close calls and ms per call.
+// node tests/stat-many.mjs DIR   (DIR from tests/m3-prep.sh with coreutils findutils git; needs `npm i unkernel@<pinned>`; GitHub Actions only)
+import { appendFileSync, writeFileSync } from 'node:fs';
+import { createKernel, fetchDistro, nodeFs } from 'unkernel';
+import { serveInkWasi } from '../inkwasi.js';
+
+const DIR = process.argv[2], DIRS = 200, PER = 50, FILES = DIRS * PER;
+const strip = (s) => String(s).replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\r/g, '');
+const vm = await createKernel({ distro: await fetchDistro('alpine'), memoryMiB: 1536, mounts: { '/mnt/m3': { fs: nodeFs(DIR), readOnly: true } } });
+const logs = [];
+const host = serveInkWasi(vm.vsock, { prof: true, log: (m) => logs.push(m) });
+const sh = async (cmd, timeout = 300000) => {
+  const t = performance.now(); let r;
+  try { r = await vm.exec('sh', ['-c', '. /etc/profile; export HOME=/root; ' + cmd], { user: 'root', cwd: '/root', timeout }); }
+  catch (e) { r = { stdout: '', stderr: 'exec failed: ' + (e && e.message), exitCode: -1 }; }
+  return { out: strip(r.stdout + r.stderr).trim(), code: r.exitCode, ms: performance.now() - t };
+};
+const must = async (cmd, to) => { const r = await sh(cmd, to); console.log(`$ ${cmd.slice(0, 200)}\n${r.out.slice(-400)}\n(exit ${r.code}, ${r.ms.toFixed(0)} ms)`); return r; };
+
+// bridge counters of every WebAssembly program that ran during one command (worker side: pre + wait + post per call kind; host side: guest round trip)
+const GROUPS = { stat: [4, 5, 6, 262, 332], getdents: [217], open: [257, 2], close: [3] };
+const meas = async (cmd, to) => {
+  const l0 = logs.length, r = await sh(cmd, to);
+  await new Promise((ok) => setTimeout(ok, 100));
+  const ops = {}, hops = {};
+  for (const l of logs.slice(l0)) {
+    const m = /: IO (\{.*\})$/.exec(l); if (!m) continue;
+    const io = JSON.parse(m[1]);
+    for (const [nr, e] of Object.entries(io.ops || {})) { const o = ops[nr] || (ops[nr] = { n: 0, ms: 0 }); o.n += e.n; o.ms += e.pre + e.wait + e.post; }
+    for (const [nr, e] of Object.entries((io.host && io.host.ops) || {})) { const o = hops[nr] || (hops[nr] = { n: 0, ms: 0 }); o.n += e.n; o.ms += e.req; }
+  }
+  const g = {}, tot = { n: 0, ms: 0 };
+  for (const o of Object.values(ops)) { tot.n += o.n; tot.ms += o.ms; }
+  for (const [k, nrs] of Object.entries(GROUPS)) { g[k] = { n: 0, ms: 0, guest: 0 }; for (const nr of nrs) { if (ops[nr]) { g[k].n += ops[nr].n; g[k].ms += ops[nr].ms; } if (hops[nr]) g[k].guest += hops[nr].ms; } }
+  return { ...r, g, tot, wasm: tot.n > 0 };
+};
+
+const res = [];
+const setup = await must('sh /mnt/m3/overlay/usr/local/sbin/inksoc-uk-setup /mnt/m3/overlay && cp /mnt/m3/wasm-catalog.local /etc/inksoc/ && apk add coreutils findutils git 2>&1 | grep -E "^(OK|ERROR)|rror"', 600000);
+res.push([/OK/.test(setup.out), 'apk add coreutils findutils git']);
+// warm up: compile each program once (module compile is a one-time cost, not metadata)
+await must('find /etc -maxdepth 0; coreutils ls /etc > /dev/null; coreutils du -s /etc/hostname; git --version');
+const empty = await sh('true'), floor = empty.ms;
+console.log(`empty exec ${floor.toFixed(0)} ms`);
+
+const rows = [], places = ['/root', '/tmp'];
+const make = (B) => `rm -rf ${B}/tree; mkdir -p ${B}/tree && cd ${B}/tree && d=0; while [ $d -lt ${DIRS} ]; do mkdir d$d; i=0; while [ $i -lt ${PER} ]; do echo $i > d$d/f$i; i=$((i+1)); done; d=$((d+1)); done; find . -type f | busybox wc -l`;
+for (const B of places) {
+  const mk = await must(make(B), 600000);
+  const n = parseInt(mk.out.split('\n').pop(), 10);
+  res.push([n === FILES, `${B}: tree of ${FILES} files (found ${n}), created in ${mk.ms.toFixed(0)} ms`]);
+  if (n !== FILES) continue;
+  const T = `cd ${B}/tree && `, D = '> /dev/null';
+  const cases = [
+    ['find -type f | wc', 'busybox', T + 'busybox find . -type f | busybox wc -l'],
+    ['find -type f | wc', 'wasm', T + '/usr/local/bin/find . -type f | busybox wc -l'],
+    ['ls -lR', 'busybox', T + `busybox ls -lR . ${D}`],
+    ['ls -lR', 'wasm', T + `coreutils ls -lR . ${D}`],
+    ['du -s', 'busybox', T + 'busybox du -s .'],
+    ['du -s', 'wasm', T + 'coreutils du -s .'],
+  ];
+  for (const [name, impl, cmd] of cases) {
+    const x = await meas(cmd);
+    const row = { B, name, impl, ms: Math.max(0.1, x.ms - floor), code: x.code, g: x.g, tot: x.tot, out: x.out.split('\n').pop() };
+    rows.push(row);
+    console.log(`${B} ${name} ${impl}: exit ${x.code} ${x.ms.toFixed(0)} ms, bridge calls ${x.tot.n}, ${JSON.stringify(x.g)}; ${row.out}`);
+  }
+  // git (WebAssembly only): status with every file untracked, add + commit, then status of a clean tree (twice: the first run may refresh the index)
+  const G = T + 'git ';
+  const gi = await must(T + 'git init -q . && git config --global user.email t@t && git config --global user.name t && git config --global --add safe.directory "*" && git config --global core.pager cat && echo ok');
+  if (/ok$/.test(gi.out)) {
+    const gcases = [['git status (all untracked)', G + 'status --porcelain | busybox wc -l', 240000], ['git add -A + commit', G + 'add -A && git commit -q -m x && echo done', 280000],
+      ['git status (clean) run 1', G + 'status --porcelain | busybox wc -l', 240000], ['git status (clean) run 2', G + 'status --porcelain | busybox wc -l', 240000]];
+    for (const [name, cmd, to] of gcases) {
+      const x = await meas(cmd, to);
+      rows.push({ B, name, impl: 'wasm', ms: Math.max(0.1, x.ms - floor), code: x.code, g: x.g, tot: x.tot, out: x.out.split('\n').pop() });
+      console.log(`${B} ${name}: exit ${x.code} ${x.ms.toFixed(0)} ms, bridge calls ${x.tot.n}, ${JSON.stringify(x.g)}; ${x.out.split('\n').pop()}`);
+      if (x.code !== 0) break;
+    }
+  } else res.push([false, `${B}: git init failed: ${gi.out.slice(-120)}`]);
+}
+
+// ---- SUMMARY
+const f0 = (v) => (v >= 100 ? v.toFixed(0) : v.toFixed(1));
+const out = ['=== SUMMARY ===', ...res.map(([ok, t]) => `${ok ? 'OK  ' : 'FAIL'} ${t}`)];
+out.push(`[CI-Node] ${FILES} files in ${DIRS} folders, 1 rep, ms minus an empty exec (${floor.toFixed(0)} ms); calls = bridge calls of the WebAssembly program (stat / getdents / open+close), ms/call = worker-side stat call incl. guest round trip`);
+let fails = res.filter((r) => !r[0]).length;
+for (const r of rows) {
+  const s = r.g.stat, d = r.g.getdents;
+  const bridge = r.tot.n ? ` | calls stat ${s.n} getdents ${d.n} open+close ${r.g.open.n + r.g.close.n} (total ${r.tot.n}); stat ${s.n ? f0((s.ms / s.n) * 1000) : 'n/a'} us/call = ${f0(s.ms)} ms, getdents ${d.n ? f0((d.ms / d.n) * 1000) : 'n/a'} us/call = ${f0(d.ms)} ms; bridge total ${f0(r.tot.ms)} ms = ${((100 * r.tot.ms) / r.ms).toFixed(0)}%` : ' | native (no bridge)';
+  out.push(`${r.code === 0 ? 'OK  ' : 'FAIL'} ${r.B} ${r.name} ${r.impl}: ${f0(r.ms)} ms = ${f0((r.ms * 1000) / FILES)} us/file${bridge}`);
+  if (r.code !== 0) fails++;
+}
+// verdict: WebAssembly vs BusyBox on the same command, and how much of the WebAssembly time is stat calls
+const ratios = [];
+for (const B of places) for (const name of ['find -type f | wc', 'ls -lR', 'du -s']) {
+  const b = rows.find((r) => r.B === B && r.name === name && r.impl === 'busybox'), w = rows.find((r) => r.B === B && r.name === name && r.impl === 'wasm');
+  if (b && w && b.code === 0 && w.code === 0) ratios.push({ B, name, b, w, x: w.ms / b.ms });
+}
+for (const q of ratios) out.push(`RATIO ${q.B} ${q.name}: WASM ${f0(q.w.ms)} ms / BusyBox ${f0(q.b.ms)} ms = ${q.x.toFixed(1)}x`);
+const gitRows = rows.filter((r) => r.name.startsWith('git status') && r.code === 0);
+for (const g of gitRows) out.push(`GIT ${g.B} ${g.name}: ${f0(g.ms)} ms (native git on a fast disk: ~20-60 ms for 10k files, guess, not measured)`);
+const worst = ratios.slice().sort((p, q) => q.x - p.x)[0];
+const slowAbs = Math.max(0, ...rows.filter((r) => r.impl === 'wasm' && r.code === 0).map((r) => r.ms));
+if (!worst || rows.length === 0) { out.push('RECOMMEND: no result (the test did not finish)'); fails++; }
+else {
+  const w = worst.w, stat = w.g.stat, dents = w.g.getdents, calls = w.tot.n, meta = stat.ms + dents.ms;
+  const bottleneck = worst.x >= 3 && w.ms >= 500;
+  if (bottleneck) {
+    const B = 32, est = Math.min(70, (100 * (stat.ms * (1 - 1 / B))) / w.ms);
+    out.push(`RECOMMEND: metadata IS a bottleneck: worst case ${worst.name} on ${worst.B} is ${worst.x.toFixed(1)}x BusyBox (${f0(w.ms)} ms for ${FILES} files, ${calls} bridge calls, stat ${stat.n} at ${stat.n ? f0((stat.ms / stat.n) * 1000) : 'n/a'} us); top fix = readdir+stat prefetch in the host (answer a getdents with the stat of every entry, batch of ${B}, cache for the next newfstatat); est. gain ${est.toFixed(0)}-${Math.min(80, Math.round(est * 1.4))}% of that command; queue item STAT-MANY-FIX, 2 pts`);
+  } else out.push(`RECOMMEND: metadata is NOT a bottleneck: worst WASM/BusyBox ratio ${worst.x.toFixed(1)}x (${worst.name} on ${worst.B}, ${f0(w.ms)} ms for ${FILES} files, stat+getdents ${f0(meta)} ms = ${((100 * meta) / w.ms).toFixed(0)}% of it), slowest WASM command ${f0(slowAbs)} ms; close STAT-MANY (no fix item)`);
+}
+const text = out.join('\n');
+console.log(text);
+writeFileSync('stat-many-summary.txt', text + '\n');
+host.close();
+process.exit(fails ? 1 : 0);
