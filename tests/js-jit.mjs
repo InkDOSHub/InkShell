@@ -9,7 +9,7 @@ import { serveInkWasi } from '../inkwasi.js';
 const DIR = process.argv[2];
 const strip = (s) => String(s).replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\r/g, '');
 const res = [];
-const ok = (c, msg) => { console.log((c ? 'PASS ' : 'FAIL ') + msg); res.push([c, msg]); };
+const ok = (c, msg, why) => { console.log((c ? 'PASS ' : 'FAIL ') + msg); res.push([c, msg + (!c && why ? ': ' + String(why).replace(/\s+/g, ' ').slice(-110) : '')]); };
 const vm = await createKernel({ distro: await fetchDistro('alpine'), memoryMiB: 1536, mounts: { '/mnt/m3': { fs: nodeFs(DIR), readOnly: true } } });
 const host = serveInkWasi(vm.vsock, { log: (m) => console.log('[inkwasi] ' + m) });
 const sh = async (cmd, timeout = 240000) => {
@@ -22,12 +22,12 @@ const sh = async (cmd, timeout = 240000) => {
 };
 
 const setup = await sh('sh /mnt/m3/overlay/usr/local/sbin/inksoc-uk-setup /mnt/m3/overlay && cp /mnt/m3/wasm-catalog.local /etc/inksoc/ && head -3 /proc/sys/fs/binfmt_misc/inkwasi && ls -l /usr/local/bin/js');
-ok(setup.code === 0 && /enabled/.test(setup.out) && /bin\/js/.test(setup.out), 'overlay: binfmt_misc on, /usr/local/bin/js present');
+ok(setup.code === 0 && /enabled/.test(setup.out) && /bin\/js/.test(setup.out), 'overlay: binfmt_misc on, /usr/local/bin/js present', setup.out);
 const add = await sh('apk add quickjs 2>&1 | grep -E "^(OK|ERROR)"', 400000);
 ok(/OK: quickjs installed/.test(add.out), 'apk add quickjs (qjs, the comparison)');
 
 const hello = await sh(`js -e 'console.log("hello", 1+1, {a:[1,2]})'`);
-ok(hello.code === 0 && hello.out === 'hello 2 { a: [ 1, 2 ] }', 'hello world (-e)');
+ok(hello.code === 0 && hello.out === 'hello 2 { a: [ 1, 2 ] }', 'hello world (-e)', hello.out);
 const start = await sh(`js -e 'console.log(1+1)'`);
 ok(start.out === '2', `js -e 'console.log(1+1)' (${start.ms} ms)`);
 await sh(`cat > /root/argv.js <<'EOF'\nconsole.log(JSON.stringify(process.argv.slice(1)), process.env.HOME, typeof process.cwd());\nEOF`);
