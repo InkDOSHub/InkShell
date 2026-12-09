@@ -38,7 +38,7 @@ else {
   const C = GROUP === 'grep-bb' ? 'busybox grep' : GROUP === 'grep-direct' ? '/usr/local/bin/grep' : 'grep';
   const g = (label, cmd) => cases.push({ name: label, label, cmd: cmd.split('$G').join(C), to: 90000 });
   g('-c many (99999)', '$G -c 99999 big.txt'); g('plain many', '$G 99999 big.txt | busybox wc -l'); g('-n many', '$G -n 99999 big.txt | busybox tail -n 1');
-  g('-c one (1199999)', '$G -c 1199999 big.txt'); g('-n one anchored', '$G -n "^1199999$" big.txt'); g('-c none', '$G -c zzz big.txt'); g('-c all (.)', '$G -c . big.txt');
+  g('-c one (1199999)', '$G -c 1199999 big.txt'); g('-n one anchored', '$G -n "^1199999$" big.txt'); g('-c none', '$G -c zzz big.txt; true'); g('-c all (.)', '$G -c . big.txt');
   g('-c many, 150k lines', '$G -c 99999 small.txt'); g('-c many, 1M lines', '$G -c 99999 mid.txt'); g('-c many, stdin', 'busybox cat big.txt | $G -c 99999');
   g('-c many -F', '$G -cF 99999 big.txt'); g('-c many -E', '$G -cE "99999" big.txt');
   g('-c many /root copy', 'cp big.txt /root/big.txt; $G -c 99999 /root/big.txt');
