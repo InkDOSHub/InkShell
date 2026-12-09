@@ -5,7 +5,8 @@
    2. Item OFFLINE1: the page works without the network and starts faster. Same-site files with a version in the URL
       (?v=N: the kernel, the Alpine image, overlay.tar, the scripts) or a content hash (?sha=: catalog modules behind
       apk stubs, e.g. python3 31 MB) never change: served from this browser's cache, fetched once. Other small same-site
-      files (index.html, chunks without a version) come from the network first and from the cache when offline.
+      files (index.html, chunks without a version) also come from the cache first, on every network (item BOOT-INSTALLED: only
+      Settings > UPDATE brings a newer copy); the first visit goes to the network.
       A byte range of a cached file (the SDK reads the Alpine image in ranges) is cut from the cached copy.
    Old versions of a file are dropped when a new one is stored. ?nocache=1 on the page URL is not needed: a new
    version always has a new ?v=. */
@@ -27,9 +28,9 @@ self.addEventListener('fetch', (e) => {
   const u = new URL(e.request.url);
   if (u.origin !== location.origin) return;
   if (u.pathname.endsWith('/__wasi') && e.request.method === 'POST') { e.respondWith(wasiCall(e.request, u)); return; }
-  if (e.request.method !== 'GET' || u.pathname.endsWith('/sw.js')) return;
+  if (e.request.method !== 'GET' || u.pathname.endsWith('/sw.js') || e.request.headers.get('x-ink-update') || u.searchParams.has('upd')) return; // Settings > UPDATE (app.js) sends this header and ?upd=: straight to the network
   if (u.searchParams.has('v') || u.searchParams.has('sha')) e.respondWith(fixed(e.request, u));
-  else if (e.request.mode === 'navigate' || /\.(m?js|css|html|txt|svg)$/.test(u.pathname) || u.pathname.endsWith('/')) e.respondWith(fresh(e.request, u));
+  else if (e.request.mode === 'navigate' || /\.(m?js|css|html|txt|svg)$|\/VERSION$/.test(u.pathname) || u.pathname.endsWith('/')) e.respondWith(fresh(e.request, u));
 });
 
 // the page names its big versioned files after a start (the first visit was not controlled yet): keep the missing ones
@@ -114,17 +115,16 @@ async function slice(r, range, href) {
   return new Response(b.slice(a, z + 1), { status: 206, headers: h });
 }
 
-// a small file that may change (the page itself, unversioned chunks): network first, the cached copy offline.
+// item BOOT-INSTALLED (owner 10/12): the page counts as an installed app. A small file that may change (the page itself,
+// unversioned chunks) comes from the cache at once on every network, never refreshed in the background and never announced.
+// The only way to a newer copy is Settings > UPDATE (app.js), which fetches with cache 'no-store' (not handled here) and
+// writes the cache. No cached copy (first visit, Erase): the network, and the copy is kept.
 // Kept under its path only (index.html?mem=512 and index.html share one copy).
 async function fresh(req, u) {
   const key = u.origin + u.pathname;
-  try {
-    const r = await fetch(req);
-    if (r.ok && r.status === 200 && !req.headers.get('range')) { const copy = r.clone(); cacheOpen().then((c) => c.put(key, copy)).catch(() => {}); }
-    return r;
-  } catch (err) {
-    const hit = await cacheOpen().then((c) => c.match(key)).catch(() => null);
-    if (hit) return hit;
-    throw err;
-  }
+  const hit = await cacheOpen().then((c) => c.match(key)).catch(() => null);
+  if (hit) return hit;
+  const r = await fetch(req);
+  if (r.ok && r.status === 200 && !req.headers.get('range')) { const copy = r.clone(); cacheOpen().then((c) => c.put(key, copy)).catch(() => {}); }
+  return r;
 }
