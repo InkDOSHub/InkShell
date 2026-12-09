@@ -40,8 +40,19 @@ const KERNEL = new URL('vendor/unkernel/unkernel.wasm?v=3', location.href);
 // "unkernel.cmdline" of unkernel.wasm, read with tools in the ROOT PR; check it again when the kernel changes) plus
 // kw.user=, which `kwbox tty login` reads for the console's user. ?user=NAME keeps another one (e.g. ?user=user).
 const BOOT_CMDLINE = 'console=hvc0 rdinit=/init';
+/* item TZ (owner 10/12: the guest showed UTC): the browser's time zone for the guest. kw.tzname = IANA name (used when the
+   guest has /usr/share/zoneinfo/<name>, apk add tzdata), kw.tz = POSIX TZ for the current offset (musl needs no tzdata). */
+function tzArgs() {
+  try {
+    const m = -new Date().getTimezoneOffset(), a = Math.abs(m), hh = String(Math.floor(a / 60)).padStart(2, '0'), mm = a % 60;
+    const name = (Intl.DateTimeFormat().resolvedOptions().timeZone || '').replace(/[^A-Za-z0-9_+\/-]/g, '');
+    const label = (m < 0 ? '-' : '+') + hh + (mm ? String(mm).padStart(2, '0') : '');
+    const posix = '<' + label + '>' + (m > 0 ? '-' : '') + Math.floor(a / 60) + (mm ? ':' + String(mm).padStart(2, '0') : '');
+    return ' kw.tz=' + posix + (name ? ' kw.tzname=' + name : '');
+  } catch { return ''; }
+}
 const CONSOLE_USER = (new URLSearchParams(location.search).get('user') || 'root').replace(/[^a-z0-9_-]/g, '') || 'root';
-const OVERLAY = new URL('overlay.tar?v=112', location.href).href;
+const OVERLAY = new URL('overlay.tar?v=113', location.href).href;
 const MIRROR_TXT = new URL('catalog/mirror.txt?v=4', location.href).href;
 
 /* item M11d: catalog/mirror.txt (SHA256 TAB SIZE TAB PATH) -> Map sha256 -> { size, url }; its text goes to the guest */
@@ -765,7 +776,7 @@ export function boot({ emit }) {
       if (q.get('ukfail') === '1') throw new Error('boot failure forced by ?ukfail=1');
       vm = await Promise.race([createKernel({
         kernel: KERNEL, distro: DISTRO, memoryMiB: mem, net, disks, worker: WORKER, ...(cpus > 1 ? { cpus } : {}),
-        cmdline: BOOT_CMDLINE + ' kw.user=' + CONSOLE_USER, // item ROOT (owner 6/12): the console opens as root
+        cmdline: BOOT_CMDLINE + ' kw.user=' + CONSOLE_USER + tzArgs(), // item ROOT (owner 6/12): the console opens as root; TZ: the browser's time zone
         consoleSize: size,
         onOutput: (b) => router.write(b),
         onDiskError: diskError,
