@@ -43,20 +43,20 @@ async function scenario(root, port, label, withUpdate) {
   await ctx.route((u) => u.hostname !== 'localhost', async (r) => { await new Promise((x) => setTimeout(x, 15000)); r.abort().catch(() => {}); });
   await p.routeWebSocket(/^wss?:\/\/(?!localhost)/, () => {});
   const text = () => p.evaluate(() => { const b = term.buffer.active; let s = ''; for (let i = 0; i < b.length; i++) s += b.getLine(i).translateToString(true) + '\n'; return s; }).then(strip);
-  const boot = async () => {
+  const boot = async (q = '') => {
     const t0 = Date.now();
-    await p.goto(`http://localhost:${port}/index.html?engine=unkernel`);
+    await p.goto(`http://localhost:${port}/index.html?engine=unkernel${q}`);
     await p.evaluate(() => { if (!w) $('start').click(); });
     for (;;) {
       const s = await text().catch(() => '');
       const m = /Started Linux \((\d+) ms\)/.exec(s);
       if (m) return { wall: Date.now() - t0, linux: +m[1] };
-      if (Date.now() - t0 > 240000) throw new Error(label + ': no Started Linux\n' + s.slice(-800));
+      if (Date.now() - t0 > 240000) throw new Error(label + ': no Started Linux\n' + s.slice(-1200));
       await p.waitForTimeout(100);
     }
   };
   try {
-    const a = await boot(); // first visit: network, fills the caches
+    const a = await boot('&net=0'); // first visit: fills the caches (no relays)
     await p.waitForTimeout(8000);
     await p.goto('about:blank'); await p.waitForTimeout(1500);
     state.delay = DELAY; state.hits = 0;
@@ -83,7 +83,7 @@ try {
   const n = await scenario(process.cwd(), 8183, 'NEW (branch)', true);
   check(n.ms < o.ms, `NEW boots faster than OLD under the slow network: ${n.ms} ms vs ${o.ms} ms [${TAG}]`);
   check(n.ms <= 3000, `NEW Started Linux <= 3000 ms under the slow network (${n.ms} ms) [${TAG}]`);
-} catch (e) { check(false, String(e && e.message || e).slice(0, 600)); }
+} catch (e) { check(false, String(e && e.message || e).slice(-1400)); }
 out.push(`RESULT ${ok ? 'PASS' : 'FAIL'} [${TAG}]`);
 const s = ['=== SUMMARY ===', ...out].join('\n'); console.log(s); fs.writeFileSync('boot4g-summary.txt', s + '\n');
 process.exit(ok ? 0 : 1);
