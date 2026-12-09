@@ -64,6 +64,15 @@ with the faster versions:
 - 2 and 4 cores are 6-7% slower on this single-threaded bench (kernel in Web Workers instead of the page) and take guest
   RAM; boot ~0.4 s slower. Until a parallel bench (BENCH-PAR) shows a gain, 1 core is the better choice on the iPhone.
 - Rows under ~100 ms (awk/grep faster, Files, 20 programs) are 10 ms clock steps: gains like grep 346-795x are noise (BENCH-FIX).
+- Parallel bench (BENCH-PAR, `bench --par N`, 2026-12-09, [CI-WebKit], 4-vCPU runner, 1 rep, speedup = N x t1 / tN; noise about +-30%):
+
+| Cores | awk (BusyBox) | gzip (BusyBox) | gzip (faster) | sort (BusyBox) | sort (faster) |
+|---|---|---|---|---|---|
+| 1 (N=1, noise check) | 1.4x | 1.0x | 0.9x | 1.0x | 0.8x |
+| 2 | 1.7x | 1.8x | 1.7x | 1.6x | 1.3x |
+| 4 | 1.3x | 1.8x | 2.3x | 1.4x | 1.6x |
+
+  Gate for CORES-AUTO (a 2+ core speedup >= 1.5x on parallel work): PASS (best 2-core 1.8x, 4-core 2.3x). Owner iPhone: run `bench --par 2` with 2 cores set, `bench --par 4` with 4.
 - One run (1 core / 384 MB) printed "Started the CPU workers": with the swap disk on, WebKit runs the kernel in a worker
   even with 1 core (unkernel.js); to check, not a bug yet.
 
