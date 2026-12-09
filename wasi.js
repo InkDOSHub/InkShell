@@ -305,7 +305,7 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
     }
     const { r, out } = sys(0, [lfd, BASE, SIZE], null, SIZE);
     if (r < 0) return part ? { r: part.length, out: part } : { r, out };
-    g.buf = r > 0 ? out : null; g.pos = 0;
+    g.buf = r > 0 ? out.subarray(0, r) : null; g.pos = 0; // `out` may be longer than r
     const k = Math.min(want, r); g.pos = k;
     if (!part) return { r: k, out: k ? out.subarray(0, k) : null };
     const all = new Uint8Array(part.length + k); all.set(part); if (k) all.set(out.subarray(0, k), part.length);
