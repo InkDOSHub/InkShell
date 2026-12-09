@@ -394,6 +394,25 @@ try {
     console.log('[CWD-SNAP] ' + s1);
   } catch (e) { check(false, 'session snapshot (CWD-SNAP) ran', String(e && e.stack || e)); }
 
+  // item MAIN-RED: SH-DEFAULT survives a package upgrade (apk busybox-binsh rewrites /bin/sh -> /bin/busybox): the next boot restores
+  // the shx link; an explicit `inksh busybox` opt-out is still respected after a reload.
+  try {
+    await send('ln -sf /bin/busybox /bin/sh && sync; echo up-sim-d""one\r'); await until(/up-sim-done\s*\n/, 20000);
+    const upA = await reboot();
+    await send('i=0; while [ ! -s /run/inksoc-sh ] && [ $i -lt 120 ]; do sleep 0.5; i=$((i+1)); done; echo UPA=$(readlink /bin/sh); echo upa-d""one\r');
+    await until(/upa-done\s*\n/, 70000);
+    const tA = (await text()).replace(/\x1b\[[0-9;]*m/g, '');
+    const upaOk = /UPA=\/usr\/lib\/inksoc\/shx/.test(tA);
+    await send('inksh busybox >/dev/null; sync; echo upb-s""et\r'); await until(/upb-set\s*\n/, 40000);
+    const upB = await reboot();
+    await send('i=0; while [ ! -s /run/inksoc-sh ] && [ $i -lt 120 ]; do sleep 0.5; i=$((i+1)); done; echo UPB=$(readlink /bin/sh); rm -f /data/.inksoc-sh-busybox; echo upb-d""one\r');
+    await until(/upb-done\s*\n/, 70000);
+    const tB = (await text()).replace(/\x1b\[[0-9;]*m/g, '');
+    const optOk = /UPB=(\/bin\/)?busybox/.test(tB);
+    check(upA && upaOk, 'SH-DEFAULT survives an apk upgrade of busybox-binsh (/bin/sh -> BusyBox restored to shx after reload)', (tA.match(/UPA=.*/g) || []).pop());
+    check(upB && optOk, 'inksh busybox opt-out is respected after a reload', (tB.match(/UPB=.*/g) || []).pop());
+  } catch (e) { check(false, 'SH-DEFAULT upgrade/opt-out test ran', String(e && e.stack || e)); }
+
   // network: the InkDOS Hub Wisp relay (first choice of unkernel.js); reported, not required (outside service)
   await send('timeout 30 wget -q -T 20 -O - http://example.com 2>&1 | grep -o -m1 "Example Domain" || echo net-no; echo net-done\r');
   await untilAll(/net-done\s*\n[\s\S]*[$#⇒]/, 45000);

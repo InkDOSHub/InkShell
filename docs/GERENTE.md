@@ -46,6 +46,7 @@ InkShell = terminal Alpine Linux no navegador (WebKit do iPad/XeOS primeiro, iPh
 5. Se o worker parar esperando o CI: o gerente termina (para o worker, confere o CI, faz o merge). Conflito no ROADMAP = juntar as linhas; conflito em `?v=` = maior + 1.
 6. Retomar worker: mandar mensagem ao mesmo agente; se não der, worker novo com resumo + branch WIP.
 7. Compactar o contexto do gerente (/compact) a cada 3 merges ou sempre que concluir uma rodada de revisão.
+- Owner device tests (owner 10/12): for tests that are hard/costly to set up in CI and quick on the real iPhone/iPad, the manager proposes them to the owner first (what, why, copy-paste commands, expected result); never repetitive tests.
 
 ## 4. Testes proporcionais
 - Item de **função** (programa novo, ponte): teste Linux leve + 1 comparativo pequeno (1 navegador, 1 tamanho, 1 repetição).
