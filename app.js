@@ -307,7 +307,7 @@ const SWCACHE = 'inkshell-files-1';
 const verOf = (t) => { const m = /app\.js\?v=(\d+)/.exec(t || ''); return m ? +m[1] : 0; };
 const updInstalled = verOf(Array.from(document.scripts).map((s) => s.getAttribute('src')).join(' '));
 $('upd-ver').textContent = 'Installed version: ' + (updInstalled || '?');
-const updFetch = (u) => fetch(u, { cache: 'no-store', credentials: 'same-origin', headers: { 'x-ink-update': '1' } }).then((r) => { if (!r.ok || r.status !== 200) throw new Error(u + ' ' + r.status); return r; });
+const updFetch = (u) => fetch(u + (u.includes('?') ? '&' : '?') + 'upd=' + Date.now(), { cache: 'no-store', credentials: 'same-origin', headers: { 'x-ink-update': '1' } }).then((r) => { if (!r.ok || r.status !== 200) throw new Error(u + ' ' + r.status); return r; });
 async function updCheck() { // only when the user taps "Check" (a reload never downloads anything): the new version number and the approximate size
   const note = $('upd-note'); note.textContent = 'Checking...';
   try {
@@ -346,9 +346,10 @@ $('upd-btn').onclick = async () => {
     for (const r of [...refs]) { const u = new URL(r, dir).href; if (!got.has(u) && !await c.match(u).catch(() => null)) { const resp = await updFetch(u).catch(() => null); if (resp) got.set(u, resp); } }
     for (const [u, resp] of got) await c.put(u, resp);
     await c.put(new URL(location.pathname, location.origin).href, new Response(html, { headers: { 'content-type': 'text/html' } })); // last: the page only changes when everything arrived
-    note.textContent = 'Updated. Reloading...';
+    note.textContent = 'Updated. Reloading...'; try { sessionStorage.setItem('upd-last', 'ok ' + got.size + ' files'); } catch (e) {}
     setTimeout(() => location.reload(), 300);
   } catch (e) {
+    try { sessionStorage.setItem('upd-last', 'fail ' + (e && e.message || e)); } catch (x) {}
     note.textContent = 'Could not update (' + (e && e.message || e) + '). Your installed version is kept; try again with a connection.';
     btn.disabled = false;
   }
@@ -385,7 +386,7 @@ function stop(save) {
 let w = null, starting = false;
 const swOn = () => !!(navigator.serviceWorker && navigator.serviceWorker.controller);
 if (navigator.serviceWorker) {
-  navigator.serviceWorker.register('sw.js?v=10').catch(() => {});
+  navigator.serviceWorker.register('sw.js?v=11').catch(() => {});
 }
 let ctrl = false;
 const send = (t) => { if (w) w.postMessage({ type: 'key', data: t }); };

@@ -28,7 +28,7 @@ self.addEventListener('fetch', (e) => {
   const u = new URL(e.request.url);
   if (u.origin !== location.origin) return;
   if (u.pathname.endsWith('/__wasi') && e.request.method === 'POST') { e.respondWith(wasiCall(e.request, u)); return; }
-  if (e.request.method !== 'GET' || u.pathname.endsWith('/sw.js') || e.request.headers.get('x-ink-update')) return; // Settings > UPDATE (app.js) sends this header: straight to the network
+  if (e.request.method !== 'GET' || u.pathname.endsWith('/sw.js') || e.request.headers.get('x-ink-update') || u.searchParams.has('upd')) return; // Settings > UPDATE (app.js) sends this header and ?upd=: straight to the network
   if (u.searchParams.has('v') || u.searchParams.has('sha')) e.respondWith(fixed(e.request, u));
   else if (e.request.mode === 'navigate' || /\.(m?js|css|html|txt|svg)$|\/VERSION$/.test(u.pathname) || u.pathname.endsWith('/')) e.respondWith(fresh(e.request, u));
 });

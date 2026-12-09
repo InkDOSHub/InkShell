@@ -77,7 +77,7 @@ async function scenario(root, port, label, withUpdate) {
       const ver = await p.evaluate(() => (document.getElementById('upd-ver') || {}).textContent || '');
       check(/Installed version: \d+/.test(ver), `${label}: Settings > UPDATE shows "${ver}"`);
       await p.evaluate(() => document.getElementById('upd-btn').click());
-      await p.waitForTimeout(1500); note(`UPDATE note: ${await p.evaluate(() => (document.getElementById('upd-note') || {}).textContent || '').catch(() => 'page reloaded')}`);
+      await p.waitForTimeout(1500); note(`UPDATE: note "${await p.evaluate(() => (document.getElementById('upd-note') || {}).textContent || '').catch(() => 'page reloaded')}", last ${await p.evaluate(() => sessionStorage.getItem('upd-last')).catch(() => '?')}`);
       let fresh = false;
       for (let i = 0; i < 100 && !fresh; i++) { await p.waitForTimeout(300); fresh = await p.content().then((t) => /boot4g v2/.test(t), () => false); }
       check(fresh, `${label}: UPDATE serves the new copy after its reload`);
