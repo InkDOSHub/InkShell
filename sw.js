@@ -30,7 +30,7 @@ self.addEventListener('fetch', (e) => {
   if (u.pathname.endsWith('/__wasi') && e.request.method === 'POST') { e.respondWith(wasiCall(e.request, u)); return; }
   if (e.request.method !== 'GET' || u.pathname.endsWith('/sw.js')) return;
   if (u.searchParams.has('v') || u.searchParams.has('sha')) e.respondWith(fixed(e.request, u));
-  else if (e.request.mode === 'navigate' || /\.(m?js|css|html|txt|svg)$/.test(u.pathname) || u.pathname.endsWith('/')) e.respondWith(fresh(e.request, u, e));
+  else if (e.request.mode === 'navigate' || /\.(m?js|css|html|txt|svg)$/.test(u.pathname) || u.pathname.endsWith('/')) { let fin; e.waitUntil(new Promise((r) => { fin = r; })); e.respondWith(fresh(e.request, u, fin)); } // waitUntil must run in the event task, so the refresh is tied to this promise
 });
 
 // the page names its big versioned files after a start (the first visit was not controlled yet): keep the missing ones
@@ -120,7 +120,7 @@ async function slice(r, range, href) {
 // differs the page is told once ("a new version is ready"). No cached copy (first visit, Erase): the network, as before.
 // Kept under its path only (index.html?mem=512 and index.html share one copy).
 const told = new Set();
-async function fresh(req, u, e) {
+async function fresh(req, u, fin) {
   const key = u.origin + u.pathname;
   const hit = await cacheOpen().then((c) => c.match(key)).catch(() => null);
   const go = async () => {
@@ -138,8 +138,8 @@ async function fresh(req, u, e) {
     }
     return r;
   };
-  if (!hit) return go();
-  e.waitUntil(go().catch(() => {}));
+  if (!hit) return go().finally(fin);
+  go().catch(() => {}).finally(fin);
   return hit;
 }
 function same(a, b) {

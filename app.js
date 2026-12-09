@@ -332,7 +332,7 @@ function stop(save) {
 let w = null, starting = false;
 const swOn = () => !!(navigator.serviceWorker && navigator.serviceWorker.controller);
 if (navigator.serviceWorker) {
-  navigator.serviceWorker.register('sw.js?v=6').catch(() => {});
+  navigator.serviceWorker.register('sw.js?v=7').catch(() => {});
   // item BOOT-4G: the service worker serves the page from its cache and refreshes it in the background; it says when the new copy differs
   navigator.serviceWorker.addEventListener('message', (ev) => {
     if (!ev.data || !ev.data.newVersion || document.getElementById('new-version')) return;
