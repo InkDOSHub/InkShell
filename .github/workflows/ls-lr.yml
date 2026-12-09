@@ -20,8 +20,9 @@ jobs:
         run: npm i --no-audit --no-fund --no-save --no-package-lock unkernel@$UK_VERSION
       - name: catalog files (sha256 checked) + overlay into the mount folder
         run: timeout 300 sh tests/m3-prep.sh $RUNNER_TEMP/m3 coreutils
-      - name: ls -lR, inode numbers, cp -r [CI-Node]
+      - name: ls -lR, cp -r [CI-Node]
         run: |
+          set -o pipefail
           F=; node --v8-options | grep -q -- '--experimental-wasm-exnref' && F=--experimental-wasm-exnref
           cd $RUNNER_TEMP && timeout 600 node $F $GITHUB_WORKSPACE/tests/ls-lr.mjs $RUNNER_TEMP/m3 2>&1 | tee ls-lr.log | grep -v '^\[inkwasi\]'
       - name: Summary

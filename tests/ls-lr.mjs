@@ -1,7 +1,7 @@
 // LS-LR: uutils `coreutils ls -lR` stopped at the first subfolder ("not listing already-listed directory"): upstream's WASI FileInformation
 // compared file type and size, so folders of the same size were "the same". tools/wasm-tools/patches/coreutils/fileinfo-wasi.patch compares device + inode.
-// Checks (Linux guest only, no browser): ls -lR exits 0 and lists the same names as BusyBox; two folders have different inode numbers
-// through the WASM bridge (and the same as BusyBox sees); cp -r of the tree gives an identical copy (diff -r) and keeps the files of the same size apart.
+// Checks (Linux guest only, no browser): ls -lR exits 0 and lists the same names as BusyBox; (the loop check compares device + inode of folders of the same size, so it only passes when the bridge's inode numbers differ;
+// uutils `ls -i` prints no inode on WASI, so there is no direct number); cp -r of the tree gives an identical copy (diff -r) and keeps the files of the same size apart.
 // node tests/ls-lr.mjs DIR   (DIR from tests/m3-prep.sh with coreutils; needs `npm i unkernel@<pinned>`; GitHub Actions only)
 import { writeFileSync } from 'node:fs';
 import { createKernel, fetchDistro, nodeFs } from 'unkernel';
@@ -36,9 +36,6 @@ for (const B of ['/root', '/tmp']) {
   const w = await sh(names('coreutils ls')), b = await sh(names('busybox ls'));
   ok(w.out && w.out === b.out, `${B}: ls -lR names equal to BusyBox (${w.out.split(' ').length - 1} names)`);
   if (w.out !== b.out) console.log(`WASM:    ${w.out}\nBusyBox: ${b.out}`);
-  const iw = await sh(`coreutils ls -id ${T}/a ${T}/b ${T}/c | awk '{print $1}' | tr '\\n' ' '`), ib = await sh(`busybox ls -id ${T}/a ${T}/b ${T}/c | awk '{print $1}' | tr '\\n' ' '`);
-  const n = iw.out.trim().split(' ');
-  ok(n.length === 3 && new Set(n).size === 3 && iw.out === ib.out, `${B}: inode numbers of 3 folders through WASM differ and equal BusyBox ([${iw.out.trim()}] vs [${ib.out.trim()}])`);
   const cp = await must(`coreutils cp -r ${T} ${T}2; echo "exit $?"; busybox diff -r ${T} ${T}2 && echo same`);
   ok(/exit 0/.test(cp.out) && /same$/.test(cp.out), `${B}: coreutils cp -r then diff -r clean`);
 }
