@@ -12,13 +12,14 @@ if [ -n "$D" ]; then
   mkdir -p /etc/inksoc /etc/profile.d /usr/local/bin /usr/local/sbin /usr/local/libexec /usr/lib/inksoc
   cp -a "$D/etc/inksoc/." /etc/inksoc/
   cp "$D/etc/profile.d/inksoc.sh" /etc/profile.d/inksoc.sh
-  for f in apk pip pip3 openssl inkvideo bench inkmenu memtest dl js wget; do cp "$D/usr/local/bin/$f" /usr/local/bin/; done
+  for f in apk pip pip3 openssl inkvideo bench inkmenu memtest dl js wget inksh; do cp "$D/usr/local/bin/$f" /usr/local/bin/; done
   cp "$D/usr/local/libexec/clang-driver" "$D/usr/local/libexec/inksoc-tls" "$D/usr/local/libexec/inkvideo-webcodecs" /usr/local/libexec/
   cp "$D/usr/local/libexec/inksoc-net" /usr/local/libexec/; cp "$D/usr/local/sbin/inksoc-net" /usr/local/sbin/
   chmod 755 /usr/local/libexec/inksoc-net /usr/local/sbin/inksoc-net
   cp "$D/usr/local/sbin/inksoc-uk-setup" /usr/local/sbin/
   cp "$D/usr/lib/inksoc/inkwasi" /usr/lib/inksoc/inkwasi
-  chmod 755 /usr/local/bin/wget /usr/local/bin/bench /usr/local/bin/inkmenu /usr/local/bin/memtest /usr/local/bin/dl /usr/local/bin/js /usr/local/bin/apk /usr/local/bin/pip /usr/local/bin/pip3 /usr/local/bin/openssl /usr/local/bin/inkvideo /usr/local/libexec/inkvideo-webcodecs /usr/local/libexec/clang-driver /usr/local/libexec/inksoc-tls /usr/local/sbin/inksoc-uk-setup /usr/lib/inksoc/inkwasi
+  cp "$D/usr/lib/inksoc/dash.wasm" /usr/lib/inksoc/dash.wasm # item SH-DEFAULT: dash, shipped here so /bin/sh needs no network
+  chmod 755 /usr/local/bin/inksh /usr/local/bin/wget /usr/local/bin/bench /usr/local/bin/inkmenu /usr/local/bin/memtest /usr/local/bin/dl /usr/local/bin/js /usr/local/bin/apk /usr/local/bin/pip /usr/local/bin/pip3 /usr/local/bin/openssl /usr/local/bin/inkvideo /usr/local/libexec/inkvideo-webcodecs /usr/local/libexec/clang-driver /usr/local/libexec/inksoc-tls /usr/local/sbin/inksoc-uk-setup /usr/lib/inksoc/inkwasi
 fi
 b=/proc/sys/fs/binfmt_misc
 [ -e $b/register ] || mount -t binfmt_misc binfmt_misc $b
@@ -40,7 +41,7 @@ mkdir -p /run/memtest && { grep -q ' /run/memtest ' /proc/mounts || mount -t tmp
 # stays busybox; only root installs (a user never gets a sudo prompt from grep). INKSOC_BUSYBOX=1 = always busybox. sed, wc, awk, tar, find stay busybox (M15: lose in b.py, spawns/pipes).
 mkdir -p /usr/local/sbin /var/lib/inksoc-lazy /run/inksoc-lazy
 cat > /usr/local/sbin/inksoc-fast <<'STUB'
-#!/bin/sh
+#!/bin/busybox sh
 # item M15b (inksoc-uk-setup): busybox or the WebAssembly build of gzip/grep/sort (+ md5sum/sha*sum, WASM-DEFAULT2), per call
 n=${0##*/}
 case $n in gunzip|zcat) p=gzip ;; egrep|fgrep) p=grep ;; md5sum|sha*sum) p=hashtools ;; *) p=$n ;; esac
@@ -50,6 +51,15 @@ use=${INKSOC_BUSYBOX:+no}
 if [ -z "$use" ] && [ $p = gzip ]; then
   [ $n = gzip ] || use=no
   for a; do case $a in --) break ;; --decompress|--uncompress|--test|--list) use=no ;; --*) ;; -*[dtl]*) use=no ;; esac; done
+fi
+# item FIND-ROOT: the catalog find (uutils findutils) cannot do -xdev / -mount (walkdir: "same_file_system not supported on this platform" =
+# "Error: /: other error" at once on the first path): those calls go to BusyBox find. It is never installed lazily (apk add findutils).
+if [ $n = find ]; then
+  for a; do case $a in -xdev|-mount) use=no ;; esac; done
+  [ -x $w ] || use=no
+  if [ "$use" = no ]; then # BusyBox find knows -xdev only, not GNU's -mount
+    k=0; for a; do [ "$a" = -mount ] && a=-xdev; set -- "$@" "$a"; k=$((k+1)); done; shift $k
+  fi
 fi
 if [ -z "$use" ] && [ ! -x $w ] && [ ! -e /var/lib/inksoc-lazy/$p ] && [ ! -e /run/inksoc-lazy/bad ]; then
   if [ $p = hashtools ]; then i=no; else i=; fi # a hash: BusyBox now, the install in the background (small gain, no wait)
@@ -64,7 +74,7 @@ for d in /usr/sbin /usr/bin /sbin /bin; do [ -x $d/$n ] && exec $d/$n "$@"; done
 exec /bin/busybox $n "$@"
 STUB
 cat > /usr/local/sbin/inksoc-fast-install <<'STUB'
-#!/bin/sh
+#!/bin/busybox sh
 # item M15b (inksoc-uk-setup): one install of the WebAssembly gzip, grep and sort (root), for inksoc-fast
 L=/run/inksoc-lazy
 /bin/busybox ps | /bin/busybox grep -qE "[a]pk (add|del|upgrade|fix)" && exit 0 # apk is running: busybox this time
@@ -79,11 +89,11 @@ else
 fi
 STUB
 chmod 755 /usr/local/sbin/inksoc-fast /usr/local/sbin/inksoc-fast-install
-for n in gzip gunzip zcat grep egrep fgrep sort md5sum sha1sum sha224sum sha256sum sha384sum sha512sum; do ln -sf inksoc-fast /usr/local/sbin/$n; done
+for n in find gzip gunzip zcat grep egrep fgrep sort md5sum sha1sum sha224sum sha256sum sha384sum sha512sum; do ln -sf inksoc-fast /usr/local/sbin/$n; done
 # default awk = mawk (iPad 29/11: 3M-loop awk 14.2 s with BusyBox awk, 0.96 s with mawk). mawk when installed;
 # otherwise BusyBox awk this time and one quiet "apk add mawk" in the background (any user). INKSOC_BUSYBOX=1 = BusyBox.
 cat > /usr/local/sbin/awk <<'STUB'
-#!/bin/sh
+#!/bin/busybox sh
 [ -z "$INKSOC_BUSYBOX" ] && [ -x /usr/bin/mawk ] && exec /usr/bin/mawk "$@"
 if [ -z "$INKSOC_BUSYBOX" ] && ! [ -e /tmp/.inksoc-mawk-try ]; then
   : > /tmp/.inksoc-mawk-try 2>/dev/null # once per boot; the apk wrapper handles a non-root user (iPad: uid 1000)
@@ -198,3 +208,6 @@ if [ "${INKSOC_SWAP:-1}" != 0 ] && /bin/busybox grep -q ' /data ' /proc/mounts 2
     echo "swap on $f ($(( $(/bin/busybox stat -c %s $f) / 1048576 )) MB, made by $how)" > /run/inksoc-swap
   ) > /dev/null 2>&1 < /dev/null &
 fi
+# item SH-DEFAULT (owner 8/12): /bin/sh = dash for scripts, the login shell stays BusyBox ash. NOT done here: dash is a WebAssembly
+# program and the page's host (inkwasi.js) answers only after this script ends; the page then runs `inksh auto` (self-test,
+# BusyBox fallback, escape hatch `inksh busybox`). Per-command dispatchers here keep `#!/bin/busybox sh` (a WASM start ~40 ms).
