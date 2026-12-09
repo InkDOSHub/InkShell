@@ -282,6 +282,16 @@
             <li>Programs stop when the tab closes or the device sleeps; your files stay. Measured numbers: <a href="https://github.com/InkDOSHub/InkShell/blob/main/docs/LIMITS.md" target="_blank" rel="noopener">docs/LIMITS.md</a>.</li>
           </ul>
         </details>
+        <details id="about-mem"><summary>9. How memory works</summary>
+          <p>Think of a hybrid car. <strong>RAM is the battery</strong>: fast, but small. <strong>Swap is the gasoline</strong>: slower, but it keeps you going when the battery runs out. The tab has a hard limit, about 1 GB on iPhone and iPad Safari, and Safari closes the page if it is passed.</p>
+          <ul>
+            <li><strong>Calibrate and tune</strong> (Settings, Memory; only when you press it) and <code>memtest</code> measure what this device can take. Calibrate can only keep or lower the Linux RAM, never raise it.</li>
+            <li><strong>Defaults</strong>: Linux gets 320 MB of RAM in WebKit. Past that, a compressed part in RAM (zram) comes first, then a swap disk in this browser's private storage (OPFS). The page cleans up network garbage every 2 MB received.</li>
+            <li><strong>Trade-offs</strong>: the network relay's Turnstile check costs page memory; unused JavaScript garbage builds up near 750 MB before Safari cleans it; WebAssembly memory never shrinks once grown; swap makes room for Linux, but it does not give page memory back.</li>
+            <li><strong>Cores</strong>: 1 is the default. More cores only help parallel work: on an iPhone <code>bench --par</code> was 1.7x faster with 2 cores and 2.4x with 4 (higher is better). An idle extra core costs about 12% speed and 16 MB of RAM.</li>
+            <li>Numbers and sources: <a href="https://github.com/InkDOSHub/InkShell/blob/main/docs/LIMITS.md" target="_blank" rel="noopener">docs/LIMITS.md</a>.</li>
+          </ul>
+        </details>
   </fieldset>
   <fieldset><legend>Engine</legend>
     <p><strong>unkernel</strong> (needs WebAssembly JSPI and memory64: Safari and iPadOS, Chrome and Edge): a real Linux kernel compiled to WebAssembly, running Alpine Linux for aarch64. GPL-2.0, github.com/pithings/unkernel.</p>
