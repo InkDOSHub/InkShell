@@ -10,25 +10,7 @@ import { join } from 'node:path';
 
 const dir = mkdtempSync(join(tmpdir(), 'rubyfast-'));
 const REPS = +(process.env.REPS || 2);
-const RUBY = `
-def t(name); t0 = Process.clock_gettime(Process::CLOCK_MONOTONIC); yield; puts "#{name} #{((Process.clock_gettime(Process::CLOCK_MONOTONIC) - t0) * 1000).round}"; $stdout.flush; end
-t("loop") { s = 0; i = 0; while i < 10_000_000; s += i; i += 1; end }
-def f(x) x + 1 end
-t("calls") { x = 0; i = 0; while i < 3_000_000; x = f(x); i += 1; end }
-t("string") {
-  parts = []
-  200_000.times { |i| parts << format("item %d:%s", i, "ab" * 3) }
-  s = parts.join(",")
-  n = s.scan(/item (\\d+)/).size
-  u = s.upcase[0, 1_000_000].gsub("ITEM", "x")
-}
-t("hash") {
-  d = {}; 200_000.times { |i| d["k#{i}"] = i }
-  s = 0; 200_000.times { |i| s += d["k#{i}"] }
-  a = Array.new(1_000_000) { |i| i * 2 }
-}
-t("sort") { r = Random.new(1); a = Array.new(400_000) { r.rand }; a.sort }
-`;
+const RUBY = readFileSync(new URL('./ruby-fast-bench.rb', import.meta.url), 'utf8');
 const CHECK = `
 def chk(n); r = yield; puts "#{n} #{r ? 'OK' : 'FAIL'}"; rescue Exception => e; puts "#{n} FAIL #{e.class}"; end
 chk("json") { require "json"; JSON.parse(JSON.generate({"a" => [1, 2, {"b" => nil}]})) == {"a" => [1, 2, {"b" => nil}]} }
@@ -93,7 +75,7 @@ try { res.native = native(); } catch (e) { res.native = { error: String(e.messag
 for (const c of cands) { try { res[c.label] = await wasm(c); } catch (e) { res[c.label] = { error: String(e.message).slice(0, 300) }; } order.push(c.label); }
 console.log(JSON.stringify(res, null, 1));
 const x = (a, b) => (a && b ? (a / b).toFixed(1) + 'x' : '?');
-const sum = ['=== SUMMARY ===', 'RUBY-FAST [CI-Node, ubuntu runner]: ms native / candidate (ratio), best of ' + REPS, 'native: ' + names.concat('start').map((k) => `${k} ${res.native[k]}`).join(', ')];
+const sum = ['=== SUMMARY ===', 'RUBY-FAST [CI-Node' + (process.env.TAG || '') + ', ubuntu runner]: ms native / candidate (ratio), best of ' + REPS, 'native: ' + names.concat('start').map((k) => `${k} ${res.native[k]}`).join(', ')];
 for (const l of order) {
   const w = res[l], n = res.native;
   if (!w || w.error) { sum.push(`FAIL ${l}: ${w && w.error ? w.error.replace(/\s+/g, ' ') : 'none'}`); continue; }

@@ -3,7 +3,7 @@ name: RUBY-FAST ruby.wasm candidates vs native (measure)
 # tests/ruby-fast.mjs. [CI-Node]
 on:
   push:
-    paths: ['tests/ruby-fast.mjs', '.github/workflows/ruby-fast.yml']
+    paths: ['tests/ruby-fast*', '.github/workflows/ruby-fast.yml']
   workflow_dispatch:
 jobs:
   rubyfast:
@@ -43,5 +43,14 @@ jobs:
             v=$(echo $d | grep -oE 'ruby-[0-9.]+' | head -1)
             args="$args $v=$b${usr:+@$usr}"
           done
-          echo "$args"
-          cd $RUNNER_TEMP && timeout 1500 node $GITHUB_WORKSPACE/tests/ruby-fast.mjs $args
+          echo "$args" > $RUNNER_TEMP/args
+          cd $RUNNER_TEMP && timeout 1000 node $GITHUB_WORKSPACE/tests/ruby-fast.mjs $args
+      - name: measure, V8 TurboFan only (node --no-liftoff)
+        run: cd $RUNNER_TEMP && TAG=' --no-liftoff' timeout 1000 node --no-liftoff $GITHUB_WORKSPACE/tests/ruby-fast.mjs $(cat args)
+      - name: Playwright 1.65.1 (WebKit)
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
+      - name: measure in WebKit [CI-WebKit]
+        run: |
+          a=""; for p in $(cat $RUNNER_TEMP/args); do a="$a ${p%%@*}"; done
+          timeout 1200 node tests/ruby-fast-wk.mjs $a
