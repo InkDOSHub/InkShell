@@ -1,4 +1,4 @@
-// BRIDGE-IO, WebKit part (measure only): the cost of the page <-> program Worker channel of inkwasi.js alone (no guest, no kernel):
+// BRIDGE-IO, WebKit part (measure only): the cost of the page <-> program Worker channel of inkwasi.js alone (no guest, no kernel): (round 1)
 // a Worker (the program) sends requests over a SharedArrayBuffer with Atomics.wait, the page answers with Atomics.waitAsync, exactly as
 // runShared / inkwasi-worker.js do: data.slice in, a fresh reply array copied into the SAB, the worker slices it out and copies it into a
 // WebAssembly.Memory. 32 MB moved in pieces of 64 KiB .. 2 MiB, plus 2000 empty calls (the fixed cost per call).
