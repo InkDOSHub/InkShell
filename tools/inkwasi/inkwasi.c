@@ -138,12 +138,18 @@ static void stat_out(u8 *p)
  * set around the call) and "would block" waits in a poll of 20 ms at most, then becomes AGAIN, which the host's Worker asks again. */
 #define AGAIN (-1000)
 static int nowait = 1;
+/* READ-FAST: a pipe this process reads or writes gets 1 MiB of room (F_SETPIPE_SZ; Linux default 64 KiB), so one bridge call
+ * moves up to 1 MiB instead of 64 KiB (the writer fills the pipe while the reader's call is on its way). Best effort: a refusal
+ * (EPERM over the user's pipe quota) keeps the old size. INK_PIPEBIG=0 in the program's environment turns it off (the test's "before"). */
+static int bigpipe = 1;
+#define PIPE_ROOM (1 << 20)
 static i64 rw(int wr, i64 *a)
 {
   i64 fd = a[0], fl = S2(A_FCNTL, fd, 3), r;
   u8 st[128]; u32 mode = 0;
   if (fl < 0 || (fl & 04000) || S2(A_FSTAT, fd, st) < 0 || (mcpy(&mode, st + 16, 4), (mode & 0170000) != 0010000))
     return S3(wr ? A_WRITE : A_READ, fd, a[1], a[2]);
+  if (bigpipe && S2(A_FCNTL, fd, 1032 /* F_GETPIPE_SZ */) < PIPE_ROOM) S3(A_FCNTL, fd, 1031 /* F_SETPIPE_SZ */, PIPE_ROOM);
   struct { i64 base, len; } iov = { a[1], a[2] };
   for (int k = 0;; k++) {
     if (nowait) {
@@ -271,7 +277,12 @@ __attribute__((used)) void cmain(i64 *sp)
   ADD(file); ADD(a0);
   for (int i = 3; i < argc; i++) ADD(argv[i]);
   buf[n++] = 0;
-  for (char **e = envp; *e; e++) ADD(*e);
+  for (char **e = envp; *e; e++) {
+    ADD(*e);
+    const char *v = *e, *k = "INK_PIPEBIG=0"; int j = 0;
+    while (k[j] && v[j] == k[j]) j++;
+    if (!k[j] && !v[j]) bigpipe = 0;
+  }
   if (frame(1, &hi, sizeof hi, buf, (u32)n)) die(126);
   u32 h[2], need;
   if (get(h, 8) || h[1] != 16 || h[0] != 4 || get(&need, 4)) die(126);

@@ -109,14 +109,18 @@ st_big() {
   i=0; while [ $i -lt $n10 ]; do cat "$T/b10" >> "$T/big" || { echo "write stopped at $((i * 10)) MB"; rm -f "$T/big"; return 1; }; i=$((i + 1)); done
   i=0; while [ $i -lt $r ]; do cat "$T/blk" >> "$T/big" || { echo "write failed"; rm -f "$T/big"; return 1; }; i=$((i + 1)); done
   sync; t1=$(ms)
+  # READ-FAST: three timings, not one: the read of the file alone (dd, no hash), sha256 of the file, sha256 of the same bytes through a pipe
+  dd if="$T/big" of=/dev/null bs=1M 2> /dev/null || { echo "read back failed"; rm -f "$T/big"; return 1; }
+  t2=$(ms)
+  got=$(sha "$T/big"); t3=$(ms)
   want=$({ i=0; while [ $i -lt $n10 ]; do cat "$T/b10"; i=$((i + 1)); done; i=0; while [ $i -lt $r ]; do cat "$T/blk"; i=$((i + 1)); done; } | sha256sum | cut -d' ' -f1)
+  t4=$(ms)
   sz=$(num "$(wc -c < "$T/big")")
   [ "$sz" -eq $((mb * 1048576)) ] || { echo "size $sz, expected $((mb * 1048576))"; rm -f "$T/big"; return 1; }
-  got=$(sha "$T/big"); t2=$(ms)
   rm -f "$T/big" "$T/b10" "$T/blk"; sync
   [ -n "$want" ] && [ "$want" = "$got" ] || { echo "sha256 differs after read back ($(short "$want") vs $(short "$got"))"; return 1; }
-  w=$((t1 - t0)); [ $w -ge 1 ] || w=1; rd=$((t2 - t1)); [ $rd -ge 1 ] || rd=1
-  echo "$mb MB written ($((mb * 1000 / w)) MB/s), read back ($((mb * 1000 / rd)) MB/s), sha256 matches, deleted"
+  w=$((t1 - t0)); [ $w -ge 1 ] || w=1; rd=$((t2 - t1)); [ $rd -ge 1 ] || rd=1; hf=$((t3 - t2)); [ $hf -ge 1 ] || hf=1; hp=$((t4 - t3)); [ $hp -ge 1 ] || hp=1
+  echo "$mb MB written ($((mb * 1000 / w)) MB/s), read back ($((mb * 1000 / rd)) MB/s), sha256 of the file $((mb * 1000 / hf)) MB/s, through a pipe $((mb * 1000 / hp)) MB/s, matches, deleted"
 }
 st_mem() {
   mb=${INKCHECK_MEM_MB:-150}
