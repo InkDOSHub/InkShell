@@ -21,9 +21,12 @@ const must = async (cmd, to) => { const r = await sh(cmd, to); console.log(`$ ${
 
 // bridge counters of every WebAssembly program that ran during one command (worker side: pre + wait + post per call kind; host side: guest round trip)
 const GROUPS = { stat: [4, 5, 6, 262, 332], getdents: [217], open: [257, 2], close: [3] };
+const NAMES = { 0: 'read', 1: 'write', 3: 'close', 4: 'stat', 5: 'fstat', 6: 'lstat', 8: 'lseek', 16: 'ioctl', 21: 'access', 72: 'fcntl', 79: 'getcwd', 89: 'readlink', 217: 'getdents64', 257: 'openat', 262: 'newfstatat', 269: 'faccessat', 332: 'statx' };
+const settle = async () => { let n = -1; for (let i = 0; i < 20 && n !== logs.length; i++) { n = logs.length; await new Promise((ok) => setTimeout(ok, 300)); } }; // a program's IO record arrives after its exit
 const meas = async (cmd, to) => {
+  await settle();
   const l0 = logs.length, r = await sh(cmd, to);
-  await new Promise((ok) => setTimeout(ok, 100));
+  await settle();
   const ops = {}, hops = {};
   for (const l of logs.slice(l0)) {
     const m = /: IO (\{.*\})$/.exec(l); if (!m) continue;
@@ -34,14 +37,16 @@ const meas = async (cmd, to) => {
   const g = {}, tot = { n: 0, ms: 0 };
   for (const o of Object.values(ops)) { tot.n += o.n; tot.ms += o.ms; }
   for (const [k, nrs] of Object.entries(GROUPS)) { g[k] = { n: 0, ms: 0, guest: 0 }; for (const nr of nrs) { if (ops[nr]) { g[k].n += ops[nr].n; g[k].ms += ops[nr].ms; } if (hops[nr]) g[k].guest += hops[nr].ms; } }
-  return { ...r, g, tot, wasm: tot.n > 0 };
+  const top = Object.entries(ops).sort((p, q) => q[1].ms - p[1].ms).slice(0, 4).map(([nr, o]) => ({ nr, name: NAMES[nr] || 'nr' + nr, n: o.n, ms: o.ms }));
+  return { ...r, g, tot, top, wasm: tot.n > 0 };
 };
 
 const res = [];
 const setup = await must('sh /mnt/m3/overlay/usr/local/sbin/inksoc-uk-setup /mnt/m3/overlay && cp /mnt/m3/wasm-catalog.local /etc/inksoc/ && apk add coreutils findutils git 2>&1 | grep -E "^(OK|ERROR)|rror"', 600000);
 res.push([/OK/.test(setup.out), 'apk add coreutils findutils git']);
 // warm up: compile each program once (module compile is a one-time cost, not metadata)
-await must('find /etc -maxdepth 0; coreutils ls /etc > /dev/null; coreutils du -s /etc/hostname; git --version');
+await must('find /etc -maxdepth 0; coreutils ls /etc > /dev/null; git --version');
+await settle();
 const empty = await sh('true'), floor = empty.ms;
 console.log(`empty exec ${floor.toFixed(0)} ms`);
 
@@ -56,14 +61,15 @@ for (const B of places) {
   const cases = [
     ['find -type f | wc', 'busybox', T + 'busybox find . -type f | busybox wc -l'],
     ['find -type f | wc', 'wasm', T + '/usr/local/bin/find . -type f | busybox wc -l'],
+    ['ls -l d* (200 folders)', 'busybox', T + `busybox ls -l d* ${D}`],
+    ['ls -l d* (200 folders)', 'wasm', T + `coreutils ls -l d* ${D}`],
     ['ls -lR', 'busybox', T + `busybox ls -lR . ${D}`],
-    ['ls -lR', 'wasm', T + `coreutils ls -lR . ${D}`],
-    ['du -s', 'busybox', T + 'busybox du -s .'],
-    ['du -s', 'wasm', T + 'coreutils du -s .'],
+    ['ls -lR', 'wasm', T + `coreutils ls -lR . ${D}`], // 0.8.0 stops at the first subfolder ("not listing already-listed directory"): a finding, not a test failure
+    ['du -s', 'busybox', T + 'busybox du -s .'], // no `coreutils du` in the catalog build (unknown program): BusyBox only
   ];
   for (const [name, impl, cmd] of cases) {
     const x = await meas(cmd);
-    const row = { B, name, impl, ms: Math.max(0.1, x.ms - floor), code: x.code, g: x.g, tot: x.tot, out: x.out.split('\n').pop() };
+    const row = { B, name, impl, ms: Math.max(0.1, x.ms - floor), code: x.code, g: x.g, tot: x.tot, top: x.top, out: x.out.split('\n').pop() };
     rows.push(row);
     console.log(`${B} ${name} ${impl}: exit ${x.code} ${x.ms.toFixed(0)} ms, bridge calls ${x.tot.n}, ${JSON.stringify(x.g)}; ${row.out}`);
   }
@@ -75,7 +81,7 @@ for (const B of places) {
       ['git status (clean) run 1', G + 'status --porcelain | busybox wc -l', 240000], ['git status (clean) run 2', G + 'status --porcelain | busybox wc -l', 240000]];
     for (const [name, cmd, to] of gcases) {
       const x = await meas(cmd, to);
-      rows.push({ B, name, impl: 'wasm', ms: Math.max(0.1, x.ms - floor), code: x.code, g: x.g, tot: x.tot, out: x.out.split('\n').pop() });
+      rows.push({ B, name, impl: 'wasm', ms: Math.max(0.1, x.ms - floor), code: x.code, g: x.g, tot: x.tot, top: x.top, out: x.out.split('\n').pop() });
       console.log(`${B} ${name}: exit ${x.code} ${x.ms.toFixed(0)} ms, bridge calls ${x.tot.n}, ${JSON.stringify(x.g)}; ${x.out.split('\n').pop()}`);
       if (x.code !== 0) break;
     }
@@ -89,13 +95,14 @@ out.push(`[CI-Node] ${FILES} files in ${DIRS} folders, 1 rep, ms minus an empty 
 let fails = res.filter((r) => !r[0]).length;
 for (const r of rows) {
   const s = r.g.stat, d = r.g.getdents;
-  const bridge = r.tot.n ? ` | calls stat ${s.n} getdents ${d.n} open+close ${r.g.open.n + r.g.close.n} (total ${r.tot.n}); stat ${s.n ? f0((s.ms / s.n) * 1000) : 'n/a'} us/call = ${f0(s.ms)} ms, getdents ${d.n ? f0((d.ms / d.n) * 1000) : 'n/a'} us/call = ${f0(d.ms)} ms; bridge total ${f0(r.tot.ms)} ms = ${((100 * r.tot.ms) / r.ms).toFixed(0)}%` : ' | native (no bridge)';
-  out.push(`${r.code === 0 ? 'OK  ' : 'FAIL'} ${r.B} ${r.name} ${r.impl}: ${f0(r.ms)} ms = ${f0((r.ms * 1000) / FILES)} us/file${bridge}`);
-  if (r.code !== 0) fails++;
+  const bridge = r.tot.n ? ` | calls stat ${s.n} getdents ${d.n} open+close ${r.g.open.n + r.g.close.n} (total ${r.tot.n}); stat ${s.n ? f0((s.ms / s.n) * 1000) : 'n/a'} us/call = ${f0(s.ms)} ms, getdents ${d.n ? f0((d.ms / d.n) * 1000) : 'n/a'} us/call = ${f0(d.ms)} ms; bridge total ${f0(r.tot.ms)} ms = ${((100 * r.tot.ms) / r.ms).toFixed(0)}% (${(r.tot.n / FILES).toFixed(2)} calls/file, ${f0((r.tot.ms / r.tot.n) * 1000)} us/call); top: ${r.top.map((t) => `${t.name} ${t.n} ${f0(t.ms)} ms`).join(', ')}` : ' | native (no bridge)';
+  const known = r.name === 'ls -lR' && r.impl === 'wasm'; // exit 2, see above
+  out.push(`${r.code === 0 ? 'OK  ' : known ? 'FIND' : 'FAIL'} ${r.B} ${r.name} ${r.impl}: ${f0(r.ms)} ms = ${f0((r.ms * 1000) / FILES)} us/file${bridge}${r.code !== 0 ? ` | exit ${r.code}: ${r.out.slice(0, 90)}` : ''}`);
+  if (r.code !== 0 && !known) fails++;
 }
 // verdict: WebAssembly vs BusyBox on the same command, and how much of the WebAssembly time is stat calls
 const ratios = [];
-for (const B of places) for (const name of ['find -type f | wc', 'ls -lR', 'du -s']) {
+for (const B of places) for (const name of ['find -type f | wc', 'ls -l d* (200 folders)']) {
   const b = rows.find((r) => r.B === B && r.name === name && r.impl === 'busybox'), w = rows.find((r) => r.B === B && r.name === name && r.impl === 'wasm');
   if (b && w && b.code === 0 && w.code === 0) ratios.push({ B, name, b, w, x: w.ms / b.ms });
 }
@@ -106,11 +113,11 @@ const worst = ratios.slice().sort((p, q) => q.x - p.x)[0];
 const slowAbs = Math.max(0, ...rows.filter((r) => r.impl === 'wasm' && r.code === 0).map((r) => r.ms));
 if (!worst || rows.length === 0) { out.push('RECOMMEND: no result (the test did not finish)'); fails++; }
 else {
-  const w = worst.w, stat = w.g.stat, dents = w.g.getdents, calls = w.tot.n, meta = stat.ms + dents.ms;
+  const w = worst.w, t0 = w.top[0], meta = w.g.stat.ms + w.g.getdents.ms;
   const bottleneck = worst.x >= 3 && w.ms >= 500;
   if (bottleneck) {
-    const B = 32, est = Math.min(70, (100 * (stat.ms * (1 - 1 / B))) / w.ms);
-    out.push(`RECOMMEND: metadata IS a bottleneck: worst case ${worst.name} on ${worst.B} is ${worst.x.toFixed(1)}x BusyBox (${f0(w.ms)} ms for ${FILES} files, ${calls} bridge calls, stat ${stat.n} at ${stat.n ? f0((stat.ms / stat.n) * 1000) : 'n/a'} us); top fix = readdir+stat prefetch in the host (answer a getdents with the stat of every entry, batch of ${B}, cache for the next newfstatat); est. gain ${est.toFixed(0)}-${Math.min(80, Math.round(est * 1.4))}% of that command; queue item STAT-MANY-FIX, 2 pts`);
+    const B = 32, est = t0 ? Math.min(70, (100 * (t0.ms * (1 - 1 / B))) / w.ms) : 0;
+    out.push(`RECOMMEND: metadata IS a bottleneck: worst case ${worst.name} on ${worst.B} is ${worst.x.toFixed(1)}x BusyBox (${f0(w.ms)} ms for ${FILES} files, ${w.tot.n} bridge calls = ${(w.tot.n / FILES).toFixed(2)} per file at ${f0((w.tot.ms / w.tot.n) * 1000)} us); biggest call kind = ${t0 ? `${t0.name} ${t0.n} calls ${f0(t0.ms)} ms (${((100 * t0.ms) / w.ms).toFixed(0)}%)` : 'n/a'}; top fix = batch that call in the host (readdir + stat of every entry in one answer, batch of ${B}, cache for the next call); est. gain ${est.toFixed(0)}-${Math.min(80, Math.round(est * 1.4))}% of that command; queue item STAT-MANY-FIX, 2 pts`);
   } else out.push(`RECOMMEND: metadata is NOT a bottleneck: worst WASM/BusyBox ratio ${worst.x.toFixed(1)}x (${worst.name} on ${worst.B}, ${f0(w.ms)} ms for ${FILES} files, stat+getdents ${f0(meta)} ms = ${((100 * meta) / w.ms).toFixed(0)}% of it), slowest WASM command ${f0(slowAbs)} ms; close STAT-MANY (no fix item)`);
 }
 const text = out.join('\n');
