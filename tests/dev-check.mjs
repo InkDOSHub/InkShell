@@ -80,7 +80,7 @@ try {
   check(r2.length >= 5, `after: ${r2.length} steps listed`);
   if (sc2) note(`--after SCORE: ${sc2.ok}/${sc2.of} OK (${sc2.pct}%) [${TAG}]`);
   const log = await run('wc -l < ~/.inkcheck.log; cat /proc/sys/kernel/random/boot_id | cut -c1-8', 30000);
-  check(/(^|\n)\s*2\s*\n/.test(log || ''), 'results of both runs appended to ~/.inkcheck.log');
+  check(/(^|\n)\s*2\s*\n/.test(log || ''), 'results of both runs appended to ~/.inkcheck.log (got: ' + (log || '').split('\n')[0].trim() + ')');
   if (sc1 && sc2) out.push(`     TOTAL ${sc1.ok + sc2.ok}/${sc1.of + sc2.of} OK (${Math.round(100 * (sc1.ok + sc2.ok) / (sc1.of + sc2.of))}%) [${TAG}]`);
 } catch (e) { check(false, String(e && e.message || e)); }
 if (ctx) await ctx.close().catch(() => {});
