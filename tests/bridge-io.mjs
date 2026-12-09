@@ -113,9 +113,23 @@ for (const [name, cmd] of startCases) {
 }
 console.log('STARTS ' + JSON.stringify(starts));
 
+// BRIDGE-IO-FIX correctness: read-ahead and write gathering must not change a byte or hide an error
+{
+  const c1 = await sh('/usr/local/bin/wc -lc /root/f | busybox tr -s " "; busybox wc -lc < /root/f | busybox tr -s " "');
+  const l = c1.out.split('\n').map((x) => x.trim().split(' ').slice(0, 2).join(' '));
+  res.push([l.length === 2 && l[0] === l[1], `read: WASM wc -lc = busybox (${l.join(' | ')})`]);
+  const c2 = await sh('/usr/local/bin/seq 1 4500000 > /root/h; busybox cmp /root/h /root/g && echo SAME');
+  res.push([/SAME/.test(c2.out), `write: WASM seq > file is byte-identical to busybox seq (${c2.out.slice(-60)})`]);
+  const c3 = await sh('/usr/local/bin/coreutils cat /root/f > /root/f2; busybox cmp /root/f /root/f2 && echo SAME');
+  res.push([/SAME/.test(c3.out), `copy: WASM cat file > file (read-ahead + gathered writes) is identical (${c3.out.slice(-60)})`]);
+  const c4 = await sh('mkdir -p /mnt/small && mount -t tmpfs -o size=1m tmpfs /mnt/small && /usr/local/bin/seq 1 4500000 > /mnt/small/x; echo EXIT=$?');
+  res.push([/EXIT=[1-9]/.test(c4.out), `error: write to a full 1 MB disk surfaces as a non-zero exit (${c4.out.slice(-80).replace(/\n/g, ' ')})`]);
+}
+
 // ---- SUMMARY
 const R = (n) => rows.find((r) => r.name.startsWith(n));
 const out = ['=== SUMMARY ===', `${res[0][0] ? 'OK  ' : 'FAIL'} ${res[0][1]}`];
+for (const r of res.slice(1)) out.push(`${r[0] ? 'OK  ' : 'FAIL'} ${r[1]}`);
 let fails = res.filter((r) => !r[0]).length;
 const fin = (r) => { if (!r.L || r.code !== 0) { out.push(`FAIL ${r.name}: exit ${r.code}${r.L ? '' : ', no IO record'}`); fails++; return false; } return true; };
 const mbps = (mb, ms) => (mb / (ms / 1000)).toFixed(0) + ' MB/s';
