@@ -9,14 +9,16 @@ const DIR = process.argv[2];
 const strip = (s) => String(s).replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\r/g, '');
 const vm = await createKernel({ distro: await fetchDistro('alpine'), memoryMiB: 1536, mounts: { '/mnt/m3': { fs: nodeFs(DIR), readOnly: true } } });
 const host = serveInkWasi(vm.vsock, { log: () => {} });
+let stage = 'boot';
 const sh = async (cmd, timeout = 300000) => {
-  const t = performance.now(); let r;
-  try { r = await vm.exec('sh', ['-c', '. /etc/profile; export HOME=/root; ' + cmd], { user: 'root', cwd: '/root', timeout }); }
+  const t = performance.now(); let r; stage = cmd.slice(0, 90);
+  try { r = await Promise.race([vm.exec('sh', ['-c', '. /etc/profile; export HOME=/root; ' + cmd], { user: 'root', cwd: '/root', timeout }), new Promise((ok) => setTimeout(() => ok({ stdout: '', stderr: 'host timeout', exitCode: -2 }), timeout + 5000))]); }
   catch (e) { r = { stdout: '', stderr: 'exec failed: ' + (e && e.message), exitCode: -1 }; }
   return { out: strip(r.stdout + r.stderr).trim(), stdout: strip(r.stdout), code: r.exitCode, ms: performance.now() - t };
 };
 const must = async (cmd, to) => { const r = await sh(cmd, to); console.log(`$ ${cmd.slice(0, 160)}\n${r.out.slice(-400)}\n(exit ${r.code}, ${r.ms.toFixed(0)} ms)`); return r; };
 const res = [];
+const wd0 = setTimeout(() => { writeFileSync('shadow-audit-summary.txt', `=== SUMMARY ===\nFAIL watchdog 780 s before the table, stuck in: ${stage}\n`); process.exit(4); }, 780000); // setup / fixtures stage
 
 const setup = await must('sh /mnt/m3/overlay/usr/local/sbin/inksoc-uk-setup /mnt/m3/overlay && cp /mnt/m3/wasm-catalog.local /etc/inksoc/ && apk add ' + process.argv.slice(3).join(' ') + ' 2>&1 | grep -E "^(OK|ERROR)|rror"', 900000);
 res.push([/OK/.test(setup.out), 'apk add of the catalog programs']);
@@ -36,7 +38,7 @@ busybox seq 1 1200000 > big.txt && echo x > tree/d1/f1 && echo y > tree/d1/d2/f2
 ln -s ../a.txt links/lnk && ln -s ../tree links/dirlnk && ln -s nonexist links/broken && cp -a tree tree2 && echo changed > tree2/d1/f1 &&
 busybox sort a.txt > s1.txt && busybox sort b.txt > s2.txt && busybox tar cf t.tar tree links 2>/dev/null; busybox gzip -c t.tar > t.tgz; busybox gzip -c a.txt > a.txt.gz;
 busybox bzip2 -c a.txt > a.txt.bz2; busybox xz -c a.txt > a.txt.xz 2>/dev/null; busybox diff -u -L a -L b a.txt b.txt > ab.patch; cp a.txt pa.txt;
-(zip -qr z.zip tree 2>&1 || true); ls -la /tmp/sa | busybox wc -l`);
+(busybox timeout 30 zip -qr z.zip tree < /dev/null 2>&1 || true); ls -la /tmp/sa | busybox wc -l`, 120000);
 
 // ---- the table: $C = the command as the user types it (WebAssembly, by PATH) or `busybox NAME`; cwd /tmp/sa; flag 'e' = an error is expected (exit code + "stderr not empty" compared, not the text)
 const T = {
@@ -112,6 +114,8 @@ const run = async (name, impl, cmd) => {
   return m ? { rc: +m[1], out: m[2], err: m[3].trim(), ms: Math.max(0.1, r.ms - floor) } : { rc: r.code === -1 ? -9 : 250, out: '', err: 'no result: ' + r.out.slice(0, 120), ms: r.ms - floor, broken: true };
 };
 const norm = (s) => s.split('\n').map((l) => l.replace(/[ \t]+/g, ' ').trim()).join('\n').replace(/\n+$/, '');
+clearTimeout(wd0);
+const wd = setTimeout(() => { try { finish(`watchdog 780 s, stuck in: ${stage}`); } catch (e) { console.log('finish failed', e); process.exit(3); } }, 780000);
 const rows = []; // {name, label, ok, why, wms, bms}
 const tested = Object.keys(T).filter((n) => shadow.includes(n));
 const untested = shadow.filter((n) => !T[n]);
@@ -136,6 +140,7 @@ for (const name of tested) {
   }
 }
 
+function finish(reason) {
 // ---- per command verdict
 const verdict = {};
 const ran = tested.filter((n) => rows.some((r) => r.name === n));
@@ -148,6 +153,7 @@ for (const name of ran) {
 const vs = (k) => ran.filter((n) => verdict[n].v === k);
 const short = (r) => `${r.label}: ${r.why}`.slice(0, 110);
 const out = ['=== SUMMARY ==='];
+if (reason) out.push(`FAIL partial: ${reason}`);
 out.push(`${res[0][0] ? 'OK  ' : 'FAIL'} apk add; ${shadow.length} BusyBox applets resolve to a catalog program (${shadow.join(' ')}); ${rows.length} cases on ${ran.length} commands [CI-Node]`);
 out.push(`OK (${vs('OK').length}): ${vs('OK').join(' ') || '-'}`);
 out.push(`SLOWER (${vs('SLOWER').length}; WASM > 2x and > 150 ms more): ${vs('SLOWER').map((n) => { const s = verdict[n].slow[0]; return `${n} (${s.label} ${(s.wms / s.bms).toFixed(1)}x, ${s.wms.toFixed(0)} vs ${s.bms.toFixed(0)} ms)`; }).join('; ') || '-'}`);
@@ -162,4 +168,7 @@ console.log(text);
 writeFileSync('shadow-audit-summary.txt', text + '\n');
 writeFileSync('shadow-audit-details.txt', det.join('\n') + '\n');
 host.close();
-process.exit(res.every((r) => r[0]) ? 0 : 1);
+process.exit(res.every((r) => r[0]) && !reason ? 0 : 1);
+}
+clearTimeout(wd);
+finish('');
