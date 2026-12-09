@@ -110,15 +110,18 @@ for (const q of ratios) out.push(`RATIO ${q.B} ${q.name}: WASM ${f0(q.w.ms)} ms 
 const gitRows = rows.filter((r) => r.name.startsWith('git status') && r.code === 0);
 for (const g of gitRows) out.push(`GIT ${g.B} ${g.name}: ${f0(g.ms)} ms (native git on a fast disk: ~20-60 ms for 10k files, guess, not measured)`);
 const worst = ratios.slice().sort((p, q) => q.x - p.x)[0];
-const slowAbs = Math.max(0, ...rows.filter((r) => r.impl === 'wasm' && r.code === 0).map((r) => r.ms));
+const META = ['stat', 'fstat', 'lstat', 'newfstatat', 'statx', 'getdents64', 'openat', 'close', 'access', 'faccessat', 'readlink', 'fcntl', 'lseek'];
 if (!worst || rows.length === 0) { out.push('RECOMMEND: no result (the test did not finish)'); fails++; }
 else {
-  const w = worst.w, t0 = w.top[0], meta = w.g.stat.ms + w.g.getdents.ms;
-  const bottleneck = worst.x >= 3 && w.ms >= 500;
-  if (bottleneck) {
-    const B = 32, est = t0 ? Math.min(70, (100 * (t0.ms * (1 - 1 / B))) / w.ms) : 0;
-    out.push(`RECOMMEND: metadata IS a bottleneck: worst case ${worst.name} on ${worst.B} is ${worst.x.toFixed(1)}x BusyBox (${f0(w.ms)} ms for ${FILES} files, ${w.tot.n} bridge calls = ${(w.tot.n / FILES).toFixed(2)} per file at ${f0((w.tot.ms / w.tot.n) * 1000)} us); biggest call kind = ${t0 ? `${t0.name} ${t0.n} calls ${f0(t0.ms)} ms (${((100 * t0.ms) / w.ms).toFixed(0)}%)` : 'n/a'}; top fix = batch that call in the host (readdir + stat of every entry in one answer, batch of ${B}, cache for the next call); est. gain ${est.toFixed(0)}-${Math.min(80, Math.round(est * 1.4))}% of that command; queue item STAT-MANY-FIX, 2 pts`);
-  } else out.push(`RECOMMEND: metadata is NOT a bottleneck: worst WASM/BusyBox ratio ${worst.x.toFixed(1)}x (${worst.name} on ${worst.B}, ${f0(w.ms)} ms for ${FILES} files, stat+getdents ${f0(meta)} ms = ${((100 * meta) / w.ms).toFixed(0)}% of it), slowest WASM command ${f0(slowAbs)} ms; close STAT-MANY (no fix item)`);
+  const w = worst.w, t0 = w.top[0], gs = rows.find((r) => r.B === '/root' && r.name === 'git status (clean) run 2' && r.code === 0);
+  const sMeta = (r) => r.g.stat.ms + r.g.getdents.ms + r.g.open.ms + r.g.close.ms;
+  const gitLine = gs ? `git status of the clean tree: ${f0(gs.ms)} ms for ${FILES} files, stat+getdents+open ${((100 * sMeta(gs)) / gs.ms).toFixed(0)}% (${gs.g.stat.n} stat calls at ${f0((gs.g.stat.ms / gs.g.stat.n) * 1000)} us); a prefetch of stat in the getdents answer (batch 32) would save ~${f0(gs.g.stat.ms * (1 - 1 / 32))} ms of it` : 'git status: no result';
+  if (worst.x >= 3 && t0 && META.includes(t0.name)) {
+    const est = Math.min(70, (100 * (t0.ms * (1 - 1 / 32))) / w.ms);
+    out.push(`RECOMMEND: metadata IS a bottleneck: worst case ${worst.name} on ${worst.B} is ${worst.x.toFixed(1)}x BusyBox (${f0(w.ms)} ms, ${w.tot.n} bridge calls); biggest call kind = ${t0.name} ${t0.n} calls ${f0(t0.ms)} ms (${((100 * t0.ms) / w.ms).toFixed(0)}%); top fix = batch it in the host (readdir + stat of every entry in one answer, batch 32, cache); est. gain ${est.toFixed(0)}-${Math.min(80, Math.round(est * 1.4))}% of that command; queue item STAT-MANY-FIX, 2 pts. ${gitLine}`);
+  } else if (worst.x >= 3) {
+    out.push(`RECOMMEND: metadata is NOT the bottleneck: ${worst.name} is ${worst.x.toFixed(1)}x BusyBox on ${worst.B} (${f0(w.ms)} ms) but the biggest call kind is ${t0 ? `${t0.name} ${t0.n} calls ${f0(t0.ms)} ms (${((100 * t0.ms) / w.ms).toFixed(0)}%)` : 'n/a'}, not a metadata call (stat+getdents+open+close ${f0(sMeta(w))} ms = ${((100 * sMeta(w)) / w.ms).toFixed(0)}%); the fix is BRIDGE-IO-FIX (coalesce small writes), not STAT-MANY. ${gitLine}; close STAT-MANY unless the owner wants git status faster`);
+  } else out.push(`RECOMMEND: metadata is NOT a bottleneck: worst WASM/BusyBox ratio ${worst.x.toFixed(1)}x (${worst.name} on ${worst.B}, ${f0(w.ms)} ms, stat+getdents+open+close ${f0(sMeta(w))} ms = ${((100 * sMeta(w)) / w.ms).toFixed(0)}%). ${gitLine}; close STAT-MANY (no fix item)`);
 }
 const text = out.join('\n');
 console.log(text);
