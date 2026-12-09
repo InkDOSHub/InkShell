@@ -207,6 +207,9 @@ b_curl() { # curl: InkShell's own curl-compatible HTTP/HTTPS client (curl/curl.c
 
 b_coreutils() { # uutils coreutils 0.8.0 (Rust, wasm32-wasip1), multicall "coreutils": the utilities upstream builds for WASI (feat_wasm), picked by argv[0] (ls, cat, cp, sort...)
   fetch uutils/coreutils $UUTILS uutils
+  # item LS-LR: upstream's WASI FileInformation compares file type and size (two folders of 4096 bytes are "the same":
+  # ls -R stops with "not listing already-listed directory"); the patch compares device and inode as on Unix
+  grep -q 'InkShell/LS-LR' "$WORK/uutils/src/uucore/src/lib/features/fs.rs" || (cd "$WORK/uutils" && patch -p1 < "$here/patches/coreutils/fileinfo-wasi.patch")
   rustup target add wasm32-wasip1
   (cd "$WORK/uutils" && env -u CC -u CXX -u AR -u RANLIB -u NM -u STRIP CARGO_PROFILE_RELEASE_DEBUG=0 CARGO_PROFILE_RELEASE_STRIP=true \
     CARGO_TARGET_WASM32_WASIP1_RUSTFLAGS="-C link-arg=--undefined=chdir" \
