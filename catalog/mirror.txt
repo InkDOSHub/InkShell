@@ -3,5 +3,5 @@
 # for these files and the page (inkwasi.js) fetches the module from here, checks the sha256 and compiles it, outside
 # the guest. The release URL in overlay/etc/inksoc/wasm-catalog stays the source of truth (x86 engine, ?ukmirror=0,
 # apk add --no-mirror). Fields separated by TABs: sha256	size	path (relative to this file; ?v= = the release tag)
-2b73d94ee15d58c9b4a4bad7baabb4cb1ef6f9c4b8f454f005b1017205fc1b96	31056737	python3.wasm?v=50
+8a7011e7a96d61f9ae604fd62f06441a9f26422a21e53105572bbda27761bebd	31072737	python3.wasm?v=51
 0d009bcc14807606d26e5c6516147620edd5122dfd81eab25f47dfc3f226def4	9197139	coreutils.wasm?v=9

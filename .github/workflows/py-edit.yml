@@ -1,5 +1,5 @@
 name: PY-EDIT python3 lzma + REPL line editing
-# Item PY-EDIT: the catalog python3.wasm (release wasm-tools-50-pyedit) has `_lzma` (import lzma, tarfile .xz) and a `readline` module
+# Item PY-EDIT: the catalog python3.wasm (release wasm-tools-51-pyedit) has `_lzma` (import lzma, tarfile .xz) and a `readline` module
 # (arrows, history, Tab in the REPL), in an unkernel Alpine guest from Node 24 through InkShell's bridge; the REPL is typed on a guest pty.
 # tests/py-edit.mjs. [CI-Node]
 on:
