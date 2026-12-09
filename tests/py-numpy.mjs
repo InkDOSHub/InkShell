@@ -1,5 +1,7 @@
 // PY-NUMPY: python3-sci.wasm (catalog) = python3 + NumPy 1.26.4 built in; python3 stays as it was. [CI-Node]
 // node tests/py-numpy.mjs PY_SCI_WASM PY3_WASM   (GitHub Actions only, .github/workflows/py-numpy.yml)
+// python3 imports the terminal functions of the page (inksoc.*); "not a tty" answers (item MAIN-RED)
+const INKSOC_STUB = { tty_get: () => 1, tty_set: () => 1, tty_size: () => 1 };
 import { WASI } from 'node:wasi';
 import { readFileSync, writeFileSync, mkdtempSync, appendFileSync, openSync, closeSync, statSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -13,7 +15,7 @@ async function run(file, script, name) {
   const mod = await WebAssembly.compile(readFileSync(file));
   const o = join(dir, name + '.out'); writeFileSync(o, ''); const fd = openSync(o, 'w');
   const w = new WASI({ version: 'preview1', args: ['python3', '/w/' + name], env: { HOME: '/w' }, preopens: { '/w': dir }, stdout: fd, stderr: fd, returnOnExit: true });
-  const inst = await WebAssembly.instantiate(mod, w.getImportObject());
+  const inst = await WebAssembly.instantiate(mod, { ...w.getImportObject(), inksoc: INKSOC_STUB });
   let rc; try { rc = w.start(inst); } catch (e) { rc = 'trap ' + String(e.message).slice(0, 100); }
   closeSync(fd);
   return { rc, out: readFileSync(o, 'utf8') };

@@ -40,6 +40,10 @@ A tiny `node`-like command: `js [-e CODE] [SCRIPT [ARGS...]]`. The script runs i
 - **Your files survive closing the tab; your running session does not.** If the tab is killed (for example by low memory), programs stop and are lost, but files in `/data` stay.
 - Use Export/Import to move everything to another device or keep a backup.
 
+## Check how reliable it is on your device
+
+Type `inkcheck` in the terminal. It runs a fixed 10-step checklist (boot, writing and reading back files, editing, `apk add`, WebAssembly programs, a 200 MB file, offline behaviour, memory, and that your files survive a page reload) and prints `SCORE: N/M OK (P%)` plus a one-line summary you can screenshot. `inkcheck --rounds 3` repeats steps 1-9; after a reload of the page `inkcheck --after` finishes the persistence check. Every step is time-limited, so it never hangs the terminal. Details: [docs/DEVICE-CHECK.md](docs/DEVICE-CHECK.md).
+
 ## Limits
 
 What fits, what is slow and what does not fit, with measured numbers: [docs/LIMITS.md](docs/LIMITS.md).
