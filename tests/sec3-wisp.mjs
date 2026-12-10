@@ -33,7 +33,7 @@ async function visit(q, waitRe) {
   return { s, banner };
 }
 try {
-  const d = await visit('', /\[ \.\. \] Machine:/);
+  const d = await visit('', /Machine:/);
   check(/Machine:/.test(d.s) && d.banner === null && !/custom relay|ignored/.test(d.s), 'default relay: no banner, no note');
   const c = await visit('wisp=' + encodeURIComponent('wss://example.invalid/'), /custom relay example\.invalid/);
   check(!!c.banner && c.banner.includes('Network goes through a custom relay: example.invalid'), 'wss://example.invalid/: banner with host');

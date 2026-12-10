@@ -415,7 +415,7 @@ function ukEngine() {
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
   const ss = (f) => { try { return f(sessionStorage); } catch (e) { return null; } };
   let leaving = false; addEventListener('pagehide', () => { leaving = true; }, { once: true });
-  import('./unkernel.js?v=143').then((mod) => {
+  import('./unkernel.js?v=145').then((mod) => {
     ss((s) => s.removeItem('uk-import-retry'));
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);
@@ -456,8 +456,8 @@ function start() {
   if (starting || w) return;
   if (ukBooted && new URLSearchParams(location.search).get('reload') !== '0') { term.write('\x1b[2m[restarting: reloading the page so the browser gives the memory back]\x1b[0m\r\n'); location.reload(); return; }
   starting = true;
-  term.write('\x1b[2mStarting Alpine Linux on unkernel (a Linux kernel in WebAssembly, aarch64)…\x1b[0m\r\n');
   if (bootFallback) { term.write('\x1b[33m[' + bootFallback + ': starting with the safe defaults, ' + DEF_MEM + ' MB of memory, 1 core]\x1b[0m\r\n'); bootFallback = ''; }
+  term.write('\x1b[2m[ .. ] Starting Linux (a Linux kernel in WebAssembly)\x1b[0m'); // BOOT-BANNER: the engine rewrites this line
   bootMark(true); bootTail = '';
   w = ukEngine();
   starting = false;
