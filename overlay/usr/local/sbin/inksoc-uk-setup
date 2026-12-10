@@ -55,7 +55,6 @@ case $n in gunzip|zcat) p=gzip ;; egrep|fgrep) p=grep ;; md5sum|sha*sum) p=hasht
 w=/usr/local/bin/$n
 use=${INKSOC_BUSYBOX:+no}
 [ -z "$use" ] && read -r c 2>/dev/null < /proc/$PPID/comm && case $c in find|xargs) use=no ;; esac
-[ -z "$use" ] && [ ! -s /run/inksoc-sh ] && use=no # GUNZIP-WASM: not before the page's WebAssembly host answers (inksh auto wrote it)
 # GUNZIP-WASM (owner iPhone 10/12, after DEVNULL-FAST): unpacking with the WebAssembly gzip is faster too, alone (0.03 s, BusyBox
 # 0.20 s) and in a WebAssembly pipe (gzip -dc | grep: 0.07 s, BusyBox 0.27 s); only --list/--test stay BusyBox
 if [ -z "$use" ] && [ $p = gzip ]; then
