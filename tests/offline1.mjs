@@ -61,7 +61,9 @@ const boot = async (q) => {
   const s = await until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 240000);
   if (!s) throw new Error('no prompt (' + q + ')');
   await p.waitForTimeout(4000);
-  return { ms: Date.now() - t0, screen: await text() };
+  // BOOT-BANNER: the download line is rewritten on screen, so the time comes from window.__uk.kernelMs
+  const km = await p.evaluate(() => (window.__uk && window.__uk.kernelMs) || null);
+  return { ms: Date.now() - t0, screen: (await text()) + (km != null ? '\nDownloaded the kernel (' + km + ' ms)' : '') };
 };
 const dlms = (s) => { const m = /Downloaded the kernel[^(]*\((\d+) ms\)/.exec(s || ''); return m ? +m[1] : null; };
 const big = () => ['unkernel.wasm', 'alpine.erofs.gz', 'overlay.tar'].map((n) => n + ' ' + (hits.get(n) || 0)).join(', ');

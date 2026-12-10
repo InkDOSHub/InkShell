@@ -378,7 +378,7 @@ export function boot({ emit }) {
     const ms = Math.round(performance.now() - t0);
     if (p.stage === 'download') {
       const pct = p.total ? Math.floor(100 * p.loaded / p.total) + '%' : mb(p.loaded || 0);
-      if (p.done) { status('[ .. ] Downloaded the ' + (p.what || 'kernel') + (p.total ? ', ' + mb(p.total) : '') + ' (' + ms + ' ms)'); dl = false; }
+      if (p.done) { if ((p.what || 'kernel') === 'kernel') info.kernelMs = ms; status('[ .. ] Downloaded the ' + (p.what || 'kernel') + (p.total ? ', ' + mb(p.total) : '') + ' (' + ms + ' ms)'); dl = false; }
       else { status('[ .. ] Downloading the ' + (p.what || 'kernel') + ' ' + pct); dl = true; }
       return;
     }
