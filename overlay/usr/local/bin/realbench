@@ -6,7 +6,7 @@
 #   a-Shell:   curl -o realbench https://raw.githubusercontent.com/InkDOSHub/InkShell/main/overlay/usr/local/bin/realbench
 #              sh realbench             (one command per line in a-Shell)
 # The last line (REALBENCH ...) is the one to paste for a comparison. Times in ms, smaller is better. "-" = program missing.
-V=1
+V=2
 LUA=lua-5.4.6
 URL=https://www.lua.org/ftp/$LUA.tar.gz
 ck=
@@ -45,12 +45,13 @@ res=""; tot=0; n=0; okn=0
 step() {
   nm=$1; need=$2; chk=$3; fn=$4
   for t in $need; do if ! have "$t"; then printf '%-10s %8s   %s\n' "$nm" - "($t not found)"; res="$res $nm=-"; return; fi; done
-  s=$(now); $fn > "$d/out.$nm" 2>&1; e=$(now); ms=$((e - s - base)); [ $ms -lt 0 ] && ms=0
+  s=$(now); out=$($fn 2>&1); e=$(now); printf '%s\n' "$out" > "$d/out.$nm" # $(...): a-Shell's sh does not send a function's output to a file
+  ms=$((e - s - base)); [ $ms -lt 0 ] && ms=0
   # OK only with the expected output AND no crash line (a WebAssembly trap, a signal): a step that fails fast is not "fast"
   if grep -q "$chk" "$d/out.$nm" && ! grep -qiE 'null function|call_indirect|RuntimeError|unreachable|out of bounds|Segmentation fault|Aborted|core dumped|Killed' "$d/out.$nm"; then
     st=OK; okn=$((okn + 1)); why=$(tail -n 1 "$d/out.$nm")
   else st=FAIL; why=$(grep -m 1 -iE 'error|null function|call_indirect|unreachable|fault|abort|killed|not found' "$d/out.$nm" || tail -n 1 "$d/out.$nm"); fi
-  printf '%-10s %8s   %-4s %s\n' "$nm" "$ms" "$st" "$(echo "$why" | cut -c1-70)"
+  printf '%-10s %8s   %-4s %.70s\n' "$nm" "$ms" "$st" "$why"
   res="$res $nm=$ms"; [ $st = FAIL ] && res="${res}F"; tot=$((tot + ms)); n=$((n + 1))
 }
 echo "realbench v$V on $host ($(uname -sm 2>/dev/null)), clock: ${ck:-seconds}; ms, smaller is better"
@@ -59,7 +60,7 @@ s=$(now)
 if have curl; then curl -sL -o lua.tgz "$URL"; elif have wget; then wget -qO lua.tgz "$URL"; fi
 e=$(now)
 [ -s lua.tgz ] || { echo "download of $URL failed: stop"; exit 1; }
-printf '%-10s %8s   (%s bytes; network, not in the total)\n' download $((e - s - base)) "$(wc -c < lua.tgz | tr -d ' ')"
+printf '%-10s %8s   (%s bytes; network, not in the total)\n' download $((e - s - base)) $(($(wc -c < lua.tgz)))
 # 1. unpack the project
 extract() { tar -xzf lua.tgz && ls $LUA/src | wc -l; }
 # 2. look around: how many C files, where lua_State is used, how many lines, the biggest files
@@ -132,7 +133,7 @@ db() {
 }
 # 9. backup: pack the project and the work, checksum, restore elsewhere, compare
 backup() {
-  tar -czf backup.tgz $LUA work && sha backup.tgz | cut -c1-16 && mkdir restore && tar -xzf backup.tgz -C restore &&
+  tar -czf backup.tgz $LUA work && sha backup.tgz | awk '{ print substr($1, 1, 16) }' && mkdir restore && tar -xzf backup.tgz -C restore &&
   diff -r $LUA restore/$LUA > /dev/null && diff -r work restore/work > /dev/null && echo "restore: identical"
 }
 # 10. a shell script with functions, loops and pipes: a per-file report of the project
@@ -141,9 +142,9 @@ script() {
 count() { grep -c "$2" "$1"; }
 for f in "$1"/src/*.c; do
   n=$(wc -l < "$f"); fn=$(count "$f" '^[a-z].*('); inc=$(count "$f" '^#include')
-  echo "$(basename "$f") $n $fn $inc"
+  echo "${f##*/} $n $fn $inc"
 done | sort -k2 -n -r > files.txt
-echo "files: $(wc -l < files.txt), biggest: $(head -n 1 files.txt | cut -d' ' -f1)"
+echo "files: $(wc -l < files.txt), biggest: $(awk 'NR == 1 { print $1 }' files.txt)"
 SH
   sh report.sh $LUA
 }
