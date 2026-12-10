@@ -439,3 +439,4 @@ Formato: `AAAA-MM-DD | #394 | item | resultado curto | próximo passo`
 Registros mais antigos: `docs/LOG-ARQUIVO.md`.
 - 2026-12-10 | #490 | DASH-SPAWN (engine) | service-worker path: a call to a just-forked child waited for its connection; local Chromium kernel-in-Worker dash step 5/30 bad on main -> 0/30; DEV-CHECK WebKit green; red: APK-RESUME (Playwright install, unrelated) | next: DASH-DEFAULT (owner OK), LS-OWNER cancelled (BusyBox ls already shows owners)
 - 2026-12-10 | #491 | DASH-DEFAULT (engine) | /bin/sh = dash unless sudo inksh busybox; CI all green incl. Linux test and DEV-CHECK WebKit | next: owner checks v290 on the iPhone
+- 2026-12-10 | #493 | XBENCH (tool) | xbench: same POSIX speed test on InkShell, a-Shell, macOS; HELP-MAN + Linux test green; red: S4 (41 MB > 40, known), CATUP/DATA-OPFS/NET-AFTER2 still running | next: owner runs xbench on InkShell and a-Shell, compare
