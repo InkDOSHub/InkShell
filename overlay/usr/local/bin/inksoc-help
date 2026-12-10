@@ -17,7 +17,7 @@ sec() { # print section $1 (a line "@name" starts one; the text runs to the next
   open .          Files panel at the current folder (open FOLDER: that folder)
   open URL        a button at the bottom of the screen opens the link in a new tab
   get [FOLDER]    a "Choose files" button: files of this device go to the current folder (or FOLDER),
-                  their paths are typed at the prompt
+                  their paths are printed
   files key       the Files panel: Select file brings files in (to ~/Inbox), tap a file to save it
   Menu > Mount a folder   a folder of this device (iCloud Drive, On My iPad) appears at /mnt/NAME
   Menu > Import / Export  bring a file in / take a file or folder out (a folder comes out as a .tar)

@@ -112,9 +112,8 @@ try {
     const [fc] = await Promise.all([p.waitForEvent('filechooser', { timeout: 10000 }), p.click('#ask button:not(.x)')]);
     await fc.setFiles([{ name: 'pic one.txt', mimeType: 'text/plain', buffer: Buffer.from('from device') }]);
   }
-  const typed = await until(/pic one\.txt'/, 20000); // the path is typed at the prompt (no Enter)
-  check(!!typed, 'get typed the path at the prompt');
-  await p.evaluate(() => send('\x15')); // Ctrl-U: clear that line
+  const typed = await until(/\[saved: '\/root\/proj\/pic one\.txt'\]/, 20000); // printed, not typed at the prompt (owner 10/12)
+  check(!!typed, 'get printed the saved path');
   const g2 = await run('cat ~/proj/"pic one.txt"; echo', 15000);
   check(!!g2 && /from device/.test(g2), 'get put the file in the current folder');
   if (!(g2 && /from device/.test(g2))) note((g2 || lastScr || '').replace(/\s+$/, '').split('\n').slice(-6).join(' | ').slice(-400));
