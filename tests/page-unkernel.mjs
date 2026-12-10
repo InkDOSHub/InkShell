@@ -208,11 +208,11 @@ try {
   await send('awk -W version 2>&1 | head -n 1; awk "BEGIN{print 6*7}"; echo awk-done\r');
   const awkOk = await untilAll(/(mawk 1\.\d|BusyBox)[^\n]*\n[\s\S]*42\s*\nawk-done/, 20000);
   check(awkOk, 'awk works at the first prompt (mawk after set-up; BusyBox only if the apk install failed/offline)');
-  // item SH-SAFE: /bin/sh = BusyBox by default (dash, WebAssembly, is opt-in: sudo inksh dash); the login shell stays BusyBox ash
+  // item DASH-DEFAULT: /bin/sh = dash by default (sudo inksh busybox opts out); the login shell stays BusyBox ash
   await send(`i=0; while [ ! -s /run/inksoc-sh ] && [ $i -lt 120 ]; do sleep 0.5; i=$((i+1)); done; echo SHL=$(readlink /bin/sh); echo SHS=$(head -n 1 /run/inksoc-sh); sh -c 'echo shok=$((6*7))'; printf '#!/bin/sh\\nx=$(echo sub)\\necho script-$x-$(echo a\\\\tb | wc -c)\\n' > /tmp/t.sh; chmod +x /tmp/t.sh; /tmp/t.sh; echo IEXE=$(readlink /proc/$$/exe); echo sh-$((1+2))done\r`);
   const shOk = await untilAll(/sh-3done/, 60000);
   const shTxt = (await text()).replace(/\x1b\[[0-9;]*m/g, '');
-  check(shOk && /SHL=(\/bin\/)?busybox/.test(shTxt) && /shok=42/.test(shTxt), '/bin/sh is BusyBox by default (readlink + sh -c)', (shTxt.match(/SH[LS]=.*/g) || []).join(' | '));
+  check(shOk && /SHL=\/usr\/lib\/inksoc\/shx/.test(shTxt) && /shok=42/.test(shTxt), '/bin/sh is dash by default (readlink + sh -c)', (shTxt.match(/SH[LS]=.*/g) || []).join(' | '));
   check(/script-sub-4\b/.test(shTxt), '#!/bin/sh script runs (sub-shell, echo escapes)', (shTxt.match(/script-.*/g) || []).join(' | '));
   check(/IEXE=\/bin\/busybox/.test(shTxt), 'interactive login shell is still BusyBox ash', (shTxt.match(/IEXE=.*/g) || []).join(' | '));
   const dashSum = crypto.createHash('sha256').update(fs.readFileSync('overlay/usr/lib/inksoc/dash.wasm')).digest('hex');

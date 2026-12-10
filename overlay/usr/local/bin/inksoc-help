@@ -49,8 +49,8 @@ sec() { # print section $1 (a line "@name" starts one; the text runs to the next
   memtest 3G         fill memory, show how much went to zram and to the swap disk
   Menu > Monitor     guest RAM, CPU and the page's memory
 @ shell Shell
-  inksh              which shell runs scripts: BusyBox (default) or dash (sudo inksh dash: faster
-                     scripts, less reliable; sudo inksh busybox undoes it)
+  inksh              which shell runs scripts: dash (default, fast) or BusyBox
+                     (sudo inksh busybox; sudo inksh dash undoes it)
   sudo CMD           run one command as root (the console already is root)
 @ keys Keys and screen
   Keys under the terminal: copy (the screen), paste, files (the Files panel), esc, tab, ctrl, ^C, ^D.

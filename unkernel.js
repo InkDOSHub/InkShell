@@ -53,7 +53,7 @@ function tzArgs() {
   } catch { return ''; }
 }
 const CONSOLE_USER = (new URLSearchParams(location.search).get('user') || 'root').replace(/[^a-z0-9_-]/g, '') || 'root';
-const OVERLAY = new URL('overlay.tar?v=127', location.href).href;
+const OVERLAY = new URL('overlay.tar?v=128', location.href).href;
 const MIRROR_TXT = new URL('catalog/mirror.txt?v=5', location.href).href;
 
 /* item M11d: catalog/mirror.txt (SHA256 TAB SIZE TAB PATH) -> Map sha256 -> { size, url }; its text goes to the guest */
@@ -854,7 +854,7 @@ export function boot({ emit }) {
     for (const x of later.splice(0)) handle(x);
     const me = vm, myLock = lock;
     // BOOT-BANNER: the last welcome line: kernel version, shell and its version, what /bin/sh is
-    const sysLine = () => root('uname -r; busybox 2>&1 | head -n 1; [ -e /data/.inksoc-sh-dash ] && echo dash || echo busybox').then((r) => {
+    const sysLine = () => root('uname -r; busybox 2>&1 | head -n 1; [ -e /data/.inksoc-sh-busybox ] && echo busybox || echo dash').then((r) => {
       const [kr, bb, sh] = String(r && r.stdout || '').split('\n');
       const bv = (/v(\d[\w.]*)/.exec(bb || '') || [])[1] || '?';
       const line = 'Linux ' + (kr || '?') + ' (unkernel ' + UK_VERSION.split('-')[0] + ', WebAssembly) · shell: BusyBox ash ' + bv + ' · /bin/sh: ' + (sh === 'dash' ? 'dash 0.5.12' : 'BusyBox sh') + ' · type help';
