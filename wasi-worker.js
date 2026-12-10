@@ -30,8 +30,8 @@ onmessage = async (ev) => {
     }
   };
   const sys1 = (nr, a = [], data, outLen = 0, to = pid) => { // to: a child this program forked (item 78)
-    let r = post({ op: 'call', pid: to, nr, a, outLen, seq: ++seq }, data);
-    while (r.h.pending) r = post({ op: 'wait', pid: to });
+    let r = post({ op: 'call', pid: to, by: pid, nr, a, outLen, seq: ++seq }, data); // by: this program (DASH-SPAWN: a fork may not be known yet)
+    while (r.h.pending) r = post({ op: 'wait', pid: to, by: pid });
     if (r.h.gone) { if (to !== pid) return { r: -3, out: null }; why = 'gone (nr ' + nr + ')'; throw new Exit(-1); }
     return { r: r.h.r, out: r.out };
   };

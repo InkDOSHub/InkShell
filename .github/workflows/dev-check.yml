@@ -2,7 +2,7 @@ name: DEV-CHECK inkcheck reliability score on the real page
 # Item DEV-CHECK (owner 9/12): the guest command inkcheck, then a page reload and inkcheck --after (unkernel, WebKit).
 on:
   pull_request:
-    paths: ['tests/dev-check.mjs', '.github/workflows/dev-check.yml', 'overlay/usr/local/bin/inkcheck', 'overlay.tar']
+    paths: ['tests/dev-check.mjs', '.github/workflows/dev-check.yml', 'overlay/usr/local/bin/inkcheck', 'overlay.tar', 'inkwasi.js', 'wasi-worker.js']
   workflow_dispatch:
 jobs:
   dev-check:
