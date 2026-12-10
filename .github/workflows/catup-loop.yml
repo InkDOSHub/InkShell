@@ -26,7 +26,7 @@ jobs:
         run: npm i --no-audit --no-fund --no-save --no-package-lock unkernel@$UK_VERSION
       - name: catalog file (sha256 checked) + overlay + code under test
         run: |
-          timeout 300 sh tests/m3-prep.sh $RUNNER_TEMP/m3 coreutils
+          timeout 300 sh tests/m3-prep.sh $RUNNER_TEMP/m3 coreutils onetrue-awk
           mkdir -p $RUNNER_TEMP/m3/code && cp *.js $RUNNER_TEMP/m3/code/ && cp overlay/usr/local/bin/apk $RUNNER_TEMP/m3/code/
           if [ "${{ matrix.code }}" = main ]; then # the code the owner's iPhone runs now
             git show origin/main:inkwasi.js > $RUNNER_TEMP/m3/code/inkwasi.js

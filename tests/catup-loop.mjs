@@ -2,6 +2,7 @@
 // Reproduces the owner's state in the real guest: coreutils installed as page-mirror stubs that name the OLD build (0d009bcc…),
 // then the page's mirror and catalog move to the new build (as after the LS-LR deploy). The page hooks (fetchModule, catalogSha,
 // refreshStub) are the ones of unkernel.js (CODE=main: the main branch's version, CODE=pr: this branch's).
+// The owner's iPhone has onetrue-awk (WebAssembly, a real file) as /usr/local/bin/awk: installed here too.
 // Each command runs with a host timeout: "hung" = no answer in time.
 // node tests/catup-loop.mjs DIR CODE   (DIR from tests/m3-prep.sh with coreutils; DIR/code/{inkwasi.js,apk}; GitHub Actions only)
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -56,7 +57,7 @@ const entry = readFileSync(`${DIR}/wasm-catalog.local`, 'utf8').split('\n').find
 const oldEntry = [...entry]; oldEntry[2] = OLD.sha; oldEntry[3] = String(OLD.size);
 writeFileSync(`${DIR}/cat-old.local`, oldEntry.join('\t') + '\n');
 writeFileSync(`${DIR}/cat-new.local`, entry.join('\t') + '\n');
-const setup = await sh(`sh /mnt/m3/overlay/usr/local/sbin/inksoc-uk-setup /mnt/m3/overlay && cp /mnt/m3/code/apk /usr/local/bin/apk && chmod 755 /usr/local/bin/apk && cp /mnt/m3/cat-old.local /etc/inksoc/wasm-catalog.local && mkdir -p /run/inksoc-mirror && printf '%s\\t%s\\tcoreutils.wasm\\n' ${OLD.sha} ${OLD.size} > /run/inksoc-mirror/list && apk add coreutils 2>&1 | tail -n 3; busybox grep -ao '[0-9a-f]\\{64\\}' /usr/local/bin/cut | busybox head -n 1`, 300000);
+const setup = await sh(`sh /mnt/m3/overlay/usr/local/sbin/inksoc-uk-setup /mnt/m3/overlay && cp /mnt/m3/code/apk /usr/local/bin/apk && chmod 755 /usr/local/bin/apk && cp /mnt/m3/wasm-catalog.local /etc/inksoc/wasm-catalog.local && apk add onetrue-awk 2>&1 | tail -n 1 && ls -l /usr/local/bin/awk && cp /mnt/m3/cat-old.local /etc/inksoc/wasm-catalog.local && mkdir -p /run/inksoc-mirror && printf '%s\\t%s\\tcoreutils.wasm\\n' ${OLD.sha} ${OLD.size} > /run/inksoc-mirror/list && apk add coreutils 2>&1 | tail -n 3; busybox grep -ao '[0-9a-f]\\{64\\}' /usr/local/bin/cut | busybox head -n 1`, 300000);
 ok(!setup.hung && setup.out.includes(OLD.sha), 'state: coreutils stubs name the old build');
 
 // 2. the deploy: mirror.txt and the guest catalog name the new build only
