@@ -1,0 +1,27 @@
+name: HELP-MAN
+# Item HELP-MAN: help and man on the real page (WebKit), offline.
+on:
+  pull_request:
+    paths: ['tests/help-man.mjs', '.github/workflows/help-man.yml', 'overlay/usr/local/bin/man', 'overlay/usr/local/bin/inksoc-help']
+  workflow_dispatch:
+jobs:
+  help-man:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Playwright 1.65.1 (WebKit)
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
+      - name: HELP-MAN [CI-WebKit]
+        timeout-minutes: 10
+        shell: bash
+        env:
+          BROWSER: webkit
+        run: set -o pipefail; timeout 540 node tests/help-man.mjs 2>&1 | tee help-man.log
+      - name: Summary
+        if: always()
+        run: '{ cat help-man-summary.txt 2>/dev/null || { echo "=== SUMMARY ==="; echo "FAIL help-man did not finish"; tail -n 8 help-man.log; }; } | tee -a "$GITHUB_STEP_SUMMARY"'

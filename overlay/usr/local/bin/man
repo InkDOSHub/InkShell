@@ -1,0 +1,38 @@
+#!/bin/sh
+# man: manual pages (item HELP-MAN). Alpine keeps manuals out of the base system: the first "man NAME"
+# installs mandoc (the manual reader) and the documentation package of NAME with apk (needs the network,
+# once per package; later they work offline). The commands of this terminal (open, get, pbcopy, ...) are in
+# "help NAME". Without the network: NAME --help.
+usage() { echo "usage: man [SECTION] NAME   (help = the commands of this terminal)" >&2; exit 1; }
+[ -n "$1" ] || usage
+case $1 in -h|--help) usage ;; esac
+case $1 in open|get|pbcopy|pbpaste|inksh|bench|inkcheck|memtest|dl|inkmenu|help|inksoc-help) exec inksoc-help "$1" ;; esac
+sec=
+case $1 in [1-9]|[1-9][a-z]*) [ -n "$2" ] && { sec=$1; shift; } ;; esac
+name=$1
+M=/usr/bin/man
+export MANPAGER="${MANPAGER:-less}"
+have() { [ -x $M ] && $M -w $sec "$name" > /dev/null 2>&1; }
+have && exec $M $sec "$name"
+asroot() { if [ "$(id -u)" = 0 ]; then "$@"; else sudo "$@"; fi; }
+add() { asroot apk add -q "$@" < /dev/null > /dev/null 2>&1; }
+fallback() {
+  echo "man: no manual page for $name here${1:+ ($1)}" >&2
+  if command -v "$name" > /dev/null 2>&1; then echo "its short help ($name --help):" >&2; "$name" --help 2>&1 | head -n 80; fi
+  exit 16
+}
+if [ ! -x $M ]; then
+  echo "man: installing the manual reader (mandoc), once..." >&2
+  add mandoc || fallback "no network? apk add mandoc failed"
+fi
+# the package that owns the command (apk 2: "PKG"; apk 3: "/path is owned by PKG-VERSION")
+own=
+p=$(command -v "$name" 2> /dev/null)
+case $p in /*) own=$(apk info --who-owns "$(readlink -f "$p")" 2> /dev/null | sed -n '1{s/.* is owned by //;s/-[0-9][^-]*-r[0-9]*$//;p}') ;; esac
+# BusyBox applets and WebAssembly builds have no page of their own: the GNU/util-linux pages describe them
+for d in ${own:+$own-doc} "$name-doc" coreutils-doc findutils-doc util-linux-doc procps-ng-doc man-pages; do
+  case $d in busybox-doc|-doc) continue ;; esac
+  echo "man: installing $d..." >&2
+  add "$d" && have && exec $M $sec "$name"
+done
+fallback "not in ${own:+$own-doc, }$name-doc, coreutils, findutils, util-linux, procps or man-pages"
