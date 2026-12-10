@@ -1,7 +1,7 @@
 // Item DEV-CHECK: the guest command `inkcheck` on the real page (unkernel, ?net=0), one browser profile kept on disk like Safari:
-//  1. boot, `inkcheck --rounds 1` (small big-file and memory sizes so CI stays short; no network: step 4 may SKIP)
-//  2. reload the page, `inkcheck --after` (marker, 256 KB data file and edited file must survive; new boot id)
-//  3. DASH-SPAWN: dash as /bin/sh, `inkcheck --step persist` 10 times, no failure
+//  1. DASH-SPAWN: boot, dash as /bin/sh, `inkcheck --step persist` 30 times, no failure (then BusyBox again)
+//  2. `inkcheck --rounds 1` (small big-file and memory sizes so CI stays short; no network: step 4 may SKIP)
+//  3. reload the page, `inkcheck --after` (marker, 256 KB data file and edited file must survive; new boot id)
 // The SUMMARY has both scores. Hard checks: no hang, core steps (1 boot, 2 file, 3 edit, 6 find, 8 offline, 10 marker) OK, every --after step OK.
 import http from 'node:http';
 import fs from 'node:fs';
@@ -66,6 +66,12 @@ try {
   p.on('pageerror', (e) => say('[page error] ' + e.message));
   let b = await boot('goto');
   check(!!b, `boot ${b ? (b.ms / 1000).toFixed(1) + ' s' : 'no prompt'} [${TAG}]`);
+  // DASH-SPAWN: dash as /bin/sh, 30 scripts that start many commands (fork + chdir/dup2 right after the fork): none may fail
+  await p.waitForFunction(() => window.__uk && window.__uk.wasi !== 'starting', null, { timeout: 60000 }).catch(() => {}); // the WebAssembly host starts a little after the prompt
+  const d = await run('sudo inksh dash 2>&1 | tail -n 1; inksh | head -n 1; bad=0; for i in $(seq 30); do INKCHECK_PREV="1 1" timeout 40 sh -x /usr/local/bin/inkcheck --step persist > /tmp/o.$i 2>&1 || bad=$((bad+1)); done; echo "DASHBAD=$bad"; sudo inksh busybox >/dev/null 2>&1', 600000);
+  const db = /DASHBAD=(\d+)/.exec(d || '');
+  for (const l of (d || lastScr).split('\n').filter((x) => /inksh|\/bin\/sh|DASHBAD/.test(x)).slice(-4)) note('dash: ' + l.trim().slice(0, 170));
+  check(/\/bin\/sh is dash/.test(d || '') && db && +db[1] === 0, `dash as /bin/sh: ${db ? db[1] : '?'}/30 script runs failed (${(d || '').includes('/bin/sh is dash') ? 'dash on' : 'dash NOT on'})`);
   const t0 = Date.now();
   const s1 = await run('INKCHECK_BIG_MB=20 INKCHECK_MEM_MB=64 inkcheck --rounds 1 --device ci-' + TAG.toLowerCase(), 900000);
   if (!s1) for (const l of lastScr.split('\n').filter((x) => x.trim()).slice(-8)) note('screen: ' + l.slice(0, 170));
@@ -84,10 +90,6 @@ try {
   if (sc2) note(`--after SCORE: ${sc2.ok}/${sc2.of} OK (${sc2.pct}%) [${TAG}]`);
   const log = await run('wc -l < ~/.inkcheck.log; cat /proc/sys/kernel/random/boot_id | cut -c1-8', 30000);
   check(/(^|\n)\s*2\s*\n/.test(log || ''), 'results of both runs appended to ~/.inkcheck.log (got: ' + (log || '').split('\n')[0].trim() + ')');
-  // DASH-SPAWN: dash as /bin/sh, 10 scripts that start many commands (fork + chdir/dup2 right after the fork): none may fail
-  const d = await run('inksh dash >/dev/null 2>&1; inksh | head -n 1; bad=0; for i in 1 2 3 4 5 6 7 8 9 10; do INKCHECK_PREV="1 1" timeout 40 sh /usr/local/bin/inkcheck --step persist >/dev/null 2>&1 || bad=$((bad+1)); done; echo "DASHBAD=$bad"; inksh busybox >/dev/null 2>&1', 600000);
-  const db = /DASHBAD=(\d+)/.exec(d || '');
-  check(/\/bin\/sh is dash/.test(d || '') && db && +db[1] === 0, `dash as /bin/sh: ${db ? db[1] : '?'}/10 script runs failed (${(d || '').includes('/bin/sh is dash') ? 'dash on' : 'dash NOT on'})`);
   if (sc1 && sc2) out.push(`     TOTAL ${sc1.ok + sc2.ok}/${sc1.of + sc2.of} OK (${Math.round(100 * (sc1.ok + sc2.ok) / (sc1.of + sc2.of))}%) [${TAG}]`);
 } catch (e) { check(false, String(e && e.message || e)); }
 if (ctx) await ctx.close().catch(() => {});
