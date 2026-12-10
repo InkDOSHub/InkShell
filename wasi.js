@@ -260,6 +260,7 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
   // EPIPE shows at the flush: the program sees it on its next write (or at exit, silent as SIGPIPE would be).
   const WCAP = 256 << 10, PCAP = envs.includes('INK_NOPIPEGATHER=1') ? 0 : 64 << 10, PAGE_MS = 8; // the env var is the test's "before"
   const rawSys = sys;
+  const openFl = new Map(); // FILE-RT: linux fd opened by path_open -> its O_APPEND|O_NONBLOCK bits
   const kinds = new Map(); // linux fd -> { reg: regular file, key: "dev:ino", size }
   const RA = new Map(); // linux fd -> { key, n: reads so far, buf: bytes fetched ahead, pos: how many the program has taken }
   const noRA = new Set(); // linux fds whose offset may be shared (dup'd) or that are written: no read-ahead
@@ -277,8 +278,8 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
   const scClear = () => { if (scs.size) scs.clear(); };
   const kind = (lfd) => {
     let k = kinds.get(lfd); if (k) return k;
-    const { r, out } = rawSys(5, [lfd, BASE], null, 144); k = { reg: false, pipe: false, key: '', size: 0 };
-    if (r >= 0 && out) { const v = new DataView(out.buffer, out.byteOffset); const m = v.getUint32(24, true) & 0o170000; k.reg = m === 0o100000; k.nul = m === 0o020000 && v.getUint32(40, true) === 0x103; /* DEVNULL-FAST: /dev/null (char 1:3) */ if (m === 0o010000) k.pipe = !(rawSys(72, [lfd, 3]).r & 0o4000); k.key = v.getBigUint64(0, true) + ':' + v.getBigUint64(8, true); k.size = Number(v.getBigUint64(48, true)); }
+    const { r, out } = rawSys(5, [lfd, BASE], null, 144); k = { reg: false, pipe: false, key: '', size: 0, err: r < 0 ? r : 0 };
+    if (r >= 0 && out) { const v = new DataView(out.buffer, out.byteOffset); const m = v.getUint32(24, true) & 0o170000; k.mode = v.getUint32(24, true); k.reg = m === 0o100000; k.nul = m === 0o020000 && v.getUint32(40, true) === 0x103; /* DEVNULL-FAST: /dev/null (char 1:3) */ if (m === 0o010000) k.pipe = !(rawSys(72, [lfd, 3]).r & 0o4000); k.key = v.getBigUint64(0, true) + ':' + v.getBigUint64(8, true); k.size = Number(v.getBigUint64(48, true)); }
     kinds.set(lfd, k); return k;
   };
   const raDrop = (lfd) => { // forget the read-ahead of lfd; the kernel offset goes back to what the program has read
@@ -305,10 +306,10 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
     if (wlen) flushW();
     if (to === undefined && a) {
       const f = a[0];
-      if (nr === 3) { raDrop(f); RA.delete(f); noRA.delete(f); kinds.delete(f); }
+      if (nr === 3) { raDrop(f); RA.delete(f); noRA.delete(f); kinds.delete(f); openFl.delete(f); }
       else if (nr === 1 || nr === 18 || nr === 20 || nr === 77 || nr === 8) raDrop(f);
-      else if (nr === 72 && a[1] === 4) kinds.delete(f); // F_SETFL: O_NONBLOCK may have changed
-      else if (nr === 32 || nr === 33 || nr === 292 || (nr === 72 && (a[1] === 0 || a[1] === 1030))) { raDrop(f); noRA.add(f); if (nr !== 32 && nr !== 72) { raDrop(a[1]); RA.delete(a[1]); kinds.delete(a[1]); } }
+      else if (nr === 72 && a[1] === 4) { kinds.delete(f); openFl.delete(f); } // F_SETFL: O_NONBLOCK may have changed
+      else if (nr === 32 || nr === 33 || nr === 292 || (nr === 72 && (a[1] === 0 || a[1] === 1030))) { raDrop(f); noRA.add(f); if (nr !== 32 && nr !== 72) { raDrop(a[1]); RA.delete(a[1]); kinds.delete(a[1]); openFl.delete(a[1]); } }
     }
     return rawSys(nr, a, d, o, to);
   };
@@ -376,7 +377,7 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
         vroot = nextFd;
         for (let i = 1; i < args.length; i++) { // the paths named in the arguments ("--out=x" too)
           let a = args[i]; if (!a || a.length > 1024) continue;
-          if (a[0] === '-') { const e = a.indexOf('='); if (e < 0) continue; a = a.slice(e + 1); }
+          { const e = a.indexOf('='); if (a[0] === '-' && e < 0) continue; if (e > 0 && /^-*[A-Za-z_][\w.-]*=/.test(a)) a = a.slice(e + 1); } // "--out=x", awk -v "D=/x" (FILE-RT)
           const abs = a[0] === '/', h = strip(a), first = h.split('/')[0];
           if (!h || first === '..' || has(abs ? rootFd : cwdFd, first)) hints.push({ h, abs });
         }
@@ -723,13 +724,16 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
     fd_fdstat_get: (fd, p) => {
       if (ctls.has(fd)) { const d = dv(); d.setUint8(p, 2); d.setUint8(p + 1, 0); d.setUint16(p + 2, 0, true); d.setUint32(p + 4, 0, true); d.setBigUint64(p + 8, 0x1fffffffn & ~0x24n, true); d.setBigUint64(p + 16, 0n, true); return 0; }
       const lfd = L(fd); if (lfd == null) return 8;
-      const { r, out } = sys(5, [lfd, BASE], null, 144); if (r < 0) return errno(r);
-      const fl = sys(72, [lfd, 3]).r;
-      const d = dv(); d.setUint8(p, ftype(new DataView(out.buffer).getUint32(24, true))); d.setUint8(p + 1, 0);
+      // FILE-RT: type, flags and "is a terminal" are kept with kind() (dropped on close, dup2, F_SETFL like it): stdio asks per FILE,
+      // awk asked 2x fstat + 2x fcntl per file it wrote (9 Linux round trips per file, now 5)
+      const k = kind(lfd); if (k.err || k.mode == null) { kinds.delete(lfd); return errno(k.err || -9); }
+      if (k.fl == null && openFl.has(lfd)) k.fl = openFl.get(lfd);
+      const fl = lfd < 3 ? sys(72, [lfd, 3]).r : k.fl != null ? k.fl : (k.fl = sys(72, [lfd, 3]).r), d = dv(); // 0-2 are shared: asked each time d.setUint8(p, ftype(k.mode)); d.setUint8(p + 1, 0);
       d.setUint16(p + 2, (fl > 0 && fl & 0x400 ? 1 : 0) | (fl > 0 && fl & 0x800 ? 4 : 0), true);
       d.setUint32(p + 4, 0, true);
       // a terminal (TCGETS works) has no seek/tell rights: that is how wasi-libc's isatty() tells (Python's prompt)
-      d.setBigUint64(p + 8, d.getUint8(p) === 2 && sys(16, [lfd, 0x5401, BASE], null, 64).r === 0 ? 0x1fffffffn & ~0x24n : 0x1fffffffn, true); d.setBigUint64(p + 16, 0x1fffffffn, true);
+      if (k.tty == null) k.tty = d.getUint8(p) === 2 && sys(16, [lfd, 0x5401, BASE], null, 64).r === 0;
+      d.setBigUint64(p + 8, k.tty ? 0x1fffffffn & ~0x24n : 0x1fffffffn, true); d.setBigUint64(p + 16, 0x1fffffffn, true);
       return 0;
     },
     fd_fdstat_set_flags: (fd, f) => { const lfd = L(fd); if (lfd == null) return 8; sys(72, [lfd, 4, (f & 1 ? 0x400 : 0) | (f & 4 ? 0x800 : 0)]); return 0; },
@@ -792,6 +796,7 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
       if (r === -21 && !(oflags & 2)) r = pathCall(257, fd, p, n, [0x10000 | 0x80000, 0]).r; // a folder opened to read it
       if (r < 0) return errno(r);
       const nfd = nextFd++; fds.set(nfd, r); dv().setUint32(fdp, nfd, true);
+      { const k = kinds.get(r); if (!k) openFl.set(r, fl & 0xc00); } // FILE-RT: its O_APPEND/O_NONBLOCK, for fd_fdstat_get without fcntl
       if (scOn && vroot < 0 && ((oflags & 2) || r0 === -21)) { const pl = L(fd), pn = normP(str(p, n)); if (pl != null && pl >= 0 && pn != null) opened.set(nfd, [pl, pn]); }
       return 0;
     },
