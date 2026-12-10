@@ -208,19 +208,19 @@ try {
   await send('awk -W version 2>&1 | head -n 1; awk "BEGIN{print 6*7}"; echo awk-done\r');
   const awkOk = await untilAll(/(mawk 1\.\d|BusyBox)[^\n]*\n[\s\S]*42\s*\nawk-done/, 20000);
   check(awkOk, 'awk works at the first prompt (mawk after set-up; BusyBox only if the apk install failed/offline)');
-  // item SH-DEFAULT: /bin/sh = dash (WebAssembly, shipped in the overlay) for scripts; the login shell stays BusyBox ash
+  // item SH-SAFE: /bin/sh = BusyBox by default (dash, WebAssembly, is opt-in: sudo inksh dash); the login shell stays BusyBox ash
   await send(`i=0; while [ ! -s /run/inksoc-sh ] && [ $i -lt 120 ]; do sleep 0.5; i=$((i+1)); done; echo SHL=$(readlink /bin/sh); echo SHS=$(head -n 1 /run/inksoc-sh); sh -c 'echo shok=$((6*7))'; printf '#!/bin/sh\\nx=$(echo sub)\\necho script-$x-$(echo a\\\\tb | wc -c)\\n' > /tmp/t.sh; chmod +x /tmp/t.sh; /tmp/t.sh; echo IEXE=$(readlink /proc/$$/exe); echo sh-$((1+2))done\r`);
   const shOk = await untilAll(/sh-3done/, 60000);
   const shTxt = (await text()).replace(/\x1b\[[0-9;]*m/g, '');
-  check(shOk && /SHL=\/usr\/lib\/inksoc\/shx/.test(shTxt) && /shok=42/.test(shTxt), '/bin/sh is dash (readlink + sh -c)', (shTxt.match(/SH[LS]=.*/g) || []).join(' | '));
-  check(/script-sub-4\b/.test(shTxt), '#!/bin/sh script runs under dash (sub-shell, echo escapes)', (shTxt.match(/script-.*/g) || []).join(' | '));
+  check(shOk && /SHL=(\/bin\/)?busybox/.test(shTxt) && /shok=42/.test(shTxt), '/bin/sh is BusyBox by default (readlink + sh -c)', (shTxt.match(/SH[LS]=.*/g) || []).join(' | '));
+  check(/script-sub-4\b/.test(shTxt), '#!/bin/sh script runs (sub-shell, echo escapes)', (shTxt.match(/script-.*/g) || []).join(' | '));
   check(/IEXE=\/bin\/busybox/.test(shTxt), 'interactive login shell is still BusyBox ash', (shTxt.match(/IEXE=.*/g) || []).join(' | '));
   const dashSum = crypto.createHash('sha256').update(fs.readFileSync('overlay/usr/lib/inksoc/dash.wasm')).digest('hex');
-  await send('sha256sum /usr/lib/inksoc/dash.wasm | cut -c1-64; inksh busybox >/dev/null; echo B=$(readlink /bin/sh); inksh dash >/dev/null; echo D=$(readlink /bin/sh); rm -f /data/.inksoc-sh-busybox; echo inksh-$((1+2))done\r');
+  await send('sha256sum /usr/lib/inksoc/dash.wasm | cut -c1-64; inksh dash >/dev/null; echo D=$(readlink /bin/sh); sh -c \'echo dashok=$((6*7))\'; inksh busybox >/dev/null; echo B=$(readlink /bin/sh); inksh dash >/dev/null; echo D2=$(readlink /bin/sh); echo inksh-$((1+2))done\r');
   const ihOk = await untilAll(/inksh-3done/, 60000);
   const ihTxt = (await text()).replace(/\x1b\[[0-9;]*m/g, '');
   check(ihOk && ihTxt.includes(dashSum), 'overlay dash.wasm is the catalog build (sha256)');
-  check(/B=(\/bin\/)?busybox/.test(ihTxt) && /D=\/usr\/lib\/inksoc\/shx/.test(ihTxt), 'inksh busybox / inksh dash switch /bin/sh (escape hatch)', (ihTxt.match(/[BD]=\S+/g) || []).join(' '));
+  check(/D=\/usr\/lib\/inksoc\/shx/.test(ihTxt) && /dashok=42/.test(ihTxt) && /B=(\/bin\/)?busybox/.test(ihTxt) && /D2=\/usr\/lib\/inksoc\/shx/.test(ihTxt), 'inksh dash / inksh busybox switch /bin/sh (dash opt-in)', (ihTxt.match(/[BD]=\S+/g) || []).join(' '));
   // item BENCH-WASM: bench runs each tool as BusyBox and as the faster version installed here (WASM catalog / mawk)
   await p.evaluate(() => term.clear());
   await send('bench; echo bench-done\r');
@@ -394,7 +394,7 @@ try {
     console.log('[CWD-SNAP] ' + s1);
   } catch (e) { check(false, 'session snapshot (CWD-SNAP) ran', String(e && e.stack || e)); }
 
-  // item MAIN-RED: SH-DEFAULT survives a package upgrade (apk busybox-binsh rewrites /bin/sh -> /bin/busybox): the next boot restores
+  // item MAIN-RED: an opted-in dash (inksh dash above) survives a package upgrade (apk busybox-binsh rewrites /bin/sh -> /bin/busybox): the next boot restores
   // the shx link; an explicit `inksh busybox` opt-out is still respected after a reload.
   try {
     await send('ln -sf /bin/busybox /bin/sh && sync; echo up-sim-d""one\r'); await until(/up-sim-done\s*\n/, 20000);
@@ -409,7 +409,7 @@ try {
     await until(/upb-done\s*\n/, 70000);
     const tB = (await text()).replace(/\x1b\[[0-9;]*m/g, '');
     const optOk = /UPB=(\/bin\/)?busybox/.test(tB);
-    check(upA && upaOk, 'SH-DEFAULT survives an apk upgrade of busybox-binsh (/bin/sh -> BusyBox restored to shx after reload)', (tA.match(/UPA=.*/g) || []).pop());
+    check(upA && upaOk, 'opted-in dash survives an apk upgrade of busybox-binsh (/bin/sh -> BusyBox restored to shx after reload)', (tA.match(/UPA=.*/g) || []).pop());
     check(upB && optOk, 'inksh busybox opt-out is respected after a reload', (tB.match(/UPB=.*/g) || []).pop());
   } catch (e) { check(false, 'SH-DEFAULT upgrade/opt-out test ran', String(e && e.stack || e)); }
 

@@ -1,12 +1,15 @@
 #!/bin/busybox sh
-# inksh: which shell is /bin/sh (item SH-DEFAULT).
-#   inksh            show it         inksh dash       /bin/sh = dash (WebAssembly, fast scripts)
-#   inksh status     same            inksh busybox    /bin/sh = BusyBox ash (the escape hatch; remembered on /data)
+# inksh: which shell is /bin/sh (item SH-DEFAULT; SH-SAFE 10/12: BusyBox is the default again).
+#   inksh            show it         inksh dash       /bin/sh = dash (WebAssembly, faster scripts; remembered on /data)
+#   inksh status     same            inksh busybox    /bin/sh = BusyBox ash (the default)
+# SH-SAFE: with dash as /bin/sh about 1 in 5 runs of a script that starts many commands failed (a command "cannot run":
+# its new process was gone, Linux error 3; a sub-shell I/O error; or a hang), BusyBox 0 in 30. So dash is opt-in.
 # Scripts (#!/bin/sh, sh -c, apk post-install scripts) use /bin/sh; the terminal's own login shell is always BusyBox ash.
 # Changing needs root (sudo inksh busybox). The page's ?sh=busybox keeps BusyBox for that visit.
 W=/usr/lib/inksoc/dash.wasm   # shipped in the overlay: works offline
 DASH=/usr/bin/dash            # on every PATH (dash starts its sub-shells as "dash")
-M=/data/.inksoc-sh-busybox    # marker: BusyBox wanted at every boot
+M=/data/.inksoc-sh-busybox    # marker of earlier versions (BusyBox wanted at every boot): still respected
+MD=/data/.inksoc-sh-dash      # marker: dash wanted at every boot (SH-SAFE: dash is opt-in)
 ST=/run/inksoc-sh
 B=/bin/busybox
 # /bin/sh -> $SHX is a plain copy of BusyBox (safe at any boot, kept on the persistent root); dash is BIND-MOUNTED over it
@@ -47,10 +50,10 @@ case ${1:-status} in
   status)
     echo "/bin/sh is $(cur) ($($B readlink /bin/sh); dash is mounted over $SHX for one boot at a time)"
     [ -r $ST ] && $B sed 's/^/boot: /' $ST
-    [ -e $M ] && echo "BusyBox is kept at every boot (rm $M or 'inksh dash' to undo)"
+    [ -e $MD ] && echo "dash is used at every boot ('sudo inksh busybox' to undo)"
     exit 0 ;;
   auto)
-    if [ -e $M ]; then say "busybox (switched off by 'inksh busybox')"; to_busybox; exit 0; fi
+    if [ -e $M ] || [ ! -e $MD ]; then to_busybox; say "busybox (the default; 'sudo inksh dash' = faster scripts, less reliable)"; exit 0; fi
     to_dash || to_busybox; exit 0 ;;
   dash|busybox)
     [ "$($B id -u)" = 0 ] || { echo "inksh: needs root: sudo inksh $1"; exit 1; } ;;
@@ -58,8 +61,9 @@ case ${1:-status} in
 esac
 if [ "$1" = busybox ]; then
   to_busybox || exit 1
-  { [ -d /data ] && : > $M; } 2>/dev/null && say "busybox (/bin/sh -> BusyBox; kept at every boot, 'inksh dash' undoes it)" || say "busybox (/bin/sh -> BusyBox for this session; no /data to remember it)"
+  $B rm -f $MD 2>/dev/null; say "busybox (/bin/sh -> BusyBox, the default)"
 else
   $B rm -f $M 2>/dev/null
   to_dash || { to_busybox; exit 1; }
+  { [ -d /data ] && : > $MD; } 2>/dev/null || echo "inksh: dash for this session only (no /data to remember it)"
 fi
