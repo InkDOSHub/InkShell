@@ -443,3 +443,5 @@ Registros mais antigos: `docs/LOG-ARQUIVO.md`.
 - 2026-12-10 | xbench v2 | XBENCH-ASHELL (tool) | a-Shell: rows as functions (its sh -c drops args), raw GitHub link; owner iPhone InkShell vs a-Shell, 12 valid rows: ~6x total, grep and file creation faster, tar 54x, python 11-19x | next: owner reruns sh xbench in a-Shell
 - 2026-12-10 | TAR-FIND-BB | (tool) | tar and find = BusyBox by default (WASM bsdtar / GNU find only for options BusyBox lacks): owner xbench tar 58x, find 5.6x vs a-Shell | next: owner reruns xbench
 - 2026-12-10 | DEVNULL-FAST | (engine) | wasi.js: writes to /dev/null end in the page (no Linux round trip per write); local dash 20k echo > /dev/null 57 s -> 0.11 s; owner iPhone WASM awk > /dev/null 3.26 s | next: CI, merge, owner re-measures awk
+- 2026-12-10 | #497 | DEVNULL-FAST (engine) | merged; CI 25 green, M19 red = Playwright install timeout (unrelated); owner iPhone WASM awk > /dev/null 3.26 s -> 0.12 s (mawk 1.16 s, a-Shell 0.14 s) | next: AWK-WASM
+- 2026-12-10 | AWK-WASM | (tool) | awk = WebAssembly onetrue-awk (macOS's awk) when installed, background apk add onetrue-awk, mawk/BusyBox meanwhile | next: owner reruns xbench

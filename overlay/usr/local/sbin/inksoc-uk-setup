@@ -110,14 +110,18 @@ exec /bin/busybox tar "$@"
 STUB
 chmod 755 /usr/local/sbin/inksoc-fast /usr/local/sbin/inksoc-fast-install /usr/local/sbin/tar
 for n in find gzip gunzip zcat grep egrep fgrep sort md5sum sha1sum sha224sum sha256sum sha384sum sha512sum; do ln -sf inksoc-fast /usr/local/sbin/$n; done
-# default awk = mawk (iPad 29/11: 3M-loop awk 14.2 s with BusyBox awk, 0.96 s with mawk). mawk when installed;
-# otherwise BusyBox awk this time and one quiet "apk add mawk" in the background (any user). INKSOC_BUSYBOX=1 = BusyBox.
+# default awk (AWK-WASM, owner iPhone 10/12 after DEVNULL-FAST: 300k printf lines, WebAssembly onetrue-awk 0.12 s, mawk 1.16 s, a-Shell
+# 0.14 s; it is also macOS's awk): /usr/local/bin/awk when installed, else one quiet "apk add onetrue-awk" in the background
+# and mawk (or BusyBox awk) this time (any user; earlier mawk default: iPad 29/11, BusyBox awk 14.2 s, mawk 0.96 s). INKSOC_BUSYBOX=1 = BusyBox.
 cat > /usr/local/sbin/awk <<'STUB'
 #!/bin/busybox sh
-[ -z "$INKSOC_BUSYBOX" ] && [ -x /usr/bin/mawk ] && exec /usr/bin/mawk "$@"
-if [ -z "$INKSOC_BUSYBOX" ] && ! [ -e /tmp/.inksoc-mawk-try ]; then
-  : > /tmp/.inksoc-mawk-try 2>/dev/null # once per boot; the apk wrapper handles a non-root user (iPad: uid 1000)
-  ( /usr/local/bin/apk add -q mawk > /dev/null 2>&1 < /dev/null || rm -f /tmp/.inksoc-mawk-try ) &
+if [ -z "$INKSOC_BUSYBOX" ]; then
+  [ -x /usr/local/bin/awk ] && exec /usr/local/bin/awk "$@"
+  if ! [ -e /tmp/.inksoc-awk-try ]; then
+    : > /tmp/.inksoc-awk-try 2>/dev/null # once per boot; the apk wrapper handles a non-root user (iPad: uid 1000)
+    ( /usr/local/bin/apk add -q onetrue-awk > /dev/null 2>&1 < /dev/null || rm -f /tmp/.inksoc-awk-try ) &
+  fi
+  [ -x /usr/bin/mawk ] && exec /usr/bin/mawk "$@" # this time (MK1 installs it at set-up)
 fi
 exec /bin/busybox awk "$@"
 STUB
