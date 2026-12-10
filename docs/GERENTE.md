@@ -447,3 +447,5 @@ Registros mais antigos: `docs/LOG-ARQUIVO.md`.
 - 2026-12-10 | AWK-WASM | (tool) | awk = WebAssembly onetrue-awk (macOS's awk) when installed, background apk add onetrue-awk, mawk/BusyBox meanwhile | next: owner reruns xbench
 - 2026-12-10 | #498 | AWK-WASM (tool) | merged, CI 18/18 green (after removing the background install that took the CPU at the first prompt); owner iPhone awk-gen 1270 -> 180 ms, but 300 awk-written files 60 -> 1220 ms (open/close round trips) | next: GUNZIP-WASM, then fewer round trips per file
 - 2026-12-10 | GUNZIP-WASM | (tool) | gzip -d/gunzip/zcat use the WebAssembly gzip (owner iPhone: 0.03 vs 0.20 s alone, 0.07 vs 0.27 s in a WASM pipe) | next: owner xbench
+- 2026-12-10 | #499 | GUNZIP-WASM (tool) | merged; CI 17 green, NET-AFTER2 red (public relay, known); the inksoc-fast host guard was dropped (Node catalog tests never write /run/inksoc-sh) | next: FILE-RT
+- 2026-12-10 | FILE-RT | (engine) | fd_fdstat_get from kind() + open flags, VAR=/path hints: awk writing 100 files 9 -> 5 Linux calls per file | next: realbench
