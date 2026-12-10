@@ -53,7 +53,7 @@ function tzArgs() {
   } catch { return ''; }
 }
 const CONSOLE_USER = (new URLSearchParams(location.search).get('user') || 'root').replace(/[^a-z0-9_-]/g, '') || 'root';
-const OVERLAY = new URL('overlay.tar?v=124', location.href).href;
+const OVERLAY = new URL('overlay.tar?v=125', location.href).href;
 const MIRROR_TXT = new URL('catalog/mirror.txt?v=5', location.href).href;
 
 /* item M11d: catalog/mirror.txt (SHA256 TAB SIZE TAB PATH) -> Map sha256 -> { size, url }; its text goes to the guest */
@@ -354,18 +354,12 @@ function relayBanner(host) {
   document.body.appendChild(d);
 }
 
-function noSupport(why) {
-  const u = new URL(location.href);
-  u.searchParams.set('engine', 'x86');
+function noSupport(why) { // the x86 engine left the page (X86-OUT): no other engine to offer
   const d = document.createElement('div');
   d.id = 'uk-nosupport';
   d.style.cssText = 'position:fixed;left:12px;right:12px;bottom:72px;z-index:50;padding:12px 14px;border-radius:10px;background:#2a1d00;color:#ffd27a;font:14px/1.4 system-ui,sans-serif';
   d.textContent = 'This browser cannot run the unkernel engine (' + why + '). It needs WebAssembly JSPI: Chrome or Edge 137+, Firefox 153+, Safari 27 or iPadOS 27. ';
-  const a = document.createElement('a');
-  a.href = u.href; a.textContent = 'Open the x86 engine (InkSoC)'; a.style.color = '#fff';
-  d.appendChild(a);
   document.body.appendChild(d);
-  return u.href;
 }
 
 export function boot({ emit }) {
@@ -687,8 +681,8 @@ export function boot({ emit }) {
     const sup = await checkSupport().catch((e) => ({ ok: false, problems: [String(e && e.message || e)] }));
     if (!sup.ok) {
       const why = sup.problems.join('; ');
-      const href = noSupport(why);
-      out('\x1b[33mThis browser cannot run the unkernel engine: ' + why + '\x1b[0m\r\nThe x86 engine (InkSoC): ' + href + '\r\n');
+      noSupport(why);
+      out('\x1b[33mThis browser cannot run the unkernel engine: ' + why + '\x1b[0m\r\n');
       emit({ type: 'done', boot: true, error: 'no JSPI in this browser' });
       return;
     }
