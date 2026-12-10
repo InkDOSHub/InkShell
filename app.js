@@ -536,6 +536,20 @@ $('keys').addEventListener('click', (ev) => {
   if (!b) return;
   const k = b.dataset.k;
   if (k === 'file') { openFiles('~/Output'); return; } // FILES-UI: the file manager at ~/Output; "Select file" there picks files of this device
+  if (k === 'copy') { // item TERM-COPY (owner 10/12: on the phone nothing in the terminal can be selected or copied): the whole buffer
+    const buf = term.buffer.active, lines = [];
+    for (let i = 0; i < buf.length; i++) { const l = buf.getLine(i); if (l) { const t = l.translateToString(true); if (l.isWrapped && lines.length) lines[lines.length - 1] += t; else lines.push(t); } }
+    while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+    const text = lines.slice(-3000).join('\n') + '\n', n = Math.min(lines.length, 3000);
+    const done = (msg) => { const old = b.textContent; b.textContent = msg; setTimeout(() => { b.textContent = old; }, 1600); };
+    const save = () => { // no clipboard: a .txt file (Safari offers Save / Share)
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+      a.download = 'inkshell-terminal-' + new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-') + '.txt';
+      document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000); done('saved');
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(() => done('copied ' + n), save); else save();
+    term.focus(); return;
+  }
   if (k === 'paste') { // iPhone: a long press does not offer Paste in the terminal; Safari shows its own Paste bubble here
     if (navigator.clipboard && navigator.clipboard.readText) navigator.clipboard.readText().then((t) => { if (t) send(t.replace(/\r?\n/g, '\r')); }, () => {});
     term.focus(); return;
