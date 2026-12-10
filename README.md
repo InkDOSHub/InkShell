@@ -6,7 +6,7 @@
 
 <p align="center"><b><a href="https://hub.inkdos.workers.dev/InkShell/">Open InkShell</a></b> · part of <a href="https://github.com/InkDOSHub/inkdoshub.github.io">InkDOS Hub</a> · MIT license</p>
 
-**[How it works: full technical document](docs/ARCHITECTURE.md)** (engine, JIT, memory, storage, network, measured numbers) · **[What fits and what does not](docs/LIMITS.md)** · **[Coverage, speed and platform limit](docs/SCORE.md)**.
+**[How it works: full technical document](docs/ARCHITECTURE.md)** (engine, JIT, memory, storage, network, measured numbers) · **[What fits and what does not](docs/LIMITS.md)**.
 
 ## What it is
 
@@ -17,6 +17,7 @@ The terminal runs as root (no user or password to set up; home is `/root`; files
 ## What you can do
 
 - **Install programs:** `apk add python3`, `apk add git`, and so on. Many are also offered as faster WebAssembly builds (the "WASM programs" menu entry).
+- **macOS-like commands:** `open FILE|FOLDER|URL`, `get [FOLDER]` (pick files of your device into a folder), `pbcopy` / `pbpaste` (the clipboard), `help [TOPIC|COMMAND]` and `man COMMAND` (the full manual, installed on first use).
 - **Download files:** `dl URL` downloads from npm and PyPI through the browser, which is fast (tens of MB/s). Other hosts work with `wget` or `apk`, through a relay (our own first, about 17 MB/s measured on CI).
 - **Run JavaScript fast:** `js script.js args` or `js -e 'console.log(1+1)'` runs the script in the browser's own JavaScript engine (JIT), in a separate Worker, much faster than `qjs` (an interpreter). See "The `js` command" below.
 - **Keep your files:** `/data` is saved in this browser. The menu (the three-line button) has Files (upload, download, view, edit), Export/Import, Mount, Settings, Monitor and About.
@@ -60,7 +61,7 @@ What fits, what is slow and what does not fit, with measured numbers: [docs/LIMI
 - **Files:** `/data` lives in the browser (OPFS, the private file system, in Safari; IndexedDB elsewhere; an older IndexedDB disk is moved to OPFS at the first start). The guest sees only the room the browser allows, so a full disk ends with `No space left on device`; `/mnt` reads device files in pieces through `File.slice`, never the whole file in RAM.
 - **Network:** Wisp relay, tried in order: our own Cloudflare Worker relay (`relay/`), then `wss://anura.pro/`, then `wss://wisp.mercurywork.shop/v86/`; or none (`?net=0`); `?wisp=` accepts only `wss://` URLs.
 - Inside InkOS (`?inkos=1`) it becomes the Terminal app.
-- Numbers in the docs come from GitHub Actions ([CI-Chromium], [CI-WebKit]), not a real iPad. Details: `ROADMAP.md`, `docs/GERENTE.md`, `docs/ABOUT.md`.
+- Numbers in the docs come from GitHub Actions ([CI-Chromium], [CI-WebKit]), not a real iPad. Details: `ROADMAP.md`, `docs/GERENTE.md`.
 
 ## Inspirations
 
@@ -78,7 +79,7 @@ Short list; full inventory, versions and obligations in [THIRD_PARTY_LICENSES.md
 |---|---|---|---|
 | xterm.js 5.3.0 (`vendor/xterm.js`) | terminal in the page | MIT | [xtermjs/xterm.js](https://github.com/xtermjs/xterm.js) |
 | unkernel 0.3.0-261130-3ef745b (`vendor/unkernel/`) | Linux kernel in WASM (the main engine) | SDK MIT; `unkernel.wasm` (Linux kernel, emulator) GPL-2.0; source: the repository at the version used | [pithings/unkernel](https://github.com/pithings/unkernel) |
-| Alpine Linux 3.21 (rootfs) and 3.24 aarch64 (unkernel) | the system | per package | [alpinelinux.org](https://alpinelinux.org) |
+| Alpine Linux 3.24 aarch64 (unkernel) | the system | per package | [alpinelinux.org](https://alpinelinux.org) |
 | BusyBox 1.35.0 | starts the system | GPL-2.0 | [busybox.net](https://busybox.net) |
 | InkSoC | x86 engine (retired from the page, X86-OUT) | MIT | [InkDOSHub/InkSoC](https://github.com/InkDOSHub/InkSoC) |
 | WASM catalog (`apk add` only, separate programs): GNU grep, diffutils, patch, make, nano, git and others (vim uses the Vim license); clang/LLVM, OpenSSL, 7-Zip, FFmpeg, ImageMagick, qpdf, SQLite, jq, Lua, ripgrep, CPython, Ruby and others | catalog tools | GPL, LGPL, Apache, MIT, BSD, etc., each its own | table and sources in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) (section 3) |
@@ -95,14 +96,14 @@ GPL programs of the catalog never enter the engine or the page: they are separat
 | `overlay/` | what InkShell adds on top of Alpine (`overlay/build.sh` packs `overlay.tar`) |
 | `vendor/` | xterm.js and unkernel |
 | `tools/` | engine sync, catalog build (`tools/wasm-tools/`), code graph |
-| `tests/` | tests and benchmarks (run on GitHub Actions) |
-| `.github/workflows/` | CI: tests, benchmarks, engine and catalog builds |
-| `docs/` | `GERENTE.md` (manager handbook), `graph/SUMMARY.md` (code map), `ABOUT.md`, studies |
+| `tests/` | regression tests (run on GitHub Actions) |
+| `.github/workflows/` | CI: tests, engine and catalog builds |
+| `docs/` | `GERENTE.md` (manager handbook), `graph/SUMMARY.md` (code map), `ARCHITECTURE.md`, `LIMITS.md` |
 | `ROADMAP.md`, `CLAUDE.md`, `THIRD_PARTY_LICENSES.md` | queue and points, project rules, licenses |
 
 ## Tests
 
-Tests run only on GitHub Actions: `test.yml` (light Linux test) and the guard workflows (swap S1/S3/S4, BF1 upgrade, STAB-BIG, STAB-SESSION, DATA-OPFS, NET-RESUME, ST1) on every PR that touches what they cover; finished measurements and benchmarks run by hand (workflow_dispatch). Locally, only build (`cargo check`) and syntax checks (`node --check`). Details in `CLAUDE.md`.
+Tests run only on GitHub Actions: `test.yml` (light Linux test) and the guard workflows (swap S1/S3/S4, BF1 upgrade, STAB-BIG, STAB-SESSION, DATA-OPFS, NET-RESUME, ST1) on every PR that touches what they cover. One-off measurements were removed once their item closed (their numbers stay in `ROADMAP.md`). Locally, only build (`cargo check`) and syntax checks (`node --check`). Details in `CLAUDE.md`.
 
 ## Part of InkDOS Hub
 

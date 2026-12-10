@@ -4,7 +4,6 @@ Item DOC3, 2026-12-03; storage updated 2026-12-06 (DATA-OPFS, DATA-OPFS2). This 
 
 **Rule of this document:** every number comes from `ROADMAP.md`, `docs/*.md` or a merged PR, with its tag. If something was never measured, the text says **not measured**.
 
-Which tools run in WebAssembly vs BusyBox, coverage numbers and the platform limit: [SCORE.md](SCORE.md).
 
 Tags: **[CI-WebKit]** = Playwright WebKit on a Linux GitHub runner (WebKit 27.2 unless another version is written); **[CI-Chromium]** = Playwright Chromium on a runner (140 unless written); **[CI-Node]** = Node 24 on a runner; **[CI-Safari-macOS]** = real Safari 27.2 on a macOS runner; **[dev machine]** = a developer computer. **None of these is a real iPad.** A real iPad was measured only by the owner by hand, and those results are not in the repository as numbers.
 
@@ -376,7 +375,7 @@ sequenceDiagram
 
 - Tests run **only on GitHub Actions**: `test.yml` is a light Linux test on every pull request; there is one measurement workflow per item (`m10-memory-parts.yml`, `s3-swap.yml`, `f4-guest-ram.yml`, `d2-dl.yml` and others); benchmarks in `bench.yml`.
 - Browsers: Playwright WebKit (27.2 for the new engine; 18.2 in older rows), Playwright Chromium (131, 140, 159 in different rows), Node 24, and real Safari 27.2 on a macOS runner for two items (T4, C2).
-- Playwright WebKit on Linux is **not** Safari on iPad: memory behavior, quotas and speed can differ. The tag on each number says where it was taken. A final check on the owner's iPad (`docs/TESTE-IPAD.md`, `memtest 3G`) is by hand.
+- Playwright WebKit on Linux is **not** Safari on iPad: memory behavior, quotas and speed can differ. The tag on each number says where it was taken. A final check on the owner's iPad (`inkcheck`, `memtest 3G`) is by hand.
 - Every job ends with a `=== SUMMARY ===` block; a bot comment on the pull request collects the summaries.
 - Each item has a cap on CI rounds (2 x points) and "no gain means not done": items that failed are recorded as `travado` or `descartado` with their numbers (for example M11, M17, F1, F2b, N2 in this document).
 
@@ -394,4 +393,4 @@ Rule of the project (`CLAUDE.md`): GPL code never enters the page, the worker or
 
 ---
 
-Related documents: [README](../README.md), [ROADMAP](../ROADMAP.md) (all items and numbers), [docs/MEM1-PAGE-MEMORY.md](MEM1-PAGE-MEMORY.md), [docs/M16-SDK-COPIES.md](M16-SDK-COPIES.md), [docs/M18-WASM-SPEED.md](M18-WASM-SPEED.md), [docs/N1-WISP-STAGES.md](N1-WISP-STAGES.md), [docs/D1-BROWSER-DL.md](D1-BROWSER-DL.md), [docs/MNT-BRIDGE.md](MNT-BRIDGE.md).
+Related documents: [README](../README.md), [ROADMAP](../ROADMAP.md) (all items and numbers), [LIMITS](LIMITS.md), [MNT-BRIDGE](MNT-BRIDGE.md), [DEVICE-CHECK](DEVICE-CHECK.md), [INKTOOLS](INKTOOLS.md).
