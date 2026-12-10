@@ -4,4 +4,4 @@
 # the guest. The release URL in overlay/etc/inksoc/wasm-catalog stays the source of truth (x86 engine, ?ukmirror=0,
 # apk add --no-mirror). Fields separated by TABs: sha256	size	path (relative to this file; ?v= = the release tag)
 8a7011e7a96d61f9ae604fd62f06441a9f26422a21e53105572bbda27761bebd	31072737	python3.wasm?v=51
-0d009bcc14807606d26e5c6516147620edd5122dfd81eab25f47dfc3f226def4	9197139	coreutils.wasm?v=9
+9a4eff7426e078fefac14304be374532bffa7518d2ba9e4eada61b442b5e31e8	9197504	coreutils.wasm?v=50-lslr

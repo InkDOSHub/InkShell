@@ -1,0 +1,46 @@
+name: CATUP-LOOP
+# Item CATUP-LOOP: commands hang when coreutils stubs name a build the mirror lost (owner's iPhone, 10/12).
+# Same test on the main branch's code (shows the hang) and on this branch's (must not hang). Linux guest only, no browser.
+on:
+  pull_request:
+    paths: ['tests/catup-loop.mjs', '.github/workflows/catup-loop.yml', 'inkwasi.js', 'overlay/usr/local/bin/apk']
+  workflow_dispatch:
+env:
+  UK_VERSION: 0.3.0-261130-3ef745b
+jobs:
+  catup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        code: [main, pr]
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: syntax
+        run: node --check tests/catup-loop.mjs
+      - name: unkernel from npm (pinned version)
+        run: npm i --no-audit --no-fund --no-save --no-package-lock unkernel@$UK_VERSION
+      - name: catalog file (sha256 checked) + overlay + code under test
+        run: |
+          timeout 300 sh tests/m3-prep.sh $RUNNER_TEMP/m3 coreutils onetrue-awk
+          mkdir -p $RUNNER_TEMP/m3/code && cp *.js $RUNNER_TEMP/m3/code/ && cp overlay/usr/local/bin/apk $RUNNER_TEMP/m3/code/
+          if [ "${{ matrix.code }}" = main ]; then # the code the owner's iPhone runs now
+            git show origin/main:inkwasi.js > $RUNNER_TEMP/m3/code/inkwasi.js
+            git show origin/main:overlay/usr/local/bin/apk > $RUNNER_TEMP/m3/code/apk
+          fi
+          ls $RUNNER_TEMP/m3/code
+      - name: stale coreutils stubs [CI-Node]
+        continue-on-error: ${{ matrix.code == 'main' }}
+        run: |
+          set -o pipefail
+          F=; node --v8-options | grep -q -- '--experimental-wasm-exnref' && F=--experimental-wasm-exnref
+          cd $RUNNER_TEMP && timeout 900 node $F $GITHUB_WORKSPACE/tests/catup-loop.mjs $RUNNER_TEMP/m3 ${{ matrix.code }} 2>&1 | tee catup.log | grep -v '^\[inkwasi\]'
+      - name: Summary
+        if: always()
+        run: |
+          { sed -n '/=== SUMMARY ===/,$p' $RUNNER_TEMP/catup.log 2>/dev/null | head -20 || true; } | tee -a "$GITHUB_STEP_SUMMARY"
+          grep -q 'RESULT:' $RUNNER_TEMP/catup.log || { echo '=== SUMMARY ==='; echo 'FAIL no summary (the test did not finish)'; } | tee -a "$GITHUB_STEP_SUMMARY"

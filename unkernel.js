@@ -15,7 +15,7 @@
    Page parameters: ?mem=MiB (default 384), ?net=0, ?wisp=wss://..., ?data=0 (no persistent disk), ?ukmirror=0 (no
    stubs: apk downloads in the guest, as before). */
 import { createKernel, checkSupport, ConsoleRouter } from './vendor/unkernel/web.mjs?v=3';
-import { serveInkWasi } from './inkwasi.js?v=23';
+import { serveInkWasi } from './inkwasi.js?v=24';
 import { hostMount } from './mnt-fs.js?v=2';
 import { install as gcProbe } from './gcprobe.js?v=12';
 
@@ -33,6 +33,7 @@ const OWN_RELAY_HOST = /(^|\.)feitores-varanda-0a\.workers\.dev$/; // wisp (prod
 const TS_SITEKEY = '0x4AAAAAAGeWfmyO-G3-w2yV'; // public Turnstile sitekey, widget inkshell-wisp (invisible)
 const TS_SCRIPT = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
 const TOKEN_WAIT_MS = 12000;
+const NET_WAIT_MS = 1200; // item BOOT-4G: how long the boot waits for the relay pick before starting with the public relays
 const DISTRO = new URL('vendor/unkernel/alpine.erofs.gz?v=2', location.href).href; // plain erofs bytes; the .gz name keeps GitHub Pages from gzipping Range answers (BOOT-SAFE). ?v=: kept by sw.js (OFFLINE1); bump when the image changes
 // item S2: the npm bundle with its kernel rebuilt with CONFIG_SWAP=y (vendor/unkernel/KERNEL); ?v= so browsers drop the old one
 const KERNEL = new URL('vendor/unkernel/unkernel.wasm?v=3', location.href);
@@ -52,8 +53,8 @@ function tzArgs() {
   } catch { return ''; }
 }
 const CONSOLE_USER = (new URLSearchParams(location.search).get('user') || 'root').replace(/[^a-z0-9_-]/g, '') || 'root';
-const OVERLAY = new URL('overlay.tar?v=116', location.href).href;
-const MIRROR_TXT = new URL('catalog/mirror.txt?v=4', location.href).href;
+const OVERLAY = new URL('overlay.tar?v=117', location.href).href;
+const MIRROR_TXT = new URL('catalog/mirror.txt?v=5', location.href).href;
 
 /* item M11d: catalog/mirror.txt (SHA256 TAB SIZE TAB PATH) -> Map sha256 -> { size, url }; its text goes to the guest */
 async function mirrorList() {
@@ -466,8 +467,11 @@ export function boot({ emit }) {
     // item CAT-UPGRADE: an installed stub names a build the mirror lost (catalog update): the guest's catalog says which one is current
     const catalogSha = async (name) => {
       if (!/^[\w.+-]+$/.test(name)) return null;
-      const r = await root("awk -F '\\t' -v n=" + name + " '!/^#/ && $1 == n { print $3; exit }' /etc/inksoc/wasm-catalog.local /etc/inksoc/wasm-catalog 2>/dev/null", [], { timeout: 20000 });
-      const sh = r && r.exitCode === 0 ? (r.stdout || '').trim() : '';
+      const t = performance.now(); console.log('[inkwasi] catup catalogSha start ' + name);
+      const r = await root("busybox cat /etc/inksoc/wasm-catalog.local /etc/inksoc/wasm-catalog 2>/dev/null | busybox awk -F '\\t' -v n=" + name + " '!/^#/ && $1 == n { print $3; exit }'", [], { timeout: 20000 });
+      // item CATUP-LOOP: wasm-catalog.local is missing on most devices; BusyBox awk stopped at it (exit 1, no output): cat both first
+      const sh = r ? (r.stdout || '').trim().split('\n')[0] : '';
+      console.log('[inkwasi] catup catalogSha done in ' + Math.round(performance.now() - t) + ' ms, exit ' + (r && r.exitCode));
       return /^[0-9a-f]{64}$/.test(sh) ? sh : null;
     };
     const refreshStub = async (name, mirrorOnly) => { // "apk add NAME" (stub for the new build) or "apk add --no-mirror NAME" (real file, release URL)
@@ -760,16 +764,23 @@ export function boot({ emit }) {
       const relay = relayFromQuery(q.get('wisp'));
       if (relay.rejected) dim('[network: ?wisp= ignored, only wss:// relays are accepted; using the default relay]');
       if (relay.custom) { dim('[network: custom relay ' + relay.host + ' (from the address)]'); relayBanner(relay.host); }
-      const list = await tokenizeRelays(relay.list, (why) => { // item R4
+      // item BOOT-4G: the kernel does not wait for the relay check. Token (R4) and probe (R1) run in parallel with the other boot
+      // steps; if they are not done within NET_WAIT_MS (slow 4G: Turnstile script + POST /token + WebSocket probes), boot with the
+      // public relays raced by the SDK (it connects on first use) and leave our relay for the next start. Offline: fails fast as before.
+      let live = true;
+      const decide = tokenizeRelays(relay.list, (why) => { // item R4
         info.relayToken = why ? 'fail: ' + why : 'ok';
-        if (why) dim('[network: own relay check failed (' + why + '), trying the next]');
-      });
-      const pick = await pickRelay(list);
+        if (why && live) dim('[network: own relay check failed (' + why + '), trying the next]');
+      }).then((list) => pickRelay(list));
+      decide.catch(() => {});
+      let pick = await Promise.race([decide, new Promise((r) => setTimeout(() => r(null), NET_WAIT_MS))]);
+      info.relayWaitMs = Math.round(performance.now() - t0);
+      if (!pick) { live = false; info.relayLate = true; pick = { url: ANURA_WISP, servers: [ANURA_WISP, PUBLIC_WISP], skipped: [] }; dim('[network: relay check still running, starting with the public relays]'); }
       for (const u of pick.skipped) dim('[network: relay ' + new URL(u).host + ' did not answer, trying the next]');
       if (pick.skipped.length) info.relaySkipped = pick.skipped.map(bare);
       info.relay = bare(pick.url);
       try { const nl = document.getElementById('net-label'); if (nl) nl.textContent = relayLabel(bare(pick.url)); } catch (e) {}
-      net = { kind: 'net', backend: { kind: 'wisp', servers: [pick.url] } };
+      net = { kind: 'net', backend: { kind: 'wisp', servers: pick.servers || [pick.url] } };
       // item NET-FIX: the kernel Worker closes a relay session after ~96 MB when idle (gcprobe.js) and the SDK reopens it with the
       // URL it was given, whose token (R4) expires in 10 min: keep a fresh tokened URL there (relayWithToken renews 60 s before expiry)
       if (ownRelay(bare(pick.url))) {

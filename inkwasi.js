@@ -136,26 +136,34 @@ async function fromMirror(srv, stub, remember) {
   if (!srv.mirrorGets.has(key)) srv.mirrorGets.set(key, (async () => {
     const o = srv.opts, again = `run: apk del ${stub.name} && apk add --no-mirror ${stub.name}`;
     const get = (sha) => o.fetchModule(sha).catch((err) => { throw new Error(`${stub.name}: this page's mirror failed (${err && err.message || err}); ${again}`); });
+    const L = (m) => srv.log && srv.log(`catup ${stub.name}: ${m}`); // item CATUP-LOOP: each step in the page console
+    L('mirror ' + stub.sha.slice(0, 8));
     let bytes = o.fetchModule ? await get(stub.sha) : null, sha = stub.sha, size = stub.size, note = null;
+    L('mirror bytes ' + (bytes ? bytes.length : 'none'));
     if (!bytes && o.fetchModule && o.catalogSha) { // the stub's build left the mirror: the catalog's newer one?
-      const cs = await Promise.resolve(o.catalogSha(stub.name)).catch(() => null);
+      const cs = await Promise.resolve(o.catalogSha(stub.name)).catch((err) => { L('catalogSha error ' + (err && err.message || err)); return null; });
+      L('catalog says ' + (cs ? cs.slice(0, 8) : 'none'));
       if (cs && cs !== stub.sha && (bytes = await get(cs))) {
         sha = cs; size = bytes.length; note = `${stub.name}: updated to the new catalog version`;
-        if (o.refreshStub) Promise.resolve(o.refreshStub(stub.name, true)).catch(() => {}); // the stub itself, in the background
+        // item CATUP-LOOP: once per page per program; the refresh runs apk, whose own commands can be these same stale stubs
+        if (o.refreshStub && !(srv.refreshed ||= new Set()).has(stub.name)) { srv.refreshed.add(stub.name); Promise.resolve(o.refreshStub(stub.name, true)).catch(() => {}); }
       }
     }
-    if (!bytes && o.refreshStub) { // no newer build in the mirror: the real file from its release URL
-      const r = await Promise.resolve(o.refreshStub(stub.name, false)).catch((err) => ({ ok: false, msg: String(err && err.message || err) }));
-      if (r && r.ok) throw new Error(`${stub.name}: the mirror no longer has this build, so it was downloaded from its release page; run the command again`);
-      throw new Error(`${stub.name}: the mirror no longer has this build and the download did not work (${r && r.msg || 'offline?'}); connect to the network and run: apk add --no-mirror ${stub.name}`);
+    if (!bytes && o.refreshStub && !(srv.refreshed ||= new Set()).has(stub.name)) { // no newer build in the mirror: the real file from its release URL (once per page)
+      srv.refreshed.add(stub.name);
+      // item CATUP-LOOP: never hold the command for the download (up to 4 min, the iPhone looked frozen): it goes on in the background
+      Promise.resolve(o.refreshStub(stub.name, false)).then((r) => L('release download ' + (r && r.ok ? 'done' : 'failed: ' + (r && r.msg))), () => {});
+      throw new Error(`${stub.name}: the mirror no longer has this build; downloading the current one from its release page in the background, run the command again in a minute (or: apk add --no-mirror ${stub.name})`);
     }
     if (!bytes) throw new Error(`${stub.name}: installed from this page's mirror, which does not have it now (sha256 ${stub.sha.slice(0, 12)}); ${again}`);
+    L('got ' + bytes.length + ' bytes, checking');
     const got = hex(await crypto.subtle.digest('SHA-256', bytes));
     if (bytes.length !== size || got !== sha) throw new Error(`${stub.name}: checksum mismatch from this page's mirror (${got}); ${again}`);
     srv.stats.mirror++;
     const e = await compileEntry(bytes, 'uk:sha:' + sha);
-    e.note = note;
+    e.note = note; L('compiled');
     remember('sha:' + sha, e);
+    if (sha !== stub.sha) remember(key, e); // item CATUP-LOOP: the old stub runs the new build at once, no second lookup
     return e;
   })().finally(() => srv.mirrorGets.delete(key)));
   return srv.mirrorGets.get(key);
@@ -256,7 +264,7 @@ export function serveInkWasi(vsock, opts = {}) {
   const port = opts.port || INKWASI_PORT;
   const workerUrl = opts.workerUrl || new URL('./inkwasi-worker.js?v=21', import.meta.url);
   const shared = isNode || (typeof crossOriginIsolated !== 'undefined' && crossOriginIsolated);
-  const srv = { opts, log: opts.log, byPid: new Map(), programs: new Set(), mods: new Map(), sending: new Map(), mirrorGets: new Map(), idle: [], workerUrl, closed: false,
+  const srv = { opts, log: opts.log, byPid: new Map(), programs: new Set(), mods: new Map(), sending: new Map(), mirrorGets: new Map(), refreshed: new Set(), idle: [], workerUrl, closed: false,
     stats: { programs: 0, children: 0, received: 0, cached: 0, running: 0, mirror: 0 } };
   const bc = !shared && opts.sid ? listenServiceWorker(srv) : null;
   const keep = opts.modules || 8;
@@ -313,6 +321,7 @@ export function serveInkWasi(vsock, opts = {}) {
     }
     link.loop(() => prog.end());
     if (e.error) { await fail('inkwasi: ' + e.error, 127); return; }
+    if (e.note && srv.log) srv.log('catup: note line, then start');
     if (e.note) { // item CAT-UPGRADE: one dim line, once (the stub is rewritten meanwhile)
       const nb = new TextEncoder().encode('\x1b[2m' + e.note + '\x1b[0m\n'); e.note = null;
       await prog.request(pid, 1, [2, base, nb.length], nb, 0);

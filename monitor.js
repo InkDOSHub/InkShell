@@ -139,7 +139,7 @@
         '<div class="mn"><button type="button" data-a="store">WASM programs</button>' +
         '<button type="button" data-a="mount">Mount a folder of this device</button>' +
         ($id('msave') && !$id('msave').hidden ? '<button type="button" data-a="msave">Save changes of mounted folders…</button>' : '') + '</div>' +
-        '<div class="mn"><button type="button" data-a="settings">Settings…</button><button type="button" data-a="i">About…</button></div>' +
+        '<div class="mn"><button type="button" data-a="settings"' + (window.__inkUpd ? ' class="has-upd" title="New version ' + window.__inkUpd + '"' : '') + '>Settings…' + (window.__inkUpd ? ' (update)' : '') + '</button><button type="button" data-a="i">About…</button></div>' +
         '<div class="mn"><button type="button" data-a="restart">Restart Linux</button></div>';
       pop.onclick = (ev) => {
         const a = ev.target.closest('button') && ev.target.closest('button').dataset.a; if (!a) return;
