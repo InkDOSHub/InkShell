@@ -278,7 +278,7 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
   const kind = (lfd) => {
     let k = kinds.get(lfd); if (k) return k;
     const { r, out } = rawSys(5, [lfd, BASE], null, 144); k = { reg: false, pipe: false, key: '', size: 0 };
-    if (r >= 0 && out) { const v = new DataView(out.buffer, out.byteOffset); const m = v.getUint32(24, true) & 0o170000; k.reg = m === 0o100000; if (m === 0o010000) k.pipe = !(rawSys(72, [lfd, 3]).r & 0o4000); k.key = v.getBigUint64(0, true) + ':' + v.getBigUint64(8, true); k.size = Number(v.getBigUint64(48, true)); }
+    if (r >= 0 && out) { const v = new DataView(out.buffer, out.byteOffset); const m = v.getUint32(24, true) & 0o170000; k.reg = m === 0o100000; k.nul = m === 0o020000 && v.getUint32(40, true) === 0x103; /* DEVNULL-FAST: /dev/null (char 1:3) */ if (m === 0o010000) k.pipe = !(rawSys(72, [lfd, 3]).r & 0o4000); k.key = v.getBigUint64(0, true) + ':' + v.getBigUint64(8, true); k.size = Number(v.getBigUint64(48, true)); }
     kinds.set(lfd, k); return k;
   };
   const raDrop = (lfd) => { // forget the read-ahead of lfd; the kernel offset goes back to what the program has read
@@ -637,6 +637,8 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
     const lfd = L(fd); if (lfd == null) return [8, 0];
     if (scs.size && kind(lfd).reg) scClear(); // a stat of that file must see this write
     const v = iovs(iov, n), tot = v.reduce((t, [, l]) => t + l, 0);
+    // DEVNULL-FAST (owner iPhone 10/12: awk > /dev/null 3.26 s, 300k lines): writes to /dev/null end here, no Linux round trip per 1 KB
+    if (off == null && !tcp.has(fd) && kind(lfd).nul) return [0, tot];
     const gk = off == null && tot && tot < WCAP && !tcp.has(fd) && !dirs.has(fd) ? kind(lfd) : null, cap = gk && gk.pipe ? PCAP : WCAP;
     if (gk && (gk.reg || gk.pipe) && tot < cap) { // a small write to a file or pipe: gather (PCAP 0: no pipe gather)
       if (gk.reg) { raDrop(lfd); noRA.add(lfd); }
