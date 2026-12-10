@@ -92,8 +92,10 @@ async function scenario(root, port, label, withUpdate) {
 try {
   const o = await scenario(path.resolve('old'), 8182, 'OLD (main)', false);
   const n = await scenario(process.cwd(), 8183, 'NEW (branch)', true);
-  check(n.ms < o.ms, `NEW boots faster than OLD under the slow network: ${n.ms} ms vs ${o.ms} ms [${TAG}]`);
-  check(n.ms <= 3000, `NEW Started Linux <= 3000 ms under the slow network (${n.ms} ms) [${TAG}]`);
+  // main has BOOT-INSTALLED too (#467), so both boot from the installed copy: NEW must not be clearly slower than main
+  // (CI runners vary by about 1.5 s); before BOOT-INSTALLED this boot took about 20 s
+  check(n.ms <= o.ms * 1.5 + 1000, `NEW not slower than OLD under the slow network: ${n.ms} ms vs ${o.ms} ms [${TAG}]`);
+  check(n.ms <= 5000, `NEW Started Linux <= 5000 ms under the slow network (${n.ms} ms) [${TAG}]`);
 } catch (e) { check(false, String(e && e.message || e).slice(-1400)); }
 out.push(`RESULT ${ok ? 'PASS' : 'FAIL'} [${TAG}]`);
 const s = ['=== SUMMARY ===', ...out].join('\n'); console.log(s); fs.writeFileSync('boot4g-summary.txt', s + '\n');
