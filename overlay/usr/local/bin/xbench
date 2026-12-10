@@ -33,7 +33,7 @@ case $(uname -s 2>/dev/null) in Darwin) [ "$host" = other ] && host=apple ;; esa
 [ -d "$HOME/Documents" ] && [ ! -d /proc ] && [ "$host" = apple ] && host=a-shell
 if [ "$host" = inkshell ] && [ "${XBENCH_INSTALL:-1}" != 0 ] && [ -x /usr/local/bin/apk ]; then
   want=""
-  for x in onetrue-awk:awk sort:sort grep:grep sed:sed gzip:gzip hashtools:sha256sum tar:tar findutils:find dash:dash coreutils:wc python3:python3 lua5.4:lua sqlite:sqlite3; do
+  for x in onetrue-awk:awk sort:sort grep:grep sed:sed gzip:gzip hashtools:sha256sum dash:dash coreutils:wc python3:python3 lua5.4:lua sqlite:sqlite3; do
     [ -x "/usr/local/bin/${x#*:}" ] || want="$want ${x%%:*}"; done
   [ -n "$want" ] && { echo "installing the WebAssembly versions (once):$want"; /usr/local/bin/apk add -q $want < /dev/null 2>&1 | tail -n 2; }
 fi
