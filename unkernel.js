@@ -368,7 +368,7 @@ export function boot({ emit }) {
   let stLine = true; // app.js left its "[ .. ] Starting Linux" line open
   const out = (text) => { if (stLine) { stLine = false; text = '\r\x1b[2K' + text; } emit({ type: 'out', text }); };
   const dim = (s) => out('\x1b[2m' + s + '\x1b[0m\r\n');
-  const status = (s) => { emit({ type: 'out', text: '\r\x1b[2K\x1b[2m' + s + '\x1b[0m' }); stLine = true; };
+  const status = (s) => { s = s.slice(0, Math.max(20, ((size && size.cols) || 80) - 1)); emit({ type: 'out', text: '\r\x1b[2K\x1b[2m' + s + '\x1b[0m' }); stLine = true; }; // one row: a wrapped line would not be cleared
   let machine = '';
   // boot steps as lines, like unkernel.dev ([ .. ] / [ OK ] with times), so a slow start does not look frozen
   const STEP = { compile: 'Compiling the kernel', worker: 'Started the CPU workers', boot: 'Starting Linux' };
