@@ -1,0 +1,79 @@
+#!/bin/sh
+# xbench: the same speed test on InkShell and on other terminals (a-Shell on iPad/iPhone, macOS, Linux), to compare
+# against native. Plain POSIX sh; every tool it finds by name in PATH ("-" = not there). Each row runs twice, the best
+# time is shown (the first run of a WebAssembly program also compiles it). No network.
+#   InkShell:  xbench                         (installs the fast WebAssembly versions first, once; XBENCH_INSTALL=0 = no)
+#   a-Shell:   curl -sO https://hub.inkdos.workers.dev/InkShell/overlay/usr/local/bin/xbench && sh xbench
+# The last line (XBENCH ...) is the one to paste for a comparison. Times in ms, smaller is better.
+V=1
+# --- clock: date +%s%N (GNU, BusyBox), else /proc/uptime (10 ms steps), else python3 (its start time is subtracted)
+ck=
+case $(date +%s%N 2>/dev/null) in *[!0-9]*|'') ;; ?????????????*) ck=date ;; esac
+[ -z "$ck" ] && [ -r /proc/uptime ] && ck=uptime
+[ -z "$ck" ] && command -v python3 >/dev/null 2>&1 && ck=py
+now() {
+  case $ck in
+    date) n=$(date +%s%N); echo $((n / 1000000)) ;;
+    uptime) read -r u _ < /proc/uptime; f=${u#*.}; f=${f#0}; echo $((${u%.*} * 1000 + ${f:-0} * 10)) ;;
+    py) python3 -c 'import time; print(int(time.time() * 1000))' ;;
+    *) echo $(($(date +%s) * 1000)) ;;
+  esac
+}
+base=0
+if [ "$ck" = py ]; then # cost of one clock read, smallest of 3
+  base=999999; for i in 1 2 3; do s=$(now); e=$(now); [ $((e - s)) -lt $base ] && base=$((e - s)); done
+fi
+d=${TMPDIR:-/tmp}/xbench.$$
+mkdir -p "$d" 2>/dev/null || { d=$HOME/xbench.$$; mkdir -p "$d"; }
+trap 'rm -rf "$d"' EXIT INT
+have() { command -v "$1" >/dev/null 2>&1; }
+host=other; [ -d /usr/lib/inksoc ] && host=inkshell
+[ -n "$TERM_PROGRAM" ] && host=$TERM_PROGRAM
+case $(uname -s 2>/dev/null) in Darwin) [ "$host" = other ] && host=apple ;; esac
+[ -d "$HOME/Documents" ] && [ ! -d /proc ] && [ "$host" = apple ] && host=a-shell
+if [ "$host" = inkshell ] && [ "${XBENCH_INSTALL:-1}" != 0 ] && [ -x /usr/local/bin/apk ]; then
+  want=""
+  for x in onetrue-awk:awk sort:sort grep:grep sed:sed gzip:gzip hashtools:sha256sum tar:tar findutils:find dash:dash coreutils:wc python3:python3 lua5.4:lua sqlite:sqlite3; do
+    [ -x "/usr/local/bin/${x#*:}" ] || want="$want ${x%%:*}"; done
+  [ -n "$want" ] && { echo "installing the WebAssembly versions (once):$want"; /usr/local/bin/apk add -q $want < /dev/null 2>&1 | tail -n 2; }
+fi
+res=""; tot=0; n=0
+# row NAME TOOL CMD...: run CMD twice, keep the best time
+row() {
+  nm=$1; tl=$2; shift 2
+  if ! have "$tl"; then printf '%-22s %8s   (%s not found)\n' "$nm" - "$tl"; res="$res $nm=-"; return; fi
+  best=
+  for r in 1 2; do
+    s=$(now); "$@" >/dev/null 2>&1; e=$(now); ms=$((e - s - base)); [ $ms -lt 0 ] && ms=0
+    { [ -z "$best" ] || [ $ms -lt $best ]; } && best=$ms
+  done
+  printf '%-22s %8s   %s\n' "$nm" "$best" "$(command -v "$tl")"
+  res="$res $nm=$best"; tot=$((tot + best)); n=$((n + 1))
+}
+SHA=sha256sum; have sha256sum || SHA=shasum
+LUA=lua; have lua || LUA=lua5.4
+gen() { awk 'BEGIN { for (i = 0; i < 300000; i++) printf "%d line %06d %s\n", (i * 7919) % 100003, i, (i % 7 ? "alpha" : "beta") }' > "$d/a.txt"; }
+files() { rm -rf "$d/t"; mkdir -p "$d/t"; awk -v D="$d/t" 'BEGIN { for (i = 0; i < 300; i++) { f = D "/f" i; print i > f; close(f) } }'; }
+echo "xbench v$V on $host ($(uname -sm 2>/dev/null)), clock: ${ck:-seconds}; ms, smaller is better"
+row awk-gen-300k awk gen
+[ -s "$d/a.txt" ] || { echo "awk did not make the test file: stop"; exit 1; }
+cat "$d/a.txt" "$d/a.txt" "$d/a.txt" "$d/a.txt" "$d/a.txt" > "$d/b.txt" # 40 MB for the fast rows
+row sort-300k sort sort "$d/a.txt"
+row sort-n-300k sort sort -n "$d/a.txt"
+row grep-40mb grep grep -c beta "$d/b.txt"
+row sed-replace sed sed 's/alpha/ALPHA/g' "$d/a.txt"
+row wc-l-40mb wc wc -l "$d/b.txt"
+row gzip-8mb gzip sh -c 'gzip -c "$1" > "$1.gz"' x "$d/a.txt"
+row gunzip-8mb gzip sh -c 'gzip -dc "$1.gz"' x "$d/a.txt"
+row sha256-40mb $SHA sh -c "$SHA \"\$1\" 2>/dev/null || shasum -a 256 \"\$1\"" x "$d/b.txt"
+row 300-files awk files
+row tar-300 tar tar -cf "$d/t.tar" -C "$d" t
+row find-300 find find "$d/t" -name 'f1*'
+row sh-loop-100k sh sh -c 'i=0; while [ $i -lt 100000 ]; do i=$((i + 1)); done'
+row 200-cmd-starts sh sh -c 'i=0; while [ $i -lt 100 ]; do echo x | wc -c; i=$((i + 1)); done'
+row python-start python3 python3 -c pass
+row python-loop-3m python3 python3 -c 'print(sum(i * i for i in range(3000000)))'
+row lua-loop-10m $LUA $LUA -e 'local s = 0 for i = 1, 10000000 do s = s + i end print(s)'
+row sqlite-200k sqlite3 sqlite3 "$d/db" 'drop table if exists t; create table t(a, b); with recursive c(x) as (select 1 union all select x + 1 from c where x < 200000) insert into t select x, x * 2 from c; select count(*), sum(b) from t;'
+echo "total of $n rows: $tot ms"
+echo "XBENCH v$V $host$res total=$tot"

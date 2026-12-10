@@ -45,6 +45,7 @@ sec() { # print section $1 (a line "@name" starts one; the text runs to the next
   dl URL [OUT]       download through the browser (faster; npm and PyPI hosts only)
 @ speed Speed and checks
   bench              CPU, hashing, compression, sort, files: BusyBox vs the faster builds installed here
+  xbench             same speed test as on other terminals (a-Shell, macOS): compare against native
   inkcheck           reliability checklist with a score (reload the page, then inkcheck --after)
   memtest 3G         fill memory, show how much went to zram and to the swap disk
   Menu > Monitor     guest RAM, CPU and the page's memory
@@ -65,7 +66,7 @@ case $1 in
   start|files|clipboard|apk|wasm|network|speed|shell|keys) sec "$1" ;;
   open|get) sec files ;;
   pbcopy|pbpaste|copy) sec clipboard ;;
-  bench|inkcheck|memtest) sec speed ;;
+  bench|xbench|inkcheck|memtest) sec speed ;;
   inksh|sudo) sec shell ;;
   dl) sec network ;;
   *) if command -v "$1" > /dev/null 2>&1; then "$1" --help 2>&1 | head -n 60; echo "(full manual: man $1)"
