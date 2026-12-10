@@ -300,60 +300,6 @@ function showData() {
   $('data-text').textContent = 'Your user, your files (home folder, /data) and the programs you installed are kept in this browser between visits. Erase = start again from a clean Alpine.'; $('erase').disabled = false;
 }
 showData();
-// item BOOT-INSTALLED (owner 10/12): the page runs from its installed copy (sw.js, cache first on every network). Settings > UPDATE is
-// the one way to a newer copy: fresh index.html and the versioned files it names (cache 'no-store'), put into the service
-// worker's cache only when all of them arrived (offline: the old copy stays), then a reload.
-const SWCACHE = 'inkshell-files-1';
-const verOf = (t) => { const m = /app\.js\?v=(\d+)/.exec(t || ''); return m ? +m[1] : 0; };
-const updInstalled = verOf(Array.from(document.scripts).map((s) => s.getAttribute('src')).join(' '));
-$('upd-ver').textContent = 'Installed version: ' + (updInstalled || '?');
-const updFetch = (u) => fetch(u + (u.includes('?') ? '&' : '?') + 'upd=' + Date.now(), { cache: 'no-store', credentials: 'same-origin', headers: { 'x-ink-update': '1' } }).then((r) => { if (!r.ok || r.status !== 200) throw new Error(u + ' ' + r.status); return r; });
-async function updCheck() { // only when the user taps "Check" (a reload never downloads anything): the new version number and the approximate size
-  const note = $('upd-note'); note.textContent = 'Checking...';
-  try {
-    const t = await (await updFetch(location.pathname)).text();
-    const v = verOf(t), dir = new URL('.', location.href).href, c = self.caches ? await caches.open(SWCACHE) : null;
-    let bytes = 0, n = 0;
-    for (const m of t.matchAll(/["'(=]\s*((?:\.\/)?[\w./-]+\.(?:m?js|css|tar|svg))\?v=(\d+)/g)) {
-      const u = new URL(m[1].replace(/^\.\//, '') + '?v=' + m[2], dir).href;
-      if (c && await c.match(u).catch(() => null)) continue;
-      const h = await fetch(u, { method: 'HEAD', cache: 'no-store', headers: { 'x-ink-update': '1' } }).catch(() => null);
-      if (h && h.ok) { n++; bytes += +h.headers.get('content-length') || 0; }
-    }
-    const size = bytes ? ' (about ' + (bytes < 1048576 ? Math.max(1, Math.round(bytes / 1024)) + ' KB' : (bytes / 1048576).toFixed(1) + ' MB') + ' to download)' : '';
-    if (v && v !== updInstalled) note.textContent = 'New version available: ' + v + size + '. Tap Update now to install it.';
-    else note.textContent = 'You have the latest version' + (n ? ' (some files changed' + size + ')' : '') + '.';
-  } catch (e) { note.textContent = 'Cannot check now (offline?). Your installed version keeps working.'; }
-}
-$('upd-chk').onclick = updCheck;
-$('upd-btn').onclick = async () => {
-  const note = $('upd-note'), btn = $('upd-btn');
-  btn.disabled = true; note.textContent = 'Updating...';
-  try {
-    if (!self.caches) throw new Error('no cache in this browser');
-    const html = await updFetch(location.pathname).then((r) => r.text());
-    const dir = new URL('.', location.href).href, got = new Map(), c = await caches.open(SWCACHE);
-    const refs = new Set(), grab = (t) => { for (const m of t.matchAll(/["'(=]\s*((?:\.\/)?[\w./-]+\.(?:m?js|css|tar|svg))\?v=(\d+)/g)) refs.add(m[1].replace(/^\.\//, '') + '?v=' + m[2]); };
-    grab(html);
-    for (const r of [...refs]) { // versioned files are immutable under their URL: fetch only those not kept yet; scripts also name their own imports
-      const u = new URL(r, dir).href;
-      let t = null;
-      const hit = await c.match(u).catch(() => null);
-      if (hit) { if (/\.m?js\?/.test(r)) t = await hit.clone().text(); }
-      else { const resp = await updFetch(u).catch(() => null); if (resp) { if (/\.m?js\?/.test(r)) t = await resp.clone().text(); got.set(u, resp); } } // index.html arrived, so we are online: a missing extra file is fetched at its first use instead
-      if (t) grab(t);
-    }
-    for (const r of [...refs]) { const u = new URL(r, dir).href; if (!got.has(u) && !await c.match(u).catch(() => null)) { const resp = await updFetch(u).catch(() => null); if (resp) got.set(u, resp); } }
-    for (const [u, resp] of got) await c.put(u, resp);
-    await c.put(new URL(location.pathname, location.origin).href, new Response(html, { headers: { 'content-type': 'text/html' } })); // last: the page only changes when everything arrived
-    note.textContent = 'Updated. Reloading...'; try { sessionStorage.setItem('upd-last', 'ok ' + got.size + ' files'); } catch (e) {}
-    setTimeout(() => location.reload(), 300);
-  } catch (e) {
-    try { sessionStorage.setItem('upd-last', 'fail ' + (e && e.message || e)); } catch (x) {}
-    note.textContent = 'Could not update (' + (e && e.message || e) + '). Your installed version is kept; try again with a connection.';
-    btn.disabled = false;
-  }
-};
 $('erase').onclick = () => { // item BF1/DATA-OPFS2: the saved disk is IndexedDB kwdisk:kwdata-v1 and/or OPFS kwdisk/kwdata-v1; the next start makes it again from the template
     if (!confirm('Erase the saved Linux disk of this browser (/data, installed programs, your changes) and start again from a clean Alpine? Copy files you need first with the Files window.')) return;
     stop(false).then(() => new Promise((res) => { try { const r = indexedDB.deleteDatabase('kwdisk:kwdata-v1'); r.onsuccess = r.onerror = r.onblocked = () => res(); } catch (e) { res(); } }))
@@ -386,7 +332,7 @@ function stop(save) {
 let w = null, starting = false;
 const swOn = () => !!(navigator.serviceWorker && navigator.serviceWorker.controller);
 if (navigator.serviceWorker) {
-  navigator.serviceWorker.register('sw.js?v=11').catch(() => {});
+  navigator.serviceWorker.register('sw.js?v=5').catch(() => {});
 }
 let ctrl = false;
 const send = (t) => { if (w) w.postMessage({ type: 'key', data: t }); };
@@ -402,7 +348,7 @@ function ukEngine() {
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
   const ss = (f) => { try { return f(sessionStorage); } catch (e) { return null; } };
   let leaving = false; addEventListener('pagehide', () => { leaving = true; }, { once: true });
-  import('./unkernel.js?v=131').then((mod) => {
+  import('./unkernel.js?v=130').then((mod) => {
     ss((s) => s.removeItem('uk-import-retry'));
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);

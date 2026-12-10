@@ -614,8 +614,6 @@ Fila proposta (ganho est. / pts): 89 awk WASM sem exnref ou fallback ao busybox 
 | 2026-12-10 | 6 | CAT-UPGRADE: installed programs survive a catalog update (stub fallback + apk upgrade of WebAssembly programs) | this PR | 1.5 |
 | 2026-12-10 | 6 | MAIN-RED: restore SH-DEFAULT page hunks lost in the PY-EDIT merge, inksoc stub in python node harnesses | #449 | 1.5 |
 | 2026-12-10 | 6 | TZ: guest uses the browser time zone (kw.tz POSIX offset + kw.tzname IANA on the kernel command line, TZ set in profile.d) | PR | 0.5 |
-| 2026-12-10 | 6 | BOOT-4G: closed (5 rounds spent; boot 20.5 s -> 2.33 s on a slow net, background-refresh note never worked in CI), replaced by BOOT-INSTALLED | #453 | 1 |
-| 2026-12-10 | 6 | BOOT-INSTALLED (owner 10/12: boot the "installed" copy, update only from Settings): sw.js cache-first on every network, Settings > UPDATE (version, passive "new version available", no-store fetch into the cache, reload), relay wait <= 1.2 s from BOOT-4G | #453 | 1.5 |
 | 2026-12-10 | 6 | BOOT-POLISH: private-tab notice for the OPFS UnknownError, prompt printed after the welcome lines | #447 | 1 |
 | 2026-12-10 | 6 | HANG-CHECK measure: grep 8 MB and apk add do not hang (CI mount gap); closed | #448 (closed) | 1 |
 

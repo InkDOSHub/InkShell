@@ -33,7 +33,6 @@ const OWN_RELAY_HOST = /(^|\.)feitores-varanda-0a\.workers\.dev$/; // wisp (prod
 const TS_SITEKEY = '0x4AAAAAAGeWfmyO-G3-w2yV'; // public Turnstile sitekey, widget inkshell-wisp (invisible)
 const TS_SCRIPT = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
 const TOKEN_WAIT_MS = 12000;
-const NET_WAIT_MS = 1200; // item BOOT-4G: how long the boot waits for the relay pick before starting with the public relays
 const DISTRO = new URL('vendor/unkernel/alpine.erofs.gz?v=2', location.href).href; // plain erofs bytes; the .gz name keeps GitHub Pages from gzipping Range answers (BOOT-SAFE). ?v=: kept by sw.js (OFFLINE1); bump when the image changes
 // item S2: the npm bundle with its kernel rebuilt with CONFIG_SWAP=y (vendor/unkernel/KERNEL); ?v= so browsers drop the old one
 const KERNEL = new URL('vendor/unkernel/unkernel.wasm?v=3', location.href);
@@ -761,23 +760,16 @@ export function boot({ emit }) {
       const relay = relayFromQuery(q.get('wisp'));
       if (relay.rejected) dim('[network: ?wisp= ignored, only wss:// relays are accepted; using the default relay]');
       if (relay.custom) { dim('[network: custom relay ' + relay.host + ' (from the address)]'); relayBanner(relay.host); }
-      // item BOOT-4G: the kernel does not wait for the relay check. Token (R4) and probe (R1) run in parallel with the other boot
-      // steps; if they are not done within NET_WAIT_MS (slow 4G: Turnstile script + POST /token + WebSocket probes), boot with the
-      // public relays raced by the SDK (it connects on first use) and leave our relay for the next start. Offline: fails fast as before.
-      let live = true;
-      const decide = tokenizeRelays(relay.list, (why) => { // item R4
+      const list = await tokenizeRelays(relay.list, (why) => { // item R4
         info.relayToken = why ? 'fail: ' + why : 'ok';
-        if (why && live) dim('[network: own relay check failed (' + why + '), trying the next]');
-      }).then((list) => pickRelay(list));
-      decide.catch(() => {});
-      let pick = await Promise.race([decide, new Promise((r) => setTimeout(() => r(null), NET_WAIT_MS))]);
-      info.relayWaitMs = Math.round(performance.now() - t0);
-      if (!pick) { live = false; info.relayLate = true; pick = { url: ANURA_WISP, servers: [ANURA_WISP, PUBLIC_WISP], skipped: [] }; dim('[network: relay check still running, starting with the public relays]'); }
+        if (why) dim('[network: own relay check failed (' + why + '), trying the next]');
+      });
+      const pick = await pickRelay(list);
       for (const u of pick.skipped) dim('[network: relay ' + new URL(u).host + ' did not answer, trying the next]');
       if (pick.skipped.length) info.relaySkipped = pick.skipped.map(bare);
       info.relay = bare(pick.url);
       try { const nl = document.getElementById('net-label'); if (nl) nl.textContent = relayLabel(bare(pick.url)); } catch (e) {}
-      net = { kind: 'net', backend: { kind: 'wisp', servers: pick.servers || [pick.url] } };
+      net = { kind: 'net', backend: { kind: 'wisp', servers: [pick.url] } };
       // item NET-FIX: the kernel Worker closes a relay session after ~96 MB when idle (gcprobe.js) and the SDK reopens it with the
       // URL it was given, whose token (R4) expires in 10 min: keep a fresh tokened URL there (relayWithToken renews 60 s before expiry)
       if (ownRelay(bare(pick.url))) {
