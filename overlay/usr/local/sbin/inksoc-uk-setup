@@ -110,14 +110,15 @@ exec /bin/busybox tar "$@"
 STUB
 chmod 755 /usr/local/sbin/inksoc-fast /usr/local/sbin/inksoc-fast-install /usr/local/sbin/tar
 for n in find gzip gunzip zcat grep egrep fgrep sort md5sum sha1sum sha224sum sha256sum sha384sum sha512sum; do ln -sf inksoc-fast /usr/local/sbin/$n; done
-# default awk = mawk (iPad 29/11: 3M-loop awk 14.2 s with BusyBox awk, 0.96 s with mawk). mawk when installed;
-# otherwise BusyBox awk this time and one quiet "apk add mawk" in the background (any user). INKSOC_BUSYBOX=1 = BusyBox.
+# default awk (AWK-WASM, owner iPhone 10/12 after DEVNULL-FAST: 300k printf lines, WebAssembly onetrue-awk 0.12 s, mawk 1.16 s, a-Shell
+# 0.14 s; it is also macOS's awk): /usr/local/bin/awk when installed (apk add onetrue-awk; xbench and bench install it), else mawk,
+# else BusyBox awk. No install from here: a background apk on the first awk call took the 1 CPU from the user and the first-prompt
+# checks (CI 10/12, as MK1 saw with mawk on 2/12). INKSOC_BUSYBOX=1 = BusyBox.
 cat > /usr/local/sbin/awk <<'STUB'
 #!/bin/busybox sh
-[ -z "$INKSOC_BUSYBOX" ] && [ -x /usr/bin/mawk ] && exec /usr/bin/mawk "$@"
-if [ -z "$INKSOC_BUSYBOX" ] && ! [ -e /tmp/.inksoc-mawk-try ]; then
-  : > /tmp/.inksoc-mawk-try 2>/dev/null # once per boot; the apk wrapper handles a non-root user (iPad: uid 1000)
-  ( /usr/local/bin/apk add -q mawk > /dev/null 2>&1 < /dev/null || rm -f /tmp/.inksoc-mawk-try ) &
+if [ -z "$INKSOC_BUSYBOX" ]; then
+  [ -x /usr/local/bin/awk ] && [ -s /run/inksoc-sh ] && exec /usr/local/bin/awk "$@" # only once the page's WebAssembly host answers (inksh auto wrote it)
+  [ -x /usr/bin/mawk ] && exec /usr/bin/mawk "$@" # MK1 installs it at set-up
 fi
 exec /bin/busybox awk "$@"
 STUB
