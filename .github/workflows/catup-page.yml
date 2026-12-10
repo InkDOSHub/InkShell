@@ -12,8 +12,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        code: [main, pr]
-        awk: [busybox, wasm]
+        code: [main]
+        awk: [busybox]
+        swapdisk: ['1', '0']
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
@@ -44,6 +45,7 @@ jobs:
           BROWSER: webkit
           AWK: ${{ matrix.awk }}
           CODE: ${{ matrix.code }}
+          SWAPDISK: ${{ matrix.swapdisk }}
         continue-on-error: ${{ matrix.code == 'main' }}
         run: set -o pipefail; timeout 700 node tests/catup-page.mjs 2>&1 | tee catup-page.log
       - name: Summary

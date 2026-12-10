@@ -27,7 +27,7 @@ const srv = http.createServer((req, res) => {
   } else { res.writeHead(200, { ...h, 'accept-ranges': 'bytes', 'content-length': size }); fs.createReadStream(p).pipe(res); }
 }).listen(PORT);
 
-const URL0 = `http://localhost:${PORT}/index.html?engine=unkernel&net=0`;
+const URL0 = `http://localhost:${PORT}/index.html?engine=unkernel&net=0&swapdisk=${process.env.SWAPDISK || '1'}`; // swapdisk=1: kernel in a Web Worker (WebKit default, as the iPhone); 0: kernel in the page
 const PROMPT = /Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m;
 const WARN = /did not start|I\/O error|copy in memory|NOT saved|failed/i;
 let ctx = null, p = null, prof = null;
@@ -49,7 +49,7 @@ const boot = async (how) => {
   const t0 = Date.now();
   if (how === 'reload') await p.reload(); else await p.goto(URL0);
   await p.evaluate(() => { if (!w) $('start').click(); });
-  const s = await until(PROMPT, 120000);
+  const s = await until(PROMPT, 120000) && await until(/WebAssembly catalog:[^\n]*\n/, 30000); // CATUP-LOOP: the last welcome line, then type (a command typed earlier was lost)
   const r = s ? { ms: Date.now() - t0, warn: ((s.match(new RegExp('[^\\n]*(?:' + WARN.source + ')[^\\n]*', 'gi')) || []).slice(0, 2).join(' | ')).slice(0, 160) } : null;
   if (s) await p.waitForTimeout(3000);
   return r;
@@ -87,7 +87,7 @@ try {
   check(!!m2 && m2[1] === '0', `second run: saiu ${m2 ? m2[1] : 'none'}; stub now ${((w2 || '').match(/\n([0-9a-f]{8})\n/) || [])[1] || '?'}`);
   for (const l of cons.slice(-6)) note('console: ' + l.slice(0, 150));
 } catch (e) { check(false, 'error: ' + (e && e.message || e)); }
-const summary = ['=== SUMMARY ===', `code: ${CODE}, awk: ${AWK}`, ...out, ok ? 'RESULT: all OK' : 'RESULT: FAIL'].join('\n');
+const summary = ['=== SUMMARY ===', `code: ${CODE}, awk: ${AWK}, kernel: ${(process.env.SWAPDISK || '1') === '1' ? 'Web Worker (swapdisk=1)' : 'page (swapdisk=0)'}`, ...out, ok ? 'RESULT: all OK' : 'RESULT: FAIL'].join('\n');
 say(summary); fs.writeFileSync('catup-page-summary.txt', summary + '\n');
 try { await ctx.close(); } catch (e) {}
 srv.close();
