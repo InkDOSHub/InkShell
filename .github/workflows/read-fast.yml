@@ -1,0 +1,37 @@
+name: READ-FAST big reads from WebAssembly programs
+# Item READ-FAST (owner 9/12): file vs stdin vs pipe reads of a 100 MB file by WASM programs in the real page [CI-WebKit],
+# before (INK_PIPEBIG=0: 64 KiB pipe) vs after (the stub gives the pipe 1 MiB). tests/read-fast.mjs.
+on:
+  push:
+    paths: ['tests/read-fast.mjs', '.github/workflows/read-fast.yml', 'tools/inkwasi/**', 'overlay/usr/lib/inksoc/inkwasi']
+  workflow_dispatch:
+jobs:
+  read-fast:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: syntax
+        run: node --check tests/read-fast.mjs && sh -n overlay/usr/local/bin/inkcheck
+      - name: stub and overlay match the sources
+        run: |
+          if sh tools/inkwasi/build.sh $RUNNER_TEMP/inkwasi; then cmp $RUNNER_TEMP/inkwasi overlay/usr/lib/inksoc/inkwasi && echo "stub: same bytes" || echo "::warning::tools/inkwasi/build.sh gives other bytes here"; else echo "::warning::no clang/lld here: stub not rebuilt"; fi
+          mkdir -p $RUNNER_TEMP/ov && tar -xf overlay.tar -C $RUNNER_TEMP/ov && cmp $RUNNER_TEMP/ov/usr/lib/inksoc/inkwasi overlay/usr/lib/inksoc/inkwasi && cmp $RUNNER_TEMP/ov/usr/local/bin/inkcheck overlay/usr/local/bin/inkcheck && echo "overlay.tar: current"
+      - name: hashsum.wasm from the catalog (sha256 checked)
+        run: |
+          e=$(awk -F '\t' '$1 == "hashtools"' overlay/etc/inksoc/wasm-catalog)
+          timeout 120 curl -fsSL --retry 3 -o $RUNNER_TEMP/hashsum.wasm "$(printf '%s' "$e" | cut -f2)"
+          echo "$(printf '%s' "$e" | cut -f3)  $RUNNER_TEMP/hashsum.wasm" | sha256sum -c
+      - name: Playwright 1.65.1 (WebKit)
+        timeout-minutes: 10
+        run: timeout 300 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
+      - name: READ-FAST [CI-WebKit]
+        timeout-minutes: 15
+        shell: bash
+        env: { BROWSER: webkit, HASHSUM: '${{ runner.temp }}/hashsum.wasm' }
+        run: set -o pipefail; timeout 840 node tests/read-fast.mjs 2>&1 | tee read-fast.log
+      - name: Summary
+        if: always()
+        run: '{ cat read-fast-summary.txt 2>/dev/null || { echo "=== SUMMARY ==="; echo "FAIL read-fast did not finish"; tail -n 8 read-fast.log; }; } | tee -a "$GITHUB_STEP_SUMMARY"'
