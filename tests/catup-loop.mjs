@@ -62,7 +62,7 @@ ok(!setup.hung && setup.out.includes(OLD.sha), 'state: coreutils stubs name the 
 
 // 2. the deploy: mirror.txt and the guest catalog name the new build only
 mirror = new Map([[NEW.sha, new Uint8Array(NEWB)]]);
-await sh(`cp /mnt/m3/cat-new.local /etc/inksoc/wasm-catalog.local && printf '%s\\t%s\\tcoreutils.wasm\\n' ${NEW.sha} ${NEW.size} > /run/inksoc-mirror/list && echo deployed`);
+await sh(`rm -f /etc/inksoc/wasm-catalog.local && printf '%s\\t%s\\tcoreutils.wasm\\n' ${NEW.sha} ${NEW.size} > /run/inksoc-mirror/list && echo deployed`);
 
 // 3. the owner's commands
 const cut = await sh('echo a,b | cut -d, -f2; echo "saiu: $?"');

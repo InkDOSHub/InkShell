@@ -46,13 +46,13 @@ const mirror = new Map([[sha(NEW), NEW]]); // the mirror has only the new build
   const calls = [];
   const srv = mk({ fetchModule: async () => null, catalogSha: async () => sha(Buffer.from('not in mirror')), refreshStub: async (n, mo) => { calls.push([n, mo]); return { ok: true }; } });
   const err = await fromMirror(srv, stub, remember(srv)).then(() => null, (x) => x);
-  check(err && /downloaded from its release page; run the command again/.test(err.message) && JSON.stringify(calls) === '[["prog",false]]', 'no newer build in the mirror: falls back to the release download automatically', err && err.message);
+  check(err && /release page in the background, run the command again/.test(err.message) && JSON.stringify(calls) === '[["prog",false]]', 'no newer build in the mirror: falls back to the release download automatically', err && err.message);
 }
-{ // offline: the download fails -> clear message, quickly
-  const srv = mk({ fetchModule: async () => null, catalogSha: async () => null, refreshStub: async () => ({ ok: false, msg: 'download failed: connection closed' }) });
+{ // CATUP-LOOP: a slow or failing download never holds the command (it ran up to 4 min on the iPhone)
+  const srv = mk({ fetchModule: async () => null, catalogSha: async () => null, refreshStub: () => new Promise(() => {}) });
   const t = Date.now();
   const err = await fromMirror(srv, stub, remember(srv)).then(() => null, (x) => x);
-  check(err && /connect to the network and run: apk add --no-mirror prog/.test(err.message) && /connection closed/.test(err.message) && Date.now() - t < 2000, 'offline: clear message, no hang', err && err.message);
+  check(err && /apk add --no-mirror prog/.test(err.message) && Date.now() - t < 2000, 'download in the background: clear message at once, no hang', err && err.message);
 }
 { // no helpers at all (old host): the old message
   const srv = mk({ fetchModule: async () => null });

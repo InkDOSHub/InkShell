@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        code: [pr]
+        code: [main, pr]
         awk: [busybox]
         swapdisk: ['1']
     steps:

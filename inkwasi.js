@@ -151,9 +151,9 @@ async function fromMirror(srv, stub, remember) {
     }
     if (!bytes && o.refreshStub && !(srv.refreshed ||= new Set()).has(stub.name)) { // no newer build in the mirror: the real file from its release URL (once per page)
       srv.refreshed.add(stub.name);
-      const r = await Promise.resolve(o.refreshStub(stub.name, false)).catch((err) => ({ ok: false, msg: String(err && err.message || err) }));
-      if (r && r.ok) throw new Error(`${stub.name}: the mirror no longer has this build, so it was downloaded from its release page; run the command again`);
-      throw new Error(`${stub.name}: the mirror no longer has this build and the download did not work (${r && r.msg || 'offline?'}); connect to the network and run: apk add --no-mirror ${stub.name}`);
+      // item CATUP-LOOP: never hold the command for the download (up to 4 min, the iPhone looked frozen): it goes on in the background
+      Promise.resolve(o.refreshStub(stub.name, false)).then((r) => L('release download ' + (r && r.ok ? 'done' : 'failed: ' + (r && r.msg))), () => {});
+      throw new Error(`${stub.name}: the mirror no longer has this build; downloading the current one from its release page in the background, run the command again in a minute (or: apk add --no-mirror ${stub.name})`);
     }
     if (!bytes) throw new Error(`${stub.name}: installed from this page's mirror, which does not have it now (sha256 ${stub.sha.slice(0, 12)}); ${again}`);
     L('got ' + bytes.length + ' bytes, checking');
