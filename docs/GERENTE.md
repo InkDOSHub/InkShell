@@ -437,3 +437,4 @@ Formato: `AAAA-MM-DD | #394 | item | resultado curto | próximo passo`
 - 2026-12-03 | stop | credit 96% (owner) | queue for next session: TS-MEM, NET-GC, SWAP-SHRINK, MEMTEST-COUNT, S1 retake (owner chose not today), iPad ~3 MB/s network, SEC4, SEC6, relay A/B `early`, Reddit reply to DryCloud5525 | next: new credit
 - 2026-12-03 | #290, #292 | PEAK1, B4 | abandoned by owner ("Abandonar peak1 e B4"); PRs closed, not merged; points already spent stay in the board | next: -
 Registros mais antigos: `docs/LOG-ARQUIVO.md`.
+- 2026-12-10 | #490 | DASH-SPAWN (engine) | service-worker path: a call to a just-forked child waited for its connection; local Chromium kernel-in-Worker dash step 5/30 bad on main -> 0/30; DEV-CHECK WebKit green; red: APK-RESUME (Playwright install, unrelated) | next: DASH-DEFAULT (owner OK), LS-OWNER cancelled (BusyBox ls already shows owners)
