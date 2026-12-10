@@ -142,10 +142,10 @@ async function fromMirror(srv, stub, remember) {
       if (cs && cs !== stub.sha && (bytes = await get(cs))) {
         sha = cs; size = bytes.length; note = `${stub.name}: updated to the new catalog version`;
         // item CATUP-LOOP: once per page per program; the refresh runs apk, whose own commands can be these same stale stubs
-        if (o.refreshStub && !srv.refreshed.has(stub.name)) { srv.refreshed.add(stub.name); Promise.resolve(o.refreshStub(stub.name, true)).catch(() => {}); }
+        if (o.refreshStub && !(srv.refreshed ||= new Set()).has(stub.name)) { srv.refreshed.add(stub.name); Promise.resolve(o.refreshStub(stub.name, true)).catch(() => {}); }
       }
     }
-    if (!bytes && o.refreshStub && !srv.refreshed.has(stub.name)) { // no newer build in the mirror: the real file from its release URL (once per page)
+    if (!bytes && o.refreshStub && !(srv.refreshed ||= new Set()).has(stub.name)) { // no newer build in the mirror: the real file from its release URL (once per page)
       srv.refreshed.add(stub.name);
       const r = await Promise.resolve(o.refreshStub(stub.name, false)).catch((err) => ({ ok: false, msg: String(err && err.message || err) }));
       if (r && r.ok) throw new Error(`${stub.name}: the mirror no longer has this build, so it was downloaded from its release page; run the command again`);
