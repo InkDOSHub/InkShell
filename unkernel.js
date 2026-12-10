@@ -466,8 +466,10 @@ export function boot({ emit }) {
     // item CAT-UPGRADE: an installed stub names a build the mirror lost (catalog update): the guest's catalog says which one is current
     const catalogSha = async (name) => {
       if (!/^[\w.+-]+$/.test(name)) return null;
+      const t = performance.now(); console.log('[inkwasi] catup catalogSha start ' + name);
       const r = await root("busybox awk -F '\\t' -v n=" + name + " '!/^#/ && $1 == n { print $3; exit }' /etc/inksoc/wasm-catalog.local /etc/inksoc/wasm-catalog 2>/dev/null", [], { timeout: 20000 });
       const sh = r && r.exitCode === 0 ? (r.stdout || '').trim() : '';
+      console.log('[inkwasi] catup catalogSha done in ' + Math.round(performance.now() - t) + ' ms, exit ' + (r && r.exitCode));
       return /^[0-9a-f]{64}$/.test(sh) ? sh : null;
     };
     const refreshStub = async (name, mirrorOnly) => { // "apk add NAME" (stub for the new build) or "apk add --no-mirror NAME" (real file, release URL)

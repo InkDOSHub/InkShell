@@ -136,9 +136,13 @@ async function fromMirror(srv, stub, remember) {
   if (!srv.mirrorGets.has(key)) srv.mirrorGets.set(key, (async () => {
     const o = srv.opts, again = `run: apk del ${stub.name} && apk add --no-mirror ${stub.name}`;
     const get = (sha) => o.fetchModule(sha).catch((err) => { throw new Error(`${stub.name}: this page's mirror failed (${err && err.message || err}); ${again}`); });
+    const L = (m) => srv.log && srv.log(`catup ${stub.name}: ${m}`); // item CATUP-LOOP: each step in the page console
+    L('mirror ' + stub.sha.slice(0, 8));
     let bytes = o.fetchModule ? await get(stub.sha) : null, sha = stub.sha, size = stub.size, note = null;
+    L('mirror bytes ' + (bytes ? bytes.length : 'none'));
     if (!bytes && o.fetchModule && o.catalogSha) { // the stub's build left the mirror: the catalog's newer one?
-      const cs = await Promise.resolve(o.catalogSha(stub.name)).catch(() => null);
+      const cs = await Promise.resolve(o.catalogSha(stub.name)).catch((err) => { L('catalogSha error ' + (err && err.message || err)); return null; });
+      L('catalog says ' + (cs ? cs.slice(0, 8) : 'none'));
       if (cs && cs !== stub.sha && (bytes = await get(cs))) {
         sha = cs; size = bytes.length; note = `${stub.name}: updated to the new catalog version`;
         // item CATUP-LOOP: once per page per program; the refresh runs apk, whose own commands can be these same stale stubs
@@ -152,11 +156,12 @@ async function fromMirror(srv, stub, remember) {
       throw new Error(`${stub.name}: the mirror no longer has this build and the download did not work (${r && r.msg || 'offline?'}); connect to the network and run: apk add --no-mirror ${stub.name}`);
     }
     if (!bytes) throw new Error(`${stub.name}: installed from this page's mirror, which does not have it now (sha256 ${stub.sha.slice(0, 12)}); ${again}`);
+    L('got ' + bytes.length + ' bytes, checking');
     const got = hex(await crypto.subtle.digest('SHA-256', bytes));
     if (bytes.length !== size || got !== sha) throw new Error(`${stub.name}: checksum mismatch from this page's mirror (${got}); ${again}`);
     srv.stats.mirror++;
     const e = await compileEntry(bytes, 'uk:sha:' + sha);
-    e.note = note;
+    e.note = note; L('compiled');
     remember('sha:' + sha, e);
     if (sha !== stub.sha) remember(key, e); // item CATUP-LOOP: the old stub runs the new build at once, no second lookup
     return e;
@@ -316,6 +321,7 @@ export function serveInkWasi(vsock, opts = {}) {
     }
     link.loop(() => prog.end());
     if (e.error) { await fail('inkwasi: ' + e.error, 127); return; }
+    if (e.note && srv.log) srv.log('catup: note line, then start');
     if (e.note) { // item CAT-UPGRADE: one dim line, once (the stub is rewritten meanwhile)
       const nb = new TextEncoder().encode('\x1b[2m' + e.note + '\x1b[0m\n'); e.note = null;
       await prog.request(pid, 1, [2, base, nb.length], nb, 0);
