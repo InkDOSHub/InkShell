@@ -99,7 +99,12 @@ class Program {
     if (this.ended) return; this.ended = true;
     for (const p of this.links.keys()) if (this.srv.byPid.get(p) === this) this.srv.byPid.delete(p); // DASH-SPAWN: a pid may already be a new program's (a fork that ran execve)
     this.srv.programs.delete(this); this.srv.stats.running = this.srv.programs.size;
-    if (this.runner) { try { this.runner.terminate(); } catch {} this.runner = null; } // killed (Ctrl-C) or its machine went away: mid computation too
+    const w = this.runner; this.runner = null;
+    if (!w) return;
+    // WORKER-REUSE: a program that called exit_group ends here (its stub's connection closed) just BEFORE its Worker posts
+    // "done"; that Worker goes back to srv.idle when "done" comes (onMessage), not killed: the next program skips a Worker start
+    if (this.exited && w.prog === this && !this.srv.closed) { this.last = w; setTimeout(() => { if (w.prog === this) { w.prog = null; try { w.terminate(); } catch {} } }, 5000); return; }
+    try { w.terminate(); } catch {} // killed (Ctrl-C) or its machine went away: mid computation too
   }
 }
 
@@ -332,6 +337,13 @@ export function serveInkWasi(vsock, opts = {}) {
     }
     prog.onMessage = (m) => { // the program ended by itself: its Worker can run the next one
       if (m && m.type === 'prof' && srv.log) { srv.log(`${prog.argv0()}: ${m.marks}`); if (m.io) srv.log(`${prog.argv0()}: IO ${JSON.stringify({ ...m.io, host: prog.hio || null })}`); }
+      if (m && m.type === 'done' && prog.ended && prog.last) { // WORKER-REUSE: see Program.end
+        const w = prog.last; prog.last = null;
+        if (w.prog !== prog) return;
+        w.prog = null;
+        if (!m.dead && !srv.closed && srv.idle.length < 2) srv.idle.push(w); else try { w.terminate(); } catch {}
+        return;
+      }
       if (!m || m.type !== 'done' || prog.ended) return;
       const w = prog.runner;
       if (!prog.exited) { // item M19: the Worker died (or ended) without exit_group: the stub would wait for a call forever
