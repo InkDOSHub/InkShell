@@ -11,9 +11,16 @@ sec=
 case $1 in [1-9]|[1-9][a-z]*) [ -n "$2" ] && { sec=$1; shift; } ;; esac
 name=$1
 M=/usr/bin/man
-export MANPAGER="${MANPAGER:-less}"
 have() { [ -x $M ] && $M -w $sec "$name" > /dev/null 2>&1; }
-have && exec $M $sec "$name"
+# MAN-PAGER (owner iPad 10/12): mandoc's own pager path makes two temporary files in the same instant; the engine's
+# clock moves in 10 ms steps, so both get the same "random" name and the second fails (SYSERR: mkstemp ... File exists)
+# and no pager opens. So: man -c (the text, no temporary file), bold/underline overstrike removed, then less here.
+show() {
+  bs=$(printf '\b')
+  if [ -t 1 ]; then $M -c $sec "$name" | sed "s/.$bs//g" | ${MANPAGER:-less}; else $M -c $sec "$name" | sed "s/.$bs//g"; fi
+  exit 0
+}
+have && show
 asroot() { if [ "$(id -u)" = 0 ]; then "$@"; else sudo "$@"; fi; }
 add() { asroot apk add -q "$@" < /dev/null > /dev/null 2>&1; }
 fallback() {
@@ -33,6 +40,6 @@ case $p in /*) own=$(apk info --who-owns "$(readlink -f "$p")" 2> /dev/null | se
 for d in ${own:+$own-doc} "$name-doc" coreutils-doc findutils-doc util-linux-doc procps-ng-doc man-pages; do
   case $d in busybox-doc|-doc) continue ;; esac
   echo "man: installing $d..." >&2
-  add "$d" && have && exec $M $sec "$name"
+  add "$d" && have && show
 done
 fallback "not in ${own:+$own-doc, }$name-doc, coreutils, findutils, util-linux, procps or man-pages"

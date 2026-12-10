@@ -56,7 +56,7 @@ sec() { # print section $1 (a line "@name" starts one; the text runs to the next
   Keys under the terminal: copy (the screen), paste, files (the Files panel), esc, tab, ctrl, ^C, ^D.
   The menu (the machine icon at the top): WASM programs, Mount a folder, Import, Export, Monitor.
   Settings: UPDATE (a red dot = a new version), distro, machine, memory, network, your Linux.
-  One Safari tab at a time: two tabs of this terminal write to the same saved disk.
+  One Safari tab at a time: a second tab of this terminal gets a copy in memory, and its changes are not saved.
 T
 }
 case $1 in

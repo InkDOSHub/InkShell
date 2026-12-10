@@ -53,7 +53,7 @@ function tzArgs() {
   } catch { return ''; }
 }
 const CONSOLE_USER = (new URLSearchParams(location.search).get('user') || 'root').replace(/[^a-z0-9_-]/g, '') || 'root';
-const OVERLAY = new URL('overlay.tar?v=122', location.href).href;
+const OVERLAY = new URL('overlay.tar?v=123', location.href).href;
 const MIRROR_TXT = new URL('catalog/mirror.txt?v=5', location.href).href;
 
 /* item M11d: catalog/mirror.txt (SHA256 TAB SIZE TAB PATH) -> Map sha256 -> { size, url }; its text goes to the guest */
@@ -800,7 +800,8 @@ export function boot({ emit }) {
       // persistent lock (OPFS has no in-memory copy mode). dataToOpfs moves a saved IndexedDB disk first.
       if (opfsData && lock.mode === 'persistent' && await dataToOpfs(dim)) { disk.backend = 'opfs'; info.dataOpfs = true; }
       disks.push(disk);
-      if (lock.mode !== 'persistent' && !memData) dim('[another tab has the saved disk: this tab\'s /data is a copy in memory]');
+      // TAB-WARN (owner 10/12: one Safari tab per terminal): yellow, not dim, and what it means for the person's work
+      if (lock.mode !== 'persistent' && !memData) out('\x1b[33m[This terminal is already open in another tab: that tab keeps your saved disk. Changes made in THIS tab are NOT saved. Close the other tab and reload this one to work on your saved files.]\x1b[0m\r\n');
     }
     swapIdx = swapSpecs ? swapSpecs.map((x, k) => disks.length + k) : [];
     if (swapSpecs) disks.push(...swapSpecs); // after /data: the guest finds them by their size (inksoc-uk-setup)
