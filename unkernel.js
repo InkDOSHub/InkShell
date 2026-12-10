@@ -15,7 +15,7 @@
    Page parameters: ?mem=MiB (default 384), ?net=0, ?wisp=wss://..., ?data=0 (no persistent disk), ?ukmirror=0 (no
    stubs: apk downloads in the guest, as before). */
 import { createKernel, checkSupport, ConsoleRouter } from './vendor/unkernel/web.mjs?v=3';
-import { serveInkWasi } from './inkwasi.js?v=23';
+import { serveInkWasi } from './inkwasi.js?v=24';
 import { hostMount } from './mnt-fs.js?v=2';
 import { install as gcProbe } from './gcprobe.js?v=12';
 
@@ -33,6 +33,7 @@ const OWN_RELAY_HOST = /(^|\.)feitores-varanda-0a\.workers\.dev$/; // wisp (prod
 const TS_SITEKEY = '0x4AAAAAAGeWfmyO-G3-w2yV'; // public Turnstile sitekey, widget inkshell-wisp (invisible)
 const TS_SCRIPT = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
 const TOKEN_WAIT_MS = 12000;
+const NET_WAIT_MS = 1200; // item BOOT-4G: how long the boot waits for the relay pick before starting with the public relays
 const DISTRO = new URL('vendor/unkernel/alpine.erofs.gz?v=2', location.href).href; // plain erofs bytes; the .gz name keeps GitHub Pages from gzipping Range answers (BOOT-SAFE). ?v=: kept by sw.js (OFFLINE1); bump when the image changes
 // item S2: the npm bundle with its kernel rebuilt with CONFIG_SWAP=y (vendor/unkernel/KERNEL); ?v= so browsers drop the old one
 const KERNEL = new URL('vendor/unkernel/unkernel.wasm?v=3', location.href);
@@ -52,8 +53,8 @@ function tzArgs() {
   } catch { return ''; }
 }
 const CONSOLE_USER = (new URLSearchParams(location.search).get('user') || 'root').replace(/[^a-z0-9_-]/g, '') || 'root';
-const OVERLAY = new URL('overlay.tar?v=116', location.href).href;
-const MIRROR_TXT = new URL('catalog/mirror.txt?v=4', location.href).href;
+const OVERLAY = new URL('overlay.tar?v=118', location.href).href;
+const MIRROR_TXT = new URL('catalog/mirror.txt?v=5', location.href).href;
 
 /* item M11d: catalog/mirror.txt (SHA256 TAB SIZE TAB PATH) -> Map sha256 -> { size, url }; its text goes to the guest */
 async function mirrorList() {
@@ -106,6 +107,19 @@ async function swapPlan(wantMB, freed) {
   if (room >= wantMB) return Object.assign(plan, { mb: wantMB, why: 'the setting' });
   const mb = Math.max(0, Math.floor(room / 8) * 8);
   return Object.assign(plan, { mb, why: `storage quota ${plan.quotaMB} MB, used ${plan.usageMB} MB, ${plan.reserveMB} MB kept for /data` });
+}
+/* item BOOT-POLISH (PRIV-DETECT): Safari's private tab gives no usable OPFS: creating the swap disk fails with a DOMException
+   UnknownError ("The operation failed for an unknown transient reason (e.g. out of memory)"). That raw text told the owner
+   nothing (iPhone 9/12). It counts as a private tab only when another signal agrees: a small or unknown storage quota (< 1024 MB)
+   or persist() refused. Returns the one-line notice for the terminal; priv = the private-tab case (also kept in info). */
+export function swapFailNotice(err, plan, memMB) {
+  const msg = String(err && err.message || err || '').trim();
+  const unknown = !!err && (err.name === 'UnknownError' || /transient reason/i.test(msg));
+  const p = plan || {};
+  const quotaSmall = !p.quotaMB || p.quotaMB < 1024, refused = p.persisted === false;
+  const priv = unknown && (quotaSmall || refused);
+  if (priv) return { priv, text: '[private tab? Safari gives no file storage here: no swap disk, memory limited to ' + memMB + ' MB. Files are lost when the tab closes: use Export (Files window) before closing, or open a normal tab]' };
+  return { priv, text: '[no swap disk this session: ' + (msg || 'not in this browser\'s storage') + '; memory limited to ' + memMB + ' MB]' };
 }
 /* item DATA-OPFS2: true = /data lives in OPFS (kwdisk/kwdata-v1). A saved IndexedDB disk is moved there first with the SDK's
    migrateDataDisk (needs a dedicated worker: datamove-worker.js): blocks are copied in batches of 4 MiB (no whole-disk copy in
@@ -379,6 +393,11 @@ export function boot({ emit }) {
   // item BF1: a saved disk that fails (IndexedDB write error, or the catalog cannot start on it) -> Linux again with
   // /data as a copy in memory, once, with a clear message; the saved disk is left as it was
   let startMsg = null, memData = false, setupDone = false;
+  /* item BOOT-POLISH (BOOT-ORDER): the shell prompt prints first and the welcome lines (Hub commands, WebAssembly catalog, zram
+     kernel line) after it, so the prompt looked lost in the middle of text. Round 2 [CI-WebKit]: holding the shell output until
+     the setup ended kept the boot from reaching the prompt (b2-calibrate), so the output flows as before; when the welcome lines
+     are out, one Enter (only if nothing was typed yet) makes the shell print a fresh prompt as the last line. */
+  let typed = false;
   const t0 = performance.now();
   const info = (window.__uk = { t0, stages: [], wasi: 'starting' });
   // items H1/H2: count Wisp bytes in the kernel Worker and run a short allocation burst there every 16 MB received, so WebKit
@@ -448,8 +467,11 @@ export function boot({ emit }) {
     // item CAT-UPGRADE: an installed stub names a build the mirror lost (catalog update): the guest's catalog says which one is current
     const catalogSha = async (name) => {
       if (!/^[\w.+-]+$/.test(name)) return null;
-      const r = await root("awk -F '\\t' -v n=" + name + " '!/^#/ && $1 == n { print $3; exit }' /etc/inksoc/wasm-catalog.local /etc/inksoc/wasm-catalog 2>/dev/null", [], { timeout: 20000 });
-      const sh = r && r.exitCode === 0 ? (r.stdout || '').trim() : '';
+      const t = performance.now(); console.log('[inkwasi] catup catalogSha start ' + name);
+      const r = await root("busybox cat /etc/inksoc/wasm-catalog.local /etc/inksoc/wasm-catalog 2>/dev/null | busybox awk -F '\\t' -v n=" + name + " '!/^#/ && $1 == n { print $3; exit }'", [], { timeout: 20000 });
+      // item CATUP-LOOP: wasm-catalog.local is missing on most devices; BusyBox awk stopped at it (exit 1, no output): cat both first
+      const sh = r ? (r.stdout || '').trim().split('\n')[0] : '';
+      console.log('[inkwasi] catup catalogSha done in ' + Math.round(performance.now() - t) + ' ms, exit ' + (r && r.exitCode));
       return /^[0-9a-f]{64}$/.test(sh) ? sh : null;
     };
     const refreshStub = async (name, mirrorOnly) => { // "apk add NAME" (stub for the new build) or "apk add --no-mirror NAME" (real file, release URL)
@@ -718,7 +740,7 @@ export function boot({ emit }) {
       try { localStorage.setItem('inksoc-swap-eff', JSON.stringify(Object.assign({ at: Date.now() }, plan))); } catch (e) {} // Settings > Memory shows it
     }
     // no OPFS (private window, ...): the S2 swap file on /data, capped by the same quota plan (INKSOC_SWAPMB)
-    const swapSpecs = plan && plan.mb >= 64 ? await swapDisks(plan.mb).catch((e) => { dim('[no swap disk: ' + (e && e.message || e) + ']'); swapWhy = ''; return null; }) : null;
+    const swapSpecs = plan && plan.mb >= 64 ? await swapDisks(plan.mb).catch((e) => { const n = swapFailNotice(e, plan, mem); info.privateTab = n.priv; dim(n.text); swapWhy = ''; return null; }) : null;
     if (plan && plan.mb < 64) { swapWhy = 'only ' + plan.mb + ' MB left: ' + plan.why; dim('[no swap disk: ' + swapWhy + '; zram only]'); }
     swapDev = swapSpecs ? swapSpecs[0].size / 512 : 0;
     // item DATA-OPFS2: /data in OPFS (kwdisk/kwdata-v1) instead of IndexedDB, by default in WebKit (Safari, iPad, iPhone).
@@ -742,16 +764,23 @@ export function boot({ emit }) {
       const relay = relayFromQuery(q.get('wisp'));
       if (relay.rejected) dim('[network: ?wisp= ignored, only wss:// relays are accepted; using the default relay]');
       if (relay.custom) { dim('[network: custom relay ' + relay.host + ' (from the address)]'); relayBanner(relay.host); }
-      const list = await tokenizeRelays(relay.list, (why) => { // item R4
+      // item BOOT-4G: the kernel does not wait for the relay check. Token (R4) and probe (R1) run in parallel with the other boot
+      // steps; if they are not done within NET_WAIT_MS (slow 4G: Turnstile script + POST /token + WebSocket probes), boot with the
+      // public relays raced by the SDK (it connects on first use) and leave our relay for the next start. Offline: fails fast as before.
+      let live = true;
+      const decide = tokenizeRelays(relay.list, (why) => { // item R4
         info.relayToken = why ? 'fail: ' + why : 'ok';
-        if (why) dim('[network: own relay check failed (' + why + '), trying the next]');
-      });
-      const pick = await pickRelay(list);
+        if (why && live) dim('[network: own relay check failed (' + why + '), trying the next]');
+      }).then((list) => pickRelay(list));
+      decide.catch(() => {});
+      let pick = await Promise.race([decide, new Promise((r) => setTimeout(() => r(null), NET_WAIT_MS))]);
+      info.relayWaitMs = Math.round(performance.now() - t0);
+      if (!pick) { live = false; info.relayLate = true; pick = { url: ANURA_WISP, servers: [ANURA_WISP, PUBLIC_WISP], skipped: [] }; dim('[network: relay check still running, starting with the public relays]'); }
       for (const u of pick.skipped) dim('[network: relay ' + new URL(u).host + ' did not answer, trying the next]');
       if (pick.skipped.length) info.relaySkipped = pick.skipped.map(bare);
       info.relay = bare(pick.url);
       try { const nl = document.getElementById('net-label'); if (nl) nl.textContent = relayLabel(bare(pick.url)); } catch (e) {}
-      net = { kind: 'net', backend: { kind: 'wisp', servers: [pick.url] } };
+      net = { kind: 'net', backend: { kind: 'wisp', servers: pick.servers || [pick.url] } };
       // item NET-FIX: the kernel Worker closes a relay session after ~96 MB when idle (gcprobe.js) and the SDK reopens it with the
       // URL it was given, whose token (R4) expires in 10 min: keep a fresh tokened URL there (relayWithToken renews 60 s before expiry)
       if (ownRelay(bare(pick.url))) {
@@ -814,23 +843,25 @@ export function boot({ emit }) {
     if (swapSpecs) {
       const di = (vm.disks || [])[swapIdx[0]];
       info.swap.backend = di ? di.backend || 'memory' : '?';
-      if (di && di.backend !== 'opfs') { swapDev = 0; swapWhy = ''; dim('[no swap disk: ' + (di.notice || 'not in this browser\'s storage') + ']'); }
+      if (di && di.backend !== 'opfs') { swapDev = 0; swapWhy = ''; const n = swapFailNotice(di.notice ? { message: di.notice } : null, plan, mem); info.privateTab = n.priv; dim(n.text); }
     }
     // item M7: the Hub terminal commands need python3, ffmpeg, ImageMagick, qpdf, 7-Zip: `inkdos-setup` installs them on demand
-    fetch(new URL('inkdos-setup.sh?v=1', location.href)).then((r) => r.ok ? r.text() : Promise.reject(new Error(r.status)))
+    const hubLine = fetch(new URL('inkdos-setup.sh?v=1', location.href)).then((r) => r.ok ? r.text() : Promise.reject(new Error(r.status)))
       .then((t) => vm && vm.exec('/bin/busybox', ['sh', '-c', 'cat > /usr/local/bin/inkdos-setup && chmod +x /usr/local/bin/inkdos-setup'], { user: 'root', input: t }))
       .then(() => dim('Hub terminal commands (apps/comandos): run  inkdos-setup  once to install their tools (python3, ffmpeg, ImageMagick, qpdf, 7-Zip).'))
       .catch((e) => console.log('inkdos-setup not installed: ' + (e && e.message || e)));
     if (dead) { vm.stop(); return; }
     for (const x of later.splice(0)) handle(x);
     const me = vm, myLock = lock;
-    setupWasi().then(() => { if (vm === me) { setupDone = true; if (myLock && myLock.mode === 'persistent') try { localStorage.setItem('uk-disk-engine', UK_VERSION); } catch (e) {} if (info.dataOpfs) clearMovedIdb(); keptModules().then(keepFiles, () => keepFiles()); } if (wasi && vm === me) { dim('WebAssembly catalog: apk add NAME (or the menu, WASM programs); inkvideo uses this browser\'s WebCodecs.'); storePump(); } },
+    const setupP = setupWasi().then(() => { if (vm === me) { setupDone = true; if (myLock && myLock.mode === 'persistent') try { localStorage.setItem('uk-disk-engine', UK_VERSION); } catch (e) {} if (info.dataOpfs) clearMovedIdb(); keptModules().then(keepFiles, () => keepFiles()); } if (wasi && vm === me) { dim('WebAssembly catalog: apk add NAME (or the menu, WASM programs); inkvideo uses this browser\'s WebCodecs.'); storePump(); } },
       (e) => {
         if (vm !== me) return;
         const why = 'error: ' + (e && e.message || e);
         if (restartInMemory('WebAssembly catalog not ready on the saved disk (' + why + ')')) return;
         info.wasi = why; dim('[WebAssembly catalog not ready: ' + why + ']');
       });
+    const freshPrompt = () => { if (!typed && vm === me && !dead) Promise.resolve(vm.write('\r')).catch(() => {}); }; // BOOT-ORDER: welcome lines are out, now a clean prompt last
+    Promise.all([setupP, hubLine]).then(freshPrompt, freshPrompt);
     me.exited.then((r) => { if (myLock) myLock.release(); if (!dead && vm === me) emit({ type: 'done', error: r && r.kind !== 'halt' && r.kind !== 'stopped' ? r.reason || r.kind : '' }); });
     // item S4: page really closed/reloaded (not kept in the back-forward cache): stop the kernel (frees its open files), then delete the swap files
     if (swapSpecs) addEventListener('pagehide', (ev) => { if (ev.persisted || !vm) return; try { vm.stop(); } catch (e) {} swapClean(20).catch(() => {}); });
@@ -840,7 +871,7 @@ export function boot({ emit }) {
   return {
     post(m) {
       if (m.type === 'start') { if (!started) begin(m); }
-      else if (m.type === 'key') { if (vm) Promise.resolve(vm.write(m.data)).catch(() => {}); }
+      else if (m.type === 'key') { if (!/^(\x1b\[(\?|>)?[\d;]*[Rcn]|\x1b\[[IO]|\x1b\][^\x07]*(\x07|\x1b\\))+$/.test(m.data)) typed = true; /* not the terminal's own replies (cursor/device reports, focus) */ if (vm) Promise.resolve(vm.write(m.data)).catch(() => {}); }
       else if (m.type === 'resize') { if (vm && m.cols && m.rows) vm.resize(m.cols, m.rows); }
       else if (m.type === 'save') { if (vm) Promise.resolve(vm.sync()).then(() => emit({ type: 'saved' }), () => emit({ type: 'saved' })); else emit({ type: 'saved' }); }
       else if (['store', 'store-do', 'mount', 'ls', 'get', 'put', 'rm'].includes(m.type)) {
