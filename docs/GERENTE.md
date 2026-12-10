@@ -445,3 +445,5 @@ Registros mais antigos: `docs/LOG-ARQUIVO.md`.
 - 2026-12-10 | DEVNULL-FAST | (engine) | wasi.js: writes to /dev/null end in the page (no Linux round trip per write); local dash 20k echo > /dev/null 57 s -> 0.11 s; owner iPhone WASM awk > /dev/null 3.26 s | next: CI, merge, owner re-measures awk
 - 2026-12-10 | #497 | DEVNULL-FAST (engine) | merged; CI 25 green, M19 red = Playwright install timeout (unrelated); owner iPhone WASM awk > /dev/null 3.26 s -> 0.12 s (mawk 1.16 s, a-Shell 0.14 s) | next: AWK-WASM
 - 2026-12-10 | AWK-WASM | (tool) | awk = WebAssembly onetrue-awk (macOS's awk) when installed, background apk add onetrue-awk, mawk/BusyBox meanwhile | next: owner reruns xbench
+- 2026-12-10 | #498 | AWK-WASM (tool) | merged, CI 18/18 green (after removing the background install that took the CPU at the first prompt); owner iPhone awk-gen 1270 -> 180 ms, but 300 awk-written files 60 -> 1220 ms (open/close round trips) | next: GUNZIP-WASM, then fewer round trips per file
+- 2026-12-10 | GUNZIP-WASM | (tool) | gzip -d/gunzip/zcat use the WebAssembly gzip (owner iPhone: 0.03 vs 0.20 s alone, 0.07 vs 0.27 s in a WASM pipe) | next: owner xbench
