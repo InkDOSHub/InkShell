@@ -478,7 +478,7 @@ function start() {
       window.__putDone = (window.__putDone || 0) + 1;
       if (typeWait) { // FILE-PICK: all files in, then their paths typed at the cursor (no Enter): a prompt asking for a path gets it
         if (m.ok) typeWait.paths.push("'" + m.path.replace(/'/g, "'\\''") + "'"); else typeWait.bad.push(m.name);
-        if (--typeWait.left <= 0) { const t = typeWait; typeWait = null; if (t.bad.length) term.write('\x1b[33m[could not be saved in Linux: ' + t.bad.join(', ') + ']\x1b[0m'); if (t.paths.length) send(t.paths.join(' ')); }
+        if (--typeWait.left <= 0) { const t = typeWait; typeWait = null; if (t.bad.length) term.write('\x1b[33m[could not be saved in Linux: ' + t.bad.join(', ') + ']\x1b[0m'); if (t.paths.length) { if (t.print) term.write('\r\n\x1b[2m[saved: ' + t.paths.join(' ') + ']\x1b[0m\r\n'); else send(t.paths.join(' ')); } }
       }
     }
     else if (m.type === 'store') stShow(m);
@@ -594,7 +594,7 @@ let pickType = false, typeWait = null;
 async function typeFiles(fs, dir) { // dir: an absolute folder (the get command), else ~/Inbox
   fs = [...fs].filter((f) => f instanceof File); if (!fs.length) return;
   if (!w) $('start').click();
-  typeWait = { left: fs.length, paths: [], bad: [] };
+  typeWait = { left: fs.length, paths: [], bad: [], print: !!dir }; // get (owner iPad 10/12): print the paths; typed at the prompt, Enter ran the PDF
   term.write('\x1b[2m[' + (fs.length === 1 ? fs[0].name : fs.length + ' files') + ' → ' + (dir || '~/Inbox') + '…]\x1b[0m');
   for (const f of fs) w.postMessage({ type: 'put', name: (dir ? dir.replace(/\/+$/, '') + '/' : 'Inbox/') + f.name.replace(/[\/\x00]/g, '_'), file: f });
 }
@@ -803,7 +803,8 @@ function ask(label, btn, act) {
   clearTimeout(askTimer); askTimer = setTimeout(close, 120000);
   function close() { clearTimeout(askTimer); a.hidden = true; }
 }
-let pasteWait = null;
+let pasteWait = null, pasteGuard = 0;
+document.addEventListener('paste', (ev) => { if (Date.now() < pasteGuard) { ev.preventDefault(); ev.stopImmediatePropagation(); } }, true);
 function pasteDone(m) { // pbpaste: the text is in, then an empty FILE.ok tells the script to print it
   if (!pasteWait || (m.path !== pasteWait && m.path !== pasteWait + '.ok')) return false;
   if (m.path === pasteWait) { if (w) w.postMessage({ type: 'put', name: pasteWait + '.ok', file: new File([], 'ok') }); }
@@ -828,6 +829,7 @@ term.parser.registerOscHandler(1337, (data) => {
   else if (k === 'InkOpen' && v[0] === '/') { dlOpenPick = v; openFiles(v.replace(/\/[^/]*$/, '') || '/'); } // dlShow picks it once listed
   else if (k === 'InkGet' && userDir(v)) ask('Files of this device → ' + v, 'Choose files', () => { pickType = v; impDir = null; $('file').click(); });
   else if (k === 'InkPaste' && /^\/tmp\/\.pbpaste\.\d+$/.test(v)) ask('pbpaste: the clipboard of this device', 'Paste', async () => {
+    pasteGuard = Date.now() + 4000; // owner iPad 10/12: the system Paste bubble also pasted into the command line
     const txt = await navigator.clipboard.readText();
     pasteWait = v; if (w) w.postMessage({ type: 'put', name: v, file: new File([txt], 'paste.txt') });
   });
