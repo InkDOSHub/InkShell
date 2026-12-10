@@ -306,7 +306,8 @@ showData();
 const SWCACHE = 'inkshell-files-1';
 const verOf = (t) => { const m = /app\.js\?v=(\d+)/.exec(t || ''); return m ? +m[1] : 0; };
 const updInstalled = verOf(Array.from(document.scripts).map((s) => s.getAttribute('src')).join(' '));
-$('upd-ver').textContent = 'Installed version: ' + (updInstalled || '?');
+const updFrom = navigator.serviceWorker && navigator.serviceWorker.controller ? 'this browser\'s installed copy' : 'the network (first visit or no service worker)'; // UPD-DOT: shows whether a reload kept the installed copy
+$('upd-ver').textContent = 'Installed version: ' + (updInstalled || '?') + ' (this page came from ' + updFrom + ')';
 const updFetch = (u) => fetch(u + (u.includes('?') ? '&' : '?') + 'upd=' + Date.now(), { cache: 'no-store', credentials: 'same-origin', headers: { 'x-ink-update': '1' } }).then((r) => { if (!r.ok || r.status !== 200) throw new Error(u + ' ' + r.status); return r; });
 async function updCheck() { // only when the user taps "Check" (a reload never downloads anything): the new version number and the approximate size
   const note = $('upd-note'); note.textContent = 'Checking...';
@@ -328,13 +329,17 @@ async function updCheck() { // only when the user taps "Check" (a reload never d
 $('upd-chk').onclick = updCheck;
 // item BOOT-INSTALLED (owner 10/12): UPDATE first in Settings, and a red dot on the Settings button when a newer version exists
 // (one small index.html request per visit, a few seconds after boot, only online; the files themselves only on "Update now")
-setTimeout(async () => {
-  if (navigator.onLine === false) return;
+let updLast = 0;
+const updDot = async () => { // item UPD-DOT: after boot, and again when the tab comes back to the screen (phones keep tabs open for days)
+  if (navigator.onLine === false || Date.now() - updLast < 600000) return;
+  updLast = Date.now();
   try {
     const v = verOf(await (await updFetch(location.pathname)).text());
     if (v && v > updInstalled) { window.__inkUpd = v; for (const el of [$('settings'), document.querySelector('#ukbar [data-k=menu]')]) if (el) el.classList.add('has-upd'); $('settings').title = 'New version ' + v; $('upd-note').textContent = 'New version available: ' + v + '. Tap Update now to install it (Check shows its size).'; }
   } catch (e) {}
-}, 8000);
+};
+setTimeout(updDot, 8000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') updDot(); });
 $('upd-btn').onclick = async () => {
   const note = $('upd-note'), btn = $('upd-btn');
   btn.disabled = true; note.textContent = 'Updating...';
