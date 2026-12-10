@@ -1,6 +1,6 @@
 name: D2 dl
 # Item D2: guest command `dl URL OUT` = browser fetch streamed into the guest file in ~1 MB chunks (npm / PyPI hosts only).
-# WebKit, 1 job, 1 file (~30 MB PyPI wheel), 1 rep: MB/s, sha256 guest vs runner, web PSS peak. Result: ROADMAP D2, docs/D1-BROWSER-DL.md.
+# WebKit, 1 job, 1 file (~30 MB PyPI wheel), 1 rep: MB/s, sha256 guest vs runner, web PSS peak. Result: ROADMAP D2.
 on:
   push:
     paths: ['tests/d2-dl.mjs', 'dl.js', '.github/workflows/d2-dl.yml']

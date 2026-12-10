@@ -6,23 +6,15 @@ on:
     workflows:
       - "AS1 a-Shell tools on unkernel"
       - "AS4 xml tools on unkernel"
-      - "C1 Claude Code on unkernel"
       - "Code graph"
-      - "WDB-READ big reads on the /data disk (WebKit)"
-      - "M10 memory parts"
-      - "M11 apk memory"
-      - "MEM1 page memory"
       - "MNT-CI folder input at /mnt"
       - "M14 files"
-      - "M16 SDK copies"
       - "M19 non-blocking pipes"
       - "M3 catalog on unkernel"
       - "M4 host folder on unkernel"
       - "M7 Hub commands on unkernel"
-      - "M9 WASM spawn cost"
       - "Linux test"
       - "WebAssembly tools"
-      - "WebKit probe"
     types: [completed]
 
 permissions:

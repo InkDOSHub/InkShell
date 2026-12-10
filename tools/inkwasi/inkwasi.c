@@ -20,7 +20,7 @@
  *                  17 CALL  u32 nr (x86-64), u32 outlen, u32 datalen, u32 0, i64 a[6], data (copied to the buffer first)
  * read/write (nr 0/1) on a pipe or FIFO never block (item M19): a full or empty pipe waits 20 ms at most, then answers
  * AGAIN (-1000, not an errno) and the host's Worker asks again, so no call holds the bridge while the other
- * side of the pipe waits for its own call (WASM|WASM pipes hung on WebKit, docs/M18-WASM-SPEED.md).
+ * side of the pipe waits for its own call (WASM|WASM pipes hung on WebKit).
  * nr 1000 (STAT-MANY-FIX, not a Linux number) = newfstatat of many names in one call: a[0] dirfd, a[1] where to put the answers
  * (inside the buffer), a[2] count N, a[3] flags; the buffer holds N NUL-terminated names; answer i (at a[1] + 152 * i) is
  * [i64 r (0 or -errno)][x86-64 struct stat, 144 bytes]; the result is N. A stub without it answers ENOSYS (-38: the host stops asking).
