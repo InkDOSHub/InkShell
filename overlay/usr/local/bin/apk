@@ -17,9 +17,6 @@ APK=/sbin/apk; [ -x $APK ] || APK=/usr/sbin/apk
 [ -n "$INKSOC_APK" ] && APK=$INKSOC_APK # item B3: tests point this at a fake apk
 CATS=${INKSOC_CATS:-"/etc/inksoc/wasm-catalog.local /etc/inksoc/wasm-catalog"} # INKSOC_CATS, INKSOC_WASM_DB: tests only
 DB=${INKSOC_WASM_DB:-/var/lib/inksoc-wasm}
-# item CATUP-LOOP: apk's own helpers are BusyBox, never the WebAssembly programs it manages (a stale coreutils stub
-# made every cut/tr here ask the page to refresh that same stub, which ran apk again: commands hung)
-cut() { busybox cut "$@"; }; tr() { busybox tr "$@"; }; wc() { busybox wc "$@"; }; sort() { busybox sort "$@"; }; awk() { busybox awk "$@"; }
 cmd=
 for a in "$@"; do case "$a" in -*) ;; *) cmd=$a; break ;; esac; done
 if [ "$(id -u)" -ne 0 ] && [ -z "$INKSOC_APK" ]; then
@@ -48,8 +45,7 @@ install_one() {
   main=${files%%,*}
   arch=; case "$main" in */) arch=1; main=${main%/} ;; esac # an archive unpacked into the folder $main
   with=$(field "$e" 8 | tr ',' ' ') # 8th field (optional): more catalog names installed with this one (python3: py3-pip)
-  # item CATUP-LOOP: the page asks for a stub refresh (INKSOC_MIRROR_ONLY) when the files still name the old build: always rewrite them
-  if [ -z "$INKSOC_MIRROR_ONLY" ] && [ -f "$DB/$1" ] && [ "$(head -n1 "$DB/$1")" = "$sum" ] && [ -e "$main" ]; then echo "$1 (WebAssembly) is already installed"; install_with $with; return; fi
+  if [ -f "$DB/$1" ] && [ "$(head -n1 "$DB/$1")" = "$sum" ] && [ -e "$main" ]; then echo "$1 (WebAssembly) is already installed"; install_with $with; return; fi
   echo "($1) WebAssembly build, $lic, $((${size:-0} / 1048576)) MB"
   mkdir -p "$(dirname "$main")" "$DB" || return 1
   tmp="$main.apk-new"
