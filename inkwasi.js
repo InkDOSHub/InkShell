@@ -97,7 +97,7 @@ class Program {
   argv0() { return new TextDecoder().decode(this.info).split('\0')[1] || '?'; }
   end() {
     if (this.ended) return; this.ended = true;
-    for (const p of this.links.keys()) this.srv.byPid.delete(p);
+    for (const p of this.links.keys()) if (this.srv.byPid.get(p) === this) this.srv.byPid.delete(p); // DASH-SPAWN: a pid may already be a new program's (a fork that ran execve)
     this.srv.programs.delete(this); this.srv.stats.running = this.srv.programs.size;
     if (this.runner) { try { this.runner.terminate(); } catch {} this.runner = null; } // killed (Ctrl-C) or its machine went away: mid computation too
   }
@@ -220,7 +220,7 @@ async function runShared(prog, start, srv) {
 
 /** Runs `prog` in wasi-worker.js, its calls through the service worker to this host's BroadcastChannel (pages that are not isolated). */
 function runViaServiceWorker(prog, start, srv) {
-  const w = new Worker(srv.opts.wasiWorkerUrl || 'wasi-worker.js?v=115', { type: 'module' });
+  const w = new Worker(srv.opts.wasiWorkerUrl || 'wasi-worker.js?v=116', { type: 'module' });
   prog.runner = w;
   w.onmessage = (e) => prog.onMessage(e.data);
   w.onerror = (e) => { if (e && e.preventDefault) e.preventDefault(); prog.onMessage({ type: 'done', code: 134, dead: true, why: e && (e.message || e.filename) || 'error' }); };
@@ -234,7 +234,9 @@ function listenServiceWorker(srv) {
   const answer = (id, res) => { if (res.gone) reply(id, { gone: 1 }); else reply(id, { r: res.r }, res.out); };
   bc.onmessage = async (e) => {
     const { id, body } = e.data, { h, out } = unpack(new Uint8Array(body));
-    const prog = srv.byPid.get(h.pid);
+    // DASH-SPAWN: a call to a fork right after fork (chdir, dup2) can come before the fork's own connection: the program
+    // that forked it (h.by) waits for it (Program.kid, as the SharedArrayBuffer path does), not an immediate "gone"
+    const prog = srv.byPid.get(h.pid) || (h.by ? srv.byPid.get(h.by) : undefined);
     if (h.op === 'call') {
       if (!prog) { last.delete(h.pid); reply(id, { gone: 1 }); return; }
       // item M19: the Worker sends a call again when its request failed; the same seq is the same call (not made twice)
@@ -280,7 +282,9 @@ export function serveInkWasi(vsock, opts = {}) {
       if (!prog) { conn.close(); return; }
       srv.stats.children++;
       prog.addKid(pid, link);
-      link.loop(() => { prog.links.delete(pid); srv.byPid.delete(pid); });
+      // DASH-SPAWN: a fork that ran execve of a WebAssembly program is a NEW program with the same pid (its own connection,
+      // often registered before this one's close is read): drop the pid only while it still names this program
+      link.loop(() => { prog.links.delete(pid); if (srv.byPid.get(pid) === prog) srv.byPid.delete(pid); });
       return;
     }
     if (h.type !== 1) { conn.close(); return; }
