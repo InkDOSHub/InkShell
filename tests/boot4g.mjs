@@ -23,7 +23,7 @@ function serve(root, port) {
     setTimeout(() => {
       if (!p.startsWith(root) || !fs.existsSync(p) || !fs.statSync(p).isFile()) { res.writeHead(404); res.end(); return; }
       const h = { 'content-type': TYPES[path.extname(p)] || 'application/octet-stream', 'cache-control': 'no-store' };
-      if (state.marker && p.endsWith('index.html')) { const b = Buffer.from(fs.readFileSync(p, 'utf8') + state.marker); res.writeHead(200, { ...h, 'content-length': b.length }); res.end(b); return; }
+      if (state.marker && p.endsWith('index.html')) { const b = Buffer.from(fs.readFileSync(p, 'utf8').replace('</body>', state.marker + '</body>')); res.writeHead(200, { ...h, 'content-length': b.length }); res.end(b); return; }
       const size = fs.statSync(p).size, m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
       if (m) {
         const a = m[1] ? +m[1] : size - +m[2], b = m[1] && m[2] ? Math.min(+m[2], size - 1) : size - 1;
@@ -80,6 +80,7 @@ async function scenario(root, port, label, withUpdate) {
       await p.waitForTimeout(1500); note(`UPDATE: note "${await p.evaluate(() => (document.getElementById('upd-note') || {}).textContent || '').catch(() => 'page reloaded')}", last ${await p.evaluate(() => sessionStorage.getItem('upd-last')).catch(() => '?')}`);
       let fresh = false;
       for (let i = 0; i < 100 && !fresh; i++) { await p.waitForTimeout(300); fresh = await p.content().then((t) => /boot4g v2/.test(t), () => false); }
+      note(`UPDATE: cached index has the new copy: ${await p.evaluate(async () => { try { const c = await caches.open('inkshell-files-1'); const r = await c.match(location.origin + location.pathname); return r ? /boot4g v2/.test(await r.text()) : 'no entry'; } catch (e) { return 'error ' + e.message; } }).catch(() => '?')}`);
       check(fresh, `${label}: UPDATE serves the new copy after its reload`);
       await p.goto('about:blank'); await p.waitForTimeout(500); await p.goto(url);
       check(/boot4g v2/.test(await p.content()), `${label}: the next plain reload keeps the updated copy`);
