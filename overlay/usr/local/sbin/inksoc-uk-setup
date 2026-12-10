@@ -21,6 +21,7 @@ if [ -n "$D" ]; then
   cp "$D/usr/local/sbin/inksoc-uk-setup" /usr/local/sbin/
   cp "$D/usr/lib/inksoc/inkwasi" /usr/lib/inksoc/inkwasi
   cp "$D/usr/lib/inksoc/dash.wasm" /usr/lib/inksoc/dash.wasm # item SH-DEFAULT: dash, shipped here so /bin/sh needs no network
+  chmod 755 /usr/local/libexec/inkvideo-webcodecs /usr/local/libexec/clang-driver /usr/local/libexec/inksoc-tls /usr/local/sbin/inksoc-uk-setup /usr/lib/inksoc/inkwasi
 fi
 b=/proc/sys/fs/binfmt_misc
 [ -e $b/register ] || mount -t binfmt_misc binfmt_misc $b
