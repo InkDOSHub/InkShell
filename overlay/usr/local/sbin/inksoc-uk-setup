@@ -45,7 +45,7 @@ mkdir -p /run/memtest && { grep -q ' /run/memtest ' /proc/mounts || mount -t tmp
 # /usr/local/bin in PATH) picks per call: busybox for unpacking (gzip -d, gunzip, zcat: no WASM|WASM pipe) and for per-file calls
 # from find -exec / xargs (spawn storms); the WebAssembly build otherwise. First use installs the three ("apk add gzip grep sort",
 # coreutils.wasm comes from the page's mirror), once; offline or on failure busybox (tried again next boot); after "apk del" it
-# stays busybox; only root installs (a user never gets a sudo prompt from grep). INKSOC_BUSYBOX=1 = always busybox. sed, wc, awk, tar, find stay busybox (M15: lose in b.py, spawns/pipes).
+# stays busybox; only root installs (a user never gets a sudo prompt from grep). INKSOC_BUSYBOX=1 = always busybox. sed, wc, awk, tar, find stay busybox (M15: lose in b.py, spawns/pipes; TAR-FIND-BB: tar and find also when the catalog builds are installed).
 mkdir -p /usr/local/sbin /var/lib/inksoc-lazy /run/inksoc-lazy
 cat > /usr/local/sbin/inksoc-fast <<'STUB'
 #!/bin/busybox sh
@@ -61,7 +61,11 @@ if [ -z "$use" ] && [ $p = gzip ]; then
 fi
 # item FIND-ROOT: the catalog find (uutils findutils) cannot do -xdev / -mount (walkdir: "same_file_system not supported on this platform" =
 # "Error: /: other error" at once on the first path): those calls go to BusyBox find. It is never installed lazily (apk add findutils).
+# TAR-FIND-BB (owner iPhone xbench 10/12): the WebAssembly find makes one round trip to Linux per file (find 300 files: 100 ms,
+# a-Shell 18 ms; BusyBox ~5x faster): BusyBox find unless an option only GNU find has
 if [ $n = find ]; then
+  g=; for a; do case $a in -printf|-fprintf|-fprint|-fprint0|-fls|-ls|-regextype|-files0-from|-newer??|-iwholename) g=1 ;; esac; done
+  [ -z "$g" ] && use=no
   for a; do case $a in -xdev|-mount) use=no ;; esac; done
   [ -x $w ] || use=no
   if [ "$use" = no ]; then # BusyBox find knows -xdev only, not GNU's -mount
@@ -95,7 +99,16 @@ else
   i=0; while [ -d $L/lock ] && [ $i -lt 300 ]; do /bin/busybox sleep 0.2; i=$((i+1)); done
 fi
 STUB
-chmod 755 /usr/local/sbin/inksoc-fast /usr/local/sbin/inksoc-fast-install
+# TAR-FIND-BB: tar = BusyBox tar (300 small files: WebAssembly bsdtar 870 ms on the iPhone, a-Shell 15 ms, BusyBox ~20x faster
+# than bsdtar); the catalog tar (bsdtar) only for what BusyBox tar cannot do: zip/7z/iso/rar/cpio/zstd archives, --format, -a
+cat > /usr/local/sbin/tar <<'STUB'
+#!/bin/busybox sh
+w=; [ -z "$INKSOC_WASM_TAR" ] || w=1
+for a; do case $a in --format*|--zstd|-a|--auto-compress|--options*|*.zip|*.7z|*.iso|*.rar|*.cpio|*.zst|*.tzst|*.xar|*.cab|*.lha) w=1 ;; esac; done
+if [ -n "$w" ]; then for t in /usr/local/bin/bsdtar /usr/local/bin/tar; do [ -x $t ] && exec $t "$@"; done; fi
+exec /bin/busybox tar "$@"
+STUB
+chmod 755 /usr/local/sbin/inksoc-fast /usr/local/sbin/inksoc-fast-install /usr/local/sbin/tar
 for n in find gzip gunzip zcat grep egrep fgrep sort md5sum sha1sum sha224sum sha256sum sha384sum sha512sum; do ln -sf inksoc-fast /usr/local/sbin/$n; done
 # default awk = mawk (iPad 29/11: 3M-loop awk 14.2 s with BusyBox awk, 0.96 s with mawk). mawk when installed;
 # otherwise BusyBox awk this time and one quiet "apk add mawk" in the background (any user). INKSOC_BUSYBOX=1 = BusyBox.

@@ -441,3 +441,4 @@ Registros mais antigos: `docs/LOG-ARQUIVO.md`.
 - 2026-12-10 | #491 | DASH-DEFAULT (engine) | /bin/sh = dash unless sudo inksh busybox; CI all green incl. Linux test and DEV-CHECK WebKit | next: owner checks v290 on the iPhone
 - 2026-12-10 | #493 | XBENCH (tool) | xbench: same POSIX speed test on InkShell, a-Shell, macOS; HELP-MAN + Linux test green; red: S4 (41 MB > 40, known), CATUP/DATA-OPFS/NET-AFTER2 still running | next: owner runs xbench on InkShell and a-Shell, compare
 - 2026-12-10 | xbench v2 | XBENCH-ASHELL (tool) | a-Shell: rows as functions (its sh -c drops args), raw GitHub link; owner iPhone InkShell vs a-Shell, 12 valid rows: ~6x total, grep and file creation faster, tar 54x, python 11-19x | next: owner reruns sh xbench in a-Shell
+- 2026-12-10 | TAR-FIND-BB | (tool) | tar and find = BusyBox by default (WASM bsdtar / GNU find only for options BusyBox lacks): owner xbench tar 58x, find 5.6x vs a-Shell | next: owner reruns xbench
