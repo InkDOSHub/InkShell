@@ -48,6 +48,7 @@ step() {
   s=$(now); out=$($fn 2>&1); e=$(now); printf '%s\n' "$out" > "$d/out.$nm" # $(...): a-Shell's sh does not send a function's output to a file
   ms=$((e - s - base)); [ $ms -lt 0 ] && ms=0
   # OK only with the expected output AND no crash line (a WebAssembly trap, a signal): a step that fails fast is not "fast"
+  if grep -qE 'pkg install|need to install' "$d/out.$nm"; then printf '%-10s %8s   %s\n' "$nm" - "(not set up: $(grep -m 1 -oE 'pkg install [^ .]+' "$d/out.$nm"))"; res="$res $nm=-"; return; fi
   if grep -q "$chk" "$d/out.$nm" && ! grep -qiE 'null function|call_indirect|RuntimeError|unreachable|out of bounds|Segmentation fault|Aborted|core dumped|Killed' "$d/out.$nm"; then
     st=OK; okn=$((okn + 1)); why=$(tail -n 1 "$d/out.$nm")
   else st=FAIL; why=$(grep -m 1 -iE 'error|null function|call_indirect|unreachable|fault|abort|killed|not found' "$d/out.$nm" || tail -n 1 "$d/out.$nm"); fi
@@ -108,20 +109,6 @@ logs() {
 }
 # 7. the same log in a Python script: counters, a JSON report written and read back
 pyreport() {
-  cat > report.py <<'PY'
-import collections, json, re
-pat = re.compile(r'^(\S+) .*?"(\S+) (\S+) [^"]*" (\d+) (\d+)$')
-ips, pages, codes, total = collections.Counter(), collections.Counter(), collections.Counter(), 0
-with open('access.log') as f:
-    for line in f:
-        m = pat.match(line)
-        if m:
-            ips[m.group(1)] += 1; pages[m.group(3)] += 1; codes[m.group(4)] += 1; total += int(m.group(5))
-with open('report.json', 'w') as f:
-    json.dump({'top_ips': ips.most_common(5), 'top_pages': pages.most_common(5), 'codes': codes, 'bytes': total}, f, indent=1)
-r = json.load(open('report.json'))
-print('pages', len(pages), 'codes', sorted(r['codes']), 'bytes', r['bytes'])
-PY
   python3 report.py
 }
 # 8. the log as CSV in SQLite, then queries
@@ -138,7 +125,24 @@ backup() {
 }
 # 10. a shell script with functions, loops and pipes: a per-file report of the project
 script() {
-  cat > report.sh <<'SH'
+  sh report.sh $LUA
+}
+# the scripts of steps 7 and 10, written before the steps (a here-document inside $(...) stops a-Shell's sh)
+cat > report.py <<'PY'
+import collections, json, re
+pat = re.compile(r'^(\S+) .*?"(\S+) (\S+) [^"]*" (\d+) (\d+)$')
+ips, pages, codes, total = collections.Counter(), collections.Counter(), collections.Counter(), 0
+with open('access.log') as f:
+    for line in f:
+        m = pat.match(line)
+        if m:
+            ips[m.group(1)] += 1; pages[m.group(3)] += 1; codes[m.group(4)] += 1; total += int(m.group(5))
+with open('report.json', 'w') as f:
+    json.dump({'top_ips': ips.most_common(5), 'top_pages': pages.most_common(5), 'codes': codes, 'bytes': total}, f, indent=1)
+r = json.load(open('report.json'))
+print('pages', len(pages), 'codes', sorted(r['codes']), 'bytes', r['bytes'])
+PY
+cat > report.sh <<'SH'
 count() { grep -c "$2" "$1"; }
 for f in "$1"/src/*.c; do
   n=$(wc -l < "$f"); fn=$(count "$f" '^[a-z].*('); inc=$(count "$f" '^#include')
@@ -146,9 +150,7 @@ for f in "$1"/src/*.c; do
 done | sort -k2 -n -r > files.txt
 echo "files: $(wc -l < files.txt), biggest: $(awk 'NR == 1 { print $1 }' files.txt)"
 SH
-  sh report.sh $LUA
-}
-step extract "tar gzip" '^[0-9]' extract
+step extract "tar gzip" '^ *[0-9]' extract
 step explore "find grep wc sort awk" 'functions: [0-9]' explore
 step edit "cp sed diff" 'changed lines: [1-9]' edit
 step git "git sed" 'commits: 2' gitwork
