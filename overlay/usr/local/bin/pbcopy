@@ -1,0 +1,8 @@
+#!/bin/sh
+# pbcopy: copy standard input to the clipboard of this device (like macOS). Example: cat notes.txt | pbcopy
+# Safari needs a tap: a Copy button appears at the bottom of the screen. Up to 4 MB.
+# How: the standard OSC 52 escape sequence, which the page reads from the terminal output.
+case $1 in -h|--help) echo "usage: COMMAND | pbcopy" >&2; exit 0 ;; esac
+s=$(head -c 4194305 | busybox base64 -w0)
+[ ${#s} -le 5592408 ] || { echo "pbcopy: more than 4 MB; use open FILE to share a file" >&2; exit 1; }
+{ printf '\033]52;c;%s\a' "$s" > /dev/tty; } 2>/dev/null || printf '\033]52;c;%s\a' "$s"

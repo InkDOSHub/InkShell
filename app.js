@@ -416,7 +416,7 @@ function ukEngine() {
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
   const ss = (f) => { try { return f(sessionStorage); } catch (e) { return null; } };
   let leaving = false; addEventListener('pagehide', () => { leaving = true; }, { once: true });
-  import('./unkernel.js?v=138').then((mod) => {
+  import('./unkernel.js?v=139').then((mod) => {
     ss((s) => s.removeItem('uk-import-retry'));
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);
@@ -473,6 +473,7 @@ function start() {
     else if (m.type === 'file') dlGot(m);
     else if (m.type === 'ls') { if (nudgeProbe && m.items && $('dl').hidden) nudgeProbed(m); else dlShow(m); }
     else if (m.type === 'put-done') {
+      if (pasteDone(m)) return;
       if (!typeWait) term.write('\r\n\x1b[2m[' + m.name + (m.ok ? ' saved as ' + m.path : ': could not be saved in Linux') + ']\x1b[0m\r\n');
       window.__putDone = (window.__putDone || 0) + 1;
       if (typeWait) { // FILE-PICK: all files in, then their paths typed at the cursor (no Enter): a prompt asking for a path gets it
@@ -590,17 +591,17 @@ let impDir = null; // destination folder of Import (null = home folder)
    (a picker of this device: Files app, iCloud, photos) and a drop of files on the terminal (dragged from the Files app) copy
    them to ~/Inbox and type their paths at the cursor, quoted, without Enter. inkmenu takes a file path as its folder. */
 let pickType = false, typeWait = null;
-async function typeFiles(fs) {
+async function typeFiles(fs, dir) { // dir: an absolute folder (the get command), else ~/Inbox
   fs = [...fs].filter((f) => f instanceof File); if (!fs.length) return;
   if (!w) $('start').click();
   typeWait = { left: fs.length, paths: [], bad: [] };
-  term.write('\x1b[2m[' + (fs.length === 1 ? fs[0].name : fs.length + ' files') + ' → ~/Inbox…]\x1b[0m');
-  for (const f of fs) w.postMessage({ type: 'put', name: 'Inbox/' + f.name.replace(/[\/\x00]/g, '_'), file: f });
+  term.write('\x1b[2m[' + (fs.length === 1 ? fs[0].name : fs.length + ' files') + ' → ' + (dir || '~/Inbox') + '…]\x1b[0m');
+  for (const f of fs) w.postMessage({ type: 'put', name: (dir ? dir.replace(/\/+$/, '') + '/' : 'Inbox/') + f.name.replace(/[\/\x00]/g, '_'), file: f });
 }
 $('file').onchange = async () => {
   const dir = impDir, typing = pickType; impDir = null; pickType = false;
   const fs = [...$('file').files]; $('file').value = '';
-  if (typing) { await typeFiles(fs); term.focus(); return; }
+  if (typing) { await typeFiles(fs, typeof typing === 'string' ? typing : null); term.focus(); return; }
   for (const f of fs) await upFile(f, dir);
   send('');
 };
@@ -614,7 +615,7 @@ $('file').onchange = async () => {
    No prompt() (apps like XeOS may not show it) and no click from a script after the file
    arrives (Safari drops it once the tap is too old): the file is read first, then the person
    taps Save (a real link) or Save to Files / Share (the system sheet). */
-let dlPath = null, dlRow = null, dlUrl = null;
+let dlPath = null, dlRow = null, dlUrl = null, dlOpenPick = null; // dlOpenPick: the file of 'open FILE'
 const dlReq = (path) => { if (w) w.postMessage({ type: 'ls', path }); };
 const human = (n) => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : n < 1073741824 ? (n / 1048576).toFixed(1) + ' MB' : (n / 1073741824).toFixed(2) + ' GB';
 // SEC1: html is shown as text (a guest file as text/html would run its scripts in this page's origin, shared with the Hub apps)
@@ -665,7 +666,9 @@ function dlShow(m) {
       b.addEventListener('touchmove', stop, { passive: true }); b.addEventListener('touchend', stop); b.addEventListener('touchcancel', stop);
     }
     g.append(b);
+    if (dlOpenPick === p) { dlOpenPick = null; b.scrollIntoView({ block: 'nearest' }); dlPick(p, b); }
   }
+  if (dlOpenPick && dlOpenPick.replace(/\/[^/]*$/, '') === (m.path === '/' ? '' : m.path)) { const p = dlOpenPick; dlOpenPick = null; dlPick(p, document.createElement('div')); } // a hidden file (ls leaves dot files out)
 }
 // Only your own files can be deleted (home folder, /root, /tmp, inside mounted folders); the worker checks it again.
 function dlCanDelete(p) {
@@ -777,6 +780,59 @@ function openFiles(path) {
   dlReq(path || dlPath);
 }
 $('down').onclick = () => openFiles();
+
+/* ---- TERM-OPEN: macOS-like open / get / pbcopy / pbpaste (scripts in overlay/usr/local/bin) ----
+   They print an escape sequence the terminal hides: OSC 52 (pbcopy, the standard one) or OSC 1337;InkX=BASE64.
+   Safari only shares, picks files or touches the clipboard inside a tap, so each one shows a button (#ask) at
+   the bottom of the screen; open FILE opens the Files panel with the file ready (its Save to Files / Share).
+   Any program's output can print these sequences: nothing happens without the person's tap, and get / pbpaste
+   only write where the person's own files are (home, /root, /tmp, /mnt). */
+const b64txt = (s) => { try { return new TextDecoder().decode(Uint8Array.from(atob(s), (c) => c.charCodeAt(0))); } catch (e) { return null; } };
+const userDir = (p) => !!p && /^\//.test(p) && !/(^|\/)\.\.(\/|$)/.test(p) && (/^\/(root|tmp|mnt|home)(\/|$)/.test(p) || (dlHome && (p === dlHome || p.startsWith(dlHome + '/'))));
+let askTimer = null;
+function ask(label, btn, act) {
+  let a = $('ask');
+  if (!a) { a = document.createElement('div'); a.id = 'ask'; document.body.append(a); }
+  a.textContent = '';
+  const t = document.createElement('span'); t.textContent = label; a.append(t);
+  const b = document.createElement('button'); b.type = 'button'; b.textContent = btn;
+  b.onclick = async () => { close(); try { await act(); } catch (e) { term.write('\r\n\x1b[33m[' + btn + ': ' + (e && e.message || e) + ']\x1b[0m\r\n'); } term.focus(); };
+  const x = document.createElement('button'); x.type = 'button'; x.className = 'x'; x.textContent = '×'; x.setAttribute('aria-label', 'Close');
+  x.onclick = () => { close(); term.focus(); };
+  a.append(b, x); a.hidden = false;
+  clearTimeout(askTimer); askTimer = setTimeout(close, 120000);
+  function close() { clearTimeout(askTimer); a.hidden = true; }
+}
+let pasteWait = null;
+function pasteDone(m) { // pbpaste: the text is in, then an empty FILE.ok tells the script to print it
+  if (!pasteWait || (m.path !== pasteWait && m.path !== pasteWait + '.ok')) return false;
+  if (m.path === pasteWait) { if (w) w.postMessage({ type: 'put', name: pasteWait + '.ok', file: new File([], 'ok') }); }
+  else pasteWait = null;
+  return true;
+}
+term.parser.registerOscHandler(52, (data) => { // pbcopy: "c;BASE64" ("?" = a query: not answered)
+  const b = data.slice(data.indexOf(';') + 1);
+  if (b === '?' || b.length > 5600000) return true;
+  const txt = b64txt(b); if (txt === null) return true;
+  const n = new TextEncoder().encode(txt).length;
+  const copy = () => navigator.clipboard.writeText(txt).then(() => term.write('\r\n\x1b[2m[copied ' + human(n) + ']\x1b[0m\r\n'));
+  // without a tap Safari refuses: then the Copy button (a tap) does it
+  (navigator.clipboard ? copy() : Promise.reject()).catch(() => ask('Clipboard: ' + human(n) + ' from pbcopy', 'Copy', copy));
+  return true;
+});
+term.parser.registerOscHandler(1337, (data) => {
+  const i = data.indexOf('='), k = data.slice(0, i), v = i > 0 ? b64txt(data.slice(i + 1)) : null;
+  if (!v || !/^Ink/.test(k)) return false;
+  if (k === 'InkOpenUrl' && /^https?:\/\//.test(v)) ask(v.length > 60 ? v.slice(0, 57) + '…' : v, 'Open', () => { window.open(v, '_blank', 'noopener'); });
+  else if (k === 'InkOpenDir' && v[0] === '/') openFiles(v);
+  else if (k === 'InkOpen' && v[0] === '/') { dlOpenPick = v; openFiles(v.replace(/\/[^/]*$/, '') || '/'); } // dlShow picks it once listed
+  else if (k === 'InkGet' && userDir(v)) ask('Files of this device → ' + v, 'Choose files', () => { pickType = v; impDir = null; $('file').click(); });
+  else if (k === 'InkPaste' && /^\/tmp\/\.pbpaste\.\d+$/.test(v)) ask('pbpaste: the clipboard of this device', 'Paste', async () => {
+    const txt = await navigator.clipboard.readText();
+    pasteWait = v; if (w) w.postMessage({ type: 'put', name: v, file: new File([txt], 'paste.txt') });
+  });
+  return true;
+});
 // FILES-UI: "Select file" (was the file key, FILE-PICK): files of this device -> ~/Inbox, their paths typed in the terminal
 $('dl-pick').onclick = () => { pickType = true; impDir = null; $('dl').hidden = true; fit(); $('file').click(); };
 // Export / Import (same Files panel + same upload code; for browsers where /mnt is read-only)

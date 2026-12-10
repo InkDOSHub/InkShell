@@ -113,6 +113,11 @@
   #dl .acoes .nome{flex:1;min-width:120px;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   #dl .acoes a,#dl .acoes button{font:inherit;font-size:14px;background:#0a64d8;border:1px solid #0a64d8;border-radius:8px;color:#fff;padding:6px 14px;text-decoration:none;cursor:pointer}
   #dl .acoes button.sec{background:var(--btn);border-color:var(--border);color:var(--text)}
+  #ask{position:fixed;z-index:2200;left:50%;transform:translateX(-50%);bottom:calc(64px + env(safe-area-inset-bottom));max-width:calc(100vw - 24px);display:flex;align-items:center;gap:8px;padding:8px 8px 8px 14px;border-radius:12px;background:var(--card);color:var(--text);border:1px solid var(--border);box-shadow:0 10px 30px rgba(0,0,0,.35);font:14px -apple-system,system-ui,sans-serif}
+  #ask[hidden]{display:none}
+  #ask span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+  #ask button{flex:none;font:inherit;background:#0a64d8;border:1px solid #0a64d8;border-radius:8px;color:#fff;padding:6px 14px;cursor:pointer}
+  #ask button.x{background:var(--btn);border-color:var(--border);color:var(--text);padding:6px 10px}
   #dl-menu{position:fixed;z-index:2100;min-width:190px;padding:5px;border-radius:10px;background:var(--card);border:1px solid var(--border);box-shadow:0 10px 30px rgba(0,0,0,.35)}
   #dl-menu[hidden]{display:none}
   #dl-menu .t{font-size:12px;color:var(--muted);padding:4px 10px 6px;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -306,6 +311,7 @@
   <fieldset><legend>Menu</legend>
     <p><strong>files</strong> (the key under the terminal) shows your folders, opening at <code>~/Output</code>, and saves files to this device; <strong>Select file</strong> there brings files of this device in. <strong>Import</strong> brings files from this device (into the folder open in Files, else your home folder); <strong>Export</strong> takes a file or folder out (a folder comes as a .tar).</p>
     <p><strong>WASM programs</strong> installs WebAssembly builds of programs (python3, ruby and more); on unkernel, <code>apk add</code> also installs any native Alpine package. <strong>Mount a folder</strong> shows a folder of this device (iCloud Drive, On My iPad, a disk) at <code>/mnt/NAME</code> (the terminal prints the path to copy; paste it when the Hub command menu asks for the folder, or <code>cd</code> there and press Enter); what programs change goes back into the real folder within two seconds where the browser allows it, otherwise the folder is read-only and Export brings results out.</p>
+    <p><strong>Terminal commands like macOS</strong> (Safari needs one tap, so a button shows at the bottom of the screen): <code>open FILE</code> opens Files with the file ready for <em>Save to Files / Share</em> (Photos, AirDrop, any app); <code>open .</code> opens Files at the current folder; <code>open URL</code> opens a link in a new tab. <code>get</code> brings files of this device into the current folder (or <code>get FOLDER</code>) and types their paths at the prompt. <code>cat notes.txt | pbcopy</code> copies to the clipboard of this device (up to 4 MB); <code>pbpaste &gt; notes.txt</code> pastes from it. The <strong>copy</strong> key copies the whole terminal screen.</p>
     <p><strong>Monitor</strong> shows guest RAM, CPU and the page memory. <strong>Settings</strong> chooses the distro, cores, memory, disk and network.</p>
     <p><strong>Swap</strong>: programs that need more memory than the guest RAM use swap: memory kept on the disk, much slower than RAM but the page is not closed. On iPad, iPhone and Safari it is a swap disk in this browser's private storage (8 GB by default, never more than this browser's storage quota allows: Settings &gt; Memory shows the size really used and why) with a compressed part in RAM (zram) first, and Linux runs in a Web Worker; elsewhere a swap file on your Linux disk. Settings &gt; Memory &gt; <em>Swap</em> turns it off or changes the size (then restart Linux). To see it work, type <code>memtest 3G</code>: it fills 3 GB of memory and prints how much went to zram and to the swap disk, and the speed; it ends with <code>memtest OK</code>.</p>
   </fieldset>
@@ -339,7 +345,7 @@
 <input type="file" id="mountdir" webkitdirectory multiple hidden>
 <script src="vendor/xterm.js?v=1"></script>
 <script src="vendor/xterm-addon-web-links.js?v=1"></script>
-<script src="app.js?v=277"></script>
+<script src="app.js?v=278"></script>
 <script src="monitor.js?v=11"></script>
 </body>
 </html>

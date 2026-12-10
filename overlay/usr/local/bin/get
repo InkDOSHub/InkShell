@@ -1,0 +1,11 @@
+#!/bin/sh
+# get: bring files of this device (Files app, iCloud, Photos) into FOLDER (default: the current folder).
+# A button appears at the bottom of the screen; tap it and choose the files. Their paths are typed at the prompt.
+# How: an escape sequence (OSC 1337;InkGet=...) the page reads from the terminal output.
+case $1 in -h|--help) echo "usage: get [FOLDER]   (default: the current folder)" >&2; exit 0 ;; esac
+case $1 in -*) set -- "./$1" ;; esac
+d=$(realpath "${1:-.}") || exit 1
+[ -d "$d" ] || { echo "get: $1: not a folder" >&2; exit 1; }
+s=$(printf '%s' "$d" | busybox base64 -w0)
+{ printf '\033]1337;InkGet=%s\a' "$s" > /dev/tty; } 2>/dev/null || printf '\033]1337;InkGet=%s\a' "$s"
+echo "get: tap Choose files at the bottom of the screen (they go to $d)" >&2
