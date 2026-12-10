@@ -52,6 +52,7 @@ step() {
   if grep -q "$chk" "$d/out.$nm" && ! grep -qiE 'null function|call_indirect|RuntimeError|unreachable|out of bounds|Segmentation fault|Aborted|core dumped|Killed' "$d/out.$nm"; then
     st=OK; okn=$((okn + 1)); why=$(tail -n 1 "$d/out.$nm")
   else st=FAIL; why=$(grep -m 1 -iE 'error|null function|call_indirect|unreachable|fault|abort|killed|not found' "$d/out.$nm" || tail -n 1 "$d/out.$nm"); fi
+  why=$(printf '%s\n' "$why" | sed 's|[^ :]*/||g') # file paths shortened to their names (the error stays readable)
   printf '%-10s %8s   %-4s %.70s\n' "$nm" "$ms" "$st" "$why"
   res="$res $nm=$ms"; [ $st = FAIL ] && res="${res}F"; tot=$((tot + ms)); n=$((n + 1))
 }
@@ -149,14 +150,14 @@ printf '%s\n' \
   'done | sort -k2 -n -r > files.txt' \
   'echo "files: $(wc -l < files.txt), biggest: $(awk '\''NR == 1 { print $1 }'\'' files.txt)"' > report.sh
 step extract "tar gzip" '^ *[0-9]' extract
-step explore "find grep wc sort awk" 'functions: [0-9]' explore
-step edit "cp sed diff" 'changed lines: [1-9]' edit
-step git "git sed" 'commits: 2' gitwork
-step build "clang" 'objects: 2' build
+step explore "find grep wc sort awk" 'functions: *[0-9]' explore
+step edit "cp sed diff" 'changed lines: *[1-9]' edit
+step git "git sed" 'commits: *2' gitwork
+step build "clang" 'objects: *2' build
 step logs "awk sort uniq grep" 'bytes: [0-9]' logs
 step python "python3" '^pages' pyreport
 step sqlite "sqlite3 awk" '^100000,' db
 step backup "tar gzip diff" 'identical' backup
-step script "sh grep wc sort" 'files: [0-9]' script
+step script "sh grep wc sort" 'files: *[0-9]' script
 echo "total of $n steps: $tot ms ($okn OK)"
 echo "REALBENCH v$V $host$res total=$tot ok=$okn/$n"
