@@ -21,11 +21,12 @@ const PATH = 'export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbi
 const root = (cmd, args = [], o = {}) => vm.exec('/bin/busybox', ['sh', '-c', PATH + cmd, ...args], { user: 'root', timeout: 120000, ...o });
 const log = [];
 const fetchModule = async (sha) => { log.push('fetch ' + sha.slice(0, 8)); return mirror.has(sha) ? mirror.get(sha) : null; };
-const AWK = CODE === 'main' ? 'awk' : 'busybox awk'; // unkernel.js catalogSha, as in each branch
+// unkernel.js catalogSha, as in each branch
+const LOOKUP = (name) => CODE === 'main' ? "awk -F '\\t' -v n=" + name + " '!/^#/ && $1 == n { print $3; exit }' /etc/inksoc/wasm-catalog.local /etc/inksoc/wasm-catalog 2>/dev/null" : "busybox cat /etc/inksoc/wasm-catalog.local /etc/inksoc/wasm-catalog 2>/dev/null | busybox awk -F '\\t' -v n=" + name + " '!/^#/ && $1 == n { print $3; exit }'";
 const catalogSha = async (name) => {
   log.push('catalogSha ' + name);
-  const r = await root(AWK + " -F '\\t' -v n=" + name + " '!/^#/ && $1 == n { print $3; exit }' /etc/inksoc/wasm-catalog.local /etc/inksoc/wasm-catalog 2>/dev/null", [], { timeout: 20000 });
-  const sh = r && r.exitCode === 0 ? (r.stdout || '').trim() : '';
+  const r = await root(LOOKUP(name), [], { timeout: 20000 });
+  const sh = CODE === 'main' ? (r && r.exitCode === 0 ? (r.stdout || '').trim() : '') : (r ? (r.stdout || '').trim().split('\n')[0] : '');
   return /^[0-9a-f]{64}$/.test(sh) ? sh : null;
 };
 const refreshStub = async (name, mirrorOnly) => {
