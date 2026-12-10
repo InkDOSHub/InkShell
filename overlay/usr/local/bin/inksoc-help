@@ -1,55 +1,73 @@
 #!/bin/sh
+# help (alias of inksoc-help, item HELP-MAN): the commands of this terminal. help TOPIC = one section; help CMD = its --help.
+# man CMD shows the full manual page (installed on first use, needs the network).
 b=$(printf '\033[1m'); n=$(printf '\033[0m')
-cat <<T
-${b}Alpine Linux on InkSoC${n}
-This is the real Alpine Linux 3.21 (x86-64). Our engine plays the part of the
-Linux kernel, like WSL 1 does on Windows. Your files are kept in this browser.
-
-${b}Packages (apk)${n}
-  sudo apk update                 refresh the package lists
-  sudo apk add python3 git        install programs (search: apk search NAME)
-  sudo apk del NAME               remove one
-  apk info                        what is installed
-  Some names (python3, ruby) install a WebAssembly build: much faster here.
-  apk search NAME shows them as [wasm]; apk add --x86 NAME gets the x86 one.
-  sudo apk add --all-wasm         every WebAssembly program of the catalog (~200 MB)
-  Repositories: /etc/apk/repositories (main and community are on). To add
-  edge/testing:  echo https://dl-cdn.alpinelinux.org/alpine/edge/testing | sudo tee -a /etc/apk/repositories
-
-${b}Network${n}
-  Goes out through a public wisp server (chosen in the start panel: wisp or none).
-  wget, curl, git, apk, ssh to other machines work. Servers inside this
+[ -t 1 ] || { b=; n=; }
+sec() { # print section $1 (a line "@name" starts one; the text runs to the next "@")
+  awk -v s="$1" -v b="$b" -v n="$n" '/^@/ { on = ($2 == s); if (on) print b $3 " " $4 " " $5 " " $6 " " $7 " " $8 n; next } on' <<'T'
+@ start Alpine Linux in this browser
+  A real Linux kernel compiled to WebAssembly (unkernel) runs Alpine Linux (aarch64)
+  on this page. Your files stay in this browser's storage; nothing is sent anywhere.
+  The terminal's shell is BusyBox ash; scripts (#!/bin/sh) run with BusyBox sh too.
+  help TOPIC      one topic below          man CMD     the full manual of a command
+  CMD --help      the short help of most commands
+  Topics: files  clipboard  apk  wasm  network  speed  shell  keys
+@ files Files of this device
+  open FILE       Files panel with the file ready: Save to Files / Share (Photos, AirDrop, any app), Save, View
+  open .          Files panel at the current folder (open FOLDER: that folder)
+  open URL        a button at the bottom of the screen opens the link in a new tab
+  get [FOLDER]    a "Choose files" button: files of this device go to the current folder (or FOLDER),
+                  their paths are printed
+  files key       the Files panel: Select file brings files in (to ~/Inbox), tap a file to save it
+  Menu > Mount a folder   a folder of this device (iCloud Drive, On My iPad) appears at /mnt/NAME
+  Menu > Import / Export  bring a file in / take a file or folder out (a folder comes out as a .tar)
+  Safari asks for one tap before it shares, picks files or touches the clipboard: that is the button.
+@ clipboard Clipboard
+  COMMAND | pbcopy   copy the output to the clipboard of this device (up to 4 MB)
+  pbpaste            print the clipboard (pbpaste > notes.txt)
+  copy key           copy the whole terminal screen (the last 3000 lines)
+  Cmd+C / Cmd+V      with a keyboard: copy the selection / paste
+@ apk Packages (apk)
+  apk add NAME       install a program (a WebAssembly build when the catalog has one, else Alpine's)
+  apk del NAME       remove it               apk search NAME    find one
+  apk upgrade        update the installed programs
+  apk add --no-mirror NAME   the WebAssembly build from its release page (not this site's copy)
+  inkdos-setup       the tools of the InkDOS Hub commands (python3, ffmpeg, ImageMagick, qpdf, 7-Zip)
+  Menu > WASM programs   the WebAssembly catalog with one-tap install
+@ wasm WebAssembly programs
+  Programs of the WebAssembly catalog run directly in the browser: much faster than the Alpine (aarch64)
+  builds, which run through an emulator. apk add NAME picks them; your own entries go in
+  /etc/inksoc/wasm-catalog.local. js FILE runs JavaScript; inkvideo uses the device's video hardware
+  (WebCodecs): inkvideo info | decode IN | transcode IN OUT.
+@ network Network
+  wget, curl, git, apk and ssh go out through a relay (Settings > Network). Servers inside this
   terminal cannot be reached from outside.
-
-${b}SSH${n}
-  sudo apk add openssh-client
-  ssh user@example.com
-
-${b}Users${n}
-  sudo CMD        run one command as root (your password)
-  su              become root;  exit  to come back
-  passwd          change your password
-
-${b}Files${n}
-  The ⇡ button sends files from this device to your home folder; ⇣ downloads one.
-  ☰ Mount a folder: a folder of this device (iCloud Drive, On My iPad, a disk)
-  appears at /mnt/NAME. Files are read when a program opens them; what you
-  change or create there goes back into the real folder (read-only where the
-  browser does not let pages write to folders, e.g. Safari on iPhone).
-  Media:  sudo apk add ffmpeg   then e.g.  ffmpeg -i in.mov -c copy out.mp4
-  Copying streams (-c copy) is quick; re-encoding video is slow in this engine.
-  inkvideo        H.264/HEVC decode/transcode by the device's hardware (WebCodecs):
-                  inkvideo info [f] | decode in.mov [out.y4m] | transcode in.mov out.mp4 -s 1280x-1
-  The start panel's "Erase and start from zero" gives you a clean Alpine again.
-
-  dl URL [OUT]    download through the browser (much faster than wget here, https works):
-                  only registry.npmjs.org, files.pythonhosted.org, pypi.org
-
-${b}Speed${n}
-  bench           CPU, memory, compression and file test, with times
-  inkcheck        reliability checklist with a score (inkcheck --rounds 3; reload the page, then inkcheck --after)
-  inkmenu         InkDOS Hub menu: files, PDF, images, media (numbered; needs inkdos-setup once)
-
-${b}Not yet${n}
-  Programs with several threads, servers that listen on a port, graphical apps.
+  dl URL [OUT]       download through the browser (faster; npm and PyPI hosts only)
+@ speed Speed and checks
+  bench              CPU, hashing, compression, sort, files: BusyBox vs the faster builds installed here
+  inkcheck           reliability checklist with a score (reload the page, then inkcheck --after)
+  memtest 3G         fill memory, show how much went to zram and to the swap disk
+  Menu > Monitor     guest RAM, CPU and the page's memory
+@ shell Shell
+  inksh              which shell runs scripts: BusyBox (default) or dash (sudo inksh dash: faster
+                     scripts, less reliable; sudo inksh busybox undoes it)
+  sudo CMD           run one command as root (the console already is root)
+@ keys Keys and screen
+  Keys under the terminal: copy (the screen), paste, files (the Files panel), esc, tab, ctrl, ^C, ^D.
+  The menu (the machine icon at the top): WASM programs, Mount a folder, Import, Export, Monitor.
+  Settings: UPDATE (a red dot = a new version), distro, machine, memory, network, your Linux.
+  One Safari tab at a time: two tabs of this terminal write to the same saved disk.
 T
+}
+case $1 in
+  '') for s in start files clipboard apk wasm network speed shell keys; do sec $s; echo; done ;;
+  -h|--help) echo "usage: help [TOPIC|COMMAND]   topics: files clipboard apk wasm network speed shell keys" ;;
+  start|files|clipboard|apk|wasm|network|speed|shell|keys) sec "$1" ;;
+  open|get) sec files ;;
+  pbcopy|pbpaste|copy) sec clipboard ;;
+  bench|inkcheck|memtest) sec speed ;;
+  inksh|sudo) sec shell ;;
+  dl) sec network ;;
+  *) if command -v "$1" > /dev/null 2>&1; then "$1" --help 2>&1 | head -n 60; echo "(full manual: man $1)"
+     else echo "help: no topic or command '$1'; topics: files clipboard apk wasm network speed shell keys" >&2; exit 1; fi ;;
+esac
