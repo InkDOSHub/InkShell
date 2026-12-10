@@ -17,14 +17,17 @@ if [ -n "$D" ]; then
   cp "$D/etc/profile.d/zz-inksoc-snapshot.sh" /etc/profile.d/zz-inksoc-snapshot.sh
   # one list: each command is copied and made executable (a name missing here is not installed in the guest)
   for f in apk pip pip3 openssl inkvideo bench inkmenu memtest inkcheck dl js wget inksh open get pbcopy pbpaste man inksoc-help; do cp "$D/usr/local/bin/$f" /usr/local/bin/ && chmod 755 "/usr/local/bin/$f"; done
-  cp "$D/usr/local/libexec/clang-driver" "$D/usr/local/libexec/inksoc-tls" "$D/usr/local/libexec/inkvideo-webcodecs" /usr/local/libexec/
+  cp "$D/usr/local/libexec/clang-driver" "$D/usr/local/libexec/inksoc-tls" "$D/usr/local/libexec/inkvideo-webcodecs" "$D/usr/local/libexec/inksoc-curl-first" /usr/local/libexec/
   cp "$D/usr/local/libexec/inksoc-net" /usr/local/libexec/; cp "$D/usr/local/sbin/inksoc-net" /usr/local/sbin/
   chmod 755 /usr/local/libexec/inksoc-net /usr/local/sbin/inksoc-net
   cp "$D/usr/local/sbin/inksoc-uk-setup" /usr/local/sbin/
   cp "$D/usr/lib/inksoc/inkwasi" /usr/lib/inksoc/inkwasi
   cp "$D/usr/lib/inksoc/dash.wasm" /usr/lib/inksoc/dash.wasm # item SH-DEFAULT: dash, shipped here so /bin/sh needs no network
-  chmod 755 /usr/local/libexec/inkvideo-webcodecs /usr/local/libexec/clang-driver /usr/local/libexec/inksoc-tls /usr/local/sbin/inksoc-uk-setup /usr/lib/inksoc/inkwasi
+  chmod 755 /usr/local/libexec/inksoc-curl-first /usr/local/libexec/inkvideo-webcodecs /usr/local/libexec/clang-driver /usr/local/libexec/inksoc-tls /usr/local/sbin/inksoc-uk-setup /usr/lib/inksoc/inkwasi
 fi
+# CURL-FIRST: unkernel's small curl script (needs Alpine's curl for -I, -L...) -> ours: installs the catalog curl on first use
+c=/usr/local/bin/curl
+if [ -f $c ] && [ -x /usr/local/libexec/inksoc-curl-first ] && head -n 2 $c | grep -q '^real=/usr/bin/curl'; then cp /usr/local/libexec/inksoc-curl-first $c && chmod 755 $c; fi
 b=/proc/sys/fs/binfmt_misc
 [ -e $b/register ] || mount -t binfmt_misc binfmt_misc $b
 [ -e $b/wasi ] && echo -1 > $b/wasi

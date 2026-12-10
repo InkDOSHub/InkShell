@@ -1,0 +1,12 @@
+#!/bin/busybox sh
+# curl on first use (owner 10/12: "curl -sI https://..." right after the boot said "-I needs the real curl, and apk add curl
+# failed"). unkernel's Alpine image ships a small curl script (BusyBox wget underneath) that wants Alpine's own curl for -I, -L...;
+# inksoc-uk-setup puts this file in its place: the first call installs the catalog's curl (WebAssembly, ~370 KB, every option
+# of tools/wasm-tools/curl), which replaces this file, then runs the command with it.
+c=/usr/local/bin/curl
+echo "curl: first use, installing it (apk add curl)..." >&2
+# no network card (?net=0): no wait; otherwise one try, at most 90 s
+ip link show eth0 > /dev/null 2>&1 && INKSOC_APK_TRIES=1 INKSOC_RETRY_WAIT=1 timeout 90 apk add curl > /dev/null 2>&1
+if [ "$(head -c 4 "$c" 2>/dev/null | od -An -c | tr -d ' ')" = '\0asm' ]; then exec "$c" "$@"; fi
+echo "curl: could not install it (apk add curl needs the network once); wget works too: wget -qO- URL" >&2
+exit 2

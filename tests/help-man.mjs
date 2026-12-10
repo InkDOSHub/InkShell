@@ -77,6 +77,8 @@ try {
   const ml = await run('man ls > /tmp/m 2>&1; echo "rc=$?"; head -n 4 /tmp/m', 120000);
   check(!!ml && /rc=16/.test(ml) && /no manual page for ls/.test(ml) && /Usage: ls|usage: ls|BusyBox/i.test(ml), 'man ls offline: clear message + ls --help, exit 16');
   if (!(ml && /no manual page for ls/.test(ml))) note((ml || lastScr || '').split('\n').slice(-6).join(' | ').slice(-400));
+  const cf = await run('head -n 2 /usr/local/bin/curl | tail -n 1; curl -sI http://x.invalid; echo "rc=$?"', 60000);
+  check(!!cf && /curl on first use/.test(cf) && /could not install it/.test(cf) && /rc=2/.test(cf), 'CURL-FIRST: unkernel\'s curl script replaced; offline it says why, exit 2');
   const hx = await run('help nosuchthing; echo "rc=$?"', 20000);
   check(!!hx && /rc=1/.test(hx) && /no topic or command/.test(hx), 'help of an unknown name: message, exit 1');
 } catch (e) { check(false, 'error: ' + (e && e.stack || e)); }

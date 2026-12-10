@@ -2,7 +2,7 @@ name: HELP-MAN
 # Item HELP-MAN: help and man on the real page (WebKit), offline.
 on:
   pull_request:
-    paths: ['tests/help-man.mjs', '.github/workflows/help-man.yml', 'overlay/usr/local/bin/man', 'overlay/usr/local/bin/inksoc-help']
+    paths: ['tests/help-man.mjs', '.github/workflows/help-man.yml', 'overlay/usr/local/bin/man', 'overlay/usr/local/bin/inksoc-help', 'overlay/usr/local/libexec/inksoc-curl-first']
   workflow_dispatch:
 jobs:
   help-man:
