@@ -15,6 +15,7 @@ Regras simplificadas pelo dono em 10/12 ("autorizo quebrar a regra das regras: s
 - Resposta ao dono: português curto e simples, tabela quando ajudar, dizer se maior ou menor é melhor. Commit, PR e docs em inglês.
 - Entre 00h e 07h (SP) o dono dorme: não esperar resposta, seguir com o próximo passo seguro.
 - Antes de pedir rodada longa de CI, preferir 1 comando de copiar e colar p/ o dono medir no iPhone.
+- Pedi teste no aparelho e o dono não respondeu em 10 min: rodar sozinho o teste grande (CI do item) sem esperar mais.
 - Rodar só os testes do item (workflow do item), não a bateria inteira, quando der.
 - Ao mudar arquivo servido: subir o `?v=` dele (`app.js`, `unkernel.js`, `overlay.tar`, `inkwasi.js`, `wasi-worker.js`, `sw.js`, `monitor.js`).
 - Teste novo termina com bloco `=== SUMMARY ===` curto (OK/FAIL + números); ler só o resumo.
