@@ -31,7 +31,7 @@ const srv = http.createServer((req, res) => {
   } else { res.writeHead(200, { ...h, 'accept-ranges': 'bytes', 'content-length': size }); fs.createReadStream(p).pipe(res); }
 }).listen(PORT);
 
-const URL0 = `http://localhost:${PORT}/index.html?engine=unkernel&net=0`;
+const URL0 = `http://localhost:${PORT}/index.html?engine=unkernel&net=0${process.env.SWAPDISK ? '&swapdisk=' + process.env.SWAPDISK : ''}`; // SWAPDISK=1: kernel in a Web Worker (the WebKit default) also in Chromium
 const PROMPT = /Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m;
 const WARN = /did not start|I\/O error|copy in memory|NOT saved|failed/i;
 let ctx = null, p = null, prof = null;
