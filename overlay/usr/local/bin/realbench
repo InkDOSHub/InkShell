@@ -88,9 +88,9 @@ gitwork() {
   echo "commits: $(git log --oneline | wc -l)"
   cd "$d"
 }
-# 5. compile two real C files of the project
+# 5. compile two real C files of the project (-D_WASI_EMULATED_SIGNAL: a-Shell's clang makes WebAssembly too; native clang ignores it)
 build() {
-  clang -c -O1 -w -I$LUA/src $LUA/src/lstring.c -o lstring.o && clang -c -O1 -w -I$LUA/src $LUA/src/ltable.c -o ltable.o &&
+  clang -c -O1 -w -D_WASI_EMULATED_SIGNAL -I$LUA/src $LUA/src/lstring.c -o lstring.o && clang -c -O1 -w -D_WASI_EMULATED_SIGNAL -I$LUA/src $LUA/src/ltable.c -o ltable.o &&
   echo "objects: $(ls -l lstring.o ltable.o | wc -l)"
 }
 # 6. a web server log (100,000 lines, made once) and the usual questions: top visitors, errors, bytes sent, top pages
