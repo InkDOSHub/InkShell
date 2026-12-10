@@ -15,7 +15,7 @@
    Page parameters: ?mem=MiB (default 384), ?net=0, ?wisp=wss://..., ?data=0 (no persistent disk), ?ukmirror=0 (no
    stubs: apk downloads in the guest, as before). */
 import { createKernel, checkSupport, ConsoleRouter } from './vendor/unkernel/web.mjs?v=3';
-import { serveInkWasi } from './inkwasi.js?v=23';
+import { serveInkWasi } from './inkwasi.js?v=24';
 import { hostMount } from './mnt-fs.js?v=2';
 import { install as gcProbe } from './gcprobe.js?v=12';
 
@@ -52,7 +52,7 @@ function tzArgs() {
   } catch { return ''; }
 }
 const CONSOLE_USER = (new URLSearchParams(location.search).get('user') || 'root').replace(/[^a-z0-9_-]/g, '') || 'root';
-const OVERLAY = new URL('overlay.tar?v=116', location.href).href;
+const OVERLAY = new URL('overlay.tar?v=117', location.href).href;
 const MIRROR_TXT = new URL('catalog/mirror.txt?v=5', location.href).href;
 
 /* item M11d: catalog/mirror.txt (SHA256 TAB SIZE TAB PATH) -> Map sha256 -> { size, url }; its text goes to the guest */
@@ -466,7 +466,7 @@ export function boot({ emit }) {
     // item CAT-UPGRADE: an installed stub names a build the mirror lost (catalog update): the guest's catalog says which one is current
     const catalogSha = async (name) => {
       if (!/^[\w.+-]+$/.test(name)) return null;
-      const r = await root("awk -F '\\t' -v n=" + name + " '!/^#/ && $1 == n { print $3; exit }' /etc/inksoc/wasm-catalog.local /etc/inksoc/wasm-catalog 2>/dev/null", [], { timeout: 20000 });
+      const r = await root("busybox awk -F '\\t' -v n=" + name + " '!/^#/ && $1 == n { print $3; exit }' /etc/inksoc/wasm-catalog.local /etc/inksoc/wasm-catalog 2>/dev/null", [], { timeout: 20000 });
       const sh = r && r.exitCode === 0 ? (r.stdout || '').trim() : '';
       return /^[0-9a-f]{64}$/.test(sh) ? sh : null;
     };

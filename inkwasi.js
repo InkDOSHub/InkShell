@@ -141,10 +141,12 @@ async function fromMirror(srv, stub, remember) {
       const cs = await Promise.resolve(o.catalogSha(stub.name)).catch(() => null);
       if (cs && cs !== stub.sha && (bytes = await get(cs))) {
         sha = cs; size = bytes.length; note = `${stub.name}: updated to the new catalog version`;
-        if (o.refreshStub) Promise.resolve(o.refreshStub(stub.name, true)).catch(() => {}); // the stub itself, in the background
+        // item CATUP-LOOP: once per page per program; the refresh runs apk, whose own commands can be these same stale stubs
+        if (o.refreshStub && !srv.refreshed.has(stub.name)) { srv.refreshed.add(stub.name); Promise.resolve(o.refreshStub(stub.name, true)).catch(() => {}); }
       }
     }
-    if (!bytes && o.refreshStub) { // no newer build in the mirror: the real file from its release URL
+    if (!bytes && o.refreshStub && !srv.refreshed.has(stub.name)) { // no newer build in the mirror: the real file from its release URL (once per page)
+      srv.refreshed.add(stub.name);
       const r = await Promise.resolve(o.refreshStub(stub.name, false)).catch((err) => ({ ok: false, msg: String(err && err.message || err) }));
       if (r && r.ok) throw new Error(`${stub.name}: the mirror no longer has this build, so it was downloaded from its release page; run the command again`);
       throw new Error(`${stub.name}: the mirror no longer has this build and the download did not work (${r && r.msg || 'offline?'}); connect to the network and run: apk add --no-mirror ${stub.name}`);
@@ -156,6 +158,7 @@ async function fromMirror(srv, stub, remember) {
     const e = await compileEntry(bytes, 'uk:sha:' + sha);
     e.note = note;
     remember('sha:' + sha, e);
+    if (sha !== stub.sha) remember(key, e); // item CATUP-LOOP: the old stub runs the new build at once, no second lookup
     return e;
   })().finally(() => srv.mirrorGets.delete(key)));
   return srv.mirrorGets.get(key);
@@ -256,7 +259,7 @@ export function serveInkWasi(vsock, opts = {}) {
   const port = opts.port || INKWASI_PORT;
   const workerUrl = opts.workerUrl || new URL('./inkwasi-worker.js?v=21', import.meta.url);
   const shared = isNode || (typeof crossOriginIsolated !== 'undefined' && crossOriginIsolated);
-  const srv = { opts, log: opts.log, byPid: new Map(), programs: new Set(), mods: new Map(), sending: new Map(), mirrorGets: new Map(), idle: [], workerUrl, closed: false,
+  const srv = { opts, log: opts.log, byPid: new Map(), programs: new Set(), mods: new Map(), sending: new Map(), mirrorGets: new Map(), refreshed: new Set(), idle: [], workerUrl, closed: false,
     stats: { programs: 0, children: 0, received: 0, cached: 0, running: 0, mirror: 0 } };
   const bc = !shared && opts.sid ? listenServiceWorker(srv) : null;
   const keep = opts.modules || 8;
