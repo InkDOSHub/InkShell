@@ -1,0 +1,51 @@
+name: CATUP-PAGE
+# Item CATUP-LOOP: the owner's iPhone hang on the real page (WebKit): coreutils stub naming the old build, with BusyBox awk
+# or onetrue-awk (WebAssembly) as awk. code=main is the page live now; code=pr is this branch.
+on:
+  pull_request:
+    paths: ['tests/catup-page.mjs', '.github/workflows/catup-page.yml', 'inkwasi.js', 'overlay/usr/local/bin/apk', 'unkernel.js']
+  workflow_dispatch:
+jobs:
+  catup-page:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        code: [main, pr]
+        awk: [busybox, wasm]
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: code under test
+        run: |
+          cp tests/catup-page.mjs $RUNNER_TEMP/
+          if [ "${{ matrix.code }}" = main ]; then git checkout origin/main -- . ; fi
+          cp $RUNNER_TEMP/catup-page.mjs tests/
+          grep -o 'app.js?v=[0-9]*' index.html
+      - name: onetrue-awk in the page mirror (awk=wasm)
+        if: matrix.awk == 'wasm'
+        run: |
+          e=$(awk -F '\t' '$1 == "onetrue-awk"' overlay/etc/inksoc/wasm-catalog)
+          u=$(printf '%s' "$e" | cut -f2); s=$(printf '%s' "$e" | cut -f3); z=$(printf '%s' "$e" | cut -f4)
+          timeout 120 curl -fsSL --retry 3 -o catalog/awk.wasm "$u"
+          echo "$s  catalog/awk.wasm" | sha256sum -c
+          printf '%s\t%s\tawk.wasm\n' "$s" "$z" >> catalog/mirror.txt
+      - name: Playwright 1.65.1 (WebKit)
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
+      - name: CATUP-PAGE [CI-WebKit]
+        timeout-minutes: 12
+        shell: bash
+        env:
+          BROWSER: webkit
+          AWK: ${{ matrix.awk }}
+          CODE: ${{ matrix.code }}
+        continue-on-error: ${{ matrix.code == 'main' }}
+        run: set -o pipefail; timeout 700 node tests/catup-page.mjs 2>&1 | tee catup-page.log
+      - name: Summary
+        if: always()
+        run: '{ cat catup-page-summary.txt 2>/dev/null || { echo "=== SUMMARY ==="; echo "FAIL catup-page did not finish"; tail -n 8 catup-page.log; }; } | tee -a "$GITHUB_STEP_SUMMARY"'
