@@ -127,29 +127,27 @@ backup() {
 script() {
   sh report.sh $LUA
 }
-# the scripts of steps 7 and 10, written before the steps (a here-document inside $(...) stops a-Shell's sh)
-cat > report.py <<'PY'
-import collections, json, re
-pat = re.compile(r'^(\S+) .*?"(\S+) (\S+) [^"]*" (\d+) (\d+)$')
-ips, pages, codes, total = collections.Counter(), collections.Counter(), collections.Counter(), 0
-with open('access.log') as f:
-    for line in f:
-        m = pat.match(line)
-        if m:
-            ips[m.group(1)] += 1; pages[m.group(3)] += 1; codes[m.group(4)] += 1; total += int(m.group(5))
-with open('report.json', 'w') as f:
-    json.dump({'top_ips': ips.most_common(5), 'top_pages': pages.most_common(5), 'codes': codes, 'bytes': total}, f, indent=1)
-r = json.load(open('report.json'))
-print('pages', len(pages), 'codes', sorted(r['codes']), 'bytes', r['bytes'])
-PY
-cat > report.sh <<'SH'
-count() { grep -c "$2" "$1"; }
-for f in "$1"/src/*.c; do
-  n=$(wc -l < "$f"); fn=$(count "$f" '^[a-z].*('); inc=$(count "$f" '^#include')
-  echo "${f##*/} $n $fn $inc"
-done | sort -k2 -n -r > files.txt
-echo "files: $(wc -l < files.txt), biggest: $(awk 'NR == 1 { print $1 }' files.txt)"
-SH
+# the scripts of steps 7 and 10, written before the steps with printf: a-Shell's cat does not read here-documents (it waits for the keyboard)
+printf '%s\n' \
+  'import collections, json, re' \
+  'pat = re.compile(r'\''^(\S+) .*?"(\S+) (\S+) [^"]*" (\d+) (\d+)$'\'')' \
+  'ips, pages, codes, total = collections.Counter(), collections.Counter(), collections.Counter(), 0' \
+  'with open('\''access.log'\'') as f:' \
+  '    for line in f:' \
+  '        m = pat.match(line)' \
+  '        if m:' \
+  '            ips[m.group(1)] += 1; pages[m.group(3)] += 1; codes[m.group(4)] += 1; total += int(m.group(5))' \
+  'with open('\''report.json'\'', '\''w'\'') as f:' \
+  '    json.dump({'\''top_ips'\'': ips.most_common(5), '\''top_pages'\'': pages.most_common(5), '\''codes'\'': codes, '\''bytes'\'': total}, f, indent=1)' \
+  'r = json.load(open('\''report.json'\''))' \
+  'print('\''pages'\'', len(pages), '\''codes'\'', sorted(r['\''codes'\'']), '\''bytes'\'', r['\''bytes'\''])' > report.py
+printf '%s\n' \
+  'count() { grep -c "$2" "$1"; }' \
+  'for f in "$1"/src/*.c; do' \
+  '  n=$(wc -l < "$f"); fn=$(count "$f" '\''^[a-z].*('\''); inc=$(count "$f" '\''^#include'\'')' \
+  '  echo "${f##*/} $n $fn $inc"' \
+  'done | sort -k2 -n -r > files.txt' \
+  'echo "files: $(wc -l < files.txt), biggest: $(awk '\''NR == 1 { print $1 }'\'' files.txt)"' > report.sh
 step extract "tar gzip" '^ *[0-9]' extract
 step explore "find grep wc sort awk" 'functions: [0-9]' explore
 step edit "cp sed diff" 'changed lines: [1-9]' edit
