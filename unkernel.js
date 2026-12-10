@@ -15,7 +15,7 @@
    Page parameters: ?mem=MiB (default 384), ?net=0, ?wisp=wss://..., ?data=0 (no persistent disk), ?ukmirror=0 (no
    stubs: apk downloads in the guest, as before). */
 import { createKernel, checkSupport, ConsoleRouter } from './vendor/unkernel/web.mjs?v=3';
-import { serveInkWasi } from './inkwasi.js?v=23';
+import { serveInkWasi } from './inkwasi.js?v=24';
 import { hostMount } from './mnt-fs.js?v=2';
 import { install as gcProbe } from './gcprobe.js?v=12';
 
@@ -466,8 +466,11 @@ export function boot({ emit }) {
     // item CAT-UPGRADE: an installed stub names a build the mirror lost (catalog update): the guest's catalog says which one is current
     const catalogSha = async (name) => {
       if (!/^[\w.+-]+$/.test(name)) return null;
-      const r = await root("awk -F '\\t' -v n=" + name + " '!/^#/ && $1 == n { print $3; exit }' /etc/inksoc/wasm-catalog.local /etc/inksoc/wasm-catalog 2>/dev/null", [], { timeout: 20000 });
-      const sh = r && r.exitCode === 0 ? (r.stdout || '').trim() : '';
+      const t = performance.now(); console.log('[inkwasi] catup catalogSha start ' + name);
+      const r = await root("busybox cat /etc/inksoc/wasm-catalog.local /etc/inksoc/wasm-catalog 2>/dev/null | busybox awk -F '\\t' -v n=" + name + " '!/^#/ && $1 == n { print $3; exit }'", [], { timeout: 20000 });
+      // item CATUP-LOOP: wasm-catalog.local is missing on most devices; BusyBox awk stopped at it (exit 1, no output): cat both first
+      const sh = r ? (r.stdout || '').trim().split('\n')[0] : '';
+      console.log('[inkwasi] catup catalogSha done in ' + Math.round(performance.now() - t) + ' ms, exit ' + (r && r.exitCode));
       return /^[0-9a-f]{64}$/.test(sh) ? sh : null;
     };
     const refreshStub = async (name, mirrorOnly) => { // "apk add NAME" (stub for the new build) or "apk add --no-mirror NAME" (real file, release URL)
