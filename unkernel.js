@@ -53,7 +53,7 @@ function tzArgs() {
   } catch { return ''; }
 }
 const CONSOLE_USER = (new URLSearchParams(location.search).get('user') || 'root').replace(/[^a-z0-9_-]/g, '') || 'root';
-const OVERLAY = new URL('overlay.tar?v=125', location.href).href;
+const OVERLAY = new URL('overlay.tar?v=126', location.href).href;
 const MIRROR_TXT = new URL('catalog/mirror.txt?v=5', location.href).href;
 
 /* item M11d: catalog/mirror.txt (SHA256 TAB SIZE TAB PATH) -> Map sha256 -> { size, url }; its text goes to the guest */
@@ -364,8 +364,12 @@ function noSupport(why) { // the x86 engine left the page (X86-OUT): no other en
 
 export function boot({ emit }) {
   const q = new URLSearchParams(location.search);
-  const out = (text) => emit({ type: 'out', text });
+  // BOOT-BANNER: the boot steps share one line that is rewritten (status); any other output first clears it
+  let stLine = true; // app.js left its "[ .. ] Starting Linux" line open
+  const out = (text) => { if (stLine) { stLine = false; text = '\r\x1b[2K' + text; } emit({ type: 'out', text }); };
   const dim = (s) => out('\x1b[2m' + s + '\x1b[0m\r\n');
+  const status = (s) => { emit({ type: 'out', text: '\r\x1b[2K\x1b[2m' + s + '\x1b[0m' }); stLine = true; };
+  let machine = '';
   // boot steps as lines, like unkernel.dev ([ .. ] / [ OK ] with times), so a slow start does not look frozen
   const STEP = { compile: 'Compiling the kernel', worker: 'Started the CPU workers', boot: 'Starting Linux' };
   let dl = false;
@@ -374,14 +378,14 @@ export function boot({ emit }) {
     const ms = Math.round(performance.now() - t0);
     if (p.stage === 'download') {
       const pct = p.total ? Math.floor(100 * p.loaded / p.total) + '%' : mb(p.loaded || 0);
-      if (p.done) { out('\r\x1b[2K'); dim('[ OK ] Downloaded the ' + (p.what || 'kernel') + (p.total ? ', ' + mb(p.total) : '') + ' (' + ms + ' ms)'); dl = false; }
-      else { out('\r\x1b[2K\x1b[2m[ .. ] Downloading the ' + (p.what || 'kernel') + ' ' + pct + '\x1b[0m'); dl = true; }
+      if (p.done) { status('[ .. ] Downloaded the ' + (p.what || 'kernel') + (p.total ? ', ' + mb(p.total) : '') + ' (' + ms + ' ms)'); dl = false; }
+      else { status('[ .. ] Downloading the ' + (p.what || 'kernel') + ' ' + pct); dl = true; }
       return;
     }
     if (p.stage === last) return;
-    if (dl) { out('\r\x1b[2K'); dl = false; }
-    if (p.stage === 'compiled') dim('[ OK ] Compiled the kernel' + (p.ms ? ' (' + Math.round(p.ms) + ' ms)' : ''));
-    else if (STEP[p.stage]) dim((p.stage === 'worker' ? '[ OK ] ' : '[ .. ] ') + STEP[p.stage] + ' (' + ms + ' ms)');
+    dl = false;
+    if (p.stage === 'compiled') status('[ .. ] Compiled the kernel' + (p.ms ? ' (' + Math.round(p.ms) + ' ms)' : ''));
+    else if (STEP[p.stage]) status('[ .. ] ' + STEP[p.stage] + ' (' + ms + ' ms)');
   }
   let swap = false, zram = false, dataRoomMB = -1, swapDev = 0, swapIdx = [], swapMB = 8192, swapWhy = '', vm = null, lock = null, dead = false, started = false, size = null, wasi = null, home = '/root';
   // item BF1: a saved disk that fails (IndexedDB write error, or the catalog cannot start on it) -> Linux again with
@@ -686,7 +690,7 @@ export function boot({ emit }) {
       emit({ type: 'done', boot: true, error: 'no JSPI in this browser' });
       return;
     }
-    dim('[ OK ] Checked browser features (' + Math.round(performance.now() - t0) + ' ms)');
+    status('[ .. ] Checked browser features (' + Math.round(performance.now() - t0) + ' ms)');
     // item R4: the Turnstile check for our relay runs while the swap and disks are prepared (awaited at the relay pick)
     if (m.network !== 'off' && q.get('net') !== '0') for (const u of relayFromQuery(q.get('wisp')).list) if (ownRelay(u)) relayWithToken(u).catch(() => {});
     // Settings (app.js, start message `uk`): cores, memory, disk size, relays; the address (?mem=, ?net=0, ?wisp=) wins
@@ -749,9 +753,10 @@ export function boot({ emit }) {
     dataRoomMB = opfsData ? await dataRoom(plan, swapSpecs ? plan.mb : 0) : -1; // the OPFS disk only (IndexedDB has its own limits)
     info.dataRoom = dataRoomMB;
     const WORKER = SMP || !!swapSpecs || opfsData;
-    if (cpus > 1) dim('[ .. ] ' + (SMP ? 'Kernel in Web Workers (' + cpus + ' CPUs)' : 'Kernel in the page: 1 CPU (more need an isolated page)'));
-    else if (WORKER) dim('[ .. ] Kernel in a Web Worker (swap ' + swapMB + ' MB in this browser\'s storage' + (swapWhy && swapWhy !== 'the setting' ? ', capped: ' + swapWhy : '') + ')');
-    dim('[ .. ] Machine: ' + cpus + (cpus > 1 ? ' CPUs, ' : ' CPU, ') + mem + ' MiB of memory');
+    // one summary line when Linux is up (onUserspace): CPUs, memory, swap
+    machine = 'Machine: ' + cpus + (cpus > 1 ? ' CPUs, ' : ' CPU, ') + mem + ' MiB of memory' + (swapMB > 0 && swapDev !== 0 ? ', swap ' + (swapMB >= 1024 ? Math.round(swapMB / 1024) + ' GB' : swapMB + ' MB') : '') +
+      (cpus > 1 && !SMP ? ' (1 CPU used: more need an isolated page)' : '') + (swapWhy && swapWhy !== 'the setting' ? ' (swap capped: ' + swapWhy + ')' : '');
+    status('[ .. ] Starting Linux');
     // item R1: own relay first, then anura.pro, then the public mercurywork relay (the old Hub relay stays out)
     let net;
     if (m.network !== 'off' && q.get('net') !== '0') {
@@ -769,7 +774,7 @@ export function boot({ emit }) {
       decide.catch(() => {});
       let pick = await Promise.race([decide, new Promise((r) => setTimeout(() => r(null), NET_WAIT_MS))]);
       info.relayWaitMs = Math.round(performance.now() - t0);
-      if (!pick) { live = false; info.relayLate = true; pick = { url: ANURA_WISP, servers: [ANURA_WISP, PUBLIC_WISP], skipped: [] }; dim('[network: relay check still running, starting with the public relays]'); }
+      if (!pick) { live = false; info.relayLate = true; pick = { url: ANURA_WISP, servers: [ANURA_WISP, PUBLIC_WISP], skipped: [] }; console.log('[network: relay check still running, starting with the public relays]'); }
       for (const u of pick.skipped) dim('[network: relay ' + new URL(u).host + ' did not answer, trying the next]');
       if (pick.skipped.length) info.relaySkipped = pick.skipped.map(bare);
       info.relay = bare(pick.url);
@@ -803,9 +808,9 @@ export function boot({ emit }) {
     let last = '';
     // kernel log lines go to the browser console (important ones also to the terminal, dim); programs' output to xterm
     const router = new ConsoleRouter({
-      onKernelLine: (line, { important }) => { console.log('[kernel] ' + line); if (important) dim(line); },
+      onKernelLine: (line, { important }) => { console.log('[kernel] ' + line); if (important && !/: detected capacity change from|Adding \d+k swap on/.test(line)) dim(line); }, // zram/disk size and swap-on notes: console only
       onUserOutput: (text) => out(text),
-      onUserspace: (why) => { info.userspace = [why, Math.round(performance.now() - t0)]; dim('[ OK ] Started Linux (' + info.userspace[1] + ' ms)'); },
+      onUserspace: (why) => { info.userspace = [why, Math.round(performance.now() - t0)]; dim('[ OK ] Started Linux (' + info.userspace[1] + ' ms) · ' + machine); },
     });
     // ?ukfail=1 (tests): a boot that fails; ?uktimeout=MS (default 300000): a boot slower than that counts as failed
     const limit = Math.max(1000, parseInt(q.get('uktimeout'), 10) || 300000);
@@ -843,12 +848,20 @@ export function boot({ emit }) {
     // item M7: the Hub terminal commands need python3, ffmpeg, ImageMagick, qpdf, 7-Zip: `inkdos-setup` installs them on demand
     const hubLine = fetch(new URL('inkdos-setup.sh?v=1', location.href)).then((r) => r.ok ? r.text() : Promise.reject(new Error(r.status)))
       .then((t) => vm && vm.exec('/bin/busybox', ['sh', '-c', 'cat > /usr/local/bin/inkdos-setup && chmod +x /usr/local/bin/inkdos-setup'], { user: 'root', input: t }))
-      .then(() => dim('Hub terminal commands (apps/comandos): run  inkdos-setup  once to install their tools (python3, ffmpeg, ImageMagick, qpdf, 7-Zip).'))
+      .then(() => {})
       .catch((e) => console.log('inkdos-setup not installed: ' + (e && e.message || e)));
     if (dead) { vm.stop(); return; }
     for (const x of later.splice(0)) handle(x);
     const me = vm, myLock = lock;
-    const setupP = setupWasi().then(() => { if (vm === me) { setupDone = true; if (myLock && myLock.mode === 'persistent') try { localStorage.setItem('uk-disk-engine', UK_VERSION); } catch (e) {} if (info.dataOpfs) clearMovedIdb(); keptModules().then(keepFiles, () => keepFiles()); } if (wasi && vm === me) { dim('WebAssembly catalog: apk add NAME (or the menu, WASM programs); inkvideo uses this browser\'s WebCodecs.'); storePump(); } },
+    // BOOT-BANNER: the last welcome line: kernel version, shell and its version, what /bin/sh is
+    const sysLine = () => root('uname -r; busybox 2>&1 | head -n 1; [ -e /data/.inksoc-sh-dash ] && echo dash || echo busybox').then((r) => {
+      const [kr, bb, sh] = String(r && r.stdout || '').split('\n');
+      const bv = (/v(\d[\w.]*)/.exec(bb || '') || [])[1] || '?';
+      const line = 'Linux ' + (kr || '?') + ' (unkernel ' + UK_VERSION.split('-')[0] + ', WebAssembly) · shell: BusyBox ash ' + bv + ' · /bin/sh: ' + (sh === 'dash' ? 'dash 0.5.12' : 'BusyBox sh') + ' · type help';
+      // nothing typed yet: this line takes the place of the first prompt, the Enter of freshPrompt prints the prompt below it
+      if (!typed) out('\r\x1b[2K\x1b[2m' + line + '\x1b[0m'); else dim(line);
+    }, () => {});
+    const setupP = setupWasi().then(() => { if (vm === me) { setupDone = true; if (myLock && myLock.mode === 'persistent') try { localStorage.setItem('uk-disk-engine', UK_VERSION); } catch (e) {} if (info.dataOpfs) clearMovedIdb(); keptModules().then(keepFiles, () => keepFiles()); } if (wasi && vm === me) { storePump(); return sysLine(); } },
       (e) => {
         if (vm !== me) return;
         const why = 'error: ' + (e && e.message || e);

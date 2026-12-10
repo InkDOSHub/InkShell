@@ -39,19 +39,21 @@ try {
   await p.evaluate(() => { if (!w) $('start').click(); });
   up = await upMs(240000);
   check(up >= 0, 'boot reaches the prompt (' + up + ' ms)');
-  check(await until(/WebAssembly catalog: apk add NAME/, 120000), 'the welcome lines appear (catalog line)');
+  check(await until(/· type help/, 120000), 'the welcome lines appear (system line: kernel, shell)');
   await new Promise((r) => setTimeout(r, 4000)); // late lines would come now
-  const s = (await text()).replace(/\s+$/, '');
+  const s = (await text()).replace(/\s+$/, ''); if (process.env.SHOW) console.log('---- screen ----\n' + s);
   const lines = s.split('\n').map((l) => l.replace(/\s+$/, '')).filter((l) => l !== '');
   tail = lines.slice(-4).join(' | ');
   const last = lines[lines.length - 1] || '';
   const idx = (re) => lines.map((l, i) => re.test(l) ? i : -1).filter((i) => i >= 0).pop();
   const pr = lines.length - 1;
   check(/[$#⇒]$/.test(last), 'BOOT-ORDER: the last visible line is the prompt', last);
-  for (const [n, re] of [['catalog line', /WebAssembly catalog: apk add NAME/], ['Hub commands line', /Hub terminal commands/], ['zram kernel line', /zram0: detected capacity change/]]) {
+  for (const [n, re] of [['system line', /· type help/]]) {
     const i = idx(re);
     check(i === undefined || i < pr, 'BOOT-ORDER: ' + n + ' is before the prompt', 'line ' + i + ' of ' + pr);
   }
+  check(!/zram0: detected capacity change|Hub terminal commands|WebAssembly catalog: apk add/.test(s), 'BOOT-BANNER: no zram, Hub or catalog lines');
+  check(/Started Linux \(\d+ ms\) · Machine: /.test(s) && !/Compiled the kernel|Checked browser features/.test(s), 'BOOT-BANNER: boot steps fold into one line', (s.match(/[^\n]*Started Linux[^\n]*/) || [''])[0]);
   check(await run('after', 60000), 'the shell still runs a command');
   const n = await p.evaluate(async () => {
     const m = /import\('\.\/unkernel\.js\?v=(\d+)'\)/.exec(await (await fetch('app.js')).text());

@@ -49,7 +49,7 @@ const boot = async (how) => {
   const t0 = Date.now();
   if (how === 'reload') await p.reload(); else await p.goto(URL0);
   await p.evaluate(() => { if (!w) $('start').click(); });
-  const s = await until(PROMPT, 120000) && await until(/WebAssembly catalog:[^\n]*\n/, 30000); // CATUP-LOOP: the last welcome line, then type (a command typed earlier was lost)
+  const s = await until(PROMPT, 120000) && await until(/· type help[^\n]*\n/, 30000); // CATUP-LOOP / BOOT-BANNER: the last welcome line, then type (a command typed earlier was lost)
   const r = s ? { ms: Date.now() - t0, warn: ((s.match(new RegExp('[^\\n]*(?:' + WARN.source + ')[^\\n]*', 'gi')) || []).slice(0, 2).join(' | ')).slice(0, 160) } : null;
   if (s) await p.waitForTimeout(3000);
   return r;
