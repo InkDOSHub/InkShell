@@ -120,7 +120,9 @@ st_big() {
   rm -f "$T/big" "$T/b10" "$T/blk"; sync
   [ -n "$want" ] && [ "$want" = "$got" ] || { echo "sha256 differs after read back ($(short "$want") vs $(short "$got"))"; return 1; }
   w=$((t1 - t0)); [ $w -ge 1 ] || w=1; rd=$((t2 - t1)); [ $rd -ge 1 ] || rd=1; hf=$((t3 - t2)); [ $hf -ge 1 ] || hf=1; hp=$((t4 - t3)); [ $hp -ge 1 ] || hp=1
-  echo "$mb MB written ($((mb * 1000 / w)) MB/s), read back ($((mb * 1000 / rd)) MB/s), sha256 of the file $((mb * 1000 / hf)) MB/s, through a pipe $((mb * 1000 / hp)) MB/s, matches, deleted"
+  # /proc/uptime ticks are 10 ms: a read from the page cache can finish in one tick, so a MB/s figure would be fake
+  if [ $((t2 - t1)) -lt 20 ]; then rs="from memory cache, under 20 ms"; else rs="$((mb * 1000 / rd)) MB/s"; fi
+  echo "$mb MB written ($((mb * 1000 / w)) MB/s), read back ($rs), sha256 of the file $((mb * 1000 / hf)) MB/s, through a pipe $((mb * 1000 / hp)) MB/s, matches, deleted"
 }
 st_mem() {
   mb=${INKCHECK_MEM_MB:-150}
