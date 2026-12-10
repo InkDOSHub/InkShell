@@ -1,0 +1,17 @@
+#!/bin/sh
+# pbpaste: print the clipboard of this device (like macOS). Example: pbpaste > notes.txt
+# Safari needs a tap: a Paste button appears at the bottom of the screen (then the system's Paste bubble).
+# How: an escape sequence (OSC 1337;InkPaste=...) asks the page; the page writes the text to a file in /tmp.
+case $1 in -h|--help) echo "usage: pbpaste [> FILE]" >&2; exit 0 ;; esac
+f=/tmp/.pbpaste.$$
+rm -f "$f" "$f.ok"
+trap 'rm -f "$f" "$f.ok"' EXIT
+trap 'exit 130' INT TERM
+{ printf '\033]1337;InkPaste=%s\a' "$(printf %s "$f" | busybox base64 -w0)" > /dev/tty; } 2>/dev/null || { echo "pbpaste: needs the terminal" >&2; exit 1; }
+echo "pbpaste: tap Paste at the bottom of the screen" >&2
+i=0
+while [ ! -e "$f.ok" ]; do
+  sleep 1; i=$((i + 1))
+  [ $i -lt 120 ] || { echo "pbpaste: no paste in 2 minutes" >&2; exit 1; }
+done
+cat "$f"

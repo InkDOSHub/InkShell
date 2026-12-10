@@ -1,0 +1,27 @@
+name: TERM-OPEN
+# Item TERM-OPEN: open / get / pbcopy / pbpaste on the real page (WebKit): escape sequences, the #ask button, the Files panel.
+on:
+  pull_request:
+    paths: ['tests/term-open.mjs', '.github/workflows/term-open.yml', 'overlay/usr/local/bin/open', 'overlay/usr/local/bin/get', 'overlay/usr/local/bin/pbcopy', 'overlay/usr/local/bin/pbpaste']
+  workflow_dispatch:
+jobs:
+  term-open:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Playwright 1.65.1 (WebKit)
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
+      - name: TERM-OPEN [CI-WebKit]
+        timeout-minutes: 10
+        shell: bash
+        env:
+          BROWSER: webkit
+        run: set -o pipefail; timeout 540 node tests/term-open.mjs 2>&1 | tee term-open.log
+      - name: Summary
+        if: always()
+        run: '{ cat term-open-summary.txt 2>/dev/null || { echo "=== SUMMARY ==="; echo "FAIL term-open did not finish"; tail -n 8 term-open.log; }; } | tee -a "$GITHUB_STEP_SUMMARY"'

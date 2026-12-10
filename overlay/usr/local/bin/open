@@ -1,0 +1,15 @@
+#!/bin/sh
+# open: like macOS open, for this page. Needs a tap where the browser asks for one (Safari rule).
+#   open FILE    the Files panel with FILE ready: Save to Files / Share (Photos, AirDrop, any app), Save, View
+#   open FOLDER  the Files panel at that folder (open . = here)
+#   open URL     a button at the bottom of the screen opens it in a new tab
+# How: an escape sequence (OSC 1337;InkOpen=...) the page reads from the terminal output.
+osc() { s=$(printf '%s' "$2" | busybox base64 -w0); { printf '\033]1337;%s=%s\a' "$1" "$s" > /dev/tty; } 2>/dev/null || printf '\033]1337;%s=%s\a' "$1" "$s"; }
+case $1 in
+  ''|-h|--help) echo "usage: open FILE | open FOLDER (open . = here) | open URL" >&2; [ -n "$1" ]; exit $? ;;
+  http://*|https://*) osc InkOpenUrl "$1"; echo "open: tap Open at the bottom of the screen" >&2 ;;
+  *) [ -e "$1" ] || { echo "open: $1: no such file or folder" >&2; exit 1; }
+     case $1 in -*) set -- "./$1" ;; esac
+     p=$(realpath "$1") || exit 1
+     if [ -d "$p" ]; then osc InkOpenDir "$p"; else osc InkOpen "$p"; fi ;;
+esac
