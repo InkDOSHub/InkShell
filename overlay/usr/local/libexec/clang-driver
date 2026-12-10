@@ -4,7 +4,8 @@
 # other programs itself, so this driver asks it for its plan ("clang -###": the compile, which runs
 # inside clang, and the wasm-ld link) and runs each step as its own program. Target wasm32-wasip1,
 # sysroot /usr/local/lib/clang-wasm/sysroot (wasi-libc, libc++). The output is made executable and
-# linked with chdir (relative paths follow the shell's folder). No threads, no setjmp, C++ without exceptions.
+# linked with chdir (relative paths follow the shell's folder). No threads, no setjmp, C++ without exceptions;
+# signal(), clock(), mmap() and getpid() come from wasi-libc's small emulations.
 D=/usr/local/lib/clang-wasm
 S=$D/sysroot
 B=$D/bin
@@ -47,10 +48,12 @@ while IFS= read -r line <&3; do
   t=${1##*/}; shift
   [ -e "$B/$t" ] || case $1 in -cc1*) t=clang ;; *) t=wasm-ld ;; esac
   exe=
+  # wasi-libc hides signal.h, clock(), mmap and getpid() unless asked: turn the small emulations on, so ordinary C (Lua, ...) builds
+  if [ "$1" = -cc1 ]; then set -- "$@" -D_WASI_EMULATED_SIGNAL -D_WASI_EMULATED_PROCESS_CLOCKS -D_WASI_EMULATED_MMAN -D_WASI_EMULATED_GETPID; fi
   if [ "$t" = wasm-ld ]; then
     prev=; lc=
     for a in "$@"; do [ "$prev" = -o ] && exe=$a; [ "$a" = -lc ] && lc=1; prev=$a; done
-    if [ -n "$lc" ]; then set -- "$@" --undefined=chdir; fi
+    if [ -n "$lc" ]; then set -- "$@" --undefined=chdir -lwasi-emulated-signal -lwasi-emulated-process-clocks -lwasi-emulated-mman -lwasi-emulated-getpid; fi
   fi
   "$B/$t" "$@" 3<&- || exit $?
   if [ -n "$exe" ] && [ -f "$exe" ]; then chmod +x "$exe"; fi

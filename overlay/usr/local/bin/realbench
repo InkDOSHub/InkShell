@@ -47,9 +47,9 @@ step() {
   for t in $need; do if ! have "$t"; then printf '%-10s %8s   %s\n' "$nm" - "($t not found)"; res="$res $nm=-"; return; fi; done
   s=$(now); $fn > "$d/out.$nm" 2>&1; e=$(now); ms=$((e - s - base)); [ $ms -lt 0 ] && ms=0
   # OK only with the expected output AND no crash line (a WebAssembly trap, a signal): a step that fails fast is not "fast"
-  if grep -q "$chk" "$d/out.$nm" && ! grep -qiE 'null function|RuntimeError|unreachable|out of bounds|Segmentation fault|Aborted|core dumped|Killed' "$d/out.$nm"; then
+  if grep -q "$chk" "$d/out.$nm" && ! grep -qiE 'null function|call_indirect|RuntimeError|unreachable|out of bounds|Segmentation fault|Aborted|core dumped|Killed' "$d/out.$nm"; then
     st=OK; okn=$((okn + 1)); why=$(tail -n 1 "$d/out.$nm")
-  else st=FAIL; why=$(grep -m 1 -iE 'error|null function|unreachable|fault|abort|killed|not found' "$d/out.$nm" || tail -n 1 "$d/out.$nm"); fi
+  else st=FAIL; why=$(grep -m 1 -iE 'error|null function|call_indirect|unreachable|fault|abort|killed|not found' "$d/out.$nm" || tail -n 1 "$d/out.$nm"); fi
   printf '%-10s %8s   %-4s %s\n' "$nm" "$ms" "$st" "$(echo "$why" | cut -c1-70)"
   res="$res $nm=$ms"; [ $st = FAIL ] && res="${res}F"; tot=$((tot + ms)); n=$((n + 1))
 }
