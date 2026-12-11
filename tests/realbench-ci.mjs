@@ -38,10 +38,10 @@ p.on('console', (m) => {
   if (mm) { const n = mm[1].split('/').pop(); progs.set(n, (progs.get(n) || 0) + 1); nProg++; }
   else if (/call_indirect|signature|RuntimeError/i.test(t)) say('[console] ' + t.slice(0, 300));
 });
-const text = () => p.evaluate(() => { const b = term.buffer.active; let s = ''; for (let i = 0; i < b.length; i++) s += b.getLine(i).translateToString(true) + '\n'; return s; }).then(strip);
+const text = () => p.evaluate(() => { const b = term.buffer.active; let s = ''; for (let i = 0; i < b.length; i++) { const l = b.getLine(i); s += (i && !l.isWrapped ? '\n' : '') + l.translateToString(!b.getLine(i + 1)?.isWrapped); } return s + '\n'; }).then(strip);
 const until = async (re, ms) => { const t0 = Date.now(); for (;;) { const s = await text(); if (re.test(s)) return s; if (Date.now() - t0 > ms) { say('---- terminal ----\n' + s.slice(-2500)); return null; } await p.waitForTimeout(500); } };
 const send = (t) => p.evaluate((t) => send(t), t);
-const lines = []; let bad = 0, err = '', rb = '';
+const lines = []; let bad = 0, err = '', rb = '', forkUs = NaN;
 try {
   await p.goto(BASE + '?engine=unkernel&wasiprof=1');
   await p.evaluate(() => { if (!w) $('start').click(); });
@@ -58,6 +58,11 @@ try {
   await p.evaluate(() => $('dl-x').click());
   await send('ls -l /tmp/imp/lua.tgz; echo imp-done\r');
   if (!(await until(/^imp-done\s*$/m, 30000))) throw new Error('import of lua.tgz');
+  // NOPROC-MEASURE: the Linux cost of one program start = a loop of 50 `/bin/true` (busybox: fork + exec, no WebAssembly)
+  // minus a loop of 50 `:` (shell builtin, no process)
+  await send('t0=$(date +%s%N); i=0; while [ $i -lt 50 ]; do /bin/true; i=$((i+1)); done; t1=$(date +%s%N); i=0; while [ $i -lt 50 ]; do :; i=$((i+1)); done; t2=$(date +%s%N); echo "forkexec $(( (t1 - t0 - (t2 - t1)) / 50000 ))us"\r');
+  const fe = await until(/^forkexec -?\d+us\s*$/m, 120000);
+  forkUs = fe ? +/^forkexec (-?\d+)us/m.exec(fe)[1] : NaN;
   // install first (not timed by realbench either), then run it once
   await send('REALBENCH_TGZ=/tmp/imp/lua.tgz realbench; echo rb-$((1+1))\r');
   const out = await until(/^rb-2\s*$/m, 1500000);
@@ -69,13 +74,18 @@ try {
   if (+m[3] !== +m[4]) bad++;
 } catch (e) { err = String(e && e.stack || e); say('ERROR ' + err); bad++; }
 await browser.close().catch(() => {});
-const pf = [...rb.matchAll(/wasiprof (\d+) programs, average ms: before ([\d.]+)/g)].map((x) => [+x[1], +x[2]]);
-const pfN = pf.reduce((a, x) => a + x[0], 0), pfB = pfN ? pf.reduce((a, x) => a + x[0] * x[1], 0) / pfN : NaN;
+// wasiprof blocks (each = the next 20 programs, printed on the terminal) that come after realbench's first step line:
+// the programs realbench itself started (installs before it are left out), to the nearest 20
+const rbRun = rb.slice(Math.max(0, rb.search(/^extract\s+\d+/m)));
+const pf = [...rbRun.matchAll(/wasiprof (\d+) programs, average ms: before ([\d.]+) .*?\| hello ([\d.]+) \| start ([\d.]+) .*?\| run ([\d.]+) .*?\| end ([\d.]+)/g)].map((x) => x.slice(1).map(Number));
+const pfN = pf.reduce((a, x) => a + x[0], 0), avg = (k) => pfN ? pf.reduce((a, x) => a + x[0] * x[k], 0) / pfN : NaN;
+const pfB = avg(1), pfOver = avg(2) + avg(3) + avg(5), pfRun = avg(4);
 const tot = +((/total of \d+ steps: (\d+) ms/.exec(rb) || [])[1] || NaN);
 const top = [...progs.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([n, c]) => n + ' ' + c).join(', ');
 const sum = ['=== SUMMARY ===', `REALBENCH-CI [${TAG} ${ver}]: ${bad ? 'FAIL' : 'OK'} (total ${tot} ms, smaller is better)`, ...lines,
-  `WebAssembly programs started: ${nProg} (console); wasiprof blocks: ${pfN} programs, average "before" ${pfB.toFixed ? pfB.toFixed(1) : pfB} ms`,
-  `NOPROC-MEASURE estimate: ${nProg} x ${Number.isFinite(pfB) ? pfB.toFixed(1) : '?'} ms = ${Number.isFinite(pfB) ? Math.round(nProg * pfB) : '?'} ms of ${tot} (${Number.isFinite(pfB) && tot ? Math.round(100 * nProg * pfB / tot) : '?'}%; gate 10%)`,
+  `WebAssembly programs in realbench (wasiprof, nearest 20): ${pfN}; average ms each: before ${pfB.toFixed(1)} (gap since the last program: shell, busybox, fork, exec) | bridge hello+start+end ${pfOver.toFixed(1)} | run ${pfRun.toFixed(1)}`,
+  `Linux fork+exec per program (50 x /bin/true minus 50 x :): ${Number.isFinite(forkUs) ? (forkUs / 1000).toFixed(1) : '?'} ms`,
+  `NOPROC-MEASURE: ${pfN} x ${(forkUs / 1000).toFixed(1)} ms = ${Math.round(pfN * forkUs / 1000)} ms of ${tot} (${tot ? Math.round(100 * pfN * forkUs / 1000 / tot) : '?'}%; gate 10%; bridge overhead ${pfN} x ${pfOver.toFixed(1)} = ${Math.round(pfN * pfOver)} ms, ${tot ? Math.round(100 * pfN * pfOver / tot) : '?'}%)`,
   `most started: ${top}`, err ? 'ERROR: ' + err.split('\n')[0] : ''].filter(Boolean).join('\n');
 say(sum);
 if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, sum + '\n');
