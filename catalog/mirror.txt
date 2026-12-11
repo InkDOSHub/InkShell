@@ -5,3 +5,4 @@
 # apk add --no-mirror). Fields separated by TABs: sha256	size	path (relative to this file; ?v= = the release tag)
 057cab5907994e1e76d9a61464bf7630c85d3ee5d43c085074808c64fa95ef39	21478295	python3.wasm?v=57-py313
 9a4eff7426e078fefac14304be374532bffa7518d2ba9e4eada61b442b5e31e8	9197504	coreutils.wasm?v=50-lslr
+6dfb002eb718fc2089d80f62f1f99185f8a8c5ca1d6aff5a51505a839e9fc415	2184473	sqlite3.wasm?v=59-sqlitefast
