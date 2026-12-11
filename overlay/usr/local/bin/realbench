@@ -2,7 +2,8 @@
 # realbench: real-life tasks with real programs on real data, the same script on InkShell, a-Shell, macOS and Linux.
 # The data is the source of the Lua language (lua.org, a real C project, ~370 KB). Each step runs once, as in real use
 # (the first start of a program counts). No step depends on the network except the download (timed apart).
-#   InkShell:  realbench                (installs git, python3, sqlite, clang once if missing; REALBENCH_INSTALL=0 = no)
+#   InkShell:  realbench                (installs git, python3, sqlite, clang once if missing; REALBENCH_INSTALL=0 = no;
+#                                        REALBENCH_TGZ=FILE = use a local lua tarball instead of the download)
 #   a-Shell:   curl -o realbench https://raw.githubusercontent.com/InkDOSHub/InkShell/main/overlay/usr/local/bin/realbench
 #              sh realbench             (one command per line in a-Shell)
 # The last line (REALBENCH ...) is the one to paste for a comparison. Times in ms, smaller is better. "-" = program missing.
@@ -59,7 +60,8 @@ step() {
 echo "realbench v$V on $host ($(uname -sm 2>/dev/null)), clock: ${ck:-seconds}; ms, smaller is better"
 # 0. the download (network: shown, not in the total)
 s=$(now)
-if have curl; then curl -sL -o lua.tgz "$URL"; elif have wget; then wget -qO lua.tgz "$URL"; fi
+if [ -n "$REALBENCH_TGZ" ] && [ -s "$REALBENCH_TGZ" ]; then cp "$REALBENCH_TGZ" lua.tgz # a local copy (CI: no network for the guest)
+elif have curl; then curl -sL -o lua.tgz "$URL"; elif have wget; then wget -qO lua.tgz "$URL"; fi
 e=$(now)
 [ -s lua.tgz ] || { echo "download of $URL failed: stop"; exit 1; }
 printf '%-10s %8s   (%s bytes; network, not in the total)\n' download $((e - s - base)) $(($(wc -c < lua.tgz)))
