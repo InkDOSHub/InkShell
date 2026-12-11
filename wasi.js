@@ -772,7 +772,8 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
       // awk asked 2x fstat + 2x fcntl per file it wrote (9 Linux round trips per file, now 5)
       const k = kind(lfd); if (k.err || k.mode == null) { kinds.delete(lfd); return errno(k.err || -9); }
       if (k.fl == null && openFl.has(lfd)) k.fl = openFl.get(lfd);
-      const fl = lfd < 3 ? (k.pfl != null ? k.pfl : sys(72, [lfd, 3]).r) : k.fl != null ? k.fl : (k.fl = sys(72, [lfd, 3]).r), d = dv(); // 0-2 are shared: asked each time d.setUint8(p, ftype(k.mode)); d.setUint8(p + 1, 0);
+      const fl = lfd < 3 ? (k.pfl != null ? k.pfl : sys(72, [lfd, 3]).r) : k.fl != null ? k.fl : (k.fl = sys(72, [lfd, 3]).r), d = dv(); // 0-2 are shared: asked each time
+      d.setUint8(p, ftype(k.mode)); d.setUint8(p + 1, 0); // FDSTAT-FIX: this line sat inside the comment above since #500 (no file type: isatty() false, no Python prompt)
       k.pfl = null; // HELLO-PREFETCH: the prefetched F_GETFL answers once; 0-2 are shared, later asks go to Linux
       d.setUint16(p + 2, (fl > 0 && fl & 0x400 ? 1 : 0) | (fl > 0 && fl & 0x800 ? 4 : 0), true);
       d.setUint32(p + 4, 0, true);
