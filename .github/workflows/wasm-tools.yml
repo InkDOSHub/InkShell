@@ -12,7 +12,7 @@ on:
 permissions:
   contents: write
 env:
-  TAG: wasm-tools-54-dashfn
+  TAG: wasm-tools-55-spawnlean
   PREV: "" # wasm-tools-44 holds only Graphviz (item AS6b); wasm-tools-43 holds only gawk (item AS2; -41 and -42 were earlier builds, not used: stubbed dup/dup2, then stdin/popen pipes of unknown file type refused); wasm-tools-40 holds only xmllint, xmlcatalog, xsltproc (item AS4); -39 only the a-Shell BSD tools, -38 only openssl: no copy from an earlier release
 concurrency:
   group: wasm-tools-${{ github.ref }}
@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        tool: [dash] # wasm-tools-54-dashfn: dash as in -53 plus $(f ...) of a function whose body is one external command without a new dash (item DASH-SUB2; the only tool in this release). wasm-tools-53-dashsub: dash 0.5.12 where $(...) of one external command starts it directly and $(echo/printf ...) runs in memory, no new dash (item DASH-SUB; the only tool in this release). wasm-tools-52-pysci: python3-sci rebuilt on the PY-EDIT sources (same `_lzma` and `readline` as python3, NumPy 1.26.4 unchanged; item PY-SCI-REBUILD; the only tool in this release). wasm-tools-51-pyedit: python3 with `_lzma` (CPython's _lzmamodule.c over liblzma 5.8.1) and `readline` (InkShell's own line editor, tools/wasm-tools/python/readline.c; item PY-EDIT; the only tool in this release). wasm-tools-49: dash 0.5.12 with the bash/ash prompt escapes of PS1 written out (item SH-WASM2c). wasm-tools-48: dash 0.5.12 with fork emulation: a sub-shell is a new dash with the command's text and the shell state (item SH-WASM2b; dash/ink_sub.c). wasm-tools-47: dash 0.5.12 (BSD-3-Clause) with commands, redirection and pipes through the host channel (item SH-WASM2a; dash/wasi.patch, dash/ink_dash.c). wasm-tools-46: the first dash build (item SH-WASM, measure). wasm-tools-45: bat, sd, numbat, age, age-keygen, minisign, json2csv (a-Shell builds, item AS3a)
+        tool: [dash] # wasm-tools-55-spawnlean: dash as in -54 minus the empty WNOHANG wait after each command (item SPAWN-LEAN; the only tool in this release). wasm-tools-54-dashfn: dash as in -53 plus $(f ...) of a function whose body is one external command without a new dash (item DASH-SUB2; the only tool in this release). wasm-tools-53-dashsub: dash 0.5.12 where $(...) of one external command starts it directly and $(echo/printf ...) runs in memory, no new dash (item DASH-SUB; the only tool in this release). wasm-tools-52-pysci: python3-sci rebuilt on the PY-EDIT sources (same `_lzma` and `readline` as python3, NumPy 1.26.4 unchanged; item PY-SCI-REBUILD; the only tool in this release). wasm-tools-51-pyedit: python3 with `_lzma` (CPython's _lzmamodule.c over liblzma 5.8.1) and `readline` (InkShell's own line editor, tools/wasm-tools/python/readline.c; item PY-EDIT; the only tool in this release). wasm-tools-49: dash 0.5.12 with the bash/ash prompt escapes of PS1 written out (item SH-WASM2c). wasm-tools-48: dash 0.5.12 with fork emulation: a sub-shell is a new dash with the command's text and the shell state (item SH-WASM2b; dash/ink_sub.c). wasm-tools-47: dash 0.5.12 (BSD-3-Clause) with commands, redirection and pipes through the host channel (item SH-WASM2a; dash/wasi.patch, dash/ink_dash.c). wasm-tools-46: the first dash build (item SH-WASM, measure). wasm-tools-45: bat, sd, numbat, age, age-keygen, minisign, json2csv (a-Shell builds, item AS3a)
     steps:
       - uses: actions/checkout@v4
       - name: Already published?
