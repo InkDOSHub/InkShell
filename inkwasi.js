@@ -215,13 +215,14 @@ async function newWorker(workerUrl) {
 }
 
 /** Runs `prog` in a Worker with a SharedArrayBuffer channel (Node; pages that are cross-origin isolated).
- *  Workers whose program ended by itself are kept (srv.idle, 2 at most) for the next one: no Worker start, wasi.js already loaded. */
+ *  Workers whose program ended by itself are kept (srv.idle, 4 at most) for the next one: no Worker start, wasi.js already loaded. */
 async function runShared(prog, start, srv) {
   const sab = new SharedArrayBuffer(HDR + BUFSZ), ctl = new Int32Array(sab, 0, 8), f64 = new Float64Array(sab, 32, 7), data = new Uint8Array(sab, HDR);
   const w = srv.idle.pop() || await newWorker(srv.workerUrl);
   if (prog.ended) { srv.idle.push(w); return; }
   w.prog = prog; prog.runner = w;
-  if (!srv.idle.length) newWorker(srv.workerUrl).then((x) => { if (srv.closed || srv.idle.length >= 2) x.terminate(); else srv.idle.push(x); }, () => {}); // a spare for the next program
+  // BRIDGE-WARM: keep 2 spares ready (pipeline elements start together: 3-4 programs at once), 4 idle at most
+  for (let k = srv.idle.length + (srv.warming || 0); k < 2; k++) { srv.warming = (srv.warming || 0) + 1; newWorker(srv.workerUrl).then((x) => { srv.warming--; if (srv.closed || srv.idle.length >= 4) x.terminate(); else srv.idle.push(x); }, () => { srv.warming--; }); }
   w.postMessage({ ...start, sab });
   // BRIDGE-IO (opt-in, srv.opts.prof): host side counters per call kind: worker -> host wake, copy in, guest round trip (vsock, stub, kernel), copy out
   const ts = new Float64Array(sab, 88, 5), HP = srv.opts.prof ? (prog.hio = { ops: {}, wake: 0 }) : null, epoch = () => performance.timeOrigin + performance.now();
@@ -366,7 +367,7 @@ export function serveInkWasi(vsock, opts = {}) {
         const w = prog.last; prog.last = null;
         if (w.prog !== prog) return;
         w.prog = null;
-        if (!m.dead && !srv.closed && srv.idle.length < 2) srv.idle.push(w); else try { w.terminate(); } catch {}
+        if (!m.dead && !srv.closed && srv.idle.length < 4) srv.idle.push(w); else try { w.terminate(); } catch {}
         return;
       }
       if (!m || m.type !== 'done' || prog.ended) return;
@@ -378,7 +379,7 @@ export function serveInkWasi(vsock, opts = {}) {
         if ((m.dead || m.code === -1) && !prog.calls && prog.tries < 2 && !srv.closed) { prog.tries++; srv.stats.restarts = (srv.stats.restarts || 0) + 1; setTimeout(launch, 50 * prog.tries); return; } // never ran: start it again
         prog.request(pid, 231, [m.code || 134]); prog.end(); return;
       }
-      if (w && !m.dead && !srv.closed && srv.idle.length < 2) { w.prog = null; prog.runner = null; srv.idle.push(w); }
+      if (w && !m.dead && !srv.closed && srv.idle.length < 4) { w.prog = null; prog.runner = null; srv.idle.push(w); }
       prog.end();
     };
     const start = { prof: !!opts.prof, pid, info, key: e.key, module: e.module, bytes: e.js ? e.js.slice() : null, slot: e.slot ? { ptr: e.slot.ptr, lit: e.slot.lit } : null, base, size };
