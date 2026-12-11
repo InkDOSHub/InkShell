@@ -22,6 +22,7 @@ if [ -n "$D" ]; then
   chmod 755 /usr/local/libexec/inksoc-net /usr/local/sbin/inksoc-net
   cp "$D/usr/local/sbin/inksoc-uk-setup" /usr/local/sbin/
   cp "$D/usr/lib/inksoc/inkwasi" /usr/lib/inksoc/inkwasi
+  cp "$D/usr/lib/inksoc/inkfast" /usr/lib/inksoc/inkfast && chmod 755 /usr/lib/inksoc/inkfast # FAST-DISPATCH
   cp "$D/usr/lib/inksoc/dash.wasm" /usr/lib/inksoc/dash.wasm # item SH-DEFAULT: dash, shipped here so /bin/sh needs no network
   chmod 755 /usr/local/libexec/inksoc-curl-first /usr/local/libexec/inkvideo-webcodecs /usr/local/libexec/clang-driver /usr/local/libexec/inksoc-tls /usr/local/sbin/inksoc-uk-setup /usr/lib/inksoc/inkwasi
 fi
@@ -49,8 +50,10 @@ mkdir -p /run/memtest && { grep -q ' /run/memtest ' /proc/mounts || mount -t tmp
 mkdir -p /usr/local/sbin /var/lib/inksoc-lazy /run/inksoc-lazy
 cat > /usr/local/sbin/inksoc-fast <<'STUB'
 #!/bin/busybox sh
-# item M15b (inksoc-uk-setup): busybox or the WebAssembly build of gzip/grep/sort (+ md5sum/sha*sum, WASM-DEFAULT2), per call
-n=${0##*/}
+# item M15b (inksoc-uk-setup): busybox or the WebAssembly build of gzip/grep/sort (+ md5sum/sha*sum, WASM-DEFAULT2), per call.
+# FAST-DISPATCH: the names are links to /usr/lib/inksoc/inkfast, which execs the WebAssembly build itself in the common case and
+# runs this script with INKFAST_NAME=name otherwise
+n=${INKFAST_NAME:-${0##*/}}; unset INKFAST_NAME
 case $n in gunzip|zcat) p=gzip ;; egrep|fgrep) p=grep ;; md5sum|sha*sum) p=hashtools ;; *) p=$n ;; esac
 w=/usr/local/bin/$n
 use=${INKSOC_BUSYBOX:+no}
@@ -110,7 +113,9 @@ if [ -n "$w" ]; then for t in /usr/local/bin/bsdtar /usr/local/bin/tar; do [ -x 
 exec /bin/busybox tar "$@"
 STUB
 chmod 755 /usr/local/sbin/inksoc-fast /usr/local/sbin/inksoc-fast-install /usr/local/sbin/tar
-for n in find gzip gunzip zcat grep egrep fgrep sort md5sum sha1sum sha224sum sha256sum sha384sum sha512sum; do ln -sf inksoc-fast /usr/local/sbin/$n; done
+# FAST-DISPATCH: through the native inkfast when it is there (one exec instead of a BusyBox sh script per call)
+f=inksoc-fast; [ -x /usr/lib/inksoc/inkfast ] && f=/usr/lib/inksoc/inkfast
+for n in find gzip gunzip zcat grep egrep fgrep sort md5sum sha1sum sha224sum sha256sum sha384sum sha512sum; do ln -sf $f /usr/local/sbin/$n; done
 # default awk (AWK-WASM, owner iPhone 10/12 after DEVNULL-FAST: 300k printf lines, WebAssembly onetrue-awk 0.12 s, mawk 1.16 s, a-Shell
 # 0.14 s; it is also macOS's awk): /usr/local/bin/awk when installed (apk add onetrue-awk; xbench and bench install it), else mawk,
 # else BusyBox awk. No install from here: a background apk on the first awk call took the 1 CPU from the user and the first-prompt
