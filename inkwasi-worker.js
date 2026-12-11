@@ -1,7 +1,7 @@
 // One WebAssembly program (or a JS program: inkvideo, which may end asynchronously) of the unkernel guest (item M3), in a Worker of its own (Node worker_threads or a
 // page's Worker), started by inkwasi.js. InkShell's wasi.js runs it; each Linux call it makes is a synchronous
 // request over a SharedArrayBuffer to inkwasi.js, which has the guest process (inkwasi) make it.
-import { runModule, parseInfo, Exit } from './wasi.js?v=47';
+import { runModule, parseInfo, Exit } from './wasi.js?v=48';
 
 const node = typeof process !== 'undefined' && !!(process.versions && process.versions.node) && typeof self === 'undefined';
 const wt = node ? await import('node:worker_threads') : null;
