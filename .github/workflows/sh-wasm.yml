@@ -3,7 +3,7 @@ name: SH-WASM dash (WebAssembly) vs BusyBox sh
 # through InkShell's bridge (inkwasi.js + wasi.js): the same loop in both + which shell features work without fork. tests/sh-wasm.mjs
 on:
   push:
-    paths: ['wasi.js', 'tools/inkwasi/**', 'overlay/usr/lib/inksoc/inkwasi', 'tests/sh-wasm.mjs', 'tests/spawn-fast.mjs', 'tests/dash-sub.mjs', '.github/workflows/sh-wasm.yml', 'overlay/etc/inksoc/wasm-catalog']
+    paths: ['wasi.js', 'tools/inkwasi/**', 'overlay/usr/lib/inksoc/inkwasi', 'tests/sh-wasm.mjs', 'tests/spawn-fast.mjs', 'tests/dash-sub.mjs', 'tests/fast-dispatch.mjs', 'overlay/usr/local/sbin/inksoc-uk-setup', '.github/workflows/sh-wasm.yml', 'overlay/etc/inksoc/wasm-catalog']
   workflow_dispatch:
 env:
   UK_VERSION: 0.3.0-261130-3ef745b
@@ -18,9 +18,9 @@ jobs:
       - name: unkernel from npm (pinned version)
         run: npm i --no-audit --no-fund --no-save --no-package-lock unkernel@$UK_VERSION
       - name: syntax
-        run: node --check wasi.js && node --check tests/sh-wasm.mjs && node --check tests/spawn-fast.mjs && node --check tests/dash-sub.mjs
+        run: node --check wasi.js && node --check tests/sh-wasm.mjs && node --check tests/spawn-fast.mjs && node --check tests/dash-sub.mjs && node --check tests/fast-dispatch.mjs
       - name: catalog files (sha256 checked) + overlay into the mount folder
-        run: timeout 300 sh tests/m3-prep.sh $RUNNER_TEMP/m3 dash
+        run: timeout 300 sh tests/m3-prep.sh $RUNNER_TEMP/m3 dash grep gzip
       - name: tools in the guest
         # run outside the checkout: the repo has an alpine/ folder
         run: |
@@ -34,3 +34,7 @@ jobs:
         run: |
           F=; node --v8-options | grep -q -- '--experimental-wasm-exnref' && F=--experimental-wasm-exnref
           cd $RUNNER_TEMP && timeout 600 node $F $GITHUB_WORKSPACE/tests/dash-sub.mjs $RUNNER_TEMP/m3
+      - name: FAST-DISPATCH (grep/sort/gzip through the native inkfast, not a BusyBox sh script per call)
+        run: |
+          F=; node --v8-options | grep -q -- '--experimental-wasm-exnref' && F=--experimental-wasm-exnref
+          cd $RUNNER_TEMP && timeout 600 node $F $GITHUB_WORKSPACE/tests/fast-dispatch.mjs $RUNNER_TEMP/m3
