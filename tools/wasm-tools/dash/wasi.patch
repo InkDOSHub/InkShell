@@ -25,7 +25,7 @@
  		flags |= EV_EXIT;
  		if (backgnd)
  			flags &=~ EV_TESTED;
-@@ -555,6 +565,153 @@
+@@ -555,6 +565,164 @@
   * of all the rest.)
   */
  
@@ -75,8 +75,17 @@
 +int ink_backjob(struct job *, union node *, pid_t);
 +#define INK_MEMOUT (1 << 20) /* DASH-SUB: most bytes a $(echo/printf) keeps in memory */
 +
++STATIC int ink_backdirect1(union node *, int);
++
++/* DASH-SUB: 1 also for a function whose body is one such external command (count() { grep -c "$2" "$1"; }) */
 +STATIC int
 +ink_backdirect(union node *n)
++{
++	return ink_backdirect1(n, 1);
++}
++
++STATIC int
++ink_backdirect1(union node *n, int fn)
 +{
 +	struct cmdentry e;
 +	union node *r;
@@ -94,6 +103,8 @@
 +			return 0;
 +	find_command(n->ncmd.args->narg.text, &e, 0, pathval());
 +	if (e.cmdtype == CMDNORMAL)
++		return 1;
++	if (e.cmdtype == CMDFUNCTION && fn && e.u.func->n.ndefun.body && ink_backdirect1(e.u.func->n.ndefun.body, 0) == 1)
 +		return 1;
 +	if (e.cmdtype == CMDBUILTIN && !n->ncmd.redirect &&
 +	    (!strcmp(n->ncmd.args->narg.text, "echo") || !strcmp(n->ncmd.args->narg.text, "printf")))
@@ -179,7 +190,7 @@
  STATIC int
  evalpipe(union node *n, int flags)
  {
-@@ -565,6 +722,9 @@
+@@ -565,6 +733,9 @@
  	int pip[2];
  	int status = 0;
  
@@ -189,7 +200,7 @@
  	TRACE(("evalpipe(0x%lx) called\n", (long)n));
  	pipelen = 0;
  	for (lp = n->npipe.cmdlist ; lp ; lp = lp->next)
-@@ -635,10 +795,97 @@
+@@ -635,10 +806,97 @@
  		goto out;
  	}
  
@@ -287,7 +298,7 @@
  		FORCEINTON;
  		close(pip[0]);
  		if (pip[1] != 1) {
-@@ -747,6 +994,11 @@
+@@ -747,6 +1005,11 @@
  	char **nargv;
  	int vflags;
  	int vlocal;
@@ -299,7 +310,7 @@
  
  	errlinno = lineno = cmd->ncmd.linno;
  	if (funcline)
-@@ -897,7 +1149,22 @@
+@@ -897,7 +1160,22 @@
  
  	default:
  		/* Fork off a child process if necessary. */
@@ -322,6 +333,16 @@
  			INTOFF;
  			jp = vforkexec(cmd, argv, path, cmdentry.u.index);
  			break;
+@@ -914,6 +1192,9 @@
+ 		break;
+ 
+ 	case CMDFUNCTION:
++#ifdef __wasi__
++		ink_pipemode = ink_pm; /* DASH-SUB: a function of one external command: its command starts, not waited for */
++#endif
+ 		if (evalfun(cmdentry.u.func, argc, argv, flags))
+ 			goto raise;
+ 		break;
 --- a/src/exec.c
 +++ b/src/exec.c
 @@ -33,6 +33,7 @@
