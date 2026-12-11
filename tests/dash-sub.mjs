@@ -31,6 +31,8 @@ const cases = [
   ['trailing newlines dropped', 'printf "<%s>\\n" "$(printf "z\\n\\n\\n")"'],
   ['side effects stay in the sub-shell', 'unset v; a=$(echo ${v=set}); echo "a=$a v=${v-unset}"; n=1; b=$(echo $((n=5))); echo "b=$b n=$n"'],
   ['not found = 127', 'x=$(nosuchcmd-xyz 2>/dev/null); echo "nf=$?"'],
+  ['function of one external command', 'count() { grep -c "$2" "$1"; }; printf "a\\nab\\n" > g; set -- p q; echo "$(count g a) $(count g b) $1 $2"'],
+  ['function of two commands, function that sets a variable: a new dash', 'f2() { echo x; echo y; }; h() { v=1; }; echo "$(f2)"; z=$(h); echo "v=${v-unset}"'],
   ['builtin error message kept', 'v=$(printf "%d" x); echo "[$v]"'],
   ['cd in $(...) does not move the shell', 'cd /tmp/ds; p=$(cd / && pwd); echo "$p $(pwd)"'],
 ];
@@ -46,13 +48,13 @@ ok(want['side effects stay in the sub-shell'] === 'a=set v=unset\nb=5 n=1', 'ass
 const big = await D('', 'u=$(printf "%01200000d" 0); echo ${#u}; w=$(printf "%0900000d" 0); echo ${#w}');
 ok(big.out === '1200000\n900000', '$(printf) of 1.2 MB (a new dash) and 0.9 MB (memory): right lengths, no message');
 const T = {};
-for (const [k, body] of [['external', 'basename /a/b'], ['echo', 'echo $i']])
+for (const [k, body] of [['external', 'basename /a/b'], ['echo', 'echo $i'], ['function', 'count /etc/passwd root']])
   for (const [env, name] of [['INK_DASH_SUBNEW=1', 'old'], ['', 'new'], ['INK_DASH_SUBNEW=1', 'old'], ['', 'new']]) {
-    const r = await D(env, `i=0; while [ $i -lt 40 ]; do x=$(${body}); i=$((i+1)); done; echo $x`);
-    ok(r.code === 0 && /^(b|39)$/.test(r.out), `${name}: 40 x $(${body})`);
+    const r = await D(env, `count() { grep -c "$2" "$1"; }; i=0; while [ $i -lt 40 ]; do x=$(${body}); i=$((i+1)); done; echo $x`);
+    ok(r.code === 0 && /^(b|39|1)$/.test(r.out), `${name}: 40 x $(${body})`);
     T[k + name] = Math.min(T[k + name] ?? 1e9, r.ms);
   }
 const row = (k, body) => `$(${body}): new dash ${(T[k + 'old'] / 40).toFixed(1)} ms -> ${(T[k + 'new'] / 40).toFixed(1)} ms each`;
-const l = `=== SUMMARY ===\nDASH-SUB: ${bad ? bad + ' FAIL' : 'OK'}\n40 x $(...) from dash, best of 2, smaller is better\n${row('external', 'basename /a/b')}\n${row('echo', 'echo $i')}`;
+const l = `=== SUMMARY ===\nDASH-SUB: ${bad ? bad + ' FAIL' : 'OK'}\n40 x $(...) from dash, best of 2, smaller is better\n${row('external', 'basename /a/b')}\n${row('echo', 'echo $i')}\n${row('function', 'count /etc/passwd root')}`;
 console.log(l); if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, l + '\n');
 host.close(); await vm.stop(); process.exit(bad ? 1 : 0);
