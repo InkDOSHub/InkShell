@@ -20,7 +20,7 @@ DB=${INKSOC_WASM_DB:-/var/lib/inksoc-wasm}
 cmd=
 for a in "$@"; do case "$a" in -*) ;; *) cmd=$a; break ;; esac; done
 if [ "$(id -u)" -ne 0 ] && [ -z "$INKSOC_APK" ]; then
-  case "$cmd" in add|del|update|upgrade|fix|cache|audit) exec sudo /usr/local/bin/apk ${INKSOC_NO_MIRROR:+--no-mirror} "$@" ;; esac
+  case "$cmd" in add|del|update|upgrade|fix|cache|audit|wasm-refresh) exec sudo /usr/local/bin/apk ${INKSOC_NO_MIRROR:+--no-mirror} "$@" ;; esac
 fi
 entry() { for c in $CATS; do [ -f "$c" ] && cat "$c"; done | awk -F '\t' -v n="$1" '!/^#/ && $1 == n { print; exit }'; }
 field() { printf '%s\n' "$1" | cut -f"$2"; }
@@ -35,7 +35,7 @@ progress() { # NAME BYTES TOTAL
 # catalog .wasm files the page's own site serves. For those apk writes only a stub (the wasm header + one custom section
 # "inksoc.mirror" = "SHA256 SIZE NAME"); inkwasi.js then fetches the module from the site, checks it and compiles it,
 # so it never goes through the guest (network, disk, read-back). "apk add --no-mirror NAME" = the real file.
-MIRLIST=/run/inksoc-mirror/list
+MIRLIST=${INKSOC_MIRLIST:-/run/inksoc-mirror/list} # INKSOC_MIRLIST: tests only
 stub() { # FILE SHA256 SIZE NAME
   t="$2 $3 $4"; n=$((${#t} + 14)) # section: name length (1) + "inksoc.mirror" (13) + text; 2-byte LEB128 size
   { printf '\000asm\001\000\000\000\000'; printf "\\$(printf %03o $((n % 128 + 128)))\\$(printf %03o $((n / 128)))"; printf '\015inksoc.mirror%s' "$t"; } > "$1"
@@ -277,6 +277,10 @@ info)
     exit 0
   fi ;;
 esac
+# item CAT-NEWER2: "apk wasm-refresh" = only the WebAssembly part of "apk upgrade" (the page runs it once after boot with
+# INKSOC_MIRROR_ONLY=1: installed programs, stubs or real files, whose build is not the catalog's move to the mirror's new build;
+# nothing is downloaded from a release page, no Alpine packages)
+if [ "$cmd" = wasm-refresh ]; then upgrade_wasm; exit $?; fi
 case "$cmd" in upgrade|fix|update)
   # item B3: --native (and --x86) mean nothing to the real apk: strip them, as "add" does
   w=$#; for a in "$@"; do case "$a" in --native|--x86) ;; --no-mirror) INKSOC_NO_MIRROR=1 ;; *) set -- "$@" "$a" ;; esac; done; shift "$w"
