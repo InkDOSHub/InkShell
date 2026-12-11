@@ -399,7 +399,7 @@ function stop(save) {
 let w = null, starting = false;
 const swOn = () => !!(navigator.serviceWorker && navigator.serviceWorker.controller);
 if (navigator.serviceWorker) {
-  navigator.serviceWorker.register('sw.js?v=13').catch(() => {});
+  navigator.serviceWorker.register('sw.js?v=14').catch(() => {});
 }
 let ctrl = false;
 const send = (t) => { if (w) w.postMessage({ type: 'key', data: t }); };
@@ -415,7 +415,7 @@ function ukEngine() {
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
   const ss = (f) => { try { return f(sessionStorage); } catch (e) { return null; } };
   let leaving = false; addEventListener('pagehide', () => { leaving = true; }, { once: true });
-  import('./unkernel.js?v=160').then((mod) => {
+  import('./unkernel.js?v=161').then((mod) => {
     ss((s) => s.removeItem('uk-import-retry'));
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);

@@ -29,8 +29,9 @@ self.addEventListener('fetch', (e) => {
   if (u.origin !== location.origin) return;
   if (u.pathname.endsWith('/__wasi') && e.request.method === 'POST') { e.respondWith(wasiCall(e.request, u)); return; }
   if (e.request.method !== 'GET' || u.pathname.endsWith('/sw.js') || e.request.headers.get('x-ink-update') || u.searchParams.has('upd')) return; // Settings > UPDATE (app.js) sends this header and ?upd=: straight to the network
-  if (u.searchParams.has('v') || u.searchParams.has('sha')) e.respondWith(fixed(e.request, u));
-  else if (e.request.mode === 'navigate' || /\.(m?js|css|html|txt|svg)$|\/VERSION$/.test(u.pathname) || u.pathname.endsWith('/')) e.respondWith(fresh(e.request, u));
+  const d = e.request.destination, sc = d === 'worker' || d === 'script' ? (r) => scriptCoep(r) : (r) => r;
+  if (u.searchParams.has('v') || u.searchParams.has('sha')) e.respondWith(fixed(e.request, u).then(sc));
+  else if (e.request.mode === 'navigate' || /\.(m?js|css|html|txt|svg)$|\/VERSION$/.test(u.pathname) || u.pathname.endsWith('/')) e.respondWith(fresh(e.request, u).then(sc));
 });
 
 // the page names its big versioned files after a start (the first visit was not controlled yet): keep the missing ones
@@ -122,9 +123,25 @@ async function slice(r, range, href) {
 // Kept under its path only (index.html?mem=512 and index.html share one copy).
 async function fresh(req, u) {
   const key = u.origin + u.pathname;
+  const coi = req.mode === 'navigate' && u.searchParams.get('coi') === '1';
   const hit = await cacheOpen().then((c) => c.match(key)).catch(() => null);
-  if (hit) return hit;
+  if (hit) return coi ? withCoi(hit) : hit;
   const r = await fetch(req);
   if (r.ok && r.status === 200 && !req.headers.get('range')) { const copy = r.clone(); cacheOpen().then((c) => c.put(key, copy)).catch(() => {}); }
-  return r;
+  return coi ? withCoi(r) : r;
+}
+// COI-TEST: a script or Worker served here carries the isolation headers the site sends anyway (Cloudflare copy, _headers /*),
+// so a cross-origin isolated page can start its program Workers even from an older cached copy without them
+function scriptCoep(r) {
+  if (!r || r.type === 'opaque' || r.headers.get('cross-origin-embedder-policy')) return r;
+  const h = new Headers(r.headers);
+  h.set('cross-origin-embedder-policy', 'require-corp'); if (!h.get('cross-origin-resource-policy')) h.set('cross-origin-resource-policy', 'same-origin');
+  return new Response(r.body, { status: r.status, statusText: r.statusText, headers: h });
+}
+// COI-TEST (?coi=1, test only): the page answered with the cross-origin isolation headers set here, in case WebKit drops
+// them for a page served by the service worker (owner iPhone v301: the WASM bridge used the service-worker path, not SharedArrayBuffer)
+function withCoi(r) {
+  const h = new Headers(r.headers);
+  h.set('cross-origin-opener-policy', 'same-origin'); h.set('cross-origin-embedder-policy', 'require-corp'); h.set('cross-origin-resource-policy', 'same-origin');
+  return new Response(r.body, { status: r.status, statusText: r.statusText, headers: h });
 }
