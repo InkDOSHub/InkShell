@@ -851,7 +851,7 @@ b_python3() { # PY-FAST2: python3 = CPython 3.13.9 (PSF-2.0) built here from pyt
   if [ ! -f "$B/libpython3.13.a" ]; then
     [ -d "$P" ] || { curl -fsSL --retry 3 -o "$OUT/src-Python-$PY13.tgz" "https://www.python.org/ftp/python/$PY13/Python-$PY13.tgz" && echo "$PY13_SHA  $OUT/src-Python-$PY13.tgz" | sha256sum -c - &&
       tar -xzf "$OUT/src-Python-$PY13.tgz" -C "$py"; }
-    (cd "$P" && export WASI_SDK_PATH="$X" PATH="$py/wasmtime:$PATH" && python3 Tools/wasm/wasi.py configure-build-python -- --config-cache >"$py/b1.log" 2>&1 &&
+    (cd "$P" && unset CC CXX AR RANLIB NM STRIP && export WASI_SDK_PATH="$X" PATH="$py/wasmtime:$PATH" && python3 Tools/wasm/wasi.py configure-build-python -- --config-cache >"$py/b1.log" 2>&1 &&
       python3 Tools/wasm/wasi.py make-build-python >>"$py/b1.log" 2>&1 || { tail -30 "$py/b1.log"; exit 1; }
       ZLIB_CFLAGS="-I$pre/include" ZLIB_LIBS="-L$pre/lib -lz" LIBLZMA_CFLAGS="-I$pre/include" LIBLZMA_LIBS="-L$pre/lib -llzma" BZIP2_CFLAGS="-I$pre/include" BZIP2_LIBS="-L$pre/lib -lbz2" \
         LIBSQLITE3_CFLAGS="-I$pre/include" LIBSQLITE3_LIBS="-L$pre/lib -lsqlite3" python3 Tools/wasm/wasi.py configure-host >"$py/b2.log" 2>&1 &&
