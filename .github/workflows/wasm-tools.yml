@@ -12,7 +12,7 @@ on:
 permissions:
   contents: write
 env:
-  TAG: wasm-tools-56-sqlite
+  TAG: wasm-tools-57-py313
   PREV: "" # wasm-tools-44 holds only Graphviz (item AS6b); wasm-tools-43 holds only gawk (item AS2; -41 and -42 were earlier builds, not used: stubbed dup/dup2, then stdin/popen pipes of unknown file type refused); wasm-tools-40 holds only xmllint, xmlcatalog, xsltproc (item AS4); -39 only the a-Shell BSD tools, -38 only openssl: no copy from an earlier release
 concurrency:
   group: wasm-tools-${{ github.ref }}
@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        tool: [sqlite3] # wasm-tools-56-sqlite: sqlite3 as in wasm-tools-5 plus the empty fchmod slot skipped in robust_open (item SQLITE-SAFARI: a big sort's temp file trapped; the only tool in this release). wasm-tools-55-spawnlean: dash as in -54 minus the empty WNOHANG wait after each command (item SPAWN-LEAN; the only tool in this release). wasm-tools-54-dashfn: dash as in -53 plus $(f ...) of a function whose body is one external command without a new dash (item DASH-SUB2; the only tool in this release). wasm-tools-53-dashsub: dash 0.5.12 where $(...) of one external command starts it directly and $(echo/printf ...) runs in memory, no new dash (item DASH-SUB; the only tool in this release). wasm-tools-52-pysci: python3-sci rebuilt on the PY-EDIT sources (same `_lzma` and `readline` as python3, NumPy 1.26.4 unchanged; item PY-SCI-REBUILD; the only tool in this release). wasm-tools-51-pyedit: python3 with `_lzma` (CPython's _lzmamodule.c over liblzma 5.8.1) and `readline` (InkShell's own line editor, tools/wasm-tools/python/readline.c; item PY-EDIT; the only tool in this release). wasm-tools-49: dash 0.5.12 with the bash/ash prompt escapes of PS1 written out (item SH-WASM2c). wasm-tools-48: dash 0.5.12 with fork emulation: a sub-shell is a new dash with the command's text and the shell state (item SH-WASM2b; dash/ink_sub.c). wasm-tools-47: dash 0.5.12 (BSD-3-Clause) with commands, redirection and pipes through the host channel (item SH-WASM2a; dash/wasi.patch, dash/ink_dash.c). wasm-tools-46: the first dash build (item SH-WASM, measure). wasm-tools-45: bat, sd, numbat, age, age-keygen, minisign, json2csv (a-Shell builds, item AS3a)
+        tool: [python3] # wasm-tools-57-py313: python3 = CPython 3.13.9 built here at -O3 with zlib, liblzma, bzip2, SQLite, Pillow 11.3.0 and readline (item PY-FAST2, b_python3; the only tool in this release; source src-Python-3.13.9.tgz). wasm-tools-56-sqlite: sqlite3 as in wasm-tools-5 plus the empty fchmod slot skipped in robust_open (item SQLITE-SAFARI: a big sort's temp file trapped; the only tool in this release). wasm-tools-55-spawnlean: dash as in -54 minus the empty WNOHANG wait after each command (item SPAWN-LEAN; the only tool in this release). wasm-tools-54-dashfn: dash as in -53 plus $(f ...) of a function whose body is one external command without a new dash (item DASH-SUB2; the only tool in this release). wasm-tools-53-dashsub: dash 0.5.12 where $(...) of one external command starts it directly and $(echo/printf ...) runs in memory, no new dash (item DASH-SUB; the only tool in this release). wasm-tools-52-pysci: python3-sci rebuilt on the PY-EDIT sources (same `_lzma` and `readline` as python3, NumPy 1.26.4 unchanged; item PY-SCI-REBUILD; the only tool in this release). wasm-tools-51-pyedit: python3 with `_lzma` (CPython's _lzmamodule.c over liblzma 5.8.1) and `readline` (InkShell's own line editor, tools/wasm-tools/python/readline.c; item PY-EDIT; the only tool in this release). wasm-tools-49: dash 0.5.12 with the bash/ash prompt escapes of PS1 written out (item SH-WASM2c). wasm-tools-48: dash 0.5.12 with fork emulation: a sub-shell is a new dash with the command's text and the shell state (item SH-WASM2b; dash/ink_sub.c). wasm-tools-47: dash 0.5.12 (BSD-3-Clause) with commands, redirection and pipes through the host channel (item SH-WASM2a; dash/wasi.patch, dash/ink_dash.c). wasm-tools-46: the first dash build (item SH-WASM, measure). wasm-tools-45: bat, sd, numbat, age, age-keygen, minisign, json2csv (a-Shell builds, item AS3a)
     steps:
       - uses: actions/checkout@v4
       - name: Already published?
@@ -40,7 +40,7 @@ jobs:
           sudo apt-get install -y -qq ninja-build bison ncurses-bin ncurses-base >/dev/null
       - uses: actions/setup-python@v5 # python3: Pillow's bytecode (.pyc) is made by a host CPython 3.12
         if: steps.rel.outputs.done != '1' && (matrix.tool == 'python3' || matrix.tool == 'python3-sci')
-        with: { python-version: '3.12' }
+        with: { python-version: "${{ matrix.tool == 'python3' && '3.13' || '3.12' }}" } # PY-FAST2: python3 is CPython 3.13 (bytecode by a host 3.13)
       - name: Build ${{ matrix.tool }}
         if: steps.rel.outputs.done != '1'
         run: |
