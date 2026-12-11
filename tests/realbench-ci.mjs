@@ -84,10 +84,19 @@ const rbRun = rb.slice(Math.max(0, rb.search(/^extract\s+\d+/m)));
 const pf = [...rbRun.matchAll(/wasiprof (\d+) programs, average ms: before ([\d.]+) .*?\| hello ([\d.]+) \| start ([\d.]+) .*?\| run ([\d.]+) .*?\| end ([\d.]+)/g)].map((x) => x.slice(1).map(Number));
 const pfN = pf.reduce((a, x) => a + x[0], 0), avg = (k) => pfN ? pf.reduce((a, x) => a + x[0] * x[k], 0) / pfN : NaN;
 const pfB = avg(1), pfOver = avg(2) + avg(3) + avg(5), pfRun = avg(4);
+// BRIDGE-WARM / BUILD-BACKUP: wasiprof blocks between two step lines belong to the later step (blocks are printed when
+// they fill, so this is to the nearest 20 programs): per step, programs, bridge ms (hello+start+end) and run ms
+const RX = /wasiprof (\d+) programs, average ms: before ([\d.]+) .*?\| hello ([\d.]+) \| start ([\d.]+) .*?\| run ([\d.]+) .*?\| end ([\d.]+)/g;
+const perStep = []; { const re = /^(extract|explore|edit|git|build|logs|python|sqlite|backup|script)\s+\d+/gm; let last = Math.max(0, rb.search(/REALBENCH_TGZ=|installing/)), mm;
+  while ((mm = re.exec(rb))) { const seg = rb.slice(last, mm.index); last = mm.index;
+    const b = [...seg.matchAll(RX)].map((x) => x.slice(1).map(Number)); const n = b.reduce((a, x) => a + x[0], 0);
+    perStep.push(`${mm[1]}: ${n} programs, bridge ${Math.round(b.reduce((a, x) => a + x[0] * (x[2] + x[3] + x[5]), 0))} ms, run ${Math.round(b.reduce((a, x) => a + x[0] * x[4], 0))} ms`); } }
 const tot = +((/total of \d+ steps: (\d+) ms/.exec(rb) || [])[1] || NaN);
 const top = [...progs.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([n, c]) => n + ' ' + c).join(', ');
 const sum = ['=== SUMMARY ===', `REALBENCH-CI [${TAG} ${ver}]: ${bad ? 'FAIL' : 'OK'} (total ${tot} ms, smaller is better)`, ...lines,
   `WebAssembly programs in realbench (wasiprof, nearest 20): ${pfN}; average ms each: before ${pfB.toFixed(1)} (gap since the last program: shell, busybox, fork, exec) | bridge hello+start+end ${pfOver.toFixed(1)} | run ${pfRun.toFixed(1)}`,
+  `bridge split, average ms each: hello ${avg(2).toFixed(1)} | start (Worker, instantiate) ${avg(3).toFixed(1)} | end ${avg(5).toFixed(1)}`,
+  `per step (wasiprof blocks, nearest 20): ${perStep.join('; ')}`,
   `Linux fork+exec per program (300 x musl loader minus 300 x :, page clock): ${Number.isFinite(forkUs) ? (forkUs / 1000).toFixed(1) : '?'} ms`,
   `NOPROC-MEASURE: ${pfN} x ${(forkUs / 1000).toFixed(1)} ms = ${Math.round(pfN * forkUs / 1000)} ms of ${tot} (${tot ? Math.round(100 * pfN * forkUs / 1000 / tot) : '?'}%; gate 10%; bridge overhead ${pfN} x ${pfOver.toFixed(1)} = ${Math.round(pfN * pfOver)} ms, ${tot ? Math.round(100 * pfN * pfOver / tot) : '?'}%)`,
   `most started: ${top}`, err ? 'ERROR: ' + err.split('\n')[0] : ''].filter(Boolean).join('\n');
