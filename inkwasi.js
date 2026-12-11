@@ -166,6 +166,17 @@ async function fromMirror(srv, stub, remember) {
     L('mirror ' + stub.sha.slice(0, 8));
     let bytes = o.fetchModule ? await get(stub.sha) : null, sha = stub.sha, size = stub.size, note = null;
     L('mirror bytes ' + (bytes ? bytes.length : 'none'));
+    // item CAT-NEWER: the catalog names a newer build while the mirror still has the stub's old one (iPhone 11/12: sqlite
+    // kept the build with the temp-file trap after #520): run the catalog's build and refresh the stub in the background
+    const cn = bytes && o.catalogNow ? o.catalogNow(stub.name) : null;
+    if (cn && cn !== stub.sha) {
+      const nb = await o.fetchModule(cn).catch(() => null);
+      L('catalog now ' + cn.slice(0, 8) + ', mirror bytes ' + (nb ? nb.length : 'none'));
+      if (nb) {
+        bytes = nb; sha = cn; size = nb.length; note = `${stub.name}: updated to the new catalog version`;
+        if (o.refreshStub && !(srv.refreshed ||= new Set()).has(stub.name)) { srv.refreshed.add(stub.name); Promise.resolve(o.refreshStub(stub.name, true)).catch(() => {}); }
+      }
+    }
     if (!bytes && o.fetchModule && o.catalogSha) { // the stub's build left the mirror: the catalog's newer one?
       const cs = await Promise.resolve(o.catalogSha(stub.name)).catch((err) => { L('catalogSha error ' + (err && err.message || err)); return null; });
       L('catalog says ' + (cs ? cs.slice(0, 8) : 'none'));

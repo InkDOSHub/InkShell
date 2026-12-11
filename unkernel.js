@@ -15,7 +15,7 @@
    Page parameters: ?mem=MiB (default 384), ?net=0, ?wisp=wss://..., ?data=0 (no persistent disk), ?ukmirror=0 (no
    stubs: apk downloads in the guest, as before). */
 import { createKernel, checkSupport, ConsoleRouter } from './vendor/unkernel/web.mjs?v=3';
-import { serveInkWasi } from './inkwasi.js?v=34';
+import { serveInkWasi } from './inkwasi.js?v=35';
 import { hostMount } from './mnt-fs.js?v=2';
 import { install as gcProbe } from './gcprobe.js?v=12';
 
@@ -472,6 +472,13 @@ export function boot({ emit }) {
       console.log('[inkwasi] catup catalogSha done in ' + Math.round(performance.now() - t) + ' ms, exit ' + (r && r.exitCode));
       return /^[0-9a-f]{64}$/.test(sh) ? sh : null;
     };
+    // item CAT-NEWER: the whole guest catalog (name -> sha256) read once per page in the background, for catalogNow
+    let catMap = null, catLoad = null;
+    const catalogNow = (name) => {
+      if (!catLoad) catLoad = root("busybox cat /etc/inksoc/wasm-catalog.local /etc/inksoc/wasm-catalog 2>/dev/null | busybox awk -F '\\t' '!/^#/ && NF > 2 && !($1 in s) { s[$1] = 1; print $1 \" \" $3 }'", [], { timeout: 20000 })
+        .then((r) => { const m = new Map(); for (const l of String(r && r.stdout || '').split('\n')) { const [n, h] = l.trim().split(' '); if (n && /^[0-9a-f]{64}$/.test(h)) m.set(n, h); } catMap = m; }, () => { catLoad = null; });
+      return catMap ? catMap.get(name) || null : null;
+    };
     const refreshStub = async (name, mirrorOnly) => { // "apk add NAME" (stub for the new build) or "apk add --no-mirror NAME" (real file, release URL)
       if (!/^[\w.+-]+$/.test(name)) return { ok: false, msg: 'bad name' };
       const env = mirrorOnly ? 'INKSOC_MIRROR_ONLY=1 ' : 'INKSOC_LIMIT_WAIT=5 INKSOC_RETRY_WAIT=1 INKSOC_APK_TRIES=2 ';
@@ -479,8 +486,9 @@ export function boot({ emit }) {
       const out = (r.stdout || '').trim().split('\n').pop();
       return r.exitCode === 0 ? { ok: true } : { ok: false, msg: out.replace(/^ERROR: /, '').slice(0, 120) || 'offline?' };
     };
-    wasi = serveInkWasi(vm.vsock, { sid, fetchModule, catalogSha, refreshStub, prof: /[?&]wasiprof=1/.test(location.search), profOut: /[?&]wasiprof=1/.test(location.search) ? (x) => dim(x) : null, wasiWorkerUrl: new URL('wasi-worker.js?v=121', location.href).href, log: (x) => console.log('[inkwasi] ' + x) });
+    wasi = serveInkWasi(vm.vsock, { sid, fetchModule, catalogSha, catalogNow, refreshStub, prof: /[?&]wasiprof=1/.test(location.search), profOut: /[?&]wasiprof=1/.test(location.search) ? (x) => dim(x) : null, wasiWorkerUrl: new URL('wasi-worker.js?v=121', location.href).href, log: (x) => console.log('[inkwasi] ' + x) });
     info.wasi = sw ? 'ready' : 'no service worker';
+    setTimeout(() => catalogNow(''), 5000); // CAT-NEWER: read the catalog once, after the boot work
     info.wasiMs = Math.round(performance.now() - tw);
     info.inkwasi = wasi.stats;
     if (!sw) dim('[WebAssembly programs need the service worker of this page: reload it once]');
