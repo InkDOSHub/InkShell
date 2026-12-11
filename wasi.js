@@ -274,12 +274,17 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
   const scs = new Map(); // linux fd -> Map(path -> { t, st: 144 bytes, ln: is a link }): stats keyed by the fd and path the program used
   const listed = new Map(); // linux fd -> Map(folder path -> { names, idx: name -> index, bs: batch size }): what fd_readdir saw
   let scOn = SPAWN === 2 && !envs.includes('INK_NOSTATCACHE=1'), scNr = true;
-  const SAFE = new Set([0, 3, 4, 5, 6, 7, 8, 16, 17, 21, 35, 72, 79, 217, 257, 262, 1000, 267, 269, 332]); // reads (3: only that fd's entries go; 257: only when it opens to write)
+  const SAFE = new Set([0, 3, 4, 5, 6, 7, 8, 16, 17, 21, 35, 72, 79, 217, 257, 262, 1000, 1002, 267, 269, 332]); // reads (3: only that fd's entries go; 257: only when it opens to write)
   const scClear = () => { if (scs.size) scs.clear(); };
+  // kindOf: fstat answer -> kind; fl = F_GETFL already known (HELLO-PREFETCH) or undefined (asked here for a pipe)
+  const kindOf = (lfd, r, out, fl) => {
+    const k = { reg: false, pipe: false, key: '', size: 0, err: r < 0 ? r : 0 };
+    if (r >= 0 && out) { const v = new DataView(out.buffer, out.byteOffset); const m = v.getUint32(24, true) & 0o170000; k.mode = v.getUint32(24, true); k.reg = m === 0o100000; k.nul = m === 0o020000 && v.getUint32(40, true) === 0x103; /* DEVNULL-FAST: /dev/null (char 1:3) */ if (m === 0o010000) k.pipe = !((fl ?? rawSys(72, [lfd, 3]).r) & 0o4000); k.key = v.getBigUint64(0, true) + ':' + v.getBigUint64(8, true); k.size = Number(v.getBigUint64(48, true)); }
+    return k;
+  };
   const kind = (lfd) => {
     let k = kinds.get(lfd); if (k) return k;
-    const { r, out } = rawSys(5, [lfd, BASE], null, 144); k = { reg: false, pipe: false, key: '', size: 0, err: r < 0 ? r : 0 };
-    if (r >= 0 && out) { const v = new DataView(out.buffer, out.byteOffset); const m = v.getUint32(24, true) & 0o170000; k.mode = v.getUint32(24, true); k.reg = m === 0o100000; k.nul = m === 0o020000 && v.getUint32(40, true) === 0x103; /* DEVNULL-FAST: /dev/null (char 1:3) */ if (m === 0o010000) k.pipe = !(rawSys(72, [lfd, 3]).r & 0o4000); k.key = v.getBigUint64(0, true) + ':' + v.getBigUint64(8, true); k.size = Number(v.getBigUint64(48, true)); }
+    const { r, out } = rawSys(5, [lfd, BASE], null, 144); k = kindOf(lfd, r, out);
     kinds.set(lfd, k); return k;
   };
   const raDrop = (lfd) => { // forget the read-ahead of lfd; the kernel offset goes back to what the program has read
@@ -340,7 +345,25 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
   const fds = new Map([[0, 0], [1, 1], [2, 2]]);
   const pre = new Map();
   let nextFd = 3;
-  const opendir = (p) => sys(257, [-100, BASE, 0x10000 | 0x80000], cstr(p)).r;
+  // HELLO-PREFETCH: what every program asks first (folder, "/" opened, fstat + F_GETFL + is-a-terminal of 0-2) in ONE call of the stub
+  // (nr 1002) instead of ~5; a stub without it answers ENOSYS (-38). INK_NOPREFETCH=1 = the test's "before".
+  let preRoot = -1, preCwd = null;
+  if (SPAWN === 2 && !envs.includes('INK_NOPREFETCH=1')) {
+    const { r, out } = sys(1002, [BASE], null, 512 + 4096);
+    if (r !== -38 && out && out.length >= 512) {
+      const v = new DataView(out.buffer, out.byteOffset);
+      preRoot = Number(v.getBigInt64(0, true));
+      for (let i = 0; i < 3; i++) {
+        const b = 8 + 168 * i, sr = Number(v.getBigInt64(b, true)), fl = Number(v.getBigInt64(b + 152, true));
+        if (sr === -9) continue; // not open: asked again if the program asks
+        const k = kindOf(i, sr, out.slice(b + 8, b + 152), fl);
+        if (sr >= 0) { k.pfl = fl; if (ftype(k.mode) === 2) k.tty = v.getBigInt64(b + 160, true) === 1n; }
+        kinds.set(i, k);
+      }
+      if (r > 1) preCwd = dec.decode(out.subarray(512, 512 + r - 1));
+    }
+  }
+  const opendir = (p) => { if (p === '/' && preRoot >= 0) { const f = preRoot; preRoot = -1; return f; } return sys(257, [-100, BASE, 0x10000 | 0x80000], cstr(p)).r; };
   const preopen = (lfd, name) => { if (lfd >= 0) { fds.set(nextFd, lfd); pre.set(nextFd++, name); } };
   let slot = null, vroot = -1, cwdFd = -1, rootFd = -1, shellCwd = '/', cwdChanged = false; // shellCwd: what ashell_getcwd answers (a-Shell builds, item AS1)
   const hints = []; // { h: path without the leading "/" or "./", abs: it began with "/" }
@@ -362,8 +385,8 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
     return zero.size === 1 && [...zero][0];
   };
   try {
-    const { r, out } = sys(79, [BASE, 4096], null, 4096);
-    const cwd = r > 1 ? dec.decode(out.subarray(0, r - 1)) : '/';
+    let cwd = preCwd;
+    if (cwd == null) { const { r, out } = sys(79, [BASE, 4096], null, 4096); cwd = r > 1 ? dec.decode(out.subarray(0, r - 1)) : '/'; }
     shellCwd = cwd;
     slot = cwd !== '/' ? slotOf(bytes, slots, onSlot, key) : null;
     if (slot) { // real root at "/", the shell's folder becomes wasi-libc's cwd (see environ_get)
@@ -385,6 +408,7 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
     }
     const c = slot ? -1 : vroot >= 0 ? cwdFd : opendir(cwd);
     preopen(c >= 0 ? c : opendir('/'), '/');
+    if (preRoot >= 0) { sys(3, [preRoot]); preRoot = -1; } // HELLO-PREFETCH: "/" not needed after all
   } catch { return -1; } // ended before it started
   prof && prof('setup');
   const dirs = new Map(); // fd -> entries read by fd_readdir
@@ -748,7 +772,8 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
       // awk asked 2x fstat + 2x fcntl per file it wrote (9 Linux round trips per file, now 5)
       const k = kind(lfd); if (k.err || k.mode == null) { kinds.delete(lfd); return errno(k.err || -9); }
       if (k.fl == null && openFl.has(lfd)) k.fl = openFl.get(lfd);
-      const fl = lfd < 3 ? sys(72, [lfd, 3]).r : k.fl != null ? k.fl : (k.fl = sys(72, [lfd, 3]).r), d = dv(); // 0-2 are shared: asked each time d.setUint8(p, ftype(k.mode)); d.setUint8(p + 1, 0);
+      const fl = lfd < 3 ? (k.pfl != null ? k.pfl : sys(72, [lfd, 3]).r) : k.fl != null ? k.fl : (k.fl = sys(72, [lfd, 3]).r), d = dv(); // 0-2 are shared: asked each time d.setUint8(p, ftype(k.mode)); d.setUint8(p + 1, 0);
+      k.pfl = null; // HELLO-PREFETCH: the prefetched F_GETFL answers once; 0-2 are shared, later asks go to Linux
       d.setUint16(p + 2, (fl > 0 && fl & 0x400 ? 1 : 0) | (fl > 0 && fl & 0x800 ? 4 : 0), true);
       d.setUint32(p + 4, 0, true);
       // a terminal (TCGETS works) has no seek/tell rights: that is how wasi-libc's isatty() tells (Python's prompt)
