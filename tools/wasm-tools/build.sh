@@ -139,7 +139,11 @@ b_sqlite3() { # amalgamation + its shell; sqlite3.c turns on its WASI mode by it
   # traps ("call_indirect to a signature that does not match" / "null function"). Skip the call when the slot is empty.
   sed -i 's/^        osFchmod(fd, m);$/        if( aSyscall[14].pCurrent ) osFchmod(fd, m);/' "$WORK/sqlite/sqlite3.c"
   grep -q 'if( aSyscall\[14\].pCurrent ) osFchmod(fd, m);' "$WORK/sqlite/sqlite3.c" || { echo 'sqlite fchmod patch did not apply'; exit 1; }
-  $CC -O2 $EMU -I"$P/compat" -include compat.h -DSQLITE_THREADSAFE=0 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_OMIT_WAL \
+  # SQLITE-FAST: every guest call is a round trip through the bridge. USE_PREAD = pread/pwrite (without it each page read/write
+  # was lseek + read/write: 2 calls); a 16 MiB page cache (realbench's 5 MB table was read once per query with the 2 MB default);
+  # temp b-trees and sort spills in memory (TEMP_STORE=3: no temp files). Durability unchanged (same journal, same syncs).
+  $CC -O3 $EMU -I"$P/compat" -include compat.h -DSQLITE_THREADSAFE=0 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_OMIT_WAL \
+    -DUSE_PREAD -DSQLITE_DEFAULT_CACHE_SIZE=-16384 -DSQLITE_TEMP_STORE=3 -DSQLITE_DEFAULT_MEMSTATUS=0 \
     -DSQLITE_NOHAVE_SYSTEM -DSQLITE_OMIT_POPEN -DSQLITE_ENABLE_MATH_FUNCTIONS -DSQLITE_ENABLE_FTS5 \
     "$WORK/sqlite/shell.c" "$WORK/sqlite/sqlite3.c" -o "$OUT/sqlite3.wasm" -L"$P/lib" -lcompat $EMUL $STACK -lm
 }
