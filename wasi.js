@@ -274,7 +274,12 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
   const scs = new Map(); // linux fd -> Map(path -> { t, st: 144 bytes, ln: is a link }): stats keyed by the fd and path the program used
   const listed = new Map(); // linux fd -> Map(folder path -> { names, idx: name -> index, bs: batch size }): what fd_readdir saw
   let scOn = SPAWN === 2 && !envs.includes('INK_NOSTATCACHE=1'), scNr = true;
-  const SAFE = new Set([0, 3, 4, 5, 6, 7, 8, 16, 17, 21, 35, 72, 79, 217, 257, 262, 1000, 1002, 267, 269, 332]); // reads (3: only that fd's entries go; 257: only when it opens to write)
+  // OPEN-READ: a read-only open asks the stub (nr 1003) for openat + fstat + the whole file when it is regular and 1..OR_CAP bytes, in one
+  // call: the fstat answers fd_fdstat_get/fd_filestat_get, the bytes are the read-ahead and the end of file is answered here for SC_TTL ms.
+  // diff -r, sha256sum, grep -r on many small files: ~7 guest round trips per file -> 2 (open, close). A stub without nr 1003 answers
+  // ENOSYS once and plain openat is used. INK_NOOPENREAD=1 is the test's "before".
+  let orOn = SPAWN === 2 && !envs.includes('INK_NOOPENREAD=1'); const OR_CAP = 65536;
+  const SAFE = new Set([0, 3, 4, 5, 6, 7, 8, 16, 17, 21, 35, 72, 79, 217, 257, 262, 1000, 1002, 1003, 267, 269, 332]); // reads (3: only that fd's entries go; 257: only when it opens to write)
   const scClear = () => { if (scs.size) scs.clear(); };
   // kindOf: fstat answer -> kind; fl = F_GETFL already known (HELLO-PREFETCH) or undefined (asked here for a pipe)
   const kindOf = (lfd, r, out, fl) => {
@@ -320,7 +325,8 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
   };
   /** Reads `want` bytes at the file position of lfd, through the read-ahead when the file is regular and read in sequence. */
   const readSeq = (lfd, want) => {
-    if (want >= SIZE || lfd < 3 || noRA.has(lfd)) return sys(0, [lfd, BASE, want], null, want);
+    const g0 = want >= SIZE && lfd >= 3 && !noRA.has(lfd) ? RA.get(lfd) : null; // OPEN-READ: a big read (hashsum: 1 MiB) takes the prefetched bytes first
+    if (!(g0 && g0.eofT) && (want >= SIZE || lfd < 3 || noRA.has(lfd))) { raDrop(lfd); return sys(0, [lfd, BASE, want], null, want); }
     let g = RA.get(lfd);
     if (!g) { const k = kind(lfd); if (!k.reg || k.size <= want) { noRA.add(lfd); return sys(0, [lfd, BASE, want], null, want); } RA.set(lfd, g = { key: k.key, n: 0, buf: null, pos: 0 }); }
     if (wlen && wkey === g.key) { flushW(); if (!RA.has(lfd)) return sys(0, [lfd, BASE, want], null, want); }
@@ -331,6 +337,7 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
       if (k === want) return { r: k, out };
       part = out; want -= k;
     }
+    if (g.eofT && performance.now() - g.eofT < SC_TTL) return part ? { r: part.length, out: part } : { r: 0, out: null }; // OPEN-READ: the stub read to the end
     const { r, out } = sys(0, [lfd, BASE, SIZE], null, SIZE);
     if (r < 0) return part ? { r: part.length, out: part } : { r, out };
     g.buf = r > 0 ? out.subarray(0, r) : null; g.pos = 0; // `out` may be longer than r
@@ -784,7 +791,9 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
     },
     fd_fdstat_set_flags: (fd, f) => { const lfd = L(fd); if (lfd == null) return 8; sys(72, [lfd, 4, (f & 1 ? 0x400 : 0) | (f & 4 ? 0x800 : 0)]); return 0; },
     fd_fdstat_set_rights: () => 0,
-    fd_filestat_get: (fd, p) => { const lfd = L(fd); if (lfd == null) return 8; const { r, out } = sys(5, [lfd, BASE], null, 144); if (r < 0) return errno(r); filestat(out, p); return 0; },
+    fd_filestat_get: (fd, p) => { const lfd = L(fd); if (lfd == null) return 8;
+      { const k = kinds.get(lfd); if (k && k.st && performance.now() - k.stT < SC_TTL) { filestat(k.st, p); return 0; } } // OPEN-READ
+      const { r, out } = sys(5, [lfd, BASE], null, 144); if (r < 0) return errno(r); filestat(out, p); return 0; },
     fd_filestat_set_size: (fd, n) => { const lfd = L(fd); if (lfd == null) return 8; const { r } = sys(77, [lfd, Number(n)]); return r < 0 ? errno(r) : 0; },
     fd_filestat_set_times: () => 0,
     fd_prestat_get: (fd, p) => { if (!pre.has(fd)) return 8; dv().setUint32(p, 0, true); dv().setUint32(p + 4, enc.encode(pre.get(fd)).length, true); return 0; },
@@ -838,10 +847,23 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
       if (oflags & 1) fl |= 0x40; if (oflags & 4) fl |= 0x80; if (oflags & 8) fl |= 0x200;
       if (fdflags & 1) fl |= 0x400; if (fdflags & 4) fl |= 0x800; if (!(lookup & 1)) fl |= 0x20000;
       fl |= 0x80000; // O_CLOEXEC: the module's files are not for programs the stub would start
-      let { r } = pathCall(257, fd, p, n, [fl, 0o666]); const r0 = r;
+      let r, orOut = null;
+      if (orOn && !wr && !(oflags & 0xf)) { // OPEN-READ
+        const q = pathCall(1003, fd, p, n, [fl, 0o666, BASE + 4096, OR_CAP], 4096 + 160 + OR_CAP);
+        if (q.r === -38) orOn = false; else { r = q.r; if (r >= 0) orOut = q.out; }
+      }
+      if (r === undefined) r = pathCall(257, fd, p, n, [fl, 0o666]).r;
+      const r0 = r;
       if (r === -21 && !(oflags & 2)) r = pathCall(257, fd, p, n, [0x10000 | 0x80000, 0]).r; // a folder opened to read it
       if (r < 0) return errno(r);
       const nfd = nextFd++; fds.set(nfd, r); dv().setUint32(fdp, nfd, true);
+      if (orOut) { const v = new DataView(orOut.buffer, orOut.byteOffset + 4096), sr = Number(v.getBigInt64(0, true));
+        if (sr === 0) {
+          const st = orOut.slice(4096 + 8, 4096 + 152), nn = Number(v.getBigInt64(152, true)), k = kindOf(r, 0, st, fl), now = performance.now();
+          k.fl = fl & 0xc00; k.st = st; k.stT = now; kinds.set(r, k);
+          if (nn >= 0 && k.reg) RA.set(r, { key: k.key, n: 2, buf: nn ? orOut.slice(4096 + 160, 4096 + 160 + nn) : null, pos: 0, eofT: nn < OR_CAP ? now : 0 });
+        }
+      }
       { const k = kinds.get(r); if (!k) openFl.set(r, fl & 0xc00); } // FILE-RT: its O_APPEND/O_NONBLOCK, for fd_fdstat_get without fcntl
       if (scOn && vroot < 0 && ((oflags & 2) || r0 === -21)) { const pl = L(fd), pn = normP(str(p, n)); if (pl != null && pl >= 0 && pn != null) opened.set(nfd, [pl, pn]); }
       return 0;

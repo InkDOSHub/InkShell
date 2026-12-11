@@ -25,6 +25,7 @@
  * (inside the buffer), a[2] count N, a[3] flags; the buffer holds N NUL-terminated names; answer i (at a[1] + 152 * i) is
  * [i64 r (0 or -errno)][x86-64 struct stat, 144 bytes]; the result is N. A stub without it answers ENOSYS (-38: the host stops asking).
  * nr 1001 (SPAWN-FAST) = a whole spawn in one call, see spawn(). nr 1002 (HELLO-PREFETCH) = a program's first questions in one call.
+ * nr 1003 (OPEN-READ) = openat + fstat + the whole of a small regular file in one call (see the case).
  * nr 231 (exit_group) ends this process; nr 59 (execve) answers only when it fails (the vsock socket is
  * close-on-exec: the host reads the close as success); nr 57 (fork) answers the child's pid.
  * Built freestanding (no libc): tools/inkwasi/build.sh. */
@@ -269,6 +270,24 @@ static i64 call(u32 nr, i64 *a)
     return a[2];
   }
   case 1001: return spawn(a);
+  case 1003: { /* OPEN-READ: openat(a[0], a[1], a[2] x86 flags, a[3]) and, when it opened, at a[4]: i64 fstat r, x86 struct stat (144),
+                  i64 n; then up to a[5] bytes of the file from offset 0 (only a regular file of 1..a[5] bytes; n = -1 when not read).
+                  r = the fd or -errno. The file offset is left at n (the host serves those bytes, then reads on). */
+    r = S4(A_OPENAT, a[0], a[1], oflags_in(a[2]), a[3]);
+    if (r < 0) return r;
+    u8 *o = (u8 *)a[4]; i64 v = S2(A_FSTAT, r, o + 8), n = -1;
+    if (v == 0) stat_out(o + 8);
+    mcpy(o, &v, 8);
+    if (v == 0 && a[5] > 0) {
+      u32 mode; i64 size; mcpy(&mode, o + 8 + 24, 4); mcpy(&size, o + 8 + 48, 8);
+      if ((mode & 0170000) == 0100000 && size > 0 && size <= a[5]) {
+        u8 *d = o + 160; n = 0;
+        while (n < a[5]) { i64 k = S3(A_READ, r, d + n, a[5] - n); if (k == -4) continue; if (k <= 0) break; n += k; }
+      }
+    }
+    mcpy(o + 152, &n, 8);
+    return r;
+  }
   case 1002: { /* HELLO-PREFETCH: at a[0] (in the buffer): i64 fd of "/" (O_DIRECTORY, close-on-exec); for fd 0, 1, 2: i64 fstat r,
                   x86 struct stat (144), i64 F_GETFL (x86 flags), i64 1 = a terminal (TCGETS works); at a[0] + 512 the folder; r = getcwd's */
     u8 *o = (u8 *)a[0];

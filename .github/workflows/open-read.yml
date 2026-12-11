@@ -1,0 +1,34 @@
+name: OPEN-READ small files in one bridge call
+# Item OPEN-READ: a read-only open of a small regular file = one guest stub call (openat + fstat + content). diff -r, sha256sum,
+# realbench's backup step, before (INK_NOOPENREAD=1) vs after, outputs identical and equal to BusyBox. tests/open-read.mjs. [Node]
+on:
+  push:
+    paths: ['tests/open-read.mjs', '.github/workflows/open-read.yml', 'wasi.js', 'tools/inkwasi/**', 'overlay/usr/lib/inksoc/inkwasi']
+  workflow_dispatch:
+env:
+  UK_VERSION: 0.3.0-261130-3ef745b
+jobs:
+  open-read:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: unkernel from npm (pinned version)
+        run: npm i --no-audit --no-fund --no-save --no-package-lock unkernel@$UK_VERSION
+      - name: syntax
+        run: node --check tests/open-read.mjs && node --check wasi.js
+      - name: guest inkwasi rebuilds to the committed file
+        run: |
+          sh tools/inkwasi/build.sh $RUNNER_TEMP/inkwasi && cmp $RUNNER_TEMP/inkwasi overlay/usr/lib/inksoc/inkwasi && echo "same bytes" || echo "::warning::tools/inkwasi/build.sh gives other bytes here; the test uses the committed file"
+          mkdir -p $RUNNER_TEMP/ov && tar -xf overlay.tar -C $RUNNER_TEMP/ov && cmp $RUNNER_TEMP/ov/usr/lib/inksoc/inkwasi overlay/usr/lib/inksoc/inkwasi && echo "overlay.tar: current"
+      - name: catalog files (sha256 checked), overlay, lua source
+        run: |
+          timeout 300 sh tests/m3-prep.sh $RUNNER_TEMP/m3 tar gzip diffutils hashtools
+          timeout 120 curl -fsSL --retry 3 -o $RUNNER_TEMP/m3/lua.tgz https://www.lua.org/ftp/lua-5.4.6.tar.gz
+          echo "7d5ea1b9cb6aa0b59ca3dde1c6adcb57ef83a1ba8e5432c0ecd06bf439b3ad88  $RUNNER_TEMP/m3/lua.tgz" | sha256sum -c
+      - name: OPEN-READ [Node]
+        run: |
+          F=; node --v8-options | grep -q -- '--experimental-wasm-exnref' && F=--experimental-wasm-exnref
+          cd $RUNNER_TEMP && timeout 1200 node $F $GITHUB_WORKSPACE/tests/open-read.mjs $RUNNER_TEMP/m3
