@@ -1,0 +1,30 @@
+name: SQLITE-IMPORT
+# sqlite3 .import of a 100k-row CSV on the unkernel page (failed only on Safari: call_indirect signature mismatch). tests/sqlite-import.mjs
+on:
+  push:
+    paths: ['tests/sqlite-import.mjs', '.github/workflows/sqlite-import.yml', 'overlay/etc/inksoc/wasm-catalog']
+  workflow_dispatch:
+jobs:
+  sqlite:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { browser: webkit, pw: 1.65.1 }
+          - { browser: chromium, pw: 1.55.0 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: node --check tests/sqlite-import.mjs
+      - name: Playwright ${{ matrix.pw }} (${{ matrix.browser }})
+        timeout-minutes: 10
+        run: |
+          d=$RUNNER_TEMP/pw; mkdir -p $d
+          cd $d && timeout 300 sh -c "npm i -s --no-save --no-package-lock playwright@${{ matrix.pw }} && npx playwright install --with-deps ${{ matrix.browser }}"
+      - name: sqlite .import [${{ matrix.browser }}]
+        timeout-minutes: 25
+        env: { PW: '${{ runner.temp }}/pw/node_modules/playwright/index.mjs', BROWSER: '${{ matrix.browser }}' }
+        run: timeout 1450 node tests/sqlite-import.mjs
