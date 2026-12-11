@@ -101,7 +101,7 @@ class Program {
   argv0() { return new TextDecoder().decode(this.info).split('\0')[1] || '?'; }
   end() {
     if (this.ended) return; this.ended = true;
-    if (this.pf) profEnd(this.srv, this.pf, this.calls);
+    if (this.pf) profEnd(this.srv, this.pf, this.calls, this.hio);
     for (const p of this.links.keys()) if (this.srv.byPid.get(p) === this) this.srv.byPid.delete(p); // DASH-SPAWN: a pid may already be a new program's (a fork that ran execve)
     this.srv.programs.delete(this); this.srv.stats.running = this.srv.programs.size;
     const w = this.runner; this.runner = null;
@@ -114,13 +114,17 @@ class Program {
 }
 
 /** WASI-PROF: adds one program's phases; every 20 programs prints the averages (ms) on the terminal. */
-function profEnd(srv, pf, calls) {
+function profEnd(srv, pf, calls, hio) {
   const now = performance.now(), a = srv.pfAcc || (srv.pfAcc = { n: 0, gap: 0, hello: 0, start: 0, run: 0, end: 0, calls: 0, cn: 0, cms: 0 });
   if (!pf.launch || !pf.first || !pf.exit) { srv.pfLast = now; return; } // killed or failed: not a normal run
   a.n++; a.gap += pf.gap; a.hello += pf.hello; a.start += pf.first - pf.launch; a.run += pf.exit - pf.first; a.end += now - pf.exit;
   a.calls += calls; a.cn += pf.cn; a.cms += pf.cms; srv.pfLast = now;
+  if (hio) for (const nr in hio.ops) { const o = hio.ops[nr]; a.wk = (a.wk || 0) + o.wake; a.wkn = (a.wkn || 0) + o.n; (a.nr || (a.nr = {}))[nr] = ((a.nr || {})[nr] || 0) + o.n; }
   if (a.n < 20) return;
   const f = (x) => (x / a.n).toFixed(1);
+  const W = srv.pfW || {}, top = Object.entries(a.nr || {}).sort((x, y) => y[1] - x[1]).slice(0, 8).map(([k, v]) => k + 'x' + (v / a.n).toFixed(1)).join(' ');
+  srv.opts.profOut(`wasiprof wake per call: Worker->page ${a.wkn ? (a.wk / a.wkn).toFixed(2) : '?'} ms, page->Worker ${W.hwn ? (W.hw / W.hwn).toFixed(2) : '?'} ms | calls per program (x86 nr x count): ${top}`);
+  srv.pfW = null;
   srv.opts.profOut(`wasiprof ${a.n} programs, average ms: before ${f(a.gap)} (Linux: shell, fork, exec, connect) | hello ${f(a.hello)} | start ${f(a.start)} (Worker, instantiate) | run ${f(a.run)} (${(a.calls / a.n).toFixed(1)} calls, ${(a.cn ? a.cms / a.cn : 0).toFixed(2)} ms each over the bridge) | end ${f(a.end)}`);
   srv.pfAcc = null;
 }
@@ -356,6 +360,7 @@ export function serveInkWasi(vsock, opts = {}) {
       await prog.request(pid, 1, [2, base, nb.length], nb, 0);
     }
     prog.onMessage = (m) => { // the program ended by itself: its Worker can run the next one
+      if (m && m.type === 'prof' && m.io && opts.profOut) { const W = srv.pfW || (srv.pfW = { hw: 0, hwn: 0 }); W.hw += m.io.hw || 0; W.hwn += m.io.hwn || 0; }
       if (m && m.type === 'prof' && srv.log) { srv.log(`${prog.argv0()}: ${m.marks}`); if (m.io) srv.log(`${prog.argv0()}: IO ${JSON.stringify({ ...m.io, host: prog.hio || null })}`); }
       if (m && m.type === 'done' && prog.ended && prog.last) { // WORKER-REUSE: see Program.end
         const w = prog.last; prog.last = null;
