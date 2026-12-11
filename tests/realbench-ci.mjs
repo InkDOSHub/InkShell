@@ -1,0 +1,83 @@
+// REALBENCH-CI: the owner's realbench (overlay/usr/local/bin/realbench) end to end on the unkernel page, with ?wasiprof=1.
+// Answers three ROADMAP rows at once (Fila REALBENCH): SQLITE-SAFARI (does step 8 fail after the earlier steps here?),
+// NOPROC-MEASURE (WebAssembly programs started and the average "before" = Linux fork/exec/connect per program),
+// BUILD-BACKUP (step times). The guest has no network in CI: the lua tarball is fetched by the runner (LUA_TGZ) and imported
+// through the page's Files > Import, then REALBENCH_TGZ points realbench at it.
+// One browser per run (BROWSER=webkit, else Chromium; PW = playwright package path). usage: LUA_TGZ=file node tests/realbench-ci.mjs
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const { chromium, webkit } = await import(process.env.PW || 'playwright');
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.txt': 'text/plain' };
+const root = process.cwd();
+const srv = http.createServer((req, res) => {
+  const u = new URL(req.url, 'http://x'), p = path.join(root, decodeURIComponent(u.pathname));
+  if (!p.startsWith(root) || !fs.existsSync(p) || !fs.statSync(p).isFile()) { res.writeHead(404); res.end(); return; }
+  const size = fs.statSync(p).size, h = { 'content-type': TYPES[path.extname(p)] || 'application/octet-stream', 'accept-ranges': 'bytes', 'cache-control': 'no-store' };
+  const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+  if (m) {
+    const a = m[1] ? +m[1] : size - +m[2], b = m[1] && m[2] ? Math.min(+m[2], size - 1) : size - 1;
+    res.writeHead(206, { ...h, 'content-range': `bytes ${a}-${b}/${size}`, 'content-length': b - a + 1 });
+    fs.createReadStream(p, { start: a, end: b }).pipe(res);
+  } else { res.writeHead(200, { ...h, 'content-length': size }); fs.createReadStream(p).pipe(res); }
+}).listen(8123);
+const BASE = 'http://localhost:8123/index.html';
+const WK = process.env.BROWSER === 'webkit', TAG = WK ? 'CI-WebKit' : 'CI-Chromium';
+const say = (s) => console.log(s);
+const strip = (s) => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
+
+const browser = await (WK ? webkit : chromium).launch();
+const ver = browser.version();
+const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+const p = await ctx.newPage();
+const progs = new Map(); let nProg = 0;
+p.on('pageerror', (e) => say('[page error] ' + e.message));
+p.on('console', (m) => {
+  const t = m.text(); const mm = /^\[inkwasi\] ([^\s:]+): (?!IO )/.exec(t);
+  if (mm) { const n = mm[1].split('/').pop(); progs.set(n, (progs.get(n) || 0) + 1); nProg++; }
+  else if (/call_indirect|signature|RuntimeError/i.test(t)) say('[console] ' + t.slice(0, 300));
+});
+const text = () => p.evaluate(() => { const b = term.buffer.active; let s = ''; for (let i = 0; i < b.length; i++) s += b.getLine(i).translateToString(true) + '\n'; return s; }).then(strip);
+const until = async (re, ms) => { const t0 = Date.now(); for (;;) { const s = await text(); if (re.test(s)) return s; if (Date.now() - t0 > ms) { say('---- terminal ----\n' + s.slice(-2500)); return null; } await p.waitForTimeout(500); } };
+const send = (t) => p.evaluate((t) => send(t), t);
+const lines = []; let bad = 0, err = '', rb = '';
+try {
+  await p.goto(BASE + '?engine=unkernel&wasiprof=1');
+  await p.evaluate(() => { if (!w) $('start').click(); });
+  if (!(await until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 240000))) throw new Error('no prompt');
+  const ready = await p.waitForFunction(() => window.__uk && window.__uk.wasi !== 'starting', null, { timeout: 120000 }).then(() => true, () => false);
+  if (!ready || (await p.evaluate(() => window.__uk.wasi)) !== 'ready') throw new Error('WebAssembly catalog not ready');
+  // the lua tarball into /tmp/imp through Files > Import (as m14-files)
+  await send('mkdir -p /tmp/imp; echo impdir-ready\r'); await until(/^impdir-ready\s*$/m, 30000);
+  await p.evaluate(async () => { dlReq('/tmp/imp'); for (let i = 0; i < 100 && !/\/tmp\/imp/.test($('dl-path').textContent); i++) await new Promise((r) => setTimeout(r, 100)); });
+  await p.evaluate(() => { window.__putDone = 0; });
+  const [fc] = await Promise.all([p.waitForEvent('filechooser'), p.evaluate(() => $('imp').click())]);
+  await fc.setFiles({ name: 'lua.tgz', mimeType: 'application/gzip', buffer: fs.readFileSync(process.env.LUA_TGZ) });
+  await p.waitForFunction(() => window.__putDone > 0, null, { timeout: 60000 }).catch(() => {});
+  await p.evaluate(() => $('dl-x').click());
+  await send('ls -l /tmp/imp/lua.tgz; echo imp-done\r');
+  if (!(await until(/^imp-done\s*$/m, 30000))) throw new Error('import of lua.tgz');
+  // install first (not timed by realbench either), then run it once
+  await send('REALBENCH_TGZ=/tmp/imp/lua.tgz realbench; echo rb-$((1+1))\r');
+  const out = await until(/^rb-2\s*$/m, 1500000);
+  if (!out) throw new Error('realbench did not finish in 25 min');
+  rb = out;
+  const m = /REALBENCH v\d+ \S+ (.*?) total=(\d+) ok=(\d+)\/(\d+)/.exec(out);
+  if (!m) throw new Error('no REALBENCH line');
+  for (const ln of out.split('\n')) if (/^(extract|explore|edit|git|build|logs|python|sqlite|backup|script)\s+\d+/.test(ln)) lines.push(ln.trim().slice(0, 110));
+  if (+m[3] !== +m[4]) bad++;
+} catch (e) { err = String(e && e.stack || e); say('ERROR ' + err); bad++; }
+await browser.close().catch(() => {});
+const pf = [...rb.matchAll(/wasiprof (\d+) programs, average ms: before ([\d.]+)/g)].map((x) => [+x[1], +x[2]]);
+const pfN = pf.reduce((a, x) => a + x[0], 0), pfB = pfN ? pf.reduce((a, x) => a + x[0] * x[1], 0) / pfN : NaN;
+const tot = +((/total of \d+ steps: (\d+) ms/.exec(rb) || [])[1] || NaN);
+const top = [...progs.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([n, c]) => n + ' ' + c).join(', ');
+const sum = ['=== SUMMARY ===', `REALBENCH-CI [${TAG} ${ver}]: ${bad ? 'FAIL' : 'OK'} (total ${tot} ms, smaller is better)`, ...lines,
+  `WebAssembly programs started: ${nProg} (console); wasiprof blocks: ${pfN} programs, average "before" ${pfB.toFixed ? pfB.toFixed(1) : pfB} ms`,
+  `NOPROC-MEASURE estimate: ${nProg} x ${Number.isFinite(pfB) ? pfB.toFixed(1) : '?'} ms = ${Number.isFinite(pfB) ? Math.round(nProg * pfB) : '?'} ms of ${tot} (${Number.isFinite(pfB) && tot ? Math.round(100 * nProg * pfB / tot) : '?'}%; gate 10%)`,
+  `most started: ${top}`, err ? 'ERROR: ' + err.split('\n')[0] : ''].filter(Boolean).join('\n');
+say(sum);
+if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, sum + '\n');
+srv.close();
+process.exit(bad ? 1 : 0);

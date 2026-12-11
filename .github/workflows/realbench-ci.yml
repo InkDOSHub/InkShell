@@ -1,0 +1,33 @@
+name: REALBENCH-CI
+# The owner's realbench end to end on the unkernel page with ?wasiprof=1 (tests/realbench-ci.mjs): step times, sqlite step,
+# programs started x "before" (NOPROC-MEASURE gate). The lua tarball is fetched by the runner (the guest has no network here).
+on:
+  push:
+    paths: ['tests/realbench-ci.mjs', '.github/workflows/realbench-ci.yml', 'overlay/usr/local/bin/realbench']
+  workflow_dispatch:
+jobs:
+  realbench:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { browser: webkit, pw: 1.65.1 }
+          - { browser: chromium, pw: 1.55.0 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: node --check tests/realbench-ci.mjs && sh -n overlay/usr/local/bin/realbench
+      - name: lua 5.4.6 tarball (as realbench downloads it)
+        run: timeout 120 curl -fsSL --retry 3 -o $RUNNER_TEMP/lua.tgz https://www.lua.org/ftp/lua-5.4.6.tar.gz && ls -l $RUNNER_TEMP/lua.tgz
+      - name: Playwright ${{ matrix.pw }} (${{ matrix.browser }})
+        timeout-minutes: 10
+        run: |
+          d=$RUNNER_TEMP/pw; mkdir -p $d
+          cd $d && timeout 300 sh -c "npm i -s --no-save --no-package-lock playwright@${{ matrix.pw }} && npx playwright install --with-deps ${{ matrix.browser }}"
+      - name: realbench [${{ matrix.browser }}]
+        timeout-minutes: 30
+        env: { PW: '${{ runner.temp }}/pw/node_modules/playwright/index.mjs', BROWSER: '${{ matrix.browser }}', LUA_TGZ: '${{ runner.temp }}/lua.tgz' }
+        run: timeout 1750 node tests/realbench-ci.mjs
