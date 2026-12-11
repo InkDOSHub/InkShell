@@ -123,7 +123,7 @@ async function slice(r, range, href) {
 // Kept under its path only (index.html?mem=512 and index.html share one copy).
 async function fresh(req, u) {
   const key = u.origin + u.pathname;
-  const coi = req.mode === 'navigate' && u.searchParams.get('coi') === '1';
+  const coi = req.mode === 'navigate' && u.searchParams.get('coi') !== '0'; // COI-DEFAULT: every page answer isolated (?coi=0 = off)
   const hit = await cacheOpen().then((c) => c.match(key)).catch(() => null);
   if (hit) return coi ? withCoi(hit) : hit;
   const r = await fetch(req);
@@ -138,7 +138,7 @@ function scriptCoep(r) {
   h.set('cross-origin-embedder-policy', 'require-corp'); if (!h.get('cross-origin-resource-policy')) h.set('cross-origin-resource-policy', 'same-origin');
   return new Response(r.body, { status: r.status, statusText: r.statusText, headers: h });
 }
-// COI-TEST (?coi=1, test only): the page answered with the cross-origin isolation headers set here, in case WebKit drops
+// COI-DEFAULT (owner iPhone v302 with ?coi=1: SharedArrayBuffer path, start 4.5 -> 0.2 ms, run 10.1 -> 4.4 ms): the page answered with the cross-origin isolation headers set here, in case WebKit drops
 // them for a page served by the service worker (owner iPhone v301: the WASM bridge used the service-worker path, not SharedArrayBuffer)
 function withCoi(r) {
   const h = new Headers(r.headers);
