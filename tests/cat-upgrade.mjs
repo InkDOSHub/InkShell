@@ -35,6 +35,16 @@ const mirror = new Map([[sha(NEW), NEW]]); // the mirror has only the new build
   const e = await fromMirror(srv, stub, remember(srv));
   check(e && e.module && !e.note, 'build still in the mirror: runs, no update line');
 }
+{ // CAT-NEWER: the old build is still in the mirror, but the catalog names a newer one (iPhone 11/12, sqlite after #520)
+  const calls = [], both = new Map([[sha(OLD), OLD], [sha(NEW), NEW]]);
+  const srv = mk({ fetchModule: async (s) => both.get(s) || null, catalogNow: (n) => n === 'prog' ? sha(NEW) : null, refreshStub: async (n, mo) => { calls.push([n, mo]); return { ok: true }; } });
+  const e = await fromMirror(srv, stub, remember(srv));
+  check(e && e.module && e.note === 'prog: updated to the new catalog version' && JSON.stringify(calls) === '[["prog",true]]' && srv.mods.has('sha:' + sha(NEW)) && srv.mods.get('sha:' + sha(OLD)) === srv.mods.get('sha:' + sha(NEW)),
+    'old build still in the mirror, newer in the catalog: runs the catalog build, stub refresh asked once', JSON.stringify([e && e.note, calls]));
+  const srv2 = mk({ fetchModule: async (s) => both.get(s) || null, catalogNow: () => null });
+  const e2 = await fromMirror(srv2, stub, remember(srv2));
+  check(e2 && e2.module && !e2.note, 'catalog not read yet: the stub build runs as before');
+}
 { // old build gone, the catalog names the new one, the mirror has it
   const calls = [];
   const srv = mk({ fetchModule: async (s) => mirror.get(s) || null, catalogSha: async () => sha(NEW), refreshStub: async (n, mo) => { calls.push([n, mo]); return { ok: true }; } });
