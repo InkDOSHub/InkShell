@@ -134,6 +134,11 @@ b_sqlite3() { # amalgamation + its shell; sqlite3.c turns on its WASI mode by it
     curl -fsSL --retry 3 -o "$OUT/src-sqlite-amalgamation-$SQLITE.zip" "https://www.sqlite.org/$SQLITE_YEAR/sqlite-amalgamation-$SQLITE.zip"
     unzip -q "$OUT/src-sqlite-amalgamation-$SQLITE.zip" -d "$WORK" && mv "$WORK/sqlite-amalgamation-$SQLITE" "$WORK/sqlite"
   fi
+  # SQLITE-SAFARI: in WASI mode the fchmod slot of the syscall table is empty, but robust_open() still calls it when a new
+  # file's mode differs from the wanted one (temp files want 0600): a big ORDER BY / GROUP BY spills to a temp file and
+  # traps ("call_indirect to a signature that does not match" / "null function"). Skip the call when the slot is empty.
+  sed -i 's/^        osFchmod(fd, m);$/        if( aSyscall[14].pCurrent ) osFchmod(fd, m);/' "$WORK/sqlite/sqlite3.c"
+  grep -q 'if( aSyscall\[14\].pCurrent ) osFchmod(fd, m);' "$WORK/sqlite/sqlite3.c" || { echo 'sqlite fchmod patch did not apply'; exit 1; }
   $CC -O2 $EMU -I"$P/compat" -include compat.h -DSQLITE_THREADSAFE=0 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_OMIT_WAL \
     -DSQLITE_NOHAVE_SYSTEM -DSQLITE_OMIT_POPEN -DSQLITE_ENABLE_MATH_FUNCTIONS -DSQLITE_ENABLE_FTS5 \
     "$WORK/sqlite/shell.c" "$WORK/sqlite/sqlite3.c" -o "$OUT/sqlite3.wasm" -L"$P/lib" -lcompat $EMUL $STACK -lm
