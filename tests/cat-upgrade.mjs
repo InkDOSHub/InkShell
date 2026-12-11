@@ -99,6 +99,17 @@ catalog('4');
 r = apk(['add', 'prog'], { INKSOC_MIRROR_ONLY: '1' });
 check(r.rc === 1 && /not in this page's mirror/.test(r.out) && fs.readFileSync(d + '/bin/prog', 'utf8') === 'PROGRAM-3', 'background refresh (mirror only) never downloads a file', r.out);
 
+// CAT-NEWER2: a real file (not a stub) of an old build moves to the mirror's new build with "apk wasm-refresh", mirror only
+catalog('5'); const log0 = fs.readFileSync(d + '/log', 'utf8').length; fs.writeFileSync(d + '/mir', `${sha('PROGRAM-5')}\t${'PROGRAM-5'.length}\tprog.wasm\n`);
+r = apk(['wasm-refresh'], { INKSOC_MIRROR_ONLY: '1', INKSOC_MIRLIST: d + '/mir' });
+const b5 = fs.readFileSync(d + '/bin/prog');
+check(r.rc === 0 && b5.subarray(0, 4).toString('latin1') === '\0asm' && b5.includes(Buffer.from(sha('PROGRAM-5'))) && fs.readFileSync(d + '/db/prog', 'utf8').startsWith(sha('PROGRAM-5')) && fs.readFileSync(d + '/log', 'utf8').length === log0,
+  'apk wasm-refresh: real file of an old build -> stub of the mirror\'s new build, no Alpine apk run', r.out);
+r = apk(['wasm-refresh'], { INKSOC_MIRROR_ONLY: '1', INKSOC_MIRLIST: d + '/mir' });
+check(r.rc === 0 && !/upgrading/.test(r.out), 'apk wasm-refresh again: nothing to do', r.out);
+catalog('6');
+r = apk(['wasm-refresh'], { INKSOC_MIRROR_ONLY: '1', INKSOC_MIRLIST: d + '/mir' });
+check(r.rc === 1 && /not in this page's mirror/.test(r.out) && fs.readFileSync(d + '/db/prog', 'utf8').startsWith(sha('PROGRAM-5')), 'apk wasm-refresh, new build not in the mirror: no download, program kept', r.out);
 const failed = res.filter((x) => !x[0]).map((x) => 'FAIL ' + x[1]);
 const summary = ['=== SUMMARY ===', ...failed, `${res.length - failed.length}/${res.length} checks passed (${failed.length ? 'FAIL above' : 'all OK'}) [CI-Node]`].join('\n');
 console.log(summary);
