@@ -58,11 +58,12 @@ try {
   await p.evaluate(() => $('dl-x').click());
   await send('ls -l /tmp/imp/lua.tgz; echo imp-done\r');
   if (!(await until(/^imp-done\s*$/m, 30000))) throw new Error('import of lua.tgz');
-  // NOPROC-MEASURE: the Linux cost of one program start = a loop of 50 `/bin/true` (busybox: fork + exec, no WebAssembly)
-  // minus a loop of 50 `:` (shell builtin, no process)
-  await send('t0=$(date +%s%N); i=0; while [ $i -lt 50 ]; do /bin/true; i=$((i+1)); done; t1=$(date +%s%N); i=0; while [ $i -lt 50 ]; do :; i=$((i+1)); done; t2=$(date +%s%N); echo "forkexec $(( (t1 - t0 - (t2 - t1)) / 50000 ))us"\r');
+  // NOPROC-MEASURE: the Linux cost of one program start = a loop of 50 runs of the musl loader (a real ELF fork + exec:
+  // busybox ash runs its own applets such as /bin/true without exec) minus a loop of 50 `:` (builtin, no process)
+  await send('L=$(ls /lib/ld-musl-*.so.1 | head -1); t0=$(date +%s%N); i=0; while [ $i -lt 50 ]; do $L >/dev/null 2>&1; i=$((i+1)); done; t1=$(date +%s%N); i=0; while [ $i -lt 50 ]; do :; i=$((i+1)); done; t2=$(date +%s%N); echo "forkexec $(( (t1 - t0 - (t2 - t1)) / 50000 ))us"\r');
   const fe = await until(/^forkexec -?\d+us\s*$/m, 120000);
   forkUs = fe ? +/^forkexec (-?\d+)us/m.exec(fe)[1] : NaN;
+  say('forkexec ' + forkUs + 'us');
   // install first (not timed by realbench either), then run it once
   await send('REALBENCH_TGZ=/tmp/imp/lua.tgz realbench; echo rb-$((1+1))\r');
   const out = await until(/^rb-2\s*$/m, 1500000);
@@ -84,7 +85,7 @@ const tot = +((/total of \d+ steps: (\d+) ms/.exec(rb) || [])[1] || NaN);
 const top = [...progs.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([n, c]) => n + ' ' + c).join(', ');
 const sum = ['=== SUMMARY ===', `REALBENCH-CI [${TAG} ${ver}]: ${bad ? 'FAIL' : 'OK'} (total ${tot} ms, smaller is better)`, ...lines,
   `WebAssembly programs in realbench (wasiprof, nearest 20): ${pfN}; average ms each: before ${pfB.toFixed(1)} (gap since the last program: shell, busybox, fork, exec) | bridge hello+start+end ${pfOver.toFixed(1)} | run ${pfRun.toFixed(1)}`,
-  `Linux fork+exec per program (50 x /bin/true minus 50 x :): ${Number.isFinite(forkUs) ? (forkUs / 1000).toFixed(1) : '?'} ms`,
+  `Linux fork+exec per program (50 x musl loader minus 50 x :): ${Number.isFinite(forkUs) ? (forkUs / 1000).toFixed(1) : '?'} ms`,
   `NOPROC-MEASURE: ${pfN} x ${(forkUs / 1000).toFixed(1)} ms = ${Math.round(pfN * forkUs / 1000)} ms of ${tot} (${tot ? Math.round(100 * pfN * forkUs / 1000 / tot) : '?'}%; gate 10%; bridge overhead ${pfN} x ${pfOver.toFixed(1)} = ${Math.round(pfN * pfOver)} ms, ${tot ? Math.round(100 * pfN * pfOver / tot) : '?'}%)`,
   `most started: ${top}`, err ? 'ERROR: ' + err.split('\n')[0] : ''].filter(Boolean).join('\n');
 say(sum);
