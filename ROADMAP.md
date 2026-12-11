@@ -272,9 +272,10 @@ Baseline: owner iPhone realbench v2, app v309, 10460 ms for 10 steps (9 OK, sqli
 |---|---|---|---|
 | FDSTAT-FIX | since #500 the file type in fd_fdstat_get sat inside a comment: isatty() false for every WASI program (no python3 `>>>` prompt, pyedit red on main) | 0.5 | done (#517, owner saw `>>>` on the iPhone) |
 | SQLITE-SAFARI | realbench step 8 trapped on every engine (REALBENCH-CI #519), not only Safari: the GROUP BY sorter spills to a temp file, robust_open calls fchmod (mode 0600), whose slot is empty in sqlite's WASI mode. Fix: build.sh skips the empty slot, wasm-tools-56-sqlite | 1 | done (#520: realbench-ci 10/10 on WebKit and Chromium) |
-| NOPROC-MEASURE | measure first: programs started per realbench step x ~5 ms each (wasiprof "before"); gate: go to NOPROC only if that is >= 10% of the total | 1 (measure) | queued |
-| NOPROC | dash runs simple programs (wc, grep, sort, sed...) straight in a program Worker with no Linux process when no pid, job control or signal is needed: removes the ~5 ms fork/exec per program in the script, edit and backup steps | 3-5 | blocked by NOPROC-MEASURE |
+| NOPROC-MEASURE | realbench-ci (#521): ~300 WebAssembly programs per realbench; Linux fork+exec 0.55-0.7 ms each (300 x musl loader, page clock) = 165-212 ms, 0-1% of the total: gate (10%) NOT met. The bridge start per program (hello + Worker/instantiate + end) is 13.6 ms WebKit / 47.4 ms Chromium = 11-15% | 1 (measure) | done: NOPROC dropped |
+| NOPROC | dash runs simple programs (wc, grep, sort, sed...) straight in a program Worker with no Linux process when no pid, job control or signal is needed: removes the ~5 ms fork/exec per program in the script, edit and backup steps | 3-5 | dropped (gate not met, #521) |
 | BUILD-BACKUP | build (clang, 1750 ms) and backup (tar+gzip+sha, 1600 ms): split the time into the program itself vs I/O through the bridge before any change | 1 (measure) | queued |
+| BRIDGE-WARM | measure, then cut the per-program bridge start (hello + Worker spawn/instantiate + end: 13.6 ms x ~300 programs = 11% on CI-WebKit): split hello/start/end, see if a warm Worker pool or a compiled-module cache removes most of it | 1 (measure) | queued (from #521) |
 
 ## Fila SPEED (owner 7/12: after STABLE-1; the slow tools that can move closer to native)
 
