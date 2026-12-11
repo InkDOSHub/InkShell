@@ -123,7 +123,7 @@ function profEnd(srv, pf, calls, hio) {
   if (a.n < 20) return;
   const f = (x) => (x / a.n).toFixed(1);
   const W = srv.pfW || {}, top = Object.entries(a.nr || {}).sort((x, y) => y[1] - x[1]).slice(0, 8).map(([k, v]) => k + 'x' + (v / a.n).toFixed(1)).join(' ');
-  srv.opts.profOut(`wasiprof wake per call: Worker->page ${a.wkn ? (a.wk / a.wkn).toFixed(2) : '?'} ms, page->Worker ${W.hwn ? (W.hw / W.hwn).toFixed(2) : '?'} ms | calls per program (x86 nr x count): ${top}`);
+  srv.opts.profOut(`wasiprof ${srv.shared ? 'SharedArrayBuffer' : 'service-worker'} path (isolated ${typeof crossOriginIsolated !== 'undefined' && crossOriginIsolated ? 'yes' : 'no'}), wake per call: Worker->page ${a.wkn ? (a.wk / a.wkn).toFixed(2) : '?'} ms, page->Worker ${W.hwn ? (W.hw / W.hwn).toFixed(2) : '?'} ms | calls per program (x86 nr x count): ${top}`);
   srv.pfW = null;
   srv.opts.profOut(`wasiprof ${a.n} programs, average ms: before ${f(a.gap)} (Linux: shell, fork, exec, connect) | hello ${f(a.hello)} | start ${f(a.start)} (Worker, instantiate) | run ${f(a.run)} (${(a.calls / a.n).toFixed(1)} calls, ${(a.cn ? a.cms / a.cn : 0).toFixed(2)} ms each over the bridge) | end ${f(a.end)}`);
   srv.pfAcc = null;
@@ -292,7 +292,7 @@ export function serveInkWasi(vsock, opts = {}) {
   const port = opts.port || INKWASI_PORT;
   const workerUrl = opts.workerUrl || new URL('./inkwasi-worker.js?v=24', import.meta.url);
   const shared = isNode || (typeof crossOriginIsolated !== 'undefined' && crossOriginIsolated);
-  const srv = { opts, log: opts.log, byPid: new Map(), programs: new Set(), mods: new Map(), sending: new Map(), mirrorGets: new Map(), refreshed: new Set(), idle: [], workerUrl, closed: false,
+  const srv = { opts, shared, log: opts.log, byPid: new Map(), programs: new Set(), mods: new Map(), sending: new Map(), mirrorGets: new Map(), refreshed: new Set(), idle: [], workerUrl, closed: false,
     stats: { programs: 0, children: 0, received: 0, cached: 0, running: 0, mirror: 0 } };
   const bc = !shared && opts.sid ? listenServiceWorker(srv) : null;
   const keep = opts.modules || 8;
