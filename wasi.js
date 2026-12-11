@@ -396,6 +396,7 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
   const adopt = new Set();
   /** Starts argv as a child process (item 78): the stub forks; this host drives the child (dup2, chdir,
    *  execve through PATH). A .wasm runs as WebAssembly in its own Worker, anything else as x86 Linux. */
+  let fastSpawn = !envs.includes('INK_NOFASTSPAWN=1');
   const spawnCall = (q) => {
     if (!SPAWN) return { error: 52, msg: 'this engine cannot start processes from WebAssembly' };
     const argv = Array.isArray(q.argv) ? q.argv.map(String) : [];
@@ -428,6 +429,25 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
       const { r, out } = sys(0, [o, BASE, 4], null, 4); sys(3, [o]);
       if (r === 4 && out[0] === 0 && out[1] === 0x61 && out[2] === 0x73 && out[3] === 0x6d) { undo(); return { error: 52, msg: argv[0] + ': a WebAssembly program cannot start another one here (no service worker)' }; }
       break;
+    }
+    // SPAWN-FAST: the whole spawn (fork, dup2, chdir, execve over the PATH list) as one call of the stub (nr 1001); a stub
+    // without it answers ENOSYS once and the calls below are used (INK_NOFASTSPAWN=1 = the test's "before")
+    if (fastSpawn) {
+      const strs = [cwd, ...paths, ...argv, ...env].map(cstr), len = strs.reduce((t, b) => t + b.length, 12);
+      if (len <= SIZE) {
+        const b = new Uint8Array(len), bv = new DataView(b.buffer);
+        for (let i = 0; i < 3; i++) bv.setInt32(4 * i, theirs[i] === i ? -1 : theirs[i], true);
+        let o = 12; for (const x of strs) { b.set(x, o); o += x.length; }
+        const { r } = sys(1001, [paths.length, argv.length, env.length], b);
+        if (r === -38) fastSpawn = false;
+        else {
+          for (const f of shut) sys(3, [f]);
+          if (r < 0) { for (const m of mine) sys(3, [m[1]]); return { error: errno(r), msg: argv[0] + ': ' + (r === -2 ? 'not found' : 'cannot run') }; }
+          const ans = { pid: r };
+          for (const [k, l] of mine) { const nfd = nextFd++; fds.set(nfd, l); adopt.add(nfd); ans[k] = nfd; }
+          return ans;
+        }
+      }
     }
     const { r: kid } = sys(57);
     if (kid < 0) { undo(); return { error: errno(kid), msg: 'fork' }; }

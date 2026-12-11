@@ -24,6 +24,7 @@
  * nr 1000 (STAT-MANY-FIX, not a Linux number) = newfstatat of many names in one call: a[0] dirfd, a[1] where to put the answers
  * (inside the buffer), a[2] count N, a[3] flags; the buffer holds N NUL-terminated names; answer i (at a[1] + 152 * i) is
  * [i64 r (0 or -errno)][x86-64 struct stat, 144 bytes]; the result is N. A stub without it answers ENOSYS (-38: the host stops asking).
+ * nr 1001 (SPAWN-FAST) = a whole spawn in one call, see spawn().
  * nr 231 (exit_group) ends this process; nr 59 (execve) answers only when it fails (the vsock socket is
  * close-on-exec: the host reads the close as success); nr 57 (fork) answers the child's pid.
  * Built freestanding (no libc): tools/inkwasi/build.sh. */
@@ -169,6 +170,50 @@ static i64 rw(int wr, i64 *a)
   }
 }
 
+/* SPAWN-FAST: nr 1001 (not a Linux number) = fork + dup2 + chdir + execve over the PATH list, done here in one call instead of
+ * one bridge call each (dash's spawn paid ~10-15 ms per program on the iPhone). a[0] = number of paths, a[1] argc, a[2] envc; the
+ * buffer holds i32 fd[3] (what the child's 0, 1, 2 become; -1 = keep), then NUL-terminated strings: cwd ("" = keep), the paths,
+ * argv, env. The child tells a failed exec through a close-on-exec pipe (8 bytes: the last useful error); the answer is the
+ * child's pid, or -errno (the child already reaped). Errors as the host's loop had them: ENOENT/EACCES/ENOTDIR try the next path. */
+static i64 spawn(i64 *a)
+{
+  i64 np = a[0], na = a[1], ne = a[2];
+  if (np < 1 || na < 1 || ne < 0 || np + na + ne + 3 > (i64)((BUFSZ - SIZE) / 8)) return -22;
+  i32 fd[3]; mcpy(fd, buf, 12);
+  char **v = (char **)(buf + SIZE), *p = (char *)buf + 12, *cwd = p;
+  p += slen(p) + 1;
+  for (i64 i = 0; i < np + na + ne; i++) { char **slot = v + i + (i >= np) + (i >= np + na); *slot = p; p += slen(p) + 1; if ((u8 *)p > buf + SIZE) return -22; }
+  char **paths = v, **argv = v + np + 1, **envp = v + np + na + 2;
+  argv[na] = 0; envp[ne] = 0;
+  i32 ep[2];
+  i64 r = S2(A_PIPE2, ep, 0x80000);
+  if (r < 0) return r;
+  i64 kid = sc(A_CLONE, 17 /* SIGCHLD */, 0, 0, 0, 0, 0);
+  if (kid == 0) {
+    i64 err = 0;
+    S1(A_CLOSE, ep[0]);
+    for (int i = 0; i < 3 && !err; i++) if (fd[i] >= 0 && fd[i] != i) { r = S3(A_DUP3, fd[i], i, 0); if (r < 0) err = r; }
+    if (!err && cwd[0]) { r = S1(A_CHDIR, cwd); if (r < 0) err = r; }
+    if (!err) {
+      err = -2;
+      for (i64 i = 0; i < np; i++) {
+        r = S3(A_EXECVE, paths[i], argv, envp);
+        if (err == -2 || r != -2) err = r;
+        if (r != -2 && r != -13 && r != -20) break;
+      }
+    }
+    S3(A_WRITE, ep[1], &err, 8);
+    die(127);
+  }
+  S1(A_CLOSE, ep[1]);
+  if (kid < 0) { S1(A_CLOSE, ep[0]); return kid; }
+  i64 err = 0, n;
+  do n = S3(A_READ, ep[0], &err, 8); while (n == -4);
+  S1(A_CLOSE, ep[0]);
+  if (n == 8 && err < 0) { i32 st; do n = S4(A_WAIT4, kid, &st, 0, 0); while (n == -4); return err; }
+  return kid;
+}
+
 /* one call, x86-64 number and layout */
 static i64 call(u32 nr, i64 *a)
 {
@@ -214,6 +259,7 @@ static i64 call(u32 nr, i64 *a)
     }
     return a[2];
   }
+  case 1001: return spawn(a);
   case 262: r = S4(A_FSTATAT, a[0], a[1], a[2], a[3]); if (r == 0) stat_out((u8 *)a[2]); return r;
   case 263: return S3(A_UNLINKAT, a[0], a[1], a[2]);
   case 264: return S5(A_RENAMEAT2, a[0], a[1], a[2], a[3], 0);
