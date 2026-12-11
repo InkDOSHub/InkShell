@@ -3,7 +3,7 @@ name: REALBENCH-CI
 # programs started x "before" (NOPROC-MEASURE gate). The lua tarball is fetched by the runner (the guest has no network here).
 on:
   push:
-    paths: ['tests/realbench-ci.mjs', '.github/workflows/realbench-ci.yml', 'overlay/usr/local/bin/realbench']
+    paths: ['tests/realbench-ci.mjs', '.github/workflows/realbench-ci.yml', 'overlay/usr/local/bin/realbench', 'overlay/etc/inksoc/wasm-catalog']
   workflow_dispatch:
 jobs:
   realbench:
