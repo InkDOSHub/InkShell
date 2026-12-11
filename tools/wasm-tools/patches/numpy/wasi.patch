@@ -1,5 +1,16 @@
---- a/numpy/meson.build
-+++ b/numpy/meson.build
+--- a/numpy/_core/include/numpy/npy_cpu.h	2026-12-11 17:34:48.865337985 +0000
++++ b/numpy/_core/include/numpy/npy_cpu.h	2026-12-11 17:34:49.220242308 +0000
+@@ -111,7 +111,7 @@
+     #endif
+ #elif defined(__loongarch__)
+     #define NPY_CPU_LOONGARCH
+-#elif defined(__EMSCRIPTEN__)
++#elif defined(__EMSCRIPTEN__) || defined(__wasm__)
+     /* __EMSCRIPTEN__ is defined by emscripten: an LLVM-to-Web compiler */
+     #define NPY_CPU_WASM
+ #else
+--- a/numpy/meson.build	2026-12-11 17:34:48.865360552 +0000
++++ b/numpy/meson.build	2026-12-11 17:34:49.064036089 +0000
 @@ -2,6 +2,9 @@
  # assume for NumPy). For C++ it isn't needed, because libstdc++/libc++ is
  # guaranteed to depend on it.
@@ -10,26 +21,3 @@
  mlib_linkflag = ''
  if m_dep.found()
    mlib_linkflag = '-lm'
---- a/numpy/core/include/numpy/npy_cpu.h
-+++ b/numpy/core/include/numpy/npy_cpu.h
-@@ -106,7 +106,7 @@
-     #define NPY_CPU_RISCV64
- #elif defined(__loongarch__)
-     #define NPY_CPU_LOONGARCH
--#elif defined(__EMSCRIPTEN__)
-+#elif defined(__EMSCRIPTEN__) || defined(__wasm__)
-     /* __EMSCRIPTEN__ is defined by emscripten: an LLVM-to-Web compiler */
-     #define NPY_CPU_WASM
- #else
---- a/numpy/core/_add_newdocs.py
-+++ b/numpy/core/_add_newdocs.py
-@@ -4970,7 +4970,8 @@
-     See `global_state` for more information.
-     """)
- 
--add_newdoc('numpy.core._multiarray_tests', 'format_float_OSprintf_g',
-+if False:  # WASI build: the test module _multiarray_tests is not built in
-+  add_newdoc('numpy.core._multiarray_tests', 'format_float_OSprintf_g',
-     """
-     format_float_OSprintf_g(val, precision)
- 

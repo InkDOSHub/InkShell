@@ -1,5 +1,5 @@
 name: PY-NUMPY python3-sci (numpy on WASI)
-# Item PY-NUMPY: the catalog python3-sci.wasm (python3 + NumPy 1.26.4 built in) imports numpy and computes; python3 is unchanged. tests/py-numpy.mjs. [CI-Node]
+# Item PY-NUMPY: the catalog python3-sci.wasm (python3 (CPython 3.13) + NumPy 2.2.6 built in, item PY-SCI-313) imports numpy and computes; python3 is unchanged. tests/py-numpy.mjs. [CI-Node]
 on:
   push:
     paths: ['tests/py-numpy.mjs', '.github/workflows/py-numpy.yml', 'overlay/etc/inksoc/wasm-catalog']
@@ -13,7 +13,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 24 }
       - uses: actions/setup-python@v5
-        with: { python-version: '3.12.0' }
+        with: { python-version: '3.13' }
       - name: python3-sci.wasm and python3.wasm from the catalog (sha256 checked)
         run: |
           for n in python3-sci python3; do
