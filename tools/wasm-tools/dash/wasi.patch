@@ -459,7 +459,27 @@
  
  	if (!pid) {
  		forkchild(jp, n, FORK_FG);
-@@ -1165,7 +1183,11 @@
+@@ -1140,6 +1158,19 @@
+ 		block &= ~DOWAIT_WAITCMD_ALL;
+ 		if (!pid || (jp && jp->state != JOBRUNNING))
+ 			block = DOWAIT_NONBLOCK;
++#ifdef __wasi__
++		/* SPAWN-LEAN: the awaited job is done and no other job runs: skip the WNOHANG wait3 that finds nothing (one host
++		 * call per command); a stray child is reaped by the next wait */
++		if (pid > 0 && jp && jp->state != JOBRUNNING) {
++			struct job *o = jobtab;
++			unsigned i;
++			for (i = 0; i < njobs; i++, o++)
++				if (o != jp && o->used && o->state == JOBRUNNING)
++					break;
++			if (i == njobs)
++				break;
++		}
++#endif
+ 	} while (pid >= 0);
+ 
+ 	return rpid;
+@@ -1165,7 +1196,11 @@
  waitproc(int block, int *status)
  {
  	sigset_t oldmask;
@@ -471,7 +491,7 @@
  	int err;
  
  #if JOBS
-@@ -1548,3 +1570,7 @@
+@@ -1548,3 +1583,7 @@
  		jobno(job), job->nprocs, status, retval));
  	return retval;
  }

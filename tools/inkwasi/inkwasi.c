@@ -170,47 +170,56 @@ static i64 rw(int wr, i64 *a)
   }
 }
 
+/* SPAWN-VFORK: the child shares this process's memory (CLONE_VM | CLONE_VFORK, as posix_spawn): no copy of the page tables, no
+ * copy-on-write faults afterwards, and no error pipe; the parent sleeps until the child's execve worked or it exited, then reads
+ * the child's error from sp_err. The child runs sp_child on a stack of its own (it must not touch this function's frame). */
+static i32 sp_fd[3]; static char *sp_cwd, **sp_paths, **sp_argv, **sp_envp; static i64 sp_np; static volatile i64 sp_err;
+static u8 sp_stack[16384] __attribute__((aligned(16)));
+static __attribute__((noreturn, used)) void sp_child(void)
+{
+  i64 err = 0, r;
+  for (int i = 0; i < 3 && !err; i++) if (sp_fd[i] >= 0 && sp_fd[i] != i) { r = S3(A_DUP3, sp_fd[i], i, 0); if (r < 0) err = r; }
+  if (!err && sp_cwd[0]) { r = S1(A_CHDIR, sp_cwd); if (r < 0) err = r; }
+  if (!err) {
+    err = -2;
+    for (i64 i = 0; i < sp_np; i++) {
+      r = S3(A_EXECVE, sp_paths[i], sp_argv, sp_envp);
+      if (err == -2 || r != -2) err = r;
+      if (r != -2 && r != -13 && r != -20) break;
+    }
+  }
+  sp_err = err;
+  for (;;) S1(A_EXIT, 127);
+}
+static i64 vclone(void)
+{
+  register i64 x8 __asm__("x8") = A_CLONE;
+  register i64 x0 __asm__("x0") = 0x4000 | 0x100 | 17; /* CLONE_VFORK | CLONE_VM | SIGCHLD */
+  register i64 x1 __asm__("x1") = (i64)(sp_stack + sizeof sp_stack);
+  register i64 x2 __asm__("x2") = 0, x3 __asm__("x3") = 0, x4 __asm__("x4") = 0;
+  __asm__ volatile("svc 0\n\tcbnz x0, 1f\n\tbl sp_child\n1:" : "+r"(x0) : "r"(x8), "r"(x1), "r"(x2), "r"(x3), "r"(x4) : "memory", "x30");
+  return x0;
+}
+
 /* SPAWN-FAST: nr 1001 (not a Linux number) = fork + dup2 + chdir + execve over the PATH list, done here in one call instead of
  * one bridge call each (dash's spawn paid ~10-15 ms per program on the iPhone). a[0] = number of paths, a[1] argc, a[2] envc; the
  * buffer holds i32 fd[3] (what the child's 0, 1, 2 become; -1 = keep), then NUL-terminated strings: cwd ("" = keep), the paths,
- * argv, env. The child tells a failed exec through a close-on-exec pipe (8 bytes: the last useful error); the answer is the
- * child's pid, or -errno (the child already reaped). Errors as the host's loop had them: ENOENT/EACCES/ENOTDIR try the next path. */
+ * argv, env. The answer is the child's pid, or -errno (the child already reaped). Errors as the host's loop had them:
+ * ENOENT/EACCES/ENOTDIR try the next path. */
 static i64 spawn(i64 *a)
 {
   i64 np = a[0], na = a[1], ne = a[2];
   if (np < 1 || na < 1 || ne < 0 || np + na + ne + 3 > (i64)((BUFSZ - SIZE) / 8)) return -22;
-  i32 fd[3]; mcpy(fd, buf, 12);
-  char **v = (char **)(buf + SIZE), *p = (char *)buf + 12, *cwd = p;
+  mcpy(sp_fd, buf, 12);
+  char **v = (char **)(buf + SIZE), *p = (char *)buf + 12;
+  sp_cwd = p;
   p += slen(p) + 1;
   for (i64 i = 0; i < np + na + ne; i++) { char **slot = v + i + (i >= np) + (i >= np + na); *slot = p; p += slen(p) + 1; if ((u8 *)p > buf + SIZE) return -22; }
-  char **paths = v, **argv = v + np + 1, **envp = v + np + na + 2;
-  argv[na] = 0; envp[ne] = 0;
-  i32 ep[2];
-  i64 r = S2(A_PIPE2, ep, 0x80000);
-  if (r < 0) return r;
-  i64 kid = sc(A_CLONE, 17 /* SIGCHLD */, 0, 0, 0, 0, 0);
-  if (kid == 0) {
-    i64 err = 0;
-    S1(A_CLOSE, ep[0]);
-    for (int i = 0; i < 3 && !err; i++) if (fd[i] >= 0 && fd[i] != i) { r = S3(A_DUP3, fd[i], i, 0); if (r < 0) err = r; }
-    if (!err && cwd[0]) { r = S1(A_CHDIR, cwd); if (r < 0) err = r; }
-    if (!err) {
-      err = -2;
-      for (i64 i = 0; i < np; i++) {
-        r = S3(A_EXECVE, paths[i], argv, envp);
-        if (err == -2 || r != -2) err = r;
-        if (r != -2 && r != -13 && r != -20) break;
-      }
-    }
-    S3(A_WRITE, ep[1], &err, 8);
-    die(127);
-  }
-  S1(A_CLOSE, ep[1]);
-  if (kid < 0) { S1(A_CLOSE, ep[0]); return kid; }
-  i64 err = 0, n;
-  do n = S3(A_READ, ep[0], &err, 8); while (n == -4);
-  S1(A_CLOSE, ep[0]);
-  if (n == 8 && err < 0) { i32 st; do n = S4(A_WAIT4, kid, &st, 0, 0); while (n == -4); return err; }
+  sp_paths = v; sp_argv = v + np + 1; sp_envp = v + np + na + 2; sp_np = np;
+  sp_argv[na] = 0; sp_envp[ne] = 0; sp_err = 0;
+  i64 kid = vclone();
+  if (kid < 0) return kid;
+  if (sp_err < 0) { i32 st; i64 n; do n = S4(A_WAIT4, kid, &st, 0, 0); while (n == -4); return sp_err; }
   return kid;
 }
 
