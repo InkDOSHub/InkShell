@@ -1,6 +1,6 @@
 # InkShell roadmap
 
-CONTROLE: seguir (gerente: sessão Claude 01Sq8Xj1, 2026-12-08)
+CONTROLE: seguir (gerente: sessão Claude 013qXTaN, 2026-12-11)
 SALDO: semana 1 (até ter 24/11 17:00): 31% gasto ≈ 23 pts de 30 → sobram ~7 pts.
 Dono 24/11: sem teto até ter 24/11 16:59; teto 30 a partir de ter 17:09.
 Dono 6/12: pontos viram só métrica (sem teto); o gerente pergunta ao dono se pode continuar quando a semana chegar perto de 30 pts. Crédito informado 37% em 6/12.
