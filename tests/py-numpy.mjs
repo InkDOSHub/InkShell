@@ -1,4 +1,4 @@
-// PY-NUMPY: python3-sci.wasm (catalog) = python3 + NumPy 1.26.4 built in; python3 stays as it was. [CI-Node]
+// PY-NUMPY, PY-SCI-313: python3-sci.wasm (catalog) = python3 (CPython 3.13) + NumPy 2.2.6 built in; python3 stays as it was. [CI-Node]
 // node tests/py-numpy.mjs PY_SCI_WASM PY3_WASM   (GitHub Actions only, .github/workflows/py-numpy.yml)
 // python3 imports the terminal functions of the page (inksoc.*); "not a tty" answers (item MAIN-RED)
 const INKSOC_STUB = { tty_get: () => 1, tty_set: () => 1, tty_size: () => 1 };
@@ -24,7 +24,7 @@ const SCI = `
 import sys, time
 import traceback
 try:
-    import numpy.core._multiarray_umath as _m; print("probe _multiarray_umath OK")
+    import numpy._core._multiarray_umath as _m; print("probe _multiarray_umath OK")
 except BaseException:
     print("probe FAIL " + traceback.format_exc().replace("\\n", " | ")[-1200:]); 
 t0 = time.perf_counter()
