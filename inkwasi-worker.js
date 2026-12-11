@@ -24,7 +24,7 @@ onMsg(async (m) => {
     while (Atomics.load(ctl, 0) !== 2) Atomics.wait(ctl, 0, 1, 1000);
     const c2 = PR ? performance.now() : 0;
     const gone = ctl[5], n = ctl[6], r = f64[6], out = !gone && n > 0 ? data.slice(0, n) : null;
-    Atomics.store(ctl, 0, 0); Atomics.notify(ctl, 0);
+    Atomics.store(ctl, 0, 0); // ONE-WAKE: no notify: the host waits for the next call (state 1), not for this reset (a second page wake per call)
     if (PR) {
       const c3 = performance.now(), o = PR.ops[nr] || (PR.ops[nr] = { n: 0, pre: 0, wait: 0, post: 0, bytes: 0 });
       o.n++; o.pre += c1 - c0; o.wait += c2 - c1; o.post += c3 - c2; o.bytes += (d ? d.length : 0) + n;

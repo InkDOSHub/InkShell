@@ -225,7 +225,7 @@ async function runShared(prog, start, srv) {
   w.postMessage({ ...start, sab });
   // BRIDGE-IO (opt-in, srv.opts.prof): host side counters per call kind: worker -> host wake, copy in, guest round trip (vsock, stub, kernel), copy out
   const ts = new Float64Array(sab, 88, 5), HP = srv.opts.prof ? (prog.hio = { ops: {}, wake: 0 }) : null, epoch = () => performance.timeOrigin + performance.now();
-  for (;;) { // answer the program's calls; the worker sleeps in Atomics.wait meanwhile
+  for (;;) { // answer the program's calls; the worker sleeps in Atomics.wait meanwhile (it resets 2 -> 0 without a notify: one page wake per call)
     const s = Atomics.load(ctl, 0);
     if (s !== 1) { const r = Atomics.waitAsync(ctl, 0, s, 2000); if (r.async) await r.value; if (prog.ended) return; continue; }
     const h0 = HP ? performance.now() : 0, wk = HP ? epoch() - ts[0] : 0;
@@ -290,7 +290,7 @@ function listenServiceWorker(srv) {
  */
 export function serveInkWasi(vsock, opts = {}) {
   const port = opts.port || INKWASI_PORT;
-  const workerUrl = opts.workerUrl || new URL('./inkwasi-worker.js?v=23', import.meta.url);
+  const workerUrl = opts.workerUrl || new URL('./inkwasi-worker.js?v=24', import.meta.url);
   const shared = isNode || (typeof crossOriginIsolated !== 'undefined' && crossOriginIsolated);
   const srv = { opts, log: opts.log, byPid: new Map(), programs: new Set(), mods: new Map(), sending: new Map(), mirrorGets: new Map(), refreshed: new Set(), idle: [], workerUrl, closed: false,
     stats: { programs: 0, children: 0, received: 0, cached: 0, running: 0, mirror: 0 } };
