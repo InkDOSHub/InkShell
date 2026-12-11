@@ -25,7 +25,7 @@
  		flags |= EV_EXIT;
  		if (backgnd)
  			flags &=~ EV_TESTED;
-@@ -555,6 +565,101 @@
+@@ -555,6 +565,153 @@
   * of all the rest.)
   */
  
@@ -47,6 +47,58 @@
 +			return 0;
 +	find_command(n->ncmd.args->narg.text, &e, 0, pathval());
 +	return e.cmdtype == CMDNORMAL || e.cmdtype == CMDUNKNOWN;
++}
++
++/*
++ * DASH-SUB: may $(...) run its command here (started like a pipeline element, stdout on the pipe) instead of in a new dash?
++ * 1: one external command found on PATH; 2: the builtin echo or printf (run here, output kept in memory). Only words that cannot change this shell: no $((...)) and no ${x=...} (a sub-shell
++ * would drop those changes; here they would stay). INK_DASH_SUBNEW=1 = always a new dash (the test's "before").
++ */
++static int
++ink_purewords(union node *a)
++{
++	const char *p;
++
++	for (; a; a = a->narg.next)
++		for (p = a->narg.text; *p; p++) {
++			if (*p == (char)CTLESC) {
++				if (p[1])
++					p++;
++			} else if (*p == (char)CTLARI)
++				return 0;
++			else if (*p == (char)CTLVAR && (p[1] & VSTYPE) == VSASSIGN)
++				return 0;
++		}
++	return 1;
++}
++
++int ink_backjob(struct job *, union node *, pid_t);
++#define INK_MEMOUT (1 << 20) /* DASH-SUB: most bytes a $(echo/printf) keeps in memory */
++
++STATIC int
++ink_backdirect(union node *n)
++{
++	struct cmdentry e;
++	union node *r;
++	const char *p;
++
++	if (n->type != NCMD || !n->ncmd.args || n->ncmd.assign || lookupvar("INK_DASH_SUBNEW"))
++		return 0;
++	for (p = n->ncmd.args->narg.text; *p; p++)
++		if ((signed char)*p >= CTL_FIRST && (signed char)*p <= CTL_LAST)
++			return 0;
++	if (!ink_purewords(n->ncmd.args))
++		return 0;
++	for (r = n->ncmd.redirect; r; r = r->nfile.next)
++		if (r->type == NHERE || r->type == NXHERE || (r->type != NTOFD && r->type != NFROMFD && !ink_purewords(r->nfile.fname)))
++			return 0;
++	find_command(n->ncmd.args->narg.text, &e, 0, pathval());
++	if (e.cmdtype == CMDNORMAL)
++		return 1;
++	if (e.cmdtype == CMDBUILTIN && !n->ncmd.redirect &&
++	    (!strcmp(n->ncmd.args->narg.text, "echo") || !strcmp(n->ncmd.args->narg.text, "printf")))
++		return 2;
++	return 0;
 +}
 +
 +/*
@@ -127,7 +179,7 @@
  STATIC int
  evalpipe(union node *n, int flags)
  {
-@@ -565,6 +670,9 @@
+@@ -565,6 +722,9 @@
  	int pip[2];
  	int status = 0;
  
@@ -137,11 +189,97 @@
  	TRACE(("evalpipe(0x%lx) called\n", (long)n));
  	pipelen = 0;
  	for (lp = n->npipe.cmdlist ; lp ; lp = lp->next)
-@@ -638,7 +746,11 @@
+@@ -635,10 +795,97 @@
+ 		goto out;
+ 	}
+ 
++#ifdef __wasi__
++	if (ink_backdirect(n) == 2) { /* DASH-SUB: $(echo ...) / $(printf ...): the builtin writes to memory here */
++		struct jmploc jmploc;
++		struct jmploc *volatile savehandler = handler;
++		struct output o, e, *volatile so = out1, *volatile se = out2;
++		volatile int sst = exitstatus;
++		int ex, st = 0;
++		char *b = ckmalloc(INK_MEMOUT), eb[4096];
++
++		memset(&o, 0, sizeof o);
++		o.buf = o.nextc = b;
++		o.end = b + INK_MEMOUT;
++		o.bufsize = INK_MEMOUT;
++		o.fd = -3; /* MEM_OUT: never flushed; a full buffer sets OUTPUT_ERR */
++		e = o; /* its messages wait too: shown unless the output overflows (then the new dash shows them) */
++		e.buf = e.nextc = eb;
++		e.end = eb + sizeof eb;
++		e.bufsize = sizeof eb;
++		flushall();
++		ex = setjmp(jmploc.loc);
++		if (!ex) {
++			handler = &jmploc;
++			out1 = &o;
++			out2 = &e;
++			st = evaltree(n, 0);
++		}
++		handler = savehandler;
++		out1 = so;
++		out2 = se;
++		exitstatus = sst;
++		if (!(o.flags & OUTPUT_ERR) && e.nextc > eb) {
++			outmem(eb, e.nextc - eb, out2);
++			flushout(out2);
++		}
++		if (ex) {
++			ckfree(b);
++			longjmp(handler->loc, 1);
++		}
++		if (!(o.flags & OUTPUT_ERR)) {
++			result->buf = b;
++			result->nleft = o.nextc - b;
++			back_exitstatus = st;
++			goto out;
++		}
++		ckfree(b); /* more than INK_MEMOUT bytes: a new dash, as before */
++	}
++#endif
  	if (pipe(pip) < 0)
  		sh_error("Pipe call failed");
  	jp = makejob(n, 1);
 +#ifdef __wasi__
++	if (ink_backdirect(n) == 1) { /* DASH-SUB: $(external command) starts the command itself, no new dash */
++		struct jmploc jmploc;
++		struct jmploc *volatile savehandler = handler;
++		volatile int s1 = -1;
++		int ex, sst = exitstatus;
++
++		flushall();
++		s1 = fcntl(1, F_DUPFD, 10);
++		dup2(pip[1], 1);
++		ink_lastpid = 0;
++		ex = setjmp(jmploc.loc);
++		if (!ex) {
++			handler = &jmploc;
++			ink_pipemode = 1;
++			evaltree(n, 0);
++		}
++		handler = savehandler;
++		ink_pipemode = 0;
++		exitstatus = sst;
++		flushall();
++		if (s1 >= 0) {
++			dup2(s1, 1);
++			close(s1);
++		}
++		close(pip[1]);
++		if (ex) {
++			close(pip[0]);
++			ink_backjob(jp, n, 0);
++			longjmp(handler->loc, 1);
++		}
++		if (!ink_backjob(jp, n, ink_lastpid))
++			jp = NULL;
++		result->fd = pip[0];
++		result->jp = jp;
++		goto out;
++	}
 +	if (ink_forkshell(jp, n, FORK_NOJOB, pip[1]) == 0) {
 +#else
  	if (forkshell(jp, n, FORK_NOJOB) == 0) {
@@ -149,7 +287,7 @@
  		FORCEINTON;
  		close(pip[0]);
  		if (pip[1] != 1) {
-@@ -747,6 +859,11 @@
+@@ -747,6 +994,11 @@
  	char **nargv;
  	int vflags;
  	int vlocal;
@@ -161,7 +299,7 @@
  
  	errlinno = lineno = cmd->ncmd.linno;
  	if (funcline)
-@@ -897,7 +1014,22 @@
+@@ -897,7 +1149,22 @@
  
  	default:
  		/* Fork off a child process if necessary. */
@@ -236,6 +374,35 @@
 +				f(cmdp->cmdname, &cmdp->param.func->n);
 +}
 +#endif
+--- a/src/expand.c
++++ b/src/expand.c
+@@ -492,7 +492,26 @@
+ 	INTOFF;
+ 	startloc = expdest - (char *)stackblock();
+ 	pushstackmark(&smark, startloc);
++#ifdef __wasi__
++	{ /* DASH-SUB: evalbackcmd may run the command in this shell (expanding its words): keep this expansion's state */
++		char *sdest = expdest;
++		struct nodelist *sbq = argbackq;
++		struct ifsregion sfirst = ifsfirst, *slast = ifslastp;
++		struct arglist sarg = exparg;
++
++		ifsfirst.next = NULL;
++		ifslastp = NULL;
++		evalbackcmd(cmd, (struct backcmd *) &in);
++		ifsfree();
++		expdest = sdest;
++		argbackq = sbq;
++		ifsfirst = sfirst;
++		ifslastp = slast;
++		exparg = sarg;
++	}
++#else
+ 	evalbackcmd(cmd, (struct backcmd *) &in);
++#endif
+ 	popstackmark(&smark);
+ 
+ 	p = in.buf;
 --- a/src/jobs.c
 +++ b/src/jobs.c
 @@ -70,6 +70,11 @@

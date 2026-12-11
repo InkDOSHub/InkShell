@@ -612,3 +612,15 @@ const char *ink_prompt(const char *p)
 	out[n] = 0;
 	return out;
 }
+
+/* DASH-SUB (eval.c evalbackcmd): the job of a $(...) whose command started directly; pid <= 0 = none (the job is freed) */
+int ink_backjob(struct job *jp, union node *n, pid_t pid)
+{
+	if (pid > 0) {
+		forkparent(jp, n, FORK_NOJOB, pid);
+		return 1;
+	}
+	if (jp)
+		freejob(jp);
+	return 0;
+}
