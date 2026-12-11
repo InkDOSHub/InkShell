@@ -87,16 +87,21 @@ class Program {
   /** One call of process `to` (this program or a fork of it) -> { r, out } or { gone: true }. */
   async request(to, nr, a, data, outLen) {
     if (to === this.pid) this.calls++;
+    const pf = this.pf, c0 = pf ? performance.now() : 0;
+    if (pf && to === this.pid && this.calls === 1) pf.first = c0;
+    if (pf && nr === 231) pf.exit = c0;
     if (nr === 231) { if (to === this.pid) this.exited = true; const l = this.links.get(to); if (l) l.call(231, a, null, 0); return { r: 0, out: null }; } // exit_group: no answer comes
     const link = to === this.pid ? this.links.get(to) : await this.kid(to);
     if (!link) return { gone: true };
     const rep = await link.call(nr, a, data, outLen);
+    if (pf) { pf.cn++; pf.cms += performance.now() - c0; }
     if (rep.closed) return nr === 59 && to !== this.pid ? { r: 0, out: null } : { gone: true }; // execve worked: the stub became the program
     return rep;
   }
   argv0() { return new TextDecoder().decode(this.info).split('\0')[1] || '?'; }
   end() {
     if (this.ended) return; this.ended = true;
+    if (this.pf) profEnd(this.srv, this.pf, this.calls);
     for (const p of this.links.keys()) if (this.srv.byPid.get(p) === this) this.srv.byPid.delete(p); // DASH-SPAWN: a pid may already be a new program's (a fork that ran execve)
     this.srv.programs.delete(this); this.srv.stats.running = this.srv.programs.size;
     const w = this.runner; this.runner = null;
@@ -106,6 +111,18 @@ class Program {
     if (this.exited && w.prog === this && !this.srv.closed) { this.last = w; setTimeout(() => { if (w.prog === this) { w.prog = null; try { w.terminate(); } catch {} } }, 5000); return; }
     try { w.terminate(); } catch {} // killed (Ctrl-C) or its machine went away: mid computation too
   }
+}
+
+/** WASI-PROF: adds one program's phases; every 20 programs prints the averages (ms) on the terminal. */
+function profEnd(srv, pf, calls) {
+  const now = performance.now(), a = srv.pfAcc || (srv.pfAcc = { n: 0, gap: 0, hello: 0, start: 0, run: 0, end: 0, calls: 0, cn: 0, cms: 0 });
+  if (!pf.launch || !pf.first || !pf.exit) { srv.pfLast = now; return; } // killed or failed: not a normal run
+  a.n++; a.gap += pf.gap; a.hello += pf.hello; a.start += pf.first - pf.launch; a.run += pf.exit - pf.first; a.end += now - pf.exit;
+  a.calls += calls; a.cn += pf.cn; a.cms += pf.cms; srv.pfLast = now;
+  if (a.n < 20) return;
+  const f = (x) => (x / a.n).toFixed(1);
+  srv.opts.profOut(`wasiprof ${a.n} programs, average ms: before ${f(a.gap)} (Linux: shell, fork, exec, connect) | hello ${f(a.hello)} | start ${f(a.start)} (Worker, instantiate) | run ${f(a.run)} (${(a.calls / a.n).toFixed(1)} calls, ${(a.cn ? a.cms / a.cn : 0).toFixed(2)} ms each over the bridge) | end ${f(a.end)}`);
+  srv.pfAcc = null;
 }
 
 /** A compiled program: its Module, the key/slot wasi.js uses and, for a JS program, its bytes. */
@@ -278,6 +295,7 @@ export function serveInkWasi(vsock, opts = {}) {
   const remember = (id, e) => { srv.mods.delete(id); srv.mods.set(id, e); while (srv.mods.size > keep) srv.mods.delete(srv.mods.keys().next().value); srv.stats.cached = srv.mods.size; };
 
   const onConn = async (conn) => {
+    const T0 = performance.now();
     const reader = new Reader(conn.readable), link = new Link(conn, reader);
     const h = await reader.frame().catch(() => null);
     if (!h) { try { conn.close(); } catch {} return; }
@@ -297,6 +315,8 @@ export function serveInkWasi(vsock, opts = {}) {
     const id = [16, 24, 32, 40, 48].map((o) => d.getBigUint64(o, true).toString(36)).join(':'), fsize = Number(d.getBigUint64(32, true));
     const info = h.p.slice(56);
     const prog = new Program(srv, pid, link, info);
+    // WASI-PROF (?wasiprof=1): per program phases, averaged over 20 programs, one line on the terminal (opts.profOut)
+    if (opts.profOut) prog.pf = { gap: srv.pfLast ? T0 - srv.pfLast : 0, hello: performance.now() - T0, launch: 0, first: 0, exit: 0, cn: 0, cms: 0 };
     srv.byPid.set(pid, prog); srv.programs.add(prog); srv.stats.programs++; srv.stats.running = srv.programs.size;
     const fail = async (msg, code) => { // a message on the program's stderr, then exit
       const b = new TextEncoder().encode(msg + '\n');
@@ -357,7 +377,7 @@ export function serveInkWasi(vsock, opts = {}) {
       prog.end();
     };
     const start = { prof: !!opts.prof, pid, info, key: e.key, module: e.module, bytes: e.js ? e.js.slice() : null, slot: e.slot ? { ptr: e.slot.ptr, lit: e.slot.lit } : null, base, size };
-    const launch = () => { if (prog.ended) return; if (shared) runShared(prog, start, srv).catch((err) => { srv.log && srv.log('runShared: ' + err); prog.end(); }); else runViaServiceWorker(prog, start, srv); };
+    const launch = () => { if (prog.ended) return; if (prog.pf && !prog.pf.launch) prog.pf.launch = performance.now(); if (shared) runShared(prog, start, srv).catch((err) => { srv.log && srv.log('runShared: ' + err); prog.end(); }); else runViaServiceWorker(prog, start, srv); };
     if (shared || bc) launch();
     else await fail('inkwasi: this page cannot run WebAssembly programs (no SharedArrayBuffer and no service worker session)', 126);
   };
