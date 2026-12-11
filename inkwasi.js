@@ -119,6 +119,7 @@ function profEnd(srv, pf, calls, hio) {
   if (!pf.launch || !pf.first || !pf.exit) { srv.pfLast = now; return; } // killed or failed: not a normal run
   a.n++; a.gap += pf.gap; a.hello += pf.hello; a.start += pf.first - pf.launch; a.run += pf.exit - pf.first; a.end += now - pf.exit;
   a.calls += calls; a.cn += pf.cn; a.cms += pf.cms; srv.pfLast = now;
+  if (pf.got) { const k = pf.warm ? 'w' : 'c'; a[k + 'n'] = (a[k + 'n'] || 0) + 1; a[k + 'get'] = (a[k + 'get'] || 0) + pf.got - pf.launch; a[k + 'go'] = (a[k + 'go'] || 0) + pf.first - pf.got; }
   if (hio) for (const nr in hio.ops) { const o = hio.ops[nr]; a.wk = (a.wk || 0) + o.wake; a.wkn = (a.wkn || 0) + o.n; (a.nr || (a.nr = {}))[nr] = ((a.nr || {})[nr] || 0) + o.n; }
   if (a.n < 20) return;
   const f = (x) => (x / a.n).toFixed(1);
@@ -126,6 +127,8 @@ function profEnd(srv, pf, calls, hio) {
   srv.opts.profOut(`wasiprof ${srv.shared ? 'SharedArrayBuffer' : 'service-worker'} path (isolated ${typeof crossOriginIsolated !== 'undefined' && crossOriginIsolated ? 'yes' : 'no'}), wake per call: Worker->page ${a.wkn ? (a.wk / a.wkn).toFixed(2) : '?'} ms, page->Worker ${W.hwn ? (W.hw / W.hwn).toFixed(2) : '?'} ms | calls per program (x86 nr x count): ${top}`);
   srv.pfW = null;
   srv.opts.profOut(`wasiprof ${a.n} programs, average ms: before ${f(a.gap)} (Linux: shell, fork, exec, connect) | hello ${f(a.hello)} | start ${f(a.start)} (Worker, instantiate) | run ${f(a.run)} (${(a.calls / a.n).toFixed(1)} calls, ${(a.cn ? a.cms / a.cn : 0).toFixed(2)} ms each over the bridge) | end ${f(a.end)}`);
+  const ws = (k, nm) => a[k + 'n'] ? `${nm} ${a[k + 'n']}: get ${(a[k + 'get'] / a[k + 'n']).toFixed(1)} + to first call ${(a[k + 'go'] / a[k + 'n']).toFixed(1)}` : `${nm} 0`;
+  srv.opts.profOut(`wasiprof start split, ms each: ${ws('w', 'reused Worker')} | ${ws('c', 'new Worker')}`);
   srv.pfAcc = null;
 }
 
@@ -229,7 +232,8 @@ async function newWorker(workerUrl) {
  *  Workers whose program ended by itself are kept (srv.idle, 2 at most) for the next one: no Worker start, wasi.js already loaded. */
 async function runShared(prog, start, srv) {
   const sab = new SharedArrayBuffer(HDR + BUFSZ), ctl = new Int32Array(sab, 0, 8), f64 = new Float64Array(sab, 32, 7), data = new Uint8Array(sab, HDR);
-  const w = srv.idle.pop() || await newWorker(srv.workerUrl);
+  const iw = srv.idle.pop(), w = iw || await newWorker(srv.workerUrl);
+  if (prog.pf) { prog.pf.warm = !!iw; prog.pf.got = performance.now(); } // BRIDGE-WARM measure: reused Worker or a new one
   if (prog.ended) { srv.idle.push(w); return; }
   w.prog = prog; prog.runner = w;
   if (!srv.idle.length) newWorker(srv.workerUrl).then((x) => { if (srv.closed || srv.idle.length >= 2) x.terminate(); else srv.idle.push(x); }, () => {}); // a spare for the next program
