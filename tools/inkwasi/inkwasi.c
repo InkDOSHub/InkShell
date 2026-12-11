@@ -24,7 +24,7 @@
  * nr 1000 (STAT-MANY-FIX, not a Linux number) = newfstatat of many names in one call: a[0] dirfd, a[1] where to put the answers
  * (inside the buffer), a[2] count N, a[3] flags; the buffer holds N NUL-terminated names; answer i (at a[1] + 152 * i) is
  * [i64 r (0 or -errno)][x86-64 struct stat, 144 bytes]; the result is N. A stub without it answers ENOSYS (-38: the host stops asking).
- * nr 1001 (SPAWN-FAST) = a whole spawn in one call, see spawn().
+ * nr 1001 (SPAWN-FAST) = a whole spawn in one call, see spawn(). nr 1002 (HELLO-PREFETCH) = a program's first questions in one call.
  * nr 231 (exit_group) ends this process; nr 59 (execve) answers only when it fails (the vsock socket is
  * close-on-exec: the host reads the close as success); nr 57 (fork) answers the child's pid.
  * Built freestanding (no libc): tools/inkwasi/build.sh. */
@@ -260,6 +260,20 @@ static i64 call(u32 nr, i64 *a)
     return a[2];
   }
   case 1001: return spawn(a);
+  case 1002: { /* HELLO-PREFETCH: at a[0] (in the buffer): i64 fd of "/" (O_DIRECTORY, close-on-exec); for fd 0, 1, 2: i64 fstat r,
+                  x86 struct stat (144), i64 F_GETFL (x86 flags), i64 1 = a terminal (TCGETS works); at a[0] + 512 the folder; r = getcwd's */
+    u8 *o = (u8 *)a[0];
+    i64 v = S4(A_OPENAT, -100, "/", 0x4000 | 0x80000, 0);
+    mcpy(o, &v, 8);
+    for (int i = 0; i < 3; i++) {
+      u8 *b = o + 8 + 168 * i;
+      v = S2(A_FSTAT, i, b + 8); if (v == 0) stat_out(b + 8);
+      mcpy(b, &v, 8);
+      v = oflags_out(S2(A_FCNTL, i, 3)); mcpy(b + 152, &v, 8);
+      u8 t[64]; v = S3(A_IOCTL, i, 0x5401, t) == 0; mcpy(b + 160, &v, 8);
+    }
+    return S2(A_GETCWD, o + 512, 4096);
+  }
   case 262: r = S4(A_FSTATAT, a[0], a[1], a[2], a[3]); if (r == 0) stat_out((u8 *)a[2]); return r;
   case 263: return S3(A_UNLINKAT, a[0], a[1], a[2]);
   case 264: return S5(A_RENAMEAT2, a[0], a[1], a[2], a[3], 0);
