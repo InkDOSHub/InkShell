@@ -40,7 +40,7 @@ const st = await sh(`echo "link=$(readlink /usr/local/bin/dash)"; echo "dashsame
   `echo "dashdb=$(sed -n 2p ${DB}/dash) $( [ "$(head -n1 ${DB}/dash)" = "$(sha256sum /usr/lib/inksoc/dash.wasm | cut -d' ' -f1)" ] && echo cur)"; ` +
   `echo "grepdb=$( [ "$(head -n1 ${DB}/grep)" = "$(awk -F '\\t' '$1 == "grep" { print $3 }' /etc/inksoc/wasm-catalog.local)" ] && echo cur)"; ` +
   `echo "grepfile=$( [ "$(sha256sum /usr/local/bin/grep | cut -d' ' -f1)" = "$(head -n1 ${DB}/grep)" ] && echo ok)"; ` +
-  'echo "stale=$(cat /run/inksoc-stale 2>/dev/null | tr "\\n" " ")"; echo "py=$([ -e /usr/local/bin/python3 ] && echo there || echo none)"; ' +
+  'echo "stale=$(cat /var/lib/inksoc-wasm/.stale 2>/dev/null | tr "\\n" " ")"; echo "py=$([ -e /usr/local/bin/python3 ] && echo there || echo none)"; ' +
   'dash -c \'x=$(echo hi); echo "run-$x $(grep -c root /etc/passwd)"\'; echo "sh: $(sh -c "echo \\$((6*7))")"');
 console.log('state:', st.out.replace(/\n/g, ' | '));
 const want = [

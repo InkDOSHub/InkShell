@@ -138,7 +138,7 @@ install_with() { for w in "$@"; do [ -n "$(entry "$w")" ] && { install_one "$w" 
 # item STALE-REFRESH: with INKSOC_MIRROR_ONLY (the page's boot refresh) a new build the mirror lacks was skipped for good, so a
 # program installed from its release page kept its first build until "apk upgrade" (owner's iPhone 12/12: a dash of 8/12 ran every
 # script sub-shell; sqlite3 of before SQLITE-FAST). Now a small one (<= INKSOC_REFRESH_MAX bytes, 8 MB) is downloaded here, in the
-# background, with short waits; a bigger one is only named in $STALE (the page shows one line: sudo apk upgrade).
+# background, with short waits; a bigger one is only named in $STALE ($DB/.stale, kept across boots: the next boot's welcome lines say sudo apk upgrade).
 upgrade_wasm() {
   [ -d "$DB" ] || return 0
   rcu=0; [ -n "$STALE" ] && { true > "$STALE"; } 2>/dev/null # not ":": a failed redirection of a special builtin ends the script
@@ -294,7 +294,7 @@ esac
 # item CAT-NEWER2: "apk wasm-refresh" = only the WebAssembly part of "apk upgrade" (the page runs it once after boot with
 # INKSOC_MIRROR_ONLY=1: installed programs, stubs or real files, whose build is not the catalog's move to the mirror's new build;
 # STALE-REFRESH: small programs whose new build is not in the mirror come from the release page; no Alpine packages)
-if [ "$cmd" = wasm-refresh ]; then STALE=${INKSOC_STALE:-/run/inksoc-stale}; upgrade_wasm; exit $?; fi
+if [ "$cmd" = wasm-refresh ]; then STALE=${INKSOC_STALE:-$DB/.stale}; upgrade_wasm; exit $?; fi
 case "$cmd" in upgrade|fix|update)
   # item B3: --native (and --x86) mean nothing to the real apk: strip them, as "add" does
   w=$#; for a in "$@"; do case "$a" in --native|--x86) ;; --no-mirror) INKSOC_NO_MIRROR=1 ;; *) set -- "$@" "$a" ;; esac; done; shift "$w"
