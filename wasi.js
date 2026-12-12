@@ -241,7 +241,7 @@ function slotOf(bytes, slots, onSlot, k) {
 
 /** Runs a WASI module whose calls go through `sys(nr, args, data, outLen) -> { r, out }`
  *  (a Linux call of the stub process; throws Exit when the process is gone). */
-export function runModule({ bytes, key = null, module = null, self: SELF = '', args, envs, base: BASE, size: SIZE, sys, inline = false, slots = slotCache, onSlot, mods = modCache, onModule, spawn: SPAWN = 0, prof = null }) {
+export function runModule({ bytes, key = null, module = null, self: SELF = '', pid: PID = 0, args, envs, base: BASE, size: SIZE, sys, inline = false, slots = slotCache, onSlot, mods = modCache, onModule, spawn: SPAWN = 0, prof = null }) {
   prof && prof('rm0'); // item 91: debug timestamps (page ?wasiprof=1), off by default
   const prog = bytes && jsProgram(bytes); // no bytes: the page holds the compiled Module (item 93; never a JS program)
   if (prog) { // its exit code (a Promise of it when it works asynchronously, as WebCodecs does)
@@ -545,7 +545,7 @@ export function runModule({ bytes, key = null, module = null, self: SELF = '', a
   /** One request line of the host channel "/dev/inksoc" (JSON, answer = one JSON line to read back):
    *  {"op":"spawn","argv":[...],"path":"/bin/x","cwd":"/x","env":["K=V"...],"stdin"|"stdout"|"stderr":"inherit"|"pipe"|"null"|FD|"stdout"}
    *  -> {"pid":N,"stdin":FD,...} (pipe ends: use FD, or open "/dev/inksoc/fd/FD" once to get it through a wasi-vfs); {"op":"wait","pid":N,"nohang":true} -> {"pid":N or 0,"status":wait status};
-   *  {"op":"kill","pid":N,"sig":15} -> {"r":0}; {"op":"dup","fd":N,"min":M} / {"op":"dup2","from":A,"to":B} -> {"fd":N}; {"op":"pipe"} -> {"r":FD,"w":FD}; errors {"error":WASI errno,"msg":"..."}. New ops go here. */
+   *  {"op":"kill","pid":N,"sig":15} -> {"r":0}; {"op":"pid"} -> {"pid":N} (this program's guest process); {"op":"dup","fd":N,"min":M} / {"op":"dup2","from":A,"to":B} -> {"fd":N}; {"op":"pipe"} -> {"r":FD,"w":FD}; errors {"error":WASI errno,"msg":"..."}. New ops go here. */
   const ctlCall = (line) => {
     let q; try { q = JSON.parse(line); } catch { return { error: 28, msg: 'not JSON' }; }
     if (q.op === 'spawn') return spawnCall(q);
@@ -553,6 +553,7 @@ export function runModule({ bytes, key = null, module = null, self: SELF = '', a
       const { r, out } = sys(61, [q.pid | 0, BASE, q.nohang ? 1 : 0, 0], null, 4);
       return r < 0 ? { error: errno(r), msg: 'wait' } : { pid: r, status: r ? new DataView(out.buffer, out.byteOffset).getInt32(0, true) : 0 };
     }
+    if (q.op === 'pid') return PID ? { pid: PID } : { error: 52, msg: 'pid unknown' }; // BASH-WASM: $$ = the guest process of this program
     if (q.op === 'kill') { const { r } = sys(62, [q.pid | 0, q.sig == null ? 15 : q.sig | 0]); return r < 0 ? { error: errno(r), msg: 'kill' } : { r: 0 }; }
     // item SH-WASM2 (dash): descriptors that WASI has no call for. "dup" = a copy >= min; "dup2" = a copy at `to` (the guest
     // number `to` itself when no other descriptor uses it, so 0/1/2 stay 0/1/2 for children; only for 0-2); "pipe" = both ends. Copies are

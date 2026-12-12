@@ -63,6 +63,9 @@ int tcsetpgrp(int, pid_t);
 struct rusage;
 pid_t wait3(int *, int, struct rusage *);
 pid_t ink_dash_spawn(char **argv, char **envp); /* ink_dash.c: start argv; its stdin/stdout/stderr = this shell's 0/1/2 now */
+pid_t ink_dash_spawn_io(const char *path, char **argv, char **envp, const int io[3]); /* BASH-WASM: io[i] fd, -1 inherit, -2 /dev/null */
+pid_t ink_dash_wait(pid_t, int *, int nohang);
+pid_t ink_dash_pid(void); /* BASH-WASM: this program's guest process (0 = unknown) */ /* BASH-WASM: one wait through the host (-1 = any child) */
 pid_t ink_dash_waitpid(pid_t, int *); /* blocking wait for one pid, also one that wait3 already took */
 extern char ink_dash_msg[160]; /* the host's words for the last failed request */
 extern int ink_pipemode; /* eval.c: a pipeline element is running; jobs.c starts its program without waiting */

@@ -26,7 +26,7 @@ CWDL="-Wl,--undefined=chdir"
 STACK="-Wl,-z,stack-size=8388608 $CWDL" # every tool's link line has $STACK
 
 ZLIB=1.3.1 PNG=1.6.44 JPEG=3.0.4 FFMPEG=5.1.9 MAGICK=7.1.1-41 QPDF=11.9.1 SEVENZIP=24.08
-SQLITE=3470200 SQLITE_YEAR=2024 JQ=1.7.1 ONIG=6.9.10 LUA=5.4.7 ZIP=3.0 UNZIP=6.0 RG=14.1.1 UUTILS=0.8.0 QJS=v0.18.0 USED=0.3.0 UFIND=0.9.1 OTAWK=2025-01-16 XZ=5.8.1 LIBARCHIVE=3.8.1 BZIP2=1.0.8 ZSTD=1.5.7 BC=7.0.3 FILE=5.46 LESS=692 GREP=3.12 GAWK=5.3.2 VIM=9.1.1400 NANO=8.3 NCURSES=6.5 GIT=2.47.1 DIFFUTILS=3.12 PATCH=2.8.1 OPENSSL=3.5.4 GMAKE=4.4.1 DASH=0.5.12
+SQLITE=3470200 SQLITE_YEAR=2024 JQ=1.7.1 ONIG=6.9.10 LUA=5.4.7 ZIP=3.0 UNZIP=6.0 RG=14.1.1 UUTILS=0.8.0 QJS=v0.18.0 USED=0.3.0 UFIND=0.9.1 OTAWK=2025-01-16 XZ=5.8.1 LIBARCHIVE=3.8.1 BZIP2=1.0.8 ZSTD=1.5.7 BC=7.0.3 FILE=5.46 LESS=692 GREP=3.12 GAWK=5.3.2 VIM=9.1.1400 NANO=8.3 NCURSES=6.5 GIT=2.47.1 DIFFUTILS=3.12 PATCH=2.8.1 OPENSSL=3.5.4 GMAKE=4.4.1 DASH=0.5.12 BASHV=5.3
 PY13=3.13.9 PY13_SHA=c4c066af19c98fb7835d473bebd7e23be84f6e9874d47db9e39a68ee5d0ce35c WASIVFS=0.4.0 BINARYEN=124 WASMTIME=44.0.0 FREETYPE=2.13.3 WEBP=1.5.0 TIFF=4.7.0 PILLOW=11.3.0 PILLOW_SHA=3828ee7586cd0b2091b6209e5ad53e20d0649bbe87164a459d0676e035e8f523
 PILLOW_URL=https://files.pythonhosted.org/packages/f3/0d/d0d6dea55cd152ce3d6767bb38a8fc10e33796ba4ba210cbab9354b6d238/pillow-$PILLOW.tar.gz
 NUMPY=2.2.6 NUMPY_SHA=e29554e2bef54a90aa5cc07da6ce955accb83f21ab5de01a62c8478897b264fd CYTHON=3.0.11 # PY-NUMPY / PY-SCI-313 (python3-sci)
@@ -401,6 +401,31 @@ b_gawk() { # GNU Awk 5.3.2 (GPL-3.0-or-later; a separate catalog program, source
     ac_cv_func_tzset=yes ../configure --host=$T --disable-nls --disable-extensions --disable-mpfr --without-readline --disable-pma --disable-lint >/dev/null &&
     m="-O2 -DPIPES_SIMULATED $EMU $SJLJ -I$P/compat -include compat.h -Wno-implicit-function-declaration" &&
     make -j"$J" -C support CFLAGS="$m" && make -j"$J" gawk CFLAGS="$m" && cp gawk "$OUT/gawk.wasm")
+}
+
+b_bash() { # GNU bash 5.3 (GPL-3.0-or-later, a separate catalog program; item BASH-WASM). No fork in WebAssembly (bash/wasi.patch):
+  # external commands start through the host channel (dash/ink_dash.c: spawn, wait, pipe, dup2 over /dev/inksoc) with the redirections
+  # done in this shell and undone after; a sub-shell (( ), &, a builtin, function or compound command in a pipeline, $(...)) is a new
+  # bash started with the command's text and this shell's state (bash/ink_bsub.c, GPL like bash); $(one external command) starts it
+  # directly. No job control, readline, history, process substitution, coproc (bash's configure options below).
+  compat; dl "https://ftp.gnu.org/gnu/bash/bash-$BASHV.tar.gz" bash
+  echo "0d5cd86965f869a26cf64f4b71be7b96f90a3ba8b3d74e27e8e9d9d5550f31ba  $OUT/src-bash-$BASHV.tar.gz" | sha256sum -c -
+  grep -q ink_comsub "$WORK/bash/subst.c" || patch -d "$WORK/bash" -p1 < "$here/bash/wasi.patch"
+  cp "$here/bash/ink_bsub.c" "$WORK/bash/" # fork emulation, included at the end of execute_cmd.c
+  cp "$here/dash/ink_dash.h" "$here/compat/termios/termios.h" "$P/compat/"
+  $CC -O2 $EMU -I"$P/compat" -c "$here/dash/ink_dash.c" -o "$WORK/bash/ink_dash.o"
+  $CC -O2 -c "$here/bash/ink_bash.c" -o "$WORK/bash/ink_bash.o"
+  (cd "$WORK/bash" && [ -f Makefile ] || CC_FOR_BUILD=cc CPPFLAGS="-I$P/compat" CFLAGS="-O2 $EMU" LDFLAGS="-L$P/lib" \
+    LIBS="$WORK/bash/ink_dash.o $WORK/bash/ink_bash.o -lcompat $EMUL" ./configure --host=$T --build=x86_64-linux-gnu --without-bash-malloc \
+    --disable-nls --disable-job-control --disable-net-redirections --disable-progcomp --disable-readline --disable-history \
+    --disable-bang-history --disable-process-substitution >/dev/null) &&
+  # what configure cannot test across compilers: POSIX signals (ink_dash.c), tcgetattr (compat termios.h), wasi-libc's getcwd is fine
+  sed -i 's|/\* #undef HAVE_POSIX_SIGNALS \*/|#define HAVE_POSIX_SIGNALS 1|; s|/\* #undef HAVE_TCGETATTR \*/|#define HAVE_TCGETATTR 1|; s|^#define GETCWD_BROKEN 1|/* GETCWD_BROKEN */|' "$WORK/bash/config.h" &&
+  sed -i 's| \${LIBOBJDIR}getcwd\$U.o||' "$WORK/bash/lib/sh/Makefile" &&
+  # man2html (a build-host tool) does not link with these LIBS: make -k, then the shell itself must be there
+  (cd "$WORK/bash" && make -k -j"$J" CFLAGS="-O2 -DNO_MAIN_ENV_ARG $EMU $SJLJ -I$P/compat -include compat.h -include ink_dash.h \
+    -Wno-implicit-function-declaration -Wno-int-conversion -Wno-incompatible-pointer-types" LDFLAGS="-L$P/lib $STACK" LOCAL_LIBS="-lsetjmp" >/dev/null 2>&1 || true;
+    [ -f bash ] && cp bash "$OUT/bash.wasm")
 }
 
 b_dash() { # dash 0.5.12 (BSD-3-Clause; items SH-WASM, SH-WASM2): the POSIX shell as WebAssembly. No fork in WebAssembly (dash/wasi.patch):
@@ -942,5 +967,5 @@ EOF2
 }
 
 # b_ prefix: functions named zip, unzip... would hide those commands
-for t in "$@"; do case $t in 7zz) sevenzip ;; ffmpeg|magick|qpdf) $t ;; sqlite3|jq|lua|zip|unzip|rg|hashsum|coreutils|qjs|sed|find|awk|xz|tar|gzip|bzip2|zstd|bc|file|less|grep|vim|nano|curl|git|make|python3|diffutils|patch|openssl|ashell|ashell_xml|ashell_graphviz|ashell_as3a|gawk|dash) b_$t ;; python3-sci) b_python3_sci ;; *) echo "unknown tool $t"; exit 2 ;; esac; done
+for t in "$@"; do case $t in 7zz) sevenzip ;; ffmpeg|magick|qpdf) $t ;; sqlite3|jq|lua|zip|unzip|rg|hashsum|coreutils|qjs|sed|find|awk|xz|tar|gzip|bzip2|zstd|bc|file|less|grep|vim|nano|curl|git|make|python3|diffutils|patch|openssl|ashell|ashell_xml|ashell_graphviz|ashell_as3a|gawk|dash|bash) b_$t ;; python3-sci) b_python3_sci ;; *) echo "unknown tool $t"; exit 2 ;; esac; done
 ls -l "$OUT"

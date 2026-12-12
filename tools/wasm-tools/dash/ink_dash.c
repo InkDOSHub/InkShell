@@ -85,6 +85,35 @@ pid_t ink_dash_spawn(char **argv, char **envp)
   if (ask(&q, ans, sizeof ans) < 0) return -1;
   return (pid_t)num(ans, "pid", -1);
 }
+/* BASH-WASM: the same with the program file apart from argv[0] (NULL = argv[0] on PATH) and stdin/stdout/stderr of the child:
+   io[i] >= 0 = that descriptor of this program, -1 = inherited (this shell's 0/1/2 now), -2 = /dev/null */
+pid_t ink_dash_spawn_io(const char *path, char **argv, char **envp, const int io[3])
+{
+  buf q = {0}; char ans[512], cwd[1024];
+  static const char *const k[3] = { "stdin", "stdout", "stderr" };
+  puts_(&q, "{\"op\":\"spawn\",\"argv\":[");
+  for (int i = 0; argv[i]; i++) { if (i) puts_(&q, ","); str(&q, argv[i]); }
+  puts_(&q, "]");
+  if (path) { puts_(&q, ",\"path\":"); str(&q, path); }
+  if (getcwd(cwd, sizeof cwd) && strcmp(cwd, "/")) { puts_(&q, ",\"cwd\":"); str(&q, cwd); }
+  for (int i = 0; i < 3; i++) {
+    if (io[i] >= 0) putf(&q, ",\"%s\":%d", k[i], io[i]);
+    else if (io[i] == -2) putf(&q, ",\"%s\":\"null\"", k[i]);
+  }
+  puts_(&q, ",\"env\":[");
+  for (char **e = envp; e && *e; e++) { if (e != envp) puts_(&q, ","); str(&q, *e); }
+  puts_(&q, "]}");
+  if (ask(&q, ans, sizeof ans) < 0) return -1;
+  return (pid_t)num(ans, "pid", -1);
+}
+/* BASH-WASM: this program's process in the guest (wasi-libc's getpid says 42 for every program); 0 = unknown */
+pid_t ink_dash_pid(void)
+{
+  buf q = {0}; char ans[128];
+  puts_(&q, "{\"op\":\"pid\"}");
+  if (ask(&q, ans, sizeof ans) < 0) return 0;
+  return (pid_t)num(ans, "pid", 0);
+}
 /* statuses that wait3 (dash's dowait, any child) took: a pipeline element's pid is not in the job table, so its status is
    kept here for ink_dash_waitpid (the last 64) */
 static struct { pid_t pid; int st; } seen[64];
@@ -107,6 +136,7 @@ static pid_t ink_waitpid(pid_t p, int *s, int o)
   return r;
 }
 pid_t wait3(int *st, int fl, struct rusage *ru) { (void)ru; return ink_waitpid(-1, st, fl & WNOHANG); }
+pid_t ink_dash_wait(pid_t p, int *st, int nohang) { return ink_waitpid(p, st, nohang ? WNOHANG : 0); } /* BASH-WASM */
 pid_t ink_dash_waitpid(pid_t p, int *st) { pid_t r; while ((r = ink_waitpid(p, st, 0)) < 0 && errno == EINTR); return r; }
 int kill(pid_t p, int s)
 {

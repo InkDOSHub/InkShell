@@ -1,0 +1,250 @@
+--- a/shell.c	2025-03-26 20:40:19.000000000 +0000
++++ b/shell.c	2026-12-12 10:43:33.340550692 +0000
+@@ -374,6 +374,9 @@
+ main (int argc, char **argv, char **env)
+ #endif /* !NO_MAIN_ENV_ARG */
+ {
++#if defined (NO_MAIN_ENV_ARG)
++  char **env = environ;
++#endif
+   register int i;
+   int code, old_errexit_flag;
+ #if defined (RESTRICTED_SHELL)
+@@ -755,6 +758,12 @@
+ 
+   cmd_init ();		/* initialize the command object caches */
+   uwp_init ();
++#if defined (__wasi__)
++  {
++    extern void ink_bash_restore (void);
++    ink_bash_restore ();	/* BASH-WASM: a sub-shell's state (ink_bsub.c) */
++  }
++#endif
+ 
+   if (command_execution_string)
+     {
+--- a/nojobs.c	2024-05-03 15:09:44.000000000 +0000
++++ b/nojobs.c	2026-12-12 10:43:33.338605372 +0000
+@@ -59,7 +59,11 @@
+ #  define siginterrupt(sig, code)
+ #endif /* !HAVE_SIGINTERRUPT && !HAVE_POSIX_SIGNALS */
+ 
+-#if defined (HAVE_WAITPID)
++#if defined (__wasi__)
++static pid_t ink_waitpid (pid_t, int *, int);
++#  define WAITPID(pid, statusp, options) ink_waitpid (pid, (int *)(statusp), options)
++#  define waitpid(pid, statusp, options) ink_waitpid (pid, (int *)(statusp), options)
++#elif defined (HAVE_WAITPID)
+ #  define WAITPID(pid, statusp, options) waitpid (pid, statusp, options)
+ #else
+ #  define WAITPID(pid, statusp, options) wait (statusp)
+@@ -1046,3 +1050,43 @@
+ {
+   return 0;
+ }
++
++#if defined (__wasi__)
++/* BASH-WASM: children start through the host channel (execute_cmd.c, ink_bsub.c), not fork: they are registered here as
++   make_child would. A command that ended without a child (not found, a failed redirection) gets a made-up pid that is
++   already dead with its status. No child alive = no host round trip for "wait for any". */
++extern pid_t ink_dash_wait (pid_t, int *, int);
++static int ink_live;
++static pid_t ink_fake = 0x3ff00000;
++void
++ink_made_child (pid_t pid, int async_p, int status)
++{
++  start_pipeline ();
++  if (pid <= 0)
++    pid = ink_fake++;
++  last_made_pid = pid;
++  if (async_p)
++    last_asynchronous_pid = pid;
++  add_pid (pid, async_p);
++  if (status >= 0)
++    set_pid_status (pid, (WAIT)(status << 8));
++  else
++    ink_live++;
++}
++static pid_t
++ink_waitpid (pid_t pid, int *st, int opt)
++{
++  pid_t r;
++  if (pid >= 0x3ff00000 || (pid == -1 && ink_live <= 0))
++    {
++      errno = ECHILD;
++      return -1;
++    }
++  r = ink_dash_wait (pid, st, (opt & WNOHANG) != 0);
++  if (r > 0 && ink_live > 0)
++    ink_live--;
++  if (r < 0 && errno == ECHILD)
++    ink_live = 0;
++  return r;
++}
++#endif
+--- a/execute_cmd.c	2025-06-05 15:02:01.000000000 +0000
++++ b/execute_cmd.c	2026-12-12 10:43:52.680854662 +0000
+@@ -177,6 +177,12 @@
+ 						      int, int, int,
+ 						      struct fd_bitmap *,
+ 						      int);
++#if defined (__wasi__)
++static pid_t ink_subshell (const char *, int, int, int);	/* BASH-WASM: ink_bsub.c, included at the end */
++static int ink_disk (char *, char *, WORD_LIST *, REDIRECT *, int, int, int, int);
++static int ink_direct_simple (SIMPLE_COM *);
++static char *ink_command_text (COMMAND *);
++#endif
+ static int execute_disk_command (WORD_LIST *, REDIRECT *, char *,
+ 				      int, int, int, struct fd_bitmap *, int);
+ 
+@@ -698,7 +704,16 @@
+ 	/* Otherwise we defer setting line_number */
+       tcmd = make_command_string (command);
+       fork_flags = asynchronous ? FORK_ASYNC : 0;
++#if defined (__wasi__)
++      p = ink_command_text (command);
++      paren_pid = ink_subshell (p, pipe_in != NO_PIPE ? pipe_in : -1, pipe_out != NO_PIPE ? pipe_out : -1, asynchronous);
++      free (p);
++      p = 0;
++      if (paren_pid <= 0)
++	paren_pid = last_made_pid;
++#else
+       paren_pid = make_child (p = savestring (tcmd), fork_flags);
++#endif
+ 
+       if (user_subshell && signal_is_trapped (ERROR_TRAP) && 
+ 	  signal_in_progress (DEBUG_TRAP) == 0 && running_trap == 0)
+@@ -2522,6 +2537,10 @@
+ 
+   BLOCK_SIGNAL (SIGCHLD, set, oset);
+ 
++#if defined (__wasi__)
++  internal_error ("coproc: not available in this bash (WebAssembly)");
++  return (EXECUTION_FAILURE);
++#endif
+   coproc_pid = make_child (p = savestring (tcmd), FORK_ASYNC);
+ 
+   if (coproc_pid == 0)
+@@ -4218,7 +4237,22 @@
+       /* We have a null command, but we really want a subshell to take
+ 	 care of it.  Just fork, do piping and redirections, and exit. */
+       fork_flags = async ? FORK_ASYNC : 0;
++#if defined (__wasi__)
++      {
++	SIMPLE_COM sc = { 0 };
++	COMMAND c = { 0 };
++	char *t;
++	sc.redirects = redirects;
++	c.type = cm_simple;
++	c.value.Simple = &sc;
++	t = ink_command_text (&c);
++	ink_subshell (t, pipe_in != NO_PIPE ? pipe_in : -1, pipe_out != NO_PIPE ? pipe_out : -1, async);
++	free (t);
++      }
++      if (0)
++#else
+       if (make_child ((char *)NULL, fork_flags) == 0)
++#endif
+ 	{
+ 	  /* Cancel traps, in trap.c. */
+ 	  restore_original_signals ();		/* XXX */
+@@ -4535,6 +4569,10 @@
+ 	(simple_command->words->word->word[0] == '%'))
+     dofork = 0;
+ 
++#if defined (__wasi__)
++  if (dofork && ink_direct_simple (simple_command))
++    dofork = 0;		/* BASH-WASM: expanded here, execute_disk_command starts it with the pipe ends */
++#endif
+   if (dofork)
+     {
+       char *p, *xc;
+@@ -4547,7 +4585,20 @@
+ 	 the process/job associated with this child. */
+       fork_flags = async ? FORK_ASYNC : 0;
+       xc = the_printed_command_except_trap;
++#if defined (__wasi__)
++      {
++	COMMAND c = { 0 };
++	c.type = cm_simple;
++	c.value.Simple = simple_command;
++	p = ink_command_text (&c);
++	ink_subshell (p, pipe_in != NO_PIPE ? pipe_in : -1, pipe_out != NO_PIPE ? pipe_out : -1, async);
++	free (p);
++	p = 0;
++      }
++      if (0)
++#else
+       if (make_child (p = xc ? savestring (xc) : savestring (""), fork_flags) == 0)
++#endif
+ 	{
+ 	  already_forked = 1;
+ 	  cmdflags |= CMD_NO_FORK;
+@@ -5813,8 +5864,10 @@
+       /* If we're optimizing out the fork (implicit `exec'), decrement the
+ 	 shell level like `exec' would do. Don't do this if we are already
+ 	 in a pipeline environment, assuming it's already been done. */
++#if !defined (__wasi__)	/* no exec here: the shell goes on */
+       if (nofork && pipe_in == NO_PIPE && pipe_out == NO_PIPE && (subshell_environment & SUBSHELL_PIPE) == 0)
+ 	adjust_shell_level (-1);
++#endif
+ 
+       maybe_make_export_env ();
+       put_command_name_into_env (command);
+@@ -5826,6 +5879,10 @@
+      of COMMAND, since we want the error messages to be redirected. */
+   /* If we can get away without forking and there are no pipes to deal with,
+      don't bother to fork, just directly exec the command. */
++#if defined (__wasi__)
++  result = ink_disk (command, pathname, words, redirects, pipe_in, pipe_out, async, cmdflags);
++  goto parent_return;
++#endif
+   if (nofork && pipe_in == NO_PIPE && pipe_out == NO_PIPE)
+     pid = 0;
+   else
+@@ -6407,3 +6464,7 @@
+ #endif /* __CYGWIN__ */
+     }
+ }
++
++#if defined (__wasi__)
++#include "ink_bsub.c"
++#endif
+--- a/subst.c	2025-05-18 19:00:13.000000000 +0000
++++ b/subst.c	2026-12-12 10:47:54.414247226 +0000
+@@ -7248,7 +7248,25 @@
+ 
+   old_async_pid = last_asynchronous_pid;
+   fork_flags = (subshell_environment&SUBSHELL_ASYNC) ? FORK_ASYNC : 0;
++#if defined (__wasi__)
++  {
++    extern pid_t ink_comsub (char *, int, int *);	/* BASH-WASM: execute_cmd.c (ink_bsub.c) */
++    char *s2 = savestring (string);
++    int consumed, nsds = expand_no_split_dollar_star;
++    WORD_LIST *sg = garglist, *sa = subst_assign_varlist;	/* a command run here expands words too */
++    remove_quoted_escapes (s2);
++    garglist = subst_assign_varlist = 0;	/* the nested expansion would free the lists being walked here */
++    pid = ink_comsub (s2, fildes[1], &consumed);
++    garglist = sg;
++    subst_assign_varlist = sa;
++    expand_no_split_dollar_star = nsds;
++    free (s2);
++    if (consumed)
++      fildes[1] = -1;
++  }
++#else
+   pid = make_child ((char *)NULL, fork_flags|FORK_NOTERM|FORK_COMSUB);
++#endif
+   last_asynchronous_pid = old_async_pid;
+ 
+   if (pid == 0)
+@@ -7422,7 +7440,8 @@
+       close_pgrp_pipe ();
+ #endif /* JOB_CONTROL && PGRP_PIPE */
+ 
+-      close (fildes[1]);
++      if (fildes[1] >= 0)
++	close (fildes[1]);
+ 
+       begin_unwind_frame ("read-comsub");
+       dummyfd = fildes[0];

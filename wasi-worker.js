@@ -2,7 +2,7 @@
    lists it). Each WASI call is a synchronous request through the service worker (sw.js) to the engine's
    worker, which makes it a Linux call of the program's process: the engine keeps running meanwhile.
    A JS program (wasi.js jsProgram: inkvideo, which uses this Worker's WebCodecs) may end asynchronously. */
-import { runModule, parseInfo, pack, unpack, Exit } from './wasi.js?v=52';
+import { runModule, parseInfo, pack, unpack, Exit } from './wasi.js?v=53';
 
 onmessage = async (ev) => {
   const { pid, sid, info, bytes, key, module, base, size, slots, spawn, prof: dbg } = ev.data;
@@ -39,7 +39,7 @@ onmessage = async (ev) => {
   const sys = (nr, a = [], data, outLen = 0, to = pid) => {
     for (;;) { const rep = sys1(nr, a, data, outLen, to); if (rep.r !== -1000 || (nr !== 0 && nr !== 1)) return rep; }
   };
-  const code = await runModule({ bytes, key, module, self: path, args, envs, base, size, sys, spawn: spawn ? 2 : 0,
+  const code = await runModule({ bytes, key, module, self: path, pid, args, envs, base, size, sys, spawn: spawn ? 2 : 0,
     slots: new Map(slots || []), prof, onSlot: (k, slot) => postMessage({ type: 'slot', key: k, slot }),
     // the compiled module goes back to the page, which hands it to the next Worker of the same file
     onModule: (k, mod) => { try { postMessage({ type: 'module', key: k, module: mod }); } catch {} } });

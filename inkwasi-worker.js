@@ -1,7 +1,7 @@
 // One WebAssembly program (or a JS program: inkvideo, which may end asynchronously) of the unkernel guest (item M3), in a Worker of its own (Node worker_threads or a
 // page's Worker), started by inkwasi.js. InkShell's wasi.js runs it; each Linux call it makes is a synchronous
 // request over a SharedArrayBuffer to inkwasi.js, which has the guest process (inkwasi) make it.
-import { runModule, parseInfo, Exit } from './wasi.js?v=52';
+import { runModule, parseInfo, Exit } from './wasi.js?v=53';
 
 const node = typeof process !== 'undefined' && !!(process.versions && process.versions.node) && typeof self === 'undefined';
 const wt = node ? await import('node:worker_threads') : null;
@@ -44,7 +44,7 @@ onMsg(async (m) => {
   let calls = 0, callMs = 0; const sys = sysNb, sys0 = sys, sysP = P ? (...q) => { const c0 = performance.now(); calls++; try { return sys0(...q); } finally { callMs += performance.now() - c0; } } : sys;
   let code = 134;
   try {
-    code = await runModule({ bytes: m.bytes || null, key: m.key, module: m.module, self: path, args, envs, base: m.base, size: m.size, sys: sysP, spawn: 2, prof,
+    code = await runModule({ bytes: m.bytes || null, key: m.key, module: m.module, self: path, pid: m.pid, args, envs, base: m.base, size: m.size, sys: sysP, spawn: 2, prof,
       slots: new Map([[m.key, m.slot]]) });
   } catch (e) { if (e instanceof Exit) code = e.code; }
   if (P) post({ type: 'prof', marks: P.join(', ') + ', calls ' + calls + ' (' + callMs.toFixed(1) + ' ms)', io: { wasi: wio, ops: PR.ops, hw: PR.hw, hwn: PR.hwn } });
