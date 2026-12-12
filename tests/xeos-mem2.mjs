@@ -46,7 +46,7 @@ async function run(cmd, ms = 60000) { // the end marker is built by the shell, s
 }
 const hostFile = () => run('cat /run/inksoc-hostmem 2>/dev/null || echo NOFILE');
 const card = () => p.evaluate(() => document.getElementById('mem-text').textContent);
-let relief = null, cBefore = -1, cAfter = -1;
+let relief = null, cBefore = -1, cAfter = -1, infoCat = '';
 try {
   await p.goto(`http://localhost:8137/index.html?engine=unkernel&net=0`);
   await p.evaluate(() => { if (!w) $('start').click(); });
@@ -61,7 +61,9 @@ try {
     await p.evaluate(() => window.__xmFire('fair')); await p.waitForTimeout(2000);
     const f1 = await hostFile();
     check(/pressure=fair/.test(f1) && !/relief/.test(f1), `'fair': pressure shown, no relief (${f1.trim().slice(0, 80)})`);
-    const fill = await run('cat /usr/lib/inksoc/dash.wasm /bin/busybox > /dev/null 2>&1; grep "^Cached:" /proc/meminfo', 120000); // fill the page cache
+    const catw = await run('s=$(date +%s); timeout 20 cat /usr/lib/inksoc/dash.wasm > /dev/null; echo "catrc=$? $(( $(date +%s) - s ))s"', 40000); // info: the default cat on a binary file
+    console.log(`  info: cat dash.wasm > /dev/null: ${catw.trim().split('\n').pop()}`); infoCat = catw.trim().split('\n').pop();
+    const fill = await run('busybox cat /usr/lib/inksoc/dash.wasm /bin/busybox > /dev/null 2>&1; busybox grep "^Cached:" /proc/meminfo', 120000); // fill the page cache
     cBefore = +((/Cached:\s+(\d+)/.exec(fill) || [])[1] || -1);
     await p.evaluate(() => window.__xmFire('critical')); await p.waitForTimeout(1000);
     await p.evaluate(() => window.__xmFire('serious')); await p.waitForTimeout(4000); // 1 s later: inside the 30 s window
@@ -89,6 +91,7 @@ try {
 const bad = checks.filter((c) => !c.ok).length;
 const sum = ['=== SUMMARY ===', `${TAG} XEOS-MEM2 (${STUB ? 'XeOS stub: deviceMemory 8, PressureObserver memory' : 'no stub'}): ${checks.length - bad}/${checks.length} checks OK`,
   ...checks.map((c) => `${c.ok ? 'OK  ' : 'FAIL'} ${c.what}`),
+  ...(infoCat ? [`info: default cat of a 1.5 MB binary to /dev/null: ${infoCat}`] : []),
   `RESULT ${bad ? 'FAIL' : 'OK'} XEOS-MEM2${err ? '; ERROR ' + err : ''}`].join('\n');
 console.log(sum);
 if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, '```\n' + sum + '\n```\n');
