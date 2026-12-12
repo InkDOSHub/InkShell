@@ -35,6 +35,15 @@ if [ -f $w ] && [ "$(sed -n 2p $w)" = /usr/local/bin/dash ] && [ -r /usr/lib/ink
   ln -sf /usr/bin/dash /usr/local/bin/dash
   printf '%s\n/usr/bin/dash\n/usr/local/bin/dash\n' "$(sha256sum /usr/lib/inksoc/dash.wasm | cut -d' ' -f1)" > $w
 fi
+# item KWAPK-GREP (owner's iPhone 12/12: a mistyped command printed "grep: (standard input): binary file matches" twice): unkernel's
+# command-not-found installer reads the Alpine index (a tar: binary) with "zcat | grep -F cmd:". BusyBox grep printed the lines; the
+# WebAssembly GNU grep (M15b, ahead on PATH) prints only that message, so its list of installable commands came out empty and no
+# missing command was ever installed. -a = text, as BusyBox did; the empty lists (stamp line only) are dropped to be made again.
+k=/etc/kw-apk-install
+if [ -f $k ] && grep -q 'zcat "$1" | grep -F cmd:' $k; then
+  sed -i 's/zcat "$1" | grep -F cmd:/zcat "$1" | grep -aF cmd:/' $k
+fi
+for l in /var/cache/kw-apk/*.cmds; do { [ -f "$l" ] && [ "$(wc -l < "$l")" -le 1 ] && rm -f "$l"; } || :; done
 # CURL-FIRST: unkernel's small curl script (needs Alpine's curl for -I, -L...) -> ours: installs the catalog curl on first use
 c=/usr/local/bin/curl
 if [ -f $c ] && [ -x /usr/local/libexec/inksoc-curl-first ] && head -n 2 $c | grep -q '^real=/usr/bin/curl'; then cp /usr/local/libexec/inksoc-curl-first $c && chmod 755 $c; fi

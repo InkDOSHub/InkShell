@@ -26,6 +26,7 @@ const prep = await sh('sh /mnt/m3/overlay/usr/local/sbin/inksoc-uk-setup /mnt/m3
   'apk add grep 2>&1 | grep -c "^OK"; sh /mnt/m3/overlay/usr/local/bin/inksh auto 2>&1 | tail -n 1; ' +
   // the iPhone's state
   `cp /mnt/m3/olddash.wasm /usr/local/bin/dash && chmod 755 /usr/local/bin/dash && printf '%s\\n/usr/local/bin/dash\\n' "$(sha256sum /mnt/m3/olddash.wasm | cut -d' ' -f1)" > ${DB}/dash; ` +
+  `mkdir -p /var/cache/kw-apk && echo '#1 2' > /var/cache/kw-apk/APKINDEX.test.tar.gz.cmds; ` + // KWAPK-GREP: the empty list GNU grep left
   `sed -i '1s/.*/${OLD}/' ${DB}/grep; printf '${OLD}\\n/usr/local/bin/python3\\n' > ${DB}/python3; ` +
   // python3 is not in this test's catalog copy: take its real entry (url unused: only named, never downloaded)
   `grep '^python3\t' /mnt/m3/overlay/etc/inksoc/wasm-catalog >> /etc/inksoc/wasm-catalog.local; ` +
@@ -41,6 +42,7 @@ const st = await sh(`echo "link=$(readlink /usr/local/bin/dash)"; echo "dashsame
   `echo "grepdb=$( [ "$(head -n1 ${DB}/grep)" = "$(awk -F '\\t' '$1 == "grep" { print $3 }' /etc/inksoc/wasm-catalog.local)" ] && echo cur)"; ` +
   `echo "grepfile=$( [ "$(sha256sum /usr/local/bin/grep | cut -d' ' -f1)" = "$(head -n1 ${DB}/grep)" ] && echo ok)"; ` +
   'echo "stale=$(cat /var/lib/inksoc-wasm/.stale 2>/dev/null | tr "\\n" " ")"; echo "py=$([ -e /usr/local/bin/python3 ] && echo there || echo none)"; ' +
+  'echo "kwapk=$(grep -c "zcat \\"\\$1\\" | grep -aF cmd:" /etc/kw-apk-install) $([ -e /var/cache/kw-apk/APKINDEX.test.tar.gz.cmds ] && echo kept || echo dropped) $(printf "p:a\\000\\ncmd:x\\n" | grep -aF cmd: | tr -d "\\000")"; ' +
   'dash -c \'x=$(echo hi); echo "run-$x $(grep -c root /etc/passwd)"\'; echo "sh: $(sh -c "echo \\$((6*7))")"');
 console.log('state:', st.out.replace(/\n/g, ' | '));
 const want = [
@@ -53,6 +55,7 @@ const want = [
   ['big program not downloaded', /py=none/],
   ['dash runs', /run-hi 1/],
   ['/bin/sh runs', /sh: 42/],
+  ['KWAPK-GREP: not-found installer reads the binary index as text, empty list dropped', /kwapk=1 dropped cmd:x/],
 ];
 const res = []; let bad = 0;
 for (const [name, re] of want) { const ok = re.test(st.out); if (!ok) bad++; res.push(`${ok ? 'OK  ' : 'FAIL'} ${name}`); }
