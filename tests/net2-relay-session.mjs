@@ -41,9 +41,9 @@ async function run(name, cmd, ms) { // the end marker is built by the shell, so 
   await p.evaluate(() => term.clear());
   await p.evaluate((t) => send(t), `clear; ${cmd}; echo NT${k}-$((1+1))E\r`);
   let out = '', flow = null;
-  // NET-A1: every 10 s, the kernel Worker's per-socket view; at the end, was a stream still receiving (dataS <= 5) = throttled, not hung
+  // NET-A1 (a snapshot after wget closed its stream keeps the last verdict): every 10 s, the kernel Worker's per-socket view; at the end, was a stream still receiving (dataS <= 5) = throttled, not hung
   for (let i = 1; ; i++) { out = await screen(); if (out.includes(`NT${k}-2E`) || Date.now() - t0 > ms) break; await p.waitForTimeout(1000);
-    if (i % 10 === 0) { const so = await p.evaluate(() => (((window.__uk || {}).gc || {}).stats || {}).socks || null); flow = so && so.some((x) => x.open > 0 && x.dataS <= 5) ? Math.max(...so.map((x) => x.rate || 0)) : 0; if (i % 60 === 0) console.log(`  [${name} +${i}s] sockets: ${JSON.stringify(so)}`); } }
+    if (i % 10 === 0) { const so = await p.evaluate(() => (((window.__uk || {}).gc || {}).stats || {}).socks || null); const op = (so || []).filter((x) => x.open > 0); if (op.length) flow = op.some((x) => x.dataS <= 5) ? Math.max(...op.map((x) => x.rate || 0)) : 0; if (i % 60 === 0) console.log(`  [${name} +${i}s] sockets: ${JSON.stringify(so)}`); } }
   const s = Math.round((Date.now() - t0) / 100) / 10, st = await p.evaluate(() => JSON.stringify(((window.__uk || {}).gc || {}).stats || {}));
   const g = (re) => { const m = re.exec(out); return m ? m[1] : null; };
   const r = { name, s, flow, done: out.includes(`NT${k}-2E`), rc: g(/RC=(\d+)/), bytes: g(/BYTES=(\d+)/), werr: g(/WERR=([^\n]*)/), stats: JSON.parse(st) };
