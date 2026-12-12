@@ -53,7 +53,7 @@ function tzArgs() {
   } catch { return ''; }
 }
 const CONSOLE_USER = (new URLSearchParams(location.search).get('user') || 'root').replace(/[^a-z0-9_-]/g, '') || 'root';
-const OVERLAY = new URL('overlay.tar?v=149', location.href).href;
+const OVERLAY = new URL('overlay.tar?v=150', location.href).href;
 const MIRROR_TXT = new URL('catalog/mirror.txt?v=6', location.href).href;
 
 /* item M11d: catalog/mirror.txt (SHA256 TAB SIZE TAB PATH) -> Map sha256 -> { size, url }; its text goes to the guest */
@@ -490,7 +490,10 @@ export function boot({ emit }) {
     info.wasi = sw ? 'ready' : 'no service worker';
     setTimeout(() => { // CAT-NEWER: read the catalog once, after the boot work; CAT-NEWER2: then move installed programs (real files too)
       catalogNow(''); // whose build is not the catalog's to the mirror's new one, in the background (mirror only: never a big download)
-      root('INKSOC_MIRROR_ONLY=1 /usr/local/bin/apk wasm-refresh > /dev/null 2>&1 < /dev/null', [], { timeout: 120000 }).catch(() => {});
+      // STALE-REFRESH: small programs whose new build is not in the mirror are downloaded too; bigger ones are named in /run/inksoc-stale
+      root('INKSOC_MIRROR_ONLY=1 /usr/local/bin/apk wasm-refresh > /dev/null 2>&1 < /dev/null; cat /run/inksoc-stale 2>/dev/null', [], { timeout: 300000 })
+        .then((r) => { const s = String(r && r.stdout || '').split(/\s+/).filter((x) => /^[\w.+-]+$/.test(x)); if (s.length) dim(`[newer build in the catalog for ${s.slice(0, 4).join(', ')}${s.length > 4 ? '...' : ''}: sudo apk upgrade]`); })
+        .catch(() => {});
     }, 5000);
     info.wasiMs = Math.round(performance.now() - tw);
     info.inkwasi = wasi.stats;

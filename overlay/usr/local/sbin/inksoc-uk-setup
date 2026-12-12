@@ -26,6 +26,15 @@ if [ -n "$D" ]; then
   cp "$D/usr/lib/inksoc/dash.wasm" /usr/lib/inksoc/dash.wasm # item SH-DEFAULT: dash, shipped here so /bin/sh needs no network
   chmod 755 /usr/local/libexec/inksoc-curl-first /usr/local/libexec/inkvideo-webcodecs /usr/local/libexec/clang-driver /usr/local/libexec/inksoc-tls /usr/local/sbin/inksoc-uk-setup /usr/lib/inksoc/inkwasi
 fi
+# item STALE-DASH: "apk add dash" used to put a copy in /usr/local/bin, before /usr/bin on PATH, so a device kept that first build
+# for every "dash" by name (owner's iPhone 12/12: a dash of 8/12, without DASH-SUB2). The catalog entry is now /usr/bin/dash (the
+# overlay's copy, refreshed by inksh at every boot) with /usr/local/bin/dash a link to it: an old copy becomes that link here.
+w=/var/lib/inksoc-wasm/dash
+if [ -f $w ] && [ "$(sed -n 2p $w)" = /usr/local/bin/dash ] && [ -r /usr/lib/inksoc/dash.wasm ]; then
+  if ! cmp -s /usr/lib/inksoc/dash.wasm /usr/bin/dash 2>/dev/null; then cp /usr/lib/inksoc/dash.wasm /usr/bin/dash.new && chmod 755 /usr/bin/dash.new && mv -f /usr/bin/dash.new /usr/bin/dash; fi
+  ln -sf /usr/bin/dash /usr/local/bin/dash
+  printf '%s\n/usr/bin/dash\n/usr/local/bin/dash\n' "$(sha256sum /usr/lib/inksoc/dash.wasm | cut -d' ' -f1)" > $w
+fi
 # CURL-FIRST: unkernel's small curl script (needs Alpine's curl for -I, -L...) -> ours: installs the catalog curl on first use
 c=/usr/local/bin/curl
 if [ -f $c ] && [ -x /usr/local/libexec/inksoc-curl-first ] && head -n 2 $c | grep -q '^real=/usr/bin/curl'; then cp /usr/local/libexec/inksoc-curl-first $c && chmod 755 $c; fi

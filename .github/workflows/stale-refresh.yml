@@ -1,0 +1,30 @@
+name: STALE-REFRESH programs from the release page refresh at boot
+# Items STALE-REFRESH + STALE-DASH: the boot refresh also downloads small programs whose new build is not in the page mirror (a big one is named
+# in /run/inksoc-stale); an old /usr/local/bin/dash becomes a link to /usr/bin/dash. tests/stale-refresh.mjs. [Node]
+on:
+  push:
+    paths: ['tests/stale-refresh.mjs', '.github/workflows/stale-refresh.yml', 'overlay/usr/local/bin/apk', 'overlay/usr/local/sbin/inksoc-uk-setup', 'overlay/usr/local/bin/inksh', 'overlay/etc/inksoc/wasm-catalog']
+  workflow_dispatch:
+env:
+  UK_VERSION: 0.3.0-261211-8c60aa6
+jobs:
+  stale-refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: unkernel from npm (pinned version)
+        run: npm i --no-audit --no-fund --no-save --no-package-lock unkernel@$UK_VERSION
+      - name: syntax
+        run: node --check tests/stale-refresh.mjs && node --check wasi.js && node --check wasi-worker.js && node --check inkwasi-worker.js
+      - name: catalog files (sha256 checked), overlay, the older dash (wasm-tools-53-dashsub)
+        run: |
+          timeout 300 sh tests/m3-prep.sh $RUNNER_TEMP/m3 grep coreutils dash
+          timeout 120 curl -fsSL --retry 3 -o $RUNNER_TEMP/m3/olddash.wasm https://github.com/InkDOSHub/InkShell/releases/download/wasm-tools-53-dashsub/dash.wasm
+          echo "230ad2c0ce7e23bd0dbf88045b5272c8ab4d41c0bb14ac75fa9610a143590764  $RUNNER_TEMP/m3/olddash.wasm" | sha256sum -c
+      - name: STALE-REFRESH [Node]
+        run: |
+          F=; node --v8-options | grep -q -- '--experimental-wasm-exnref' && F=--experimental-wasm-exnref
+          cd $RUNNER_TEMP && timeout 1200 node $F $GITHUB_WORKSPACE/tests/stale-refresh.mjs $RUNNER_TEMP/m3

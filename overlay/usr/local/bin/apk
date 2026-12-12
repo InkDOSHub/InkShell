@@ -40,6 +40,7 @@ stub() { # FILE SHA256 SIZE NAME
   t="$2 $3 $4"; n=$((${#t} + 14)) # section: name length (1) + "inksoc.mirror" (13) + text; 2-byte LEB128 size
   { printf '\000asm\001\000\000\000\000'; printf "\\$(printf %03o $((n % 128 + 128)))\\$(printf %03o $((n / 128)))"; printf '\015inksoc.mirror%s' "$t"; } > "$1"
 }
+inmirror() { [ -r "$MIRLIST" ] && awk -F '\t' -v s="$1" -v n="$2" '$1 == s && $2 == n { ok = 1 } END { exit !ok }' "$MIRLIST"; } # SHA256 SIZE
 install_one() {
   e=$(entry "$1"); url=$(field "$e" 2); sum=$(field "$e" 3); size=$(field "$e" 4); lic=$(field "$e" 5); files=$(field "$e" 6)
   main=${files%%,*}
@@ -55,7 +56,7 @@ install_one() {
     COOL=; echo "apk: connections keep failing (relay limit?), waiting ${INKSOC_LIMIT_WAIT:-60} s before $1..." >&2
     sleep "${INKSOC_LIMIT_WAIT:-60}"
   fi
-  if [ -z "$arch" ] && [ -z "$INKSOC_NO_MIRROR" ] && [ -r "$MIRLIST" ] && awk -F '\t' -v s="$sum" -v n="$size" '$1 == s && $2 == n { ok = 1 } END { exit !ok }' "$MIRLIST"; then
+  if [ -z "$arch" ] && [ -z "$INKSOC_NO_MIRROR" ] && inmirror "$sum" "$size"; then
     stub "$tmp" "$sum" "$size" "$1" && chmod 755 "$tmp" && mv -f "$tmp" "$main" || { rm -f "$tmp"; return 1; }
     printf '%s\n%s\n' "$sum" "$main" > "$DB/$1"
     echo "$1: from this page's mirror (a $(stat -c %s "$main")-byte stub here; the page loads the module when it runs)" >&2
@@ -134,14 +135,27 @@ install_one() {
 }
 install_with() { for w in "$@"; do [ -n "$(entry "$w")" ] && { install_one "$w" || return 1; }; done; return 0; }
 # item CAT-UPGRADE: "apk upgrade" also moves installed WebAssembly programs to the catalog's current build (checksum differs)
+# item STALE-REFRESH: with INKSOC_MIRROR_ONLY (the page's boot refresh) a new build the mirror lacks was skipped for good, so a
+# program installed from its release page kept its first build until "apk upgrade" (owner's iPhone 12/12: a dash of 8/12 ran every
+# script sub-shell; sqlite3 of before SQLITE-FAST). Now a small one (<= INKSOC_REFRESH_MAX bytes, 8 MB) is downloaded here, in the
+# background, with short waits; a bigger one is only named in $STALE (the page shows one line: sudo apk upgrade).
 upgrade_wasm() {
   [ -d "$DB" ] || return 0
-  rcu=0
+  rcu=0; [ -n "$STALE" ] && { true > "$STALE"; } 2>/dev/null # not ":": a failed redirection of a special builtin ends the script
   for f in "$DB"/*; do
     [ -f "$f" ] || continue
     n=${f##*/}; case "$n" in *.made) continue ;; esac
     e=$(entry "$n"); [ -n "$e" ] || continue
     [ "$(head -n1 "$f")" = "$(field "$e" 3)" ] && continue
+    if [ -n "$INKSOC_MIRROR_ONLY" ] && ! inmirror "$(field "$e" 3)" "$(field "$e" 4)"; then
+      if [ "$(field "$e" 4)" -le "${INKSOC_REFRESH_MAX:-8388608}" ] 2>/dev/null; then
+        echo "($n) newer WebAssembly build in the catalog, downloading it"
+        ( INKSOC_MIRROR_ONLY=; INKSOC_NO_MIRROR=1; INKSOC_LIMIT_WAIT=5; INKSOC_RETRY_WAIT=1; install_one "$n" ) || rcu=1
+      else
+        [ -n "$STALE" ] && { echo "$n" >> "$STALE"; } 2>/dev/null
+      fi
+      continue
+    fi
     echo "($n) newer WebAssembly build in the catalog, upgrading"
     install_one "$n" || rcu=1
   done
@@ -279,8 +293,8 @@ info)
 esac
 # item CAT-NEWER2: "apk wasm-refresh" = only the WebAssembly part of "apk upgrade" (the page runs it once after boot with
 # INKSOC_MIRROR_ONLY=1: installed programs, stubs or real files, whose build is not the catalog's move to the mirror's new build;
-# nothing is downloaded from a release page, no Alpine packages)
-if [ "$cmd" = wasm-refresh ]; then upgrade_wasm; exit $?; fi
+# STALE-REFRESH: small programs whose new build is not in the mirror come from the release page; no Alpine packages)
+if [ "$cmd" = wasm-refresh ]; then STALE=${INKSOC_STALE:-/run/inksoc-stale}; upgrade_wasm; exit $?; fi
 case "$cmd" in upgrade|fix|update)
   # item B3: --native (and --x86) mean nothing to the real apk: strip them, as "add" does
   w=$#; for a in "$@"; do case "$a" in --native|--x86) ;; --no-mirror) INKSOC_NO_MIRROR=1 ;; *) set -- "$@" "$a" ;; esac; done; shift "$w"
