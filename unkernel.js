@@ -663,9 +663,9 @@ export function boot({ emit }) {
   // item XEOS-MEM2: XeOS 2.8.27 shares navigator.deviceMemory and a PressureObserver('memory') (opt-in per site); the page sends
   // {type:'mem', dev, level, relief}. The guest gets /run/inksoc-hostmem (inkcheck prints it); on 'serious'/'critical' (relief, at
   // most once per 30 s) the Linux page cache is dropped and inkwasi lets go of its spare Workers and kept modules.
-  let memAt = -1e9;
+  let memAt = -1e9, memLater = null; // memLater: the last message that came before the guest setup ended
   async function hostMem(m) {
-    if (!vm || !setupDone) return;
+    if (!vm || !setupDone) { memLater = m; return; }
     const lvl = ['nominal', 'fair', 'serious', 'critical'].includes(m.level) ? m.level : 'unknown', dev = +m.dev > 0 ? m.dev + ' GB' : '?';
     let extra = '';
     if (m.relief && (lvl === 'serious' || lvl === 'critical') && performance.now() - memAt > 30000) {
@@ -899,7 +899,7 @@ export function boot({ emit }) {
       // nothing typed yet: this line takes the place of the first prompt, the Enter of freshPrompt prints the prompt below it
       if (!typed) out('\r\x1b[2K\x1b[2m' + line + (note ? '\r\n' + note : '') + '\x1b[0m'); else { dim(line); if (note) dim(note); }
     }, () => {});
-    const setupP = setupWasi().then(() => { if (vm === me) { setupDone = true; if (myLock && myLock.mode === 'persistent') try { localStorage.setItem('uk-disk-engine', UK_VERSION); } catch (e) {} if (info.dataOpfs) clearMovedIdb(); keptModules().then(keepFiles, () => keepFiles()); } if (wasi && vm === me) { storePump(); return sysLine(); } },
+    const setupP = setupWasi().then(() => { if (vm === me) { setupDone = true; if (memLater) { const x = memLater; memLater = null; hostMem(x); } if (myLock && myLock.mode === 'persistent') try { localStorage.setItem('uk-disk-engine', UK_VERSION); } catch (e) {} if (info.dataOpfs) clearMovedIdb(); keptModules().then(keepFiles, () => keepFiles()); } if (wasi && vm === me) { storePump(); return sysLine(); } },
       (e) => {
         if (vm !== me) return;
         const why = 'error: ' + (e && e.message || e);

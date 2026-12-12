@@ -57,25 +57,26 @@ try {
   check(/^a\s*$/m.test(warm), `a WebAssembly program runs before (sort: ${JSON.stringify(warm.trim().slice(0, 30))})`);
   if (STUB) {
     const f0 = await hostFile();
-    check(/device=8 GB pressure=unknown/.test(f0) === WK && (WK || /device=\? pressure=unknown/.test(f0)), `boot: /run/inksoc-hostmem written (${f0.trim().slice(0, 80)})`);
-    await p.evaluate(() => window.__xmFire('fair')); await p.waitForTimeout(1500);
+    // WebKit: deviceMemory alone (XeOS) makes the page send at boot; Chromium has deviceMemory anyway, so it waits for a pressure event
+    check(WK ? /device=8 GB pressure=unknown/.test(f0) : /NOFILE/.test(f0), `boot: ${WK ? '/run/inksoc-hostmem written' : 'nothing sent before a pressure event'} (${f0.trim().slice(0, 80)})`);
+    await p.evaluate(() => window.__xmFire('fair')); await p.waitForTimeout(2000);
     const f1 = await hostFile();
     check(/pressure=fair/.test(f1) && !/relief/.test(f1), `'fair': pressure shown, no relief (${f1.trim().slice(0, 80)})`);
-    await run('cat /usr/bin/* /usr/lib/inksoc/* > /dev/null 2>&1'); // fill the page cache
+    await run('cat /usr/lib/inksoc/dash.wasm /bin/busybox > /dev/null 2>&1', 120000); // fill the page cache
     cBefore = await cached();
     await p.evaluate(() => window.__xmFire('critical')); await p.waitForTimeout(4000);
     const shown = await screen(); // before the next command clears the terminal
     check(/memory is critical on this device: save your work/.test(shown), "'critical': one terminal line asks to save");
     const f2 = await hostFile(); relief = /relief=(\d+) \(spare workers (\d+), kept modules (\d+)/.exec(f2);
-    cAfter = await cached();
     check(relief && relief[1] === '1', `'critical': relief ran once (${f2.trim().slice(0, 120)})`);
     check(relief && +relief[2] + +relief[3] >= 1, `'critical': inkwasi let go of spare Workers / kept modules (${relief ? relief[2] + ' / ' + relief[3] : '?'})`);
-    check(cAfter >= 0 && cAfter < cBefore, `'critical': Linux page cache dropped (Cached ${cBefore} -> ${cAfter} kB)`);
+    await p.evaluate(() => window.__xmFire('serious')); await p.waitForTimeout(3000); // well inside the 30 s window
+    const f3 = await hostFile(), nRelief = await p.evaluate(() => (window.__uk || {}).memRelief);
+    check(/pressure=serious/.test(f3) && nRelief === 1, `'serious' right after: no second relief (${f3.trim().slice(0, 60)}; reliefs ${nRelief})`);
+    cAfter = await cached();
+    check(cBefore > 0 && cAfter >= 0 && cAfter < cBefore, `'critical': Linux page cache dropped (Cached ${cBefore} -> ${cAfter} kB)`);
     const c = await card();
-    check(/memory pressure critical/.test(c) && (WK ? /8 GB of RAM/.test(c) : /RAM not shared/.test(c)), `Memory card: ${JSON.stringify(c.slice(c.indexOf('This device')).slice(0, 110))}`);
-    await p.evaluate(() => window.__xmFire('serious')); await p.waitForTimeout(2500);
-    const f3 = await hostFile();
-    check(/pressure=serious/.test(f3) && !/relief=2/.test(f3), `'serious' within 30 s: no second relief (${f3.trim().slice(0, 80)})`);
+    check(/memory pressure serious/.test(c) && (WK ? /8 GB of RAM/.test(c) : /RAM not shared/.test(c)), `Memory card: ${JSON.stringify(c.slice(c.indexOf('This device')).slice(0, 110))}`);
   } else {
     const f = await hostFile(), c = await card();
     check(/NOFILE/.test(f), `no stub: no /run/inksoc-hostmem (${f.trim().slice(0, 40)})`);
