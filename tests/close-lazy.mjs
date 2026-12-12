@@ -51,13 +51,13 @@ for (const [name, cmd, bb] of C) {
   res.push(`${ok ? 'OK  ' : 'FAIL'} ${name.padEnd(16)} before ${String(t.b).padStart(5)} ms, after ${String(t.a).padStart(5)} ms` +
     (ok ? '' : ` | before: ${t.ob.slice(-120)} | after: ${t.oa.slice(-120)} | ref: ${String(ref).slice(-120)}`));
 }
-// bridge calls per program: WASI-PROF's line over 20 programs (40 greps from dash, the last full line)
+// bridge calls per program: WASI-PROF's lines over 20 programs each (100 greps from BusyBox sh; earlier programs shift the windows)
 const calls = {};
 for (const env of ['INK_NOLAZYCLOSE=1', 'LAZYCLOSE=1']) {
   prof = [];
-  await sh(`cd w && export ${env} && ${D} -c 'i=0; while [ $i -lt 41 ]; do n=$(grep -c include lua-5.4.6/src/lapi.c); i=$((i+1)); done'`);
-  const m = prof.map((l) => l.match(/\(([\d.]+) calls,/)).filter(Boolean).pop();
-  calls[env[0] === 'I' ? 'b' : 'a'] = m ? Number(m[1]) : NaN;
+  await sh(`cd w && export ${env} && i=0; while [ $i -lt 100 ]; do grep -c include lua-5.4.6/src/lapi.c >/dev/null; i=$((i+1)); done`);
+  const v = prof.map((l) => l.match(/\(([\d.]+) calls,/)).filter(Boolean).map((m) => Number(m[1])); // windows of 20 programs: the smallest is greps only
+  calls[env[0] === 'I' ? 'b' : 'a'] = v.length ? Math.min(...v) : NaN;
 }
 const fewer = calls.a < calls.b;
 if (!fewer) bad++;
