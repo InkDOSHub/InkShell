@@ -1,0 +1,29 @@
+name: XEOS-MEM2
+# Item XEOS-MEM2: the page uses XeOS 2.8.27's deviceMemory + PressureObserver('memory') (stubbed here); without them nothing changes.
+on:
+  pull_request:
+    paths: ['tests/xeos-mem2.mjs', '.github/workflows/xeos-mem2.yml', 'app.js', 'unkernel.js', 'inkwasi.js']
+  workflow_dispatch:
+jobs:
+  xeos-mem2:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [webkit, chromium]
+        stub: ['1', '0']
+    name: xeos-mem2 ${{ matrix.browser }} stub=${{ matrix.stub }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: syntax
+        run: node --check tests/xeos-mem2.mjs && node --check app.js && node --check unkernel.js && node --check inkwasi.js
+      - name: Playwright 1.65.1
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps ${{ matrix.browser }}'
+      - name: XEOS-MEM2 [${{ matrix.browser }}]
+        timeout-minutes: 12
+        env: { BROWSER: '${{ matrix.browser }}', XM_STUB: '${{ matrix.stub }}' }
+        run: timeout 700 node tests/xeos-mem2.mjs

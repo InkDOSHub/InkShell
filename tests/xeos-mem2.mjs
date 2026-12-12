@@ -42,7 +42,7 @@ async function run(cmd, ms = 60000) { // the end marker is built by the shell, s
   await p.evaluate((t) => send(t), `clear; ${cmd}; echo XM${k}-$((1+1))E\r`);
   let out = '';
   for (;;) { out = await screen(); if (out.includes(`XM${k}-2E`) || Date.now() - t0 > ms) break; await p.waitForTimeout(500); }
-  return out.slice(0, out.indexOf(`XM${k}-2E`) < 0 ? undefined : out.indexOf(`XM${k}-2E`)).replace(/^.*\n/, '');
+  return out.slice(0, out.indexOf(`XM${k}-2E`) < 0 ? undefined : out.indexOf(`XM${k}-2E`)); // 'clear' wiped the typed line: what is left before the marker is the output
 }
 const cached = async () => +((/Cached:\s+(\d+)/.exec(await run('grep "^Cached:" /proc/meminfo')) || [])[1] || -1);
 const hostFile = () => run('cat /run/inksoc-hostmem 2>/dev/null || echo NOFILE');
