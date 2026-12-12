@@ -45,6 +45,7 @@ This is the first versioned release. InkShell is Alpine Linux (aarch64) running 
 ### Usability
 - Works offline after the first load (OFFLINE1). Boot takes about 3 s in CI (WebKit).
 - `help` explains the guide; `man` works (MAN-PAGER); the guest clock follows the browser's time zone (TZ).
+- **XeOS 2.8.27 memory info (XEOS-MEM2):** with "Share approximate memory info with this app" on, Settings > Memory shows the device RAM and the memory pressure, the guest gets `/run/inksoc-hostmem` (`inkcheck` prints it), high pressure closes the spare program Workers, and critical pressure prints one line asking to save. Other browsers are unchanged.
 
 ### Known limits
 - See [docs/LIMITS.md](docs/LIMITS.md). In short:
