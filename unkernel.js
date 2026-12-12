@@ -662,7 +662,8 @@ export function boot({ emit }) {
   }
   // item XEOS-MEM2: XeOS 2.8.27 shares navigator.deviceMemory and a PressureObserver('memory') (opt-in per site); the page sends
   // {type:'mem', dev, level, relief}. The guest gets /run/inksoc-hostmem (inkcheck prints it); on 'serious'/'critical' (relief, at
-  // most once per 30 s) the Linux page cache is dropped and inkwasi lets go of its spare Workers and kept modules.
+  // most once per 30 s) inkwasi lets go of its spare Workers and kept modules. Not the Linux page cache: WebAssembly memory never
+  // shrinks (nothing goes back to the device), and a drop_caches here left the next WebAssembly programs stuck (test xeos-mem2).
   let memAt = -1e9, memLater = null, memQ = Promise.resolve(); // memLater: the last message that came before the guest setup ended
   // one memory message at a time: two root commands at once (critical, then serious 1 s later) left the guest shell stuck
   function hostMem(m) { memQ = memQ.then(() => hostMem1(m)).catch(() => {}); }
@@ -676,8 +677,7 @@ export function boot({ emit }) {
       const t = wasi && wasi.trim ? wasi.trim() : { workers: 0, modules: 0 };
       info.memRelief = (info.memRelief || 0) + 1;
       info.memTrim = t;
-      extra = ` relief=${info.memRelief} (spare workers ${t.workers}, kept modules ${t.modules}, page cache dropped)`;
-      await root('echo 1 > /proc/sys/vm/drop_caches').catch(() => {});
+      extra = ` relief=${info.memRelief} (spare workers ${t.workers}, kept modules ${t.modules})`;
     }
     await root('printf "device=%s pressure=%s%s\n" "$0" "$1" "$2" > /run/inksoc-hostmem', [dev, lvl, extra]).catch(() => {});
   }
