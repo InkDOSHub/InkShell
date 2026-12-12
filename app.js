@@ -559,11 +559,33 @@ $('keys').addEventListener('click', (ev) => {
     if (navigator.clipboard && navigator.clipboard.readText) navigator.clipboard.readText().then((t) => { if (t) send(t.replace(/\r?\n/g, '\r')); }, () => {});
     term.focus(); return;
   }
+  if (k === 'pad') { padShow($('pad').hidden); return; }
   if (k === 'ctrl') { ctrl = !ctrl; b.classList.toggle('on', ctrl); }
   else send(K[k] || k);
   term.focus();
 });
 
+// ARROW-PAD (owner 12/12): ✥ in the key bar opens a cross of arrows with Enter in the middle; it stays open for several presses
+// (a menu like Claude Code's), ✕ / ✥ again / Esc of the terminal close it. Buttons do not take the focus, so the keyboard stays.
+function padPlace() { // just above the key bar, wherever the iPhone keyboard put it
+  const p = $('pad'); if (p.hidden) return;
+  p.style.top = Math.max(8, $('keys').getBoundingClientRect().top - p.offsetHeight - 8) + 'px'; p.style.bottom = 'auto';
+}
+if (window.visualViewport) visualViewport.addEventListener('resize', padPlace);
+window.addEventListener('resize', padPlace);
+function padShow(on) {
+  const p = $('pad'); p.hidden = !on; $('padbtn').classList.toggle('on', on); $('padbtn').setAttribute('aria-expanded', String(on));
+  if (on) padPlace();
+  term.focus();
+}
+$('pad').addEventListener('pointerdown', (ev) => ev.preventDefault()); // keep the terminal's focus (the iPhone keyboard stays up)
+$('pad').addEventListener('click', (ev) => {
+  const b = ev.target.closest('button'); if (!b) return;
+  const k = b.dataset.k;
+  if (k === 'close') { padShow(false); return; }
+  send(k === 'enter' ? '\r' : K[k] || k);
+  term.focus();
+});
 $('i').onclick = () => { $('panel').hidden = true; $('about').hidden = false; };
 $('about-x').onclick = () => { $('about').hidden = true; fit(); term.focus(); };
 $('save').onclick = () => { if (w) w.postMessage({ type: 'save' }); };
