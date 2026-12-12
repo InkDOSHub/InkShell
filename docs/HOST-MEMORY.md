@@ -63,9 +63,10 @@ What the page does (`app.js`, `unkernel.js` `hostMem`, `inkwasi.js` `trim`):
 
 - Memory card: "This device (shared by the app): 8 GB of RAM, memory pressure fair."
 - The guest gets `/run/inksoc-hostmem` (`device=8 GB pressure=fair`); `inkcheck` prints it under its first line.
-- On `serious` / `critical` (at most once per 30 s): inkwasi drops its spare Workers and the compiled modules it keeps for the
-  next run (running programs keep theirs). The Linux page cache is left alone: WebAssembly memory never shrinks, so dropping it
-  gives nothing back to the device, and a `drop_caches` there left the next WebAssembly programs stuck (seen in the test).
+- On `serious` / `critical` (at most once per 30 s): inkwasi closes its spare Workers (up to 2, running programs are not
+  touched). Two other ideas were tried and dropped, as each left the next WebAssembly programs stuck in the test: clearing the
+  compiled modules inkwasi keeps for the next run (8 at most), and `drop_caches` in Linux (which also gives nothing back to the
+  device: WebAssembly memory never shrinks).
 - On `critical`: one dim terminal line asks to save the work (at most once per minute).
 - The Linux RAM at start is not changed yet (320 MB in WebKit): that waits for the device numbers the owner sees in XeOS.
 - XeOS's "Keep in memory" option (same menu) needs no code: it asks XeOS not to drop the page under pressure; iOS still decides.

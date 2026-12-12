@@ -460,7 +460,7 @@ window.inkHostMemory = (m) => {
   window.INKHOST_MEM = { host: String(m.host || 'host').slice(0, 40), available: n(m.available), limit: n(m.limit), app: n(m.app), web: n(m.web), pressure: pr, t: Date.now() };
   return true;
 };
-// item XEOS-MEM2: on 'serious'/'critical' the engine frees memory (spare WebAssembly Workers, kept compiled modules); on 'critical' one
+// item XEOS-MEM2: on 'serious'/'critical' the engine frees memory (spare WebAssembly Workers); on 'critical' one
 // dim line asks to save (at most once a minute). Only where the browser offers the 'memory' source (XeOS); Chrome has 'cpu' only.
 let memWarnAt = -1e9;
 const memSend = (relief) => { if (w && ukBooted && (HOST_DEV || hostPressure)) w.postMessage({ type: 'mem', dev: HOST_DEV, level: hostPressure || 'unknown', relief }); };
