@@ -663,8 +663,10 @@ export function boot({ emit }) {
   // item XEOS-MEM2: XeOS 2.8.27 shares navigator.deviceMemory and a PressureObserver('memory') (opt-in per site); the page sends
   // {type:'mem', dev, level, relief}. The guest gets /run/inksoc-hostmem (inkcheck prints it); on 'serious'/'critical' (relief, at
   // most once per 30 s) the Linux page cache is dropped and inkwasi lets go of its spare Workers and kept modules.
-  let memAt = -1e9, memLater = null; // memLater: the last message that came before the guest setup ended
-  async function hostMem(m) {
+  let memAt = -1e9, memLater = null, memQ = Promise.resolve(); // memLater: the last message that came before the guest setup ended
+  // one memory message at a time: two root commands at once (critical, then serious 1 s later) left the guest shell stuck
+  function hostMem(m) { memQ = memQ.then(() => hostMem1(m)).catch(() => {}); }
+  async function hostMem1(m) {
     if (!vm || !setupDone) { memLater = m; return; }
     (info.memLog = info.memLog || []).push([m.level, m.relief ? 1 : 0, Math.round(performance.now() - memAt)]);
     const lvl = ['nominal', 'fair', 'serious', 'critical'].includes(m.level) ? m.level : 'unknown', dev = +m.dev > 0 ? m.dev + ' GB' : '?';
