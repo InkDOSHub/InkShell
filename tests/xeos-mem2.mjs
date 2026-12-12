@@ -48,7 +48,7 @@ const hostFile = () => run('cat /run/inksoc-hostmem 2>/dev/null || echo NOFILE')
 const card = () => p.evaluate(() => document.getElementById('mem-text').textContent);
 let infoCat = '', soon = '';
 try {
-  await p.goto(`http://localhost:8137/index.html?engine=unkernel&net=0`);
+  await p.goto(`http://localhost:8137/index.html?engine=unkernel`); // not net=0: there a WebAssembly program started after ~20 s idle hangs (on main too; item IDLE-NET0)
   await p.evaluate(() => { if (!w) $('start').click(); });
   await p.waitForFunction(() => !!w && bootTail === null, null, { timeout: 240000, polling: 500 });
   await p.waitForTimeout(4000);
@@ -67,7 +67,7 @@ try {
     await p.evaluate(() => window.__xmFire('critical')); await p.waitForTimeout(1000);
     await p.evaluate(() => window.__xmFire('serious')); await p.waitForTimeout(4000); // 1 s later: inside the 30 s window
     const shown = await screen(); // before the next command clears the terminal
-    // right after the relief: a program idle for ~20 s can hang on its own (seen on main too, item IDLE-WASM), so no wait here
+    // right after the relief: a program idle for ~20 s can hang on its own (only with ?net=0, item IDLE-NET0), so no wait here
     soon = await run("printf 'd\\nc\\n' | sort | head -n 1");
     check(/memory is critical on this device: save your work/.test(shown), "'critical': one terminal line asks to save");
     const log = await p.evaluate(() => (window.__uk || {}).memLog || []), nRelief = await p.evaluate(() => (window.__uk || {}).memRelief);
