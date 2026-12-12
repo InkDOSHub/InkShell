@@ -41,7 +41,8 @@ async function run(name, cmd, ms) { // the end marker is built by the shell, so 
   await p.evaluate(() => term.clear());
   await p.evaluate((t) => send(t), `clear; ${cmd}; echo NT${k}-$((1+1))E\r`);
   let out = '';
-  for (;;) { out = await screen(); if (out.includes(`NT${k}-2E`) || Date.now() - t0 > ms) break; await p.waitForTimeout(1000); }
+  for (let i = 1; ; i++) { out = await screen(); if (out.includes(`NT${k}-2E`) || Date.now() - t0 > ms) break; await p.waitForTimeout(1000);
+    if (i % 20 === 0) console.log(`  [${name} +${i}s] sockets: ${await p.evaluate(() => JSON.stringify((((window.__uk || {}).gc || {}).stats || {}).socks || null))}`); } // NET-A1 diag
   const s = Math.round((Date.now() - t0) / 100) / 10, st = await p.evaluate(() => JSON.stringify(((window.__uk || {}).gc || {}).stats || {}));
   const g = (re) => { const m = re.exec(out); return m ? m[1] : null; };
   const r = { name, s, done: out.includes(`NT${k}-2E`), rc: g(/RC=(\d+)/), bytes: g(/BYTES=(\d+)/), werr: g(/WERR=([^\n]*)/), stats: JSON.parse(st) };
