@@ -405,7 +405,7 @@ export function boot({ emit }) {
   {
     const wk = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) || (/AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|Edg|Firefox|OPR/.test(navigator.userAgent));
     const m = q.get('ukgc') || (wk ? 'worker' : 'off');
-    if (m === 'worker' || m === 'page' || m === 'both') gcProbe(m, (info.gc = {}), (Math.max(1, Math.min(64, parseInt(q.get('ukgcmb'), 10) || 2)) << 20), q.get('ukrot') === '1' ? undefined : 2 ** 52); // NET-A1: no byte rotation by default (?ukrot=1 = the old 96 MB rotation)
+    if (m === 'worker' || m === 'page' || m === 'both') gcProbe(m, (info.gc = {}), (Math.max(1, Math.min(64, parseInt(q.get('ukgcmb'), 10) || 2)) << 20), q.get('ukrot') === '0' ? 2 ** 52 : undefined); // ?ukrot=0 (debug) = no byte rotation
   }
   const later = []; // messages that need the kernel (store, files, mounts) before it is up
   const PATH = 'export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin; ';

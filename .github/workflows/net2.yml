@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        rot: ['0'] # NET-A1: the page default, no byte rotation (NET2_ROT=1 = ?ukrot=1, the old 96 MB rotation: stalled A1/A2 3 of 3)
+        rot: ['1'] # the page default (NET2_ROT=0 = ?ukrot=0, no byte rotation: for diagnosis)
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
