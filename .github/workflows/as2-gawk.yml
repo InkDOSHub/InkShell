@@ -6,7 +6,7 @@ on:
     paths: ['wasi.js', 'tests/as2-gawk.mjs', '.github/workflows/as2-gawk.yml', 'overlay/etc/inksoc/wasm-catalog']
   workflow_dispatch:
 env:
-  UK_VERSION: 0.3.0-261130-3ef745b
+  UK_VERSION: 0.3.0-261211-8c60aa6
 jobs:
   as2:
     runs-on: ubuntu-latest
