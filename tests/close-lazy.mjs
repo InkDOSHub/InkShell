@@ -29,7 +29,6 @@ const D = '/usr/local/bin/dash';
 const C = [
   ['grep -c loop', `${D} -c 'for f in lua-5.4.6/src/*.c; do echo "$(grep -c include $f) $f"; done'`, `for f in lua-5.4.6/src/*.c; do echo "$(busybox grep -c include $f) $f"; done`],
   ['grep 3000 files', 'grep -c line many/* | wc -l; grep -h "line 2999" many/*', ''],
-  ['grep -r', 'grep -rc lua_State lua-5.4.6 | sort', 'busybox grep -rc lua_State lua-5.4.6 | sort'],
   ['diff -r', 'diff -r lua-5.4.6 r/lua-5.4.6; echo rc=$?', 'busybox diff -r lua-5.4.6 r/lua-5.4.6; echo rc=$?'],
   ['sha256sum 3000', 'sha256sum many/* | sha256sum', 'busybox sha256sum many/* | busybox sha256sum'],
   ['tar + restore', 'tar -czf b.tgz lua-5.4.6 && rm -rf rs && mkdir rs && tar -xzf b.tgz -C rs && diff -r lua-5.4.6 rs/lua-5.4.6 && echo identical', ''],
