@@ -8,6 +8,10 @@ jobs:
   net2:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        rot: ['1'] # the page default (NET2_ROT=0 = ?ukrot=0, no byte rotation: for diagnosis)
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -17,7 +21,7 @@ jobs:
         run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
       - name: NET-AFTER2 [CI-WebKit]
         timeout-minutes: 22
-        env: { BROWSER: webkit }
+        env: { BROWSER: webkit, NET2_ROT: '${{ matrix.rot }}' }
         run: timeout 1260 node tests/net2-relay-session.mjs 2>&1 | tee net2.log; grep -q 'RESULT OK' net2.log
       - name: Summary
         if: always()
