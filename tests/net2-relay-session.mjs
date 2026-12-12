@@ -48,9 +48,10 @@ async function run(name, cmd, ms) { // the end marker is built by the shell, so 
   rows.push(r); console.log(`[${s}s] ${name}: ${JSON.stringify(r)}`);
   return r;
 }
+const WB = (u) => `(timeout 300 wget -O - ${u} 2>/tmp/wg; echo $? > /tmp/rc) | wc -c > /tmp/n; echo RC=$(cat /tmp/rc); echo BYTES=$(cat /tmp/n); echo WERR=$(grep -iv '^connecting\\|^saving\\|^ *$' /tmp/wg | tail -n 1 | cut -c1-80)`; // NET-A1: bytes that reached the guest
 const W = (u) => `timeout 300 wget -O /dev/null ${u} 2>/tmp/wg; echo RC=$?; echo WERR=$(grep -iv '^connecting\\|^saving\\|^ *$' /tmp/wg | tail -n 1 | cut -c1-80)`;
 try {
-  await p.goto(`http://localhost:8134/index.html?engine=unkernel&wisp=${encodeURIComponent(CI_RELAY)}&tsk=${TSK_PASS}`);
+  await p.goto(`http://localhost:8134/index.html?engine=unkernel&wisp=${encodeURIComponent(CI_RELAY)}&tsk=${TSK_PASS}${process.env.NET2_ROT === '0' ? '&ukrot=0' : ''}`);
   await p.evaluate(() => { if (!w) $('start').click(); });
   await p.waitForFunction(() => !!w && bootTail === null, null, { timeout: 240000, polling: 500 });
   await p.waitForTimeout(3000);
@@ -63,8 +64,8 @@ try {
     for (let i = 2; i <= TRIES && r.rc !== '0' && /reset by peer/i.test(r.werr || ''); i++) r = await run(`${name} retry ${i - 1}`, cmd, 320000);
     return r;
   };
-  await full('A1 fast full 240 MB', W(ISO) + '; sleep 4'); // NET-FIX: idle after ~240 MB -> the Worker rotates the session
-  await full('A2 fast full 240 MB', W(ISO));
+  await full('A1 fast full 240 MB', WB(ISO) + '; sleep 4'); // NET-FIX: idle after ~240 MB -> the Worker rotates the session
+  await full('A2 fast full 240 MB', WB(ISO));
   await run('B aborted at 64 MB', `n=$(timeout 300 wget -O - ${ISO} 2>/tmp/wg | head -c 67108864 | wc -c); echo BYTES=$n; sleep 10`, 330000);
   await run('C slow reader 60 MB at ~5 MB/s', `n=$(timeout 300 wget -O - ${ISO} 2>/tmp/wg | (i=0; while [ $i -lt 120 ]; do head -c 524288 > /dev/null || break; sleep 0.1; i=$((i+1)); done) ; echo x); sleep 10`, 330000);
   await run('D small download after', W(IDX), 120000);
@@ -74,7 +75,7 @@ const byName = (re) => rows.filter((r) => re.test(r.name)).pop();
 const a2ok = (byName(/^A2/) || {}).rc === '0', dOk = (byName(/^D /) || {}).rc === '0', resets = rows.filter((r) => /reset by peer/i.test(r.werr || '')).length;
 const recycled = last.rotations >= 1 || (last.closes || []).some((c) => (c.ws != null || c.rotate != null) && c.rxKB >= 96 * 1024); // the long session was replaced (rotation, or the relay cut it) and D still worked
 const cl = (last.closes || []).map((c) => (c.ws != null ? 'ws ' + c.ws : c.rotate != null ? 'rotate' : 'wisp ' + c.wisp) + '@' + Math.round(c.rxKB / 1024) + 'MB').join(', ') || 'none';
-const sum = ['=== SUMMARY ===', `${TAG} NET-AFTER2: one session via ${CI_RELAY}; per step rc / s / MB received by the kernel Worker WebSocket (total)`,
+const sum = ['=== SUMMARY ===', `${TAG} NET-AFTER2: one session via ${CI_RELAY}${process.env.NET2_ROT === '0' ? ' (ukrot=0: no rotation)' : ''}; per step rc / s / MB received by the kernel Worker WebSocket (total)`,
   ...rows.filter((r, i) => !rows.slice(i + 1).some((q) => q.name.split(' ')[0] === r.name.split(' ')[0])).map((r) => `${r.done && (r.rc === '0' || r.rc == null) ? 'OK  ' : 'FAIL'} ${r.name}: rc ${r.rc ?? '-'}, ${r.s} s${r.bytes ? ', ' + Math.round(r.bytes / 1048576) + ' MB to the reader' : ''}, ws rx ${r.stats.rxMB ?? '?'} MB, sockets ${r.stats.sockets ?? '?'}${rows.filter((q) => q.name.split(' ')[0] === r.name.split(' ')[0]).length > 1 ? ', tries ' + rows.filter((q) => q.name.split(' ')[0] === r.name.split(' ')[0]).length : ''}${r.werr ? ', wget: ' + r.werr : ''}`),
   `${TAG} closes seen: ${cl}; rotations ${last.rotations ?? '-'}, fresh-token sockets ${last.fresh ?? '-'}`,
   `relay/CDN resets seen: ${resets}${resets ? ' (retried, up to ' + TRIES + ' tries per step: the free CI Worker cuts fast downloads, not the page; NET2-CI)' : ''}`,
