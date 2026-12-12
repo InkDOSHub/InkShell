@@ -141,7 +141,7 @@ install_with() { for w in "$@"; do [ -n "$(entry "$w")" ] && { install_one "$w" 
 # background, with short waits; a bigger one is only named in $STALE (the page shows one line: sudo apk upgrade).
 upgrade_wasm() {
   [ -d "$DB" ] || return 0
-  rcu=0; [ -n "$STALE" ] && : > "$STALE" 2>/dev/null
+  rcu=0; [ -n "$STALE" ] && { true > "$STALE"; } 2>/dev/null # not ":": a failed redirection of a special builtin ends the script
   for f in "$DB"/*; do
     [ -f "$f" ] || continue
     n=${f##*/}; case "$n" in *.made) continue ;; esac
@@ -152,7 +152,7 @@ upgrade_wasm() {
         echo "($n) newer WebAssembly build in the catalog, downloading it"
         ( INKSOC_MIRROR_ONLY=; INKSOC_NO_MIRROR=1; INKSOC_LIMIT_WAIT=5; INKSOC_RETRY_WAIT=1; install_one "$n" ) || rcu=1
       else
-        [ -n "$STALE" ] && echo "$n" >> "$STALE"
+        [ -n "$STALE" ] && { echo "$n" >> "$STALE"; } 2>/dev/null
       fi
       continue
     fi

@@ -107,9 +107,15 @@ check(r.rc === 0 && b5.subarray(0, 4).toString('latin1') === '\0asm' && b5.inclu
   'apk wasm-refresh: real file of an old build -> stub of the mirror\'s new build, no Alpine apk run', r.out);
 r = apk(['wasm-refresh'], { INKSOC_MIRROR_ONLY: '1', INKSOC_MIRLIST: d + '/mir' });
 check(r.rc === 0 && !/upgrading/.test(r.out), 'apk wasm-refresh again: nothing to do', r.out);
-catalog('6');
-r = apk(['wasm-refresh'], { INKSOC_MIRROR_ONLY: '1', INKSOC_MIRLIST: d + '/mir' });
-check(r.rc === 1 && /not in this page's mirror/.test(r.out) && fs.readFileSync(d + '/db/prog', 'utf8').startsWith(sha('PROGRAM-5')), 'apk wasm-refresh, new build not in the mirror: no download, program kept', r.out);
+// STALE-REFRESH: a new build the mirror lacks: a big one is only named in INKSOC_STALE (program kept), a small one is downloaded
+catalog('6'); const stale = d + '/stale';
+r = apk(['wasm-refresh'], { INKSOC_MIRROR_ONLY: '1', INKSOC_MIRLIST: d + '/mir', INKSOC_STALE: stale, INKSOC_REFRESH_MAX: '4' });
+check(r.rc === 0 && fs.readFileSync(stale, 'utf8') === 'prog\n' && fs.readFileSync(d + '/db/prog', 'utf8').startsWith(sha('PROGRAM-5')), 'apk wasm-refresh, big new build not in the mirror: no download, named as stale, program kept', r.out);
+r = apk(['wasm-refresh'], { INKSOC_MIRROR_ONLY: '1', INKSOC_MIRLIST: d + '/mir', INKSOC_STALE: stale });
+check(r.rc === 0 && fs.readFileSync(d + '/bin/prog', 'utf8') === 'PROGRAM-6' && fs.readFileSync(d + '/db/prog', 'utf8').startsWith(sha('PROGRAM-6')) && fs.readFileSync(stale, 'utf8') === '' && fs.readFileSync(d + '/log', 'utf8').length === log0,
+  'apk wasm-refresh, small new build not in the mirror: downloaded (real file), no Alpine apk run', r.out);
+r = apk(['wasm-refresh'], { INKSOC_MIRROR_ONLY: '1', INKSOC_MIRLIST: d + '/mir', INKSOC_STALE: '/nonexistent-dir/stale' });
+check(r.rc === 0 && !/upgrading|downloading/.test(r.out), 'apk wasm-refresh again (stale file not writable): nothing to do, no error', r.out);
 const failed = res.filter((x) => !x[0]).map((x) => 'FAIL ' + x[1]);
 const summary = ['=== SUMMARY ===', ...failed, `${res.length - failed.length}/${res.length} checks passed (${failed.length ? 'FAIL above' : 'all OK'}) [CI-Node]`].join('\n');
 console.log(summary);
