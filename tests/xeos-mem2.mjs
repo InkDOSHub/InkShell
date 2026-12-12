@@ -44,7 +44,7 @@ async function run(cmd, ms = 60000) { // the end marker is built by the shell, s
   for (;;) { out = await screen(); if (out.includes(`XM${k}-2E`) || Date.now() - t0 > ms) break; await p.waitForTimeout(500); }
   return out.slice(0, out.indexOf(`XM${k}-2E`) < 0 ? undefined : out.indexOf(`XM${k}-2E`)); // 'clear' wiped the typed line: what is left before the marker is the output
 }
-const cached = async () => +((/Cached:\s+(\d+)/.exec(await run('grep "^Cached:" /proc/meminfo')) || [])[1] || -1);
+const cached = async () => { const o = await run('grep "^Cached:" /proc/meminfo'); const v = +((/Cached:\s+(\d+)/.exec(o) || [])[1] || -1); if (v < 0) console.log('cached? ' + JSON.stringify(o.slice(0, 200))); return v; };
 const hostFile = () => run('cat /run/inksoc-hostmem 2>/dev/null || echo NOFILE');
 const card = () => p.evaluate(() => document.getElementById('mem-text').textContent);
 let relief = null, cBefore = -1, cAfter = -1;
@@ -72,7 +72,7 @@ try {
     check(relief && +relief[2] + +relief[3] >= 1, `'critical': inkwasi let go of spare Workers / kept modules (${relief ? relief[2] + ' / ' + relief[3] : '?'})`);
     await p.evaluate(() => window.__xmFire('serious')); await p.waitForTimeout(3000); // well inside the 30 s window
     const f3 = await hostFile(), nRelief = await p.evaluate(() => (window.__uk || {}).memRelief);
-    check(/pressure=serious/.test(f3) && nRelief === 1, `'serious' right after: no second relief (${f3.trim().slice(0, 60)}; reliefs ${nRelief})`);
+    check(/pressure=serious/.test(f3) && nRelief === 1, `'serious' right after: no second relief (${f3.trim().slice(0, 60)}; reliefs ${nRelief}; calls ${await p.evaluate(() => JSON.stringify((window.__uk || {}).memLog))})`);
     cAfter = await cached();
     check(cBefore > 0 && cAfter >= 0 && cAfter < cBefore, `'critical': Linux page cache dropped (Cached ${cBefore} -> ${cAfter} kB)`);
     const c = await card();

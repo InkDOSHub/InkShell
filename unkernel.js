@@ -666,6 +666,7 @@ export function boot({ emit }) {
   let memAt = -1e9, memLater = null; // memLater: the last message that came before the guest setup ended
   async function hostMem(m) {
     if (!vm || !setupDone) { memLater = m; return; }
+    (info.memLog = info.memLog || []).push([m.level, m.relief ? 1 : 0, Math.round(performance.now() - memAt)]);
     const lvl = ['nominal', 'fair', 'serious', 'critical'].includes(m.level) ? m.level : 'unknown', dev = +m.dev > 0 ? m.dev + ' GB' : '?';
     let extra = '';
     if (m.relief && (lvl === 'serious' || lvl === 'critical') && performance.now() - memAt > 30000) {
