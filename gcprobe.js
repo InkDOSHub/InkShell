@@ -21,6 +21,9 @@ const EVERY = 2 << 20; // GC-RATE (#319, 320 MB, 4 runs each): whole-sequence pe
 // net2 A1: 1000 then 1006 at 146 MB) left the guest's TCP stream open: wget waited for its 300 s timeout. The SDK only learns that a
 // stream ended from a Wisp CLOSE, so on a close with streams still open each one gets a CLOSE 0x03 (network error) first, as the relay
 // would send: the guest's socket fails at once and wget -c / apk's resume (APK-RESUME2) continue on a new session.
+// Round 2 (net2, 3 runs each): with the ROTATE rotation on, A1 or A2 stalled at 146 MB in every run (no close at that moment);
+// with it off (?ukrot=0) all steps passed in 3 of 3 (240 MB in 10-18 s) and one session carried 963 MB: the relay no longer cuts a
+// session at ~200 MB. So the page passes rot = never by default; ?ukrot=1 turns the 96 MB rotation back on. The 0x49 rotation stays.
 // item NET-FIX (owner 5/12): our relay's WebSocket session dies (1006) after ~180-240 MB (NET-AFTER2 [CI-WebKit]: 242 MB; owner's
 // iPhone: 184 MB; fits the free plan's CPU cap per request). So a session that carried ROTATE bytes is closed by us when no stream is
 // open (CONNECT/CLOSE seen in both directions) and it was quiet 1.5 s; the SDK opens a new one for the next stream. Round 2:

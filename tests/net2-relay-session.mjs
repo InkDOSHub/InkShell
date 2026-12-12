@@ -51,7 +51,7 @@ async function run(name, cmd, ms) { // the end marker is built by the shell, so 
 const WB = (u) => `(timeout 300 wget -O - ${u} 2>/tmp/wg; echo $? > /tmp/rc) | wc -c > /tmp/n; echo RC=$(cat /tmp/rc); echo BYTES=$(cat /tmp/n); echo WERR=$(grep -iv '^connecting\\|^saving\\|^ *$' /tmp/wg | tail -n 1 | cut -c1-80)`; // NET-A1: bytes that reached the guest
 const W = (u) => `timeout 300 wget -O /dev/null ${u} 2>/tmp/wg; echo RC=$?; echo WERR=$(grep -iv '^connecting\\|^saving\\|^ *$' /tmp/wg | tail -n 1 | cut -c1-80)`;
 try {
-  await p.goto(`http://localhost:8134/index.html?engine=unkernel&wisp=${encodeURIComponent(CI_RELAY)}&tsk=${TSK_PASS}${process.env.NET2_ROT === '0' ? '&ukrot=0' : ''}`);
+  await p.goto(`http://localhost:8134/index.html?engine=unkernel&wisp=${encodeURIComponent(CI_RELAY)}&tsk=${TSK_PASS}${process.env.NET2_ROT === '1' ? '&ukrot=1' : ''}`);
   await p.evaluate(() => { if (!w) $('start').click(); });
   await p.waitForFunction(() => !!w && bootTail === null, null, { timeout: 240000, polling: 500 });
   await p.waitForTimeout(3000);
@@ -72,14 +72,14 @@ try {
 } catch (e) { err = String(e && e.stack || e).slice(0, 300); }
 const last = rows.length ? rows[rows.length - 1].stats : {};
 const byName = (re) => rows.filter((r) => re.test(r.name)).pop();
-const a2ok = (byName(/^A2/) || {}).rc === '0', dOk = (byName(/^D /) || {}).rc === '0', resets = rows.filter((r) => /reset by peer/i.test(r.werr || '')).length;
+const a1ok = (byName(/^A1/) || {}).rc === '0', a2ok = (byName(/^A2/) || {}).rc === '0', dOk = (byName(/^D /) || {}).rc === '0', resets = rows.filter((r) => /reset by peer/i.test(r.werr || '')).length;
 const recycled = last.rotations >= 1 || (last.closes || []).some((c) => (c.ws != null || c.rotate != null) && c.rxKB >= 96 * 1024); // the long session was replaced (rotation, or the relay cut it) and D still worked
 const cl = (last.closes || []).map((c) => (c.ws != null ? 'ws ' + c.ws : c.rotate != null ? 'rotate' : 'wisp ' + c.wisp) + '@' + Math.round(c.rxKB / 1024) + 'MB').join(', ') || 'none';
-const sum = ['=== SUMMARY ===', `${TAG} NET-AFTER2: one session via ${CI_RELAY}${process.env.NET2_ROT === '0' ? ' (ukrot=0: no rotation)' : ''}; per step rc / s / MB received by the kernel Worker WebSocket (total)`,
+const sum = ['=== SUMMARY ===', `${TAG} NET-AFTER2: one session via ${CI_RELAY}${process.env.NET2_ROT === '1' ? ' (ukrot=1: 96 MB rotation)' : ' (default: no byte rotation)'}; per step rc / s / MB received by the kernel Worker WebSocket (total)`,
   ...rows.filter((r, i) => !rows.slice(i + 1).some((q) => q.name.split(' ')[0] === r.name.split(' ')[0])).map((r) => `${r.done && (r.rc === '0' || r.rc == null) ? 'OK  ' : 'FAIL'} ${r.name}: rc ${r.rc ?? '-'}, ${r.s} s${r.bytes ? ', ' + Math.round(r.bytes / 1048576) + ' MB to the reader' : ''}, ws rx ${r.stats.rxMB ?? '?'} MB, sockets ${r.stats.sockets ?? '?'}${rows.filter((q) => q.name.split(' ')[0] === r.name.split(' ')[0]).length > 1 ? ', tries ' + rows.filter((q) => q.name.split(' ')[0] === r.name.split(' ')[0]).length : ''}${r.werr ? ', wget: ' + r.werr : ''}`),
   `${TAG} closes seen: ${cl}; rotations ${last.rotations ?? '-'}, fresh-token sockets ${last.fresh ?? '-'}`,
   `relay/CDN resets seen: ${resets}${resets ? ' (retried, up to ' + TRIES + ' tries per step: the free CI Worker cuts fast downloads, not the page; NET2-CI)' : ''}`,
-  `RESULT ${!err && a2ok && dOk && recycled ? 'OK NET-FIX: session recycled' + (last.rotations >= 1 ? ' (rotated)' : ' (cut by the relay)') + ', the 2nd full download and the last one ok' : 'FAIL NET-FIX: A2 rc ' + ((byName(/^A2/) || {}).rc ?? 'missing') + ', D rc ' + ((byName(/^D /) || {}).rc ?? 'missing') + ', rotations ' + last.rotations}${err ? '; ERROR ' + err : ''}`].join('\n');
+  `RESULT ${!err && a1ok && a2ok && dOk ? 'OK NET-A1: both full downloads and the last one ok' + (recycled ? ' (session ' + (last.rotations >= 1 ? 'rotated' : 'cut by the relay') + ' and replaced)' : ' (one session)') : 'FAIL NET-A1: A1 rc ' + ((byName(/^A1/) || {}).rc ?? 'missing') + ', A2 rc ' + ((byName(/^A2/) || {}).rc ?? 'missing') + ', D rc ' + ((byName(/^D /) || {}).rc ?? 'missing') + ', rotations ' + last.rotations}${err ? '; ERROR ' + err : ''}`].join('\n');
 console.log(sum);
 if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, '```\n' + sum + '\n```\n');
 await ctx.close(); srv.close(); process.exit(0);
