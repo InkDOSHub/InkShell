@@ -37,8 +37,10 @@ This is the first versioned release. InkShell is Alpine Linux (aarch64) running 
 - **Self-test:** `inkcheck` runs 10 health checks after boot and 4 more after a reload with `inkcheck --after`; it scores 14/14 on the owner's iPhone. Settings > Memory > Test runs a memtest.
 - **CI:**
   - about 30 workflows on Chromium and WebKit, one per area;
-  - this release made three of them reliable: CATUP-RETRY (a program Worker that WebKit refuses right after a catalog upgrade is started again) and S4-FLAKY (the swap give-back test);
-  - NET-A1 (a 240 MB download through the relay) is still being fixed.
+  - this release made three of the flaky ones reliable:
+    - CATUP-RETRY: a program Worker that WebKit refuses right after a catalog upgrade is started again;
+    - S4-FLAKY: the swap give-back test;
+    - NET-A1: net2 was red 23 of 30 because, in about half of the runs, the test file's server reached the free CI relay at exactly 0.5 MB/s. The test now tells a throttled server from a hang. A relay session that drops mid-download now fails wget in seconds instead of minutes, so apk's resume continues.
 
 ### Usability
 - Works offline after the first load (OFFLINE1). Boot takes about 3 s in CI (WebKit).
