@@ -53,7 +53,7 @@ function tzArgs() {
   } catch { return ''; }
 }
 const CONSOLE_USER = (new URLSearchParams(location.search).get('user') || 'root').replace(/[^a-z0-9_-]/g, '') || 'root';
-const OVERLAY = new URL('overlay.tar?v=150', location.href).href;
+const OVERLAY = new URL('overlay.tar?v=151', location.href).href;
 const MIRROR_TXT = new URL('catalog/mirror.txt?v=6', location.href).href;
 
 /* item M11d: catalog/mirror.txt (SHA256 TAB SIZE TAB PATH) -> Map sha256 -> { size, url }; its text goes to the guest */
@@ -396,6 +396,7 @@ export function boot({ emit }) {
      the setup ended kept the boot from reaching the prompt (b2-calibrate), so the output flows as before; when the welcome lines
      are out, one Enter (only if nothing was typed yet) makes the shell print a fresh prompt as the last line. */
   let typed = false;
+  let ioAt = 0; // REFRESH-QUIET: last terminal output or key (performance.now())
   const t0 = performance.now();
   const info = (window.__uk = { t0, stages: [], wasi: 'starting' });
   // items H1/H2: count Wisp bytes in the kernel Worker and run a short allocation burst there every 16 MB received, so WebKit
@@ -490,10 +491,13 @@ export function boot({ emit }) {
     info.wasi = sw ? 'ready' : 'no service worker';
     setTimeout(() => { // CAT-NEWER: read the catalog once, after the boot work; CAT-NEWER2: then move installed programs (real files too)
       catalogNow(''); // whose build is not the catalog's to the mirror's new one, in the background (mirror only: never a big download)
-      // STALE-REFRESH: small programs whose new build is not in the mirror are downloaded too; bigger ones are named in /run/inksoc-stale
-      root('INKSOC_MIRROR_ONLY=1 /usr/local/bin/apk wasm-refresh > /dev/null 2>&1 < /dev/null; cat /run/inksoc-stale 2>/dev/null', [], { timeout: 300000 })
-        .then((r) => { const s = String(r && r.stdout || '').split(/\s+/).filter((x) => /^[\w.+-]+$/.test(x)); if (s.length) dim(`[newer build in the catalog for ${s.slice(0, 4).join(', ')}${s.length > 4 ? '...' : ''}: sudo apk upgrade]`); })
-        .catch(() => {});
+      // STALE-REFRESH: small programs whose new build is not in the mirror are downloaded too; bigger ones are named in
+      // /var/lib/inksoc-wasm/.stale, which the next boot's welcome lines show (never mid-command). REFRESH-QUIET (owner's iPhone 12/12:
+      // realbench during the first refresh, sqlite 520 -> 1640 ms on 1 CPU): it starts only after 15 s without terminal output or keys
+      // (WebAssembly programs run in page Workers, outside the guest's load average, so the guest cannot tell)
+      const quiet = () => { if (!vm || dead) return; if (performance.now() - ioAt < 15000) { setTimeout(quiet, 5000); return; }
+        root('INKSOC_MIRROR_ONLY=1 /usr/local/bin/apk wasm-refresh > /dev/null 2>&1 < /dev/null', [], { timeout: 600000 }).catch(() => {}); };
+      quiet();
     }, 5000);
     info.wasiMs = Math.round(performance.now() - tw);
     info.inkwasi = wasi.stats;
@@ -835,7 +839,7 @@ export function boot({ emit }) {
         kernel: KERNEL, distro: DISTRO, memoryMiB: mem, net, disks, worker: WORKER, ...(cpus > 1 ? { cpus } : {}),
         cmdline: BOOT_CMDLINE + ' kw.user=' + CONSOLE_USER + tzArgs(), // item ROOT (owner 6/12): the console opens as root; TZ: the browser's time zone
         consoleSize: size,
-        onOutput: (b) => router.write(b),
+        onOutput: (b) => { ioAt = performance.now(); router.write(b); },
         onDiskError: diskError,
         onProgress: (p) => { bootLine(p, last); if (p.stage !== last) { last = p.stage; info.stages.push([p.stage, Math.round(performance.now() - t0)]); } },
         log: (s) => console.log(s),
@@ -868,12 +872,15 @@ export function boot({ emit }) {
     for (const x of later.splice(0)) handle(x);
     const me = vm, myLock = lock;
     // BOOT-BANNER: the last welcome line: kernel version, shell and its version, what /bin/sh is
-    const sysLine = () => root('uname -r; busybox 2>&1 | head -n 1; [ -e /data/.inksoc-sh-busybox ] && echo busybox || echo dash').then((r) => {
-      const [kr, bb, sh] = String(r && r.stdout || '').split('\n');
+    const sysLine = () => root('uname -r; busybox 2>&1 | head -n 1; [ -e /data/.inksoc-sh-busybox ] && echo busybox || echo dash; cat /var/lib/inksoc-wasm/.stale 2>/dev/null | tr "\\n" " "').then((r) => {
+      const [kr, bb, sh, stl] = String(r && r.stdout || '').split('\n');
+      // REFRESH-QUIET: programs whose newer build is too big for the background refresh (named by the last refresh), once per boot
+      const old = String(stl || '').split(/\s+/).filter((x) => /^[\w.+-]+$/.test(x));
+      const note = old.length ? `newer build in the catalog for ${old.slice(0, 4).join(', ')}${old.length > 4 ? '...' : ''}: sudo apk upgrade` : '';
       const bv = (/v(\d[\w.]*)/.exec(bb || '') || [])[1] || '?';
       const line = 'Linux ' + (kr || '?') + ' (unkernel ' + UK_VERSION.split('-')[0] + ', WebAssembly) · shell: BusyBox ash ' + bv + ' · /bin/sh: ' + (sh === 'dash' ? 'dash 0.5.12' : 'BusyBox sh') + ' · type help';
       // nothing typed yet: this line takes the place of the first prompt, the Enter of freshPrompt prints the prompt below it
-      if (!typed) out('\r\x1b[2K\x1b[2m' + line + '\x1b[0m'); else dim(line);
+      if (!typed) out('\r\x1b[2K\x1b[2m' + line + (note ? '\r\n' + note : '') + '\x1b[0m'); else { dim(line); if (note) dim(note); }
     }, () => {});
     const setupP = setupWasi().then(() => { if (vm === me) { setupDone = true; if (myLock && myLock.mode === 'persistent') try { localStorage.setItem('uk-disk-engine', UK_VERSION); } catch (e) {} if (info.dataOpfs) clearMovedIdb(); keptModules().then(keepFiles, () => keepFiles()); } if (wasi && vm === me) { storePump(); return sysLine(); } },
       (e) => {
@@ -893,7 +900,7 @@ export function boot({ emit }) {
   return {
     post(m) {
       if (m.type === 'start') { if (!started) begin(m); }
-      else if (m.type === 'key') { if (!/^(\x1b\[(\?|>)?[\d;]*[Rcn]|\x1b\[[IO]|\x1b\][^\x07]*(\x07|\x1b\\))+$/.test(m.data)) typed = true; /* not the terminal's own replies (cursor/device reports, focus) */ if (vm) Promise.resolve(vm.write(m.data)).catch(() => {}); }
+      else if (m.type === 'key') { if (!/^(\x1b\[(\?|>)?[\d;]*[Rcn]|\x1b\[[IO]|\x1b\][^\x07]*(\x07|\x1b\\))+$/.test(m.data)) typed = true; /* not the terminal's own replies (cursor/device reports, focus) */ ioAt = performance.now(); if (vm) Promise.resolve(vm.write(m.data)).catch(() => {}); }
       else if (m.type === 'resize') { if (vm && m.cols && m.rows) vm.resize(m.cols, m.rows); }
       else if (m.type === 'save') { if (vm) Promise.resolve(vm.sync()).then(() => emit({ type: 'saved' }), () => emit({ type: 'saved' })); else emit({ type: 'saved' }); }
       else if (['store', 'store-do', 'mount', 'ls', 'get', 'put', 'rm'].includes(m.type)) {
