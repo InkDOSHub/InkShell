@@ -6,7 +6,7 @@ on:
     paths: ['tests/open-read.mjs', '.github/workflows/open-read.yml', 'wasi.js', 'tools/inkwasi/**', 'overlay/usr/lib/inksoc/inkwasi']
   workflow_dispatch:
 env:
-  UK_VERSION: 0.3.0-261130-3ef745b
+  UK_VERSION: 0.3.0-261211-8c60aa6
 jobs:
   open-read:
     runs-on: ubuntu-latest

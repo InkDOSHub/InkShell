@@ -6,7 +6,7 @@ on:
     paths: ['wasi.js', 'tools/inkwasi/**', 'overlay/usr/lib/inksoc/inkwasi', 'tests/sh-wasm.mjs', 'tests/spawn-fast.mjs', 'tests/dash-sub.mjs', 'tests/fast-dispatch.mjs', 'tests/hello-prefetch.mjs', 'overlay/usr/local/sbin/inksoc-uk-setup', '.github/workflows/sh-wasm.yml', 'overlay/etc/inksoc/wasm-catalog']
   workflow_dispatch:
 env:
-  UK_VERSION: 0.3.0-261130-3ef745b
+  UK_VERSION: 0.3.0-261211-8c60aa6
 jobs:
   shwasm:
     runs-on: ubuntu-latest

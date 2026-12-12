@@ -8,6 +8,10 @@
 import fs from 'node:fs';
 const f = process.argv[2];
 let s = fs.readFileSync(f, 'utf8');
+// the minifier renames the SDK's small helpers between versions: find them by their bodies
+const name = (re, what) => { const m = s.match(re); if (!m) { console.error(`patch-unkernel-opfs: helper not found: ${what}`); process.exit(1); } return m[1]; };
+const N = name(/[,; ]([A-Za-z_$][\w$]*)=e=>`e\$\{e\}`/, 'extent file name'); // e => `e${e}`
+const P = name(/[,; ]([A-Za-z_$][\w$]*)=e=>e\?\.name===`DiskInUseError`/, 'DiskInUseError test');
 const once = (from, to) => {
   const n = s.split(from).length - 1;
   if (n !== 1) { console.error(`patch-unkernel-opfs: anchor matched ${n} times: ${from.slice(0, 60)}`); process.exit(1); }
@@ -15,8 +19,8 @@ const once = (from, to) => {
 };
 once('this.maxOpen=Math.max(1,s),',
   'this.maxOpen=Math.max(1,s),(globalThis.__ukOpfsReg??=new Set).add(this),globalThis.__ukOpfsBc||(globalThis.__ukOpfsBc=(()=>{try{let c=new BroadcastChannel(`uk-opfs-fail`);c.onmessage=e=>{globalThis.__ukOpfsFail=+e.data||0};return c}catch{return 1}})()),');
-once('r=await this.dir.open(N(e),t)}catch(n){if(!t&&n?.name===`NotFoundError`)',
+once(`r=await this.dir.open(${N}(e),t)}catch(n){if(!t&&n?.name===\`NotFoundError\`)`,
   'r=await this.#retryOpen(e,t)}catch(n){if(!t&&n?.name===`NotFoundError`)');
 once('#h(){if(!(this.#n.size<this.maxOpen))',
-  `async#retryOpen(e,t){for(let r=0;;r++)try{let n=globalThis.__ukOpfsFail;if(n>0)throw globalThis.__ukOpfsFail=n-1,new DOMException(\`injected open failure (test)\`,\`NoModificationAllowedError\`);return await this.dir.open(N(e),t)}catch(n){if(!t&&n?.name===\`NotFoundError\`||P(n))throw n;let i=[...globalThis.__ukOpfsReg].map(e=>e.name+\`=\`+e.#n.size).join(\`,\`),a=(globalThis.__ukOpfsSeen??=new Set),o=this.name+\`:\`+(n?.name??\`error\`);a.has(o)||(a.add(o),this.log(\`[host] \${this.name}: open retry: extent \${e} open failed (\${n?.name}: \${n?.message}); open handles \${i}\`));if(r>=3)throw this.log(\`[host] \${this.name}: open retry: giving up on extent \${e} (\${n?.name}: \${n?.message}); open handles \${i}\`),n;this.stats.openRetries=(this.stats.openRetries??0)+1;for(let e of globalThis.__ukOpfsReg)e.#e?e.#shedLru(16):globalThis.__ukOpfsReg.delete(e);await new Promise(e=>setTimeout(e,[50,200,800][r]))}}#shedLru(e){let t=0;for(let[n,r]of this.#n){if(t>=e)break;if(this.#a.has(n))continue;this.#i.has(n)&&(r.flush(),this.stats.extentFlushes++,this.#i.delete(n));try{r.close()}catch{}this.#n.delete(n),this.stats.evictions++,t++}return t}#h(){if(!(this.#n.size<this.maxOpen))`);
+  `async#retryOpen(e,t){for(let r=0;;r++)try{let n=globalThis.__ukOpfsFail;if(n>0)throw globalThis.__ukOpfsFail=n-1,new DOMException(\`injected open failure (test)\`,\`NoModificationAllowedError\`);return await this.dir.open(${N}(e),t)}catch(n){if(!t&&n?.name===\`NotFoundError\`||${P}(n))throw n;let i=[...globalThis.__ukOpfsReg].map(e=>e.name+\`=\`+e.#n.size).join(\`,\`),a=(globalThis.__ukOpfsSeen??=new Set),o=this.name+\`:\`+(n?.name??\`error\`);a.has(o)||(a.add(o),this.log(\`[host] \${this.name}: open retry: extent \${e} open failed (\${n?.name}: \${n?.message}); open handles \${i}\`));if(r>=3)throw this.log(\`[host] \${this.name}: open retry: giving up on extent \${e} (\${n?.name}: \${n?.message}); open handles \${i}\`),n;this.stats.openRetries=(this.stats.openRetries??0)+1;for(let e of globalThis.__ukOpfsReg)e.#e?e.#shedLru(16):globalThis.__ukOpfsReg.delete(e);await new Promise(e=>setTimeout(e,[50,200,800][r]))}}#shedLru(e){let t=0;for(let[n,r]of this.#n){if(t>=e)break;if(this.#a.has(n))continue;this.#i.has(n)&&(r.flush(),this.stats.extentFlushes++,this.#i.delete(n));try{r.close()}catch{}this.#n.delete(n),this.stats.evictions++,t++}return t}#h(){if(!(this.#n.size<this.maxOpen))`);
 fs.writeFileSync(f, s);

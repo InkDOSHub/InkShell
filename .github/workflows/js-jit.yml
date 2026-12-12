@@ -5,7 +5,7 @@ on:
     paths: ['js.js', 'wasi.js', 'inkwasi.js', 'inkwasi-worker.js', 'tests/js-jit.mjs', '.github/workflows/js-jit.yml', 'overlay/usr/local/bin/js']
   workflow_dispatch:
 env:
-  UK_VERSION: 0.3.0-261130-3ef745b
+  UK_VERSION: 0.3.0-261211-8c60aa6
 jobs:
   jsjit:
     runs-on: ubuntu-latest

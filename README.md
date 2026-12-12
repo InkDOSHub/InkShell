@@ -78,7 +78,7 @@ Short list; full inventory, versions and obligations in [THIRD_PARTY_LICENSES.md
 | Name | Use | License | Link |
 |---|---|---|---|
 | xterm.js 5.3.0 (`vendor/xterm.js`) | terminal in the page | MIT | [xtermjs/xterm.js](https://github.com/xtermjs/xterm.js) |
-| unkernel 0.3.0-261130-3ef745b (`vendor/unkernel/`) | Linux kernel in WASM (the main engine) | SDK MIT; `unkernel.wasm` (Linux kernel, emulator) GPL-2.0; source: the repository at the version used | [pithings/unkernel](https://github.com/pithings/unkernel) |
+| unkernel 0.3.0-261211-8c60aa6 (`vendor/unkernel/`) | Linux kernel in WASM (the main engine) | SDK MIT; `unkernel.wasm` (Linux kernel, emulator) GPL-2.0; source: the repository at the version used | [pithings/unkernel](https://github.com/pithings/unkernel) |
 | Alpine Linux 3.24 aarch64 (unkernel) | the system | per package | [alpinelinux.org](https://alpinelinux.org) |
 | BusyBox 1.35.0 | starts the system | GPL-2.0 | [busybox.net](https://busybox.net) |
 | InkSoC | x86 engine (retired from the page, X86-OUT) | MIT | [InkDOSHub/InkSoC](https://github.com/InkDOSHub/InkSoC) |

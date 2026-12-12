@@ -5,7 +5,7 @@ on:
     paths: ['tests/find-root.mjs', 'wasi.js', 'overlay/usr/local/sbin/inksoc-uk-setup', '.github/workflows/find-root.yml']
   workflow_dispatch:
 env:
-  UK_VERSION: 0.3.0-261130-3ef745b
+  UK_VERSION: 0.3.0-261211-8c60aa6
 jobs:
   find-root:
     runs-on: ubuntu-latest

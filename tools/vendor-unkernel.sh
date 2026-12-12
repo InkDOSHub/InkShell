@@ -4,7 +4,7 @@
 # kernel) + the Alpine image from the GitHub release of the same version (size + sha256 from distros.json).
 # usage: sh tools/vendor-unkernel.sh [--check]     (from the repo root)
 set -e
-V=0.3.0-261130-3ef745b
+V=0.3.0-261211-8c60aa6
 D=vendor/unkernel
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
@@ -16,7 +16,9 @@ echo "$want  $T/alpine.erofs" | sha256sum -c -
 P=$T/package
 # item WDB-RETRY: web.mjs carries a small patch (OPFS extent open retry); applied to the npm copy so --check and a re-vendor keep it
 node tools/patch-unkernel-opfs.mjs "$P/dist/web.mjs"
-FILES="web.mjs _chunks/core.mjs _chunks/vk-host.mjs _chunks/vk-shader.mjs unkernel.wasm"
+FILES="web.mjs _chunks/core.mjs _chunks/client.mjs _chunks/vk-host.mjs _chunks/vk-shader.mjs unkernel.wasm"
+# item UK-UPDATE: the SDK files import each other with ?v=<version date-hash> (sw.js keeps unversioned files until UPDATE)
+node tools/patch-unkernel-version.mjs "${V#*-}" $(for f in $FILES; do case $f in *.mjs) echo "$P/dist/$f";; esac; done)
 if [ "$1" = --check ]; then
   for f in $FILES; do
     # item S2: unkernel.wasm may be the npm bundle with its kernel rebuilt (CONFIG_SWAP=y; vendor/unkernel/KERNEL says how):
@@ -36,7 +38,7 @@ fi
 mkdir -p "$D/_chunks"
 for f in $FILES; do cp "$P/dist/$f" "$D/$f"; done
 rm -f "$D/KERNEL" "$D/kernel-config.diff" "$D/kw_defconfig-swap.patch"
-echo "note: unkernel.wasm is now the npm kernel (no swap); run .github/workflows/uk-kernel.yml to rebuild it with CONFIG_SWAP=y (item S2)"
+echo "note: unkernel.wasm = the npm kernel (upstream has CONFIG_SWAP/ZRAM/ZSWAP since 261202; item S2's own rebuild, uk-kernel.yml, is not needed)"
 cp "$T/alpine.erofs" "$D/alpine.erofs.gz"
 cp "$P/LICENSE" "$P/LICENSE-MIT" "$P/THIRD-PARTY.md" "$D/"
 echo "$V" > "$D/VERSION"

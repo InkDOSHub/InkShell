@@ -5,7 +5,7 @@ on:
     paths: ['tests/ls-lr.mjs', 'wasi.js', 'overlay/etc/inksoc/wasm-catalog', '.github/workflows/ls-lr.yml']
   workflow_dispatch:
 env:
-  UK_VERSION: 0.3.0-261130-3ef745b
+  UK_VERSION: 0.3.0-261211-8c60aa6
 jobs:
   ls-lr:
     runs-on: ubuntu-latest
