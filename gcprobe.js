@@ -17,27 +17,18 @@ const EVERY = 2 << 20; // GC-RATE (#319, 320 MB, 4 runs each): whole-sequence pe
 // the guest's retries then reset until the window ends. A session that threw 0x49 is closed the same way once idle (at most once
 // per 3 s) so the SDK opens a new one with a fresh window; a socket closed (1006/1008) before it received anything (token refused)
 // asks the page for a fresh token URL (needFresh).
-// item NET-A1 (12/12, net2 red 23 of 30): a session that dies while a stream is open (the relay's CPU cap cuts a single long download,
-// net2 A1: 1000 then 1006 at 146 MB) left the guest's TCP stream open: wget waited for its 300 s timeout. The SDK only learns that a
+// item NET-A1 (12/12, net2 red 23 of 30): a session that dies while a stream is open (the free relay cuts sessions: 1006 mid-download)
+// left the guest's TCP stream open, so wget could wait for its timeout. The SDK only learns that a
 // stream ended from a Wisp CLOSE, so on a close with streams still open each one gets a CLOSE 0x03 (network error) first, as the relay
-// would send: the guest's socket fails at once and wget -c / apk's resume (APK-RESUME2) continue on a new session.
-// Round 2 (net2, 3 runs each, rotation on vs ?ukrot=0): the free CI relay also STALLS a fast download (~146 MB, no close, no data) in
-// both modes (on: 3 of 3 runs, off: 1 of 3), so wget still hung 300 s. Stall watchdog: a session that was receiving fast (> 1 MB/s
-// over its last 5 s window) and then gets no DATA for 20 s while streams are open is treated as dead the same way (round 3: the
-// stalled relay keeps sending small packets, CONTINUE 9 bytes, so only messages > 16 bytes count; the Worker's timers were on time) (CLOSE 0x03 per
-// stream, then closed): an interactive stream never receives that fast, a paused reader does not stop the WebSocket (Wisp has no
-// download flow control), so only a dead relay path matches.
-// item NET-FIX (owner 5/12): our relay's WebSocket session dies (1006) after ~180-240 MB (NET-AFTER2 [CI-WebKit]: 242 MB; owner's
-// iPhone: 184 MB; fits the free plan's CPU cap per request). So a session that carried ROTATE bytes is closed by us when no stream is
-// open (CONNECT/CLOSE seen in both directions) and it was quiet 1.5 s; the SDK opens a new one for the next stream. Round 2:
-// the SDK forgot the socket only on its close event, which comes late (the relay does not answer the close), so the next stream went
-// to the closing socket ("Connection reset"); now the SDK's onclose is called at once and taken off the socket. The relay token in
-// the URL lives 10 min, so the page sends a fresh relay URL (relayUrl over the same channel) and a new socket to the same relay uses it.
+// would send: the guest's socket fails at once and wget -c / apk's resume (APK-RESUME2) continue on a new session (net2: a session
+// cut at 52 MB failed wget in 11 s instead of 300 s). Round 5: the "146 MB stall" was no stall: in those runs dl-cdn.alpinelinux.org
+// reached the free CI relay at exactly 0.5 MB/s (300 s wget timeout x 0.5 MB/s = 146 MB); s.socks (rx, open streams, seconds since
+// the last data/message, state) is the per-socket view the net2 test prints.
 const ROTATE = 96 << 20;
 const BURST = `(()=>{let a=[];for(let i=0;i<48;i++){let b=new Uint8Array(1<<20);b[0]=i;a.push(b)}let o=[];for(let i=0;i<200000;i++)o.push({i});return a.length+o.length})()`;
 const prefix = (mode, every, rot) => `const __inkGC=(()=>{const c=(()=>{try{return new BroadcastChannel('inksoc-gc')}catch(e){return null}})();
 const s={mode:${JSON.stringify(mode)},rx:0,next:${every},bursts:0,ms:0,sockets:0,closes:[],rotations:0,fresh:0};
-const P=()=>{if(c)c.postMessage({stats:{mode:s.mode,rxMB:Math.round(s.rx/1048576),bursts:s.bursts,busyBursts:s.busyBursts||0,ms:Math.round(s.ms),sockets:s.sockets,closes:s.closes,rotations:s.rotations,fresh:s.fresh,stalls:s.stalls||0,maxLate:s.maxLate||0,socks:s.socks||[]}})};
+const P=()=>{if(c)c.postMessage({stats:{mode:s.mode,rxMB:Math.round(s.rx/1048576),bursts:s.bursts,busyBursts:s.busyBursts||0,ms:Math.round(s.ms),sockets:s.sockets,closes:s.closes,rotations:s.rotations,fresh:s.fresh,maxLate:s.maxLate||0,socks:s.socks||[]}})};
 const K=(o)=>{o.t=Math.round(performance.now()/1000);o.rxKB=Math.round(s.rx/1024);s.closes.push(o);if(s.closes.length>16)s.closes.shift();P()};
 let tok=null,thrAt=-1e9;const live=new Set();const R=(w,x)=>{live.delete(w);s.rotations++;K(x);const f=w.onclose;w.onclose=null;try{w.close(1000,'rotate')}catch(e){}if(f)try{f.call(w,new Event('close'))}catch(e){}};if(c)c.addEventListener('message',(e)=>{if(e.data&&e.data.relayUrl)tok=e.data.relayUrl});
 const sid=(u)=>(u[1]|u[2]<<8|u[3]<<16|u[4]<<24)>>>0;
@@ -48,9 +39,9 @@ this.addEventListener('close',(e)=>{live.delete(this);K({ws:e.code,why:String(e.
 const d=e.data,n=d&&(d.byteLength||d.size||d.length)||0;s.rx+=n;m.rx+=n;m.last=performance.now();if(n>16){m.data=m.last;m.win+=n;if(m.last-m.winAt>=5000){m.rate=m.win/(m.last-m.winAt);m.win=0;m.winAt=m.last}}if(d instanceof ArrayBuffer&&d.byteLength>=6&&d.byteLength<16){const u=new Uint8Array(d);if(u[0]===4){m.open.delete(sid(u));K({wisp:'0x'+u[5].toString(16),sid:sid(u)});if(u[5]===0x49&&sid(u)!==0){m.thr=1;const q=performance.now();if(m.open.size===0&&q-thrAt>3000){thrAt=q;R(this,{rotate:Math.round(m.rx/1048576),thr:1})}}}}if(s.rx<s.next)return;s.next=s.rx+${every};
 if(s.mode!=='page'){const t=performance.now();${BURST};s.ms+=performance.now()-t;s.bursts++}else if(c)c.postMessage({burst:1});
 P()})}
-send(d){try{const u=d instanceof ArrayBuffer?new Uint8Array(d):ArrayBuffer.isView(d)?new Uint8Array(d.buffer,d.byteOffset,d.byteLength):null;if(u&&u.length>=5){if(u[0]===1){this.__ink.open.add(sid(u));this.__ink.conn=performance.now()}else if(u[0]===4)this.__ink.open.delete(sid(u))}}catch(e){}return super.send(d)}}}
-let last=performance.now(),busy=0,tick=0;setInterval(()=>{const n=performance.now(),late=n-last-1000;last=n;try{s.socks=[...live].map((w)=>{const m=w.__ink;return{rxMB:Math.round(m.rx/1048576),open:m.open.size,dataS:Math.round((n-m.data)/1000),msgS:Math.round((n-m.last)/1000),rate:Math.round(m.rate),rs:w.readyState}});if(++tick%5===0)P()}catch(e){s.socks=[{err:String(e).slice(0,80)}];P()}if(late>(s.maxLate||0)){s.maxLate=Math.round(late);if(late>5000)K({late:Math.round(late/1000)})}for(const w of live){const m=w.__ink;if(n-m.data>10000&&m.rx>0&&!m.q10){m.q10=1;K({quiet:10,open:m.open.size,rate:Math.round(m.rate),small:n-m.last<10000?1:0,rs:w.readyState})}if(n-m.data<1000)m.q10=0}
-for(const w of live){const m=w.__ink;if(w.readyState<=2&&m.open.size&&m.rate>1048&&n-m.data>20000&&!(m.conn>m.data)){K({stall:Math.round(m.rx/1048576),open:m.open.size,rs:w.readyState});s.stalls=(s.stalls||0)+1;Z(w);R(w,{rotate:Math.round(m.rx/1048576),stall:1});continue}if(w.readyState===1&&(m.rx>=${rot}||(m.thr&&n-thrAt>3000))&&m.open.size===0&&n-m.last>1500){if(m.thr)thrAt=n;R(w,{rotate:Math.round(m.rx/1048576),thr:m.thr||0})}}
+send(d){try{const u=d instanceof ArrayBuffer?new Uint8Array(d):ArrayBuffer.isView(d)?new Uint8Array(d.buffer,d.byteOffset,d.byteLength):null;if(u&&u.length>=5){if(u[0]===1)this.__ink.open.add(sid(u));else if(u[0]===4)this.__ink.open.delete(sid(u))}}catch(e){}return super.send(d)}}}
+let last=performance.now(),busy=0,tick=0;setInterval(()=>{const n=performance.now(),late=n-last-1000;last=n;try{s.socks=[...live].map((w)=>{const m=w.__ink;return{rxMB:Math.round(m.rx/1048576),open:m.open.size,dataS:Math.round((n-m.data)/1000),msgS:Math.round((n-m.last)/1000),rate:Math.round(m.rate),rs:w.readyState}});if(++tick%5===0)P()}catch(e){s.socks=[{err:String(e).slice(0,80)}];P()}if(late>(s.maxLate||0)){s.maxLate=Math.round(late);if(late>5000)K({late:Math.round(late/1000)})}
+for(const w of live){const m=w.__ink;if(w.readyState===1&&(m.rx>=${rot}||(m.thr&&n-thrAt>3000))&&m.open.size===0&&n-m.last>1500){if(m.thr)thrAt=n;R(w,{rotate:Math.round(m.rx/1048576),thr:m.thr||0})}}
 if(late<60)return;
 if(++busy<4)return;busy=0;if(s.mode!=='page'){const t=performance.now();${BURST};s.ms+=performance.now()-t;s.busyBursts=(s.busyBursts||0)+1}
 P()},1000);
