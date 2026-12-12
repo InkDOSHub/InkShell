@@ -16,7 +16,7 @@ let prof = [];
 const host = serveInkWasi(vm.vsock, { log: () => {}, profOut: (l) => prof.push(l) });
 const sh = async (cmd) => {
   const t0 = performance.now(); let r;
-  try { r = await vm.exec('sh', ['-c', '. /etc/profile; ' + cmd], { user: 'root', cwd: '/root', timeout: 600000 }); }
+  try { r = await vm.exec('sh', ['-c', '. /etc/profile; ' + cmd], { user: 'root', cwd: '/root', timeout: 150000 }); }
   catch (e) { r = { stdout: '', stderr: 'exec failed: ' + (e && e.message), exitCode: -1 }; }
   return { out: strip(r.stdout + r.stderr).trim(), ms: Math.round(performance.now() - t0) };
 };
@@ -46,6 +46,7 @@ for (const [name, cmd, bb] of C) {
     t[k] = Math.min(t[k], r.ms); if (t['o' + k] === null) t['o' + k] = r.out; else if (t['o' + k] !== r.out) t['o' + k] += ' [UNSTABLE]';
   }
   const ref = bb ? (await sh(`cd w && ${bb}`)).out : t.ob;
+  console.log(`${name}: before ${t.b} ms, after ${t.a} ms`);
   const ok = t.oa === t.ob && t.oa === ref && !/UNSTABLE|exec failed|Too many|EMFILE/.test(t.oa);
   if (!ok) bad++;
   res.push(`${ok ? 'OK  ' : 'FAIL'} ${name.padEnd(16)} before ${String(t.b).padStart(5)} ms, after ${String(t.a).padStart(5)} ms` +
