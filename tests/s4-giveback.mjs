@@ -51,7 +51,9 @@ async function boot(tag, extra = '') {
   await lim(p.goto(BASE + '?engine=unkernel&mem=384' + (process.env.S4_EXTRA || '') + extra), 60000, 'load');
   await lim(p.evaluate(() => { if (!w) $('start').click(); }), 30000, 'start');
   if (!(await until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 240000))) throw new Error('no prompt (' + tag + ')');
-  const ms = Date.now() - t0; R.boot.push(ms); say(`[${TAG}] boot ${tag}: ${ms} ms`);
+  const ms = Date.now() - t0; R.boot.push(ms);
+  R['machine_' + tag] = ((/Machine:[^\n]*/.exec(await text()) || [''])[0]).replace(/\s+/g, ' ').slice(0, 200); // item S4-FLAKY: the swap size this boot got
+  say(`[${TAG}] boot ${tag}: ${ms} ms; ${R['machine_' + tag]}`);
   let st = '';
   for (let i = 0; i < 20 && !/swap on|no swap/.test(st); i++) { st = await sh('cat /run/inksoc-swap 2>/dev/null; echo .', 30000); if (!/swap on|no swap/.test(st)) await p.waitForTimeout(3000); }
   R['swap_' + tag] = (/swap on[^)]*\)|no swap[^\n]*/.exec(st) || ['?'])[0];
@@ -78,6 +80,10 @@ try {
   // item SWAP-SHRINK: a session killed without pagehide (iPad/XeOS) leaves its swap files; the next boot with the swap disk OFF
   // must remove them too. Plant a 200 MB leftover kwdisk/inkswap3, then boot with ?swapdisk=0.
   const r = await ctx.newPage(); await r.goto(BASE); await p.close(); p = r;
+  // item S4-FLAKY: the closed page's swap files go away on pagehide, a moment later; planting before that ran into the 1 GB
+  // test quota (102-117 MB of the 200 MB written, failing SWAP-SHRINK in 2 of 6 red runs). Wait for them, then count what was planted.
+  for (let i = 0; i < 30 && (R.f2b = await files(p)).mb >= 40; i++) await p.waitForTimeout(1000);
+  say(`[${TAG}] before planting: ${R.f2b.text}`);
   await lim(p.evaluate(async () => {
     const kw = await (await navigator.storage.getDirectory()).getDirectoryHandle('kwdisk', { create: true });
     const d = await kw.getDirectoryHandle('inkswap3', { create: true });
@@ -86,13 +92,16 @@ try {
   }), 120000, 'plant leftover');
   R.f3 = await files(p); say(`[${TAG}] planted leftover: ${R.f3.text}`);
   await boot('swapoff', '&swapdisk=0');
-  R.f4 = await files(p); R.offMsg = /old swap files removed: \d+ MB/.exec(await text()) || null;
+  R.f4 = await files(p);
+  R.left = await lim(p.evaluate(async () => { try { const kw = await (await navigator.storage.getDirectory()).getDirectoryHandle('kwdisk'); await (await kw.getDirectoryHandle('inkswap3')).getFileHandle('leftover'); return true; } catch (e) { return false; } }), 30000, 'leftover check'); R.offMsg = /old swap files removed: \d+ MB/.exec(await text()) || null;
   say(`[${TAG}] after boot with swap disk off: ${R.f4.text}; message: ${R.offMsg && R.offMsg[0]}`);
 } catch (e) { err = String(e && e.message || e); say('ERROR ' + (e && e.stack || e)); }
 await ctx.close().catch(() => {});
 const m = R.mb, big = m.afterMemtest != null && m.booted != null ? m.afterMemtest - m.booted : null;
 // < 40 MB: the rest of OPFS is the data disk, which grew past 20 MB with the default WASM tools (WASM-DEFAULT2); the 200 MB leftover must be gone.
-const shrink = R.f3 && R.f4 && R.f3.mb >= 190 && R.f4.mb < 40 && R.f3.mb - R.f4.mb >= 190;
+const planted = R.f3 && R.f2b ? R.f3.mb - R.f2b.mb : 0;
+// the planted file itself must be gone (OPFS totals also move with /data: 214 -> 27 MB was a pass that missed a 190 MB sum)
+const shrink = R.f3 && R.f4 && planted >= 190 && R.f4.mb < 40 && R.left === false;
 const pass = !err && R.memtest.length === 2 && R.memtest.every(Boolean) && big > 100 && R.f1 && R.f1.mb < 20 && /swap on/.test(R.swap_second || '') && shrink;
 const sum = [
   `[${TAG}] ${pass ? 'OK' : 'FAIL'} S4 swap give-back, memtest ${MT} on 384 MB guest RAM (${process.env.S4_EXTRA ? 'data in IndexedDB' : 'data default'})${err ? ': ' + err.slice(0, 120) : ''}`,
@@ -100,11 +109,12 @@ const sum = [
   `[${TAG}] storage usage MB: before boot ${m.before}, after boot ${m.booted}, after memtest ${m.afterMemtest} (+${big}), after closing page (no boot) ${m.afterClose}, after reload+boot ${m.afterReload}, after 2nd memtest ${m.afterMemtest2}`,
   `[${TAG}] ${R.memtest[0] ? 'OK' : 'FAIL'} memtest first; ${R.memtest[1] ? 'OK' : 'FAIL'} memtest after reload (swap still works)`,
   `[${TAG}] boot ms: first ${R.boot[0]}, second ${R.boot[1]}`,
+  `[${TAG}] second boot: ${R.machine_second || '?'}`,
   `[${TAG}] OPFS after close: ${R.f1 && R.f1.text}; after 2nd boot: ${R.f2 && R.f2.text}`,
   `[${TAG}] guest: ${R.swap_first}; ${R.swap_second}`,
   `[${TAG}] ${big > 100 ? 'OK' : 'FAIL'} swap disk was really used (+${big} MB)`,
   `[${TAG}] ${R.f1 && R.f1.mb < 20 ? 'OK' : 'FAIL'} swap files gone after closing the page (OPFS bytes; estimate().usage may lag in WebKit)`,
-  `[${TAG}] ${shrink ? 'OK' : 'FAIL'} SWAP-SHRINK: leftover swap files removed by a boot with the swap disk OFF (OPFS ${R.f3 && R.f3.mb} -> ${R.f4 && R.f4.mb} MB; ${R.offMsg ? R.offMsg[0] : 'no message'})`,
+  `[${TAG}] ${shrink ? 'OK' : 'FAIL'} SWAP-SHRINK: leftover swap files removed by a boot with the swap disk OFF (planted ${planted} MB, ${R.left === false ? 'gone' : 'still there'}; OPFS ${R.f3 && R.f3.mb} -> ${R.f4 && R.f4.mb} MB; ${R.offMsg ? R.offMsg[0] : 'no message'})`,
   ...(err ? [`[${TAG}] ERROR: ${err.slice(0, 300)}`] : []),
 ].join('\n');
 fs.writeFileSync('s4-summary.txt', sum + '\n');
