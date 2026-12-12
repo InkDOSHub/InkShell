@@ -1,5 +1,5 @@
 /* WASI has no terminal control: termios types and constants (musl values), tcgetattr/tcsetattr fail with ENOTTY.
-   Only for Info-ZIP zip/unzip (ttyio.c: password and "more" prompts); tools/wasm-tools/build.sh adds this folder for them. */
+   For Info-ZIP zip/unzip (ttyio.c: password and "more" prompts) and bash (shtty.c); tools/wasm-tools/build.sh adds this folder for them. */
 #ifndef COMPAT_TERMIOS_H
 #define COMPAT_TERMIOS_H
 #include <errno.h>
@@ -22,6 +22,16 @@ struct termios { tcflag_t c_iflag, c_oflag, c_cflag, c_lflag; cc_t c_line, c_cc[
 #define ECHONL 0000100
 #define ICRNL 0000400
 #define OPOST 0000001
+#define ISTRIP 0000040 /* BASH-WASM: bash's shtty.c */
+#define INLCR 0000100
+#define IXON 0002000
+#define IXOFF 0010000
+#define CSIZE 0000060
+#define CS8 0000060
+#define PARENB 0000400
+#define ONLCR 0000004
+#define TOSTOP 0000400
+#define IEXTEN 0100000
 #define TCSANOW 0
 #define TCSADRAIN 1
 #define TCSAFLUSH 2

@@ -1,0 +1,27 @@
+name: BASH-WASM bash as WebAssembly
+# Item BASH-WASM: GNU bash 5.3 as WebAssembly (catalog "bash", release wasm-tools-60-bash, tools/wasm-tools/bash) with fork emulation.
+# "apk add bash" from the catalog, bash features with known outputs, loop and $(...) times next to /bin/sh. tests/bash-wasm.mjs. [Node]
+on:
+  push:
+    paths: ['tests/bash-wasm.mjs', '.github/workflows/bash-wasm.yml', 'overlay/etc/inksoc/wasm-catalog', 'wasi.js', 'wasi-worker.js', 'inkwasi-worker.js']
+  workflow_dispatch:
+env:
+  UK_VERSION: 0.3.0-261211-8c60aa6
+jobs:
+  bash-wasm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: unkernel from npm (pinned version)
+        run: npm i --no-audit --no-fund --no-save --no-package-lock unkernel@$UK_VERSION
+      - name: syntax
+        run: node --check tests/bash-wasm.mjs && node --check wasi.js
+      - name: catalog files (sha256 checked), overlay
+        run: timeout 400 sh tests/m3-prep.sh $RUNNER_TEMP/m3 grep coreutils bash
+      - name: BASH-WASM [Node]
+        run: |
+          F=; node --v8-options | grep -q -- '--experimental-wasm-exnref' && F=--experimental-wasm-exnref
+          cd $RUNNER_TEMP && timeout 1200 node $F $GITHUB_WORKSPACE/tests/bash-wasm.mjs $RUNNER_TEMP/m3
