@@ -332,7 +332,7 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
       if (nr === 3) { raDrop(f); RA.delete(f); noRA.delete(f); kinds.delete(f); openFl.delete(f); roL.delete(f); }
       else if (nr === 1 || nr === 18 || nr === 20 || nr === 77 || nr === 8) raDrop(f);
       else if (nr === 72 && a[1] === 4) { kinds.delete(f); openFl.delete(f); } // F_SETFL: O_NONBLOCK may have changed
-      else if (nr === 32 || nr === 33 || nr === 292 || (nr === 72 && (a[1] === 0 || a[1] === 1030))) { raDrop(f); noRA.add(f); if (nr !== 32 && nr !== 72) { raDrop(a[1]); RA.delete(a[1]); kinds.delete(a[1]); openFl.delete(a[1]); roL.delete(a[1]); } }
+      else if (nr === 32 || nr === 33 || nr === 292 || (nr === 72 && (a[1] === 0 || a[1] === 1030))) { raDrop(f); noRA.add(f); if (nr !== 32 && nr !== 72) { raDrop(a[1]); RA.delete(a[1]); kinds.delete(a[1]); openFl.delete(a[1]); roL.delete(a[1]); const j = lazy.indexOf(a[1]); if (j >= 0) lazy.splice(j, 1); } } // CLOSE-LAZY: dup2 onto a number still waiting to close (dash: close 1, dup2 file to 1) closes the old file itself
     }
     return rawSys(nr, a, d, o, to);
   };

@@ -35,6 +35,7 @@ const C = [
   ['tar + restore', 'tar -czf b.tgz lua-5.4.6 && rm -rf rs && mkdir rs && tar -xzf b.tgz -C rs && diff -r lua-5.4.6 rs/lua-5.4.6 && echo identical', ''],
   ['rm frees space', `head -c 30000000 /dev/zero > big && a=$(df -k . | awk 'NR==2{print $4}') && ${D} -c 'while read -r l; do :; done < big; rm big; b=$(df -k . | awk "NR==2{print \\$4}"); [ $((b - '$a')) -gt 25000 ] && echo freed || echo "held $b"'`, ''],
   ['child fds', `${D} -c 'while read -r l; do :; done < lua-5.4.6/README; for f in lua-5.4.6/src/*.h; do read -r l < $f; done; ls /proc/self/fd | wc -l'`, ''],
+  ['dash redirect', `${D} -c 'head -n 3 lua-5.4.6/README > o; cat o; grep -c . lua-5.4.6/README > o2 2>&1; cat o2; { head -c 5 lua-5.4.6/README; echo; } >> o; cat o | wc -l'`, `sh -c 'busybox head -n 3 lua-5.4.6/README > o; cat o; busybox grep -c . lua-5.4.6/README > o2 2>&1; cat o2; { busybox head -c 5 lua-5.4.6/README; echo; } >> o; cat o | wc -l'`],
   ['stdout error', `${D} -c 'grep -c . lua-5.4.6/README > /dev/full; echo rc=$?'`, ''],
 ];
 const res = []; let bad = 0;
