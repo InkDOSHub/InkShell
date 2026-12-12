@@ -415,10 +415,11 @@ b_bash() { # GNU bash 5.3 (GPL-3.0-or-later, a separate catalog program; item BA
   cp "$here/dash/ink_dash.h" "$here/compat/termios/termios.h" "$P/compat/"
   $CC -O2 $EMU -I"$P/compat" -c "$here/dash/ink_dash.c" -o "$WORK/bash/ink_dash.o"
   $CC -O2 -c "$here/bash/ink_bash.c" -o "$WORK/bash/ink_bash.o"
-  (cd "$WORK/bash" && [ -f Makefile ] || CC_FOR_BUILD=cc CPPFLAGS="-I$P/compat" CFLAGS="-O2 $EMU" LDFLAGS="-L$P/lib" \
+  (cd "$WORK/bash" && [ -f Makefile ] || CC_FOR_BUILD="cc -std=gnu17" CPPFLAGS="-I$P/compat" CFLAGS="-O2 $EMU" LDFLAGS="-L$P/lib" \
     LIBS="$WORK/bash/ink_dash.o $WORK/bash/ink_bash.o -lcompat $EMUL" ./configure --host=$T --build=x86_64-linux-gnu --without-bash-malloc \
     --disable-nls --disable-job-control --disable-net-redirections --disable-progcomp --disable-readline --disable-history \
     --disable-bang-history --disable-process-substitution >/dev/null || { tail -40 config.log; false; }) &&
+  # (build-host tools such as mkbuiltins in C17: bash 5.3 typedefs bool, a keyword of C23, the default of newer gcc)
   # what configure cannot test across compilers: POSIX signals (ink_dash.c), tcgetattr (compat termios.h), wasi-libc's getcwd is fine
   sed -i 's|/\* #undef HAVE_POSIX_SIGNALS \*/|#define HAVE_POSIX_SIGNALS 1|; s|/\* #undef HAVE_TCGETATTR \*/|#define HAVE_TCGETATTR 1|; s|^#define GETCWD_BROKEN 1|/* GETCWD_BROKEN */|' "$WORK/bash/config.h" &&
   sed -i 's| \${LIBOBJDIR}getcwd\$U.o||' "$WORK/bash/lib/sh/Makefile" &&
