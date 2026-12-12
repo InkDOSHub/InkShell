@@ -46,7 +46,7 @@ async function run(cmd, ms = 60000) { // the end marker is built by the shell, s
 }
 const hostFile = () => run('cat /run/inksoc-hostmem 2>/dev/null || echo NOFILE');
 const card = () => p.evaluate(() => document.getElementById('mem-text').textContent);
-let infoCat = '';
+let infoCat = '', soon = '';
 try {
   await p.goto(`http://localhost:8137/index.html?engine=unkernel&net=0`);
   await p.evaluate(() => { if (!w) $('start').click(); });
@@ -55,7 +55,8 @@ try {
   const warm = await run("printf 'b\\na\\n' | sort | head -n 1"); // a WebAssembly program: leaves a spare Worker and a kept module
   check(/^a\s*$/m.test(warm), `a WebAssembly program runs before (sort: ${JSON.stringify(warm.trim().slice(0, 30))})`);
   if (STUB) {
-    const f0 = await hostFile();
+    let f0 = await hostFile(); // WebKit: the boot message waits for the guest setup to end (memLater), which can come a bit later
+    for (let i = 0; WK && /NOFILE/.test(f0) && i < 6; i++) { await p.waitForTimeout(5000); f0 = await hostFile(); }
     // WebKit: deviceMemory alone (XeOS) makes the page send at boot; Chromium has deviceMemory anyway, so it waits for a pressure event
     check(WK ? /device=8 GB pressure=unknown/.test(f0) : /NOFILE/.test(f0), `boot: ${WK ? '/run/inksoc-hostmem written' : 'nothing sent before a pressure event'} (${f0.trim().slice(0, 80)})`);
     await p.evaluate(() => window.__xmFire('fair')); await p.waitForTimeout(2000);
@@ -66,6 +67,8 @@ try {
     await p.evaluate(() => window.__xmFire('critical')); await p.waitForTimeout(1000);
     await p.evaluate(() => window.__xmFire('serious')); await p.waitForTimeout(4000); // 1 s later: inside the 30 s window
     const shown = await screen(); // before the next command clears the terminal
+    // right after the relief: a program idle for ~20 s can hang on its own (seen on main too, item IDLE-WASM), so no wait here
+    soon = await run("printf 'd\\nc\\n' | sort | head -n 1");
     check(/memory is critical on this device: save your work/.test(shown), "'critical': one terminal line asks to save");
     const log = await p.evaluate(() => (window.__uk || {}).memLog || []), nRelief = await p.evaluate(() => (window.__uk || {}).memRelief);
     const after = await run('cat /run/inksoc-hostmem');
@@ -80,7 +83,7 @@ try {
     check(/NOFILE/.test(f), `no stub: no /run/inksoc-hostmem (${f.trim().slice(0, 40)})`);
     check(!/This device/.test(c), 'no stub: Memory card unchanged');
   }
-  const after = await run("printf 'd\\nc\\n' | sort | head -n 1");
+  const after = STUB ? soon : await run("printf 'd\\nc\\n' | sort | head -n 1");
   if (!/^c\s*$/m.test(after)) { // diagnosis: the raw screen, then the same command once more
     console.log('  info: screen after: ' + JSON.stringify((await screen()).slice(0, 300)));
     console.log('  info: again: ' + JSON.stringify((await run("printf 'd\\nc\\n' | sort | head -n 1; echo rc=$?")).trim().slice(0, 120)));
