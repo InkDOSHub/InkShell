@@ -270,6 +270,11 @@ static i64 call(u32 nr, i64 *a)
     return a[2];
   }
   case 1001: return spawn(a);
+  case 1004: { /* CLOSE-LAZY: close a[0] fds (i32 each, in the buffer) in one call: read-only files the host closed late */
+    const i32 *f = (const i32 *)buf;
+    for (i64 i = 0; i < a[0]; i++) S1(A_CLOSE, f[i]);
+    return 0;
+  }
   case 1003: { /* OPEN-READ: openat(a[0], a[1], a[2] x86 flags, a[3]) and, when it opened, at a[4]: i64 fstat r, x86 struct stat (144),
                   i64 n; then up to a[5] bytes of the file from offset 0 (only a regular file of 1..a[5] bytes; n = -1 when not read).
                   r = the fd or -errno. The file offset is left at n (the host serves those bytes, then reads on). */

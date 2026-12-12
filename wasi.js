@@ -306,6 +306,19 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
     }
   };
   const takeErr = () => { const e = werr; werr = 0; return e; };
+  // CLOSE-LAZY: closing a file opened read-only (a regular file or a folder) changes nothing anyone else can see, so those
+  // closes wait and go LAZY_MAX at a time in one stub call (nr 1004; exit_group closes the rest). The fd is gone for the program
+  // at once (its caches dropped; no lseek back of read-ahead bytes). A stub without 1004 answers ENOSYS once: plain closes.
+  // Not for 0-2, a dup'd fd (noRA), a pipe/tty/socket/device. INK_NOLAZYCLOSE=1 = the test's "before".
+  let lazyOn = SPAWN === 2 && !envs.includes('INK_NOLAZYCLOSE=1');
+  const lazy = [], roL = new Set(), LAZY_MAX = 32;
+  const flushLazy = () => {
+    if (!lazy.length) return;
+    const n = lazy.length, b = new Uint8Array(4 * n), v = new DataView(b.buffer);
+    for (let i = 0; i < n; i++) v.setInt32(4 * i, lazy[i], true);
+    lazy.length = 0;
+    if (rawSys(1004, [n], b).r === -38) { lazyOn = false; for (let i = 0; i < n; i++) rawSys(3, [v.getInt32(4 * i, true)]); }
+  };
   // x86 numbers (the stub's table): 1 write, 3 close, 8 lseek, 18 pwrite, 20 writev, 32 dup, 33 dup2, 72 fcntl, 77 ftruncate, 292 dup3
   sys = (nr, a, d, o, to) => {
     if (scs.size && !SAFE.has(nr)) {
@@ -316,10 +329,10 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
     if (wlen) flushW();
     if (to === undefined && a) {
       const f = a[0];
-      if (nr === 3) { raDrop(f); RA.delete(f); noRA.delete(f); kinds.delete(f); openFl.delete(f); }
+      if (nr === 3) { raDrop(f); RA.delete(f); noRA.delete(f); kinds.delete(f); openFl.delete(f); roL.delete(f); }
       else if (nr === 1 || nr === 18 || nr === 20 || nr === 77 || nr === 8) raDrop(f);
       else if (nr === 72 && a[1] === 4) { kinds.delete(f); openFl.delete(f); } // F_SETFL: O_NONBLOCK may have changed
-      else if (nr === 32 || nr === 33 || nr === 292 || (nr === 72 && (a[1] === 0 || a[1] === 1030))) { raDrop(f); noRA.add(f); if (nr !== 32 && nr !== 72) { raDrop(a[1]); RA.delete(a[1]); kinds.delete(a[1]); openFl.delete(a[1]); } }
+      else if (nr === 32 || nr === 33 || nr === 292 || (nr === 72 && (a[1] === 0 || a[1] === 1030))) { raDrop(f); noRA.add(f); if (nr !== 32 && nr !== 72) { raDrop(a[1]); RA.delete(a[1]); kinds.delete(a[1]); openFl.delete(a[1]); roL.delete(a[1]); const j = lazy.indexOf(a[1]); if (j >= 0) lazy.splice(j, 1); } } // CLOSE-LAZY: dup2 onto a number still waiting to close (dash: close 1, dup2 file to 1) closes the old file itself
     }
     return rawSys(nr, a, d, o, to);
   };
@@ -415,7 +428,7 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
     }
     const c = slot ? -1 : vroot >= 0 ? cwdFd : opendir(cwd);
     preopen(c >= 0 ? c : opendir('/'), '/');
-    if (preRoot >= 0) { sys(3, [preRoot]); preRoot = -1; } // HELLO-PREFETCH: "/" not needed after all
+    if (preRoot >= 0) { if (lazyOn) lazy.push(preRoot); else sys(3, [preRoot]); preRoot = -1; } // HELLO-PREFETCH: "/" not needed after all (CLOSE-LAZY: closed with the next batch or at exit)
   } catch { return -1; } // ended before it started
   prof && prof('setup');
   const dirs = new Map(); // fd -> entries read by fd_readdir
@@ -430,6 +443,7 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
   let fastSpawn = !envs.includes('INK_NOFASTSPAWN=1');
   const spawnCall = (q) => {
     if (!SPAWN) return { error: 52, msg: 'this engine cannot start processes from WebAssembly' };
+    flushLazy(); // CLOSE-LAZY: a child must not inherit fds the program already closed
     const argv = Array.isArray(q.argv) ? q.argv.map(String) : [];
     if (!argv.length || !argv[0]) return { error: 28, msg: 'argv is empty' };
     const env = Array.isArray(q.env) ? q.env.map(String) : envs, cwd = q.cwd ? String(q.cwd) : '';
@@ -768,7 +782,27 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
     fd_pwrite: (fd, iov, n, off, np) => iot(1, np, () => done(write(fd, iov, n, Number(off)), np)),
     fd_read: (fd, iov, n, np) => iot(0, np, () => done(read(fd, iov, n), np)),
     fd_pread: (fd, iov, n, off, np) => iot(0, np, () => done(read(fd, iov, n, Number(off)), np)),
-    fd_close: (fd) => { if (ctls.delete(fd)) return 0; const lfd = L(fd); if (lfd == null) return 8; const { r } = sys(3, [lfd]); fds.delete(fd); dirs.delete(fd); opened.delete(fd); tcp.delete(fd); const e = takeErr(); return r < 0 ? errno(r) : e ? errno(e) : 0; },
+    fd_close: (fd) => {
+      if (ctls.delete(fd)) return 0; const lfd = L(fd); if (lfd == null) return 8;
+      if (lazyOn && fd > 2 && roL.has(lfd) && !noRA.has(lfd) && !pre.has(fd)) { // CLOSE-LAZY
+        let c = 0; for (const x of fds.values()) if (x === lfd) c++;
+        if (c === 1) {
+          roL.delete(lfd); RA.delete(lfd); kinds.delete(lfd); openFl.delete(lfd); scs.delete(lfd); listed.delete(lfd);
+          fds.delete(fd); dirs.delete(fd); opened.delete(fd);
+          lazy.push(lfd); if (lazy.length >= LAZY_MAX) flushLazy();
+          return 0;
+        }
+      }
+      if (lazyOn && (fd === 1 || fd === 2) && lfd === fd) { // CLOSE-LAZY: gnulib's close_stdout at exit (pending write errors still answered)
+        let c = 0; for (const x of fds.values()) if (x === lfd) c++;
+        if (c === 1) {
+          if (wlen) flushW(); const e = takeErr(); if (e) return errno(e);
+          kinds.delete(lfd); RA.delete(lfd); openFl.delete(lfd); scs.delete(lfd); fds.delete(fd); tcp.delete(fd);
+          lazy.push(lfd); if (lazy.length >= LAZY_MAX) flushLazy();
+          return 0;
+        }
+      }
+      const { r } = sys(3, [lfd]); fds.delete(fd); dirs.delete(fd); opened.delete(fd); tcp.delete(fd); const e = takeErr(); return r < 0 ? errno(r) : e ? errno(e) : 0; },
     fd_seek: (fd, off, wh, p) => { const lfd = L(fd); if (lfd == null) return 8; const { r } = sys(8, [lfd, Number(off), wh]); if (r < 0) return errno(r); dv().setBigUint64(p, BigInt(r), true); return 0; },
     fd_tell: (fd, p) => w.fd_seek(fd, 0n, 1, p),
     fd_sync: () => { flushW(); const e = takeErr(); return e ? errno(e) : 0; }, fd_datasync: () => w.fd_sync(), fd_advise: () => 0, fd_allocate: () => 0,
@@ -857,10 +891,13 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
       if (r === -21 && !(oflags & 2)) r = pathCall(257, fd, p, n, [0x10000 | 0x80000, 0]).r; // a folder opened to read it
       if (r < 0) return errno(r);
       const nfd = nextFd++; fds.set(nfd, r); dv().setUint32(fdp, nfd, true);
+      const roCand = lazyOn && !wr && !(oflags & 0xd);
+      if (roCand && ((oflags & 2) || r0 === -21)) roL.add(r); // a folder
       if (orOut) { const v = new DataView(orOut.buffer, orOut.byteOffset + 4096), sr = Number(v.getBigInt64(0, true));
         if (sr === 0) {
           const st = orOut.slice(4096 + 8, 4096 + 152), nn = Number(v.getBigInt64(152, true)), k = kindOf(r, 0, st, fl), now = performance.now();
           k.fl = fl & 0xc00; k.st = st; k.stT = now; kinds.set(r, k);
+          if (roCand && k.reg) roL.add(r); // a regular file
           if (nn >= 0 && k.reg) RA.set(r, { key: k.key, n: 2, buf: nn ? orOut.slice(4096 + 160, 4096 + 160 + nn) : null, pos: 0, eofT: nn < OR_CAP ? now : 0 });
         }
       }
@@ -879,8 +916,8 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
       const { r, out } = pathCall(262, fd, p, n, [BASE + 4096, lookup & 1 ? 0 : 0x100], 4096 + 144); if (r < 0) return errno(r); filestat(out.subarray(4096), sp); return 0; },
     path_filestat_set_times: () => 0,
     path_create_directory: (fd, p, n) => { const { r } = pathCall(258, fd, p, n, [0o777]); return r < 0 ? errno(r) : 0; },
-    path_unlink_file: (fd, p, n) => { const { r } = pathCall(263, fd, p, n, [0]); return r < 0 ? errno(r) : 0; },
-    path_remove_directory: (fd, p, n) => { const { r } = pathCall(263, fd, p, n, [0x200]); return r < 0 ? errno(r) : 0; },
+    path_unlink_file: (fd, p, n) => { flushLazy(); const { r } = pathCall(263, fd, p, n, [0]); return r < 0 ? errno(r) : 0; },
+    path_remove_directory: (fd, p, n) => { flushLazy(); const { r } = pathCall(263, fd, p, n, [0x200]); return r < 0 ? errno(r) : 0; },
     path_rename: (fd, p, n, fd2, p2, n2) => {
       const a = at(fd, str(p, n)), b = at(fd2, str(p2, n2)); if (a == null || b == null) return 8;
       const s1 = cstr(str(p, n)), s2 = cstr(str(p2, n2)), d = new Uint8Array(4096 + s2.length); d.set(s1); d.set(s2, 4096);
