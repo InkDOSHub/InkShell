@@ -6,6 +6,8 @@
 
 <p align="center"><b><a href="https://hub.inkdos.workers.dev/InkShell/">Open InkShell</a></b> · part of <a href="https://github.com/InkDOSHub/inkdoshub.github.io">InkDOS Hub</a> · MIT license</p>
 
+**Version 1.0 beta 1** (2026-12-12) · [what changed](CHANGELOG.md)
+
 **[How it works: full technical document](docs/ARCHITECTURE.md)** (engine, JIT, memory, storage, network, measured numbers) · **[What fits and what does not](docs/LIMITS.md)**.
 
 ## What it is
