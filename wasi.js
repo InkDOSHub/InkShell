@@ -311,6 +311,8 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
   // at once (its caches dropped; no lseek back of read-ahead bytes). A stub without 1004 answers ENOSYS once: plain closes.
   // Not for 0-2, a dup'd fd (noRA), a pipe/tty/socket/device. INK_NOLAZYCLOSE=1 = the test's "before".
   let lazyOn = SPAWN === 2 && !envs.includes('INK_NOLAZYCLOSE=1');
+  // CALL-TRIM: HELLO-STAT, preopen flags, STDIN-EOF below (calls a program need not make); INK_NOCALLTRIM=1 = the test's "before"
+  const trimOn = SPAWN === 2 && !envs.includes('INK_NOCALLTRIM=1');
   const lazy = [], roL = new Set(), LAZY_MAX = 32;
   const flushLazy = () => {
     if (!lazy.length) return;
@@ -327,6 +329,7 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
     } else if (nr === 3 && a && to === undefined) { scs.delete(a[0]); listed.delete(a[0]); }
     else if (nr === 257 && scs.size && a && (a[2] & 0x243)) scClear();
     if (wlen) flushW();
+    if (eof0 && a && (a[0] === 0 || ((nr === 33 || nr === 292) && a[1] === 0)) && nr !== 0) eof0 = 0;
     if (to === undefined && a) {
       const f = a[0];
       if (nr === 3) { raDrop(f); RA.delete(f); noRA.delete(f); kinds.delete(f); openFl.delete(f); roL.delete(f); }
@@ -337,9 +340,17 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
     return rawSys(nr, a, d, o, to);
   };
   /** Reads `want` bytes at the file position of lfd, through the read-ahead when the file is regular and read in sequence. */
+  let eof0 = 0;
   const readSeq = (lfd, want) => {
     const g0 = want >= SIZE && lfd >= 3 && !noRA.has(lfd) ? RA.get(lfd) : null; // OPEN-READ: a big read (hashsum: 1 MiB) takes the prefetched bytes first
-    if (!(g0 && g0.eofT) && (want >= SIZE || lfd < 3 || noRA.has(lfd))) { raDrop(lfd); return sys(0, [lfd, BASE, want], null, want); }
+    if (lfd === 0 && eof0 && performance.now() - eof0 < SC_TTL) return { r: 0, out: null }; // STDIN-EOF: see below
+    if (!(g0 && g0.eofT) && (want >= SIZE || lfd < 3 || noRA.has(lfd))) {
+      raDrop(lfd); const q = sys(0, [lfd, BASE, want], null, want);
+      // STDIN-EOF: "prog < file" read less than asked from a regular file = its end; the read that only finds 0 is answered here for
+      // SC_TTL ms (any other call on fd 0, a seek or a dup2 onto it, forgets it)
+      if (lfd === 0) { const k = kinds.get(0); eof0 = trimOn && q.r >= 0 && q.r < want && k && k.reg ? performance.now() : 0; }
+      return q;
+    }
     let g = RA.get(lfd);
     if (!g) { const k = kind(lfd); if (!k.reg || k.size <= want) { noRA.add(lfd); return sys(0, [lfd, BASE, want], null, want); } RA.set(lfd, g = { key: k.key, n: 0, buf: null, pos: 0 }); }
     if (wlen && wkey === g.key) { flushW(); if (!RA.has(lfd)) return sys(0, [lfd, BASE, want], null, want); }
@@ -377,14 +388,14 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
         const b = 8 + 168 * i, sr = Number(v.getBigInt64(b, true)), fl = Number(v.getBigInt64(b + 152, true));
         if (sr === -9) continue; // not open: asked again if the program asks
         const k = kindOf(i, sr, out.slice(b + 8, b + 152), fl);
-        if (sr >= 0) { k.pfl = fl; if (ftype(k.mode) === 2) k.tty = v.getBigInt64(b + 160, true) === 1n; }
+        if (sr >= 0) { k.pfl = fl; if (ftype(k.mode) === 2) k.tty = v.getBigInt64(b + 160, true) === 1n; if (trimOn) { k.st = out.slice(b + 8, b + 152); k.stT = performance.now(); } } // HELLO-STAT: stdio's fstat at start answered from it (SC_TTL)
         kinds.set(i, k);
       }
       if (r > 1) preCwd = dec.decode(out.subarray(512, 512 + r - 1));
     }
   }
   const opendir = (p) => { if (p === '/' && preRoot >= 0) { const f = preRoot; preRoot = -1; return f; } return sys(257, [-100, BASE, 0x10000 | 0x80000], cstr(p)).r; };
-  const preopen = (lfd, name) => { if (lfd >= 0) { fds.set(nextFd, lfd); pre.set(nextFd++, name); } };
+  const preopen = (lfd, name) => { if (lfd >= 0) { fds.set(nextFd, lfd); pre.set(nextFd++, name); if (trimOn) openFl.set(lfd, 0); } }; // opened O_DIRECTORY here: no O_APPEND/O_NONBLOCK, wasi-libc's fdstat per open needs no fcntl
   let slot = null, vroot = -1, cwdFd = -1, rootFd = -1, shellCwd = '/', cwdChanged = false; // shellCwd: what ashell_getcwd answers (a-Shell builds, item AS1)
   const hints = []; // { h: path without the leading "/" or "./", abs: it began with "/" }
   const strip = (x) => { for (;;) { if (x[0] === '/') x = x.slice(1); else if (x.startsWith('./')) x = x.slice(2); else if (x === '.') x = ''; else break; } return x.replace(/\/+$/, ''); };
@@ -444,6 +455,7 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
   const spawnCall = (q) => {
     if (!SPAWN) return { error: 52, msg: 'this engine cannot start processes from WebAssembly' };
     flushLazy(); // CLOSE-LAZY: a child must not inherit fds the program already closed
+    eof0 = 0; // STDIN-EOF: a child shares fd 0's offset (it may seek back)
     const argv = Array.isArray(q.argv) ? q.argv.map(String) : [];
     if (!argv.length || !argv[0]) return { error: 28, msg: 'argv is empty' };
     const env = Array.isArray(q.env) ? q.env.map(String) : envs, cwd = q.cwd ? String(q.cwd) : '';

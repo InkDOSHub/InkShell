@@ -15,7 +15,7 @@
    Page parameters: ?mem=MiB (default 384), ?net=0, ?wisp=wss://..., ?data=0 (no persistent disk), ?ukmirror=0 (no
    stubs: apk downloads in the guest, as before). */
 import { createKernel, checkSupport, ConsoleRouter } from './vendor/unkernel/web.mjs?v=4';
-import { serveInkWasi } from './inkwasi.js?v=37';
+import { serveInkWasi } from './inkwasi.js?v=38';
 import { hostMount } from './mnt-fs.js?v=2';
 import { install as gcProbe } from './gcprobe.js?v=12';
 
@@ -486,7 +486,7 @@ export function boot({ emit }) {
       const out = (r.stdout || '').trim().split('\n').pop();
       return r.exitCode === 0 ? { ok: true } : { ok: false, msg: out.replace(/^ERROR: /, '').slice(0, 120) || 'offline?' };
     };
-    wasi = serveInkWasi(vm.vsock, { sid, fetchModule, catalogSha, catalogNow, refreshStub, prof: /[?&]wasiprof=1/.test(location.search), profOut: /[?&]wasiprof=1/.test(location.search) ? (x) => dim(x) : null, wasiWorkerUrl: new URL('wasi-worker.js?v=123', location.href).href, log: (x) => console.log('[inkwasi] ' + x) });
+    wasi = serveInkWasi(vm.vsock, { sid, fetchModule, catalogSha, catalogNow, refreshStub, prof: /[?&]wasiprof=1/.test(location.search), profOut: /[?&]wasiprof=1/.test(location.search) ? (x) => dim(x) : null, wasiWorkerUrl: new URL('wasi-worker.js?v=124', location.href).href, log: (x) => console.log('[inkwasi] ' + x) });
     info.wasi = sw ? 'ready' : 'no service worker';
     setTimeout(() => { // CAT-NEWER: read the catalog once, after the boot work; CAT-NEWER2: then move installed programs (real files too)
       catalogNow(''); // whose build is not the catalog's to the mirror's new one, in the background (mirror only: never a big download)

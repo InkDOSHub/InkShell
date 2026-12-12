@@ -12,7 +12,7 @@
 // SharedArrayBuffer (Node, cross-origin isolated pages); on a page that is not isolated the program
 // runs in wasi-worker.js and its calls go through the service worker (sw.js, "__wasi?s=SID") to the
 // BroadcastChannel this host listens on (opts.sid), the same path the old engine uses.
-import { cwdSlot, fastKey, KNOWN, unpack, pack, jsProgram } from './wasi.js?v=50';
+import { cwdSlot, fastKey, KNOWN, unpack, pack, jsProgram } from './wasi.js?v=51';
 
 export const INKWASI_PORT = 1031;
 const BUFSZ = 2 << 20; // the guest buffer's size (inkwasi.c BUFSZ): most a call may carry either way
@@ -257,7 +257,7 @@ async function runShared(prog, start, srv) {
 
 /** Runs `prog` in wasi-worker.js, its calls through the service worker to this host's BroadcastChannel (pages that are not isolated). */
 function runViaServiceWorker(prog, start, srv) {
-  const w = new Worker(srv.opts.wasiWorkerUrl || 'wasi-worker.js?v=123', { type: 'module' });
+  const w = new Worker(srv.opts.wasiWorkerUrl || 'wasi-worker.js?v=124', { type: 'module' });
   prog.runner = w;
   w.onmessage = (e) => prog.onMessage(e.data);
   w.onerror = (e) => { if (e && e.preventDefault) e.preventDefault(); prog.onMessage({ type: 'done', code: 134, dead: true, why: e && (e.message || e.filename) || 'error' }); };
@@ -301,7 +301,7 @@ function listenServiceWorker(srv) {
  */
 export function serveInkWasi(vsock, opts = {}) {
   const port = opts.port || INKWASI_PORT;
-  const workerUrl = opts.workerUrl || new URL('./inkwasi-worker.js?v=29', import.meta.url);
+  const workerUrl = opts.workerUrl || new URL('./inkwasi-worker.js?v=30', import.meta.url);
   const shared = isNode || (typeof crossOriginIsolated !== 'undefined' && crossOriginIsolated);
   const srv = { opts, shared, log: opts.log, byPid: new Map(), programs: new Set(), mods: new Map(), sending: new Map(), mirrorGets: new Map(), refreshed: new Set(), idle: [], workerUrl, closed: false,
     stats: { programs: 0, children: 0, received: 0, cached: 0, running: 0, mirror: 0 } };

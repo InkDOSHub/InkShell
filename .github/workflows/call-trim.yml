@@ -1,0 +1,34 @@
+name: CALL-TRIM calls a program need not make
+# Item CALL-TRIM: stdio fstat at start from HELLO-PREFETCH, preopen flags known, stdin end of a regular file answered locally.
+# Outputs identical before (INK_NOCALLTRIM=1) vs after and equal to BusyBox, calls per program smaller. tests/call-trim.mjs. [Node]
+on:
+  push:
+    paths: ['tests/call-trim.mjs', '.github/workflows/call-trim.yml', 'wasi.js']
+  workflow_dispatch:
+env:
+  UK_VERSION: 0.3.0-261211-8c60aa6
+jobs:
+  call-trim:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: unkernel from npm (pinned version)
+        run: npm i --no-audit --no-fund --no-save --no-package-lock unkernel@$UK_VERSION
+      - name: syntax
+        run: node --check tests/call-trim.mjs && node --check wasi.js
+      - name: guest inkwasi rebuilds to the committed file
+        run: |
+          sh tools/inkwasi/build.sh $RUNNER_TEMP/inkwasi && cmp $RUNNER_TEMP/inkwasi overlay/usr/lib/inksoc/inkwasi && echo "same bytes" || echo "::warning::tools/inkwasi/build.sh gives other bytes here; the test uses the committed file"
+          mkdir -p $RUNNER_TEMP/ov && tar -xf overlay.tar -C $RUNNER_TEMP/ov && cmp $RUNNER_TEMP/ov/usr/lib/inksoc/inkwasi overlay/usr/lib/inksoc/inkwasi && echo "overlay.tar: current"
+      - name: catalog files (sha256 checked), overlay, lua source
+        run: |
+          timeout 300 sh tests/m3-prep.sh $RUNNER_TEMP/m3 dash grep coreutils sed
+          timeout 120 curl -fsSL --retry 3 -o $RUNNER_TEMP/m3/lua.tgz https://www.lua.org/ftp/lua-5.4.6.tar.gz
+          echo "7d5ea1b9cb6aa0b59ca3dde1c6adcb57ef83a1ba8e5432c0ecd06bf439b3ad88  $RUNNER_TEMP/m3/lua.tgz" | sha256sum -c
+      - name: CALL-TRIM [Node]
+        run: |
+          F=; node --v8-options | grep -q -- '--experimental-wasm-exnref' && F=--experimental-wasm-exnref
+          cd $RUNNER_TEMP && timeout 1200 node $F $GITHUB_WORKSPACE/tests/call-trim.mjs $RUNNER_TEMP/m3
