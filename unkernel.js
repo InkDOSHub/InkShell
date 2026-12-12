@@ -675,7 +675,7 @@ export function boot({ emit }) {
       info.memRelief = (info.memRelief || 0) + 1;
       info.memTrim = t;
       extra = ` relief=${info.memRelief} (spare workers ${t.workers}, kept modules ${t.modules}, page cache dropped)`;
-      await root('sync; echo 1 > /proc/sys/vm/drop_caches').catch(() => {});
+      await root('echo 1 > /proc/sys/vm/drop_caches').catch(() => {});
     }
     await root('printf "device=%s pressure=%s%s\n" "$0" "$1" "$2" > /run/inksoc-hostmem', [dev, lvl, extra]).catch(() => {});
   }
