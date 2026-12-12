@@ -673,6 +673,7 @@ export function boot({ emit }) {
       memAt = performance.now();
       const t = wasi && wasi.trim ? wasi.trim() : { workers: 0, modules: 0 };
       info.memRelief = (info.memRelief || 0) + 1;
+      info.memTrim = t;
       extra = ` relief=${info.memRelief} (spare workers ${t.workers}, kept modules ${t.modules}, page cache dropped)`;
       await root('sync; echo 1 > /proc/sys/vm/drop_caches').catch(() => {});
     }

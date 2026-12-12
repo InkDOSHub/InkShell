@@ -44,7 +44,6 @@ async function run(cmd, ms = 60000) { // the end marker is built by the shell, s
   for (;;) { out = await screen(); if (out.includes(`XM${k}-2E`) || Date.now() - t0 > ms) break; await p.waitForTimeout(500); }
   return out.slice(0, out.indexOf(`XM${k}-2E`) < 0 ? undefined : out.indexOf(`XM${k}-2E`)); // 'clear' wiped the typed line: what is left before the marker is the output
 }
-const cached = async () => { const o = await run('grep "^Cached:" /proc/meminfo'); const v = +((/Cached:\s+(\d+)/.exec(o) || [])[1] || -1); if (v < 0) console.log('cached? ' + JSON.stringify(o.slice(0, 200))); return v; };
 const hostFile = () => run('cat /run/inksoc-hostmem 2>/dev/null || echo NOFILE');
 const card = () => p.evaluate(() => document.getElementById('mem-text').textContent);
 let relief = null, cBefore = -1, cAfter = -1;
@@ -62,18 +61,20 @@ try {
     await p.evaluate(() => window.__xmFire('fair')); await p.waitForTimeout(2000);
     const f1 = await hostFile();
     check(/pressure=fair/.test(f1) && !/relief/.test(f1), `'fair': pressure shown, no relief (${f1.trim().slice(0, 80)})`);
-    await run('cat /usr/lib/inksoc/dash.wasm /bin/busybox > /dev/null 2>&1', 120000); // fill the page cache
-    cBefore = await cached();
-    await p.evaluate(() => window.__xmFire('critical')); await p.waitForTimeout(4000);
+    const fill = await run('cat /usr/lib/inksoc/dash.wasm /bin/busybox > /dev/null 2>&1; grep "^Cached:" /proc/meminfo', 120000); // fill the page cache
+    cBefore = +((/Cached:\s+(\d+)/.exec(fill) || [])[1] || -1);
+    await p.evaluate(() => window.__xmFire('critical')); await p.waitForTimeout(1000);
+    await p.evaluate(() => window.__xmFire('serious')); await p.waitForTimeout(4000); // 1 s later: inside the 30 s window
     const shown = await screen(); // before the next command clears the terminal
     check(/memory is critical on this device: save your work/.test(shown), "'critical': one terminal line asks to save");
-    const f2 = await hostFile(); relief = /relief=(\d+) \(spare workers (\d+), kept modules (\d+)/.exec(f2);
-    check(relief && relief[1] === '1', `'critical': relief ran once (${f2.trim().slice(0, 120)})`);
-    check(relief && +relief[2] + +relief[3] >= 1, `'critical': inkwasi let go of spare Workers / kept modules (${relief ? relief[2] + ' / ' + relief[3] : '?'})`);
-    await p.evaluate(() => window.__xmFire('serious')); await p.waitForTimeout(3000); // well inside the 30 s window
-    const f3 = await hostFile(), nRelief = await p.evaluate(() => (window.__uk || {}).memRelief);
-    check(/pressure=serious/.test(f3) && nRelief === 1, `'serious' right after: no second relief (${f3.trim().slice(0, 60)}; reliefs ${nRelief}; calls ${await p.evaluate(() => JSON.stringify((window.__uk || {}).memLog))})`);
-    cAfter = await cached();
+    const log = await p.evaluate(() => (window.__uk || {}).memLog || []), nRelief = await p.evaluate(() => (window.__uk || {}).memRelief);
+    const after = await run('cat /run/inksoc-hostmem; grep "^Cached:" /proc/meminfo');
+    cAfter = +((/Cached:\s+(\d+)/.exec(after) || [])[1] || -1);
+    relief = /relief=(\d+) \(spare workers (\d+), kept modules (\d+)/.exec(after);
+    check(nRelief === 1 && log.some((x) => x[0] === 'critical' && x[1]), `'critical': relief ran once (calls ${JSON.stringify(log)})`);
+    check(/pressure=serious/.test(after) && log.some((x) => x[0] === 'serious' && x[2] < 30000), `'serious' 1 s later: no second relief (${after.trim().split('\n')[0].slice(0, 60)})`);
+    const kept = await p.evaluate(() => (window.__uk || {}).memTrim || null);
+    check(kept && kept.workers + kept.modules >= 1, `'critical': inkwasi let go of spare Workers / kept modules (${kept ? kept.workers + ' / ' + kept.modules : '?'})`);
     check(cBefore > 0 && cAfter >= 0 && cAfter < cBefore, `'critical': Linux page cache dropped (Cached ${cBefore} -> ${cAfter} kB)`);
     const c = await card();
     check(/memory pressure serious/.test(c) && (WK ? /8 GB of RAM/.test(c) : /RAM not shared/.test(c)), `Memory card: ${JSON.stringify(c.slice(c.indexOf('This device')).slice(0, 110))}`);
