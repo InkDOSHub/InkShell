@@ -418,14 +418,14 @@ b_bash() { # GNU bash 5.3 (GPL-3.0-or-later, a separate catalog program; item BA
   (cd "$WORK/bash" && [ -f Makefile ] || CC_FOR_BUILD=cc CPPFLAGS="-I$P/compat" CFLAGS="-O2 $EMU" LDFLAGS="-L$P/lib" \
     LIBS="$WORK/bash/ink_dash.o $WORK/bash/ink_bash.o -lcompat $EMUL" ./configure --host=$T --build=x86_64-linux-gnu --without-bash-malloc \
     --disable-nls --disable-job-control --disable-net-redirections --disable-progcomp --disable-readline --disable-history \
-    --disable-bang-history --disable-process-substitution >/dev/null) &&
+    --disable-bang-history --disable-process-substitution >/dev/null || { tail -40 config.log; false; }) &&
   # what configure cannot test across compilers: POSIX signals (ink_dash.c), tcgetattr (compat termios.h), wasi-libc's getcwd is fine
   sed -i 's|/\* #undef HAVE_POSIX_SIGNALS \*/|#define HAVE_POSIX_SIGNALS 1|; s|/\* #undef HAVE_TCGETATTR \*/|#define HAVE_TCGETATTR 1|; s|^#define GETCWD_BROKEN 1|/* GETCWD_BROKEN */|' "$WORK/bash/config.h" &&
   sed -i 's| \${LIBOBJDIR}getcwd\$U.o||' "$WORK/bash/lib/sh/Makefile" &&
   # man2html (a build-host tool) does not link with these LIBS: make -k, then the shell itself must be there
   (cd "$WORK/bash" && make -k -j"$J" CFLAGS="-O2 -DNO_MAIN_ENV_ARG $EMU $SJLJ -I$P/compat -include compat.h -include ink_dash.h \
-    -Wno-implicit-function-declaration -Wno-int-conversion -Wno-incompatible-pointer-types" LDFLAGS="-L$P/lib $STACK" LOCAL_LIBS="-lsetjmp" >/dev/null 2>&1 || true;
-    [ -f bash ] && cp bash "$OUT/bash.wasm")
+    -Wno-implicit-function-declaration -Wno-int-conversion -Wno-incompatible-pointer-types" LDFLAGS="-L$P/lib $STACK" LOCAL_LIBS="-lsetjmp" >make.log 2>&1 || true;
+    [ -f bash ] || grep -E "error|Error" make.log | head -40; [ -f bash ] && cp bash "$OUT/bash.wasm")
 }
 
 b_dash() { # dash 0.5.12 (BSD-3-Clause; items SH-WASM, SH-WASM2): the POSIX shell as WebAssembly. No fork in WebAssembly (dash/wasi.patch):

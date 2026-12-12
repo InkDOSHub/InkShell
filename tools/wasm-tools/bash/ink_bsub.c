@@ -356,6 +356,53 @@ ink_direct_simple (SIMPLE_COM *s)
   return 1;
 }
 
+/* echo or printf (the builtins: no function, alias or enable -n hides them) with pure words, no assignment */
+static int
+ink_echo_words (SIMPLE_COM *s)
+{
+  WORD_LIST *w;
+  char *n;
+
+  if (s->words == 0 || s->redirects || (s->words->word->flags & (W_ASSIGNMENT | W_HASDOLLAR | W_QUOTED)))
+    return 0;
+  n = s->words->word->word;
+  if ((STREQ (n, "echo") == 0 && STREQ (n, "printf") == 0) || find_function (n) || find_alias (n))
+    return 0;
+  for (w = s->words; w; w = w->next)
+    if ((w->word->flags & W_ASSIGNMENT) || ink_pure_word (w->word->word) == 0 || (w != s->words && strncmp (w->word->word, "-v", 2) == 0))
+      return 0;		/* printf -v would set a variable of this shell */
+  return find_shell_builtin (n) != 0;
+}
+
+/* a call of a function whose body is { one external command with pure words; } (no redirections), the call's words pure
+   too: that body command, else 0 */
+static SIMPLE_COM *
+ink_fn_body (SIMPLE_COM *s)
+{
+  WORD_LIST *w;
+  SHELL_VAR *f;
+  COMMAND *b;
+  char *n, *p;
+
+  if (s->words == 0 || s->redirects || (s->words->word->flags & (W_ASSIGNMENT | W_HASDOLLAR | W_QUOTED)))
+    return 0;
+  n = s->words->word->word;
+  for (p = n; *p; p++)
+    if (strchr ("$`'\"\\*?[]{}~=", *p))
+      return 0;
+  for (w = s->words; w; w = w->next)
+    if ((w->word->flags & W_ASSIGNMENT) || ink_pure_word (w->word->word) == 0)
+      return 0;
+  if (find_alias (n) || find_reserved_word (n) >= 0 || (f = find_function (n)) == 0 || (b = function_cell (f)) == 0)
+    return 0;
+  if (b->type != cm_group || b->redirects || b->value.Group->command == 0)
+    return 0;
+  b = b->value.Group->command;
+  if (b->type != cm_simple || b->redirects || (b->flags & CMD_INVERT_RETURN) || ink_direct_simple (b->value.Simple) == 0)
+    return 0;
+  return b->value.Simple;
+}
+
 /* the new bash's side: state and $$ from the environment, before the -c text */
 void
 ink_bash_restore (void)
@@ -416,11 +463,24 @@ ink_comsub (char *string, int wfd, int *consumed)
   cmd = parse_string_to_command (string, 0);
   line_number = saved_line;
   if (cmd && cmd->type == cm_simple && cmd->redirects == 0 && (cmd->flags & CMD_INVERT_RETURN) == 0 &&
-      ink_direct_simple (cmd->value.Simple))
+      (ink_direct_simple (cmd->value.Simple) || ink_fn_body (cmd->value.Simple)))
     {
-      WORD_LIST *words = expand_words (cmd->value.Simple->words);	/* pure words: no side effects here */
+      SIMPLE_COM *body = ink_fn_body (cmd->value.Simple);
+      WORD_LIST *words, *call;
       char *path;
 
+      if (body)
+	{
+	  /* $(f args): f's body is one external command; its words are expanded with $1... = args, as the call would */
+	  call = expand_words (cmd->value.Simple->words);
+	  push_dollar_vars ();
+	  remember_args (call ? call->next : 0, 1);
+	  words = expand_words (body->words);
+	  pop_dollar_vars ();
+	  dispose_words (call);
+	}
+      else
+	words = expand_words (cmd->value.Simple->words);	/* pure words: no side effects here */
       dispose_command (cmd);
       if (words == 0)
 	return -1;
@@ -432,6 +492,37 @@ ink_comsub (char *string, int wfd, int *consumed)
       FREE (path);
       dispose_words (words);
       return last_made_pid;
+    }
+  if (cmd && cmd->type == cm_simple && cmd->redirects == 0 && (cmd->flags & CMD_INVERT_RETURN) == 0 && ink_echo_words (cmd->value.Simple))
+    {
+      /* $(echo ...) / $(printf ...): the builtin writes into the pipe here (a short output fits in the pipe before it is read) */
+      WORD_LIST *words = expand_words (cmd->value.Simple->words);
+      sh_builtin_func_t *bi;
+      size_t len = 0;
+      WORD_LIST *w;
+      int s1, st = EXECUTION_FAILURE;
+
+      dispose_command (cmd);
+      for (w = words; w; w = w->next)
+	len += strlen (w->word->word) + 1;
+      bi = words ? find_shell_builtin (words->word->word) : 0;
+      if (bi && len < 16384 && (s1 = fcntl (1, F_DUPFD, 10)) >= 0)
+	{
+	  fflush (stdout);
+	  dup2 (wfd, 1);
+	  this_command_name = words->word->word;
+	  st = (*bi) (words->next);
+	  fflush (stdout);
+	  dup2 (s1, 1);
+	  close (s1);
+	  close (wfd);
+	  *consumed = 1;
+	  dispose_words (words);
+	  ink_made_child (0, 0, st);
+	  return last_made_pid;
+	}
+      cmd = 0;
+      dispose_words (words);
     }
   if (cmd)
     dispose_command (cmd);
