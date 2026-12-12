@@ -82,6 +82,11 @@ try {
     check(!/This device/.test(c), 'no stub: Memory card unchanged');
   }
   const after = await run("printf 'd\\nc\\n' | sort | head -n 1");
+  if (!/^c\s*$/m.test(after)) { // diagnosis: the raw screen, then the same command once more
+    console.log('  info: screen after: ' + JSON.stringify((await screen()).slice(0, 300)));
+    console.log('  info: again: ' + JSON.stringify((await run("printf 'd\\nc\\n' | sort | head -n 1; echo rc=$?")).trim().slice(0, 120)));
+    console.log('  info: busybox sort: ' + JSON.stringify((await run("printf 'd\\nc\\n' | busybox sort | head -n 1")).trim().slice(0, 60)));
+  }
   check(/^c\s*$/m.test(after), `a WebAssembly program still runs after (sort: ${JSON.stringify(after.trim().slice(0, 30))})`);
 } catch (e) { err = String(e && e.stack || e).slice(0, 300); check(false, 'ERROR ' + err); }
 const bad = checks.filter((c) => !c.ok).length;
