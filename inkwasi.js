@@ -368,7 +368,7 @@ export function serveInkWasi(vsock, opts = {}) {
     if (e.note && srv.log) srv.log('catup: note line, then start');
     if (e.note) { // item CAT-UPGRADE: one dim line, once (the stub is rewritten meanwhile)
       const nb = new TextEncoder().encode('\x1b[2m' + e.note + '\x1b[0m\n'); e.note = null;
-      await prog.request(pid, 1, [2, base, nb.length], nb, 0);
+      const c0 = prog.calls; await prog.request(pid, 1, [2, base, nb.length], nb, 0); prog.calls = c0; // CATUP-RETRY: the host's line is not a program call
     }
     prog.onMessage = (m) => { // the program ended by itself: its Worker can run the next one
       if (m && m.type === 'prof' && m.io && opts.profOut) { const W = srv.pfW || (srv.pfW = { hw: 0, hwn: 0 }); W.hw += m.io.hw || 0; W.hwn += m.io.hwn || 0; }
@@ -386,7 +386,10 @@ export function serveInkWasi(vsock, opts = {}) {
         srv.stats.lost = (srv.stats.lost || 0) + 1;
         srv.log && srv.log(`${prog.argv0()}: Worker ended without exit (${m.dead ? 'error: ' : 'code ' + m.code + ' '}${m.why || ''}) after ${prog.calls} calls, try ${prog.tries + 1}`);
         if (w) { try { w.terminate(); } catch {} w.prog = null; prog.runner = null; }
-        if ((m.dead || m.code === -1) && !prog.calls && prog.tries < 2 && !srv.closed) { prog.tries++; srv.stats.restarts = (srv.stats.restarts || 0) + 1; setTimeout(launch, 50 * prog.tries); return; } // never ran: start it again
+        // never ran: start it again. CATUP-RETRY (catup-page [CI-WebKit], 3 of 30 red): right after a catalog upgrade (a 9 MB fetch +
+        // compile) WebKit refuses module Workers for a moment ("Importing a module script failed"); 50/100 ms retries all fell in that
+        // moment, so the waits grow: 200 ms, 800 ms, 2 s (3 retries)
+        if ((m.dead || m.code === -1) && !prog.calls && prog.tries < 3 && !srv.closed) { prog.tries++; srv.stats.restarts = (srv.stats.restarts || 0) + 1; setTimeout(launch, [200, 800, 2000][prog.tries - 1]); return; }
         prog.request(pid, 231, [m.code || 134]); prog.end(); return;
       }
       if (w && !m.dead && !srv.closed && srv.idle.length < 2) { w.prog = null; prog.runner = null; srv.idle.push(w); }
