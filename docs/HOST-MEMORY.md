@@ -49,5 +49,26 @@ func pushMemory(_ web: WKWebView, pressure: String) {
 
 - XEOS-MEM1 (done): the Memory card in the top bar shows "room left", "in use" and "pressure" from the app.
   `window.INKHOST_MEM` holds the last values.
-- XEOS-MEM2 (next, once an app sends them): pick the Linux RAM at start from `available`, and on `warning` /
-  `critical` drop caches and push memory to the swap disk before iOS closes the page.
+- XEOS-MEM2 (done, 2026-12-12): XeOS chose standard Web APIs instead of this push bridge (it stays, unused). See below.
+
+## XeOS 2.8.27: deviceMemory + PressureObserver('memory')
+
+XeOS 2.8.27 shares, opt-in per site (the app window's "…" menu ▸ "Share approximate memory info with this app"):
+
+- `navigator.deviceMemory`: the device RAM in GB. Safari never gives it, so in WebKit a value means the app shares it.
+- `PressureObserver` with the `"memory"` source (`PressureObserver.knownSources` includes `"memory"`; Chromium has `"cpu"` only),
+  which reports `nominal` / `fair` / `serious` / `critical` when the pressure changes. iOS closes tabs on the overall device memory.
+
+What the page does (`app.js`, `unkernel.js` `hostMem`, `inkwasi.js` `trim`):
+
+- Memory card: "This device (shared by the app): 8 GB of RAM, memory pressure fair."
+- The guest gets `/run/inksoc-hostmem` (`device=8 GB pressure=fair`); `inkcheck` prints it under its first line.
+- On `serious` / `critical` (at most once per 30 s): inkwasi closes its spare Workers (up to 2, running programs are not
+  touched). Two other ideas were tried and dropped, as each left the next WebAssembly programs stuck in the test: clearing the
+  compiled modules inkwasi keeps for the next run (8 at most), and `drop_caches` in Linux (which also gives nothing back to the
+  device: WebAssembly memory never shrinks).
+- On `critical`: one dim terminal line asks to save the work (at most once per minute).
+- The Linux RAM at start is not changed yet (320 MB in WebKit): that waits for the device numbers the owner sees in XeOS.
+- XeOS's "Keep in memory" option (same menu) needs no code: it asks XeOS not to drop the page under pressure; iOS still decides.
+
+Test: `tests/xeos-mem2.mjs` (an init script plays XeOS; `XM_STUB=0` checks that nothing changes without it).

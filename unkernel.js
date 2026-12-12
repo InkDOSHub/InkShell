@@ -15,7 +15,7 @@
    Page parameters: ?mem=MiB (default 384), ?net=0, ?wisp=wss://..., ?data=0 (no persistent disk), ?ukmirror=0 (no
    stubs: apk downloads in the guest, as before). */
 import { createKernel, checkSupport, ConsoleRouter } from './vendor/unkernel/web.mjs?v=4';
-import { serveInkWasi } from './inkwasi.js?v=41';
+import { serveInkWasi } from './inkwasi.js?v=42';
 import { hostMount } from './mnt-fs.js?v=2';
 import { install as gcProbe } from './gcprobe.js?v=14';
 
@@ -53,7 +53,7 @@ function tzArgs() {
   } catch { return ''; }
 }
 const CONSOLE_USER = (new URLSearchParams(location.search).get('user') || 'root').replace(/[^a-z0-9_-]/g, '') || 'root';
-const OVERLAY = new URL('overlay.tar?v=152', location.href).href;
+const OVERLAY = new URL('overlay.tar?v=153', location.href).href;
 const MIRROR_TXT = new URL('catalog/mirror.txt?v=6', location.href).href;
 
 /* item M11d: catalog/mirror.txt (SHA256 TAB SIZE TAB PATH) -> Map sha256 -> { size, url }; its text goes to the guest */
@@ -660,6 +660,27 @@ export function boot({ emit }) {
       info.mounts = [...mounted];
     } catch (e) { mounted.delete(m.root); dim('[' + m.root + ': could not mount (' + (e && e.message || e) + ')]'); }
   }
+  // item XEOS-MEM2: XeOS 2.8.27 shares navigator.deviceMemory and a PressureObserver('memory') (opt-in per site); the page sends
+  // {type:'mem', dev, level, relief}. The guest gets /run/inksoc-hostmem (inkcheck prints it); on 'serious'/'critical' (relief, at
+  // most once per 30 s) inkwasi lets go of its spare Workers. Not the Linux page cache: WebAssembly memory never
+  // shrinks (nothing goes back to the device), and a drop_caches here left the next WebAssembly programs stuck (test xeos-mem2).
+  let memAt = -1e9, memLater = null, memQ = Promise.resolve(); // memLater: the last message that came before the guest setup ended
+  // one memory message at a time: two root commands at once (critical, then serious 1 s later) left the guest shell stuck
+  function hostMem(m) { memQ = memQ.then(() => hostMem1(m)).catch(() => {}); }
+  async function hostMem1(m) {
+    if (!vm || !setupDone) { memLater = m; return; }
+    (info.memLog = info.memLog || []).push([m.level, m.relief ? 1 : 0, Math.round(performance.now() - memAt)]);
+    const lvl = ['nominal', 'fair', 'serious', 'critical'].includes(m.level) ? m.level : 'unknown', dev = +m.dev > 0 ? m.dev + ' GB' : '?';
+    let extra = '';
+    if (m.relief && (lvl === 'serious' || lvl === 'critical') && performance.now() - memAt > 30000) {
+      memAt = performance.now();
+      const t = wasi && wasi.trim ? wasi.trim() : { workers: 0 };
+      info.memRelief = (info.memRelief || 0) + 1;
+      info.memTrim = t;
+      extra = ` relief=${info.memRelief} (spare workers ${t.workers})`;
+    }
+    await root('printf "device=%s pressure=%s%s\n" "$0" "$1" "$2" > /run/inksoc-hostmem', [dev, lvl, extra]).catch(() => {});
+  }
   function handle(m) {
     if (m.type === 'store') storeSend();
     else if (m.type === 'store-do') storeDo(m);
@@ -882,7 +903,7 @@ export function boot({ emit }) {
       // nothing typed yet: this line takes the place of the first prompt, the Enter of freshPrompt prints the prompt below it
       if (!typed) out('\r\x1b[2K\x1b[2m' + line + (note ? '\r\n' + note : '') + '\x1b[0m'); else { dim(line); if (note) dim(note); }
     }, () => {});
-    const setupP = setupWasi().then(() => { if (vm === me) { setupDone = true; if (myLock && myLock.mode === 'persistent') try { localStorage.setItem('uk-disk-engine', UK_VERSION); } catch (e) {} if (info.dataOpfs) clearMovedIdb(); keptModules().then(keepFiles, () => keepFiles()); } if (wasi && vm === me) { storePump(); return sysLine(); } },
+    const setupP = setupWasi().then(() => { if (vm === me) { setupDone = true; if (memLater) { const x = memLater; memLater = null; hostMem(x); } if (myLock && myLock.mode === 'persistent') try { localStorage.setItem('uk-disk-engine', UK_VERSION); } catch (e) {} if (info.dataOpfs) clearMovedIdb(); keptModules().then(keepFiles, () => keepFiles()); } if (wasi && vm === me) { storePump(); return sysLine(); } },
       (e) => {
         if (vm !== me) return;
         const why = 'error: ' + (e && e.message || e);
@@ -902,6 +923,7 @@ export function boot({ emit }) {
       if (m.type === 'start') { if (!started) begin(m); }
       else if (m.type === 'key') { if (!/^(\x1b\[(\?|>)?[\d;]*[Rcn]|\x1b\[[IO]|\x1b\][^\x07]*(\x07|\x1b\\))+$/.test(m.data)) typed = true; /* not the terminal's own replies (cursor/device reports, focus) */ ioAt = performance.now(); if (vm) Promise.resolve(vm.write(m.data)).catch(() => {}); }
       else if (m.type === 'resize') { if (vm && m.cols && m.rows) vm.resize(m.cols, m.rows); }
+      else if (m.type === 'mem') hostMem(m);
       else if (m.type === 'save') { if (vm) Promise.resolve(vm.sync()).then(() => emit({ type: 'saved' }), () => emit({ type: 'saved' })); else emit({ type: 'saved' }); }
       else if (['store', 'store-do', 'mount', 'ls', 'get', 'put', 'rm'].includes(m.type)) {
         if (vm) handle(m);

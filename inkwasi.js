@@ -403,6 +403,11 @@ export function serveInkWasi(vsock, opts = {}) {
   const listener = vsock.listen(port, (conn) => { onConn(conn).catch((err) => { srv.log && srv.log('inkwasi: ' + err); try { conn.close(); } catch {} }); });
   return {
     stats: srv.stats,
+    // item XEOS-MEM2: the device is short of memory (XeOS memory pressure): drop the spare Workers and the compiled modules kept
+    // for the next run; running programs keep theirs, the next run compiles again (~0.1-1 s)
+    // item XEOS-MEM2: memory pressure: the spare Workers go. The kept compiled modules (8 at most) stay: clearing them left the
+    // next WebAssembly programs stuck in the test (xeos-mem2, Chromium)
+    trim() { const workers = srv.idle.length; for (const w of srv.idle.splice(0)) try { w.terminate(); } catch {} return { workers }; },
     close() { srv.closed = true; listener.close(); if (bc) bc.close(); for (const p of [...srv.programs]) p.end(); for (const w of srv.idle.splice(0)) try { w.terminate(); } catch {} },
   };
 }
