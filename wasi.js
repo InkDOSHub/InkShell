@@ -241,7 +241,7 @@ function slotOf(bytes, slots, onSlot, k) {
 
 /** Runs a WASI module whose calls go through `sys(nr, args, data, outLen) -> { r, out }`
  *  (a Linux call of the stub process; throws Exit when the process is gone). */
-export function runModule({ bytes, key = null, module = null, args, envs, base: BASE, size: SIZE, sys, inline = false, slots = slotCache, onSlot, mods = modCache, onModule, spawn: SPAWN = 0, prof = null }) {
+export function runModule({ bytes, key = null, module = null, self: SELF = '', args, envs, base: BASE, size: SIZE, sys, inline = false, slots = slotCache, onSlot, mods = modCache, onModule, spawn: SPAWN = 0, prof = null }) {
   prof && prof('rm0'); // item 91: debug timestamps (page ?wasiprof=1), off by default
   const prog = bytes && jsProgram(bytes); // no bytes: the page holds the compiled Module (item 93; never a JS program)
   if (prog) { // its exit code (a Promise of it when it works asynchronously, as WebCodecs does)
@@ -462,6 +462,9 @@ export function runModule({ bytes, key = null, module = null, args, envs, base: 
     const paths = [];
     if (q.path) paths.push(String(q.path)); // "path": the program file (Popen's executable), argv[0] stays
     else if (argv[0].includes('/')) paths.push(argv[0]);
+    // SUB-SELF: a dash sub-shell (ink_forkshell asks for "dash" with INK_DASH_STATE) runs the very file of this dash, not
+    // the first "dash" on PATH: an older catalog dash in /usr/local/bin lacked the direct $(...) paths, and no PATH search
+    else if (argv[0] === 'dash' && SELF && SELF[0] === '/' && !envs.includes('INK_NOSUBSELF=1') && env.some((e) => e.startsWith('INK_DASH_STATE='))) paths.push(SELF);
     else for (const d of ((env.find((e) => e.startsWith('PATH=')) || 'PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin').slice(5)).split(':')) paths.push((d || '.') + '/' + argv[0]);
     const theirs = [0, 1, 2].map((i) => fds.get(i) ?? i), mine = [], shut = [];
     const undo = () => { for (const f of [...shut, ...mine.map((m) => m[1])]) sys(3, [f]); };

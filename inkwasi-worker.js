@@ -1,7 +1,7 @@
 // One WebAssembly program (or a JS program: inkvideo, which may end asynchronously) of the unkernel guest (item M3), in a Worker of its own (Node worker_threads or a
 // page's Worker), started by inkwasi.js. InkShell's wasi.js runs it; each Linux call it makes is a synchronous
 // request over a SharedArrayBuffer to inkwasi.js, which has the guest process (inkwasi) make it.
-import { runModule, parseInfo, Exit } from './wasi.js?v=51';
+import { runModule, parseInfo, Exit } from './wasi.js?v=52';
 
 const node = typeof process !== 'undefined' && !!(process.versions && process.versions.node) && typeof self === 'undefined';
 const wt = node ? await import('node:worker_threads') : null;
@@ -10,7 +10,7 @@ const onMsg = (f) => (node ? wt.parentPort.on('message', f) : (self.onmessage = 
 
 onMsg(async (m) => {
   const ctl = new Int32Array(m.sab, 0, 8), f64 = new Float64Array(m.sab, 32, 7), data = new Uint8Array(m.sab, 128);
-  const { args, envs } = parseInfo(m.info);
+  const { path, args, envs } = parseInfo(m.info);
   // BRIDGE-IO (opt-in, host opts.prof): per layer counters; none of this runs when m.prof is false
   const PR = m.prof ? { ops: {}, hw: 0, hwn: 0 } : null, ts = new Float64Array(m.sab, 88, 5), epoch = () => performance.timeOrigin + performance.now();
   const sys1 = (nr, a = [], d, outLen = 0, to = m.pid) => {
@@ -44,7 +44,7 @@ onMsg(async (m) => {
   let calls = 0, callMs = 0; const sys = sysNb, sys0 = sys, sysP = P ? (...q) => { const c0 = performance.now(); calls++; try { return sys0(...q); } finally { callMs += performance.now() - c0; } } : sys;
   let code = 134;
   try {
-    code = await runModule({ bytes: m.bytes || null, key: m.key, module: m.module, args, envs, base: m.base, size: m.size, sys: sysP, spawn: 2, prof,
+    code = await runModule({ bytes: m.bytes || null, key: m.key, module: m.module, self: path, args, envs, base: m.base, size: m.size, sys: sysP, spawn: 2, prof,
       slots: new Map([[m.key, m.slot]]) });
   } catch (e) { if (e instanceof Exit) code = e.code; }
   if (P) post({ type: 'prof', marks: P.join(', ') + ', calls ' + calls + ' (' + callMs.toFixed(1) + ' ms)', io: { wasi: wio, ops: PR.ops, hw: PR.hw, hwn: PR.hwn } });
