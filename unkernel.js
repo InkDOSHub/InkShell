@@ -15,7 +15,7 @@
    Page parameters: ?mem=MiB (default 384), ?net=0, ?wisp=wss://..., ?data=0 (no persistent disk), ?ukmirror=0 (no
    stubs: apk downloads in the guest, as before). */
 import { createKernel, checkSupport, ConsoleRouter } from './vendor/unkernel/web.mjs?v=4';
-import { serveInkWasi } from './inkwasi.js?v=41';
+import { serveInkWasi } from './inkwasi.js?v=42';
 import { hostMount } from './mnt-fs.js?v=2';
 import { install as gcProbe } from './gcprobe.js?v=14';
 
@@ -53,7 +53,7 @@ function tzArgs() {
   } catch { return ''; }
 }
 const CONSOLE_USER = (new URLSearchParams(location.search).get('user') || 'root').replace(/[^a-z0-9_-]/g, '') || 'root';
-const OVERLAY = new URL('overlay.tar?v=152', location.href).href;
+const OVERLAY = new URL('overlay.tar?v=153', location.href).href;
 const MIRROR_TXT = new URL('catalog/mirror.txt?v=6', location.href).href;
 
 /* item M11d: catalog/mirror.txt (SHA256 TAB SIZE TAB PATH) -> Map sha256 -> { size, url }; its text goes to the guest */
@@ -660,6 +660,23 @@ export function boot({ emit }) {
       info.mounts = [...mounted];
     } catch (e) { mounted.delete(m.root); dim('[' + m.root + ': could not mount (' + (e && e.message || e) + ')]'); }
   }
+  // item XEOS-MEM2: XeOS 2.8.27 shares navigator.deviceMemory and a PressureObserver('memory') (opt-in per site); the page sends
+  // {type:'mem', dev, level, relief}. The guest gets /run/inksoc-hostmem (inkcheck prints it); on 'serious'/'critical' (relief, at
+  // most once per 30 s) the Linux page cache is dropped and inkwasi lets go of its spare Workers and kept modules.
+  let memAt = -1e9;
+  async function hostMem(m) {
+    if (!vm || !setupDone) return;
+    const lvl = ['nominal', 'fair', 'serious', 'critical'].includes(m.level) ? m.level : 'unknown', dev = +m.dev > 0 ? m.dev + ' GB' : '?';
+    let extra = '';
+    if (m.relief && (lvl === 'serious' || lvl === 'critical') && performance.now() - memAt > 30000) {
+      memAt = performance.now();
+      const t = wasi && wasi.trim ? wasi.trim() : { workers: 0, modules: 0 };
+      info.memRelief = (info.memRelief || 0) + 1;
+      extra = ` relief=${info.memRelief} (spare workers ${t.workers}, kept modules ${t.modules}, page cache dropped)`;
+      await root('sync; echo 1 > /proc/sys/vm/drop_caches').catch(() => {});
+    }
+    await root('printf "device=%s pressure=%s%s\n" "$0" "$1" "$2" > /run/inksoc-hostmem', [dev, lvl, extra]).catch(() => {});
+  }
   function handle(m) {
     if (m.type === 'store') storeSend();
     else if (m.type === 'store-do') storeDo(m);
@@ -902,6 +919,7 @@ export function boot({ emit }) {
       if (m.type === 'start') { if (!started) begin(m); }
       else if (m.type === 'key') { if (!/^(\x1b\[(\?|>)?[\d;]*[Rcn]|\x1b\[[IO]|\x1b\][^\x07]*(\x07|\x1b\\))+$/.test(m.data)) typed = true; /* not the terminal's own replies (cursor/device reports, focus) */ ioAt = performance.now(); if (vm) Promise.resolve(vm.write(m.data)).catch(() => {}); }
       else if (m.type === 'resize') { if (vm && m.cols && m.rows) vm.resize(m.cols, m.rows); }
+      else if (m.type === 'mem') hostMem(m);
       else if (m.type === 'save') { if (vm) Promise.resolve(vm.sync()).then(() => emit({ type: 'saved' }), () => emit({ type: 'saved' })); else emit({ type: 'saved' }); }
       else if (['store', 'store-do', 'mount', 'ls', 'get', 'put', 'rm'].includes(m.type)) {
         if (vm) handle(m);

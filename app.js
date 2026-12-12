@@ -59,6 +59,11 @@ const DEF_MEM = WEBKIT ? Math.max(128, Math.min(384, +new URLSearchParams(locati
 // device RAM the browser reports (navigator.deviceMemory, Chromium only, 8 = 8 GB or more): less swap on the disk, faster.
 // Phones and tablets stay at 512 at most (Android also closes tabs); Firefox/unknown stays 384; WebKit keeps DEF_MEM.
 const DEV_MEM = +navigator.deviceMemory || 0;
+// item XEOS-MEM2: Safari never gives deviceMemory; XeOS 2.8.27 does (opt-in per site, "Share approximate memory info with this app"),
+// with a PressureObserver('memory'). Shown in the Memory card and sent to the guest (/run/inksoc-hostmem); RAM sizing waits for data.
+const HOST_DEV = WEBKIT ? DEV_MEM : 0;
+let hostPressure = null;
+const hostMemLine = () => (HOST_DEV || hostPressure ? ` This device (shared by the app): ${HOST_DEV ? HOST_DEV + ' GB of RAM' : 'RAM not shared'}, memory pressure ${hostPressure || 'not shared'}.` : '');
 const AUTO_MEM = WEBKIT ? DEF_MEM : DEV_MEM >= 8 && !/Android|Mobi/.test(navigator.userAgent) ? 1024 : DEV_MEM >= 4 ? 512 : DEF_MEM;
 const SWAP_PTS = [2, 4, 8, 16, 32]; // GB; only what is written takes space
 const swapGiB = () => UKP.swapGiB || 8;
@@ -73,7 +78,7 @@ function budget() {
   if (WEBKIT) return { pool: memEff(), text: `Programs see 8 GB. Real RAM: ${memEff()} MB (checked: this device had at least ${lim} MB to spare); the rest goes to swap in this browser (Swap below).` + lowHint };
   return { pool, text: `Programs see 8 GB. Real RAM: ${pool} MB (half of this device's limit, ${lim} MB); the rest goes to swap in this browser (Swap below).` };
 }
-const showMem = () => { $('mem-text').textContent = budget().text; }; // first call after lowHint (item H7), below
+const showMem = () => { $('mem-text').textContent = budget().text + hostMemLine(); }; // first call after lowHint (item H7), below
 // item NO-CAL (owner 5/12: "tirar o calibrar"): the Calibrate button is gone. It stopped Linux to measure, and in WebKit it only
 // checked up to 512 MB ("at least 513 MB" on every iPhone); Settings > Memory > Test memory on this device (ST1) measures the real
 // limit with Linux running. Saved calibration values of older versions are dropped at load (below), so nothing tunes from them.
@@ -419,7 +424,7 @@ function ukEngine() {
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
   const ss = (f) => { try { return f(sessionStorage); } catch (e) { return null; } };
   let leaving = false; addEventListener('pagehide', () => { leaving = true; }, { once: true });
-  import('./unkernel.js?v=188').then((mod) => {
+  import('./unkernel.js?v=189').then((mod) => {
     ss((s) => s.removeItem('uk-import-retry'));
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);
@@ -455,6 +460,22 @@ window.inkHostMemory = (m) => {
   window.INKHOST_MEM = { host: String(m.host || 'host').slice(0, 40), available: n(m.available), limit: n(m.limit), app: n(m.app), web: n(m.web), pressure: pr, t: Date.now() };
   return true;
 };
+// item XEOS-MEM2: on 'serious'/'critical' the engine frees memory (Linux page cache, spare WebAssembly Workers); on 'critical' one
+// dim line asks to save (at most once a minute). Only where the browser offers the 'memory' source (XeOS); Chrome has 'cpu' only.
+let memWarnAt = -1e9;
+const memSend = (relief) => { if (w && ukBooted && (HOST_DEV || hostPressure)) w.postMessage({ type: 'mem', dev: HOST_DEV, level: hostPressure || 'unknown', relief }); };
+try {
+  if (self.PressureObserver && (PressureObserver.knownSources || []).includes('memory')) {
+    new PressureObserver((recs) => {
+      const r = recs[recs.length - 1];
+      if (!r || r.state === hostPressure) return;
+      hostPressure = r.state; window.__inkPressure = r.state;
+      memSend(r.state === 'serious' || r.state === 'critical');
+      if (r.state === 'critical' && w && Date.now() - memWarnAt > 60000) { memWarnAt = Date.now(); term.write('\r\n\x1b[2m[memory is critical on this device: save your work; the app may close this tab]\x1b[0m\r\n'); }
+      showMem();
+    }).observe('memory', { sampleInterval: 2000 }).catch(() => {});
+  }
+} catch (e) {}
 let ukBooted = false;
 function start() {
   if (starting || w) return;
@@ -471,7 +492,7 @@ function start() {
     if (m.type === 'out') {
       term.write(m.text);
       if (stCap !== null) stCap = (stCap + m.text).slice(-8000); // item ST1: the self-test reads its command's output
-      if (bootTail !== null) { bootTail = (bootTail + m.text).slice(-200); if (/[$#⇒] ?$/.test(bootTail.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\s+$/, ' '))) { bootTail = null; bootMark(false); aliveMark(true); ukBooted = true; bootTries = 0; } }
+      if (bootTail !== null) { bootTail = (bootTail + m.text).slice(-200); if (/[$#⇒] ?$/.test(bootTail.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\s+$/, ' '))) { bootTail = null; bootMark(false); aliveMark(true); ukBooted = true; bootTries = 0; memSend(false); } }
     }
     else if (m.type === 'file') dlGot(m);
     else if (m.type === 'ls') { if (nudgeProbe && m.items && $('dl').hidden) nudgeProbed(m); else dlShow(m); }

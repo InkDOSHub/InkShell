@@ -403,6 +403,9 @@ export function serveInkWasi(vsock, opts = {}) {
   const listener = vsock.listen(port, (conn) => { onConn(conn).catch((err) => { srv.log && srv.log('inkwasi: ' + err); try { conn.close(); } catch {} }); });
   return {
     stats: srv.stats,
+    // item XEOS-MEM2: the device is short of memory (XeOS memory pressure): drop the spare Workers and the compiled modules kept
+    // for the next run; running programs keep theirs, the next run compiles again (~0.1-1 s)
+    trim() { const workers = srv.idle.length, modules = srv.mods.size; for (const w of srv.idle.splice(0)) try { w.terminate(); } catch {} srv.mods.clear(); return { workers, modules }; },
     close() { srv.closed = true; listener.close(); if (bc) bc.close(); for (const p of [...srv.programs]) p.end(); for (const w of srv.idle.splice(0)) try { w.terminate(); } catch {} },
   };
 }
