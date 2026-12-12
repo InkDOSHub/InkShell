@@ -1,0 +1,51 @@
+# Changelog
+
+Each entry lists the user-visible changes. The item names (in capitals) match `ROADMAP.md` and the merge log in `docs/GERENTE.md`, which has every PR with its test results.
+
+## 1.0.0-beta.1 (2026-12-12)
+
+This is the first versioned release. InkShell is Alpine Linux (aarch64) running on [unkernel](https://github.com/pithings/unkernel), a Linux kernel built as WebAssembly. A page-side catalog of WebAssembly programs replaces the slow emulated binaries where it helps.
+
+### Speed
+- **realbench**'s 8 everyday steps take about 3.8 s on an iPhone. a-Shell, which runs natively, takes 1.5 s, so InkShell is about **2.5x** slower. The whole run, including build and logs, takes 6.2 s.
+  - Work behind that number: REALBENCH, XBENCH, DEVNULL-FAST, FAST-DISPATCH, SPAWN-LEAN, DASH-SUB, BRIDGE-WARM, PY-FAST2, COI-DEFAULT.
+- The default shell (`inksh`) is dash built as WebAssembly (SH-WASM, SH-DEFAULT). `$(…)`, pipes and loops never leave the page Worker.
+- Common tools run as WebAssembly by default (WASM-DEFAULT2): coreutils, grep, sed, gawk, sort, gzip, tar, find, sqlite3, python3 and more. `apk add` installs them from the catalog.
+- **STALE-REFRESH / REFRESH-QUIET:** programs whose catalog build changed refresh themselves in the background, after 15 s with no terminal activity, so the update never slows a running command. Big ones get a one-line note: `sudo apk upgrade`.
+
+### Coverage
+- 90 catalog entries. Highlights:
+  - **bash** 5.3 with fork emulation (BASH-WASM);
+  - Python 3.13 with the science packages (PY-SCI-313);
+  - Ruby (RUBY-FAST2), QuickJS, Lua 5.4;
+  - git, curl, vim, nano, clang, GNU make, OpenSSL;
+  - ffmpeg, ImageMagick, graphviz, xmllint/xsltproc, jq, ripgrep.
+- The complete Alpine package repository still works through `apk add` (emulated aarch64): anything not in the catalog installs the normal way.
+- **KWAPK-GREP:** typing a missing command offers to install the package that has it again.
+- `open FILE|FOLDER|URL`, `get` / `put` for files from the device (TERM-OPEN, FILE-PICK), and a file manager key (FILES-UI).
+
+### Reliability
+- **Network:**
+  - own Wisp relay with a 10-minute token (R1–R4);
+  - downloads resume after a dropped session (NET-RESUME, APK-RESUME2);
+  - relay sessions rotate before the CDN's per-request limit (NET-FIX).
+- **Storage:**
+  - `/data` persists in OPFS or IndexedDB (DATA-OPFS2);
+  - the swap disk is sized from the storage quota (S3);
+  - swap space is given back when the page closes or on the next boot (S4, SWAP-SHRINK).
+- **Memory:** GC bursts in the kernel Worker keep the page's memory flat during big downloads (H2, GC-RATE, MNT-MEM).
+- **Self-test:** `inkcheck` runs 10 health checks after boot and 4 more after a reload with `inkcheck --after`; it scores 14/14 on the owner's iPhone. Settings > Memory > Test runs a memtest.
+- **CI:**
+  - about 30 workflows on Chromium and WebKit, one per area;
+  - this release made three of them reliable: CATUP-RETRY (a program Worker that WebKit refuses right after a catalog upgrade is started again) and S4-FLAKY (the swap give-back test);
+  - NET-A1 (a 240 MB download through the relay) is still being fixed.
+
+### Usability
+- Works offline after the first load (OFFLINE1). Boot takes about 3 s in CI (WebKit).
+- `help` explains the guide; `man` works (MAN-PAGER); the guest clock follows the browser's time zone (TZ).
+
+### Known limits
+- See [docs/LIMITS.md](docs/LIMITS.md). In short:
+  - emulated (non-catalog) programs are slow;
+  - one CPU unless the page is cross-origin isolated;
+  - big downloads depend on the relay.

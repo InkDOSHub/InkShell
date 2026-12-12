@@ -306,7 +306,11 @@ const SWCACHE = 'inkshell-files-1';
 const verOf = (t) => { const m = /app\.js\?v=(\d+)/.exec(t || ''); return m ? +m[1] : 0; };
 const updInstalled = verOf(Array.from(document.scripts).map((s) => s.getAttribute('src')).join(' '));
 const updFrom = navigator.serviceWorker && navigator.serviceWorker.controller ? 'this browser\'s installed copy' : 'the network (first visit or no service worker)'; // UPD-DOT: shows whether a reload kept the installed copy
-$('upd-ver').textContent = 'Installed version: ' + (updInstalled || '?') + ' (this page came from ' + updFrom + ')';
+const relOf = (t) => { const m = /name="inkshell-release" content="([^"]+)"/.exec(t || ''); return m ? m[1] : ''; }; // item BETA-1
+const relName = (r, v) => r ? r + ' (build ' + v + ')' : String(v || '?');
+const updRel = relName(relOf(document.documentElement.outerHTML.slice(0, 4000)), updInstalled);
+$('upd-ver').textContent = 'Installed version: ' + updRel + ' (this page came from ' + updFrom + ')';
+$('about-ver').textContent = 'Version ' + updRel + '. Changes: CHANGELOG.md in the source code.';
 const updFetch = (u) => fetch(u + (u.includes('?') ? '&' : '?') + 'upd=' + Date.now(), { cache: 'no-store', credentials: 'same-origin', headers: { 'x-ink-update': '1' } }).then((r) => { if (!r.ok || r.status !== 200) throw new Error(u + ' ' + r.status); return r; });
 async function updCheck() { // only when the user taps "Check" (a reload never downloads anything): the new version number and the approximate size
   const note = $('upd-note'); note.textContent = 'Checking...';
@@ -321,7 +325,7 @@ async function updCheck() { // only when the user taps "Check" (a reload never d
       if (h && h.ok) { n++; bytes += +h.headers.get('content-length') || 0; }
     }
     const size = bytes ? ' (about ' + (bytes < 1048576 ? Math.max(1, Math.round(bytes / 1024)) + ' KB' : (bytes / 1048576).toFixed(1) + ' MB') + ' to download)' : '';
-    if (v && v !== updInstalled) note.textContent = 'New version available: ' + v + size + '. Tap Update now to install it.';
+    if (v && v !== updInstalled) note.textContent = 'New version available: ' + relName(relOf(t), v) + size + '. Tap Update now to install it.';
     else note.textContent = 'You have the latest version' + (n ? ' (some files changed' + size + ')' : '') + '.';
   } catch (e) { note.textContent = 'Cannot check now (offline?). Your installed version keeps working.'; }
 }
@@ -333,8 +337,8 @@ const updDot = async () => { // item UPD-DOT: after boot, and again when the tab
   if (navigator.onLine === false || Date.now() - updLast < 600000) return;
   updLast = Date.now();
   try {
-    const v = verOf(await (await updFetch(location.pathname)).text());
-    if (v && v > updInstalled) { window.__inkUpd = v; for (const el of [$('settings'), document.querySelector('#ukbar [data-k=menu]')]) if (el) el.classList.add('has-upd'); $('settings').title = 'New version ' + v; $('upd-note').textContent = 'New version available: ' + v + '. Tap Update now to install it (Check shows its size).'; }
+    const t = await (await updFetch(location.pathname)).text(), v = verOf(t), vn = relName(relOf(t), v);
+    if (v && v > updInstalled) { window.__inkUpd = v; for (const el of [$('settings'), document.querySelector('#ukbar [data-k=menu]')]) if (el) el.classList.add('has-upd'); $('settings').title = 'New version ' + vn; $('upd-note').textContent = 'New version available: ' + vn + '. Tap Update now to install it (Check shows its size).'; }
   } catch (e) {}
 };
 setTimeout(updDot, 8000);
