@@ -48,7 +48,7 @@ const hostFile = () => run('cat /run/inksoc-hostmem 2>/dev/null || echo NOFILE')
 const card = () => p.evaluate(() => document.getElementById('mem-text').textContent);
 let infoCat = '', soon = '';
 try {
-  await p.goto(`http://localhost:8137/index.html?engine=unkernel`); // not net=0: there a WebAssembly program started after ~20 s idle hangs (on main too; item IDLE-NET0)
+  await p.goto(`http://localhost:8137/index.html?engine=unkernel${STUB ? "&pressure=1" : ""}`); // pressure=1: the observer is opt-in (PRESSURE-OFF); not net=0: there a WebAssembly program started after ~20 s idle hangs (on main too; item IDLE-NET0)
   await p.evaluate(() => { if (!w) $('start').click(); });
   await p.waitForFunction(() => !!w && bootTail === null, null, { timeout: 240000, polling: 500 });
   await p.waitForTimeout(4000);
