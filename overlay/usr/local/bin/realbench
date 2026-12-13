@@ -3,7 +3,8 @@
 # The data is the source of the Lua language (lua.org, a real C project, ~370 KB). Each step runs once, as in real use
 # (the first start of a program counts). No step depends on the network except the download (timed apart).
 #   InkShell:  realbench                (installs git, python3, sqlite, clang once if missing; REALBENCH_INSTALL=0 = no;
-#                                        REALBENCH_TGZ=FILE = use a local lua tarball instead of the download)
+#                                        REALBENCH_TGZ=FILE = use a local lua tarball instead of the download;
+#                                        REALBENCH_CLOCK=py|uptime|date = force the clock)
 #   a-Shell:   curl -o realbench https://raw.githubusercontent.com/InkDOSHub/InkShell/main/overlay/usr/local/bin/realbench
 #              sh realbench             (one command per line in a-Shell)
 # The last line (REALBENCH ...) is the one to paste for a comparison. Times in ms, smaller is better. "-" = program missing.
@@ -13,11 +14,13 @@ URL=https://www.lua.org/ftp/$LUA.tar.gz
 ck=
 case $(date +%s%N 2>/dev/null) in *[!0-9]*|'') ;; ?????????????*) ck=date ;; esac
 [ -z "$ck" ] && [ -r /proc/uptime ] && ck=uptime
+case $REALBENCH_CLOCK in date|uptime|py|seconds) ck=$REALBENCH_CLOCK ;; esac # force a clock if the detected one fails
 [ -z "$ck" ] && command -v python3 >/dev/null 2>&1 && ck=py
 now() {
   case $ck in
     date) n=$(date +%s%N); echo $((n / 1000000)) ;;
-    uptime) read -r u _ < /proc/uptime; f=${u#*.}; f=${f#0}; echo $((${u%.*} * 1000 + ${f:-0} * 10)) ;;
+    # head -c, not read: iSH's /proc/uptime has no end, so `read` waited forever (owner's iPad, 13/12)
+    uptime) u=$(head -c 40 /proc/uptime); u=${u%% *}; f=${u#*.}; f=${f#0}; echo $((${u%.*} * 1000 + ${f:-0} * 10)) ;;
     py) python3 -c 'import time; print(int(time.time() * 1000))' ;;
     *) echo $(($(date +%s) * 1000)) ;;
   esac
@@ -29,7 +32,9 @@ host=other; [ -d /usr/lib/inksoc ] && host=inkshell
 [ -n "$TERM_PROGRAM" ] && host=$TERM_PROGRAM
 case $(uname -s 2>/dev/null) in Darwin) [ "$host" = other ] && host=apple ;; esac
 [ -d "$HOME/Documents" ] && [ ! -d /proc ] && [ "$host" = apple ] && host=a-shell
+case $REALBENCH_TGZ in ''|/*) ;; *) REALBENCH_TGZ=$PWD/$REALBENCH_TGZ ;; esac # a relative name still works after the cd below
 d=${TMPDIR:-/tmp}/realbench.$$
+rm -rf "$d" # a run stopped with Ctrl+C on iSH left its folder, and iSH reuses the number: git then had "nothing to commit"
 mkdir -p "$d" 2>/dev/null || { d=$HOME/realbench.$$; mkdir -p "$d"; }
 trap 'cd /; rm -rf "$d"' EXIT INT
 cd "$d" || exit 1
@@ -108,7 +113,7 @@ logs() {
   echo "top visitors:"; awk '{ print $1 }' access.log | sort | uniq -c | sort -rn | head -n 3
   echo "errors: $(grep -c '" 5[0-9][0-9] ' access.log) server, $(grep -c '" 404 ' access.log) not found"
   echo "top page: $(awk '{ print $7 }' access.log | sort | uniq -c | sort -rn | head -n 1)"
-  echo "bytes: $(awk '{ s += $NF } END { printf "%d", s }' access.log)"
+  echo "bytes: $(awk '{ s += $NF } END { printf "%.0f", s }' access.log)" # %.0f, not %d: a 32-bit awk (iSH) overflows past 2^31
 }
 # 7. the same log in a Python script: counters, a JSON report written and read back
 pyreport() {
