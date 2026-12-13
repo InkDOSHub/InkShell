@@ -83,12 +83,12 @@ All times in ms (smaller is better). Empty rows are not measured yet.
 | InkShell 1.0 beta 1 (build 338) | iPad | Safari, iPadOS 27.2.1 | 8330 | 5120 | 10 | 2026-12-13 |
 | a-Shell | iPad | app | - | 7 steps: 1679 (git, build, sqlite not available) | 7 | 2026-12-13 |
 | InkShell 1.0 beta 1 (build 339) | iPad | XeOS, iPadOS 27.2.1 | 8700 | 7 steps as a-Shell: 5030 | 10 | 2026-12-13 |
-| InkShell build 343 | iPhone 17 Pro Max | Safari, iOS 27.2.1 | 4770 | 7 steps as a-Shell: 2630 | 10 | 2026-12-13 |
+| InkShell build 343 | iPhone 17 Pro Max (A19 Pro) | Safari, iOS 27.2.1 | 4770 | 7 steps as a-Shell: 2630 | 10 | 2026-12-13 |
 | a-Shell | iPhone 17 Pro Max | app | - | 7 steps: 1231 | 7 | 2026-12-13 |
 | iSH | iPhone 17 Pro Max | app (x86 emulation), clock py | 146392 | 7 steps: 102575 | 9 (logs: a 32-bit awk overflow in realbench, fixed in #575) | 2026-12-13 |
-| InkShell build 343 | iPad (iPad15,7) | XeOS, iPadOS 27.2.1 | 5175 | 7 steps as a-Shell: 2795 | 10 | 2026-12-13 |
-| InkShell build 343 | iPad (iPad15,7) | Safari, iPadOS 27.2.1 | 6615 | 7 steps as a-Shell: 3575 | 10 | 2026-12-13 |
-| a-Shell | iPad (iPad15,7) | app | - | 7 steps: 1637 | 7 | 2026-12-13 |
+| InkShell build 343 | iPad (iPad15,7, A16) | XeOS, iPadOS 27.2.1 | 5175 | 7 steps as a-Shell: 2795 | 10 | 2026-12-13 |
+| InkShell build 343 | iPad (iPad15,7, A16) | Safari, iPadOS 27.2.1 | 6615 | 7 steps as a-Shell: 3575 | 10 | 2026-12-13 |
+| a-Shell | iPad (iPad15,7, A16) | app | - | 7 steps: 1637 | 7 | 2026-12-13 |
 | Ubuntu in WSL (native x86_64) | Windows laptop, Intel Core i5-1235U, 8 GB | - | 2109 | 7 steps: 1427 | 10 | 2026-12-13 |
 | InkShell build 343 | same Windows PC | Chrome | 7855 | - | 10 | 2026-12-13 |
 | InkShell build 343 | same Windows PC | Brave | 9250 | - | 10 | 2026-12-13 |
