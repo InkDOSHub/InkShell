@@ -118,7 +118,7 @@ What fits, what is slow and what does not fit, with measured numbers: [docs/LIMI
 
 As ideas only, no code copied:
 
-- **Fabrice Bellard, [JSLinux](https://bellard.org/jslinux/) and [TinyEMU](https://bellard.org/tinyemu/)**: loading files over HTTP on demand, and importing/exporting files of the Linux system in the browser.
+- **[JSLinux](https://bellard.org/jslinux/) and [TinyEMU](https://bellard.org/tinyemu/)**: loading files over HTTP on demand, and importing/exporting files of the Linux system in the browser.
 - **[v86](https://github.com/copy/v86)** (BSD-2): used only as a speed yardstick (item 58).
 - **[unkernel](https://github.com/pithings/unkernel)** (MIT SDK, GPL-2.0 kernel build): the engine itself; InkShell builds on it, see License below.
 

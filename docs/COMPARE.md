@@ -126,7 +126,7 @@ Short descriptions for context, from the projects' own pages. Corrections are we
 | InkShell | Alpine Linux on a Linux kernel compiled to WebAssembly, in a web page; common tools also as WebAssembly builds | Safari (iPhone, iPad), XeOS, Chrome/Edge |
 | [a-Shell](https://github.com/holzschu/a-shell) | an iOS terminal app with many Unix commands built for iOS (native and WebAssembly) | iPhone, iPad |
 | [iSH](https://github.com/ish-app/ish) | an iOS app that runs Alpine Linux (x86) through an x86 emulation layer | iPhone, iPad |
-| [JSLinux](https://bellard.org/jslinux/) | Fabrice Bellard's PC emulator (TinyEMU) in a web page, with several Linux systems | any browser |
+| [JSLinux](https://bellard.org/jslinux/) | a PC emulator (TinyEMU) in a web page, with several Linux systems | any browser |
 | [WebVM](https://webvm.io) | Debian (x86) running on CheerpX, an x86 virtualization engine for the browser | modern browsers |
 | [Termux](https://termux.dev) | a Linux environment and package collection for Android | Android |
 
