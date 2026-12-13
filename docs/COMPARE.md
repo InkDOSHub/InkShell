@@ -189,6 +189,19 @@ The WebAssembly loop takes about 180 ms on this PC and 88 ms on the iPad, which 
 - Reach: the page opened and passed `inkcheck` 10/10 in Chrome, Brave, Edge and Firefox; realbench 10/10 OK in all four. Chrome took long to open the page the first time, then ran fine.
 - Writing to `/data` was slow in all four (200 MB file at 7-22 MB/s; saving a 256 KB marker 16-23 s; in Chrome one small "edit and save" took 10.7 s) although the browsers' own storage writes at 659-896 MB/s. On the iPhone the same step writes at 833 MB/s.
 
+### What each terminal could run (2026-12-13)
+
+Speed only counts the steps a terminal ran, so the number of steps matters too:
+
+| Terminal | Steps OK of 10 | Missing out of the box |
+|---|---|---|
+| InkShell (Safari, XeOS, Chrome, Brave, Edge, Firefox) | 10 | none: git, clang and sqlite install with `apk add` (realbench does it on the first run) |
+| a-Shell (iPhone, iPad) | 7 | git, the C build (needs `pkg install llvm-22`) and sqlite3 were not found in our setup |
+| iSH | 10 (after `apk add`, including `musl-dev`) | none, at about 30x InkShell's time |
+| Ubuntu in WSL (native) | 10 | none |
+
+So the a-Shell ratios above (1.7-2.2x) cover only the 7 steps a-Shell could run; the 3 heavier steps (git, build, sqlite: 1.9-2.6 s on InkShell) are not in its total.
+
 ### Speed across platforms, with the hardware taken out (2026-12-13)
 
 Two ways to compare platforms whose devices differ (smaller is better in both):

@@ -42,13 +42,18 @@ inkcheck                  # a 10-step reliability check of your device
 
 `realbench` runs the same 10 everyday tasks (unpack, search, edit, git, build C, logs, Python, SQLite, backup, a shell script) on real data, the Lua source code. Smaller is better.
 
-| Device | 8 shared steps (smaller is better) | Time compared with a-Shell |
-|---|---|---|
-| a-Shell on iPhone 17 Pro Max (native) | 1.5 s | 1x |
-| InkShell, iPad, XeOS app (iPadOS 27.2.1) | 3.7 s | 2.4x |
-| InkShell, iPhone 17 Pro Max, Safari (iOS 27.2.1) | 3.8-4.1 s | 2.5-2.7x |
+Same device, runs 2-3 of build 343 (2026-12-13), smaller is better:
 
-In our runs InkShell took about 2.5x the time of a-Shell, which runs its commands as native iOS code. Heavy CPU work (big compiles, compression) is slower: see [docs/LIMITS.md](docs/LIMITS.md) for measured numbers. How we measure, how to repeat it on a-Shell, iSH, JSLinux, WebVM or Termux, and all results so far: [docs/COMPARE.md](docs/COMPARE.md).
+| Device | Terminal | Steps that ran (of 10) | 7 steps both ran | All 10 steps |
+|---|---|---|---|---|
+| iPhone 17 Pro Max | a-Shell (native iOS) | 7: no git, C build or SQLite out of the box | 1.2 s | - |
+| iPhone 17 Pro Max | **InkShell**, Safari | **10** | 2.6 s (2.1x) | 4.8 s |
+| iPhone 17 Pro Max | iSH (x86 emulation) | 10 (after `apk add`) | 103 s | 146 s |
+| iPad | a-Shell (native iOS) | 7 | 1.6 s | - |
+| iPad | **InkShell**, XeOS | **10** | 2.8 s (1.7x) | 5.2 s |
+| iPad | **InkShell**, Safari | **10** | 3.6 s (2.2x) | 6.6 s |
+
+a-Shell is faster on the steps it runs; its commands are native iOS code. InkShell runs all ten, including git, compiling C with clang and SQLite, because it is a full Alpine Linux with `apk`. On a Windows laptop InkShell took 3.7x (Chrome) to 4.6x (Edge) the time of native Linux, and passed every step in Chrome, Brave, Edge and Firefox. Heavy CPU work (big compiles, compression) is slower: see [docs/LIMITS.md](docs/LIMITS.md). How we measure, how to repeat it on a-Shell, iSH, JSLinux, WebVM or Termux, and all results: [docs/COMPARE.md](docs/COMPARE.md).
 
 ## Security
 
