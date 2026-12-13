@@ -479,6 +479,35 @@ try {
   }
 } catch (e) {}
 let ukBooted = false;
+// BOOT-TRACE (owner 13/12: the iPad tab crashes ~2 s into every start, "find the cause and show the evidence"): during a start
+// and its first minute the page saves, every 500 ms, the engine's own state (window.__uk: boot stage, relay, swap, the relay
+// sockets from gcprobe) and the last terminal text in localStorage. A crashed tab cannot report, so the next start shows what
+// the last one saved when it did not reach the prompt (and window.__lastTrace keeps it).
+const TRACE_KEY = 'inkshell-trace';
+let traceTail = '', traceT0 = 0, traceTimer = null;
+const traceTxt = (t) => String(t).replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\r/g, '');
+const traceSave = (end) => {
+  try {
+    let uk = ''; try { const seen = new WeakSet(); uk = JSON.stringify(window.__uk || null, (k, v) => { if (typeof v === 'string') return v.length > 200 ? v.slice(0, 200) : v; if (typeof v === 'function') return undefined; if (v && typeof v === 'object') { if (seen.has(v)) return '[cycle]'; seen.add(v); const c = v.constructor; if (c && c !== Object && c !== Array) return '[' + (c.name || 'object') + ']'; } return v; }); } catch (e) { uk = 'unreadable: ' + e.message; }
+    localStorage.setItem(TRACE_KEY, JSON.stringify({ at: new Date().toISOString(), t: Math.round(performance.now() - traceT0), booted: ukBooted, end: end || '', ua: navigator.userAgent.slice(0, 160), mem: UKP.mem || 0, tail: traceTail.slice(-700), uk: uk.slice(0, 6000) }));
+  } catch (e) {}
+};
+const traceStart = () => {
+  traceT0 = performance.now(); traceTail = '';
+  if (traceTimer) clearInterval(traceTimer);
+  traceTimer = setInterval(() => { traceSave(); if (performance.now() - traceT0 > 90000) { clearInterval(traceTimer); traceTimer = null; traceSave('stopped after 90 s'); } }, 500);
+};
+{
+  let last = null; try { last = JSON.parse(localStorage.getItem(TRACE_KEY) || 'null'); } catch (e) {}
+  window.__lastTrace = last;
+  if (last && bootFallback) {
+    let g = null; try { g = (JSON.parse(last.uk) || {}).gc; } catch (e) {}
+    const st = g && g.stats ? g.stats : null;
+    term.write('\x1b[33m[BOOT-TRACE: the last start was last seen ' + (last.t / 1000).toFixed(1) + ' s in, ' + (last.booted ? 'after' : 'before') + ' the prompt; relay sockets ' + (st ? st.sockets + ', received ' + st.rxMB + ' MB, rotations ' + st.rotations + ', closes ' + JSON.stringify(st.closes || []).slice(0, 300) : 'none yet') + ']\x1b[0m\r\n');
+    term.write('\x1b[2m[last screen: ' + JSON.stringify(last.tail.slice(-240)) + ']\x1b[0m\r\n');
+    term.write('\x1b[2m[engine state: ' + last.uk.slice(0, 1500) + ']\x1b[0m\r\n');
+  }
+}
 function start() {
   if (starting || w) return;
   if (ukBooted && new URLSearchParams(location.search).get('reload') !== '0') { term.write('\x1b[2m[restarting: reloading the page so the browser gives the memory back]\x1b[0m\r\n'); location.reload(); return; }
@@ -486,13 +515,13 @@ function start() {
   if (bootFallback) { term.write('\x1b[33m[' + bootFallback + ': starting with the safe defaults, ' + DEF_MEM + ' MB of memory, 1 core]\x1b[0m\r\n'); bootFallback = ''; }
   term.write('\x1b[2m[ .. ] Starting Linux\x1b[0m'); // BOOT-BANNER: the engine rewrites this line (short: one row on a phone)
   bootMark(true); bootTail = '';
-  w = ukEngine();
+  w = ukEngine(); traceStart();
   starting = false;
   nudgeProbe = true; w.postMessage({ type: 'ls', path: '' }); // C2: are there user files? (answered once the shell is up)
   w.onmessage = (ev) => {
     const m = ev.data;
     if (m.type === 'out') {
-      term.write(m.text);
+      term.write(m.text); if (traceTimer) traceTail = (traceTail + traceTxt(m.text)).slice(-1500);
       if (stCap !== null) stCap = (stCap + m.text).slice(-8000); // item ST1: the self-test reads its command's output
       if (bootTail !== null) { bootTail = (bootTail + m.text).slice(-200); if (/[$#⇒] ?$/.test(bootTail.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\s+$/, ' '))) { bootTail = null; bootMark(false); aliveMark(true); ukBooted = true; bootTries = 0; memSend(false); } }
     }
