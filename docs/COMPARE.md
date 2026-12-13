@@ -41,9 +41,9 @@ Some limits apply to everything here:
 
 **InkShell** (Safari on iPhone/iPad, XeOS, Chrome/Edge): type `realbench`. The first time, it installs git, python3, sqlite and clang.
 
-**a-Shell:**
+**a-Shell** (one command per line: a-Shell passed `; sh realbench` to curl as more addresses):
 ```sh
-curl -o realbench https://raw.githubusercontent.com/InkDOSHub/InkShell/main/overlay/usr/local/bin/realbench
+curl -L -o realbench https://raw.githubusercontent.com/InkDOSHub/InkShell/main/overlay/usr/local/bin/realbench
 sh realbench
 ```
 
@@ -80,13 +80,29 @@ All times in ms (smaller is better). Empty rows are not measured yet.
 | InkShell 1.0 beta 1 | iPhone 17 Pro Max | Safari, iOS 27.2.1 | 6580 | 4050 | 10 | 2026-12-12 |
 | InkShell 1.0 beta 1 | iPad | XeOS, iPadOS 27.2.1 | 7200 | 3680 | 10 | 2026-12-13 |
 | InkShell 1.0 beta 1 (build 338) | iPad | Safari, iPadOS 27.2.1 | 8330 | 5120 | 10 | 2026-12-13 |
-| a-Shell | iPad | app | | | | |
+| a-Shell | iPad | app | - | 7 steps: 1679 (git, build, sqlite not available) | 7 | 2026-12-13 |
+| InkShell 1.0 beta 1 (build 339) | iPad | XeOS, iPadOS 27.2.1 | 8700 | 7 steps as a-Shell: 5030 | 10 | 2026-12-13 |
 | iSH | iPad | app | | | | |
 | JSLinux | iPad | XeOS | | | | |
 | WebVM | iPad | XeOS | | | | |
 | Termux | Android | app | | | | |
 
 What we saw in our runs: InkShell took about 2.4-2.7x the time a-Shell took on the 8 shared steps. a-Shell runs its commands as native iOS code, InkShell runs a Linux system inside a web page, and the gap reflects that.
+
+**a-Shell and InkShell on the same iPad (2026-12-13), the 7 steps both ran, ms (smaller is better):**
+
+| Step | a-Shell | InkShell (XeOS, build 339) | InkShell / a-Shell |
+|---|---|---|---|
+| extract | 35 | 100 | 2.9x |
+| explore | 30 | 150 | 5x |
+| edit | 229 | 460 | 2x |
+| logs | 902 | 930 | 1.0x |
+| python | 209 | 2140 | 10x |
+| backup | 171 | 470 | 2.7x |
+| script | 103 | 780 | 7.6x |
+| total of 7 | 1679 | 5030 | 3.0x |
+
+In this run a-Shell was about 3x faster on the steps both ran; its commands are built for iOS, and its python is native. The git, build (clang) and sqlite steps did not run on our a-Shell setup (not installed); on InkShell they ran (git 670, build 2260, sqlite 740). One run each, same device, same day.
 
 ## The platforms, as we understand them
 
