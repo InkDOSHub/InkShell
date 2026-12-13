@@ -47,11 +47,12 @@ curl -L -o realbench https://raw.githubusercontent.com/InkDOSHub/InkShell/main/o
 sh realbench
 ```
 
-**iSH:**
+**iSH** (one command per line; keep iSH on screen, iOS freezes it in the background; `musl-dev` gives clang the C headers; iSH's `/proc/uptime` is not a usable clock, so force the Python one):
 ```sh
-apk add curl git python3 sqlite clang gzip diffutils
-curl -o realbench https://raw.githubusercontent.com/InkDOSHub/InkShell/main/overlay/usr/local/bin/realbench
-sh realbench
+apk add curl git python3 sqlite clang musl-dev gzip diffutils
+curl -L -o lua.tgz https://www.lua.org/ftp/lua-5.4.6.tar.gz
+curl -L -o realbench https://raw.githubusercontent.com/InkDOSHub/InkShell/main/overlay/usr/local/bin/realbench
+REALBENCH_CLOCK=py REALBENCH_TGZ=lua.tgz sh realbench
 ```
 
 **JSLinux** (bellard.org/jslinux, an Alpine Linux VM): same commands as iSH. If the VM has no network:
