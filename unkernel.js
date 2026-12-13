@@ -15,7 +15,7 @@
    Page parameters: ?mem=MiB (default 384), ?net=0, ?wisp=wss://..., ?data=0 (no persistent disk), ?ukmirror=0 (no
    stubs: apk downloads in the guest, as before). */
 import { createKernel, checkSupport, ConsoleRouter } from './vendor/unkernel/web.mjs?v=4';
-import { serveInkWasi } from './inkwasi.js?v=43';
+import { serveInkWasi } from './inkwasi.js?v=44';
 import { hostMount } from './mnt-fs.js?v=2';
 import { install as gcProbe } from './gcprobe.js?v=14';
 
@@ -125,6 +125,53 @@ export function swapFailNotice(err, plan, memMB) {
    migrateDataDisk (needs a dedicated worker: datamove-worker.js): blocks are copied in batches of 4 MiB (no whole-disk copy in
    memory), the quota is checked first, IndexedDB is marked " moved=opfs" and its blocks are removed after a good boot on OPFS.
    A failed move (quota, error) keeps IndexedDB (false), with a message; the next boot tries again. Call with the data lock held. */
+/* item STEPPROF (?wasiprof=2, measurement only): where the time of each realbench step goes. inkwasi.js logs every
+   WebAssembly program (connection, first call, exit, end, bridge calls and their wait, module fetch + compile); this
+   watches the terminal for realbench's lines (header, download, one line per step) and, at its REALBENCH line, prints
+   per step: wall time; "no-program" = wall minus the time any WebAssembly program other than a shell was alive (BusyBox
+   emulated in the kernel, the shell itself, fork/exec, pipes); the WebAssembly shells started in the step (dash for
+   $(...)) and their own compute; and summed over the other programs: start (connection to first call, compile
+   included), compile, calls to Linux and the time waiting on them, compute (run minus calls), end. Programs of a pipeline overlap, so
+   the sums can exceed the wall time. All times are page time (performance.now), ms. */
+function makeStepProf(print) {
+  const log = [], SH = /^-?(sh|dash|bash|ash)$/, dec = new TextDecoder(), STEP = /^(download|extract|explore|edit|git|build|logs|python|sqlite|backup|script)\s+(\S+)/;
+  let part = '', marks = null;
+  const r = (x) => Math.round(x);
+  const report = () => {
+    const rows = ['=== STEPPROF v1 (ms; page clock) ===', 'step wall no-program | shells: n alive-outside-calls (includes waiting for children) | programs: n start compile calls:wait compute end [most run]'];
+    let T = null;
+    for (let i = 1; i < marks.length; i++) {
+      const a = marks[i - 1].t, b = marks[i].t, all = log.filter((x) => x.t0 >= a && x.t0 < b), ps = all.filter((x) => !SH.test(x.name)), shs = all.filter((x) => SH.test(x.name));
+      // union of program lifetimes inside [a, b]
+      const iv = ps.map((x) => [Math.max(a, x.t0), Math.min(b, x.end)]).filter((v) => v[1] > v[0]).sort((x, y) => x[0] - y[0]);
+      let alive = 0, cs = -1, ce = -1;
+      for (const [s0, e0] of iv) { if (s0 > ce) { if (ce > cs) alive += ce - cs; cs = s0; ce = e0; } else ce = Math.max(ce, e0); }
+      if (ce > cs) alive += ce - cs;
+      const sum = (f) => ps.reduce((t, x) => t + f(x), 0);
+      const v = { wall: b - a, lin: b - a - alive, shn: shs.length, shc: shs.reduce((t, x) => t + Math.max(0, x.exit - x.first - x.cms), 0), n: ps.length, start: sum((x) => x.first - x.t0), comp: sum((x) => x.comp), cn: sum((x) => x.cn), wait: sum((x) => x.cms), comp2: sum((x) => Math.max(0, x.exit - x.first - x.cms)), end: sum((x) => x.end - x.exit) };
+      if (marks[i].name !== 'download') { T = T || { wall: 0, lin: 0, shn: 0, shc: 0, n: 0, start: 0, comp: 0, cn: 0, wait: 0, comp2: 0, end: 0 }; for (const k in T) T[k] += v[k]; }
+      const top = Object.entries(all.reduce((m, x) => (m[x.name] = (m[x.name] || 0) + 1, m), {})).sort((x, y) => y[1] - x[1]).slice(0, 4).map(([k, n]) => k + 'x' + n).join(' ');
+      rows.push(`${marks[i].name} ${r(v.wall)} ${r(v.lin)} | ${v.shn} ${r(v.shc)} | ${v.n} ${r(v.start)} ${r(v.comp)} ${v.cn}:${r(v.wait)} ${r(v.comp2)} ${r(v.end)}${top ? ' [' + top + ']' : ''}`);
+    }
+    if (T) rows.push(`total-of-steps ${r(T.wall)} ${r(T.lin)} | ${T.shn} ${r(T.shc)} | ${T.n} ${r(T.start)} ${r(T.comp)} ${T.cn}:${r(T.wait)} ${r(T.comp2)} ${r(T.end)}`);
+    rows.push('=== END ===');
+    for (const x of rows) print(x);
+  };
+  const line = (l) => {
+    l = l.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\r/g, '');
+    const t = performance.now();
+    if (/^realbench v\d/.test(l)) { marks = [{ name: 'header', t }]; return; }
+    if (!marks) return;
+    const m = STEP.exec(l);
+    if (m) marks.push({ name: m[1], t });
+    else if (/^REALBENCH v\d/.test(l)) { const mk = marks; marks = null; if (mk.length > 1) { marks = mk; report(); marks = null; } }
+  };
+  return {
+    log,
+    out(b) { part += dec.decode(b, { stream: true }); let i; while ((i = part.indexOf('\n')) >= 0) { line(part.slice(0, i)); part = part.slice(i + 1); } if (part.length > 4096) part = part.slice(-4096); },
+  };
+}
+
 async function dataToOpfs(dim) { // dim = the engine's dim-line printer
   let had = null; try { had = localStorage.getItem('inksoc-data-backend'); } catch (e) {}
   if (had === 'opfs') return true;
@@ -368,6 +415,7 @@ export function boot({ emit }) {
   let stLine = true; // app.js left its "[ .. ] Starting Linux" line open
   const out = (text) => { if (stLine) { stLine = false; text = '\r\x1b[2K' + text; } emit({ type: 'out', text }); };
   const dim = (s) => out('\x1b[2m' + s + '\x1b[0m\r\n');
+  const stepProf = /[?&]wasiprof=2/.test(location.search) ? makeStepProf((s) => setTimeout(() => dim(s), 300)) : null;
   const status = (s) => { s = s.slice(0, Math.max(20, ((size && size.cols) || 80) - 1)); emit({ type: 'out', text: '\r\x1b[2K\x1b[2m' + s + '\x1b[0m' }); stLine = true; }; // one row: a wrapped line would not be cleared
   let machine = '';
   // boot steps as lines, like unkernel.dev ([ .. ] / [ OK ] with times), so a slow start does not look frozen
@@ -509,7 +557,7 @@ export function boot({ emit }) {
       const out = (r.stdout || '').trim().split('\n').pop();
       return r.exitCode === 0 ? { ok: true } : { ok: false, msg: out.replace(/^ERROR: /, '').slice(0, 120) || 'offline?' };
     };
-    wasi = serveInkWasi(vm.vsock, { sid, fetchModule, catalogSha, catalogNow, refreshStub, prof: /[?&]wasiprof=1/.test(location.search), profOut: /[?&]wasiprof=1/.test(location.search) ? (x) => dim(x) : null, wasiWorkerUrl: new URL('wasi-worker.js?v=126', location.href).href, log: (x) => console.log('[inkwasi] ' + x) });
+    wasi = serveInkWasi(vm.vsock, { sid, fetchModule, catalogSha, catalogNow, refreshStub, profLog: stepProf ? stepProf.log : null, prof: /[?&]wasiprof=1/.test(location.search), profOut: /[?&]wasiprof=1/.test(location.search) ? (x) => dim(x) : null, wasiWorkerUrl: new URL('wasi-worker.js?v=126', location.href).href, log: (x) => console.log('[inkwasi] ' + x) });
     info.wasi = sw ? 'ready' : 'no service worker';
     setTimeout(() => { // CAT-NEWER: read the catalog once, after the boot work; CAT-NEWER2: then move installed programs (real files too)
       catalogNow(''); // whose build is not the catalog's to the mirror's new one, in the background (mirror only: never a big download)
@@ -884,7 +932,7 @@ export function boot({ emit }) {
         kernel: KERNEL, distro: DISTRO, memoryMiB: mem, net, disks, worker: WORKER, ...(cpus > 1 ? { cpus } : {}),
         cmdline: BOOT_CMDLINE + ' kw.user=' + CONSOLE_USER + tzArgs(), // item ROOT (owner 6/12): the console opens as root; TZ: the browser's time zone
         consoleSize: size,
-        onOutput: (b) => { ioAt = performance.now(); router.write(b); },
+        onOutput: (b) => { ioAt = performance.now(); router.write(b); if (stepProf) stepProf.out(b); },
         onDiskError: diskError,
         onProgress: (p) => { bootLine(p, last); if (p.stage !== last) { last = p.stage; info.stages.push([p.stage, Math.round(performance.now() - t0)]); } },
         log: (s) => console.log(s),
