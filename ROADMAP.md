@@ -282,6 +282,19 @@ Baseline: owner iPhone realbench v2, app v309, 10460 ms for 10 steps (9 OK, sqli
 | IPAD-JIT | owner 13/12: iPad (Safari and XeOS, iPadOS 27.2.1) crashed ~2 s into every start, the iPhone on the same version booted. BOOT-TRACE (#555, #556): died right after the kernel compiled. Cause: the SDK disables its JIT's WebAssembly tail calls on mobile WebKit by `Mobile/` in the user agent; iPad Safari sends the Mac user agent. Fix: KW_JIT_TAIL=0 on every iPhone/iPad (MacIntel + touch too), in the page and each engine Worker; `?jittail=1` = the SDK's choice | 1 | #556 |
 | CURL-SESSION | owner 13/12 (iPad XeOS): some sessions ~2.5x slower (realbench 17000-22000 vs ~8000) | **cause found (13/12, owner's iPad, XeOS)**: not curl, not memory filling up (8 rounds in a row: slow from round 1, no climb; swap 0; CPU idle), not reload (a reload stays slow, closing the window too when the option stays on). BusyBox loop 20000 (runs in the kernel): XeOS "keep in memory" only 1.06 s; "share memory info" only **4.73 s**; same option + `?pressure=0` **0.79 s**; both off 50000 = 1.71 s. So the page's PressureObserver('memory') (PRESSURE-ON #558) slows the kernel ~5x in XeOS. Fix PRESSURE-OFF2: observer off by default (`?pressure=1` to test). Vanishing output lines: not reproduced since; watch | 1 | **fixed (PRESSURE-OFF2)** |
 
+## Fila POST-BETA (owner 13/12: noted for later evaluation, nothing started; method: measure, check this file's history, independent review, goal before code)
+
+Done this week for reference: MOD-CACHE-FIX #570, STEPPROF #571/#572 (`?wasiprof=2`, `?wasimods=N`), WASIMODS-16 #573 (realbench run 2+ on the iPhone ~6000 -> ~4840 ms), REALBENCH-ISH #575. Same-device comparison (realbench 7 shared steps, runs 2-3, ms): iPhone 17 Pro Max a-Shell 1231 / InkShell Safari 2630 (2.1x) / iSH 102575; iPad a-Shell 1637 / InkShell XeOS 2795 (1.7x) / InkShell Safari 3575 (2.2x).
+
+| # | Item | Evidence so far | State |
+|---|---|---|---|
+| SH-CHOICE | which `/bin/sh` runs scripts. iPad, same build, STEPPROF run 2: Safari (dash WebAssembly, SH-DEFAULT, needs the service worker) 7173 ms vs XeOS (no service worker, so BusyBox sh) 5399 ms; the gap is outside the programs: no-program 1414 vs 415, shells alive 856 vs 0, 333 spawn+wait4 vs none; compute in programs about the same (4333 vs 3991). Dash wins pure shell loops (iPhone loop 100k: 0.125 s vs 2.27 s). Next: iPad Safari `?sh=busybox&wasiprof=2` to confirm, plus a loop-heavy script on both shells, then decide (per-script choice, cheaper dash spawn, or default) | open |
+| SHORT-PROGS | many short programs in a row (script, explore, edit steps) are 2-9x a-Shell. iPhone STEPPROF run 2 (16 kept): fast bridge calls ~0.1 ms each, ~6500 per run = ~800 ms; no-program ~1010; shells ~670; start ~180. Only lever never tried: answer simple calls (stat, open, read of a file) in the page. History: NOPROC/NOPROC2 dropped, BRIDGE-WARM closed. Depends on SH-CHOICE | idea, owner: "probably not worth it" |
+| IPAD-BIGFILE | inkcheck step 7 (200 MB file) on the iPad: 9040 ms XeOS (333 MB/s), 8380 ms Safari (425 MB/s) vs 2240 ms on the iPhone (833 MB/s); OK but 4x slower | watch |
+| IPAD-VS-IPHONE | iPad Safari vs iPhone Safari, same build, STEPPROF run 2: every part 1.27-1.39x slower on the iPad, compute inside programs included (4333 vs 3177): device, not InkShell? Not checked | open question |
+| XEOS-SW | XeOS never lets the service worker control the page (boot prints "[WebAssembly programs need the service worker...]" though programs run): no offline cache, no dash /bin/sh. In the message to Marian (owner sends) | waiting on XeOS |
+| GZIP-RC | `gzip -c /dev/null` returns rc=2 | minor, open |
+
 ## Fila SPEED (owner 7/12: after STABLE-1; the slow tools that can move closer to native)
 
 Idea: heavy work compiled ahead of time (C/Rust -> WASM, near native), Python and the shell only give orders; the browser's own JIT where it exists (JavaScript).
