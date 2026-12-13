@@ -795,7 +795,7 @@ export function boot({ emit }) {
     // one summary line when Linux is up (onUserspace): CPUs, memory, swap
     machine = 'Machine: ' + cpus + (cpus > 1 ? ' CPUs, ' : ' CPU, ') + mem + ' MiB of memory' + (swapMB > 0 && swapDev !== 0 ? ', swap ' + (swapMB >= 1024 ? Math.round(swapMB / 1024) + ' GB' : swapMB + ' MB') : '') +
       (cpus > 1 && !SMP ? ' (1 CPU used: more need an isolated page)' : '') + (swapWhy && swapWhy !== 'the setting' ? ' (swap capped: ' + swapWhy + ')' : '');
-    status('[ .. ] Starting Linux');
+    status('[ .. ] Starting Linux'); info.bootStep = 'relay'; // BOOT-TRACE2: the step the page was in (app.js saves info every 500 ms)
     // item R1: own relay first, then anura.pro, then the public mercurywork relay (the old Hub relay stays out)
     let net;
     if (m.network !== 'off' && q.get('net') !== '0') {
@@ -830,7 +830,8 @@ export function boot({ emit }) {
     }
     const disks = [];
     if (q.get('data') !== '0') {
-      lock = memData ? { mode: 'snapshot', release() {} } : await dataLock();
+      info.bootStep = 'dataLock'; lock = memData ? { mode: 'snapshot', release() {} } : await dataLock();
+      info.bootStep = 'dataToOpfs ' + lock.mode;
       // in memory (another tab, or BF1): a copy of the saved disk when it is at most 256 MiB, else a fresh /data
       const disk = { kind: 'data', template: 'bundled', mode: lock.mode, ...(lock.mode !== 'persistent' ? { snapshotLimit: 268435456 } : {}) };
       if (uk.diskGiB > 0) disk.size = uk.diskGiB * 1073741824; // the saved disk only grows (unkernel relabels it, the guest resizes its file system)
@@ -844,6 +845,7 @@ export function boot({ emit }) {
     swapIdx = swapSpecs ? swapSpecs.map((x, k) => disks.length + k) : [];
     if (swapSpecs) disks.push(...swapSpecs); // after /data: the guest finds them by their size (inksoc-uk-setup)
     info.swap = Object.assign({ disk: swapSpecs ? swapSpecs.length : 0, worker: WORKER, zram }, plan || {});
+    info.bootStep = 'createKernel'; info.bootDisks = disks.map((d) => ({ kind: d.kind, backend: d.backend || '', size: d.size ? Math.round(d.size / MiB) : 0, mode: d.mode || '' })); info.bootUk = { mem, cpus, worker: WORKER, smp: SMP, diskGiB: uk.diskGiB || 0, swapGiB, swapMB, zram, dataRoomMB };
     let last = '';
     // kernel log lines go to the browser console (important ones also to the terminal, dim); programs' output to xterm
     const router = new ConsoleRouter({
@@ -876,7 +878,7 @@ export function boot({ emit }) {
       if (lock) lock.release();
       return;
     }
-    info.vm = vm; info.bootMs = performance.now() - t0;
+    info.bootStep = 'kernel up'; info.vm = vm; info.bootMs = performance.now() - t0;
     try { info.dataBackend = q.get('data') !== '0' ? ((vm.disks || [])[0] || {}).backend || 'memory' : 'none'; } catch (e) {}
     // item S3: the swap disk must be the OPFS file; when the SDK could not open it, it gives a disk in memory instead: no swapon then
     if (swapSpecs) {

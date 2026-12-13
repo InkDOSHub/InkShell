@@ -424,7 +424,7 @@ function ukEngine() {
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
   const ss = (f) => { try { return f(sessionStorage); } catch (e) { return null; } };
   let leaving = false; addEventListener('pagehide', () => { leaving = true; }, { once: true });
-  import('./unkernel.js?v=189').then((mod) => {
+  import('./unkernel.js?v=190').then((mod) => {
     ss((s) => s.removeItem('uk-import-retry'));
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);
@@ -501,9 +501,10 @@ const traceStart = () => {
   let last = null; try { last = JSON.parse(localStorage.getItem(TRACE_KEY) || 'null'); } catch (e) {}
   window.__lastTrace = last;
   if (last && bootFallback) {
-    let g = null; try { g = (JSON.parse(last.uk) || {}).gc; } catch (e) {}
+    let g = null, U = {}; try { U = JSON.parse(last.uk) || {}; g = U.gc; } catch (e) {}
     const st = g && g.stats ? g.stats : null;
     term.write('\x1b[33m[BOOT-TRACE: the last start was last seen ' + (last.t / 1000).toFixed(1) + ' s in, ' + (last.booted ? 'after' : 'before') + ' the prompt; relay sockets ' + (st ? st.sockets + ', received ' + st.rxMB + ' MB, rotations ' + st.rotations + ', closes ' + JSON.stringify(st.closes || []).slice(0, 300) : 'none yet') + ']\x1b[0m\r\n');
+    term.write('\x1b[33m[BOOT-TRACE step: ' + JSON.stringify({ step: U.bootStep, stages: U.stages, disks: U.bootDisks, machine: U.bootUk, relay: U.relay, relayWaitMs: U.relayWaitMs, swap: U.swap }).slice(0, 900) + ']\x1b[0m\r\n');
     term.write('\x1b[2m[last screen: ' + JSON.stringify(last.tail.slice(-240)) + ']\x1b[0m\r\n');
     term.write('\x1b[2m[engine state: ' + last.uk.slice(0, 1500) + ']\x1b[0m\r\n');
   }
