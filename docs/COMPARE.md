@@ -181,4 +181,10 @@ Same page on the owner's Windows laptop (Intel Core i5-1235U, 8 GB), 2026-12-13 
 | OPFS write / read 64 MB | 659 / 2505 MB/s | 830 / 2796 MB/s | 896 / 3572 MB/s | 710 / 2481 MB/s |
 | Background | kept alive | kept alive | kept alive | kept alive |
 
-The WebAssembly loop takes about 180 ms on this PC and 88 ms on the iPad, which matches InkShell running faster on the iPhone and iPad than on this PC. Writing to the browser's storage is fast here (OPFS 659-896 MB/s), yet `inkcheck` wrote a 200 MB file into `/data` at only 7-22 MB/s in these browsers: that loss is in InkShell's own storage path (item PC-DISK in ROADMAP.md).
+The WebAssembly loop takes about 180 ms on this PC and 88 ms on the iPad, which matches InkShell running faster on the iPhone and iPad than on this PC. Writing to the browser's storage is fast here (OPFS 659-896 MB/s), yet `inkcheck` wrote a 200 MB file into `/data` at only 7-22 MB/s in these browsers: that loss is in InkShell's own storage path.
+
+### Notes from the Windows laptop run (2026-12-13, kept here, not a work item)
+
+- Speed: InkShell took 3.7x (Chrome) to 4.6x (Edge) the time of native Linux (WSL) on the same laptop; per step from 3.4x (logs, sqlite) to 12.6x (git), the steps with many short programs being the farthest.
+- Reach: the page opened and passed `inkcheck` 10/10 in Chrome, Brave, Edge and Firefox; realbench 10/10 OK in all four. Chrome took long to open the page the first time, then ran fine.
+- Writing to `/data` was slow in all four (200 MB file at 7-22 MB/s; saving a 256 KB marker 16-23 s; in Chrome one small "edit and save" took 10.7 s) although the browsers' own storage writes at 659-896 MB/s. On the iPhone the same step writes at 833 MB/s.
