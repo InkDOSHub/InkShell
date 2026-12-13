@@ -1,25 +1,45 @@
-# InkShell against other terminals
+# Comparing terminals: method and results
 
-The same test, `realbench`, on every platform: 10 everyday tasks on real data (the Lua source code): unpack, look around,
-edit, git, build C, logs, Python, SQLite, backup, a shell script. Times in ms, **smaller is better**. A step a platform
-cannot run shows `-`. Compare the totals of the steps both sides ran (the script prints each step).
+This page explains how we time InkShell next to other terminals, so anyone can repeat it and check our numbers.
 
-The script: <https://raw.githubusercontent.com/InkDOSHub/InkShell/main/overlay/usr/local/bin/realbench>
+Some limits apply to everything here:
 
-## The platforms
+- These are **our own limited tests**: one person, a few devices, a few runs.
+- They measure one workload. They do not rank the tools.
+- Every project listed here is good work with its own goals, and many inspired this one. A terminal that is slower on this script can be the better choice for you for other reasons.
 
-| Platform | What it is | Where it runs | Engine |
-|---|---|---|---|
-| **InkShell** | Alpine Linux on a real Linux kernel compiled to WebAssembly, in a web page | Safari (iPhone, iPad), XeOS, Chrome/Edge | Linux kernel in WebAssembly + WebAssembly builds of common tools (browser JIT) |
-| a-Shell | iOS app: a shell with native and WebAssembly command ports, not Linux | iPhone, iPad (App Store) | native iOS code |
-| iSH | iOS app: Alpine Linux (32-bit x86) on an x86 emulator | iPhone, iPad (App Store) | x86 interpreter (iOS allows no JIT to apps) |
-| JSLinux | Fabrice Bellard's PC emulator in a web page (Alpine and others) | any browser | x86 / RISC-V emulator in WebAssembly |
-| WebVM | Debian (32-bit x86) on CheerpX, in a web page | any modern browser | x86 to WebAssembly JIT |
-| Termux | Android app: Linux userland, native packages | Android only | native ARM code |
+## Method
 
-## How to run it on each one
+**The workload.** `realbench` is one POSIX `sh` script, and it runs the same way everywhere ([source](https://raw.githubusercontent.com/InkDOSHub/InkShell/main/overlay/usr/local/bin/realbench)). Its 10 steps are everyday terminal work on real data, the Lua 5.4.6 source code (about 360 KB):
 
-**InkShell** (any browser above): type `realbench`. It installs git, python3, sqlite and clang once if missing.
+1. unpack (`tar`)
+2. look around (`find`, `grep`, `wc`, `sort`, `awk`)
+3. edit every C file (`sed`, `diff`)
+4. version control (`git init`, commit, diff, commit)
+5. compile two C files (`clang`)
+6. a 100,000-line web log (`awk`, `sort`, `uniq`, `grep`)
+7. the same log in Python
+8. the log in SQLite
+9. a backup and restore (`tar`, `sha256sum`, `diff`)
+10. a shell script with functions, loops and pipes
+
+**What it measures.** For each step, the time from start to end, read from the system clock in ms. Smaller is better. The download of the data is shown apart and is not in the total, because it depends on the network.
+
+**What counts as OK.** A step is OK only if its output has the expected result and no crash line (trap, signal, `Killed`). A fast step that failed does not count as fast. A step whose program is missing shows `-`.
+
+**How to compare.**
+- Compare totals only over the steps both sides ran.
+- The "8 steps" figure leaves out build and python, the two steps our a-Shell baseline did not include.
+- Run twice and keep the second run. The first one installs packages and loads programs for the first time.
+- Use the same device for both sides, with nothing heavy running.
+
+**What it does not measure.** It does not measure start-up time, network speed, very large files, long-running servers, graphics, battery use or how well each tool fits your work.
+
+**Known noise.** On a phone, runs of the same build differ by about 5-15% (heat, background work, battery saving). A difference smaller than that is not a result.
+
+## How to run it
+
+**InkShell** (Safari on iPhone/iPad, XeOS, Chrome/Edge): type `realbench`. The first time, it installs git, python3, sqlite and clang.
 
 **a-Shell:**
 ```sh
@@ -34,11 +54,12 @@ curl -o realbench https://raw.githubusercontent.com/InkDOSHub/InkShell/main/over
 sh realbench
 ```
 
-**JSLinux** (bellard.org/jslinux, choose an Alpine Linux VM): same as iSH. If the VM has no network, download `realbench` and
-`https://www.lua.org/ftp/lua-5.4.6.tar.gz` on the device, put both in with the VM's upload button, then
-`REALBENCH_TGZ=lua-5.4.6.tar.gz sh realbench`.
+**JSLinux** (bellard.org/jslinux, an Alpine Linux VM): same commands as iSH. If the VM has no network:
+1. On the device, download `realbench` and <https://www.lua.org/ftp/lua-5.4.6.tar.gz>.
+2. Put both into the VM with its upload button.
+3. Run `REALBENCH_TGZ=lua-5.4.6.tar.gz sh realbench`.
 
-**WebVM** (webvm.io): `apt` needs its network option. Without it, upload both files as for JSLinux and use `REALBENCH_TGZ`.
+**WebVM** (webvm.io): installing packages needs its network option. Without it, upload both files as for JSLinux and use `REALBENCH_TGZ`.
 
 **Termux** (Android):
 ```sh
@@ -47,34 +68,56 @@ curl -o realbench https://raw.githubusercontent.com/InkDOSHub/InkShell/main/over
 sh realbench
 ```
 
-Paste the last line (`REALBENCH v2 ...`) of each run here or in an issue.
+Send the last line it prints (`REALBENCH v2 ...`), with device, OS version and app or browser, as an issue. We add every result here, including the ones where InkShell is slower.
 
-## Results
+## Results so far
 
-Same device where possible. Run each twice; keep the second (the first one installs and warms up).
+All times in ms (smaller is better). Empty rows are not measured yet.
 
-| Platform | Device | Browser / app | Total of 10 | 8 steps (without build and python) | Steps OK | Date |
+| Platform | Device | App / browser | Total of 10 | 8 steps (without build and python) | Steps OK | Date |
 |---|---|---|---|---|---|---|
 | a-Shell | iPhone 17 Pro Max | app | - | 1512 | 8 | 2026-12-11 |
-| InkShell 1.0 beta 1 | iPhone 17 Pro Max | Safari, iOS 27.2.1 | 6580 | 4050 (2.7x a-Shell) | 10 | 2026-12-12 |
-| InkShell 1.0 beta 1 | iPad | XeOS, iPadOS 27.2.1 | 7200 | 3680 (2.4x a-Shell) | 10 | 2026-12-13 |
+| InkShell 1.0 beta 1 | iPhone 17 Pro Max | Safari, iOS 27.2.1 | 6580 | 4050 | 10 | 2026-12-12 |
+| InkShell 1.0 beta 1 | iPad | XeOS, iPadOS 27.2.1 | 7200 | 3680 | 10 | 2026-12-13 |
 | a-Shell | iPad | app | | | | |
 | iSH | iPad | app | | | | |
 | JSLinux | iPad | XeOS | | | | |
 | WebVM | iPad | XeOS | | | | |
-| Termux | (Android) | app | | | | |
+| Termux | Android | app | | | | |
 
-## Reading the numbers fairly
+What we saw in our runs: InkShell took about 2.4-2.7x the time a-Shell took on the 8 shared steps. a-Shell runs its commands as native iOS code, InkShell runs a Linux system inside a web page, and the gap reflects that.
 
-- a-Shell runs native iOS code and is not a Linux system: it is the speed ceiling, and InkShell is about 2.5x behind it.
-- iSH, JSLinux and WebVM run a real Linux like InkShell does, but by emulating an x86 processor; InkShell runs its Linux in
-  WebAssembly and its common tools as WebAssembly builds at JIT speed. They are the fair comparison for "a real Linux on an iPad".
-- What else counts besides speed: a real kernel (processes, `/proc`, permissions), a package manager, offline use, nothing to
-  install, files kept between visits. See the README and [LIMITS](LIMITS.md).
+## The platforms, as we understand them
 
-## The browser itself (XeOS against Safari)
+Short descriptions for context, from the projects' own pages. Corrections are welcome.
 
-`bench/xeos.html` (open <https://hub.inkdos.workers.dev/InkShell/bench/xeos.html>) checks what a browser gives a web
-terminal: device memory and memory pressure sharing, the WebAssembly features the engine needs (JSPI, memory64, tail calls,
-threads, SIMD), storage quota and persistence, how much memory a page can take, whether the page survives in the background,
-Worker start time and private storage speed. Run it in XeOS and in Safari on the same device and compare the two summaries.
+| Platform | What it is | Runs on |
+|---|---|---|
+| InkShell | Alpine Linux on a Linux kernel compiled to WebAssembly, in a web page; common tools also as WebAssembly builds | Safari (iPhone, iPad), XeOS, Chrome/Edge |
+| [a-Shell](https://github.com/holzschu/a-shell) | an iOS terminal app with many Unix commands built for iOS (native and WebAssembly) | iPhone, iPad |
+| [iSH](https://github.com/ish-app/ish) | an iOS app that runs Alpine Linux (x86) through an x86 emulation layer | iPhone, iPad |
+| [JSLinux](https://bellard.org/jslinux/) | Fabrice Bellard's PC emulator (TinyEMU) in a web page, with several Linux systems | any browser |
+| [WebVM](https://webvm.io) | Debian (x86) running on CheerpX, an x86 virtualization engine for the browser | modern browsers |
+| [Termux](https://termux.dev) | a Linux environment and package collection for Android | Android |
+
+Things besides speed that may matter to you:
+- whether it is a full Linux system (kernel, processes, `/proc`, packages);
+- whether it works offline;
+- whether you need to install an app;
+- where your files are kept;
+- how it fits your device's Files and Share features.
+
+Each tool makes different choices here.
+
+## The browser itself (XeOS and Safari)
+
+[`bench/xeos.html`](../bench/xeos.html) (online: <https://hub.inkdos.workers.dev/InkShell/bench/xeos.html>) shows what a browser gives a web terminal:
+
+- device memory and memory pressure sharing;
+- the WebAssembly features the engine needs (JSPI, memory64, tail calls, threads, SIMD);
+- storage quota and persistence;
+- how much memory a page can take;
+- whether the page survives in the background;
+- Worker start time and private storage speed.
+
+It sends nothing anywhere. Run it in two browsers on the same device and compare the summaries it prints.
