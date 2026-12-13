@@ -196,9 +196,11 @@ Speed only counts the steps a terminal ran, so the number of steps matters too:
 | Terminal | Steps OK of 10 | Missing out of the box |
 |---|---|---|
 | InkShell (Safari, XeOS, Chrome, Brave, Edge, Firefox) | 10 | none: git, clang and sqlite install with `apk add` (realbench does it on the first run) |
-| a-Shell (iPhone, iPad) | 7 | git, the C build and sqlite3 were not installed in our runs; a-Shell offers them with `pkg install git llvm-22 sqlite3`, so a full 10-step run is possible there |
+| a-Shell (iPhone, iPad) | 7 without packages; 8 after `pkg install git llvm-22 sqlite3` (iPhone, 13/12) | with the packages the C build runs (fast: 60 ms on run 2); `git` is a wrapper around lg2, which has no `git add -A`, so the git step fails; `sqlite3` was still not found right after `pkg install` |
 | iSH | 10 (after `apk add`, including `musl-dev`) | none, at about 30x InkShell's time |
 | Ubuntu in WSL (native) | 10 | none |
+
+With a-Shell's packages on the iPhone 17 Pro Max (run 2, ms): extract 47, explore 24, edit 328, build 60, logs 646, python 133, backup 186, script 82 = 1506 on the 8 steps both ran; InkShell on the same iPhone (runs 2-3): 3640 on those 8, so 2.4x. The C build is where a-Shell is far ahead (60 vs 945 ms).
 
 So the a-Shell ratios above (1.7-2.2x) cover only the 7 steps a-Shell could run; the 3 heavier steps (git, build, sqlite: 2.1-3.0 s on InkShell on these devices) are not in its total.
 
