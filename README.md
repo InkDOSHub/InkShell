@@ -48,7 +48,11 @@ inkcheck                  # a 10-step reliability check of your device
 | InkShell, iPad, XeOS app (iPadOS 27.2.1) | 3.7 s | 2.4x |
 | InkShell, iPhone 17 Pro Max, Safari (iOS 27.2.1) | 3.8-4.1 s | 2.5-2.7x |
 
-A real Linux kernel in a web page at about 2.5x a native iOS terminal. Heavy CPU work (big compiles, compression) is slower: see [docs/LIMITS.md](docs/LIMITS.md) for measured numbers.
+A real Linux kernel in a web page at about 2.5x a native iOS terminal. Heavy CPU work (big compiles, compression) is slower: see [docs/LIMITS.md](docs/LIMITS.md) for measured numbers. Against iSH, JSLinux, WebVM and Termux: [docs/COMPARE.md](docs/COMPARE.md) (the same script, how to run it on each).
+
+## Security
+
+No analytics, no tracking, no third-party scripts, no secrets in the code; Linux runs inside the browser tab. Review and findings: [docs/SECURITY.md](docs/SECURITY.md). Check your own terminal with `seccheck` ([bench/](bench/README.md)).
 
 ## Known issues (1.0 beta 1)
 
