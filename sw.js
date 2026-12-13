@@ -94,7 +94,12 @@ async function keep(c, u) {
 }
 
 async function store(c, u, r) {
-  await c.put(u.href, r);
+  // item BOOT-CACHE: keep a whole copy only. A download cut short (iPad XeOS) stored as the file broke every later start
+  const enc = r.headers.get('content-encoding'), cl = +r.headers.get('content-length') || 0;
+  const b = await r.blob();
+  if (cl && !enc && b.size !== cl) return;
+  const h = new Headers(r.headers); if (enc) { h.delete('content-encoding'); h.delete('content-length'); } // the body is decoded
+  await c.put(u.href, new Response(b, { status: r.status, statusText: r.statusText, headers: h }));
   blobs.delete(u.href); // read the new copy, never one from a deleted cache (WebKit: its bytes are gone)
   for (const k of await c.keys()) { // older versions of the same file
     const o = new URL(k.url);

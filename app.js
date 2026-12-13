@@ -212,6 +212,18 @@ let bootFallback = '';
   if (fixU) saveUKP();
   window.__bootFallback = bootFallback;
 }
+// item BOOT-CACHE (owner 13/12, iPad XeOS reloading at every start, always right after "Checked browser features"): a cached
+// engine file cut short (XeOS often fails to store the big downloads) breaks every start the same way. After a start that did
+// not reach the prompt, the versioned files (kernel, Alpine image, overlay, scripts: ?v=) are dropped from the page's cache
+// before the engine loads, so this start fetches them again from the network (sw.js also refuses to store a short copy).
+// Catalog modules (?sha=) stay: inkwasi checks their sha256 anyway.
+const cacheFix = bootFallback && self.caches ? caches.open('inkshell-files-1').then(async (c) => {
+  let n = 0;
+  for (const k of await c.keys()) if (new URL(k.url).searchParams.has('v')) { await c.delete(k); n++; }
+  try { const sw = navigator.serviceWorker && navigator.serviceWorker.controller; if (sw) sw.postMessage({ erased: true }); } catch (e) {}
+  window.__cacheFix = n;
+  if (n) term.write('\x1b[2m[' + n + ' saved engine files dropped: this start fetches them again from the network]\x1b[0m\r\n');
+}).catch(() => {}) : Promise.resolve();
 const bootMark = (on) => { try { if (on) localStorage.setItem(BOOT_KEY, JSON.stringify({ at: Date.now() })); else localStorage.removeItem(BOOT_KEY); } catch (e) {} };
 // item H7: a session that reached the prompt and then ended without pagehide (Safari closed the tab for memory, or iOS killed it)
 // leaves ALIVE_KEY behind. The next load only SUGGESTS one memory step lower in Settings > Memory; it never changes the setting
@@ -408,7 +420,7 @@ function stop(save) {
 let w = null, starting = false;
 const swOn = () => !!(navigator.serviceWorker && navigator.serviceWorker.controller);
 if (navigator.serviceWorker) {
-  navigator.serviceWorker.register('sw.js?v=15').catch(() => {});
+  navigator.serviceWorker.register('sw.js?v=16').catch(() => {});
 }
 let ctrl = false;
 const send = (t) => { if (w) w.postMessage({ type: 'key', data: t }); };
@@ -424,7 +436,7 @@ function ukEngine() {
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
   const ss = (f) => { try { return f(sessionStorage); } catch (e) { return null; } };
   let leaving = false; addEventListener('pagehide', () => { leaving = true; }, { once: true });
-  import('./unkernel.js?v=189').then((mod) => {
+  cacheFix.then(() => import('./unkernel.js?v=189')).then((mod) => {
     ss((s) => s.removeItem('uk-import-retry'));
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);
