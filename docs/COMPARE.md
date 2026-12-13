@@ -89,7 +89,7 @@ All times in ms (smaller is better). Empty rows are not measured yet.
 | InkShell build 343 | iPad (iPad15,7) | XeOS, iPadOS 27.2.1 | 5175 | 7 steps as a-Shell: 2795 | 10 | 2026-12-13 |
 | InkShell build 343 | iPad (iPad15,7) | Safari, iPadOS 27.2.1 | 6615 | 7 steps as a-Shell: 3575 | 10 | 2026-12-13 |
 | a-Shell | iPad (iPad15,7) | app | - | 7 steps: 1637 | 7 | 2026-12-13 |
-| Ubuntu in WSL (native x86_64) | Windows PC | - | 2109 | 7 steps: 1427 | 10 | 2026-12-13 |
+| Ubuntu in WSL (native x86_64) | Windows laptop, Intel Core i5-1235U, 8 GB | - | 2109 | 7 steps: 1427 | 10 | 2026-12-13 |
 | InkShell build 343 | same Windows PC | Chrome | 7855 | - | 10 | 2026-12-13 |
 | InkShell build 343 | same Windows PC | Brave | 9250 | - | 10 | 2026-12-13 |
 | InkShell build 343 | same Windows PC | Firefox | 9465 | - | 10 | 2026-12-13 |
@@ -168,7 +168,7 @@ First results, owner's iPad, iPadOS 27.2.1, 2026-12-13 (XeOS with "Share approxi
 
 Same engine (WebKit), so speed is the same; the clear difference in this run is the storage quota.
 
-Same page on the owner's Windows PC, 2026-12-13 (bigger is better for MB/s and memory, smaller for ms):
+Same page on the owner's Windows laptop (Intel Core i5-1235U, 8 GB), 2026-12-13 (bigger is better for MB/s and memory, smaller for ms):
 
 | Item | Chrome | Brave | Edge | Firefox |
 |---|---|---|---|---|
