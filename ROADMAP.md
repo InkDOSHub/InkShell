@@ -293,6 +293,7 @@ Done this week for reference: MOD-CACHE-FIX #570, STEPPROF #571/#572 (`?wasiprof
 | IPAD-BIGFILE | inkcheck step 7 (200 MB file) on the iPad: 9040 ms XeOS (333 MB/s), 8380 ms Safari (425 MB/s) vs 2240 ms on the iPhone (833 MB/s); OK but 4x slower | watch |
 | IPAD-VS-IPHONE | iPad Safari vs iPhone Safari, same build, STEPPROF run 2: every part 1.27-1.39x slower on the iPad, compute inside programs included (4333 vs 3177): device, not InkShell? Not checked | open question |
 | XEOS-SW | XeOS never lets the service worker control the page (boot prints "[WebAssembly programs need the service worker...]" though programs run): no offline cache, no dash /bin/sh. In the message to Marian (owner sends) | waiting on XeOS |
+| BOOT-CACHE | idea from PR #553 (closed 13/12): after a start that does not reach the prompt, drop the cached engine files and fetch them again; sw.js keeps a copy only when its size matches content-length. Closed because the iPad restart loop was IPAD-JIT (#556), not a cut-short file. Only if a cut-short cached file is ever seen | idea |
 | GZIP-RC | `gzip -c /dev/null` returns rc=2 | minor, open |
 
 ## Fila SPEED (owner 7/12: after STABLE-1; the slow tools that can move closer to native)
