@@ -3,7 +3,8 @@
 # The data is the source of the Lua language (lua.org, a real C project, ~370 KB). Each step runs once, as in real use
 # (the first start of a program counts). No step depends on the network except the download (timed apart).
 #   InkShell:  realbench                (installs git, python3, sqlite, clang once if missing; REALBENCH_INSTALL=0 = no;
-#                                        REALBENCH_TGZ=FILE = use a local lua tarball instead of the download)
+#                                        REALBENCH_TGZ=FILE = use a local lua tarball instead of the download;
+#                                        REALBENCH_CLOCK=py|uptime|date = force the clock)
 #   a-Shell:   curl -o realbench https://raw.githubusercontent.com/InkDOSHub/InkShell/main/overlay/usr/local/bin/realbench
 #              sh realbench             (one command per line in a-Shell)
 # The last line (REALBENCH ...) is the one to paste for a comparison. Times in ms, smaller is better. "-" = program missing.
@@ -13,11 +14,13 @@ URL=https://www.lua.org/ftp/$LUA.tar.gz
 ck=
 case $(date +%s%N 2>/dev/null) in *[!0-9]*|'') ;; ?????????????*) ck=date ;; esac
 [ -z "$ck" ] && [ -r /proc/uptime ] && ck=uptime
+case $REALBENCH_CLOCK in date|uptime|py|seconds) ck=$REALBENCH_CLOCK ;; esac # force a clock if the detected one fails
 [ -z "$ck" ] && command -v python3 >/dev/null 2>&1 && ck=py
 now() {
   case $ck in
     date) n=$(date +%s%N); echo $((n / 1000000)) ;;
-    uptime) read -r u _ < /proc/uptime; f=${u#*.}; f=${f#0}; echo $((${u%.*} * 1000 + ${f:-0} * 10)) ;;
+    # head -c, not read: iSH's /proc/uptime has no end, so `read` waited forever (owner's iPad, 13/12)
+    uptime) u=$(head -c 40 /proc/uptime); u=${u%% *}; f=${u#*.}; f=${f#0}; echo $((${u%.*} * 1000 + ${f:-0} * 10)) ;;
     py) python3 -c 'import time; print(int(time.time() * 1000))' ;;
     *) echo $(($(date +%s) * 1000)) ;;
   esac
