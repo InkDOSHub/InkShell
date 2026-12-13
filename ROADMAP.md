@@ -293,6 +293,8 @@ Done this week for reference: MOD-CACHE-FIX #570, STEPPROF #571/#572 (`?wasiprof
 | IPAD-BIGFILE | inkcheck step 7 (200 MB file) on the iPad: 9040 ms XeOS (333 MB/s), 8380 ms Safari (425 MB/s) vs 2240 ms on the iPhone (833 MB/s); OK but 4x slower | watch |
 | IPAD-VS-IPHONE | iPad Safari vs iPhone Safari, same build, STEPPROF run 2: every part 1.27-1.39x slower on the iPad, compute inside programs included (4333 vs 3177): device, not InkShell? Not checked | open question |
 | XEOS-SW | XeOS never lets the service worker control the page (boot prints "[WebAssembly programs need the service worker...]" though programs run): no offline cache, no dash /bin/sh. In the message to Marian (owner sends) | waiting on XeOS |
+| PC-DISK | owner's Windows PC (13/12), inkcheck 10/10 everywhere but slow writes: step 7 (200 MB) Brave 16410 ms (21 MB/s write), Edge 37850 ms (7 MB/s), Firefox 51340 ms (11 MB/s) vs iPhone 833 MB/s; step 10 (persist marker, 256 KB) 16-23 s vs 50-160 ms on iPhone/iPad. realbench itself is not slowed (it works in /tmp). Storage path on Windows (OPFS / IndexedDB) not looked at yet | open |
+| PC-SPEED | same PC: native Ubuntu in WSL 2109 ms vs InkShell ~9500 ms (Brave 9250, Edge 9805, Firefox 9465; runs 2-3) = 4.5x; the iPhone runs InkShell in 4770. Per step 3.4x (logs, sqlite) to 12.6x (git). Chrome still loading slowly (owner) | measured |
 | GZIP-RC | `gzip -c /dev/null` returns rc=2 | minor, open |
 
 ## Fila SPEED (owner 7/12: after STABLE-1; the slow tools that can move closer to native)
