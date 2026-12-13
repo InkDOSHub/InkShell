@@ -188,3 +188,10 @@ The WebAssembly loop takes about 180 ms on this PC and 88 ms on the iPad, which 
 - Speed: InkShell took 3.7x (Chrome) to 4.6x (Edge) the time of native Linux (WSL) on the same laptop; per step from 3.4x (logs, sqlite) to 12.6x (git), the steps with many short programs being the farthest.
 - Reach: the page opened and passed `inkcheck` 10/10 in Chrome, Brave, Edge and Firefox; realbench 10/10 OK in all four. Chrome took long to open the page the first time, then ran fine.
 - Writing to `/data` was slow in all four (200 MB file at 7-22 MB/s; saving a 256 KB marker 16-23 s; in Chrome one small "edit and save" took 10.7 s) although the browsers' own storage writes at 659-896 MB/s. On the iPhone the same step writes at 833 MB/s.
+
+### Speed across platforms, with the hardware taken out (2026-12-13)
+
+Two ways to compare platforms whose devices differ (smaller is better in both):
+
+1. **InkShell / a local reference on the same device** (realbench, runs 2-3): iPad XeOS 1.7x a-Shell, iPhone Safari 2.1x a-Shell, iPad Safari 2.2x a-Shell, Windows laptop Chrome 3.7x native Linux (WSL), Brave 4.4x, Firefox 4.5x, Edge 4.6x. a-Shell is native iOS code but ran only 7 steps; WSL is native Linux and ran all 10, so the two references are not the same kind.
+2. **realbench total / the browser's WebAssembly loop** (`bench/xeos.html`, "wasm loop 100M"): the loop measures one core of the device in the browser, so the ratio is roughly "realbench in loop units". iPad XeOS 5175 / 88 = 59, iPad Safari 6615 / 88 = 75, laptop Chrome 7855 / 192 = 41, Brave 9250 / 172 = 54, Firefox 9465 / 182 = 52, Edge 9805 / 185 = 53. iPhone: the loop was not run yet. One loop is a rough measure of a device (no memory, no storage, no system calls), so read this as a hint only.
