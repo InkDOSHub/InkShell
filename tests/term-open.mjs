@@ -68,19 +68,27 @@ try {
   // the clipboard of this "device": a page-side fake (headless browsers refuse the real one without a tap)
   await p.evaluate(() => { window.__clip = 'from the iPad\nline 2'; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (t) => { window.__copied = t; return Promise.resolve(); }, readText: () => Promise.resolve(window.__clip) } }); });
 
-  // 1. pbcopy: OSC 52 -> the clipboard (here at once; in Safari after the Copy tap)
-  const c = await run("printf 'héllo\\nworld' | pbcopy", 20000);
-  const copied = await waitFor(() => p.evaluate(() => window.__copied), 5000);
-  check(!!c && copied === 'héllo\nworld', `pbcopy copied ${JSON.stringify(copied)}`);
-  if (copied !== 'héllo\nworld') note((c || lastScr || '').replace(/\s+$/, '').split('\n').slice(-5).join(' | ').slice(-400));
-  // without a working clipboard the Copy button shows, and its tap copies
-  await p.evaluate(() => { window.__copied = null; window.__deny = true; const wt = (t) => window.__deny ? Promise.reject(new Error('NotAllowed')) : (window.__copied = t, Promise.resolve()); navigator.clipboard.writeText = wt; });
-  await run("echo second | pbcopy", 20000);
+  // SEC-FIX2: a start that reached the prompt keeps no trace (with screen text) in localStorage
+  const tr = await waitFor(() => p.evaluate(() => localStorage.getItem('inkshell-trace') === null ? 'gone' : null), 5000);
+  check(tr === 'gone', 'no boot trace kept after a good start (SEC-FIX2)');
+  // 1. pbcopy: OSC 52 -> a Copy button first (SEC-FIX1: never a silent copy, any output can carry the sequence), its tap copies
+  const c = await run("printf 'h\u00e9llo\\nworld' | pbcopy", 20000);
   const at = await waitFor(askText, 5000);
-  check(!!at && /Copy/.test(at), `no clipboard without a tap: button "${(at || '').slice(0, 60)}"`);
-  await p.evaluate(() => { window.__deny = false; }); await p.click('#ask button:not(.x)');
-  const c2 = await waitFor(() => p.evaluate(() => window.__copied), 5000);
-  check(c2 === 'second\n', `Copy tap copied ${JSON.stringify(c2)}`);
+  await p.waitForTimeout(500);
+  const early = await p.evaluate(() => window.__copied);
+  check(!!c && !!at && /Copy/.test(at) && early == null, `pbcopy asks first, nothing copied before the tap: button "${(at || '').slice(0, 60)}", copied ${JSON.stringify(early)}`);
+  await p.click('#ask button:not(.x)');
+  const copied = await waitFor(() => p.evaluate(() => window.__copied), 5000);
+  check(copied === 'h\u00e9llo\nworld', `Copy tap copied ${JSON.stringify(copied)}`);
+  if (copied !== 'h\u00e9llo\nworld') note((c || lastScr || '').replace(/\s+$/, '').split('\n').slice(-5).join(' | ').slice(-400));
+  // a browser that refuses even after the tap: a dim note, no error
+  await p.evaluate(() => { window.__copied = null; navigator.clipboard.writeText = () => Promise.reject(new Error('NotAllowed')); });
+  await run("echo second | pbcopy", 20000);
+  const at2 = await waitFor(askText, 5000);
+  if (at2) await p.click('#ask button:not(.x)');
+  const scr = await waitFor(() => p.evaluate(() => { const b = term.buffer.active; let t = ''; for (let i = 0; i < b.length; i++) t += b.getLine(i).translateToString(true) + '\n'; return /did not allow the copy/.test(t) ? t : null; }), 5000);
+  check(!!at2 && !!scr, 'refused copy: button, then "did not allow" note');
+  await p.evaluate(() => { navigator.clipboard.writeText = (t) => { window.__copied = t; return Promise.resolve(); }; });
 
   // 2. pbpaste: the Paste tap -> the clipboard text on stdout
   await p.evaluate(() => term.clear());

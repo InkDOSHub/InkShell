@@ -8,7 +8,7 @@ The first full review was SEC1 (2026-12-03, 13 findings); this one re-checks tho
 - **No backdoor found.** The page sends nothing about you anywhere: no analytics, no tracking, no third-party scripts (xterm.js is in `vendor/`). The only network traffic is what you start (`apk`, `curl`, `git`...) plus the program files the page loads from its own site.
 - **No secret in the repository** (scanned for GitHub, AWS, Slack and private-key patterns; the relay token is made per visit and never stored in the code).
 - **Linux runs inside the browser tab.** Root inside it has no password on purpose. A program inside cannot reach your device's files, other apps or other sites: only what the browser gives a web page, and only the files you hand it (Files, Mount, `get`).
-- Two small findings to fix (below, 1 and 2). Neither lets a web site or another person into your terminal.
+- Two small findings (below, 1 and 2) were fixed in build 338. Neither let a web site or another person into your terminal.
 
 ## How to check it yourself
 
@@ -37,7 +37,7 @@ Result on a fresh start in CI (Chromium, build 337): `SECCHECK v1 aarch64: 0 WAR
 | Area | Result |
 |---|---|
 | Text from Linux shown in the page (monitor, files list, messages) | escaped, never HTML (SEC1 fix still in place: `monitor.js` `esc()`) |
-| Terminal escape sequences a program can print | title changes unused; links open only on a tap, `http(s)` only, `noopener`; `open URL` asks first; `open FILE` / `get` only open the page's own Files panel or ask; pbcopy: see finding 1 |
+| Terminal escape sequences a program can print | title changes unused; links open only on a tap, `http(s)` only, `noopener`; `open URL` asks first; `open FILE` / `get` only open the page's own Files panel or ask; pbcopy asks with one tap before it copies (finding 1, fixed) |
 | Files viewed in a new tab | `.html` is served as plain text (SEC1 finding 3 fixed); known types go to InkDOS Hub viewers |
 | Address options | `?wisp=` takes only `wss://` and shows a banner for a relay that is not ours (SEC3) |
 | Service worker | answers only its own origin; caches only versioned files of its own origin |
@@ -99,13 +99,13 @@ git log -p main -- . ':!vendor' ':!*.wasm' ':!*.tar' | grep -nE "(ghp_|github_pa
 
 | # | Level | Finding | Effect | Proposed fix |
 |---|---|---|---|---|
-| 1 | low-medium | **pbcopy escape (OSC 52) sets the clipboard without asking** where the browser allows it (Chrome/Edge on a computer). Safari needs a tap, so there it already asks. | `cat` of a hostile text file could put a command in the clipboard ("pastejacking"); it runs only if you paste it yourself. | always ask with one tap ("Copy N bytes from the terminal?") |
-| 2 | low | **BOOT-TRACE keeps the last lines of the screen** (first ~90 s after a start) in the browser's localStorage and never deletes it. | Something printed right after a start stays in this browser's storage of the site. | keep the trace only when a start fails; delete it after a good start |
+| 1 | low-medium | **pbcopy escape (OSC 52) set the clipboard without asking** where the browser allows it (Chrome/Edge on a computer). Safari needed a tap, so there it already asked. | `cat` of a hostile text file could put a command in the clipboard ("pastejacking"); it runs only if you paste it yourself. | **fixed (build 338):** always one tap ("Copy N bytes to the clipboard?", with the start of the text); test `tests/term-open.mjs` checks nothing is copied before the tap |
+| 2 | low | **BOOT-TRACE kept the last lines of the screen** (first ~90 s after a start) in the browser's localStorage and never deleted it. | Something printed right after a start stayed in this browser's storage of the site. | **fixed (build 338):** the trace is deleted when a start reaches the prompt (and an old one at the next load); kept only for a start that failed; `tests/term-open.mjs` checks it |
 | 3 | info | `inkmenu` downloads and runs the InkDOS Hub menu (Python) from `hub.inkdos.workers.dev` over HTTPS when you type it. | Same trust as the page itself (same site and owner). | none (documented) |
 | 4 | info | If our relay is unreachable, the backup relays are third-party (`anura.pro`, `mercurywork.shop`). | They see which hosts the Linux connects to and how much; HTTPS stays encrypted end to end; plain `http://` is readable by them. | choose "Off" or a relay of your own in Settings for sensitive work |
 | 5 | info | InkShell shares its web origin with the other InkDOS Hub apps (SEC1 finding 4, ROADMAP SEC6). | A bug in another Hub app could read InkShell's browser storage. | SEC6: InkShell on its own origin (after the beta) |
 
-Findings 1 and 2 are small page changes. The beta is frozen, so they wait for the owner's OK as fixes.
+Findings 1 and 2 were fixed as security repairs of the frozen beta (owner's OK, 13/12; PR #562).
 
 ## Reporting a problem
 

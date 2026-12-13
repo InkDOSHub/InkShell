@@ -492,6 +492,9 @@ const traceSave = (end) => {
     localStorage.setItem(TRACE_KEY, JSON.stringify({ at: new Date().toISOString(), t: Math.round(performance.now() - traceT0), booted: ukBooted, end: end || '', ua: navigator.userAgent.slice(0, 160), mem: UKP.mem || 0, tail: traceTail.slice(-700), uk: uk.slice(0, 6000) }));
   } catch (e) {}
 };
+// SEC-FIX2 (security review 13/12, docs/SECURITY.md finding 2): the trace (with the last screen text) is kept only while a start
+// has not reached the prompt; a good start deletes it, so nothing printed after the prompt stays in this browser's storage
+const traceDone = () => { if (traceTimer) { clearInterval(traceTimer); traceTimer = null; } traceTail = ''; try { localStorage.removeItem(TRACE_KEY); } catch (e) {} };
 const traceStart = () => {
   traceT0 = performance.now(); traceTail = '';
   if (traceTimer) clearInterval(traceTimer);
@@ -500,6 +503,7 @@ const traceStart = () => {
 {
   let last = null; try { last = JSON.parse(localStorage.getItem(TRACE_KEY) || 'null'); } catch (e) {}
   window.__lastTrace = last;
+  if (last && !bootFallback) { try { localStorage.removeItem(TRACE_KEY); } catch (e) {} } // SEC-FIX2: an old trace of a good start (builds 335-337)
   if (last && bootFallback) {
     let g = null, U = {}; try { U = JSON.parse(last.uk) || {}; g = U.gc; } catch (e) {}
     const st = g && g.stats ? g.stats : null;
@@ -525,7 +529,7 @@ function start() {
     if (m.type === 'out') {
       term.write(m.text); if (traceTimer) traceTail = (traceTail + traceTxt(m.text)).slice(-1500);
       if (stCap !== null) stCap = (stCap + m.text).slice(-8000); // item ST1: the self-test reads its command's output
-      if (bootTail !== null) { bootTail = (bootTail + m.text).slice(-200); if (/[$#⇒] ?$/.test(bootTail.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\s+$/, ' '))) { bootTail = null; bootMark(false); aliveMark(true); ukBooted = true; bootTries = 0; memSend(false); } }
+      if (bootTail !== null) { bootTail = (bootTail + m.text).slice(-200); if (/[$#⇒] ?$/.test(bootTail.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\s+$/, ' '))) { bootTail = null; bootMark(false); aliveMark(true); ukBooted = true; traceDone(); bootTries = 0; memSend(false); } }
     }
     else if (m.type === 'file') dlGot(m);
     else if (m.type === 'ls') { if (nudgeProbe && m.items && $('dl').hidden) nudgeProbed(m); else dlShow(m); }
@@ -895,9 +899,10 @@ term.parser.registerOscHandler(52, (data) => { // pbcopy: "c;BASE64" ("?" = a qu
   if (b === '?' || b.length > 5600000) return true;
   const txt = b64txt(b); if (txt === null) return true;
   const n = new TextEncoder().encode(txt).length;
-  const copy = () => navigator.clipboard.writeText(txt).then(() => term.write('\r\n\x1b[2m[copied ' + human(n) + ']\x1b[0m\r\n'));
-  // without a tap Safari refuses: then the Copy button (a tap) does it
-  (navigator.clipboard ? copy() : Promise.reject()).catch(() => ask('Clipboard: ' + human(n) + ' from pbcopy', 'Copy', copy));
+  const copy = () => (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(() => term.write('\r\n\x1b[2m[copied ' + human(n) + ']\x1b[0m\r\n'), () => term.write('\r\n\x1b[2m[this browser did not allow the copy]\x1b[0m\r\n'));
+  // SEC-FIX1 (security review 13/12, docs/SECURITY.md finding 1): always one tap first, in every browser. Any text shown in the
+  // terminal (cat of a downloaded file) can carry this sequence, and Chrome/Edge would otherwise set the clipboard silently
+  ask('Copy ' + human(n) + ' to the clipboard? (pbcopy): ' + JSON.stringify(txt.slice(0, 40)) + (txt.length > 40 ? '…' : ''), 'Copy', copy);
   return true;
 });
 term.parser.registerOscHandler(1337, (data) => {

@@ -9,6 +9,7 @@ Version 1.0 beta 1 is feature-frozen (owner, 13/12): only fixes from here on.
 - **IPAD-JIT (#556):** the iPad crashed about 2 s into every start in Safari and XeOS. The engine kept WebAssembly tail calls on for the iPad, whose browser sends a Mac user agent. The page now turns them off on every iPhone and iPad. Build 336.
 - **BOOT-TRACE (#555, #556):** a start that never reaches the prompt is explained on the next one: the last steps, the engine state and the last kernel lines.
 - **PRESSURE-ON (#558):** the XeOS memory pressure observer is on again (`?pressure=0` turns it off); the crash blamed on it was IPAD-JIT. Build 337.
+- **SEC-FIX1 / SEC-FIX2 (#562), security review fixes:** `pbcopy` (and any text that carries its escape sequence) now always asks with one tap before it sets the clipboard; the start trace with screen text is deleted once a start reaches the prompt. Build 338.
 - **README:** rewritten for a public beta, with screenshots, a quick start, the realbench table and the known issues ([docs/LIMITS.md](docs/LIMITS.md)).
 
 ## 1.0.0-beta.1 (2026-12-12)
