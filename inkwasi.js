@@ -307,7 +307,10 @@ export function serveInkWasi(vsock, opts = {}) {
     stats: { programs: 0, children: 0, received: 0, cached: 0, running: 0, mirror: 0 } };
   const bc = !shared && opts.sid ? listenServiceWorker(srv) : null;
   const keep = opts.modules || 8;
-  const remember = (id, e) => { srv.mods.delete(id); srv.mods.set(id, e); while (srv.mods.size > keep) srv.mods.delete(srv.mods.keys().next().value); srv.stats.cached = srv.mods.size; };
+  // MOD-CACHE-FIX: keep counts compiled modules, not keys: a catalog program is kept under two keys (the stub's id and its
+  // sha), so counting keys kept only about 4 programs (owner's iPad: python3 recompiled after a few other programs, +0.4 s)
+  const kept = () => new Set(srv.mods.values()).size;
+  const remember = (id, e) => { srv.mods.delete(id); srv.mods.set(id, e); while (kept() > keep) srv.mods.delete(srv.mods.keys().next().value); srv.stats.cached = kept(); };
 
   const onConn = async (conn) => {
     const T0 = performance.now();
