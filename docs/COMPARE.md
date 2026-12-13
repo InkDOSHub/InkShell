@@ -200,7 +200,7 @@ Speed only counts the steps a terminal ran, so the number of steps matters too:
 | iSH | 10 (after `apk add`, including `musl-dev`) | none, at about 30x InkShell's time |
 | Ubuntu in WSL (native) | 10 | none |
 
-So the a-Shell ratios above (1.7-2.2x) cover only the 7 steps a-Shell could run; the 3 heavier steps (git, build, sqlite: 1.9-2.6 s on InkShell) are not in its total.
+So the a-Shell ratios above (1.7-2.2x) cover only the 7 steps a-Shell could run; the 3 heavier steps (git, build, sqlite: 2.1-3.0 s on InkShell on these devices) are not in its total.
 
 ### Speed across platforms, with the hardware taken out (2026-12-13)
 
