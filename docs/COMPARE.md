@@ -79,7 +79,7 @@ All times in ms (smaller is better). Empty rows are not measured yet.
 | a-Shell | iPhone 17 Pro Max | app | - | 1512 | 8 | 2026-12-11 |
 | InkShell 1.0 beta 1 | iPhone 17 Pro Max | Safari, iOS 27.2.1 | 6580 | 4050 | 10 | 2026-12-12 |
 | InkShell 1.0 beta 1 | iPad | XeOS, iPadOS 27.2.1 | 7200 | 3680 | 10 | 2026-12-13 |
-| InkShell 1.0 beta 1 (build 338) | iPad | Safari, iPadOS 27.2.1 | 8330 | 4410 | 10 | 2026-12-13 |
+| InkShell 1.0 beta 1 (build 338) | iPad | Safari, iPadOS 27.2.1 | 8330 | 5120 | 10 | 2026-12-13 |
 | a-Shell | iPad | app | | | | |
 | iSH | iPad | app | | | | |
 | JSLinux | iPad | XeOS | | | | |
