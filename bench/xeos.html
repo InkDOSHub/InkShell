@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Browser check for terminals</title>
+<!-- XEOS-CHECK: what the browser (XeOS app, Safari, Chrome...) gives a web terminal like InkShell. Standalone page: it does not
+     load or touch InkShell. Run the same page in XeOS and in Safari on the same device and compare the two summaries. -->
+<style>
+:root { --bg:#0c0d10; --card:#16181d; --line:#2a2d35; --tx:#e7e9ee; --mut:#9aa0ab; --ok:#3fb950; --bad:#f85149; --warn:#d29922; --acc:#58a6ff; }
+@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) { --bg:#f6f7f9; --card:#fff; --line:#d9dce1; --tx:#16181d; --mut:#5b616b; --ok:#1a7f37; --bad:#cf222e; --warn:#9a6700; --acc:#0969da; } }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--tx); font:15px/1.45 -apple-system, system-ui, sans-serif; padding:16px; padding-bottom:calc(16px + env(safe-area-inset-bottom)); }
+main { max-width:760px; margin:0 auto; }
+h1 { font-size:22px; margin:4px 0 4px; } h2 { font-size:17px; margin:0 0 6px; }
+p.l { color:var(--mut); margin:0 0 14px; }
+section { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; margin:0 0 12px; }
+section p { color:var(--mut); margin:0 0 10px; font-size:14px; }
+button { font:inherit; border:1px solid var(--line); background:var(--bg); color:var(--tx); border-radius:9px; padding:9px 13px; margin:0 6px 6px 0; cursor:pointer; }
+button.p { background:var(--acc); border-color:var(--acc); color:#fff; }
+button:disabled { opacity:.5; }
+table { width:100%; border-collapse:collapse; font-size:14px; }
+td { padding:5px 4px; border-top:1px solid var(--line); vertical-align:top; overflow-wrap:anywhere; }
+td:first-child { color:var(--mut); width:44%; }
+.ok { color:var(--ok); } .bad { color:var(--bad); } .warn { color:var(--warn); }
+pre { background:var(--bg); border:1px solid var(--line); border-radius:9px; padding:10px; white-space:pre-wrap; overflow-wrap:anywhere; font:12.5px/1.4 ui-monospace, Menlo, monospace; margin:8px 0 0; max-height:320px; overflow:auto; }
+</style>
+</head>
+<body>
+<main>
+<h1>Browser check for terminals</h1>
+<p class="l">What this browser gives a web terminal such as InkShell. Run it in XeOS and in Safari on the same device, then compare the two summaries. Nothing is sent anywhere: copy the summary yourself.</p>
+
+<section>
+<h2>1. Features (automatic)</h2>
+<p>Memory sharing, WebAssembly features the Linux engine needs, storage.</p>
+<table id="feat"></table>
+</section>
+
+<section>
+<h2>2. Memory pressure watch</h2>
+<p>Listens to the <code>memory</code> pressure source for 60 s and logs every change. Open other apps meanwhile, or run test 3 in another tab, to see it move.</p>
+<button class="p" id="pw">Watch 60 s</button>
+<pre id="pwo" hidden></pre>
+</section>
+
+<section>
+<h2>3. Memory ceiling</h2>
+<p>Takes memory in 64 MB steps (really written, like a big program) until the browser refuses or the tab is closed, and logs the pressure level at each step. The tab may be killed: that is a result. Reopen this page afterwards and it shows where it stopped.</p>
+<button class="p" id="mc">Start (up to 4 GB)</button><button id="mcs">Stop</button>
+<pre id="mco" hidden></pre>
+</section>
+
+<section>
+<h2>4. Staying alive in the background</h2>
+<p>Start, switch to another app for a few minutes (try with and without XeOS's "Keep in memory"), then come back. It shows whether the page was kept or reloaded, and how long it was paused.</p>
+<button class="p" id="bg">Start</button><button id="bgs">Stop</button>
+<pre id="bgo" hidden></pre>
+</section>
+
+<section>
+<h2>5. Speed</h2>
+<p>JavaScript loop, WebAssembly loop, Worker start (each terminal program starts one), private storage (OPFS) write and read of 64 MB. Smaller is better.</p>
+<button class="p" id="sp">Run (about 10 s)</button>
+<table id="spo"></table>
+</section>
+
+<section>
+<h2>Summary</h2>
+<p>Paste this to compare devices or browsers.</p>
+<button class="p" id="cp">Copy summary</button><button id="per">Ask to keep storage (persist)</button>
+<pre id="sum"></pre>
+</section>
+</main>
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+const R = {}; // summary values
+const LS = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }, del(k) { try { localStorage.removeItem(k); } catch (e) {} } };
+const row = (t, k, v, cls) => { const tr = document.createElement('tr'); const a = document.createElement('td'), b = document.createElement('td'); a.textContent = k; b.textContent = v; if (cls) b.className = cls; tr.append(a, b); t.append(tr); };
+const yes = (x) => (x ? 'yes' : 'no');
+const log = (el, s) => { el.hidden = false; el.textContent += s + '\n'; el.scrollTop = el.scrollHeight; };
+const mb = (b) => Math.round(b / 1048576);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const WASM = { // tiny modules made with wabt 1.0.36; WebAssembly.validate tells whether the engine knows the feature
+  simd: [0,97,115,109,1,0,0,0,1,5,1,96,0,1,123,3,2,1,0,10,22,1,20,0,253,12,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,11],
+  'tail calls': [0,97,115,109,1,0,0,0,1,4,1,96,0,0,3,3,2,0,0,10,9,2,2,0,11,4,0,18,0,11],
+  memory64: [0,97,115,109,1,0,0,0,5,3,1,4,1],
+  threads: [0,97,115,109,1,0,0,0,1,5,1,96,0,1,127,3,2,1,0,5,4,1,3,1,1,10,10,1,8,0,65,0,254,16,2,0,11],
+  exceptions: [0,97,115,109,1,0,0,0,1,4,1,96,0,0,3,2,1,0,13,3,1,0,0,10,10,1,8,0,6,64,1,7,0,11,11],
+  'bulk memory': [0,97,115,109,1,0,0,0,1,4,1,96,0,0,3,2,1,0,5,3,1,0,1,10,14,1,12,0,65,0,65,0,65,0,252,10,0,0,11],
+};
+let pressure = null; // last memory pressure state seen
+function browserName() {
+  const ua = navigator.userAgent;
+  const ios = /iP(hone|ad|od)/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const isSafari = /Version\/[\d.]+.*Safari/.test(ua) && !/CriOS|FxiOS|EdgiOS|Chrome/.test(ua);
+  return (ios ? (navigator.maxTouchPoints > 1 && !/iPhone/.test(ua) ? 'iPad' : 'iPhone') : 'computer') + ', ' + (isSafari ? 'Safari/WebKit' + (ios ? ' (or an app using it, such as XeOS)' : '') : /Chrome\//.test(ua) ? 'Chromium' : 'other');
+}
+async function features() {
+  const t = $('feat');
+  R.device = browserName(); row(t, 'Device, engine', R.device);
+  row(t, 'User agent', navigator.userAgent);
+  R.standalone = yes(matchMedia('(display-mode: standalone)').matches || navigator.standalone); row(t, 'Opened as an app (Home Screen)', R.standalone);
+  R.isolated = yes(self.crossOriginIsolated); row(t, 'Cross-origin isolated (SharedArrayBuffer)', R.isolated, self.crossOriginIsolated ? 'ok' : 'warn');
+  R.cores = navigator.hardwareConcurrency || '?'; row(t, 'CPU cores shown', String(R.cores));
+  R.deviceMemory = navigator.deviceMemory ? navigator.deviceMemory + ' GB' : 'not shared'; row(t, 'Device memory (navigator.deviceMemory)', R.deviceMemory, navigator.deviceMemory ? 'ok' : 'warn');
+  const src = self.PressureObserver ? (PressureObserver.knownSources || []) : null;
+  R.pressureSources = src ? (src.join(' ') || 'none') : 'no PressureObserver'; row(t, 'Pressure sources (PressureObserver)', R.pressureSources, src && src.includes('memory') ? 'ok' : 'warn');
+  if (src && src.includes('memory')) { try { const o = new PressureObserver((rs) => { pressure = rs[rs.length - 1].state; R.pressureNow = pressure; sumUpd(); }); await o.observe('memory', { sampleInterval: 1000 }); } catch (e) { R.pressureNow = 'observe failed: ' + e.message; } }
+  R.jspi = yes(typeof WebAssembly.Suspending === 'function'); row(t, 'WebAssembly JSPI (the Linux engine needs it)', R.jspi, R.jspi === 'yes' ? 'ok' : 'bad');
+  for (const [k, b] of Object.entries(WASM)) { const v = WebAssembly.validate(new Uint8Array(b)); R['wasm ' + k] = yes(v); row(t, 'WebAssembly ' + k, yes(v), v ? 'ok' : k === 'memory64' ? 'bad' : 'warn'); }
+  try { const e = await navigator.storage.estimate(); R.quota = mb(e.quota) + ' MB'; R.used = mb(e.usage) + ' MB'; row(t, 'Storage quota for this site', R.quota + ' (used ' + R.used + ')'); } catch (e) { R.quota = '?'; }
+  try { R.persisted = yes(await navigator.storage.persisted()); row(t, 'Storage marked persistent', R.persisted, R.persisted === 'yes' ? 'ok' : 'warn'); } catch (e) { R.persisted = '?'; }
+  R.opfs = yes(!!(navigator.storage && navigator.storage.getDirectory)); row(t, 'Private file system (OPFS)', R.opfs, R.opfs === 'yes' ? 'ok' : 'bad');
+  R.wakeLock = yes('wakeLock' in navigator); row(t, 'Screen wake lock', R.wakeLock);
+  // results of earlier runs (test 3 and 4), kept in this browser
+  const mc = LS.get('xc-mem');
+  if (mc) R.memCeiling = mc.end ? mc.reached + ' MB (' + mc.end + ')' : mc.reached + ' MB, then the tab was closed (pressure ' + (mc.p || '?') + ')';
+  const bg = LS.get('xc-bg'); if (bg && bg.result) R.background = bg.result;
+  sumUpd();
+}
+// 2. pressure watch
+$('pw').onclick = async () => {
+  const o = $('pwo'); o.textContent = ''; $('pw').disabled = true;
+  if (!self.PressureObserver || !(PressureObserver.knownSources || []).includes('memory')) { log(o, 'This browser does not share memory pressure (PressureObserver "memory" source).'); R.pressureWatch = 'not available'; sumUpd(); $('pw').disabled = false; return; }
+  const t0 = performance.now(), seen = [];
+  const ob = new PressureObserver((rs) => { for (const r of rs) { seen.push(r.state); log(o, ((performance.now() - t0) / 1000).toFixed(1) + ' s: ' + r.state); } });
+  try { await ob.observe('memory', { sampleInterval: 1000 }); } catch (e) { log(o, 'observe failed: ' + e.message); $('pw').disabled = false; return; }
+  log(o, 'watching...');
+  await sleep(60000); ob.disconnect();
+  R.pressureWatch = seen.length ? seen.length + ' changes: ' + [...new Set(seen)].join(' > ') : 'no change in 60 s';
+  log(o, 'done: ' + R.pressureWatch); sumUpd(); $('pw').disabled = false;
+};
+// 3. memory ceiling
+let mcStop = false;
+$('mcs').onclick = () => { mcStop = true; };
+$('mc').onclick = async () => {
+  const o = $('mco'); o.textContent = ''; $('mc').disabled = true; mcStop = false;
+  const step = 64 * 1048576, chunks = []; let reached = 0, end = '';
+  LS.set('xc-mem', { reached: 0, at: Date.now() });
+  for (;;) {
+    if (mcStop) { end = 'stopped'; break; }
+    if (reached >= 4096) { end = 'reached 4 GB'; break; }
+    try { const m = new WebAssembly.Memory({ initial: 1024, maximum: 1024 }); new Uint8Array(m.buffer).fill(reached / 64 & 255 | 1); chunks.push(m); reached += 64; }
+    catch (e) { end = 'refused: ' + (e.message || e).toString().slice(0, 60); break; }
+    LS.set('xc-mem', { reached, p: pressure, at: Date.now() });
+    if (reached % 256 === 0) log(o, reached + ' MB' + (pressure ? ', pressure ' + pressure : ''));
+    await sleep(150);
+  }
+  log(o, 'end at ' + reached + ' MB: ' + end);
+  LS.set('xc-mem', { reached, end, p: pressure });
+  R.memCeiling = reached + ' MB (' + end + ')'; sumUpd();
+  chunks.length = 0; $('mc').disabled = false;
+};
+// 4. background survival
+let bgTimer = null;
+function bgTick() { const s = LS.get('xc-bg'); if (!s || s.id !== bgId) return; const now = Date.now(); const gap = now - s.last; if (gap > s.maxGap) s.maxGap = gap; s.last = now; LS.set('xc-bg', s); }
+const bgId = Math.random().toString(36).slice(2);
+$('bg').onclick = () => { LS.set('xc-bg', { id: bgId, start: Date.now(), last: Date.now(), maxGap: 0, hidden: 0 }); clearInterval(bgTimer); bgTimer = setInterval(bgTick, 1000); $('bgo').textContent = ''; log($('bgo'), 'running: switch to another app now, come back in a few minutes'); };
+$('bgs').onclick = () => { clearInterval(bgTimer); bgTimer = null; const s = LS.get('xc-bg'); if (s) { s.stopped = true; LS.set('xc-bg', s); } log($('bgo'), 'stopped'); };
+document.addEventListener('visibilitychange', () => {
+  const s = LS.get('xc-bg'); if (!s || s.stopped || s.id !== bgId) return;
+  if (document.hidden) { s.hidAt = Date.now(); LS.set('xc-bg', s); return; }
+  bgTick(); const s2 = LS.get('xc-bg'); const away = s2.hidAt ? Math.round((Date.now() - s2.hidAt) / 1000) : 0;
+  s2.result = 'kept alive after ' + away + ' s away; longest pause of its timer ' + Math.round(s2.maxGap / 1000) + ' s';
+  LS.set('xc-bg', s2); log($('bgo'), s2.result); R.background = s2.result; sumUpd();
+});
+(() => { // a run that did not stop: the page was reloaded (killed) while it ran
+  const s = LS.get('xc-bg'); if (!s || s.stopped || s.result && s.id === bgId) return;
+  if (s.id && s.id !== bgId) { const away = s.hidAt ? Math.round((s.last - s.hidAt) / 1000) : 0; s.result = 'RELOADED: the page was closed in the background (its timer last ran ' + Math.round((Date.now() - s.last) / 1000) + ' s ago' + (s.hidAt ? ', ' + Math.max(0, away) + ' s after leaving' : '') + ')'; s.stopped = true; LS.set('xc-bg', s); $('bgo').hidden = false; $('bgo').textContent = s.result + '\n'; }
+})();
+// 5. speed
+$('sp').onclick = async () => {
+  const t = $('spo'); t.textContent = ''; $('sp').disabled = true;
+  let a = performance.now(), x = 0; for (let i = 0; i < 1e8; i++) x = (x + i * 7) | 0; const js = Math.round(performance.now() - a);
+  R['js loop 100M'] = js + ' ms'; row(t, 'JavaScript loop, 100 M', js + ' ms'); void x;
+  // WebAssembly loop: (func (param i32) (result i32) local loop counting down)
+  const wb = new Uint8Array([0,97,115,109,1,0,0,0,1,6,1,96,1,127,1,127,3,2,1,0,7,5,1,1,102,0,0,10,30,1,28,1,1,127,3,64,32,1,32,0,108,65,7,106,33,1,32,0,65,1,107,34,0,13,0,11,32,1,11]);
+  try { const ins = (await WebAssembly.instantiate(wb)).instance; a = performance.now(); ins.exports.f(100000000); const wa = Math.round(performance.now() - a); R['wasm loop 100M'] = wa + ' ms'; row(t, 'WebAssembly loop, 100 M', wa + ' ms'); } catch (e) { row(t, 'WebAssembly loop', 'failed: ' + e.message, 'bad'); }
+  const src = URL.createObjectURL(new Blob(['onmessage=(e)=>postMessage(e.data)'], { type: 'text/javascript' }));
+  a = performance.now(); for (let i = 0; i < 20; i++) { const w = new Worker(src); await new Promise((r) => { w.onmessage = r; w.postMessage(1); }); w.terminate(); }
+  const ws = (performance.now() - a) / 20; R['worker start'] = ws.toFixed(1) + ' ms'; row(t, 'Worker start and first message (x20)', ws.toFixed(1) + ' ms each');
+  try {
+    const code = `onmessage=async()=>{try{const d=await navigator.storage.getDirectory();const f=await d.getFileHandle('xc-speed.bin',{create:true});const h=await f.createSyncAccessHandle();const b=new Uint8Array(1048576).fill(7);let t=performance.now();for(let i=0;i<64;i++)h.write(b,{at:i*1048576});h.flush();const w=performance.now()-t;t=performance.now();for(let i=0;i<64;i++)h.read(b,{at:i*1048576});const r=performance.now()-t;h.close();await d.removeEntry('xc-speed.bin');postMessage({w,r})}catch(e){postMessage({err:String(e.message||e)})}}`;
+    const w = new Worker(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })));
+    const res = await new Promise((r) => { w.onmessage = (e) => r(e.data); w.postMessage(1); }); w.terminate();
+    if (res.err) row(t, 'OPFS 64 MB', 'failed: ' + res.err, 'bad');
+    else { R['opfs write'] = Math.round(64000 / res.w) + ' MB/s'; R['opfs read'] = Math.round(64000 / res.r) + ' MB/s'; row(t, 'OPFS write 64 MB (bigger is better)', R['opfs write']); row(t, 'OPFS read 64 MB (bigger is better)', R['opfs read']); }
+  } catch (e) { row(t, 'OPFS', 'failed: ' + e.message, 'bad'); }
+  sumUpd(); $('sp').disabled = false;
+};
+$('per').onclick = async () => { try { R.persistAsked = yes(await navigator.storage.persist()); R.persisted = yes(await navigator.storage.persisted()); } catch (e) { R.persistAsked = 'failed'; } sumUpd(); };
+function sumUpd() { $('sum').textContent = '=== BROWSER-CHECK v1 ' + new Date().toISOString().slice(0, 16).replace('T', ' ') + ' ===\n' + Object.entries(R).map(([k, v]) => k + ': ' + v).join('\n') + '\n=== END ==='; }
+$('cp').onclick = () => { const t = $('sum').textContent; (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => { $('cp').textContent = 'Copied'; setTimeout(() => { $('cp').textContent = 'Copy summary'; }, 1500); }, () => { const r = document.createRange(); r.selectNodeContents($('sum')); getSelection().removeAllRanges(); getSelection().addRange(r); }); };
+features();
+</script>
+</body>
+</html>
