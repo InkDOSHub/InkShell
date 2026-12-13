@@ -407,6 +407,28 @@ export function boot({ emit }) {
     const m = q.get('ukgc') || (wk ? 'worker' : 'off');
     if (m === 'worker' || m === 'page' || m === 'both') gcProbe(m, (info.gc = {}), (Math.max(1, Math.min(64, parseInt(q.get('ukgcmb'), 10) || 2)) << 20), q.get('ukrot') === '0' ? 2 ** 52 : undefined); // ?ukrot=0 (debug) = no byte rotation
   }
+  // item IPAD-JIT (owner 13/12, iPad Safari and XeOS, iPadOS 27.2.1: the tab crashed ~2 s into every start, right after the
+  // kernel compiled; the iPhone on the same version and settings booted). The SDK turns its JIT's WebAssembly tail calls off on
+  // mobile WebKit, which it tells by "Mobile/" in the user agent (web.mjs: /AppleWebKit/ && /Mobile\// -> no tail calls, or
+  // KW_JIT_TAIL=0). iPad Safari sends the desktop (Mac) user agent, without "Mobile/", so it got the tail calls. Here every
+  // iPhone/iPad (also the Mac-looking iPad: MacIntel + touch) sets KW_JIT_TAIL=0 in the page and in each engine Worker.
+  // ?jittail=1 leaves the SDK's own choice (to show the crash), ?jittail=0 forces it off anywhere.
+  {
+    const iosDev = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const jt = q.get('jittail');
+    if (jt === '0' || (jt !== '1' && iosDev)) {
+      globalThis.KW_JIT_TAIL = '0'; info.jitTail = 'off';
+      const B1 = window.Blob;
+      window.Blob = class extends B1 {
+        constructor(parts, opts) {
+          if (Array.isArray(parts) && parts.length === 1 && typeof parts[0] === 'string' && parts[0].startsWith('/*unkernel-worker:')) {
+            const i = parts[0].indexOf('*/') + 2; parts = [parts[0].slice(0, i) + "self.KW_JIT_TAIL='0';" + parts[0].slice(i)]; info.jitTailWorkers = (info.jitTailWorkers || 0) + 1;
+          }
+          super(parts, opts);
+        }
+      };
+    } else info.jitTail = jt === '1' ? 'SDK choice (?jittail=1)' : 'SDK choice';
+  }
   const later = []; // messages that need the kernel (store, files, mounts) before it is up
   const PATH = 'export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin; ';
   const root = (cmd, args = [], o = {}) => vm.exec('/bin/busybox', ['sh', '-c', PATH + cmd, ...args], { user: 'root', timeout: 120000, ...o });

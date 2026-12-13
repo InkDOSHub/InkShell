@@ -504,7 +504,7 @@ const traceStart = () => {
     let g = null, U = {}; try { U = JSON.parse(last.uk) || {}; g = U.gc; } catch (e) {}
     const st = g && g.stats ? g.stats : null;
     term.write('\x1b[33m[BOOT-TRACE: the last start was last seen ' + (last.t / 1000).toFixed(1) + ' s in, ' + (last.booted ? 'after' : 'before') + ' the prompt; relay sockets ' + (st ? st.sockets + ', received ' + st.rxMB + ' MB, rotations ' + st.rotations + ', closes ' + JSON.stringify(st.closes || []).slice(0, 300) : 'none yet') + ']\x1b[0m\r\n');
-    term.write('\x1b[33m[BOOT-TRACE step: ' + JSON.stringify({ step: U.bootStep, stages: U.stages, disks: U.bootDisks, machine: U.bootUk, relay: U.relay, relayWaitMs: U.relayWaitMs, swap: U.swap }).slice(0, 900) + ']\x1b[0m\r\n');
+    term.write('\x1b[33m[BOOT-TRACE step: ' + JSON.stringify({ step: U.bootStep, jit: U.jitTail, ua: last.ua, stages: U.stages, disks: U.bootDisks, machine: U.bootUk, relay: U.relay, relayWaitMs: U.relayWaitMs, swap: U.swap }).slice(0, 900) + ']\x1b[0m\r\n');
     if (U.klog && U.klog.length) term.write('\x1b[33m[BOOT-TRACE kernel (ms since start, last ' + U.klog.length + ' lines):\r\n  ' + U.klog.slice(-25).join('\r\n  ') + ']\x1b[0m\r\n');
     term.write('\x1b[2m[last screen: ' + JSON.stringify(last.tail.slice(-240)) + ']\x1b[0m\r\n');
     term.write('\x1b[2m[engine state: ' + last.uk.slice(0, 1500) + ']\x1b[0m\r\n');
