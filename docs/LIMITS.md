@@ -16,6 +16,13 @@ Numbers marked [CI] come from GitHub Actions runners; a real iPad/iPhone can be 
 | Reading big files from the device (`/mnt`, Files button) | read in slices, never copied whole into memory | 2 GB file: sha256 at 44 MB/s, matches native [CI] |
 | Keeping your work | files survive reloads, a killed tab and closing the browser | killed tab: synced file and a file written 3 s before (no sync) both kept [CI] |
 
+## Known issues (1.0 beta 1)
+
+| Issue | When | Workaround | State |
+|---|---|---|---|
+| A session about 2.5x slower, and output lines that vanish from the screen after a command ended (the command itself ran to its end, `rc=0`) | in the session where `curl` was installed again (`apk add curl`, also done by itself the first time `curl` runs). Owner's iPad, XeOS, build 337: realbench 19350 / 18870 ms in that session, 7840 ms after a reload; first seen 13/12 right after a site-data erase | reload the page | cause not found (ROADMAP CURL-SESSION) |
+| WebAssembly program hangs after ~20 s idle | only with `?net=0` | keep the network on (default) | ROADMAP IDLE-NET0 |
+
 ## Slow or limited
 
 | Work | Limit | Measured |
