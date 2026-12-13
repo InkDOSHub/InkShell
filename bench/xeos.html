@@ -38,6 +38,13 @@ pre { background:var(--bg); border:1px solid var(--line); border-radius:9px; pad
 </section>
 
 <section>
+<h2>1b. How this app shares memory (10 s)</h2>
+<p>Looks for every way an app around the page can pass memory numbers: the standard ones, InkShell's push bridge (<code>window.inkHostMemory</code>), and any new name the app adds to the page.</p>
+<button class="p" id="hm">Look for 10 s</button>
+<pre id="hmo" hidden></pre>
+</section>
+
+<section>
 <h2>2. Memory pressure watch</h2>
 <p>Listens to the <code>memory</code> pressure source for 60 s and logs every change. Open other apps meanwhile, or run test 3 in another tab, to see it move.</p>
 <button class="p" id="pw">Watch 60 s</button>
@@ -120,6 +127,30 @@ async function features() {
   const bg = LS.get('xc-bg'); if (bg && bg.result) R.background = bg.result;
   sumUpd();
 }
+// 1b. memory sharing paths: standard APIs, InkShell's push bridge (docs/HOST-MEMORY.md), and new names on window/navigator
+const pushes = [];
+window.inkHostMemory = (m) => { try { pushes.push({ t: Date.now(), m: JSON.parse(JSON.stringify(m)) }); } catch (e) { pushes.push({ t: Date.now(), m: String(m) }); } };
+const winKeys0 = new Set(Object.getOwnPropertyNames(window));
+$('hm').onclick = async () => {
+  const o = $('hmo'); o.textContent = ''; $('hm').disabled = true;
+  const t0 = Date.now(); let p0 = pushes.length;
+  log(o, 'navigator.deviceMemory: ' + (navigator.deviceMemory ?? 'none'));
+  log(o, 'PressureObserver: ' + (self.PressureObserver ? 'yes, sources: ' + ((PressureObserver.knownSources || []).join(' ') || 'none') : 'no'));
+  log(o, 'performance.memory: ' + (performance.memory ? 'yes' : 'no') + ' · measureUserAgentSpecificMemory: ' + ('measureUserAgentSpecificMemory' in performance ? 'yes' : 'no'));
+  const hand = []; try { const mh = window.webkit && window.webkit.messageHandlers; if (mh) for (const n of ['xeos', 'XeOS', 'memory', 'hostMemory', 'inkHostMemory', 'host', 'app', 'native', 'bridge']) if (mh[n]) hand.push(n); } catch (e) {}
+  log(o, 'app message handlers (webkit.messageHandlers, known names): ' + (hand.join(' ') || 'none found'));
+  const navNames = []; for (const k in navigator) if (/mem|xeos|host|ram|pressure/i.test(k)) navNames.push(k);
+  log(o, 'navigator names about memory: ' + (navNames.join(' ') || 'none'));
+  await sleep(10000);
+  const newWin = Object.getOwnPropertyNames(window).filter((k) => !winKeys0.has(k) && /mem|xeos|host|ram|pressure|ink/i.test(k));
+  const oldWin = [...winKeys0].filter((k) => /xeos|hostmem|inkhost/i.test(k) && k !== 'inkHostMemory');
+  log(o, 'page names added by the app: ' + ([...newWin, ...oldWin].join(' ') || 'none'));
+  const got = pushes.slice(p0);
+  log(o, 'inkHostMemory pushes in 10 s: ' + got.length + (got.length ? ', last: ' + JSON.stringify(got[got.length - 1].m).slice(0, 200) : ''));
+  R.memoryPaths = [navigator.deviceMemory ? 'deviceMemory' : '', self.PressureObserver && (PressureObserver.knownSources || []).includes('memory') ? 'PressureObserver(memory)' : '', got.length ? 'inkHostMemory push (' + got.length + ' in 10 s)' : '', hand.length ? 'messageHandlers ' + hand.join('/') : '', newWin.length ? 'window ' + newWin.join('/') : ''].filter(Boolean).join(', ') || 'none found';
+  if (got.length) R.hostPush = JSON.stringify(got[got.length - 1].m).slice(0, 160);
+  log(o, 'summary: ' + R.memoryPaths); sumUpd(); $('hm').disabled = false; void t0;
+};
 // 2. pressure watch
 $('pw').onclick = async () => {
   const o = $('pwo'); o.textContent = ''; $('pw').disabled = true;
