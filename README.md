@@ -56,7 +56,7 @@ No analytics, no tracking, no third-party scripts, no secrets in the code; Linux
 
 ## Known issues (1.0 beta 1)
 
-- **The first `apk add curl` of a session** (it also happens by itself the first time `curl` runs): in that session, `realbench` was about 2.5x slower (19 s instead of 7.5 s), and part of a command's output could disappear from the screen after it finished (the command itself ran to the end). A page reload fixes both. Cause not found yet.
+- **A session about 2.5x slower in XeOS** (realbench about 20 s instead of 8 s, from the start, and a reload did not help). Found on 13/12: it happened when XeOS shares memory info with the page and the page listened to it. Fixed in build 339 (the page no longer listens by default). If output lines vanish from the screen after a command ended, reload the page.
 - **iPad:** the page turns off one JIT feature (WebAssembly tail calls) on every iPhone and iPad, because the iPad's Mac user agent made the engine crash at start (fixed in build 336).
 - **`?net=0`** (no network): a WebAssembly program started after about 20 s idle can hang. With the network on (the default) it does not.
 - **Safari may erase a site's data after about 7 days without use.** See "Keep your work safe" below.

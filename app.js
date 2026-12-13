@@ -464,10 +464,11 @@ window.inkHostMemory = (m) => {
 // dim line asks to save (at most once a minute). Only where the browser offers the 'memory' source (XeOS); Chrome has 'cpu' only.
 let memWarnAt = -1e9;
 const memSend = (relief) => { if (w && ukBooted && (HOST_DEV || hostPressure)) w.postMessage({ type: 'mem', dev: HOST_DEV, level: hostPressure || 'unknown', relief }); };
-// PRESSURE-ON (13/12): on again; the iPad crash blamed on it (PRESSURE-OFF) was the SDK's JIT tail calls (IPAD-JIT, #556).
-// ?pressure=0 turns the observer off
+// PRESSURE-OFF2 (13/12): off by default again. On the owner's iPad in XeOS, a window whose page runs this observer runs the
+// Linux kernel about 5x slower (BusyBox loop 20000: 4.73 s with the observer, 0.79 s with ?pressure=0, same XeOS option on;
+// realbench about 20000 vs 8000 ms) until the window is closed. ?pressure=1 turns it on (for tests).
 try {
-  if (new URLSearchParams(location.search).get('pressure') !== '0' && self.PressureObserver && (PressureObserver.knownSources || []).includes('memory')) {
+  if (new URLSearchParams(location.search).get('pressure') === '1' && self.PressureObserver && (PressureObserver.knownSources || []).includes('memory')) {
     new PressureObserver((recs) => {
       const r = recs[recs.length - 1];
       if (!r || r.state === hostPressure) return;

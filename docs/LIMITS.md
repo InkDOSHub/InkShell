@@ -20,7 +20,7 @@ Numbers marked [CI] come from GitHub Actions runners; a real iPad/iPhone can be 
 
 | Issue | When | Workaround | State |
 |---|---|---|---|
-| A session about 2.5x slower, and output lines that vanish from the screen after a command ended (the command itself ran to its end, `rc=0`) | in the session where `curl` was installed again (`apk add curl`, also done by itself the first time `curl` runs). Owner's iPad, XeOS, build 337: realbench 19350 / 18870 ms in that session, 7840 ms after a reload; first seen 13/12 right after a site-data erase | reload the page | cause not found (ROADMAP CURL-SESSION) |
+| A session about 2.5x slower in XeOS (realbench ~20000 ms instead of ~8000; a BusyBox loop ~5x slower), from the start, and a reload did not help | the page listened to XeOS's memory pressure (`PressureObserver`) while XeOS's "share memory info" option was on (owner's iPad, 13/12: loop 20000 = 4.73 s with it, 0.79 s with `?pressure=0`, 1.06 s with the option off) | fixed in build 339 (PRESSURE-OFF2: observer off by default, `?pressure=1` for tests) | fixed |
 | WebAssembly program hangs after ~20 s idle | only with `?net=0` | keep the network on (default) | ROADMAP IDLE-NET0 |
 
 ## Slow or limited

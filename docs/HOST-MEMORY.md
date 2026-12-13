@@ -73,3 +73,4 @@ What the page does (`app.js`, `unkernel.js` `hostMem`, `inkwasi.js` `trim`):
 - XeOS's "Keep in memory" option (same menu) needs no code: it asks XeOS not to drop the page under pressure; iOS still decides.
 
 Test: `tests/xeos-mem2.mjs` (an init script plays XeOS; `XM_STUB=0` checks that nothing changes without it).
+- PRESSURE-OFF2 (2026-12-13, build 339): off by default again, with evidence. On the owner's iPad in XeOS, with "share memory info" on, a window whose page runs the observer runs the Linux kernel about 5x slower (BusyBox loop 20000: 4.73 s; the same with `?pressure=0`: 0.79 s; option off: 1.06 s) and realbench is about 20000 ms instead of 8000, until the window is closed. `?pressure=1` turns it on for tests. `navigator.deviceMemory` is still shown in the Memory card and sent to the guest.
