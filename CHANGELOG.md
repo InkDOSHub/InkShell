@@ -12,6 +12,8 @@ Version 1.0 beta 1 is feature-frozen (owner, 13/12): only fixes from here on.
 - **SEC-FIX1 / SEC-FIX2 (#562), security review fixes:** `pbcopy` (and any text that carries its escape sequence) now always asks with one tap before it sets the clipboard; the start trace with screen text is deleted once a start reaches the prompt. Build 338.
 - **MOD-CACHE-FIX:** the page keeps 8 compiled WebAssembly programs, as planned; a catalog program counted twice, so only about 4 were kept and python3, git or clang were compiled again after a few other commands (+0.4 s on the owner's iPad). Build 340.
 - **PRESSURE-OFF2:** sessions in XeOS about 2.5x slower (realbench ~20 s instead of ~8 s; the Linux kernel ~5x slower) when XeOS's "share memory info" option was on: the page's memory pressure observer caused it (owner's iPad: 4.73 s vs 0.79 s with `?pressure=0`). The observer is off by default again (`?pressure=1` turns it on). Build 339.
+- **WASIMODS-16:** the page keeps 16 compiled WebAssembly programs instead of 8. A realbench run uses about 14 programs, so python3 and clang were compiled again on every run, and a freshly compiled program also runs slower at first. Owner's iPhone, runs 2-3: realbench ~6000 ms -> ~4840 ms (build 1700 -> 940, python 630 -> 365). Build 343.
+- **STEPPROF (#571, #572):** `?wasiprof=2` prints where each realbench step spends its time (programs, compile, calls by kind, shells); `?wasimods=N` sets how many compiled programs the page keeps.
 - **README:** rewritten for a public beta, with screenshots, a quick start, the realbench table and the known issues ([docs/LIMITS.md](docs/LIMITS.md)).
 
 ## 1.0.0-beta.1 (2026-12-12)

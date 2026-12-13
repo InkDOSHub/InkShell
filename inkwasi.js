@@ -309,7 +309,10 @@ export function serveInkWasi(vsock, opts = {}) {
   const srv = { opts, shared, log: opts.log, byPid: new Map(), programs: new Set(), mods: new Map(), sending: new Map(), mirrorGets: new Map(), refreshed: new Set(), idle: [], workerUrl, closed: false,
     stats: { programs: 0, children: 0, received: 0, cached: 0, running: 0, mirror: 0 } };
   const bc = !shared && opts.sid ? listenServiceWorker(srv) : null;
-  const keep = opts.modules || 8;
+  // WASIMODS-16: keep 16 compiled programs, not 8. realbench uses about 14 distinct programs, so with 8 python3 and clang were
+  // compiled again on every run; owner's iPhone (STEPPROF v2, runs 2-3): 8 -> 6070/5950 ms, 16 -> 4760/4920 ms. A fresh compile
+  // also runs slower (Safari tiers up again): build compute 1300 -> 740 ms, python 460 -> 335 ms
+  const keep = opts.modules || 16;
   // MOD-CACHE-FIX: keep counts compiled modules, not keys: a catalog program is kept under two keys (the stub's id and its
   // sha), so counting keys kept only about 4 programs (owner's iPad: python3 recompiled after a few other programs, +0.4 s)
   const kept = () => new Set(srv.mods.values()).size;
