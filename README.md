@@ -2,19 +2,60 @@
 
 <h1 align="center">InkShell</h1>
 
-<p align="center">A real Linux computer in your browser: type commands, install programs and keep your files, on iPad, iPhone and PC. Nothing to install.</p>
+<p align="center"><b>A real Linux terminal in your browser, made for the iPhone and iPad.</b><br>
+Alpine Linux on a real Linux kernel compiled to WebAssembly. Install programs, keep your files, work offline. Nothing to install.</p>
 
-<p align="center"><b><a href="https://hub.inkdos.workers.dev/InkShell/">Open InkShell</a></b> · part of <a href="https://github.com/InkDOSHub/inkdoshub.github.io">InkDOS Hub</a> · MIT license</p>
+<p align="center"><a href="https://hub.inkdos.workers.dev/InkShell/"><b>▶ Open InkShell</b></a> · <a href="CHANGELOG.md">1.0 beta 1</a> · <a href="docs/LIMITS.md">limits</a> · <a href="docs/ARCHITECTURE.md">how it works</a> · MIT license</p>
 
-**Version 1.0 beta 1** (2026-12-12) · [what changed](CHANGELOG.md)
+<p align="center">
+<img src="docs/img/iphone.png" width="260" alt="InkShell on a phone-sized screen: uname, apk add python3 sqlite, Python 3.13 and SQLite running">
+&nbsp;
+<img src="docs/img/ipad.png" width="520" alt="InkShell on a tablet-sized screen: the same session">
+</p>
+<p align="center"><sub>Screenshots taken in a desktop browser at phone and tablet sizes. On Safari the machine gets 320 MB of RAM plus swap, so the start line differs.</sub></p>
 
-**[How it works: full technical document](docs/ARCHITECTURE.md)** (engine, JIT, memory, storage, network, measured numbers) · **[What fits and what does not](docs/LIMITS.md)**.
+> **Beta.** Version 1.0 beta 1 is feature-frozen: from here on only fixes. Bug reports are welcome in [Issues](https://github.com/InkDOSHub/InkShell/issues) (please say device, iOS version and browser, and paste what `inkcheck` prints).
 
-## What it is
+## Try it in one minute
 
-InkShell is a Linux terminal (Alpine Linux) that runs inside the web page. It is built first for Safari on the iPad (and the XeOS host app), then iPhone and PC. After the first load it works offline, except for things that need the internet (installing programs, downloads).
+1. Open **[hub.inkdos.workers.dev/InkShell](https://hub.inkdos.workers.dev/InkShell/)** in Safari on iPhone or iPad (iOS/iPadOS 27), or in Chrome/Edge 137+ on a computer.
+2. Optional, recommended on iPhone/iPad: Share ▸ **Add to Home Screen**. It opens full screen and Safari keeps its data longer.
+3. Wait for the prompt (about 2-3 s after the first load), then type:
 
-The terminal runs as root (no user or password to set up; home is `/root`; files of earlier versions are in `~/user`). Type `help` for the guide.
+```sh
+help                      # the guide
+apk add python3 git       # install programs (Alpine packages, or faster WebAssembly builds)
+python3 -c 'print("hello")'
+realbench                 # 10 real tasks timed on your device
+inkcheck                  # a 10-step reliability check of your device
+```
+
+## Why it is different
+
+- **A real kernel, not a fake shell.** Linux 7.3 runs in the page ([unkernel](https://github.com/pithings/unkernel)), with Alpine Linux for aarch64: `apk add` installs real Alpine packages; processes, pipes, `/proc`, users and permissions behave like Linux.
+- **Fast where it counts.** Common tools (coreutils, grep, sed, awk, sort, gzip, find, sqlite3, python3, git, clang and more) also come as WebAssembly builds that run at browser JIT speed beside the kernel.
+- **Mobile first.** Built and tested on iPhone and iPad Safari: key bar (esc, tab, ctrl, arrows), copy of the whole session, files from the Files app, Share sheet export.
+- **Your files stay.** `/data` and your home live in the browser's private storage (OPFS) and survive reloads and closed tabs. Export/Import moves everything to another device.
+- **Works offline** after the first load, except for downloads and installs.
+
+## How fast
+
+`realbench` runs the same 10 everyday tasks (unpack, search, edit, git, build C, logs, Python, SQLite, backup, a shell script) on real data, the Lua source code. Smaller is better.
+
+| Device | 8 shared steps | vs a-Shell (native iOS app) |
+|---|---|---|
+| a-Shell on iPhone 17 Pro Max (native) | 1.5 s | 1x |
+| InkShell, iPad, XeOS app (iPadOS 27.2.1) | 3.7 s | 2.4x |
+| InkShell, iPhone 17 Pro Max, Safari (iOS 27.2.1) | 3.8-4.1 s | 2.5-2.7x |
+
+A real Linux kernel in a web page at about 2.5x a native iOS terminal. Heavy CPU work (big compiles, compression) is slower: see [docs/LIMITS.md](docs/LIMITS.md) for measured numbers.
+
+## Known issues (1.0 beta 1)
+
+- **The first `apk add curl` of a session** (it also happens by itself the first time `curl` runs): in that session, `realbench` was about 2.5x slower (19 s instead of 7.5 s), and part of a command's output could disappear from the screen after it finished (the command itself ran to the end). A page reload fixes both. Cause not found yet.
+- **iPad:** the page turns off one JIT feature (WebAssembly tail calls) on every iPhone and iPad, because the iPad's Mac user agent made the engine crash at start (fixed in build 336).
+- **`?net=0`** (no network): a WebAssembly program started after about 20 s idle can hang. With the network on (the default) it does not.
+- **Safari may erase a site's data after about 7 days without use.** See "Keep your work safe" below.
 
 ## What you can do
 
@@ -58,12 +99,11 @@ What fits, what is slow and what does not fit, with measured numbers: [docs/LIMI
 ## How it works (technical)
 
 - **Engine: unkernel.** A real Linux kernel compiled to WebAssembly ([pithings/unkernel](https://github.com/pithings/unkernel), 0.3.0) runs Alpine Linux for aarch64 in the page; `apk add` installs native Alpine packages. It needs WebAssembly JSPI and memory64 (Chrome/Edge 137+, Safari and iPadOS 27). Cores in Settings: 1 = kernel in the page, 2 or more = kernel in Web Workers.
-- **Old engine: InkSoC (retired).** Our own x86-64 engine ([InkDOSHub/InkSoC](https://github.com/InkDOSHub/InkSoC)) left InkShell in item X86-OUT (6/12); its Linux test now lives in InkSoC (`linux/`). The page runs only the unkernel and the WASM programs.
+- **Earlier engine:** InkShell first ran on our own x86-64 emulator, [InkSoC](https://github.com/InkDOSHub/InkSoC); it was retired in favour of unkernel.
 - **WASM programs:** python3, git, vim, clang, ffmpeg, coreutils, sqlite, jq and more run beside the kernel through InkShell's own bridge, as separate `.wasm` files fetched on demand.
 - **Files:** `/data` lives in the browser (OPFS, the private file system, in Safari; IndexedDB elsewhere; an older IndexedDB disk is moved to OPFS at the first start). The guest sees only the room the browser allows, so a full disk ends with `No space left on device`; `/mnt` reads device files in pieces through `File.slice`, never the whole file in RAM.
 - **Network:** Wisp relay, tried in order: our own Cloudflare Worker relay (`relay/`), then `wss://anura.pro/`, then `wss://wisp.mercurywork.shop/v86/`; or none (`?net=0`); `?wisp=` accepts only `wss://` URLs.
-- Inside InkOS (`?inkos=1`) it becomes the Terminal app.
-- Numbers in the docs come from GitHub Actions ([CI-Chromium], [CI-WebKit]), not a real iPad. Details: `ROADMAP.md`, `docs/GERENTE.md`.
+- Numbers marked [CI-WebKit] / [CI-Chromium] in the docs come from GitHub Actions runners; [iPad-real] and the realbench table above come from real devices.
 
 ## Inspirations
 
@@ -88,33 +128,27 @@ Short list; full inventory, versions and obligations in [THIRD_PARTY_LICENSES.md
 
 GPL programs of the catalog never enter the engine or the page: they are separate `.wasm` files downloaded on demand, with source published in the release [wasm-tools-5](https://github.com/InkDOSHub/InkShell/releases/tag/wasm-tools-5) and the later ones named in the inventory. The unkernel kernel (GPL-2.0) is the one exception in the engine, authorized by the owner.
 
-## Repository layout
+## License
+
+- **InkShell's own code** (the page, the bridge, the catalog tooling, scripts) is [MIT](LICENSE).
+- **The Linux kernel** used by the engine ([unkernel](https://github.com/pithings/unkernel), GPL-2.0) and **some catalog programs** (GPL, LGPL, Apache, BSD and others) keep their own licenses. Each one is listed in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) with its version and a link to its source.
+- GPL code runs only as the kernel or as separate programs (separate `.wasm` files, downloaded on demand); it is not mixed into InkShell's MIT code.
+
+## For contributors
 
 | Path | What |
 |---|---|
-| `index.html`, `app.js`, `probe-worker.js`, `sw.js` | page, storage room probe, service worker |
-| `unkernel.js`, `inkwasi*.js`, `mnt-fs.js`, `monitor.js` | unkernel engine: page, WASI bridge, `/mnt`, monitor |
-| `wasi.js`, `wasi-worker.js`, `inkvideo.js`, `dl.js`, `js.js` | WASM catalog programs, inkvideo (WebCodecs), `dl URL` (download through the browser: npm/PyPI hosts, streamed into the guest) and `js` (scripts in the browser's JIT) |
+| `index.html`, `app.js`, `sw.js` | the page and its service worker |
+| `unkernel.js`, `inkwasi*.js`, `mnt-fs.js`, `monitor.js` | engine glue, WebAssembly program bridge, `/mnt`, monitor |
+| `wasi.js`, `wasi-worker.js`, `inkvideo.js`, `dl.js`, `js.js` | catalog programs, inkvideo (WebCodecs), `dl URL`, `js` |
 | `overlay/` | what InkShell adds on top of Alpine (`overlay/build.sh` packs `overlay.tar`) |
-| `vendor/` | xterm.js and unkernel |
-| `tools/` | engine sync, catalog build (`tools/wasm-tools/`), code graph |
-| `tests/` | regression tests (run on GitHub Actions) |
-| `.github/workflows/` | CI: tests, engine and catalog builds |
-| `docs/` | `GERENTE.md` (manager handbook), `graph/SUMMARY.md` (code map), `ARCHITECTURE.md`, `LIMITS.md` |
-| `ROADMAP.md`, `CLAUDE.md`, `THIRD_PARTY_LICENSES.md` | queue and points, project rules, licenses |
+| `tools/`, `tests/`, `.github/workflows/` | catalog builds, regression tests (they run on GitHub Actions) |
+| `docs/` | [ARCHITECTURE](docs/ARCHITECTURE.md), [LIMITS](docs/LIMITS.md), [DEVICE-CHECK](docs/DEVICE-CHECK.md), [code map](docs/graph/SUMMARY.md) |
 
-## Tests
-
-Tests run only on GitHub Actions: `test.yml` (light Linux test) and the guard workflows (swap S1/S3/S4, BF1 upgrade, STAB-BIG, STAB-SESSION, DATA-OPFS, NET-RESUME, ST1) on every PR that touches what they cover. One-off measurements were removed once their item closed (their numbers stay in `ROADMAP.md`). Locally, only build (`cargo check`) and syntax checks (`node --check`). Details in `CLAUDE.md`.
+The project is developed with AI coding agents under the owner's rules in `CLAUDE.md`; `ROADMAP.md` and `docs/GERENTE.md` are the work queue and merge log.
 
 ## Part of InkDOS Hub
 
 InkShell is one of the apps of [InkDOS Hub](https://hub.inkdos.workers.dev/), a free, open-source home screen of tools for iPad, iPhone and PC. It is published by GitHub Pages at `inkdoshub.github.io/InkShell/`, on the same site as the Hub. The public address `hub.inkdos.workers.dev/InkShell/` is the Hub's Cloudflare Worker, which serves these files with cross-origin isolation.
 
 Other InkDOS Hub repositories: [Hub](https://github.com/InkDOSHub/inkdoshub.github.io) · [InkSoC](https://github.com/InkDOSHub/InkSoC) · [InkShell](https://github.com/InkDOSHub/InkShell) · [InkCam](https://github.com/InkDOSHub/InkCam) · [InkMind](https://github.com/InkDOSHub/InkMind) · [InkArcade](https://github.com/InkDOSHub/InkArcade) · [InkBench](https://github.com/InkDOSHub/InkBench)
-
-## License
-
-- **InkShell's own code** (the page, the bridge, the catalog tooling, scripts) is [MIT](LICENSE).
-- **The Linux kernel** used by the engine ([unkernel](https://github.com/pithings/unkernel), GPL-2.0) and **some catalog programs** (GPL, LGPL, Apache, BSD and others) keep their own licenses. Each one is listed in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) with its version and a link to its source.
-- GPL code runs only as the kernel or as separate programs (separate `.wasm` files, downloaded on demand); it is not mixed into InkShell's MIT code.

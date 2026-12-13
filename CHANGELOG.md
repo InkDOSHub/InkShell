@@ -2,6 +2,15 @@
 
 Each entry lists the user-visible changes. The item names (in capitals) match `ROADMAP.md` and the merge log in `docs/GERENTE.md`, which has every PR with its test results.
 
+## 1.0.0-beta.1 fixes (2026-12-13)
+
+Version 1.0 beta 1 is feature-frozen (owner, 13/12): only fixes from here on.
+
+- **IPAD-JIT (#556):** the iPad crashed about 2 s into every start in Safari and XeOS. The engine kept WebAssembly tail calls on for the iPad, whose browser sends a Mac user agent. The page now turns them off on every iPhone and iPad. Build 336.
+- **BOOT-TRACE (#555, #556):** a start that never reaches the prompt is explained on the next one: the last steps, the engine state and the last kernel lines.
+- **PRESSURE-ON (#558):** the XeOS memory pressure observer is on again (`?pressure=0` turns it off); the crash blamed on it was IPAD-JIT. Build 337.
+- **README:** rewritten for a public beta, with screenshots, a quick start, the realbench table and the known issues ([docs/LIMITS.md](docs/LIMITS.md)).
+
 ## 1.0.0-beta.1 (2026-12-12)
 
 This is the first versioned release. InkShell is Alpine Linux (aarch64) running on [unkernel](https://github.com/pithings/unkernel), a Linux kernel built as WebAssembly. A page-side catalog of WebAssembly programs replaces the slow emulated binaries where it helps.

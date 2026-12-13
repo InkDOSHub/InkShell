@@ -1,6 +1,7 @@
 # InkShell roadmap
 
 CONTROLE: seguir (gerente: sessão Claude 013qXTaN, 2026-12-11)
+BETA: 1.0 beta 1 congelada (dono 13/12): só consertos; nada de recurso novo nem mudança de motor.
 SALDO: semana 1 (até ter 24/11 17:00): 31% gasto ≈ 23 pts de 30 → sobram ~7 pts.
 Dono 24/11: sem teto até ter 24/11 16:59; teto 30 a partir de ter 17:09.
 Dono 6/12: pontos viram só métrica (sem teto); o gerente pergunta ao dono se pode continuar quando a semana chegar perto de 30 pts. Crédito informado 37% em 6/12.
@@ -279,6 +280,7 @@ Baseline: owner iPhone realbench v2, app v309, 10460 ms for 10 steps (9 OK, sqli
 | BENCH-NORM | owner 12/12: same machine, same Alpine and the same realbench script natively (container) vs InkShell in WebKit (and Chromium) in CI: the hardware drops out, the ratio is the software alone, per step | 1 | open (after XEOS-MEM2) |
 | IDLE-NET0 | found in XEOS-MEM2 (#551): with `?net=0` a WebAssembly program started after ~20 s idle hangs (WebKit and Chromium CI, main too; with the network on it runs). The program never reaches the page (no Worker starts): look at the guest stub's vsock connect and inkwasi's hello with no network; offline use may hit it | 1 | open |
 | IPAD-JIT | owner 13/12: iPad (Safari and XeOS, iPadOS 27.2.1) crashed ~2 s into every start, the iPhone on the same version booted. BOOT-TRACE (#555, #556): died right after the kernel compiled. Cause: the SDK disables its JIT's WebAssembly tail calls on mobile WebKit by `Mobile/` in the user agent; iPad Safari sends the Mac user agent. Fix: KW_JIT_TAIL=0 on every iPhone/iPad (MacIntel + touch too), in the page and each engine Worker; `?jittail=1` = the SDK's choice | 1 | #556 |
+| CURL-SESSION | owner 13/12 (iPad XeOS, build 337): in the session where curl is installed again, realbench is ~2.5x slower (19350 / 18870 ms; 7840 after a reload) and output lines vanish from the screen after a command ended (realbench ran to `rc=0`; a later copy of the buffer lost the lines after `extract`, the next prompt sat right below it: the cursor went back up). Not reproduced in Chromium (tests/_rbcurl, 10/10). Known issue of 1.0 beta 1 (README, docs/LIMITS.md) | 1 | open (after beta) |
 
 ## Fila SPEED (owner 7/12: after STABLE-1; the slow tools that can move closer to native)
 
