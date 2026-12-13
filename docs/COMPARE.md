@@ -79,6 +79,7 @@ All times in ms (smaller is better). Empty rows are not measured yet.
 | a-Shell | iPhone 17 Pro Max | app | - | 1512 | 8 | 2026-12-11 |
 | InkShell 1.0 beta 1 | iPhone 17 Pro Max | Safari, iOS 27.2.1 | 6580 | 4050 | 10 | 2026-12-12 |
 | InkShell 1.0 beta 1 | iPad | XeOS, iPadOS 27.2.1 | 7200 | 3680 | 10 | 2026-12-13 |
+| InkShell 1.0 beta 1 (build 338) | iPad | Safari, iPadOS 27.2.1 | 8330 | 4410 | 10 | 2026-12-13 |
 | a-Shell | iPad | app | | | | |
 | iSH | iPad | app | | | | |
 | JSLinux | iPad | XeOS | | | | |
@@ -121,3 +122,19 @@ Each tool makes different choices here.
 - Worker start time and private storage speed.
 
 It sends nothing anywhere. Run it in two browsers on the same device and compare the summaries it prints.
+
+First results, owner's iPad, iPadOS 27.2.1, 2026-12-13 (XeOS with "Share approximate memory info" not confirmed on):
+
+| Item | XeOS 2.8.27 | Safari |
+|---|---|---|
+| Storage quota for the site (bigger is better) | 9830 MB | 39322 MB |
+| Memory one tab could take before it was closed | 3008 MB | 2944 MB |
+| Device memory / memory pressure shared | not shared | not offered |
+| JSPI, SIMD, threads, tail calls, exceptions | yes | yes |
+| memory64 (not needed by InkShell) | no | no |
+| JavaScript loop 100 M / WebAssembly loop 100 M (smaller is better) | 59 / 88 ms | 75 / 88 ms |
+| Worker start | 1.2 ms | 1.2 ms |
+| OPFS write / read 64 MB (bigger is better) | 1781 / 13278 MB/s | 1726 / 15023 MB/s |
+| Persistent storage granted | no | no |
+
+Same engine (WebKit), so speed is the same; the clear difference in this run is the storage quota.
