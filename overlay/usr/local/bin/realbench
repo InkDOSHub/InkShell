@@ -113,7 +113,7 @@ logs() {
   echo "top visitors:"; awk '{ print $1 }' access.log | sort | uniq -c | sort -rn | head -n 3
   echo "errors: $(grep -c '" 5[0-9][0-9] ' access.log) server, $(grep -c '" 404 ' access.log) not found"
   echo "top page: $(awk '{ print $7 }' access.log | sort | uniq -c | sort -rn | head -n 1)"
-  echo "bytes: $(awk '{ s += $NF } END { printf "%d", s }' access.log)"
+  echo "bytes: $(awk '{ s += $NF } END { printf "%.0f", s }' access.log)" # %.0f, not %d: a 32-bit awk (iSH) overflows past 2^31
 }
 # 7. the same log in a Python script: counters, a JSON report written and read back
 pyreport() {
