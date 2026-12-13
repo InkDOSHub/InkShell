@@ -101,7 +101,7 @@ class Program {
   argv0() { return new TextDecoder().decode(this.info).split('\0')[1] || '?'; }
   end() {
     if (this.ended) return; this.ended = true;
-    if (this.pf) profEnd(this.srv, this.pf, this.calls, this.hio);
+    if (this.pf) profEnd(this.srv, this.pf, this.calls, this.hio, this);
     for (const p of this.links.keys()) if (this.srv.byPid.get(p) === this) this.srv.byPid.delete(p); // DASH-SPAWN: a pid may already be a new program's (a fork that ran execve)
     this.srv.programs.delete(this); this.srv.stats.running = this.srv.programs.size;
     const w = this.runner; this.runner = null;
@@ -114,9 +114,12 @@ class Program {
 }
 
 /** WASI-PROF: adds one program's phases; every 20 programs prints the averages (ms) on the terminal. */
-function profEnd(srv, pf, calls, hio) {
+function profEnd(srv, pf, calls, hio, prog) {
   const now = performance.now(), a = srv.pfAcc || (srv.pfAcc = { n: 0, gap: 0, hello: 0, start: 0, run: 0, end: 0, calls: 0, cn: 0, cms: 0 });
   if (!pf.launch || !pf.first || !pf.exit) { srv.pfLast = now; return; } // killed or failed: not a normal run
+  // STEPPROF (?wasiprof=2): one record per program for unkernel.js, which sums them per realbench step
+  if (srv.opts.profLog) { srv.opts.profLog.push({ name: prog ? prog.argv0().split('/').pop() : '?', t0: pf.t0, first: pf.first, exit: pf.exit, end: now, calls, cn: pf.cn, cms: pf.cms, comp: pf.comp || 0 }); if (srv.opts.profLog.length > 20000) srv.opts.profLog.splice(0, 10000); }
+  if (!srv.opts.profOut) return;
   a.n++; a.gap += pf.gap; a.hello += pf.hello; a.start += pf.first - pf.launch; a.run += pf.exit - pf.first; a.end += now - pf.exit;
   a.calls += calls; a.cn += pf.cn; a.cms += pf.cms; srv.pfLast = now;
   if (hio) for (const nr in hio.ops) { const o = hio.ops[nr]; a.wk = (a.wk || 0) + o.wake; a.wkn = (a.wkn || 0) + o.n; (a.nr || (a.nr = {}))[nr] = ((a.nr || {})[nr] || 0) + o.n; }
@@ -334,7 +337,7 @@ export function serveInkWasi(vsock, opts = {}) {
     const info = h.p.slice(56);
     const prog = new Program(srv, pid, link, info);
     // WASI-PROF (?wasiprof=1): per program phases, averaged over 20 programs, one line on the terminal (opts.profOut)
-    if (opts.profOut) prog.pf = { gap: srv.pfLast ? T0 - srv.pfLast : 0, hello: performance.now() - T0, launch: 0, first: 0, exit: 0, cn: 0, cms: 0 };
+    if (opts.profOut || opts.profLog) prog.pf = { t0: T0, gap: srv.pfLast ? T0 - srv.pfLast : 0, hello: performance.now() - T0, launch: 0, first: 0, exit: 0, cn: 0, cms: 0, comp: 0 };
     srv.byPid.set(pid, prog); srv.programs.add(prog); srv.stats.programs++; srv.stats.running = srv.programs.size;
     const fail = async (msg, code) => { // a message on the program's stderr, then exit
       const b = new TextEncoder().encode(msg + '\n');
@@ -345,6 +348,7 @@ export function serveInkWasi(vsock, opts = {}) {
     if (!e && srv.sending.has(id)) e = await srv.sending.get(id);
     if (e) { remember(id, e); link.send(16, new Uint8Array([0, 0, 0, 0])); }
     else {
+      const c0 = performance.now(); // STEPPROF: this program's module came now (sent by the guest or fetched from the mirror) and was compiled
       let done; srv.sending.set(id, new Promise((r) => { done = r; }));
       link.send(16, new Uint8Array([1, 0, 0, 0]));
       const bytes = new Uint8Array(fsize); let at = 0, ok = false;
@@ -364,6 +368,7 @@ export function serveInkWasi(vsock, opts = {}) {
         } catch (err) { e = { error: String(err && err.message || err) }; }
       }
       srv.sending.delete(id); done(e && !e.error ? e : null);
+      if (prog.pf) prog.pf.comp = performance.now() - c0;
       if (!ok) { prog.end(); try { conn.close(); } catch {} return; }
     }
     link.loop(() => prog.end());
