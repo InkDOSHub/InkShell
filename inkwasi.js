@@ -94,7 +94,7 @@ class Program {
     const link = to === this.pid ? this.links.get(to) : await this.kid(to);
     if (!link) return { gone: true };
     const rep = await link.call(nr, a, data, outLen);
-    if (pf) { pf.cn++; pf.cms += performance.now() - c0; }
+    if (pf) { const ms = performance.now() - c0; pf.cn++; pf.cms += ms; if (pf.nr) { const o = pf.nr[nr] || (pf.nr[nr] = [0, 0, 0]); o[0]++; o[1] += ms; if (ms > 1) o[2] += ms; } } // STEPPROF-SPLIT: per call kind: count, ms, ms of the calls over 1 ms
     if (rep.closed) return nr === 59 && to !== this.pid ? { r: 0, out: null } : { gone: true }; // execve worked: the stub became the program
     return rep;
   }
@@ -118,7 +118,7 @@ function profEnd(srv, pf, calls, hio, prog) {
   const now = performance.now(), a = srv.pfAcc || (srv.pfAcc = { n: 0, gap: 0, hello: 0, start: 0, run: 0, end: 0, calls: 0, cn: 0, cms: 0 });
   if (!pf.launch || !pf.first || !pf.exit) { srv.pfLast = now; return; } // killed or failed: not a normal run
   // STEPPROF (?wasiprof=2): one record per program for unkernel.js, which sums them per realbench step
-  if (srv.opts.profLog) { srv.opts.profLog.push({ name: prog ? prog.argv0().split('/').pop() : '?', t0: pf.t0, first: pf.first, exit: pf.exit, end: now, calls, cn: pf.cn, cms: pf.cms, comp: pf.comp || 0 }); if (srv.opts.profLog.length > 20000) srv.opts.profLog.splice(0, 10000); }
+  if (srv.opts.profLog) { srv.opts.profLog.push({ name: prog ? prog.argv0().split('/').pop() : '?', t0: pf.t0, first: pf.first, exit: pf.exit, end: now, calls, cn: pf.cn, cms: pf.cms, comp: pf.comp || 0, nr: pf.nr || null }); if (srv.opts.profLog.length > 20000) srv.opts.profLog.splice(0, 10000); }
   if (!srv.opts.profOut) return;
   a.n++; a.gap += pf.gap; a.hello += pf.hello; a.start += pf.first - pf.launch; a.run += pf.exit - pf.first; a.end += now - pf.exit;
   a.calls += calls; a.cn += pf.cn; a.cms += pf.cms; srv.pfLast = now;
@@ -337,7 +337,7 @@ export function serveInkWasi(vsock, opts = {}) {
     const info = h.p.slice(56);
     const prog = new Program(srv, pid, link, info);
     // WASI-PROF (?wasiprof=1): per program phases, averaged over 20 programs, one line on the terminal (opts.profOut)
-    if (opts.profOut || opts.profLog) prog.pf = { t0: T0, gap: srv.pfLast ? T0 - srv.pfLast : 0, hello: performance.now() - T0, launch: 0, first: 0, exit: 0, cn: 0, cms: 0, comp: 0 };
+    if (opts.profOut || opts.profLog) prog.pf = { nr: opts.profLog ? {} : null, t0: T0, gap: srv.pfLast ? T0 - srv.pfLast : 0, hello: performance.now() - T0, launch: 0, first: 0, exit: 0, cn: 0, cms: 0, comp: 0 };
     srv.byPid.set(pid, prog); srv.programs.add(prog); srv.stats.programs++; srv.stats.running = srv.programs.size;
     const fail = async (msg, code) => { // a message on the program's stderr, then exit
       const b = new TextEncoder().encode(msg + '\n');
