@@ -464,10 +464,10 @@ window.inkHostMemory = (m) => {
 // dim line asks to save (at most once a minute). Only where the browser offers the 'memory' source (XeOS); Chrome has 'cpu' only.
 let memWarnAt = -1e9;
 const memSend = (relief) => { if (w && ukBooted && (HOST_DEV || hostPressure)) w.postMessage({ type: 'mem', dev: HOST_DEV, level: hostPressure || 'unknown', relief }); };
-// PRESSURE-OFF (owner 13/12, iPad XeOS 2.8.27: "A problem repeatedly occurred", the tab crashed ~2 s after load, Safari fine):
-// the observer is off unless ?pressure=1, until XeOS's 'memory' source is known to be safe
+// PRESSURE-ON (13/12): on again; the iPad crash blamed on it (PRESSURE-OFF) was the SDK's JIT tail calls (IPAD-JIT, #556).
+// ?pressure=0 turns the observer off
 try {
-  if (new URLSearchParams(location.search).get('pressure') === '1' && self.PressureObserver && (PressureObserver.knownSources || []).includes('memory')) {
+  if (new URLSearchParams(location.search).get('pressure') !== '0' && self.PressureObserver && (PressureObserver.knownSources || []).includes('memory')) {
     new PressureObserver((recs) => {
       const r = recs[recs.length - 1];
       if (!r || r.state === hostPressure) return;
