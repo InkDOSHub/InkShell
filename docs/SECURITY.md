@@ -47,6 +47,54 @@ Result on a fresh start in CI (Chromium, build 337): `SECCHECK v1 aarch64: 0 WAR
 | Relay (`relay/worker.js`) | origin check, short-lived token after a Turnstile check, TCP only, refuses private/loopback/link-local addresses and internal names, refuses mail ports (25, 465, 587), stream cap |
 | Repository | no secrets; `main` protected by a ruleset (SEC2); workflows hardened (SEC5) |
 
+## Method
+
+This is how the review was done. Each step can be repeated from this repository, and the limits are listed below.
+
+**1. List what the page runs.** Everything that reaches a visitor's browser:
+
+- `index.html`, `app.js`, `sw.js`
+- `unkernel.js`, `gcprobe.js`, `inkwasi*.js`, `wasi*.js`
+- `js.js`, `dl.js`, `monitor.js`, `mnt-fs.js`, `inkvideo.js`
+- the files in `vendor/`
+- the overlay scripts copied into Linux (`overlay/`)
+- the relay (`relay/worker.js`)
+
+The vendored engine (unkernel) and xterm.js were checked against their published versions (`tools/vendor-unkernel.sh` keeps their checksums). Their own code was not reviewed line by line.
+
+**2. Search for the risky patterns** and read each hit in context:
+
+```sh
+git grep -nE "innerHTML|eval\(|new Function|importScripts|window\.open|location\.href *=" -- '*.js' '*.html' ':!vendor'
+git grep -nE "addEventListener\('message'|onmessage *=|BroadcastChannel|registerOscHandler" -- '*.js' ':!vendor'
+git grep -nE "<script src=\"http|<link[^>]*href=\"http" -- '*.html'
+```
+
+**3. Search for secrets** in the whole history of the default branch:
+
+```sh
+git log -p main -- . ':!vendor' ':!*.wasm' ':!*.tar' | grep -nE "(ghp_|github_pat_|AKIA|sk-[A-Za-z0-9]{20}|BEGIN (RSA|OPENSSH) PRIVATE|xox[bp]-)"
+```
+
+**4. Follow the data across each boundary.** Each boundary has a question:
+
+| Boundary | Question |
+|---|---|
+| guest → page | Can text printed by a Linux program become HTML, a click or a download without the user? |
+| address bar → page | Can a link set the relay or other options in a harmful way? |
+| page → network | Which hosts are contacted, and which data goes there? |
+| relay | Which destinations does it refuse? |
+
+**5. Check inside Linux** with `bench/seccheck.sh` (described above), on a fresh start in CI and on a real device.
+
+**6. Compare with the earlier review** (SEC1, 2026-12-03): is each finding still fixed, and is any new code affected?
+
+**Limits.**
+- This is a self-review by the project, helped by an AI coding agent. It is not an external audit.
+- There was no fuzzing and no penetration test.
+- The browser, the third-party backup relays and the Alpine packages are trusted as they are.
+- We welcome independent reviews. Please report what you find (see below).
+
 ## Findings
 
 | # | Level | Finding | Effect | Proposed fix |

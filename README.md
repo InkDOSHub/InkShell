@@ -30,9 +30,9 @@ realbench                 # 10 real tasks timed on your device
 inkcheck                  # a 10-step reliability check of your device
 ```
 
-## Why it is different
+## What it offers
 
-- **A real kernel, not a fake shell.** Linux 7.3 runs in the page ([unkernel](https://github.com/pithings/unkernel)), with Alpine Linux for aarch64: `apk add` installs real Alpine packages; processes, pipes, `/proc`, users and permissions behave like Linux.
+- **A full Linux system.** Linux 7.3 runs in the page ([unkernel](https://github.com/pithings/unkernel)), with Alpine Linux for aarch64: `apk add` installs real Alpine packages; processes, pipes, `/proc`, users and permissions behave like Linux.
 - **Fast where it counts.** Common tools (coreutils, grep, sed, awk, sort, gzip, find, sqlite3, python3, git, clang and more) also come as WebAssembly builds that run at browser JIT speed beside the kernel.
 - **Mobile first.** Built and tested on iPhone and iPad Safari: key bar (esc, tab, ctrl, arrows), copy of the whole session, files from the Files app, Share sheet export.
 - **Your files stay.** `/data` and your home live in the browser's private storage (OPFS) and survive reloads and closed tabs. Export/Import moves everything to another device.
@@ -42,17 +42,17 @@ inkcheck                  # a 10-step reliability check of your device
 
 `realbench` runs the same 10 everyday tasks (unpack, search, edit, git, build C, logs, Python, SQLite, backup, a shell script) on real data, the Lua source code. Smaller is better.
 
-| Device | 8 shared steps | vs a-Shell (native iOS app) |
+| Device | 8 shared steps (smaller is better) | Time compared with a-Shell |
 |---|---|---|
 | a-Shell on iPhone 17 Pro Max (native) | 1.5 s | 1x |
 | InkShell, iPad, XeOS app (iPadOS 27.2.1) | 3.7 s | 2.4x |
 | InkShell, iPhone 17 Pro Max, Safari (iOS 27.2.1) | 3.8-4.1 s | 2.5-2.7x |
 
-A real Linux kernel in a web page at about 2.5x a native iOS terminal. Heavy CPU work (big compiles, compression) is slower: see [docs/LIMITS.md](docs/LIMITS.md) for measured numbers. Against iSH, JSLinux, WebVM and Termux: [docs/COMPARE.md](docs/COMPARE.md) (the same script, how to run it on each).
+In our runs InkShell took about 2.5x the time of a-Shell, which runs its commands as native iOS code. Heavy CPU work (big compiles, compression) is slower: see [docs/LIMITS.md](docs/LIMITS.md) for measured numbers. How we measure, how to repeat it on a-Shell, iSH, JSLinux, WebVM or Termux, and all results so far: [docs/COMPARE.md](docs/COMPARE.md).
 
 ## Security
 
-No analytics, no tracking, no third-party scripts, no secrets in the code; Linux runs inside the browser tab. Review and findings: [docs/SECURITY.md](docs/SECURITY.md). Check your own terminal with `seccheck` ([bench/](bench/README.md)).
+No analytics, no tracking, no third-party scripts, no secrets in the code; Linux runs inside the browser tab. Review, method (so you can repeat it) and findings: [docs/SECURITY.md](docs/SECURITY.md). Check your own terminal with `seccheck` ([bench/](bench/README.md)).
 
 ## Known issues (1.0 beta 1)
 
