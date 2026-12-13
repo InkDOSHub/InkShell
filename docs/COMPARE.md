@@ -83,12 +83,24 @@ All times in ms (smaller is better). Empty rows are not measured yet.
 | InkShell 1.0 beta 1 (build 338) | iPad | Safari, iPadOS 27.2.1 | 8330 | 5120 | 10 | 2026-12-13 |
 | a-Shell | iPad | app | - | 7 steps: 1679 (git, build, sqlite not available) | 7 | 2026-12-13 |
 | InkShell 1.0 beta 1 (build 339) | iPad | XeOS, iPadOS 27.2.1 | 8700 | 7 steps as a-Shell: 5030 | 10 | 2026-12-13 |
-| iSH | iPad | app | | | | |
+| InkShell build 343 | iPhone 17 Pro Max | Safari, iOS 27.2.1 | 4770 | 7 steps as a-Shell: 2630 | 10 | 2026-12-13 |
+| a-Shell | iPhone 17 Pro Max | app | - | 7 steps: 1231 | 7 | 2026-12-13 |
+| iSH | iPhone 17 Pro Max | app (x86 emulation), clock py | 146392 | 7 steps: 102575 | 9 (logs: a 32-bit awk overflow in realbench, fixed in #575) | 2026-12-13 |
+| InkShell build 343 | iPad (iPad15,7) | XeOS, iPadOS 27.2.1 | 5175 | 7 steps as a-Shell: 2795 | 10 | 2026-12-13 |
+| InkShell build 343 | iPad (iPad15,7) | Safari, iPadOS 27.2.1 | 6615 | 7 steps as a-Shell: 3575 | 10 | 2026-12-13 |
+| a-Shell | iPad (iPad15,7) | app | - | 7 steps: 1637 | 7 | 2026-12-13 |
+| Ubuntu in WSL (native x86_64) | Windows PC | - | 2109 | 7 steps: 1427 | 10 | 2026-12-13 |
+| InkShell build 343 | same Windows PC | Chrome | 7855 | - | 10 | 2026-12-13 |
+| InkShell build 343 | same Windows PC | Brave | 9250 | - | 10 | 2026-12-13 |
+| InkShell build 343 | same Windows PC | Firefox | 9465 | - | 10 | 2026-12-13 |
+| InkShell build 343 | same Windows PC | Edge | 9805 | - | 10 | 2026-12-13 |
 | JSLinux | iPad | XeOS | | | | |
 | WebVM | iPad | XeOS | | | | |
 | Termux | Android | app | | | | |
 
-What we saw in our runs: InkShell took about 2.4-2.7x the time a-Shell took on the 8 shared steps. a-Shell runs its commands as native iOS code, InkShell runs a Linux system inside a web page, and the gap reflects that.
+Rows dated 2026-12-13 with build 343 are the mean of runs 2 and 3 (run 1 installs and compiles programs). On the same device: InkShell took 2.1x a-Shell's time on the iPhone and 1.7x (XeOS) to 2.2x (Safari) on the iPad, on the steps both ran; iSH took about 30x InkShell's time. On the same Windows PC InkShell took 3.7x (Chrome) to 4.6x (Edge) the time of native Linux (WSL), per step from 3.4x (logs, sqlite) to 12.6x (git); the four browsers are within 6% of each other apart from Chrome. Every browser passed `inkcheck` 10/10.
+
+Earlier: what we saw in our runs: InkShell took about 2.4-2.7x the time a-Shell took on the 8 shared steps. a-Shell runs its commands as native iOS code, InkShell runs a Linux system inside a web page, and the gap reflects that.
 
 **a-Shell and InkShell on the same iPad (2026-12-13), the 7 steps both ran, ms (smaller is better):**
 
@@ -155,3 +167,18 @@ First results, owner's iPad, iPadOS 27.2.1, 2026-12-13 (XeOS with "Share approxi
 | Persistent storage granted | no | no |
 
 Same engine (WebKit), so speed is the same; the clear difference in this run is the storage quota.
+
+Same page on the owner's Windows PC, 2026-12-13 (bigger is better for MB/s and memory, smaller for ms):
+
+| Item | Chrome | Brave | Edge | Firefox |
+|---|---|---|---|---|
+| Storage quota for the site | 10291 MB | 2048 MB | 11043 MB | 10240 MB |
+| Memory one tab could take | 4096 MB (cap of the test) | 4096 MB | 4096 MB | 4096 MB |
+| Device memory / pressure shared | 8 GB / cpu only | 8 GB / cpu only | 8 GB / cpu only | no / no |
+| JSPI, SIMD, threads, tail calls, memory64 | yes | yes | yes | yes |
+| JavaScript loop / WebAssembly loop 100 M | 709 / 192 ms | 732 / 172 ms | 695 / 185 ms | 106 / 182 ms |
+| Worker start | 12.8 ms | 7.0 ms | 11.8 ms | 7.1 ms |
+| OPFS write / read 64 MB | 659 / 2505 MB/s | 830 / 2796 MB/s | 896 / 3572 MB/s | 710 / 2481 MB/s |
+| Background | kept alive | kept alive | kept alive | kept alive |
+
+The WebAssembly loop takes about 180 ms on this PC and 88 ms on the iPad, which matches InkShell running faster on the iPhone and iPad than on this PC. Writing to the browser's storage is fast here (OPFS 659-896 MB/s), yet `inkcheck` wrote a 200 MB file into `/data` at only 7-22 MB/s in these browsers: that loss is in InkShell's own storage path (item PC-DISK in ROADMAP.md).
