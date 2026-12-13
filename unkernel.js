@@ -15,7 +15,7 @@
    Page parameters: ?mem=MiB (default 384), ?net=0, ?wisp=wss://..., ?data=0 (no persistent disk), ?ukmirror=0 (no
    stubs: apk downloads in the guest, as before). */
 import { createKernel, checkSupport, ConsoleRouter } from './vendor/unkernel/web.mjs?v=4';
-import { serveInkWasi } from './inkwasi.js?v=44';
+import { serveInkWasi } from './inkwasi.js?v=45';
 import { hostMount } from './mnt-fs.js?v=2';
 import { install as gcProbe } from './gcprobe.js?v=14';
 
@@ -134,12 +134,13 @@ export function swapFailNotice(err, plan, memMB) {
    included), compile, calls to Linux and the time waiting on them, compute (run minus calls), end. Programs of a pipeline overlap, so
    the sums can exceed the wall time. All times are page time (performance.now), ms. */
 function makeStepProf(print) {
+  const NR = { 0: 'read', 1: 'write', 3: 'close', 7: 'poll', 17: 'pread64', 18: 'pwrite64', 42: 'connect', 44: 'sendto', 45: 'recvfrom', 4: 'stat', 5: 'fstat', 8: 'lseek', 16: 'ioctl', 22: 'pipe', 32: 'dup', 33: 'dup2', 59: 'execve', 61: 'wait4', 72: 'fcntl', 79: 'getcwd', 217: 'getdents64', 257: 'openat', 262: 'newfstatat', 263: 'unlinkat', 293: 'pipe2', 1000: 'statbatch', 1001: 'spawn', 1002: 'prefetch', 1003: 'openread' };
   const log = [], SH = /^-?(sh|dash|bash|ash)$/, dec = new TextDecoder(), STEP = /^(download|extract|explore|edit|git|build|logs|python|sqlite|backup|script)\s+(\S+)/;
   let part = '', marks = null;
   const r = (x) => Math.round(x);
   const report = () => {
-    const rows = ['=== STEPPROF v1 (ms; page clock) ===', 'step wall no-program | shells: n alive-outside-calls (includes waiting for children) | programs: n start compile calls:wait compute end [most run]'];
-    let T = null;
+    const rows = ['=== STEPPROF v2 (ms; page clock' + (new URLSearchParams(location.search).get('wasimods') ? ', wasimods=' + new URLSearchParams(location.search).get('wasimods') : '') + ') ===', 'step wall no-program | shells: n alive-outside-calls (includes waiting for children) | programs: n start compile calls:wait compute end [most run]'];
+    let T = null; const calls = ['calls by kind: name count/ms(ms of the calls over 1 ms)'], TK = {};
     for (let i = 1; i < marks.length; i++) {
       const a = marks[i - 1].t, b = marks[i].t, all = log.filter((x) => x.t0 >= a && x.t0 < b), ps = all.filter((x) => !SH.test(x.name)), shs = all.filter((x) => SH.test(x.name));
       // union of program lifetimes inside [a, b]
@@ -150,10 +151,19 @@ function makeStepProf(print) {
       const sum = (f) => ps.reduce((t, x) => t + f(x), 0);
       const v = { wall: b - a, lin: b - a - alive, shn: shs.length, shc: shs.reduce((t, x) => t + Math.max(0, x.exit - x.first - x.cms), 0), n: ps.length, start: sum((x) => x.first - x.t0), comp: sum((x) => x.comp), cn: sum((x) => x.cn), wait: sum((x) => x.cms), comp2: sum((x) => Math.max(0, x.exit - x.first - x.cms)), end: sum((x) => x.end - x.exit) };
       if (marks[i].name !== 'download') { T = T || { wall: 0, lin: 0, shn: 0, shc: 0, n: 0, start: 0, comp: 0, cn: 0, wait: 0, comp2: 0, end: 0 }; for (const k in T) T[k] += v[k]; }
+      // STEPPROF-SPLIT: the step's calls by kind (all its programs, shells too): name count/ms, and the ms of the calls over 1 ms
+      // (a read of a pipe waits there for the program writing it: that wait is the other program's work, not bridge cost)
+      const byNr = {};
+      for (const x of all) for (const k in x.nr || {}) { const o = byNr[k] || (byNr[k] = [0, 0, 0]), y = x.nr[k]; o[0] += y[0]; o[1] += y[1]; o[2] += y[2]; }
+      const kinds = Object.entries(byNr).sort((x, y) => y[1][1] - x[1][1]).slice(0, 5).map(([k, o]) => `${NR[k] || k} ${o[0]}/${r(o[1])}(${r(o[2])})`).join(', ');
+      for (const k in byNr) { const o = TK[k] || (TK[k] = [0, 0, 0]); o[0] += byNr[k][0]; o[1] += byNr[k][1]; o[2] += byNr[k][2]; }
+      calls.push(`  ${marks[i].name} calls: ${kinds}`);
       const top = Object.entries(all.reduce((m, x) => (m[x.name] = (m[x.name] || 0) + 1, m), {})).sort((x, y) => y[1] - x[1]).slice(0, 4).map(([k, n]) => k + 'x' + n).join(' ');
       rows.push(`${marks[i].name} ${r(v.wall)} ${r(v.lin)} | ${v.shn} ${r(v.shc)} | ${v.n} ${r(v.start)} ${r(v.comp)} ${v.cn}:${r(v.wait)} ${r(v.comp2)} ${r(v.end)}${top ? ' [' + top + ']' : ''}`);
     }
     if (T) rows.push(`total-of-steps ${r(T.wall)} ${r(T.lin)} | ${T.shn} ${r(T.shc)} | ${T.n} ${r(T.start)} ${r(T.comp)} ${T.cn}:${r(T.wait)} ${r(T.comp2)} ${r(T.end)}`);
+    calls.push('  all steps: ' + Object.entries(TK).sort((x, y) => y[1][1] - x[1][1]).slice(0, 8).map(([k, o]) => `${NR[k] || k} ${o[0]}/${r(o[1])}(${r(o[2])})`).join(', '));
+    rows.push(...calls);
     rows.push('=== END ===');
     for (const x of rows) print(x);
   };
@@ -557,7 +567,7 @@ export function boot({ emit }) {
       const out = (r.stdout || '').trim().split('\n').pop();
       return r.exitCode === 0 ? { ok: true } : { ok: false, msg: out.replace(/^ERROR: /, '').slice(0, 120) || 'offline?' };
     };
-    wasi = serveInkWasi(vm.vsock, { sid, fetchModule, catalogSha, catalogNow, refreshStub, profLog: stepProf ? stepProf.log : null, prof: /[?&]wasiprof=1/.test(location.search), profOut: /[?&]wasiprof=1/.test(location.search) ? (x) => dim(x) : null, wasiWorkerUrl: new URL('wasi-worker.js?v=126', location.href).href, log: (x) => console.log('[inkwasi] ' + x) });
+    wasi = serveInkWasi(vm.vsock, { sid, fetchModule, catalogSha, catalogNow, refreshStub, profLog: stepProf ? stepProf.log : null, ...(+q.get('wasimods') >= 1 && +q.get('wasimods') <= 64 ? { modules: +q.get('wasimods') } : {}), prof: /[?&]wasiprof=1/.test(location.search), profOut: /[?&]wasiprof=1/.test(location.search) ? (x) => dim(x) : null, wasiWorkerUrl: new URL('wasi-worker.js?v=126', location.href).href, log: (x) => console.log('[inkwasi] ' + x) });
     info.wasi = sw ? 'ready' : 'no service worker';
     setTimeout(() => { // CAT-NEWER: read the catalog once, after the boot work; CAT-NEWER2: then move installed programs (real files too)
       catalogNow(''); // whose build is not the catalog's to the mirror's new one, in the background (mirror only: never a big download)
