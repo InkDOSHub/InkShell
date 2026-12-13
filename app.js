@@ -480,7 +480,7 @@ try {
 } catch (e) {}
 let ukBooted = false;
 // BOOT-TRACE (owner 13/12: the iPad tab crashes ~2 s into every start, "find the cause and show the evidence"): during a start
-// and its first minute the page saves, every 500 ms, the engine's own state (window.__uk: boot stage, relay, swap, the relay
+// and its first minute the page saves, every 250 ms, the engine's own state (window.__uk: boot stage, relay, swap, the relay
 // sockets from gcprobe) and the last terminal text in localStorage. A crashed tab cannot report, so the next start shows what
 // the last one saved when it did not reach the prompt (and window.__lastTrace keeps it).
 const TRACE_KEY = 'inkshell-trace';
@@ -495,7 +495,7 @@ const traceSave = (end) => {
 const traceStart = () => {
   traceT0 = performance.now(); traceTail = '';
   if (traceTimer) clearInterval(traceTimer);
-  traceTimer = setInterval(() => { traceSave(); if (performance.now() - traceT0 > 90000) { clearInterval(traceTimer); traceTimer = null; traceSave('stopped after 90 s'); } }, 500);
+  traceTimer = setInterval(() => { traceSave(); if (performance.now() - traceT0 > 90000) { clearInterval(traceTimer); traceTimer = null; traceSave('stopped after 90 s'); } }, 250);
 };
 {
   let last = null; try { last = JSON.parse(localStorage.getItem(TRACE_KEY) || 'null'); } catch (e) {}
@@ -505,6 +505,7 @@ const traceStart = () => {
     const st = g && g.stats ? g.stats : null;
     term.write('\x1b[33m[BOOT-TRACE: the last start was last seen ' + (last.t / 1000).toFixed(1) + ' s in, ' + (last.booted ? 'after' : 'before') + ' the prompt; relay sockets ' + (st ? st.sockets + ', received ' + st.rxMB + ' MB, rotations ' + st.rotations + ', closes ' + JSON.stringify(st.closes || []).slice(0, 300) : 'none yet') + ']\x1b[0m\r\n');
     term.write('\x1b[33m[BOOT-TRACE step: ' + JSON.stringify({ step: U.bootStep, stages: U.stages, disks: U.bootDisks, machine: U.bootUk, relay: U.relay, relayWaitMs: U.relayWaitMs, swap: U.swap }).slice(0, 900) + ']\x1b[0m\r\n');
+    if (U.klog && U.klog.length) term.write('\x1b[33m[BOOT-TRACE kernel (ms since start, last ' + U.klog.length + ' lines):\r\n  ' + U.klog.slice(-25).join('\r\n  ') + ']\x1b[0m\r\n');
     term.write('\x1b[2m[last screen: ' + JSON.stringify(last.tail.slice(-240)) + ']\x1b[0m\r\n');
     term.write('\x1b[2m[engine state: ' + last.uk.slice(0, 1500) + ']\x1b[0m\r\n');
   }

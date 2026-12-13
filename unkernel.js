@@ -849,7 +849,7 @@ export function boot({ emit }) {
     let last = '';
     // kernel log lines go to the browser console (important ones also to the terminal, dim); programs' output to xterm
     const router = new ConsoleRouter({
-      onKernelLine: (line, { important }) => { console.log('[kernel] ' + line); if (important && !/: detected capacity change from|Adding \d+k swap on/.test(line)) dim(line); }, // zram/disk size and swap-on notes: console only
+      onKernelLine: (line, { important }) => { console.log('[kernel] ' + line); const kl = info.klog || (info.klog = []); kl.push(Math.round(performance.now() - t0) + ' ' + line.slice(0, 110)); if (kl.length > 40) kl.shift(); /* BOOT-TRACE2: the last kernel lines */ if (important && !/: detected capacity change from|Adding \d+k swap on/.test(line)) dim(line); }, // zram/disk size and swap-on notes: console only
       onUserOutput: (text) => out(text),
       onUserspace: (why) => { info.userspace = [why, Math.round(performance.now() - t0)]; dim('[ OK ] Started Linux (' + info.userspace[1] + ' ms) · ' + machine); },
     });
