@@ -196,7 +196,7 @@ Speed only counts the steps a terminal ran, so the number of steps matters too:
 | Terminal | Steps OK of 10 | Missing out of the box |
 |---|---|---|
 | InkShell (Safari, XeOS, Chrome, Brave, Edge, Firefox) | 10 | none: git, clang and sqlite install with `apk add` (realbench does it on the first run) |
-| a-Shell (iPhone, iPad) | 7 | git, the C build (needs `pkg install llvm-22`) and sqlite3 were not found in our setup |
+| a-Shell (iPhone, iPad) | 7 | git, the C build and sqlite3 were not installed in our runs; a-Shell offers them with `pkg install git llvm-22 sqlite3`, so a full 10-step run is possible there |
 | iSH | 10 (after `apk add`, including `musl-dev`) | none, at about 30x InkShell's time |
 | Ubuntu in WSL (native) | 10 | none |
 

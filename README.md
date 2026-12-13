@@ -46,7 +46,7 @@ Same device, runs 2-3 of build 343 (2026-12-13), smaller is better:
 
 | Device | Terminal | Steps that ran (of 10) | 7 steps both ran | All 10 steps |
 |---|---|---|---|---|
-| iPhone 17 Pro Max | a-Shell (native iOS) | 7: no git, C build or SQLite out of the box | 1.2 s | - |
+| iPhone 17 Pro Max | a-Shell (native iOS) | 7: git, the C build and SQLite need `pkg install` first (not installed in our runs) | 1.2 s | - |
 | iPhone 17 Pro Max | **InkShell**, Safari | **10** | 2.6 s (2.1x) | 4.8 s |
 | iPhone 17 Pro Max | iSH (x86 emulation) | 10 (after `apk add`) | 103 s | 146 s |
 | iPad | a-Shell (native iOS) | 7 | 1.6 s | - |
