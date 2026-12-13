@@ -114,7 +114,7 @@ Each tool makes different choices here.
 [`bench/xeos.html`](../bench/xeos.html) (online: <https://hub.inkdos.workers.dev/InkShell/bench/xeos.html>) shows what a browser gives a web terminal:
 
 - device memory and memory pressure sharing;
-- the WebAssembly features the engine needs (JSPI, memory64, tail calls, threads, SIMD);
+- the WebAssembly features a Linux engine may use (JSPI, which InkShell needs; memory64, tail calls, threads, SIMD);
 - storage quota and persistence;
 - how much memory a page can take;
 - whether the page survives in the background;

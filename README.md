@@ -102,7 +102,7 @@ What fits, what is slow and what does not fit, with measured numbers: [docs/LIMI
 
 ## How it works (technical)
 
-- **Engine: unkernel.** A real Linux kernel compiled to WebAssembly ([pithings/unkernel](https://github.com/pithings/unkernel), 0.3.0) runs Alpine Linux for aarch64 in the page; `apk add` installs native Alpine packages. It needs WebAssembly JSPI and memory64 (Chrome/Edge 137+, Safari and iPadOS 27). Cores in Settings: 1 = kernel in the page, 2 or more = kernel in Web Workers.
+- **Engine: unkernel.** A real Linux kernel compiled to WebAssembly ([pithings/unkernel](https://github.com/pithings/unkernel), 0.3.0) runs Alpine Linux for aarch64 in the page; `apk add` installs native Alpine packages. It needs WebAssembly JSPI (Chrome/Edge 137+, Safari on iOS and iPadOS 27); the kernel uses a 32-bit WebAssembly memory, so memory64 is not needed. Cores in Settings: 1 = kernel in the page, 2 or more = kernel in Web Workers.
 - **Earlier engine:** InkShell first ran on our own x86-64 emulator, [InkSoC](https://github.com/InkDOSHub/InkSoC); it was retired in favour of unkernel.
 - **WASM programs:** python3, git, vim, clang, ffmpeg, coreutils, sqlite, jq and more run beside the kernel through InkShell's own bridge, as separate `.wasm` files fetched on demand.
 - **Files:** `/data` lives in the browser (OPFS, the private file system, in Safari; IndexedDB elsewhere; an older IndexedDB disk is moved to OPFS at the first start). The guest sees only the room the browser allows, so a full disk ends with `No space left on device`; `/mnt` reads device files in pieces through `File.slice`, never the whole file in RAM.
