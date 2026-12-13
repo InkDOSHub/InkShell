@@ -68,7 +68,7 @@ What the page does (`app.js`, `unkernel.js` `hostMem`, `inkwasi.js` `trim`):
   compiled modules inkwasi keeps for the next run (8 at most), and `drop_caches` in Linux (which also gives nothing back to the
   device: WebAssembly memory never shrinks).
 - On `critical`: one dim terminal line asks to save the work (at most once per minute).
-- PRESSURE-OFF (2026-12-13): the pressure observer is now opt-in (`?pressure=1`). On the owner's iPad, XeOS 2.8.27 showed "A problem repeatedly occurred" about 2 s after the page loaded (the sample interval), while Safari was fine. `deviceMemory` is still read.
+- PRESSURE-OFF / PRESSURE-ON (2026-12-13): the observer was made opt-in after the owner's iPad crashed about 2 s after load in XeOS 2.8.27. The real cause was the SDK's WebAssembly JIT tail calls on the iPad (it sends a Mac user agent; fixed by IPAD-JIT, #556), so the observer is on again. `?pressure=0` turns it off.
 - The Linux RAM at start is not changed yet (320 MB in WebKit): that waits for the device numbers the owner sees in XeOS.
 - XeOS's "Keep in memory" option (same menu) needs no code: it asks XeOS not to drop the page under pressure; iOS still decides.
 
