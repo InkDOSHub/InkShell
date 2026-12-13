@@ -33,7 +33,7 @@ pre { background:var(--bg); border:1px solid var(--line); border-radius:9px; pad
 
 <section>
 <h2>1. Features (automatic)</h2>
-<p>Memory sharing, WebAssembly features the Linux engine needs, storage.</p>
+<p>Memory sharing, WebAssembly features (InkShell needs JSPI; the others help or are optional), storage.</p>
 <table id="feat"></table>
 </section>
 
@@ -109,7 +109,7 @@ async function features() {
   R.pressureSources = src ? (src.join(' ') || 'none') : 'no PressureObserver'; row(t, 'Pressure sources (PressureObserver)', R.pressureSources, src && src.includes('memory') ? 'ok' : 'warn');
   if (src && src.includes('memory')) { try { const o = new PressureObserver((rs) => { pressure = rs[rs.length - 1].state; R.pressureNow = pressure; sumUpd(); }); await o.observe('memory', { sampleInterval: 1000 }); } catch (e) { R.pressureNow = 'observe failed: ' + e.message; } }
   R.jspi = yes(typeof WebAssembly.Suspending === 'function'); row(t, 'WebAssembly JSPI (the Linux engine needs it)', R.jspi, R.jspi === 'yes' ? 'ok' : 'bad');
-  for (const [k, b] of Object.entries(WASM)) { const v = WebAssembly.validate(new Uint8Array(b)); R['wasm ' + k] = yes(v); row(t, 'WebAssembly ' + k, yes(v), v ? 'ok' : k === 'memory64' ? 'bad' : 'warn'); }
+  for (const [k, b] of Object.entries(WASM)) { const v = WebAssembly.validate(new Uint8Array(b)); R['wasm ' + k] = yes(v); row(t, 'WebAssembly ' + k + (k === 'memory64' ? ' (optional: InkShell\'s kernel uses 32-bit memory)' : ''), yes(v), v ? 'ok' : 'warn'); }
   try { const e = await navigator.storage.estimate(); R.quota = mb(e.quota) + ' MB'; R.used = mb(e.usage) + ' MB'; row(t, 'Storage quota for this site', R.quota + ' (used ' + R.used + ')'); } catch (e) { R.quota = '?'; }
   try { R.persisted = yes(await navigator.storage.persisted()); row(t, 'Storage marked persistent', R.persisted, R.persisted === 'yes' ? 'ok' : 'warn'); } catch (e) { R.persisted = '?'; }
   R.opfs = yes(!!(navigator.storage && navigator.storage.getDirectory)); row(t, 'Private file system (OPFS)', R.opfs, R.opfs === 'yes' ? 'ok' : 'bad');
