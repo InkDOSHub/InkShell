@@ -407,6 +407,28 @@ export function boot({ emit }) {
     const m = q.get('ukgc') || (wk ? 'worker' : 'off');
     if (m === 'worker' || m === 'page' || m === 'both') gcProbe(m, (info.gc = {}), (Math.max(1, Math.min(64, parseInt(q.get('ukgcmb'), 10) || 2)) << 20), q.get('ukrot') === '0' ? 2 ** 52 : undefined); // ?ukrot=0 (debug) = no byte rotation
   }
+  // item IPAD-JIT (owner 13/12, iPad Safari and XeOS, iPadOS 27.2.1: the tab crashed ~2 s into every start, right after the
+  // kernel compiled; the iPhone on the same version and settings booted). The SDK turns its JIT's WebAssembly tail calls off on
+  // mobile WebKit, which it tells by "Mobile/" in the user agent (web.mjs: /AppleWebKit/ && /Mobile\// -> no tail calls, or
+  // KW_JIT_TAIL=0). iPad Safari sends the desktop (Mac) user agent, without "Mobile/", so it got the tail calls. Here every
+  // iPhone/iPad (also the Mac-looking iPad: MacIntel + touch) sets KW_JIT_TAIL=0 in the page and in each engine Worker.
+  // ?jittail=1 leaves the SDK's own choice (to show the crash), ?jittail=0 forces it off anywhere.
+  {
+    const iosDev = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const jt = q.get('jittail');
+    if (jt === '0' || (jt !== '1' && iosDev)) {
+      globalThis.KW_JIT_TAIL = '0'; info.jitTail = 'off';
+      const B1 = window.Blob;
+      window.Blob = class extends B1 {
+        constructor(parts, opts) {
+          if (Array.isArray(parts) && parts.length === 1 && typeof parts[0] === 'string' && parts[0].startsWith('/*unkernel-worker:')) {
+            const i = parts[0].indexOf('*/') + 2; parts = [parts[0].slice(0, i) + "self.KW_JIT_TAIL='0';" + parts[0].slice(i)]; info.jitTailWorkers = (info.jitTailWorkers || 0) + 1;
+          }
+          super(parts, opts);
+        }
+      };
+    } else info.jitTail = jt === '1' ? 'SDK choice (?jittail=1)' : 'SDK choice';
+  }
   const later = []; // messages that need the kernel (store, files, mounts) before it is up
   const PATH = 'export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin; ';
   const root = (cmd, args = [], o = {}) => vm.exec('/bin/busybox', ['sh', '-c', PATH + cmd, ...args], { user: 'root', timeout: 120000, ...o });
@@ -795,7 +817,7 @@ export function boot({ emit }) {
     // one summary line when Linux is up (onUserspace): CPUs, memory, swap
     machine = 'Machine: ' + cpus + (cpus > 1 ? ' CPUs, ' : ' CPU, ') + mem + ' MiB of memory' + (swapMB > 0 && swapDev !== 0 ? ', swap ' + (swapMB >= 1024 ? Math.round(swapMB / 1024) + ' GB' : swapMB + ' MB') : '') +
       (cpus > 1 && !SMP ? ' (1 CPU used: more need an isolated page)' : '') + (swapWhy && swapWhy !== 'the setting' ? ' (swap capped: ' + swapWhy + ')' : '');
-    status('[ .. ] Starting Linux');
+    status('[ .. ] Starting Linux'); info.bootStep = 'relay'; // BOOT-TRACE2: the step the page was in (app.js saves info every 500 ms)
     // item R1: own relay first, then anura.pro, then the public mercurywork relay (the old Hub relay stays out)
     let net;
     if (m.network !== 'off' && q.get('net') !== '0') {
@@ -830,7 +852,8 @@ export function boot({ emit }) {
     }
     const disks = [];
     if (q.get('data') !== '0') {
-      lock = memData ? { mode: 'snapshot', release() {} } : await dataLock();
+      info.bootStep = 'dataLock'; lock = memData ? { mode: 'snapshot', release() {} } : await dataLock();
+      info.bootStep = 'dataToOpfs ' + lock.mode;
       // in memory (another tab, or BF1): a copy of the saved disk when it is at most 256 MiB, else a fresh /data
       const disk = { kind: 'data', template: 'bundled', mode: lock.mode, ...(lock.mode !== 'persistent' ? { snapshotLimit: 268435456 } : {}) };
       if (uk.diskGiB > 0) disk.size = uk.diskGiB * 1073741824; // the saved disk only grows (unkernel relabels it, the guest resizes its file system)
@@ -844,10 +867,11 @@ export function boot({ emit }) {
     swapIdx = swapSpecs ? swapSpecs.map((x, k) => disks.length + k) : [];
     if (swapSpecs) disks.push(...swapSpecs); // after /data: the guest finds them by their size (inksoc-uk-setup)
     info.swap = Object.assign({ disk: swapSpecs ? swapSpecs.length : 0, worker: WORKER, zram }, plan || {});
+    info.bootStep = 'createKernel'; info.bootDisks = disks.map((d) => ({ kind: d.kind, backend: d.backend || '', size: d.size ? Math.round(d.size / MiB) : 0, mode: d.mode || '' })); info.bootUk = { mem, cpus, worker: WORKER, smp: SMP, diskGiB: uk.diskGiB || 0, swapGiB, swapMB, zram, dataRoomMB };
     let last = '';
     // kernel log lines go to the browser console (important ones also to the terminal, dim); programs' output to xterm
     const router = new ConsoleRouter({
-      onKernelLine: (line, { important }) => { console.log('[kernel] ' + line); if (important && !/: detected capacity change from|Adding \d+k swap on/.test(line)) dim(line); }, // zram/disk size and swap-on notes: console only
+      onKernelLine: (line, { important }) => { console.log('[kernel] ' + line); const kl = info.klog || (info.klog = []); kl.push(Math.round(performance.now() - t0) + ' ' + line.slice(0, 110)); if (kl.length > 40) kl.shift(); /* BOOT-TRACE2: the last kernel lines */ if (important && !/: detected capacity change from|Adding \d+k swap on/.test(line)) dim(line); }, // zram/disk size and swap-on notes: console only
       onUserOutput: (text) => out(text),
       onUserspace: (why) => { info.userspace = [why, Math.round(performance.now() - t0)]; dim('[ OK ] Started Linux (' + info.userspace[1] + ' ms) · ' + machine); },
     });
@@ -876,7 +900,7 @@ export function boot({ emit }) {
       if (lock) lock.release();
       return;
     }
-    info.vm = vm; info.bootMs = performance.now() - t0;
+    info.bootStep = 'kernel up'; info.vm = vm; info.bootMs = performance.now() - t0;
     try { info.dataBackend = q.get('data') !== '0' ? ((vm.disks || [])[0] || {}).backend || 'memory' : 'none'; } catch (e) {}
     // item S3: the swap disk must be the OPFS file; when the SDK could not open it, it gives a disk in memory instead: no swapon then
     if (swapSpecs) {
