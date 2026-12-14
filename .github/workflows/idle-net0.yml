@@ -1,0 +1,35 @@
+name: IDLE-NET0 program after idle without network
+# Item IDLE-NET0: with ?net=0 a WebAssembly program started after ~20 s idle hung (found in XEOS-MEM2 #551).
+on:
+  pull_request:
+    paths: ['.github/workflows/idle-net0.yml', 'tests/idle-net0.mjs']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  idle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [webkit, chromium]
+        idle: ['25', '60']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Playwright 1.65.1
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps ${{ matrix.browser }}'
+      - name: IDLE-NET0 ${{ matrix.browser }} idle ${{ matrix.idle }}
+        timeout-minutes: 8
+        env:
+          BROWSER: ${{ matrix.browser }}
+          NET: '0'
+          IDLE: ${{ matrix.idle }}
+        run: set -o pipefail; timeout 450 node tests/idle-net0.mjs 2>&1 | tee idle.log
+      - name: Summary
+        if: always()
+        run: '{ cat idle-net0-summary.txt 2>/dev/null || { echo "=== SUMMARY ==="; echo "FAIL idle-net0 did not finish"; tail -n 8 idle.log; }; } | tee -a "$GITHUB_STEP_SUMMARY"'
