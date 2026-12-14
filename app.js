@@ -8,6 +8,11 @@ const term = new Terminal({
   theme: { background: '#0b0b0d' },
 });
 term.open($('term'));
+// KEEP-SCROLLBACK (owner 14/12: on the iPhone the Claude Code screen could not be scrolled back): Claude Code clears the
+// terminal and its scrollback (ESC[2J ESC[3J) every time the terminal gets shorter ("resize" in its renderer), and on the
+// iPhone that is every time the keyboard comes up. ESC[3J (erase the scrollback) is ignored, so earlier text stays reachable;
+// a redraw may then show twice in the history. The screen clear itself (ESC[2J, `clear`) still works.
+try { term.parser.registerCsiHandler({ final: 'J' }, (p) => p.length === 1 && p[0] === 3); } catch (e) { console.warn('keep scrollback', e); }
 // Ctrl+V / Cmd+V paste (owner 30/11): xterm turns Ctrl+V into ^V and cancels the key, so the browser never pastes.
 // Return false = xterm leaves the key alone, the browser's own paste event reaches its textarea (bracketed paste works).
 try { term.attachCustomKeyEventHandler((ev) => !(ev.type === 'keydown' && (ev.ctrlKey || ev.metaKey) && !ev.altKey && String(ev.key).toLowerCase() === 'v')); } catch (e) { console.warn('paste key', e); }
