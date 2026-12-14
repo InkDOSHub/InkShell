@@ -8,11 +8,11 @@ Alpine Linux on a real Linux kernel compiled to WebAssembly. Install programs, k
 <p align="center"><a href="https://hub.inkdos.workers.dev/InkShell/"><b>▶ Open InkShell</b></a> · <a href="CHANGELOG.md">1.0 beta 1</a> · <a href="docs/LIMITS.md">limits</a> · <a href="docs/ARCHITECTURE.md">how it works</a> · MIT license</p>
 
 <p align="center">
-<img src="docs/img/iphone.png" width="260" alt="InkShell on a phone-sized screen: uname, apk add python3 sqlite, Python 3.13 and SQLite running">
+<img src="docs/img/iphone.png" width="260" alt="InkShell in Safari on an iPhone: a system card with the Alpine logo, Linux 7.3.8 on unkernel (WebAssembly), aarch64, BusyBox ash and dash, memory, swap and disk bars, and the installed programs python3, git, sqlite3, clang, bash, node, lua and jq">
 &nbsp;
-<img src="docs/img/ipad.png" width="520" alt="InkShell on a tablet-sized screen: the same session">
+<img src="docs/img/ipad.png" width="520" alt="InkShell on a tablet-sized screen: uname, apk add python3 sqlite, Python 3.13 and SQLite running">
 </p>
-<p align="center"><sub>Screenshots taken in a desktop browser at phone and tablet sizes. On Safari the machine gets 320 MB of RAM plus swap, so the start line differs.</sub></p>
+<p align="center"><sub>Left: Safari on an iPhone 17 Pro Max (a small shell script draws the card). Right: a desktop browser at tablet size.</sub></p>
 
 > **Beta.** Version 1.0 beta 1 is feature-frozen: from here on only fixes. Bug reports are welcome in [Issues](https://github.com/InkDOSHub/InkShell/issues) (please say device, iOS version and browser, and paste what `inkcheck` prints).
 
