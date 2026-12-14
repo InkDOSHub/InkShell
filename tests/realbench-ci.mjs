@@ -73,7 +73,11 @@ try {
   if (!out) throw new Error('realbench did not finish in 25 min');
   rb = out;
   const m = /REALBENCH v\d+ \S+ (.*?) total=(\d+) ok=(\d+)\/(\d+)/.exec(out);
-  if (!m) throw new Error('no REALBENCH line');
+  if (!m) { // REALBENCH-DIAG: the first Chromium run of #617 ended with no REALBENCH line and no clue: show what realbench printed
+    const tail = out.slice(Math.max(0, out.search(/REALBENCH_TGZ=\/tmp\/imp/))).split('\n').filter((l) => l.trim() && !/wasiprof/.test(l)).slice(-25);
+    say('realbench output without a REALBENCH line (last 25 lines):\n' + tail.join('\n'));
+    throw new Error('no REALBENCH line; last: ' + (tail[tail.length - 2] || '').trim().slice(0, 160));
+  }
   for (const ln of out.split('\n')) if (/^(extract|explore|edit|git|build|logs|python|sqlite|backup|script)\s+\d+/.test(ln)) lines.push(ln.trim().slice(0, 110));
   if (+m[3] !== +m[4]) bad++;
 } catch (e) { err = String(e && e.stack || e); say('ERROR ' + err); bad++; }

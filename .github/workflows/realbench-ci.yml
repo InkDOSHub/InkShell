@@ -16,8 +16,8 @@ jobs:
           - { browser: webkit, pw: 1.65.1 }
           - { browser: chromium, pw: 1.55.0 }
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with: { node-version: 24 }
       - run: node --check tests/realbench-ci.mjs && sh -n overlay/usr/local/bin/realbench
       - name: lua 5.4.6 tarball (as realbench downloads it)

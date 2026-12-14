@@ -24,7 +24,7 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: pithings/unkernel at the commit of the vendored npm version
         timeout-minutes: 5
         run: |
@@ -48,7 +48,7 @@ jobs:
           echo /usr/lib/llvm-22/bin >> "$GITHUB_PATH"
       - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
         with: { version: 0.16.0 }
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with: { node-version: 24 }
       # the toolchain cache is saved right after its build, so a later failure keeps it
       - name: Restore toolchain

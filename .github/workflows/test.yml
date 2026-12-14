@@ -19,8 +19,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
       - name: WASM python3 gets PYTHONPATH without a login shell (INKMENU-HTTPS)
@@ -38,7 +38,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Check overlay/etc/inksoc/wasm-catalog
         run: sh tools/check-wasm-catalog.sh
       - name: overlay.tar matches overlay/
@@ -65,8 +65,8 @@ jobs:
     runs-on: ubuntu-24.04 # Playwright 1.55 has no browsers for ubuntu-latest (26.04)
     timeout-minutes: 75
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 24
       - name: vendor/unkernel matches the pinned npm package and release image
@@ -102,8 +102,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 24
       - name: Playwright 1.65.1 (WebKit)
