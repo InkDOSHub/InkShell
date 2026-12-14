@@ -287,7 +287,7 @@
     <details><summary>4. Installing programs</summary>
       <ul>
         <li><code>apk add NAME</code> installs a program (for example <code>apk add python3</code>); <code>apk search NAME</code> looks for one; <code>apk del NAME</code> removes it. Needs Internet (Settings).</li>
-        <li>Names marked [wasm] are WebAssembly builds: they run much faster here. The <strong>WASM programs</strong> button lists them with an Install button.</li>
+        <li>Names marked [wasm] are WebAssembly builds: they run much faster here. The <strong>WASM programs</strong> button lists them with an Install button; <code>apk add --all-wasm</code> (or <strong>Install all</strong> there) installs every one of them.</li>
         <li><code>inkdos-setup</code> installs everything the InkDOS Hub command menu needs (python3, ffmpeg, ImageMagick, qpdf, 7-Zip). Run it once; it takes a few minutes.</li>
       </ul>
     </details>
@@ -372,6 +372,8 @@
 <div class="barra"><b>WASM programs</b><button class="fechar" id="st-x" type="button" title="Back to the terminal" aria-label="Back to the terminal"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 2l8 8M10 2l-8 8"/></svg></button></div>
 <div class="rolar"><div class="card">
   <div class="nota">WebAssembly builds: they run directly in the browser, much faster than the Alpine (aarch64) programs. Install is the same as <code>apk add NAME</code> in the terminal (your own entries go in <code>/etc/inksoc/wasm-catalog.local</code>).</div>
+  <div class="linha"><button id="st-all" type="button" title="Types apk add --all-wasm in the terminal; press Enter to run it">Install all (in the terminal)</button></div>
+  <div class="nota">Same as typing <code>apk add --all-wasm</code>: every program above, one after another (a few hundred MB and several minutes; needs Internet). One that fails does not stop the rest; run it again to retry only those.</div>
   <div id="st-list"></div>
   <div class="nota" id="st-msg"></div>
   <pre id="st-log"></pre>
@@ -381,7 +383,7 @@
 <input type="file" id="mountdir" webkitdirectory multiple hidden>
 <script src="vendor/xterm.js?v=1"></script>
 <script src="vendor/xterm-addon-web-links.js?v=1"></script>
-<script src="app.js?v=350"></script>
+<script src="app.js?v=351"></script>
 <script src="monitor.js?v=11"></script>
 </body>
 </html>
