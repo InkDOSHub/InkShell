@@ -47,7 +47,7 @@ try {
   for (let i = 0; i < 3 && !(await p.evaluate(() => self.crossOriginIsolated)); i++) { await p.reload(); await boot(); }
   const coi = await p.evaluate(() => self.crossOriginIsolated);
   const b64 = Buffer.from(SCRIPT).toString('base64');
-  const sh = (await run(`echo ${b64} | base64 -d > /tmp/t.sh; readlink -f /bin/sh; head -c 4 /usr/lib/inksoc/shx | od -An -c | tr -d ' '`)).trim().replace(/\s+/g, ' ');
+  const sh = (await run(`echo ${b64} | base64 -d > /tmp/t.sh; cat /run/inksoc-sh; head -c 4 /usr/lib/inksoc/shx | od -An -c | tr -d ' ' | grep -q asm || inksh dash 2>&1 | tail -n 1; cat /run/inksoc-sh; head -c 4 /usr/lib/inksoc/shx | od -An -c | tr -d ' '`)).trim().replace(/\s+/g, ' ');
   check(true, `page isolated ${coi}; /bin/sh: ${sh}`);
   for (let r = 1; r <= 3; r++) for (const s of ['sh', 'busybox sh']) {
     const o = await run(`${s} /tmp/t.sh | tr '\\n' ' '`, 300000);
