@@ -14,6 +14,11 @@ Alpine Linux on a real Linux kernel compiled to WebAssembly. Install programs, k
 </p>
 <p align="center"><sub>Left: Safari on an iPhone 17 Pro Max (a small shell script draws the card). Right: a desktop browser at tablet size.</sub></p>
 
+<p align="center">
+<img src="docs/img/claude-code.png" width="260" alt="Claude Code running inside InkShell in Safari on an iPhone: it wrote a prime sieve in C and in Python, compiled the C with clang -O2, ran both and showed a table: both found 348,513 primes, C took 7.74 ms and Python 849.46 ms, about 110 times faster">
+</p>
+<p align="center"><sub>Claude Code running inside InkShell on the same iPhone: it wrote a prime sieve in C and Python, compiled it with clang and timed both.</sub></p>
+
 > **Beta.** Version 1.0 beta 1 is feature-frozen: from here on only fixes. Bug reports are welcome in [Issues](https://github.com/InkDOSHub/InkShell/issues) (please say device, iOS version and browser, and paste what `inkcheck` prints).
 
 ## Try it in one minute
