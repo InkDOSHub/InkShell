@@ -211,6 +211,8 @@
     <div class="nota" id="persist-n"></div>
     <div class="linha"><button id="selftest" type="button">Test memory on this device</button> <button id="selftest-full" type="button" title="2 GB to 4 GB, about 9 GB written to this device's storage and erased, until Safari closes the tab">Up to the limit</button> <button id="st-copy" type="button" hidden>Copy result</button></div>
     <div class="nota" id="st-out" style="white-space:pre-wrap"></div>
+    <div class="linha"><button id="memlimit" type="button" title="Types the memlimit command in the terminal; press Enter to run it (needs Internet, several minutes)">Memory limit test (in the terminal)</button></div>
+    <div class="nota">Fills memory close to the limit with 5 programs at once, shows RAM, zram and swap live, and checks every byte. On an iPhone 17 Pro Max: 6.9 GB checked on 304 MB of RAM.</div>
     <label class="chk"><input type="checkbox" id="swap-on"><span><strong>Swap</strong> <span class="nota">memory on the disk when programs need more than the RAM</span></span></label>
     <div class="fila"><span>Swap size</span><select id="swap-gb" aria-label="Swap size"></select></div>
     <div class="nota" id="swap-n"></div>
@@ -315,7 +317,19 @@
             <li><strong>Defaults</strong>: Linux gets 320 MB of RAM in WebKit. Past that, a compressed part in RAM (zram) comes first, then a swap disk in this browser's private storage (OPFS). The page cleans up network garbage every 2 MB received.</li>
             <li><strong>Trade-offs</strong>: the network relay's Turnstile check costs page memory; unused JavaScript garbage builds up near 750 MB before Safari cleans it; WebAssembly memory never shrinks once grown; swap makes room for Linux, but it does not give page memory back.</li>
             <li><strong>Cores</strong>: 1 is the default. More cores only help parallel work: on an iPhone <code>bench --par</code> was 1.7x faster with 2 cores and 2.4x with 4 (higher is better). An idle extra core costs about 12% speed and 16 MB of RAM.</li>
+            <li><strong>Memory limit test</strong> (Settings, Memory): 4 programs fill memory to 85% of RAM + swap while SQLite runs queries, with live bars and peaks, then every byte is read back. On an iPhone 17 Pro Max: 6.9 GB checked on 304 MB of RAM, swap peak 6.7 GB, about 3 minutes.</li>
             <li>Numbers and sources: <a href="https://github.com/InkDOSHub/InkShell/blob/main/docs/LIMITS.md" target="_blank" rel="noopener">docs/LIMITS.md</a>.</li>
+          </ul>
+        </details>
+        <details id="about-claude"><summary>10. Claude Code (an AI coding agent)</summary>
+          <p>Claude Code runs here like on any Linux: it reads and edits files, runs commands, reads the errors and tries again. It needs a Claude account (it asks you to log in the first time) and Internet (Settings, Network).</p>
+          <ul>
+            <li><strong>Install, once</strong> (a few minutes): <code>apk add --native bash</code>, then <code>curl -fsSL https://claude.ai/install.sh | bash</code>. Claude Code needs bash for its commands; Alpine comes with ash only.</li>
+            <li><strong>Start it</strong>: <code>SHELL=/bin/bash claude</code>. Or start it with a task: <code>SHELL=/bin/bash claude "your request"</code>. Leave with <code>/exit</code>.</li>
+            <li><strong>Menus</strong>: the <strong>✥</strong> key opens arrows with Enter in the middle (the keyboard steps aside while they are open). <code>esc</code> cancels.</li>
+            <li><strong>Reading back</strong>: scroll the terminal; <code>ctrl</code> then <code>o</code> shows the whole conversation; <code>/export</code> saves it to a file (then <code>open FILE</code>).</li>
+            <li><strong>Good to know</strong>: python3, git, sqlite3 and clang here are WebAssembly builds (fast). Tell Claude that python3 is WebAssembly (WASI: no fork, threads or <code>os.geteuid</code>) and that clang builds WebAssembly programs; it then adapts. Plain Alpine packages and long shell loops run on an emulated CPU, so they are slow. Programs it starts show their output inside Claude Code only in part: to see a program's colors or animation, <code>/exit</code> and run it in the terminal.</li>
+            <li>Examples that worked on an iPhone: it compiled the Lua language from source (fixing three build errors by itself), ran a Python library's 6,256 tests, and wrote the memory limit test.</li>
           </ul>
         </details>
   </fieldset>
@@ -359,7 +373,7 @@
 <input type="file" id="mountdir" webkitdirectory multiple hidden>
 <script src="vendor/xterm.js?v=1"></script>
 <script src="vendor/xterm-addon-web-links.js?v=1"></script>
-<script src="app.js?v=347"></script>
+<script src="app.js?v=348"></script>
 <script src="monitor.js?v=11"></script>
 </body>
 </html>
