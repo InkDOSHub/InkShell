@@ -177,6 +177,12 @@ async function selfTest(full) {
   $('selftest').disabled = false; $('selftest-full').disabled = false;
 }
 $('selftest').onclick = () => { selfTest(false); };
+// MEMLIMIT-BUTTON (owner 14/12): types the bench/memlimit.sh command in the terminal (not run: the owner presses Enter)
+$('memlimit').onclick = () => {
+  $('panel').hidden = true; fit(); term.focus();
+  if (!w) { term.write('\r\n\x1b[33m[start Linux first, then press Memory limit test again]\x1b[0m\r\n'); return; }
+  send('curl -sLo memlimit https://raw.githubusercontent.com/InkDOSHub/InkShell/main/bench/memlimit.sh; sh memlimit');
+};
 $('selftest-full').onclick = () => { selfTest(true); };
 $('st-copy').onclick = () => { const t = $('st-out').textContent; (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => { $('st-copy').textContent = 'Copied'; setTimeout(() => { $('st-copy').textContent = 'Copy result'; }, 1500); }, () => { const a = document.createElement('textarea'); a.value = t; document.body.appendChild(a); a.select(); try { document.execCommand('copy'); } catch (e) {} a.remove(); }); };
 memtShow(stGet(ST_LAST));
