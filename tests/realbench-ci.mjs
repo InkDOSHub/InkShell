@@ -100,7 +100,16 @@ const sum = ['=== SUMMARY ===', `REALBENCH-CI [${TAG} ${ver}]: ${bad ? 'FAIL' : 
   `Linux fork+exec per program (300 x musl loader minus 300 x :, page clock): ${Number.isFinite(forkUs) ? (forkUs / 1000).toFixed(1) : '?'} ms`,
   `NOPROC-MEASURE: ${pfN} x ${(forkUs / 1000).toFixed(1)} ms = ${Math.round(pfN * forkUs / 1000)} ms of ${tot} (${tot ? Math.round(100 * pfN * forkUs / 1000 / tot) : '?'}%; gate 10%; bridge overhead ${pfN} x ${pfOver.toFixed(1)} = ${Math.round(pfN * pfOver)} ms, ${tot ? Math.round(100 * pfN * pfOver / tot) : '?'}%)`,
   `most started: ${top}`, err ? 'ERROR: ' + err.split('\n')[0] : ''].filter(Boolean).join('\n');
-say(sum);
+// item BENCH-NORM: the same realbench natively (Alpine container on this runner, NATIVE_RB = its output): per step InkShell / native
+let norm = '';
+if (process.env.NATIVE_RB && fs.existsSync(process.env.NATIVE_RB)) {
+  const kv = (t) => { const m = /REALBENCH v\d+ \S+ (.*?) total=(\d+)/.exec(t || ''); const o = {}; if (m) { for (const x of m[1].trim().split(/\s+/)) { const [k, v] = x.split('='); o[k] = v; } o.total = m[2]; } return o; };
+  const nat = kv(fs.readFileSync(process.env.NATIVE_RB, 'utf8')), ink = kv(rb);
+  const r = (k) => { const a = parseFloat(ink[k]), b = parseFloat(nat[k]); return `${k} ${ink[k] ?? '-'}/${nat[k] ?? '-'}${a > 0 && b > 0 ? ' = ' + (a / b).toFixed(1) + 'x' : ''}`; };
+  norm = `BENCH-NORM [${TAG}] InkShell/native ms per step (same runner, native = Alpine container; smaller ratio is better): ` + ['extract', 'explore', 'edit', 'git', 'build', 'logs', 'python', 'sqlite', 'backup', 'script', 'total'].map(r).join('; ');
+}
+say(sum + (norm ? '\n' + norm : ''));
+if (process.env.GITHUB_STEP_SUMMARY && norm) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, norm + '\n');
 if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, sum + '\n');
 srv.close();
 process.exit(bad ? 1 : 0);

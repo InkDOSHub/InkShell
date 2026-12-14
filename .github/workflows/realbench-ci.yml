@@ -1,6 +1,6 @@
 name: REALBENCH-CI
 # The owner's realbench end to end on the unkernel page with ?wasiprof=1 (tests/realbench-ci.mjs): step times, sqlite step,
-# programs started x "before" (NOPROC-MEASURE gate). The lua tarball is fetched by the runner (the guest has no network here).
+# programs started x "before" (NOPROC-MEASURE gate). BENCH-NORM: the same script natively in an Alpine container first, ratio per step. The lua tarball is fetched by the runner (the guest has no network here).
 on:
   push:
     paths: ['tests/realbench-ci.mjs', '.github/workflows/realbench-ci.yml', 'overlay/usr/local/bin/realbench', 'overlay/etc/inksoc/wasm-catalog']
@@ -22,6 +22,10 @@ jobs:
       - run: node --check tests/realbench-ci.mjs && sh -n overlay/usr/local/bin/realbench
       - name: lua 5.4.6 tarball (as realbench downloads it)
         run: timeout 120 curl -fsSL --retry 3 -o $RUNNER_TEMP/lua.tgz https://www.lua.org/ftp/lua-5.4.6.tar.gz && ls -l $RUNNER_TEMP/lua.tgz
+      - name: realbench natively (BENCH-NORM, Alpine container, same runner)
+        timeout-minutes: 10
+        run: |
+          docker run --rm -v $PWD/overlay/usr/local/bin/realbench:/rb:ro -v $RUNNER_TEMP:/w alpine:3.24 sh -c 'apk add -q git python3 sqlite clang diffutils >/dev/null && REALBENCH_TGZ=/w/lua.tgz sh /rb' | tee $RUNNER_TEMP/native.txt
       - name: Playwright ${{ matrix.pw }} (${{ matrix.browser }})
         timeout-minutes: 10
         run: |
@@ -29,5 +33,5 @@ jobs:
           cd $d && timeout 300 sh -c "npm i -s --no-save --no-package-lock playwright@${{ matrix.pw }} && npx playwright install --with-deps ${{ matrix.browser }}"
       - name: realbench [${{ matrix.browser }}]
         timeout-minutes: 30
-        env: { PW: '${{ runner.temp }}/pw/node_modules/playwright/index.mjs', BROWSER: '${{ matrix.browser }}', LUA_TGZ: '${{ runner.temp }}/lua.tgz' }
+        env: { PW: '${{ runner.temp }}/pw/node_modules/playwright/index.mjs', BROWSER: '${{ matrix.browser }}', LUA_TGZ: '${{ runner.temp }}/lua.tgz', NATIVE_RB: '${{ runner.temp }}/native.txt' }
         run: timeout 1750 node tests/realbench-ci.mjs
