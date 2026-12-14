@@ -247,6 +247,13 @@ function slider(id, pts, val, fmt, ok, onset) {
   const r = $(id + '-r'), m = $(id + '-m'), v = $(id + '-v');
   r.max = pts.length - 1;
   let i = pts.indexOf(val); if (i < 0) i = pts.reduce((b, p, k) => (Math.abs(p - val) < Math.abs(pts[b] - val) ? k : b), 0);
+  if (r.tagName === 'SELECT') { // NO-SLIDERS (owner 14/12): a list, like Swap size, instead of a slider bar
+    r.innerHTML = '';
+    pts.forEach((p, k) => { const o = document.createElement('option'); o.value = k; o.textContent = fmt(p); o.disabled = !ok(p) && k !== i; r.appendChild(o); });
+    r.value = String(i); v.textContent = fmt(pts[i]);
+    r.onchange = () => { const k = +r.value; v.textContent = fmt(pts[k]); onset(pts[k]); markDirty(); };
+    return;
+  }
   r.value = i;
   m.innerHTML = '';
   pts.forEach((p, k) => { const t = document.createElement('span'); t.textContent = fmt(p).replace(' ', '\u202f'); t.style.left = (pts.length > 1 ? (100 * k / (pts.length - 1)) : 0) + '%'; if (!ok(p)) t.className = 'off'; m.appendChild(t); });

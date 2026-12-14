@@ -218,16 +218,13 @@
     <p class="aviso"><strong>The defaults are the tested ones.</strong> On iPhone, iPad, Safari and XeOS (WebKit) they were measured for this device: 1 core, 320 MB of Linux RAM, swap on with 8 GB. There the whole tab gets about 1-2 GB, and Safari closes it when it is passed: more cores or more RAM bring that moment closer and do not make everyday work faster (a 6.9 GB memory test passed with the defaults, through swap).</p>
     <p class="aviso">These controls are meant for desktop browsers (Chrome, Edge, Brave or Firefox on a Windows or Linux PC), which give a page much more memory. Change them only if you know why, then press <em>Restart with these settings</em>.</p>
     <div id="res">
-    <div class="fila"><span>Cores</span><span class="v" id="cpu-v"></span></div>
-    <input type="range" id="cpu-r" min="0" step="1" aria-label="Cores">
-    <div class="marcas" id="cpu-m"></div>
+    <div class="fila"><span>Cores</span><select id="cpu-r" aria-label="Cores"></select><span class="v" id="cpu-v" hidden></span></div>
+    <div class="marcas" id="cpu-m" hidden></div>
     <div class="nota" id="cpu-n"></div>
-    <div class="fila"><span>Memory</span><span class="v" id="mem-v"></span></div>
-    <input type="range" id="mem-r" min="0" step="1" aria-label="Memory">
-    <div class="marcas" id="mem-m"></div>
-    <div class="fila"><span>Disk</span><span class="v" id="disk-v"></span></div>
-    <input type="range" id="disk-r" min="0" step="1" aria-label="Disk">
-    <div class="marcas" id="disk-m"></div>
+    <div class="fila"><span>Memory</span><select id="mem-r" aria-label="Memory"></select><span class="v" id="mem-v" hidden></span></div>
+    <div class="marcas" id="mem-m" hidden></div>
+    <div class="fila"><span>Disk</span><select id="disk-r" aria-label="Disk"></select><span class="v" id="disk-v" hidden></span></div>
+    <div class="marcas" id="disk-m" hidden></div>
     <div class="nota" id="disk-n">Space for your files in this browser. It only grows: a smaller size keeps the current one.</div>
     </div>
     <label class="chk"><input type="checkbox" id="swap-on"><span><strong>Swap</strong> <span class="nota">memory on the disk when programs need more than the RAM</span></span></label>
@@ -384,7 +381,7 @@
 <input type="file" id="mountdir" webkitdirectory multiple hidden>
 <script src="vendor/xterm.js?v=1"></script>
 <script src="vendor/xterm-addon-web-links.js?v=1"></script>
-<script src="app.js?v=349"></script>
+<script src="app.js?v=350"></script>
 <script src="monitor.js?v=11"></script>
 </body>
 </html>
