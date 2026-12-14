@@ -40,6 +40,24 @@ stub() { # FILE SHA256 SIZE NAME
   t="$2 $3 $4"; n=$((${#t} + 14)) # section: name length (1) + "inksoc.mirror" (13) + text; 2-byte LEB128 size
   { printf '\000asm\001\000\000\000\000'; printf "\\$(printf %03o $((n % 128 + 128)))\\$(printf %03o $((n / 128)))"; printf '\015inksoc.mirror%s' "$t"; } > "$1"
 }
+# item APK-PACE (owner iPhone 14/12): a catalog program from a release page costs 2 relay CONNECTs (github.com, then the
+# redirect host); small ones download in under 1 s, so "--all-wasm" passed the relay's 60 CONNECTs per minute around the 30th
+# program and the rest waited 60 s or failed ("connection lost at 0 KB"). pace keeps at most INKSOC_PACE (20) downloads in any
+# INKSOC_PACE_S (60) seconds by waiting before the next one, so the limit is never reached. 0 = off.
+PACE_T=
+pace() {
+  pc_k=${INKSOC_PACE:-20}; pc_s=${INKSOC_PACE_S:-60}
+  [ "$pc_k" -gt 0 ] 2>/dev/null || return 0
+  pc_now=$(date +%s); pc_keep=
+  for pc_t in $PACE_T; do [ $((pc_now - pc_t)) -lt "$pc_s" ] && pc_keep="$pc_keep $pc_t"; done
+  set -- $pc_keep
+  if [ $# -ge "$pc_k" ]; then
+    pc_w=$(($1 + pc_s - pc_now)); [ "$pc_w" -gt 0 ] || pc_w=1
+    echo "apk: pausing $pc_w s (the network relay allows about $pc_k downloads a minute)..." >&2
+    sleep "$pc_w"; pc_now=$(date +%s); shift; pc_keep=$*
+  fi
+  PACE_T="$pc_keep $pc_now"
+}
 inmirror() { [ -r "$MIRLIST" ] && awk -F '\t' -v s="$1" -v n="$2" '$1 == s && $2 == n { ok = 1 } END { exit !ok }' "$MIRLIST"; } # SHA256 SIZE
 install_one() {
   e=$(entry "$1"); url=$(field "$e" 2); sum=$(field "$e" 3); size=$(field "$e" 4); lic=$(field "$e" 5); files=$(field "$e" 6)
@@ -63,6 +81,7 @@ install_one() {
   else
   # item CAT-UPGRADE: the page refreshes a stub in the background (INKSOC_MIRROR_ONLY): never a big download for that
   if [ -n "$INKSOC_MIRROR_ONLY" ]; then echo "ERROR: $1: the new build is not in this page's mirror" >&2; return 1; fi
+  case "$url" in file://*|/*) ;; *) pace ;; esac
   fetch() {
     case "$url" in
       file://*) cat "${url#file://}" ;;
@@ -100,7 +119,7 @@ install_one() {
       echo "apk: connections keep failing (relay limit?), waiting ${INKSOC_LIMIT_WAIT:-60} s before the next try..." >&2
       sleep "${INKSOC_LIMIT_WAIT:-60}"
     else sleep "${INKSOC_RETRY_WAIT:-2}"; fi
-    wget -q -c -T 60 -O "$tmp" "$url" 2>> "$tmp.err" || : > "$tmp.fail"
+    pace; wget -q -c -T 60 -O "$tmp" "$url" 2>> "$tmp.err" || : > "$tmp.fail"
   done
   if [ -e "$tmp.fail" ]; then
     [ "$(stat -c %s "$tmp" 2>/dev/null || echo 0)" -eq 0 ] && COOL=1

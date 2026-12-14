@@ -87,14 +87,23 @@ try {
   // a re-run skips them (already installed, same checksum). Catalog = 12 entries, all http://limit.test/s (body hello-limit-ok);
   // LIMIT per session is 6, so the pass hits 0x49 resets; the wrapper waits INKSOC_LIMIT_WAIT (5 s here) at 0 bytes, then a retry pass.
   const NP = 8;
-  const sC = await sh(`rm -rf /tmp/arc; mkdir -p /tmp/arc; i=0; while [ $i -lt ${NP} ]; do i=$((i+1)); printf 'p%s\\thttp://limit.test/s\\tcd79d8664c4dbf24045384329fc39ed6d79cea6efcb1d25d67d11ff6ab67f186\\t14\\tMIT\\t/tmp/arc/p%s\\ttest\\n' $i $i; done > /tmp/arc/cat; INKSOC_APK=/bin/true INKSOC_CATS=/tmp/arc/cat INKSOC_WASM_DB=/tmp/arc/db INKSOC_LIMIT_WAIT=5 INKSOC_RETRY_WAIT=1 INKSOC_PROGRESS=1 timeout 240 apk add --all-wasm > /tmp/arc/log 2>&1; echo RC=$?; n=0; for f in /tmp/arc/p*; do [ -f $f ] && [ "$(cat $f)" = hello-limit-ok ] && n=$((n+1)); done; echo INST=$n X; grep -c 'waiting' /tmp/arc/log; tail -n 12 /tmp/arc/log | tr -d '\\r' | cut -c1-110`, 'c', 330000);
+  const sC = await sh(`rm -rf /tmp/arc; mkdir -p /tmp/arc; i=0; while [ $i -lt ${NP} ]; do i=$((i+1)); printf 'p%s\\thttp://limit.test/s\\tcd79d8664c4dbf24045384329fc39ed6d79cea6efcb1d25d67d11ff6ab67f186\\t14\\tMIT\\t/tmp/arc/p%s\\ttest\\n' $i $i; done > /tmp/arc/cat; INKSOC_PACE=0 INKSOC_APK=/bin/true INKSOC_CATS=/tmp/arc/cat INKSOC_WASM_DB=/tmp/arc/db INKSOC_LIMIT_WAIT=5 INKSOC_RETRY_WAIT=1 INKSOC_PROGRESS=1 timeout 240 apk add --all-wasm > /tmp/arc/log 2>&1; echo RC=$?; n=0; for f in /tmp/arc/p*; do [ -f $f ] && [ "$(cat $f)" = hello-limit-ok ] && n=$((n+1)); done; echo INST=$n X; grep -c 'waiting' /tmp/arc/log; tail -n 12 /tmp/arc/log | tr -d '\\r' | cut -c1-110`, 'c', 330000);
   const inst = +((/INST=(\d+) X/.exec(sC)) || [0, -1])[1];
   const sD = await sh(`INKSOC_APK=/bin/true INKSOC_CATS=/tmp/arc/cat INKSOC_WASM_DB=/tmp/arc/db apk add --all-wasm 2>&1 | grep -c 'already installed'; echo D X`, 'd', 120000);
   const skipped = +((/\n(\d+)\s*\n[^\n]*D X/.exec(sD)) || [0, -1])[1];
   const okC = inst === NP && skipped === NP;
   out.push(`${okC ? 'OK  ' : 'FAIL'} C --all-wasm of ${NP} programs under the limit: ${inst} installed, re-run skipped ${skipped} [${TAG}]`);
   if (!okC) out.push('     ' + sC.split('\n').slice(-16).join(' | ').slice(0, 1500));
-  ok = ok1 && okB && okC;
+  // E (item APK-PACE): with pacing (INKSOC_PACE=5 per 60 s, under the relay's 6) a fresh --all-wasm of 6 programs never reaches the
+  // limit: 0 refused CONNECTs, all installed, apk printed one pause. First 65 s idle so the relay session starts a new window.
+  await p.waitForTimeout(65000);
+  const r0 = REFUSED, NE = 6, tE = Date.now();
+  const sE = await sh(`rm -rf /tmp/are; mkdir -p /tmp/are; i=0; while [ $i -lt ${NE} ]; do i=$((i+1)); printf 'q%s\\thttp://limit.test/s\\tcd79d8664c4dbf24045384329fc39ed6d79cea6efcb1d25d67d11ff6ab67f186\\t14\\tMIT\\t/tmp/are/q%s\\ttest\\n' $i $i; done > /tmp/are/cat; INKSOC_PACE=5 INKSOC_APK=/bin/true INKSOC_CATS=/tmp/are/cat INKSOC_WASM_DB=/tmp/are/db INKSOC_LIMIT_WAIT=5 INKSOC_RETRY_WAIT=1 timeout 200 apk add --all-wasm > /tmp/are/log 2>&1; echo RC=$?; n=0; for f in /tmp/are/q*; do [ -f $f ] && [ "$(cat $f)" = hello-limit-ok ] && n=$((n+1)); done; echo INST=$n X; echo PAUSE=$(grep -c 'pausing' /tmp/are/log) X; tail -n 6 /tmp/are/log | tr -d '\\r' | cut -c1-110`, 'e', 260000);
+  const instE = +((/INST=(\d+) X/.exec(sE)) || [0, -1])[1], pauses = +((/PAUSE=(\d+) X/.exec(sE)) || [0, -1])[1], refE = REFUSED - r0, secE = (Date.now() - tE) / 1000;
+  const okE = instE === NE && refE === 0 && pauses >= 1;
+  out.push(`${okE ? 'OK  ' : 'FAIL'} E paced --all-wasm of ${NE} programs (5 per minute, relay limit ${LIMIT}): ${instE} installed, refused ${refE}, pauses ${pauses}, ${secE.toFixed(0)} s [${TAG}]`);
+  if (!okE) out.push('     ' + sE.split('\n').slice(-12).join(' | ').slice(0, 1200));
+  ok = ok1 && okB && okC && okE;
 } catch (e) { out.push('FAIL ' + (e && e.message || e)); }
 if (ctx) await ctx.close().catch(() => {});
 out.push(`RESULT ${ok ? 'PASS' : 'FAIL'}`);
