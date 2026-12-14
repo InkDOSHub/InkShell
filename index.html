@@ -324,7 +324,7 @@
         <details id="about-claude"><summary>10. Claude Code (an AI coding agent)</summary>
           <p>Claude Code runs here like on any Linux: it reads and edits files, runs commands, reads the errors and tries again. It needs a Claude account (it asks you to log in the first time) and Internet (Settings, Network).</p>
           <ul>
-            <li><strong>Install, once</strong> (a few minutes): <code>apk add --native bash</code>, then <code>curl -fsSL https://claude.ai/install.sh | bash</code>. Claude Code needs bash for its commands; Alpine comes with ash only.</li>
+            <li><strong>Install, once</strong> (a few minutes): <code>apk add bash</code> (the WebAssembly bash, fast), then <code>curl -fsSL https://claude.ai/install.sh | bash</code>. Claude Code needs bash for its commands; Alpine comes with ash only. A <code>cd</code> outside the folder where you started Claude Code is reset after each command: that is Claude Code's own rule.</li>
             <li><strong>Start it</strong>: <code>SHELL=/bin/bash claude</code>. Or start it with a task: <code>SHELL=/bin/bash claude "your request"</code>. Leave with <code>/exit</code>.</li>
             <li><strong>Menus</strong>: the <strong>✥</strong> key opens arrows with Enter in the middle (the keyboard steps aside while they are open). <code>esc</code> cancels.</li>
             <li><strong>Reading back</strong>: scroll the terminal; <code>ctrl</code> then <code>o</code> shows the whole conversation; <code>/export</code> saves it to a file (then <code>open FILE</code>).</li>
