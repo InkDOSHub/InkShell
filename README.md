@@ -16,8 +16,10 @@ Alpine Linux on a real Linux kernel compiled to WebAssembly. Install programs, k
 
 <p align="center">
 <img src="docs/img/claude-code.png" width="260" alt="Claude Code running inside InkShell in Safari on an iPhone: it wrote a prime sieve in C and in Python, compiled the C with clang -O2, ran both and showed a table: both found 348,513 primes, C took 7.74 ms and Python 849.46 ms, about 110 times faster">
+&nbsp;
+<img src="docs/img/swap.png" width="260" alt="A swap stress test in InkShell on an iPhone: 3000 MB written and read back with about 300 MB of RAM, using 135 MB of zram and 2807 MB of an 8 GB swap disk, ending in READ BACK OK">
 </p>
-<p align="center"><sub>Claude Code running inside InkShell on the same iPhone: it wrote a prime sieve in C and Python, compiled it with clang and timed both.</sub></p>
+<p align="center"><sub>Same iPhone. Left: Claude Code running inside InkShell wrote a prime sieve in C and Python, compiled it with clang and timed both. Right: 3 GB written and read back with about 300 MB of RAM, the rest going to zram and the swap disk.</sub></p>
 
 > **Beta.** Version 1.0 beta 1 is feature-frozen: from here on only fixes. Bug reports are welcome in [Issues](https://github.com/InkDOSHub/InkShell/issues) (please say device, iOS version and browser, and paste what `inkcheck` prints).
 
