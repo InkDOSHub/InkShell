@@ -1061,6 +1061,12 @@ $('store').onclick = () => {
   stReq();
 };
 $('st-x').onclick = () => { $('st').hidden = true; fit(); term.focus(); };
+// WASM-ALL-BUTTON (owner 14/12): types the existing apk add --all-wasm (item ALLWASM) in the terminal; the owner presses Enter
+$('st-all').onclick = () => {
+  $('st').hidden = true; fit(); term.focus();
+  if (!w) { term.write('\r\n\x1b[33m[start Linux first, then press Install all again]\x1b[0m\r\n'); return; }
+  send('apk add --all-wasm');
+};
 
 /* ---- device folders at /mnt/NAME ----
    showDirectoryPicker (Chrome, Edge, Brave on computers; XeOS on iPad adds its own) gives a folder
