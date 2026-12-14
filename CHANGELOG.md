@@ -6,6 +6,7 @@ Each entry lists the user-visible changes. The item names (in capitals) match `R
 
 Version 1.0 beta 1 is feature-frozen (owner, 13/12): only fixes from here on.
 
+- **APK-PACE:** `apk add --all-wasm` no longer hits the network relay's limit. Each catalog program costs 2 relay connections (github.com, then the download host), and small ones download in under a second, so around the 30th program the relay's 60 connections per minute ran out and the rest waited 60 s or failed. apk now keeps at most 20 downloads a minute and says when it pauses. Build 352.
 - **WASM-ALL-BUTTON:** WASM programs has an *Install all* button that types `apk add --all-wasm` in the terminal; About mentions the command. Build 351.
 - **DANGER-ZONE:** Settings now keeps the risky controls (cores, memory, disk, swap, the *Up to the limit* test, *Erase*) in a red Danger zone, with the warning that on iPhone, iPad, Safari and XeOS the tested defaults are best and these controls are meant for desktop browsers. The memory tests come first, under *Memory and tests*. Build 349. Build 350: cores, memory and disk are lists, like Swap size, not slider bars.
 - **ABOUT-CLAUDE / MEMLIMIT-BUTTON:** About has a Claude Code section (install, start, menus, reading back, what to tell it about this system). Settings > Memory has a *Memory limit test* button that types the `bench/memlimit.sh` command in the terminal. Build 348. About now says `apk add bash` (the WebAssembly bash): checked on the owner's iPhone with Claude Code (6 command types OK, bash 5.3.0).
