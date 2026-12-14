@@ -13,8 +13,8 @@ jobs:
       matrix:
         rot: ['1'] # the page default (NET2_ROT=0 = ?ukrot=0, no byte rotation: for diagnosis)
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with: { node-version: 24 }
       - name: Playwright 1.65.1 (WebKit)
         timeout-minutes: 12
