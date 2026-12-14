@@ -102,6 +102,7 @@ if [ -z "$use" ] && [ ! -x $w ] && [ ! -e /var/lib/inksoc-lazy/$p ] && [ ! -e /r
   else sudo -n /usr/local/sbin/inksoc-fast-install 2>/dev/null || :; fi # a user: only without a password prompt
   [ -n "$i" ] && use=no
 fi
+[ -e /run/inksoc-wasi-up ] || use=no # item HOST-WAIT: the page's WebAssembly host does not answer yet (early boot): BusyBox
 [ -z "$use" ] && [ -x $w ] && exec $w "$@"
 for d in /usr/sbin /usr/bin /sbin /bin; do [ -x $d/$n ] && exec $d/$n "$@"; done
 exec /bin/busybox $n "$@"
@@ -131,6 +132,9 @@ if [ -n "$w" ]; then for t in /usr/local/bin/bsdtar /usr/local/bin/tar; do [ -x 
 exec /bin/busybox tar "$@"
 STUB
 chmod 755 /usr/local/sbin/inksoc-fast /usr/local/sbin/inksoc-fast-install /usr/local/sbin/tar
+# item HOST-WAIT: inkfast / inksoc-fast use the WebAssembly builds only when /run/inksoc-wasi-up exists. The unkernel page
+# (INKSOC_PAGE_HOST=1) touches it once its host answers; anything else (tests that start serveInkWasi first) has it now.
+[ -n "$INKSOC_PAGE_HOST" ] || : > /run/inksoc-wasi-up
 # FAST-DISPATCH: through the native inkfast when it is there (one exec instead of a BusyBox sh script per call)
 f=inksoc-fast; [ -x /usr/lib/inksoc/inkfast ] && f=/usr/lib/inksoc/inkfast
 for n in find gzip gunzip zcat grep egrep fgrep sort md5sum sha1sum sha224sum sha256sum sha384sum sha512sum; do ln -sf $f /usr/local/sbin/$n; done

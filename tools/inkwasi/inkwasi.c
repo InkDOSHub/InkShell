@@ -357,7 +357,13 @@ __attribute__((used)) void cmain(i64 *sp)
   buf = (u8 *)m;
   u8 st[144];
   if (S2(A_FSTAT, fd, st) < 0) die(126);
-  if (connect_host()) { say("inkwasi: no WebAssembly host on vsock port 1031 (start the page's or test's serveInkWasi)\n"); die(126); }
+  /* item HOST-WAIT: right after a page reload the shell can run a program before the page's serveInkWasi listens (dev-check:
+     sha256sum at uptime 3 s failed with this message); wait for it up to 60 s (600 x 100 ms; measured [CI-Chromium] local: the host answered at uptime ~19 s) instead of failing at once */
+  for (int t = 0; connect_host(); t++) {
+    if (t >= 600) { say("inkwasi: no WebAssembly host on vsock port 1031 (start the page's or test's serveInkWasi)\n"); die(126); }
+    i64 ts[2] = { 0, 100000000 };
+    S2(A_NANOSLEEP, ts, 0);
+  }
   /* HELLO: header, then the info strings, built in the buffer */
   struct { u32 pid, size; u64 base, dev, ino, fsize, mt, ct; } hi;
   u64 t;

@@ -6,6 +6,7 @@ Each entry lists the user-visible changes. The item names (in capitals) match `R
 
 Version 1.0 beta 1 is feature-frozen (owner, 13/12): only fixes from here on.
 
+- **HOST-WAIT:** right after the page loads, a WebAssembly program no longer fails with "no WebAssembly host": it waits for the page (up to 60 s), and the system's grep/sort/gzip/sha256sum use BusyBox until the page is ready. Build 354.
 - **MIRROR-SMALL:** 79 more catalog programs (every WebAssembly program up to 8 MB: graphviz tools, vim, nano, git, jq, bash...) now come from this site like python3, not through the network relay; `apk add` installs a small stub and the page loads the program from the site when it runs. Only 5 big ones (ffmpeg, ffprobe, ruby, python3-sci, sort), the clang and graphviz-fonts archives and pip still use the relay. Build 353.
 - **APK-PACE:** `apk add --all-wasm` no longer hits the network relay's limit. Each catalog program costs 2 relay connections (github.com, then the download host), and small ones download in under a second, so around the 30th program the relay's 60 connections per minute ran out and the rest waited 60 s or failed. apk now keeps at most 20 downloads a minute and says when it pauses. Build 352.
 - **WASM-ALL-BUTTON:** WASM programs has an *Install all* button that types `apk add --all-wasm` in the terminal; About mentions the command. Build 351.

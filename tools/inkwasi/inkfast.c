@@ -46,6 +46,8 @@ __attribute__((used)) void cmain(i64 *sp)
   int k = 0; while (n[k] && k < 60) k++;
   if (n[k]) slow = 1; else cat(q, n);
   if (!slow && sc(A_FACCESSAT, -100, (i64)w, 1 /* X_OK */, 0) != 0) slow = 1;
+  /* item HOST-WAIT: the page touches this once its WebAssembly host answers; before that (early boot) BusyBox, via the script */
+  if (!slow && sc(A_FACCESSAT, -100, (i64)"/run/inksoc-wasi-up", 0 /* F_OK */, 0) != 0) slow = 1;
   if (!slow) { /* called by find or xargs (per-file calls): BusyBox, as the script decides */
     char path[40], *t = cat(path, "/proc/"), d[24]; int m = 0;
     i64 pp = sc(A_GETPPID, 0, 0, 0, 0);

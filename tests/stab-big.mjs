@@ -96,9 +96,11 @@ try {
   // item DATA-OPFS: past this browser's quota the write must stop cleanly ("No space left on device"), /data still writable
   const fullA = +r.v('SZ') === A_MB * MB, enospcA = /No_space|I\/O_error/i.test(r.v('AERR') || '') && !globalThis.KLOG.some((l) => /QuotaExceeded|quota has been exceeded/i.test(l)) /* not ext4's 'Quota mode: disabled' */;
   check(r.done && (fullA || enospcA), `A ${A_MB} MB file in ~ ${fullA ? 'created' : 'stopped: ' + (r.v('AERR') || '?') + ' at ' + Math.round(+r.v('SZ') / MB) + ' MB'}: ${r.s.toFixed(0)} s (${(A_MB / r.s).toFixed(1)} MB/s), free before ${r.v('AV')} MB, page peak ${r.pss} MB`);
-  r = await step('A sha', 'H1=$(sha256sum ~/b | cut -c1-64); echo H1=$H1', 600000); const h1 = r.v('H1');
+  // HOST-WAIT/MIRROR-SMALL: hashtools now installs offline (page mirror), and the WebAssembly sha256sum of this file raised the page
+  // peak to 1514 MB (BusyBox: 936 MB; item WASM-HASH-MEM, open). Part A measures the disk, so its hashes stay BusyBox's.
+  r = await step('A sha', 'H1=$(/bin/busybox sha256sum ~/b | cut -c1-64); echo H1=$H1', 600000); const h1 = r.v('H1');
   check(r.done && /^[0-9a-f]{64}$/.test(h1 || ''), `A sha256sum ${A_MB} MB: ${r.s.toFixed(0)} s (${(A_MB / r.s).toFixed(1)} MB/s), page peak ${r.pss} MB`);
-  r = await step('A cp', `ls -l ~/b | tr -s ' ' | cut -d' ' -f5 | sed 's/^/BSZ=/'; cp ~/b ~/b2 2>/tmp/cperr; echo CPRC=$? CPERR=$(head -c 80 /tmp/cperr | tr ' ' '_'); sync; ${df}; echo H2=$(sha256sum ~/b2 | cut -c1-64) AV2=$AV`, 900000);
+  r = await step('A cp', `ls -l ~/b | tr -s ' ' | cut -d' ' -f5 | sed 's/^/BSZ=/'; cp ~/b ~/b2 2>/tmp/cperr; echo CPRC=$? CPERR=$(head -c 80 /tmp/cperr | tr ' ' '_'); sync; ${df}; echo H2=$(/bin/busybox sha256sum ~/b2 | cut -c1-64) AV2=$AV`, 900000);
   note(`A cp: size of ~/b before ${r.v('BSZ')}, cp rc ${r.v('CPRC')} ${r.v('CPERR') || ''}`);
   note('A kernel/disk log (last 4 matching): ' + (globalThis.KLOG.slice(-4).join(' | ') || 'none').slice(0, 600));
   { const m = await step('A dmesg', "echo DM=$(dmesg 2>&1 | grep -iE 'error|remount|read-only|abort|kwblk' | tail -n 4 | tr ' ' '_' | tr '\\n' ';' | head -c 600)", 30000); note('A dmesg: ' + (m.v('DM') || '?')); }
