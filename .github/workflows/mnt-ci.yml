@@ -1,6 +1,6 @@
 name: MNT-CI folder input at /mnt
 # Item MNT-CI: why /mnt (folder input) mounted nothing in STAB-BIG. Runs only part B of tests/stab-big.mjs
-# (A_SKIP=1) with a 2 GB file. PACE (PACE=1): 1 GB reads unpaced, at 25 and at 12 MB/s, twice, page PSS peak each. MNT-MEM (MNT_MEM=1): reads 256 MB, 1 GB, 2 GB, 2 GB again with page PSS/anon, guest Cached and mnt-fs stats; WebKit only.
+# (A_SKIP=1) with a 2 GB file. Now: WASM-HASH-MEM (HASHMEM=1, 512 MB in ~), page isolated (COI=1) vs not. PACE (PACE=1): 1 GB reads unpaced, at 25 and at 12 MB/s, twice, page PSS peak each. MNT-MEM (MNT_MEM=1): reads 256 MB, 1 GB, 2 GB, 2 GB again with page PSS/anon, guest Cached and mnt-fs stats; WebKit only.
 on:
   pull_request:
     paths: ['.github/workflows/mnt-ci.yml']
@@ -15,6 +15,7 @@ jobs:
       fail-fast: false
       matrix:
         browser: [webkit]
+        coi: ['1', '']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -23,14 +24,16 @@ jobs:
       - name: Playwright 1.65.1
         timeout-minutes: 12
         run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps ${{ matrix.browser }}'
-      - name: MNT-CI ${{ matrix.browser }}
+      - name: MNT-CI ${{ matrix.browser }} coi=${{ matrix.coi }}
         timeout-minutes: 18
         shell: bash
         env:
           BROWSER: ${{ matrix.browser }}
           A_SKIP: '1'
-          B_MB: '2048'
-          PACE: '1'
+          B_MB: '1024'
+          HASHMEM: '1'
+          HMHOME: '512'
+          COI: ${{ matrix.coi }}
         run: set -o pipefail; timeout 1050 node tests/stab-big.mjs 2>&1 | tee mnt.log
       - name: Summary
         if: always()
