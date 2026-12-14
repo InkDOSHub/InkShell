@@ -89,6 +89,7 @@ All times in ms (smaller is better). Empty rows are not measured yet.
 | InkShell build 343 | iPad (iPad15,7, A16) | XeOS, iPadOS 27.2.1 | 5175 | 7 steps as a-Shell: 2795 | 10 | 2026-12-13 |
 | InkShell build 343 | iPad (iPad15,7, A16) | Safari, iPadOS 27.2.1 | 6615 | 7 steps as a-Shell: 3575 | 10 | 2026-12-13 |
 | a-Shell | iPad (iPad15,7, A16) | app | - | 7 steps: 1637 | 7 | 2026-12-13 |
+| InkShell build 354 | iPhone 17 Pro Max (A19 Pro) | Safari, iOS 27.2.1 | 5160 | 7 steps as a-Shell: 2835 | 10 | 2026-12-14 |
 | Ubuntu in WSL (native x86_64) | Windows laptop, Intel Core i5-1235U, 8 GB | - | 2109 | 7 steps: 1427 | 10 | 2026-12-13 |
 | InkShell build 343 | same Windows PC | Chrome | 7855 | - | 10 | 2026-12-13 |
 | InkShell build 343 | same Windows PC | Brave | 9250 | - | 10 | 2026-12-13 |
