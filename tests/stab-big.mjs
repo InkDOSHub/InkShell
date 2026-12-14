@@ -69,6 +69,13 @@ try {
   await p.evaluate(() => { if (!w) $('start').click(); });
   if (!await until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 180000)) throw new Error('no prompt');
   await p.waitForTimeout(5000);
+  if (process.env.COI && !(await p.evaluate(() => self.crossOriginIsolated))) { // WASM-HASH-MEM: as on a phone after the first visit: the
+    // service worker controls the page and answers it isolated, so WebAssembly programs use the SharedArrayBuffer path
+    await p.reload(); await p.evaluate(() => { if (!w) $('start').click(); });
+    if (!await until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 180000)) throw new Error('no prompt after reload');
+    await p.waitForTimeout(5000);
+  }
+  note(`page isolated (SharedArrayBuffer path): ${await p.evaluate(() => self.crossOriginIsolated)}`);
   let k = 0;
   const step = async (name, cmd, ms) => {
     const id = 'b' + (++k); peak = 0; const t0 = Date.now();
@@ -134,10 +141,14 @@ try {
     note(`HASHMEM: apk add hashtools rc ${inst.v('HI')}, file ${inst.v('HS')} bytes`);
     const hf = process.env.HMHOME ? '/root/hm' : bf;
     if (process.env.HMHOME) { const c = await step('HM create', `dd if=/dev/urandom of=/root/hm bs=1M count=${process.env.HMHOME} 2>/dev/null; sync; ls -l /root/hm | tr -s ' ' | cut -d' ' -f5 | sed 's/^/HZ=/'`, 600000); note(`HASHMEM file in ~: ${c.v('HZ')} bytes`); }
-    for (const [name, cmd] of [['busybox', '/bin/busybox sha256sum'], ['wasm', '/usr/local/bin/sha256sum'], ['wasm gzip', 'apk add gzip >/dev/null 2>&1; /usr/local/bin/gzip -1 -c'], ['wasm md5', '/usr/local/bin/md5sum'], ['wasm stdin', '/usr/local/bin/sha256sum <']]) {
+    for (const [name, cmd] of [['busybox', '/bin/busybox sha256sum'], ['wasm', '/usr/local/bin/sha256sum'], ['wasm', '/usr/local/bin/sha256sum']]) {
       await step('HM drop', 'sync; echo 3 > /proc/sys/vm/drop_caches; echo DR=1', 60000); await p.waitForTimeout(20000);
       const base = web();
+      const probe = name.startsWith('wasm') ? (async () => { await p.waitForTimeout(10000); const pre = web();
+        const r = await p.evaluate(async () => { try { if (!performance.measureUserAgentSpecificMemory) return 'coi=' + self.crossOriginIsolated + ' sw=' + !!(navigator.serviceWorker && navigator.serviceWorker.controller); const m = await performance.measureUserAgentSpecificMemory(); return JSON.stringify({ total: Math.round(m.bytes / 1048576), parts: m.breakdown.filter((b) => b.bytes > 4 << 20).map((b) => [Math.round(b.bytes / 1048576), b.types.join('+'), (b.attribution[0] || {}).scope || '', ((b.attribution[0] || {}).url || '').split('/').pop().slice(0, 40)]) }); } catch (e) { return 'err ' + e.message; } }).catch((e) => 'eval ' + e.message);
+        note(`  mid-run: PSS ${pre} MB, measureUserAgentSpecificMemory ${r}, PSS after it ${web()} MB`); })() : null;
       const m = await step('HM ' + name, `( mn=999999; while :; do f=$(awk '/^MemFree/ {print int($2/1024)}' /proc/meminfo); [ $f -lt $mn ] && mn=$f && echo $mn > /tmp/mn; sleep 0.5; done ) & sp=$!; f0=$(awk '/^MemFree/ {print int($2/1024)}' /proc/meminfo); ${cmd} ${hf} | cut -c1-64 | sed 's/^/HH=/'; kill $sp; echo GF0=$f0 GMIN=$(cat /tmp/mn) GF1=$(awk '/^MemFree/ {print int($2/1024)}' /proc/meminfo) SK=$(awk '/^(Slab|SUnreclaim)/ {printf "%s%d,", $1, $2/1024}' /proc/meminfo)`, 900000);
+      if (probe) await probe;
       note(`  guest MemFree before ${m.v('GF0')} MB, min ${m.v('GMIN')}, after ${m.v('GF1')}; ${m.v('SK')}`);
       check(m.done, `HASHMEM ${name}: ${B_MB} MB in ${m.s.toFixed(1)} s (${(B_MB / m.s).toFixed(1)} MB/s), page PSS before ${base} MB, peak ${m.pss} MB (+${m.pss - base}), after ${web()} MB, anon ${globalThis.ANON} MB`);
     }
