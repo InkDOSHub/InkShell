@@ -1,0 +1,32 @@
+name: DASH-SUBST big pipeline inside $( ) under dash
+# Item DASH-SUBST (from IPAD-BIGFILE): x=$( {loop} | sha256sum | cut ) under the WebAssembly dash, 2x slower on iPad Safari.
+on:
+  pull_request:
+    paths: ['.github/workflows/dash-subst.yml', 'tests/dash-subst.mjs']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ds:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [webkit, chromium]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Playwright 1.65.1
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps ${{ matrix.browser }}'
+      - name: IDLE-NET0 ${{ matrix.browser }}
+        timeout-minutes: 8
+        env:
+          BROWSER: ${{ matrix.browser }}
+        run: set -o pipefail; timeout 450 node tests/dash-subst.mjs 2>&1 | tee ds.log
+      - name: Summary
+        if: always()
+        run: '{ cat dash-subst-summary.txt 2>/dev/null || { echo "=== SUMMARY ==="; echo "FAIL dash-subst did not finish"; tail -n 8 ds.log; }; } | tee -a "$GITHUB_STEP_SUMMARY"'
