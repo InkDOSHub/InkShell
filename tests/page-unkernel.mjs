@@ -181,15 +181,15 @@ try {
   await p.waitForTimeout(4500);
   await p.screenshot({ path: 'ui-settings.png', fullPage: true }).catch(() => {});
   Object.assign(ui, await p.evaluate(() => {
-    const r = { sliders: ['cpu', 'mem', 'disk'].map((k) => ($(k + '-r').type === 'range' ? $(k + '-m').children.length : 0)).join(','),
+    const r = { sliders: ['cpu', 'mem', 'disk'].map((k) => ($(k + '-r').tagName === 'SELECT' ? $(k + '-r').options.length : $(k + '-r').type === 'range' ? $(k + '-m').children.length : 0)).join(','),
       net: $('net-on').type === 'checkbox' && $('net-on').checked, distro: document.querySelector('input[name=sys][value=unkernel]').checked,
       bars: 'MiB', memV: $('mem-v').textContent };
     $('fechar').click();
     return r;
   }));
-  check(ui.tut && ui.heads === 9 && ui.memOpen, 'About window has the 9 tutorial sections (getting started ... how memory works) and the memory section opens', JSON.stringify({ tut: ui.tut, heads: ui.heads, memOpen: ui.memOpen }));
+  check(ui.tut && ui.heads === 10 && ui.memOpen, 'About window has the 10 tutorial sections (getting started ... how memory works) and the memory section opens', JSON.stringify({ tut: ui.tut, heads: ui.heads, memOpen: ui.memOpen }));
   check(ui.about && /^\d+,\d+,\d+$/.test(ui.sliders) && !/(^|,)0(,|$)/.test(ui.sliders) && ui.net && ui.distro && /MiB/.test(ui.bars) && ui.memV === ({ 1024: '1 GB', 512: '512 MB', 384: '384 MB' })[ra.a], // RAM-AUTO: the slider shows the default from deviceMemory
-    'About window + Settings: sliders with points (cores, memory, disk), network checkbox, distro, live RAM bar', JSON.stringify(ui));
+    'About window + Settings: lists with points (cores, memory, disk; NO-SLIDERS), network checkbox, distro, live RAM bar', JSON.stringify(ui));
 
   // item M6: overlay + inksoc-uk-setup + the bridge, and the service worker controls the page
   const ready = await p.waitForFunction(() => window.__uk && window.__uk.wasi !== 'starting', null, { timeout: 120000 }).then(() => true, () => false);
