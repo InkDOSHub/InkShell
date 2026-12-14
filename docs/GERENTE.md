@@ -534,3 +534,4 @@ Registros mais antigos: `docs/LOG-ARQUIVO.md`.
 - 2026-12-14 | #598 | ABOUT-CLAUDE bash (UI text) | Claude Code works with the catalog WebAssembly bash 5.3.0 on the owner's iPhone (6 command kinds OK); About says apk add bash, not --native | none
 - 2026-12-14 | #600 | DANGER-ZONE (UI, build 349) | Settings: cores/memory/disk/swap/Up to the limit/Erase moved to a red Danger zone with the WebKit warning (defaults tested; controls for desktop browsers); Memory and tests first. UI-only, merged without CI | owner checks the layout on the iPhone
 - 2026-12-14 | #602 | NO-SLIDERS (UI, build 350) | Danger zone: cores, memory, disk as lists (like Swap size), no slider bars. Local Playwright OK; UI-only, merged without CI | owner checks on the iPhone
+- 2026-12-14 | #604 | WASM-ALL-BUTTON (UI, build 351) | WASM programs: Install all button types apk add --all-wasm (existing ALLWASM command); About mentions it. UI-only, merged without CI | owner tries it on the iPhone
