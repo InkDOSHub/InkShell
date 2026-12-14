@@ -93,6 +93,10 @@
   .pg .linha{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
   .pg .linha button{font:inherit;font-size:14px;background:var(--btn);border:1px solid var(--border);border-radius:8px;color:var(--text);padding:6px 12px;cursor:pointer}
   .pg .linha button.perigo{color:var(--perigo)}
+  /* DANGER-ZONE (owner 14/12): resource controls apart, in red, with the WebKit warning */
+  .pg fieldset.danger{border-color:var(--perigo)}
+  .pg fieldset.danger legend{color:var(--perigo)}
+  .pg fieldset.danger .aviso{color:var(--perigo);font-size:.9em;margin:4px 0 8px}
   .pg button:disabled{opacity:.45;cursor:default}
   .pg #start{font:inherit;background:var(--accent);border:1px solid var(--accent);border-radius:8px;color:#0d1117;font-size:16px;padding:10px;font-weight:600;cursor:pointer}
   .pg #start[hidden]{display:none}
@@ -193,7 +197,27 @@
     <label><input type="radio" name="sys" value="unkernel"><span><strong>Alpine Linux</strong> <span class="nota">aarch64 · unkernel, a real Linux kernel in WebAssembly</span></span></label>
     <div class="nota" id="engine-text">Engine: unkernel</div>
   </fieldset>
-  <fieldset id="res"><legend>Machine</legend>
+  <fieldset><legend>Memory and tests</legend>
+    <div class="nota" id="mem-text"></div>
+    <div class="nota" id="persist-n"></div>
+    <div class="linha"><button id="selftest" type="button">Quick memory test</button> <button id="st-copy" type="button" hidden>Copy result</button></div>
+    <div class="nota" id="st-out" style="white-space:pre-wrap"></div>
+    <div class="linha"><button id="memlimit" type="button" title="Types the memlimit command in the terminal; press Enter to run it (needs Internet, several minutes)">Memory limit test (in the terminal)</button></div>
+    <div class="nota">Fills memory close to the limit with 5 programs at once, shows RAM, zram and swap live, and checks every byte. On an iPhone 17 Pro Max: 6.9 GB checked on 304 MB of RAM.</div>
+  </fieldset>
+  <fieldset><legend>Network</legend>
+    <label class="chk"><input type="checkbox" id="net-on"><span><strong>Internet</strong> <span class="nota" id="net-label">through a wisp relay</span></span></label>
+<input type="checkbox" id="net-hub" hidden>
+<input type="checkbox" id="net-pub" hidden>
+  </fieldset>
+  <fieldset><legend>Your Linux</legend>
+    <div class="nota" id="data-text"></div>
+    <div class="nota">To start over, see <em>Erase and start from zero</em> in the danger zone below.</div>
+  </fieldset>
+  <fieldset id="danger" class="danger"><legend>Danger zone</legend>
+    <p class="aviso"><strong>The defaults are the tested ones.</strong> On iPhone, iPad, Safari and XeOS (WebKit) they were measured for this device: 1 core, 320 MB of Linux RAM, swap on with 8 GB. There the whole tab gets about 1-2 GB, and Safari closes it when it is passed: more cores or more RAM bring that moment closer and do not make everyday work faster (a 6.9 GB memory test passed with the defaults, through swap).</p>
+    <p class="aviso">These controls are meant for desktop browsers (Chrome, Edge, Brave or Firefox on a Windows or Linux PC), which give a page much more memory. Change them only if you know why, then press <em>Restart with these settings</em>.</p>
+    <div id="res">
     <div class="fila"><span>Cores</span><span class="v" id="cpu-v"></span></div>
     <input type="range" id="cpu-r" min="0" step="1" aria-label="Cores">
     <div class="marcas" id="cpu-m"></div>
@@ -205,25 +229,12 @@
     <input type="range" id="disk-r" min="0" step="1" aria-label="Disk">
     <div class="marcas" id="disk-m"></div>
     <div class="nota" id="disk-n">Space for your files in this browser. It only grows: a smaller size keeps the current one.</div>
-  </fieldset>
-  <fieldset><legend>Memory</legend>
-    <div class="nota" id="mem-text"></div>
-    <div class="nota" id="persist-n"></div>
-    <div class="linha"><button id="selftest" type="button">Test memory on this device</button> <button id="selftest-full" type="button" title="2 GB to 4 GB, about 9 GB written to this device's storage and erased, until Safari closes the tab">Up to the limit</button> <button id="st-copy" type="button" hidden>Copy result</button></div>
-    <div class="nota" id="st-out" style="white-space:pre-wrap"></div>
-    <div class="linha"><button id="memlimit" type="button" title="Types the memlimit command in the terminal; press Enter to run it (needs Internet, several minutes)">Memory limit test (in the terminal)</button></div>
-    <div class="nota">Fills memory close to the limit with 5 programs at once, shows RAM, zram and swap live, and checks every byte. On an iPhone 17 Pro Max: 6.9 GB checked on 304 MB of RAM.</div>
+    </div>
     <label class="chk"><input type="checkbox" id="swap-on"><span><strong>Swap</strong> <span class="nota">memory on the disk when programs need more than the RAM</span></span></label>
     <div class="fila"><span>Swap size</span><select id="swap-gb" aria-label="Swap size"></select></div>
     <div class="nota" id="swap-n"></div>
-  </fieldset>
-  <fieldset><legend>Network</legend>
-    <label class="chk"><input type="checkbox" id="net-on"><span><strong>Internet</strong> <span class="nota" id="net-label">through a wisp relay</span></span></label>
-<input type="checkbox" id="net-hub" hidden>
-<input type="checkbox" id="net-pub" hidden>
-  </fieldset>
-  <fieldset><legend>Your Linux</legend>
-    <div class="nota" id="data-text"></div>
+    <div class="linha"><button id="selftest-full" type="button" title="2 GB to 4 GB, about 9 GB written to this device's storage and erased, until Safari closes the tab">Up to the limit</button></div>
+    <div class="nota">Writes about 9 GB to this device's storage and erases it, until Safari closes the tab.</div>
     <div class="linha"><button id="erase" class="perigo" type="button">Erase and start from zero</button></div>
   </fieldset>
   <button id="apply" type="button" hidden>Restart with these settings</button>
@@ -373,7 +384,7 @@
 <input type="file" id="mountdir" webkitdirectory multiple hidden>
 <script src="vendor/xterm.js?v=1"></script>
 <script src="vendor/xterm-addon-web-links.js?v=1"></script>
-<script src="app.js?v=348"></script>
+<script src="app.js?v=349"></script>
 <script src="monitor.js?v=11"></script>
 </body>
 </html>
