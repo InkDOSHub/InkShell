@@ -6,7 +6,7 @@ Each entry lists the user-visible changes. The item names (in capitals) match `R
 
 Version 1.0 beta 1 is feature-frozen (owner, 13/12): only fixes from here on.
 
-- **PAD-OR-KEYBOARD:** the ✥ arrows and the iPhone keyboard no longer show at the same time (the keyboard came up over the arrows). Opening the arrows hides the keyboard; tapping the terminal to type closes the arrows; ✕ or ✥ brings the keyboard back. Build 345.
+- **PAD-OR-KEYBOARD:** the ✥ arrows and the iPhone keyboard no longer show at the same time (the keyboard came up over the arrows). Opening the arrows hides the keyboard; tapping the terminal to type closes the arrows; ✕ or ✥ brings the keyboard back. Build 345. Build 346: the arrows also close when the keyboard comes up without a new tap on the terminal (seen on the iPhone).
 - **IPAD-JIT (#556):** the iPad crashed about 2 s into every start in Safari and XeOS. The engine kept WebAssembly tail calls on for the iPad, whose browser sends a Mac user agent. The page now turns them off on every iPhone and iPad. Build 336.
 - **BOOT-TRACE (#555, #556):** a start that never reaches the prompt is explained on the next one: the last steps, the engine state and the last kernel lines.
 - **PRESSURE-ON (#558):** the XeOS memory pressure observer is on again (`?pressure=0` turns it off); the crash blamed on it was IPAD-JIT. Build 337.

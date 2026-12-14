@@ -639,7 +639,7 @@ if (window.visualViewport) visualViewport.addEventListener('resize', padPlace);
 window.addEventListener('resize', padPlace);
 function padShow(on, keep) {
   const p = $('pad'); p.hidden = !on; $('padbtn').classList.toggle('on', on); $('padbtn').setAttribute('aria-expanded', String(on));
-  if (on) { term.blur(); padPlace(); } // the keyboard goes down, so the pad sits above the key bar and nothing covers it
+  if (on) { padAt = Date.now(); term.blur(); if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); padPlace(); } // the keyboard goes down, so the pad sits above the key bar and nothing covers it
   else if (!keep) term.focus(); // closed with ✕ or ✥: the keyboard comes back
 }
 $('pad').addEventListener('pointerdown', (ev) => ev.preventDefault()); // a pad button does not take the focus (the keyboard stays down)
@@ -649,8 +649,14 @@ $('pad').addEventListener('click', (ev) => {
   if (k === 'close') { padShow(false); return; }
   send(k === 'enter' ? '\r' : K[k] || k);
 });
-const padTa = term.textarea || document.querySelector('.xterm-helper-textarea');
-if (padTa) padTa.addEventListener('focus', () => { if (!$('pad').hidden) padShow(false, true); }); // typing again: the pad steps aside
+// typing again: the pad steps aside. Two signals, because on the owner's iPhone (14/12) the keyboard once came up over the
+// open pad: any text field taking the focus, and the visible area shrinking by a keyboard's height (Safari shows the keyboard
+// without a new focus event when the field never lost it). The first 700 ms after opening are skipped: the keyboard is going down.
+let padAt = 0;
+document.addEventListener('focusin', (ev) => { const t = ev.target; if (!$('pad').hidden && t && /^(TEXTAREA|INPUT)$/.test(t.tagName)) padShow(false, true); });
+if (window.visualViewport) visualViewport.addEventListener('resize', () => {
+  if (!$('pad').hidden && Date.now() - padAt > 700 && innerHeight - visualViewport.height > 150) padShow(false, true);
+});
 $('i').onclick = () => { $('panel').hidden = true; $('about').hidden = false; };
 $('about-x').onclick = () => { $('about').hidden = true; fit(); term.focus(); };
 $('save').onclick = () => { if (w) w.postMessage({ type: 'save' }); };
