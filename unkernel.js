@@ -826,10 +826,9 @@ export function boot({ emit }) {
     // item S3a/S3 retake: in WebKit (iPad crashes the page near 1 GB) guest RAM at most 384 MB (idle base + guest < 1000 MB); zram gives programs more room
     const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     const WEBKIT = IOS || (/AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|Edg|Firefox|OPR/.test(navigator.userAgent));
-    // item H5: an explicit ?mem= may go up beyond 384 in WebKit (to measure the bigger "battery"); the Settings value stays capped at 384.
-    // item TAB-LIMIT (owner 15/12): measured tab limits on Safari 27.3 are ~2 GB (iPhone 17 Pro Max) and ~3 GB (iPad A16), so an
-    // explicit ?mem= may now go up to 1024 MB to measure bigger guest RAM on the device; the default is unchanged
-    const mem = Math.max(128, Math.min(WEBKIT ? (parseInt(q.get('mem'), 10) ? 1024 : 384) : 4096, parseInt(q.get('mem'), 10) || uk.mem || 384));
+    // items TAB-LIMIT, DANGER-RAM (owner 15/12): measured tab limits on Safari 27.3 are ~2 GB (iPhone 17 Pro Max) and ~3 GB (iPad A16);
+    // WebKit is no longer capped at 384 MB: the user picks the RAM in Settings > Danger zone (default 320 MB, app.js), or ?mem= for tests
+    const mem = Math.max(128, Math.min(4096, parseInt(q.get('mem'), 10) || uk.mem || 384));
     const cpus = Math.max(1, Math.min(8, uk.cpus || 1));
     // test (owner 29/11): ?smp=1 runs the kernel in Web Workers, as unkernel.dev does for more than 1 CPU (needs a
     // cross-origin isolated page, as the Hub). Without it the kernel runs in the page and gets 1 CPU (iPad: nproc 1).

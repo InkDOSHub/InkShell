@@ -197,7 +197,11 @@ const HW = Math.max(1, Math.min(8, navigator.hardwareConcurrency || 1));
 const CPU_PTS = [1, 2, 4, 6, 8].filter((n) => n <= HW);
 const MEM_PTS = [256, 320, 384, 512, 768, 1024, 1536, 2048, 3072, 4096];
 const DISK_PTS = [2, 4, 8, 16, 32, 64]; // GiB, sparse: only written blocks take space
-const memMax = () => { const s = limits.get(); const lim = s.minLimit || (s.calib && !s.calib.running && s.calib.mb) || 0; return Math.min(WEBKIT ? 384 : 4096, lim ? Math.max(384, Math.floor(lim * 0.75)) : 1024); };
+// item DANGER-RAM (owner 15/12: "the user chooses, without today's artificial lock"): in WebKit every Memory step is offered (up to
+// 4 GB, the WebAssembly limit); the default stays 320 MB. Measured [CI-WebKit] page peaks: 320 -> 1139 MB, 640 -> 1472, 1024 -> 1839;
+// tab limits (Hub testes/limite, Safari 27.3): iPhone 17 Pro Max ~2 GB, iPad A16 ~3 GB. A start that does not reach the prompt
+// falls back to the default (B2-cal), and a session killed by Safari suggests one step lower (H7).
+const memMax = () => { if (WEBKIT) return 4096; const s = limits.get(); const lim = s.minLimit || (s.calib && !s.calib.running && s.calib.mb) || 0; return Math.min(4096, lim ? Math.max(384, Math.floor(lim * 0.75)) : 1024); };
 // WebKit: until the user moves the memory slider the default (DEF_MEM) applies, also over a value saved by an older version or by tune()
 const memEff = () => (WEBKIT && !UKP.memUser ? DEF_MEM : (UKP.mem || (window.__bootFallback ? DEF_MEM : AUTO_MEM))); // a failed last start: the safe 384
 // item B2-cal: saved values are checked at load (a bad one is dropped: the default applies), and a start that did not reach the
@@ -442,7 +446,7 @@ function ukEngine() {
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
   const ss = (f) => { try { return f(sessionStorage); } catch (e) { return null; } };
   let leaving = false; addEventListener('pagehide', () => { leaving = true; }, { once: true });
-  import('./unkernel.js?v=199').then((mod) => {
+  import('./unkernel.js?v=200').then((mod) => {
     ss((s) => s.removeItem('uk-import-retry'));
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);
