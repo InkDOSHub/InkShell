@@ -236,10 +236,12 @@ const bootMark = (on) => { try { if (on) localStorage.setItem(BOOT_KEY, JSON.str
 // (owner 4/12: nothing automatic). Only the user applies a lower step (Memory in Settings).
 const ALIVE_KEY = 'inkshell-alive';
 const aliveMark = (on) => { try { if (on) localStorage.setItem(ALIVE_KEY, String(memEff())); else localStorage.removeItem(ALIVE_KEY); } catch (e) {} };
-let lowHint = '';
+let lowHint = '', dropNote = '';
 {
   let was = null; try { was = localStorage.getItem(ALIVE_KEY); localStorage.removeItem(ALIVE_KEY); } catch (e) {}
   const lower = MEM_PTS.filter((p) => p < memEff()).pop();
+  // TAB-DROP: say it in the terminal too, where the user is looking (the first thing a new user meets on an iPhone)
+  if (was) dropNote = 'The browser closed this tab last time (on iPhone/iPad Safari does it to free memory). Your files in ~, the command history and the folder you were in are kept; programs that were running stopped.';
   if (was && WEBKIT && lower) lowHint = ` The last session ended without closing (Safari may have closed the tab for memory). If it happens again, set Memory one step lower, ${lower} MB.`;
 }
 addEventListener('pagehide', () => aliveMark(false));
@@ -544,6 +546,7 @@ function start() {
   if (starting || w) return;
   if (ukBooted && new URLSearchParams(location.search).get('reload') !== '0') { term.write('\x1b[2m[restarting: reloading the page so the browser gives the memory back]\x1b[0m\r\n'); location.reload(); return; }
   starting = true;
+  if (dropNote) { term.write('\x1b[33m[' + dropNote + ']\x1b[0m\r\n'); dropNote = ''; }
   if (bootFallback) { term.write('\x1b[33m[' + bootFallback + ': starting with the safe defaults, ' + DEF_MEM + ' MB of memory, 1 core]\x1b[0m\r\n'); bootFallback = ''; }
   term.write('\x1b[2m[ .. ] Starting Linux\x1b[0m'); // BOOT-BANNER: the engine rewrites this line (short: one row on a phone)
   bootMark(true); bootTail = '';
