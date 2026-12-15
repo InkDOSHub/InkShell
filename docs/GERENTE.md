@@ -22,7 +22,7 @@ Feito nesta semana (detalhes: `git log` do main de cada repositório e o ROADMAP
 | TAB-LIMIT / DANGER-RAM | InkShell #632 #633 | RAM padrão 320 MB; Danger zone até o limite medido do aparelho (iPhone 1024, iPad 2048) |
 | Limite por aba (testes/limite) | Hub #139 | iPhone 17 Pro Max 1984 MB (Safari e Tela de Início iguais); iPad A16 3008 MB. Teto fixo de software |
 | PDF-TERMINAL | Hub #138 | ferramentas de PDF no qpdf (InkTools); BentoPDF só para OCR |
-| BENTO-OCR-ONLY | Hub #144 | BentoPDF 305 → 69 MB, só a página de OCR |
+| BENTO-OCR-ONLY / OCR-TESSERACT | Hub #144 #145 | BentoPDF removido; OCR do InkTools roda Tesseract (tesseract.js) uma página por vez, PDF pesquisável + .txt (1,5 s por página no Chromium) |
 | NO-COPIES | Hub #142 | arquivo escolhido > 50 MB toca/lê no lugar, sem cópia; transcrição nunca lê arquivo grande inteiro; modelo baixa enquanto escolhe |
 | NO-RECENTS | Hub #143 | apps de documento sem lista Recentes (copiava todo arquivo); rascunho só quando muda; PDF guarda só as marcações (2 kB num PDF de 69 MB) |
 | TAB-DROP | InkShell #636 | terminal avisa quando o Safari fechou a aba; README avisa ao lado do link |
@@ -31,12 +31,12 @@ Feito nesta semana (detalhes: `git log` do main de cada repositório e o ROADMAP
 Pendente:
 | Item | O que fazer |
 |---|---|
-| BENTO-DEPLOY | conferir que hub.inkdos.workers.dev/visualizadores/bentopdf/split-pdf dá 404 (o GitHub Pages já dá; o Cloudflare demorava). Se continuar 200, ver o deploy do Worker (Workers Builds, não é GitHub Actions) |
+| CLOUDFLARE-DEPLOY | o site (Cloudflare Workers Builds) parou de atualizar depois do Hub #143: conferir no painel e que /apps/video/ tem midia.js?v=5 e /visualizadores/bentopdf/split-pdf dá 404 (o GitHub Pages já dá; o Cloudflare demorava). Se continuar 200, ver o deploy do Worker (Workers Builds, não é GitHub Actions) |
 | Teste do dono | transcrever o vídeo de 1,33 GB escolhendo pelo Arquivos (não pelo Fotos); abrir/editar PDF e recuperar marcações no iPhone |
 | MEM-WEBKIT video (WebKit) | o editor não habilita Exportar no WebKit Linux do CI (H.264); Chromium OK. Ajustar o teste (vídeo VP9/WebM no WebKit) ou aceitar |
 | MEM-WEBKIT check (Chromium) | o caso "Hub check page" estourou 25 min no Chromium uma vez; WebKit OK |
 | SWAP-DEFAULT | proposta ao dono, sem resposta: swap no disco padrão 8 → 2 GB (teto de gravação no pior caso) |
-| OCR-B | trocar o OCR do BentoPDF por tesseract.js dentro do InkTools, página por página (depois remove o Bento inteiro) |
+| OCR-TESSERACT | testar no iPhone/iPad (só Chromium testado) e com PDF escaneado longo; idiomas só por+eng (outros: adicionar .traineddata.gz em apps/inktools/ocr/lang-data) |
 | ARTCRAFT-HANDOFF | abrir Office no ArtCraft ainda copia o arquivo e guarda 7 dias (`inkdos-tool-handoff`); arquivos pequenos, baixa prioridade |
 | Testes no aparelho | não pedir mais testes de swap (já gastaram 8–12 GB cada); só RAM ou dado que falta |
 
