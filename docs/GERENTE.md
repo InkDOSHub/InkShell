@@ -4,13 +4,41 @@ Curto de propósito (simplificado pelo dono em 14/12). Versão antiga, com o Log
 
 ## Começar uma sessão nova (copiar e colar)
 ```
-Você é o GERENTE do repositório InkDOSHub/InkShell.
-1. Leia CLAUDE.md, docs/GERENTE.md e ROADMAP.md (não leia código ainda).
+Você é o GERENTE do InkDOSHub: o terminal InkShell (InkDOSHub/InkShell) e o Hub (InkDOSHub/inkdoshub.github.io).
+1. Leia CLAUDE.md, docs/GERENTE.md (com a seção "Passagem") e ROADMAP.md do InkShell, e o ROADMAP.md do Hub
+   (não leia código ainda; nunca leia inteiro vendor/, *.tar*, *.wasm).
 2. git fetch -q && git show origin/main:ROADMAP.md | grep ^CONTROLE:
    PARAR = não faça nada e me avise. seguir = troque a linha para "seguir (gerente: <sessão>, <data>)" num PR pequeno.
-3. Veja PRs abertos: gh api 'repos/InkDOSHub/InkShell/pulls?state=open'. Continue o que estiver aberto; senão, pergunte o próximo item.
+3. Veja PRs abertos nos dois repositórios: gh api 'repos/InkDOSHub/<repo>/pulls?state=open'.
+   Feche o que estiver na seção "Passagem"; depois pergunte o próximo item.
 4. Fale comigo em português simples, curto, com tabela, dizendo se maior ou menor é melhor.
+   Medir antes de mudar; nada de chute. Poupar o disco do aparelho (regra do CLAUDE.md).
 ```
+
+## Passagem (15/12/2026, sessão 013qXTaN → próximo gerente, 17h)
+Feito nesta semana (detalhes: `git log` do main de cada repositório e o ROADMAP do Hub):
+| Item | Onde | Resultado |
+|---|---|---|
+| TAB-LIMIT / DANGER-RAM | InkShell #632 #633 | RAM padrão 320 MB; Danger zone até o limite medido do aparelho (iPhone 1024, iPad 2048) |
+| Limite por aba (testes/limite) | Hub #139 | iPhone 17 Pro Max 1984 MB (Safari e Tela de Início iguais); iPad A16 3008 MB. Teto fixo de software |
+| PDF-TERMINAL | Hub #138 | ferramentas de PDF no qpdf (InkTools); BentoPDF só para OCR |
+| BENTO-OCR-ONLY | Hub #144 | BentoPDF 305 → 69 MB, só a página de OCR |
+| NO-COPIES | Hub #142 | arquivo escolhido > 50 MB toca/lê no lugar, sem cópia; transcrição nunca lê arquivo grande inteiro; modelo baixa enquanto escolhe |
+| NO-RECENTS | Hub #143 | apps de documento sem lista Recentes (copiava todo arquivo); rascunho só quando muda; PDF guarda só as marcações (2 kB num PDF de 69 MB) |
+| TAB-DROP | InkShell #636 | terminal avisa quando o Safari fechou a aba; README avisa ao lado do link |
+| Regra do disco | InkShell #634 | CLAUDE.md: poupar o disco do aparelho |
+
+Pendente:
+| Item | O que fazer |
+|---|---|
+| BENTO-DEPLOY | conferir que hub.inkdos.workers.dev/visualizadores/bentopdf/split-pdf dá 404 (o GitHub Pages já dá; o Cloudflare demorava). Se continuar 200, ver o deploy do Worker (Workers Builds, não é GitHub Actions) |
+| Teste do dono | transcrever o vídeo de 1,33 GB escolhendo pelo Arquivos (não pelo Fotos); abrir/editar PDF e recuperar marcações no iPhone |
+| MEM-WEBKIT video (WebKit) | o editor não habilita Exportar no WebKit Linux do CI (H.264); Chromium OK. Ajustar o teste (vídeo VP9/WebM no WebKit) ou aceitar |
+| MEM-WEBKIT check (Chromium) | o caso "Hub check page" estourou 25 min no Chromium uma vez; WebKit OK |
+| SWAP-DEFAULT | proposta ao dono, sem resposta: swap no disco padrão 8 → 2 GB (teto de gravação no pior caso) |
+| OCR-B | trocar o OCR do BentoPDF por tesseract.js dentro do InkTools, página por página (depois remove o Bento inteiro) |
+| ARTCRAFT-HANDOFF | abrir Office no ArtCraft ainda copia o arquivo e guarda 7 dias (`inkdos-tool-handoff`); arquivos pequenos, baixa prioridade |
+| Testes no aparelho | não pedir mais testes de swap (já gastaram 8–12 GB cada); só RAM ou dado que falta |
 
 ## Ciclo de um item
 1. Medir primeiro (CI do item ou 1 comando para o dono no iPhone/iPad) e achar a causa com dado.
