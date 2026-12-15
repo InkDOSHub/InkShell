@@ -215,7 +215,7 @@
     <div class="nota">To start over, see <em>Erase and start from zero</em> in the danger zone below.</div>
   </fieldset>
   <fieldset id="danger" class="danger"><legend>Danger zone</legend>
-    <p class="aviso"><strong>The defaults are the tested ones.</strong> On iPhone, iPad, Safari and XeOS (WebKit) they were measured for this device: 1 core, 320 MB of Linux RAM, swap on with 8 GB. There the whole tab gets about 1-2 GB, and Safari closes it when it is passed: more cores or more RAM bring that moment closer and do not make everyday work faster (a 6.9 GB memory test passed with the defaults, through swap).</p>
+    <p class="aviso"><strong>The defaults are the tested ones.</strong> On iPhone, iPad, Safari and XeOS (WebKit) they were measured for this device: 1 core, 320 MB of Linux RAM, swap on with 8 GB. There the whole tab gets about 2 GB on iPhone and 3 GB on iPad (measured), and Safari closes it when it is passed. The page itself already uses about 0.8 GB more than the Linux RAM: 320 MB peaks near 1.1 GB, 640 MB near 1.5 GB, 1 GB near 1.8 GB. More RAM runs bigger programs without swap, but brings that moment closer (a 6.9 GB memory test passed with the defaults, through swap). Memory goes up to what this device holds (iPhone 1 GB, iPad 2 GB). If a start fails, the next one goes back to 320 MB.</p>
     <p class="aviso">These controls are meant for desktop browsers (Chrome, Edge, Brave or Firefox on a Windows or Linux PC), which give a page much more memory. Change them only if you know why, then press <em>Restart with these settings</em>.</p>
     <div id="res">
     <div class="fila"><span>Cores</span><select id="cpu-r" aria-label="Cores"></select><span class="v" id="cpu-v" hidden></span></div>
@@ -383,7 +383,7 @@
 <input type="file" id="mountdir" webkitdirectory multiple hidden>
 <script src="vendor/xterm.js?v=1"></script>
 <script src="vendor/xterm-addon-web-links.js?v=1"></script>
-<script src="app.js?v=355"></script>
+<script src="app.js?v=356"></script>
 <script src="monitor.js?v=11"></script>
 </body>
 </html>
