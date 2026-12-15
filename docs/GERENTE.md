@@ -31,7 +31,7 @@ Feito nesta semana (detalhes: `git log` do main de cada repositório e o ROADMAP
 Pendente:
 | Item | O que fazer |
 |---|---|
-| CLOUDFLARE-DEPLOY | o site (Cloudflare Workers Builds) parou de atualizar depois do Hub #143: conferir no painel e que /apps/video/ tem midia.js?v=5 e /visualizadores/bentopdf/split-pdf dá 404 (o GitHub Pages já dá; o Cloudflare demorava). Se continuar 200, ver o deploy do Worker (Workers Builds, não é GitHub Actions) |
+| OLD-PAGES-CACHE | o deploy do Cloudflare funciona (Hub #142 no ar). Páginas apagadas ainda abrem por até 1 h: worker.js cai para o GitHub Pages e guarda 200 por 3600 s. Conferir depois que /visualizadores/bentopdf/split-pdf dá 404 |
 | Teste do dono | transcrever o vídeo de 1,33 GB escolhendo pelo Arquivos (não pelo Fotos); abrir/editar PDF e recuperar marcações no iPhone |
 | MEM-WEBKIT video (WebKit) | o editor não habilita Exportar no WebKit Linux do CI (H.264); Chromium OK. Ajustar o teste (vídeo VP9/WebM no WebKit) ou aceitar |
 | MEM-WEBKIT check (Chromium) | o caso "Hub check page" estourou 25 min no Chromium uma vez; WebKit OK |
