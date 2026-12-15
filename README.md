@@ -27,6 +27,9 @@ Alpine Linux on a real Linux kernel compiled to WebAssembly. Install programs, k
 
 1. Open **[hub.inkdos.workers.dev/InkShell](https://hub.inkdos.workers.dev/InkShell/)** in Safari on iPhone or iPad (iOS/iPadOS 27), or in Chrome/Edge 137+ on a computer.
 2. Optional, recommended on iPhone/iPad: Share ▸ **Add to Home Screen**. It opens full screen and Safari keeps its data longer.
+
+> **If the tab reloads by itself:** on iPhone and iPad, Safari closes a tab that uses too much memory, together with what the other open tabs use. Your files in `~`, the command history and the current folder are kept; programs that were running stop. The terminal says so on the next start. Fewer open tabs help.
+
 3. Wait for the prompt (about 2-3 s after the first load), then type:
 
 ```sh
