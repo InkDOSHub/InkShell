@@ -10,6 +10,7 @@ Estado e fila: `ROADMAP.md`. Como o gerente trabalha: `docs/GERENTE.md`. Regras,
 - Sem segredos e sem nome/e-mail do dono no repositório.
 - Motor, disco ou rede: CI do item verde antes de juntar (job vermelho sem relação pode ser ignorado, dizendo qual). Só UI ou docs: pode juntar sem CI; quebrou = desfazer.
 - Beta 1.0 congelada (dono 13/12): só consertos.
+- Poupar o disco do aparelho (dono 15/12): não copiar arquivo do usuário sem precisar (ler no lugar), não regravar o que não mudou, sem gravação periódica sem mudança, teste no aparelho só quando dado real faz falta e apagando o que gravou.
 
 ## Jeito de trabalhar
 - Dono: português curto e simples, tabela quando ajudar, dizer se maior ou menor é melhor. Commit, PR e docs em inglês.
