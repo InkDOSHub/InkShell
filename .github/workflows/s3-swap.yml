@@ -11,7 +11,9 @@ jobs:
     # item TAB-LIMIT: guest RAM 320 (default) vs bigger, to size it for the measured tab limits (iPhone ~2 GB, iPad ~3 GB)
     strategy:
       fail-fast: false
-      matrix: { mem: [320, 640, 1024] }
+      # cap = page peak limit: 1500 MB for the iPhone (tab limit ~2 GB), 2500 MB for 1024 (iPad only, tab limit ~3 GB)
+      matrix:
+        include: [{ mem: 320, cap: 1500 }, { mem: 640, cap: 1500 }, { mem: 1024, cap: 2500 }]
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     steps:
@@ -25,7 +27,7 @@ jobs:
         run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
       - name: S3 swap [CI-WebKit]
         timeout-minutes: 58
-        env: { BROWSER: webkit, S3_MEM: '${{ matrix.mem }}' }
+        env: { BROWSER: webkit, S3_MEM: '${{ matrix.mem }}', CAP: '${{ matrix.cap }}' }
         run: timeout 3400 node tests/s3-swap.mjs
       - name: Summary
         if: always()
