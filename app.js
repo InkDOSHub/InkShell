@@ -461,7 +461,7 @@ function ukEngine() {
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
   const ss = (f) => { try { return f(sessionStorage); } catch (e) { return null; } };
   let leaving = false; addEventListener('pagehide', () => { leaving = true; }, { once: true });
-  import('./unkernel.js?v=206').then((mod) => {
+  import('./unkernel.js?v=207').then((mod) => {
     ss((s) => s.removeItem('uk-import-retry'));
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);
@@ -964,7 +964,7 @@ term.parser.registerOscHandler(1337, (data) => {
     const txt = await navigator.clipboard.readText();
     pasteWait = v; if (w) w.postMessage({ type: 'put', name: v, file: new File([txt], 'paste.txt') });
   });
-  else if (k === 'InkRoom') { if (v.startsWith('auto:')) roomAuto(v.slice(5)); else if (v === 'auto-reset') roomAutoSet([]); else if (v === 'reload') { roomSay('automatic run: reloading the page'); setTimeout(() => location.reload(), 1500); } else if (v === 'report') roomReport(); else if (/^lab2?$/.test(v) && self.RoomLab) { roomSay('room lab: starting; the page changes and the tab closes by itself (tap ↻ if Safari shows "a problem occurred")'); setTimeout(() => RoomLab.begin(v), 2000); } else roomAsk(v === 'trim'); }
+  else if (k === 'InkRoom') { if (v.startsWith('auto:')) roomAuto(v.slice(5)); else if (v === 'auto-reset') roomAutoSet([]); else if (v === 'reload') { roomSay('automatic run: reloading the page'); setTimeout(() => location.reload(), 1500); } else if (v === 'report') roomReport(); else if (/^prog(end)?:\d+$/.test(v) && ROOMLAB) RoomLab.prog(v); else if (/^lab[23]?$/.test(v) && self.RoomLab) { roomSay('room lab: starting; the page changes and the tab closes by itself (tap ↻ if Safari shows "a problem occurred")'); setTimeout(() => RoomLab.begin(v), 2000); } else roomAsk(v === 'trim'); }
   return true;
 });
 /* ROOMTEST (owner 16/12): how much memory the browser still gives this page, from the terminal and with nothing written to the
@@ -986,14 +986,14 @@ async function roomRun(trim, label) {
   { // ROOM-AUTO: the Start action of roomAsk, also run without a tap by roomAuto
     if (trim && w) { w.postMessage({ type: 'trim' }); roomSay('let go of the spare program Workers and the compiled programs; waiting 3 s'); await new Promise((r) => setTimeout(r, 3000)); }
     roomBusy = true; roomSet({ at: Date.now(), mb: 0, running: true, label }); roomSay('started');
-    const c = new Worker('probe-worker.js?v=1'), t0 = Date.now();
+    const c = new Worker('probe-worker.js?v=2'), t0 = Date.now();
     const end = (mb, why) => { c.terminate(); roomBusy = false; roomSet({ at: Date.now(), mb, running: false, label }); if (label) { roomAutoPut(label, mb, why); setTimeout(() => location.reload(), 3000); } // ROOM-AUTO: the tab stayed open: a fresh page for the next step
       roomSay('the page took ' + mb + ' MB more, then ' + why + ' (' + ((Date.now() - t0) / 1000).toFixed(0) + ' s). Tab limit minus ' + mb + ' MB = what this page was using (iPhone 17 Pro Max limit: 1984 MB).'); };
     const to = setTimeout(() => end(roomGet().mb || 0, 'it stopped (no answer in 5 min)'), 300000);
     c.onmessage = (ev) => { const d = ev.data; if (d.type !== 'calib') return; const mb = Math.max(0, (d.mb || 1) - 1);
       if (d.done) { clearTimeout(to); end(mb, d.capped ? 'the test cap (4 GB)' : 'the browser refused more'); } else roomSet({ at: Date.now(), mb, running: true, label }); };
     c.onerror = () => { clearTimeout(to); end(roomGet().mb || 0, 'the probe failed'); };
-    c.postMessage({ type: 'calibrate', maxMb: 4096 });
+    c.postMessage({ type: 'calibrate', maxMb: 4096, mode: 'chunks' }); // ROOM-LAB2 (iPad 16/12): one growing memory gave half the room 1 time in 3
   }
 }
 /* ROOM-LAB (roomlab.js): with ?roomlab=1 this page is the "InkShell" step of the lab: a probe that killed the tab is recorded,
@@ -1004,6 +1004,7 @@ if (ROOMLAB) { RoomLab.closed(); const s = RoomLab.step(); if (!RoomLab.isShell(
 function roomLabBoot() {
   if (!ROOMLAB || roomLabOn || !RoomLab.isShell(RoomLab.step())) return;
   roomLabOn = true; roomSay('room lab: InkShell step, taking memory in 10 s; do not touch (the tab will close)');
+  if (RoomLab.step() === 'shell-python') { setTimeout(() => { RoomLab.progStart(); send('command -v python3 > /dev/null || apk add -q python3; echo aW1wb3J0IHN5cywgb3MsIGJhc2U2NApkZWYgb3NjKHQpOgogICAgc3lzLnN0ZG91dC53cml0ZSgnXDAzM10xMzM3O0lua1Jvb209JyArIGJhc2U2NC5iNjRlbmNvZGUodC5lbmNvZGUoKSkuZGVjb2RlKCkgKyAnXGEnKTsgc3lzLnN0ZG91dC5mbHVzaCgpCmJsaywga2VlcCwgbWIgPSBvcy51cmFuZG9tKDEgPDwgMjApLCBbXSwgMAp0cnk6CiAgICB3aGlsZSBtYiA8IDQwOTY6CiAgICAgICAga2VlcC5hcHBlbmQoYmxrICogMTI4KTsgbWIgKz0gMTI4OyBvc2MoJ3Byb2c6JWQnICUgbWIpCiAgICBvc2MoJ3Byb2dlbmQ6JWQnICUgbWIpCmV4Y2VwdCBNZW1vcnlFcnJvcjoKICAgIGtlZXAgPSBOb25lOyBvc2MoJ3Byb2dlbmQ6JWQnICUgbWIpCg== | base64 -d > /tmp/roomlab.py && python3 /tmp/roomlab.py\r'); }, 10000); return; } // ROOM-LAB3: a real WebAssembly program grows its memory
   setTimeout(() => RoomLab.probe(() => {}, () => { roomSay('room lab: the browser refused more; next step'); setTimeout(RoomLab.go, 1500); }), 10000);
 }
 /* ROOM-AUTO (owner 16/12: measure it all in sequence without touching): roomtest --auto drives the steps from the guest
