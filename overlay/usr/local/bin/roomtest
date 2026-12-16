@@ -14,12 +14,13 @@ free_now() { echo "Linux now: $(awk '/^MemAvailable/ {printf "%d MB free", $2/10
 F=${HOME:-/root}/.roomauto
 STEPS='del reload probe:no-python-1 add reload probe:python-1 del reload probe:no-python-2 add reload probe:python-2 report'
 case $1 in
-  -h|--help) echo "usage: roomtest [--trim] | --auto | --lab | --stop | --report   (the tab may close at the end: nothing is lost)" >&2; exit 0 ;;
+  -h|--help) echo "usage: roomtest [--trim] | --auto | --lab | --lab2 | --stop | --report   (the tab may close at the end: nothing is lost)" >&2; exit 0 ;;
   --auto)
     echo 0 > "$F"; osc auto-reset
     echo "roomtest --auto: 4 rounds (without python3, with, without, with). The page reloads and the tab closes by itself" >&2
     echo "about 8 times; do not touch the screen. Takes ~5 min. Cancel: roomtest --stop. Results at the end, or roomtest --report." >&2
     exec "$0" --next ;;
+  --lab2) osc lab2; echo "roomtest --lab2: one growing memory vs separate blocks on a blank page, then InkShell (~6 min, the tab closes ~12 times; tap ↻ if Safari asks). Results on the lab page." >&2; exit 0 ;;
   --lab) osc lab; echo "roomtest --lab: blank page vs InkShell, after a closed tab and after 2 min of rest (~8 min, the tab closes ~8 times; tap ↻ if Safari asks). Results on the lab page." >&2; exit 0 ;;
   --stop) rm -f "$F"; echo "roomtest: automatic run cancelled" >&2; exit 0 ;;
   --report) osc report; exit 0 ;;

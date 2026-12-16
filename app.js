@@ -461,7 +461,7 @@ function ukEngine() {
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
   const ss = (f) => { try { return f(sessionStorage); } catch (e) { return null; } };
   let leaving = false; addEventListener('pagehide', () => { leaving = true; }, { once: true });
-  import('./unkernel.js?v=205').then((mod) => {
+  import('./unkernel.js?v=206').then((mod) => {
     ss((s) => s.removeItem('uk-import-retry'));
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);
@@ -964,7 +964,7 @@ term.parser.registerOscHandler(1337, (data) => {
     const txt = await navigator.clipboard.readText();
     pasteWait = v; if (w) w.postMessage({ type: 'put', name: v, file: new File([txt], 'paste.txt') });
   });
-  else if (k === 'InkRoom') { if (v.startsWith('auto:')) roomAuto(v.slice(5)); else if (v === 'auto-reset') roomAutoSet([]); else if (v === 'reload') { roomSay('automatic run: reloading the page'); setTimeout(() => location.reload(), 1500); } else if (v === 'report') roomReport(); else if (v === 'lab' && self.RoomLab) { roomSay('room lab: starting; the page changes and the tab closes by itself (tap ↻ if Safari shows "a problem occurred")'); setTimeout(RoomLab.begin, 2000); } else roomAsk(v === 'trim'); }
+  else if (k === 'InkRoom') { if (v.startsWith('auto:')) roomAuto(v.slice(5)); else if (v === 'auto-reset') roomAutoSet([]); else if (v === 'reload') { roomSay('automatic run: reloading the page'); setTimeout(() => location.reload(), 1500); } else if (v === 'report') roomReport(); else if (/^lab2?$/.test(v) && self.RoomLab) { roomSay('room lab: starting; the page changes and the tab closes by itself (tap ↻ if Safari shows "a problem occurred")'); setTimeout(() => RoomLab.begin(v), 2000); } else roomAsk(v === 'trim'); }
   return true;
 });
 /* ROOMTEST (owner 16/12): how much memory the browser still gives this page, from the terminal and with nothing written to the
@@ -1000,9 +1000,9 @@ async function roomRun(trim, label) {
    any other step goes back to roomlab.html, and on the InkShell step the probe runs 10 s after the Linux prompt, with no tap. */
 const ROOMLAB = !!self.RoomLab && new URLSearchParams(location.search).has('roomlab');
 let roomLabOn = false;
-if (ROOMLAB) { RoomLab.closed(); const s = RoomLab.step(); if (s !== 'shell') setTimeout(RoomLab.go, 500); }
+if (ROOMLAB) { RoomLab.closed(); const s = RoomLab.step(); if (!RoomLab.isShell(s)) setTimeout(RoomLab.go, 500); }
 function roomLabBoot() {
-  if (!ROOMLAB || roomLabOn || RoomLab.step() !== 'shell') return;
+  if (!ROOMLAB || roomLabOn || !RoomLab.isShell(RoomLab.step())) return;
   roomLabOn = true; roomSay('room lab: InkShell step, taking memory in 10 s; do not touch (the tab will close)');
   setTimeout(() => RoomLab.probe(() => {}, () => { roomSay('room lab: the browser refused more; next step'); setTimeout(RoomLab.go, 1500); }), 10000);
 }

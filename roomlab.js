@@ -7,7 +7,10 @@
 'use strict';
 (function () {
   const KEY = 'inkshell-roomlab', SHELL = './?roomlab=1', BLANK = 'roomlab.html';
-  const PLAN = ['blank', 'shell', 'blank', 'blank', 'shell', 'shell', 'wait120', 'blank', 'wait120', 'shell'];
+  const PLANS = { lab: ['blank', 'shell', 'blank', 'blank', 'shell', 'shell', 'wait120', 'blank', 'wait120', 'shell'],
+    // ROOM-LAB2: one growing Memory (grow) vs separate blocks (chunks), same blank page, alternating; then InkShell with blocks
+    lab2: ['blank', 'blank-chunks', 'blank', 'blank-chunks', 'blank', 'blank-chunks', 'blank', 'blank-chunks', 'shell-chunks', 'shell-chunks', 'shell', 'shell'] };
+  const isShell = (s) => s === 'shell' || s === 'shell-chunks';
   const get = () => { try { return JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { return null; } };
   const set = (v) => { try { localStorage.setItem(KEY, JSON.stringify(v)); } catch (e) {} };
   const now = () => (get() || {});
@@ -20,25 +23,26 @@
   // a probe was running when the tab died: the last saved step is the room
   function closed() { const p = get(); if (p && p.running) record(p.mb || 0, 'tab closed', p.lastAt || Date.now()); }
   const step = () => { const p = get(); return p && p.i < p.steps.length ? p.steps[p.i] : null; };
-  function go() { const s = step(); location.href = s === 'shell' ? SHELL : BLANK; }
+  function go() { const s = step(); location.href = isShell(s) ? SHELL : BLANK; }
   function probe(say, done) {
+    const mode = /chunks$/.test(step() || '') ? 'chunks' : 'grow';
     const p = get(); p.running = true; p.mb = 0; p.startAt = Date.now(); p.lastAt = Date.now(); set(p);
-    const c = new Worker('probe-worker.js?v=1');
+    const c = new Worker('probe-worker.js?v=2');
     c.onmessage = (ev) => { const d = ev.data; if (d.type !== 'calib') return; const mb = Math.max(0, (d.mb || 1) - 1);
       if (d.done) { c.terminate(); record(mb, d.capped ? 'test cap 4 GB' : 'browser refused'); done(); }
       else { const q = get(); q.mb = mb; q.lastAt = Date.now(); set(q); say(mb); } };
     c.onerror = () => { c.terminate(); record(now().mb || 0, 'probe failed'); done(); };
-    c.postMessage({ type: 'calibrate', maxMb: 4096 });
+    c.postMessage({ type: 'calibrate', maxMb: 4096, mode });
   }
-  function begin() { set({ steps: PLAN.slice(), i: 0, res: [], at: Date.now() }); go(); }
+  function begin(name) { set({ steps: (PLANS[name] || PLANS.lab).slice(), i: 0, res: [], at: Date.now(), plan: name || 'lab' }); go(); }
   function report() {
     const p = get(); if (!p) return 'no lab results (roomtest --lab)';
     const L = ['InkShell room lab (room = memory the tab could still take; bigger = more room)', new Date(p.at).toLocaleString() + ' · ' + navigator.userAgent.replace(/^Mozilla\/5\.0 /, ''), ''];
-    for (const r of p.res) L.push(String(r.n).padStart(2) + ' ' + (r.kind === 'shell' ? 'InkShell' : r.kind).padEnd(9) + (r.kind === 'wait120' ? '   rested 120 s' : String(r.mb).padStart(5) + ' MB  ' + r.why + '; after ' + r.after + (r.restS != null ? ' ' + r.restS + ' s before' : '')));
+    for (const r of p.res) L.push(String(r.n).padStart(2) + ' ' + r.kind.replace('shell', 'InkShell').padEnd(16) + (r.kind === 'wait120' ? '   rested 120 s' : String(r.mb).padStart(5) + ' MB  ' + r.why + '; after ' + r.after + (r.restS != null ? ' ' + r.restS + ' s before' : '')));
     if (p.i < p.steps.length) L.push('... running: step ' + (p.i + 1) + '/' + p.steps.length + ' (' + p.steps[p.i] + ')');
     const v = (k) => p.res.filter((r) => r.kind === k).map((r) => r.mb);
-    L.push('', '=== SUMMARY ===', (p.i >= p.steps.length ? 'DONE' : 'PARTIAL') + ' blank ' + v('blank').join('/') + ' MB · InkShell ' + v('shell').join('/') + ' MB');
+    L.push('', '=== SUMMARY ===', (p.i >= p.steps.length ? 'DONE ' : 'PARTIAL ') + (p.plan || 'lab') + ': ' + ['blank', 'blank-chunks', 'shell', 'shell-chunks'].filter((k) => v(k).length).map((k) => k.replace('shell', 'InkShell') + ' ' + v(k).join('/')).join(' · ') + ' MB');
     return L.join('\n');
   }
-  self.RoomLab = { get, set, closed, step, go, probe, record, begin, report };
+  self.RoomLab = { get, set, closed, step, go, probe, record, begin, report, isShell };
 })();
