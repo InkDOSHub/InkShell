@@ -136,7 +136,7 @@ try {
   stage = '0a blank page'; await p.goto('about:blank'); await p.waitForTimeout(8000); pre.blank = sample(); say(`[${TAG}] 0a blank page: PSS ${show(pre.blank)}`);
   // MEM-IDLE: the kernel's 12 MB unkernel.wasm compiled alone in a Worker, no Linux (is the boot garbage the compiler's?)
   stage = '0c compile unkernel.wasm in a Worker';
-  await lim(p.goto(BASE.replace(/index\.html.*$/, 'LICENSE')), 30000, 'same-origin page'); await p.waitForTimeout(3000); pre.lic = sample();
+  await lim(p.goto(BASE.replace(/index\.html.*$/, 'tests/blank.html')), 30000, 'same-origin page'); await p.waitForTimeout(3000); pre.lic = sample();
   pre.compileMs = await lim(p.evaluate(() => new Promise((ok) => {
     const src = 'onmessage = async () => { const t = performance.now(); const m = await WebAssembly.compileStreaming(fetch("' + location.origin + '/vendor/unkernel/unkernel.wasm")); self.keep = m; postMessage(Math.round(performance.now() - t)); };';
     const wk = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' }))); window.__wk = wk; wk.onmessage = (e) => ok(e.data); wk.onerror = (e) => ok('error ' + e.message); wk.postMessage(1);
