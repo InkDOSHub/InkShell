@@ -152,6 +152,12 @@ try {
   boot = Date.now() - t0;
   say(`prompt after ${boot} ms`);
   await stg('1 boot + 10 s idle', async () => { await p.waitForTimeout(10000); return await sh('cat /run/inksoc-swap /run/inksoc-zram 2>/dev/null | tr "\\n" " "; echo', 30000); });
+  // MEM-IDLE: does the boot garbage go when WebKit is nudged to collect? 3 bursts in the kernel Worker (test-only gcnow message,
+  // branch gcprobe.js) + 3 on the page, 1 s apart, then 15 s idle
+  await stg('1g GC nudge after boot (worker + page) + 15 s', async () => {
+    await p.evaluate(async () => { const c = new BroadcastChannel('inksoc-gc'); for (let k = 0; k < 3; k++) { c.postMessage({ gcnow: 1 }); { let a = []; for (let i = 0; i < 48; i++) { const b = new Uint8Array(1 << 20); b[0] = i; a.push(b); } let o = []; for (let i = 0; i < 200000; i++) o.push({ i }); } await new Promise((r) => setTimeout(r, 1000)); } });
+    await p.waitForTimeout(15000); return 'ok';
+  });
   if (process.env.WGET25 && isoUrl) await stg('1b wget 25 MB via Wisp', async () => {
     // item F1: exact rx bytes from the NIC counter, wall time on the host; garbage per byte = anon growth / MB received
     const rx = async () => val(await sh('echo RXB=$(awk \'/eth0|enp|ens/ {gsub(":"," "); print $2}\' /proc/net/dev | head -n 1)', 30000), 'RXB');
@@ -202,6 +208,7 @@ function finish() {
     `[${TAG}] MEM-IDLE unkernel.wasm compiled in a Worker (${pre.compileMs} ms), +10 s: PSS ${shw(pre.compiled)}`,
     `[${TAG}] MEM-IDLE page loaded, Linux not started (started=${pre.started}): PSS ${shw(pre.page)}`,
     `[${TAG}] MEM-IDLE booted + 10 s: PSS ${rows[0] ? shw(rows[0].end) : '-'}`,
+    `[${TAG}] MEM-IDLE after GC nudge + 15 s: PSS ${rows[1] ? shw(rows[1].end) : '-'}`,
     `[${TAG}] MEM-IDLE blank page after the run: PSS ${shw(pre.blank2)}`,
     `[${TAG}] MEM-IDLE 2nd start + 20 s: PSS ${rows.length ? shw(rows[rows.length - 1].end) : '-'}; peak ${rows.length ? shw(rows[rows.length - 1].peak) : '-'}`,
     `[${TAG}] ${tl.length ? 'OK' : 'FAIL'} MEM1 page memory timeline (${ver}); boot ${boot} ms; ${tl.length} samples every 2 s`,
