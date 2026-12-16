@@ -27,7 +27,7 @@ jobs:
         run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
       - name: S3 swap [CI-WebKit]
         timeout-minutes: 58
-        env: { BROWSER: webkit, S3_MEM: '${{ matrix.mem }}', CAP: '${{ matrix.cap }}' }
+        env: { BROWSER: webkit, S3_MEM: '${{ matrix.mem }}', CAP: '${{ matrix.cap }}', S3_PC: '${{ matrix.pc }}' }
         run: timeout 3400 node tests/s3-swap.mjs
       - name: Summary
         if: always()
