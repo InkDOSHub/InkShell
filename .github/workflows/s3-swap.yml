@@ -13,8 +13,8 @@ jobs:
       fail-fast: false
       # cap = page peak limit: 1500 MB for the iPhone (tab limit ~2 GB), 2500 MB for 1024 (iPad only, tab limit ~3 GB)
       matrix:
-        # SWAP-RESERVE A/B (temporary): min_free_kbytes / watermark_scale_factor / zram compressor on the default 320 MB
-        include: [{ mem: 320, cap: 1500, mf: '', wsf: '', z: '', rep: 1 }, { mem: 320, cap: 1500, mf: '', wsf: '', z: '', rep: 2 }, { mem: 320, cap: 1500, mf: '16384', wsf: '100', z: '', rep: 1 }, { mem: 320, cap: 1500, mf: '16384', wsf: '100', z: '', rep: 2 }, { mem: 320, cap: 1500, mf: '8192', wsf: '10', z: '', rep: 1 }, { mem: 320, cap: 1500, mf: '8192', wsf: '10', z: '', rep: 2 }, { mem: 320, cap: 1500, mf: '', wsf: '', z: 'zstd', rep: 1 }, { mem: 320, cap: 1500, mf: '', wsf: '', z: 'zstd', rep: 2 }]
+        # SWAP-RESERVE A/B round 2 (temporary): 32768/300 (now) vs 16384/100 on the default 320 MB
+        include: [{ mem: 320, cap: 1500, mf: '', wsf: '', z: '', rep: 1 }, { mem: 320, cap: 1500, mf: '', wsf: '', z: '', rep: 2 }, { mem: 320, cap: 1500, mf: '16384', wsf: '100', z: '', rep: 1 }, { mem: 320, cap: 1500, mf: '16384', wsf: '100', z: '', rep: 2 }, { mem: 320, cap: 1500, mf: '16384', wsf: '100', z: '', rep: 3 }]
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     steps:
