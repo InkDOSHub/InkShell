@@ -375,6 +375,16 @@ const updDot = async () => { // item UPD-DOT: after boot, and again when the tab
 };
 setTimeout(updDot, 8000);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') updDot(); });
+// BG-PAUSE (Reddit feedback 16/12): Safari pauses a tab it is not showing (owner iPhone: swap reads ~150 MB/s in front, 0-12 MB/s
+// behind, 0 with another app in front). Someone who comes back after minutes would think a long job hung: say it once, on return.
+let hiddenAt = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { hiddenAt = Date.now(); return; }
+  const away = hiddenAt ? Date.now() - hiddenAt : 0; hiddenAt = 0;
+  if (away < 60000 || !ukBooted || term.buffer.active.type === 'alternate') return; // short trips, before the prompt, full-screen programs: nothing
+  const m = Math.round(away / 60000), t = m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + (m % 60) + ' min';
+  term.write('\r\n\x1b[33m[This tab was in the background for ' + t + '. The browser pauses a tab it is not showing, so a program that was running did not advance meanwhile; it continues now. Keep the terminal in front during long jobs.]\x1b[0m\r\n');
+});
 $('upd-btn').onclick = async () => {
   const note = $('upd-note'), btn = $('upd-btn');
   btn.disabled = true; note.textContent = 'Updating...';
