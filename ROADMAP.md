@@ -1,6 +1,6 @@
 # InkShell roadmap
 
-CONTROLE: seguir (gerente: sessão Claude 013qXTaN, 2026-12-11)
+CONTROLE: seguir (gerente: sessão Claude 01Sq8Xj1, 2026-12-16)
 BETA: 1.0 beta 1 congelada (dono 13/12): só consertos; nada de recurso novo nem mudança de motor.
 
 Short on purpose (owner 14/12: simplify). Every finished item, all old queues, points and measurements up to 14/12:
