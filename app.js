@@ -461,7 +461,7 @@ function ukEngine() {
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
   const ss = (f) => { try { return f(sessionStorage); } catch (e) { return null; } };
   let leaving = false; addEventListener('pagehide', () => { leaving = true; }, { once: true });
-  import('./unkernel.js?v=202').then((mod) => {
+  import('./unkernel.js?v=203').then((mod) => {
     ss((s) => s.removeItem('uk-import-retry'));
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);
@@ -964,7 +964,7 @@ term.parser.registerOscHandler(1337, (data) => {
     const txt = await navigator.clipboard.readText();
     pasteWait = v; if (w) w.postMessage({ type: 'put', name: v, file: new File([txt], 'paste.txt') });
   });
-  else if (k === 'InkRoom') roomAsk();
+  else if (k === 'InkRoom') roomAsk(v === 'trim');
   return true;
 });
 /* ROOMTEST (owner 16/12): how much memory the browser still gives this page, from the terminal and with nothing written to the
@@ -976,11 +976,12 @@ const roomGet = () => { try { return JSON.parse(localStorage.getItem(ROOM_KEY) |
 const roomSet = (v) => { try { localStorage.setItem(ROOM_KEY, JSON.stringify(v)); } catch (e) {} };
 const roomSay = (t) => term.write('\r\n\x1b[33m[roomtest: ' + t + ']\x1b[0m\r\n');
 let roomBusy = false;
-function roomAsk() {
+function roomAsk(trim) {
   const last = roomGet();
   if (last && last.running) { roomSay('the last run closed the tab after the page had taken ' + last.mb + ' MB more (' + new Date(last.at).toLocaleString() + ')'); roomSet({ ...last, running: false }); }
   if (roomBusy) return;
-  ask('roomtest: take memory until the browser says no (the tab may close; nothing is lost)', 'Start', () => {
+  ask('roomtest' + (trim ? ' --trim' : '') + ': take memory until the browser says no (the tab may close; nothing is lost)', 'Start', async () => {
+    if (trim && w) { w.postMessage({ type: 'trim' }); roomSay('let go of the spare program Workers and the compiled programs; waiting 3 s'); await new Promise((r) => setTimeout(r, 3000)); }
     roomBusy = true; roomSet({ at: Date.now(), mb: 0, running: true }); roomSay('started');
     const c = new Worker('probe-worker.js?v=1'), t0 = Date.now();
     const end = (mb, why) => { c.terminate(); roomBusy = false; roomSet({ at: Date.now(), mb, running: false });

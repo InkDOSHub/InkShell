@@ -3,7 +3,9 @@
 # The page asks for memory 128 MB at a time, filled with random data, until the browser refuses or closes the tab.
 # The tab's limit minus that room = what the page itself was using (iPhone 17 Pro Max limit: 1984 MB, Hub testes/limite).
 # How: an escape sequence (OSC 1337;InkRoom=...) the page reads from the terminal output; it shows a Start button.
-case $1 in -h|--help) echo "usage: roomtest   (tap Start at the bottom; the tab may close at the end: nothing is lost)" >&2; exit 0 ;; esac
-s=$(printf go | busybox base64 -w0)
+# --trim: first let go of the spare program Workers and the compiled programs kept for fast starts (ROOM-TRIM)
+case $1 in -h|--help) echo "usage: roomtest [--trim]   (tap Start at the bottom; the tab may close at the end: nothing is lost)" >&2; exit 0 ;; esac
+m=go; [ "$1" = --trim ] && m=trim
+s=$(printf %s "$m" | busybox base64 -w0)
 { printf '\033]1337;InkRoom=%s\a' "$s" > /dev/tty; } 2>/dev/null || printf '\033]1337;InkRoom=%s\a' "$s"
 echo "roomtest: tap Start at the bottom of the screen. Linux now: $(awk '/^MemAvailable/ {printf "%d MB free", $2/1024}' /proc/meminfo), swap used $(awk '/^SwapTotal/ {t=$2} /^SwapFree/ {f=$2} END {printf "%d MB", (t-f)/1024}' /proc/meminfo)." >&2
