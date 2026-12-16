@@ -166,6 +166,14 @@ try {
   await stg('5 rest 20 s', async () => { await p.waitForTimeout(20000); });
   if (!process.env.NOMEM) await stg('6 memtest 512M (zram + swap disk)', () => sh('memtest 512M 2>&1 | tail -n 2', 900000));
   if (!process.env.NOMEM) await stg('7 rest 15 s', async () => { await p.waitForTimeout(15000); });
+  // MEM-IDLE: a second start in the same profile (what a person sees every day; CI's first start also fills a new /data)
+  await stg('8 reload: 2nd start + 20 s idle', async () => {
+    await lim(p.goto('about:blank'), 30000, 'blank'); await p.waitForTimeout(5000); pre.blank2 = sample();
+    await lim(p.goto(BASE + '?engine=unkernel&mem=' + (process.env.MEM || 320)), 60000, 'reload');
+    await lim(p.evaluate(() => { if (!w) $('start').click(); }), 30000, 'start');
+    if (!(await until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 240000))) throw new Error('no prompt after reload');
+    await p.waitForTimeout(20000); return 'ok';
+  });
 } catch (e) { err += String(e && e.message || e); say('ERROR ' + (e && e.stack || e)); }
 let wc = '?', gc = '?'; try { wc = await lim(p.evaluate(() => JSON.stringify((window.__uk || {}).wispcopy || {})), 5000, 'wispcopy'); gc = await lim(p.evaluate(() => JSON.stringify((window.__uk || {}).gc || {})), 5000, 'gc'); } catch (e) {}
 clearInterval(timer); clearTimeout(dog);
@@ -183,6 +191,8 @@ function finish() {
     `[${TAG}] MEM-IDLE blank page: PSS ${shw(pre.blank)}`,
     `[${TAG}] MEM-IDLE page loaded, Linux not started (started=${pre.started}): PSS ${shw(pre.page)}`,
     `[${TAG}] MEM-IDLE booted + 10 s: PSS ${rows[0] ? shw(rows[0].end) : '-'}`,
+    `[${TAG}] MEM-IDLE blank page after the run: PSS ${shw(pre.blank2)}`,
+    `[${TAG}] MEM-IDLE 2nd start + 20 s: PSS ${rows.length ? shw(rows[rows.length - 1].end) : '-'}; peak ${rows.length ? shw(rows[rows.length - 1].peak) : '-'}`,
     `[${TAG}] ${tl.length ? 'OK' : 'FAIL'} MEM1 page memory timeline (${ver}); boot ${boot} ms; ${tl.length} samples every 2 s`,
     `[${TAG}] PEAK PSS ${top.total} MB at ${top.t} s in "${top.stage}": web ${top.web} (guest wasm Memory ${top.big}, code ${top.code}, other anon ${top.anon}, files ${top.file}) + net ${top.net} + ui ${top.ui} + gpu ${top.gpu}`,
     ...rows.map((r) => `[${TAG}] ${r.name}: ${Math.round(r.ms / 1000)} s, peak ${r.peak.total} (Memory ${r.peak.big}, anon ${r.peak.anon}, code ${r.peak.code}, file ${r.peak.file}, other procs ${r.peak.net + r.peak.ui + r.peak.gpu}); end ${r.end.total}; guest anon ${r.g && r.g.anon} cache ${r.g && r.g.cache} swapUsed ${r.g && r.g.swapUsed} zram ${r.g && r.g.zramUsed}/${r.g && r.g.zramOrig} rx ${r.g && r.g.rxMB} MB${r.name.startsWith('U ') ? '; ' + String(r.out || '').slice(-70) : ''}`),
