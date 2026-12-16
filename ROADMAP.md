@@ -29,7 +29,7 @@ Short on purpose (owner 14/12: simplify). Every finished item, all old queues, p
 
 ## Not doing
 
-SWAP-RESERVE (#646, 16/12): `min_free_kbytes` 32768 / `watermark_scale_factor` 300 measured and kept (16384/100 and 8192/10 leave 27-39 MB more RAM but read swap back ~20% slower); zstd: the kernel has only lz4 (needs a kernel build, after the beta). S3-640-CAP: the 15/12 code also peaks ~1505 MB at 640 MB in today's CI runners (runner drift, not our code); 640 cap 1600 MB.
+SWAP-RESERVE (#646, 16/12): `min_free_kbytes` 32768 / `watermark_scale_factor` 300 measured and kept (16384/100 and 8192/10 leave 27-39 MB more RAM but read swap back ~20% slower); zstd: not doing (owner 16/12: the kernel has only lz4; zstd packs more but compresses 3-5x slower on 1 CPU, the speed loss is not worth it). S3-640-CAP: the 15/12 code also peaks ~1505 MB at 640 MB in today's CI runners (runner drift, not our code); 640 cap 1600 MB.
 DATA-WRITES (16/12, branch `claude/data-writes`, [CI-WebKit] x2 each): /data journal commit 1 s (engine default) vs 5 / 15 s: same MB and time for a 100 MB file, a 365-file copy and rm; a 20 s trickle of 100 lines writes 348-364 KB (1 s) vs 208 (5 s) vs 184-192 (15 s), i.e. ~27 MB per hour of non-stop small writes: kept 1 s (loses at most 1 s on a tab kill). FILE-RA: not measurable in CI (100 MB read back in 0.02-0.03 s at 128/512/1024 KB: the CI disk sits in host memory); no device test (owner has no big files in /data; Hub video and /mnt read 1 MB slices without this disk): dropped.
 
 PREWARM (owner 14/12), HASH-FAST and RUBY-FAST (no gain), MNT-FIX (big `/mnt` files: known limit in `docs/LIMITS.md`), CORES-AUTO (no CPU hotplug), x86 path (removed by X86-OUT).
