@@ -1,0 +1,33 @@
+name: DATA-WRITES /data disk writes
+# item DATA-WRITES: MB written to /data and time per ext4 journal commit interval, and FILE-RA (read-ahead) [CI-WebKit]
+on:
+  workflow_dispatch:
+  push:
+    branches-ignore: [main]
+    paths: ['tests/dw-data.mjs', '.github/workflows/dw-data.yml']
+permissions: { contents: read }
+jobs:
+  dw:
+    strategy:
+      fail-fast: false
+      matrix:
+        include: [{ c: '1', rep: 1 }, { c: '5', rep: 1 }, { c: '15', rep: 1 }, { c: '1', rep: 2 }, { c: '5', rep: 2 }, { c: '15', rep: 2 }]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: syntax
+        run: node --check tests/dw-data.mjs
+      - name: Playwright 1.65.1 (WebKit)
+        timeout-minutes: 15
+        run: timeout 840 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
+      - name: DATA-WRITES [CI-WebKit]
+        timeout-minutes: 42
+        env: { BROWSER: webkit, DW_COMMIT: '${{ matrix.c }}' }
+        run: timeout 2500 node tests/dw-data.mjs
+      - name: Summary
+        if: always()
+        run: |
+          { echo '=== SUMMARY ==='; cat dw-summary.txt 2>/dev/null || echo 'FAIL no summary (the test did not finish)'; } | tee -a "$GITHUB_STEP_SUMMARY"
