@@ -31,13 +31,13 @@ Feito nesta semana (detalhes: `git log` do main de cada repositório e o ROADMAP
 Pendente:
 | Item | O que fazer |
 |---|---|
-| OLD-PAGES-CACHE | o deploy do Cloudflare funciona (Hub #142 no ar). Páginas apagadas ainda abrem por até 1 h: worker.js cai para o GitHub Pages e guarda 200 por 3600 s. Conferir depois que /visualizadores/bentopdf/split-pdf dá 404 |
+| OLD-PAGES-CACHE | checked 16/12: NOT a 1 h cache. Every file deleted from the Hub since 10/12 is still served by Cloudflare as a static asset (200, `cache-control: public, max-age=0, must-revalidate`, also with a random `?q=`): BentoPDF pages, ArtCraft (`apps/deckcraft/`, `apps/gridcraft/`), Edit PDF; GitHub Pages gives 404 and new files are live (deploy of 15/12 OK). The Workers Builds deploy keeps old assets: owner clears the build cache / redeploys in the Cloudflare dashboard (Workers -> hub), then recheck `/visualizadores/bentopdf/split-pdf` = 404 |
 | Teste do dono | transcrever o vídeo de 1,33 GB escolhendo pelo Arquivos (não pelo Fotos); abrir/editar PDF e recuperar marcações no iPhone |
 | MEM-WEBKIT video (WebKit) | o editor não habilita Exportar no WebKit Linux do CI (H.264); Chromium OK. Ajustar o teste (vídeo VP9/WebM no WebKit) ou aceitar |
 | MEM-WEBKIT check (Chromium) | o caso "Hub check page" estourou 25 min no Chromium uma vez; WebKit OK |
 | SWAP-DEFAULT | proposta ao dono, sem resposta: swap no disco padrão 8 → 2 GB (teto de gravação no pior caso) |
 | OCR-TESSERACT | testar no iPhone/iPad (só Chromium testado) e com PDF escaneado longo; idiomas só por+eng (outros: adicionar .traineddata.gz em apps/inktools/ocr/lang-data) |
-| ARTCRAFT-HANDOFF | abrir Office no ArtCraft ainda copia o arquivo e guarda 7 dias (`inkdos-tool-handoff`); arquivos pequenos, baixa prioridade |
+| ARTCRAFT-HANDOFF | done by Hub ARTCRAFT-OUT (editors removed, 7-day copies deleted once on the device); old ArtCraft pages still online only because of OLD-PAGES-CACHE |
 | Testes no aparelho | não pedir mais testes de swap (já gastaram 8–12 GB cada); só RAM ou dado que falta |
 
 ## Ciclo de um item
