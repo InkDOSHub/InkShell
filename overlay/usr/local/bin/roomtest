@@ -8,17 +8,19 @@
 #   with python3, without, with; a fresh page before every probe. Steps in ~/.roomauto, run by the login shell
 #   (/etc/profile.d/inksoc.sh -> roomtest --next) after each reload or tab close; results kept by the page.
 #   Writes: apk add python3 twice (~31 MB each). --stop cancels, --report shows the results.
+# --lab (ROOM-LAB): blank page vs the InkShell page, after a closed tab and after rest (roomlab.html, roomlab.js); no disk writes.
 osc() { s=$(printf %s "$1" | busybox base64 -w0); { printf '\033]1337;InkRoom=%s\a' "$s" > /dev/tty; } 2>/dev/null || printf '\033]1337;InkRoom=%s\a' "$s"; }
 free_now() { echo "Linux now: $(awk '/^MemAvailable/ {printf "%d MB free", $2/1024}' /proc/meminfo), swap used $(awk '/^SwapTotal/ {t=$2} /^SwapFree/ {f=$2} END {printf "%d MB", (t-f)/1024}' /proc/meminfo)."; }
 F=${HOME:-/root}/.roomauto
 STEPS='del reload probe:no-python-1 add reload probe:python-1 del reload probe:no-python-2 add reload probe:python-2 report'
 case $1 in
-  -h|--help) echo "usage: roomtest [--trim] | --auto | --stop | --report   (the tab may close at the end: nothing is lost)" >&2; exit 0 ;;
+  -h|--help) echo "usage: roomtest [--trim] | --auto | --lab | --stop | --report   (the tab may close at the end: nothing is lost)" >&2; exit 0 ;;
   --auto)
     echo 0 > "$F"; osc auto-reset
     echo "roomtest --auto: 4 rounds (without python3, with, without, with). The page reloads and the tab closes by itself" >&2
     echo "about 8 times; do not touch the screen. Takes ~5 min. Cancel: roomtest --stop. Results at the end, or roomtest --report." >&2
     exec "$0" --next ;;
+  --lab) osc lab; echo "roomtest --lab: blank page vs InkShell, after a closed tab and after 2 min of rest (~8 min, the tab closes ~8 times; tap ↻ if Safari asks). Results on the lab page." >&2; exit 0 ;;
   --stop) rm -f "$F"; echo "roomtest: automatic run cancelled" >&2; exit 0 ;;
   --report) osc report; exit 0 ;;
   --next)

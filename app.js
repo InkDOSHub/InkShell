@@ -461,7 +461,7 @@ function ukEngine() {
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
   const ss = (f) => { try { return f(sessionStorage); } catch (e) { return null; } };
   let leaving = false; addEventListener('pagehide', () => { leaving = true; }, { once: true });
-  import('./unkernel.js?v=204').then((mod) => {
+  import('./unkernel.js?v=205').then((mod) => {
     ss((s) => s.removeItem('uk-import-retry'));
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);
@@ -568,7 +568,7 @@ function start() {
     if (m.type === 'out') {
       term.write(m.text); if (traceTimer) traceTail = (traceTail + traceTxt(m.text)).slice(-1500);
       if (stCap !== null) stCap = (stCap + m.text).slice(-8000); // item ST1: the self-test reads its command's output
-      if (bootTail !== null) { bootTail = (bootTail + m.text).slice(-200); if (/[$#⇒] ?$/.test(bootTail.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\s+$/, ' '))) { bootTail = null; bootMark(false); aliveMark(true); ukBooted = true; traceDone(); bootTries = 0; memSend(false); } }
+      if (bootTail !== null) { bootTail = (bootTail + m.text).slice(-200); if (/[$#⇒] ?$/.test(bootTail.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\s+$/, ' '))) { bootTail = null; bootMark(false); aliveMark(true); ukBooted = true; roomLabBoot(); traceDone(); bootTries = 0; memSend(false); } }
     }
     else if (m.type === 'file') dlGot(m);
     else if (m.type === 'ls') { if (nudgeProbe && m.items && $('dl').hidden) nudgeProbed(m); else dlShow(m); }
@@ -964,7 +964,7 @@ term.parser.registerOscHandler(1337, (data) => {
     const txt = await navigator.clipboard.readText();
     pasteWait = v; if (w) w.postMessage({ type: 'put', name: v, file: new File([txt], 'paste.txt') });
   });
-  else if (k === 'InkRoom') { if (v.startsWith('auto:')) roomAuto(v.slice(5)); else if (v === 'auto-reset') roomAutoSet([]); else if (v === 'reload') { roomSay('automatic run: reloading the page'); setTimeout(() => location.reload(), 1500); } else if (v === 'report') roomReport(); else roomAsk(v === 'trim'); }
+  else if (k === 'InkRoom') { if (v.startsWith('auto:')) roomAuto(v.slice(5)); else if (v === 'auto-reset') roomAutoSet([]); else if (v === 'reload') { roomSay('automatic run: reloading the page'); setTimeout(() => location.reload(), 1500); } else if (v === 'report') roomReport(); else if (v === 'lab' && self.RoomLab) { roomSay('room lab: starting; the page changes and the tab closes by itself (tap ↻ if Safari shows "a problem occurred")'); setTimeout(RoomLab.begin, 2000); } else roomAsk(v === 'trim'); }
   return true;
 });
 /* ROOMTEST (owner 16/12): how much memory the browser still gives this page, from the terminal and with nothing written to the
@@ -995,6 +995,16 @@ async function roomRun(trim, label) {
     c.onerror = () => { clearTimeout(to); end(roomGet().mb || 0, 'the probe failed'); };
     c.postMessage({ type: 'calibrate', maxMb: 4096 });
   }
+}
+/* ROOM-LAB (roomlab.js): with ?roomlab=1 this page is the "InkShell" step of the lab: a probe that killed the tab is recorded,
+   any other step goes back to roomlab.html, and on the InkShell step the probe runs 10 s after the Linux prompt, with no tap. */
+const ROOMLAB = !!self.RoomLab && new URLSearchParams(location.search).has('roomlab');
+let roomLabOn = false;
+if (ROOMLAB) { RoomLab.closed(); const s = RoomLab.step(); if (s !== 'shell') setTimeout(RoomLab.go, 500); }
+function roomLabBoot() {
+  if (!ROOMLAB || roomLabOn || RoomLab.step() !== 'shell') return;
+  roomLabOn = true; roomSay('room lab: InkShell step, taking memory in 10 s; do not touch (the tab will close)');
+  setTimeout(() => RoomLab.probe(() => {}, () => { roomSay('room lab: the browser refused more; next step'); setTimeout(RoomLab.go, 1500); }), 10000);
 }
 /* ROOM-AUTO (owner 16/12: measure it all in sequence without touching): roomtest --auto drives the steps from the guest
    (~/.roomauto, run by the login shell after every reload or closed tab); the page only runs each probe after 10 s of idle and

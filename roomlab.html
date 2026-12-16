@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>InkShell room lab</title>
+<style>
+:root{--bg:#fff;--fg:#111;--dim:#666}
+@media (prefers-color-scheme:dark){:root{--bg:#111;--fg:#eee;--dim:#999}}
+body{margin:0;padding:16px;background:var(--bg);color:var(--fg);font:15px/1.4 -apple-system,system-ui,sans-serif}
+h1{font-size:18px;margin:0 0 8px}#st{color:var(--dim);margin:0 0 12px}
+textarea{width:100%;box-sizing:border-box;height:60vh;font:12px/1.35 ui-monospace,Menlo,monospace;background:var(--bg);color:var(--fg)}
+button{font:inherit;padding:8px 14px;margin:8px 8px 0 0}
+</style></head><body>
+<h1>Room lab</h1><p id="st">…</p>
+<textarea id="out" readonly></textarea>
+<button id="copy">Copy</button><button id="stop">Stop</button><button id="back">Back to InkShell</button>
+<script src="roomlab.js?v=1"></script>
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id), L = self.RoomLab;
+const show = (t) => { $('st').textContent = t; $('out').value = L.report(); };
+$('copy').onclick = () => { const t = $('out').value; (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).catch(() => { $('out').select(); document.execCommand('copy'); }); };
+$('stop').onclick = () => { const p = L.get(); if (p) { p.i = p.steps.length; p.running = false; L.set(p); } show('stopped'); };
+$('back').onclick = () => { location.href = './'; };
+L.closed();
+const s = L.step();
+if (!s) show(L.get() ? 'done: copy the text and paste it in the chat' : 'start it from the terminal: roomtest --lab');
+else if (s === 'shell') { show('going to InkShell…'); setTimeout(L.go, 1000); }
+else if (s === 'wait120') { let n = 120; const t = setInterval(() => { show('resting ' + n + ' s (do not touch)'); if (--n < 0) { clearInterval(t); const p = L.get(); p.startAt = Date.now(); L.set(p); L.record(0, 'waited'); L.go(); } }, 1000); }
+else { show('blank page: taking memory in 5 s (do not touch; the tab will close)'); setTimeout(() => L.probe((mb) => show('blank page: ' + mb + ' MB taken…'), () => setTimeout(L.go, 1500)), 5000); }
+</script>
+</body></html>
