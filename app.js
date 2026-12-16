@@ -461,7 +461,7 @@ function ukEngine() {
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
   const ss = (f) => { try { return f(sessionStorage); } catch (e) { return null; } };
   let leaving = false; addEventListener('pagehide', () => { leaving = true; }, { once: true });
-  import('./unkernel.js?v=201').then((mod) => {
+  import('./unkernel.js?v=202').then((mod) => {
     ss((s) => s.removeItem('uk-import-retry'));
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);
@@ -964,8 +964,34 @@ term.parser.registerOscHandler(1337, (data) => {
     const txt = await navigator.clipboard.readText();
     pasteWait = v; if (w) w.postMessage({ type: 'put', name: v, file: new File([txt], 'paste.txt') });
   });
+  else if (k === 'InkRoom') roomAsk();
   return true;
 });
+/* ROOMTEST (owner 16/12): how much memory the browser still gives this page, from the terminal and with nothing written to the
+   disk (the room probe of Settings > Test memory runs only after ~9 GB of memtest). probe-worker.js grows a WebAssembly memory
+   128 MB at a time with random data until the browser refuses; every step is saved, so when the tab is closed instead the next
+   roomtest says how far it got. The tab's limit minus this room = what the page itself was using. */
+const ROOM_KEY = 'inkshell-roomtest';
+const roomGet = () => { try { return JSON.parse(localStorage.getItem(ROOM_KEY) || 'null'); } catch (e) { return null; } };
+const roomSet = (v) => { try { localStorage.setItem(ROOM_KEY, JSON.stringify(v)); } catch (e) {} };
+const roomSay = (t) => term.write('\r\n\x1b[33m[roomtest: ' + t + ']\x1b[0m\r\n');
+let roomBusy = false;
+function roomAsk() {
+  const last = roomGet();
+  if (last && last.running) { roomSay('the last run closed the tab after the page had taken ' + last.mb + ' MB more (' + new Date(last.at).toLocaleString() + ')'); roomSet({ ...last, running: false }); }
+  if (roomBusy) return;
+  ask('roomtest: take memory until the browser says no (the tab may close; nothing is lost)', 'Start', () => {
+    roomBusy = true; roomSet({ at: Date.now(), mb: 0, running: true }); roomSay('started');
+    const c = new Worker('probe-worker.js?v=1'), t0 = Date.now();
+    const end = (mb, why) => { c.terminate(); roomBusy = false; roomSet({ at: Date.now(), mb, running: false });
+      roomSay('the page took ' + mb + ' MB more, then ' + why + ' (' + ((Date.now() - t0) / 1000).toFixed(0) + ' s). Tab limit minus ' + mb + ' MB = what this page was using (iPhone 17 Pro Max limit: 1984 MB).'); };
+    const to = setTimeout(() => end(roomGet().mb || 0, 'it stopped (no answer in 5 min)'), 300000);
+    c.onmessage = (ev) => { const d = ev.data; if (d.type !== 'calib') return; const mb = Math.max(0, (d.mb || 1) - 1);
+      if (d.done) { clearTimeout(to); end(mb, d.capped ? 'the test cap (4 GB)' : 'the browser refused more'); } else roomSet({ at: Date.now(), mb, running: true }); };
+    c.onerror = () => { clearTimeout(to); end(roomGet().mb || 0, 'the probe failed'); };
+    c.postMessage({ type: 'calibrate', maxMb: 4096 });
+  });
+}
 // FILES-UI: "Select file" (was the file key, FILE-PICK): files of this device -> ~/Inbox, their paths typed in the terminal
 $('dl-pick').onclick = () => { pickType = true; impDir = null; $('dl').hidden = true; fit(); $('file').click(); };
 // Export / Import (same Files panel + same upload code; for browsers where /mnt is read-only)
