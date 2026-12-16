@@ -47,8 +47,8 @@ async function session(renderer) {
     for (let i = 0; i < 1200; i++) { const e = await p.evaluate(() => window.__end); if (e) return Math.round(e - t); await p.waitForTimeout(100); }
     return -1;
   };
-  await run('seq 1 300000 > /tmp/s.txt; ls -lR /usr > /tmp/l.txt 2>/dev/null; wc -c /tmp/s.txt /tmp/l.txt | tr "\\n" " "; clear');
-  const cases = [['seq 300k lines', 'seq 1 300000'], ['cat 2 MB file', 'cat /tmp/s.txt'], ['ls -lR /usr', 'cat /tmp/l.txt']];
+  await run('seq 1 300000 > /tmp/s.txt; ls -lR / > /tmp/l.txt 2>/dev/null; wc -c /tmp/s.txt /tmp/l.txt | tr "\\n" " "; clear');
+  const cases = [['seq 300k lines', 'seq 1 300000'], ['cat 2 MB file', 'cat /tmp/s.txt'], ['ls -lR / listing', 'cat /tmp/l.txt']];
   for (const [name, cmd] of cases) {
     const scr = [], nul = [];
     for (let r = 0; r < REPS; r++) { nul.push(await run(cmd + ' > /dev/null')); await run('clear'); scr.push(await run(cmd)); await run('clear'); }
@@ -57,6 +57,15 @@ async function session(renderer) {
     const l = `[${TAG}] ${renderer.padEnd(5)} ${name.padEnd(15)} screen ${String(ms).padStart(6)} ms, /dev/null ${String(mn).padStart(6)} ms -> screen share ${share}% (runs ${scr.join('/')} | ${nul.join('/')})`;
     say(l); lines.push({ renderer, name, ms, mn, share, l });
   }
+  // the same 2 MB written straight into xterm by the page (no Linux, no transport): xterm's own parse + draw cost
+  const direct = [];
+  for (let r = 0; r < REPS; r++) {
+    direct.push(await p.evaluate(() => new Promise((ok) => { let s = ''; for (let i = 1; i <= 300000; i++) s += i + '\n'; const t = performance.now(); term.write(s, () => ok(Math.round(performance.now() - t))); })));
+    await run('clear');
+  }
+  const dm = direct.slice().sort((x, y) => x - y)[direct.length >> 1];
+  const l = `[${TAG}] ${renderer.padEnd(5)} xterm alone 2 MB (page writes it, no Linux) ${dm} ms (runs ${direct.join('/')})`;
+  say(l); lines.push({ renderer, name: 'xterm alone', ms: dm, mn: 0, share: 100, l });
   await p.close();
 }
 for (const r of (process.env.RENDERERS || 'dom,webgl').split(',')) await session(r);
