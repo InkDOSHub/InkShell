@@ -17,6 +17,16 @@ Short on purpose (owner 14/12: simplify). Every finished item, all old queues, p
 | R1-RELAY-TEST | `r1-relay.yml` is red: its R2/R4 checks depend on live third-party relays and Turnstile; runs only when `relay/**` changes | fix the test when the relay is next touched |
 | GZIP-RC | `gzip -c /dev/null` returns rc=2 | minor |
 
+### Memory room (ROOMTEST / ROOM-LAB, 16/12)
+`roomtest` = memory the tab can still take before Safari closes it (bigger is better); the page's own use = tab limit - room.
+- The old probe grew ONE WebAssembly memory: it gave half the room some runs (iPhone 768 vs 1792-1920 MB; iPad 1408 vs 2944 MB),
+  on a blank page too. Separate 128 MB blocks: iPad 2944 MB 8/8 (blank and InkShell alike). `roomtest` now uses blocks (#653).
+- So the "python3 costs ~900 MB" reading was the probe, not InkShell: the InkShell page idle with Linux = blank page within one
+  128 MB step (iPad blocks 2944 vs 2944; iPhone grow 1792 vs 1920).
+- python3 (WebAssembly) growing its own memory 128 MB at a time reached the full room 3/3 (iPad 2944 MB): programs do not hit the
+  half-room copy. No engine change.
+- Tools kept: `roomtest`, `roomtest --lab` / `--lab2` / `--lab3` (hands-free, results on roomlab.html), `roomtest --auto`.
+
 ## Ideas, not started (after the beta; measure first)
 
 | Item | Idea |

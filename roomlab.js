@@ -6,7 +6,7 @@
    Started by `roomtest --lab`; shared by roomlab.html and app.js. MIT, part of InkShell. */
 'use strict';
 (function () {
-  const KEY = 'inkshell-roomlab', SHELL = './?roomlab=1', BLANK = 'roomlab.html';
+  const KEY = 'inkshell-roomlab', SHELL = './?roomlab=1', BLANK = 'roomlab.html?v=4'; // ?v: the service worker serves an unversioned page from its cache (iPad 16/12 lab3 ran an old roomlab.html)
   const PLANS = { lab: ['blank', 'shell', 'blank', 'blank', 'shell', 'shell', 'wait120', 'blank', 'wait120', 'shell'],
     // ROOM-LAB2: one growing Memory (grow) vs separate blocks (chunks), same blank page, alternating; then InkShell with blocks
     lab2: ['blank', 'blank-chunks', 'blank', 'blank-chunks', 'blank', 'blank-chunks', 'blank', 'blank-chunks', 'shell-chunks', 'shell-chunks', 'shell', 'shell'],
