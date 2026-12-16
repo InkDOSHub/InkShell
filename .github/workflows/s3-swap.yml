@@ -13,7 +13,8 @@ jobs:
       fail-fast: false
       # cap = page peak limit: 1500 MB for the iPhone (tab limit ~2 GB), 2500 MB for 1024 (iPad only, tab limit ~3 GB)
       matrix:
-        include: [{ mem: 320, cap: 1500 }, { mem: 640, cap: 1500 }, { mem: 1024, cap: 2500 }]
+        # S3-640-CAP (owner 16/12): 640 (Danger zone) cap 1600 MB; the 15/12 code also peaks ~1505 MB in today's CI runners
+        include: [{ mem: 320, cap: 1500 }, { mem: 640, cap: 1600 }, { mem: 1024, cap: 2500 }]
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     steps:
@@ -27,7 +28,7 @@ jobs:
         run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
       - name: S3 swap [CI-WebKit]
         timeout-minutes: 58
-        env: { BROWSER: webkit, S3_MEM: '${{ matrix.mem }}', CAP: '${{ matrix.cap }}', S3_PC: '${{ matrix.pc }}' }
+        env: { BROWSER: webkit, S3_MEM: '${{ matrix.mem }}', CAP: '${{ matrix.cap }}', S3_PC: '${{ matrix.pc }}', S3_MF: '${{ matrix.mf }}', S3_WSF: '${{ matrix.wsf }}', S3_ZALGO: '${{ matrix.z }}' }
         run: timeout 3400 node tests/s3-swap.mjs
       - name: Summary
         if: always()
