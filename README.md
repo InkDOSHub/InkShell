@@ -29,6 +29,19 @@ Alpine Linux on a real Linux kernel compiled to WebAssembly. Install programs, k
 2. Optional, recommended on iPhone/iPad: Share ▸ **Add to Home Screen**. It opens full screen and Safari keeps its data longer.
 
 > **If the tab reloads by itself:** on iPhone and iPad, Safari closes a tab that uses too much memory, together with what the other open tabs use. Your files in `~`, the command history and the current folder are kept; programs that were running stop. The terminal says so on the next start. Fewer open tabs help.
+>
+> What a long job survives, measured on an iPhone 17 Pro Max (iOS 27.3, 303 MB for Linux, `memtest 1500M` = 1.2 GB on the swap disk):
+>
+> | While it runs you... | Result |
+> |---|---|
+> | play two 4K videos in other Safari tabs | survives; in the background Safari slows it (swap reads ~150 MB/s in front, 0-12 MB/s behind) |
+> | record 4K60 video in Camera, then use Instagram | survives; iOS pauses it and it continues when you come back |
+> | close Safari from the app switcher and reopen | the running program is lost; files in `~`, the command history and the folder come back (Linux up again in 2.8 s) |
+> | turn on airplane mode | a local job finishes normally; only network commands need the connection |
+>
+> So: keep the terminal in front during a long job.
+>
+> Why Linux gets only ~320 MB when a tab can use ~2 GB: in Safari the whole page costs about 3x the Linux memory (WebKit keeps a lot of JavaScript garbage from the disk and swap paths before freeing it; ~1.1 GB page for 360 MB of Linux memory), so 320 MB leaves room for other tabs. More is in Settings > Danger zone, at your own risk.
 
 3. Wait for the prompt (about 2-3 s after the first load), then type:
 
@@ -86,7 +99,7 @@ No analytics, no tracking, no third-party scripts, no secrets in the code; Linux
 - **Use a file of your device in a command:** tap the `file` key (or drag files from the Files app onto the terminal). They are copied to `~/Inbox` and their path is typed at the cursor.
 - **Tools without the terminal:** [InkTools](docs/INKTOOLS.md) runs qpdf, ImageMagick and 7-Zip directly in any web page (merge PDFs, convert images, zip), no Linux needed.
 - **Use folders of your device:** Mount puts a folder at `/mnt`. Safari cannot write back to a device folder directly, so changes made there wait until you press **Save changes**, which hands them over through the Share sheet or a download. `/mnt/browser` is always writable.
-- **Run big programs on small memory:** memory is stretched with compressed memory (zram) plus a swap disk kept in the browser's private storage (OPFS). Tune it in Settings > Memory; `memtest SIZE` (for example `memtest 3G`) checks it on your device. Slow is fine, a crash is not. Honest numbers: on an iPad `memtest 3G` passes, writing at 221 MB/s and reading back at 95 MB/s [iPad-real]; the swap disk alone (no compression help) is 164 MB/s on a CI runner [CI-WebKit], while the older 241-261 MB/s figure was zram-assisted.
+- **Run big programs on small memory:** memory is stretched with compressed memory (zram) plus a swap disk kept in the browser's private storage (OPFS). Tune it in Settings > Memory; `memtest SIZE` (for example `memtest 3G`) checks it on your device. Slow is fine, a crash is not. Honest numbers: on an iPhone 17 Pro Max, `time memtest 1G` (753 MB on the swap disk) takes ~8 s with swap reads ~170 MB/s, the same on a second run; on an iPad `memtest 3G` passes, writing at 221 MB/s and reading back at 95 MB/s [iPad-real]; the swap disk alone (no compression help) is 164 MB/s on a CI runner [CI-WebKit], while the older 241-261 MB/s figure was zram-assisted.
 - **Scripts:** `/bin/sh` is dash by default (WebAssembly, shipped with the page, works offline): `#!/bin/sh` scripts run about 10-30x faster than with BusyBox sh. `sudo inksh busybox` switches to BusyBox sh at every boot (`sudo inksh dash` undoes it). The terminal's own login shell is always BusyBox ash.
 
 ## The `js` command
