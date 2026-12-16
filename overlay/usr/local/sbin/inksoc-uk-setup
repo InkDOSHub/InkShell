@@ -200,7 +200,8 @@ if [ -n "${INKSOC_SWAPDEV:-}" ]; then
   # more free memory kept aside: swap writes in flight need room (S3 round 1: OOM kill with 1.6 GB out)
   echo 32768 > /proc/sys/vm/min_free_kbytes 2> /dev/null
   echo 300 > /proc/sys/vm/watermark_scale_factor 2> /dev/null
-  echo 0 > /proc/sys/vm/page-cluster 2> /dev/null
+  # SWAP-RA: read swap back 2^6 pages (256 KB) at a time, not 4 KB (owner iPhone 16/12, memtest 800M: 168 -> 200 MB/s read)
+  echo 6 > /proc/sys/vm/page-cluster 2> /dev/null
   n=0; mb=0; : > /run/inksoc-swap.err
   for b in /sys/block/wd*; do
     [ "$(cat $b/size 2> /dev/null)" = "$INKSOC_SWAPDEV" ] || continue
