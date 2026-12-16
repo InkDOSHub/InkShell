@@ -18,3 +18,5 @@ if [ -z "$TZ" ] && [ -r /proc/cmdline ]; then
   if [ -n "$_tzn" ] && [ -f "/usr/share/zoneinfo/$_tzn" ]; then export TZ="$_tzn"; elif [ -n "$_tz" ]; then export TZ="$_tz"; fi
   unset _a _tz _tzn
 fi
+# ROOM-AUTO: the next step of "roomtest --auto" after a reload or a closed tab (nothing happens without ~/.roomauto)
+case $- in *i*) [ -f "${HOME:-/root}/.roomauto" ] && [ -x /usr/local/bin/roomtest ] && /usr/local/bin/roomtest --next ;; esac

@@ -4,8 +4,43 @@
 # The tab's limit minus that room = what the page itself was using (iPhone 17 Pro Max limit: 1984 MB, Hub testes/limite).
 # How: an escape sequence (OSC 1337;InkRoom=...) the page reads from the terminal output; it shows a Start button.
 # --trim: first let go of the spare program Workers and the compiled programs kept for fast starts (ROOM-TRIM)
-case $1 in -h|--help) echo "usage: roomtest [--trim]   (tap Start at the bottom; the tab may close at the end: nothing is lost)" >&2; exit 0 ;; esac
-m=go; [ "$1" = --trim ] && m=trim
-s=$(printf %s "$m" | busybox base64 -w0)
-{ printf '\033]1337;InkRoom=%s\a' "$s" > /dev/tty; } 2>/dev/null || printf '\033]1337;InkRoom=%s\a' "$s"
-echo "roomtest: tap Start at the bottom of the screen. Linux now: $(awk '/^MemAvailable/ {printf "%d MB free", $2/1024}' /proc/meminfo), swap used $(awk '/^SwapTotal/ {t=$2} /^SwapFree/ {f=$2} END {printf "%d MB", (t-f)/1024}' /proc/meminfo)." >&2
+# --auto (ROOM-AUTO, owner 16/12: "a test that measures all of it in sequence without me touching"): room without python3,
+#   with python3, without, with; a fresh page before every probe. Steps in ~/.roomauto, run by the login shell
+#   (/etc/profile.d/inksoc.sh -> roomtest --next) after each reload or tab close; results kept by the page.
+#   Writes: apk add python3 twice (~31 MB each). --stop cancels, --report shows the results.
+osc() { s=$(printf %s "$1" | busybox base64 -w0); { printf '\033]1337;InkRoom=%s\a' "$s" > /dev/tty; } 2>/dev/null || printf '\033]1337;InkRoom=%s\a' "$s"; }
+free_now() { echo "Linux now: $(awk '/^MemAvailable/ {printf "%d MB free", $2/1024}' /proc/meminfo), swap used $(awk '/^SwapTotal/ {t=$2} /^SwapFree/ {f=$2} END {printf "%d MB", (t-f)/1024}' /proc/meminfo)."; }
+F=${HOME:-/root}/.roomauto
+STEPS='del reload probe:no-python-1 add reload probe:python-1 del reload probe:no-python-2 add reload probe:python-2 report'
+case $1 in
+  -h|--help) echo "usage: roomtest [--trim] | --auto | --stop | --report   (the tab may close at the end: nothing is lost)" >&2; exit 0 ;;
+  --auto)
+    echo 0 > "$F"; osc auto-reset
+    echo "roomtest --auto: 4 rounds (without python3, with, without, with). The page reloads and the tab closes by itself" >&2
+    echo "about 8 times; do not touch the screen. Takes ~5 min. Cancel: roomtest --stop. Results at the end, or roomtest --report." >&2
+    exec "$0" --next ;;
+  --stop) rm -f "$F"; echo "roomtest: automatic run cancelled" >&2; exit 0 ;;
+  --report) osc report; exit 0 ;;
+  --next)
+    [ -f "$F" ] || exit 0
+    mkdir /run/roomauto 2> /dev/null || exit 0 # once per boot
+    i=$(cat "$F" 2> /dev/null); case $i in ''|*[!0-9]*) rm -f "$F"; exit 0 ;; esac
+    set -- $STEPS; shift "$i" 2> /dev/null || { rm -f "$F"; exit 0; }
+    [ -n "$1" ] || { rm -f "$F"; exit 0; }
+    echo $((i + 1)) > "$F"; sync
+    echo "roomtest --auto: step $((i + 1))/13: $1 (cancel: Ctrl-C, then roomtest --stop)" >&2
+    case $1 in
+      del) busybox sleep 15; apk del -q python3 > /dev/null 2>&1; exec "$0" --next-boot ;;
+      add) busybox sleep 15; apk add -q python3 > /dev/null 2>&1 || { busybox sleep 15; apk add -q python3 > /dev/null 2>&1; } ||
+             { rm -f "$F"; echo "roomtest --auto: apk add python3 failed (network?); stopped" >&2; exit 1; }
+           exec "$0" --next-boot ;;
+      reload) sync; osc reload ;;
+      probe:*) echo "roomtest --auto: $(free_now) The page waits 10 s, then takes memory until the tab closes." >&2; osc "auto:${1#probe:}" ;;
+      report) rm -f "$F"; osc report ;;
+    esac ;;
+  --next-boot) rmdir /run/roomauto 2> /dev/null; exec "$0" --next ;; # the next step (a reload) in the same boot
+  *)
+    m=go; [ "$1" = --trim ] && m=trim
+    osc "$m"
+    echo "roomtest: tap Start at the bottom of the screen. $(free_now)" >&2 ;;
+esac
