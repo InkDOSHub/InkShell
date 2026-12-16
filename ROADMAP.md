@@ -16,7 +16,6 @@ Short on purpose (owner 14/12: simplify). Every finished item, all old queues, p
 | XEOS-SW | XeOS never lets the service worker control the page: no offline cache, BusyBox `/bin/sh` instead of dash | reported, waiting on XeOS |
 | R1-RELAY-TEST | `r1-relay.yml` is red: its R2/R4 checks depend on live third-party relays and Turnstile; runs only when `relay/**` changes | fix the test when the relay is next touched |
 | GZIP-RC | `gzip -c /dev/null` returns rc=2 | minor |
-| S3-640-CAP | `s3-swap.yml` 640 MB job crosses its 1500 MB page cap with page-cluster 0 and 6 alike (1497-1540 MB, idle base ~990 vs 946 on 15/12); 320 and 1024 pass | raise the cap or find what grew the idle page |
 
 ## Ideas, not started (after the beta; measure first)
 
@@ -30,5 +29,7 @@ Short on purpose (owner 14/12: simplify). Every finished item, all old queues, p
 | AS3b / AS5 / AS6a | more a-Shell programs (bat, yq, shellcheck, pandoc...) |
 
 ## Not doing
+
+SWAP-RESERVE (#646, 16/12): `min_free_kbytes` 32768 / `watermark_scale_factor` 300 measured and kept (16384/100 and 8192/10 leave 27-39 MB more RAM but read swap back ~20% slower); zstd: the kernel has only lz4 (needs a kernel build, after the beta). S3-640-CAP: the 15/12 code also peaks ~1505 MB at 640 MB in today's CI runners (runner drift, not our code); 640 cap 1600 MB.
 
 PREWARM (owner 14/12), HASH-FAST and RUBY-FAST (no gain), MNT-FIX (big `/mnt` files: known limit in `docs/LIMITS.md`), CORES-AUTO (no CPU hotplug), x86 path (removed by X86-OUT).
