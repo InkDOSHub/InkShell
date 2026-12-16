@@ -461,7 +461,7 @@ function ukEngine() {
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
   const ss = (f) => { try { return f(sessionStorage); } catch (e) { return null; } };
   let leaving = false; addEventListener('pagehide', () => { leaving = true; }, { once: true });
-  import('./unkernel.js?v=203').then((mod) => {
+  import('./unkernel.js?v=204').then((mod) => {
     ss((s) => s.removeItem('uk-import-retry'));
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);
@@ -964,7 +964,7 @@ term.parser.registerOscHandler(1337, (data) => {
     const txt = await navigator.clipboard.readText();
     pasteWait = v; if (w) w.postMessage({ type: 'put', name: v, file: new File([txt], 'paste.txt') });
   });
-  else if (k === 'InkRoom') roomAsk(v === 'trim');
+  else if (k === 'InkRoom') { if (v.startsWith('auto:')) roomAuto(v.slice(5)); else if (v === 'auto-reset') roomAutoSet([]); else if (v === 'reload') { roomSay('automatic run: reloading the page'); setTimeout(() => location.reload(), 1500); } else if (v === 'report') roomReport(); else roomAsk(v === 'trim'); }
   return true;
 });
 /* ROOMTEST (owner 16/12): how much memory the browser still gives this page, from the terminal and with nothing written to the
@@ -978,20 +978,43 @@ const roomSay = (t) => term.write('\r\n\x1b[33m[roomtest: ' + t + ']\x1b[0m\r\n'
 let roomBusy = false;
 function roomAsk(trim) {
   const last = roomGet();
-  if (last && last.running) { roomSay('the last run closed the tab after the page had taken ' + last.mb + ' MB more (' + new Date(last.at).toLocaleString() + ')'); roomSet({ ...last, running: false }); }
+  if (last && last.running) { roomSay('the last run closed the tab after the page had taken ' + last.mb + ' MB more (' + new Date(last.at).toLocaleString() + ')'); if (last.label) roomAutoPut(last.label, last.mb, 'tab closed'); roomSet({ ...last, running: false }); }
   if (roomBusy) return;
-  ask('roomtest' + (trim ? ' --trim' : '') + ': take memory until the browser says no (the tab may close; nothing is lost)', 'Start', async () => {
+  ask('roomtest' + (trim ? ' --trim' : '') + ': take memory until the browser says no (the tab may close; nothing is lost)', 'Start', () => roomRun(trim));
+}
+async function roomRun(trim, label) {
+  { // ROOM-AUTO: the Start action of roomAsk, also run without a tap by roomAuto
     if (trim && w) { w.postMessage({ type: 'trim' }); roomSay('let go of the spare program Workers and the compiled programs; waiting 3 s'); await new Promise((r) => setTimeout(r, 3000)); }
-    roomBusy = true; roomSet({ at: Date.now(), mb: 0, running: true }); roomSay('started');
+    roomBusy = true; roomSet({ at: Date.now(), mb: 0, running: true, label }); roomSay('started');
     const c = new Worker('probe-worker.js?v=1'), t0 = Date.now();
-    const end = (mb, why) => { c.terminate(); roomBusy = false; roomSet({ at: Date.now(), mb, running: false });
+    const end = (mb, why) => { c.terminate(); roomBusy = false; roomSet({ at: Date.now(), mb, running: false, label }); if (label) { roomAutoPut(label, mb, why); setTimeout(() => location.reload(), 3000); } // ROOM-AUTO: the tab stayed open: a fresh page for the next step
       roomSay('the page took ' + mb + ' MB more, then ' + why + ' (' + ((Date.now() - t0) / 1000).toFixed(0) + ' s). Tab limit minus ' + mb + ' MB = what this page was using (iPhone 17 Pro Max limit: 1984 MB).'); };
     const to = setTimeout(() => end(roomGet().mb || 0, 'it stopped (no answer in 5 min)'), 300000);
     c.onmessage = (ev) => { const d = ev.data; if (d.type !== 'calib') return; const mb = Math.max(0, (d.mb || 1) - 1);
-      if (d.done) { clearTimeout(to); end(mb, d.capped ? 'the test cap (4 GB)' : 'the browser refused more'); } else roomSet({ at: Date.now(), mb, running: true }); };
+      if (d.done) { clearTimeout(to); end(mb, d.capped ? 'the test cap (4 GB)' : 'the browser refused more'); } else roomSet({ at: Date.now(), mb, running: true, label }); };
     c.onerror = () => { clearTimeout(to); end(roomGet().mb || 0, 'the probe failed'); };
     c.postMessage({ type: 'calibrate', maxMb: 4096 });
-  });
+  }
+}
+/* ROOM-AUTO (owner 16/12: measure it all in sequence without touching): roomtest --auto drives the steps from the guest
+   (~/.roomauto, run by the login shell after every reload or closed tab); the page only runs each probe after 10 s of idle and
+   keeps one result per label. A tab closed by the probe is saved at the next roomtest call or the next probe. */
+const ROOMAUTO_KEY = 'inkshell-roomauto';
+const roomAutoGet = () => { try { return JSON.parse(localStorage.getItem(ROOMAUTO_KEY) || '[]'); } catch (e) { return []; } };
+const roomAutoSet = (v) => { try { localStorage.setItem(ROOMAUTO_KEY, JSON.stringify(v)); } catch (e) {} };
+function roomAutoPut(label, mb, why) { const r = roomAutoGet().filter((x) => x.label !== label); r.push({ label, mb, why, at: Date.now() }); roomAutoSet(r); }
+function roomAutoClosed() { const last = roomGet(); if (last && last.running) { if (last.label) roomAutoPut(last.label, last.mb, 'tab closed'); roomSet({ ...last, running: false }); } }
+function roomAuto(label) {
+  roomAutoClosed();
+  if (roomBusy) return;
+  roomSay('automatic run "' + label + '": taking memory in 10 s; do not touch the screen');
+  setTimeout(() => roomRun(false, label), 10000);
+}
+function roomReport() {
+  roomAutoClosed();
+  const r = roomAutoGet();
+  if (!r.length) { roomSay('no automatic results yet (roomtest --auto)'); return; }
+  roomSay('automatic run results (room = memory the page could still take; bigger = more room):\r\n' + r.map((x) => '  ' + x.label.padEnd(14) + String(x.mb).padStart(5) + ' MB  (' + x.why + ', ' + new Date(x.at).toLocaleTimeString() + ')').join('\r\n'));
 }
 // FILES-UI: "Select file" (was the file key, FILE-PICK): files of this device -> ~/Inbox, their paths typed in the terminal
 $('dl-pick').onclick = () => { pickType = true; impDir = null; $('dl').hidden = true; fit(); $('file').click(); };
