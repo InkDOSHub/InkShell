@@ -134,6 +134,15 @@ try {
   // MEM-IDLE (16/12): the browser alone and the page before Linux starts, so the idle base can be split into browser / page / Linux
   const show = (x) => `${x.total} (web ${x.web}: guest Memory ${x.big} code ${x.code} anon ${x.anon} file ${x.file}; net ${x.net} ui ${x.ui} gpu ${x.gpu})`;
   stage = '0a blank page'; await p.goto('about:blank'); await p.waitForTimeout(8000); pre.blank = sample(); say(`[${TAG}] 0a blank page: PSS ${show(pre.blank)}`);
+  // MEM-IDLE: the kernel's 12 MB unkernel.wasm compiled alone in a Worker, no Linux (is the boot garbage the compiler's?)
+  stage = '0c compile unkernel.wasm in a Worker';
+  await lim(p.goto(BASE.replace(/index\.html.*$/, 'LICENSE')), 30000, 'same-origin page'); await p.waitForTimeout(3000); pre.lic = sample();
+  pre.compileMs = await lim(p.evaluate(() => new Promise((ok) => {
+    const src = 'onmessage = async () => { const t = performance.now(); const m = await WebAssembly.compileStreaming(fetch("' + location.origin + '/vendor/unkernel/unkernel.wasm")); self.keep = m; postMessage(Math.round(performance.now() - t)); };';
+    const wk = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' }))); window.__wk = wk; wk.onmessage = (e) => ok(e.data); wk.onerror = (e) => ok('error ' + e.message); wk.postMessage(1);
+  })), 120000, 'compile').catch((e) => 'ERR ' + e.message);
+  await p.waitForTimeout(10000); pre.compiled = sample();
+  say(`[${TAG}] 0c compile: ${pre.compileMs} ms; before ${show(pre.lic)}; after +10 s ${show(pre.compiled)}`);
   stage = '0b page, Linux not started';
   await lim(p.goto(BASE + '?engine=unkernel&mem=' + (process.env.MEM || 320) + ''), 60000, 'load page'); await p.waitForTimeout(8000); pre.page = sample(); pre.started = await p.evaluate(() => !!w).catch(() => '?'); say(`[${TAG}] 0b page, Linux not started (started=${pre.started}): PSS ${show(pre.page)}`);
   const t0 = Date.now();
@@ -189,6 +198,8 @@ function finish() {
   const shw = (x) => x ? `${x.total} (web ${x.web}: guest Memory ${x.big} code ${x.code} anon ${x.anon} file ${x.file}; net ${x.net} ui ${x.ui} gpu ${x.gpu})` : '-';
   const sum = [
     `[${TAG}] MEM-IDLE blank page: PSS ${shw(pre.blank)}`,
+    `[${TAG}] MEM-IDLE same-origin page: PSS ${shw(pre.lic)}`,
+    `[${TAG}] MEM-IDLE unkernel.wasm compiled in a Worker (${pre.compileMs} ms), +10 s: PSS ${shw(pre.compiled)}`,
     `[${TAG}] MEM-IDLE page loaded, Linux not started (started=${pre.started}): PSS ${shw(pre.page)}`,
     `[${TAG}] MEM-IDLE booted + 10 s: PSS ${rows[0] ? shw(rows[0].end) : '-'}`,
     `[${TAG}] MEM-IDLE blank page after the run: PSS ${shw(pre.blank2)}`,
