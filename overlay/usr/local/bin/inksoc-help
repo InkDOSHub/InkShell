@@ -50,6 +50,7 @@ sec() { # print section $1 (a line "@name" starts one; the text runs to the next
   inkcheck           reliability checklist with a score (reload the page, then inkcheck --after)
   memtest 3G         fill memory, show how much went to zram and to the swap disk
   roomtest           how much memory the browser still gives this page (nothing written; the tab may close)
+  termbench          how fast the terminal shows a lot of text (compare with the page opened with ?gl=1)
   Menu > Monitor     guest RAM, CPU and the page's memory
 @ shell Shell
   inksh              which shell runs scripts: dash (default, fast) or BusyBox
@@ -68,7 +69,7 @@ case $1 in
   start|files|clipboard|apk|wasm|network|speed|shell|keys) sec "$1" ;;
   open|get) sec files ;;
   pbcopy|pbpaste|copy) sec clipboard ;;
-  bench|xbench|realbench|inkcheck|memtest|roomtest) sec speed ;;
+  bench|xbench|realbench|inkcheck|memtest|roomtest|termbench) sec speed ;;
   inksh|sudo) sec shell ;;
   dl) sec network ;;
   *) if command -v "$1" > /dev/null 2>&1; then "$1" --help 2>&1 | head -n 60; echo "(full manual: man $1)"

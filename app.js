@@ -18,6 +18,18 @@ try { term.parser.registerCsiHandler({ final: 'J' }, (p) => p.length === 1 && p[
 try { term.attachCustomKeyEventHandler((ev) => !(ev.type === 'keydown' && (ev.ctrlKey || ev.metaKey) && !ev.altKey && String(ev.key).toLowerCase() === 'v')); } catch (e) { console.warn('paste key', e); }
 // URLs printed in the terminal open in a new tab (tap works on iPad Safari)
 try { term.loadAddon(new WebLinksAddon.WebLinksAddon((ev, uri) => { window.open(uri, '_blank', 'noopener,noreferrer'); })); } catch (e) { console.warn('web-links addon', e); }
+// TERM-GPU (owner 16/12): ?gl=1 draws the terminal with the graphics chip (WebGL, xterm-addon-webgl 0.16.0, vendored) instead of
+// the DOM; kept on this device until ?gl=0. termbench compares the two (CI with a software GPU: no gain; the device decides).
+let termGl = 'dom';
+(() => {
+  let on = false; try { const q = new URLSearchParams(location.search).get('gl'); if (q === '1' || q === '0') localStorage.setItem('inkshell-gl', q); on = localStorage.getItem('inkshell-gl') === '1'; } catch (e) {}
+  if (!on) return;
+  termGl = 'webgl (loading)';
+  const s = document.createElement('script'); s.src = 'vendor/xterm-addon-webgl.js?v=1';
+  s.onload = () => { try { const a = new WebglAddon.WebglAddon(); a.onContextLoss(() => { a.dispose(); termGl = 'dom (WebGL context lost)'; }); term.loadAddon(a); termGl = 'webgl'; } catch (e) { termGl = 'dom (WebGL failed: ' + e.message + ')'; } };
+  s.onerror = () => { termGl = 'dom (WebGL addon not loaded)'; };
+  document.head.appendChild(s);
+})();
 
 // size the terminal to its box (no fit add-on: measure one character)
 function fit() {
@@ -461,7 +473,7 @@ function ukEngine() {
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
   const ss = (f) => { try { return f(sessionStorage); } catch (e) { return null; } };
   let leaving = false; addEventListener('pagehide', () => { leaving = true; }, { once: true });
-  import('./unkernel.js?v=207').then((mod) => {
+  import('./unkernel.js?v=208').then((mod) => {
     ss((s) => s.removeItem('uk-import-retry'));
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);
@@ -964,6 +976,7 @@ term.parser.registerOscHandler(1337, (data) => {
     const txt = await navigator.clipboard.readText();
     pasteWait = v; if (w) w.postMessage({ type: 'put', name: v, file: new File([txt], 'paste.txt') });
   });
+  else if (k === 'InkTermInfo') term.write('\x1b[2m[terminal drawing: ' + termGl + ' · ?gl=1 graphics chip, ?gl=0 DOM]\x1b[0m\r\n');
   else if (k === 'InkRoom') { if (v.startsWith('auto:')) roomAuto(v.slice(5)); else if (v === 'auto-reset') roomAutoSet([]); else if (v === 'reload') { roomSay('automatic run: reloading the page'); setTimeout(() => location.reload(), 1500); } else if (v === 'report') roomReport(); else if (/^prog(end)?:\d+$/.test(v) && ROOMLAB) RoomLab.prog(v); else if (/^lab[23]?$/.test(v) && self.RoomLab) { roomSay('room lab: starting; the page changes and the tab closes by itself (tap ↻ if Safari shows "a problem occurred")'); setTimeout(() => RoomLab.begin(v), 2000); } else roomAsk(v === 'trim'); }
   return true;
 });
