@@ -76,7 +76,7 @@ const sh = async (cmd, ms = 60000) => {
   return s == null ? '' : s.slice(0, s.search(new RegExp(`^S3E${id}2`, 'm'))).replace(/\s+/g, ' ');
 };
 const val = (s, k) => { const m = new RegExp(k + '=(\\d+)').exec(s); return m ? +m[1] : null; };
-const R = {}; let err = '', pcl = '?';
+const R = {}; let err = '', pcl = '?', vmr = '?';
 // a watchdog: the SUMMARY is written even when the browser hangs (the workflow's timeout would kill it silently)
 const dog = setTimeout(() => { err += 'watchdog: no end after 50 min; '; say('WATCHDOG'); finish(); }, 50 * 60000);
 const vm = async () => sh('echo PO=$(awk \'/^pswpout/ {print $2}\' /proc/vmstat) PI=$(awk \'/^pswpin/ {print $2}\' /proc/vmstat)');
@@ -137,6 +137,15 @@ try {
   // SWAP-RA: S3_PC = vm.page-cluster for this run (A/B of the swap read-back size); empty = the page default
   if (process.env.S3_PC) await sh(`echo ${process.env.S3_PC} | sudo -n tee /proc/sys/vm/page-cluster`);
   pcl = (await sh('echo PC=$(cat /proc/sys/vm/page-cluster)')).replace(/^[\s\S]*PC=/, '').trim();
+  // SWAP-RESERVE: S3_MF = vm.min_free_kbytes, S3_WSF = vm.watermark_scale_factor, S3_ZALGO = zram compressor (zram reset and swapon again)
+  if (process.env.S3_MF) await sh(`echo ${process.env.S3_MF} | sudo -n tee /proc/sys/vm/min_free_kbytes`);
+  if (process.env.S3_WSF) await sh(`echo ${process.env.S3_WSF} | sudo -n tee /proc/sys/vm/watermark_scale_factor`);
+  if (process.env.S3_ZALGO) {
+    const kb = +(await sh('echo MT=$(awk "/^MemTotal:/{print \\$2}" /proc/meminfo)')).replace(/^[\s\S]*MT=/, '').trim();
+    const zr = await sh(`sudo -n swapoff /dev/zram0; echo 1 | sudo -n tee /sys/block/zram0/reset >/dev/null; echo ${process.env.S3_ZALGO} | sudo -n tee /sys/block/zram0/comp_algorithm >/dev/null; echo ${Math.floor(kb / 2)}K | sudo -n tee /sys/block/zram0/disksize >/dev/null; sudo -n mkswap /dev/zram0 >/dev/null; sudo -n swapon -p 100 /dev/zram0; echo ZR=$?`, 120000);
+    say(`[${TAG}] zram reset to ${process.env.S3_ZALGO}: ${zr.slice(-200)}`);
+  }
+  vmr = (await sh('echo VM=mf$(cat /proc/sys/vm/min_free_kbytes),wsf$(cat /proc/sys/vm/watermark_scale_factor),zalgo:$(cat /sys/block/zram0/comp_algorithm 2>/dev/null | tr " " ","),free:$(awk "/^MemAvailable:/{print int(\\$2/1024)}" /proc/meminfo)MB')).replace(/^[\s\S]*VM=/, '').trim();
   const apk = (await sh('for i in $(seq 1 18); do apk add --native python3 > /tmp/apk.log 2>&1 && break; sleep 10; done; tail -n 1 /tmp/apk.log; echo PY=$(command -v python3 >/dev/null && echo 1 || echo 0)', 600000)).slice(-160);
   if (!/PY=1/.test(apk)) throw new Error('python3 not installed: ' + apk);
   await p.waitForTimeout(10000);
@@ -179,6 +188,7 @@ const sum = [
   `[${TAG}] storage quota ${sw.quotaMB} MB, used ${sw.usageMB} MB, reserve ${sw.reserveMB} MB, persisted ${sw.persisted} -> swap disk ${sw.mb} MB (${sw.why}); backend ${sw.backend}`,
   `[${TAG}] guest: ${st}; ${zst}; ${swaps.slice(0, 120)}${notes.length ? '; ' + notes.join('; ') : ''}`,
   `[${TAG}] vm.page-cluster ${pcl}`,
+  `[${TAG}] vm ${vmr}`,
   `[${TAG}] idle base PSS ${idle} MB`,
   `[${TAG}] R RAM only: ${f(RR)}`,
   `[${TAG}] Z zram only: ${f(Z)}; slowdown vs RAM ${slow(Z)}`,
