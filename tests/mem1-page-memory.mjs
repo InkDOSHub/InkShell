@@ -144,7 +144,18 @@ try {
   await p.waitForTimeout(10000); pre.compiled = sample();
   say(`[${TAG}] 0c compile: ${pre.compileMs} ms; before ${show(pre.lic)}; after +10 s ${show(pre.compiled)}`);
   stage = '0b page, Linux not started';
-  await lim(p.goto(BASE + '?engine=unkernel&mem=' + (process.env.MEM || 320) + ''), 60000, 'load page'); await p.waitForTimeout(8000); pre.page = sample(); pre.started = await p.evaluate(() => !!w).catch(() => '?'); say(`[${TAG}] 0b page, Linux not started (started=${pre.started}): PSS ${show(pre.page)}`);
+  // MEM-IDLE: anon every 250 ms from page load to 25 s, with the page's console lines and Worker starts, to see which boot step makes it
+  const fine = [], cons = [], tB = Date.now(); let fineOn = true;
+  const onc = (m) => cons.push([Date.now() - tB, m.text().replace(/\s+/g, ' ').slice(0, 90)]), onw = (wk) => cons.push([Date.now() - tB, 'WORKER ' + wk.url().replace(/^blob:.*/, 'blob').slice(-50)]);
+  p.on('console', onc); p.on('worker', onw);
+  const fineLoop = (async () => { while (fineOn) { const x = sample(); fine.push([Date.now() - tB, x.anon, x.big, x.code]); await new Promise((r) => setTimeout(r, 250)); } })();
+  await lim(p.goto(BASE + '?engine=unkernel&mem=' + (process.env.MEM || 320) + ''), 60000, 'load page');
+  const promptAt = (await until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 120000)) ? Date.now() - tB : -1;
+  await p.waitForTimeout(Math.max(0, 25000 - (Date.now() - tB))); fineOn = false; await fineLoop; p.off('console', onc); p.off('worker', onw);
+  say(`[${TAG}] FINE boot timeline (ms anon guestMem code), prompt at ${promptAt} ms:`);
+  let ci = 0; for (const [t, an, bg, cd] of fine) { const msg = []; while (ci < cons.length && cons[ci][0] <= t) msg.push(cons[ci++][1]); console.log(`  ${t}\t${an}\t${bg}\t${cd}\t${msg.join(' || ').slice(0, 400)}`); }
+  pre.fine = 'prompt ' + promptAt + ' ms; anon at s: ' + [1, 2, 3, 4, 5, 6, 8, 10, 15, 20, 25].map((k) => { const f = fine.find((x) => x[0] >= k * 1000); return k + ':' + (f ? f[1] : '-'); }).join(' ');
+  await p.waitForTimeout(1000); pre.page = sample(); pre.started = await p.evaluate(() => !!w).catch(() => '?'); say(`[${TAG}] 0b page, Linux not started (started=${pre.started}): PSS ${show(pre.page)}`);
   const t0 = Date.now();
   await lim(p.goto(BASE + '?engine=unkernel&mem=' + (process.env.MEM || 320) + (process.env.WISPCOPY ? '&wispcopy=' + process.env.WISPCOPY : '') + (process.env.UKGC ? '&ukgc=' + process.env.UKGC : '') + (process.env.UKGCMB ? '&ukgcmb=' + process.env.UKGCMB : '')), 60000, 'load');
   await lim(p.evaluate(() => { if (!w) $('start').click(); }), 30000, 'start');
@@ -204,6 +215,7 @@ function finish() {
   const shw = (x) => x ? `${x.total} (web ${x.web}: guest Memory ${x.big} code ${x.code} anon ${x.anon} file ${x.file}; net ${x.net} ui ${x.ui} gpu ${x.gpu})` : '-';
   const sum = [
     `[${TAG}] MEM-IDLE blank page: PSS ${shw(pre.blank)}`,
+    `[${TAG}] MEM-IDLE first boot ${pre.fine}`,
     `[${TAG}] MEM-IDLE same-origin page: PSS ${shw(pre.lic)}`,
     `[${TAG}] MEM-IDLE unkernel.wasm compiled in a Worker (${pre.compileMs} ms), +10 s: PSS ${shw(pre.compiled)}`,
     `[${TAG}] MEM-IDLE page loaded, Linux not started (started=${pre.started}): PSS ${shw(pre.page)}`,
