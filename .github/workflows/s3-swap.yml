@@ -13,7 +13,6 @@ jobs:
       fail-fast: false
       # cap = page peak limit: 1500 MB for the iPhone (tab limit ~2 GB), 2500 MB for 1024 (iPad only, tab limit ~3 GB)
       matrix:
-        # SWAP-RA A/B (temporary): page-cluster 0 (old default) vs 6 (new), 2 runs each, on the default 320 MB
         include: [{ mem: 320, cap: 1500 }, { mem: 640, cap: 1500 }, { mem: 1024, cap: 2500 }]
     runs-on: ubuntu-24.04
     timeout-minutes: 75
