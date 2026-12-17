@@ -155,8 +155,8 @@ chmod 755 /usr/local/sbin/awk
 # BusyBox awk while the lazy background "apk add mawk" fought the user for the CPU; 200 ms with mawk). Last step before the helpers,
 # after binfmt_misc points to inkwasi (no WebAssembly program runs before that). Root only (the page runs this as root), bounded by
 # timeout; offline or on failure BusyBox stays and the lazy install above is the fallback (it is tried again at the first awk).
-if [ -z "$INKSOC_BUSYBOX" ] && [ ! -x /usr/bin/mawk ] && [ -x /usr/local/bin/apk ] && [ "$(/bin/busybox id -u)" = 0 ]; then
-  # SNAP-WASI-60S: short waits and at most 20 s: offline (or a Continue of a saved session that had no network) this step held
+if [ -z "$INKSOC_BUSYBOX" ] && [ "$INKSOC_NONET" != 1 ] && [ ! -x /usr/bin/mawk ] && [ -x /usr/local/bin/apk ] && [ "$(/bin/busybox id -u)" = 0 ]; then
+  # SNAP-WASI-60S: skipped with no network (INKSOC_NONET=1, the page knows); short waits and at most 20 s: offline (or a Continue of a saved session that had no network) this step held
   # every WebAssembly program back for the whole 60 s [CI-WebKit, net=0: wasiMs 60.5 s]; on failure the lazy install stays
   INKSOC_LIMIT_WAIT=5 INKSOC_RETRY_WAIT=1 INKSOC_APK_TRIES=2 /bin/busybox timeout 20 /usr/local/bin/apk add -q mawk > /dev/null 2>&1 < /dev/null || echo "inksoc-uk-setup: mawk not installed (BusyBox awk until it is)"
 fi
