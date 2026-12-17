@@ -218,11 +218,13 @@ async function newWorker(workerUrl) {
     if (!nodeWorker) nodeWorker = (await import('node:worker_threads')).Worker;
     w = new nodeWorker(workerUrl);
     w.on('message', (m) => w.prog && w.prog.onMessage(m));
-    w.on('error', () => w.prog && w.prog.onMessage({ type: 'done', code: 134, dead: true }));
+    w.on('error', () => { w.dead = true; if (w.prog) w.prog.onMessage({ type: 'done', code: 134, dead: true }); });
   } else {
     w = new Worker(workerUrl, { type: 'module' });
     w.onmessage = (e) => w.prog && w.prog.onMessage(e.data);
-    w.onerror = (e) => { if (e && e.preventDefault) e.preventDefault(); if (w.prog) w.prog.onMessage({ type: 'done', code: 134, dead: true, why: e && (e.message || e.filename) || 'error' }); };
+    // SPARE-DEAD (term-snap [CI-WebKit]): WebKit can refuse a module Worker for a moment; a spare that failed so (no program yet)
+    // is marked dead and never given a program: before, the next program waited forever on it (0 calls, no message)
+    w.onerror = (e) => { if (e && e.preventDefault) e.preventDefault(); w.dead = true; if (w.prog) w.prog.onMessage({ type: 'done', code: 134, dead: true, why: e && (e.message || e.filename) || 'error' }); };
   }
   w.prog = null;
   return w;
@@ -232,11 +234,13 @@ async function newWorker(workerUrl) {
  *  Workers whose program ended by itself are kept (srv.idle, 2 at most) for the next one: no Worker start, wasi.js already loaded. */
 async function runShared(prog, start, srv) {
   const sab = new SharedArrayBuffer(HDR + BUFSZ), ctl = new Int32Array(sab, 0, 8), f64 = new Float64Array(sab, 32, 7), data = new Uint8Array(sab, HDR);
-  const w = srv.idle.pop() || await newWorker(srv.workerUrl);
+  let w = srv.idle.pop();
+  while (w && w.dead) { try { w.terminate(); } catch {} w = srv.idle.pop(); }
+  if (!w) w = await newWorker(srv.workerUrl);
   if (prog.ended) { srv.idle.push(w); return; }
   w.prog = prog; prog.runner = w;
   prog.step = 'worker';
-  if (!srv.idle.length) newWorker(srv.workerUrl).then((x) => { if (srv.closed || srv.idle.length >= 2) x.terminate(); else srv.idle.push(x); }, () => {}); // a spare for the next program
+  if (!srv.idle.length) newWorker(srv.workerUrl).then((x) => { if (srv.closed || srv.idle.length >= 2) x.terminate(); else if (!x.dead) srv.idle.push(x); }, () => {}); // a spare for the next program
   w.postMessage({ ...start, sab });
   // BRIDGE-IO (opt-in, srv.opts.prof): host side counters per call kind: worker -> host wake, copy in, guest round trip (vsock, stub, kernel), copy out
   const ts = new Float64Array(sab, 88, 5), HP = srv.opts.prof ? (prog.hio = { ops: {}, wake: 0 }) : null, epoch = () => performance.timeOrigin + performance.now();
