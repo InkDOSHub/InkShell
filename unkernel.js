@@ -34,6 +34,10 @@ const TS_SITEKEY = '0x4AAAAAAGeWfmyO-G3-w2yV'; // public Turnstile sitekey, widg
 const TS_SCRIPT = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
 const TOKEN_WAIT_MS = 12000;
 const NET_WAIT_MS = 1200; // item BOOT-4G: how long the boot waits for the relay pick before starting with the public relays
+// SNAP-SHA (iPad in the Hub: "disk wda was changed by another program after the snapshot"): the saved session knew the image by
+// its HTTP validator (etag), which the Hub's server gives differently between loads. Known by its SHA-256 (sha256sum of the file;
+// change it with the image) the session continues from any copy.
+const DISTRO_SHA = '562fe5903b78ff621cb06ba89c16a07a62eb951fbbad3a2873975a09541c28bc';
 const DISTRO = new URL('vendor/unkernel/alpine.erofs.gz?v=3', location.href).href; // plain erofs bytes; the .gz name keeps GitHub Pages from gzipping Range answers (BOOT-SAFE). ?v=: kept by sw.js (OFFLINE1); bump when the image changes
 // item S2: the npm bundle with its kernel rebuilt with CONFIG_SWAP=y (vendor/unkernel/KERNEL); ?v= so browsers drop the old one
 const KERNEL = new URL('vendor/unkernel/unkernel.wasm?v=4', location.href);
@@ -1012,7 +1016,7 @@ export function boot({ emit }) {
     try {
       if (q.get('ukfail') === '1') throw new Error('boot failure forced by ?ukfail=1');
       vm = await Promise.race([createKernel({
-        kernel: KERNEL, distro: DISTRO, memoryMiB: mem, net, disks, worker: WORKER, ...(cpus > 1 ? { cpus } : {}),
+        kernel: KERNEL, distro: { kind: 'http', url: DISTRO, readOnly: true, sha256: DISTRO_SHA }, memoryMiB: mem, net, disks, worker: WORKER, ...(cpus > 1 ? { cpus } : {}),
         cmdline: BOOT_CMDLINE + ' kw.user=' + CONSOLE_USER + tzArgs(), // item ROOT (owner 6/12): the console opens as root; TZ: the browser's time zone
         consoleSize: size, ...(restore ? { restore } : {}),
         onOutput: (b) => { ioAt = performance.now(); router.write(b); if (stepProf) stepProf.out(b); },
