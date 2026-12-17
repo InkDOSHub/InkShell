@@ -473,7 +473,7 @@ function ukEngine() {
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
   const ss = (f) => { try { return f(sessionStorage); } catch (e) { return null; } };
   let leaving = false; addEventListener('pagehide', () => { leaving = true; }, { once: true });
-  import('./unkernel.js?v=209').then((mod) => {
+  import('./unkernel.js?v=210').then((mod) => {
     ss((s) => s.removeItem('uk-import-retry'));
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);
@@ -964,6 +964,33 @@ term.parser.registerOscHandler(52, (data) => { // pbcopy: "c;BASE64" ("?" = a qu
   ask('Copy ' + human(n) + ' to the clipboard? (pbcopy): ' + JSON.stringify(txt.slice(0, 40)) + (txt.length > 40 ? '…' : ''), 'Copy', copy);
   return true;
 });
+/* TERMBENCH-PAGE (owner 17/12): the page's own clock for termbench. The Linux clock stops once the guest has handed the text
+   over, before the page draws it, so it could not compare the DOM drawing with the graphics chip (?gl=1). termbench sends
+   InkTermMark start:<case> before a case and end:<case> after it; the time runs from the start mark being read to the second
+   animation frame after the end mark (the screen painted). report prints the cases and keeps the last 12 runs on this device. */
+const TB_KEY = 'inkshell-termbench';
+let tbT0 = {}, tbRes = [], tbWait = [];
+const tbLog = () => { try { return JSON.parse(localStorage.getItem(TB_KEY) || '[]'); } catch (e) { return []; } };
+const tbLine = (r) => r.d + (r.busy ? ' BUSY' : '') + ' · ' + r.gl + ' · ' + r.res.map(([n, t]) => n + ' ' + t).join(' · ');
+const termMark = (v) => {
+  const j = v.indexOf(':'), op = j < 0 ? v : v.slice(0, j), arg = j < 0 ? '' : v.slice(j + 1);
+  if (op === 'start') tbT0[arg] = performance.now();
+  else if (op === 'end' && tbT0[arg] != null) {
+    const t0 = tbT0[arg];
+    tbWait.push(new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => { tbRes.push([arg, Math.round(performance.now() - t0)]); r(); }))));
+  } else if (op === 'report') {
+    const wait = tbWait; tbWait = [];
+    Promise.all(wait).then(() => {
+      const rec = { d: new Date().toLocaleString('sv').slice(0, 16), gl: termGl, busy: arg === 'busy', res: tbRes };
+      tbRes = []; tbT0 = {};
+      term.write('\x1b[36m[page clock, first byte → screen painted, ms, smaller is better: ' + tbLine(rec) + ']\x1b[0m\r\n');
+      try { localStorage.setItem(TB_KEY, JSON.stringify(tbLog().concat([rec]).slice(-12))); } catch (e) {}
+    });
+  } else if (op === 'log') {
+    const l = tbLog();
+    term.write('\x1b[36m[page clock (first byte → screen painted, ms, smaller is better), last ' + l.length + ' runs on this device:]\x1b[0m\r\n' + l.map((r) => '  ' + tbLine(r) + '\r\n').join(''));
+  }
+};
 term.parser.registerOscHandler(1337, (data) => {
   const i = data.indexOf('='), k = data.slice(0, i), v = i > 0 ? b64txt(data.slice(i + 1)) : null;
   if (!v || !/^Ink/.test(k)) return false;
@@ -976,6 +1003,7 @@ term.parser.registerOscHandler(1337, (data) => {
     const txt = await navigator.clipboard.readText();
     pasteWait = v; if (w) w.postMessage({ type: 'put', name: v, file: new File([txt], 'paste.txt') });
   });
+  else if (k === 'InkTermMark') termMark(v);
   else if (k === 'InkTermInfo') term.write('\x1b[2m[terminal drawing: ' + termGl + ' · ?gl=1 graphics chip, ?gl=0 DOM]\x1b[0m\r\n');
   else if (k === 'InkRoom') { if (v.startsWith('auto:')) roomAuto(v.slice(5)); else if (v === 'auto-reset') roomAutoSet([]); else if (v === 'reload') { roomSay('automatic run: reloading the page'); setTimeout(() => location.reload(), 1500); } else if (v === 'report') roomReport(); else if (/^prog(end)?:\d+$/.test(v) && ROOMLAB) RoomLab.prog(v); else if (/^lab[23]?$/.test(v) && self.RoomLab) { roomSay('room lab: starting; the page changes and the tab closes by itself (tap ↻ if Safari shows "a problem occurred")'); setTimeout(() => RoomLab.begin(v), 2000); } else roomAsk(v === 'trim'); }
   return true;
