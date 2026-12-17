@@ -15,7 +15,7 @@
    Page parameters: ?mem=MiB (default 384), ?net=0, ?wisp=wss://..., ?data=0 (no persistent disk), ?ukmirror=0 (no
    stubs: apk downloads in the guest, as before). */
 import { createKernel, checkSupport, ConsoleRouter, encodeSnapshot, decodeSnapshot } from './vendor/unkernel/web.mjs?v=4';
-import { serveInkWasi } from './inkwasi.js?v=47';
+import { serveInkWasi } from './inkwasi.js?v=48';
 import { hostMount } from './mnt-fs.js?v=2';
 import { install as gcProbe } from './gcprobe.js?v=14';
 

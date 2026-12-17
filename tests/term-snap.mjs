@@ -39,7 +39,7 @@ async function run(cmd, ms = 60000) { // the end marker is built by the shell, s
 
 
 const Q = process.env.Q ?? 'net=0&swap=0';
-const logs = []; p.on('console', (m) => { const t = m.text(); if (/snapshot|restore|resume|saved|\[host\]/i.test(t)) logs.push(t.slice(0, 240)); });
+const logs = []; p.on('console', (m) => { const t = m.text(); if (/snapshot|restore|resume|saved|\[host\]|\[inkwasi\]/i.test(t)) logs.push(t.slice(0, 240)); });
 const boot = async (extra) => {
   await p.goto(`http://localhost:8139/index.html?engine=unkernel&${Q}${extra}`);
   await p.evaluate(() => { if (!w) $('start').click(); });

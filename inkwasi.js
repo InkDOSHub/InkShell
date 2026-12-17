@@ -75,7 +75,7 @@ class Link {
 
 /** A program: its main process and the forks it drives. */
 class Program {
-  constructor(srv, pid, link, info) { this.srv = srv; this.pid = pid; this.links = new Map([[pid, link]]); this.kidWait = new Map(); this.info = info; this.ended = false; this.runner = null; this.calls = 0; this.exited = false; this.tries = 0; }
+  constructor(srv, pid, link, info) { this.srv = srv; this.pid = pid; this.links = new Map([[pid, link]]); this.kidWait = new Map(); this.info = info; this.ended = false; this.runner = null; this.calls = 0; this.exited = false; this.tries = 0; this.t0 = performance.now(); this.msgs = 0; this.step = 'hello'; }
   kid(pid) {
     const l = this.links.get(pid); if (l) return Promise.resolve(l);
     return new Promise((res) => {
@@ -235,6 +235,7 @@ async function runShared(prog, start, srv) {
   const w = srv.idle.pop() || await newWorker(srv.workerUrl);
   if (prog.ended) { srv.idle.push(w); return; }
   w.prog = prog; prog.runner = w;
+  prog.step = 'worker';
   if (!srv.idle.length) newWorker(srv.workerUrl).then((x) => { if (srv.closed || srv.idle.length >= 2) x.terminate(); else srv.idle.push(x); }, () => {}); // a spare for the next program
   w.postMessage({ ...start, sab });
   // BRIDGE-IO (opt-in, srv.opts.prof): host side counters per call kind: worker -> host wake, copy in, guest round trip (vsock, stub, kernel), copy out
@@ -246,7 +247,9 @@ async function runShared(prog, start, srv) {
     const to = ctl[1], nr = ctl[2], outLen = Math.min(ctl[3], BUFSZ), dl = ctl[4];
     const a = Array.from(f64.subarray(0, 6)), d = dl ? data.slice(0, dl) : null;
     const h1 = HP ? performance.now() : 0;
+    prog.step = 'call ' + nr;
     const rep = await prog.request(to, nr, a, d, outLen);
+    prog.step = 'answered ' + nr;
     const h2 = HP ? performance.now() : 0;
     if (rep.gone) ctl[5] = 1;
     else { ctl[5] = 0; f64[6] = rep.r; const n = rep.out ? Math.min(rep.out.length, BUFSZ) : 0; if (n) data.set(rep.out.subarray(0, n)); ctl[6] = n; }
@@ -308,6 +311,9 @@ export function serveInkWasi(vsock, opts = {}) {
   const shared = isNode || (typeof crossOriginIsolated !== 'undefined' && crossOriginIsolated);
   const srv = { opts, shared, log: opts.log, byPid: new Map(), programs: new Set(), mods: new Map(), sending: new Map(), mirrorGets: new Map(), refreshed: new Set(), idle: [], workerUrl, closed: false,
     stats: { programs: 0, children: 0, received: 0, cached: 0, running: 0, mirror: 0 } };
+  // TERM-SNAP diagnostics: the running programs (JSON of stats lists them): how far each got
+  Object.defineProperty(srv.stats, 'now', { enumerable: true, get: () => [...srv.programs].slice(0, 8).map((p) => ({ pid: p.pid, name: p.argv0().split('/').pop(), step: p.step, calls: p.calls, msgs: p.msgs, last: p.lastMsg || null, tries: p.tries, worker: !!p.runner, idle: srv.idle.length, s: Math.round((performance.now() - p.t0) / 1000) })) });
+  srv.stats.shared = !!shared;
   const bc = !shared && opts.sid ? listenServiceWorker(srv) : null;
   // WASIMODS-16: keep 16 compiled programs, not 8. realbench uses about 14 distinct programs, so with 8 python3 and clang were
   // compiled again on every run; owner's iPhone (STEPPROF v2, runs 2-3): 8 -> 6070/5950 ms, 16 -> 4760/4920 ms. A fresh compile
@@ -382,6 +388,7 @@ export function serveInkWasi(vsock, opts = {}) {
       const c0 = prog.calls; await prog.request(pid, 1, [2, base, nb.length], nb, 0); prog.calls = c0; // CATUP-RETRY: the host's line is not a program call
     }
     prog.onMessage = (m) => { // the program ended by itself: its Worker can run the next one
+      prog.msgs++; prog.lastMsg = m && m.type;
       if (m && m.type === 'prof' && m.io && opts.profOut) { const W = srv.pfW || (srv.pfW = { hw: 0, hwn: 0 }); W.hw += m.io.hw || 0; W.hwn += m.io.hwn || 0; }
       if (m && m.type === 'prof' && srv.log) { srv.log(`${prog.argv0()}: ${m.marks}`); if (m.io) srv.log(`${prog.argv0()}: IO ${JSON.stringify({ ...m.io, host: prog.hio || null })}`); }
       if (m && m.type === 'done' && prog.ended && prog.last) { // WORKER-REUSE: see Program.end
@@ -407,7 +414,8 @@ export function serveInkWasi(vsock, opts = {}) {
       prog.end();
     };
     const start = { prof: !!opts.prof, pid, info, key: e.key, module: e.module, bytes: e.js ? e.js.slice() : null, slot: e.slot ? { ptr: e.slot.ptr, lit: e.slot.lit } : null, base, size };
-    const launch = () => { if (prog.ended) return; if (prog.pf && !prog.pf.launch) prog.pf.launch = performance.now(); if (shared) runShared(prog, start, srv).catch((err) => { srv.log && srv.log('runShared: ' + err); prog.end(); }); else runViaServiceWorker(prog, start, srv); };
+    prog.step = 'module';
+    const launch = () => { if (prog.ended) return; prog.step = 'launch'; if (prog.pf && !prog.pf.launch) prog.pf.launch = performance.now(); if (shared) runShared(prog, start, srv).catch((err) => { srv.log && srv.log('runShared: ' + err); prog.end(); }); else runViaServiceWorker(prog, start, srv); };
     if (shared || bc) launch();
     else await fail('inkwasi: this page cannot run WebAssembly programs (no SharedArrayBuffer and no service worker session)', 126);
   };
