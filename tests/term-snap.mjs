@@ -91,13 +91,14 @@ try {
   check(/X=abc123/.test(a) && /^\/tmp\s*$/m.test(a), `restored shell keeps its variable and folder (${((Date.now() - t0) / 1000).toFixed(1)} s from reload): ${JSON.stringify(a.trim().slice(0, 80))}`);
   if (BIG) {
     const ts = Date.now(), o = await run('sha256sum /run/memtest/big; awk \'{print $1, $4}\' /proc/swaps', 400000); console.log('after (' + ((Date.now() - ts) / 1000).toFixed(0) + ' s):', o.trim());
+    console.log('wasi host after the restore: ' + JSON.stringify(await p.evaluate(() => ({ ms: __uk.wasiMs, steps: __uk.wasiSteps, sh: __uk.sh }))));
     const sumB = (/^([0-9a-f]{64})/m.exec(o) || [])[1] || '';
     if (!sumB) { // stuck: what the kernel and the block layer say (a second program, outside the stuck shell)
       const d = await p.evaluate(async () => {
         const vm = __uk.vm, k = vm && (vm.kernel || vm.k), blk = k && k.block;
         const r = await Promise.race([vm.exec('/bin/busybox', ['sh', '-c', 'dmesg | tail -n 6; echo ---; cat /proc/swaps; echo ---; ps -o pid,ppid,stat,comm,args | grep -v "\\[" ; echo ---; for q in $(pidof sh ash dash sha256sum); do echo $q $(cat /proc/$q/wchan 2>/dev/null) $(cat /proc/$q/cmdline | tr "\\0" " "); done'], { user: 'root', timeout: 30000 }).then((x) => x.stdout + x.stderr, (e) => 'exec: ' + e.message), new Promise((res) => setTimeout(() => res('exec: no answer in 40 s'), 40000))]);
         const b = term.buffer.active; let scr = ''; for (let i = Math.max(0, b.length - 15); i < b.length; i++) scr += (b.getLine(i)?.translateToString(true) || '') + '\n';
-        return { guest: r + '\n--- page: wasi ' + __uk.wasi + ', bootStep ' + __uk.bootStep + ', cmdBusy ' + (typeof cmdBusy !== 'undefined' ? cmdBusy : '?') + '\n--- inkwasi host: ' + JSON.stringify(__uk.inkwasi) + '\n--- vsock: ' + JSON.stringify(vm && vm.vsock && vm.vsock.stats) + ' wasiMs ' + __uk.wasiMs + ' sh ' + __uk.sh + '\n--- screen:\n' + scr, block: blk ? { inflight: blk.inflight, done: blk.done && blk.done.length, stats: blk.stats } : 'no block handle', keys: k ? Object.keys(k).slice(0, 40) : Object.keys(vm || {}) };
+        return { guest: r + '\n--- page: wasi ' + __uk.wasi + ', bootStep ' + __uk.bootStep + ', cmdBusy ' + (typeof cmdBusy !== 'undefined' ? cmdBusy : '?') + '\n--- inkwasi host: ' + JSON.stringify(__uk.inkwasi) + '\n--- vsock: ' + JSON.stringify(vm && vm.vsock && vm.vsock.stats) + ' wasiMs ' + __uk.wasiMs + ' ' + JSON.stringify(__uk.wasiSteps) + ' sh ' + __uk.sh + '\n--- screen:\n' + scr, block: blk ? { inflight: blk.inflight, done: blk.done && blk.done.length, stats: blk.stats } : 'no block handle', keys: k ? Object.keys(k).slice(0, 40) : Object.keys(vm || {}) };
       }).catch((e) => ({ err: String(e) }));
       // the same file read by the native busybox sha256sum (no WebAssembly bridge): stuck bridge, or lost data?
       const nb = await p.evaluate(async () => Promise.race([__uk.vm.exec('sh', ['-c', 'busybox sha256sum /run/memtest/big'], { user: 'root', timeout: 300000 }).then((x) => x.stdout + x.stderr, (e) => 'exec: ' + e.message), new Promise((res) => setTimeout(() => res('exec: no answer in 310 s'), 310000))])).catch((e) => String(e));

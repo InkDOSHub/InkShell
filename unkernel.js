@@ -546,7 +546,9 @@ export function boot({ emit }) {
     if (!r.ok) throw new Error('overlay.tar: HTTP ' + r.status);
     const tar = new Uint8Array(await r.arrayBuffer());
     const sid = (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2)).replace(/-/g, '');
+    const ws = info.wasiSteps = { overlay: Math.round(performance.now() - tw) }; // SNAP-WASI-60S: where the time before the host goes (ms)
     const sw = await swReady();
+    ws.sw = Math.round(performance.now() - tw);
     if (!vm) return;
     // item BF1: busybox and the system PATH only. A WebAssembly program saved on the disk in /usr/local/bin (a catalog
     // tar, ...) must not run here: until inksoc-uk-setup switches binfmt_misc to inkwasi, unkernel's kwwasi takes it
@@ -559,6 +561,7 @@ export function boot({ emit }) {
       if (!vm) return;
       res = await root(SETUP, [], { input: tar });
     }
+    ws.setup = Math.round(performance.now() - tw);
     if (res.exitCode !== 0) throw new Error('inksoc-uk-setup: ' + (res.stderr || res.stdout).trim().split('\n').pop());
     if (!vm) return;
     // item M11d: the mirror list (a few hundred bytes) into the guest, so apk installs stubs for these files
@@ -568,6 +571,7 @@ export function boot({ emit }) {
       const w = await root('mkdir -p /run/inksoc-mirror && cat > /run/inksoc-mirror/list', [], { input: new TextEncoder().encode(ml.text) }).catch(() => null);
       mst.list = !!(w && w.exitCode === 0);
     }
+    ws.mirror = Math.round(performance.now() - tw);
     if (!vm) return;
     const fetchModule = async (sha) => { // the module behind a stub: from this site, never through the guest
       const m = ml && ml.map.get(sha);
