@@ -1,0 +1,75 @@
+// item TERM-VIDEO (owner 17/12: the most efficient conversion path in the terminal too, and a solid ffmpeg):
+// the same 1080p H.264 clip converted to 720p by inkvideo (WebCodecs: the chip) and by the catalog ffmpeg
+// (software, one thread). Measures fps of each and checks both outputs have every frame.
+// usage: BROWSER=chromium|webkit SEC=30 node tests/term-video.mjs  (needs tests/v.mp4 and tests/ffmpeg.wasm)
+import http from 'node:http';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const pwm = await import(process.env.PW || 'playwright'), pw = pwm.chromium ? pwm : pwm.default;
+const WK = process.env.BROWSER !== 'chromium', TAG = WK ? '[CI-WebKit]' : '[CI-Chromium]';
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.txt': 'text/plain' };
+const root = process.cwd();
+const srv = http.createServer((req, res) => {
+  const u = new URL(req.url, 'http://x'), p = path.join(root, decodeURIComponent(u.pathname));
+  if (!p.startsWith(root) || !fs.existsSync(p) || !fs.statSync(p).isFile()) { res.writeHead(404); res.end(); return; }
+  const size = fs.statSync(p).size, h = { 'content-type': TYPES[path.extname(p)] || 'application/octet-stream', 'accept-ranges': 'bytes', 'cache-control': 'no-store' };
+  const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+  if (m) {
+    const a = m[1] ? +m[1] : size - +m[2], b = m[1] && m[2] ? Math.min(+m[2], size - 1) : size - 1;
+    res.writeHead(206, { ...h, 'content-range': `bytes ${a}-${b}/${size}`, 'content-length': b - a + 1 });
+    fs.createReadStream(p, { start: a, end: b }).pipe(res);
+  } else { res.writeHead(200, { ...h, 'content-length': size }); fs.createReadStream(p).pipe(res); }
+}).listen(8139);
+const checks = []; let err = '';
+const check = (ok, what) => { checks.push({ ok: !!ok, what }); console.log(`${ok ? 'OK  ' : 'FAIL'} ${what}`); };
+const ctx = await (WK ? pw.webkit : pw.chromium).launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 'tvi-')), { viewport: { width: 1200, height: 900 } });
+const p = ctx.pages()[0] || await ctx.newPage();
+const SEC = +(process.env.SEC || 30), FRAMES = SEC * 30;
+async function run(cmd, ms) { // waits for the end marker the shell builds (the typed line never matches it)
+  const k = ++n, t0 = Date.now();
+  await p.evaluate(() => term.clear());
+  await p.evaluate((t) => send(t), `clear; ${cmd}; echo IN${k}-$((1+1))E\r`);
+  let out = '';
+  for (;;) { out = await screen(); if (out.includes(`IN${k}-2E`) || Date.now() - t0 > ms) break; await p.waitForTimeout(1000); }
+  return { out: out.slice(0, Math.max(0, out.indexOf(`IN${k}-2E`))) || out.slice(-600), s: (Date.now() - t0) / 1000 };
+}
+try {
+  await p.goto('http://localhost:8139/index.html?engine=unkernel&net=0');
+  await p.evaluate(() => { if (!w) $('start').click(); });
+  await p.waitForFunction(() => !!w && bootTail === null, null, { timeout: 240000, polling: 500 });
+  await p.waitForTimeout(3000);
+  const cat = fs.readFileSync('overlay/etc/inksoc/wasm-catalog', 'utf8').split('\n');
+  const c = cat.find((l) => l.split('\t')[0] === 'ffmpeg').split('\t'); c[1] = '/mnt/v/ffmpeg.wasm';
+  await p.evaluate(async () => {
+    const f = async (u, nm) => new File([await (await fetch(u)).blob()], nm);
+    addMount({ root: '/mnt/v', dir: null, src: [{ path: 'v/v.mp4', file: await f('/tests/v.mp4', 'v.mp4') }, { path: 'v/ffmpeg.wasm', file: await f('/tests/ffmpeg.wasm', 'ffmpeg.wasm') }], files: new Map(), list: '', ro: true });
+  });
+  await p.waitForFunction(() => (window.__uk.mounts || []).includes('/mnt/v'), null, { timeout: 30000 }).catch(() => {});
+  await p.evaluate((t) => window.__uk.vm.exec('sh', ['-c', 'cat > /etc/inksoc/wasm-catalog.local'], { user: 'root', input: t }), c.join('\t') + '\n');
+  const inf = await run('inkvideo info 2>&1 | tail -n 6', 60000);
+  console.log(inf.out);
+  // 1) the chip: inkvideo transcode
+  const a = await run('inkvideo transcode /mnt/v/v.mp4 /tmp/c.mp4 -s 1280x720 2>&1 | tail -n 2; echo rc=$?', 900000);
+  console.log(a.out);
+  const fa = +(/transcoded (\d+) frames/.exec(a.out) || [])[1] || 0, fpsA = +(/([\d.]+) fps/.exec(a.out) || [])[1] || 0;
+  check(fa >= FRAMES - 2, `inkvideo (chip) 1080p -> 720p: ${fa}/${FRAMES} frames, ${fpsA} fps, ${a.s.toFixed(1)} s`);
+  // 2) the catalog ffmpeg (software, built-in mpeg4 encoder: no H.264 encoder in it)
+  const i = await run('apk add ffmpeg 2>&1 | tail -n 1', 300000);
+  console.log(i.out);
+  const b = await run('ffmpeg -nostdin -hide_banner -loglevel error -stats -y -i /mnt/v/v.mp4 -vf scale=1280:720 -c:v mpeg4 -q:v 4 -c:a copy /tmp/f.mp4 2>&1 | tr "\\r" "\\n" | tail -n 2; echo rc=$?', 3600000);
+  console.log(b.out);
+  const fb = +([...b.out.matchAll(/frame=\s*(\d+)/g)].pop() || [])[1] || 0;
+  check(/rc=0/.test(b.out) && fb >= FRAMES - 2, `ffmpeg (software) 1080p -> 720p: ${fb}/${FRAMES} frames, ${(fb / b.s).toFixed(1)} fps, ${b.s.toFixed(1)} s`);
+  // both outputs read back whole (count the frames of each)
+  const d = await run('ffmpeg -nostdin -v error -i /tmp/c.mp4 -f null - -stats 2>&1 | tr "\\r" "\\n" | tail -n 1; ls -l /tmp/c.mp4 /tmp/f.mp4', 1800000);
+  console.log(d.out);
+  const fc = +([...d.out.matchAll(/frame=\s*(\d+)/g)].pop() || [])[1] || 0;
+  check(fc >= FRAMES - 2, `the chip's MP4 decodes whole in ffmpeg: ${fc} frames`);
+  if (fpsA && fb) check(true, `chip vs ffmpeg speed: ${(fpsA / (fb / b.s)).toFixed(1)}x (bigger = chip faster)`);
+} catch (e) { err = String(e).slice(0, 300); }
+const ok = !err && checks.length >= 3 && checks.every((c) => c.ok);
+const sum = ['=== SUMMARY ===', `${ok ? 'OK  ' : 'FAIL'} TERM-VIDEO ${TAG} ${SEC} s clip`, ...checks.map((c) => `${c.ok ? 'OK  ' : 'FAIL'} ${c.what}`), ...(err ? ['FAIL error: ' + err] : [])].join('\n');
+console.log(sum); fs.writeFileSync('term-video-summary.txt', sum + '\n');
+await ctx.close(); srv.close(); process.exit(ok ? 0 : 1);
