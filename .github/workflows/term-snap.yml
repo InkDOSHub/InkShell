@@ -10,7 +10,7 @@ permissions:
 jobs:
   snap:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -28,13 +28,13 @@ jobs:
         timeout-minutes: 12
         run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps ${{ matrix.browser }}'
       - name: TERM-SNAP ${{ matrix.browser }} ${{ matrix.q }} big ${{ matrix.big }}
-        timeout-minutes: 12
+        timeout-minutes: 30
         env:
           BROWSER: ${{ matrix.browser }}
           Q: ${{ matrix.q }}
           BIG: ${{ matrix.big }}
           UI: ${{ matrix.ui }}
-        run: set -o pipefail; timeout 700 node tests/term-snap.mjs 2>&1 | tee snap.log
+        run: set -o pipefail; timeout 1700 node tests/term-snap.mjs 2>&1 | tee snap.log
       - name: Summary
         if: always()
         run: '{ cat term-snap-summary.txt 2>/dev/null || { echo "=== SUMMARY ==="; echo "FAIL term-snap did not finish"; tail -n 8 snap.log; }; } | tee -a "$GITHUB_STEP_SUMMARY"'

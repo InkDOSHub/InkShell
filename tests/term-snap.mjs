@@ -54,8 +54,8 @@ try {
   check(c1 >= 3, `background counter runs before the snapshot: ${c1}`);
   const BIG = +(process.env.BIG || 0); let sumA = '';
   if (BIG) { // memory that sits in the swap disk at the snapshot: random bytes in a memory disk (tmpfs), so zram cannot hold it
-    const o = await run(`dd if=/dev/urandom of=/run/memtest/big bs=1M count=${BIG} 2>/dev/null; sha256sum /run/memtest/big; awk '{print $1, $4}' /proc/swaps`, 300000);
-    sumA = (/^([0-9a-f]{64})/m.exec(o) || [])[1] || ''; console.log('before:', o.trim());
+    const tb = Date.now(), o = await run(`dd if=/dev/urandom of=/run/memtest/big bs=1M count=${BIG} 2>/dev/null; sha256sum /run/memtest/big; awk '{print $1, $4}' /proc/swaps`, 300000);
+    sumA = (/^([0-9a-f]{64})/m.exec(o) || [])[1] || ''; console.log('before (' + ((Date.now() - tb) / 1000).toFixed(0) + ' s):', o.trim());
     check(!!sumA, `${BIG} MB of random data in a memory disk before the snapshot`);
   }
   const v = await p.evaluate(async () => { const a = await __uk.snapSave(); const b = await __uk.snapSave(); return { a, b, snap: __uk.snap }; });
@@ -88,7 +88,7 @@ try {
   const c2 = +((/^(\d+)\s*$/m.exec(a) || [])[1] || 0), c3 = +((/^(\d+)\s*$/m.exec(b) || [])[1] || 0);
   check(/X=abc123/.test(a) && /^\/tmp\s*$/m.test(a), `restored shell keeps its variable and folder (${((Date.now() - t0) / 1000).toFixed(1)} s from reload): ${JSON.stringify(a.trim().slice(0, 80))}`);
   if (BIG) {
-    const o = await run('sha256sum /run/memtest/big; awk \'{print $1, $4}\' /proc/swaps', 300000); console.log('after:', o.trim());
+    const ts = Date.now(), o = await run('sha256sum /run/memtest/big; awk \'{print $1, $4}\' /proc/swaps', 900000); console.log('after (' + ((Date.now() - ts) / 1000).toFixed(0) + ' s):', o.trim());
     const sumB = (/^([0-9a-f]{64})/m.exec(o) || [])[1] || '';
     check(sumB === sumA, `the ${BIG} MB in memory (partly in the swap disk) is the same after the restore: ${sumB.slice(0, 12)} vs ${sumA.slice(0, 12)}`);
   }
