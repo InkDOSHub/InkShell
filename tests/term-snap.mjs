@@ -92,6 +92,14 @@ try {
   if (BIG) {
     const ts = Date.now(), o = await run('sha256sum /run/memtest/big; awk \'{print $1, $4}\' /proc/swaps', 900000); console.log('after (' + ((Date.now() - ts) / 1000).toFixed(0) + ' s):', o.trim());
     const sumB = (/^([0-9a-f]{64})/m.exec(o) || [])[1] || '';
+    if (!sumB) { // stuck: what the kernel and the block layer say (a second program, outside the stuck shell)
+      const d = await p.evaluate(async () => {
+        const vm = __uk.vm, k = vm && (vm.kernel || vm.k), blk = k && k.block;
+        const r = await Promise.race([vm.exec('sh', ['-c', 'dmesg | tail -n 25; echo ---; cat /proc/swaps; echo ---; ps -o pid,stat,comm | grep -v " S " | head; echo ---; cat /proc/$(pidof sha256sum)/wchan 2>/dev/null; echo; cat /proc/$(pidof sha256sum)/stack 2>/dev/null | head'], { user: 'root', timeout: 30000 }).then((x) => x.stdout + x.stderr, (e) => 'exec: ' + e.message), new Promise((res) => setTimeout(() => res('exec: no answer in 40 s'), 40000))]);
+        return { guest: r, block: blk ? { inflight: blk.inflight, done: blk.done && blk.done.length, stats: blk.stats } : 'no block handle', keys: k ? Object.keys(k).slice(0, 40) : Object.keys(vm || {}) };
+      }).catch((e) => ({ err: String(e) }));
+      console.log('DIAG guest:\n' + d.guest); console.log('DIAG block:', JSON.stringify(d.block), JSON.stringify(d.keys || d.err));
+    }
     check(sumB === sumA, `the ${BIG} MB in memory (partly in the swap disk) is the same after the restore: ${sumB.slice(0, 12)} vs ${sumA.slice(0, 12)}`);
   }
   check(c2 >= c1 && c3 > c2, `background program goes on after the restore: ${c1} -> ${c2} -> ${c3}`);
