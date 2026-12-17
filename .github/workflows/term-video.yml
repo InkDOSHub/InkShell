@@ -1,0 +1,40 @@
+name: TERM-VIDEO chip vs ffmpeg in the terminal
+# Item TERM-VIDEO: the same 1080p H.264 clip to 720p by inkvideo (WebCodecs) and by the catalog ffmpeg; fps of each.
+on:
+  pull_request:
+    paths: ['.github/workflows/term-video.yml', 'tests/term-video.mjs', 'inkvideo.js', 'overlay/usr/local/bin/inkvideo']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  video:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [webkit, chromium]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Playwright 1.65.1
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps ${{ matrix.browser }}'
+      - name: Test clip (30 s 1080p H.264 + AAC) and the catalog ffmpeg
+        run: |
+          sudo apt-get install -y -qq ffmpeg >/dev/null
+          ffmpeg -v error -f lavfi -i testsrc2=size=1920x1080:rate=30 -f lavfi -i sine=frequency=440 -t 30 -c:v libx264 -preset fast -pix_fmt yuv420p -c:a aac -shortest tests/v.mp4
+          line=$(grep -P '^ffmpeg\t' overlay/etc/inksoc/wasm-catalog)
+          curl -sSfL -o tests/ffmpeg.wasm "$(echo "$line" | cut -f2)"
+          echo "$(echo "$line" | cut -f3)  tests/ffmpeg.wasm" | sha256sum -c -
+          ls -l tests/v.mp4 tests/ffmpeg.wasm
+      - name: TERM-VIDEO ${{ matrix.browser }}
+        timeout-minutes: 75
+        env:
+          BROWSER: ${{ matrix.browser }}
+        run: set -o pipefail; timeout 4400 node tests/term-video.mjs 2>&1 | tee video.log
+      - name: Summary
+        if: always()
+        run: '{ cat term-video-summary.txt 2>/dev/null || { echo "=== SUMMARY ==="; echo "FAIL term-video did not finish"; tail -n 8 video.log; }; } | tee -a "$GITHUB_STEP_SUMMARY"'
