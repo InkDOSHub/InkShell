@@ -34,6 +34,10 @@ const TS_SITEKEY = '0x4AAAAAAGeWfmyO-G3-w2yV'; // public Turnstile sitekey, widg
 const TS_SCRIPT = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
 const TOKEN_WAIT_MS = 12000;
 const NET_WAIT_MS = 1200; // item BOOT-4G: how long the boot waits for the relay pick before starting with the public relays
+// SNAP-SHA (iPad in the Hub: "disk wda was changed by another program after the snapshot"): the saved session knew the image by
+// its HTTP validator (etag), which the Hub's server gives differently between loads. Known by its SHA-256 (sha256sum of the file;
+// change it with the image) the session continues from any copy.
+const DISTRO_SHA = '562fe5903b78ff621cb06ba89c16a07a62eb951fbbad3a2873975a09541c28bc';
 const DISTRO = new URL('vendor/unkernel/alpine.erofs.gz?v=3', location.href).href; // plain erofs bytes; the .gz name keeps GitHub Pages from gzipping Range answers (BOOT-SAFE). ?v=: kept by sw.js (OFFLINE1); bump when the image changes
 // item S2: the npm bundle with its kernel rebuilt with CONFIG_SWAP=y (vendor/unkernel/KERNEL); ?v= so browsers drop the old one
 const KERNEL = new URL('vendor/unkernel/unkernel.wasm?v=4', location.href);
@@ -1012,7 +1016,7 @@ export function boot({ emit }) {
     try {
       if (q.get('ukfail') === '1') throw new Error('boot failure forced by ?ukfail=1');
       vm = await Promise.race([createKernel({
-        kernel: KERNEL, distro: DISTRO, memoryMiB: mem, net, disks, worker: WORKER, ...(cpus > 1 ? { cpus } : {}),
+        kernel: KERNEL, distro: { kind: 'http', url: DISTRO, readOnly: true, sha256: DISTRO_SHA }, memoryMiB: mem, net, disks, worker: WORKER, ...(cpus > 1 ? { cpus } : {}),
         cmdline: BOOT_CMDLINE + ' kw.user=' + CONSOLE_USER + tzArgs(), // item ROOT (owner 6/12): the console opens as root; TZ: the browser's time zone
         consoleSize: size, ...(restore ? { restore } : {}),
         onOutput: (b) => { ioAt = performance.now(); router.write(b); if (stepProf) stepProf.out(b); },
@@ -1030,7 +1034,8 @@ export function boot({ emit }) {
       vm = null;
       if (restore) { // the saved session does not fit any more (a disk changed after it was saved...): start fresh, nothing else lost
         out('\r\n\x1b[33m[The saved session could not be continued (' + why.slice(0, 160) + '). Starting fresh; your files are kept.]\x1b[0m\r\n');
-        await snapDrop(); try { sessionStorage.setItem('uk-norestore', '1'); } catch (e) {}
+        // the kernel did start: the reload is not "a start that did not reach the prompt" (app.js BOOT_KEY), so it keeps the settings
+        await snapDrop(); try { sessionStorage.setItem('uk-norestore', '1'); localStorage.removeItem('inkshell-boot'); } catch (e) {}
         if (lock) lock.release();
         setTimeout(() => location.reload(), 2500); return;
       }
@@ -1082,13 +1087,23 @@ export function boot({ emit }) {
     // The snapshot is only good while the disks stay as they were, so on iPhone/iPad (which freeze a hidden page anyway)
     // the kernel is held at the snapshot until the page is shown again: killed while away = continued exactly. On computers
     // it runs on (a hidden tab keeps working there; the close question protects it). ?ukhold=1 holds everywhere (tests).
-    let snapBusy = false, snapAt = 0;
+    // SNAP-STALE (iPad: "disk wdb was written after the snapshot"): a program or the kernel itself can write a disk with nothing on
+    // the console (a background job, the ext4 journal). The snapshot only fits the disks as they were, so a save is skipped
+    // only when no block write happened since it: the kernel's block write count (in a Worker, posted every 500 ms).
+    let snapBusy = false, snapAt = 0, snapW = -1;
+    const diskW = () => { try { const b = me.stats().block; return b && typeof b.writes === 'number' ? b.writes : -1; } catch (e) { return -1; } };
     const snapSave = async () => {
       if (snapBusy || vm !== me || dead || !myLock || myLock.mode !== 'persistent' || q.get('ukrestore') === '0') return 'skip';
-      if (snapAt && ioAt < snapAt && !cmdBusy) return 'same';
+      if (snapAt && ioAt < snapAt && !cmdBusy && snapW >= 0) {
+        await new Promise((r) => setTimeout(r, 600)); // the Worker's counts are up to 500 ms old
+        if (diskW() === snapW && ioAt < snapAt && !cmdBusy) return 'same';
+      }
+      if (snapBusy || vm !== me || dead) return 'skip';
       snapBusy = true; const t = performance.now(); let mb = 0;
       const hold = (IOS || q.get('ukhold') === '1') && document.hidden;
-      const commit = async (s) => { const b = encodeSnapshot(s); mb = Math.round(b.byteLength / MiB); await snapWrite(b, { at: Date.now(), mem, cpus, swap: info.swapSpecs, engine: UK_VERSION }); };
+      // the kernel stands still while commit runs: the count read at its end is the one of the snapshot (a fast commit waits for
+      // the Worker's next count)
+      const commit = async (s) => { const t1 = performance.now(); const b = encodeSnapshot(s); mb = Math.round(b.byteLength / MiB); await snapWrite(b, { at: Date.now(), mem, cpus, swap: info.swapSpecs, engine: UK_VERSION }); const left = 700 - (performance.now() - t1); if (left > 0) await new Promise((r) => setTimeout(r, left)); snapW = diskW(); };
       const back = (s, sig) => new Promise((res) => {
         if (!hold) { res('continue'); return; }
         const go = () => { if (!document.hidden) { document.removeEventListener('visibilitychange', go); res('continue'); } };

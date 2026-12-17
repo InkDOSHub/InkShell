@@ -61,6 +61,12 @@ try {
   if (process.env.ONE === '1') console.log('ONE=1: only the save on leaving the screen'); else { // ONE=1 isolates the held save
   const v = await p.evaluate(async () => { const a = await __uk.snapSave(); const b = await __uk.snapSave(); return { a, b, snap: __uk.snap }; });
   check(v.a === 'saved' && v.b === 'same', `on screen: saved (${JSON.stringify(v.snap)}), then skipped with nothing new: ${v.b}`);
+  // SNAP-STALE: a disk written with nothing on the console (a background job) must not leave the old snapshot in place
+  await run("(sleep 3; for d in /data ~; do [ -w $d ] && echo $$ > $d/.snapstale && rm -f $d/.snapstale && break; done; sync) >/dev/null 2>&1 & true");
+  const s1 = await p.evaluate(() => __uk.snapSave());
+  await p.waitForTimeout(5000);
+  const s2 = await p.evaluate(() => __uk.snapSave());
+  check(s1 === 'saved' && s2 === 'saved', `a quiet disk write after a save makes the next one save again: ${s1}, ${s2}`);
   }
   await run('echo io');
   // the page leaves the screen: saved and held there (as on iPhone/iPad) until it is shown again or killed
@@ -110,7 +116,7 @@ try {
   check(c2 >= c1 && c3 > c2, `background program goes on after the restore: ${c1} -> ${c2} -> ${c3}`);
 } catch (e) { err = String(e).slice(0, 300); }
 console.log('page logs:\n' + logs.slice(-30).join('\n'));
-const ok = !err && checks.length >= (+process.env.BIG ? 8 : 6) - (process.env.ONE === '1' ? 1 : 0) && checks.every((c) => c.ok);
+const ok = !err && checks.length >= (+process.env.BIG ? 9 : 7) - (process.env.ONE === '1' ? 2 : 0) && checks.every((c) => c.ok);
 const sum = ['=== SUMMARY ===', `${ok ? 'OK  ' : 'FAIL'} TERM-SNAP ${TAG} ${Q}`, ...checks.map((c) => `${c.ok ? 'OK  ' : 'FAIL'} ${c.what}`), ...(err ? ['FAIL error: ' + err] : [])].join('\n');
 console.log(sum); fs.writeFileSync('term-snap-summary.txt', sum + '\n');
 await ctx.close(); srv.close(); process.exit(ok ? 0 : 1);
