@@ -1,0 +1,98 @@
+// item TERM-SNAP (owner 17/12: a closed tab must not lose the terminal's work): can the running Linux be saved and started again?
+// Measures the unkernel SDK snapshot (time, size) and restores it after a page reload (?ukrestore=1).
+// usage: BROWSER=chromium|webkit node tests/term-snap.mjs
+import http from 'node:http';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const pwm = await import(process.env.PW || 'playwright'), pw = pwm.chromium ? pwm : pwm.default;
+const WK = process.env.BROWSER !== 'chromium', TAG = WK ? '[CI-WebKit]' : '[CI-Chromium]';
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.txt': 'text/plain' };
+const root = process.cwd();
+const srv = http.createServer((req, res) => {
+  const u = new URL(req.url, 'http://x'), p = path.join(root, decodeURIComponent(u.pathname));
+  if (!p.startsWith(root) || !fs.existsSync(p) || !fs.statSync(p).isFile()) { res.writeHead(404); res.end(); return; }
+  const size = fs.statSync(p).size, h = { 'content-type': TYPES[path.extname(p)] || 'application/octet-stream', 'accept-ranges': 'bytes', 'cache-control': 'no-store' };
+  const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+  if (m) {
+    const a = m[1] ? +m[1] : size - +m[2], b = m[1] && m[2] ? Math.min(+m[2], size - 1) : size - 1;
+    res.writeHead(206, { ...h, 'content-range': `bytes ${a}-${b}/${size}`, 'content-length': b - a + 1 });
+    fs.createReadStream(p, { start: a, end: b }).pipe(res);
+  } else { res.writeHead(200, { ...h, 'content-length': size }); fs.createReadStream(p).pipe(res); }
+}).listen(8139);
+const checks = []; let err = '';
+const check = (ok, what) => { checks.push({ ok: !!ok, what }); console.log(`${ok ? 'OK  ' : 'FAIL'} ${what}`); };
+const ctx = await (WK ? pw.webkit : pw.chromium).launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 'tsn-')), { viewport: { width: 1200, height: 900 } });
+const p = ctx.pages()[0] || await ctx.newPage();
+p.on('dialog', (d) => d.accept().catch(() => {}));
+const screen = () => p.evaluate(() => { const b = term.buffer.active; let s = ''; for (let i = 0; i < b.length; i++) s += (b.getLine(i)?.translateToString(true) || '') + '\n'; return s; });
+let n = 0;
+async function run(cmd, ms = 60000) { // the end marker is built by the shell, so the typed line never matches it
+  const k = ++n, t0 = Date.now();
+  await p.evaluate(() => term.clear());
+  await p.evaluate((t) => send(t), `clear; ${cmd}; echo IN${k}-$((1+1))E\r`);
+  let out = '';
+  for (;;) { out = await screen(); if (out.includes(`IN${k}-2E`) || Date.now() - t0 > ms) break; await p.waitForTimeout(500); }
+  return out.slice(0, out.indexOf(`IN${k}-2E`) < 0 ? undefined : out.indexOf(`IN${k}-2E`)); // 'clear' wiped the typed line: what is left before the marker is the output
+}
+
+
+const Q = process.env.Q ?? 'net=0&swap=0';
+const logs = []; p.on('console', (m) => { const t = m.text(); if (/snapshot|restore|resume|\[host\]/i.test(t)) logs.push(t.slice(0, 240)); });
+const boot = async (extra) => {
+  await p.goto(`http://localhost:8139/index.html?engine=unkernel&${Q}${extra}`);
+  await p.evaluate(() => { if (!w) $('start').click(); });
+};
+try {
+  await boot('');
+  await p.waitForFunction(() => !!w && bootTail === null, null, { timeout: 240000, polling: 500 });
+  await p.waitForTimeout(3000);
+  await run("cd /tmp; export SNAPX=abc123; (i=0; while :; do i=$((i+1)); echo $i > /tmp/cnt; sleep 1; done) >/dev/null 2>&1 & true");
+  await p.waitForTimeout(5000);
+  const c1 = +(await run('cat /tmp/cnt')).trim().split(/\s+/).pop();
+  check(c1 >= 3, `background counter runs before the snapshot: ${c1}`);
+  const BIG = +(process.env.BIG || 0); let sumA = '';
+  if (BIG) { // memory that sits in the swap disk at the snapshot: random bytes in a memory disk (tmpfs), so zram cannot hold it
+    const o = await run(`dd if=/dev/urandom of=/run/memtest/big bs=1M count=${BIG} 2>/dev/null; sha256sum /run/memtest/big; awk '{print $1, $4}' /proc/swaps`, 300000);
+    sumA = (/^([0-9a-f]{64})/m.exec(o) || [])[1] || ''; console.log('before:', o.trim());
+    check(!!sumA, `${BIG} MB of random data in a memory disk before the snapshot`);
+  }
+  const m = await p.evaluate(async () => {
+    const o = {}; let t = performance.now();
+    await __uk.vm.sync().catch(() => {}); o.syncMs = Math.round(performance.now() - t);
+    t = performance.now(); const s = await __uk.vm.snapshot({ stop: true }); o.snapMs = Math.round(performance.now() - t);
+    o.memMB = +(s.memory.byteLength / 1048576).toFixed(1);
+    t = performance.now(); const b = __uk.encodeSnapshot(s); o.encMs = Math.round(performance.now() - t); o.encMB = +(b.byteLength / 1048576).toFixed(1);
+    t = performance.now(); const gz = await new Response(new Blob([b]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer(); o.gzMs = Math.round(performance.now() - t); o.gzMB = +(gz.byteLength / 1048576).toFixed(1);
+    __uk.keepSwap(); const dm = await navigator.storage.getDirectory(); const hm = await dm.getFileHandle('inkshell-snap.json', { create: true }); const wm = await hm.createWritable(); await wm.write(JSON.stringify({ swap: __uk.swapSpecs })); await wm.close(); o.swap = __uk.swapSpecs;
+    t = performance.now(); const d = await navigator.storage.getDirectory(); const h = await d.getFileHandle('inkshell-snap.bin', { create: true }); const wr = await h.createWritable(); await wr.write(b); await wr.close(); o.writeMs = Math.round(performance.now() - t);
+    return o;
+  });
+  console.log('snapshot:', JSON.stringify(m));
+  check(m.encMB > 0, `snapshot taken in ${m.snapMs} ms: memory ${m.memMB} MB, file ${m.encMB} MB (gzip ${m.gzMB} MB in ${m.gzMs} ms), OPFS write ${m.writeMs} ms`);
+  const t0 = Date.now();
+  await boot('&ukrestore=1');
+  await p.waitForFunction(() => !!w && window.__uk && (window.__uk.bootStep === 'kernel up' || /fail|error/i.test(String(window.__uk.bootStep))), null, { timeout: 240000, polling: 300 }).catch(() => {});
+  const r = await p.evaluate(() => ({ step: __uk.bootStep, restore: __uk.restore, bootMs: Math.round(__uk.bootMs || 0) }));
+  console.log('restore:', JSON.stringify(r));
+  await p.waitForTimeout(1500);
+  await p.evaluate(() => send('\r'));
+  await p.waitForTimeout(1500);
+  const a = await run('echo X=$SNAPX; pwd; cat /tmp/cnt', 30000);
+  await p.waitForTimeout(3000);
+  const b = await run('cat /tmp/cnt', 20000);
+  const c2 = +((/^(\d+)\s*$/m.exec(a) || [])[1] || 0), c3 = +((/^(\d+)\s*$/m.exec(b) || [])[1] || 0);
+  check(/X=abc123/.test(a) && /^\/tmp\s*$/m.test(a), `restored shell keeps its variable and folder (${((Date.now() - t0) / 1000).toFixed(1)} s from reload): ${JSON.stringify(a.trim().slice(0, 80))}`);
+  if (BIG) {
+    const o = await run('sha256sum /run/memtest/big; awk \'{print $1, $4}\' /proc/swaps', 300000); console.log('after:', o.trim());
+    const sumB = (/^([0-9a-f]{64})/m.exec(o) || [])[1] || '';
+    check(sumB === sumA, `the ${BIG} MB in memory (partly in the swap disk) is the same after the restore: ${sumB.slice(0, 12)} vs ${sumA.slice(0, 12)}`);
+  }
+  check(c2 >= c1 && c3 > c2, `background program goes on after the restore: ${c1} -> ${c2} -> ${c3}`);
+} catch (e) { err = String(e).slice(0, 300); }
+console.log('page logs:\n' + logs.slice(-30).join('\n'));
+const ok = !err && checks.length >= (+process.env.BIG ? 6 : 4) && checks.every((c) => c.ok);
+const sum = ['=== SUMMARY ===', `${ok ? 'OK  ' : 'FAIL'} TERM-SNAP ${TAG} ${Q}`, ...checks.map((c) => `${c.ok ? 'OK  ' : 'FAIL'} ${c.what}`), ...(err ? ['FAIL error: ' + err] : [])].join('\n');
+console.log(sum); fs.writeFileSync('term-snap-summary.txt', sum + '\n');
+await ctx.close(); srv.close(); process.exit(ok ? 0 : 1);

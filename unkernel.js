@@ -14,7 +14,7 @@
    through the guest channels (each byte that does leaves 2-3 bytes of garbage in WebKit, M16).
    Page parameters: ?mem=MiB (default 384), ?net=0, ?wisp=wss://..., ?data=0 (no persistent disk), ?ukmirror=0 (no
    stubs: apk downloads in the guest, as before). */
-import { createKernel, checkSupport, ConsoleRouter } from './vendor/unkernel/web.mjs?v=4';
+import { createKernel, checkSupport, ConsoleRouter, encodeSnapshot, decodeSnapshot } from './vendor/unkernel/web.mjs?v=4';
 import { serveInkWasi } from './inkwasi.js?v=47';
 import { hostMount } from './mnt-fs.js?v=2';
 import { install as gcProbe } from './gcprobe.js?v=14';
@@ -445,7 +445,7 @@ export function boot({ emit }) {
     if (p.stage === 'compiled') status('[ .. ] Compiled the kernel' + (p.ms ? ' (' + Math.round(p.ms) + ' ms)' : ''));
     else if (STEP[p.stage]) status('[ .. ] ' + STEP[p.stage] + ' (' + ms + ' ms)');
   }
-  let swap = false, zram = false, dataRoomMB = -1, swapDev = 0, swapIdx = [], swapMB = 8192, swapWhy = '', vm = null, lock = null, dead = false, started = false, size = null, wasi = null, home = '/root';
+  let keepSwap = false, swap = false, zram = false, dataRoomMB = -1, swapDev = 0, swapIdx = [], swapMB = 8192, swapWhy = '', vm = null, lock = null, dead = false, started = false, size = null, wasi = null, home = '/root';
   // item BF1: a saved disk that fails (IndexedDB write error, or the catalog cannot start on it) -> Linux again with
   // /data as a copy in memory, once, with a clear message; the saved disk is left as it was
   let startMsg = null, memData = false, setupDone = false;
@@ -845,7 +845,10 @@ export function boot({ emit }) {
     const swapGiB = Math.max(1, Math.min(32, parseInt(q.get('swapgb'), 10) || uk.swapGiB || 8));
     swapMB = swapGiB * 1024;
     let swapFreed = 0;
-    if (wantDisk) { const left = await swapClean(0).catch(() => []); info.swapCleanLeft = left.length; swapFreed = left.freed || 0; try { const h = JSON.parse(localStorage.getItem('inksoc-swap-last') || 'null'); localStorage.removeItem('inksoc-swap-last'); if (h && Date.now() - h.at < 3600000) swapFreed = Math.max(swapFreed, (h.mb || 0) * MiB); } catch (e) {} } // item S4: before the plan counts the usage (old swap files are garbage)
+    // TERM-SNAP (measure): a restore needs the swap disk of the snapshot as it was, so it is not cleaned at this boot
+    let restoring = null;
+    if (q.get('ukrestore') === '1') try { const d = await navigator.storage.getDirectory(); restoring = JSON.parse(await (await (await d.getFileHandle('inkshell-snap.json')).getFile()).text()); } catch (e) { restoring = null; }
+    if (wantDisk && !restoring) { const left = await swapClean(0).catch(() => []); info.swapCleanLeft = left.length; swapFreed = left.freed || 0; try { const h = JSON.parse(localStorage.getItem('inksoc-swap-last') || 'null'); localStorage.removeItem('inksoc-swap-last'); if (h && Date.now() - h.at < 3600000) swapFreed = Math.max(swapFreed, (h.mb || 0) * MiB); } catch (e) {} } // item S4: before the plan counts the usage (old swap files are garbage)
     // item SWAP-SHRINK: with the swap disk off (Settings swap off, ?swapdisk=0, a non-WebKit browser) the old swap files of an
     // earlier session were never removed (iPad XeOS: 14.49 GB kept after memtest 11G with swap then turned off). Remove them
     // here too; a file still open by another tab stays (removeEntry fails) and is tried again next boot.
@@ -861,9 +864,10 @@ export function boot({ emit }) {
       try { localStorage.setItem('inksoc-swap-eff', JSON.stringify(Object.assign({ at: Date.now() }, plan))); } catch (e) {} // Settings > Memory shows it
     }
     // no OPFS (private window, ...): the S2 swap file on /data, capped by the same quota plan (INKSOC_SWAPMB)
-    const swapSpecs = plan && plan.mb >= 64 ? await swapDisks(plan.mb).catch((e) => { const n = swapFailNotice(e, plan, mem); info.privateTab = n.priv; dim(n.text); swapWhy = ''; return null; }) : null;
+    let swapSpecs = restoring && restoring.swap && restoring.swap.length ? restoring.swap.map((x) => ({ kind: 'data', backend: 'opfs', mode: 'persistent', name: x.name, version: 'v1', template: swapTemplate(x.size), size: x.size })) : plan && plan.mb >= 64 ? await swapDisks(plan.mb).catch((e) => { const n = swapFailNotice(e, plan, mem); info.privateTab = n.priv; dim(n.text); swapWhy = ''; return null; }) : null;
     if (plan && plan.mb < 64) { swapWhy = 'only ' + plan.mb + ' MB left: ' + plan.why; dim('[no swap disk: ' + swapWhy + '; zram only]'); }
     swapDev = swapSpecs ? swapSpecs[0].size / 512 : 0;
+    info.swapSpecs = swapSpecs ? swapSpecs.map((x) => ({ name: x.name, size: x.size })) : [];
     // item DATA-OPFS2: /data in OPFS (kwdisk/kwdata-v1) instead of IndexedDB, by default in WebKit (Safari, iPad, iPhone).
     // STAB-BIG [CI-WebKit]: 1 GB written to ~ on the IndexedDB disk = page 4.1-5.6 GB, 2-3.5 MB/s, then a read-only remount;
     // in OPFS 0.7-1.0 GB, 18-31 MB/s. An existing IndexedDB disk is moved first (the SDK's migrateDataDisk, in a worker, after
@@ -940,12 +944,19 @@ export function boot({ emit }) {
     // ?ukfail=1 (tests): a boot that fails; ?uktimeout=MS (default 300000): a boot slower than that counts as failed
     const limit = Math.max(1000, parseInt(q.get('uktimeout'), 10) || 300000);
     let timer = null;
+    // TERM-SNAP (measure): ?ukrestore=1 starts the kernel from a snapshot saved in OPFS (inkshell-snap.bin) instead of booting
+    let restore;
+    info.encodeSnapshot = encodeSnapshot;
+    if (q.get('ukrestore') === '1') {
+      try { const d = await navigator.storage.getDirectory(); const f = await (await d.getFileHandle('inkshell-snap.bin')).getFile(); const tr = performance.now(); restore = decodeSnapshot(new Uint8Array(await f.arrayBuffer())); info.restore = { bytes: f.size, decodeMs: Math.round(performance.now() - tr) }; }
+      catch (e) { info.restore = 'none: ' + (e && e.message); }
+    }
     try {
       if (q.get('ukfail') === '1') throw new Error('boot failure forced by ?ukfail=1');
       vm = await Promise.race([createKernel({
         kernel: KERNEL, distro: DISTRO, memoryMiB: mem, net, disks, worker: WORKER, ...(cpus > 1 ? { cpus } : {}),
         cmdline: BOOT_CMDLINE + ' kw.user=' + CONSOLE_USER + tzArgs(), // item ROOT (owner 6/12): the console opens as root; TZ: the browser's time zone
-        consoleSize: size,
+        consoleSize: size, ...(restore ? { restore } : {}),
         onOutput: (b) => { ioAt = performance.now(); router.write(b); if (stepProf) stepProf.out(b); },
         onDiskError: diskError,
         onProgress: (p) => { bootLine(p, last); if (p.stage !== last) { last = p.stage; info.stages.push([p.stage, Math.round(performance.now() - t0)]); } },
@@ -1000,7 +1011,8 @@ export function boot({ emit }) {
     Promise.all([setupP, hubLine]).then(freshPrompt, freshPrompt);
     me.exited.then((r) => { if (myLock) myLock.release(); if (!dead && vm === me) emit({ type: 'done', error: r && r.kind !== 'halt' && r.kind !== 'stopped' ? r.reason || r.kind : '' }); });
     // item S4: page really closed/reloaded (not kept in the back-forward cache): stop the kernel (frees its open files), then delete the swap files
-    if (swapSpecs) addEventListener('pagehide', (ev) => { if (ev.persisted || !vm) return; try { vm.stop(); } catch (e) {} swapClean(20).catch(() => {}); });
+    info.keepSwap = () => { keepSwap = true; };
+    if (swapSpecs) addEventListener('pagehide', (ev) => { if (ev.persisted || keepSwap) return; if (!vm) return; try { vm.stop(); } catch (e) {} swapClean(20).catch(() => {}); });
     document.addEventListener('visibilitychange', () => { if (document.hidden && vm) Promise.resolve(vm.sync()).catch(() => {}); });
   }
 

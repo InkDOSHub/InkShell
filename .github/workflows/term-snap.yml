@@ -1,0 +1,39 @@
+name: TERM-SNAP save and restore the running Linux
+# Item TERM-SNAP (owner 17/12: a tab closed by mistake must not lose the terminal's work): measures the unkernel SDK
+# snapshot (time, size) and starts the saved machine again after a page reload, with the swap disk and /data in OPFS.
+on:
+  pull_request:
+    paths: ['.github/workflows/term-snap.yml', 'tests/term-snap.mjs']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  snap:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { browser: webkit, q: 'net=0', big: '0' }
+          - { browser: webkit, q: 'net=0', big: '500' }
+          - { browser: webkit, q: '', big: '0' }
+          - { browser: chromium, q: 'net=0&swapdisk=1&dataopfs=1', big: '0' }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Playwright 1.65.1
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps ${{ matrix.browser }}'
+      - name: TERM-SNAP ${{ matrix.browser }} ${{ matrix.q }} big ${{ matrix.big }}
+        timeout-minutes: 12
+        env:
+          BROWSER: ${{ matrix.browser }}
+          Q: ${{ matrix.q }}
+          BIG: ${{ matrix.big }}
+        run: set -o pipefail; timeout 700 node tests/term-snap.mjs 2>&1 | tee snap.log
+      - name: Summary
+        if: always()
+        run: '{ cat term-snap-summary.txt 2>/dev/null || { echo "=== SUMMARY ==="; echo "FAIL term-snap did not finish"; tail -n 8 snap.log; }; } | tee -a "$GITHUB_STEP_SUMMARY"'
