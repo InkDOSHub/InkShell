@@ -303,8 +303,17 @@ async function swapDisks(mb) {
 }
 
 // one tab owns the persistent disk; another tab gets a copy in memory
-function dataLock() {
+// waitMs (TERM-SNAP restore): wait that long for the lock, so the page that saved the session (a reload) has really let go
+// of the disks before they are opened again; WebKit CI saw a restored swap disk that could not be read after a quick reload
+function dataLock(waitMs) {
   if (!navigator.locks) return Promise.resolve({ mode: 'persistent', release() {} });
+  if (waitMs) {
+    const ac = new AbortController(), t = setTimeout(() => ac.abort(), waitMs);
+    return new Promise((res) => {
+      navigator.locks.request('inkshell-unkernel-data', { signal: ac.signal }, () => { clearTimeout(t); return new Promise((rel) => res({ mode: 'persistent', release: rel })); })
+        .catch(() => { clearTimeout(t); dataLock().then(res); });
+    });
+  }
   return new Promise((res) => {
     navigator.locks.request('inkshell-unkernel-data', { ifAvailable: true }, (lock) => {
       if (!lock) { res({ mode: 'snapshot', release() {} }); return; }
@@ -954,7 +963,15 @@ export function boot({ emit }) {
     }
     const disks = [];
     if (q.get('data') !== '0') {
-      info.bootStep = 'dataLock'; lock = memData ? { mode: 'snapshot', release() {} } : await dataLock();
+      info.bootStep = 'dataLock'; const tl = performance.now(); lock = memData ? { mode: 'snapshot', release() {} } : await dataLock(restoring ? 15000 : 0);
+      if (restoring) {
+        info.restoring.lockMs = Math.round(performance.now() - tl); info.restoring.lock = lock.mode;
+        if (lock.mode !== 'persistent') { // another tab owns the disks: the saved session cannot be continued safely here
+          out('\r\n\x1b[33m[The saved session is open in another tab. Starting fresh here; your files are kept.]\x1b[0m\r\n');
+          try { sessionStorage.setItem('uk-norestore', '1'); } catch (e) {}
+          setTimeout(() => location.reload(), 2500); return;
+        }
+      }
       info.bootStep = 'dataToOpfs ' + lock.mode;
       // in memory (another tab, or BF1): a copy of the saved disk when it is at most 256 MiB, else a fresh /data
       const disk = { kind: 'data', template: 'bundled', mode: lock.mode, ...(lock.mode !== 'persistent' ? { snapshotLimit: 268435456 } : {}) };

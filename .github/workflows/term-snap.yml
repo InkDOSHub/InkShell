@@ -16,8 +16,11 @@ jobs:
       matrix:
         include:
           - { browser: webkit, q: 'net=0', big: '0', ui: '1' }
-          - { browser: webkit, q: 'net=0', big: '500', ui: '0' }
-          - { browser: webkit, q: 'net=0', big: '500', ui: '0', one: '1' }
+          - { browser: webkit, q: 'net=0', big: '500', ui: '0', rep: 1 }
+          - { browser: webkit, q: 'net=0', big: '500', ui: '0', rep: 2 }
+          - { browser: webkit, q: 'net=0', big: '500', ui: '1', rep: 3 }
+          - { browser: webkit, q: 'net=0', big: '500', ui: '0', one: '1', rep: 1 }
+          - { browser: webkit, q: 'net=0', big: '500', ui: '1', one: '1', rep: 2 }
           - { browser: webkit, q: '', big: '0', ui: '1' }
           - { browser: chromium, q: 'net=0&swapdisk=1&dataopfs=1', big: '0', ui: '1' }
     steps:
