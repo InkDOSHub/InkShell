@@ -1,9 +1,12 @@
 #!/bin/sh
-# termbench (TERM-GPU, owner 16/12): how fast the terminal shows a lot of text. Each case runs to the screen and to /dev/null.
-# Two clocks: "linux" = /proc/uptime in the guest (10 ms steps; it stops when Linux has handed the text over, before the page
-# has drawn it) and "page" = the page's own clock, from the case's first byte reaching the terminal until the screen is painted
-# (marks sent with OSC 1337 InkTermMark). Compare the DOM drawing (default) with the graphics chip: open the page with ?gl=1
-# (kept on this device; ?gl=0 back). "termbench busy" runs the same while a compile (or a CPU loop) keeps the processor busy.
+# termbench (TERM-GPU, owner 16/12): how fast the terminal shows a lot of text. Each case runs to the screen and to /dev/null,
+# 5 times (TB_REPS), and the median is kept (one run alone varied 240..919 ms). Two clocks: "linux" = /proc/uptime in the guest
+# (10 ms steps; it stops when Linux has handed the text over, before the page has drawn it) and "page" = the page's own clock,
+# from the case's first byte reaching the terminal until the screen is painted (marks sent with OSC 1337 InkTermMark). The page
+# also gives "draw" = ms the terminal spends drawing one frame (median): the only part the graphics chip can change, since only
+# the visible rows are drawn, once per frame. Compare the DOM drawing (default) with the graphics chip: open the page with ?gl=1
+# (kept on this device; ?gl=0 back). "termbench busy" runs the same while a compile keeps a processor busy AND the page's own
+# thread (the one that draws) is kept half busy (the compile runs in a worker, on another core, so alone it did not load it).
 # Writes /tmp (memory); keeps the summary in ~/.termbench.log and the case in progress in ~/.termbench.run, so a page restart
 # in the middle says where it stopped (the page also keeps it in localStorage: ~ may not be saved before Safari closes the tab). Usage: termbench [busy] [LINES] (default 50000); termbench log.
 L=${HOME:-/root}/.termbench.log; RUN=${HOME:-/root}/.termbench.run
@@ -35,22 +38,30 @@ if [ -n "$busy" ]; then
     ( while [ -f /tmp/termbench.busy ]; do awk 'BEGIN { for (i = 0; i < 3000000; i++) x += i }'; done ) &
   fi
   bpid=$!
-  echo "busy: $what"; sleep 3
+  trap 'rm -f /tmp/termbench.busy; osc busy:off' EXIT; trap 'exit 130' INT TERM
+  osc busy:on
+  echo "busy: $what + the page's drawing thread half busy"; sleep 3
 fi
+reps=${TB_REPS:-5}
+case $reps in ''|*[!0-9]*|0) reps=5 ;; esac
+med() { tr ' ' '\n' | grep . | sort -n | awk '{ v[NR] = $1 } END { print v[int((NR + 1) / 2)] }'; }
 R=
 for c in "seq:seq 1 $n" "cat:cat /tmp/termbench.txt" "ls:cat /tmp/termbench-ls.txt"; do
-  name=${c%%:*}; cmd=${c#*:}
-  step "$name /dev/null"; a=$(up); sh -c "$cmd" > /dev/null; b=$(up); nul=$(ms "$a" "$b")
-  step "$name screen"; osc "start:$name"; a=$(up); sh -c "$cmd"; b=$(up); osc "end:$name"; scr=$(ms "$a" "$b")
-  R="$R$name $scr $nul
+  name=${c%%:*}; cmd=${c#*:}; S=; N=; r=1
+  while [ "$r" -le "$reps" ]; do
+    step "$name /dev/null $r/$reps"; a=$(up); sh -c "$cmd" > /dev/null; b=$(up); N="$N $(ms "$a" "$b")"
+    step "$name screen $r/$reps"; osc "start:$name"; a=$(up); sh -c "$cmd"; b=$(up); osc "end:$name"; S="$S $(ms "$a" "$b")"
+    r=$((r + 1))
+  done
+  R="$R$name $(echo "$S" | med) $(echo "$N" | med)
 "
 done
-if [ -n "$bpid" ]; then step 'busy stop'; rm -f /tmp/termbench.busy; wait "$bpid" 2>/dev/null; rm -f /tmp/termbench-busy.c /tmp/termbench-busy.o; fi
+if [ -n "$bpid" ]; then step 'busy stop'; osc busy:off; rm -f /tmp/termbench.busy; wait "$bpid" 2>/dev/null; rm -f /tmp/termbench-busy.c /tmp/termbench-busy.o; fi
 clear
 s=$(printf %s ask | busybox base64 -w0); { printf '\033]1337;InkTermInfo=%s\a' "$s" > /dev/tty; } 2>/dev/null
 {
 echo "--- $(date '+%F %T')${busy:+ BUSY ($what)}"
-echo "termbench: $n lines ($(wc -c < /tmp/termbench.txt) bytes), ls listing $(wc -l < /tmp/termbench-ls.txt) lines. Linux clock in ms (10 ms steps), smaller is better."
+echo "termbench: $n lines ($(wc -c < /tmp/termbench.txt) bytes), ls listing $(wc -l < /tmp/termbench-ls.txt) lines. Linux clock in ms (10 ms steps), median of $reps runs, smaller is better."
 printf '%-6s %10s %12s\n' case screen /dev/null
 printf %s "$R" | while read -r name scr nul; do
   [ -n "$name" ] || continue
