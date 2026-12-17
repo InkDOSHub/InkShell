@@ -997,7 +997,7 @@ export function boot({ emit }) {
     // ?ukfail=1 (tests): a boot that fails; ?uktimeout=MS (default 300000): a boot slower than that counts as failed
     const limit = Math.max(1000, parseInt(q.get('uktimeout'), 10) || 300000);
     let timer = null;
-    let restore;
+    let restore, restoredBoot = false; // restoredBoot: the machine came from a saved session (the snapshot itself is let go once it runs)
     if (restoring) {
       const tr = performance.now();
       try { restore = await snapLoad(); info.restoring.loadMs = Math.round(performance.now() - tr); }
@@ -1016,6 +1016,7 @@ export function boot({ emit }) {
       }).then((k) => { if (dead || timer === 'late') k.stop(); return k; }),
       new Promise((res, rej) => { timer = setTimeout(() => { timer = 'late'; rej(new Error('no boot within ' + limit + ' ms')); }, limit); })]);
       clearTimeout(timer);
+      restoredBoot = !!restore; restore = null; // TERM-SNAP: the saved session (hundreds of MB) is in the machine now: free it
     } catch (e) {
       clearTimeout(timer);
       const why = (e && e.message) || String(e);
@@ -1065,8 +1066,8 @@ export function boot({ emit }) {
         if (restartInMemory('WebAssembly catalog not ready on the saved disk (' + why + ')')) return;
         info.wasi = why; dim('[WebAssembly catalog not ready: ' + why + ']');
       });
-    if (restore) { keepSwap = true; emit({ type: 'restored', at: restoring.at }); }
-    const freshPrompt = () => { if (!restore && !typed && vm === me && !dead) Promise.resolve(vm.write('\r')).catch(() => {}); }; // BOOT-ORDER: welcome lines are out, now a clean prompt last
+    if (restoredBoot) { keepSwap = true; emit({ type: 'restored', at: restoring.at }); }
+    const freshPrompt = () => { if (!restoredBoot && !typed && vm === me && !dead) Promise.resolve(vm.write('\r')).catch(() => {}); }; // BOOT-ORDER: welcome lines are out, now a clean prompt last
     Promise.all([setupP, hubLine]).then(freshPrompt, freshPrompt);
     me.exited.then((r) => { if (myLock) myLock.release(); if (!dead && vm === me) emit({ type: 'done', error: r && r.kind !== 'halt' && r.kind !== 'stopped' ? r.reason || r.kind : '' }); });
     // item S4: page really closed/reloaded (not kept in the back-forward cache): stop the kernel (frees its open files), then delete the swap files
