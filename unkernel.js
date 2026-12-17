@@ -15,7 +15,7 @@
    Page parameters: ?mem=MiB (default 384), ?net=0, ?wisp=wss://..., ?data=0 (no persistent disk), ?ukmirror=0 (no
    stubs: apk downloads in the guest, as before). */
 import { createKernel, checkSupport, ConsoleRouter, encodeSnapshot, decodeSnapshot } from './vendor/unkernel/web.mjs?v=4';
-import { serveInkWasi } from './inkwasi.js?v=49';
+import { serveInkWasi, WORKER_URL } from './inkwasi.js?v=50';
 import { hostMount } from './mnt-fs.js?v=2';
 import { install as gcProbe } from './gcprobe.js?v=14';
 
@@ -223,7 +223,7 @@ async function dataToOpfs(dim) { // dim = the engine's dim-line printer
 function keepFiles(shaKeep) {
   try {
     const sw = navigator.serviceWorker;
-    if (sw) sw.ready.then((r) => r.active && r.active.postMessage({ keep: [KERNEL.href, DISTRO, OVERLAY, MIRROR_TXT, new URL('inkdos-setup.sh?v=1', location.href).href], ...(shaKeep ? { shaKeep } : {}) })).catch(() => {});
+    if (sw) sw.ready.then((r) => r.active && r.active.postMessage({ keep: [KERNEL.href, DISTRO, OVERLAY, MIRROR_TXT, new URL('inkdos-setup.sh?v=1', location.href).href, WORKER_URL.href, new URL('wasi-worker.js?v=126', location.href).href], ...(shaKeep ? { shaKeep } : {}) })).catch(() => {});
   } catch (e) {}
 }
 

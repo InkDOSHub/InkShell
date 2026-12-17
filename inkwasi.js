@@ -309,9 +309,12 @@ function listenServiceWorker(srv) {
  * program's phases in ms and its number of calls), fetchModule(sha256) -> Uint8Array | null (item M11d: the module
  * behind an apk stub, from the page's own site).
  */
+// OFFLINE-WORKER: the page names it in its service worker keep list, so programs start offline on the next visit
+export const WORKER_URL = new URL('./inkwasi-worker.js?v=32', import.meta.url); // a URL (node:worker_threads needs one)
+
 export function serveInkWasi(vsock, opts = {}) {
   const port = opts.port || INKWASI_PORT;
-  const workerUrl = opts.workerUrl || new URL('./inkwasi-worker.js?v=32', import.meta.url);
+  const workerUrl = opts.workerUrl || WORKER_URL;
   const shared = isNode || (typeof crossOriginIsolated !== 'undefined' && crossOriginIsolated);
   const srv = { opts, shared, log: opts.log, byPid: new Map(), programs: new Set(), mods: new Map(), sending: new Map(), mirrorGets: new Map(), refreshed: new Set(), idle: [], workerUrl, closed: false,
     stats: { programs: 0, children: 0, received: 0, cached: 0, running: 0, mirror: 0 } };
