@@ -26,6 +26,9 @@ const checks = []; let err = '';
 const check = (ok, what) => { checks.push({ ok: !!ok, what }); console.log(`${ok ? 'OK  ' : 'FAIL'} ${what}`); };
 const ctx = await (WK ? pw.webkit : pw.chromium).launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 'tvi-')), { viewport: { width: 1200, height: 900 } });
 const p = ctx.pages()[0] || await ctx.newPage();
+p.on('dialog', (d) => d.accept().catch(() => {}));
+const screen = () => p.evaluate(() => { const b = term.buffer.active; let s = ''; for (let i = 0; i < b.length; i++) s += (b.getLine(i)?.translateToString(true) || '') + '\n'; return s; });
+let n = 0;
 const SEC = +(process.env.SEC || 30), FRAMES = SEC * 30;
 async function run(cmd, ms) { // waits for the end marker the shell builds (the typed line never matches it)
   const k = ++n, t0 = Date.now();
