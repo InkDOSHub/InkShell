@@ -16,6 +16,7 @@ Short on purpose (owner 14/12: simplify). Every finished item, all old queues, p
 | XEOS-SW | XeOS never lets the service worker control the page: no offline cache, BusyBox `/bin/sh` instead of dash | reported, waiting on XeOS |
 | R1-RELAY-TEST | `r1-relay.yml` is red: its R2/R4 checks depend on live third-party relays and Turnstile; runs only when `relay/**` changes | fix the test when the relay is next touched |
 | GZIP-RC | `gzip -c /dev/null` returns rc=2 | minor |
+| SNAP-WASI-60S | after a Continue (restored Linux) with the guest deep in swap, WebAssembly programs start only ~60 s later (`wasiMs` 60.5 s [CI-WebKit], 500 MB case); BusyBox works meanwhile | measure where the 60 s go (overlay setup again?) |
 
 ### Memory room (ROOMTEST / ROOM-LAB, 16/12)
 `roomtest` = memory the tab can still take before Safari closes it (bigger is better); the page's own use = tab limit - room.
