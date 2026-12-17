@@ -566,7 +566,7 @@ function start() {
   w.onmessage = (ev) => {
     const m = ev.data;
     if (m.type === 'out') {
-      term.write(m.text); if (traceTimer) traceTail = (traceTail + traceTxt(m.text)).slice(-1500);
+      term.write(m.text); if (cmdRan || cmdBusy) cmdSoon(); if (traceTimer) traceTail = (traceTail + traceTxt(m.text)).slice(-1500);
       if (stCap !== null) stCap = (stCap + m.text).slice(-8000); // item ST1: the self-test reads its command's output
       if (bootTail !== null) { bootTail = (bootTail + m.text).slice(-200); if (/[$#⇒] ?$/.test(bootTail.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\s+$/, ' '))) { bootTail = null; bootMark(false); aliveMark(true); ukBooted = true; roomLabBoot(); traceDone(); bootTries = 0; memSend(false); } }
     }
@@ -620,6 +620,28 @@ function start() {
   for (const [root, m] of mounted) { w.postMessage({ type: 'mount', root, list: m.list, src: m.src, overlay: !!m.overlay }); } // mounted before a restart
 }
 
+/* TERM-AWAKE (owner 17/12, same as the Hub's long jobs): while a command runs, the screen is kept on (Wake Lock: the iPhone
+   locks after 2 min and Safari then pauses the tab) and, on computers, the browser asks before the tab is closed. "Runs" =
+   Enter was sent and the line under the cursor is not a shell prompt yet (checked 1 s after the output stops); full-screen
+   programs (vim, top) do not count: the person is there. iPhone and iPad show no close question. */
+let cmdRan = false, cmdBusy = false, cmdTimer = 0, cmdLock = null;
+const cmdAsk = (e) => { e.preventDefault(); e.returnValue = ''; return ''; };
+const cmdWake = () => { if (!cmdBusy || cmdLock || !navigator.wakeLock || document.visibilityState !== 'visible') return; navigator.wakeLock.request('screen').then((l) => { if (!cmdBusy) { l.release().catch(() => {}); return; } cmdLock = l; l.onrelease = () => { if (cmdLock === l) cmdLock = null; }; }).catch(() => {}); };
+const cmdSet = (on) => {
+  if (on === cmdBusy) return; cmdBusy = on;
+  if (on) { cmdWake(); addEventListener('beforeunload', cmdAsk); }
+  else { if (cmdLock) cmdLock.release().catch(() => {}); cmdLock = null; removeEventListener('beforeunload', cmdAsk); }
+};
+const cmdCheck = () => {
+  cmdTimer = 0;
+  const b = term.buffer.active;
+  if (!ukBooted || !w || b.type === 'alternate') { cmdSet(false); return; }
+  const l = b.getLine(b.baseY + b.cursorY), at = /[$#⇒] ?$/.test(l ? l.translateToString(false, 0, b.cursorX) : '');
+  if (at) cmdRan = false;
+  cmdSet(cmdRan && !at);
+};
+const cmdSoon = () => { if (!cmdTimer) cmdTimer = setTimeout(cmdCheck, 1000); };
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') cmdWake(); });
 let lastEnter = 0;
 term.onData((d) => {
   if (!w) return;
@@ -628,6 +650,7 @@ term.onData((d) => {
     if (t - lastEnter < 150) return;
     lastEnter = t; d = '\r';
   }
+  if (d === '\r' || d === '\x03') { cmdRan = d === '\r'; cmdSoon(); }
   if (ctrl && d.length === 1) {
     const c = d.toUpperCase().charCodeAt(0);
     if (c >= 64 && c < 96) d = String.fromCharCode(c - 64);
