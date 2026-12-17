@@ -99,6 +99,9 @@ try {
         const b = term.buffer.active; let scr = ''; for (let i = Math.max(0, b.length - 15); i < b.length; i++) scr += (b.getLine(i)?.translateToString(true) || '') + '\n';
         return { guest: r + '\n--- page: wasi ' + __uk.wasi + ', bootStep ' + __uk.bootStep + ', cmdBusy ' + (typeof cmdBusy !== 'undefined' ? cmdBusy : '?') + '\n--- screen:\n' + scr, block: blk ? { inflight: blk.inflight, done: blk.done && blk.done.length, stats: blk.stats } : 'no block handle', keys: k ? Object.keys(k).slice(0, 40) : Object.keys(vm || {}) };
       }).catch((e) => ({ err: String(e) }));
+      // the same file read by the native busybox sha256sum (no WebAssembly bridge): stuck bridge, or lost data?
+      const nb = await p.evaluate(async () => Promise.race([__uk.vm.exec('sh', ['-c', 'busybox sha256sum /run/memtest/big'], { user: 'root', timeout: 300000 }).then((x) => x.stdout + x.stderr, (e) => 'exec: ' + e.message), new Promise((res) => setTimeout(() => res('exec: no answer in 310 s'), 310000))])).catch((e) => String(e));
+      console.log('DIAG native busybox sha256sum: ' + String(nb).trim() + ' (before: ' + sumA + ')');
       console.log('DIAG guest:\n' + d.guest); console.log('DIAG block:', JSON.stringify(d.block), JSON.stringify(d.keys || d.err));
     }
     check(sumB === sumA, `the ${BIG} MB in memory (partly in the swap disk) is the same after the restore: ${sumB.slice(0, 12)} vs ${sumA.slice(0, 12)}`);
