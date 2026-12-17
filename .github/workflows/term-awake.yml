@@ -1,6 +1,5 @@
 name: TERM-AWAKE screen on and close question while a command runs
-# Item TERM-SNAP (owner 17/12: a tab closed by mistake must not lose the terminal's work): measures the unkernel SDK
-# snapshot (time, size) and starts the saved machine again after a page reload, with the swap disk and /data in OPFS.
+# Item TERM-AWAKE: a typed command that runs counts (screen kept on, close question); the shell prompt does not.
 on:
   pull_request:
     paths: ['.github/workflows/term-awake.yml', 'tests/term-awake.mjs']
