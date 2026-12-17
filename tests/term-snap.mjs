@@ -58,8 +58,10 @@ try {
     sumA = (/^([0-9a-f]{64})/m.exec(o) || [])[1] || ''; console.log('before (' + ((Date.now() - tb) / 1000).toFixed(0) + ' s):', o.trim());
     check(!!sumA, `${BIG} MB of random data in a memory disk before the snapshot`);
   }
+  if (process.env.ONE === '1') console.log('ONE=1: only the save on leaving the screen'); else { // ONE=1 isolates the held save
   const v = await p.evaluate(async () => { const a = await __uk.snapSave(); const b = await __uk.snapSave(); return { a, b, snap: __uk.snap }; });
   check(v.a === 'saved' && v.b === 'same', `on screen: saved (${JSON.stringify(v.snap)}), then skipped with nothing new: ${v.b}`);
+  }
   await run('echo io');
   // the page leaves the screen: saved and held there (as on iPhone/iPad) until it is shown again or killed
   const m = await p.evaluate(async () => {
@@ -95,7 +97,7 @@ try {
   check(c2 >= c1 && c3 > c2, `background program goes on after the restore: ${c1} -> ${c2} -> ${c3}`);
 } catch (e) { err = String(e).slice(0, 300); }
 console.log('page logs:\n' + logs.slice(-30).join('\n'));
-const ok = !err && checks.length >= (+process.env.BIG ? 8 : 6) && checks.every((c) => c.ok);
+const ok = !err && checks.length >= (+process.env.BIG ? 8 : 6) - (process.env.ONE === '1' ? 1 : 0) && checks.every((c) => c.ok);
 const sum = ['=== SUMMARY ===', `${ok ? 'OK  ' : 'FAIL'} TERM-SNAP ${TAG} ${Q}`, ...checks.map((c) => `${c.ok ? 'OK  ' : 'FAIL'} ${c.what}`), ...(err ? ['FAIL error: ' + err] : [])].join('\n');
 console.log(sum); fs.writeFileSync('term-snap-summary.txt', sum + '\n');
 await ctx.close(); srv.close(); process.exit(ok ? 0 : 1);

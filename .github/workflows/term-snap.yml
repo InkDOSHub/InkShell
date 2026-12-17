@@ -17,6 +17,7 @@ jobs:
         include:
           - { browser: webkit, q: 'net=0', big: '0', ui: '1' }
           - { browser: webkit, q: 'net=0', big: '500', ui: '0' }
+          - { browser: webkit, q: 'net=0', big: '500', ui: '0', one: '1' }
           - { browser: webkit, q: '', big: '0', ui: '1' }
           - { browser: chromium, q: 'net=0&swapdisk=1&dataopfs=1', big: '0', ui: '1' }
     steps:
@@ -34,6 +35,7 @@ jobs:
           Q: ${{ matrix.q }}
           BIG: ${{ matrix.big }}
           UI: ${{ matrix.ui }}
+          ONE: ${{ matrix.one }}
         run: set -o pipefail; timeout 1700 node tests/term-snap.mjs 2>&1 | tee snap.log
       - name: Summary
         if: always()
