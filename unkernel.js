@@ -265,6 +265,33 @@ async function swapClean(retries) {
   left.freed = freed;
   return left;
 }
+/* TERM-SNAP (owner 17/12: a closed tab, a locked screen or a left app must not lose the terminal's work). On leaving the
+   screen the running machine is saved with the unkernel SDK snapshot (memory + device state; the disks keep their own
+   data, checked by generation at restore) in OPFS inkshell-snap/. The next start offers to continue it. Measured
+   [CI-WebKit]: 23-25 ms and a 29-31 MB file for an idle shell, 2.9 s and 264 MB with 500 MB of data in memory and swap;
+   continued in 9-10.5 s from the reload with shell variables, folder, background programs and the swapped data intact.
+   The swap disk of a saved session is kept (not cleaned at boot or pagehide) until it is continued or discarded. */
+const SNAP_DIR = 'inkshell-snap';
+async function snapMeta() {
+  try {
+    const d = await (await navigator.storage.getDirectory()).getDirectoryHandle(SNAP_DIR);
+    const meta = JSON.parse(await (await (await d.getFileHandle('snap.json')).getFile()).text());
+    const f = await (await d.getFileHandle('snap.bin')).getFile();
+    return f.size === meta.bytes ? meta : null; // the state file is written last: a save cut short has none (or the old size)
+  } catch (e) { return null; }
+}
+async function snapLoad() {
+  const d = await (await navigator.storage.getDirectory()).getDirectoryHandle(SNAP_DIR);
+  return decodeSnapshot(new Uint8Array(await (await (await d.getFileHandle('snap.bin')).getFile()).arrayBuffer()));
+}
+async function snapDrop() { try { await (await navigator.storage.getDirectory()).removeEntry(SNAP_DIR, { recursive: true }); } catch (e) {} }
+async function snapWrite(bytes, meta) {
+  const d = await (await navigator.storage.getDirectory()).getDirectoryHandle(SNAP_DIR, { create: true });
+  try { await d.removeEntry('snap.json'); } catch (e) {}
+  const a = await (await d.getFileHandle('snap.bin', { create: true })).createWritable(); await a.write(bytes); await a.close();
+  meta.bytes = bytes.byteLength;
+  const b = await (await d.getFileHandle('snap.json', { create: true })).createWritable(); await b.write(JSON.stringify(meta)); await b.close();
+}
 async function swapDisks(mb) {
   const top = await navigator.storage.getDirectory();
   const kw = await top.getDirectoryHandle('kwdisk', { create: true });
@@ -445,7 +472,7 @@ export function boot({ emit }) {
     if (p.stage === 'compiled') status('[ .. ] Compiled the kernel' + (p.ms ? ' (' + Math.round(p.ms) + ' ms)' : ''));
     else if (STEP[p.stage]) status('[ .. ] ' + STEP[p.stage] + ' (' + ms + ' ms)');
   }
-  let keepSwap = false, swap = false, zram = false, dataRoomMB = -1, swapDev = 0, swapIdx = [], swapMB = 8192, swapWhy = '', vm = null, lock = null, dead = false, started = false, size = null, wasi = null, home = '/root';
+  let keepSwap = false, snapAnswer = null, cmdBusy = false, swap = false, zram = false, dataRoomMB = -1, swapDev = 0, swapIdx = [], swapMB = 8192, swapWhy = '', vm = null, lock = null, dead = false, started = false, size = null, wasi = null, home = '/root';
   // item BF1: a saved disk that fails (IndexedDB write error, or the catalog cannot start on it) -> Linux again with
   // /data as a copy in memory, once, with a clear message; the saved disk is left as it was
   let startMsg = null, memData = false, setupDone = false;
@@ -828,8 +855,19 @@ export function boot({ emit }) {
     const WEBKIT = IOS || (/AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|Edg|Firefox|OPR/.test(navigator.userAgent));
     // items TAB-LIMIT, DANGER-RAM (owner 15/12): measured tab limits on Safari 27.3 are ~2 GB (iPhone 17 Pro Max) and ~3 GB (iPad A16);
     // WebKit is no longer capped at 384 MB: the user picks the RAM in Settings > Danger zone (default 320 MB, app.js), or ?mem= for tests
-    const mem = Math.max(128, Math.min(4096, parseInt(q.get('mem'), 10) || uk.mem || 384));
-    const cpus = Math.max(1, Math.min(8, uk.cpus || 1));
+    let mem = Math.max(128, Math.min(4096, parseInt(q.get('mem'), 10) || uk.mem || 384));
+    let cpus = Math.max(1, Math.min(8, uk.cpus || 1));
+    // TERM-SNAP: a saved session is offered first (the page asks; ?ukrestore=1 says yes, ?ukrestore=0 skips it). Continuing
+    // needs the same memory and cores as when it was saved.
+    let restoring = null;
+    if (q.get('ukrestore') !== '0' && q.get('data') !== '0' && navigator.storage && navigator.storage.getDirectory && !sessionStorage.getItem('uk-norestore')) {
+      const meta = await snapMeta();
+      if (meta) {
+        const yes = q.get('ukrestore') === '1' ? true : await new Promise((res) => { snapAnswer = res; emit({ type: 'snap-ask', at: meta.at }); });
+        if (yes) { restoring = meta; mem = meta.mem; cpus = meta.cpus; info.restoring = { at: meta.at, mb: Math.round(meta.bytes / MiB) }; } else await snapDrop();
+      }
+    }
+    try { sessionStorage.removeItem('uk-norestore'); } catch (e) {}
     // test (owner 29/11): ?smp=1 runs the kernel in Web Workers, as unkernel.dev does for more than 1 CPU (needs a
     // cross-origin isolated page, as the Hub). Without it the kernel runs in the page and gets 1 CPU (iPad: nproc 1).
     // Cores > 1 = the kernel in Web Workers (iPad 29/11: 2 awk at once 23.5 s vs ~35 s in the page; one task alone ~20%
@@ -845,9 +883,7 @@ export function boot({ emit }) {
     const swapGiB = Math.max(1, Math.min(32, parseInt(q.get('swapgb'), 10) || uk.swapGiB || 8));
     swapMB = swapGiB * 1024;
     let swapFreed = 0;
-    // TERM-SNAP (measure): a restore needs the swap disk of the snapshot as it was, so it is not cleaned at this boot
-    let restoring = null;
-    if (q.get('ukrestore') === '1') try { const d = await navigator.storage.getDirectory(); restoring = JSON.parse(await (await (await d.getFileHandle('inkshell-snap.json')).getFile()).text()); } catch (e) { restoring = null; }
+    // TERM-SNAP: continuing needs the swap disk of the saved session as it was, so it is not cleaned at this boot
     if (wantDisk && !restoring) { const left = await swapClean(0).catch(() => []); info.swapCleanLeft = left.length; swapFreed = left.freed || 0; try { const h = JSON.parse(localStorage.getItem('inksoc-swap-last') || 'null'); localStorage.removeItem('inksoc-swap-last'); if (h && Date.now() - h.at < 3600000) swapFreed = Math.max(swapFreed, (h.mb || 0) * MiB); } catch (e) {} } // item S4: before the plan counts the usage (old swap files are garbage)
     // item SWAP-SHRINK: with the swap disk off (Settings swap off, ?swapdisk=0, a non-WebKit browser) the old swap files of an
     // earlier session were never removed (iPad XeOS: 14.49 GB kept after memtest 11G with swap then turned off). Remove them
@@ -944,12 +980,11 @@ export function boot({ emit }) {
     // ?ukfail=1 (tests): a boot that fails; ?uktimeout=MS (default 300000): a boot slower than that counts as failed
     const limit = Math.max(1000, parseInt(q.get('uktimeout'), 10) || 300000);
     let timer = null;
-    // TERM-SNAP (measure): ?ukrestore=1 starts the kernel from a snapshot saved in OPFS (inkshell-snap.bin) instead of booting
     let restore;
-    info.encodeSnapshot = encodeSnapshot;
-    if (q.get('ukrestore') === '1') {
-      try { const d = await navigator.storage.getDirectory(); const f = await (await d.getFileHandle('inkshell-snap.bin')).getFile(); const tr = performance.now(); restore = decodeSnapshot(new Uint8Array(await f.arrayBuffer())); info.restore = { bytes: f.size, decodeMs: Math.round(performance.now() - tr) }; }
-      catch (e) { info.restore = 'none: ' + (e && e.message); }
+    if (restoring) {
+      const tr = performance.now();
+      try { restore = await snapLoad(); info.restoring.loadMs = Math.round(performance.now() - tr); }
+      catch (e) { restoring = null; restore = undefined; dim('[the saved session could not be read (' + ((e && e.message) || e) + '): starting fresh]'); await snapDrop(); }
     }
     try {
       if (q.get('ukfail') === '1') throw new Error('boot failure forced by ?ukfail=1');
@@ -969,6 +1004,12 @@ export function boot({ emit }) {
       const why = (e && e.message) || String(e);
       if (e && e.stage === 'support' && q.get('engine') === 'unkernel') noSupport(why);
       vm = null;
+      if (restore) { // the saved session does not fit any more (a disk changed after it was saved...): start fresh, nothing else lost
+        out('\r\n\x1b[33m[The saved session could not be continued (' + why.slice(0, 160) + '). Starting fresh; your files are kept.]\x1b[0m\r\n');
+        await snapDrop(); try { sessionStorage.setItem('uk-norestore', '1'); } catch (e) {}
+        if (lock) lock.release();
+        setTimeout(() => location.reload(), 2500); return;
+      }
       emit({ type: 'done', boot: true, error: 'unkernel: ' + why });
       if (lock) lock.release();
       return;
@@ -1007,11 +1048,39 @@ export function boot({ emit }) {
         if (restartInMemory('WebAssembly catalog not ready on the saved disk (' + why + ')')) return;
         info.wasi = why; dim('[WebAssembly catalog not ready: ' + why + ']');
       });
-    const freshPrompt = () => { if (!typed && vm === me && !dead) Promise.resolve(vm.write('\r')).catch(() => {}); }; // BOOT-ORDER: welcome lines are out, now a clean prompt last
+    if (restore) { keepSwap = true; emit({ type: 'restored', at: restoring.at }); }
+    const freshPrompt = () => { if (!restore && !typed && vm === me && !dead) Promise.resolve(vm.write('\r')).catch(() => {}); }; // BOOT-ORDER: welcome lines are out, now a clean prompt last
     Promise.all([setupP, hubLine]).then(freshPrompt, freshPrompt);
     me.exited.then((r) => { if (myLock) myLock.release(); if (!dead && vm === me) emit({ type: 'done', error: r && r.kind !== 'halt' && r.kind !== 'stopped' ? r.reason || r.kind : '' }); });
     // item S4: page really closed/reloaded (not kept in the back-forward cache): stop the kernel (frees its open files), then delete the swap files
-    info.keepSwap = () => { keepSwap = true; };
+    // TERM-SNAP: save the machine when the page leaves the screen (lock, app switch, Control Center, tab switch): the last
+    // moment iOS lets a page run. Skipped when nothing reached or left the console since the last save and no command runs.
+    // The snapshot is only good while the disks stay as they were, so on iPhone/iPad (which freeze a hidden page anyway)
+    // the kernel is held at the snapshot until the page is shown again: killed while away = continued exactly. On computers
+    // it runs on (a hidden tab keeps working there; the close question protects it). ?ukhold=1 holds everywhere (tests).
+    let snapBusy = false, snapAt = 0;
+    const snapSave = async () => {
+      if (snapBusy || vm !== me || dead || !myLock || myLock.mode !== 'persistent' || q.get('ukrestore') === '0') return 'skip';
+      if (snapAt && ioAt < snapAt && !cmdBusy) return 'same';
+      snapBusy = true; const t = performance.now(); let mb = 0;
+      const hold = (IOS || q.get('ukhold') === '1') && document.hidden;
+      const commit = async (s) => { const b = encodeSnapshot(s); mb = Math.round(b.byteLength / MiB); await snapWrite(b, { at: Date.now(), mem, cpus, swap: info.swapSpecs, engine: UK_VERSION }); };
+      const back = (s, sig) => new Promise((res) => {
+        if (!hold) { res('continue'); return; }
+        const go = () => { if (!document.hidden) { document.removeEventListener('visibilitychange', go); res('continue'); } };
+        document.addEventListener('visibilitychange', go); sig.addEventListener('abort', () => res('continue'), { once: true });
+        info.snapHeld = true;
+      });
+      try {
+        try { await me.snapshot({ commit, hold: back }); } catch (e) { if (e && e.name === 'SnapshotCommitError') throw e; await new Promise((r) => setTimeout(r, 400)); await me.snapshot({ commit, hold: back }); } // a disk request in flight: once more
+        snapAt = performance.now(); keepSwap = true;
+        info.snap = { ms: Math.round(performance.now() - t), mb, held: hold, n: ((info.snap && info.snap.n) || 0) + 1 };
+        return 'saved';
+      } catch (e) { info.snap = 'error: ' + ((e && e.message) || e); return 'error'; }
+      finally { snapBusy = false; info.snapHeld = false; }
+    };
+    info.snapSave = snapSave;
+    document.addEventListener('visibilitychange', () => { if (document.hidden) snapSave(); });
     if (swapSpecs) addEventListener('pagehide', (ev) => { if (ev.persisted || keepSwap) return; if (!vm) return; try { vm.stop(); } catch (e) {} swapClean(20).catch(() => {}); });
     document.addEventListener('visibilitychange', () => { if (document.hidden && vm) Promise.resolve(vm.sync()).catch(() => {}); });
   }
@@ -1020,6 +1089,8 @@ export function boot({ emit }) {
     post(m) {
       if (m.type === 'start') { if (!started) begin(m); }
       else if (m.type === 'key') { if (!/^(\x1b\[(\?|>)?[\d;]*[Rcn]|\x1b\[[IO]|\x1b\][^\x07]*(\x07|\x1b\\))+$/.test(m.data)) typed = true; /* not the terminal's own replies (cursor/device reports, focus) */ ioAt = performance.now(); if (vm) Promise.resolve(vm.write(m.data)).catch(() => {}); }
+      else if (m.type === 'snap-answer') { if (snapAnswer) { const r = snapAnswer; snapAnswer = null; r(!!m.yes); } }
+      else if (m.type === 'busy') cmdBusy = !!m.on;
       else if (m.type === 'resize') { if (vm && m.cols && m.rows) vm.resize(m.cols, m.rows); }
       else if (m.type === 'mem') hostMem(m);
       // ROOM-TRIM (roomtest --trim): let go of the spare program Workers and the compiled programs kept for fast starts

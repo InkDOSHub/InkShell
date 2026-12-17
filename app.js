@@ -461,7 +461,7 @@ function ukEngine() {
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
   const ss = (f) => { try { return f(sessionStorage); } catch (e) { return null; } };
   let leaving = false; addEventListener('pagehide', () => { leaving = true; }, { once: true });
-  import('./unkernel.js?v=214').then((mod) => {
+  import('./unkernel.js?v=215').then((mod) => {
     ss((s) => s.removeItem('uk-import-retry'));
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);
@@ -570,6 +570,11 @@ function start() {
       if (stCap !== null) stCap = (stCap + m.text).slice(-8000); // item ST1: the self-test reads its command's output
       if (bootTail !== null) { bootTail = (bootTail + m.text).slice(-200); if (/[$#⇒] ?$/.test(bootTail.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\s+$/, ' '))) { bootTail = null; bootMark(false); aliveMark(true); ukBooted = true; roomLabBoot(); traceDone(); bootTries = 0; memSend(false); } }
     }
+    else if (m.type === 'snap-ask') snapAsk(m);
+    else if (m.type === 'restored') { // TERM-SNAP: the saved machine runs again (no boot, so no prompt to wait for)
+      bootTail = null; bootMark(false); aliveMark(true); ukBooted = true; roomLabBoot(); traceDone(); bootTries = 0; memSend(false);
+      term.write('\r\n\x1b[33m[Continued the session saved ' + new Date(m.at).toLocaleString() + '. Programs that were running go on; press Enter for a prompt.]\x1b[0m\r\n');
+    }
     else if (m.type === 'file') dlGot(m);
     else if (m.type === 'ls') { if (nudgeProbe && m.items && $('dl').hidden) nudgeProbed(m); else dlShow(m); }
     else if (m.type === 'put-done') {
@@ -629,6 +634,7 @@ const cmdAsk = (e) => { e.preventDefault(); e.returnValue = ''; return ''; };
 const cmdWake = () => { if (!cmdBusy || cmdLock || !navigator.wakeLock || document.visibilityState !== 'visible') return; navigator.wakeLock.request('screen').then((l) => { if (!cmdBusy) { l.release().catch(() => {}); return; } cmdLock = l; l.onrelease = () => { if (cmdLock === l) cmdLock = null; }; }).catch(() => {}); };
 const cmdSet = (on) => {
   if (on === cmdBusy) return; cmdBusy = on;
+  if (w) w.postMessage({ type: 'busy', on }); // TERM-SNAP: a running command is saved on leaving the screen even with no output
   if (on) { cmdWake(); addEventListener('beforeunload', cmdAsk); }
   else { if (cmdLock) cmdLock.release().catch(() => {}); cmdLock = null; removeEventListener('beforeunload', cmdAsk); }
 };
@@ -642,9 +648,27 @@ const cmdCheck = () => {
 };
 const cmdSoon = () => { if (!cmdTimer) cmdTimer = setTimeout(cmdCheck, 1000); };
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') cmdWake(); });
+/* TERM-SNAP: the engine found a session saved when the page left the screen (unkernel.js snapMeta): Continue or Start fresh,
+   with buttons or keys (Enter / C = continue, N = fresh). Nothing starts until the person answers. */
+let snapPick = null;
+function snapAsk(m) {
+  const when = new Date(m.at).toLocaleString();
+  term.write('\r\n\x1b[33m[A session saved when this page left the screen (' + when + ') was found. Continue it (Enter or C) or start fresh (N)?]\x1b[0m\r\n');
+  const box = document.createElement('div'); box.id = 'snap-ask';
+  box.style.cssText = 'position:fixed;left:50%;bottom:22%;transform:translateX(-50%);z-index:50;background:#161b22;border:1px solid var(--accent,#58a6ff);border-radius:10px;padding:14px;width:min(420px,92vw);box-sizing:border-box;font:15px system-ui,sans-serif;color:#e6edf3;display:flex;flex-direction:column;gap:12px';
+  box.innerHTML = '<div></div><div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" data-a="0">Start fresh</button><button type="button" data-a="1">Continue</button></div>';
+  box.firstChild.textContent = 'Continue where you left off? The terminal was saved ' + when + ' (running programs go on). Start fresh keeps your files.';
+  for (const b of box.querySelectorAll('button')) {
+    b.style.cssText = 'font:inherit;padding:9px 16px;border-radius:8px;border:1px solid var(--accent,#58a6ff);cursor:pointer;' + (b.dataset.a === '1' ? 'background:var(--accent,#58a6ff);color:#0d1117;font-weight:600' : 'background:transparent;color:inherit');
+    b.onclick = () => { if (snapPick) snapPick(b.dataset.a === '1'); };
+  }
+  document.body.appendChild(box);
+  snapPick = (yes) => { snapPick = null; box.remove(); term.write(yes ? '\x1b[2m[continuing the saved session...]\x1b[0m\r\n' : '\x1b[2m[starting fresh]\x1b[0m\r\n'); if (w) w.postMessage({ type: 'snap-answer', yes }); };
+}
 let lastEnter = 0;
 term.onData((d) => {
   if (!w) return;
+  if (snapPick) { if (/^[\rcC]$/.test(d)) snapPick(true); else if (/^[nN]$/.test(d)) snapPick(false); return; }
   if (/^[\r\n]+$/.test(d)) { // one Enter (\r, \n or \r\n); iOS can send it twice for one tap
     const t = performance.now();
     if (t - lastEnter < 150) return;

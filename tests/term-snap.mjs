@@ -1,5 +1,5 @@
 // item TERM-SNAP (owner 17/12: a closed tab must not lose the terminal's work): can the running Linux be saved and started again?
-// Measures the unkernel SDK snapshot (time, size) and restores it after a page reload (?ukrestore=1).
+// Saves the machine (on screen, then leaving the screen with the hold), reloads, continues it (button with UI=1, else ?ukrestore=1).
 // usage: BROWSER=chromium|webkit node tests/term-snap.mjs
 import http from 'node:http';
 import fs from 'node:fs';
@@ -39,13 +39,13 @@ async function run(cmd, ms = 60000) { // the end marker is built by the shell, s
 
 
 const Q = process.env.Q ?? 'net=0&swap=0';
-const logs = []; p.on('console', (m) => { const t = m.text(); if (/snapshot|restore|resume|\[host\]/i.test(t)) logs.push(t.slice(0, 240)); });
+const logs = []; p.on('console', (m) => { const t = m.text(); if (/snapshot|restore|resume|saved|\[host\]/i.test(t)) logs.push(t.slice(0, 240)); });
 const boot = async (extra) => {
   await p.goto(`http://localhost:8139/index.html?engine=unkernel&${Q}${extra}`);
   await p.evaluate(() => { if (!w) $('start').click(); });
 };
 try {
-  await boot('');
+  await boot('&ukhold=1');
   await p.waitForFunction(() => !!w && bootTail === null, null, { timeout: 240000, polling: 500 });
   await p.waitForTimeout(3000);
   await run("cd /tmp; export SNAPX=abc123; (i=0; while :; do i=$((i+1)); echo $i > /tmp/cnt; sleep 1; done) >/dev/null 2>&1 & true");
@@ -58,26 +58,29 @@ try {
     sumA = (/^([0-9a-f]{64})/m.exec(o) || [])[1] || ''; console.log('before:', o.trim());
     check(!!sumA, `${BIG} MB of random data in a memory disk before the snapshot`);
   }
+  const v = await p.evaluate(async () => { const a = await __uk.snapSave(); const b = await __uk.snapSave(); return { a, b, snap: __uk.snap }; });
+  check(v.a === 'saved' && v.b === 'same', `on screen: saved (${JSON.stringify(v.snap)}), then skipped with nothing new: ${v.b}`);
+  await run('echo io');
+  // the page leaves the screen: saved and held there (as on iPhone/iPad) until it is shown again or killed
   const m = await p.evaluate(async () => {
-    const o = {}; let t = performance.now();
-    await __uk.vm.sync().catch(() => {}); o.syncMs = Math.round(performance.now() - t);
-    t = performance.now(); const s = await __uk.vm.snapshot({ stop: true }); o.snapMs = Math.round(performance.now() - t);
-    o.memMB = +(s.memory.byteLength / 1048576).toFixed(1);
-    t = performance.now(); const b = __uk.encodeSnapshot(s); o.encMs = Math.round(performance.now() - t); o.encMB = +(b.byteLength / 1048576).toFixed(1);
-    t = performance.now(); const gz = await new Response(new Blob([b]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer(); o.gzMs = Math.round(performance.now() - t); o.gzMB = +(gz.byteLength / 1048576).toFixed(1);
-    __uk.keepSwap(); const dm = await navigator.storage.getDirectory(); const hm = await dm.getFileHandle('inkshell-snap.json', { create: true }); const wm = await hm.createWritable(); await wm.write(JSON.stringify({ swap: __uk.swapSpecs })); await wm.close(); o.swap = __uk.swapSpecs;
-    t = performance.now(); const d = await navigator.storage.getDirectory(); const h = await d.getFileHandle('inkshell-snap.bin', { create: true }); const wr = await h.createWritable(); await wr.write(b); await wr.close(); o.writeMs = Math.round(performance.now() - t);
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+    const t = performance.now(); __uk.snapSave();
+    while (!__uk.snapHeld && typeof __uk.snap !== 'string' && performance.now() - t < 120000) await new Promise((r) => setTimeout(r, 50));
+    const o = { ms: Math.round(performance.now() - t), held: !!__uk.snapHeld, error: typeof __uk.snap === 'string' ? __uk.snap : '' };
+    const d = await (await navigator.storage.getDirectory()).getDirectoryHandle('inkshell-snap'); o.fileMB = +((await (await d.getFileHandle('snap.bin')).getFile()).size / 1048576).toFixed(1);
     return o;
   });
   console.log('snapshot:', JSON.stringify(m));
-  check(m.encMB > 0, `snapshot taken in ${m.snapMs} ms: memory ${m.memMB} MB, file ${m.encMB} MB (gzip ${m.gzMB} MB in ${m.gzMs} ms), OPFS write ${m.writeMs} ms`);
+  check(m.held && m.fileMB > 0, `left the screen: saved and held in ${m.ms} ms (snapshot + OPFS write): ${m.fileMB} MB file ${m.error}`);
   const t0 = Date.now();
-  await boot('&ukrestore=1');
+  const UI = process.env.UI === '1';
+  await boot(UI ? '' : '&ukrestore=1');
+  if (UI) { await p.waitForSelector('#snap-ask button[data-a="1"]', { timeout: 60000 }); await p.click('#snap-ask button[data-a="1"]'); }
   await p.waitForFunction(() => !!w && window.__uk && (window.__uk.bootStep === 'kernel up' || /fail|error/i.test(String(window.__uk.bootStep))), null, { timeout: 240000, polling: 300 }).catch(() => {});
-  const r = await p.evaluate(() => ({ step: __uk.bootStep, restore: __uk.restore, bootMs: Math.round(__uk.bootMs || 0) }));
+  const r = await p.evaluate(() => ({ step: __uk.bootStep, restoring: __uk.restoring, bootMs: Math.round(__uk.bootMs || 0), booted: ukBooted }));
+  if (!r.restoring) console.log('screen:', (await screen()).replace(/\n+/g, '\n').slice(-1500));
+  check(r.restoring && r.booted, `continued${UI ? ' by the Continue button' : ''}: ${JSON.stringify(r)}`);
   console.log('restore:', JSON.stringify(r));
-  await p.waitForTimeout(1500);
-  await p.evaluate(() => send('\r'));
   await p.waitForTimeout(1500);
   const a = await run('echo X=$SNAPX; pwd; cat /tmp/cnt', 30000);
   await p.waitForTimeout(3000);
@@ -92,7 +95,7 @@ try {
   check(c2 >= c1 && c3 > c2, `background program goes on after the restore: ${c1} -> ${c2} -> ${c3}`);
 } catch (e) { err = String(e).slice(0, 300); }
 console.log('page logs:\n' + logs.slice(-30).join('\n'));
-const ok = !err && checks.length >= (+process.env.BIG ? 6 : 4) && checks.every((c) => c.ok);
+const ok = !err && checks.length >= (+process.env.BIG ? 8 : 6) && checks.every((c) => c.ok);
 const sum = ['=== SUMMARY ===', `${ok ? 'OK  ' : 'FAIL'} TERM-SNAP ${TAG} ${Q}`, ...checks.map((c) => `${c.ok ? 'OK  ' : 'FAIL'} ${c.what}`), ...(err ? ['FAIL error: ' + err] : [])].join('\n');
 console.log(sum); fs.writeFileSync('term-snap-summary.txt', sum + '\n');
 await ctx.close(); srv.close(); process.exit(ok ? 0 : 1);

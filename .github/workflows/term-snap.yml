@@ -1,6 +1,6 @@
 name: TERM-SNAP save and restore the running Linux
-# Item TERM-SNAP (owner 17/12: a tab closed by mistake must not lose the terminal's work): measures the unkernel SDK
-# snapshot (time, size) and starts the saved machine again after a page reload, with the swap disk and /data in OPFS.
+# Item TERM-SNAP (owner 17/12: a tab closed by mistake must not lose the terminal's work): the terminal saves the running
+# Linux when the page leaves the screen (held there, as on iPhone/iPad), and after a reload Continue starts it again.
 on:
   pull_request:
     paths: ['.github/workflows/term-snap.yml', 'tests/term-snap.mjs']
@@ -15,10 +15,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { browser: webkit, q: 'net=0', big: '0' }
-          - { browser: webkit, q: 'net=0', big: '500' }
-          - { browser: webkit, q: '', big: '0' }
-          - { browser: chromium, q: 'net=0&swapdisk=1&dataopfs=1', big: '0' }
+          - { browser: webkit, q: 'net=0', big: '0', ui: '1' }
+          - { browser: webkit, q: 'net=0', big: '500', ui: '0' }
+          - { browser: webkit, q: '', big: '0', ui: '1' }
+          - { browser: chromium, q: 'net=0&swapdisk=1&dataopfs=1', big: '0', ui: '1' }
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -33,6 +33,7 @@ jobs:
           BROWSER: ${{ matrix.browser }}
           Q: ${{ matrix.q }}
           BIG: ${{ matrix.big }}
+          UI: ${{ matrix.ui }}
         run: set -o pipefail; timeout 700 node tests/term-snap.mjs 2>&1 | tee snap.log
       - name: Summary
         if: always()
