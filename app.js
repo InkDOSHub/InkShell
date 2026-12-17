@@ -18,18 +18,6 @@ try { term.parser.registerCsiHandler({ final: 'J' }, (p) => p.length === 1 && p[
 try { term.attachCustomKeyEventHandler((ev) => !(ev.type === 'keydown' && (ev.ctrlKey || ev.metaKey) && !ev.altKey && String(ev.key).toLowerCase() === 'v')); } catch (e) { console.warn('paste key', e); }
 // URLs printed in the terminal open in a new tab (tap works on iPad Safari)
 try { term.loadAddon(new WebLinksAddon.WebLinksAddon((ev, uri) => { window.open(uri, '_blank', 'noopener,noreferrer'); })); } catch (e) { console.warn('web-links addon', e); }
-// TERM-GPU (owner 16/12): ?gl=1 draws the terminal with the graphics chip (WebGL, xterm-addon-webgl 0.16.0, vendored) instead of
-// the DOM; kept on this device until ?gl=0. termbench compares the two (CI with a software GPU: no gain; the device decides).
-let termGl = 'dom';
-(() => {
-  let on = false; try { const q = new URLSearchParams(location.search).get('gl'); if (q === '1' || q === '0') localStorage.setItem('inkshell-gl', q); on = localStorage.getItem('inkshell-gl') === '1'; } catch (e) {}
-  if (!on) return;
-  termGl = 'webgl (loading)';
-  const s = document.createElement('script'); s.src = 'vendor/xterm-addon-webgl.js?v=1';
-  s.onload = () => { try { const a = new WebglAddon.WebglAddon(); a.onContextLoss(() => { a.dispose(); termGl = 'dom (WebGL context lost)'; }); term.loadAddon(a); termGl = 'webgl'; } catch (e) { termGl = 'dom (WebGL failed: ' + e.message + ')'; } };
-  s.onerror = () => { termGl = 'dom (WebGL addon not loaded)'; };
-  document.head.appendChild(s);
-})();
 
 // size the terminal to its box (no fit add-on: measure one character)
 function fit() {
@@ -473,7 +461,7 @@ function ukEngine() {
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
   const ss = (f) => { try { return f(sessionStorage); } catch (e) { return null; } };
   let leaving = false; addEventListener('pagehide', () => { leaving = true; }, { once: true });
-  import('./unkernel.js?v=212').then((mod) => {
+  import('./unkernel.js?v=213').then((mod) => {
     ss((s) => s.removeItem('uk-import-retry'));
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);
@@ -964,48 +952,6 @@ term.parser.registerOscHandler(52, (data) => { // pbcopy: "c;BASE64" ("?" = a qu
   ask('Copy ' + human(n) + ' to the clipboard? (pbcopy): ' + JSON.stringify(txt.slice(0, 40)) + (txt.length > 40 ? '…' : ''), 'Copy', copy);
   return true;
 });
-/* TERMBENCH-PAGE (owner 17/12): the page's own clock for termbench. The Linux clock stops once the guest has handed the text
-   over, before the page draws it, so it could not compare the DOM drawing with the graphics chip (?gl=1). termbench sends
-   InkTermMark start:<case> before a case and end:<case> after it; the time runs from the start mark being read to the second
-   animation frame after the end mark (the screen painted). report prints the cases and keeps the last 12 runs on this device.
-   TERMBENCH-MEDIAN (owner 17/12, one run alone varied 240..919 ms): each case comes 5 times and the median is shown. "draw" =
-   ms from the start of a frame to the terminal's render done (onRender), median over the frames of the case: the drawing is
-   the only part the graphics chip changes (only the visible rows are drawn, once per frame). busy:on keeps this thread half
-   busy (8 of every 16 ms) until busy:off: the compile of "termbench busy" runs in a worker on another core. */
-const TB_KEY = 'inkshell-termbench';
-let tbT0 = {}, tbRes = {}, tbWait = [], tbFrame = 0, tbDraw = null, tbOn = 0, tbBusy = null;
-const tbMed = (a) => { const v = a.slice().sort((x, y) => x - y); return v.length ? v[(v.length - 1) >> 1] : 0; };
-const tbLog = () => { try { return JSON.parse(localStorage.getItem(TB_KEY) || '[]'); } catch (e) { return []; } };
-const tbLine = (r) => r.d + (r.busy ? ' BUSY' : '') + ' · ' + r.gl + ' · ' + r.res.map(([n, t, f]) => n + ' ' + t + (f != null ? ' (draw ' + f + ')' : '')).join(' · ');
-const tbTick = () => { if (!tbOn) return; tbFrame = performance.now(); requestAnimationFrame(tbTick); };
-try { term.onRender(() => { if (tbOn && tbDraw && tbFrame) { tbDraw.push(performance.now() - tbFrame); tbFrame = 0; } }); } catch (e) {}
-const tbBusyOff = () => { if (tbBusy) { clearInterval(tbBusy.i); clearTimeout(tbBusy.t); tbBusy = null; } };
-const termMark = (v) => {
-  const j = v.indexOf(':'), op = j < 0 ? v : v.slice(0, j), arg = j < 0 ? '' : v.slice(j + 1);
-  // step: the case in progress, kept at once in localStorage (a file in ~ written just before Safari closes the tab may not be saved yet)
-  if (op === 'step') { try { if (arg) localStorage.setItem(TB_KEY + '-step', arg); else localStorage.removeItem(TB_KEY + '-step'); } catch (e) {} }
-  else if (op === 'busy') {
-    tbBusyOff();
-    if (arg === 'on') tbBusy = { i: setInterval(() => { const t = performance.now(); while (performance.now() - t < 8); }, 16), t: setTimeout(tbBusyOff, 20 * 60000) };
-  } else if (op === 'start') { tbT0[arg] = performance.now(); tbDraw = (tbRes[arg] = tbRes[arg] || { t: [], f: [] }).f; if (!tbOn++) requestAnimationFrame(tbTick); }
-  else if (op === 'end' && tbT0[arg] != null) {
-    const t0 = tbT0[arg]; delete tbT0[arg];
-    tbWait.push(new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => { tbRes[arg].t.push(performance.now() - t0); tbOn = Math.max(0, tbOn - 1); if (!tbOn) tbDraw = null; r(); }))));
-  } else if (op === 'report') {
-    const wait = tbWait; tbWait = [];
-    Promise.all(wait).then(() => {
-      const res = Object.keys(tbRes).map((n) => [n, Math.round(tbMed(tbRes[n].t)), Math.round(tbMed(tbRes[n].f) * 10) / 10]);
-      const rec = { d: new Date().toLocaleString('sv').slice(0, 16), gl: termGl, busy: arg === 'busy', res };
-      tbRes = {}; tbT0 = {}; tbOn = 0; tbDraw = null; tbBusyOff();
-      term.write('\x1b[36m[page clock, first byte → screen painted, median of the runs, ms; draw = ms per frame drawing; smaller is better: ' + tbLine(rec) + ']\x1b[0m\r\n');
-      try { localStorage.setItem(TB_KEY, JSON.stringify(tbLog().concat([rec]).slice(-12))); } catch (e) {}
-    });
-  } else if (op === 'log') {
-    const l = tbLog(); let st = null; try { st = localStorage.getItem(TB_KEY + '-step'); } catch (e) {}
-    if (st) term.write('\x1b[33m[termbench: the last run stopped during: ' + st + ' (the tab was closed or the page restarted then)]\x1b[0m\r\n');
-    term.write('\x1b[36m[page clock (first byte → screen painted, ms, smaller is better), last ' + l.length + ' runs on this device:]\x1b[0m\r\n' + l.map((r) => '  ' + tbLine(r) + '\r\n').join(''));
-  }
-};
 term.parser.registerOscHandler(1337, (data) => {
   const i = data.indexOf('='), k = data.slice(0, i), v = i > 0 ? b64txt(data.slice(i + 1)) : null;
   if (!v || !/^Ink/.test(k)) return false;
@@ -1018,8 +964,6 @@ term.parser.registerOscHandler(1337, (data) => {
     const txt = await navigator.clipboard.readText();
     pasteWait = v; if (w) w.postMessage({ type: 'put', name: v, file: new File([txt], 'paste.txt') });
   });
-  else if (k === 'InkTermMark') termMark(v);
-  else if (k === 'InkTermInfo') term.write('\x1b[2m[terminal drawing: ' + termGl + ' · ?gl=1 graphics chip, ?gl=0 DOM]\x1b[0m\r\n');
   else if (k === 'InkRoom') { if (v.startsWith('auto:')) roomAuto(v.slice(5)); else if (v === 'auto-reset') roomAutoSet([]); else if (v === 'reload') { roomSay('automatic run: reloading the page'); setTimeout(() => location.reload(), 1500); } else if (v === 'report') roomReport(); else if (/^prog(end)?:\d+$/.test(v) && ROOMLAB) RoomLab.prog(v); else if (/^lab[23]?$/.test(v) && self.RoomLab) { roomSay('room lab: starting; the page changes and the tab closes by itself (tap ↻ if Safari shows "a problem occurred")'); setTimeout(() => RoomLab.begin(v), 2000); } else roomAsk(v === 'trim'); }
   return true;
 });
