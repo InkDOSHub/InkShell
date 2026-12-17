@@ -473,7 +473,7 @@ function ukEngine() {
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
   const ss = (f) => { try { return f(sessionStorage); } catch (e) { return null; } };
   let leaving = false; addEventListener('pagehide', () => { leaving = true; }, { once: true });
-  import('./unkernel.js?v=210').then((mod) => {
+  import('./unkernel.js?v=211').then((mod) => {
     ss((s) => s.removeItem('uk-import-retry'));
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);
@@ -974,7 +974,9 @@ const tbLog = () => { try { return JSON.parse(localStorage.getItem(TB_KEY) || '[
 const tbLine = (r) => r.d + (r.busy ? ' BUSY' : '') + ' · ' + r.gl + ' · ' + r.res.map(([n, t]) => n + ' ' + t).join(' · ');
 const termMark = (v) => {
   const j = v.indexOf(':'), op = j < 0 ? v : v.slice(0, j), arg = j < 0 ? '' : v.slice(j + 1);
-  if (op === 'start') tbT0[arg] = performance.now();
+  // step: the case in progress, kept at once in localStorage (a file in ~ written just before Safari closes the tab may not be saved yet)
+  if (op === 'step') { try { if (arg) localStorage.setItem(TB_KEY + '-step', arg); else localStorage.removeItem(TB_KEY + '-step'); } catch (e) {} }
+  else if (op === 'start') tbT0[arg] = performance.now();
   else if (op === 'end' && tbT0[arg] != null) {
     const t0 = tbT0[arg];
     tbWait.push(new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => { tbRes.push([arg, Math.round(performance.now() - t0)]); r(); }))));
@@ -987,7 +989,8 @@ const termMark = (v) => {
       try { localStorage.setItem(TB_KEY, JSON.stringify(tbLog().concat([rec]).slice(-12))); } catch (e) {}
     });
   } else if (op === 'log') {
-    const l = tbLog();
+    const l = tbLog(); let st = null; try { st = localStorage.getItem(TB_KEY + '-step'); } catch (e) {}
+    if (st) term.write('\x1b[33m[termbench: the last run stopped during: ' + st + ' (the tab was closed or the page restarted then)]\x1b[0m\r\n');
     term.write('\x1b[36m[page clock (first byte → screen painted, ms, smaller is better), last ' + l.length + ' runs on this device:]\x1b[0m\r\n' + l.map((r) => '  ' + tbLine(r) + '\r\n').join(''));
   }
 };

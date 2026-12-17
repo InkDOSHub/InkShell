@@ -5,10 +5,10 @@
 # (marks sent with OSC 1337 InkTermMark). Compare the DOM drawing (default) with the graphics chip: open the page with ?gl=1
 # (kept on this device; ?gl=0 back). "termbench busy" runs the same while a compile (or a CPU loop) keeps the processor busy.
 # Writes /tmp (memory); keeps the summary in ~/.termbench.log and the case in progress in ~/.termbench.run, so a page restart
-# in the middle says where it stopped. Usage: termbench [busy] [LINES] (default 50000); termbench log.
+# in the middle says where it stopped (the page also keeps it in localStorage: ~ may not be saved before Safari closes the tab). Usage: termbench [busy] [LINES] (default 50000); termbench log.
 L=${HOME:-/root}/.termbench.log; RUN=${HOME:-/root}/.termbench.run
 osc() { s=$(printf %s "$1" | busybox base64 -w0); printf '\033]1337;InkTermMark=%s\a' "$s"; }
-if [ "$1" = log ]; then cat "$L" 2>/dev/null || echo 'no termbench runs kept yet'; osc log; exit 0; fi
+if [ "$1" = log ]; then cat "$L" 2>/dev/null || echo 'no termbench runs kept yet'; [ -s "$RUN" ] && echo "stopped during (file): $(cat "$RUN")"; osc log; exit 0; fi
 busy=; [ "$1" = busy ] && { busy=1; shift; }
 n=${1:-50000}
 case $n in ''|*[!0-9]*) echo "usage: termbench [busy] [LINES] | termbench log" >&2; exit 2 ;; esac
@@ -17,7 +17,7 @@ if [ -s "$RUN" ]; then
 fi
 up() { cut -d' ' -f1 /proc/uptime; }
 ms() { awk -v a="$1" -v b="$2" 'BEGIN { printf "%d", (b - a) * 1000 }'; }
-step() { echo "$1 ($(date '+%T'), $n lines${busy:+, busy})" > "$RUN"; }
+step() { echo "$1 ($(date '+%T'), $n lines${busy:+, busy})" > "$RUN"; osc "step:$1 ($(date '+%T'), $n lines${busy:+, busy})"; }
 step prepare
 seq 1 "$n" > /tmp/termbench.txt
 # an ls -l like listing, made up (walking /usr for it read the disk and used memory before the test even began)
@@ -58,4 +58,4 @@ printf %s "$R" | while read -r name scr nul; do
 done
 } 2>&1 | tee -a "$L"
 osc "report:${busy:+busy}"
-rm -f /tmp/termbench.txt /tmp/termbench-ls.txt "$RUN"
+rm -f /tmp/termbench.txt /tmp/termbench-ls.txt "$RUN"; osc step:
