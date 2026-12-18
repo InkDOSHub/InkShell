@@ -50,7 +50,7 @@ Short on purpose (owner 14/12: simplify). Every finished item, all old queues, p
 | BOOT-CACHE | after a start that does not reach the prompt, fetch the engine files again (PR #553, closed) |
 | SEC6 | terminal on its own origin (storage separate from the other Hub apps); measure data migration first |
 | AS3b / AS5 / AS6a | more a-Shell programs (bat, yq, shellcheck, pandoc...) [3] |
-| DISK-EXPORT | whole Linux disk (/data) to one file and back, so a killed tab never costs the work (outside reviewer, 18/12); today Export gives a folder as .tar [3] |
+| DISK-RESTORE | (was DISK-EXPORT, checked 18/12 against the records: files already survive a killed tab [CI], Export already gives any folder, `/root` included, as one .tar, and a banner asks for an Export after 3 days.) Left: Import of an Export .tar unpacks it in one step (today `tar -xf` by hand) [3] |
 
 ## Not doing
 
