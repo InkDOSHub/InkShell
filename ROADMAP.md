@@ -26,7 +26,7 @@ Short on purpose (owner 14/12: simplify). Every finished item, all old queues, p
 |---|---|---|
 | DASH-SUBST | a big pipeline inside `$( )` under the WebAssembly dash is sometimes 2x slower on iPad Safari (2210 vs 1210 ms / 200 MB); not reproduced in CI (`dash-subst.yml`) | watch |
 | IPAD-BIGFILE | 200 MB file steps on the iPad 2-4x slower than the iPhone (MB/s, bigger is better: iPhone write ~1000 / sha ~250 / pipe ~240; iPad Safari 580 / 167 / 89); bridge itself fine | watch (same cause as DASH-SUBST) |
-| ALTGR | user request: AltGr characters on a German iPad keyboard (`docs/FEEDBACK.md`) | owner tests on the iPad |
+| ALTGR | user request: AltGr characters on a German iPad keyboard (`docs/FEEDBACK.md`) | simulated 18/12 (Chromium, Mac user agent, keydown with Option + the layout's character, as Safari sends it): `@{}[]|~\` all 8 reached the shell (`read -r`); real German iPad still unconfirmed, no change needed so far |
 | XEOS-SW | XeOS (WKWebView) runs service workers only for app-bound domains, so the page never gets one: no offline start (dash `/bin/sh` since XEOS-DASH). Worked around: files come from a disk mirror (DOOR-CACHE #667, second start 0 requests; Hub heavy tools via `inknosw` cookie), session save only in Safari (#665), mounted folders remembered (#666); yellow note in the terminal | owner checks on the iPad |
 | R1-RELAY-TEST | `r1-relay.yml` is red: its R2/R4 checks depend on live third-party relays and Turnstile; runs only when `relay/**` changes | fix the test when the relay is next touched |
 
