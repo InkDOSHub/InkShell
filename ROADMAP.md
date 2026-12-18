@@ -50,7 +50,7 @@ Short on purpose (owner 14/12: simplify). Every finished item, all old queues, p
 | BOOT-CACHE | after a start that does not reach the prompt, fetch the engine files again (PR #553, closed) |
 | SEC6 | terminal on its own origin (storage separate from the other Hub apps); measure data migration first |
 | AS3b / AS5 / AS6a | more a-Shell programs (bat, pandoc...); yq (AS3b), fq (AS3c), sg + betterleaks (AS3d) done (sg -U cannot write files in the a-Shell build: a rebuild would fix it); shellcheck skipped (GPL-3.0, no build source published) [3] |
-| DISK-RESTORE | (was DISK-EXPORT, checked 18/12 against the records: files already survive a killed tab [CI], Export already gives any folder, `/root` included, as one .tar, and a banner asks for an Export after 3 days.) Left: Import of an Export .tar unpacks it in one step (today `tar -xf` by hand) [3] |
+| DISK-RESTORE | done 18/12: Import of an Export .tar unpacks it back in one step (files already there kept) [3] |
 
 ## Not doing
 
