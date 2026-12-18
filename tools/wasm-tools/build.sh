@@ -967,6 +967,20 @@ json2csv json2csv f1aacfb105c7d69b19b4c7dfcec0ebd2ed14a29588cfecbb0ce35a7b99a6f6
 EOF2
 }
 
+# item AS3b: yq 4 (MIT, https://github.com/mikefarah/yq; Go, plain WASI) as built by the a-Shell project, REUSED unchanged (same
+# repository and release as b_ashell; sha256 pinned). shellcheck (GPL-3.0) is left out: a-Shell publishes no source for its build.
+b_ashell_as3b() {
+  base=https://github.com/holzschu/a-Shell-commands/releases/download/0.1
+  while read -r n f sum; do
+    curl -fsSL --retry 3 -o "$OUT/$n.wasm" "$base/$f"
+    echo "$sum  $OUT/$n.wasm" | sha256sum -c -
+    [ "$(head -c 4 "$OUT/$n.wasm" | od -An -tx1 | tr -d ' \n')" = 0061736d ] || { echo "$n: not a wasm module"; exit 1; }
+    curl -fsSL --retry 3 -o "$OUT/man-$n.txt" "https://raw.githubusercontent.com/holzschu/a-Shell-commands/master/man/man1/$n.1" || rm -f "$OUT/man-$n.txt"
+  done <<EOF2
+yq yq.wasm 196501df1417e197f71fdbd677126384215081a02285f50e3a1082f466387063
+EOF2
+}
+
 # b_ prefix: functions named zip, unzip... would hide those commands
-for t in "$@"; do case $t in 7zz) sevenzip ;; ffmpeg|magick|qpdf) $t ;; sqlite3|jq|lua|zip|unzip|rg|hashsum|coreutils|qjs|sed|find|awk|xz|tar|gzip|bzip2|zstd|bc|file|less|grep|vim|nano|curl|git|make|python3|diffutils|patch|openssl|ashell|ashell_xml|ashell_graphviz|ashell_as3a|gawk|dash|bash) b_$t ;; python3-sci) b_python3_sci ;; *) echo "unknown tool $t"; exit 2 ;; esac; done
+for t in "$@"; do case $t in 7zz) sevenzip ;; ffmpeg|magick|qpdf) $t ;; sqlite3|jq|lua|zip|unzip|rg|hashsum|coreutils|qjs|sed|find|awk|xz|tar|gzip|bzip2|zstd|bc|file|less|grep|vim|nano|curl|git|make|python3|diffutils|patch|openssl|ashell|ashell_xml|ashell_graphviz|ashell_as3a|ashell_as3b|gawk|dash|bash) b_$t ;; python3-sci) b_python3_sci ;; *) echo "unknown tool $t"; exit 2 ;; esac; done
 ls -l "$OUT"
