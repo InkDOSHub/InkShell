@@ -1119,7 +1119,13 @@ export function boot({ emit }) {
       finally { snapBusy = false; info.snapHeld = false; }
     };
     info.snapSave = snapSave;
-    document.addEventListener('visibilitychange', () => { if (document.hidden) snapSave(); });
+    // SNAP-SAFARI (owner 18/12): the session is saved on leaving the screen only where the browser closes the page to free memory
+    // and gives no other way out: Safari (WebKit with no folder picker; iPhone, iPad, Mac) and Android. A host that gives real
+    // folders (XeOS on iPad) and computer browsers run Linux as usual: no save, no hold, no disk writes. Checked when the page
+    // leaves the screen (XeOS may add its picker after the page loads). ?uksnap=1 or ?ukhold=1: everywhere (tests).
+    const snapHere = () => q.get('uksnap') === '1' || q.get('ukhold') === '1' || (WEBKIT && !window.showDirectoryPicker) || /Android/.test(navigator.userAgent);
+    info.snapHere = snapHere;
+    document.addEventListener('visibilitychange', () => { if (document.hidden && snapHere()) snapSave(); });
     if (swapSpecs) addEventListener('pagehide', (ev) => { if (ev.persisted || keepSwap) return; if (!vm) return; try { vm.stop(); } catch (e) {} swapClean(20).catch(() => {}); });
     document.addEventListener('visibilitychange', () => { if (document.hidden && vm) Promise.resolve(vm.sync()).catch(() => {}); });
   }
