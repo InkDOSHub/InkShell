@@ -278,7 +278,7 @@
     <details><summary>2. Your files</summary>
       <ul>
         <li><strong>files</strong> (key row under the terminal) shows your folders as icons, opening at <code>~/Output</code> (where <code>inkmenu</code> saves its results). <strong>Select file</strong> there picks files of this device: they are copied to <code>~/Inbox</code> and their path is typed in the terminal. Tap a file for: <strong>Save</strong> (download it to this device), <strong>Save to Files / Share</strong> (the system sheet), <strong>View</strong> (open it in a viewer) and <strong>Edit</strong> (goes back to the terminal with <code>nano 'the file'</code> already typed; press Enter).</li>
-        <li><strong>Import</strong> brings files from this device into the folder open in <strong>Files</strong> (else your home folder). <strong>Export</strong> takes a file or folder out (a folder comes as a .tar).</li>
+        <li><strong>Import</strong> brings files from this device into the folder open in <strong>Files</strong> (else your home folder). <strong>Export</strong> takes a file or folder out (a folder comes as a .tar); Import of that .tar puts the folder back (files already there are kept).</li>
         <li>Where files live: your home folder (<code>~</code>, or <code>/root</code> for root) and <code>/data</code> are saved in this browser between visits. <code>/tmp</code> is temporary. <strong>Save files now</strong> writes everything right away.</li>
         <li><strong>Mount a folder of this device</strong> (iCloud Drive, On My iPad, a disk) shows it at <code>/mnt/NAME</code>. The terminal prints the path. Where Safari does not let pages write to device folders it is read-only: copy results to your home folder and use Export.</li>
       </ul>
@@ -352,7 +352,7 @@
     <p><strong>unkernel</strong> (needs WebAssembly JSPI and memory64: Safari and iPadOS, Chrome and Edge): a real Linux kernel compiled to WebAssembly, running Alpine Linux for aarch64. GPL-2.0, github.com/pithings/unkernel.</p>
   </fieldset>
   <fieldset><legend>Menu</legend>
-    <p><strong>files</strong> (the key under the terminal) shows your folders, opening at <code>~/Output</code>, and saves files to this device; <strong>Select file</strong> there brings files of this device in. <strong>Import</strong> brings files from this device (into the folder open in Files, else your home folder); <strong>Export</strong> takes a file or folder out (a folder comes as a .tar).</p>
+    <p><strong>files</strong> (the key under the terminal) shows your folders, opening at <code>~/Output</code>, and saves files to this device; <strong>Select file</strong> there brings files of this device in. <strong>Import</strong> brings files from this device (into the folder open in Files, else your home folder); <strong>Export</strong> takes a file or folder out (a folder comes as a .tar; Import of that .tar puts the folder back, keeping files already there).</p>
     <p><strong>WASM programs</strong> installs WebAssembly builds of programs (python3, ruby and more); on unkernel, <code>apk add</code> also installs any native Alpine package. <strong>Mount a folder</strong> shows a folder of this device (iCloud Drive, On My iPad, a disk) at <code>/mnt/NAME</code> (the terminal prints the path to copy; paste it when the Hub command menu asks for the folder, or <code>cd</code> there and press Enter); what programs change goes back into the real folder within two seconds where the browser allows it, otherwise the folder is read-only and Export brings results out.</p>
     <p><strong>Terminal commands like macOS</strong> (Safari needs one tap, so a button shows at the bottom of the screen): <code>open FILE</code> opens Files with the file ready for <em>Save to Files / Share</em> (Photos, AirDrop, any app); <code>open .</code> opens Files at the current folder; <code>open URL</code> opens a link in a new tab. <code>get</code> brings files of this device into the current folder (or <code>get FOLDER</code>) and prints their paths. <code>cat notes.txt | pbcopy</code> copies to the clipboard of this device (up to 4 MB); <code>pbpaste &gt; notes.txt</code> pastes from it. The <strong>copy</strong> key copies the whole terminal screen. <code>help</code> lists the commands of this terminal (<code>help files</code>, <code>help apk</code>…); <code>man NAME</code> shows the full manual of a command (the first time it installs the manual with apk, so it needs the network).</p>
     <p><strong>Monitor</strong> shows guest RAM, CPU and the page memory. <strong>Settings</strong> chooses the distro, cores, memory, disk and network.</p>
@@ -393,7 +393,7 @@
 <script src="vendor/xterm-addon-web-links.js?v=1"></script>
 <script src="vendor/xterm-addon-search.js?v=1"></script>
 <script src="roomlab.js?v=4"></script>
-<script src="app.js?v=394"></script>
+<script src="app.js?v=395"></script>
 <script src="monitor.js?v=11"></script>
 </body>
 </html>

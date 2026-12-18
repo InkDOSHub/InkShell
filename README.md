@@ -116,7 +116,7 @@ A tiny `node`-like command: `js [-e CODE] [SCRIPT [ARGS...]]`. The script runs i
 
 - **Safari may erase a site's data after about 7 days without use.** Export often (menu, Export) and open InkShell from the home screen, which helps keep its data. When it is not a Home Screen app, you have files and the last Export is older than 3 days, a small banner reminds you (Export now / Later).
 - **Your files survive closing the tab; your running session does not.** If the tab is killed (for example by low memory), programs stop and are lost, but files in `/data` stay.
-- Use Export/Import to move everything to another device or keep a backup.
+- Use Export/Import to move everything to another device or keep a backup: Export a folder (it comes as a .tar), and Import of that .tar puts it back in one step (files already there are kept).
 
 ## Check how reliable it is on your device
 

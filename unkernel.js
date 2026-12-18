@@ -791,7 +791,25 @@ export function boot({ emit }) {
           const end = await pr.ended;
           ok = end.type === 'exit' && end.code === 0;
         } catch (e) {}
-        emit({ type: 'put-done', name: m.name, path: p, ok });
+        // DISK-RESTORE: Import of a .tar made by Export (one top folder, no '..' or absolute names) unpacks it in one step. A top
+        // folder named like the destination goes back to where it came from (root.tar into /root -> /). A file that
+        // already exists is kept, never replaced (an old backup cannot overwrite newer work: they go to tar -X; BusyBox tar -k stops at the first one). The .tar copy in Linux is removed
+        // when done (the original stays on the device); any other .tar stays as it is.
+        let unpack = null;
+        if (ok && m.unpack) {
+          const r = await root(String.raw`l=$(busybox tar -tf "$0") || exit 3; t=$(echo "$l" | busybox sed 's#^\./##' | busybox cut -d/ -f1 | busybox sort -u)
+[ -n "$t" ] && [ "$(echo "$t" | busybox wc -l)" = 1 ] && [ "$t" != .. ] && [ "$t" != . ] || exit 4
+echo "$l" | busybox grep -qE '(^|/)\.\.(/|$)|^/' && exit 4
+d=$(dirname -- "$0"); x=$d; [ "$t" = "$(basename -- "$d")" ] && x=$(dirname -- "$d")
+X=$(mktemp) || exit 5; cd -- "$x" || exit 5
+echo "$l" | while IFS= read -r f; do case $f in */) ;; *) { [ -e "$f" ] || [ -L "$f" ]; } && echo "$f" ;; esac; done > "$X"
+k=$(busybox wc -l < "$X"); e=$(busybox tar -xf "$0" -X "$X" 2>&1); r=$?; rm -f -- "$X"
+[ $r = 0 ] || { echo "$e" | busybox tail -1; exit 5; }
+rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600000 }).catch(() => null);
+          if (r && r.exitCode === 0) { const [to, kept] = r.stdout.trim().split('\n'); unpack = { to, kept: +kept || 0 }; }
+          else if (r && r.exitCode === 5) unpack = { err: (r.stdout + r.stderr).trim().split('\n').pop() };
+        }
+        emit({ type: 'put-done', name: m.name, path: p, ok, unpack });
         return;
       }
       await root('mkdir -p -- "$(dirname -- "$0")" && cat > "$0" && chown "$(stat -c %u:%g -- "$1")" -- "$0"', [p, home], { input: new Uint8Array(m.data), timeout: 600000 }).catch(() => {});
