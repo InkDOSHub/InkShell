@@ -59,10 +59,28 @@ function tzArgs() {
 const CONSOLE_USER = (new URLSearchParams(location.search).get('user') || 'root').replace(/[^a-z0-9_-]/g, '') || 'root';
 const OVERLAY = new URL('overlay.tar?v=171', location.href).href;
 const MIRROR_TXT = new URL('catalog/mirror.txt?v=7', location.href).href;
+// DOOR-CACHE (owner 18/12: XeOS downloaded everything again at every reload): with no service worker controlling the page,
+// the page itself keeps its versioned files (?v=, ?sha=: the bytes never change) in the Cache Storage the service worker
+// uses, and reads them from there first, as sw.js does. Written once per version; older versions of the file are dropped.
+async function mirrorFetch(href) {
+  href = String(href);
+  if ((navigator.serviceWorker && navigator.serviceWorker.controller) || typeof caches === 'undefined') return fetch(href);
+  let c = null;
+  try { c = await caches.open('inkshell-files-1'); const hit = await c.match(href); if (hit) return hit; } catch (e) { c = null; }
+  const r = await fetch(href);
+  if (c && r.ok && r.status === 200) {
+    try {
+      await c.put(href, r.clone());
+      const u = new URL(href);
+      for (const k of await c.keys()) { const o = new URL(k.url); if (o.pathname === u.pathname && o.href !== u.href && (o.searchParams.has('v') || o.searchParams.has('sha'))) await c.delete(k); }
+    } catch (e) {}
+  }
+  return r;
+}
 
 /* item M11d: catalog/mirror.txt (SHA256 TAB SIZE TAB PATH) -> Map sha256 -> { size, url }; its text goes to the guest */
 async function mirrorList() {
-  const r = await fetch(MIRROR_TXT);
+  const r = await mirrorFetch(MIRROR_TXT);
   if (!r.ok) throw new Error('catalog/mirror.txt: HTTP ' + r.status);
   const text = await r.text(), map = new Map();
   for (const ln of text.split('\n')) {
@@ -546,13 +564,17 @@ export function boot({ emit }) {
   }
   async function setupWasi() {
     const tw = performance.now();
-    const r = await fetch(OVERLAY);
+    const r = await mirrorFetch(OVERLAY);
     if (!r.ok) throw new Error('overlay.tar: HTTP ' + r.status);
     const tar = new Uint8Array(await r.arrayBuffer());
     const sid = (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2)).replace(/-/g, '');
     const ws = info.wasiSteps = { overlay: Math.round(performance.now() - tw) }; // SNAP-WASI-60S: where the time before the host goes (ms)
     const sw = await swReady();
     ws.sw = Math.round(performance.now() - tw);
+    // DOOR-CACHE (owner 18/12): a page no service worker controls (XeOS) asks the Hub's server, by this cookie, to let the browser
+    // keep the terminal's files without a version (this page, the engine's web.mjs) for a day, so it opens with no internet.
+    // A page the service worker controls clears it (its worker keeps the files; updates come at once).
+    try { document.cookie = 'inknosw=' + (sw ? '; max-age=0' : '1; max-age=31536000') + '; path=/; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : ''); } catch (e) {}
     if (!vm) return;
     // item BF1: busybox and the system PATH only. A WebAssembly program saved on the disk in /usr/local/bin (a catalog
     // tar, ...) must not run here: until inksoc-uk-setup switches binfmt_misc to inkwasi, unkernel's kwwasi takes it
@@ -583,7 +605,7 @@ export function boot({ emit }) {
       const m = ml && ml.map.get(sha);
       if (!m) return null;
       const u = new URL(m.url, location.href); u.searchParams.set('sha', sha.slice(0, 16)); // OFFLINE1: same bytes = same URL, kept by sw.js
-      const t = performance.now(), r = await fetch(u.href);
+      const t = performance.now(), r = await mirrorFetch(u.href);
       if (!r.ok) throw new Error(m.url + ': HTTP ' + r.status);
       const b = new Uint8Array(await r.arrayBuffer());
       mst.fetched++; mst.bytes += b.length; mst.ms += Math.round(performance.now() - t);
@@ -630,7 +652,9 @@ export function boot({ emit }) {
     }, 5000);
     info.wasiMs = Math.round(performance.now() - tw);
     info.inkwasi = wasi.stats;
-    if (!sw) dim('[WebAssembly programs need the service worker of this page: reload it once]');
+    // SW-NOTE (owner 18/12): say plainly why, once per start. swReady already reloaded once when a worker was waiting, so here
+    // the browser keeps the service worker out (XeOS: WebKit inside an app allows it only for the app's declared sites).
+    if (!sw) out('\x1b[33m' + '[this browser does not let the page run its service worker (apps like XeOS allow it only for sites they list): the terminal keeps its files on this device and needs the internet only to open the page; /bin/sh is BusyBox, not dash]' + '\x1b[0m\r\n'); // a yellow warning line, as the others (owner 18/12)
     // item SH-DEFAULT: /bin/sh = dash (a WebAssembly program, so only now that the host above answers; inksh tests it first and
     // keeps BusyBox on any failure). Not without the service worker, not with ?sh=busybox. The login shell stays BusyBox ash.
     if (sw && q.get('sh') !== 'busybox') {
@@ -1013,10 +1037,17 @@ export function boot({ emit }) {
       try { restore = await snapLoad(); info.restoring.loadMs = Math.round(performance.now() - tr); }
       catch (e) { restoring = null; restore = undefined; dim('[the saved session could not be read (' + ((e && e.message) || e) + '): starting fresh]'); await snapDrop(); }
     }
+    // DOOR-CACHE: with no service worker (XeOS) the SDK read the Alpine image in pieces from the internet at every start
+    // (its range reads revalidate). Here the whole image (4 MB) comes from the page's mirror (mirrorFetch) and the SDK reads
+    // its pieces from memory. Known by its SHA-256 (SNAP-SHA), so a saved session fits either way. ?ukblob=0: the network.
+    let distroUrl = DISTRO;
+    if (!(navigator.serviceWorker && navigator.serviceWorker.controller) && q.get('ukblob') !== '0') {
+      try { const r = await mirrorFetch(DISTRO); if (r.ok && r.status === 200) { distroUrl = URL.createObjectURL(await r.blob()); info.distroMirror = true; } } catch (e) { info.distroMirror = 'no: ' + ((e && e.message) || e); }
+    }
     try {
       if (q.get('ukfail') === '1') throw new Error('boot failure forced by ?ukfail=1');
       vm = await Promise.race([createKernel({
-        kernel: KERNEL, distro: { kind: 'http', url: DISTRO, readOnly: true, sha256: DISTRO_SHA }, memoryMiB: mem, net, disks, worker: WORKER, ...(cpus > 1 ? { cpus } : {}),
+        kernel: KERNEL, distro: { kind: 'http', url: distroUrl, readOnly: true, sha256: DISTRO_SHA }, memoryMiB: mem, net, disks, worker: WORKER, ...(cpus > 1 ? { cpus } : {}),
         cmdline: BOOT_CMDLINE + ' kw.user=' + CONSOLE_USER + tzArgs(), // item ROOT (owner 6/12): the console opens as root; TZ: the browser's time zone
         consoleSize: size, ...(restore ? { restore } : {}),
         onOutput: (b) => { ioAt = performance.now(); router.write(b); if (stepProf) stepProf.out(b); },
@@ -1052,7 +1083,7 @@ export function boot({ emit }) {
       if (di && di.backend !== 'opfs') { swapDev = 0; swapWhy = ''; const n = swapFailNotice(di.notice ? { message: di.notice } : null, plan, mem); info.privateTab = n.priv; dim(n.text); }
     }
     // item M7: the Hub terminal commands need python3, ffmpeg, ImageMagick, qpdf, 7-Zip: `inkdos-setup` installs them on demand
-    const hubLine = fetch(new URL('inkdos-setup.sh?v=1', location.href)).then((r) => r.ok ? r.text() : Promise.reject(new Error(r.status)))
+    const hubLine = mirrorFetch(new URL('inkdos-setup.sh?v=1', location.href)).then((r) => r.ok ? r.text() : Promise.reject(new Error(r.status)))
       .then((t) => vm && vm.exec('/bin/busybox', ['sh', '-c', 'cat > /usr/local/bin/inkdos-setup && chmod +x /usr/local/bin/inkdos-setup'], { user: 'root', input: t }))
       .then(() => {})
       .catch((e) => console.log('inkdos-setup not installed: ' + (e && e.message || e)));
