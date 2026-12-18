@@ -1,7 +1,21 @@
 # InkShell roadmap
 
 CONTROLE: seguir (gerente: sessão Claude 01Sq8Xj1, 2026-12-16)
-BETA: 1.0 beta 1 congelada (dono 13/12): só consertos; nada de recurso novo nem mudança de motor.
+BETA: 1.0 beta 1 is out. LAUNCH (owner 18/12): work now aims at the 1.0 launch, not the beta freeze: fixes plus function gains, measured first.
+
+## Launch principles (owner 18/12)
+Every item is weighed against these, in this order. Every hypothesis is checked against the manager's records (this file,
+`docs/history/`, `git log` of main, `docs/LIMITS.md`, `docs/COMPARE.md`) and real numbers before any change, even when it costs
+more credit; an earlier owner decision is not undone without new data (example: SH-CHOICE, dash kept after PR #674).
+1. **Same behaviour in every browser** (Safari, XeOS, Chrome...): a difference only where the browser forces it, and then the
+   terminal says so (yellow line). Done so far: disk mirror without a service worker (DOOR-CACHE), dash in XeOS (XEOS-DASH).
+2. **Short learning curve**: commands, options and output as on standard Linux (Alpine, GNU tools) and the macOS Terminal
+   (`open`, `pbcopy`/`pbpaste`, `man`, `ssh`...).
+3. **Function gain**: tools that iOS has no app for, or only paid ones (see the comparison of 18/12 in the manager chat).
+4. **Close to macOS**: in Safari through functions and tools; in XeOS (desktop mode on an external display: windows, mouse and
+   physical keyboard with shortcuts, iCloud files, dock) also through the look and the desktop habits. XeOS limits that no web
+   page can change (developer, r/iosapps 11/2026): no native iOS apps inside, no other cameras, nothing runs with the phone locked,
+   iPhone mouse input coarser than on the iPad; and no service worker (WKWebView app-bound domains).
 
 Short on purpose (owner 14/12: simplify). Every finished item, all old queues, points and measurements up to 14/12:
 `docs/history/ROADMAP-until-2026-12-14.md`. What was merged and why: `git log` of `main` (squash titles).
@@ -28,14 +42,16 @@ Short on purpose (owner 14/12: simplify). Every finished item, all old queues, p
   code editor (VS Code web) is big, 38 MB heap and ~3.9 MB downloaded (62 requests), which is VS Code itself. Nothing to trim.
 - Tools kept: `roomtest`, `roomtest --lab` / `--lab2` / `--lab3` (hands-free, results on roomlab.html), `roomtest --auto`.
 
-## Ideas, not started (after the beta; measure first)
+## Ideas for the launch (measure first; principle in brackets)
 
 | Item | Idea |
 |---|---|
 | SHORT-PROGS | many short programs in a row are 2-9x a-Shell (owner: probably not worth it) |
 | BOOT-CACHE | after a start that does not reach the prompt, fetch the engine files again (PR #553, closed) |
 | SEC6 | terminal on its own origin (storage separate from the other Hub apps); measure data migration first |
-| AS3b / AS5 / AS6a | more a-Shell programs (bat, yq, shellcheck, pandoc...) |
+| AS3b / AS5 / AS6a | more a-Shell programs (bat, yq, shellcheck, pandoc...) [3] |
+| DISK-EXPORT | whole Linux disk (/data) to one file and back, so a killed tab never costs the work (outside reviewer, 18/12); today Export gives a folder as .tar [3] |
+| MAC-KEYS | macOS Terminal keys with a physical keyboard (Cmd+K clear, Cmd+F find, Cmd+C/V); Cmd+W/T/N/R/L already pass to the browser (checked 18/12) [2, 4] |
 
 ## Not doing
 
