@@ -241,7 +241,7 @@ let lowHint = '', dropNote = '';
   let was = null; try { was = localStorage.getItem(ALIVE_KEY); localStorage.removeItem(ALIVE_KEY); } catch (e) {}
   const lower = MEM_PTS.filter((p) => p < memEff()).pop();
   // TAB-DROP: say it in the terminal too, where the user is looking (the first thing a new user meets on an iPhone)
-  if (was) dropNote = 'The browser closed this tab last time (on iPhone/iPad Safari does it to free memory). Your files in ~, the command history and the folder you were in are kept; programs that were running stopped.';
+  if (was) dropNote = 'The browser closed this tab last time (on iPhone/iPad Safari does it to free memory). Your files in ~, the command history and the folder you were in are kept; programs that were running stopped, unless the session saved when the page left the screen continues below.';
   if (was && WEBKIT && lower) lowHint = ` The last session ended without closing (Safari may have closed the tab for memory). If it happens again, set Memory one step lower, ${lower} MB.`;
 }
 addEventListener('pagehide', () => aliveMark(false));
