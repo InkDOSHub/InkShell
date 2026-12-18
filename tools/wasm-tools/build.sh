@@ -981,6 +981,18 @@ yq yq.wasm 196501df1417e197f71fdbd677126384215081a02285f50e3a1082f466387063
 EOF2
 }
 
+b_ashell_as3c() {
+  base=https://github.com/holzschu/a-Shell-commands/releases/download/0.1
+  while read -r n f sum; do
+    curl -fsSL --retry 3 -o "$OUT/$n.wasm" "$base/$f"
+    echo "$sum  $OUT/$n.wasm" | sha256sum -c -
+    [ "$(head -c 4 "$OUT/$n.wasm" | od -An -tx1 | tr -d ' \n')" = 0061736d ] || { echo "$n: not a wasm module"; exit 1; }
+    curl -fsSL --retry 3 -o "$OUT/man-$n.txt" "https://raw.githubusercontent.com/holzschu/a-Shell-commands/master/man/man1/$n.1" || rm -f "$OUT/man-$n.txt"
+  done <<EOF2
+fq fq.wasm bcd6a3f6075b83e6b9d67ea2e26c8af7b3c4c22206982676378544ccb86f8eec
+EOF2
+}
+
 # b_ prefix: functions named zip, unzip... would hide those commands
-for t in "$@"; do case $t in 7zz) sevenzip ;; ffmpeg|magick|qpdf) $t ;; sqlite3|jq|lua|zip|unzip|rg|hashsum|coreutils|qjs|sed|find|awk|xz|tar|gzip|bzip2|zstd|bc|file|less|grep|vim|nano|curl|git|make|python3|diffutils|patch|openssl|ashell|ashell_xml|ashell_graphviz|ashell_as3a|ashell_as3b|gawk|dash|bash) b_$t ;; python3-sci) b_python3_sci ;; *) echo "unknown tool $t"; exit 2 ;; esac; done
+for t in "$@"; do case $t in 7zz) sevenzip ;; ffmpeg|magick|qpdf) $t ;; sqlite3|jq|lua|zip|unzip|rg|hashsum|coreutils|qjs|sed|find|awk|xz|tar|gzip|bzip2|zstd|bc|file|less|grep|vim|nano|curl|git|make|python3|diffutils|patch|openssl|ashell|ashell_xml|ashell_graphviz|ashell_as3a|ashell_as3b|ashell_as3c|gawk|dash|bash) b_$t ;; python3-sci) b_python3_sci ;; *) echo "unknown tool $t"; exit 2 ;; esac; done
 ls -l "$OUT"
