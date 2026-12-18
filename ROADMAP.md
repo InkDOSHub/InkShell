@@ -15,7 +15,6 @@ Short on purpose (owner 14/12: simplify). Every finished item, all old queues, p
 | ALTGR | user request: AltGr characters on a German iPad keyboard (`docs/FEEDBACK.md`) | owner tests on the iPad |
 | XEOS-SW | XeOS (WKWebView) runs service workers only for app-bound domains, so the page never gets one: BusyBox `/bin/sh` instead of dash, no offline start. Worked around: files come from a disk mirror (DOOR-CACHE #667, second start 0 requests; Hub heavy tools via `inknosw` cookie), session save only in Safari (#665), mounted folders remembered (#666); yellow note in the terminal | owner checks on the iPad |
 | R1-RELAY-TEST | `r1-relay.yml` is red: its R2/R4 checks depend on live third-party relays and Turnstile; runs only when `relay/**` changes | fix the test when the relay is next touched |
-| GZIP-RC | `gzip -c /dev/null` returns rc=2 | minor |
 
 ### Memory room (ROOMTEST / ROOM-LAB, 16/12)
 `roomtest` = memory the tab can still take before Safari closes it (bigger is better); the page's own use = tab limit - room.
