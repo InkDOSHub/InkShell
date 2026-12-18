@@ -123,7 +123,8 @@ try {
     // OPFS cannot be written here (WebKit): /mnt/browser must be read-only with a clear message, not an error
     console.log('OPFS write fails here: ' + why);
     await send('echo x > /mnt/browser/x.txt; echo ro-done\r');
-    const s4 = await until(/ro-done\s*\n/, 60000) || '';
+    // ^...$: the echoed command line also holds "ro-done" (matching it read the screen before the answer: m14 WebKit flake)
+    const s4 = await until(/^ro-done\s*$/m, 60000) || '';
     check(/read-only here; use Export \/ Import/.test(s4) && /[Rr]ead-only file system/.test(s4),
       '/mnt read-only: message in the terminal and EROFS in the guest [OPFS: ' + why + ']', s4.slice(-800));
   } else {
