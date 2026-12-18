@@ -553,6 +553,10 @@ export function boot({ emit }) {
     const ws = info.wasiSteps = { overlay: Math.round(performance.now() - tw) }; // SNAP-WASI-60S: where the time before the host goes (ms)
     const sw = await swReady();
     ws.sw = Math.round(performance.now() - tw);
+    // DOOR-CACHE (owner 18/12): a page no service worker controls (XeOS) asks the Hub's server, by this cookie, to let the browser
+    // keep the terminal's files without a version (this page, the engine's web.mjs) for a day, so it opens with no internet.
+    // A page the service worker controls clears it (its worker keeps the files; updates come at once).
+    try { document.cookie = 'inknosw=' + (sw ? '; max-age=0' : '1; max-age=31536000') + '; path=/; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : ''); } catch (e) {}
     if (!vm) return;
     // item BF1: busybox and the system PATH only. A WebAssembly program saved on the disk in /usr/local/bin (a catalog
     // tar, ...) must not run here: until inksoc-uk-setup switches binfmt_misc to inkwasi, unkernel's kwwasi takes it
