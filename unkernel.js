@@ -1035,10 +1035,17 @@ export function boot({ emit }) {
       try { restore = await snapLoad(); info.restoring.loadMs = Math.round(performance.now() - tr); }
       catch (e) { restoring = null; restore = undefined; dim('[the saved session could not be read (' + ((e && e.message) || e) + '): starting fresh]'); await snapDrop(); }
     }
+    // DOOR-CACHE: with no service worker (XeOS) the SDK read the Alpine image in pieces from the internet at every start
+    // (its range reads revalidate). Here the whole image (4 MB) comes from the page's mirror (mirrorFetch) and the SDK reads
+    // its pieces from memory. Known by its SHA-256 (SNAP-SHA), so a saved session fits either way. ?ukblob=0: the network.
+    let distroUrl = DISTRO;
+    if (!(navigator.serviceWorker && navigator.serviceWorker.controller) && q.get('ukblob') !== '0') {
+      try { const r = await mirrorFetch(DISTRO); if (r.ok && r.status === 200) { distroUrl = URL.createObjectURL(await r.blob()); info.distroMirror = true; } } catch (e) { info.distroMirror = 'no: ' + ((e && e.message) || e); }
+    }
     try {
       if (q.get('ukfail') === '1') throw new Error('boot failure forced by ?ukfail=1');
       vm = await Promise.race([createKernel({
-        kernel: KERNEL, distro: { kind: 'http', url: DISTRO, readOnly: true, sha256: DISTRO_SHA }, memoryMiB: mem, net, disks, worker: WORKER, ...(cpus > 1 ? { cpus } : {}),
+        kernel: KERNEL, distro: { kind: 'http', url: distroUrl, readOnly: true, sha256: DISTRO_SHA }, memoryMiB: mem, net, disks, worker: WORKER, ...(cpus > 1 ? { cpus } : {}),
         cmdline: BOOT_CMDLINE + ' kw.user=' + CONSOLE_USER + tzArgs(), // item ROOT (owner 6/12): the console opens as root; TZ: the browser's time zone
         consoleSize: size, ...(restore ? { restore } : {}),
         onOutput: (b) => { ioAt = performance.now(); router.write(b); if (stepProf) stepProf.out(b); },
