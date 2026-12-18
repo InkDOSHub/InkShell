@@ -568,7 +568,7 @@ function start() {
     if (m.type === 'out') {
       term.write(m.text); if (cmdRan || cmdBusy) cmdSoon(); if (traceTimer) traceTail = (traceTail + traceTxt(m.text)).slice(-1500);
       if (stCap !== null) stCap = (stCap + m.text).slice(-8000); // item ST1: the self-test reads its command's output
-      if (bootTail !== null) { bootTail = (bootTail + m.text).slice(-200); if (/[$#⇒] ?$/.test(bootTail.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\s+$/, ' '))) { bootTail = null; bootMark(false); aliveMark(true); ukBooted = true; roomLabBoot(); traceDone(); bootTries = 0; memSend(false); } }
+      if (bootTail !== null) { bootTail = (bootTail + m.text).slice(-200); if (/[$#⇒] ?$/.test(bootTail.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\s+$/, ' '))) { bootTail = null; bootMark(false); aliveMark(true); ukBooted = true; mntRestore().catch(() => {}); roomLabBoot(); traceDone(); bootTries = 0; memSend(false); } }
     }
     else if (m.type === 'snap-ask') snapAsk(m);
     else if (m.type === 'restored') { // TERM-SNAP: the saved machine runs again (no boot, so no prompt to wait for)
@@ -1251,6 +1251,35 @@ function addMount(m) {
   if (m.overlay) { note(m.root + ': mounted. Files are read from the device when a program opens them; what programs change stays in this browser. Path to copy: ' + m.root + '  (Hub menu: paste it when it asks for the folder, or  cd ' + m.root + '  and press Enter).  Save changes (machine menu) sends the changed files out.'); return; }
   note(m.root + ': mounted' + (m.ro ? ', read-only (this browser does not let pages write to device folders; /mnt/browser is writable, stored in this browser; ☰ Files brings results out)' : ', changes go back to the folder') + '.  Path to copy: ' + m.root + '  (Hub menu: paste it when it asks for the folder, or  cd ' + m.root + '  and press Enter alone)');
 }
+// MNT-REMEMBER (owner 18/12: where the host gives real folders, Linux works as usual): a folder picked with showDirectoryPicker
+// (XeOS on iPad, Chrome/Edge on computers) is mounted again at the next start, read and written in place (nothing copied).
+// The folder handles are kept in IndexedDB; a host whose handles cannot be stored, or a folder the browser asks about again,
+// just is not remounted (one dim line says how). At most 4 folders, the last picked first.
+const MNT_DB = 'inkshell-mnt';
+const mntDb = (mode, fn) => new Promise((res) => {
+  try {
+    const rq = indexedDB.open(MNT_DB, 1);
+    rq.onupgradeneeded = () => rq.result.createObjectStore('dirs');
+    rq.onerror = () => res(null);
+    rq.onsuccess = () => { try { const t = rq.result.transaction('dirs', mode), st = t.objectStore('dirs'); const r = fn(st); t.oncomplete = () => { rq.result.close(); res(r && 'result' in r ? r.result : true); }; t.onerror = t.onabort = () => { rq.result.close(); res(null); }; } catch (e) { rq.result.close(); res(null); } };
+  } catch (e) { res(null); }
+});
+async function mntRemember(dir) {
+  const list = ((await mntDb('readonly', (st) => st.get('list'))) || []).filter((d) => d && d.name !== dir.name);
+  if (await mntDb('readwrite', (st) => st.put([dir, ...list].slice(0, 4), 'list')) === null) console.log('[mount] this browser cannot keep the folder for the next start');
+}
+let mntRestored = false;
+async function mntRestore() {
+  if (mntRestored) return; mntRestored = true;
+  const list = (await mntDb('readonly', (st) => st.get('list'))) || [];
+  for (const dir of list) {
+    if (!dir || mounted.has('/mnt/' + safeName(dir.name))) continue;
+    let p = 'granted';
+    try { if (dir.queryPermission) p = await dir.queryPermission({ mode: 'readwrite' }); } catch (e) { p = 'granted'; }
+    if (p !== 'granted') { note('/mnt/' + safeName(dir.name) + ' was mounted last time: tap Mount and pick it again to reconnect'); continue; }
+    try { addMount(await mountDir(dir)); } catch (e) { note('/mnt/' + safeName(dir.name) + ' could not be mounted again: ' + ((e && e.message) || e)); }
+  }
+}
 $('mount').onclick = async () => {
   if (window.showDirectoryPicker) {
     try {
@@ -1258,6 +1287,7 @@ $('mount').onclick = async () => {
       try { dir = await window.showDirectoryPicker({ mode: 'readwrite' }); }
       catch (er) { if (er && er.name === 'AbortError') throw er; dir = await window.showDirectoryPicker(); } // pickers that take no options
       addMount(await mountDir(dir));
+      mntRemember(dir).catch(() => {});
     }
     catch (er) { if (er && er.name !== 'AbortError') note('could not mount: ' + er.message); }
   } else { $('mountdir').click(); mountBrowserFolder(); }
