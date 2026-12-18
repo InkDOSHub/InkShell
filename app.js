@@ -499,7 +499,7 @@ function ukEngine() {
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
   const ss = (f) => { try { return f(sessionStorage); } catch (e) { return null; } };
   let leaving = false; addEventListener('pagehide', () => { leaving = true; }, { once: true });
-  import('./unkernel.js?v=235').then((mod) => {
+  import('./unkernel.js?v=236').then((mod) => {
     ss((s) => s.removeItem('uk-import-retry'));
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);
@@ -617,7 +617,8 @@ function start() {
     else if (m.type === 'ls') { if (nudgeProbe && m.items && $('dl').hidden) nudgeProbed(m); else dlShow(m); }
     else if (m.type === 'put-done') {
       if (pasteDone(m)) return;
-      if (!typeWait) term.write('\r\n\x1b[2m[' + m.name + (m.ok ? ' saved as ' + m.path : ': could not be saved in Linux') + ']\x1b[0m\r\n');
+      const u = m.unpack;
+      if (!typeWait) term.write('\r\n\x1b[2m[' + m.name + (!m.ok ? ': could not be saved in Linux' : u && u.to ? ' unpacked as ' + u.to + (u.kept ? ' (' + u.kept + ' file' + (u.kept > 1 ? 's' : '') + ' already there kept as ' + (u.kept > 1 ? 'they were' : 'it was') + ')' : '') : ' saved as ' + m.path + (u && u.err ? ' (not unpacked: ' + u.err + ')' : '')) + ']\x1b[0m\r\n');
       window.__putDone = (window.__putDone || 0) + 1;
       if (typeWait) { // FILE-PICK: all files in, then their paths typed at the cursor (no Enter): a prompt asking for a path gets it
         if (m.ok) typeWait.paths.push("'" + m.path.replace(/'/g, "'\\''") + "'"); else typeWait.bad.push(m.name);
@@ -794,9 +795,9 @@ window.addEventListener('inkos:file', async (e) => {
   upFile(f);
 });
 // item M14: on unkernel the File itself goes to the engine, which copies it into the guest in 1 MiB slices (no whole-file ArrayBuffer)
-async function upFile(f, dir) {
+async function upFile(f, dir, unpack) { // unpack (Import): a .tar made by Export is unpacked in Linux (DISK-RESTORE)
   const to = dir ? dir.replace(/\/+$/, '') + '/' + f.name : f.name;
-  if (w) { w.postMessage({ type: 'put', name: to, file: f }); term.write('\r\n\x1b[2m[' + f.name + ' → ' + (dir ? to : 'your home folder') + ', in slices…]\x1b[0m\r\n'); return; }
+  if (w) { w.postMessage({ type: 'put', name: to, file: f, unpack: !!unpack && /\.tar$/i.test(f.name) }); term.write('\r\n\x1b[2m[' + f.name + ' → ' + (dir ? to : 'your home folder') + ', in slices…]\x1b[0m\r\n'); return; }
   const data = await f.arrayBuffer();
   if (w) w.postMessage({ type: 'put', name: f.name, data }, [data]);
   term.write('\r\n\x1b[2m[' + f.name + ' → your home folder]\x1b[0m\r\n');
@@ -817,7 +818,7 @@ $('file').onchange = async () => {
   const dir = impDir, typing = pickType; impDir = null; pickType = false;
   const fs = [...$('file').files]; $('file').value = '';
   if (typing) { await typeFiles(fs, typeof typing === 'string' ? typing : null); term.focus(); return; }
-  for (const f of fs) await upFile(f, dir);
+  for (const f of fs) await upFile(f, dir, true);
   send('');
 };
 {

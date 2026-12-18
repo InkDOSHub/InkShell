@@ -81,7 +81,7 @@ try {
   await p.evaluate(() => $('dl-x').click());
 
   // 2b. item M14b: ☰ Exportar (file and folder) and ☰ Importar
-  const exp = async (path) => p.evaluate(async ([path, S]) => {
+  const exp = async (path, keep = false) => p.evaluate(async ([path, S, keep]) => {
     const sha = (0, eval)(S);
     window.prompt = () => path;
     $('exp').click();
@@ -89,8 +89,8 @@ try {
     for (let i = 0; i < 600 && !a; i++) { await new Promise((r) => setTimeout(r, 100)); a = document.querySelector('#dl-acts a'); }
     if (!a) return { err: $('dl-acts').textContent };
     const buf = await (await fetch(a.href)).arrayBuffer();
-    return { sha: await sha(buf), size: buf.byteLength, name: a.download };
-  }, [path, SHA]);
+    return { sha: await sha(buf), size: buf.byteLength, name: a.download, bytes: keep ? [...new Uint8Array(buf)] : undefined };
+  }, [path, SHA, keep]);
   const e1 = await exp('/tmp/up5.bin');
   check(e1.sha === up.sha && e1.name === 'up5.bin', 'Exportar a file: download = the guest file', JSON.stringify(e1));
   await send('mkdir -p /tmp/exd && echo hello-export > /tmp/exd/a.txt; echo exd-ready\r');
@@ -111,6 +111,24 @@ try {
   await send('sha256sum /tmp/imp/imp.bin; echo imp-done\r');
   const s3 = await until(/^imp-done\s*$/m, 30000) || '';
   check(s3.includes(ih + '  /tmp/imp/imp.bin'), 'Import: the picked file lands in the folder open in Files (sha256sum = the page)', s3.slice(-500));
+
+  // DISK-RESTORE: Import of an Export .tar unpacks it in one step. Files open at /tmp/rst (the folder the .tar was made of, like
+  // a home folder): it goes back to /tmp/rst, missing files come back, a file already there is kept (tar -k), the .tar copy is removed
+  await send('mkdir -p /tmp/rst/sub && echo a-old > /tmp/rst/a.txt && echo b-old > /tmp/rst/b.txt && echo c-old > /tmp/rst/sub/c.txt; echo rst-ready\r');
+  await until(/^rst-ready\s*$/m, 30000);
+  const e3 = await exp('/tmp/rst', true);
+  await send('rm -r /tmp/rst/sub /tmp/rst/b.txt && echo a-newer > /tmp/rst/a.txt; echo rst-gone\r');
+  await until(/^rst-gone\s*$/m, 30000);
+  await p.evaluate(async () => { dlReq('/tmp/rst'); for (let i = 0; i < 100 && !/\/tmp\/rst/.test($('dl-path').textContent); i++) await new Promise((r) => setTimeout(r, 100)); });
+  await p.evaluate(() => { window.__putDone = 0; });
+  const [fc2] = await Promise.all([p.waitForEvent('filechooser'), p.evaluate(() => $('imp').click())]);
+  await fc2.setFiles({ name: 'rst.tar', mimeType: 'application/x-tar', buffer: Buffer.from(e3.bytes || []) });
+  await p.waitForFunction(() => window.__putDone > 0, null, { timeout: 60000 }).catch(() => {});
+  await p.evaluate(() => $('dl-x').click());
+  await send('cat /tmp/rst/a.txt /tmp/rst/b.txt /tmp/rst/sub/c.txt; ls /tmp/rst/rst.tar /tmp/rst/rst /tmp/rst.tar 2>&1 | grep -c "No such"; echo rst-done\r');
+  const s5 = await until(/^rst-done\s*$/m, 30000) || '';
+  check(e3.name === 'rst.tar' && /unpacked as \/tmp\/rst \(1 file already there kept as it was\)/.test(s5) && /a-newer\s*\nb-old\s*\nc-old\s*\n3\s*\nrst-done/.test(s5),
+    'Import of an Export .tar: unpacked back in place in one step, the newer file kept, the .tar copy removed', s5.slice(-700));
 
   // 3. /mnt write: an OPFS folder handle (as showDirectoryPicker gives) and /mnt/browser
   const step = async (name, fn) => { const r = await p.evaluate(`(async () => { try { await (${fn})(); return 'ok'; } catch (e) { return e.name + ': ' + e.message; } })()`).catch((e) => 'evaluate: ' + e.message); console.log('step ' + name + ': ' + r); };
