@@ -173,7 +173,7 @@ static void process(const char *name) {
   if (!std) {
     if (stat(name, &st) < 0) { fprintf(stderr, "%s: %s: %s\n", prog, name, strerror(errno)); status = 1; return; }
     if (S_ISDIR(st.st_mode)) { warn("is a directory -- ignored", name); if (!status) status = 2; return; }
-    if (!S_ISREG(st.st_mode)) { warn("not a regular file -- ignored", name); if (!status) status = 2; return; }
+    if (!S_ISREG(st.st_mode) && !opt_c && !opt_t && !opt_f) { warn("not a regular file -- ignored", name); if (!status) status = 2; return; }
     in = open(name, O_RDONLY);
     if (in < 0) { fprintf(stderr, "%s: %s: %s\n", prog, name, strerror(errno)); status = 1; return; }
   }
