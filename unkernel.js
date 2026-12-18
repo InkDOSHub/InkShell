@@ -1090,8 +1090,9 @@ export function boot({ emit }) {
     if (dead) { vm.stop(); return; }
     for (const x of later.splice(0)) handle(x);
     const me = vm, myLock = lock;
-    // BOOT-BANNER: the last welcome line: kernel version, shell and its version, what /bin/sh is
-    const sysLine = () => root('uname -r; busybox 2>&1 | head -n 1; [ -e /data/.inksoc-sh-busybox ] && echo busybox || echo dash; cat /var/lib/inksoc-wasm/.stale 2>/dev/null | tr "\\n" " "').then((r) => {
+    // BOOT-BANNER: the last welcome line: kernel version, shell and its version, what /bin/sh is (SH-LINE: read from the dash bind mount
+    // that inksh makes, not from the BusyBox marker: without a service worker (XeOS) /bin/sh stays BusyBox with no marker)
+    const sysLine = () => root('uname -r; busybox 2>&1 | head -n 1; grep -q " /usr/lib/inksoc/shx " /proc/mounts && echo dash || echo busybox; cat /var/lib/inksoc-wasm/.stale 2>/dev/null | tr "\\n" " "').then((r) => {
       const [kr, bb, sh, stl] = String(r && r.stdout || '').split('\n');
       // REFRESH-QUIET: programs whose newer build is too big for the background refresh (named by the last refresh), once per boot
       const old = String(stl || '').split(/\s+/).filter((x) => /^[\w.+-]+$/.test(x));
