@@ -654,14 +654,17 @@ export function boot({ emit }) {
     info.inkwasi = wasi.stats;
     // SW-NOTE (owner 18/12): say plainly why, once per start. swReady already reloaded once when a worker was waiting, so here
     // the browser keeps the service worker out (XeOS: WebKit inside an app allows it only for the app's declared sites).
-    if (!sw) out('\x1b[33m' + '[this browser does not let the page run its service worker (apps like XeOS allow it only for sites they list): the terminal keeps its files on this device and needs the internet only to open the page; /bin/sh is BusyBox, not dash]' + '\x1b[0m\r\n'); // a yellow warning line, as the others (owner 18/12)
+    if (!sw) out('\x1b[33m' + '[this browser does not let the page run its service worker (apps like XeOS allow it only for sites they list): the terminal keeps its files on this device and needs the internet only to open the page]' + '\x1b[0m\r\n'); // a yellow warning line, as the others (owner 18/12)
     // item SH-DEFAULT: /bin/sh = dash (a WebAssembly program, so only now that the host above answers; inksh tests it first and
-    // keeps BusyBox on any failure). Not without the service worker, not with ?sh=busybox. The login shell stays BusyBox ash.
-    if (sw && q.get('sh') !== 'busybox') {
+    // keeps BusyBox on any failure). XEOS-DASH (owner 18/12): also without the service worker (XeOS), so every browser runs
+    // the same /bin/sh (owner's iPad, XeOS: realbench 10/10 under dash). Not with ?sh=busybox. The login shell stays BusyBox ash.
+    // Without the service worker the page must be cross-origin isolated by the server itself (the Hub sends COOP/COEP; XeOS
+    // keeps them): a plain local server without them made dash hang in its self-test (30 s per try), so BusyBox there.
+    if (q.get('sh') !== 'busybox' && (sw || self.crossOriginIsolated === true)) {
       const r = await root('/usr/local/bin/inksh auto', [], { timeout: 90000 }).catch((e) => ({ stdout: '', stderr: String(e && e.message || e) }));
       info.sh = ((r.stdout || '') + (r.stderr || '')).trim().split('\n').pop();
       console.log('[inksh] ' + info.sh);
-    } else if (vm) root('echo "busybox (' + (sw ? '?sh=busybox' : 'no service worker') + ')" > /run/inksoc-sh').catch(() => {});
+    } else if (vm) root('echo "busybox (' + (q.get('sh') === 'busybox' ? '?sh=busybox' : 'page not cross-origin isolated') + ')" > /run/inksoc-sh').catch(() => {});
     try {
       const h = CONSOLE_USER === 'root' ? { stdout: '/root' } /* item ROOT: the console's home */ : await root('for d in /home/*/; do [ -d "$d" ] && { echo "${d%/}"; exit; }; done; echo /root');
       home = h.stdout.trim() || '/root';
