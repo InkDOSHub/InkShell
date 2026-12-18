@@ -22,13 +22,39 @@ try {
     if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && k === 'v') return false; // the browser pastes (P1)
     // MAC-KEYS (launch principles 2 and 4): macOS Terminal habits with a hardware keyboard: Cmd+K clears the scrollback,
     // Cmd+A selects everything (then Cmd+C copies). Other Cmd keys (W, T, N, R, L...) stay with the browser.
-    if (ev.metaKey && !ev.ctrlKey && !ev.altKey && !ev.shiftKey && (k === 'k' || k === 'a')) {
-      ev.preventDefault(); if (k === 'k') term.clear(); else term.selectAll(); return false;
+    if (ev.metaKey && !ev.ctrlKey && !ev.altKey && !ev.shiftKey && (k === 'k' || k === 'a' || k === 'f' || k === 'g')) {
+      ev.preventDefault(); if (k === 'k') term.clear(); else if (k === 'a') term.selectAll(); else if (k === 'f') findOpen(); else findGo(true); return false;
     }
+    if (ev.metaKey && ev.shiftKey && !ev.ctrlKey && !ev.altKey && k === 'g') { ev.preventDefault(); findGo(false); return false; }
     return true;
   });
 } catch (e) { console.warn('paste key', e); }
 // URLs printed in the terminal open in a new tab (tap works on iPad Safari)
+// MAC-KEYS2 (launch principles 2 and 4): Cmd+F finds text in the screen and scrollback, as in the macOS Terminal; Enter / Cmd+G
+// next, Shift+Enter / Cmd+Shift+G previous, Esc closes. xterm-addon-search 0.13.0 (MIT) selects the match (no decorations API).
+let finder = null;
+try { finder = new SearchAddon.SearchAddon(); term.loadAddon(finder); } catch (e) { console.warn('search addon', e); }
+function findGo(next) {
+  const q = $('find-q').value; if (!finder || !q) return;
+  const ok = next ? finder.findNext(q, { caseSensitive: false }) : finder.findPrevious(q, { caseSensitive: false });
+  $('find-n').textContent = ok ? '' : 'not found';
+}
+function findOpen() {
+  if (!finder) return;
+  $('find').hidden = false; const i = $('find-q'); const sel = term.getSelection();
+  if (sel && !/\n/.test(sel) && sel.length < 200) i.value = sel;
+  i.focus(); i.select();
+}
+function findClose() { $('find').hidden = true; $('find-n').textContent = ''; try { finder && finder.clearDecorations(); } catch (e) {} term.focus(); }
+$('find-q').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { e.preventDefault(); findGo(!e.shiftKey); }
+  else if (e.key === 'Escape') { e.preventDefault(); findClose(); }
+  else if (e.metaKey && String(e.key).toLowerCase() === 'g') { e.preventDefault(); findGo(!e.shiftKey); }
+});
+$('find-q').addEventListener('input', () => { $('find-n').textContent = ''; });
+$('find-next').addEventListener('click', () => findGo(true));
+$('find-prev').addEventListener('click', () => findGo(false));
+$('find-x').addEventListener('click', findClose);
 try { term.loadAddon(new WebLinksAddon.WebLinksAddon((ev, uri) => { window.open(uri, '_blank', 'noopener,noreferrer'); })); } catch (e) { console.warn('web-links addon', e); }
 
 // size the terminal to its box (no fit add-on: measure one character)
