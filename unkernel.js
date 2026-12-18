@@ -654,7 +654,7 @@ export function boot({ emit }) {
     info.inkwasi = wasi.stats;
     // SW-NOTE (owner 18/12): say plainly why, once per start. swReady already reloaded once when a worker was waiting, so here
     // the browser keeps the service worker out (XeOS: WebKit inside an app allows it only for the app's declared sites).
-    if (!sw) dim('[this browser does not let the page run its service worker (apps like XeOS allow it only for sites they list): the terminal keeps its files on this device and needs the internet only to open the page; /bin/sh is BusyBox, not dash]');
+    if (!sw) out('\x1b[33m' + '[this browser does not let the page run its service worker (apps like XeOS allow it only for sites they list): the terminal keeps its files on this device and needs the internet only to open the page; /bin/sh is BusyBox, not dash]' + '\x1b[0m\r\n'); // a yellow warning line, as the others (owner 18/12)
     // item SH-DEFAULT: /bin/sh = dash (a WebAssembly program, so only now that the host above answers; inksh tests it first and
     // keeps BusyBox on any failure). Not without the service worker, not with ?sh=busybox. The login shell stays BusyBox ash.
     if (sw && q.get('sh') !== 'busybox') {
