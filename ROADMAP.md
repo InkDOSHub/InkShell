@@ -25,6 +25,8 @@ Short on purpose (owner 14/12: simplify). Every finished item, all old queues, p
   128 MB step (iPad blocks 2944 vs 2944; iPhone grow 1792 vs 1920).
 - python3 (WebAssembly) growing its own memory 128 MB at a time reached the full room 3/3 (iPad 2944 MB): programs do not hit the
   half-room copy. No engine change.
+- Hub apps at open (18/12, desktop Chromium, live site, after GC): JS heap 0.5-1.1 MB and 70-610 DOM nodes for every app; only the
+  code editor (VS Code web) is big, 38 MB heap and ~3.9 MB downloaded (62 requests), which is VS Code itself. Nothing to trim.
 - Tools kept: `roomtest`, `roomtest --lab` / `--lab2` / `--lab3` (hands-free, results on roomlab.html), `roomtest --auto`.
 
 ## Ideas, not started (after the beta; measure first)
