@@ -23,7 +23,7 @@ const sh = async (cmd) => {
 const OLD = '0000000000000000000000000000000000000000000000000000000000000000';
 const DB = '/var/lib/inksoc-wasm';
 const prep = await sh('sh /mnt/m3/overlay/usr/local/sbin/inksoc-uk-setup /mnt/m3/overlay >/dev/null 2>&1; cp /mnt/m3/wasm-catalog.local /etc/inksoc/ && ' +
-  'apk add grep 2>&1 | grep -c "^OK"; sh /mnt/m3/overlay/usr/local/bin/inksh auto 2>&1 | tail -n 1; ' +
+  'apk add grep 2>&1 | grep -c "^OK"; sh /mnt/m3/overlay/usr/local/bin/inksh dash 2>&1 | tail -n 1; ' +
   // the iPhone's state
   `cp /mnt/m3/olddash.wasm /usr/local/bin/dash && chmod 755 /usr/local/bin/dash && printf '%s\\n/usr/local/bin/dash\\n' "$(sha256sum /mnt/m3/olddash.wasm | cut -d' ' -f1)" > ${DB}/dash; ` +
   `mkdir -p /var/cache/kw-apk && echo '#1 2' > /var/cache/kw-apk/APKINDEX.test.tar.gz.cmds; ` + // KWAPK-GREP: the empty list GNU grep left
@@ -35,7 +35,7 @@ console.log('prep:', prep.out.replace(/\n/g, ' | '));
 // the boot steps of a new page version
 const boot = await sh('sh /mnt/m3/overlay/usr/local/sbin/inksoc-uk-setup /mnt/m3/overlay >/dev/null 2>&1; cp /mnt/m3/wasm-catalog.local /etc/inksoc/; ' +
   `grep '^python3\t' /mnt/m3/overlay/etc/inksoc/wasm-catalog >> /etc/inksoc/wasm-catalog.local; ` +
-  'sh /mnt/m3/overlay/usr/local/bin/inksh auto 2>&1 | tail -n 1; INKSOC_MIRROR_ONLY=1 /usr/local/bin/apk wasm-refresh 2>&1 | tail -n 3; echo "rc=$?"');
+  'sh /mnt/m3/overlay/usr/local/bin/inksh dash 2>&1 | tail -n 1; INKSOC_MIRROR_ONLY=1 /usr/local/bin/apk wasm-refresh 2>&1 | tail -n 3; echo "rc=$?"');
 console.log('boot:', boot.out.replace(/\n/g, ' | '));
 const st = await sh(`echo "link=$(readlink /usr/local/bin/dash)"; echo "dashsame=$(cmp -s /usr/bin/dash /usr/lib/inksoc/dash.wasm && echo yes)"; ` +
   `echo "dashdb=$(sed -n 2p ${DB}/dash) $( [ "$(head -n1 ${DB}/dash)" = "$(sha256sum /usr/lib/inksoc/dash.wasm | cut -d' ' -f1)" ] && echo cur)"; ` +

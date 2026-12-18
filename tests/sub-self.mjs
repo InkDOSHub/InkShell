@@ -19,7 +19,7 @@ const sh = async (cmd) => {
   return { out: strip(r.stdout + r.stderr).trim(), ms: Math.round(performance.now() - t0) };
 };
 const inst = await sh('sh /mnt/m3/overlay/usr/local/sbin/inksoc-uk-setup /mnt/m3/overlay >/dev/null 2>&1; cp /mnt/m3/wasm-catalog.local /etc/inksoc/ && apk add grep coreutils sort 2>&1 | grep -c "^OK"; ' +
-  'cp /mnt/m3/olddash.wasm /usr/local/bin/dash && chmod 755 /usr/local/bin/dash; sh /mnt/m3/overlay/usr/local/bin/inksh auto 2>&1 | tail -n 1');
+  'cp /mnt/m3/olddash.wasm /usr/local/bin/dash && chmod 755 /usr/local/bin/dash; sh /mnt/m3/overlay/usr/local/bin/inksh dash 2>&1 | tail -n 1');
 // realbench's report.sh, as realbench writes it
 const prep = await sh(`mkdir -p w && cd w && tar -xzf /mnt/m3/lua.tgz && printf '%s\\n' 'count() { grep -c "$2" "$1"; }' 'for f in "$1"/src/*.c; do' ` +
   `'  n=$(wc -l < "$f"); fn=$(count "$f" '\\''^[a-z].*('\\''); inc=$(count "$f" '\\''^#include'\\'')' '  echo "\${f##*/} $n $fn $inc"' ` +

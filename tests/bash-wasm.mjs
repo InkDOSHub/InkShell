@@ -18,7 +18,7 @@ const sh = async (cmd) => {
   return { out: strip(r.stdout + r.stderr).trim(), ms: Math.round(performance.now() - t0) };
 };
 const inst = await sh('sh /mnt/m3/overlay/usr/local/sbin/inksoc-uk-setup /mnt/m3/overlay >/dev/null 2>&1; cp /mnt/m3/wasm-catalog.local /etc/inksoc/ && ' +
-  'apk add grep coreutils bash 2>&1 | grep -c "^OK"; sh /mnt/m3/overlay/usr/local/bin/inksh auto 2>&1 | tail -n 1; ls -l /bin/bash | cut -c1-10; ' +
+  'apk add grep coreutils bash 2>&1 | grep -c "^OK"; sh /mnt/m3/overlay/usr/local/bin/inksh dash 2>&1 | tail -n 1; ls -l /bin/bash | cut -c1-10; ' +
   'head -c 4 /usr/local/bin/bash | od -An -c | tr -d " "');
 console.log('install:', inst.out.replace(/\n/g, ' | '));
 const res = []; let bad = 0;

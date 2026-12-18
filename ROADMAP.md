@@ -32,7 +32,6 @@ Short on purpose (owner 14/12: simplify). Every finished item, all old queues, p
 
 | Item | Idea |
 |---|---|
-| SH-CHOICE | which `/bin/sh` runs scripts: on the iPad, XeOS (BusyBox sh) ran realbench 5399 ms vs Safari (dash WebAssembly) 7173 ms |
 | SHORT-PROGS | many short programs in a row are 2-9x a-Shell (owner: probably not worth it) |
 | BOOT-CACHE | after a start that does not reach the prompt, fetch the engine files again (PR #553, closed) |
 | SEC6 | terminal on its own origin (storage separate from the other Hub apps); measure data migration first |

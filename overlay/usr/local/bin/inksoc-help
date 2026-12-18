@@ -52,8 +52,8 @@ sec() { # print section $1 (a line "@name" starts one; the text runs to the next
   roomtest           how much memory the browser still gives this page (nothing written; the tab may close)
   Menu > Monitor     guest RAM, CPU and the page's memory
 @ shell Shell
-  inksh              which shell runs scripts: dash (default, fast) or BusyBox
-                     (sudo inksh busybox; sudo inksh dash undoes it)
+  inksh              which shell runs scripts: BusyBox (default, as in Alpine) or dash
+                     (sudo inksh dash; sudo inksh busybox goes back)
   sudo CMD           run one command as root (the console already is root)
 @ keys Keys and screen
   Keys under the terminal: copy (the screen), paste, files (the Files panel), esc, tab, ctrl, ^C, ^D.

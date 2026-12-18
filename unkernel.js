@@ -57,7 +57,7 @@ function tzArgs() {
   } catch { return ''; }
 }
 const CONSOLE_USER = (new URLSearchParams(location.search).get('user') || 'root').replace(/[^a-z0-9_-]/g, '') || 'root';
-const OVERLAY = new URL('overlay.tar?v=172', location.href).href;
+const OVERLAY = new URL('overlay.tar?v=173', location.href).href;
 const MIRROR_TXT = new URL('catalog/mirror.txt?v=8', location.href).href;
 // DOOR-CACHE (owner 18/12: XeOS downloaded everything again at every reload): with no service worker controlling the page,
 // the page itself keeps its versioned files (?v=, ?sha=: the bytes never change) in the Cache Storage the service worker
@@ -654,14 +654,15 @@ export function boot({ emit }) {
     info.inkwasi = wasi.stats;
     // SW-NOTE (owner 18/12): say plainly why, once per start. swReady already reloaded once when a worker was waiting, so here
     // the browser keeps the service worker out (XeOS: WebKit inside an app allows it only for the app's declared sites).
-    if (!sw) out('\x1b[33m' + '[this browser does not let the page run its service worker (apps like XeOS allow it only for sites they list): the terminal keeps its files on this device and needs the internet only to open the page; /bin/sh is BusyBox, not dash]' + '\x1b[0m\r\n'); // a yellow warning line, as the others (owner 18/12)
+    if (!sw) out('\x1b[33m' + '[this browser does not let the page run its service worker (apps like XeOS allow it only for sites they list): the terminal keeps its files on this device and needs the internet only to open the page]' + '\x1b[0m\r\n'); // a yellow warning line, as the others (owner 18/12)
     // item SH-DEFAULT: /bin/sh = dash (a WebAssembly program, so only now that the host above answers; inksh tests it first and
-    // keeps BusyBox on any failure). Not without the service worker, not with ?sh=busybox. The login shell stays BusyBox ash.
-    if (sw && q.get('sh') !== 'busybox') {
+    // keeps BusyBox on any failure). SH-BUSYBOX (18/12): BusyBox is the default in every browser, dash only after
+    // 'sudo inksh dash'; inksh auto runs with or without the service worker. ?sh=busybox keeps BusyBox for that visit.
+    if (q.get('sh') !== 'busybox') {
       const r = await root('/usr/local/bin/inksh auto', [], { timeout: 90000 }).catch((e) => ({ stdout: '', stderr: String(e && e.message || e) }));
       info.sh = ((r.stdout || '') + (r.stderr || '')).trim().split('\n').pop();
       console.log('[inksh] ' + info.sh);
-    } else if (vm) root('echo "busybox (' + (sw ? '?sh=busybox' : 'no service worker') + ')" > /run/inksoc-sh').catch(() => {});
+    } else if (vm) root('echo "busybox (?sh=busybox)" > /run/inksoc-sh').catch(() => {});
     try {
       const h = CONSOLE_USER === 'root' ? { stdout: '/root' } /* item ROOT: the console's home */ : await root('for d in /home/*/; do [ -d "$d" ] && { echo "${d%/}"; exit; }; done; echo /root');
       home = h.stdout.trim() || '/root';

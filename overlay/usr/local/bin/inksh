@@ -1,7 +1,10 @@
 #!/bin/busybox sh
-# inksh: which shell is /bin/sh (item SH-DEFAULT; DASH-DEFAULT 10/12: dash is the default again).
-#   inksh            show it         inksh dash       /bin/sh = dash (WebAssembly, faster scripts; the default)
-#   inksh status     same            inksh busybox    /bin/sh = BusyBox ash (remembered on /data)
+# inksh: which shell is /bin/sh (item SH-DEFAULT; SH-BUSYBOX 18/12: BusyBox is the default, as in Alpine).
+#   inksh            show it         inksh dash       /bin/sh = dash (WebAssembly; remembered on /data)
+#   inksh status     same            inksh busybox    /bin/sh = BusyBox ash (the default)
+# SH-BUSYBOX (owner's devices 18/12, realbench, 2 runs each after a warm-up, ms, smaller is better): BusyBox 5000 vs dash
+# 6100-6260 in XeOS on the iPad, 5120 vs 6340-6550 in Safari: dash is faster only for long pure-shell loops, each $( ) or
+# sub-shell costs a new dash (~22 ms). BusyBox also matches Alpine and is the same in every browser.
 # SH-SAFE made BusyBox the default for a while: about 1 in 5 dash scripts that start many commands failed (a new process
 # "gone", Linux error 3). DASH-SPAWN (#490) fixed that race in the page (0 in 30), so dash is the default again.
 # Scripts (#!/bin/sh, sh -c, apk post-install scripts) use /bin/sh; the terminal's own login shell is always BusyBox ash.
@@ -9,7 +12,7 @@
 W=/usr/lib/inksoc/dash.wasm   # shipped in the overlay: works offline
 DASH=/usr/bin/dash            # on every PATH (dash starts its sub-shells as "dash")
 M=/data/.inksoc-sh-busybox    # marker: BusyBox wanted at every boot (sudo inksh busybox)
-MD=/data/.inksoc-sh-dash      # marker of the SH-SAFE versions (dash opt-in): no longer needed, removed by inksh dash
+MD=/data/.inksoc-sh-dash      # marker: dash wanted at every boot (sudo inksh dash; SH-BUSYBOX)
 ST=/run/inksoc-sh
 B=/bin/busybox
 # /bin/sh -> $SHX is a plain copy of BusyBox (safe at any boot, kept on the persistent root); dash is BIND-MOUNTED over it
@@ -21,6 +24,8 @@ cur() { if mounted; then echo dash; else echo busybox; fi; }
 say() { echo "$*" > $ST 2>/dev/null; echo "inksh: $*"; }
 to_busybox() {
   while mounted; do $B umount $SHX 2>/dev/null || $B umount -l $SHX 2>/dev/null || break; done
+  # already BusyBox: no write (every boot runs this; save the device's disk)
+  [ "$($B readlink /bin/sh)" = busybox ] && return 0
   $B ln -sf busybox /bin/sh.new && $B sync && $B mv -f /bin/sh.new /bin/sh; $B sync
 }
 to_dash() {
@@ -53,17 +58,17 @@ case ${1:-status} in
     [ -e $M ] && echo "BusyBox is used at every boot ('sudo inksh dash' to undo)"
     exit 0 ;;
   auto)
-    if [ -e $M ]; then to_busybox; say "busybox (chosen with 'sudo inksh busybox'; 'sudo inksh dash' = faster scripts)"; exit 0; fi
-    to_dash || to_busybox; exit 0 ;;
+    if [ -e $MD ] && [ ! -e $M ]; then to_dash || to_busybox; exit 0; fi
+    to_busybox; say "busybox (the default, as in Alpine; 'sudo inksh dash' = dash, faster only for long shell loops)"; exit 0 ;;
   dash|busybox)
     [ "$($B id -u)" = 0 ] || { echo "inksh: needs root: sudo inksh $1"; exit 1; } ;;
   *) echo "usage: inksh [status|dash|busybox]"; exit 1 ;;
 esac
 if [ "$1" = busybox ]; then
   to_busybox || exit 1
-  $B rm -f $MD 2>/dev/null; { [ -d /data ] && : > $M; } 2>/dev/null
-  say "busybox (/bin/sh -> BusyBox at every boot; 'sudo inksh dash' undoes it)"
+  $B rm -f $MD $M 2>/dev/null
+  say "busybox (the default; 'sudo inksh dash' = dash at every boot)"
 else
-  $B rm -f $M $MD 2>/dev/null
+  $B rm -f $M 2>/dev/null; { [ -d /data ] && : > $MD; } 2>/dev/null
   to_dash || { to_busybox; exit 1; }
 fi
