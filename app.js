@@ -15,7 +15,19 @@ term.open($('term'));
 try { term.parser.registerCsiHandler({ final: 'J' }, (p) => p.length === 1 && p[0] === 3); } catch (e) { console.warn('keep scrollback', e); }
 // Ctrl+V / Cmd+V paste (owner 30/11): xterm turns Ctrl+V into ^V and cancels the key, so the browser never pastes.
 // Return false = xterm leaves the key alone, the browser's own paste event reaches its textarea (bracketed paste works).
-try { term.attachCustomKeyEventHandler((ev) => !(ev.type === 'keydown' && (ev.ctrlKey || ev.metaKey) && !ev.altKey && String(ev.key).toLowerCase() === 'v')); } catch (e) { console.warn('paste key', e); }
+try {
+  term.attachCustomKeyEventHandler((ev) => {
+    if (ev.type !== 'keydown') return true;
+    const k = String(ev.key).toLowerCase();
+    if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && k === 'v') return false; // the browser pastes (P1)
+    // MAC-KEYS (launch principles 2 and 4): macOS Terminal habits with a hardware keyboard: Cmd+K clears the scrollback,
+    // Cmd+A selects everything (then Cmd+C copies). Other Cmd keys (W, T, N, R, L...) stay with the browser.
+    if (ev.metaKey && !ev.ctrlKey && !ev.altKey && !ev.shiftKey && (k === 'k' || k === 'a')) {
+      ev.preventDefault(); if (k === 'k') term.clear(); else term.selectAll(); return false;
+    }
+    return true;
+  });
+} catch (e) { console.warn('paste key', e); }
 // URLs printed in the terminal open in a new tab (tap works on iPad Safari)
 try { term.loadAddon(new WebLinksAddon.WebLinksAddon((ev, uri) => { window.open(uri, '_blank', 'noopener,noreferrer'); })); } catch (e) { console.warn('web-links addon', e); }
 
