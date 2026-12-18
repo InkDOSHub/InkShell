@@ -51,7 +51,6 @@ Short on purpose (owner 14/12: simplify). Every finished item, all old queues, p
 | SEC6 | terminal on its own origin (storage separate from the other Hub apps); measure data migration first |
 | AS3b / AS5 / AS6a | more a-Shell programs (bat, yq, shellcheck, pandoc...) [3] |
 | DISK-EXPORT | whole Linux disk (/data) to one file and back, so a killed tab never costs the work (outside reviewer, 18/12); today Export gives a folder as .tar [3] |
-| MAC-KEYS2 | Cmd+F find in the scrollback as in the macOS Terminal (needs xterm's search addon, MIT, vendored; measure the page cost first). Cmd+K / Cmd+A done (MAC-KEYS 18/12); Cmd+W/T/N/R/L pass to the browser [2, 4] |
 
 ## Not doing
 

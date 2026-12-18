@@ -28,6 +28,11 @@
   #ukbar .mb i{position:absolute;left:0;right:0;bottom:0;height:0;background:#d8d8de;transition:height .4s}
   .has-upd{position:relative} .has-upd::after{content:"";position:absolute;top:1px;right:1px;width:10px;height:10px;border-radius:50%;background:#ff3b30;box-shadow:0 0 0 2px #111} /* item BOOT-INSTALLED: newer version */
   .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#30c463}
+  #find{position:fixed;top:calc(env(safe-area-inset-top) + 8px);right:max(8px,env(safe-area-inset-right));z-index:1400;display:flex;gap:6px;align-items:center;padding:6px 8px;border-radius:10px;background:var(--card);border:1px solid var(--border);box-shadow:0 8px 24px rgba(0,0,0,.35)}
+  #find[hidden]{display:none}
+  #find input{width:min(220px,48vw);font:inherit;font-size:14px;padding:4px 8px;border:1px solid var(--border);border-radius:7px;background:var(--bg);color:var(--text)}
+  #find button{font:inherit;width:28px;height:28px;padding:0;border:1px solid var(--border);border-radius:7px;background:var(--btn);color:var(--text);cursor:pointer}
+  #find .nf{font-size:12px;color:var(--muted)}
   #ukpop{position:fixed;z-index:1500;width:min(340px,calc(100vw - 16px));padding:12px 14px;border-radius:14px;background:#121216;border:1px solid #26262d;box-shadow:0 14px 40px rgba(0,0,0,.5);color:#d6d6dc;font:13px -apple-system,system-ui,sans-serif}
   #ukpop[hidden]{display:none}
   #ukpop .hd{display:flex;align-items:center;gap:8px;margin-bottom:8px}
@@ -358,6 +363,7 @@
   </fieldset>
 </div></div>
 </div>
+<div id="find" role="search" hidden><input id="find-q" type="search" placeholder="Find" aria-label="Find in the terminal" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"><span class="nf" id="find-n"></span><button id="find-prev" type="button" aria-label="Previous match">&#8593;</button><button id="find-next" type="button" aria-label="Next match">&#8595;</button><button id="find-x" type="button" aria-label="Close find">&#10005;</button></div>
 <div id="dl" class="pg" hidden>
 <div class="barra"><button class="ink-btn" id="dl-pick" type="button" title="Choose files of this device: copied to ~/Inbox, their path typed in the terminal">Select file</button><b>Files</b><button class="fechar" id="dl-x" type="button" title="Back to the terminal" aria-label="Back to the terminal"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 2l8 8M10 2l-8 8"/></svg></button></div>
 <div class="rolar">
@@ -385,8 +391,9 @@
 <input type="file" id="mountdir" webkitdirectory multiple hidden>
 <script src="vendor/xterm.js?v=1"></script>
 <script src="vendor/xterm-addon-web-links.js?v=1"></script>
+<script src="vendor/xterm-addon-search.js?v=1"></script>
 <script src="roomlab.js?v=4"></script>
-<script src="app.js?v=390"></script>
+<script src="app.js?v=391"></script>
 <script src="monitor.js?v=11"></script>
 </body>
 </html>
