@@ -57,8 +57,8 @@ function tzArgs() {
   } catch { return ''; }
 }
 const CONSOLE_USER = (new URLSearchParams(location.search).get('user') || 'root').replace(/[^a-z0-9_-]/g, '') || 'root';
-const OVERLAY = new URL('overlay.tar?v=171', location.href).href;
-const MIRROR_TXT = new URL('catalog/mirror.txt?v=7', location.href).href;
+const OVERLAY = new URL('overlay.tar?v=172', location.href).href;
+const MIRROR_TXT = new URL('catalog/mirror.txt?v=8', location.href).href;
 // DOOR-CACHE (owner 18/12: XeOS downloaded everything again at every reload): with no service worker controlling the page,
 // the page itself keeps its versioned files (?v=, ?sha=: the bytes never change) in the Cache Storage the service worker
 // uses, and reads them from there first, as sw.js does. Written once per version; older versions of the file are dropped.
