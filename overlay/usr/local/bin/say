@@ -1,0 +1,33 @@
+#!/bin/sh
+# say: speak text aloud with this device's voices (like macOS say).
+#   say hello world | echo hi | say | say -f notes.txt | say -v Luciana olá | say -r 220 faster
+# -v VOICE: a voice name (or its start) or a language code (pt-BR, en); -r RATE: words per minute (macOS default 175).
+# How: an escape sequence (OSC 1337;InkSay=...) the page reads from the terminal output and speaks (speechSynthesis).
+# It returns at once; the device speaks in the background. Up to 32 KB of text.
+usage() { echo "usage: say [-v VOICE] [-r WORDS_PER_MINUTE] [-f FILE | TEXT...]   (text from standard input when none)" >&2; }
+v= r= f=
+while [ $# -gt 0 ]; do
+  case $1 in
+    -v) [ $# -ge 2 ] || { usage; exit 1; }; v=$2; shift 2 ;;
+    --voice=*) v=${1#*=}; shift ;;
+    -v?*) v=${1#-v}; shift ;;
+    -r) [ $# -ge 2 ] || { usage; exit 1; }; r=$2; shift 2 ;;
+    --rate=*) r=${1#*=}; shift ;;
+    -r?*) r=${1#-r}; shift ;;
+    -f) [ $# -ge 2 ] || { usage; exit 1; }; f=$2; shift 2 ;;
+    --input-file=*) f=${1#*=}; shift ;;
+    -o|--output-file*) echo "say: saving the voice to a file is not supported here" >&2; exit 1 ;;
+    -h|--help) usage; exit 0 ;;
+    --) shift; break ;;
+    -?*) echo "say: unknown option $1" >&2; usage; exit 1 ;;
+    *) break ;;
+  esac
+done
+case $v in '?') echo "say: the voices are this device's (iPhone/iPad: Settings > Accessibility > Spoken Content > Voices); use -v NAME or -v pt-BR" >&2; exit 0 ;; esac
+case $r in ''|*[!0-9]*) [ -z "$r" ] || { echo "say: -r takes words per minute (a number)" >&2; exit 1; } ;; esac
+if [ -n "$f" ]; then t=$(head -c 32768 -- "$f") || exit 1
+elif [ $# -gt 0 ]; then t="$*"
+else t=$(head -c 32768); fi
+[ -n "$t" ] || exit 0
+s=$(printf '%s\t%s\t%s' "$r" "$v" "$t" | busybox base64 -w0)
+{ printf '\033]1337;InkSay=%s\a' "$s" > /dev/tty; } 2>/dev/null || printf '\033]1337;InkSay=%s\a' "$s"
