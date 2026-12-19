@@ -1,0 +1,30 @@
+name: MEM-CLEAN page memory after work and after a clean restart
+# Item MEM-CLEAN (measure first): how much page memory a TERM-SNAP save + reload + Continue gives back after work.
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['tests/mem-clean.mjs', '.github/workflows/mem-clean.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  clean:
+    strategy:
+      fail-fast: false
+      matrix: { rep: [1, 2] }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: Playwright 1.65.1 (WebKit)
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
+      - name: MEM-CLEAN [CI-WebKit] rep ${{ matrix.rep }}
+        timeout-minutes: 35
+        env: { BROWSER: webkit }
+        run: timeout 2050 node tests/mem-clean.mjs 2>&1 | tee mc.log; grep -q 'RESULT OK' mc.log
+      - name: Summary
+        if: always()
+        run: sed -n '/=== SUMMARY ===/,$p' mc.log | tail -n 60
