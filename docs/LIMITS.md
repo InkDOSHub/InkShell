@@ -21,7 +21,7 @@ Numbers marked [CI] come from GitHub Actions runners; a real iPad/iPhone can be 
 | Issue | When | Workaround | State |
 |---|---|---|---|
 | A session about 2.5x slower in XeOS (realbench ~20000 ms instead of ~8000; a BusyBox loop ~5x slower), from the start, and a reload did not help | the page listened to XeOS's memory pressure (`PressureObserver`) while XeOS's "share memory info" option was on (owner's iPad, 13/12: loop 20000 = 4.73 s with it, 0.79 s with `?pressure=0`, 1.06 s with the option off) | fixed in build 339 (PRESSURE-OFF2: observer off by default, `?pressure=1` for tests) | fixed |
-| `alias \| cat` prints nothing and `jobs` shows no command text in `/bin/sh` scripts; `killall NAME` does not find a program a `/bin/sh` script left in the background (`ps aux` shows it) | `/bin/sh` (dash WebAssembly): the shell state is not carried into a pipeline's subshell, and background programs carry another process name | in your interactive shell both work; in scripts use `kill $!` / `kill PID` | ROADMAP DASH-BG (COMPAT-SCORE 19/12) |
+| `alias \| cat` printed nothing and `killall NAME` missed a program a `/bin/sh` script had just put in the background | `/bin/sh` (dash WebAssembly) | - | fixed 19/12 (#700, dash 66) |
 | WebAssembly program hangs after ~20 s idle | only with `?net=0` | keep the network on (default) | ROADMAP IDLE-NET0 |
 
 ## Slow or limited
