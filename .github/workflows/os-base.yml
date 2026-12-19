@@ -1,0 +1,31 @@
+name: OS-BASE profile, time zone, services
+# Items OS-TZ + OS-SERVICES: the console shell has the profile on a first boot, programs get local time from /etc/localtime,
+# an OpenRC service starts and comes back after a page reload.
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['tests/os-base.mjs', '.github/workflows/os-base.yml']
+  pull_request:
+    paths: ['tests/os-base.mjs', '.github/workflows/os-base.yml', 'overlay/usr/local/sbin/inksoc-uk-setup', 'overlay/etc/profile.d/**']
+  workflow_dispatch:
+jobs:
+  os:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix: { browser: [webkit, chromium] }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: Playwright 1.65.1
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps ${{ matrix.browser }}'
+      - name: OS-BASE [${{ matrix.browser }}]
+        timeout-minutes: 25
+        env: { BROWSER: '${{ matrix.browser }}' }
+        run: timeout 1450 node tests/os-base.mjs 2>&1 | tee os.log; grep -q 'RESULT OK' os.log
+      - name: Summary
+        if: always()
+        run: sed -n '/=== SUMMARY ===/,$p' os.log

@@ -57,7 +57,7 @@ function tzArgs() {
   } catch { return ''; }
 }
 const CONSOLE_USER = (new URLSearchParams(location.search).get('user') || 'root').replace(/[^a-z0-9_-]/g, '') || 'root';
-const OVERLAY = new URL('overlay.tar?v=180', location.href).href;
+const OVERLAY = new URL('overlay.tar?v=182', location.href).href;
 const MIRROR_TXT = new URL('catalog/mirror.txt?v=10', location.href).href;
 // DOOR-CACHE (owner 18/12: XeOS downloaded everything again at every reload): with no service worker controlling the page,
 // the page itself keeps its versioned files (?v=, ?sha=: the bytes never change) in the Cache Storage the service worker
@@ -1143,7 +1143,18 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
         info.wasi = why; dim('[WebAssembly catalog not ready: ' + why + ']');
       });
     if (restoredBoot) { keepSwap = true; emit({ type: 'restored', at: restoring.at }); }
-    const freshPrompt = () => { if (!restoredBoot && !typed && vm === me && !dead) Promise.resolve(vm.write('\r')).catch(() => {}); }; // BOOT-ORDER: welcome lines are out, now a clean prompt last
+    // OS-TZ: the console's login shell starts before inksoc-uk-setup puts the profile in place (first boot, or a profile changed by an
+    // update): its time zone, colors, aliases and macOS forms were missing until the next boot. With nothing typed yet, that idle
+    // shell (no child) is ended and init starts a new login shell, which reads the profile; its prompt is the clean last line.
+    const RESH = 'test -e /run/inksoc-profile-new || exit 1; rm -f /run/inksoc-profile-new; ps -o pid,ppid,args | awk \'$3 == "-sh" && NF == 3 { s[$1] = 1 } { k[$2] = 1 } END { for (i in s) if (!(i in k)) { print i; exit } }\'';
+    const freshPrompt = () => {
+      if (restoredBoot || typed || vm !== me || dead) return;
+      root(RESH, [], { timeout: 10000 }).then((r) => r && r.exitCode === 0 && /^\d+$/.test(r.stdout.trim()) ? r.stdout.trim() : '', () => '').then((pid) => {
+        if (typed || vm !== me || dead) return;
+        if (!pid) { Promise.resolve(vm.write('\r')).catch(() => {}); return; } // BOOT-ORDER: welcome lines are out, now a clean prompt last
+        out('\r\n'); root('kill -HUP ' + pid, [], { timeout: 10000 }).catch(() => {});
+      });
+    };
     Promise.all([setupP, hubLine]).then(freshPrompt, freshPrompt);
     me.exited.then((r) => { if (myLock) myLock.release(); if (!dead && vm === me) emit({ type: 'done', error: r && r.kind !== 'halt' && r.kind !== 'stopped' ? r.reason || r.kind : '' }); });
     // item S4: page really closed/reloaded (not kept in the back-forward cache): stop the kernel (frees its open files), then delete the swap files

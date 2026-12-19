@@ -294,7 +294,16 @@ add|del)
     left=; for a in "$@"; do case "$a" in -*|"$cmd") ;; *) left=1 ;; esac; done
     [ -z "$left" ] && exit "$rc"
   fi
+  # OS-SERVICES: Alpine adds busybox-openrc (crond, syslog, ntpd... services) along with openrc only when busybox is the exact
+  # repository build (install_if); this system's busybox is not, so "apk add openrc" brought rc-service with no service to run
+  if [ "$cmd" = add ]; then
+    o=; b=; for a in "$@"; do case "$a" in openrc) o=1 ;; busybox-openrc) b=1 ;; esac; done
+    [ -n "$o" ] && [ -z "$b" ] && set -- "$@" busybox-openrc
+  fi
   if [ "$cmd" = add ]; then timed_apk "$@" || rc=$?; else $APK "$@" || rc=$?; fi
+  # OS-SERVICES: OpenRC runs as in a container (rc_sys lxc): no fsck, remount, hwclock, modules or hostname (it would rename the
+  # machine "localhost") for a service's needs; once, on the line Alpine ships commented out
+  [ -f /etc/rc.conf ] && grep -q '^#rc_sys=""' /etc/rc.conf && sed -i 's/^#rc_sys=""/rc_sys="lxc" # InkShell: unkernel boots, not OpenRC/' /etc/rc.conf
   exit "$rc" ;;
 search)
   $APK "$@"; rc=$?
