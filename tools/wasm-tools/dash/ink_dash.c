@@ -1,7 +1,7 @@
 /* dash on WASI (items SH-WASM, SH-WASM2): what wasi-libc lacks. A WebAssembly program cannot copy itself (no fork):
    external commands start through the host channel "/dev/inksoc" (wasi.js ctlCall: spawn, wait, kill, dup, dup2, pipe),
    and a pipeline's elements run one after the other in this shell with their stdin/stdout on the pipes (jobs.c, eval.c
-   patches), external ones started without waiting. Signals: only signal()/raise(). MIT, InkShell. */
+   patches), external ones started without waiting. Signals: only signal()/raise(); kill of itself runs its handler here. MIT, InkShell. */
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
@@ -138,8 +138,23 @@ static pid_t ink_waitpid(pid_t p, int *s, int o)
 pid_t wait3(int *st, int fl, struct rusage *ru) { (void)ru; return ink_waitpid(-1, st, fl & WNOHANG); }
 pid_t ink_dash_wait(pid_t p, int *st, int nohang) { return ink_waitpid(p, st, nohang ? WNOHANG : 0); } /* BASH-WASM */
 pid_t ink_dash_waitpid(pid_t p, int *st) { pid_t r; while ((r = ink_waitpid(p, st, 0)) < 0 && errno == EINTR); return r; }
+/* SH-SIG: a signal to this shell itself ($$ = getpid(), or 0 = its group) runs here, as on Linux: a trap's handler, nothing
+   when ignored, or the default action (end with 128 + sig; stop/continue/child/winch/urg: nothing, no job control).
+   Sent to the guest it would hit the stub process and break the host channel. */
 int kill(pid_t p, int s)
 {
+  if (p == 0 || p == getpid()) {
+    if (s <= 0 || s >= 32) { if (s == 0) return 0; errno = EINVAL; return -1; }
+    if (s == SIGKILL) _exit(128 + s);
+    if (s == SIGSTOP) return 0;
+    void (*h)(int) = signal(s, SIG_IGN);
+    if (h == SIG_ERR) { errno = EINVAL; return -1; }
+    signal(s, h);
+    if (h == SIG_IGN) return 0;
+    if (h != SIG_DFL) { h(s); return 0; }
+    if (s == SIGCHLD || s == SIGCONT || s == SIGSTOP || s == SIGTSTP || s == SIGTTIN || s == SIGTTOU || s == SIGURG || s == SIGWINCH) return 0;
+    _exit(128 + s);
+  }
   buf q = {0}; char ans[128];
   putf(&q, "{\"op\":\"kill\",\"pid\":%d,\"sig\":%d}", (int)p, s);
   return ask(&q, ans, sizeof ans) < 0 ? -1 : 0;
