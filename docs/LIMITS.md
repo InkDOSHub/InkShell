@@ -21,6 +21,7 @@ Numbers marked [CI] come from GitHub Actions runners; a real iPad/iPhone can be 
 | Issue | When | Workaround | State |
 |---|---|---|---|
 | A session about 2.5x slower in XeOS (realbench ~20000 ms instead of ~8000; a BusyBox loop ~5x slower), from the start, and a reload did not help | the page listened to XeOS's memory pressure (`PressureObserver`) while XeOS's "share memory info" option was on (owner's iPad, 13/12: loop 20000 = 4.73 s with it, 0.79 s with `?pressure=0`, 1.06 s with the option off) | fixed in build 339 (PRESSURE-OFF2: observer off by default, `?pressure=1` for tests) | fixed |
+| `alias \| cat` prints nothing and `jobs` shows no command text in `/bin/sh` scripts; `killall NAME` does not find a program a `/bin/sh` script left in the background (`ps aux` shows it) | `/bin/sh` (dash WebAssembly): the shell state is not carried into a pipeline's subshell, and background programs carry another process name | in your interactive shell both work; in scripts use `kill $!` / `kill PID` | ROADMAP COMPAT-FIX (COMPAT-SCORE 19/12) |
 | WebAssembly program hangs after ~20 s idle | only with `?net=0` | keep the network on (default) | ROADMAP IDLE-NET0 |
 
 ## Slow or limited
@@ -33,6 +34,7 @@ Numbers marked [CI] come from GitHub Actions runners; a real iPad/iPhone can be 
 | Memory | Linux gets 320 MB of RAM on Safari (Chrome/Edge: 1024 MB on an 8 GB+ computer, 512 MB on a phone) plus swap (zram + a swap disk in browser storage) | memtest 600 MB on 384 MB RAM passes; Settings > Memory > Test memory checks your device |
 | Storage | the browser decides how much the site may keep (Safari: a share of the device's free space; CI: about 1 GB). Linux shows only what the browser allows as free; past it you get `No space left on device` and everything keeps working | CI room for /data: 362 MB [CI] |
 | Writing near the storage limit | slower while the disk is almost full | 4-14 MB/s [CI] |
+| `ping` | no ICMP through the relay (the browser has only TCP over WebSocket): `ping` reports no answer even when the host is up | test a host with `curl -sI https://HOST` or `nc -z -w 5 HOST 443` |
 | Long downloads | the free relay closes a session after some hundred MB; `wget` and `apk` continue where they stopped (`wget -O -` to a pipe cannot continue) | |
 
 ## Against native iOS (same iPhone, item BENCH-IOS)
@@ -111,6 +113,19 @@ Lower ms is better, higher gain is better. "faster" = the WebAssembly catalog bu
 | files write 32 MB | - | 3.5 | page cache, not disk |
 | start 20 programs | - | 13.7 | - |
 | **total** | **35007** | **1277** | |
+
+## Linux and macOS commands (COMPAT-SCORE, CI WebKit, 19/12)
+
+92 everyday commands, typed as a tutorial types them, each result checked (`tests/compat/compat.sh`; details in `docs/COMPARE.md`). Bigger is better.
+
+| | Linux (56) | macOS Terminal (36) |
+|---|---|---|
+| out of the box | 39 (70%) | 9 (25%) |
+| after `apk add` of the missing packages | 50 (89%) | 11 (31%) |
+
+- Mac commands that work: `open`, `pbcopy`, `pbpaste`, `say`, `caffeinate`, `ssh` (`apk add openssh-client`), `zsh` (`apk add zsh`), `lsof`, `ifconfig`, `uptime`.
+- Missing or refused for now (COMPAT-FIX queued): `md5`, `shasum`, `sw_vers`, `ditto`, `brew`, `softwareupdate`, `mdfind`, and the BSD flags `sed -i ''`, `stat -f`, `date -v`, `top -l`.
+- No meaning here (they control macOS itself): `osascript`, `defaults`, `plutil`, `pmset`, `diskutil`, `networksetup`, `screencapture`, `sips`, `textutil`, `qlmanage`, `xattr`, `afplay`, `networkQuality`.
 
 ## Does not fit
 
