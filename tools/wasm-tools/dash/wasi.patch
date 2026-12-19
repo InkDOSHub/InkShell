@@ -1,6 +1,6 @@
 --- a/src/eval.c
 +++ b/src/eval.c
-@@ -62,6 +62,14 @@
+@@ -62,6 +62,12 @@
  #include "error.h"
  #include "show.h"
  #include "mystring.h"
@@ -9,23 +9,15 @@
 +#include <fcntl.h>
 +#include <string.h>
 +#include <sys/wait.h>
-+STATIC int ink_backdirect1(union node *, int);
-+int ink_bgdirect(struct job *, union node *, union node *);
 +#endif
  #ifndef SMALL
  #include "myhistedit.h"
  #endif
-@@ -495,7 +503,17 @@
+@@ -495,7 +501,11 @@
  		goto nofork;
  	}
  	jp = makejob(n, 1);
 +#ifdef __wasi__
-+	/* COMPAT-FIX: `cmd &` of one external command starts cmd here ($! = its pid, killall finds it at once), no new dash */
-+	if (backgnd && !n->nredir.redirect && !lookupvar("INK_DASH_SUBNEW") && ink_backdirect1(n->nredir.n, 0) == 1 &&
-+	    ink_bgdirect(jp, n, n->nredir.n)) {
-+		INTON;
-+		return 0;
-+	}
 +	if (ink_forkshell(jp, n, backgnd, -1) == 0) {
 +#else
  	if (forkshell(jp, n, backgnd) == 0) {
@@ -33,7 +25,7 @@
  		flags |= EV_EXIT;
  		if (backgnd)
  			flags &=~ EV_TESTED;
-@@ -555,6 +565,200 @@
+@@ -555,6 +565,164 @@
   * of all the rest.)
   */
  
@@ -118,42 +110,6 @@
 +	    (!strcmp(n->ncmd.args->narg.text, "echo") || !strcmp(n->ncmd.args->narg.text, "printf")))
 +		return 2;
 +	return 0;
-+}
-+
-+int ink_bgjob(struct job *, union node *, pid_t);
-+
-+/* COMPAT-FIX: start a background external command here like a pipeline element; stdin from /dev/null as for any
-+ * background job without job control. 0 = it did not start (the caller then uses a new dash, which shows the error) */
-+int
-+ink_bgdirect(struct job *jp, union node *bg, union node *n)
-+{
-+	struct jmploc jmploc;
-+	struct jmploc *volatile savehandler = handler;
-+	volatile int s0 = -1;
-+	int ex, nul, sst = exitstatus;
-+
-+	flushall();
-+	if (!jobctl && (nul = open("/dev/null", O_RDONLY)) >= 0) {
-+		s0 = fcntl(0, F_DUPFD, 10);
-+		dup2(nul, 0);
-+		close(nul);
-+	}
-+	ink_lastpid = 0;
-+	ex = setjmp(jmploc.loc);
-+	if (!ex) {
-+		handler = &jmploc;
-+		ink_pipemode = 1;
-+		evaltree(n, 0);
-+	}
-+	handler = savehandler;
-+	ink_pipemode = 0;
-+	exitstatus = sst;
-+	flushall();
-+	if (s0 >= 0) {
-+		dup2(s0, 0);
-+		close(s0);
-+	}
-+	return !ex && ink_bgjob(jp, bg, ink_lastpid);
 +}
 +
 +/*
