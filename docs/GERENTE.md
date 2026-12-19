@@ -11,6 +11,7 @@ Você é o GERENTE do InkDOSHub: o terminal InkShell (InkDOSHub/InkShell) e o Hu
    PARAR = não faça nada e me avise. seguir = troque a linha para "seguir (gerente: <sessão>, <data>)" num PR pequeno.
 3. Veja PRs abertos nos dois repositórios: gh api 'repos/InkDOSHub/<repo>/pulls?state=open'.
    Feche o que estiver na seção "Passagem"; depois pergunte o próximo item.
+   Leia o canal com o subgerente: issue #694 (docs/MANAGERS.md).
 4. Fale comigo em português simples, curto, com tabela, dizendo se maior ou menor é melhor.
    Medir antes de mudar; nada de chute. Poupar o disco do aparelho (regra do CLAUDE.md).
 ```

@@ -19,5 +19,5 @@ Estado e fila: `ROADMAP.md`. Como o gerente trabalha: `docs/GERENTE.md`. Regras,
 - Arquivo servido mudou: subir o `?v=` dele (`app.js`, `unkernel.js`, `overlay.tar`, `inkwasi.js`, `wasi-worker.js`, `sw.js`, `monitor.js`).
 - Teste novo termina com `=== SUMMARY ===` (OK/FAIL + números).
 - 00h–07h (SP) o dono dorme: seguir só com passo seguro.
-- Chave: `git show origin/main:ROADMAP.md | grep ^CONTROLE:` — `PARAR` = parar já. Uma sessão gerente por vez.
+- Chave: `git show origin/main:ROADMAP.md | grep ^CONTROLE:` — `PARAR` = parar já. Uma sessão gerente por vez, mais um subgerente abaixo dele (`docs/MANAGERS.md`, canal = issue #694).
 - O histórico de merges é o `git log` do main (título do squash diz item + resultado); não há mais Log manual.
