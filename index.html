@@ -222,7 +222,7 @@
     <div class="nota">To start over, see <em>Erase and start from zero</em> in the danger zone below.</div>
   </fieldset>
   <fieldset id="danger" class="danger"><legend>Danger zone</legend>
-    <p class="aviso"><strong>The defaults are the tested ones.</strong> On iPhone, iPad, Safari and XeOS (WebKit) they were measured for this device: 1 core, 320 MB of Linux RAM, swap on with 8 GB. There the whole tab gets about 2 GB on iPhone and 3 GB on iPad (measured), and Safari closes it when it is passed. The page itself already uses about 0.8 GB more than the Linux RAM: 320 MB peaks near 1.1 GB, 640 MB near 1.5 GB, 1 GB near 1.8 GB. More RAM runs bigger programs without swap, but brings that moment closer (a 6.9 GB memory test passed with the defaults, through swap). Memory goes up to what this device holds (iPhone 1 GB, iPad 2 GB). If a start fails, the next one goes back to 320 MB.</p>
+    <p class="aviso"><strong>The defaults are the tested ones.</strong> On iPhone, iPad, Safari and XeOS (WebKit) they were measured for this device: 1 core, Linux RAM 1 GB on iPhone and 1.75 GB on iPad (320 MB elsewhere or when the page is not cross-origin isolated), swap on with 8 GB. There the whole tab gets about 2 GB on iPhone and 3 GB on iPad (measured), and Safari closes it when it is passed. The page itself already uses about 0.8 GB more than the Linux RAM: 320 MB peaks near 1.1 GB, 640 MB near 1.5 GB, 1 GB near 1.8 GB. More RAM runs bigger programs without swap, but brings that moment closer (a 6.9 GB memory test passed with the defaults, through swap). Memory goes up to what this device holds (iPhone 1 GB, iPad 2 GB). If a start fails, the next one goes back to 320 MB.</p>
     <p class="aviso">These controls are meant for desktop browsers (Chrome, Edge, Brave or Firefox on a Windows or Linux PC), which give a page much more memory. Change them only if you know why, then press <em>Restart with these settings</em>.</p>
     <div id="res">
     <div class="fila"><span>Cores</span><select id="cpu-r" aria-label="Cores"></select><span class="v" id="cpu-v" hidden></span></div>
@@ -329,7 +329,7 @@
           <p>Think of a hybrid car. <strong>RAM is the battery</strong>: fast, but small. <strong>Swap is the gasoline</strong>: slower, but it keeps you going when the battery runs out. The tab has a hard limit, about 1 GB on iPhone and iPad Safari, and Safari closes the page if it is passed.</p>
           <ul>
             <li><strong>Calibrate and tune</strong> (Settings, Memory; only when you press it) and <code>memtest</code> measure what this device can take. Calibrate can only keep or lower the Linux RAM, never raise it.</li>
-            <li><strong>Defaults</strong>: Linux gets 320 MB of RAM in WebKit. Past that, a compressed part in RAM (zram) comes first, then a swap disk in this browser's private storage (OPFS). The page cleans up network garbage every 2 MB received.</li>
+            <li><strong>Defaults</strong>: Linux gets 1 GB of RAM on iPhone and 1.75 GB on iPad (measured 19/12: the page settles at about the Linux RAM plus a fixed part, and work garbage does not pile up), 320 MB in other WebKit browsers. Past that, a compressed part in RAM (zram) comes first, then a swap disk in this browser's private storage (OPFS). The page cleans up network garbage every 2 MB received.</li>
             <li><strong>Trade-offs</strong>: the network relay's Turnstile check costs page memory; unused JavaScript garbage builds up near 750 MB before Safari cleans it; WebAssembly memory never shrinks once grown; swap makes room for Linux, but it does not give page memory back.</li>
             <li><strong>Cores</strong>: 1 is the default. More cores only help parallel work: on an iPhone <code>bench --par</code> was 1.7x faster with 2 cores and 2.4x with 4 (higher is better). An idle extra core costs about 12% speed and 16 MB of RAM.</li>
             <li><strong>Memory limit test</strong> (Settings, Memory): 4 programs fill memory to 85% of RAM + swap while SQLite runs queries, with live bars and peaks, then every byte is read back. On an iPhone 17 Pro Max: 6.9 GB checked on 304 MB of RAM, swap peak 6.7 GB, about 3 minutes.</li>
@@ -393,7 +393,7 @@
 <script src="vendor/xterm-addon-web-links.js?v=1"></script>
 <script src="vendor/xterm-addon-search.js?v=1"></script>
 <script src="roomlab.js?v=4"></script>
-<script src="app.js?v=400"></script>
+<script src="app.js?v=402"></script>
 <script src="monitor.js?v=11"></script>
 </body>
 </html>
