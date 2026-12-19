@@ -58,6 +58,9 @@ elif [ -n "${_tz-}" ]; then
   rm -f /run/inksoc-localtime
 fi
 unset _a _tz _tzn _b
+# OS-SERVICES: unkernel's init is not OpenRC, so rc-service (apk add openrc) refused to start anything ("openrc did not boot")
+# until /run/openrc/softlevel exists, as in a container. /run is in memory: nothing written to the disk.
+mkdir -p /run/openrc && [ -e /run/openrc/softlevel ] || echo default > /run/openrc/softlevel
 # item KWAPK-GREP (owner's iPhone 12/12: a mistyped command printed "grep: (standard input): binary file matches" twice): unkernel's
 # command-not-found installer reads the Alpine index (a tar: binary) with "zcat | grep -F cmd:". BusyBox grep printed the lines; the
 # WebAssembly GNU grep (M15b, ahead on PATH) prints only that message, so its list of installable commands came out empty and no
@@ -288,3 +291,9 @@ fi
 # item SH-DEFAULT (owner 8/12): /bin/sh = dash for scripts, the login shell stays BusyBox ash. NOT done here: dash is a WebAssembly
 # program and the page's host (inkwasi.js) answers only after this script ends; the page then runs `inksh auto` (self-test,
 # BusyBox fallback, escape hatch `inksh busybox`). Per-command dispatchers here keep `#!/bin/busybox sh` (a WASM start ~40 ms).
+# OS-SERVICES: services added with "rc-update add NAME" (apk add openrc) start at boot, as on Alpine; in the background so the
+# terminal does not wait for them. Only when the default runlevel has a service: no openrc, no work.
+[ -f /etc/rc.conf ] && grep -q '^#rc_sys=""' /etc/rc.conf && sed -i 's/^#rc_sys=""/rc_sys="lxc" # InkShell: unkernel boots, not OpenRC/' /etc/rc.conf
+if [ -x /sbin/openrc ] && [ -n "$(ls /etc/runlevels/default 2>/dev/null)" ]; then
+  ( /sbin/openrc default ) > /run/inksoc-services.log 2>&1 < /dev/null &
+fi
