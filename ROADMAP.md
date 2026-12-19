@@ -17,6 +17,11 @@ more credit; an earlier owner decision is not undone without new data (example: 
    page can change (developer, r/iosapps 11/2026): no native iOS apps inside, no other cameras, nothing runs with the phone locked,
    iPhone mouse input coarser than on the iPad; and no service worker (WKWebView app-bound domains).
 
+**Goal (owner 19/12)**: close to 1:1 with the Linux and macOS terminals, a very capable terminal at close to native speed with
+advanced tools, and the functions of a standard OS without problems. Measured, bigger is better: COMPAT-SCORE (`tests/compat/compat.sh`:
+Linux, macOS and OS sections) and realbench time against native on the same device (smaller is better). Where the browser makes
+1:1 impossible (no ICMP, nothing runs with the page hidden on iOS, no inbound connections), the terminal says so and LIMITS lists it.
+
 Short on purpose (owner 14/12: simplify). Every finished item, all old queues, points and measurements up to 14/12:
 `docs/history/ROADMAP-until-2026-12-14.md`. What was merged and why: `git log` of `main` (squash titles).
 

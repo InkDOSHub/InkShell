@@ -37,7 +37,7 @@ async function run(cmd, ms) {
   for (;;) { out = await screen(); if (out.includes(`CS${k}-2E`) || Date.now() - t0 > ms) break; await p.waitForTimeout(1000); }
   return { out, s: Math.round((Date.now() - t0) / 1000), done: out.includes(`CS${k}-2E`) };
 }
-const grab = async (f) => (await run(`cat ${f}`, 60000)).out.split('\n').filter((l) => /^(linux|mac) |^COMPAT|^--- /.test(l)).join('\n');
+const grab = async (f) => (await run(`cat ${f}`, 60000)).out.split('\n').filter((l) => /^(linux|mac|os) |^COMPAT|^--- /.test(l)).join('\n');
 try {
   await p.goto(`http://localhost:8137/index.html?engine=unkernel&wisp=${encodeURIComponent(CI_RELAY)}&tsk=${TSK_PASS}`);
   await p.evaluate(() => { if (!w) $('start').click(); });
