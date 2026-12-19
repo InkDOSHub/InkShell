@@ -84,7 +84,6 @@ try {
   // test quota (102-117 MB of the 200 MB written, failing SWAP-SHRINK in 2 of 6 red runs). Wait for them, then count what was planted.
   for (let i = 0; i < 30 && (R.f2b = await files(p)).mb >= 40; i++) await p.waitForTimeout(1000);
   say(`[${TAG}] before planting: ${R.f2b.text}`);
-  say('[PROBE] ' + await p.evaluate(() => ['s4p0', 's4p1', 's4p2'].map((k) => k + '=' + localStorage.getItem(k)).join(' ')));
   await lim(p.evaluate(async () => {
     const kw = await (await navigator.storage.getDirectory()).getDirectoryHandle('kwdisk', { create: true });
     const d = await kw.getDirectoryHandle('inkswap3', { create: true });

@@ -58,7 +58,7 @@ function tzArgs() {
 }
 const CONSOLE_USER = (new URLSearchParams(location.search).get('user') || 'root').replace(/[^a-z0-9_-]/g, '') || 'root';
 const OVERLAY = new URL('overlay.tar?v=180', location.href).href;
-const MIRROR_TXT = new URL('catalog/mirror.txt?v=9', location.href).href;
+const MIRROR_TXT = new URL('catalog/mirror.txt?v=10', location.href).href;
 // DOOR-CACHE (owner 18/12: XeOS downloaded everything again at every reload): with no service worker controlling the page,
 // the page itself keeps its versioned files (?v=, ?sha=: the bytes never change) in the Cache Storage the service worker
 // uses, and reads them from there first, as sw.js does. Written once per version; older versions of the file are dropped.
@@ -301,6 +301,18 @@ async function snapMeta() {
     const f = await (await d.getFileHandle('snap.bin')).getFile();
     return f.size === meta.bytes ? meta : null; // the state file is written last: a save cut short has none (or the old size)
   } catch (e) { return null; }
+}
+// SNAP-PARTIAL (DASH-BG, 19/12): a page closed or killed while saving leaves snap.bin without snap.json (written last). snapMeta
+// then offers nothing, and the cut-short file stayed on the device for good ([CI-WebKit] s4: ~10 MB left after a close right
+// after memtest). Removed at boot once it has not changed for 30 s (another tab may still be writing it).
+async function snapPartialDrop() {
+  try {
+    const d = await (await navigator.storage.getDirectory()).getDirectoryHandle(SNAP_DIR);
+    try { await d.getFileHandle('snap.json'); return 0; } catch (e) {}
+    let f = null; try { f = await (await d.getFileHandle('snap.bin')).getFile(); } catch (e) {}
+    if (f && Date.now() - f.lastModified < 30000) return 0;
+    await snapDrop(); return f ? f.size : -1;
+  } catch (e) { return 0; }
 }
 async function snapLoad() {
   const d = await (await navigator.storage.getDirectory()).getDirectoryHandle(SNAP_DIR);
@@ -929,7 +941,7 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
       if (meta) {
         const yes = q.get('ukrestore') === '1' ? true : await new Promise((res) => { snapAnswer = res; emit({ type: 'snap-ask', at: meta.at }); });
         if (yes) { restoring = meta; mem = meta.mem; cpus = meta.cpus; info.restoring = { at: meta.at, mb: Math.round(meta.bytes / MiB) }; } else await snapDrop();
-      }
+      } else info.snapPartial = await snapPartialDrop();
     }
     try { sessionStorage.removeItem('uk-norestore'); } catch (e) {}
     // test (owner 29/11): ?smp=1 runs the kernel in Web Workers, as unkernel.dev does for more than 1 CPU (needs a
@@ -1178,9 +1190,8 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
     // leaves the screen (XeOS may add its picker after the page loads). ?uksnap=1 or ?ukhold=1: everywhere (tests).
     const snapHere = () => q.get('uksnap') === '1' || q.get('ukhold') === '1' || (WEBKIT && !window.showDirectoryPicker) || /Android/.test(navigator.userAgent);
     info.snapHere = snapHere;
-    const PR = (k, o) => { try { localStorage.setItem(k, JSON.stringify(Object.assign({ t: Date.now() }, o))); } catch (e) {} }; // PROBE (not for merge)
-    document.addEventListener('visibilitychange', () => { if (document.hidden && snapHere()) { PR('s4p0', { start: 1 }); Promise.resolve(snapSave()).then((r) => PR('s4p0', { r: String(r), keepSwap })); } });
-    if (swapSpecs) addEventListener('pagehide', (ev) => { PR('s4p1', { persisted: ev.persisted, keepSwap, vm: !!vm, snapBusy: String(info.snap) }); if (ev.persisted || keepSwap) return; if (!vm) return; try { vm.stop(); } catch (e) {} swapClean(20).then((l) => PR('s4p2', { left: l.length, names: l.slice(0, 3), freed: l.freed })).catch((e) => PR('s4p2', { err: String(e) })); });
+    document.addEventListener('visibilitychange', () => { if (document.hidden && snapHere()) snapSave(); });
+    if (swapSpecs) addEventListener('pagehide', (ev) => { if (ev.persisted || keepSwap) return; if (!vm) return; try { vm.stop(); } catch (e) {} swapClean(20).catch(() => {}); });
     document.addEventListener('visibilitychange', () => { if (document.hidden && vm) Promise.resolve(vm.sync()).catch(() => {}); });
   }
 
