@@ -1,0 +1,61 @@
+// item COMPAT-SCORE (owner 19/12, "medir"): how close the terminal is to Linux and to the macOS Terminal, measured.
+// Puts tests/compat/compat.sh into the guest and runs it twice: out of the box, then with --install (apk add of the missing
+// packages, through the CI relay, which reaches dl-cdn.alpinelinux.org). Each line: OK / FAIL / MISS (apk:PKG).
+// usage: BROWSER=webkit node tests/compat-score.mjs   (INSTALL=0: only the first run)
+import http from 'node:http';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const pw = await import(process.env.PW || 'playwright');
+const WK = process.env.BROWSER !== 'chromium', TAG = WK ? '[CI-WebKit]' : '[CI-Chromium]';
+const CI_RELAY = process.env.CI_RELAY || 'wss://wisp-ci.feitores-varanda-0a.workers.dev/', TSK_PASS = '1x00000000000000000000BB';
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.txt': 'text/plain' };
+const root = process.cwd();
+const srv = http.createServer((req, res) => {
+  const u = new URL(req.url, 'http://x'), p = path.join(root, decodeURIComponent(u.pathname));
+  if (!p.startsWith(root) || !fs.existsSync(p) || !fs.statSync(p).isFile()) { res.writeHead(404); res.end(); return; }
+  const size = fs.statSync(p).size, h = { 'content-type': TYPES[path.extname(p)] || 'application/octet-stream', 'accept-ranges': 'bytes', 'cache-control': 'no-store' };
+  const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+  if (m) {
+    const a = m[1] ? +m[1] : size - +m[2], b = m[1] && m[2] ? Math.min(+m[2], size - 1) : size - 1;
+    res.writeHead(206, { ...h, 'content-range': `bytes ${a}-${b}/${size}`, 'content-length': b - a + 1 });
+    fs.createReadStream(p, { start: a, end: b }).pipe(res);
+  } else { res.writeHead(200, { ...h, 'content-length': size }); fs.createReadStream(p).pipe(res); }
+}).listen(8137);
+let err = '', out1 = '', out2 = '';
+const ctx = await (WK ? pw.webkit : pw.chromium).launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 'compat-')), { viewport: { width: 1200, height: 900 } });
+const p = ctx.pages()[0] || await ctx.newPage();
+p.on('dialog', (d) => d.accept().catch(() => {}));
+const screen = () => p.evaluate(() => { const b = term.buffer.active; let s = ''; for (let i = 0; i < b.length; i++) s += (b.getLine(i)?.translateToString(true) || '') + '\n'; return s; });
+let n = 0;
+async function run(cmd, ms) {
+  const k = ++n, t0 = Date.now();
+  await p.evaluate(() => term.clear());
+  await p.evaluate((t) => send(t), `clear; ${cmd}; echo CS${k}-$((1+1))E\r`);
+  let out = '';
+  for (;;) { out = await screen(); if (out.includes(`CS${k}-2E`) || Date.now() - t0 > ms) break; await p.waitForTimeout(1000); }
+  return { out, s: Math.round((Date.now() - t0) / 1000), done: out.includes(`CS${k}-2E`) };
+}
+const grab = async (f) => (await run(`cat ${f}`, 60000)).out.split('\n').filter((l) => /^(linux|mac) |^COMPAT|^--- /.test(l)).join('\n');
+try {
+  await p.goto(`http://localhost:8137/index.html?engine=unkernel&wisp=${encodeURIComponent(CI_RELAY)}&tsk=${TSK_PASS}`);
+  await p.evaluate(() => { if (!w) $('start').click(); });
+  await p.waitForFunction(() => !!w && bootTail === null, null, { timeout: 240000, polling: 500 });
+  await p.waitForTimeout(3000);
+  const sh = fs.readFileSync(path.join(root, 'tests/compat/compat.sh'), 'utf8');
+  await p.evaluate((t) => w.postMessage({ type: 'put', name: '/tmp/compat.sh', file: new File([t], 'compat.sh') }), sh);
+  await p.waitForTimeout(3000);
+  if (process.env.DEBUG_CMD) { const d = await run(process.env.DEBUG_CMD, 120000); console.log('DEBUG:\n' + d.out.trim()); throw new Error('debug only'); }
+  let r = await run('sh /tmp/compat.sh > /tmp/c1.txt 2>&1; tail -n 1 /tmp/c1.txt', 600000);
+  console.log(`plain run ${r.s} s`); out1 = await grab('/tmp/c1.txt');
+  if (process.env.INSTALL !== '0') { r = await run('sh /tmp/compat.sh --install > /tmp/c2.txt 2>&1; tail -n 1 /tmp/c2.txt', 1500000); console.log(`install run ${r.s} s`); out2 = await grab('/tmp/c2.txt'); }
+} catch (e) { err = String(e && e.stack || e).slice(0, 300); }
+const s1 = (/^COMPAT.*$/m.exec(out1) || [''])[0], s2 = (out2.match(/^COMPAT.*$/gm) || []).pop() || '';
+const sum = ['=== SUMMARY ===', `${TAG} COMPAT-SCORE: everyday Linux and macOS Terminal commands, each run and its result checked (tests/compat/compat.sh)`,
+  out1, out2 ? '--- with --install (apk add of the missing packages) ---\n' + out2.split('--- after apk add')[1] : '',
+  `out of the box: ${s1 || 'missing'}`, out2 ? `after apk add: ${s2 || 'missing'}` : '',
+  `RESULT ${!err && s1 && (process.env.INSTALL === '0' || s2) ? 'OK (measure)' : 'FAIL'}${err ? '; ERROR ' + err : ''}`].filter(Boolean).join('\n');
+console.log(sum);
+if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, '```\n' + sum + '\n```\n');
+await ctx.close(); srv.close(); process.exit(sum.includes('RESULT OK') ? 0 : 1);

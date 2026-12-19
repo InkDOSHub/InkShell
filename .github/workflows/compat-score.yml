@@ -1,0 +1,27 @@
+name: COMPAT-SCORE Linux and macOS commands
+# Item COMPAT-SCORE (measure): everyday Linux and macOS Terminal commands run in the page, out of the box and after apk add.
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['tests/compat-score.mjs', '.github/workflows/compat-score.yml', 'tests/compat/compat.sh']
+  pull_request:
+    paths: ['tests/compat-score.mjs', '.github/workflows/compat-score.yml', 'tests/compat/compat.sh']
+  workflow_dispatch:
+jobs:
+  compat:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: Playwright 1.65.1 (WebKit)
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
+      - name: COMPAT-SCORE [CI-WebKit]
+        timeout-minutes: 30
+        env: { BROWSER: webkit }
+        run: timeout 1750 node tests/compat-score.mjs 2>&1 | tee compat.log; grep -q 'RESULT OK' compat.log
+      - name: Summary
+        if: always()
+        run: sed -n '/=== SUMMARY ===/,$p' compat.log | tail -n 110
