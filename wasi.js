@@ -375,7 +375,10 @@ export function runModule({ bytes, key = null, module = null, self: SELF = '', p
   // WASI fd -> Linux fd; 3... = the preopens (see "Folders" above)
   const fds = new Map([[0, 0], [1, 1], [2, 2]]);
   const pre = new Map();
-  let nextFd = 3;
+  // SH-SIG: a preopen's folder for path calls, kept apart from fds: a shell may put its own file on the preopen's number
+  // (dash: exec 3>f) and paths on that number must still reach the folder; closing that file gives the number back to it
+  const preL = new Map();
+  let nextFd = 3, ctlNext = 1000; // SH-SIG: host channels far above the 3-9 a shell script uses
   // HELLO-PREFETCH: what every program asks first (folder, "/" opened, fstat + F_GETFL + is-a-terminal of 0-2) in ONE call of the stub
   // (nr 1002) instead of ~5; a stub without it answers ENOSYS (-38). INK_NOPREFETCH=1 = the test's "before".
   let preRoot = -1, preCwd = null;
@@ -395,7 +398,7 @@ export function runModule({ bytes, key = null, module = null, self: SELF = '', p
     }
   }
   const opendir = (p) => { if (p === '/' && preRoot >= 0) { const f = preRoot; preRoot = -1; return f; } return sys(257, [-100, BASE, 0x10000 | 0x80000], cstr(p)).r; };
-  const preopen = (lfd, name) => { if (lfd >= 0) { fds.set(nextFd, lfd); pre.set(nextFd++, name); if (trimOn) openFl.set(lfd, 0); } }; // opened O_DIRECTORY here: no O_APPEND/O_NONBLOCK, wasi-libc's fdstat per open needs no fcntl
+  const preopen = (lfd, name) => { if (lfd >= 0) { fds.set(nextFd, lfd); preL.set(nextFd, lfd); pre.set(nextFd++, name); if (trimOn) openFl.set(lfd, 0); } }; // opened O_DIRECTORY here: no O_APPEND/O_NONBLOCK, wasi-libc's fdstat per open needs no fcntl
   let slot = null, vroot = -1, cwdFd = -1, rootFd = -1, shellCwd = '/', cwdChanged = false; // shellCwd: what ashell_getcwd answers (a-Shell builds, item AS1)
   const hints = []; // { h: path without the leading "/" or "./", abs: it began with "/" }
   const strip = (x) => { for (;;) { if (x[0] === '/') x = x.slice(1); else if (x.startsWith('./')) x = x.slice(2); else if (x === '.') x = ''; else break; } return x.replace(/\/+$/, ''); };
@@ -560,13 +563,13 @@ export function runModule({ bytes, key = null, module = null, self: SELF = '', p
     // close-on-exec in the guest: a child gets only what spawn puts on its 0/1/2.
     if (q.op === 'dup' || q.op === 'dup2') {
       const a = q.op === 'dup' ? q.fd | 0 : q.from | 0, la = L(a);
-      if (la == null || pre.has(a) || ctls.has(a)) return { error: 8, msg: q.op };
+      if (la == null || isDir0(a) || ctls.has(a)) return { error: 8, msg: q.op }; // a preopen's folder is not the shell's file
       const used = (g) => { for (const v of fds.values()) if (v === g) return true; return false; };
       if (q.op === 'dup2') {
-        const b = q.to | 0; if (b < 0 || pre.has(b)) return { error: 8, msg: 'dup2' };
+        const b = q.to | 0; if (b < 0 || ctls.has(b)) return { error: 8, msg: 'dup2' };
         if (a === b) return { fd: b };
-        ctls.delete(b); dirs.delete(b);
-        const lb = L(b);
+        dirs.delete(b);
+        const lb = isDir0(b) ? null : L(b); // on a preopen's number: a new descriptor, the folder stays for path calls
         if (lb != null) { const { r } = sys(33, [la, lb]); if (r < 0) return { error: errno(r), msg: 'dup2' }; }
         else {
           let g;
@@ -613,9 +616,11 @@ export function runModule({ bytes, key = null, module = null, self: SELF = '', p
   const dv = () => new DataView(mem.buffer);
   const u8 = () => new Uint8Array(mem.buffer);
   const L = (fd) => fds.get(fd);
+  const P = (fd) => (preL.has(fd) ? preL.get(fd) : fds.get(fd)); // SH-SIG: the Linux fd for a path call on fd
+  const isDir0 = (fd) => pre.has(fd) && fds.get(fd) === preL.get(fd); // a preopen number still holding its folder
   const str = (p, n) => dec.decode(u8().slice(p, p + n));
   // a-Shell's wasi-libc (no preopen of the folder) calls path_open & co with dirfd = AT_FDCWD (-2 in wasi-libc, -100 in musl headers): the process's own folder, as Linux openat
-  const at = (fd, p) => (fd === -2 || fd === -100 ? -100 : fd === vroot ? (pick(p) ? rootFd : cwdFd) : L(fd)); // the Linux fd for a path on fd
+  const at = (fd, p) => (fd === -2 || fd === -100 ? -100 : fd === vroot ? (pick(p) ? rootFd : cwdFd) : P(fd)); // the Linux fd for a path on fd
   const pathCall = (nr, fd, p, n, extra = [], outLen = 0) => {
     let s = str(p, n); const lfd = at(fd, s); if (lfd == null) return { r: -9 };
     if ((fd === -2 || fd === -100) && cwdChanged && s[0] !== '/') s = shellCwd + '/' + s; // after ashell_chdir
@@ -800,6 +805,13 @@ export function runModule({ bytes, key = null, module = null, self: SELF = '', p
     fd_pread: (fd, iov, n, off, np) => iot(0, np, () => done(read(fd, iov, n, Number(off)), np)),
     fd_close: (fd) => {
       if (ctls.delete(fd)) return 0; const lfd = L(fd); if (lfd == null) return 8;
+      if (pre.has(fd)) { // SH-SIG: the shell's file on a preopen's number goes; the folder never closes
+        if (lfd === preL.get(fd)) return 8;
+        let c = 0; for (const x of fds.values()) if (x === lfd) c++;
+        fds.set(fd, preL.get(fd)); tcp.delete(fd);
+        if (c === 1) { kinds.delete(lfd); RA.delete(lfd); openFl.delete(lfd); scs.delete(lfd); roL.delete(lfd); sys(3, [lfd]); }
+        return 0;
+      }
       if (lazyOn && fd > 2 && roL.has(lfd) && !noRA.has(lfd) && !pre.has(fd)) { // CLOSE-LAZY
         let c = 0; for (const x of fds.values()) if (x === lfd) c++;
         if (c === 1) {
@@ -891,7 +903,7 @@ export function runModule({ bytes, key = null, module = null, self: SELF = '', p
       if (m) return tcpOpen(m, fdp);
       const fm = pre.has(fd) && n < 32 && /^\/?dev\/inksoc\/fd\/(\d{1,9})$/.exec(str(p, n));
       if (fm) { const k = +fm[1]; if (!adopt.delete(k)) return 8; dv().setUint32(fdp, k, true); return 0; }
-      if (pre.has(fd) && n < 16 && /^\/?dev\/inksoc$/.test(str(p, n))) { const nfd = nextFd++; ctls.set(nfd, { inb: '', out: new Uint8Array(0), dec: new TextDecoder() }); dv().setUint32(fdp, nfd, true); return 0; }
+      if (pre.has(fd) && n < 16 && /^\/?dev\/inksoc$/.test(str(p, n))) { const nfd = ctlNext++; ctls.set(nfd, { inb: '', out: new Uint8Array(0), dec: new TextDecoder() }); dv().setUint32(fdp, nfd, true); return 0; }
       const rd = (rb & 2n) !== 0n, wr = (rb & 0x40n) !== 0n || (fdflags & 1) !== 0;
       let fl = (oflags & 2) ? 0x10000 : wr ? (rd ? 2 : 1) : 0;
       if (oflags & 1) fl |= 0x40; if (oflags & 4) fl |= 0x80; if (oflags & 8) fl |= 0x200;
@@ -918,12 +930,12 @@ export function runModule({ bytes, key = null, module = null, self: SELF = '', p
         }
       }
       { const k = kinds.get(r); if (!k) openFl.set(r, fl & 0xc00); } // FILE-RT: its O_APPEND/O_NONBLOCK, for fd_fdstat_get without fcntl
-      if (scOn && vroot < 0 && ((oflags & 2) || r0 === -21)) { const pl = L(fd), pn = normP(str(p, n)); if (pl != null && pl >= 0 && pn != null) opened.set(nfd, [pl, pn]); }
+      if (scOn && vroot < 0 && ((oflags & 2) || r0 === -21)) { const pl = P(fd), pn = normP(str(p, n)); if (pl != null && pl >= 0 && pn != null) opened.set(nfd, [pl, pn]); }
       return 0;
     },
     path_filestat_get: (fd, lookup, p, n, sp) => {
       if (scOn && vroot < 0 && !cwdChanged) { // STAT-MANY-FIX
-        const q = str(p, n), lfd = L(fd), fl = lookup & 1 ? 0 : 0x100;
+        const q = str(p, n), lfd = P(fd), fl = lookup & 1 ? 0 : 0x100;
         if (lfd != null && lfd >= 0) {
           const st = statCached(lfd, q, fl);
           if (st) { filestat(st, sp); return 0; }
