@@ -1,0 +1,28 @@
+name: NODE-WEBKIT node -e in WebKit vs Chromium
+# Item NODE-WEBKIT (measure first): why `node -e` (apk add nodejs) fails in WebKit and works in Chromium.
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['tests/node-webkit.mjs', '.github/workflows/node-webkit.yml']
+  workflow_dispatch:
+jobs:
+  node:
+    strategy:
+      fail-fast: false
+      matrix: { browser: [webkit, chromium] }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: Playwright 1.65.1
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps ${{ matrix.browser }}'
+      - name: NODE-WEBKIT [${{ matrix.browser }}]
+        timeout-minutes: 35
+        env: { BROWSER: '${{ matrix.browser }}' }
+        run: timeout 2050 node tests/node-webkit.mjs 2>&1 | tee node.log; grep -q 'RESULT OK' node.log
+      - name: Summary
+        if: always()
+        run: sed -n '/=== SUMMARY ===/,$p' node.log | tail -n 150
