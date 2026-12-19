@@ -136,7 +136,8 @@ Page memory, MB, smaller is better:
 |---|---|---|---|
 | [CI-WebKit] RAM 1024, isolated | 539 | 1722-1778 | 1512-1550 (+23 lap 1 -> 4) |
 | [CI-WebKit] RAM 1024, not isolated | 473 | 3804-4101 | 3111-3150 |
-| owner's iPhone 17 Pro Max, RAM 1024, after 2 laps + a session save | - | - | ~1216 (768 MB room left of 1984) |
+| owner's iPhone 17 Pro Max, RAM 1024, after 2 and 3 laps (paste check, 13/13 OK) | - | - | ~1216 (768 MB room left of 1984, same after 2 and 3 laps) |
+| owner's iPad A16, RAM 1792, after 3 laps (paste check, 13/13 OK) | - | - | ~1984 (1024 MB room left of 3008) |
 
 A lap: write 200 MB in ~, sha256sum it (BusyBox and WebAssembly), `memtest` 90% of the RAM, delete (`tests/mem-ceiling.mjs`).
 
