@@ -29,6 +29,12 @@ sec() { # print section $1 (a line "@name" starts one; the text runs to the next
   Cmd+C / Cmd+V      with a keyboard: copy the selection / paste
   say TEXT           speak it aloud with this device's voices (say -v pt-BR olá; echo hi | say)
   caffeinate [CMD]   keep the screen on: until Ctrl-C, -t SECONDS, or while CMD runs
+@ mac Mac commands
+  open, pbcopy, pbpaste, say, caffeinate, ssh (apk add openssh-client), zsh (apk add zsh) work as on a Mac
+  md5 FILE / shasum -a 256 FILE   checksums, Mac output      sw_vers   system name and version
+  ditto SRC DST      copy a folder (dates and modes kept)       mdfind TEXT   find files in ~ by name or text
+  brew install X     = apk add X (also uninstall, search, upgrade)   softwareupdate -l / -i -a   Alpine updates
+  sed -i '' ...  stat -f %z FILE  date -v+1d  top -l 1   the Mac forms work when you type them
 @ apk Packages (apk)
   apk add NAME       install a program (a WebAssembly build when the catalog has one, else Alpine's)
   apk del NAME       remove it               apk search NAME    find one
@@ -65,14 +71,15 @@ sec() { # print section $1 (a line "@name" starts one; the text runs to the next
 T
 }
 case $1 in
-  '') for s in start files clipboard apk wasm network speed shell keys; do sec $s; echo; done ;;
-  -h|--help) echo "usage: help [TOPIC|COMMAND]   topics: files clipboard apk wasm network speed shell keys" ;;
-  start|files|clipboard|apk|wasm|network|speed|shell|keys) sec "$1" ;;
+  '') for s in start files clipboard mac apk wasm network speed shell keys; do sec $s; echo; done ;;
+  -h|--help) echo "usage: help [TOPIC|COMMAND]   topics: files clipboard mac apk wasm network speed shell keys" ;;
+  start|files|clipboard|mac|apk|wasm|network|speed|shell|keys) sec "$1" ;;
   open|get) sec files ;;
   pbcopy|pbpaste|copy|say|caffeinate) sec clipboard ;;
+  md5|shasum|sw_vers|ditto|brew|softwareupdate|mdfind|macos) sec mac ;;
   bench|xbench|realbench|inkcheck|memtest|roomtest) sec speed ;;
   inksh|sudo) sec shell ;;
   dl) sec network ;;
   *) if command -v "$1" > /dev/null 2>&1; then "$1" --help 2>&1 | head -n 60; echo "(full manual: man $1)"
-     else echo "help: no topic or command '$1'; topics: files clipboard apk wasm network speed shell keys" >&2; exit 1; fi ;;
+     else echo "help: no topic or command '$1'; topics: files clipboard mac apk wasm network speed shell keys" >&2; exit 1; fi ;;
 esac

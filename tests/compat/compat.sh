@@ -3,15 +3,16 @@
 # Each check runs the command the way a tutorial or a Mac/Linux user types it and tests the result, not only that it exists.
 #   OK = works as on Linux/macOS; FAIL = there but wrong or error; MISS = not there (apk:PKG = one `apk add` away).
 # usage: sh compat.sh [--install]   (--install: apk add the missing packages, then check again; writes to the disk)
-# Works in /tmp/compat.$$ and removes it at the end.
+# Works in /tmp/compat.$$ and removes it at the end. The macOS checks run after the login profile, as in a new Terminal window.
 W=/tmp/compat.$$; mkdir -p "$W"; cd "$W" || exit 1
 INSTALL=; [ "$1" = --install ] && INSTALL=1
 ok=0 fail=0 miss=0 apk=0 n=0 sec= pkgs= lines=
 c() { # c SECTION NAME NEED PKG SNIPPET
-  s=$1 name=$2 need=$3 pkg=$4 snip=$5; n=$((n+1))
+  s=$1 name=$2 need=$3 pkg=$4 snip=$5; n=$((n+1)); pre=
+  [ "$s" = mac ] && pre='. /etc/profile >/dev/null 2>&1; ' # as typed in a Terminal: the login profile is read (a Mac's zsh reads its own)
   if [ "$need" != - ] && ! command -v "$need" >/dev/null 2>&1; then
     if [ "$pkg" != - ]; then r="MISS apk:$pkg"; apk=$((apk+1)); pkgs="$pkgs $pkg"; else r=MISS; fi; miss=$((miss+1))
-  elif (cd "$W" && timeout 25 sh -c "$snip") >/dev/null 2>&1 </dev/null; then r=OK; ok=$((ok+1))
+  elif (cd "$W" && timeout 25 sh -c "$pre$snip") >/dev/null 2>&1 </dev/null; then r=OK; ok=$((ok+1))
   else r=FAIL; fail=$((fail+1)); fi
   eval "o_$s=\$((\${o_$s:-0}+$( [ "$r" = OK ] && echo 1 || echo 0)))"; eval "n_$s=\$((\${n_$s:-0}+1))"
   h=; case $r in *' '*) h=${r#* } ;; esac
@@ -41,7 +42,7 @@ c linux 'chmod, ln -s, stat' stat - 'cp f m && chmod 640 m && ln -s m l && [ -L 
 c linux 'du -sh, df -h' df - 'du -sh . && df -h / | grep -q /'
 c linux 'ps aux' ps - 'sleep 7 & ps aux | grep -q "[s]leep 7"'
 c linux 'kill, wait' kill - 'sleep 30 & p=$!; kill $p; wait $p; [ $? -ne 0 ]'
-c linux 'jobs, &' - - 'sleep 1 & jobs > j; grep -q sleep j'
+c linux 'jobs, &' - - 'sleep 1 & jobs > j; grep -q Running j'
 c linux 'top -bn1' top - 'top -b -n 1 | head -n 5 | grep -qi "mem"'
 c linux 'free -h' free - 'free -h | grep -qi mem'
 c linux 'uname -a' uname - 'uname -a | grep -q Linux'

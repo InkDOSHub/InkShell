@@ -6,7 +6,7 @@
 usage() { echo "usage: man [SECTION] NAME   (help = the commands of this terminal)" >&2; exit 1; }
 [ -n "$1" ] || usage
 case $1 in -h|--help) usage ;; esac
-case $1 in open|get|pbcopy|pbpaste|say|caffeinate|inksh|bench|inkcheck|memtest|dl|inkmenu|help|inksoc-help) exec inksoc-help "$1" ;; esac
+case $1 in open|get|pbcopy|pbpaste|say|caffeinate|md5|shasum|sw_vers|ditto|brew|softwareupdate|mdfind|inksh|bench|inkcheck|memtest|dl|inkmenu|help|inksoc-help) exec inksoc-help "$1" ;; esac
 sec=
 case $1 in [1-9]|[1-9][a-z]*) [ -n "$2" ] && { sec=$1; shift; } ;; esac
 name=$1
