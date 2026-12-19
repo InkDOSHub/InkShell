@@ -68,7 +68,7 @@ try {
   R.A = await settle(10); say(`A fresh boot: ${R.A} MB`);
   peak = 0;
   const steps = [
-    [`write ${WORK_MB} MB`, `dd if=/dev/urandom of=~/mc.bin bs=1M count=${WORK_MB} 2>&1 | tail -n 1`, 600],
+    [`write ${WORK_MB} MB`, `dd if=/dev/urandom of=$HOME/mc.bin bs=1M count=${WORK_MB} 2>&1 | tail -n 1`, 600],
     ['busybox sha256sum', 'busybox sha256sum ~/mc.bin | cut -c1-16', 600],
     ['sha256sum (default, WebAssembly if it switched)', 'command -v sha256sum; sha256sum ~/mc.bin | cut -c1-16', 600],
     [`memtest ${MEMTEST}`, `memtest ${MEMTEST} 2>&1 | tail -n 2`, 900],
