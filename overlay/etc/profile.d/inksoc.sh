@@ -9,6 +9,7 @@ else PS1='$({ read -r _d < "$HOME/.inkcwd"; [ "$_d" = "$PWD" ] || echo "$PWD" > 
 case ":$PYTHONPATH:" in *:/etc/inksoc/python:*) ;; *) export PYTHONPATH="/etc/inksoc/python${PYTHONPATH:+:$PYTHONPATH}" ;; esac
 # FILES-UI: inkmenu (Hub inkmedia.py) saves its results in ~/Output, the folder the "files" key opens
 export INK_OUT="$HOME/Output"
+export COLORTERM=truecolor # REACH F5: the terminal (xterm.js) draws 24-bit colors; tools that check it (bat, delta, vim termguicolors...) use them
 export PIP_ROOT_USER_ACTION=ignore # the console is root: no pip warning about it
 # Session snapshot: command history survives a reload
 case $- in *i*) HISTFILE="${HOME:-/root}/.ash_history"; HISTSIZE=500; export HISTFILE HISTSIZE ;; esac

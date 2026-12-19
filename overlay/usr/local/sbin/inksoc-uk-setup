@@ -260,6 +260,8 @@ if [ "${INKSOC_SWAP:-1}" != 0 ] && /bin/busybox grep -q ' /data ' /proc/mounts 2
     echo "swap on $f ($(( $(/bin/busybox stat -c %s $f) / 1048576 )) MB, made by $how)" > /run/inksoc-swap
   ) > /dev/null 2>&1 < /dev/null &
 fi
+# REACH F6: /etc/machine-id (systemd/dbus format: 32 hex digits), read by dbus, journald-style tools and some installers; made once
+[ -s /etc/machine-id ] || /bin/busybox od -An -tx1 -N16 /dev/urandom | /bin/busybox tr -d ' \n' > /etc/machine-id 2>/dev/null
 # item SH-DEFAULT (owner 8/12): /bin/sh = dash for scripts, the login shell stays BusyBox ash. NOT done here: dash is a WebAssembly
 # program and the page's host (inkwasi.js) answers only after this script ends; the page then runs `inksh auto` (self-test,
 # BusyBox fallback, escape hatch `inksh busybox`). Per-command dispatchers here keep `#!/bin/busybox sh` (a WASM start ~40 ms).
