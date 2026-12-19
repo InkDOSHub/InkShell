@@ -70,6 +70,7 @@ try {
   R.mb.afterMemtest = await usage(p); say(`[${TAG}] usage after memtest ${R.mb.afterMemtest} MB`);
   // the page closes (pagehide) and another tab of the same origin looks at the storage BEFORE any new boot
   const q = await ctx.newPage(); await q.goto(BASE);
+  say('[PROBE] snap ' + JSON.stringify(await p.evaluate(() => ({ snap: (window.__uk||{}).snap, held: (window.__uk||{}).snapHeld, vis: document.visibilityState })).catch((e) => String(e))));
   await p.close(); await q.waitForTimeout(4000);
   R.mb.afterClose = await usage(q); say(`[${TAG}] usage after closing the page (no new boot) ${R.mb.afterClose} MB; OPFS: ${(R.f1 = await files(q)).text}`);
   p = q;
@@ -79,7 +80,9 @@ try {
   R.mb.afterMemtest2 = await usage(p);
   // item SWAP-SHRINK: a session killed without pagehide (iPad/XeOS) leaves its swap files; the next boot with the swap disk OFF
   // must remove them too. Plant a 200 MB leftover kwdisk/inkswap3, then boot with ?swapdisk=0.
-  const r = await ctx.newPage(); await r.goto(BASE); await p.close(); p = r;
+  say('[PROBE] snap ' + JSON.stringify(await p.evaluate(() => ({ snap: (window.__uk||{}).snap, held: (window.__uk||{}).snapHeld, vis: document.visibilityState })).catch((e) => String(e))));
+  const r = await ctx.newPage(); await r.goto(BASE); say('[PROBE] snap ' + JSON.stringify(await p.evaluate(() => ({ snap: (window.__uk||{}).snap, held: (window.__uk||{}).snapHeld, vis: document.visibilityState })).catch((e) => String(e))));
+  await p.close(); p = r; await p.waitForTimeout(3000); say('[PROBE] r ' + JSON.stringify(await p.evaluate(() => ({ snap: (window.__uk||{}).snap, restore: document.body.innerText.match(/Continue[^\n]{0,60}/) && document.body.innerText.match(/Continue[^\n]{0,60}/)[0] })).catch((e) => String(e))));
   // item S4-FLAKY: the closed page's swap files go away on pagehide, a moment later; planting before that ran into the 1 GB
   // test quota (102-117 MB of the 200 MB written, failing SWAP-SHRINK in 2 of 6 red runs). Wait for them, then count what was planted.
   for (let i = 0; i < 30 && (R.f2b = await files(p)).mb >= 40; i++) await p.waitForTimeout(1000);
