@@ -499,7 +499,7 @@ function ukEngine() {
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
   const ss = (f) => { try { return f(sessionStorage); } catch (e) { return null; } };
   let leaving = false; addEventListener('pagehide', () => { leaving = true; }, { once: true });
-  import('./unkernel.js?v=240').then((mod) => {
+  import('./unkernel.js?v=241').then((mod) => {
     ss((s) => s.removeItem('uk-import-retry'));
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);
@@ -1050,9 +1050,36 @@ term.parser.registerOscHandler(1337, (data) => {
     const txt = await navigator.clipboard.readText();
     pasteWait = v; if (w) w.postMessage({ type: 'put', name: v, file: new File([txt], 'paste.txt') });
   });
+  else if (k === 'InkSay') { try { inkSay(v); } catch (e) {} } // an exception here would stop the terminal output
+  else if (k === 'InkWake') cafSet(v === 'on');
   else if (k === 'InkRoom') { if (v.startsWith('auto:')) roomAuto(v.slice(5)); else if (v === 'auto-reset') roomAutoSet([]); else if (v === 'reload') { roomSay('automatic run: reloading the page'); setTimeout(() => location.reload(), 1500); } else if (v === 'report') roomReport(); else if (/^prog(end)?:\d+$/.test(v) && ROOMLAB) RoomLab.prog(v); else if (/^lab[23]?$/.test(v) && self.RoomLab) { roomSay('room lab: starting; the page changes and the tab closes by itself (tap ↻ if Safari shows "a problem occurred")'); setTimeout(() => RoomLab.begin(v), 2000); } else roomAsk(v === 'trim'); }
   return true;
 });
+/* MAC-CMDS (owner 19/12): say and caffeinate (overlay/usr/local/bin), as on macOS.
+   say: "RATE<tab>VOICE<tab>TEXT" spoken with the device's voices; Safari may want a tap before the first speech, so when
+   nothing starts within 1.5 s a Speak button appears. caffeinate: the screen stays on (Wake Lock) from "on" to "off". */
+function inkSay(v) {
+  const [r, voice, ...rest] = v.split('\t'), txt = rest.join('\t').slice(0, 32768), S = window.speechSynthesis;
+  if (!txt || !S || !window.SpeechSynthesisUtterance) { term.write('\r\n\x1b[33m[say: this browser has no voices]\x1b[0m\r\n'); return; }
+  const speak = () => {
+    const u = new SpeechSynthesisUtterance(txt);
+    if (+r > 0) u.rate = Math.min(10, Math.max(0.1, +r / 175));
+    if (voice) {
+      const vs = S.getVoices(), q = voice.toLowerCase();
+      const m = vs.find((x) => x.name.toLowerCase() === q) || vs.find((x) => x.name.toLowerCase().startsWith(q)) || vs.find((x) => x.lang.toLowerCase().replace('_', '-').startsWith(q));
+      if (m) { try { u.voice = m; } catch (e) {} u.lang = m.lang; } else if (/^[a-z]{2}([-_][a-z]{2})?$/i.test(voice)) u.lang = voice;
+    }
+    let began = false; u.onstart = () => { began = true; };
+    S.speak(u);
+    return () => began || S.speaking;
+  };
+  const going = speak();
+  setTimeout(() => { if (!going()) { S.cancel(); ask('say: ' + JSON.stringify(txt.slice(0, 40)) + (txt.length > 40 ? '…' : ''), 'Speak', () => { speak(); }); } }, 1500);
+}
+let cafOn = false, cafLock = null;
+const cafWake = () => { if (!cafOn || cafLock || !navigator.wakeLock || document.visibilityState !== 'visible') return; navigator.wakeLock.request('screen').then((l) => { if (!cafOn) { l.release().catch(() => {}); return; } cafLock = l; l.onrelease = () => { if (cafLock === l) cafLock = null; }; }).catch(() => {}); };
+function cafSet(on) { cafOn = on; if (on) cafWake(); else if (cafLock) { cafLock.release().catch(() => {}); cafLock = null; } }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') cafWake(); });
 /* ROOMTEST (owner 16/12): how much memory the browser still gives this page, from the terminal and with nothing written to the
    disk (the room probe of Settings > Test memory runs only after ~9 GB of memtest). probe-worker.js grows a WebAssembly memory
    128 MB at a time with random data until the browser refuses; every step is saved, so when the tab is closed instead the next

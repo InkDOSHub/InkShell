@@ -22,11 +22,13 @@ sec() { # print section $1 (a line "@name" starts one; the text runs to the next
   Menu > Mount a folder   a folder of this device (iCloud Drive, On My iPad) appears at /mnt/NAME
   Menu > Import / Export  bring a file in / take a file or folder out (a folder comes out as a .tar)
   Safari asks for one tap before it shares, picks files or touches the clipboard: that is the button.
-@ clipboard Clipboard
+@ clipboard Clipboard, voice, screen
   COMMAND | pbcopy   copy the output to the clipboard of this device (up to 4 MB)
   pbpaste            print the clipboard (pbpaste > notes.txt)
   copy key           copy the whole terminal screen (the last 3000 lines)
   Cmd+C / Cmd+V      with a keyboard: copy the selection / paste
+  say TEXT           speak it aloud with this device's voices (say -v pt-BR olá; echo hi | say)
+  caffeinate [CMD]   keep the screen on: until Ctrl-C, -t SECONDS, or while CMD runs
 @ apk Packages (apk)
   apk add NAME       install a program (a WebAssembly build when the catalog has one, else Alpine's)
   apk del NAME       remove it               apk search NAME    find one
@@ -67,7 +69,7 @@ case $1 in
   -h|--help) echo "usage: help [TOPIC|COMMAND]   topics: files clipboard apk wasm network speed shell keys" ;;
   start|files|clipboard|apk|wasm|network|speed|shell|keys) sec "$1" ;;
   open|get) sec files ;;
-  pbcopy|pbpaste|copy) sec clipboard ;;
+  pbcopy|pbpaste|copy|say|caffeinate) sec clipboard ;;
   bench|xbench|realbench|inkcheck|memtest|roomtest) sec speed ;;
   inksh|sudo) sec shell ;;
   dl) sec network ;;
