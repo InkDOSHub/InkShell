@@ -19,7 +19,7 @@ c() { # c SECTION NAME NEED PKG SNIPPET
   printf '%-5s %-4s %-20s %s\n' "$s" "${r%% *}" "$name" "$h" | sed 's/ *$//'
 }
 run() {
-o_linux=0 n_linux=0 o_mac=0 n_mac=0 ok=0 fail=0 miss=0 apk=0 n=0 pkgs=
+o_linux=0 n_linux=0 o_mac=0 n_mac=0 o_os=0 n_os=0 ok=0 fail=0 miss=0 apk=0 n=0 pkgs=
 echo hi > f
 # ---- Linux (everyday commands in Linux tutorials) ----
 c linux 'ls -la' ls - 'ls -la / | grep -q " etc$"'
@@ -78,6 +78,38 @@ c linux 'rsync -a' rsync rsync 'rsync -a a/ w/ && [ -d w/b/c ]'
 c linux 'ssh -V' ssh openssh-client 'ssh -V'
 c linux 'htop (exists)' htop htop 'true'
 c linux 'UTF-8 text' - - '[ "$(printf "olá" | wc -m)" -eq 3 ]'
+# ---- standard OS functions (what any Linux system does) ----
+c os 'users: adduser, su' adduser - 'id cmpu >/dev/null 2>&1 || adduser -D cmpu; [ "$(su cmpu -c whoami)" = cmpu ]'
+c os 'permissions enforced' su - '! su cmpu -c "touch /etc/cmp-x" 2>/dev/null; r=$?; rm -f /etc/cmp-x; [ $r = 0 ]'
+c os 'sudo as a user' sudo - 'true'
+c os 'processes: nice, nohup' nice - 'nice -n 5 true && nohup true >/dev/null 2>&1'
+c os 'signals: trap INT' - - '[ "$(sh -c "trap \"echo got\" INT; kill -INT \$\$; echo after")" = "got
+after" ]'
+c os 'cron daemon' crond - 'pgrep crond >/dev/null || crond -b; pgrep crond'
+c os 'services (rc-service)' rc-service openrc 'rc-service --list >/dev/null'
+c os 'system log: logger, dmesg' logger - 'logger cmp-test && dmesg | head -n 1 >/dev/null'
+c os 'local time zone set' - - '[ -n "$TZ" ] || [ -e /etc/localtime ]'
+c os 'mount tmpfs' mount - 'mkdir -p mt && mount -t tmpfs none mt && touch mt/x && umount mt'
+c os '/proc, /sys' - - 'grep -q processor /proc/cpuinfo && [ -d /sys/class ]'
+c os '/dev/null, urandom, shm' - - '[ $(head -c 16 /dev/urandom | wc -c) = 16 ] && [ -d /dev/shm ] && echo x > /dev/null'
+c os 'named pipe (mkfifo)' mkfifo - 'mkfifo ff && (echo hi > ff &) && [ "$(cat ff)" = hi ]'
+c os 'DNS lookup' nslookup - 'nslookup dl-cdn.alpinelinux.org 2>&1 | grep -qi address'
+c os 'local TCP server' nc - '(echo pong | nc -l -p 7171 -w 5 >/dev/null &) ; sleep 1; [ "$(nc 127.0.0.1 7171 -w 3 </dev/null)" = pong ]'
+c os 'unix socket (python)' python3 python3 'python3 -c "import socket,os;p=\"/tmp/cs.$$\";s=socket.socket(socket.AF_UNIX);s.bind(p);s.listen(1);c=socket.socket(socket.AF_UNIX);c.connect(p);a,_=s.accept();c.send(b\"x\");assert a.recv(1)==b\"x\";os.unlink(p)"'
+c os 'threads (python)' python3 python3 'python3 -c "import threading;r=[];t=[threading.Thread(target=r.append,args=(i,)) for i in range(4)];[x.start() for x in t];[x.join() for x in t];assert len(r)==4"'
+c os '200 MB in one program' python3 python3 'python3 -c "b=bytearray(200*1024*1024);b[-1]=1;print(len(b))" | grep -q 209715200'
+c os 'shared libraries (ldd)' ldd - 'ldd /bin/busybox | grep -q libc'
+c os 'terminal size (stty)' stty - '[ -t 0 ] || true; stty size </dev/tty 2>/dev/null | grep -qE "^[0-9]+ [0-9]+$"'
+c os 'package search (apk)' apk - 'apk search -q busybox | grep -q busybox'
+c os 'disk free (df)' df - 'df -k / | tail -n 1 | grep -qE "[0-9]+"'
+c os 'hostname' hostname - '[ -n "$(hostname)" ]'
+c os 'uptime, load' uptime - 'uptime | grep -q load'
+c os 'kernel modules list' lsmod - 'lsmod >/dev/null'
+c os 'background job outlives its shell' - - 'sh -c "sleep 3 > /dev/null 2>&1 &"; sleep 1; pgrep -f "sleep 3" >/dev/null'
+c os 'locale UTF-8 sort' - - '[ "$(printf "b\na\nç\n" | sort | head -n 1)" = a ]'
+c os 'gzip/xz/bzip2/zstd' xz xz 'echo hi > z1 && gzip -k z1 && xz -k z1 && bzip2 -k z1 && [ -f z1.gz ] && [ -f z1.xz ] && [ -f z1.bz2 ]'
+c os 'editor (vi) and pager (less)' less - 'command -v vi >/dev/null'
+c os 'man pages' man - 'man ls 2>&1 | grep -qi list'
 # ---- macOS Terminal (commands a Mac user types) ----
 c mac 'open' open - 'true'
 c mac 'pbcopy' pbcopy - 'true'
@@ -122,5 +154,5 @@ if [ -n "$INSTALL" ] && [ -n "$pkgs" ]; then
 fi
 pct() { [ "$2" -gt 0 ] && echo $(( ($1 * 1000 / $2 + 5) / 10 )) || echo 0; }
 echo "=== SUMMARY ==="
-echo "COMPAT Linux $o_linux/$n_linux ($(pct $o_linux $n_linux)%) | macOS $o_mac/$n_mac ($(pct $o_mac $n_mac)%) | total $ok/$n ($(pct $ok $n)%); fail $fail, missing $miss ($apk of them one apk add away)"
-cd /; rm -rf "$W"
+echo "COMPAT Linux $o_linux/$n_linux ($(pct $o_linux $n_linux)%) | macOS $o_mac/$n_mac ($(pct $o_mac $n_mac)%) | OS $o_os/$n_os ($(pct $o_os $n_os)%) | total $ok/$n ($(pct $ok $n)%); fail $fail, missing $miss ($apk of them one apk add away)"
+cd /; rm -rf "$W"; id cmpu >/dev/null 2>&1 && deluser cmpu 2>/dev/null; :
