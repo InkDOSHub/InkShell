@@ -13,8 +13,11 @@ D=${1%/}
 if [ -n "$D" ]; then
   mkdir -p /etc/inksoc /etc/profile.d /usr/local/bin /usr/local/sbin /usr/local/libexec /usr/lib/inksoc
   cp -a "$D/etc/inksoc/." /etc/inksoc/
-  cp "$D/etc/profile.d/inksoc.sh" /etc/profile.d/inksoc.sh
-  cp "$D/etc/profile.d/zz-inksoc-snapshot.sh" /etc/profile.d/zz-inksoc-snapshot.sh
+  # OS-TZ: the console's login shell starts (0.3 s) before this script runs, so a new or changed profile is not in it: the
+  # page restarts that shell when /run/inksoc-profile-new says so and nothing was typed yet. Unchanged files are not rewritten.
+  for f in inksoc.sh zz-inksoc-snapshot.sh; do
+    cmp -s "$D/etc/profile.d/$f" "/etc/profile.d/$f" || { cp "$D/etc/profile.d/$f" "/etc/profile.d/$f" && : > /run/inksoc-profile-new; }
+  done
   # one list: each command is copied and made executable (a name missing here is not installed in the guest)
   for f in apk pip pip3 openssl inkvideo bench xbench realbench inkmenu memtest roomtest inkcheck dl js wget inksh open get pbcopy pbpaste say caffeinate md5 shasum sw_vers ditto brew softwareupdate mdfind man inksoc-help; do cp "$D/usr/local/bin/$f" /usr/local/bin/ && chmod 755 "/usr/local/bin/$f"; done
   cp "$D/usr/local/libexec/clang-driver" "$D/usr/local/libexec/inksoc-tls" "$D/usr/local/libexec/inkvideo-webcodecs" "$D/usr/local/libexec/inksoc-curl-first" /usr/local/libexec/
@@ -35,6 +38,26 @@ if [ -f $w ] && [ "$(sed -n 2p $w)" = /usr/local/bin/dash ] && [ -r /usr/lib/ink
   ln -sf /usr/bin/dash /usr/local/bin/dash
   printf '%s\n/usr/bin/dash\n/usr/local/bin/dash\n' "$(sha256sum /usr/lib/inksoc/dash.wasm | cut -d' ' -f1)" > $w
 fi
+# OS-TZ (owner 19/12: "functions of a standard OS"): the browser's time zone for every program, not only the console's shell
+# (scripts, crond, services, python read /etc/localtime when TZ is unset). The IANA file when tzdata has it, else a TZif file
+# with no transitions whose footer is kw.tz (musl takes the rule from the footer). Written only when it changes.
+for _a in $(cat /proc/cmdline 2>/dev/null); do case $_a in kw.tz=*) _tz=${_a#kw.tz=} ;; kw.tzname=*) _tzn=${_a#kw.tzname=} ;; esac; done
+if [ -n "${_tzn-}" ] && [ -f "/usr/share/zoneinfo/$_tzn" ]; then
+  cmp -s "/usr/share/zoneinfo/$_tzn" /etc/localtime || { rm -f /etc/localtime; cp "/usr/share/zoneinfo/$_tzn" /etc/localtime; }
+elif [ -n "${_tz-}" ]; then
+  # one local time type: the standard offset of kw.tz (sign reversed: POSIX "<-03>3" is UTC-3), its name, then the rule as footer
+  _b=$(echo "$_tz" | awk '{ s = $0; if (s ~ /^</) { n = substr(s, 2, index(s, ">") - 2); s = substr(s, index(s, ">") + 1) } else { match(s, /^[A-Za-z]+/); n = substr(s, 1, RLENGTH); s = substr(s, RLENGTH + 1) }
+    sg = 1; if (s ~ /^-/) { sg = -1; s = substr(s, 2) } else if (s ~ /^\+/) s = substr(s, 2)
+    split(s, t, /[^0-9:]/); split(t[1], h, ":"); off = -sg * (h[1] * 3600 + h[2] * 60 + h[3]); if (off < 0) off += 4294967296
+    be = sprintf("\\%03o\\%03o\\%03o\\%03o", int(off / 16777216) % 256, int(off / 65536) % 256, int(off / 256) % 256, off % 256)
+    c = length(n) + 1; hd = "TZif2"; for (i = 0; i < 15; i++) hd = hd "\\000"
+    hd = hd "\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\001\\000\\000\\000" sprintf("\\%03o", c)
+    d = be "\\000\\000" n "\\000"; printf "%s", hd d hd d }')
+  printf "$_b"'\n%s\n' "$_tz" > /run/inksoc-localtime
+  cmp -s /run/inksoc-localtime /etc/localtime || { rm -f /etc/localtime; cp /run/inksoc-localtime /etc/localtime; }
+  rm -f /run/inksoc-localtime
+fi
+unset _a _tz _tzn _b
 # item KWAPK-GREP (owner's iPhone 12/12: a mistyped command printed "grep: (standard input): binary file matches" twice): unkernel's
 # command-not-found installer reads the Alpine index (a tar: binary) with "zcat | grep -F cmd:". BusyBox grep printed the lines; the
 # WebAssembly GNU grep (M15b, ahead on PATH) prints only that message, so its list of installable commands came out empty and no
