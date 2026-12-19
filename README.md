@@ -41,7 +41,7 @@ Alpine Linux on a real Linux kernel compiled to WebAssembly. Install programs, k
 >
 > So: keep the terminal in front during a long job.
 >
-> Why Linux gets only ~320 MB when a tab can use ~2 GB: in Safari the whole page costs about 3x the Linux memory (WebKit keeps a lot of JavaScript garbage from the disk and swap paths before freeing it; ~1.1 GB page for 360 MB of Linux memory), so 320 MB leaves room for other tabs. More is in Settings > Danger zone, at your own risk.
+> Linux RAM: 1 GB on iPhone and 1.75 GB on iPad (RAM-BIG, 19/12). Measured with the site's cross-origin isolation, the page settles at about the Linux RAM plus a fixed part and work garbage does not pile up (owner's iPhone: ~1.2 GB of a 2 GB tab with the whole 1 GB in use). Without isolation the page grows far more, so it keeps 320 MB. Settings > Danger zone changes it.
 
 3. Wait for the prompt (about 2-3 s after the first load), then type:
 

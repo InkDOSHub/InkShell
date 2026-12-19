@@ -233,18 +233,24 @@ const saveUKP = () => { try { localStorage.setItem('uk-machine', JSON.stringify(
 const ISO = typeof crossOriginIsolated === 'boolean' && crossOriginIsolated; // more than 1 core needs SharedArrayBuffer
 const HW = Math.max(1, Math.min(8, navigator.hardwareConcurrency || 1));
 const CPU_PTS = [1, 2, 4, 6, 8].filter((n) => n <= HW);
-const MEM_PTS = [256, 320, 384, 512, 768, 1024, 1536, 2048, 3072, 4096];
+const MEM_PTS = [256, 320, 384, 512, 768, 1024, 1536, 1792, 2048, 3072, 4096];
 const DISK_PTS = [2, 4, 8, 16, 32, 64]; // GiB, sparse: only written blocks take space
 // item DANGER-RAM (owner 15/12: "the user chooses, without today's artificial lock; the limit from the device itself"): in WebKit
 // the Memory steps go up to what this device's tab holds minus the page's own ~800 MB. Safari tells a page nothing about its RAM, so
 // the tab limit is the measured one (Hub testes/limite, Safari 27.3, a fixed cap per device class): iPhone ~2 GB -> up to 1 GB,
 // iPad ~3 GB -> up to 2 GB; XeOS with "Share approximate memory info" gives deviceMemory: half of it. Mac Safari: up to 4 GB.
-// The default stays 320 MB. Measured [CI-WebKit] page peaks: 320 -> 1139 MB, 640 -> 1472, 1024 -> 1839. A start that does not
+// Default: 320 MB, or RAM-BIG (iPhone 1024, iPad 1792) when the page is cross-origin isolated. Measured [CI-WebKit] page peaks: 320 -> 1139 MB, 640 -> 1472, 1024 -> 1839. A start that does not
 // reach the prompt falls back to the default (B2-cal); a session killed by Safari suggests one step lower (H7).
 const TAB_MB = !WEBKIT ? 0 : /iPhone|iPod/.test(navigator.userAgent) ? 2048 : IOS ? 3072 : HOST_DEV ? HOST_DEV * 512 : 0;
 const memMax = () => { if (WEBKIT) return TAB_MB ? Math.max(384, ...MEM_PTS.filter((p) => p <= TAB_MB - 800)) : 4096; const s = limits.get(); const lim = s.minLimit || (s.calib && !s.calib.running && s.calib.mb) || 0; return Math.min(4096, lim ? Math.max(384, Math.floor(lim * 0.75)) : 1024); };
 // WebKit: until the user moves the memory slider the default (DEF_MEM) applies, also over a value saved by an older version or by tune()
-const memEff = () => (WEBKIT && !UKP.memUser ? DEF_MEM : (UKP.mem || (window.__bootFallback ? DEF_MEM : AUTO_MEM))); // a failed last start: the safe 384
+// item RAM-BIG (owner 19/12: "1 GB for iPhone, 1.8 GB for iPad"): measured with the live site's cross-origin isolation, the page
+// settles at its fresh size + the guest RAM and work garbage does not pile up (MEM-CEILING [CI-WebKit] RAM 1024, 4 laps: settled
+// 1512-1550 MB, +23 MB lap 1 -> 4). Owner's iPhone 17 Pro Max, RAM 1024 after 2 laps of work + a session save: ~1216 MB of the
+// 1984 MB tab (768 MB room left). Not isolated, the same work took 3.1-4.1 GB in CI, so a page without isolation keeps DEF_MEM.
+const WK_BIG = !ISO ? 0 : /iPhone|iPod/.test(navigator.userAgent) ? 1024 : IOS ? 1792 : 0;
+const WK_DEF = WK_BIG || DEF_MEM;
+const memEff = () => (WEBKIT && !UKP.memUser ? (window.__bootFallback ? DEF_MEM : WK_DEF) : (UKP.mem || (window.__bootFallback ? DEF_MEM : AUTO_MEM))); // a failed last start: the safe default
 // item B2-cal: saved values are checked at load (a bad one is dropped: the default applies), and a start that did not reach the
 // prompt (the tab was killed or the engine hung) makes this start use the safe defaults: memory DEF_MEM (WebKit 320 MB, item H5), 1 core.
 const BOOT_KEY = 'inkshell-boot';

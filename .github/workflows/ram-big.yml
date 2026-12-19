@@ -1,0 +1,36 @@
+name: RAM-BIG default Linux RAM on iPhone and iPad, page memory bounded
+# Item RAM-BIG (owner 19/12: 1 GB on iPhone, 1.8 GB on iPad): the default guest RAM per device and isolation, then laps of work
+# with the page memory measured (tests/mem-ceiling.mjs with MEM=0: the page picks the RAM).
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['tests/mem-ceiling.mjs', '.github/workflows/ram-big.yml', 'app.js']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ram:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { device: 'iPhone 15 Pro', coi: '1', want: 1024 }
+          - { device: 'iPad Pro 11', coi: '1', want: 1792 }
+          - { device: 'iPhone 15 Pro', coi: '0', want: 320 }
+          - { device: '', coi: '1', want: 320 }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: Playwright 1.65.1 (WebKit)
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
+      - name: RAM-BIG [CI-WebKit] ${{ matrix.device || 'desktop' }} coi ${{ matrix.coi }}
+        timeout-minutes: 35
+        env: { BROWSER: webkit, MEM: '0', DEVICE: '${{ matrix.device }}', WANT: '${{ matrix.want }}', COI: '${{ matrix.coi }}', LAPS: '2' }
+        run: timeout 2050 node tests/mem-ceiling.mjs 2>&1 | tee rb.log; grep -q 'RESULT OK' rb.log
+      - name: Summary
+        if: always()
+        run: sed -n '/=== SUMMARY ===/,$p' rb.log | tail -n 30
