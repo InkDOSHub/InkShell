@@ -125,6 +125,7 @@ Lower ms is better, higher gain is better. "faster" = the WebAssembly catalog bu
 
 - Mac commands that work: `open`, `pbcopy`, `pbpaste`, `say`, `caffeinate`, `ssh` (`apk add openssh-client`), `zsh` (`apk add zsh`), `lsof`, `ifconfig`, `uptime`.
 - Added 19/12 (#693): `md5`, `shasum`, `sw_vers`, `ditto`, `brew` (= apk), `softwareupdate` (= apk), `mdfind` (find + grep in ~), and, as typed in the terminal, the BSD forms `sed -i ''`, `stat -f FORMAT`, `date -v+1d`, `top -l 1` (`help mac`).
+- OS section (added 19/12, 30 checks: users, permissions, services, signals, time zone, sockets, threads, memory...): CI after `apk add` 27/30 (90%); owner's iPhone out of the box 26/30. Left: `ping` (no raw sockets), and python3 from the catalog (WebAssembly) has no threads and no unix sockets: `apk add --native python3` has both (slower start, full CPython).
 - No meaning here (they control macOS itself): `osascript`, `defaults`, `plutil`, `pmset`, `diskutil`, `networksetup`, `screencapture`, `sips`, `textutil`, `qlmanage`, `xattr`, `afplay`, `networkQuality`.
 
 ## Memory ceiling (MEM-CEILING, 19/12)
