@@ -6,6 +6,8 @@
    ${...}, $(...), $((...)), here-documents). The new dash reads both variables before it runs TEXT (ink_dash_subinit).
    Included at the end of jobs.c (dash/wasi.patch), so it sees dash's headers. MIT, InkShell. */
 
+#include "alias.h"
+extern struct alias *atab[39]; /* alias.c (ATABSIZE 39): the aliases go to the sub-shell too (COMPAT-FIX: `alias | cat`) */
 void ink_eachvar(void (*)(struct var *));
 void ink_eachfunc(void (*)(const char *, union node *));
 
@@ -453,6 +455,18 @@ int ink_forkshell(struct job *jp, union node *n, int mode, int outfd)
 		ib_q(S, shellparam.p[i]);
 	}
 	ib_c(S, '\n');
+	for (i = 0; i < 39; i++) { /* last, so nothing in the state is parsed with them */
+		struct alias *ap;
+
+		for (ap = atab[i]; ap; ap = ap->next)
+			if (!(ap->flag & ALIASDEAD)) {
+				ib_s(S, "alias ");
+				ib_s(S, ap->name);
+				ib_c(S, '=');
+				ib_q(S, ap->val);
+				ib_c(S, '\n');
+			}
+	}
 
 	env = environment();
 	for (k = 0; env[k]; k++)
@@ -522,8 +536,15 @@ void ink_dash_subinit(void)
 	if (rp > 0)
 		rootpid = rp;
 	if (copy) {
+		int i;
+		struct alias *ap;
+
 		evalstring(copy, 0);
 		ckfree(copy);
+		/* the command text was written after the parent's aliases were expanded: kept for `alias`, never expanded again */
+		for (i = 0; i < 39; i++)
+			for (ap = atab[i]; ap; ap = ap->next)
+				ap->flag |= ALIASINUSE;
 	}
 	exitstatus = es;
 }
@@ -614,6 +635,15 @@ const char *ink_prompt(const char *p)
 }
 
 /* DASH-SUB (eval.c evalbackcmd): the job of a $(...) whose command started directly; pid <= 0 = none (the job is freed) */
+/* COMPAT-FIX: a background command started directly (ink_bgdirect in eval.c): its job, $! = its pid */
+int ink_bgjob(struct job *jp, union node *n, pid_t pid)
+{
+	if (pid <= 0)
+		return 0;
+	forkparent(jp, n, FORK_BG, pid);
+	return 1;
+}
+
 int ink_backjob(struct job *jp, union node *n, pid_t pid)
 {
 	if (pid > 0) {
