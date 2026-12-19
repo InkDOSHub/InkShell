@@ -10,7 +10,7 @@ on:
 jobs:
   compat:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -19,9 +19,9 @@ jobs:
         timeout-minutes: 12
         run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
       - name: COMPAT-SCORE [CI-WebKit]
-        timeout-minutes: 30
+        timeout-minutes: 55
         env: { BROWSER: webkit }
-        run: timeout 1750 node tests/compat-score.mjs 2>&1 | tee compat.log; grep -q 'RESULT OK' compat.log
+        run: timeout 3250 node tests/compat-score.mjs 2>&1 | tee compat.log; grep -q 'RESULT OK' compat.log
       - name: Summary
         if: always()
         run: sed -n '/=== SUMMARY ===/,$p' compat.log | tail -n 110

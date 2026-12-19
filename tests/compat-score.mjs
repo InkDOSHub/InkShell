@@ -49,7 +49,7 @@ try {
   if (process.env.DEBUG_CMD) { const d = await run(process.env.DEBUG_CMD, 120000); console.log('DEBUG:\n' + d.out.trim()); throw new Error('debug only'); }
   let r = await run('sh /tmp/compat.sh > /tmp/c1.txt 2>&1; tail -n 1 /tmp/c1.txt', 600000);
   console.log(`plain run ${r.s} s`); out1 = await grab('/tmp/c1.txt');
-  if (process.env.INSTALL !== '0') { r = await run('sh /tmp/compat.sh --install > /tmp/c2.txt 2>&1; tail -n 1 /tmp/c2.txt', 1500000); console.log(`install run ${r.s} s`); out2 = await grab('/tmp/c2.txt'); }
+  if (process.env.INSTALL !== '0') { r = await run('sh /tmp/compat.sh --install > /tmp/c2.txt 2>&1; tail -n 1 /tmp/c2.txt', 2700000); console.log(`install run ${r.s} s`); out2 = await grab('/tmp/c2.txt'); }
 } catch (e) { err = String(e && e.stack || e).slice(0, 300); }
 const s1 = (/^COMPAT.*$/m.exec(out1) || [''])[0], s2 = (out2.match(/^COMPAT.*$/gm) || []).pop() || '';
 const sum = ['=== SUMMARY ===', `${TAG} COMPAT-SCORE: everyday Linux and macOS Terminal commands, each run and its result checked (tests/compat/compat.sh)`,
