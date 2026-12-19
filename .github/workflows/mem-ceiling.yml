@@ -1,0 +1,34 @@
+name: MEM-CEILING page memory with a big guest RAM over many laps
+# Item MEM-CEILING (measure): does the page stop at guest RAM + a fixed overhead (live-site isolation headers), or keep growing?
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['tests/mem-ceiling.mjs', '.github/workflows/mem-ceiling.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ceiling:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { mem: 1024, coi: '1' }
+          - { mem: 1024, coi: '0' }
+          - { mem: 320, coi: '1' }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: Playwright 1.65.1 (WebKit)
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
+      - name: MEM-CEILING [CI-WebKit] mem ${{ matrix.mem }} coi ${{ matrix.coi }}
+        timeout-minutes: 45
+        env: { BROWSER: webkit, MEM: '${{ matrix.mem }}', COI: '${{ matrix.coi }}', LAPS: '4' }
+        run: timeout 2650 node tests/mem-ceiling.mjs 2>&1 | tee mx.log; grep -q 'RESULT OK' mx.log
+      - name: Summary
+        if: always()
+        run: sed -n '/=== SUMMARY ===/,$p' mx.log | tail -n 40
