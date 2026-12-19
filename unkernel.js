@@ -1178,8 +1178,9 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
     // leaves the screen (XeOS may add its picker after the page loads). ?uksnap=1 or ?ukhold=1: everywhere (tests).
     const snapHere = () => q.get('uksnap') === '1' || q.get('ukhold') === '1' || (WEBKIT && !window.showDirectoryPicker) || /Android/.test(navigator.userAgent);
     info.snapHere = snapHere;
-    document.addEventListener('visibilitychange', () => { if (document.hidden && snapHere()) snapSave(); });
-    if (swapSpecs) addEventListener('pagehide', (ev) => { if (ev.persisted || keepSwap) return; if (!vm) return; try { vm.stop(); } catch (e) {} swapClean(20).catch(() => {}); });
+    const PR = (k, o) => { try { localStorage.setItem(k, JSON.stringify(Object.assign({ t: Date.now() }, o))); } catch (e) {} }; // PROBE (not for merge)
+    document.addEventListener('visibilitychange', () => { if (document.hidden && snapHere()) { PR('s4p0', { start: 1 }); Promise.resolve(snapSave()).then((r) => PR('s4p0', { r: String(r), keepSwap })); } });
+    if (swapSpecs) addEventListener('pagehide', (ev) => { PR('s4p1', { persisted: ev.persisted, keepSwap, vm: !!vm, snapBusy: String(info.snap) }); if (ev.persisted || keepSwap) return; if (!vm) return; try { vm.stop(); } catch (e) {} swapClean(20).then((l) => PR('s4p2', { left: l.length, names: l.slice(0, 3), freed: l.freed })).catch((e) => PR('s4p2', { err: String(e) })); });
     document.addEventListener('visibilitychange', () => { if (document.hidden && vm) Promise.resolve(vm.sync()).catch(() => {}); });
   }
 
