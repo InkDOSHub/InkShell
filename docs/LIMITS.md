@@ -21,7 +21,7 @@ Numbers marked [CI] come from GitHub Actions runners; a real iPad/iPhone can be 
 | Issue | When | Workaround | State |
 |---|---|---|---|
 | A session about 2.5x slower in XeOS (realbench ~20000 ms instead of ~8000; a BusyBox loop ~5x slower), from the start, and a reload did not help | the page listened to XeOS's memory pressure (`PressureObserver`) while XeOS's "share memory info" option was on (owner's iPad, 13/12: loop 20000 = 4.73 s with it, 0.79 s with `?pressure=0`, 1.06 s with the option off) | fixed in build 339 (PRESSURE-OFF2: observer off by default, `?pressure=1` for tests) | fixed |
-| `alias \| cat` prints nothing and `jobs` shows no command text in `/bin/sh` scripts; `killall NAME` does not find a program a `/bin/sh` script left in the background (`ps aux` shows it) | `/bin/sh` (dash WebAssembly): the shell state is not carried into a pipeline's subshell, and background programs carry another process name | in your interactive shell both work; in scripts use `kill $!` / `kill PID` | ROADMAP COMPAT-FIX (COMPAT-SCORE 19/12) |
+| `alias \| cat` prints nothing and `jobs` shows no command text in `/bin/sh` scripts; `killall NAME` does not find a program a `/bin/sh` script left in the background (`ps aux` shows it) | `/bin/sh` (dash WebAssembly): the shell state is not carried into a pipeline's subshell, and background programs carry another process name | in your interactive shell both work; in scripts use `kill $!` / `kill PID` | ROADMAP DASH-BG (COMPAT-SCORE 19/12) |
 | WebAssembly program hangs after ~20 s idle | only with `?net=0` | keep the network on (default) | ROADMAP IDLE-NET0 |
 
 ## Slow or limited
@@ -124,7 +124,7 @@ Lower ms is better, higher gain is better. "faster" = the WebAssembly catalog bu
 | after `apk add` of the missing packages | 50 (89%) | 11 (31%) |
 
 - Mac commands that work: `open`, `pbcopy`, `pbpaste`, `say`, `caffeinate`, `ssh` (`apk add openssh-client`), `zsh` (`apk add zsh`), `lsof`, `ifconfig`, `uptime`.
-- Missing or refused for now (COMPAT-FIX queued): `md5`, `shasum`, `sw_vers`, `ditto`, `brew`, `softwareupdate`, `mdfind`, and the BSD flags `sed -i ''`, `stat -f`, `date -v`, `top -l`.
+- Added 19/12 (#693): `md5`, `shasum`, `sw_vers`, `ditto`, `brew` (= apk), `softwareupdate` (= apk), `mdfind` (find + grep in ~), and, as typed in the terminal, the BSD forms `sed -i ''`, `stat -f FORMAT`, `date -v+1d`, `top -l 1` (`help mac`).
 - No meaning here (they control macOS itself): `osascript`, `defaults`, `plutil`, `pmset`, `diskutil`, `networksetup`, `screencapture`, `sips`, `textutil`, `qlmanage`, `xattr`, `afplay`, `networkQuality`.
 
 ## Memory ceiling (MEM-CEILING, 19/12)
