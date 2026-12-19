@@ -3,7 +3,7 @@ name: M3 catalog on unkernel
 # Alpine guest from Node 24 (push of these paths, or workflow_dispatch after merge), through InkShell's own bridge (inkwasi.js + guest inkwasi + wasi.js), not kwwasi.
 on:
   push:
-    paths: ['inkwasi.js', 'inkwasi-worker.js', 'wasi.js', 'tools/inkwasi/**', 'overlay/usr/local/sbin/inksoc-uk-setup', 'overlay/usr/local/bin/apk',
+    paths: ['overlay/etc/profile.d/inksoc.sh', 'tests/env-f5f6.mjs', 'inkwasi.js', 'inkwasi-worker.js', 'wasi.js', 'tools/inkwasi/**', 'overlay/usr/local/sbin/inksoc-uk-setup', 'overlay/usr/local/bin/apk',
       'tests/m3-catalog.mjs', 'tests/m3-prep.sh', '.github/workflows/m3-catalog.yml']
   workflow_dispatch:
 env:
@@ -35,3 +35,7 @@ jobs:
         run: |
           F=; node --v8-options | grep -q -- '--experimental-wasm-exnref' && F=--experimental-wasm-exnref
           cd $RUNNER_TEMP && timeout 900 node $F $GITHUB_WORKSPACE/tests/m3-catalog.mjs $RUNNER_TEMP/m3
+      - name: ENV-F5F6 (COLORTERM and /etc/machine-id)
+        run: |
+          F=; node --v8-options | grep -q -- '--experimental-wasm-exnref' && F=--experimental-wasm-exnref
+          cd $RUNNER_TEMP && timeout 300 node $F $GITHUB_WORKSPACE/tests/env-f5f6.mjs $RUNNER_TEMP/m3
