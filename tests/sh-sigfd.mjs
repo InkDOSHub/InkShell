@@ -26,11 +26,13 @@ const T = [
   ['dup 3>&1', 'exec 3>&1; echo dup >&3', /^dup$/],
   ['flock on fd 9', 'cd /tmp && exec 9>lk; flock 9 && echo locked', /^locked$/, 'open'],
   ['trap EXIT', 'trap "echo bye" EXIT; true', /^bye$/],
-  ['trap on kill -USR1 $$', 'trap "echo caught" USR1; kill -USR1 $$; echo after', /caught[\s\S]*after/, 'open'],
-  ['trap on kill -TERM $$', 'trap "echo term" TERM; kill -TERM $$; echo after', /term[\s\S]*after/, 'open'],
+  ['trap on kill -USR1 $$', 'trap "echo caught" USR1; kill -USR1 $$; echo after', /caught[\s\S]*after/],
+  ['trap on kill -TERM $$', 'trap "echo term" TERM; kill -TERM $$; echo after', /term[\s\S]*after/],
+  ['kill -TERM $$ without trap ends the shell', 'kill -TERM $$; echo not-here', /^(?![\s\S]*not-here)/],
+  ['kill -0 $$ (is it alive)', 'kill -0 $$ && echo alive', /^alive$/],
   ['kill a background job', 'sleep 30 & p=$!; kill $p; wait $p; echo "rc=$?"', /(^|\n)rc=143$/m],
 ];
-const rows = []; let dashOnly = 0, broken = 0; // 'open' = known gap (child fd inheritance, self-kill trap): reported, not a CI failure
+const rows = []; let dashOnly = 0, broken = 0; // 'open' = known gap (child fd inheritance): reported, not a CI failure
 for (const [name, s, re, open] of T) {
   const b = await sh('busybox sh -c ' + q(s), 60000), d = await sh('dash -c ' + q(s), 60000);
   const bo = re.test(b.out), dok = re.test(d.out); if (bo && !dok) { dashOnly++; if (!open) broken++; }
