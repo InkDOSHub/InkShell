@@ -28,6 +28,10 @@ const srv = http.createServer((req, res) => {
 
 // each step writes its own output to a file, so the screen (and its wrapping) never cuts it
 const STEPS = [
+  // the COMPAT-SCORE way: node is not installed, the command-not-found installer (/etc/kw-apk-install) adds nodejs at first use,
+  // inside $( ); stdout and stderr kept apart to see what the check compares with 42
+  ['node -e at first use (auto-install)', 'node -e "console.log(6*7)" > /tmp/fu.out 2> /tmp/fu.err; echo "rc=$?"; echo "stdout:"; head -c 600 /tmp/fu.out; echo "stderr:"; tail -c 800 /tmp/fu.err', 600],
+  ['the check as compat.sh runs it', '[ "$(node -e "console.log(6*7)")" = 42 ] && echo CHECK-OK || echo CHECK-FAIL', 200],
   ['apk add nodejs', 'apk add -q nodejs', 600],
   ['which node', 'command -v node; ls -lL "$(command -v node)"; file "$(command -v node)" 2>/dev/null; head -c 4 "$(command -v node)" | od -c | head -1'],
   ['node --version', 'timeout 120 node --version'],
@@ -50,7 +54,7 @@ async function run(p, cmd, ms) {
   return { out, ms: Date.now() - t0, done: out.includes(`NW${k}-2E`) };
 }
 
-const report = [], verdict = {};
+const report = [], verdict = {}, first = [];
 for (const mem of MEMS) {
   let err = '';
   const ctx = await (WK ? pw.webkit : pw.chromium).launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 'nodewk-')), { viewport: { width: 1200, height: 900 } });
@@ -70,13 +74,15 @@ for (const mem of MEMS) {
       const body = r.done ? (await run(p, `tail -n 25 ${f} | cut -c1-200`, 30000)).out.split('\n')
         .filter((l) => l.trim() && !/NW\d+-|^clear|tail -n 25/.test(l)).join('\n') : '(step did not finish: timeout of the test)';
       report.push(`--- ${name} (${(wall / 1000).toFixed(1)} s)\n${body}`);
-      if (name.startsWith('node -e')) verdict[mem] = /^42$/m.test(body) && /rc=0/.test(body) ? 'OK' : 'FAIL';
+      if (name.startsWith('node -e at first')) first.push(`${mem} MB ${/rc=0/.test(body) && /stdout:\n42/.test(body) ? 'OK' : 'FAIL'}`);
+      if (name.startsWith('node -e (')) verdict[mem] = /^42$/m.test(body) && /rc=0/.test(body) ? 'OK' : 'FAIL';
       if (!r.done) break;
     }
   } catch (e) { err = String(e && e.stack || e).slice(0, 300); report.push('ERROR ' + err); }
   await ctx.close();
 }
 const sum = ['=== SUMMARY ===', `${TAG} NODE-WEBKIT measure: apk add nodejs, then node -e "console.log(6*7)"`, ...report,
+  `node -e at first use (auto-install), per boot: ${first.join(', ') || 'not reached'}`,
   `node -e by RAM: ${MEMS.map((m) => `${m} MB ${verdict[m] || 'not reached'}`).join(', ')}`,
   `RESULT ${MEMS.every((m) => verdict[m]) ? 'OK (measure)' : 'FAIL (a boot did not reach node -e)'}`].join('\n');
 console.log(sum);
