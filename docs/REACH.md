@@ -9,6 +9,24 @@ WebKit, iPhone or iPad** (no WebKit in that machine): the next step for any item
 Scripts: `tools/reach/` (`run-in-guest.mjs` boots the page and runs a shell script in the guest; `features.sh`,
 `packages.sh.in` + `classify.py`, `visual.mjs`). Raw results: `tools/reach/packages-2026-12-19.txt`.
 
+## FAILURES FOUND (for the manager session)
+
+| # | Where | Failure | Evidence | Severity |
+|---|---|---|---|---|
+| F1 | InkShell `/bin/sh` (WebAssembly dash, `shx`) | `trap` not run for signals from `kill` (TERM, USR1 from a child) | section 3 table; busybox sh and native dash run it | high (scripts) |
+| F2 | same | `exec 3>f` -> `Bad file descriptor`; `exec 5>f` -> `I/O error` + `host channel read failed`; fd 9 not passed to children | section 3 table | high (scripts) |
+| F3 | `/etc/kw-qemu` (`#!/bin/sh`) | `flock: : Bad file descriptor` on every first x86 run (lock not taken; works otherwise) | feat3/wine runs | low (from F2) |
+| F4 | OpenRC under `/bin/sh` | `gendepends.sh: Bad file descriptor` x3, `rc-status` fails | feat2 run | medium (from F2) |
+| F5 | guest env | `COLORTERM` empty: apps use 256 colours though xterm.js does 24-bit | `echo $COLORTERM` | low |
+| F6 | guest | no `/etc/machine-id`: GTK apps stop at "Cannot spawn a message bus without a machine-id" (`dbus-uuidgen --ensure` fixes) | xfce4-taskmanager on Xvfb | low |
+| F7 | page (xterm.js 5.3) | emoji take 1 cell (😀 ✅): prompts and TUIs shift | section 5 | medium (visual) |
+| F8 | network | `ping` sends, never gets a reply (no ICMP through the relay); not said in LIMITS | feature probe | low (doc) |
+| H1 | Hub PR #166 `testes/tudo/tudo.js` | WebKit CI 40/55: Photos, Music, 6 editors ("page did not load in 40 s"), Terminal fail; Chromium 57/57 | job 155544698290 | high (that PR) |
+| H2 | same, `limparFoto` | if the test photo is not found by name it deletes `grade.lastElementChild`: a real user photo | line 233-234 | high (user data) |
+| H3 | same, `terminal()` | opens `/InkShell/` without `ukrestore=0`: with a saved session the Continue question blocks the prompt (fails at 240 s); leaving the screen during the step saves the test session over the user's | `unkernel.js` 924-931, 1181 | medium |
+| H4 | same, `passo()` | with `?only=photos` (or music) the "Clean up" group is skipped: test photo/track stay in the library | line 23 | medium |
+| H5 | same, `vigiar()` | only `navigator.share`/`showSaveFilePicker` are recorded; apps also check `canShare` and fall back to `<a download>`: on WebKit-Linux/Firefox saves go to real Downloads and the save checks fail | `inkdos/apps/*/io/file-delivery.js` | medium |
+
 ## 1. Short answer
 
 | Question | Answer (bigger is better) |
