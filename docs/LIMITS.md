@@ -31,7 +31,7 @@ Numbers marked [CI] come from GitHub Actions runners; a real iPad/iPhone can be 
 | CPU-heavy work (compressing, compiling big projects, long loops) | about 20-70 times slower than the same machine natively | shell loop 68x, awk 37x, `gzip -1` of random data ~1 MB/s (37x) [CI]; `apk add dash` runs shell loops 9-12x faster than BusyBox sh, but each `$(...)`/`( )`/`&` costs ~22 ms there (a new dash; no fork in WebAssembly) [CI-Node] |
 | The default BusyBox tools | the WebAssembly versions are much faster on big data; gzip, grep, sort and sha*sum switch to them by themselves at first use, others with `apk add` (run `bench` to compare) | iPad: grep 480x, sort 50x, gzip 12x, sha256 2.5x faster than BusyBox [iPad-real] |
 | Disk writes | about 2x native for plain writes, more for small random ones | 100 MB of zeros 1.8 s (1.7x) [CI] |
-| Memory | Linux gets 320 MB of RAM on Safari (Chrome/Edge: 1024 MB on an 8 GB+ computer, 512 MB on a phone) plus swap (zram + a swap disk in browser storage) | memtest 600 MB on 384 MB RAM passes; Settings > Memory > Test memory checks your device |
+| Memory | Linux gets 1 GB of RAM on iPhone and 1.75 GB on iPad (RAM-BIG 19/12; 320 MB in other WebKit browsers or without cross-origin isolation; Chrome/Edge: 1024 MB on an 8 GB+ computer, 512 MB on a phone) plus swap (zram + a swap disk in browser storage) | memtest 600 MB on 384 MB RAM passes; Settings > Memory > Test memory checks your device |
 | Storage | the browser decides how much the site may keep (Safari: a share of the device's free space; CI: about 1 GB). Linux shows only what the browser allows as free; past it you get `No space left on device` and everything keeps working | CI room for /data: 362 MB [CI] |
 | Writing near the storage limit | slower while the disk is almost full | 4-14 MB/s [CI] |
 | `ping` | no ICMP through the relay (the browser has only TCP over WebSocket): `ping` reports no answer even when the host is up | test a host with `curl -sI https://HOST` or `nc -z -w 5 HOST 443` |
@@ -126,6 +126,19 @@ Lower ms is better, higher gain is better. "faster" = the WebAssembly catalog bu
 - Mac commands that work: `open`, `pbcopy`, `pbpaste`, `say`, `caffeinate`, `ssh` (`apk add openssh-client`), `zsh` (`apk add zsh`), `lsof`, `ifconfig`, `uptime`.
 - Missing or refused for now (COMPAT-FIX queued): `md5`, `shasum`, `sw_vers`, `ditto`, `brew`, `softwareupdate`, `mdfind`, and the BSD flags `sed -i ''`, `stat -f`, `date -v`, `top -l`.
 - No meaning here (they control macOS itself): `osascript`, `defaults`, `plutil`, `pmset`, `diskutil`, `networksetup`, `screencapture`, `sips`, `textutil`, `qlmanage`, `xattr`, `afplay`, `networkQuality`.
+
+## Memory ceiling (MEM-CEILING, 19/12)
+
+With the live site's cross-origin isolation the page settles at its fresh size + the Linux RAM; work garbage does not pile up.
+Page memory, MB, smaller is better:
+
+| | fresh | 4 laps of work, peaks | 20 s after each lap |
+|---|---|---|---|
+| [CI-WebKit] RAM 1024, isolated | 539 | 1722-1778 | 1512-1550 (+23 lap 1 -> 4) |
+| [CI-WebKit] RAM 1024, not isolated | 473 | 3804-4101 | 3111-3150 |
+| owner's iPhone 17 Pro Max, RAM 1024, after 2 laps + a session save | - | - | ~1216 (768 MB room left of 1984) |
+
+A lap: write 200 MB in ~, sha256sum it (BusyBox and WebAssembly), `memtest` 90% of the RAM, delete (`tests/mem-ceiling.mjs`).
 
 ## Does not fit
 
