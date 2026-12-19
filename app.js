@@ -289,6 +289,10 @@ let lowHint = '', dropNote = '';
   if (was && WEBKIT && lower) lowHint = ` The last session ended without closing (Safari may have closed the tab for memory). If it happens again, set Memory one step lower, ${lower} MB.`;
 }
 addEventListener('pagehide', () => aliveMark(false));
+// BOOT-LEAVE (owner's iPhone 19/12: a start cut 3.7 s in by a reload dropped the next one to 320 MB and 1 core, and removed the
+// memory setting): a page that is left (reload, the service worker's one-time reload, closing the tab) fires pagehide; a tab the
+// system kills or that crashes does not. Only those count as "a start that did not reach the prompt".
+addEventListener('pagehide', () => { try { if (!ukBooted) bootMark(false); } catch (e) {} });
 showMem();
 let bootTries = 0; // item CAL-RESTART: unkernel start attempts that failed in a row (reset at the prompt)
 let bootTail = null; // the end of the output while a start has not reached the prompt yet
