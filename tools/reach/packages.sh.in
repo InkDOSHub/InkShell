@@ -1,0 +1,27 @@
+grep -q community /etc/apk/repositories || echo https://dl-cdn.alpinelinux.org/alpine/v3.24/community >> /etc/apk/repositories
+/sbin/apk update -q >/dev/null 2>&1
+cls() { # classify output of one exec run: $1 rc, $2 file
+  if grep -qiE "illegal instruction|segmentation fault|bus error|core dumped|SIGILL|SIGSEGV|SIGBUS|unhandled|wasm trap|unreachable" $2 || [ $1 -ge 128 -a $1 -ne 124 -a $1 -ne 137 ]; then echo CRASH
+  elif grep -qiE "Function not implemented|ENOSYS|not supported on this|Bad system call" $2; then echo ENOSYS
+  elif grep -qiE "cannot open display|can't open display|no display|DISPLAY|wayland|Gtk-WARNING|gtk_init|qt.qpa|xcb|could not connect to display|Failed to initialize" $2; then echo NODISPLAY
+  elif [ $1 -eq 124 ] || [ $1 -eq 137 ]; then echo TIMEOUT
+  elif [ $1 -eq 127 ] || [ $1 -eq 126 ]; then echo NOEXEC
+  else echo OK; fi
+}
+for p in $PKGS; do
+  t0=$(date +%s)
+  if ! /sbin/apk add -q $p >/tmp/ai.txt 2>&1; then sleep 5; if ! /sbin/apk add -q $p >/tmp/ai.txt 2>&1; then echo "P $p INSTALL_FAIL $(tail -1 /tmp/ai.txt | cut -c1-90)"; continue; fi; fi
+  bins=$(/sbin/apk info -qL $p 2>/dev/null | grep -E '^(usr/)?s?bin/' | head -3)
+  if [ -z "$bins" ]; then echo "P $p LIB_ONLY $(( $(date +%s)-t0 ))s"; /sbin/apk del -q $p >/dev/null 2>&1; continue; fi
+  res=; det=
+  for b in $bins; do
+    timeout -s KILL 25 /$b --version </dev/null >/tmp/o.txt 2>&1; rc=$?
+    c=$(cls $rc /tmp/o.txt)
+    if [ $c = OK ] && [ ! -s /tmp/o.txt ]; then timeout -s KILL 25 /$b --help </dev/null >/tmp/o.txt 2>&1; rc=$?; c=$(cls $rc /tmp/o.txt); fi
+    res="$res $c"; det="$det | $(basename $b) rc=$rc $(head -c 70 /tmp/o.txt | tr '\n\r' '  ')"
+  done
+  echo "P $p$res $(( $(date +%s)-t0 ))s$det" | cut -c1-260
+  /sbin/apk del -q $p >/dev/null 2>&1
+  sleep 2
+done
+echo PKDONE

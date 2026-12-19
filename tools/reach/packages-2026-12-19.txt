@@ -1,0 +1,137 @@
+P kgamma LIB_ONLY 54s
+P tpm2-tss-sys LIB_ONLY 17s
+P syndication5 LIB_ONLY 10s
+P hexinject OK OK OK 6s | hex2raw rc=0 Hex2Raw 1.6 [convert hexstrings on stdin to raw data on stdout] writte | hexinject rc=1 /usr/bin/hexinject: unrecognized op
+P aws-sdk-cpp-kinesis-video-signaling LIB_ONLY 8s
+P bogofilter OK OK OK 7s | bf_compact rc=1 --version must be a directory, not a file  | bf_copy rc=1 unknown option --version  | bf_tar rc=1 bf_tar: unknown optio
+P collectd-olsrd LIB_ONLY 6s
+P manticore OK 11s | searchd rc=0 Manticore 0.0.0 2c59803fef@260205 Copyright (c) 2001-2016, Andrew Aksy
+P rofi-emoji LIB_ONLY 19s
+P aws-sdk-cpp-kinesis-video-media LIB_ONLY 10s
+P qemu-system-sh4 OK 13s | qemu-system-sh4 rc=0 QEMU emulator version 11.0.5 Copyright (c) 2003-2026 Fabrice Bellard a
+P songrec OK 49s | songrec rc=0 songrec 0.7.3 
+P xcb-util-keysyms LIB_ONLY 19s
+P incron OK OK 6s | incrontab rc=0 incrontab 0.5.12  | incrond rc=0 incrond 0.5.12 
+P syndication LIB_ONLY 11s
+P catimg NODISPLAY 6s | catimg rc=1 Usage: catimg [-hct] [-w width | -H height] [-l loops] [-r resolution]
+P mtkclient OK OK OK 102s | brom_to_offs rc=1 Traceback (most recent call last):   File "/usr/bin/brom_to_offs", lin | da_parser rc=1 Traceback (most recent call 
+P gdb-dashboard LIB_ONLY 23s
+P dpdk-dma-dpaa LIB_ONLY 8s
+P qemu-system-xtensa OK 12s | qemu-system-xtensa rc=0 QEMU emulator version 11.0.5 Copyright (c) 2003-2026 Fabrice Bellard a
+P gsl OK OK 7s | gsl-histogram rc=0 Usage: gsl-histogram xmin xmax [n] Computes a histogram of the data on | gsl-randist rc=0 Usage: gsl-randist seed n DIST param
+P lapce-proxy OK 7s | lapce-proxy rc=0 Lapce-proxy 0.4.6 
+P uwsgi-ugreen LIB_ONLY 6s
+P dpdk-event-cnxk LIB_ONLY 12s
+P dog OK 6s | dog rc=0 dog ● command-line DNS client v0.1.0 https://dns.lookup.dog/ 
+P resources OK 46s | resources rc=0 resources 1.10.2 
+P rrdtool-utils OK OK OK 18s | rrdcreate rc=1 RRDtool 1.10.2  Copyright by Tobi Oetiker  Usage: rrdcreate <filename> | rrdinfo rc=1 RRDtool 1.10.2  Copyright by T
+P boost1.84-coroutine LIB_ONLY 5s
+P abseil-cpp-status LIB_ONLY 8s
+P parley CRASH 75s | parley rc=134 qt.qpa.xcb: could not connect to display  qt.qpa.plugin: From 6.5.0, x
+P xkill OK 16s | xkill rc=0 xkill 1.0.7 
+P sutf NODISPLAY 6s | sutf rc=1 File --version does not exist. Convert encoding of input files from on
+P chromium-qt6 LIB_ONLY 54s
+P nextcloud33-files_versions LIB_ONLY 54s
+P proftpd-mod_readme LIB_ONLY 15s
+P hiredict-ssl LIB_ONLY 7s
+P wlroots0.20 LIB_ONLY 24s
+P ngtcp2 LIB_ONLY 12s
+P raku-inline-perl5 LIB_ONLY 13s
+P openldap-overlay-autoca LIB_ONLY 8s
+P gcovr OK 15s | gcovr rc=0 gcovr 8.6  Copyright (c) 2013-2026 the gcovr authors Copyright (c) 201
+P tesseract-ocr-data-lit LIB_ONLY 14s
+P heimdall NODISPLAY OK OK 8s | heimdall rc=0 Usage: heimdall <action> <action arguments>  Action: close-pc-screen A | heimdall_flash_isorec_kernel.sh rc=1 Flash 
+P xfce4-taskmanager NODISPLAY 24s | xfce4-taskmanager rc=1  (xfce4-taskmanager:6008): Gtk-WARNING **: 00:49:56.353: cannot open d
+P ustream-ssl LIB_ONLY 7s
+P ladspa OK OK OK 9s | analyseplugin rc=1 Failed to load plugin "--version": Error loading shared library --vers | applyplugin rc=1 Usage:      applyplugin [flags
+P qpdf OK OK 9s | qpdf rc=0 qpdf version 12.3.2 Run qpdf --copyright to see copyright and license  | zlib-flate rc=0 zlib-flate from qpdf version 12.3.2 
+P acf-nsd LIB_ONLY 11s
+P aws-sdk-cpp-license-manager LIB_ONLY 9s
+P tslib OK OK CRASH 7s | ts_calibrate rc=0 tslib 1.24 / libts ABI version 0 (0x000A05) Release-Date: 2025-11-05  | ts_conf rc=0 tslib 1.24 / libts ABI version 0 (
+P numactl LIB_ONLY 5s
+P nagios-web LIB_ONLY 8s
+P flock OK 6s | flock rc=0 flock from util-linux 2.42.3 
+P ckbcomp CRASH 10s | ckbcomp rc=255 /usr/bin/ckbcomp: Unknown option --version 
+P mg OK 7s | mg rc=1 /usr/bin/mg: unrecognized option: - usage: mg [-nR] [-b file] [-f mode
+P kamailio OK CRASH NODISPLAY 9s | kamailio rc=0 version: kamailio 6.0.6 (aarch64/Linux)  flags: USE_TCP, USE_TLS, USE_ | kamcmd rc=255 Unknown option `--'.  | ka
+P openjdk8 LIB_ONLY 22s
+P claws-mail-plugins-spamassassin LIB_ONLY 71s
+P kyua OK 23s | kyua rc=3 Usage error: Unknown option --version. Type 'kyua help' for usage info
+P reuse OK 21s | reuse rc=0 reuse, version 6.2.0  This program is free software: you can redistrib
+P google-cloud-cpp-netapp LIB_ONLY 20s
+P npd6 OK 5s | npd6 rc=0 npd6 - version 1.1.0.  Copyright (C) 2011-2013 Sean Groarke  
+P debian-devscripts-hardening-check OK 11s | hardening-check rc=2 Unknown option: version Usage:     hardening-check [options] [ELF ...]
+P mediainfo-gui CRASH 40s | mediainfo-gui rc=255 00:56:25: Error: Unable to initialize GTK+, is DISPLAY set properly? 
+P artikulate CRASH CRASH 57s | artikulate rc=134 qt.qpa.xcb: could not connect to display  qt.qpa.plugin: From 6.5.0, x | artikulate_editor rc=134 qt.qpa.xcb: cou
+P geany-plugins-geanynumberedbookmarks LIB_ONLY 35s
+P gdal-driver-mysql LIB_ONLY 19s
+P apr LIB_ONLY 8s
+P sbcl-stage0 OK 8s | sbcl rc=0 SBCL 2.6.4 
+P vala-lint OK 39s | io.elementary.vala-lint rc=0 Version: 0.1 
+P emacs-llama LIB_ONLY 37s
+P oed OK 12s | oed rc=1 /usr/bin/oed: unrecognized option: - usage: /usr/bin/oed [-] [-s] [-p 
+P squid-lang-sr LIB_ONLY 6s
+P postgresql18-contrib LIB_ONLY 13s
+P git-gui LIB_ONLY 11s
+P antiword NODISPLAY 8s | antiword rc=1 /usr/bin/antiword: unrecognized option: -       Name: antiword  Purpose: Di
+P peruse CRASH 108s | peruse rc=134 qt.qpa.xcb: could not connect to display  qt.qpa.plugin: From 6.5.0, xdisplay: 
+P cyrus-sasl-scram LIB_ONLY 18sB_ONLY 22s
+P avro OK OK OK 8s | avroappend rc=1 Error opening <stdin>:   Cannot read 4 bytes from file  | avrocat rc=1 Error opening --version:   No such file or directory  
+P lv2lint CRASH 8s | lv2lint rc=255 /usr/bin/lv2lint: unrecognized option: - Unknown option `--'. 
+P lockfile-progs OK OK OK 6s | lockfile-check rc=0 lockfile-check: 0.2.0  | lockfile-create rc=0 lockfile-create: 0.2.0  | lockfile-remove rc=0 lockfile-remove: 0
+P sddm-breeze LIB_ONLY 83s
+P phosh-wallpapers LIB_ONLY 16sm rc=0 GNU Emacs 30.2 Copyright (C) 2025 Free Software Foundation, Inc. GNU E
+P nagios-plugins-file_age LIB_ONLY 9s
+P ptyxis OK 52s | ptyxis rc=0 Ptyxis 50.1    GTK: 4.22.4 (Compiled against 4.22.2)   VTE: 0.84.0 (Co.0, x
+P sane-backend-dmc LIB_ONLY 18sht rc=1 
+P typst OK 8s | typst rc=0 typst 0.14.2 (unknown hash) 
+P marknote NOEXEC 53s | marknote rc=127 Error relocating /usr/bin/marknote: _ZN5KMime7Message7subjectEb: symbo
+P cloud-init-datasource-scaleway LIB_ONLY 37s
+P jruby-webrick LIB_ONLY 22s
+P emacs-embark-consult LIB_ONLY 33s
+P kalzium CRASH 57s | kalzium rc=134 qt.qpa.xcb: could not connect to display  qt.qpa.plugin: From 6.5.0, x
+P bloaty OK 13s | bloaty rc=0 Bloaty McBloatface 1.1 
+P gawk OK OK OK 7s | awk rc=0 GNU Awk 5.3.2, API 4.0 Copyright (C) 1989, 1991-2025 Free Software Fou | gawk rc=0 GNU Awk 5.3.2, API 4.0 Copyright (C) 1989, 1991-2
+P gnome-chess OK 45s | gnome-chess rc=0 gnome-chess 50.0 
+P clipboard-x11 LIB_ONLY 15s
+P unifdef OK NOEXEC 7s | unifdef rc=2 /usr/bin/unifdef: unrecognized option: - usage:   unifdef [-bBcdehKkmnsS | unifdefall rc=127 /usr/bin/unifdef: unrecognized 
+P vorbisgain OK 5s | vorbisgain rc=0 VorbisGain v0.36 (libvorbis 1.0) 
+P kaccounts-providers LIB_ONLY 79s
+P proftpd-mod_facl LIB_ONLY 18s
+P abseil-cpp-log-flags LIB_ONLY 8s
+P tesseract-ocr-data-dan LIB_ONLY 12s
+P nagios-plugins-uptime LIB_ONLY 6s
+P freeunit-php83 LIB_ONLY 8s
+P mkvtoolnix OK OK OK 14s | mkvextract rc=0 mkvextract v99.0 ('Buka') 64-bit  | mkvinfo rc=0 mkvinfo v99.0 ('Buka') 64-bit  | mkvmerge rc=0 mkvmerge v99.0 ('Buka'
+P rime-plum-tools OK 9s | rime-install rc=1 Cloning into 'plum'... [plum] ERROR: Prebuilt Linux release currently 
+P aws-sdk-cpp-pinpoint-email LIB_ONLY 8s
+P certmonger OK OK OK 11s | certmonger rc=0 certmonger 0.79.21  | getcert rc=1 --version: unrecognized command getcert - client certificate enrollmen | ipa-getcer
+P uwsgi-cache LIB_ONLY 8s
+P cloud-init-datasource-oracle LIB_ONLY 20s
+P spvm-mime-base64 LIB_ONLY 16s
+P shapelib LIB_ONLY 10s
+P xfdesktop NODISPLAY NODISPLAY 24s | xfdesktop rc=1  (xfdesktop:8309): Gtk-WARNING **: 01:10:57.656: cannot open display:  | xfdesktop-settings rc=1 xfdesktop-se
+P uwsgi-rrdtool LIB_ONLY 7s
+P socklog OK OK OK 6s | socklog-check rc=111 socklog-check: warning: unable to connect socket: /dev/log: file does  | tryto rc=1 usage: /usr/bin/tryto [-vp] [-t s
+P aws-sdk-cpp-medialive LIB_ONLY 7s
+P texmf-dist-fontutils LIB_ONLY 11s
+P texmf-dist-langenglish LIB_ONLY 10s
+P collectd-serial LIB_ONLY 7s
+P dpdk-latencystats LIB_ONLY 7s
+P gtksourceview4 LIB_ONLY 20s
+P ucode OK OK OK 6s | ucc rc=0 /usr/bin/ucc: unrecognized option: - /usr/bin/ucc: unrecognized option | ucode rc=0 /usr/bin/ucode: unrecognized option: - /usr/bin
+P rtrlib OK OK 6s | rpki-rov rc=1 Usage: /usr/bin/rpki-rov [host] [port]  | rtrclient rc=1 /usr/bin/rtrclient: unrecognized option: - Usage:  /usr/bin/rtrclient 
+P postgresql18-jit LIB_ONLY 22s
+P picotts NODISPLAY 10s | pico2wave rc=1 Invalid option --version: unknown option Usage: pico2wave <words>   -w
+P rsyslog-gssapi LIB_ONLY 7s
+P awall OK 10s | awall rc=1 Unknown option `--version' 
+P cypher-shell OK 26s | cypher-shell rc=0 Cypher-Shell 4.4.41 
+P coregarage CRASH 37s | coregarage rc=134 qt.qpa.xcb: could not connect to display  qt.qpa.plugin: From 6.5.0, x
+P zathura-cb LIB_ONLY 22s
+P yt-dlp-core OK OK 19s | youtube-dl rc=0 2026.11.23  | yt-dlp rc=0 2026.11.23 
+P collectd-bind LIB_ONLY 7s
+P speedtest-cli OK OK 14s | speedtest rc=0 speedtest-cli 2.1.3 Python 3.14.11 (main, Dec  9 2026, 06:40:55) [GCC  | speedtest-cli rc=0 speedtest-cli 2.1.3 Python 
+P spdx-licenses-text LIB_ONLY 6s
+P qlcplus CRASH 34s | qlcplus-qml rc=134 qt.qpa.xcb: could not connect to display  qt.qpa.plugin: From 6.5.0, x
+P gotestfmt OK 19s | gotestfmt rc=2 flag provided but not defined: -version Usage of /usr/bin/gotestfmt:  
+P aws-sdk-cpp-connect-contact-lens LIB_ONLY 9s
