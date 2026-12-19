@@ -1,0 +1,16 @@
+#!/bin/sh
+# md5 (macOS): MD5 of files or of standard input, as on a Mac.  md5 FILE | md5 -q FILE | md5 -s "text" | echo hi | md5
+q= r=
+while [ $# -gt 0 ]; do case $1 in
+  -q) q=1; shift ;; -r) r=1; shift ;; -p|-t|-x) shift ;;
+  -s) [ $# -ge 2 ] || { echo "usage: md5 [-q] [-r] [-s string] [file ...]" >&2; exit 1; }
+      h=$(printf %s "$2" | md5sum); h=${h%% *}
+      if [ -n "$q" ]; then echo "$h"; elif [ -n "$r" ]; then echo "$h \"$2\""; else echo "MD5 (\"$2\") = $h"; fi; shift 2; s=1 ;;
+  --) shift; break ;; -*) echo "md5: unknown option $1" >&2; exit 1 ;; *) break ;; esac; done
+if [ $# -eq 0 ]; then [ -n "$s" ] && exit 0; h=$(md5sum); echo "${h%% *}"; exit; fi
+rc=0
+for f; do
+  h=$(md5sum -- "$f") || { rc=1; continue; }; h=${h%% *}
+  if [ -n "$q" ]; then echo "$h"; elif [ -n "$r" ]; then echo "$h $f"; else echo "MD5 ($f) = $h"; fi
+done
+exit $rc

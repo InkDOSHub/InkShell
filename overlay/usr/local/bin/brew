@@ -1,0 +1,21 @@
+#!/bin/sh
+# brew (macOS Homebrew) here = apk, Alpine's package manager: brew install X -> apk add X.
+n() { echo "brew: here this is apk (Alpine packages): apk $*" >&2; }
+c=$1; [ $# -gt 0 ] && shift
+case $c in
+  install) n add "$@"; exec apk add "$@" ;;
+  uninstall|remove|rm) n del "$@"; exec apk del "$@" ;;
+  reinstall) n fix "$@"; exec apk fix "$@" ;;
+  search) n search "$@"; exec apk search "$@" ;;
+  info|desc) n info "$@"; exec apk info "$@" ;;
+  list|ls) n info; exec apk info ;;
+  update) n update; exec apk update ;;
+  upgrade) n upgrade "$@"; exec apk upgrade "$@" ;;
+  outdated) exec apk version -l '<' ;;
+  cleanup) exec apk cache clean 2>/dev/null ;;
+  doctor) apk version >/dev/null && echo "Your system is ready to brew (apk)." ;;
+  --version|-v) echo "brew (InkShell: commands go to $(apk --version 2>/dev/null))" ;;
+  ''|help|-h|--help) echo "usage: brew install|uninstall|search|info|list|update|upgrade|outdated PKG   (here: apk, Alpine packages)" ;;
+  tap|untap|services|bundle|cask) echo "brew $c: not here (apk has no taps, casks or services)" >&2; exit 1 ;;
+  *) echo "brew $c: not here; try apk --help" >&2; exit 1 ;;
+esac

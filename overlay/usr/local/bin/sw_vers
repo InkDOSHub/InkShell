@@ -1,0 +1,9 @@
+#!/bin/sh
+# sw_vers (macOS): the system's name and version. Here: Alpine Linux inside InkShell.
+. /etc/os-release 2>/dev/null
+n="${NAME:-Alpine Linux} (InkShell)" v=${VERSION_ID:-?} b=$(uname -r)
+case $1 in
+  -productName|--productName) echo "$n" ;; -productVersion|--productVersion) echo "$v" ;; -buildVersion|--buildVersion) echo "$b" ;;
+  '') printf 'ProductName:\t\t%s\nProductVersion:\t\t%s\nBuildVersion:\t\t%s\n' "$n" "$v" "$b" ;;
+  *) echo "usage: sw_vers [-productName|-productVersion|-buildVersion]" >&2; exit 1 ;;
+esac

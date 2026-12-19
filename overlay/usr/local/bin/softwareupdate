@@ -1,0 +1,8 @@
+#!/bin/sh
+# softwareupdate (macOS): list or install updates. Here: the Alpine packages (apk); the terminal itself updates with UPDATE in Settings.
+case $1 in
+  -l|--list) apk update -q && apk version -l '<' ;;
+  -i|--install|-ia) case " $* " in *" -a "*|*" --all "*|*" -ia "*) exec apk upgrade ;; esac; shift; [ $# -gt 0 ] && exec apk add -u "$@"; echo "usage: softwareupdate -i -a | -i PKG" >&2; exit 1 ;;
+  -h|--help|'') echo "usage: softwareupdate -l | -i -a   (Alpine packages through apk; the terminal: Settings > UPDATE)" ;;
+  *) echo "softwareupdate $1: not here; use -l or -i -a" >&2; exit 1 ;;
+esac

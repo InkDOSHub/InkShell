@@ -1,0 +1,16 @@
+#!/bin/sh
+# ditto (macOS): copy files and folders keeping dates and modes. ditto SRC DST copies a folder's contents into DST (made if needed).
+# -c/-k/-x (archives) are not here: use zip/unzip or tar.
+while [ $# -gt 0 ]; do case $1 in
+  -c|-k|-x|--sequesterRsrc) echo "ditto: archives (-c/-k/-x) are not supported here; use zip -r or tar" >&2; exit 1 ;;
+  -V|-v|-X|--rsrc|--norsrc|--extattr|--noextattr|--qtn|--noqtn|--acl|--noacl|--nocache|--keepParent|--hfsCompression|--nohfsCompression) shift ;;
+  --) shift; break ;; -*) echo "ditto: unknown option $1" >&2; exit 1 ;; *) break ;; esac; done
+[ $# -ge 2 ] || { echo "usage: ditto SRC ... DST" >&2; exit 1; }
+eval "d=\${$#}"; rc=0
+while [ $# -gt 1 ]; do
+  s=$1; shift
+  if [ -d "$s" ]; then mkdir -p -- "$d" && cp -a -- "$s/." "$d/" || rc=1
+  elif [ $# -gt 1 ] || [ -d "$d" ]; then mkdir -p -- "$d" && cp -a -- "$s" "$d/" || rc=1
+  else mkdir -p -- "$(dirname -- "$d")" && cp -a -- "$s" "$d" || rc=1; fi
+done
+exit $rc

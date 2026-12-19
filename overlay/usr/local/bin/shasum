@@ -1,0 +1,11 @@
+#!/bin/sh
+# shasum (macOS): SHA checksums, as on a Mac.  shasum -a 256 FILE | shasum FILE (SHA-1) | shasum -a 256 -c sums.txt
+a=1 c= o=
+while [ $# -gt 0 ]; do case $1 in
+  -a) a=$2; shift 2 ;; -a*) a=${1#-a}; shift ;; --algorithm=*) a=${1#*=}; shift ;;
+  -c|--check) c=1; shift ;; -b|-t|-U|--binary|--text|-0|--portable) shift ;;
+  -s|--status) o="$o -s"; shift ;; -w|--warn) o="$o -w"; shift ;; -q|--quiet|--strict|--ignore-missing) shift ;;
+  -h|--help) echo "usage: shasum [-a 1|224|256|384|512] [-c] [file ...]"; exit 0 ;;
+  --) shift; break ;; -*) echo "shasum: unknown option $1" >&2; exit 1 ;; *) break ;; esac; done
+case $a in 1|224|256|384|512) ;; *) echo "shasum: algorithm $a: use 1, 224, 256, 384 or 512" >&2; exit 1 ;; esac
+exec sha${a}sum ${c:+-c} $o "$@"
