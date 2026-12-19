@@ -3,9 +3,9 @@ name: COMPAT-SCORE Linux and macOS commands
 on:
   push:
     branches: ['claude/**']
-    paths: ['tests/compat-score.mjs', '.github/workflows/mac-cmds.yml', 'tests/compat/compat.sh']
+    paths: ['tests/compat-score.mjs', '.github/workflows/compat-score.yml', 'tests/compat/compat.sh']
   pull_request:
-    paths: ['tests/compat-score.mjs', '.github/workflows/mac-cmds.yml', 'tests/compat/compat.sh']
+    paths: ['tests/compat-score.mjs', '.github/workflows/compat-score.yml', 'tests/compat/compat.sh']
   workflow_dispatch:
 jobs:
   compat:
