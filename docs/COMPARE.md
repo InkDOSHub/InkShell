@@ -211,3 +211,28 @@ Two ways to compare platforms whose devices differ (smaller is better in both):
 
 1. **InkShell / a local reference on the same device** (realbench, runs 2-3): iPad XeOS 1.7x a-Shell, iPhone Safari 2.1x a-Shell, iPad Safari 2.2x a-Shell, Windows laptop Chrome 3.7x native Linux (WSL), Brave 4.4x, Firefox 4.5x, Edge 4.6x. a-Shell is native iOS code but ran only 7 steps; WSL is native Linux and ran all 10, so the two references are not the same kind.
 2. **realbench total / the browser's WebAssembly loop** (`bench/xeos.html`, "wasm loop 100M"): the loop measures one core of the device in the browser, so the ratio is roughly "realbench in loop units". iPad XeOS 5175 / 88 = 59, iPad Safari 6615 / 88 = 75, laptop Chrome 7855 / 192 = 41, Brave 9250 / 172 = 54, Firefox 9465 / 182 = 52, Edge 9805 / 185 = 53. iPhone (from the test data, no loop run): STEPPROF run 2 in Safari, same build, compute inside programs 3177 ms on the iPhone vs 4333 ms on the iPad, so one iPhone core is about 1.36x the iPad's; 88 / 1.36 = about 65 ms of loop, and 4770 / 65 = 73, close to the iPad in Safari (75), as expected for the same browser. One loop is a rough measure of a device (no memory, no storage, no system calls), so read this as a hint only.
+
+## Linux and macOS commands: how many work here (COMPAT-SCORE, 2026-12-19)
+
+`tests/compat/compat.sh` runs 92 everyday commands the way a tutorial or a Mac user types them and checks each result
+(OK = works as there; FAIL = there but wrong or an error; MISS = not there). 56 are Linux commands, 36 are macOS Terminal
+commands. `tests/compat-score.mjs` (workflow COMPAT-SCORE, CI WebKit) runs it in the page, out of the box and after
+`--install` (`apk add` of every missing package that Alpine has). On a device: `sh compat.sh` (bigger % is better).
+
+| Where | Linux (56) | macOS (36) | Total (92) |
+|---|---|---|---|
+| InkShell, out of the box (CI WebKit) | 39 (70%) | 9 (25%) | 48 (52%) |
+| InkShell, after `apk add` (CI WebKit) | 50 (89%) | 11 (31%) | 61 (66%) |
+| Reference: a plain Ubuntu container (dash, no extra packages) | 46 (82%) | - | - |
+
+What fails here and is ours to fix (measured, 2026-12-19):
+- `alias | cat` prints nothing and `jobs` lists no command text in `/bin/sh` scripts (dash wasm): the shell state is not
+  carried into a pipeline's subshell.
+- `killall NAME` finds no process started in the background by a `/bin/sh` script (`ps aux` shows it).
+- `chmod/ln -s/stat` and `tar czf` checks failed only after the 14 packages were installed (to look into).
+- `node -e` worked in Chromium, failed in WebKit.
+- `ping` (known limit: no ICMP through the relay).
+- macOS-only commands with a simple Linux meaning are missing: `md5`, `shasum`, `sw_vers`, `ditto`, `brew` (as `apk`),
+  `softwareupdate`, `mdfind`; BSD flags `sed -i ''`, `stat -f`, `date -v`, `top -l` are refused by the Linux tools.
+- The rest of the macOS list (`osascript`, `defaults`, `plutil`, `pmset`, `diskutil`, `networksetup`, `screencapture`,
+  `sips`, `textutil`, `qlmanage`, `xattr`, `afplay`, `networkQuality`) control macOS itself; few have a meaning here.
