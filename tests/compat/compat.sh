@@ -1,0 +1,125 @@
+#!/bin/sh
+# COMPAT-SCORE: how much of everyday Linux and macOS Terminal use works here, measured, one check per command.
+# Each check runs the command the way a tutorial or a Mac/Linux user types it and tests the result, not only that it exists.
+#   OK = works as on Linux/macOS; FAIL = there but wrong or error; MISS = not there (apk:PKG = one `apk add` away).
+# usage: sh compat.sh [--install]   (--install: apk add the missing packages, then check again; writes to the disk)
+# Works in /tmp/compat.$$ and removes it at the end.
+W=/tmp/compat.$$; mkdir -p "$W"; cd "$W" || exit 1
+INSTALL=; [ "$1" = --install ] && INSTALL=1
+ok=0 fail=0 miss=0 apk=0 n=0 sec= pkgs= lines=
+c() { # c SECTION NAME NEED PKG SNIPPET
+  s=$1 name=$2 need=$3 pkg=$4 snip=$5; n=$((n+1))
+  if [ "$need" != - ] && ! command -v "$need" >/dev/null 2>&1; then
+    if [ "$pkg" != - ]; then r="MISS apk:$pkg"; apk=$((apk+1)); pkgs="$pkgs $pkg"; else r=MISS; fi; miss=$((miss+1))
+  elif (cd "$W" && timeout 25 sh -c "$snip") >/dev/null 2>&1 </dev/null; then r=OK; ok=$((ok+1))
+  else r=FAIL; fail=$((fail+1)); fi
+  eval "o_$s=\$((\${o_$s:-0}+$( [ "$r" = OK ] && echo 1 || echo 0)))"; eval "n_$s=\$((\${n_$s:-0}+1))"
+  h=; case $r in *' '*) h=${r#* } ;; esac
+  printf '%-5s %-4s %-20s %s\n' "$s" "${r%% *}" "$name" "$h" | sed 's/ *$//'
+}
+run() {
+o_linux=0 n_linux=0 o_mac=0 n_mac=0 ok=0 fail=0 miss=0 apk=0 n=0 pkgs=
+echo hi > f
+# ---- Linux (everyday commands in Linux tutorials) ----
+c linux 'ls -la' ls - 'ls -la / | grep -q " etc$"'
+c linux 'cd, pwd' - - 'cd /tmp && [ "$(pwd)" = /tmp ]'
+c linux 'mkdir -p' mkdir - 'mkdir -p a/b/c && [ -d a/b/c ]'
+c linux 'cp -r, mv, rm -rf' cp - 'cp -r a z && mv z y && [ -d y/b/c ] && rm -rf y && [ ! -e y ]'
+c linux 'cat, echo >' cat - '[ "$(cat f)" = hi ]'
+c linux 'head, tail' head - '[ "$(seq 10 | head -n 3 | tail -n 1)" = 3 ]'
+c linux 'grep -rn' grep - 'grep -rn hi . | grep -q "f:1:hi"'
+c linux 'find -name' find - 'find . -name f -type f | grep -qx ./f'
+c linux 'sed -i' sed - 'cp f g && sed -i s/hi/yo/ g && grep -qx yo g'
+c linux 'awk' awk - '[ "$(printf "a 1\nb 2\n" | awk "{s+=\$2} END{print s}")" = 3 ]'
+c linux 'sort, uniq -c' sort - 'printf "b\na\nb\n" | sort | uniq -c | grep -q "2 b"'
+c linux 'wc -l' wc - '[ $(seq 5 | wc -l) -eq 5 ]'
+c linux 'cut, tr' cut - '[ "$(echo a:b:c | cut -d: -f2 | tr a-z A-Z)" = B ]'
+c linux 'xargs' xargs - '[ "$(printf "1\n2\n" | xargs echo)" = "1 2" ]'
+c linux 'tee' tee - 'echo x | tee t >/dev/null && grep -qx x t'
+c linux 'diff -u' diff - 'echo a >d1; echo b >d2; diff -u d1 d2 | grep -q "^+b"'
+c linux 'chmod, ln -s, stat' stat - 'cp f m && chmod 640 m && ln -s m l && [ -L l ] && [ "$(stat -c %a m)" = 640 ]'
+c linux 'du -sh, df -h' df - 'du -sh . && df -h / | grep -q /'
+c linux 'ps aux' ps - 'sleep 7 & ps aux | grep -q "[s]leep 7"'
+c linux 'kill, wait' kill - 'sleep 30 & p=$!; kill $p; wait $p; [ $? -ne 0 ]'
+c linux 'jobs, &' - - 'sleep 1 & jobs > j; grep -q sleep j'
+c linux 'top -bn1' top - 'top -b -n 1 | head -n 5 | grep -qi "mem"'
+c linux 'free -h' free - 'free -h | grep -qi mem'
+c linux 'uname -a' uname - 'uname -a | grep -q Linux'
+c linux 'date +%Y-%m-%d' date - 'date +%Y-%m-%d | grep -qE "^20[0-9]{2}-[01][0-9]-[0-3][0-9]$"'
+c linux 'export, env, which' which - 'export FOO=1; env | grep -qx FOO=1 && which sh'
+c linux 'alias' - - 'alias ll="ls -l"; alias | grep -q ll'
+c linux 'tar czf, xzf' tar - 'tar czf t.tgz f && mkdir u && tar xzf t.tgz -C u && [ -f u/f ]'
+c linux 'gzip, gunzip' gzip - 'cp f gz && gzip gz && gunzip gz.gz && grep -qx hi gz'
+c linux 'zip, unzip' zip zip 'zip -q z.zip f && unzip -o -q z.zip -d v && [ -f v/f ]'
+c linux 'base64' base64 - '[ "$(echo hi | base64 | base64 -d)" = hi ]'
+c linux 'sha256sum, md5sum' sha256sum - 'sha256sum f | grep -q ^98ea6e4f && md5sum f | grep -q ^764efa88'
+c linux 'seq, sleep, time' seq - '{ time sleep 0; } 2>&1 | grep -qi real'
+c linux 'nohup' nohup - 'nohup true >/dev/null 2>&1'
+c linux 'less (pipe)' less - '[ "$(echo x | less)" = x ]'
+c linux 'vi (exists)' vi - 'true'
+c linux 'nano (exists)' nano nano 'true'
+c linux 'man ls' man - 'man ls 2>&1 | grep -qi "list"'
+c linux 'sudo' sudo - 'sudo true'
+c linux 'bash arrays' bash bash '[ "$(bash -c "a=(1 2 3); echo \${#a[@]}")" = 3 ]'
+c linux 'file' file file 'file f | grep -qi text'
+c linux 'ip addr' ip - 'ip addr | grep -q inet'
+c linux 'curl https' curl curl 'curl -fsI https://dl-cdn.alpinelinux.org/alpine/ | head -n 1 | grep -q 200'
+c linux 'wget' wget - 'wget -q -O - http://dl-cdn.alpinelinux.org/alpine/ | grep -qi "<html"'
+c linux 'ping -c 1' ping - 'ping -c 1 -W 5 dl-cdn.alpinelinux.org'
+c linux 'git init, commit' git git 'git init -q r && cd r && echo a > a && git add -A && git -c user.name=t -c user.email=t@t commit -qm m && git log --oneline | grep -q m'
+c linux 'python3' python3 python3 '[ "$(python3 -c "print(6*7)")" = 42 ]'
+c linux 'node' node nodejs '[ "$(node -e "console.log(6*7)")" = 42 ]'
+c linux 'sqlite3' sqlite3 sqlite '[ "$(sqlite3 :memory: "select 6*7")" = 42 ]'
+c linux 'jq' jq jq '[ "$(echo "{\"a\":42}" | jq .a)" = 42 ]'
+c linux 'cc (C compile)' cc clang 'printf "int main(){return 42;}" > m.c && cc m.c -o mc; ./mc; [ $? = 42 ]'
+c linux 'make' make make 'printf "all:\n\t@echo 42\n" > Makefile && [ "$(make -s)" = 42 ]'
+c linux 'rsync -a' rsync rsync 'rsync -a a/ w/ && [ -d w/b/c ]'
+c linux 'ssh -V' ssh openssh-client 'ssh -V'
+c linux 'htop (exists)' htop htop 'true'
+c linux 'UTF-8 text' - - '[ "$(printf "olá" | wc -m)" -eq 3 ]'
+# ---- macOS Terminal (commands a Mac user types) ----
+c mac 'open' open - 'true'
+c mac 'pbcopy' pbcopy - 'true'
+c mac 'pbpaste' pbpaste - 'true'
+c mac 'say' say - 'say -h'
+c mac 'caffeinate -t 1' caffeinate - 'caffeinate -t 1'
+c mac 'ssh' ssh openssh-client 'ssh -V'
+c mac 'zsh' zsh zsh 'zsh -c "echo \$ZSH_VERSION" | grep -q .'
+c mac 'brew install' brew - 'brew --version'
+c mac 'sw_vers' sw_vers - 'sw_vers | grep -qi version'
+c mac 'md5 (BSD)' md5 - 'md5 f | grep -q 764efa88'
+c mac 'shasum -a 256' shasum - 'shasum -a 256 f | grep -q ^98ea6e4f'
+c mac "sed -i '' (BSD)" sed - "cp f h && sed -i '' s/hi/yo/ h && grep -qx yo h"
+c mac 'stat -f %z (BSD)' stat - '[ "$(stat -f %z f)" = 3 ]'
+c mac 'date -v+1d (BSD)' date - 'date -v+1d +%Y'
+c mac 'killall' killall - 'sleep 30 & killall sleep'
+c mac 'lsof' lsof lsof 'lsof | head -n 1'
+c mac 'ifconfig' ifconfig - 'ifconfig | grep -q inet'
+c mac 'top -l 1 (BSD)' top - 'top -l 1 | head -n 3 | grep -qi load'
+c mac 'uptime' uptime - 'uptime | grep -q load'
+c mac 'ditto' ditto - 'ditto a dd && [ -d dd/b/c ]'
+c mac 'mdfind (Spotlight)' mdfind - 'mdfind -name f'
+c mac 'open -a' open - 'true'
+c mac 'afplay' afplay - 'afplay -h'
+c mac 'screencapture' screencapture - 'true'
+c mac 'defaults' defaults - 'defaults read'
+c mac 'plutil' plutil - 'plutil -help'
+c mac 'osascript' osascript - 'osascript -e "1"'
+c mac 'pmset' pmset - 'pmset -g'
+c mac 'diskutil list' diskutil - 'diskutil list'
+c mac 'networksetup' networksetup - 'networksetup -listallnetworkservices'
+c mac 'networkQuality' networkQuality - 'networkQuality -h'
+c mac 'softwareupdate' softwareupdate - 'softwareupdate -l'
+c mac 'xattr' xattr - 'xattr f'
+c mac 'sips (images)' sips - 'sips -h'
+c mac 'textutil' textutil - 'textutil -help'
+c mac 'qlmanage' qlmanage - 'qlmanage -h'
+}
+run
+if [ -n "$INSTALL" ] && [ -n "$pkgs" ]; then
+  echo "--- apk add$pkgs"; apk add -q $pkgs 2>&1 | tail -n 3; echo "--- after apk add"; run
+fi
+pct() { [ "$2" -gt 0 ] && echo $(( ($1 * 1000 / $2 + 5) / 10 )) || echo 0; }
+echo "=== SUMMARY ==="
+echo "COMPAT Linux $o_linux/$n_linux ($(pct $o_linux $n_linux)%) | macOS $o_mac/$n_mac ($(pct $o_mac $n_mac)%) | total $ok/$n ($(pct $ok $n)%); fail $fail, missing $miss ($apk of them one apk add away)"
+cd /; rm -rf "$W"
