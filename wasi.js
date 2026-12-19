@@ -379,6 +379,10 @@ export function runModule({ bytes, key = null, module = null, self: SELF = '', p
   // (dash: exec 3>f) and paths on that number must still reach the folder; closing that file gives the number back to it
   const preL = new Map();
   let nextFd = 3, ctlNext = 1000; // SH-SIG: host channels far above the 3-9 a shell script uses
+  // FD-REUSE (compat --install hung 3 of 3): a new descriptor is the lowest free number, as Linux gives it. Counting up for
+  // ever reached 1000 after ~500 pipes in one long dash script ($(...) in a loop) and met the host channels: "Pipe call failed",
+  // then a $(...) whose output went to the terminal and a read that never ended.
+  const newFd = () => { let n = 3; while (fds.has(n) || pre.has(n) || ctls.has(n)) n++; if (n >= nextFd) nextFd = n + 1; return n; };
   // HELLO-PREFETCH: what every program asks first (folder, "/" opened, fstat + F_GETFL + is-a-terminal of 0-2) in ONE call of the stub
   // (nr 1002) instead of ~5; a stub without it answers ENOSYS (-38). INK_NOPREFETCH=1 = the test's "before".
   let preRoot = -1, preCwd = null;
@@ -507,7 +511,7 @@ export function runModule({ bytes, key = null, module = null, self: SELF = '', p
           for (const f of shut) sys(3, [f]);
           if (r < 0) { for (const m of mine) sys(3, [m[1]]); return { error: errno(r), msg: argv[0] + ': ' + (r === -2 ? 'not found' : 'cannot run') }; }
           const ans = { pid: r };
-          for (const [k, l] of mine) { const nfd = nextFd++; fds.set(nfd, l); adopt.add(nfd); ans[k] = nfd; }
+          for (const [k, l] of mine) { const nfd = newFd(); fds.set(nfd, l); adopt.add(nfd); ans[k] = nfd; }
           return ans;
         }
       }
@@ -542,7 +546,7 @@ export function runModule({ bytes, key = null, module = null, self: SELF = '', p
       return { error: errno(err), msg: argv[0] + ': ' + (err === -2 ? 'not found' : 'cannot run') };
     }
     const ans = { pid: kid };
-    for (const [k, l] of mine) { const nfd = nextFd++; fds.set(nfd, l); adopt.add(nfd); ans[k] = nfd; }
+    for (const [k, l] of mine) { const nfd = newFd(); fds.set(nfd, l); adopt.add(nfd); ans[k] = nfd; }
     return ans;
   };
   /** One request line of the host channel "/dev/inksoc" (JSON, answer = one JSON line to read back):
@@ -588,8 +592,8 @@ export function runModule({ bytes, key = null, module = null, self: SELF = '', p
     if (q.op === 'pipe') {
       const { r, out } = sys(293, [BASE, 0x80000], null, 8);
       if (r < 0) return { error: errno(r), msg: 'pipe' };
-      const pv = new DataView(out.buffer, out.byteOffset), rd = nextFd++, wr = nextFd++;
-      fds.set(rd, pv.getInt32(0, true)); fds.set(wr, pv.getInt32(4, true));
+      const pv = new DataView(out.buffer, out.byteOffset), rd = newFd();
+      fds.set(rd, pv.getInt32(0, true)); const wr = newFd(); fds.set(wr, pv.getInt32(4, true));
       return { r: rd, w: wr };
     }
     return { error: 28, msg: 'unknown op ' + q.op };
@@ -610,7 +614,7 @@ export function runModule({ bytes, key = null, module = null, self: SELF = '', p
     const a = new Uint8Array(16); a[0] = 2; a[2] = port >> 8; a[3] = port & 255; a.set(ip, 4);
     const { r } = sys(42, [s, BASE, 16], a);
     if (r < 0) { sys(3, [s]); return errno(r); }
-    const nfd = nextFd++; fds.set(nfd, s); tcp.set(nfd, m[3] ? +m[3] : -1); dv().setUint32(fdp, nfd, true); return 0;
+    const nfd = newFd(); fds.set(nfd, s); tcp.set(nfd, m[3] ? +m[3] : -1); dv().setUint32(fdp, nfd, true); return 0;
   };
   let inst, mem;
   const dv = () => new DataView(mem.buffer);
@@ -816,7 +820,7 @@ export function runModule({ bytes, key = null, module = null, self: SELF = '', p
         let c = 0; for (const x of fds.values()) if (x === lfd) c++;
         if (c === 1) {
           roL.delete(lfd); RA.delete(lfd); kinds.delete(lfd); openFl.delete(lfd); scs.delete(lfd); listed.delete(lfd);
-          fds.delete(fd); dirs.delete(fd); opened.delete(fd);
+          fds.delete(fd); dirs.delete(fd); opened.delete(fd); tcp.delete(fd); adopt.delete(fd);
           lazy.push(lfd); if (lazy.length >= LAZY_MAX) flushLazy();
           return 0;
         }
@@ -825,12 +829,12 @@ export function runModule({ bytes, key = null, module = null, self: SELF = '', p
         let c = 0; for (const x of fds.values()) if (x === lfd) c++;
         if (c === 1) {
           if (wlen) flushW(); const e = takeErr(); if (e) return errno(e);
-          kinds.delete(lfd); RA.delete(lfd); openFl.delete(lfd); scs.delete(lfd); fds.delete(fd); tcp.delete(fd);
+          kinds.delete(lfd); RA.delete(lfd); openFl.delete(lfd); scs.delete(lfd); fds.delete(fd); tcp.delete(fd); dirs.delete(fd); opened.delete(fd); adopt.delete(fd);
           lazy.push(lfd); if (lazy.length >= LAZY_MAX) flushLazy();
           return 0;
         }
       }
-      const { r } = sys(3, [lfd]); fds.delete(fd); dirs.delete(fd); opened.delete(fd); tcp.delete(fd); const e = takeErr(); return r < 0 ? errno(r) : e ? errno(e) : 0; },
+      const { r } = sys(3, [lfd]); fds.delete(fd); dirs.delete(fd); opened.delete(fd); tcp.delete(fd); adopt.delete(fd); const e = takeErr(); return r < 0 ? errno(r) : e ? errno(e) : 0; },
     fd_seek: (fd, off, wh, p) => { const lfd = L(fd); if (lfd == null) return 8; const { r } = sys(8, [lfd, Number(off), wh]); if (r < 0) return errno(r); dv().setBigUint64(p, BigInt(r), true); return 0; },
     fd_tell: (fd, p) => w.fd_seek(fd, 0n, 1, p),
     fd_sync: () => { flushW(); const e = takeErr(); return e ? errno(e) : 0; }, fd_datasync: () => w.fd_sync(), fd_advise: () => 0, fd_allocate: () => 0,
@@ -918,7 +922,7 @@ export function runModule({ bytes, key = null, module = null, self: SELF = '', p
       const r0 = r;
       if (r === -21 && !(oflags & 2)) r = pathCall(257, fd, p, n, [0x10000 | 0x80000, 0]).r; // a folder opened to read it
       if (r < 0) return errno(r);
-      const nfd = nextFd++; fds.set(nfd, r); dv().setUint32(fdp, nfd, true);
+      const nfd = newFd(); fds.set(nfd, r); dv().setUint32(fdp, nfd, true);
       const roCand = lazyOn && !wr && !(oflags & 0xd);
       if (roCand && ((oflags & 2) || r0 === -21)) roL.add(r); // a folder
       if (orOut) { const v = new DataView(orOut.buffer, orOut.byteOffset + 4096), sr = Number(v.getBigInt64(0, true));
