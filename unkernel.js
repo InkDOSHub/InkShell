@@ -1091,7 +1091,9 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
         // item VK-ON (owner 20/12): ?vk=1 gives the guest the engine's Vulkan (its ICD libvulkan_kw.so sends the calls over vsock to a
         // WebGPU renderer on this page; shaders become WGSL through vendor/unkernel/kwvk-naga.wasm, loaded on the first Vulkan program)
         ...(q.get('vk') === '1' ? { vk: true } : {}),
-        cmdline: BOOT_CMDLINE + ' kw.user=' + CONSOLE_USER + tzArgs(), // item ROOT (owner 6/12): the console opens as root; TZ: the browser's time zone
+        // item DISP-WL: ?wl=1 shares the guest's memory exports with the page (kwshm: Wayland apps' buffers, read in place by wl.js)
+        ...(q.get('wl') === '1' ? { shm: true } : {}),
+        cmdline: BOOT_CMDLINE + ' kw.user=' + CONSOLE_USER + tzArgs() + (q.get('wl') === '1' ? ' kw.wayland=1' : ''), // DISP-WL: kw-wayland.sh gives shells the Wayland session // item ROOT (owner 6/12): the console opens as root; TZ: the browser's time zone
         consoleSize: size, ...(restore ? { restore } : {}),
         onOutput: (b) => { ioAt = performance.now(); router.write(b); if (stepProf) stepProf.out(b); },
         onDiskError: diskError,
@@ -1130,6 +1132,17 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
       .then((t) => vm && vm.exec('/bin/busybox', ['sh', '-c', 'cat > /usr/local/bin/inkdos-setup && chmod +x /usr/local/bin/inkdos-setup'], { user: 'root', input: t }))
       .then(() => {})
       .catch((e) => console.log('inkdos-setup not installed: ' + (e && e.message || e)));
+    // item DISP-WL (?wl=1): the engine's Alpine image has the kw layer's `wland` script but not wland's relay: write it
+    // (vendor/wland, aarch64, static) to /usr/lib/kw/wlandr, start it (it dials the page only when an app connects),
+    // and listen for it (wl.js: the compositor over the terminal). `wland vkcube` (or any Wayland app) opens a window.
+    if (q.get('wl') === '1') {
+      import('./wl.js?v=1').then((m) => { info.wl = self.__inkWl = m.attachWayland(vm, { log: (x) => console.log(x) }); if (!info.wl) console.log('[wayland] no vsock or shm: off'); })
+        .catch((e) => console.log('[wayland] wl.js: ' + ((e && e.message) || e)));
+      mirrorFetch(new URL('vendor/wland/wlandr-linux-arm64.gz?v=0.1.0-261208-e72f4c9', location.href)).then((r) => r.ok ? r.arrayBuffer() : Promise.reject(new Error('relay ' + r.status)))
+        .then((b) => vm && vm.exec('/bin/busybox', ['sh', '-c', 'B=/bin/busybox; $B gunzip -c > /usr/lib/kw/wlandr.new && $B chmod 755 /usr/lib/kw/wlandr.new && $B mv -f /usr/lib/kw/wlandr.new /usr/lib/kw/wlandr && /usr/lib/kw/bin/wland --boot; echo rc=$?'], { user: 'root', timeout: 60000, input: new Uint8Array(b) }))
+        .then((r) => { if (r) { info.wlRelay = (r.stdout + r.stderr).trim().slice(-200); console.log('[wayland] relay: ' + info.wlRelay); } })
+        .catch((e) => { info.wlRelay = 'failed: ' + ((e && e.message) || e); console.log('[wayland] relay: ' + info.wlRelay); });
+    }
     if (dead) { vm.stop(); return; }
     for (const x of later.splice(0)) handle(x);
     const me = vm, myLock = lock;
