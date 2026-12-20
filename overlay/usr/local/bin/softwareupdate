@@ -1,7 +1,19 @@
 #!/bin/sh
 # softwareupdate (macOS): list or install updates. Here: the Alpine packages (apk); the terminal itself updates with UPDATE in Settings.
+# -l reads the package index at most once a day (it is a few MB through the relay), then lists what is newer, like macOS.
+list() {
+  idx=$(ls -t /var/cache/apk/APKINDEX.*.tar.gz 2>/dev/null | head -n 1)
+  if [ -z "$idx" ] || [ -n "$(find "$idx" -mmin +1440 2>/dev/null)" ]; then
+    echo "Finding available software"
+    apk update -q 2>/dev/null || echo "softwareupdate: no network: the list may be old" >&2
+  fi
+  up=$(apk version -l '<' 2>/dev/null | sed 1d)
+  if [ -z "$up" ]; then echo "No new software available."; return 0; fi
+  echo "Software Update found the following new or updated software:"
+  echo "$up" | while read -r p _ n; do echo "* Label: ${p%-*-r*}"; echo "	Title: ${p%-*-r*}, Version: ${n:-newer}"; done
+}
 case $1 in
-  -l|--list) apk update -q && apk version -l '<' ;;
+  -l|--list) list ;;
   -i|--install|-ia) case " $* " in *" -a "*|*" --all "*|*" -ia "*) exec apk upgrade ;; esac; shift; [ $# -gt 0 ] && exec apk add -u "$@"; echo "usage: softwareupdate -i -a | -i PKG" >&2; exit 1 ;;
   -h|--help|'') echo "usage: softwareupdate -l | -i -a   (Alpine packages through apk; the terminal: Settings > UPDATE)" ;;
   *) echo "softwareupdate $1: not here; use -l or -i -a" >&2; exit 1 ;;

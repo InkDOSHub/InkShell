@@ -1,0 +1,28 @@
+#!/bin/sh
+# afplay (macOS): play a sound file. Here the page plays it with this device's audio (mp3, m4a, aac, wav, aiff, flac,
+# ogg/opus where the browser reads them). It returns at once and the sound plays in the background.
+#   afplay song.mp3 | afplay -v 0.5 alert.wav | afplay -t 10 long.m4a | afplay -r 1.5 talk.m4a
+# How: an escape sequence (OSC 1337;InkPlay=...) the page reads from the terminal output (like say).
+usage() { echo "usage: afplay [-v VOLUME 0-1] [-t SECONDS] [-r RATE] FILE   (plays on this device; returns at once)"; }
+v= t= r= q=
+while [ $# -gt 0 ]; do
+  case $1 in
+    -h|--help) usage; exit 0 ;;
+    -v|--volume) [ $# -ge 2 ] || { usage >&2; exit 1; }; v=$2; shift 2 ;;
+    -t|--time) [ $# -ge 2 ] || { usage >&2; exit 1; }; t=$2; shift 2 ;;
+    -r|--rate) [ $# -ge 2 ] || { usage >&2; exit 1; }; r=$2; shift 2 ;;
+    -q|--rQuality) shift 2 ;;
+    -d|--debug) q=1; shift ;;
+    --) shift; break ;;
+    -?*) echo "afplay: unknown option $1" >&2; usage >&2; exit 1 ;;
+    *) break ;;
+  esac
+done
+[ $# -eq 1 ] || { usage >&2; exit 1; }
+for n in "$v" "$t" "$r"; do case $n in ''|[0-9]*|.[0-9]*) ;; *) echo "afplay: not a number: $n" >&2; exit 1 ;; esac; done
+f=$1
+[ -f "$f" ] || { echo "Error: AudioFileOpen failed ('$f': no such file)" >&2; exit 1; }
+case $f in /*) ;; *) f=$PWD/$f ;; esac
+[ -n "$q" ] && echo "afplay: $f ($(wc -c < "$f") bytes)"
+s=$(printf '%s\t%s\t%s\t%s' "$v" "$r" "$t" "$f" | busybox base64 -w0)
+{ printf '\033]1337;InkPlay=%s\a' "$s" > /dev/tty; } 2>/dev/null || printf '\033]1337;InkPlay=%s\a' "$s"

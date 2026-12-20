@@ -1,0 +1,70 @@
+#!/bin/sh
+# sips (macOS): image size, format and rotation from the command line. Here it runs ImageMagick (magick, from the
+# catalog; added once on first use). Like on a Mac, the image is changed in place unless --out names a new file.
+#   sips -Z 800 a.jpg | sips -z 600 800 a.jpg | sips -s format png a.heic --out a.png | sips -r 90 a.jpg
+#   sips -g pixelWidth -g pixelHeight a.jpg | sips -g all a.jpg | sips -f horizontal a.jpg | sips -c 400 400 a.jpg
+usage() { echo "usage: sips [-g KEY]... [-Z MAX] [-z H W] [--resampleWidth W] [--resampleHeight H] [-r DEG] [-f horizontal|vertical] [-c H W] [-s format FMT] [-s formatOptions Q] [--out FILE|DIR] FILE..."; }
+need() {
+  command -v magick >/dev/null 2>&1 && return 0
+  echo "sips: adding ImageMagick (once)" >&2
+  apk add -q imagemagick >/dev/null 2>&1 && command -v magick >/dev/null 2>&1 || { echo "sips: could not add ImageMagick (no network?)" >&2; exit 1; }
+}
+ops= gets= fmt= q= out= files=
+while [ $# -gt 0 ]; do
+  case $1 in
+    -h|--help|-help) usage; exit 0 ;;
+    -g|--getProperty) [ $# -ge 2 ] || { usage >&2; exit 1; }; gets="$gets $2"; shift 2 ;;
+    -Z|--resampleHeightWidthMax) [ $# -ge 2 ] || { usage >&2; exit 1; }; ops="$ops -resize ${2}x${2}>"; shift 2 ;;
+    -z|--resampleHeightWidth) [ $# -ge 3 ] || { usage >&2; exit 1; }; ops="$ops -resize ${3}x${2}!"; shift 3 ;;
+    --resampleWidth) ops="$ops -resize $2"; shift 2 ;;
+    --resampleHeight) ops="$ops -resize x$2"; shift 2 ;;
+    -r|--rotate) ops="$ops -rotate $2"; shift 2 ;;
+    -f|--flip) case $2 in horizontal) ops="$ops -flop" ;; vertical) ops="$ops -flip" ;; *) echo "sips: -f horizontal|vertical" >&2; exit 1 ;; esac; shift 2 ;;
+    -c|--cropToHeightWidth) ops="$ops -gravity center -crop ${3}x${2}+0+0 +repage"; shift 3 ;;
+    -p|--padToHeightWidth) ops="$ops -gravity center -background white -extent ${3}x${2}"; shift 3 ;;
+    -s|--setProperty) [ $# -ge 3 ] || { usage >&2; exit 1; }
+      case $2 in
+        format) fmt=$(echo "$3" | tr A-Z a-z); case $fmt in jpeg) fmt=jpg ;; tiff) fmt=tif ;; esac ;;
+        formatOptions) case $3 in low) q=25 ;; normal) q=50 ;; high) q=80 ;; best) q=100 ;; *) q=$3 ;; esac ;;
+        *) echo "sips: property $2 cannot be set here (format, formatOptions)" >&2; exit 1 ;;
+      esac; shift 3 ;;
+    -o|--out) [ $# -ge 2 ] || { usage >&2; exit 1; }; out=$2; shift 2 ;;
+    --) shift; for a in "$@"; do files="$files$a
+"; done; break ;;
+    -*) echo "sips: unknown option $1" >&2; usage >&2; exit 1 ;;
+    *) files="$files$1
+"; shift ;; # files and options in any order, like sips
+  esac
+done
+[ -n "$files" ] || { usage >&2; exit 1; }
+need
+rc=0
+IFS='
+'
+for f in $files; do
+  IFS=' 	
+'
+  [ -f "$f" ] || { echo "Error: $f not a valid file" >&2; rc=1; continue; }
+  case $f in /*) echo "$f" ;; *) echo "$PWD/$f" ;; esac
+  if [ -n "$gets" ]; then
+    i=$(magick identify -format '%w %h %m %[colorspace] %x %z\n' "$f[0]" 2>/dev/null | head -n 1) || { echo "Error: cannot read $f" >&2; rc=1; continue; }
+    set -- $i; w=$1 h=$2 m=$(echo "$3" | tr A-Z a-z) cs=$4 dpi=${5%.*} bits=$6
+    [ "$m" = jpeg ] && m=jpeg
+    for g in $gets; do
+      case $g in
+        pixelWidth) echo "  pixelWidth: $w" ;; pixelHeight) echo "  pixelHeight: $h" ;; format) echo "  format: $m" ;;
+        space) echo "  space: $cs" ;; dpiWidth|dpiHeight) echo "  $g: ${dpi:-72}.000" ;; bitsPerSample) echo "  bitsPerSample: $bits" ;;
+        all) printf '  pixelWidth: %s\n  pixelHeight: %s\n  format: %s\n  space: %s\n  bitsPerSample: %s\n  dpiWidth: %s.000\n  dpiHeight: %s.000\n' "$w" "$h" "$m" "$cs" "$bits" "${dpi:-72}" "${dpi:-72}" ;;
+        *) echo "  $g: (not available here)" ;;
+      esac
+    done
+  fi
+  [ -n "$ops$fmt$q" ] || [ -n "$out" ] || continue
+  d=$f
+  if [ -n "$out" ]; then if [ -d "$out" ]; then d=$out/$(basename "$f"); else d=$out; fi; fi
+  case $d in *.*) ;; *) [ -n "$fmt" ] && d=$d.$fmt ;; esac
+  pre=; [ -n "$fmt" ] && pre=$fmt:
+  # shellcheck disable=SC2086
+  if magick "$f[0]" -auto-orient $ops ${q:+-quality $q} "$pre$d" 2>/dev/null; then echo "  $d"; else echo "Error: could not write $d" >&2; rc=1; fi
+done
+exit $rc

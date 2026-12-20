@@ -509,7 +509,7 @@ function ukEngine() {
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
   const ss = (f) => { try { return f(sessionStorage); } catch (e) { return null; } };
   let leaving = false; addEventListener('pagehide', () => { leaving = true; }, { once: true });
-  import('./unkernel.js?v=247').then((mod) => {
+  import('./unkernel.js?v=248').then((mod) => {
     ss((s) => s.removeItem('uk-import-retry'));
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);
@@ -623,7 +623,7 @@ function start() {
       bootTail = null; bootMark(false); aliveMark(true); ukBooted = true; roomLabBoot(); traceDone(); bootTries = 0; memSend(false);
       term.write('\r\n\x1b[33m[Continued the session saved ' + new Date(m.at).toLocaleString() + '. Programs that were running go on; press Enter for a prompt.]\x1b[0m\r\n');
     }
-    else if (m.type === 'file') dlGot(m);
+    else if (m.type === 'file') { if (m.to === 'play') playGot(m); else dlGot(m); }
     else if (m.type === 'ls') { if (nudgeProbe && m.items && $('dl').hidden) nudgeProbed(m); else dlShow(m); }
     else if (m.type === 'put-done') {
       if (pasteDone(m)) return;
@@ -1061,6 +1061,7 @@ term.parser.registerOscHandler(1337, (data) => {
     pasteWait = v; if (w) w.postMessage({ type: 'put', name: v, file: new File([txt], 'paste.txt') });
   });
   else if (k === 'InkSay') { try { inkSay(v); } catch (e) {} } // an exception here would stop the terminal output
+  else if (k === 'InkPlay') { try { inkPlay(v); } catch (e) {} }
   else if (k === 'InkWake') cafSet(v === 'on');
   else if (k === 'InkRoom') { if (v.startsWith('auto:')) roomAuto(v.slice(5)); else if (v === 'auto-reset') roomAutoSet([]); else if (v === 'reload') { roomSay('automatic run: reloading the page'); setTimeout(() => location.reload(), 1500); } else if (v === 'report') roomReport(); else if (/^prog(end)?:\d+$/.test(v) && ROOMLAB) RoomLab.prog(v); else if (/^lab[23]?$/.test(v) && self.RoomLab) { roomSay('room lab: starting; the page changes and the tab closes by itself (tap ↻ if Safari shows "a problem occurred")'); setTimeout(() => RoomLab.begin(v), 2000); } else roomAsk(v === 'trim'); }
   return true;
@@ -1085,6 +1086,31 @@ function inkSay(v) {
   };
   const going = speak();
   setTimeout(() => { if (!going()) { S.cancel(); ask('say: ' + JSON.stringify(txt.slice(0, 40)) + (txt.length > 40 ? '…' : ''), 'Speak', () => { speak(); }); } }, 1500);
+}
+/* MAC-CMDS2: afplay (overlay/usr/local/bin/afplay) plays a sound file of the terminal with the page's audio, like macOS.
+   "VOLUME<tab>RATE<tab>SECONDS<tab>PATH": the page reads the file (a mounted folder's directly, a Linux file through the
+   worker) and plays it; Safari may want a tap before the first sound, so a Play button appears when it is refused. */
+const AUDIO_MIME = { mp3: 'audio/mpeg', m4a: 'audio/mp4', mp4: 'audio/mp4', aac: 'audio/aac', wav: 'audio/wav', aif: 'audio/aiff', aiff: 'audio/aiff', caf: 'audio/x-caf', ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/ogg', flac: 'audio/flac', webm: 'audio/webm' };
+const playOpts = new Map();
+async function inkPlay(v) {
+  const [vol, rate, secs, ...rest] = v.split('\t'), path = rest.join('\t');
+  if (path[0] !== '/') return;
+  playOpts.set(path, { vol: +vol, rate: +rate, secs: +secs });
+  const mt = mounted.get(rootOf(path)), h = mt && mt.files.get(path);
+  if (h) { try { const f = h.getFile ? await h.getFile() : h; playGot({ path, data: f, name: path.split('/').pop() }); return; } catch (er) {} }
+  if (w) w.postMessage({ type: 'get', path, to: 'play' });
+}
+function playGot(m) {
+  const o = playOpts.get(m.path) || {}, name = m.name || m.path.split('/').pop(); playOpts.delete(m.path);
+  if (!m.data) { term.write('\r\n\x1b[33m[afplay: could not read ' + m.path + ']\x1b[0m\r\n'); return; }
+  const url = URL.createObjectURL(new Blob([m.data], { type: AUDIO_MIME[(name.split('.').pop() || '').toLowerCase()] || 'audio/mpeg' }));
+  const a = new Audio(url), done = () => URL.revokeObjectURL(url);
+  if (o.vol >= 0 && o.vol <= 1) a.volume = o.vol;
+  if (o.rate > 0) a.playbackRate = Math.min(4, Math.max(0.25, o.rate));
+  if (o.secs > 0) a.addEventListener('playing', () => setTimeout(() => { a.pause(); done(); }, o.secs * 1000), { once: true });
+  a.onended = done;
+  a.onerror = () => { done(); term.write('\r\n\x1b[33m[afplay: this browser cannot play ' + name + ']\x1b[0m\r\n'); };
+  a.play().catch(() => ask('afplay: ' + name, 'Play', () => { a.play().catch(() => {}); }));
 }
 let cafOn = false, cafLock = null;
 const cafWake = () => { if (!cafOn || cafLock || !navigator.wakeLock || document.visibilityState !== 'visible') return; navigator.wakeLock.request('screen').then((l) => { if (!cafOn) { l.release().catch(() => {}); return; } cafLock = l; l.onrelease = () => { if (cafLock === l) cafLock = null; }; }).catch(() => {}); };

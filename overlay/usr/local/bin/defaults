@@ -1,0 +1,68 @@
+#!/bin/sh
+# defaults (macOS): read and write settings. Here each domain is a plist file in ~/Library/Preferences (as on a Mac), so
+# scripts that keep their settings with defaults work. Values: string, integer, float, bool (flat; arrays/dicts not here).
+#   defaults write com.me.app Name -string Ana | defaults read com.me.app Name | defaults read com.me.app | defaults delete ...
+P=${HOME:-/root}/Library/Preferences
+usage() { echo "usage: defaults read [DOMAIN [KEY]] | read-type DOMAIN KEY | write DOMAIN KEY [-string|-int|-float|-bool] VALUE | delete DOMAIN [KEY] | domains" >&2; }
+file() { case $1 in /*|*.plist) f=$1; case $f in *.plist) ;; *) f=$f.plist ;; esac ;; -g|-globalDomain|NSGlobalDomain) f=$P/.GlobalPreferences.plist ;; *) f=$P/$1.plist ;; esac; }
+# plist -> "key<TAB>type<TAB>value" lines (the flat dict this command writes)
+dump() {
+  awk 'function un(s) { gsub(/&lt;/, "<", s); gsub(/&gt;/, ">", s); gsub(/&quot;/, "\"", s); gsub(/&apos;/, "\047", s); gsub(/&amp;/, "\\&", s); return s }
+    { line = $0
+      while (match(line, /<key>[^<]*<\/key>|<(string|integer|real|date|data)>[^<]*<\/(string|integer|real|date|data)>|<(true|false)\/>|<string\/>/)) {
+        t = substr(line, RSTART, RLENGTH); line = substr(line, RSTART + RLENGTH)
+        if (t ~ /^<key>/) { k = un(substr(t, 6, length(t) - 11)); have = 1; continue }
+        if (!have) continue
+        if (t == "<true/>") print k "\tbool\t1"; else if (t == "<false/>") print k "\tbool\t0"; else if (t == "<string/>") print k "\tstring\t"
+        else { match(t, /^<[a-z]+>/); ty = substr(t, 2, RLENGTH - 2); v = substr(t, RLENGTH + 1); sub(/<\/[a-z]+>$/, "", v); print k "\t" (ty == "real" ? "float" : ty) "\t" un(v) }
+        have = 0 } }' "$1"
+}
+save() { # TSV on stdin -> plist file $1
+  mkdir -p "$(dirname "$1")" || exit 1
+  awk -F '\t' 'function x(s) { gsub(/&/, "\\&amp;", s); gsub(/</, "\\&lt;", s); gsub(/>/, "\\&gt;", s); return s }
+    BEGIN { print "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"; print "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">"; print "<plist version=\"1.0\">"; print "<dict>" }
+    { print "\t<key>" x($1) "</key>"
+      if ($2 == "bool") print ($3 == 1 ? "\t<true/>" : "\t<false/>"); else if ($2 == "float") print "\t<real>" $3 "</real>"; else print "\t<" $2 ">" x($3) "</" $2 ">" }
+    END { print "</dict>"; print "</plist>" }' > "$1.tmp.$$" && mv "$1.tmp.$$" "$1"
+}
+show() { # the dict as macOS prints it
+  echo "{"
+  dump "$1" | awk -F '\t' '{ v = $3; if ($2 == "string" && (v == "" || v ~ /[^A-Za-z0-9_.\/]/)) { gsub(/"/, "\\\"", v); v = "\"" v "\"" } printf "    %s = %s;\n", ($1 ~ /[^A-Za-z0-9_.]/ ? "\"" $1 "\"" : $1), v }'
+  echo "}"
+}
+cmd=$1; [ $# -gt 0 ] && shift
+case $cmd in
+  read)
+    if [ $# -eq 0 ]; then for g in "$P"/*.plist "$P"/.GlobalPreferences.plist; do [ -f "$g" ] || continue; n=${g##*/}; n=${n%.plist}; [ "$n" = .GlobalPreferences ] && n=NSGlobalDomain; printf '"%s" = ' "$n"; show "$g"; done; exit 0; fi
+    file "$1"; [ -f "$f" ] || { echo "Domain $1 does not exist" >&2; exit 1; }
+    [ $# -eq 1 ] && { show "$f"; exit 0; }
+    l=$(dump "$f" | awk -F '\t' -v k="$2" '$1 == k { print; exit }')
+    [ -n "$l" ] || { echo "The domain/default pair of ($1, $2) does not exist" >&2; exit 1; }
+    printf '%s\n' "$l" | cut -f3- ;;
+  read-type)
+    [ $# -eq 2 ] || { usage; exit 1; }; file "$1"
+    t=$( [ -f "$f" ] && dump "$f" | awk -F '\t' -v k="$2" '$1 == k { print $2; exit }')
+    [ -n "$t" ] || { echo "The domain/default pair of ($1, $2) does not exist" >&2; exit 1; }
+    [ "$t" = bool ] && t=boolean; echo "Type is $t" ;;
+  write)
+    [ $# -ge 3 ] || { usage; exit 1; }; file "$1"; k=$2; shift 2; t=string
+    case $1 in -string) t=string; shift ;; -int|-integer) t=integer; shift ;; -float) t=float; shift ;; -bool|-boolean) t=bool; shift ;; -array|-dict|-array-add|-dict-add|-data|-date) echo "defaults: $1 is not supported here (string, int, float, bool)" >&2; exit 1 ;; esac
+    [ $# -eq 1 ] || { usage; exit 1; }; v=$1
+    case $t in
+      integer) case $v in ''|-|*[!0-9-]*|?*-*) echo "defaults: not an integer: $v" >&2; exit 1 ;; esac ;;
+      float) awk -v v="$v" 'BEGIN { exit !(v ~ /^-?[0-9]*\.?[0-9]+([eE][-+]?[0-9]+)?$/) }' || { echo "defaults: not a number: $v" >&2; exit 1; } ;;
+      bool) case $v in true|TRUE|YES|yes|1) v=1 ;; false|FALSE|NO|no|0) v=0 ;; *) echo "defaults: not a bool: $v" >&2; exit 1 ;; esac ;;
+    esac
+    case $k$v in *'	'*|*'
+'*) echo "defaults: tabs and new lines are not supported in keys or values here" >&2; exit 1 ;; esac
+    { [ -f "$f" ] && dump "$f" | awk -F '\t' -v k="$k" '$1 != k'; printf '%s\t%s\t%s\n' "$k" "$t" "$v"; } | save "$f" ;;
+  delete)
+    [ $# -ge 1 ] || { usage; exit 1; }; file "$1"; [ -f "$f" ] || { echo "Domain ($1) not found." >&2; exit 1; }
+    if [ $# -eq 1 ]; then rm -f "$f"; exit 0; fi
+    dump "$f" | awk -F '\t' -v k="$2" '$1 == k { f = 1 } END { exit !f }' || { echo "Domain ($1) not found. (no key $2)" >&2; exit 1; }
+    dump "$f" | awk -F '\t' -v k="$2" '$1 != k' | save "$f" ;;
+  domains) ls "$P" 2>/dev/null | sed -n 's/\.plist$//p' | grep -v '^\.' | paste -sd, - | sed 's/,/, /g' ;;
+  -h|--help|help) usage; exit 0 ;;
+  '') usage; exit 1 ;;
+  *) echo "defaults: unknown command $cmd" >&2; usage; exit 1 ;;
+esac

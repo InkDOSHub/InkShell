@@ -1,0 +1,51 @@
+#!/bin/sh
+# xattr (macOS): list, read, write and delete a file's extended attributes.
+#   xattr FILE | xattr -l FILE | xattr -p NAME FILE | xattr -w NAME VALUE FILE | xattr -d NAME FILE | xattr -c FILE
+# Linux keeps them in namespaces: a macOS name (com.apple.quarantine) is kept as "user.com.apple.quarantine" and shown
+# without "user.". Uses getfattr/setfattr (package attr, added once on first use).
+usage() { echo "usage: xattr [-l] FILE... | -p NAME FILE | -w NAME VALUE FILE | -d NAME FILE | -c FILE   (-r: folders too)"; }
+need() {
+  command -v getfattr >/dev/null 2>&1 && return 0
+  echo "xattr: adding the attr package (once)" >&2
+  apk add -q attr >/dev/null 2>&1 || { apk update -q >/dev/null 2>&1 && apk add -q attr >/dev/null 2>&1; } || { echo "xattr: could not add the attr package (no network?)" >&2; exit 1; }
+}
+ns() { case $1 in user.*|trusted.*|security.*|system.*) echo "$1" ;; *) echo "user.$1" ;; esac; }
+names() { getfattr $R --absolute-names -d -m - -- "$1" 2>/dev/null | sed -n 's/^\([^#=][^=]*\)=.*/\1/p' | sed 's/^user\.//'; }
+op=list long= R=
+while [ $# -gt 0 ]; do
+  case $1 in
+    -h|--help) usage; exit 0 ;;
+    -l) long=1; shift ;;
+    -r) R=-R; shift ;;
+    -s|-x|-v) shift ;;
+    -p) op=print; shift ;;
+    -w) op=write; shift ;;
+    -d) op=delete; shift ;;
+    -c) op=clear; shift ;;
+    -lr|-rl) long=1; R=-R; shift ;;
+    -cr|-rc) op=clear; R=-R; shift ;;
+    --) shift; break ;;
+    -?*) echo "xattr: unknown option $1" >&2; usage >&2; exit 1 ;;
+    *) break ;;
+  esac
+done
+[ $# -gt 0 ] || { usage >&2; exit 1; }
+need
+rc=0
+case $op in
+  list) for f in "$@"; do
+      [ -e "$f" ] || { echo "xattr: No such file: $f" >&2; rc=1; continue; }
+      p=; [ $# -gt 1 ] && p="$f: "
+      for n in $(names "$f"); do
+        if [ -n "$long" ]; then printf '%s%s: %s\n' "$p" "$n" "$(getfattr --only-values -n "$(ns "$n")" -- "$f" 2>/dev/null)"; else printf '%s%s\n' "$p" "$n"; fi
+      done
+    done ;;
+  print) [ $# -ge 2 ] || { usage >&2; exit 1; }; n=$1; shift
+    for f in "$@"; do getfattr --only-values -n "$(ns "$n")" -- "$f" 2>/dev/null && echo || { echo "xattr: $f: No such xattr: $n" >&2; rc=1; }; done ;;
+  write) [ $# -ge 3 ] || { usage >&2; exit 1; }; n=$1 v=$2; shift 2
+    for f in "$@"; do setfattr -n "$(ns "$n")" -v "$v" -- "$f" 2>/dev/null || { echo "xattr: [Errno 95] Operation not supported here: $f (this disk may not keep extended attributes)" >&2; rc=1; }; done ;;
+  delete) [ $# -ge 2 ] || { usage >&2; exit 1; }; n=$1; shift
+    for f in "$@"; do setfattr -x "$(ns "$n")" -- "$f" 2>/dev/null || { echo "xattr: $f: No such xattr: $n" >&2; rc=1; }; done ;;
+  clear) for f in "$@"; do for n in $(names "$f"); do setfattr -x "$(ns "$n")" -- "$f" 2>/dev/null; done; done ;;
+esac
+exit $rc
