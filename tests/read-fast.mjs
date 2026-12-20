@@ -40,6 +40,15 @@ const WORK = [
   ['wcat_after', `coreutils cat ${F} | busybox wc -l`, 'c'],
   ['ww_before', `${B0}coreutils cat ${F} | ${B0}${WS}`, 'h'],
   ['ww_after', `coreutils cat ${F} | ${WS}`, 'h'],
+  // WRITE-GATHER (20/12): WASM program writes (uutils cat: 64 KiB each) to a file / a pipe, before (INK_SMALLGATHER=1: 256 KiB / 64 KiB
+  // gathers) vs after (1 MiB); busybox cat | busybox dd is the guest-only reference
+  ['bb_cat_bbnull', `busybox cat ${F} | busybox dd of=/dev/null bs=1M`, ''],
+  ['wcat_null', `{ coreutils cat ${F} > /dev/null; }`, ''],
+  ['wfile_before', `{ INK_SMALLGATHER=1 coreutils cat ${F} > ~/rf2; }`, ''],
+  ['wfile_after', `{ coreutils cat ${F} > ~/rf2; }`, ''],
+  ['wpipe_before', `INK_SMALLGATHER=1 coreutils cat ${F} | busybox dd of=/dev/null bs=1M`, ''],
+  ['wpipe_after', `coreutils cat ${F} | busybox dd of=/dev/null bs=1M`, ''],
+  ['wsha_file_after', `${WS} ~/rf2`, 'h'],
 ];
 const out = [];
 const done = (lines) => { const s = ['=== SUMMARY ===', ...lines].join('\n'); say(s); fs.writeFileSync('read-fast-summary.txt', s + '\n'); };
@@ -89,7 +98,7 @@ try {
     val[key] = (m[2] || '').trim().split(/\s+/)[0] || '';
     say(`[${TAG}] rep ${r + 1} ${key}: ${m[1]} ms  ${m[2].slice(0, 80)}`);
   }
-  const ib = await sh(`rm -f ${F}; sync; INKCHECK_BIG_MB=${MB} timeout 600 inkcheck --step big 2>&1 | tail -n 1`, 650000);
+  const ib = await sh(`rm -f ${F} ~/rf2; sync; INKCHECK_BIG_MB=${MB} timeout 600 inkcheck --step big 2>&1 | tail -n 1`, 650000);
   inkBig = (ib.split('\n').find((l) => /MB written/.test(l)) || ib.split('\n').filter(Boolean).slice(-2, -1)[0] || '').trim();
   ok = WORK.every(([key]) => ms[key] != null);
 } catch (e) { out.push('FAIL ' + (e && e.message || e)); }
@@ -108,6 +117,9 @@ out.push(pair('busybox cat | WASM sha256sum', 'pipe_wsha_before', 'pipe_wsha_aft
 out.push(`WASM wc -l file ${rate('w_wc_file')}; ` + pair('busybox cat | WASM wc -l', 'pipe_wc_before', 'pipe_wc_after'));
 out.push(pair('WASM cat | busybox wc -l', 'wcat_before', 'wcat_after'));
 out.push(pair('WASM cat | WASM sha256sum', 'ww_before', 'ww_after'));
+out.push(`WRITE-GATHER reference: busybox cat | busybox dd ${rate('bb_cat_bbnull')}; WASM cat > /dev/null (read side only) ${rate('wcat_null')}`);
+out.push(pair('WRITE-GATHER WASM cat > file', 'wfile_before', 'wfile_after'));
+out.push(pair('WRITE-GATHER WASM cat | busybox dd', 'wpipe_before', 'wpipe_after'));
 out.push(`inkcheck --step big (${MB} MB): ${inkBig || '?'}`);
 out.push(`RESULT ${ok && same ? 'PASS' : 'FAIL'} (measurement, ${REPS} reps, min)`);
 done(out);

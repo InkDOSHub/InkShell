@@ -258,7 +258,11 @@ export function runModule({ bytes, key = null, module = null, self: SELF = '', p
   // call flushes first (so a read/poll/close/dup/fork never sits behind buffered bytes), and a write finding the oldest byte older
   // than PAGE_MS flushes too (a slow producer still streams). A write to another fd flushes first (stdout/stderr order kept).
   // EPIPE shows at the flush: the program sees it on its next write (or at exit, silent as SIGPIPE would be).
-  const WCAP = 256 << 10, PCAP = envs.includes('INK_NOPIPEGATHER=1') ? 0 : 64 << 10, PAGE_MS = 8; // the env var is the test's "before"
+  // WRITE-GATHER (20/12): both gathers go up to SIZE (1 MiB, the most one call carries; was 256 KiB / 64 KiB): a WASM program writing
+  // 64 KiB at a time (uutils cat) makes 4x / 16x fewer bridge calls [Node: cat > file 106 -> 155 MB/s, cat | pipe 91 -> 153 MB/s].
+  // INK_SMALLGATHER=1 = the test's "before".
+  const SMALLG = envs.includes('INK_SMALLGATHER=1');
+  const WCAP = SMALLG ? 256 << 10 : SIZE, PCAP = envs.includes('INK_NOPIPEGATHER=1') ? 0 : SMALLG ? 64 << 10 : SIZE, PAGE_MS = 8; // the env vars are the tests' "before"
   const rawSys = sys;
   const openFl = new Map(); // FILE-RT: linux fd opened by path_open -> its O_APPEND|O_NONBLOCK bits
   const kinds = new Map(); // linux fd -> { reg: regular file, key: "dev:ino", size }
