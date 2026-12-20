@@ -1,0 +1,27 @@
+name: CC C compile (apk add clang, cc, run)
+# Item CC: C compile on the unkernel page (CI WebKit, through the CI relay).
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['tests/cc.mjs', '.github/workflows/cc.yml', 'overlay/usr/local/bin/apk', 'overlay/etc/inksoc/wasm-setup/clang', 'overlay/usr/local/libexec/clang-driver']
+  pull_request:
+    paths: ['tests/cc.mjs', '.github/workflows/cc.yml', 'overlay/usr/local/bin/apk', 'overlay/etc/inksoc/wasm-setup/clang', 'overlay/usr/local/libexec/clang-driver']
+  workflow_dispatch:
+jobs:
+  cc:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: Playwright 1.65.1 (WebKit)
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
+      - name: CC [CI-WebKit]
+        timeout-minutes: 40
+        env: { BROWSER: webkit }
+        run: timeout 2300 node tests/cc.mjs 2>&1 | tee cc.log; grep -q 'RESULT OK' cc.log
+      - name: Summary
+        if: always()
+        run: sed -n '/=== SUMMARY ===/,$p' cc.log | tail -n 10

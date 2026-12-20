@@ -58,6 +58,14 @@ pace() {
   fi
   PACE_T="$pc_keep $pc_now"
 }
+# item CC: free KB where DIR is (an install replacing DIR also gets DIR's own size back); no room = clear message, no retry
+room_kb() { f=$(df -k "$(dirname "$1")" 2>/dev/null | awk 'NR == 2 { print $4 }'); o=0; [ -d "$1" ] && o=$(du -sk "$1" 2>/dev/null | cut -f1); echo $(( ${f:-0} + ${o:-0} )); }
+noroom() {
+  echo "ERROR: $1: not enough room on the disk: needs about $(( $2 / 1024 )) MB, $(( $3 / 1024 )) MB free" >&2
+  [ -r /run/inksoc-room ] && sed 's/^/  /' /run/inksoc-room >&2
+  echo "  free some space (apk del NAME, rm big files; du -sh ~/* shows them) and run apk add $1 again" >&2
+  NOROOM="$NOROOM $1"
+}
 inmirror() { [ -r "$MIRLIST" ] && awk -F '\t' -v s="$1" -v n="$2" '$1 == s && $2 == n { ok = 1 } END { exit !ok }' "$MIRLIST"; } # SHA256 SIZE
 install_one() {
   e=$(entry "$1"); url=$(field "$e" 2); sum=$(field "$e" 3); size=$(field "$e" 4); lic=$(field "$e" 5); files=$(field "$e" 6)
@@ -131,13 +139,21 @@ install_one() {
   got=$(sha256sum "$tmp" | cut -d' ' -f1)
   [ "$got" = "$sum" ] || { rm -f "$tmp"; echo "ERROR: $1: checksum mismatch ($got)" >&2; return 1; }
   if [ -n "$arch" ]; then
+    # item CC: the browser lets the site keep only part of the 4 GB disk (cat /run/inksoc-room; CI WebKit ~370 MB): check the
+    # room first (the gzip trailer gives the unpacked size), so a full disk says so instead of "unpack failed" after a long try
+    need=$(( $(tail -c 4 "$tmp" | od -An -tu4 | tr -d ' ') / 1024 * 14 / 10 + 16384 )); free=$(room_kb "$main") # clang: 100 MB unpacked + 33 MB sysroot at the peak
+    if [ "$need" -gt "$free" ]; then rm -f "$tmp"; noroom "$1" "$need" "$free"; return 1; fi
     echo "$1: unpacking into $main" >&2
-    rm -rf "$main" && mkdir -p "$main" && tar -xzf "$tmp" -C "$main" || { rm -rf "$tmp" "$main"; echo "ERROR: $1: unpack failed" >&2; return 1; }
+    rm -rf "$main" && mkdir -p "$main" && tar -xzf "$tmp" -C "$main" 2> "$tmp.err" || {
+      rm -rf "$tmp" "$main"; free=$(room_kb "$main")
+      if grep -q 'No space' "$tmp.err" || [ "$free" -lt 65536 ]; then rm -f "$tmp.err"; noroom "$1" "$need" "$free"; return 1; fi
+      sed 's/^/  /' "$tmp.err" | tail -n 4 >&2; rm -f "$tmp.err"; echo "ERROR: $1: unpack failed" >&2; return 1; }
+    rm -f "$tmp.err"
     rm -f "$tmp"
     printf '%s\n%s\n' "$sum" "$main" > "$DB/$1"
     hook=/etc/inksoc/wasm-setup/$1
     if [ -f "$hook" ]; then
-      sh "$hook" "$main" > "$DB/$1.made" || { tail -n +2 "$DB/$1" | cat - "$DB/$1.made" | while read -r f; do rm -rf "$f"; done; rm -f "$DB/$1" "$DB/$1.made"; echo "ERROR: $1: setup failed" >&2; return 1; }
+      sh "$hook" "$main" > "$DB/$1.made" || { tail -n +2 "$DB/$1" | cat - "$DB/$1.made" | while read -r f; do rm -rf "$f"; done; rm -f "$DB/$1" "$DB/$1.made"; if [ "$(room_kb "$main")" -lt 65536 ]; then noroom "$1" "${need:-0}" "$(room_kb "$main")"; else echo "ERROR: $1: setup failed" >&2; fi; return 1; }
       cat "$DB/$1.made" >> "$DB/$1"; rm -f "$DB/$1.made"
     fi
   else
@@ -286,7 +302,8 @@ add|del)
   bad=
   for p in $wasm; do if [ "$cmd" = add ]; then install_one "$p" || bad="$bad $p"; else del_one "$p"; fi; done
   if [ -n "$bad" ]; then # item APK-RESUME2: one more try for the failed ones
-    echo "apk: retrying:$bad" >&2; again=$bad
+    again=; for p in $bad; do case " $NOROOM " in *" $p "*) rc=1 ;; *) again="$again $p" ;; esac; done # no room: a retry cannot help
+    [ -n "$again" ] && echo "apk: retrying:$again" >&2
     for p in $again; do install_one "$p" || rc=1; done
   fi
   # only options and the command left: nothing more for apk

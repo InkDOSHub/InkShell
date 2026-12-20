@@ -153,7 +153,7 @@ run
 if [ -n "$INSTALL" ] && [ -n "$pkgs" ]; then
   # PY-AUTO: python3 (the selector in /usr/local/sbin) is always there; the WebAssembly build is "python3", the native one (threads,
   # unix sockets: what python3 picks for such code) "python3-native" = apk add --native python3
-  echo "--- apk add$pkgs"; apk add -q $(printf '%s\n' $pkgs | grep -vx python3-native) 2>&1 | tail -n 3
+  echo "--- apk add$pkgs"; df -k / /tmp 2>&1 | sed 's/^/df: /'; apk add -q $(printf '%s\n' $pkgs | grep -vx python3-native) 2>&1 | grep -v ' Installing ' | tail -n 20
   case " $pkgs " in *' python3-native '*) apk add -q --native python3 2>&1 | tail -n 3 ;; esac
   echo "--- after apk add"; run
 fi
