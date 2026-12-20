@@ -1137,7 +1137,11 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
     // item DISP-WL (?wl=1): the engine's Alpine image has the kw layer's `wland` script but not wland's relay: write it
     // (vendor/wland, aarch64, static) to /usr/lib/kw/wlandr (not started here: `wland --boot` raced the user's first `wland APP`
     // on the owner's iPhone, 20/12: two relays, the loser overwrote the pid file and every later `wland` failed; `wland APP`
-    // starts the relay itself, on demand),
+    // starts the relay itself, on demand). WL-KEEP (owner's iPhone 20/12): the relay persists on the disk, so the kw rc's
+    // own `wland --boot` already starts it at boot; rewriting the file then turned the running relay's exe into
+    // "(deleted)", `wland` took it for dead and started a second one (socket in use). Now the file is written only when it
+    // differs (unpacked in /run, RAM, and compared there: no disk write when it is the same; a new wland version stops the
+    // old relay and `wland APP` starts the new one),
     // and listen for it (wl.js: the compositor over the terminal). `wland vkcube` (or any Wayland app) opens a window.
     // item WL-OFFLINE: the engine fetches its Vulkan renderer (two chunks + the shader translator) only on the guest's first
     // Vulkan program; fetch them once now, while the network is there, so the service worker keeps them and Vulkan also
@@ -1149,7 +1153,7 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
       import('./wl.js?v=5').then((m) => { info.wl = self.__inkWl = m.attachWayland(vm, { ext: q.get('wlext') !== '0', log: (x) => { console.log(x); dim(String(x).slice(0, 300)); } }); if (!info.wl) console.log('[wayland] no vsock or shm: off'); })
         .catch((e) => { const t = '[wayland] windows are off: wl.js did not load (' + ((e && e.message) || e) + '); open the page once with the network'; console.log(t); dim(t); });
       mirrorFetch(new URL('vendor/wland/wlandr-linux-arm64.gz?v=0.1.0-261208-e72f4c9', location.href)).then((r) => r.ok ? r.arrayBuffer() : Promise.reject(new Error('relay ' + r.status)))
-        .then((b) => vm && vm.exec('/bin/busybox', ['sh', '-c', 'B=/bin/busybox; $B gunzip -c > /usr/lib/kw/wlandr.new && $B chmod 755 /usr/lib/kw/wlandr.new && $B mv -f /usr/lib/kw/wlandr.new /usr/lib/kw/wlandr; echo rc=$?'], { user: 'root', timeout: 60000, input: new Uint8Array(b) }))
+        .then((b) => vm && vm.exec('/bin/busybox', ['sh', '-c', 'B=/bin/busybox; R=/usr/lib/kw/wlandr; T=/run/wlandr.new; $B gunzip -c > $T && if $B cmp -s $T $R; then echo same; else $B cp $T $R.new && $B chmod 755 $R.new && $B mv -f $R.new $R && { $B pkill -x wlandr; echo new; }; fi; r=$?; $B rm -f $T; echo rc=$r'], { user: 'root', timeout: 60000, input: new Uint8Array(b) }))
         .then((r) => { if (r) { info.wlRelay = (r.stdout + r.stderr).trim().slice(-200); console.log('[wayland] relay: ' + info.wlRelay); } })
         .catch((e) => { info.wlRelay = 'failed: ' + ((e && e.message) || e); const t = '[wayland] the relay was not installed (' + info.wlRelay + '): `wland` apps cannot show; open the page once with the network'; console.log(t); dim(t); });
     }
