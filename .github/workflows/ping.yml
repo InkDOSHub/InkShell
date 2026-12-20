@@ -1,0 +1,27 @@
+name: PING-TCP ping through the relay (HTTP round trips)
+# Item PING-TCP: ping on the unkernel page (CI WebKit, through the CI relay).
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['tests/ping.mjs', '.github/workflows/ping.yml', 'overlay/usr/local/bin/ping']
+  pull_request:
+    paths: ['tests/ping.mjs', '.github/workflows/ping.yml', 'overlay/usr/local/bin/ping']
+  workflow_dispatch:
+jobs:
+  ping:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: Playwright 1.65.1 (WebKit)
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
+      - name: PING-TCP [CI-WebKit]
+        timeout-minutes: 20
+        env: { BROWSER: webkit }
+        run: timeout 1100 node tests/ping.mjs 2>&1 | tee ping.log; grep -q 'RESULT OK' ping.log
+      - name: Summary
+        if: always()
+        run: sed -n '/=== SUMMARY ===/,$p' ping.log | tail -n 10
