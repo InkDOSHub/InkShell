@@ -56,6 +56,23 @@ Geometric mean: about 6x slower than native for WebAssembly programs of the cata
 is close to native (1.6-1.7x); hashing and cached reads are where native hardware shortcuts win. BusyBox tools that run
 inside the emulated kernel are slower still (20-70x in CI, see above): prefer the WebAssembly programs (`apk add`).
 
+### Again on 20/12 (same iPhone, same script; InkShell python3 3.13 WebAssembly, a-Shell python 3.13.1)
+
+Seconds, smaller is better; "% of native" bigger is better.
+
+| Task | a-Shell (native) | InkShell 7/12 | InkShell 20/12 | % of native 20/12 |
+|---|---|---|---|---|
+| Python loop 3M | 0.098 | 0.671 | 0.169 | 58% |
+| sha256 32 MB | 0.010 | 0.328 | 0.143 | 7% |
+| zlib -6, 6.7 MB text | 0.118 | 0.191 | 0.136 | 87% |
+| sort 1M floats | 0.116 | 0.190 | 0.126 | 92% |
+| write 128 MB + fsync | 0.042 | 0.227 | 0.182 | 23% |
+| read 128 MB (cached) | 0.005 | 0.144 | 0.149 | 3% |
+| 20 program starts | 0.009 | 0.044 | 0.013 | 69% |
+
+Geometric mean: 3.5x slower than native (29%), was about 6x (17%) on 7/12; without the two hardware shortcuts (SHA
+instructions, cached read = memory copy) 1.7x (59%). The Python loop gain is the 3.13 build.
+
 ## Cores and RAM on the iPhone (owner's matrix, 8/12)
 
 iPhone 17 Pro Max, iOS 27.2.1, Safari, Hub page, `bench` once per config right after boot (fixed order 1 -> 2 -> 4 cores,
