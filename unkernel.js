@@ -659,7 +659,10 @@ export function boot({ emit }) {
       // realbench during the first refresh, sqlite 520 -> 1640 ms on 1 CPU): it starts only after 15 s without terminal output or keys
       // (WebAssembly programs run in page Workers, outside the guest's load average, so the guest cannot tell)
       const quiet = () => { if (!vm || dead) return; if (performance.now() - ioAt < 15000) { setTimeout(quiet, 5000); return; }
-        root('INKSOC_MIRROR_ONLY=1 /usr/local/bin/apk wasm-refresh > /dev/null 2>&1 < /dev/null', [], { timeout: 600000 }).catch(() => {}); };
+        // PREINSTALL (owner 20/12): git, python3, jq, sqlite3, bash, nano, make, file, xz, zip ready out of the box (~100-byte stubs from
+        // the mirror, once per name), first in the same quiet moment: at boot it competed with the first commands (CI: the console
+        // shell's restart timed out, an apk add of the test met it)
+        root((mst.list ? '/usr/local/sbin/inksoc-preinstall > /dev/null 2>&1 < /dev/null; ' : '') + 'INKSOC_MIRROR_ONLY=1 /usr/local/bin/apk wasm-refresh > /dev/null 2>&1 < /dev/null', [], { timeout: 600000 }).catch(() => {}); };
       quiet();
     }, 5000);
     info.wasiMs = Math.round(performance.now() - tw);
