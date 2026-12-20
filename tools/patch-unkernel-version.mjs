@@ -10,6 +10,11 @@ for (const f of files) {
   const s = fs.readFileSync(f, 'utf8');
   let n = 0;
   const t = s.replace(/((?:\bfrom|\bimport)\s*\(?\s*)(["'`])(\.\/[\w./-]+\.mjs)\2/g, (m, a, q, p) => { n++; return a + q + p + '?v=' + tag + q; });
-  fs.writeFileSync(f, t);
-  console.log(`${f}: ${n} relative imports now ?v=${tag}`);
+  // item WL-OFFLINE: also the wasm files the SDK fetches by new URL("./x.wasm", import.meta.url) (kwvk-naga.wasm, the Vulkan
+  // shader translator, loaded on the first Vulkan program): unversioned and not .mjs, sw.js did not keep them, so Vulkan
+  // failed without the network (owner 20/12, airplane mode)
+  let w = 0;
+  const u = t.replace(/(new URL\(\s*)(["'`])(\.\/[\w./-]+\.wasm)\2(\s*,\s*import\.meta\.url\s*\))/g, (m, a, q, p, b) => { w++; return a + q + p + '?v=' + tag + q + b; });
+  fs.writeFileSync(f, u);
+  console.log(`${f}: ${n} relative imports, ${w} wasm URLs now ?v=${tag}`);
 }
