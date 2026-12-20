@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>GPU check for games</title>
+<!-- GPU-CHECK (EXE-WEB F0): what this browser's WebGPU gives a Vulkan-on-WebGPU layer (the SteamOS-like path: DXVK/VKD3D-Proton
+     -> Vulkan (Mesa Venus) -> WebGPU). Standalone page: it does not load or touch InkShell and writes no files (only the last
+     GPU memory step, in localStorage, so a killed tab still shows where it stopped). Run it in Safari, XeOS and Chrome. -->
+<style>
+:root { --bg:#0c0d10; --card:#16181d; --line:#2a2d35; --tx:#e7e9ee; --mut:#9aa0ab; --ok:#3fb950; --bad:#f85149; --warn:#d29922; --acc:#58a6ff; }
+@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) { --bg:#f6f7f9; --card:#fff; --line:#d9dce1; --tx:#16181d; --mut:#5b616b; --ok:#1a7f37; --bad:#cf222e; --warn:#9a6700; --acc:#0969da; } }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--tx); font:15px/1.45 -apple-system, system-ui, sans-serif; padding:16px; padding-bottom:calc(16px + env(safe-area-inset-bottom)); }
+main { max-width:760px; margin:0 auto; }
+h1 { font-size:22px; margin:4px 0 4px; } h2 { font-size:17px; margin:0 0 6px; }
+p.l { color:var(--mut); margin:0 0 14px; }
+section { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; margin:0 0 12px; }
+section p { color:var(--mut); margin:0 0 10px; font-size:14px; }
+button { font:inherit; border:1px solid var(--line); background:var(--bg); color:var(--tx); border-radius:9px; padding:9px 13px; margin:0 6px 6px 0; cursor:pointer; }
+button.p { background:var(--acc); border-color:var(--acc); color:#fff; }
+button:disabled { opacity:.5; }
+table { width:100%; border-collapse:collapse; font-size:14px; }
+td { padding:5px 4px; border-top:1px solid var(--line); vertical-align:top; overflow-wrap:anywhere; }
+td:first-child { color:var(--mut); width:50%; }
+.ok { color:var(--ok); } .bad { color:var(--bad); } .warn { color:var(--warn); }
+pre { background:var(--bg); border:1px solid var(--line); border-radius:9px; padding:10px; white-space:pre-wrap; overflow-wrap:anywhere; font:12.5px/1.4 ui-monospace, Menlo, monospace; margin:8px 0 0; max-height:320px; overflow:auto; }
+</style>
+</head>
+<body>
+<main>
+<h1>GPU check for games</h1>
+<p class="l">What this browser's WebGPU gives a layer that runs Vulkan games (and DirectX through DXVK) in a page. Run all, then copy the summary. Nothing is sent anywhere.</p>
+
+<section>
+<h2>1. WebGPU and device (automatic)</h2>
+<table id="dev"></table>
+</section>
+
+<section>
+<h2>2. DirectX 11 slots against this GPU</h2>
+<p>How many textures, buffers and targets one shader may use. DirectX 11 games may use up to the D3D11 number; most use far fewer.</p>
+<table id="slots"></table>
+</section>
+
+<section>
+<h2>3. Features a Vulkan layer wants</h2>
+<p>"missing" is not the end: geometry and tessellation shaders are also missing on Apple's Metal, and layers there rebuild them in compute shaders.</p>
+<table id="feat"></table>
+</section>
+
+<section>
+<h2>4. Speed (about 30 s)</h2>
+<p>Draw calls per frame at 30 and 60 fps (drawn off screen) (a game sends 1000 to 5000), pixels filled per second, compute power. Bigger is better.</p>
+<button class="p" id="run">Run speed tests</button>
+<table id="spd"></table>
+</section>
+
+<section>
+<h2>5. GPU memory ceiling</h2>
+<p>Takes GPU memory in 64 MB textures (really cleared, so they are kept) until the GPU refuses or the tab is closed. The tab may be killed: that is a result. Reopen this page and it shows where it stopped.</p>
+<button class="p" id="vm">Start (up to 4 GB)</button><button id="vms">Stop</button>
+<pre id="vmo" hidden></pre>
+</section>
+
+<section>
+<h2>Summary</h2>
+<button class="p" id="cp">Copy summary</button>
+<pre id="sum"></pre>
+</section>
+</main>
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+const R = {};
+const LS = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
+const row = (t, k, v, cls) => { const tr = document.createElement('tr'); const a = document.createElement('td'), b = document.createElement('td'); a.textContent = k; b.textContent = v; if (cls) b.className = cls; tr.append(a, b); t.append(tr); };
+const log = (el, s) => { el.hidden = false; el.textContent += s + '\n'; el.scrollTop = el.scrollHeight; };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const med = (a) => { const s = [...a].sort((x, y) => x - y); return s[s.length >> 1]; };
+const LIMITS = ['maxTextureDimension2D', 'maxTextureArrayLayers', 'maxBindGroups', 'maxBindingsPerBindGroup', 'maxDynamicUniformBuffersPerPipelineLayout',
+  'maxSampledTexturesPerShaderStage', 'maxSamplersPerShaderStage', 'maxStorageBuffersPerShaderStage', 'maxStorageTexturesPerShaderStage', 'maxUniformBuffersPerShaderStage',
+  'maxUniformBufferBindingSize', 'maxStorageBufferBindingSize', 'maxBufferSize', 'maxVertexBuffers', 'maxVertexAttributes', 'maxInterStageShaderVariables', 'maxColorAttachments',
+  'maxColorAttachmentBytesPerSample', 'maxComputeWorkgroupStorageSize', 'maxComputeInvocationsPerWorkgroup', 'minUniformBufferOffsetAlignment', 'minStorageBufferOffsetAlignment'];
+// D3D11 per-stage slots (D3D11_COMMONSHADER_* and D3D11_* constants), what a DXVK-like layer must map
+const D3D11 = [['maxSampledTexturesPerShaderStage', 128, 'Textures per shader (SRV)'], ['maxSamplersPerShaderStage', 16, 'Samplers per shader'],
+  ['maxUniformBuffersPerShaderStage', 14, 'Constant buffers per shader'], ['maxStorageBuffersPerShaderStage', 8, 'Read/write buffers (UAV, 11.0; 11.1 has 64)'],
+  ['maxColorAttachments', 8, 'Render targets'], ['maxVertexBuffers', 32, 'Vertex buffer slots'], ['maxVertexAttributes', 32, 'Vertex inputs'],
+  ['maxTextureDimension2D', 16384, 'Largest 2D texture'], ['maxTextureArrayLayers', 2048, 'Texture array layers']];
+const FEATS = [['texture-compression-bc', 'PC compressed textures (BC1-7): else convert on load'], ['texture-compression-astc', 'Phone compressed textures (ASTC)'],
+  ['texture-compression-etc2', 'ETC2 textures'], ['depth-clip-control', 'Depth clip control (DX depth clip off)'], ['dual-source-blending', 'Dual-source blending'],
+  ['float32-filterable', 'Filtered float32 textures'], ['rg11b10ufloat-renderable', 'Render to R11G11B10 (HDR games)'], ['bgra8unorm-storage', 'BGRA8 storage'],
+  ['shader-f16', 'Half floats in shaders'], ['subgroups', 'Subgroups (wave ops, Shader Model 6)'], ['clip-distances', 'Clip distances'],
+  ['indirect-first-instance', 'Indirect draws with first instance'], ['timestamp-query', 'GPU timers'], ['depth32float-stencil8', 'Depth32 + stencil']];
+const ABSENT = ['Geometry shaders', 'Tessellation shaders', 'Transform feedback (stream out)', 'Bindless (DX12 descriptor heaps)', 'Buffer pointers (DX12 / Vulkan BDA)', 'Ray tracing, mesh shaders'];
+let adapter = null, device = null;
+function devName() {
+  const ua = navigator.userAgent, ios = /iP(hone|ad|od)/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const saf = /Version\/[\d.]+.*Safari/.test(ua) && !/CriOS|FxiOS|EdgiOS|Chrome/.test(ua);
+  return (ios ? (/iPhone/.test(ua) ? 'iPhone' : 'iPad') : 'computer') + ', ' + (saf || (ios && !/CriOS|FxiOS|EdgiOS/.test(ua)) ? 'WebKit' : /Chrome\//.test(ua) ? 'Chromium' : /Firefox\//.test(ua) ? 'Firefox' : 'other');
+}
+async function init() {
+  const t = $('dev');
+  R.device = devName(); row(t, 'Device, engine', R.device);
+  R.cores = navigator.hardwareConcurrency || '?'; row(t, 'CPU cores shown', String(R.cores));
+  R.isolated = self.crossOriginIsolated ? 'yes' : 'no'; row(t, 'Threads with shared memory (cross-origin isolated)', R.isolated, self.crossOriginIsolated ? 'ok' : 'warn');
+  R.memory64 = WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 5, 3, 1, 4, 1])) ? 'yes' : 'no';
+  row(t, 'WebAssembly memory64 (64-bit games)', R.memory64, R.memory64 === 'yes' ? 'ok' : 'warn');
+  if (!navigator.gpu) { R.webgpu = 'no'; row(t, 'WebGPU', 'not available', 'bad'); sumUpd(); return; }
+  try { adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' }); } catch (e) {}
+  if (!adapter) { R.webgpu = 'no adapter'; row(t, 'WebGPU', 'no adapter', 'bad'); sumUpd(); return; }
+  R.webgpu = 'yes'; row(t, 'WebGPU', 'yes', 'ok');
+  const inf = adapter.info || {}; R.gpu = [inf.vendor, inf.architecture, inf.device, inf.description].filter(Boolean).join(' / ') || 'not shared';
+  row(t, 'GPU (as the browser names it)', R.gpu);
+  const req = {}; for (const k of LIMITS) if (adapter.limits[k] !== undefined) req[k] = adapter.limits[k];
+  try { device = await adapter.requestDevice({ requiredFeatures: [...adapter.features], requiredLimits: req }); }
+  catch (e) { device = await adapter.requestDevice(); R.deviceNote = 'max limits refused: ' + e.message; }
+  device.lost.then((i) => { R.deviceLost = (i.reason || '') + ' ' + (i.message || ''); sumUpd(); });
+  // 2. D3D11 slots
+  const s = $('slots'); let fit = 0;
+  for (const [k, need, label] of D3D11) { const have = device.limits[k]; const ok = have >= need; if (ok) fit++; row(s, label + ' (D3D11: ' + need + ')', have + (ok ? '' : ' (fewer)'), ok ? 'ok' : 'warn'); R['lim ' + k] = have; }
+  R.d3d11SlotsFit = fit + '/' + D3D11.length;
+  for (const k of ['maxBindGroups', 'maxBindingsPerBindGroup', 'maxStorageBufferBindingSize', 'maxBufferSize', 'maxComputeWorkgroupStorageSize']) R['lim ' + k] = device.limits[k];
+  // 3. features
+  const f = $('feat'); let have = 0;
+  for (const [k, label] of FEATS) { const ok = device.features.has(k); if (ok) have++; row(f, label, ok ? 'yes' : 'missing', ok ? 'ok' : 'warn'); }
+  for (const label of ABSENT) row(f, label, 'missing in WebGPU (rebuild in compute or wait)', 'bad');
+  R.features = have + '/' + FEATS.length + ' (' + FEATS.filter(([k]) => device.features.has(k)).map(([k]) => k).join(' ') + ')';
+  const vm = LS.get('gc-vram'); if (vm) R.gpuMemCeiling = vm.end ? vm.reached + ' MB (' + vm.end + ')' : vm.reached + ' MB, then the tab was closed';
+  sumUpd();
+}
+// 4. speed
+const DRAW_WGSL = `struct U { m: vec4f };
+@group(0) @binding(0) var<uniform> u: U;
+struct O { @builtin(position) p: vec4f, @location(0) c: vec3f };
+override K: f32 = 1.0;
+@vertex fn vs(@builtin(vertex_index) i: u32) -> O {
+  var v = array<vec2f, 3>(vec2f(0.0, 1.0), vec2f(-0.87, -0.5), vec2f(0.87, -0.5));
+  var o: O; o.p = vec4f(v[i] * u.m.z + u.m.xy, 0.0, 1.0);
+  o.c = vec3f(fract(u.m.w * K), fract(u.m.w * 7.0), fract(u.m.w * 13.0)); return o; }
+@fragment fn fs(o: O) -> @location(0) vec4f { return vec4f(o.c, 1.0); }`;
+const FILL_WGSL = `@group(0) @binding(0) var t: texture_2d<f32>;
+@group(0) @binding(1) var s: sampler;
+struct O { @builtin(position) p: vec4f, @location(0) uv: vec2f };
+@vertex fn vs(@builtin(vertex_index) i: u32) -> O {
+  var v = array<vec2f, 3>(vec2f(-1.0, -1.0), vec2f(3.0, -1.0), vec2f(-1.0, 3.0));
+  var o: O; o.p = vec4f(v[i], 0.0, 1.0); o.uv = v[i] * 0.5 + 0.5; return o; }
+@fragment fn fs(o: O) -> @location(0) vec4f { return textureSample(t, s, o.uv * 3.0) * 0.1; }`;
+const COMP_WGSL = `@group(0) @binding(0) var<storage, read_write> out: array<vec4f>;
+@compute @workgroup_size(64) fn main(@builtin(global_invocation_id) g: vec3u) {
+  var a = vec4f(f32(g.x) * 1e-7, 0.5, 0.25, 0.125); var b = vec4f(0.999, 0.998, 0.997, 0.996); var c = vec4f(1e-4);
+  for (var i = 0u; i < 2048u; i++) { a = fma(a, b, c); b = fma(b, c, a); c = fma(c, a, b) * 0.5; }
+  out[g.x] = a + b + c; }`;
+async function drawTest(view, fmt, mode, n, frames) {
+  const A = device.limits.minUniformBufferOffsetAlignment, slots = 4096;
+  const mod = device.createShaderModule({ code: DRAW_WGSL });
+  const bgl = device.createBindGroupLayout({ entries: [{ binding: 0, visibility: GPUShaderStage.VERTEX, buffer: { type: 'uniform', hasDynamicOffset: mode === 'light' } }] });
+  const layout = device.createPipelineLayout({ bindGroupLayouts: [bgl] });
+  const pipes = [1, 2, 3, 5].map((k) => device.createRenderPipeline({ layout, vertex: { module: mod, entryPoint: 'vs', constants: { K: k } }, fragment: { module: mod, entryPoint: 'fs', constants: { K: k }, targets: [{ format: fmt }] }, primitive: { topology: 'triangle-list' } }));
+  const ubuf = device.createBuffer({ size: slots * A, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  const data = new Float32Array(slots * A / 4);
+  for (let i = 0; i < slots; i++) { const o = i * A / 4; data[o] = Math.random() * 1.9 - 0.95; data[o + 1] = Math.random() * 1.9 - 0.95; data[o + 2] = 0.015; data[o + 3] = i * 0.618; }
+  device.queue.writeBuffer(ubuf, 0, data);
+  const groups = mode === 'light' ? [device.createBindGroup({ layout: bgl, entries: [{ binding: 0, resource: { buffer: ubuf, size: 16 } }] })]
+    : Array.from({ length: 256 }, (_, i) => device.createBindGroup({ layout: bgl, entries: [{ binding: 0, resource: { buffer: ubuf, offset: i * A, size: 16 } }] }));
+  const ts = [], enc = [];
+  for (let f = 0; f < frames; f++) {
+    const t0 = performance.now();
+    const ce = device.createCommandEncoder();
+    const pass = ce.beginRenderPass({ colorAttachments: [{ view, loadOp: 'clear', storeOp: 'store', clearValue: { r: 0.02, g: 0.02, b: 0.05, a: 1 } }] });
+    if (mode === 'light') { pass.setPipeline(pipes[0]); for (let i = 0; i < n; i++) { pass.setBindGroup(0, groups[0], [(i % slots) * A]); pass.draw(3); } }
+    else for (let i = 0; i < n; i++) { pass.setPipeline(pipes[i & 3]); pass.setBindGroup(0, groups[i & 255]); pass.draw(3); }
+    pass.end(); device.queue.submit([ce.finish()]);
+    const t1 = performance.now(); await device.queue.onSubmittedWorkDone();
+    ts.push(performance.now() - t0); enc.push(t1 - t0);
+  }
+  ubuf.destroy();
+  return { ms: med(ts.slice(2)), enc: med(enc.slice(2)) };
+}
+async function fillTest() {
+  const W = 1280, H = 720, layers = 32, frames = 10;
+  const mod = device.createShaderModule({ code: FILL_WGSL });
+  const target = device.createTexture({ size: [W, H], format: 'rgba8unorm', usage: GPUTextureUsage.RENDER_ATTACHMENT });
+  const tex = device.createTexture({ size: [256, 256], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
+  const px = new Uint8Array(256 * 256 * 4); for (let i = 0; i < px.length; i++) px[i] = (i * 37) & 255;
+  device.queue.writeTexture({ texture: tex }, px, { bytesPerRow: 1024 }, [256, 256]);
+  const pipe = device.createRenderPipeline({ layout: 'auto', vertex: { module: mod, entryPoint: 'vs' }, fragment: { module: mod, entryPoint: 'fs', targets: [{ format: 'rgba8unorm', blend: { color: { srcFactor: 'one', dstFactor: 'one' }, alpha: { srcFactor: 'one', dstFactor: 'one' } } }] } });
+  const bg = device.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: tex.createView() }, { binding: 1, resource: device.createSampler({ magFilter: 'linear', minFilter: 'linear', addressModeU: 'repeat', addressModeV: 'repeat' }) }] });
+  const one = async () => { const ce = device.createCommandEncoder(); const p = ce.beginRenderPass({ colorAttachments: [{ view: target.createView(), loadOp: 'clear', storeOp: 'store' }] }); p.setPipeline(pipe); p.setBindGroup(0, bg); for (let i = 0; i < layers; i++) p.draw(3); p.end(); device.queue.submit([ce.finish()]); };
+  await one(); await device.queue.onSubmittedWorkDone();
+  const t0 = performance.now(); for (let f = 0; f < frames; f++) await one(); await device.queue.onSubmittedWorkDone();
+  const ms = performance.now() - t0; target.destroy(); tex.destroy();
+  return W * H * layers * frames / (ms / 1000) / 1e9;
+}
+async function computeTest() {
+  const groups = 4096, threads = groups * 64, iters = 2048, flopsPer = iters * 3 * 4 * 2;
+  const buf = device.createBuffer({ size: threads * 16, usage: GPUBufferUsage.STORAGE });
+  const pipe = device.createComputePipeline({ layout: 'auto', compute: { module: device.createShaderModule({ code: COMP_WGSL }), entryPoint: 'main' } });
+  const bg = device.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: buf } }] });
+  const one = () => { const ce = device.createCommandEncoder(); const p = ce.beginComputePass(); p.setPipeline(pipe); p.setBindGroup(0, bg); p.dispatchWorkgroups(groups); p.end(); device.queue.submit([ce.finish()]); };
+  one(); await device.queue.onSubmittedWorkDone();
+  const t0 = performance.now(); for (let i = 0; i < 4; i++) one(); await device.queue.onSubmittedWorkDone();
+  const ms = performance.now() - t0; buf.destroy();
+  return threads * flopsPer * 4 / (ms / 1000) / 1e9;
+}
+$('run').onclick = async () => {
+  if (!device) return; const t = $('spd'); t.textContent = ''; $('run').disabled = true;
+  // offscreen 960x540 target: measures the GPU and the browser's command path, not the screen's refresh rate
+  const fmt = 'rgba8unorm', target = device.createTexture({ size: [960, 540], format: fmt, usage: GPUTextureUsage.RENDER_ATTACHMENT }), view = target.createView();
+  try {
+    for (const mode of ['light', 'heavy']) {
+      let best30 = 0, best60 = 0, per = 0;
+      for (const n of [250, 500, 1000, 2000, 4000, 8000, 16000, 32000]) {
+        const r = await drawTest(view, fmt, mode, n, 12);
+        if (r.ms <= 1000 / 30) best30 = n; if (r.ms <= 1000 / 60) best60 = n;
+        per = r.ms * 1000 / n;
+        if (r.ms > 1000 / 30 * 1.6) break;
+      }
+      const label = mode === 'light' ? 'Draws per frame, simple (one state)' : 'Draws per frame, game-like (state change each draw)';
+      row(t, label + ' at 30 fps', best30 ? '≥ ' + best30 : '< 250', best30 >= 2000 ? 'ok' : 'warn');
+      row(t, label + ' at 60 fps', best60 ? '≥ ' + best60 : '< 250');
+      row(t, label + ': time per draw', per.toFixed(2) + ' µs');
+      R['draws30 ' + mode] = best30; R['draws60 ' + mode] = best60; R['us/draw ' + mode] = +per.toFixed(2);
+    }
+    const g = await fillTest(); R.fillGpix = +g.toFixed(2);
+    row(t, 'Fill rate, textured + blended (1 game frame at 720p ≈ 0.003 Gpixel per layer)', g.toFixed(2) + ' Gpixel/s');
+    const c = await computeTest(); R.computeGflops = Math.round(c);
+    row(t, 'Compute power (rebuilds missing shaders)', Math.round(c) + ' GFLOPS');
+  } catch (e) { row(t, 'error', String(e.message || e), 'bad'); R.speedError = String(e.message || e); }
+  target.destroy(); sumUpd(); $('run').disabled = false;
+};
+// 5. GPU memory ceiling
+let vmStop = false;
+$('vms').onclick = () => { vmStop = true; };
+$('vm').onclick = async () => {
+  if (!device || R.deviceLost) return; const o = $('vmo'); o.textContent = ''; $('vm').disabled = true; vmStop = false;
+  const keep = []; let reached = 0, end = '';
+  LS.set('gc-vram', { reached: 0, at: Date.now() });
+  for (;;) {
+    if (vmStop) { end = 'stopped'; break; }
+    if (reached >= 4096) { end = 'reached 4 GB'; break; }
+    device.pushErrorScope('out-of-memory');
+    let tex;
+    try { tex = device.createTexture({ size: [4096, 4096], format: 'rgba8unorm', usage: GPUTextureUsage.RENDER_ATTACHMENT }); } catch (e) { device.popErrorScope(); end = 'refused: ' + e.message; break; }
+    const ce = device.createCommandEncoder(); ce.beginRenderPass({ colorAttachments: [{ view: tex.createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: reached / 4096, g: 0, b: 0, a: 1 } }] }).end();
+    device.queue.submit([ce.finish()]);
+    const err = await device.popErrorScope(); await device.queue.onSubmittedWorkDone();
+    if (err) { tex.destroy(); end = 'refused: out of GPU memory'; break; }
+    if (R.deviceLost) { end = 'GPU device lost'; break; }
+    keep.push(tex); reached += 64; LS.set('gc-vram', { reached, at: Date.now() });
+    if (reached % 256 === 0) log(o, reached + ' MB');
+    await sleep(100);
+  }
+  log(o, 'end at ' + reached + ' MB: ' + end);
+  LS.set('gc-vram', { reached, end }); R.gpuMemCeiling = reached + ' MB (' + end + ')';
+  for (const x of keep) x.destroy(); sumUpd(); $('vm').disabled = false;
+};
+function sumUpd() { $('sum').textContent = '=== GPU-CHECK v1 ' + new Date().toISOString().slice(0, 16).replace('T', ' ') + ' ===\n' + Object.entries(R).map(([k, v]) => k + ': ' + v).join('\n') + '\n=== END ==='; }
+$('cp').onclick = () => { const t = $('sum').textContent; (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => { $('cp').textContent = 'Copied'; setTimeout(() => { $('cp').textContent = 'Copy summary'; }, 1500); }, () => { const r = document.createRange(); r.selectNodeContents($('sum')); getSelection().removeAllRanges(); getSelection().addRange(r); }); };
+init().catch((e) => { R.initError = String(e.message || e); sumUpd(); });
+</script>
+</body>
+</html>
