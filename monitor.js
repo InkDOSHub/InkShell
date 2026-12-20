@@ -54,7 +54,7 @@
     if (!vm || busy || document.hidden) return;
     busy = true;
     try {
-      const r = await vm.exec('/bin/busybox', ['sh', '-c', 'cat /proc/stat; echo @L; cat /proc/loadavg; echo @M; cat /proc/meminfo; echo @U; cat /proc/uptime; echo @D; df -k / /data 2>/dev/null; echo @N; cat /proc/net/dev; echo @K; cat /proc/diskstats'], { user: 'root', timeout: 5000 });
+      const r = await vm.exec('/bin/busybox', ['sh', '-c', 'cat /proc/stat; echo @L; cat /proc/loadavg; echo @M; cat /proc/meminfo; echo @U; cat /proc/uptime; echo @D; df -k / /data 2>/dev/null; echo @R; du -k /data/.inksoc-reserve 2>/dev/null; echo @N; cat /proc/net/dev; echo @K; cat /proc/diskstats'], { user: 'root', timeout: 5000 });
       const sec = {}; let cur = 'S';
       for (const l of (r.stdout || '').split('\n')) { const m = /^@([A-Z])$/.exec(l); if (m) { cur = m[1]; continue; } (sec[cur] = sec[cur] || []).push(l); }
       const now = performance.now();
@@ -66,7 +66,11 @@
       const la = ((sec.L || [''])[0] || '').split(' ');
       const upS = parseFloat(((sec.U || [''])[0] || '0').split(' ')[0]) || 0;
       const df = (sec.D || []).slice(1).map((l) => l.trim().split(/\s+/)).filter((f) => f.length >= 6);
-      const dRoot = df[df.length - 1] || null; // /data when it exists, else /
+      let dRoot = df[df.length - 1] || null; // /data when it exists, else /
+      // DISK-REAL (owner 20/12): the /data reserve file (inksoc-uk-setup, DATA-OPFS: the space this browser does not let the site
+      // store, blocks marked but never written) is not the user's data: leave it out of Used and Size (it read "97% full")
+      const resK = parseInt(((sec.R || [''])[0] || '').split(/\s+/)[0], 10) || 0;
+      if (dRoot && dRoot[5] === '/data' && resK > 0) { dRoot = dRoot.slice(); dRoot[1] = String(Math.max(0, +dRoot[1] - resK)); dRoot[2] = String(Math.max(0, +dRoot[2] - resK)); dRoot.capped = true; }
       let rx = 0, tx = 0;
       for (const l of (sec.N || []).slice(2)) { const m = /^\s*([^:]+):\s*(.*)$/.exec(l); if (!m || m[1] === 'lo') continue; const f = m[2].trim().split(/\s+/).map(Number); rx += f[0] || 0; tx += f[8] || 0; }
       let rd = 0, wr = 0;
@@ -129,7 +133,7 @@
     } else if (open === 'disk') {
       const d = S.dRoot;
       pop.innerHTML = head('disk', d ? Math.round(100 * (+d[2]) / (+d[1] || 1)) + '% full' : '') + `<div class="sc">${rate(dMax)}</div>` + graph(hist.disk, dMax) +
-        kv([['Used', d ? fmtB(+d[2] * 1024) : '—'], ['Size', d ? fmtB(+d[1] * 1024) : '—'], ['Read', rate(S.rdS)], ['Write', rate(S.wrS)], ['Mounted on', d ? d[5] : '—']]);
+        kv([['Used', d ? fmtB(+d[2] * 1024) : '—'], [d && d.capped ? 'Size (browser limit)' : 'Size', d ? fmtB(+d[1] * 1024) : '—'], ['Free', d ? fmtB(+d[3] * 1024) : '—'], ['Read', rate(S.rdS)], ['Write', rate(S.wrS)], ['Mounted on', d ? d[5] : '—']]);
     } else if (open === 'net') {
       const on = typeof network === 'undefined' || network !== 'off';
       pop.innerHTML = head('net', on ? 'wisp relay' : 'off') + `<div class="sc">${rate(netMax)}</div>` + graph(hist.net, netMax) +
