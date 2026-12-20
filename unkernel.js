@@ -493,6 +493,19 @@ function noSupport(why) { // the x86 engine left the page (X86-OUT): no other en
 
 export function boot({ emit }) {
   const q = new URLSearchParams(location.search);
+  // item GFX-KEEP (owner 20/12: the page kept opening without ?vk=1&wl=1 - from the Hub, a bookmark - and `wland` then
+  // found no Vulkan or no windows): the graphics flags are remembered in this browser; ?vk=0&wl=0 forgets them
+  let gfxKept = false;
+  try {
+    const K = 'inkshell-gfx';
+    if (q.has('vk') || q.has('wl')) {
+      const v = { vk: q.get('vk') === '1', wl: q.get('wl') === '1' };
+      if (v.vk || v.wl) localStorage.setItem(K, JSON.stringify(v)); else localStorage.removeItem(K);
+    } else {
+      const v = JSON.parse(localStorage.getItem(K) || 'null');
+      if (v && (v.vk || v.wl)) { if (v.vk) q.set('vk', '1'); if (v.wl) q.set('wl', '1'); gfxKept = true; }
+    }
+  } catch (e) {}
   // BOOT-BANNER: the boot steps share one line that is rewritten (status); any other output first clears it
   let stLine = true; // app.js left its "[ .. ] Starting Linux" line open
   const out = (text) => { if (stLine) { stLine = false; text = '\r\x1b[2K' + text; } emit({ type: 'out', text }); };
@@ -1149,6 +1162,7 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
     if (q.get('vk') === '1') setTimeout(() => {
       for (const f of ['_chunks/vk-host.mjs', '_chunks/vk-shader.mjs', 'kwvk-naga.wasm']) fetch(new URL('vendor/unkernel/' + f + '?v=261211-8c60aa6', location.href)).then((r) => r.arrayBuffer()).catch(() => {});
     }, 6000);
+    if (gfxKept) dim('[graphics on: ' + [q.get('vk') === '1' && 'Vulkan', q.get('wl') === '1' && 'windows'].filter(Boolean).join(' + ') + ' (remembered from ?vk=1&wl=1; open with ?vk=0&wl=0 to turn it off)]');
     if (q.get('wl') === '1') {
       import('./wl.js?v=5').then((m) => { info.wl = self.__inkWl = m.attachWayland(vm, { ext: q.get('wlext') !== '0', log: (x) => { console.log(x); dim(String(x).slice(0, 300)); } }); if (!info.wl) console.log('[wayland] no vsock or shm: off'); })
         .catch((e) => { const t = '[wayland] windows are off: wl.js did not load (' + ((e && e.message) || e) + '); open the page once with the network'; console.log(t); dim(t); });
