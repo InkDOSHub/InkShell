@@ -1084,6 +1084,18 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
     if (!(navigator.serviceWorker && navigator.serviceWorker.controller) && q.get('ukblob') !== '0') {
       try { const r = await mirrorFetch(DISTRO); if (r.ok && r.status === 200) { distroUrl = URL.createObjectURL(await r.blob()); info.distroMirror = true; } } catch (e) { info.distroMirror = 'no: ' + ((e && e.message) || e); }
     }
+    // item VK-ERR (owner's iPhone 20/12: GZDoom's pipeline 82 "Failed to compile the shader source, generated metal" - the
+    // reason is at the end of a long message, past the terminal line's 300 characters): the compiler's error lines go to
+    // the terminal, and the whole message (the generated Metal source too) to /tmp/kwvk-error.txt in the guest (RAM)
+    let vkErrN = 0;
+    const vkShaderError = (s) => {
+      const errs = s.split('\n').filter((l) => /error/i.test(l) && !/^\s*\/\//.test(l)).slice(0, 6);
+      for (const l of errs) dim('  ' + l.trim().slice(0, 240));
+      if (++vkErrN > 20 || !vm) return;
+      const body = new TextEncoder().encode('===== ' + new Date().toISOString() + ' =====\n' + s + '\n');
+      vm.exec('/bin/busybox', ['sh', '-c', 'cat >> /tmp/kwvk-error.txt'], { user: 'root', timeout: 20000, input: body }).catch(() => {});
+      if (vkErrN === 1) dim('[vk] the whole message (with the generated shader source): /tmp/kwvk-error.txt');
+    };
     try {
       if (q.get('ukfail') === '1') throw new Error('boot failure forced by ?ukfail=1');
       vm = await Promise.race([createKernel({
@@ -1100,7 +1112,7 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
         onProgress: (p) => { bootLine(p, last); if (p.stage !== last) { last = p.stage; info.stages.push([p.stage, Math.round(performance.now() - t0)]); } },
         // item WL-WEBKIT: with ?vk=1 / ?wl=1 the engine's Vulkan lines also go to the terminal (dim), so a device run shows why a
         // window failed (owner iPhone 20/12: "kwvk: device lost: the host closed the link" at wland vkcube)
-        log: (s) => { console.log(s); if ((q.get('vk') === '1' || q.get('wl') === '1') && /\[(host|vk)\] (vk|kwvk)?/.test(s) && /vk|lost|fail|error|renderer|present/i.test(s)) dim(String(s).slice(0, 300)); },
+        log: (s) => { console.log(s); if ((q.get('vk') === '1' || q.get('wl') === '1') && /\[(host|vk)\] (vk|kwvk)?/.test(s) && /vk|lost|fail|error|renderer|present/i.test(s)) { dim(String(s).slice(0, 300)); if (/compile|shader/i.test(s)) vkShaderError(String(s)); } },
       }).then((k) => { if (dead || timer === 'late') k.stop(); return k; }),
       new Promise((res, rej) => { timer = setTimeout(() => { timer = 'late'; rej(new Error('no boot within ' + limit + ' ms')); }, limit); })]);
       clearTimeout(timer);
