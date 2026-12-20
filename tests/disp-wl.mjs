@@ -109,6 +109,20 @@ try {
   const typed = await shellBack('TYPED');
   const fg = await p.evaluate(() => ({ windows: self.__inkWl.stats.windows, active: document.activeElement && (document.activeElement.className || document.activeElement.tagName) }));
   ok('Terminal button then ^C stops vkcube and the keyboard types in the terminal', vis === 'none' && typed && fg.windows === 0, `layer ${vis}, typed ${typed}, windows ${fg.windows}, focus ${fg.active}`);
+  // WL-KEEP (owner's iPhone 20/12): after a reload the relay is on the disk, the kw rc starts it at boot, and the page must
+  // not rewrite it under the running relay (wland then took it for dead: "socket in use"); the next `wland vkcube` works
+  await ctx.setOffline(false);
+  await p.reload();
+  await p.evaluate(() => { if (!w) $('start').click(); });
+  await p.waitForFunction(() => !!w && bootTail === null, null, { timeout: 240000, polling: 500 });
+  for (let i = 0; i < 20 && !(await run('echo READY$((40+2))', 20000)).out.includes('READY42'); i++) await p.waitForTimeout(2000);
+  await p.waitForTimeout(12000);
+  const boot2 = await run('ps -o pid,args | grep -c "[w]landr --link"', 20000);
+  await p.evaluate((t) => send(t), 'wland vkcube > /tmp/vkcube2.log 2>&1 &\r');
+  let st2 = null;
+  for (let i = 0; i < 60; i++) { st2 = await p.evaluate(() => self.__inkWl && { ...self.__inkWl.stats }); if (st2 && st2.windows > 0) break; await p.waitForTimeout(1000); }
+  const log2 = await run('pkill vkcube; sleep 1; tail -2 /tmp/vkcube2.log; ps -o pid,args | grep -c "[w]landr --link"', 30000);
+  ok('after a reload (relay on the disk, started at boot) wland vkcube opens a window', st2 && st2.windows > 0, `relays at boot ${boot2.out.trim().split('\n').pop()}, windows ${st2 && st2.windows}, ${log2.out.trim().split('\n').slice(-3).join(' | ').slice(0, 200)}`);
   await run('apk del -q vulkan-loader vulkan-tools; echo RC=$?', 120000);
 } catch (e) { err = String(e && e.message || e); console.log('ERROR', err); }
 const pass = !err && checks.length > 0 && checks.every((c) => c.pass);
