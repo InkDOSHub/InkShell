@@ -140,6 +140,7 @@
         '<button type="button" data-a="mount">Mount a folder of this device</button>' +
         ($id('msave') && !$id('msave').hidden ? '<button type="button" data-a="msave">Save changes of mounted folders…</button>' : '') + '</div>' +
         '<div class="mn"><button type="button" data-a="settings"' + (window.__inkUpd ? ' class="has-upd" title="New version ' + window.__inkUpd + '"' : '') + '>Settings…' + (window.__inkUpd ? ' (update)' : '') + '</button><button type="button" data-a="i">About…</button></div>' +
+        (window.__inkExp != null ? '<div class="mn"><button type="button" data-a="exp" class="has-exp" title="Safari may erase site data after about 7 days without use; a Home Screen app keeps it">Export your files (' + (window.__inkExp < 0 ? 'never exported' : 'last ' + window.__inkExp + ' days ago') + ')</button><button type="button" data-a="nudge-later">Remind me later</button></div>' : '') +
         '<div class="mn"><button type="button" data-a="restart">Restart Linux</button></div>';
       pop.onclick = (ev) => {
         const a = ev.target.closest('button') && ev.target.closest('button').dataset.a; if (!a) return;

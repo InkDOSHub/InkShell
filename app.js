@@ -698,22 +698,26 @@ const cmdCheck = () => {
 };
 const cmdSoon = () => { if (!cmdTimer) cmdTimer = setTimeout(cmdCheck, 1000); };
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') cmdWake(); });
-/* TERM-SNAP: the engine found a session saved when the page left the screen (unkernel.js snapMeta): Continue or Start fresh,
-   with buttons or keys (Enter / C = continue, N = fresh). Nothing starts until the person answers. */
+/* TERM-SNAP: the engine found a session saved when the page left the screen (unkernel.js snapMeta): Continue or Start fresh.
+   QUIET-NOTICES (owner 20/12: notices must not get in the way): a slim strip at the top, not a dialog; with no answer in 5 s the
+   saved session continues. Keys: Enter / C = continue now, N = start fresh (keeps the files). */
 let snapPick = null;
 function snapAsk(m) {
   const when = new Date(m.at).toLocaleString();
-  term.write('\r\n\x1b[33m[A session saved when this page left the screen (' + when + ') was found. Continue it (Enter or C) or start fresh (N)?]\x1b[0m\r\n');
-  const box = document.createElement('div'); box.id = 'snap-ask';
-  box.style.cssText = 'position:fixed;left:50%;bottom:22%;transform:translateX(-50%);z-index:50;background:#161b22;border:1px solid var(--accent,#58a6ff);border-radius:10px;padding:14px;width:min(420px,92vw);box-sizing:border-box;font:15px system-ui,sans-serif;color:#e6edf3;display:flex;flex-direction:column;gap:12px';
-  box.innerHTML = '<div></div><div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" data-a="0">Start fresh</button><button type="button" data-a="1">Continue</button></div>';
-  box.firstChild.textContent = 'Continue where you left off? The terminal was saved ' + when + ' (running programs go on). Start fresh keeps your files.';
+  term.write('\r\n\x1b[2m[saved session from ' + when + ': continuing in 5 s; N = start fresh]\x1b[0m\r\n');
+  const box = document.createElement('div'); box.id = 'snap-ask'; box.setAttribute('role', 'status');
+  box.style.cssText = 'position:fixed;top:calc(env(safe-area-inset-top) + 6px);left:50%;transform:translateX(-50%);z-index:50;display:flex;align-items:center;gap:8px;max-width:calc(100vw - 16px);box-sizing:border-box;padding:4px 6px 4px 12px;border-radius:999px;background:#1d1d23;border:1px solid #2f2f37;color:#c9c9d1;font:12px system-ui,sans-serif;box-shadow:0 2px 10px #0005;white-space:nowrap';
+  box.innerHTML = '<span></span><button type="button" data-a="0">Start fresh</button><button type="button" data-a="1">Continue</button>';
+  const msg = box.firstChild; let left = 5;
+  const tick = () => { msg.textContent = 'Saved session · continuing in ' + left + ' s'; };
+  tick();
   for (const b of box.querySelectorAll('button')) {
-    b.style.cssText = 'font:inherit;padding:9px 16px;border-radius:8px;border:1px solid var(--accent,#58a6ff);cursor:pointer;' + (b.dataset.a === '1' ? 'background:var(--accent,#58a6ff);color:#0d1117;font-weight:600' : 'background:transparent;color:inherit');
+    b.style.cssText = 'font:inherit;padding:4px 10px;border-radius:999px;cursor:pointer;border:1px solid #3a3a44;' + (b.dataset.a === '1' ? 'background:#2b2b33;color:#e6e6ea' : 'background:transparent;color:inherit');
     b.onclick = () => { if (snapPick) snapPick(b.dataset.a === '1'); };
   }
   document.body.appendChild(box);
-  snapPick = (yes) => { snapPick = null; box.remove(); term.write(yes ? '\x1b[2m[continuing the saved session...]\x1b[0m\r\n' : '\x1b[2m[starting fresh]\x1b[0m\r\n'); if (w) w.postMessage({ type: 'snap-answer', yes }); };
+  const timer = setInterval(() => { if (--left <= 0) { if (snapPick) snapPick(true); } else tick(); }, 1000);
+  snapPick = (yes) => { snapPick = null; clearInterval(timer); box.remove(); term.write(yes ? '\x1b[2m[continuing the saved session...]\x1b[0m\r\n' : '\x1b[2m[starting fresh]\x1b[0m\r\n'); if (w) w.postMessage({ type: 'snap-answer', yes }); };
 }
 let lastEnter = 0;
 term.onData((d) => {
@@ -1282,7 +1286,9 @@ $('imp').onclick = () => { // into the folder open in Files, else the home folde
 };
 /* ---- C2: export reminder. Safari erases script-writable site data after ~7 days without use (not for a
    Home Screen app). Not standalone + user files in the home folder + last Export > 3 days ago (or never) =
-   a small banner; it never blocks the terminal. Not shown inside InkOS (?inkos=1). All text via textContent. */
+   a reminder. Not shown inside InkOS (?inkos=1). All text via textContent.
+   QUIET-NOTICES (owner 20/12): no banner over the terminal any more: a small amber dot on the Machine menu (and on Export), and
+   one line in that menu ("Export your files" / "Later"). #nudge stays as the hidden state holder the tests read. */
 const NUDGE_EXP = 'ink.lastExport', NUDGE_SNZ = 'ink.exportSnooze', NUDGE_MS = 3 * 86400000;
 let nudgeProbe = false, nudgeFiles = false;
 const lsMem = {}, lsOnly = {}; // item B1: in-memory copy, used when localStorage throws, so Later still hides for the session
@@ -1297,7 +1303,8 @@ function nudgeCheck() {
   const show = !nudgeStandalone() && !new URLSearchParams(location.search).has('inkos') && nudgeFiles &&
     now - lsGet(NUDGE_EXP) > NUDGE_MS && now > lsGet(NUDGE_SNZ);
   // item B1: the inline display:flex beat the hidden attribute (Later did nothing), so set display too
-  el.hidden = !show; el.style.display = show ? 'flex' : 'none';
+  el.hidden = !show; el.style.display = 'none'; window.__inkExp = show ? (lsGet(NUDGE_EXP) ? Math.floor((now - lsGet(NUDGE_EXP)) / 86400000) : -1) : null;
+  for (const b of [$('exp'), document.querySelector('#ukbar [data-k=menu]')]) if (b) b.classList.toggle('has-exp', show);
 }
 function nudgeProbed(m) {
   nudgeProbe = false;

@@ -27,6 +27,7 @@
   #ukbar .mb{position:relative;width:4px;height:14px;border-radius:2px;background:#2a2a31;overflow:hidden}
   #ukbar .mb i{position:absolute;left:0;right:0;bottom:0;height:0;background:#d8d8de;transition:height .4s}
   .has-upd{position:relative} .has-upd::after{content:"";position:absolute;top:1px;right:1px;width:10px;height:10px;border-radius:50%;background:#ff3b30;box-shadow:0 0 0 2px #111} /* item BOOT-INSTALLED: newer version */
+  .has-exp{position:relative} .has-exp::before{content:"";position:absolute;top:2px;left:2px;width:6px;height:6px;border-radius:50%;background:#e0a030} /* QUIET-NOTICES: export reminder */
   .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#30c463}
   #find{position:fixed;top:calc(env(safe-area-inset-top) + 8px);right:max(8px,env(safe-area-inset-right));z-index:1400;display:flex;gap:6px;align-items:center;padding:6px 8px;border-radius:10px;background:var(--card);border:1px solid var(--border);box-shadow:0 8px 24px rgba(0,0,0,.35)}
   #find[hidden]{display:none}
