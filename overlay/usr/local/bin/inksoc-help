@@ -56,6 +56,7 @@ sec() { # print section $1 (a line "@name" starts one; the text runs to the next
   wget, curl, git, apk and ssh go out through a relay (Settings > Network). Servers inside this
   terminal cannot be reached from outside.
   dl URL [OUT]       download through the browser (faster; npm and PyPI hosts only)
+  ping HOST          time to the host: an HTTP request on port 80 (a browser has no ICMP); -c COUNT, Ctrl-C ends
 @ speed Speed and checks
   bench              CPU, hashing, compression, sort, files: BusyBox vs the faster builds installed here
   xbench             same speed test as on other terminals (a-Shell, macOS): compare against native
@@ -84,7 +85,7 @@ case $1 in
   md5|shasum|sw_vers|ditto|brew|softwareupdate|mdfind|sips|textutil|afplay|networkQuality|defaults|plutil|xattr|pmset|macos) sec mac ;;
   bench|xbench|realbench|inkcheck|memtest|roomtest) sec speed ;;
   inksh|sudo) sec shell ;;
-  dl) sec network ;;
+  dl|ping) sec network ;;
   *) if command -v "$1" > /dev/null 2>&1; then "$1" --help 2>&1 | head -n 60; echo "(full manual: man $1)"
      else echo "help: no topic or command '$1'; topics: files clipboard mac apk wasm network speed shell keys" >&2; exit 1; fi ;;
 esac

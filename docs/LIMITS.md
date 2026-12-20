@@ -34,7 +34,7 @@ Numbers marked [CI] come from GitHub Actions runners; a real iPad/iPhone can be 
 | Memory | Linux gets 1 GB of RAM on iPhone and 1.75 GB on iPad (RAM-BIG 19/12; 320 MB in other WebKit browsers or without cross-origin isolation; Chrome/Edge: 1024 MB on an 8 GB+ computer, 512 MB on a phone) plus swap (zram + a swap disk in browser storage) | memtest 600 MB on 384 MB RAM passes; Settings > Memory > Test memory checks your device |
 | Storage | the browser decides how much the site may keep (Safari: a share of the device's free space; CI: about 1 GB). Linux shows only what the browser allows as free; past it you get `No space left on device` and everything keeps working; `apk add` checks the room first and says how much a program needs (clang: ~155 MB at the peak, so in CI WebKit it fits alone but not after 15 other packages) | CI room for /data: 362 MB [CI] |
 | Writing near the storage limit | slower while the disk is almost full | 4-14 MB/s [CI] |
-| `ping` | no ICMP through the relay (the browser has only TCP over WebSocket): `ping` reports no answer even when the host is up | test a host with `curl -sI https://HOST` or `nc -z -w 5 HOST 443` |
+| `ping` | no ICMP in a browser (only TCP over WebSocket through the relay). Since PING-TCP `ping HOST` times an HTTP request on port 80 on one kept-open connection (Linux output, statistics, exit codes; a yellow line says so): the time includes the relay hop. `nc -z` proves nothing here: the relay accepts every connect locally | a host with HTTPS only: `curl -sI https://HOST` |
 | Long downloads | the free relay closes a session after some hundred MB; `wget` and `apk` continue where they stopped (`wget -O -` to a pipe cannot continue) | |
 
 ## Against native iOS (same iPhone, item BENCH-IOS)

@@ -231,7 +231,7 @@ What fails here and is ours to fix (measured, 2026-12-19):
 - `killall NAME` finds no process started in the background by a `/bin/sh` script (`ps aux` shows it).
 - `chmod/ln -s/stat` and `tar czf` checks failed only after the 14 packages were installed (to look into).
 - `node -e` worked in Chromium, failed in WebKit.
-- `ping` (known limit: no ICMP through the relay).
+- `ping`: no ICMP in a browser; since PING-TCP it times HTTP round trips on port 80 through the relay (Linux output and exit codes).
 - macOS-only commands with a simple Linux meaning are missing: `md5`, `shasum`, `sw_vers`, `ditto`, `brew` (as `apk`),
   `softwareupdate`, `mdfind`; BSD flags `sed -i ''`, `stat -f`, `date -v`, `top -l` are refused by the Linux tools.
 - The rest of the macOS list (`osascript`, `defaults`, `plutil`, `pmset`, `diskutil`, `networksetup`, `screencapture`,
