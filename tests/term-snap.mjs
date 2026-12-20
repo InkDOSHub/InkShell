@@ -83,7 +83,7 @@ try {
   const t0 = Date.now();
   const UI = process.env.UI === '1';
   await boot(UI ? '' : '&ukrestore=1');
-  if (UI) { await p.waitForSelector('#snap-ask button[data-a="1"]', { timeout: 60000 }); await p.click('#snap-ask button[data-a="1"]'); }
+  if (UI) { await p.waitForSelector('#snap-ask button[data-a="1"]', { timeout: 60000 }); await p.click('#snap-ask button[data-a="1"]', { timeout: 4000 }).catch(() => console.log('(the strip continued by itself after 5 s)')); } // QUIET-NOTICES: auto-continue
   await p.waitForFunction(() => !!w && window.__uk && (window.__uk.bootStep === 'kernel up' || /fail|error/i.test(String(window.__uk.bootStep))), null, { timeout: 240000, polling: 300 }).catch(() => {});
   const r = await p.evaluate(() => ({ step: __uk.bootStep, restoring: __uk.restoring, bootMs: Math.round(__uk.bootMs || 0), booted: ukBooted }));
   if (!r.restoring) console.log('screen:', (await screen()).replace(/\n+/g, '\n').slice(-1500));
