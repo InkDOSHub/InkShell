@@ -1104,11 +1104,26 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
     const vkShaderError = (s) => {
       const errs = s.split('\n').filter((l) => /error/i.test(l) && !/^\s*\/\//.test(l)).slice(0, 6);
       for (const l of errs) dim('  ' + l.trim().slice(0, 240));
-      if (++vkErrN > 20 || !vm) return;
+      if (++vkErrN > 10 || !vm) return;
       const body = new TextEncoder().encode('===== ' + new Date().toISOString() + ' =====\n' + s + '\n');
       vm.exec('/bin/busybox', ['sh', '-c', 'cat >> /tmp/kwvk-error.txt'], { user: 'root', timeout: 20000, input: body }).catch(() => {});
       if (vkErrN === 1) dim('[vk] the whole message (with the generated shader source): /tmp/kwvk-error.txt');
     };
+    // VK-ERR2 (owner's iPhone 20/12: the guest's log line stops at "generated metal:", the reason never reaches the guest):
+    // catch WebGPU's own pipeline errors on this page (the engine's renderer runs here) with the WGSL of the shaders involved
+    if (q.get('vk') === '1' && self.GPUDevice && !self.__inkVkWrap) {
+      self.__inkVkWrap = true;
+      const P = GPUDevice.prototype, codes = new WeakMap();
+      let last = null;
+      const wgsl = (d) => [['vertex', d && d.vertex], ['fragment', d && d.fragment], ['compute', d && d.compute]].filter((x) => x[1] && x[1].module)
+        .map(([k, x]) => '----- WGSL ' + k + ' (entry ' + (x.entryPoint || '-') + ') -----\n' + (codes.get(x.module) || '?')).join('\n');
+      const note = (msg, d) => { msg = String(msg || ''); if (/compile|shader|metal|pipeline/i.test(msg)) vkShaderError('[page] ' + msg + '\n' + wgsl(d || last)); };
+      const cs = P.createShaderModule; P.createShaderModule = function (d) { const m = cs.call(this, d); try { codes.set(m, d.code); } catch (e) {} return m; };
+      const cr = P.createRenderPipeline; P.createRenderPipeline = function (d) { last = d; return cr.call(this, d); };
+      const cc = P.createComputePipeline; P.createComputePipeline = function (d) { last = d; return cc.call(this, d); };
+      const ca = P.createRenderPipelineAsync; if (ca) P.createRenderPipelineAsync = function (d) { return ca.call(this, d).catch((e) => { note(e && e.message, d); throw e; }); };
+      const pe = P.popErrorScope; P.popErrorScope = function () { return pe.call(this).then((e) => { if (e) note(e.message); return e; }); };
+    }
     try {
       if (q.get('ukfail') === '1') throw new Error('boot failure forced by ?ukfail=1');
       vm = await Promise.race([createKernel({
