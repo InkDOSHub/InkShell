@@ -614,7 +614,7 @@ function start() {
   w.onmessage = (ev) => {
     const m = ev.data;
     if (m.type === 'out') {
-      term.write(m.text); if (cmdRan || cmdBusy) cmdSoon(); if (traceTimer) traceTail = (traceTail + traceTxt(m.text)).slice(-1500);
+      termOut(m.text); if (cmdRan || cmdBusy) cmdSoon(); if (traceTimer) traceTail = (traceTail + traceTxt(m.text)).slice(-1500);
       if (stCap !== null) stCap = (stCap + m.text).slice(-8000); // item ST1: the self-test reads its command's output
       if (bootTail !== null) { bootTail = (bootTail + m.text).slice(-200); if (/[$#⇒] ?$/.test(bootTail.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\s+$/, ' '))) { bootTail = null; bootMark(false); aliveMark(true); ukBooted = true; mntRestore().catch(() => {}); roomLabBoot(); traceDone(); bootTries = 0; memSend(false); } }
     }
@@ -1006,6 +1006,39 @@ function openFiles(path) {
   dlReq(path || dlPath);
 }
 $('down').onclick = () => openFiles();
+
+/* ---- ECHO-NL: a long command line wraps as the terminal's own wrap, so copying it gives one line ----
+   BusyBox ash's line editor ends a row at the screen edge itself with "\r\r\n" (its "\r\n" after the tty's ONLCR), so every
+   row of a long typed or pasted command was a separate line for xterm: copying it (copy key, selection, Cmd+C) gave the
+   command in pieces (owner's iPhone 20/12). When that "\r\r\n" comes while the cursor waits at the edge (cursorX == cols)
+   and printable text follows, it is dropped: xterm wraps the next character itself (same screen, row marked wrapped).
+   Anything else after it (a cursor move, a control, no output within 1.5 s) gets it back first, so the shell's own
+   idea of the cursor never changes. A program printing exactly a full row and then "\r\r\n" (a CRLF file) is joined too. */
+const ECHO_HOLD_MS = 1500, CR_HOLD_MS = 300, PRINTABLE = /^[^\x00-\x1f\x7f]/;
+let outPend = '', outT = 0, outBusy = false, outQ = '';
+function termOut(t) { // the shell writes byte by byte: "\r" and "\r\n" come apart, so a trailing "\r" waits for the next output
+  if (outBusy) { outQ += t; return; }
+  clearTimeout(outT); outProc(outPend + t);
+}
+function outFlush() { const p = outPend; outPend = ''; if (p) term.write(p); }
+function outProc(s) {
+  outPend = '';
+  const i = s.indexOf('\r\r\n');
+  if (i < 0) {
+    const k = s.endsWith('\r\r') ? 2 : s.endsWith('\r') ? 1 : 0;
+    if (k) { outPend = s.slice(-k); s = s.slice(0, -k); outT = setTimeout(outFlush, CR_HOLD_MS); }
+    if (s) term.write(s);
+    return;
+  }
+  outBusy = true;
+  term.write(s.slice(0, i), () => { // is the cursor waiting at the edge once the text before it is on screen?
+    const edge = term.buffer.active.cursorX >= term.cols, rest = s.slice(i + 3) + outQ;
+    outQ = ''; outBusy = false;
+    if (edge && !rest) { outPend = '\r\r\n'; outT = setTimeout(outFlush, ECHO_HOLD_MS); return; }
+    if (!(edge && PRINTABLE.test(rest))) term.write('\r\r\n');
+    outProc(rest);
+  });
+}
 
 /* ---- TERM-OPEN: macOS-like open / get / pbcopy / pbpaste (scripts in overlay/usr/local/bin) ----
    They print an escape sequence the terminal hides: OSC 52 (pbcopy, the standard one) or OSC 1337;InkX=BASE64.
