@@ -1,0 +1,51 @@
+#!/bin/busybox sh
+# PY-AUTO (owner 19/12: "if WebAssembly cannot have everything, choose automatically"): python3 picks its build per run.
+# The catalog's WebAssembly python3 (/usr/local/bin) is 3-4x faster (loop 1M 0.96 vs 3.93 s, json+re+sha256 1.10 vs 3.32 s) but
+# WASI has no threads, no asyncio, no listening sockets, no AF_UNIX/socketpair, no fork, no signal.alarm, no ctypes. A run whose
+# code uses one of them goes to Alpine's native python3 (/usr/bin, installed once: apk add --native python3); every other run
+# stays WebAssembly. Looked at: -c CODE, -m MODULE, the script and the .py files next to it. INKSOC_PY=wasm|native forces one.
+# Before /usr/local/bin on PATH (/usr/local/sbin), so "python3", "#!/usr/bin/env python3" and pip's scripts come here.
+W=/usr/local/bin/${0##*/}; N=/usr/bin/python3
+[ -x "$W" ] || W=/usr/local/bin/python3
+pick=${INKSOC_PY:-auto}
+if [ "$pick" = auto ]; then
+  pick=wasm
+  re='(^|[^A-Za-z0-9_])(threading|_thread|asyncio|concurrent\.futures|multiprocessing|ctypes|tkinter|socketserver|http\.server|xmlrpc\.server|wsgiref|selectors|os\.fork|forkpty|signal\.alarm|setitimer|AF_UNIX|socketpair|uvicorn|flask|fastapi|aiohttp|django|tornado|websockets|gevent|trio|anyio)([^A-Za-z0-9_]|$)|\.listen\('
+  code=; file=; mod=; skip=
+  for a in "$@"; do
+    case $skip in c) code=$a; break ;; m) mod=$a; break ;; x) skip=; continue ;; esac
+    case $a in
+      -c) skip=c ;; -m) skip=m ;;
+      -c?*) code=${a#-c}; break ;; -m?*) mod=${a#-m}; break ;;
+      -W|-X) skip=x ;;
+      -) break ;;
+      -*) ;;
+      *) file=$a; break ;;
+    esac
+  done
+  if [ -n "$code" ]; then printf '%s\n' "$code" | grep -qE "$re" && pick=native
+  elif [ -n "$mod" ]; then case $mod in http.server|asyncio|xmlrpc.server|wsgiref*|multiprocessing*|concurrent*|flask|uvicorn|django|tkinter*) pick=native ;; esac
+  elif [ -n "$file" ] && [ -f "$file" ]; then
+    d=$(dirname -- "$file")
+    if [ "$(ls "$d"/*.py 2>/dev/null | wc -l)" -le 64 ]; then grep -qE "$re" -- "$file" "$d"/*.py 2>/dev/null && pick=native
+    else grep -qE "$re" -- "$file" 2>/dev/null && pick=native; fi
+  fi
+fi
+if [ "$pick" = native ]; then
+  if [ ! -x $N ]; then
+    echo "python3: this program uses threads, asyncio, servers or similar, which the fast WebAssembly python3 lacks: installing the native python3 once (apk add --native python3)" >&2
+    apk add -q --native python3 >&2 || { [ -x "$W" ] && { echo "python3: could not install it; running the WebAssembly python3" >&2; exec "$W" "$@"; }; exit 1; }
+  fi
+  # the WebAssembly helpers (/etc/inksoc/python: network and processes through the page) are not for it; the packages pip put in
+  # ~/.local for the WebAssembly python3 (pure Python only) are
+  pp=; IFS=:; for x in ${PYTHONPATH-}; do [ "$x" = /etc/inksoc/python ] || [ -z "$x" ] || pp=${pp:+$pp:}$x; done; unset IFS
+  u=${HOME:-/root}/.local/lib/python3.13/site-packages
+  [ -d "$u" ] && pp=${pp:+$pp:}$u
+  if [ -n "$pp" ]; then export PYTHONPATH="$pp"; else unset PYTHONPATH; fi
+  exec $N "$@"
+fi
+if [ ! -x "$W" ]; then
+  [ -x $N ] && exec $N "$@"
+  apk add -q python3 >&2 || exit 127 # as typing a missing command does: the WebAssembly python3 of the catalog
+fi
+exec "$W" "$@"

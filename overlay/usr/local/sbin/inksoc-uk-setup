@@ -22,7 +22,8 @@ if [ -n "$D" ]; then
   for f in apk pip pip3 openssl inkvideo bench xbench realbench inkmenu memtest roomtest inkcheck dl js wget inksh open get pbcopy pbpaste say caffeinate md5 shasum sw_vers ditto brew softwareupdate mdfind man inksoc-help; do cp "$D/usr/local/bin/$f" /usr/local/bin/ && chmod 755 "/usr/local/bin/$f"; done
   cp "$D/usr/local/libexec/clang-driver" "$D/usr/local/libexec/inksoc-tls" "$D/usr/local/libexec/inkvideo-webcodecs" "$D/usr/local/libexec/inksoc-curl-first" /usr/local/libexec/
   cp "$D/usr/local/libexec/inksoc-net" /usr/local/libexec/; cp "$D/usr/local/sbin/inksoc-net" /usr/local/sbin/
-  chmod 755 /usr/local/libexec/inksoc-net /usr/local/sbin/inksoc-net
+  cp "$D/usr/local/sbin/python3" "$D/usr/local/sbin/python" /usr/local/sbin/ # PY-AUTO: WebAssembly or native python3 per run
+  chmod 755 /usr/local/libexec/inksoc-net /usr/local/sbin/inksoc-net /usr/local/sbin/python3 /usr/local/sbin/python
   cp "$D/usr/local/sbin/inksoc-uk-setup" /usr/local/sbin/
   cp "$D/usr/lib/inksoc/inkwasi" /usr/lib/inksoc/inkwasi
   cp "$D/usr/lib/inksoc/inkfast" /usr/lib/inksoc/inkfast && chmod 755 /usr/lib/inksoc/inkfast # FAST-DISPATCH
