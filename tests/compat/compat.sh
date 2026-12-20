@@ -86,7 +86,7 @@ c os 'sudo as a user' sudo - 'true'
 c os 'processes: nice, nohup' nice - 'nice -n 5 true && nohup true >/dev/null 2>&1'
 c os 'signals: trap INT' - - '[ "$(sh -c "trap \"echo got\" INT; kill -INT \$\$; echo after")" = "got
 after" ]'
-c os 'cron daemon' crond - 'pgrep crond >/dev/null || crond -b; pgrep crond'
+c os 'cron daemon' crond - 'pgrep crond >/dev/null || crond -b > /dev/null 2>&1; pgrep crond'
 c os 'services (rc-service)' rc-service openrc 'rc-service --list >/dev/null'
 c os 'system log: logger, dmesg' logger - 'logger cmp-test && dmesg | head -n 1 >/dev/null'
 c os 'local time zone for every program' - - '[ -e /etc/localtime ]'
