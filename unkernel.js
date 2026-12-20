@@ -264,7 +264,9 @@ async function dataRoom(plan, swapOnDiskMB) {
   if (plan && plan.quotaMB) { quota = plan.quotaMB * MiB; usage = plan.usageMB * MiB; }
   else try { const e = await navigator.storage.estimate(); quota = e.quota || 0; usage = e.usage || 0; } catch (e) {}
   if (!quota) return -1;
-  const margin = Math.max(128 * MiB, quota * 0.15);
+  // DATA-ROOM2 (owner XeOS 20/12: quota 9830 MB, swap 7864 MB, /data showed 491 MB free): swapPlan already kept 20% of the quota for
+  // /data; taking 15% again here left a quarter of it. With a swap disk on the quota only a small margin is kept (5%).
+  const margin = swapOnDiskMB > 0 ? Math.max(128 * MiB, quota * 0.05) : Math.max(128 * MiB, quota * 0.15);
   return Math.max(0, Math.floor((quota - usage - margin) / MiB) - (swapOnDiskMB || 0));
 }
 /* item S4: give the space back. Swap content means nothing after a restart, but the files keep their size (iOS Settings > Safari >
