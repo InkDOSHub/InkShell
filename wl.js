@@ -111,6 +111,14 @@ export function attachWayland(vm, { log = () => {}, base = location.href, ext = 
     loading = false;
   };
   const listener = vm.vsock.listen(WAYLAND_PORT);
+  // WL-OFFLINE (owner 20/12, iPhone in airplane mode: `wland vkcube` found no page): fetch the compositor's files once
+  // while the network is there, so the service worker has them (versioned: kept, never fetched again) and a first window
+  // opened later without the network still loads; ~0.6 MB, only with ?wl=1
+  setTimeout(() => {
+    if (stopped || wl || loading) return;
+    import(new URL('vendor/wland/client.mjs?v=' + WL_V, base).href).catch((e) => log('[wayland] could not fetch wland now (' + ((e && e.message) || e) + '): open the page once with the network before using windows offline'));
+    fetch(new URL('vendor/wland/wland.wasm?v=' + WL_V, base).href).then((r) => r.arrayBuffer()).catch(() => {});
+  }, 8000);
   (async () => {
     for (;;) {
       const c = await listener.accept();

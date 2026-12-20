@@ -58,11 +58,15 @@ try {
   ok('the relay is installed and running', /RELAY=up/.test(rel.out) && /external-buffers/.test(rel.out), rel.out.trim().split('\n').slice(-2).join(' | ').slice(0, 200));
   const add = await run('for i in $(seq 30); do apk add -q vulkan-loader vulkan-tools 2>&1 | tail -2; command -v vkcube >/dev/null && break; sleep 3; done; command -v vkcube >/dev/null; echo RC=$?', 600000);
   ok('apk add vulkan-loader vulkan-tools', add.done && /RC=0/.test(add.out), `${add.s} s`);
+  // WL-OFFLINE (owner 20/12: the proof video is in airplane mode): the network goes away before the first window; wland's
+  // files must already be in the service worker's cache (wl.js fetches them a few seconds after boot)
+  await p.waitForTimeout(4000);
+  await ctx.setOffline(true);
   await p.evaluate((t) => send(t), 'wland vkcube > /tmp/vkcube.log 2>&1 &\r');
   let st = null;
   for (let i = 0; i < 90; i++) { st = await p.evaluate(() => self.__inkWl && { ...self.__inkWl.stats, list: self.__inkWl.windows() }); if (st && st.windows > 0 && st.commits > 20) break; await p.waitForTimeout(1000); }
   info.wl = JSON.stringify(st);
-  ok('vkcube opens a window over the terminal', st && st.windows > 0, info.wl);
+  ok('vkcube opens a window over the terminal (offline)', st && st.windows > 0, info.wl);
   ok('frames reach the window', st && st.commits > 20, `commits ${st && st.commits}, Vulkan external images ${st && st.extImages}`);
   const shot = path.join(process.env.SHOT_DIR || os.tmpdir(), `disp-wl-${WK ? 'webkit' : 'chromium'}.png`);
   await p.screenshot({ path: shot }); info.screenshot = shot;

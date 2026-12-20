@@ -14,7 +14,7 @@
    through the guest channels (each byte that does leaves 2-3 bytes of garbage in WebKit, M16).
    Page parameters: ?mem=MiB (default 384), ?net=0, ?wisp=wss://..., ?data=0 (no persistent disk), ?ukmirror=0 (no
    stubs: apk downloads in the guest, as before). */
-import { createKernel, checkSupport, ConsoleRouter, encodeSnapshot, decodeSnapshot } from './vendor/unkernel/web.mjs?v=4';
+import { createKernel, checkSupport, ConsoleRouter, encodeSnapshot, decodeSnapshot } from './vendor/unkernel/web.mjs?v=5';
 import { serveInkWasi, WORKER_URL } from './inkwasi.js?v=54';
 import { hostMount } from './mnt-fs.js?v=2';
 import { install as gcProbe } from './gcprobe.js?v=14';
@@ -211,7 +211,7 @@ async function dataToOpfs(dim) { // dim = the engine's dim-line printer
   try { if (indexedDB.databases) idb = (await indexedDB.databases()).some((d) => d.name === 'kwdisk:kwdata-v1'); } catch (e) {}
   if (idb === false) { try { localStorage.setItem('inksoc-data-backend', 'opfs'); } catch (e) {} return true; } // a new disk
   const r = await new Promise((res) => {
-    let w; try { w = new Worker('datamove-worker.js?v=4', { type: 'module' }); } catch (e) { res({ err: { name: 'Error', message: String(e && e.message || e) } }); return; }
+    let w; try { w = new Worker('datamove-worker.js?v=5', { type: 'module' }); } catch (e) { res({ err: { name: 'Error', message: String(e && e.message || e) } }); return; }
     let last = 0, seen = Date.now();
     // no word from the worker for 60 s (a module that does not load, a stuck file handle): keep IndexedDB this time
     const t0 = Date.now(); // and 180 s in all
@@ -252,7 +252,7 @@ function keepFiles(shaKeep) {
 async function clearMovedIdb() {
   try {
     if (!indexedDB.databases || !(await indexedDB.databases()).some((d) => d.name === 'kwdisk:kwdata-v1')) return;
-    const { clearMovedDataDisk } = await import('./vendor/unkernel/web.mjs?v=4');
+    const { clearMovedDataDisk } = await import('./vendor/unkernel/web.mjs?v=5');
     const n = await clearMovedDataDisk({ log: (s) => console.log(s) });
     if (n > 0) console.log('[host] data disk: removed ' + n + ' moved blocks from IndexedDB');
   } catch (e) { console.log('[host] data disk: IndexedDB copy kept: ' + (e && e.message || e)); }
@@ -1137,13 +1137,19 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
     // item DISP-WL (?wl=1): the engine's Alpine image has the kw layer's `wland` script but not wland's relay: write it
     // (vendor/wland, aarch64, static) to /usr/lib/kw/wlandr, start it (it dials the page only when an app connects),
     // and listen for it (wl.js: the compositor over the terminal). `wland vkcube` (or any Wayland app) opens a window.
+    // item WL-OFFLINE: the engine fetches its Vulkan renderer (two chunks + the shader translator) only on the guest's first
+    // Vulkan program; fetch them once now, while the network is there, so the service worker keeps them and Vulkan also
+    // starts in airplane mode (owner 20/12). ~1.6 MB, once per version, only with ?vk=1
+    if (q.get('vk') === '1') setTimeout(() => {
+      for (const f of ['_chunks/vk-host.mjs', '_chunks/vk-shader.mjs', 'kwvk-naga.wasm']) fetch(new URL('vendor/unkernel/' + f + '?v=261211-8c60aa6', location.href)).then((r) => r.arrayBuffer()).catch(() => {});
+    }, 6000);
     if (q.get('wl') === '1') {
-      import('./wl.js?v=3').then((m) => { info.wl = self.__inkWl = m.attachWayland(vm, { ext: q.get('wlext') !== '0', log: (x) => { console.log(x); dim(String(x).slice(0, 300)); } }); if (!info.wl) console.log('[wayland] no vsock or shm: off'); })
-        .catch((e) => console.log('[wayland] wl.js: ' + ((e && e.message) || e)));
+      import('./wl.js?v=4').then((m) => { info.wl = self.__inkWl = m.attachWayland(vm, { ext: q.get('wlext') !== '0', log: (x) => { console.log(x); dim(String(x).slice(0, 300)); } }); if (!info.wl) console.log('[wayland] no vsock or shm: off'); })
+        .catch((e) => { const t = '[wayland] windows are off: wl.js did not load (' + ((e && e.message) || e) + '); open the page once with the network'; console.log(t); dim(t); });
       mirrorFetch(new URL('vendor/wland/wlandr-linux-arm64.gz?v=0.1.0-261208-e72f4c9', location.href)).then((r) => r.ok ? r.arrayBuffer() : Promise.reject(new Error('relay ' + r.status)))
         .then((b) => vm && vm.exec('/bin/busybox', ['sh', '-c', 'B=/bin/busybox; $B gunzip -c > /usr/lib/kw/wlandr.new && $B chmod 755 /usr/lib/kw/wlandr.new && $B mv -f /usr/lib/kw/wlandr.new /usr/lib/kw/wlandr && /usr/lib/kw/bin/wland --boot; echo rc=$?'], { user: 'root', timeout: 60000, input: new Uint8Array(b) }))
         .then((r) => { if (r) { info.wlRelay = (r.stdout + r.stderr).trim().slice(-200); console.log('[wayland] relay: ' + info.wlRelay); } })
-        .catch((e) => { info.wlRelay = 'failed: ' + ((e && e.message) || e); console.log('[wayland] relay: ' + info.wlRelay); });
+        .catch((e) => { info.wlRelay = 'failed: ' + ((e && e.message) || e); const t = '[wayland] the relay was not installed (' + info.wlRelay + '): `wland` apps cannot show; open the page once with the network'; console.log(t); dim(t); });
     }
     if (dead) { vm.stop(); return; }
     for (const x of later.splice(0)) handle(x);
