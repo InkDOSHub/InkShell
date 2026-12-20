@@ -124,15 +124,16 @@ try {
     const add = await apkAdd('vulkan-loader vulkan-tools mesa-dri-gallium mesa-egl mesa-gles mesa-utils mesa-demos');
     ok('apk add mesa (zink) + demos', /RC=0/.test(add.out), `${add.s} s ${last(add.out, 1)}`);
     info.size = last((await run('apk info -s mesa mesa-dri-gallium mesa-utils mesa-demos 2>/dev/null | paste - - - | tr -s " "', 30000)).out, 6);
-    const egl = await run('EGL_PLATFORM=surfaceless MESA_LOADER_DRIVER_OVERRIDE=zink timeout 120 eglinfo -B -p surfaceless 2>&1 | grep -iE "renderer|version string|zink|error|fail" | head -8', 200000);
+    const egl = await run('EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=zink timeout 120 eglinfo -B -p surfaceless 2>&1 | grep -iE "renderer|version string|zink|error|fail" | head -8', 200000);
     info.eglZink = last(egl.out, 8);
     ok('Zink on kwvk gives a GL renderer (eglinfo surfaceless)', /zink/i.test(egl.out) && /kwvk|WebGPU/i.test(egl.out), info.eglZink);
     info.eglDefault = last((await run('timeout 120 eglinfo -B -p surfaceless 2>&1 | grep -iE "renderer|version string" | head -4', 200000)).out, 4);
     // windows: vkcube (Vulkan, the path's ceiling), es2gears_wayland on zink and on llvmpipe
     for (const [k, cmd, proc] of [
       ['vkcube', 'wland vkcube', 'vkcube'],
-      ['gearsZink', 'wland env MESA_LOADER_DRIVER_OVERRIDE=zink es2gears_wayland', 'es2gears_wayland'],
+      ['gearsZink', 'wland env LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=zink es2gears_wayland', 'es2gears_wayland'],
       ['gearsLlvmpipe', 'wland env LIBGL_ALWAYS_SOFTWARE=1 es2gears_wayland', 'es2gears_wayland'],
+      ['gearsZinkNoVsync', 'wland env LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=zink vblank_mode=0 es2gears_wayland -swapinterval 0', 'es2gears_wayland'],
     ]) {
       const st = await openWindow(cmd, 120);
       const fps = st && st.windows > 0 ? await rate(20) : null;
@@ -176,9 +177,9 @@ try {
 
   if (MODE === 'game') {
     const G = {
-      gzdoom: { pkgs: 'gzdoom freedoom', proc: 'gzdoom', runs: [['vulkan', 'wland env SDL_VIDEODRIVER=wayland gzdoom -iwad $(find / -name "freedoom1.wad" 2>/dev/null | head -1) +vid_preferbackend 1 +vid_fps 1'], ['gl-zink', 'wland env SDL_VIDEODRIVER=wayland MESA_LOADER_DRIVER_OVERRIDE=zink gzdoom -iwad $(find / -name "freedoom1.wad" 2>/dev/null | head -1) +vid_preferbackend 0 +vid_fps 1']] },
-      luanti: { pkgs: 'luanti luanti-voxelibre mesa-dri-gallium mesa-egl mesa-gles', proc: 'luanti', runs: [['gl-zink', 'wland env SDL_VIDEODRIVER=wayland MESA_LOADER_DRIVER_OVERRIDE=zink luanti --go --world /root/ciworld --gameid voxelibre --name ci']] },
-      stk: { pkgs: 'supertuxkart mesa-dri-gallium mesa-egl mesa-gles', proc: 'supertuxkart', runs: [['gl-zink', 'wland env SDL_VIDEODRIVER=wayland MESA_LOADER_DRIVER_OVERRIDE=zink supertuxkart --benchmark']] },
+      gzdoom: { pkgs: 'gzdoom freedoom', proc: 'gzdoom', runs: [['vulkan', 'wland env SDL_VIDEODRIVER=wayland gzdoom -iwad $(find / -name "freedoom1.wad" 2>/dev/null | head -1) +vid_preferbackend 1 +vid_fps 1'], ['gl-zink', 'wland env SDL_VIDEODRIVER=wayland GALLIUM_DRIVER=zink LIBGL_ALWAYS_SOFTWARE=1 gzdoom -iwad $(find / -name "freedoom1.wad" 2>/dev/null | head -1) +vid_preferbackend 0 +vid_fps 1']] },
+      luanti: { pkgs: 'luanti luanti-voxelibre mesa-dri-gallium mesa-egl mesa-gles wayland-libs-egl wayland-libs-cursor libxkbcommon libdecor', proc: 'luanti', runs: [['gl-zink', 'wland env SDL_VIDEODRIVER=wayland GALLIUM_DRIVER=zink LIBGL_ALWAYS_SOFTWARE=1 luanti --go --world /root/ciworld --gameid voxelibre --name ci']] },
+      stk: { pkgs: 'supertuxkart supertuxkart-data mesa-dri-gallium mesa-egl mesa-gles wayland-libs-egl wayland-libs-cursor libxkbcommon libdecor', proc: 'supertuxkart', runs: [['gl-zink', 'wland env SDL_VIDEODRIVER=wayland GALLIUM_DRIVER=zink LIBGL_ALWAYS_SOFTWARE=1 supertuxkart --benchmark']] },
     }[GAME];
     const before = (await run('df -m /root | tail -1', 30000)).out;
     const add = await apkAdd(`vulkan-loader mesa-vulkan-layers ${G.pkgs}`, 2400000);
