@@ -84,8 +84,8 @@ try {
   info.guest = last((await run('uname -m; nproc; free -m | sed -n 2p; df -m / /root 2>/dev/null | tail -1', 30000)).out, 4);
 
   if (MODE === 'x86') {
-    const add = await apkAdd('qemu-x86_64');
-    ok('apk add qemu-x86_64', /RC=0/.test(add.out), `${add.s} s ${last(add.out, 4)}`);
+    const add = await run('cat /etc/apk/repositories | tr "\\n" " "; echo; apk info -e qemu-x86_64 || apk add -q qemu-x86_64 2>&1 | tail -2; command -v qemu-x86_64 && qemu-x86_64 --version | head -1; command -v qemu-x86_64 >/dev/null; echo RC=$?', 300000);
+    ok('qemu-x86_64 in the guest', /RC=0/.test(add.out), `${add.s} s ${last(add.out, 5)}`);
     const a64 = await run('mkdir -p /root/a64 && apk --arch aarch64 --root /root/a64 --initdb --allow-untrusted --no-scripts --repositories-file /dev/null -X https://dl-cdn.alpinelinux.org/alpine/v3.24/main add -q musl lua5.4 2>&1 | tail -3; /root/a64/lib/ld-musl-aarch64.so.1 --library-path /root/a64/usr/lib:/root/a64/lib /root/a64/usr/bin/lua5.4 -v && echo RC=0', 600000);
     ok('aarch64 Alpine Lua sysroot (not the catalog wasm)', /RC=0/.test(a64.out), last(a64.out, 2));
     const root86 = await run('mkdir -p /root/x86 && apk --arch x86_64 --root /root/x86 --initdb --allow-untrusted --no-scripts --repositories-file /dev/null -X https://dl-cdn.alpinelinux.org/alpine/v3.24/main add -q musl busybox lua5.4 2>&1 | tail -3; ls /root/x86/usr/bin/lua5.4 /root/x86/bin/busybox && echo RC=0', 600000);
