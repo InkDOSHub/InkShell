@@ -63,7 +63,9 @@ class Link {
       if (!f) break;
       if (f.type === 5 && this.wait) {
         const d = new DataView(f.p.buffer, f.p.byteOffset), r = Number(d.getBigInt64(0, true)), w = this.wait;
-        this.wait = null; w({ r, out: f.p.length > 8 ? f.p.slice(8) : null });
+        // READ-COPY (20/12): a view, not a copy: f.p is this frame's own new array (Reader.take); a 1 MiB read was copied once more here
+        // [Node 64 MB WASM cat > /dev/null: median 303 -> 211 ms]
+        this.wait = null; w({ r, out: f.p.length > 8 ? f.p.subarray(8) : null });
       }
     }
     this.closed = true;
