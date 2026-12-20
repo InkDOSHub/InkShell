@@ -37,7 +37,7 @@ async function run(cmd, ms) {
   for (;;) { out = await screen(); if (out.includes(`CS${k}-2E`) || Date.now() - t0 > ms) break; await p.waitForTimeout(1000); }
   return { out, s: Math.round((Date.now() - t0) / 1000), done: out.includes(`CS${k}-2E`) };
 }
-const grab = async (f) => (await run(`cat ${f}`, 60000)).out.split('\n').filter((l) => /^(linux|mac|os) |^COMPAT|^--- /.test(l)).join('\n');
+const grab = async (f) => (await run(`cat ${f}`, 60000)).out.split('\n').filter((l) => /^(linux|mac|os) |^COMPAT|^--- |^(OK|ERROR|WARNING|apk|clang|wget)[: ]|failed|retrying/i.test(l)).join('\n');
 try {
   await p.goto(`http://localhost:8137/index.html?engine=unkernel&wisp=${encodeURIComponent(CI_RELAY)}&tsk=${TSK_PASS}`);
   await p.evaluate(() => { if (!w) $('start').click(); });
@@ -46,7 +46,7 @@ try {
   const sh = fs.readFileSync(path.join(root, 'tests/compat/compat.sh'), 'utf8');
   await p.evaluate((t) => w.postMessage({ type: 'put', name: '/tmp/compat.sh', file: new File([t], 'compat.sh') }), sh);
   await p.waitForTimeout(3000);
-  if (process.env.DEBUG_CMD) { const d = await run(process.env.DEBUG_CMD, 120000); console.log('DEBUG:\n' + d.out.trim()); throw new Error('debug only'); }
+  if (process.env.DEBUG_CMD) { const d = await run(process.env.DEBUG_CMD, +(process.env.DEBUG_MS || 120000)); console.log('DEBUG:\n' + d.out.trim()); throw new Error('debug only'); }
   let r = await run('sh /tmp/compat.sh > /tmp/c1.txt 2>&1; tail -n 1 /tmp/c1.txt', 600000);
   console.log(`plain run ${r.s} s`); out1 = await grab('/tmp/c1.txt');
   if (process.env.INSTALL !== '0') { r = await run('sh /tmp/compat.sh --install > /tmp/c2.txt 2>&1; tail -n 1 /tmp/c2.txt', 2700000); console.log(`install run ${r.s} s`); out2 = await grab('/tmp/c2.txt'); }
