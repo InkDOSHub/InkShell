@@ -54,9 +54,8 @@ const timed = async (tag, cmd, lim = 900000) => {
   const r = await run(`u0=$(cut -d" " -f1 /proc/uptime); ${cmd} > /tmp/o.txt 2>&1; rc=$?; u1=$(cut -d" " -f1 /proc/uptime); tail -2 /tmp/o.txt; echo ${tag}=$(awk "BEGIN{print int(($u1-$u0)*1000)}") RC=$rc`, lim);
   return { ms: ms(r.out, tag), out: r.out, rc: /RC=0/.test(r.out) };
 };
-const apkAdd = async (pkgs, lim = 900000) => {
-  const r = await run(`for i in 1 2 3; do apk add -q ${pkgs} 2>&1 | tail -2 && break; sleep 3; done; echo RC=$?`, lim);
-  return r;
+const apkAdd = async (pkgs, lim = 900000) => { // retried: the relay can be slow at first; RC=0 only if every package is installed
+  return run(`for i in 1 2 3 4 5; do apk add -q ${pkgs} > /tmp/apk.txt 2>&1 && break; tail -3 /tmp/apk.txt; sleep 5; done; apk info -e ${pkgs} | wc -l | grep -qx $(echo ${pkgs} | wc -w); echo RC=$?`, lim);
 };
 const wlStats = () => p.evaluate(() => self.__inkWl && { ...self.__inkWl.stats, list: self.__inkWl.windows() });
 // frames: Wayland commits counted by wl.js over a window of `sec` seconds once a window is open
