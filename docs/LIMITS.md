@@ -126,7 +126,8 @@ Lower ms is better, higher gain is better. "faster" = the WebAssembly catalog bu
 - Mac commands that work: `open`, `pbcopy`, `pbpaste`, `say`, `caffeinate`, `ssh` (`apk add openssh-client`), `zsh` (`apk add zsh`), `lsof`, `ifconfig`, `uptime`.
 - Added 19/12 (#693): `md5`, `shasum`, `sw_vers`, `ditto`, `brew` (= apk), `softwareupdate` (= apk), `mdfind` (find + grep in ~), and, as typed in the terminal, the BSD forms `sed -i ''`, `stat -f FORMAT`, `date -v+1d`, `top -l 1` (`help mac`).
 - OS section (added 19/12, 30 checks: users, permissions, services, signals, time zone, sockets, threads, memory...): CI after `apk add` 27/30 (90%); owner's iPhone out of the box 26/30. Left: `ping` (no raw sockets), and python3 from the catalog (WebAssembly) has no threads and no unix sockets: `apk add --native python3` has both (slower start, full CPython).
-- No meaning here (they control macOS itself): `osascript`, `defaults`, `plutil`, `pmset`, `diskutil`, `networksetup`, `screencapture`, `sips`, `textutil`, `qlmanage`, `xattr`, `afplay`, `networkQuality`.
+- Added 20/12 (MAC-CMDS2): `sips` (ImageMagick, added once), `textutil` (txt html rtf docx odt -> txt/html), `afplay` (the page plays the file), `defaults` and `plutil` (flat plists in ~/Library/Preferences; nested and binary plists with python3), `xattr` (attr package, added once), `networkQuality` (speed through the relay), `pmset` (says the browser gives no power data); `softwareupdate -l` exits 0. COMPAT-SCORE macOS out of the box 20/36 -> 28/36, after `apk add` 31/36 [CI-WebKit]; `xattr` needs its first `apk add attr`, so it counts after apk add.
+- No meaning here (they control macOS itself): `osascript`, `diskutil`, `networksetup`, `screencapture`, `qlmanage`.
 
 ## Memory ceiling (MEM-CEILING, 19/12)
 

@@ -1,0 +1,99 @@
+#!/bin/sh
+# plutil (macOS): check, print and convert property list files (.plist).
+#   plutil -lint a.plist | plutil -p a.plist | plutil -convert json a.plist [-o out.json] | -convert xml1 | -convert binary1
+# With python3 (apk add python3) every plist works (plistlib: XML, binary, nested). Without it, the flat XML plists that
+# `defaults` writes still work for -lint, -p and -convert json.
+usage() { echo "usage: plutil -lint FILE... | -p FILE | -convert json|xml1|binary1 [-o OUT | -r] FILE...   (also -help)"; }
+op= fmt= out= pretty=
+while [ $# -gt 0 ]; do
+  case $1 in
+    -help|-h|--help) usage; exit 0 ;;
+    -lint) op=lint; shift ;;
+    -p|-print) op=print; shift ;;
+    -convert) [ $# -ge 2 ] || { usage >&2; exit 1; }; op=convert; fmt=$2; shift 2 ;;
+    -o) [ $# -ge 2 ] || { usage >&2; exit 1; }; out=$2; shift 2 ;;
+    -r) pretty=1; shift ;;
+    -s) shift ;;
+    --) shift; break ;;
+    -*) echo "plutil: unknown option $1" >&2; usage >&2; exit 1 ;;
+    *) break ;;
+  esac
+done
+[ -n "$op" ] && [ $# -gt 0 ] || { usage >&2; exit 1; }
+case $fmt in ''|json|xml1|binary1) ;; *) echo "plutil: unknown format $fmt (json, xml1, binary1)" >&2; exit 1 ;; esac
+# the flat XML plists of `defaults` need no python3 (it may be a big first download); others go to python3 when there is one
+flat=1
+for f in "$@"; do grep -q '<plist' "$f" 2>/dev/null && ! grep -q '<array\|<data>\|<date>' "$f" && [ "$(grep -c '<dict' "$f")" -le 1 ] || flat=; done
+if [ -z "$flat" ] && command -v python3 >/dev/null 2>&1; then
+  exec python3 - "$op" "$fmt" "$out" "$pretty" "$@" <<'PY'
+import sys, plistlib, json, datetime, base64
+op, fmt, out, pretty, files = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5:]
+def jsonable(v):
+    if isinstance(v, dict): return {k: jsonable(x) for k, x in v.items()}
+    if isinstance(v, list): return [jsonable(x) for x in v]
+    if isinstance(v, bytes): return base64.b64encode(v).decode()
+    if isinstance(v, datetime.datetime): return v.isoformat() + "Z"
+    return v
+def show(v, ind=0):
+    p = "  " * ind
+    if isinstance(v, dict):
+        if not v: return "{\n" + p + "}"
+        return "{\n" + "".join(p + "  " + json.dumps(k) + " => " + show(x, ind + 1) + "\n" for k, x in v.items()) + p + "}"
+    if isinstance(v, list):
+        if not v: return "[\n" + p + "]"
+        return "[\n" + "".join(p + "  " + str(i) + " => " + show(x, ind + 1) + "\n" for i, x in enumerate(v)) + p + "]"
+    if isinstance(v, bool): return "true" if v else "false"
+    if isinstance(v, str): return json.dumps(v, ensure_ascii=False)
+    if isinstance(v, bytes): return "{length = %d, bytes = 0x%s}" % (len(v), v[:24].hex())
+    return str(v)
+rc = 0
+for f in files:
+    try:
+        with open(f, "rb") as h: data = plistlib.load(h) if not f.endswith(".json") else json.load(h)
+    except Exception as e:
+        if op == "lint": print("%s: %s" % (f, e)); rc = 1; continue
+        print("plutil: %s: %s" % (f, e), file=sys.stderr); sys.exit(1)
+    if op == "lint": print("%s: OK" % f)
+    elif op == "print": print(show(data))
+    else:
+        dst = out or f
+        if out == "-": dst = None
+        if fmt == "json": b = json.dumps(jsonable(data), indent=2 if pretty else None, separators=None if pretty else (",", ":"), ensure_ascii=False).encode()
+        else: b = plistlib.dumps(data, fmt=plistlib.FMT_BINARY if fmt == "binary1" else plistlib.FMT_XML)
+        if dst is None: sys.stdout.buffer.write(b)
+        else:
+            with open(dst, "wb") as h: h.write(b)
+sys.exit(rc)
+PY
+fi
+# without python3: the flat XML plists of `defaults`
+D=/usr/local/bin/defaults
+rc=0
+for f in "$@"; do
+  if ! grep -q '<plist' "$f" 2>/dev/null; then
+    if head -c 8 "$f" 2>/dev/null | grep -q bplist; then echo "plutil: $f is a binary plist: apk add python3 to read it" >&2; else echo "$f: not a property list" >&2; fi
+    rc=1; continue
+  fi
+  case $op in
+    lint) if grep -q '<array\|<dict>.*<dict>' "$f" || [ "$(grep -c '<dict' "$f")" -gt 1 ]; then echo "$f: OK (nested: apk add python3 for a full check)"; else echo "$f: OK"; fi ;;
+    print) sh $D read "$f" ;;
+    convert)
+      case $fmt in
+        json) j=$(awk 'function un(s) { gsub(/&lt;/, "<", s); gsub(/&gt;/, ">", s); gsub(/&quot;/, "\"", s); gsub(/&amp;/, "\\&", s); return s }
+            function q(s) { s = un(s); gsub(/\\/, "\\\\", s); gsub(/"/, "\\\"", s); return "\"" s "\"" }
+            { line = $0
+              while (match(line, /<key>[^<]*<\/key>|<(string|integer|real)>[^<]*<\/(string|integer|real)>|<(true|false)\/>|<string\/>/)) {
+                t = substr(line, RSTART, RLENGTH); line = substr(line, RSTART + RLENGTH)
+                if (t ~ /^<key>/) { k = substr(t, 6, length(t) - 11); continue }
+                if (t == "<true/>") v = "true"; else if (t == "<false/>") v = "false"; else if (t == "<string/>") v = "\"\""
+                else if (t ~ /^<string>/) { v = substr(t, 9); sub(/<\/string>$/, "", v); v = q(v) }
+                else { v = t; gsub(/<[^>]*>/, "", v) }
+                o = o (n++ ? "," : "") q(k) ":" v } }
+            END { print "{" o "}" }' "$f")
+          if [ "$out" = - ]; then printf '%s\n' "$j"; else printf '%s\n' "$j" > "${out:-$f}"; fi ;;
+        xml1) [ -z "$out" ] || [ "$out" = "$f" ] || cp "$f" "$out" ;;
+        binary1) echo "plutil: binary1 needs python3 (apk add python3)" >&2; rc=1 ;;
+      esac ;;
+  esac
+done
+exit $rc

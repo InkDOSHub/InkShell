@@ -1,0 +1,17 @@
+#!/bin/sh
+# pmset (macOS): power settings and battery. Here the browser gives a web page no battery or power information
+# (Safari has no Battery API), so pmset says so; caffeinate keeps the screen on.
+case $1 in
+  -g) case $2 in
+        batt|ps) echo "Now drawing from 'Unknown power source'"; echo " -InternalBattery-0	not available: the browser does not tell a web page the battery level" ;;
+        ''|custom|live)
+          echo "System-wide power settings:"
+          echo "Currently in use:"
+          echo " displaysleep         set by the device (use: caffeinate to keep the screen on)"
+          echo " sleep                set by the device" ;;
+        assertions) echo "Assertion status system-wide:"; echo "   PreventUserIdleDisplaySleep    (caffeinate)" ;;
+        *) echo "pmset -g $2: not available in the browser" >&2; exit 1 ;;
+      esac ;;
+  -h|--help|'') echo "usage: pmset -g [batt|assertions]   (the browser gives no power control; caffeinate keeps the screen on)" ;;
+  *) echo "pmset $1: power settings belong to the device, not to the browser" >&2; exit 1 ;;
+esac

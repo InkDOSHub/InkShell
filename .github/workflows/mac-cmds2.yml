@@ -1,0 +1,27 @@
+name: MAC-CMDS2 defaults plutil textutil afplay pmset xattr sips networkQuality
+# Item MAC-CMDS2: more macOS Terminal commands on the unkernel page (CI WebKit, through the CI relay).
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['tests/mac-cmds2.mjs', '.github/workflows/mac-cmds2.yml', 'overlay/usr/local/bin/defaults', 'overlay/usr/local/bin/plutil', 'overlay/usr/local/bin/textutil', 'overlay/usr/local/bin/afplay', 'overlay/usr/local/bin/pmset', 'overlay/usr/local/bin/xattr', 'overlay/usr/local/bin/sips', 'overlay/usr/local/bin/networkQuality', 'overlay/usr/local/bin/softwareupdate']
+  pull_request:
+    paths: ['tests/mac-cmds2.mjs', '.github/workflows/mac-cmds2.yml', 'overlay/usr/local/bin/defaults', 'overlay/usr/local/bin/plutil', 'overlay/usr/local/bin/textutil', 'overlay/usr/local/bin/afplay', 'overlay/usr/local/bin/pmset', 'overlay/usr/local/bin/xattr', 'overlay/usr/local/bin/sips', 'overlay/usr/local/bin/networkQuality', 'overlay/usr/local/bin/softwareupdate']
+  workflow_dispatch:
+jobs:
+  mac:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: Playwright 1.65.1 (WebKit)
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
+      - name: MAC-CMDS2 [CI-WebKit]
+        timeout-minutes: 20
+        env: { BROWSER: webkit }
+        run: timeout 1150 node tests/mac-cmds2.mjs 2>&1 | tee mac2.log; grep -q 'RESULT OK' mac2.log
+      - name: Summary
+        if: always()
+        run: sed -n '/=== SUMMARY ===/,$p' mac2.log | tail -n 15

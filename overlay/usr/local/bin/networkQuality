@@ -1,0 +1,25 @@
+#!/bin/sh
+# networkQuality (macOS): download and upload speed of this connection. Here the terminal's network goes through the
+# relay (TCP over WebSocket), so this is the speed a program in the terminal gets: a download and an upload to
+# speed.cloudflare.com, timed. -s runs them one after the other (they always are here); -v prints the sizes.
+usage() { echo "usage: networkQuality [-s] [-v] [-u] [-d]   (download and upload speed through the terminal's relay)"; }
+up=1 down=1 v=
+for a in "$@"; do case $a in -s|-c) ;; -v) v=1 ;; -u) down= ;; -d) up= ;; -h|--help|-help) usage; exit 0 ;; *) echo "networkQuality: unknown option $a" >&2; usage >&2; exit 1 ;; esac; done
+now() { cut -d' ' -f1 /proc/uptime; }
+mbps() { awk -v b="$1" -v a="$2" -v z="$3" 'BEGIN { t = z - a; if (t < 0.01) t = 0.01; printf "%.3f", b * 8 / t / 1000000 }'; }
+H=https://speed.cloudflare.com
+echo "==== SUMMARY ===="
+if [ -n "$down" ]; then
+  n=10000000; a=$(now)
+  if /bin/busybox wget -q -T 30 -O /dev/null "$H/__down?bytes=$n"; then z=$(now); echo "Downlink capacity: $(mbps $n $a $z) Mbps"
+  else echo "Downlink capacity: no answer (no network?)"; fail=1; fi
+  [ -n "$v" ] && echo "  ($n bytes from $H)"
+fi
+if [ -n "$up" ]; then
+  n=2000000; f=/tmp/.nq.$$; head -c $n /dev/zero > "$f"; a=$(now)
+  if /bin/busybox wget -q -T 30 -O /dev/null --post-file="$f" "$H/__up"; then z=$(now); echo "Uplink capacity: $(mbps $n $a $z) Mbps"
+  else echo "Uplink capacity: no answer (no network?)"; fail=1; fi
+  rm -f "$f"; [ -n "$v" ] && echo "  ($n bytes to $H)"
+fi
+echo "(through the terminal's relay; a browser tab on this device may be faster)"
+[ -z "$fail" ]

@@ -1,0 +1,65 @@
+#!/bin/sh
+# textutil (macOS): convert text documents. Here: reads txt, html, rtf, docx and odt; writes txt or html.
+#   textutil -convert txt a.docx | textutil -convert html notes.txt | textutil -convert txt -stdout page.html
+#   textutil -cat txt a.docx b.rtf -output all.txt | textutil -info a.docx
+# Text, paragraphs and line breaks come across; styles, tables and pictures do not (for full Word files: the Documents app).
+usage() { echo "usage: textutil -convert txt|html [-output FILE | -stdout] FILE... | -cat txt|html -output FILE FILE... | -info FILE   (reads txt html rtf docx odt)"; }
+op= fmt= out= so=
+files=
+while [ $# -gt 0 ]; do
+  case $1 in
+    -help|-h|--help) usage; exit 0 ;;
+    -convert|-cat) [ $# -ge 2 ] || { usage >&2; exit 1; }; op=${1#-}; fmt=$2; shift 2 ;;
+    -info) op=info; shift ;;
+    -output) [ $# -ge 2 ] || { usage >&2; exit 1; }; out=$2; shift 2 ;;
+    -stdout) so=1; shift ;;
+    -encoding|-inputencoding|-format|-extension|-font|-fontsize) shift 2 ;;
+    -strip|-noload|-nostore) shift ;;
+    -*) echo "textutil: unknown option $1" >&2; usage >&2; exit 1 ;;
+    *) files="$files$1
+"; shift ;;
+  esac
+done
+[ -n "$op" ] && [ -n "$files" ] || { usage >&2; exit 1; }
+case $fmt in ''|txt|html) ;; rtf|rtfd|doc|docx|odt|wordml|webarchive) echo "textutil: writing $fmt is not available here (txt, html)" >&2; exit 1 ;; *) echo "textutil: unknown format $fmt" >&2; exit 1 ;; esac
+# any input -> plain text on stdout
+untag() { sed -e 's/<\/w:p>/\n/g; s/<\/text:p>/\n/g; s/<\/text:h>/\n/g; s/<w:tab\/>/\t/g; s/<w:br\/>/\n/g; s/<text:line-break\/>/\n/g; s/<text:tab\/>/\t/g' | sed -e 's/<[^>]*>//g' | ents; }
+ents() { sed -e 's/&nbsp;/ /g; s/&lt;/</g; s/&gt;/>/g; s/&quot;/"/g; s/&#39;/'"'"'/g; s/&apos;/'"'"'/g; s/&amp;/\&/g'; }
+text() {
+  case $(echo "$1" | tr A-Z a-z) in
+    *.docx) unzip -p "$1" word/document.xml 2>/dev/null | untag ;;
+    *.odt) unzip -p "$1" content.xml 2>/dev/null | untag ;;
+    *.html|*.htm|*.xhtml) tr '\n' ' ' < "$1" | sed -e 's/<head[^>]*>.*<\/head>//I; s/<title>[^<]*<\/title>//gI; s/<script[^>]*>[^<]*<\/script>//gI; s/<style[^>]*>[^<]*<\/style>//gI' \
+        -e 's/<br[^>]*>/\n/gI; s/<\/p>/\n\n/gI; s/<\/div>/\n/gI; s/<\/h[1-6]>/\n\n/gI; s/<\/li>/\n/gI; s/<\/tr>/\n/gI' \
+        -e 's/<[^>]*>//g' | ents | sed -e 's/^ *//; s/  */ /g' | awk 'NF || !b { print } { b = !NF }' ;;
+    *.rtf) sed -e 's/\\par[d]* */\n/g; s/\\line */\n/g; s/\\tab */\t/g' "$1" | sed -e "s/\\\\'\\([0-9a-f][0-9a-f]\\)/<x\\1>/g" \
+        -e 's/{\\\*[^{}]*}//g; s/{\\fonttbl\([^{}]*{[^{}]*}\)*[^{}]*}//g; s/{\\fonttbl[^}]*}//g; s/{\\colortbl[^}]*}//g; s/\\[a-z]*-\{0,1\}[0-9]* \{0,1\}//g; s/[{}]//g' \
+        | awk '{ while (match($0, /<x[0-9a-f][0-9a-f]>/)) { h = substr($0, RSTART + 2, 2); n = index("0123456789abcdef", substr(h, 1, 1)) * 16 + index("0123456789abcdef", substr(h, 2, 1)) - 17; c = n < 128 ? sprintf("%c", n) : sprintf("%c%c", 192 + int(n / 64), 128 + n % 64); $0 = substr($0, 1, RSTART - 1) c substr($0, RSTART + RLENGTH) } print }' ;;
+    *) cat "$1" ;;
+  esac
+}
+html() { # plain text -> a simple HTML page, one paragraph per line
+  printf '<!DOCTYPE html>\n<html>\n<head>\n<meta charset="UTF-8">\n<title>%s</title>\n</head>\n<body>\n' "$1"
+  sed -e 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g' -e 's/^$/<br>/; /^<br>$/!s/.*/<p>&<\/p>/'
+  printf '</body>\n</html>\n'
+}
+emit() { if [ "$fmt" = html ]; then html "$1"; else cat; fi; }
+rc=0
+IFS='
+'
+case $op in
+  info) for f in $files; do
+      [ -f "$f" ] || { echo "textutil: $f: not found" >&2; rc=1; continue; }
+      t=$(text "$f"); echo "File:  $f"; echo "  Type:  ${f##*.}"; echo "  Size:  $(wc -c < "$f") bytes"
+      echo "  Length:  $(printf '%s' "$t" | wc -m) characters"; echo "  Contents:  $(printf '%s' "$t" | tr '\n\t' '  ' | cut -c1-60)"
+    done ;;
+  convert) for f in $files; do
+      [ -f "$f" ] || { echo "textutil: $f: not found" >&2; rc=1; continue; }
+      if [ -n "$so" ]; then text "$f" | emit "$f"; continue; fi
+      d=${out:-${f%.*}.$fmt}; [ "$d" = "$f" ] && [ -z "$out" ] && d=${f%.*}.$fmt
+      if [ "$d" = "$f" ]; then t=$(text "$f"; echo x); printf '%s' "${t%x}" | emit "$f" > "$d.tmp.$$" && mv "$d.tmp.$$" "$d"; else text "$f" | emit "$f" > "$d"; fi || rc=1
+    done ;;
+  cat) [ -n "$out" ] || [ -n "$so" ] || { echo "textutil: -cat needs -output FILE" >&2; exit 1; }
+    for f in $files; do [ -f "$f" ] && { text "$f"; echo; } || { echo "textutil: $f: not found" >&2; rc=1; }; done | emit "${out:-out}" > "${out:-/dev/stdout}" ;;
+esac
+exit $rc
