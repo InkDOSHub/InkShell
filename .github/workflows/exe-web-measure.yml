@@ -9,7 +9,22 @@ on:
 env:
   CTS_TAG: vulkan-cts-1.4.7.2
 jobs:
+  plan: # tests/exe-web/run.txt lists what this push measures: x86, zink, game:NAME, cts (one per line)
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.p.outputs.matrix }}
+      cts: ${{ steps.p.outputs.cts }}
+      any: ${{ steps.p.outputs.any }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: p
+        run: |
+          m=$(grep -vE '^(#|cts|$)' tests/exe-web/run.txt | awk -F: '{printf "%s{\"mode\":\"%s\",\"game\":\"%s\"}", (NR>1?",":""), $1, $2}')
+          echo "matrix={\"include\":[$m]}" >> "$GITHUB_OUTPUT"; echo "any=$([ -n "$m" ] && echo yes || echo no)" >> "$GITHUB_OUTPUT"
+          echo "cts=$(grep -qx cts tests/exe-web/run.txt && echo yes || echo no)" >> "$GITHUB_OUTPUT"; cat "$GITHUB_OUTPUT"
   cts-build:
+    needs: plan
+    if: needs.plan.outputs.cts == 'yes'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 300
     steps:
@@ -30,17 +45,13 @@ jobs:
         with: { name: deqp-vk, path: cts-out/deqp-vk.tar.gz, retention-days: 7 }
 
   measure:
+    needs: plan
+    if: needs.plan.outputs.any == 'yes'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - { mode: x86 }
-          - { mode: zink }
-          - { mode: game, game: gzdoom }
-          - { mode: game, game: luanti }
-          - { mode: game, game: stk }
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     name: measure ${{ matrix.mode }} ${{ matrix.game }}
     steps:
       - uses: actions/checkout@v5

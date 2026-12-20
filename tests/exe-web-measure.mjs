@@ -49,9 +49,9 @@ async function run(cmd, ms) { // the end marker is built by the shell, so the ty
 }
 const last = (o, k = 3) => o.trim().split('\n').filter(Boolean).slice(-k).join(' | ').slice(0, 300);
 const ms = (o, tag) => { const m = new RegExp(`${tag}=(\\d+)`).exec(o); return m ? +m[1] : null; };
-// time a guest command in ms (BusyBox date +%s%N), output tail kept
+// time a guest command in ms (/proc/uptime, 10 ms steps; BusyBox date has no %N), output tail kept
 const timed = async (tag, cmd, lim = 900000) => {
-  const r = await run(`t0=$(date +%s%N); ${cmd} > /tmp/o.txt 2>&1; rc=$?; t1=$(date +%s%N); tail -2 /tmp/o.txt; echo ${tag}=$(( (t1-t0)/1000000 )) RC=$rc`, lim);
+  const r = await run(`u0=$(cut -d" " -f1 /proc/uptime); ${cmd} > /tmp/o.txt 2>&1; rc=$?; u1=$(cut -d" " -f1 /proc/uptime); tail -2 /tmp/o.txt; echo ${tag}=$(awk "BEGIN{print int(($u1-$u0)*1000)}") RC=$rc`, lim);
   return { ms: ms(r.out, tag), out: r.out, rc: /RC=0/.test(r.out) };
 };
 const apkAdd = async (pkgs, lim = 900000) => {
@@ -89,7 +89,8 @@ try {
     ok('apk add qemu-x86_64 lua5.4', /RC=0/.test(add.out), `${add.s} s`);
     const root86 = await run('mkdir -p /root/x86 && apk --arch x86_64 --root /root/x86 --initdb --allow-untrusted --no-scripts --repositories-file /dev/null -X https://dl-cdn.alpinelinux.org/alpine/v3.24/main add -q musl busybox lua5.4 2>&1 | tail -3; ls /root/x86/usr/bin/lua5.4 /root/x86/bin/busybox && echo RC=0', 600000);
     ok('x86-64 Alpine sysroot (musl, busybox, lua5.4)', /RC=0/.test(root86.out), `${root86.s} s ${last(root86.out, 2)}`);
-    info.binfmt = last((await run('ls /proc/sys/fs/binfmt_misc 2>&1 | head -5; /root/x86/bin/busybox echo DIRECT-OK 2>&1 | tail -1', 30000)).out, 4);
+    info.binfmt = last((await run('cat /root/x86/etc/apk/arch; for f in /root/x86/bin/busybox.static /root/x86/bin/busybox /root/x86/usr/bin/lua5.4 /bin/busybox; do [ -e $f ] && echo $f e_machine=$(od -An -tx1 -j18 -N2 $(readlink -f $f) | tr -d " "); done; ls /proc/sys/fs/binfmt_misc | tr "\\n" " "; echo; for b in /proc/sys/fs/binfmt_misc/*; do [ -f $b ] && grep -H -E "^interpreter|^enabled" $b; done 2>/dev/null | head -8; /root/x86/bin/busybox echo DIRECT-OK 2>&1 | tail -1', 30000)).out, 14);
+    ok('the sysroot is x86-64 (ELF e_machine 3e00)', /lua5.4 e_machine=3e00/.test(info.binfmt), info.binfmt);
     const Q = 'qemu-x86_64 -L /root/x86';
     const fib = (k) => `"local function f(n) if n<2 then return n end return f(n-1)+f(n-2) end print(f(${k}))"`;
     const rows = [];
