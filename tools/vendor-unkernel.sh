@@ -16,7 +16,7 @@ echo "$want  $T/alpine.erofs" | sha256sum -c -
 P=$T/package
 # item WDB-RETRY: web.mjs carries a small patch (OPFS extent open retry); applied to the npm copy so --check and a re-vendor keep it
 node tools/patch-unkernel-opfs.mjs "$P/dist/web.mjs"
-FILES="web.mjs _chunks/core.mjs _chunks/client.mjs _chunks/vk-host.mjs _chunks/vk-shader.mjs unkernel.wasm"
+FILES="web.mjs _chunks/core.mjs _chunks/client.mjs _chunks/vk-host.mjs _chunks/vk-shader.mjs unkernel.wasm kwvk-naga.wasm" # kwvk-naga.wasm: item VK-ON, the guest Vulkan shader translator (loaded on the first Vulkan program, ?vk=1)
 # item UK-UPDATE: the SDK files import each other with ?v=<version date-hash> (sw.js keeps unversioned files until UPDATE)
 node tools/patch-unkernel-version.mjs "${V#*-}" $(for f in $FILES; do case $f in *.mjs) echo "$P/dist/$f";; esac; done)
 if [ "$1" = --check ]; then

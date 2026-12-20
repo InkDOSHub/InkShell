@@ -1,0 +1,33 @@
+name: VK-ON guest Vulkan on WebGPU
+# Item VK-ON (EXE-WEB proof 1): ?vk=1 gives the guest the engine's Vulkan (libvulkan_kw.so -> vsock -> WebGPU renderer,
+# shaders by vendor/unkernel/kwvk-naga.wasm). Chromium headed under Xvfb (headless Chromium loses its SwiftShader WebGPU
+# device when the engine probes a canvas). vk=0: the page behaves as before (no kwvk device). tests/vk-on.mjs
+on:
+  pull_request:
+    paths: ['tests/vk-on.mjs', '.github/workflows/vk-on.yml', 'unkernel.js', 'vendor/unkernel/**']
+  workflow_dispatch:
+jobs:
+  vk-on:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        vk: ['1', '0']
+    name: vk-on chromium vk=${{ matrix.vk }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: syntax
+        run: node --check tests/vk-on.mjs && node --check unkernel.js
+      - name: Playwright 1.65.1 (Chromium)
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps chromium'
+      - name: VK-ON [CI-Chromium]
+        timeout-minutes: 15
+        env: { BROWSER: chromium, VK: '${{ matrix.vk }}', HEADED: '1' }
+        run: timeout 850 xvfb-run -a node tests/vk-on.mjs 2>&1 | tee vk.log; grep -q 'RESULT OK' vk.log
+      - name: Summary
+        if: always()
+        run: sed -n '/=== SUMMARY ===/,$p' vk.log | tail -n 12

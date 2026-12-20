@@ -1088,6 +1088,9 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
       if (q.get('ukfail') === '1') throw new Error('boot failure forced by ?ukfail=1');
       vm = await Promise.race([createKernel({
         kernel: KERNEL, distro: { kind: 'http', url: distroUrl, readOnly: true, sha256: DISTRO_SHA }, memoryMiB: mem, net, disks, worker: WORKER, ...(cpus > 1 ? { cpus } : {}),
+        // item VK-ON (owner 20/12): ?vk=1 gives the guest the engine's Vulkan (its ICD libvulkan_kw.so sends the calls over vsock to a
+        // WebGPU renderer on this page; shaders become WGSL through vendor/unkernel/kwvk-naga.wasm, loaded on the first Vulkan program)
+        ...(q.get('vk') === '1' ? { vk: true } : {}),
         cmdline: BOOT_CMDLINE + ' kw.user=' + CONSOLE_USER + tzArgs(), // item ROOT (owner 6/12): the console opens as root; TZ: the browser's time zone
         consoleSize: size, ...(restore ? { restore } : {}),
         onOutput: (b) => { ioAt = performance.now(); router.write(b); if (stepProf) stepProf.out(b); },
@@ -1114,7 +1117,7 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
       if (lock) lock.release();
       return;
     }
-    info.bootStep = 'kernel up'; info.vm = vm; info.bootMs = performance.now() - t0;
+    info.bootStep = 'kernel up'; info.vm = vm; info.vk = q.get('vk') === '1'; info.bootMs = performance.now() - t0;
     try { info.dataBackend = q.get('data') !== '0' ? ((vm.disks || [])[0] || {}).backend || 'memory' : 'none'; } catch (e) {}
     // item S3: the swap disk must be the OPFS file; when the SDK could not open it, it gives a disk in memory instead: no swapon then
     if (swapSpecs) {
