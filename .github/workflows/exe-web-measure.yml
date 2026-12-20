@@ -1,0 +1,89 @@
+name: EXE-WEB measure (sub-manager)
+# Sub-manager measurements for the EXE-WEB briefs (docs/briefs/VK-CTS.md, GL-ZINK.md, GAME-PICK.md, X86-MEASURE.md).
+# Read-only: nothing served changes. zink/game need ?wl=1: until DISP-WL is on main, wl.js + vendor/wland (+ the page
+# files that load them) are taken from the DISP-WL branch for the run only. tests/exe-web-measure.mjs
+on:
+  push:
+    branches: ['claude/zealous-mccarthy-*', 'claude/exe-web-measure*']
+    paths: ['tests/exe-web-measure.mjs', 'tests/exe-web/**', '.github/workflows/exe-web-measure.yml']
+  workflow_dispatch:
+env:
+  CTS_TAG: vulkan-cts-1.4.7.2
+  WL_BRANCH: claude/disp-wl-1797789107
+jobs:
+  cts-build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: cts-out
+          key: deqp-vk-${{ env.CTS_TAG }}-alpine3.24-${{ hashFiles('tests/exe-web/build-deqp-vk.sh') }}
+          restore-keys: deqp-vk-${{ env.CTS_TAG }}-alpine3.24-
+      - name: build deqp-vk (Alpine 3.24 aarch64, musl)
+        run: |
+          mkdir -p cts-out
+          if [ "${{ steps.cache.outputs.cache-hit }}" = true ] && [ -f cts-out/deqp-vk.tar.gz ]; then echo cached; ls -la cts-out/deqp-vk.tar.gz; exit 0; fi
+          rm -f cts-out/deqp-vk.tar.gz
+          docker run --rm -v "$PWD/cts-out:/out" -v "$PWD/tests/exe-web:/s:ro" alpine:3.24 sh /s/build-deqp-vk.sh "$CTS_TAG"
+      - uses: actions/upload-artifact@v4
+        with: { name: deqp-vk, path: cts-out/deqp-vk.tar.gz, retention-days: 7 }
+
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { mode: x86 }
+          - { mode: zink }
+          - { mode: game, game: gzdoom }
+          - { mode: game, game: luanti }
+          - { mode: game, game: stk }
+    name: measure ${{ matrix.mode }} ${{ matrix.game }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: DISP-WL files (wl=1) for this run only
+        if: matrix.mode != 'x86'
+        run: |
+          if [ -f wl.js ]; then echo "wl.js on this ref"; exit 0; fi
+          git fetch -q --depth=1 origin "$WL_BRANCH" && git checkout FETCH_HEAD -- wl.js vendor/wland unkernel.js app.js index.html && git log -1 --format=%h FETCH_HEAD
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: Playwright 1.65.1 (Chromium)
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps chromium'
+      - name: measure [CI-Chromium]
+        timeout-minutes: 100
+        env: { BROWSER: chromium, MODE: '${{ matrix.mode }}', GAME: '${{ matrix.game }}', HEADED: '1', SHOT_DIR: shots }
+        run: mkdir -p shots; timeout 5900 xvfb-run -a -s '-screen 0 1280x900x24' node tests/exe-web-measure.mjs 2>&1 | tee m.log; grep -q 'RESULT OK' m.log
+      - name: Summary
+        if: always()
+        run: sed -n '/=== SUMMARY ===/,$p' m.log | tail -n 20
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'measure-${{ matrix.mode }}-${{ matrix.game }}', path: 'shots/', retention-days: 7 }
+
+  cts-run:
+    needs: cts-build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with: { name: deqp-vk, path: cts-out }
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: Playwright 1.65.1 (Chromium)
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps chromium'
+      - name: VK-CTS subset [CI-Chromium]
+        timeout-minutes: 280
+        env: { BROWSER: chromium, MODE: cts, HEADED: '1' }
+        run: timeout 16500 xvfb-run -a node tests/exe-web-measure.mjs 2>&1 | tee m.log; grep -q 'RESULT OK' m.log
+      - name: Summary
+        if: always()
+        run: sed -n '/=== SUMMARY ===/,$p' m.log | tail -n 20
