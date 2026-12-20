@@ -1,0 +1,27 @@
+name: MAC-CMDS3 osascript screencapture qlmanage diskutil networksetup
+# Item MAC-CMDS3: more macOS Terminal commands on the unkernel page (CI WebKit, through the CI relay).
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['tests/mac-cmds3.mjs', '.github/workflows/mac-cmds3.yml', 'overlay/usr/local/bin/osascript', 'overlay/usr/local/bin/screencapture', 'overlay/usr/local/bin/qlmanage', 'overlay/usr/local/bin/diskutil', 'overlay/usr/local/bin/networksetup', 'app.js']
+  pull_request:
+    paths: ['tests/mac-cmds3.mjs', '.github/workflows/mac-cmds3.yml', 'overlay/usr/local/bin/osascript', 'overlay/usr/local/bin/screencapture', 'overlay/usr/local/bin/qlmanage', 'overlay/usr/local/bin/diskutil', 'overlay/usr/local/bin/networksetup', 'app.js']
+  workflow_dispatch:
+jobs:
+  mac:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: Playwright 1.65.1 (WebKit)
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
+      - name: MAC-CMDS3 [CI-WebKit]
+        timeout-minutes: 20
+        env: { BROWSER: webkit }
+        run: timeout 1150 node tests/mac-cmds3.mjs 2>&1 | tee mac3.log; grep -q 'RESULT OK' mac3.log
+      - name: Summary
+        if: always()
+        run: sed -n '/=== SUMMARY ===/,$p' mac3.log | tail -n 15

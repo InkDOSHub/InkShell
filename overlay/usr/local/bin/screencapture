@@ -1,0 +1,40 @@
+#!/bin/sh
+# screencapture (macOS): a picture of the terminal screen as PNG. A web page cannot capture the device's screen or other
+# apps (iOS has no screen capture for pages), so the picture is this terminal: the page draws what the screen shows.
+#   screencapture FILE.png | -T SECONDS (wait first) | -P (open it after) | -x (no sound; there is none anyway)
+# How: an escape sequence (OSC 1337;InkShot=...) asks the page; the page writes the PNG to a file in /tmp.
+usage() { echo "usage: screencapture [-x] [-P] [-T SECONDS] [-t png] FILE.png   (a picture of this terminal's screen)" >&2; }
+T=0 P= out=
+while [ $# -gt 0 ]; do
+  case $1 in
+    -x|-o|-C|-S|-m|-a|-r|-d) shift ;;
+    -T) [ $# -ge 2 ] || { usage; exit 1; }; T=$2; shift 2 ;;
+    -T*) T=${1#-T}; shift ;;
+    -t) [ $# -ge 2 ] || { usage; exit 1; }; case $2 in png|PNG) ;; *) echo "screencapture: only png here" >&2; exit 1 ;; esac; shift 2 ;;
+    -P) P=1; shift ;;
+    -c) echo "screencapture -c: a web page cannot put a picture on the clipboard without a tap; save to a file and open it" >&2; exit 1 ;;
+    -i|-w|-W|-s|-R*|-l*|-D*|-v|-V*|-g|-k|-u|-B*) echo "screencapture $1: only the terminal's own screen can be captured by a web page" >&2; exit 1 ;;
+    -h|--help) usage; exit 0 ;;
+    -?*) echo "screencapture: unknown option $1" >&2; usage; exit 1 ;;
+    *) out=$1; shift; break ;;
+  esac
+done
+[ -n "$out" ] || { usage; exit 1; }
+case $T in ''|*[!0-9]*) echo "screencapture: -T takes seconds" >&2; exit 1 ;; esac
+case $out in *.png|*.PNG) ;; *) out=$out.png ;; esac
+d=$(dirname -- "$out"); [ -d "$d" ] && [ -w "$d" ] || { echo "screencapture: cannot write to $d" >&2; exit 1; }
+f=/tmp/.inkshot.$$
+rm -f "$f" "$f.ok"
+trap 'rm -f "$f" "$f.ok"' EXIT
+trap 'exit 130' INT TERM
+[ "$T" -gt 0 ] && sleep "$T"
+{ printf '\033]1337;InkShot=%s\a' "$(printf %s "$f" | busybox base64 -w0)" > /dev/tty; } 2>/dev/null || { echo "screencapture: needs the terminal" >&2; exit 1; }
+i=0
+while [ ! -e "$f.ok" ]; do
+  sleep 1; i=$((i + 1))
+  [ $i -lt 20 ] || { echo "screencapture: the page did not answer (an older page? reload it)" >&2; exit 1; }
+done
+[ -s "$f" ] || { echo "screencapture: the page could not draw the screen" >&2; exit 1; }
+cp "$f" "$out" || exit 1
+[ -n "$P" ] && open "$out"
+exit 0

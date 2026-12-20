@@ -39,7 +39,9 @@ sec() { # print section $1 (a line "@name" starts one; the text runs to the next
   afplay song.mp3    play a sound on this device              networkQuality   download/upload speed (through the relay)
   defaults write/read DOMAIN KEY VALUE   settings in ~/Library/Preferences    plutil -p/-convert json a.plist
   xattr -l FILE      extended attributes (attr package)       pmset -g   power: the browser gives none (use caffeinate)
-  No meaning in a browser: osascript, diskutil, networksetup, screencapture, qlmanage (they control macOS itself)
+  osascript -e 'display notification "done"'   AppleScript basics (no Mac apps)   osascript -l JavaScript
+  screencapture a.png   picture of this terminal's screen      qlmanage -p FILE   preview (Files panel)
+  diskutil list / info /   the disks of this Linux           networksetup -getinfo "Browser network"
 @ apk Packages (apk)
   apk add NAME       install a program (a WebAssembly build when the catalog has one, else Alpine's)
   apk del NAME       remove it               apk search NAME    find one
@@ -82,7 +84,7 @@ case $1 in
   start|files|clipboard|mac|apk|wasm|network|speed|shell|keys) sec "$1" ;;
   open|get) sec files ;;
   pbcopy|pbpaste|copy|say|caffeinate) sec clipboard ;;
-  md5|shasum|sw_vers|ditto|brew|softwareupdate|mdfind|sips|textutil|afplay|networkQuality|defaults|plutil|xattr|pmset|macos) sec mac ;;
+  md5|shasum|sw_vers|ditto|brew|softwareupdate|mdfind|sips|textutil|afplay|networkQuality|defaults|plutil|xattr|pmset|osascript|screencapture|qlmanage|diskutil|networksetup|macos) sec mac ;;
   bench|xbench|realbench|inkcheck|memtest|roomtest) sec speed ;;
   inksh|sudo) sec shell ;;
   dl|ping) sec network ;;

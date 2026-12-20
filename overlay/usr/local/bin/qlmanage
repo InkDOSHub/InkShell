@@ -1,0 +1,13 @@
+#!/bin/sh
+# qlmanage (macOS Quick Look): qlmanage -p FILE shows the file in the Files panel (View, Share, Save to Files), like open.
+usage() { echo "usage: qlmanage -p FILE...   (preview: the Files panel shows the file)  |  -t FILE (thumbnail: use sips -Z 128 FILE --out thumb.png)" >&2; }
+case ${1:-} in
+  -p) shift; [ $# -gt 0 ] || { usage; exit 1; }; for f in "$@"; do [ -e "$f" ] || { echo "qlmanage: $f: no such file" >&2; exit 1; }; done
+      echo "Testing Quick Look preview with files:"; for f in "$@"; do echo "	$f"; done
+      exec open "$1" ;;
+  -t) echo "qlmanage -t: thumbnails are made with sips here: sips -Z 128 FILE --out thumb.png" >&2; exit 1 ;;
+  -r|-r\ cache) echo "qlmanage: reset" ;;
+  -m) echo "server: InkShell Files panel (open FILE)" ;;
+  -h|--help|'') usage; [ -n "${1:-}" ] ;;
+  *) usage; exit 1 ;;
+esac

@@ -19,7 +19,7 @@ if [ -n "$D" ]; then
     cmp -s "$D/etc/profile.d/$f" "/etc/profile.d/$f" || { cp "$D/etc/profile.d/$f" "/etc/profile.d/$f" && : > /run/inksoc-profile-new; }
   done
   # one list: each command is copied and made executable (a name missing here is not installed in the guest)
-  for f in apk pip pip3 openssl inkvideo bench xbench realbench inkmenu memtest roomtest inkcheck dl js wget inksh open get pbcopy pbpaste say caffeinate md5 shasum sw_vers ditto brew softwareupdate mdfind sips textutil afplay networkQuality defaults plutil xattr pmset ping man inksoc-help; do cp "$D/usr/local/bin/$f" /usr/local/bin/ && chmod 755 "/usr/local/bin/$f"; done
+  for f in apk pip pip3 openssl inkvideo bench xbench realbench inkmenu memtest roomtest inkcheck dl js wget inksh open get pbcopy pbpaste say caffeinate md5 shasum sw_vers ditto brew softwareupdate mdfind sips textutil afplay networkQuality defaults plutil xattr pmset ping diskutil networksetup qlmanage osascript screencapture man inksoc-help; do cp "$D/usr/local/bin/$f" /usr/local/bin/ && chmod 755 "/usr/local/bin/$f"; done
   cp "$D/usr/local/libexec/clang-driver" "$D/usr/local/libexec/inksoc-tls" "$D/usr/local/libexec/inkvideo-webcodecs" "$D/usr/local/libexec/inksoc-curl-first" /usr/local/libexec/
   cp "$D/usr/local/libexec/inksoc-net" /usr/local/libexec/; cp "$D/usr/local/sbin/inksoc-net" /usr/local/sbin/
   cp "$D/usr/local/sbin/python3" "$D/usr/local/sbin/python" "$D/usr/local/sbin/inksoc-preinstall" /usr/local/sbin/ # PY-AUTO, PREINSTALL
