@@ -98,13 +98,16 @@ try {
     const fib = (k) => `"local function f(n) if n<2 then return n end return f(n-1)+f(n-2) end print(f(${k}))"`;
     const rows = [];
     for (const [name, a, x] of [
-      ['lua fib(27)', `lua5.4 -e ${fib(27)}`, `${Q} /root/x86/usr/bin/lua5.4 -e ${fib(27)}`],
-      ['lua fib(32)', `lua5.4 -e ${fib(32)}`, `${Q} /root/x86/usr/bin/lua5.4 -e ${fib(32)}`],
+      ['lua fib(27) wasm (catalog)', `/usr/local/bin/lua5.4 -e ${fib(27)}`, null],
+      ['lua fib(32) wasm (catalog)', `/usr/local/bin/lua5.4 -e ${fib(32)}`, null],
+      ['lua fib(27)', `/usr/bin/lua5.4 -e ${fib(27)}`, `${Q} /root/x86/usr/bin/lua5.4 -e ${fib(27)}`],
+      ['lua fib(32)', `/usr/bin/lua5.4 -e ${fib(32)}`, `${Q} /root/x86/usr/bin/lua5.4 -e ${fib(32)}`],
       ['busybox sha256 32 MB', 'dd if=/dev/zero bs=1M count=32 2>/dev/null | busybox sha256sum', `dd if=/dev/zero bs=1M count=32 2>/dev/null | ${Q} /root/x86/bin/busybox sha256sum`],
       ['busybox start x50', 'for i in $(seq 50); do busybox true; done', `for i in $(seq 50); do ${Q} /root/x86/bin/busybox true; done`],
     ]) {
-      const ra = await timed('A', a), rx = await timed('X', x, 1500000);
-      const want = { 'lua fib(27)': '196418', 'lua fib(32)': '2178309' }[name];
+      const ra = await timed('A', a), rx = x ? await timed('X', x, 1500000) : { ms: null, out: '', rc: true };
+      if (!x) { rows.push({ name, ms: ra.ms }); console.log(name, ra.ms, last(ra.out, 1)); continue; }
+      const want = { 'lua fib(27)': '196418', 'lua fib(32)': '2178309' }[name.replace(/ wasm.*/, '')] || { 'lua fib(27)': '196418', 'lua fib(32)': '2178309' }[name];
       if (want) ok(`${name} prints ${want} on both`, ra.out.includes(want) && rx.out.includes(want), `aarch64: ${last(ra.out, 2)} / x86-64: ${last(rx.out, 2)}`);
       rows.push({ name, aarch64ms: ra.ms, x86ms: rx.ms, slower: ra.ms && rx.ms ? Math.round(rx.ms / ra.ms * 10) / 10 : null });
       console.log(name, ra.ms, rx.ms, last(rx.out, 1));
