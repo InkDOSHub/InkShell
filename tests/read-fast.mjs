@@ -40,6 +40,14 @@ const WORK = [
   ['wcat_after', `coreutils cat ${F} | busybox wc -l`, 'c'],
   ['ww_before', `${B0}coreutils cat ${F} | ${B0}${WS}`, 'h'],
   ['ww_after', `coreutils cat ${F} | ${WS}`, 'h'],
+  // READ-PATH (20/12): split the WASM -> pipe cost (WASM cat | busybox wc -l was 17 MB/s on 14/12): is it the reader or the write side?
+  ['bb_cat_bbwc', `busybox cat ${F} | busybox wc -l`, 'c'],
+  ['bb_cat_bbnull', `busybox cat ${F} | busybox dd of=/dev/null bs=1M`, ''],
+  ['wcat_null', `coreutils cat ${F} > /dev/null`, ''],
+  ['wdd_null', `coreutils dd if=${F} of=/dev/null bs=1M`, ''],
+  ['wcat_file', `{ coreutils cat ${F} > ~/rf2; }`, ''],
+  ['wcat_bbnull', `coreutils cat ${F} | busybox dd of=/dev/null bs=1M`, ''],
+  ['wcat_wwc', `coreutils cat ${F} | wc -l`, 'c'],
 ];
 const out = [];
 const done = (lines) => { const s = ['=== SUMMARY ===', ...lines].join('\n'); say(s); fs.writeFileSync('read-fast-summary.txt', s + '\n'); };
@@ -89,7 +97,7 @@ try {
     val[key] = (m[2] || '').trim().split(/\s+/)[0] || '';
     say(`[${TAG}] rep ${r + 1} ${key}: ${m[1]} ms  ${m[2].slice(0, 80)}`);
   }
-  const ib = await sh(`rm -f ${F}; sync; INKCHECK_BIG_MB=${MB} timeout 600 inkcheck --step big 2>&1 | tail -n 1`, 650000);
+  const ib = await sh(`rm -f ${F} ~/rf2; sync; INKCHECK_BIG_MB=${MB} timeout 600 inkcheck --step big 2>&1 | tail -n 1`, 650000);
   inkBig = (ib.split('\n').find((l) => /MB written/.test(l)) || ib.split('\n').filter(Boolean).slice(-2, -1)[0] || '').trim();
   ok = WORK.every(([key]) => ms[key] != null);
 } catch (e) { out.push('FAIL ' + (e && e.message || e)); }
@@ -108,6 +116,9 @@ out.push(pair('busybox cat | WASM sha256sum', 'pipe_wsha_before', 'pipe_wsha_aft
 out.push(`WASM wc -l file ${rate('w_wc_file')}; ` + pair('busybox cat | WASM wc -l', 'pipe_wc_before', 'pipe_wc_after'));
 out.push(pair('WASM cat | busybox wc -l', 'wcat_before', 'wcat_after'));
 out.push(pair('WASM cat | WASM sha256sum', 'ww_before', 'ww_after'));
+out.push(`READ-PATH: busybox cat | busybox wc -l ${rate('bb_cat_bbwc')}; busybox cat | busybox dd ${rate('bb_cat_bbnull')}`);
+out.push(`READ-PATH: WASM cat > /dev/null ${rate('wcat_null')}; WASM dd > /dev/null ${rate('wdd_null')}; WASM cat > file ${rate('wcat_file')}`);
+out.push(`READ-PATH: WASM cat | busybox dd ${rate('wcat_bbnull')}; WASM cat | WASM wc -l ${rate('wcat_wwc')}`);
 out.push(`inkcheck --step big (${MB} MB): ${inkBig || '?'}`);
 out.push(`RESULT ${ok && same ? 'PASS' : 'FAIL'} (measurement, ${REPS} reps, min)`);
 done(out);
