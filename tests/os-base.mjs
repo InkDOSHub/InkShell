@@ -1,4 +1,4 @@
-// items OS-TZ + OS-SERVICES (owner 19/12: "the functions of a standard OS"): the console's own shell has the InkShell profile
+// items OS-TZ + OS-SERVICES + PY-AUTO (owner 19/12: "the functions of a standard OS"): the console's own shell has the InkShell profile
 // on a first boot (it starts before setup copies it), every program gets the browser's time zone without TZ (/etc/localtime),
 // and an OpenRC service (apk add openrc; rc-update add crond default) runs now and starts again on the next boot (page reload).
 // usage: BROWSER=webkit|chromium node tests/os-base.mjs   (browser time zone: America/Sao_Paulo, UTC-3)
@@ -51,6 +51,13 @@ try {
   ok(/sed is a function/.test(o) && /ls=/.test(o), 'console shell has the macOS forms (sed function) and aliases');
   o = await run('env -u TZ date +Z%z; env -u TZ sh -c "date +S%z"', 60000);
   ok(/Z-0300/.test(o) && /S-0300/.test(o), `programs without TZ get local time from /etc/localtime: ${o.replace(/\n/g, ' ')}`);
+  // PY-AUTO: plain code on the fast WebAssembly python3 (3.13), threads / unix sockets on the native one (3.14, installed once)
+  o = await run('python3 -c "import sys;print(\'PYV\',sys.version_info[1])"; python3 -c "import threading,sys;r=[];t=[threading.Thread(target=r.append,args=(i,)) for i in range(4)];[x.start() for x in t];[x.join() for x in t];print(\'THR\',len(r),sys.version_info[1])" 2>/dev/null; python3 -c "import socket,os,sys;p=\'/tmp/ob.s\';s=socket.socket(socket.AF_UNIX);s.bind(p);s.listen(1);c=socket.socket(socket.AF_UNIX);c.connect(p);a,_=s.accept();c.send(b\'x\');print(\'UNX\',a.recv(1),sys.version_info[1]);os.unlink(p)"; INKSOC_PY=wasm python3 -c "import sys;print(\'FRC\',sys.version_info[1])"', 900000);
+  console.log(o);
+  ok(/PYV 13/.test(o), 'python3 -c print: the WebAssembly python3 (3.13)');
+  ok(/THR 4 14/.test(o), 'python3 with threading: native python3 (3.14), 4 threads ran');
+  ok(/UNX b'x' 14/.test(o), 'python3 with AF_UNIX: native, unix socket works');
+  ok(/FRC 13/.test(o), 'INKSOC_PY=wasm forces the WebAssembly python3');
   const t0 = Date.now();
   o = await run('apk add -q openrc > /tmp/ob-apk.txt 2>&1; tail -n 2 /tmp/ob-apk.txt; rc-service crond start; rc-service crond status; pgrep crond > /dev/null && echo CROND-UP; rc-update add crond default; sync; echo X$(ls /etc/runlevels/default); hostname', 900000);
   console.log(`apk add openrc + start: ${Math.round((Date.now() - t0) / 1000)} s\n${o}`);
@@ -67,7 +74,7 @@ try {
 const good = checks.filter((c) => c[0]).length;
 const sum = ['=== SUMMARY ===', `${TAG} OS-BASE: profile in the console shell, time zone for every program, OpenRC services across a reload`,
   ...checks.map((c) => (c[0] ? 'OK   ' : 'FAIL ') + c[1]),
-  `RESULT ${!err && good === checks.length && checks.length === 8 ? 'OK' : 'FAIL'} ${good}/${checks.length}${err ? '; ERROR ' + err : ''}`].join('\n');
+  `RESULT ${!err && good === checks.length && checks.length === 12 ? 'OK' : 'FAIL'} ${good}/${checks.length}${err ? '; ERROR ' + err : ''}`].join('\n');
 console.log(sum);
 if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, '```\n' + sum + '\n```\n');
 await ctx.close(); srv.close(); process.exit(sum.includes('RESULT OK') ? 0 : 1);
