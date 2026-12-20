@@ -1,1 +1,5 @@
-cts
+x86
+zink
+game:gzdoom
+game:luanti
+game:stk

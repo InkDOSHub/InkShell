@@ -54,8 +54,9 @@ const timed = async (tag, cmd, lim = 900000) => {
   const r = await run(`u0=$(cut -d" " -f1 /proc/uptime); ${cmd} > /tmp/o.txt 2>&1; rc=$?; u1=$(cut -d" " -f1 /proc/uptime); tail -2 /tmp/o.txt; echo ${tag}=$(awk "BEGIN{print int(($u1-$u0)*1000)}") RC=$rc`, lim);
   return { ms: ms(r.out, tag), out: r.out, rc: /RC=0/.test(r.out) };
 };
+const COMM = '-X https://dl-cdn.alpinelinux.org/alpine/v3.24/community'; // the guest lists only main; games, mesa-demos, qemu are in community
 const apkAdd = async (pkgs, lim = 900000) => { // retried: the relay can be slow at first; RC=0 only if every package is installed
-  return run(`for i in 1 2 3 4 5; do apk add -q ${pkgs} > /tmp/apk.txt 2>&1 && break; tail -3 /tmp/apk.txt; sleep 5; done; apk info -e ${pkgs} | wc -l | grep -qx $(echo ${pkgs} | wc -w); echo RC=$?`, lim);
+  return run(`for i in 1 2 3 4 5; do apk add -q ${COMM} ${pkgs} > /tmp/apk.txt 2>&1 && break; tail -3 /tmp/apk.txt; sleep 5; done; apk info -e ${pkgs} | wc -l | grep -qx $(echo ${pkgs} | wc -w); echo RC=$?`, lim);
 };
 const wlStats = () => p.evaluate(() => self.__inkWl && { ...self.__inkWl.stats, list: self.__inkWl.windows() });
 // frames: Wayland commits counted by wl.js over a window of `sec` seconds once a window is open
@@ -84,7 +85,7 @@ try {
   info.guest = last((await run('uname -m; nproc; free -m | sed -n 2p; df -m / /root 2>/dev/null | tail -1', 30000)).out, 4);
 
   if (MODE === 'x86') {
-    const add = await run('cat /etc/apk/repositories | tr "\\n" " "; echo; apk info -e qemu-x86_64 || apk add -q qemu-x86_64 2>&1 | tail -2; command -v qemu-x86_64 && qemu-x86_64 --version | head -1; command -v qemu-x86_64 >/dev/null; echo RC=$?', 300000);
+    const add = await run('cat /etc/apk/repositories | tr "\\n" " "; echo; apk info -e qemu-x86_64 || apk add -q -X https://dl-cdn.alpinelinux.org/alpine/v3.24/community qemu-x86_64 lua5.4 2>&1 | tail -2; apk add -q lua5.4 2>&1 | tail -1; command -v qemu-x86_64 && qemu-x86_64 --version | head -1; command -v qemu-x86_64 >/dev/null; echo RC=$?', 300000);
     ok('qemu-x86_64 in the guest', /RC=0/.test(add.out), `${add.s} s ${last(add.out, 5)}`);
     const a64 = await run('mkdir -p /root/a64 && apk --arch aarch64 --root /root/a64 --initdb --allow-untrusted --no-scripts --repositories-file /dev/null -X https://dl-cdn.alpinelinux.org/alpine/v3.24/main add -q musl lua5.4 2>&1 | tail -3; /root/a64/lib/ld-musl-aarch64.so.1 --library-path /root/a64/usr/lib:/root/a64/lib /root/a64/usr/bin/lua5.4 -v && echo RC=0', 600000);
     ok('aarch64 Alpine Lua sysroot (not the catalog wasm)', /RC=0/.test(a64.out), last(a64.out, 2));
