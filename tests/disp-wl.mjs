@@ -68,6 +68,37 @@ try {
   await p.screenshot({ path: shot }); info.screenshot = shot;
   const log = await run('pkill vkcube; sleep 1; tail -5 /tmp/vkcube.log', 30000);
   info.vkcubeLog = log.out.trim().split('\n').slice(-3).join(' | ').slice(0, 240);
+  // WL-KEYS (owner 20/12, iPad: the cube could not be closed, ^C and esc did nothing, the terminal's cursor stayed hollow)
+  const fgCube = async () => {
+    await p.evaluate(() => term.clear());
+    await p.evaluate((t) => send(t), 'wland vkcube\r');
+    for (let i = 0; i < 60; i++) { const s = await p.evaluate(() => self.__inkWl.stats.windows); if (s > 0) break; await p.waitForTimeout(1000); }
+    await p.waitForTimeout(3000);
+  };
+  const shellBack = async (tag) => {
+    await p.keyboard.type(`echo ${tag}$((2+3))`); await p.keyboard.press('Enter');
+    let back = false;
+    for (let i = 0; i < 30 && !back; i++) { back = new RegExp(tag + '5').test(await screen()); if (!back) await p.waitForTimeout(1000); }
+    return back;
+  };
+  // 1) ✕ Close closes the window: vkcube quits, the layer goes, the keys reach the shell again
+  await fgCube();
+  await p.locator('.wl-btn.wl-x.on').click();
+  for (let i = 0; i < 20; i++) { if (!(await p.evaluate(() => self.__inkWl.stats.windows))) break; await p.waitForTimeout(500); }
+  const closed = await p.evaluate(() => ({ windows: self.__inkWl.stats.windows, active: document.activeElement && (document.activeElement.className || document.activeElement.tagName) }));
+  const back1 = await shellBack('CLOSED');
+  ok('✕ Close quits vkcube and the keyboard types in the terminal again', closed.windows === 0 && back1, `windows ${closed.windows}, typed ${back1}, focus ${closed.active}`);
+  // 2) Terminal hides the windows and gives the keys to the terminal; ^C of the key bar stops the app
+  await fgCube();
+  await p.locator('.wl-btn.on', { hasText: 'Terminal' }).click();
+  const focusT = await p.evaluate(() => document.activeElement && document.activeElement.className);
+  ok('Terminal button gives the focus to the terminal', /xterm-helper-textarea/.test(focusT || ''), `focus ${focusT}`);
+  const vis = await p.evaluate(() => getComputedStyle(document.getElementById('wl-layer')).display);
+  await p.locator('#keys button[data-k="^C"]').click();
+  await p.waitForTimeout(3000);
+  const typed = await shellBack('TYPED');
+  const fg = await p.evaluate(() => ({ windows: self.__inkWl.stats.windows, active: document.activeElement && (document.activeElement.className || document.activeElement.tagName) }));
+  ok('Terminal button then ^C stops vkcube and the keyboard types in the terminal', vis === 'none' && typed && fg.windows === 0, `layer ${vis}, typed ${typed}, windows ${fg.windows}, focus ${fg.active}`);
   await run('apk del -q vulkan-loader vulkan-tools; echo RC=$?', 120000);
 } catch (e) { err = String(e && e.message || e); console.log('ERROR', err); }
 const pass = !err && checks.length > 0 && checks.every((c) => c.pass);
