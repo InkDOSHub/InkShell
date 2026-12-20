@@ -60,13 +60,14 @@ function makeLayer() {
 }
 
 // listen for the relay; returns stop(), or null without vsock or shm
-export function attachWayland(vm, { log = () => {}, base = location.href } = {}) {
+export function attachWayland(vm, { log = () => {}, base = location.href, ext = true } = {}) {
   if (!vm.vsock || !vm.shm) return null;
   let stopped = false, wl = null, loading = false, pending = null, idle = null, layer = null;
   const stats = { windows: 0, commits: 0, ext: 0, extImages: 0, state: 'listening' };
   const take = () => { const c = pending; pending = null; if (c) return Promise.resolve(c); if (stopped) return Promise.resolve(null); return new Promise((r) => { idle = r; }); };
   const link = { [Symbol.asyncIterator]: () => ({ next: async () => { const c = await take(); return c ? { value: c, done: false } : { value: undefined, done: true }; } }), close: () => listener.close() };
-  const vk = vm.vk;
+  // ext false (?wlext=0): no external buffers offered, so the kw ICD reads each frame back into a wl_shm buffer (slower, no GPU image hand-off)
+  const vk = ext ? vm.vk : null;
   const load = async (first) => {
     loading = true; pending = first; stats.state = 'loading';
     log('[wayland] the relay connected (vsock port ' + WAYLAND_PORT + '); loading wland' + (vk ? ' (Vulkan windows by external buffers)' : ''));
