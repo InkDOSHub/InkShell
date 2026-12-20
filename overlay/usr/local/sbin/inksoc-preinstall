@@ -2,12 +2,13 @@
 # PREINSTALL (owner 20/12): everyday programs ready out of the box, as on a desktop Linux: git, python3, jq, sqlite3, bash, nano,
 # make, file, xz, zip. Each is a stub of ~100 bytes (apk with INKSOC_MIRROR_ONLY=1: only from this page's mirror, never a
 # download); the page loads the module the first time it runs. Once per name: a name removed later (apk del) is not put back
-# (.preinstalled keeps the names done). Run by the page after its WebAssembly host answers, in the background.
+# (.preinstalled keeps the names done). Run by the page when the terminal has been quiet 15 s, before the catalog refresh.
 DB=/var/lib/inksoc-wasm; M=$DB/.preinstalled
 [ -s /run/inksoc-mirror/list ] || exit 0
 mkdir -p $DB
 for n in git python3 jq sqlite bash nano make file xz zip; do
   grep -qx "$n" $M 2>/dev/null && continue
+  pgrep -f '/usr/local/bin/apk (add|del|upgrade|fix)' > /dev/null 2>&1 && exit 0 # someone's apk runs: next quiet moment / boot
   [ -f "$DB/$n" ] || INKSOC_MIRROR_ONLY=1 /usr/local/bin/apk add -q "$n" > /dev/null 2>&1 < /dev/null
   [ -f "$DB/$n" ] && echo "$n" >> $M # not in the mirror (yet): tried again next boot
 done

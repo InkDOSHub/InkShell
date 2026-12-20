@@ -1,7 +1,7 @@
 #!/bin/busybox sh
 # PY-AUTO (owner 19/12: "if WebAssembly cannot have everything, choose automatically"): python3 picks its build per run.
 # The catalog's WebAssembly python3 (/usr/local/bin) is 3-4x faster (loop 1M 0.96 vs 3.93 s, json+re+sha256 1.10 vs 3.32 s) but
-# WASI has no threads, no asyncio, no listening sockets, no AF_UNIX/socketpair, no fork, no signal.alarm, no ctypes. A run whose
+# WASI has no threads, no asyncio, no listening sockets, no AF_UNIX/socketpair, no fork, no signal.alarm, no ctypes, no mmap... A run whose
 # code uses one of them goes to Alpine's native python3 (/usr/bin, installed once: apk add --native python3); every other run
 # stays WebAssembly. Looked at: -c CODE, -m MODULE, the script and the .py files next to it. INKSOC_PY=wasm|native forces one.
 # Before /usr/local/bin on PATH (/usr/local/sbin), so "python3", "#!/usr/bin/env python3" and pip's scripts come here.
@@ -11,6 +11,8 @@ pick=${INKSOC_PY:-auto}
 if [ "$pick" = auto ]; then
   pick=wasm
   re='(^|[^A-Za-z0-9_])(threading|_thread|asyncio|concurrent\.futures|multiprocessing|ctypes|tkinter|socketserver|http\.server|xmlrpc\.server|wsgiref|selectors|os\.fork|forkpty|signal\.alarm|setitimer|AF_UNIX|socketpair|uvicorn|flask|fastapi|aiohttp|django|tornado|websockets|gevent|trio|anyio)([^A-Za-z0-9_]|$)|\.listen\('
+  # standard modules WASI's python3 lacks (19/12: mmap, fcntl, termios, resource, grp, pwd, pty, tty, curses, ssl, syslog), only in an import
+  ri='(^|;)[[:space:]]*(import|from)([[:space:]]|[[:space:]][^#]*[^A-Za-z0-9_.])(mmap|fcntl|termios|resource|grp|pwd|pty|tty|curses|ssl|syslog)([^A-Za-z0-9_]|$)'
   code=; file=; mod=; skip=
   for a in "$@"; do
     case $skip in c) code=$a; break ;; m) mod=$a; break ;; x) skip=; continue ;; esac
@@ -23,12 +25,12 @@ if [ "$pick" = auto ]; then
       *) file=$a; break ;;
     esac
   done
-  if [ -n "$code" ]; then printf '%s\n' "$code" | grep -qE "$re" && pick=native
+  if [ -n "$code" ]; then printf '%s\n' "$code" | grep -qE -e "$re" -e "$ri" && pick=native
   elif [ -n "$mod" ]; then case $mod in http.server|asyncio|xmlrpc.server|wsgiref*|multiprocessing*|concurrent*|flask|uvicorn|django|tkinter*) pick=native ;; esac
   elif [ -n "$file" ] && [ -f "$file" ]; then
     d=$(dirname -- "$file")
-    if [ "$(ls "$d"/*.py 2>/dev/null | wc -l)" -le 64 ]; then grep -qE "$re" -- "$file" "$d"/*.py 2>/dev/null && pick=native
-    else grep -qE "$re" -- "$file" 2>/dev/null && pick=native; fi
+    if [ "$(ls "$d"/*.py 2>/dev/null | wc -l)" -le 64 ]; then grep -qE -e "$re" -e "$ri" -- "$file" "$d"/*.py 2>/dev/null && pick=native
+    else grep -qE -e "$re" -e "$ri" -- "$file" 2>/dev/null && pick=native; fi
   fi
 fi
 if [ "$pick" = native ]; then
