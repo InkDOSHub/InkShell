@@ -54,8 +54,9 @@ try {
   await p.waitForFunction(() => !!w && bootTail === null, null, { timeout: 240000, polling: 500 });
   await p.waitForTimeout(3000);
   for (let i = 0; i < 20 && !(await run('echo READY$((40+2))', 20000)).out.includes('READY42'); i++) await p.waitForTimeout(2000);
-  const rel = await run('for i in $(seq 20); do ps | grep -q "[w]landr" && break; sleep 1; done; ps | grep -q "[w]landr" && echo RELAY=up; /usr/lib/kw/wlandr --version | grep -o external-buffers', 60000);
-  ok('the relay is installed and running', /RELAY=up/.test(rel.out) && /external-buffers/.test(rel.out), rel.out.trim().split('\n').slice(-2).join(' | ').slice(0, 200));
+  // WL-RACE: the page only installs the relay (no boot relay to race the first `wland APP`)
+  const rel = await run('for i in $(seq 20); do test -x /usr/lib/kw/wlandr && break; sleep 1; done; test -x /usr/lib/kw/wlandr && echo RELAY=up; /usr/lib/kw/wlandr --version | grep -o external-buffers', 60000);
+  ok('the relay is installed', /RELAY=up/.test(rel.out) && /external-buffers/.test(rel.out), rel.out.trim().split('\n').slice(-2).join(' | ').slice(0, 200));
   const add = await run('for i in $(seq 30); do apk add -q vulkan-loader vulkan-tools 2>&1 | tail -2; command -v vkcube >/dev/null && break; sleep 3; done; command -v vkcube >/dev/null; echo RC=$?', 600000);
   ok('apk add vulkan-loader vulkan-tools', add.done && /RC=0/.test(add.out), `${add.s} s`);
   // WL-OFFLINE (owner 20/12: the proof video is in airplane mode): the network goes away before the first window; wland's
