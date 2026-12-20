@@ -46,12 +46,12 @@ try {
   await p.waitForFunction(() => !!w && bootTail === null, null, { timeout: 240000, polling: 500 });
   await p.waitForTimeout(3000);
   await run('mkdir -p /tmp/cc && cd /tmp/cc', 20000);
-  const d = await run('df -k / /data 2>&1; du -xsk /data/* /data/distros/alpine/* /data/distros/alpine/upper/* 2>/dev/null | sort -n | tail -12; swapon -s 2>&1 | tail -3; ls -la /data | head -20', 120000);
-  console.log('DISK:\n' + d.out.trim());
-  // the same batch COMPAT-SCORE --install adds (clang among 16 packages), whole output kept
-  let r = await run('apk add zip nano bash file git python3 sqlite jq clang make rsync openssh-client htop openrc xz zsh > /tmp/apk.txt 2>&1; echo RC=$?; grep -v -E "^\\([0-9]+/[0-9]+\\) Installing" /tmp/apk.txt | tail -n 40; ls -la /usr/local/bin/cc /usr/local/bin/clang 2>&1; command -v cc; echo CV=$?', 1800000);
+  // no room: a filler leaves ~60 MB, apk add clang must say so plainly (needs/free), not "unpack failed", and not retry
+  let r = await run('rm -f /data/.ccfill; f=$(df -k /data | awk "NR==2{print \\$4}"); fallocate -l $(( (f - 61440) * 1024 )) /data/.ccfill; df -k /data | tail -1; apk add clang; echo RC=$?; rm -f /data/.ccfill', 900000);
+  ok('no room: plain message', r.done && /not enough room on the disk: needs about \d+ MB, \d+ MB free/.test(r.out) && !/unpack failed|retrying/.test(r.out) && /RC=1/.test(r.out), `${r.s} s, ${tail(r)}`);
+  console.log(r.out.trim().split('\n').slice(-8).join('\n'));
+  r = await run('apk add clang 2>&1 | tail -n 3; command -v cc; echo CV=$?; df -k /data | tail -1', 900000);
   ok('apk add clang', r.done && /CV=0/.test(r.out), `${r.s} s, ${tail(r)}`);
-  console.log(r.out);
   r = await run('printf "int main(){return 42;}" > m.c && time cc m.c -o mc; echo CC=$?; ls -la mc; ./mc; echo RUN=$?', 300000);
   ok('cc m.c; ./mc = 42', r.done && /RUN=42/.test(r.out), `${r.s} s, ${tail(r)}`);
   console.log(r.out);
