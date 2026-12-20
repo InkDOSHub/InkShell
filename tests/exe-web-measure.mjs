@@ -150,8 +150,9 @@ try {
     await p.evaluate(async (u) => { const r = await navigator.storage.getDirectory(); const d = await r.getDirectoryHandle('cts', { create: true }); const f = await (await d.getFileHandle('deqp-vk.tar.gz', { create: true })).createWritable(); await (await fetch(u)).body.pipeTo(f); }, `/${CTS_TGZ}`);
     await p.evaluate(() => $('mount').click());
     await p.waitForFunction(() => mounted.has('/mnt/cts'), null, { timeout: 60000 });
-    const add = await apkAdd('vulkan-loader');
+    const add = await apkAdd('vulkan-loader libstdc++ libgcc zlib libpng');
     const ex = await run('cp /mnt/cts/deqp-vk.tar.gz /root/ && tar -C /root -xzf /root/deqp-vk.tar.gz && rm /root/deqp-vk.tar.gz && ls -la /root/deqp/deqp-vk && echo RC=0', 900000);
+    info.ctsStart = last((await run('cd /root/deqp && ./deqp-vk --help 2>&1 | head -2; ./deqp-vk --deqp-case=dEQP-VK.info.device >/dev/null 2>&1; echo rc=$?', 120000)).out, 3);
     ok('deqp-vk in the guest', /RC=0/.test(ex.out) && /RC=0/.test(add.out), `${Math.round(size / 1048576)} MB package, ${ex.s} s`);
     // groups: small, broad, and fast enough for a software GPU; each run writes its own log
     const groups = (process.env.CTS_GROUPS || 'dEQP-VK.api.smoke.*,dEQP-VK.api.info.*,dEQP-VK.api.version_check.*,dEQP-VK.api.device_init.*,dEQP-VK.memory.allocation.basic.*,dEQP-VK.compute.pipeline.basic.*,dEQP-VK.ubo.single_basic_type.std140.*,dEQP-VK.draw.renderpass.simple_draw.*,dEQP-VK.pipeline.monolithic.input_assembly.primitive_topology.triangle_list,dEQP-VK.glsl.arrays.constructor.*,dEQP-VK.spirv_assembly.instruction.compute.opnop.*,dEQP-VK.binding_model.shader_access.primary_cmd_buf.uniform_buffer.compute.single_descriptor.*,dEQP-VK.synchronization.basic.fence.*,dEQP-VK.query_pool.occlusion_query.*').split(',');
