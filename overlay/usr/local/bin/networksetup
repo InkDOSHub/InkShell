@@ -1,0 +1,25 @@
+#!/bin/sh
+# networksetup (macOS): read the network settings. Here Linux reaches the internet through the browser (a relay over
+# WebSocket), so there is one service, "Browser network"; the device's Wi-Fi settings are not visible to a web page.
+svc="Browser network"
+dev=$(ip route 2>/dev/null | awk '/^default/ { for (i = 1; i < NF; i++) if ($i == "dev") print $(i + 1); exit }'); dev=${dev:-eth0}
+ip4() { ip -4 addr show "$dev" 2>/dev/null | awk '/inet / { split($2, a, "/"); print a[1]; exit }'; }
+mask() { ip -4 addr show "$dev" 2>/dev/null | awk '/inet / { split($2, a, "/"); b = a[2]; m = ""; for (i = 0; i < 4; i++) { n = (b >= 8) ? 8 : (b > 0 ? b : 0); b -= n; m = m (i ? "." : "") (256 - 2 ^ (8 - n)) % 256 } print m; exit }'; }
+router() { ip route 2>/dev/null | awk '/^default/ { print $3; exit }'; }
+known() { case $1 in "$svc"|Wi-Fi|Ethernet|"$dev") return 0 ;; esac; echo "** Error: The parameters were not valid." >&2; exit 4; }
+case ${1:-} in
+  -listallnetworkservices) echo "An asterisk (*) denotes that a network service is disabled."; echo "$svc" ;;
+  -listnetworkserviceorder) echo "An asterisk (*) denotes that a network service is disabled."; echo "(1) $svc"; echo "(Hardware Port: $svc, Device: $dev)" ;;
+  -listallhardwareports) echo; echo "Hardware Port: $svc"; echo "Device: $dev"; echo "Ethernet Address: $(cat /sys/class/net/$dev/address 2>/dev/null)"; echo; echo "VLAN Configurations"; echo "===================" ;;
+  -getinfo) known "${2:-}"; echo "DHCP Configuration"; echo "IP address: $(ip4)"; echo "Subnet mask: $(mask)"; echo "Router: $(router)"; echo "Client ID: "; echo "IPv6: Off"; echo "Ethernet Address: $(cat /sys/class/net/$dev/address 2>/dev/null)" ;;
+  -getdnsservers) known "${2:-}"; awk '$1 == "nameserver" { print $2; n++ } END { if (!n) print "There aren'"'"'t any DNS Servers set on '"$svc"'." }' /etc/resolv.conf ;;
+  -getsearchdomains) known "${2:-}"; awk '$1 == "search" { for (i = 2; i <= NF; i++) print $i; n++ } END { if (!n) print "There aren'"'"'t any Search Domains set on '"$svc"'." }' /etc/resolv.conf ;;
+  -getairportnetwork|-getairportpower) echo "Wi-Fi: the browser does not tell a web page which Wi-Fi the device uses" ;;
+  -getwebproxy|-getsecurewebproxy|-getsocksfirewallproxy) echo "Enabled: No"; echo "Server: "; echo "Port: 0"; echo "Authenticated Proxy Enabled: 0" ;;
+  -getmacaddress) echo "Ethernet Address: $(cat /sys/class/net/$dev/address 2>/dev/null) (Hardware Port: $svc)" ;;
+  -version) echo "networksetup (InkShell): Linux network through the browser" ;;
+  -h|-help|--help|'') echo "usage: networksetup -listallnetworkservices | -listallhardwareports | -getinfo SERVICE | -getdnsservers SERVICE | -getsearchdomains SERVICE   (SERVICE: \"$svc\")" ;;
+  -set*|-create*|-remove*|-add*|-delete*|-switch*|-import*|-ordernetworkservices)
+    echo "networksetup $1: network settings belong to the device (Settings > Wi-Fi), not to the browser" >&2; exit 1 ;;
+  *) echo "networksetup: unknown option $1 (networksetup -help)" >&2; exit 1 ;;
+esac

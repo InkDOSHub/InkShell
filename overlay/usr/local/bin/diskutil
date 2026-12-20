@@ -1,0 +1,40 @@
+#!/bin/sh
+# diskutil (macOS): the disks this Linux sees, in the macOS layout. Here the disks are files of this browser:
+# wdb = your Linux disk (/data, kept on the device), wda = the read-only Alpine image; /mnt folders come from the Files picker.
+#   diskutil list | diskutil info [PATH|DISK] (default /) | diskutil apfs list (says there is no APFS)
+human() { awk -v k="$1" 'BEGIN { b = k * 1024; u = "B KB MB GB TB"; split(u, a, " "); i = 1; while (b >= 1000 && i < 5) { b /= 1000; i++ } printf (i == 1 ? "%d %s" : "%.1f %s"), b, a[i] }'; }
+mnt_of() { awk -v d="/dev/$1" '$1 == d { print $2; exit }' /proc/mounts; }
+fs_of() { awk -v d="/dev/$1" '$1 == d { print $3; exit }' /proc/mounts; }
+name_of() { case $1 in wdb) echo "Linux disk" ;; wda) echo "Alpine image" ;; *) echo "$1" ;; esac; }
+disks() { awk 'NR > 2 && $4 !~ /^(loop|ram|zram)/ { print $4, $3 }' /proc/partitions; }
+case ${1:-} in
+  list|'')
+    n=0
+    disks | while read -r d k; do
+      ro=; [ "$(cat /sys/block/$d/ro 2>/dev/null)" = 1 ] && ro=", read-only"
+      printf '/dev/disk%s (%s, virtual%s):\n' "$n" "$d" "$ro"
+      printf '   #:%27s %-23s %-10s %s\n' TYPE NAME SIZE IDENTIFIER
+      printf '   0:%27s %-23s *%-9s %s\n' "$(fs_of "$d" | sed 's/^$/disk/')" "$(name_of "$d")" "$(human "$k")" "disk$n"
+      m=$(mnt_of "$d"); [ -n "$m" ] && printf '%32s %s\n' "mounted on" "$m"
+      echo; n=$((n + 1))
+    done
+    awk '$2 ~ "^/mnt/" { printf "%s (folder picked from Files, %s)\n", $2, $3 }' /proc/mounts ;;
+  info)
+    p=${2:-/}
+    case $p in disk[0-9]*) i=${p#disk}; d=$(disks | sed -n "$((i + 1))p" | cut -d' ' -f1); [ -n "$d" ] || { echo "Could not find disk: $p" >&2; exit 1; }; p=$(mnt_of "$d"); [ -n "$p" ] || p=/dev/$d ;; esac
+    [ -e "$p" ] || { echo "Could not find disk: $p" >&2; exit 1; }
+    df -kP "$p" 2>/dev/null | awk 'NR == 2 { print $1, $2, $3, $4, $6 }' | { read -r dev tot used free mp
+      echo "   Device Node:               $dev"
+      echo "   Mount Point:               $mp"
+      echo "   File System Personality:   $(awk -v m="$mp" '$2 == m { t = $3 } END { print t }' /proc/mounts)"
+      echo "   Disk Size:                 $(human "$tot")"
+      echo "   Volume Used Space:         $(human "$used")"
+      echo "   Volume Free Space:         $(human "$free")"
+      echo "   Read-Only Volume:          $(awk -v m="$mp" '$2 == m { r = ($4 ~ /^ro(,|$)/) ? "Yes" : "No" } END { print r }' /proc/mounts)"
+      echo "   Location:                  this browser's storage on the device"; } ;;
+  apfs) echo "diskutil apfs: there is no APFS here; the Linux disk is ext4 (diskutil list)" >&2; exit 1 ;;
+  -h|help|--help) echo "usage: diskutil list | diskutil info [PATH|diskN]   (erase, mount and partition belong to the device, not to the browser)" ;;
+  eraseDisk|eraseVolume|partitionDisk|mount|unmount|unmountDisk|eject|repairDisk|verifyDisk|resizeVolume)
+    echo "diskutil $1: the disks are files of this browser; free space: Settings > Safari > Advanced > Website Data, or the terminal's Storage menu" >&2; exit 1 ;;
+  *) echo "diskutil: unknown verb $1 (diskutil help)" >&2; exit 1 ;;
+esac

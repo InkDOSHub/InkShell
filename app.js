@@ -509,7 +509,7 @@ function ukEngine() {
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
   const ss = (f) => { try { return f(sessionStorage); } catch (e) { return null; } };
   let leaving = false; addEventListener('pagehide', () => { leaving = true; }, { once: true });
-  import('./unkernel.js?v=250').then((mod) => {
+  import('./unkernel.js?v=251').then((mod) => {
     ss((s) => s.removeItem('uk-import-retry'));
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);
@@ -627,6 +627,7 @@ function start() {
     else if (m.type === 'ls') { if (nudgeProbe && m.items && $('dl').hidden) nudgeProbed(m); else dlShow(m); }
     else if (m.type === 'put-done') {
       if (pasteDone(m)) return;
+      if (shotDone(m)) return;
       const u = m.unpack;
       if (!typeWait) term.write('\r\n\x1b[2m[' + m.name + (!m.ok ? ': could not be saved in Linux' : u && u.to ? ' unpacked as ' + u.to + (u.kept ? ' (' + u.kept + ' file' + (u.kept > 1 ? 's' : '') + ' already there kept as ' + (u.kept > 1 ? 'they were' : 'it was') + ')' : '') : ' saved as ' + m.path + (u && u.err ? ' (not unpacked: ' + u.err + ')' : '')) + ']\x1b[0m\r\n');
       window.__putDone = (window.__putDone || 0) + 1;
@@ -1037,6 +1038,58 @@ function pasteDone(m) { // pbpaste: the text is in, then an empty FILE.ok tells 
   else pasteWait = null;
   return true;
 }
+/* MAC-CMDS3: screencapture FILE: the terminal's screen as PNG (a page cannot capture the device's screen). The page draws
+   the visible rows of the buffer (characters, colors, bold, inverse) on a canvas and writes the PNG to /tmp/.inkshot.PID,
+   then an empty .ok file; no tap, since it is the terminal's own text. */
+let shotWait = null;
+const shotPal = (() => {
+  const p = ['#000000', '#cd3131', '#0dbc79', '#e5e510', '#2472c8', '#bc3fbc', '#11a8cd', '#e5e5e5', '#666666', '#f14c4c', '#23d18b', '#f5f543', '#3b8eea', '#d670d6', '#29b8db', '#ffffff'];
+  const h = (n) => n.toString(16).padStart(2, '0'), lv = [0, 95, 135, 175, 215, 255];
+  for (let i = 0; i < 216; i++) p.push('#' + h(lv[Math.floor(i / 36)]) + h(lv[Math.floor(i / 6) % 6]) + h(lv[i % 6]));
+  for (let i = 0; i < 24; i++) { const g = h(8 + i * 10); p.push('#' + g + g + g); }
+  return p;
+})();
+function inkShot(path) {
+  const b = term.buffer.active, cols = term.cols, rows = term.rows, fs = term.options.fontSize || 14, sc = 2;
+  const cv = document.createElement('canvas'), x = cv.getContext('2d');
+  const font = (bold) => (bold ? 'bold ' : '') + fs * sc + 'px ' + term.options.fontFamily;
+  x.font = font(false);
+  const cw = Math.ceil(x.measureText('M').width), chh = Math.ceil(fs * sc * 1.2), pad = 8 * sc;
+  cv.width = cols * cw + pad * 2; cv.height = rows * chh + pad * 2;
+  const bg0 = (term.options.theme && term.options.theme.background) || '#000000', fg0 = '#e5e5e5';
+  x.fillStyle = bg0; x.fillRect(0, 0, cv.width, cv.height); x.textBaseline = 'top';
+  const col = (c, fg) => {
+    if (fg ? c.isFgDefault() : c.isBgDefault()) return null;
+    const v = fg ? c.getFgColor() : c.getBgColor();
+    if (fg ? c.isFgRGB() : c.isBgRGB()) return '#' + v.toString(16).padStart(6, '0');
+    return shotPal[v] || null;
+  };
+  const cell = b.getNullCell();
+  for (let y = 0; y < rows; y++) {
+    const line = b.getLine(b.viewportY + y); if (!line) continue;
+    for (let i = 0; i < cols; i++) {
+      const c = line.getCell(i, cell); if (!c || c.getWidth() === 0) continue;
+      let f = col(c, true) || fg0, g = col(c, false);
+      if (c.isInverse()) { const t = f; f = g || bg0; g = t; }
+      if (c.isBold() && !c.isFgRGB() && c.isFgPalette() && c.getFgColor() < 8) f = shotPal[c.getFgColor() + 8];
+      const px = pad + i * cw, py = pad + y * chh, w2 = cw * Math.max(1, c.getWidth());
+      if (g) { x.fillStyle = g; x.fillRect(px, py, w2, chh); }
+      const ch = c.getChars();
+      if (ch && ch !== ' ') { x.font = font(c.isBold()); x.fillStyle = c.isDim() ? f + '99' : f; x.fillText(ch, px, py + Math.round(fs * sc * 0.1)); }
+      if (c.isUnderline()) { x.fillStyle = f; x.fillRect(px, py + chh - sc * 2, w2, sc); }
+    }
+  }
+  cv.toBlob((blob) => {
+    shotWait = path;
+    if (w) w.postMessage({ type: 'put', name: path, file: new File([blob || new Blob([])], 'screen.png') });
+  }, 'image/png');
+}
+function shotDone(m) {
+  if (!shotWait || (m.path !== shotWait && m.path !== shotWait + '.ok')) return false;
+  if (m.path === shotWait) { if (w) w.postMessage({ type: 'put', name: shotWait + '.ok', file: new File([], 'ok') }); }
+  else shotWait = null;
+  return true;
+}
 term.parser.registerOscHandler(52, (data) => { // pbcopy: "c;BASE64" ("?" = a query: not answered)
   const b = data.slice(data.indexOf(';') + 1);
   if (b === '?' || b.length > 5600000) return true;
@@ -1061,6 +1114,7 @@ term.parser.registerOscHandler(1337, (data) => {
     pasteWait = v; if (w) w.postMessage({ type: 'put', name: v, file: new File([txt], 'paste.txt') });
   });
   else if (k === 'InkSay') { try { inkSay(v); } catch (e) {} } // an exception here would stop the terminal output
+  else if (k === 'InkShot' && /^\/tmp\/\.inkshot\.\d+$/.test(v)) { try { inkShot(v); } catch (e) {} }
   else if (k === 'InkPlay') { try { inkPlay(v); } catch (e) {} }
   else if (k === 'InkWake') cafSet(v === 'on');
   else if (k === 'InkRoom') { if (v.startsWith('auto:')) roomAuto(v.slice(5)); else if (v === 'auto-reset') roomAutoSet([]); else if (v === 'reload') { roomSay('automatic run: reloading the page'); setTimeout(() => location.reload(), 1500); } else if (v === 'report') roomReport(); else if (/^prog(end)?:\d+$/.test(v) && ROOMLAB) RoomLab.prog(v); else if (/^lab[23]?$/.test(v) && self.RoomLab) { roomSay('room lab: starting; the page changes and the tab closes by itself (tap ↻ if Safari shows "a problem occurred")'); setTimeout(() => RoomLab.begin(v), 2000); } else roomAsk(v === 'trim'); }

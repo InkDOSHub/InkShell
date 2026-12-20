@@ -1,0 +1,190 @@
+#!/bin/sh
+# osascript (macOS): run a small AppleScript, or JavaScript with -l JavaScript. There are no Mac apps here, so
+# "tell application" says so; what a script uses most works:
+#   display notification "text" [with title "T"] [subtitle "S"]   display dialog "Q" [default answer "x"]   display alert "A"
+#   say "hi" | beep [N] | delay N | log X | set the clipboard to X | the clipboard | do shell script "cmd"
+#   set NAME to X | return X | strings, numbers, & + - * / div mod, ( ), current date, "text" as number
+# The last result is printed, as on macOS: osascript -e '2 + 3' -> 5; osascript -e 'return "a" & "b"' -> ab
+usage() { echo "usage: osascript [-l AppleScript|JavaScript] [-e STATEMENT]... [FILE] [ARGS...]" >&2; }
+lang=AppleScript code= ne=0
+while [ $# -gt 0 ]; do
+  case $1 in
+    -e) [ $# -ge 2 ] || { usage; exit 1; }; if [ $ne = 0 ]; then code=$2; else code="$code
+$2"; fi; ne=1; shift 2 ;;
+    -l) [ $# -ge 2 ] || { usage; exit 1; }; lang=$2; shift 2 ;;
+    -s) shift 2 ;;
+    -i) shift ;;
+    -h|--help) usage; exit 0 ;;
+    --) shift; break ;;
+    -?*) echo "osascript: unknown option $1" >&2; usage; exit 1 ;;
+    *) break ;;
+  esac
+done
+if [ $ne = 0 ]; then
+  if [ $# -gt 0 ] && [ "$1" != - ]; then code=$(cat -- "$1") || exit 1; shift
+  else code=$(cat); [ $# -gt 0 ] && shift; fi
+fi
+case $lang in
+  JavaScript|javascript|JS|js)
+    command -v js > /dev/null || { echo "osascript: -l JavaScript needs js" >&2; exit 1; }
+    f=/tmp/.osa.$$.js; trap 'rm -f "$f"' EXIT
+    # JXA's last value is printed; here the code runs as a script and console.log prints
+    printf '%s\n' "$code" > "$f"; js "$f" "$@"; exit $? ;;
+  AppleScript|applescript) ;;
+  *) echo "osascript: unknown language $lang (AppleScript or JavaScript)" >&2; exit 1 ;;
+esac
+OSA_TTY=/dev/tty; { : > /dev/tty; } 2>/dev/null || OSA_TTY=/dev/stderr
+printf '%s\n' "$code" | awk -v tty="$OSA_TTY" -v nargs="$#" '
+function err(m, n) { printf "execution error: %s (%d)\n", m, n > "/dev/stderr"; failed = 1; exit 1 }
+function tok(   c, s, q) {
+  while (substr(S, P, 1) ~ /[ \t]/) P++
+  c = substr(S, P, 1)
+  if (c == "") { T = ""; TT = "end"; return }
+  if (c == "\"" || c == "\342") {
+    if (c == "\342") { P += 3 } else P++
+    s = ""
+    while (P <= length(S)) {
+      c = substr(S, P, 1)
+      if (c == "\\") { q = substr(S, P + 1, 1); s = s (q == "n" ? "\n" : q == "t" ? "\t" : q); P += 2; continue }
+      if (c == "\"") { P++; break }
+      if (c == "\342" && substr(S, P, 3) ~ /^\342\200[\234\235]$/) { P += 3; break }
+      s = s c; P++
+    }
+    T = s; TT = "str"; return
+  }
+  if (c ~ /[0-9.]/) { s = ""; while (substr(S, P, 1) ~ /[0-9.]/) { s = s substr(S, P, 1); P++ } T = s; TT = "num"; return }
+  if (c ~ /[A-Za-z_|]/) { s = ""; while (substr(S, P, 1) ~ /[A-Za-z0-9_|]/) { s = s substr(S, P, 1); P++ } T = tolower(s); TT = "word"; return }
+  if (substr(S, P, 2) ~ /^(<=|>=|\/=)$/) { T = substr(S, P, 2); P += 2; TT = "op"; return }
+  if (substr(S, P, 3) == "\342\211\240") { T = "/="; P += 3; TT = "op"; return }
+  T = c; P++; TT = "op"
+}
+function num(v) { return v + 0 }
+function fmt(v) { if (v ~ /^-?[0-9]+(\.[0-9]+)?$/ && v + 0 == int(v + 0) && length(v) < 16) return sprintf("%d", v + 0); return v }
+function isnum(v) { return v ~ /^-?([0-9]+\.?[0-9]*|\.[0-9]+)$/ }
+function shq(s) { gsub(/\047/, "\047\\\047\047", s); return "\047" s "\047" }
+function run(cmd,   l, o, n) { o = ""; n = 0; while ((cmd | getline l) > 0) { o = o (n++ ? "\r" : "") l } close(cmd); return o }
+function cdate(   d) { return run("date \"+%A, %-d %B %Y at %H:%M:%S\" 2>/dev/null || date") }
+function factor(   v, w) {
+  if (TT == "str") { v = T; tok(); return v }
+  if (TT == "num") { v = T; tok(); return v }
+  if (TT == "op" && T == "(") { tok(); v = expr(); if (T == ")") tok(); return v }
+  if (TT == "op" && T == "-") { tok(); return -num(factor()) }
+  if (TT == "op" && T == "{") { v = ""; tok(); while (TT != "end" && T != "}") { if (T == ",") { v = v ", "; tok(); continue } v = v expr() } if (T == "}") tok(); return v }
+  if (TT == "word") {
+    w = T
+    if (w == "current") { tok(); if (T == "date") tok(); return cdate() }
+    if (w == "the" ) { tok(); return factor() }
+    if (w == "clipboard") { tok(); return run("pbpaste") }
+    if (w == "do") { tok(); if (T == "shell") tok(); if (T == "script") tok(); v = expr(); return run("sh -c " shq(v)) }
+    if (w == "true" || w == "false") { tok(); return w }
+    if (w == "pi") { tok(); return "3.14159265359" }
+    if (w == "return" || w == "linefeed") { tok(); return "\n" }
+    if (w == "tab") { tok(); return "\t" }
+    if (w == "space") { tok(); return " " }
+    if (w == "quote") { tok(); return "\"" }
+    if (w == "length") { tok(); if (T == "of") tok(); v = factor(); return length(v) }
+    if (w == "item") { tok(); err("lists are not supported here", -1700) }
+    if (w == "application" || w == "app") { tok(); err("there are no Mac applications here (application \"" T "\")", -1728) }
+    tok()
+    if (w in V) return V[w]
+    if (w == "argv") return ARGVJ
+    err("The variable " w " is not defined.", -2753)
+  }
+  if (TT == "end") err("syntax error: Expected expression but found end of script.", -2741)
+  err("syntax error: A \"" T "\" can’t go here.", -2740)
+}
+function term(   v, o, r) {
+  v = factor()
+  while (1) {
+    if (TT == "word" && T == "as") { tok(); o = T; tok(); if (o == "number" || o == "integer" || o == "real") { if (!isnum(v)) err("Can’t make \"" v "\" into type " o ".", -1700); v = (o == "integer") ? int(v + 0.5) : v + 0 } continue }
+    if (TT == "op" && (T == "*" || T == "/")) { o = T; tok(); r = factor(); if (o == "/" && num(r) == 0) err("Can’t divide " fmt(v) " by zero.", -2701); v = (o == "*") ? num(v) * num(r) : num(v) / num(r); continue }
+    if (TT == "word" && (T == "div" || T == "mod")) { o = T; tok(); r = factor(); if (num(r) == 0) err("Can’t divide " fmt(v) " by zero.", -2701); v = (o == "div") ? int(num(v) / num(r)) : num(v) % num(r); continue }
+    if (TT == "op" && T == "^") { tok(); r = factor(); v = num(v) ^ num(r); continue }
+    return v
+  }
+}
+function sum(   v, o, r) {
+  v = term()
+  while (TT == "op" && (T == "+" || T == "-")) { o = T; tok(); r = term(); if (!isnum(v) || !isnum(r)) err("Can’t make \"" (isnum(v) ? r : v) "\" into type number.", -1700); v = (o == "+") ? num(v) + num(r) : num(v) - num(r) }
+  return v
+}
+function cmp(   v, o, r) {
+  v = sum()
+  while ((TT == "op" && T ~ /^(=|<|>|<=|>=|\/=)$/) || (TT == "word" && T == "is")) {
+    o = T; tok(); if (o == "is") { o = "="; if (T == "not") { o = "/="; tok() } else if (T == "equal") { tok(); if (T == "to") tok() } }
+    r = sum()
+    if (isnum(v) && isnum(r)) { v = num(v); r = num(r) }
+    v = (o == "=") ? v == r : (o == "/=") ? v != r : (o == "<") ? v < r : (o == ">") ? v > r : (o == "<=") ? v <= r : v >= r
+    v = v ? "true" : "false"
+  }
+  return v
+}
+function expr(   v) { v = cmp(); while (TT == "op" && T == "&") { tok(); v = fmt(v) fmt(cmp()) } return v }
+function stmt(line,   w, v, t, sub_, ans, btn, n, i, x) {
+  S = line; P = 1; tok()
+  if (TT == "end") return
+  w = T
+  if (w == "tell" || w == "activate" || w == "quit" || w == "launch" || w == "run") {
+    if (w == "tell") { tok(); if (T == "application" || T == "app") { tok(); x = T } else x = T; if (x == "system events" || tolower(x) == "finder") err("there are no Mac applications here (application \"" x "\"); try: open, pbcopy, say", -1728); err("there are no Mac applications here (application \"" x "\")", -1728) }
+    err("there are no Mac applications here", -1728)
+  }
+  if (w == "end" || w == "on" || w == "use") return
+  if (w == "set") {
+    tok(); if (T == "the") tok()
+    if (T == "clipboard") { tok(); if (T == "to") tok(); v = expr(); printf "%s", v | "pbcopy"; close("pbcopy"); RES = ""; return }
+    if (T == "volume") { RES = ""; print "osascript: the volume belongs to the device (its buttons)" > "/dev/stderr"; return }
+    x = T; tok(); if (T != "to") err("A syntax error: Expected \"to\".", -2741); tok(); V[x] = expr(); RES = V[x]; return
+  }
+  if (w == "copy") { tok(); v = expr(); if (T == "to") { tok(); x = T; tok(); V[x] = v; RES = v } return }
+  if (w == "display") {
+    tok(); x = T; tok()
+    if (x == "notification") {
+      v = expr(); t = ""; sub_ = ""
+      while (TT == "word") {
+        if (T == "with") { tok(); if (T == "title") { tok(); t = expr() } continue }
+        if (T == "subtitle") { tok(); sub_ = expr(); continue }
+        if (T == "sound") { tok(); if (T == "name") tok(); expr(); continue }
+        break
+      }
+      printf "\033[33m[%s%s%s]\033[0m\r\n", (t != "" ? t ": " : ""), (sub_ != "" ? sub_ " — " : ""), v > tty; close(tty)
+      printf "\a" > tty; close(tty); RES = ""; return
+    }
+    if (x == "dialog" || x == "alert") {
+      v = expr(); ans = "-"; btn = "OK"; t = ""
+      while (TT != "end") {
+        if (TT == "word" && T == "default") { tok(); if (T == "answer") { tok(); ans = expr() } else if (T == "button") { tok(); btn = expr() } continue }
+        if (TT == "word" && T == "buttons") { tok(); if (T == "{") { tok(); while (TT != "end" && T != "}") { if (T == ",") { tok(); continue } btn = expr() } if (T == "}") tok() } continue }
+        if (TT == "word" && T == "message") { tok(); v = v "\n" expr(); continue }
+        if (TT == "word" && (T == "with" || T == "giving")) { tok(); if (T == "title") { tok(); t = expr() } else if (T == "icon") { tok(); tok() } else tok(); continue }
+        tok()
+      }
+      printf "\r\n\033[1m%s%s\033[0m\r\n", (t != "" ? t ": " : ""), v > tty
+      if (ans != "-") { printf "%s [%s]: ", "answer", ans > tty; close(tty); if ((getline l < "/dev/tty") > 0 && l != "") ans = l; close("/dev/tty") }
+      else { printf "press Enter for %s ", btn > tty; close(tty); getline l < "/dev/tty"; close("/dev/tty") }
+      RES = "button returned:" btn (ans != "-" ? ", text returned:" ans : ""); return
+    }
+    err("display " x ": not available here", -1708)
+  }
+  if (w == "say") { tok(); v = expr(); while (TT != "end") tok(); system("say " shq(v)); RES = ""; return }
+  if (w == "beep") { tok(); n = (TT == "end") ? 1 : num(expr()); for (i = 0; i < n; i++) printf "\a" > tty; close(tty); RES = ""; return }
+  if (w == "delay") { tok(); v = (TT == "end") ? 0 : num(expr()); system("sleep " v); RES = ""; return }
+  if (w == "log") { tok(); v = expr(); print "(*" fmt(v) "*)" > "/dev/stderr"; return }
+  if (w == "return") { tok(); RES = (TT == "end") ? "" : expr(); DONE = 1; return }
+  if (w == "get") { tok(); RES = expr(); return }
+  RES = expr()
+  if (TT != "end") err("A syntax error: Expected end of line but found \"" T "\".", -2741)
+}
+{ L[++NL] = $0 }
+END {
+  if (failed) exit 1
+  ARGVJ = ""
+  for (i = 1; i <= NL; i++) {
+    s = L[i]; sub(/^[ \t]+/, "", s)
+    while (s ~ /¬$/ && i < NL) { sub(/¬$/, " ", s); i++; s = s L[i] }
+    if (s ~ /^(--|#)/ || s == "") continue
+    stmt(s)
+    if (failed) exit 1
+    if (DONE) break
+  }
+  if (RES != "") print fmt(RES)
+}'
