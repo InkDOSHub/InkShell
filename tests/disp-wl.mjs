@@ -1,0 +1,79 @@
+// item DISP-WL (EXE-WEB proof 2): ?wl=1 (+ ?vk=1) shows the guest's Wayland apps as windows over the terminal (wl.js,
+// vendor/wland). Checks: the relay is written and started, `wland vkcube` opens a window, frames reach it (commits,
+// Vulkan external images), a screenshot of it. Based on tests/vk-on.mjs.
+// (VK-ON header follows)
+// item VK-ON (EXE-WEB proof 1): with ?vk=1 the guest gets the engine's Vulkan (ICD libvulkan_kw.so -> vsock -> a WebGPU renderer
+// on the page, SPIR-V -> WGSL by vendor/unkernel/kwvk-naga.wasm). Checks: vulkaninfo names the kwvk device, a Vulkan program
+// draws (vkcube headless frames, if this vkcube has a headless mode), and without ?vk=1 the ICD stays off as before.
+// CI Chromium (WebGPU on SwiftShader). usage: BROWSER=chromium VK=1 node tests/vk-on.mjs
+import http from 'node:http';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const pw = await import(process.env.PW || 'playwright');
+const WK = process.env.BROWSER === 'webkit', TAG = WK ? '[CI-WebKit]' : '[CI-Chromium]', VK = process.env.VK !== '0';
+const CI_RELAY = process.env.CI_RELAY || 'wss://wisp-ci.feitores-varanda-0a.workers.dev/', TSK_PASS = '1x00000000000000000000BB';
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.txt': 'text/plain' };
+const root = process.cwd(), PORT = 8142;
+const srv = http.createServer((req, res) => {
+  const u = new URL(req.url, 'http://x'), p = path.join(root, decodeURIComponent(u.pathname));
+  if (!p.startsWith(root) || !fs.existsSync(p) || !fs.statSync(p).isFile()) { res.writeHead(404); res.end(); return; }
+  const size = fs.statSync(p).size, h = { 'content-type': TYPES[path.extname(p)] || 'application/octet-stream', 'accept-ranges': 'bytes', 'cache-control': 'no-store' };
+  const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+  if (m) {
+    const a = m[1] ? +m[1] : size - +m[2], b = m[1] && m[2] ? Math.min(+m[2], size - 1) : size - 1;
+    res.writeHead(206, { ...h, 'content-range': `bytes ${a}-${b}/${size}`, 'content-length': b - a + 1 });
+    fs.createReadStream(p, { start: a, end: b }).pipe(res);
+  } else { res.writeHead(200, { ...h, 'content-length': size }); fs.createReadStream(p).pipe(res); }
+}).listen(PORT);
+const checks = []; let err = '';
+const ok = (name, pass, info) => { checks.push({ name, pass: !!pass, info }); console.log(`${pass ? 'OK  ' : 'FAIL'} ${name}: ${info}`); };
+const args = WK ? [] : ['--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader', '--ignore-gpu-blocklist'];
+const ctx = await (WK ? pw.webkit : pw.chromium).launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 'wl-')), { headless: process.env.HEADED !== '1', viewport: { width: 1200, height: 900 }, args, ...(process.env.PW_CHANNEL ? { channel: process.env.PW_CHANNEL } : {}) });
+const p = ctx.pages()[0] || await ctx.newPage();
+const vkLog = [];
+p.on('console', (m) => { const t = m.text(); if (/\bvk\b|wayland/.test(t)) { vkLog.push(t); console.log('LOG', t.slice(0, 240)); } });
+p.on('pageerror', (e) => console.log('PAGEERR', String(e).slice(0, 200)));
+p.on('dialog', (d) => d.accept().catch(() => {}));
+const screen = () => p.evaluate(() => { const b = term.buffer.active; let s = ''; for (let i = 0; i < b.length; i++) s += (b.getLine(i)?.translateToString(true) || '') + '\n'; return s; });
+let n = 0;
+async function run(cmd, ms) { // the end marker is built by the shell, so the typed line never matches it
+  const k = ++n, t0 = Date.now();
+  await p.evaluate(() => term.clear());
+  await p.evaluate((t) => send(t), `clear; ${cmd}; echo VK${k}-$((1+1))E\r`);
+  let out = '';
+  for (;;) { out = await screen(); if (out.includes(`VK${k}-2E`) || Date.now() - t0 > ms) break; await p.waitForTimeout(500); }
+  return { out: out.slice(0, Math.max(0, out.indexOf(`VK${k}-2E`)) || undefined), s: Math.round((Date.now() - t0) / 100) / 10, done: out.includes(`VK${k}-2E`) };
+}
+let info = {};
+try {
+  const net = `&wisp=${encodeURIComponent(CI_RELAY)}&tsk=${TSK_PASS}`;
+  await p.goto(`http://localhost:${PORT}/index.html?engine=unkernel&wl=1${VK ? '&vk=1' : ''}${net}`);
+  await p.evaluate(() => { if (!w) $('start').click(); });
+  await p.waitForFunction(() => !!w && bootTail === null, null, { timeout: 240000, polling: 500 });
+  await p.waitForTimeout(3000);
+  for (let i = 0; i < 20 && !(await run('echo READY$((40+2))', 20000)).out.includes('READY42'); i++) await p.waitForTimeout(2000);
+  const rel = await run('for i in $(seq 20); do ps | grep -q "[w]landr" && break; sleep 1; done; ps | grep -q "[w]landr" && echo RELAY=up; /usr/lib/kw/wlandr --version | grep -o external-buffers', 60000);
+  ok('the relay is installed and running', /RELAY=up/.test(rel.out) && /external-buffers/.test(rel.out), rel.out.trim().split('\n').slice(-2).join(' | ').slice(0, 200));
+  const add = await run('for i in $(seq 30); do apk add -q vulkan-loader vulkan-tools 2>&1 | tail -2; command -v vkcube >/dev/null && break; sleep 3; done; command -v vkcube >/dev/null; echo RC=$?', 600000);
+  ok('apk add vulkan-loader vulkan-tools', add.done && /RC=0/.test(add.out), `${add.s} s`);
+  await p.evaluate((t) => send(t), 'wland vkcube > /tmp/vkcube.log 2>&1 &\r');
+  let st = null;
+  for (let i = 0; i < 90; i++) { st = await p.evaluate(() => self.__inkWl && { ...self.__inkWl.stats, list: self.__inkWl.windows() }); if (st && st.windows > 0 && st.commits > 20) break; await p.waitForTimeout(1000); }
+  info.wl = JSON.stringify(st);
+  ok('vkcube opens a window over the terminal', st && st.windows > 0, info.wl);
+  ok('frames reach the window', st && st.commits > 20, `commits ${st && st.commits}, Vulkan external images ${st && st.extImages}`);
+  const shot = path.join(process.env.SHOT_DIR || os.tmpdir(), `disp-wl-${WK ? 'webkit' : 'chromium'}.png`);
+  await p.screenshot({ path: shot }); info.screenshot = shot;
+  const log = await run('pkill vkcube; sleep 1; tail -5 /tmp/vkcube.log', 30000);
+  info.vkcubeLog = log.out.trim().split('\n').slice(-3).join(' | ').slice(0, 240);
+  await run('apk del -q vulkan-loader vulkan-tools; echo RC=$?', 120000);
+} catch (e) { err = String(e && e.message || e); console.log('ERROR', err); }
+const pass = !err && checks.length > 0 && checks.every((c) => c.pass);
+console.log('\n=== SUMMARY ===');
+console.log(`${TAG} DISP-WL vk=${VK ? 1 : 0}: ${pass ? 'OK' : 'FAIL'} (${checks.filter((c) => c.pass).length}/${checks.length} checks${err ? ', error: ' + err : ''})`);
+for (const [k, v] of Object.entries(info)) console.log(`${k}: ${v}`);
+console.log(pass ? 'RESULT OK' : 'RESULT FAIL');
+await ctx.close(); srv.close();
+process.exit(pass ? 0 : 1);

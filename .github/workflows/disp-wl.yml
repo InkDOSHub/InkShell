@@ -1,0 +1,31 @@
+name: DISP-WL Wayland windows (vkcube)
+# Item DISP-WL (EXE-WEB proof 2): ?wl=1&vk=1 shows the guest's Wayland apps over the terminal (wl.js, vendor/wland):
+# the relay is written and started, `wland vkcube` opens a window and its frames arrive as Vulkan external images.
+# Chromium headed under Xvfb (headless Chromium loses its SwiftShader WebGPU device on canvas use). tests/disp-wl.mjs
+on:
+  pull_request:
+    paths: ['tests/disp-wl.mjs', '.github/workflows/disp-wl.yml', 'wl.js', 'unkernel.js', 'vendor/wland/**', 'vendor/unkernel/**']
+  workflow_dispatch:
+jobs:
+  disp-wl:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: syntax
+        run: node --check tests/disp-wl.mjs && node --check wl.js && node --check unkernel.js
+      - name: Playwright 1.65.1 (Chromium)
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps chromium'
+      - name: DISP-WL [CI-Chromium]
+        timeout-minutes: 15
+        env: { BROWSER: chromium, VK: '1', HEADED: '1', SHOT_DIR: '${{ runner.temp }}' }
+        run: timeout 850 xvfb-run -a -s "-screen 0 1280x1024x24" node tests/disp-wl.mjs 2>&1 | tee wl.log; grep -q 'RESULT OK' wl.log
+      - name: Summary
+        if: always()
+        run: sed -n '/=== SUMMARY ===/,$p' wl.log | tail -n 12
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: disp-wl-screenshot, path: '${{ runner.temp }}/disp-wl-*.png', if-no-files-found: ignore }
