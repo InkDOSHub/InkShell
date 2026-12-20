@@ -69,6 +69,7 @@ Short on purpose (owner 14/12: simplify). Every finished item, all old queues, p
 
 | Item | Idea |
 |---|---|
+| EXE-WEB | owner goal 20/12: run Windows .exe (games) in the browser, using the terminal or what it taught. Winlator's way (Box64 JIT to native ARM + DXVK/Turnip Vulkan) cannot work in a page (no native JIT, no Vulkan). Path to measure first: Boxedwine (Wine + x86 emulation in WebAssembly, WebGL; GPL: catalog/Hub app only, source published); x86 was dropped by X86-OUT, so it reopens only with new numbers. Phase 1 = one light old program on the owner's iPad (XeOS) and iPhone: start time, fps, memory |
 | SHORT-PROGS | many short programs in a row are 2-9x a-Shell (owner: probably not worth it) |
 | BOOT-CACHE | after a start that does not reach the prompt, fetch the engine files again (PR #553, closed) |
 | SEC6 | terminal on its own origin (storage separate from the other Hub apps); measure data migration first |
