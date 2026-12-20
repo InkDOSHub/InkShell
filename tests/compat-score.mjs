@@ -53,7 +53,7 @@ try {
 } catch (e) { err = String(e && e.stack || e).slice(0, 300); }
 const s1 = (/^COMPAT.*$/m.exec(out1) || [''])[0], s2 = (out2.match(/^COMPAT.*$/gm) || []).pop() || '';
 const sum = ['=== SUMMARY ===', `${TAG} COMPAT-SCORE: everyday Linux and macOS Terminal commands, each run and its result checked (tests/compat/compat.sh)`,
-  out1, out2 ? '--- with --install (apk add of the missing packages) ---\n' + out2.split('--- after apk add')[1] : '',
+  out1, out2 ? '--- with --install (apk add of the missing packages) ---\n' + ((/--- apk add[^]*?(?=--- after apk add)/.exec(out2) || [''])[0]) + out2.split('--- after apk add')[1] : '',
   `out of the box: ${s1 || 'missing'}`, out2 ? `after apk add: ${s2 || 'missing'}` : '',
   `RESULT ${!err && s1 && (process.env.INSTALL === '0' || s2) ? 'OK (measure)' : 'FAIL'}${err ? '; ERROR ' + err : ''}`].filter(Boolean).join('\n');
 console.log(sum);
