@@ -46,6 +46,8 @@ try {
   await p.waitForFunction(() => !!w && bootTail === null, null, { timeout: 240000, polling: 500 });
   await p.waitForTimeout(3000);
   await run('mkdir -p /tmp/cc && cd /tmp/cc', 20000);
+  const d = await run('df -k / /data 2>&1; du -xsk /data/* /data/distros/alpine/* /data/distros/alpine/upper/* 2>/dev/null | sort -n | tail -12; swapon -s 2>&1 | tail -3; ls -la /data | head -20', 120000);
+  console.log('DISK:\n' + d.out.trim());
   // the same batch COMPAT-SCORE --install adds (clang among 16 packages), whole output kept
   let r = await run('apk add zip nano bash file git python3 sqlite jq clang make rsync openssh-client htop openrc xz zsh > /tmp/apk.txt 2>&1; echo RC=$?; grep -v -E "^\\([0-9]+/[0-9]+\\) Installing" /tmp/apk.txt | tail -n 40; ls -la /usr/local/bin/cc /usr/local/bin/clang 2>&1; command -v cc; echo CV=$?', 1800000);
   ok('apk add clang', r.done && /CV=0/.test(r.out), `${r.s} s, ${tail(r)}`);
