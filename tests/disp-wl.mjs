@@ -49,7 +49,7 @@ async function run(cmd, ms) { // the end marker is built by the shell, so the ty
 let info = {};
 try {
   const net = `&wisp=${encodeURIComponent(CI_RELAY)}&tsk=${TSK_PASS}`;
-  await p.goto(`http://localhost:${PORT}/index.html?engine=unkernel&wl=1${VK ? '&vk=1' : ''}${net}`);
+  await p.goto(`http://localhost:${PORT}/index.html?engine=unkernel&wl=1${VK ? '&vk=1' : ''}${process.env.WLEXT === '0' ? '&wlext=0' : ''}${net}`);
   await p.evaluate(() => { if (!w) $('start').click(); });
   await p.waitForFunction(() => !!w && bootTail === null, null, { timeout: 240000, polling: 500 });
   await p.waitForTimeout(3000);
