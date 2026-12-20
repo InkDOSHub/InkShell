@@ -15,13 +15,14 @@ jobs:
       matrix: ${{ steps.p.outputs.matrix }}
       cts: ${{ steps.p.outputs.cts }}
       any: ${{ steps.p.outputs.any }}
+      wk: ${{ steps.p.outputs.wk }}
     steps:
       - uses: actions/checkout@v5
       - id: p
         run: |
-          m=$(grep -vE '^(#|cts|$)' tests/exe-web/run.txt | awk -F: '{printf "%s{\"mode\":\"%s\",\"game\":\"%s\"}", (NR>1?",":""), $1, $2}')
+          m=$(grep -vE '^(#|cts|wkgpu|$)' tests/exe-web/run.txt | awk -F: '{printf "%s{\"mode\":\"%s\",\"game\":\"%s\"}", (NR>1?",":""), $1, $2}')
           echo "matrix={\"include\":[$m]}" >> "$GITHUB_OUTPUT"; echo "any=$([ -n "$m" ] && echo yes || echo no)" >> "$GITHUB_OUTPUT"
-          echo "cts=$(grep -qx cts tests/exe-web/run.txt && echo yes || echo no)" >> "$GITHUB_OUTPUT"; cat "$GITHUB_OUTPUT"
+          echo "cts=$(grep -qx cts tests/exe-web/run.txt && echo yes || echo no)" >> "$GITHUB_OUTPUT"; echo "wk=$(grep -qx wkgpu tests/exe-web/run.txt && echo yes || echo no)" >> "$GITHUB_OUTPUT"; cat "$GITHUB_OUTPUT"
   cts-build:
     needs: plan
     if: needs.plan.outputs.cts == 'yes'
@@ -91,3 +92,18 @@ jobs:
       - name: Summary
         if: always()
         run: sed -n '/=== SUMMARY ===/,$p' m.log | tail -n 20
+
+  wk-gpu:
+    needs: plan
+    if: needs.plan.outputs.wk == 'yes'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
+      - name: WebKit WebGPU headless
+        run: node tests/exe-web/wk-gpu.mjs || true
+      - name: WebKit WebGPU headed (Xvfb)
+        run: HEADED=1 xvfb-run -a node tests/exe-web/wk-gpu.mjs
