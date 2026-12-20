@@ -1,0 +1,10 @@
+#!/bin/sh
+# InkShell (MIT): BusyBox df, plus one line on a terminal about the /data reserve (DISK-REAL, owner 20/12). The reserve file
+# (/data/.inksoc-reserve, inksoc-uk-setup) holds the space this browser does not let the site store: its blocks are marked,
+# never written, and cost nothing on the device, but df counts them as Used. Pipes and scripts get plain df.
+/bin/busybox df "$@"; rc=$?
+if [ -t 1 ] && [ -e /data/.inksoc-reserve ]; then
+  r=$(/bin/busybox du -k /data/.inksoc-reserve 2> /dev/null | /bin/busybox cut -f1)
+  case "$r" in ''|*[!0-9]*) ;; *) [ "$r" -gt 0 ] && printf '\033[2m(/data: %s MB of Used is a reserve, not your files: space this browser does not let the site store, never written; real room: %s)\033[0m\n' $((r / 1024)) "$(cat /run/inksoc-room 2> /dev/null | /bin/busybox sed 's/^\/data: //; s/ (.*//')" ;; esac
+fi
+exit $rc
