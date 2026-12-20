@@ -10,6 +10,17 @@ jobs:
   disp-wl:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    # WL-WEBKIT: WebKit rows are information only (the owner's iPhone lost the device at the first window, 20/12)
+    continue-on-error: ${{ matrix.browser == 'webkit' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { browser: chromium, wlext: '1' }
+          - { browser: chromium, wlext: '0' }
+          - { browser: webkit, wlext: '1' }
+          - { browser: webkit, wlext: '0' }
+    name: disp-wl ${{ matrix.browser }} wlext=${{ matrix.wlext }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -18,14 +29,14 @@ jobs:
         run: node --check tests/disp-wl.mjs && node --check wl.js && node --check unkernel.js
       - name: Playwright 1.65.1 (Chromium)
         timeout-minutes: 12
-        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps chromium'
-      - name: DISP-WL [CI-Chromium]
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps ${{ matrix.browser }}'
+      - name: DISP-WL [${{ matrix.browser }}]
         timeout-minutes: 15
-        env: { BROWSER: chromium, VK: '1', HEADED: '1', SHOT_DIR: '${{ runner.temp }}' }
+        env: { BROWSER: '${{ matrix.browser }}', WLEXT: '${{ matrix.wlext }}', VK: '1', HEADED: '1', SHOT_DIR: '${{ runner.temp }}' }
         run: timeout 850 xvfb-run -a -s "-screen 0 1280x1024x24" node tests/disp-wl.mjs 2>&1 | tee wl.log; grep -q 'RESULT OK' wl.log
       - name: Summary
         if: always()
         run: sed -n '/=== SUMMARY ===/,$p' wl.log | tail -n 12
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: disp-wl-screenshot, path: '${{ runner.temp }}/disp-wl-*.png', if-no-files-found: ignore }
+        with: { name: 'disp-wl-${{ matrix.browser }}-${{ matrix.wlext }}', path: '${{ runner.temp }}/disp-wl-*.png', if-no-files-found: ignore }

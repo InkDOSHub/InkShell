@@ -35,44 +35,61 @@ function handleSource(vm) {
   return { open, close, view, readv, read };
 }
 
-// the layer over the terminal: shown while a window is open, hidden with its button (the windows keep running)
-function makeLayer() {
+// back to the terminal: Safari keeps the focus on wland's hidden key sink when its layer is hidden, so the keys (and a
+// hardware keyboard's ^C) went on to the window, not the shell (owner's iPad, 20/12: the terminal's cursor stayed hollow)
+const toTerminal = () => {
+  try { const a = document.activeElement; if (a && a !== document.body && a.blur) a.blur(); } catch (e) {}
+  try { if (typeof term !== 'undefined' && term.focus) term.focus(); } catch (e) {} // app.js's xterm (a global of the page)
+};
+
+// the layer over the terminal: shown while a window is open, hidden with its button (the windows keep running);
+// Close asks the windows to close (xdg close: vkcube and most apps quit on it)
+function makeLayer(onClose) {
   const st = document.createElement('style');
   st.textContent = '#wl-layer{position:fixed;inset:0;z-index:50;background:#000;display:none}#wl-layer.on{display:block}' +
     '#wl-desk{position:absolute;inset:0;overflow:hidden}' +
     '.wl-btn{position:fixed;z-index:51;top:calc(8px + env(safe-area-inset-top));right:8px;font:13px -apple-system,system-ui,sans-serif;' +
-    'background:rgba(30,32,38,.85);color:#e7e9ee;border:1px solid #444;border-radius:14px;padding:5px 11px;display:none}.wl-btn.on{display:block}';
+    'background:rgba(30,32,38,.85);color:#e7e9ee;border:1px solid #444;border-radius:14px;padding:5px 11px;display:none}.wl-btn.on{display:block}' +
+    '.wl-btn.wl-x{right:auto;left:8px}';
   document.head.append(st);
   const layer = document.createElement('div'); layer.id = 'wl-layer';
   const desk = document.createElement('div'); desk.id = 'wl-desk'; layer.append(desk);
   const hide = document.createElement('button'); hide.className = 'wl-btn'; hide.textContent = 'Terminal';
   const show = document.createElement('button'); show.className = 'wl-btn'; show.textContent = 'Windows';
-  document.body.append(layer, hide, show);
+  const close = document.createElement('button'); close.className = 'wl-btn wl-x'; close.textContent = '✕ Close';
+  document.body.append(layer, hide, show, close);
   let count = 0, hidden = false;
   const draw = () => {
     const vis = count > 0 && !hidden;
-    layer.classList.toggle('on', vis); hide.classList.toggle('on', vis); show.classList.toggle('on', count > 0 && hidden);
+    layer.classList.toggle('on', vis); hide.classList.toggle('on', vis); close.classList.toggle('on', vis); show.classList.toggle('on', count > 0 && hidden);
     show.textContent = 'Windows (' + count + ')';
   };
-  hide.onclick = () => { hidden = true; draw(); };
+  hide.onclick = () => { hidden = true; draw(); toTerminal(); };
+  close.onclick = () => { onClose(); };
   show.onclick = () => { hidden = false; draw(); };
-  return { desk, setCount(n) { if (n > count) hidden = false; count = n; draw(); }, dispose() { layer.remove(); hide.remove(); show.remove(); st.remove(); } };
+  return {
+    desk,
+    setCount(n) { const was = count > 0 && !hidden; if (n > count) hidden = false; count = n; draw(); if (was && n === 0) toTerminal(); },
+    dispose() { layer.remove(); hide.remove(); show.remove(); close.remove(); st.remove(); },
+  };
 }
 
 // listen for the relay; returns stop(), or null without vsock or shm
-export function attachWayland(vm, { log = () => {}, base = location.href } = {}) {
+export function attachWayland(vm, { log = () => {}, base = location.href, ext = true } = {}) {
   if (!vm.vsock || !vm.shm) return null;
   let stopped = false, wl = null, loading = false, pending = null, idle = null, layer = null;
   const stats = { windows: 0, commits: 0, ext: 0, extImages: 0, state: 'listening' };
   const take = () => { const c = pending; pending = null; if (c) return Promise.resolve(c); if (stopped) return Promise.resolve(null); return new Promise((r) => { idle = r; }); };
-  const link = { [Symbol.asyncIterator]: () => ({ next: async () => { const c = await take(); return c ? { value: c, done: false } : { value: undefined, done: true }; } }), close: () => listener.close() };
-  const vk = vm.vk;
+  const link = { [Symbol.asyncIterator]: () => ({ next: async () => { const c = await take(); return c ? { value: c, done: false } : { value: undefined, done: true }; } }), close: () => { const r = idle; idle = null; if (r) r(null); } }; // wland disposed: end its wait, keep the port (a failed start is retried)
+  // ext false (?wlext=0): no external buffers offered, so the kw ICD reads each frame back into a wl_shm buffer (slower, no GPU image hand-off)
+  const vk = ext ? vm.vk : null;
   const load = async (first) => {
     loading = true; pending = first; stats.state = 'loading';
     log('[wayland] the relay connected (vsock port ' + WAYLAND_PORT + '); loading wland' + (vk ? ' (Vulkan windows by external buffers)' : ''));
+    if (self.__inkWlFailOnce) { self.__inkWlFailOnce = false; throw new Error('test: a failed start'); } // tests/disp-wl.mjs: the retry path
     const W = await import(new URL('vendor/wland/client.mjs?v=' + WL_V, base).href);
     if (stopped) return;
-    layer = makeLayer();
+    layer = makeLayer(() => { if (wl) for (const x of wl.windows()) { try { x.close(); } catch (e) {} } });
     const started = new WeakSet();
     wl = await W.createWland({
       container: layer.desk,
@@ -95,12 +112,28 @@ export function attachWayland(vm, { log = () => {}, base = location.href } = {})
     loading = false;
   };
   const listener = vm.vsock.listen(WAYLAND_PORT);
+  // WL-OFFLINE (owner 20/12, iPhone in airplane mode: `wland vkcube` found no page): fetch the compositor's files once
+  // while the network is there, so the service worker has them (versioned: kept, never fetched again) and a first window
+  // opened later without the network still loads; ~0.6 MB, only with ?wl=1
+  setTimeout(() => {
+    if (stopped || wl || loading) return;
+    import(new URL('vendor/wland/client.mjs?v=' + WL_V, base).href).catch((e) => log('[wayland] could not fetch wland now (' + ((e && e.message) || e) + '): open the page once with the network before using windows offline'));
+    fetch(new URL('vendor/wland/wland.wasm?v=' + WL_V, base).href).then((r) => r.arrayBuffer()).catch(() => {});
+  }, 8000);
   (async () => {
     for (;;) {
       const c = await listener.accept();
       if (!c || stopped) return;
       if (idle) { const r = idle; idle = null; r(c); }
-      else if (!wl && !loading) load(c).catch((e) => { loading = false; pending = null; stats.state = 'failed: ' + ((e && e.message) || e); try { c.reset(); } catch (x) {} listener.close(); log('[wayland] wland did not load (' + ((e && e.message) || e) + '); the relay\'s connections are refused'); });
+      // a failed load (owner's iPhone 20/12: the relay saw the page attach, then detach) used to close the port for good,
+      // so every later app was refused; now the next app tries again, and the reason is in the terminal
+      else if (!wl && !loading) load(c).catch((e) => {
+        loading = false; pending = null; stats.state = 'failed: ' + ((e && e.message) || e); stats.fails = (stats.fails || 0) + 1;
+        try { if (wl) wl.dispose(); } catch (x) {} wl = null;
+        if (layer) { layer.dispose(); layer = null; }
+        try { c.reset(); } catch (x) {}
+        log('[wayland] wland did not start: ' + String((e && (e.stack || e.message)) || e).slice(0, 400) + ' (the next app tries again)');
+      });
       else { try { c.reset(); } catch (x) {} log('[wayland] a second relay connection: refused (one at a time)'); }
     }
   })();
