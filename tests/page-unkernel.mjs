@@ -276,7 +276,8 @@ try {
 
   // apk add jq: the WebAssembly catalog build, run through inkwasi
   let t1 = Date.now();
-  await send(`apk add jq 2>&1 | tail -n 3; echo '{"a":[1,2,3]}' | jq -c '.a|map(.*2)'; echo jq-rc=$?\r`);
+  // item PREINSTALL: jq may already be there (pre-installed at the first quiet moment); remove it so the install path is measured
+  await send(`apk del -q jq > /dev/null 2>&1; apk add jq 2>&1 | tail -n 3; echo '{"a":[1,2,3]}' | jq -c '.a|map(.*2)'; echo jq-rc=$?\r`);
   check(await untilAll(/OK: jq installed[\s\S]*\[2,4,6\]\s*\njq-rc=0/, 180000), 'apk add jq (WebAssembly catalog) + jq runs: [2,4,6]');
   jqMs = Date.now() - t1;
 
