@@ -21,7 +21,10 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$op" ] && [ $# -gt 0 ] || { usage >&2; exit 1; }
 case $fmt in ''|json|xml1|binary1) ;; *) echo "plutil: unknown format $fmt (json, xml1, binary1)" >&2; exit 1 ;; esac
-if command -v python3 >/dev/null 2>&1; then
+# the flat XML plists of `defaults` need no python3 (it may be a big first download); others go to python3 when there is one
+flat=1
+for f in "$@"; do grep -q '<plist' "$f" 2>/dev/null && ! grep -q '<array\|<data>\|<date>' "$f" && [ "$(grep -c '<dict' "$f")" -le 1 ] || flat=; done
+if [ -z "$flat" ] && command -v python3 >/dev/null 2>&1; then
   exec python3 - "$op" "$fmt" "$out" "$pretty" "$@" <<'PY'
 import sys, plistlib, json, datetime, base64
 op, fmt, out, pretty, files = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5:]
@@ -55,7 +58,7 @@ for f in files:
     else:
         dst = out or f
         if out == "-": dst = None
-        if fmt == "json": b = json.dumps(jsonable(data), indent=2 if pretty else None, ensure_ascii=False).encode()
+        if fmt == "json": b = json.dumps(jsonable(data), indent=2 if pretty else None, separators=None if pretty else (",", ":"), ensure_ascii=False).encode()
         else: b = plistlib.dumps(data, fmt=plistlib.FMT_BINARY if fmt == "binary1" else plistlib.FMT_XML)
         if dst is None: sys.stdout.buffer.write(b)
         else:

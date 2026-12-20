@@ -85,7 +85,7 @@ try {
   r = await run('networkQuality -h >/dev/null; echo H=$?; networkQuality -d; echo NQ=$?', 120000);
   const nq = /Downlink capacity: [0-9.]+ Mbps/.test(r.out);
   ok(nq ? 'networkQuality (speed measured)' : 'networkQuality: ends cleanly through the CI relay', r.done && /H=0/.test(r.out) && (nq || (/no answer/.test(r.out) && r.s < 75)), `${r.s} s, ${tail(r)}`);
-  r = await run('echo HELP=$(help mac 2>&1 | grep -c "sips\\|textutil\\|afplay\\|defaults\\|xattr")$(man plutil 2>&1 | grep -c plutil)', 30000);
+  r = await run('echo HELP=$(inksoc-help mac 2>&1 | grep -c "sips\\|textutil\\|afplay\\|defaults\\|xattr")$(man plutil 2>&1 | grep -c plutil)', 30000);
   ok('help mac / man plutil', r.done && /HELP=[1-9][1-9]/.test(r.out), (/HELP=\d*/.exec(r.out) || ['HELP=?'])[0]);
   await run('cd /; rm -rf /tmp/m2; defaults delete com.ink.t', 20000);
 } catch (e) { err = String(e && e.stack || e).slice(0, 300); }
