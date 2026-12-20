@@ -658,12 +658,14 @@ export function boot({ emit }) {
       // /var/lib/inksoc-wasm/.stale, which the next boot's welcome lines show (never mid-command). REFRESH-QUIET (owner's iPhone 12/12:
       // realbench during the first refresh, sqlite 520 -> 1640 ms on 1 CPU): it starts only after 15 s without terminal output or keys
       // (WebAssembly programs run in page Workers, outside the guest's load average, so the guest cannot tell)
-      const quiet = () => { if (!vm || dead) return; if (performance.now() - ioAt < 15000) { setTimeout(quiet, 5000); return; }
-        // PREINSTALL (owner 20/12): git, python3, jq, sqlite3, bash, nano, make, file, xz, zip ready out of the box (~100-byte stubs from
-        // the mirror, once per name), first in the same quiet moment: at boot it competed with the first commands (CI: the console
-        // shell's restart timed out, an apk add of the test met it)
-        root((mst.list ? '/usr/local/sbin/inksoc-preinstall > /dev/null 2>&1 < /dev/null; ' : '') + 'INKSOC_MIRROR_ONLY=1 /usr/local/bin/apk wasm-refresh > /dev/null 2>&1 < /dev/null', [], { timeout: 600000 }).catch(() => {}); };
-      quiet();
+      // PREINSTALL (owner 20/12): git, python3, jq, sqlite3, bash, nano, make, file, xz, zip ready out of the box (~100-byte stubs from
+      // the mirror, once per name, about 2 s). Not at boot: it competed with the first commands (CI: the console shell's restart timed
+      // out, an apk add of the test met it). PREINSTALL-SOONER (owner's iPhone 20/12: nothing after ~30 s, a 15 s quiet gate plus
+      // compat output never left a gap): after 4 s without output or keys, then the refresh after 15 s
+      const after = (ms, then) => { const f = () => { if (!vm || dead) return; if (performance.now() - ioAt < ms) { setTimeout(f, 1000); return; } then(); }; f(); };
+      const refresh = () => root('INKSOC_MIRROR_ONLY=1 /usr/local/bin/apk wasm-refresh > /dev/null 2>&1 < /dev/null', [], { timeout: 600000 }).catch(() => {});
+      if (mst.list) after(4000, () => root('/usr/local/sbin/inksoc-preinstall > /dev/null 2>&1 < /dev/null', [], { timeout: 120000 }).catch(() => {}).then(() => after(15000, refresh)));
+      else after(15000, refresh);
     }, 5000);
     info.wasiMs = Math.round(performance.now() - tw);
     info.inkwasi = wasi.stats;
