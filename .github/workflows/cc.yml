@@ -3,9 +3,9 @@ name: CC C compile (apk add clang, cc, run)
 on:
   push:
     branches: ['claude/**']
-    paths: ['tests/cc.mjs', '.github/workflows/cc.yml']
+    paths: ['tests/cc.mjs', '.github/workflows/cc.yml', 'overlay/usr/local/bin/apk', 'overlay/etc/inksoc/wasm-setup/clang', 'overlay/usr/local/libexec/clang-driver']
   pull_request:
-    paths: ['tests/cc.mjs', '.github/workflows/cc.yml']
+    paths: ['tests/cc.mjs', '.github/workflows/cc.yml', 'overlay/usr/local/bin/apk', 'overlay/etc/inksoc/wasm-setup/clang', 'overlay/usr/local/libexec/clang-driver']
   workflow_dispatch:
 jobs:
   cc:
