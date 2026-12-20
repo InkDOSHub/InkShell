@@ -3,7 +3,7 @@
 import { connect } from 'cloudflare:sockets';
 
 const ORIGINS = ['https://hub.inkdos.workers.dev', 'https://inkdoshub.github.io', 'https://vfydr2m9wk-ops.github.io']; // the last: owner's test fork (owner OK 7/12)
-const MAX_STREAMS = 16;       // per WebSocket
+const MAX_STREAMS = 64;       // per WebSocket (RELAY-LIMITS 20/12: was 16; Claude Code + parallel tools opened more)
 const BUFFER = 128;           // DATA packets the client may have in flight per stream (the CONTINUE value)
 const REFILL_EVERY = 16;      // send a CONTINUE after this many completed writes
 const CHUNK = 65536;          // bytes per DATA message to the client
@@ -14,7 +14,7 @@ const FALLBACK_MS = 8000;     // anura must open and accept the stream within th
 const BAD_PORTS = new Set([25, 465, 587]);
 const ALLOWED_PORTS = new Set([80, 443, 22, 9418]); // R3: http, https, ssh, git; anything else is refused
 const MAX_BYTES = 2 * 1024 * 1024 * 1024; // R3: DATA bytes (both directions) per WebSocket session
-const MAX_OPENS = 60;         // R3: CONNECTs per minute per WebSocket session (fixed window)
+const MAX_OPENS = 300;        // R3: CONNECTs per minute per WebSocket session (fixed window; RELAY-LIMITS 20/12: was 60)
 const OPEN_WINDOW_MS = 60000;
 const TOKEN_TTL = 600;        // R4: seconds a relay token from POST /token is valid (a shorter `ttl` may be asked, min 5)
 const SITEVERIFY = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';

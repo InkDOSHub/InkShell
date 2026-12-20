@@ -13,10 +13,10 @@ handled in order).
 - R4: and only with a valid relay token (`?t=`, see Token), else HTTP 401.
 - Only WebSocket upgrades whose `Origin` is `https://hub.inkdos.workers.dev`, `https://inkdoshub.github.io`, `https://vfydr2m9wk-ops.github.io` (owner's test fork) or
   `http://localhost[:port]` (tests). Anything else gets HTTP 403.
-- R3: only TCP ports 80, 443, 22 and 9418 are allowed (anything else CLOSE 0x48). Per WebSocket session, in memory only (no KV): at most 60 CONNECTs per minute (fixed window, refused attempts count too; over = CLOSE 0x49) and 2 GB of DATA in both directions (over = every stream gets CLOSE 0x49, then the socket closes with code 1000). Counters only, nothing heavier per chunk.
+- R3: only TCP ports 80, 443, 22 and 9418 are allowed (anything else CLOSE 0x48). Per WebSocket session, in memory only (no KV): at most 300 CONNECTs per minute (60 until RELAY-LIMITS 20/12) (fixed window, refused attempts count too; over = CLOSE 0x49) and 2 GB of DATA in both directions (over = every stream gets CLOSE 0x49, then the socket closes with code 1000). Counters only, nothing heavier per chunk.
 - Refused (CLOSE 0x48): private, loopback, link-local, CGNAT and multicast IP literals, `localhost` and `.local`/`.internal`
   names, odd numeric spellings of an IPv4; ports 25, 465, 587 (and, since R3, every port not in the allowlist); UDP streams.
-- At most 16 streams per WebSocket (CLOSE 0x49); 8 MB queued per stream at most; 10 s connect timeout.
+- At most 64 streams per WebSocket (16 until RELAY-LIMITS 20/12) (CLOSE 0x49); 8 MB queued per stream at most; 10 s connect timeout.
 - A Worker cannot open sockets to Cloudflare-hosted hosts (R2): `connect()` fails at once for those, and only then that one stream
   is forwarded through the public relay `wss://anura.pro/` (see Fallback). Every lock above runs BEFORE `connect()` and so before
   any fallback; a fallback stream still counts in the 16-stream cap.
