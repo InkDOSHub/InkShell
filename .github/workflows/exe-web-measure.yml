@@ -1,7 +1,6 @@
 name: EXE-WEB measure (sub-manager)
 # Sub-manager measurements for the EXE-WEB briefs (docs/briefs/VK-CTS.md, GL-ZINK.md, GAME-PICK.md, X86-MEASURE.md).
-# Read-only: nothing served changes. zink/game need ?wl=1: until DISP-WL is on main, wl.js + vendor/wland (+ the page
-# files that load them) are taken from the DISP-WL branch for the run only. tests/exe-web-measure.mjs
+# Read-only: nothing served changes. zink/game use ?wl=1 (DISP-WL #736). tests/exe-web-measure.mjs
 on:
   push:
     branches: ['claude/zealous-mccarthy-*', 'claude/exe-web-measure*']
@@ -9,7 +8,6 @@ on:
   workflow_dispatch:
 env:
   CTS_TAG: vulkan-cts-1.4.7.2
-  WL_BRANCH: claude/disp-wl-1797789107
 jobs:
   cts-build:
     runs-on: ubuntu-24.04-arm
@@ -46,11 +44,6 @@ jobs:
     name: measure ${{ matrix.mode }} ${{ matrix.game }}
     steps:
       - uses: actions/checkout@v5
-      - name: DISP-WL files (wl=1) for this run only
-        if: matrix.mode != 'x86'
-        run: |
-          if [ -f wl.js ]; then echo "wl.js on this ref"; exit 0; fi
-          git fetch -q --depth=1 origin "$WL_BRANCH" && git checkout FETCH_HEAD -- wl.js vendor/wland unkernel.js app.js index.html && git log -1 --format=%h FETCH_HEAD
       - uses: actions/setup-node@v5
         with: { node-version: 24 }
       - name: Playwright 1.65.1 (Chromium)

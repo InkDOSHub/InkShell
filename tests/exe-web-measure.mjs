@@ -3,7 +3,7 @@
 //   MODE=zink  GL-ZINK: Mesa Zink (OpenGL on Vulkan) over the engine's kwvk: eglinfo, es2gears_wayland fps zink vs llvmpipe, vkcube rate
 //   MODE=cts   VK-CTS (proof 4): a subset of the Khronos Vulkan CTS (deqp-vk built by tests/exe-web/build-deqp-vk.sh) on kwvk
 //   MODE=game  GAME-PICK (proof 5): GAME=gzdoom|luanti|stk: install size, window, frame rate (Wayland commits/s), guest memory
-// The zink and game modes need ?wl=1 (DISP-WL); the workflow takes wl.js + vendor/wland from the DISP-WL branch until it is on main.
+// The zink and game modes use ?wl=1 (DISP-WL #736).
 // CI Chromium headed under Xvfb (WebGPU on SwiftShader: a software GPU, so fps are CI numbers, not device numbers).
 // usage: BROWSER=chromium MODE=x86 node tests/exe-web-measure.mjs
 import http from 'node:http';
