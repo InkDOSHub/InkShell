@@ -652,6 +652,9 @@ export function boot({ emit }) {
     // item HOST-WAIT: the guest's grep/sort/gzip/sha*sum dispatcher (inkfast, inksoc-fast) uses the WebAssembly builds only once
     // this host answers (until then BusyBox: dev-check, sha256sum right after a reload failed with 'no WebAssembly host')
     root('touch /run/inksoc-wasi-up').catch(() => {});
+    // PREINSTALL (owner 20/12): git, python3, jq, sqlite3, bash, nano, make, file, xz, zip ready out of the box (~100-byte stubs from the
+    // mirror, once per name); in the background, nothing waits for it
+    if (mst.list) root('/usr/local/sbin/inksoc-preinstall > /dev/null 2>&1 < /dev/null', [], { timeout: 180000 }).catch(() => {});
     setTimeout(() => { // CAT-NEWER: read the catalog once, after the boot work; CAT-NEWER2: then move installed programs (real files too)
       catalogNow(''); // whose build is not the catalog's to the mirror's new one, in the background (mirror only: never a big download)
       // STALE-REFRESH: small programs whose new build is not in the mirror are downloaded too; bigger ones are named in
