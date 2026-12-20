@@ -62,6 +62,11 @@ try {
   // files must already be in the service worker's cache (wl.js fetches them a few seconds after boot)
   await p.waitForTimeout(4000);
   await ctx.setOffline(true);
+  // WL-RETRY (owner's iPhone 20/12: after one failed start every later app was refused): the first start fails, the next app works
+  await p.evaluate(() => { self.__inkWlFailOnce = true; });
+  const f1 = await run('timeout 40 wland vkcube > /tmp/vk1.log 2>&1; echo RC=$?; tail -2 /tmp/vk1.log', 60000);
+  const st1 = await p.evaluate(() => ({ ...self.__inkWl.stats }));
+  ok('a failed wland start is reported and does not close the port', st1.fails === 1, `fails ${st1.fails}, state ${st1.state}, ${f1.out.trim().split('\n').slice(-2).join(' | ').slice(0, 160)}`);
   await p.evaluate((t) => send(t), 'wland vkcube > /tmp/vkcube.log 2>&1 &\r');
   let st = null;
   for (let i = 0; i < 90; i++) { st = await p.evaluate(() => self.__inkWl && { ...self.__inkWl.stats, list: self.__inkWl.windows() }); if (st && st.windows > 0 && st.commits > 20) break; await p.waitForTimeout(1000); }

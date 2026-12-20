@@ -1144,7 +1144,7 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
       for (const f of ['_chunks/vk-host.mjs', '_chunks/vk-shader.mjs', 'kwvk-naga.wasm']) fetch(new URL('vendor/unkernel/' + f + '?v=261211-8c60aa6', location.href)).then((r) => r.arrayBuffer()).catch(() => {});
     }, 6000);
     if (q.get('wl') === '1') {
-      import('./wl.js?v=4').then((m) => { info.wl = self.__inkWl = m.attachWayland(vm, { ext: q.get('wlext') !== '0', log: (x) => { console.log(x); dim(String(x).slice(0, 300)); } }); if (!info.wl) console.log('[wayland] no vsock or shm: off'); })
+      import('./wl.js?v=5').then((m) => { info.wl = self.__inkWl = m.attachWayland(vm, { ext: q.get('wlext') !== '0', log: (x) => { console.log(x); dim(String(x).slice(0, 300)); } }); if (!info.wl) console.log('[wayland] no vsock or shm: off'); })
         .catch((e) => { const t = '[wayland] windows are off: wl.js did not load (' + ((e && e.message) || e) + '); open the page once with the network'; console.log(t); dim(t); });
       mirrorFetch(new URL('vendor/wland/wlandr-linux-arm64.gz?v=0.1.0-261208-e72f4c9', location.href)).then((r) => r.ok ? r.arrayBuffer() : Promise.reject(new Error('relay ' + r.status)))
         .then((b) => vm && vm.exec('/bin/busybox', ['sh', '-c', 'B=/bin/busybox; $B gunzip -c > /usr/lib/kw/wlandr.new && $B chmod 755 /usr/lib/kw/wlandr.new && $B mv -f /usr/lib/kw/wlandr.new /usr/lib/kw/wlandr && /usr/lib/kw/bin/wland --boot; echo rc=$?'], { user: 'root', timeout: 60000, input: new Uint8Array(b) }))
