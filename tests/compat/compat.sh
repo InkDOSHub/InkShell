@@ -19,6 +19,7 @@ c() { # c SECTION NAME NEED PKG SNIPPET
   printf '%-5s %-4s %-20s %s\n' "$s" "${r%% *}" "$name" "$h" | sed 's/ *$//'
 }
 run() {
+cd /; rm -rf "$W"; mkdir -p "$W"; cd "$W" || exit 1 # APK-AFTER14: the second pass starts clean (l, u, ff of the first made ln -s, mkdir, mkfifo fail)
 o_linux=0 n_linux=0 o_mac=0 n_mac=0 o_os=0 n_os=0 ok=0 fail=0 miss=0 apk=0 n=0 pkgs=
 echo hi > f
 # ---- Linux (everyday commands in Linux tutorials) ----
@@ -68,7 +69,7 @@ c linux 'curl https' curl curl 'curl -fsI https://dl-cdn.alpinelinux.org/alpine/
 c linux 'wget' wget - 'wget -q -O - http://dl-cdn.alpinelinux.org/alpine/ | grep -qi "<html"'
 c linux 'ping -c 1' ping - 'ping -c 1 -W 5 dl-cdn.alpinelinux.org'
 c linux 'git init, commit' git git 'git init -q r && cd r && echo a > a && git add -A && git -c user.name=t -c user.email=t@t commit -qm m && git log --oneline | grep -q m'
-c linux 'python3' python3 python3 '[ "$(python3 -c "print(6*7)")" = 42 ]'
+c linux 'python3' /usr/local/bin/python3 python3 '[ "$(python3 -c "print(6*7)")" = 42 ]'
 c linux 'node' node nodejs '[ "$(node -e "console.log(6*7)")" = 42 ]'
 c linux 'sqlite3' sqlite3 sqlite '[ "$(sqlite3 :memory: "select 6*7")" = 42 ]'
 c linux 'jq' jq jq '[ "$(echo "{\"a\":42}" | jq .a)" = 42 ]'
@@ -95,9 +96,9 @@ c os '/dev/null, urandom, shm' - - '[ $(head -c 16 /dev/urandom | wc -c) = 16 ] 
 c os 'named pipe (mkfifo)' mkfifo - 'mkfifo ff && (echo hi > ff &) && [ "$(cat ff)" = hi ]'
 c os 'DNS lookup' nslookup - 'nslookup dl-cdn.alpinelinux.org 2>&1 | grep -qi address'
 c os 'local TCP server' nc - '(echo pong | nc -l -p 7171 -w 5 >/dev/null &) ; sleep 1; [ "$(nc 127.0.0.1 7171 -w 3 </dev/null)" = pong ]'
-c os 'unix socket (python)' python3 python3 'python3 -c "import socket,os;p=\"/tmp/cs.$$\";s=socket.socket(socket.AF_UNIX);s.bind(p);s.listen(1);c=socket.socket(socket.AF_UNIX);c.connect(p);a,_=s.accept();c.send(b\"x\");assert a.recv(1)==b\"x\";os.unlink(p)"'
-c os 'threads (python)' python3 python3 'python3 -c "import threading;r=[];t=[threading.Thread(target=r.append,args=(i,)) for i in range(4)];[x.start() for x in t];[x.join() for x in t];assert len(r)==4"'
-c os '200 MB in one program' python3 python3 'python3 -c "b=bytearray(200*1024*1024);b[-1]=1;print(len(b))" | grep -q 209715200'
+c os 'unix socket (python)' /usr/bin/python3 python3-native 'python3 -c "import socket,os;p=\"/tmp/cs.$$\";s=socket.socket(socket.AF_UNIX);s.bind(p);s.listen(1);c=socket.socket(socket.AF_UNIX);c.connect(p);a,_=s.accept();c.send(b\"x\");assert a.recv(1)==b\"x\";os.unlink(p)"'
+c os 'threads (python)' /usr/bin/python3 python3-native 'python3 -c "import threading;r=[];t=[threading.Thread(target=r.append,args=(i,)) for i in range(4)];[x.start() for x in t];[x.join() for x in t];assert len(r)==4"'
+c os '200 MB in one program' /usr/local/bin/python3 python3 'python3 -c "b=bytearray(200*1024*1024);b[-1]=1;print(len(b))" | grep -q 209715200'
 c os 'shared libraries (ldd)' ldd - 'ldd /bin/busybox | grep -q libc'
 c os 'terminal size (stty)' stty - '[ -t 0 ] || true; stty size </dev/tty 2>/dev/null | grep -qE "^[0-9]+ [0-9]+$"'
 c os 'package search (apk)' apk - 'apk search -q busybox | grep -q busybox'
@@ -150,7 +151,11 @@ c mac 'qlmanage' qlmanage - 'qlmanage -h'
 }
 run
 if [ -n "$INSTALL" ] && [ -n "$pkgs" ]; then
-  echo "--- apk add$pkgs"; apk add -q $pkgs 2>&1 | tail -n 3; echo "--- after apk add"; run
+  # PY-AUTO: python3 (the selector in /usr/local/sbin) is always there; the WebAssembly build is "python3", the native one (threads,
+  # unix sockets: what python3 picks for such code) "python3-native" = apk add --native python3
+  echo "--- apk add$pkgs"; apk add -q $(printf '%s\n' $pkgs | grep -vx python3-native) 2>&1 | tail -n 3
+  case " $pkgs " in *' python3-native '*) apk add -q --native python3 2>&1 | tail -n 3 ;; esac
+  echo "--- after apk add"; run
 fi
 pct() { [ "$2" -gt 0 ] && echo $(( ($1 * 1000 / $2 + 5) / 10 )) || echo 0; }
 echo "=== SUMMARY ==="
