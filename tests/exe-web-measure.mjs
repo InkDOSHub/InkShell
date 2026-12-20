@@ -90,6 +90,10 @@ try {
     ok('x86-64 Alpine sysroot (musl, busybox, lua5.4)', /RC=0/.test(root86.out), `${root86.s} s ${last(root86.out, 2)}`);
     info.binfmt = last((await run('cat /root/x86/etc/apk/arch; for f in /root/x86/bin/busybox.static /root/x86/bin/busybox /root/x86/usr/bin/lua5.4 /bin/busybox; do [ -e $f ] && echo $f e_machine=$(od -An -tx1 -j18 -N2 $(readlink -f $f) | tr -d " "); done; ls /proc/sys/fs/binfmt_misc | tr "\\n" " "; echo; for b in /proc/sys/fs/binfmt_misc/*; do [ -f $b ] && grep -H -E "^interpreter|^enabled" $b; done 2>/dev/null | head -8; /root/x86/bin/busybox echo DIRECT-OK 2>&1 | tail -1', 30000)).out, 14);
     ok('the sysroot is x86-64 (ELF e_machine 3e00)', /lua5.4 e_machine=3e00/.test(info.binfmt), info.binfmt);
+    info.which = last((await run('for c in lua5.4 busybox sha256sum qemu-x86_64; do p=$(command -v $c); echo "$c=$p $(od -An -c -N4 $(readlink -f $p) | tr -d " ") $(od -An -tx1 -j18 -N2 $(readlink -f $p) | tr -d " ")"; done; cat /proc/sys/fs/binfmt_misc/x86_64 | head -3', 30000)).out, 8);
+    // the engine's own x86-64 path (binfmt, /etc/kw-qemu) next to Alpine's qemu-x86_64 package
+    const direct = await timed('D', `/root/x86/usr/bin/lua5.4 -e ${'"local function f(n) if n<2 then return n end return f(n-1)+f(n-2) end print(f(27))"'}`, 900000);
+    info.binfmtFib27 = `${direct.ms} ms ${last(direct.out, 2)}`;
     const Q = 'qemu-x86_64 -L /root/x86';
     const fib = (k) => `"local function f(n) if n<2 then return n end return f(n-1)+f(n-2) end print(f(${k}))"`;
     const rows = [];
@@ -100,6 +104,8 @@ try {
       ['busybox start x50', 'for i in $(seq 50); do busybox true; done', `for i in $(seq 50); do ${Q} /root/x86/bin/busybox true; done`],
     ]) {
       const ra = await timed('A', a), rx = await timed('X', x, 1500000);
+      const want = { 'lua fib(27)': '196418', 'lua fib(32)': '2178309' }[name];
+      if (want) ok(`${name} prints ${want} on both`, ra.out.includes(want) && rx.out.includes(want), `aarch64: ${last(ra.out, 2)} / x86-64: ${last(rx.out, 2)}`);
       rows.push({ name, aarch64ms: ra.ms, x86ms: rx.ms, slower: ra.ms && rx.ms ? Math.round(rx.ms / ra.ms * 10) / 10 : null });
       console.log(name, ra.ms, rx.ms, last(rx.out, 1));
       ok(`${name} runs as x86-64 under qemu`, rx.rc && rx.ms !== null, `aarch64 ${ra.ms} ms, x86-64 ${rx.ms} ms`);
