@@ -31,7 +31,7 @@ case "$(uname -m)" in x86_64) e=InkSoC ;; *) e=unkernel ;; esac
 printf '\033[1m%s bench\033[0m (%s)\n' "$e" "$(uname -m)"
 # the faster versions are installed first when missing (owner 6/12: a full comparison without typing apk add); offline or
 # on failure the column stays "-". BENCH_INSTALL=0 = never install.
-want=""; for x in onetrue-awk:/usr/local/bin/awk hashtools:/usr/local/bin/sha256sum dash:/usr/local/bin/dash gzip:/usr/local/bin/gzip sort:/usr/local/bin/sort coreutils:/usr/local/bin/wc grep:/usr/local/bin/grep; do
+want=""; for x in onetrue-awk:/usr/local/bin/awk hashtools:/usr/local/bin/sha256sum dash:/usr/bin/dash gzip:/usr/local/bin/gzip sort:/usr/local/bin/sort coreutils:/usr/local/bin/wc grep:/usr/local/bin/grep; do
   [ -x "${x#*:}" ] || want="$want ${x%%:*}"; done
 if [ -n "$want" ] && [ "${BENCH_INSTALL:-1}" != 0 ] && [ -x /usr/local/bin/apk ] && [ "$e" = unkernel ]; then
   echo "Installing the faster versions for the comparison (once):$want"
@@ -96,6 +96,7 @@ row() {
   n=$1; h=$2; fp=$3; a=$4; tool=${5:-${fp##*/}}; chk=$6
   b=$(t sh -c "busybox $tool $a"); tot_b=$((tot_b + b))
   if [ -x "$fp" ] && [ "$(readlink -f "$fp")" != /bin/busybox ]; then
+    "$fp" < /dev/null > /dev/null 2>&1 # warm-up (BENCH-DASH): a WebAssembly program's first start in a page compiles it
     f=$(t sh -c "$fp $a")
     if [ -n "$chk" ]; then
       ob=$(sh -c "busybox $tool $a" 2>&1); of=$(sh -c "$fp $a" 2>&1)
@@ -118,9 +119,10 @@ row "Compression: gzip 32 MB text" gzip /usr/local/bin/gzip "-c $d/big"
 row "Sort: 300,000 lines" sort /usr/local/bin/sort "-n $d/txt"
 row "Count: wc -l of 32 MB" coreutils /usr/local/bin/wc "-l $d/big"
 row "Search: grep of 32 MB" grep /usr/local/bin/grep "-c 'line 29' $d/big" grep 1
-# Shell: BusyBox sh (the default /bin/sh) against dash from the catalog
+# Shell: BusyBox sh against dash (/usr/bin/dash, the WebAssembly dash setup installs for /bin/sh; BENCH-DASH 20/12: the old
+# /usr/local/bin/dash path was missing on devices, so bench re-added a stub every run and timed its first load)
 S="-c 'i=0; while [ \$i -lt 20000 ]; do i=\$((i+1)); done'"
-row "Shell: 20,000 loop steps" dash /usr/local/bin/dash "$S" sh
+row "Shell: 20,000 loop steps" dash /usr/bin/dash "$S" sh
 w=$(t dd if=/dev/zero of="$d/f" bs=1M count=32)
 out1 "Files: write 32 MB" "$(fmt "$w")"
 p=$(t sh -c 'for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do /bin/true; done')
