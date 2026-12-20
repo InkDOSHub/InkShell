@@ -46,13 +46,14 @@ try {
   await p.waitForFunction(() => !!w && bootTail === null, null, { timeout: 240000, polling: 500 });
   await p.waitForTimeout(3000);
   await run('mkdir -p /tmp/cc && cd /tmp/cc', 20000);
-  let r = await run('apk add clang 2>&1 | tail -n 8; echo RC=$?; ls -la /usr/local/bin/cc /usr/local/bin/clang 2>&1; command -v cc; echo CV=$?', 900000);
+  // the same batch COMPAT-SCORE --install adds (clang among 16 packages), whole output kept
+  let r = await run('apk add zip nano bash file git python3 sqlite jq clang make rsync openssh-client htop openrc xz zsh > /tmp/apk.txt 2>&1; echo RC=$?; grep -v -E "^\\([0-9]+/[0-9]+\\) Installing" /tmp/apk.txt | tail -n 40; ls -la /usr/local/bin/cc /usr/local/bin/clang 2>&1; command -v cc; echo CV=$?', 1800000);
   ok('apk add clang', r.done && /CV=0/.test(r.out), `${r.s} s, ${tail(r)}`);
   console.log(r.out);
   r = await run('printf "int main(){return 42;}" > m.c && time cc m.c -o mc; echo CC=$?; ls -la mc; ./mc; echo RUN=$?', 300000);
   ok('cc m.c; ./mc = 42', r.done && /RUN=42/.test(r.out), `${r.s} s, ${tail(r)}`);
   console.log(r.out);
-  r = await run('printf "#include <stdio.h>\\nint main(){printf(\\"hi %%d\\\\n\\", 6*7);return 0;}\\n" > h.c && cat h.c && time cc -O2 h.c -o h && ./h', 300000);
+  r = await run("printf '#include <stdio.h>\\nint main(void){printf(\"hi %%d!\", 6*7);return 0;}\\n' > h.c && cat h.c && time cc -O2 h.c -o h && ./h", 300000);
   ok('cc hello stdio', r.done && /hi 42/.test(r.out), `${r.s} s, ${tail(r)}`);
   console.log(r.out);
   await run('cd /; rm -rf /tmp/cc', 20000);

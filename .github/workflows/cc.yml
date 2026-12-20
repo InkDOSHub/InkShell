@@ -10,7 +10,7 @@ on:
 jobs:
   cc:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -19,9 +19,9 @@ jobs:
         timeout-minutes: 12
         run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
       - name: CC [CI-WebKit]
-        timeout-minutes: 20
+        timeout-minutes: 40
         env: { BROWSER: webkit }
-        run: timeout 1150 node tests/cc.mjs 2>&1 | tee cc.log; grep -q 'RESULT OK' cc.log
+        run: timeout 2300 node tests/cc.mjs 2>&1 | tee cc.log; grep -q 'RESULT OK' cc.log
       - name: Summary
         if: always()
         run: sed -n '/=== SUMMARY ===/,$p' cc.log | tail -n 10
