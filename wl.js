@@ -35,28 +35,43 @@ function handleSource(vm) {
   return { open, close, view, readv, read };
 }
 
-// the layer over the terminal: shown while a window is open, hidden with its button (the windows keep running)
-function makeLayer() {
+// back to the terminal: Safari keeps the focus on wland's hidden key sink when its layer is hidden, so the keys (and a
+// hardware keyboard's ^C) went on to the window, not the shell (owner's iPad, 20/12: the terminal's cursor stayed hollow)
+const toTerminal = () => {
+  try { const a = document.activeElement; if (a && a !== document.body && a.blur) a.blur(); } catch (e) {}
+  try { if (typeof term !== 'undefined' && term.focus) term.focus(); } catch (e) {} // app.js's xterm (a global of the page)
+};
+
+// the layer over the terminal: shown while a window is open, hidden with its button (the windows keep running);
+// Close asks the windows to close (xdg close: vkcube and most apps quit on it)
+function makeLayer(onClose) {
   const st = document.createElement('style');
   st.textContent = '#wl-layer{position:fixed;inset:0;z-index:50;background:#000;display:none}#wl-layer.on{display:block}' +
     '#wl-desk{position:absolute;inset:0;overflow:hidden}' +
     '.wl-btn{position:fixed;z-index:51;top:calc(8px + env(safe-area-inset-top));right:8px;font:13px -apple-system,system-ui,sans-serif;' +
-    'background:rgba(30,32,38,.85);color:#e7e9ee;border:1px solid #444;border-radius:14px;padding:5px 11px;display:none}.wl-btn.on{display:block}';
+    'background:rgba(30,32,38,.85);color:#e7e9ee;border:1px solid #444;border-radius:14px;padding:5px 11px;display:none}.wl-btn.on{display:block}' +
+    '.wl-btn.wl-x{right:auto;left:8px}';
   document.head.append(st);
   const layer = document.createElement('div'); layer.id = 'wl-layer';
   const desk = document.createElement('div'); desk.id = 'wl-desk'; layer.append(desk);
   const hide = document.createElement('button'); hide.className = 'wl-btn'; hide.textContent = 'Terminal';
   const show = document.createElement('button'); show.className = 'wl-btn'; show.textContent = 'Windows';
-  document.body.append(layer, hide, show);
+  const close = document.createElement('button'); close.className = 'wl-btn wl-x'; close.textContent = '✕ Close';
+  document.body.append(layer, hide, show, close);
   let count = 0, hidden = false;
   const draw = () => {
     const vis = count > 0 && !hidden;
-    layer.classList.toggle('on', vis); hide.classList.toggle('on', vis); show.classList.toggle('on', count > 0 && hidden);
+    layer.classList.toggle('on', vis); hide.classList.toggle('on', vis); close.classList.toggle('on', vis); show.classList.toggle('on', count > 0 && hidden);
     show.textContent = 'Windows (' + count + ')';
   };
-  hide.onclick = () => { hidden = true; draw(); };
+  hide.onclick = () => { hidden = true; draw(); toTerminal(); };
+  close.onclick = () => { onClose(); };
   show.onclick = () => { hidden = false; draw(); };
-  return { desk, setCount(n) { if (n > count) hidden = false; count = n; draw(); }, dispose() { layer.remove(); hide.remove(); show.remove(); st.remove(); } };
+  return {
+    desk,
+    setCount(n) { const was = count > 0 && !hidden; if (n > count) hidden = false; count = n; draw(); if (was && n === 0) toTerminal(); },
+    dispose() { layer.remove(); hide.remove(); show.remove(); close.remove(); st.remove(); },
+  };
 }
 
 // listen for the relay; returns stop(), or null without vsock or shm
@@ -73,7 +88,7 @@ export function attachWayland(vm, { log = () => {}, base = location.href, ext = 
     log('[wayland] the relay connected (vsock port ' + WAYLAND_PORT + '); loading wland' + (vk ? ' (Vulkan windows by external buffers)' : ''));
     const W = await import(new URL('vendor/wland/client.mjs?v=' + WL_V, base).href);
     if (stopped) return;
-    layer = makeLayer();
+    layer = makeLayer(() => { if (wl) for (const x of wl.windows()) { try { x.close(); } catch (e) {} } });
     const started = new WeakSet();
     wl = await W.createWland({
       container: layer.desk,
