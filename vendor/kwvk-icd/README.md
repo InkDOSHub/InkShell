@@ -44,6 +44,17 @@ With the patch:
 - Unmapped, only readbacks write the shadow. They fault and mark the page like an app write.
 - `KWVK_SCAN2=0` restores the old behaviour, for measuring.
 
+GZDoom MAP01 in CI (PERF-GAME run 50795281606, SwiftShader, 1 vCPU, smaller is better):
+
+| | before (`KWVK_SCAN2=0`) | after |
+|---|---|---|
+| ICD flush per frame | 40–113 ms | 2.8–3.3 ms |
+| gzdoom CPU per frame | 218 ms | 117 ms |
+| engine samples per frame | 84 | 13 |
+| sent per frame | 61 KiB | 61 KiB |
+
+Vulkan CTS memory/api.buffer/copy_and_blit (run 50795281391): 176 pass, 0 crash, as before.
+
 ## Build
 
 ```
