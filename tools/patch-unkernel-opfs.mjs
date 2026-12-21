@@ -26,7 +26,12 @@ once('#h(){if(!(this.#n.size<this.maxOpen))',
 // DISK-WK: the disk's meta open (static open) retried only "in use"; Safari on the owner's iPhone threw InvalidStateError
 // after reloads (the old page's handles not yet gone) and the boot fell back to a temporary disk at once. Retry it too,
 // for the same wait (waitMs, 5 s), and say so once in the log.
-once('let r=Date.now()+(n.waitMs??5e3),i;for(;;)', 'let r=Date.now()+(n.waitMs??5e3),i,w=0;for(;;)');
+once('let r=Date.now()+(n.waitMs??5e3),i;for(;;)', 'let w0=Date.now(),r=w0+(n.waitMs??5e3),i,w=0;for(;;)');
+// DISK-WK2: after a retry, say how long the open took, so a device boot shows whether waiting longer helps
+once('i=await t.open(D,!0);break}', 'i=await t.open(D,!0);if(w)n.log?.(`[host] ${n.name}: opened after ${Date.now()-w0} ms`);break}');
 once(`catch(e){if(!${P}(e)||Date.now()>=r)throw ${P}(e)?`,
   `catch(e){let v=${P}(e)||e?.name===\`InvalidStateError\`;if(v&&!${P}(e)&&!w++)n.log?.(\`[host] \${n.name}: \${e.name} on open (\${e.message}); retrying for up to \${Math.max(0,Math.round((r-Date.now())/1e3))} s\`);if(!v||Date.now()>=r)throw ${P}(e)?`);
+// DISK-WK2: the owner's iPhone (21/12) still threw InvalidStateError after the 5 s wait; the data spec's waitMs now reaches
+// the OPFS open, so the page can wait longer for Safari to let go of the old page's handles.
+once('version: spec.version,\n\t\t\tsize: spec.size,\n\t\t\tlog: ctx.log\n\t\t};', 'version: spec.version,\n\t\t\tsize: spec.size,\n\t\t\tlog: ctx.log,\n\t\t\twaitMs: spec.waitMs\n\t\t};');
 fs.writeFileSync(f, s);
