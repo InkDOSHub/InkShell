@@ -47,9 +47,10 @@ const parseSnap = (o) => {
   return { total: f.reduce((a, b) => a + b, 0), idle: f[3] + (f[4] || 0), gzU: sum(gz, 'u'), gzS: sum(gz, 's'), wl: sum(wl, 'u') + sum(wl, 's') };
 };
 const VARIANTS = (process.env.VARIANTS || 'quiet,noisy,snd').split(',');
-const SNDV = /^(snd|lo|nommap|bigper|cpu2)/; // cpu2: ?snd=1 with 2 vCPUs (cross-origin isolated test server) // variants with ?snd=1
+const SNDV = /^(snd|lo|nommap|bigper|cpu2|pt|nomus|ch8)/; // cpu2: ?snd=1 with 2 vCPUs (cross-origin isolated test server) // variants with ?snd=1
 // OpenAL Soft's config per variant (/etc/openal/alsoft.conf): nommap = ALSA read/write instead of mmap, bigper = 4 periods of 2048 frames
-const ALCONF = { nommap: '[alsa]\\nmmap = false\\n', bigper: '[general]\\nperiod_size = 2048\\nperiods = 4\\n' };
+const ALCONF = { nommap: '[alsa]\\nmmap = false\\n', bigper: '[general]\\nperiod_size = 2048\\nperiods = 4\\n', pt: '[general]\\nresampler = point\\n' };
+// pt: point resampler; nomus: gzdoom -nomusic (no ZMusic synth); ch8: +snd_channels 8 (fewer voices to mix)
 // per-thread CPU of a process: lines "T <comm> <utime> <stime>" (comm without spaces)
 const TSNAP = (pid) => `for t in /proc/${pid}/task/*; do echo "T $(basename $t):$(tr ' ' _ < $t/comm) $(cut -d' ' -f14,15 $t/stat)"; done; echo CPU $(head -1 /proc/stat)`;
 const parseT = (o) => { const m = new Map(); for (const x of o.matchAll(/^T (\S+) (\d+) (\d+)/gm)) m.set(x[1], (m.get(x[1]) || 0) + +x[2] + +x[3]); const c = /CPU cpu\s+([\d ]+)/.exec(o); return { m, total: c ? c[1].trim().split(/\s+/).map(Number).reduce((a, b) => a + b, 0) : 0 }; };
@@ -105,7 +106,11 @@ try {
       console.log(`${v}: speaker-test alone over 20 s: ${row.stCpu}`);
       if (ALCONF[v.split('-')[0]]) await run(`mkdir -p /etc/openal; printf '${ALCONF[v.split('-')[0]]}' > /etc/openal/alsoft.conf; cat /etc/openal/alsoft.conf`, 20000);
     }
-    const gz = (v.startsWith('quiet') ? GZ.replace('+vid_preferbackend', '-nosound +vid_preferbackend') : v.startsWith('lo') ? GZ + ' +snd_samplerate 22050' : GZ);
+    let gz = (v.startsWith('quiet') ? GZ.replace('+vid_preferbackend', '-nosound +vid_preferbackend') : v.startsWith('lo') ? GZ + ' +snd_samplerate 22050' : GZ);
+    if (v.startsWith('nomus')) gz += ' -nomusic';
+    if (v.startsWith('ch8')) gz += ' +snd_channels 8';
+    if (SNDV.test(v)) gz = gz.replace('wland env ', 'wland env ALSOFT_LOGLEVEL=3 '); // OpenAL logs its CPU extensions (NEON or not) and resampler
+    if (!rows.length) console.log('CPUFEAT ' + last((await run("grep -m1 -i '^Features' /proc/cpuinfo || echo none; grep -c processor /proc/cpuinfo", 20000)).out, 2));
     await p.evaluate((t) => send(t), `${gz} -warp 1 > /tmp/gz.log 2>&1 &\r`);
     let st = null; const t0 = Date.now();
     for (let i = 0; i < 300; i++) { st = await wlStats(); if (st && st.windows > 0 && st.commits > 20) break; await p.waitForTimeout(1000); }
@@ -124,7 +129,7 @@ try {
     if (ca && cb) { const T = cb.total - ca.total || 1; row.gzCpu = Math.round((cb.gzU + cb.gzS - ca.gzU - ca.gzS) / T * 100); row.idle = Math.round((cb.idle - ca.idle) / T * 100); row.gzMsFrame = wa && wb && wb.commits > wa.commits ? Math.round(row.gzCpu / 100 * 30000 / (wb.commits - wa.commits)) : null; }
     row.fps = wa && wb ? Math.round((wb.commits - wa.commits) / 30 * 10) / 10 : null;
     if (sa && sb) { row.audioS = Math.round((sb.frames - sa.frames) / (sb.rate || 48000) * 10) / 10; row.loudS = Math.round((sb.loud - sa.loud) / (sb.rate || 48000) * 10) / 10; row.out = JSON.stringify(sb.out); row.rate = sb.rate; row.chunks = sb.chunks - sa.chunks; }
-    const lg = await run(`sync; grep -icE 'alsa|openal|sound|snd' /tmp/gz.log | sed 's/^/NLINES /'; grep -iE 'alsa|openal|sound|snd|audio' /tmp/gz.log | head -12 | cut -c1-200 | sed 's/^/GZ /'; grep -iE 'openal|sound|audio|device' /tmp/gz.log | tail -4 | cut -c1-200 | sed 's/^/GZT /'`, 60000);
+    const lg = await run(`sync; grep -icE 'alsa|openal|sound|snd' /tmp/gz.log | sed 's/^/NLINES /'; grep -iE 'alsa|openal|sound|snd|audio' /tmp/gz.log | head -12 | cut -c1-200 | sed 's/^/GZ /'; grep -iE 'openal|sound|audio|device' /tmp/gz.log | tail -4 | cut -c1-200 | sed 's/^/GZT /'; grep -iE 'extensions|resampler|mixer|neon' /tmp/gz.log | head -6 | cut -c1-200 | sed 's/^/GZT /'`, 60000);
     row.gzlog = lg.out.trim().split('\n').filter((l) => /^(GZ|GZT|NLINES)/.test(l)).join('\n');
     console.log(`GZLOG ${v}:\n${row.gzlog}`);
     ok(`${v}: frames over 30 s`, row.fps > 0, `fps ${row.fps} audio ${row.audioS} s (non-silent ${row.loudS} s) ${row.out || ''}`);
@@ -143,7 +148,7 @@ for (const r of rows) console.log(`${r.v}: gzdoom threads (CPU % of the guest, 3
 for (const r of rows) console.log(`${r.v}: hottest code over the 30 s (engine profiler sites): ${r.sites || '-'}`);
 for (const r of rows) console.log(`--- ${r.v}: guest\n${r.probe}\n${r.gzlog}${r.out ? '\nsink ' + r.out : ''}`);
 const avg = (pre, k) => { const a = rows.filter((r) => r.v.split('-')[0] === pre && r[k] != null); return a.length ? a.reduce((t, r) => t + r[k], 0) / a.length : null; };
-for (const pre of ['snd', 'lo', 'nommap', 'bigper']) { const q = avg('quiet', 'fps'), s = avg(pre, 'fps'), qm = avg('quiet', 'gzMsFrame'), sm = avg(pre, 'gzMsFrame');
+for (const pre of ['snd', 'lo', 'nommap', 'bigper', 'pt', 'nomus', 'ch8']) { const q = avg('quiet', 'fps'), s = avg(pre, 'fps'), qm = avg('quiet', 'gzMsFrame'), sm = avg(pre, 'gzMsFrame');
   if (q && s) console.log(`${pre} vs quiet (mean of runs): fps ${q.toFixed(2)} -> ${s.toFixed(2)} = ${Math.round((s - q) / q * 100)}% (goal: no worse than -10%); gzdoom CPU ms/frame ${qm && Math.round(qm)} -> ${sm && Math.round(sm)}`); }
 console.log(pass ? 'RESULT OK' : 'RESULT FAIL');
 if (ctx) await ctx.close();

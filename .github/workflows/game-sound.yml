@@ -22,7 +22,7 @@ jobs:
         run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps chromium && sudo apt-get install -y -q xvfb >/dev/null'
       - name: GAME-SOUND
         timeout-minutes: 220
-        env: { HEADED: '1', VARIANTS: "${{ github.event.inputs.variants || 'quiet,snd,cpu2' }}" }
+        env: { HEADED: '1', VARIANTS: "${{ github.event.inputs.variants || 'quiet,snd,pt,nomus,ch8' }}" }
         run: timeout 13000 xvfb-run -a -s "-screen 0 1280x900x24" node tests/game-sound.mjs 2>&1 | tee gs.log; grep -q 'RESULT OK' gs.log
       - name: Summary
         if: always()
