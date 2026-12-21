@@ -46,6 +46,13 @@ const parseSnap = (o) => {
   return { total: f.reduce((a, b) => a + b, 0), idle: f[3] + (f[4] || 0), gzU: sum(gz, 'u'), gzS: sum(gz, 's'), wl: sum(wl, 'u') + sum(wl, 's') };
 };
 const VARIANTS = (process.env.VARIANTS || 'quiet,noisy,snd').split(',');
+const SNDV = /^(snd|lo|nommap|bigper)/; // variants with ?snd=1
+// OpenAL Soft's config per variant (/etc/openal/alsoft.conf): nommap = ALSA read/write instead of mmap, bigper = 4 periods of 2048 frames
+const ALCONF = { nommap: '[alsa]\\nmmap = false\\n', bigper: '[general]\\nperiod_size = 2048\\nperiods = 4\\n' };
+// per-thread CPU of a process: lines "T <comm> <utime> <stime>" (comm without spaces)
+const TSNAP = (pid) => `for t in /proc/${pid}/task/*; do echo "T $(tr ' ' _ < $t/comm) $(cut -d' ' -f14,15 $t/stat)"; done; echo CPU $(head -1 /proc/stat)`;
+const parseT = (o) => { const m = new Map(); for (const x of o.matchAll(/^T (\S+) (\d+) (\d+)/gm)) m.set(x[1], (m.get(x[1]) || 0) + +x[2] + +x[3]); const c = /CPU cpu\s+([\d ]+)/.exec(o); return { m, total: c ? c[1].trim().split(/\s+/).map(Number).reduce((a, b) => a + b, 0) : 0 }; };
+const tdiff = (a, b) => { const T = b.total - a.total || 1; return [...b.m].map(([k, x]) => [k, Math.round((x - (a.m.get(k) || 0)) / T * 100)]).filter(([, x]) => x > 0).sort((x, y) => y[1] - x[1]).map(([k, x]) => `${k} ${x}%`).join(', '); };
 const GZ = `wland env SDL_VIDEODRIVER=wayland gzdoom -iwad ${IWAD} -width 640 -height 400 +vid_preferbackend 1`;
 let ctx = null;
 try {
@@ -68,7 +75,7 @@ try {
     };
     const wlStats = () => p.evaluate(() => self.__inkWl && { ...self.__inkWl.stats, windows: self.__inkWl.windows().length });
     const snd = () => p.evaluate(() => { const s = window.__uk && window.__uk.sound; return s ? { chunks: s.chunks, frames: s.frames, loud: s.loud, rate: s.rate, out: s.out.stats(), state: s.out.state } : null; });
-    await p.goto(`http://localhost:${PORT}/index.html?engine=unkernel&data=0&vk=1&wl=1&wisp=${encodeURIComponent(CI_RELAY)}&tsk=${TSK_PASS}${/^(snd|lo)/.test(v) ? '&snd=1' : ''}`);
+    await p.goto(`http://localhost:${PORT}/index.html?engine=unkernel&data=0&vk=1&wl=1&wisp=${encodeURIComponent(CI_RELAY)}&tsk=${TSK_PASS}${SNDV.test(v) ? '&snd=1' : ''}`);
     await p.evaluate(() => { if (!w) $('start').click(); });
     await p.waitForFunction(() => !!w && bootTail === null, null, { timeout: 300000, polling: 500 });
     await p.waitForTimeout(3000);
@@ -87,6 +94,14 @@ try {
     row.tone = `${/STRC=(\d+)/.exec(tone.out)?.[1] ?? '?'} ${last(tone.out, 3)}`;
     row.toneFrames = s1 && s0 ? s1.frames - s0.frames : null; row.toneLoud = s1 && s0 ? s1.loud - s0.loud : null;
     ok(`${v}: speaker-test ran`, true, `${row.tone} | page frames ${row.toneFrames}, non-silent ${row.toneLoud}`);
+    if (SNDV.test(v)) {
+      await run('speaker-test -t sine -f 440 -l 0 > /dev/null 2>&1 & sleep 3; echo STPID=$!', 30000);
+      const pid = /STPID=(\d+)/.exec((await run('echo STPID=$(pidof speaker-test)', 20000)).out)?.[1];
+      if (pid) { const a = parseT((await run(TSNAP(pid), 20000)).out); await p.waitForTimeout(20000); const b = parseT((await run(TSNAP(pid), 20000)).out); row.stCpu = tdiff(a, b) || '0%'; }
+      await run('pkill speaker-test; sleep 1; echo k', 20000);
+      console.log(`${v}: speaker-test alone over 20 s: ${row.stCpu}`);
+      if (ALCONF[v.split('-')[0]]) await run(`mkdir -p /etc/openal; printf '${ALCONF[v.split('-')[0]]}' > /etc/openal/alsoft.conf; cat /etc/openal/alsoft.conf`, 20000);
+    }
     const gz = (v.startsWith('quiet') ? GZ.replace('+vid_preferbackend', '-nosound +vid_preferbackend') : v.startsWith('lo') ? GZ + ' +snd_samplerate 22050' : GZ);
     await p.evaluate((t) => send(t), `${gz} -warp 1 > /tmp/gz.log 2>&1 &\r`);
     let st = null; const t0 = Date.now();
@@ -94,8 +109,10 @@ try {
     row.windowS = Math.round((Date.now() - t0) / 1000);
     ok(`${v}: gzdoom window`, st && st.windows > 0, `${row.windowS} s`);
     await p.waitForTimeout(15000);
+    const gpid = /GPID=(\d+)/.exec((await run('echo GPID=$(pidof gzdoom | cut -d" " -f1)', 20000)).out)?.[1]; const ta = gpid ? parseT((await run(TSNAP(gpid), 30000)).out) : null;
     const ca = parseSnap((await run(SNAP, 30000)).out), wa = await wlStats(), sa = await snd();
     await p.waitForTimeout(30000);
+    const tb = gpid ? parseT((await run(TSNAP(gpid), 30000)).out) : null; if (ta && tb) row.threads = tdiff(ta, tb);
     const cb = parseSnap((await run(SNAP, 30000)).out), wb = await wlStats(), sb = await snd();
     if (ca && cb) { const T = cb.total - ca.total || 1; row.gzCpu = Math.round((cb.gzU + cb.gzS - ca.gzU - ca.gzS) / T * 100); row.idle = Math.round((cb.idle - ca.idle) / T * 100); row.gzMsFrame = wa && wb && wb.commits > wa.commits ? Math.round(row.gzCpu / 100 * 30000 / (wb.commits - wa.commits)) : null; }
     row.fps = wa && wb ? Math.round((wb.commits - wa.commits) / 30 * 10) / 10 : null;
@@ -104,7 +121,7 @@ try {
     row.gzlog = lg.out.trim().split('\n').filter((l) => /^(GZ|GZT|NLINES)/.test(l)).join('\n');
     console.log(`GZLOG ${v}:\n${row.gzlog}`);
     ok(`${v}: frames over 30 s`, row.fps > 0, `fps ${row.fps} audio ${row.audioS} s (non-silent ${row.loudS} s) ${row.out || ''}`);
-    if (/^(snd|lo)/.test(v)) ok(`${v}: gzdoom audio reached the page`, row.audioS > 20 && row.loudS > 1, `${row.audioS} s of 30, non-silent ${row.loudS} s, ${row.chunks} chunks at ${row.rate} Hz`);
+    if (SNDV.test(v)) ok(`${v}: gzdoom audio reached the page`, row.audioS > 20 && row.loudS > 1, `${row.audioS} s of 30, non-silent ${row.loudS} s, ${row.chunks} chunks at ${row.rate} Hz`);
     await run('pkill gzdoom; sleep 3; echo k', 30000);
     rows.push(row);
     await ctx.close(); ctx = null;
@@ -115,9 +132,10 @@ console.log('\n=== SUMMARY ===');
 console.log(`[CI-Chromium SwiftShader] GAME-SOUND gzdoom: ${pass ? 'OK' : 'FAIL'} (${checks.filter((c) => c.pass).length}/${checks.length} checks${err ? ', error: ' + err : ''})`);
 console.log('variant | window s | frames/s (bigger is better) | gzdoom CPU % / idle % | gzdoom CPU ms per frame (smaller is better) | audio s reaching the page in 30 s (30 = all) | non-silent s | speaker-test rc, page frames / non-silent');
 for (const r of rows) console.log(`${r.v} | ${r.windowS} | ${r.fps} | ${r.gzCpu ?? '-'} / ${r.idle ?? '-'} | ${r.gzMsFrame ?? '-'} | ${r.audioS ?? '-'} | ${r.loudS ?? '-'} | ${r.tone?.split(' ')[0]} ${r.toneFrames ?? '-'} / ${r.toneLoud ?? '-'}`);
+for (const r of rows) console.log(`${r.v}: gzdoom threads (CPU % of the guest, 30 s): ${r.threads || '-'}; speaker-test alone: ${r.stCpu || '-'}`);
 for (const r of rows) console.log(`--- ${r.v}: guest\n${r.probe}\n${r.gzlog}${r.out ? '\nsink ' + r.out : ''}`);
 const avg = (pre, k) => { const a = rows.filter((r) => r.v.split('-')[0] === pre && r[k] != null); return a.length ? a.reduce((t, r) => t + r[k], 0) / a.length : null; };
-for (const pre of ['snd', 'lo']) { const q = avg('quiet', 'fps'), s = avg(pre, 'fps'), qm = avg('quiet', 'gzMsFrame'), sm = avg(pre, 'gzMsFrame');
+for (const pre of ['snd', 'lo', 'nommap', 'bigper']) { const q = avg('quiet', 'fps'), s = avg(pre, 'fps'), qm = avg('quiet', 'gzMsFrame'), sm = avg(pre, 'gzMsFrame');
   if (q && s) console.log(`${pre} vs quiet (mean of runs): fps ${q.toFixed(2)} -> ${s.toFixed(2)} = ${Math.round((s - q) / q * 100)}% (goal: no worse than -10%); gzdoom CPU ms/frame ${qm && Math.round(qm)} -> ${sm && Math.round(sm)}`); }
 console.log(pass ? 'RESULT OK' : 'RESULT FAIL');
 if (ctx) await ctx.close();

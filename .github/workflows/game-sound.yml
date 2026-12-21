@@ -6,7 +6,7 @@ on:
     paths: ['tests/game-sound.mjs', '.github/workflows/game-sound.yml', 'unkernel.js']
   workflow_dispatch:
     inputs:
-      variants: { description: 'comma list: quiet,noisy,snd,lo (lo = snd at 22050 Hz), -b = repeat', default: 'quiet,snd,lo,quiet-b,snd-b,lo-b' }
+      variants: { description: 'comma list: quiet,noisy,snd,lo (lo = snd at 22050 Hz, nommap / bigper = OpenAL ALSA settings), -b = repeat', default: 'quiet,snd,nommap,bigper' }
 jobs:
   game-sound:
     runs-on: ubuntu-24.04
@@ -22,7 +22,7 @@ jobs:
         run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps chromium && sudo apt-get install -y -q xvfb >/dev/null'
       - name: GAME-SOUND
         timeout-minutes: 220
-        env: { HEADED: '1', VARIANTS: "${{ github.event.inputs.variants || 'quiet,snd,lo,quiet-b,snd-b,lo-b' }}" }
+        env: { HEADED: '1', VARIANTS: "${{ github.event.inputs.variants || 'quiet,snd,nommap,bigper' }}" }
         run: timeout 13000 xvfb-run -a -s "-screen 0 1280x900x24" node tests/game-sound.mjs 2>&1 | tee gs.log; grep -q 'RESULT OK' gs.log
       - name: Summary
         if: always()
