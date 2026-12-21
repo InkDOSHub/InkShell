@@ -1245,7 +1245,7 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
     // the whole mapping (GZDoom: 72 MB per frame). Written over /usr/lib/kw/libvulkan_kw.so (the root's upper layer, kept on
     // the disk) only when it differs; KWVK_WRITE_TRACK=0 gives the old behaviour.
     if (q.get('vk') === '1') {
-      mirrorFetch(new URL('vendor/kwvk-icd/libvulkan_kw.so.gz?v=2', location.href)).then((r) => r.ok ? r.arrayBuffer() : Promise.reject(new Error('icd ' + r.status)))
+      mirrorFetch(new URL('vendor/kwvk-icd/libvulkan_kw.so.gz?v=3', location.href)).then((r) => r.ok ? r.arrayBuffer() : Promise.reject(new Error('icd ' + r.status)))
         .then((b) => vm && vm.exec('/bin/busybox', ['sh', '-c', 'B=/bin/busybox; R=/usr/lib/kw/libvulkan_kw.so; T=/run/kwvk-icd.new; $B gunzip -c > $T && if $B cmp -s $T $R; then echo same; else $B cp $T $R.new && $B chmod 755 $R.new && $B mv -f $R.new $R && echo new; fi; r=$?; $B rm -f $T; echo rc=$r'], { user: 'root', timeout: 60000, input: new Uint8Array(b) }))
         .then((r) => { if (r) { info.vkIcd = (r.stdout + r.stderr).trim().slice(-200); console.log('[vk] icd: ' + info.vkIcd); } })
         .catch((e) => { info.vkIcd = 'failed: ' + ((e && e.message) || e); console.log('[vk] the write-tracking ICD was not installed (' + info.vkIcd + '): Vulkan apps use the engine\'s ICD'); });

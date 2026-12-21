@@ -18,6 +18,8 @@
 #include <sys/mman.h>
 struct kw_memory;
 static void wt_stop(struct kw_memory *m);
+static int wt_slot(struct kw_memory *m);
+static int wt_keep(void);
 static void wt_mark(struct kw_memory *m, unsigned long long o, unsigned long long n);
 
 #define API VKAPI_ATTR
@@ -899,10 +901,18 @@ static API void CALL kw_vkUnmapMemory(VkDevice dh, VkDeviceMemory mh)
 	struct kw_memory *m = HANDLE(struct kw_memory, mh);
 	kw_flush_writes(d, m);
 	pthread_mutex_lock(&d->mu);
-	wt_stop(m);
-	m->wt_flushes = 0;
 	m->mapped = 0;
 	m->touched = 0;
+	/* a tracked mapping stays tracked, with its last-sent copy, until the
+	 * next map: restarting compared the whole mapping (GZDoom maps and
+	 * unmaps each frame: 75% of the ICD's memcmp bytes). Unmapped, only
+	 * readbacks write the shadow (they fault and mark like the app). */
+	if (wt_slot(m) >= 0 && wt_keep()) {
+		pthread_mutex_unlock(&d->mu);
+		return;
+	}
+	wt_stop(m);
+	m->wt_flushes = 0;
 	free(m->sent); /* rebuilt from the shadow at the next map */
 	m->sent = NULL;
 	pthread_mutex_unlock(&d->mu);
@@ -1016,6 +1026,18 @@ static int wt_slot(struct kw_memory *m)
 		if (wt_regions[i].base == b && b)
 			return i;
 	return -1;
+}
+
+/* KWVK_SCAN2=0: tracking stops at unmap (restarts, comparing the whole
+ * mapping, 3 flushes after the next map), as before */
+static int wt_keep(void)
+{
+	static int on = -1;
+	if (on < 0) {
+		const char *e = getenv("KWVK_SCAN2");
+		on = !(e && *e == '0');
+	}
+	return on;
 }
 
 /* with d->mu held: start tracking a mapping (all pages clean, read-only) */
