@@ -53,6 +53,14 @@ try {
   await p.evaluate(() => { if (!w) $('start').click(); });
   await p.waitForFunction(() => !!w && bootTail === null, null, { timeout: 240000, polling: 500 });
   await p.waitForTimeout(3000);
+  // WL-NOGPU: Playwright's Linux WebKit has no navigator.gpu; the page must say so clearly, then the rest is skipped
+  if (!(await p.evaluate(() => !!navigator.gpu))) {
+    const said = vkLog.find((t) => /no WebGPU|no navigator\.gpu/.test(t));
+    ok('the page reports the missing WebGPU', said, said ? said.slice(0, 160) : `no such log line (${vkLog.length} vk lines)`);
+    info.skip = 'SKIP: no WebGPU in this browser build';
+    console.log(info.skip);
+    throw 'skip';
+  }
   for (let i = 0; i < 20 && !(await run('echo READY$((40+2))', 20000)).out.includes('READY42'); i++) await p.waitForTimeout(2000);
   // WL-RACE: the page only installs the relay (no boot relay to race the first `wland APP`)
   const rel = await run('for i in $(seq 20); do test -x /usr/lib/kw/wlandr && break; sleep 1; done; test -x /usr/lib/kw/wlandr && echo RELAY=up; /usr/lib/kw/wlandr --version | grep -o external-buffers', 60000);
@@ -124,7 +132,7 @@ try {
   const log2 = await run('pkill vkcube; sleep 1; tail -2 /tmp/vkcube2.log; ps -o pid,args | grep -c "[w]landr --link"', 30000);
   ok('after a reload (relay on the disk, started at boot) wland vkcube opens a window', st2 && st2.windows > 0, `relays at boot ${boot2.out.trim().split('\n').pop()}, windows ${st2 && st2.windows}, ${log2.out.trim().split('\n').slice(-3).join(' | ').slice(0, 200)}`);
   await run('apk del -q vulkan-loader vulkan-tools; echo RC=$?', 120000);
-} catch (e) { err = String(e && e.message || e); console.log('ERROR', err); }
+} catch (e) { if (e !== 'skip') { err = String(e && e.message || e); console.log('ERROR', err); } }
 const pass = !err && checks.length > 0 && checks.every((c) => c.pass);
 console.log('\n=== SUMMARY ===');
 console.log(`${TAG} DISP-WL vk=${VK ? 1 : 0}: ${pass ? 'OK' : 'FAIL'} (${checks.filter((c) => c.pass).length}/${checks.length} checks${err ? ', error: ' + err : ''})`);
