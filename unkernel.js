@@ -14,7 +14,7 @@
    through the guest channels (each byte that does leaves 2-3 bytes of garbage in WebKit, M16).
    Page parameters: ?mem=MiB (default 384), ?net=0, ?wisp=wss://..., ?data=0 (no persistent disk), ?ukmirror=0 (no
    stubs: apk downloads in the guest, as before). */
-import { createKernel, checkSupport, ConsoleRouter, encodeSnapshot, decodeSnapshot, formatProfile } from './vendor/unkernel/web.mjs?v=6';
+import { createKernel, checkSupport, ConsoleRouter, encodeSnapshot, decodeSnapshot, formatProfile } from './vendor/unkernel/web.mjs?v=7';
 import { serveInkWasi, WORKER_URL } from './inkwasi.js?v=54';
 import { hostMount } from './mnt-fs.js?v=2';
 import { install as gcProbe } from './gcprobe.js?v=14';
@@ -211,7 +211,7 @@ async function dataToOpfs(dim) { // dim = the engine's dim-line printer
   try { if (indexedDB.databases) idb = (await indexedDB.databases()).some((d) => d.name === 'kwdisk:kwdata-v1'); } catch (e) {}
   if (idb === false) { try { localStorage.setItem('inksoc-data-backend', 'opfs'); } catch (e) {} return true; } // a new disk
   const r = await new Promise((res) => {
-    let w; try { w = new Worker('datamove-worker.js?v=6', { type: 'module' }); } catch (e) { res({ err: { name: 'Error', message: String(e && e.message || e) } }); return; }
+    let w; try { w = new Worker('datamove-worker.js?v=7', { type: 'module' }); } catch (e) { res({ err: { name: 'Error', message: String(e && e.message || e) } }); return; }
     let last = 0, seen = Date.now();
     // no word from the worker for 60 s (a module that does not load, a stuck file handle): keep IndexedDB this time
     const t0 = Date.now(); // and 180 s in all
@@ -252,7 +252,7 @@ function keepFiles(shaKeep) {
 async function clearMovedIdb() {
   try {
     if (!indexedDB.databases || !(await indexedDB.databases()).some((d) => d.name === 'kwdisk:kwdata-v1')) return;
-    const { clearMovedDataDisk } = await import('./vendor/unkernel/web.mjs?v=6');
+    const { clearMovedDataDisk } = await import('./vendor/unkernel/web.mjs?v=7');
     const n = await clearMovedDataDisk({ log: (s) => console.log(s) });
     if (n > 0) console.log('[host] data disk: removed ' + n + ' moved blocks from IndexedDB');
   } catch (e) { console.log('[host] data disk: IndexedDB copy kept: ' + (e && e.message || e)); }
@@ -345,6 +345,9 @@ async function swapDisks(mb) {
 // Chromium CI saw a new tab start on a temporary disk when the old one closed 300 ms after it opened. A real second tab
 // waits LOCK_WAIT_MS and then gets the copy in memory (TAB-WARN).
 const LOCK_WAIT_MS = 3000;
+// DISK-WK2 (owner's iPhone 21/12): the Web Lock was free but OPFS still answered InvalidStateError for the whole 5 s the
+// engine waits by default (Safari had not yet let go of the old page's file handles); wait up to 20 s for /data instead
+const DATA_OPEN_WAIT_MS = 20000;
 function dataLock(waitMs) {
   if (!navigator.locks) return Promise.resolve({ mode: 'persistent', release() {} });
   if (waitMs) {
@@ -1102,7 +1105,7 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
       if (uk.diskGiB > 0) disk.size = uk.diskGiB * 1073741824; // the saved disk only grows (unkernel relabels it, the guest resizes its file system)
       // item DATA-OPFS/DATA-OPFS2: /data in OPFS (written from the kernel Worker, no page copy of the written blocks); needs the
       // persistent lock (OPFS has no in-memory copy mode). dataToOpfs moves a saved IndexedDB disk first.
-      if (opfsData && lock.mode === 'persistent' && await dataToOpfs(dim)) { disk.backend = 'opfs'; info.dataOpfs = true; }
+      if (opfsData && lock.mode === 'persistent' && await dataToOpfs(dim)) { disk.backend = 'opfs'; disk.waitMs = DATA_OPEN_WAIT_MS; info.dataOpfs = true; }
       disks.push(disk);
       // TAB-WARN (owner 10/12: one Safari tab per terminal): yellow, not dim, and what it means for the person's work
       if (lock.mode !== 'persistent' && !memData) out('\x1b[33m[This terminal is already open in another tab: that tab keeps your saved disk. Changes made in THIS tab are NOT saved. Close the other tab and reload this one to work on your saved files.]\x1b[0m\r\n');
@@ -1189,7 +1192,7 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
         onProgress: (p) => { bootLine(p, last); if (p.stage !== last) { last = p.stage; info.stages.push([p.stage, Math.round(performance.now() - t0)]); } },
         // item WL-WEBKIT: with ?vk=1 / ?wl=1 the engine's Vulkan lines also go to the terminal (dim), so a device run shows why a
         // window failed (owner iPhone 20/12: "kwvk: device lost: the host closed the link" at wland vkcube)
-        log: (s) => { console.log(s); if ((q.get('vk') === '1' || q.get('wl') === '1') && /\[(host|vk)\] (vk|kwvk)?/.test(s) && /vk|lost|fail|error|renderer|present/i.test(s)) { dim(String(s).slice(0, 300)); if (/compile|shader/i.test(s)) vkShaderError(String(s)); } },
+        log: (s) => { console.log(s); if (/data disk: not attached persistently/.test(s)) { info.dataNotAttached = String(s).slice(0, 200); out('\x1b[33m[Your saved disk (/data) could not be opened yet (' + String(s).replace(/^.*persistently: /, '').slice(0, 80) + '). Changes made now are NOT saved and your installed programs are missing. Close other InkShell tabs and reload this page.]\x1b[0m\r\n'); } if ((q.get('vk') === '1' || q.get('wl') === '1') && /\[(host|vk)\] (vk|kwvk)?/.test(s) && /vk|lost|fail|error|renderer|present/i.test(s)) { dim(String(s).slice(0, 300)); if (/compile|shader/i.test(s)) vkShaderError(String(s)); } },
       }).then((k) => { if (dead || timer === 'late') k.stop(); return k; }),
       new Promise((res, rej) => { timer = setTimeout(() => { timer = 'late'; rej(new Error('no boot within ' + limit + ' ms')); }, limit); })]);
       clearTimeout(timer);

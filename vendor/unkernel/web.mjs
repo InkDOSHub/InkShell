@@ -973,7 +973,8 @@ const webDevices = extendDevices(coreDevices, { disks: {
 			name: spec.name,
 			version: spec.version,
 			size: spec.size,
-			log: ctx.log
+			log: ctx.log,
+			waitMs: spec.waitMs
 		};
 		const opfs = spec.backend === "opfs";
 		if (spec.mode === "snapshot") {
