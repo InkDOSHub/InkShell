@@ -47,7 +47,7 @@ const parseSnap = (o) => {
   return { total: f.reduce((a, b) => a + b, 0), idle: f[3] + (f[4] || 0), gzU: sum(gz, 'u'), gzS: sum(gz, 's'), wl: sum(wl, 'u') + sum(wl, 's') };
 };
 const VARIANTS = (process.env.VARIANTS || 'quiet,noisy,snd').split(',');
-const SNDV = /^(snd|lo|nommap|bigper|cpu2|pt|nomus|ch8)/; // cpu2: ?snd=1 with 2 vCPUs (cross-origin isolated test server) // variants with ?snd=1
+const SNDV = /^(snd|lo|nommap|bigper|cpu2|pt|nomus|ch8|stc)/; // cpu2: ?snd=1 with 2 vCPUs (cross-origin isolated test server) // variants with ?snd=1
 // OpenAL Soft's config per variant (/etc/openal/alsoft.conf): nommap = ALSA read/write instead of mmap, bigper = 4 periods of 2048 frames
 const ALCONF = { nommap: '[alsa]\\nmmap = false\\n', bigper: '[general]\\nperiod_size = 2048\\nperiods = 4\\n', pt: '[general]\\nresampler = point\\n' };
 // pt: point resampler; nomus: gzdoom -nomusic (no ZMusic synth); ch8: +snd_channels 8 (fewer voices to mix)
@@ -123,6 +123,11 @@ try {
     const ca = parseSnap((await run(SNAP, 30000)).out), wa = await wlStats(), sa = await snd();
     await p.waitForTimeout(30000);
     const tb = gpid ? parseT((await run(TSNAP(gpid), 30000)).out) : null; if (ta && tb) row.threads = tdiff(ta, tb);
+    if (v.startsWith('stc') && row.threads) { // round 6: what the hottest gzdoom thread does (syscalls, context switches, the PCM's state)
+      const tid = row.threads.split(':')[0];
+      const o = await run(`apk add -q strace >/dev/null 2>&1; T=/proc/${gpid}/task/${tid}; grep ctxt $T/status | tr '\\n' ' ' | sed 's/^/STC ctxt0 /'; echo; echo "STC wchan $(cat $T/wchan)"; for i in 1 2 3; do echo "STC pcm $(grep -E 'state|hw_ptr|appl_ptr|avail ' /proc/asound/card0/pcm0p/sub0/status 2>/dev/null | tr -s ' \\n' ' ')"; sleep 0.3; done; cat /proc/asound/card0/pcm0p/sub0/hw_params 2>/dev/null | tr '\\n' ' ' | sed 's/^/STC hw /'; echo; cat /proc/asound/card0/pcm0p/sub0/sw_params 2>/dev/null | tr '\\n' ' ' | sed 's/^/STC sw /'; echo; timeout -s INT 10 strace -c -p ${tid} > /tmp/stc.txt 2>&1; head -16 /tmp/stc.txt | sed 's/^/STC /'; grep ctxt $T/status | tr '\\n' ' ' | sed 's/^/STC ctxt1 /'; echo`, 90000);
+      row.stc = o.out.split('\n').filter((l) => l.startsWith('STC')).join('\n'); console.log(`${v}: hottest thread ${tid}\n${row.stc}`);
+    }
     const cb = parseSnap((await run(SNAP, 30000)).out), wb = await wlStats(), sb = await snd();
     const pb = await prof();
     if (pb) { const key = (e) => `${(e.path || '').split('/').pop()}+${e.off}`; const bef = new Map((pa?.sites || []).map((e) => [key(e), (+e.insnSamples || 0) + (+e.timeSamples || 0)])); const d = (pb.sites || []).map((e) => [key(e), (+e.insnSamples || 0) + (+e.timeSamples || 0) - (bef.get(key(e)) || 0)]).filter((x) => x[1] > 0).sort((x, y) => y[1] - x[1]); const tot = d.reduce((t, x) => t + x[1], 0) || 1; row.sites = d.slice(0, 10).map(([k, x]) => `${(x / tot * 100).toFixed(1)}% ${k}`).join(', '); }
@@ -133,7 +138,7 @@ try {
     row.gzlog = lg.out.trim().split('\n').filter((l) => /^(GZ|GZT|NLINES)/.test(l)).join('\n');
     console.log(`GZLOG ${v}:\n${row.gzlog}`);
     ok(`${v}: frames over 30 s`, row.fps > 0, `fps ${row.fps} audio ${row.audioS} s (non-silent ${row.loudS} s) ${row.out || ''}`);
-    if (SNDV.test(v)) ok(`${v}: gzdoom audio reached the page`, row.audioS > 20 && row.loudS > 1, `${row.audioS} s of 30, non-silent ${row.loudS} s, ${row.chunks} chunks at ${row.rate} Hz`);
+    if (SNDV.test(v)) ok(`${v}: gzdoom audio reached the page`, row.audioS > 20 && (row.loudS > 1 || v.startsWith('nomus')), `${row.audioS} s of 30, non-silent ${row.loudS} s, ${row.chunks} chunks at ${row.rate} Hz`);
     await run('pkill gzdoom; sleep 3; echo k', 30000);
     rows.push(row);
     await ctx.close(); ctx = null;
