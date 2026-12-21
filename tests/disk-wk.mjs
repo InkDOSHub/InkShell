@@ -2,7 +2,7 @@
 // the session ran on a temporary /data and installs were lost. Also: a paste sometimes freezes. Measure first:
 //  A. reload while the guest writes hard to /data (x3)        -> /data persistent after each? marker file kept?
 //  B. a 2nd tab on the same page; then close the 1st and reload the 2nd -> the 2nd gets the disk back?
-//  C. close the tab and open a new one at once (x2)            -> persistent?
+//  C. a new tab opens the page while the old one (writing) is closing (x2)            -> persistent?
 //  D. paste (xterm paste, as the clipboard does) while the disk is busy -> ms until the shell echoes it
 // One browser profile kept on disk (like Safari). usage: BROWSER=webkit|chromium node tests/disk-wk.mjs
 import http from 'node:http';
@@ -96,9 +96,9 @@ try {
   for (let i = 1; i <= 2; i++) {
     await p.evaluate((t) => send(t), `dd if=/dev/urandom of=~/dw-big bs=1M count=200 2>/dev/null & sleep 1; echo writing\r`);
     await p.waitForTimeout(2000);
-    await p.close();
-    p = watch(await ctx.newPage());
-    b = await boot(p, 'goto');
+    const old = p; p = watch(await ctx.newPage()); // the new page opens while the old one still holds the disk (WebKit ends a
+    const g = p.goto(URL0); await p.waitForTimeout(300); await old.close(); await g; // persistent context when its last page closes)
+    b = await boot(p, 'none');
     const m = b.ms ? await marker(p) : 'no prompt';
     stats.C.push(b.persistent && m === 'm-42');
     check(b.ms && b.persistent && m === 'm-42', `C${i} tab closed while writing, new tab at once: boot ${b.ms ? (b.ms / 1000).toFixed(1) + ' s' : 'none'}, ${b.persistent ? 'persistent' : 'NOT persistent'}, marker ${m}${b.msg ? ' (' + b.msg + ')' : ''}`);
