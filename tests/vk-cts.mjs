@@ -107,6 +107,7 @@ try {
   info.failures = (await run('grep -c . /tmp/vkcts/failures.txt; cut -d" " -f2 /tmp/vkcts/failures.txt | sort | uniq -c | tr "\\n" " "', 60000)).out.trim().split('\n').slice(-2).join(' ');
   const m = /(\d+) cases: (\d+) pass, (\d+) fail, (\d+) crash, (\d+) not supported, (\d+) other; rate ([\d.]+)%/.exec(r.out);
   info.cts = m ? `${m[1]} cases: ${m[2]} pass, ${m[3]} fail, ${m[4]} crash, ${m[5]} not supported, ${m[6]} other; rate ${m[7]}% of supported` : 'no summary';
+  info.deviceLost = ((/DL=(\d+)/.exec((await run("echo DL=$(grep -c ' DeviceLost$' /tmp/vkcts/results.txt)", 30000)).out) || [])[1] || '?') + ' cases (CTS-CRASH: the page refused a WebGPU call; counted in other; smaller is better)';
   info.groups = sum.split('\n').filter((l) => /^\s*(api|memory|pipeline)\./.test(l)).map((l) => l.trim().replace(/\s+/g, ' ')).join(' | ');
   info.time = `${r.s} s`;
   ok('the subset ran to the end', r.done && m && +m[1] > 0, info.cts);

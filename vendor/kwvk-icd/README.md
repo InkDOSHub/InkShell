@@ -66,7 +66,7 @@ Vulkan CTS memory/api.buffer/copy_and_blit (run 50795281391): 176 pass, 0 crash,
 
 ## What vk-bin.patch changes (item ICD-BIN)
 
-The recorded commands go to the page as binary records, not JSON. This is a protocol amendment; the page side is `tools/patch-unkernel-vkbin.mjs`.
+The recorded commands go to the page as binary records, not JSON. This is a protocol amendment; the page side is `tools/patch-unkernel-vk.mjs`.
 
 - **Handshake:** `hello` carries `"cmdsBin":1`. The ICD uses binary only when the reply also says `"cmdsBin":1`.
   - An older page doesn't answer it, so the ICD sends JSON as before.

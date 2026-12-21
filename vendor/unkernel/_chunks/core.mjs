@@ -30639,7 +30639,7 @@ async function createKernelOn(platform, options = {}) {
 	});
 }
 function loadTailscale() {
-	return import("./client.mjs?v=261211-8c60aa6.b1");
+	return import("./client.mjs?v=261211-8c60aa6.b2");
 }
 async function createTailscaleClient(opts) {
 	const { TailscaleClient } = await loadTailscale();
@@ -35472,6 +35472,7 @@ var Exec = class {
 		let aspect = "all";
 		if (hasDepth(img.format) || hasStencil(img.format)) aspect = sub.aspectMask & 4 ? hasDepth(img.format) ? "stencil-only" : "all" : hasStencil(img.format) ? "depth-only" : "all";
 		const base = r.bufferOffset || 0;
+		if (hasDepth(img.format) || hasStencil(img.format)) return this.copyDepthStencil(toImage, b, img, sub, aspect, off, w, h, d, z0, rowLen, imgH, base);
 		const copy = (offset, bpr, rows, x, y, z, cw, ch, cd) => {
 			const layout = {
 				buffer: b.buf,
@@ -35508,6 +35509,44 @@ var Exec = class {
 		for (let k = 0; k < d; k++) for (let row = 0; row < blocksH; row++) {
 			const y = row * info.bh;
 			copy(base + (k * rowsPerImage + row) * bytesPerRow, void 0, void 0, off.x || 0, (off.y || 0) + y, z0 + k, w, Math.min(info.bh, h - y), 1);
+		}
+	}
+	copyDepthStencil(toImage, b, img, sub, aspect, off, w, h, d, z0, rowLen, imgH, base) {
+		const f = img.format, depthPart = aspect === "depth-only" || aspect === "all" && !hasStencil(f);
+		const skip = (why) => {
+			const seen = this.c.dsSkips ??= new Set(), key = f + ":" + why;
+			if (!seen.has(key)) {
+				seen.add(key);
+				this.c.log(`kwvk: ${toImage ? "vkCmdCopyBufferToImage" : "vkCmdCopyImageToBuffer"} on ${f}: ${why}; the copy is skipped`);
+			}
+		};
+		if (aspect === "all" && hasDepth(f) && hasStencil(f)) return skip("both aspects at once");
+		if (depthPart && f.startsWith("depth24plus")) return skip("WebGPU cannot copy the depth of a 24-bit depth format");
+		if (depthPart && toImage && f !== "depth16unorm") return skip("WebGPU writes depth from a buffer only into depth16unorm");
+		const [lw, lh] = levelBlocks(img, sub.mipLevel || 0);
+		if ((off.x || 0) || (off.y || 0) || w !== lw || h !== lh) return skip(`a part (${w}x${h} at ${off.x || 0},${off.y || 0}) of a ${lw}x${lh} level: WebGPU copies whole depth/stencil levels only`);
+		const bpt = depthPart ? f === "depth16unorm" ? 2 : 4 : 1;
+		const src = rowLen * bpt, row = w * bpt;
+		const tex = { texture: img.tex, mipLevel: sub.mipLevel || 0, origin: [0, 0, z0], aspect };
+		if (src % 256 === 0) {
+			const layout = { buffer: b.buf, offset: base, bytesPerRow: src, rowsPerImage: imgH };
+			if (toImage) this.enc.copyBufferToTexture(layout, tex, [w, h, d]);
+			else this.enc.copyTextureToBuffer(tex, layout, [w, h, d]);
+			return;
+		}
+		const pad = alignUp(row, 256);
+		const st = this.dev.createBuffer({ size: Math.max(256, pad * h * d), usage: BU.COPY_SRC | BU.COPY_DST | BU.STORAGE, label: "kwvk depth/stencil staging" });
+		this.scratch.push(st);
+		const move = (from, fo, to, tO) => {
+			if (row % 4 === 0 && fo % 4 === 0 && tO % 4 === 0) this.enc.copyBufferToBuffer(from, fo, to, tO, row);
+			else this.byteCopy(from, fo, to, tO, row);
+		};
+		if (toImage) {
+			for (let k = 0; k < d; k++) for (let y = 0; y < h; y++) move(b.buf, base + (k * imgH + y) * src, st, (k * h + y) * pad);
+			this.enc.copyBufferToTexture({ buffer: st, offset: 0, bytesPerRow: pad, rowsPerImage: h }, tex, [w, h, d]);
+		} else {
+			this.enc.copyTextureToBuffer(tex, { buffer: st, offset: 0, bytesPerRow: pad, rowsPerImage: h }, [w, h, d]);
+			for (let k = 0; k < d; k++) for (let y = 0; y < h; y++) move(st, (k * h + y) * pad, b.buf, base + (k * imgH + y) * src);
 		}
 	}
 	copyImg(s, d, r) {
