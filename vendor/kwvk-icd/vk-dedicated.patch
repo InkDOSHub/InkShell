@@ -1,0 +1,125 @@
+diff --git a/vk/icd/icd.c b/vk/icd/icd.c
+index 610491b..dc52dd5 100644
+--- a/vk/icd/icd.c
++++ b/vk/icd/icd.c
+@@ -1519,13 +1519,26 @@ static API void CALL kw_vkGetDeviceQueue(VkDevice dh, uint32_t fam, uint32_t idx
+ 
+ /* Vulkan 1.1 entry points with a trivial 1.0 mapping (pNext ignored), so
+  * an app that calls them through the loader's trampolines finds them */
++/* VK-DEDICATED: a VkMemoryDedicatedRequirements in the chain is answered
++ * (no allocation prefers or needs to be dedicated); it was left unwritten */
++static void dedicated_reqs(VkMemoryRequirements2 *r)
++{
++	for (VkBaseOutStructure *p = (VkBaseOutStructure *)r->pNext; p; p = p->pNext)
++		if (p->sType == VK_STRUCTURE_TYPE_MEMORY_DEDICATED_REQUIREMENTS) {
++			VkMemoryDedicatedRequirements *q = (VkMemoryDedicatedRequirements *)p;
++			q->prefersDedicatedAllocation = VK_FALSE;
++			q->requiresDedicatedAllocation = VK_FALSE;
++		}
++}
+ static API void CALL kw_vkGetBufferMemoryRequirements2(VkDevice d, const VkBufferMemoryRequirementsInfo2 *i, VkMemoryRequirements2 *r)
+ {
+ 	kw_vkGetBufferMemoryRequirements(d, i->buffer, &r->memoryRequirements);
++	dedicated_reqs(r);
+ }
+ static API void CALL kw_vkGetImageMemoryRequirements2(VkDevice d, const VkImageMemoryRequirementsInfo2 *i, VkMemoryRequirements2 *r)
+ {
+ 	kw_vkGetImageMemoryRequirements(d, i->image, &r->memoryRequirements);
++	dedicated_reqs(r);
+ }
+ static API void CALL kw_vkGetImageSparseMemoryRequirements2(VkDevice d, const VkImageSparseMemoryRequirementsInfo2 *i, uint32_t *n, VkSparseImageMemoryRequirements2 *r)
+ {
+@@ -1580,6 +1593,8 @@ static API VkResult CALL kw_vkCreateImage(VkDevice dh, const VkImageCreateInfo *
+ 	im->id = kw_create_image_msg(d, ci);
+ 	im->format = ci->format;
+ 	im->extent = ci->extent;
++	im->mips = ci->mipLevels ? ci->mipLevels : 1;
++	im->layers = ci->arrayLayers ? ci->arrayLayers : 1;
+ 	*out = (VkImage)(uintptr_t)im;
+ 	return VK_SUCCESS;
+ }
+@@ -1594,10 +1609,57 @@ static API void CALL kw_vkDestroyImage(VkDevice dh, VkImage ih, const VkAllocati
+ 	free(im);
+ }
+ 
+-static API void CALL kw_vkGetImageMemoryRequirements(VkDevice d, VkImage i, VkMemoryRequirements *r)
++/* VK-DEDICATED: bytes of one texel block and the block's width and height,
++ * for the image's memory size (core formats; others count 16 bytes a texel,
++ * which is at least their size) */
++static uint32_t fmt_block(VkFormat f, uint32_t *bw, uint32_t *bh)
+ {
+-	(void)d, (void)i;
+-	r->size = 256;
++	static const uint8_t astc[14][2] = {{4, 4}, {5, 4}, {5, 5}, {6, 5}, {6, 6}, {8, 5}, {8, 6}, {8, 8}, {10, 5}, {10, 6}, {10, 8}, {10, 10}, {12, 10}, {12, 12}};
++	*bw = *bh = 1;
++	if (f >= 131 && f <= 156) { /* BC, ETC2, EAC: 4x4 blocks */
++		*bw = *bh = 4;
++		return (f <= 134 || f == 139 || f == 140 || (f >= 147 && f <= 150) || f == 153 || f == 154) ? 8 : 16;
++	}
++	if (f >= 157 && f <= 184) { /* ASTC LDR, unorm and srgb pairs */
++		*bw = astc[(f - 157) / 2][0];
++		*bh = astc[(f - 157) / 2][1];
++		return 16;
++	}
++	if (f == 1 || (f >= 9 && f <= 15) || f == 127) return 1;
++	if ((f >= 2 && f <= 8) || (f >= 16 && f <= 22) || (f >= 70 && f <= 76) || f == 124) return 2;
++	if (f >= 23 && f <= 36) return 3;
++	if ((f >= 37 && f <= 69) || (f >= 77 && f <= 83) || (f >= 98 && f <= 100) || (f >= 122 && f <= 126) || f == 128 || f == 129) return 4;
++	if (f >= 84 && f <= 90) return 6;
++	if ((f >= 91 && f <= 97) || (f >= 101 && f <= 103) || (f >= 110 && f <= 112) || f == 130) return 8;
++	if (f >= 104 && f <= 106) return 12;
++	if ((f >= 107 && f <= 109) || (f >= 113 && f <= 115)) return 16;
++	if (f >= 116 && f <= 118) return 24;
++	if (f >= 119 && f <= 121) return 32;
++	return 16;
++}
++
++static API void CALL kw_vkGetImageMemoryRequirements(VkDevice d, VkImage ih, VkMemoryRequirements *r)
++{
++	(void)d;
++	/* the texels' size, all mip levels and layers: the memory does not hold
++	 * them (the host has the image), but an app may map and write that much
++	 * (a fixed 256 made the CTS's dedicated image mappings write past it) */
++	struct kw_image *im = HANDLE(struct kw_image, ih);
++	uint64_t size = 256;
++	if (im) {
++		uint32_t bw, bh, bpb = fmt_block(im->format, &bw, &bh);
++		uint64_t w = im->extent.width, h = im->extent.height, dz = im->extent.depth ? im->extent.depth : 1, sum = 0;
++		for (uint32_t m = 0; m < im->mips; m++) {
++			sum += ((w + bw - 1) / bw) * ((h + bh - 1) / bh) * dz * bpb;
++			w = w > 1 ? w / 2 : 1;
++			h = h > 1 ? h / 2 : 1;
++			dz = dz > 1 ? dz / 2 : 1;
++		}
++		sum *= im->layers;
++		if (sum > size)
++			size = (sum + 255) & ~255ull;
++	}
++	r->size = size;
+ 	r->alignment = 256;
+ 	r->memoryTypeBits = 3;
+ }
+@@ -1613,8 +1675,9 @@ static API void CALL kw_vkGetImageSubresourceLayout(VkDevice d, VkImage ih, cons
+ 	(void)d, (void)s;
+ 	struct kw_image *im = HANDLE(struct kw_image, ih);
+ 	memset(l, 0, sizeof *l);
+-	l->rowPitch = im->extent.width * 4;
+-	l->size = l->rowPitch * im->extent.height;
++	uint32_t bw, bh, bpb = fmt_block(im->format, &bw, &bh); /* VK-DEDICATED: the format's size, not 4 */
++	l->rowPitch = (uint64_t)((im->extent.width + bw - 1) / bw) * bpb;
++	l->size = l->rowPitch * ((im->extent.height + bh - 1) / bh) * (im->extent.depth ? im->extent.depth : 1);
+ 	l->depthPitch = l->arrayPitch = l->size;
+ }
+ 
+diff --git a/vk/icd/kwvk.h b/vk/icd/kwvk.h
+index c5c7989..e5a5188 100644
+--- a/vk/icd/kwvk.h
++++ b/vk/icd/kwvk.h
+@@ -175,6 +175,7 @@ struct kw_image {
+ 	uint32_t id;
+ 	VkFormat format;
+ 	VkExtent3D extent;
++	uint32_t mips, layers; /* for the memory requirements (VK-DEDICATED) */
+ 	int swapchain;
+ };
+ struct kw_obj { /* every other host object */

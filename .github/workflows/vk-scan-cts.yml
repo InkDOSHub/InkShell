@@ -1,0 +1,39 @@
+name: VK-SCAN-CTS Vulkan CTS memory/buffer groups, ICD write tracking on vs off
+# Item VK-SCAN-CTS (after VK-SCAN #755: the guest ICD write-protects mapped memory and compares only written pages).
+# tests/vk-cts.mjs with the release asset vk-cts-1 (deqp-vk + run-cts.sh + subset.txt, built by vk-cts.yml), the subset's
+# memory, api.buffer* and api.copy_and_blit groups, once with the default ICD and once with KWVK_WRITE_TRACK=0.
+on:
+  push:
+    branches: ['claude/vk-scan-cts-*', 'claude/vk-dedicated-*']
+    paths: ['tests/vk-cts.mjs', '.github/workflows/vk-scan-cts.yml', 'vendor/kwvk-icd/**']
+  workflow_dispatch:
+    inputs:
+      grep: { description: 'extended regex on case names of subset.txt', default: '^dEQP-VK\.(memory\.|api\.(buffer|copy_and_blit))' }
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        track: ['default', 'off']
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: syntax
+        run: node --check tests/vk-cts.mjs
+      - name: Playwright 1.65.1 (Chromium)
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps chromium'
+      - name: VK-CTS groups, write tracking ${{ matrix.track }} [CI-Chromium]
+        timeout-minutes: 280
+        env:
+          BROWSER: chromium
+          HEADED: '1'
+          CTS_GREP: "${{ github.event.inputs.grep || '^dEQP-VK\\.(memory\\.|api\\.(buffer|copy_and_blit))' }}"
+          CTS_ENV: "${{ matrix.track == 'off' && 'KWVK_WRITE_TRACK=0' || '' }}"
+        run: timeout 16700 xvfb-run -a node tests/vk-cts.mjs 2>&1 | tee vk.log; grep -q 'RESULT OK' vk.log
+      - name: Summary
+        if: always()
+        run: sed -n '/--- guest summary ---/,$p' vk.log | tail -n 40

@@ -175,6 +175,7 @@ struct kw_image {
 	uint32_t id;
 	VkFormat format;
 	VkExtent3D extent;
+	uint32_t mips, layers; /* for the memory requirements (VK-DEDICATED) */
 	int swapchain;
 };
 struct kw_obj { /* every other host object */

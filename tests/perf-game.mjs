@@ -1,0 +1,190 @@
+// Item PERF-GAME (owner 21/12: "medir tudo antes de decidir"; GZDoom 6 fps on the iPhone, CPU 82-100%).
+// Where does GZDoom's CPU go? Chromium headed, WebGPU on SwiftShader (a software GPU: frame rates are CI numbers),
+// ?vk=1&wl=1, Freedoom MAP01 with -nosound. For each variant (a fresh boot):
+//   - frames/s: Wayland commits counted by wl.js over 30 s
+//   - guest CPU split over the same 30 s from /proc: gzdoom user / gzdoom system / wlandr / other / idle (jiffies)
+//   - if the page has the engine profiler (?ukprof=1 -> window.__uk.profile()), its report (top symbols)
+//   - variant kwcmp: the same with LD_PRELOAD of tests/perf-game/kwcmp.c (bcmp/memcmp 8 bytes at a time): the profile put 98%
+//     of GZDoom's CPU in musl's byte-loop memcmp, called by the Vulkan ICD's scan of mapped memory
+//   - variant scan (VK-SCAN-BRIEF): LD_PRELOAD of tests/perf-game/kwspy.c + KWVK_STATS=1: per frame, which memory ranges the ICD
+//     scans (memcmp calls over 4 KiB) and how many bytes it sends per Vulkan buffer (writeBuffer), with the buffers' sizes
+// usage: VARIANTS=default,jittail=0 node tests/perf-game.mjs
+import http from 'node:http';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { chromium } from 'playwright';
+
+const VARIANTS = (process.env.VARIANTS || 'default,kwcmp').split(',');
+const PROF = process.env.PROF !== '0'; // ?ukprof=1 (UK-PROF #752): the profile covers the whole run, boot and install included
+const CI_RELAY = process.env.CI_RELAY || 'wss://wisp-ci.feitores-varanda-0a.workers.dev/', TSK_PASS = '1x00000000000000000000BB';
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.txt': 'text/plain' };
+const root = process.cwd(), PORT = 8149;
+const srv = http.createServer((req, res) => {
+  const u = new URL(req.url, 'http://x'), p = path.join(root, decodeURIComponent(u.pathname));
+  if (!p.startsWith(root) || !fs.existsSync(p) || !fs.statSync(p).isFile()) { res.writeHead(404); res.end(); return; }
+  const size = fs.statSync(p).size, h = { 'content-type': TYPES[path.extname(p)] || 'application/octet-stream', 'accept-ranges': 'bytes', 'cache-control': 'no-store' };
+  const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+  if (m) {
+    const a = m[1] ? +m[1] : size - +m[2], b = m[1] && m[2] ? Math.min(+m[2], size - 1) : size - 1;
+    res.writeHead(206, { ...h, 'content-range': `bytes ${a}-${b}/${size}`, 'content-length': b - a + 1 });
+    fs.createReadStream(p, { start: a, end: b }).pipe(res);
+  } else { res.writeHead(200, { ...h, 'content-length': size }); fs.createReadStream(p).pipe(res); }
+}).listen(PORT);
+
+const checks = [], rows = []; let err = '';
+const ok = (name, pass, i) => { checks.push({ name, pass: !!pass }); console.log(`${pass ? 'OK  ' : 'FAIL'} ${name}: ${i}`); };
+const last = (o, k = 3) => o.trim().split('\n').filter(Boolean).slice(-k).join(' | ').slice(0, 400);
+const COMM = '-X https://dl-cdn.alpinelinux.org/alpine/v3.24/community';
+const IWAD = '/usr/share/games/doom/freedoom2.wad';
+const GZ = `wland env SDL_VIDEODRIVER=wayland gzdoom -iwad ${IWAD} -width 640 -height 400 -nosound +vid_preferbackend 1`;
+// guest jiffies: total cpu line fields, and utime/stime of a pid list
+const SNAP = 'echo CPU $(head -1 /proc/stat); for q in $(pidof gzdoom) X $(pidof wlandr); do [ "$q" = X ] && { echo -n "W "; continue; }; echo "P $(cut -d" " -f14,15 /proc/$q/stat)"; done; echo SNAPEND';
+const parseSnap = (o) => {
+  const c = /CPU cpu\s+([\d ]+)/.exec(o); if (!c) return null;
+  const f = c[1].trim().split(/\s+/).map(Number); // user nice system idle iowait irq softirq steal
+  const s = o.slice(c.index);
+  const wIdx = s.indexOf('W ');
+  const procs = [...s.matchAll(/P (\d+) (\d+)/g)].map((m) => ({ at: m.index, u: +m[1], s: +m[2] }));
+  const gz = procs.filter((p) => wIdx < 0 || p.at < wIdx), wl = procs.filter((p) => wIdx >= 0 && p.at > wIdx);
+  const sum = (a, k) => a.reduce((t, p) => t + p[k], 0);
+  return { total: f.reduce((a, b) => a + b, 0), idle: f[3] + (f[4] || 0), gzU: sum(gz, 'u'), gzS: sum(gz, 's'), wl: sum(wl, 'u') + sum(wl, 's') };
+};
+
+
+// UK-PROF (#752): window.__uk.profile() -> { text, report }; the report counts from boot, so the 30 s window is after - before,
+// per entry of each list (rows by command and code page, files, pages, sites), keyed by its non-number fields
+// VK-SCAN-BRIEF: /tmp/kwspy.txt (see kwspy.c) over the frames after f0 -> per-frame scan and write tables
+const SPY_AWK = `
+$1=="C" { j=$0; id=j; sub(/.*"id":/,"",id); sub(/[^0-9].*/,"",id); sz=j; sub(/.*"size":/,"",sz); sub(/[^0-9].*/,"",sz); us=j; sub(/.*"usage":/,"",us); sub(/[^0-9].*/,"",us);
+  size[id]=sz; usage[id]=us; nb++; if (sz+0 >= 1048576) big++; r4=int((sz+3)/4)*4; bysize[r4]=bysize[r4] " " id; next }
+$1=="F" { fr=$2+0; if (fr > f0) nf++; next }
+fr <= f0 { next }
+$1=="S" { sb[$3]+=$3*$4; sc[$3]+=$4; st+=$3*$4; next }
+$1=="W" { wb[$2]+=$3; wm[$2]+=$4; wt+=$3; next }
+END {
+  if (!nf) { print "SPY no frames after " f0; exit }
+  printf "SPY frames %d; buffers created %d (%d of 1 MiB or more); per frame: scanned %.1f MiB in ranges over 4 KiB, written %.1f KiB\\n", nf, nb, big, st/nf/1048576, wt/nf/1024
+  for (n in sb) printf "SPYS %012d %.2f MiB/frame: range %d B x %.1f calls/frame; buffers of that size:%s\\n", sb[n], sb[n]/nf/1048576, n, sc[n]/nf, substr(bysize[n],1,60)
+  for (i in wb) printf "SPYW %012d buffer %s size %s usage %s: %.1f KiB/frame in %.1f writes/frame\\n", wb[i], i, size[i], usage[i], wb[i]/nf/1024, wm[i]/nf
+}`;
+const putB64 = async (run, b64, file) => { // gzip+base64 in 600-char lines (a 2000-char line left the shell waiting for input in CI)
+  await run(`rm -f /tmp/put.b64`, 20000);
+  for (let i = 0; i < b64.length; i += 600) await run(`echo ${b64.slice(i, i + 600)} >> /tmp/put.b64`, 20000);
+  return run(`base64 -d /tmp/put.b64 | gunzip > ${file} && rm /tmp/put.b64 && LD_PRELOAD=${file} busybox true && echo RC=0`, 60000);
+};
+const profDiff = (A, B) => {
+  if (!B) return null;
+  const out = [];
+  for (const [list, arr] of Object.entries(B)) {
+    if (!Array.isArray(arr) || !arr.length || typeof arr[0] !== 'object') continue;
+    const key = (e) => Object.entries(e).filter(([k, x]) => typeof x !== 'number').map(([k, x]) => `${k}=${x}`).join(' ');
+    const before = new Map((A?.[list] || []).map((e) => [key(e), e]));
+    const d = arr.map((e) => { const b = before.get(key(e)) || {}; const n = (k) => (e[k] || 0) - (b[k] || 0); return { k: key(e), time: n('timeSamples'), insns: n('insnSamples'), kernel: n('kernelSamples') }; })
+      .map((e) => ({ ...e, all: e.time + e.insns + e.kernel })).filter((e) => e.all > 0).sort((x, y) => y.all - x.all);
+    const tot = d.reduce((t, e) => t + e.all, 0) || 1;
+    out.push(`[${list}] ${tot} samples`); for (const e of d.slice(0, 12)) out.push(`  ${(e.all / tot * 100).toFixed(1)}% time ${e.time} insn ${e.insns} kernel ${e.kernel} ${e.k.slice(0, 160)}`);
+  }
+  return out.length ? out.join('\n') : null;
+};
+let ctx = null;
+try {
+  for (const v of VARIANTS) {
+    const args = ['--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader', '--ignore-gpu-blocklist'];
+    ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 'pg-')), { headless: process.env.HEADED !== '1', viewport: { width: 1280, height: 900 }, args });
+    const p = ctx.pages()[0] || await ctx.newPage();
+    p.on('pageerror', (e) => console.log('PAGEERR', String(e).slice(0, 200)));
+    p.on('dialog', (d) => d.accept().catch(() => {}));
+    const screen = () => p.evaluate(() => { const b = term.buffer.active; let s = ''; for (let i = 0; i < b.length; i++) { const l = b.getLine(i); if (!l) continue; const t = l.translateToString(true); s += (l.isWrapped ? '' : '\n') + t; } return s; });
+    let n = 0;
+    const run = async (cmd, ms) => {
+      const k = ++n, t0 = Date.now();
+      await p.evaluate(() => term.clear());
+      await p.evaluate((t) => send(t), `clear; ${cmd}; echo PG${k}-$((1+1))E\r`);
+      let out = '';
+      for (;;) { out = await screen(); if (out.includes(`PG${k}-2E`) || Date.now() - t0 > ms) break; await p.waitForTimeout(500); }
+      return { out: out.slice(0, Math.max(0, out.indexOf(`PG${k}-2E`)) || undefined), s: Math.round((Date.now() - t0) / 100) / 10 };
+    };
+    const getProf = () => p.evaluate(async () => { const r = await window.__uk?.profile?.(); return r ? { text: r.text, report: JSON.parse(JSON.stringify(r.report, (k, x) => typeof x === 'bigint' ? String(x) : x)) } : null; }).catch((e) => (console.log('PROF error', String(e).slice(0, 200)), null));
+    const wlStats = () => p.evaluate(() => self.__inkWl && { ...self.__inkWl.stats, windows: self.__inkWl.windows().length });
+    const q = (['default', 'kwcmp', 'scan', 'wt0'].includes(v) ? '' : '&' + v) + (PROF ? '&ukprof=1' : '');
+    await p.goto(`http://localhost:${PORT}/index.html?engine=unkernel&data=0&vk=1&wl=1&wisp=${encodeURIComponent(CI_RELAY)}&tsk=${TSK_PASS}${q}`);
+    await p.evaluate(() => { if (!w) $('start').click(); });
+    await p.waitForFunction(() => !!w && bootTail === null, null, { timeout: 300000, polling: 500 });
+    await p.waitForTimeout(3000);
+    for (let i = 0; i < 20 && !(await run('echo READY$((40+2))', 20000)).out.includes('READY42'); i++) await p.waitForTimeout(2000);
+    const jit = await p.evaluate(() => (window.__uk && window.__uk.jitTail) || '');
+    const add = await run(`for i in 1 2 3 4 5; do apk add -q ${COMM} vulkan-loader gzdoom freedoom > /tmp/apk.txt 2>&1 && break; tail -2 /tmp/apk.txt; sleep 5; done; ls ${IWAD} && echo RC=0`, 2400000);
+    ok(`${v}: apk add gzdoom freedoom`, /RC=0/.test(add.out), `${add.s} s ${last(add.out, 2)}`);
+    const row = { v, jit };
+    let gz = GZ;
+    if (v === 'scan') { // tests/perf-game/kwspy.c built by the workflow (KWSPY_B64)
+      const b64 = fs.readFileSync(process.env.KWSPY_B64 || 'kwspy.b64', 'utf8').trim();
+      const put = await putB64(run, b64, '/usr/lib/libkwspy.so');
+      ok(`${v}: libkwspy.so in the guest`, /RC=0/.test(put.out), last(put.out, 1));
+      gz = GZ.replace('wland env ', 'wland env LD_PRELOAD=/usr/lib/libkwspy.so KWVK_STATS=1 ');
+    }
+    if (v === 'wt0') gz = GZ.replace('wland env ', 'wland env KWVK_WRITE_TRACK=0 '); // VK-SCAN (#755) off: the full scan again
+    gz = gz.replace('wland env ', 'wland env KWVK_STATS=1 ').replace('KWVK_STATS=1 LD_PRELOAD=/usr/lib/libkwspy.so KWVK_STATS=1 ', 'LD_PRELOAD=/usr/lib/libkwspy.so KWVK_STATS=1 ');
+    if (v === 'kwcmp') { // tests/perf-game/kwcmp.c built by the workflow (KWCMP_B64 = gzip + base64 of the .so)
+      const b64 = fs.readFileSync(process.env.KWCMP_B64 || 'kwcmp.b64', 'utf8').trim();
+      const put = await putB64(run, b64, '/usr/lib/libkwcmp.so');
+      ok(`${v}: libkwcmp.so in the guest`, /RC=0/.test(put.out), last(put.out, 1));
+      gz = GZ.replace('wland env ', 'wland env LD_PRELOAD=/usr/lib/libkwcmp.so ');
+    }
+    // 1. playing MAP01 (no input): frames/s and CPU split over 30 s
+    await p.evaluate((t) => send(t), `${gz} -warp 1 > /tmp/gz.log 2>&1 &\r`);
+    let st = null; const t0 = Date.now();
+    for (let i = 0; i < 300; i++) { st = await wlStats(); if (st && st.windows > 0 && st.commits > 20) break; await p.waitForTimeout(1000); }
+    row.windowS = Math.round((Date.now() - t0) / 1000);
+    ok(`${v}: gzdoom window`, st && st.windows > 0, `${row.windowS} s`);
+    await p.waitForTimeout(15000); // past the level load
+        const pa = PROF ? await getProf() : null;
+    const f0 = v === 'scan' ? +((/F0=(\d+)/.exec((await run('echo F0=$(grep -c ^F /tmp/kwspy.txt)', 30000)).out) || [])[1] || 0) : 0;
+    const a = parseSnap((await run(SNAP, 30000)).out), wa = await wlStats();
+    await p.waitForTimeout(30000);
+    const b = parseSnap((await run(SNAP, 30000)).out), wb = await wlStats();
+    const pb = PROF ? await getProf() : null;
+    row.fps = wa && wb ? Math.round((wb.commits - wa.commits) / 30 * 10) / 10 : null;
+    if (a && b) {
+      const T = b.total - a.total || 1, pct = (x) => Math.round(x / T * 100);
+      row.split = { gzUser: pct(b.gzU - a.gzU), gzSys: pct(b.gzS - a.gzS), wlandr: pct(b.wl - a.wl), idle: pct(b.idle - a.idle) };
+      row.split.other = 100 - row.split.gzUser - row.split.gzSys - row.split.wlandr - row.split.idle;
+    }
+    ok(`${v}: CPU split measured`, !!row.split, JSON.stringify(row.split) + ` fps ${row.fps}`);
+    { const ks = await run(`grep 'kwvk stats' /tmp/gz.log | tail -4 | cut -c1-330`, 30000);
+      row.kw = ks.out.trim().split('\n').filter((l) => l.startsWith('kwvk stats')).join('\n'); }
+    if (v === 'scan') {
+      await run(`echo ${Buffer.from(SPY_AWK).toString('base64')} | base64 -d > /tmp/spy.awk`, 30000); // ~1.5 KB: one line
+      // the frames of the 30 s window and after (gzdoom keeps running until the pkill below)
+      const sp = await run(`awk -v f0=${f0} -f /tmp/spy.awk /tmp/kwspy.txt > /tmp/spy.out; head -1 /tmp/spy.out; grep ^SPYS /tmp/spy.out | sort -r | head -12 | cut -c19-240; grep ^SPYW /tmp/spy.out | sort -r | head -15 | cut -c19-240; grep 'kwvk stats' /tmp/gz.log | tail -3 | cut -c1-400; ls -l /tmp/kwspy.txt`, 120000);
+      row.spy = sp.out.trim().split('\n').filter((l) => /SPY|MiB|KiB|kwvk|kwspy/.test(l)).join('\n');
+      ok(`${v}: scan and write tables`, /SPY frames/.test(sp.out), row.spy.split('\n')[0] || last(sp.out, 2));
+    }
+    if (PROF) {
+      row.prof = profDiff(pa?.report, pb?.report);
+      const ins = (r) => (r?.files || []).filter((e) => /gzdoom|musl|vulkan|kwfast|kwcmp|wayland|stdc/.test(JSON.stringify(e))).reduce((t, e) => t + (+e.insnSamples || 0) + (+e.timeSamples || 0), 0);
+      row.frames = wa && wb ? wb.commits - wa.commits : 0;
+      row.insPerFrame = row.frames ? Math.round((ins(pb?.report) - ins(pa?.report)) / row.frames) : null;
+      ok(`${v}: engine profile over the 30 s`, !!row.prof, row.prof || `no report (${pb ? 'no rows' : 'no window.__uk.profile'})`);
+      if (pb?.text) console.log(`PROFILE TEXT (whole run) ${v}:\n${pb.text.slice(0, 5000)}`);
+    }
+    await run('pkill gzdoom; sleep 3; echo k', 30000);
+    rows.push(row);
+    await ctx.close(); ctx = null;
+  }
+} catch (e) { err = String(e && e.message || e); console.log('ERROR', err); }
+const pass = !err && checks.length > 0 && checks.every((c) => c.pass);
+console.log('\n=== SUMMARY ===');
+console.log(`[CI-Chromium SwiftShader] PERF-GAME gzdoom: ${pass ? 'OK' : 'FAIL'} (${checks.filter((c) => c.pass).length}/${checks.length} checks${err ? ', error: ' + err : ''})`);
+console.log('variant | jitTail | window s | frames/s (bigger is better) | guest CPU % gzdoom user / gzdoom sys / wlandr / other / idle');
+console.log('variant | frames in 30 s | gzdoom CPU ms per frame (smaller is better) | engine samples per frame, gzdoom process files (smaller is better)');
+for (const r of rows) console.log(`${r.v} | ${r.frames} | ${r.split && r.frames ? Math.round((r.split.gzUser + r.split.gzSys) / 100 * 30000 / r.frames) : '-'} | ${r.insPerFrame}`);
+for (const r of rows) if (r.kw) console.log(`--- kwvk stats, ${r.v}:\n${r.kw}`);
+for (const r of rows) console.log(`${r.v} | ${r.jit} | ${r.windowS} | ${r.fps} | ${r.split ? `${r.split.gzUser} / ${r.split.gzSys} / ${r.split.wlandr} / ${r.split.other} / ${r.split.idle}` : '-'}`);
+for (const r of rows) if (r.spy) console.log(`--- ICD scan and writes, ${r.v} (SPYS = range scanned by memcmp, SPYW = bytes sent per buffer):\n${r.spy}`);
+for (const r of rows) if (r.prof) console.log(`--- profile, ${r.v}, the 30 s of play:\n${r.prof}`);
+console.log(pass ? 'RESULT OK' : 'RESULT FAIL');
+if (ctx) await ctx.close();
+srv.close();
+process.exit(pass ? 0 : 1);

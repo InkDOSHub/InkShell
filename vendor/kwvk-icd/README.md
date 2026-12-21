@@ -2,7 +2,7 @@
 
 `libvulkan_kw.so` is the Vulkan driver (ICD) that guest programs load. It sends their Vulkan calls to the page's WebGPU renderer.
 
-- **Source:** the unkernel engine's [`vk/icd`](https://github.com/pithings/unkernel/tree/8c60aa603a3e57e385b2abc7217702faf9a6cf81/vk/icd), at the engine version InkShell vendors (8c60aa6, which is the same `vk/icd` as upstream 580e63d), plus `vk-scan.patch`.
+- **Source:** the unkernel engine's [`vk/icd`](https://github.com/pithings/unkernel/tree/8c60aa603a3e57e385b2abc7217702faf9a6cf81/vk/icd), at the engine version InkShell vendors (8c60aa6, which is the same `vk/icd` as upstream 580e63d), plus `vk-scan.patch` and `vk-dedicated.patch`.
 - **License:** GPL-2.0-or-later (`LICENSE`). This is part of the GPL engine, kept in its own folder apart from InkShell's MIT code.
 - **Owner's decision (21/12):** "Faça essa parte sem precisar dos autores".
 
@@ -28,6 +28,12 @@ With the patch:
 | Compared, after | 68–197 KB |
 | Flush time, after | 17–49 ms |
 | Image | the same |
+
+## What vk-dedicated.patch changes (item VK-DEDICATED)
+
+- `vkGetBufferMemoryRequirements2` and `vkGetImageMemoryRequirements2` fill a `VkMemoryDedicatedRequirements` in the chain. Both flags are `VK_FALSE`; before, the struct was left unwritten.
+- An image's memory size is now its texels' size: all mip levels and layers, by the format's block size. Before, it was a fixed 256 bytes, so the CTS mapped a dedicated image's memory and wrote past its end.
+- `vkGetImageSubresourceLayout` uses the format's block size, not 4 bytes per texel.
 
 ## Build
 
