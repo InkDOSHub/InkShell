@@ -1,6 +1,7 @@
 #!/bin/sh
 # VK-CTS runner for the guest (item VK-CTS, EXE-WEB proof 4): runs a deqp-vk case list on the engine's Vulkan (?vk=1),
-# survives crashes (the case that kills deqp-vk is counted as Crash and the run goes on with the next one), and prints
+# survives crashes (the case that kills deqp-vk is counted as Crash, a case that ends the run with DeviceLost keeps
+# that status, and the run goes on with the cases left), and prints
 # a summary. Rate = (Pass + warnings) / (all - NotSupported), as Khronos counts warnings as passes. Higher is better.
 # usage: sh run-cts.sh [caselist]   (default: subset.txt next to this script); results in /tmp/vkcts/
 D=$(cd "$(dirname "$0")" && pwd); L=${1:-$D/subset.txt}; W=/tmp/vkcts
@@ -27,12 +28,20 @@ while [ -s "$W/todo.txt" ]; do
     "$W/log.qpa" 2>/dev/null > "$W/round.txt"
   cat "$W/round.txt" >> "$W/results.txt"
   awk 'NR==FNR{d[$1]=1; next} !($1 in d)' "$W/round.txt" "$W/todo.txt" > "$W/left.txt"
-  if [ -s "$W/left.txt" ]; then # deqp-vk stopped early: the first case not finished killed it
+  if [ -s "$W/left.txt" ]; then # deqp-vk stopped early
     bad=$(awk '/^#beginTestCaseResult /{c=$2} /^#endTestCaseResult|^#terminateTestCaseResult/{c=""} END{print c}' "$W/log.qpa" 2>/dev/null)
-    [ -n "$bad" ] && grep -qx "$bad" "$W/left.txt" || bad=$(head -1 "$W/left.txt")
-    echo "$bad Crash" >> "$W/results.txt"; echo "  crash (rc $rc): $bad"
-    cp "$W/out.txt" "$W/crash-$rounds.txt" # deqp-vk's own last lines say which case was running and why it stopped
-    grep -vx "$bad" "$W/left.txt" > "$W/todo.txt"
+    [ -n "$bad" ] && grep -qx "$bad" "$W/left.txt" || bad=
+    # CTS-CRASH: deqp-vk ends the run after a case's DeviceLost (terminate-on-device-lost): that case is closed with
+    # status DeviceLost and no case is unfinished. Before, the next case (never run) was counted as Crash; now the run
+    # goes on with the cases left. Only a round with no finished case and none unfinished blames its first case.
+    if [ -z "$bad" ] && [ -s "$W/round.txt" ]; then
+      echo "  stopped after $(tail -1 "$W/round.txt") (rc $rc): going on"; cp "$W/left.txt" "$W/todo.txt"
+    else
+      [ -n "$bad" ] || bad=$(head -1 "$W/left.txt")
+      echo "$bad Crash" >> "$W/results.txt"; echo "  crash (rc $rc): $bad"
+      cp "$W/out.txt" "$W/crash-$rounds.txt" # deqp-vk's own last lines say which case was running and why it stopped
+      grep -vx "$bad" "$W/left.txt" > "$W/todo.txt"
+    fi
   else : > "$W/todo.txt"; fi
   echo "  done $(wc -l < "$W/results.txt")/$TOTAL"
 done
@@ -47,6 +56,7 @@ for g in api memory pipeline; do
   awk -v g="dEQP-VK.$g." 'index($1, g) == 1 {n[$2]++; a++} END{p=n["Pass"]+n["QualityWarning"]+n["CompatibilityWarning"]; r=a-n["NotSupported"];
     if (a) printf "  %-9s %5d cases, %5d pass, %4d fail, %3d crash, %5d not supported, %.1f%%\n", substr(g, 9), a, p, n["Fail"], n["Crash"], n["NotSupported"], r ? 100*p/r : 0}' "$W/results.txt"
 done
-grep -E ' (Fail|Crash|InternalError|Timeout|ResourceError)$' "$W/results.txt" > "$W/failures.txt"
+echo "device lost: $(grep -c ' DeviceLost$' "$W/results.txt") cases (in other: the page refused a WebGPU call and lost the device)"
+grep -E ' (Fail|Crash|DeviceLost|InternalError|Timeout|ResourceError)$' "$W/results.txt" > "$W/failures.txt"
 echo "failing cases: $(wc -l < "$W/failures.txt") (list: $W/failures.txt); first:"; head -12 "$W/failures.txt" | sed 's/^/  /'
 } | tee "$W/summary.txt"
