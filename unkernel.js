@@ -43,6 +43,9 @@ const DISTRO = new URL('vendor/unkernel/alpine.erofs.gz?v=3', location.href).hre
 // item JIT-BUILD/JIT2 (owner 21/12): ?jit2=1 boots vendor/unkernel-jit2/unkernel.wasm (built from upstream source + newer JIT,
 // tools/jit2/); without the flag nothing changes. With it, saved sessions are neither restored nor saved (another kernel)
 const JIT2 = new URLSearchParams(location.search).get('jit2') === '1';
+// JIT2 A/B: ?jit2=1&kwemu=ldarc=0,spin=0 adds kwemu.ldarc=0 kwemu.spin=0 to the kernel command line (kwemu reads them:
+// tools/jit2/patches 0003/0004 switches); only with ?jit2=1, only name=number words
+const jit2Args = () => JIT2 ? (new URLSearchParams(location.search).get('kwemu') || '').split(',').filter((w) => /^[a-z0-9_]+=[0-9]+$/.test(w)).map((w) => ' kwemu.' + w).join('') : '';
 const KERNEL = new URL(JIT2 ? 'vendor/unkernel-jit2/unkernel.wasm?v=1' : 'vendor/unkernel/unkernel.wasm?v=4', location.href);
 // item ROOT (owner 6/12: "A", the terminal opens as root, no password): the kernel's own command line (custom section
 // "unkernel.cmdline" of unkernel.wasm, read with tools in the ROOT PR; check it again when the kernel changes) plus
@@ -1188,7 +1191,7 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
         ...(q.get('ukprof') === '1' ? { profile: true } : {}),
         // ?ukjit=0: no JIT (every guest instruction interpreted), to measure what the JIT gives (PERF-CPU); ARCHITECTURE lists it
         ...(q.get('ukjit') === '0' ? { jit: false } : {}),
-        cmdline: BOOT_CMDLINE + ' kw.user=' + CONSOLE_USER + tzArgs() + (q.get('wl') === '1' ? ' kw.wayland=1' : ''), // DISP-WL: kw-wayland.sh gives shells the Wayland session // item ROOT (owner 6/12): the console opens as root; TZ: the browser's time zone
+        cmdline: BOOT_CMDLINE + ' kw.user=' + CONSOLE_USER + tzArgs() + (q.get('wl') === '1' ? ' kw.wayland=1' : '') + jit2Args(), // DISP-WL: kw-wayland.sh gives shells the Wayland session // item ROOT (owner 6/12): the console opens as root; TZ: the browser's time zone
         consoleSize: size, ...(restore ? { restore } : {}),
         onOutput: (b) => { ioAt = performance.now(); router.write(b); if (stepProf) stepProf.out(b); },
         onDiskError: diskError,
