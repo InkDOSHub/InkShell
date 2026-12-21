@@ -35,5 +35,6 @@ kernel/build.sh base
 out="$top/vendor/unkernel-jit2"; mkdir -p "$out"
 dst="$out/unkernel.wasm"; [ "$MODE" = base ] && dst="$W/unkernel-base.wasm"
 cp vendor/build/bundle/unkernel.wasm "$dst"
+[ "$MODE" = jit2 ] && echo "8c60aa6+$(ls "$here"/patches/*.patch | wc -l)p $(sha256sum "$dst" | cut -c1-12)" > "$out/VERSION"
 echo "built $MODE: $(stat -c %s "$dst") bytes, sha256 $(sha256sum "$dst" | cut -d' ' -f1)"
 echo "vendor:      $(stat -c %s "$top/vendor/unkernel/unkernel.wasm") bytes, sha256 $(sha256sum "$top/vendor/unkernel/unkernel.wasm" | cut -d' ' -f1)"
