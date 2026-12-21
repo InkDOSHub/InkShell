@@ -16,10 +16,11 @@ import { chromium } from 'playwright';
 const CI_RELAY = process.env.CI_RELAY || 'wss://wisp-ci.feitores-varanda-0a.workers.dev/', TSK_PASS = '1x00000000000000000000BB';
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.txt': 'text/plain' };
 const root = process.cwd(), PORT = 8151;
+let COI = false;
 const srv = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x'), p = path.join(root, decodeURIComponent(u.pathname));
   if (!p.startsWith(root) || !fs.existsSync(p) || !fs.statSync(p).isFile()) { res.writeHead(404); res.end(); return; }
-  const size = fs.statSync(p).size, h = { 'content-type': TYPES[path.extname(p)] || 'application/octet-stream', 'accept-ranges': 'bytes', 'cache-control': 'no-store' };
+  const size = fs.statSync(p).size, h = { ...(COI ? { 'cross-origin-opener-policy': 'same-origin', 'cross-origin-embedder-policy': 'require-corp', 'cross-origin-resource-policy': 'same-origin' } : {}), 'content-type': TYPES[path.extname(p)] || 'application/octet-stream', 'accept-ranges': 'bytes', 'cache-control': 'no-store' };
   const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
   if (m) {
     const a = m[1] ? +m[1] : size - +m[2], b = m[1] && m[2] ? Math.min(+m[2], size - 1) : size - 1;
@@ -46,11 +47,11 @@ const parseSnap = (o) => {
   return { total: f.reduce((a, b) => a + b, 0), idle: f[3] + (f[4] || 0), gzU: sum(gz, 'u'), gzS: sum(gz, 's'), wl: sum(wl, 'u') + sum(wl, 's') };
 };
 const VARIANTS = (process.env.VARIANTS || 'quiet,noisy,snd').split(',');
-const SNDV = /^(snd|lo|nommap|bigper)/; // variants with ?snd=1
+const SNDV = /^(snd|lo|nommap|bigper|cpu2)/; // cpu2: ?snd=1 with 2 vCPUs (cross-origin isolated test server) // variants with ?snd=1
 // OpenAL Soft's config per variant (/etc/openal/alsoft.conf): nommap = ALSA read/write instead of mmap, bigper = 4 periods of 2048 frames
 const ALCONF = { nommap: '[alsa]\\nmmap = false\\n', bigper: '[general]\\nperiod_size = 2048\\nperiods = 4\\n' };
 // per-thread CPU of a process: lines "T <comm> <utime> <stime>" (comm without spaces)
-const TSNAP = (pid) => `for t in /proc/${pid}/task/*; do echo "T $(tr ' ' _ < $t/comm) $(cut -d' ' -f14,15 $t/stat)"; done; echo CPU $(head -1 /proc/stat)`;
+const TSNAP = (pid) => `for t in /proc/${pid}/task/*; do echo "T $(basename $t):$(tr ' ' _ < $t/comm) $(cut -d' ' -f14,15 $t/stat)"; done; echo CPU $(head -1 /proc/stat)`;
 const parseT = (o) => { const m = new Map(); for (const x of o.matchAll(/^T (\S+) (\d+) (\d+)/gm)) m.set(x[1], (m.get(x[1]) || 0) + +x[2] + +x[3]); const c = /CPU cpu\s+([\d ]+)/.exec(o); return { m, total: c ? c[1].trim().split(/\s+/).map(Number).reduce((a, b) => a + b, 0) : 0 }; };
 const tdiff = (a, b) => { const T = b.total - a.total || 1; return [...b.m].map(([k, x]) => [k, Math.round((x - (a.m.get(k) || 0)) / T * 100)]).filter(([, x]) => x > 0).sort((x, y) => y[1] - x[1]).map(([k, x]) => `${k} ${x}%`).join(', '); };
 const GZ = `wland env SDL_VIDEODRIVER=wayland gzdoom -iwad ${IWAD} -width 640 -height 400 +vid_preferbackend 1`;
@@ -60,6 +61,8 @@ try {
     const args = ['--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'];
     ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 'gs-')), { headless: process.env.HEADED !== '1', viewport: { width: 1280, height: 900 }, args });
     const p = ctx.pages()[0] || await ctx.newPage();
+    COI = v.startsWith('cpu2');
+    if (COI) await p.addInitScript(() => { try { if (!localStorage.getItem('uk-machine')) localStorage.setItem('uk-machine', JSON.stringify({ cpus: 2 })); } catch (e) {} });
     p.on('pageerror', (e) => console.log('PAGEERR', String(e).slice(0, 200)));
     p.on('console', (m) => { const t = m.text(); if (/\[(sound|audio)\]/.test(t)) console.log('LOG', t.slice(0, 200)); });
     p.on('dialog', (d) => d.accept().catch(() => {}));
@@ -75,7 +78,7 @@ try {
     };
     const wlStats = () => p.evaluate(() => self.__inkWl && { ...self.__inkWl.stats, windows: self.__inkWl.windows().length });
     const snd = () => p.evaluate(() => { const s = window.__uk && window.__uk.sound; return s ? { chunks: s.chunks, frames: s.frames, loud: s.loud, rate: s.rate, out: s.out.stats(), state: s.out.state } : null; });
-    await p.goto(`http://localhost:${PORT}/index.html?engine=unkernel&data=0&vk=1&wl=1&wisp=${encodeURIComponent(CI_RELAY)}&tsk=${TSK_PASS}${SNDV.test(v) ? '&snd=1' : ''}`);
+    await p.goto(`http://localhost:${PORT}/index.html?engine=unkernel&data=0&vk=1&wl=1&wisp=${encodeURIComponent(CI_RELAY)}&tsk=${TSK_PASS}${SNDV.test(v) ? '&snd=1' : ''}&ukprof=1`);
     await p.evaluate(() => { if (!w) $('start').click(); });
     await p.waitForFunction(() => !!w && bootTail === null, null, { timeout: 300000, polling: 500 });
     await p.waitForTimeout(3000);
@@ -109,11 +112,15 @@ try {
     row.windowS = Math.round((Date.now() - t0) / 1000);
     ok(`${v}: gzdoom window`, st && st.windows > 0, `${row.windowS} s`);
     await p.waitForTimeout(15000);
+    const prof = () => p.evaluate(async () => { const r = await window.__uk?.profile?.(); return r ? JSON.parse(JSON.stringify(r.report, (k, x) => typeof x === 'bigint' ? String(x) : x)) : null; }).catch(() => null);
+    const pa = await prof();
     const gpid = /GPID=(\d+)/.exec((await run('echo GPID=$(pidof gzdoom | cut -d" " -f1)', 20000)).out)?.[1]; const ta = gpid ? parseT((await run(TSNAP(gpid), 30000)).out) : null;
     const ca = parseSnap((await run(SNAP, 30000)).out), wa = await wlStats(), sa = await snd();
     await p.waitForTimeout(30000);
     const tb = gpid ? parseT((await run(TSNAP(gpid), 30000)).out) : null; if (ta && tb) row.threads = tdiff(ta, tb);
     const cb = parseSnap((await run(SNAP, 30000)).out), wb = await wlStats(), sb = await snd();
+    const pb = await prof();
+    if (pb) { const key = (e) => `${(e.path || '').split('/').pop()}+${e.off}`; const bef = new Map((pa?.sites || []).map((e) => [key(e), (+e.insnSamples || 0) + (+e.timeSamples || 0)])); const d = (pb.sites || []).map((e) => [key(e), (+e.insnSamples || 0) + (+e.timeSamples || 0) - (bef.get(key(e)) || 0)]).filter((x) => x[1] > 0).sort((x, y) => y[1] - x[1]); const tot = d.reduce((t, x) => t + x[1], 0) || 1; row.sites = d.slice(0, 10).map(([k, x]) => `${(x / tot * 100).toFixed(1)}% ${k}`).join(', '); }
     if (ca && cb) { const T = cb.total - ca.total || 1; row.gzCpu = Math.round((cb.gzU + cb.gzS - ca.gzU - ca.gzS) / T * 100); row.idle = Math.round((cb.idle - ca.idle) / T * 100); row.gzMsFrame = wa && wb && wb.commits > wa.commits ? Math.round(row.gzCpu / 100 * 30000 / (wb.commits - wa.commits)) : null; }
     row.fps = wa && wb ? Math.round((wb.commits - wa.commits) / 30 * 10) / 10 : null;
     if (sa && sb) { row.audioS = Math.round((sb.frames - sa.frames) / (sb.rate || 48000) * 10) / 10; row.loudS = Math.round((sb.loud - sa.loud) / (sb.rate || 48000) * 10) / 10; row.out = JSON.stringify(sb.out); row.rate = sb.rate; row.chunks = sb.chunks - sa.chunks; }
@@ -133,6 +140,7 @@ console.log(`[CI-Chromium SwiftShader] GAME-SOUND gzdoom: ${pass ? 'OK' : 'FAIL'
 console.log('variant | window s | frames/s (bigger is better) | gzdoom CPU % / idle % | gzdoom CPU ms per frame (smaller is better) | audio s reaching the page in 30 s (30 = all) | non-silent s | speaker-test rc, page frames / non-silent');
 for (const r of rows) console.log(`${r.v} | ${r.windowS} | ${r.fps} | ${r.gzCpu ?? '-'} / ${r.idle ?? '-'} | ${r.gzMsFrame ?? '-'} | ${r.audioS ?? '-'} | ${r.loudS ?? '-'} | ${r.tone?.split(' ')[0]} ${r.toneFrames ?? '-'} / ${r.toneLoud ?? '-'}`);
 for (const r of rows) console.log(`${r.v}: gzdoom threads (CPU % of the guest, 30 s): ${r.threads || '-'}; speaker-test alone: ${r.stCpu || '-'}`);
+for (const r of rows) console.log(`${r.v}: hottest code over the 30 s (engine profiler sites): ${r.sites || '-'}`);
 for (const r of rows) console.log(`--- ${r.v}: guest\n${r.probe}\n${r.gzlog}${r.out ? '\nsink ' + r.out : ''}`);
 const avg = (pre, k) => { const a = rows.filter((r) => r.v.split('-')[0] === pre && r[k] != null); return a.length ? a.reduce((t, r) => t + r[k], 0) / a.length : null; };
 for (const pre of ['snd', 'lo', 'nommap', 'bigper']) { const q = avg('quiet', 'fps'), s = avg(pre, 'fps'), qm = avg('quiet', 'gzMsFrame'), sm = avg(pre, 'gzMsFrame');
