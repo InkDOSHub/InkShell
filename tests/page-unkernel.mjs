@@ -118,8 +118,8 @@ try {
   await p.waitForLoadState('load').catch(() => {});
   await p.evaluate(() => { if (!w) $('start').click(); }).catch(() => {});
   // the prompt (the console is a shell, no login): Alpine on unkernel prints "~ ⇒ "; also accept $ and #
-  if (/jit2=1/.test(process.env.PAGE_Q || '')) check(jit2Kernel > 0, 'JIT2: the page loaded vendor/unkernel-jit2/unkernel.wasm', `requests ${jit2Kernel}`);
   const ok = await until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 180000); // a line ending in the prompt (a notice may follow it)
+  if (/jit2=1/.test(process.env.PAGE_Q || '')) { await p.waitForTimeout(3000); const k = await p.evaluate(() => (window.__uk && window.__uk.jit2) || ''); check(/\+\d+p /.test(k), 'JIT2: the JIT2 kernel booted (' + k + ')', `requests ${jit2Kernel}, window.__uk.jit2 '${k}'`); }
   promptMs = Date.now() - t0;
   check(ok, 'default page (no ?engine) boots Alpine on unkernel to a shell prompt');
   check(ukLoads >= 1 && navs === 2 && !/did not load/.test(await text()), `BOOT-LOAD: a failed module import reloads the page once, then boots (aborted ${ukLoads}, page loads ${navs})`);
