@@ -72,13 +72,22 @@ try {
   info.env = process.env.CTS_ENV || '(default)';
   await run(`setsid env ${process.env.CTS_ENV || ''} sh /root/deqp/run-cts.sh ${list} > /tmp/vkcts.log 2>&1 < /dev/null & echo started`, 30000);
   const t0 = Date.now(); let r = { out: '' }, last = '';
-  while (Date.now() - t0 < 16000000) {
+  const DEADLINE = (+process.env.CTS_DEADLINE_S || 16000) * 1000; // CTS-SHARDS: a shard stops here and reports what finished
+  while (Date.now() - t0 < DEADLINE) {
     await p.waitForTimeout(60000);
     r = await run('[ -s /tmp/vkcts/summary.txt ] && cat /tmp/vkcts/summary.txt || tail -1 /tmp/vkcts.log', 60000);
     if (/=== SUMMARY ===/.test(r.out)) break;
     const now = r.out.trim().split('\n').pop(); if (now !== last) { console.log('progress', Math.round((Date.now() - t0) / 1000), 's', now.slice(0, 160)); last = now; }
   }
   r.s = Math.round((Date.now() - t0) / 1000); r.done = /=== SUMMARY ===/.test(r.out);
+  if (!r.done) { // deadline: the finished cases (results.txt) as a partial summary; the unfinished ones are listed as left
+    const AWK = `{n[$2]++} END{p=n["Pass"]+n["QualityWarning"]+n["CompatibilityWarning"]; ns=n["NotSupported"]; all=NR; ran=all-ns; printf "%d cases: %d pass, %d fail, %d crash, %d not supported, %d other; rate %.1f%% of supported\\n", all, p, n["Fail"], n["Crash"], ns, all-p-n["Fail"]-n["Crash"]-ns, ran ? 100*p/ran : 0}`;
+    const pr = await run(`echo PARTIAL $(awk '${AWK}' /tmp/vkcts/results.txt); echo LEFT=$(($(wc -l < /root/deqp/pick.txt 2>/dev/null || wc -l < /root/deqp/subset.txt) - $(wc -l < /tmp/vkcts/results.txt))); tail -2 /tmp/vkcts.log | cut -c1-200; grep -E ' (Fail|Crash)$' /tmp/vkcts/results.txt > /tmp/vkcts/failures.txt`, 120000);
+    console.log('deadline reached:', pr.out.trim().split('\n').slice(-4).join(' | '));
+    info.partial = `stopped at ${r.s} s, ${(/LEFT=(-?\d+)/.exec(pr.out) || [])[1]} cases not run`;
+    r.out = (/PARTIAL ([^\n]*)/.exec(pr.out) || [, ''])[1];
+    r.done = /cases:/.test(r.out); r.partial = true;
+  }
   const sum = r.out.slice(r.out.indexOf('=== SUMMARY ===') + 16).trim();
   console.log('--- guest summary ---\n' + sum);
   if (process.env.CTS_TAIL) { // each crash round's last deqp-vk lines

@@ -90,6 +90,16 @@ static void jb_grow(struct jb *b, size_t add)
 	b->cap = c;
 }
 
+/* n more bytes at the end, for the caller to fill (ICD-BIN's records) */
+void *jb_room(struct jb *b, size_t n)
+{
+	jb_grow(b, n);
+	void *p = b->p + b->n;
+	b->n += n;
+	b->p[b->n] = 0;
+	return p;
+}
+
 void jb_put(struct jb *b, const void *s, size_t n)
 {
 	jb_grow(b, n);
