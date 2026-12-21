@@ -16,12 +16,12 @@ echo "$want  $T/alpine.erofs" | sha256sum -c -
 P=$T/package
 # item WDB-RETRY: web.mjs carries a small patch (OPFS extent open retry); applied to the npm copy so --check and a re-vendor keep it
 node tools/patch-unkernel-opfs.mjs "$P/dist/web.mjs"
-# item ICD-BIN: the Vulkan renderer takes the guest ICD's binary command records (tools/patch-unkernel-vkbin.mjs)
-node tools/patch-unkernel-vkbin.mjs "$P/dist/_chunks/core.mjs"
+# item ICD-BIN: the Vulkan renderer takes the guest ICD's binary command records (tools/patch-unkernel-vk.mjs)
+node tools/patch-unkernel-vk.mjs "$P/dist/_chunks/core.mjs"
 FILES="web.mjs _chunks/core.mjs _chunks/client.mjs _chunks/vk-host.mjs _chunks/vk-shader.mjs unkernel.wasm kwvk-naga.wasm" # kwvk-naga.wasm: item VK-ON, the guest Vulkan shader translator (loaded on the first Vulkan program, ?vk=1)
 # item UK-UPDATE: the SDK files import each other with ?v=<version date-hash> (sw.js keeps unversioned files until UPDATE)
-# the tag has a suffix for each change of our patches (.b1: ICD-BIN), so pages load the patched chunks, not a kept copy
-node tools/patch-unkernel-version.mjs "${V#*-}.b1" $(for f in $FILES; do case $f in *.mjs) echo "$P/dist/$f";; esac; done)
+# the tag has a suffix for each change of our patches (.b1: ICD-BIN, .b2: CTS-CRASH depth/stencil copies), so pages load the patched chunks, not a kept copy
+node tools/patch-unkernel-version.mjs "${V#*-}.b2" $(for f in $FILES; do case $f in *.mjs) echo "$P/dist/$f";; esac; done)
 if [ "$1" = --check ]; then
   for f in $FILES; do
     # item S2: unkernel.wasm may be the npm bundle with its kernel rebuilt (CONFIG_SWAP=y; vendor/unkernel/KERNEL says how):

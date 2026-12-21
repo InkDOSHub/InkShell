@@ -5,13 +5,13 @@
 // vkQueueSubmit decodes the records into the same command objects the JSON gave, so the rest of the renderer is unchanged.
 // Record: u16 op, u16 0, u32 len, len bytes, zeros to a multiple of 4; little endian. Op 1 = one command's JSON object;
 // 2-10 = the commands a frame has most of (fields in decodeCmdsBin, the same order as the ICD's rec() writers).
-// usage: node tools/patch-unkernel-vkbin.mjs <core.mjs>   (called by tools/vendor-unkernel.sh; each anchor must match once)
+// usage: node tools/patch-unkernel-vk.mjs <core.mjs>   (called by tools/vendor-unkernel.sh; each anchor must match once)
 import fs from 'node:fs';
 const f = process.argv[2];
 let s = fs.readFileSync(f, 'utf8');
 const once = (from, to) => {
   const n = s.split(from).length - 1;
-  if (n !== 1) { console.error(`patch-unkernel-vkbin: anchor matched ${n} times: ${from.slice(0, 60)}`); process.exit(1); }
+  if (n !== 1) { console.error(`patch-unkernel-vk: anchor matched ${n} times: ${from.slice(0, 60)}`); process.exit(1); }
   s = s.replace(from, () => to);
 };
 once('\t\t\tsubgroupSize: c.subgroupSize,\n\t\t\t...c.token ?', '\t\t\tsubgroupSize: c.subgroupSize,\n\t\t\tcmdsBin: 1,\n\t\t\t...c.token ?');
@@ -117,5 +117,52 @@ function decodeCmdsBin(c, bin) {
 	return out;
 }
 function runSubmit(c, cmds) {`);
+// Item CTS-CRASH (group A, 40+ of the CTS's 64 device losts): copies between a buffer and a depth/stencil image. The
+// renderer took the whole format's bytes per texel (D24S8 = 4, D32S8 = 5) for a copy of one aspect, and split copies whose
+// rows are not 256-byte multiples into one copy per row, which WebGPU refuses for depth/stencil (a copy must cover the whole
+// subresource): the validation error lost the device and ended the program. Now: the aspect's own bytes per texel (stencil 1,
+// depth16 2, depth32 4), rows staged through a 256-byte-aligned buffer, and a copy WebGPU cannot do (D24 depth, depth upload
+// other than depth16, part of a subresource) is skipped with one log line: that copy's data is wrong (a CTS Fail), the
+// program goes on.
+once('\t\tconst base = r.bufferOffset || 0;\n\t\tconst copy = (offset, bpr, rows', '\t\tconst base = r.bufferOffset || 0;\n\t\tif (hasDepth(img.format) || hasStencil(img.format)) return this.copyDepthStencil(toImage, b, img, sub, aspect, off, w, h, d, z0, rowLen, imgH, base);\n\t\tconst copy = (offset, bpr, rows');
+once('\tcopyImg(s, d, r) {', `\tcopyDepthStencil(toImage, b, img, sub, aspect, off, w, h, d, z0, rowLen, imgH, base) {
+		const f = img.format, depthPart = aspect === "depth-only" || aspect === "all" && !hasStencil(f);
+		const skip = (why) => {
+			const seen = this.c.dsSkips ??= new Set(), key = f + ":" + why;
+			if (!seen.has(key)) {
+				seen.add(key);
+				this.c.log(\`kwvk: \${toImage ? "vkCmdCopyBufferToImage" : "vkCmdCopyImageToBuffer"} on \${f}: \${why}; the copy is skipped\`);
+			}
+		};
+		if (aspect === "all" && hasDepth(f) && hasStencil(f)) return skip("both aspects at once");
+		if (depthPart && f.startsWith("depth24plus")) return skip("WebGPU cannot copy the depth of a 24-bit depth format");
+		if (depthPart && toImage && f !== "depth16unorm") return skip("WebGPU writes depth from a buffer only into depth16unorm");
+		const [lw, lh] = levelBlocks(img, sub.mipLevel || 0);
+		if ((off.x || 0) || (off.y || 0) || w !== lw || h !== lh) return skip(\`a part (\${w}x\${h} at \${off.x || 0},\${off.y || 0}) of a \${lw}x\${lh} level: WebGPU copies whole depth/stencil levels only\`);
+		const bpt = depthPart ? f === "depth16unorm" ? 2 : 4 : 1;
+		const src = rowLen * bpt, row = w * bpt;
+		const tex = { texture: img.tex, mipLevel: sub.mipLevel || 0, origin: [0, 0, z0], aspect };
+		if (src % 256 === 0) {
+			const layout = { buffer: b.buf, offset: base, bytesPerRow: src, rowsPerImage: imgH };
+			if (toImage) this.enc.copyBufferToTexture(layout, tex, [w, h, d]);
+			else this.enc.copyTextureToBuffer(tex, layout, [w, h, d]);
+			return;
+		}
+		const pad = alignUp(row, 256);
+		const st = this.dev.createBuffer({ size: Math.max(256, pad * h * d), usage: BU.COPY_SRC | BU.COPY_DST | BU.STORAGE, label: "kwvk depth/stencil staging" });
+		this.scratch.push(st);
+		const move = (from, fo, to, tO) => {
+			if (row % 4 === 0 && fo % 4 === 0 && tO % 4 === 0) this.enc.copyBufferToBuffer(from, fo, to, tO, row);
+			else this.byteCopy(from, fo, to, tO, row);
+		};
+		if (toImage) {
+			for (let k = 0; k < d; k++) for (let y = 0; y < h; y++) move(b.buf, base + (k * imgH + y) * src, st, (k * h + y) * pad);
+			this.enc.copyBufferToTexture({ buffer: st, offset: 0, bytesPerRow: pad, rowsPerImage: h }, tex, [w, h, d]);
+		} else {
+			this.enc.copyTextureToBuffer(tex, { buffer: st, offset: 0, bytesPerRow: pad, rowsPerImage: h }, [w, h, d]);
+			for (let k = 0; k < d; k++) for (let y = 0; y < h; y++) move(st, (k * h + y) * pad, b.buf, base + (k * imgH + y) * src);
+		}
+	}
+	copyImg(s, d, r) {`);
 fs.writeFileSync(f, s);
-console.log(`${f}: ICD-BIN binary command records`);
+console.log(`${f}: ICD-BIN binary command records, CTS-CRASH depth/stencil copies`);
