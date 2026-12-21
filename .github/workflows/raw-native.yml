@@ -14,7 +14,9 @@ jobs:
       - uses: actions/checkout@v5
       - name: gzdoom native (Alpine 3.24 aarch64 container)
         timeout-minutes: 30
-        run: docker run --rm -v "$PWD:/w" alpine:3.24 sh /w/tests/raw-native/native.sh 2>&1 | tee rn.log; grep -q 'RAW-NATIVE native arm64: OK' rn.log
+        run: |
+          docker run --rm -v "$PWD:/w" alpine:3.24 sh /w/tests/raw-native/native.sh 2>&1 | tee rn.log
+          grep -q 'RAW-NATIVE native arm64: OK' rn.log
       - name: Summary
         if: always()
         run: sed -n '/=== SUMMARY ===/,$p' rn.log | tee -a "$GITHUB_STEP_SUMMARY"
