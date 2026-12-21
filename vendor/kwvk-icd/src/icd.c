@@ -35,7 +35,7 @@ int64_t kw_now(void)
 	return (int64_t)t.tv_sec * 1000000000 + t.tv_nsec;
 }
 
-/* KWVK_STATS: the submitted JSON's bytes by command name ("op"), per frame (ICD-JSON) */
+/* KWVK_STATS: the submitted JSON's bytes by recorded command ({"c":"name"), per frame (ICD-JSON) */
 #define OPS_MAX 64
 static char ops_name[OPS_MAX][40];
 static int64_t ops_bytes[OPS_MAX], ops_n[OPS_MAX];
@@ -44,7 +44,7 @@ static void ops_tally(const char *p, size_t n)
 	const char *e = p + n, *cur = NULL;
 	int k = -1;
 	for (const char *q = p; q < e;) {
-		const char *h = memmem(q, (size_t)(e - q), "\"op\":\"", 6);
+		const char *h = memmem(q, (size_t)(e - q), "{\"c\":\"", 6);
 		const char *end = h ? h : e;
 		if (k >= 0)
 			ops_bytes[k] += end - cur;
