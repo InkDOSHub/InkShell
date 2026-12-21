@@ -8,6 +8,7 @@
 //     of GZDoom's CPU in musl's byte-loop memcmp, called by the Vulkan ICD's scan of mapped memory
 //   - variant scan (VK-SCAN-BRIEF): LD_PRELOAD of tests/perf-game/kwspy.c + KWVK_STATS=1: per frame, which memory ranges the ICD
 //     scans (memcmp calls over 4 KiB) and how many bytes it sends per Vulkan buffer (writeBuffer), with the buffers' sizes
+//   - variant s20 (VK-SCAN2): KWVK_SCAN2=0, the ICD stops tracking a mapping at unmap (as VK-SCAN #755)
 //   - GAME-BUSY variants (docs/GAMES.md's flags +r_scene_multithreaded 0 +gl_multithread 0): b-corr = MAP01 start corridor,
 //     b-demo = freedoom2's DEMO1 played back (monsters, open areas), b-map07 = MAP07 with no input
 // usage: VARIANTS=default,jittail=0 node tests/perf-game.mjs
@@ -128,6 +129,7 @@ try {
       ok(`${v}: libkwspy.so in the guest`, /RC=0/.test(put.out), last(put.out, 1));
       gz = GZ.replace('wland env ', 'wland env LD_PRELOAD=/usr/lib/libkwspy.so KWVK_STATS=1 ');
     }
+    if (v === 's20') gz = GZ.replace('wland env ', 'wland env KWVK_SCAN2=0 '); // VK-SCAN2 off: tracking restarts after each unmap
     if (v === 'wt0') gz = GZ.replace('wland env ', 'wland env KWVK_WRITE_TRACK=0 '); // VK-SCAN (#755) off: the full scan again
     gz = gz.replace('wland env ', 'wland env KWVK_STATS=1 ').replace('KWVK_STATS=1 LD_PRELOAD=/usr/lib/libkwspy.so KWVK_STATS=1 ', 'LD_PRELOAD=/usr/lib/libkwspy.so KWVK_STATS=1 ');
     if (v === 'kwcmp') { // tests/perf-game/kwcmp.c built by the workflow (KWCMP_B64 = gzip + base64 of the .so)

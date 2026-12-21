@@ -2,7 +2,7 @@
 
 `libvulkan_kw.so` is the Vulkan driver (ICD) that guest programs load. It sends their Vulkan calls to the page's WebGPU renderer.
 
-- **Source:** the unkernel engine's [`vk/icd`](https://github.com/pithings/unkernel/tree/8c60aa603a3e57e385b2abc7217702faf9a6cf81/vk/icd), at the engine version InkShell vendors (8c60aa6, which is the same `vk/icd` as upstream 580e63d), plus `vk-scan.patch` and `vk-dedicated.patch`.
+- **Source:** the unkernel engine's [`vk/icd`](https://github.com/pithings/unkernel/tree/8c60aa603a3e57e385b2abc7217702faf9a6cf81/vk/icd), at the engine version InkShell vendors (8c60aa6, which is the same `vk/icd` as upstream 580e63d), plus `vk-scan.patch`, `vk-dedicated.patch` and `vk-scan2.patch`.
 - **License:** GPL-2.0-or-later (`LICENSE`). This is part of the GPL engine, kept in its own folder apart from InkShell's MIT code.
 - **Owner's decision (21/12):** "Faça essa parte sem precisar dos autores".
 
@@ -35,6 +35,25 @@ With the patch:
 - An image's memory size is now its texels' size: all mip levels and layers, by the format's block size. Before, it was a fixed 256 bytes, so the CTS mapped a dedicated image's memory and wrote past its end.
 - `vkGetImageSubresourceLayout` uses the format's block size, not 4 bytes per texel.
 - Integer (UINT/SINT) and depth/stencil formats lose `BLIT_DST` (optimal tiling). The page's scaled blit writes only float formats. A scaled blit into `r32_sint` lost the device, and deqp-vk then aborted the CTS run.
+
+## What vk-scan2.patch changes (item VK-SCAN2)
+
+- `vkUnmapMemory` no longer stops write tracking. The mapping keeps its last-sent copy and its read-only pages until the next map.
+- Before, each unmap stopped tracking. The next map rebuilt the last-sent copy, compared the whole range for 3 flushes, then compared every page again to restart tracking.
+- GZDoom maps and unmaps each frame. That restart was 75% of the ICD's memcmp bytes (4 KiB calls from `wt_start`).
+- Unmapped, only readbacks write the shadow. They fault and mark the page like an app write.
+- `KWVK_SCAN2=0` restores the old behaviour, for measuring.
+
+GZDoom MAP01 in CI (PERF-GAME run 50795281606, SwiftShader, 1 vCPU, smaller is better):
+
+| | before (`KWVK_SCAN2=0`) | after |
+|---|---|---|
+| ICD flush per frame | 40–113 ms | 2.8–3.3 ms |
+| gzdoom CPU per frame | 218 ms | 117 ms |
+| engine samples per frame | 84 | 13 |
+| sent per frame | 61 KiB | 61 KiB |
+
+Vulkan CTS memory/api.buffer/copy_and_blit (run 50795281391): 176 pass, 0 crash, as before.
 
 ## Build
 
