@@ -1,0 +1,29 @@
+name: GAME-SOUND GZDoom with sound (?snd=1, audio reaching the page, fps)
+# Item GAME-SOUND (manager 21/12): tests/game-sound.mjs, Chromium + WebGPU on SwiftShader, ?vk=1&wl=1, variants quiet / noisy / snd.
+on:
+  push:
+    branches: ['claude/game-sound-*']
+    paths: ['tests/game-sound.mjs', '.github/workflows/game-sound.yml', 'unkernel.js']
+  workflow_dispatch:
+    inputs:
+      variants: { description: 'comma list: quiet,noisy,snd', default: 'quiet,noisy,snd' }
+jobs:
+  game-sound:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: syntax
+        run: node --check tests/game-sound.mjs
+      - name: Playwright 1.65.1
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps chromium && sudo apt-get install -y -q xvfb >/dev/null'
+      - name: GAME-SOUND
+        timeout-minutes: 130
+        env: { HEADED: '1', VARIANTS: "${{ github.event.inputs.variants || 'quiet,noisy,snd' }}" }
+        run: timeout 7600 xvfb-run -a -s "-screen 0 1280x900x24" node tests/game-sound.mjs 2>&1 | tee gs.log; grep -q 'RESULT OK' gs.log
+      - name: Summary
+        if: always()
+        run: sed -n '/=== SUMMARY ===/,$p' gs.log | tee -a "$GITHUB_STEP_SUMMARY"

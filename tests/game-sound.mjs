@@ -1,0 +1,110 @@
+// Item GAME-SOUND (manager 21/12): GZDoom with sound. Today the page passes no `sound` to createKernel and GZDoom runs with -nosound.
+// Chromium headed, WebGPU on SwiftShader, ?vk=1&wl=1, Freedoom MAP01. Variants (each a fresh boot):
+//   quiet: no ?snd, gzdoom -nosound (today's baseline fps)
+//   noisy: no ?snd, gzdoom with sound (what the guest prints today: the ALSA noise)
+//   snd:   ?snd=1 (the engine's sound card + createAudioOut), gzdoom with sound
+// Each: what the guest sees (/dev/snd, /proc/asound/cards, aplay -l), a 1 s tone with speaker-test, gzdoom's first sound lines,
+// frames/s over 30 s (Wayland commits) and the audio that reached the page (window.__uk.sound: chunks, frames, non-silent frames).
+// usage: VARIANTS=quiet,noisy,snd node tests/game-sound.mjs
+import http from 'node:http';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { chromium } from 'playwright';
+
+const CI_RELAY = process.env.CI_RELAY || 'wss://wisp-ci.feitores-varanda-0a.workers.dev/', TSK_PASS = '1x00000000000000000000BB';
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.txt': 'text/plain' };
+const root = process.cwd(), PORT = 8151;
+const srv = http.createServer((req, res) => {
+  const u = new URL(req.url, 'http://x'), p = path.join(root, decodeURIComponent(u.pathname));
+  if (!p.startsWith(root) || !fs.existsSync(p) || !fs.statSync(p).isFile()) { res.writeHead(404); res.end(); return; }
+  const size = fs.statSync(p).size, h = { 'content-type': TYPES[path.extname(p)] || 'application/octet-stream', 'accept-ranges': 'bytes', 'cache-control': 'no-store' };
+  const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+  if (m) {
+    const a = m[1] ? +m[1] : size - +m[2], b = m[1] && m[2] ? Math.min(+m[2], size - 1) : size - 1;
+    res.writeHead(206, { ...h, 'content-range': `bytes ${a}-${b}/${size}`, 'content-length': b - a + 1 });
+    fs.createReadStream(p, { start: a, end: b }).pipe(res);
+  } else { res.writeHead(200, { ...h, 'content-length': size }); fs.createReadStream(p).pipe(res); }
+}).listen(PORT);
+
+const checks = [], rows = []; let err = '';
+const ok = (name, pass, i) => { checks.push({ name, pass: !!pass }); console.log(`${pass ? 'OK  ' : 'FAIL'} ${name}: ${i}`); };
+const last = (o, k = 3) => o.trim().split('\n').filter(Boolean).slice(-k).join(' | ').slice(0, 400);
+const COMM = '-X https://dl-cdn.alpinelinux.org/alpine/v3.24/community';
+const IWAD = '/usr/share/games/doom/freedoom2.wad';
+const VARIANTS = (process.env.VARIANTS || 'quiet,noisy,snd').split(',');
+const GZ = `wland env SDL_VIDEODRIVER=wayland gzdoom -iwad ${IWAD} -width 640 -height 400 +vid_preferbackend 1`;
+let ctx = null;
+try {
+  for (const v of VARIANTS) {
+    const args = ['--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'];
+    ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 'gs-')), { headless: process.env.HEADED !== '1', viewport: { width: 1280, height: 900 }, args });
+    const p = ctx.pages()[0] || await ctx.newPage();
+    p.on('pageerror', (e) => console.log('PAGEERR', String(e).slice(0, 200)));
+    p.on('console', (m) => { const t = m.text(); if (/\[(sound|audio)\]/.test(t)) console.log('LOG', t.slice(0, 200)); });
+    p.on('dialog', (d) => d.accept().catch(() => {}));
+    const screen = () => p.evaluate(() => { const b = term.buffer.active; let s = ''; for (let i = 0; i < b.length; i++) { const l = b.getLine(i); if (!l) continue; const t = l.translateToString(true); s += (l.isWrapped ? '' : '\n') + t; } return s; });
+    let n = 0;
+    const run = async (cmd, ms) => {
+      const k = ++n, t0 = Date.now();
+      await p.evaluate(() => term.clear());
+      await p.evaluate((t) => send(t), `clear; ${cmd}; echo GS${k}-$((1+1))E\r`);
+      let out = '';
+      for (;;) { out = await screen(); if (out.includes(`GS${k}-2E`) || Date.now() - t0 > ms) break; await p.waitForTimeout(500); }
+      return { out: out.slice(0, Math.max(0, out.indexOf(`GS${k}-2E`)) || undefined), s: Math.round((Date.now() - t0) / 100) / 10 };
+    };
+    const wlStats = () => p.evaluate(() => self.__inkWl && { ...self.__inkWl.stats, windows: self.__inkWl.windows().length });
+    const snd = () => p.evaluate(() => { const s = window.__uk && window.__uk.sound; return s ? { chunks: s.chunks, frames: s.frames, loud: s.loud, rate: s.rate, out: s.out.stats(), state: s.out.state } : null; });
+    await p.goto(`http://localhost:${PORT}/index.html?engine=unkernel&data=0&vk=1&wl=1&wisp=${encodeURIComponent(CI_RELAY)}&tsk=${TSK_PASS}${v === 'snd' ? '&snd=1' : ''}`);
+    await p.evaluate(() => { if (!w) $('start').click(); });
+    await p.waitForFunction(() => !!w && bootTail === null, null, { timeout: 300000, polling: 500 });
+    await p.waitForTimeout(3000);
+    for (let i = 0; i < 20 && !(await run('echo READY$((40+2))', 20000)).out.includes('READY42'); i++) await p.waitForTimeout(2000);
+    await p.evaluate(() => { try { window.__uk.sound && window.__uk.sound.out.resume(); } catch (e) {} });
+    const row = { v };
+    const add = await run(`for i in 1 2 3 4 5; do apk add -q ${COMM} vulkan-loader gzdoom freedoom alsa-utils > /tmp/apk.txt 2>&1 && break; tail -2 /tmp/apk.txt; sleep 5; done; ls ${IWAD} && echo RC=0`, 2400000);
+    ok(`${v}: apk add gzdoom freedoom alsa-utils`, /RC=0/.test(add.out), `${add.s} s ${last(add.out, 2)}`);
+    const probe = await run(`echo DEV $(ls /dev/snd 2>&1 | tr '\\n' ' '); echo CARDS $(cat /proc/asound/cards 2>&1 | tr '\\n' ' ' | cut -c1-160); aplay -l 2>&1 | head -4 | sed 's/^/APLAY /'; ls /usr/lib/libopenal* /usr/share/alsa/alsa.conf 2>&1 | sed 's/^/LIB /'`, 60000);
+    row.probe = probe.out.trim().split('\n').filter((l) => /^(DEV|CARDS|APLAY|LIB)/.test(l)).join('\n');
+    console.log(`PROBE ${v}:\n${row.probe}`);
+    ok(`${v}: guest sound probe`, /DEV/.test(probe.out), row.probe.split('\n')[0] || last(probe.out, 2));
+    const s0 = await snd();
+    const tone = await run('speaker-test -t sine -f 440 -l 1 -P 2 > /tmp/st.txt 2>&1; echo STRC=$?; tail -3 /tmp/st.txt', 90000);
+    const s1 = await snd();
+    row.tone = `${/STRC=(\d+)/.exec(tone.out)?.[1] ?? '?'} ${last(tone.out, 3)}`;
+    row.toneFrames = s1 && s0 ? s1.frames - s0.frames : null; row.toneLoud = s1 && s0 ? s1.loud - s0.loud : null;
+    ok(`${v}: speaker-test ran`, true, `${row.tone} | page frames ${row.toneFrames}, non-silent ${row.toneLoud}`);
+    const gz = (v === 'quiet' ? GZ.replace('+vid_preferbackend', '-nosound +vid_preferbackend') : GZ);
+    await p.evaluate((t) => send(t), `${gz} -warp 1 > /tmp/gz.log 2>&1 &\r`);
+    let st = null; const t0 = Date.now();
+    for (let i = 0; i < 300; i++) { st = await wlStats(); if (st && st.windows > 0 && st.commits > 20) break; await p.waitForTimeout(1000); }
+    row.windowS = Math.round((Date.now() - t0) / 1000);
+    ok(`${v}: gzdoom window`, st && st.windows > 0, `${row.windowS} s`);
+    await p.waitForTimeout(15000);
+    const wa = await wlStats(), sa = await snd();
+    await p.waitForTimeout(30000);
+    const wb = await wlStats(), sb = await snd();
+    row.fps = wa && wb ? Math.round((wb.commits - wa.commits) / 30 * 10) / 10 : null;
+    if (sa && sb) { row.audioS = Math.round((sb.frames - sa.frames) / (sb.rate || 48000) * 10) / 10; row.loudS = Math.round((sb.loud - sa.loud) / (sb.rate || 48000) * 10) / 10; row.out = JSON.stringify(sb.out); row.rate = sb.rate; row.chunks = sb.chunks - sa.chunks; }
+    const lg = await run(`grep -icE 'alsa|openal|sound|snd' /tmp/gz.log | sed 's/^/NLINES /'; grep -iE 'alsa|openal|sound|snd|audio' /tmp/gz.log | head -12 | cut -c1-200 | sed 's/^/GZ /'`, 30000);
+    row.gzlog = lg.out.trim().split('\n').filter((l) => /^(GZ|NLINES)/.test(l)).join('\n');
+    console.log(`GZLOG ${v}:\n${row.gzlog}`);
+    ok(`${v}: frames over 30 s`, row.fps > 0, `fps ${row.fps} audio ${row.audioS} s (non-silent ${row.loudS} s) ${row.out || ''}`);
+    if (v === 'snd') ok(`${v}: gzdoom audio reached the page`, row.audioS > 20 && row.loudS > 1, `${row.audioS} s of 30, non-silent ${row.loudS} s, ${row.chunks} chunks at ${row.rate} Hz`);
+    await run('pkill gzdoom; sleep 3; echo k', 30000);
+    rows.push(row);
+    await ctx.close(); ctx = null;
+  }
+} catch (e) { err = String(e && e.message || e); console.log('ERROR', err); }
+const pass = !err && checks.length > 0 && checks.every((c) => c.pass);
+console.log('\n=== SUMMARY ===');
+console.log(`[CI-Chromium SwiftShader] GAME-SOUND gzdoom: ${pass ? 'OK' : 'FAIL'} (${checks.filter((c) => c.pass).length}/${checks.length} checks${err ? ', error: ' + err : ''})`);
+console.log('variant | window s | frames/s (bigger is better) | audio s reaching the page in 30 s (30 = all) | non-silent s | speaker-test rc, page frames / non-silent');
+for (const r of rows) console.log(`${r.v} | ${r.windowS} | ${r.fps} | ${r.audioS ?? '-'} | ${r.loudS ?? '-'} | ${r.tone?.split(' ')[0]} ${r.toneFrames ?? '-'} / ${r.toneLoud ?? '-'}`);
+for (const r of rows) console.log(`--- ${r.v}: guest\n${r.probe}\n${r.gzlog}${r.out ? '\nsink ' + r.out : ''}`);
+const q = rows.find((r) => r.v === 'quiet'), s = rows.find((r) => r.v === 'snd');
+if (q && s && q.fps) console.log(`fps change with sound: ${Math.round((s.fps - q.fps) / q.fps * 100)}% (goal: no worse than -10%)`);
+console.log(pass ? 'RESULT OK' : 'RESULT FAIL');
+if (ctx) await ctx.close();
+srv.close();
+process.exit(pass ? 0 : 1);

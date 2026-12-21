@@ -14,7 +14,7 @@
    through the guest channels (each byte that does leaves 2-3 bytes of garbage in WebKit, M16).
    Page parameters: ?mem=MiB (default 384), ?net=0, ?wisp=wss://..., ?data=0 (no persistent disk), ?ukmirror=0 (no
    stubs: apk downloads in the guest, as before). */
-import { createKernel, checkSupport, ConsoleRouter, encodeSnapshot, decodeSnapshot, formatProfile } from './vendor/unkernel/web.mjs?v=6';
+import { createKernel, checkSupport, ConsoleRouter, encodeSnapshot, decodeSnapshot, formatProfile, createAudioOut } from './vendor/unkernel/web.mjs?v=6';
 import { serveInkWasi, WORKER_URL } from './inkwasi.js?v=54';
 import { hostMount } from './mnt-fs.js?v=2';
 import { install as gcProbe } from './gcprobe.js?v=14';
@@ -1182,6 +1182,9 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
         ...(q.get('ukprof') === '1' ? { profile: true } : {}),
         // ?ukjit=0: no JIT (every guest instruction interpreted), to measure what the JIT gives (PERF-CPU); ARCHITECTURE lists it
         ...(q.get('ukjit') === '0' ? { jit: false } : {}),
+        // GAME-SOUND: ?snd=1 gives the guest the engine's sound card (ALSA) and plays it with the engine's Web Audio sink (createAudioOut:
+        // starts at the first tap/key); window.__uk.sound counts what reaches the page (chunks, frames, non-silent frames) for the CI test
+        ...(q.get('snd') === '1' ? { sound: ((o) => { const c = (info.sound = { out: o, chunks: 0, frames: 0, loud: 0, rate: 0 }); return { rate: o.rate, onState: (st, ev) => o.onState(st, ev), onChunk: (ch) => { c.chunks++; c.frames += ch.frames; c.rate = ch.format.rate; if (ch.data.some((x) => x !== 0)) c.loud += ch.frames; return o.onChunk(ch); } }; })(createAudioOut({ log: (m) => console.log(m) })) } : {}),
         cmdline: BOOT_CMDLINE + ' kw.user=' + CONSOLE_USER + tzArgs() + (q.get('wl') === '1' ? ' kw.wayland=1' : ''), // DISP-WL: kw-wayland.sh gives shells the Wayland session // item ROOT (owner 6/12): the console opens as root; TZ: the browser's time zone
         consoleSize: size, ...(restore ? { restore } : {}),
         onOutput: (b) => { ioAt = performance.now(); router.write(b); if (stepProf) stepProf.out(b); },
