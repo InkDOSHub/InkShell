@@ -31,6 +31,7 @@ while [ -s "$W/todo.txt" ]; do
     bad=$(awk '/^#beginTestCaseResult /{c=$2} /^#endTestCaseResult|^#terminateTestCaseResult/{c=""} END{print c}' "$W/log.qpa" 2>/dev/null)
     [ -n "$bad" ] && grep -qx "$bad" "$W/left.txt" || bad=$(head -1 "$W/left.txt")
     echo "$bad Crash" >> "$W/results.txt"; echo "  crash (rc $rc): $bad"
+    cp "$W/out.txt" "$W/crash-$rounds.txt" # deqp-vk's own last lines say which case was running and why it stopped
     grep -vx "$bad" "$W/left.txt" > "$W/todo.txt"
   else : > "$W/todo.txt"; fi
   echo "  done $(wc -l < "$W/results.txt")/$TOTAL"

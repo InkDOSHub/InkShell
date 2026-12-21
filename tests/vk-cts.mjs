@@ -57,6 +57,12 @@ try {
   // WebGPU device cannot cut the run or the summary
   // VK-SCAN-CTS: CTS_GREP picks groups of the subset (an extended regex on case names); CTS_ENV is put before the runner
   // (e.g. KWVK_WRITE_TRACK=0, the new ICD's write tracking off)
+  if (process.env.CTS_RUNNER_LOCAL) { // this checkout's run-cts.sh instead of the packaged one (600-char lines: the tty cuts long ones)
+    const b64 = fs.readFileSync('tests/vk-cts/run-cts.sh').toString('base64');
+    await run('rm -f /tmp/rc.b64', 20000);
+    for (let i = 0; i < b64.length; i += 600) await run(`echo ${b64.slice(i, i + 600)} >> /tmp/rc.b64`, 20000);
+    await run('base64 -d /tmp/rc.b64 > /root/deqp/run-cts.sh && rm /tmp/rc.b64 && echo RC=0', 20000);
+  }
   let list = process.env.CTS_LIST ? '/root/deqp/' + process.env.CTS_LIST : '';
   if (process.env.CTS_GREP) {
     const g = await run(`grep -E '${process.env.CTS_GREP}' /root/deqp/subset.txt > /root/deqp/pick.txt; echo PICK=$(wc -l < /root/deqp/pick.txt)`, 30000);
@@ -75,6 +81,10 @@ try {
   r.s = Math.round((Date.now() - t0) / 1000); r.done = /=== SUMMARY ===/.test(r.out);
   const sum = r.out.slice(r.out.indexOf('=== SUMMARY ===') + 16).trim();
   console.log('--- guest summary ---\n' + sum);
+  if (process.env.CTS_TAIL) { // each crash round's last deqp-vk lines
+    const o = await run(`for f in /tmp/vkcts/crash-*.txt; do [ -f $f ] && tail -n 6 $f | sed "s|^|CRASHOUT $f |"; done`, 60000);
+    for (const l of o.out.split('\n')) if (l.startsWith('CRASHOUT ')) console.log(l.trim());
+  }
   if (process.env.CTS_TAIL) { // the last deqp-vk output lines (a crash's message), for a narrow CTS_GREP
     const o = await run(`tail -n ${+process.env.CTS_TAIL || 40} /tmp/vkcts/out.txt | sed 's/^/OUTTAIL /'`, 60000);
     for (const l of o.out.split('\n')) if (l.startsWith('OUTTAIL ')) console.log(l.trim());

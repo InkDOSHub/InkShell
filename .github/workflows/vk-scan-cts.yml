@@ -33,7 +33,8 @@ jobs:
           BROWSER: chromium
           HEADED: '1'
           CTS_GREP: "${{ github.event.inputs.grep || '^dEQP-VK\\.(memory\\.|api\\.(buffer|copy_and_blit))' }}"
-          CTS_TAIL: "${{ github.event.inputs.tail }}"
+          CTS_TAIL: "${{ github.event.inputs.tail || 40 }}"
+          CTS_RUNNER_LOCAL: "1"
           CTS_ENV: "${{ matrix.track == 'off' && 'KWVK_WRITE_TRACK=0' || '' }}"
         run: timeout 16700 xvfb-run -a node tests/vk-cts.mjs 2>&1 | tee vk.log; grep -q 'RESULT OK' vk.log
       - name: Summary
