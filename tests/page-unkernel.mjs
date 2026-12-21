@@ -111,13 +111,15 @@ try {
   const onNav = (f) => { if (f === p.mainFrame()) navs++; };
   p.on('framenavigated', onNav);
   await p.route(/\/unkernel\.js\?v=/, (r) => (ukLoads++ === 0 ? r.abort() : r.continue()));
-  await p.goto('http://localhost:8124/index.html?mem=384');
+  let jit2Kernel = 0; if (/jit2=1/.test(process.env.PAGE_Q || '')) p.on('request', (r) => { if (r.url().includes('/vendor/unkernel-jit2/unkernel.wasm')) jit2Kernel++; });
+  await p.goto('http://localhost:8124/index.html?mem=384' + (process.env.PAGE_Q || '')); // PAGE_Q=&jit2=1: the same test on the JIT2 kernel
   for (let i = 0; i < 120 && navs < 2; i++) await p.waitForTimeout(250); // the reload (a service worker may fetch the module itself)
   p.off('framenavigated', onNav); await p.unroute(/\/unkernel\.js\?v=/);
   await p.waitForLoadState('load').catch(() => {});
   await p.evaluate(() => { if (!w) $('start').click(); }).catch(() => {});
   // the prompt (the console is a shell, no login): Alpine on unkernel prints "~ ⇒ "; also accept $ and #
   const ok = await until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 180000); // a line ending in the prompt (a notice may follow it)
+  if (/jit2=1/.test(process.env.PAGE_Q || '')) { await p.waitForTimeout(3000); const k = await p.evaluate(() => (window.__uk && window.__uk.jit2) || ''); check(/\+\d+p /.test(k), 'JIT2: the JIT2 kernel booted (' + k + ')', `requests ${jit2Kernel}, window.__uk.jit2 '${k}'`); }
   promptMs = Date.now() - t0;
   check(ok, 'default page (no ?engine) boots Alpine on unkernel to a shell prompt');
   check(ukLoads >= 1 && navs === 2 && !/did not load/.test(await text()), `BOOT-LOAD: a failed module import reloads the page once, then boots (aborted ${ukLoads}, page loads ${navs})`);

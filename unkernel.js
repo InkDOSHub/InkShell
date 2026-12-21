@@ -40,7 +40,10 @@ const NET_WAIT_MS = 1200; // item BOOT-4G: how long the boot waits for the relay
 const DISTRO_SHA = '562fe5903b78ff621cb06ba89c16a07a62eb951fbbad3a2873975a09541c28bc';
 const DISTRO = new URL('vendor/unkernel/alpine.erofs.gz?v=3', location.href).href; // plain erofs bytes; the .gz name keeps GitHub Pages from gzipping Range answers (BOOT-SAFE). ?v=: kept by sw.js (OFFLINE1); bump when the image changes
 // item S2: the npm bundle with its kernel rebuilt with CONFIG_SWAP=y (vendor/unkernel/KERNEL); ?v= so browsers drop the old one
-const KERNEL = new URL('vendor/unkernel/unkernel.wasm?v=4', location.href);
+// item JIT-BUILD/JIT2 (owner 21/12): ?jit2=1 boots vendor/unkernel-jit2/unkernel.wasm (built from upstream source + newer JIT,
+// tools/jit2/); without the flag nothing changes. With it, saved sessions are neither restored nor saved (another kernel)
+const JIT2 = new URLSearchParams(location.search).get('jit2') === '1';
+const KERNEL = new URL(JIT2 ? 'vendor/unkernel-jit2/unkernel.wasm?v=1' : 'vendor/unkernel/unkernel.wasm?v=4', location.href);
 // item ROOT (owner 6/12: "A", the terminal opens as root, no password): the kernel's own command line (custom section
 // "unkernel.cmdline" of unkernel.wasm, read with tools in the ROOT PR; check it again when the kernel changes) plus
 // kw.user=, which `kwbox tty login` reads for the console's user. ?user=NAME keeps another one (e.g. ?user=user).
@@ -996,7 +999,7 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
     // TERM-SNAP: a saved session is offered first (the page asks; ?ukrestore=1 says yes, ?ukrestore=0 skips it). Continuing
     // needs the same memory and cores as when it was saved.
     let restoring = null;
-    if (q.get('ukrestore') !== '0' && q.get('data') !== '0' && navigator.storage && navigator.storage.getDirectory && !sessionStorage.getItem('uk-norestore')) {
+    if (!JIT2 && q.get('ukrestore') !== '0' && q.get('data') !== '0' && navigator.storage && navigator.storage.getDirectory && !sessionStorage.getItem('uk-norestore')) {
       const meta = await snapMeta();
       if (meta) {
         const yes = q.get('ukrestore') === '1' ? true : await new Promise((res) => { snapAnswer = res; emit({ type: 'snap-ask', at: meta.at }); });
@@ -1214,6 +1217,7 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
       if (lock) lock.release();
       return;
     }
+    if (JIT2) fetch('vendor/unkernel-jit2/VERSION?v=1').then((r) => r.text()).then((v) => { info.jit2 = v.trim(); dim('[uk] jit2 ' + v.trim()); }).catch(() => dim('[uk] jit2'));
     info.bootStep = 'kernel up'; info.vm = vm; info.vk = q.get('vk') === '1'; info.bootMs = performance.now() - t0;
     try { info.dataBackend = q.get('data') !== '0' ? ((vm.disks || [])[0] || {}).backend || 'memory' : 'none'; } catch (e) {}
     // item S3: the swap disk must be the OPFS file; when the SDK could not open it, it gives a disk in memory instead: no swapon then
@@ -1340,7 +1344,7 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
     // and gives no other way out: Safari (WebKit with no folder picker; iPhone, iPad, Mac) and Android. A host that gives real
     // folders (XeOS on iPad) and computer browsers run Linux as usual: no save, no hold, no disk writes. Checked when the page
     // leaves the screen (XeOS may add its picker after the page loads). ?uksnap=1 or ?ukhold=1: everywhere (tests).
-    const snapHere = () => q.get('uksnap') === '1' || q.get('ukhold') === '1' || (WEBKIT && !window.showDirectoryPicker) || /Android/.test(navigator.userAgent);
+    const snapHere = () => !JIT2 && (q.get('uksnap') === '1' || q.get('ukhold') === '1' || (WEBKIT && !window.showDirectoryPicker) || /Android/.test(navigator.userAgent));
     info.snapHere = snapHere;
     document.addEventListener('visibilitychange', () => { if (document.hidden && snapHere()) snapSave(); });
     if (swapSpecs) addEventListener('pagehide', (ev) => { if (ev.persisted || keepSwap) return; if (!vm) return; try { vm.stop(); } catch (e) {} swapClean(20).catch(() => {}); });

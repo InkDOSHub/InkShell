@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# JIT-BUILD (manager 21/12): build unkernel's bundle (unkernel.wasm: the kernel with kwemu, the aarch64 CPU and its JIT)
+# from upstream source, the way upstream's release.yml does, to vendor/unkernel-jit2/.
+#   tools/jit2/build.sh base   upstream at the vendored commit, no patches: must match vendor/unkernel/unkernel.wasm
+#   tools/jit2/build.sh jit2   the same commit plus tools/jit2/patches/*.patch (kwemu sources only, include/kw_emu.h
+#                              untouched, so the bundle pairs with the vendored web.mjs)
+# Needs (as in upstream's release.yml): clang/lld/llvm 22, cmake, ninja, flex, bison, bc, m4, e2fsprogs, patch, meson,
+# pkg-config, zig 0.16.0, node, pnpm. Work tree: $JIT2_WORK (default ./.jit2-work, gitignored by the workflow's runner).
+# The source is GPL-2.0-or-later (upstream LICENSE); our patches are under the same license. THIRD_PARTY_LICENSES has the row.
+set -euo pipefail
+MODE="${1:-jit2}"
+UK_REPO=https://github.com/pithings/unkernel
+UK_COMMIT=8c60aa603a3e57e385b2abc7217702faf9a6cf81   # = vendor/unkernel/VERSION 0.3.0-261211-8c60aa6
+here="$(cd "$(dirname "$0")" && pwd)"; top="$(cd "$here/../.." && pwd)"
+W="${JIT2_WORK:-$top/.jit2-work}"; mkdir -p "$W"
+if [ ! -d "$W/uk/.git" ]; then git init -q "$W/uk"; git -C "$W/uk" remote add origin "$UK_REPO"; fi
+git -C "$W/uk" fetch -q --depth=1 origin "$UK_COMMIT"
+git -C "$W/uk" checkout -q -f --detach FETCH_HEAD
+[ "$(git -C "$W/uk" rev-parse HEAD)" = "$UK_COMMIT" ] || { echo "wrong upstream commit"; exit 1; }
+git -C "$W/uk" clean -qfdx -e vendor -e zig-out -e .zig-cache -e node_modules
+if [ "$MODE" = jit2 ]; then
+  for p in "$here"/patches/*.patch; do git -C "$W/uk" apply --whitespace=nowarn "$p"; echo "applied $(basename "$p")"; done
+fi
+cd "$W/uk"
+export KW_RELEASE=1 KW_SMP=1
+zig build -Dkwemu-jit=true -Dcpu=baseline
+zig build -Dkwemu-jit=true -Dkwemu-atomics=true -Dcpu=baseline --prefix vendor/build/kwemu-smp
+export KWEMU="$PWD/zig-out/lib/libkwemu.a" KWEMU_SMP="$PWD/vendor/build/kwemu-smp/lib/libkwemu.a"
+[ -x vendor/toolchain/bin/wasm-ld ] || kernel/build.sh toolchain
+kernel/build.sh kernel
+kernel/build.sh smp
+[ -d node_modules ] || pnpm install --frozen-lockfile
+kernel/build.sh datadisk
+kernel/build.sh base
+out="$top/vendor/unkernel-jit2"; mkdir -p "$out"
+dst="$out/unkernel.wasm"; [ "$MODE" = base ] && dst="$W/unkernel-base.wasm"
+cp vendor/build/bundle/unkernel.wasm "$dst"
+[ "$MODE" = jit2 ] && echo "8c60aa6+$(ls "$here"/patches/*.patch | wc -l)p $(sha256sum "$dst" | cut -c1-12)" > "$out/VERSION"
+echo "built $MODE: $(stat -c %s "$dst") bytes, sha256 $(sha256sum "$dst" | cut -d' ' -f1)"
+echo "vendor:      $(stat -c %s "$top/vendor/unkernel/unkernel.wasm") bytes, sha256 $(sha256sum "$top/vendor/unkernel/unkernel.wasm" | cut -d' ' -f1)"

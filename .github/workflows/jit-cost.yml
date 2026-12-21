@@ -2,8 +2,8 @@ name: JIT-BRIEF cost per instruction class (guest JIT vs wasm vs native)
 # Item JIT-BRIEF (manager 21/12): tests/jit-cost.mjs + tests/jit-cost/*.c. Measurement only.
 on:
   push:
-    branches: ['claude/jit-brief-*', 'claude/jit2-*']
-    paths: ['tests/jit-cost.mjs', 'tests/jit-cost/**', '.github/workflows/jit-cost.yml']
+    branches: ['claude/jit-brief-*', 'claude/jit2-*', 'claude/jit-build-*']
+    paths: ['tests/jit-cost.mjs', 'tests/jit-cost/**', '.github/workflows/jit-cost.yml', 'vendor/unkernel-jit2/**']
   workflow_dispatch:
     inputs:
       variants: { description: 'jit, nojit (?ukjit=0)', default: 'jit,nojit' }
@@ -45,7 +45,7 @@ jobs:
         run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps ${{ matrix.browser }} && sudo apt-get install -y -q xvfb >/dev/null'
       - name: JIT-BRIEF
         timeout-minutes: 160
-        env: { BROWSER: '${{ matrix.browser }}', HEADED: '1', VARIANTS: "${{ github.event.inputs.variants || 'jit,nojit' }}", ARM: "${{ needs.arm.outputs.res }}" }
+        env: { BROWSER: '${{ matrix.browser }}', HEADED: '1', VARIANTS: "${{ github.event.inputs.variants || ((startsWith(github.ref_name, 'claude/jit-build-') || startsWith(github.ref_name, 'claude/jit2-')) && 'jit,jit2') || 'jit,nojit' }}", ARM: "${{ needs.arm.outputs.res }}" }
         run: NATIVE="$(tr '\n' ';' < native.txt)" timeout 9500 xvfb-run -a -s "-screen 0 1280x900x24" node tests/jit-cost.mjs 2>&1 | tee jc.log; grep -q 'RESULT OK' jc.log
       - name: Summary
         if: always()
