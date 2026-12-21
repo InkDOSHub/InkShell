@@ -40,19 +40,30 @@ int64_t kw_now(void)
 #define OPS_MAX 64
 static char ops_name[OPS_MAX][40];
 static int64_t ops_bytes[OPS_MAX], ops_n[OPS_MAX];
-static void ops_add(const char *nm, size_t len, int64_t bytes)
+static uint8_t ops_len[OPS_MAX];
+static int ops_any;
+/* KWVK_STATS: a hash slot per name (a scan with strncmp over the names was a
+ * third of GZDoom's DEMO1 frame with binary records, ICD-BIN's first run) */
+static int ops_add(const char *nm, size_t len, int64_t bytes)
 {
-	int k;
 	if (len >= sizeof ops_name[0])
 		len = sizeof ops_name[0] - 1;
-	for (k = 0; k < OPS_MAX && ops_name[k][0] && (strncmp(ops_name[k], nm, len) || ops_name[k][len]); k++)
-		;
-	if (k == OPS_MAX)
-		k = OPS_MAX - 1;
-	else if (!ops_name[k][0])
-		memcpy(ops_name[k], nm, len);
+	unsigned h = len ? (unsigned)(len * 31 + (uint8_t)nm[len - 1] * 7 + (uint8_t)nm[len / 2] * 13) : 0;
+	int k = 0;
+	for (int i = 0; i < OPS_MAX; i++) {
+		k = (int)((h + (unsigned)i) % OPS_MAX);
+		if (!ops_name[k][0]) {
+			memcpy(ops_name[k], nm, len);
+			ops_len[k] = (uint8_t)len;
+			break;
+		}
+		if (ops_len[k] == len && !memcmp(ops_name[k], nm, len))
+			break;
+	}
 	ops_n[k]++;
 	ops_bytes[k] += bytes;
+	ops_any = 1;
+	return k;
 }
 static void ops_tally(const char *p, size_t n)
 {
@@ -68,6 +79,7 @@ static void ops_tally(const char *p, size_t n)
 /* ICD-BIN: the records' bytes by command (a JSON record's by the command it holds) */
 static const char *const kb_name[] = {"?", "?", "vkCmdBindPipeline", "vkCmdBindDescriptorSets", "vkCmdBindVertexBuffers", "vkCmdBindIndexBuffer",
 	"vkCmdSetViewport", "vkCmdSetScissor", "vkCmdDraw", "vkCmdDrawIndexed", "vkCmdPushConstants"};
+static int kb_slot[16]; /* 1 + the stats slot of a binary record's command */
 static void ops_tally_bin(const char *p, size_t n)
 {
 	for (size_t o = 0; o + 8 <= n;) {
@@ -78,9 +90,14 @@ static void ops_tally_bin(const char *p, size_t n)
 		size_t sz = 8 + ((len + 3) & ~(size_t)3);
 		if (op == 1)
 			ops_tally(p + o + 8, len);
-		else {
+		else if (op < sizeof kb_name / sizeof *kb_name && kb_slot[op]) {
+			ops_n[kb_slot[op] - 1]++;
+			ops_bytes[kb_slot[op] - 1] += (int64_t)sz;
+		} else {
 			const char *nm = op < sizeof kb_name / sizeof *kb_name ? kb_name[op] : "?";
-			ops_add(nm, strlen(nm), (int64_t)sz);
+			int k = ops_add(nm, strlen(nm), (int64_t)sz);
+			if (op < sizeof kb_name / sizeof *kb_name)
+				kb_slot[op] = k + 1;
 		}
 		o += sz;
 	}
@@ -103,7 +120,7 @@ void kw_stats_tick(void)
 		s->presents / sec, s->submits / sec, s->presents ? "frame" : "submit", s->flush_ns / fr / 1e6, s->scan_bytes / fr / 1024, s->write_bytes / fr / 1024, s->writes / fr,
 		s->submit_ns / fr / 1e6, s->submits / fr, s->submit_json / fr / 1024, s->wait_ns / fr / 1e6, s->readback_ns / fr / 1e6,
 		s->read_bytes / fr / 1024, s->present_ns / fr / 1e6, s->present_bytes / fr / 1024, s->acquire_ns / fr / 1e6);
-	if (ops_name[0][0]) {
+	if (ops_any) {
 		char line[1024];
 		int o = snprintf(line, sizeof line, "kwvk json per %s:", s->presents ? "frame" : "submit");
 		for (int r = 0; r < 10; r++) { /* the 10 biggest */
@@ -120,6 +137,9 @@ void kw_stats_tick(void)
 		memset(ops_name, 0, sizeof ops_name);
 		memset(ops_bytes, 0, sizeof ops_bytes);
 		memset(ops_n, 0, sizeof ops_n);
+		memset(ops_len, 0, sizeof ops_len);
+		memset(kb_slot, 0, sizeof kb_slot);
+		ops_any = 0;
 	}
 	memset(s, 0, sizeof *s);
 	last = now;

@@ -89,7 +89,7 @@ The recorded commands go to the page as binary records, not JSON. This is a prot
 | 10 | vkCmdPushConstants | layout, stageFlags, offset, size, the bytes |
 
 - The page decodes the records into the same command objects the JSON gave, so the rest of the renderer doesn't change.
-- With `KWVK_STATS=1`, the `kwvk json` line counts the records' bytes by command.
+- With `KWVK_STATS=1`, the `kwvk json` line counts the records' bytes by command. It finds a command's slot by a hash, not by comparing every name with `strncmp`. In the first binary run that compare was about a third of DEMO1's guest frame.
 - `KWVK_TRACE` still logs only each message's JSON.
 
 **Measured:** PERF-GAME run 50853449974 (SwiftShader, 1 vCPU, raw GZDoom, default cvars). Binary (`r-*`) and JSON (`KWVK_BIN=0`, `j-*`) ran interleaved in the same run. Smaller is better.
