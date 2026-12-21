@@ -1,0 +1,334 @@
+--- a/vk/icd/icd.c	2026-12-20 17:50:47.650381197 +0000
++++ b/vk/icd/icd.c	2026-12-21 06:34:20.035854689 +0000
+@@ -14,6 +14,11 @@
+ #include <strings.h>
+ #include <time.h>
+ #include <unistd.h>
++#include <signal.h>
++#include <sys/mman.h>
++struct kw_memory;
++static void wt_stop(struct kw_memory *m);
++static void wt_mark(struct kw_memory *m, unsigned long long o, unsigned long long n);
+ 
+ #define API VKAPI_ATTR
+ #define CALL VKAPI_CALL
+@@ -829,6 +834,7 @@
+ 	for (struct kw_buffer *b = d->buffers; b; b = b->next)
+ 		if (b->mem == m)
+ 			b->mem = NULL;
++	wt_stop(m);
+ 	pthread_mutex_unlock(&d->mu);
+ 	free(m->shadow);
+ 	free(m->sent);
+@@ -875,6 +881,8 @@
+ 	struct kw_memory *m = HANDLE(struct kw_memory, mh);
+ 	kw_flush_writes(d, m);
+ 	pthread_mutex_lock(&d->mu);
++	wt_stop(m);
++	m->wt_flushes = 0;
+ 	m->mapped = 0;
+ 	m->touched = 0;
+ 	free(m->sent); /* rebuilt from the shadow at the next map */
+@@ -902,9 +910,187 @@
+ 	*out = HANDLE(struct kw_memory, m)->size;
+ }
+ 
++
++/*
++ * InkShell VK-SCAN (write tracking): a mapped host-visible memory is kept
++ * read-only; the CPU's first write to a page faults, the SIGSEGV handler marks
++ * the page dirty and makes it writable again. A flush then compares only the
++ * dirty pages with the last-sent copy, instead of the whole mapping (GZDoom:
++ * 55-97 MB compared per frame for 46-81 KB that changed). A page is made
++ * read-only again (and clean) when its shadow equals the last-sent copy.
++ * KWVK_WRITE_TRACK=0 turns it off (every flush compares the whole range, as
++ * upstream). If the app replaces the SIGSEGV handler, tracking stops: every
++ * mapping is made writable and compared whole again.
++ */
++#define WT_PAGE 4096u
++#define WT_MAX 1024
++struct wt_region {
++	uintptr_t base, len;	/* 0 when free */
++	uint8_t *bits;		/* one byte per page: 1 = written since clean */
++	uint8_t *heat;		/* (d->mu) times a page was found written; HOT: left writable, compared at each flush */
++	uint8_t *quiet;		/* (d->mu) flushes a hot page stayed unchanged; COLD of them: protected again */
++};
++#define WT_HOT 3
++#define WT_COLD 64
++static struct wt_region wt_regions[WT_MAX];
++static int wt_on = -1, wt_dead;
++static struct sigaction wt_old;
++static pthread_mutex_t wt_mu = PTHREAD_MUTEX_INITIALIZER;
++struct wt_mem { struct kw_memory *m; int slot; };
++
++static void wt_handler(int sig, siginfo_t *si, void *uc)
++{
++	uintptr_t a = (uintptr_t)si->si_addr;
++	if (si->si_code == SEGV_ACCERR)
++		for (int i = 0; i < WT_MAX; i++) {
++			uintptr_t b = __atomic_load_n(&wt_regions[i].base, __ATOMIC_ACQUIRE);
++			if (b && a >= b && a < b + wt_regions[i].len) {
++				uintptr_t pg = (a - b) / WT_PAGE;
++				__atomic_store_n(&wt_regions[i].bits[pg], 1, __ATOMIC_RELEASE);
++				mprotect((void *)(b + pg * WT_PAGE), WT_PAGE, PROT_READ | PROT_WRITE);
++				return;
++			}
++		}
++	/* not ours: the app's handler, or the default action */
++	if (wt_old.sa_flags & SA_SIGINFO) {
++		if (wt_old.sa_sigaction) {
++			wt_old.sa_sigaction(sig, si, uc);
++			return;
++		}
++	} else if (wt_old.sa_handler != SIG_DFL && wt_old.sa_handler != SIG_IGN) {
++		wt_old.sa_handler(sig);
++		return;
++	}
++	signal(sig, SIG_DFL);
++	raise(sig);
++}
++
++static int wt_enabled(void)
++{
++	if (wt_on < 0) {
++		const char *e = getenv("KWVK_WRITE_TRACK");
++		wt_on = !(e && *e == '0');
++		if (wt_on) {
++			struct sigaction sa;
++			memset(&sa, 0, sizeof sa);
++			sa.sa_sigaction = wt_handler;
++			sa.sa_flags = SA_SIGINFO | SA_RESTART | SA_NODEFER;
++			sigemptyset(&sa.sa_mask);
++			if (sigaction(SIGSEGV, &sa, &wt_old))
++				wt_on = 0;
++		}
++	}
++	if (wt_on && !wt_dead) {
++		struct sigaction cur;
++		if (!sigaction(SIGSEGV, NULL, &cur) && cur.sa_sigaction != wt_handler) {
++			wt_dead = 1; /* the app took SIGSEGV: stop tracking (memories are made writable by wt_check) */
++			kw_log("write tracking off: the app replaced the SIGSEGV handler");
++		}
++	}
++	return wt_on && !wt_dead;
++}
++
++/* slot of m's region, or -1 */
++static int wt_slot(struct kw_memory *m)
++{
++	uintptr_t b = (uintptr_t)m->shadow;
++	for (int i = 0; i < WT_MAX; i++)
++		if (wt_regions[i].base == b && b)
++			return i;
++	return -1;
++}
++
++/* with d->mu held: start tracking a mapping (all pages clean, read-only) */
++static void wt_start(struct kw_memory *m)
++{
++	if (!wt_enabled() || !m->shadow || wt_slot(m) >= 0)
++		return;
++	uintptr_t len = (round4(m->size) + 4 + WT_PAGE - 1) & ~(uintptr_t)(WT_PAGE - 1);
++	if (len < 64 * WT_PAGE) /* small mappings: comparing them is cheap */
++		return;
++	uint8_t *bits = calloc(len / WT_PAGE, 3);
++	if (!bits)
++		return;
++	pthread_mutex_lock(&wt_mu);
++	int i = 0;
++	while (i < WT_MAX && wt_regions[i].base)
++		i++;
++	if (i == WT_MAX) {
++		pthread_mutex_unlock(&wt_mu);
++		free(bits);
++		return;
++	}
++	/* pages that differ from the last-sent copy now start dirty */
++	for (uintptr_t p = 0; p < len / WT_PAGE; p++) {
++		uintptr_t o = p * WT_PAGE, n = round4(m->size) + 4 - o;
++		if (n > WT_PAGE)
++			n = WT_PAGE;
++		bits[p] = m->sent && memcmp(m->shadow + o, m->sent + o, n) != 0;
++	}
++	wt_regions[i].len = len;
++	wt_regions[i].bits = bits;
++	wt_regions[i].heat = bits + len / WT_PAGE;
++	wt_regions[i].quiet = bits + 2 * (len / WT_PAGE);
++	__atomic_store_n(&wt_regions[i].base, (uintptr_t)m->shadow, __ATOMIC_RELEASE);
++	pthread_mutex_unlock(&wt_mu);
++	for (uintptr_t p = 0; p < len / WT_PAGE;) {
++		if (bits[p]) {
++			p++;
++			continue;
++		}
++		uintptr_t q = p;
++		while (q + 1 < len / WT_PAGE && !bits[q + 1])
++			q++;
++		mprotect(m->shadow + p * WT_PAGE, (q - p + 1) * WT_PAGE, PROT_READ);
++		p = q + 1;
++	}
++}
++
++/* with d->mu held: stop tracking m (writable again) */
++static void wt_stop(struct kw_memory *m)
++{
++	pthread_mutex_lock(&wt_mu);
++	int i = wt_slot(m);
++	if (i < 0) {
++		pthread_mutex_unlock(&wt_mu);
++		return;
++	}
++	uintptr_t len = wt_regions[i].len;
++	mprotect(m->shadow, len, PROT_READ | PROT_WRITE);
++	__atomic_store_n(&wt_regions[i].base, 0, __ATOMIC_RELEASE);
++	uint8_t *bits = wt_regions[i].bits;
++	wt_regions[i].bits = wt_regions[i].heat = wt_regions[i].quiet = NULL;
++	wt_regions[i].len = 0;
++	pthread_mutex_unlock(&wt_mu);
++	free(bits);
++}
++
++/* mark [o, o+n) of m's offsets dirty (the last-sent copy changed there) */
++static void wt_mark(struct kw_memory *m, unsigned long long o, unsigned long long n)
++{
++	int i = wt_slot(m);
++	if (i < 0 || !n)
++		return;
++	for (uint64_t p = o / WT_PAGE; p <= (o + n - 1) / WT_PAGE && p * WT_PAGE < wt_regions[i].len; p++)
++		__atomic_store_n(&wt_regions[i].bits[p], 1, __ATOMIC_RELEASE);
++}
++
++/* the tracking stopped (app's handler): every tracked mapping becomes writable and dirty */
++static void wt_check(void)
++{
++	if (!wt_dead || wt_dead == 2)
++		return;
++	wt_dead = 2;
++	for (int i = 0; i < WT_MAX; i++)
++		if (wt_regions[i].base) {
++			mprotect((void *)wt_regions[i].base, wt_regions[i].len, PROT_READ | PROT_WRITE);
++			__atomic_store_n(&wt_regions[i].base, 0, __ATOMIC_RELEASE);
++		}
++}
++
+ /* the words of [lo, hi) of b (buffer offsets) that the CPU changed since they
+  * were last sent: writeBuffer messages, then the last-sent copy updated */
+-static void send_diff_range(struct kw_device *d, struct kw_buffer *b, uint64_t lo, uint64_t hi)
++static void diff_span(struct kw_device *d, struct kw_buffer *b, uint64_t lo, uint64_t hi)
+ {
+ 	struct kw_memory *m = b->mem;
+ 	if (!m || !m->sent || b->offset >= m->size)
+@@ -969,6 +1155,95 @@
+ 	}
+ }
+ 
++/* [lo, hi) of b: with write tracking only its dirty pages are compared */
++static void send_diff_range(struct kw_device *d, struct kw_buffer *b, uint64_t lo, uint64_t hi)
++{
++	struct kw_memory *m = b->mem;
++	if (!m || !m->sent || b->offset >= m->size)
++		return;
++	if (wt_dead)
++		wt_check();
++	int i = wt_slot(m);
++	if (i < 0) {
++		diff_span(d, b, lo, hi);
++		if (m->mapped && ++m->wt_flushes == 3)
++			wt_start(m);
++		return;
++	}
++	uint64_t size = round4(b->size), room = round4(m->size) - b->offset;
++	if (size > room)
++		size = room;
++	if (hi > size)
++		hi = size;
++	lo &= ~3ull;
++	if (lo >= hi)
++		return;
++	uint8_t *bits = wt_regions[i].bits;
++	uint64_t a0 = b->offset + lo, a1 = b->offset + hi; /* memory offsets */
++	uint64_t p = a0 / WT_PAGE, pe = (a1 - 1) / WT_PAGE;
++	while (p <= pe) {
++		if (!__atomic_load_n(&bits[p], __ATOMIC_ACQUIRE)) {
++			p++;
++			continue;
++		}
++		uint64_t q = p;
++		while (q + 1 <= pe && __atomic_load_n(&bits[q + 1], __ATOMIC_ACQUIRE))
++			q++;
++		uint64_t s0 = p * WT_PAGE, s1 = (q + 1) * WT_PAGE;
++		if (s0 < a0)
++			s0 = a0;
++		if (s1 > a1)
++			s1 = a1;
++		uint8_t *heat = wt_regions[i].heat, *quiet = wt_regions[i].quiet;
++		/* hot pages (written at most flushes): did this one change? */
++		for (uint64_t r = p; r <= q; r++)
++			if (heat[r] >= WT_HOT) {
++				uint64_t o = r * WT_PAGE, n = round4(m->size) + 4 - o;
++				if (n > WT_PAGE)
++					n = WT_PAGE;
++				quiet[r] = memcmp(m->shadow + o, m->sent + o, n) ? 0 : (quiet[r] < 255 ? quiet[r] + 1 : 255);
++			}
++		diff_span(d, b, s0 - b->offset, s1 - b->offset);
++		/* pages wholly inside [a0, a1): clean again, read-only first, then
++		 * check (a write meanwhile faults and marks it); hot ones stay
++		 * writable (no fault per frame) until they stay unchanged a while */
++		for (uint64_t r = p; r <= q;) {
++			uint64_t o = r * WT_PAGE;
++			int whole = o >= a0 && o + WT_PAGE <= a1;
++			if (!whole || (heat[r] >= WT_HOT && quiet[r] < WT_COLD)) {
++				if (heat[r] < WT_HOT && whole)
++					heat[r]++;
++				r++;
++				continue;
++			}
++			uint64_t t = r; /* a run of pages to protect */
++			while (t + 1 <= q && (t + 1) * WT_PAGE + WT_PAGE <= a1 && !(heat[t + 1] >= WT_HOT && quiet[t + 1] < WT_COLD) &&
++			       heat[t + 1] + 1 < WT_HOT)
++				t++;
++			if (heat[r] >= WT_HOT) {
++				heat[r] = quiet[r] = 0; /* cooled down */
++			} else if (++heat[r] >= WT_HOT && t == r) {
++				r++; /* now hot: stays writable */
++				continue;
++			}
++			for (uint64_t x = r + 1; x <= t; x++)
++				heat[x]++;
++			for (uint64_t x = r; x <= t; x++)
++				__atomic_store_n(&bits[x], 0, __ATOMIC_RELEASE);
++			mprotect(m->shadow + r * WT_PAGE, (t - r + 1) * WT_PAGE, PROT_READ);
++			for (uint64_t x = r; x <= t; x++) {
++				uint64_t ox = x * WT_PAGE, n = round4(m->size) + 4 - ox;
++				if (n > WT_PAGE)
++					n = WT_PAGE;
++				if (memcmp(m->shadow + ox, m->sent + ox, n))
++					__atomic_store_n(&bits[x], 1, __ATOMIC_RELEASE);
++			}
++			r = t + 1;
++		}
++		p = q + 1;
++	}
++}
++
+ static void send_diff(struct kw_device *d, struct kw_buffer *b) { send_diff_range(d, b, 0, UINT64_MAX); }
+ 
+ /* with d->mu held */
+@@ -1232,6 +1507,7 @@
+ 		/* the host buffer starts zeroed: make the diff send what is there */
+ 		uint64_t size = round4(b->size), room = round4(m->size) - off;
+ 		memset(m->sent + off, 0, size < room ? size : room);
++		wt_mark(m, off, size < room ? size : room);
+ 		m->touched = 1;
+ 	}
+ 	pthread_mutex_unlock(&d->mu);
+--- a/vk/icd/kwvk.h	2026-12-20 17:50:47.650381197 +0000
++++ b/vk/icd/kwvk.h	2026-12-21 05:59:15.630712712 +0000
+@@ -150,6 +150,7 @@
+ 	VkDeviceSize size;
+ 	uint8_t *shadow, *sent;
+ 	int mapped, touched;
++	int wt_flushes; /* InkShell VK-SCAN: flushes while mapped (tracking starts at the 3rd) */
+ 	struct kw_memory *next, *prev;
+ };
+ /* byte ranges [lo, hi) of a buffer, sorted, disjoint and not adjacent; past
