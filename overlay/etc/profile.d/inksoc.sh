@@ -11,6 +11,10 @@ case ":$PYTHONPATH:" in *:/etc/inksoc/python:*) ;; *) export PYTHONPATH="/etc/in
 export INK_OUT="$HOME/Output"
 export COLORTERM=truecolor # REACH F5: the terminal (xterm.js) draws 24-bit colors; tools that check it (bat, delta, vim termguicolors...) use them
 export PIP_ROOT_USER_ACTION=ignore # the console is root: no pip warning about it
+# VK-MEMCMP (21/12): musl's memcmp is a byte loop (~8 guest instructions per byte under the engine's JIT); the Vulkan
+# driver compares whole mapped buffers with it at every flush (GZDoom: 72 MB per frame, 0.6-0.9 s). libkwfast.so
+# (tools/kwfast) compares 8 bytes per step: that flush went to 0.03-0.2 s in CI. It only replaces memcmp/bcmp.
+case ":$LD_PRELOAD:" in *:/usr/lib/inksoc/libkwfast.so:*) ;; *) [ -r /usr/lib/inksoc/libkwfast.so ] && export LD_PRELOAD="/usr/lib/inksoc/libkwfast.so${LD_PRELOAD:+:$LD_PRELOAD}" ;; esac
 # Session snapshot: command history survives a reload
 case $- in *i*) HISTFILE="${HOME:-/root}/.ash_history"; HISTSIZE=500; export HISTFILE HISTSIZE ;; esac
 # TZ (owner 10/12): local time from the browser (kw.tzname / kw.tz on the kernel command line, set by unkernel.js)
