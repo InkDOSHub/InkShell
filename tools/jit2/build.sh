@@ -27,6 +27,12 @@ zig build -Dkwemu-jit=true -Dcpu=baseline
 zig build -Dkwemu-jit=true -Dkwemu-atomics=true -Dcpu=baseline --prefix vendor/build/kwemu-smp
 export KWEMU="$PWD/zig-out/lib/libkwemu.a" KWEMU_SMP="$PWD/vendor/build/kwemu-smp/lib/libkwemu.a"
 [ -x vendor/toolchain/bin/wasm-ld ] || kernel/build.sh toolchain
+# patch 0005 adds a kernel patch: a cached kernel tree (actions/cache) has the old series applied, and upstream's
+# build never re-applies an existing branch, so drop it to get the series applied again
+k=vendor/src/linux-wasm-kernel
+if [ "$MODE" = jit2 ] && git -C "$k" rev-parse -q --verify kw-arm64-user >/dev/null 2>&1; then
+  git -C "$k" checkout -q --detach && git -C "$k" branch -q -D kw-arm64-user
+fi
 kernel/build.sh kernel
 kernel/build.sh smp
 [ -d node_modules ] || pnpm install --frozen-lockfile

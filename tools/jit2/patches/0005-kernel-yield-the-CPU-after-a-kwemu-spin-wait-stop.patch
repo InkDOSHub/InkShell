@@ -1,0 +1,82 @@
+From: InkShell <noreply@inkdoshub.github.io>
+Subject: [PATCH] kernel: yield the CPU after a kwemu spin-wait stop
+
+A new kernel patch at the end of the series (wasm: yield the CPU after a
+kwemu spin-wait stop): after patch 0004 stops a spin-wait loop, the task
+calls yield(), so on one CPU the task it waits for can run. The kernel
+command line word kwemu.yield=0 turns it off.
+---
+diff --git a/kernel/patches/linux/series b/kernel/patches/linux/series
+index d7747f7..1600ab5 100644
+--- a/kernel/patches/linux/series
++++ b/kernel/patches/linux/series
+@@ -44,3 +44,4 @@ wasm-kwserial-serial-ports-of-the-JavaScript-host.patch
+ wasm-kwbt-a-Bluetooth-HCI-transport-to-the-JavaScrip.patch
+ wasm-kwusb-a-USB-host-controller-served-by-the-JavaS.patch
+ wasm-add-kw_defconfig.patch
++wasm-yield-the-CPU-after-a-kwemu-spin-wait-stop.patch
+diff --git a/kernel/patches/linux/wasm-yield-the-CPU-after-a-kwemu-spin-wait-stop.patch b/kernel/patches/linux/wasm-yield-the-CPU-after-a-kwemu-spin-wait-stop.patch
+new file mode 100644
+index 0000000..455fa66
+--- /dev/null
++++ b/kernel/patches/linux/wasm-yield-the-CPU-after-a-kwemu-spin-wait-stop.patch
+@@ -0,0 +1,59 @@
++From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
++From: InkShell <noreply@inkdoshub.github.io>
++Date: Mon, 21 Dec 2026 23:00:00 +0000
++Subject: [PATCH] wasm: yield the CPU after a kwemu spin-wait stop
++
++When kwemu stops a user spin-wait loop that made no progress
++(kw_debug_spin_stop(), InkShell's kwemu patch 0004), the task waits for
++memory that, on one CPU, only another task can write: give the CPU to
++one with yield(), between irqentry_enter_from_user_mode() and
++irqentry_exit_to_user_mode() as the other user traps do. The kernel
++command line word kwemu.yield=0 turns it off.
++
++---
++diff --git a/arch/wasm/kernel/traps.c b/arch/wasm/kernel/traps.c
++--- a/arch/wasm/kernel/traps.c
+++++ b/arch/wasm/kernel/traps.c
++@@ -130,6 +130,30 @@
++ 		kw_yield_now();
++ }
++ 
+++/*
+++ * A spin-wait loop in compiled user code made no progress (kwemu stopped it
+++ * early, kw_debug_spin_stop()): on one CPU, what it waits for can only be
+++ * written by another task, so give the CPU to one. kwemu.yield=0: off.
+++ */
+++u32 kw_debug_spin_stop(struct kw_cpu *cpu);
+++static bool kw_spin_yield = true;
+++
+++static int __init kw_spin_yield_setup(char *s)
+++{
+++	kw_spin_yield = !(s && s[0] == '0');
+++	return 1;
+++}
+++__setup("kwemu.yield=", kw_spin_yield_setup);
+++
+++static void do_user_spin(struct pt_regs *regs)
+++{
+++	irqentry_enter_from_user_mode(regs);
+++	local_irq_enable();
+++	yield();
+++	local_irq_disable();
+++	irqentry_exit_to_user_mode(regs);
+++}
+++
++ void __noreturn user_mode_loop(struct pt_regs *regs)
++ {
++ 	struct kw_cpu *cpu = wasm_kw_cpu;
++@@ -237,6 +261,8 @@
++ 		case KW_EV_INTERRUPT:
++ 			do_user_interrupt(regs);
++ 			cpu->budget = KW_SLICE;
+++			if (ev == KW_EV_BUDGET && kw_spin_yield && kw_debug_spin_stop(cpu))
+++				do_user_spin(regs);
++ 			break;
++ 		default:
++ 			do_user_trap(regs, SIGILL, ILL_ILLTRP, regs->user.pc);
++-- 
++2.43.0
++

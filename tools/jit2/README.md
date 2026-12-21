@@ -15,7 +15,9 @@ page loads only with `?jit2=1` (the default stays `vendor/unkernel/`). The patch
 | 0003 | InkShell (JIT2 step 1): LDAR/LDAPR/STLR/LDXR/STXR share the plain accesses' SoftTLB check clustering and loop hoisting (only the check: order, atomics on SMP and alignment faults kept); off with `kwemu.ldarc=0` | kwemu microbench: LDAR loop 3.0-3.35 -> 0.64-0.69 ns, STLR x2 4.0-4.7 -> 1.2-1.3, lock/unlock -15% |
 | 0004 | InkShell (JIT2 step 1): a spin-wait loop (<= 8 instructions, loads/compares/branch, no stores, no carried value) stops to the kernel after 128 passes; off with `kwemu.spin=0` | - (needs the real kernel to measure) |
 
-The page passes the switches as `?jit2=1&kwemu=ldarc=0,spin=0` (kernel command line, read by kwemu; `unkernel.js`).
+| 0005 | InkShell (JIT2 step 1): a kernel patch at the end of the series, so the task calls `yield()` after a 0004 spin stop (on one CPU the task it waits for can then run); off with `kwemu.yield=0` | - |
+
+The page passes the switches as `?jit2=1&kwemu=ldarc=0,spin=0,yield=0` (kernel command line, read by kwemu; `unkernel.js`).
 
 InkShell's own JIT changes (item JIT2) go here as later patches, measured with `tests/jit-cost.mjs` (JIT-BRIEF), and are
 offered upstream. License: GPL-2.0-or-later (upstream's LICENSE), like the engine; THIRD_PARTY_LICENSES.md has the row.
