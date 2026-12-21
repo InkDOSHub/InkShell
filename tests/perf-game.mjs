@@ -130,6 +130,8 @@ try {
     };
     const getProf = () => p.evaluate(async () => { const r = await window.__uk?.profile?.(); return r ? { text: r.text, report: JSON.parse(JSON.stringify(r.report, (k, x) => typeof x === 'bigint' ? String(x) : x)) } : null; }).catch((e) => (console.log('PROF error', String(e).slice(0, 200)), null));
     const wlStats = () => p.evaluate(() => self.__inkWl && { ...self.__inkWl.stats, windows: self.__inkWl.windows().length });
+    // CTS-CRASH (manager 21/12): the page's WebGPU validation errors since boot (each one may lose the device); smaller is better
+    const vkErrors = () => p.evaluate(() => { try { return window.__uk.vm.vk.stats.renderer.errors ?? null; } catch { return null; } });
     const q = (['default', 'kwcmp', 'scan', 'wt0'].includes(v) || BUSY[base(v)] || RAW[base(v)] ? '' : '&' + v) + (PROF ? '&ukprof=1' : '');
     await p.goto(`http://localhost:${PORT}/index.html?engine=unkernel&data=0&vk=1&wl=1&wisp=${encodeURIComponent(CI_RELAY)}&tsk=${TSK_PASS}${q}`);
     await p.evaluate(() => { if (!w) $('start').click(); });
@@ -175,6 +177,7 @@ try {
     if (BUSY[base(v)] || RAW[base(v)]) { const sh = await run('sha256sum /usr/lib/kw/libvulkan_kw.so', 20000); const got = (/([0-9a-f]{64})/.exec(sh.out) || [])[1] || '?'; row.icd = got.slice(0, 12);
       ok(`${v}: the guest ICD is this checkout's`, got === ICD_SHA, `guest ${got.slice(0, 12)}, checkout ${ICD_SHA.slice(0, 12)}; ${icdLine || 'no [vk] icd line'}`); }
     if (BUSY[base(v)] || RAW[base(v)]) { const al = await run('pidof gzdoom > /dev/null && echo ALIVE=1 || echo ALIVE=0', 20000); row.alive = /ALIVE=1/.test(al.out); ok(`${v}: gzdoom still running at the end of the window`, row.alive, row.alive ? 'yes' : 'no: the scene ended early'); }
+    row.vkErrors = await vkErrors();
     if (wb?.meter) { const m = wb.meter; row.page = { kb: m.kbPerFrame, msS: m.encodeMsPerS + m.parseMsPerS, parseS: m.parseMsPerS, ms: m.fps ? Math.round((m.encodeMsPerS + m.parseMsPerS) / m.fps * 10) / 10 : null }; }
     row.fps = wa && wb ? Math.round((wb.commits - wa.commits) / 30 * 10) / 10 : null;
     if (a && b) {
@@ -227,6 +230,7 @@ console.log('variant | frames in 30 s | gzdoom CPU ms per frame (smaller is bett
 for (const r of rows) console.log(`${r.v} | ${r.frames} | ${r.split && r.frames ? Math.round((r.split.gzUser + r.split.gzSys) / 100 * 30000 / r.frames) : '-'} | ${r.insPerFrame}`);
 for (const r of rows) if (r.kw) console.log(`--- kwvk stats, ${r.v}:\n${r.kw}`);
 for (const r of rows) if (r.page) console.log(`PAGE ${r.v} | page work ${r.page.ms ?? '-'} ms/frame (${r.page.msS} ms/s, of it parse ${r.page.parseS} ms/s; smaller is better) | ${r.page.kb} KB in/frame`);
+for (const r of rows) console.log(`VKERR ${r.v} | page WebGPU validation errors since boot: ${r.vkErrors ?? '?'} (smaller is better)`);
 for (const r of rows) if (r.eff) console.log(`EFF ${r.v} | E ${r.eff.e}% (E+ ${r.eff.ep}% with musl as the app's; bigger is better, floor 70) | ours ${r.eff.ours}% (ICD + kwfast; smaller is better, target <= 10) | spin ${r.eff.spin}%`);
 for (const r of rows) if (r.icdFn) console.log(`ICDFN ${r.v} | ICD samples per frame by function (smaller is better): ${r.icdFn}`);
 for (const r of rows) if (r.parts) console.log(`PARTS ${r.v} | engine samples per frame by file (smaller is better): ${r.parts}`);
