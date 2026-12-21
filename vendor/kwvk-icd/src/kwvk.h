@@ -27,6 +27,7 @@ struct jb {
 	size_t n, cap;
 };
 void jb_put(struct jb *b, const void *s, size_t n);
+void *jb_room(struct jb *b, size_t n);
 /* a string literal */
 #define JS(b, lit) jb_put(b, lit, sizeof(lit) - 1)
 void jb_printf(struct jb *b, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
@@ -248,7 +249,8 @@ struct kw_cmdbuf {
 	struct kw_device *dev;
 	struct kw_cmdpool *pool;
 	struct kw_cmdbuf *next, *prev;
-	struct jb cmds; /* comma-separated command objects */
+	struct jb cmds; /* comma-separated command objects, or with kw_bin the binary records (ICD-BIN) */
+	size_t jopen; /* kw_bin: 1 + the offset of the JSON record still being written, or 0 */
 	struct kw_written *written; /* buffers and ranges the GPU may write */
 	size_t nwritten, capwritten;
 	/* buffers and ranges the GPU may read: with `written`, what vkQueueSubmit

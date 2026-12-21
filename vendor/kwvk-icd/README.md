@@ -2,7 +2,7 @@
 
 `libvulkan_kw.so` is the Vulkan driver (ICD) that guest programs load. It sends their Vulkan calls to the page's WebGPU renderer.
 
-- **Source:** the unkernel engine's [`vk/icd`](https://github.com/pithings/unkernel/tree/8c60aa603a3e57e385b2abc7217702faf9a6cf81/vk/icd), at the engine version InkShell vendors (8c60aa6, which is the same `vk/icd` as upstream 580e63d), plus `vk-scan.patch`, `vk-dedicated.patch`, `vk-scan2.patch` and `vk-json.patch`.
+- **Source:** the unkernel engine's [`vk/icd`](https://github.com/pithings/unkernel/tree/8c60aa603a3e57e385b2abc7217702faf9a6cf81/vk/icd), at the engine version InkShell vendors (8c60aa6, which is the same `vk/icd` as upstream 580e63d), plus `vk-scan.patch`, `vk-dedicated.patch`, `vk-scan2.patch`, `vk-json.patch` and `vk-bin.patch`.
 - **License:** GPL-2.0-or-later (`LICENSE`). This is part of the GPL engine, kept in its own folder apart from InkShell's MIT code.
 - **Owner's decision (21/12):** "Faça essa parte sem precisar dos autores".
 
@@ -63,6 +63,34 @@ Vulkan CTS memory/api.buffer/copy_and_blit (run 50795281391): 176 pass, 0 crash,
 - `kw_ne` replaces `memcmp` in every compare of the shadow against the last-sent copy. It compares 32, then 8, bytes at a time.
   - musl's `memcmp` goes a byte at a time. It took 15% of DEMO1 when `libkwfast.so` was not preloaded, which is the case for programs started outside a login shell.
 - With `KWVK_STATS=1`, a `kwvk json` line gives the submitted JSON's bytes per frame by command name.
+
+## What vk-bin.patch changes (item ICD-BIN)
+
+The recorded commands go to the page as binary records, not JSON. This is a protocol amendment; the page side is `tools/patch-unkernel-vkbin.mjs`.
+
+- **Handshake:** `hello` carries `"cmdsBin":1`. The ICD uses binary only when the reply also says `"cmdsBin":1`.
+  - An older page doesn't answer it, so the ICD sends JSON as before.
+  - An older ICD doesn't ask, so the page gets JSON as before.
+  - `KWVK_BIN=0` keeps JSON, for measuring.
+- **Submit:** `{"op":"vkQueueSubmit","cmdsBin":1}`. The records are the frame's binary part (`vk/PROTOCOL.md`, "Framing"). One command buffer is sent from where it is, with no copy.
+- **Record layout:** `u16 op`, `u16 0`, `u32 len`, then `len` bytes and zeros up to a multiple of 4. Little endian.
+
+| op | command | fields (u32 unless named) |
+|---|---|---|
+| 1 | any other command | one command's JSON object, as before |
+| 2 | vkCmdBindPipeline | bindPoint, pipeline |
+| 3 | vkCmdBindDescriptorSets | bindPoint, layout, firstSet, n, ndyn, sets[n], dynamicOffsets[ndyn] |
+| 4 | vkCmdBindVertexBuffers | firstBinding, n, buffers[n], offsets[n] (u64) |
+| 5 | vkCmdBindIndexBuffer | buffer, indexType, offset (u64) |
+| 6 | vkCmdSetViewport | first, n, n × (x, y, width, height, minDepth, maxDepth) as f32 |
+| 7 | vkCmdSetScissor | first, n, n × (x i32, y i32, width, height) |
+| 8 | vkCmdDraw | vertexCount, instanceCount, firstVertex, firstInstance |
+| 9 | vkCmdDrawIndexed | indexCount, instanceCount, firstIndex, vertexOffset (i32), firstInstance |
+| 10 | vkCmdPushConstants | layout, stageFlags, offset, size, the bytes |
+
+- The page decodes the records into the same command objects the JSON gave, so the rest of the renderer doesn't change.
+- With `KWVK_STATS=1`, the `kwvk json` line counts the records' bytes by command.
+- `KWVK_TRACE` still logs only each message's JSON.
 
 ## Build
 
