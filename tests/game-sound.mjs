@@ -3,6 +3,7 @@
 //   quiet: no ?snd, gzdoom -nosound (today's baseline fps)
 //   noisy: no ?snd, gzdoom with sound (what the guest prints today: the ALSA noise)
 //   snd:   ?snd=1 (the engine's sound card + createAudioOut), gzdoom with sound
+//   lo:    as snd, with +snd_samplerate 22050 (half the mixing work); a suffix like -b repeats a variant (CI frame rates are noisy)
 // Each: what the guest sees (/dev/snd, /proc/asound/cards, aplay -l), a 1 s tone with speaker-test, gzdoom's first sound lines,
 // frames/s over 30 s (Wayland commits) and the audio that reached the page (window.__uk.sound: chunks, frames, non-silent frames).
 // usage: VARIANTS=quiet,noisy,snd node tests/game-sound.mjs
@@ -32,6 +33,18 @@ const ok = (name, pass, i) => { checks.push({ name, pass: !!pass }); console.log
 const last = (o, k = 3) => o.trim().split('\n').filter(Boolean).slice(-k).join(' | ').slice(0, 400);
 const COMM = '-X https://dl-cdn.alpinelinux.org/alpine/v3.24/community';
 const IWAD = '/usr/share/games/doom/freedoom2.wad';
+// guest jiffies: total cpu line fields, and utime/stime of a pid list
+const SNAP = 'echo CPU $(head -1 /proc/stat); for q in $(pidof gzdoom) X $(pidof wlandr); do [ "$q" = X ] && { echo -n "W "; continue; }; echo "P $(cut -d" " -f14,15 /proc/$q/stat)"; done; echo SNAPEND';
+const parseSnap = (o) => {
+  const c = /CPU cpu\s+([\d ]+)/.exec(o); if (!c) return null;
+  const f = c[1].trim().split(/\s+/).map(Number); // user nice system idle iowait irq softirq steal
+  const s = o.slice(c.index);
+  const wIdx = s.indexOf('W ');
+  const procs = [...s.matchAll(/P (\d+) (\d+)/g)].map((m) => ({ at: m.index, u: +m[1], s: +m[2] }));
+  const gz = procs.filter((p) => wIdx < 0 || p.at < wIdx), wl = procs.filter((p) => wIdx >= 0 && p.at > wIdx);
+  const sum = (a, k) => a.reduce((t, p) => t + p[k], 0);
+  return { total: f.reduce((a, b) => a + b, 0), idle: f[3] + (f[4] || 0), gzU: sum(gz, 'u'), gzS: sum(gz, 's'), wl: sum(wl, 'u') + sum(wl, 's') };
+};
 const VARIANTS = (process.env.VARIANTS || 'quiet,noisy,snd').split(',');
 const GZ = `wland env SDL_VIDEODRIVER=wayland gzdoom -iwad ${IWAD} -width 640 -height 400 +vid_preferbackend 1`;
 let ctx = null;
@@ -55,7 +68,7 @@ try {
     };
     const wlStats = () => p.evaluate(() => self.__inkWl && { ...self.__inkWl.stats, windows: self.__inkWl.windows().length });
     const snd = () => p.evaluate(() => { const s = window.__uk && window.__uk.sound; return s ? { chunks: s.chunks, frames: s.frames, loud: s.loud, rate: s.rate, out: s.out.stats(), state: s.out.state } : null; });
-    await p.goto(`http://localhost:${PORT}/index.html?engine=unkernel&data=0&vk=1&wl=1&wisp=${encodeURIComponent(CI_RELAY)}&tsk=${TSK_PASS}${v === 'snd' ? '&snd=1' : ''}`);
+    await p.goto(`http://localhost:${PORT}/index.html?engine=unkernel&data=0&vk=1&wl=1&wisp=${encodeURIComponent(CI_RELAY)}&tsk=${TSK_PASS}${/^(snd|lo)/.test(v) ? '&snd=1' : ''}`);
     await p.evaluate(() => { if (!w) $('start').click(); });
     await p.waitForFunction(() => !!w && bootTail === null, null, { timeout: 300000, polling: 500 });
     await p.waitForTimeout(3000);
@@ -74,23 +87,24 @@ try {
     row.tone = `${/STRC=(\d+)/.exec(tone.out)?.[1] ?? '?'} ${last(tone.out, 3)}`;
     row.toneFrames = s1 && s0 ? s1.frames - s0.frames : null; row.toneLoud = s1 && s0 ? s1.loud - s0.loud : null;
     ok(`${v}: speaker-test ran`, true, `${row.tone} | page frames ${row.toneFrames}, non-silent ${row.toneLoud}`);
-    const gz = (v === 'quiet' ? GZ.replace('+vid_preferbackend', '-nosound +vid_preferbackend') : GZ);
+    const gz = (v.startsWith('quiet') ? GZ.replace('+vid_preferbackend', '-nosound +vid_preferbackend') : v.startsWith('lo') ? GZ + ' +snd_samplerate 22050' : GZ);
     await p.evaluate((t) => send(t), `${gz} -warp 1 > /tmp/gz.log 2>&1 &\r`);
     let st = null; const t0 = Date.now();
     for (let i = 0; i < 300; i++) { st = await wlStats(); if (st && st.windows > 0 && st.commits > 20) break; await p.waitForTimeout(1000); }
     row.windowS = Math.round((Date.now() - t0) / 1000);
     ok(`${v}: gzdoom window`, st && st.windows > 0, `${row.windowS} s`);
     await p.waitForTimeout(15000);
-    const wa = await wlStats(), sa = await snd();
+    const ca = parseSnap((await run(SNAP, 30000)).out), wa = await wlStats(), sa = await snd();
     await p.waitForTimeout(30000);
-    const wb = await wlStats(), sb = await snd();
+    const cb = parseSnap((await run(SNAP, 30000)).out), wb = await wlStats(), sb = await snd();
+    if (ca && cb) { const T = cb.total - ca.total || 1; row.gzCpu = Math.round((cb.gzU + cb.gzS - ca.gzU - ca.gzS) / T * 100); row.idle = Math.round((cb.idle - ca.idle) / T * 100); row.gzMsFrame = wa && wb && wb.commits > wa.commits ? Math.round(row.gzCpu / 100 * 30000 / (wb.commits - wa.commits)) : null; }
     row.fps = wa && wb ? Math.round((wb.commits - wa.commits) / 30 * 10) / 10 : null;
     if (sa && sb) { row.audioS = Math.round((sb.frames - sa.frames) / (sb.rate || 48000) * 10) / 10; row.loudS = Math.round((sb.loud - sa.loud) / (sb.rate || 48000) * 10) / 10; row.out = JSON.stringify(sb.out); row.rate = sb.rate; row.chunks = sb.chunks - sa.chunks; }
-    const lg = await run(`grep -icE 'alsa|openal|sound|snd' /tmp/gz.log | sed 's/^/NLINES /'; grep -iE 'alsa|openal|sound|snd|audio' /tmp/gz.log | head -12 | cut -c1-200 | sed 's/^/GZ /'`, 30000);
-    row.gzlog = lg.out.trim().split('\n').filter((l) => /^(GZ|NLINES)/.test(l)).join('\n');
+    const lg = await run(`sync; grep -icE 'alsa|openal|sound|snd' /tmp/gz.log | sed 's/^/NLINES /'; grep -iE 'alsa|openal|sound|snd|audio' /tmp/gz.log | head -12 | cut -c1-200 | sed 's/^/GZ /'; grep -iE 'openal|sound|audio|device' /tmp/gz.log | tail -4 | cut -c1-200 | sed 's/^/GZT /'`, 60000);
+    row.gzlog = lg.out.trim().split('\n').filter((l) => /^(GZ|GZT|NLINES)/.test(l)).join('\n');
     console.log(`GZLOG ${v}:\n${row.gzlog}`);
     ok(`${v}: frames over 30 s`, row.fps > 0, `fps ${row.fps} audio ${row.audioS} s (non-silent ${row.loudS} s) ${row.out || ''}`);
-    if (v === 'snd') ok(`${v}: gzdoom audio reached the page`, row.audioS > 20 && row.loudS > 1, `${row.audioS} s of 30, non-silent ${row.loudS} s, ${row.chunks} chunks at ${row.rate} Hz`);
+    if (/^(snd|lo)/.test(v)) ok(`${v}: gzdoom audio reached the page`, row.audioS > 20 && row.loudS > 1, `${row.audioS} s of 30, non-silent ${row.loudS} s, ${row.chunks} chunks at ${row.rate} Hz`);
     await run('pkill gzdoom; sleep 3; echo k', 30000);
     rows.push(row);
     await ctx.close(); ctx = null;
@@ -99,11 +113,12 @@ try {
 const pass = !err && checks.length > 0 && checks.every((c) => c.pass);
 console.log('\n=== SUMMARY ===');
 console.log(`[CI-Chromium SwiftShader] GAME-SOUND gzdoom: ${pass ? 'OK' : 'FAIL'} (${checks.filter((c) => c.pass).length}/${checks.length} checks${err ? ', error: ' + err : ''})`);
-console.log('variant | window s | frames/s (bigger is better) | audio s reaching the page in 30 s (30 = all) | non-silent s | speaker-test rc, page frames / non-silent');
-for (const r of rows) console.log(`${r.v} | ${r.windowS} | ${r.fps} | ${r.audioS ?? '-'} | ${r.loudS ?? '-'} | ${r.tone?.split(' ')[0]} ${r.toneFrames ?? '-'} / ${r.toneLoud ?? '-'}`);
+console.log('variant | window s | frames/s (bigger is better) | gzdoom CPU % / idle % | gzdoom CPU ms per frame (smaller is better) | audio s reaching the page in 30 s (30 = all) | non-silent s | speaker-test rc, page frames / non-silent');
+for (const r of rows) console.log(`${r.v} | ${r.windowS} | ${r.fps} | ${r.gzCpu ?? '-'} / ${r.idle ?? '-'} | ${r.gzMsFrame ?? '-'} | ${r.audioS ?? '-'} | ${r.loudS ?? '-'} | ${r.tone?.split(' ')[0]} ${r.toneFrames ?? '-'} / ${r.toneLoud ?? '-'}`);
 for (const r of rows) console.log(`--- ${r.v}: guest\n${r.probe}\n${r.gzlog}${r.out ? '\nsink ' + r.out : ''}`);
-const q = rows.find((r) => r.v === 'quiet'), s = rows.find((r) => r.v === 'snd');
-if (q && s && q.fps) console.log(`fps change with sound: ${Math.round((s.fps - q.fps) / q.fps * 100)}% (goal: no worse than -10%)`);
+const avg = (pre, k) => { const a = rows.filter((r) => r.v.split('-')[0] === pre && r[k] != null); return a.length ? a.reduce((t, r) => t + r[k], 0) / a.length : null; };
+for (const pre of ['snd', 'lo']) { const q = avg('quiet', 'fps'), s = avg(pre, 'fps'), qm = avg('quiet', 'gzMsFrame'), sm = avg(pre, 'gzMsFrame');
+  if (q && s) console.log(`${pre} vs quiet (mean of runs): fps ${q.toFixed(2)} -> ${s.toFixed(2)} = ${Math.round((s - q) / q * 100)}% (goal: no worse than -10%); gzdoom CPU ms/frame ${qm && Math.round(qm)} -> ${sm && Math.round(sm)}`); }
 console.log(pass ? 'RESULT OK' : 'RESULT FAIL');
 if (ctx) await ctx.close();
 srv.close();
