@@ -509,7 +509,7 @@ function ukEngine() {
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
   const ss = (f) => { try { return f(sessionStorage); } catch (e) { return null; } };
   let leaving = false; addEventListener('pagehide', () => { leaving = true; }, { once: true });
-  import('./unkernel.js?v=269').then((mod) => {
+  import('./unkernel.js?v=270').then((mod) => {
     ss((s) => s.removeItem('uk-import-retry'));
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);
@@ -758,7 +758,10 @@ $('keys').addEventListener('click', (ev) => {
     term.focus(); return;
   }
   if (k === 'paste') { // iPhone: a long press does not offer Paste in the terminal; Safari shows its own Paste bubble here
-    if (navigator.clipboard && navigator.clipboard.readText) navigator.clipboard.readText().then((t) => { if (t) send(t.replace(/\r?\n/g, '\r')); }, () => {});
+    // DISK-WK: a refused or empty read used to do nothing at all (it looked like a frozen paste); now the key says so
+    const say = (msg) => { const old = b.textContent; b.textContent = msg; setTimeout(() => { b.textContent = old; }, 1600); };
+    if (navigator.clipboard && navigator.clipboard.readText) navigator.clipboard.readText().then((t) => { if (t) send(t.replace(/\r?\n/g, '\r')); else say('empty'); }, () => say('no access'));
+    else say('no access');
     term.focus(); return;
   }
   if (k === 'pad') { padShow($('pad').hidden); return; }

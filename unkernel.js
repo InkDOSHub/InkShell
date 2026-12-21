@@ -14,7 +14,7 @@
    through the guest channels (each byte that does leaves 2-3 bytes of garbage in WebKit, M16).
    Page parameters: ?mem=MiB (default 384), ?net=0, ?wisp=wss://..., ?data=0 (no persistent disk), ?ukmirror=0 (no
    stubs: apk downloads in the guest, as before). */
-import { createKernel, checkSupport, ConsoleRouter, encodeSnapshot, decodeSnapshot } from './vendor/unkernel/web.mjs?v=5';
+import { createKernel, checkSupport, ConsoleRouter, encodeSnapshot, decodeSnapshot } from './vendor/unkernel/web.mjs?v=6';
 import { serveInkWasi, WORKER_URL } from './inkwasi.js?v=54';
 import { hostMount } from './mnt-fs.js?v=2';
 import { install as gcProbe } from './gcprobe.js?v=14';
@@ -211,7 +211,7 @@ async function dataToOpfs(dim) { // dim = the engine's dim-line printer
   try { if (indexedDB.databases) idb = (await indexedDB.databases()).some((d) => d.name === 'kwdisk:kwdata-v1'); } catch (e) {}
   if (idb === false) { try { localStorage.setItem('inksoc-data-backend', 'opfs'); } catch (e) {} return true; } // a new disk
   const r = await new Promise((res) => {
-    let w; try { w = new Worker('datamove-worker.js?v=5', { type: 'module' }); } catch (e) { res({ err: { name: 'Error', message: String(e && e.message || e) } }); return; }
+    let w; try { w = new Worker('datamove-worker.js?v=6', { type: 'module' }); } catch (e) { res({ err: { name: 'Error', message: String(e && e.message || e) } }); return; }
     let last = 0, seen = Date.now();
     // no word from the worker for 60 s (a module that does not load, a stuck file handle): keep IndexedDB this time
     const t0 = Date.now(); // and 180 s in all
@@ -252,7 +252,7 @@ function keepFiles(shaKeep) {
 async function clearMovedIdb() {
   try {
     if (!indexedDB.databases || !(await indexedDB.databases()).some((d) => d.name === 'kwdisk:kwdata-v1')) return;
-    const { clearMovedDataDisk } = await import('./vendor/unkernel/web.mjs?v=5');
+    const { clearMovedDataDisk } = await import('./vendor/unkernel/web.mjs?v=6');
     const n = await clearMovedDataDisk({ log: (s) => console.log(s) });
     if (n > 0) console.log('[host] data disk: removed ' + n + ' moved blocks from IndexedDB');
   } catch (e) { console.log('[host] data disk: IndexedDB copy kept: ' + (e && e.message || e)); }
@@ -341,6 +341,10 @@ async function swapDisks(mb) {
 // one tab owns the persistent disk; another tab gets a copy in memory
 // waitMs (TERM-SNAP restore): wait that long for the lock, so the page that saved the session (a reload) has really let go
 // of the disks before they are opened again; WebKit CI saw a restored swap disk that could not be read after a quick reload
+// DISK-WK: a normal boot also waits a little, so a page that is still closing (reload, close then reopen fast) can let go;
+// Chromium CI saw a new tab start on a temporary disk when the old one closed 300 ms after it opened. A real second tab
+// waits LOCK_WAIT_MS and then gets the copy in memory (TAB-WARN).
+const LOCK_WAIT_MS = 3000;
 function dataLock(waitMs) {
   if (!navigator.locks) return Promise.resolve({ mode: 'persistent', release() {} });
   if (waitMs) {
@@ -1083,7 +1087,7 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
     }
     const disks = [];
     if (q.get('data') !== '0') {
-      info.bootStep = 'dataLock'; const tl = performance.now(); lock = memData ? { mode: 'snapshot', release() {} } : await dataLock(restoring ? 15000 : 0);
+      info.bootStep = 'dataLock'; const tl = performance.now(); lock = memData ? { mode: 'snapshot', release() {} } : await dataLock(restoring ? 15000 : LOCK_WAIT_MS);
       if (restoring) {
         info.restoring.lockMs = Math.round(performance.now() - tl); info.restoring.lock = lock.mode;
         if (lock.mode !== 'persistent') { // another tab owns the disks: the saved session cannot be continued safely here
