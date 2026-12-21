@@ -1,4 +1,4 @@
-import { resolveTunnelName } from "./core.mjs?v=261211-8c60aa6.b1";
+import { resolveTunnelName } from "./core.mjs?v=261211-8c60aa6.b2";
 const LE = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
 function checkLen(name, b, n) {
 	if (b.length !== n) throw new RangeError(`${name} must be ${n} bytes, got ${b.length}`);
