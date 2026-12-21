@@ -232,4 +232,4 @@ for (const r of rows) if (r.prof) console.log(`--- profile, ${r.v}, the 30 s of 
 console.log(pass ? 'RESULT OK' : 'RESULT FAIL');
 if (ctx) await ctx.close();
 srv.close();
-process.exit(pass ? 0 : 1);
+process.stdout.write("", () => process.exit(pass ? 0 : 1)); // ICD-BIN run: exit() cut a long log before RESULT (stdout to a pipe is async)

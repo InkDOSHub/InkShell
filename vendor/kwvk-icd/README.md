@@ -92,6 +92,21 @@ The recorded commands go to the page as binary records, not JSON. This is a prot
 - With `KWVK_STATS=1`, the `kwvk json` line counts the records' bytes by command.
 - `KWVK_TRACE` still logs only each message's JSON.
 
+**Measured:** PERF-GAME run 50853449974 (SwiftShader, 1 vCPU, raw GZDoom, default cvars). Binary (`r-*`) and JSON (`KWVK_BIN=0`, `j-*`) ran interleaved in the same run. Smaller is better.
+
+| per frame | JSON | binary |
+|---|---|---|
+| DEMO1 gzdoom CPU (median of 3) | 156 ms | 69 ms |
+| DEMO1 engine samples | 30 | 13 |
+| DEMO1 ICD + musl samples | 27.0 | 9.8 |
+| corridor gzdoom CPU | 52 ms | 54 ms |
+| MAP07 gzdoom CPU | 68 ms | 61 ms |
+| DEMO1 commands sent (local run) | 998 KiB | 295 KiB |
+| DEMO1 page work (median of 3) | 8 ms | 7.3 ms |
+
+- Vulkan CTS memory/api.buffer/copy_and_blit (run 50853449812): 176 pass, 0 crash, as before.
+- vkmark headless (local): score 807.
+
 ## Build
 
 ```
