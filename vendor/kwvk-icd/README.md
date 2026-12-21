@@ -2,7 +2,7 @@
 
 `libvulkan_kw.so` is the Vulkan driver (ICD) that guest programs load. It sends their Vulkan calls to the page's WebGPU renderer.
 
-- **Source:** the unkernel engine's [`vk/icd`](https://github.com/pithings/unkernel/tree/8c60aa603a3e57e385b2abc7217702faf9a6cf81/vk/icd), at the engine version InkShell vendors (8c60aa6, which is the same `vk/icd` as upstream 580e63d), plus `vk-scan.patch`, `vk-dedicated.patch`, `vk-scan2.patch`, `vk-json.patch`, `vk-bin.patch` and `vk-hot.patch`.
+- **Source:** the unkernel engine's [`vk/icd`](https://github.com/pithings/unkernel/tree/8c60aa603a3e57e385b2abc7217702faf9a6cf81/vk/icd), at the engine version InkShell vendors (8c60aa6, which is the same `vk/icd` as upstream 580e63d), plus `vk-scan.patch`, `vk-dedicated.patch`, `vk-scan2.patch`, `vk-json.patch`, `vk-bin.patch`, `vk-hot.patch` and `vk-hot2.patch`.
 - **License:** GPL-2.0-or-later (`LICENSE`). This is part of the GPL engine, kept in its own folder apart from InkShell's MIT code.
 - **Owner's decision (21/12):** "Faça essa parte sem precisar dos autores".
 
@@ -118,6 +118,14 @@ With binary records, the per-draw bookkeeping was half of the ICD's time in raw 
 - `cb_list_add` tries the buffer it found last before searching the list.
 - `KWVK_HOT=0` turns all three off, for measuring.
 - `build.sh` also writes `libvulkan_kw.syms`, the code symbols of the same link, so `tests/perf-game.mjs` can give the ICD's samples by function.
+
+## What vk-hot2.patch changes (item ICD-HOT, step 2)
+
+Raw DEMO1 has about 1,390 draws and 2,790 descriptor-set binds per frame, and each draw gives a new dynamic offset, so the step 1 skip rarely fires.
+
+- `mark_written` re-lists only the sets whose binding or offsets changed since it last listed them. It still re-lists every set after a pipeline change, a descriptor write or a reset. The lists only grow until the reset, so the unchanged sets' ranges are already there.
+- `cb_list_add` keeps, in each buffer, its index in the reads and written lists. It checks that index before using it, and falls back to the search. This removes the scan of the list when draws alternate between buffers, which defeated the step 1 hint.
+- `KWVK_HOT=0` also turns these off.
 
 ## Build
 

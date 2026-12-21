@@ -171,6 +171,7 @@ struct kw_buffer {
 	VkDeviceSize offset;
 	struct kw_ranges dirty; /* what submitted work may have written: read back at the next wait (or map) */
 	int fresh; /* bound while its memory had no last-sent copy */
+	size_t lidx[2]; /* ICD-HOT2: its entry in the reads (0) / written (1) list it was last added to; checked before use */
 	struct kw_buffer *next, *prev;
 };
 struct kw_image {
@@ -267,6 +268,10 @@ struct kw_cmdbuf {
 	uint32_t state_ver[2], mark_ver[2];
 	uint64_t mark_gen[2];
 	size_t hint_r, hint_w; /* cb_list_add: the entry it found last */
+	/* ICD-HOT2: per set, a version that moves when that set or its offsets change; mark_written re-marks only the sets
+	 * whose version moved since it marked them (all of them after a pipeline change, a descriptor write or a reset) */
+	uint32_t set_ver[2][KW_MAX_SETS], set_mark[2][KW_MAX_SETS];
+	struct kw_pipe *mark_pipe[2];
 	/* recorded something the host cannot run (an unusable pipeline, a
 	 * non-zero dispatch base, ...): submitting it loses the device */
 	char bad[384];
