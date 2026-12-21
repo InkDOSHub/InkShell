@@ -1,8 +1,38 @@
 diff --git a/vk/icd/icd.c b/vk/icd/icd.c
-index 610491b..dc52dd5 100644
+index 610491b..2e5a4dc 100644
 --- a/vk/icd/icd.c
 +++ b/vk/icd/icd.c
-@@ -1519,13 +1519,26 @@ static API void CALL kw_vkGetDeviceQueue(VkDevice dh, uint32_t fam, uint32_t idx
+@@ -634,11 +634,29 @@ static VkFormatFeatureFlags fmt_features(uint32_t c)
+ 	return f;
+ }
+ 
++/* integer (UINT/SINT) and depth/stencil core formats */
++static int fmt_no_blit_dst(VkFormat f)
++{
++	static const uint8_t ints[] = {13, 14, 20, 21, 27, 28, 34, 35, 41, 42, 48, 49, 55, 56, 62, 63, 68, 69, 74, 75, 81, 82,
++	                               88, 89, 95, 96, 98, 99, 101, 102, 104, 105, 107, 108, 110, 111, 113, 114, 116, 117, 119, 120};
++	if (f >= 124 && f <= 130)
++		return 1;
++	for (size_t i = 0; i < sizeof ints; i++)
++		if ((uint32_t)f == ints[i])
++			return 1;
++	return 0;
++}
++
+ static API void CALL kw_vkGetPhysicalDeviceFormatProperties(VkPhysicalDevice pd, VkFormat fmt, VkFormatProperties *out)
+ {
+ 	uint32_t c = (fmt > 0 && fmt < 256) ? PD(pd)->fmtcaps[fmt] : 0;
+ 	memset(out, 0, sizeof *out);
+ 	out->optimalTilingFeatures = fmt_features(c);
++	/* VK-DEDICATED: the page's scaled blit writes float formats only (an
++	 * integer or depth/stencil destination lost the device, and deqp-vk
++	 * aborted the CTS run): no BLIT_DST for them */
++	if (fmt_no_blit_dst(fmt))
++		out->optimalTilingFeatures &= ~(VkFormatFeatureFlags)VK_FORMAT_FEATURE_BLIT_DST_BIT;
+ 	if (c & 64)
+ 		out->bufferFeatures = VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT;
+ 	uint8_t t = (fmt > 0 && fmt < 256) ? PD(pd)->texelcaps[fmt] : 0;
+@@ -1519,13 +1537,26 @@ static API void CALL kw_vkGetDeviceQueue(VkDevice dh, uint32_t fam, uint32_t idx
  
  /* Vulkan 1.1 entry points with a trivial 1.0 mapping (pNext ignored), so
   * an app that calls them through the loader's trampolines finds them */
@@ -29,7 +59,7 @@ index 610491b..dc52dd5 100644
  }
  static API void CALL kw_vkGetImageSparseMemoryRequirements2(VkDevice d, const VkImageSparseMemoryRequirementsInfo2 *i, uint32_t *n, VkSparseImageMemoryRequirements2 *r)
  {
-@@ -1580,6 +1593,8 @@ static API VkResult CALL kw_vkCreateImage(VkDevice dh, const VkImageCreateInfo *
+@@ -1580,6 +1611,8 @@ static API VkResult CALL kw_vkCreateImage(VkDevice dh, const VkImageCreateInfo *
  	im->id = kw_create_image_msg(d, ci);
  	im->format = ci->format;
  	im->extent = ci->extent;
@@ -38,7 +68,7 @@ index 610491b..dc52dd5 100644
  	*out = (VkImage)(uintptr_t)im;
  	return VK_SUCCESS;
  }
-@@ -1594,10 +1609,57 @@ static API void CALL kw_vkDestroyImage(VkDevice dh, VkImage ih, const VkAllocati
+@@ -1594,10 +1627,57 @@ static API void CALL kw_vkDestroyImage(VkDevice dh, VkImage ih, const VkAllocati
  	free(im);
  }
  
@@ -99,7 +129,7 @@ index 610491b..dc52dd5 100644
  	r->alignment = 256;
  	r->memoryTypeBits = 3;
  }
-@@ -1613,8 +1675,9 @@ static API void CALL kw_vkGetImageSubresourceLayout(VkDevice d, VkImage ih, cons
+@@ -1613,8 +1693,9 @@ static API void CALL kw_vkGetImageSubresourceLayout(VkDevice d, VkImage ih, cons
  	(void)d, (void)s;
  	struct kw_image *im = HANDLE(struct kw_image, ih);
  	memset(l, 0, sizeof *l);

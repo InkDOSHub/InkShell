@@ -34,6 +34,7 @@ With the patch:
 - `vkGetBufferMemoryRequirements2` and `vkGetImageMemoryRequirements2` fill a `VkMemoryDedicatedRequirements` in the chain. Both flags are `VK_FALSE`; before, the struct was left unwritten.
 - An image's memory size is now its texels' size: all mip levels and layers, by the format's block size. Before, it was a fixed 256 bytes, so the CTS mapped a dedicated image's memory and wrote past its end.
 - `vkGetImageSubresourceLayout` uses the format's block size, not 4 bytes per texel.
+- Integer (UINT/SINT) and depth/stencil formats lose `BLIT_DST` (optimal tiling). The page's scaled blit writes only float formats. A scaled blit into `r32_sint` lost the device, and deqp-vk then aborted the CTS run.
 
 ## Build
 

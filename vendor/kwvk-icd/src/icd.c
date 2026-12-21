@@ -634,11 +634,29 @@ static VkFormatFeatureFlags fmt_features(uint32_t c)
 	return f;
 }
 
+/* integer (UINT/SINT) and depth/stencil core formats */
+static int fmt_no_blit_dst(VkFormat f)
+{
+	static const uint8_t ints[] = {13, 14, 20, 21, 27, 28, 34, 35, 41, 42, 48, 49, 55, 56, 62, 63, 68, 69, 74, 75, 81, 82,
+	                               88, 89, 95, 96, 98, 99, 101, 102, 104, 105, 107, 108, 110, 111, 113, 114, 116, 117, 119, 120};
+	if (f >= 124 && f <= 130)
+		return 1;
+	for (size_t i = 0; i < sizeof ints; i++)
+		if ((uint32_t)f == ints[i])
+			return 1;
+	return 0;
+}
+
 static API void CALL kw_vkGetPhysicalDeviceFormatProperties(VkPhysicalDevice pd, VkFormat fmt, VkFormatProperties *out)
 {
 	uint32_t c = (fmt > 0 && fmt < 256) ? PD(pd)->fmtcaps[fmt] : 0;
 	memset(out, 0, sizeof *out);
 	out->optimalTilingFeatures = fmt_features(c);
+	/* VK-DEDICATED: the page's scaled blit writes float formats only (an
+	 * integer or depth/stencil destination lost the device, and deqp-vk
+	 * aborted the CTS run): no BLIT_DST for them */
+	if (fmt_no_blit_dst(fmt))
+		out->optimalTilingFeatures &= ~(VkFormatFeatureFlags)VK_FORMAT_FEATURE_BLIT_DST_BIT;
 	if (c & 64)
 		out->bufferFeatures = VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT;
 	uint8_t t = (fmt > 0 && fmt < 256) ? PD(pd)->texelcaps[fmt] : 0;
