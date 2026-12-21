@@ -14,7 +14,7 @@
    through the guest channels (each byte that does leaves 2-3 bytes of garbage in WebKit, M16).
    Page parameters: ?mem=MiB (default 384), ?net=0, ?wisp=wss://..., ?data=0 (no persistent disk), ?ukmirror=0 (no
    stubs: apk downloads in the guest, as before). */
-import { createKernel, checkSupport, ConsoleRouter, encodeSnapshot, decodeSnapshot } from './vendor/unkernel/web.mjs?v=6';
+import { createKernel, checkSupport, ConsoleRouter, encodeSnapshot, decodeSnapshot, formatProfile } from './vendor/unkernel/web.mjs?v=6';
 import { serveInkWasi, WORKER_URL } from './inkwasi.js?v=54';
 import { hostMount } from './mnt-fs.js?v=2';
 import { install as gcProbe } from './gcprobe.js?v=14';
@@ -1177,6 +1177,9 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
         ...(q.get('vk') === '1' ? { vk: true } : {}),
         // item DISP-WL: ?wl=1 shares the guest's memory exports with the page (kwshm: Wayland apps' buffers, read in place by wl.js)
         ...(q.get('wl') === '1' ? { shm: true } : {}),
+        // PERF-CPU (owner 21/12, GZDoom at 6 fps with the guest CPU busy): ?ukprof=1 turns on the engine's sampler (kw_prof);
+        // window.__uk.profile() gives { text, report }: CPU by command, file and code page (game / kernel / Vulkan bridge)
+        ...(q.get('ukprof') === '1' ? { profile: true } : {}),
         cmdline: BOOT_CMDLINE + ' kw.user=' + CONSOLE_USER + tzArgs() + (q.get('wl') === '1' ? ' kw.wayland=1' : ''), // DISP-WL: kw-wayland.sh gives shells the Wayland session // item ROOT (owner 6/12): the console opens as root; TZ: the browser's time zone
         consoleSize: size, ...(restore ? { restore } : {}),
         onOutput: (b) => { ioAt = performance.now(); router.write(b); if (stepProf) stepProf.out(b); },
@@ -1188,6 +1191,7 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
       }).then((k) => { if (dead || timer === 'late') k.stop(); return k; }),
       new Promise((res, rej) => { timer = setTimeout(() => { timer = 'late'; rej(new Error('no boot within ' + limit + ' ms')); }, limit); })]);
       clearTimeout(timer);
+      if (q.get('ukprof') === '1') info.profile = async () => { const r = await vm.profile(); return r ? { text: formatProfile(r, 25), report: r } : null; };
       restoredBoot = !!restore; restore = null; // TERM-SNAP: the saved session (hundreds of MB) is in the machine now: free it
     } catch (e) {
       clearTimeout(timer);

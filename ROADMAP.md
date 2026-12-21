@@ -86,6 +86,7 @@ Short on purpose (owner 14/12: simplify). Every finished item, all old queues, p
 | SEC6 | terminal on its own origin (storage separate from the other Hub apps); measure data migration first |
 | AS3b / AS5 / AS6a | more a-Shell programs (bat, pandoc...); yq (AS3b), fq (AS3c), sg + betterleaks (AS3d) done (sg -U cannot write files in the a-Shell build: a rebuild would fix it); shellcheck skipped (GPL-3.0, no build source published) [3] |
 | DISK-WK | done 21/12: the data disk stays saved after a reload during heavy writes, a second tab, and a close then a fast reopen. A new tab now waits up to 3 s for the old page to let go (Chromium CI had sent a fast reopen to a temporary disk). The OPFS open retries InvalidStateError (the iPhone error after reloads) for 5 s and logs it. The paste key says "no access" or "empty" instead of doing nothing. CI: WebKit and Chromium all OK (reload 3/3, other tab 1/1, reopen 2/2); paste 254 ms WebKit, 7-10 ms Chromium, the same with the disk busy (`tests/disk-wk.mjs`) |
+| UK-PROF | `?ukprof=1` turns on the engine's CPU sampler (kw_prof); `window.__uk.profile()` gives `{ text, report }`: guest CPU by command, file and code page (for sub-manager PERF-CPU: split GZDoom's CPU into game / kernel / Vulkan bridge). Local Chromium: shell loop, 3571 instruction samples, ash 91.8%. Time samples need 2+ CPUs (SMP); with 1 CPU, instruction samples only. unkernel.js v271. |
 | DISK-RESTORE | done 18/12: Import of an Export .tar unpacks it back in one step (files already there kept) [3] |
 
 ## Not doing
