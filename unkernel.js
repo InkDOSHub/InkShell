@@ -1240,6 +1240,16 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
       for (const f of ['_chunks/vk-host.mjs', '_chunks/vk-shader.mjs', 'kwvk-naga.wasm']) fetch(new URL('vendor/unkernel/' + f + '?v=261211-8c60aa6', location.href)).then((r) => r.arrayBuffer()).catch(() => {});
     }, 6000);
     if (gfxKept) dim('[graphics on: ' + [q.get('vk') === '1' && 'Vulkan', q.get('wl') === '1' && 'windows'].filter(Boolean).join(' + ') + ' (remembered from ?vk=1&wl=1; open with ?vk=0&wl=0 to turn it off)]');
+    // VK-SCAN (owner 21/12: GZDoom 60-100 fps): the guest's Vulkan ICD rebuilt with write tracking (vendor/kwvk-icd, GPL-2.0
+    // like the rest of the engine; unkernel vk/icd + vk-scan.patch): a flush compares only the mapped pages the app wrote, not
+    // the whole mapping (GZDoom: 72 MB per frame). Written over /usr/lib/kw/libvulkan_kw.so (the root's upper layer, kept on
+    // the disk) only when it differs; KWVK_WRITE_TRACK=0 gives the old behaviour.
+    if (q.get('vk') === '1') {
+      mirrorFetch(new URL('vendor/kwvk-icd/libvulkan_kw.so.gz?v=1', location.href)).then((r) => r.ok ? r.arrayBuffer() : Promise.reject(new Error('icd ' + r.status)))
+        .then((b) => vm && vm.exec('/bin/busybox', ['sh', '-c', 'B=/bin/busybox; R=/usr/lib/kw/libvulkan_kw.so; T=/run/kwvk-icd.new; $B gunzip -c > $T && if $B cmp -s $T $R; then echo same; else $B cp $T $R.new && $B chmod 755 $R.new && $B mv -f $R.new $R && echo new; fi; r=$?; $B rm -f $T; echo rc=$r'], { user: 'root', timeout: 60000, input: new Uint8Array(b) }))
+        .then((r) => { if (r) { info.vkIcd = (r.stdout + r.stderr).trim().slice(-200); console.log('[vk] icd: ' + info.vkIcd); } })
+        .catch((e) => { info.vkIcd = 'failed: ' + ((e && e.message) || e); console.log('[vk] the write-tracking ICD was not installed (' + info.vkIcd + '): Vulkan apps use the engine\'s ICD'); });
+    }
     if (q.get('wl') === '1') {
       import('./wl.js?v=7').then((m) => { info.wl = self.__inkWl = m.attachWayland(vm, { ext: q.get('wlext') !== '0', log: (x) => { console.log(x); dim(String(x).slice(0, 300)); } }); if (!info.wl) console.log('[wayland] no vsock or shm: off'); })
         .catch((e) => { const t = '[wayland] windows are off: wl.js did not load (' + ((e && e.message) || e) + '); open the page once with the network'; console.log(t); dim(t); });
