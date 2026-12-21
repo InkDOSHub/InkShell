@@ -75,6 +75,10 @@ try {
   r.s = Math.round((Date.now() - t0) / 1000); r.done = /=== SUMMARY ===/.test(r.out);
   const sum = r.out.slice(r.out.indexOf('=== SUMMARY ===') + 16).trim();
   console.log('--- guest summary ---\n' + sum);
+  if (process.env.CTS_TAIL) { // the last deqp-vk output lines (a crash's message), for a narrow CTS_GREP
+    const o = await run(`tail -n ${+process.env.CTS_TAIL || 40} /tmp/vkcts/out.txt | sed 's/^/OUTTAIL /'`, 60000);
+    for (const l of o.out.split('\n')) if (l.startsWith('OUTTAIL ')) console.log(l.trim());
+  }
   // every failing case, 50 lines a screen (VK-SCAN-CTS compares two runs case by case)
   const nf = +((/NF=(\d+)/.exec((await run('echo NF=$(grep -c . /tmp/vkcts/failures.txt)', 30000)).out) || [])[1] || 0);
   for (let i = 1; i <= nf; i += 50) {

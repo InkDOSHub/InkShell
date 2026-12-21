@@ -9,6 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       grep: { description: 'extended regex on case names of subset.txt', default: '^dEQP-VK\.(memory\.|api\.(buffer|copy_and_blit))' }
+      tail: { description: 'print the last N lines of deqp-vk output (empty = none)', default: '' }
 jobs:
   run:
     runs-on: ubuntu-24.04
@@ -32,6 +33,7 @@ jobs:
           BROWSER: chromium
           HEADED: '1'
           CTS_GREP: "${{ github.event.inputs.grep || '^dEQP-VK\\.(memory\\.|api\\.(buffer|copy_and_blit))' }}"
+          CTS_TAIL: "${{ github.event.inputs.tail }}"
           CTS_ENV: "${{ matrix.track == 'off' && 'KWVK_WRITE_TRACK=0' || '' }}"
         run: timeout 16700 xvfb-run -a node tests/vk-cts.mjs 2>&1 | tee vk.log; grep -q 'RESULT OK' vk.log
       - name: Summary
