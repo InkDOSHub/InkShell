@@ -1180,6 +1180,8 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
         // PERF-CPU (owner 21/12, GZDoom at 6 fps with the guest CPU busy): ?ukprof=1 turns on the engine's sampler (kw_prof);
         // window.__uk.profile() gives { text, report }: CPU by command, file and code page (game / kernel / Vulkan bridge)
         ...(q.get('ukprof') === '1' ? { profile: true } : {}),
+        // ?ukjit=0: no JIT (every guest instruction interpreted), to measure what the JIT gives (PERF-CPU); ARCHITECTURE lists it
+        ...(q.get('ukjit') === '0' ? { jit: false } : {}),
         cmdline: BOOT_CMDLINE + ' kw.user=' + CONSOLE_USER + tzArgs() + (q.get('wl') === '1' ? ' kw.wayland=1' : ''), // DISP-WL: kw-wayland.sh gives shells the Wayland session // item ROOT (owner 6/12): the console opens as root; TZ: the browser's time zone
         consoleSize: size, ...(restore ? { restore } : {}),
         onOutput: (b) => { ioAt = performance.now(); router.write(b); if (stepProf) stepProf.out(b); },
