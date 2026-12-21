@@ -27,6 +27,11 @@ const BUSY = { 'b-corr': '-warp 1', 'b-demo': '-playdemo demo1', 'b-map07': '-wa
 // a variant name may end in ~N (a repeat of the same scene: r-demo~2); medians per scene in the summary
 const base = (v) => v.replace(/~\d+$/, '');
 // the guest ICD must be this checkout's (#764 review: a run that kept an older ICD reads as noise)
+// ICD-HOT: the ICD's code symbols (vendor/kwvk-icd/build.sh writes them): file offset + delta = address; by function per frame
+const ICD_SYMS = (() => { try { const l = fs.readFileSync('vendor/kwvk-icd/libvulkan_kw.syms', 'utf8').trim().split('\n'); const delta = parseInt(l[0].split(' ')[1], 16);
+  return { delta, s: l.slice(1).map((x) => x.split(' ')).map(([a, n]) => [parseInt(a, 16), n]).sort((a, b) => a[0] - b[0]) }; } catch { return null; } })();
+const icdFn = (off) => { if (!ICD_SYMS) return '?'; const a = off + ICD_SYMS.delta, s = ICD_SYMS.s; let lo = 0, hi = s.length - 1, r = -1;
+  while (lo <= hi) { const m = (lo + hi) >> 1; if (s[m][0] <= a) { r = m; lo = m + 1; } else hi = m - 1; } return r < 0 ? '?' : s[r][1]; };
 const ICD_SHA = crypto.createHash('sha256').update(zlib.gunzipSync(fs.readFileSync('vendor/kwvk-icd/libvulkan_kw.so.gz'))).digest('hex');
 const RAW = { 'r-corr': '-warp 1', 'r-demo': '-playdemo demo1', 'r-map07': '-warp 7' };
 // ICD-BIN: j-* = the raw scenes with the ICD's JSON commands (KWVK_BIN=0), to compare with the binary records (r-*)
@@ -192,6 +197,12 @@ try {
         const d = (f) => sum(pb?.report, f) - sum(pa?.report, f), all = d(() => true), spin = pg(pb?.report) - pg(pa?.report);
         const parts = { gzdoom: d((e) => /gzdoom$/.test(e.path || '')) - spin, spin, musl: d((e) => /ld-musl/.test(e.path || '')), kwfast: d((e) => /kwfast/.test(e.path || '')), icd: d((e) => /libvulkan_kw/.test(e.path || '')) };
         parts.other = all - Object.values(parts).reduce((a, b) => a + b, 0);
+        // E (owner 21/12, "70% do limite teórico"): the app's own share of the guest CPU. musl is not split by caller yet: E counts it
+        // as bridge (low bound), E+ as the app's (high bound). ours = the ICD + kwfast (InkShell's code, target <= 10%)
+        if (fr && all) row.eff = { e: Math.round(parts.gzdoom / all * 100), ep: Math.round((parts.gzdoom + parts.musl) / all * 100), ours: Math.round((parts.icd + parts.kwfast) / all * 100), spin: Math.round(parts.spin / all * 100) };
+        if (fr) { const by = new Map(), add = (rep, sg) => { for (const e of rep?.sites || []) if (/libvulkan_kw/.test(e.path || '')) { const f = icdFn(parseInt(e.off, 16)); by.set(f, (by.get(f) || 0) + sg * ((+e.insnSamples || 0) + (+e.timeSamples || 0))); } };
+          add(pb?.report, 1); add(pa?.report, -1);
+          row.icdFn = [...by].filter(([, x]) => x > 0).sort((a, b) => b[1] - a[1]).slice(0, 14).map(([f, x]) => `${f} ${(x / fr).toFixed(2)}`).join(', '); }
         if (fr && all) row.parts = Object.entries(parts).map(([k, x]) => `${k} ${(x / fr).toFixed(1)} (${Math.round(x / all * 100)}%)`).join(', ');
       }
       const ins = (r) => (r?.files || []).filter((e) => /gzdoom|musl|vulkan|kwfast|kwcmp|wayland|stdc/.test(JSON.stringify(e))).reduce((t, e) => t + (+e.insnSamples || 0) + (+e.timeSamples || 0), 0);
@@ -213,6 +224,8 @@ console.log('variant | frames in 30 s | gzdoom CPU ms per frame (smaller is bett
 for (const r of rows) console.log(`${r.v} | ${r.frames} | ${r.split && r.frames ? Math.round((r.split.gzUser + r.split.gzSys) / 100 * 30000 / r.frames) : '-'} | ${r.insPerFrame}`);
 for (const r of rows) if (r.kw) console.log(`--- kwvk stats, ${r.v}:\n${r.kw}`);
 for (const r of rows) if (r.page) console.log(`PAGE ${r.v} | page work ${r.page.ms ?? '-'} ms/frame (${r.page.msS} ms/s, of it parse ${r.page.parseS} ms/s; smaller is better) | ${r.page.kb} KB in/frame`);
+for (const r of rows) if (r.eff) console.log(`EFF ${r.v} | E ${r.eff.e}% (E+ ${r.eff.ep}% with musl as the app's; bigger is better, floor 70) | ours ${r.eff.ours}% (ICD + kwfast; smaller is better, target <= 10) | spin ${r.eff.spin}%`);
+for (const r of rows) if (r.icdFn) console.log(`ICDFN ${r.v} | ICD samples per frame by function (smaller is better): ${r.icdFn}`);
 for (const r of rows) if (r.parts) console.log(`PARTS ${r.v} | engine samples per frame by file (smaller is better): ${r.parts}`);
 { const gms = (r) => (r.split && r.frames ? Math.round((r.split.gzUser + r.split.gzSys) / 100 * 30000 / r.frames) : null), by = new Map();
   for (const r of rows.filter((x) => RAW[base(x.v)] || BUSY[base(x.v)])) { const k = base(r.v); if (!by.has(k)) by.set(k, []); if (gms(r) != null) by.get(k).push(gms(r)); }

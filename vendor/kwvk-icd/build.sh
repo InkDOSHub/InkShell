@@ -16,5 +16,13 @@ rm -f "$w/sr/usr/lib/libc.so" && cp "$w/sr/lib/ld-musl-aarch64.so.1" "$w/sr/usr/
 clang --target=aarch64-linux-musl --sysroot="$w/sr" -O2 -g0 -Wall -Wextra -Wno-unused-parameter -fPIC -fvisibility=hidden \
   -D_GNU_SOURCE -fuse-ld=lld -nostdlib -shared -Wl,-soname,libvulkan_kw.so -Wl,--build-id=none -s -o "$w/libvulkan_kw.so" \
   src/icd.c src/link.c src/spirv.c src/wsi.c -L"$w/sr/usr/lib" -lc
+# ICD-HOT: the same link without -s (the same code addresses), for its code symbols: tests/perf-game.mjs gives the ICD's
+# samples by function. Line 1: "delta 0x..." = address minus file offset of the code; then "address name", sorted
+clang --target=aarch64-linux-musl --sysroot="$w/sr" -O2 -g0 -Wall -Wextra -Wno-unused-parameter -fPIC -fvisibility=hidden \
+  -D_GNU_SOURCE -fuse-ld=lld -nostdlib -shared -Wl,-soname,libvulkan_kw.so -Wl,--build-id=none -o "$w/full.so" \
+  src/icd.c src/link.c src/spirv.c src/wsi.c -L"$w/sr/usr/lib" -lc
+set -- $(llvm-readelf -lW "$w/full.so" | awk '$1=="LOAD" && / E / {print $2, $3; exit}')
+{ printf 'delta 0x%x\n' $(($2 - $1))
+  llvm-nm -n "$w/full.so" | awk '$2 ~ /^[tTwW]$/ {print $1, $3}'; } > libvulkan_kw.syms
 gzip -9n < "$w/libvulkan_kw.so" > libvulkan_kw.so.gz
 sha256sum "$w/libvulkan_kw.so" | cut -d' ' -f1
