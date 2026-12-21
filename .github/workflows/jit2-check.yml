@@ -1,0 +1,30 @@
+name: JIT2-CHECK the page test on the JIT2 kernel (?jit2=1)
+# Item JIT-BUILD (owner 21/12: a second JIT behind ?jit2=1, default unchanged): tests/page-unkernel.mjs with PAGE_Q=&jit2=1
+# boots vendor/unkernel-jit2/unkernel.wasm (tools/jit2/build.sh) and runs the default page test on it.
+on:
+  push:
+    branches: ['claude/jit-build-*', 'claude/jit2-*']
+    paths: ['vendor/unkernel-jit2/**', 'tools/jit2/**', '.github/workflows/jit2-check.yml']
+  workflow_dispatch:
+jobs:
+  page-jit2:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: Playwright (Chromium with JSPI)
+        run: npm i -s --no-save --no-package-lock playwright@1.55.0 && npx playwright install --with-deps chromium
+      - name: jq and sed from the WebAssembly catalog
+        timeout-minutes: 3
+        run: |
+          for n in jq sed; do
+            e=$(awk -F '\t' -v n="$n" '$1 == n' overlay/etc/inksoc/wasm-catalog); f=tests/$n.wasm
+            timeout 120 curl -fsSL --retry 3 -o "$f" "$(printf '%s' "$e" | cut -f2)"
+            echo "$(printf '%s' "$e" | cut -f3)  $f" | sha256sum -c
+          done
+      - name: Page test on the JIT2 kernel [CI-Chromium]
+        timeout-minutes: 16
+        env: { PAGE_Q: '&jit2=1' }
+        run: timeout 900 node tests/page-unkernel.mjs

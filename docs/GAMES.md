@@ -1,0 +1,39 @@
+# Games: GZDoom (Freedoom) on the terminal
+
+The command we give for GZDoom, with the settings measured to run best. Open the page with `?vk=1&wl=1`: the engine's
+Vulkan (`?vk=1`, boot line `[vk] icd: new`) and Wayland windows (`?wl=1`).
+
+## 1. Install (about 100 MB on the data disk, once)
+
+```
+apk add -q -X https://dl-cdn.alpinelinux.org/alpine/v3.24/community vulkan-loader gzdoom freedoom
+```
+
+## 2. Play
+
+```
+wland gzdoom -iwad /usr/share/games/doom/freedoom2.wad -width 640 -height 400 -warp 1 +vid_preferbackend 1 +vid_fps 1 +r_scene_multithreaded 0 +gl_multithread 0 -nosound
+```
+
+- `+vid_preferbackend 1`: Vulkan (OpenGL does not open: GL-ZINK).
+- `+r_scene_multithreaded 0 +gl_multithread 0` (PERF-CPU2, 21/12): with these on, GZDoom's main thread spins on an
+  atomic (`ldar`) waiting for a worker; with 1 vCPU (the default) the worker only runs when the spin's time slice ends.
+  Off: the spin is gone, engine samples per frame 17 to 12 (-30%), gzdoom CPU 87 to 78 ms per frame [CI-Chromium].
+- `-nosound`: sound needs `?snd=1` (item GAME-SOUND, not merged yet).
+- `+vid_fps 1`: the fps counter on screen.
+
+## 3. Measure (paste, then send the last lines)
+
+```
+wland env KWVK_STATS=1 gzdoom -iwad /usr/share/games/doom/freedoom2.wad -width 640 -height 400 -nosound -warp 1 +vid_preferbackend 1 +vid_fps 1 +r_scene_multithreaded 0 +gl_multithread 0 2>/tmp/kw.log; grep 'kwvk stats' /tmp/kw.log | tail -3; rm /tmp/kw.log
+```
+
+`kwvk stats` lines: per frame, the Vulkan driver's flush (smaller is better) and the page's present time.
+
+## 4. Remove (100 MB back)
+
+```
+apk del gzdoom freedoom
+```
+
+History: docs/briefs/GAME-PICK.md (why GZDoom), docs/JIT-COST.md (where the engine's CPU time goes).

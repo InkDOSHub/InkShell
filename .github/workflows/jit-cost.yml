@@ -1,0 +1,52 @@
+name: JIT-BRIEF cost per instruction class (guest JIT vs wasm vs native)
+# Item JIT-BRIEF (manager 21/12): tests/jit-cost.mjs + tests/jit-cost/*.c. Measurement only.
+on:
+  push:
+    branches: ['claude/jit-brief-*', 'claude/jit2-*', 'claude/jit-build-*']
+    paths: ['tests/jit-cost.mjs', 'tests/jit-cost/**', '.github/workflows/jit-cost.yml', 'vendor/unkernel-jit2/**']
+  workflow_dispatch:
+    inputs:
+      variants: { description: 'jit, nojit (?ukjit=0)', default: 'jit,nojit' }
+jobs:
+  arm:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    outputs:
+      res: ${{ steps.b.outputs.res }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: b
+        name: native arm64
+        run: |
+          clang --target=aarch64-linux-musl -O2 -ffreestanding -fno-builtin -nostdlib -static -fuse-ld=lld -mno-outline-atomics tests/jit-cost/bench.c tests/jit-cost/shim-guest.c -o ba64
+          ./ba64 | tee arm.txt; echo "res=$(tr '\n' ';' < arm.txt)" >> "$GITHUB_OUTPUT"
+  jit-cost:
+    needs: arm
+    if: always()
+    strategy:
+      fail-fast: false
+      matrix: { browser: [chromium, webkit] }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: build (guest aarch64, wasm32, native x86-64)
+        run: |
+          node --check tests/jit-cost.mjs
+          clang --target=aarch64-linux-musl -O2 -ffreestanding -fno-builtin -nostdlib -static -fuse-ld=lld -mno-outline-atomics -s tests/jit-cost/bench.c tests/jit-cost/shim-guest.c -o ba64
+          gzip -9c ba64 | base64 -w0 > ba64.b64
+          clang --target=wasm32 -O2 -nostdlib -fno-builtin -Wl,--no-entry -Wl,--export=run_benches -Wl,--allow-undefined -Wl,--import-memory -o b.wasm tests/jit-cost/bench.c
+          clang -O2 tests/jit-cost/bench.c tests/jit-cost/shim-native.c -o bn && ./bn | tee native.txt
+          ls -l ba64 ba64.b64 b.wasm
+      - name: Playwright 1.65.1
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps ${{ matrix.browser }} && sudo apt-get install -y -q xvfb >/dev/null'
+      - name: JIT-BRIEF
+        timeout-minutes: 160
+        env: { BROWSER: '${{ matrix.browser }}', HEADED: '1', VARIANTS: "${{ github.event.inputs.variants || ((startsWith(github.ref_name, 'claude/jit-build-') || startsWith(github.ref_name, 'claude/jit2-')) && 'jit,jit2') || 'jit,nojit' }}", ARM: "${{ needs.arm.outputs.res }}" }
+        run: NATIVE="$(tr '\n' ';' < native.txt)" timeout 9500 xvfb-run -a -s "-screen 0 1280x900x24" node tests/jit-cost.mjs 2>&1 | tee jc.log; grep -q 'RESULT OK' jc.log
+      - name: Summary
+        if: always()
+        run: sed -n '/=== SUMMARY ===/,$p' jc.log | tee -a "$GITHUB_STEP_SUMMARY"

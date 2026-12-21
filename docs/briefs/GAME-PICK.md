@@ -23,7 +23,7 @@
 4. **Owner command (iPhone, after the DISP-WL relay fix)** - page `?vk=1&wl=1`, then:
    `apk add -q -X https://dl-cdn.alpinelinux.org/alpine/v3.24/community gzdoom freedoom && wland env SDL_VIDEODRIVER=wayland gzdoom -iwad /usr/share/games/doom/freedoom1.wad +vid_preferbackend 1 +vid_fps 1`
    (wad path confirmed: `/usr/share/games/doom/freedoom1.wad`.) Report: fps shown in the corner, seconds to the title screen.
-   Then `apk del gzdoom freedoom` (100 MB back).
+   Then `apk del gzdoom freedoom` (100 MB back). The current command, with the measured settings: `docs/GAMES.md`.
 5. **Files**: none for the measure. Product follow-ups (M): input in Wayland windows (keys/touch for a game),
    `community` in `/etc/apk/repositories` (owner decision).
 6. **Done when** (proof 5): the owner's iPhone video with gzdoom's fps counter on screen.

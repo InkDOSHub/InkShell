@@ -15,3 +15,14 @@ page loads only with `?jit2=1` (the default stays `vendor/unkernel/`). The patch
 
 InkShell's own JIT changes (item JIT2) go here as later patches, measured with `tests/jit-cost.mjs` (JIT-BRIEF), and are
 offered upstream. License: GPL-2.0-or-later (upstream's LICENSE), like the engine; THIRD_PARTY_LICENSES.md has the row.
+
+## First build (JIT-BUILD run 50792045142)
+
+| | bytes | sha256 |
+|---|---|---|
+| base (upstream 8c60aa6, rebuilt here) | 13346400 | 82173a3e… |
+| vendor/unkernel/unkernel.wasm (upstream release) | 13346400 | 462be42a… |
+| jit2 (+ 2 patches) → vendor/unkernel-jit2/unkernel.wasm | 13403738 | 53171530… |
+
+- base and vendor differ in 172 bytes, all from the compiler's version string. The kernel's banner embeds clang's git commit 3 times, 40 bytes each. That commit is e4d41d6 from apt.llvm.org here, and 7e959b5 upstream. The other 52 bytes are in a 64-byte compressed block, most likely the gzipped kernel config, which holds the same string. No code differs, so the build reproduces upstream.
+- A build takes about 40 min (the patched lld is built from source).

@@ -4,7 +4,7 @@ name: VK-SCAN-CTS Vulkan CTS memory/buffer groups, ICD write tracking on vs off
 # memory, api.buffer* and api.copy_and_blit groups, once with the default ICD and once with KWVK_WRITE_TRACK=0.
 on:
   push:
-    branches: ['claude/vk-scan-cts-*', 'claude/vk-dedicated-*']
+    branches: ['claude/vk-scan-cts-*', 'claude/vk-dedicated-*', 'claude/vk-scan2-*']
     paths: ['tests/vk-cts.mjs', '.github/workflows/vk-scan-cts.yml', 'vendor/kwvk-icd/**']
   workflow_dispatch:
     inputs:
