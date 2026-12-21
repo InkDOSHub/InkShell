@@ -1279,8 +1279,10 @@ static void diff_span(struct kw_device *d, struct kw_buffer *b, uint64_t lo, uin
 		return;
 	uint8_t *s = m->shadow + b->offset, *t = m->sent + b->offset;
 	kw_stats.scan_bytes += hi - lo;
-	if (!kw_ne(s + lo, t + lo, hi - lo))
+	if (!kw_ne(s + lo, t + lo, hi - lo)) {
+		b->streak = 0;
 		return;
+	}
 	/* Unchanged words inside a span are sent too: harmless where the GPU
 	 * has no write pending (the host then holds the last-sent bytes), so
 	 * there spans are found in 4 KiB blocks (an upload changes every byte),
@@ -1291,6 +1293,23 @@ static void diff_span(struct kw_device *d, struct kw_buffer *b, uint64_t lo, uin
 		pending = b->dirty.lo[k] < hi && b->dirty.hi[k] > lo;
 	if (!pending)
 		big = 4096;
+	/* ICD-HOT3: a buffer whose last flushes changed nearly every byte (streamed uniforms, vertices) is sent without the
+	 * compare, one message per range; every 32nd flush compares again. Only with no GPU write pending, where sending
+	 * unchanged words is harmless (above). */
+	if (kw_hot && !pending && b->streak >= 4 && (++b->skipc & 31)) {
+		for (size_t o = lo; o < hi; o += 16u << 20) {
+			size_t len = hi - o < (16u << 20) ? hi - o : (16u << 20);
+			struct jb j = {0};
+			jb_printf(&j, "{\"op\":\"writeBuffer\",\"buffer\":%u,\"offset\":%zu}", b->id, o);
+			link_send(d->link, &j, s + o, len, 0);
+			jb_free(&j);
+			kw_stats.write_bytes += len;
+			kw_stats.writes++;
+		}
+		memcpy(t + lo, s + lo, hi - lo);
+		return;
+	}
+	uint64_t sent = 0;
 	size_t i = lo;
 	while (i < hi) {
 		/* unchanged spans: memcmp in large steps, then words */
@@ -1324,8 +1343,13 @@ static void diff_span(struct kw_device *d, struct kw_buffer *b, uint64_t lo, uin
 			kw_stats.writes++;
 		}
 		memcpy(t + start, s + start, end - start);
+		sent += end - start;
 		i = end;
 	}
+	if (sent * 10 >= (hi - lo) * 9)
+		b->streak += b->streak < 255;
+	else
+		b->streak = 0;
 }
 
 /* [lo, hi) of b: with write tracking only its dirty pages are compared */

@@ -2,7 +2,7 @@
 
 `libvulkan_kw.so` is the Vulkan driver (ICD) that guest programs load. It sends their Vulkan calls to the page's WebGPU renderer.
 
-- **Source:** the unkernel engine's [`vk/icd`](https://github.com/pithings/unkernel/tree/8c60aa603a3e57e385b2abc7217702faf9a6cf81/vk/icd), at the engine version InkShell vendors (8c60aa6, which is the same `vk/icd` as upstream 580e63d), plus `vk-scan.patch`, `vk-dedicated.patch`, `vk-scan2.patch`, `vk-json.patch`, `vk-bin.patch`, `vk-hot.patch` and `vk-hot2.patch`.
+- **Source:** the unkernel engine's [`vk/icd`](https://github.com/pithings/unkernel/tree/8c60aa603a3e57e385b2abc7217702faf9a6cf81/vk/icd), at the engine version InkShell vendors (8c60aa6, which is the same `vk/icd` as upstream 580e63d), plus `vk-scan.patch`, `vk-dedicated.patch`, `vk-scan2.patch`, `vk-json.patch`, `vk-bin.patch`, `vk-hot.patch`, `vk-hot2.patch` and `vk-hot3.patch`.
 - **License:** GPL-2.0-or-later (`LICENSE`). This is part of the GPL engine, kept in its own folder apart from InkShell's MIT code.
 - **Owner's decision (21/12):** "Faça essa parte sem precisar dos autores".
 
@@ -126,6 +126,14 @@ Raw DEMO1 has about 1,390 draws and 2,790 descriptor-set binds per frame, and ea
 - `mark_written` re-lists only the sets whose binding or offsets changed since it last listed them. It still re-lists every set after a pipeline change, a descriptor write or a reset. The lists only grow until the reset, so the unchanged sets' ranges are already there.
 - `cb_list_add` keeps, in each buffer, its index in the reads and written lists. It checks that index before using it, and falls back to the search. This removes the scan of the list when draws alternate between buffers, which defeated the step 1 hint.
 - `KWVK_HOT=0` also turns these off.
+
+## What vk-hot3.patch changes (item ICD-HOT, step 3)
+
+Raw DEMO1 flushes about 880 KiB per frame and sends 695 KiB of it: most of the uniform and vertex data is new every frame, so the compare finds nothing to skip.
+
+- A buffer whose last 4 flushes changed at least 90% of the flushed range is sent without the compare, one message per range, while no GPU write is pending on it. Where a GPU write is pending, sending unchanged words would overwrite it, so the compare stays.
+- Every 32nd flush of such a buffer compares again, so a buffer that stops changing leaves this mode.
+- `KWVK_HOT=0` turns it off.
 
 ## Build
 
