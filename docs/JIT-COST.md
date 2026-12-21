@@ -82,6 +82,12 @@ public prior art:
   (measure first: upstream's victim TLB way cost 7-15%). Upstream already rejected: guest BL/RET as wasm call/return,
   per-site TLB page caches in self-loops, registers as wasm parameters, a victim TLB way, module format v2.
 
+**Lesson from InkSoC's x86 JIT** (ROADMAP-until-2026-12-14 rows 10 and 40, #26 and #66): chaining ret/call/indirect exits
+through an inline cache worked (row 40: exits to the dispatcher on sort 416M to ~0, sort 10.0x to 6.5x native), but calls
+(fib) stayed ~26x, because the cost was inside the block (push/pop/ret through memory); regions holding ret with resident
+registers gave nothing (row 10). kwemu already chains through a transfer cache (#323), so for JIT2 the RET cache is judged
+by call/return in the benches, and the memory side of calls (stack loads/stores, i.e. the TLB check) may matter more.
+
 ## Next measures
 
 - The same table for the `?jit2=1` bundle, and on the iPhone (WebKit, where the engine runs without JSPI).
