@@ -36,6 +36,8 @@ const ICD_SHA = crypto.createHash('sha256').update(zlib.gunzipSync(fs.readFileSy
 const RAW = { 'r-corr': '-warp 1', 'r-demo': '-playdemo demo1', 'r-map07': '-warp 7' };
 // ICD-BIN: j-* = the raw scenes with the ICD's JSON commands (KWVK_BIN=0), to compare with the binary records (r-*)
 for (const k of ['corr', 'demo', 'map07']) RAW['j-' + k] = RAW['r-' + k];
+// ICD-HOT: h-* = the raw scenes with the ICD's bookkeeping fast paths off (KWVK_HOT=0)
+for (const k of ['corr', 'demo', 'map07']) RAW['h-' + k] = RAW['r-' + k];
 const PROF = process.env.PROF !== '0'; // ?ukprof=1 (UK-PROF #752): the profile covers the whole run, boot and install included
 const CI_RELAY = process.env.CI_RELAY || 'wss://wisp-ci.feitores-varanda-0a.workers.dev/', TSK_PASS = '1x00000000000000000000BB';
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.txt': 'text/plain' };
@@ -146,6 +148,7 @@ try {
       gz = GZ.replace('wland env ', 'wland env LD_PRELOAD=/usr/lib/libkwspy.so KWVK_STATS=1 ');
     }
     if (base(v).startsWith('j-')) gz = GZ.replace('wland env ', 'wland env KWVK_BIN=0 '); // ICD-BIN off: JSON commands
+    if (base(v).startsWith('h-')) gz = GZ.replace('wland env ', 'wland env KWVK_HOT=0 '); // ICD-HOT off
     if (v === 's20') gz = GZ.replace('wland env ', 'wland env KWVK_SCAN2=0 '); // VK-SCAN2 off: tracking restarts after each unmap
     if (v === 'wt0') gz = GZ.replace('wland env ', 'wland env KWVK_WRITE_TRACK=0 '); // VK-SCAN (#755) off: the full scan again
     gz = gz.replace('wland env ', 'wland env KWVK_STATS=1 ').replace('KWVK_STATS=1 LD_PRELOAD=/usr/lib/libkwspy.so KWVK_STATS=1 ', 'LD_PRELOAD=/usr/lib/libkwspy.so KWVK_STATS=1 ');

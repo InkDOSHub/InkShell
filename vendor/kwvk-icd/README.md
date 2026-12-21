@@ -2,7 +2,7 @@
 
 `libvulkan_kw.so` is the Vulkan driver (ICD) that guest programs load. It sends their Vulkan calls to the page's WebGPU renderer.
 
-- **Source:** the unkernel engine's [`vk/icd`](https://github.com/pithings/unkernel/tree/8c60aa603a3e57e385b2abc7217702faf9a6cf81/vk/icd), at the engine version InkShell vendors (8c60aa6, which is the same `vk/icd` as upstream 580e63d), plus `vk-scan.patch`, `vk-dedicated.patch`, `vk-scan2.patch`, `vk-json.patch` and `vk-bin.patch`.
+- **Source:** the unkernel engine's [`vk/icd`](https://github.com/pithings/unkernel/tree/8c60aa603a3e57e385b2abc7217702faf9a6cf81/vk/icd), at the engine version InkShell vendors (8c60aa6, which is the same `vk/icd` as upstream 580e63d), plus `vk-scan.patch`, `vk-dedicated.patch`, `vk-scan2.patch`, `vk-json.patch`, `vk-bin.patch` and `vk-hot.patch`.
 - **License:** GPL-2.0-or-later (`LICENSE`). This is part of the GPL engine, kept in its own folder apart from InkShell's MIT code.
 - **Owner's decision (21/12):** "Faça essa parte sem precisar dos autores".
 
@@ -106,6 +106,18 @@ The recorded commands go to the page as binary records, not JSON. This is a prot
 
 - Vulkan CTS memory/api.buffer/copy_and_blit (run 50853449812): 176 pass, 0 crash, as before.
 - vkmark headless (local): score 807.
+
+## What vk-hot.patch changes (item ICD-HOT)
+
+With binary records, the per-draw bookkeeping was half of the ICD's time in raw GZDoom's DEMO1: `mark_written` (the ranges each draw may read or write), `kw_ranges_add` and `cb_list_add`.
+
+- `mark_written` skips a draw whose bound pipeline, sets and dynamic offsets are the ones it listed for the last draw. Its ranges are already in the lists.
+  - Rebinding the same sets with the same offsets doesn't count as a change.
+  - Any descriptor write, set free, pool reset or buffer destroy makes the next draw list again.
+- `kw_ranges_add` handles the common cases with no sort and join: the range is already in, it overlaps the last range, or it comes after it. A randomized test of 200,000 cases checks that the ranges stay sorted, apart, at most 8, and cover everything added.
+- `cb_list_add` tries the buffer it found last before searching the list.
+- `KWVK_HOT=0` turns all three off, for measuring.
+- `build.sh` also writes `libvulkan_kw.syms`, the code symbols of the same link, so `tests/perf-game.mjs` can give the ICD's samples by function.
 
 ## Build
 

@@ -162,6 +162,7 @@ struct kw_ranges {
 	VkDeviceSize lo[KW_MAX_RANGES + 1], hi[KW_MAX_RANGES + 1];
 };
 void kw_ranges_add(struct kw_ranges *r, VkDeviceSize lo, VkDeviceSize hi);
+extern uint64_t kw_dset_gen;
 struct kw_buffer {
 	uint32_t id;
 	VkDeviceSize size;
@@ -261,6 +262,11 @@ struct kw_cmdbuf {
 	struct kw_dset *sets[2][KW_MAX_SETS];
 	uint32_t dyn[2][KW_MAX_SETS][KW_MAX_DYN]; /* their dynamic offsets */
 	uint32_t ndyn[2][KW_MAX_SETS];
+	/* ICD-HOT: mark_written skips a draw whose bound sets, offsets and pipeline are the ones it marked last
+	 * (state_ver moves on a change; kw_dset_gen on any descriptor write, free or buffer destroy) */
+	uint32_t state_ver[2], mark_ver[2];
+	uint64_t mark_gen[2];
+	size_t hint_r, hint_w; /* cb_list_add: the entry it found last */
 	/* recorded something the host cannot run (an unusable pipeline, a
 	 * non-zero dispatch base, ...): submitting it loses the device */
 	char bad[384];
