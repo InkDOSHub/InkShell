@@ -1,0 +1,37 @@
+name: PERF-GAME where GZDoom's CPU goes (frames/s, guest CPU split, ICD scan per buffer)
+# Item PERF-GAME (owner 21/12: GZDoom 6 fps on the iPhone, CPU 82-100%; "medir tudo antes de decidir").
+# tests/perf-game.mjs: Chromium + WebGPU on SwiftShader, ?vk=1&wl=1; prof=1 adds ?ukprof=1 (engine profiler) when the page has it.
+on:
+  push:
+    branches: ['claude/perf-cpu-*', 'claude/vk-scan-*', 'claude/vk-dedicated-*']
+    paths: ['tests/perf-game.mjs', 'tests/perf-game/**', '.github/workflows/perf-game.yml', 'vendor/kwvk-icd/**']
+  workflow_dispatch:
+    inputs:
+      variants: { description: 'comma list of URL variants', default: 'default,wt0' }
+      prof: { description: '0 = without ?ukprof=1', default: '1' }
+jobs:
+  perf-game:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: syntax
+        run: node --check tests/perf-game.mjs
+      - name: kwcmp shim (aarch64, freestanding)
+        run: |
+          clang --target=aarch64-linux-musl -O2 -fPIC -ffreestanding -fno-builtin -nostdlib -shared -fuse-ld=lld -Wl,-soname,libkwcmp.so -o libkwcmp.so tests/perf-game/kwcmp.c
+          gzip -9c libkwcmp.so | base64 -w0 > kwcmp.b64; ls -l libkwcmp.so kwcmp.b64
+          clang --target=aarch64-linux-musl -O2 -fPIC -ffreestanding -fno-builtin -nostdlib -shared -fuse-ld=lld -Wl,-soname,libkwspy.so -o libkwspy.so tests/perf-game/kwspy.c
+          gzip -9c libkwspy.so | base64 -w0 > kwspy.b64; ls -l libkwspy.so kwspy.b64
+      - name: Playwright 1.65.1
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps chromium && sudo apt-get install -y -q xvfb >/dev/null'
+      - name: PERF-GAME
+        timeout-minutes: 130
+        env: { HEADED: '1', VARIANTS: "${{ github.event.inputs.variants || 'default' }}", PROF: "${{ github.event.inputs.prof || '1' }}" }
+        run: timeout 7600 xvfb-run -a -s "-screen 0 1280x900x24" node tests/perf-game.mjs 2>&1 | tee pg.log; grep -q 'RESULT OK' pg.log
+      - name: Summary
+        if: always()
+        run: sed -n '/=== SUMMARY ===/,$p' pg.log | tee -a "$GITHUB_STEP_SUMMARY"

@@ -1,6 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-or-later
-# Builds libvulkan_kw.so (the guest's Vulkan ICD, unkernel vk/icd at 8c60aa6 + vk-scan.patch) for Alpine
+# Builds libvulkan_kw.so (the guest's Vulkan ICD, unkernel vk/icd at 8c60aa6 + vk-scan.patch + vk-dedicated.patch) for Alpine
 # aarch64 musl with clang + lld, into libvulkan_kw.so.gz here. Needs: clang, ld.lld, curl, tar, sha256sum.
 # The sysroot is Alpine v3.24's musl, musl-dev, linux-headers and vulkan-headers packages (sha256 checked).
 set -e
