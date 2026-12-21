@@ -1,0 +1,99 @@
+--- a/src/icd.c	2026-12-21 21:10:59.522707190 +0000
++++ b/src/icd.c	2026-12-21 21:10:59.524713851 +0000
+@@ -3466,7 +3466,7 @@
+  * writes; when unsure, the whole buffer (vk/PROTOCOL.md, readBuffer).
+  */
+ #define KW_WHOLE UINT64_MAX
+-static void cb_list_add(struct kw_written **list, size_t *n, size_t *cap, size_t *hint, struct kw_buffer *b, uint64_t lo, uint64_t hi)
++static void cb_list_add(struct kw_written **list, size_t *n, size_t *cap, size_t *hint, int which, struct kw_buffer *b, uint64_t lo, uint64_t hi)
+ {
+ 	/* device-only memory has no guest copy: nothing to flush or read back */
+ 	if (!b || (b->mem && !b->mem->shadow))
+@@ -3481,9 +3481,15 @@
+ 		kw_ranges_add(&(*list)[*hint].r, lo, hi);
+ 		return;
+ 	}
++	if (kw_hot && b->lidx[which] < *n && (*list)[b->lidx[which]].buf == b) { /* ICD-HOT2: no scan of the list */
++		*hint = b->lidx[which];
++		kw_ranges_add(&(*list)[*hint].r, lo, hi);
++		return;
++	}
+ 	for (size_t i = 0; i < *n; i++)
+ 		if ((*list)[i].buf == b) {
+ 			*hint = i;
++			b->lidx[which] = i;
+ 			kw_ranges_add(&(*list)[i].r, lo, hi);
+ 			return;
+ 		}
+@@ -3494,6 +3500,7 @@
+ 			abort();
+ 	}
+ 	*hint = *n;
++	b->lidx[which] = *n;
+ 	struct kw_written *w = &(*list)[(*n)++];
+ 	w->buf = b;
+ 	w->r.n = 0;
+@@ -3501,13 +3508,13 @@
+ }
+ static void cb_written_range(struct kw_cmdbuf *cb, struct kw_buffer *b, uint64_t lo, uint64_t hi)
+ {
+-	cb_list_add(&cb->written, &cb->nwritten, &cb->capwritten, &cb->hint_w, b, lo, hi);
++	cb_list_add(&cb->written, &cb->nwritten, &cb->capwritten, &cb->hint_w, 1, b, lo, hi);
+ }
+ static void cb_written(struct kw_cmdbuf *cb, struct kw_buffer *b) { cb_written_range(cb, b, 0, KW_WHOLE); }
+ /* the GPU may read [lo, hi) of b: flushed at submit (when host-visible) */
+ static void cb_read_range(struct kw_cmdbuf *cb, struct kw_buffer *b, uint64_t lo, uint64_t hi)
+ {
+-	cb_list_add(&cb->reads, &cb->nreads, &cb->capreads, &cb->hint_r, b, lo, hi);
++	cb_list_add(&cb->reads, &cb->nreads, &cb->capreads, &cb->hint_r, 0, b, lo, hi);
+ }
+ 
+ /* a buffer descriptor as bound: [offset + dynamic offset, + range); 0 when
+@@ -3638,11 +3645,17 @@
+ 	struct kw_cmdbuf *cb = CB(c);
+ 	if (kw_hot && cb->mark_ver[bp] == cb->state_ver[bp] && cb->mark_gen[bp] == kw_dset_gen)
+ 		return; /* the same ranges as the last draw: already listed */
++	struct kw_pipe *p = cb->pipe[bp];
++	/* ICD-HOT2: the lists only grow until the reset, so a set already marked with the same state needs nothing */
++	int all = !kw_hot || cb->mark_gen[bp] != kw_dset_gen || cb->mark_pipe[bp] != p;
+ 	cb->mark_ver[bp] = cb->state_ver[bp];
+ 	cb->mark_gen[bp] = kw_dset_gen;
+-	struct kw_pipe *p = cb->pipe[bp];
++	cb->mark_pipe[bp] = p;
+ 	for (int s = 0; s < KW_MAX_SETS; s++) {
+ 		struct kw_dset *ds = cb->sets[bp][s];
++		if (!all && cb->set_mark[bp][s] == cb->set_ver[bp][s])
++			continue;
++		cb->set_mark[bp][s] = cb->set_ver[bp][s];
+ 		if (!ds)
+ 			continue;
+ 		for (size_t k = 0; k < ds->nslots; k++) {
+@@ -3715,6 +3728,7 @@
+ 					memcpy(cb->dyn[bp][first + i], dyn + di, keep * sizeof *dyn);
+ 				cb->ndyn[bp][first + i] = keep;
+ 				cb->state_ver[bp]++;
++				cb->set_ver[bp][first + i]++;
+ 			}
+ 		} else if (s) /* another bind point: mark them all now */
+ 			for (size_t k = 0; k < s->nslots; k++) {
+--- a/src/kwvk.h	2026-12-21 21:10:59.522835743 +0000
++++ b/src/kwvk.h	2026-12-21 21:10:59.524798384 +0000
+@@ -171,6 +171,7 @@
+ 	VkDeviceSize offset;
+ 	struct kw_ranges dirty; /* what submitted work may have written: read back at the next wait (or map) */
+ 	int fresh; /* bound while its memory had no last-sent copy */
++	size_t lidx[2]; /* ICD-HOT2: its entry in the reads (0) / written (1) list it was last added to; checked before use */
+ 	struct kw_buffer *next, *prev;
+ };
+ struct kw_image {
+@@ -267,6 +268,10 @@
+ 	uint32_t state_ver[2], mark_ver[2];
+ 	uint64_t mark_gen[2];
+ 	size_t hint_r, hint_w; /* cb_list_add: the entry it found last */
++	/* ICD-HOT2: per set, a version that moves when that set or its offsets change; mark_written re-marks only the sets
++	 * whose version moved since it marked them (all of them after a pipeline change, a descriptor write or a reset) */
++	uint32_t set_ver[2][KW_MAX_SETS], set_mark[2][KW_MAX_SETS];
++	struct kw_pipe *mark_pipe[2];
+ 	/* recorded something the host cannot run (an unusable pipeline, a
+ 	 * non-zero dispatch base, ...): submitting it loses the device */
+ 	char bad[384];

@@ -27,10 +27,17 @@ const BUSY = { 'b-corr': '-warp 1', 'b-demo': '-playdemo demo1', 'b-map07': '-wa
 // a variant name may end in ~N (a repeat of the same scene: r-demo~2); medians per scene in the summary
 const base = (v) => v.replace(/~\d+$/, '');
 // the guest ICD must be this checkout's (#764 review: a run that kept an older ICD reads as noise)
+// ICD-HOT: the ICD's code symbols (vendor/kwvk-icd/build.sh writes them): file offset + delta = address; by function per frame
+const ICD_SYMS = (() => { try { const l = fs.readFileSync('vendor/kwvk-icd/libvulkan_kw.syms', 'utf8').trim().split('\n'); const delta = parseInt(l[0].split(' ')[1], 16);
+  return { delta, s: l.slice(1).map((x) => x.split(' ')).map(([a, n]) => [parseInt(a, 16), n]).sort((a, b) => a[0] - b[0]) }; } catch { return null; } })();
+const icdFn = (off) => { if (!ICD_SYMS) return '?'; const a = off + ICD_SYMS.delta, s = ICD_SYMS.s; let lo = 0, hi = s.length - 1, r = -1;
+  while (lo <= hi) { const m = (lo + hi) >> 1; if (s[m][0] <= a) { r = m; lo = m + 1; } else hi = m - 1; } return r < 0 ? '?' : s[r][1]; };
 const ICD_SHA = crypto.createHash('sha256').update(zlib.gunzipSync(fs.readFileSync('vendor/kwvk-icd/libvulkan_kw.so.gz'))).digest('hex');
 const RAW = { 'r-corr': '-warp 1', 'r-demo': '-playdemo demo1', 'r-map07': '-warp 7' };
 // ICD-BIN: j-* = the raw scenes with the ICD's JSON commands (KWVK_BIN=0), to compare with the binary records (r-*)
 for (const k of ['corr', 'demo', 'map07']) RAW['j-' + k] = RAW['r-' + k];
+// ICD-HOT: h-* = the raw scenes with the ICD's bookkeeping fast paths off (KWVK_HOT=0)
+for (const k of ['corr', 'demo', 'map07']) RAW['h-' + k] = RAW['r-' + k];
 const PROF = process.env.PROF !== '0'; // ?ukprof=1 (UK-PROF #752): the profile covers the whole run, boot and install included
 const CI_RELAY = process.env.CI_RELAY || 'wss://wisp-ci.feitores-varanda-0a.workers.dev/', TSK_PASS = '1x00000000000000000000BB';
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.txt': 'text/plain' };
@@ -123,6 +130,8 @@ try {
     };
     const getProf = () => p.evaluate(async () => { const r = await window.__uk?.profile?.(); return r ? { text: r.text, report: JSON.parse(JSON.stringify(r.report, (k, x) => typeof x === 'bigint' ? String(x) : x)) } : null; }).catch((e) => (console.log('PROF error', String(e).slice(0, 200)), null));
     const wlStats = () => p.evaluate(() => self.__inkWl && { ...self.__inkWl.stats, windows: self.__inkWl.windows().length });
+    // CTS-CRASH (manager 21/12): the page's WebGPU validation errors since boot (each one may lose the device); smaller is better
+    const vkErrors = () => p.evaluate(() => { try { return window.__uk.vm.vk.stats.renderer.errors ?? null; } catch { return null; } });
     const q = (['default', 'kwcmp', 'scan', 'wt0'].includes(v) || BUSY[base(v)] || RAW[base(v)] ? '' : '&' + v) + (PROF ? '&ukprof=1' : '');
     await p.goto(`http://localhost:${PORT}/index.html?engine=unkernel&data=0&vk=1&wl=1&wisp=${encodeURIComponent(CI_RELAY)}&tsk=${TSK_PASS}${q}`);
     await p.evaluate(() => { if (!w) $('start').click(); });
@@ -141,6 +150,7 @@ try {
       gz = GZ.replace('wland env ', 'wland env LD_PRELOAD=/usr/lib/libkwspy.so KWVK_STATS=1 ');
     }
     if (base(v).startsWith('j-')) gz = GZ.replace('wland env ', 'wland env KWVK_BIN=0 '); // ICD-BIN off: JSON commands
+    if (base(v).startsWith('h-')) gz = GZ.replace('wland env ', 'wland env KWVK_HOT=0 '); // ICD-HOT off
     if (v === 's20') gz = GZ.replace('wland env ', 'wland env KWVK_SCAN2=0 '); // VK-SCAN2 off: tracking restarts after each unmap
     if (v === 'wt0') gz = GZ.replace('wland env ', 'wland env KWVK_WRITE_TRACK=0 '); // VK-SCAN (#755) off: the full scan again
     gz = gz.replace('wland env ', 'wland env KWVK_STATS=1 ').replace('KWVK_STATS=1 LD_PRELOAD=/usr/lib/libkwspy.so KWVK_STATS=1 ', 'LD_PRELOAD=/usr/lib/libkwspy.so KWVK_STATS=1 ');
@@ -167,6 +177,7 @@ try {
     if (BUSY[base(v)] || RAW[base(v)]) { const sh = await run('sha256sum /usr/lib/kw/libvulkan_kw.so', 20000); const got = (/([0-9a-f]{64})/.exec(sh.out) || [])[1] || '?'; row.icd = got.slice(0, 12);
       ok(`${v}: the guest ICD is this checkout's`, got === ICD_SHA, `guest ${got.slice(0, 12)}, checkout ${ICD_SHA.slice(0, 12)}; ${icdLine || 'no [vk] icd line'}`); }
     if (BUSY[base(v)] || RAW[base(v)]) { const al = await run('pidof gzdoom > /dev/null && echo ALIVE=1 || echo ALIVE=0', 20000); row.alive = /ALIVE=1/.test(al.out); ok(`${v}: gzdoom still running at the end of the window`, row.alive, row.alive ? 'yes' : 'no: the scene ended early'); }
+    row.vkErrors = await vkErrors();
     if (wb?.meter) { const m = wb.meter; row.page = { kb: m.kbPerFrame, msS: m.encodeMsPerS + m.parseMsPerS, parseS: m.parseMsPerS, ms: m.fps ? Math.round((m.encodeMsPerS + m.parseMsPerS) / m.fps * 10) / 10 : null }; }
     row.fps = wa && wb ? Math.round((wb.commits - wa.commits) / 30 * 10) / 10 : null;
     if (a && b) {
@@ -192,6 +203,12 @@ try {
         const d = (f) => sum(pb?.report, f) - sum(pa?.report, f), all = d(() => true), spin = pg(pb?.report) - pg(pa?.report);
         const parts = { gzdoom: d((e) => /gzdoom$/.test(e.path || '')) - spin, spin, musl: d((e) => /ld-musl/.test(e.path || '')), kwfast: d((e) => /kwfast/.test(e.path || '')), icd: d((e) => /libvulkan_kw/.test(e.path || '')) };
         parts.other = all - Object.values(parts).reduce((a, b) => a + b, 0);
+        // E (owner 21/12, "70% do limite teórico"): the app's own share of the guest CPU. musl is not split by caller yet: E counts it
+        // as bridge (low bound), E+ as the app's (high bound). ours = the ICD + kwfast (InkShell's code, target <= 10%)
+        if (fr && all) row.eff = { e: Math.round(parts.gzdoom / all * 100), ep: Math.round((parts.gzdoom + parts.musl) / all * 100), ours: Math.round((parts.icd + parts.kwfast) / all * 100), spin: Math.round(parts.spin / all * 100) };
+        if (fr) { const by = new Map(), add = (rep, sg) => { for (const e of rep?.sites || []) if (/libvulkan_kw/.test(e.path || '')) { const f = icdFn(parseInt(e.off, 16)); by.set(f, (by.get(f) || 0) + sg * ((+e.insnSamples || 0) + (+e.timeSamples || 0))); } };
+          add(pb?.report, 1); add(pa?.report, -1);
+          row.icdFn = [...by].filter(([, x]) => x > 0).sort((a, b) => b[1] - a[1]).slice(0, 14).map(([f, x]) => `${f} ${(x / fr).toFixed(2)}`).join(', '); }
         if (fr && all) row.parts = Object.entries(parts).map(([k, x]) => `${k} ${(x / fr).toFixed(1)} (${Math.round(x / all * 100)}%)`).join(', ');
       }
       const ins = (r) => (r?.files || []).filter((e) => /gzdoom|musl|vulkan|kwfast|kwcmp|wayland|stdc/.test(JSON.stringify(e))).reduce((t, e) => t + (+e.insnSamples || 0) + (+e.timeSamples || 0), 0);
@@ -213,6 +230,9 @@ console.log('variant | frames in 30 s | gzdoom CPU ms per frame (smaller is bett
 for (const r of rows) console.log(`${r.v} | ${r.frames} | ${r.split && r.frames ? Math.round((r.split.gzUser + r.split.gzSys) / 100 * 30000 / r.frames) : '-'} | ${r.insPerFrame}`);
 for (const r of rows) if (r.kw) console.log(`--- kwvk stats, ${r.v}:\n${r.kw}`);
 for (const r of rows) if (r.page) console.log(`PAGE ${r.v} | page work ${r.page.ms ?? '-'} ms/frame (${r.page.msS} ms/s, of it parse ${r.page.parseS} ms/s; smaller is better) | ${r.page.kb} KB in/frame`);
+for (const r of rows) console.log(`VKERR ${r.v} | page WebGPU validation errors since boot: ${r.vkErrors ?? '?'} (smaller is better)`);
+for (const r of rows) if (r.eff) console.log(`EFF ${r.v} | E ${r.eff.e}% (E+ ${r.eff.ep}% with musl as the app's; bigger is better, floor 70) | ours ${r.eff.ours}% (ICD + kwfast; smaller is better, target <= 10) | spin ${r.eff.spin}%`);
+for (const r of rows) if (r.icdFn) console.log(`ICDFN ${r.v} | ICD samples per frame by function (smaller is better): ${r.icdFn}`);
 for (const r of rows) if (r.parts) console.log(`PARTS ${r.v} | engine samples per frame by file (smaller is better): ${r.parts}`);
 { const gms = (r) => (r.split && r.frames ? Math.round((r.split.gzUser + r.split.gzSys) / 100 * 30000 / r.frames) : null), by = new Map();
   for (const r of rows.filter((x) => RAW[base(x.v)] || BUSY[base(x.v)])) { const k = base(r.v); if (!by.has(k)) by.set(k, []); if (gms(r) != null) by.get(k).push(gms(r)); }

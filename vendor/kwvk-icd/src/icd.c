@@ -28,6 +28,7 @@ static void wt_mark(struct kw_memory *m, unsigned long long o, unsigned long lon
 struct kw_stats kw_stats;
 int kw_stats_on = -1;
 static int kw_bin; /* ICD-BIN: commands go as binary records (cmd(), below) */
+static int kw_hot = 1; /* ICD-HOT: the bookkeeping fast paths; KWVK_HOT=0 turns them off, for measuring */
 
 int64_t kw_now(void)
 {
@@ -668,6 +669,8 @@ static API VkResult CALL kw_vkCreateInstance(const VkInstanceCreateInfo *ci, con
 	/* ICD-BIN: vkQueueSubmit's commands as binary records, if the host takes
 	 * them (its reply says "cmdsBin":1; an older host does not, and gets JSON).
 	 * KWVK_BIN=0 keeps JSON, for measuring. */
+	const char *eh = getenv("KWVK_HOT");
+	kw_hot = !(eh && eh[0] == '0');
 	const char *eb = getenv("KWVK_BIN");
 	int want_bin = !(eb && eb[0] == '0');
 	if (want_bin)
@@ -1276,8 +1279,10 @@ static void diff_span(struct kw_device *d, struct kw_buffer *b, uint64_t lo, uin
 		return;
 	uint8_t *s = m->shadow + b->offset, *t = m->sent + b->offset;
 	kw_stats.scan_bytes += hi - lo;
-	if (!kw_ne(s + lo, t + lo, hi - lo))
+	if (!kw_ne(s + lo, t + lo, hi - lo)) {
+		b->streak = 0;
 		return;
+	}
 	/* Unchanged words inside a span are sent too: harmless where the GPU
 	 * has no write pending (the host then holds the last-sent bytes), so
 	 * there spans are found in 4 KiB blocks (an upload changes every byte),
@@ -1288,6 +1293,23 @@ static void diff_span(struct kw_device *d, struct kw_buffer *b, uint64_t lo, uin
 		pending = b->dirty.lo[k] < hi && b->dirty.hi[k] > lo;
 	if (!pending)
 		big = 4096;
+	/* ICD-HOT3: a buffer whose last flushes changed nearly every byte (streamed uniforms, vertices) is sent without the
+	 * compare, one message per range; every 32nd flush compares again. Only with no GPU write pending, where sending
+	 * unchanged words is harmless (above). */
+	if (kw_hot && !pending && b->streak >= 4 && (++b->skipc & 31)) {
+		for (size_t o = lo; o < hi; o += 16u << 20) {
+			size_t len = hi - o < (16u << 20) ? hi - o : (16u << 20);
+			struct jb j = {0};
+			jb_printf(&j, "{\"op\":\"writeBuffer\",\"buffer\":%u,\"offset\":%zu}", b->id, o);
+			link_send(d->link, &j, s + o, len, 0);
+			jb_free(&j);
+			kw_stats.write_bytes += len;
+			kw_stats.writes++;
+		}
+		memcpy(t + lo, s + lo, hi - lo);
+		return;
+	}
+	uint64_t sent = 0;
 	size_t i = lo;
 	while (i < hi) {
 		/* unchanged spans: memcmp in large steps, then words */
@@ -1321,8 +1343,13 @@ static void diff_span(struct kw_device *d, struct kw_buffer *b, uint64_t lo, uin
 			kw_stats.writes++;
 		}
 		memcpy(t + start, s + start, end - start);
+		sent += end - start;
 		i = end;
 	}
+	if (sent * 10 >= (hi - lo) * 9)
+		b->streak += b->streak < 255;
+	else
+		b->streak = 0;
 }
 
 /* [lo, hi) of b: with write tracking only its dirty pages are compared */
@@ -1458,6 +1485,27 @@ void kw_ranges_add(struct kw_ranges *r, VkDeviceSize lo, VkDeviceSize hi)
 	if (lo >= hi)
 		return;
 	int n = r->n, i = n;
+	if (kw_hot) {
+	/* ICD-HOT: the usual cases (a draw's ranges again, or the next one up) without the sort and join below */
+	int j = n - 1; /* sorted and apart: only the last range starting at or before lo can hold it */
+	while (j >= 0 && r->lo[j] > lo)
+		j--;
+	if (j >= 0 && hi <= r->hi[j])
+		return; /* already in */
+	if (n && lo >= r->lo[n - 1]) {
+		if (lo <= r->hi[n - 1]) { /* overlaps or touches the last: grow it */
+			if (hi > r->hi[n - 1])
+				r->hi[n - 1] = hi;
+			return;
+		}
+		if (n < KW_MAX_RANGES) { /* past the last: a new last */
+			r->lo[n] = lo;
+			r->hi[n] = hi;
+			r->n = n + 1;
+			return;
+		}
+	}
+	}
 	while (i > 0 && r->lo[i - 1] > lo) { /* keep them sorted by lo */
 		r->lo[i] = r->lo[i - 1];
 		r->hi[i] = r->hi[i - 1];
@@ -1638,6 +1686,7 @@ static API VkResult CALL kw_vkCreateBuffer(VkDevice dh, const VkBufferCreateInfo
 
 static API void CALL kw_vkDestroyBuffer(VkDevice dh, VkBuffer bh, const VkAllocationCallbacks *a)
 {
+	__atomic_fetch_add(&kw_dset_gen, 1, __ATOMIC_RELAXED); /* ICD-HOT: bound sets may change: mark_written lists again */
 	(void)a;
 	struct kw_device *d = DEV(dh);
 	struct kw_buffer *b = HANDLE(struct kw_buffer, bh);
@@ -2615,6 +2664,7 @@ static API void CALL kw_vkDestroyDescriptorPool(VkDevice dh, VkDescriptorPool ph
 
 static API VkResult CALL kw_vkResetDescriptorPool(VkDevice dh, VkDescriptorPool ph, VkDescriptorPoolResetFlags f)
 {
+	__atomic_fetch_add(&kw_dset_gen, 1, __ATOMIC_RELAXED); /* ICD-HOT: bound sets may change: mark_written lists again */
 	(void)f;
 	free_sets(DEV(dh), HANDLE(struct kw_dpool, ph), NULL);
 	return VK_SUCCESS;
@@ -2647,6 +2697,7 @@ static API VkResult CALL kw_vkAllocateDescriptorSets(VkDevice dh, const VkDescri
 
 static API VkResult CALL kw_vkFreeDescriptorSets(VkDevice dh, VkDescriptorPool ph, uint32_t n, const VkDescriptorSet *sets)
 {
+	__atomic_fetch_add(&kw_dset_gen, 1, __ATOMIC_RELAXED); /* ICD-HOT: bound sets may change: mark_written lists again */
 	struct kw_dpool *p = HANDLE(struct kw_dpool, ph);
 	for (uint32_t i = 0; i < n; i++)
 		if (sets[i])
@@ -2706,6 +2757,7 @@ static int dpos_dyn(const struct kw_dsl *l, const struct dpos *p)
 
 static void set_slot(struct kw_dset *s, const struct kw_dslot *v)
 {
+	__atomic_fetch_add(&kw_dset_gen, 1, __ATOMIC_RELAXED);
 	for (size_t i = 0; i < s->nslots; i++)
 		if (s->slots[i].binding == v->binding && s->slots[i].elem == v->elem) {
 			s->slots[i] = *v;
@@ -3329,6 +3381,7 @@ static void cb_reset(struct kw_cmdbuf *cb)
 {
 	jb_reset(&cb->cmds);
 	cb->jopen = 0;
+	cb->mark_gen[0] = cb->mark_gen[1] = 0; /* the lists are empty again: mark the next draw */
 	cb->nwritten = 0;
 	cb->nreads = 0;
 	memset(cb->pipe, 0, sizeof cb->pipe);
@@ -3437,7 +3490,7 @@ static API VkResult CALL kw_vkResetCommandBuffer(VkCommandBuffer c, VkCommandBuf
  * writes; when unsure, the whole buffer (vk/PROTOCOL.md, readBuffer).
  */
 #define KW_WHOLE UINT64_MAX
-static void cb_list_add(struct kw_written **list, size_t *n, size_t *cap, struct kw_buffer *b, uint64_t lo, uint64_t hi)
+static void cb_list_add(struct kw_written **list, size_t *n, size_t *cap, size_t *hint, int which, struct kw_buffer *b, uint64_t lo, uint64_t hi)
 {
 	/* device-only memory has no guest copy: nothing to flush or read back */
 	if (!b || (b->mem && !b->mem->shadow))
@@ -3448,8 +3501,19 @@ static void cb_list_add(struct kw_written **list, size_t *n, size_t *cap, struct
 	lo &= ~3ull;
 	if (lo >= hi)
 		return;
+	if (kw_hot && *hint < *n && (*list)[*hint].buf == b) {
+		kw_ranges_add(&(*list)[*hint].r, lo, hi);
+		return;
+	}
+	if (kw_hot && b->lidx[which] < *n && (*list)[b->lidx[which]].buf == b) { /* ICD-HOT2: no scan of the list */
+		*hint = b->lidx[which];
+		kw_ranges_add(&(*list)[*hint].r, lo, hi);
+		return;
+	}
 	for (size_t i = 0; i < *n; i++)
 		if ((*list)[i].buf == b) {
+			*hint = i;
+			b->lidx[which] = i;
 			kw_ranges_add(&(*list)[i].r, lo, hi);
 			return;
 		}
@@ -3459,6 +3523,8 @@ static void cb_list_add(struct kw_written **list, size_t *n, size_t *cap, struct
 		if (!*list)
 			abort();
 	}
+	*hint = *n;
+	b->lidx[which] = *n;
 	struct kw_written *w = &(*list)[(*n)++];
 	w->buf = b;
 	w->r.n = 0;
@@ -3466,13 +3532,13 @@ static void cb_list_add(struct kw_written **list, size_t *n, size_t *cap, struct
 }
 static void cb_written_range(struct kw_cmdbuf *cb, struct kw_buffer *b, uint64_t lo, uint64_t hi)
 {
-	cb_list_add(&cb->written, &cb->nwritten, &cb->capwritten, b, lo, hi);
+	cb_list_add(&cb->written, &cb->nwritten, &cb->capwritten, &cb->hint_w, 1, b, lo, hi);
 }
 static void cb_written(struct kw_cmdbuf *cb, struct kw_buffer *b) { cb_written_range(cb, b, 0, KW_WHOLE); }
 /* the GPU may read [lo, hi) of b: flushed at submit (when host-visible) */
 static void cb_read_range(struct kw_cmdbuf *cb, struct kw_buffer *b, uint64_t lo, uint64_t hi)
 {
-	cb_list_add(&cb->reads, &cb->nreads, &cb->capreads, b, lo, hi);
+	cb_list_add(&cb->reads, &cb->nreads, &cb->capreads, &cb->hint_r, 0, b, lo, hi);
 }
 
 /* a buffer descriptor as bound: [offset + dynamic offset, + range); 0 when
@@ -3586,8 +3652,10 @@ static API void CALL kw_vkCmdBindPipeline(VkCommandBuffer c, VkPipelineBindPoint
 		JS(b, "}");
 	}
 	struct kw_pipe *kp = HANDLE(struct kw_pipe, p);
-	if (bp <= 1)
+	if (bp <= 1 && CB(c)->pipe[bp] != kp) {
 		CB(c)->pipe[bp] = kp;
+		CB(c)->state_ver[bp]++;
+	}
 	if (kp && kp->bad)
 		cb_bad(CB(c), "binds pipeline (id %u), which cannot run on WebGPU (%s)", kp->id, kp->bad);
 }
@@ -3595,12 +3663,23 @@ static API void CALL kw_vkCmdBindPipeline(VkCommandBuffer c, VkPipelineBindPoint
 /* at a draw or dispatch: the bound sets' buffers may be read, and their
  * storage buffers that the bound pipeline may write become GPU-written (all
  * of them when unsure) */
+uint64_t kw_dset_gen = 1;
 static void mark_written(VkCommandBuffer c, int bp)
 {
 	struct kw_cmdbuf *cb = CB(c);
+	if (kw_hot && cb->mark_ver[bp] == cb->state_ver[bp] && cb->mark_gen[bp] == kw_dset_gen)
+		return; /* the same ranges as the last draw: already listed */
 	struct kw_pipe *p = cb->pipe[bp];
+	/* ICD-HOT2: the lists only grow until the reset, so a set already marked with the same state needs nothing */
+	int all = !kw_hot || cb->mark_gen[bp] != kw_dset_gen || cb->mark_pipe[bp] != p;
+	cb->mark_ver[bp] = cb->state_ver[bp];
+	cb->mark_gen[bp] = kw_dset_gen;
+	cb->mark_pipe[bp] = p;
 	for (int s = 0; s < KW_MAX_SETS; s++) {
 		struct kw_dset *ds = cb->sets[bp][s];
+		if (!all && cb->set_mark[bp][s] == cb->set_ver[bp][s])
+			continue;
+		cb->set_mark[bp][s] = cb->set_ver[bp][s];
 		if (!ds)
 			continue;
 		for (size_t k = 0; k < ds->nslots; k++) {
@@ -3664,11 +3743,17 @@ static API void CALL kw_vkCmdBindDescriptorSets(VkCommandBuffer c, VkPipelineBin
 		if (have > nd)
 			have = nd;
 		if (bp <= 1 && first + i < KW_MAX_SETS) {
-			CB(c)->sets[bp][first + i] = s;
+			struct kw_cmdbuf *cb = CB(c);
 			uint32_t keep = have < KW_MAX_DYN ? have : KW_MAX_DYN; /* past KW_MAX_DYN: whole buffers */
-			if (keep)
-				memcpy(CB(c)->dyn[bp][first + i], dyn + di, keep * sizeof *dyn);
-			CB(c)->ndyn[bp][first + i] = keep;
+			if (cb->sets[bp][first + i] != s || cb->ndyn[bp][first + i] != keep ||
+			    (keep && memcmp(cb->dyn[bp][first + i], dyn + di, keep * sizeof *dyn))) {
+				cb->sets[bp][first + i] = s;
+				if (keep)
+					memcpy(cb->dyn[bp][first + i], dyn + di, keep * sizeof *dyn);
+				cb->ndyn[bp][first + i] = keep;
+				cb->state_ver[bp]++;
+				cb->set_ver[bp][first + i]++;
+			}
 		} else if (s) /* another bind point: mark them all now */
 			for (size_t k = 0; k < s->nslots; k++) {
 				cb_written(CB(c), s->slots[k].buf);
