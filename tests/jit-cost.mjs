@@ -6,7 +6,8 @@ import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { chromium } from 'playwright';
+import { chromium, webkit } from 'playwright';
+const BROWSER = process.env.BROWSER === 'webkit' ? webkit : chromium; // JIT-BRIEF-WK: WebKit (JavaScriptCore, the iPhone's engine)
 
 const CI_RELAY = process.env.CI_RELAY || 'wss://wisp-ci.feitores-varanda-0a.workers.dev/', TSK_PASS = '1x00000000000000000000BB';
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.txt': 'text/plain' };
@@ -34,7 +35,7 @@ cols.native = parseB(process.env.NATIVE); cols.arm = parseB(process.env.ARM);
 let ctx = null;
 try {
   for (const v of VARIANTS) {
-    ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 'jc-')), { headless: process.env.HEADED !== '1', viewport: { width: 1280, height: 900 } });
+    ctx = await BROWSER.launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 'jc-')), { headless: process.env.HEADED !== '1', viewport: { width: 1280, height: 900 } });
     const p = ctx.pages()[0] || await ctx.newPage();
     p.on('pageerror', (e) => console.log('PAGEERR', String(e).slice(0, 200)));
     p.on('dialog', (d) => d.accept().catch(() => {}));
@@ -77,7 +78,7 @@ const pass = !err && checks.length > 0 && checks.every((c) => c.pass);
 const f = (x) => x == null ? '-' : x < 10 ? x.toFixed(2) : String(Math.round(x));
 const r = (a, b) => a && b ? (a / b).toFixed(1) + 'x' : '-';
 console.log('\n=== SUMMARY ===');
-console.log(`[CI-Chromium] JIT-BRIEF microbenches: ${pass ? 'OK' : 'FAIL'} (${checks.filter((c) => c.pass).length}/${checks.length} checks${err ? ', error: ' + err : ''})`);
+console.log(`[CI-${process.env.BROWSER === 'webkit' ? 'WebKit' : 'Chromium'}] JIT-BRIEF microbenches: ${pass ? 'OK' : 'FAIL'} (${checks.filter((c) => c.pass).length}/${checks.length} checks${err ? ', error: ' + err : ''})`);
 console.log('ns per iteration (smaller is better); ratios = how many times slower than wasm / native arm64 (smaller is better)');
 console.log(`class | native x86 | native arm64 | wasm (page) | ${VARIANTS.join(' | ')} | ${VARIANTS[0]} / wasm | ${VARIANTS[0]} / arm64`);
 for (let i = 0; i < 8; i++) console.log(`${NAMES[i]} | ${f(cols.native[i])} | ${f(cols.arm[i])} | ${f(cols.wasm?.[i])} | ${VARIANTS.map((v) => f(cols[v]?.[i])).join(' | ')} | ${r(cols[VARIANTS[0]]?.[i], cols.wasm?.[i])} | ${r(cols[VARIANTS[0]]?.[i], cols.arm[i])}`);

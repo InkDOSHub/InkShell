@@ -23,6 +23,9 @@ jobs:
   jit-cost:
     needs: arm
     if: always()
+    strategy:
+      fail-fast: false
+      matrix: { browser: [chromium, webkit] }
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:
@@ -39,10 +42,10 @@ jobs:
           ls -l ba64 ba64.b64 b.wasm
       - name: Playwright 1.65.1
         timeout-minutes: 12
-        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps chromium && sudo apt-get install -y -q xvfb >/dev/null'
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps ${{ matrix.browser }} && sudo apt-get install -y -q xvfb >/dev/null'
       - name: JIT-BRIEF
         timeout-minutes: 160
-        env: { HEADED: '1', VARIANTS: "${{ github.event.inputs.variants || 'jit,nojit' }}", ARM: "${{ needs.arm.outputs.res }}" }
+        env: { BROWSER: '${{ matrix.browser }}', HEADED: '1', VARIANTS: "${{ github.event.inputs.variants || 'jit,nojit' }}", ARM: "${{ needs.arm.outputs.res }}" }
         run: NATIVE="$(tr '\n' ';' < native.txt)" timeout 9500 xvfb-run -a -s "-screen 0 1280x900x24" node tests/jit-cost.mjs 2>&1 | tee jc.log; grep -q 'RESULT OK' jc.log
       - name: Summary
         if: always()

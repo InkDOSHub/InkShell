@@ -41,6 +41,47 @@ regions, a 4-way block table and a transfer cache: the two classes above. Upstre
 on its work-bench (x64, Node). `tools/jit2/` (item JIT-BUILD) builds it behind `?jit2=1`; the same benches then say how
 much of it reaches the browser.
 
+## WebKit (JavaScriptCore), the iPhone's engine family (run 50793409095, 21/12)
+
+The same benches in CI WebKit (Playwright, Linux x86-64: JavaScriptCore, not the iPhone's ARM build) next to a Chromium
+rerun. JIT / native arm64, smaller is better:
+
+| class | Chromium | WebKit |
+| --- | --- | --- |
+| ALU loop | 1.5x | 1.3x |
+| load/store | 6.6x | 4.5x |
+| byte loop | 7.6x | 6.2x |
+| atomic add (ldaxr/stlxr) | 1.7x | 1.0x |
+| atomic load (ldar) | 8.9x | 6.0x |
+| call/return | 7.5x | 3.8x |
+| indirect call | 5.7x | 4.9x |
+| unpredictable branch | 1.8x | 1.6x |
+
+JavaScriptCore runs the engine's code faster than V8 in every class here; transfers are not worse (call/return 3.8x vs
+7.5x), although upstream turns tail-call chaining off on the iPhone's JSC (`.agents/kwemu.md`, bit 7). The iPhone itself
+(ARM JSC) is still to be measured. Order kept: atomics first (ldar 6-9x), then the RET cache.
+
+## Why not a new JIT from scratch (JIT-STUDY, 21/12)
+
+A read of upstream's notes (`.agents/kwemu.md`, `.agents/a64/jit.md`, `.agents/a64/performance.md` at 8c60aa6+) and of
+public prior art:
+
+- The memory and call costs come from WebAssembly itself plus the kernel's MMU in wasm, not from kwemu's code: no page
+  faults inside wasm (so a software TLB check, about 22 wasm ops per access, 40% of module bytes), no pinned registers
+  and no jump into the middle of code (a block transfer is about 190 host instructions, 16-25% of cycles on Perl), and a
+  front-end-bound host (every redesign that added code measured slower upstream).
+- Prior art in the browser: CheerpX/WebVM reports 2-10x native but runs user mode with no Linux kernel
+  (https://labs.leaningtech.com/blog/cx-10); v86 and QEMU's wasm TCG backend also use a software TLB and publish nothing
+  faster (https://github.com/copy/v86/blob/master/docs/how-it-works.md). kwemu runs 7-Zip at about 7.4x native.
+- Mapping guest addresses 1:1 into wasm memory (no TLB) does not fit a real Linux MMU (shared pages, copy-on-write, fork,
+  page protection): it means a CheerpX-style rewrite without the kernel, about 2-3 person-years.
+- A new JIT with the same kernel: 18-30 person-months to match kwemu's coverage, ceiling about 1.2-1.5x.
+- Patches to kwemu behind `?jit2=1` (1-3 weeks each, 10-30% on memory/call-heavy code): 1. atomics (LDAR/STLR/exclusives)
+  get the plain accesses' check clustering and hoisting; 2. a RET prediction cache in the chained exit (a 64-entry
+  shadow stack predicts 68-86% of returns upstream); 3. a flat VA-to-offset table instead of the tagged TLB check
+  (measure first: upstream's victim TLB way cost 7-15%). Upstream already rejected: guest BL/RET as wasm call/return,
+  per-site TLB page caches in self-loops, registers as wasm parameters, a victim TLB way, module format v2.
+
 ## Next measures
 
 - The same table for the `?jit2=1` bundle, and on the iPhone (WebKit, where the engine runs without JSPI).
