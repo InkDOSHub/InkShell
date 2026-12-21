@@ -82,7 +82,7 @@ try {
   const sum = r.out.slice(r.out.indexOf('=== SUMMARY ===') + 16).trim();
   console.log('--- guest summary ---\n' + sum);
   if (process.env.CTS_TAIL) { // each crash round's last deqp-vk lines
-    const o = await run(`for f in /tmp/vkcts/crash-*.txt; do [ -f $f ] && tail -n 6 $f | sed "s|^|CRASHOUT $f |"; done`, 60000);
+    const o = await run(`for f in /tmp/vkcts/crash-*.txt; do [ -f $f ] && tail -n ${+process.env.CTS_TAIL || 40} $f | grep -v "^ *$" | sed "s|^|CRASHOUT $f |"; done`, 60000);
     for (const l of o.out.split('\n')) if (l.startsWith('CRASHOUT ')) console.log(l.trim());
   }
   if (process.env.CTS_TAIL) { // the last deqp-vk output lines (a crash's message), for a narrow CTS_GREP
