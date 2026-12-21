@@ -1,0 +1,315 @@
+--- a/vk/icd/icd.c
++++ b/vk/icd/icd.c
+@@ -35,6 +35,37 @@ int64_t kw_now(void)
+ 	return (int64_t)t.tv_sec * 1000000000 + t.tv_nsec;
+ }
+ 
++/* KWVK_STATS: the submitted JSON's bytes by recorded command ({"c":"name"), per frame (ICD-JSON) */
++#define OPS_MAX 64
++static char ops_name[OPS_MAX][40];
++static int64_t ops_bytes[OPS_MAX], ops_n[OPS_MAX];
++static void ops_tally(const char *p, size_t n)
++{
++	const char *e = p + n, *cur = NULL;
++	int k = -1;
++	for (const char *q = p; q < e;) {
++		const char *h = memmem(q, (size_t)(e - q), "{\"c\":\"", 6);
++		const char *end = h ? h : e;
++		if (k >= 0)
++			ops_bytes[k] += end - cur;
++		if (!h)
++			break;
++		const char *nm = h + 6, *z = memchr(nm, '"', (size_t)(e - nm));
++		size_t len = z ? (size_t)(z - nm) : 0;
++		if (len >= sizeof ops_name[0])
++			len = sizeof ops_name[0] - 1;
++		for (k = 0; k < OPS_MAX && ops_name[k][0] && (strncmp(ops_name[k], nm, len) || ops_name[k][len]); k++)
++			;
++		if (k == OPS_MAX)
++			k = OPS_MAX - 1;
++		else if (!ops_name[k][0])
++			memcpy(ops_name[k], nm, len);
++		ops_n[k]++;
++		cur = h;
++		q = h + 6;
++	}
++}
++
+ void kw_stats_tick(void)
+ {
+ 	static int64_t last;
+@@ -52,12 +83,63 @@ void kw_stats_tick(void)
+ 		s->presents / sec, s->submits / sec, s->presents ? "frame" : "submit", s->flush_ns / fr / 1e6, s->scan_bytes / fr / 1024, s->write_bytes / fr / 1024, s->writes / fr,
+ 		s->submit_ns / fr / 1e6, s->submits / fr, s->submit_json / fr / 1024, s->wait_ns / fr / 1e6, s->readback_ns / fr / 1e6,
+ 		s->read_bytes / fr / 1024, s->present_ns / fr / 1e6, s->present_bytes / fr / 1024, s->acquire_ns / fr / 1e6);
++	if (ops_name[0][0]) {
++		char line[1024];
++		int o = snprintf(line, sizeof line, "kwvk json per %s:", s->presents ? "frame" : "submit");
++		for (int r = 0; r < 10; r++) { /* the 10 biggest */
++			int best = -1;
++			for (int k = 0; k < OPS_MAX; k++)
++				if (ops_name[k][0] && ops_bytes[k] >= 0 && (best < 0 || ops_bytes[k] > ops_bytes[best]))
++					best = k;
++			if (best < 0 || o >= (int)sizeof line - 80)
++				break;
++			o += snprintf(line + o, sizeof line - o, " %s %.1f KiB in %.1f,", ops_name[best], ops_bytes[best] / fr / 1024, ops_n[best] / fr);
++			ops_bytes[best] = -1;
++		}
++		fprintf(stderr, "%s\n", line);
++		memset(ops_name, 0, sizeof ops_name);
++		memset(ops_bytes, 0, sizeof ops_bytes);
++		memset(ops_n, 0, sizeof ops_n);
++	}
+ 	memset(s, 0, sizeof *s);
+ 	last = now;
+ }
+ 
+ static uint64_t round4(uint64_t v) { return (v + 3) & ~3ull; }
+ 
++/* ICD-CMP: "do these bytes differ", 32 then 8 bytes at a time. musl's memcmp
++ * goes a byte at a time (15% of GZDoom's CPU in a busy scene when libkwfast
++ * is not preloaded); every compare below only needs equal / not equal. */
++__attribute__((noinline, no_builtin("memcmp", "bcmp"))) static int kw_ne(const void *pa, const void *pb, size_t n)
++{
++	const uint8_t *a = pa, *b = pb;
++	for (; n >= 32; a += 32, b += 32, n -= 32) {
++		uint64_t x[4], y[4];
++		memcpy(x, a, 32);
++		memcpy(y, b, 32);
++		if ((x[0] ^ y[0]) | (x[1] ^ y[1]) | (x[2] ^ y[2]) | (x[3] ^ y[3]))
++			return 1;
++	}
++	for (; n >= 8; a += 8, b += 8, n -= 8) {
++		uint64_t x, y;
++		memcpy(&x, a, 8);
++		memcpy(&y, b, 8);
++		if (x != y)
++			return 1;
++	}
++	for (; n; n--)
++		if (*a++ != *b++)
++			return 1;
++	return 0;
++}
++static inline int kw_ne4(const uint8_t *a, const uint8_t *b)
++{
++	uint32_t x, y;
++	memcpy(&x, a, 4);
++	memcpy(&y, b, 4);
++	return x != y;
++}
++
+ /* ---- JSON helpers for Vulkan structs ---- */
+ 
+ static void j_size(struct jb *b, VkDeviceSize v)
+@@ -1065,7 +1147,7 @@ static void wt_start(struct kw_memory *m)
+ 		uintptr_t o = p * WT_PAGE, n = round4(m->size) + 4 - o;
+ 		if (n > WT_PAGE)
+ 			n = WT_PAGE;
+-		bits[p] = m->sent && memcmp(m->shadow + o, m->sent + o, n) != 0;
++		bits[p] = m->sent && kw_ne(m->shadow + o, m->sent + o, n) != 0;
+ 	}
+ 	wt_regions[i].len = len;
+ 	wt_regions[i].bits = bits;
+@@ -1146,7 +1228,7 @@ static void diff_span(struct kw_device *d, struct kw_buffer *b, uint64_t lo, uin
+ 		return;
+ 	uint8_t *s = m->shadow + b->offset, *t = m->sent + b->offset;
+ 	kw_stats.scan_bytes += hi - lo;
+-	if (!memcmp(s + lo, t + lo, hi - lo))
++	if (!kw_ne(s + lo, t + lo, hi - lo))
+ 		return;
+ 	/* Unchanged words inside a span are sent too: harmless where the GPU
+ 	 * has no write pending (the host then holds the last-sent bytes), so
+@@ -1161,11 +1243,11 @@ static void diff_span(struct kw_device *d, struct kw_buffer *b, uint64_t lo, uin
+ 	size_t i = lo;
+ 	while (i < hi) {
+ 		/* unchanged spans: memcmp in large steps, then words */
+-		if (i + 256 <= hi && !memcmp(s + i, t + i, 256)) {
++		if (i + 256 <= hi && !kw_ne(s + i, t + i, 256)) {
+ 			i += 256;
+ 			continue;
+ 		}
+-		if (!memcmp(s + i, t + i, 4)) {
++		if (!kw_ne4(s + i, t + i)) {
+ 			i += 4;
+ 			continue;
+ 		}
+@@ -1173,7 +1255,7 @@ static void diff_span(struct kw_device *d, struct kw_buffer *b, uint64_t lo, uin
+ 		size_t start = i, last = i;
+ 		for (i += 4; i < hi;) {
+ 			size_t step = !(i & (big - 1)) && hi - i >= big ? big : !(i & 63) && hi - i >= 64 ? 64 : 4;
+-			if (memcmp(s + i, t + i, step))
++			if (kw_ne(s + i, t + i, step))
+ 				last = i + step - 4;
+ 			else if (i + step - 4 - last > 256)
+ 				break;
+@@ -1241,7 +1323,7 @@ static void send_diff_range(struct kw_device *d, struct kw_buffer *b, uint64_t l
+ 				uint64_t o = r * WT_PAGE, n = round4(m->size) + 4 - o;
+ 				if (n > WT_PAGE)
+ 					n = WT_PAGE;
+-				quiet[r] = memcmp(m->shadow + o, m->sent + o, n) ? 0 : (quiet[r] < 255 ? quiet[r] + 1 : 255);
++				quiet[r] = kw_ne(m->shadow + o, m->sent + o, n) ? 0 : (quiet[r] < 255 ? quiet[r] + 1 : 255);
+ 			}
+ 		diff_span(d, b, s0 - b->offset, s1 - b->offset);
+ 		/* pages wholly inside [a0, a1): clean again, read-only first, then
+@@ -1275,7 +1357,7 @@ static void send_diff_range(struct kw_device *d, struct kw_buffer *b, uint64_t l
+ 				uint64_t ox = x * WT_PAGE, n = round4(m->size) + 4 - ox;
+ 				if (n > WT_PAGE)
+ 					n = WT_PAGE;
+-				if (memcmp(m->shadow + ox, m->sent + ox, n))
++				if (kw_ne(m->shadow + ox, m->sent + ox, n))
+ 					__atomic_store_n(&bits[x], 1, __ATOMIC_RELEASE);
+ 			}
+ 			r = t + 1;
+@@ -1380,7 +1462,7 @@ static void merge_read(uint8_t *shadow, uint8_t *sent, const uint8_t *bin, size_
+ 	/* blocks the CPU left alone (the usual case) at memcmp/memcpy speed */
+ 	for (; i + 4 <= n;) {
+ 		size_t blk = n - i >= 4096 ? 4096 : (n - i) & ~(size_t)3;
+-		if (blk >= 64 && !memcmp(shadow + i, sent + i, blk)) {
++		if (blk >= 64 && !kw_ne(shadow + i, sent + i, blk)) {
+ 			memcpy(shadow + i, bin + i, blk);
+ 			memcpy(sent + i, bin + i, blk);
+ 			i += blk;
+@@ -1388,7 +1470,7 @@ static void merge_read(uint8_t *shadow, uint8_t *sent, const uint8_t *bin, size_
+ 		}
+ 		size_t e = i + (blk < 64 ? blk : 64);
+ 		for (; i < e; i += 4) {
+-			if (!memcmp(shadow + i, sent + i, 4))
++			if (!kw_ne4(shadow + i, sent + i))
+ 				memcpy(shadow + i, bin + i, 4);
+ 			memcpy(sent + i, bin + i, 4);
+ 		}
+@@ -2121,7 +2203,7 @@ static uint32_t fb_begin(struct kw_device *d, const VkRenderPassBeginInfo *rp)
+ 		views[i] = oid((uint64_t)(uintptr_t)ab->pAttachments[i]);
+ 	pthread_mutex_lock(&fb->mu);
+ 	struct kw_fbset *set = fb->sets;
+-	while (set && (set->n != n || memcmp(set->views, views, n * sizeof *views)))
++	while (set && (set->n != n || kw_ne(set->views, views, n * sizeof *views)))
+ 		set = set->next;
+ 	if (!set) {
+ 		set = calloc(1, sizeof *set + n * sizeof *views);
+@@ -4077,6 +4159,8 @@ static void submit_send(struct kw_device *d, struct kw_cmdbuf *const *cbs, uint3
+ 		pthread_cond_broadcast(&sem_cv);
+ 		pthread_mutex_unlock(&sem_mu);
+ 	}
++	if (kw_stats_on > 0)
++		ops_tally(j.p, j.n);
+ 	kw_stats.submit_json += j.n;
+ 	kw_stats.submits++;
+ 	jb_free(&j);
+--- a/vk/icd/link.c
++++ b/vk/icd/link.c
+@@ -98,11 +98,113 @@ void jb_put(struct jb *b, const void *s, size_t n)
+ 	b->p[b->n] = 0;
+ }
+ 
++/*
++ * The ICD's JSON uses only %u %d %llu %lld %zu %x %s %c and %% (with an
++ * optional 0-padded width): they are written here directly, byte for byte
++ * as vsnprintf would (ICD-JSON: musl's vfprintf was a third of GZDoom's CPU
++ * in a busy scene, ~1 MB of JSON a frame). Anything else goes to vsnprintf.
++ */
++static int jb_fast(struct jb *b, const char *fmt, va_list ap)
++{
++	for (const char *f = fmt; *f; f++)
++		if (*f == '%') {
++			f++;
++			if (*f == '0')
++				f++;
++			while (*f >= '0' && *f <= '9')
++				f++;
++			if (f[0] == 'l' && f[1] == 'l')
++				f += 2;
++			else if (*f == 'z')
++				f++;
++			if (!*f || !strchr("udxsc%", *f))
++				return 0;
++		}
++	jb_grow(b, 64);
++	for (const char *f = fmt; *f;) {
++		const char *q = f;
++		while (*q && *q != '%')
++			q++;
++		if (q > f)
++			jb_put(b, f, (size_t)(q - f));
++		if (!*q)
++			break;
++		q++;
++		int zero = 0, width = 0;
++		if (*q == '0')
++			zero = 1, q++;
++		while (*q >= '0' && *q <= '9')
++			width = width * 10 + (*q++ - '0');
++		int len = 0; /* 0 = int, 2 = long long, 3 = size_t */
++		if (q[0] == 'l' && q[1] == 'l')
++			len = 2, q += 2;
++		else if (*q == 'z')
++			len = 3, q++;
++		char tmp[24], *e = tmp + sizeof tmp, *o = e;
++		int neg = 0;
++		switch (*q) {
++		case 'u':
++		case 'x': {
++			unsigned long long v = len == 2 ? va_arg(ap, unsigned long long) : len == 3 ? va_arg(ap, size_t) : va_arg(ap, unsigned);
++			unsigned base = *q == 'x' ? 16 : 10;
++			do
++				*--o = "0123456789abcdef"[v % base];
++			while ((v /= base));
++			break;
++		}
++		case 'd': {
++			long long v = len == 2 ? va_arg(ap, long long) : len == 3 ? (long long)va_arg(ap, size_t) : va_arg(ap, int);
++			unsigned long long u = v < 0 ? 0ull - (unsigned long long)v : (unsigned long long)v;
++			neg = v < 0;
++			do
++				*--o = (char)('0' + u % 10);
++			while ((u /= 10));
++			break;
++		}
++		case 's': {
++			const char *s = va_arg(ap, const char *);
++			if (!s)
++				s = "(null)";
++			size_t n = strlen(s);
++			for (size_t k = n; (int)k < width; k++)
++				jb_put(b, " ", 1);
++			jb_put(b, s, n);
++			f = q + 1;
++			continue;
++		}
++		case 'c':
++			*--o = (char)va_arg(ap, int);
++			break;
++		default: /* %% */
++			*--o = '%';
++			break;
++		}
++		int n = (int)(e - o) + neg;
++		if (!zero)
++			for (; n < width; n++)
++				jb_put(b, " ", 1);
++		if (neg)
++			jb_put(b, "-", 1);
++		if (zero)
++			for (; n < width; n++)
++				jb_put(b, "0", 1);
++		jb_put(b, o, (size_t)(e - o));
++		f = q + 1;
++	}
++	b->p[b->n] = 0;
++	return 1;
++}
++
+ void jb_printf(struct jb *b, const char *fmt, ...)
+ {
+ 	va_list ap;
+ 	char tmp[256];
+ 	va_start(ap, fmt);
++	int done = jb_fast(b, fmt, ap);
++	va_end(ap);
++	if (done)
++		return;
++	va_start(ap, fmt);
+ 	int n = vsnprintf(tmp, sizeof tmp, fmt, ap);
+ 	va_end(ap);
+ 	if (n < (int)sizeof tmp) {

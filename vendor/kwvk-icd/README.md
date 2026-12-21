@@ -2,7 +2,7 @@
 
 `libvulkan_kw.so` is the Vulkan driver (ICD) that guest programs load. It sends their Vulkan calls to the page's WebGPU renderer.
 
-- **Source:** the unkernel engine's [`vk/icd`](https://github.com/pithings/unkernel/tree/8c60aa603a3e57e385b2abc7217702faf9a6cf81/vk/icd), at the engine version InkShell vendors (8c60aa6, which is the same `vk/icd` as upstream 580e63d), plus `vk-scan.patch`, `vk-dedicated.patch` and `vk-scan2.patch`.
+- **Source:** the unkernel engine's [`vk/icd`](https://github.com/pithings/unkernel/tree/8c60aa603a3e57e385b2abc7217702faf9a6cf81/vk/icd), at the engine version InkShell vendors (8c60aa6, which is the same `vk/icd` as upstream 580e63d), plus `vk-scan.patch`, `vk-dedicated.patch`, `vk-scan2.patch` and `vk-json.patch`.
 - **License:** GPL-2.0-or-later (`LICENSE`). This is part of the GPL engine, kept in its own folder apart from InkShell's MIT code.
 - **Owner's decision (21/12):** "Faça essa parte sem precisar dos autores".
 
@@ -54,6 +54,15 @@ GZDoom MAP01 in CI (PERF-GAME run 50795281606, SwiftShader, 1 vCPU, smaller is b
 | sent per frame | 61 KiB | 61 KiB |
 
 Vulkan CTS memory/api.buffer/copy_and_blit (run 50795281391): 176 pass, 0 crash, as before.
+
+## What vk-json.patch changes (items ICD-JSON step 1, ICD-CMP)
+
+- `jb_printf` writes `%u %d %llu %lld %zu %x %s %c %%` itself, with an optional 0-padded width. These are the only conversions the ICD's JSON uses. Anything else still goes to `vsnprintf`.
+  - The output is byte for byte what `vsnprintf` gives: 67 cases compared in a unit test.
+  - Raw GZDoom's busy scene (DEMO1) spent about 32% of its CPU in musl's `vfprintf`, building about 1 MB of JSON a frame.
+- `kw_ne` replaces `memcmp` in every compare of the shadow against the last-sent copy. It compares 32, then 8, bytes at a time.
+  - musl's `memcmp` goes a byte at a time. It took 15% of DEMO1 when `libkwfast.so` was not preloaded, which is the case for programs started outside a login shell.
+- With `KWVK_STATS=1`, a `kwvk json` line gives the submitted JSON's bytes per frame by command name.
 
 ## Build
 

@@ -9,6 +9,8 @@
 //   - variant scan (VK-SCAN-BRIEF): LD_PRELOAD of tests/perf-game/kwspy.c + KWVK_STATS=1: per frame, which memory ranges the ICD
 //     scans (memcmp calls over 4 KiB) and how many bytes it sends per Vulkan buffer (writeBuffer), with the buffers' sizes
 //   - variant s20 (VK-SCAN2): KWVK_SCAN2=0, the ICD stops tracking a mapping at unmap (as VK-SCAN #755)
+//   - GAME-BUSY variants (docs/GAMES.md's flags +r_scene_multithreaded 0 +gl_multithread 0): b-corr = MAP01 start corridor,
+//     b-demo = freedoom2's DEMO1 played back (monsters, open areas), b-map07 = MAP07 with no input
 // usage: VARIANTS=default,jittail=0 node tests/perf-game.mjs
 import http from 'node:http';
 import fs from 'node:fs';
@@ -17,6 +19,10 @@ import path from 'node:path';
 import { chromium } from 'playwright';
 
 const VARIANTS = (process.env.VARIANTS || 'default,kwcmp').split(',');
+const MT0 = '+r_scene_multithreaded 0 +gl_multithread 0';
+const BUSY = { 'b-corr': '-warp 1', 'b-demo': '-playdemo demo1', 'b-map07': '-warp 7' };
+// RAW-NATIVE (owner 21/12: "usar o jogo 'cru'"): the same scenes with gzdoom's default cvars (no mt0 flags)
+const RAW = { 'r-corr': '-warp 1', 'r-demo': '-playdemo demo1', 'r-map07': '-warp 7' };
 const PROF = process.env.PROF !== '0'; // ?ukprof=1 (UK-PROF #752): the profile covers the whole run, boot and install included
 const CI_RELAY = process.env.CI_RELAY || 'wss://wisp-ci.feitores-varanda-0a.workers.dev/', TSK_PASS = '1x00000000000000000000BB';
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.txt': 'text/plain' };
@@ -108,7 +114,7 @@ try {
     };
     const getProf = () => p.evaluate(async () => { const r = await window.__uk?.profile?.(); return r ? { text: r.text, report: JSON.parse(JSON.stringify(r.report, (k, x) => typeof x === 'bigint' ? String(x) : x)) } : null; }).catch((e) => (console.log('PROF error', String(e).slice(0, 200)), null));
     const wlStats = () => p.evaluate(() => self.__inkWl && { ...self.__inkWl.stats, windows: self.__inkWl.windows().length });
-    const q = (['default', 'kwcmp', 'scan', 'wt0'].includes(v) ? '' : '&' + v) + (PROF ? '&ukprof=1' : '');
+    const q = (['default', 'kwcmp', 'scan', 'wt0'].includes(v) || BUSY[v] || RAW[v] ? '' : '&' + v) + (PROF ? '&ukprof=1' : '');
     await p.goto(`http://localhost:${PORT}/index.html?engine=unkernel&data=0&vk=1&wl=1&wisp=${encodeURIComponent(CI_RELAY)}&tsk=${TSK_PASS}${q}`);
     await p.evaluate(() => { if (!w) $('start').click(); });
     await p.waitForFunction(() => !!w && bootTail === null, null, { timeout: 300000, polling: 500 });
@@ -134,8 +140,9 @@ try {
       ok(`${v}: libkwcmp.so in the guest`, /RC=0/.test(put.out), last(put.out, 1));
       gz = GZ.replace('wland env ', 'wland env LD_PRELOAD=/usr/lib/libkwcmp.so ');
     }
-    // 1. playing MAP01 (no input): frames/s and CPU split over 30 s
-    await p.evaluate((t) => send(t), `${gz} -warp 1 > /tmp/gz.log 2>&1 &\r`);
+    // 1. playing MAP01 (no input): frames/s and CPU split over 30 s (GAME-BUSY variants: their own scene, multithreaded scene off)
+    const scene = BUSY[v] ? `${MT0} ${BUSY[v]}` : RAW[v] || '-warp 1';
+    await p.evaluate((t) => send(t), `${gz} ${scene} > /tmp/gz.log 2>&1 &\r`);
     let st = null; const t0 = Date.now();
     for (let i = 0; i < 300; i++) { st = await wlStats(); if (st && st.windows > 0 && st.commits > 20) break; await p.waitForTimeout(1000); }
     row.windowS = Math.round((Date.now() - t0) / 1000);
@@ -147,6 +154,7 @@ try {
     await p.waitForTimeout(30000);
     const b = parseSnap((await run(SNAP, 30000)).out), wb = await wlStats();
     const pb = PROF ? await getProf() : null;
+    if (BUSY[v] || RAW[v]) { const al = await run('pidof gzdoom > /dev/null && echo ALIVE=1 || echo ALIVE=0', 20000); row.alive = /ALIVE=1/.test(al.out); ok(`${v}: gzdoom still running at the end of the window`, row.alive, row.alive ? 'yes' : 'no: the scene ended early'); }
     row.fps = wa && wb ? Math.round((wb.commits - wa.commits) / 30 * 10) / 10 : null;
     if (a && b) {
       const T = b.total - a.total || 1, pct = (x) => Math.round(x / T * 100);
@@ -154,8 +162,8 @@ try {
       row.split.other = 100 - row.split.gzUser - row.split.gzSys - row.split.wlandr - row.split.idle;
     }
     ok(`${v}: CPU split measured`, !!row.split, JSON.stringify(row.split) + ` fps ${row.fps}`);
-    { const ks = await run(`grep 'kwvk stats' /tmp/gz.log | tail -4 | cut -c1-330`, 30000);
-      row.kw = ks.out.trim().split('\n').filter((l) => l.startsWith('kwvk stats')).join('\n'); }
+    { const ks = await run(`grep -E 'kwvk (stats|json)' /tmp/gz.log | tail -6 | cut -c1-600`, 30000);
+      row.kw = ks.out.trim().split('\n').filter((l) => /^kwvk (stats|json)/.test(l)).join('\n'); }
     if (v === 'scan') {
       await run(`echo ${Buffer.from(SPY_AWK).toString('base64')} | base64 -d > /tmp/spy.awk`, 30000); // ~1.5 KB: one line
       // the frames of the 30 s window and after (gzdoom keeps running until the pkill below)
@@ -165,6 +173,14 @@ try {
     }
     if (PROF) {
       row.prof = profDiff(pa?.report, pb?.report);
+      { // RAW-NATIVE: where the guest's samples go, per frame: gzdoom (spin page 0x13c000 apart), musl, kwfast, the ICD, the rest
+        const fr = wa && wb ? wb.commits - wa.commits : 0, sum = (rep, f) => (rep?.files || []).filter(f).reduce((t, e) => t + (+e.insnSamples || 0) + (+e.timeSamples || 0) + (+e.kernelSamples || 0), 0);
+        const pg = (rep) => (rep?.pages || []).filter((e) => /gzdoom$/.test(e.path || '') && /0x13c000/.test(String(e.page))).reduce((t, e) => t + (+e.insnSamples || 0) + (+e.timeSamples || 0) + (+e.kernelSamples || 0), 0);
+        const d = (f) => sum(pb?.report, f) - sum(pa?.report, f), all = d(() => true), spin = pg(pb?.report) - pg(pa?.report);
+        const parts = { gzdoom: d((e) => /gzdoom$/.test(e.path || '')) - spin, spin, musl: d((e) => /ld-musl/.test(e.path || '')), kwfast: d((e) => /kwfast/.test(e.path || '')), icd: d((e) => /libvulkan_kw/.test(e.path || '')) };
+        parts.other = all - Object.values(parts).reduce((a, b) => a + b, 0);
+        if (fr && all) row.parts = Object.entries(parts).map(([k, x]) => `${k} ${(x / fr).toFixed(1)} (${Math.round(x / all * 100)}%)`).join(', ');
+      }
       const ins = (r) => (r?.files || []).filter((e) => /gzdoom|musl|vulkan|kwfast|kwcmp|wayland|stdc/.test(JSON.stringify(e))).reduce((t, e) => t + (+e.insnSamples || 0) + (+e.timeSamples || 0), 0);
       row.frames = wa && wb ? wb.commits - wa.commits : 0;
       row.insPerFrame = row.frames ? Math.round((ins(pb?.report) - ins(pa?.report)) / row.frames) : null;
@@ -183,6 +199,14 @@ console.log('variant | jitTail | window s | frames/s (bigger is better) | guest 
 console.log('variant | frames in 30 s | gzdoom CPU ms per frame (smaller is better) | engine samples per frame, gzdoom process files (smaller is better)');
 for (const r of rows) console.log(`${r.v} | ${r.frames} | ${r.split && r.frames ? Math.round((r.split.gzUser + r.split.gzSys) / 100 * 30000 / r.frames) : '-'} | ${r.insPerFrame}`);
 for (const r of rows) if (r.kw) console.log(`--- kwvk stats, ${r.v}:\n${r.kw}`);
+for (const r of rows) if (r.parts) console.log(`PARTS ${r.v} | engine samples per frame by file (smaller is better): ${r.parts}`);
+for (const r of rows.filter((x) => RAW[x.v] || BUSY[x.v])) console.log(`GUEST ${r.v} ${r.split && r.frames ? Math.round((r.split.gzUser + r.split.gzSys) / 100 * 30000 / r.frames) : '-'}`);
+{ // GAME-BUSY: the owner's iPhone ran the MAP01 corridor at 10 ms a frame (75 fps, 1 CPU); scale the busy scenes by this run's corridor
+  const ms = (r) => (r.split && r.frames ? (r.split.gzUser + r.split.gzSys) / 100 * 30000 / r.frames : null), c = rows.find((r) => r.v === 'b-corr');
+  if (c && ms(c)) for (const r of rows.filter((x) => BUSY[x.v])) { const m = ms(r), ip = m ? m * 10 / ms(c) : null;
+    const fl = /flush ([\d.]+) ms/.exec(r.kw || '')?.[1] ?? '-';
+    console.log(`BUSY ${r.v} | gzdoom CPU ${m ? Math.round(m) : '-'} ms/frame (smaller is better) | engine samples/frame ${r.insPerFrame} | kwvk flush ${fl} ms/frame | iPhone ESTIMATE ${ip ? ip.toFixed(1) + ' ms = ' + Math.round(1000 / ip) + ' fps' : '-'}${r.alive === false ? ' | scene ended early' : ''}`); }
+}
 for (const r of rows) console.log(`${r.v} | ${r.jit} | ${r.windowS} | ${r.fps} | ${r.split ? `${r.split.gzUser} / ${r.split.gzSys} / ${r.split.wlandr} / ${r.split.other} / ${r.split.idle}` : '-'}`);
 for (const r of rows) if (r.spy) console.log(`--- ICD scan and writes, ${r.v} (SPYS = range scanned by memcmp, SPYW = bytes sent per buffer):\n${r.spy}`);
 for (const r of rows) if (r.prof) console.log(`--- profile, ${r.v}, the 30 s of play:\n${r.prof}`);

@@ -98,10 +98,112 @@ void jb_put(struct jb *b, const void *s, size_t n)
 	b->p[b->n] = 0;
 }
 
+/*
+ * The ICD's JSON uses only %u %d %llu %lld %zu %x %s %c and %% (with an
+ * optional 0-padded width): they are written here directly, byte for byte
+ * as vsnprintf would (ICD-JSON: musl's vfprintf was a third of GZDoom's CPU
+ * in a busy scene, ~1 MB of JSON a frame). Anything else goes to vsnprintf.
+ */
+static int jb_fast(struct jb *b, const char *fmt, va_list ap)
+{
+	for (const char *f = fmt; *f; f++)
+		if (*f == '%') {
+			f++;
+			if (*f == '0')
+				f++;
+			while (*f >= '0' && *f <= '9')
+				f++;
+			if (f[0] == 'l' && f[1] == 'l')
+				f += 2;
+			else if (*f == 'z')
+				f++;
+			if (!*f || !strchr("udxsc%", *f))
+				return 0;
+		}
+	jb_grow(b, 64);
+	for (const char *f = fmt; *f;) {
+		const char *q = f;
+		while (*q && *q != '%')
+			q++;
+		if (q > f)
+			jb_put(b, f, (size_t)(q - f));
+		if (!*q)
+			break;
+		q++;
+		int zero = 0, width = 0;
+		if (*q == '0')
+			zero = 1, q++;
+		while (*q >= '0' && *q <= '9')
+			width = width * 10 + (*q++ - '0');
+		int len = 0; /* 0 = int, 2 = long long, 3 = size_t */
+		if (q[0] == 'l' && q[1] == 'l')
+			len = 2, q += 2;
+		else if (*q == 'z')
+			len = 3, q++;
+		char tmp[24], *e = tmp + sizeof tmp, *o = e;
+		int neg = 0;
+		switch (*q) {
+		case 'u':
+		case 'x': {
+			unsigned long long v = len == 2 ? va_arg(ap, unsigned long long) : len == 3 ? va_arg(ap, size_t) : va_arg(ap, unsigned);
+			unsigned base = *q == 'x' ? 16 : 10;
+			do
+				*--o = "0123456789abcdef"[v % base];
+			while ((v /= base));
+			break;
+		}
+		case 'd': {
+			long long v = len == 2 ? va_arg(ap, long long) : len == 3 ? (long long)va_arg(ap, size_t) : va_arg(ap, int);
+			unsigned long long u = v < 0 ? 0ull - (unsigned long long)v : (unsigned long long)v;
+			neg = v < 0;
+			do
+				*--o = (char)('0' + u % 10);
+			while ((u /= 10));
+			break;
+		}
+		case 's': {
+			const char *s = va_arg(ap, const char *);
+			if (!s)
+				s = "(null)";
+			size_t n = strlen(s);
+			for (size_t k = n; (int)k < width; k++)
+				jb_put(b, " ", 1);
+			jb_put(b, s, n);
+			f = q + 1;
+			continue;
+		}
+		case 'c':
+			*--o = (char)va_arg(ap, int);
+			break;
+		default: /* %% */
+			*--o = '%';
+			break;
+		}
+		int n = (int)(e - o) + neg;
+		if (!zero)
+			for (; n < width; n++)
+				jb_put(b, " ", 1);
+		if (neg)
+			jb_put(b, "-", 1);
+		if (zero)
+			for (; n < width; n++)
+				jb_put(b, "0", 1);
+		jb_put(b, o, (size_t)(e - o));
+		f = q + 1;
+	}
+	b->p[b->n] = 0;
+	return 1;
+}
+
 void jb_printf(struct jb *b, const char *fmt, ...)
 {
 	va_list ap;
 	char tmp[256];
+	va_start(ap, fmt);
+	int done = jb_fast(b, fmt, ap);
+	va_end(ap);
+	if (done)
+		return;
 	va_start(ap, fmt);
 	int n = vsnprintf(tmp, sizeof tmp, fmt, ap);
 	va_end(ap);

@@ -1,0 +1,22 @@
+name: RAW-NATIVE unmodified gzdoom on native arm64 (Alpine container, lavapipe)
+# Item RAW-NATIVE (owner 21/12: "usar o jogo 'cru' para tentar alcançar nível nativo"): tests/raw-native/native.sh on a
+# native arm64 runner, the same Alpine gzdoom and freedoom2 scenes as perf-game.yml's r-corr / r-demo / r-map07 in the guest.
+on:
+  push:
+    branches: ['claude/raw-native-*']
+    paths: ['tests/raw-native/**', '.github/workflows/raw-native.yml']
+  workflow_dispatch:
+jobs:
+  native:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - name: gzdoom native (Alpine 3.24 aarch64 container)
+        timeout-minutes: 30
+        run: |
+          docker run --rm -v "$PWD:/w" alpine:3.24 sh /w/tests/raw-native/native.sh 2>&1 | tee rn.log
+          grep -q 'RAW-NATIVE native arm64: OK' rn.log
+      - name: Summary
+        if: always()
+        run: sed -n '/=== SUMMARY ===/,$p' rn.log | tee -a "$GITHUB_STEP_SUMMARY"
