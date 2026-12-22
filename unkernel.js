@@ -1360,7 +1360,7 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
     }
     if (VKWIN || q.get('jittail')) putGfxtest(vm).catch((e) => dim('[gfxtest was not installed: ' + ((e && e.message) || e) + ']'));
     if (q.get('wl') === '1') {
-      import('./wl.js?v=7').then((m) => { info.wl = self.__inkWl = m.attachWayland(vm, { ext: q.get('wlext') !== '0', log: (x) => { console.log(x); dim(String(x).slice(0, 300)); } }); if (!info.wl) console.log('[wayland] no vsock or shm: off'); })
+      import('./wl.js?v=8').then((m) => { info.wl = self.__inkWl = m.attachWayland(vm, { ext: q.get('wlext') !== '0', log: (x) => { console.log(x); dim(String(x).slice(0, 300)); } }); if (!info.wl) console.log('[wayland] no vsock or shm: off'); })
         .catch((e) => { const t = '[wayland] windows are off: wl.js did not load (' + ((e && e.message) || e) + '); open the page once with the network'; console.log(t); dim(t); });
       mirrorFetch(new URL('vendor/wland/wlandr-linux-arm64.gz?v=0.1.0-261208-e72f4c9', location.href)).then((r) => r.ok ? r.arrayBuffer() : Promise.reject(new Error('relay ' + r.status)))
         .then((b) => vm && vm.exec('/bin/busybox', ['sh', '-c', 'B=/bin/busybox; R=/usr/lib/kw/wlandr; T=/run/wlandr.new; $B gunzip -c > $T && if $B cmp -s $T $R; then echo same; else $B cp $T $R.new && $B chmod 755 $R.new && $B mv -f $R.new $R && { $B pkill -x wlandr; echo new; }; fi; r=$?; $B rm -f $T; echo rc=$r'], { user: 'root', timeout: 60000, input: new Uint8Array(b) }))
