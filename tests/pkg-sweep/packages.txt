@@ -95,7 +95,7 @@ editor|ed|HELLO|printf 'hello\n' > a && printf 's/hello/HELLO/\nw\nq\n' | ed -s 
 editor|vis|typed text|{ sleep 3; printf 'ityped text\033'; sleep 1; printf ':wq\r'; sleep 2; } | tty 'vis a.txt' >/dev/null; cat a.txt
 editor|mc|Left|{ sleep 6; printf '\0330'; sleep 2; printf '\r'; sleep 1; } | tty 'timeout 15 mc -c' > o.txt; grep -a -o -m1 Left o.txt
 files|nnn|a.txt|touch a.txt; { sleep 3; printf 'q'; sleep 1; } | tty 'nnn .' > o.txt; grep -a -o -m1 a.txt o.txt
-files|ranger|a.txt|touch a.txt; { sleep 8; printf 'q'; sleep 2; } | tty 'ranger .' > o.txt; grep -a -o -m1 a.txt o.txt
+files|ranger|a.txt|touch a.txt; for i in $(seq 30); do sleep 3; printf q; done | tty 'ranger .' > o.txt; grep -a -o -m1 a.txt o.txt
 files|lf|a.txt|touch a.txt; { sleep 4; printf 'q'; sleep 1; } | tty 'lf .' > o.txt; grep -a -o -m1 a.txt o.txt
 files|yazi|a.txt|touch a.txt; { sleep 6; printf 'q'; sleep 2; } | tty 'yazi .' > o.txt; grep -a -o -m1 a.txt o.txt
 archive|tar|dir/f|mkdir dir && echo x > dir/f && tar --version | head -1 && tar -czf a.tgz dir && tar -tzf a.tgz
@@ -201,7 +201,7 @@ text|gawk|6 2|printf 'a 1\nb 5\n' | gawk '{s+=$2; a[$1]} END{print s, length(a)}
 text|mawk|6 2|printf 'a 1\nb 5\n' | mawk '{s+=$2; n++} END{print s, n}'
 text|sed|b a|echo 'a b' | sed --posix -E 's/(.) (.)/\2 \1/'; sed --version | head -1
 text|grep|42|echo 'a42b' | grep -oP '\d+'
-text|coreutils|c b a|printf 'a\nc\nb\n' | sort -r --parallel=2 | paste -sd' '; sort --version | head -1
+text|coreutils|c b a|printf 'a\nc\nb\n' | sort -r --parallel=2 | paste -sd' '; sort --version | sed -n 1p
 text|findutils|./a|touch a; find . -name a -print0 | xargs -0 -P2 -n1 echo; find --version | head -1
 text|diffutils|+b|echo a > a; echo b > b; diff -u a b || true
 text|ripgrep|a.txt:hello|mkdir s; echo hello > s/a.txt; rg --no-heading --color never hell .
@@ -303,7 +303,7 @@ security|pass gnupg|pw one|export GNUPGHOME=/tmp/t/g PASSWORD_STORE_DIR=/tmp/t/s
 security|argon2|Verification ok|printf pw | argon2 saltsalt -t 1 -m 10
 security|gnutls-utils|PRIVATE KEY|certtool --generate-privkey --key-type ed25519 2>/dev/null
 security|minisign|Signature and comment|minisign -G -W -p p -s s >/dev/null; echo x > a; minisign -S -s s -m a >/dev/null; minisign -V -p p -m a
-security|john|john ok|john --list=formats 2>/dev/null | grep -qi descrypt && echo john ok
+security|john|john ok|john --list=formats > o 2>/dev/null; grep -qi descrypt o && echo john ok
 backup|restic|same|export RESTIC_PASSWORD=x; seq 500 > a; restic -q init -r r && restic -q -r r backup a && restic -q -r r restore latest -t o && cmp a $(find o -name a -type f) && echo same
 backup|borgbackup|same|export BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK=yes; seq 500 > a; borg init -e none r && borg create r::x a && mkdir o && cd o && borg extract ../r::x && cmp a ../a && echo same
 devops|ansible-core|pong|ansible localhost -c local -m ping -o 2>/dev/null

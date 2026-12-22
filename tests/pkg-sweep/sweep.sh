@@ -25,7 +25,7 @@ root)
   chroot $R /bin/busybox id > /dev/null && chroot $R /sbin/apk --version && echo "PSWROOT ok $(uname -mr) cpus $(nproc) mem $(awk '/MemTotal/ { printf "%d", $2 / 1024 }' /proc/meminfo) MB $(df -m $R | tail -1 | awk '{ print $4 }') MB free" ;;
 guest)
   dmesg > /tmp/dm0 2>/dev/null
-  chroot /sw /usr/bin/env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin HOME=/root LANG=C.UTF-8 TERM=xterm USER=root sh /sweep/sweep.sh one "$2" "$3"
+  chroot /sw /usr/bin/env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin HOME=/root LANG=C.UTF-8 TERM=xterm USER=root ITMO="${ITMO:-900}" sh /sweep/sweep.sh one "$2" "$3"
   dmesg 2>/dev/null | tail -n +$(($(wc -l < /tmp/dm0) + 1)) | tail -n 6 | ev kernel 6
   for p in /proc/[0-9]*; do [ "$(readlink "$p/root" 2>/dev/null)" = /sw ] && kill -9 "${p#/proc/}" 2>/dev/null; done
   chroot /sw /sbin/apk del -q .sweep > /dev/null 2>&1; rm -rf /sw/tmp/* /sw/root/.[a-z]* ;;
@@ -35,7 +35,7 @@ one)
 $L
 X
   rm -rf /tmp/t; mkdir -p /tmp/t; t=$(now)
-  timeout -k 5 900 apk add --no-interactive --no-progress -t .sweep $pk > /tmp/i.log 2>&1; irc=$?; is=$(since "$t")
+  timeout -k 5 "${ITMO:-900}" apk add --no-interactive --no-progress -t .sweep $pk > /tmp/i.log 2>&1; irc=$?; is=$(since "$t")
   [ $irc = 0 ] || { echo "PSW $2 $irc $is - - - $(df -m /tmp | tail -1 | awk '{ print $4 }')"; ev apk 6 < /tmp/i.log; exit; }
   printf '. %s/lib.sh\n%s\n' "$D" "$cmd" > /tmp/cmd.sh; t=$(now); c=$(cpu); rm -f /tmp/ps.log
   (sleep $((TMO - 20)); for p in /proc/[0-9]*; do [ -s $p/cmdline ] && echo "$(tr '\000' ' ' < $p/cmdline | cut -c1-60) [$(awk '/^State/ { print $2 }' $p/status) $(cat $p/wchan 2>/dev/null)]"; done | grep -vE 'sweep.sh|cmd.sh|^sleep |^(awk|tr|cut) |init' | tail -n 5 > /tmp/ps.log) > /dev/null 2>&1 & w=$!

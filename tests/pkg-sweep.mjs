@@ -56,7 +56,7 @@ if (process.argv[2] === '--merge') {
 const [SH, OF] = (process.env.SHARD || '1/1').split('/').map(Number), only = (process.env.ONLY || '').split(',').filter(Boolean);
 const mine = list.filter((r) => only.length ? only.includes(r.name) : (r.n - 1) % OF === SH - 1);
 const WK = process.env.BROWSER === 'webkit', TAG = `[${WK ? 'CI-WebKit' : 'CI-Chromium'} ${process.arch}]`;
-const TMO = +(process.env.TMO || 300), LIMIT = +(process.env.LIMIT_MIN || 100) * 60000, T0 = Date.now(), OUT = `${process.env.OUT || "."}/pkg-sweep-${SH}.json`;
+const TMO = +(process.env.TMO || 300), ITMO = +(process.env.ITMO || 900), LIMIT = +(process.env.LIMIT_MIN || 100) * 60000, T0 = Date.now(), OUT = `${process.env.OUT || "."}/pkg-sweep-${SH}.json`;
 const save = () => fs.writeFileSync(OUT, JSON.stringify(mine, null, 1));
 
 // ---- caching mirror (plain http; apk checks the signatures) and the page's own files
@@ -141,7 +141,7 @@ async function boot() {
   if (!m) throw new Error('no clean root: ' + r.out.trim().slice(-400)); guest = m[1].trim(); console.log('guest root:', guest);
 }
 async function guestRun(r, tmo) {
-  const o = await run(`sh /sweep/sweep.sh guest ${r.n} ${tmo} > /tmp/res.txt 2>&1; cat /tmp/res.txt`, (900 + tmo + 120) * 1000), g = parse(o.out, r.n);
+  const o = await run(`ITMO=${ITMO} sh /sweep/sweep.sh guest ${r.n} ${tmo} > /tmp/res.txt 2>&1; cat /tmp/res.txt`, (ITMO + tmo + 120) * 1000), g = parse(o.out, r.n);
   if (o.done && g) return g;
   console.log('NO ANSWER ' + r.name + ' done=' + o.done + ' ' + o.out.trim().slice(-300)); await boot(); return { hang: !o.done, irc: 0, ev: o.out.trim().split('\n').slice(-6) };
 }
