@@ -5,7 +5,7 @@
 //     bytes, the terminal says so, no session is saved; with the header put back, the old files are there again
 //  3. an unfinished copy from IndexedDB is kept too; a first start that was cut off is made again (it holds nothing)
 //  4. the disk's folder cannot be listed, or another page holds the disk: "could not look" is not "empty". Nothing changes,
-//     and the disk comes back
+//     and the disk comes back; held for 10 s only, the start waits for it
 //  5. reload and closed page during heavy writes, and a reload just after the start (what an update does): the disk stays
 //  6. Erase, with a damaged header too, gives a new disk
 // One browser profile kept on disk. Bigger is better: OK count. usage: BROWSER=webkit|chromium node tests/disk-safe.mjs
@@ -239,6 +239,21 @@ async function heldDisk() {
   await still('held by another page, then let go');
 }
 
+/* The case of the owner's iPad: the last page's disk is let go only after a while. 10 s from the moment the engine starts is
+   longer than the 5 s it waited in a Worker, and shorter than the 20 s it should wait (DATA_OPEN_WAIT_MS). */
+async function heldFor10s() {
+  await disk('self.held = await open("meta"); postMessage(1);', null, true);
+  const page = await newPage();
+  const start = boot(page);
+  await page.waitForFunction(() => window.__uk && window.__uk.bootStep === 'createKernel', null, { timeout: 60000, polling: 100 });
+  await sleep(10000);
+  await blank.evaluate(() => window.kept.terminate());
+  const b = await start;
+  const m = b.up ? await marker(page) : 'no prompt';
+  check(persistent(b) && m === 'm-42', `held for 10 s: the saved disk opens, persistent ${persistent(b)}, old file ${m} ${b.lost.slice(0, 80)}`);
+  await closed(page);
+}
+
 async function busyWrites() {
   const dd = 'dd if=/dev/urandom of=~/ds-big bs=1M count=300 2>/dev/null &\r';
   let page = await newPage();
@@ -316,6 +331,7 @@ try {
   await refused('unfinished copy from IndexedDB', (header) => unfinished(header, 'migrated'));
   await listingFails();
   await heldDisk();
+  await heldFor10s();
   await busyWrites();
   await eraseMakesNew('Erase');
   await eraseMakesNew('Erase with a damaged header', emptied);
