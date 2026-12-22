@@ -46,7 +46,7 @@ elif $B pidof gzdoom > /dev/null; then echo "2/3 GZDoom: skipped (it is already 
 else
   echo "2/3 GZDoom, about 1 minute (a window opens and closes by itself)..."; game=1; H=$T/home; $B mkdir -p $H
   wland env HOME=$H XDG_CONFIG_HOME=$H/.config XDG_DATA_HOME=$H/.local/share XDG_CACHE_HOME=$H/.cache XDG_STATE_HOME=$H/.local/state SDL_VIDEODRIVER=wayland \
-    gzdoom -iwad $WAD -config $H/gzdoom.ini -savedir $H/save -width 640 -height 400 -nosound +vid_preferbackend 1 -playdemo demo1 > $T/gz.err 2>&1 &
+    gzdoom -iwad $WAD -config $H/gzdoom.ini -savedir $H/save -width 640 -height 400 -nosound +vid_preferbackend 1 -warp 1 > $T/gz.err 2>&1 &
   i=0; while [ $i -lt 75 ] && [ "$($B grep -ac '^kwvk turn' $T/gz.err)" -lt 56 ]; do $B sleep 1; i=$((i + 1)); done
   $B pkill gzdoom; $B sleep 1; $B pkill -9 gzdoom
 fi

@@ -351,6 +351,7 @@ The blocked time per frame went from 18-81 ms to 0-3 ms in all five. Cost, measu
 | | submit to GPU done, ms | 1466 | 1356 | 1361 | 1381 |
 | | submits in flight | 4.0 | 4.0 | 4.0 | 4.0 |
 
+- **The GZDoom rows were measured with `-playdemo demo1`,** which does not really play ("Cannot play non-GZDoom demos"), so they are not gameplay. `gfxtest` now starts the first map (`-warp 1`); that has not been measured yet.
 - **2 MiB is the smallest window with no wait** in the game-like load here; 1 MiB is nearly enough for GZDoom. The time per frame does not separate the windows on this machine.
 - **A program that presents does not queue more frames** with a larger window: the present waits for the page's answer. A program that only submits does queue more (5.0 to 7.8 submits), which would be input lag if it showed them.
 - **Memory:** at most 4 connections in the guest get the large window, the rest 256 KiB (`vendor/kwvk-icd/README.md`). Twelve programs at once: 4 with 4 MiB, 8 with 256 KiB; after `kill -9` none was left and the next program got 4 MiB again.
