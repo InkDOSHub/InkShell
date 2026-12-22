@@ -127,9 +127,8 @@ const pssNow = () => { // MiB, all processes under this one (the browser); null 
     return kb ? kb / 1024 : null;
   } catch (e) { return null; }
 };
-// /tmp/kwvk-error.txt without its date headers and without the one line that is no error: unkernel.js sends it every engine line
-// that matches /compile|shader/i, and "[host] vk: renderer ready on google swiftSHADER (89 ms)" does (once per page load, CI only)
-const vkErrLines = (t) => t.split('\n').map((l) => l.trim()).filter((l) => l && !/^===== \d{4}-\d\d-\d\dT[\d:.]+Z =====$/.test(l) && !/^\[host\] vk: renderer ready on google swiftshader \(\d+ ms\)$/.test(l));
+// /tmp/kwvk-error.txt without its date headers: any other line is an error
+const vkErrLines = (t) => t.split('\n').map((l) => l.trim()).filter((l) => l && !/^===== \d{4}-\d\d-\d\dT[\d:.]+Z =====$/.test(l));
 
 const selfCheck = async () => {
   const self1 = (name, c, info) => check('self-check: ' + name, c, info);
@@ -160,9 +159,9 @@ const selfCheck = async () => {
   const ser = (o) => Array.from({ length: 16 }, (_, i) => ({ heap: 20 + (i % 3), avail: 970 - (i % 5), pss: (i < 3 ? 900 : 1900) + (i % 4) * 10, ...o(i) }));
   const got = [ser(() => ({})), ser((i) => ({ heap: 20 + i * 4 })), ser((i) => ({ avail: 970 - i * 12 })), ser((i) => ({ pss: 1900 + i * 40 }))].map((x) => leaksOf(x).length).join();
   self1('the leak rules: steady no, growing heap / guest / browser yes', got === '0,1,1,1', got);
-  const hd = '===== 2026-12-22T01:38:29.209Z =====\n', rd = '[host] vk: renderer ready on google swiftshader (89 ms)\n';
-  const vk = [hd + rd, hd + rd + hd + '[page] Failed to compile the shader source\n', hd + '[host] vk: no renderer: shader module missing\n', hd + rd.replace(')\n', ') error: x\n')].map((x) => vkErrLines(x).length).join();
-  self1('the kwvk error file: only the ready line is ignored', vk === '0,1,1,1', vk);
+  const hd = '===== 2026-12-22T01:38:29.209Z =====\n';
+  const vk = ['', hd, hd + '[page] Failed to compile the shader source\n', hd + '[host] vk: renderer ready on google swiftshader (89 ms)\n'].map((x) => vkErrLines(x).length).join();
+  self1('the kwvk error file: any line but the date header fails', vk === '0,0,1,1', vk);
 };
 
 let round = 0, reloads = 0, bootMs = [], probeMs = [], pageErrs = [], vkBad = [], leaving = false;
@@ -215,7 +214,7 @@ try {
       const v = await sh('vk app', 'timeout 15 wland vkcube > /tmp/vk.txt 2>&1; echo V=$?; tail -2 /tmp/vk.txt; cat /tmp/kwvk-error.txt 2>/dev/null | cut -c1-400 | head -200 | sed "s/^/VK""F|/"; rm -f /tmp/kwvk-error.txt', 120000);
       const c1 = await ev(() => self.__inkWl ? self.__inkWl.stats.commits : 0).catch(() => 0);
       const file = v ? [...v.s.matchAll(/(?:^|\n)VKF\|([^\n]*)/g)].map((m) => m[1]) : [], errs = vkErrLines(file.join('\n'));
-      say(`vk round ${round}: exit ${v ? v.v('V') : 'hang'}, ${c1 - c0} frames, kwvk-error.txt ${file.length ? file.length + ' lines, ' + errs.length + ' after the header and the ready line' : 'absent'}`);
+      say(`vk round ${round}: exit ${v ? v.v('V') : 'hang'}, ${c1 - c0} frames, kwvk-error.txt ${file.length ? file.length + ' lines, ' + errs.length + ' after the header' : 'absent'}`);
       for (const l of file.slice(0, 40)) say('  kwvk-error.txt | ' + l);
       check('vk app runs (exit 0, or 124/143 = stopped by timeout)', v && ['0', '124', '143'].includes(v.v('V')), v ? v.s.trim().slice(-300) : 'hang');
       check('vk app draws (over 20 frames)', c1 - c0 > 20, `${c1 - c0} frames`);
