@@ -1,0 +1,35 @@
+name: SOAK long mixed session (hangs, leaks, data loss)
+# Item SOAK (owner 22/12): the long run is part of FULL-CHECK only (dispatch by hand); a push to claude/soak-* runs 6 min. tests/soak.mjs: C, python, git, pipes, background
+# jobs, disk writes with a sha256 ledger, swap pressure, a Vulkan app, reloads mid-write; ends with === SUMMARY ===.
+on:
+  push: # a short smoke of the harness itself, on its own branch
+    branches: ['claude/soak-*']
+    paths: ['tests/soak.mjs', '.github/workflows/soak.yml']
+  workflow_dispatch:
+    inputs:
+      minutes: { description: 'soak length (min)', default: '40' }
+      engines: { description: 'JSON list of extra queries (engine variants)', default: '["", "&jit2=1"]' }
+      browsers: { description: 'JSON list', default: '["chromium", "webkit"]' }
+jobs:
+  soak:
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: ${{ fromJSON(github.event.inputs.browsers || '["chromium"]') }}
+        extra: ${{ fromJSON(github.event.inputs.engines || '[""]') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: Playwright 1.65.1
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps ${{ matrix.browser }} && sudo apt-get install -y -q xvfb >/dev/null'
+      - name: SOAK [${{ matrix.browser }} ${{ matrix.extra }}]
+        timeout-minutes: 130
+        env: { BROWSER: '${{ matrix.browser }}', EXTRA: '${{ matrix.extra }}', VK: "${{ matrix.browser == 'chromium' && '1' || '0' }}", SOAK_MIN: "${{ github.event.inputs.minutes || '6' }}", HEADED: '1' }
+        run: timeout 7600 xvfb-run -a -s "-screen 0 1280x1024x24" node tests/soak.mjs 2>&1 | tee soak.log; grep -q 'RESULT OK' soak.log
+      - name: Summary
+        if: always()
+        run: sed -n '/=== SUMMARY ===/,$p' soak.log | tee -a "$GITHUB_STEP_SUMMARY"

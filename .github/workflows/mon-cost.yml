@@ -1,0 +1,27 @@
+name: MON-COST resource bar cost to the guest
+# Item MON-COST: the resource bar (monitor.js) samples with fewer guest processes, every 10 s with no card open (CI WebKit).
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['tests/mon-cost.mjs', '.github/workflows/mon-cost.yml', 'monitor.js']
+  pull_request:
+    paths: ['tests/mon-cost.mjs', '.github/workflows/mon-cost.yml', 'monitor.js']
+  workflow_dispatch:
+jobs:
+  moncost:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: Playwright 1.65.1 (WebKit)
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
+      - name: MON-COST [CI-WebKit]
+        timeout-minutes: 30
+        env: { BROWSER: webkit }
+        run: timeout 1700 node tests/mon-cost.mjs 2>&1 | tee mon-cost.log; grep -q 'RESULT OK' mon-cost.log
+      - name: Summary
+        if: always()
+        run: sed -n '/=== SUMMARY ===/,$p' mon-cost.log | tail -n 13

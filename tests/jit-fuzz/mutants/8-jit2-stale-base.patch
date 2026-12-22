@@ -1,0 +1,13 @@
+# jit2's address planner takes a base for unchanged after a load into that base (LDR Xn, [Xn])
+# engine: jit2
+# expect: LDR|LDP|LDU|LDTR
+--- a/src/a64/jit/mem.zig
++++ b/src/a64/jit/mem.zig
+@@ -790,6 +790,7 @@
+     }
+     if (memDesc(o)) |mi| {
+         var wm = jit.usage(o).write;
++        if (!mi.is_wb and mi.base < 32) wm &= ~(@as(u32, 1) << @intCast(mi.base));
+         if (mi.is_wb and mi.base < 32) {
+             const loaded_into_base = !mi.is_write and ((o.a == mi.base) or (mi.is_pair and o.c == mi.base));
+             if (!loaded_into_base) {
