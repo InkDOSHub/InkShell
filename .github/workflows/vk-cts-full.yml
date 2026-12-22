@@ -6,6 +6,7 @@ on:
   push:
     branches: ['claude/cts-shards-*']
     paths: ['tests/vk-cts.mjs', '.github/workflows/vk-cts-full.yml']
+  workflow_call: # nightly.yml
   workflow_dispatch:
     inputs:
       only: { description: 'comma list of shard names to run (empty = all)', default: '' }
