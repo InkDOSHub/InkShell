@@ -20,7 +20,10 @@ jobs:
         run: node --check tests/apkresume.mjs && sh -n overlay/usr/local/bin/wget && sh -n overlay/usr/local/bin/apk
       - name: Playwright 1.65.1 + ws (WebKit)
         timeout-minutes: 12
-        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 ws && npx playwright install --with-deps webkit'
+        uses: ./.github/actions/playwright
+        with:
+          browsers: webkit
+          packages: ws
       - name: APK-RESUME [CI-WebKit]
         timeout-minutes: 17
         env:
