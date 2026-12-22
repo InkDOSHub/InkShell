@@ -81,6 +81,48 @@ const bootMark = (on) => {
 const TAILS_IOS = false;
 const TAILS_KEY = 'inkshell-tails',
   TAILS_MIN = [27, 3];
+const TAILS_HOW = {
+  start: 'the page died while Linux was starting with them on',
+  run: 'the page died while Linux was running with them on',
+  stuck: 'Linux did not reach the prompt with them on',
+};
+function storedJson(key) {
+  try {
+    const v = JSON.parse(localStorage.getItem(key));
+    return v && typeof v === 'object' ? v : null;
+  } catch (e) {
+    return null;
+  }
+}
+function dropStored(key) {
+  try {
+    localStorage.removeItem(key);
+  } catch (e) {}
+}
+/** Off on this device until the browser has another version. */
+function tailsOff(how, ver) {
+  try {
+    localStorage.setItem(TAILS_KEY, JSON.stringify({ ver, how, at: Date.now() }));
+  } catch (e) {}
+}
+/** Marks of pages that are gone: a mark whose page holds no lock any more is a page that died. Returns what to tell the person. */
+async function tailsLeftOver(prefix, ver) {
+  const marks = Object.keys(localStorage).filter((k) => k.startsWith(prefix)); // before the locks: a tab takes its lock first, then writes its mark
+  const alive = new Set((await navigator.locks.query()).held.map((l) => l.name));
+  let note = '';
+  for (const k of marks) {
+    if (alive.has(k)) continue;
+    const m = storedJson(k);
+    dropStored(k);
+    if (m && m.ver === ver && TAILS_HOW[m.st]) {
+      tailsOff(m.st, ver);
+      note =
+        'The browser closed this page last time while the faster engine mode (WebAssembly tail calls) was on. ' +
+        'That mode is now off on this device until the browser is updated. Your files and settings are the same.';
+    }
+  }
+  return note;
+}
 const tails = (() => {
   const jt = new URLSearchParams(location.search).get('jittail'),
     LIVE = TAILS_KEY + '-live:';
@@ -88,19 +130,6 @@ const tails = (() => {
   const ver = (/\bVersion\/(\d+(?:\.\d+)*)/.exec(navigator.userAgent) || [])[1] || '';
   const [a, b = 0] = ver.split('.').map(Number),
     newEnough = !!ver && (a > TAILS_MIN[0] || (a === TAILS_MIN[0] && b >= TAILS_MIN[1]));
-  const read = (k) => {
-    try {
-      const v = JSON.parse(localStorage.getItem(k));
-      return v && typeof v === 'object' ? v : null;
-    } catch (e) {
-      return null;
-    }
-  };
-  const drop = (k) => {
-    try {
-      localStorage.removeItem(k);
-    } catch (e) {}
-  };
   const id = Math.random().toString(36).slice(2),
     mine = LIVE + id;
   let on = false,
@@ -114,23 +143,13 @@ const tails = (() => {
   const sync = () => {
     if (!on) return false;
     if (document.hidden) {
-      drop(mine);
+      dropStored(mine);
       return false;
     }
     try {
       mark();
     } catch (e) {}
     return true;
-  };
-  const off = (how) => {
-    try {
-      localStorage.setItem(TAILS_KEY, JSON.stringify({ ver, how, at: Date.now() }));
-    } catch (e) {}
-  };
-  const HOW = {
-    start: 'the page died while Linux was starting with them on',
-    run: 'the page died while Linux was running with them on',
-    stuck: 'Linux did not reach the prompt with them on',
   };
   async function decide() {
     if (!newEnough)
@@ -151,24 +170,15 @@ const tails = (() => {
           })
           .catch(rej);
       });
-    const marks = Object.keys(localStorage).filter((k) => k.startsWith(LIVE)); // before the locks: a tab takes its lock first, then writes its mark
-    const alive = new Set((await navigator.locks.query()).held.map((l) => l.name));
-    let note = '';
-    for (const k of marks) {
-      if (alive.has(k)) continue;
-      const m = read(k);
-      drop(k);
-      if (m && m.ver === ver && HOW[m.st]) {
-        off(m.st);
-        note =
-          'The browser closed this page last time while the faster engine mode (WebAssembly tail calls) was on. ' +
-          'That mode is now off on this device until the browser is updated. Your files and settings are the same.';
-      }
-    }
-    const was = read(TAILS_KEY);
+    const note = await tailsLeftOver(LIVE, ver);
+    const was = storedJson(TAILS_KEY);
     if (was && was.ver === ver)
-      return { on: false, why: (HOW[was.how] || 'a page died with them on') + ' (browser version ' + ver + ')', note };
-    if (was) drop(TAILS_KEY); // another browser version: they get a new try
+      return {
+        on: false,
+        why: (TAILS_HOW[was.how] || 'a page died with them on') + ' (browser version ' + ver + ')',
+        note,
+      };
+    if (was) dropStored(TAILS_KEY); // another browser version: they get a new try
     return { on: true, why: 'browser version ' + ver };
   }
   return {
@@ -204,14 +214,14 @@ const tails = (() => {
       if (bad && on) failed = true;
       on = false;
       st = '';
-      drop(mine);
+      dropStored(mine);
     },
     // the page is left before the prompt: a start that hangs dies by the user's own reload, 60 s on the screen after the kernel began
     left() {
       kept = on && st !== 'start';
       const U = window.__uk,
         s = on && st === 'start' && U && U.stages && U.stages.find((x) => x[0] === 'start');
-      if (s && performance.now() - Math.max(U.t0 + s[1], shownAt) > 60000) off('stuck');
+      if (s && performance.now() - Math.max(U.t0 + s[1], shownAt) > 60000) tailsOff('stuck', ver);
     },
     back() {
       if (kept && !on) {

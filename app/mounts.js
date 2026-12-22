@@ -42,6 +42,7 @@ async function mountDir(dir) {
     }
   };
   return { root, dir, src: dir, files, list: '', ro: false }; // unkernel reads the folder itself, in slices (mnt-fs.js)
+  // biome-ignore lint/correctness/noUnreachable: not used since unkernel reads the folder itself; to be deleted in its own change
   note('reading the folder list of ' + dir.name + '…');
   await walk(dir, root);
   let ro = true;

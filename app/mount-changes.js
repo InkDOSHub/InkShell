@@ -85,14 +85,7 @@ async function saveChanges() {
   pre.id = 'msave-list';
   pre.style.cssText = 'white-space:pre-wrap;font:12px ui-monospace,monospace;margin:0 0 12px';
   const files = ch.filter((c) => !c.dir && c.kind !== 'deleted');
-  pre.textContent = ch.length
-    ? ch
-        .map((c) => c.kind.padEnd(9) + c.full + (c.kind === 'deleted' || c.dir ? '' : '  (' + c.size + ' bytes)'))
-        .join('\n') +
-      (ch.some((c) => c.kind === 'deleted')
-        ? '\n(deleted files cannot be sent: delete them in the Files app by hand)'
-        : '')
-    : 'Nothing changed.';
+  pre.textContent = changesText(ch);
   const row = document.createElement('div');
   row.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap';
   const mk = (t, f) => {
@@ -107,35 +100,10 @@ async function saveChanges() {
   const msg = document.createElement('div');
   msg.id = 'msave-msg';
   msg.style.cssText = 'margin-top:8px;font-size:12px;opacity:.8';
-  const out = async (mode) => {
-    try {
-      const items = [];
-      for (const c of files) items.push({ name: c.full.replace(/^\/mnt\//, ''), blob: await c.fs.blobOf(c.path) });
-      let file;
-      if (items.length === 1 && mode !== 'tar') file = new File([items[0].blob], items[0].name.split('/').pop());
-      else {
-        const datas = [];
-        for (const it of items) datas.push({ name: it.name, data: new Uint8Array(await it.blob.arrayBuffer()) });
-        file = new File([tarOf(datas)], 'mounted-changes.tar', { type: 'application/x-tar' });
-      }
-      if (mode === 'share' && navigator.canShare && navigator.canShare({ files: [file] })) {
-        await navigator.share({ files: [file], title: file.name });
-        msg.textContent = 'Shared ' + file.name + '.';
-        return;
-      }
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(file);
-      a.download = file.name;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-      msg.textContent =
-        'Downloaded ' + file.name + (mode === 'share' ? ' (this browser has no share sheet for files)' : '') + '.';
-    } catch (er) {
-      if (!(er && er.name === 'AbortError')) msg.textContent = 'Could not save: ' + ((er && er.message) || er);
-    }
-  };
+  const out = (mode) =>
+    sendChanges(files, mode, (text) => {
+      msg.textContent = text;
+    });
   if (files.length) {
     mk(navigator.canShare ? 'Share / Save to Files' : 'Download', () => out('share'));
     if (files.length > 1 || navigator.canShare) mk('Download as .tar', () => out('tar'));
@@ -146,6 +114,45 @@ async function saveChanges() {
   });
   card.append(h, pre, row, msg);
   box.appendChild(card);
+}
+/** Sends the changed files out: the share sheet, or a download; one file as it is, more than one as a .tar. */
+async function sendChanges(files, mode, say) {
+  try {
+    const items = [];
+    for (const c of files) items.push({ name: c.full.replace(/^\/mnt\//, ''), blob: await c.fs.blobOf(c.path) });
+    let file;
+    if (items.length === 1 && mode !== 'tar') file = new File([items[0].blob], items[0].name.split('/').pop());
+    else {
+      const datas = [];
+      for (const it of items) datas.push({ name: it.name, data: new Uint8Array(await it.blob.arrayBuffer()) });
+      file = new File([tarOf(datas)], 'mounted-changes.tar', { type: 'application/x-tar' });
+    }
+    if (mode === 'share' && navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ files: [file], title: file.name });
+      say('Shared ' + file.name + '.');
+      return;
+    }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(file);
+    a.download = file.name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    say('Downloaded ' + file.name + (mode === 'share' ? ' (this browser has no share sheet for files)' : '') + '.');
+  } catch (er) {
+    if (!(er && er.name === 'AbortError')) say('Could not save: ' + ((er && er.message) || er));
+  }
+}
+function changesText(ch) {
+  return ch.length
+    ? ch
+        .map((c) => c.kind.padEnd(9) + c.full + (c.kind === 'deleted' || c.dir ? '' : '  (' + c.size + ' bytes)'))
+        .join('\n') +
+        (ch.some((c) => c.kind === 'deleted')
+          ? '\n(deleted files cannot be sent: delete them in the Files app by hand)'
+          : '')
+    : 'Nothing changed.';
 }
 $('msave').onclick = () => {
   $('st') && ($('st').hidden = true);
@@ -236,6 +243,98 @@ const wPart = (o, fh) =>
       res(null);
     }
   });
+/** What Linux changed in a mounted folder, done in the device folder: one entry for each kind of change (o.op). */
+const folderChange = {
+  async mkdir(m, o) {
+    await dirFor(m, o.path + '/x', true);
+  },
+  async write(m, o, base) {
+    const fh = await (await dirFor(m, o.path, true)).getFileHandle(base, { create: true });
+    const wr = await fh.createWritable();
+    await wr.write(o.data);
+    await wr.close();
+    m.files.set(o.path, fh);
+  },
+  wbig: writeWholeFile,
+  wpart: writeChangedParts,
+  async move(m, o, base) {
+    const src = m.files.get(o.from);
+    if (src && src.move) await src.move(await dirFor(m, o.path, true), base);
+    else {
+      // copy, then remove the old one
+      const f = src.getFile ? await src.getFile() : src;
+      const fh = await (await dirFor(m, o.path, true)).getFileHandle(base, { create: true });
+      const wr = await fh.createWritable();
+      await wr.write(f);
+      await wr.close();
+      await (await dirFor(m, o.from, false)).removeEntry(o.from.split('/').pop());
+      m.files.set(o.path, fh);
+      m.files.delete(o.from);
+      return;
+    }
+    m.files.set(o.path, src);
+    m.files.delete(o.from);
+  },
+  async remove(m, o, base) {
+    await (await dirFor(m, o.path, false)).removeEntry(base, { recursive: !!o.dir });
+    m.files.delete(o.path);
+  },
+};
+async function writeWholeFile(m, o, base) {
+  // a big file: written in 4 MB pieces as the worker hands them, never whole in memory
+  const fh = await (await dirFor(m, o.path, true)).getFileHandle(base, { create: true });
+  const wr = await fh.createWritable({ keepExistingData: false });
+  try {
+    for (let off = 0, size = o.size; off < size; ) {
+      const r = await wRange(o.path, off, PIECE);
+      if (!r || !r.data) throw new Error('Linux did not give the file');
+      size = r.size;
+      if (!r.data.byteLength) break;
+      await wr.write({ type: 'write', position: off, data: r.data });
+      off += r.data.byteLength;
+      mntStats.written += r.data.byteLength;
+    }
+    await wr.close();
+  } catch (er) {
+    try {
+      await wr.abort();
+    } catch (e2) {}
+    throw er;
+  }
+  m.files.set(o.path, fh);
+}
+async function writeChangedParts(m, o, base) {
+  // a big file changed in places: only those ranges are written, then the size if it changed
+  const fh = await (await dirFor(m, o.path, true)).getFileHandle(base, { create: true });
+  const r = (await inOpfs(fh)) ? await wPart(o, fh) : null;
+  if (r && r.err) throw new Error(r.err);
+  if (r) mntStats.written += r.n;
+  else await writeRanges(o, fh);
+  m.files.set(o.path, fh);
+}
+async function writeRanges(o, fh) {
+  // a folder from showDirectoryPicker: keepExistingData (the browser may copy the file to its own swap file first)
+  const size0 = (await fh.getFile()).size;
+  const wr = await fh.createWritable({ keepExistingData: true });
+  try {
+    for (const [a, len] of o.ranges)
+      for (let off = a; off < a + len; ) {
+        const q = await wRange(o.path, off, Math.min(PIECE, a + len - off));
+        if (!q || !q.data) throw new Error('Linux did not give the file');
+        if (!q.data.byteLength) break;
+        await wr.write({ type: 'write', position: off, data: q.data });
+        off += q.data.byteLength;
+        mntStats.written += q.data.byteLength;
+      }
+    if (size0 !== o.size) await wr.truncate(o.size);
+    await wr.close();
+  } catch (er) {
+    try {
+      await wr.abort();
+    } catch (e2) {}
+    throw er;
+  }
+}
 async function mountSync(root, ops) {
   const m = mounted.get(root);
   if (!m) return;
@@ -247,89 +346,8 @@ async function mountSync(root, ops) {
     return;
   }
   for (const o of ops) {
-    const base = o.path.split('/').pop();
     try {
-      if (o.op === 'mkdir') {
-        await dirFor(m, o.path + '/x', true);
-      } else if (o.op === 'write') {
-        const fh = await (await dirFor(m, o.path, true)).getFileHandle(base, { create: true });
-        const wr = await fh.createWritable();
-        await wr.write(o.data);
-        await wr.close();
-        m.files.set(o.path, fh);
-      } else if (o.op === 'wbig') {
-        // a big file: written in 4 MB pieces as the worker hands them, never whole in memory
-        const fh = await (await dirFor(m, o.path, true)).getFileHandle(base, { create: true });
-        const wr = await fh.createWritable({ keepExistingData: false });
-        try {
-          for (let off = 0, size = o.size; off < size; ) {
-            const r = await wRange(o.path, off, PIECE);
-            if (!r || !r.data) throw new Error('Linux did not give the file');
-            size = r.size;
-            if (!r.data.byteLength) break;
-            await wr.write({ type: 'write', position: off, data: r.data });
-            off += r.data.byteLength;
-            mntStats.written += r.data.byteLength;
-          }
-          await wr.close();
-        } catch (er) {
-          try {
-            await wr.abort();
-          } catch (e2) {}
-          throw er;
-        }
-        m.files.set(o.path, fh);
-      } else if (o.op === 'wpart') {
-        // a big file changed in places: only those ranges are written, then the size if it changed
-        const fh = await (await dirFor(m, o.path, true)).getFileHandle(base, { create: true });
-        const r = (await inOpfs(fh)) ? await wPart(o, fh) : null;
-        if (r && r.err) throw new Error(r.err);
-        if (r) mntStats.written += r.n;
-        else {
-          // a folder from showDirectoryPicker: keepExistingData (the browser may copy the file to its own swap file first)
-          const size0 = (await fh.getFile()).size;
-          const wr = await fh.createWritable({ keepExistingData: true });
-          try {
-            for (const [a, len] of o.ranges)
-              for (let off = a; off < a + len; ) {
-                const q = await wRange(o.path, off, Math.min(PIECE, a + len - off));
-                if (!q || !q.data) throw new Error('Linux did not give the file');
-                if (!q.data.byteLength) break;
-                await wr.write({ type: 'write', position: off, data: q.data });
-                off += q.data.byteLength;
-                mntStats.written += q.data.byteLength;
-              }
-            if (size0 !== o.size) await wr.truncate(o.size);
-            await wr.close();
-          } catch (er) {
-            try {
-              await wr.abort();
-            } catch (e2) {}
-            throw er;
-          }
-        }
-        m.files.set(o.path, fh);
-      } else if (o.op === 'move') {
-        const src = m.files.get(o.from);
-        if (src && src.move) await src.move(await dirFor(m, o.path, true), base);
-        else {
-          // copy, then remove the old one
-          const f = src.getFile ? await src.getFile() : src;
-          const fh = await (await dirFor(m, o.path, true)).getFileHandle(base, { create: true });
-          const wr = await fh.createWritable();
-          await wr.write(f);
-          await wr.close();
-          await (await dirFor(m, o.from, false)).removeEntry(o.from.split('/').pop());
-          m.files.set(o.path, fh);
-          m.files.delete(o.from);
-          continue;
-        }
-        m.files.set(o.path, src);
-        m.files.delete(o.from);
-      } else if (o.op === 'remove') {
-        await (await dirFor(m, o.path, false)).removeEntry(base, { recursive: !!o.dir });
-        m.files.delete(o.path);
-      }
+      await folderChange[o.op]?.(m, o, o.path.split('/').pop());
     } catch (er) {
       if (er && er.name === 'NotFoundError' && o.op === 'remove') continue;
       note(o.path + ': could not ' + o.op + ' in the device folder (' + (er && er.message) + ')');

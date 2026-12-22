@@ -1,8 +1,12 @@
-// item TIDY, app.js: parts of the page that had no test, checked before the file is split.
+// item TIDY, app.js: parts of the page that had no test (app.js and app/).
 //   find     the find bar: opens, finds forward and back, says "not found", closes
 //   fail     a start that fails: 1 core instead of more; again after 5 s and 10 s; then Settings opens
 //   trace    a start that dies: the next one says how far it got, once, and starts with the safe defaults
 //   room     roomtest: asks first, saves every step, reports the room, and a closed tab is reported by the next roomtest
+//   put      a file from the device is in Linux: what the page says, and the paths that it types
+//   folder   what Linux changes in a mounted folder reaches the folder: write, big write, ranges, move, delete, a folder that is
+//            read-only; then Save changes of a folder that this browser cannot write to
+//   memory   the memory test in Settings: its question, every step, the result
 // The engine is a stand-in (ENGINE below), so this tests the page alone: what the page does with each message of the engine.
 // `page-unkernel` tests the page with the real one.
 // usage: BROWSER=webkit|chromium node tests/app-parts.mjs   (repo root; PW = playwright package path, PORT)
@@ -31,11 +35,14 @@ const ENGINE = `
 export function boot({ emit }) {
   const starts = (window.testStarts ||= []);
   const posts = (window.testPosts ||= []);
+  const typed = (window.testTyped ||= []);
   window.testEmit = emit;
   return {
     stop() {},
     post(m) {
       posts.push(m.type);
+      if (m.type === 'key') typed.push(m.data);
+      if (window.testAnswer) window.testAnswer(m, emit);
       if (m.type !== 'start') return;
       const plan = (window.testPlan || ['ok'])[starts.length] || 'ok';
       starts.push({ at: performance.now(), cpus: m.uk.cpus, mem: m.uk.mem });
@@ -330,6 +337,217 @@ const parts = {
     );
     await command(page, 'auto-reset');
     check((await stored(page, 'inkshell-roomauto')).length === 0, 'room: a new --auto starts with an empty list');
+    await close(page);
+  },
+
+  async put() {
+    const page = await open(['ok']);
+    await shows(page, 'alpine:~#');
+    const put = (m) => page.evaluate((o) => testEmit({ type: 'put-done', ...o }), m);
+    await put({ name: 'a.txt', path: '/root/a.txt', ok: true });
+    check(await shows(page, '[a.txt saved as /root/a.txt]'), 'put: saved');
+    await put({ name: 'b.txt', path: '/root/b.txt', ok: false });
+    check(await shows(page, '[b.txt: could not be saved in Linux]'), 'put: could not be saved');
+    await put({ name: 'c.zip', path: '/root/c.zip', ok: true, unpack: { to: '/root/c', kept: 0 } });
+    check(await shows(page, '[c.zip unpacked as /root/c]'), 'put: unpacked');
+    await put({ name: 'd.zip', path: '/root/d.zip', ok: true, unpack: { to: '/root/d', kept: 1 } });
+    check(await shows(page, 'as /root/d (1 file already there kept as it was)]'), 'put: 1 file was already there');
+    await put({ name: 'e.zip', path: '/root/e.zip', ok: true, unpack: { to: '/root/e', kept: 2 } });
+    check(
+      await shows(page, 'as /root/e (2 files already there kept as they were)]'),
+      'put: 2 files were already there',
+    );
+    await put({ name: 'f.zip', path: '/root/f.zip', ok: true, unpack: { err: 'broken' } });
+    check(await shows(page, 'saved as /root/f.zip (not unpacked: broken)]'), 'put: not unpacked');
+
+    const files = (print) => page.evaluate((p) => (typeWait = { left: 3, paths: [], bad: [], print: p }), print);
+    const three = async () => {
+      await put({ name: 'x', path: '/root/x', ok: true });
+      await put({ name: 'bad', path: '/root/bad', ok: false });
+      await put({ name: "it's", path: "/root/it's", ok: true });
+    };
+    await files(false);
+    await three();
+    const typed = await page.evaluate(() => testTyped);
+    check(typed.join('') === `'/root/x' '/root/it'\\''s'`, 'put: the paths are typed after the last file', typed);
+    check(await shows(page, '[could not be saved in Linux: bad]'), 'put: names the file that failed');
+    await files(true);
+    await three();
+    check(await shows(page, `[saved: '/root/x' '/root/it'\\''s']`), 'put: get prints the paths');
+    check((await page.evaluate(() => testTyped.length)) === typed.length, 'put: and types nothing');
+    check((await page.evaluate(() => window.__putDone)) === 12, 'put: every file is counted');
+    await close(page);
+  },
+
+  async folder() {
+    const page = await open(['ok']);
+    await shows(page, 'alpine:~#');
+    const got = await page.evaluate(async () => {
+      const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('test-folder', { create: true });
+      if (!('createWritable' in FileSystemFileHandle.prototype)) return null;
+      const big = new Uint8Array(5 * 1048576).map((_, i) => i % 251);
+      // The engine's side: it gives pieces of the big file; mwrite (a worker writes) is not there, so it answers null.
+      window.testAnswer = (m, emit) => {
+        if (m.type === 'range') {
+          const data = big.slice(m.off, m.off + m.len).buffer;
+          setTimeout(() => emit({ type: 'range', id: m.id, size: big.length, data }), 0);
+        }
+        if (m.type === 'mwrite') setTimeout(() => emit({ type: 'range', id: m.id, n: 7 }), 0);
+      };
+      mounted.set('/mnt/t', { root: '/mnt/t', dir, files: new Map(), list: '', ro: false });
+      const change = async (...ops) => {
+        testEmit({ type: 'msync', root: '/mnt/t', ops: ops.map((o) => ({ ...o, path: '/mnt/t/' + o.path })) });
+        await syncQ;
+      };
+      const names = async (d, at = '') => {
+        const list = [];
+        for await (const e of d.values())
+          list.push(
+            ...(e.kind === 'directory' ? [at + e.name + '/', ...(await names(e, at + e.name + '/'))] : [at + e.name]),
+          );
+        return list.sort();
+      };
+      const text = async (name) => (await (await dir.getFileHandle(name)).getFile()).text();
+      const out = {};
+      await change(
+        { op: 'mkdir', path: 'sub' },
+        { op: 'write', path: 'one.txt', data: 'one' },
+        { op: 'write', path: 'sub/two.txt', data: 'two' },
+        { op: 'unknown', path: 'x' },
+      );
+      out.written = [await names(dir), await text('one.txt')];
+      await change({ op: 'wbig', path: 'big.bin', size: big.length });
+      const back = new Uint8Array(await (await (await dir.getFileHandle('big.bin')).getFile()).arrayBuffer());
+      out.big = back.length === big.length && back.every((b, i) => b === big[i]);
+      out.count = mntStats.written;
+      await change({ op: 'wpart', path: 'big.bin', size: big.length, ranges: [[0, 7]] });
+      out.part = mntStats.written - out.count;
+      window.inOpfsReal = inOpfs;
+      inOpfs = async () => false; // as in a folder that the person picked: the page writes the ranges itself
+      await change({ op: 'write', path: 'part.bin', data: new Uint8Array(20) });
+      await change({
+        op: 'wpart',
+        path: 'part.bin',
+        size: 12,
+        ranges: [
+          [2, 3],
+          [8, 2],
+        ],
+      });
+      out.ranges = [...new Uint8Array(await (await (await dir.getFileHandle('part.bin')).getFile()).arrayBuffer())];
+      await change({ op: 'move', from: '/mnt/t/one.txt', path: 'sub/moved.txt' });
+      await change(
+        { op: 'remove', path: 'big.bin' },
+        { op: 'remove', path: 'gone' },
+        { op: 'remove', path: 'part.bin' },
+      );
+      out.after = await names(dir);
+      out.known = [...mounted.get('/mnt/t').files.keys()].sort();
+      mounted.get('/mnt/t').ro = true;
+      await change({ op: 'write', path: 'no.txt', data: 'no' });
+      out.readOnly = await names(dir);
+      return out;
+    });
+    if (!got)
+      console.log('INFO folder: this browser cannot write to a folder from the page; only Save changes is tested');
+    else {
+      const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+      const list = ['one.txt', 'sub/', 'sub/two.txt'];
+      check(same(got.written, [list, 'one']), 'folder: new folder and files', got.written);
+      check(got.big && got.count === 5 * 1048576, 'folder: a file of 5 MB arrives whole, in pieces', got.count);
+      check(got.part === 7, 'folder: the worker writes the ranges of a file kept in the browser', got.part);
+      check(
+        same(got.ranges, [0, 0, 2, 3, 4, 0, 0, 0, 8, 9, 0, 0]),
+        'folder: only the ranges change, and the size',
+        got.ranges,
+      );
+      check(same(got.after, ['sub/', 'sub/moved.txt', 'sub/two.txt']), 'folder: move and delete', got.after);
+      check(same(got.known, ['/mnt/t/sub/moved.txt', '/mnt/t/sub/two.txt']), 'folder: the list follows', got.known);
+      check(same(got.readOnly, got.after), 'folder: nothing is written to a read-only one');
+      check(await shows(page, '/mnt/t is read-only here'), 'folder: and the page says so');
+    }
+
+    await page.evaluate(() => {
+      const change = (path, kind, size) => ({ path, kind, size, dir: false });
+      const list = [change('/a.txt', 'new', 3), change('/b.txt', 'changed', 4), change('/c.txt', 'deleted', 0)];
+      window.__uk = { overlays: { '/mnt/o': { changes: () => list, blobOf: async (p) => new Blob([p]) } } };
+      Object.defineProperty(navigator, 'canShare', { value: undefined, configurable: true });
+      saveChanges();
+    });
+    const listed = await page.textContent('#msave-list');
+    check(
+      /new +\/mnt\/o\/a\.txt {2}\(3 bytes\)\nchanged +\/mnt\/o\/b\.txt {2}\(4 bytes\)\ndeleted +\/mnt\/o\/c\.txt\n/.test(
+        listed,
+      ),
+      'folder: Save changes lists them',
+      listed,
+    );
+    const download = page.waitForEvent('download');
+    await page.click('text=Download as .tar');
+    const file = await download;
+    const tar = fs.readFileSync(await file.path());
+    const inTar = [tar.toString('latin1', 0, 7), tar.toString('latin1', 512, 518)];
+    check(
+      file.suggestedFilename() === 'mounted-changes.tar' && inTar.join() === 'o/a.txt,/a.txt',
+      'folder: as a .tar',
+      inTar,
+    );
+    await until(page, 'Downloaded', 3000, async () => (await page.textContent('#msave-msg')) !== '');
+    const said = await page.textContent('#msave-msg');
+    check(said === 'Downloaded mounted-changes.tar.', 'folder: and says what it did', said);
+    await close(page);
+  },
+
+  async memory() {
+    const page = await open(['ok']);
+    await shows(page, 'alpine:~#');
+    await page.goto(URL0 + '?selftest=small');
+    await shows(page, 'alpine:~#');
+    let question = '';
+    page.on('dialog', (d) => {
+      question = d.message();
+      d.accept();
+    });
+    await page.evaluate(() => {
+      const real = setTimeout;
+      window.setTimeout = (f, ms, ...more) => real(f, ms === 20000 ? 0 : ms, ...more); // the 20 s of rest
+      // The shell's side: an answer to every command that the test types.
+      window.testAnswer = (m, emit) => {
+        const mark = m.type === 'key' && /echo (STX\d+E)\$/.exec(m.data);
+        if (!mark) return;
+        const rc = m.data.includes('memtest 384M') ? 1 : 0;
+        const text = `RC=${rc} RAM=300 SWAP=900 BYTES=3000000 WRC=0 DISKMB=11 ZRAMMB=22\r\n${mark[1]}2\r\n`;
+        real(() => emit({ type: 'out', text }), 0);
+      };
+      selfTest(true);
+    });
+    await until(page, 'the result', 20000, async () => /survived/.test(await page.textContent('#st-out')));
+    const result = await page.textContent('#st-out');
+    check(
+      question ===
+        'Test memory on this device until it gives up: about 2 minutes. It types commands into the terminal (let any running ' +
+          'program finish first), downloads 16 MB from the Alpine mirror through the relay, runs programs of 64 MB to 384 MB in ' +
+          'Linux (zram and the swap disk), then asks for more and more memory until Safari says no. Safari will probably CLOSE ' +
+          'THIS TAB near the end: that is the measurement. Linux saves your files first only at the normal steps, so Export what ' +
+          'you need before. Open the page again and Settings shows the result. Continue?',
+      'memory: the question',
+      question,
+    );
+    const steps = result
+      .split('\n')
+      .slice(2)
+      .map((line) => line.split(':')[0]);
+    const all =
+      'internet (minirootfs, ~3 MB)|memtest 64M|memtest 128M|memtest 256M|internet again (minirootfs, ~3 MB)|';
+    check(steps.join('|') === all + 'memtest 384M|room probe|Tab survived every step.', 'memory: every step', steps);
+    check(result.includes('Linux RAM 300 MB, swap 900 MB'), 'memory: what Linux has');
+    check(/memtest 64M: [\d.]+ s, swap disk 11 MB, zram 22 MB, ok/.test(result), 'memory: a step that worked');
+    check(/memtest 384M: .*FAILED \(rc 1\)/.test(result), 'memory: a step that failed');
+    check(result.includes('room probe:  the page took 384 MB more'), 'memory: the room', result.slice(-160));
+    const kept = await stored(page, 'inkshell-selftest-last');
+    check(kept.steps.length === 7 && kept.running === false, 'memory: the result is kept');
+    check((await stored(page, 'inkshell-selftest')) === null, 'memory: the mark of a running test is gone');
+    check(await page.isEnabled('#selftest', { timeout: 1000 }), 'memory: the button works again');
     await close(page);
   },
 };

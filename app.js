@@ -72,6 +72,8 @@ function ukEngine() {
   );
   return fake;
 }
+
+/** Starts Linux: says why when this start uses other settings than the last one, loads the engine, sends it the settings. */
 function start() {
   if (starting || w) return;
   if (ukBooted && new URLSearchParams(location.search).get('reload') !== '0') {
@@ -80,20 +82,7 @@ function start() {
     return;
   }
   starting = true;
-  if (dropNote) {
-    term.write('\x1b[33m[' + dropNote + ']\x1b[0m\r\n');
-    dropNote = '';
-  }
-  if (bootFallback) {
-    term.write(
-      '\x1b[33m[' +
-        bootFallback +
-        ': starting with the safe defaults, ' +
-        DEF_MEM +
-        ' MB of memory, 1 core]\x1b[0m\r\n',
-    );
-    bootFallback = '';
-  }
+  sayStartNotes();
   term.write('\x1b[2m[ .. ] Starting Linux\x1b[0m'); // BOOT-BANNER: the engine rewrites this line (short: one row on a phone)
   bootMark(true);
   bootTail = '';
@@ -105,154 +94,7 @@ function start() {
   w.onmessage = (ev) => {
     const m = ev.data;
     if (m.type === 'done') tails.end(m.boot);
-    if (m.type === 'out') {
-      termOut(m.text);
-      if (cmdRan || cmdBusy) cmdSoon();
-      if (traceTimer) traceTail = (traceTail + traceTxt(m.text)).slice(-1500);
-      if (stCap !== null) stCap = (stCap + m.text).slice(-8000); // item ST1: the self-test reads its command's output
-      if (bootTail !== null) {
-        bootTail = (bootTail + m.text).slice(-200);
-        if (/[$#⇒] ?$/.test(bootTail.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\s+$/, ' '))) {
-          bootTail = null;
-          bootMark(false);
-          aliveMark(true);
-          ukBooted = true;
-          mntRestore().catch(() => {});
-          roomLabBoot();
-          traceDone();
-          bootTries = 0;
-          memSend(false);
-        }
-      }
-    } else if (m.type === 'snap-ask') snapAsk(m);
-    else if (m.type === 'restored') {
-      // TERM-SNAP: the saved machine runs again (no boot, so no prompt to wait for)
-      bootTail = null;
-      bootMark(false);
-      aliveMark(true);
-      ukBooted = true;
-      roomLabBoot();
-      traceDone();
-      bootTries = 0;
-      memSend(false);
-      term.write(
-        '\r\n\x1b[33m[Continued the session saved ' +
-          new Date(m.at).toLocaleString() +
-          '. Programs that were running go on; press Enter for a prompt.]\x1b[0m\r\n',
-      );
-    } else if (m.type === 'file') {
-      if (m.to === 'play') playGot(m);
-      else dlGot(m);
-    } else if (m.type === 'ls') {
-      if (nudgeProbe && m.items && $('dl').hidden) nudgeProbed(m);
-      else dlShow(m);
-    } else if (m.type === 'put-done') {
-      if (pasteDone(m)) return;
-      if (shotDone(m)) return;
-      const u = m.unpack;
-      if (!typeWait)
-        term.write(
-          '\r\n\x1b[2m[' +
-            m.name +
-            (!m.ok
-              ? ': could not be saved in Linux'
-              : u && u.to
-                ? ' unpacked as ' +
-                  u.to +
-                  (u.kept
-                    ? ' (' +
-                      u.kept +
-                      ' file' +
-                      (u.kept > 1 ? 's' : '') +
-                      ' already there kept as ' +
-                      (u.kept > 1 ? 'they were' : 'it was') +
-                      ')'
-                    : '')
-                : ' saved as ' + m.path + (u && u.err ? ' (not unpacked: ' + u.err + ')' : '')) +
-            ']\x1b[0m\r\n',
-        );
-      window.__putDone = (window.__putDone || 0) + 1;
-      if (typeWait) {
-        // FILE-PICK: all files in, then their paths typed at the cursor (no Enter): a prompt asking for a path gets it
-        if (m.ok) typeWait.paths.push("'" + m.path.replace(/'/g, "'\\''") + "'");
-        else typeWait.bad.push(m.name);
-        if (--typeWait.left <= 0) {
-          const t = typeWait;
-          typeWait = null;
-          if (t.bad.length) term.write('\x1b[33m[could not be saved in Linux: ' + t.bad.join(', ') + ']\x1b[0m');
-          if (t.paths.length) {
-            if (t.print) term.write('\r\n\x1b[2m[saved: ' + t.paths.join(' ') + ']\x1b[0m\r\n');
-            else send(t.paths.join(' '));
-          }
-        }
-      }
-    } else if (m.type === 'store') stShow(m);
-    else if (m.type === 'dbg') window.__dbg = m.d;
-    else if (m.type === 'mfetch') mountFetch(m.paths);
-    else if (m.type === 'msync') {
-      syncQ = syncQ.then(() => mountSync(m.root, m.ops));
-    } // one after another: a big file is written in many steps
-    else if (m.type === 'range') {
-      const r = ranges.get(m.id);
-      if (r) {
-        ranges.delete(m.id);
-        r(m);
-      }
-    } else if (m.type === 'saved') term.write('\r\n\x1b[2m[files saved]\x1b[0m\r\n');
-    else if (m.type === 'info') {
-      pref.set('alpine-user', m.user || '');
-    } else if (m.type === 'done' && m.boot && (UKP.cpus || 1) > 1) {
-      // more than 1 core did not boot here: 1 core, still unkernel
-      term.write(
-        '\r\n\x1b[33m[unkernel did not start with ' +
-          UKP.cpus +
-          ' cores (' +
-          (m.error || '?') +
-          '): trying 1 core]\x1b[0m\r\n',
-      );
-      if (w) w.terminate();
-      w = null;
-      UKP.cpus = 1;
-      saveUKP();
-      start();
-    } else if (m.type === 'done' && m.boot && bootTries < 2 && !new URLSearchParams(location.search).has('ukfail')) {
-      // item CAL-RESTART: try again before giving up (iPhone after Calibrate:
-      // the probe's 512 MB was not given back yet when Linux started again, "kernel worker failed to start"; closing the tab fixed it)
-      bootTries++;
-      const wait = bootTries * 5;
-      term.write(
-        '\r\n\x1b[33m[unkernel did not start (' +
-          (m.error || '?') +
-          '): the browser may still be giving memory back; trying again in ' +
-          wait +
-          ' s]\x1b[0m\r\n',
-      );
-      if (w) w.terminate();
-      w = null;
-      setTimeout(() => {
-        if (!w) start();
-      }, wait * 1000);
-    } else if (m.type === 'done' && m.boot) {
-      // unkernel could not start here: say so
-      term.write(
-        '\r\n\x1b[33m[unkernel did not start: ' +
-          (m.error || '?') +
-          ']\x1b[0m\r\nClose other tabs, then Settings > Start (or lower Memory).\r\n',
-      );
-      if (w) w.terminate();
-      w = null;
-      window.__ukFallback = m.error || 'boot';
-      setTimeout(() => {
-        if (!w) openSettings();
-      }, 1500);
-    } else if (m.type === 'done') {
-      term.write('\r\n\x1b[2m[' + (m.error ? 'stopped: ' + m.error : 'Linux ended') + ']\x1b[0m\r\n');
-      if (w) w.terminate();
-      w = null;
-      setTimeout(() => {
-        if (!w) openSettings();
-      }, 1500);
-    }
+    engineMessages[m.type]?.(m);
   };
   fit();
   w.postMessage({
@@ -268,6 +110,182 @@ function start() {
   for (const [root, m] of mounted) {
     w.postMessage({ type: 'mount', root, list: m.list, src: m.src, overlay: !!m.overlay });
   } // mounted before a restart
+}
+function sayStartNotes() {
+  if (dropNote) {
+    term.write('\x1b[33m[' + dropNote + ']\x1b[0m\r\n');
+    dropNote = '';
+  }
+  if (bootFallback) {
+    term.write(
+      '\x1b[33m[' +
+        bootFallback +
+        ': starting with the safe defaults, ' +
+        DEF_MEM +
+        ' MB of memory, 1 core]\x1b[0m\r\n',
+    );
+    bootFallback = '';
+  }
+}
+
+/** What the page does with each message of the engine. */
+const engineMessages = {
+  out: gotOutput,
+  'snap-ask': (m) => snapAsk(m),
+  restored(m) {
+    // TERM-SNAP: the saved machine runs again (no boot, so no prompt to wait for)
+    linuxIsUp(true);
+    term.write(
+      '\r\n\x1b[33m[Continued the session saved ' +
+        new Date(m.at).toLocaleString() +
+        '. Programs that were running go on; press Enter for a prompt.]\x1b[0m\r\n',
+    );
+  },
+  file(m) {
+    if (m.to === 'play') playGot(m);
+    else dlGot(m);
+  },
+  ls(m) {
+    if (nudgeProbe && m.items && $('dl').hidden) nudgeProbed(m);
+    else dlShow(m);
+  },
+  'put-done': gotSavedFile,
+  store: (m) => stShow(m),
+  dbg(m) {
+    window.__dbg = m.d;
+  },
+  mfetch(m) {
+    mountFetch(m.paths);
+  },
+  msync(m) {
+    syncQ = syncQ.then(() => mountSync(m.root, m.ops)); // one after another: a big file is written in many steps
+  },
+  range(m) {
+    const r = ranges.get(m.id);
+    if (r) {
+      ranges.delete(m.id);
+      r(m);
+    }
+  },
+  saved() {
+    term.write('\r\n\x1b[2m[files saved]\x1b[0m\r\n');
+  },
+  info(m) {
+    pref.set('alpine-user', m.user || '');
+  },
+  done: linuxEnded,
+};
+
+function gotOutput(m) {
+  termOut(m.text);
+  if (cmdRan || cmdBusy) cmdSoon();
+  if (traceTimer) traceTail = (traceTail + traceTxt(m.text)).slice(-1500);
+  if (stCap !== null) stCap = (stCap + m.text).slice(-8000); // item ST1: the self-test reads its command's output
+  if (bootTail === null) return;
+  bootTail = (bootTail + m.text).slice(-200);
+  if (!/[$#⇒] ?$/.test(bootTail.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\s+$/, ' '))) return;
+  linuxIsUp(false);
+}
+
+/** The first prompt, or a saved session that runs again (`restored`): this start is a good one. */
+function linuxIsUp(restored) {
+  bootTail = null;
+  bootMark(false);
+  aliveMark(true);
+  ukBooted = true;
+  if (!restored) mntRestore().catch(() => {});
+  roomLabBoot();
+  traceDone();
+  bootTries = 0;
+  memSend(false);
+}
+
+/** A file from this device is in Linux (or could not be saved there). */
+function gotSavedFile(m) {
+  if (pasteDone(m) || shotDone(m)) return;
+  if (!typeWait) saySavedFile(m);
+  window.__putDone = (window.__putDone || 0) + 1;
+  if (typeWait) typeSavedFile(m);
+}
+function saySavedFile(m) {
+  const u = m.unpack;
+  let what = ': could not be saved in Linux';
+  if (m.ok && u && u.to) {
+    what = ' unpacked as ' + u.to;
+    if (u.kept)
+      what +=
+        ' (' +
+        u.kept +
+        (u.kept > 1 ? ' files already there kept as they were)' : ' file already there kept as it was)');
+  } else if (m.ok) what = ' saved as ' + m.path + (u && u.err ? ' (not unpacked: ' + u.err + ')' : '');
+  term.write('\r\n\x1b[2m[' + m.name + what + ']\x1b[0m\r\n');
+}
+// FILE-PICK: all files in, then their paths typed at the cursor (no Enter): a prompt asking for a path gets it
+function typeSavedFile(m) {
+  if (m.ok) typeWait.paths.push("'" + m.path.replace(/'/g, "'\\''") + "'");
+  else typeWait.bad.push(m.name);
+  if (--typeWait.left > 0) return;
+  const t = typeWait;
+  typeWait = null;
+  if (t.bad.length) term.write('\x1b[33m[could not be saved in Linux: ' + t.bad.join(', ') + ']\x1b[0m');
+  if (!t.paths.length) return;
+  if (t.print) term.write('\r\n\x1b[2m[saved: ' + t.paths.join(' ') + ']\x1b[0m\r\n');
+  else send(t.paths.join(' '));
+}
+
+/** Linux ended, or did not start (m.boot): then again with 1 core, then twice after a wait, then Settings. */
+function linuxEnded(m) {
+  const tryAgain = m.boot && bootTries < 2 && !new URLSearchParams(location.search).has('ukfail');
+  if (m.boot && (UKP.cpus || 1) > 1) startWithOneCore(m);
+  else if (tryAgain) startLater(m);
+  else {
+    if (m.boot)
+      term.write(
+        '\r\n\x1b[33m[unkernel did not start: ' +
+          (m.error || '?') +
+          ']\x1b[0m\r\nClose other tabs, then Settings > Start (or lower Memory).\r\n',
+      );
+    else term.write('\r\n\x1b[2m[' + (m.error ? 'stopped: ' + m.error : 'Linux ended') + ']\x1b[0m\r\n');
+    dropEngine();
+    if (m.boot) window.__ukFallback = m.error || 'boot';
+    setTimeout(() => {
+      if (!w) openSettings();
+    }, 1500);
+  }
+}
+function dropEngine() {
+  if (w) w.terminate();
+  w = null;
+}
+function startWithOneCore(m) {
+  term.write(
+    '\r\n\x1b[33m[unkernel did not start with ' +
+      UKP.cpus +
+      ' cores (' +
+      (m.error || '?') +
+      '): trying 1 core]\x1b[0m\r\n',
+  );
+  dropEngine();
+  UKP.cpus = 1;
+  saveUKP();
+  start();
+}
+// item CAL-RESTART: try again before giving up (iPhone after Calibrate:
+// the probe's 512 MB was not given back yet when Linux started again, "kernel worker failed to start"; closing the tab fixed it)
+function startLater(m) {
+  bootTries++;
+  const wait = bootTries * 5;
+  term.write(
+    '\r\n\x1b[33m[unkernel did not start (' +
+      (m.error || '?') +
+      '): the browser may still be giving memory back; trying again in ' +
+      wait +
+      ' s]\x1b[0m\r\n',
+  );
+  dropEngine();
+  setTimeout(() => {
+    if (!w) start();
+  }, wait * 1000);
 }
 
 addEventListener('resize', () => fit());

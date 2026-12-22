@@ -167,121 +167,26 @@ async function selfTest(full) {
     alert('Start Linux first and wait for the prompt.');
     return;
   }
-  const fullTxt =
-    'runs programs of ' +
-    (ST_SMALL ? '64 MB to 384 MB' : "150 MB to 4 GB (about 9 GB written to this device's storage and erased)") +
-    ' in Linux (zram and the swap disk), then asks for more and more memory until Safari says no. Safari will ' +
-    'probably CLOSE THIS TAB near the end: that is the measurement. Linux saves your files first only at the ' +
-    'normal steps, so Export what you need before. Open the page again and Settings shows the result.';
-  const quickTxt =
-    "runs programs of 150 MB to 1 GB in Linux (zram and the swap disk; about 2 GB written to this device's storage and erased). The tab should stay open.";
-  if (
-    !confirm(
-      'Test memory on this device' +
-        (full ? ' until it gives up' : '') +
-        ': about ' +
-        (ST_SMALL ? 2 : full ? 10 : 3) +
-        ' minutes. It types commands into the terminal (let any running program finish first), downloads ' +
-        (ST_SMALL ? 16 : 128) +
-        ' MB from the Alpine mirror through the relay, ' +
-        (full || ST_SMALL ? fullTxt : quickTxt) +
-        ' Continue?',
-    )
-  )
-    return;
+  if (!confirm(stQuestion(full))) return;
   $('selftest').disabled = true;
   $('selftest-full').disabled = true;
   const r = { at: Date.now(), small: ST_SMALL, full: !!full, running: true, steps: [] };
-  const save = (step) => {
-    r.step = step;
-    stSet(ST_KEY, r);
-    memtShow(r);
-  };
   try {
-    save('info');
+    stSave(r, 'info');
     const inf = await stRun(
       "echo RAM=$(awk '/MemTotal/{print int($2/1024)}' /proc/meminfo) SWAP=$(awk '/SwapTotal/{print int($2/1024)}' /proc/meminfo)",
       30000,
     );
     r.info = { ram: stVal(inf, 'RAM'), swap: stVal(inf, 'SWAP') };
-    const net = async (name) => {
-      save(name);
-      const t0 = Date.now();
-      const t = await stRun(
-        ST_DW +
-          'n=$( { timeout 600 wget -O - ' +
-          ST_NET +
-          ' 2>/tmp/st-wg; echo $? > /tmp/st-rc; } | wc -c); echo BYTES=$n WRC=$(cat /tmp/st-rc); echo ' +
-          'WERR=$(grep -v "^Connecting\\|^saving\\|^ *$" /tmp/st-wg | tail -n 1 | tr -c "A-Za-z0-9.:%/_-" " " | cut -c1-90)' +
-          ST_DE,
-        660000,
-      );
-      const s = (Date.now() - t0) / 1000,
-        b = stVal(t, 'BYTES'),
-        ok = stVal(t, 'WRC') === 0 && b > 1 << 20;
-      r.steps.push({
-        name,
-        s: +s.toFixed(1),
-        mbs: b ? +(b / 1048576 / s).toFixed(2) : null,
-        disk: stVal(t, 'DISKMB'),
-        zram: stVal(t, 'ZRAMMB'),
-        ok,
-        why: t == null ? 'no answer' : !ok ? 'got ' + b + ' bytes, wget rc ' + stVal(t, 'WRC') + stNetWhy(t) : '',
-      });
-    };
-    const mt = async (sz) => {
-      const name = 'memtest ' + sz;
-      save(name);
-      const t0 = Date.now();
-      const t = await stRun(
-        ST_DW + 'memtest ' + sz + ' > /tmp/st-mt 2>&1 || e=$?; tail -n 1 /tmp/st-mt' + ST_DE,
-        900000,
-      );
-      r.steps.push({
-        name,
-        s: +((Date.now() - t0) / 1000).toFixed(1),
-        disk: stVal(t, 'DISKMB'),
-        zram: stVal(t, 'ZRAMMB'),
-        ok: stVal(t, 'RC') === 0,
-        why: t == null ? 'no answer' : 'rc ' + stVal(t, 'RC'),
-      });
-    };
-    await net('internet ' + ST_NET_MB);
-    for (const sz of ST_SMALL ? ['64M', '128M', '256M'] : ['150M', '250M', '450M', '768M']) await mt(sz);
-    await net('internet again ' + ST_NET_MB);
-    for (const sz of ST_SMALL ? ['384M'] : full ? ['1G', '2G', '3G', '4G'] : ['1G']) await mt(sz); // past the RAM, through swap (full: until it fails)
+    await stNetStep(r, 'internet ' + ST_NET_MB);
+    for (const sz of ST_SMALL ? ['64M', '128M', '256M'] : ['150M', '250M', '450M', '768M']) await stMemStep(r, sz);
+    await stNetStep(r, 'internet again ' + ST_NET_MB);
+    // past the RAM, through swap (full: until it fails)
+    for (const sz of ST_SMALL ? ['384M'] : full ? ['1G', '2G', '3G', '4G'] : ['1G']) await stMemStep(r, sz);
     if (full || ST_SMALL) {
-      save('rest 20 s');
+      stSave(r, 'rest 20 s');
       await new Promise((x) => setTimeout(x, 20000));
-      save('room probe 0 MB');
-      const room = await new Promise((res) => {
-        const c = new Worker('probe-worker.js?v=3');
-        const end = (v) => {
-          c.terminate();
-          res(v);
-        };
-        const to = setTimeout(() => end({ mb: 0, err: 'timeout' }), 300000);
-        c.onmessage = (ev) => {
-          const d = ev.data;
-          if (d.type !== 'calib') return;
-          if (d.done) {
-            clearTimeout(to);
-            end(d);
-          } else save('room probe ' + (d.mb - 1) + ' MB (the page asked Safari for that much more)');
-        };
-        c.onerror = () => {
-          clearTimeout(to);
-          end({ mb: 0, err: 'error' });
-        };
-        c.postMessage({ type: 'calibrate', maxMb: ST_SMALL ? 256 : 4096 });
-      });
-      r.steps.push({
-        name: 'room probe',
-        room: Math.max(0, (room.mb || 1) - 1),
-        capped: !!room.capped,
-        ok: !room.err,
-        why: room.err || '',
-      });
+      await stRoomStep(r);
     }
   } catch (e) {
     r.steps.push({ name: 'error', ok: false, why: String((e && e.message) || e).slice(0, 80) });
@@ -293,6 +198,107 @@ async function selfTest(full) {
   memtShow(r);
   $('selftest').disabled = false;
   $('selftest-full').disabled = false;
+}
+/** The text of the question before the test starts. */
+function stQuestion(full) {
+  const fullTxt =
+    'runs programs of ' +
+    (ST_SMALL ? '64 MB to 384 MB' : "150 MB to 4 GB (about 9 GB written to this device's storage and erased)") +
+    ' in Linux (zram and the swap disk), then asks for more and more memory until Safari says no. Safari will ' +
+    'probably CLOSE THIS TAB near the end: that is the measurement. Linux saves your files first only at the ' +
+    'normal steps, so Export what you need before. Open the page again and Settings shows the result.';
+  const quickTxt =
+    "runs programs of 150 MB to 1 GB in Linux (zram and the swap disk; about 2 GB written to this device's storage and erased). The tab should stay open.";
+  return (
+    'Test memory on this device' +
+    (full ? ' until it gives up' : '') +
+    ': about ' +
+    (ST_SMALL ? 2 : full ? 10 : 3) +
+    ' minutes. It types commands into the terminal (let any running program finish first), downloads ' +
+    (ST_SMALL ? 16 : 128) +
+    ' MB from the Alpine mirror through the relay, ' +
+    (full || ST_SMALL ? fullTxt : quickTxt) +
+    ' Continue?'
+  );
+}
+/** Keeps the result so far and the name of the step that starts now: a tab closed here leaves both behind. */
+function stSave(r, step) {
+  r.step = step;
+  stSet(ST_KEY, r);
+  memtShow(r);
+}
+/** One step: a download through the relay. */
+async function stNetStep(r, name) {
+  stSave(r, name);
+  const t0 = Date.now();
+  const t = await stRun(
+    ST_DW +
+      'n=$( { timeout 600 wget -O - ' +
+      ST_NET +
+      ' 2>/tmp/st-wg; echo $? > /tmp/st-rc; } | wc -c); echo BYTES=$n WRC=$(cat /tmp/st-rc); echo ' +
+      'WERR=$(grep -v "^Connecting\\|^saving\\|^ *$" /tmp/st-wg | tail -n 1 | tr -c "A-Za-z0-9.:%/_-" " " | cut -c1-90)' +
+      ST_DE,
+    660000,
+  );
+  const s = (Date.now() - t0) / 1000,
+    b = stVal(t, 'BYTES'),
+    ok = stVal(t, 'WRC') === 0 && b > 1 << 20;
+  r.steps.push({
+    name,
+    s: +s.toFixed(1),
+    mbs: b ? +(b / 1048576 / s).toFixed(2) : null,
+    disk: stVal(t, 'DISKMB'),
+    zram: stVal(t, 'ZRAMMB'),
+    ok,
+    why: t == null ? 'no answer' : !ok ? 'got ' + b + ' bytes, wget rc ' + stVal(t, 'WRC') + stNetWhy(t) : '',
+  });
+}
+/** One step: a program that uses `sz` of memory. */
+async function stMemStep(r, sz) {
+  const name = 'memtest ' + sz;
+  stSave(r, name);
+  const t0 = Date.now();
+  const t = await stRun(ST_DW + 'memtest ' + sz + ' > /tmp/st-mt 2>&1 || e=$?; tail -n 1 /tmp/st-mt' + ST_DE, 900000);
+  r.steps.push({
+    name,
+    s: +((Date.now() - t0) / 1000).toFixed(1),
+    disk: stVal(t, 'DISKMB'),
+    zram: stVal(t, 'ZRAMMB'),
+    ok: stVal(t, 'RC') === 0,
+    why: t == null ? 'no answer' : 'rc ' + stVal(t, 'RC'),
+  });
+}
+/** The last step: a worker asks the browser for more and more memory until it says no. */
+async function stRoomStep(r) {
+  stSave(r, 'room probe 0 MB');
+  const room = await new Promise((res) => {
+    const c = new Worker('probe-worker.js?v=3');
+    const end = (v) => {
+      c.terminate();
+      res(v);
+    };
+    const to = setTimeout(() => end({ mb: 0, err: 'timeout' }), 300000);
+    c.onmessage = (ev) => {
+      const d = ev.data;
+      if (d.type !== 'calib') return;
+      if (d.done) {
+        clearTimeout(to);
+        end(d);
+      } else stSave(r, 'room probe ' + (d.mb - 1) + ' MB (the page asked Safari for that much more)');
+    };
+    c.onerror = () => {
+      clearTimeout(to);
+      end({ mb: 0, err: 'error' });
+    };
+    c.postMessage({ type: 'calibrate', maxMb: ST_SMALL ? 256 : 4096 });
+  });
+  r.steps.push({
+    name: 'room probe',
+    room: Math.max(0, (room.mb || 1) - 1),
+    capped: !!room.capped,
+    ok: !room.err,
+    why: room.err || '',
+  });
 }
 $('selftest').onclick = () => {
   selfTest(false);

@@ -36,7 +36,7 @@ Offline matters because the target use is a tablet used away from a desk: after 
 
 ```mermaid
 flowchart TB
-  subgraph Page["Page: index.html, app.js"]
+  subgraph Page["Page: index.html, app.js, app/"]
     UI["xterm.js terminal plus menus: Files, Store, Mount, Settings, Monitor, About"]
     UKJS["unkernel.js: boot, relay choice, swap plan, storage"]
     MNT["mnt-fs.js: 9p file system for the mount folder"]
@@ -77,7 +77,7 @@ flowchart TB
 
 ### 2.2 Element by element
 
-**Page (`index.html`, `app.js`).** A normal web page. The terminal is xterm.js 5.3.0 (MIT, `vendor/xterm.js`). `app.js` builds the three-line menu: Files (upload, download, view, edit), Export/Import, Mount, WASM programs (the "Store"), Settings (memory, swap, cores, network), Monitor, About. It also holds the engine choice: `UK_DEFAULT = true`, so the unkernel is the default in every browser that has JSPI and memory64 (owner decision 29/11, WebKit since #179). If the browser lacks them or boot fails, the page falls back to the reserve engine (section 2.8).
+**Page (`index.html`, `app.js`, `app/`).** A normal web page. The terminal is xterm.js 5.3.0 (MIT, `vendor/xterm.js`). The page's code is in plain scripts by subject in `app/` (each starts with what it is for and what it uses); `app.js` loads last, starts Linux and handles the engine's messages. Together they build the three-line menu: Files (upload, download, view, edit), Export/Import, Mount, WASM programs (the "Store"), Settings (memory, swap, cores, network), Monitor, About. It also holds the engine choice: `UK_DEFAULT = true`, so the unkernel is the default in every browser that has JSPI and memory64 (owner decision 29/11, WebKit since #179). If the browser lacks them or boot fails, the page falls back to the reserve engine (section 2.8).
 
 **Engine: unkernel.** [pithings/unkernel](https://github.com/pithings/unkernel) is a real Linux kernel compiled to WebAssembly (aarch64, with a guest of Alpine Linux 3.24 aarch64, `vendor/unkernel/alpine.erofs`). The vendored version is `0.3.0-261211-8c60aa6` (file `vendor/unkernel/VERSION`, and the unkernel row of `THIRD_PARTY_LICENSES.md`). The SDK is MIT; `unkernel.wasm` (the kernel) is GPL-2.0. Since item S2 the kernel is rebuilt in GitHub Actions (`uk-kernel.yml`) with swap and later zram support; see `vendor/unkernel/KERNEL` and `kernel-config.diff`. It needs WebAssembly JSPI. The vendored kernel imports a 32-bit memory (`env.memory`, limits flags 0x1), so memory64 is not needed; the owner's iPad Safari reports memory64 "no" (bench/xeos.html, 13/12) and runs it. Measured support [CI-WebKit 27.2]: JSPI yes, memory64 yes, `SharedArrayBuffer` only with COOP+COEP, OPFS quota 1000 MB, no `showDirectoryPicker`, no `performance.memory` (M8). Safari and iPadOS 27 have JSPI (owner confirmed on iPadOS 27, M0).
 
