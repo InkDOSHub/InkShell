@@ -1,4 +1,5 @@
 # ADCS/SBCS: the carry out of adding the carry in is lost
+# mode: omg
 # expect: (ADCS|SBCS).*nzcv
 diff --git a/src/a64/jit/alu.zig b/src/a64/jit/alu.zig
 index 39319fb..c0ce974 100644
