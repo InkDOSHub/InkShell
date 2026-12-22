@@ -168,14 +168,15 @@ function extentStore() {
     for (let again = false; ; again = true) {
       const p = db(), d = await p;
       if (!d) throw err('EIO', 'no IndexedDB');
+      let t = null;
       try {
-        const t = d.transaction('ext', mode), end = mode === 'readwrite' && new Promise((res, rej) => { t.oncomplete = res; t.onabort = () => rej(t.error || err('EIO')); });
+        t = d.transaction('ext', mode); const end = mode === 'readwrite' && new Promise((res, rej) => { t.oncomplete = res; t.onabort = () => rej(t.error || err('EIO')); });
         if (end) end.catch(() => {});
         const v = await req(fn(t.objectStore('ext')));
         if (end) await end; // a full storage can fail only here, at the commit
         return v;
       } catch (e) {
-        if (again || (e && e.name === 'QuotaExceededError')) throw e;
+        if (again || [e, t && t.error].some((x) => x && x.name === 'QuotaExceededError')) throw e; // full: some browsers say so only on the transaction
         if (dbp === p) dbp = null;
       }
     }

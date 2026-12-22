@@ -433,7 +433,7 @@ export function serveInkWasi(vsock, opts = {}) {
       try { if (shared) await runShared(prog, start, srv); else runViaServiceWorker(prog, start, srv); }
       catch (err) { srv.log && srv.log('launch: ' + err); if (!prog.ended) await fail('inkwasi: could not start this program: ' + (err && err.message || err), 126); }
     };
-    if (shared || bc) launch();
+    if (shared || bc) await launch(); // an error goes to the listener's catch
     else await fail('inkwasi: this page cannot run WebAssembly programs (no SharedArrayBuffer and no service worker session)', 126);
   };
   const listener = vsock.listen(port, (conn) => { const at0 = {}; onConn(conn, at0).catch((err) => { srv.log && srv.log('inkwasi: ' + err); if (at0.prog) at0.prog.end(); try { conn.close(); } catch {} }); });
