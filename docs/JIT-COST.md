@@ -265,7 +265,7 @@ A browser gives none of these, and an AOT cache does not bring them back. Taking
    - Warm-up is mostly interpreted code (2.4x slower), not compiling, which is 4-4.6% of a run.
 3. **Calls and returns: the bench mostly measures hops inside one region, about 15-18 cycles each.** A module transfer costs about 65 cycles.
    - RET cache: real programs -1 to -4%.
-   - Wasm tail calls: off on iPhone for speed, not because of a bug.
+   - Wasm tail calls: upstream turns them off on iPhone for speed. **Correction 22/12:** for us there is also a bug: with them on, the iPad's tab died about 2 s into every start (IPAD-JIT, #556, iPadOS 27.2.1). Test them on a phone only without the user's disk.
      - Upstream measured on an iPhone: Perl 2-11% faster, the regex test 13% slower.
      - It can be tested without a rebuild by setting the global `KW_JIT_TAIL=1`.
    - Guest BL/RET as wasm call/return loses even with AOT.
