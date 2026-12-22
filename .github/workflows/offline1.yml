@@ -4,6 +4,9 @@ on:
   pull_request:
     paths: ['sw.js', 'unkernel.js', 'app.js', 'index.html', 'tests/offline1.mjs', '.github/workflows/offline1.yml']
   workflow_dispatch:
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: ${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
 jobs:
   offline1:
     name: offline1

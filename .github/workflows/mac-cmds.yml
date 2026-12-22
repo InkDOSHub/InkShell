@@ -1,12 +1,12 @@
 name: MAC-CMDS say caffeinate ssh
 # Item MAC-CMDS: macOS Terminal commands on the unkernel page: say (speechSynthesis), caffeinate (Wake Lock), ssh (apk openssh-client via the CI relay).
 on:
-  push:
-    branches: ['claude/**']
-    paths: ['tests/mac-cmds.mjs', '.github/workflows/mac-cmds.yml', 'overlay/usr/local/bin/say', 'overlay/usr/local/bin/caffeinate']
   pull_request:
     paths: ['tests/mac-cmds.mjs', '.github/workflows/mac-cmds.yml', 'overlay/usr/local/bin/say', 'overlay/usr/local/bin/caffeinate']
   workflow_dispatch:
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: ${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
 jobs:
   mac:
     runs-on: ubuntu-24.04

@@ -4,6 +4,9 @@ on:
   pull_request:
     paths: ['tests/s4-giveback.mjs', '.github/workflows/s4-giveback.yml', 'unkernel.js', 'overlay.tar', 'app.js', 'vendor/unkernel/unkernel.wasm']
   workflow_dispatch:
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: ${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
 jobs:
   s4:
     # item DATA-OPFS2: idb = /data in IndexedDB (?dataopfs=0, the swap give-back alone); opfs = the WebKit default (/data in OPFS)

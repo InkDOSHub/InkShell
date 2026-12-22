@@ -1,12 +1,12 @@
 name: STORAGE-DENIED the terminal starts with browser storage refused
 # Item CLEANUP-STORAGE: localStorage/sessionStorage that throw (site data blocked) must not stop the boot (CI WebKit).
 on:
-  push:
-    branches: ['claude/**']
-    paths: ['tests/storage-denied.mjs', '.github/workflows/storage-denied.yml', 'unkernel.js']
   pull_request:
     paths: ['tests/storage-denied.mjs', '.github/workflows/storage-denied.yml', 'unkernel.js']
   workflow_dispatch:
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: ${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
 jobs:
   storagedenied:
     runs-on: ubuntu-24.04

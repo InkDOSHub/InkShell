@@ -6,6 +6,9 @@ on:
     branches: ['claude/jit-build-*', 'claude/jit2-*']
     paths: ['vendor/unkernel-jit2/**', 'tools/jit2/**', '.github/workflows/jit2-check.yml']
   workflow_dispatch:
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: ${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
 jobs:
   page-jit2:
     runs-on: ubuntu-24.04

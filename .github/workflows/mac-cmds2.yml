@@ -1,12 +1,12 @@
 name: MAC-CMDS2 defaults plutil textutil afplay pmset xattr sips networkQuality
 # Item MAC-CMDS2: more macOS Terminal commands on the unkernel page (CI WebKit, through the CI relay).
 on:
-  push:
-    branches: ['claude/**']
-    paths: ['tests/mac-cmds2.mjs', '.github/workflows/mac-cmds2.yml', 'overlay/usr/local/bin/defaults', 'overlay/usr/local/bin/plutil', 'overlay/usr/local/bin/textutil', 'overlay/usr/local/bin/afplay', 'overlay/usr/local/bin/pmset', 'overlay/usr/local/bin/xattr', 'overlay/usr/local/bin/sips', 'overlay/usr/local/bin/networkQuality', 'overlay/usr/local/bin/softwareupdate']
   pull_request:
     paths: ['tests/mac-cmds2.mjs', '.github/workflows/mac-cmds2.yml', 'overlay/usr/local/bin/defaults', 'overlay/usr/local/bin/plutil', 'overlay/usr/local/bin/textutil', 'overlay/usr/local/bin/afplay', 'overlay/usr/local/bin/pmset', 'overlay/usr/local/bin/xattr', 'overlay/usr/local/bin/sips', 'overlay/usr/local/bin/networkQuality', 'overlay/usr/local/bin/softwareupdate']
   workflow_dispatch:
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: ${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
 jobs:
   mac:
     runs-on: ubuntu-24.04

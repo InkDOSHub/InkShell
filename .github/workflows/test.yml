@@ -9,8 +9,8 @@ on:
   pull_request:
     paths-ignore: ['**.md', 'docs/**', 'LICENSE*', 'THIRD_PARTY_LICENSES*', '.github/prints/**']
   workflow_dispatch:
-concurrency: # a new push to the same PR stops the older run
-  group: test-${{ github.event.pull_request.number || github.ref }}
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: ${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
   cancel-in-progress: true
 jobs:
   test:
@@ -53,6 +53,8 @@ jobs:
         run: |
           if [ -n "${{ github.base_ref }}" ]; then export BASE=origin/${{ github.base_ref }}; fi
           node tools/check-versions.mjs
+      - name: Workflows stop superseded runs and do not run twice (CI-DIET)
+        run: node tools/check-workflows.mjs
       - name: Check overlay/etc/inksoc/wasm-catalog
         run: sh tools/check-wasm-catalog.sh
       - name: overlay.tar matches overlay/

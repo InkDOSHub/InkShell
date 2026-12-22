@@ -10,6 +10,9 @@ on:
       variants: { description: 'comma list of URL variants', default: 'default,wt0' }
       old_ref: { description: 'commit for the variants NAME@old=1 (two versions on one runner)', default: '' }
       prof: { description: '0 = without ?ukprof=1', default: '1' }
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: ${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
 jobs:
   perf-game:
     runs-on: ubuntu-24.04

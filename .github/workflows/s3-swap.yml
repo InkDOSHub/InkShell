@@ -6,6 +6,9 @@ on:
   pull_request:
     paths: ['tests/s3-swap.mjs', '.github/workflows/s3-swap.yml', 'unkernel.js', 'overlay.tar', 'vendor/unkernel/unkernel.wasm']
   workflow_dispatch:
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: ${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
 jobs:
   s3:
     # item TAB-LIMIT: guest RAM 320 (default) vs bigger, to size it for the measured tab limits (iPhone ~2 GB, iPad ~3 GB)

@@ -2,12 +2,12 @@ name: DISK-WK data disk stays persistent after reload / other tab / reopen; past
 # Item DISK-WK (owner's iPhone 20/12: "data disk: not attached persistently: InvalidStateError" after reloads, installs
 # lost; paste sometimes freezes). tests/disk-wk.mjs on the real page (unkernel, ?net=0), one profile kept on disk.
 on:
-  push:
-    branches: ['claude/disk-wk-*']
-    paths: ['tests/disk-wk.mjs', '.github/workflows/disk-wk.yml', 'tools/patch-unkernel-opfs.mjs', 'vendor/unkernel/web.mjs']
   pull_request:
     paths: ['tests/disk-wk.mjs', '.github/workflows/disk-wk.yml', 'tools/patch-unkernel-opfs.mjs', 'vendor/unkernel/web.mjs']
   workflow_dispatch:
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: ${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
 jobs:
   disk-wk:
     runs-on: ubuntu-24.04

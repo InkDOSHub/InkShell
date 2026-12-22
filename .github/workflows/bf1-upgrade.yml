@@ -5,8 +5,8 @@ on:
   pull_request:
     paths: ['unkernel.js', 'app.js', 'overlay/usr/local/sbin/inksoc-uk-setup', 'tests/bf1-upgrade.mjs', '.github/workflows/bf1-upgrade.yml']
   workflow_dispatch:
-concurrency:
-  group: bf1-${{ github.event.pull_request.number || github.ref }}
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: ${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
   cancel-in-progress: true
 jobs:
   upgrade:
