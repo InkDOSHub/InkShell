@@ -29,7 +29,9 @@ jobs:
         with: { node-version: 24 }
       - name: Playwright 1.65.1 (WebKit)
         timeout-minutes: 12
-        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
+        uses: ./.github/actions/playwright
+        with:
+          browsers: webkit
       - name: RAM-BIG [CI-WebKit] ${{ matrix.device || 'desktop' }} coi ${{ matrix.coi }}
         timeout-minutes: 35
         env: { BROWSER: webkit, MEM: '0', DEVICE: '${{ matrix.device }}', WANT: '${{ matrix.want }}', COI: '${{ matrix.coi }}', LAPS: '2' }

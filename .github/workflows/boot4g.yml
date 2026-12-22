@@ -25,7 +25,9 @@ jobs:
         run: node --check tests/boot4g.mjs && node --check sw.js && node --check unkernel.js
       - name: Playwright 1.65.1 (WebKit)
         timeout-minutes: 12
-        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
+        uses: ./.github/actions/playwright
+        with:
+          browsers: webkit
       - name: Slow-network boot old vs new, UPDATE button [CI-WebKit]
         timeout-minutes: 15
         shell: bash
