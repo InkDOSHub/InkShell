@@ -21,9 +21,9 @@ onmessage = async (ev) => {
     const body = pack(h, data);
     for (let i = 0; ; i++) {
       const t0 = dbg ? performance.now() : 0, q = new XMLHttpRequest();
-      let ok = false;
-      try { q.open('POST', url, false); q.responseType = 'arraybuffer'; q.send(body); ok = q.status === 200; if (!ok) why = 'HTTP ' + q.status; } catch (e) { why = String(e && (e.name || e.message) || e); }
-      if (!ok && why === 'HTTP 504') return { h: { pending: 1, late: 1 } }; // item WASI-FREEZE: see sys1
+      let ok = false, late = false;
+      try { q.open('POST', url, false); q.responseType = 'arraybuffer'; q.send(body); ok = q.status === 200; if (!ok) why = 'HTTP ' + q.status; late = q.status === 504 && !!q.getResponseHeader('x-ink-late'); } catch (e) { why = String(e && (e.name || e.message) || e); }
+      if (late) return { h: { pending: 1, late: 1 } }; // item WASI-FREEZE: see sys1; only sw.js's own 504, not a web server's
       if (!ok && why.startsWith('HTTP')) throw new Exit(-1);
       if (ok) { if (dbg) { calls.n++; calls.ms += performance.now() - t0; } return unpack(new Uint8Array(q.response)); }
       if (i >= 6) throw new Exit(-1);
