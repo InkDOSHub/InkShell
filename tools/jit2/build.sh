@@ -4,7 +4,7 @@
 #   tools/jit2/build.sh base   upstream at the vendored commit, no patches: must match vendor/unkernel/unkernel.wasm
 #   tools/jit2/build.sh jit2   the same commit plus tools/jit2/patches/*.patch (kwemu sources only, include/kw_emu.h
 #                              untouched, so the bundle pairs with the vendored web.mjs)
-#   tools/jit2/build.sh stats  jit2 with kwemu's counters (-Dkwemu-stats), 1 CPU, for measuring only (JIT-HOPS): the bundle stays
+#   tools/jit2/build.sh stats  jit2 plus tools/jit2/stats/ with kwemu's counters (-Dkwemu-stats), 1 CPU, for measuring only (JIT-HOPS): the bundle stays
 #                              in the work tree ($JIT2_WORK/unkernel-stats.wasm), never in vendor/
 # Needs (as in upstream's release.yml): clang/lld/llvm 22, cmake, ninja, flex, bison, bc, m4, e2fsprogs, patch, meson,
 # pkg-config, zig 0.16.0, node, pnpm. Work tree: $JIT2_WORK (default ./.jit2-work, gitignored by the workflow's runner).
@@ -23,6 +23,7 @@ git -C "$W/uk" clean -qfdx -e vendor -e zig-out -e .zig-cache -e node_modules
 if [ "$MODE" != base ]; then
   for p in "$here"/patches/*.patch; do git -C "$W/uk" apply --whitespace=nowarn "$p"; echo "applied $(basename "$p")"; done
 fi
+if [ "$MODE" = stats ]; then git -C "$W/uk" apply --whitespace=nowarn "$here"/stats/*.patch; echo "applied stats/"; fi
 cd "$W/uk"
 export KW_RELEASE=1 KW_SMP=1
 zig build -Dkwemu-jit=true -Dcpu=baseline
