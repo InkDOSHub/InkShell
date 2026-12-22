@@ -1,0 +1,17 @@
+# ADCS/SBCS: the carry out of adding the carry in is lost
+# expect: (ADCS|SBCS).*nzcv
+diff --git a/src/a64/jit/alu.zig b/src/a64/jit/alu.zig
+index 39319fb..c0ce974 100644
+--- a/src/a64/jit/alu.zig
++++ b/src/a64/jit/alu.zig
+@@ -800,10 +800,6 @@ fn adc(e: *Emit, o: Op, at: At) void {
+     e.get(t_s);
+     e.get(t_a);
+     e.op(W.i64_lt_u);
+-    e.get(t_r);
+-    e.get(t_s);
+-    e.op(W.i64_lt_u);
+-    e.op(W.i32_or);
+     e.op(W.i64_ext_u);
+     e.k64(29);
+     e.op(W.i64_shl);
