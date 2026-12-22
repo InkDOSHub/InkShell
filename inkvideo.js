@@ -480,7 +480,9 @@ export function main({ args, sys, base: BASE, size: SIZE, inline }) {
     if (ofd >= 0) io.close(ofd);
     const s = (performance.now() - t0) / 1000;
     say(
-      `${trans ? 'transcoded' : 'decoded'} ${frames} frames ${sw}x${sh}${w !== sw || h !== sh ? ` -> ${w}x${h}` : ''} ${src.codec} (${hwUsed}) in ${s.toFixed(2)} s: ${(frames / Math.max(s, 1e-3)).toFixed(1)} fps` +
+      `${trans ? 'transcoded' : 'decoded'} ${frames} frames ` +
+        `${sw}x${sh}${w !== sw || h !== sh ? ` -> ${w}x${h}` : ''} ${src.codec} (${hwUsed}) in ${s.toFixed(2)} ` +
+        `s: ${(frames / Math.max(s, 1e-3)).toFixed(1)} fps` +
         (trans
           ? `, ${ecodec} ${outBytes} bytes${mux ? ' in MP4' : ''}${acount ? `, audio ${src.audio.etype} copied (${acount} samples)` : ''}`
           : ofd >= 0

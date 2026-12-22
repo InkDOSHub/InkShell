@@ -4,7 +4,9 @@
 // pypi.org); the browser does the TLS, which the guest cannot. It is a "JS program" like inkvideo (wasi.js jsProgram): the
 // stub /usr/local/bin/dl is a wasm module with only a custom section "inkshell.js" = "dl".
 export const HOSTS = ['registry.npmjs.org', 'files.pythonhosted.org', 'pypi.org'];
-const USAGE = `usage: dl [-s] URL [OUT]   download URL (https, hosts: ${HOSTS.join(', ')}) through the browser into OUT (default: the URL's file name)\n  -s  one streamed request instead of 2 MB range requests (more memory garbage in the page)\n`;
+const USAGE =
+  `usage: dl [-s] URL [OUT]   download URL (https, hosts: ${HOSTS.join(', ')}) through the browser into OUT ` +
+  `(default: the URL's file name)\n  -s  one streamed request instead of 2 MB range requests (more memory garbage in the page)\n`;
 const enc = new TextEncoder();
 const MB = 1048576;
 const PIECE = 2 * MB; // range mode: one request and one guest write per piece (the piece is the only buffer)
@@ -44,7 +46,8 @@ export function main({ args, sys, base: BASE, size: SIZE }) {
   }
   if (u.protocol !== 'https:' || !HOSTS.includes(u.hostname)) {
     err(
-      `${u.hostname}: not on the list of hosts the browser can fetch (${HOSTS.join(', ')}); they send CORS headers, others do not. Use: wget ${u.protocol === 'https:' ? 'http://...' : url} (slower, no https)`,
+      `${u.hostname}: not on the list of hosts the browser can fetch (${HOSTS.join(', ')}); they send CORS ` +
+        `headers, others do not. Use: wget ${u.protocol === 'https:' ? 'http://...' : url} (slower, no https)`,
     );
     return 2;
   }
@@ -127,7 +130,8 @@ export function main({ args, sys, base: BASE, size: SIZE }) {
       const now = performance.now();
       if (now - lastP >= 2000) {
         say(
-          `dl: ${(bytes / MB).toFixed(1)}${total ? ' / ' + (total / MB).toFixed(1) : ''} MB, ${((bytes - lastB) / MB / ((now - lastP) / 1000)).toFixed(1)} MB/s`,
+          `dl: ${(bytes / MB).toFixed(1)}${total ? ' / ' + (total / MB).toFixed(1) : ''} MB, ` +
+            `${((bytes - lastB) / MB / ((now - lastP) / 1000)).toFixed(1)} MB/s`,
         );
         lastP = now;
         lastB = bytes;
@@ -212,7 +216,9 @@ export function main({ args, sys, base: BASE, size: SIZE }) {
     }
     const s = (performance.now() - t0) / 1000;
     say(
-      `dl: ${out}: ${bytes} bytes (${(bytes / MB).toFixed(1)} MB) in ${s.toFixed(1)} s = ${(bytes / MB / Math.max(s, 0.001)).toFixed(1)} MB/s (guest writes ${(wms / 1000).toFixed(1)} s, chunk ${CH / 1024} KB, ${ranged ? 'range' : 'stream'})`,
+      `dl: ${out}: ${bytes} bytes (${(bytes / MB).toFixed(1)} MB) in ${s.toFixed(1)} s = ` +
+        `${(bytes / MB / Math.max(s, 0.001)).toFixed(1)} MB/s (guest writes ${(wms / 1000).toFixed(1)} s, chunk ` +
+        `${CH / 1024} KB, ${ranged ? 'range' : 'stream'})`,
     );
     return 0;
   }

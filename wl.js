@@ -7,7 +7,9 @@
 // swapchain image, which the engine's Vulkan renderer turns into an ImageBitmap (vm.vk.externalImage: no readback).
 // Modelled on the unkernel web app's wayland.ts and wayland/buffers.ts (pithings/unkernel, MIT); InkShell code: MIT.
 export const WAYLAND_PORT = 1023;
-const WL_V = '0.1.0-261208-e72f4c9'; // = vendor/wland/VERSION: client.mjs and wland.wasm carry it (a new version is fetched anew; their own imports of each other do not)
+// = vendor/wland/VERSION: client.mjs and wland.wasm carry it (a new version is fetched anew; their own imports of
+// each other do not)
+const WL_V = '0.1.0-261208-e72f4c9';
 
 // the compositor's access to the guest's buffers (wayland/buffers.ts handleSource): in place where this thread sees
 // the kernel's memory, else one read per damaged span
@@ -77,7 +79,8 @@ function makeLayer(onClose) {
     'background:rgba(30,32,38,.85);color:#e7e9ee;border:1px solid #444;border-radius:14px;padding:5px 11px;display:none}.wl-btn.on{display:block}' +
     '.wl-btn.wl-x{right:auto;left:8px}' +
     '#wl-meter{position:fixed;z-index:51;left:8px;top:calc(44px + env(safe-area-inset-top));font:11px ui-monospace,Menlo,monospace;' +
-    'color:#cfd3da;background:rgba(0,0,0,.6);padding:3px 6px;border-radius:6px;white-space:pre;pointer-events:none;display:none}#wl-layer.on~#wl-meter.has{display:block}';
+    'color:#cfd3da;background:rgba(0,0,0,.6);padding:3px ' +
+    '6px;border-radius:6px;white-space:pre;pointer-events:none;display:none}#wl-layer.on~#wl-meter.has{display:block}';
   document.head.append(st);
   const layer = document.createElement('div');
   layer.id = 'wl-layer';

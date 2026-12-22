@@ -53,7 +53,9 @@ const NET_WAIT_MS = 1200; // item BOOT-4G: how long the boot waits for the relay
 // its HTTP validator (etag), which the Hub's server gives differently between loads. Known by its SHA-256 (sha256sum of the file;
 // change it with the image) the session continues from any copy.
 const DISTRO_SHA = '562fe5903b78ff621cb06ba89c16a07a62eb951fbbad3a2873975a09541c28bc';
-const DISTRO = new URL('vendor/unkernel/alpine.erofs.gz?v=3', location.href).href; // plain erofs bytes; the .gz name keeps GitHub Pages from gzipping Range answers (BOOT-SAFE). ?v=: kept by sw.js (OFFLINE1); bump when the image changes
+// plain erofs bytes; the .gz name keeps GitHub Pages from gzipping Range answers (BOOT-SAFE). ?v=: kept by sw.js
+// (OFFLINE1); bump when the image changes
+const DISTRO = new URL('vendor/unkernel/alpine.erofs.gz?v=3', location.href).href;
 // item S2: the npm bundle with its kernel rebuilt with CONFIG_SWAP=y (vendor/unkernel/KERNEL); ?v= so browsers drop the old one
 // item JIT-BUILD/JIT2 (owner 21/12): ?jit2=1 boots vendor/unkernel-jit2/unkernel.wasm (built from upstream source + newer JIT,
 // tools/jit2/); without the flag nothing changes. With it, saved sessions are neither restored nor saved (another kernel)
@@ -405,7 +407,8 @@ function makeStepProf(print) {
         .map(([k, n]) => k + 'x' + n)
         .join(' ');
       rows.push(
-        `${marks[i].name} ${r(v.wall)} ${r(v.lin)} | ${v.shn} ${r(v.shc)} | ${v.n} ${r(v.start)} ${r(v.comp)} ${v.cn}:${r(v.wait)} ${r(v.comp2)} ${r(v.end)}${top ? ' [' + top + ']' : ''}`,
+        `${marks[i].name} ${r(v.wall)} ${r(v.lin)} | ${v.shn} ${r(v.shc)} | ${v.n} ${r(v.start)} ${r(v.comp)} ` +
+          `${v.cn}:${r(v.wait)} ${r(v.comp2)} ${r(v.end)}${top ? ' [' + top + ']' : ''}`,
       );
     }
     if (T)
@@ -1016,7 +1019,8 @@ function relayBanner(host) {
   d.id = 'uk-relay-banner';
   d.setAttribute('role', 'status');
   d.style.cssText =
-    'position:fixed;left:12px;right:12px;top:48px;z-index:50;padding:8px 12px;border-radius:10px;background:#2a1d00;color:#ffd27a;font:13px/1.4 system-ui,sans-serif;display:flex;gap:10px;align-items:center';
+    'position:fixed;left:12px;right:12px;top:48px;z-index:50;padding:8px ' +
+    '12px;border-radius:10px;background:#2a1d00;color:#ffd27a;font:13px/1.4 system-ui,sans-serif;display:flex;gap:10px;align-items:center';
   const t = document.createElement('span');
   t.style.flex = '1';
   t.textContent = 'Network goes through a custom relay: ' + host;
@@ -1033,7 +1037,8 @@ function noSupport(why) {
   const d = document.createElement('div');
   d.id = 'uk-nosupport';
   d.style.cssText =
-    'position:fixed;left:12px;right:12px;bottom:72px;z-index:50;padding:12px 14px;border-radius:10px;background:#2a1d00;color:#ffd27a;font:14px/1.4 system-ui,sans-serif';
+    'position:fixed;left:12px;right:12px;bottom:72px;z-index:50;padding:12px ' +
+    '14px;border-radius:10px;background:#2a1d00;color:#ffd27a;font:14px/1.4 system-ui,sans-serif';
   d.textContent =
     'This browser cannot run the unkernel engine (' +
     why +
@@ -1402,7 +1407,10 @@ export function boot({ emit, tails = null }) {
       (info.dataOpfs ? dataRoomMB : -1) +
       '; SW=' +
       (!swap || swapDev || swapWhy || !lock || lock.mode !== 'persistent' ? 0 : 1) +
-      '; B=/bin/busybox; D=/run/inksoc-overlay; $B rm -rf $D && $B mkdir -p $D && $B tar -xf - -C $D && PATH=/usr/sbin:/usr/bin:/sbin:/bin INKSOC_ZRAM=$ZR INKSOC_SWAPDEV=$SD INKSOC_SWAPMB=$SM INKSOC_SWAPWHY="$SY" INKSOC_DATAROOM=$DR INKSOC_SWAP=$SW INKSOC_NONET=$NN INKSOC_PAGE_HOST=1 $B sh $D/usr/local/sbin/inksoc-uk-setup $D && $B rm -rf $D';
+      '; B=/bin/busybox; D=/run/inksoc-overlay; $B rm -rf $D && $B mkdir -p $D && $B tar -xf - -C $D && ' +
+      'PATH=/usr/sbin:/usr/bin:/sbin:/bin INKSOC_ZRAM=$ZR INKSOC_SWAPDEV=$SD INKSOC_SWAPMB=$SM ' +
+      'INKSOC_SWAPWHY="$SY" INKSOC_DATAROOM=$DR INKSOC_SWAP=$SW INKSOC_NONET=$NN INKSOC_PAGE_HOST=1 $B sh ' +
+      '$D/usr/local/sbin/inksoc-uk-setup $D && $B rm -rf $D';
     let res = await root(SETUP, [], { input: tar });
     if (res.exitCode !== 0 && vm) {
       // once more (a slow disk, a busy guest)
@@ -1475,7 +1483,8 @@ export function boot({ emit, tails = null }) {
     const catalogNow = (name) => {
       if (!catLoad)
         catLoad = root(
-          "busybox cat /etc/inksoc/wasm-catalog.local /etc/inksoc/wasm-catalog 2>/dev/null | busybox awk -F '\\t' '!/^#/ && NF > 2 && !($1 in s) { s[$1] = 1; print $1 \" \" $3 }'",
+          'busybox cat /etc/inksoc/wasm-catalog.local /etc/inksoc/wasm-catalog 2>/dev/null | busybox awk -F ' +
+            "'\\t' '!/^#/ && NF > 2 && !($1 in s) { s[$1] = 1; print $1 \" \" $3 }'",
           [],
           { timeout: 20000 },
         ).then(
@@ -1570,7 +1579,8 @@ export function boot({ emit, tails = null }) {
     if (!sw)
       out(
         '\x1b[33m' +
-          '[this browser does not let the page run its service worker (apps like XeOS allow it only for sites they list): the terminal keeps its files on this device and needs the internet only to open the page]' +
+          '[this browser does not let the page run its service worker (apps like XeOS allow it only for sites ' +
+          'they list): the terminal keeps its files on this device and needs the internet only to open the page]' +
           '\x1b[0m\r\n',
       ); // a yellow warning line, as the others (owner 18/12)
     // item SH-DEFAULT: /bin/sh = dash (a WebAssembly program, so only now that the host above answers; inksh tests it first and
@@ -1793,7 +1803,8 @@ export function boot({ emit, tails = null }) {
               'sh',
               '-c',
               PATH +
-                'd=$(dirname -- "$0"); n=; [ -d "$d" ] || n=1; mkdir -p -- "$d" && cat > "$0" && chown "$(stat -c %u:%g -- "$1")" -- "$0" && { [ -z "$n" ] || case $d in "$1"/*) chown "$(stat -c %u:%g -- "$1")" -- "$d" ;; esac; }',
+                'd=$(dirname -- "$0"); n=; [ -d "$d" ] || n=1; mkdir -p -- "$d" && cat > "$0" && chown "$(stat ' +
+                '-c %u:%g -- "$1")" -- "$0" && { [ -z "$n" ] || case $d in "$1"/*) chown "$(stat -c %u:%g -- "$1")" -- "$d" ;; esac; }',
               p,
               home,
             ],
@@ -1810,7 +1821,8 @@ export function boot({ emit, tails = null }) {
         } catch (e) {}
         // DISK-RESTORE: Import of a .tar made by Export (one top folder, no '..' or absolute names) unpacks it in one step. A top
         // folder named like the destination goes back to where it came from (root.tar into /root -> /). A file that
-        // already exists is kept, never replaced (an old backup cannot overwrite newer work: they go to tar -X; BusyBox tar -k stops at the first one). The .tar copy in Linux is removed
+        // already exists is kept, never replaced (an old backup cannot overwrite newer work: they go to tar -X;
+        // BusyBox tar -k stops at the first one). The .tar copy in Linux is removed
         // when done (the original stays on the device); any other .tar stays as it is.
         let unpack = null;
         if (ok && m.unpack) {
@@ -1924,7 +1936,8 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`,
         ']',
     );
     dim(
-      '[Restarting Linux with /data as a copy in memory: the WebAssembly catalog works, but changes in this tab are NOT saved. Your saved disk is left as it was. If this repeats: Files window to copy your files out, then Settings, Erase, to reset the disk.]',
+      '[Restarting Linux with /data as a copy in memory: the WebAssembly catalog works, but changes in this tab ' +
+        'are NOT saved. Your saved disk is left as it was. If this repeats: Files window to copy your files out, then Settings, Erase, to reset the disk.]',
     );
     const old = vm;
     vm = null;
@@ -1986,7 +1999,8 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`,
     if (tails && tails.note) out('\x1b[33m[' + tails.note + ']\x1b[0m\r\n');
     if (TESTPAGE)
       out(
-        '\x1b[33m[Test page: a temporary, empty Linux in memory. Your saved Linux and its files are safe and not used here: open the normal address to get back to them.]\x1b[0m\r\n',
+        '\x1b[33m[Test page: a temporary, empty Linux in memory. Your saved Linux and its files are safe and ' +
+          'not used here: open the normal address to get back to them.]\x1b[0m\r\n',
       );
     status('[ .. ] Checked browser features (' + Math.round(performance.now() - t0) + ' ms)');
     // item R4: the Turnstile check for our relay runs while the swap and disks are prepared (awaited at the relay pick)
@@ -2164,7 +2178,8 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`,
       }
       // item BOOT-4G: the kernel does not wait for the relay check. Token (R4) and probe (R1) run in parallel with the other boot
       // steps; if they are not done within NET_WAIT_MS (slow 4G: Turnstile script + POST /token + WebSocket probes), boot with the
-      // public relays (the SDK connects on first use; in this order since APK-SLOW, tools/patch-unkernel-relay.mjs) and leave our relay for the next start. Offline: fails fast as before.
+      // public relays (the SDK connects on first use; in this order since APK-SLOW, tools/patch-unkernel-relay.mjs)
+      // and leave our relay for the next start. Offline: fails fast as before.
       let live = true;
       const decide = tokenizeRelays(relay.list, (why) => {
         // item R4
@@ -2316,7 +2331,8 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`,
       // TAB-WARN (owner 10/12: one Safari tab per terminal): yellow, not dim, and what it means for the person's work
       if (lock.mode !== 'persistent' && !memData)
         out(
-          '\x1b[33m[This terminal is already open in another tab: that tab keeps your saved disk. Changes made in THIS tab are NOT saved. Close the other tab and reload this one to work on your saved files.]\x1b[0m\r\n',
+          '\x1b[33m[This terminal is already open in another tab: that tab keeps your saved disk. Changes made ' +
+            'in THIS tab are NOT saved. Close the other tab and reload this one to work on your saved files.]\x1b[0m\r\n',
         );
     }
     swapIdx = swapSpecs ? swapSpecs.map((x, k) => disks.length + k) : [];
@@ -2526,7 +2542,9 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`,
             tzArgs() +
             (q.get('wl') === '1' ? ' kw.wayland=1' : '') +
             jit2Args() +
-            (VKWIN ? ' kw.vkwin=' + VKWIN : ''), // DISP-WL: kw-wayland.sh gives shells the Wayland session // item ROOT (owner 6/12): the console opens as root; TZ: the browser's time zone
+            // DISP-WL: kw-wayland.sh gives shells the Wayland session // item ROOT (owner 6/12): the console opens as
+            // root; TZ: the browser's time zone
+            (VKWIN ? ' kw.vkwin=' + VKWIN : ''),
           consoleSize: size,
           ...(restore ? { restore } : {}),
           onOutput: (b) => {
@@ -2690,7 +2708,9 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`,
               [
                 'sh',
                 '-c',
-                'B=/bin/busybox; R=/usr/lib/kw/libvulkan_kw.so; T=/run/kwvk-icd.new; $B gunzip -c > $T && if $B cmp -s $T $R; then echo same; else $B cp $T $R.new && $B chmod 755 $R.new && $B mv -f $R.new $R && echo new; fi; r=$?; $B rm -f $T; echo rc=$r',
+                'B=/bin/busybox; R=/usr/lib/kw/libvulkan_kw.so; T=/run/kwvk-icd.new; $B gunzip -c > $T && if $B ' +
+                  'cmp -s $T $R; then echo same; else $B cp $T $R.new && $B chmod 755 $R.new && $B mv -f $R.new ' +
+                  '$R && echo new; fi; r=$?; $B rm -f $T; echo rc=$r',
               ],
               { user: 'root', timeout: 60000, input: new Uint8Array(b) },
             ),
@@ -2740,7 +2760,9 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`,
               [
                 'sh',
                 '-c',
-                'B=/bin/busybox; R=/usr/lib/kw/wlandr; T=/run/wlandr.new; $B gunzip -c > $T && if $B cmp -s $T $R; then echo same; else $B cp $T $R.new && $B chmod 755 $R.new && $B mv -f $R.new $R && { $B pkill -x wlandr; echo new; }; fi; r=$?; $B rm -f $T; echo rc=$r',
+                'B=/bin/busybox; R=/usr/lib/kw/wlandr; T=/run/wlandr.new; $B gunzip -c > $T && if $B cmp -s $T ' +
+                  '$R; then echo same; else $B cp $T $R.new && $B chmod 755 $R.new && $B mv -f $R.new $R && { ' +
+                  '$B pkill -x wlandr; echo new; }; fi; r=$?; $B rm -f $T; echo rc=$r',
               ],
               { user: 'root', timeout: 60000, input: new Uint8Array(b) },
             ),
@@ -2772,7 +2794,8 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`,
     // that inksh makes, not from the BusyBox marker: without a service worker (XeOS) /bin/sh stays BusyBox with no marker)
     const sysLine = () =>
       root(
-        'uname -r; busybox 2>&1 | head -n 1; grep -q " /usr/lib/inksoc/shx " /proc/mounts && echo dash || echo busybox; cat /var/lib/inksoc-wasm/.stale 2>/dev/null | tr "\\n" " "',
+        'uname -r; busybox 2>&1 | head -n 1; grep -q " /usr/lib/inksoc/shx " /proc/mounts && echo dash || echo ' +
+          'busybox; cat /var/lib/inksoc-wasm/.stale 2>/dev/null | tr "\\n" " "',
       ).then(
         (r) => {
           const [kr, bb, sh, stl] = String((r && r.stdout) || '').split('\n');
@@ -2847,7 +2870,8 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`,
     // update): its time zone, colors, aliases and macOS forms were missing until the next boot. With nothing typed yet, that idle
     // shell (no child) is ended and init starts a new login shell, which reads the profile; its prompt is the clean last line.
     const RESH =
-      'test -e /run/inksoc-profile-new || exit 1; rm -f /run/inksoc-profile-new; ps -o pid,ppid,args | awk \'$3 == "-sh" && NF == 3 { s[$1] = 1 } { k[$2] = 1 } END { for (i in s) if (!(i in k)) { print i; exit } }\'';
+      "test -e /run/inksoc-profile-new || exit 1; rm -f /run/inksoc-profile-new; ps -o pid,ppid,args | awk '$3 " +
+      '== "-sh" && NF == 3 { s[$1] = 1 } { k[$2] = 1 } END { for (i in s) if (!(i in k)) { print i; exit } }\'';
     const freshPrompt = () => {
       if (restoredBoot || typed || vm !== me || dead) return;
       root(RESH, [], { timeout: 10000 })

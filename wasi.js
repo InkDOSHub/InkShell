@@ -180,7 +180,8 @@ export function jsProgram(bytes) {
 
 /** wasi-libc's working-directory pointer (__wasilibc_cwd, initially the address of a "/" string):
  *  { ptr, lit } when exactly one word of the active data segments points at a "/\0" string and that
- *  address is an i32.const in the code (or, when none is, the offset of an "i32.const 0; i32.load"); null otherwise (then the module keeps the fallback folders). */
+ * address is an i32.const in the code (or, when none is, the offset of an "i32.const 0; i32.load"); null otherwise
+ * (then the module keeps the fallback folders). */
 export function cwdSlot(b) {
   let p = 8,
     code = null;
@@ -455,7 +456,8 @@ export function runModule({
   // ENOSYS once and plain openat is used. INK_NOOPENREAD=1 is the test's "before".
   let orOn = SPAWN === 2 && !envs.includes('INK_NOOPENREAD=1');
   const OR_CAP = 65536;
-  const SAFE = new Set([0, 3, 4, 5, 6, 7, 8, 16, 17, 21, 35, 72, 79, 217, 257, 262, 1000, 1002, 1003, 267, 269, 332]); // reads (3: only that fd's entries go; 257: only when it opens to write)
+  // reads (3: only that fd's entries go; 257: only when it opens to write)
+  const SAFE = new Set([0, 3, 4, 5, 6, 7, 8, 16, 17, 21, 35, 72, 79, 217, 257, 262, 1000, 1002, 1003, 267, 269, 332]);
   const scClear = () => {
     if (scs.size) scs.clear();
   };
@@ -1002,8 +1004,12 @@ export function runModule({
   };
   /** One request line of the host channel "/dev/inksoc" (JSON, answer = one JSON line to read back):
    *  {"op":"spawn","argv":[...],"path":"/bin/x","cwd":"/x","env":["K=V"...],"stdin"|"stdout"|"stderr":"inherit"|"pipe"|"null"|FD|"stdout"}
-   *  -> {"pid":N,"stdin":FD,...} (pipe ends: use FD, or open "/dev/inksoc/fd/FD" once to get it through a wasi-vfs); {"op":"wait","pid":N,"nohang":true} -> {"pid":N or 0,"status":wait status};
-   *  {"op":"kill","pid":N,"sig":15} -> {"r":0}; {"op":"pid"} -> {"pid":N} (this program's guest process); {"op":"seekfd"} -> {"fd":FD} (the one of the last seek, told once); {"op":"dup","fd":N,"min":M} / {"op":"dup2","from":A,"to":B} -> {"fd":N}; {"op":"pipe"} -> {"r":FD,"w":FD}; errors {"error":WASI errno,"msg":"..."}. New ops go here. */
+   * -> {"pid":N,"stdin":FD,...} (pipe ends: use FD, or open "/dev/inksoc/fd/FD" once to get it through a wasi-vfs);
+   * {"op":"wait","pid":N,"nohang":true} -> {"pid":N or 0,"status":wait status};
+   * {"op":"kill","pid":N,"sig":15} -> {"r":0}; {"op":"pid"} -> {"pid":N} (this program's guest process);
+   * {"op":"seekfd"} -> {"fd":FD} (the one of the last seek, told once); {"op":"dup","fd":N,"min":M} /
+   * {"op":"dup2","from":A,"to":B} -> {"fd":N}; {"op":"pipe"} -> {"r":FD,"w":FD}; errors {"error":WASI
+   * errno,"msg":"..."}. New ops go here. */
   const ctlCall = (line) => {
     let q;
     try {
@@ -1129,7 +1135,8 @@ export function runModule({
   const P = (fd) => (preL.has(fd) ? preL.get(fd) : fds.get(fd)); // SH-SIG: the Linux fd for a path call on fd
   const isDir0 = (fd) => pre.has(fd) && fds.get(fd) === preL.get(fd); // a preopen number still holding its folder
   const str = (p, n) => dec.decode(u8().slice(p, p + n));
-  // a-Shell's wasi-libc (no preopen of the folder) calls path_open & co with dirfd = AT_FDCWD (-2 in wasi-libc, -100 in musl headers): the process's own folder, as Linux openat
+  // a-Shell's wasi-libc (no preopen of the folder) calls path_open & co with dirfd = AT_FDCWD (-2 in wasi-libc, -100
+  // in musl headers): the process's own folder, as Linux openat
   const at = (fd, p) => (fd === -2 || fd === -100 ? -100 : fd === vroot ? (pick(p) ? rootFd : cwdFd) : P(fd)); // the Linux fd for a path on fd
   const pathCall = (nr, fd, p, n, extra = [], outLen = 0) => {
     let s = str(p, n);
@@ -2106,7 +2113,8 @@ export function runModule({
       try {
         const nm = (args[0] || 'wasm').split('/').pop(),
           m = enc.encode(
-            `${nm}: this program needs WebAssembly exception handling (Safari 18.4+ / Chrome 137+). Try the x86 version: busybox ${nm} ... or apk add --x86 ${nm}\n`,
+            `${nm}: this program needs WebAssembly exception handling (Safari 18.4+ / Chrome 137+). Try the x86 ` +
+              `version: busybox ${nm} ... or apk add --x86 ${nm}\n`,
           );
         sys(1, [2, BASE, m.length], m);
         exit(code);

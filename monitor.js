@@ -23,11 +23,22 @@
 
   // ---- the bar ----
   const IC = {
-    cpu: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="5" y="5" width="10" height="10" rx="1.5"/><rect x="8" y="8" width="4" height="4"/><path d="M8 2v3M12 2v3M8 15v3M12 15v3M2 8h3M2 12h3M15 8h3M15 12h3"/></svg>',
-    mem: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2" y="6" width="16" height="8" rx="1.5"/><path d="M6 9v2M9 9v2M12 9v2M15 9v2M5 14v2M15 14v2"/></svg>',
-    disk: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><ellipse cx="10" cy="5" rx="6" ry="2.5"/><path d="M4 5v10c0 1.4 2.7 2.5 6 2.5s6-1.1 6-2.5V5M4 10c0 1.4 2.7 2.5 6 2.5s6-1.1 6-2.5"/></svg>',
-    net: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="10" cy="10" r="7.5"/><path d="M2.5 10h15M10 2.5c2.2 2.2 3.2 4.7 3.2 7.5S12.2 15.3 10 17.5M10 2.5C7.8 4.7 6.8 7.2 6.8 10s1 5.3 3.2 7.5"/></svg>',
-    menu: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="14" height="5" rx="2.5"/><rect x="3" y="11" width="14" height="5" rx="2.5"/><circle cx="7" cy="6.5" r="1" fill="currentColor"/><circle cx="13" cy="13.5" r="1" fill="currentColor"/></svg>',
+    cpu:
+      '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="5" y="5" width="10" ' +
+      'height="10" rx="1.5"/><rect x="8" y="8" width="4" height="4"/><path d="M8 2v3M12 2v3M8 15v3M12 15v3M2 8h3M2 12h3M15 8h3M15 12h3"/></svg>',
+    mem:
+      '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2" y="6" width="16" ' +
+      'height="8" rx="1.5"/><path d="M6 9v2M9 9v2M12 9v2M15 9v2M5 14v2M15 14v2"/></svg>',
+    disk:
+      '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><ellipse cx="10" cy="5" ' +
+      'rx="6" ry="2.5"/><path d="M4 5v10c0 1.4 2.7 2.5 6 2.5s6-1.1 6-2.5V5M4 10c0 1.4 2.7 2.5 6 2.5s6-1.1 6-2.5"/></svg>',
+    net:
+      '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="10" cy="10" ' +
+      'r="7.5"/><path d="M2.5 10h15M10 2.5c2.2 2.2 3.2 4.7 3.2 7.5S12.2 15.3 10 17.5M10 2.5C7.8 4.7 6.8 7.2 6.8 10s1 5.3 3.2 7.5"/></svg>',
+    menu:
+      '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="14" ' +
+      'height="5" rx="2.5"/><rect x="3" y="11" width="14" height="5" rx="2.5"/><circle cx="7" cy="6.5" r="1" ' +
+      'fill="currentColor"/><circle cx="13" cy="13.5" r="1" fill="currentColor"/></svg>',
   };
   const bar = $id('ukbar');
   const NAMES = { cpu: 'CPU', mem: 'Memory', disk: 'Disk', net: 'Network' };
@@ -38,7 +49,8 @@
       ['cpu', 'mem', 'disk', 'net']
         .map(
           (k) =>
-            `<button type="button" class="ind" data-k="${k}" title="${NAMES[k]}" aria-label="${NAMES[k]}">${IC[k]}<span class="mb"><i id="ukb-${k}"></i></span></button>`,
+            `<button type="button" class="ind" data-k="${k}" title="${NAMES[k]}" ` +
+            `aria-label="${NAMES[k]}">${IC[k]}<span class="mb"><i id="ukb-${k}"></i></span></button>`,
         )
         .join('') +
       `<button type="button" class="ind" data-k="menu" title="Machine" aria-label="Machine">${IC.menu}</button>`;
@@ -103,7 +115,8 @@
         [
           'sh',
           '-c',
-          'cd /proc && /bin/busybox head -n 9999 stat loadavg meminfo uptime net/dev diskstats; echo @D; /bin/busybox df -k / /data 2>/dev/null; echo @R; /bin/busybox du -k /data/.inksoc-reserve 2>/dev/null',
+          'cd /proc && /bin/busybox head -n 9999 stat loadavg meminfo uptime net/dev diskstats; echo @D; ' +
+            '/bin/busybox df -k / /data 2>/dev/null; echo @R; /bin/busybox du -k /data/.inksoc-reserve 2>/dev/null',
         ],
         { user: 'root', timeout: 5000 },
       );
@@ -226,7 +239,8 @@
       `</svg>`
     );
   }
-  const esc = (t) => String(t).replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';'); // values come from the guest (df mount point, /proc text): never HTML (SEC1)
+  // values come from the guest (df mount point, /proc text): never HTML (SEC1)
+  const esc = (t) => String(t).replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
   const kv = (rows) =>
     '<div class="kv">' + rows.map(([k, v]) => `<div><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('') + '</div>';
   // item XEOS-MEM1: numbers the app around the page pushed (window.inkHostMemory, docs/HOST-MEMORY.md); none in plain Safari
@@ -319,7 +333,8 @@
         (window.__inkUpd ? ' (update)' : '') +
         '</button><button type="button" data-a="i">About…</button></div>' +
         (window.__inkExp != null
-          ? '<div class="mn"><button type="button" data-a="exp" class="has-exp" title="Safari may erase site data after about 7 days without use; a Home Screen app keeps it">Export your files (' +
+          ? '<div class="mn"><button type="button" data-a="exp" class="has-exp" title="Safari may erase site data ' +
+            'after about 7 days without use; a Home Screen app keeps it">Export your files (' +
             (window.__inkExp < 0 ? 'never exported' : 'last ' + window.__inkExp + ' days ago') +
             ')</button><button type="button" data-a="nudge-later">Remind me later</button></div>'
           : '') +

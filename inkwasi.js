@@ -16,7 +16,9 @@ import { cwdSlot, fastKey, KNOWN, unpack, pack, jsProgram } from './wasi.js?v=57
 
 export const INKWASI_PORT = 1031;
 const BUFSZ = 2 << 20; // the guest buffer's size (inkwasi.c BUFSZ): most a call may carry either way
-const HDR = 128; // SharedArrayBuffer channel: Int32 [0] state (0 idle, 1 request, 2 reply), [1] to, [2] nr, [3] outLen, [4] dataLen, [5] gone, [6] out bytes; Float64 at 32: a[0..5], r; data at 128
+// SharedArrayBuffer channel: Int32 [0] state (0 idle, 1 request, 2 reply), [1] to, [2] nr, [3] outLen, [4] dataLen,
+// [5] gone, [6] out bytes; Float64 at 32: a[0..5], r; data at 128
+const HDR = 128;
 const isNode =
   typeof process !== 'undefined' && !!(process.versions && process.versions.node) && typeof window === 'undefined';
 
@@ -202,7 +204,8 @@ class Program {
     if (this.ended) return;
     this.ended = true;
     if (this.pf) profEnd(this.srv, this.pf, this.calls, this.hio, this);
-    for (const p of this.links.keys()) if (this.srv.byPid.get(p) === this) this.srv.byPid.delete(p); // DASH-SPAWN: a pid may already be a new program's (a fork that ran execve)
+    // DASH-SPAWN: a pid may already be a new program's (a fork that ran execve)
+    for (const p of this.links.keys()) if (this.srv.byPid.get(p) === this) this.srv.byPid.delete(p);
     this.srv.programs.delete(this);
     this.srv.stats.running = this.srv.programs.size;
     const w = this.runner;
@@ -279,11 +282,16 @@ function profEnd(srv, pf, calls, hio, prog) {
       .map(([k, v]) => k + 'x' + (v / a.n).toFixed(1))
       .join(' ');
   srv.opts.profOut(
-    `wasiprof ${srv.shared ? 'SharedArrayBuffer' : 'service-worker'} path (isolated ${typeof crossOriginIsolated !== 'undefined' && crossOriginIsolated ? 'yes' : 'no'}), wake per call: Worker->page ${a.wkn ? (a.wk / a.wkn).toFixed(2) : '?'} ms, page->Worker ${W.hwn ? (W.hw / W.hwn).toFixed(2) : '?'} ms | calls per program (x86 nr x count): ${top}`,
+    `wasiprof ${srv.shared ? 'SharedArrayBuffer' : 'service-worker'} path (isolated ` +
+      `${typeof crossOriginIsolated !== 'undefined' && crossOriginIsolated ? 'yes' : 'no'}), wake per call: ` +
+      `Worker->page ${a.wkn ? (a.wk / a.wkn).toFixed(2) : '?'} ms, page->Worker ` +
+      `${W.hwn ? (W.hw / W.hwn).toFixed(2) : '?'} ms | calls per program (x86 nr x count): ${top}`,
   );
   srv.pfW = null;
   srv.opts.profOut(
-    `wasiprof ${a.n} programs, average ms: before ${f(a.gap)} (Linux: shell, fork, exec, connect) | hello ${f(a.hello)} | start ${f(a.start)} (Worker, instantiate) | run ${f(a.run)} (${(a.calls / a.n).toFixed(1)} calls, ${(a.cn ? a.cms / a.cn : 0).toFixed(2)} ms each over the bridge) | end ${f(a.end)}`,
+    `wasiprof ${a.n} programs, average ms: before ${f(a.gap)} (Linux: shell, fork, exec, connect) | hello ` +
+      `${f(a.hello)} | start ${f(a.start)} (Worker, instantiate) | run ${f(a.run)} ` +
+      `(${(a.calls / a.n).toFixed(1)} calls, ${(a.cn ? a.cms / a.cn : 0).toFixed(2)} ms each over the bridge) | end ${f(a.end)}`,
   );
   srv.pfAcc = null;
 }
@@ -389,7 +397,8 @@ async function fromMirror(srv, stub, remember) {
             () => {},
           );
           throw new Error(
-            `${stub.name}: the mirror no longer has this build; downloading the current one from its release page in the background, run the command again in a minute (or: apk add --no-mirror ${stub.name})`,
+            `${stub.name}: the mirror no longer has this build; downloading the current one from its release ` +
+              `page in the background, run the command again in a minute (or: apk add --no-mirror ${stub.name})`,
           );
         }
         if (!bytes)
@@ -850,7 +859,8 @@ export function serveInkWasi(vsock, opts = {}) {
         srv.stats.lost = (srv.stats.lost || 0) + 1;
         srv.log &&
           srv.log(
-            `${prog.argv0()}: Worker ended without exit (${m.dead ? 'error: ' : 'code ' + m.code + ' '}${m.why || ''}) after ${prog.calls} calls, try ${prog.tries + 1}`,
+            `${prog.argv0()}: Worker ended without exit ` +
+              `(${m.dead ? 'error: ' : 'code ' + m.code + ' '}${m.why || ''}) after ${prog.calls} calls, try ${prog.tries + 1}`,
           );
         if (w) {
           try {

@@ -266,7 +266,8 @@ function budget() {
     return {
       pool: memEff(),
       text:
-        `Programs see 8 GB. Real RAM: ${memEff()} MB (checked: this device had at least ${lim} MB to spare); the rest goes to swap in this browser (Swap below).` +
+        `Programs see 8 GB. Real RAM: ${memEff()} MB (checked: this device had at least ${lim} MB to spare); ` +
+        `the rest goes to swap in this browser (Swap below).` +
         lowHint,
     };
   return {
@@ -337,7 +338,9 @@ function stRun(cmd, ms) {
   });
 }
 const ST_DW =
-  "d=$(grep -v zram /proc/swaps | grep '^/dev' | head -n 1 | cut -d' ' -f1 | sed 's#/dev/##'); dw() { if [ -n \"$d\" ]; then set -- $(cat /sys/block/$d/stat); echo $7; else echo 0; fi; }; zw() { set -- $(cat /sys/block/zram0/stat 2>/dev/null || echo 0 0 0 0 0 0 0); echo $7; }; a=$(dw); b=$(zw); e=0; ";
+  "d=$(grep -v zram /proc/swaps | grep '^/dev' | head -n 1 | cut -d' ' -f1 | sed 's#/dev/##'); dw() { if [ -n " +
+  '"$d" ]; then set -- $(cat /sys/block/$d/stat); echo $7; else echo 0; fi; }; zw() { set -- $(cat ' +
+  '/sys/block/zram0/stat 2>/dev/null || echo 0 0 0 0 0 0 0); echo $7; }; a=$(dw); b=$(zw); e=0; ';
 const ST_DE = '; echo RC=$e DISKMB=$(( ($(dw) - a) / 2048 )) ZRAMMB=$(( ($(zw) - b) / 2048 ))';
 // item NET-AFTER: why a download stopped: wget's last message, the relay, and how the relay connection closed (gcprobe.js closes)
 function stNetWhy(t) {
@@ -441,7 +444,9 @@ async function selfTest(full) {
   const fullTxt =
     'runs programs of ' +
     (ST_SMALL ? '64 MB to 384 MB' : "150 MB to 4 GB (about 9 GB written to this device's storage and erased)") +
-    ' in Linux (zram and the swap disk), then asks for more and more memory until Safari says no. Safari will probably CLOSE THIS TAB near the end: that is the measurement. Linux saves your files first only at the normal steps, so Export what you need before. Open the page again and Settings shows the result.';
+    ' in Linux (zram and the swap disk), then asks for more and more memory until Safari says no. Safari will ' +
+    'probably CLOSE THIS TAB near the end: that is the measurement. Linux saves your files first only at the ' +
+    'normal steps, so Export what you need before. Open the page again and Settings shows the result.';
   const quickTxt =
     "runs programs of 150 MB to 1 GB in Linux (zram and the swap disk; about 2 GB written to this device's storage and erased). The tab should stay open.";
   if (
@@ -480,7 +485,8 @@ async function selfTest(full) {
         ST_DW +
           'n=$( { timeout 600 wget -O - ' +
           ST_NET +
-          ' 2>/tmp/st-wg; echo $? > /tmp/st-rc; } | wc -c); echo BYTES=$n WRC=$(cat /tmp/st-rc); echo WERR=$(grep -v "^Connecting\\|^saving\\|^ *$" /tmp/st-wg | tail -n 1 | tr -c "A-Za-z0-9.:%/_-" " " | cut -c1-90)' +
+          ' 2>/tmp/st-wg; echo $? > /tmp/st-rc; } | wc -c); echo BYTES=$n WRC=$(cat /tmp/st-rc); echo ' +
+          'WERR=$(grep -v "^Connecting\\|^saving\\|^ *$" /tmp/st-wg | tail -n 1 | tr -c "A-Za-z0-9.:%/_-" " " | cut -c1-90)' +
           ST_DE,
         660000,
       );
@@ -627,7 +633,8 @@ const DISK_PTS = [2, 4, 8, 16, 32, 64]; // GiB, sparse: only written blocks take
 // the Memory steps go up to what this device's tab holds minus the page's own ~800 MB. Safari tells a page nothing about its RAM, so
 // the tab limit is the measured one (Hub testes/limite, Safari 27.3, a fixed cap per device class): iPhone ~2 GB -> up to 1 GB,
 // iPad ~3 GB -> up to 2 GB; XeOS with "Share approximate memory info" gives deviceMemory: half of it. Mac Safari: up to 4 GB.
-// Default: 320 MB, or RAM-BIG (iPhone 1024, iPad 1792) when the page is cross-origin isolated. Measured [CI-WebKit] page peaks: 320 -> 1139 MB, 640 -> 1472, 1024 -> 1839. A start that does not
+// Default: 320 MB, or RAM-BIG (iPhone 1024, iPad 1792) when the page is cross-origin isolated. Measured [CI-WebKit]
+// page peaks: 320 -> 1139 MB, 640 -> 1472, 1024 -> 1839. A start that does not
 // reach the prompt falls back to the default (B2-cal); a session killed by Safari suggests one step lower (H7).
 const TAB_MB = !WEBKIT
   ? 0
@@ -811,7 +818,8 @@ const tails = (() => {
       if (m && m.ver === ver && HOW[m.st]) {
         off(m.st);
         note =
-          'The browser closed this page last time while the faster engine mode (WebAssembly tail calls) was on. That mode is now off on this device until the browser is updated. Your files and settings are the same.';
+          'The browser closed this page last time while the faster engine mode (WebAssembly tail calls) was on. ' +
+          'That mode is now off on this device until the browser is updated. Your files and settings are the same.';
       }
     }
     const was = read(TAILS_KEY);
@@ -898,9 +906,13 @@ let lowHint = '',
   // TAB-DROP: say it in the terminal too, where the user is looking (the first thing a new user meets on an iPhone)
   if (was)
     dropNote =
-      'The browser closed this tab last time (on iPhone/iPad Safari does it to free memory). Your files in ~, the command history and the folder you were in are kept; programs that were running stopped, unless the session saved when the page left the screen continues below.';
+      'The browser closed this tab last time (on iPhone/iPad Safari does it to free memory). Your files in ~, ' +
+      'the command history and the folder you were in are kept; programs that were running stopped, unless ' +
+      'the session saved when the page left the screen continues below.';
   if (was && WEBKIT && lower)
-    lowHint = ` The last session ended without closing (Safari may have closed the tab for memory). If it happens again, set Memory one step lower, ${lower} MB.`;
+    lowHint =
+      ` The last session ended without closing (Safari may have closed the tab for memory). If it happens again, ` +
+      `set Memory one step lower, ${lower} MB.`;
 }
 addEventListener('pagehide', () => {
   tails.left();
@@ -1089,7 +1101,8 @@ function swapEff() {
     t =
       room >= want
         ? ` Swap disk at the next start: ${want / 1024} GB (the setting).`
-        : ` Swap disk at the next start: about ${Math.max(0, Math.floor(room / 8) * 8)} MB, not ${want / 1024} GB: this browser's storage quota is ${Math.round(quotaMB)} MB, ${Math.round(usageMB)} MB used, ${reserve} MB kept for /data.`;
+        : ` Swap disk at the next start: about ${Math.max(0, Math.floor(room / 8) * 8)} MB, not ${want / 1024} ` +
+          `GB: this browser's storage quota is ${Math.round(quotaMB)} MB, ${Math.round(usageMB)} MB used, ${reserve} MB kept for /data.`;
   }
   if (last && last.wantMB) t += ` Last start: ${last.mb} MB (${last.why}).`;
   return t;
@@ -1147,7 +1160,8 @@ const ukStart = () => {
 function showData() {
   $('erase').disabled = false;
   $('data-text').textContent =
-    'Your user, your files (home folder, /data) and the programs you installed are kept in this browser between visits. Erase = start again from a clean Alpine.';
+    'Your user, your files (home folder, /data) and the programs you installed are kept in this browser between ' +
+    'visits. Erase = start again from a clean Alpine.';
   $('erase').disabled = false;
 }
 showData();
@@ -1261,7 +1275,8 @@ document.addEventListener('visibilitychange', () => {
   term.write(
     '\r\n\x1b[33m[This tab was in the background for ' +
       t +
-      '. The browser pauses a tab it is not showing, so a program that was running did not advance meanwhile; it continues now. Keep the terminal in front during long jobs.]\x1b[0m\r\n',
+      '. The browser pauses a tab it is not showing, so a program that was running did not advance meanwhile; ' +
+      'it continues now. Keep the terminal in front during long jobs.]\x1b[0m\r\n',
   );
 });
 $('upd-btn').onclick = async () => {
@@ -1395,7 +1410,9 @@ $('erase').onclick = () => {
   // item BF1/DATA-OPFS2: the saved disk is IndexedDB kwdisk:kwdata-v1 and/or OPFS kwdisk/kwdata-v1; the next start makes it again from the template
   if (
     !confirm(
-      'Erase the saved Linux disk of this browser (/data, installed programs, your changes) and start again from a clean Alpine? Changes made inside opened folders and not saved out are erased too. Copy files you need first with the Files window or Save changes.',
+      'Erase the saved Linux disk of this browser (/data, installed programs, your changes) and start again ' +
+        'from a clean Alpine? Changes made inside opened folders and not saved out are erased too. Copy files ' +
+        'you need first with the Files window or Save changes.',
     )
   )
     return;
@@ -1459,7 +1476,8 @@ $('erase').onclick = () => {
         : mnt === 'tab'
           ? 'NOT everything was erased: another InkShell tab has a folder open, and its changes were kept. Close that tab, then press Erase again.'
           : mnt
-            ? 'NOT everything was erased: the browser did not let InkShell delete the changes made inside opened folders. Reload this page, then press Erase again.'
+            ? 'NOT everything was erased: the browser did not let InkShell delete the changes made inside opened ' +
+              'folders. Reload this page, then press Erase again.'
             : 'Saved disk erased: the next start makes a clean one.';
     });
 };
@@ -2072,7 +2090,11 @@ function snapAsk(m) {
   box.id = 'snap-ask';
   box.setAttribute('role', 'status');
   box.style.cssText =
-    'position:fixed;top:calc(env(safe-area-inset-top) + 6px);left:50%;transform:translateX(-50%);z-index:50;display:flex;align-items:center;gap:8px;max-width:calc(100vw - 16px);box-sizing:border-box;padding:4px 6px 4px 12px;border-radius:999px;background:#1d1d23;border:1px solid #2f2f37;color:#c9c9d1;font:12px system-ui,sans-serif;box-shadow:0 2px 10px #0005;white-space:nowrap';
+    'position:fixed;top:calc(env(safe-area-inset-top) + ' +
+    '6px);left:50%;transform:translateX(-50%);z-index:50;display:flex;align-items:center;gap:8px;' +
+    'max-width:calc(100vw - 16px);box-sizing:border-box;padding:4px 6px 4px ' +
+    '12px;border-radius:999px;background:#1d1d23;border:1px solid #2f2f37;color:#c9c9d1;font:12px ' +
+    'system-ui,sans-serif;box-shadow:0 2px 10px #0005;white-space:nowrap';
   box.innerHTML =
     '<span></span><button type="button" data-a="0">Start fresh</button><button type="button" data-a="1">Continue</button>';
   const msg = box.firstChild;
@@ -3353,7 +3375,13 @@ function roomLabBoot() {
     setTimeout(() => {
       RoomLab.progStart();
       send(
-        'command -v python3 > /dev/null || apk add -q python3; echo aW1wb3J0IHN5cywgb3MsIGJhc2U2NApkZWYgb3NjKHQpOgogICAgc3lzLnN0ZG91dC53cml0ZSgnXDAzM10xMzM3O0lua1Jvb209JyArIGJhc2U2NC5iNjRlbmNvZGUodC5lbmNvZGUoKSkuZGVjb2RlKCkgKyAnXGEnKTsgc3lzLnN0ZG91dC5mbHVzaCgpCmJsaywga2VlcCwgbWIgPSBvcy51cmFuZG9tKDEgPDwgMjApLCBbXSwgMAp0cnk6CiAgICB3aGlsZSBtYiA8IDQwOTY6CiAgICAgICAga2VlcC5hcHBlbmQoYmxrICogMTI4KTsgbWIgKz0gMTI4OyBvc2MoJ3Byb2c6JWQnICUgbWIpCiAgICBvc2MoJ3Byb2dlbmQ6JWQnICUgbWIpCmV4Y2VwdCBNZW1vcnlFcnJvcjoKICAgIGtlZXAgPSBOb25lOyBvc2MoJ3Byb2dlbmQ6JWQnICUgbWIpCg== | base64 -d > /tmp/roomlab.py && python3 /tmp/roomlab.py\r',
+        'command -v python3 > /dev/null || apk add -q python3; echo ' +
+          ('aW1wb3J0IHN5cywgb3MsIGJhc2U2NApkZWYgb3NjKHQpOgogICAgc3lzLnN0ZG91dC53cml0ZSgnXDAzM10xMzM3O0lua1Jvb209' +
+            'JyArIGJhc2U2NC5iNjRlbmNvZGUodC5lbmNvZGUoKSkuZGVjb2RlKCkgKyAnXGEnKTsgc3lzLnN0ZG91dC5mbHVzaCgpCmJsaywg' +
+            'a2VlcCwgbWIgPSBvcy51cmFuZG9tKDEgPDwgMjApLCBbXSwgMAp0cnk6CiAgICB3aGlsZSBtYiA8IDQwOTY6CiAgICAgICAga2Vl' +
+            'cC5hcHBlbmQoYmxrICogMTI4KTsgbWIgKz0gMTI4OyBvc2MoJ3Byb2c6JWQnICUgbWIpCiAgICBvc2MoJ3Byb2dlbmQ6JWQnICUg' +
+            'bWIpCmV4Y2VwdCBNZW1vcnlFcnJvcjoKICAgIGtlZXAgPSBOb25lOyBvc2MoJ3Byb2dlbmQ6JWQnICUgbWIpCg== ') +
+          '| base64 -d > /tmp/roomlab.py && python3 /tmp/roomlab.py\r',
       );
     }, 10000);
     return;
@@ -3526,7 +3554,8 @@ function nudgeMarkExport() {
   el.hidden = true;
   el.setAttribute('role', 'status');
   el.style.cssText =
-    'display:none;position:fixed;left:8px;right:8px;bottom:8px;z-index:50;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 12px;border-radius:10px;background:#2b2b31;color:#f2f2f4;font-size:13px;box-shadow:0 2px 12px #0006';
+    'display:none;position:fixed;left:8px;right:8px;bottom:8px;z-index:50;flex-wrap:wrap;gap:8px;' +
+    'align-items:center;padding:8px 12px;border-radius:10px;background:#2b2b31;color:#f2f2f4;font-size:13px;box-shadow:0 2px 12px #0006';
   const t = document.createElement('span');
   t.style.flex = '1 1 240px';
   t.textContent =
@@ -3789,7 +3818,8 @@ function mountFiles(list) {
     files.set(p, f);
     lines.push('F\t' + p + '\t' + f.size);
   }
-  return { root, dir: null, src: list, files, list: lines.join('\n'), ro: false, overlay: true }; // unkernel: writable overlay in this browser (mnt-fs.js overlayFs), changes leave through Save changes
+  // unkernel: writable overlay in this browser (mnt-fs.js overlayFs), changes leave through Save changes
+  return { root, dir: null, src: list, files, list: lines.join('\n'), ro: false, overlay: true };
 }
 function addMount(m) {
   mounted.set(m.root, m);
@@ -3813,7 +3843,8 @@ function addMount(m) {
     m.root +
       ': mounted' +
       (m.ro
-        ? ', read-only (this browser does not let pages write to device folders; /mnt/browser is writable, stored in this browser; ☰ Files brings results out)'
+        ? ', read-only (this browser does not let pages write to device folders; ' +
+          '/mnt/browser is writable, stored in this browser; ☰ Files brings results out)'
         : ', changes go back to the folder') +
       '.  Path to copy: ' +
       m.root +

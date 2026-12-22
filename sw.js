@@ -212,7 +212,8 @@ function scriptCoep(r) {
   if (!h.get('cross-origin-resource-policy')) h.set('cross-origin-resource-policy', 'same-origin');
   return new Response(r.body, { status: r.status, statusText: r.statusText, headers: h });
 }
-// COI-DEFAULT (owner iPhone v302 with ?coi=1: SharedArrayBuffer path, start 4.5 -> 0.2 ms, run 10.1 -> 4.4 ms): the page answered with the cross-origin isolation headers set here, in case WebKit drops
+// COI-DEFAULT (owner iPhone v302 with ?coi=1: SharedArrayBuffer path, start 4.5 -> 0.2 ms, run 10.1 -> 4.4 ms): the
+// page answered with the cross-origin isolation headers set here, in case WebKit drops
 // them for a page served by the service worker (owner iPhone v301: the WASM bridge used the service-worker path, not SharedArrayBuffer)
 function withCoi(r) {
   const h = new Headers(r.headers);
