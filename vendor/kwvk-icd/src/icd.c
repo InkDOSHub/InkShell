@@ -106,13 +106,30 @@ static void ops_tally_bin(const char *p, size_t n)
 
 void kw_stats_tick(void)
 {
-	static int64_t last;
+	static int64_t last, cpu0;
+	static int ab = -1;
 	int64_t now = kw_now();
+	if (ab < 0) {
+		const char *e = getenv("KWVK_WIN_AB");
+		ab = e && *e == '1';
+	}
 	if (!last)
 		last = now;
-	if (now - last < 2000000000)
+	if (now - last < (ab ? 1000000000 : 2000000000))
 		return;
 	struct kw_stats *s = &kw_stats;
+	if (ab) { /* one line per turn of a second, for bench/gfxtest to compare; a turn ends when the host has done its frames */
+		kw_win_drain();
+		now = kw_now();
+		struct timespec t;
+		clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &t);
+		int64_t cpu = (int64_t)t.tv_sec * 1000000000 + t.tv_nsec;
+		fprintf(stderr, "kwvk turn: window %u KiB frames %lld ms %.1f blocked %.2f write %.2f cpu %.2f KiB %.0f\n", kw_win_kib(),
+			(long long)(s->presents ? s->presents : s->submits), (now - last) / 1e6, s->send_blocked_ns / 1e6, s->send_ns / 1e6,
+			(cpu - cpu0) / 1e6, s->send_bytes / 1024.0);
+		cpu0 = cpu;
+		kw_win_swap();
+	}
 	/* per present, or per submit for compute programs (no presents) */
 	double sec = (now - last) / 1e9, fr = s->presents ? (double)s->presents : s->submits ? (double)s->submits : 1;
 	fprintf(stderr,
@@ -124,9 +141,9 @@ void kw_stats_tick(void)
 	fprintf(stderr, "kwvk submit split per %s: vsock write %.2f ms (flush %.2f, submit %.2f, other %.2f), in-flight wait %.2f ms, stats tally %.2f ms\n",
 		s->presents ? "frame" : "submit", s->send_ns / fr / 1e6, s->flush_send_ns / fr / 1e6, s->submit_send_ns / fr / 1e6,
 		(s->send_ns - s->flush_send_ns - s->submit_send_ns) / fr / 1e6, s->reap_ns / fr / 1e6, s->tally_ns / fr / 1e6);
-	fprintf(stderr, "kwvk submit vsock per %s: %.0f KiB in %.1f messages, wall %.2f ms (messages that blocked: %.2f ms, %.0f KiB), thread CPU %.2f ms, context switches %.1f voluntary %.1f involuntary\n",
+	fprintf(stderr, "kwvk submit vsock per %s: %.0f KiB in %.1f messages, wall %.2f ms (messages that blocked: %.2f ms, %.0f KiB), thread CPU %.2f ms, context switches %.1f voluntary %.1f involuntary, window %u KiB\n",
 		s->presents ? "frame" : "submit", s->send_bytes / fr / 1024, s->sends / fr, s->send_ns / fr / 1e6, s->send_blocked_ns / fr / 1e6, s->send_blocked_bytes / fr / 1024,
-		s->send_cpu_ns / fr / 1e6, s->send_vcsw / fr, s->send_ivcsw / fr);
+		s->send_cpu_ns / fr / 1e6, s->send_vcsw / fr, s->send_ivcsw / fr, kw_win_kib());
 	if (ops_any) {
 		char line[1024];
 		int o = snprintf(line, sizeof line, "kwvk json per %s:", s->presents ? "frame" : "submit");

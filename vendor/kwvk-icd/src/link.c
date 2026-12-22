@@ -7,6 +7,7 @@
 
 #include <arpa/inet.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <math.h>
 #include <netdb.h>
 #include <netinet/in.h>
@@ -410,6 +411,75 @@ void js_strcpy(const char *v, char *out, size_t cap)
 
 /* ---- link ---- */
 
+/*
+ * ICD-VKWIN: how much may be on its way to the host before a write waits. It
+ * is the smaller of the host's window and this socket's own buffer, both
+ * 256 KiB unless asked: KWVK_WIN=MiB (0: the default), else kw.vkwin=MiB on
+ * the kernel's command line (the page's ?vkwin=, which raises its end too).
+ */
+#define KW_WIN_DEF (256u << 10)
+#define KW_SO_VM_BUFFER_SIZE 0
+#define KW_SO_VM_BUFFER_MAX_SIZE 2
+static struct kw_link *win_link; /* the last one opened */
+static uint64_t win_want; /* bytes; 0: the kernel's default, nothing is set */
+
+static uint64_t win_setting(void)
+{
+	const char *e = getenv("KWVK_WIN");
+	char line[4096];
+	if (!e) {
+		int fd = open("/proc/cmdline", O_RDONLY | O_CLOEXEC);
+		ssize_t n = fd >= 0 ? read(fd, line, sizeof line - 1) : -1;
+		if (fd >= 0)
+			close(fd);
+		if (n <= 0)
+			return 0;
+		line[n] = 0;
+		e = strstr(line, " kw.vkwin=");
+		if (!e)
+			return 0;
+		e += 10;
+	}
+	unsigned long m = strtoul(e, NULL, 10);
+	return m > 16 ? 16u << 20 : (uint64_t)m << 20;
+}
+
+static void win_set(int fd, uint64_t v)
+{
+	if (setsockopt(fd, AF_VSOCK, KW_SO_VM_BUFFER_MAX_SIZE, &v, sizeof v) || setsockopt(fd, AF_VSOCK, KW_SO_VM_BUFFER_SIZE, &v, sizeof v))
+		kw_err("vsock window of %llu KiB refused: %s", (unsigned long long)v >> 10, strerror(errno));
+}
+
+/* KiB this end's socket really has (getsockopt), 0 when the link is no vsock */
+unsigned kw_win_kib(void)
+{
+	uint64_t v = 0;
+	socklen_t n = sizeof v;
+	if (!win_link || getsockopt(win_link->fd, AF_VSOCK, KW_SO_VM_BUFFER_SIZE, &v, &n))
+		return 0;
+	return (unsigned)(v >> 10);
+}
+
+/* KWVK_WIN_AB=1, for measuring: the asked window and the default, in turns.
+ * The host must have read everything first (kw_win_drain): it tells a reader's
+ * progress only when the window it knows runs low, so a window made smaller
+ * under data on its way would wait for good. */
+void kw_win_drain(void)
+{
+	struct jb b = {0};
+	if (!win_link || win_link->dead)
+		return;
+	JS(&b, "{\"op\":\"sync\"}");
+	reply_free(link_call(win_link, &b, NULL, 0));
+	jb_free(&b);
+}
+
+void kw_win_swap(void)
+{
+	if (win_link && win_want)
+		win_set(win_link->fd, kw_win_kib() == KW_WIN_DEF >> 10 ? win_want : KW_WIN_DEF);
+}
+
 static int link_connect(void)
 {
 	const char *spec = getenv("KWVK_LINK");
@@ -423,6 +493,9 @@ static int link_connect(void)
 		const char *c = strchr(spec + 6, ':');
 		a.svm_port = c ? strtoul(c + 1, NULL, 10) : 1018;
 		fd = socket(AF_VSOCK, SOCK_STREAM | SOCK_CLOEXEC, 0);
+		win_want = win_setting();
+		if (fd >= 0 && win_want)
+			win_set(fd, win_want);
 		if (fd >= 0 && connect(fd, (struct sockaddr *)&a, sizeof a) < 0) {
 			close(fd);
 			fd = -1;
@@ -475,6 +548,7 @@ struct kw_link *link_open(void)
 	pthread_mutex_init(&l->send_mu, NULL);
 	pthread_mutex_init(&l->mu, NULL);
 	pthread_cond_init(&l->cv, NULL);
+	win_link = l;
 	return l;
 }
 
@@ -482,6 +556,8 @@ void link_close(struct kw_link *l)
 {
 	if (!l)
 		return;
+	if (win_link == l)
+		win_link = NULL;
 	close(l->fd);
 	while (l->done) {
 		struct kw_reply *n = l->done->next;
