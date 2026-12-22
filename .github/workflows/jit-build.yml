@@ -1,16 +1,19 @@
 name: JIT-BUILD unkernel bundle from upstream source (base = vendored commit, jit2 = + tools/jit2/patches)
 # Item JIT-BUILD (manager 21/12): tools/jit2/build.sh, the steps of upstream's release.yml. base must give the vendored
-# unkernel.wasm (upstream builds are reproducible); jit2 is the bundle behind ?jit2=1. The bundles are kept as artifacts.
+# unkernel.wasm (upstream builds are reproducible); jit2 is the bundle behind ?jit2=1; stats is jit2 with the engine's
+# counters, for JIT-HOPS measurements only. The bundles are kept as artifacts.
 on:
   push:
     branches: ['claude/jit-build-*', 'claude/jit2-*']
     paths: ['tools/jit2/**', '.github/workflows/jit-build.yml']
   workflow_dispatch:
+    inputs:
+      modes: { description: 'JSON list: base, jit2, stats', default: '["base", "jit2"]' }
 jobs:
   build:
     strategy:
       fail-fast: false
-      matrix: { mode: [base, jit2] }
+      matrix: { mode: "${{ fromJSON(github.event.inputs.modes || '[\"base\", \"jit2\"]') }}" }
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     env: { JIT2_WORK: '${{ github.workspace }}/.jit2-work' }
@@ -54,6 +57,7 @@ jobs:
             .jit2-work/uk/vendor/src/linux-wasm-kernel
           key: jit2-tools-8c60aa6-v1-${{ github.run_id }}
       - name: compare with vendor
+        if: matrix.mode != 'stats'
         run: |
           f=vendor/unkernel-jit2/unkernel.wasm; [ "${{ matrix.mode }}" = base ] && f=.jit2-work/unkernel-base.wasm
           ls -l "$f" vendor/unkernel/unkernel.wasm; sha256sum "$f" vendor/unkernel/unkernel.wasm
@@ -65,5 +69,7 @@ jobs:
           path: |
             vendor/unkernel-jit2/unkernel.wasm
             .jit2-work/unkernel-base.wasm
+            .jit2-work/unkernel-stats.wasm
+          include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 14

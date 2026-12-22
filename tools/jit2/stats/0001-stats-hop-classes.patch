@@ -1,0 +1,69 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: InkShell <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 04:49:32 +0000
+Subject: [PATCH] stats: which module a chained transfer leaves (JIT-HOPS)
+
+-Dkwemu-stats builds only; no code is emitted without it.
+---
+ src/emu/jitcore.zig | 22 ++++++++++++++++++++++
+ 1 file changed, 22 insertions(+)
+
+diff --git a/src/emu/jitcore.zig b/src/emu/jitcore.zig
+index f7f6d60..b8e17ad 100644
+--- a/src/emu/jitcore.zig
++++ b/src/emu/jitcore.zig
+@@ -929,8 +929,18 @@ pub const Cx = struct {
+     pub const v2_xfer = 2;
+     /// Loads that crossed a page end and ran on (`tlbCheckSplit`).
+     pub const split = 3;
++    /// `chained` by the module left: 4 + its class (Hc), and those that left
++    /// through a block's terminator (the rest: side exits).
++    pub const by_class = 4;
++    pub const by_term = 12;
+ };
+ 
++/// Classes of a module for Cx.by_class: a self-loop's own module / one block
++/// that did not fit whole or takes no more / one block, open / a region,
++/// open, of 2-7 members / of 8 or more / closed because it is full / closed
++/// because the module does not fit the buffer.
++pub const Hc = enum(u8) { selfloop, one_closed, one_open, open_small, open_big, full, bytes };
++
+ /// Most bytes of one access through `tlbCheckSplit` (Cpu.jitLoadSplit's
+ /// buffer).
+ pub const split_max = 64;
+@@ -1360,6 +1370,8 @@ pub fn Jit(comptime I: type) type {
+             tail: bool = false,
+             /// cap_chain usable (State.chain): `chainOut` at every exit.
+             chain: bool = false,
++            /// -Dkwemu-stats: the class chainOut counts this module under.
++            hop_class: Hc = .open_small,
+             /// The self-loop being emitted is a spin-wait loop (`spinEntry`):
+             /// its back edge counts down `I.l_spin` (`spinCheck`).
+             spin: bool = false,
+@@ -2045,6 +2057,15 @@ pub fn Jit(comptime I: type) type {
+                 e.op(W.i64_and);
+                 e.mem(W.i64_store32, 2, jit_off + @offsetOf(State, "cur_slot"));
+                 e.statCx(Cx.chained);
++                e.statCx(Cx.by_class + @intFromEnum(e.hop_class));
++                if (kwemu.stats_on) {
++                    e.get(I.l_code);
++                    e.k64(code_done);
++                    e.op(W.i64_eq);
++                    e.open(W.@"if", W.void_t);
++                    e.statCx(Cx.by_term);
++                    e.close();
++                }
+                 e.get(l_x);
+                 e.get(l_cpu);
+                 e.get(l_irq);
+@@ -2557,6 +2578,7 @@ pub fn Jit(comptime I: type) type {
+             e.get(I.l_npc);
+             e.mem(W.i64_store, 3, 32 * 8);
+             if (rg != null) regionExit(e);
++            e.hop_class = if (rg) |r| (if (r.n >= max_m) Hc.full else if (closed) .bytes else if (r.n < 8) .open_small else .open_big) else if (self_loop) .selfloop else if (can_grow) .one_open else .one_closed;
+             e.chainOut(if (rg == null) b.ninsn else null, can_grow);
+             e.get(l_jl);
+             e.k64(8);
+-- 
+2.43.0
+

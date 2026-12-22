@@ -75,7 +75,7 @@ function tailProof(say) {
 }
 // a page for bench/gfxtest without the saved disk (docs/DEVICE-CHECK.md)
 const TESTPAGE = /[?&]data=0(&|$)/.test(location.search) && (VKWIN > 0 || /[?&]jittail=/.test(location.search));
-const KERNEL = new URL(JIT2 ? 'vendor/unkernel-jit2/unkernel.wasm?v=2' : 'vendor/unkernel/unkernel.wasm?v=4', location.href);
+const KERNEL = new URL(JIT2 ? 'vendor/unkernel-jit2/unkernel.wasm?v=3' : 'vendor/unkernel/unkernel.wasm?v=4', location.href);
 // item ROOT (owner 6/12: "A", the terminal opens as root, no password): the kernel's own command line (custom section
 // "unkernel.cmdline" of unkernel.wasm, read with tools in the ROOT PR; check it again when the kernel changes) plus
 // kw.user=, which `kwbox tty login` reads for the console's user. ?user=NAME keeps another one (e.g. ?user=user).
@@ -1287,7 +1287,7 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
       if (lock) lock.release();
       return;
     }
-    if (JIT2) fetch('vendor/unkernel-jit2/VERSION?v=2').then((r) => r.text()).then((v) => { info.jit2 = v.trim(); dim('[uk] jit2 ' + v.trim()); }).catch(() => dim('[uk] jit2'));
+    if (JIT2) fetch('vendor/unkernel-jit2/VERSION?v=3').then((r) => r.text()).then((v) => { info.jit2 = v.trim(); dim('[uk] jit2 ' + v.trim()); }).catch(() => dim('[uk] jit2'));
     info.bootStep = 'kernel up'; info.vm = vm; info.vk = q.get('vk') === '1'; info.bootMs = performance.now() - t0;
     try { info.dataBackend = q.get('data') !== '0' ? ((vm.disks || [])[0] || {}).backend || 'memory' : 'none'; } catch (e) {}
     // item S3: the swap disk must be the OPFS file; when the SDK could not open it, it gives a disk in memory instead: no swapon then

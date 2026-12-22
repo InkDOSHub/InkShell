@@ -1,5 +1,5 @@
-# latent item 1 alive the way it would really happen: max_block grows, max_plan_ops does not
-# expect: a self-loop's base written at any op is not hoisted
+# max_block grows, max_plan_ops does not: the comptime guard of patch 0006 stops the build
+# expect: max_plan_ops < tier.max_block
 diff --git a/src/a64/tier.zig b/src/a64/tier.zig
 index a486df6..9c67ac7 100644
 --- a/src/a64/tier.zig

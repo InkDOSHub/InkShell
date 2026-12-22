@@ -1,0 +1,236 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: InkShell <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 03:37:40 +0000
+Subject: [PATCH] a64/jit: chained modules keep their slot, split constant
+ vector loads, scalar FCMcc #0.0
+
+- jitcore: the slot clock counts a member the transfer cache names as
+  entered (chainOut never set ref_bit), so a module reached only from
+  compiled code is not evicted after one sweep. Nothing is added to the
+  chained exit.
+- mem: a vector load from a constant address that crosses a page is no
+  longer folded, which sent it to the interpreter on every pass.
+- mem: stepSym looks at the decoded form of a load that has XZR as a
+  destination, so a pair load of XZR and its own base forgets the old
+  base (CONSTRAINED UNPREDICTABLE; found by InkShell's JIT-FUZZ).
+- mem: a comptime check that max_plan_ops covers tier.max_block.
+- vec: scalarMiscFp was never reached (scalar FCM<cc> #0.0).
+---
+ src/a64/jit/mem.zig   | 16 ++++++--
+ src/a64/jit/tests.zig | 94 +++++++++++++++++++++++++++++++++++++++++++
+ src/a64/jit/vec.zig   |  3 +-
+ src/emu/jitcore.zig   | 22 ++++++----
+ 4 files changed, 123 insertions(+), 12 deletions(-)
+
+diff --git a/src/a64/jit/mem.zig b/src/a64/jit/mem.zig
+index acff94f..fb111b2 100644
+--- a/src/a64/jit/mem.zig
++++ b/src/a64/jit/mem.zig
+@@ -49,6 +49,11 @@ pub const kinds = [_]ops.H{
+ };
+ 
+ const max_plan_ops = 64;
++comptime {
++    // The planner looks for written registers in a block's first
++    // max_plan_ops ops only: a base written later would pass for unchanging.
++    if (max_plan_ops < @import("../tier.zig").max_block) @compileError("max_plan_ops < tier.max_block");
++}
+ const max_clusters = 16;
+ const n_cache_slots = cm.n_mem - 1; // l_mem + 1 .. l_mem + 5
+ const n_hoist_slots = cm.n_hoist; // l_hoist + 0 .. l_hoist + 3
+@@ -791,7 +796,10 @@ fn stepSym(syms: *[32]SymVal, o: Op, next_id: *u16) void {
+     if (memDesc(o)) |mi| {
+         var wm = jit.usage(o).write;
+         if (mi.is_wb and mi.base < 32) {
+-            const loaded_into_base = !mi.is_write and ((o.a == mi.base) or (mi.is_pair and o.c == mi.base));
++            // The registers of a load that also has XZR as a destination are in
++            // its decoded form (memDesc read that one too), not in the generic op.
++            const l = if (o.h == .generic) ops.xzrLoad(@truncate(o.aux()), o.imm) orelse o else o;
++            const loaded_into_base = !mi.is_write and ((l.a == mi.base) or (mi.is_pair and l.c == mi.base));
+             if (!loaded_into_base) {
+                 const sv = &syms[mi.base];
+                 if (sv.kind == .constant) {
+@@ -1504,8 +1512,10 @@ fn planMember(e: *Emit, o: []const Op, skip_mask: u64) void {
+                 continue;
+             }
+         }
+-        // Single-op constant address (e.g. ADRP + LDR): fold va into i64.const
+-        if (nd.from_reg_const and head_used < max_clusters) {
++        // Single-op constant address (e.g. ADRP + LDR): fold va into i64.const.
++        // Not one that crosses a page: a vector load there needs the split
++        // read (vCheck), or it would be handed back on every pass.
++        if (nd.from_reg_const and nd.eligible and head_used < max_clusters) {
+             const hi = head_used;
+             head_used += 1;
+             ext.head_lo[hi] = @bitCast(nd.const_addr);
+diff --git a/src/a64/jit/tests.zig b/src/a64/jit/tests.zig
+index acfea29..d018930 100644
+--- a/src/a64/jit/tests.zig
++++ b/src/a64/jit/tests.zig
+@@ -1439,3 +1439,97 @@ test "a64 jit: a spin-wait loop resumed by the kernel sees another CPU's store"
+     try t.expectEqual(@as(u64, 7), m.regs.x[1]);
+     if (jc.enabled) try t.expectEqual(@as(u32, 3), stops);
+ }
++
++test "a64 jit 0006: a module entered only by chaining keeps its slot's second chance" {
++    if (!jc.enabled) return;
++    var m = try Machine.init(t.allocator);
++    defer m.deinit();
++    modulesLoop(&m); // four modules of one block; compiled code goes round
++    try t.expectEqual(@as(u32, mach.EV_BUDGET), m.run(20000));
++    const st = &m.cpu.priv.jit;
++    if (!st.chain) return;
++    var seen: u32 = 0;
++    for (&st.owner, 0..) |o, i| {
++        if (o == 0) continue;
++        seen += 1;
++        // Only the transfer cache still names the member ...
++        for (st.members[i]) |mi| if (mi != 0) {
++            m.cpu.priv.blocks[mi - 1].jx.st &= ~jc.ref_bit;
++        };
++        // ... which counts once, until the member is entered again.
++        try t.expect(jc.referenced(m.cpu, i));
++        try t.expect(!jc.referenced(m.cpu, i));
++    }
++    try t.expect(seen >= 4);
++    const e0 = st.entries;
++    const c0 = st.compiles;
++    try t.expectEqual(@as(u32, mach.EV_BUDGET), m.run(20000));
++    try t.expect(st.entries - e0 < 20); // back in the cache after one entry each
++    try t.expectEqual(c0, st.compiles);
++    for (&st.owner, 0..) |o, i| if (o != 0) try t.expect(jc.referenced(m.cpu, i));
++}
++
++test "a64 jit 0006: a vector load across a page end from a constant address is not handed back" {
++    const words = [_]u32{
++        0xd2a0_0085, // movz x5, #4, lsl #16
++        0xf281_ff05, // movk x5, #0xff8: x5 = 0x40ff8, known at compile time
++        0x3dc0_00a0, // ldr q0, [x5]
++        svc,
++    };
++    var ms = [2]Machine{ try Machine.init(t.allocator), try Machine.init(t.allocator) };
++    defer for (&ms) |*m| m.deinit();
++    for (&ms) |*m| {
++        m.mapData(0x40000, 2);
++        for (0..2 * 4096) |i| m.at(0x40000 + i)[0] = @truncate(i *% 7 +% 3);
++        m.code(0x10000, &words);
++    }
++    for (0..5) |_| {
++        for (&ms) |*m| m.regs.pc = 0x10000;
++        try t.expectEqual(@as(u32, mach.EV_SYSCALL), ms[0].run(100));
++        try t.expectEqual(@as(u32, mach.EV_SYSCALL), ms[1].runRef(100));
++        try t.expect(std.mem.eql(u8, std.mem.asBytes(&ms[0].regs), std.mem.asBytes(&ms[1].regs)));
++    }
++    if (jc.enabled) {
++        try t.expect(jitStats(&ms[0]).entries >= 1);
++        try t.expectEqual(@as(u64, 0), jitStats(&ms[0]).handbacks);
++    }
++}
++
++test "a64 jit 0006: scalar floating-point compares with zero have a fast form" {
++    const vec = @import("vec.zig");
++    if (!jc.simd_ok) return error.SkipZigTest;
++    for ([_]u32{ 0x5ee0_c820, 0x5ee0_d820, 0x5ee0_e820, 0x7ee0_c820, 0x7ee0_d820 }) |w| { // FCMGT EQ LT GE LE d0, d1, #0.0
++        try t.expect(vec.decode(w) != null);
++        try t.expect(vec.decode(w & ~@as(u32, 1 << 22)) != null); // S
++    }
++}
++
++test "a64 jit 0006: a pair load of XZR and its own base forgets the old base" {
++    // LDP WZR, W1, [X1], #168: CONSTRAINED UNPREDICTABLE; the interpreter
++    // leaves the loaded word in X1, and the next access must use that one.
++    const words = [_]u32{
++        0x28d5_043f, // ldp wzr, w1, [x1], #168
++        0xb940_0422, // ldr w2, [x1, #4]
++        svc,
++    };
++    var ms = [2]Machine{ try Machine.init(t.allocator), try Machine.init(t.allocator) };
++    defer for (&ms) |*m| m.deinit();
++    for (&ms) |*m| {
++        m.mapData(0x40000, 1);
++        m.mapData(0x50000, 1);
++        std.mem.writeInt(u32, m.at(0x40004)[0..4], 0x50000, .little);
++        std.mem.writeInt(u32, m.at(0x50004)[0..4], 0x1234, .little);
++        std.mem.writeInt(u32, m.at(0x400ac)[0..4], 0xbad, .little); // old base + 168 + 4
++        m.code(0x10000, &words);
++    }
++    for (0..3) |_| {
++        for (&ms) |*m| {
++            m.regs.pc = 0x10000;
++            m.regs.x[1] = 0x40000;
++        }
++        try t.expectEqual(@as(u32, mach.EV_SYSCALL), ms[0].run(100));
++        try t.expectEqual(@as(u32, mach.EV_SYSCALL), ms[1].runRef(100));
++        try t.expectEqual(@as(u64, 0x1234), ms[0].regs.x[2]);
++        try t.expect(std.mem.eql(u8, std.mem.asBytes(&ms[0].regs), std.mem.asBytes(&ms[1].regs)));
++    }
++}
+diff --git a/src/a64/jit/vec.zig b/src/a64/jit/vec.zig
+index 45e61e7..d8b004e 100644
+--- a/src/a64/jit/vec.zig
++++ b/src/a64/jit/vec.zig
+@@ -380,9 +380,8 @@ fn arith(raw: u32) ?V {
+             if (bits(raw, 16, 12) != 0b11011 or bit(raw, 29) or bits(raw, 23, 22) != 3) return null;
+             return regs3(raw, .paird);
+         }
+-        if (raw & 0xdf3e_0c00 == 0x5e20_0800) return scalarMisc(raw);
++        if (raw & 0xdf3e_0c00 == 0x5e20_0800) return scalarMisc(raw) orelse scalarMiscFp(raw);
+         if (raw & 0xdf80_0400 == 0x5f00_0400) return shiftImm(raw, true);
+-        if (raw & 0xdf3e_0c00 == 0x5e20_0800) return scalarMiscFp(raw);
+         if (raw & 0xdf00_0400 == 0x5f00_0000) return scalarByElemFp(raw);
+         return null;
+     }
+diff --git a/src/emu/jitcore.zig b/src/emu/jitcore.zig
+index 4f363dd..f7f6d60 100644
+--- a/src/emu/jitcore.zig
++++ b/src/emu/jitcore.zig
+@@ -264,7 +264,7 @@ pub const never: u32 = 0;
+ /// the region in pool entry `st & slot_mask`; `ref_bit` is the clock's
+ /// referenced bit.
+ pub const compiled: u32 = 1 << 31;
+-const ref_bit: u32 = 1 << 30;
++pub const ref_bit: u32 = 1 << 30;
+ const member_shift = 16;
+ const slot_mask: u32 = (1 << member_shift) - 1;
+ 
+@@ -707,14 +707,22 @@ pub fn releaseAll(cpu: *Cpu) void {
+     }
+ }
+ 
+-/// Clock: whether a live member of pool entry i was entered from `run`
+-/// since the last sweep; clears the referenced bits.
+-fn referenced(cpu: *Cpu, i: usize) bool {
++/// Clock: whether a live member of pool entry i was entered since the last
++/// sweep; clears the marks. `enter` sets ref_bit. Compiled code that chains
++/// to the member (`chainOut`) sets nothing, which would cost every transfer,
++/// but it can only do so while the transfer cache names the member: such a
++/// member counts as entered and is dropped from the cache, so that its next
++/// transfer goes through `run` and `enter`, which mark it again.
++pub fn referenced(cpu: *Cpu, i: usize) bool {
+     var any = false;
+     for (cpu.priv.jit.members[i]) |m| {
+         if (m == 0) continue;
+         const b = &cpu.priv.blocks[m - 1];
+-        if (slotOf(b) == i + 1 and b.jx.st & ref_bit != 0) {
++        if (slotOf(b) != i + 1) continue;
++        const set = &cpu.priv.jit.xfer[xferSet(b.pc)];
++        const chained = set[0].pc == b.pc or set[1].pc == b.pc;
++        if (chained) dropXfer(cpu, b.pc);
++        if (chained or b.jx.st & ref_bit != 0) {
+             b.jx.st &= ~ref_bit;
+             any = true;
+         }
+@@ -1849,8 +1857,8 @@ pub fn Jit(comptime I: type) type {
+             /// lookup fast path (pc and a
+             /// generation of the exec-TLB set of its page), compiled, the
+             /// budget covers it, `I.poll` (interrupts, the code epoch) says
+-            /// nothing stops it; then charge it, mark it referenced (the
+-            /// clock), name it in cpu.jit.cur and tail-call its slot. Anything
++            /// nothing stops it; then charge it (the clock's
++            /// mark: see `referenced`), name it in cpu.jit.cur and tail-call its slot. Anything
+             /// else returns to `run`, which does the rest (lookupSlow, the
+             /// threshold, single steps, events). `side_ninsn`: a module of
+             /// one block, whose side exits return code_side + k: refund the
+-- 
+2.43.0
+
