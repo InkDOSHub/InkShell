@@ -1,0 +1,39 @@
+name: NIGHTLY trend scoreboard on main
+# Item NIGHTLY (manager 22/12): once a night (03:07 São Paulo, UTC-3 all year) compat, realbench, the Vulkan CTS shards and
+# RAW-SET run on main, each with its own workflow; tests/nightly/report.mjs turns their logs into one row, compares it with
+# the earlier nights and comments on #694. How to read it: docs/TREND.md. A pull request that changes the report runs it all
+# without the comment.
+on:
+  schedule: [{ cron: '7 6 * * *' }]
+  workflow_dispatch:
+    inputs:
+      post: { description: 'comment the row on #694', type: boolean, default: false }
+  pull_request:
+    paths: ['.github/workflows/nightly.yml', 'tests/nightly/**']
+permissions: { contents: read }
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: nightly-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
+jobs:
+  compat: { uses: ./.github/workflows/compat-score.yml }
+  realbench: { uses: ./.github/workflows/realbench-ci.yml }
+  cts: { uses: ./.github/workflows/vk-cts-full.yml }
+  raw-set: { uses: ./.github/workflows/raw-set.yml }
+  report:
+    needs: [compat, realbench, cts, raw-set]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions: { contents: read, actions: read, issues: write }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: Row, comparison, comment
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          POST: ${{ (github.event_name == 'schedule' || inputs.post) && '1' || '0' }}
+        run: node tests/nightly/report.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: nightly, path: nightly.json, retention-days: 90 }
