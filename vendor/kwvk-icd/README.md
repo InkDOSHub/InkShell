@@ -2,7 +2,7 @@
 
 `libvulkan_kw.so` is the Vulkan driver (ICD) that guest programs load. It sends their Vulkan calls to the page's WebGPU renderer.
 
-- **Source:** the unkernel engine's [`vk/icd`](https://github.com/pithings/unkernel/tree/8c60aa603a3e57e385b2abc7217702faf9a6cf81/vk/icd), at the engine version InkShell vendors (8c60aa6, which is the same `vk/icd` as upstream 580e63d), plus `vk-scan.patch`, `vk-dedicated.patch`, `vk-scan2.patch`, `vk-json.patch`, `vk-bin.patch`, `vk-hot.patch`, `vk-hot2.patch`, `vk-hot3.patch` and `vk-submit-stats.patch`.
+- **Source:** the unkernel engine's [`vk/icd`](https://github.com/pithings/unkernel/tree/8c60aa603a3e57e385b2abc7217702faf9a6cf81/vk/icd), at the engine version InkShell vendors (8c60aa6, which is the same `vk/icd` as upstream 580e63d), plus `vk-scan.patch`, `vk-dedicated.patch`, `vk-scan2.patch`, `vk-json.patch`, `vk-bin.patch`, `vk-hot.patch`, `vk-hot2.patch`, `vk-hot3.patch`, `vk-submit-stats.patch` and `vk-win.patch`.
 - **License:** GPL-2.0-or-later (`LICENSE`). This is part of the GPL engine, kept in its own folder apart from InkShell's MIT code.
 - **Owner's decision (21/12):** "Faça essa parte sem precisar dos autores".
 
@@ -142,6 +142,14 @@ Two more lines with `KWVK_STATS=1`. There is no behaviour change. Without it, a 
 - `kwvk submit split`: wall time in the vsock write (`link_send`'s `sendmsg`) during the flush, during the submit and elsewhere; time waiting for in-flight submits (`inflight_reap`); and the stats tally's own cost, which is now taken out of the submit time.
 - `kwvk submit vsock`: messages and KiB written, wall time, the wall time and KiB of the messages that blocked (the thread gave up the CPU inside the write), the thread's CPU time, and its context switches.
 - Read waiting from the blocked messages, not from wall minus CPU: when the kernel runs on the page's thread (`?data=0`), part of a blocked wait is charged to the thread's CPU time (docs/COMPARE.md, "Our layer under GZDoom").
+
+## What vk-win.patch changes (item ICD-VKWIN)
+
+How much may be on its way to the page before a write waits: the smaller of the page's window and this socket's buffer, 256 KiB each.
+
+- `KWVK_WIN=N` (MiB, at most 16; 0 = the default) or `kw.vkwin=N` on the kernel's command line (the page's `?vkwin=N`, which also raises the page's end) sets `SO_VM_SOCKETS_BUFFER_MAX_SIZE` and `SO_VM_SOCKETS_BUFFER_SIZE` before the connect. Without them no option is set.
+- With `KWVK_STATS=1`, the `kwvk submit vsock` line ends with the window this end really has (`getsockopt`).
+- `KWVK_WIN_AB=1` (with the stats, for measuring) switches between the asked window and 256 KiB about every second, in one running program, and prints one `kwvk turn` line for each. Each turn ends with a round trip, so the page has done its frames. That also avoids a hang: the page reports its progress only when the window it knows runs low, so a window made smaller while data is on its way would wait for good.
 
 ## Build
 

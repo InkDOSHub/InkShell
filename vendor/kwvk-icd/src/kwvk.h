@@ -308,6 +308,9 @@ extern struct kw_stats kw_stats;
 extern int kw_stats_on;
 int64_t kw_now(void);
 void kw_stats_tick(void);
+unsigned kw_win_kib(void);
+void kw_win_drain(void);
+void kw_win_swap(void);
 
 /* WSI (wsi.c) */
 PFN_vkVoidFunction kw_wsi_proc(const char *name);
