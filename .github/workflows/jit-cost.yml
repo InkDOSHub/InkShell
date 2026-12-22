@@ -39,13 +39,15 @@ jobs:
           gzip -9c ba64 | base64 -w0 > ba64.b64
           clang --target=wasm32 -O2 -nostdlib -fno-builtin -Wl,--no-entry -Wl,--export=run_benches -Wl,--allow-undefined -Wl,--import-memory -o b.wasm tests/jit-cost/bench.c
           clang -O2 tests/jit-cost/bench.c tests/jit-cost/shim-native.c -o bn && ./bn | tee native.txt
-          ls -l ba64 ba64.b64 b.wasm
+          (cd tests/jit-split && python3 shape.py && clang --target=aarch64-linux-musl -O2 -ffreestanding -fno-builtin -nostdlib -static -fuse-ld=lld -s shape.c shape.S -o "$GITHUB_WORKSPACE/shape")
+          gzip -9c shape | base64 -w0 > shape.b64
+          ls -l ba64 ba64.b64 b.wasm shape.b64
       - name: Playwright 1.65.1
         timeout-minutes: 12
         run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps ${{ matrix.browser }} && sudo apt-get install -y -q xvfb >/dev/null'
       - name: JIT-BRIEF
         timeout-minutes: 160
-        env: { BROWSER: '${{ matrix.browser }}', HEADED: '1', VARIANTS: "${{ github.event.inputs.variants || ((startsWith(github.ref_name, 'claude/jit-build-') || startsWith(github.ref_name, 'claude/jit2-')) && 'jit,jit2') || 'jit,nojit' }}", ARM: "${{ needs.arm.outputs.res }}" }
+        env: { BROWSER: '${{ matrix.browser }}', HEADED: '1', SHAPE_B64: shape.b64, VARIANTS: "${{ github.event.inputs.variants || ((startsWith(github.ref_name, 'claude/jit-build-') || startsWith(github.ref_name, 'claude/jit2-')) && 'jit,jit2') || 'jit,nojit' }}", ARM: "${{ needs.arm.outputs.res }}" }
         run: NATIVE="$(tr '\n' ';' < native.txt)" timeout 9500 xvfb-run -a -s "-screen 0 1280x900x24" node tests/jit-cost.mjs 2>&1 | tee jc.log; grep -q 'RESULT OK' jc.log
       - name: Summary
         if: always()

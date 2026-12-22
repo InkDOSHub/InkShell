@@ -28,7 +28,8 @@ const srv = http.createServer((req, res) => {
 const NAMES = ['alu loop', 'load/store', 'byte loop (memcmp-like)', 'atomic add (ldaxr/stlxr)', 'atomic load (ldar)', 'call/return', 'indirect call', 'unpredictable branch'];
 const VARIANTS = (process.env.VARIANTS || 'jit').split(',');
 const parseB = (t) => { const r = {}; for (const m of String(t || '').matchAll(/B (\d+) (\d+) (\d+)/g)) r[+m[1]] = +m[3] / +m[2]; return r; }; // ns per iteration
-const checks = [], cols = {}; let err = '';
+const HOPS = { k_jump_alu_64: 0.1723, k_jump_alu_512: 0.1911 }; // jumps to another module per guest instruction, counted by the stats build
+const checks = [], cols = {}, shapes = {}; let err = '';
 const last = (o, k = 3) => o.trim().split('\n').filter(Boolean).slice(-k).join(' | ').slice(0, 600);
 const ok = (name, pass, i) => { checks.push({ name, pass: !!pass }); console.log(`${pass ? 'OK  ' : 'FAIL'} ${name}: ${i}`); };
 cols.native = parseB(process.env.NATIVE); cols.arm = parseB(process.env.ARM);
@@ -72,6 +73,18 @@ try {
     const g = await run('/tmp/jcbench > /tmp/jc.txt 2>&1; echo RC=$?; cat /tmp/jc.txt', 3600000);
     cols[v] = parseB(g.out);
     ok(`${v}: guest benches`, Object.keys(cols[v]).length === 8, `${g.s} s ${last(g.out, 9).replace(/\n/g, ' | ')}`);
+    // JIT-HOPS: the same five-instruction block left by a branch that is never or always taken (tests/jit-split/shape.py). The
+    // always-taken ones chain from module to module; how often is the engine's own count (HOPS), the same in every browser.
+    if (process.env.SHAPE_B64) {
+      const sb = fs.readFileSync(process.env.SHAPE_B64, 'utf8').trim();
+      await run('rm -f /tmp/s.b64', 20000);
+      for (let i = 0; i < sb.length; i += 600) await run(`echo ${sb.slice(i, i + 600)} >> /tmp/s.b64`, 20000);
+      await run('base64 -d /tmp/s.b64 | gunzip > /tmp/jcshape && chmod +x /tmp/jcshape', 30000);
+      const all = {};
+      for (let r = 0; r < 3; r++) for (const m of (await run('/tmp/jcshape', 600000)).out.matchAll(/SH (k_\w+) (\d+) ps/g)) (all[m[1]] ||= []).push(+m[2] / 1000);
+      shapes[v] = Object.fromEntries(Object.entries(all).map(([k, a]) => [k, a.sort((x, y) => x - y)[a.length >> 1]]));
+      ok(`${v}: shape bench`, Object.keys(all).length === 12 && Object.values(all).every((a) => a.length === 3), `${Object.keys(all).length} shapes`);
+    }
     await ctx.close(); ctx = null;
   }
 } catch (e) { err = String(e && e.message || e); console.log('ERROR', err); }
@@ -83,6 +96,12 @@ console.log(`[CI-${process.env.BROWSER === 'webkit' ? 'WebKit' : 'Chromium'}] JI
 console.log('ns per iteration (smaller is better); ratios = how many times slower than wasm / native arm64 (smaller is better)');
 console.log(`class | native x86 | native arm64 | wasm (page) | ${VARIANTS.join(' | ')} | ${VARIANTS[0]} / wasm | ${VARIANTS[0]} / arm64`);
 for (let i = 0; i < 8; i++) console.log(`${NAMES[i]} | ${f(cols.native[i])} | ${f(cols.arm[i])} | ${f(cols.wasm?.[i])} | ${VARIANTS.map((v) => f(cols[v]?.[i])).join(' | ')} | ${r(cols[VARIANTS[0]]?.[i], cols.wasm?.[i])} | ${r(cols[VARIANTS[0]]?.[i], cols.arm[i])}`);
+if (Object.keys(shapes).length) {
+  const V = Object.keys(shapes);
+  console.log(`JIT-HOPS shapes, ns per guest instruction, median of 3 (smaller is better)\nshape | ${V.join(' | ')}`);
+  for (const k of Object.keys(shapes[V[0]])) console.log(`${k} | ${V.map((v) => f(shapes[v][k])).join(' | ')}`);
+  for (const [k, h] of Object.entries(HOPS)) console.log(`ns per jump to another module (${k} against k_fall, ${h} jumps per instruction; smaller is better) | ${V.map((v) => f((shapes[v][k] - shapes[v][k.replace('jump', 'fall')]) / h)).join(' | ')}`);
+}
 console.log(pass ? 'RESULT OK' : 'RESULT FAIL');
 if (ctx) await ctx.close();
 srv.close();
