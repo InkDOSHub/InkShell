@@ -56,7 +56,7 @@ self.addEventListener('fetch', (e) => {
     e.respondWith(fresh(e.request, u).then(sc));
 });
 
-// the page names its big versioned files after a start (the first visit was not controlled yet): keep the missing ones
+// the page names its versioned files (scripts, kernel, image) after a start (the first visit was not controlled yet): keep the missing ones
 self.addEventListener('message', (e) => {
   if (e.data && e.data.erased) {
     blobs.clear();
@@ -78,6 +78,7 @@ self.addEventListener('message', (e) => {
           }
         }
       }
+      const have = new Set((await c.keys()).map((k) => k.url));
       for (const href of list) {
         let u;
         try {
@@ -86,7 +87,7 @@ self.addEventListener('message', (e) => {
           continue;
         }
         if (u.origin !== location.origin || !(u.searchParams.has('v') || u.searchParams.has('sha'))) continue;
-        if (!(await c.match(u.href).catch(() => null))) await keep(c, u).catch(() => {});
+        if (!have.has(u.href)) await keep(c, u).catch(() => {});
       }
     })(),
   );
