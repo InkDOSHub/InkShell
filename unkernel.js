@@ -1204,6 +1204,8 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
     // DOOR-CACHE: with no service worker (XeOS) the SDK read the Alpine image in pieces from the internet at every start
     // (its range reads revalidate). Here the whole image (4 MB) comes from the page's mirror (mirrorFetch) and the SDK reads
     // its pieces from memory. Known by its SHA-256 (SNAP-SHA), so a saved session fits either way. ?ukblob=0: the network.
+    // ETAG-BOOT (22/12): ignoreValidator, because GitHub Pages' servers give the same bytes different ETags (each server's own file time).
+    // The SDK took that for a changed image, and a first visit started in the base shell ("/bin/sh does not run"). ?v= names the bytes.
     let distroUrl = DISTRO;
     if (!(navigator.serviceWorker && navigator.serviceWorker.controller) && q.get('ukblob') !== '0') {
       try { const r = await mirrorFetch(DISTRO); if (r.ok && r.status === 200) { distroUrl = URL.createObjectURL(await r.blob()); info.distroMirror = true; } } catch (e) { info.distroMirror = 'no: ' + ((e && e.message) || e); }
@@ -1245,7 +1247,7 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
     try {
       if (q.get('ukfail') === '1') throw new Error('boot failure forced by ?ukfail=1');
       vm = await Promise.race([createKernel({
-        kernel: KERNEL, distro: { kind: 'http', url: distroUrl, readOnly: true, sha256: DISTRO_SHA }, memoryMiB: mem, net, disks, worker: WORKER, ...(cpus > 1 ? { cpus } : {}),
+        kernel: KERNEL, distro: { kind: 'http', url: distroUrl, readOnly: true, sha256: DISTRO_SHA, ignoreValidator: true }, memoryMiB: mem, net, disks, worker: WORKER, ...(cpus > 1 ? { cpus } : {}),
         // item VK-ON (owner 20/12): ?vk=1 gives the guest the engine's Vulkan (its ICD libvulkan_kw.so sends the calls over vsock to a
         // WebGPU renderer on this page; shaders become WGSL through vendor/unkernel/kwvk-naga.wasm, loaded on the first Vulkan program)
         ...(q.get('vk') === '1' ? { vk: true } : {}),
