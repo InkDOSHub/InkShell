@@ -4,6 +4,8 @@
 #   tools/jit2/build.sh base   upstream at the vendored commit, no patches: must match vendor/unkernel/unkernel.wasm
 #   tools/jit2/build.sh jit2   the same commit plus tools/jit2/patches/*.patch (kwemu sources only, include/kw_emu.h
 #                              untouched, so the bundle pairs with the vendored web.mjs)
+#   tools/jit2/build.sh stats  jit2 with kwemu's counters (-Dkwemu-stats), 1 CPU, for measuring only (JIT-HOPS): the bundle stays
+#                              in the work tree ($JIT2_WORK/unkernel-stats.wasm), never in vendor/
 # Needs (as in upstream's release.yml): clang/lld/llvm 22, cmake, ninja, flex, bison, bc, m4, e2fsprogs, patch, meson,
 # pkg-config, zig 0.16.0, node, pnpm. Work tree: $JIT2_WORK (default ./.jit2-work, gitignored by the workflow's runner).
 # The source is GPL-2.0-or-later (upstream LICENSE); our patches are under the same license. THIRD_PARTY_LICENSES has the row.
@@ -18,7 +20,7 @@ git -C "$W/uk" fetch -q --depth=1 origin "$UK_COMMIT"
 git -C "$W/uk" checkout -q -f --detach FETCH_HEAD
 [ "$(git -C "$W/uk" rev-parse HEAD)" = "$UK_COMMIT" ] || { echo "wrong upstream commit"; exit 1; }
 git -C "$W/uk" clean -qfdx -e vendor -e zig-out -e .zig-cache -e node_modules
-if [ "$MODE" = jit2 ]; then
+if [ "$MODE" != base ]; then
   for p in "$here"/patches/*.patch; do git -C "$W/uk" apply --whitespace=nowarn "$p"; echo "applied $(basename "$p")"; done
 fi
 cd "$W/uk"
@@ -30,8 +32,15 @@ export KWEMU="$PWD/zig-out/lib/libkwemu.a" KWEMU_SMP="$PWD/vendor/build/kwemu-sm
 # patch 0005 adds a kernel patch: a cached kernel tree (actions/cache) has the old series applied, and upstream's
 # build never re-applies an existing branch, so drop it to get the series applied again
 k=vendor/src/linux-wasm-kernel
-if [ "$MODE" = jit2 ] && git -C "$k" rev-parse -q --verify kw-arm64-user >/dev/null 2>&1; then
+if [ "$MODE" != base ] && git -C "$k" rev-parse -q --verify kw-arm64-user >/dev/null 2>&1; then
   git -C "$k" checkout -q --detach && git -C "$k" branch -q -D kw-arm64-user
+fi
+if [ "$MODE" = stats ]; then
+  [ -d node_modules ] || pnpm install --frozen-lockfile
+  unset KWEMU KWEMU_SMP; export KW_SMP=0 KWEMU_JIT=1
+  "$PWD/guest/build.sh" base; kernel/build.sh stats
+  find vendor/build -name 'unkernel-stats.wasm' -exec cp {} "$W/unkernel-stats.wasm" \;
+  ls -l "$W/unkernel-stats.wasm"; exit 0
 fi
 kernel/build.sh kernel
 kernel/build.sh smp

@@ -8,6 +8,9 @@ of upstream's `release.yml`. Upstream builds are reproducible, so the result mus
 page loads only with `?jit2=1` (the default stays `vendor/unkernel/`). The patches touch kwemu's sources (`src/`) only:
 `include/kw_emu.h` (ABI 6) is unchanged, so the bundle pairs with the vendored `web.mjs`.
 
+`build.sh stats` builds the jit2 tree with kwemu's counters (`-Dkwemu-stats`, 1 CPU), for measuring only (JIT-HOPS). It
+stays a CI artifact (`jit-build.yml`, `modes=["stats"]`) and is never served.
+
 **Default switch and the reference engine (owner, 22/12).** JIT2 becomes the default only after all five JIT2 steps and
 a robust FULL-CHECK: the whole battery on WebKit and Chromium under both engines, benchmarks before and after, and a
 30-60 min soak (`tests/soak.mjs`). The owner pre-approved the switch on that pass. The current engine is kept as the
@@ -23,6 +26,7 @@ It is not deleted until the owner says so.
 | 0004 | InkShell (JIT2 step 1): a spin-wait loop (<= 8 instructions, loads/compares/branch, no stores, no carried value) stops to the kernel after 128 passes; off with `kwemu.spin=0` | - (needs the real kernel to measure) |
 
 | 0005 | InkShell (JIT2 step 1): a kernel patch at the end of the series, so the task calls `yield()` after a 0004 spin stop (on one CPU the task it waits for can then run); off with `kwemu.yield=0` | - |
+| 0006 | InkShell (docs/JIT-REVIEW.md): a module entered only from other modules is no longer evicted after one sweep of the 1,024 slots (no instruction added to the jump); a vector load across a page end from a constant address stays compiled; scalar `FCM<cc> #0.0` compiles; a build-time guard `max_plan_ops >= max_block` | not measured: rare cases, each with a kwemu test |
 
 The page passes the switches as `?jit2=1&kwemu=ldarc=0,spin=0,yield=0` (kernel command line, read by kwemu; `unkernel.js`).
 

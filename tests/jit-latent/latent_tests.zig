@@ -254,12 +254,11 @@ test "a64 jit latent lanes: every FP and AdvSIMD data word matches the interpret
     try t.expectEqual(@as(usize, 0), bad);
 }
 
-// ---- found on the way: a scalar path that is never reached ----------------------------
+// ---- found on the way, fixed by patch 0006: a scalar path that was never reached ------
 
 test "a64 jit latent reach: scalar FCM<cc> #0.0 words the JIT compiles" {
-    // vec.zig `arith` tests the same mask twice: scalarMisc returns for it,
-    // so scalarMiscFp behind it never runs and these words call the
-    // interpreter. A count, not a failure: slower, not wrong (mutant 4).
+    // Until patch 0006 none did: vec.zig `arith` returned for their mask before
+    // it reached scalarMiscFp, so they called the interpreter.
     if (!jc.simd_ok) return error.SkipZigTest;
     const words = [_]u32{
         0x5ea0_c822, 0x5ee0_c822, 0x5ea0_d822, 0x5ee0_d822, 0x5ea0_e822, 0x5ee0_e822, // fcmgt, fcmeq, fcmlt s2/d2, s1/d1, #0.0
@@ -268,4 +267,5 @@ test "a64 jit latent reach: scalar FCM<cc> #0.0 words the JIT compiles" {
     var n: usize = 0;
     for (words) |w| n += @intFromBool(vec.decode(w) != null);
     std.debug.print("latent reach: scalar FCM<cc> #0.0 compiled {d} of {d}\n", .{ n, words.len });
+    try t.expectEqual(words.len, n);
 }
