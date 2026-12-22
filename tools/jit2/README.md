@@ -24,9 +24,9 @@ It is not deleted until the owner says so.
 | 0002 | upstream 580e63d (#371, 17/12): scalar FP kept in v128, FMULX/FRECPS/FRSQRTS compiled | - |
 | 0003 | InkShell (JIT2 step 1): LDAR/LDAPR/STLR/LDXR/STXR share the plain accesses' SoftTLB check clustering and loop hoisting (only the check: order, atomics on SMP and alignment faults kept); off with `kwemu.ldarc=0` | kwemu microbench: LDAR loop 3.0-3.35 -> 0.64-0.69 ns, STLR x2 4.0-4.7 -> 1.2-1.3, lock/unlock -15% |
 | 0004 | InkShell (JIT2 step 1): a spin-wait loop (<= 8 instructions, loads/compares/branch, no stores, no carried value) stops to the kernel after 128 passes; off with `kwemu.spin=0` | - (needs the real kernel to measure) |
-
 | 0005 | InkShell (JIT2 step 1): a kernel patch at the end of the series, so the task calls `yield()` after a 0004 spin stop (on one CPU the task it waits for can then run); off with `kwemu.yield=0` | - |
 | 0006 | InkShell (docs/JIT-REVIEW.md): a module entered only from other modules is no longer evicted after one sweep of the 1,024 slots (no instruction added to the jump); a vector load across a page end from a constant address stays compiled; scalar `FCM<cc> #0.0` compiles; JIT-FUZZ's one mismatch (a pair load of XZR and its own base, unpredictable on Arm) now matches the interpreter; a build-time guard `max_plan_ops >= max_block` | not measured: rare cases, each with a kwemu test; a local JIT-FUZZ run (120 M instructions) found no mismatch |
+| 0007 | InkShell (docs/JIT2-JUMPS.md, step 1): `kwemu.seats=N`, how many blocks a region starts with; without it 16, as before | being counted |
 
 The page passes the switches as `?jit2=1&kwemu=ldarc=0,spin=0,yield=0` (kernel command line, read by kwemu; `unkernel.js`).
 
