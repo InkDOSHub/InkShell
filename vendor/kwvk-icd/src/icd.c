@@ -116,11 +116,17 @@ void kw_stats_tick(void)
 	/* per present, or per submit for compute programs (no presents) */
 	double sec = (now - last) / 1e9, fr = s->presents ? (double)s->presents : s->submits ? (double)s->submits : 1;
 	fprintf(stderr,
-		"kwvk stats: %.0f presents/s, %.0f submits/s; per %s: flush %.2f ms (scanned %.0f KiB, wrote %.0f KiB in %.1f writes), "
+		"kwvk stats: %.0f presents/s, %.0f submits/s; per %s: flush %.2f ms (scanned %.0f KiB, wrote %.0f KiB in %.1f writes; vsock write %.2f ms), "
 		"submit %.2f ms (%.1f, %.0f KiB JSON), fence waits %.2f ms, readback %.2f ms (%.0f KiB), present %.2f ms (%.0f KiB), acquire %.2f ms\n",
-		s->presents / sec, s->submits / sec, s->presents ? "frame" : "submit", s->flush_ns / fr / 1e6, s->scan_bytes / fr / 1024, s->write_bytes / fr / 1024, s->writes / fr,
+		s->presents / sec, s->submits / sec, s->presents ? "frame" : "submit", s->flush_ns / fr / 1e6, s->scan_bytes / fr / 1024, s->write_bytes / fr / 1024, s->writes / fr, s->flush_send_ns / fr / 1e6,
 		s->submit_ns / fr / 1e6, s->submits / fr, s->submit_json / fr / 1024, s->wait_ns / fr / 1e6, s->readback_ns / fr / 1e6,
 		s->read_bytes / fr / 1024, s->present_ns / fr / 1e6, s->present_bytes / fr / 1024, s->acquire_ns / fr / 1e6);
+	fprintf(stderr, "kwvk submit split per %s: vsock write %.2f ms (flush %.2f, submit %.2f, other %.2f), in-flight wait %.2f ms, stats tally %.2f ms\n",
+		s->presents ? "frame" : "submit", s->send_ns / fr / 1e6, s->flush_send_ns / fr / 1e6, s->submit_send_ns / fr / 1e6,
+		(s->send_ns - s->flush_send_ns - s->submit_send_ns) / fr / 1e6, s->reap_ns / fr / 1e6, s->tally_ns / fr / 1e6);
+	fprintf(stderr, "kwvk submit vsock per %s: %.0f KiB in %.1f messages, wall %.2f ms (messages that blocked: %.2f ms, %.0f KiB), thread CPU %.2f ms, context switches %.1f voluntary %.1f involuntary\n",
+		s->presents ? "frame" : "submit", s->send_bytes / fr / 1024, s->sends / fr, s->send_ns / fr / 1e6, s->send_blocked_ns / fr / 1e6, s->send_blocked_bytes / fr / 1024,
+		s->send_cpu_ns / fr / 1e6, s->send_vcsw / fr, s->send_ivcsw / fr);
 	if (ops_any) {
 		char line[1024];
 		int o = snprintf(line, sizeof line, "kwvk json per %s:", s->presents ? "frame" : "submit");
@@ -4339,12 +4345,14 @@ static void submit_send(struct kw_device *d, struct kw_cmdbuf *const *cbs, uint3
 	pthread_mutex_lock(&d->mu);
 	/* host-visible memory: CPU writes to what these commands may read or
 	 * write, not every mapped byte (ggml keeps hundreds of MiB mapped) */
-	int64_t t0 = kw_now();
+	int64_t t0 = kw_now(), sn0 = kw_stats.send_ns;
 	for (uint32_t k = 0; k < ncb; k++) {
 		flush_list(d, cbs[k]->reads, cbs[k]->nreads);
 		flush_list(d, cbs[k]->written, cbs[k]->nwritten);
 	}
 	kw_stats.flush_ns += kw_now() - t0;
+	kw_stats.flush_send_ns += kw_stats.send_ns - sn0;
+	sn0 = kw_stats.send_ns;
 	t0 = kw_now();
 	struct jb j = {0};
 	/* ICD-BIN: the records go as the frame's binary part; one command buffer
@@ -4422,6 +4430,8 @@ static void submit_send(struct kw_device *d, struct kw_cmdbuf *const *cbs, uint3
 		}
 	}
 	pthread_mutex_unlock(&d->mu);
+	kw_stats.submit_send_ns += kw_stats.send_ns - sn0;
+	int64_t tr = kw_now();
 	while (fast) {
 		pthread_mutex_lock(&d->fl_mu);
 		if (d->ninflight < KW_INFLIGHT) {
@@ -4432,6 +4442,7 @@ static void submit_send(struct kw_device *d, struct kw_cmdbuf *const *cbs, uint3
 		if (fast)
 			inflight_reap(d, KW_INFLIGHT - 1); /* full: wait for the oldest */
 	}
+	kw_stats.reap_ns += kw_now() - tr;
 	if (e) {
 		pthread_mutex_lock(&sem_mu);
 		for (uint32_t k = 0; k < nsig; k++)
@@ -4453,10 +4464,13 @@ static void submit_send(struct kw_device *d, struct kw_cmdbuf *const *cbs, uint3
 		pthread_mutex_unlock(&sem_mu);
 	}
 	if (kw_stats_on > 0) {
+		int64_t tt = kw_now();
 		if (kw_bin)
 			ops_tally_bin(bin, binlen);
 		else
 			ops_tally(j.p, j.n);
+		kw_stats.tally_ns += kw_now() - tt; /* the stats' own cost: not part of the submit */
+		t0 += kw_now() - tt;
 	}
 	kw_stats.submit_json += j.n + binlen;
 	kw_stats.submits++;

@@ -291,7 +291,35 @@ Per DEMO1 frame:
 | submit: 296 KiB of records over vsock (wall time; includes waiting for the vsock) | 3-13 ms | smaller |
 | theoretical minimum for the same bytes | ~1 ms | |
 
-So the calls are **not** a floor. Each call does 2-5x more than the loader's dispatch plus the record write. Most of that is the per-draw tracking: the set bind's checks and `mark_written` listing the new offset's range. That part is removable work (ICD-CALLCOST next). The bigger share is the submit: the flush compare and the vsock send of about 1 MB per frame, at the guest's emulated memory speed (docs/JIT-COST.md: load/store and byte loops 6-8x native). The JIT2 memory work lowers that part.
+So the calls are **not** a floor. Each call does 2-5x more than the loader's dispatch plus the record write. Most of that is the per-draw tracking: the set bind's checks and `mark_written` listing the new offset's range. That part is removable work (ICD-CALLCOST next). The bigger share is the submit: the flush compare and the vsock send of about 1 MB per frame, at the guest's emulated memory speed (docs/JIT-COST.md: load/store and byte loops 6-8x native). The JIT2 memory work lowers the compare; the vsock write is kernel work, which the JIT does not run (next).
+
+**What the vsock write time is made of (ICD-SUBMIT, 2026-12-22).** The copy itself is about 2-3 ms per MB. Most of the rest is waiting for the page to read: only 256 KiB may be on its way at once, and a DEMO1 frame is about 1 MB. These numbers are local: Chromium, 1 vCPU, on a 4-core machine that was also compiling (load 4-10), so read the ratios, not the milliseconds. CI and the iPhone were not measured with these counters.
+
+A small guest program sent the same messages (39 of 17.8 KiB, 2 of 148 KiB) to a page that only reads them. Median of 6 rounds of 60 frames, interleaved; wall / thread CPU in ms, and how often the write blocked; smaller is better:
+
+| per frame (991 KiB) | kernel in a Worker (Safari's default) | kernel on the page's thread (`?data=0`, as PERF-GAME) |
+|---|---|---|
+| 256 KiB window (what ships) | 8.6 / 2.7, blocked 6 times | 7.8 / 5.4, 11 times |
+| 4 MiB window on both ends | 2.0 / 2.2, never | 3.2 / 3.3, never |
+| 256 KiB, page busy for 20 ms once a frame | 29 / 2.9, 6 times | 25 / 7.2, 10 times |
+| 4 MiB on both ends, page busy the same way | 2.0 / 2.2, never | 2.9 / 3.1, never |
+
+Guest `memcpy` of the same bytes: 0.6-0.9 ms.
+
+Raw GZDoom DEMO1, frames of 1.0 MB, kernel in a Worker, 3 interleaved rounds in one session (50 and 72 samples), smaller is better:
+
+| per frame | 256 KiB window (what ships) | 4 MiB on both ends (experiment, not kept) |
+|---|---|---|
+| vsock write, wall: median (mean) | 126 ms (169 ms) | 45 ms (50 ms) |
+| the thread's CPU time in it: median (mean) | 51 ms (55 ms) | 46 ms (54 ms) |
+| wall of the messages that blocked: mean | 134 ms = 80% | 0 |
+| flush + submit + present: median | 1,903 ms | 1,976 ms: no gain |
+
+- **Waiting is the largest part:** two thirds of the wall time by the thread's CPU clock, at most 80% by the messages that blocked (that includes their own copy). With the kernel on the page's thread, the blocked messages were 79% (78 samples).
+- **No gain in the frame here.** SwiftShader needs 1.7-1.8 s per frame on this machine, so the frame waits for the page anyway.
+- **Not explained:** without any wait, GZDoom's write still takes a median of 45 ms, against 2 ms in the small program. The best frame took 1.2 ms, so it is not the copy's own cost. Likely the busy host stops the engine's thread, which the guest counts as CPU time; not proven.
+- **The 4 MiB window that gave no gain in CI** (run 50941573052: gzdoom CPU 59/66/55 ms per frame against 60/60/56) was set only on the page's end. Linux uses the smaller of the two ends (`virtio_transport_tx_buf_size`), so the guest still stopped at 256 KiB: in the small program it blocked 11 times a frame, as before. That run did not test a larger window.
+- **With the kernel on the page's thread, thread CPU time is not a safe meter:** the page's own work runs inside the guest's clock and part of a wait is charged to the writer (a `poll` that only waited 21 ms was charged 10 ms). `KWVK_STATS=1` therefore also counts the messages that blocked.
 
 **What was tried:**
 
@@ -303,6 +331,7 @@ So the calls are **not** a floor. Each call does 2-5x more than the loader's dis
 | ICD-HOT 3: streamed buffers sent without compare | 40% → 31% (steps 1-3) | merged (#769) |
 | ICD-THIN 1: draws record only; submit sends write-tracked pages | 40% vs HOT's 34%: 1,530 KiB compared vs 878 | no |
 | ICD-THIN 2: hot pages sent whole, one compare per page | 31% vs HOT's 29%: 1,461 KiB sent vs 695, page work 16 vs 8.5 ms | no |
+| ICD-SUBMIT: 4 MiB vsock window, page's end only | 59/66/55 vs 60/60/56 ms gzdoom CPU per frame: the guest's own 256 KiB limit still applied | no |
 
 THIN removed the per-draw tracking, as planned. Whole 4 KiB pages then carry about twice the bytes the game changed, and the extra bytes and messages cost more than the tracking did. It stays on its branch, documented in `vendor/kwvk-icd/README.md`.
 

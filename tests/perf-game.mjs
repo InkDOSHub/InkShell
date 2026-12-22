@@ -188,8 +188,8 @@ try {
       row.split.other = 100 - row.split.gzUser - row.split.gzSys - row.split.wlandr - row.split.idle;
     }
     ok(`${v}: CPU split measured`, !!row.split, JSON.stringify(row.split) + ` fps ${row.fps}`);
-    { const ks = await run(`grep -E 'kwvk (stats|json)' /tmp/gz.log | tail -6 | cut -c1-600`, 30000);
-      row.kw = ks.out.trim().split('\n').filter((l) => /^kwvk (stats|json)/.test(l)).join('\n'); }
+    { const ks = await run(`grep -E 'kwvk (stats|json|submit)' /tmp/gz.log | tail -12 | cut -c1-600`, 30000);
+      row.kw = ks.out.trim().split('\n').filter((l) => /^kwvk (stats|json|submit)/.test(l)).join('\n'); }
     if (v === 'scan') {
       await run(`echo ${Buffer.from(SPY_AWK).toString('base64')} | base64 -d > /tmp/spy.awk`, 30000); // ~1.5 KB: one line
       // the frames of the 30 s window and after (gzdoom keeps running until the pkill below)
