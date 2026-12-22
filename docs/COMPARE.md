@@ -247,7 +247,19 @@ GZDoom runs raw, as a native Linux game in the page's Alpine: the guest Vulkan I
 
 plus one vsock send per submit, and a page decode with no formatting, compare or extra copy. Our efficiency = theoretical ÷ measured, and bigger is better.
 
-Raw DEMO1, CI Chromium, 1 vCPU. A/B pairs come from the same run; runner speed varies about 2x between runs.
+**Correction (DEMO-FIX, 2026-12-22): every "DEMO1" number in this section measured GZDoom's console, not the game.** GZDoom answers `-playdemo demo1` with "Cannot play non-GZDoom demos" and stays in its console, which draws each letter on its own. Draws per frame, counted natively (Alpine x86_64, lavapipe, Mesa's overlay layer, 640x400):
+
+| scene | draws per frame, mean (most) |
+|---|---|
+| "DEMO1" (the console) | 597 (598) |
+| the moving scene, `tests/perf-game/scene.cfg` (MAP18, monsters in view) | 122 (284) |
+| corridor, MAP01 standing still | 146 (146) |
+
+- **Still true:** the A/B results (ICD-BIN, HOT, THIN, SUBMIT) and the cost per call. Both sides drew the same screen, so they compare our layer under many small draws.
+- **Not true for a game:** "~1,390 draws per frame", "ours 31%" and "~3-8% efficiency". They describe a page full of text. The corridor and MAP07 rows are the game.
+- PERF-GAME and RAW-NATIVE now use the moving scene, and fail when the player does not move.
+
+Raw "DEMO1" (the console), CI Chromium, 1 vCPU. A/B pairs come from the same run; runner speed varies about 2x between runs.
 
 | per frame | value |
 |---|---|

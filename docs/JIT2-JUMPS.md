@@ -82,7 +82,7 @@ Per step, on against off with a kernel switch in the same build, interleaved, me
 
 1. **Count first** (stats build): at least 20% fewer jumps to another module on one of the programs, none more than 5% worse, and bytes compiled up by at most 25%. Otherwise stop.
 2. **Then time:** RAW-SET in Chromium and WebKit, **with and without tail calls**. Keep it if the geometric mean improves and no program loses more than 3%.
-3. PERF-GAME `r-corr` and `r-demo`: no loss.
+3. PERF-GAME `r-corr` and `r-scene`: no loss.
 4. The iPhone, before JIT2 becomes the default.
 
 The bytes limit was 10% in the first draft. It is 25% now because the programs' whole compiled code is small and most of the rise is recompiling; the time gate decides.
