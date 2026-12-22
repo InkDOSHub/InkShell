@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // gfxload SECONDS: a Vulkan load shaped like a busy raw GZDoom frame (DEMO1, docs/COMPARE.md), with no window and no game to
 // install: 1,390 indexed draws, each with two new uniform blocks (695 KiB in 39 pieces) and ~300 KiB of commands, drawn into a
-// 640x400 image. It only draws; the driver prints the numbers (KWVK_STATS=1 KWVK_WIN_AB=1, see gfxtest.sh).
+// 640x400 image. It calls the page's Vulkan driver directly, without Khronos' loader, so nothing has to be installed. It only draws; the driver prints the numbers (KWVK_STATS=1 KWVK_WIN_AB=1, see gfxtest.sh).
 #define VK_NO_PROTOTYPES
 #include <vulkan/vulkan.h>
 #include <dlfcn.h>
@@ -35,9 +35,9 @@ static void die(const char *what, VkResult r)
 
 int main(int argc, char **argv)
 {
-	void *lib = dlopen("libvulkan.so.1", RTLD_NOW);
+	void *lib = dlopen("/usr/lib/kw/libvulkan_kw.so", RTLD_NOW);
 	if (!lib) { printf("gfxload: error: dlopen %s\n", dlerror()); return 1; }
-	gipa = (PFN_vkGetInstanceProcAddr)dlsym(lib, "vkGetInstanceProcAddr");
+	gipa = (PFN_vkGetInstanceProcAddr)dlsym(lib, "vk_icdGetInstanceProcAddr");
 	PFN_vkCreateInstance vkCreateInstance = (PFN_vkCreateInstance)gipa(NULL, "vkCreateInstance");
 	VkApplicationInfo ai = { .sType = VK_STRUCTURE_TYPE_APPLICATION_INFO, .apiVersion = VK_API_VERSION_1_1 };
 	VkInstanceCreateInfo ici = { .sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, .pApplicationInfo = &ai };

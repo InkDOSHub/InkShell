@@ -321,6 +321,15 @@ Raw GZDoom DEMO1, frames of 1.0 MB, kernel in a Worker, 3 interleaved rounds in 
 - **The 4 MiB window that gave no gain in CI** (run 50941573052: gzdoom CPU 59/66/55 ms per frame against 60/60/56) was set only on the page's end. Linux uses the smaller of the two ends (`virtio_transport_tx_buf_size`), so the guest still stopped at 256 KiB: in the small program it blocked 11 times a frame, as before. That run did not test a larger window.
 - **With the kernel on the page's thread, thread CPU time is not a safe meter:** the page's own work runs inside the guest's clock and part of a wait is charged to the writer (a `poll` that only waited 21 ms was charged 10 ms). `KWVK_STATS=1` therefore also counts the messages that blocked.
 
+**`?vkwin=N`, both ends (ICD-VKWIN, 2026-12-22, opt-in, off by default).** Local Chromium, engine in a Worker. A Vulkan load shaped like DEMO1 (`bench/gfxtest/gfxload.c`), in turns of a second; time per frame, smaller is better:
+
+| machine | 256 KiB | 4 MiB | pairs of turns where 4 MiB was faster |
+|---|---|---|---|
+| quiet or lightly loaded, 4 runs | 54-67 ms | 55-60 ms | 2 of 12, 8 of 11, 3 of 11, 8 of 12: no clear gain |
+| busy with another job, 1 run | 268 ms | 178 ms | 13 of 13 |
+
+The blocked time per frame went from 18-81 ms to 0-3 ms in all five. Cost, measured: 8 connections filled while the page read nothing held 32 MiB, and the page grew by 40 MB (the guest by 0); it all came back after `kill -9`. Whether the iPhone gains is not known yet: docs/DEVICE-CHECK.md has the test.
+
 **What was tried:**
 
 | change | result (DEMO1 ours, A/B in one run) | kept |

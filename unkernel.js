@@ -66,7 +66,7 @@ function tailProof(say) {
       st.mods++;
       for (let i = u.indexOf(0x13); i >= 0; i = u.indexOf(0x13, i + 1)) if (u[i + 1] === 0 && u[i + 2] === 0 && u[i + 3] === 11) { st.tail++; break; }
       if (st.mods === 2000 && W.Module === Module) W.Module = M;
-      if (st.mods % 100 === 1 || st.mods === 2000) say(st);
+      if (st.mods % (st.mods < 100 ? 10 : 100) === 0) say(st);
     }
     return m;
   }
@@ -655,7 +655,7 @@ export function boot({ emit }) {
   // the terminal's line about the engine's tail calls: cat /run/inksoc/jittail (written with ?jittail= only)
   const tailLine = () => {
     const p = info.jitTailProof || {}, n = p.mods || 0;
-    return 'wasm tail calls: ' + (!n ? 'unknown (' + (p.err || 'no compiled code seen') + ')' : p.tail ? 'ON' : 'OFF') + ' (asked ?jittail=' + q.get('jittail') + '; this browser ' + (p.can ? 'has' : 'does NOT have') + ' them; ' + (p.tail || 0) + ' of the first ' + n + ' compiled modules use them; engine in the ' + (p.from || '?') + ')';
+    return 'wasm tail calls: ' + (n < 20 ? 'not known yet' + (p.err ? ' (' + p.err + ')' : '') : p.tail ? 'ON' : 'OFF') + ' (asked ?jittail=' + q.get('jittail') + '; this browser ' + (p.can ? 'has' : 'does NOT have') + ' them; ' + (p.tail || 0) + ' of the first ' + n + ' compiled modules use them; engine in the ' + (p.from || '?') + ')';
   };
   // bench/gfxtest: the owner's test of ?vkwin and ?jittail, into /run (RAM, nothing on the disk): `sh /run/gfxtest`
   const putGfxtest = async (me) => {
@@ -667,7 +667,7 @@ export function boot({ emit }) {
     await put('$B cat > /run/inksoc/gfxpage', enc('build ' + ((/v=(\d+)/.exec(import.meta.url) || [])[1] || '?') + ', ?vkwin=' + (VKWIN || 'no') + ', ?jittail=' + (q.get('jittail') || 'no') + ', engine in the ' + (info.bootUk && info.bootUk.worker ? 'worker' : 'page') + '\n' + navigator.userAgent.slice(0, 160) + '\n'));
     await tail();
     await put('$B cat > /run/gfxtest && $B chmod 755 /run/gfxtest', sh);
-    setTimeout(() => { if (vm === me) tail().catch(() => {}); }, 15000);
+    for (const s of [5, 15, 45, 75]) setTimeout(() => { if (vm === me) tail().catch(() => {}); }, s * 1000);
   };
   const later = []; // messages that need the kernel (store, files, mounts) before it is up
   const PATH = 'export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin; ';

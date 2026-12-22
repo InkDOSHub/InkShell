@@ -57,3 +57,18 @@ Paste in the terminal on the iPhone or iPad. 3 laps of work (writes 300 MB in ~,
 ```
 n=0; ok=0; R=$(awk '/MemTotal/{print int($2/1024)}' /proc/meminfo); t(){ n=$((n+1)); if ( eval "$2" ) >/tmp/rc.log 2>&1; then ok=$((ok+1)); echo "OK   $1"; else echo "FAIL $1: $(tail -c 150 /tmp/rc.log)"; fi; }; echo "RAM do Linux: $R MB"; t "RAM grande (iPhone ~1000, iPad ~1750)" '[ $R -ge 950 ]'; for v in 1 2 3; do echo "--- volta $v de 3"; t "arquivo 100 MB: escrever e ler 2x com sha igual" 'dd if=/dev/urandom of=$HOME/rc.bin bs=1M count=100 2>/dev/null && a=$(busybox sha256sum $HOME/rc.bin | cut -c1-64) && b=$(sha256sum $HOME/rc.bin | cut -c1-64); rm -f $HOME/rc.bin; [ -n "$a" ] && [ "$a" = "$b" ]'; t "memtest 90% da RAM" 'memtest $((R*9/10))M | grep -q "memtest OK"'; t "pipe de 300 MB" 'dd if=/dev/zero bs=1M count=300 2>/dev/null | sha256sum | grep -q ^17a88af8'; t "200 programas curtos" 'i=0; while [ $i -lt 200 ]; do /bin/true || exit 1; i=$((i+1)); done'; done; echo "=== SUMMARY === $ok/$n OK, RAM $R MB"; free -m | sed -n 2,3p; roomtest
 ```
+
+## gfxtest (item ICD-VKWIN, 22/12): `?vkwin=` and `?jittail=2` on the iPhone
+
+One command, `sh /run/gfxtest`, about 90 seconds. The page puts it in the guest's `/run` (RAM) only with `?vkwin=` or `?jittail=`. Close other InkShell tabs first.
+
+| Step | Address | Then paste |
+|---|---|---|
+| 1 | `https://hub.inkdos.workers.dev/InkShell/?vk=1&data=0&ukworker=1&vkwin=4&jittail=0` | `sh /run/gfxtest` |
+| 2 (last) | `https://hub.inkdos.workers.dev/InkShell/?vk=1&data=0&ukworker=1&jittail=2` | `sh /run/gfxtest` |
+
+- **The saved Linux is not touched.** `data=0` opens no saved disk, no swap file and no saved session, and never saves one. Checked in Chromium by comparing every OPFS file and setting before and after, the tab being killed included. `ukworker=1` keeps the engine in a Worker, as on Safari's normal page.
+- **Step 2 may close the tab** (IPAD-JIT, 13/12: tail calls killed the iPad's tab). That is the result. Such a crash leaves no "last start failed" mark, so it does not lower the memory setting.
+- **The window:** step 1 compares 256 KiB with 4 MiB in turns of a second in the same run, so there is no separate address for the default. Less time per frame is better; "faster in N of M pairs" near half means no difference.
+- **Tail calls:** compare the `cpu` lines of step 2 with step 1's (less is better). They are two page loads, so differences under about 15% need a repeat. The `wasm tail calls` line counts what the engine really compiled; it is also in `cat /run/inksoc/jittail`.
+- GZDoom is measured too when it is installed and `?wl=1` is on, which needs the saved disk (no `data=0`), so not in these two steps.

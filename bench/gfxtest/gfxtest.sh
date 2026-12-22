@@ -5,12 +5,12 @@
 # 1. a Vulkan load like a busy GZDoom frame (gfxload.c), 24 s: the driver takes turns of 1 s with the 256 KiB window and the asked
 #    one, so both meet the same heat and background work
 # 2. GZDoom itself the same way, when it is already installed (it is never installed here), 30 s
-# 3. guest CPU work that jumps a lot (shell, awk, grep loops), for the tail calls; the same work, 5 times each, median
-# Nothing is written to the disk; vulkan-loader is installed only if missing, and removed again.
+# 3. guest CPU work that jumps a lot (shell, awk, grep loops), for the tail calls; the same work, 9 times each, median
+# Nothing is installed and nothing is written to the disk.
 B=/bin/busybox D=/run/inksoc T=/run/gfxtest.d WAD=/usr/share/games/doom/freedoom2.wad
 export PATH="$PATH:/usr/lib/kw/bin" KWVK_STATS=1 KWVK_WIN_AB=1
-unset KWVK_WIN; $B rm -rf $T; $B mkdir -p $T; mine=
-end() { $B pkill gfxload; [ -n "$game" ] && $B pkill gzdoom; [ -n "$mine" ] && apk del -q vulkan-loader > /dev/null 2>&1; $B rm -rf $T; }
+unset KWVK_WIN; $B rm -rf $T; $B mkdir -p $T; game=
+end() { $B pkill gfxload; [ -n "$game" ] && $B pkill gzdoom; $B rm -rf $T; }
 trap 'end; exit 1' INT TERM
 up() { $B cut -d' ' -f1 /proc/uptime | $B tr -d .; } # hundredths of a second
 # turns -> one line: medians per window over the turns, and how many neighbouring pairs of turns agree. The first 3 are warm-up
@@ -28,8 +28,6 @@ turns() {
     else print name ": FAIL, no frames" }' "$2"
 }
 echo "gfxtest: about 90 seconds. Keep this page on the screen and do not touch it."
-if [ ! -e /usr/lib/libvulkan.so.1 ]; then echo "installing vulkan-loader (removed at the end)..."; apk add -q vulkan-loader > $T/apk 2>&1 && mine=1; fi
-game=
 echo "1/3 graphics load, 25 s..."
 for i in 1 2; do $D/gfxload 24 > $T/load 2> $T/load.err && break; $B tail -n 2 $T/load; $B sleep 2; done # once more: the first Vulkan program loads the renderer
 if command -v gzdoom > /dev/null && [ -f $WAD ] && command -v wland > /dev/null && [ -n "$KW_WAYLAND$WAYLAND_DISPLAY" -o "$($B grep -c kw.wayland=1 /proc/cmdline)" = 1 ]; then
@@ -40,9 +38,9 @@ if command -v gzdoom > /dev/null && [ -f $WAD ] && command -v wland > /dev/null 
 else echo "2/3 GZDoom is not installed or windows are off: skipped"; fi
 echo "3/3 processor work..."
 $B awk 'BEGIN { for (i = 0; i < 6000; i++) print "line " i " foo" i % 7 "bar" i % 13 " x" i * 31 % 97 "yz" }' > $T/text
-cpu() { # NAME COMMAND: median of 5
-  n=$1; shift; r=; for i in 1 2 3 4 5; do s=$(up); "$@" > /dev/null; e=$(up); r="$r $(((e - s) * 10))"; done
-  echo "cpu $n: $(echo $r | $B tr ' ' '\n' | $B sort -n | $B sed -n 3p) ms ($(echo $r))"
+cpu() { # NAME COMMAND: median of 9
+  n=$1; shift; r=; for i in 1 2 3 4 5 6 7 8 9; do s=$(up); "$@" > /dev/null; e=$(up); r="$r $(((e - s) * 10))"; done
+  echo "cpu $n: $(echo $r | $B tr ' ' '\n' | $B sort -n | $B sed -n 5p) ms ($(echo $r))"
 }
 { cpu shell $B sh -c 'i=0; while [ $i -lt 8000 ]; do i=$((i + 1)); case $i in *7) x=$i ;; esac; done'
   cpu awk $B awk 'BEGIN { for (i = 0; i < 20000; i++) { s = s + (i % 7) * 3; if (i % 100 == 0) a[i] = s } }'
