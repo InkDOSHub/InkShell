@@ -1,0 +1,15 @@
+# a flag write is dropped although a memory op after it can fault before the next flag write
+# expect: nzcv
+diff --git a/src/a64/jit/alu.zig b/src/a64/jit/alu.zig
+index 39319fb..90b418e 100644
+--- a/src/a64/jit/alu.zig
++++ b/src/a64/jit/alu.zig
+@@ -155,7 +155,7 @@ fn effect(o: Op) Fx {
+         },
+         // followed branches: no flags, no exit (ops.zig)
+         .branch => if (o.h == .b_f or o.h == .bl_f) .none else .use,
+-        else => .use,
++        else => if (jit.family(o.h) == .mem) .none else .use,
+     };
+ }
+ 

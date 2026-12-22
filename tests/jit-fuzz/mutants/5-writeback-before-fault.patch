@@ -1,0 +1,18 @@
+# a store with writeback changes its base register before the access can fault
+# expect: STR.*(pre|post)
+diff --git a/src/a64/jit/mem.zig b/src/a64/jit/mem.zig
+index 01fbc57..1dbd5bf 100644
+--- a/src/a64/jit/mem.zig
++++ b/src/a64/jit/mem.zig
+@@ -253,10 +253,10 @@ pub fn emit(e: *Emit, o: Op, at: At) void {
+                 .str8_r, .str16_r, .str32_r, .str64_r => vaReg(e, o.b, o.c, o.e, o.f, o.imm),
+                 else => if (wb) vaIndex(e, o, o.f) else vaImm(e, o.b, o.imm),
+             }
++            if (wb) writeback(e, o);
+             e.tlbCheck(at.k, at.pc, w_off, size);
+             cm.get(e, o.a);
+             e.mem(storeOp(size), 0, 0);
+-            if (wb) writeback(e, o);
+         },
+         .ldp32, .ldp64, .ldp32_w, .ldp64_w => {
+             const wb = o.h == .ldp32_w or o.h == .ldp64_w;

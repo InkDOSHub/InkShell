@@ -1,0 +1,23 @@
+diff --git a/build.zig b/build.zig
+index a0e146f..9f3cd9b 100644
+--- a/build.zig
++++ b/build.zig
+@@ -197,6 +197,18 @@ pub fn build(b: *std.Build) void {
+     unit_a64_wasm.entry = .disabled;
+     unit_a64_wasm.rdynamic = true;
+     unit_a64_wasm.export_table = true;
++    // JIT-FUZZ (InkShell tests/jit-fuzz): zig build fuzz -> zig-out/bin/a64-fuzz.wasm
++    const fuzz_a64 = b.addExecutable(.{ .name = "a64-fuzz", .root_module = b.createModule(.{
++        .root_source_file = b.path("src/fuzz_a64.zig"),
++        .target = wasm64,
++        .optimize = .ReleaseSafe,
++        .single_threaded = true,
++        .imports = &.{ .{ .name = "kw_h", .module = kw_h_wasm }, .{ .name = "kwemu_options", .module = kw_opts_jit_mod } },
++    }) });
++    fuzz_a64.entry = .disabled;
++    fuzz_a64.rdynamic = true;
++    fuzz_a64.export_table = true;
++    b.step("fuzz", "The JIT fuzzer").dependOn(&b.addInstallArtifact(fuzz_a64, .{}).step);
+     const unit_a64_wasm_run = b.addSystemCommand(&.{"node"});
+     unit_a64_wasm_run.addFileArg(b.path("test/kwemu-unit-wasm.mjs"));
+     unit_a64_wasm_run.addFileArg(unit_a64_wasm.getEmittedBin());
