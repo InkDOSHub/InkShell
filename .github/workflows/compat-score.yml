@@ -1,12 +1,12 @@
 name: COMPAT-SCORE Linux and macOS commands
 # Item COMPAT-SCORE (measure): everyday Linux and macOS Terminal commands run in the page, out of the box and after apk add.
 on:
-  push:
-    branches: ['claude/**']
-    paths: ['tests/compat-score.mjs', '.github/workflows/compat-score.yml', 'tests/compat/compat.sh']
   pull_request:
     paths: ['tests/compat-score.mjs', '.github/workflows/compat-score.yml', 'tests/compat/compat.sh']
   workflow_dispatch:
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: compat-score-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
 jobs:
   compat:
     runs-on: ubuntu-24.04

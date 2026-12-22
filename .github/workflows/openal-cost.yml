@@ -5,7 +5,9 @@ on:
     branches: ['claude/game-sound-*']
     paths: ['tests/openal-cost/build.sh', 'tests/openal-cost/oabench.c', '.github/workflows/openal-cost.yml']
   workflow_dispatch:
-concurrency: { group: '${{ github.workflow }}-${{ github.ref }}', cancel-in-progress: true }
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: openal-cost-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
 jobs:
   build:
     runs-on: ubuntu-24.04-arm
