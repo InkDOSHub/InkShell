@@ -1,0 +1,14 @@
+# latent item 2 alive: FP traps modelled (an enabled trap returns 1 from jitFp)
+# expect: the calls whose return value is dropped always return 0
+diff --git a/src/a64/opexec.zig b/src/a64/opexec.zig
+index b095045..61ae11f 100644
+--- a/src/a64/opexec.zig
++++ b/src/a64/opexec.zig
+@@ -254,6 +254,7 @@ pub fn jitFp(x: u64, cpu: u64, raw: u64, pc: u64) callconv(.c) u64 {
+     const xs: [*]u64 = @ptrFromInt(@as(usize, @intCast(x)));
+     const regs: *Regs = @ptrCast(@alignCast(xs));
+     regs.pc = pc;
++    if (regs.fpcr & 0x9f00 != 0) return 1;
+     const s: c.St = .{ .r = regs, .h = &cp.priv.hart, .m = cp };
+     // vector three same, opcode 11xxx: the FP forms (simd_arith.exec's own
+     // route to them, skipped)

@@ -1,0 +1,18 @@
+# the review's comptime guard stops mutant 1a at build time
+# expect: max_plan_ops < tier.max_block
+diff --git a/src/a64/jit/mem.zig b/src/a64/jit/mem.zig
+index acff94f..78f5e9b 100644
+--- a/src/a64/jit/mem.zig
++++ b/src/a64/jit/mem.zig
+@@ -48,7 +48,10 @@ pub const kinds = [_]ops.H{
+     .ldp_q_w, .stp_q,   .stp_q_w,
+ };
+ 
+-const max_plan_ops = 64;
++const max_plan_ops = 32;
++comptime {
++    if (max_plan_ops < @import("../tier.zig").max_block) @compileError("max_plan_ops < tier.max_block: a base written past the plan would be hoisted");
++}
+ const max_clusters = 16;
+ const n_cache_slots = cm.n_mem - 1; // l_mem + 1 .. l_mem + 5
+ const n_hoist_slots = cm.n_hoist; // l_hoist + 0 .. l_hoist + 3

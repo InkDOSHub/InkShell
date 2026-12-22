@@ -205,7 +205,7 @@ async function selfTest(full) {
     if (full || ST_SMALL) {
     save('rest 20 s'); await new Promise((x) => setTimeout(x, 20000));
     save('room probe 0 MB');
-    const room = await new Promise((res) => { const c = new Worker('probe-worker.js?v=1'); const end = (v) => { c.terminate(); res(v); }; const to = setTimeout(() => end({ mb: 0, err: 'timeout' }), 300000);
+    const room = await new Promise((res) => { const c = new Worker('probe-worker.js?v=2'); const end = (v) => { c.terminate(); res(v); }; const to = setTimeout(() => end({ mb: 0, err: 'timeout' }), 300000);
       c.onmessage = (ev) => { const d = ev.data; if (d.type !== 'calib') return; if (d.done) { clearTimeout(to); end(d); } else save('room probe ' + (d.mb - 1) + ' MB (the page asked Safari for that much more)'); };
       c.onerror = () => { clearTimeout(to); end({ mb: 0, err: 'error' }); }; c.postMessage({ type: 'calibrate', maxMb: ST_SMALL ? 256 : 4096 }); });
     r.steps.push({ name: 'room probe', room: Math.max(0, (room.mb || 1) - 1), capped: !!room.capped, ok: !room.err, why: room.err || '' });
@@ -509,7 +509,7 @@ function ukEngine() {
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
   const ss = (f) => { try { return f(sessionStorage); } catch (e) { return null; } };
   let leaving = false; addEventListener('pagehide', () => { leaving = true; }, { once: true });
-  import('./unkernel.js?v=290').then((mod) => {
+  import('./unkernel.js?v=291').then((mod) => {
     ss((s) => s.removeItem('uk-import-retry'));
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);

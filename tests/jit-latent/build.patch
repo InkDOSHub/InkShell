@@ -1,0 +1,45 @@
+diff --git a/build.zig b/build.zig
+index a0e146f..54ec74e 100644
+--- a/build.zig
++++ b/build.zig
+@@ -192,7 +192,7 @@ pub fn build(b: *std.Build) void {
+         .test_runner = .{ .path = b.path("src/test_runner_wasm.zig"), .mode = .simple },
+         // Only these: the rest (softfloat, AdvSIMD primitives) is pulled in
+         // through imports and does not depend on the JIT.
+-        .filters = &.{ "a64 tier", "a64 jit" },
++        .filters = if (b.option(bool, "latent-only", "JIT-LATENT: build only the latent tests") orelse false) &.{"a64 jit latent"} else &.{ "a64 tier", "a64 jit" },
+     });
+     unit_a64_wasm.entry = .disabled;
+     unit_a64_wasm.rdynamic = true;
+@@ -250,6 +250,11 @@ pub fn build(b: *std.Build) void {
+     test_step.dependOn(&unit_a64_wasm_v2nt.step);
+     test_step.dependOn(&unit_a64_wasm_chain.step);
+     test_step.dependOn(&a64_e2e.step);
++    // JIT-LATENT (InkShell tests/jit-latent): the wasm64 runs, without the guests.
++    const latent_step = b.step("latent", "The latent tests of docs/JIT-REVIEW.md");
++    const native_latent = b.addTest(.{ .name = "a64-latent", .root_module = unit_a64.root_module, .filters = &.{"a64 jit latent"} });
++    latent_step.dependOn(&b.addRunArtifact(native_latent).step);
++    for ([_]*std.Build.Step.Run{ unit_a64_wasm_run, unit_a64_wasm_nosimd, unit_a64_wasm_nofma, unit_a64_wasm_v2, unit_a64_wasm_v2nt, unit_a64_wasm_chain }) |r| latent_step.dependOn(&r.step);
+ }
+ 
+ fn kwOptions(b: *std.Build, stats: bool, jit: bool, jit_threshold: u32, jit_grow: u32, jit_chain_grow_shift: u32, a64_ref: bool, a64_fuzz: u32, a64_fuzz_seed: u64) *std.Build.Module {
+diff --git a/src/tests_a64.zig b/src/tests_a64.zig
+index ea069a1..dd48ea1 100644
+--- a/src/tests_a64.zig
++++ b/src/tests_a64.zig
+@@ -11,4 +11,5 @@ test {
+     _ = @import("a64/tier_tests.zig");
+     _ = @import("a64/jit/emit.zig");
+     _ = @import("a64/jit/tests.zig");
++    _ = @import("a64/jit/latent_tests.zig");
+ }
+diff --git a/src/tests_a64_wasm.zig b/src/tests_a64_wasm.zig
+index 80cd6bd..b663331 100644
+--- a/src/tests_a64_wasm.zig
++++ b/src/tests_a64_wasm.zig
+@@ -16,4 +16,5 @@ test {
+     _ = @import("a64/jit/emit.zig");
+     _ = jit_tests;
+     _ = @import("emu/kwemu.zig"); // kw_debug_cpu_of_jit_buf
++    _ = @import("a64/jit/latent_tests.zig");
+ }
