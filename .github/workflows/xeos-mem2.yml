@@ -2,7 +2,7 @@ name: XEOS-MEM2
 # Item XEOS-MEM2: the page uses XeOS 2.8.27's deviceMemory + PressureObserver('memory') (stubbed here); without them nothing changes.
 on:
   pull_request:
-    paths: ['tests/xeos-mem2.mjs', '.github/workflows/xeos-mem2.yml', 'app.js', 'unkernel.js', 'inkwasi.js']
+    paths: ['tests/xeos-mem2.mjs', '.github/workflows/xeos-mem2.yml', 'app.js', 'app/**', 'unkernel.js', 'inkwasi.js']
   workflow_dispatch:
 concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
   group: xeos-mem2-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
@@ -22,7 +22,7 @@ jobs:
       - uses: actions/setup-node@v5
         with: { node-version: 24 }
       - name: syntax
-        run: node --check tests/xeos-mem2.mjs && node --check app.js && node --check unkernel.js && node --check inkwasi.js
+        run: node --check tests/xeos-mem2.mjs && for f in app.js app/*.js; do node --check "$f" || exit 1; done && node --check unkernel.js && node --check inkwasi.js
       - name: Playwright 1.65.1
         timeout-minutes: 12
         uses: ./.github/actions/playwright
