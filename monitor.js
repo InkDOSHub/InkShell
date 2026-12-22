@@ -54,9 +54,11 @@
     if (!vm || busy || document.hidden) return;
     busy = true;
     try {
-      const r = await vm.exec('/bin/busybox', ['sh', '-c', 'cat /proc/stat; echo @L; cat /proc/loadavg; echo @M; cat /proc/meminfo; echo @U; cat /proc/uptime; echo @D; df -k / /data 2>/dev/null; echo @R; du -k /data/.inksoc-reserve 2>/dev/null; echo @N; cat /proc/net/dev; echo @K; cat /proc/diskstats'], { user: 'root', timeout: 5000 });
-      const sec = {}; let cur = 'S';
-      for (const l of (r.stdout || '').split('\n')) { const m = /^@([A-Z])$/.exec(l); if (m) { cur = m[1]; continue; } (sec[cur] = sec[cur] || []).push(l); }
+      // MON-COST (W 22/12: ~10 guest processes every 2 s cost a guest loop 2-13%): one head for the six /proc files, BusyBox df and
+      // du by path (the df wrapper in /usr/local/bin is a script of its own); 4 processes, the same text
+      const r = await vm.exec('/bin/busybox', ['sh', '-c', 'cd /proc && /bin/busybox head -n 9999 stat loadavg meminfo uptime net/dev diskstats; echo @D; /bin/busybox df -k / /data 2>/dev/null; echo @R; /bin/busybox du -k /data/.inksoc-reserve 2>/dev/null'], { user: 'root', timeout: 5000 });
+      const sec = {}, HEAD = { stat: 'S', loadavg: 'L', meminfo: 'M', uptime: 'U', 'net/dev': 'N', diskstats: 'K' }; let cur = 'S';
+      for (const l of (r.stdout || '').split('\n')) { const m = /^@([A-Z])$/.exec(l) || /^==> (.+) <==$/.exec(l); if (m) { cur = HEAD[m[1]] || m[1]; continue; } if (l === '' && cur !== 'D' && cur !== 'R') continue; (sec[cur] = sec[cur] || []).push(l); }
       const now = performance.now();
       const st = sec.S || [];
       const c = (st[0] || '').trim().split(/\s+/).slice(1).map(Number);
@@ -155,5 +157,7 @@
     }
   }
   t0 = performance.now(); void t0;
-  setInterval(sample, 2000);
+  // MON-COST: every 2 s while a card is open (its graph), else every 10 s (the bar's levels)
+  let lastSample = -1e9;
+  setInterval(() => { if (open || performance.now() - lastSample >= 9500) { lastSample = performance.now(); sample(); } }, 2000);
 })();
