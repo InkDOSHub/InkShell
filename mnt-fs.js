@@ -402,7 +402,11 @@ class HandleFile {
   }
   write(off, data) { return queued(this, () => this.writeNow(off, data)); }
   truncate(size) { return queued(this, () => this.truncateNow(size)); }
-  flush() { return queued(this, () => this.flushNow()); }
+  flush() { return queued(this, () => this.gone ? undefined : this.flushNow()); } // gone: deleted or replaced while open, nothing to save
+  async moved(fh) { // inside the queue, after a flush: the file has a new name, so the old handle finds nothing
+    this.fh = fh; forget(this.r.key);
+    this.snap = await fh.getFile(); fh._size = this.snap.size; this.r = new Reader(this.snap, this.key + 'm' + nextId++);
+  }
   async writeNow(off, data) {
     if (this.sync) { // OPFS in a worker: straight to the file, no copy
       const n = this.sync.write(data, { at: off });
@@ -505,15 +509,18 @@ export function handleFs(dirHandle, opts = {}) {
     if (useSync && fh.createSyncAccessHandle) { try { sync = await fh.createSyncAccessHandle(); } catch (e) { sync = null; } }
     const file = await fh.getFile();
     fh._size = file.size;
-    open.set(path, new HandleFile(fh, file, 'h' + nextId++, sync));
+    const f = new HandleFile(fh, file, 'h' + nextId++, sync); f.path = path;
+    open.set(path, f);
   };
-  const handle = (path, f) => ({
+  const shut = async (f) => { await f.close(); if (f.closed && open.get(f.path) === f) open.delete(f.path); };
+  const detach = (f) => { if (open.get(f.path) === f) open.delete(f.path); f.gone = true; }; // its name now means another file, or none
+  const handle = (f) => ({
     read: guard((off, len) => f.read(off, len)),
     write: guard((off, data) => f.write(off, data)),
     getattr: () => f.attr(),
     setattr: guard(async (a) => { if (a.size !== undefined) await f.truncate(a.size); if (a.mtimeMs) f.mtimeMs = a.mtimeMs; }),
     fsync: guard(() => f.flush()),
-    close: guard(async () => { await f.close(); if (f.closed && open.get(path) === f) open.delete(path); }),
+    close: guard(() => shut(f)),
   });
   return {
     readOnly: false,
@@ -535,13 +542,13 @@ export function handleFs(dirHandle, opts = {}) {
       if (e.kind === 'directory') throw err('EISDIR');
       const f = await openFile(path, e.h);
       if (flags.truncate) await f.truncate(0);
-      return handle(path, f);
+      return handle(f);
     }),
     create: guard(async (path) => {
       await absent(path);
       const { d, name } = await parentOf(path);
       const fh = await d.getFileHandle(name, { create: true });
-      return handle(path, await openFile(path, fh));
+      return handle(await openFile(path, fh));
     }),
     mkdir: guard(async (path) => {
       await absent(path);
@@ -554,30 +561,37 @@ export function handleFs(dirHandle, opts = {}) {
       if (!dir && e.kind === 'directory') throw err('EISDIR');
       if (dir && (await listDir(e.h)).length) throw err('ENOTEMPTY');
       await e.parent.removeEntry(e.name);
-      const f = open.get(path); if (f) f.fh._gone = true;
+      const f = open.get(path); if (f) detach(f);
     }),
     rename: guard(async (from, to) => {
       const e = await lookup(from);
       const { d, name } = await parentOf(to);
-      const f = open.get(from); if (f && !f.closed) await f.flush();
-      if (e.h.move) { await e.h.move(d, name); }
-      else if (e.kind === 'file') { // copy in pieces, then drop the old name
-        const src = await e.h.getFile();
-        const dst = await d.getFileHandle(name, { create: true });
-        const w = await dst.createWritable();
-        for (let a = 0; a < src.size; a += PIECE) await w.write(new Uint8Array(await src.slice(a, a + PIECE).arrayBuffer()));
-        await w.close();
-        await e.parent.removeEntry(e.name);
-      } else throw err('EXDEV', 'this browser cannot rename a folder');
-      if (f) { open.delete(from); open.set(to, f); }
+      const f = open.get(from), live = f && !f.closed;
+      const go = async () => {
+        if (live) await f.flushNow();
+        let fh = e.h;
+        if (e.h.move) await e.h.move(d, name);
+        else if (e.kind === 'file') { // copy in pieces, then drop the old name
+          const src = await e.h.getFile();
+          fh = await d.getFileHandle(name, { create: true });
+          const w = await fh.createWritable();
+          for (let a = 0; a < src.size; a += PIECE) await w.write(new Uint8Array(await src.slice(a, a + PIECE).arrayBuffer()));
+          await w.close();
+          await e.parent.removeEntry(e.name);
+        } else throw err('EXDEV', 'this browser cannot rename a folder');
+        const over = open.get(to); if (over && over !== f) detach(over);
+        if (!live) return;
+        open.delete(from); open.set(to, f); f.path = to;
+        await f.moved(fh);
+      };
+      await (live ? queued(f, go) : go()); // no write of the open file in the middle of the move
     }),
     setattr: guard(async (path, a) => {
       if (a.size === undefined) return;
       const e = await lookup(path);
       if (e.kind === 'directory') throw err('EISDIR');
       const f = await openFile(path, e.h);
-      await f.truncate(a.size); await f.close();
-      if (f.closed && open.get(path) === f) open.delete(path);
+      await f.truncate(a.size); await shut(f);
     }),
     async statfs() {
       let blocks = 1 << 24, bfree = 1 << 23;
