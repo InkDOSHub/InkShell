@@ -3,7 +3,7 @@
 // each line in a clean Alpine root, first in a native Alpine container, then in the page's Linux. A line that also fails
 // natively is "not judged" (our test is wrong or the package is). Both sides get the packages from a small caching mirror of
 // dl-cdn here (host mirror.test over a local Wisp relay), so the public relay is not loaded and a download failure is told apart.
-// Failures of the first pass are tried again after a page reload with a new root.
+// Failures of the first pass are tried again after a page reload with a new root (3 times the time if it was busy at the limit).
 // usage: SHARD=1/8 [ONLY=jq,git] [BROWSER=chromium|webkit] [NATIVE=0] [DOCKER_ARGS='--privileged'] node tests/pkg-sweep.mjs
 //        node tests/pkg-sweep.mjs --merge DIR   (all pkg-sweep-*.json in DIR -> totals and tables, Markdown)
 import http from 'node:http';
@@ -31,14 +31,14 @@ function judge(r) { // r: { irc, rc, match, ev, hang }
   const s = SIG[r.rc] || Object.entries({ SIGSEGV: /Segmentation fault|signal 11|SIGSEGV/i, SIGILL: /Illegal instruction|SIGILL/i, SIGABRT: /\bAborted\b|SIGABRT/, SIGBUS: /Bus error|SIGBUS/i, SIGTRAP: /Trace\/breakpoint trap/i }).find(([, x]) => x.test(e))?.[0];
   if (/out of memory|cannot allocate|ENOMEM|oom-kill|Killed process/i.test(e)) return ['fail', 'memory'];
   if (s && r.rc !== 137) return ['fail', `crash (${s})`];
-  if (r.rc === 124 || r.rc === 143 || r.rc === 137) return ['fail', 'timeout'];
+  if (r.rc === 124 || r.rc === 143 || r.rc === 137) return ['fail', r.cpu == null || r.ts == null ? 'timeout' : r.cpu > r.ts * 0.6 ? 'timeout, busy (too slow or a loop)' : 'timeout, idle (stuck waiting)'];
   if (/No space left/i.test(e)) return ['fail', 'disk full'];
   if (/not implemented|ENOSYS|not supported|unsupported|not permitted|EPERM|EINVAL|Invalid argument|No such device|Protocol not available/i.test(e)) return ['fail', 'missing syscall or feature'];
   return ['fail', r.match ? 'exit code' : 'wrong output'];
 }
 const parse = (t, n) => {
-  const m = new RegExp(`^PSW ${n} (\\d+) ([\\d.]+) (\\S+) (\\S+) (\\S+) (\\d+)`, 'm').exec(t); if (!m) return null;
-  return { irc: +m[1], is: +m[2], rc: m[3] === '-' ? null : +m[3], ts: m[4] === '-' ? null : +m[4], match: m[5] === 'yes', free: +m[6], ev: t.split('\n').filter((l) => l.startsWith('EV ')).map((l) => l.slice(3)) };
+  const m = new RegExp(`^PSW ${n} (\\d+) ([\\d.]+) (\\S+) (\\S+) (\\S+) (\\d+)(?: (\\d+))?`, 'm').exec(t); if (!m) return null;
+  return { irc: +m[1], is: +m[2], rc: m[3] === '-' ? null : +m[3], ts: m[4] === '-' ? null : +m[4], match: m[5] === 'yes', free: +m[6], cpu: m[7] ? +m[7] : null, ev: t.split('\n').filter((l) => l.startsWith('EV ')).map((l) => l.slice(3)) };
 };
 
 if (process.argv[2] === '--merge') {
@@ -140,12 +140,12 @@ async function boot() {
   const r = await run(`sh /sweep/sweep.sh root http://mirror.test/alpine/v3.24`, 600000), m = /PSWROOT ok (.*)/.exec(r.out);
   if (!m) throw new Error('no clean root: ' + r.out.trim().slice(-400)); guest = m[1].trim(); console.log('guest root:', guest);
 }
-async function guestRun(r) {
-  const o = await run(`sh /sweep/sweep.sh guest ${r.n} ${TMO} > /tmp/res.txt 2>&1; cat /tmp/res.txt`, (900 + TMO + 120) * 1000), g = parse(o.out, r.n);
+async function guestRun(r, tmo) {
+  const o = await run(`sh /sweep/sweep.sh guest ${r.n} ${tmo} > /tmp/res.txt 2>&1; cat /tmp/res.txt`, (900 + tmo + 120) * 1000), g = parse(o.out, r.n);
   if (o.done && g) return g;
   console.log('NO ANSWER ' + r.name + ' done=' + o.done + ' ' + o.out.trim().slice(-300)); await boot(); return { hang: !o.done, irc: 0, ev: o.out.trim().split('\n').slice(-6) };
 }
-const put = (r, g) => { [r.state, r.why] = judge(g); const { irc, is, rc, ts, free, ev, hang } = g; Object.assign(r, { irc, is, rc, ts, free, ev, hang }); };
+const put = (r, g) => { [r.state, r.why] = judge(g); const { irc, is, rc, ts, free, cpu, ev, hang } = g; Object.assign(r, { irc, is, rc, ts, free, cpu, ev, hang }); };
 try {
   await boot();
   const todo = mine.filter((r) => { if (!r.native || judge(r.native)[0] === 'ok') return true; const j = judge(r.native)[0]; r.state = j === 'norepo' || j === 'net' ? j : 'native'; return false; });
@@ -154,8 +154,8 @@ try {
     if (pass === 2 && a.length) await boot();
     for (const r of a) {
       if (Date.now() - T0 > LIMIT) { if (!r.state) r.state = 'none'; continue; }
-      const old = pass === 2 ? { state: r.state, why: r.why, rc: r.rc, ev: r.ev } : null; put(r, await guestRun(r)); if (old) { r.first = old; r.retried = true; }
-      console.log(`${pass}: ${r.n} ${r.name}: ${r.state} ${r.why} | install ${r.is} s, test ${r.ts} s (native ${r.native?.ts ?? '-'}), rc ${r.rc}, ${r.free} MB free${r.state === 'ok' ? '' : '\n   ' + r.ev.join('\n   ')}`); save();
+      const old = pass === 2 ? { state: r.state, why: r.why, rc: r.rc, ev: r.ev } : null; put(r, await guestRun(r, pass === 2 && /^timeout, busy/.test(r.why) ? TMO * 3 : TMO)); if (old) { r.first = old; r.retried = true; }
+      console.log(`${pass}: ${r.n} ${r.name}: ${r.state} ${r.why} | install ${r.is} s, test ${r.ts} s (native ${r.native?.ts ?? '-'}), cpu ${r.cpu} s, rc ${r.rc}, ${r.free} MB free${r.state === 'ok' ? '' : '\n   ' + r.ev.join('\n   ')}`); save();
     }
   }
 } catch (e) { err = String(e && e.stack || e).slice(0, 400); console.log('ERROR', err); }

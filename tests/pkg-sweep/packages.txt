@@ -48,7 +48,7 @@ lang|R|[1] 5.5|Rscript -e 'mean(1:10)'
 lang|octave|ans = 10|octave --no-gui -q --eval 'sum(1:4)'
 lang|nim gcc musl-dev|nim 6|echo 'import std/math; echo "nim ", sum(@[1,2,3])' > a.nim && nim c --hints:off -r a.nim
 lang|zig|zig 6|printf 'extern fn printf(f: [*:0]const u8, ...) c_int;\npub fn main() void { _ = printf("zig %%d\\n", @as(c_int, 6)); }' > a.zig && zig run a.zig -lc
-lang|ldc gcc musl-dev|d 6|printf 'import std.stdio, std.algorithm; void main(){ writeln("d ", [1,2,3].sum); }' > a.d && ldc2 a.d && ./a
+lang|ldc gcc musl-dev zlib-dev|d 6|printf 'import std.stdio, std.algorithm; void main(){ writeln("d ", [1,2,3].sum); }' > a.d && ldc2 a.d && ./a
 lang|crystal|crystal 6|echo 'puts "crystal #{[1,2,3].sum}"' > a.cr && crystal run a.cr
 lang|mono|mono 6|printf 'using System;using System.Linq;class A{static void Main(){Console.WriteLine("mono "+new[]{1,2,3}.Sum());}}' > a.cs && mcs a.cs && mono a.exe
 lang|dotnet10-sdk|dotnet 6|export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1; mkdir a && cd a && printf 'System.Console.WriteLine("dotnet "+(1+2+3));' > p.cs && printf '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><UseAppHost>false</UseAppHost></PropertyGroup></Project>' > a.csproj && dotnet run
@@ -321,7 +321,7 @@ math|pari|[2 2]|echo 'factor(12)' | gp -q -f
 math|z3|sat|printf '(declare-const x Int)(assert (> x 3))(check-sat)' > a.smt2; z3 a.smt2
 math|glpk|OPTIMAL|printf 'var x>=0; maximize z: x; s.t. c: x<=4; solve; end;' > a.mod; glpsol -m a.mod
 misc|weechat|wee 6|weechat-headless -t -r '/set weechat.look.save_config_on_exit off' -r '/exec -sh -oc echo wee 6 > /tmp/t/o' -r '/wait 5 /quit' >l 2>&1; cat o || { tail -5 l; false; }
-misc|neomutt|subj hi|printf 'From a@b Thu Jan 1 00:00:00 2020\nFrom: a@b\nSubject: subj hi\n\nx\n' > m; { sleep 4; printf 'qn'; sleep 1; } | tty 'neomutt -n -F /dev/null -R -f m' > o; grep -a -o -m1 'subj hi' o
+misc|neomutt|Subject: subj hi|printf '#!/bin/sh\ncat > /tmp/t/o\n' > sm; chmod +x sm; printf 'set sendmail="/tmp/t/sm"\nset copy=no\nset from=a@b\n' > rc; echo body | neomutt -n -F rc -s 'subj hi' a@b; cat o
 misc|newsboat|0 unread|echo 'http://127.0.0.1:1/x' > u; newsboat -u u -c c.db -x print-unread
 misc|cmatrix|cm ok|{ sleep 2; printf q; } | tty 'cmatrix' >o; test -s o && echo cm ok
 misc|task|buy milk|echo 'data.location=/tmp/t/d' > rc; export TASKRC=/tmp/t/rc; task add buy milk; task list

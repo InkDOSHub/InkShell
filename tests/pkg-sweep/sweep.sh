@@ -4,10 +4,12 @@
 #   sweep.sh root MIRROR     guest only: make the clean root /sw (apk --root), with /proc, /sys, /dev, /dev/pts and the network
 #   sweep.sh guest N [TMO]   guest only: line N in /sw, then stop what it left running and remove the packages
 #   sweep.sh one N [TMO]     line N here
-# output of one: "PSW N install-rc install-s test-rc test-s match free-MB", then evidence lines "EV ..."
+# output of one: "PSW N install-rc install-s test-rc test-s match free-MB cpu-s", then evidence lines "EV ..." (cpu-s = busy time of the
+# whole machine during the test: on a timeout, near the test's seconds = too slow, near 0 = stuck)
 D=$(dirname "$0"); A=/sbin/apk; [ -x $A ] || A=/usr/sbin/apk
 now() { read -r up _ < /proc/uptime; echo "$up"; }
 since() { awk -v a="$1" -v b="$(now)" 'BEGIN { printf "%.1f", b - a }'; }
+cpu() { awk '/^cpu / { printf "%d", $2 + $3 + $4 + $7 + $8 }' /proc/stat; }
 ev() { tr -d '\r\033\000' | tr -c '\n\t -~' '?' | grep -v '^[[:space:]]*$' | tail -n "$2" | cut -c1-220 | sed "s/^/EV $1 /"; }
 
 case $1 in
@@ -35,9 +37,11 @@ X
   rm -rf /tmp/t; mkdir -p /tmp/t; t=$(now)
   timeout -k 5 900 apk add --no-interactive --no-progress -t .sweep $pk > /tmp/i.log 2>&1; irc=$?; is=$(since "$t")
   [ $irc = 0 ] || { echo "PSW $2 $irc $is - - - $(df -m /tmp | tail -1 | awk '{ print $4 }')"; ev apk 6 < /tmp/i.log; exit; }
-  printf '. %s/lib.sh\n%s\n' "$D" "$cmd" > /tmp/cmd.sh; t=$(now)
-  (cd /tmp/t && exec timeout -k 5 "$TMO" sh -o pipefail /tmp/cmd.sh) > /tmp/o.log 2>&1 < /dev/null; rc=$?; ts=$(since "$t")
+  printf '. %s/lib.sh\n%s\n' "$D" "$cmd" > /tmp/cmd.sh; t=$(now); c=$(cpu); rm -f /tmp/ps.log
+  (sleep $((TMO - 20)); for p in /proc/[0-9]*; do [ -s $p/cmdline ] && echo "$(tr '\000' ' ' < $p/cmdline | cut -c1-60) [$(awk '/^State/ { print $2 }' $p/status) $(cat $p/wchan 2>/dev/null)]"; done | grep -vE 'sweep.sh|cmd.sh|^sleep |^(awk|tr|cut) |init' | tail -n 5 > /tmp/ps.log) > /dev/null 2>&1 & w=$!
+  (cd /tmp/t && exec timeout -k 5 "$TMO" sh -o pipefail /tmp/cmd.sh) > /tmp/o.log 2>&1 < /dev/null; rc=$?; ts=$(since "$t"); c=$((($(cpu) - c) / 100))
+  kill $w 2>/dev/null; case $rc in 124|137|143) ;; *) rm -f /tmp/ps.log ;; esac
   m=no; grep -aqF -- "$want" /tmp/o.log && m=yes
-  echo "PSW $2 0 $is $rc $ts $m $(df -m /tmp | tail -1 | awk '{ print $4 }')"
-  [ $rc$m = 0yes ] || { ev out 8 < /tmp/o.log; grep -aiE 'error|warn' /tmp/i.log | ev apk 2; } ;;
+  echo "PSW $2 0 $is $rc $ts $m $(df -m /tmp | tail -1 | awk '{ print $4 }') $c"
+  [ $rc$m = 0yes ] || { ev out 8 < /tmp/o.log; grep -aiE 'error|warn' /tmp/i.log | ev apk 2; [ -s /tmp/ps.log ] && ev running 5 < /tmp/ps.log; } ;;
 esac
