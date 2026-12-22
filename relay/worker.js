@@ -9,8 +9,18 @@ const REFILL_EVERY = 16;      // send a CONTINUE after this many completed write
 const CHUNK = 65536;          // bytes per DATA message to the client
 const MAX_QUEUED = 8 << 20;   // bytes waiting to be written to one socket; above this the stream is closed
 const CONNECT_MS = 10000;
-const FALLBACK = 'https://anura.pro/'; // public Wisp relay, only for hosts a Worker cannot reach itself (Cloudflare-hosted)
-const FALLBACK_MS = 8000;     // anura must open and accept the stream within this time
+// Public Wisp relays, only for hosts a Worker cannot reach itself (Cloudflare-hosted). Measured from a Worker (22/12):
+//   anura        takes 7 of 24 new WebSockets, then carries 7 to 10 MB/s
+//   mercurywork  takes 24 of 24, but carries 0.47 MB/s, and refuses streams (0x49) for about 10 s after about 100 in a few seconds
+// So a stream takes anura when it is open and mercurywork otherwise.
+const ANURA = 'https://anura.pro/', MERCURY = 'https://wisp.mercurywork.shop/';
+const ANURA_FIRST_MS = 500;   // the first stream waits this long for anura's answer
+const LINK_TRIES = 8;         // WebSockets opened to one public relay in a session, at most; the plan allows 50 connections in all
+const LINK_GAP_MS = 300;      // and never two within this time
+const FALLBACK_WAITS = [400, 1000, 3000, 6000]; // ms before each new try of a stream; together as long as mercurywork's pause
+const HOST_TRIES = 2;         // the host itself does not answer: one more try, on the next relay, is enough
+const FALLBACK_MS = 8000;     // a public relay must open and be ready within this time
+const MAX_REPLAY = 65536;     // bytes kept per stream to send again on another try; a TLS hello or a request is far below this
 const BAD_PORTS = new Set([25, 465, 587]);
 const ALLOWED_PORTS = new Set([80, 443, 22, 9418]); // R3: http, https, ssh, git; anything else is refused
 const MAX_BYTES = 2 * 1024 * 1024 * 1024; // R3: DATA bytes (both directions) per WebSocket session
@@ -143,6 +153,7 @@ function session(ws, onlyHosts) {
     over = true;
     for (const [sid, st] of streams) { st.kill(); close(sid, R_THROTTLED); }
     streams.clear();
+    upstream.close();
     try { ws.close(1000, 'byte cap'); } catch (e) {}
     return true;
   };
@@ -157,7 +168,13 @@ function session(ws, onlyHosts) {
       handle(new Uint8Array(buf));
     }).catch(() => {});
   });
-  const killAll = () => { for (const s of streams.values()) s.kill(); streams.clear(); };
+  const upstream = publicRelays();
+  const unreachable = new Set(); // hosts whose connect() was refused in this session: the next stream skips it, which saves one connection
+  const killAll = () => {
+    for (const s of streams.values()) s.kill();
+    streams.clear();
+    upstream.close();
+  };
   ws.addEventListener('close', killAll);
   ws.addEventListener('error', killAll);
 
@@ -185,6 +202,11 @@ function session(ws, onlyHosts) {
     if (onlyHosts && !onlyHosts.has(host.toLowerCase().replace(/\.$/, ''))) return close(id, R_BLOCKED); // CI test Worker only
     if (streams.size >= MAX_STREAMS) return close(id, R_THROTTLED);
 
+    if (unreachable.has(host)) {
+      const s = { write() {}, kill() {} };
+      streams.set(id, s);
+      return forward(s, []);
+    }
     let sock;
     try { sock = connect({ hostname: host, port }); } catch (e) { return close(id, R_UNREACH); }
     const writer = sock.writable.getWriter();
@@ -213,61 +235,31 @@ function session(ws, onlyHosts) {
       isUp = true; early.length = 0;
       send(cont(id, BUFFER));
       pump(sock.readable.getReader());
-    }, () => { // e.g. a Cloudflare-hosted host: refused at once -> this one stream goes through the public relay
+    }, (e) => { // e.g. a Cloudflare-hosted host: refused at once -> this stream goes through a public relay
       clearTimeout(timer);
       if (dead) return;
       fb = true;
       try { sock.close(); } catch (e) {}
-      viaFallback();
+      if (/cannot connect to the specified address/.test(String(e && e.message))) unreachable.add(host);
+      forward(s, early.splice(0));
     });
 
-    // Fallback: one outbound WebSocket to anura per stream; this Worker is the Wisp client for stream 1 there.
-    // All locks (origin, host, port, TCP only, stream cap) were checked above, before connect() was tried.
-    function viaFallback() {
-      const queue = early.splice(0); let qbytes = queue.reduce((n, q) => n + q.length, 0), up = false, forwarded = 0, ended = false, out = null, ftimer = null;
-      const finish = (reason) => { // anura side is gone or failed: close our stream once
-        if (ended) return; ended = true; clearTimeout(ftimer); dead = true;
-        try { out && out.close(); } catch (e) {}
-        if (streams.get(id) === s) streams.delete(id);
-        close(id, reason);
-      };
-      s.write = (u8) => {
-        if (ended || count(u8.length)) return;
-        if (!up) { qbytes += u8.length; if (qbytes > MAX_QUEUED) return finish(R_THROTTLED); queue.push(u8.slice()); return; }
-        try { out.send(pkt(2, 1, u8)); } catch (e) { return finish(R_NETERR); }
-        if (++forwarded >= REFILL_EVERY) { forwarded = 0; send(cont(id, BUFFER)); }
-      };
-      s.kill = () => { if (ended) return; ended = true; clearTimeout(ftimer); dead = true; try { out && out.close(); } catch (e) {} };
-      dead = false; // s.write/kill are ours now
-      ftimer = setTimeout(() => finish(R_TIMEOUT), FALLBACK_MS);
-      const hb = new Uint8Array(3 + new TextEncoder().encode(host).length);
-      hb[0] = 1; hb[1] = port & 255; hb[2] = port >> 8; hb.set(new TextEncoder().encode(host), 3);
-      fetch(FALLBACK, { headers: { Upgrade: 'websocket', Origin: 'https://inkdoshub.github.io' } }).then((r) => {
-        out = r.webSocket;
-        if (!out) return finish(R_UNREACH);
-        out.accept(); out.binaryType = 'arraybuffer';
-        out.send(pkt(1, 1, hb));
-        let chain2 = Promise.resolve();
-        out.addEventListener('message', (ev) => {
-          chain2 = chain2.then(async () => {
-            const d = ev.data; if (typeof d === 'string' || ended) return;
-            const m = new Uint8Array(d instanceof ArrayBuffer ? d : await d.arrayBuffer());
-            if (m.length < 5) return;
-            const sid = new DataView(m.buffer, m.byteOffset, m.byteLength).getUint32(1, true);
-            if (m[0] === 3 && sid === 0 && !up) { // anura is ready (its stream-0 CONTINUE); the CONNECT is already sent, a failure comes back as CLOSE
-              up = true; clearTimeout(ftimer); send(cont(id, BUFFER));
-              for (const q of queue) out.send(pkt(2, 1, q));
-              queue.length = 0;
-            } else if (m[0] === 2 && sid === 1) {
-              const body = m.subarray(5);
-              if (count(body.length)) return;
-              for (let o = 0; o < body.length; o += CHUNK) send(pkt(2, id, body.subarray(o, o + CHUNK)));
-            } else if (m[0] === 4 && sid === 1) finish(m[5] === 0x02 ? 0x02 : (m[5] || R_NETERR));
-          }).catch(() => {});
-        });
-        out.addEventListener('close', () => finish(up ? 0x02 : R_UNREACH));
-        out.addEventListener('error', () => finish(R_NETERR));
-      }, () => finish(R_UNREACH));
+    // The stream goes through a public relay. All locks (origin, host, port, TCP only, stream cap) were checked above.
+    function forward(s, sent) {
+      const f = fallbackStream(upstream, p.slice(), sent, {
+        ready: () => send(cont(id, BUFFER)),
+        refill: () => send(cont(id, BUFFER)),
+        data: (body) => {
+          if (count(body.length)) return;
+          for (let o = 0; o < body.length; o += CHUNK) send(pkt(2, id, body.subarray(o, o + CHUNK)));
+        },
+        end: (reason) => {
+          if (streams.get(id) === s) streams.delete(id);
+          close(id, reason);
+        },
+      });
+      s.write = (u8) => { if (!count(u8.length)) f.write(u8.slice()); };
+      s.kill = f.kill;
     }
 
     async function pump(reader) {
@@ -283,4 +275,184 @@ function session(ws, onlyHosts) {
       } catch (e) { fail(R_NETERR); }
     }
   }
+}
+
+// One WebSocket per public relay for a whole relay session, opened when a stream needs it and shared by all the others.
+function publicRelays() {
+  const relays = {};
+  for (const url of [ANURA, MERCURY]) relays[url] = { link: null, opening: null, tries: 0, last: 0 };
+  let over = false;
+
+  function want(url) { // -> promise of a link, or of null when it cannot be had now
+    const r = relays[url];
+    if (r.link) return Promise.resolve(r.link);
+    if (r.opening) return r.opening;
+    if (over || r.tries >= LINK_TRIES || Date.now() - r.last < LINK_GAP_MS) return Promise.resolve(null);
+    r.tries++;
+    r.last = Date.now();
+    r.opening = openLink(url, () => { r.link = null; }).then((link) => {
+      r.opening = null;
+      if (over) { link.close(); return null; }
+      r.link = link;
+      return link;
+    }, () => { r.opening = null; return null; });
+    return r.opening;
+  }
+  return {
+    // `not` = the relay that just failed this stream: the other one comes first
+    async pick(not) {
+      const [first, second] = not === ANURA ? [MERCURY, ANURA] : [ANURA, MERCURY];
+      if (relays[first].link) return relays[first].link;
+      const a = want(first), b = want(second);
+      if (!not && relays[second].link) return b; // no waiting; `a` may be open for the next stream
+      const quick = await within(ANURA_FIRST_MS, a).catch(() => null);
+      return quick || await b || a;
+    },
+    close() {
+      over = true;
+      for (const r of Object.values(relays)) if (r.link) r.link.close();
+    },
+  };
+}
+
+// Opens a WebSocket to a public relay; this Worker is its Wisp client. Resolves when the relay says how much it takes (CONTINUE
+// on stream 0). `gone` is called once when the link can no longer be used.
+async function openLink(url, gone) {
+  const asked = fetch(url, { headers: { Upgrade: 'websocket', Origin: 'https://inkdoshub.github.io' } });
+  let r;
+  try { r = await within(FALLBACK_MS, asked); } catch (e) {
+    asked.then((late) => { if (late.webSocket) { late.webSocket.accept(); late.webSocket.close(); } }, () => {}); // nobody waits for it any more
+    throw e;
+  }
+  const out = r.webSocket;
+  if (!out) throw new Error('refused: HTTP ' + r.status);
+  out.accept();
+  out.binaryType = 'arraybuffer';
+  const users = new Map(); // stream id on this link -> { credit, data, end }
+  let nextId = 1, window = 0, open = true, isReady;
+  const ready = new Promise((resolve) => { isReady = resolve; });
+  const put = (u8) => { try { out.send(u8); } catch (e) { lost(); } };
+  function lost() {
+    if (!open) return;
+    open = false;
+    gone();
+    try { out.close(); } catch (e) {}
+    isReady();
+    for (const u of [...users.values()]) u.end(R_NETERR);
+    users.clear();
+  }
+  function handle(m) {
+    if (m.length < 5) return;
+    const sid = new DataView(m.buffer, m.byteOffset, m.byteLength).getUint32(1, true);
+    const u = users.get(sid);
+    if (m[0] === 3 && m.length >= 9) {
+      const n = new DataView(m.buffer, m.byteOffset, m.byteLength).getUint32(5, true);
+      if (sid === 0) { window = n; isReady(); } else if (u) u.credit(n);
+    } else if (u && m[0] === 2) u.data(m.subarray(5));
+    else if (u && m[0] === 4) { users.delete(sid); u.end(m[5] || R_NETERR); }
+  }
+  let chain = Promise.resolve(); // in order, even if a message comes as a Blob
+  out.addEventListener('message', (ev) => {
+    chain = chain.then(async () => {
+      if (typeof ev.data === 'string') return;
+      handle(new Uint8Array(ev.data instanceof ArrayBuffer ? ev.data : await ev.data.arrayBuffer()));
+    }).catch(() => {});
+  });
+  out.addEventListener('close', () => { chain = chain.then(lost); }); // after the messages that came before it
+  out.addEventListener('error', lost);
+  try { await within(FALLBACK_MS, ready); } catch (e) { lost(); throw e; }
+  if (!open) throw new Error('closed before it was ready');
+  return {
+    url,
+    add(connectBody, user) {
+      const sid = nextId++;
+      users.set(sid, user);
+      put(pkt(1, sid, connectBody));
+      user.credit(window);
+      return { send: (u8) => put(pkt(2, sid, u8)), drop: () => { if (users.delete(sid)) put(pkt(4, sid, Uint8Array.of(0x02))); } };
+    },
+    close: lost,
+  };
+}
+
+function within(ms, promise) {
+  let timer;
+  const late = new Promise((_, no) => { timer = setTimeout(() => no(new Error('timeout')), ms); });
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+}
+
+// One stream over a public relay. Until the server's first byte it can start again through the other relay: everything the
+// client sent is kept until then. After that byte, or when a second sending could do harm, it is never sent again.
+function fallbackStream(relays, connectBody, sent, client) {
+  const port = connectBody[1] | (connectBody[2] << 8);
+  const waiting = sent; // not sent yet
+  let kept = []; // sent, may be needed again; null = no new try any more
+  let keptBytes = 0, waitingBytes = sent.reduce((n, u) => n + u.length, 0);
+  let turn = 0, hostFailed = 0, failed = null, credit = 0, link = null, over = false, told = false, forwarded = 0;
+
+  const end = (reason) => {
+    if (over) return;
+    over = true;
+    if (link) link.drop();
+    client.end(reason);
+  };
+  function flush() {
+    while (link && credit > 0 && waiting.length) {
+      const u8 = waiting.shift();
+      waitingBytes -= u8.length;
+      credit--;
+      if (kept) {
+        // plain HTTP: only a GET or HEAD may reach the server twice
+        const harmless = port !== 80 || kept.length > 0 || /^(GET|HEAD) /.test(String.fromCharCode(...u8.subarray(0, 5)));
+        keptBytes += u8.length;
+        if (harmless && keptBytes <= MAX_REPLAY) kept.push(u8);
+        else kept = null;
+      }
+      link.send(u8);
+      if (++forwarded >= REFILL_EVERY) { forwarded = 0; client.refill(); }
+    }
+  }
+  function again(reason, relayFailed) {
+    link = null;
+    if (over) return;
+    if (!relayFailed && reason !== R_THROTTLED) hostFailed++;
+    if (!kept || turn >= FALLBACK_WAITS.length || hostFailed >= HOST_TRIES) return end(reason);
+    waiting.unshift(...kept);
+    waitingBytes += keptBytes;
+    kept = [];
+    keptBytes = 0;
+    setTimeout(start, FALLBACK_WAITS[turn++]);
+  }
+  async function start() {
+    if (over) return;
+    const l = await relays.pick(failed);
+    if (over) return;
+    if (!l) return again(R_UNREACH, true);
+    credit = 0;
+    let ended = false; // the link can die while the stream is added
+    const added = l.add(connectBody, {
+      credit: (n) => { credit = n; flush(); },
+      data: (body) => { kept = null; if (!over) client.data(body); },
+      end: (reason) => { ended = true; failed = l.url; again(reason); },
+    });
+    if (ended) return;
+    link = added;
+    if (!told) { told = true; client.ready(); }
+    flush();
+  }
+  start();
+  return {
+    write(u8) {
+      if (over) return;
+      waitingBytes += u8.length;
+      if (waitingBytes > MAX_QUEUED) return end(R_THROTTLED);
+      waiting.push(u8);
+      flush();
+    },
+    kill() {
+      if (over) return;
+      over = true;
+      if (link) link.drop();
+    },
+  };
 }

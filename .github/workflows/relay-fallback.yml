@@ -1,0 +1,25 @@
+name: RELAY-FALLBACK our relay and Cloudflare-hosted hosts
+# A Worker cannot reach those hosts itself. tests/relay-fallback.mjs runs relay/worker.js with stand-ins for Cloudflare and for the two
+# public relays: no network, no browser, no deploy.
+on:
+  pull_request:
+    paths: ['relay/worker.js', 'tests/relay-fallback.mjs', '.github/workflows/relay-fallback.yml']
+  workflow_dispatch:
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: relay-fallback-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
+jobs:
+  relay-fallback:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: RELAY-FALLBACK
+        timeout-minutes: 3
+        shell: bash
+        run: node tests/relay-fallback.mjs 2>&1 | tee rf.log
+      - name: Summary
+        if: always()
+        run: sed -n '/=== SUMMARY ===/,$p' rf.log | tee -a "$GITHUB_STEP_SUMMARY" || echo "no SUMMARY block"

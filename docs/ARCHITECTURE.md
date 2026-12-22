@@ -367,6 +367,7 @@ sequenceDiagram
 - **N3** (PR #270, measure only) [CI-WebKit 27.2], 24.4 MB http apk, 3 reps interleaved, median MB/s: raw Wisp client mercurywork 0.48, anura 108.85; guest `wget` mercurywork 0.60 (wispcopy 0.55), anura 36.11 (wispcopy 33.48). Verdict: the old limit was the **relay**, not our client; F1's `wispcopy` gives no gain (stays off).
 - **R1** (PR #272): own relay first, guest `wget` 16.8 MB/s (about 30x the old 0.5 MB/s); anura second, mercurywork last.
 - **R2** (Cloudflare-hosted hosts): fixed. `connect()` still fails for them; the Worker then pipes that stream through anura (per-stream fallback, locks first). Measured numbers: ROADMAP row R2.
+- **RELAY-FALLBACK** (22/12): one WebSocket per public relay for a whole session instead of one per stream, anura or mercurywork, with new tries before the server's first byte. Numbers and rules: `relay/README.md`, Fallback.
 
 ---
 
