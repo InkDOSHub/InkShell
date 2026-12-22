@@ -170,16 +170,7 @@ GPL programs of the catalog never enter the engine or the page: they are separat
 
 ## For contributors
 
-| Path | What |
-|---|---|
-| `index.html`, `app.js`, `sw.js` | the page and its service worker |
-| `unkernel.js`, `inkwasi*.js`, `mnt-fs.js`, `monitor.js` | engine glue, WebAssembly program bridge, `/mnt`, monitor |
-| `wasi.js`, `wasi-worker.js`, `inkvideo.js`, `dl.js`, `js.js` | catalog programs, inkvideo (WebCodecs), `dl URL`, `js` |
-| `overlay/` | what InkShell adds on top of Alpine (`overlay/build.sh` packs `overlay.tar`) |
-| `tools/`, `tests/`, `.github/workflows/` | catalog builds, regression tests (they run on GitHub Actions) |
-| `docs/` | [ARCHITECTURE](docs/ARCHITECTURE.md), [LIMITS](docs/LIMITS.md), [DEVICE-CHECK](docs/DEVICE-CHECK.md), [code map](docs/graph/SUMMARY.md) |
-
-The project is developed with AI coding agents under the owner's rules in `CLAUDE.md`; `ROADMAP.md` and `docs/GERENTE.md` are the work queue and merge log.
+[CONTRIBUTING](CONTRIBUTING.md) shows how to run InkShell on your computer, run a test, find the right file and send a change.
 
 ## Part of InkDOS Hub
 

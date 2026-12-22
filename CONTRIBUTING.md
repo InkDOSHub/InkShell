@@ -1,0 +1,102 @@
+# Contributing to InkShell
+
+Thanks for helping. InkShell is one app of [InkDOS Hub](https://github.com/InkDOSHub/inkdoshub.github.io); its [Code of Conduct](https://github.com/InkDOSHub/inkdoshub.github.io/blob/main/CODE_OF_CONDUCT.md) and [security policy](https://github.com/InkDOSHub/inkdoshub.github.io/blob/main/SECURITY.md) apply here too. For a bug, open an [issue](https://github.com/InkDOSHub/InkShell/issues) with your device, system version and browser, and what `inkcheck` prints. Please attach no private files.
+
+## What it is
+
+InkShell is a web page that runs Linux. There is no server part and no build step: the files in this repository are what the browser loads.
+
+```mermaid
+flowchart LR
+  page["The page<br>index.html, app.js"] --> engine["Engine glue<br>unkernel.js"]
+  engine --> linux["Linux kernel and Alpine<br>vendor/unkernel/"]
+  linux -->|"python3, grep, sh ..."| bridge["WebAssembly programs<br>inkwasi.js, wasi.js"]
+```
+
+- **The page** draws the terminal, the menus and the settings.
+- **The engine glue** starts the Linux kernel, which is compiled to WebAssembly, and gives it a disk, memory and a network.
+- **WebAssembly programs** are faster builds of common tools. Linux starts them, but they run beside it in the browser.
+
+[ARCHITECTURE](docs/ARCHITECTURE.md) explains all of it and why. Read its section 2 first.
+
+## Run it
+
+```sh
+git clone --depth 1 https://github.com/InkDOSHub/InkShell.git
+cd InkShell
+python3 -m http.server 8000
+```
+
+Open `http://localhost:8000/` in Chrome or Edge 137 or later, or Safari 27. After a change, reload the page. If you still see the old version, raise the file's `?v=` number (see "Version numbers").
+
+## Run a test
+
+You need Node 22 or later. Start with one that needs nothing else and takes a second:
+
+```sh
+node tests/inkwasi-fail.mjs
+```
+
+Most tests open a real browser:
+
+```sh
+npm i --no-save --no-package-lock playwright@1.65.1
+npx playwright install chromium
+BROWSER=chromium node tests/echo-nl.mjs
+```
+
+Every test starts with a comment that says what it checks and how to run it, and ends with `=== SUMMARY ===` and the result. `BROWSER=webkit` is the closest thing to Safari on a computer.
+
+## Where things are
+
+| You want to change | Open |
+|---|---|
+| the terminal, menus, keys, settings | `app.js`, `index.html` |
+| the start, disk, memory or saved session of Linux | `unkernel.js` |
+| the network | `relaymux.js`, `relay/` |
+| folders of the device under `/mnt` | `mnt-fs.js` |
+| how WebAssembly programs run | `inkwasi.js` (page side), `wasi-worker.js` and `wasi.js` (program side) |
+| offline use | `sw.js` |
+| windows and graphics | `wl.js` |
+| the monitor panel, `inkvideo`, `dl`, `js` | `monitor.js`, `inkvideo.js`, `dl.js`, `js.js` |
+| commands and files added to Alpine | `overlay/`, then run `sh overlay/build.sh` |
+| the WebAssembly builds of tools | `tools/wasm-tools/` |
+| a test, or when it runs | `tests/`, `.github/workflows/` |
+
+[LIMITS](docs/LIMITS.md) lists what does not work and why. The [code map](docs/graph/SUMMARY.md) lists every file with its main functions.
+
+**Please do not edit `vendor/`.** It holds other projects' files. Changes to the engine are made by the `tools/patch-unkernel-*.mjs` scripts, and `sh tools/vendor-unkernel.sh --check` proves that the files match them.
+
+## Code rules
+
+1. Lines have at most 160 characters. The formatter breaks them at 120 where it can.
+2. A function has at most 100 lines, better 60. If a function only holds others, say so in one line above it.
+3. Names say what a thing is. A comment says why, in one or two lines.
+4. No GPL code in the files the page loads. GPL programs are separate, with source and license in [THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES.md).
+5. No secrets and no personal data.
+
+```sh
+node tools/style.mjs setup          # once
+node tools/style.mjs check          # what your branch changed against main
+node tools/style.mjs format FILE    # format a file
+```
+
+Older files do not follow the rules yet. The check only refuses **new** problems, so you do not have to repair what was there. Do not format an old file in the same pull request as a change: formatting has its own pull requests, and `node tools/style.mjs same` proves that they do not change the code.
+
+### Version numbers
+
+The browser keeps files by their address, such as `app.js?v=495`. If you change a file that the page loads, raise its number everywhere it appears. `node tools/check-versions.mjs` tells you which ones are missing.
+
+## Pull requests
+
+1. Start a branch from `main`. One purpose per pull request, and the smallest change that does it.
+2. A fix comes with a test that fails without it. A claim about speed or memory comes with numbers from before and after.
+3. Write what was wrong, what changed and what you did not test.
+4. GitHub runs the tests of the files you changed. If one fails for another reason, say which and why.
+5. A maintainer reviews it and merges it as one commit.
+
+Much of InkShell is written by AI agents under the owner's rules. Those rules and the work queue are in `CLAUDE.md`, `ROADMAP.md` and `docs/GERENTE.md`, partly in Portuguese; you do not need them to contribute.
+
+## License
+
+[MIT](LICENSE). Your contribution is licensed under the same terms.
