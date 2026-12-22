@@ -3,7 +3,7 @@
 //   quiet: no ?snd, gzdoom -nosound (today's baseline fps)
 //   noisy: no ?snd, gzdoom with sound (what the guest prints today: the ALSA noise)
 //   snd:   ?snd=1 (the engine's sound card + createAudioOut), gzdoom with sound
-//   lib:   as snd, with libopenal rebuilt by tests/openal-cost/build.sh (OALLIB); cfg: OpenAL's limiter and dither off; libcfg: both
+//   alp:   as snd, with Alpine's own libopenal (apk del openal-fast); cfg: OpenAL's limiter and dither off
 //   lo:    as snd, with +snd_samplerate 22050 (half the mixing work); a suffix like -b repeats a variant (CI frame rates are noisy)
 // Each: what the guest sees (/dev/snd, /proc/asound/cards, aplay -l), a 1 s tone with speaker-test, gzdoom's first sound lines,
 // frames/s over 30 s (Wayland commits) and the audio that reached the page (window.__uk.sound: chunks, frames, non-silent frames).
@@ -48,10 +48,10 @@ const parseSnap = (o) => {
   return { total: f.reduce((a, b) => a + b, 0), idle: f[3] + (f[4] || 0), gzU: sum(gz, 'u'), gzS: sum(gz, 's'), wl: sum(wl, 'u') + sum(wl, 's') };
 };
 const VARIANTS = (process.env.VARIANTS || 'quiet,noisy,snd').split(',');
-const SNDV = /^(lib|cfg|libcfg|snd|lo|nommap|bigper|cpu2|pt|nomus|ch8|stc)/; // cpu2: ?snd=1 with 2 vCPUs (cross-origin isolated test server) // variants with ?snd=1
+const SNDV = /^(alp|cfg|snd|lo|nommap|bigper|cpu2|pt|nomus|ch8|stc)/; // cpu2: ?snd=1 with 2 vCPUs (cross-origin isolated test server) // variants with ?snd=1
 // OpenAL Soft's config per variant (/etc/openal/alsoft.conf): nommap = ALSA read/write instead of mmap, bigper = 4 periods of 2048 frames
-const NOPOST = '[general]\\noutput-limiter = false\\ndither = false\\n'; // cfg: no limiter / dither; lib: Alpine's libopenal replaced by OALLIB (tests/openal-cost/build.sh)
-const ALCONF = { cfg: NOPOST, libcfg: NOPOST, nommap: '[alsa]\\nmmap = false\\n', bigper: '[general]\\nperiod_size = 2048\\nperiods = 4\\n', pt: '[general]\\nresampler = point\\n' };
+const NOPOST = '[general]\\noutput-limiter = false\\ndither = false\\n'; // cfg: no limiter / dither
+const ALCONF = { cfg: NOPOST, nommap: '[alsa]\\nmmap = false\\n', bigper: '[general]\\nperiod_size = 2048\\nperiods = 4\\n', pt: '[general]\\nresampler = point\\n' };
 // pt: point resampler; nomus: gzdoom -nomusic (no ZMusic synth); ch8: +snd_channels 8 (fewer voices to mix)
 // per-thread CPU of a process: lines "T <comm> <utime> <stime>" (comm without spaces)
 const TSNAP = (pid) => `for t in /proc/${pid}/task/*; do echo "T $(basename $t):$(tr ' ' _ < $t/comm) $(cut -d' ' -f14,15 $t/stat)"; done; echo CPU $(head -1 /proc/stat)`;
@@ -90,10 +90,10 @@ try {
     const row = { v };
     const add = await run(`for i in 1 2 3 4 5; do apk add -q ${COMM} vulkan-loader gzdoom freedoom alsa-utils > /tmp/apk.txt 2>&1 && break; tail -2 /tmp/apk.txt; sleep 5; done; ls ${IWAD} && echo RC=0`, 2400000);
     ok(`${v}: apk add gzdoom freedoom alsa-utils`, /RC=0/.test(add.out), `${add.s} s ${last(add.out, 2)}`);
-    if (v.startsWith('lib')) {
-      const b = fs.readFileSync(process.env.OALLIB || 'libopenal.so.1').toString('base64');
-      const r = await p.evaluate(async (x) => { const r = await window.__uk.vm.exec('/bin/busybox', ['sh', '-c', 'F=$(readlink -f /usr/lib/libopenal.so.1); cat > $F; echo $F $(wc -c < $F)'], { user: 'root', timeout: 60000, input: Uint8Array.from(atob(x), (c) => c.charCodeAt(0)) }); return String(r.stdout) + r.stderr; }, b);
-      ok(`${v}: rebuilt libopenal in place`, r.includes(String(fs.statSync(process.env.OALLIB || 'libopenal.so.1').size)), r.trim());
+    if (SNDV.test(v)) { // OPENAL-FAST: installed with gzdoom; alp = Alpine's own library
+      if (v.startsWith('alp')) await run('apk del openal-fast; echo k', 60000);
+      const l = await run("ldd /usr/lib/libopenal.so.1 >/dev/null; for f in /usr/local/lib/libopenal.so.1 /usr/lib/libopenal.so.1; do [ -e $f ] && { echo USES $f; break; }; done", 30000);
+      const u = /USES (\S+)/.exec(l.out)?.[1]; ok(`${v}: OpenAL library in use`, u === (v.startsWith('alp') ? '/usr/lib' : '/usr/local/lib') + '/libopenal.so.1', u || last(l.out));
     }
     const probe = await run(`echo DEV $(ls /dev/snd 2>&1 | tr '\\n' ' '); echo CARDS $(cat /proc/asound/cards 2>&1 | tr '\\n' ' ' | cut -c1-160); aplay -l 2>&1 | head -4 | sed 's/^/APLAY /'; ls /usr/lib/libopenal* /usr/share/alsa/alsa.conf 2>&1 | sed 's/^/LIB /'`, 60000);
     row.probe = probe.out.trim().split('\n').filter((l) => /^(DEV|CARDS|APLAY|LIB)/.test(l)).join('\n');
@@ -160,7 +160,7 @@ for (const r of rows) console.log(`${r.v}: gzdoom threads (CPU % of the guest, 3
 for (const r of rows) console.log(`${r.v}: hottest code over the 30 s (engine profiler sites): ${r.sites || '-'}`);
 for (const r of rows) console.log(`--- ${r.v}: guest\n${r.probe}\n${r.gzlog}${r.out ? '\nsink ' + r.out : ''}`);
 const avg = (pre, k) => { const a = rows.filter((r) => r.v.split('-')[0] === pre && r[k] != null); return a.length ? a.reduce((t, r) => t + r[k], 0) / a.length : null; };
-for (const pre of ['snd', 'cfg', 'lib', 'libcfg', 'lo', 'nommap', 'bigper', 'pt', 'nomus', 'ch8']) { const q = avg('quiet', 'fps'), s = avg(pre, 'fps'), qm = avg('quiet', 'gzMsFrame'), sm = avg(pre, 'gzMsFrame');
+for (const pre of ['snd', 'alp', 'cfg', 'lo', 'nommap', 'bigper', 'pt', 'nomus', 'ch8']) { const q = avg('quiet', 'fps'), s = avg(pre, 'fps'), qm = avg('quiet', 'gzMsFrame'), sm = avg(pre, 'gzMsFrame');
   if (q && s) console.log(`${pre} vs quiet (mean of runs): fps ${q.toFixed(2)} -> ${s.toFixed(2)} = ${Math.round((s - q) / q * 100)}% (goal: no worse than -10%); gzdoom CPU ms/frame ${qm && Math.round(qm)} -> ${sm && Math.round(sm)}`); }
 console.log(pass ? 'RESULT OK' : 'RESULT FAIL');
 if (ctx) await ctx.close();

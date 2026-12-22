@@ -1,0 +1,25 @@
+name: OPENAL-FAST catalog item (wrapper rules, real packages in the guest)
+# tests/openal-fast.mjs (host, busybox + a fake apk) and tests/openal-fast-guest.mjs (the page in Chromium, the real apk). The library is built by openal-fast.yml.
+on:
+  pull_request:
+    paths: ['overlay/usr/local/bin/apk', 'tests/openal-fast*.mjs', '.github/workflows/openal-fast-test.yml']
+  workflow_dispatch:
+concurrency: { group: '${{ github.workflow }}-${{ github.ref }}', cancel-in-progress: true }
+permissions: { contents: read }
+jobs:
+  openal-fast:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: wrapper rules
+        run: |
+          command -v busybox || sudo apt-get install -y -q busybox-static
+          node tests/openal-fast.mjs
+      - name: Playwright 1.65.1
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps chromium'
+      - name: real packages in the guest
+        run: timeout 1500 node tests/openal-fast-guest.mjs

@@ -1,0 +1,58 @@
+// OPENAL-FAST: the apk wrapper keeps the catalog's faster libopenal beside Alpine's while both are the same version.
+// Node + BusyBox on the host, a fake Alpine apk that installs/changes/removes a library file, a one-entry catalog; no network.
+//   node tests/openal-fast.mjs        (the real packages in the guest: tests/openal-fast-guest.mjs)
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+const wrapper = path.resolve(import.meta.dirname, '..') + '/overlay/usr/local/bin/apk';
+if (spawnSync('busybox', ['true']).status !== 0) { console.log('FAIL busybox is not installed on this host: nothing was tested'); process.exit(1); }
+let ok = 0, fail = 0;
+const check = (c, name, got) => { c ? ok++ : fail++; console.log((c ? 'OK   ' : 'FAIL ') + name + (c ? '' : '\n     got: ' + JSON.stringify(got))); };
+const d = fs.mkdtempSync(path.join(os.tmpdir(), 'oalfast-')), LIB = d + '/usr-lib', OURS = d + '/local-lib/libopenal.so.1';
+fs.mkdirSync(LIB);
+fs.writeFileSync(d + '/fast.so', 'FAST');
+const sum = (t) => crypto.createHash('sha256').update(t).digest('hex');
+const cat = (h) => fs.writeFileSync(d + '/cat', `openal-fast\t${d}/fast.so\t${h}\t4\tLGPL-2.0-or-later\t${OURS}\tfaster OpenAL\n`);
+cat(sum('FAST'));
+// Alpine's apk: add game = libopenal $VER, del game = none, upgrade = version $VER
+fs.writeFileSync(d + '/fake', `#!/bin/sh
+echo "$*" >> ${d}/log
+case "$*" in
+  "add "*game|upgrade|"fix"*) [ -z "$RC" ] || exit "$RC"; rm -f ${LIB}/*; echo ALPINE > ${LIB}/libopenal.so.\${VER:-1.25.2}; ln -s libopenal.so.\${VER:-1.25.2} ${LIB}/libopenal.so.1 ;;
+  "del game") rm -f ${LIB}/* ;;
+esac
+exit 0
+`, { mode: 0o755 });
+const run = (extra, ...args) => {
+  const r = spawnSync('busybox', ['sh', wrapper, ...args], { env: { PATH: process.env.PATH, INKSOC_APK: d + '/fake', INKSOC_CATS: d + '/cat', INKSOC_WASM_DB: d + '/db', INKSOC_LIBDIR: LIB, INKSOC_LIMIT_WAIT: '0', INKSOC_RETRY_WAIT: '0', INKSOC_APK_TRIES: '0', ...extra }, encoding: 'utf8', timeout: 30000 });
+  return { rc: r.status, out: r.stdout + r.stderr };
+};
+const apk = (...a) => run({}, ...a), ours = () => fs.existsSync(OURS), alpine = () => { try { return fs.readFileSync(LIB + '/libopenal.so.1', 'utf8').trim(); } catch { return null; } };
+let r;
+r = apk('add', 'other'); check(r.rc === 0 && !ours(), 'a package without OpenAL installs nothing extra', r);
+r = apk('add', 'openal-fast'); check(r.rc === 0 && !ours() && /openal-soft-libs/.test(r.out), 'add openal-fast without Alpine\'s OpenAL: says what is missing', r);
+r = apk('add', '--all-wasm'); check(!ours(), '--all-wasm leaves it out', r);
+r = apk('add', '-s', 'game'); check(!ours(), 'a simulated add installs nothing', r);
+fs.rmSync(LIB, { recursive: true }); fs.mkdirSync(LIB);
+r = apk('add', 'game'); check(r.rc === 0 && ours() && alpine() === 'ALPINE', 'a package with OpenAL 1.25.2 brings ours; Alpine\'s file is untouched', r);
+check(/library build/.test(r.out), 'it is called a library, not a WebAssembly program', r.out);
+r = apk('add', 'game'); check(r.rc === 0 && !/library build/.test(r.out) && ours(), 'a second add does not download it again', r);
+r = apk('fix'); check(r.rc === 0 && ours() && alpine() === 'ALPINE', 'apk fix keeps both', r);
+r = apk('upgrade'); check(r.rc === 0 && ours(), 'apk upgrade with the same version keeps ours', r);
+r = apk('info', '-e', 'openal-fast'); check(r.rc === 0, 'info -e knows it', r);
+r = apk('del', 'openal-fast'); check(r.rc === 0 && !ours() && alpine() === 'ALPINE', 'del openal-fast: Alpine\'s library is used again', r);
+r = apk('add', 'game'); check(!ours(), 'after del it does not come back by itself', r);
+r = apk('wasm-refresh'); check(!ours(), 'nor with the page\'s refresh', r);
+r = apk('add', 'openal-fast'); check(r.rc === 0 && ours(), 'add openal-fast brings it back', r);
+r = run({ VER: '1.26.0' }, 'upgrade'); check(r.rc === 0 && !ours() && alpine() === 'ALPINE', 'Alpine moves to another version: ours is removed', r);
+r = run({ VER: '1.26.0' }, 'add', 'game'); check(!ours(), 'and not installed for another version', r);
+r = apk('upgrade'); check(ours(), 'same version again: ours is back', r);
+r = apk('del', 'game'); check(r.rc === 0 && !ours(), 'OpenAL removed: ours goes too', r);
+r = run({ RC: '3' }, 'add', 'game'); check(r.rc === 3 && !ours(), 'a failed add keeps its exit code', r);
+cat(sum('OTHER'));
+r = apk('add', 'game'); check(r.rc === 0 && !ours() && alpine() === 'ALPINE' && /Alpine's OpenAL is used/.test(r.out), 'a bad download does not fail the user\'s add and leaves no file', r);
+fs.rmSync(d, { recursive: true, force: true });
+console.log(`\n=== SUMMARY ===\nOPENAL-FAST wrapper: OK ${ok} FAIL ${fail}`);
+process.exit(fail ? 1 : 0);
