@@ -1,0 +1,27 @@
+name: STORAGE-DENIED the terminal starts with browser storage refused
+# Item CLEANUP-STORAGE: localStorage/sessionStorage that throw (site data blocked) must not stop the boot (CI WebKit).
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['tests/storage-denied.mjs', '.github/workflows/storage-denied.yml', 'unkernel.js']
+  pull_request:
+    paths: ['tests/storage-denied.mjs', '.github/workflows/storage-denied.yml', 'unkernel.js']
+  workflow_dispatch:
+jobs:
+  storagedenied:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: Playwright 1.65.1 (WebKit)
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
+      - name: STORAGE-DENIED [CI-WebKit]
+        timeout-minutes: 20
+        env: { BROWSER: webkit }
+        run: timeout 1100 node tests/storage-denied.mjs 2>&1 | tee storage-denied.log; grep -q 'RESULT OK' storage-denied.log
+      - name: Summary
+        if: always()
+        run: sed -n '/=== SUMMARY ===/,$p' storage-denied.log | tail -n 10
