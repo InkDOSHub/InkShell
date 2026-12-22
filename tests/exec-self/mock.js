@@ -4,9 +4,10 @@ const fs = require('fs');
 const command = fs.readFileSync('/root/s/cmd.txt', 'utf8');
 
 function events(body) {
-  const last = JSON.stringify((body.messages || []).slice(-1));
-  const answered = last.includes('tool_result');
-  if (answered) fs.writeFileSync('/root/result.txt', last);
+  // (the tool's result is not always in the last message)
+  const results = (body.messages || []).flatMap((m) => (Array.isArray(m.content) ? m.content : [])).filter((c) => c.type === 'tool_result');
+  const answered = results.length > 0;
+  if (answered) fs.writeFileSync('/root/result.txt', JSON.stringify(results[0]));
   const callTool = !answered && (body.tools || []).some((t) => t.name === 'Bash');
   const block = callTool ? { type: 'tool_use', id: 'toolu_1', name: 'Bash', input: {} } : { type: 'text', text: '' };
   const delta = callTool
