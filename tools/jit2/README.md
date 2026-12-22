@@ -8,6 +8,13 @@ of upstream's `release.yml`. Upstream builds are reproducible, so the result mus
 page loads only with `?jit2=1` (the default stays `vendor/unkernel/`). The patches touch kwemu's sources (`src/`) only:
 `include/kw_emu.h` (ABI 6) is unchanged, so the bundle pairs with the vendored `web.mjs`.
 
+**Default switch and the reference engine (owner, 22/12).** JIT2 becomes the default only after all five JIT2 steps and
+a robust FULL-CHECK: the whole battery on WebKit and Chromium under both engines, benchmarks before and after, and a
+30-60 min soak (`tests/soak.mjs`). The owner pre-approved the switch on that pass. The current engine is kept as the
+reference: branch `claude/jit-reference-1797901650` (main e2813f7), `vendor/unkernel/` VERSION 0.3.0-261211-8c60aa6.
+When JIT2 is the default, the old engine stays in `vendor/unkernel/` and loads with `?jit2=0` and a Settings switch.
+It is not deleted until the owner says so.
+
 | Patch | What | Upstream's own number |
 | --- | --- | --- |
 | 0001 | upstream b6e533c (#323, 14/12): SoftTLB check coalescing, structured regions, 4-way block table, transfer cache | work-bench -17.8% main-thread cycles (x64, Node) |
