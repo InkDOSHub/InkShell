@@ -37,6 +37,8 @@ ns per iteration (smaller is better):
 
 ## JIT-SPLIT: why real programs are 18-50x slower when no class is over 9x (22/12)
 
+**The jump shares in parts 3 and 4 are superseded by the count in JIT-HOPS below** (20-50%, not 70-85%).
+
 RAW-SET (#791) measured 18-52x on unmodified programs. The class table above cannot give that. The manager objected to the JIT2 plan for this reason, and the objection holds.
 
 **Method.** The engine's own Node CLI (Node 24, x86-64, 2.8 GHz) with the `vendor/unkernel-jit2` bundle; the same Alpine packages, the same gzip input (same output checksum as RAW-SET) and the same python3 script. Guest instructions come from the engine's instruction samples, native and guest seconds from RAW-SET (job 157280323398, Chromium, arm64). Host time comes from `node --cpu-prof`. The instruction mix comes from a QEMU trace of smaller inputs (`tests/jit-split/mix.py`). One run each. WebKit and the iPhone were not measured.
@@ -104,6 +106,52 @@ gzip is the least certain: 90% of its instructions are in 53 blocks, so few jump
 | **new: cheaper jumps** | up to ~85% | up to ~85% (uncertain) | up to ~70% | **first** |
 
 Upstream already tried larger regions, registers as parameters and a second module format, and lost cycles to code size (`.agents/kwemu.md`, Rejected designs). So "cheaper jumps" is a direction, not yet a design. The next step is a count, not a patch: per program, jumps that stay in a module, chain to another, or return to `run`, and which rule stopped the region (16 members, page end, bytes, not decoded yet). The stats build (`-Dkwemu-stats`) already has most of these counters.
+
+## JIT-HOPS: the jumps counted (22/12)
+
+JIT-SPLIT estimated by residual that jumps take 70-85% of the time. **The count says less: about 20-50%, and at least a third in gzip.** Warm part only (size 3 minus size 1), median of 3 runs, `tests/jit-split/hops.sh` with the counting engine (`tools/jit2/build.sh stats`, patches 0001-0006) in Node 24.
+
+| per 1000 guest instructions | sh loop | gzip | python3 |
+| --- | --- | --- | --- |
+| jumps to another module (chained) | **65** | **86** | **37** |
+| jumps inside a module | 63 | 28 | 48 |
+| back to `run` | 1.1 | 0.05 | ~0 |
+| hand-backs | 0.4 | 0.01 | 0.01 |
+| recompiles, evictions, TLB fills | 0 | 0 | 0 |
+
+python3 varies between runs (28-38 chained); the other two do not.
+
+**Which module the jump leaves** (sums to the first row):
+
+| | sh loop | gzip | python3 |
+| --- | --- | --- | --- |
+| a full region (16 members) | 39 | 45 | 31 |
+| a self-loop's own module | 16 | **38** | 0.2 |
+| a region still open | 8 | 3 | 8 |
+| a region closed because the module got too big | 2 | 0 | 0.1 |
+
+A self-loop always has a module of its own, so each exit from one also needs a jump into it. In gzip that makes entering and leaving small loops up to about 76 of the 86 jumps, and most of its "full region" row can be those entries.
+
+**What one jump costs** (`tests/jit-cost.mjs`, run 50978492011, `?jit2=1`, smaller is better; between a small and a large set of modules):
+
+| | 64 blocks | 512 blocks |
+| --- | --- | --- |
+| Chromium | 9 ns | 17 ns |
+| **WebKit** | **15 ns** | **44 ns** |
+
+WebKit pays about twice as much per jump. The iPhone was not measured.
+
+**Share of the time**, programs and jumps timed on the same machine (Node, x86-64, fastest of 5; the range is the 64-block and the 512-block cost, 14 and 41 ns there):
+
+| | ns per instruction | jumps between modules |
+| --- | --- | --- |
+| sh loop | 5.0 | 18-53% |
+| gzip | 3.2 | 36% or more (the 512-block cost would give over 100%, so it does not apply to gzip) |
+| python3 | 3.1 | 16-47% |
+
+**gzip and branch misses:** a simulated predictor (gshare, on a QEMU trace) gives 13 mispredicted branches per 1000 instructions, about 3% of the time at 20 cycles each. A simulation of the guest's branches, not a measurement of the host's.
+
+**What this means for a design.** The rest, half or more in the shell and python, is inside the modules. Upstream's attempts at fewer jumps (bigger regions, registers as parameters, per-target links, format v2, regions from recorded edges) lost to more code. The counts point at something they did not try: **which** 16 blocks a region holds. A full region is closed for good, even when its hot exits go to blocks outside it and some of its members are cold, and small loops are never members of a first region. Replacing cold members by hot targets would not add code. Not designed or built yet.
 
 ## What upstream already did after our version
 

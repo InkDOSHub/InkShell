@@ -2,7 +2,7 @@
 
 `libvulkan_kw.so` is the Vulkan driver (ICD) that guest programs load. It sends their Vulkan calls to the page's WebGPU renderer.
 
-- **Source:** the unkernel engine's [`vk/icd`](https://github.com/pithings/unkernel/tree/8c60aa603a3e57e385b2abc7217702faf9a6cf81/vk/icd), at the engine version InkShell vendors (8c60aa6, which is the same `vk/icd` as upstream 580e63d), plus `vk-scan.patch`, `vk-dedicated.patch`, `vk-scan2.patch`, `vk-json.patch`, `vk-bin.patch`, `vk-hot.patch`, `vk-hot2.patch` and `vk-hot3.patch`.
+- **Source:** the unkernel engine's [`vk/icd`](https://github.com/pithings/unkernel/tree/8c60aa603a3e57e385b2abc7217702faf9a6cf81/vk/icd), at the engine version InkShell vendors (8c60aa6, which is the same `vk/icd` as upstream 580e63d), plus `vk-scan.patch`, `vk-dedicated.patch`, `vk-scan2.patch`, `vk-json.patch`, `vk-bin.patch`, `vk-hot.patch`, `vk-hot2.patch`, `vk-hot3.patch` and `vk-submit-stats.patch`.
 - **License:** GPL-2.0-or-later (`LICENSE`). This is part of the GPL engine, kept in its own folder apart from InkShell's MIT code.
 - **Owner's decision (21/12):** "Faça essa parte sem precisar dos autores".
 
@@ -134,6 +134,14 @@ Raw DEMO1 flushes about 880 KiB per frame and sends 695 KiB of it: most of the u
 - A buffer whose last 4 flushes changed at least 90% of the flushed range is sent without the compare, one message per range, while no GPU write is pending on it. Where a GPU write is pending, sending unchanged words would overwrite it, so the compare stays.
 - Every 32nd flush of such a buffer compares again, so a buffer that stops changing leaves this mode.
 - `KWVK_HOT=0` turns it off.
+
+## What vk-submit-stats.patch changes (item ICD-SUBMIT)
+
+Two more lines with `KWVK_STATS=1`. There is no behaviour change. Without it, a submit makes two more clock reads and a write makes none.
+
+- `kwvk submit split`: wall time in the vsock write (`link_send`'s `sendmsg`) during the flush, during the submit and elsewhere; time waiting for in-flight submits (`inflight_reap`); and the stats tally's own cost, which is now taken out of the submit time.
+- `kwvk submit vsock`: messages and KiB written, wall time, the wall time and KiB of the messages that blocked (the thread gave up the CPU inside the write), the thread's CPU time, and its context switches.
+- Read waiting from the blocked messages, not from wall minus CPU: when the kernel runs on the page's thread (`?data=0`), part of a blocked wait is charged to the thread's CPU time (docs/COMPARE.md, "Our layer under GZDoom").
 
 ## Build
 

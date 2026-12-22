@@ -297,6 +297,12 @@ struct kw_stats {
 	int64_t present_ns, present_bytes, presents;
 	int64_t wait_ns;
 	int64_t acquire_ns; /* external buffers: waiting for the compositor's release */
+	/* ICD-SUBMIT: time in the vsock write (link_send's sendmsg), and where submit time goes */
+	int64_t send_ns, flush_send_ns, submit_send_ns, reap_ns, tally_ns;
+	/* the same writes: messages and bytes, the writing thread's CPU time and context switches (voluntary = it
+	 * blocked, involuntary = preempted), and the wall time and bytes of the messages that blocked. With the
+	 * kernel on the page's thread, part of a blocked wait is charged as CPU, so blocked_ns, not wall - CPU, tells waits */
+	int64_t sends, send_bytes, send_cpu_ns, send_vcsw, send_ivcsw, send_blocked_ns, send_blocked_bytes;
 };
 extern struct kw_stats kw_stats;
 extern int kw_stats_on;

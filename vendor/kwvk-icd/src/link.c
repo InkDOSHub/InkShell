@@ -16,6 +16,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/uio.h>
 #include <time.h>
@@ -518,6 +519,45 @@ static int write_all(int fd, struct iovec *iov, int n)
 	return 0;
 }
 
+/* KWVK_STATS: a message's write: wall time, this thread's CPU time and its
+ * context switches (six clock and usage calls a message, only with the stats on) */
+struct send_mark {
+	int64_t wall, cpu;
+	struct rusage u;
+};
+
+static void send_mark(struct send_mark *m, int end)
+{
+	struct timespec t;
+	if (end)
+		m->wall = kw_now();
+	else
+		getrusage(RUSAGE_THREAD, &m->u);
+	clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t);
+	m->cpu = (int64_t)t.tv_sec * 1000000000 + t.tv_nsec;
+	if (end)
+		getrusage(RUSAGE_THREAD, &m->u);
+	else
+		m->wall = kw_now();
+}
+
+static void send_tally(const struct send_mark *a, size_t bytes)
+{
+	struct send_mark b;
+	send_mark(&b, 1);
+	int64_t wall = b.wall - a->wall, blocked = b.u.ru_nvcsw - a->u.ru_nvcsw;
+	kw_stats.sends++;
+	kw_stats.send_bytes += bytes;
+	kw_stats.send_ns += wall;
+	kw_stats.send_cpu_ns += b.cpu - a->cpu;
+	kw_stats.send_vcsw += blocked;
+	kw_stats.send_ivcsw += b.u.ru_nivcsw - a->u.ru_nivcsw;
+	if (blocked) {
+		kw_stats.send_blocked_ns += wall;
+		kw_stats.send_blocked_bytes += bytes;
+	}
+}
+
 uint32_t link_send(struct kw_link *l, struct jb *b, const void *bin, size_t binlen, int want_reply)
 {
 	uint32_t r = 0;
@@ -548,10 +588,16 @@ uint32_t link_send(struct kw_link *l, struct jb *b, const void *bin, size_t binl
 	static const char zeros[4];
 	struct iovec iov[4] = {
 		{hdr, 8}, {b->p, jl}, {(void *)zeros, pad}, {(void *)bin, binlen}};
+	int st = kw_stats_on > 0;
+	struct send_mark ms;
+	if (st)
+		send_mark(&ms, 0);
 	if (!l->dead && write_all(l->fd, iov, binlen ? 4 : 3) < 0) {
 		kw_log("send failed: %s", strerror(errno));
 		l->dead = 1;
 	}
+	if (st)
+		send_tally(&ms, 8 + (size_t)hdr[0]);
 	pthread_mutex_unlock(&l->send_mu);
 	return r;
 }
