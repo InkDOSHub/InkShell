@@ -1,0 +1,29 @@
+name: MEM-RELOAD a reload gives the memory back
+# Item MEM-RELOAD: 5 direct reloads per case, the browser's memory after each, and every synced write still on the disk
+# (tests/mem-reload.mjs). Not started by unkernel.js changes, to keep the queue short: dispatch it for a change of the page's exit.
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['tests/mem-reload.mjs', '.github/workflows/mem-reload.yml']
+  workflow_dispatch:
+jobs:
+  memreload:
+    strategy:
+      fail-fast: false
+      matrix: { browser: [chromium, webkit] }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: Playwright 1.65.1
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps ${{ matrix.browser }} && sudo apt-get install -y -q xvfb >/dev/null'
+      - name: MEM-RELOAD [${{ matrix.browser }}]
+        timeout-minutes: 40
+        env: { BROWSER: '${{ matrix.browser }}', HEADED: '1' }
+        run: xvfb-run -a timeout 2300 node tests/mem-reload.mjs 2>&1 | tee mem-reload.log; grep -q 'RESULT OK' mem-reload.log
+      - name: Summary
+        if: always()
+        run: sed -n '/=== SUMMARY ===/,$p' mem-reload.log | tee -a "$GITHUB_STEP_SUMMARY"
