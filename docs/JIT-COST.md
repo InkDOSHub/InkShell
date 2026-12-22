@@ -137,9 +137,18 @@ A self-loop always has a module of its own, so each exit from one also needs a j
 | | 64 blocks | 512 blocks |
 | --- | --- | --- |
 | Chromium | 9 ns | 17 ns |
-| **WebKit** | **15 ns** | **44 ns** |
+| WebKit | 15 ns | 44 ns |
 
-WebKit pays about twice as much per jump. The iPhone was not measured.
+**Correction, same day: do not read the two rows against each other.** They ran on different machines. A second run (51049931550) gave WebKit 9 and 12 ns, and Chromium 9 and 16. So "WebKit pays twice as much" is not shown.
+
+**Without tail calls, the iPhone's and iPad's setting** (`?jittail=0`; each jump goes back through `run`; run 51049931550, both columns on one machine per browser):
+
+| ns per jump, 64 / 512 blocks | with tail calls | without | times dearer |
+| --- | --- | --- | --- |
+| Chromium | 8.6 / 16 | 19 / 46 | 2.2 / 2.9 |
+| WebKit | 9.4 / 12 | 16 / 27 | 1.7 / 2.3 |
+
+The iPhone itself was not measured.
 
 **Share of the time**, programs and jumps timed on the same machine (Node, x86-64, fastest of 5; the range is the 64-block and the 512-block cost, 14 and 41 ns there):
 
