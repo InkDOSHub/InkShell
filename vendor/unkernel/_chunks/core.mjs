@@ -21275,6 +21275,7 @@ function wispBackend(url, opts = {}) {
 				if (settled) return;
 				settled = true;
 				clearTimeout(timer);
+				clearTimeout(nextTimer);
 				for (const s of sockets) s.close();
 				ready = null;
 				failedAt = performance.now();
@@ -21283,13 +21284,20 @@ function wispBackend(url, opts = {}) {
 				reject(/* @__PURE__ */ new Error("wisp server unavailable"));
 			};
 			const timer = setTimeout(fail, HANDSHAKE_TIMEOUT_MS);
-			for (const u of urls) {
+			let next = 0, nextTimer;
+			const openNext = () => {
+				clearTimeout(nextTimer);
+				if (sockets.closed) return fail();
+				if (settled || next >= urls.length) return;
+				const u = urls[next++];
+				if (next < urls.length) nextTimer = setTimeout(openNext, 3e3);
 				let s;
 				try {
 					s = new WebSocket(u, wsInit);
 				} catch {
 					if (--pending === 0) fail();
-					continue;
+					else openNext();
+					return;
 				}
 				sockets.push(s);
 				s.binaryType = "arraybuffer";
@@ -21301,6 +21309,7 @@ function wispBackend(url, opts = {}) {
 						log("[net] wisp connection closed");
 						for (const st of [...streams.values()]) st.closed(/* @__PURE__ */ new Error("wisp connection closed"));
 					} else if (--pending === 0) fail();
+					else openNext();
 				};
 				s.onmessage = (e) => {
 					const m = new Uint8Array(e.data);
@@ -21308,6 +21317,7 @@ function wispBackend(url, opts = {}) {
 					if (settled || m.length < 9 || m[0] !== 3) return;
 					settled = true;
 					clearTimeout(timer);
+					clearTimeout(nextTimer);
 					initialCredit = new DataView(m.buffer).getUint32(5, true);
 					ws = s;
 					warned = false;
@@ -21315,7 +21325,8 @@ function wispBackend(url, opts = {}) {
 					log(`[net] wisp connected: ${u} (handshake ${Math.round(performance.now() - t0)} ms, buffer ${initialCredit} packets)`);
 					resolve(s);
 				};
-			}
+			};
+			openNext();
 		});
 		ready.catch(() => {});
 		return ready;
@@ -21490,7 +21501,10 @@ function wispBackend(url, opts = {}) {
 		},
 		close() {
 			ws?.close();
-			if (!ws) for (const s of connecting) s.close();
+			if (!ws) {
+				connecting.closed = true;
+				for (const s of connecting) s.close();
+			}
 		}
 	};
 }
@@ -30639,7 +30653,7 @@ async function createKernelOn(platform, options = {}) {
 	});
 }
 function loadTailscale() {
-	return import("./client.mjs?v=261211-8c60aa6.b3");
+	return import("./client.mjs?v=261211-8c60aa6.b4");
 }
 async function createTailscaleClient(opts) {
 	const { TailscaleClient } = await loadTailscale();
