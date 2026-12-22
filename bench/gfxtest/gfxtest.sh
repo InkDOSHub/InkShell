@@ -16,11 +16,13 @@ unset KWVK_WIN; $B rm -rf $T; $B mkdir -p $T; game=
 end() { $B pkill gfxload; [ -n "$game" ] && $B pkill gzdoom; $B rm -rf $T; }
 trap 'end; exit 1' INT TERM
 up() { $B cut -d' ' -f1 /proc/uptime | $B tr -d .; } # hundredths of a second
-# turns -> a line per window: medians over its turns (the first round is warm-up), and the rounds where it beat 256 KiB
+# turns -> a line per window: medians over its turns (the first round is warm-up; "done after", from the submit to the
+# GPU being done, and "in flight", the submits sent in that time, are averages), and the rounds where it beat 256 KiB
 turns() {
   $B awk -v name="$1" '
   function med(w, c,  a, i, j, t, m) { m = n[w]; for (i = 1; i <= m; i++) a[i] = v[w, c, i]
     for (i = 2; i <= m; i++) { t = a[i]; for (j = i - 1; j > 0 && a[j] > t; j--) a[j + 1] = a[j]; a[j + 1] = t } return m % 2 ? a[(m + 1) / 2] : (a[m / 2] + a[m / 2 + 1]) / 2 }
+  function avg(w, c,  i, s) { for (i = 1; i <= n[w]; i++) s += v[w, c, i]; return s / n[w] }
   /^kwvk turn:/ { k++; if ($19 < 1 && !($19 == -1 && k > 4) || $7 < 1) next; w = $4; f = $7; i = ++n[w]
     v[w, 1, i] = $9 / f; v[w, 2, i] = $13 / f; v[w, 3, i] = $11 / f; v[w, 4, i] = $15 / f; v[w, 5, i] = $21; v[w, 6, i] = $23
     if ($19 > 0) { t[$19, w] = $9 / f; if ($19 > last) last = $19 } }
@@ -29,7 +31,7 @@ turns() {
     for (x = 1; x <= 4; x++) { w = o[x]; if (!n[w]) continue; m = med(w, 1); s = ""
       if (w != 256) { p = b = 0; for (r = 1; r <= last; r++) if (t[r, w] && t[r, 256]) { p++; if (t[r, w] < t[r, 256]) b++ }
         s = sprintf("; %+.0f%% time, better in %d of %d", (m / base - 1) * 100, b, p) }
-      printf "%s %4d KiB: %.1f ms per frame, send %.1f, blocked %.1f, CPU %.1f, done after %.1f ms, %.1f in flight%s\n", name, w, m, med(w, 2), med(w, 3), med(w, 4), med(w, 5), med(w, 6), s } }' "$2"
+      printf "%s %4d KiB: %.1f ms per frame, send %.1f, blocked %.1f, CPU %.1f, done after %.1f ms, %.1f in flight%s\n", name, w, m, med(w, 2), med(w, 3), med(w, 4), avg(w, 5), avg(w, 6), s } }' "$2"
 }
 echo "gfxtest: 1 to 3 minutes. Keep this page on the screen and do not touch it."
 [ -e /proc/mounts ] && ! $B grep -q " /data " /proc/mounts && echo "(a test Linux in memory: your saved Linux is not used and not changed)"

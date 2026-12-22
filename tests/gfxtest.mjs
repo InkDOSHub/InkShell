@@ -1,8 +1,9 @@
-// Item ICD-VKWIN: the two addresses of docs/DEVICE-CHECK.md "gfxtest", as the owner opens them on the iPhone, in Playwright's
+// Item ICD-VKWIN: the addresses of docs/DEVICE-CHECK.md "gfxtest" that need no saved disk, as the owner opens them on the iPhone, in Playwright's
 // WebKit (BROWSER=webkit, with an iPhone's user agent and screen) or Chromium: the page, Start, `sh /run/gfxtest` typed in the terminal.
 // Playwright's WebKit has no WebGPU: there the graphics part must say so in one line and the rest must still work.
 //   - the first screen (terminal and page text) is printed, and must say that the saved Linux is not used
 //   - "wasm tail calls": OFF with ?jittail=0, ON with ?jittail=2, counted in the engine's Worker
+//   - without ?jittail (the window test) neither that line nor the processor part
 //   - the processor part gives its 4 numbers, the last line says which parts worked, and nothing is left behind
 // usage: BROWSER=webkit node tests/gfxtest.mjs
 import http from 'node:http';
@@ -30,9 +31,9 @@ const PAGES = [...fs.readFileSync('docs/DEVICE-CHECK.md', 'utf8').matchAll(/InkS
 const checks = [], sums = []; let err = '', ctx = null;
 const ok = (name, pass, i) => { checks.push(!!pass); console.log(`${pass ? 'OK  ' : 'FAIL'} ${name}: ${i}`); };
 try {
-  ok('two addresses in docs/DEVICE-CHECK.md', PAGES.length === 2, PAGES.join('  '));
+  ok('three addresses in docs/DEVICE-CHECK.md', PAGES.length === 3, PAGES.join('  '));
   for (const q of PAGES) {
-    const want = /jittail=2/.test(q) ? 'ON' : 'OFF', name = 'jittail ' + want;
+    const cpuPart = /jittail=/.test(q), want = /jittail=2/.test(q) ? 'ON' : 'OFF', name = cpuPart ? 'jittail ' + want : 'windows';
     const phone = WK ? (({ defaultBrowserType, ...d }) => d)(devices['iPhone 15 Pro']) : { viewport: { width: 1280, height: 900 } };
     ctx = await (WK ? webkit : chromium).launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 'gt-')), { headless: process.env.HEADED !== '1', ...phone,
       ...(WK ? {} : { args: ['--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader', '--ignore-gpu-blocklist'] }) });
@@ -55,18 +56,18 @@ try {
     console.log(`--- gfxtest, ${Math.round((Date.now() - t0) / 1000)} s\n${out}\n---`);
     const line = (re) => (re.exec(out) || [''])[0].replace(/\s+/g, ' ');
     const tail = line(/wasm tail calls:[^\n]*/), n = +((/(\d+) of the first/.exec(tail) || [])[1] || 0), of = +((/of the first (\d+)/.exec(tail) || [])[1] || 0);
-    ok(`${name}: the engine's tail calls`, tail.startsWith('wasm tail calls: ' + want + ' ') && of >= 20 && (want === 'ON' ? n > of / 2 : n === 0) && /engine in the worker/.test(tail), tail);
-    const cpu = [...out.matchAll(/^cpu (\w+): (\d+) ms/gm)]; ok(`${name}: processor part`, cpu.length === 4 && cpu.every((m) => +m[2] > 0), cpu.map((m) => m[1] + ' ' + m[2] + ' ms').join(', '));
+    if (cpuPart) ok(`${name}: the engine's tail calls`, tail.startsWith('wasm tail calls: ' + want + ' ') && of >= 20 && (want === 'ON' ? n > of / 2 : n === 0) && /engine in the worker/.test(tail), tail);
+    const cpu = [...out.matchAll(/^cpu (\w+): (\d+) ms/gm)]; if (cpuPart) ok(`${name}: processor part`, cpu.length === 4 && cpu.every((m) => +m[2] > 0), cpu.map((m) => m[1] + ' ' + m[2] + ' ms').join(', '));
     const gpu = await p.evaluate(async () => !!(navigator.gpu && await navigator.gpu.requestAdapter().catch(() => null))), res = line(/RESULT [^\n]*/);
-    if (gpu) ok(`${name}: graphics part`, /^load window +\d+ KiB: /m.test(out) && res.startsWith('RESULT OK'), res);
-    else ok(`${name}: no WebGPU is said in one line`, /^load: did not run: .*WebGPU/m.test(out) && res.startsWith('RESULT PARTIAL: graphics did not run') && /processor OK/.test(res), line(/^load: did not run[^\n]*/m) + ' | ' + res);
+    if (gpu) ok(`${name}: graphics part`, (/vkwin=4/.test(q) ? ['256', '1024', '2048', '4096'] : ['256']).every((k) => ['game', 'free'].every((l) => new RegExp('^' + l + ' +' + k + ' KiB: ', 'm').test(out))) && res.startsWith('RESULT OK'), res);
+    else ok(`${name}: no WebGPU is said in one line`, /^load: did not run: .*WebGPU/m.test(out) && res.startsWith(cpuPart ? 'RESULT PARTIAL: graphics did not run' : 'RESULT FAIL: graphics did not run') && (!cpuPart || /processor OK/.test(res)), line(/^load: did not run[^\n]*/m) + ' | ' + res);
     const left = await p.evaluate(async () => { const r = await window.__uk.vm.exec('/bin/busybox', ['sh', '-c', 'ls -d /run/gfxtest.d 2>/dev/null; pidof gfxload; grep " /data " /proc/mounts; true'], { user: 'root' }); return (r.stdout || '').trim(); });
     ok(`${name}: nothing left behind, no saved disk open`, !left, left || 'clean');
-    sums.push(`${q}\n  ${tail}\n  ${cpu.map((m) => m[1] + ' ' + m[2]).join(', ')} ms\n  ${res}`);
+    sums.push(`${q}\n  ${tail}\n  ${cpu.map((m) => m[1] + ' ' + m[2] + ' ms').join(', ')}\n  ${res.replace('RESULT', 'result')}`);
     await ctx.close(); ctx = null;
   }
 } catch (e) { err = String(e && e.message || e); console.log('ERROR', err); }
-const pass = !err && checks.length === 1 + 5 * 2 && checks.every(Boolean);
+const pass = !err && checks.length === 1 + 5 * 2 + 3 && checks.every(Boolean);
 console.log('\n=== SUMMARY ===');
 console.log(`[CI-${WK ? 'WebKit' : 'Chromium'}] gfxtest: ${pass ? 'OK' : 'FAIL'} (${checks.filter(Boolean).length}/${checks.length} checks${err ? ', error: ' + err : ''})`);
 for (const s of sums) console.log(s);
