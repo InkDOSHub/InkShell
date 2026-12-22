@@ -15,7 +15,13 @@ const PORT = +process.env.PORT || 8181;
 const ROUNDS = +process.env.ROUNDS || 150;
 const ROOM = +process.env.ROOM || 20;
 const root = process.cwd();
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm' };
+const TYPES = {
+  '.html': 'text/html',
+  '.js': 'text/javascript',
+  '.mjs': 'text/javascript',
+  '.css': 'text/css',
+  '.wasm': 'application/wasm',
+};
 
 function serveFile(req, res) {
   const p = path.join(root, decodeURIComponent(new URL(req.url, 'http://x').pathname));
@@ -76,7 +82,8 @@ async function leaveRoom(left) {
   counter.terminate();
   await new Promise((r) => setTimeout(r, 1000));
   self.keptMemories = [];
-  while (room < MAX && self.keptMemories.length < room - left) self.keptMemories.push(new WebAssembly.Memory({ initial: 1 }));
+  while (room < MAX && self.keptMemories.length < room - left)
+    self.keptMemories.push(new WebAssembly.Memory({ initial: 1 }));
   return room;
 }
 
@@ -86,13 +93,17 @@ try {
   const seen = [];
   p.on('console', (m) => seen.push(m.text()));
   await p.goto(`http://localhost:${PORT}/index.html?engine=unkernel&net=0&swap=0&data=0`);
-  await p.waitForFunction(() => !!w && bootTail === null && window.__uk?.vm && window.__uk.wasi !== 'starting', null, { timeout: 240000 });
+  await p.waitForFunction(() => !!w && bootTail === null && window.__uk?.vm && window.__uk.wasi !== 'starting', null, {
+    timeout: 240000,
+  });
   const guest = (cmd) =>
     p.evaluate(async (c) => {
       const r = await window.__uk.vm.exec('/bin/busybox', ['sh', '-c', c], { user: 'root', timeout: 280000 });
       return `${r.stdout}${r.stderr || ''}`;
     }, cmd);
-  const there = await guest(`i=0; while [ $i -lt 120 ]; do [ -x ${SH} ] && ${SH} -c "echo yes" && break; sleep 0.5; i=$((i+1)); done 2>&1`);
+  const there = await guest(
+    `i=0; while [ $i -lt 120 ]; do [ -x ${SH} ] && ${SH} -c "echo yes" && break; sleep 0.5; i=$((i+1)); done 2>&1`,
+  );
   if (there.trim() !== 'yes') throw new Error(`the WebAssembly shell did not come: ${there}`);
   const room = await p.evaluate(leaveRoom, ROOM);
   console.log(`room for ${room} more memories in this browser${room > ROOM ? `, the page keeps all but ${ROOM}` : ''}`);
@@ -101,7 +112,10 @@ try {
     const out = await guest(`i=0; while [ $i -lt ${ROUNDS} ]; do ${cmd}; i=$((i+1)); done 2>&1`);
     const good = out.split('\n').filter((l) => l === 'x').length;
     const why = out.split('\n').find((l) => l && l !== 'x') || '';
-    check(good === ROUNDS, `${name}: ${good} of ${ROUNDS} rounds, ${((Date.now() - t0) / ROUNDS).toFixed(1)} ms each ${why.slice(0, 160)}`);
+    check(
+      good === ROUNDS,
+      `${name}: ${good} of ${ROUNDS} rounds, ${((Date.now() - t0) / ROUNDS).toFixed(1)} ms each ${why.slice(0, 160)}`,
+    );
   }
   console.log(await p.evaluate(() => JSON.stringify(window.__uk.inkwasi || {})));
 } catch (e) {

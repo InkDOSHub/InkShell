@@ -5,7 +5,8 @@ const $ = (id) => document.getElementById(id);
 // writes stay in memory (only the lab's own key is real): a test that kills the tab never changes the settings of the normal page.
 const LAB = /[?&]lab=/.test(location.search);
 if (LAB) try {
-  const P = Storage.prototype, { getItem, setItem, removeItem } = P, ls = localStorage, mem = new Map(), real = (t, k) => t !== ls || String(k) === 'inkshell-lab';
+  const P = Storage.prototype, { getItem, setItem, removeItem } = P, ls = localStorage, mem = new Map();
+  const real = (t, k) => t !== ls || String(k) === 'inkshell-lab';
   P.getItem = function (k) { return real(this, k) ? getItem.call(this, k) : mem.has(String(k)) ? mem.get(String(k)) : null; };
   P.setItem = function (k, v) { if (real(this, k)) setItem.call(this, k, v); else mem.set(String(k), String(v)); };
   P.removeItem = function (k) { if (real(this, k)) removeItem.call(this, k); else mem.delete(String(k)); };
@@ -1848,5 +1849,7 @@ if (ta) { ta.setAttribute('autocapitalize', 'off'); ta.setAttribute('autocorrect
 // title) steps aside.
 if (new URLSearchParams(location.search).has('inkos')) document.body.classList.add('embed');
 if (!LAB) $('start').click();
-else import('./lab.js?v=1').then((m) => m.lab({ start: () => $('start').click(), booted: () => ukBooted, mem: memEff(), build: (/app\.js\?v=(\d+)/.exec(document.documentElement.innerHTML) || [])[1] || '?' }))
-  .catch((e) => { term.write('\r\n[the lab did not load: ' + ((e && e.message) || e) + ']\r\n'); });
+else import('./lab.js?v=1').then((m) => {
+  const build = (/app\.js\?v=(\d+)/.exec(document.documentElement.innerHTML) || [])[1] || '?';
+  return m.lab({ start: () => $('start').click(), booted: () => ukBooted, mem: memEff(), build });
+}).catch((e) => { term.write('\r\n[the lab did not load: ' + ((e && e.message) || e) + ']\r\n'); });
