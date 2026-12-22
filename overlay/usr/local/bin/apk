@@ -86,8 +86,9 @@ install_one() {
   main=${files%%,*}
   arch=; case "$main" in */) arch=1; main=${main%/} ;; esac # an archive unpacked into the folder $main
   with=$(field "$e" 8 | tr ',' ' ') # 8th field (optional): more catalog names installed with this one (python3: py3-pip)
-  if [ -f "$DB/$1" ] && [ "$(head -n1 "$DB/$1")" = "$sum" ] && [ -e "$main" ]; then echo "$1 (WebAssembly) is already installed"; install_with $with; return; fi
-  echo "($1) WebAssembly build, $lic, $((${size:-0} / 1048576)) MB"
+  kind=WebAssembly; case "$url" in *.so) kind=library ;; esac
+  if [ -f "$DB/$1" ] && [ "$(head -n1 "$DB/$1")" = "$sum" ] && [ -e "$main" ]; then echo "$1 ($kind) is already installed"; install_with $with; return; fi
+  echo "($1) $kind build, $lic, $((${size:-0} / 1048576)) MB"
   mkdir -p "$(dirname "$main")" "$DB" || return 1
   tmp="$main.apk-new"
   rm -f "$tmp" "$tmp.fail" "$tmp.err"
@@ -131,7 +132,9 @@ install_one() {
   # (wget -c, a Range request), up to 3 times; only for http(s), a local file has nothing to resume
   # item APK-RESUME2: a failure with 0 bytes is a refused/reset connect (the relay allows 60 connects per minute per session), so
   # retrying 2 s later only hammers it: wait INKSOC_LIMIT_WAIT (60 s) instead; a failure after bytes came keeps the short wait.
-  tries=0
+  # OPENAL-FAST: wget can end with 0 and an empty or short file (seen once in the guest): shorter than the catalog's size = cut
+  short() { case "$url" in file://*|/*) ;; *) [ "$(stat -c %s "$tmp" 2>/dev/null || echo 0)" -ge "${size:-0}" ] || : > "$tmp.fail" ;; esac; }
+  short; tries=0
   while [ -e "$tmp.fail" ] && [ "$tries" -lt 3 ]; do
     case "$url" in file://*|/*) break ;; esac
     tries=$((tries + 1)); rm -f "$tmp.fail"
@@ -142,6 +145,7 @@ install_one() {
       sleep "${INKSOC_LIMIT_WAIT:-60}"
     else sleep "${INKSOC_RETRY_WAIT:-2}"; fi
     pace; wget -q -c -T 60 -O "$tmp" "$url" 2>> "$tmp.err" || : > "$tmp.fail"
+    short
   done
   if [ -e "$tmp.fail" ]; then
     [ "$(stat -c %s "$tmp" 2>/dev/null || echo 0)" -eq 0 ] && COOL=1
@@ -211,8 +215,9 @@ upgrade_wasm() {
   return $rcu
 }
 del_one() {
+  kind=WebAssembly; grep -q '\.so' "$DB/$1" && kind=library
   tail -n +2 "$DB/$1" | while read -r f; do if [ -d "$f" ] && [ ! -L "$f" ]; then rm -rf "$f"; else rm -f "$f"; fi; done
-  rm -f "$DB/$1"; echo "($1) WebAssembly build removed"
+  rm -f "$DB/$1"; echo "($1) $kind build removed"
 }
 
 # item P1: on a terminal (or the page's Store), Alpine's "apk add|upgrade|fix|update" ends with one line telling the network
@@ -335,6 +340,23 @@ timed_apk() {
   return $rc
 }
 
+# item OPENAL-FAST: Alpine builds OpenAL (sound in games) for size, with checks on each sample; the catalog's openal-fast is the same
+# version built for speed (about half the CPU). It goes to /usr/local/lib, which musl searches before /usr/lib: Alpine's file is never
+# touched, and it is used again as soon as ours is gone. Ours is there only while Alpine's is the same version; "apk del openal-fast"
+# keeps it away until "apk add openal-fast". A failed download changes nothing for the command that was run.
+# $1 = exit code of the command before: after a failed one (no network?) only the removal is done, a download would just wait.
+# The page's refresh (INKSOC_MIRROR_ONLY) downloads it too, as upgrade_wasm does for small programs: it is never in the mirror.
+OALV=1.25.2; OALD=${INKSOC_LIBDIR:-/usr/lib} # INKSOC_LIBDIR: tests only
+openal_same() { case "$(readlink "$OALD/libopenal.so.1")" in *libopenal.so.$OALV) [ -e "$OALD/libopenal.so.$OALV" ] ;; *) return 1 ;; esac; }
+openal_sync() {
+  [ -z "$SIM$OROOT" ] || return 0
+  if ! openal_same; then [ -f "$DB/openal-fast" ] && del_one openal-fast; return 0; fi
+  [ -f "$DB/openal-fast" ] || [ -e "$DB/.no-openal-fast" ] || [ -z "$(entry openal-fast)" ] && return 0
+  [ "$1" = 0 ] || return 0
+  ( INKSOC_MIRROR_ONLY=; INKSOC_NO_MIRROR=1; INKSOC_LIMIT_WAIT=5; INKSOC_RETRY_WAIT=1; install_one openal-fast ) || echo "apk: openal-fast was not installed; Alpine's OpenAL is used (slower)" >&2
+  return 0
+}
+
 case "$cmd" in
 add|del)
   # split the names: WebAssembly ones are handled here, the rest (and all options) go to apk
@@ -362,7 +384,7 @@ add|del)
     wasm=; all=
   fi
   if [ -n "$all" ]; then # item ALLWASM: every catalog name once (the first catalog that has it wins, as entry does)
-    names=$(for c in $CATS; do [ -f "$c" ] && cat "$c"; done | awk -F '\t' '!/^#/ && NF >= 6 && !s[$1]++ { o[++k] = $1; n = split($8, w, ","); for (i = 1; i <= n; i++) c[w[i]] = 1 } END { for (i = 1; i <= k; i++) if (!c[o[i]]) print o[i] }') # item PIPE-WRITE: not the ones a program installs along (age-keygen came twice)
+    names=$(for c in $CATS; do [ -f "$c" ] && cat "$c"; done | awk -F '\t' '!/^#/ && NF >= 6 && $1 != "openal-fast" && !s[$1]++ { o[++k] = $1; n = split($8, w, ","); for (i = 1; i <= n; i++) c[w[i]] = 1 } END { for (i = 1; i <= k; i++) if (!c[o[i]]) print o[i] }') # item PIPE-WRITE: not the ones a program installs along (age-keygen came twice)
     ok=0; bad=
     for nm in $names; do if install_one "$nm"; then ok=$((ok + 1)); else bad="$bad $nm"; fi; done # not $p: progress() sets p
     if [ -n "$bad" ]; then # item APK-RESUME2: one more pass over the failed ones (installed ones are skipped by checksum)
@@ -375,7 +397,13 @@ add|del)
     [ -z "$left" ] && [ -z "$wasm" ] && exit "$rc"
   fi
   bad=
-  for p in $wasm; do if [ "$cmd" = add ]; then install_one "$p" || bad="$bad $p"; else del_one "$p"; fi; done
+  for p in $wasm; do
+    if [ "$p" = openal-fast ]; then # OPENAL-FAST: the user's own choice, kept
+      if [ "$cmd" = del ]; then true > "$DB/.no-openal-fast"
+      else rm -f "$DB/.no-openal-fast"; openal_same || { echo "openal-fast: Alpine's OpenAL $OALV is not installed; it comes by itself with it (apk add openal-soft-libs)"; continue; }; fi
+    fi
+    if [ "$cmd" = add ]; then install_one "$p" || bad="$bad $p"; else del_one "$p"; fi
+  done
   if [ -n "$bad" ]; then # item APK-RESUME2: one more try for the failed ones
     again=; for p in $bad; do case " $NOROOM " in *" $p "*) rc=1 ;; *) again="$again $p" ;; esac; done # no room: a retry cannot help
     [ -n "$again" ] && echo "apk: retrying:$again" >&2
@@ -392,10 +420,12 @@ add|del)
     o=; b=; for a in "$@"; do case "$a" in openrc) o=1 ;; busybox-openrc) b=1 ;; esac; done
     [ -n "$o" ] && [ -z "$b" ] && set -- "$@" busybox-openrc
   fi
+  isdel=; [ "$cmd" = del ] && isdel=1 # apk_try changes $cmd
   if [ "$cmd" = add ]; then timed_apk "$@" || rc=$?; else $APK "$@" || rc=$?; fi
   # OS-SERVICES: OpenRC runs as in a container (rc_sys lxc): no fsck, remount, hwclock, modules or hostname (it would rename the
   # machine "localhost") for a service's needs; once, on the line Alpine ships commented out
   [ -f /etc/rc.conf ] && grep -q '^#rc_sys=""' /etc/rc.conf && sed -i 's/^#rc_sys=""/rc_sys="lxc" # InkShell: unkernel boots, not OpenRC/' /etc/rc.conf
+  if [ "$isdel" = 1 ]; then openal_sync 1; else openal_sync "$rc"; fi # a del never downloads
   exit "$rc" ;;
 search)
   $APK "$@"; rc=$?
@@ -424,11 +454,11 @@ esac
 # item CAT-NEWER2: "apk wasm-refresh" = only the WebAssembly part of "apk upgrade" (the page runs it once after boot with
 # INKSOC_MIRROR_ONLY=1: installed programs, stubs or real files, whose build is not the catalog's move to the mirror's new build;
 # STALE-REFRESH: small programs whose new build is not in the mirror come from the release page; no Alpine packages)
-if [ "$cmd" = wasm-refresh ]; then STALE=${INKSOC_STALE:-$DB/.stale}; upgrade_wasm; exit $?; fi
+if [ "$cmd" = wasm-refresh ]; then STALE=${INKSOC_STALE:-$DB/.stale}; upgrade_wasm; rc=$?; openal_sync 0; exit $rc; fi
 case "$cmd" in upgrade|fix|update)
   # item B3: --native (and --x86) mean nothing to the real apk: strip them, as "add" does
   w=$#; for a in "$@"; do case "$a" in --native|--x86) ;; --no-mirror) INKSOC_NO_MIRROR=1 ;; *) set -- "$@" "$a" ;; esac; done; shift "$w"
   rcw=0
   if [ "$cmd" = upgrade ] && [ -z "$SIM$OROOT" ]; then upgrade_wasm || rcw=1; fi
-  timed_apk "$@"; rcx=$?; [ "$rcx" -ne 0 ] && exit "$rcx"; exit "$rcw" ;; esac
+  timed_apk "$@"; rcx=$?; openal_sync "$rcx"; [ "$rcx" -ne 0 ] && exit "$rcx"; exit "$rcw" ;; esac
 exec $APK "$@"

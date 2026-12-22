@@ -62,7 +62,7 @@ async function wasiCall(req, u) {
   let timer; const t = new Promise((r) => { timer = setTimeout(() => r(null), 30000); });
   const res = await Promise.race([got, t]);
   clearTimeout(timer); wait.delete(id); // REPLY-MEM: a timer left running kept the answer (up to 2 MB) in memory for 30 s
-  if (!res) return new Response('no answer from the engine', { status: 504 });
+  if (!res) return new Response('no answer from the engine', { status: 504, headers: { 'x-ink-late': '1' } });
   return new Response(res, { headers: { 'content-type': 'application/octet-stream', 'cache-control': 'no-store' } });
 }
 

@@ -4,6 +4,7 @@ name: REALBENCH-CI
 on:
   push:
     paths: ['tests/realbench-ci.mjs', '.github/workflows/realbench-ci.yml', 'overlay/usr/local/bin/realbench', 'overlay/etc/inksoc/wasm-catalog']
+  workflow_call: # nightly.yml
   workflow_dispatch:
 concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
   group: realbench-ci-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
@@ -23,6 +24,7 @@ jobs:
       - uses: actions/setup-node@v5
         with: { node-version: 24 }
       - run: node --check tests/realbench-ci.mjs && sh -n overlay/usr/local/bin/realbench
+      - run: lscpu | grep 'Model name'
       - name: lua 5.4.6 tarball (as realbench downloads it)
         run: timeout 120 curl -fsSL --retry 3 -o $RUNNER_TEMP/lua.tgz https://www.lua.org/ftp/lua-5.4.6.tar.gz && ls -l $RUNNER_TEMP/lua.tgz
       - name: realbench natively (BENCH-NORM, Alpine container, same runner)
