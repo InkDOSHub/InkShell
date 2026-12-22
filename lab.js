@@ -160,6 +160,9 @@ export function parse(t, out) {
       r.rounds.push({ total: +m[2], ok: m[3] === m[4] && +m[4] + missing.length === 10 && missing.every((x) => x === 'build') });
       for (const x of m[1].split(' ')) { const [n, v] = x.split('='); if (/^\d+F?$/.test(v)) (r.ms[n] = r.ms[n] || []).push(parseInt(v, 10)); }
     }
+    // the program's own words for a step that failed: without them nobody can tell why
+    const failed = [...out.matchAll(/^(\w+) +\d+ +FAIL *(.*)$/gm)].map((m) => `${m[1]}: ${m[2]}`);
+    if (failed.length) r.note = [r.note, 'failed: ' + failed.join('; ').slice(0, 600)].filter(Boolean).join('; ');
     if (r.rounds.length !== 2) r.why = 'realbench gave ' + r.rounds.length + ' of 2 results: ' + out.trim().split('\n').slice(-3).join(' / ').slice(0, 300);
   }
   if (t === 'graphics') { const i = out.indexOf('=== SUMMARY ==='); r.text = out.slice(i < 0 ? -600 : i + 16).replace(/=== END ===[\s\S]*/, '').trim().slice(0, 2500); if (!/^RESULT /m.test(r.text)) r.why = 'no result'; }
@@ -227,8 +230,9 @@ async function run(env, s) {
   const [t, set] = runsOf(s)[s.i], T = TESTS[t], c = s.cur, b = box();
   const step = (x) => { c.step = x; write(s); line.textContent = x; };
   const line = el('p', { className: 'en' }), awake = el('p', { className: 'en' });
-  b.append(el('h1', { textContent: `InkShell Lab: ${s.i + 1} / ${runsOf(s).length}` }), el('p', { textContent: t + ', ' + set }), two('Deixe na tela. A página muda sozinha.', 'Keep it on the screen. The page moves on by itself.'), line, awake,
-    el('button', { id: 'lab-stop', textContent: 'Parar / Stop', onclick: () => { over = true; s.cur = null; s.paused = true; write(s); go(menuQ(s)); } }));
+  b.append(el('h1', { textContent: `InkShell Lab: ${s.i + 1} / ${runsOf(s).length}` }), el('p', { textContent: t + ', ' + set }), two('Deixe na tela. A página muda sozinha.', 'Keep it on the screen. The page moves on by itself.'), line,
+    el('button', { id: 'lab-stop', textContent: 'Parar / Stop', onclick: () => { over = true; s.cur = null; s.paused = true; write(s); go(menuQ(s)); } }),
+    awake); // below Stop: a tap takes this warning away, and a button that moves under the finger gets no click
   let over = false, hidden = document.hidden, lockN = 0;
   addEventListener('pagehide', () => { if (!over) { c.left = true; try { write(s); } catch (e) {} } });
   const wake = async () => { try { const l = await navigator.wakeLock.request('screen'); lockN++; l.onrelease = () => { lockN--; }; awake.textContent = ''; } catch (e) { awake.textContent = 'A tela pode apagar: toque nela de vez em quando. / The screen may turn off: touch it now and then.'; } };

@@ -156,7 +156,21 @@ try {
     await put(p, 'paused');
     await p.goto(URL0 + '?lab=run&data=0&ukworker=1&mem=4096'); await p.waitForSelector('#lab-continue', { timeout: 30000 }); ok(p.url().endsWith('?lab=tiny'), 'an address that is not the next test runs nothing', p.url());
     await p.click('#lab-continue'); s = await until(p, running(1), 200000, 'test 2 after Continue'); ok(s.res.length === 1, 'Continue goes on with the test it stopped at');
-    await p.click('#lab-stop'); await p.waitForSelector('#lab-continue'); await p.waitForTimeout(500); await p.click('#lab-clear'); await p.waitForSelector('#lab-start');
+    // Safari gives the wake lock only after a tap: the warning goes away between finger down and finger up, and Stop must not move
+    await p.evaluate(() => {
+      Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request: async () => { throw new Error('no tap yet'); } } });
+      document.getElementById('lab').dispatchEvent(new Event('pointerdown'));
+    });
+    await p.waitForTimeout(300);
+    await p.evaluate(() => Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request: async () => ({}) } }));
+    await p.hover('#lab-stop');
+    await p.mouse.down();
+    await p.waitForTimeout(300);
+    await p.mouse.up();
+    const stopped = await p.waitForSelector('#lab-continue', { timeout: 30000 }).then(() => true, () => false);
+    ok(stopped, 'a slow tap on Stop works while the wake lock warning goes away');
+    if (!stopped) throw new Error('not stopped: ' + p.url() + ' ' + JSON.stringify(await st(p)).slice(0, 500));
+    await p.waitForTimeout(500); await p.click('#lab-clear'); await p.waitForSelector('#lab-start');
     ok((await owner()).prog.some((u) => /paused/.test(u)), 'a program installed while the list was stopped stays'); await drop(p, 'paused');
     // 5
     await p.goto('about:blank'); await p.waitForTimeout(1000); now = await owner();
