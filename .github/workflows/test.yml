@@ -29,6 +29,9 @@ jobs:
       - name: a WebAssembly program that cannot start ends with a message (INKWASI-FAIL)
         timeout-minutes: 2
         run: set -o pipefail; node tests/inkwasi-fail.mjs 2>&1 | tee -a test.log
+      - name: answered WebAssembly calls leave the memory (REPLY-MEM)
+        timeout-minutes: 2
+        run: set -o pipefail; node --expose-gc tests/reply-mem.mjs 2>&1 | tee -a test.log
       - name: WASM exnref fallback (item 89)
         timeout-minutes: 2
         run: set -o pipefail; node tests/exnref-fallback.mjs 2>&1 | tee -a test.log

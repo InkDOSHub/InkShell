@@ -493,7 +493,7 @@ function stop(save) {
 let w = null, starting = false;
 const swOn = () => !!(navigator.serviceWorker && navigator.serviceWorker.controller);
 if (navigator.serviceWorker) {
-  navigator.serviceWorker.register('sw.js?v=15').catch(() => {});
+  navigator.serviceWorker.register('sw.js?v=16').catch(() => {});
 }
 let ctrl = false;
 const send = (t) => { if (w) w.postMessage({ type: 'key', data: t }); };

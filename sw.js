@@ -59,9 +59,9 @@ async function wasiCall(req, u) {
   const got = new Promise((r) => wait.set(id, r));
   chan(u.searchParams.get('s') || '').postMessage({ id, body });
   // the engine answers within ~15 s (a "pending" reply when the call still waits: the module asks again)
-  const t = new Promise((r) => setTimeout(() => r(null), 30000));
+  let timer; const t = new Promise((r) => { timer = setTimeout(() => r(null), 30000); });
   const res = await Promise.race([got, t]);
-  wait.delete(id);
+  clearTimeout(timer); wait.delete(id); // REPLY-MEM: a timer left running kept the answer (up to 2 MB) in memory for 30 s
   if (!res) return new Response('no answer from the engine', { status: 504 });
   return new Response(res, { headers: { 'content-type': 'application/octet-stream', 'cache-control': 'no-store' } });
 }

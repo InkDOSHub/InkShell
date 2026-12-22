@@ -295,7 +295,8 @@ function listenServiceWorker(srv) {
     }
     const f = inflight.get(h.pid);
     if (!f) { reply(id, { gone: 1 }); return; }
-    const res = await Promise.race([f.p, new Promise((r) => setTimeout(() => r(null), 12000))]);
+    let timer; const res = await Promise.race([f.p, new Promise((r) => { timer = setTimeout(() => r(null), 12000); })]);
+    clearTimeout(timer); // REPLY-MEM: a timer left running kept the answer (up to 2 MB) in memory for 12 s
     if (!res) { reply(id, { pending: 1 }); return; }
     if (inflight.get(h.pid) === f) inflight.delete(h.pid);
     if (f.seq) { last.delete(h.pid); last.set(h.pid, { seq: f.seq, res }); while (last.size > 64) last.delete(last.keys().next().value); }
