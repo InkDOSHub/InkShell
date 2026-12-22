@@ -13,6 +13,9 @@ permissions: { contents: read }
 env:
   ONLY: ${{ github.event.inputs.only || (contains(github.event.head_commit.message, '[sweep-pilot]') && 'bash,python3,nodejs,go,gcc,openjdk21-jdk,vim,nano,7zip,curl,nginx,iptables,sqlite,postgresql18,cmake,gdb,strace,git,jq,ffmpeg,htop,bubblewrap' || '') }}
   BROWSER: ${{ github.event.inputs.browser || 'chromium' }}
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: pkg-sweep-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
 jobs:
   sweep:
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[sweep')
