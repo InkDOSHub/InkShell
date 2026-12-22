@@ -5,6 +5,7 @@ on:
   push:
     branches: ['claude/raw-set-*']
     paths: ['tests/raw-set.mjs', 'tests/raw-set/**', '.github/workflows/raw-set.yml']
+  workflow_call: # nightly.yml
   workflow_dispatch:
     inputs:
       variants: { description: 'default, jit2', default: 'default,jit2' }

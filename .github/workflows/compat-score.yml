@@ -6,6 +6,7 @@ on:
     paths: ['tests/compat-score.mjs', '.github/workflows/compat-score.yml', 'tests/compat/compat.sh']
   pull_request:
     paths: ['tests/compat-score.mjs', '.github/workflows/compat-score.yml', 'tests/compat/compat.sh']
+  workflow_call: # nightly.yml
   workflow_dispatch:
 jobs:
   compat:

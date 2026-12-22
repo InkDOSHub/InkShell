@@ -4,6 +4,7 @@ name: REALBENCH-CI
 on:
   push:
     paths: ['tests/realbench-ci.mjs', '.github/workflows/realbench-ci.yml', 'overlay/usr/local/bin/realbench', 'overlay/etc/inksoc/wasm-catalog']
+  workflow_call: # nightly.yml
   workflow_dispatch:
 jobs:
   realbench:
@@ -19,7 +20,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with: { node-version: 24 }
-      - run: node --check tests/realbench-ci.mjs && sh -n overlay/usr/local/bin/realbench
+      - run: node --check tests/realbench-ci.mjs && sh -n overlay/usr/local/bin/realbench; lscpu | grep 'Model name'
       - name: lua 5.4.6 tarball (as realbench downloads it)
         run: timeout 120 curl -fsSL --retry 3 -o $RUNNER_TEMP/lua.tgz https://www.lua.org/ftp/lua-5.4.6.tar.gz && ls -l $RUNNER_TEMP/lua.tgz
       - name: realbench natively (BENCH-NORM, Alpine container, same runner)
