@@ -30,7 +30,9 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq glslang-tools spirv-tools && node tests/vk-1d.mjs
       - name: Playwright 1.65.1 (Chromium)
         timeout-minutes: 12
-        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps chromium'
+        uses: ./.github/actions/playwright
+        with:
+          browsers: chromium
       - name: VK-ON [CI-Chromium]
         timeout-minutes: 15
         env: { BROWSER: chromium, VK: '${{ matrix.vk }}', HEADED: '1' }

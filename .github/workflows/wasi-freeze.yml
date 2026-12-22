@@ -1,0 +1,47 @@
+name: WASI-FREEZE
+# item WASI-FREEZE: WebAssembly programs of the guest live through a page blocked longer than sw.js's 30 s answer limit.
+# The code under test decides the result; the same test on main's code runs after it, only to show the difference.
+on:
+  pull_request:
+    paths: ['tests/wasi-freeze.mjs', '.github/workflows/wasi-freeze.yml', 'wasi-worker.js', 'sw.js', 'inkwasi.js']
+  workflow_dispatch:
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: wasi-freeze-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
+jobs:
+  wasi-freeze:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [webkit, chromium]
+    env:
+      BROWSER: ${{ matrix.browser }}
+    steps:
+      - uses: actions/checkout@v5
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Playwright 1.65.1
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps ${{ matrix.browser }}'
+      - name: WASI-FREEZE
+        timeout-minutes: 12
+        shell: bash
+        run: set -o pipefail; timeout 660 node tests/wasi-freeze.mjs 2>&1 | tee freeze.log
+      - name: the same test on main's code (for comparison, does not decide)
+        if: github.event_name == 'pull_request' && !cancelled()
+        continue-on-error: true
+        timeout-minutes: 12
+        shell: bash
+        run: |
+          cp tests/wasi-freeze.mjs "$RUNNER_TEMP/"
+          git checkout -q origin/main -- .
+          cp "$RUNNER_TEMP/wasi-freeze.mjs" tests/
+          timeout 660 node tests/wasi-freeze.mjs 2>&1 | tee main.log
+      - name: Summary
+        if: always()
+        run: |
+          { echo "this branch:"; sed -n '/=== SUMMARY ===/,$p' freeze.log; echo "main:"; sed -n '/=== SUMMARY ===/,$p' main.log; } 2>/dev/null | tee -a "$GITHUB_STEP_SUMMARY"

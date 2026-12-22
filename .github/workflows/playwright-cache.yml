@@ -1,0 +1,67 @@
+name: PLAYWRIGHT-CACHE
+# Item CI-APT: writes the cache of Ubuntu packages that .github/actions/playwright reads. Nothing to do when the cache of
+# this runner image exists. On a pull request it also shows the same installation without and with the cache.
+on:
+  push:
+    branches: [main]
+    paths: ['.github/actions/playwright/**', '.github/workflows/playwright-cache.yml']
+  pull_request:
+    paths: ['.github/actions/playwright/**', '.github/workflows/playwright-cache.yml']
+  schedule:
+    - cron: '23 4 * * *' # a new runner image comes about once a week
+  workflow_dispatch:
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: playwright-cache-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
+jobs:
+  write:
+    name: write (${{ matrix.browsers }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        browsers: ['webkit chromium', 'chromium']
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - uses: ./.github/actions/playwright
+        with:
+          browsers: ${{ matrix.browsers }}
+          xvfb: true
+          seconds: 2400 # a slow mirror must not stop the one job that saves the others from it
+          save: true
+  compare:
+    name: compare (${{ matrix.browser }}, cache ${{ matrix.cache }})
+    if: github.event_name != 'push' && github.event_name != 'schedule'
+    needs: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [webkit, chromium]
+        cache: ['true', 'false']
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - uses: ./.github/actions/playwright
+        with:
+          browsers: ${{ matrix.browser }}
+          restore: ${{ matrix.cache }}
+          xvfb: true
+      - name: the browser starts
+        run: |
+          node -e "
+            const { ${{ matrix.browser }}: browser } = require('playwright');
+            (async () => {
+              const b = await browser.launch(), page = await b.newPage();
+              const sum = await page.evaluate(() => 40 + 2);
+              console.log(sum === 42 ? 'RESULT OK' : 'RESULT FAIL', b.version());
+              await b.close();
+              process.exit(sum === 42 ? 0 : 1);
+            })();"

@@ -34,4 +34,21 @@ once(`catch(e){if(!${P}(e)||Date.now()>=r)throw ${P}(e)?`,
 // DISK-WK2: the owner's iPhone (21/12) still threw InvalidStateError after the 5 s wait; the data spec's waitMs now reaches
 // the OPFS open, so the page can wait longer for Safari to let go of the old page's handles.
 once('version: spec.version,\n\t\t\tsize: spec.size,\n\t\t\tlog: ctx.log\n\t\t};', 'version: spec.version,\n\t\t\tsize: spec.size,\n\t\t\tlog: ctx.log,\n\t\t\twaitMs: spec.waitMs\n\t\t};');
+// DISK-SAFE (22/12): the SDK keeps its web code twice in web.mjs: readable (kernel in the page) and minified, inside the text of
+// the kernel Worker. DISK-WK2 above reached only the first, so Safari (kernel in a Worker) still gave up after 5 s.
+once('version:e.version,size:e.size,log:t.log}', 'version:e.version,size:e.size,log:t.log,waitMs:e.waitMs}');
+// DISK-SAFE: a disk without a valid header was made again from the template, also when its data files were there: everything
+// saved was deleted, with one line in the browser's console. Now that start is refused, no file is touched, and the SDK's own
+// way out follows (/data in memory, with a notice). Made again only when nothing can be lost: no data file, or a first start
+// that was cut off (its header says origin "template"). An unfinished copy from IndexedDB ("migrated") may be the only complete
+// one, so it is kept too. Files that cannot be listed or read already end the open with an error.
+const LOST = (disk, fail, id) => `if(${disk}.extents>0&&${disk}.header?.origin!=="template")throw ${fail}(\`\${${disk}.header?\`the saved data disk is an unfinished copy (\${${disk}.header.origin??"no origin"})\`:"the header of the saved data disk cannot be read"}; its \${${disk}.extents} data files (OPFS kwdisk/${id}) were left untouched\`);`;
+once('\t\tif (!disk.complete) {\n\t\t\tif (disk.header) log(', `\t\tif (!disk.complete) {\n\t\t\t${LOST('disk', 'formatError', '${name}-${version}')}\n\t\t\tif (disk.header) log(`);
+// the Worker's copy: the same check, with the minifier's names (disk, name, version, format error) read from the code
+const W = s.match(/else\{([\w$]+)\.header&&[\w$]+\(`\[host\] data disk: OPFS kwdisk\/\$\{([\w$]+)\}-\$\{([\w$]+)\} was cut off/);
+const F = name(/throw ([\w$]+)\(`the saved data disk is \\"/, 'data disk format error');
+if (!W) { console.error('patch-unkernel-opfs: the Worker copy of openOpfsDataDisk was not found'); process.exit(1); }
+once(W[0], W[0].replace('else{', () => 'else{' + LOST(W[1], F, `\${${W[2]}}-\${${W[3]}}`).replace(/"/g, '\\"')));
+// DISK-SAFE: the move from IndexedDB never replaces a disk that is already in OPFS (complete, or with files and no header)
+once('\t\tif (checkSpace) {\n', '\t\tif (disk.complete || disk.extents > 0 && !disk.header) throw formatError(`OPFS kwdisk/${name}-${version} already holds a data disk; nothing was moved`);\n\t\tif (checkSpace) {\n');
 fs.writeFileSync(f, s);

@@ -14,8 +14,8 @@
    through the guest channels (each byte that does leaves 2-3 bytes of garbage in WebKit, M16).
    Page parameters: ?mem=MiB (default 384), ?net=0, ?wisp=wss://..., ?data=0 (no persistent disk), ?ukmirror=0 (no
    stubs: apk downloads in the guest, as before). */
-import { createKernel, checkSupport, ConsoleRouter, encodeSnapshot, decodeSnapshot, formatProfile, createAudioOut } from './vendor/unkernel/web.mjs?v=11';
-import { serveInkWasi, WORKER_URL } from './inkwasi.js?v=57';
+import { createKernel, checkSupport, ConsoleRouter, encodeSnapshot, decodeSnapshot, formatProfile, createAudioOut } from './vendor/unkernel/web.mjs?v=12';
+import { serveInkWasi, WORKER_URL } from './inkwasi.js?v=58';
 import { hostMount } from './mnt-fs.js?v=5';
 import { install as gcProbe } from './gcprobe.js?v=14';
 import { install as relayMux } from './relaymux.js?v=1';
@@ -93,7 +93,7 @@ function tzArgs() {
   } catch { return ''; }
 }
 const CONSOLE_USER = (new URLSearchParams(location.search).get('user') || 'root').replace(/[^a-z0-9_-]/g, '') || 'root';
-const OVERLAY = new URL('overlay.tar?v=195', location.href).href;
+const OVERLAY = new URL('overlay.tar?v=196', location.href).href;
 const MIRROR_TXT = new URL('catalog/mirror.txt?v=10', location.href).href;
 // DOOR-CACHE (owner 18/12: XeOS downloaded everything again at every reload): with no service worker controlling the page,
 // the page itself keeps its versioned files (?v=, ?sha=: the bytes never change) in the Cache Storage the service worker
@@ -240,6 +240,19 @@ function makeStepProf(print) {
   };
 }
 
+/* DISK-SAFE: the terminal's words when the saved disk is not in use and /data is in memory. Two cases: the disk is there but
+   the engine refused it (DataDiskFormatError: every file is kept, a reload changes nothing), or it could not be opened now. */
+export function dataLostNotice(log) {
+  const why = log.replace(/^.*persistently: /, '');
+  if (/^DataDiskFormatError: /.test(why)) {
+    return { why, text: 'Your saved disk (/data) could not be read. Nothing was deleted: its files are kept as they were. '
+      + 'This session runs in memory: changes made now are NOT saved and your installed programs are missing. '
+      + 'Reason: ' + why.replace(/^\w+: /, '').slice(0, 200) };
+  }
+  return { why, text: 'Your saved disk (/data) could not be opened yet (' + why.slice(0, 80) + '). '
+    + 'Changes made now are NOT saved and your installed programs are missing. Close other InkShell tabs and reload this page.' };
+}
+
 async function dataToOpfs(dim) { // dim = the engine's dim-line printer
   let had = null; try { had = localStorage.getItem('inksoc-data-backend'); } catch (e) {}
   if (had === 'opfs') return true;
@@ -247,7 +260,7 @@ async function dataToOpfs(dim) { // dim = the engine's dim-line printer
   try { if (indexedDB.databases) idb = (await indexedDB.databases()).some((d) => d.name === 'kwdisk:kwdata-v1'); } catch (e) {}
   if (idb === false) { try { localStorage.setItem('inksoc-data-backend', 'opfs'); } catch (e) {} return true; } // a new disk
   const r = await new Promise((res) => {
-    let w; try { w = new Worker('datamove-worker.js?v=11', { type: 'module' }); } catch (e) { res({ err: { name: 'Error', message: String(e && e.message || e) } }); return; }
+    let w; try { w = new Worker('datamove-worker.js?v=12', { type: 'module' }); } catch (e) { res({ err: { name: 'Error', message: String(e && e.message || e) } }); return; }
     let last = 0, seen = Date.now();
     // no word from the worker for 60 s (a module that does not load, a stuck file handle): keep IndexedDB this time
     const t0 = Date.now(); // and 180 s in all
@@ -281,14 +294,14 @@ async function dataToOpfs(dim) { // dim = the engine's dim-line printer
 function keepFiles(shaKeep) {
   try {
     const sw = navigator.serviceWorker;
-    if (sw) sw.ready.then((r) => r.active && r.active.postMessage({ keep: [KERNEL.href, DISTRO, OVERLAY, MIRROR_TXT, new URL('inkdos-setup.sh?v=1', location.href).href, WORKER_URL.href, new URL('wasi-worker.js?v=130', location.href).href], ...(shaKeep ? { shaKeep } : {}) })).catch(() => {});
+    if (sw) sw.ready.then((r) => r.active && r.active.postMessage({ keep: [KERNEL.href, DISTRO, OVERLAY, MIRROR_TXT, new URL('inkdos-setup.sh?v=1', location.href).href, WORKER_URL.href, new URL('wasi-worker.js?v=131', location.href).href], ...(shaKeep ? { shaKeep } : {}) })).catch(() => {});
   } catch (e) {}
 }
 
 async function clearMovedIdb() {
   try {
     if (!indexedDB.databases || !(await indexedDB.databases()).some((d) => d.name === 'kwdisk:kwdata-v1')) return;
-    const { clearMovedDataDisk } = await import('./vendor/unkernel/web.mjs?v=11');
+    const { clearMovedDataDisk } = await import('./vendor/unkernel/web.mjs?v=12');
     const n = await clearMovedDataDisk({ log: (s) => console.log(s) });
     if (n > 0) console.log('[host] data disk: removed ' + n + ' moved blocks from IndexedDB');
   } catch (e) { console.log('[host] data disk: IndexedDB copy kept: ' + (e && e.message || e)); }
@@ -304,6 +317,14 @@ async function dataRoom(plan, swapOnDiskMB) {
   // /data; taking 15% again here left a quarter of it. With a swap disk on the quota only a small margin is kept (5%).
   const margin = swapOnDiskMB > 0 ? Math.max(128 * MiB, quota * 0.05) : Math.max(128 * MiB, quota * 0.15);
   return Math.max(0, Math.floor((quota - usage - margin) / MiB) - (swapOnDiskMB || 0));
+}
+// item MEM-RELOAD: the engine yields to the event loop through setImmediate where there is one, else through a MessageChannel of its
+// own. This is the same MessageChannel turn, but the page can run the waiting ones at once when it is left (returned function).
+function pageYields() {
+  const ch = new MessageChannel(), waiting = [];
+  ch.port1.onmessage = () => { const f = waiting.shift(); if (f) f(); };
+  self.setImmediate = (f) => { waiting.push(f); ch.port2.postMessage(0); };
+  return () => { for (const f of waiting.splice(0)) f(); };
 }
 /* item S4: give the space back. Swap content means nothing after a restart, but the files keep their size (iOS Settings > Safari >
    Site Data showed ~3.3 GB after a memtest 3G). Only kwdisk/inkswap* is removed, never /data or saved files. Run at boot (before the
@@ -767,7 +788,7 @@ export function boot({ emit, tails = null }) {
       const out = (r.stdout || '').trim().split('\n').pop();
       return r.exitCode === 0 ? { ok: true } : { ok: false, msg: out.replace(/^ERROR: /, '').slice(0, 120) || 'offline?' };
     };
-    wasi = serveInkWasi(vm.vsock, { sid, fetchModule, catalogSha, catalogNow, refreshStub, profLog: stepProf ? stepProf.log : null, ...(+q.get('wasimods') >= 1 && +q.get('wasimods') <= 64 ? { modules: +q.get('wasimods') } : {}), prof: /[?&]wasiprof=1/.test(location.search), profOut: /[?&]wasiprof=1/.test(location.search) ? (x) => dim(x) : null, wasiWorkerUrl: new URL('wasi-worker.js?v=130', location.href).href, log: (x) => console.log('[inkwasi] ' + x) });
+    wasi = serveInkWasi(vm.vsock, { sid, fetchModule, catalogSha, catalogNow, refreshStub, profLog: stepProf ? stepProf.log : null, ...(+q.get('wasimods') >= 1 && +q.get('wasimods') <= 64 ? { modules: +q.get('wasimods') } : {}), prof: /[?&]wasiprof=1/.test(location.search), profOut: /[?&]wasiprof=1/.test(location.search) ? (x) => dim(x) : null, wasiWorkerUrl: new URL('wasi-worker.js?v=131', location.href).href, log: (x) => console.log('[inkwasi] ' + x) });
     info.wasi = sw ? 'ready' : 'no service worker';
     // item HOST-WAIT: the guest's grep/sort/gzip/sha*sum dispatcher (inkfast, inksoc-fast) uses the WebAssembly builds only once
     // this host answers (until then BusyBox: dev-check, sha256sum right after a reload failed with 'no WebAssembly host')
@@ -1262,6 +1283,7 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
       const ca = P.createRenderPipelineAsync; if (ca) P.createRenderPipelineAsync = function (d) { return ca.call(this, d).catch((e) => { note(e && e.message, d); throw e; }); };
       const pe = P.popErrorScope; P.popErrorScope = function () { return pe.call(this).then((e) => { if (e) note(e.message); return e; }); };
     }
+    const yieldsNow = WORKER ? null : pageYields();
     try {
       if (q.get('ukfail') === '1') throw new Error('boot failure forced by ?ukfail=1');
       vm = await Promise.race([createKernel({
@@ -1287,7 +1309,7 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
         onProgress: (p) => { bootLine(p, last); if (p.stage !== last) { last = p.stage; info.stages.push([p.stage, Math.round(performance.now() - t0)]); } },
         // item WL-WEBKIT: with ?vk=1 / ?wl=1 the engine's Vulkan lines also go to the terminal (dim), so a device run shows why a
         // window failed (owner iPhone 20/12: "kwvk: device lost: the host closed the link" at wland vkcube)
-        log: (s) => { console.log(s); if (/kwdisk:kwdata\S*: (\w+ on open|opened after)/.test(s)) { (info.dataOpen = info.dataOpen || []).push(String(s).slice(0, 160)); if (!(q.get('vk') === '1' || q.get('wl') === '1')) dim(String(s).slice(0, 160)); } if (/data disk: not attached persistently/.test(s)) { info.dataNotAttached = String(s).slice(0, 200); out('\x1b[33m[Your saved disk (/data) could not be opened yet (' + String(s).replace(/^.*persistently: /, '').slice(0, 80) + '). Changes made now are NOT saved and your installed programs are missing. Close other InkShell tabs and reload this page.]\x1b[0m\r\n'); } if ((q.get('vk') === '1' || q.get('wl') === '1') && /\[(host|vk)\] (vk|kwvk)?/.test(s) && /vk|lost|fail|error|renderer|present/i.test(s)) { dim(String(s).slice(0, 300)); if (/compile|shader/i.test(s)) vkShaderError(String(s)); } },
+        log: (s) => { console.log(s); if (/kwdisk:kwdata\S*: (\w+ on open|opened after)/.test(s)) { (info.dataOpen = info.dataOpen || []).push(String(s).slice(0, 160)); if (!(q.get('vk') === '1' || q.get('wl') === '1')) dim(String(s).slice(0, 160)); } if (/data disk: not attached persistently/.test(s)) { const n = dataLostNotice(String(s)); info.dataNotAttached = n.why.slice(0, 300); out('\x1b[33m[' + n.text + ']\x1b[0m\r\n'); } if ((q.get('vk') === '1' || q.get('wl') === '1') && /\[(host|vk)\] (vk|kwvk)?/.test(s) && /vk|lost|fail|error|renderer|present/i.test(s)) { dim(String(s).slice(0, 300)); if (/compile|shader/i.test(s) && !/\bvk: renderer ready on /.test(s)) vkShaderError(String(s)); } },
       }).then((k) => { if (dead || timer === 'late') k.stop(); return k; }),
       new Promise((res, rej) => { timer = setTimeout(() => { timer = 'late'; rej(new Error('no boot within ' + limit + ' ms')); }, limit); })]);
       clearTimeout(timer);
@@ -1373,7 +1395,7 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
       // nothing typed yet: this line takes the place of the first prompt, the Enter of freshPrompt prints the prompt below it
       if (!typed) out('\r\x1b[2K\x1b[2m' + line + (note ? '\r\n' + note : '') + '\x1b[0m'); else { dim(line); if (note) dim(note); }
     }, () => {});
-    const setupP = setupWasi().then(() => { if (vm === me) { setupDone = true; if (memLater) { const x = memLater; memLater = null; hostMem(x); } if (myLock && myLock.mode === 'persistent') try { localStorage.setItem('uk-disk-engine', UK_VERSION); } catch (e) {} if (info.dataOpfs) clearMovedIdb(); keptModules().then(keepFiles, () => keepFiles()); } if (wasi && vm === me) { storePump(); return sysLine(); } },
+    const setupP = setupWasi().then(() => { if (vm === me) { setupDone = true; if (memLater) { const x = memLater; memLater = null; hostMem(x); } if (myLock && myLock.mode === 'persistent') try { localStorage.setItem('uk-disk-engine', UK_VERSION); } catch (e) {} if (info.dataOpfs && !info.dataNotAttached) clearMovedIdb(); keptModules().then(keepFiles, () => keepFiles()); } if (wasi && vm === me) { storePump(); return sysLine(); } },
       (e) => {
         if (vm !== me) return;
         const why = 'error: ' + (e && e.message || e);
@@ -1408,6 +1430,7 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
     let snapBusy = false, snapAt = 0, snapW = -1;
     const diskW = () => { try { const b = me.stats().block; return b && typeof b.writes === 'number' ? b.writes : -1; } catch (e) { return -1; } };
     const snapSave = async () => {
+      if (info.dataNotAttached) return 'skip'; // DISK-SAFE: a session with /data in memory never replaces a saved one
       if (snapBusy || vm !== me || dead || !myLock || myLock.mode !== 'persistent' || q.get('ukrestore') === '0') return 'skip';
       if (snapAt && ioAt < snapAt && !cmdBusy && snapW >= 0) {
         await new Promise((r) => setTimeout(r, 600)); // the Worker's counts are up to 500 ms old
@@ -1441,6 +1464,11 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
     const snapHere = () => !JIT2 && (q.get('uksnap') === '1' || q.get('ukhold') === '1' || (WEBKIT && !window.showDirectoryPicker) || /Android/.test(navigator.userAgent));
     info.snapHere = snapHere;
     document.addEventListener('visibilitychange', () => { if (document.hidden && snapHere()) snapSave(); });
+    // MEM-RELOAD: a kernel on the page's own thread (Chromium's default) parks every guest task on a suspended WebAssembly stack
+    // (JSPI), and Chromium never collects such a stack: each reload kept the whole old page and the guest's RAM (+670 MB).
+    // Stopping the kernel ends the parked stacks; a task that was only yielding is woken here, because its message would come
+    // after the page is gone. A kernel in a Worker goes away with its Worker.
+    if (!WORKER) addEventListener('pagehide', (ev) => { if (ev.persisted || !vm) return; try { vm.stop(); yieldsNow(); } catch (e) {} });
     if (swapSpecs) addEventListener('pagehide', (ev) => { if (ev.persisted || keepSwap) return; if (!vm) return; try { vm.stop(); } catch (e) {} swapClean(20).catch(() => {}); });
     document.addEventListener('visibilitychange', () => { if (document.hidden && vm) Promise.resolve(vm.sync()).catch(() => {}); });
   }

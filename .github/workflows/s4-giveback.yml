@@ -25,7 +25,9 @@ jobs:
         run: node --check tests/s4-giveback.mjs && node --check unkernel.js && node --check app.js
       - name: Playwright 1.65.1 (WebKit)
         timeout-minutes: 12
-        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
+        uses: ./.github/actions/playwright
+        with:
+          browsers: webkit
       - name: S4 give-back [CI-WebKit]
         timeout-minutes: 27
         env: { BROWSER: webkit, S4_EXTRA: "${{ matrix.data == 'idb' && '&dataopfs=0' || '' }}" }

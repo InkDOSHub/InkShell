@@ -128,7 +128,7 @@ try {
     const x = await wisp('http://localhost', c);
     row(x.closed != null && x.wall < 15000, 'CONNECT ' + name + ' refused', 'CLOSE 0x' + (x.closed || 0).toString(16) + ' in ' + Math.round(x.wall) + ' ms');
   }
-  // R2: a Cloudflare-hosted host (server: cloudflare) used to get CLOSE 0x42; now the Worker forwards that stream through anura
+  // R2: a Cloudflare-hosted host (server: cloudflare) used to get CLOSE 0x42; now the Worker forwards that stream through a public relay
   const cf = await wisp('http://localhost', { host: 'www.cloudflare.com', port: 80, get: '/cdn-cgi/trace' }, 100);
   row(cf.ok && cf.bytes >= 100, 'R2 Cloudflare-hosted host (www.cloudflare.com:80) answers an HTTP GET (was CLOSE 0x42)', `${cf.bytes} body B in ${Math.round(cf.wall)} ms ${cf.err || ''} [${TAG} runner]`);
   const cfx = await wisp('http://localhost', { host: 'www.cloudflare.com', port: 25 });
