@@ -29,7 +29,7 @@ const ok = (name, pass, i) => { checks.push({ name, pass: !!pass, info: i }); co
 const args = ['--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader', '--ignore-gpu-blocklist'];
 const ctx = await pw.chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 'vkcts-')), { headless: process.env.HEADED !== '1', viewport: { width: 1200, height: 900 }, args });
 const p = ctx.pages()[0] || await ctx.newPage();
-p.on('console', (m) => { const t = m.text(); if (/\bvk\b/.test(t)) console.log('LOG', t.slice(0, 200)); });
+p.on('console', (m) => { const t = m.text(); if (/\bvk\b|ended without exit/.test(t)) console.log('LOG', t.slice(0, 200)); });
 p.on('pageerror', (e) => console.log('PAGEERR', String(e).slice(0, 200)));
 p.on('dialog', (d) => d.accept().catch(() => {}));
 // wrapped rows are joined, so a long line reads as one line
@@ -63,6 +63,9 @@ try {
     for (let i = 0; i < b64.length; i += 600) await run(`echo ${b64.slice(i, i + 600)} >> /tmp/rc.b64`, 20000);
     await run('base64 -d /tmp/rc.b64 > /root/deqp/run-cts.sh && rm /tmp/rc.b64 && echo RC=0', 20000);
   }
+  // WASI-FREEZE: no runner, no run. A failed download was polled until the deadline (api-a in CI: 9000 s for a 4 s error)
+  const have = await run('echo HAVE=$(ls /root/deqp/deqp-vk /root/deqp/run-cts.sh 2>/dev/null | wc -l)', 30000);
+  if (!/HAVE=2/.test(have.out)) throw new Error('the CTS package is not in the guest: nothing to run');
   let list = process.env.CTS_LIST ? '/root/deqp/' + process.env.CTS_LIST : '';
   if (process.env.CTS_GREP) {
     const g = await run(`grep -E '${process.env.CTS_GREP}' /root/deqp/subset.txt > /root/deqp/pick.txt; echo PICK=$(wc -l < /root/deqp/pick.txt)`, 30000);
@@ -71,19 +74,26 @@ try {
   }
   info.env = process.env.CTS_ENV || '(default)';
   await run(`setsid env ${process.env.CTS_ENV || ''} sh /root/deqp/run-cts.sh ${list} > /tmp/vkcts.log 2>&1 < /dev/null & echo started`, 30000);
-  const t0 = Date.now(); let r = { out: '' }, last = '';
+  const t0 = Date.now(); let r = { out: '' }, last = '', gone = 0;
   const DEADLINE = (+process.env.CTS_DEADLINE_S || 16000) * 1000; // CTS-SHARDS: a shard stops here and reports what finished
   while (Date.now() - t0 < DEADLINE) {
     await p.waitForTimeout(60000);
     r = await run('[ -s /tmp/vkcts/summary.txt ] && cat /tmp/vkcts/summary.txt || tail -1 /tmp/vkcts.log', 60000);
     if (/=== SUMMARY ===/.test(r.out)) break;
     const now = r.out.trim().split('\n').pop(); if (now !== last) { console.log('progress', Math.round((Date.now() - t0) / 1000), 's', now.slice(0, 160)); last = now; }
+    // the runner itself died: stop after two looks in a row (it writes the summary just before it ends) and report what finished
+    const runners = await run("echo RUNNERS=$(ps -o args | grep -c 'run-cts[.]sh')", 60000);
+    gone = /RUNNERS=0/.test(runners.out) ? gone + 1 : 0;
+    if (gone >= 2) {
+      ok('the runner in the guest stays alive', false, `gone after ${Math.round((Date.now() - t0) / 1000)} s`);
+      break;
+    }
   }
   r.s = Math.round((Date.now() - t0) / 1000); r.done = /=== SUMMARY ===/.test(r.out);
   if (!r.done) { // deadline: the finished cases (results.txt) as a partial summary; the unfinished ones are listed as left
     const AWK = `{n[$2]++} END{p=n["Pass"]+n["QualityWarning"]+n["CompatibilityWarning"]; ns=n["NotSupported"]; all=NR; ran=all-ns; printf "%d cases: %d pass, %d fail, %d crash, %d not supported, %d other; rate %.1f%% of supported\\n", all, p, n["Fail"], n["Crash"], ns, all-p-n["Fail"]-n["Crash"]-ns, ran ? 100*p/ran : 0}`;
     const pr = await run(`echo PARTIAL $(awk '${AWK}' /tmp/vkcts/results.txt); echo LEFT=$(($(wc -l < /root/deqp/pick.txt 2>/dev/null || wc -l < /root/deqp/subset.txt) - $(wc -l < /tmp/vkcts/results.txt))); tail -2 /tmp/vkcts.log | cut -c1-200; grep -E ' (Fail|Crash)$' /tmp/vkcts/results.txt > /tmp/vkcts/failures.txt`, 120000);
-    console.log('deadline reached:', pr.out.trim().split('\n').slice(-4).join(' | '));
+    console.log(gone >= 2 ? 'runner gone:' : 'deadline reached:', pr.out.trim().split('\n').slice(-4).join(' | '));
     info.partial = `stopped at ${r.s} s, ${(/LEFT=(-?\d+)/.exec(pr.out) || [])[1]} cases not run`;
     r.out = (/PARTIAL ([^\n]*)/.exec(pr.out) || [, ''])[1];
     r.done = /cases:/.test(r.out); r.partial = true;

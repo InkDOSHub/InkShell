@@ -23,6 +23,7 @@ onmessage = async (ev) => {
       const t0 = dbg ? performance.now() : 0, q = new XMLHttpRequest();
       let ok = false;
       try { q.open('POST', url, false); q.responseType = 'arraybuffer'; q.send(body); ok = q.status === 200; if (!ok) why = 'HTTP ' + q.status; } catch (e) { why = String(e && (e.name || e.message) || e); }
+      if (!ok && why === 'HTTP 504') return { h: { pending: 1, late: 1 } }; // item WASI-FREEZE: see sys1
       if (!ok && why.startsWith('HTTP')) throw new Exit(-1);
       if (ok) { if (dbg) { calls.n++; calls.ms += performance.now() - t0; } return unpack(new Uint8Array(q.response)); }
       if (i >= 6) throw new Exit(-1);
@@ -30,8 +31,12 @@ onmessage = async (ev) => {
     }
   };
   const sys1 = (nr, a = [], data, outLen = 0, to = pid) => { // to: a child this program forked (item 78)
-    let r = post({ op: 'call', pid: to, by: pid, nr, a, outLen, seq: ++seq }, data); // by: this program (DASH-SPAWN: a fork may not be known yet)
-    while (r.h.pending) r = post({ op: 'wait', pid: to, by: pid });
+    const call = { op: 'call', pid: to, by: pid, nr, a, outLen, seq: ++seq }; // by: this program (DASH-SPAWN: a fork may not be known yet)
+    let r = post(call, data);
+    // item WASI-FREEZE: sw.js answers 504 after 30 s without the page (its main thread is blocked, or iOS stopped it in the
+    // background). That is not the program's end: send the call itself again, not a 'wait'. The host knows it by its seq, also
+    // when it is already answered and that answer reached nobody. If the page is closed, this Worker ends with it.
+    while (r.h.pending) r = r.h.late ? post(call, data) : post({ op: 'wait', pid: to, by: pid });
     if (r.h.gone) { if (to !== pid) return { r: -3, out: null }; why = 'gone (nr ' + nr + ')'; throw new Exit(-1); }
     return { r: r.h.r, out: r.out };
   };
