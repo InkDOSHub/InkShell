@@ -65,7 +65,8 @@ const p = ctx.pages()[0] || (await ctx.newPage());
 const died = [];
 p.on('console', (m) => {
   const t = m.text();
-  if (/ended without exit/.test(t)) died.push(t.slice(0, 160));
+  // "after 0 calls, try 1..3": WebKit refused the Worker for a moment and inkwasi.js starts it again (CATUP-RETRY): not a death
+  if (/ended without exit/.test(t) && !/after 0 calls, try [1-3]$/.test(t.trim())) died.push(t.slice(0, 160));
   if (/inkwasi|inksh/.test(t)) console.log('LOG', t.slice(0, 200));
 });
 p.on('pageerror', (e) => console.log('PAGEERR', String(e).slice(0, 200)));
