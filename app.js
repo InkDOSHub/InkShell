@@ -313,4 +313,8 @@ if (ta) {
 // Inside InkOS (?inkos=1) the window is the terminal, so the page's own header (back link,
 // title) steps aside.
 if (new URLSearchParams(location.search).has('inkos')) document.body.classList.add('embed');
-$('start').click();
+// Not a click on Start: that clears the screen, and with it what the files before this one wrote (BOOT-TRACE).
+$('panel').hidden = true;
+fit();
+start();
+term.focus();

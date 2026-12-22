@@ -125,7 +125,7 @@ function onDisk(options) {
 }
 
 /** A new visitor's page: `plan` = what each start does, `saved` = what this browser already keeps; `disk`: see onDisk. */
-async function open(plan, saved = {}, disk = false) {
+async function open(plan, saved = {}, disk = false, slow = false) {
   const options = { serviceWorkers: 'block' };
   const context = await (disk ? onDisk(options) : browser.newContext(options));
   const page = await context.newPage();
@@ -137,8 +137,20 @@ async function open(plan, saved = {}, disk = false) {
   await page.evaluate((s) => {
     for (const [k, v] of Object.entries(s)) localStorage.setItem(k, JSON.stringify(v));
   }, saved);
+  if (slow) await slowScripts(page);
   await page.goto(URL0);
   return page;
+}
+
+/** Each script comes 120 ms after the one before it, so the browser runs timers and answers between two of them. */
+async function slowScripts(page) {
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const names = [...html.matchAll(/<script src="(app(?:\/[\w-]+)?\.js)\?/g)].map((m) => m[1]);
+  await page.route(/\/app(\/[\w-]+)?\.js\?/, async (route) => {
+    const at = names.indexOf(new URL(route.request().url()).pathname.slice(1));
+    await new Promise((resolve) => setTimeout(resolve, 120 * (at + 1)));
+    await route.continue();
+  });
 }
 const close = (page) => page.context().close();
 
@@ -255,7 +267,7 @@ const parts = {
     );
     await close(page);
 
-    page = await open(['ok'], left);
+    page = await open(['ok'], left, false, true); // slow scripts: the notes of the first files stay on the screen
     await shows(page, 'alpine:~#');
     const text = await screen(page);
     check(
