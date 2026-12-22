@@ -55,7 +55,7 @@ Every test starts with a comment that says what it checks and how to run it, and
 | the start, disk, memory or saved session of Linux | `unkernel.js` |
 | the network | `relaymux.js`, `relay/` |
 | folders of the device under `/mnt` | `mnt-fs.js` |
-| how WebAssembly programs run | `inkwasi.js` (page side), `wasi-worker.js` and `wasi.js` (program side) |
+| how WebAssembly programs run | `inkwasi.js` (page side), `wasi-worker.js`, `wasi.js` and `wasi-*.js` (program side; the list is at the top of `wasi.js`) |
 | offline use | `sw.js` |
 | windows and graphics | `wl.js` |
 | the monitor panel, `inkvideo`, `dl`, `js` | `monitor.js`, `inkvideo.js`, `dl.js`, `js.js` |
