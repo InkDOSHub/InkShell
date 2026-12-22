@@ -3,7 +3,7 @@ name: BF1 upgrade (saved disk 0.2.0 -> 0.3.0)
 # (tests/bf1-upgrade.mjs), Chromium and WebKit. main before the fix (85e40ff) is booted in between and reported.
 on:
   pull_request:
-    paths: ['unkernel.js', 'app.js', 'overlay/usr/local/sbin/inksoc-uk-setup', 'tests/bf1-upgrade.mjs', '.github/workflows/bf1-upgrade.yml']
+    paths: ['unkernel.js', 'uk-*.js', 'app.js', 'overlay/usr/local/sbin/inksoc-uk-setup', 'tests/bf1-upgrade.mjs', '.github/workflows/bf1-upgrade.yml']
   workflow_dispatch:
 concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
   group: bf1-upgrade-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}

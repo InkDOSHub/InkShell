@@ -59,7 +59,7 @@ XeOS 2.8.27 shares, opt-in per site (the app window's "…" menu ▸ "Share appr
 - `PressureObserver` with the `"memory"` source (`PressureObserver.knownSources` includes `"memory"`; Chromium has `"cpu"` only),
   which reports `nominal` / `fair` / `serious` / `critical` when the pressure changes. iOS closes tabs on the overall device memory.
 
-What the page does (`app.js`, `unkernel.js` `hostMem`, `inkwasi.js` `trim`):
+What the page does (`app.js`, `uk-measure.js` `hostMemory`, `inkwasi.js` `trim`):
 
 - Memory card: "This device (shared by the app): 8 GB of RAM, memory pressure fair."
 - The guest gets `/run/inksoc-hostmem` (`device=8 GB pressure=fair`); `inkcheck` prints it under its first line.

@@ -1,6 +1,6 @@
 /* The guest's disks in this browser's storage: /data (the saved files; moved from IndexedDB to OPFS once), the swap disk,
    how much space each may take, and the lock that gives /data to one tab at a time. */
-import { MiB } from './uk-env.js?v=1';
+import { MiB, WEBKIT_UA } from './uk-env.js?v=1';
 
 /* item S3: the swap disk. An SDK "data" disk in OPFS (kwdisk/inkswap<slot>-v1), N GiB + 1 MiB (the guest finds it by that size).
    The SDK's OPFS disk keeps 8 MiB extent files and at most 128 open; a write to an extent that is not open waits for an async
@@ -11,7 +11,7 @@ import { MiB } from './uk-env.js?v=1';
    Swap content means nothing after a restart: old folders are removed first, so every start begins empty; a slot whose
    files are open (another tab) is skipped (4 slots). */
 const EXT = 8388608;
-export function swapTemplate(size) {
+function swapTemplate(size) {
   const n = Math.min(128, Math.ceil(size / EXT)),
     t = new Uint8Array(24 + 8 * n + 4096 * n),
     v = new DataView(t.buffer);
@@ -29,7 +29,7 @@ export function swapTemplate(size) {
    ~975 MB of swap -> QuotaExceededError -> "Write-error on swap-device" -> OOM kill, and /data's IndexedDB writes aborted too.
    Size = min(the setting, quota - usage - a reserve for /data (max(512 MB, 20% of the quota))), after persist() (asks the
    browser not to evict this storage; Safari may grant more). Below 64 MB: no swap disk (zram only). */
-export async function swapPlan(wantMB, freed) {
+async function swapPlan(wantMB, freed) {
   let persisted = false,
     quota = 0,
     usage = 0;
@@ -123,7 +123,7 @@ export function dataLostNotice(log) {
    migrateDataDisk (needs a dedicated worker: datamove-worker.js): blocks are copied in batches of 4 MiB (no whole-disk copy in
    memory), the quota is checked first, IndexedDB is marked " moved=opfs" and its blocks are removed after a good boot on OPFS.
    A failed move (quota, error) keeps IndexedDB (false), with a message; the next boot tries again. Call with the data lock held. */
-export async function dataToOpfs(dim) {
+async function dataToOpfs(dim) {
   // dim = the engine's dim-line printer
   let had = null;
   try {
@@ -222,7 +222,7 @@ export async function clearMovedIdb() {
 }
 /* item DATA-OPFS: how many MB /data may still grow in this browser: quota - usage - the swap disk about to be made - a margin
    (open OPFS files reserve quota in WebKit, ext4 writes metadata). -1 = no estimate (no limit). */
-export async function dataRoom(plan, swapOnDiskMB) {
+async function dataRoom(plan, swapOnDiskMB) {
   let quota = 0,
     usage = 0;
   if (plan && plan.quotaMB) {
@@ -243,7 +243,7 @@ export async function dataRoom(plan, swapOnDiskMB) {
 /* item S4: give the space back. Swap content means nothing after a restart, but the files keep their size (iOS Settings > Safari >
    Site Data showed ~3.3 GB after a memtest 3G). Only kwdisk/inkswap* is removed, never /data or saved files. Run at boot (before the
    new disk is made) and when the page is really closed (pagehide, not a bfcache hide) after the kernel is stopped. */
-export async function swapClean(retries) {
+async function swapClean(retries) {
   const top = await navigator.storage.getDirectory();
   let kw;
   try {
@@ -282,7 +282,7 @@ export async function swapClean(retries) {
   left.freed = freed;
   return left;
 }
-export async function swapDisks(mb) {
+async function swapDisks(mb) {
   const top = await navigator.storage.getDirectory();
   const kw = await top.getDirectoryHandle('kwdisk', { create: true });
   const left = await swapClean(0);
@@ -308,11 +308,11 @@ export async function swapDisks(mb) {
 // DISK-WK: a normal boot also waits a little, so a page that is still closing (reload, close then reopen fast) can let go;
 // Chromium CI saw a new tab start on a temporary disk when the old one closed 300 ms after it opened. A real second tab
 // waits LOCK_WAIT_MS and then gets the copy in memory (TAB-WARN).
-export const LOCK_WAIT_MS = 3000;
+const LOCK_WAIT_MS = 3000;
 // DISK-WK2 (owner's iPhone 21/12): the Web Lock was free but OPFS still answered InvalidStateError for the whole 5 s the
 // engine waits by default (Safari had not yet let go of the old page's file handles); wait up to 20 s for /data instead
-export const DATA_OPEN_WAIT_MS = 20000;
-export function dataLock(waitMs) {
+const DATA_OPEN_WAIT_MS = 20000;
+function dataLock(waitMs) {
   if (!navigator.locks) return Promise.resolve({ mode: 'persistent', release() {} });
   if (waitMs) {
     const ac = new AbortController(),
@@ -340,4 +340,213 @@ export function dataLock(waitMs) {
       })
       .catch(() => res({ mode: 'snapshot', release() {} }));
   });
+}
+
+async function removeOldSwap(host, start) {
+  // TERM-SNAP: continuing needs the swap disk of the saved session as it was, so it is not cleaned at this boot
+  if (start.wantSwapDisk && !start.restoring) {
+    const left = await swapClean(0).catch(() => []);
+    host.info.swapCleanLeft = left.length;
+    start.swapFreed = left.freed || 0;
+    try {
+      const h = JSON.parse(localStorage.getItem('inksoc-swap-last') || 'null');
+      localStorage.removeItem('inksoc-swap-last');
+      if (h && Date.now() - h.at < 3600000) start.swapFreed = Math.max(start.swapFreed, (h.mb || 0) * MiB);
+    } catch (e) {}
+  } // item S4: before the plan counts the usage (old swap files are garbage)
+  // item SWAP-SHRINK: with the swap disk off (Settings swap off, ?swapdisk=0, a non-WebKit browser) the old swap files of an
+  // earlier session were never removed (iPad XeOS: 14.49 GB kept after memtest 11G with swap then turned off). Remove them
+  // here too; a file still open by another tab stays (removeEntry fails) and is tried again next boot.
+  if (!start.wantSwapDisk && host.query.get('data') !== '0' && navigator.storage && navigator.storage.getDirectory) {
+    const gone = await swapClean(0).catch(() => null);
+    if (gone && gone.freed >= 64 * MiB)
+      host.dim('[old swap files removed: ' + Math.round(gone.freed / MiB) + ' MB given back to this device]');
+    host.info.swapCleanOff = gone ? Math.round((gone.freed || 0) / MiB) : -1;
+  }
+}
+
+// no OPFS (private window, ...): the S2 swap file on /data, capped by the same quota plan (INKSOC_SWAPMB)
+async function openSwapDisks(host, start) {
+  start.swapSpecs =
+    start.restoring && start.restoring.swap && start.restoring.swap.length
+      ? start.restoring.swap.map((x) => ({
+          kind: 'data',
+          backend: 'opfs',
+          mode: 'persistent',
+          name: x.name,
+          version: 'v1',
+          template: swapTemplate(x.size),
+          size: x.size,
+        }))
+      : start.swapPlan && start.swapPlan.mb >= 64
+        ? await swapDisks(start.swapPlan.mb).catch((e) => {
+            const n = swapFailNotice(e, start.swapPlan, start.mem);
+            host.info.privateTab = n.priv;
+            host.dim(n.text);
+            host.swapWhy = '';
+            return null;
+          })
+        : null;
+}
+
+// item S3: the swap DISK (WebKit, where the swap file on /data left ~1 byte of page memory per byte swapped, S2/T1):
+// an SDK disk kept in this browser's private file system (OPFS). Its synchronous file handles exist only in a worker,
+// so with it the kernel runs in a Web Worker (1 CPU is enough, no isolation needed): each swap write then goes from the
+// guest memory straight to the file, synchronously (no buffer per write, and no write waits for the page's event loop:
+// in the page a 3 GB program was OOM-killed, T1). Size: Settings > Memory (default 8 GB); ?swapdisk=0/1 and ?swapgb=N win.
+export async function planSwap(host, start) {
+  const sdq = host.query.get('swapdisk');
+  start.wantSwapDisk =
+    host.swap &&
+    (sdq ? sdq !== '0' : WEBKIT_UA) &&
+    host.query.get('data') !== '0' &&
+    !!(navigator.storage && navigator.storage.getDirectory);
+  start.swapGiB = Math.max(1, Math.min(32, parseInt(host.query.get('swapgb'), 10) || start.settings.swapGiB || 8));
+  host.swapMB = start.swapGiB * 1024;
+  start.swapFreed = 0;
+  await removeOldSwap(host, start);
+  start.swapPlan = start.wantSwapDisk ? await swapPlan(host.swapMB, start.swapFreed) : null;
+  if (start.swapPlan) {
+    host.swapMB = start.swapPlan.mb;
+    host.swapWhy = start.swapPlan.why;
+    try {
+      localStorage.setItem('inksoc-swap-last', JSON.stringify({ mb: start.swapPlan.mb, at: Date.now() }));
+    } catch (e) {} // item S4: the previous session's swap files are gone but WebKit's estimate() lags; next boot subtracts this
+    try {
+      localStorage.setItem('inksoc-swap-eff', JSON.stringify(Object.assign({ at: Date.now() }, start.swapPlan)));
+    } catch (e) {} // Settings > Memory shows it
+  }
+  await openSwapDisks(host, start);
+  if (start.swapPlan && start.swapPlan.mb < 64) {
+    host.swapWhy = 'only ' + start.swapPlan.mb + ' MB left: ' + start.swapPlan.why;
+    host.dim('[no swap disk: ' + host.swapWhy + '; zram only]');
+  }
+  host.swapDev = start.swapSpecs ? start.swapSpecs[0].size / 512 : 0;
+  host.info.swapSpecs = start.swapSpecs ? start.swapSpecs.map((x) => ({ name: x.name, size: x.size })) : [];
+}
+
+// item DATA-OPFS2: /data in OPFS (kwdisk/kwdata-v1) instead of IndexedDB, by default in WebKit (Safari, iPad, iPhone).
+// STAB-BIG [CI-WebKit]: 1 GB written to ~ on the IndexedDB disk = page 4.1-5.6 GB, 2-3.5 MB/s, then a read-only remount;
+// in OPFS 0.7-1.0 GB, 18-31 MB/s. An existing IndexedDB disk is moved first (the SDK's migrateDataDisk, in a worker, after
+// the lock below). ?dataopfs=1 forces OPFS (Chromium too), ?dataopfs=0 keeps IndexedDB. The OPFS disk needs the kernel in a Worker.
+export async function planData(host, start) {
+  const dq = host.query.get('dataopfs');
+  start.opfsData =
+    host.query.get('data') !== '0' &&
+    !!(navigator.storage && navigator.storage.getDirectory) &&
+    (dq === '1' || (dq !== '0' && WEBKIT_UA));
+  // item DATA-OPFS: the browser may let this site store less than /data shows free (CI WebKit: ~1-2 GB; past it a write
+  // fails with QuotaExceededError and ext4 remounts /data read-only). The guest gets the room in MB (INKSOC_DATAROOM) and
+  // holds the rest in a reserve file, so a big write ends with "No space left on device" and /data stays writable.
+  // the OPFS disk only (IndexedDB has its own limits)
+  host.dataRoomMB = start.opfsData ? await dataRoom(start.swapPlan, start.swapSpecs ? start.swapPlan.mb : 0) : -1;
+  host.info.dataRoom = host.dataRoomMB;
+}
+
+// /data: one tab owns it (the lock); false = the page reloads, because another tab has the disks of the saved session
+export async function openDisks(host, start) {
+  start.disks = [];
+  if (host.query.get('data') !== '0') {
+    host.info.bootStep = 'dataLock';
+    const tl = performance.now();
+    host.lock = host.memData
+      ? { mode: 'snapshot', release() {} }
+      : await dataLock(start.restoring ? 15000 : LOCK_WAIT_MS);
+    if (start.restoring) {
+      host.info.restoring.lockMs = Math.round(performance.now() - tl);
+      host.info.restoring.lock = host.lock.mode;
+      if (host.lock.mode !== 'persistent') {
+        // another tab owns the disks: the saved session cannot be continued safely here
+        host.out(
+          '\r\n\x1b[33m[The saved session is open in another tab. Starting fresh here; your files are kept.]\x1b[0m\r\n',
+        );
+        try {
+          sessionStorage.setItem('uk-norestore', '1');
+        } catch (e) {}
+        setTimeout(() => location.reload(), 2500);
+        return false;
+      }
+    }
+    host.info.bootStep = 'dataToOpfs ' + host.lock.mode;
+    // in memory (another tab, or BF1): a copy of the saved disk when it is at most 256 MiB, else a fresh /data
+    const disk = {
+      kind: 'data',
+      template: 'bundled',
+      mode: host.lock.mode,
+      ...(host.lock.mode !== 'persistent' ? { snapshotLimit: 268435456 } : {}),
+    };
+    // the saved disk only grows (unkernel relabels it, the guest resizes its file system)
+    if (start.settings.diskGiB > 0) disk.size = start.settings.diskGiB * 1073741824;
+    // item DATA-OPFS/DATA-OPFS2: /data in OPFS (written from the kernel Worker, no page copy of the written blocks); needs the
+    // persistent lock (OPFS has no in-memory copy mode). dataToOpfs moves a saved IndexedDB disk first.
+    if (start.opfsData && host.lock.mode === 'persistent' && (await dataToOpfs(host.dim))) {
+      disk.backend = 'opfs';
+      disk.waitMs = DATA_OPEN_WAIT_MS;
+      host.info.dataOpfs = true;
+    }
+    start.disks.push(disk);
+    // TAB-WARN (owner 10/12: one Safari tab per terminal): yellow, not dim, and what it means for the person's work
+    if (host.lock.mode !== 'persistent' && !host.memData)
+      host.out(
+        '\x1b[33m[This terminal is already open in another tab: that tab keeps your saved disk. Changes made ' +
+          'in THIS tab are NOT saved. Close the other tab and reload this one to work on your saved files.]\x1b[0m\r\n',
+      );
+  }
+  return true;
+}
+
+// the list for the engine, and what window.__uk tells about it
+export function listDisks(host, start) {
+  host.swapIdx = start.swapSpecs ? start.swapSpecs.map((x, k) => start.disks.length + k) : [];
+  if (start.swapSpecs) start.disks.push(...start.swapSpecs); // after /data: the guest finds them by their size (inksoc-uk-setup)
+  host.info.swap = Object.assign(
+    { disk: start.swapSpecs ? start.swapSpecs.length : 0, worker: start.worker, zram: host.zram },
+    start.swapPlan || {},
+  );
+  host.info.bootStep = 'createKernel';
+  host.info.bootDisks = start.disks.map((d) => ({
+    kind: d.kind,
+    backend: d.backend || '',
+    size: d.size ? Math.round(d.size / MiB) : 0,
+    mode: d.mode || '',
+  }));
+  host.info.bootUk = {
+    mem: start.mem,
+    cpus: start.cpus,
+    worker: start.worker,
+    smp: start.smp,
+    diskGiB: start.settings.diskGiB || 0,
+    swapGiB: start.swapGiB,
+    swapMB: host.swapMB,
+    zram: host.zram,
+    dataRoomMB: host.dataRoomMB,
+  };
+}
+
+// item S3: the swap disk must be the OPFS file; when the SDK could not open it, it gives a disk in memory instead: no swapon then
+export function checkSwapDisk(host, start) {
+  if (start.swapSpecs) {
+    const di = (host.vm.disks || [])[host.swapIdx[0]];
+    host.info.swap.backend = di ? di.backend || 'memory' : '?';
+    if (di && di.backend !== 'opfs') {
+      host.swapDev = 0;
+      host.swapWhy = '';
+      const n = swapFailNotice(di.notice ? { message: di.notice } : null, start.swapPlan, start.mem);
+      host.info.privateTab = n.priv;
+      host.dim(n.text);
+    }
+  }
+}
+
+// item S4: page really closed/reloaded (not kept in the back-forward cache): stop the kernel (frees its open files), then delete the swap files
+export function removeSwapOnLeaving(host, start) {
+  if (start.swapSpecs)
+    addEventListener('pagehide', (ev) => {
+      if (ev.persisted || host.keepSwap) return;
+      if (!host.vm) return;
+      try {
+        host.vm.stop();
+      } catch (e) {}
+      swapClean(20).catch(() => {});
+    });
 }

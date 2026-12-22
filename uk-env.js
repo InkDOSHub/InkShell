@@ -126,3 +126,5 @@ export function noSupport(why) {
     '). It needs WebAssembly JSPI: Chrome or Edge 137+, Firefox 153+, Safari 27 or iPadOS 27. ';
   document.body.appendChild(d);
 }
+// a system PATH for commands of the page, so no program of the user answers instead
+export const PATH = 'export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin; ';
