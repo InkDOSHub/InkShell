@@ -11,7 +11,7 @@ case "$1" in
 esac
 s=$(echo "$1" | tr a-z A-Z)
 case "$s" in
-  *G) mb=$(( ${s%G} * 1024 )) ;; *GB) mb=$(( ${s%GB} * 1024 )) ;;
+  *G|*GB) mb=$(echo "${s%%G*}" | awk '/^[0-9]+([.][0-9]+)?$/ { print int($1 * 1024) }') ;; # 3G, 1.5G
   *M) mb=${s%M} ;; *MB) mb=${s%MB} ;; *) mb=$s ;;
 esac
 case "$mb" in ''|*[!0-9]*) echo "memtest: bad size: $1"; exit 1 ;; esac
@@ -30,7 +30,7 @@ if ! grep -q ' /run/memtest ' /proc/mounts; then
 fi
 d=$d/$$; mkdir -p "$d" || { echo "memtest FAIL: cannot write in /run/memtest"; exit 1; }
 cleanup() { rm -rf "$d"; [ -n "$own" ] && umount /run/memtest 2> /dev/null; }
-trap 'cleanup; exit 130' INT TERM
+trap 'cleanup; exit 130' INT TERM HUP # HUP: the tab was closed; the memory must not stay full
 
 now() { cut -d' ' -f1 /proc/uptime; }
 # swap use (MB) of zram and of the swap disk; speed of a stage
@@ -42,6 +42,7 @@ line() { awk -v what="$1" -v n="$2" -v sn="$3" -v t0="$4" -v t1="$(now)" '
 # 1 MB pattern (256 pages, each different), then 16 MB of it: written into the memory disk outside the count
 awk 'BEGIN { srand(); b = sprintf("%2040s", ""); for (p = 0; p < 256; p++) { h = ""; for (i = 0; i < 2048; i++) h = h sprintf("%c", 33 + int(rand() * 94)); printf "%s%8d%s", h, p, b } }' > "$d/p1"
 cat "$d/p1" "$d/p1" "$d/p1" "$d/p1" "$d/p1" "$d/p1" "$d/p1" "$d/p1" > "$d/p8" && cat "$d/p8" "$d/p8" > "$d/p16" && rm -f "$d/p8"
+[ "$(stat -c %s "$d/p16" 2> /dev/null)" = 16777216 ] || { cleanup; echo "memtest FAIL: cannot write the 16 MB pattern in $d (memory disk full or out of memory)"; exit 1; }
 h16=$(sha256sum < "$d/p16" | cut -c1-64)
 
 full=$(( mb / 16 )); rest=$(( mb % 16 )); maxz=0; maxd=0

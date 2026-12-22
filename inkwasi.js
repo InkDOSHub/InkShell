@@ -295,7 +295,8 @@ function listenServiceWorker(srv) {
     }
     const f = inflight.get(h.pid);
     if (!f) { reply(id, { gone: 1 }); return; }
-    const res = await Promise.race([f.p, new Promise((r) => setTimeout(() => r(null), 12000))]);
+    let timer; const res = await Promise.race([f.p, new Promise((r) => { timer = setTimeout(() => r(null), 12000); })]);
+    clearTimeout(timer); // REPLY-MEM: a timer left running kept the answer (up to 2 MB) in memory for 12 s
     if (!res) { reply(id, { pending: 1 }); return; }
     if (inflight.get(h.pid) === f) inflight.delete(h.pid);
     if (f.seq) { last.delete(h.pid); last.set(h.pid, { seq: f.seq, res }); while (last.size > 64) last.delete(last.keys().next().value); }
@@ -333,7 +334,7 @@ export function serveInkWasi(vsock, opts = {}) {
   const kept = () => new Set(srv.mods.values()).size;
   const remember = (id, e) => { srv.mods.delete(id); srv.mods.set(id, e); while (kept() > keep) srv.mods.delete(srv.mods.keys().next().value); srv.stats.cached = kept(); };
 
-  const onConn = async (conn) => {
+  const onConn = async (conn, at0) => { // at0.prog: the program, for the cleanup when this throws
     const T0 = performance.now();
     const reader = new Reader(conn.readable), link = new Link(conn, reader);
     const h = await reader.frame().catch(() => null);
@@ -353,7 +354,7 @@ export function serveInkWasi(vsock, opts = {}) {
     const pid = d.getUint32(0, true), size = d.getUint32(4, true), base = Number(d.getBigUint64(8, true));
     const id = [16, 24, 32, 40, 48].map((o) => d.getBigUint64(o, true).toString(36)).join(':'), fsize = Number(d.getBigUint64(32, true));
     const info = h.p.slice(56);
-    const prog = new Program(srv, pid, link, info);
+    const prog = at0.prog = new Program(srv, pid, link, info);
     // WASI-PROF (?wasiprof=1): per program phases, averaged over 20 programs, one line on the terminal (opts.profOut)
     if (opts.profOut || opts.profLog) prog.pf = { nr: opts.profLog ? {} : null, t0: T0, gap: srv.pfLast ? T0 - srv.pfLast : 0, hello: performance.now() - T0, launch: 0, first: 0, exit: 0, cn: 0, cms: 0, comp: 0 };
     srv.byPid.set(pid, prog); srv.programs.add(prog); srv.stats.programs++; srv.stats.running = srv.programs.size;
@@ -367,17 +368,20 @@ export function serveInkWasi(vsock, opts = {}) {
     if (e) { remember(id, e); link.send(16, new Uint8Array([0, 0, 0, 0])); }
     else {
       const c0 = performance.now(); // STEPPROF: this program's module came now (sent by the guest or fetched from the mirror) and was compiled
+      // INKWASI-FAIL: no memory for the module: "0" = nothing to send, so the stub takes the message and the exit below
+      // (before: it threw here, and every later start of this file waited for this one forever)
+      let bytes = null; try { bytes = new Uint8Array(fsize); } catch {}
       let done; srv.sending.set(id, new Promise((r) => { done = r; }));
-      link.send(16, new Uint8Array([1, 0, 0, 0]));
-      const bytes = new Uint8Array(fsize); let at = 0, ok = false;
-      for (;;) {
+      link.send(16, new Uint8Array([bytes ? 1 : 0, 0, 0, 0]));
+      let at = 0, ok = !bytes;
+      while (bytes) {
         const f = await reader.frame(bytes, at).catch(() => null);
         if (!f) break;
         if (f.type === 3) { if (at + f.len > fsize) break; at += f.len; continue; }
         if (f.type === 4) { ok = at === fsize; break; }
       }
-      e = null;
-      if (ok) {
+      e = bytes ? null : { error: `not enough memory in this page for ${prog.argv0().split('/').pop()} (${Math.ceil(fsize / 1048576)} MB)` };
+      if (ok && bytes) {
         srv.stats.received++;
         try {
           const stub = stubOf(bytes);
@@ -424,11 +428,15 @@ export function serveInkWasi(vsock, opts = {}) {
     };
     const start = { prof: !!opts.prof, pid, info, key: e.key, module: e.module, bytes: e.js ? e.js.slice() : null, slot: e.slot ? { ptr: e.slot.ptr, lit: e.slot.lit } : null, base, size };
     prog.step = 'module';
-    const launch = () => { if (prog.ended) return; prog.step = 'launch'; if (prog.pf && !prog.pf.launch) prog.pf.launch = performance.now(); if (shared) runShared(prog, start, srv).catch((err) => { srv.log && srv.log('runShared: ' + err); prog.end(); }); else runViaServiceWorker(prog, start, srv); };
-    if (shared || bc) launch();
+    const launch = async () => { if (prog.ended) return; prog.step = 'launch'; if (prog.pf && !prog.pf.launch) prog.pf.launch = performance.now();
+      // INKWASI-FAIL: a Worker or its call buffer refused (no memory): the stub still waits for a call, so tell it and end it
+      try { if (shared) await runShared(prog, start, srv); else runViaServiceWorker(prog, start, srv); }
+      catch (err) { srv.log && srv.log('launch: ' + err); if (!prog.ended) await fail('inkwasi: could not start this program: ' + (err && err.message || err), 126); }
+    };
+    if (shared || bc) await launch(); // an error goes to the listener's catch
     else await fail('inkwasi: this page cannot run WebAssembly programs (no SharedArrayBuffer and no service worker session)', 126);
   };
-  const listener = vsock.listen(port, (conn) => { onConn(conn).catch((err) => { srv.log && srv.log('inkwasi: ' + err); try { conn.close(); } catch {} }); });
+  const listener = vsock.listen(port, (conn) => { const at0 = {}; onConn(conn, at0).catch((err) => { srv.log && srv.log('inkwasi: ' + err); if (at0.prog) at0.prog.end(); try { conn.close(); } catch {} }); });
   return {
     stats: srv.stats,
     // item XEOS-MEM2: the device is short of memory (XeOS memory pressure): drop the spare Workers and the compiled modules kept

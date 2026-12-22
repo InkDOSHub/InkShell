@@ -59,6 +59,17 @@ for (const kind of ['folder handle', 'overlay']) {
     await a.write(0, fill(10, 7)); await b.write(50, fill(10, 8)); await Promise.all([a.close(), b.close()]);
     const r = await back(fs, 100); return (r[0] === 7 && r[50] === 8) || `bytes ${r[0]}, ${r[50]} (want 7, 8)`;
   });
+  await check(kind + ': opened, written and closed again while the last close flushes, at every moment', async () => { // W1's review of #780
+    const lost = [];
+    for (let ms = 0; ms <= 14; ms++) { // the second close is sent before its write is answered
+      const fs = mk(fill(100, 1)), a = await fs.open('/p.bin', { write: true });
+      await a.write(0, fill(10, 7)); const c1 = a.close(); if (ms) await tick(ms);
+      const b = await fs.open('/p.bin', { write: true }), w = b.write(50, fill(10, 8)), c2 = b.close();
+      await c1; const c = await fs.open('/p.bin', {}); await w; const s = (await c.read(50, 1))[0]; await Promise.all([c2, c.close()]);
+      const r = await back(fs, 100); if (s !== 8 || r[0] !== 7 || r[50] !== 8) lost.push(`${ms} ms: ${s}, ${r[0]}, ${r[50]}`);
+    }
+    return !lost.length || lost.join('; ') + ' (want 8, 7, 8)';
+  });
   await check(kind + ': opened again while the last close flushes', async () => {
     const fs = mk(fill(100, 1)), a = await fs.open('/p.bin', { write: true });
     await a.write(0, fill(10, 7)); const p = a.close(); await tick(2);

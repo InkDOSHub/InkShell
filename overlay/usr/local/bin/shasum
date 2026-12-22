@@ -1,11 +1,28 @@
 #!/bin/sh
 # shasum (macOS): SHA checksums, as on a Mac.  shasum -a 256 FILE | shasum FILE (SHA-1) | shasum -a 256 -c sums.txt
-a=1 c= o=
+a=1 c= o= miss= strict= quiet=
 while [ $# -gt 0 ]; do case $1 in
   -a) a=$2; shift 2 ;; -a*) a=${1#-a}; shift ;; --algorithm=*) a=${1#*=}; shift ;;
   -c|--check) c=1; shift ;; -b|-t|-U|--binary|--text|-0|--portable) shift ;;
-  -s|--status) o="$o -s"; shift ;; -w|--warn) o="$o -w"; shift ;; -q|--quiet|--strict|--ignore-missing) shift ;;
+  -s|--status) quiet=1; shift ;; -w|--warn) o="$o -w"; shift ;; -q|--quiet) shift ;; --strict) strict=1; shift ;; --ignore-missing) miss=1; shift ;;
   -h|--help) echo "usage: shasum [-a 1|224|256|384|512] [-c] [file ...]"; exit 0 ;;
   --) shift; break ;; -*) echo "shasum: unknown option $1" >&2; exit 1 ;; *) break ;; esac; done
 case $a in 1|224|256|384|512) ;; *) echo "shasum: algorithm $a: use 1, 224, 256, 384 or 512" >&2; exit 1 ;; esac
-exec sha${a}sum ${c:+-c} $o "$@"
+[ -n "$c" ] || exec sha${a}sum $o "$@"
+# -c: as on a Mac the length of each checksum says which algorithm it is, whatever -a says
+all=$(cat -- "$@") || exit 1; rc=0 n= seen=
+# lines that are no checksum (a cut hash, say) are counted and told, as on a Mac; # starts a comment
+bad=$(printf '%s\n' "$all" | tr -d '\r' | awk '/^#/ || !NF { next } { l = length($1); if (!(NF > 1 && $1 ~ /^[0-9a-fA-F]+$/ && (l == 40 || l == 56 || l == 64 || l == 96 || l == 128))) n++ } END { print n + 0 }')
+for p in 40:1 56:224 64:256 96:384 128:512; do
+  s=$(printf '%s\n' "$all" | tr -d '\r' | awk -v n="${p%:*}" 'length($1) == n && $1 ~ /^[0-9a-fA-F]+$/ && NF > 1')
+  [ -n "$s" ] || continue
+  n=1
+  [ -z "$miss" ] || s=$(printf '%s\n' "$s" | while IFS= read -r l; do f=${l#* }; [ ! -e "${f#?}" ] && [ "${f#?}" != - ] || printf '%s\n' "$l"; done)
+  [ -n "$s" ] || continue
+  seen=1
+  printf '%s\n' "$s" | if [ -n "$quiet" ]; then sha${p#*:}sum -c > /dev/null 2>&1; else sha${p#*:}sum -c $o; fi || rc=1
+done
+[ -n "$n" ] || { echo "shasum: no properly formatted SHA checksum lines found" >&2; exit 1; }
+[ -n "$seen" ] || { [ -n "$quiet" ] || echo "shasum: WARNING: no file was verified" >&2; rc=1; }
+[ "$bad" = 0 ] || { [ -n "$quiet" ] || echo "shasum: WARNING: $bad line$([ "$bad" = 1 ] && echo ' is' || echo 's are') improperly formatted" >&2; [ -z "$strict" ] || rc=1; }
+exit $rc

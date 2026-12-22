@@ -1,0 +1,25 @@
+name: OVERLAY-GUEST the overlay scripts in the guest
+# The overlay fixes of #785 (apk, plutil, textutil, wget, ping, bench, xbench, memtest) in an unkernel guest under Node: tests/overlay-guest.sh.
+on:
+  pull_request:
+    paths: ['overlay/usr/local/bin/**', 'tests/overlay-guest.*', '.github/workflows/overlay-guest.yml']
+  workflow_dispatch:
+env:
+  UK_VERSION: 0.3.0-261211-8c60aa6
+jobs:
+  overlay-guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: unkernel from npm (pinned version)
+        run: npm i --no-audit --no-fund --no-save --no-package-lock unkernel@$UK_VERSION
+      - name: catalog files (sha256 checked) + overlay into the mount folder
+        run: timeout 300 sh tests/m3-prep.sh $RUNNER_TEMP/m3 sort grep gzip hashtools python3 py3-pip
+      - name: the scripts in the guest
+        # run outside the checkout: the repo has an alpine/ folder
+        run: |
+          F=; node --v8-options | grep -q -- '--experimental-wasm-exnref' && F=--experimental-wasm-exnref
+          cd $RUNNER_TEMP && timeout 420 node $F $GITHUB_WORKSPACE/tests/overlay-guest.mjs $RUNNER_TEMP/m3

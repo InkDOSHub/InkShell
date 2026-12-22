@@ -66,6 +66,20 @@ noroom() {
   echo "  free some space (apk del NAME, rm big files; du -sh ~/* shows them) and run apk add $1 again" >&2
   NOROOM="$NOROOM $1"
 }
+# APK-OPTS: the options that change what a catalog name may do. SIM: -s / --simulate, alone or in a group of flags (-qs);
+# OROOT: -p / --root, another system: Alpine's apk does all of it. An option's value (-X URL) is not looked at.
+SIM= OROOT= pv=
+for a in "$@"; do
+  case "$pv" in -X|--repository|-p|--root|--keys-dir|--cache-dir|-t|--virtual) pv=; continue ;; esac
+  pv=$a
+  case "$a" in
+    -p*|--root|--root=*) OROOT=1 ;;
+    --simulate) SIM=1 ;;
+    --*) ;;
+    -*[!acfilqrsuUv]*) ;;
+    -*s*) SIM=1 ;;
+  esac
+done
 inmirror() { [ -r "$MIRLIST" ] && awk -F '\t' -v s="$1" -v n="$2" '$1 == s && $2 == n { ok = 1 } END { exit !ok }' "$MIRLIST"; } # SHA256 SIZE
 install_one() {
   e=$(entry "$1"); url=$(field "$e" 2); sum=$(field "$e" 3); size=$(field "$e" 4); lic=$(field "$e" 5); files=$(field "$e" 6)
@@ -248,7 +262,8 @@ timed_apk() {
   if [ -z "$INKSOC_PROGRESS" ] && ! [ -t 2 ]; then apk_try "$@"; return $?; fi
   [ -r /proc/net/dev ] && [ -r /proc/uptime ] || { apk_try "$@"; return $?; }
   tl=/tmp/.apk-timing.$$; : > "$tl"; rxsum; rx0=$RX; nowcs; t0=$CS
-  ( pc=$t0; last=$rx0; while :; do sleep 0.5; rxsum; if [ "$RX" -gt "$last" ]; then nowcs; echo "$pc $CS $RX" >> "$tl"; last=$RX; fi; nowcs; pc=$CS; done ) 2>/dev/null &
+  # APK-OPTS: a background loop does not get Ctrl+C: it ends by itself, with the files, once this apk is gone
+  ( pc=$t0; last=$rx0; while sleep 0.5; kill -0 $$ || { rm -f "$tl" /tmp/.apk-err.$$ /tmp/.apk-rc.$$; exit; }; do rxsum; if [ "$RX" -gt "$last" ]; then nowcs; echo "$pc $CS $RX" >> "$tl"; last=$RX; fi; nowcs; pc=$CS; done ) 2>/dev/null &
   sp=$!
   apk_try "$@"; rc=$?
   kill "$sp" 2>/dev/null; wait "$sp" 2>/dev/null
@@ -270,7 +285,7 @@ timed_apk() {
 case "$cmd" in
 add|del)
   # split the names: WebAssembly ones are handled here, the rest (and all options) go to apk
-  n=$#; wasm=; x86=; seen=; prev=; all=
+  n=$#; wasm=; x86=$OROOT; seen=; prev=; all=
   for a in "$@"; do
     case "$a" in
       --x86|--native) x86=1; continue ;;
@@ -281,11 +296,18 @@ add|del)
     if [ -z "$seen" ] && [ "$a" = "$cmd" ]; then seen=1; set -- "$@" "$a"; continue; fi
     case "$prev" in -X|--repository|-p|--root|--keys-dir|--cache-dir|-t|--virtual) set -- "$@" "$a"; prev=; continue ;; esac
     if [ "$cmd" = add ] && [ -z "$x86" ] && [ -n "$(entry "$a")" ]; then wasm="$wasm $a"
-    elif [ "$cmd" = del ] && [ -f "$DB/$a" ]; then wasm="$wasm $a"
+    elif [ "$cmd" = del ] && [ -z "$OROOT" ] && [ -f "$DB/$a" ]; then wasm="$wasm $a"
     else set -- "$@" "$a"; fi
   done
   shift "$n"
   rc=0
+  if [ -n "$SIM" ]; then # nothing is changed: only say it
+    [ -n "$all" ] && echo "apk: --all-wasm would install every catalog program that is missing"
+    for p in $wasm; do echo "($p) WebAssembly build: would $([ "$cmd" = add ] && echo install || echo remove) it"; done
+    left=; for a in "$@"; do case "$a" in -*|"$cmd") ;; *) left=1 ;; esac; done
+    [ -z "$left" ] && [ -n "$wasm$all" ] && exit 0
+    wasm=; all=
+  fi
   if [ -n "$all" ]; then # item ALLWASM: every catalog name once (the first catalog that has it wins, as entry does)
     names=$(for c in $CATS; do [ -f "$c" ] && cat "$c"; done | awk -F '\t' '!/^#/ && NF >= 6 && !s[$1]++ { o[++k] = $1; n = split($8, w, ","); for (i = 1; i <= n; i++) c[w[i]] = 1 } END { for (i = 1; i <= k; i++) if (!c[o[i]]) print o[i] }') # item PIPE-WRITE: not the ones a program installs along (age-keygen came twice)
     ok=0; bad=
@@ -329,6 +351,16 @@ search)
   exit "$rc" ;;
 info)
   if [ "$#" -eq 1 ] && [ -d "$DB" ]; then $APK info; rc=$?; ls "$DB"; exit "$rc"; fi
+  # APK-OPTS: "info -e NAME..." (is it installed? scripts test the exit code) and "info -L NAME..." (its files): the installed
+  # WebAssembly programs answer here, any other name goes to Alpine's apk
+  case "$1 $2" in "info -e"|"info --installed"|"info -L"|"info --contents")
+    o=$2; shift 2; rc=0
+    for a in "$@"; do
+      if [ ! -f "$DB/$a" ]; then $APK info "$o" "$a" || rc=1
+      else case $o in -e|--installed) echo "$a" ;; *) echo "$a (WebAssembly) contains:"; tail -n +2 "$DB/$a" | sed 's|^/||'; echo ;; esac; fi
+    done
+    exit "$rc" ;;
+  esac
   last=; for a in "$@"; do last=$a; done
   e=$(entry "$last")
   if [ -n "$e" ] && [ "$last" != info ]; then
@@ -344,6 +376,6 @@ case "$cmd" in upgrade|fix|update)
   # item B3: --native (and --x86) mean nothing to the real apk: strip them, as "add" does
   w=$#; for a in "$@"; do case "$a" in --native|--x86) ;; --no-mirror) INKSOC_NO_MIRROR=1 ;; *) set -- "$@" "$a" ;; esac; done; shift "$w"
   rcw=0
-  if [ "$cmd" = upgrade ]; then upgrade_wasm || rcw=1; fi
+  if [ "$cmd" = upgrade ] && [ -z "$SIM$OROOT" ]; then upgrade_wasm || rcw=1; fi
   timed_apk "$@"; rcx=$?; [ "$rcx" -ne 0 ] && exit "$rcx"; exit "$rcw" ;; esac
 exec $APK "$@"
