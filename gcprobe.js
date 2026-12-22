@@ -26,7 +26,11 @@ const EVERY = 2 << 20; // GC-RATE (#319, 320 MB, 4 runs each): whole-sequence pe
 // the last data/message, state) is the per-socket view the net2 test prints.
 const ROTATE = 96 << 20;
 const BURST = `(()=>{let a=[];for(let i=0;i<48;i++){let b=new Uint8Array(1<<20);b[0]=i;a.push(b)}let o=[];for(let i=0;i<200000;i++)o.push({i});return a.length+o.length})()`;
-const prefix = (mode, every, rot) => `const __inkGC=(()=>{const c=(()=>{try{return new BroadcastChannel('inksoc-gc')}catch(e){return null}})();
+const prefix = (
+  mode,
+  every,
+  rot,
+) => `const __inkGC=(()=>{const c=(()=>{try{return new BroadcastChannel('inksoc-gc')}catch(e){return null}})();
 const s={mode:${JSON.stringify(mode)},rx:0,next:${every},bursts:0,ms:0,sockets:0,closes:[],rotations:0,fresh:0};
 const P=()=>{if(c)c.postMessage({stats:{mode:s.mode,rxMB:Math.round(s.rx/1048576),bursts:s.bursts,busyBursts:s.busyBursts||0,ms:Math.round(s.ms),sockets:s.sockets,closes:s.closes,rotations:s.rotations,fresh:s.fresh,maxLate:s.maxLate||0,socks:s.socks||[]}})};
 const K=(o)=>{o.t=Math.round(performance.now()/1000);o.rxKB=Math.round(s.rx/1024);s.closes.push(o);if(s.closes.length>16)s.closes.shift();P()};
@@ -48,26 +52,51 @@ P()},1000);
 return s})();
 `;
 
-export function install(mode, info, every = EVERY, rot = ROTATE) { // rot: NET-A1 ?ukrot=0 (debug) = never rotate
+export function install(mode, info, every = EVERY, rot = ROTATE) {
+  // rot: NET-A1 ?ukrot=0 (debug) = never rotate
   const B0 = window.Blob;
   Object.assign(info, { mode, everyMB: every >> 20, patched: 0, pageBursts: 0, pageMs: 0, stats: null });
   window.Blob = class extends B0 {
     constructor(parts, opts) {
-      if (Array.isArray(parts) && parts.length === 1 && typeof parts[0] === 'string' && parts[0].startsWith('/*unkernel-worker:web*/')) {
-        parts = [parts[0].replace('/*unkernel-worker:web*/', () => '/*unkernel-worker:web*/' + prefix(mode, every, rot))]; info.patched++;
+      if (
+        Array.isArray(parts) &&
+        parts.length === 1 &&
+        typeof parts[0] === 'string' &&
+        parts[0].startsWith('/*unkernel-worker:web*/')
+      ) {
+        parts = [
+          parts[0].replace('/*unkernel-worker:web*/', () => '/*unkernel-worker:web*/' + prefix(mode, every, rot)),
+        ];
+        info.patched++;
       }
       super(parts, opts);
     }
   };
   if (mode === 'both') {
-    let last = performance.now(), busy = 0;
-    setInterval(() => { const n = performance.now(), late = n - last - 1000; last = n; if (late < 60 || ++busy < 4) return; busy = 0; const t = performance.now(); (0, eval)(BURST); info.pageMs += performance.now() - t; info.pageBursts++; }, 1000);
+    let last = performance.now(),
+      busy = 0;
+    setInterval(() => {
+      const n = performance.now(),
+        late = n - last - 1000;
+      last = n;
+      if (late < 60 || ++busy < 4) return;
+      busy = 0;
+      const t = performance.now();
+      (0, eval)(BURST);
+      info.pageMs += performance.now() - t;
+      info.pageBursts++;
+    }, 1000);
   }
   try {
     const bc = new BroadcastChannel('inksoc-gc');
     bc.onmessage = (e) => {
       if (e.data && e.data.stats) info.stats = e.data.stats;
-      if (e.data && e.data.burst && mode === 'page') { const t = performance.now(); (0, eval)(BURST); info.pageMs += performance.now() - t; info.pageBursts++; }
+      if (e.data && e.data.burst && mode === 'page') {
+        const t = performance.now();
+        (0, eval)(BURST);
+        info.pageMs += performance.now() - t;
+        info.pageBursts++;
+      }
     };
   } catch (e) {}
 }
