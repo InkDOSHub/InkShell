@@ -1,0 +1,43 @@
+name: PKG-SWEEP which Alpine packages install and work in the terminal
+# Item PKG-SWEEP (measure): tests/pkg-sweep/packages.txt, each line in a native Alpine arm64 container and in the page's Linux.
+# Long (8 jobs of 1-2 h): only 00h-07h Sao Paulo. By hand, or on a claude/pkg-sweep-* branch by a commit whose message has
+# [sweep] (everything) or [sweep-pilot] (one job, about 20 packages).
+on:
+  push:
+    branches: ['claude/pkg-sweep-*']
+  workflow_dispatch:
+    inputs:
+      only: { description: 'package names, comma separated (one job); empty = all, 8 jobs', default: '' }
+      browser: { description: 'chromium or webkit', default: 'chromium' }
+permissions: { contents: read }
+env:
+  ONLY: ${{ github.event.inputs.only || (contains(github.event.head_commit.message, '[sweep-pilot]') && 'bash,python3,nodejs,go,gcc,openjdk21-jdk,vim,nano,7zip,curl,nginx,iptables,sqlite,postgresql18,cmake,gdb,strace,git,jq,ffmpeg,htop,bubblewrap' || '') }}
+  BROWSER: ${{ github.event.inputs.browser || 'chromium' }}
+jobs:
+  sweep:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[sweep')
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        shard: ${{ fromJSON((github.event.inputs.only || contains(github.event.head_commit.message, '[sweep-pilot]')) && '[1]' || '[1,2,3,4,5,6,7,8]') }}
+    name: shard ${{ matrix.shard }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 175
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: Playwright 1.65.1 + ws
+        timeout-minutes: 12
+        run: node --check tests/pkg-sweep.mjs && sh -n tests/pkg-sweep/sweep.sh && timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 ws && npx playwright install --with-deps "$BROWSER"'
+      - name: PKG-SWEEP
+        timeout-minutes: 155
+        env: { SHARD: '${{ matrix.shard }}/8', DOCKER_ARGS: '--privileged', LIMIT_MIN: '140' } # --privileged: the guest's root has every right too
+        run: docker pull -q alpine:3.24; timeout 9200 node tests/pkg-sweep.mjs 2>&1 | tee ps.log; grep -q 'RESULT OK' ps.log
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with: { name: 'pkg-sweep-${{ matrix.shard }}', path: 'pkg-sweep-*.json', retention-days: 30 }
+      - name: Summary
+        if: always()
+        run: sed -n '/=== SUMMARY ===/,$p' ps.log | tee -a "$GITHUB_STEP_SUMMARY"

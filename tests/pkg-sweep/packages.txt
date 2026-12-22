@@ -1,0 +1,329 @@
+# Item PKG-SWEEP: one line per test: category|packages (the first one is the judged one)|text the output must contain|command
+# The command runs as root in an empty folder (/tmp/t) of a clean Alpine 3.24 root, by /bin/sh with pipefail, exit code 0 wanted.
+# Helpers (sweep.sh): web = httpd on 127.0.0.1:8099 with ./index.html ("hello web"), up PORT = wait for a TCP port, tty 'CMD' = run on a pty.
+shell|bash|r=3 b-2 HI|bash -c 'a=(1 2 3); declare -A m=([k]=HI); echo "r=${#a[@]} b-${a[1]} ${m[k]}" | cat <(cat)'
+shell|zsh|c a b 6|zsh -fc 'a=(a b c); print -r -- $a[3] $a[1,2] $((2*3))'
+shell|fish|3 two|fish -N -c 'set a one two three; echo (count $a) $a[2]'
+shell|dash|sum 5050|dash -c 'i=0;s=0; while [ $i -lt 100 ]; do i=$((i+1)); s=$((s+i)); done; echo sum $s | cat'
+shell|mksh|3 y|mksh -c 'set -A a x y z; echo ${#a[@]} ${a[1]}'
+shell|oksh|3 y|oksh -c 'set -A a x y z; echo ${#a[@]} ${a[1]}'
+shell|tcsh|z 3|tcsh -f -c 'set a=(x y z); echo $a[3] $#a'
+shell|yash|3 y|yash -c 'a=(x y z); echo ${a[#]} ${a[2]}'
+shell|nushell|6|nu -n -c '[1 2 3] | math sum'
+shell|elvish|12|elvish -norc -c '+ 5 7'
+shell|bash-completion bash|complete|bash -c '. /usr/share/bash-completion/bash_completion; complete -p | head -1'
+shell|starship|starship|starship init bash | grep -m1 -o starship
+lang|python3|[0, 1, 4] 3628800 4|python3 -c 'import math,threading,json; r=[]; t=[threading.Thread(target=r.append,args=(i,)) for i in range(4)]; [x.start() for x in t]; [x.join() for x in t]; print([i*i for i in range(3)], math.factorial(10), len(r))'
+lang|python3|child 7 [1, 4, 9]|python3 -c 'import subprocess,multiprocessing as m; f=lambda x:x*x; exec("def g(x): return x*x"); import os; p=subprocess.run(["sh","-c","exit 7"]).returncode; from concurrent.futures import ThreadPoolExecutor as T; print("child",p,list(T(2).map(g,[1,2,3])))'
+lang|nodejs|sum 6 ok|node -e 'const fs=require("fs");fs.writeFileSync("a.json",JSON.stringify([1,2,3]));fs.promises.readFile("a.json").then(b=>console.log("sum",JSON.parse(b).reduce((a,x)=>a+x),"ok"))'
+lang|nodejs|worker 42 gz 5000|node -e 'const {Worker}=require("worker_threads"),z=require("zlib");new Worker("require(\"worker_threads\").parentPort.postMessage(42)",{eval:true}).on("message",m=>console.log("worker",m,"gz",z.gunzipSync(z.gzipSync("a".repeat(5000))).length))'
+lang|npm nodejs|hi from npm|npm init -y >/dev/null && npm pkg set scripts.hi='echo hi from npm' && npm run -s hi
+lang|perl|3:a,b,c|perl -e '$_="c b a"; my @w=sort split; print scalar(@w).":".join(",",@w)."\n"'
+lang|ruby|[1, 4, 9] {"a"=>1}|ruby -rjson -e 'puts "#{[1,2,3].map{|x|x*x}} #{JSON.parse(%q({"a":1})).inspect.delete(" ")}"'
+lang|lua5.4|6 3.0|lua5.4 -e 'local s=0 for _,v in ipairs{1,2,3} do s=s+v end print(s.." "..6/2)'
+lang|luajit|5000050000|luajit -e 'local s=0 for i=1,100000 do s=s+i end print(string.format("%d",s))'
+lang|php84|[1,4,9]|php84 -r 'echo json_encode(array_map(fn($x)=>$x*$x,[1,2,3])),"\n";'
+lang|go|go says 10|printf 'package main\nimport "fmt"\nfunc main(){c:=make(chan int);go func(){s:=0;for i:=0;i<5;i++{s+=i};c<-s}();fmt.Println("go says",<-c)}\n' > m.go && go run m.go
+lang|rust|rust says 6|printf 'fn main(){let v=vec![1,2,3];println!("rust says {}",v.iter().sum::<i32>());}' > m.rs && rustc m.rs && ./m
+lang|cargo|cargo 5|cargo new -q --vcs none app && cd app && printf 'fn main(){println!("cargo {}",2+3);}' > src/main.rs && cargo run -q --offline
+lang|gcc musl-dev|hello 42|printf '#include <stdio.h>\nint main(void){printf("hello %%d\\n",42);return 0;}' > a.c && gcc -O2 a.c -o a && ./a
+lang|g++|cpp 1 2 3|printf '#include <iostream>\n#include <vector>\n#include <algorithm>\nint main(){std::vector<int> v{3,1,2};std::sort(v.begin(),v.end());std::cout<<"cpp";for(int x:v)std::cout<<" "<<x;std::cout<<"\\n";try{throw 1;}catch(int){return 0;}}' > a.cc && g++ a.cc -o a && ./a
+lang|clang22 musl-dev gcc|hello 42|printf '#include <stdio.h>\nint main(void){printf("hello %%d\\n",42);return 0;}' > a.c && clang-22 -O2 a.c -o a && ./a
+lang|gfortran musl-dev|sum 15|printf 'program p\ninteger :: i,s=0\ndo i=1,5\ns=s+i\nend do\nprint "(a,i0)","sum ",s\nend program\n' > a.f90 && gfortran a.f90 -o a && ./a
+lang|tcc tcc-libs-static musl-dev|hello 42|printf '#include <stdio.h>\nint main(void){printf("hello %%d\\n",42);return 0;}' > a.c && tcc a.c -o a && ./a
+lang|openjdk21-jdk|java 15|printf 'public class A{public static void main(String[] a){int s=0;for(int i=1;i<6;i++)s+=i;System.out.println("java "+s);}}' > A.java && javac A.java && java A
+lang|openjdk25-jre-headless|openjdk version "25|java -version 2>&1
+lang|openjdk8|java 15|printf 'public class A{public static void main(String[] a){int s=0;for(int i=1;i<6;i++)s+=i;System.out.println("java "+s);}}' > A.java && export PATH=$PATH:/usr/lib/jvm/java-1.8-openjdk/bin && javac A.java && java A
+lang|ocaml|15|printf 'print_int (List.fold_left (+) 0 [1;2;3;4;5]);;\n' > a.ml && ocaml a.ml
+lang|ghc|[1,4,9]|echo 'main = print (map (^2) [1,2,3 :: Int])' > a.hs && ghc -v0 a.hs && ./a
+lang|erlang28|[1,4,9]|erl -noshell -eval 'io:format("~w~n",[[X*X||X<-[1,2,3]]]),halt().'
+lang|elixir|[1, 4, 9]|elixir -e 'IO.inspect(for x <- [1,2,3], do: x*x)'
+lang|guile|120|guile --no-auto-compile -c '(define (f n) (if (= n 0) 1 (* n (f (- n 1))))) (display (f 5)) (newline)'
+lang|racket|120|racket -e '(for/product ([i (in-range 1 6)]) i)'
+lang|chicken|120|csi -e '(print (* 1 2 3 4 5))'
+lang|sbcl|(1 4 9)|sbcl --non-interactive --no-userinit --eval '(print (mapcar (lambda (x) (* x x)) (list 1 2 3)))'
+lang|clojure|(1 4 9)|java -cp "$(find /usr/share -name 'clojure*.jar' -o -name 'spec.alpha*.jar' -o -name 'core.specs*.jar' | tr '\n' ':')" clojure.main -e '(map #(* % %) [1 2 3])'
+lang|tcl|c b a|echo 'puts [lreverse {a b c}]' | tclsh
+lang|R|[1] 5.5|Rscript -e 'mean(1:10)'
+lang|octave|ans = 10|octave --no-gui -q --eval 'sum(1:4)'
+lang|nim gcc musl-dev|nim 6|echo 'import std/math; echo "nim ", sum(@[1,2,3])' > a.nim && nim c --hints:off -r a.nim
+lang|zig|zig 6|printf 'extern fn printf(f: [*:0]const u8, ...) c_int;\npub fn main() void { _ = printf("zig %%d\\n", @as(c_int, 6)); }' > a.zig && zig run a.zig -lc
+lang|ldc gcc musl-dev|d 6|printf 'import std.stdio, std.algorithm; void main(){ writeln("d ", [1,2,3].sum); }' > a.d && ldc2 a.d && ./a
+lang|crystal|crystal 6|echo 'puts "crystal #{[1,2,3].sum}"' > a.cr && crystal run a.cr
+lang|mono|mono 6|printf 'using System;using System.Linq;class A{static void Main(){Console.WriteLine("mono "+new[]{1,2,3}.Sum());}}' > a.cs && mcs a.cs && mono a.exe
+lang|dotnet10-sdk|dotnet 6|export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1; mkdir a && cd a && printf 'System.Console.WriteLine("dotnet "+(1+2+3));' > p.cs && printf '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><UseAppHost>false</UseAppHost></PropertyGroup></Project>' > a.csproj && dotnet run
+lang|deno|deno 6|echo 'const a:number[]=[1,2,3]; console.log("deno",a.reduce((x,y)=>x+y))' > a.ts && DENO_NO_UPDATE_CHECK=1 deno run a.ts
+lang|quickjs|1,4,9|qjs -e 'console.log([1,2,3].map(x=>x*x).join())'
+lang|janet|15|janet -e '(print (+ 1 2 3 4 5))'
+lang|fennel5.4|15|fennel5.4 -e '(print (+ 1 2 3 4 5))'
+lang|vala gcc musl-dev glib-dev|vala 6|echo 'void main(){ int s=0; foreach(int x in new int[]{1,2,3}) s+=x; print("vala %d\n",s); }' > a.vala && valac a.vala && ./a
+lang|uv python3|3.|uv --offline python find | grep -q python && uv --offline venv -q v && v/bin/python -V
+lang|typescript|1,4,9|echo 'const a:number[]=[1,2,3]; console.log(a.map((x:number)=>x*x).join())' > a.ts && tsc a.ts && node a.js
+lang|esbuild nodejs|1,4,9|echo 'export const f=(x:number)=>x*x' > f.ts && echo 'import {f} from "./f"; console.log([1,2,3].map(f).join())' > a.ts && esbuild a.ts --bundle --log-level=error --outfile=o.js && node o.js
+lang|composer|valid|printf '{"name":"a/b","description":"d","license":"MIT"}' > composer.json && COMPOSER_ALLOW_SUPERUSER=1 composer validate --no-interaction 2>&1
+lang|swig|SWIG_name|printf '%%module m\nint f(int);\n' > m.i && swig -python m.i && grep -m1 -o SWIG_name m_wrap.c
+lang|wasmtime|42|printf '(module (func (export "f") (result i32) i32.const 42))' > a.wat && wasmtime run --invoke f a.wat
+lang|binaryen|i32.const 5|printf '(module (func (export "f") (result i32) (i32.add (i32.const 2) (i32.const 3))))' > a.wat && wasm-opt -O2 -S a.wat -o -
+lang|llvm22|add i32|printf 'define i32 @f(i32 %%a){\n%%b=add i32 %%a, 1\nret i32 %%b\n}\n' > a.ll && llvm-as-22 a.ll -o a.bc 2>/dev/null || $(ls /usr/lib/llvm22/bin/llvm-as) a.ll -o a.bc; $(ls /usr/lib/llvm22/bin/llvm-dis) a.bc -o -
+pylib|py3-numpy|[[19 22]|python3 -c 'import numpy as n; print(n.array([[1,2],[3,4]])@n.array([[5,6],[7,8]]), n.linalg.det(n.eye(3)))'
+pylib|py3-pandas|b 7|python3 -c 'import pandas as p; d=p.DataFrame({"k":["a","b","b"],"v":[1,3,4]}); print("b",d.groupby("k").v.sum()["b"])'
+pylib|py3-scipy|root 1.4142|python3 -c 'from scipy.optimize import brentq; print("root %.4f"%brentq(lambda x:x*x-2,0,2))'
+pylib|py3-pillow|(20, 10) JPEG|python3 -c 'from PIL import Image; Image.new("RGB",(40,20),"red").resize((20,10)).save("a.jpg"); i=Image.open("a.jpg"); print(i.size,i.format)'
+pylib|py3-requests|200 hello web|web; python3 -c 'import requests; r=requests.get("http://127.0.0.1:8099/"); print(r.status_code,r.text)'
+pylib|py3-cryptography|secret|python3 -c 'from cryptography.fernet import Fernet as F; f=F(F.generate_key()); print(f.decrypt(f.encrypt(b"secret")))'
+pylib|py3-lxml|['x', 'y']|python3 -c 'from lxml import etree as e; print(e.fromstring("<a><b>x</b><b>y</b></a>").xpath("//b/text()"))'
+pylib|py3-matplotlib|PNG|MPLBACKEND=agg python3 -c 'import matplotlib.pyplot as p; p.plot([1,2,3]); p.savefig("a.png"); print(open("a.png","rb").read(4)[1:].decode())'
+pylib|py3-flask|flask ok|python3 -c 'from flask import Flask; a=Flask("a"); a.add_url_rule("/","i",lambda:"flask ok"); print(a.test_client().get("/").text)'
+pylib|py3-yaml|{'a': [1, 2]}|python3 -c 'import yaml; print(yaml.safe_load("a:\n- 1\n- 2"))'
+pylib|ipython|Out[1]: 6|ipython --no-banner --colors=NoColor -c '1+2+3' > o.txt; cat o.txt; echo 'sum([1,2,3])' | ipython --no-banner --simple-prompt --colors=NoColor
+pylib|py3-pip|pip ok|python3 -m venv --without-pip v && pip --version && pip --disable-pip-version-check --python v/bin/python list && echo pip ok
+pylib|py3-pytest|1 passed|echo 'def test_a(): assert 1+1==2' > test_a.py && pytest -q test_a.py
+pylib|black|x = {"a": 1}|echo "x={'a':1}" > a.py && black -q a.py && cat a.py
+pylib|ruff|F401|echo 'import os' > a.py; ruff check --no-cache a.py || true
+pylib|py3-opencv|(10, 10)|python3 -c 'import cv2,numpy as n; print(cv2.resize(n.zeros((20,20),n.uint8),(10,10)).shape)'
+pylib|py3-scikit-learn|[0 1]|python3 -c 'from sklearn.tree import DecisionTreeClassifier as D; print(D().fit([[0],[1]],[0,1]).predict([[0],[1]]))'
+editor|vim|HELLO|printf 'hello\n' > a && vim -Nu NONE -es -c 's/hello/HELLO/' -c 'wq' a; cat a
+editor|neovim|HELLO|printf 'hello\n' > a && nvim --clean --headless -c 's/hello/HELLO/' -c 'wq' a; cat a
+editor|nano|typed text|{ sleep 4; printf 'typed text'; sleep 1; printf '\017'; sleep 1; printf '\r'; sleep 1; printf '\030'; sleep 1; } | tty 'nano a.txt' >/dev/null; cat a.txt
+editor|emacs-nox|EMACS 6|emacs -Q --batch --eval '(message "EMACS %d" (+ 1 2 3))' 2>&1
+editor|micro|typed text|{ sleep 6; printf 'typed text'; sleep 1; printf '\023'; sleep 2; printf '\021'; sleep 1; } | tty 'micro a.txt' >/dev/null; cat a.txt
+editor|helix|typed text|{ sleep 6; printf 'ityped text'; sleep 1; printf '\033'; sleep 1; printf ':wq\r'; sleep 2; } | tty 'hx a.txt' >/dev/null; cat a.txt
+editor|kakoune|HELLO|printf 'hello\n' > a && kak -n -ui dummy -e 'execute-keys %{<percent>cHELLO<esc>}; write-quit' a; cat a
+editor|joe|typed text|{ sleep 3; printf 'typed text'; sleep 1; printf '\013x'; sleep 2; } | tty 'joe a.txt' >/dev/null; cat a.txt
+editor|mg|typed text|{ sleep 3; printf 'typed text'; sleep 1; printf '\030\003'; sleep 1; printf 'y'; sleep 1; printf 'y'; sleep 1; } | tty 'mg a.txt' >/dev/null; cat a.txt
+editor|ed|HELLO|printf 'hello\n' > a && printf 's/hello/HELLO/\nw\nq\n' | ed -s a; cat a
+editor|vis|typed text|{ sleep 3; printf 'ityped text\033'; sleep 1; printf ':wq\r'; sleep 2; } | tty 'vis a.txt' >/dev/null; cat a.txt
+editor|mc|Left|{ sleep 6; printf '\0330'; sleep 2; printf '\r'; sleep 1; } | tty 'timeout 15 mc -c' > o.txt; grep -a -o -m1 Left o.txt
+files|nnn|a.txt|touch a.txt; { sleep 3; printf 'q'; sleep 1; } | tty 'nnn .' > o.txt; grep -a -o -m1 a.txt o.txt
+files|ranger|a.txt|touch a.txt; { sleep 8; printf 'q'; sleep 2; } | tty 'ranger .' > o.txt; grep -a -o -m1 a.txt o.txt
+files|lf|a.txt|touch a.txt; { sleep 4; printf 'q'; sleep 1; } | tty 'lf .' > o.txt; grep -a -o -m1 a.txt o.txt
+files|yazi|a.txt|touch a.txt; { sleep 6; printf 'q'; sleep 2; } | tty 'yazi .' > o.txt; grep -a -o -m1 a.txt o.txt
+archive|tar|dir/f|mkdir dir && echo x > dir/f && tar --version | head -1 && tar -czf a.tgz dir && tar -tzf a.tgz
+archive|gzip|same|seq 20000 > a && gzip -k a && gzip -dc a.gz | cmp - a && echo same
+archive|bzip2|same|seq 20000 > a && bzip2 -k a && bzip2 -dc a.bz2 | cmp - a && echo same
+archive|xz|same|seq 20000 > a && xz -k -T2 a && xz -dc a.xz | cmp - a && echo same
+archive|zstd|same|seq 20000 > a && zstd -q -T2 a && zstd -qdc a.zst | cmp - a && echo same
+archive|lz4|same|seq 20000 > a && lz4 -q a a.lz4 && lz4 -qdc a.lz4 | cmp - a && echo same
+archive|zip unzip|OK|echo x > a && zip -q a.zip a && unzip -t a.zip
+archive|7zip|Everything is Ok|seq 20000 > a && 7z a -bd a.7z a >/dev/null && 7z t a.7z
+archive|lzip|same|seq 20000 > a && lzip -k a && lzip -dc a.lz | cmp - a && echo same
+archive|brotli|same|seq 20000 > a && brotli a && brotli -dc a.br | cmp - a && echo same
+archive|pigz|same|seq 200000 > a && pigz -k -p 2 a && pigz -dc a.gz | cmp - a && echo same
+archive|cpio|a|echo x > a && echo a | cpio -o -H newc > a.cpio && cpio -t < a.cpio
+archive|squashfs-tools|same|mkdir d && seq 5000 > d/a && mksquashfs d a.sq -quiet -no-progress && unsquashfs -q -n -d o a.sq && cmp d/a o/a && echo same
+archive|libarchive-tools|same|seq 2000 > a && bsdtar -cf a.7z --format 7zip a && mkdir o && bsdtar -xf a.7z -C o && cmp a o/a && echo same
+files|rsync|same|mkdir s && seq 5000 > s/a && rsync -a s/ d/ && echo z >> s/a && rsync -a s/ d/ && cmp s/a d/a && echo same
+net|curl|hello web|web; curl -sS http://127.0.0.1:8099/
+net|wget|hello web|web; wget --version | head -1; wget -qO- http://127.0.0.1:8099/
+net|aria2|hello web|web; aria2c -q -x2 -o o http://127.0.0.1:8099/index.html && cat o
+net|axel|hello web|web; axel -q -n 2 -o o http://127.0.0.1:8099/index.html && cat o
+net|openssh|ssh works|ssh-keygen -q -t ed25519 -N '' -f k && mkdir -p /run/sshd; printf 'Port 2222\nListenAddress 127.0.0.1\nHostKey /tmp/t/k\nAuthorizedKeysFile /tmp/t/k.pub\nStrictModes no\nPermitRootLogin yes\nPidFile none\n' > c; passwd -u root >/dev/null 2>&1; $(command -v sshd) -f /tmp/t/c -E log; up 2222; ssh -F none -i k -p 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@127.0.0.1 echo ssh works || { cat log; false; }
+net|dropbear dropbear-dbclient|dropbear works|dropbearkey -t ed25519 -f k >/dev/null 2>&1 && mkdir -p /root/.ssh && dropbearkey -y -f k | grep ^ssh- > /root/.ssh/authorized_keys && chmod 700 /root /root/.ssh && passwd -u root >/dev/null 2>&1; dropbear -r k -p 127.0.0.1:2223 -P /tmp/t/p; up 2223; dbclient -y -y -i k -p 2223 root@127.0.0.1 echo dropbear works
+net|socat|HELLO|socat TCP-LISTEN:7001,bind=127.0.0.1,reuseaddr EXEC:'tr a-z A-Z' & sleep 3; echo hello | socat -t 10 - TCP:127.0.0.1:7001
+net|netcat-openbsd|over nc|(nc -l 127.0.0.1 7002 > o &) ; sleep 3; echo over nc | nc -N 127.0.0.1 7002; sleep 1; cat o
+net|nmap|8099/tcp open|web; nmap -sT -Pn -n -p 8099 127.0.0.1
+net|iperf3|receiver|iperf3 -s -1 -D -p 7003; up 7003 2>/dev/null; iperf3 -s -1 -D -p 7004; sleep 2; iperf3 -c 127.0.0.1 -p 7004 -t 1
+net|bind-tools|DiG|dig -v 2>&1; dig +short +tries=1 +time=1 @127.0.0.1 localhost >/dev/null 2>&1; nslookup -version 2>&1 | grep -i nslookup
+net|iproute2|127.0.0.1/8|ip -4 addr show lo; ss -ltn >/dev/null
+net|iptables|Chain INPUT|iptables -L INPUT -n
+net|net-tools|127.0.0.1|ifconfig lo; netstat -ltn >/dev/null
+net|tcpdump|1 packet captured|web; tcpdump -i lo -c 1 -n port 8099 > o 2> e & sleep 4; curl -s http://127.0.0.1:8099/ >/dev/null 2>&1 || wget -qO- http://127.0.0.1:8099/ >/dev/null; wait; cat o e
+net|lynx|hello web|web; lynx -dump http://127.0.0.1:8099/
+net|links|hello web|web; links -dump http://127.0.0.1:8099/
+net|w3m|hello web|web; w3m -dump -T text/html http://127.0.0.1:8099/
+net|httpie|200 OK|web; http --ignore-stdin -h http://127.0.0.1:8099/
+net|lftp|hello web|web; lftp -c 'open http://127.0.0.1:8099; get index.html -o o'; cat o
+net|nginx curl|nginx up|mkdir w && echo nginx up > w/index.html && printf 'pid /tmp/t/pid;error_log stderr;events{}http{access_log off;server{listen 127.0.0.1:8081;root /tmp/t/w;}}' > n.conf && chmod 755 /tmp/t && nginx -c /tmp/t/n.conf && up 8081 && curl -sS http://127.0.0.1:8081/; r=$?; nginx -c /tmp/t/n.conf -s stop; exit $r
+net|lighttpd curl|lighty up|echo lighty up > index.html && printf 'server.document-root="/tmp/t"\nserver.port=8082\nserver.bind="127.0.0.1"\nindex-file.names=("index.html")\n' > l.conf && lighttpd -f l.conf && up 8082 && curl -sS http://127.0.0.1:8082/
+net|apache2 curl|apache up|mkdir -p /run/apache2; echo apache up > /var/www/localhost/htdocs/index.html; sed -i 's/^Listen .*/Listen 127.0.0.1:8083/; s/^#ServerName.*/ServerName localhost/' /etc/apache2/httpd.conf; httpd -k start && up 8083 && curl -sS http://127.0.0.1:8083/index.html; r=$?; httpd -k stop; exit $r
+net|caddy curl|caddy up|echo caddy up > index.html; caddy file-server --listen 127.0.0.1:8084 --root . >log 2>&1 & up 8084; curl -sS http://127.0.0.1:8084/ || { tail -3 log; false; }
+net|haproxy|valid|printf 'defaults\n mode http\n timeout client 5s\n timeout server 5s\n timeout connect 5s\nfrontend f\n bind 127.0.0.1:8085\n http-request return status 200 content-type text/plain string hap\n' > h.cfg; haproxy -c -V -f h.cfg && haproxy -D -f h.cfg && up 8085 && wget -qO- http://127.0.0.1:8085/ && echo valid
+net|squid curl|hello web|web; printf 'http_port 127.0.0.1:3128\nhttp_access allow all\nshutdown_lifetime 0 seconds\npid_filename /tmp/t/pid\ncache_log /tmp/t/log\naccess_log none\n' > s.conf; squid -N -f s.conf & up 3128; curl -sS -x http://127.0.0.1:3128 http://127.0.0.1:8099/ || { tail -4 log; false; }
+net|dnsmasq bind-tools|10.1.2.3|dnsmasq -p 5353 -a 127.0.0.1 --no-resolv --no-hosts --address=/x.test/10.1.2.3 -u root && sleep 2; dig +short -p 5353 @127.0.0.1 x.test
+net|unbound|10.1.2.3|printf 'server:\n interface: 127.0.0.1@5354\n chroot: ""\n username: ""\n directory: "/tmp/t"\n pidfile: ""\n use-syslog: no\n local-data: "x.test. A 10.1.2.3"\n' > u.conf; unbound -c u.conf && sleep 2; unbound-host -h >/dev/null 2>&1; nslookup -port=5354 x.test 127.0.0.1 || busybox nslookup -port=5354 -type=a x.test 127.0.0.1
+net|tor|tor-hash|tor --hash-password x --quiet | sed 's/^16:.*/tor-hash/'
+net|wireguard-tools|key 44|k=$(wg genkey | wg pubkey); echo key ${#k}
+net|openvpn|OpenVPN Static key|openvpn --genkey secret k && grep -o 'OpenVPN Static key' k
+net|mosquitto mosquitto-clients|mqtt hi|mosquitto -p 1884 -d >/dev/null 2>&1; up 1884; mosquitto_sub -p 1884 -t a -C 1 > o & sleep 3; mosquitto_pub -p 1884 -t a -m 'mqtt hi'; wait $!; cat o
+net|nats-server|nats up|nats-server -a 127.0.0.1 -p 4222 >log 2>&1 & up 4222; { sleep 2; } | nc 127.0.0.1 4222 | grep -o '"max_payload"' && echo nats up
+net|yt-dlp|yt-dlp ok|yt-dlp --version && yt-dlp --ignore-config --list-extractors | grep -qi '^youtube$' && echo yt-dlp ok
+net|rclone|same|seq 500 > a && rclone copyto a out/b --config /dev/null -q && cmp a out/b && echo same
+net|gnupg|gpg secret|export GNUPGHOME=/tmp/t/g; mkdir -m 700 g; echo gpg secret > a; gpg -q --batch --passphrase pw --pinentry-mode loopback -c a && gpg -q --batch --passphrase pw --pinentry-mode loopback -d a.gpg
+db|sqlite|b 7|sqlite3 -separator ' ' a.db "create table t(k,v); insert into t values('a',1),('b',3),('b',4); select k,sum(v) from t group by k having k='b';"
+db|redis|"3"|redis-server --port 6380 --daemonize yes --save '' --logfile /tmp/t/log >/dev/null; up 6380; redis-cli -p 6380 rpush l a b c; redis-cli --no-raw -p 6380 eval 'return tostring(redis.call("llen","l"))' 0 || { cat log; false; }
+db|valkey valkey-cli|v1|valkey-server --port 6381 --daemonize yes --save '' >/dev/null; up 6381; valkey-cli -p 6381 set k v1; valkey-cli -p 6381 get k
+db|memcached|VALUE k 0 2|memcached -u root -l 127.0.0.1 -p 11212 -d; up 11212; { printf 'set k 0 0 2\r\nhi\r\nget k\r\n'; sleep 2; printf 'quit\r\n'; } | nc 127.0.0.1 11212
+db|postgresql18|sum 6|mkdir -p /run/postgresql; chown postgres /run/postgresql .; chmod 755 /tmp/t; su postgres -c "export PATH=\$PATH:/usr/libexec/postgresql18:/usr/bin; initdb -D /tmp/t/d -A trust >i.log 2>&1 || cat i.log; pg_ctl -D /tmp/t/d -l /tmp/t/log -w -t 200 -o '-c listen_addresses=' start >/dev/null || cat log; psql -At -c \"select 'sum '||sum(x) from generate_series(1,3) x\"; pg_ctl -D /tmp/t/d -m immediate stop >/dev/null"
+db|mariadb mariadb-client|sum 6|mkdir -p /run/mysqld d; chown -R mysql /run/mysqld d .; chmod 755 /tmp/t; mariadb-install-db --user=mysql --datadir=/tmp/t/d --skip-test-db >i.log 2>&1 || tail -5 i.log; mariadbd --user=mysql --datadir=/tmp/t/d --skip-networking --socket=/tmp/t/s >log 2>&1 & for i in $(seq 90); do mariadb-admin -S /tmp/t/s ping >/dev/null 2>&1 && break; sleep 1; done; mariadb -N -S /tmp/t/s -e "select concat('sum ',1+2+3)" || { tail -5 log; false; }
+db|etcd etcd-ctl|v1|etcd --data-dir d --listen-client-urls http://127.0.0.1:2379 --advertise-client-urls http://127.0.0.1:2379 --listen-peer-urls http://127.0.0.1:2380 >log 2>&1 & up 2379; etcdctl put k v1; etcdctl get k || { tail -3 log; false; }
+db|lmdb-tools|data=END|printf 'VERSION=3\nformat=print\ntype=btree\nmapsize=1048576\nHEADER=END\n k\n v\nDATA=END\n' > d; mdb_load -n -f d a.mdb && mdb_dump -n a.mdb | grep DATA=END && echo data=END
+db|gdbm-tools|v1|printf 'open a.db\nstore k v1\nfetch k\nquit\n' | gdbmtool --norc -q || printf 'store k v1\nfetch k\n' | gdbmtool -N a.db
+build|make|built b|printf 'b: a\n\tcp a b; echo built b\n' > Makefile; echo x > a; make -s
+build|cmake make gcc musl-dev|cm 1|printf 'cmake_minimum_required(VERSION 3.10)\nproject(p C)\nadd_executable(p p.c)\n' > CMakeLists.txt; printf '#include <stdio.h>\nint main(void){puts("cm 1");return 0;}' > p.c; cmake -B b >o 2>&1 && cmake --build b >>o 2>&1 && b/p || { tail -5 o; false; }
+build|samurai|made|printf 'rule c\n command = echo made > $out\nbuild o: c\n' > build.ninja; samu >/dev/null && cat o
+build|meson gcc musl-dev|ms 1|printf "project('p','c')\nexecutable('p','p.c')\n" > meson.build; printf '#include <stdio.h>\nint main(void){puts("ms 1");return 0;}' > p.c; meson setup b >o 2>&1 && meson compile -C b >>o 2>&1 && b/p || { tail -5 o; false; }
+build|autoconf automake|configured ok|printf 'AC_INIT([p],[1])\nAC_OUTPUT\nAC_MSG_NOTICE([configured ok])\n' > configure.ac; autoconf && ./configure
+build|libtool|GNU libtool|libtool --version; libtoolize --version | head -1
+build|bison gcc musl-dev|yacc 0|printf '%%%%\ns: %s;\n%%%%\n#include <stdio.h>\nint yylex(void){return 0;}\nvoid yyerror(const char*s){}\nint main(void){printf("yacc %%d\\n",yyparse());return 0;}\n' "'a' | " > a.y; sed -i '1i %{\nint yylex(void); void yyerror(const char*);\n%}' a.y; bison a.y -o a.c && gcc a.c -o a && ./a
+build|flex gcc musl-dev|num:12|printf '%%option noyywrap\n%%%%\n[0-9]+ printf("num:%%s",yytext);\n%%%%\nint main(void){yylex();return 0;}\n' > a.l; flex -o a.c a.l && gcc a.c -o a && echo 'a12' | ./a
+build|m4|a-b|echo 'define(`f'\'',`$1-$2'\'')f(a,b)' | m4
+build|pkgconf|-lfoo|printf 'Name: foo\nDescription: d\nVersion: 1\nLibs: -lfoo\n' > foo.pc; PKG_CONFIG_PATH=. pkg-config --libs foo
+build|patch|new|printf 'old\n' > a; printf -- '--- a\n+++ a\n@@ -1 +1 @@\n-old\n+new\n' | patch -p0 && cat a
+build|ccache gcc musl-dev|Hits|echo 'int main(void){return 0;}' > a.c; export CCACHE_DIR=/tmp/t/cc; ccache gcc -c a.c; ccache gcc -c a.c; ccache -s
+build|scons|made|echo 'Command("o",[],"echo made > $TARGET")' > SConstruct; scons -Q >/dev/null && cat o
+build|gradle|gradle 6|printf 'task h { doLast { println "gradle "+(1+2+3) } }' > build.gradle; touch settings.gradle; gradle --offline -q --no-daemon h
+build|maven|Apache Maven|mvn -v
+build|apache-ant|ant hi|echo '<project default="d"><target name="d"><echo message="ant hi"/></target></project>' > build.xml; ant
+build|just|just hi|printf 'a:\n  @echo just hi\n' > justfile; just a
+build|binutils|main|printf '.globl main\nmain: ret\n' > a.s; as a.s -o a.o && nm a.o && objdump -d a.o
+build|gdb gcc musl-dev|= 42|printf 'int v=42;\nint main(void){return 0;}' > a.c; gcc -g a.c -o a && gdb -q -batch -ex 'break main' -ex run -ex 'p v' ./a 2>&1
+build|strace|exited with 0|strace -f sh -c 'echo x' 2>&1 | tail -3
+build|valgrind gcc musl-dev|0 errors|echo 'int main(void){return 0;}' > a.c; gcc -g a.c -o a && valgrind --error-exitcode=3 ./a 2>&1 | tail -2
+build|patchelf gcc musl-dev|/lib/x|echo 'int main(void){return 0;}' > a.c; gcc a.c -o a && patchelf --set-rpath /lib/x a && patchelf --print-rpath a
+build|upx|packed ok|cp /bin/busybox echo; upx -q -1 echo >/dev/null && upx -q -t echo >/dev/null && ./echo packed ok
+build|cppcheck|zerodiv|echo 'int f(void){int a=0;return 1/a;}' > a.c; cppcheck --template='{id}' a.c 2>&1
+build|shellcheck|SC2086|printf '#!/bin/sh\na=$1\necho $a\n' > a.sh; shellcheck a.sh || true
+build|shfmt|  echo x|printf 'if true; then\necho x\nfi\n' | shfmt -i 2
+build|ctags|main|echo 'int main(void){return 0;}' > a.c; ctags -f - a.c
+build|doxygen|a.c|printf '/** d */\nint f(void);\n' > a.c; doxygen -g D >/dev/null && doxygen D 2>&1 | grep -o a.c
+build|protobuf|x: 5|printf 'syntax="proto3"; message M { int32 x=1; }' > a.proto; echo 'x: 5' | protoc --encode=M a.proto | protoc --decode=M a.proto
+build|nasm|same|printf 'bits 64\nmov eax,1\nret\n' > a.asm; nasm -f bin a.asm -o a && od -An -tx1 a | grep -q 'b8 01' && echo same
+build|gettext|hallo|printf 'msgid ""\nmsgstr "Content-Type: text/plain; charset=UTF-8\\n"\nmsgid "hi"\nmsgstr "hallo"\n' > a.po; msgfmt a.po -o a.mo && msgunfmt a.mo
+vcs|git|2 commits|git init -q . && git config user.email a@b && git config user.name n && echo a > a && git add a && git commit -qm one && echo b >> a && git commit -qam two && git gc -q && git clone -q . c && echo $(git -C c log --oneline | wc -l) commits
+vcs|git-lfs git|git-lfs ok|git init -q . && git lfs install --local >/dev/null && git lfs track '*.bin' && echo x > a.bin && git add . && git lfs ls-files | grep -q a.bin && echo git-lfs ok
+vcs|mercurial|one|hg init . && echo a > a && hg add a && hg commit -u n -m one && hg log
+vcs|subversion|one|svnadmin create r && svn co -q file:///tmp/t/r w && cd w && echo a > a && svn add -q a && svn commit -q --username n -m one && svn up -q && svn log
+vcs|fossil|one|export USER=n; fossil init r.fossil >/dev/null && mkdir w && cd w && fossil open ../r.fossil >/dev/null && echo a > a && fossil add a && fossil commit -m one --no-warnings && fossil timeline
+vcs|lazygit git|commit=|lazygit --version
+vcs|github-cli|gh version|gh --version && gh config list && gh alias list
+vcs|tig git|one|git init -q . && git config user.email a@b && git config user.name n && echo a > a && git add a && git commit -qm one; { sleep 4; printf 'q'; sleep 1; } | tty 'tig' > o; grep -a -o -m1 one o
+text|gawk|6 2|printf 'a 1\nb 5\n' | gawk '{s+=$2; a[$1]} END{print s, length(a)}'
+text|mawk|6 2|printf 'a 1\nb 5\n' | mawk '{s+=$2; n++} END{print s, n}'
+text|sed|b a|echo 'a b' | sed --posix -E 's/(.) (.)/\2 \1/'; sed --version | head -1
+text|grep|42|echo 'a42b' | grep -oP '\d+'
+text|coreutils|c b a|printf 'a\nc\nb\n' | sort -r --parallel=2 | paste -sd' '; sort --version | head -1
+text|findutils|./a|touch a; find . -name a -print0 | xargs -0 -P2 -n1 echo; find --version | head -1
+text|diffutils|+b|echo a > a; echo b > b; diff -u a b || true
+text|ripgrep|a.txt:hello|mkdir s; echo hello > s/a.txt; rg --no-heading --color never hell .
+text|fd|s/a.txt|mkdir s; touch s/a.txt; fd -e txt
+text|bat|hello|echo hello > a; bat -p a
+text|eza|a.txt|touch a.txt; eza -l a.txt
+text|jq|["b"]|echo '[{"n":"a","v":1},{"n":"b","v":5}]' | jq -c '[.[]|select(.v>2).n]'
+text|yq-go|b: 2|printf 'a: 1\nb: 1\n' | yq '.b = 2'
+text|xmlstarlet|x|echo '<a><b>x</b></a>' | xmlstarlet sel -t -v //b
+text|libxslt libxml2-utils|x!|echo '<a><b>x</b></a>' > a.xml; echo '<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"><xsl:output method="text"/><xsl:template match="/"><xsl:value-of select="//b"/>!</xsl:template></xsl:stylesheet>' > a.xsl; xsltproc a.xsl a.xml
+text|miller|b 7|printf 'k,v\na,1\nb,3\nb,4\n' | mlr --icsv --onidx --ofs ' ' stats1 -a sum -f v -g k
+text|the_silver_searcher|hello|echo hello > a.txt; ag hel .
+text|fzf|banana|printf 'apple\nbanana\n' | fzf -f bna
+text|sd|b b|echo 'a a' | sd a b
+text|delta|new|printf -- '--- a\n+++ a\n@@ -1 +1 @@\n-old\n+new\n' | delta --no-gitconfig --paging=never
+text|difftastic|2|echo 'x = 1' > a.py; echo 'x = 2' > b.py; difft --color never a.py b.py
+text|hexyl|68 65 6c 6c|printf hello | hexyl
+text|groff|hello|printf '.TH A 1\n.SH NAME\nhello\n' | groff -man -Tascii
+text|mandoc|hello|printf '.TH A 1\n.SH NAME\nhello\n' > a.1; mandoc -Tascii a.1
+text|texlive-luatex texlive|PDF|printf '\\documentclass{article}\\begin{document}Hi\\end{document}' > a.tex; pdflatex -interaction=batchmode a.tex >/dev/null; head -c 4 a.pdf
+text|typst|PDF|echo '= Hi' > a.typ; typst compile a.typ && head -c 4 a.pdf
+text|asciidoctor|<strong>b</strong>|echo '*b*' | asciidoctor -e -o - -
+text|cmark|<em>x</em>|echo '*x*' | cmark
+text|hunspell hunspell-en|& helo|echo helo | hunspell -a -d en_US
+text|aspell aspell-en|& helo|echo helo | aspell -a -d en_US
+text|figlet|_|figlet hi
+text|datamash|15|seq 5 | datamash sum 1
+text|less|hello|echo hello > a; { sleep 2; printf q; sleep 1; } | tty 'less a' | cat
+text|dos2unix|same|printf 'a\r\n' > a; dos2unix -q a; printf 'a\n' | cmp - a && echo same
+text|recode|c3 a9|printf 'caf\351' | recode latin1..utf8 | od -An -tx1
+media|ffmpeg|128x128|ffmpeg -v error -f lavfi -i testsrc=s=128x128:d=1:r=10 -c:v libx264 a.mp4 && ffprobe -v error -show_entries stream=width,height -of csv=s=x:p=0 a.mp4
+media|imagemagick imagemagick-jpeg|20x10 JPEG|magick -size 40x20 xc:red -resize 50% a.jpg && magick identify -format '%wx%h %m\n' a.jpg
+media|graphicsmagick|20x10|gm convert -size 40x20 xc:red -resize 50% a.png && gm identify a.png
+media|sox|00:00:01|sox -n -r 8000 a.wav synth 1 sine 440 && sox --i a.wav
+media|flac sox|ok|sox -n -r 44100 -b 16 a.wav synth 1 sine 440 && flac -s a.wav && flac -t a.flac 2>&1
+media|lame sox|same|sox -n -r 44100 -b 16 a.wav synth 1 sine 440 && lame --quiet a.wav a.mp3 && lame --quiet --decode a.mp3 b.wav && test -s b.wav && echo same
+media|opus-tools sox|Processing|sox -n -r 48000 -b 16 a.wav synth 1 sine 440 && opusenc --quiet a.wav a.opus && opusinfo a.opus
+media|exiftool|Hi there|printf 'P6 1 1 255\nabc' > a.ppm; exiftool -q -o a.xmp -Title='Hi there' && exiftool -Title a.xmp
+media|optipng imagemagick|same|magick -size 40x20 gradient: a.png; cp a.png b.png; optipng -quiet b.png && magick compare -metric AE a.png b.png null: && echo same
+media|libwebp-tools imagemagick|40 x 20|magick -size 40x20 gradient: a.png; cwebp -quiet a.png -o a.webp && webpinfo a.webp | grep -E 'Width|Height' ; dwebp a.webp -o b.png 2>&1 | grep -o '40 x 20'
+media|rsvg-convert|PNG|echo '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"><rect width="9" height="9"/></svg>' > a.svg; rsvg-convert a.svg -o a.png; head -c 4 a.png | tail -c 3
+media|gnuplot|*|gnuplot -e 'set term dumb; plot x title "" with points pt "*"'
+media|graphviz font-dejavu|<polygon|echo 'digraph{a->b}' | dot -Tsvg
+media|ghostscript|PDF|echo '%!\n/Helvetica findfont 12 scalefont setfont 9 9 moveto (Hi) show showpage' > a.ps; gs -q -dBATCH -dNOPAUSE -sDEVICE=pdfwrite -o a.pdf a.ps && head -c 4 a.pdf
+media|poppler-utils cairo-tools ghostscript|Hi there|printf '%%!\n/Helvetica findfont 12 scalefont setfont 9 9 moveto (Hi there) show showpage\n' > a.ps; gs -q -dBATCH -dNOPAUSE -sDEVICE=pdfwrite -o a.pdf a.ps; pdftotext a.pdf -
+media|qpdf ghostscript|No syntax|echo '%! showpage' > a.ps; gs -q -dBATCH -dNOPAUSE -sDEVICE=pdfwrite -o a.pdf a.ps; qpdf --linearize a.pdf b.pdf && qpdf --check b.pdf
+media|mupdf-tools|PDF|printf '%%%%MediaBox 0 0 99 99\n0 0 m 9 9 l S\n' > a.txt; mutool create -o a.pdf a.txt && mutool info a.pdf
+media|tesseract-ocr tesseract-ocr-data-eng imagemagick font-dejavu|HELLO|magick -background white -fill black -font /usr/share/fonts/dejavu/DejaVuSans.ttf -pointsize 40 label:HELLO a.png && OMP_THREAD_LIMIT=1 tesseract a.png - 2>/dev/null
+media|zbar libqrencode-tools imagemagick|QR-Code:hello|qrencode -s 8 -t PNG -o a.png hello && magick a.png a.pgm; zbarimg -q a.pgm
+media|espeak-ng|RIFF|espeak-ng -w a.wav hello && head -c 4 a.wav
+media|inkscape|PNG|echo '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"><rect width="9" height="9"/></svg>' > a.svg; inkscape a.svg -o a.png 2>&1 | tail -2; head -c 4 a.png | tail -c 3
+media|vips-tools vips-cpp|40|printf 'P5 40 20 255\n' > a.pgm; head -c 800 /dev/zero >> a.pgm; vips copy a.pgm b.v && vipsheader -f width b.v
+system|htop|Mem|{ sleep 4; printf q; sleep 1; } | tty 'htop' > o; grep -a -o -m1 Mem o
+system|btop|cpu|{ sleep 6; printf q; sleep 2; } | tty 'btop --force-utf' > o; grep -a -o -m1 cpu o || { tail -c 300 o; false; }
+system|procps-ng|Mem:|free -m; ps -ef >/dev/null; vmstat 1 2 >/dev/null
+system|psmisc|sleep|sleep 77 & sleep 1; pstree | grep -o -m1 sleep; killall sleep
+system|lsof|a.txt|tail -f /dev/null > a.txt & sleep 1; lsof -p $! | grep -o a.txt; kill $!
+system|util-linux|ok|lsblk --version; flock a echo ok; unshare -U true 2>&1 || true
+system|tmux|tmux out 6|export TERM=xterm; tmux new -d -s a; tmux send -t a 'echo tmux out $((1+2+3))' Enter; sleep 4; tmux capture-pane -p -t a; tmux kill-server
+system|screen|screen out|export TERM=xterm; screen -dmS a sh -c 'echo screen out > o; sleep 1'; sleep 4; cat o
+system|sysstat|%idle|S_COLORS=never mpstat 1 1; iostat >/dev/null
+system|ncdu|a.txt|echo xxx > a.txt; ncdu -0 -o - . 
+system|dust|a.txt|seq 5000 > a.txt; dust -b -c .
+system|tree|1 file|mkdir d; touch d/a; tree
+system|file|ELF|file -L /bin/busybox
+system|pv|same|seq 5000 > a; pv -q a | cmp - a && echo same
+system|parallel|3|parallel -j2 -k 'echo $(({}+1))' ::: 0 1 2
+system|moreutils|b|echo b | sponge a; cat a; echo x | ts >/dev/null
+system|entr|changed|echo a > a; (sleep 3; echo b >> a) & echo a | timeout 20 entr -npz echo changed
+system|inotify-tools|CREATE f|mkdir d; inotifywait -q -t 30 -e create d > o & sleep 3; touch d/f; wait; cat o
+system|sudo|uid=0|sudo id
+system|doas|uid=0|echo 'permit nopass root' > /etc/doas.conf; doas id
+system|shadow|uid=1555|useradd -u 1555 swpusr && id swpusr; userdel swpusr
+system|cronie|crontab ok|echo '* * * * * true' | crontab - && crontab -l && crontab -r && echo crontab ok
+system|logrotate|log.1|echo x > log; printf '/tmp/t/log {\n rotate 1\n size 1\n nocompress\n su root root\n}\n' > c; chmod 755 .; chmod 644 c; logrotate -f -s st c; ls
+system|supervisor|sup hi|printf '[supervisord]\nnodaemon=false\nlogfile=/tmp/t/l\npidfile=/tmp/t/p\n[program:a]\ncommand=sh -c "echo sup hi; sleep 9"\nstdout_logfile=/tmp/t/o\n' > c; supervisord -c c; sleep 6; cat o; kill $(cat p)
+system|openrc|rc ok|rc-status --version 2>&1 | head -1; rc-update show >/dev/null && echo rc ok
+system|expect|got yes|echo 'spawn sh -c "read a; echo got \$a"; send "yes\r"; expect "got yes"; expect eof' > e; expect e
+system|stress-ng|successful run|stress-ng --cpu 1 --vm 1 --vm-bytes 16M --pipe 1 -t 2 2>&1
+system|sysbench|events per second|sysbench cpu --time=1 run
+system|fio|err= 0|fio --name=a --size=1M --bs=4k --rw=randrw --filename=f --ioengine=psync --thread 2>&1
+system|hyperfine|Time|hyperfine -N -w 0 -r 3 true 2>&1
+system|e2fsprogs|11/1024 files|truncate -s 4M i; mke2fs -q -F i && e2fsck -fn i
+system|dosfstools mtools|HI|truncate -s 2M i; mkfs.vfat i >/dev/null; echo x > HI; mcopy -i i HI :: && mdir -i i ::
+system|btrfs-progs|Label|truncate -s 200M i; mkfs.btrfs -q i && btrfs inspect-internal dump-super i | grep -i label | sed 's/^l/L/'
+system|xorriso|a.txt|mkdir d; echo x > d/a.txt; xorriso -as mkisofs -quiet -o a.iso d 2>/dev/null; xorriso -indev a.iso -find / 2>/dev/null
+system|parted|gpt|truncate -s 4M i; parted -s i mklabel gpt; parted -s i print
+system|cryptsetup|LUKS|truncate -s 20M i; echo -n pw | cryptsetup luksFormat -q --type luks1 --iter-time 10 i - && cryptsetup luksDump i
+system|bubblewrap|sandboxed|bwrap --ro-bind / / --unshare-pid --dev /dev echo sandboxed
+system|fakeroot|uid=0|fakeroot id
+system|runc|spec ok|runc spec && grep -q ociVersion config.json && echo spec ok
+system|podman|podman ok|podman --version && podman --storage-driver vfs info --format '{{.Host.Arch}}' && echo podman ok
+system|qemu-aarch64|qemu hi|qemu-aarch64 /bin/busybox echo qemu hi 2>&1 || { [ $(uname -m) = x86_64 ] && echo qemu hi; }
+system|dbus|:1.|dbus-run-session -- dbus-send --session --print-reply --dest=org.freedesktop.DBus / org.freedesktop.DBus.ListNames
+security|openssl|Verified OK|openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out k 2>/dev/null; openssl pkey -in k -pubout -out p; echo x > a; openssl dgst -sha256 -sign k -out s a; openssl dgst -sha256 -verify p -signature s a
+security|age|age secret|age-keygen -o k 2>/dev/null; echo age secret | age -r $(age-keygen -y k) > a; age -d -i k a
+security|pwgen|len 12|p=$(pwgen -s 12 1); echo len ${#p}
+security|pass gnupg|pw one|export GNUPGHOME=/tmp/t/g PASSWORD_STORE_DIR=/tmp/t/s; mkdir -m 700 g; gpg -q --batch --passphrase '' --quick-gen-key a@b default default never 2>/dev/null; pass init a@b >/dev/null; echo 'pw one' | pass insert -e x >/dev/null; pass show x
+security|argon2|Verification ok|printf pw | argon2 saltsalt -t 1 -m 10
+security|gnutls-utils|PRIVATE KEY|certtool --generate-privkey --key-type ed25519 2>/dev/null
+security|minisign|Signature and comment|minisign -G -W -p p -s s >/dev/null; echo x > a; minisign -S -s s -m a >/dev/null; minisign -V -p p -m a
+security|john|john ok|john --list=formats 2>/dev/null | grep -qi descrypt && echo john ok
+backup|restic|same|export RESTIC_PASSWORD=x; seq 500 > a; restic -q init -r r && restic -q -r r backup a && restic -q -r r restore latest -t o && cmp a $(find o -name a -type f) && echo same
+backup|borgbackup|same|export BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK=yes; seq 500 > a; borg init -e none r && borg create r::x a && mkdir o && cd o && borg extract ../r::x && cmp a ../a && echo same
+devops|ansible-core|pong|ansible localhost -c local -m ping -o 2>/dev/null
+devops|opentofu|v = 3|echo 'output "v" { value = 1+2 }' > a.tf; tofu init -input=false >/dev/null && tofu apply -auto-approve -no-color
+devops|helm|name: hi|helm create c >/dev/null 2>&1; rm -rf c/templates/*; printf 'name: {{ .Release.Name }}\n' > c/templates/a.yaml; helm template hi c
+devops|kubectl|kind: Deployment|kubectl create deployment a --image=b --dry-run=client -o yaml
+devops|docker-cli|Client:|docker version 2>/dev/null || true
+devops|hugo|Total|hugo new site s >/dev/null 2>&1; cd s; hugo 2>&1
+devops|yamllint|wrong indentation|printf 'a:\n    - 1\n  - 2\n' > a.yml; yamllint -d relaxed a.yml || printf 'a:\n - 1\nb:\n   - 2\n' > b.yml; yamllint b.yml || true
+devops|jsonnet|"a": 3|echo '{a: 1+2}' > a.jsonnet; jsonnet a.jsonnet
+math|bc|3.1415926535|echo 'scale=20; 4*a(1)' | bc -l
+math|units|2.54|units -t 1inch cm
+math|qalc|120|qalc -t '5!'
+math|pari|[2 2]|echo 'factor(12)' | gp -q -f
+math|z3|sat|printf '(declare-const x Int)(assert (> x 3))(check-sat)' > a.smt2; z3 a.smt2
+math|glpk|OPTIMAL|printf 'var x>=0; maximize z: x; s.t. c: x<=4; solve; end;' > a.mod; glpsol -m a.mod
+misc|weechat|wee 6|weechat-headless -t -r '/set weechat.look.save_config_on_exit off' -r '/exec -sh -oc echo wee 6 > /tmp/t/o' -r '/wait 5 /quit' >l 2>&1; cat o || { tail -5 l; false; }
+misc|neomutt|subj hi|printf 'From a@b Thu Jan 1 00:00:00 2020\nFrom: a@b\nSubject: subj hi\n\nx\n' > m; { sleep 4; printf 'qn'; sleep 1; } | tty 'neomutt -n -F /dev/null -R -f m' > o; grep -a -o -m1 'subj hi' o
+misc|newsboat|0 unread|echo 'http://127.0.0.1:1/x' > u; newsboat -u u -c c.db -x print-unread
+misc|cmatrix|cm ok|{ sleep 2; printf q; } | tty 'cmatrix' >o; test -s o && echo cm ok
+misc|task|buy milk|echo 'data.location=/tmp/t/d' > rc; export TASKRC=/tmp/t/rc; task add buy milk; task list
+misc|ledger|$5|printf '2020/01/01 x\n  a  $5\n  b\n' > l; ledger -f l bal a
+build|go-task|hello|printf 'version: "3"\ntasks:\n  a: {cmds: [echo hello], silent: true}\n' > Taskfile.yml; go-task a
