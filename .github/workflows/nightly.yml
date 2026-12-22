@@ -11,7 +11,9 @@ on:
   pull_request:
     paths: ['.github/workflows/nightly.yml', 'tests/nightly/**']
 permissions: { contents: read }
-concurrency: { group: 'nightly-${{ github.event_name }}-${{ github.ref }}', cancel-in-progress: "${{ github.event_name == 'pull_request' }}" }
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: nightly-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
 jobs:
   compat: { uses: ./.github/workflows/compat-score.yml }
   realbench: { uses: ./.github/workflows/realbench-ci.yml }
