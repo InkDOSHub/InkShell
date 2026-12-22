@@ -1,0 +1,32 @@
+name: ICD-CALLCOST ns per recorded Vulkan call in the guest
+# Item ICD-CALLCOST (manager 22/12): tests/vk-callcost/cc.c in the page's Linux with ?vk=1: per call kind, ns through the
+# loader and the guest ICD, vs an empty loader-dispatched call and a bare record append. tests/vk-callcost.mjs
+on:
+  push:
+    branches: ['claude/icd-callcost-*', 'claude/jit2-*']
+    paths: ['tests/vk-callcost.mjs', 'tests/vk-callcost/**', '.github/workflows/vk-callcost.yml', 'vendor/kwvk-icd/**', 'vendor/unkernel-jit2/**']
+  workflow_dispatch:
+    inputs:
+      variants: { description: 'default, hot0 (KWVK_HOT=0), NAME@QUERY', default: 'default,hot0' }
+jobs:
+  callcost:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: build the bench (Alpine aarch64)
+        run: |
+          sudo apt-get install -y -q lld >/dev/null
+          sh tests/vk-callcost/build.sh cc && ls -l cc && gzip -9c cc | base64 -w0 > cc.b64
+      - name: Playwright 1.65.1 (Chromium)
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps chromium'
+      - name: ICD-CALLCOST [CI-Chromium]
+        timeout-minutes: 70
+        env: { HEADED: '1', VARIANTS: "${{ github.event.inputs.variants || (startsWith(github.ref_name, 'claude/jit2-') && 'default,jit2@jit2=1,jit2-ldarc0@jit2=1&kwemu=ldarc=0') || 'default,hot0' }}" }
+        run: timeout 4100 xvfb-run -a -s "-screen 0 1280x1024x24" node tests/vk-callcost.mjs 2>&1 | tee cc.log; grep -q 'RESULT OK' cc.log
+      - name: Summary
+        if: always()
+        run: sed -n '/=== SUMMARY ===/,$p' cc.log | tee -a "$GITHUB_STEP_SUMMARY"
