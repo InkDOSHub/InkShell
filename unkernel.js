@@ -15,8 +15,8 @@
    Page parameters: ?mem=MiB (default 384), ?net=0, ?wisp=wss://..., ?data=0 (no persistent disk), ?ukmirror=0 (no
    stubs: apk downloads in the guest, as before). */
 import { createKernel, checkSupport, ConsoleRouter, encodeSnapshot, decodeSnapshot, formatProfile, createAudioOut } from './vendor/unkernel/web.mjs?v=11';
-import { serveInkWasi, WORKER_URL } from './inkwasi.js?v=56';
-import { hostMount } from './mnt-fs.js?v=4';
+import { serveInkWasi, WORKER_URL } from './inkwasi.js?v=57';
+import { hostMount } from './mnt-fs.js?v=5';
 import { install as gcProbe } from './gcprobe.js?v=14';
 
 // CLEANUP-UA: one browser test for the whole file (it was written 4 ways; the vk clip one missed Chrome/Firefox on iOS,
@@ -92,7 +92,7 @@ function tzArgs() {
   } catch { return ''; }
 }
 const CONSOLE_USER = (new URLSearchParams(location.search).get('user') || 'root').replace(/[^a-z0-9_-]/g, '') || 'root';
-const OVERLAY = new URL('overlay.tar?v=195', location.href).href;
+const OVERLAY = new URL('overlay.tar?v=196', location.href).href;
 const MIRROR_TXT = new URL('catalog/mirror.txt?v=10', location.href).href;
 // DOOR-CACHE (owner 18/12: XeOS downloaded everything again at every reload): with no service worker controlling the page,
 // the page itself keeps its versioned files (?v=, ?sha=: the bytes never change) in the Cache Storage the service worker
@@ -280,7 +280,7 @@ async function dataToOpfs(dim) { // dim = the engine's dim-line printer
 function keepFiles(shaKeep) {
   try {
     const sw = navigator.serviceWorker;
-    if (sw) sw.ready.then((r) => r.active && r.active.postMessage({ keep: [KERNEL.href, DISTRO, OVERLAY, MIRROR_TXT, new URL('inkdos-setup.sh?v=1', location.href).href, WORKER_URL.href, new URL('wasi-worker.js?v=129', location.href).href], ...(shaKeep ? { shaKeep } : {}) })).catch(() => {});
+    if (sw) sw.ready.then((r) => r.active && r.active.postMessage({ keep: [KERNEL.href, DISTRO, OVERLAY, MIRROR_TXT, new URL('inkdos-setup.sh?v=1', location.href).href, WORKER_URL.href, new URL('wasi-worker.js?v=130', location.href).href], ...(shaKeep ? { shaKeep } : {}) })).catch(() => {});
   } catch (e) {}
 }
 
@@ -766,7 +766,7 @@ export function boot({ emit, tails = null }) {
       const out = (r.stdout || '').trim().split('\n').pop();
       return r.exitCode === 0 ? { ok: true } : { ok: false, msg: out.replace(/^ERROR: /, '').slice(0, 120) || 'offline?' };
     };
-    wasi = serveInkWasi(vm.vsock, { sid, fetchModule, catalogSha, catalogNow, refreshStub, profLog: stepProf ? stepProf.log : null, ...(+q.get('wasimods') >= 1 && +q.get('wasimods') <= 64 ? { modules: +q.get('wasimods') } : {}), prof: /[?&]wasiprof=1/.test(location.search), profOut: /[?&]wasiprof=1/.test(location.search) ? (x) => dim(x) : null, wasiWorkerUrl: new URL('wasi-worker.js?v=129', location.href).href, log: (x) => console.log('[inkwasi] ' + x) });
+    wasi = serveInkWasi(vm.vsock, { sid, fetchModule, catalogSha, catalogNow, refreshStub, profLog: stepProf ? stepProf.log : null, ...(+q.get('wasimods') >= 1 && +q.get('wasimods') <= 64 ? { modules: +q.get('wasimods') } : {}), prof: /[?&]wasiprof=1/.test(location.search), profOut: /[?&]wasiprof=1/.test(location.search) ? (x) => dim(x) : null, wasiWorkerUrl: new URL('wasi-worker.js?v=130', location.href).href, log: (x) => console.log('[inkwasi] ' + x) });
     info.wasi = sw ? 'ready' : 'no service worker';
     // item HOST-WAIT: the guest's grep/sort/gzip/sha*sum dispatcher (inkfast, inksoc-fast) uses the WebAssembly builds only once
     // this host answers (until then BusyBox: dev-check, sha256sum right after a reload failed with 'no WebAssembly host')
