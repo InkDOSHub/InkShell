@@ -21,6 +21,7 @@ export function relayMux(cfg) { // self-contained: it is also sent to the Worker
   const TICK = cfg.tick || 5000, UP_MS = 4000, ROTATE = 96 << 20;
   const frame = (type, id, last) => { const b = new Uint8Array(last == null ? 5 : 6); b[0] = type; new DataView(b.buffer).setUint32(1, id, true); if (last != null) b[5] = last; return b; };
   const idOf = (u) => (u[1] | u[2] << 8 | u[3] << 16 | u[4] << 24) >>> 0;
+  const PROBE = new Uint8Array([1, 255, 255, 255, 255, 1, 1, 0, ...new TextEncoder().encode('localhost')]); // CONNECT, an id the guest never uses
   class Front {
     constructor(url) {
       this.binaryType = 'arraybuffer'; this.onopen = this.onmessage = this.onclose = this.onerror = null;
@@ -117,6 +118,8 @@ export function relayMux(cfg) { // self-contained: it is also sent to the Worker
       for (const s of [...this.all]) {
         if (!s.up || !s.asked) continue;
         s.quiet++;
+        // ask first: a host that never answers is not a silent relay. Ours refuses this one (port 1) at once, without an outgoing request
+        if (s.quiet === 1 && s.own) { try { s.ws.send(PROBE); } catch (e) {} }
         if (s.quiet === 2) { if (s.own && ++mute >= 2) bad.set(s.b, Date.now() + 120000); tell({ relay: s.b, ev: 'silent', opens: s.opens }); if (s === this.cur) { s.spent = true; this.next(); } }
         if (s.quiet >= 6 && s.own) s.drop(0, 'silent');
       }

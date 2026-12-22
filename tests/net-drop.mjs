@@ -2,13 +2,14 @@
 // Cloudflare's free plan: one session opens 50 connections, then answers every new one with CLOSE 0x42 (measured on wisp-ci), and a
 // program with a connection always open kept that session for ever. Here a local relay with the same rule stands in for ours, another
 // for the public one. One boot; one guest connection stays open the whole time where the step allows it:
+//   0 a host that never answers, given up by the guest after 6 s: the connection held open beside it lives on (40 s)
 //   1 130 connections one after the other, one more held open: all work, the held one lives
 //   2 40 at once: all work
 //   3 the session is cut and our relay refuses the token (401): the next connection works through the public relay
 //   4 our relay takes tokens again: the next new session is ours, with a new token
 //   5 our relay accepts the session and says nothing more: new connections work again within 30 s
 //   6 what the page shows: the relay in use and the last problems (Network card), window.__uk.relayLog
-// usage: BROWSER=webkit|chromium [WORKER=1] [PORT=8196] node tests/net-drop.mjs   (about 90 s)
+// usage: BROWSER=webkit|chromium [WORKER=1] [PORT=8196] node tests/net-drop.mjs   (about 140 s)
 import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -43,9 +44,10 @@ http.createServer((req, res) => {
 
 const tokens = new Set(); let tokenN = 0, tokensOk = true;
 const pkt = (t, id, b) => { const x = Buffer.alloc(5 + b.length); x[0] = t; x.writeUInt32LE(id, 1); Buffer.from(b).copy(x, 5); return x; };
-// a Wisp relay that answers http://who.test/ with its name and holds http://hold.test/ open; mode: ok | silent (after its hello)
+// a Wisp relay that answers http://who.test/ with its name, holds http://hold.test/ open and, as relay/worker.js does, refuses localhost at
+// once (0x48, not counted) and says nothing about a host that does not answer (dead.test); mode: ok | silent (after its hello)
 function relay(port, name, limit, needToken) {
-  const r = { mode: 'ok', opened: 0, refused401: 0, over: 0, most: 0, live: new Set() };
+  const r = { mode: 'ok', opened: 0, refused401: 0, over: 0, most: 0, dead: 0, probes: 0, holdOn: null, deadOn: null, live: new Set() };
   new WebSocketServer({ port, verifyClient: ({ req }, cb) => { const ok = !needToken || (tokensOk && tokens.has(new URL(req.url, 'http://x').searchParams.get('t'))); if (!ok) r.refused401++; cb(ok, 401); } }).on('connection', (ws) => {
     r.opened++; r.live.add(ws); r.most = Math.max(r.most, r.live.size); ws.on('close', () => r.live.delete(ws)); ws.on('error', () => {});
     const credit = Buffer.alloc(4); credit.writeUInt32LE(128); ws.send(pkt(3, 0, credit));
@@ -53,10 +55,12 @@ function relay(port, name, limit, needToken) {
     ws.on('message', (d) => {
       const b = Buffer.from(d); if (b.length < 5 || r.mode === 'silent') return;
       const id = b.readUInt32LE(1);
-      if (b[0] === 1) { if (++n > limit) { r.over++; ws.send(pkt(4, id, [0x42])); return; } st.set(id, ''); ws.send(pkt(3, id, credit)); }
+      const host = b[0] === 1 ? b.subarray(8).toString('latin1') : '';
+      if (host === 'localhost') { r.probes++; ws.send(pkt(4, id, [0x48])); return; }
+      if (b[0] === 1) { if (++n > limit) { r.over++; ws.send(pkt(4, id, [0x42])); return; } if (host === 'dead.test') { r.dead++; r.deadOn = ws; return; } st.set(id, ''); ws.send(pkt(3, id, credit)); }
       else if (b[0] === 2 && st.has(id)) {
         const q = st.get(id) + b.subarray(5).toString('latin1'); st.set(id, q);
-        if (!q.includes('\r\n\r\n') || /hold\.test/.test(q)) return;
+        if (!q.includes('\r\n\r\n') || /hold\.test/.test(q)) { if (/hold\.test/.test(q)) r.holdOn = ws; return; }
         ws.send(pkt(2, id, Buffer.from(`HTTP/1.1 200 OK\r\nContent-Length: ${name.length}\r\nConnection: close\r\n\r\n${name}`)));
         ws.send(pkt(4, id, [2])); st.delete(id);
       } else if (b[0] === 4) st.delete(id);
@@ -87,6 +91,12 @@ try {
   const get = async (t = 15) => { const t0 = Date.now(), o = await sh(GET.replace('-T 15', '-T ' + t)); return { who: (/relay-(ours|public)/.exec(o) || [o.trim().slice(0, 80) || 'nothing'])[0], s: (Date.now() - t0) / 1000 }; };
   await sh('busybox wget -q -T 900 -O /dev/null http://hold.test/ >/dev/null 2>&1 & echo $! > /tmp/hold');
   const held = async () => /yes/.test(await sh('kill -0 $(cat /tmp/hold) 2>/dev/null && echo yes'));
+
+  for (let i = 0; i < 50 && !ours.holdOn; i++) await p.waitForTimeout(200);
+  const gaveUp = await sh('busybox wget -q -T 6 -O - http://dead.test/ 2>&1'), d0 = Date.now(); let cut = 0;
+  while (!cut && Date.now() - d0 < 40000) { await p.waitForTimeout(2000); if (!(await held())) cut = (Date.now() - d0) / 1000; }
+  check(!!ours.holdOn && ours.holdOn === ours.deadOn, `0 the case is set up: ${ours.dead} connection to a host that never answers, ${ours.holdOn === ours.deadOn ? 'in the same session as' : 'NOT in the session of'} the one held open (wget: ${gaveUp.trim().slice(0, 60)})`);
+  check(!cut, `0 the connection held open ${cut ? 'was cut ' + cut.toFixed(0) + ' s' : 'is still there 40 s'} after the guest gave up the dead host (${ours.probes} probes)`);
 
   let t0 = Date.now(), n = tally(await sh(`i=0; while [ $i -lt 130 ]; do ${GET}; echo; i=$((i+1)); done`, 90000));
   check(n.ours === 130, `1 one after the other: ${n.ours} of 130 connections through our relay, ${n.pub} through the public one, in ${((Date.now() - t0) / 1000).toFixed(1)} s (${ours.opened} sessions, ${ours.over} refused)`);
