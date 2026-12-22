@@ -8,7 +8,7 @@ on:
     paths: ['unkernel.js', 'datamove-worker.js', 'tests/data-opfs2-migrate.mjs', 'overlay.tar', 'overlay/usr/local/sbin/inksoc-uk-setup', 'tests/stab-big.mjs', '.github/workflows/data-opfs.yml']
   workflow_dispatch:
 concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
-  group: ${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  group: data-opfs-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
   cancel-in-progress: true
 jobs:
   data-opfs:

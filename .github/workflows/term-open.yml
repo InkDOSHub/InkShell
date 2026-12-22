@@ -5,7 +5,7 @@ on:
     paths: ['tests/term-open.mjs', '.github/workflows/term-open.yml', 'overlay/usr/local/bin/open', 'overlay/usr/local/bin/get', 'overlay/usr/local/bin/pbcopy', 'overlay/usr/local/bin/pbpaste']
   workflow_dispatch:
 concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
-  group: ${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  group: term-open-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
   cancel-in-progress: true
 jobs:
   term-open:

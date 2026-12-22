@@ -6,7 +6,7 @@ on:
     paths: ['tests/disk-wk.mjs', '.github/workflows/disk-wk.yml', 'tools/patch-unkernel-opfs.mjs', 'vendor/unkernel/web.mjs']
   workflow_dispatch:
 concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
-  group: ${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  group: disk-wk-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
   cancel-in-progress: true
 jobs:
   disk-wk:
