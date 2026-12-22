@@ -1,4 +1,5 @@
 # UQXTN from 64-bit lanes: 2^32 .. 2^33 - 1 does not saturate
+# mode: omg
 # expect: UQ(XT|SHR|RSHR)N
 diff --git a/src/a64/jit/vec.zig b/src/a64/jit/vec.zig
 index c185bec..e426248 100644
