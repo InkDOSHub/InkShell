@@ -28,7 +28,9 @@ jobs:
         run: node --check tests/s3-swap.mjs && node --check unkernel.js && node --check app.js
       - name: Playwright 1.65.1 (WebKit)
         timeout-minutes: 12
-        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
+        uses: ./.github/actions/playwright
+        with:
+          browsers: webkit
       - name: S3 swap [CI-WebKit]
         timeout-minutes: 58
         env: { BROWSER: webkit, S3_MEM: '${{ matrix.mem }}', CAP: '${{ matrix.cap }}', S3_PC: '${{ matrix.pc }}', S3_MF: '${{ matrix.mf }}', S3_WSF: '${{ matrix.wsf }}', S3_ZALGO: '${{ matrix.z }}' }

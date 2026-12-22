@@ -89,8 +89,10 @@ jobs:
         timeout-minutes: 3
         run: timeout 150 sh tools/vendor-unkernel.sh --check
       - name: Playwright (Chromium with JSPI)
-        run: |
-          npm i -s --no-save --no-package-lock playwright@1.55.0 && npx playwright install --with-deps chromium
+        uses: ./.github/actions/playwright
+        with:
+          browsers: chromium
+          version: 1.55.0
       - name: SEC3 ?wisp= guard (wss only, banner for a custom relay) [CI-Chromium]
         timeout-minutes: 6
         run: timeout 300 node tests/sec3-wisp.mjs
@@ -123,7 +125,9 @@ jobs:
         with:
           node-version: 24
       - name: Playwright 1.65.1 (WebKit)
-        run: timeout 400 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
+        uses: ./.github/actions/playwright
+        with:
+          browsers: webkit
       - name: B2/B3 overlay on a file-list mount + Save changes in WebKit [CI-WebKit]
         timeout-minutes: 8
         env:

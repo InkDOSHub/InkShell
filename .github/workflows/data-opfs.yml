@@ -30,7 +30,9 @@ jobs:
         run: node --check tests/stab-big.mjs && node --check unkernel.js
       - name: Playwright 1.65.1 (WebKit)
         timeout-minutes: 12
-        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
+        uses: ./.github/actions/playwright
+        with:
+          browsers: webkit
       - name: DATA-OPFS [CI-WebKit]
         timeout-minutes: 30
         shell: bash
@@ -58,7 +60,9 @@ jobs:
         run: node --check tests/data-opfs2-migrate.mjs && node --check unkernel.js && node --check datamove-worker.js
       - name: Playwright 1.65.1 (WebKit)
         timeout-minutes: 12
-        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
+        uses: ./.github/actions/playwright
+        with:
+          browsers: webkit
       - name: Move IndexedDB /data to OPFS [CI-WebKit]
         timeout-minutes: 15
         shell: bash
