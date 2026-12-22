@@ -25,7 +25,22 @@ const MIR = PORT + 100, RELAY = PORT + 200, REPO = 'https://dl-cdn.alpinelinux.o
 // (/x/HOST/... on the mirror = https://HOST/..., for the catalog's programs that are not on this site, such as clang)
 const EDIT = { '/unkernel.js': ["u.protocol !== 'wss:' || !u.hostname", "(u.protocol !== 'wss:' && !(u.protocol === 'ws:' && u.hostname === 'localhost')) || !u.hostname"],
   '/lab.js': ["const COMMON = 'data=0&ukworker=1'", `const COMMON = 'data=0&ukworker=1${MEM ? '&mem=' + MEM : ''}&wisp=${encodeURIComponent(`ws://localhost:${RELAY}/`)}'`, 'i=0; while :; do apk add', "printf 'http://mirror.test/main\\\\nhttp://mirror.test/community\\\\n' > /etc/apk/repositories; i=0; while :; do apk add",
-    'export REALBENCH_TGZ=', 'printf "http://mirror.test/main\\\\nhttp://mirror.test/community\\\\n" > /etc/apk/repositories; sed -i "s,https://\\\\(registry.npmjs.org\\\\|github.com\\\\)/,http://mirror.test/x/\\\\1/," /etc/inksoc/wasm-catalog; export INKSOC_LIMIT_WAIT=1 REALBENCH_TGZ='] };
+    'export REALBENCH_TGZ=', 'printf "http://mirror.test/main\\\\nhttp://mirror.test/community\\\\n" > /etc/apk/repositories; sed -i "s,https://\\\\(registry.npmjs.org\\\\|github.com\\\\)/,http://mirror.test/x/\\\\1/," /etc/inksoc/wasm-catalog; export INKSOC_LIMIT_WAIT=1 REALBENCH_TGZ=',
+    // when a step fails: the whole output, and whether programs still start afterwards (page console, printed by the test)
+    'export REALBENCH_INSTALL=0; done;', `export REALBENCH_INSTALL=0; done; ${[
+      'echo LAB-DIAG',
+      '/bin/busybox df -k / /tmp',
+      '/bin/busybox free',
+      'python3 -c "print(1)"',
+      'echo "python3 $?"',
+      'head -c 40 /proc/uptime',
+      'echo "head $?"',
+      '/bin/busybox ls -la /tmp',
+      '/bin/busybox ps',
+      '/bin/busybox dmesg | /bin/busybox tail -n 15',
+    ].join(' 2>&1; ')} 2>&1;`,
+    'r.rounds = []; r.ms = {};', "console.log('LAB-RAW ' + out); r.rounds = []; r.ms = {};"] };
+const consoleTail = []; // CASE=each: the page's last console lines, for a failed realbench
 if (EACH) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'labm-')), busy = new Map();
   const get = (u) => { const f = path.join(tmp, u.replace(/\W+/g, '_')); if (!busy.has(u)) busy.set(u, new Promise((r) => execFile('curl', ['-sfL', '--retry', '3', '-o', f, u.startsWith('/x/') ? 'https://' + u.slice(3) : REPO + u], (e) => r(e ? null : f)))); return busy.get(u); };
@@ -66,7 +81,16 @@ const checks = [];
 const ok = (pass, name, got = '') => { checks.push(!!pass); console.log(`${pass ? 'OK  ' : 'FAIL'} ${name}${got === '' ? '' : ': ' + got}`); };
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lab-'));
 const ctx = await (WK ? pw.webkit : pw.chromium).launchPersistentContext(dir, { viewport: { width: 1000, height: 800 } });
-const newPage = async () => { const p = await ctx.newPage(); p.on('dialog', (d) => d.accept().catch(() => {})); p.on('pageerror', (e) => console.log('PAGEERR', String(e).slice(0, 200))); return p; };
+const newPage = async () => { const p = await ctx.newPage(); p.on('dialog', (d) => d.accept().catch(() => {})); p.on('console', (m) => {
+    if (!EACH || consoleTail.printed) return;
+    const text = m.text();
+    consoleTail.push(text.slice(0, 12000));
+    if (consoleTail.length > 80) consoleTail.shift();
+    if (!/^LAB-RAW/.test(text) || !/^\w+ +\d+ +FAIL/m.test(text)) return;
+    consoleTail.printed = true; // the first failure is enough
+    console.log(`REALBENCH FAILED, the page's console:\n${consoleTail.join('\n')}\nREALBENCH END`);
+  });
+  p.on('pageerror', (e) => console.log('PAGEERR', String(e).slice(0, 200))); return p; };
 const st = (p) => p.evaluate(() => JSON.parse(localStorage.getItem('inkshell-lab') || 'null')).catch(() => null); // null also while the page changes
 const until = async (p, f, ms, what) => { const t0 = Date.now(); let s; for (;;) { s = await st(p); if (s && f(s)) return s; if (Date.now() - t0 > ms) throw new Error(what + ' not seen in ' + ms / 1000 + ' s; state ' + JSON.stringify(s).slice(0, 700)); await new Promise((r) => setTimeout(r, 150)); } };
 const running = (n) => (s) => s.i === n && s.cur && s.cur.step === 'test running';

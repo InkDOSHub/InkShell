@@ -158,7 +158,7 @@ export function parse(t, out) {
         r.note = 'without the step ' + missing.join(', ') + (room ? ` (clang is not installed: ${room[1]} MB free, it needs about 155)` : '');
       }
       r.rounds.push({ total: +m[2], ok: m[3] === m[4] && +m[4] + missing.length === 10 && missing.every((x) => x === 'build') });
-      for (const x of m[1].split(' ')) { const [n, v] = x.split('='); if (/^\d+F?$/.test(v)) (r.ms[n] = r.ms[n] || []).push(parseInt(v, 10)); }
+      for (const x of m[1].split(' ')) { const [n, v] = x.split('='); if (/^\d+$/.test(v)) (r.ms[n] = r.ms[n] || []).push(+v); }
     }
     // the program's own words for a step that failed: without them nobody can tell why
     const failed = [...out.matchAll(/^(\w+) +\d+ +FAIL *(.*)$/gm)].map((m) => `${m[1]}: ${m[2]}`);
