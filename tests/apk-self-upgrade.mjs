@@ -37,6 +37,8 @@ fs.writeFileSync(at('cut'), '0\n'); r = run(['upgrade']); ok('the next upgrade f
 start(1); fs.writeFileSync(at('nofix'), ''); r = run(['upgrade']); ok('the program cannot be fetched again: apk works with the one put back', r.rc === 0 && starts() && ver() === '1/2', ver() + r.out);
 fs.rmSync(at('nofix')); r = run(['upgrade']); ok('and the next upgrade gets it', r.rc === 0 && ver() === '2/2', ver() + r.out);
 start(0); run(['upgrade']); start(0); run(['add', 'x']); fs.copyFileSync(at('apk2'), APK); r = run(['add', 'x']); ok('killed between the two packages: the next command repairs it', r.rc === 0 && starts(), ver() + r.out);
+for (const a of [['update'], ['del', 'x'], ['info'], ['search', 'x']]) {
+  start(0); run(['add', 'x']); fs.copyFileSync(at('apk2'), APK); r = run(a); ok(`killed between the two packages, then apk ${a[0]}: repaired, the command runs`, r.rc === 0 && starts() && new RegExp(`^${a.join(' ')}`, 'm').test(read('log')), ver() + r.out + read('log')); }
 start(1); r = run(['add', 'nope']); ok('another failure is not retried', r.rc === 1 && (read('log').match(/^add/gm) || []).length === 1 && ver() === '1/1', read('log') + r.out);
 start(0); r = run(['upgrade', '--simulate']); ok('a simulation keeps nothing', !fs.existsSync(at('keep')), r.out);
 // already broken, no copy: the library comes from the package, checked against the index in the cache

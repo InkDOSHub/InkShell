@@ -276,6 +276,7 @@ apk_back() { # 0 = apk did not start and does again
   cp -p "$KEEP/apk" "$APK.keep" && mv -f "$APK.keep" "$APK" && cp -p "$KEEP/lib" "$APKLIB.keep" && mv -f "$APKLIB.keep" "$APKLIB" && apk_starts || return 1
   : > "$KEEP.fix"; echo "apk: its own upgrade was cut and it did not start any more; the version before is back" >&2
 }
+[ ! -f "$KEEP/apk" ] || apk_back || : # killed between the two: any next command (update, info...) repairs it
 apk_try() {
   case "$cmd" in add|upgrade|fix) ;; *) $APK "$@"; rc=$?; [ "$rc" -ne 127 ] || echo "apk: apk does not start; to repair it, run: apk upgrade" >&2; return "$rc"; esac
   ef=/tmp/.apk-err.$$; rf=/tmp/.apk-rc.$$; tries=0; quick=0
