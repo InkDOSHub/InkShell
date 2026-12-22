@@ -34876,6 +34876,9 @@ var Exec = class {
 		}
 	}
 	beginSubpass() {
+		// left over when an earlier begin was refused half way: they belong to that pass, not to this one
+		this.passBacks.length = 0;
+		this.c.feedback = void 0;
 		const rp = this.rp;
 		const pass = rp.pass;
 		const sp = pass.subpasses[rp.subpass];

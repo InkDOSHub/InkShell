@@ -465,6 +465,9 @@ once('\tbeginSubpass() {\n', `	passBacks = [];
 		}
 	}
 	beginSubpass() {
+		// left over when an earlier begin was refused half way: they belong to that pass, not to this one
+		this.passBacks.length = 0;
+		this.c.feedback = void 0;
 `);
 once('function clearPipeline(c, sp, target, aspect) {', `const RESOLVABLE = /^(r8|rg8|rgba8|bgra8)unorm(-srgb)?$|^(r|rg|rgba)16float$|^rgb10a2unorm$|^rg11b10ufloat$/;
 // copies a multisampled texture sample by sample, or (resolve) into one sample: the mean, sample 0 of an integer format
