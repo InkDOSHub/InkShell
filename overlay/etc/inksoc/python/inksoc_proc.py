@@ -9,7 +9,8 @@ programs stay WebAssembly. A shell command (shell=True, os.system) without shell
 started directly (no x86 /bin/sh in between); with shell syntax it goes to /bin/sh -c.
 sitecustomize.py installs os.system (and os.popen when missing) and patches subprocess when imported.
 Limits: no preexec_fn, user/group, pass_fds (other descriptors are not inherited), start_new_session;
-communicate() reads stdout then stderr (Linux pipes here never fill up, so this cannot deadlock).
+stdin=/stdout=/stderr= take an open file or descriptor: the child shares it with its offset (_host_fd, PY-PROC).
+communicate() feeds stdin and reads both outputs as they come (a full pipe would stop the child), with the timeout.
 """
 import errno
 import io
@@ -18,6 +19,7 @@ import os
 import signal
 import sys
 import time
+import types
 
 PIPE, STDOUT, DEVNULL = -1, -2, -3
 _SHELL_CHARS = set('|&;<>()$`\\"\'*?[]#~=%{}!\n')
@@ -68,6 +70,8 @@ class TimeoutExpired(SubprocessError):
 
 
 class CompletedProcess:
+    __class_getitem__ = classmethod(types.GenericAlias)
+
     def __init__(self, args, returncode, stdout=None, stderr=None):
         self.args, self.returncode, self.stdout, self.stderr = args, returncode, stdout, stderr
 
@@ -122,6 +126,24 @@ def _argv(args, shell, executable=None):
     return args, executable
 
 
+def _host_fd(fd):
+    """This python numbers its own files (wasi-vfs), the host needs its number for one: it tells which descriptor
+    the last seek was on, once. The seek moves nothing, and a pipe's fails, which does not matter. A file inside this
+    python (its own library) is unknown to the host: asked before the seek too, so that no earlier file is taken for it."""
+    if fd <= 2:
+        return fd
+    os.fstat(fd)  # EBADF for a closed one
+    try:
+        call_host({'op': 'seekfd'})
+    except OSError:
+        pass
+    try:
+        os.lseek(fd, 0, os.SEEK_CUR)
+    except OSError:
+        pass
+    return call_host({'op': 'seekfd'})['fd']
+
+
 def _io(v, name):
     if v is None:
         return 'inherit'
@@ -131,17 +153,21 @@ def _io(v, name):
         return 'null'
     if v == STDOUT and name == 'stderr':
         return 'stdout'
-    if isinstance(v, int):
-        return v
-    return v.fileno()
+    return _host_fd(v if isinstance(v, int) else v.fileno())
 
 
 class Popen:
+    __class_getitem__ = classmethod(types.GenericAlias)
+
     def __init__(self, args, bufsize=-1, executable=None, stdin=None, stdout=None, stderr=None,
                  preexec_fn=None, close_fds=True, shell=False, cwd=None, env=None, universal_newlines=None,
                  startupinfo=None, creationflags=0, restore_signals=True, start_new_session=False,
                  pass_fds=(), *, encoding=None, errors=None, text=None, **kw):
+        for k in kw:
+            if k not in ('user', 'group', 'extra_groups', 'umask', 'pipesize', 'process_group'):
+                raise TypeError("Popen.__init__() got an unexpected keyword argument %r" % k)
         self.args, self.returncode = args, None
+        self._out = None  # communicate(): what was read so far, kept when it times out
         self.stdin = self.stdout = self.stderr = None
         self.text_mode = bool(text or universal_newlines or encoding or errors)
         self._enc, self._err = encoding, errors
@@ -166,7 +192,17 @@ class Popen:
                 f.flush()
             except Exception:
                 pass
-        a = call_host(req)
+        try:
+            a = call_host(req)
+        except OSError as x:
+            if x.errno not in (errno.ENOENT, errno.EACCES):
+                raise
+            if shell and argv[0] != '/bin/sh':  # the shell says "not found" and gives 127
+                req['argv'] = ['/bin/sh', '-c', os.fsdecode(args if isinstance(args, (str, bytes, os.PathLike)) else args[0])]
+                a = call_host(req)
+            else:
+                bad = cwd if cwd is not None and not os.path.isdir(cwd) else argv[0]
+                raise OSError(x.errno, os.strerror(x.errno), bad) from None
         self.pid = a['pid']
         for k, m in (('stdin', os.O_WRONLY), ('stdout', os.O_RDONLY), ('stderr', os.O_RDONLY)):
             if k in a:  # this python's descriptors go through wasi-vfs: the pipe end is adopted by its path
@@ -221,20 +257,68 @@ class Popen:
         return self.returncode
 
     def communicate(self, input=None, timeout=None):
-        if self.stdin:
-            try:
-                if input:
-                    self.stdin.write(input)
-                self.stdin.close()
-            except BrokenPipeError:
-                pass
-        out = self.stdout.read() if self.stdout else None
-        err = self.stderr.read() if self.stderr else None
-        for f in (self.stdout, self.stderr):
-            if f:
+        end = None if timeout is None else time.monotonic() + timeout
+        if self._out is None:
+            self._out = {f: [] for f in (self.stdout, self.stderr) if f}
+            if self.stdin and not self.stdin.closed:  # what stdin.write() left in the buffer goes first
+                try:
+                    self.stdin.flush()
+                except BrokenPipeError:
+                    pass
+            if input and self.stdin and self.text_mode:
+                input = input.encode(self.stdin.encoding, self.stdin.errors)
+            self._in = memoryview(input or b'').cast('B') if self.stdin else None
+            if self.stdin and not input:
+                self._close_in()
+        if end is None and self._in is None and len(self._out) == 1:  # one pipe: nothing else to serve
+            (f, got), = self._out.items()
+            if not f.closed:
+                got.append((f.buffer if self.text_mode else f).read())
                 f.close()
-        self.wait(timeout)
-        return out, err
+        else:
+            self._pump(end, timeout)
+        self.wait(None if end is None else max(0, end - time.monotonic()))
+        return self._got(self.stdout), self._got(self.stderr)
+
+    def _close_in(self):
+        self._in = None
+        try:
+            self.stdin.close()
+        except BrokenPipeError:
+            pass
+
+    def _got(self, f, text=True):
+        if not f:
+            return None
+        d = b''.join(self._out[f])
+        if self.text_mode and text:
+            d = d.decode(f.encoding, f.errors).replace('\r\n', '\n').replace('\r', '\n')
+        return d
+
+    def _pump(self, end, timeout):
+        import select
+        while True:
+            rd = [f for f in self._out if not f.closed]
+            wr = [self.stdin] if self._in is not None else []
+            if not rd and not wr:
+                return
+            left = None if end is None else end - time.monotonic()
+            if left is not None and left <= 0:
+                raise TimeoutExpired(self.args, timeout, self._got(self.stdout, False), self._got(self.stderr, False))
+            r, w, _ = select.select(rd, wr, [], left)
+            for f in r:
+                d = os.read(f.fileno(), 65536)
+                if d:
+                    self._out[f].append(d)
+                else:
+                    f.close()
+            if w:
+                try:  # 4096: a pipe that is ready takes this much without waiting
+                    self._in = self._in[os.write(self.stdin.fileno(), self._in[:4096]):]
+                    if not self._in:
+                        self._close_in()
+                except BrokenPipeError:
+                    self._close_in()
 
     def send_signal(self, sig):
         if self.returncode is None:

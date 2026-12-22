@@ -1,12 +1,12 @@
 name: PING-TCP ping through the relay (HTTP round trips)
 # Item PING-TCP: ping on the unkernel page (CI WebKit, through the CI relay).
 on:
-  push:
-    branches: ['claude/**']
-    paths: ['tests/ping.mjs', '.github/workflows/ping.yml', 'overlay/usr/local/bin/ping']
   pull_request:
     paths: ['tests/ping.mjs', '.github/workflows/ping.yml', 'overlay/usr/local/bin/ping']
   workflow_dispatch:
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: ping-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
 jobs:
   ping:
     runs-on: ubuntu-24.04
