@@ -493,7 +493,7 @@ function stop(save) {
 let w = null, starting = false;
 const swOn = () => !!(navigator.serviceWorker && navigator.serviceWorker.controller);
 if (navigator.serviceWorker) {
-  navigator.serviceWorker.register('sw.js?v=15').catch(() => {});
+  navigator.serviceWorker.register('sw.js?v=16').catch(() => {});
 }
 let ctrl = false;
 const send = (t) => { if (w) w.postMessage({ type: 'key', data: t }); };
@@ -509,7 +509,7 @@ function ukEngine() {
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
   const ss = (f) => { try { return f(sessionStorage); } catch (e) { return null; } };
   let leaving = false; addEventListener('pagehide', () => { leaving = true; }, { once: true });
-  import('./unkernel.js?v=293').then((mod) => {
+  import('./unkernel.js?v=296').then((mod) => {
     ss((s) => s.removeItem('uk-import-retry'));
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);
@@ -928,12 +928,19 @@ function dlMenu(path, it, x, y) {
 }
 document.addEventListener('pointerdown', (ev) => { const mnu = $('dl-menu'); if (!mnu.hidden && !mnu.contains(ev.target)) mnu.hidden = true; }, true);
 $('dl-up').onclick = () => { if (dlPath && dlPath !== '/') dlReq(dlPath.replace(/\/[^/]*$/, '') || '/'); };
+// FILES-EDITED: the picked file itself, only while Linux has not changed it (a writable overlay keeps the changes apart from it);
+// null = ask Linux for it
+function pickedFile(path) {
+  const root = rootOf(path), mt = mounted.get(root), fs = overlays()[root];
+  if (fs && fs.changes().some((c) => root + c.path === path)) return null;
+  return (mt && mt.files.get(path)) || null;
+}
 async function dlPick(path, el) {
   for (const o of $('dl-list').querySelectorAll('.item.on')) o.classList.remove('on');
   el.classList.add('on');
   dlRow = { path, el };
   const box = $('dl-acts'); box.hidden = false; box.textContent = 'Reading…';
-  const mt = mounted.get(rootOf(path)), h = mt && mt.files.get(path);
+  const h = pickedFile(path);
   if (h) { // a file of a mounted folder: the page already has it
     try { dlReady(path, h.getFile ? await h.getFile() : h); return; } catch (er) {}
   }
@@ -1190,7 +1197,7 @@ async function inkPlay(v) {
   const [vol, rate, secs, ...rest] = v.split('\t'), path = rest.join('\t');
   if (path[0] !== '/') return;
   playOpts.set(path, { vol: +vol, rate: +rate, secs: +secs });
-  const mt = mounted.get(rootOf(path)), h = mt && mt.files.get(path);
+  const h = pickedFile(path);
   if (h) { try { const f = h.getFile ? await h.getFile() : h; playGot({ path, data: f, name: path.split('/').pop() }); return; } catch (er) {} }
   if (w) w.postMessage({ type: 'get', path, to: 'play' });
 }

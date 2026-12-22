@@ -137,41 +137,61 @@ export function filesFs(files) {
 // private storage (IndexedDB, 64 KB extents; RAM when IndexedDB is missing), never the whole file at once.
 // Reads: overlay extent first, else the real file (lazy). Nothing goes back to the real folder:
 // changes() lists what differs and blobOf(path) hands a file out (Save changes, B3).
+const LOCK = 'inkshell-mnt-'; // + session: a Web Lock held while its tab is open
 function extentStore() {
   const mem = new Map();
   const session = String(Date.now()).padStart(13, '0') + ':' + Math.random().toString(36).slice(2, 8);
-  let dbp = null;
+  const old = (d) => { // sessions older than a day go away, unless their tab is still open (it holds the session's lock)
+    const lk = navigator.locks;
+    if (!lk || !lk.query) return; // cannot tell an open tab from a closed one: keep
+    lk.query().then(async (q) => {
+      const live = new Set((q.held || []).map((l) => l.name)), seen = new Set();
+      const st = () => d.transaction('ext', 'readwrite').objectStore('ext');
+      for (const key of await req(st().getAllKeys(IDBKeyRange.upperBound(String(Date.now() - 864e5).padStart(13, '0') + '~')))) seen.add(key.split(':').slice(0, 2).join(':'));
+      for (const s of seen) if (!live.has(LOCK + s)) await req(st().delete(IDBKeyRange.bound(s + ':', s + ':~')));
+    }).catch(() => {});
+  };
+  let dbp = null, first = true;
   const db = () => dbp || (dbp = new Promise((res) => {
     try {
       if (typeof indexedDB === 'undefined') return res(null);
+      if (first && typeof navigator !== 'undefined' && navigator.locks) navigator.locks.request(LOCK + session, () => new Promise(() => {})).catch(() => {}); // held until the tab ends
       const rq = indexedDB.open('inkshell-mnt-overlay', 1);
       rq.onupgradeneeded = () => rq.result.createObjectStore('ext');
-      rq.onsuccess = () => { // old sessions (crashed tabs) older than a day go away
-        try { const t = rq.result.transaction('ext', 'readwrite'); t.objectStore('ext').delete(IDBKeyRange.upperBound(String(Date.now() - 864e5).padStart(13, '0') + '~')); } catch (e) {}
-        res(rq.result);
-      };
+      rq.onsuccess = () => { if (first) { first = false; try { old(rq.result); } catch (e) {} } res(rq.result); };
       rq.onerror = () => res(null); rq.onblocked = () => res(null);
     } catch (e) { res(null); }
   }));
   const k = (id, e) => session + ':' + id + ':' + e;
   const req = (r) => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
-  let dead = false; // IndexedDB failed once: keep going in RAM
+  const run = async (mode, fn) => { // one step; a lost connection (iOS drops it in the background) is opened again once
+    for (let again = false; ; again = true) {
+      const p = db(), d = await p;
+      if (!d) throw err('EIO', 'no IndexedDB');
+      let t = null;
+      try {
+        t = d.transaction('ext', mode); const end = mode === 'readwrite' && new Promise((res, rej) => { t.oncomplete = res; t.onabort = () => rej(t.error || err('EIO')); });
+        if (end) end.catch(() => {});
+        const v = await req(fn(t.objectStore('ext')));
+        if (end) await end; // a full storage can fail only here, at the commit
+        return v;
+      } catch (e) {
+        if (again || [e, t && t.error].some((x) => x && x.name === 'QuotaExceededError')) throw e; // full: some browsers say so only on the transaction
+        if (dbp === p) dbp = null;
+      }
+    }
+  };
+  let dead = false; // a write to IndexedDB failed: new writes stay in RAM (what it already holds is still read from it)
   return {
     kind: () => (dead || typeof indexedDB === 'undefined') ? 'memory' : 'indexeddb',
-    async get(id, e) {
-      const d = dead ? null : await db();
-      if (!d) return mem.get(k(id, e));
-      try { return await req(d.transaction('ext').objectStore('ext').get(k(id, e))) || mem.get(k(id, e)); } catch (er) { return mem.get(k(id, e)); }
-    },
+    async get(id, e) { return mem.get(k(id, e)) || run('readonly', (s) => s.get(k(id, e))); }, // RAM first: it is newer
     async put(id, e, u8) {
-      const d = dead ? null : await db();
-      if (d) { try { await req(d.transaction('ext', 'readwrite').objectStore('ext').put(u8, k(id, e))); mem.delete(k(id, e)); return; } catch (er) { dead = true; } }
+      if (!dead && await db()) { try { await run('readwrite', (s) => s.put(u8, k(id, e))); mem.delete(k(id, e)); return; } catch (er) { dead = true; } }
       mem.set(k(id, e), u8);
     },
     async drop(id) { // every extent of one file
-      const d = dead ? null : await db();
       for (const key of [...mem.keys()]) if (key.startsWith(session + ':' + id + ':')) mem.delete(key);
-      if (d) { try { await req(d.transaction('ext', 'readwrite').objectStore('ext').delete(IDBKeyRange.bound(session + ':' + id + ':', session + ':' + id + ':~'))); } catch (er) {} }
+      if (await db()) { try { await run('readwrite', (s) => s.delete(IDBKeyRange.bound(session + ':' + id + ':', session + ':' + id + ':~'))); } catch (er) {} }
     },
   };
 }
@@ -199,7 +219,7 @@ export function overlayFs(files) {
   const flushEnt = (e) => queued(e, () => flushNow(e));
   const readExt = async (e, x) => { // one 64 KB extent of the file as it is now (zeros past the end)
     const hit = e.dirty.get(x); if (hit) return hit;
-    if (e.ext.has(x)) { const u = await store.get(e.id, x); if (u) return u; }
+    if (e.ext.has(x)) { const u = await store.get(e.id, x); if (u) return u; throw err('EIO', 'a saved change is gone from this browser'); } // never old bytes in its place
     const out = new Uint8Array(EXT);
     const a = x * EXT, b = Math.min(a + EXT, e.baseLimit);
     if (e.base && b > a) out.set(await e.base.read(a, b - a));
@@ -402,7 +422,11 @@ class HandleFile {
   }
   write(off, data) { return queued(this, () => this.writeNow(off, data)); }
   truncate(size) { return queued(this, () => this.truncateNow(size)); }
-  flush() { return queued(this, () => this.flushNow()); }
+  flush() { return queued(this, () => this.gone ? undefined : this.flushNow()); } // gone: deleted or replaced while open, nothing to save
+  async moved(fh) { // inside the queue, after a flush: the file has a new name, so the old handle finds nothing
+    this.fh = fh; forget(this.r.key);
+    this.snap = await fh.getFile(); fh._size = this.snap.size; this.r = new Reader(this.snap, this.key + 'm' + nextId++);
+  }
   async writeNow(off, data) {
     if (this.sync) { // OPFS in a worker: straight to the file, no copy
       const n = this.sync.write(data, { at: off });
@@ -460,10 +484,13 @@ class HandleFile {
   }
   async close() {
     if (--this.users > 0) return;
-    await this.flush();
-    if (this.users > 0 || this.closed) return; // opened again while the flush ran: still in use
-    if (this.sync) { this.sync.close(); this.sync = null; }
-    this.closed = true;
+    const n = this.closes = (this.closes || 0) + 1;
+    await queued(this, async () => {
+      if (!this.gone) await this.flushNow();
+      if (this.users > 0 || n !== this.closes || this.closed) return; // opened again meanwhile: the last close ends it, after the writes queued before it
+      if (this.sync) { this.sync.close(); this.sync = null; }
+      this.closed = true;
+    });
   }
   attr() { return { type: 'file', mode: 0o644, size: this.size, mtimeMs: this.mtimeMs }; }
 }
@@ -505,15 +532,18 @@ export function handleFs(dirHandle, opts = {}) {
     if (useSync && fh.createSyncAccessHandle) { try { sync = await fh.createSyncAccessHandle(); } catch (e) { sync = null; } }
     const file = await fh.getFile();
     fh._size = file.size;
-    open.set(path, new HandleFile(fh, file, 'h' + nextId++, sync));
+    const f = new HandleFile(fh, file, 'h' + nextId++, sync); f.path = path;
+    open.set(path, f);
   };
-  const handle = (path, f) => ({
+  const shut = async (f) => { await f.close(); if (f.closed && open.get(f.path) === f) open.delete(f.path); };
+  const detach = (f) => { if (open.get(f.path) === f) open.delete(f.path); f.gone = true; }; // its name now means another file, or none
+  const handle = (f) => ({
     read: guard((off, len) => f.read(off, len)),
     write: guard((off, data) => f.write(off, data)),
     getattr: () => f.attr(),
     setattr: guard(async (a) => { if (a.size !== undefined) await f.truncate(a.size); if (a.mtimeMs) f.mtimeMs = a.mtimeMs; }),
     fsync: guard(() => f.flush()),
-    close: guard(async () => { await f.close(); if (f.closed && open.get(path) === f) open.delete(path); }),
+    close: guard(() => shut(f)),
   });
   return {
     readOnly: false,
@@ -535,13 +565,13 @@ export function handleFs(dirHandle, opts = {}) {
       if (e.kind === 'directory') throw err('EISDIR');
       const f = await openFile(path, e.h);
       if (flags.truncate) await f.truncate(0);
-      return handle(path, f);
+      return handle(f);
     }),
     create: guard(async (path) => {
       await absent(path);
       const { d, name } = await parentOf(path);
       const fh = await d.getFileHandle(name, { create: true });
-      return handle(path, await openFile(path, fh));
+      return handle(await openFile(path, fh));
     }),
     mkdir: guard(async (path) => {
       await absent(path);
@@ -554,30 +584,37 @@ export function handleFs(dirHandle, opts = {}) {
       if (!dir && e.kind === 'directory') throw err('EISDIR');
       if (dir && (await listDir(e.h)).length) throw err('ENOTEMPTY');
       await e.parent.removeEntry(e.name);
-      const f = open.get(path); if (f) f.fh._gone = true;
+      const f = open.get(path); if (f) detach(f);
     }),
     rename: guard(async (from, to) => {
       const e = await lookup(from);
       const { d, name } = await parentOf(to);
-      const f = open.get(from); if (f && !f.closed) await f.flush();
-      if (e.h.move) { await e.h.move(d, name); }
-      else if (e.kind === 'file') { // copy in pieces, then drop the old name
-        const src = await e.h.getFile();
-        const dst = await d.getFileHandle(name, { create: true });
-        const w = await dst.createWritable();
-        for (let a = 0; a < src.size; a += PIECE) await w.write(new Uint8Array(await src.slice(a, a + PIECE).arrayBuffer()));
-        await w.close();
-        await e.parent.removeEntry(e.name);
-      } else throw err('EXDEV', 'this browser cannot rename a folder');
-      if (f) { open.delete(from); open.set(to, f); }
+      const f = open.get(from), live = f && !f.closed;
+      const go = async () => {
+        if (live) await f.flushNow();
+        let fh = e.h;
+        if (e.h.move) await e.h.move(d, name);
+        else if (e.kind === 'file') { // copy in pieces, then drop the old name
+          const src = await e.h.getFile();
+          fh = await d.getFileHandle(name, { create: true });
+          const w = await fh.createWritable();
+          for (let a = 0; a < src.size; a += PIECE) await w.write(new Uint8Array(await src.slice(a, a + PIECE).arrayBuffer()));
+          await w.close();
+          await e.parent.removeEntry(e.name);
+        } else throw err('EXDEV', 'this browser cannot rename a folder');
+        const over = open.get(to); if (over && over !== f) detach(over);
+        if (!live) return;
+        open.delete(from); open.set(to, f); f.path = to;
+        await f.moved(fh);
+      };
+      await (live ? queued(f, go) : go()); // no write of the open file in the middle of the move
     }),
     setattr: guard(async (path, a) => {
       if (a.size === undefined) return;
       const e = await lookup(path);
       if (e.kind === 'directory') throw err('EISDIR');
       const f = await openFile(path, e.h);
-      await f.truncate(a.size); await f.close();
-      if (f.closed && open.get(path) === f) open.delete(path);
+      await f.truncate(a.size); await shut(f);
     }),
     async statfs() {
       let blocks = 1 << 24, bfree = 1 << 23;
