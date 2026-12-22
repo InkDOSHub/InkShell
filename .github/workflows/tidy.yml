@@ -1,0 +1,21 @@
+name: TIDY
+# Item TIDY: the code rules of CONTRIBUTING.md, on the files a pull request changes. Old problems may stay, new ones may not.
+on:
+  pull_request:
+    paths: ['**.js', '**.mjs', '**.css', '**.html', '**.py', '**.sh', 'biome.json', '.github/workflows/tidy.yml']
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: tidy-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
+jobs:
+  tidy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env: { BASE: 'origin/${{ github.base_ref }}' }
+    steps:
+      - uses: actions/checkout@v5
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - run: timeout 120 node tools/style.mjs setup
+      - name: Lines, functions, format, linter
+        run: timeout 300 node tools/style.mjs check "$BASE"
