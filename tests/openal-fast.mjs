@@ -20,7 +20,7 @@ cat(sum('FAST'));
 fs.writeFileSync(d + '/fake', `#!/bin/sh
 echo "$*" >> ${d}/log
 case "$*" in
-  "add "*game|upgrade|"fix"*) [ -z "$RC" ] || exit "$RC"; rm -f ${LIB}/*; echo ALPINE > ${LIB}/libopenal.so.\${VER:-1.25.2}; ln -s libopenal.so.\${VER:-1.25.2} ${LIB}/libopenal.so.1 ;;
+  "add "*game|upgrade|"fix"*) [ -z "$RC" ] || exit "$RC"; rm -f ${LIB}/*; echo ALPINE > ${LIB}/libopenal.so.\${VER:-1.25.2}; ln -s libopenal.so.\${VER:-1.25.2} ${LIB}/libopenal.so.1; exit "\${RCEND:-0}" ;;
   "del game") rm -f ${LIB}/* ;;
 esac
 exit 0
@@ -51,6 +51,13 @@ r = run({ VER: '1.26.0' }, 'add', 'game'); check(!ours(), 'and not installed for
 r = apk('upgrade'); check(ours(), 'same version again: ours is back', r);
 r = apk('del', 'game'); check(r.rc === 0 && !ours(), 'OpenAL removed: ours goes too', r);
 r = run({ RC: '3' }, 'add', 'game'); check(r.rc === 3 && !ours(), 'a failed add keeps its exit code', r);
+// a system that had Alpine's OpenAL before this item: the library is there, ours is not and was never refused
+const before = () => { apk('add', 'game'); fs.rmSync(OURS, { force: true }); fs.rmSync(d + '/db/openal-fast', { force: true }); };
+before(); r = run({ RC: '3' }, 'fix'); check(r.rc === 3 && !ours() && !/library build/.test(r.out), 'after a failed command (no network) no download is tried', r);
+before(); r = apk('del', 'other'); check(r.rc === 0 && !ours() && !/library build/.test(r.out), 'nor after a del', r);
+before(); r = run({ INKSOC_MIRROR_ONLY: '1' }, 'wasm-refresh'); check(r.rc === 0 && ours(), 'the page\'s refresh brings it to a system that already had OpenAL', r);
+r = run({ VER: '1.26.0', RCEND: '1' }, 'upgrade'); check(r.rc === 1 && !ours() && alpine() === 'ALPINE', 'an upgrade that failed but moved OpenAL still removes ours', r);
+apk('del', 'game');
 cat(sum('OTHER'));
 r = apk('add', 'game'); check(r.rc === 0 && !ours() && alpine() === 'ALPINE' && /Alpine's OpenAL is used/.test(r.out), 'a bad download does not fail the user\'s add and leaves no file', r);
 fs.rmSync(d, { recursive: true, force: true });
