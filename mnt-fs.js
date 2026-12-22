@@ -464,10 +464,13 @@ class HandleFile {
   }
   async close() {
     if (--this.users > 0) return;
-    await this.flush();
-    if (this.users > 0 || this.closed) return; // opened again while the flush ran: still in use
-    if (this.sync) { this.sync.close(); this.sync = null; }
-    this.closed = true;
+    const n = this.closes = (this.closes || 0) + 1;
+    await queued(this, async () => {
+      if (!this.gone) await this.flushNow();
+      if (this.users > 0 || n !== this.closes || this.closed) return; // opened again meanwhile: the last close ends it, after the writes queued before it
+      if (this.sync) { this.sync.close(); this.sync = null; }
+      this.closed = true;
+    });
   }
   attr() { return { type: 'file', mode: 0o644, size: this.size, mtimeMs: this.mtimeMs }; }
 }

@@ -153,7 +153,7 @@ try {
       check(m.done, `HASHMEM ${name}: ${B_MB} MB in ${m.s.toFixed(1)} s (${(B_MB / m.s).toFixed(1)} MB/s), page PSS before ${base} MB, peak ${m.pss} MB (+${m.pss - base}), after ${web()} MB, anon ${globalThis.ANON} MB`);
     }
   } else if (bf && process.env.MNT_MEM) { // item MNT-MEM: does the page grow per MB read from /mnt, or only up to a bound?
-    const ms = () => p.evaluate(async () => { const m = await import('./mnt-fs.js?v=3'); const s = m.stats; return `slices ${s.slices}, sliced ${Math.round(s.sliced / 1048576)} MB, peak cache ${Math.round(s.peakCache / 1048576)} MB, hits ${s.hits}`; }).catch((e) => 'stats error ' + e.message);
+    const ms = () => p.evaluate(async () => { const m = await import('./mnt-fs.js?v=4'); const s = m.stats; return `slices ${s.slices}, sliced ${Math.round(s.sliced / 1048576)} MB, peak cache ${Math.round(s.peakCache / 1048576)} MB, hits ${s.hits}`; }).catch((e) => 'stats error ' + e.message);
     const ram = await step('MEM ram', "echo MT=$(awk '/^MemTotal/ {print int($2/1024)}' /proc/meminfo)", 30000);
     note(`MNT-MEM: guest RAM ${ram.v('MT')} MB; before reads page PSS ${web()} MB, anon ${globalThis.ANON} MB`);
     for (const [name, n] of [['256 MB', 256], ['1 GB', 1024], ['2 GB', 2048], ['2 GB again', 2048]]) {
