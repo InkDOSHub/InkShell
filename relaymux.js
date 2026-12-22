@@ -67,7 +67,9 @@ export function relayMux(cfg) { // self-contained: it is also sent to the Worker
           s.ids.delete(id);
           // 0x42 = this host cannot be reached, or no more connections here: the second one in a row counts as the limit
           s.no = u[5] === 0x42 ? s.no + 1 : 0;
-          if ((u[5] === 0x49 || s.no >= 2) && !s.spent) { s.spent = true; tell({ relay: b, ev: 'limit', code: u[5], opens: s.opens }); }
+          // two refusals in a row are the relay's limit only once it can be reached (25 opens at the least on ours): before that, a closed port
+          const full = s.no >= 2 && (!s.own || s.opens >= 10);
+          if ((u[5] === 0x49 || full) && !s.spent) { s.spent = true; tell({ relay: b, ev: 'limit', code: u[5], opens: s.opens }); }
         }
         else s.no = 0;
         this.give(u); this.drained(s);
