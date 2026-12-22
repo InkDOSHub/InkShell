@@ -72,7 +72,12 @@ globalThis.fetch = async (url) => {
     url, streams,
     data: (id, text) => relay.send(packet(2, id, enc.encode(text))),
     end: (id, reason) => { streams.delete(id); relay.send(packet(4, id, Uint8Array.of(reason))); },
-    more: (id, n) => { streams.get(id).credit += n; relay.send(packet(3, id, number(streams.get(id).credit))); },
+    more: (id, n) => {
+      const s = streams.get(id);
+      if (!s) return; // the client closed the stream while the credit was on its way
+      s.credit += n;
+      relay.send(packet(3, id, number(s.credit)));
+    },
     die: () => relay.close(),
   };
   net.links.push(link);
