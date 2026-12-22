@@ -1,0 +1,15 @@
+# FMIN/FMAX: with FPCR.FZ set a denormal second operand is not flushed
+# expect: F(MAX|MIN)(NM)?[SD]rr
+diff --git a/src/a64/jit/generic.zig b/src/a64/jit/generic.zig
+index def326d..3480004 100644
+--- a/src/a64/jit/generic.zig
++++ b/src/a64/jit/generic.zig
+@@ -1091,7 +1091,7 @@ fn fpFast(e: *Emit, f: Fast, at: At) void {
+         pushF(e, lm, dbl);
+         fop(e, dbl, if (f.op & 1 != 0) Fo.f64_min else Fo.f64_max, if (f.op & 1 != 0) Fo.f32_min else Fo.f32_max);
+         popF(e, t0, dbl);
+-        fzOk(e, &.{ ln, lm }, dbl, null, .locals);
++        fzOk(e, &.{ln}, dbl, null, .locals);
+         pushF(e, t0, dbl);
+         pushF(e, t0, dbl);
+         e.op(if (dbl) W.f64_eq else W.f32_eq);

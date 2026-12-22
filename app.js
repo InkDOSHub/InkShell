@@ -13,6 +13,17 @@ term.open($('term'));
 // iPhone that is every time the keyboard comes up. ESC[3J (erase the scrollback) is ignored, so earlier text stays reachable;
 // a redraw may then show twice in the history. The screen clear itself (ESC[2J, `clear`) still works.
 try { term.parser.registerCsiHandler({ final: 'J' }, (p) => p.length === 1 && p[0] === 3); } catch (e) { console.warn('keep scrollback', e); }
+// TYPE-LOST: at each prompt BusyBox's shell asks where the cursor is (ESC[6n). When the answer is row 1, column 5 or 3 (after `clear`
+// the prompt "~ ⇒ " ends there) its bytes, ESC[1;5R, begin like a Ctrl/Alt-arrow key (ESC[1;5C), and BusyBox 1.37 (read_key.c)
+// then drops up to 10 characters that follow, so a command pasted or typed ahead lost its start. The same numbers as "01" do not
+// match that key. Every other cursor answer is xterm's own.
+try {
+  term.parser.registerCsiHandler({ final: 'n' }, (p) => {
+    const b = term.buffer.active, col = b.cursorX + 1;
+    if (p.length !== 1 || p[0] !== 6 || b.cursorY !== 0 || (col !== 5 && col !== 3)) return false;
+    send(`\x1b[01;${col}R`); return true;
+  });
+} catch (e) { console.warn('cursor answer', e); }
 // Ctrl+V / Cmd+V paste (owner 30/11): xterm turns Ctrl+V into ^V and cancels the key, so the browser never pastes.
 // Return false = xterm leaves the key alone, the browser's own paste event reaches its textarea (bracketed paste works).
 try {
@@ -522,7 +533,7 @@ function ukEngine() {
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
   const ss = (f) => { try { return f(sessionStorage); } catch (e) { return null; } };
   let leaving = false; addEventListener('pagehide', () => { leaving = true; }, { once: true });
-  import('./unkernel.js?v=299').then((mod) => {
+  import('./unkernel.js?v=302').then((mod) => {
     ss((s) => s.removeItem('uk-import-retry'));
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);

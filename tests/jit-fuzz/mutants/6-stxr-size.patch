@@ -1,0 +1,15 @@
+# STXR stores although the monitor was opened for a larger size
+# expect: ST(L)?XR
+diff --git a/src/a64/jit/atomic.zig b/src/a64/jit/atomic.zig
+index 8c08a96..e66a402 100644
+--- a/src/a64/jit/atomic.zig
++++ b/src/a64/jit/atomic.zig
+@@ -374,7 +374,7 @@ pub fn emit(e: *Emit, a: A, at: At) void {
+             cpuAddr(e);
+             e.mem(W.i32_load, 2, excl_size_off);
+             e.k32(@as(i32, 1) << sz);
+-            e.op(W.i32_eq);
++            e.op(0x4f); // i32.ge_u
+             e.op(W.i32_and);
+             e.open(W.@"if", W.i64_t);
+             if (c.smp) {

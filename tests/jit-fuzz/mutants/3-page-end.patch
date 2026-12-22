@@ -1,0 +1,15 @@
+# the TLB check of a load or store looks at the first half of the access: the bytes behind a page end come from the wrong page
+# expect: (LD|ST).*(x|v|memory|event)
+diff --git a/src/emu/jitcore.zig b/src/emu/jitcore.zig
+index 491298a..348cb5b 100644
+--- a/src/emu/jitcore.zig
++++ b/src/emu/jitcore.zig
+@@ -1330,7 +1330,7 @@ pub fn Jit(comptime I: type) type {
+                 e.mem(W.i64_load, 3, tlb_off); // tag
+                 e.get(I.l_va);
+                 if (size > 1) {
+-                    e.k64(size - 1);
++                    e.k64(size / 2);
+                     e.op(W.i64_add);
+                 }
+                 e.k64(12);
