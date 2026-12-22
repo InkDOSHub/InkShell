@@ -19,7 +19,7 @@ wland gzdoom -iwad /usr/share/games/doom/freedoom2.wad -width 640 -height 400 -w
 - `+r_scene_multithreaded 0 +gl_multithread 0` (PERF-CPU2, 21/12): with these on, GZDoom's main thread spins on an
   atomic (`ldar`) waiting for a worker; with 1 vCPU (the default) the worker only runs when the spin's time slice ends.
   Off: the spin is gone, engine samples per frame 17 to 12 (-30%), gzdoom CPU 87 to 78 ms per frame [CI-Chromium].
-- `-nosound`: for sound, open the page with `?snd=1` and leave this out. The cost is a fixed amount per second of audio (OpenAL's reverb and output stage, plus the music synth). Installing a game with OpenAL also installs `openal-fast`, the same OpenAL version built for speed (about half the CPU of Alpine's build; `apk del openal-fast` goes back to Alpine's). In CI (GAME-SOUND run 50949555153, Freedoom MAP01, 640x400, WebGPU on SwiftShader, 1 guest CPU, x86) gzdoom used 7-8% of the guest CPU quiet, 63-84% with sound and this build, 94-98% with Alpine's, which also lost 6-7 s of every 30 s of audio.
+- `-nosound`: for sound, open the page with `?snd=1` and leave this out. The cost is a fixed amount per second of audio (OpenAL's reverb and output stage, plus the music synth). Installing a game with OpenAL also installs `openal-fast`, the same OpenAL version built for speed (about half the CPU of Alpine's build; `apk del openal-fast` goes back to Alpine's). In CI (GAME-SOUND run 51062650425, three runners, Freedoom MAP01, 640x400, WebGPU on SwiftShader, 1 guest CPU, x86) gzdoom used 7-9% of the guest CPU quiet, 57-62% with sound and this build, 89-94% with Alpine's, which also lost up to 4 s of every 30 s of audio.
 - `+vid_fps 1`: the fps counter on screen.
 
 ## 3. Measure (paste, then send the last lines)
