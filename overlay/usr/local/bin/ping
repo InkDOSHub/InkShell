@@ -11,15 +11,21 @@ usage() {
 }
 case $1 in --help|-help) usage; exit 0 ;; esac
 count=0 ival=1 wait=10 dead=0 quiet=
-while getopts "c:i:W:w:s:t:I:qnv46h" o; do
-  case $o in
-    c) count=$OPTARG ;; i) ival=$OPTARG ;; W) wait=$OPTARG ;; w) dead=$OPTARG ;; q) quiet=1 ;;
-    s|t|I|n|v|4|6) ;; h) usage; exit 0 ;; *) usage >&2; exit 2 ;;
-  esac
+host=
+while [ $# -gt 0 ]; do # PING-ARGS: options may follow the host (ping HOST -c 3), as on Linux
+  OPTIND=1
+  while getopts "c:i:W:w:s:t:I:qnv46h" o; do
+    case $o in
+      c) count=$OPTARG ;; i) ival=$OPTARG ;; W) wait=$OPTARG ;; w) dead=$OPTARG ;; q) quiet=1 ;;
+      s|t|I|n|v|4|6) ;; h) usage; exit 0 ;; *) usage >&2; exit 2 ;;
+    esac
+  done
+  shift $((OPTIND - 1))
+  [ $# -gt 0 ] || break
+  [ -z "$host" ] || { usage >&2; exit 2; }
+  host=$1; shift
 done
-shift $((OPTIND - 1))
-host=$1
-[ -n "$host" ] && [ $# -eq 1 ] || { usage >&2; exit 2; }
+[ -n "$host" ] || { usage >&2; exit 2; }
 case $count$dead in *[!0-9]*) echo "ping: invalid count or deadline" >&2; exit 2 ;; esac
 # seconds (may have a fraction) -> nanoseconds
 ns() { s=${1%%.*}; f=${1#"$s"}; f=${f#.}000000000; case $s$f in *[!0-9]*|'') echo "ping: invalid number: $1" >&2; exit 2 ;; esac; echo $(( ${s:-0} * 1000000000 + 1${f%"${f#?????????}"} - 1000000000 )); }
@@ -55,31 +61,45 @@ stats() {
   printf "${y}ping: no HTTP answer on port 80 (the name may not exist, or the host has no web server there; for HTTPS only: curl -sI https://%s)${n}\n" "$host" >&2
   exit 1
 }
-trap stats INT TERM
+trap stats INT TERM HUP
+trap '' PIPE # the server closed the connection: the write fails and is handled below, ping goes on
+# secs LIMIT: whole seconds to wait, at most LIMIT and at most what is left until the -w deadline (at least 1)
+secs() { w=$1; [ "$dead" -gt 0 ] || return 0; now; l=$(( (dead * 1000000000 - (t - start) + 999999999) / 1000000000 )); [ "$l" -lt "$w" ] && w=$l; [ "$w" -ge 1 ] || w=1; }
+# ask: one HEAD and its answer. l = the status line ('' = none), r = the time, shut = the server closes this connection
+ask() {
+  l= shut=; secs "$wait_s"; now; b0=$t
+  printf 'HEAD / HTTP/1.1\r\nHost: %s\r\nUser-Agent: ping\r\nAccept: */*\r\n\r\n' "$host" >&3 2>/dev/null && IFS= read -r -t "$w" l <&4 || { l=; return 1; }
+  now; r=$((t - b0))
+  case $l in HTTP/1.0*) shut=1 ;; HTTP/*) ;; *) l=; return 1 ;; esac
+  code=${l#HTTP/* }; code=${code%% *}
+  while IFS= read -r -t "$w" x <&4; do
+    case $x in "$cr"|'') break ;; [Cc]onnection:*[Cc]lose*) shut=1 ;; esac
+  done
+}
 [ -t 2 ] && y='\033[33m' n='\033[0m' || y= n=
 printf "${y}ping: a browser has no ICMP: this times an HTTP request to %s on port 80 through the terminal's relay${n}\n" "$host" >&2
 echo "PING $host: HTTP round trips on port 80"
 open
-seq=0
+seq=0 used=
 while :; do
   seq=$((seq + 1)); sent=$((sent + 1))
   now; a=$t
-  if printf 'HEAD / HTTP/1.1\r\nHost: %s\r\nUser-Agent: ping\r\nAccept: */*\r\n\r\n' "$host" >&3 2>/dev/null && IFS= read -r -t "$wait_s" l <&4; then
-    now; b=$t; r=$((b - a))
-    code=${l#HTTP/* }; code=${code%% *}
-    while IFS= read -r -t "$wait_s" x <&4; do [ "$x" = "$cr" ] || [ -z "$x" ] && break; done
-    case $l in HTTP/*) ;; *) l= ;; esac
-  else l=; fi
+  # a kept connection the server closed meanwhile ends at once: that is no lost reply, ask again on a new one
+  ask || { now; [ -n "$used" ] && [ $((t - a)) -lt 500000000 ] && { open; ask; }; }
   if [ -n "$l" ]; then
     got=$((got + 1)); sum=$((sum + r)); squ=$((squ + (r / 1000) * (r / 1000) ))
     [ -z "$min" ] || [ "$r" -lt "$min" ] && min=$r; [ "$r" -gt "$max" ] && max=$r
     [ -z "$quiet" ] && echo "reply from $host: seq=$seq time=$(ms $r) ms (HTTP $code)"
+    used=1
   else
     [ -z "$quiet" ] && echo "no answer from $host: seq=$seq"
-    open # a late or missing answer: start a fresh connection so it cannot be read as the next reply
+    shut=1 # a late or missing answer: start a fresh connection so it cannot be read as the next reply
   fi
   [ "$count" -gt 0 ] && [ "$sent" -ge "$count" ] && stats
+  [ -n "$shut" ] && { open; used=; } # opened now, before the pause: the next time is the round trip only
   now
   if [ "$dead" -gt 0 ] && [ $(( (t - start) / 1000000000 )) -ge "$dead" ]; then stats; fi
-  left=$(( ival_ns - (t - a) )); [ "$left" -gt 0 ] && sleep "$((left / 1000000000)).$(printf '%03d' $((left / 1000000 % 1000)))"
+  left=$(( ival_ns - (t - a) ))
+  [ "$dead" -gt 0 ] && { l=$(( dead * 1000000000 - (t - start) )); [ "$l" -lt "$left" ] && left=$l; }
+  [ "$left" -gt 0 ] && sleep "$((left / 1000000000)).$(printf '%03d' $((left / 1000000 % 1000)))"
 done
