@@ -112,7 +112,7 @@ Measured: page load to prompt 741 ms [CI-Chromium 140] in the first M2 test (ker
 
 ### 2.5 Safety switches
 
-`?mem=MiB`, `?net=0`, `?wisp=wss://...` (only `wss://`, SEC3), `?data=0`, `?swap=0|1`, `?swapdisk=0|1`, `?swapgb=N`, `?zram=0|1`, `?ukmirror=0`, `?ukjit=0`, `?snd=1` (a sound card for the guest, ALSA, played by the page after the first tap or key; off by default), `?engine=x86`. Query values beat saved settings.
+`?mem=MiB`, `?net=0`, `?wisp=wss://...` (only `wss://`, SEC3), `?data=0`, `?swap=0|1`, `?swapdisk=0|1`, `?swapgb=N`, `?zram=0|1`, `?ukmirror=0`, `?ukjit=0`, `?snd=1` (a sound card for the guest, ALSA, played by the page after the first tap or key; off by default; a continued session keeps the setting it was saved with), `?engine=x86`. Query values beat saved settings.
 
 ### 2.6 Why a real kernel and not an emulated shell
 
