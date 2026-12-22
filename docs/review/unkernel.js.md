@@ -16,7 +16,7 @@ Read at main `255e24d` (after CLEANUP-UA #774), 1379 lines. Status of each findi
 | 347-372 | `dataLock` | Web Lock for the persistent disk; a second tab gets `snapshot` mode (copy in memory). |
 | 374-505 | Relays | `relayFromQuery` (SEC3: wss only), `pickRelay` (probe, CONTINUE packet), Turnstile + `/token` (R4) with cache, fail memo and in-flight dedupe, labels and banners. |
 | 507-541 | `stripClipDistances` | VK-CLIP: removes `@builtin(clip_distances)` from WGSL for WebKit. |
-| 543-625 | `boot()` start | Remembered graphics flags, status line, gcprobe (H1/H2), KW_JIT_TAIL=0 on iOS through a `Blob` wrapper (IPAD-JIT). |
+| 543-625 | `boot()` start | Remembered graphics flags, status line, gcprobe (H1/H2), KW_JIT_TAIL=0 on iOS through a `Blob` wrapper (IPAD-JIT); `tails` from `app.js` may turn them on (JITTAIL-IOS). |
 | 627-753 | `swReady`, `setupWasi` | overlay.tar into the guest + `inksoc-uk-setup` (one retry), mirror list, inkwasi host (`serveInkWasi`), preinstall/refresh after quiet time, dash as `/bin/sh`, home folder. |
 | 755-810 | Store | Catalog list, queue of `apk add/del` jobs, progress by polling `/run/inksoc/store.log` each second. |
 | 812-903 | Files | `ls` (stat), `get` (streamed to Blob pieces; a folder as .tar), `put` (1 MiB slices; DISK-RESTORE unpack), `rm` (only under home, /root, /tmp, /mnt). |
