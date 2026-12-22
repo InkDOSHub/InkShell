@@ -47,6 +47,7 @@ const cases = [
 for (const [used, args, input, ref] of cases) {
   const a = go(['tar'], ref || args, input), b = go(['sh', d + '/tar'], args, input), n = 'tar ' + args.join(' ') + (input ? ' < ' + input : '');
   const same = (a.rc === 0) === (b.rc === 0) && a.tree.replace(/n\.tgz.*\n|.*n\.tgz\n/g, '') === b.tree.replace(/n\.tgz.*\n|.*n\.tgz\n/g, '') && a.out === b.out;
+  if (!(same && (used === null || b.used === !!used)) && !fail) console.log('first failure, sh -x:\n' + go(['sh', '-x', d + '/tar'], args, input).err.slice(-2500));
   check(same && (used === null || b.used === !!used), `${n}: as BusyBox, gzip ${used === null ? 'by BusyBox' : used ? 'used' : 'not used'}`, { a: [a.rc, a.err], b: [b.rc, b.err], used: b.used, tree: a.tree === b.tree, out: a.out === b.out });
 }
 { const b = go(['sh', d + '/tar'], ['-xzf', '../cut.tgz']); check(b.rc > 0 && b.err, 'a cut archive is an error', b); }

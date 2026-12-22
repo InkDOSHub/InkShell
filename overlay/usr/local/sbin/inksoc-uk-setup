@@ -188,7 +188,7 @@ gz() {
     [ -f "$f" ] && [ "$(/bin/busybox stat -Lc %s "$f")" -ge 100000 ] && [ "$(/bin/busybox head -c 2 "$f" | /bin/busybox od -An -tx1 | /bin/busybox tr -d ' ')" = 1f8b ] || return
   fi
   set -o pipefail
-  { if [ "$f" = - ]; then gzip -dc; else gzip -dc -- "$f"; fi; } | { /bin/busybox tar -f - "$@" || exit; exec /bin/busybox cat > /dev/null; }
+  { if [ "$f" = - ]; then /usr/local/bin/gzip -dc; else /usr/local/bin/gzip -dc -- "$f"; fi; } | { /bin/busybox tar -f - "$@" || exit; exec /bin/busybox cat > /dev/null; }
   r=$?; [ $r != 2 ] || r=0 # 2: only a warning of gzip (zeros after the data)
   exit $r
 }
