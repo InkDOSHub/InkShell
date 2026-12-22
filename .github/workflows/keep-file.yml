@@ -1,0 +1,15 @@
+name: KEEP-FILE plutil, defaults, textutil and sips never lose the user's file
+on:
+  pull_request:
+    paths: ['overlay/usr/local/bin/plutil', 'overlay/usr/local/bin/defaults', 'overlay/usr/local/bin/textutil', 'overlay/usr/local/bin/sips', 'tests/keep-file.mjs', '.github/workflows/keep-file.yml']
+  workflow_dispatch:
+jobs:
+  keep-file:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - run: busybox | head -n 1 || { sudo apt-get update -q; sudo apt-get install -y -q busybox; }
+      - run: node tests/keep-file.mjs
