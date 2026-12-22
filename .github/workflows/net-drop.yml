@@ -1,0 +1,38 @@
+name: NET-DROP the guest's network comes back by itself
+# Item NET-DROP: our relay opens 50 connections per session and then refuses every new one; a refused token (401) or a silent relay
+# also stopped the guest's network until a reload. tests/net-drop.mjs: local relays, engine in the page and in a Worker.
+on:
+  pull_request:
+    paths: ['tests/net-drop.mjs', '.github/workflows/net-drop.yml', 'relaymux.js', 'gcprobe.js', 'unkernel.js', 'vendor/unkernel/**/*.mjs']
+  workflow_dispatch:
+concurrency: # a new push stops the older run of the same PR
+  group: net-drop-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+jobs:
+  net-drop:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 28
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: syntax
+        run: node --check tests/net-drop.mjs && node --check relaymux.js
+      - name: Playwright 1.65.1 + ws
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 ws && npx playwright install --with-deps webkit chromium'
+      - name: NET-DROP
+        timeout-minutes: 14
+        shell: bash
+        run: |
+          rc=0
+          for B in webkit chromium; do
+            BROWSER=$B WORKER=0 PORT=8196 timeout 300 node tests/net-drop.mjs > $B-page.log 2>&1 & a=$!
+            BROWSER=$B WORKER=1 PORT=8206 timeout 300 node tests/net-drop.mjs > $B-worker.log 2>&1 & b=$!
+            wait $a || rc=1; wait $b || rc=1
+          done
+          cat webkit-*.log chromium-*.log
+          exit $rc
+      - name: Summary
+        if: always()
+        run: for f in webkit-*.log chromium-*.log; do echo "$f"; sed -n '/=== SUMMARY ===/,$p' "$f"; done | tee -a "$GITHUB_STEP_SUMMARY"

@@ -18,6 +18,7 @@ import { createKernel, checkSupport, ConsoleRouter, encodeSnapshot, decodeSnapsh
 import { serveInkWasi, WORKER_URL } from './inkwasi.js?v=56';
 import { hostMount } from './mnt-fs.js?v=4';
 import { install as gcProbe } from './gcprobe.js?v=14';
+import { install as relayMux } from './relaymux.js?v=1';
 
 // CLEANUP-UA: one browser test for the whole file (it was written 4 ways; the vk clip one missed Chrome/Firefox on iOS,
 // which are WebKit too). IOS_DEV: iPhone/iPad, also the iPad that sends a Mac user agent; WEBKIT_UA: any WebKit engine.
@@ -467,9 +468,9 @@ function sitekey() {
 const relayTokens = new Map(); // relay url -> { url (with ?t=), exp (s) }; reused until 60 s before it expires
 const relayFails = new Map(); // relay url -> { at, err } of the last failed try
 const relayAsks = new Map(); // relay url -> the token request in flight (started early in begin(), awaited at the relay pick)
-export function relayWithToken(url) {
+export function relayWithToken(url, left = 60) { // left: how many seconds the saved token must still be good for
   const c = relayTokens.get(url);
-  if (c && c.exp - Date.now() / 1000 > 60) return Promise.resolve(c.url);
+  if (c && c.exp - Date.now() / 1000 > left) return Promise.resolve(c.url);
   const f = relayFails.get(url);
   if (f && Date.now() - f.at < 30000) return Promise.reject(f.err); // the early try failed moments ago: no second wait
   if (!relayAsks.has(url)) relayAsks.set(url, askToken(url).catch((err) => { relayFails.set(url, { at: Date.now(), err }); throw err; }).finally(() => relayAsks.delete(url)));
@@ -1146,12 +1147,29 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
       if (pick.skipped.length) info.relaySkipped = pick.skipped.map(bare);
       info.relay = bare(pick.url);
       try { const nl = document.getElementById('net-label'); if (nl) nl.textContent = relayLabel(bare(pick.url)); } catch (e) {}
-      net = { kind: 'net', backend: { kind: 'wisp', servers: pick.servers || [pick.url] } };
+      // item NET-DROP: the public relays stay behind ours for the whole session, not only at the start: a relay that dies or refuses
+      // later is passed over (the list is an order, APK-SLOW). A relay from the address stays alone: it was chosen on purpose.
+      const servers = pick.servers || (relay.list.length > 1 ? [pick.url, ...[ANURA_WISP, PUBLIC_WISP].filter((u) => relay.list.indexOf(u) > relay.list.indexOf(bare(pick.url)))] : [pick.url]);
+      let relayOn = bare(pick.url);
+      const relayEvent = (v) => { // relaymux.js: the last 30 changes, for the Network card and window.__uk
+        (info.relayLog ||= []).push(v); if (info.relayLog.length > 30) info.relayLog.shift(); if (info.gc) info.gc.relay = info.relayLog;
+        if (v.ev === 'connected') info.relay = v.relay;
+        try {
+          const h = (u) => new URL(u).host, bad = info.relayLog.filter((x) => !(x.ev === 'connected' || x.why === 'changed')).slice(-3);
+          const nl = document.getElementById('net-label'); if (nl) nl.textContent = relayLabel(info.relay);
+          const el = document.getElementById('net-log'); if (el) { el.hidden = !bad.length; el.textContent = 'Relay now: ' + h(info.relay) + '. Last problems: ' + bad.map((x) => new Date(x.at).toTimeString().slice(0, 8) + ' ' + h(x.relay) + ' ' + x.ev + (x.code ? ' ' + x.code : '') + (x.why ? ' (' + x.why + ')' : '')).join('; '); }
+          if (v.ev === 'connected' && v.relay !== relayOn) { relayOn = v.relay; dim('\r\n[network: now through ' + h(v.relay) + ']'); }
+        } catch (e) {}
+      };
+      net = { kind: 'net', backend: { kind: 'wisp', servers } };
+      relayMux({ urls: servers, own: OWN_RELAY_HOST.source, max: 20, tick: +q.get('uktick') || 0 }); // ?uktick= (tests): the watch's step in ms
+      try { new BroadcastChannel('inksoc-gc').addEventListener('message', (e) => { if (e.data && e.data.relayEv) relayEvent(e.data.relayEv); }); } catch (e) {}
       // item NET-FIX: the kernel Worker closes a relay session after ~96 MB when idle (gcprobe.js) and the SDK reopens it with the
       // URL it was given, whose token (R4) expires in 10 min: keep a fresh tokened URL there (relayWithToken renews 60 s before expiry)
       if (ownRelay(bare(pick.url))) {
         let bc = null; try { bc = new BroadcastChannel('inksoc-gc'); } catch (e) {}
-        const fresh = () => relayWithToken(bare(pick.url)).then((u) => { if (bc) bc.postMessage({ relayUrl: u }); }).catch(() => {});
+        // NET-DROP: asked every 120 s, so a token with less than 200 s left is renewed now (60 s left a hole of up to a minute)
+        const fresh = () => relayWithToken(bare(pick.url), 200).then((u) => { info.relayToken = 'ok'; if (bc) bc.postMessage({ relayUrl: u }); }, (e) => { info.relayToken = 'fail: ' + String(e && e.message || e); });
         // item APK-RESUME: a socket the relay closed before it said anything (expired/refused token) asks for a new token now (cache kept when still valid)
         if (bc) { fresh(); setInterval(fresh, 120000); let nf = 0; bc.addEventListener('message', (e) => { if (e.data && e.data.needFresh && Date.now() - nf > 20000) { nf = Date.now(); relayTokens.delete(bare(pick.url)); relayFails.delete(bare(pick.url)); fresh(); } }); }
       }
