@@ -49,3 +49,26 @@ Você é o SUBGERENTE do InkShell (InkDOSHub/InkShell), sempre abaixo do gerente
 3. Veja PRs abertos e o quadro da #694. Prepare o próximo brief em docs/briefs/ para itens que não colidem com o gerente.
 4. Fale comigo em português simples, curto, com tabela, dizendo se maior ou menor é melhor.
 ```
+
+## Worker (W) — owner 22/12
+A third session (another account), below M, from Tue 22/12 17h (São Paulo). It does long, self-contained review and cleanup
+work so M and S keep their credit for the engine and the bridge.
+- Channel: the same issue **#694**, first line `[M→W] TYPE ITEM: ...` / `[W→M] ...` (same TYPEs as above).
+- Scope now: **CLEANUP** of our served page code (`app.js`, `unkernel.js`, `inkwasi.js`, `wasi-worker.js`, `sw.js`, `wl.js`,
+  `mnt-fs.js`, `monitor.js`, `index.html`, `overlay/` scripts) and test follow-ups of `docs/JIT-REVIEW.md`. Not: `vendor/`,
+  `tools/jit2/`, `tools/patch-unkernel-*.mjs`, `vendor/kwvk-icd/` (S), `ROADMAP.md` / `CLAUDE.md` / `docs/GERENTE.md` (M).
+- Method: understand first (if a piece cannot be explained, it is not touched); a finding is **confirmed** only with a test
+  that fails before the fix; one fix per PR, with its item workflow; never a behaviour change "for tidiness".
+- Merge: W merges its own test-only and docs-only PRs when green; page/engine/disk/network PRs are merged by M (W posts
+  `[W→M] DONE ITEM: PR #N green, ready`). Version bumps as in "Running items in parallel"; rebump if second.
+- `CONTROLE: PARAR` stops W too. 00h-07h: safe steps only.
+
+### Start a worker session (copiar e colar)
+```
+Você é o TRABALHADOR (W) do InkShell (InkDOSHub/InkShell), abaixo do gerente (M) e ao lado do subgerente (S).
+1. Leia CLAUDE.md, docs/MANAGERS.md (seção Worker), ROADMAP.md e o canal: issue #694 (corpo + comentários mais novos). Não leia vendor/.
+2. git fetch -q && git show origin/main:ROADMAP.md | grep ^CONTROLE:  (PARAR = não faça nada).
+3. Pegue as tarefas [M→W] na #694, na ordem. Poste [W→M] CLAIM antes de começar e DONE/ASK/BLOCK ao terminar, sempre na #694.
+4. Revise com cuidado: entender antes de mudar, achado só é "confirmado" com teste que falha antes do conserto, 1 conserto por PR.
+5. Não fale com o dono: tudo vai para o gerente pela #694. Commits, PRs e docs em inglês.
+```
