@@ -27,7 +27,7 @@ fi
 case $lang in
   JavaScript|javascript|JS|js)
     command -v js > /dev/null || { echo "osascript: -l JavaScript needs js" >&2; exit 1; }
-    f=/tmp/.osa.$$.js; trap 'rm -f "$f"' EXIT
+    f=/tmp/.osa.$$.js; trap 'rm -f "$f"' EXIT; trap 'exit 130' INT TERM HUP
     # JXA's last value is printed; here the code runs as a script and console.log prints
     printf '%s\n' "$code" > "$f"; js "$f" "$@"; exit $? ;;
   AppleScript|applescript) ;;
