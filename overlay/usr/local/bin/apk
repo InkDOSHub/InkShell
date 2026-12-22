@@ -86,8 +86,8 @@ install_one() {
   main=${files%%,*}
   arch=; case "$main" in */) arch=1; main=${main%/} ;; esac # an archive unpacked into the folder $main
   with=$(field "$e" 8 | tr ',' ' ') # 8th field (optional): more catalog names installed with this one (python3: py3-pip)
-  if [ -f "$DB/$1" ] && [ "$(head -n1 "$DB/$1")" = "$sum" ] && [ -e "$main" ]; then echo "$1 (WebAssembly) is already installed"; install_with $with; return; fi
   kind=WebAssembly; case "$url" in *.so) kind=library ;; esac
+  if [ -f "$DB/$1" ] && [ "$(head -n1 "$DB/$1")" = "$sum" ] && [ -e "$main" ]; then echo "$1 ($kind) is already installed"; install_with $with; return; fi
   echo "($1) $kind build, $lic, $((${size:-0} / 1048576)) MB"
   mkdir -p "$(dirname "$main")" "$DB" || return 1
   tmp="$main.apk-new"
@@ -212,8 +212,9 @@ upgrade_wasm() {
   return $rcu
 }
 del_one() {
+  kind=WebAssembly; grep -q '\.so' "$DB/$1" && kind=library
   tail -n +2 "$DB/$1" | while read -r f; do if [ -d "$f" ] && [ ! -L "$f" ]; then rm -rf "$f"; else rm -f "$f"; fi; done
-  rm -f "$DB/$1"; echo "($1) WebAssembly build removed"
+  rm -f "$DB/$1"; echo "($1) $kind build removed"
 }
 
 # item P1: on a terminal (or the page's Store), Alpine's "apk add|upgrade|fix|update" ends with one line telling the network

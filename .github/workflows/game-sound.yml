@@ -1,5 +1,5 @@
 name: GAME-SOUND GZDoom with sound (?snd=1, audio reaching the page, fps)
-# Item GAME-SOUND (manager 21/12): tests/game-sound.mjs, Chromium + WebGPU on SwiftShader, ?vk=1&wl=1, variants quiet / noisy / snd.
+# Item GAME-SOUND (manager 21/12): tests/game-sound.mjs, Chromium + WebGPU on SwiftShader, ?vk=1&wl=1, variants quiet / alp / snd, each set on one runner, three runners.
 on:
   push:
     branches: ['claude/game-sound-*', 'claude/openal-fast*']
@@ -8,7 +8,7 @@ on:
 concurrency: { group: '${{ github.workflow }}-${{ github.ref }}', cancel-in-progress: true }
 jobs:
   game-sound:
-    strategy: { fail-fast: false, matrix: { v: ["quiet,alp,snd"] } }
+    strategy: { fail-fast: false, matrix: { v: ["quiet,alp,snd", "quiet-2,alp-2,snd-2", "quiet-3,alp-3,snd-3"] } }
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     steps:

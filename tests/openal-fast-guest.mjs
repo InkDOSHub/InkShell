@@ -36,36 +36,40 @@ try {
   const sh = (cmd, ms = 60000) => p.evaluate(async ([c, t]) => {
     try { const r = await window.__uk.vm.exec('sh', ['-c', '. /etc/profile; ' + c], { user: 'root', timeout: t }); return (r.stdout + r.stderr).replace(/\r/g, '').trim(); } catch (e) { return 'EXEC ' + (e && e.message); }
   }, [cmd, ms]);
+  // the page runs its own apk after the boot: while that one holds the database, try again
+  const apk = async (cmd, ms = 180000) => { let r; for (let i = 0; i < 60; i++) { r = await sh(`apk ${cmd}; echo RC=$?`, ms); if (!/Unable to lock database/.test(r)) break; await p.waitForTimeout(2000); } return r; };
   const tail = (s) => s.split('\n').filter(Boolean).slice(-4).join(' | ').slice(-400);
   // a program linked to OpenAL says which file the loader picks: Alpine's openal-info (package openal-soft) is one
   const used = async () => (/libopenal\.so\.1 => (\S+)/.exec(await sh('ldd /usr/bin/openal-info')) || [])[1];
   const oursOk = async () => (await sh(`sha256sum ${OURS} 2>/dev/null`)).startsWith(SHA);
-  const alpOk = async () => /^$/.test(await sh('apk audit --packages 2>/dev/null | grep openal'));
+  const alpOk = async () => /^RC=0$/.test(await sh(`o=$(apk audit --system /usr/lib) && [ -e ${ALP} ]; rc=$?; echo "$o" | grep openal; echo RC=$rc`));
 
   let r;
-  for (let i = 0; i < 4; i++) { r = await sh('apk add openal-soft; echo RC=$?', 300000); if (/RC=0/.test(r)) break; }
+  await sh('grep -q "/community" /etc/apk/repositories || echo https://dl-cdn.alpinelinux.org/alpine/v3.24/community >> /etc/apk/repositories');
+  await apk('update');
+  for (let i = 0; i < 4; i++) { r = await apk('add openal-soft', 300000); if (/RC=0/.test(r)) break; }
   ok('apk add openal-soft (Alpine)', /RC=0/.test(r), tail(r));
   ok('ours came with it, sha256 as in the catalog', await oursOk());
   ok('the loader picks ours', await used() === OURS, String(await used()));
-  r = await sh('openal-info 2>&1 | head -40; echo RC=$?');
+  r = await sh('ALSOFT_DRIVERS=null openal-info 2>&1 | head -40; echo RC=$?');
   ok('openal-info runs with it (1.25.2)', /1\.25\.2/.test(r) && !/Error (loading|relocating)/.test(r), tail(r));
   ok("Alpine's own file is as its package has it", await alpOk());
 
-  r = await sh('apk fix openal-soft-libs; echo RC=$?', 180000);
+  r = await apk('fix openal-soft-libs', 180000);
   ok('apk fix keeps ours in use', /RC=0/.test(r) && await oursOk() && await used() === OURS, tail(r));
-  r = await sh('apk upgrade; echo RC=$?', 600000);
+  r = await apk('upgrade', 600000);
   ok('apk upgrade keeps ours in use', /RC=0/.test(r) && await oursOk() && await used() === OURS, tail(r));
 
-  r = await sh('apk del openal-fast; echo RC=$?');
+  r = await apk('del openal-fast');
   ok("apk del openal-fast: Alpine's is used again", /RC=0/.test(r) && await used() === ALP, tail(r));
-  r = await sh('openal-info 2>&1 | head -40');
+  r = await sh('ALSOFT_DRIVERS=null openal-info 2>&1 | head -40');
   ok("openal-info runs with Alpine's", /1\.25\.2/.test(r) && !/Error (loading|relocating)/.test(r), tail(r));
-  await sh('apk fix openal-soft-libs', 180000);
+  await apk('fix openal-soft-libs');
   ok('it stays away after the next apk fix', await used() === ALP);
-  r = await sh('apk add openal-fast; echo RC=$?', 180000);
+  r = await apk('add openal-fast', 180000);
   ok('apk add openal-fast brings it back', /RC=0/.test(r) && await oursOk() && await used() === OURS, tail(r));
 
-  r = await sh(`apk del openal-soft; echo RC=$?; ls ${OURS} ${ALP} 2>&1`, 180000);
+  r = await apk(`del openal-soft; r=$?; ls ${OURS} ${ALP} 2>&1; (exit $r)`);
   ok('apk del openal-soft removes both', /RC=0/.test(r) && !new RegExp(`^(${OURS}|${ALP})$`, 'm').test(r), tail(r));
 } catch (e) { bad.push('exception'); console.log('FAIL exception: ' + String(e).slice(0, 400)); }
 if (browser) await browser.close().catch(() => {});
