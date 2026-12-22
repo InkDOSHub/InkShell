@@ -40,12 +40,25 @@ jobs:
             docker run --rm -v "$PWD:/w" -w /w alpine:3.24 sh -c 'apk add -q --no-cache gcc musl-dev && gcc -O2 -s -Wall -Wextra -o lrhost tests/raw-set/lrhost.c && chmod 755 lrhost'
             docker run --rm -e REPS -v "$PWD:/w" alpine:3.24 sh -c 'apk add -q --no-cache curl; mkdir /d; cp /w/lrhost /d/; sh /w/tests/raw-set/raw.sh setup /d; sh /w/tests/raw-set/raw.sh run "$REPS"' 2>&1 | tee native.txt
           else
-            docker run --rm -e REPS -e VKPK=mesa-vulkan-swrast -v "$PWD:/w" alpine:3.24 sh /w/tests/raw-set/raw.sh vk "$REPS" 2>&1 | tee native.txt
+            docker run --rm -v "$PWD:/w" alpine:3.24 sh /w/tests/raw-set/raw.sh vk 0 2>&1 | tee native.txt
           fi
           ! grep -E 'RAWERR|RAWROM.*FAILED' native.txt
       - name: Playwright 1.65.1
         timeout-minutes: 12
         run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps ${{ matrix.browser }} && sudo apt-get install -y -q xvfb >/dev/null'
+      # Alpine's vkmark crashes on lavapipe on arm64 (every scene), so native = Ubuntu's vkmark on SwiftShader, the renderer
+      # behind the page's WebGPU here: the same renderer on both sides, vkmark's own build and version differ
+      - name: native vkmark on the browser's SwiftShader
+        if: matrix.part == 'vk'
+        timeout-minutes: 8
+        run: |
+          sudo apt-get install -y -q vkmark >/dev/null
+          export VK_DRIVER_FILES=$(find ~/.cache/ms-playwright -name vk_swiftshader_icd.json | head -1); export VK_ICD_FILENAMES=$VK_DRIVER_FILES; echo "ICD $VK_ICD_FILENAMES"
+          for r in $(seq "$REPS"); do for c in vertex texture shading cube desktop; do
+            rc=0; timeout 60 xvfb-run -a -s "-screen 0 1280x900x24" vkmark -s 640x400 -b $c:duration=4 > v.txt 2>&1 || rc=$?
+            [ "$r$c" = 1vertex ] && grep -i 'device name' v.txt
+            echo "RAWVK $c $r $(sed -n 's/.*FPS: *\([0-9]*\).*/\1/p' v.txt | head -1) rc $rc" | tee -a native.txt
+          done; done
       - name: RAW-SET
         timeout-minutes: 70
         env: { BROWSER: '${{ matrix.browser }}', HEADED: '1', VARIANTS: "${{ github.event.inputs.variants || 'default,jit2' }}" }

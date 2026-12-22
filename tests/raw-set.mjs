@@ -97,7 +97,7 @@ try {
     } else {
       await step(`sh /tmp/raw.sh vk ${REPS}`, 1500000);
       cols[v] = parse(all);
-      ok(`${v}: vkmark ran on the page's WebGPU`, Object.keys(cols[v].vk).length > 0 && /kwvk/i.test(all), JSON.stringify(cols[v].vk));
+      ok(`${v}: vkmark ran on the page's WebGPU`, Object.keys(cols[v].vk).length === 5 && Object.keys(nat.vk).length === 5 && /kwvk/i.test(all), JSON.stringify(cols[v].vk));
     }
     const diff = Object.keys(nat.sha).filter((k) => nat.sha[k] !== cols[v].sha[k]);
     ok(`${v}: unmodified programs (sha256 = native)`, Object.keys(nat.sha).length && !diff.length, diff.join(' ') || `${Object.keys(nat.sha).length} files`);
@@ -114,9 +114,9 @@ if (PART === 'cpu') {
   console.log(`program | native arm64 | ${VARIANTS.join(' | ')} | ${VARIANTS.map((v) => v + ' / native').join(' | ')}`);
   for (const k of Object.keys(nat.t)) { const b = med(nat.t[k]); console.log(`${k} | ${f(b)} | ${VARIANTS.map((v) => f(med(cols[v]?.t[k] || []))).join(' | ')} | ${VARIANTS.map((v) => x(med(cols[v]?.t[k] || []), b)).join(' | ')}`); }
 } else {
-  console.log('vkmark, median (bigger is better); native = lavapipe, guest = the page\'s WebGPU on SwiftShader: both draw on the CPU, but they are different renderers');
+  console.log('vkmark, median (bigger is better); native = Ubuntu\'s vkmark on SwiftShader in a window, guest = Alpine\'s vkmark, no window, through WebGPU on the same SwiftShader');
   console.log(`scene (frames/s) | native | ${VARIANTS.join(' | ')}`);
-  for (const k of ['vertex', 'texture', 'shading', 'cube', 'desktop']) console.log(`${k} | ${med(nat.vk[k] || []) ?? 'crash'} | ${VARIANTS.map((v) => med(cols[v]?.vk[k] || []) ?? '-').join(' | ')}`);
+  for (const k of ['vertex', 'texture', 'shading', 'cube', 'desktop']) console.log(`${k} | ${med(nat.vk[k] || []) ?? '-'} | ${VARIANTS.map((v) => med(cols[v]?.vk[k] || []) ?? '-').join(' | ')}`);
 }
 console.log(pass ? 'RESULT OK' : 'RESULT FAIL');
 if (ctx) await ctx.close();

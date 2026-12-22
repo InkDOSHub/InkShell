@@ -104,7 +104,7 @@ run() {
   done
 }
 vk() {
-  for i in 1 2 3 4 5; do $A add -q -X $REPO/main -X $REPO/community vkmark vulkan-loader $VKPK > /tmp/raw-vk.txt 2>&1 && break; sleep 5; done
+  for i in 1 2 3 4 5; do $A add -q -X $REPO/main -X $REPO/community vkmark vulkan-loader > /tmp/raw-vk.txt 2>&1 && break; sleep 5; done
   echo "RAWSHA vkmark $(sha256sum "$(command -v vkmark)" | cut -c1-16)"
   # one run per scene, so a scene that crashes a driver is named and the others still count
   for r in $(seq "$1"); do
