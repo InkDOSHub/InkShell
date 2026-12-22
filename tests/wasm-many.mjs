@@ -2,7 +2,7 @@
 // Chromium gives one page about 124 WebAssembly memories. The memory of an ended program stays with its Worker until that Worker
 // cleans up, and no other Worker can clean it: with 124 of them in a Worker that waits for work, the next program in another
 // Worker failed with "Out of memory: Cannot allocate Wasm memory for new instance", with most of Linux's memory free.
-// usage: BROWSER=chromium|webkit [ROUNDS=150] node tests/wasm-many.mjs
+// usage: BROWSER=chromium|webkit [ROUNDS=300] node tests/wasm-many.mjs
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -12,8 +12,9 @@ const pw = pwm.chromium ? pwm : pwm.default;
 const WK = process.env.BROWSER === 'webkit';
 const TAG = WK ? '[CI-WebKit]' : '[CI-Chromium]';
 const PORT = +process.env.PORT || 8181;
-const ROUNDS = +process.env.ROUNDS || 150;
-const ROOM = +process.env.ROOM || 20;
+const ROUNDS = +process.env.ROUNDS || 300;
+// two waiting Workers may keep 7 memories each and the running one 8, so room for 20 fails by chance
+const ROOM = +process.env.ROOM || 30;
 const root = process.cwd();
 const TYPES = {
   '.html': 'text/html',
