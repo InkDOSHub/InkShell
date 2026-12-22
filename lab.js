@@ -14,10 +14,11 @@ const JIT2 = '&jit2=1', TAIL = '&jittail=auto', GFX = '&vk=1&vkwin=4';
 
 // ---- the tests: guest scripts for `sh`, run as root; `limit` in seconds, for the test alone (BOOT_S for the start)
 const BOOT_S = 180;
-const CPU = (n, k) => `B=/bin/busybox T=/tmp/lab; $B mkdir -p $T
+// n runs each; the shell more, and every one is in the report: with tail calls it once took nine runs to get to its speed (iPad 22/12)
+const CPU = (n, k, sh = n) => `B=/bin/busybox T=/tmp/lab; $B mkdir -p $T
 up() { $B cut -d' ' -f1 /proc/uptime | $B tr -d .; }
 $B awk 'BEGIN { for (i = 0; i < ${k * 6000}; i++) print "line " i " foo" i % 7 "bar" i % 13 " x" i * 31 % 97 "yz" }' > $T/text; for i in 1 2 3 4 5 6; do $B cat $T/text; done > $T/big
-cpu() { n=$1; shift; r=; i=0; while [ $i -lt ${n} ]; do s=$(up); "$@" > /dev/null; e=$(up); r="$r $(((e - s) * 10))"; i=$((i + 1)); done; echo "LAB $n$r"; }
+cpu() { n=$1; shift; c=${n}; [ $n = shell ] && c=${sh}; r=; i=0; while [ $i -lt $c ]; do s=$(up); "$@" > /dev/null; e=$(up); r="$r $(((e - s) * 10))"; i=$((i + 1)); done; echo "LAB $n$r"; }
 cpu shell $B sh -c 'i=0; while [ $i -lt ${k * 8000} ]; do i=$((i + 1)); case $i in *7) x=$i ;; esac; done'
 cpu awk $B awk 'BEGIN { for (i = 0; i < ${k * 20000}; i++) { s = s + (i % 7) * 3; if (i % 100 == 0) a[i] = s } }'
 cpu grep $B grep -cE 'foo[0-3]bar(1|5|9)+ x.*[47]y' $T/big
@@ -36,9 +37,9 @@ z7() { $B rm -f $T/o.7z; /usr/bin/7zz a -mx3 -mmt1 $T/o.7z $T/big; }; cpu 7zz z7
 cpu compile /usr/bin/tcc -c -o $T/c.o $T/c.c`;
 const END = '\necho LAB-END';
 const TESTS = {
-  programs: { limit: 420, sh: CPU(5, 1) + NATIVE + END, ends: /^LAB-END$/m },
+  programs: { limit: 420, sh: CPU(5, 1, 24) + NATIVE + END, ends: /^LAB-END$/m },
   realbench: { limit: 600, files: { '/tmp/lua.tgz': 'bench/lab/lua-5.4.6.tar.gz?v=1' }, ends: /^LAB-END$/m,
-    sh: 'export REALBENCH_TGZ=/tmp/lua.tgz; for r in 1 2; do echo "LAB-ROUND $r"; sh /usr/local/bin/realbench 2>&1; done; echo LAB-END' },
+    sh: 'export REALBENCH_TGZ=/tmp/lua.tgz; for r in 1 2; do echo "LAB-ROUND $r"; sh /usr/local/bin/realbench 2>&1; export REALBENCH_INSTALL=0; done; [ -x /usr/local/bin/clang ] || echo "LAB-ROOM $(($(df -k /usr/local | tail -n 1 | awk "{ print \\$4 }") / 1024))"; echo LAB-END' },
   graphics: { limit: 300, sh: 'i=0; while [ ! -x /run/gfxtest ] && [ $i -lt 30 ]; do sleep 1; i=$((i + 1)); done; sh /run/gfxtest 2>&1', ends: /^=== END ===$/m },
   // only in the CI list
   quick: { limit: 60, sh: CPU(3, 1) + END, ends: /^LAB-END$/m },
@@ -58,7 +59,11 @@ const write = (s) => { s.at = Date.now(); localStorage.setItem(KEY, JSON.stringi
 const runsOf = (s) => LISTS[s.list].runs;
 const query = (s) => { const [, , q] = runsOf(s)[s.i]; return '?lab=run&' + COMMON + q; };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-const go = (q) => location.replace(location.pathname + q); // replace: the page that is left does not stay in memory for "back"
+const go = (q) => { // replace: the page that is left does not stay in memory for "back"
+  const move = () => location.replace(location.pathname + q);
+  move();
+  setInterval(move, 10000); // still here: something else (a reload under way) took the place of the first try
+};
 const menuQ = (s) => '?lab=' + (s ? s.list : '1');
 const record = (s, r) => {
   s.res.push({ i: s.i, ...r }); s.i++; s.cur = null;
@@ -71,7 +76,7 @@ const record = (s, r) => {
 function lost(s) {
   const c = s.cur, reload = c.left || c.hid;
   if (reload) c.reloads = (c.reloads || 0) + 1; else { c.deaths = (c.deaths || 0) + 1; s.deaths = (s.deaths || 0) + 1; }
-  const where = c.step || 'start'; c.where = where; c.left = c.hid = false;
+  const where = c.step || 'start'; c.where = where; c.step = 'start'; c.left = c.hid = false;
   if (!reload && s.deaths >= MAX_DEATHS) { record(s, { why: 'tab ended (' + where + ')', deaths: c.deaths }); s.end = 'stopped: the browser closed the tab ' + s.deaths + ' times'; }
   else if (!reload && c.deaths >= 2) record(s, { why: 'tab ended twice (' + where + ')', deaths: c.deaths });
   else if (reload && c.reloads > MAX_RELOADS) record(s, { why: 'page left or reloaded ' + c.reloads + ' times (' + where + ')', deaths: c.deaths });
@@ -85,6 +90,18 @@ const cached = async () => { try { const c = await caches.open(CACHE); return (a
 async function tidy(s) {
   if (!s || !s.had) return;
   try { const c = await caches.open(CACHE), had = new Set(s.had); for (const u of await cached()) if (!had.has(u.slice(-60))) await c.delete(u); } catch (e) {}
+}
+// The list stopped or ended: clean up once, so a program the owner installs later stays. After a long time it is not known who loaded
+// what: nothing is deleted (the next normal start drops the programs that Linux does not have, unkernel.js keepFiles).
+async function settle(s) {
+  if (!s || !s.had) return;
+  if (!s.end) {
+    try { if ((await navigator.locks.query()).held.some((l) => l.name === KEY)) return; } catch (e) {} // it runs in another tab
+    s.paused = true;
+  }
+  if (Date.now() - s.at < PAUSED_MS) await tidy(s);
+  delete s.had;
+  try { write(s); } catch (e) {}
 }
 
 // ---- report
@@ -111,6 +128,7 @@ export function report(s) {
     if (rounds.length) L.push('  totals per round: ' + rounds.map((x) => x.total + (x.ok ? '' : '!')).join(' ') + (rounds.some((x) => !x.ok) ? ' (! = not every step was OK)' : ''));
     for (const [n, v] of Object.entries(all)) {
       const b = base[t + n], m = med(v.v); if (set === 'default') base[t + n] = m;
+      if (n === 'shell') for (const r of rs) if (!r.why && r.ms.shell.length > 9) L.push(`  shell, start ${r.i + 1}, every run in order: ${r.ms.shell.join(' ')}`);
       L.push(`  ${n}: ${v.v.length ? span(v.v) : '-'}${b ? ` ${m >= b ? '+' : ''}${Math.round((m / b - 1) * 100)}%` : ''}; first ${v.first.join(' ')}`);
     }
     for (const r of rs) {
@@ -133,7 +151,13 @@ export function parse(t, out) {
   if (t === 'realbench') {
     r.rounds = []; r.ms = {};
     for (const m of out.matchAll(/^REALBENCH v\d+ \S+ (.*?) total=(\d+) ok=(\d+)\/(\d+)$/gm)) {
-      r.rounds.push({ total: +m[2], ok: m[3] === m[4] && +m[4] === 10 });
+      // "build=-": the program is not there (clang needs about 155 MB of room, more than a small Linux has here).
+      const missing = [...m[1].matchAll(/(\w+)=-/g)].map((x) => x[1]);
+      if (missing.length) {
+        const room = /^LAB-ROOM (\d+)$/m.exec(out);
+        r.note = 'without the step ' + missing.join(', ') + (room ? ` (clang is not installed: ${room[1]} MB free, it needs about 155)` : '');
+      }
+      r.rounds.push({ total: +m[2], ok: m[3] === m[4] && +m[4] + missing.length === 10 && missing.every((x) => x === 'build') });
       for (const x of m[1].split(' ')) { const [n, v] = x.split('='); if (/^\d+F?$/.test(v)) (r.ms[n] = r.ms[n] || []).push(parseInt(v, 10)); }
     }
     if (r.rounds.length !== 2) r.why = 'realbench gave ' + r.rounds.length + ' of 2 results: ' + out.trim().split('\n').slice(-3).join(' / ').slice(0, 300);
@@ -160,7 +184,7 @@ async function menu(env, name) {
   const b = box(), s = read(), list = s ? s.list : name, D = LISTS[list];
   b.append(el('h1', { textContent: 'InkShell Lab' }));
   const pausedAt = s && !s.end ? s.i : -1;
-  if (s && s.end) await tidy(s);
+  await settle(s);
   if (!s) {
     b.append(two(`Roda ${D.runs.length} testes sozinho, em uns ${D.min} minutos. A página recarrega entre um teste e outro: é normal.`, `Runs ${D.runs.length} tests by itself, about ${D.min} minutes. The page reloads between tests: that is normal.`),
       two('Deixe esta página na tela e o aparelho na tomada. Feche as outras abas do InkShell.', 'Keep this page on the screen and the device plugged in. Close other InkShell tabs.'),
@@ -173,8 +197,9 @@ async function menu(env, name) {
     let st = fresh ? null : read();
     err.textContent = '';
     try {
-      if (!st) st = { v: 1, list, i: 0, res: [], cur: null, had: (await cached()).map((u) => u.slice(-60)), build: env.build, ua: navigator.userAgent,
+      if (!st) st = { v: 1, list, i: 0, res: [], cur: null, build: env.build, ua: navigator.userAgent,
         env: `${navigator.hardwareConcurrency || '?'} cores, isolated ${self.crossOriginIsolated ? 'yes' : 'no'}, WebGPU ${navigator.gpu ? 'yes' : 'no'}, Linux memory ${env.mem} MB` };
+      delete st.paused; st.had = (await cached()).map((u) => u.slice(-60));
       write(st); // the browser may refuse to store: then nothing starts
     } catch (e) { err.textContent = 'Este navegador não guarda dados (janela privada?). / This browser keeps no data (private window?): ' + e.message; return; }
     // the first visit: the service worker must control the page, or Linux reloads it in the middle of the first test
@@ -203,7 +228,7 @@ async function run(env, s) {
   const step = (x) => { c.step = x; write(s); line.textContent = x; };
   const line = el('p', { className: 'en' }), awake = el('p', { className: 'en' });
   b.append(el('h1', { textContent: `InkShell Lab: ${s.i + 1} / ${runsOf(s).length}` }), el('p', { textContent: t + ', ' + set }), two('Deixe na tela. A página muda sozinha.', 'Keep it on the screen. The page moves on by itself.'), line, awake,
-    el('button', { id: 'lab-stop', textContent: 'Parar / Stop', onclick: () => { over = true; s.cur = null; write(s); go(menuQ(s)); } }));
+    el('button', { id: 'lab-stop', textContent: 'Parar / Stop', onclick: () => { over = true; s.cur = null; s.paused = true; write(s); go(menuQ(s)); } }));
   let over = false, hidden = document.hidden, lockN = 0;
   addEventListener('pagehide', () => { if (!over) { c.left = true; try { write(s); } catch (e) {} } });
   const wake = async () => { try { const l = await navigator.wakeLock.request('screen'); lockN++; l.onrelease = () => { lockN--; }; awake.textContent = ''; } catch (e) { awake.textContent = 'A tela pode apagar: toque nela de vez em quando. / The screen may turn off: touch it now and then.'; } };
@@ -233,6 +258,7 @@ async function run(env, s) {
     if (!T.ends.test(out)) throw new Error('the test ended early: ' + (o.stderr || out).trim().slice(-300));
     Object.assign(res, parse(t, out));
     if (/jittail/.test(location.search)) { const p = u.jitTailProof; res.tail = (u.jitTail || '?') + (p ? `; ${p.tail || 0} of the first ${p.mods || 0} compiled modules use them` : '; not an iPhone/iPad: the same engine as default'); }
+    else if (T === TESTS.programs) res.tail = u.jitTail || '?'; // default on an iPhone/iPad: off
   } catch (e) { res.why = String((e && e.message) || e).slice(0, 400); }
   if (over) return;
   over = true;
@@ -246,7 +272,7 @@ async function run(env, s) {
 export async function lab(env) {
   const v = new URLSearchParams(location.search).get('lab'), s = read();
   if (v !== 'run') return menu(env, Object.hasOwn(LISTS, v) ? v : '1');
-  if (!s || s.end || location.search !== query(s) || Date.now() - s.at > PAUSED_MS) return go(menuQ(s));
+  if (!s || s.end || s.paused || location.search !== query(s) || Date.now() - s.at > PAUSED_MS) return go(menuQ(s));
   // two tabs must not run the same list
   if (navigator.locks) {
     const mine = await Promise.race([new Promise((r) => { navigator.locks.request(KEY, () => { r(true); return new Promise(() => {}); }).catch(() => r(true)); }), wait(10000)]);

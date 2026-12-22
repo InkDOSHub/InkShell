@@ -17,13 +17,14 @@ import { execFile } from 'node:child_process';
 const pwm = await import(process.env.PW || 'playwright'), pw = pwm.chromium ? pwm : pwm.default;
 const WK = process.env.BROWSER === 'webkit', TAG = WK ? '[CI-WebKit]' : '[CI-Chromium]', PORT = +process.env.PORT || 8171, root = process.cwd(), EACH = process.env.CASE === 'each';
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.txt': 'text/plain' };
+const MEM = +process.env.MEM || 0, SMALL = WK || (MEM && MEM < 700); // MEM: the Linux memory in MB (WebKit in CI gets 320)
 let asked = [];
 let sent = 0; // bytes the guest took from the mirror
 const MIR = PORT + 100, RELAY = PORT + 200, REPO = 'https://dl-cdn.alpinelinux.org/alpine/v3.24';
 // test only (CASE=each): the page may use the local ws:// relay, the lab's addresses name it, and the guest's apk reads the mirror
 // (/x/HOST/... on the mirror = https://HOST/..., for the catalog's programs that are not on this site, such as clang)
 const EDIT = { '/unkernel.js': ["u.protocol !== 'wss:' || !u.hostname", "(u.protocol !== 'wss:' && !(u.protocol === 'ws:' && u.hostname === 'localhost')) || !u.hostname"],
-  '/lab.js': ["const COMMON = 'data=0&ukworker=1'", `const COMMON = 'data=0&ukworker=1&wisp=${encodeURIComponent(`ws://localhost:${RELAY}/`)}'`, 'i=0; while :; do apk add', "printf 'http://mirror.test/main\\\\nhttp://mirror.test/community\\\\n' > /etc/apk/repositories; i=0; while :; do apk add",
+  '/lab.js': ["const COMMON = 'data=0&ukworker=1'", `const COMMON = 'data=0&ukworker=1${MEM ? '&mem=' + MEM : ''}&wisp=${encodeURIComponent(`ws://localhost:${RELAY}/`)}'`, 'i=0; while :; do apk add', "printf 'http://mirror.test/main\\\\nhttp://mirror.test/community\\\\n' > /etc/apk/repositories; i=0; while :; do apk add",
     'export REALBENCH_TGZ=', 'printf "http://mirror.test/main\\\\nhttp://mirror.test/community\\\\n" > /etc/apk/repositories; sed -i "s,https://\\\\(registry.npmjs.org\\\\|github.com\\\\)/,http://mirror.test/x/\\\\1/," /etc/inksoc/wasm-catalog; export INKSOC_LIMIT_WAIT=1 REALBENCH_TGZ='] };
 if (EACH) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'labm-')), busy = new Map();
@@ -88,6 +89,10 @@ const owner = async () => { const p = await newPage(); await p.goto(`http://loca
   return { ls, dbs: indexedDB.databases ? (await indexedDB.databases()).map((d) => d.name).sort() : [], opfs: opfs.sort(), prog: (await c.keys()).map((x) => x.url).filter((u) => /[?&]sha=|unkernel-jit2|\/bench\//.test(u)).sort() };
 }); await p.close(); return r; };
 
+// a program the owner installs in the normal page: in the browser's cache
+const put = (p, n) => p.evaluate(async (x) => { await (await caches.open('inkshell-files-1')).put(new URL(`catalog/${x}.wasm?sha=${x}`, location.href).href, new Response('mine')); }, n);
+const drop = (p, n) => p.evaluate(async (x) => { await (await caches.open('inkshell-files-1')).delete(new URL(`catalog/${x}.wasm?sha=${x}`, location.href).href); }, n);
+
 let err = '';
 try {
   let p = await newPage();
@@ -96,8 +101,9 @@ try {
     let last = -1; const s = await until(p, (x) => { if (x.i !== last) { last = x.i; console.log(`[${new Date().toISOString().slice(11, 19)}] at test ${x.i + 1}`); } return x.end; }, 2400000, 'the end');
     const t = await out(p); console.log(t); console.log(`INFO downloaded over the relay: ${(sent / 1e6).toFixed(0)} MB for the whole list`);
     ok(s.end === 'finished' && s.res.length === 6, 'the short list ends', s.end);
-    ok(s.res.slice(0, 3).every((r) => !r.why && !r.note && ['shell', 'awk', 'grep', 'sort', 'gzip', 'python3', 'sqlite3', '7zz', 'compile'].every((n) => r.ms[n].length === 5 && r.ms[n].every((v) => v > 0))), 'programs: 5 values each, Alpine\'s own programs', JSON.stringify(s.res.slice(0, 3).map((r) => r.why || r.note || r.ms)));
-    ok(s.res.slice(3, 5).every((r) => !r.why && r.rounds.length === 2 && r.rounds.every((x) => x.ok)), 'realbench: 2 rounds, every step OK', JSON.stringify(s.res.slice(3, 5).map((r) => r.why || r.rounds)));
+    ok(s.res.slice(0, 3).every((r) => !r.why && !r.note && ['shell', 'awk', 'grep', 'sort', 'gzip', 'python3', 'sqlite3', '7zz', 'compile'].every((n) => r.ms[n].length === (n === 'shell' ? 24 : 5) && r.ms[n].every((v) => v > 0))), 'programs: 5 values each (shell 24), Alpine\'s own programs', JSON.stringify(s.res.slice(0, 3).map((r) => r.why || r.note || r.ms)));
+    ok(s.res.slice(3, 5).every((r) => !r.why && r.rounds.length === 2 && r.rounds.every((x) => x.ok) && (!r.note || (SMALL && +(/^without the step build \(clang is not installed: (\d+) MB free/.exec(r.note) || [])[1] < 160))),
+      'realbench: 2 rounds, every step OK' + (SMALL ? ' (clang may not fit in a small Linux, with the reason)' : ''), JSON.stringify(s.res.slice(3, 5).map((r) => r.why || [r.rounds, r.note])));
     ok(/^RESULT (OK|PARTIAL)/m.test(s.res[5].text || ''), 'graphics test gives its summary (no WebGPU in CI: PARTIAL)', s.res[5].why || (/^RESULT.*/m.exec(s.res[5].text) || [''])[0]);
     ok(/engine proven/.test(t), 'the other engine is proven');
     ok(!(await owner()).prog.length, 'the programs the lab loaded are gone from the cache');
@@ -123,7 +129,9 @@ try {
     ok(s.res[0].engine !== s.res[1].engine && s.res[0].engine === s.res[3].engine && /engine proven/.test(t), 'the engine is proven by uname -v', s.res.map((r) => r.engine).join(' '));
     ok(!s.res.some((r) => r.hidden || r.deaths), 'no false "hidden" or "ended"');
     let now = await owner(); ok(JSON.stringify(now.prog) === JSON.stringify(was.prog), 'what the lab put in the cache is gone, the owner\'s program is there', JSON.stringify(now.prog));
-    await p.click('#lab-clear'); await p.waitForSelector('#lab-start'); ok(!(await st(p)), 'Clear removes the results');
+    await put(p, 'later'); await p.reload(); await out(p); await p.click('#lab-clear'); await p.waitForSelector('#lab-start'); now = await owner();
+    ok(now.prog.some((u) => /later/.test(u)), 'a program installed after the list stays, with the result open again and after Clear', JSON.stringify(now.prog)); await drop(p, 'later');
+    ok(!(await st(p)), 'Clear removes the results');
     // 3: death in test 1 (once), in test 2 (twice), in test 3 (the 4th)
     await p.click('#lab-start'); await until(p, running(0), 200000, 'test 1');
     p = await kill(p); s = await until(p, running(0), 200000, 'test 1 again'); ok(s.cur.deaths === 1, 'the tab died during a test: the test runs once more');
@@ -143,10 +151,13 @@ try {
     await p.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange')); Object.defineProperty(document, 'hidden', { configurable: true, get: () => false }); document.dispatchEvent(new Event('visibilitychange')); });
     s = await until(p, running(1), 200000, 'test 2'); ok(s.res[0].hidden === true, 'a page that was hidden is marked');
     await p.reload(); s = await until(p, (x) => running(1)(x) && x.cur.reloads, 200000, 'test 2 after a reload'); ok(s.cur.reloads === 1 && !s.cur.deaths && !s.deaths, 'a reload is not a death, and the test runs again', JSON.stringify(s.cur));
+    await p.reload(); await until(p, (x) => x.cur && x.cur.reloads === 2, 60000, 'the second reload'); // Stop while the page is still starting
     await p.click('#lab-stop'); await p.waitForSelector('#lab-continue', { timeout: 30000 }); ok(/do not trust/.test(await out(p)), 'Stop shows the results so far');
+    await put(p, 'paused');
     await p.goto(URL0 + '?lab=run&data=0&ukworker=1&mem=4096'); await p.waitForSelector('#lab-continue', { timeout: 30000 }); ok(p.url().endsWith('?lab=tiny'), 'an address that is not the next test runs nothing', p.url());
     await p.click('#lab-continue'); s = await until(p, running(1), 200000, 'test 2 after Continue'); ok(s.res.length === 1, 'Continue goes on with the test it stopped at');
-    await p.click('#lab-stop'); await p.waitForSelector('#lab-clear'); await p.waitForTimeout(500); await p.click('#lab-clear'); await p.waitForSelector('#lab-start');
+    await p.click('#lab-stop'); await p.waitForSelector('#lab-continue'); await p.waitForTimeout(500); await p.click('#lab-clear'); await p.waitForSelector('#lab-start');
+    ok((await owner()).prog.some((u) => /paused/.test(u)), 'a program installed while the list was stopped stays'); await drop(p, 'paused');
     // 5
     await p.goto('about:blank'); await p.waitForTimeout(1000); now = await owner();
     for (const k of ['ls', 'dbs', 'opfs', 'prog']) ok(JSON.stringify(now[k]) === JSON.stringify(was[k]), { ls: 'settings (localStorage)', dbs: 'databases', opfs: 'private files (OPFS)', prog: 'cached programs' }[k] + ': the same as before the lab', JSON.stringify(now[k]).slice(0, 300) + (JSON.stringify(now[k]) === JSON.stringify(was[k]) ? '' : ' WAS ' + JSON.stringify(was[k]).slice(0, 300)));

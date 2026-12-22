@@ -113,7 +113,8 @@ Open `https://inkdoshub.github.io/InkShell/?lab=1` on the device, close other In
 | `?lab=short` | each of them once |
 
 - **Alpine's own programs** (gzip, python3, sqlite3, 7zz, tcc; `apk add --native`, into RAM, needs the network) and BusyBox (shell, awk, grep, sort) are what the engine's JIT runs. realbench mostly runs the WebAssembly catalog, which the browser compiles: it shows whether something got worse, it does not judge the JIT.
-- **Report:** ms, smaller is better; median, lowest and highest. The first run after each start is listed apart. `engine proven` = `uname -v` names another kernel with `?jit2=1`.
+- **realbench without its `build` step:** clang needs about 155 MB of room, and with the lab's disk in memory a Linux of 320 MB (Safari's default) does not have it. The report says so for that test; its totals compare only with others without `build`.
+- **Report:** ms, smaller is better; median, lowest and highest. The first run after each start is listed apart. The shell runs 24 times per start and every time is listed in order. On an iPhone or iPad `default` has tail calls off (the report says so), so `jittail` against `default` is on against off. `engine proven` = `uname -v` names another kernel with `?jit2=1`.
 - **A tab that the browser closes** is counted: the test runs once more, then it is "tab ended twice" and not run again with that setting. The 4th death stops the list.
 - **Not touched:** the saved Linux (`data=0`), the settings and marks in localStorage (the page sees an empty one; only `inkshell-lab` is written). Programs the lab put in the browser's cache are deleted at the end.
 - **Do not trust** a test marked "the page was hidden": the browser slows down a page that is not on the screen.

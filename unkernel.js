@@ -18,6 +18,7 @@ import { createKernel, checkSupport, ConsoleRouter, encodeSnapshot, decodeSnapsh
 import { serveInkWasi, WORKER_URL } from './inkwasi.js?v=57';
 import { hostMount } from './mnt-fs.js?v=5';
 import { install as gcProbe } from './gcprobe.js?v=14';
+import { install as relayMux } from './relaymux.js?v=1';
 
 // CLEANUP-UA: one browser test for the whole file (it was written 4 ways; the vk clip one missed Chrome/Firefox on iOS,
 // which are WebKit too). IOS_DEV: iPhone/iPad, also the iPad that sends a Mac user agent; WEBKIT_UA: any WebKit engine.
@@ -305,6 +306,14 @@ async function dataRoom(plan, swapOnDiskMB) {
   const margin = swapOnDiskMB > 0 ? Math.max(128 * MiB, quota * 0.05) : Math.max(128 * MiB, quota * 0.15);
   return Math.max(0, Math.floor((quota - usage - margin) / MiB) - (swapOnDiskMB || 0));
 }
+// item MEM-RELOAD: the engine yields to the event loop through setImmediate where there is one, else through a MessageChannel of its
+// own. This is the same MessageChannel turn, but the page can run the waiting ones at once when it is left (returned function).
+function pageYields() {
+  const ch = new MessageChannel(), waiting = [];
+  ch.port1.onmessage = () => { const f = waiting.shift(); if (f) f(); };
+  self.setImmediate = (f) => { waiting.push(f); ch.port2.postMessage(0); };
+  return () => { for (const f of waiting.splice(0)) f(); };
+}
 /* item S4: give the space back. Swap content means nothing after a restart, but the files keep their size (iOS Settings > Safari >
    Site Data showed ~3.3 GB after a memtest 3G). Only kwdisk/inkswap* is removed, never /data or saved files. Run at boot (before the
    new disk is made) and when the page is really closed (pagehide, not a bfcache hide) after the kernel is stopped. */
@@ -468,9 +477,9 @@ function sitekey() {
 const relayTokens = new Map(); // relay url -> { url (with ?t=), exp (s) }; reused until 60 s before it expires
 const relayFails = new Map(); // relay url -> { at, err } of the last failed try
 const relayAsks = new Map(); // relay url -> the token request in flight (started early in begin(), awaited at the relay pick)
-export function relayWithToken(url) {
+export function relayWithToken(url, left = 60) { // left: how many seconds the saved token must still be good for
   const c = relayTokens.get(url);
-  if (c && c.exp - Date.now() / 1000 > 60) return Promise.resolve(c.url);
+  if (c && c.exp - Date.now() / 1000 > left) return Promise.resolve(c.url);
   const f = relayFails.get(url);
   if (f && Date.now() - f.at < 30000) return Promise.reject(f.err); // the early try failed moments ago: no second wait
   if (!relayAsks.has(url)) relayAsks.set(url, askToken(url).catch((err) => { relayFails.set(url, { at: Date.now(), err }); throw err; }).finally(() => relayAsks.delete(url)));
@@ -1147,12 +1156,29 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
       if (pick.skipped.length) info.relaySkipped = pick.skipped.map(bare);
       info.relay = bare(pick.url);
       try { const nl = document.getElementById('net-label'); if (nl) nl.textContent = relayLabel(bare(pick.url)); } catch (e) {}
-      net = { kind: 'net', backend: { kind: 'wisp', servers: pick.servers || [pick.url] } };
+      // item NET-DROP: the public relays stay behind ours for the whole session, not only at the start: a relay that dies or refuses
+      // later is passed over (the list is an order, APK-SLOW). A relay from the address stays alone: it was chosen on purpose.
+      const servers = pick.servers || (relay.list.length > 1 ? [pick.url, ...[ANURA_WISP, PUBLIC_WISP].filter((u) => relay.list.indexOf(u) > relay.list.indexOf(bare(pick.url)))] : [pick.url]);
+      let relayOn = bare(pick.url);
+      const relayEvent = (v) => { // relaymux.js: the last 30 changes, for the Network card and window.__uk
+        (info.relayLog ||= []).push(v); if (info.relayLog.length > 30) info.relayLog.shift(); if (info.gc) info.gc.relay = info.relayLog;
+        if (v.ev === 'connected') info.relay = v.relay;
+        try {
+          const h = (u) => new URL(u).host, bad = info.relayLog.filter((x) => !(x.ev === 'connected' || x.why === 'changed')).slice(-3);
+          const nl = document.getElementById('net-label'); if (nl) nl.textContent = relayLabel(info.relay);
+          const el = document.getElementById('net-log'); if (el) { el.hidden = !bad.length; el.textContent = 'Relay now: ' + h(info.relay) + '. Last problems: ' + bad.map((x) => new Date(x.at).toTimeString().slice(0, 8) + ' ' + h(x.relay) + ' ' + x.ev + (x.code ? ' ' + x.code : '') + (x.why ? ' (' + x.why + ')' : '')).join('; '); }
+          if (v.ev === 'connected' && v.relay !== relayOn) { relayOn = v.relay; dim('\r\n[network: now through ' + h(v.relay) + ']'); }
+        } catch (e) {}
+      };
+      net = { kind: 'net', backend: { kind: 'wisp', servers } };
+      relayMux({ urls: servers, own: OWN_RELAY_HOST.source, max: 20, tick: +q.get('uktick') || 0 }); // ?uktick= (tests): the watch's step in ms
+      try { new BroadcastChannel('inksoc-gc').addEventListener('message', (e) => { if (e.data && e.data.relayEv) relayEvent(e.data.relayEv); }); } catch (e) {}
       // item NET-FIX: the kernel Worker closes a relay session after ~96 MB when idle (gcprobe.js) and the SDK reopens it with the
       // URL it was given, whose token (R4) expires in 10 min: keep a fresh tokened URL there (relayWithToken renews 60 s before expiry)
       if (ownRelay(bare(pick.url))) {
         let bc = null; try { bc = new BroadcastChannel('inksoc-gc'); } catch (e) {}
-        const fresh = () => relayWithToken(bare(pick.url)).then((u) => { if (bc) bc.postMessage({ relayUrl: u }); }).catch(() => {});
+        // NET-DROP: asked every 120 s, so a token with less than 200 s left is renewed now (60 s left a hole of up to a minute)
+        const fresh = () => relayWithToken(bare(pick.url), 200).then((u) => { info.relayToken = 'ok'; if (bc) bc.postMessage({ relayUrl: u }); }, (e) => { info.relayToken = 'fail: ' + String(e && e.message || e); });
         // item APK-RESUME: a socket the relay closed before it said anything (expired/refused token) asks for a new token now (cache kept when still valid)
         if (bc) { fresh(); setInterval(fresh, 120000); let nf = 0; bc.addEventListener('message', (e) => { if (e.data && e.data.needFresh && Date.now() - nf > 20000) { nf = Date.now(); relayTokens.delete(bare(pick.url)); relayFails.delete(bare(pick.url)); fresh(); } }); }
       }
@@ -1205,6 +1231,8 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
     // DOOR-CACHE: with no service worker (XeOS) the SDK read the Alpine image in pieces from the internet at every start
     // (its range reads revalidate). Here the whole image (4 MB) comes from the page's mirror (mirrorFetch) and the SDK reads
     // its pieces from memory. Known by its SHA-256 (SNAP-SHA), so a saved session fits either way. ?ukblob=0: the network.
+    // ETAG-BOOT (22/12): ignoreValidator, because GitHub Pages' servers give the same bytes different ETags (each server's own file time).
+    // The SDK took that for a changed image, and a first visit started in the base shell ("/bin/sh does not run"). ?v= names the bytes.
     let distroUrl = DISTRO;
     if (!(navigator.serviceWorker && navigator.serviceWorker.controller) && q.get('ukblob') !== '0') {
       try { const r = await mirrorFetch(DISTRO); if (r.ok && r.status === 200) { distroUrl = URL.createObjectURL(await r.blob()); info.distroMirror = true; } } catch (e) { info.distroMirror = 'no: ' + ((e && e.message) || e); }
@@ -1243,10 +1271,11 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
       const ca = P.createRenderPipelineAsync; if (ca) P.createRenderPipelineAsync = function (d) { return ca.call(this, d).catch((e) => { note(e && e.message, d); throw e; }); };
       const pe = P.popErrorScope; P.popErrorScope = function () { return pe.call(this).then((e) => { if (e) note(e.message); return e; }); };
     }
+    const yieldsNow = WORKER ? null : pageYields();
     try {
       if (q.get('ukfail') === '1') throw new Error('boot failure forced by ?ukfail=1');
       vm = await Promise.race([createKernel({
-        kernel: KERNEL, distro: { kind: 'http', url: distroUrl, readOnly: true, sha256: DISTRO_SHA }, memoryMiB: mem, net, disks, worker: WORKER, ...(cpus > 1 ? { cpus } : {}),
+        kernel: KERNEL, distro: { kind: 'http', url: distroUrl, readOnly: true, sha256: DISTRO_SHA, ignoreValidator: true }, memoryMiB: mem, net, disks, worker: WORKER, ...(cpus > 1 ? { cpus } : {}),
         // item VK-ON (owner 20/12): ?vk=1 gives the guest the engine's Vulkan (its ICD libvulkan_kw.so sends the calls over vsock to a
         // WebGPU renderer on this page; shaders become WGSL through vendor/unkernel/kwvk-naga.wasm, loaded on the first Vulkan program)
         ...(q.get('vk') === '1' ? { vk: true } : {}),
@@ -1268,7 +1297,7 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
         onProgress: (p) => { bootLine(p, last); if (p.stage !== last) { last = p.stage; info.stages.push([p.stage, Math.round(performance.now() - t0)]); } },
         // item WL-WEBKIT: with ?vk=1 / ?wl=1 the engine's Vulkan lines also go to the terminal (dim), so a device run shows why a
         // window failed (owner iPhone 20/12: "kwvk: device lost: the host closed the link" at wland vkcube)
-        log: (s) => { console.log(s); if (/kwdisk:kwdata\S*: (\w+ on open|opened after)/.test(s)) { (info.dataOpen = info.dataOpen || []).push(String(s).slice(0, 160)); if (!(q.get('vk') === '1' || q.get('wl') === '1')) dim(String(s).slice(0, 160)); } if (/data disk: not attached persistently/.test(s)) { info.dataNotAttached = String(s).slice(0, 200); out('\x1b[33m[Your saved disk (/data) could not be opened yet (' + String(s).replace(/^.*persistently: /, '').slice(0, 80) + '). Changes made now are NOT saved and your installed programs are missing. Close other InkShell tabs and reload this page.]\x1b[0m\r\n'); } if ((q.get('vk') === '1' || q.get('wl') === '1') && /\[(host|vk)\] (vk|kwvk)?/.test(s) && /vk|lost|fail|error|renderer|present/i.test(s)) { dim(String(s).slice(0, 300)); if (/compile|shader/i.test(s)) vkShaderError(String(s)); } },
+        log: (s) => { console.log(s); if (/kwdisk:kwdata\S*: (\w+ on open|opened after)/.test(s)) { (info.dataOpen = info.dataOpen || []).push(String(s).slice(0, 160)); if (!(q.get('vk') === '1' || q.get('wl') === '1')) dim(String(s).slice(0, 160)); } if (/data disk: not attached persistently/.test(s)) { info.dataNotAttached = String(s).slice(0, 200); out('\x1b[33m[Your saved disk (/data) could not be opened yet (' + String(s).replace(/^.*persistently: /, '').slice(0, 80) + '). Changes made now are NOT saved and your installed programs are missing. Close other InkShell tabs and reload this page.]\x1b[0m\r\n'); } if ((q.get('vk') === '1' || q.get('wl') === '1') && /\[(host|vk)\] (vk|kwvk)?/.test(s) && /vk|lost|fail|error|renderer|present/i.test(s)) { dim(String(s).slice(0, 300)); if (/compile|shader/i.test(s) && !/\bvk: renderer ready on /.test(s)) vkShaderError(String(s)); } },
       }).then((k) => { if (dead || timer === 'late') k.stop(); return k; }),
       new Promise((res, rej) => { timer = setTimeout(() => { timer = 'late'; rej(new Error('no boot within ' + limit + ' ms')); }, limit); })]);
       clearTimeout(timer);
@@ -1422,6 +1451,11 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
     const snapHere = () => !JIT2 && (q.get('uksnap') === '1' || q.get('ukhold') === '1' || (WEBKIT && !window.showDirectoryPicker) || /Android/.test(navigator.userAgent));
     info.snapHere = snapHere;
     document.addEventListener('visibilitychange', () => { if (document.hidden && snapHere()) snapSave(); });
+    // MEM-RELOAD: a kernel on the page's own thread (Chromium's default) parks every guest task on a suspended WebAssembly stack
+    // (JSPI), and Chromium never collects such a stack: each reload kept the whole old page and the guest's RAM (+670 MB).
+    // Stopping the kernel ends the parked stacks; a task that was only yielding is woken here, because its message would come
+    // after the page is gone. A kernel in a Worker goes away with its Worker.
+    if (!WORKER) addEventListener('pagehide', (ev) => { if (ev.persisted || !vm) return; try { vm.stop(); yieldsNow(); } catch (e) {} });
     if (swapSpecs) addEventListener('pagehide', (ev) => { if (ev.persisted || keepSwap) return; if (!vm) return; try { vm.stop(); } catch (e) {} swapClean(20).catch(() => {}); });
     document.addEventListener('visibilitychange', () => { if (document.hidden && vm) Promise.resolve(vm.sync()).catch(() => {}); });
   }
