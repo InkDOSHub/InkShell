@@ -13,6 +13,17 @@ term.open($('term'));
 // iPhone that is every time the keyboard comes up. ESC[3J (erase the scrollback) is ignored, so earlier text stays reachable;
 // a redraw may then show twice in the history. The screen clear itself (ESC[2J, `clear`) still works.
 try { term.parser.registerCsiHandler({ final: 'J' }, (p) => p.length === 1 && p[0] === 3); } catch (e) { console.warn('keep scrollback', e); }
+// TYPE-LOST: at each prompt BusyBox's shell asks where the cursor is (ESC[6n). When the answer is row 1, column 5 or 3 (after `clear`
+// the prompt "~ ⇒ " ends there) its bytes, ESC[1;5R, begin like a Ctrl/Alt-arrow key (ESC[1;5C), and BusyBox 1.37 (read_key.c)
+// then drops up to 10 characters that follow, so a command pasted or typed ahead lost its start. The same numbers as "01" do not
+// match that key. Every other cursor answer is xterm's own.
+try {
+  term.parser.registerCsiHandler({ final: 'n' }, (p) => {
+    const b = term.buffer.active, col = b.cursorX + 1;
+    if (p.length !== 1 || p[0] !== 6 || b.cursorY !== 0 || (col !== 5 && col !== 3)) return false;
+    send(`\x1b[01;${col}R`); return true;
+  });
+} catch (e) { console.warn('cursor answer', e); }
 // Ctrl+V / Cmd+V paste (owner 30/11): xterm turns Ctrl+V into ^V and cancels the key, so the browser never pastes.
 // Return false = xterm leaves the key alone, the browser's own paste event reaches its textarea (bracketed paste works).
 try {
@@ -463,10 +474,23 @@ $('upd-btn').onclick = async () => {
 };
 $('erase').onclick = () => { // item BF1/DATA-OPFS2: the saved disk is IndexedDB kwdisk:kwdata-v1 and/or OPFS kwdisk/kwdata-v1; the next start makes it again from the template
     if (!confirm('Erase the saved Linux disk of this browser (/data, installed programs, your changes) and start again from a clean Alpine? Copy files you need first with the Files window.')) return;
+    let held = false;
     stop(false).then(() => new Promise((res) => { try { const r = indexedDB.deleteDatabase('kwdisk:kwdata-v1'); r.onsuccess = r.onerror = r.onblocked = () => res(); } catch (e) { res(); } }))
-      .then(() => navigator.storage.getDirectory().then((t) => t.getDirectoryHandle('kwdisk')).then((k) => k.removeEntry('kwdata-v1', { recursive: true })).catch(() => {})) // item DATA-OPFS: /data in OPFS too
+      .then(async () => { // item DATA-OPFS: /data in OPFS too; ERASE: also the saved session (a copy of the old Linux's memory)
+        const rm = async (dir, name) => { // the stopped kernel or another tab may still hold a file: try for ~3 s
+          let top; try { top = await navigator.storage.getDirectory(); } catch (e) { return true; } // no OPFS (a private window): nothing there
+          for (let i = 0; ; i++) {
+            try { let d = top; if (dir) d = await d.getDirectoryHandle(dir); await d.removeEntry(name, { recursive: true }); return true; } catch (e) {
+              if (e && e.name === 'NotFoundError') return true; // nothing there
+              if (i >= 10) return false;
+              await new Promise((r) => setTimeout(r, 300));
+            }
+          }
+        };
+        const snap = await rm('', 'inkshell-snap'), disk = await rm('kwdisk', 'kwdata-v1'); held = !snap || !disk;
+      })
       .then(() => { try { const sw = navigator.serviceWorker && navigator.serviceWorker.controller; if (sw) sw.postMessage({ erased: true }); } catch (e) {} return self.caches ? caches.delete('inkshell-files-1') : null; }).catch(() => {}) // item OFFLINE1: kept kernel, image and programs: a clean start fetches them again
-      .then(() => { try { localStorage.removeItem('uk-disk-engine'); localStorage.removeItem('inksoc-data-backend'); } catch (e) {} $('data-text').textContent = 'Saved disk erased: the next start makes a clean one.'; });
+      .then(() => { try { localStorage.removeItem('uk-disk-engine'); localStorage.removeItem('inksoc-data-backend'); } catch (e) {} $('data-text').textContent = held ? 'NOT everything was erased: this browser still has a file of the old Linux open. Close other InkShell tabs, then press Erase again.' : 'Saved disk erased: the next start makes a clean one.'; });
 };
 fetch('vendor/unkernel/VERSION').then((r) => r.text()).then((v) => { $('engine-text').textContent = $('about-engine').textContent = 'Running now: unkernel ' + v.trim() + ' (Alpine Linux aarch64).'; }).catch(() => {});
 $('start').onclick = () => { $('panel').hidden = true; fit(); term.reset(); start(); term.focus(); };
@@ -509,7 +533,7 @@ function ukEngine() {
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
   const ss = (f) => { try { return f(sessionStorage); } catch (e) { return null; } };
   let leaving = false; addEventListener('pagehide', () => { leaving = true; }, { once: true });
-  import('./unkernel.js?v=297').then((mod) => {
+  import('./unkernel.js?v=299').then((mod) => {
     ss((s) => s.removeItem('uk-import-retry'));
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);

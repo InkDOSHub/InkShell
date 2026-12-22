@@ -127,6 +127,11 @@ jobs:
         env:
           BROWSER: webkit
         run: timeout 420 node tests/b2-overlay.mjs
+      - name: Erase leaves nothing of the old Linux, and says so when it cannot (ERASE) [CI-WebKit]
+        timeout-minutes: 5
+        env:
+          BROWSER: webkit
+        run: timeout 240 node tests/erase.mjs
       - name: B2-cal boot, no Calibrate button (NO-CAL), bogus saved values + unfinished start boot at the default [CI-WebKit]
         timeout-minutes: 14
         env:
