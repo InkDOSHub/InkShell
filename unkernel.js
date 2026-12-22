@@ -571,7 +571,7 @@ export function boot({ emit }) {
   let gfxKept = false;
   try {
     const K = 'inkshell-gfx';
-    if (q.has('vk') || q.has('wl')) {
+    if (q.get('data') === '0' && (VKWIN || q.get('jittail'))) { /* a test page (bench/gfxtest): the remembered choice stays as it is */ } else if (q.has('vk') || q.has('wl')) {
       const v = { vk: q.get('vk') === '1', wl: q.get('wl') === '1' };
       if (v.vk || v.wl) localStorage.setItem(K, JSON.stringify(v)); else localStorage.removeItem(K);
     } else {
@@ -1109,7 +1109,8 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
     // holds the rest in a reserve file, so a big write ends with "No space left on device" and /data stays writable.
     dataRoomMB = opfsData ? await dataRoom(plan, swapSpecs ? plan.mb : 0) : -1; // the OPFS disk only (IndexedDB has its own limits)
     info.dataRoom = dataRoomMB;
-    const WORKER = SMP || !!swapSpecs || opfsData;
+    // ?ukworker=1: in a Worker also with ?data=0, so a test page without the saved disk runs as Safari's normal page does
+    const WORKER = SMP || !!swapSpecs || opfsData || q.get('ukworker') === '1';
     // one summary line when Linux is up (onUserspace): CPUs, memory, swap
     machine = 'Machine: ' + cpus + (cpus > 1 ? ' CPUs, ' : ' CPU, ') + mem + ' MiB of memory' + (swapMB > 0 && swapDev !== 0 ? ', swap ' + (swapMB >= 1024 ? Math.round(swapMB / 1024) + ' GB' : swapMB + ' MB') : '') +
       (cpus > 1 && !SMP ? ' (1 CPU used: more need an isolated page)' : '') + (swapWhy && swapWhy !== 'the setting' ? ' (swap capped: ' + swapWhy + ')' : '');

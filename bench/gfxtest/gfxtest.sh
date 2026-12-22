@@ -8,7 +8,7 @@
 # 3. guest CPU work that jumps a lot (shell, awk, grep loops), for the tail calls; the same work, 5 times each, median
 # Nothing is written to the disk; vulkan-loader is installed only if missing, and removed again.
 B=/bin/busybox D=/run/inksoc T=/run/gfxtest.d WAD=/usr/share/games/doom/freedoom2.wad
-export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin KWVK_STATS=1 KWVK_WIN_AB=1
+export PATH="$PATH:/usr/lib/kw/bin" KWVK_STATS=1 KWVK_WIN_AB=1
 unset KWVK_WIN; $B rm -rf $T; $B mkdir -p $T; mine=
 end() { $B pkill gfxload; [ -n "$game" ] && $B pkill gzdoom; [ -n "$mine" ] && apk del -q vulkan-loader > /dev/null 2>&1; $B rm -rf $T; }
 trap 'end; exit 1' INT TERM

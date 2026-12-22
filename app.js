@@ -285,12 +285,14 @@ let bootFallback = '';
   if (fixU) saveUKP();
   window.__bootFallback = bootFallback;
 }
-const bootMark = (on) => { try { if (on) localStorage.setItem(BOOT_KEY, JSON.stringify({ at: Date.now() })); else localStorage.removeItem(BOOT_KEY); } catch (e) {} };
+// a test page that may kill the tab (?jittail=2&data=0) leaves no mark: its crash must not lower the saved memory setting
+const RISKY = /[?&]jittail=2\b/.test(location.search) && /[?&]data=0\b/.test(location.search);
+const bootMark = (on) => { try { if (on && RISKY) return; if (on) localStorage.setItem(BOOT_KEY, JSON.stringify({ at: Date.now() })); else localStorage.removeItem(BOOT_KEY); } catch (e) {} };
 // item H7: a session that reached the prompt and then ended without pagehide (Safari closed the tab for memory, or iOS killed it)
 // leaves ALIVE_KEY behind. The next load only SUGGESTS one memory step lower in Settings > Memory; it never changes the setting
 // (owner 4/12: nothing automatic). Only the user applies a lower step (Memory in Settings).
 const ALIVE_KEY = 'inkshell-alive';
-const aliveMark = (on) => { try { if (on) localStorage.setItem(ALIVE_KEY, String(memEff())); else localStorage.removeItem(ALIVE_KEY); } catch (e) {} };
+const aliveMark = (on) => { try { if (on && RISKY) return; if (on) localStorage.setItem(ALIVE_KEY, String(memEff())); else localStorage.removeItem(ALIVE_KEY); } catch (e) {} };
 let lowHint = '', dropNote = '';
 {
   let was = null; try { was = localStorage.getItem(ALIVE_KEY); localStorage.removeItem(ALIVE_KEY); } catch (e) {}
