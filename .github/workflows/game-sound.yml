@@ -1,0 +1,39 @@
+name: GAME-SOUND GZDoom with sound (?snd=1, audio reaching the page, fps)
+# Item GAME-SOUND (manager 21/12): tests/game-sound.mjs, Chromium + WebGPU on SwiftShader, ?vk=1&wl=1, variants quiet / noisy / snd.
+on:
+  push:
+    branches: ['claude/game-sound-*']
+    paths: ['tests/game-sound.mjs', '.github/workflows/game-sound.yml', 'unkernel.js']
+  workflow_dispatch:
+jobs:
+  lib:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - run: docker run --rm -v "$PWD:/w" alpine:3.24 sh /w/tests/openal-cost/build.sh o3na
+      - uses: actions/upload-artifact@v4
+        with: { name: libopenal, path: tests/openal-cost/out/o3na/libopenal.so.1 }
+  game-sound:
+    needs: lib
+    strategy: { fail-fast: false, matrix: { v: ["quiet,snd", "quiet,cfg", "quiet,lib", "quiet,libcfg"] } }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with: { name: libopenal }
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: syntax
+        run: node --check tests/game-sound.mjs
+      - name: Playwright 1.65.1
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps chromium && sudo apt-get install -y -q xvfb >/dev/null'
+      - name: GAME-SOUND
+        timeout-minutes: 220
+        env: { HEADED: '1', OALLIB: libopenal.so.1, VARIANTS: "${{ matrix.v }}" }
+        run: timeout 13000 xvfb-run -a -s "-screen 0 1280x900x24" node tests/game-sound.mjs 2>&1 | tee gs.log; grep -q 'RESULT OK' gs.log
+      - name: Summary
+        if: always()
+        run: sed -n '/=== SUMMARY ===/,$p' gs.log | tee -a "$GITHUB_STEP_SUMMARY"

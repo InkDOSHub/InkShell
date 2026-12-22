@@ -4,7 +4,7 @@
 # usage: sh build.sh <variant>   variant = alpine | os | o2na | o3 | o3na | o3fm
 set -e
 cd "$(dirname "$0")"; W=$PWD; V=$1
-apk add -q build-base cmake samurai alsa-lib-dev openal-soft-dev openal-soft-libs linux-headers
+apk add -q build-base cmake ninja-is-really-ninja alsa-lib-dev openal-soft-dev openal-soft-libs linux-headers
 mkdir -p "$W/out/$V"
 if [ "$V" = alpine ]; then cp -L /usr/lib/libopenal.so.1 "$W/out/$V/"; gcc -O2 -o "$W/out/oabench" oabench.c -lopenal -lm; cp -L /usr/lib/libstdc++.so.6 /usr/lib/libgcc_s.so.1 "$W/out/"
 else
