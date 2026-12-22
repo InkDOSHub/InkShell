@@ -1,0 +1,60 @@
+name: Playwright
+description: >
+  Installs Playwright, its browsers and the Ubuntu packages they need. The packages come from the Actions cache when it
+  has them: WebKit needs 221 MB, and a slow Ubuntu mirror used to take more than 10 minutes for that (item CI-APT).
+  Without a cache it installs exactly as before. Only playwright-cache.yml writes the cache, so pull requests do not fill it.
+inputs:
+  browsers: { description: 'webkit, chromium, or both with a space between', required: true }
+  version: { description: 'Playwright version', default: '1.65.1' }
+  packages: { description: 'more npm packages, such as ws', default: '' }
+  xvfb: { description: 'true = also install xvfb, a virtual screen', default: 'false' }
+  seconds: { description: 'time limit of the installation', default: '600' }
+  save: { description: 'true = write the cache (playwright-cache.yml only)', default: 'false' }
+  restore: { description: 'false = ignore the cache (playwright-cache.yml only, to compare)', default: 'true' }
+runs:
+  using: composite
+  steps:
+    - name: Name of the cache
+      id: name
+      shell: bash
+      env: { BROWSERS: '${{ inputs.browsers }}', VERSION: '${{ inputs.version }}' }
+      run: |
+        case " $BROWSERS " in *' webkit '*) set=webkit ;; *) set=chromium ;; esac # the webkit set holds chromium's packages too
+        system=playwright-debs-$ImageOS-$(dpkg --print-architecture)-$set
+        { echo "system=$system-"; echo "version=$system-$VERSION-"; echo "key=$system-$VERSION-$ImageVersion"; } >> "$GITHUB_OUTPUT"
+    - name: Ubuntu packages from the cache
+      id: cache
+      if: inputs.restore == 'true'
+      continue-on-error: true
+      uses: actions/cache/restore@v4
+      with:
+        path: ~/playwright-debs
+        key: ${{ steps.name.outputs.key }}
+        # apt checks every package, so an older cache still saves most of the download
+        restore-keys: |
+          ${{ steps.name.outputs.version }}
+          ${{ steps.name.outputs.system }}
+    - name: Install
+      shell: bash
+      env:
+        BROWSERS: ${{ inputs.browsers }}
+        VERSION: ${{ inputs.version }}
+        PACKAGES: ${{ inputs.packages }}
+        XVFB: ${{ inputs.xvfb }}
+        SECONDS_MAX: ${{ inputs.seconds }}
+      run: timeout "$SECONDS_MAX" sh "$GITHUB_ACTION_PATH/install.sh"
+    - name: Packages for the cache
+      if: inputs.save == 'true' && steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        sudo apt-get autoclean -q >/dev/null # drops versions the mirror no longer has
+        mkdir -p ~/playwright-debs
+        find ~/playwright-debs -name '*.deb' -delete
+        cp /var/cache/apt/archives/*.deb ~/playwright-debs/
+        du -sh ~/playwright-debs
+    - name: Write the cache
+      if: inputs.save == 'true' && steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: ~/playwright-debs
+        key: ${{ steps.name.outputs.key }}
