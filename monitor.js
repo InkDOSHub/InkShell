@@ -1,7 +1,7 @@
 /* Resource monitors (items M5 + UI2), in the style of unkernel.dev's top bar (github.com/pithings/unkernel, MIT; idea only):
    a strip above the terminal with CPU, memory, disk and network, each an icon + a small level bar; a tap opens a floating
    card with a 2-minute graph and details; the last button opens a menu (status, Settings, About, save, restart).
-   One vm.exec of the guest's /proc every 2 s, only while the page is visible. */
+   One vm.exec of the guest's /proc every 2 s while a card is open, else every 10 s, only while the page is visible. */
 (() => {
   const $id = (i) => document.getElementById(i);
   // UI3 (owner 29/11): on unkernel the page's own ☰ menu goes away; its entries live in the machine menu of the bar.
@@ -45,18 +45,21 @@
   document.addEventListener('pointerdown', (ev) => { if (open && !pop.contains(ev.target) && !(bar && bar.contains(ev.target))) close(); });
 
   // ---- samples ----
-  const N = 60; // 2 minutes at 2 s
+  const SPAN = 120000; // the graph: the last 2 minutes, drawn by time (samples are 2 s apart with a card open, 10 s without)
   const hist = { cpu: [], mem: [], disk: [], net: [] };
-  const push = (k, v) => { const h = hist[k]; h.push(v); if (h.length > N) h.shift(); };
-  let prev = null, busy = false, S = null, t0 = 0;
+  const push = (k, t, v) => { const h = hist[k]; h.push({ t, v }); while (t - h[0].t > SPAN) h.shift(); };
+  const peak = (h) => Math.max(1, ...h.map((x) => x.v));
+  let prev = null, busy = false, S = null, t0 = 0, lastSample = -1e9;
   async function sample() {
     const vm = window.__uk && window.__uk.vm;
     if (!vm || busy || document.hidden) return;
-    busy = true;
+    busy = true; lastSample = S && S.cpuP !== null ? performance.now() : -1e9; // no CPU level yet (it needs two samples): again in 2 s
     try {
-      const r = await vm.exec('/bin/busybox', ['sh', '-c', 'cat /proc/stat; echo @L; cat /proc/loadavg; echo @M; cat /proc/meminfo; echo @U; cat /proc/uptime; echo @D; df -k / /data 2>/dev/null; echo @R; du -k /data/.inksoc-reserve 2>/dev/null; echo @N; cat /proc/net/dev; echo @K; cat /proc/diskstats'], { user: 'root', timeout: 5000 });
-      const sec = {}; let cur = 'S';
-      for (const l of (r.stdout || '').split('\n')) { const m = /^@([A-Z])$/.exec(l); if (m) { cur = m[1]; continue; } (sec[cur] = sec[cur] || []).push(l); }
+      // MON-COST (W 22/12: ~10 guest processes every 2 s cost a guest loop 2-13%): one head for the six /proc files, BusyBox df and
+      // du by path (the df wrapper in /usr/local/bin is a script of its own); 4 processes, the same text
+      const r = await vm.exec('/bin/busybox', ['sh', '-c', 'cd /proc && /bin/busybox head -n 9999 stat loadavg meminfo uptime net/dev diskstats; echo @D; /bin/busybox df -k / /data 2>/dev/null; echo @R; /bin/busybox du -k /data/.inksoc-reserve 2>/dev/null'], { user: 'root', timeout: 5000 });
+      const sec = {}, HEAD = { stat: 'S', loadavg: 'L', meminfo: 'M', uptime: 'U', 'net/dev': 'N', diskstats: 'K' }; let cur = 'S';
+      for (const l of (r.stdout || '').split('\n')) { const m = /^@([A-Z])$/.exec(l) || /^==> (.+) <==$/.exec(l); if (m) { cur = HEAD[m[1]] || m[1]; continue; } if (l === '' && cur !== 'D' && cur !== 'R') continue; (sec[cur] = sec[cur] || []).push(l); }
       const now = performance.now();
       const st = sec.S || [];
       const c = (st[0] || '').trim().split(/\s+/).slice(1).map(Number);
@@ -85,7 +88,7 @@
       prev = s;
       const used = mi.MemTotal ? mi.MemTotal - (mi.MemAvailable || 0) : 0;
       S = { cpuP, ncpu, ctxS, la, upS, mi, used, dRoot, rxS, txS, rdS, wrS, rx, tx };
-      if (cpuP !== null) { push('cpu', cpuP); push('mem', mi.MemTotal ? 100 * used / mi.MemTotal : 0); push('disk', rdS + wrS); push('net', rxS + txS); }
+      if (cpuP !== null) { push('cpu', now, cpuP); push('mem', now, mi.MemTotal ? 100 * used / mi.MemTotal : 0); push('disk', now, rdS + wrS); push('net', now, rxS + txS); }
       paint();
     } catch (e) { /* guest busy: keep the last values */ } finally { busy = false; }
   }
@@ -94,17 +97,16 @@
     if (!S) return;
     const memF = S.mi.MemTotal ? S.used / S.mi.MemTotal : 0;
     const dF = S.dRoot ? (+S.dRoot[2]) / (+S.dRoot[1] || 1) : 0;
-    const netMax = Math.max(1, ...hist.net), dMax = Math.max(1, ...hist.disk);
+    const netMax = peak(hist.net), dMax = peak(hist.disk);
     lvl('ukb-cpu', (S.cpuP || 0) / 100); lvl('ukb-mem', memF); lvl('ukb-disk', dF); lvl('ukb-net', (S.rxS + S.txS) / netMax);
     const st = $id('ukb-st'); if (st) st.textContent = 'Running · up ' + up(S.upS);
     if (open) draw(dMax, netMax);
   }
   function graph(h, max) {
-    const W = 300, H = 70, n = Math.max(h.length, 2);
-    const pts = h.map((v, i) => ((W * (i + N - h.length)) / (N - 1)).toFixed(1) + ',' + (H - (H * Math.min(v, max)) / max).toFixed(1)).join(' ');
+    const W = 300, H = 70, end = h.length ? h[h.length - 1].t : 0; // right edge = the newest sample
+    const pts = h.map(({ t, v }) => (W * (1 - (end - t) / SPAN)).toFixed(1) + ',' + (H - (H * Math.min(v, max)) / max).toFixed(1)).join(' ');
     return `<svg class="gr" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><line x1="0" y1="0.5" x2="${W}" y2="0.5" class="ln"/>` +
       (h.length > 1 ? `<polyline points="${pts}" class="pl"/>` : '') + `</svg>`;
-    void n;
   }
   const esc = (t) => String(t).replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';'); // values come from the guest (df mount point, /proc text): never HTML (SEC1)
   const kv = (rows) => '<div class="kv">' + rows.map(([k, v]) => `<div><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('') + '</div>';
@@ -119,7 +121,7 @@
   }
   function draw(dMax, netMax) {
     if (!open) return;
-    dMax = dMax || Math.max(1, ...hist.disk); netMax = netMax || Math.max(1, ...hist.net);
+    dMax = dMax || peak(hist.disk); netMax = netMax || peak(hist.net);
     const head = (k, badge) => `<div class="hd">${IC[k]}<b>${NAMES[k] || 'Machine'}</b>${badge ? `<span class="bd">${badge}</span>` : ''}</div>`;
     if (!S && open !== 'menu') { pop.innerHTML = head(open) + '<div class="nota">Waiting for Linux…</div>'; return; }
     if (open === 'cpu') {
@@ -150,10 +152,12 @@
         const a = ev.target.closest('button') && ev.target.closest('button').dataset.a; if (!a) return;
         close();
         if (a !== 'restart') { const t = $id(a); if (t) t.click(); }
-        else if (a === 'restart' && typeof stop === 'function') stop(true).then(() => { prev = null; S = null; for (const k in hist) hist[k].length = 0; term.reset(); start(); });
+        else if (a === 'restart' && typeof stop === 'function') stop(true).then(() => { prev = null; S = null; lastSample = -1e9; for (const k in hist) hist[k].length = 0; term.reset(); start(); });
       };
     }
   }
   t0 = performance.now(); void t0;
-  setInterval(sample, 2000);
+  // MON-COST: every 2 s while a card is open (its graph), else every 10 s (the bar's levels). lastSample is set by a sample that really
+  // ran, so the first levels after a boot, and the levels of a tab that is shown again, do not wait 10 s
+  setInterval(() => { if (open || performance.now() - lastSample >= 9500) sample(); }, 2000);
 })();
