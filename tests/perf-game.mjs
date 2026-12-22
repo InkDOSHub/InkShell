@@ -35,6 +35,8 @@ const ICD_SYMS = (() => { try { const l = fs.readFileSync('vendor/kwvk-icd/libvu
 const icdFn = (off) => { if (!ICD_SYMS) return '?'; const a = off + ICD_SYMS.delta, s = ICD_SYMS.s; let lo = 0, hi = s.length - 1, r = -1;
   while (lo <= hi) { const m = (lo + hi) >> 1; if (s[m][0] <= a) { r = m; lo = m + 1; } else hi = m - 1; } return r < 0 ? '?' : s[r][1]; };
 const ICD_SHA = crypto.createHash('sha256').update(zlib.gunzipSync(fs.readFileSync('vendor/kwvk-icd/libvulkan_kw.so.gz'))).digest('hex');
+const OLD_ICD = `${process.env.OLD_DIR || 'old'}/vendor/kwvk-icd/libvulkan_kw.so.gz`, OLD_SHA = fs.existsSync(OLD_ICD) ? crypto.createHash('sha256').update(zlib.gunzipSync(fs.readFileSync(OLD_ICD))).digest('hex') : '';
+const group = (v) => v.replace(/~\d+/, ''); // repeats of one variant, each @QUERY on its own
 const RAW = { 'r-corr': '-warp 1', 'r-demo': '-playdemo demo1', 'r-map07': '-warp 7' };
 // ICD-BIN: j-* = the raw scenes with the ICD's JSON commands (KWVK_BIN=0), to compare with the binary records (r-*)
 for (const k of ['corr', 'demo', 'map07']) RAW['j-' + k] = RAW['r-' + k];
@@ -135,7 +137,9 @@ try {
     // CTS-CRASH (manager 21/12): the page's WebGPU validation errors since boot (each one may lose the device); smaller is better
     const vkErrors = () => p.evaluate(() => { try { return window.__uk.vm.vk.stats.renderer.errors ?? null; } catch { return null; } });
     const q = (['default', 'kwcmp', 'scan', 'wt0'].includes(v) || BUSY[base(v)] || RAW[base(v)] ? '' : '&' + v) + (PROF ? '&ukprof=1' : '');
-    await p.goto(`http://localhost:${PORT}/index.html?engine=unkernel&data=0&vk=1&wl=1&wisp=${encodeURIComponent(CI_RELAY)}&tsk=${TSK_PASS}${q}${extraQ(v)}`);
+    // NAME@old=1: the page of another version, checked out in ./OLD_DIR (same runner, interleaved with this one's)
+    const dir = /[&.]old=1/.test(extraQ(v)) ? `${process.env.OLD_DIR || 'old'}/` : '';
+    await p.goto(`http://localhost:${PORT}/${dir}index.html?engine=unkernel&data=0&vk=1&wl=1&wisp=${encodeURIComponent(CI_RELAY)}&tsk=${TSK_PASS}${q}${extraQ(v)}`);
     await p.evaluate(() => { if (!w) $('start').click(); });
     await p.waitForFunction(() => !!w && bootTail === null, null, { timeout: 300000, polling: 500 });
     await p.waitForTimeout(3000);
@@ -177,7 +181,8 @@ try {
     const b = parseSnap((await run(SNAP, 30000)).out), wb = await wlStats();
     const pb = PROF ? await getProf() : null;
     if (BUSY[base(v)] || RAW[base(v)]) { const sh = await run('sha256sum /usr/lib/kw/libvulkan_kw.so', 20000); const got = (/([0-9a-f]{64})/.exec(sh.out) || [])[1] || '?'; row.icd = got.slice(0, 12);
-      ok(`${v}: the guest ICD is this checkout's`, got === ICD_SHA, `guest ${got.slice(0, 12)}, checkout ${ICD_SHA.slice(0, 12)}; ${icdLine || 'no [vk] icd line'}`); }
+      const old = /[&.]old=1/.test(extraQ(v)), want = old ? OLD_SHA : ICD_SHA;
+      ok(`${v}: the guest ICD is ${old ? 'the other version' : 'this checkout'}'s`, got === want, `guest ${got.slice(0, 12)}, checkout ${want.slice(0, 12)}; ${icdLine || 'no [vk] icd line'}`); }
     if (BUSY[base(v)] || RAW[base(v)]) { const al = await run('pidof gzdoom > /dev/null && echo ALIVE=1 || echo ALIVE=0', 20000); row.alive = /ALIVE=1/.test(al.out); ok(`${v}: gzdoom still running at the end of the window`, row.alive, row.alive ? 'yes' : 'no: the scene ended early'); }
     row.vkErrors = await vkErrors();
     if (wb?.meter) { const m = wb.meter; row.page = { kb: m.kbPerFrame, msS: m.encodeMsPerS + m.parseMsPerS, parseS: m.parseMsPerS, ms: m.fps ? Math.round((m.encodeMsPerS + m.parseMsPerS) / m.fps * 10) / 10 : null }; }
@@ -237,10 +242,10 @@ for (const r of rows) if (r.eff) console.log(`EFF ${r.v} | E ${r.eff.e}% (E+ ${r
 for (const r of rows) if (r.icdFn) console.log(`ICDFN ${r.v} | ICD samples per frame by function (smaller is better): ${r.icdFn}`);
 for (const r of rows) if (r.parts) console.log(`PARTS ${r.v} | engine samples per frame by file (smaller is better): ${r.parts}`);
 { const gms = (r) => (r.split && r.frames ? Math.round((r.split.gzUser + r.split.gzSys) / 100 * 30000 / r.frames) : null), by = new Map();
-  for (const r of rows.filter((x) => RAW[base(x.v)] || BUSY[base(x.v)])) { const k = base(r.v); if (!by.has(k)) by.set(k, []); if (gms(r) != null) by.get(k).push(gms(r)); }
+  for (const r of rows.filter((x) => RAW[base(x.v)] || BUSY[base(x.v)])) { const k = group(r.v); if (!by.has(k)) by.set(k, []); if (gms(r) != null) by.get(k).push(gms(r)); }
   const med = (a) => { const o = [...a].sort((x, y) => x - y); return o.length ? o[(o.length - 1) >> 1] : '-'; };
-  for (const [k, a] of by) { const pg = rows.filter((x) => base(x.v) === k && x.page?.ms != null).map((x) => x.page.ms);
-    console.log(`MEDIAN ${k} | gzdoom CPU ${med(a)} ms/frame (median of ${a.join(', ')}; smaller is better) | page work ${med(pg)} ms/frame (of ${pg.join(', ')}) | ICD ${ICD_SHA.slice(0, 12)}`); } }
+  for (const [k, a] of by) { const pg = rows.filter((x) => group(x.v) === k && x.page?.ms != null).map((x) => x.page.ms);
+    console.log(`MEDIAN ${k} | gzdoom CPU ${med(a)} ms/frame (median of ${a.join(', ')}; smaller is better) | page work ${med(pg)} ms/frame (of ${pg.join(', ')}) | ICD ${rows.find((x) => group(x.v) === k)?.icd || '?'}`); } }
 for (const r of rows.filter((x) => RAW[base(x.v)] || BUSY[base(x.v)])) console.log(`GUEST ${r.v} ${r.split && r.frames ? Math.round((r.split.gzUser + r.split.gzSys) / 100 * 30000 / r.frames) : '-'}`);
 { // GAME-BUSY: the owner's iPhone ran the MAP01 corridor at 10 ms a frame (75 fps, 1 CPU); scale the busy scenes by this run's corridor
   const ms = (r) => (r.split && r.frames ? (r.split.gzUser + r.split.gzSys) / 100 * 30000 / r.frames : null), c = rows.find((r) => r.v === 'b-corr');
