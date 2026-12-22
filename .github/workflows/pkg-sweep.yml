@@ -1,6 +1,6 @@
 name: PKG-SWEEP which Alpine packages install and work in the terminal
 # Item PKG-SWEEP (measure): tests/pkg-sweep/packages.txt, each line in a native Alpine arm64 container and in the page's Linux.
-# Long (8 jobs of 1-2 h): only 00h-07h Sao Paulo. By hand, or on a claude/pkg-sweep-* branch by a commit whose message has
+# Long (8 jobs of 6 to 40 min): only 00h-07h Sao Paulo. By hand, or on a claude/pkg-sweep-* branch by a commit whose message has
 # [sweep] (everything) or [sweep-pilot] (one job, about 20 packages).
 on:
   push:
@@ -11,7 +11,7 @@ on:
       browser: { description: 'chromium or webkit', default: 'chromium' }
 permissions: { contents: read }
 env:
-  ONLY: ${{ github.event.inputs.only || (contains(github.event.head_commit.message, '[sweep-pilot]') && 'ranger,john,coreutils,texlive-luatex' || '') }}
+  ONLY: ${{ github.event.inputs.only || (contains(github.event.head_commit.message, '[sweep-pilot]') && 'bash,python3,nodejs,go,gcc,openjdk21-jdk,vim,nano,7zip,curl,nginx,iptables,sqlite,postgresql18,cmake,gdb,strace,git,jq,ffmpeg,htop,bubblewrap' || '') }}
   BROWSER: ${{ github.event.inputs.browser || 'chromium' }}
 jobs:
   sweep:
