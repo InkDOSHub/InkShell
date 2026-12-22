@@ -250,11 +250,16 @@ await within(ctx ? ctx.close() : Promise.resolve(), 30000, 'close').catch(() => 
 const segs = [...new Set(mem.map((m) => m.seg))].map((i) => mem.filter((m) => m.seg === i)), leaks = segs.flatMap((s, i) => leaksOf(s).map((l) => `page load ${i + 1}: ${l}`));
 const judged = segs.filter((s) => s.length >= SEG_MIN).length, qs = (s, key) => { const q = Math.max(1, Math.floor(s.length / 4)), f = (a) => { const x = med(a.map((m) => m[key])); return x == null ? '-' : Math.round(x); }; return `${f(s.slice(0, q))} / ${f(s.slice(q, 2 * q))} / ${f(s.slice(-q))}`; };
 if (SOAK_MIN >= 20) check('a long run has page loads long enough for the leak rules', judged > 0, `0 of ${segs.length} with ${SEG_MIN} rounds`);
+// the lowest browser memory of each page load: a reload should give the old page's memory back. Reported as a warning, not a
+// failure: whether InkShell or Chromium holds the old page is an open question (see the PR of this test)
+const floors = segs.map((s) => { const a = s.map((m) => m.pss).filter(Boolean); return a.length ? Math.round(Math.min(...a)) : null; }).filter(Boolean);
+const kept = floors.length > 1 ? Math.round((floors.at(-1) - floors[0]) / (floors.length - 1)) : 0, warn = kept > 256;
 const pass = fails.length === 0 && hangs.length === 0 && !leaks.length && round >= 3 && !crashed;
 say('\n=== SUMMARY ===');
-say(`[${TAG}${EXTRA ? ' ' + EXTRA : ''}${VK ? ' vk' : ''}] SOAK: ${pass ? 'OK' : 'FAIL'}: ${round} rounds in ${SOAK_MIN} min, ${reloads} reloads mid-write, ${fails.length} failed checks, ${hangs.length} hangs, ${leaks.length} leaks (smaller is better)`);
+say(`[${TAG}${EXTRA ? ' ' + EXTRA : ''}${VK ? ' vk' : ''}] SOAK: ${pass ? 'OK' : 'FAIL'}: ${round} rounds in ${SOAK_MIN} min, ${reloads} reloads mid-write, ${fails.length} failed checks, ${hangs.length} hangs, ${leaks.length} leaks${warn ? ', 1 WARNING (memory kept over reloads)' : ''} (smaller is better)`);
 segs.forEach((s, i) => say(`memory, page load ${i + 1} (${s.length} rounds${s.length < SEG_MIN ? ', too few to judge' : ''}), MiB at 1st / 2nd / last quarter: page heap ${qs(s, 'heap')} | browser ${qs(s, 'pss')} | guest available ${qs(s, 'avail')}`));
 say(`leak rules judged ${judged} of ${segs.length} page loads`);
+if (floors.length > 1) say(`${warn ? 'WARNING ' : ''}browser memory kept over reloads (not judged): lowest of each page load ${floors.join(' / ')} MiB = ${kept} MiB more per reload (smaller is better)`);
 for (const l of leaks) say(`LEAK ${l}`);
 say(`boot ${bootMs.map((x) => x ? (x / 1000).toFixed(1) + ' s' : 'none').join(', ')} | shell answer median ${med(probeMs) ?? '-'} ms (smaller is better)`);
 for (const [n, c] of Object.entries(counts)) say(`${c.fail ? 'FAIL' : 'OK  '} ${n}: ${c.ok}/${c.ok + c.fail}`);
