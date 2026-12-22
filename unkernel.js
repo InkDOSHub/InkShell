@@ -1250,7 +1250,7 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
     // Vulkan program; fetch them once now, while the network is there, so the service worker keeps them and Vulkan also
     // starts in airplane mode (owner 20/12). ~1.6 MB, once per version, only with ?vk=1
     if (q.get('vk') === '1') setTimeout(() => {
-      for (const f of ['_chunks/vk-host.mjs', '_chunks/vk-shader.mjs', 'kwvk-naga.wasm']) fetch(new URL('vendor/unkernel/' + f + '?v=261211-8c60aa6.b2', location.href)).then((r) => r.arrayBuffer()).catch(() => {});
+      for (const f of ['_chunks/vk-host.mjs', '_chunks/vk-shader.mjs', 'kwvk-naga.wasm']) fetch(new URL('vendor/unkernel/' + f + '?v=261211-8c60aa6.b3', location.href)).then((r) => r.arrayBuffer()).catch(() => {});
     }, 6000);
     if (gfxKept) dim('[graphics on: ' + [q.get('vk') === '1' && 'Vulkan', q.get('wl') === '1' && 'windows'].filter(Boolean).join(' + ') + ' (remembered from ?vk=1&wl=1; open with ?vk=0&wl=0 to turn it off)]');
     // VK-SCAN (owner 21/12: GZDoom 60-100 fps): the guest's Vulkan ICD rebuilt with write tracking (vendor/kwvk-icd, GPL-2.0
