@@ -172,6 +172,7 @@ struct kw_buffer {
 	VkDeviceSize offset;
 	struct kw_ranges dirty; /* what submitted work may have written: read back at the next wait (or map) */
 	int fresh; /* bound while its memory had no last-sent copy */
+	int made; /* VK-LOST-HANG: the host has it (sent when it was bound to memory) */
 	uint8_t streak, skipc; /* ICD-HOT3: flushes in a row that changed >= 90% of the range; flushes sent without compare */
 	size_t lidx[2]; /* ICD-HOT2: its entry in the reads (0) / written (1) list it was last added to; checked before use */
 	struct kw_buffer *next, *prev;

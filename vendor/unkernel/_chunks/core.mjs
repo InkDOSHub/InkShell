@@ -28116,14 +28116,28 @@ function prepareVk(opt, vsock, platform, log) {
 		load: () => platform.load()
 	};
 }
+const VK_ASK_MS = 1e4;
+function askGpu(what, ask) {
+	let timer, late = false;
+	const p = Promise.resolve(ask());
+	p.then((v) => {
+		if (late) v?.destroy?.();
+	}, () => {});
+	return Promise.race([p, new Promise((_, no) => {
+		timer = setTimeout(() => {
+			late = true;
+			no(/* @__PURE__ */ new Error(`the browser did not answer ${what} in ${VK_ASK_MS / 1e3} s`));
+		}, VK_ASK_MS);
+	})]).finally(() => clearTimeout(timer));
+}
 async function probeCanvas(gpu) {
 	const OC = globalThis.OffscreenCanvas;
 	if (!OC) return null;
 	let dev;
 	try {
-		const adapter = await gpu.requestAdapter();
+		const adapter = await askGpu("requestAdapter()", () => gpu.requestAdapter());
 		if (!adapter) return "no adapter for the probe";
-		dev = await adapter.requestDevice();
+		dev = await askGpu("requestDevice()", () => adapter.requestDevice());
 		let lost = null;
 		dev.lost.then((i) => lost = `${i?.reason ?? "?"}: ${i?.message ?? ""}`);
 		const tex = dev.createTexture({
@@ -28251,15 +28265,15 @@ var VkHost = class {
 				const gpu = globalThis.navigator.gpu;
 				if (!gpu) throw new Error("no navigator.gpu");
 				canvas = probeCanvas(gpu);
-				adapter = await gpu.requestAdapter(opts.powerPreference ? { powerPreference: opts.powerPreference } : void 0) ?? void 0;
+				adapter = await askGpu("requestAdapter()", () => gpu.requestAdapter(opts.powerPreference ? { powerPreference: opts.powerPreference } : void 0)) ?? void 0;
 				if (!adapter) throw new Error("navigator.gpu.requestAdapter() gave no adapter");
 				const requiredLimits = {};
 				const limits = adapter.limits;
 				for (const k in limits) if (typeof limits[k] === "number") requiredLimits[k] = limits[k];
-				device = await adapter.requestDevice({
+				device = await askGpu("requestDevice()", () => adapter.requestDevice({
 					requiredFeatures: [...adapter.features],
 					requiredLimits
-				});
+				}));
 			}
 			const { VkRenderer, loadVkShader } = await this.#prep.load();
 			const shaders = await loadVkShader(this.#prep.shaderWasm);
@@ -28317,6 +28331,7 @@ var VkHost = class {
 				loadMs: performance.now() - t0
 			};
 			this.#log(`[host] vk: no renderer: ${msg}`);
+			if (!this.#prep.opts.device) this.#renderer = void 0;
 			this.#loadedReject(new Error(msg));
 			throw e;
 		}
@@ -30639,7 +30654,7 @@ async function createKernelOn(platform, options = {}) {
 	});
 }
 function loadTailscale() {
-	return import("./client.mjs?v=261211-8c60aa6.b3");
+	return import("./client.mjs?v=261211-8c60aa6.b4");
 }
 async function createTailscaleClient(opts) {
 	const { TailscaleClient } = await loadTailscale();

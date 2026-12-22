@@ -1703,9 +1703,10 @@ static API VkResult CALL kw_vkCreateBuffer(VkDevice dh, const VkBufferCreateInfo
 	b->id = link_id(d->link);
 	b->size = ci->size;
 	b->usage = ci->usage;
-	struct jb j = {0};
-	jb_printf(&j, "{\"op\":\"vkCreateBuffer\",\"id\":%u,\"size\":%llu,\"usage\":%u}", b->id, (unsigned long long)ci->size, ci->usage);
-	send_msg(d, &j, NULL, 0);
+	/* InkShell VK-LOST-HANG: the host makes the buffer when it gets its memory
+	 * (kw_vkBindBufferMemory). A VkBuffer has no memory of its own: the CTS
+	 * makes 2048 of 16 MiB and never binds them, and the browser's GPU
+	 * process died of the 32 GiB (every Vulkan device lost with it) */
 	pthread_mutex_lock(&d->mu);
 	b->next = d->buffers;
 	if (d->buffers)
@@ -1732,7 +1733,8 @@ static API void CALL kw_vkDestroyBuffer(VkDevice dh, VkBuffer bh, const VkAlloca
 	if (b->next)
 		b->next->prev = b->prev;
 	pthread_mutex_unlock(&d->mu);
-	destroy_id(d, b->id);
+	if (b->made)
+		destroy_id(d, b->id);
 	free(b);
 }
 
@@ -1750,6 +1752,12 @@ static API VkResult CALL kw_vkBindBufferMemory(VkDevice dh, VkBuffer bh, VkDevic
 	struct kw_device *d = DEV(dh);
 	struct kw_buffer *b = HANDLE(struct kw_buffer, bh);
 	struct kw_memory *m = HANDLE(struct kw_memory, mh);
+	if (!b->made) { /* before b->mem: a flush sends only to buffers with memory */
+		b->made = 1;
+		struct jb j = {0};
+		jb_printf(&j, "{\"op\":\"vkCreateBuffer\",\"id\":%u,\"size\":%llu,\"usage\":%u}", b->id, (unsigned long long)b->size, b->usage);
+		send_msg(d, &j, NULL, 0);
+	}
 	pthread_mutex_lock(&d->mu);
 	b->mem = m;
 	b->offset = off;
