@@ -1,0 +1,15 @@
+name: TAR-GZ the catalog gzip unpacks for tar
+on:
+  pull_request:
+    paths: ['overlay/usr/local/sbin/inksoc-uk-setup', 'tests/tar-gz.mjs', '.github/workflows/tar-gz.yml']
+  workflow_dispatch:
+jobs:
+  tar-gz:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - run: busybox | head -n 1 || { sudo apt-get update -q; sudo apt-get install -y -q busybox; }
+      - run: node tests/tar-gz.mjs

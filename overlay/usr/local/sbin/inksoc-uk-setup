@@ -159,6 +159,40 @@ for a; do case $a in --format*|--zstd|-a|--auto-compress|--options*|*.zip|*.7z|*
 if [ -n "$w" ]; then for t in /usr/local/bin/bsdtar /usr/local/bin/tar; do [ -x $t ] && exec $t "$@"; done; fi
 # TAR-NATIVE: Alpine's GNU tar, when it was installed (apk add --native tar): /bin/tar is a link only for BusyBox
 for t in /usr/bin/tar /bin/tar; do [ -x $t ] && [ ! -L $t ] && exec $t "$@"; done
+# TAR-GZ: the catalog gzip, when installed, unpacks for BusyBox tar (x and t only): 2 to 7 times faster from 0.5 MB on.
+# Only the usual options; anything else, and small files, go to BusyBox as they are.
+gz() {
+  [ -x /usr/local/bin/gzip ] || return
+  n=$# first=1 op= z= f=- want=
+  while [ $n -gt 0 ]; do
+    a=$1; shift; n=$((n - 1))
+    if [ "$want" = f ]; then f=$a want=; continue; fi
+    if [ "$want" ]; then want=; set -- "$@" "$a"; continue; fi
+    case $a in
+      --strip-components=*) set -- "$@" "$a"; first=; continue ;;
+      --*|-) return ;;
+      -*) l=${a#-} ;;
+      *) [ "$first" ] || { set -- "$@" "$a"; continue; }; l=$a ;;
+    esac
+    first=
+    case $l in ''|*[!xtzvpokOmfC]*|*[fC]?*) return ;; *f) want=f ;; *C) want=C ;; esac
+    case $l in *[xt]*) op=1 ;; esac
+    k=; while [ "$l" ]; do c=${l%"${l#?}"}; l=${l#?}; case $c in z) z=1 ;; f) ;; *) k=$k$c ;; esac; done
+    [ -z "$k" ] || set -- "$@" "-$k"
+  done
+  [ "$op" ] && [ -z "$want" ] || return
+  if [ "$f" = - ]; then [ "$z" ] || return
+  else
+    case $f in *.gz|*.tgz) ;; *) [ "$z" ] || return ;; esac
+    case $f in -*) return ;; esac
+    [ -f "$f" ] && [ "$(/bin/busybox stat -Lc %s "$f")" -ge 100000 ] && [ "$(/bin/busybox head -c 2 "$f" | /bin/busybox od -An -tx1 | /bin/busybox tr -d ' ')" = 1f8b ] || return
+  fi
+  set -o pipefail
+  { if [ "$f" = - ]; then gzip -dc; else gzip -dc -- "$f"; fi; } | { /bin/busybox tar -f - "$@" || exit; exec /bin/busybox cat > /dev/null; }
+  r=$?; [ $r != 2 ] || r=0 # 2: only a warning of gzip (zeros after the data)
+  exit $r
+}
+[ -z "$1" ] || gz "$@"
 exec /bin/busybox tar "$@"
 STUB
 chmod 755 /usr/local/sbin/inksoc-fast /usr/local/sbin/inksoc-fast-install /usr/local/sbin/tar
