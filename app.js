@@ -286,13 +286,78 @@ let bootFallback = '';
   window.__bootFallback = bootFallback;
 }
 // a test page that may kill the tab (?jittail=2&data=0) leaves no mark: its crash must not lower the saved memory setting
-const RISKY = /[?&]jittail=2\b/.test(location.search) && /[?&]data=0\b/.test(location.search);
+const RISKY = /[?&]jittail=(2|auto)\b/.test(location.search) && /[?&]data=0\b/.test(location.search);
 const bootMark = (on) => { try { if (on && RISKY) return; if (on) localStorage.setItem(BOOT_KEY, JSON.stringify({ at: Date.now() })); else localStorage.removeItem(BOOT_KEY); } catch (e) {} };
+// item JITTAIL-IOS: WebAssembly tail calls make the engine's JIT faster (owner's iPhone, Safari 27.3: 12-27% less CPU time), but on
+// 13/12 they closed the iPad's tab 2.2 s into every start (iPadOS 27.2.1, IPAD-JIT). So an iPhone/iPad may use them only when:
+//   - TAILS_IOS is true (the default for everybody) or the address has ?jittail=auto (the same rules, to test them);
+//   - the browser says Version/27.3 or newer. iPad Safari's Mac user agent has it too; an app without "Version/" stays off;
+//   - no page with them on ever died here: a start that died, or a tab that vanished while on the screen, turns them off on this
+//     device until the browser version changes (TAILS_KEY). A page that is left fires pagehide, a killed one does not.
+// While they are on, a page keeps its own mark (TAILS_KEY + '-live:' + id) in place of BOOT_KEY / ALIVE_KEY, so a crash of theirs never
+// lowers the memory. A mark counts as dead only when its Web Lock is free: another open InkShell tab holds its lock. Off the
+// screen iOS closes tabs for memory every day: there is no mark of theirs (ALIVE_KEY takes over after the prompt).
+const TAILS_IOS = false;
+const TAILS_KEY = 'inkshell-tails', TAILS_MIN = [27, 3];
+const tails = (() => {
+  const jt = new URLSearchParams(location.search).get('jittail'), LIVE = TAILS_KEY + '-live:';
+  const asked = IOS && (jt === 'auto' || (TAILS_IOS && jt === null));
+  const ver = (/\bVersion\/(\d+(?:\.\d+)*)/.exec(navigator.userAgent) || [])[1] || '';
+  const [a, b = 0] = ver.split('.').map(Number), newEnough = !!ver && (a > TAILS_MIN[0] || (a === TAILS_MIN[0] && b >= TAILS_MIN[1]));
+  const read = (k) => { try { const v = JSON.parse(localStorage.getItem(k)); return v && typeof v === 'object' ? v : null; } catch (e) { return null; } };
+  const drop = (k) => { try { localStorage.removeItem(k); } catch (e) {} };
+  const id = Math.random().toString(36).slice(2), mine = LIVE + id;
+  let on = false, held = false, failed = false, st = '', kept = false, shownAt = -1e9;
+  const mark = () => localStorage.setItem(mine, JSON.stringify({ ver, st })); // throws when the browser refuses
+  // the mark is there only while the page is on the screen; true = it is
+  const sync = () => { if (!on) return false; if (document.hidden) { drop(mine); return false; } try { mark(); } catch (e) {} return true; };
+  const off = (how) => { try { localStorage.setItem(TAILS_KEY, JSON.stringify({ ver, how, at: Date.now() })); } catch (e) {} };
+  const HOW = { start: 'the page died while Linux was starting with them on', run: 'the page died while Linux was running with them on', stuck: 'Linux did not reach the prompt with them on' };
+  async function decide() {
+    if (!newEnough) return { on: false, why: ver ? 'this browser is version ' + ver + ', they need 27.3 or newer' : 'this browser does not say its version' };
+    if (failed) return { on: false, why: 'the start before this one failed' };
+    if (!navigator.locks) return { on: false, why: 'this browser has no Web Locks' };
+    if (!held) held = await new Promise((res, rej) => { navigator.locks.request(mine, () => { res(true); return new Promise(() => {}); }).catch(rej); });
+    const marks = Object.keys(localStorage).filter((k) => k.startsWith(LIVE)); // before the locks: a tab takes its lock first, then writes its mark
+    const alive = new Set((await navigator.locks.query()).held.map((l) => l.name));
+    let note = '';
+    for (const k of marks) {
+      if (alive.has(k)) continue;
+      const m = read(k); drop(k);
+      if (m && m.ver === ver && HOW[m.st]) { off(m.st); note = 'The browser closed this page last time while the faster engine mode (WebAssembly tail calls) was on. That mode is now off on this device until the browser is updated. Your files and settings are the same.'; }
+    }
+    const was = read(TAILS_KEY);
+    if (was && was.ver === ver) return { on: false, why: (HOW[was.how] || 'a page died with them on') + ' (browser version ' + ver + ')', note };
+    if (was) drop(TAILS_KEY); // another browser version: they get a new try
+    return { on: true, why: 'browser version ' + ver };
+  }
+  return {
+    // before the engine boots: { on, why, note }, or null when the rules do not apply (the engine then does as it always did)
+    async start() {
+      if (!asked) return null;
+      const t = await Promise.race([decide(), new Promise((r) => setTimeout(r, 3000, { on: false, why: 'the browser did not answer in 3 s' }))]).catch((e) => ({ on: false, why: String((e && e.message) || e) }));
+      if (t.on) try { st = 'start'; mark(); on = true; sync(); bootMark(false); } catch (e) { return { on: false, why: 'this browser keeps no settings' }; }
+      return t;
+    },
+    // at the prompt: true = this page's mark is the tail calls' own
+    running() { if (on) st = 'run'; return sync(); },
+    shown() { if (!document.hidden) shownAt = performance.now(); return sync(); },
+    end(bad) { if (bad && on) failed = true; on = false; st = ''; drop(mine); },
+    // the page is left before the prompt: a start that hangs dies by the user's own reload, 60 s on the screen after the kernel began
+    left() {
+      kept = on && st !== 'start';
+      const U = window.__uk, s = on && st === 'start' && U && U.stages && U.stages.find((x) => x[0] === 'start');
+      if (s && performance.now() - Math.max(U.t0 + s[1], shownAt) > 60000) off('stuck');
+    },
+    back() { if (kept && !on) { on = true; this.running(); } }, // the browser kept the whole page (back/forward cache) and shows it again
+    get on() { return on; },
+  };
+})();
 // item H7: a session that reached the prompt and then ended without pagehide (Safari closed the tab for memory, or iOS killed it)
 // leaves ALIVE_KEY behind. The next load only SUGGESTS one memory step lower in Settings > Memory; it never changes the setting
 // (owner 4/12: nothing automatic). Only the user applies a lower step (Memory in Settings).
 const ALIVE_KEY = 'inkshell-alive';
-const aliveMark = (on) => { try { if (on && RISKY) return; if (on) localStorage.setItem(ALIVE_KEY, String(memEff())); else localStorage.removeItem(ALIVE_KEY); } catch (e) {} };
+const aliveMark = (on) => { if (!on) tails.end(); else if (tails.running()) return; try { if (on && RISKY) return; if (on) localStorage.setItem(ALIVE_KEY, String(memEff())); else localStorage.removeItem(ALIVE_KEY); } catch (e) {} };
 let lowHint = '', dropNote = '';
 {
   let was = null; try { was = localStorage.getItem(ALIVE_KEY); localStorage.removeItem(ALIVE_KEY); } catch (e) {}
@@ -301,7 +366,9 @@ let lowHint = '', dropNote = '';
   if (was) dropNote = 'The browser closed this tab last time (on iPhone/iPad Safari does it to free memory). Your files in ~, the command history and the folder you were in are kept; programs that were running stopped, unless the session saved when the page left the screen continues below.';
   if (was && WEBKIT && lower) lowHint = ` The last session ended without closing (Safari may have closed the tab for memory). If it happens again, set Memory one step lower, ${lower} MB.`;
 }
-addEventListener('pagehide', () => aliveMark(false));
+addEventListener('pagehide', () => { tails.left(); aliveMark(false); });
+addEventListener('pageshow', (e) => { if (e.persisted && w) tails.back(); });
+document.addEventListener('visibilitychange', () => { if (!tails.on) return; if (!ukBooted) tails.shown(); else if (document.hidden) aliveMark(true); else { tails.shown(); try { localStorage.removeItem(ALIVE_KEY); } catch (e) {} } });
 // BOOT-LEAVE (owner's iPhone 19/12: a start cut 3.7 s in by a reload dropped the next one to 320 MB and 1 core, and removed the
 // memory setting): a page that is left (reload, the service worker's one-time reload, closing the tab) fires pagehide; a tab the
 // system kills or that crashes does not. Only those count as "a start that did not reach the prompt".
@@ -535,11 +602,12 @@ function ukEngine() {
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
   const ss = (f) => { try { return f(sessionStorage); } catch (e) { return null; } };
   let leaving = false; addEventListener('pagehide', () => { leaving = true; }, { once: true });
-  import('./unkernel.js?v=306').then((mod) => {
+  import('./unkernel.js?v=313').then(async (mod) => {
     ss((s) => s.removeItem('uk-import-retry'));
-    eng = mod.boot({ emit });
+    const t = dead ? null : await tails.start();
+    if (dead) { tails.end(); return; }
+    eng = mod.boot({ emit, tails: t });
     for (const m of q.splice(0)) eng.post(m);
-    if (dead) eng.stop();
   }, (e) => {
     // item BOOT-LOAD: right after an update the new service worker takes over while the page is still importing its
     // modules; WebKit then fails the import ("Importing a module script failed") and keeps that failure for the life of
@@ -639,6 +707,7 @@ function start() {
   nudgeProbe = true; w.postMessage({ type: 'ls', path: '' }); // C2: are there user files? (answered once the shell is up)
   w.onmessage = (ev) => {
     const m = ev.data;
+    if (m.type === 'done') tails.end(m.boot);
     if (m.type === 'out') {
       termOut(m.text); if (cmdRan || cmdBusy) cmdSoon(); if (traceTimer) traceTail = (traceTail + traceTxt(m.text)).slice(-1500);
       if (stCap !== null) stCap = (stCap + m.text).slice(-8000); // item ST1: the self-test reads its command's output
