@@ -43,7 +43,7 @@ for (const j of jobs) {
   if ((m = /shard \(([\w-]+)/.exec(name))) {
     const c = /^cts: (\d+) cases: (\d+) pass, (\d+) fail, (\d+) crash, (\d+) not supported/m.exec(t);
     cts[m[1]] = c && +c[1] ? { cases: +c[1], pass: +c[2], crash: +c[4], sup: +c[1] - +c[5], part: /^partial: /m.test(t) } : null;
-    if (cts[m[1]]) put(`cts|${m[1]}|pass`, +c[2]);
+    if (cts[m[1]] && !cts[m[1]].part) put(`cts|${m[1]}|pass`, +c[2]);
   }
   if ((m = /^(cpu|vk) (\w+) \(machine/.exec(name))) {
     const s = t.slice(t.lastIndexOf('=== SUMMARY ===')), head = /^(?:program|scene [^|]*) \| native[^|]*\| (.*)$/m.exec(s);
