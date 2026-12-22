@@ -59,7 +59,9 @@ try {
     if (cpuPart) ok(`${name}: the engine's tail calls`, tail.startsWith('wasm tail calls: ' + want + ' ') && of >= 20 && (want === 'ON' ? n > of / 2 : n === 0) && /engine in the worker/.test(tail), tail);
     const cpu = [...out.matchAll(/^cpu (\w+): (\d+) ms/gm)]; if (cpuPart) ok(`${name}: processor part`, cpu.length === 4 && cpu.every((m) => +m[2] > 0), cpu.map((m) => m[1] + ' ' + m[2] + ' ms').join(', '));
     const gpu = await p.evaluate(async () => !!(navigator.gpu && await navigator.gpu.requestAdapter().catch(() => null))), res = line(/RESULT [^\n]*/);
-    if (gpu) ok(`${name}: graphics part`, (/vkwin=4/.test(q) ? ['256', '1024', '2048', '4096'] : ['256']).every((k) => ['game', 'free'].every((l) => new RegExp('^' + l + ' +' + k + ' KiB: ', 'm').test(out))) && res.startsWith('RESULT OK'), res);
+    const windows = /vkwin=4/.test(q) ? ['256', '1024', '2048', '4096'] : ['256'];
+    const measured = (kib) => ['game', 'free'].every((l) => new RegExp(`^${l} +${kib} KiB: `, 'm').test(out));
+    if (gpu) ok(`${name}: graphics part`, windows.every(measured) && res.startsWith('RESULT OK'), res);
     else ok(`${name}: no WebGPU is said in one line`, /^load: did not run: .*WebGPU/m.test(out) && res.startsWith(cpuPart ? 'RESULT PARTIAL: graphics did not run' : 'RESULT FAIL: graphics did not run') && (!cpuPart || /processor OK/.test(res)), line(/^load: did not run[^\n]*/m) + ' | ' + res);
     const left = await p.evaluate(async () => { const r = await window.__uk.vm.exec('/bin/busybox', ['sh', '-c', 'ls -d /run/gfxtest.d 2>/dev/null; pidof gfxload; grep " /data " /proc/mounts; true'], { user: 'root' }); return (r.stdout || '').trim(); });
     ok(`${name}: nothing left behind, no saved disk open`, !left, left || 'clean');
