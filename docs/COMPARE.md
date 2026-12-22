@@ -291,7 +291,19 @@ Per DEMO1 frame:
 | submit: 296 KiB of records over vsock (wall time; includes waiting for the vsock) | 3-13 ms | smaller |
 | theoretical minimum for the same bytes | ~1 ms | |
 
-So the calls are **not** a floor. Each call does 2-5x more than the loader's dispatch plus the record write. Most of that is the per-draw tracking: the set bind's checks and `mark_written` listing the new offset's range. That part is removable work (ICD-CALLCOST next). The bigger share is the submit: the flush compare and the vsock send of about 1 MB per frame, at the guest's emulated memory speed (docs/JIT-COST.md: load/store and byte loops 6-8x native). The JIT2 memory work lowers the compare; the vsock write is kernel work, which the JIT does not run (next).
+So the calls are **not** a floor. Each call does 2-5x more than the loader's dispatch plus the record write. Most of that is the per-draw tracking: the set bind's checks and `mark_written` listing the new offset's range. Part of that is gone since ICD-CALLCOST (below). The bigger share is the submit: the flush compare and the vsock send of about 1 MB per frame, at the guest's emulated memory speed (docs/JIT-COST.md: load/store and byte loops 6-8x native). The JIT2 memory work lowers the compare; the vsock write is kernel work, which the JIT does not run (next).
+
+**Cheaper calls (ICD-CALLCOST, 2026-12-22).** Old and new driver in one boot (`tests/vk-icd-ab.mjs`), local Chromium on a noisy machine, median of 8, ns per call, smaller is better. Both send exactly the same bytes.
+
+| call | before | after |
+|---|---|---|
+| `vkCmdDrawIndexed`, no sets bound | 468 | 221 |
+| `vkCmdBindDescriptorSets`, same offset | 729 | 448 |
+| `vkCmdBindDescriptorSets`, new dynamic offset | 776 | 398 |
+| bind (new offset) + draw | 1,675 | 1,186 |
+| GZDoom-like draw: 2 binds, push, scissor, draw | 3,073 | 2,284 |
+
+About 0.8 µs less per draw: 0.5 ms in a frame of 600 draws. No effect on fps was measured.
 
 **What the vsock write time is made of (ICD-SUBMIT, 2026-12-22).** The copy itself is about 2-3 ms per MB. Most of the rest is waiting for the page to read: only 256 KiB may be on its way at once, and a DEMO1 frame is about 1 MB. These numbers are local: Chromium, 1 vCPU, on a 4-core machine that was also compiling (load 4-10), so read the ratios, not the milliseconds. CI and the iPhone were not measured with these counters.
 

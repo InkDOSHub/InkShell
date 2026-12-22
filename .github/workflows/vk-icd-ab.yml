@@ -1,0 +1,35 @@
+name: VK-ICD-AB two builds of the guest Vulkan driver, same bytes and time per call
+# Item ICD-CALLCOST: the driver of the PR's base (manual runs: of main) against this one, in one boot: every message must be
+# the same, and the median ns per recorded call. For changes that must not alter what is sent, so it is not started by
+# vendor/kwvk-icd alone. tests/vk-icd-ab.mjs
+on:
+  pull_request:
+    paths: ['tests/vk-icd-ab.mjs', 'tests/vk-stream/**', '.github/workflows/vk-icd-ab.yml', 'vendor/kwvk-icd/vk-callcost.patch']
+  workflow_dispatch:
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: vk-icd-ab-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
+jobs:
+  ab:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: the old driver, the guest programs (Alpine aarch64)
+        env: { BASE: "${{ github.base_ref || 'main' }}" }
+        run: |
+          git fetch -q --depth=1 origin "$BASE" && git show FETCH_HEAD:vendor/kwvk-icd/libvulkan_kw.so.gz > old.so.gz
+          sudo apt-get install -y -q lld >/dev/null
+          sh tests/vk-stream/build.sh vs && sh tests/vk-callcost/build.sh cc
+      - name: Playwright 1.65.1 (Chromium)
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps chromium'
+      - name: VK-ICD-AB [CI-Chromium]
+        timeout-minutes: 20
+        env: { HEADED: '1', OLD: old.so.gz }
+        run: timeout 1150 xvfb-run -a node tests/vk-icd-ab.mjs 2>&1 | tee ab.log; grep -q 'RESULT OK' ab.log
+      - name: Summary
+        if: always()
+        run: sed -n '/=== SUMMARY ===/,$p' ab.log | tee -a "$GITHUB_STEP_SUMMARY"

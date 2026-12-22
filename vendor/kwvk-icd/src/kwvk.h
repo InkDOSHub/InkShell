@@ -28,6 +28,31 @@ struct jb {
 };
 void jb_put(struct jb *b, const void *s, size_t n);
 void *jb_room(struct jb *b, size_t n);
+/* ICD-CALLCOST: jb_room without a call while the buffer has room (the recording of every draw) */
+static inline void *jb_room_fast(struct jb *b, size_t n)
+{
+	size_t at = b->n;
+	if (__builtin_expect(at + n + 1 > b->cap, 0))
+		return jb_room(b, n);
+	b->n = at + n;
+	b->p[at + n] = 0;
+	return b->p + at;
+}
+/* n words, for the few a command has: the empty asm keeps the compiler from making it a memcpy / memcmp call */
+static inline void kw_copy_words(uint32_t *d, const uint32_t *s, uint32_t n)
+{
+	for (uint32_t i = 0; i < n; i++) {
+		d[i] = s[i];
+		__asm__ volatile("");
+	}
+}
+static inline int kw_same_words(const uint32_t *a, const uint32_t *b, uint32_t n)
+{
+	for (uint32_t i = 0; i < n; i++)
+		if (a[i] != b[i])
+			return 0;
+	return 1;
+}
 /* a string literal */
 #define JS(b, lit) jb_put(b, lit, sizeof(lit) - 1)
 void jb_printf(struct jb *b, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
@@ -203,6 +228,7 @@ struct kw_dsl {
 	uint32_t id;
 	int refs;
 	uint32_t n;
+	uint32_t ndyn; /* dynamic offsets a set of this layout takes */
 	struct kw_dsl_binding b[];
 };
 struct kw_dslot {
@@ -273,7 +299,7 @@ struct kw_cmdbuf {
 	size_t hint_r, hint_w; /* cb_list_add: the entry it found last */
 	/* ICD-HOT2: per set, a version that moves when that set or its offsets change; mark_written re-marks only the sets
 	 * whose version moved since it marked them (all of them after a pipeline change, a descriptor write or a reset) */
-	uint32_t set_ver[2][KW_MAX_SETS], set_mark[2][KW_MAX_SETS];
+	uint32_t set_dirty[2]; /* one bit per set */
 	struct kw_pipe *mark_pipe[2];
 	/* recorded something the host cannot run (an unusable pipeline, a
 	 * non-zero dispatch base, ...): submitting it loses the device */
