@@ -39,6 +39,11 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
+        with: { fetch-depth: 0 } # CLEANUP-VER compares with the PR's base
+      - name: Served files have one ?v=, and a changed one a new ?v= (CLEANUP-VER)
+        run: |
+          if [ -n "${{ github.base_ref }}" ]; then export BASE=origin/${{ github.base_ref }}; fi
+          node tools/check-versions.mjs
       - name: Check overlay/etc/inksoc/wasm-catalog
         run: sh tools/check-wasm-catalog.sh
       - name: overlay.tar matches overlay/
