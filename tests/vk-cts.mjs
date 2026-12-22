@@ -51,7 +51,7 @@ try {
   await p.waitForTimeout(3000);
   for (let i = 0; i < 20 && !(await run('echo READY$((40+2))', 20000)).out.includes('READY42'); i++) await p.waitForTimeout(2000);
   // the owner's recipe (docs/briefs/VK-CTS.md), split in two steps only to time them; results stay in /tmp/vkcts
-  const get = await run(`apk add -q vulkan-loader libstdc++ libgcc zlib libpng && cd /root && wget -qO- ${CTS_URL} | tar -xz && ls deqp/deqp-vk deqp/run-cts.sh deqp/subset.txt && echo RC=0; cd`, 900000);
+  const get = await run(`apk --wait 120 add -q vulkan-loader libstdc++ libgcc zlib libpng && cd /root && wget -qO- ${CTS_URL} | tar -xz && ls deqp/deqp-vk deqp/run-cts.sh deqp/subset.txt && echo RC=0; cd`, 900000);
   ok('package downloaded and unpacked in the guest', /RC=0/.test(get.out), `${get.s} s ${get.out.trim().split('\n').slice(-2).join(' | ').slice(0, 200)}`);
   // the runner goes on in the background (its own session); the test reads its files, so page log lines and a lost
   // WebGPU device cannot cut the run or the summary
