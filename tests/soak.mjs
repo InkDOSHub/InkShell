@@ -118,6 +118,8 @@ const heapNow = async () => { // MiB after a GC: without it the reading swings 2
   if (cdp) await within(cdp.send('HeapProfiler.collectGarbage'), 20000, 'gc').catch(() => {});
   return ev(() => performance.memory ? performance.memory.usedJSHeapSize / 1048576 : null).catch(() => null);
 };
+// Chromium's live documents after that GC: more than 1 = the page before the reload is still held (item MEM-RELOAD)
+const docsNow = async () => { if (!cdp) return null; try { await within(cdp.send('Performance.enable'), 10000, 'cdp'); return (await within(cdp.send('Performance.getMetrics'), 10000, 'cdp')).metrics.find((x) => x.name === 'Documents').value; } catch (e) { return null; } };
 const pssNow = () => { // MiB, all processes under this one (the browser); null when /proc cannot say
   try {
     const kids = new Map();
@@ -220,9 +222,9 @@ try {
       check('vk app draws (over 20 frames)', c1 - c0 > 20, `${c1 - c0} frames`);
       check('vk app: no error in kwvk-error.txt', v && !errs.length, v ? errs.filter((l) => /error/i.test(l)).concat(errs).slice(0, 3).join(' / ') : 'hang');
     }
-    const heap = await heapNow(), pss = pssNow();
+    const heap = await heapNow(), docs = await docsNow(), pss = pssNow();
     const av = await sh('meminfo', "awk '/MemAvailable/{print \"A=\" $2}' /proc/meminfo", 30000);
-    mem.push({ t: Math.round((Date.now() - t0) / 1000), seg: reloads, heap, pss, avail: av ? +av.v('A') / 1024 : null });
+    mem.push({ t: Math.round((Date.now() - t0) / 1000), seg: reloads, heap, docs, pss, avail: av ? +av.v('A') / 1024 : null });
     say(`round ${round} at ${Math.round((Date.now() - t0) / 60000)} min: heap ${heap ? Math.round(heap) + ' MiB' : '-'}, browser ${pss ? Math.round(pss) + ' MiB' : '-'}, guest MemAvailable ${mem.at(-1).avail ? Math.round(mem.at(-1).avail) + ' MiB' : '-'}, fails ${fails.length}, hangs ${hangs.length}`);
     if (reloadAt.length && Date.now() >= reloadAt[0]) {
       reloadAt.shift(); reloads++;
@@ -249,16 +251,19 @@ await within(ctx ? ctx.close() : Promise.resolve(), 30000, 'close').catch(() => 
 const segs = [...new Set(mem.map((m) => m.seg))].map((i) => mem.filter((m) => m.seg === i)), leaks = segs.flatMap((s, i) => leaksOf(s).map((l) => `page load ${i + 1}: ${l}`));
 const judged = segs.filter((s) => s.length >= SEG_MIN).length, qs = (s, key) => { const q = Math.max(1, Math.floor(s.length / 4)), f = (a) => { const x = med(a.map((m) => m[key])); return x == null ? '-' : Math.round(x); }; return `${f(s.slice(0, q))} / ${f(s.slice(q, 2 * q))} / ${f(s.slice(-q))}`; };
 if (SOAK_MIN >= 20) check('a long run has page loads long enough for the leak rules', judged > 0, `0 of ${segs.length} with ${SEG_MIN} rounds`);
-// the lowest browser memory of each page load: a reload should give the old page's memory back. Reported as a warning, not a
-// failure: whether InkShell or Chromium holds the old page is an open question (see the PR of this test)
+// a reload must give the old page's memory back (item MEM-RELOAD, tests/mem-reload.mjs): one live document at the end of every page
+// load, and the lowest browser memory does not grow from the 2nd load on (the first reload may change the browser process, and
+// the old process can keep one page for a while)
 const floors = segs.map((s) => { const a = s.map((m) => m.pss).filter(Boolean); return a.length ? Math.round(Math.min(...a)) : null; }).filter(Boolean);
-const kept = floors.length > 1 ? Math.round((floors.at(-1) - floors[0]) / (floors.length - 1)) : 0, warn = kept > 256;
+const kept = floors.length > 2 ? Math.round((floors.at(-1) - floors[1]) / (floors.length - 2)) : null, live = segs.map((s) => s.at(-1).docs);
+if (reloads && live.some((d) => d != null)) check('one live document after every reload', live.every((d) => d === 1), live.join(' '));
+if (kept !== null) check('reloads give the memory back (under 256 MiB more per reload)', kept < 256, `${floors.join(' / ')} MiB`);
 const pass = fails.length === 0 && hangs.length === 0 && !leaks.length && round >= 3 && !crashed;
 say('\n=== SUMMARY ===');
-say(`[${TAG}${EXTRA ? ' ' + EXTRA : ''}${VK ? ' vk' : ''}] SOAK: ${pass ? 'OK' : 'FAIL'}: ${round} rounds in ${SOAK_MIN} min, ${reloads} reloads mid-write, ${fails.length} failed checks, ${hangs.length} hangs, ${leaks.length} leaks${warn ? ', 1 WARNING (memory kept over reloads)' : ''} (smaller is better)`);
+say(`[${TAG}${EXTRA ? ' ' + EXTRA : ''}${VK ? ' vk' : ''}] SOAK: ${pass ? 'OK' : 'FAIL'}: ${round} rounds in ${SOAK_MIN} min, ${reloads} reloads mid-write, ${fails.length} failed checks, ${hangs.length} hangs, ${leaks.length} leaks (smaller is better)`);
 segs.forEach((s, i) => say(`memory, page load ${i + 1} (${s.length} rounds${s.length < SEG_MIN ? ', too few to judge' : ''}), MiB at 1st / 2nd / last quarter: page heap ${qs(s, 'heap')} | browser ${qs(s, 'pss')} | guest available ${qs(s, 'avail')}`));
 say(`leak rules judged ${judged} of ${segs.length} page loads`);
-if (floors.length > 1) say(`${warn ? 'WARNING ' : ''}browser memory kept over reloads (not judged): lowest of each page load ${floors.join(' / ')} MiB = ${kept} MiB more per reload (smaller is better)`);
+if (floors.length > 1) say(`reloads: lowest browser memory of each page load ${floors.join(' / ')} MiB${kept === null ? '' : ` = ${kept} MiB more per reload from the 2nd load on (smaller is better)`}; live documents ${live.map((d) => d ?? '-').join(' ')}`);
 for (const l of leaks) say(`LEAK ${l}`);
 say(`boot ${bootMs.map((x) => x ? (x / 1000).toFixed(1) + ' s' : 'none').join(', ')} | shell answer median ${med(probeMs) ?? '-'} ms (smaller is better)`);
 for (const [n, c] of Object.entries(counts)) say(`${c.fail ? 'FAIL' : 'OK  '} ${n}: ${c.ok}/${c.ok + c.fail}`);
