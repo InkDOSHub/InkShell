@@ -1,0 +1,15 @@
+name: APK-OPTS the apk wrapper's options for catalog names (simulate, root, info -e/-L) and Ctrl+C
+on:
+  pull_request:
+    paths: ['overlay/usr/local/bin/apk', 'tests/apk-opts.mjs', '.github/workflows/apk-opts.yml']
+  workflow_dispatch:
+jobs:
+  apk-opts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - run: busybox | head -n 1 || { sudo apt-get update -q; sudo apt-get install -y -q busybox; }
+      - run: node tests/apk-opts.mjs

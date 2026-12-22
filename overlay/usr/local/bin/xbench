@@ -26,7 +26,8 @@ if [ "$ck" = py ]; then # cost of one clock read, smallest of 3
 fi
 d=${TMPDIR:-/tmp}/xbench.$$
 mkdir -p "$d" 2>/dev/null || { d=$HOME/xbench.$$; mkdir -p "$d"; }
-trap 'rm -rf "$d"' EXIT INT
+trap 'rm -rf "$d"' EXIT
+trap 'exit 130' INT TERM HUP
 have() { command -v "$1" >/dev/null 2>&1; }
 host=other; [ -d /usr/lib/inksoc ] && host=inkshell
 [ -n "$TERM_PROGRAM" ] && host=$TERM_PROGRAM
@@ -43,11 +44,13 @@ res=""; tot=0; n=0
 row() {
   nm=$1; tl=$2; shift 2
   if ! have "$tl"; then printf '%-22s %8s   (%s not found)\n' "$nm" - "$tl"; res="$res $nm=-"; return; fi
-  best=
+  best=; bad=
   for r in 1 2; do
-    s=$(now); "$@" >/dev/null 2>&1; e=$(now); ms=$((e - s - base)); [ $ms -lt 0 ] && ms=0
+    s=$(now); "$@" >/dev/null 2>&1 || bad=$?; e=$(now); ms=$((e - s - base)); [ $ms -lt 0 ] && ms=0
     { [ -z "$best" ] || [ $ms -lt $best ]; } && best=$ms
   done
+  # a program that fails at once is not fast: marked, and not in the total
+  if [ -n "$bad" ]; then printf '%-22s %8s   FAIL (exit %s) %s\n' "$nm" "$best" "$bad" "$(command -v "$tl")"; res="$res $nm=${best}F"; return; fi
   printf '%-22s %8s   %s\n' "$nm" "$best" "$(command -v "$tl")"
   res="$res $nm=$best"; tot=$((tot + best)); n=$((n + 1))
 }

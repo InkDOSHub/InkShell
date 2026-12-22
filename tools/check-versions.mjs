@@ -4,8 +4,8 @@
 // 2. With BASE (a git ref, e.g. origin/main): every served file that changed since BASE has a new ?v= (a changed file
 //    under the old ?v= is served from the browser's cache, sw.js keeps ?v= URLs cache-first); a change under overlay/
 //    needs overlay.tar rebuilt and bumped too.
-// usage: node tools/check-versions.mjs            (check 1)
-//        BASE=origin/main node tools/check-versions.mjs   (checks 1 and 2)
+// usage: node tools/check-versions.mjs            (checks 1 and 2 against origin/main when that ref exists)
+//        BASE=origin/x node tools/check-versions.mjs   (another base); BASE= node tools/check-versions.mjs  (check 1 only)
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -35,14 +35,17 @@ function scan(rev) {
   return refs;
 }
 
+// CHECK-VER-BASE (W5 22/12: without BASE a same-number collision with main passed): origin/main is the default base
+const hasRef = (r) => { try { git('rev-parse', '--verify', '-q', r + '^{commit}'); return true; } catch { return false; } };
+const BASE = process.env.BASE !== undefined ? process.env.BASE : (hasRef('origin/main') ? 'origin/main' : '');
 const bad = [];
 const now = scan('');
 for (const [t, vs] of now) {
   if (vs.size > 1) bad.push(`${t} is referenced with ${vs.size} versions: ` + [...vs].map(([v, w]) => `?v=${v} (${w.join(', ')})`).join('; '));
 }
 let changedN = 0;
-if (process.env.BASE) {
-  const base = git('merge-base', process.env.BASE, 'HEAD').trim();
+if (BASE) {
+  const base = git('merge-base', BASE, 'HEAD').trim();
   const changed = new Set(git('diff', '--name-only', base, 'HEAD').split('\n').filter(Boolean));
   for (const f of git('diff', '--name-only', 'HEAD').split('\n').filter(Boolean)) changed.add(f); // uncommitted too (local runs)
   const old = scan(base);
@@ -51,11 +54,11 @@ if (process.env.BASE) {
   for (const t of now.keys()) {
     if (!changed.has(t)) continue;
     changedN++;
-    if (old.has(t) && vset(old, t) === vset(now, t)) bad.push(`${t} changed since ${process.env.BASE} but its ?v= did not (${vset(now, t)})`);
+    if (old.has(t) && vset(old, t) === vset(now, t)) bad.push(`${t} changed since ${BASE} but its ?v= did not (${vset(now, t)})`);
   }
 }
 console.log('=== SUMMARY ===');
-console.log(`CLEANUP-VER: ${now.size} served files with ?v=${process.env.BASE ? `, ${changedN} of them changed since ${process.env.BASE}` : ''}`);
+console.log(`CLEANUP-VER: ${now.size} served files with ?v=${BASE ? `, ${changedN} of them changed since ${BASE}` : ''}`);
 for (const b of bad) console.log('FAIL ' + b);
 console.log(`RESULT ${bad.length ? 'FAIL' : 'OK'} ${bad.length} problem${bad.length === 1 ? '' : 's'}`);
 process.exit(bad.length ? 1 : 0);

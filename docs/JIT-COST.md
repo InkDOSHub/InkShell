@@ -31,8 +31,79 @@ ns per iteration (smaller is better):
 3. **Calls and returns cost 5-7x**: BL/RET/BLR end a compiled block; the jump to the next block (a "transfer") costs
    about 190 host instructions on upstream's x64 numbers (`.agents/kwemu.md`, Numbers).
 4. **The interpreter is 13-20x slower than the JIT**: keep the JIT on.
-5. The 20-70x of LIMITS.md (shell loops, awk, gzip) is these costs plus the kernel's (fork, exec, system calls), which
-   these benches do not cover.
+5. **Corrected 22/12 (JIT-SPLIT, below):** these ratios do not add up to the 20-50x of real programs, and the kernel is
+   not the rest: a shell loop, gzip and python3 spend almost no time in it. Each bench is a tiny loop in one compiled module.
+   Real programs jump between modules all the time, and that is not in this table.
+
+## JIT-SPLIT: why real programs are 18-50x slower when no class is over 9x (22/12)
+
+RAW-SET (#791) measured 18-52x on unmodified programs. The class table above cannot give that. The manager objected to the JIT2 plan for this reason, and the objection holds.
+
+**Method.** The engine's own Node CLI (Node 24, x86-64, 2.8 GHz) with the `vendor/unkernel-jit2` bundle; the same Alpine packages, the same gzip input (same output checksum as RAW-SET) and the same python3 script. Guest instructions come from the engine's instruction samples, native and guest seconds from RAW-SET (job 157280323398, Chromium, arm64). Host time comes from `node --cpu-prof`. The instruction mix comes from a QEMU trace of smaller inputs (`tests/jit-split/mix.py`). One run each. WebKit and the iPhone were not measured.
+
+### 1. Where the time goes
+
+Once warm, 90-96% is inside compiled guest code. Nothing outside it dominates.
+
+| share of the kernel thread, warm part of the run | sh loop | gzip | python3 |
+| --- | --- | --- | --- |
+| compiled guest code (jumps between modules included) | 90-93% | 93-94% | 92-96% |
+| `kw_run` (interpreter and block lookup) | 3-4% | 1-2% | 1-3% |
+| decode, compile, V8 | 1-3% | 1-3% | 1-2% |
+| other engine and kernel code (TLB misses, faults, system calls) | 0.6-1.2% | 0.7-1.2% | 0.4-0.9% |
+
+- `sys` time is 0.00-0.04 s of 5-95 s in RAW-SET.
+- **Warm-up** (compiled code under about 80% of the time) lasts about 5 s in the shell loop and up to 14 s in python3. Whole runs, boot and Node's start included: 80% compiled for 14 s of shell loop, 81% for 41 s of python3. It matters for short commands, not for the 20-50x.
+
+### 2. Cost per guest instruction
+
+| | sh loop | gzip | python3 | class benches |
+| --- | --- | --- | --- | --- |
+| guest instructions | 19.8 G (scaled from 2.0 G) | 1.48 G | 12.1 G | |
+| native, ns per instruction | 0.09 | 0.17 | 0.08 | 0.06 (load/store) - 0.20 (ALU) |
+| `?jit2=1`, ns per instruction | 3.7 | 3.2 | 2.0 | 0.3 (ALU) - 0.6 (byte loop) |
+| loads + stores per 1000 instructions | 316 | 293 | 374 | |
+| taken jumps per 1000 | **168** | **139** | **110** | |
+| of them to the same block (a self-loop) | 7 | 16 | 2 | |
+
+A real program's instruction costs 4-15 times what a class bench's does.
+
+### 3. What makes the difference: jumps
+
+`tests/jit-split/shape.py` runs the same five-instruction block, left by a branch that is never or always taken, laid out in random order (ns per instruction, smaller is better; default / `?jit2=1`):
+
+| blocks | never taken | always taken | never taken, with a load | always taken, with a load |
+| --- | --- | --- | --- | --- |
+| 8 | 0.44 / 0.48 | 1.1 / 0.9 | 0.72 / 0.63 | 1.6 / 1.4 |
+| 64 | 0.33 / 0.27 | 5.9 / 2.6 | 0.61 / 0.59 | 4.3 / 3.6 |
+| 512 | 0.45 / 0.44 | 11.3 / 11.1 | 0.85 / 0.92 | 14.8 / 17.7 |
+
+- A load adds about 0.3-0.5 ns per instruction here, one load in five. A taken jump adds 0.4 ns when all the code fits one module, and 2-11 ns when it does not: about 2 ns per jump inside a module, 12 to 50 ns between modules.
+- At 512 blocks compiled code is hardly faster than the interpreter (9.2 against 10.8 ns).
+- Random layout is a worst case: a module holds at most 16 blocks, chosen along both sides of each branch. Real code is kinder. So these are bounds, not a program's cost.
+
+**Estimated split for the programs** (class cost for ALU and memory, the rest per taken jump; a residual, not a direct count):
+
+| | ALU | memory | jumps and what comes with them (register reload, checks, instruction-cache and branch misses) |
+| --- | --- | --- | --- |
+| sh loop | ~5% | ~10% | ~85%, 18 ns per jump |
+| gzip | ~6% | ~10% | ~85%, 19 ns per jump |
+| python3 | ~10% | ~20% | ~70%, 13 ns per jump |
+
+gzip is the least certain: 90% of its instructions are in 53 blocks, so few jumps should leave a module, and mispredicted data-dependent branches may be a large part (natively it is also the slowest per instruction).
+
+### 4. What the planned steps can remove at most
+
+| step | sh loop | gzip | python3 | verdict |
+| --- | --- | --- | --- | --- |
+| 3. loop versioning (self-loops only) | ~1% | a few % | ~0% | **hold**: only for memcpy/memcmp-heavy programs such as GZDoom; measure there first |
+| 4. anon fast region (all memory cost gone) | ~10% | ~10% | ~20% | **hold**: 6-10 weeks for that ceiling |
+| 5. profile cache | warm-up only | warm-up only | warm-up only | keep, judged by short commands and program start, not by these |
+| 6. FPCR per block, ctz, NaN compare | ~0% | ~0% | ~0% (float loop only) | small wins, last |
+| 6. fewer polls on forward hops | part of the jump cost | same | same | move up |
+| **new: cheaper jumps** | up to ~85% | up to ~85% (uncertain) | up to ~70% | **first** |
+
+Upstream already tried larger regions, registers as parameters and a second module format, and lost cycles to code size (`.agents/kwemu.md`, Rejected designs). So "cheaper jumps" is a direction, not yet a design. The next step is a count, not a patch: per program, jumps that stay in a module, chain to another, or return to `run`, and which rule stopped the region (16 members, page end, bytes, not decoded yet). The stats build (`-Dkwemu-stats`) already has most of these counters.
 
 ## What upstream already did after our version
 
@@ -166,6 +237,8 @@ A browser gives none of these, and an AOT cache does not bring them back. Taking
 | 4 | Anon fast region (one range check, stores locked after fork until exec) | random memory 6.4x → ~3x | 6-10 pw | medium |
 | 5 | Profile cache | startup -15 to -35% | 2-3 pw | low |
 | 6 | Poll every N loop passes; `select` diamonds; `KW_JIT_TAIL=1` test on the iPhone | ALU 1.1x, branch 1.7x, Perl ±10% | 1-2 pw | low |
+
+**Superseded for whole programs by JIT-SPLIT above:** the table and ceiling here hold per class, in one-module loops. For real programs, steps 3 and 4 are on hold and jumps come first.
 
 **Honest ceiling:** with steps 1, 3 and 4, the memory classes go from 6-9x to ~1.5-2x in streaming loops and ~3x in random access. That is 12-18 person-weeks.
 - **Can reach Rosetta level:** ALU and atomics (on 1 CPU).

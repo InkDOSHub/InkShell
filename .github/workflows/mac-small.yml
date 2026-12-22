@@ -1,0 +1,15 @@
+name: MAC-SMALL osascript, caffeinate, shasum -c and tar
+on:
+  pull_request:
+    paths: ['overlay/usr/local/bin/osascript', 'overlay/usr/local/bin/caffeinate', 'overlay/usr/local/bin/shasum', 'overlay/usr/local/sbin/inksoc-uk-setup', 'tests/mac-small.mjs', '.github/workflows/mac-small.yml']
+  workflow_dispatch:
+jobs:
+  mac-small:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - run: busybox | head -n 1 && dpkg -s mawk > /dev/null || { sudo apt-get update -q; sudo apt-get install -y -q busybox mawk; }
+      - run: node tests/mac-small.mjs
