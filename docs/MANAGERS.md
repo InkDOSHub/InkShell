@@ -84,4 +84,6 @@ Você é o TRABALHADOR (W) do InkShell (InkDOSHub/InkShell), abaixo do gerente (
   each, at most 2 big matrices at a time; full sweeps (CTS-ALL, PKG-SWEEP full, JIT-FUZZ long) only 00h-07h São Paulo.
 - **Runners are not the device.** CI is x86-64 Linux with headless Chromium / Playwright WebKit. A result there is a hint for
   iPhone Safari, not proof; device-only claims (memory, Metal, jetsam, speed on A-series) stay "to confirm on device".
-- **Version bumps.** Before pushing, run `node tools/check-versions.mjs`; second to merge takes main again and rebumps.
+- **Version bumps.** Take main, then run `BASE=origin/main node tools/check-versions.mjs` (without BASE a collision is not seen).
+- **Merge train.** Small page PRs that are ready and reviewed are put by M in one branch with one version bump and one full CI
+  run. A worker may put related fixes in one PR, one commit each, when they share a served file (`overlay.tar`, `app.js`).

@@ -1005,7 +1005,9 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
     // TERM-SNAP: a saved session is offered first (the page asks; ?ukrestore=1 says yes, ?ukrestore=0 skips it). Continuing
     // needs the same memory and cores as when it was saved.
     let restoring = null;
-    if (!JIT2 && q.get('ukrestore') !== '0' && q.get('data') !== '0' && navigator.storage && navigator.storage.getDirectory && !sessionStorage.getItem('uk-norestore')) {
+    // CLEANUP-STORAGE: storage access can throw (cookies blocked: SecurityError); unguarded here it stopped the boot for good
+    const noRestore = () => { try { return !!sessionStorage.getItem('uk-norestore'); } catch (e) { return false; } };
+    if (!JIT2 && q.get('ukrestore') !== '0' && q.get('data') !== '0' && navigator.storage && navigator.storage.getDirectory && !noRestore()) {
       const meta = await snapMeta();
       if (meta) {
         const yes = q.get('ukrestore') === '1' ? true : await new Promise((res) => { snapAnswer = res; emit({ type: 'snap-ask', at: meta.at }); });

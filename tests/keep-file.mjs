@@ -13,7 +13,7 @@ const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'keep-')));
 const w = d + '/w';
 // PATH without python3: links to the tools the scripts use
 fs.mkdirSync(d + '/nopy');
-for (const t of ['awk', 'cat', 'cp', 'cut', 'dirname', 'basename', 'grep', 'head', 'ls', 'mkdir', 'mv', 'paste', 'readlink', 'rm', 'sed', 'sh', 'tail', 'tr', 'unzip', 'wc'])
+for (const t of ['awk', 'cat', 'chmod', 'cp', 'cut', 'dirname', 'basename', 'grep', 'head', 'ls', 'mkdir', 'mv', 'paste', 'readlink', 'rm', 'sed', 'sh', 'stat', 'tail', 'tr', 'unzip', 'wc'])
   fs.symlinkSync(['/usr/bin/', '/bin/'].map((b) => b + t).find((f) => fs.existsSync(f)) || execFileSync('sh', ['-c', 'command -v ' + t], { encoding: 'utf8' }).trim(), `${d}/nopy/${t}`);
 fs.mkdirSync(d + '/stub');
 fs.writeFileSync(d + '/stub/magick', '#!/bin/sh\nfor a; do o=$a; done\necho "made from $1" > "${o#*:}"\n[ -z "$BREAK" ]\n', { mode: 0o755 });
@@ -101,6 +101,16 @@ for (const sh of [['dash'], ['busybox', 'sh']]) for (const withPy of [true, fals
   check(r.rc === 1 && get('a.jpg') === 'A' && fs.readdirSync(w).length === 2, 'sips: a write that fails keeps the image', { r, f: get('a.jpg'), ls: fs.readdirSync(w) });
   r = run('sips', ['-s', 'format', 'png', 'a.jpg', '--out', 'c.png']);
   check(r.rc === 0 && /made from a\.jpg/.test(get('c.png')) && get('a.jpg') === 'A', 'sips --out FILE, as before', { r, f: get('c.png') });
+  // a private file (0600) stays private, a link stays a link, nothing is left next to it
+  const mode = (f) => (fs.statSync(`${w}/${f}`).mode & 0o777).toString(8), priv = (f) => fs.chmodSync(`${w}/${f}`, 0o600);
+  put({ 'a.plist': FLAT, 'b.plist': FLAT, 'c.html': '<b>x</b>', 'd.jpg': 'D' }); for (const f of ['a.plist', 'b.plist', 'c.html', 'd.jpg']) priv(f);
+  fs.symlinkSync('b.plist', w + '/l.plist');
+  r = run('plutil', ['-convert', 'json', 'a.plist']); check(r.rc === 0 && mode('a.plist') === '600', 'plutil keeps the mode 0600', { r, m: mode('a.plist') });
+  r = run('defaults', ['write', w + '/l.plist', 'n', '-int', '9']); check(r.rc === 0 && mode('b.plist') === '600' && fs.lstatSync(w + '/l.plist').isSymbolicLink() && /<integer>9</.test(get('b.plist')), 'defaults write through a link: mode 0600 and the link stay', { r, m: mode('b.plist') });
+  r = run('textutil', ['-convert', 'txt', '-output', 'c.html', 'c.html']); check(r.rc === 0 && mode('c.html') === '600', 'textutil keeps the mode 0600', { r, m: mode('c.html') });
+  r = run('sips', ['-Z', '10', 'd.jpg']); check(r.rc === 0 && mode('d.jpg') === '600', 'sips keeps the mode 0600', { r, m: mode('d.jpg') });
+  check(!fs.readdirSync(w).some((f) => /tmp/.test(f)), 'no temporary file left', fs.readdirSync(w));
+  if (withPy) { put({ 'a.plist': NEST }); r = run('defaults', ['write', w + '/a.plist', 'K', '-int', '99999999999999999999999']); check(r.rc === 1 && get('a.plist') === NEST && fs.readdirSync(w).length === 1 && !/Traceback/.test(r.err), 'defaults: a number too big for a nested plist: refused, nothing left', { r, l: fs.readdirSync(w) }); }
 }
 fs.rmSync(d, { recursive: true, force: true });
 console.log('=== SUMMARY ===');

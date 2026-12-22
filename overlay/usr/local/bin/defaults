@@ -50,18 +50,20 @@ try:
     with open(tmp, "wb") as h: plistlib.dump(data, h, fmt=plistlib.FMT_BINARY if raw[:6] == b"bplist" else plistlib.FMT_XML, sort_keys=False)
     shutil.copymode(f, tmp)
     os.replace(tmp, f)
-except OSError as e:
+except Exception as e: # also a number too big for a plist
     if os.path.exists(tmp): os.unlink(tmp)
     sys.exit("defaults: %s: %s (nothing was changed)" % (f, e))
 PY
 }
 save() { # TSV on stdin -> plist file $1
   mkdir -p "$(dirname "$1")" || exit 1
+  s=$(readlink -f "$1") || s=$1 # a link stays a link, a private file stays private
+  { : > "$s.tmp.$$" && { [ ! -f "$s" ] || chmod "$(stat -c %a "$s")" "$s.tmp.$$"; }; } || { rm -f "$s.tmp.$$"; echo "defaults: cannot write $1 (nothing was changed)" >&2; exit 1; }
   awk -F '\t' 'function x(s) { gsub(/&/, "\\&amp;", s); gsub(/</, "\\&lt;", s); gsub(/>/, "\\&gt;", s); return s }
     BEGIN { print "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"; print "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">"; print "<plist version=\"1.0\">"; print "<dict>" }
     { print "\t<key>" x($1) "</key>"
       if ($2 == "bool") print ($3 == 1 ? "\t<true/>" : "\t<false/>"); else if ($2 == "float") print "\t<real>" $3 "</real>"; else print "\t<" $2 ">" x($3) "</" $2 ">" }
-    END { print "</dict>"; print "</plist>" }' > "$1.tmp.$$" && mv "$1.tmp.$$" "$1"
+    END { print "</dict>"; print "</plist>" }' > "$s.tmp.$$" && mv "$s.tmp.$$" "$s" || { rm -f "$s.tmp.$$"; echo "defaults: cannot write $1 (nothing was changed)" >&2; exit 1; }
 }
 show() { # the dict as macOS prints it
   echo "{"

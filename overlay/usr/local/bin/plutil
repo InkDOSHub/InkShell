@@ -84,7 +84,8 @@ fi
 put() { # stdin -> file $1, whole or not at all
   if [ -e "$1" ] && [ ! -f "$1" ]; then cat > "$1"; return; fi
   t=$(readlink -f "$1") || t=$1
-  cat > "$t.tmp.$$" && mv "$t.tmp.$$" "$t" || { rm -f "$t.tmp.$$"; return 1; }
+  # a private file stays private: the mode first, then the content
+  : > "$t.tmp.$$" && { [ ! -f "$t" ] || chmod "$(stat -c %a "$t")" "$t.tmp.$$"; } && cat > "$t.tmp.$$" && mv "$t.tmp.$$" "$t" || { rm -f "$t.tmp.$$"; return 1; }
 }
 rc=0
 for f in "$@"; do

@@ -47,7 +47,7 @@ html() { # plain text -> a simple HTML page, one paragraph per line
 put() {
   if [ -e "$1" ] && [ ! -f "$1" ]; then cat > "$1"; return; fi
   p=$(readlink -f "$1") || p=$1
-  cat > "$p.tmp.$$" && mv "$p.tmp.$$" "$p" || { rm -f "$p.tmp.$$"; return 1; }
+  : > "$p.tmp.$$" && { [ ! -f "$p" ] || chmod "$(stat -c %a "$p")" "$p.tmp.$$"; } && cat > "$p.tmp.$$" && mv "$p.tmp.$$" "$p" || { rm -f "$p.tmp.$$"; return 1; }
 }
 opens() { # a .docx/.odt that is no such file must not become an empty text
   case $(echo "$1" | tr A-Z a-z) in *.docx) m=word/document.xml ;; *.odt) m=content.xml ;; *) return 0 ;; esac
