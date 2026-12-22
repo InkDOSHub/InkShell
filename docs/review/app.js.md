@@ -27,7 +27,7 @@ Read at main `d1d72ae`, 1701 and 400 lines (lines 230-1701 and index.html by two
 | F2 | 464-475 | Erase leaves the saved session (`inkshell-snap`, a copy of the old Linux's memory) on the device; a save in progress also outlived it. | confirmed with a real saved session (42 MB left on main), `tests/erase.mjs` 4/9 -> 9/9, then 11/11 with private windows (Chromium): ERASE |
 | F2b | 474 | After Apply, the saved session may continue with the old memory and cores. | suspect |
 | F3 | 466-469 | Erase says the disk was erased when the browser refused to delete it (OPFS file held open). With the IndexedDB disk it did erase, also with a second tab open. | confirmed for OPFS, same test: ERASE |
-| F3b | Erase | Erase leaves the changes Linux made in opened folders (`inkshell-mnt-overlay`, copies of user files) for up to a day, and a write still running went on storing them (86 -> 177 pieces in 3 s). | confirmed, `tests/erase.mjs` 12/16 -> 16/16 (Chromium): ERASE-MNT |
+| F3b | Erase | Erase leaves the changes Linux made in opened folders (`inkshell-mnt-overlay`, copies of user files) for up to a day, and a write still running went on storing them (86 -> 177 pieces in 3 s). | confirmed, `tests/erase.mjs` 12/16 -> 16/16. Review (W1): it also said "erased" when the browser could not open that database; now tried again, then reported, 15/18 -> 18/18 (Chromium): ERASE-MNT |
 | F4 | ~448, 605 | Update, Apply and restart reload the page without a warning when a mounted folder has changes not saved out; their index is only in RAM. | suspect |
 | F5 | 812-833 | Files dropped after Linux ended are lost; `upFile` still says "your home folder". | suspect |
 | F6 | 833 | A second file of the same name overwrites `Inbox/<name>` without a word. | suspect |
