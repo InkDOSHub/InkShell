@@ -3,6 +3,9 @@ on:
   pull_request:
     paths: ['overlay/usr/local/bin/apk', 'tests/apk-opts.mjs', 'tests/apk-self-upgrade.mjs', '.github/workflows/apk-opts.yml']
   workflow_dispatch:
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: apk-opts-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
 jobs:
   apk-opts:
     runs-on: ubuntu-24.04
