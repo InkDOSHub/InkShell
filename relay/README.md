@@ -18,8 +18,8 @@ handled in order).
   names, odd numeric spellings of an IPv4; ports 25, 465, 587 (and, since R3, every port not in the allowlist); UDP streams.
 - At most 64 streams per WebSocket (16 until RELAY-LIMITS 20/12) (CLOSE 0x49); 8 MB queued per stream at most; 10 s connect timeout.
 - A Worker cannot open sockets to Cloudflare-hosted hosts (R2): `connect()` fails at once for those, and only then that one stream
-  is forwarded through the public relay `wss://anura.pro/` (see Fallback). Every lock above runs BEFORE `connect()` and so before
-  any fallback; a fallback stream still counts in the 16-stream cap.
+  is forwarded through a public relay (see Fallback). Every lock above runs BEFORE `connect()` and so before
+  any fallback; a fallback stream still counts in the 64-stream cap.
 
 ## Token (R4)
 
@@ -49,20 +49,36 @@ with metadata `"bindings":[{"type":"plain_text","name":"ONLY_HOSTS","text":"dl-c
 
 ## 50 connections per session (NET-DROP)
 
-Measured on `wisp-ci` (22/12): a session opens 50 connections (25 to a Cloudflare-hosted host: the refused `connect()` and the
-fallback count one each), then every new one gets CLOSE 0x42 for as long as the session lives. The numbers fit the free plan's limit
-of 50 outgoing requests per Worker call. `MAX_OPENS` (300 per minute) is therefore not reached in practice. The page opens a new session before
-that (`relaymux.js`); another client has to do the same.
+Measured on `wisp-ci` (22/12): a session opens 50 connections, then every new one gets CLOSE 0x42 for as long as the session lives.
+The numbers fit the free plan's limit of 50 outgoing requests per Worker call. `MAX_OPENS` (300 per minute) is therefore not reached in
+practice. The page opens a new session before that (`relaymux.js`); another client has to do the same. A Cloudflare-hosted host costs one
+connection the first time (the refused `connect()`) and none after it; each WebSocket to a public relay costs one.
 
-## Fallback (R2)
+## Fallback (R2, RELAY-FALLBACK)
 
-For one stream whose `connect()` was refused, the Worker opens an outbound WebSocket to `https://anura.pro/` (`fetch` with
-`Upgrade: websocket`, `Origin: https://inkdoshub.github.io`; anura accepted every Origin tried), sends CONNECT as stream 1 and
-pipes DATA both ways (one anura WebSocket per fallback stream). Data the client sent before `connect()` answered is replayed.
-anura's stream-0 CONTINUE means ready; the client gets its CONTINUE then and a refill after every 16 forwarded packets. anura's
-CLOSE reason is passed to the client; if anura does not open or answer within 8 s the stream is CLOSEd with 0x43 (0x42 if the
-WebSocket cannot be opened), so nothing hangs. Fallback streams run at anura's speed and trust anura with the plaintext of that
-one stream (same as using anura as the relay).
+A Worker cannot open a socket to a Cloudflare-hosted host, by name, IPv4 or IPv6. Such a stream goes through a public Wisp relay. The
+session remembers the host, so its next streams skip `connect()`.
+
+Measured from a Worker (22/12):
+
+| | anura (`anura.pro`) | mercurywork (`wisp.mercurywork.shop`) |
+|---|---|---|
+| New WebSockets accepted (more is better) | 7 of 24 | 24 of 24 |
+| Long download (more is better) | 7 to 10 MB/s | 0.47 MB/s |
+| Limit found | none | about 100 streams in a few seconds, then 0x49 for about 10 s |
+
+- **One WebSocket per public relay for a whole session**, shared by all its streams. Until 22/12 each stream opened its own to anura, and
+  most were refused: of 12 connections at once, 2 to 6 worked.
+- **Choice:** anura when it is open, mercurywork otherwise. The first stream asks both and waits at most 0.5 s for anura. While anura
+  is not open, each new stream asks it again without waiting (at most 8 times in a session).
+- **New try:** a stream that is refused or closed before the server's first byte starts again on the other relay, after 0.4, 1, 3 and
+  6 s. What the client sent is kept for that (64 KB at most). When the host itself is the problem, there is one new try only. After the
+  server's first byte nothing is sent twice, and over plain HTTP only a GET or HEAD is.
+- **Flow control:** a stream sends to the public relay only what that relay allows (its CONTINUE packets). The client gets its CONTINUE
+  when the public relay is ready and one more after every 16 packets sent on.
+- **Trust:** the public relay sees the host name and the bytes of that stream, as when the page uses it directly. HTTPS stays encrypted
+  end to end.
+- Test without network: `node tests/relay-fallback.mjs`.
 
 ## Deploy
 

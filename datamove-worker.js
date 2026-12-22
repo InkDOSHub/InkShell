@@ -4,7 +4,13 @@ import { migrateDataDisk } from './vendor/unkernel/web.mjs?v=12';
 onmessage = async () => {
   postMessage({ ready: 1 });
   try {
-    const r = await migrateDataDisk({ log: (s) => postMessage({ log: s }), onProgress: (p) => postMessage({ p }), waitMs: 20000 });
+    const r = await migrateDataDisk({
+      log: (s) => postMessage({ log: s }),
+      onProgress: (p) => postMessage({ p }),
+      waitMs: 20000,
+    });
     postMessage({ ok: { blocks: r.blocks, bytes: r.bytes, kept: r.kept } });
-  } catch (e) { postMessage({ err: { name: e && e.name || 'Error', message: String(e && e.message || e) } }); }
+  } catch (e) {
+    postMessage({ err: { name: (e && e.name) || 'Error', message: String((e && e.message) || e) } });
+  }
 };
