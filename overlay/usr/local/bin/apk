@@ -258,7 +258,7 @@ apk_net() {
       o1=; for o in $(head -c 32768 "$np" | od -An -v -tx1 -w1 | awk '{if(b=="1f"&&a=="8b"&&$1=="08")print NR-3; b=a; a=$1}'); do
         if [ -n "$o1" ] && [ "$(tail -c +$((o1 + 1)) "$np" | head -c $((o - o1)) | sha1sum | cut -d' ' -f1)" = "$want" ]; then
           dh=$(tail -c +$((o1 + 1)) "$np" | head -c $((o - o1)) | zcat 2>/dev/null | sed -n 's/^datahash = //p')
-          tail -c +$((o + 1)) "$np" > "$nd/d"; [ -n "$dh" ] && [ "$(sha256sum < "$nd/d" | cut -d' ' -f1)" = "$dh" ] && got=1; break 3
+          tail -c +$((o + 1)) "$np" > "$nd/d"; [ -n "$dh" ] && [ "$(sha256sum < "$nd/d" | cut -d' ' -f1)" = "$dh" ] && got=1 && break 3; break
         fi
         [ "$o" = 0 ] || [ -n "$o1" ] || o1=$o
       done

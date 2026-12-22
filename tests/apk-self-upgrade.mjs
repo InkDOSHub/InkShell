@@ -46,8 +46,8 @@ const sum = (h, b, e) => createHash(h).update(b).digest(e), tar = (n, b) => { fs
 const LIBN = 'usr/lib/libapk.so.3.0.0', data = tar(LIBN, '2\n'), ctl = tar('.PKGINFO', `pkgname = libapk\ndatahash = ${sum('sha256', data, 'hex')}\n`), sig = tar('.SIGN.RSA.x', 'sig'), pkg = Buffer.concat([sig, ctl, data]);
 fs.mkdirSync(at('idx')); fs.writeFileSync(at('arch'), 'aarch64\n');
 const index = (c) => fs.writeFileSync(at('idx/APKINDEX.0.tar.gz'), tar('APKINDEX', `C:Q1AAAA\nP:musl\nV:9\n\nC:Q1${c}\nP:libapk\nV:2-r0\nA:aarch64\n\n`));
-// the repository: a server of its own process (the wrapper runs synchronously here); /a has the package, /b answers 404
-const srv = spawn(process.execPath, ['-e', `const fs=require('fs');require('http').createServer((q,r)=>{fs.appendFileSync('${T}/urls',q.url+'\\n');if(q.url==='/a/aarch64/libapk-2-r0.apk')r.end(fs.readFileSync('${T}/pkg'));else{r.statusCode=404;r.end()}}).listen(0,'127.0.0.1',function(){console.log(this.address().port)})`], { stdio: ['ignore', 'pipe', 'inherit'] });
+// the repository: a server of its own process (the wrapper runs synchronously here); /a has the package, /b answers 404, or a bad package when ${T}/pkgb exists
+const srv = spawn(process.execPath, ['-e', `const fs=require('fs');require('http').createServer((q,r)=>{fs.appendFileSync('${T}/urls',q.url+'\\n');if(q.url==='/a/aarch64/libapk-2-r0.apk')r.end(fs.readFileSync('${T}/pkg'));else if(q.url[1]==='b'&&fs.existsSync('${T}/pkgb'))r.end(fs.readFileSync('${T}/pkgb'));else{r.statusCode=404;r.end()}}).listen(0,'127.0.0.1',function(){console.log(this.address().port)})`], { stdio: ['ignore', 'pipe', 'inherit'] });
 const port = await new Promise((r) => srv.stdout.once('data', (d) => r(String(d).trim())));
 fs.writeFileSync(at('repos'), `#http://127.0.0.1:${port}/off\n/local\n@edge http://127.0.0.1:${port}/b\nhttp://127.0.0.1:${port}/a\n`);
 const broken = (p, c) => { start(0); fs.copyFileSync(at('apk2'), APK); fs.writeFileSync(at('pkg'), p); fs.rmSync(at('urls'), { force: true }); index(c); }, C = sum('sha1', ctl, 'base64');
@@ -56,5 +56,8 @@ ok('only the repositories of the system are asked, no commented or local one', r
 const flip = (b, i) => { const x = Buffer.from(b); x[i] ^= 1; return x; };
 for (const [n, p, c] of [['data changed', flip(pkg, pkg.length - 12), C], ['control part changed', flip(pkg, sig.length + 20), C], ['package cut', pkg.subarray(0, pkg.length - 9), C], ['another package than the index has', pkg, sum('sha1', data, 'base64')], ['not a package', Buffer.from('<html>'), C]]) {
   broken(p, c); r = run(['upgrade'], { INKSOC_APK_TRIES: '0' }); ok(`refused, nothing replaced: ${n}`, r.rc !== 0 && ver() === '2/1' && /did not work/.test(r.out) && !fs.existsSync(at('keep.net')), ver() + r.out); }
+// a bad copy in the first repository (/b) must not stop the good one in the second (/a)
+broken(pkg, C); fs.writeFileSync(at('pkgb'), flip(pkg, pkg.length - 12)); r = run(['upgrade']);
+ok('a bad package in the first repository: the next one is tried', r.rc === 0 && ver() === '2/2' && /apk works again/.test(r.out), ver() + r.out + read('urls'));
 srv.kill(); fs.rmSync(T, { recursive: true, force: true });
 console.log(`=== SUMMARY ===\nAPK-SELF-UPGRADE: OK ${good} FAIL ${bad}`); process.exit(bad ? 1 : 0);
