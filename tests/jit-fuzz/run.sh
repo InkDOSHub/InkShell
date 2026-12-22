@@ -3,7 +3,7 @@
 #   run.sh build base|jit2          -> $FUZZ_SRC/out/{base,jit2}{,-smp}.wasm. base = the engine as shipped (upstream commit of
 #                                   tools/jit2/build.sh), jit2 = with tools/jit2/patches; -smp = the kernel's SMP variant
 #   run.sh fuzz base|jit2 SEED SECONDS [driver options]   (exit 1 on a mismatch; FUZZ_PROCS=N: N seeds from SEED at once)
-#   run.sh mutants [SECONDS] [GLOB] each planted bug of mutants/ (on base) must be caught, in the form it is in
+#   run.sh mutants [SECONDS] [GLOB] each planted bug of mutants/ (on base, or its "# engine:") must be caught, in the form it is in
 # Needs zig 0.16.0, node >= 24, git. FUZZ_SRC=dir: where the upstream tree goes (default $TMPDIR/jit-fuzz).
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"; top="$(cd "$here/../.." && pwd)"
@@ -46,7 +46,8 @@ mutants)
   secs="${2:-60}" ok=0 fail=0 sum=
   for m in "$here"/mutants/${3:-*}.patch; do
     n="$(basename "$m" .patch)" want="$(sed -n 's/^# expect: //p' "$m")" r=FAIL t=
-    if fresh base && git apply "$m" && wasm "mutant-$n"; then
+    e="$(sed -n 's/^# engine: //p' "$m")"
+    if fresh "${e:-base}" && git apply "$m" && wasm "mutant-$n"; then
       out="$(drive "$O/mutant-$n.wasm" --name "$n" --seconds "$secs" --until "$want")"
       s="$(sed -n '/=== SUMMARY ===/,$p' <<<"$out")"
       hit="$(sed -n 's/^  \([0-9]* x .*\)/\1/p' <<<"$s" | grep -E -- "$want" | head -1)"

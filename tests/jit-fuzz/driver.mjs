@@ -34,7 +34,7 @@ if (only && !configs[only]) { console.error(`no config ${only}: ${Object.keys(co
 const modules = wasms.map((f) => ({ name: basename(f, ".wasm"), mod: new WebAssembly.Module(readFileSync(f)) }));
 const T = ["cases", "runs", "insns", "events", "faults", "compiles", "entries", "handbacks", "fails", "mismatches"];
 const total = Object.fromEntries(T.map((k) => [k, 0])), hostErrors = new Map(), found = new Map();
-let raw = 0, traps = 0, round = 0, stop = false;
+let raw = 0, loose = 0, traps = 0, round = 0, stop = false;
 
 function note(text, where) {
   // One kind of mismatch: the last form of the reduced program and what differs.
@@ -43,11 +43,14 @@ function note(text, where) {
   const ev = /JIT event (\d+) .*interpreter event (\d+)/.exec(text);
   if (ev && ev[1] !== ev[2]) kinds.push(`event ${ev[1]}/${ev[2]}`);
   const key = `${text.startsWith("TRAP") ? "TRAP " : ""}${ids.join(" ")}: ${kinds.join(" ")}`;
+  // Arm leaves the result open: shown, not a failure.
+  const open = text.includes("\n  UNPREDICTABLE ");
+  if (open) { raw--; loose++; }
   const f = found.get(key);
   raw++;
   if (until && new RegExp(until).test(key)) stop = true;
   if (f) { f.count++; return; }
-  found.set(key, { key, count: 1, forms: ids, where, text });
+  found.set(key, { key, open, count: 1, forms: ids, where, text });
   if (found.size <= 200) console.log(`[${where}] ${key}\n${text}`);
 }
 
@@ -103,8 +106,8 @@ console.log("=== SUMMARY ===");
 console.log(`${ok ? "OK" : "FAIL"} ${name} seed ${seed}: ${total.cases} programs, ${total.runs} runs, ${total.insns} instructions in ${secs} s, ${round} rounds (${names.join(", ")}${fusedFma() ? "" : "; this CPU has no fused multiply-add"})`);
 console.log(`forms: ${forms.length} in the table, ${impl.length} implemented, ${hit.length} tested, ${own.length} with JIT code of their own, ${impl.filter((f) => f.faulted).length} seen faulting; least tested ${Math.min(...impl.map((f) => f.reached))} programs`);
 console.log(`JIT: ${total.compiles} modules, ${total.entries} entries, ${total.handbacks} hand-backs, ${total.fails} compile failures; ${total.faults} faults`);
-console.log(`mismatches: ${raw} (${list.length} kinds), traps ${traps}, host errors ${[...hostErrors.values()].reduce((a, b) => a + b, 0)}`);
-for (const f of list.slice(0, 40)) console.log(`  ${f.count} x ${f.key}`);
+console.log(`mismatches: ${raw} (${list.filter((f) => !f.open).length} kinds), on UNPREDICTABLE words ${loose} (${list.filter((f) => f.open).length} kinds), traps ${traps}, host errors ${[...hostErrors.values()].reduce((a, b) => a + b, 0)}`);
+for (const f of list.slice(0, 40)) console.log(`  ${f.count} x ${f.open ? "UNPREDICTABLE " : ""}${f.key}`);
 if (hit.length < impl.length) console.log(`not tested: ${impl.filter((f) => !f.reached).slice(0, 20).map((f) => f.name).join(" ")}`);
 if (json) writeFileSync(json, JSON.stringify({ name, seed: String(seed), seconds: secs, total, forms, found: list, hostErrors: [...hostErrors] }));
 process.exit(ok ? 0 : 1);

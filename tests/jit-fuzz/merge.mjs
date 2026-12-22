@@ -13,14 +13,14 @@ for (const name of [...new Set(runs.map((r) => r.name))].sort()) {
   })).filter((f) => f.impl);
   const found = new Map();
   for (const r of rs) for (const f of r.found) { const g = found.get(f.key); if (g) g.count += f.count; else found.set(f.key, { ...f }); }
-  const host = rs.reduce((a, r) => a + r.hostErrors.length, 0), n = [...found.values()].reduce((a, f) => a + f.count, 0);
+  const host = rs.reduce((a, r) => a + r.hostErrors.length, 0), count = (o) => [...found.values()].filter((f) => !!f.open === o).reduce((a, f) => a + f.count, 0), n = count(false);
   if (n || host) bad = 1;
   const low = [...forms].sort((a, b) => a.reached - b.reached)[0];
   lines.push(`${n || host ? "FAIL" : "OK"} ${name}: ${rs.length} seeds (${rs.map((r) => r.seed).join(" ")}), ${sum("cases")} programs, ${sum("runs")} runs, ${sum("insns")} instructions, ${Math.round(rs.reduce((a, r) => a + r.seconds, 0) / 60)} min`,
     `  forms: ${forms.length} implemented, ${forms.filter((f) => f.reached).length} tested, ${forms.filter((f) => f.inlined).length} with JIT code of their own, ${forms.filter((f) => f.faulted).length} seen faulting; least tested ${low.name} (${low.reached} programs)`,
     `  JIT: ${sum("compiles")} modules, ${sum("entries")} entries, ${sum("handbacks")} hand-backs, ${sum("fails")} compile failures; ${sum("faults")} faults`,
-    `  mismatches: ${n} (${found.size} kinds), host errors ${host}`);
-  for (const f of [...found.values()].sort((a, b) => b.count - a.count).slice(0, 40)) lines.push(`  ${f.count} x ${f.key}  [seed ${rs.find((r) => r.found.some((g) => g.key === f.key)).seed}, ${f.where}]`);
+    `  mismatches: ${n}, on UNPREDICTABLE words ${count(true)}, host errors ${host}`);
+  for (const f of [...found.values()].sort((a, b) => b.count - a.count).slice(0, 40)) lines.push(`  ${f.count} x ${f.open ? "UNPREDICTABLE " : ""}${f.key}  [seed ${rs.find((r) => r.found.some((g) => g.key === f.key)).seed}, ${f.where}]`);
 }
 console.log("=== SUMMARY ===");
 console.log(lines.join("\n"));

@@ -5,8 +5,6 @@ on:
     inputs:
       minutes: { description: 'Fuzzing time per job (minutes)', default: '20' }
       seed: { description: 'First seed (empty: from the run number, so every run tries new programs)', default: '' }
-  push: # the first run, before this file is on main
-    branches: ['claude/jit-fuzz-r4-**']
 permissions: { contents: read }
 env:
   FUZZ_SRC: ${{ github.workspace }}/../jit-fuzz

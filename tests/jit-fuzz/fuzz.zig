@@ -90,7 +90,7 @@ fn setup() !void {
     var prng = std.Random.DefaultPrng.init(0xf111);
     const r = prng.random();
     for (&fill, 0..) |*f, k| for (0..512) |q| {
-        std.mem.writeInt(u64, f[q * 8 ..][0..8], if (k == 0) 0 else if (k < 4) r.int(u64) else value(r), .little);
+        std.mem.writeInt(u64, f[q * 8 ..][0..8], if (k == 0) 0 else if (k < 4) r.int(u64) else if (chance(r, 20)) address(r) else value(r), .little);
     };
     for (&ms, 0..) |*m, j| {
         m.* = try Machine.init(gpa);
@@ -237,6 +237,18 @@ fn wordOf(r: std.Random, i: usize, th: Theme) u32 {
     if (!branches or f.value >> 25 == 0x6b) w = w & ~@as(u32, 0x3e0) | (if (mem) baseReg(r, th) else srcReg(r, th)) << 5;
     if (chance(r, 80)) w = w & ~@as(u32, 0x1f_0000) | srcReg(r, th) << 16;
     if (mem or f.value >> 24 & 0x1f == 0x1b or f.value >> 24 == 0x1f) w = w & ~@as(u32, 0x7c00) | dstReg(r, th) << 10;
+    if (mem and chance(r, 12)) { // a destination (or the data, the index) is the base itself
+        const b = w >> 5 & 31;
+        switch (r.uintLessThan(u32, 4)) {
+            0, 1 => w = w & ~@as(u32, 0x1f) | b,
+            2 => w = w & ~@as(u32, 0x7c00) | b << 10,
+            else => w = w & ~@as(u32, 0x1f_0000) | b << 16,
+        }
+    }
+    if (!mem and !branches and f.value >> 26 & 7 != 7 and chance(r, 10)) { // a base moves between accesses
+        w = w & ~@as(u32, 0x3ff) | baseReg(r, th) << 5 | baseReg(r, th);
+        if (f.value >> 23 & 0x3f == 0x22) w = w & ~@as(u32, 0x7ffc00) | r.uintLessThan(u32, 80) << 10; // add/sub #imm
+    }
     if (mem) {
         const x = f.value | (w & ~f.mask);
         if (x & 0x3f20_0000 == 0x0800_0000 or x & 0xbf20_0000 == 0x8820_0000) { // exclusive and ordered: unused registers are 31
@@ -288,8 +300,12 @@ const Prog = struct {
 };
 
 fn oneWord(r: std.Random, th: Theme, form: *u16) u32 {
-    if (chance(r, 2)) return r.int(u32);
     var w: u32 = nop;
+    if (chance(r, 2)) {
+        w = r.int(u32);
+        form.* = formOf(w);
+        return w;
+    }
     for (0..6) |_| {
         const i: usize = if (chance(r, 2)) r.uintLessThan(usize, nforms) else if (th.group) |g| (if (chance(r, 75)) group_list[g][r.uintLessThan(usize, group_n[g])] else live[r.uintLessThan(usize, nlive)]) else live[r.uintLessThan(usize, nlive)];
         w = wordOf(r, i, th);
@@ -497,6 +513,29 @@ fn ownCode(w: u32) bool {
     return gen.decode(w) != null or atomic.decode(w) != null or vec.decode(w) != null or crc.decode(w) != null;
 }
 
+/// Arm leaves the result of this word open (CONSTRAINED UNPREDICTABLE): a base
+/// that is also Rt or Rt2 with writeback, a load pair into one register, a
+/// store-exclusive whose status register is its data or base.
+fn unpredictable(w: u32) bool {
+    const t = w & 31;
+    const n = w >> 5 & 31;
+    const t2 = w >> 10 & 31;
+    const st = w >> 16 & 31;
+    const v = w >> 26 & 1 == 1;
+    if (w & 0x3b20_0400 == 0x3800_0400) return !v and n != 31 and t == n;
+    if (w & 0x3a00_0000 == 0x2800_0000) {
+        if (w >> 22 & 1 == 1 and t == t2) return true;
+        return !v and w >> 23 & 1 == 1 and n != 31 and (t == n or t2 == n);
+    }
+    if (w & 0x3f80_0000 == 0x0800_0000) {
+        const pair = w >> 21 & 1 == 1 and w >> 31 == 1;
+        if (w >> 21 & 1 == 1 and !pair) return false; // CASP
+        if (w >> 22 & 1 == 1) return pair and t == t2;
+        return st == t or (pair and st == t2) or (st == n and n != 31);
+    }
+    return false;
+}
+
 // ---- reduction -----------------------------------------------------------------
 
 var cur: Prog = .{};
@@ -580,6 +619,7 @@ fn report(p: *const Prog, s: *const State, alone: bool) void {
     for (p.w[0..p.n]) |w| print(" {x:0>8}", .{w});
     print("\n  forms", .{});
     for (p.form[0..p.n]) |f| print(" {d}", .{f});
+    for (p.w[0..p.n]) |w| if (unpredictable(w)) print("\n  UNPREDICTABLE {x:0>8}", .{w});
     print("\n  start fill {d} tlb {d} nzcv {x} fpcr {x} fpsr {x} sp {x}", .{ s.fill, s.tlb, s.regs.nzcv, s.regs.fpcr, s.regs.fpsr, s.regs.sp });
     for (s.regs.x, 0..) |x, k| if (x != 0) print(" x{d}={x}", .{ k, x });
     for (s.regs.v, 0..) |v, k| if (v != 0) print(" v{d}={x:0>32}", .{ k, v });
