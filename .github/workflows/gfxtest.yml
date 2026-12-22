@@ -1,0 +1,29 @@
+name: GFXTEST the owner's iPhone test (?vkwin, ?jittail) in WebKit
+# Item ICD-VKWIN: tests/gfxtest.mjs opens the two addresses of docs/DEVICE-CHECK.md and runs `sh /run/gfxtest` in the terminal.
+on:
+  pull_request:
+    paths: ['bench/gfxtest/**', 'tests/gfxtest.mjs', '.github/workflows/gfxtest.yml', 'vendor/unkernel/web.mjs']
+  workflow_dispatch:
+    inputs:
+      browser: { description: 'webkit or chromium', default: 'webkit' }
+concurrency: { group: 'gfxtest-${{ github.ref }}', cancel-in-progress: true }
+jobs:
+  gfxtest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env: { BROWSER: "${{ github.event.inputs.browser || 'webkit' }}" }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - run: node --check tests/gfxtest.mjs && sh -n bench/gfxtest/gfxtest.sh
+      - name: Playwright 1.65.1
+        timeout-minutes: 12
+        run: timeout 600 sh -c "npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps $BROWSER && sudo apt-get install -y -q xvfb >/dev/null"
+      - name: GFXTEST
+        timeout-minutes: 25
+        env: { HEADED: '1' }
+        run: timeout 1450 xvfb-run -a -s "-screen 0 1280x900x24" node tests/gfxtest.mjs 2>&1 | tee gt.log; grep -q 'RESULT OK' gt.log && ! grep -q 'RESULT FAIL' gt.log
+      - name: Summary
+        if: always()
+        run: sed -n '/=== SUMMARY ===/,$p' gt.log | tee -a "$GITHUB_STEP_SUMMARY"

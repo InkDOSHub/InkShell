@@ -73,6 +73,8 @@ function tailProof(say) {
   Module.prototype = M.prototype; Object.setPrototypeOf(Module, M); W.Module = Module;
   say(st);
 }
+// a page for bench/gfxtest without the saved disk (docs/DEVICE-CHECK.md)
+const TESTPAGE = /[?&]data=0(&|$)/.test(location.search) && (VKWIN > 0 || /[?&]jittail=/.test(location.search));
 const KERNEL = new URL(JIT2 ? 'vendor/unkernel-jit2/unkernel.wasm?v=2' : 'vendor/unkernel/unkernel.wasm?v=4', location.href);
 // item ROOT (owner 6/12: "A", the terminal opens as root, no password): the kernel's own command line (custom section
 // "unkernel.cmdline" of unkernel.wasm, read with tools in the ROOT PR; check it again when the kernel changes) plus
@@ -571,7 +573,7 @@ export function boot({ emit }) {
   let gfxKept = false;
   try {
     const K = 'inkshell-gfx';
-    if (q.get('data') === '0' && (VKWIN || q.get('jittail'))) { /* a test page (bench/gfxtest): the remembered choice stays as it is */ } else if (q.has('vk') || q.has('wl')) {
+    if (TESTPAGE) { /* a test page (bench/gfxtest): the remembered choice stays as it is */ } else if (q.has('vk') || q.has('wl')) {
       const v = { vk: q.get('vk') === '1', wl: q.get('wl') === '1' };
       if (v.vk || v.wl) localStorage.setItem(K, JSON.stringify(v)); else localStorage.removeItem(K);
     } else {
@@ -664,6 +666,10 @@ export function boot({ emit }) {
     const enc = (s) => new TextEncoder().encode(s), tail = async () => { if (q.get('jittail')) await put('$B cat > /run/inksoc/jittail', enc(tailLine() + '\n')); };
     const [sh, bin] = await Promise.all([get('gfxtest.sh'), get('gfxload.gz')]);
     await put('$B gunzip -c > /run/inksoc/gfxload && $B chmod 755 /run/inksoc/gfxload', bin);
+    // why a Vulkan program cannot run here, in words (empty = it can): the driver itself only answers "-9"
+    const gpu = !navigator.gpu ? 'no WebGPU in this browser: Vulkan programs need it (Safari 26 or newer)'
+      : await Promise.race([navigator.gpu.requestAdapter().then((a) => a ? '' : 'WebGPU is there but gives no graphics adapter', (e) => 'WebGPU failed: ' + ((e && e.message) || e)), new Promise((r) => setTimeout(() => r('WebGPU did not answer in 5 s'), 5000))]);
+    await put('$B cat > /run/inksoc/gfxgpu', enc(gpu ? gpu.replace(/\s+/g, ' ').slice(0, 160) + '\n' : ''));
     await put('$B cat > /run/inksoc/gfxpage', enc('build ' + ((/v=(\d+)/.exec(import.meta.url) || [])[1] || '?') + ', ?vkwin=' + (VKWIN || 'no') + ', ?jittail=' + (q.get('jittail') || 'no') + ', engine in the ' + (info.bootUk && info.bootUk.worker ? 'worker' : 'page') + '\n' + navigator.userAgent.slice(0, 160) + '\n'));
     await tail();
     await put('$B cat > /run/gfxtest && $B chmod 755 /run/gfxtest', sh);
@@ -1032,6 +1038,7 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
       emit({ type: 'done', boot: true, error: 'no JSPI in this browser' });
       return;
     }
+    if (TESTPAGE) out('\x1b[33m[Test page: a temporary, empty Linux in memory. Your saved Linux and its files are safe and not used here: open the normal address to get back to them.]\x1b[0m\r\n');
     status('[ .. ] Checked browser features (' + Math.round(performance.now() - t0) + ' ms)');
     // item R4: the Turnstile check for our relay runs while the swap and disks are prepared (awaited at the relay pick)
     if (m.network !== 'off' && q.get('net') !== '0') for (const u of relayFromQuery(q.get('wisp')).list) if (ownRelay(u)) relayWithToken(u).catch(() => {});

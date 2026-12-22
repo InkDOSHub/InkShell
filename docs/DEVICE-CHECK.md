@@ -60,7 +60,7 @@ n=0; ok=0; R=$(awk '/MemTotal/{print int($2/1024)}' /proc/meminfo); t(){ n=$((n+
 
 ## gfxtest (item ICD-VKWIN, 22/12): `?vkwin=` and `?jittail=2` on the iPhone
 
-One command, `sh /run/gfxtest`, about 90 seconds. The page puts it in the guest's `/run` (RAM) only with `?vkwin=` or `?jittail=`. Close other InkShell tabs first.
+One command, `sh /run/gfxtest`, 1 to 3 minutes. The page puts it in the guest's `/run` (RAM) only with `?vkwin=` or `?jittail=`. Close other InkShell tabs first.
 
 | Step | Address | Then paste |
 |---|---|---|
@@ -72,3 +72,5 @@ One command, `sh /run/gfxtest`, about 90 seconds. The page puts it in the guest'
 - **The window:** step 1 compares 256 KiB with 4 MiB in turns of a second in the same run, so there is no separate address for the default. Less time per frame is better; "faster in N of M pairs" near half means no difference.
 - **Tail calls:** compare the `cpu` lines of step 2 with step 1's (less is better). They are two page loads, so differences under about 15% need a repeat. The `wasm tail calls` line counts what the engine really compiled; it is also in `cat /run/inksoc/jittail`.
 - GZDoom is measured too when it is installed and `?wl=1` is on, which needs the saved disk (no `data=0`), so not in these two steps.
+- The last line says which parts worked: `RESULT OK`, `RESULT PARTIAL: graphics did not run (no usable WebGPU), processor OK` (the reason is in the `load` line; the `cpu` and tail-call lines still count) or `RESULT FAIL`.
+- CI: `tests/gfxtest.mjs` (workflow GFXTEST) opens these two addresses, read from this table, in Playwright's WebKit, which has no WebGPU.

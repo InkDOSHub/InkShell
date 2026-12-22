@@ -27,15 +27,19 @@ turns() {
     else if (n[256]) print name ": only the 256 KiB window (open the page with ?vkwin=4 for the other one)"
     else print name ": FAIL, no frames" }' "$2"
 }
-echo "gfxtest: about 90 seconds. Keep this page on the screen and do not touch it."
+echo "gfxtest: 1 to 3 minutes. Keep this page on the screen and do not touch it."
+[ -e /proc/mounts ] && ! $B grep -q " /data " /proc/mounts && echo "(a test Linux in memory: your saved Linux is not used and not changed)"
 echo "1/3 graphics load, 25 s..."
+nogpu=$($B cat $D/gfxgpu 2> /dev/null)
+if [ -n "$nogpu" ]; then echo "skipped: $nogpu"; else
 for i in 1 2; do $D/gfxload 24 > $T/load 2> $T/load.err && break; $B tail -n 2 $T/load; $B sleep 2; done # once more: the first Vulkan program loads the renderer
-if command -v gzdoom > /dev/null && [ -f $WAD ] && command -v wland > /dev/null && [ -n "$KW_WAYLAND$WAYLAND_DISPLAY" -o "$($B grep -c kw.wayland=1 /proc/cmdline)" = 1 ]; then
+fi
+if [ -z "$nogpu" ] && command -v gzdoom > /dev/null && [ -f $WAD ] && command -v wland > /dev/null && [ -n "$KW_WAYLAND$WAYLAND_DISPLAY" -o "$($B grep -c kw.wayland=1 /proc/cmdline)" = 1 ]; then
   echo "2/3 GZDoom, about 40 s (a window opens and closes by itself)..."; game=1
   wland env SDL_VIDEODRIVER=wayland gzdoom -iwad $WAD -width 640 -height 400 -nosound +vid_preferbackend 1 -playdemo demo1 > $T/game 2>&1 &
   i=0; while [ $i -lt 60 ] && [ "$($B grep -ac '^kwvk turn' $T/game)" -lt 30 ]; do $B sleep 1; i=$((i + 1)); done
   $B pkill gzdoom; $B sleep 1; $B pkill -9 gzdoom
-else echo "2/3 GZDoom is not installed or windows are off: skipped"; fi
+else echo "2/3 GZDoom: skipped (it needs the graphics, the game installed and ?wl=1)"; fi
 echo "3/3 processor work..."
 $B awk 'BEGIN { for (i = 0; i < 6000; i++) print "line " i " foo" i % 7 "bar" i % 13 " x" i * 31 % 97 "yz" }' > $T/text
 cpu() { # NAME COMMAND: median of 9
@@ -48,11 +52,15 @@ cpu() { # NAME COMMAND: median of 9
   cpu sort $B sort -k3 $T/text; } > $T/cpu
 echo; echo "=== SUMMARY ==="
 $B sed 's/^/page: /' $D/gfxpage
-$B sed -n 's/^gpu /gpu: /p' $T/load
+$B sed -n 's/^gpu /gpu: /p' $T/load 2> /dev/null
 if [ -r $D/jittail ]; then $B cat $D/jittail; else echo "wasm tail calls: not asked (?jittail=)"; fi
-turns load $T/load.err
+if [ -n "$nogpu" ]; then echo "load: did not run: $nogpu"; else turns load $T/load.err; fi
 [ -n "$game" ] && turns gzdoom $T/game
 $B cat $T/cpu
-if $B grep -q '^kwvk turn' $T/load.err; then echo "RESULT OK"; else echo "RESULT FAIL"; $B grep -v '^kwvk' $T/load.err | $B tail -n 3; fi
+# what worked, in one line
+g=OK; if [ -n "$nogpu" ]; then g="did not run (no usable WebGPU)"; elif ! $B grep -q '^kwvk turn' $T/load.err; then g=FAILED; $B cat $T/load $T/load.err | $B grep -v '^kwvk' | $B tail -n 3; fi
+c=OK; [ "$($B grep -c '^cpu .*: [0-9]* ms' $T/cpu)" = 4 ] || c=FAILED
+r=PARTIAL; [ "$g$c" = OKOK ] && r=OK; [ "$g" != OK ] && [ "$c" != OK ] && r=FAIL
+echo "RESULT $r: graphics $g, processor $c"
 echo "=== END ==="
 end
