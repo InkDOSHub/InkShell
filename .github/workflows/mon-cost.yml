@@ -1,12 +1,12 @@
 name: MON-COST resource bar cost to the guest
 # Item MON-COST: the resource bar (monitor.js) samples with fewer guest processes, every 10 s with no card open (CI WebKit).
 on:
-  push:
-    branches: ['claude/**']
-    paths: ['tests/mon-cost.mjs', '.github/workflows/mon-cost.yml', 'monitor.js']
   pull_request:
     paths: ['tests/mon-cost.mjs', '.github/workflows/mon-cost.yml', 'monitor.js']
   workflow_dispatch:
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: mon-cost-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
 jobs:
   moncost:
     runs-on: ubuntu-24.04
