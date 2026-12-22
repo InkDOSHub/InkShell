@@ -19,8 +19,10 @@ while [ $# -gt 0 ]; do
   esac
 done
 case $t in ''|*[!0-9]*) [ -z "$t" ] || { echo "caffeinate: -t takes seconds" >&2; exit 1; } ;; esac
-osc on; trap 'osc off' EXIT; trap 'exit 130' INT; trap 'exit 143' TERM
+z=; osc on; trap '[ -z "$z" ] || kill $z 2>/dev/null; osc off' EXIT; trap 'exit 130' INT; trap 'exit 143' TERM; trap 'exit 129' HUP
+# in the background + wait: a signal (kill, the tab closed) ends it now, not when the sleep is over
+nap() { sleep "$1" & z=$!; wait $z; z=; }
 if [ $# -gt 0 ]; then "$@"; exit $?
-elif [ -n "$p" ]; then while kill -0 "$p" 2>/dev/null; do sleep 1; done
-elif [ -n "$t" ]; then sleep "$t"
-else echo "caffeinate: the screen stays on until Ctrl-C" >&2; while :; do sleep 3600; done; fi
+elif [ -n "$p" ]; then while kill -0 "$p" 2>/dev/null; do nap 1; done
+elif [ -n "$t" ]; then nap "$t"
+else echo "caffeinate: the screen stays on until Ctrl-C" >&2; while :; do nap 3600; done; fi

@@ -1,0 +1,15 @@
+name: WGET-KEEP wget continues a dropped download, never an older file
+on:
+  pull_request:
+    paths: ['overlay/usr/local/bin/wget', 'tests/wget-keep.mjs', '.github/workflows/wget-keep.yml']
+  workflow_dispatch:
+jobs:
+  wget-keep:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - run: busybox | head -n 1 || { sudo apt-get update -q; sudo apt-get install -y -q busybox; }
+      - run: node tests/wget-keep.mjs

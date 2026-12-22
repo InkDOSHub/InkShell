@@ -157,6 +157,8 @@ cat > /usr/local/sbin/tar <<'STUB'
 w=; [ -z "$INKSOC_WASM_TAR" ] || w=1
 for a; do case $a in --format*|--zstd|-a|--auto-compress|--options*|*.zip|*.7z|*.iso|*.rar|*.cpio|*.zst|*.tzst|*.xar|*.cab|*.lha) w=1 ;; esac; done
 if [ -n "$w" ]; then for t in /usr/local/bin/bsdtar /usr/local/bin/tar; do [ -x $t ] && exec $t "$@"; done; fi
+# TAR-NATIVE: Alpine's GNU tar, when it was installed (apk add --native tar): /bin/tar is a link only for BusyBox
+for t in /usr/bin/tar /bin/tar; do [ -x $t ] && [ ! -L $t ] && exec $t "$@"; done
 exec /bin/busybox tar "$@"
 STUB
 chmod 755 /usr/local/sbin/inksoc-fast /usr/local/sbin/inksoc-fast-install /usr/local/sbin/tar
