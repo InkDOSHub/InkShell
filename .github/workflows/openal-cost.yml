@@ -1,0 +1,18 @@
+name: OPENAL-COST OpenAL Soft mixer builds, native arm64 cost
+# Item GAME-SOUND: tests/openal-cost/build.sh on a native arm64 runner (Alpine 3.24 container); the libraries are kept as artifacts.
+on:
+  push:
+    branches: ['claude/game-sound-*']
+    paths: ['tests/openal-cost/build.sh', 'tests/openal-cost/oabench.c', '.github/workflows/openal-cost.yml']
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    strategy: { fail-fast: false, matrix: { v: [alpine, os, o2na, o3, o3na, o3fm] } }
+    steps:
+      - uses: actions/checkout@v5
+      - run: docker run --rm -v "$PWD:/w" alpine:3.24 sh /w/tests/openal-cost/build.sh ${{ matrix.v }} 2>&1 | tee n.log; grep -q "^N ${{ matrix.v }} src32+reverb" n.log
+      - run: sudo chown -R "$USER" tests/openal-cost/out
+      - uses: actions/upload-artifact@v4
+        with: { name: 'oal-${{ matrix.v }}', path: tests/openal-cost/out }
