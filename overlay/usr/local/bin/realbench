@@ -36,7 +36,8 @@ case $REALBENCH_TGZ in ''|/*) ;; *) REALBENCH_TGZ=$PWD/$REALBENCH_TGZ ;; esac # 
 d=${TMPDIR:-/tmp}/realbench.$$
 rm -rf "$d" # a run stopped with Ctrl+C on iSH left its folder, and iSH reuses the number: git then had "nothing to commit"
 mkdir -p "$d" 2>/dev/null || { d=$HOME/realbench.$$; mkdir -p "$d"; }
-trap 'cd /; rm -rf "$d"' EXIT INT
+trap 'cd /; rm -rf "$d"' EXIT
+trap 'exit 130' INT TERM HUP # stop here: without the exit the next steps ran on in /, and wrote their files there
 cd "$d" || exit 1
 if [ "$host" = inkshell ] && [ "${REALBENCH_INSTALL:-1}" != 0 ] && [ -x /usr/local/bin/apk ]; then
   want=""
