@@ -14,7 +14,7 @@
    through the guest channels (each byte that does leaves 2-3 bytes of garbage in WebKit, M16).
    Page parameters: ?mem=MiB (default 384), ?net=0, ?wisp=wss://..., ?data=0 (no persistent disk), ?ukmirror=0 (no
    stubs: apk downloads in the guest, as before). */
-import { createKernel, checkSupport, ConsoleRouter, encodeSnapshot, decodeSnapshot, formatProfile, createAudioOut } from './vendor/unkernel/web.mjs?v=11';
+import { createKernel, checkSupport, ConsoleRouter, encodeSnapshot, decodeSnapshot, formatProfile, createAudioOut } from './vendor/unkernel/web.mjs?v=12';
 import { serveInkWasi, WORKER_URL } from './inkwasi.js?v=58';
 import { hostMount } from './mnt-fs.js?v=5';
 import { install as gcProbe } from './gcprobe.js?v=14';
@@ -240,6 +240,19 @@ function makeStepProf(print) {
   };
 }
 
+/* DISK-SAFE: the terminal's words when the saved disk is not in use and /data is in memory. Two cases: the disk is there but
+   the engine refused it (DataDiskFormatError: every file is kept, a reload changes nothing), or it could not be opened now. */
+export function dataLostNotice(log) {
+  const why = log.replace(/^.*persistently: /, '');
+  if (/^DataDiskFormatError: /.test(why)) {
+    return { why, text: 'Your saved disk (/data) could not be read. Nothing was deleted: its files are kept as they were. '
+      + 'This session runs in memory: changes made now are NOT saved and your installed programs are missing. '
+      + 'Reason: ' + why.replace(/^\w+: /, '').slice(0, 200) };
+  }
+  return { why, text: 'Your saved disk (/data) could not be opened yet (' + why.slice(0, 80) + '). '
+    + 'Changes made now are NOT saved and your installed programs are missing. Close other InkShell tabs and reload this page.' };
+}
+
 async function dataToOpfs(dim) { // dim = the engine's dim-line printer
   let had = null; try { had = localStorage.getItem('inksoc-data-backend'); } catch (e) {}
   if (had === 'opfs') return true;
@@ -247,7 +260,7 @@ async function dataToOpfs(dim) { // dim = the engine's dim-line printer
   try { if (indexedDB.databases) idb = (await indexedDB.databases()).some((d) => d.name === 'kwdisk:kwdata-v1'); } catch (e) {}
   if (idb === false) { try { localStorage.setItem('inksoc-data-backend', 'opfs'); } catch (e) {} return true; } // a new disk
   const r = await new Promise((res) => {
-    let w; try { w = new Worker('datamove-worker.js?v=11', { type: 'module' }); } catch (e) { res({ err: { name: 'Error', message: String(e && e.message || e) } }); return; }
+    let w; try { w = new Worker('datamove-worker.js?v=12', { type: 'module' }); } catch (e) { res({ err: { name: 'Error', message: String(e && e.message || e) } }); return; }
     let last = 0, seen = Date.now();
     // no word from the worker for 60 s (a module that does not load, a stuck file handle): keep IndexedDB this time
     const t0 = Date.now(); // and 180 s in all
@@ -288,7 +301,7 @@ function keepFiles(shaKeep) {
 async function clearMovedIdb() {
   try {
     if (!indexedDB.databases || !(await indexedDB.databases()).some((d) => d.name === 'kwdisk:kwdata-v1')) return;
-    const { clearMovedDataDisk } = await import('./vendor/unkernel/web.mjs?v=11');
+    const { clearMovedDataDisk } = await import('./vendor/unkernel/web.mjs?v=12');
     const n = await clearMovedDataDisk({ log: (s) => console.log(s) });
     if (n > 0) console.log('[host] data disk: removed ' + n + ' moved blocks from IndexedDB');
   } catch (e) { console.log('[host] data disk: IndexedDB copy kept: ' + (e && e.message || e)); }
@@ -1296,7 +1309,7 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
         onProgress: (p) => { bootLine(p, last); if (p.stage !== last) { last = p.stage; info.stages.push([p.stage, Math.round(performance.now() - t0)]); } },
         // item WL-WEBKIT: with ?vk=1 / ?wl=1 the engine's Vulkan lines also go to the terminal (dim), so a device run shows why a
         // window failed (owner iPhone 20/12: "kwvk: device lost: the host closed the link" at wland vkcube)
-        log: (s) => { console.log(s); if (/kwdisk:kwdata\S*: (\w+ on open|opened after)/.test(s)) { (info.dataOpen = info.dataOpen || []).push(String(s).slice(0, 160)); if (!(q.get('vk') === '1' || q.get('wl') === '1')) dim(String(s).slice(0, 160)); } if (/data disk: not attached persistently/.test(s)) { info.dataNotAttached = String(s).slice(0, 200); out('\x1b[33m[Your saved disk (/data) could not be opened yet (' + String(s).replace(/^.*persistently: /, '').slice(0, 80) + '). Changes made now are NOT saved and your installed programs are missing. Close other InkShell tabs and reload this page.]\x1b[0m\r\n'); } if ((q.get('vk') === '1' || q.get('wl') === '1') && /\[(host|vk)\] (vk|kwvk)?/.test(s) && /vk|lost|fail|error|renderer|present/i.test(s)) { dim(String(s).slice(0, 300)); if (/compile|shader/i.test(s) && !/\bvk: renderer ready on /.test(s)) vkShaderError(String(s)); } },
+        log: (s) => { console.log(s); if (/kwdisk:kwdata\S*: (\w+ on open|opened after)/.test(s)) { (info.dataOpen = info.dataOpen || []).push(String(s).slice(0, 160)); if (!(q.get('vk') === '1' || q.get('wl') === '1')) dim(String(s).slice(0, 160)); } if (/data disk: not attached persistently/.test(s)) { const n = dataLostNotice(String(s)); info.dataNotAttached = n.why.slice(0, 300); out('\x1b[33m[' + n.text + ']\x1b[0m\r\n'); } if ((q.get('vk') === '1' || q.get('wl') === '1') && /\[(host|vk)\] (vk|kwvk)?/.test(s) && /vk|lost|fail|error|renderer|present/i.test(s)) { dim(String(s).slice(0, 300)); if (/compile|shader/i.test(s) && !/\bvk: renderer ready on /.test(s)) vkShaderError(String(s)); } },
       }).then((k) => { if (dead || timer === 'late') k.stop(); return k; }),
       new Promise((res, rej) => { timer = setTimeout(() => { timer = 'late'; rej(new Error('no boot within ' + limit + ' ms')); }, limit); })]);
       clearTimeout(timer);
@@ -1382,7 +1395,7 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
       // nothing typed yet: this line takes the place of the first prompt, the Enter of freshPrompt prints the prompt below it
       if (!typed) out('\r\x1b[2K\x1b[2m' + line + (note ? '\r\n' + note : '') + '\x1b[0m'); else { dim(line); if (note) dim(note); }
     }, () => {});
-    const setupP = setupWasi().then(() => { if (vm === me) { setupDone = true; if (memLater) { const x = memLater; memLater = null; hostMem(x); } if (myLock && myLock.mode === 'persistent') try { localStorage.setItem('uk-disk-engine', UK_VERSION); } catch (e) {} if (info.dataOpfs) clearMovedIdb(); keptModules().then(keepFiles, () => keepFiles()); } if (wasi && vm === me) { storePump(); return sysLine(); } },
+    const setupP = setupWasi().then(() => { if (vm === me) { setupDone = true; if (memLater) { const x = memLater; memLater = null; hostMem(x); } if (myLock && myLock.mode === 'persistent') try { localStorage.setItem('uk-disk-engine', UK_VERSION); } catch (e) {} if (info.dataOpfs && !info.dataNotAttached) clearMovedIdb(); keptModules().then(keepFiles, () => keepFiles()); } if (wasi && vm === me) { storePump(); return sysLine(); } },
       (e) => {
         if (vm !== me) return;
         const why = 'error: ' + (e && e.message || e);
@@ -1417,6 +1430,7 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
     let snapBusy = false, snapAt = 0, snapW = -1;
     const diskW = () => { try { const b = me.stats().block; return b && typeof b.writes === 'number' ? b.writes : -1; } catch (e) { return -1; } };
     const snapSave = async () => {
+      if (info.dataNotAttached) return 'skip'; // DISK-SAFE: a session with /data in memory never replaces a saved one
       if (snapBusy || vm !== me || dead || !myLock || myLock.mode !== 'persistent' || q.get('ukrestore') === '0') return 'skip';
       if (snapAt && ioAt < snapAt && !cmdBusy && snapW >= 0) {
         await new Promise((r) => setTimeout(r, 600)); // the Worker's counts are up to 500 ms old
