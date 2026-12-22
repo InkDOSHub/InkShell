@@ -1,5 +1,5 @@
 name: BASH-WASM bash as WebAssembly
-# Item BASH-WASM: GNU bash 5.3 as WebAssembly (catalog "bash", release wasm-tools-60-bash, tools/wasm-tools/bash) with fork emulation.
+# Item BASH-WASM: GNU bash 5.3 as WebAssembly (catalog "bash", release wasm-tools-68-bashexec, tools/wasm-tools/bash) with fork emulation.
 # "apk add bash" from the catalog, bash features with known outputs, loop and $(...) times next to /bin/sh. tests/bash-wasm.mjs. [Node]
 on:
   push:
