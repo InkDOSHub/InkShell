@@ -255,8 +255,8 @@ Raw DEMO1, CI Chromium, 1 vCPU. A/B pairs come from the same run; runner speed v
 | changed bytes sent | 695 KiB in 39 writes |
 | command records | 296 KiB |
 | theoretical: ~1 MB at guest memcpy speed | ~1 ms |
-| ICD measured (31% of the guest CPU after ICD-HOT) | ~40 ms |
-| **our efficiency** | **~3%** |
+| ICD measured: recording ~3.5 ms + flush 6-15 ms + submit 3-13 ms (wall time, see below) | ~13-30 ms |
+| **our efficiency** | **~3-8%** |
 | page work (decode + WebGPU calls) | 8-11 ms |
 | page WebGPU validation errors | 0 |
 
@@ -268,11 +268,30 @@ Guest CPU split after ICD-HOT (#769), median of 3. "ours" (smaller is better): I
 | corridor | 3-7% | 36-41% (47-57%) | 34-46% |
 | MAP07 | 3-5% | 44-49% (51-59%) | 35-44% |
 
-**Where the rest goes.** No single function is above about 0.4 ICD samples per frame:
-- `vkCmdBindDescriptorSets` (2 per draw), the flush compare, `submit_send` and the record allocation, each 0.1-0.35;
-- `mark_written`, at 0.2-0.3 after the step 1-3 skips.
+**Where the time goes, measured.** One profile sample is about 20 ms of guest CPU here (about 7 samples per frame), so the profile's "ICD share" is only good to about one sample. Wall time inside the ICD comes from `KWVK_STATS`, and the per-call cost from the ICD-CALLCOST microbench (`tests/vk-callcost/cc.c`, run 50934788569). The microbench records 100k of each call through the real loader and our ICD with `?vk=1`, with no submit. Times are ns per call, smaller is better.
 
-This is the **per-call floor under emulation**. Each of the roughly 7,000 Vulkan calls per frame does a few dozen guest memory operations, and under the JIT each costs about 6x native (docs/JIT-COST.md: load/store 6.4x). Native, the same ICD work would be about 6 ms per frame, near the copy floor. That part is engine cost, not protocol cost.
+| call | ns per call | over the floor |
+|---|---|---|
+| empty, loader-dispatched (`vkCmdPipelineBarrier`, a no-op in the ICD) | 78 | the loader's share |
+| bare 28-byte record append, plain C | 18 | the record write itself |
+| `vkCmdSetScissor` | 167 | ~70 |
+| `vkCmdPushConstants` (64 B) | 216 | ~120 |
+| `vkCmdDrawIndexed`, no sets bound | 220 | ~125 |
+| `vkCmdBindDescriptorSets`, same offset | 443 | ~350 |
+| `vkCmdBindDescriptorSets`, new dynamic offset | 513 | ~420 |
+| bind (new offset) + draw | 1,132 | ~940 |
+| GZDoom-like draw: 2 binds, push, scissor, draw | 2,543 | ~2,060 |
+
+Per DEMO1 frame:
+
+| part | time | which is better |
+|---|---|---|
+| recording ~1,390 draws (from the microbench) | ~3.5 ms, of which ~2.9 ms over the loader + record floor | smaller |
+| submit flush: compare 880 KiB, send 695 KiB (`KWVK_STATS` wall time) | 6-15 ms | smaller |
+| submit: 296 KiB of records over vsock (wall time; includes waiting for the vsock) | 3-13 ms | smaller |
+| theoretical minimum for the same bytes | ~1 ms | |
+
+So the calls are **not** a floor. Each call does 2-5x more than the loader's dispatch plus the record write. Most of that is the per-draw tracking: the set bind's checks and `mark_written` listing the new offset's range. That part is removable work (ICD-CALLCOST next). The bigger share is the submit: the flush compare and the vsock send of about 1 MB per frame, at the guest's emulated memory speed (docs/JIT-COST.md: load/store and byte loops 6-8x native). The JIT2 memory work lowers that part.
 
 **What was tried:**
 
