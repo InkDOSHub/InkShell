@@ -3,6 +3,7 @@
 import { chromium, webkit } from 'playwright';
 import http from 'node:http';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml' };
@@ -14,8 +15,9 @@ const srv = http.createServer((req, res) => {
   const m = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || '');
   if (m) { const a = +m[1], b = m[2] ? Math.min(+m[2], size - 1) : size - 1; res.writeHead(206, { ...h, 'content-range': `bytes ${a}-${b}/${size}`, 'content-length': b - a + 1 }); fs.createReadStream(p, { start: a, end: b }).pipe(res); } else { res.writeHead(200, { ...h, 'content-length': size }); fs.createReadStream(p).pipe(res); }
 }).listen(PORT);
-const browser = await (WK ? webkit : chromium).launch();
-const p = await (await browser.newContext()).newPage(); p.on('dialog', (d) => d.accept());
+// a profile on disk: WebKit's private contexts have no OPFS, so no saved disk and no saved session
+const prof = fs.mkdtempSync(path.join(os.tmpdir(), 'erase-')), browser = await (WK ? webkit : chromium).launchPersistentContext(prof);
+const p = browser.pages()[0] || await browser.newPage(); p.on('dialog', (d) => d.accept());
 const res = []; const check = (ok, name, extra = '') => { res.push(!!ok); console.log((ok ? 'OK   ' : 'FAIL ') + name + (ok ? '' : ' -> ' + extra)); };
 const boot = async () => { await p.evaluate(() => { if (!w) document.getElementById('start').click(); }); await p.waitForFunction(() => (window.__uk || {}).vm && window.__uk.wasi === 'ready', null, { timeout: 90000 }); };
 const sh = (c) => p.evaluate(async (c) => { const r = await window.__uk.vm.exec('/bin/busybox', ['sh', '-c', c], { user: 'root' }); return (r.stdout + r.stderr).trim(); }, c);
@@ -50,6 +52,15 @@ try {
     msg = await erase(); left = await opfs();
     check(clean(msg) && !left.includes(name), `Erase again, once the ${what} is free, works`, msg + ' | left: ' + left.join(', '));
   }
+  // a private window: the browser gives no OPFS at all, so nothing is left and nothing is "still open"
+  await p.evaluate(() => { StorageManager.prototype.getDirectory = () => Promise.reject(new DOMException('no OPFS here', 'UnknownError')); });
+  msg = await erase(); check(clean(msg), 'without OPFS (private window) nothing is reported as left', msg);
+  // the same in a real private context of this browser
+  const priv = await (WK ? webkit : chromium).launch(), q = await (await priv.newContext()).newPage(); q.on('dialog', (d) => d.accept());
+  await q.goto(`http://localhost:${PORT}/index.html`); await q.waitForFunction(() => document.getElementById('erase').onclick, null, { timeout: 30000 });
+  const has = await q.evaluate(async () => { try { await navigator.storage.getDirectory(); return 'OPFS works'; } catch (e) { return 'OPFS: ' + e.name; } });
+  await q.evaluate(() => { document.getElementById('data-text').textContent = ''; document.getElementById('erase').click(); }); await q.waitForFunction(() => document.getElementById('data-text').textContent, null, { timeout: 20000 });
+  msg = await q.evaluate(() => document.getElementById('data-text').textContent); check(clean(msg), `a real private context (${has}): the same`, msg); await priv.close();
 } catch (e) { check(false, 'test ran', String(e && e.stack || e)); }
 const bad = res.filter((x) => !x).length, sum = `=== SUMMARY ===\n${bad ? 'FAIL' : 'OK'} erase: ${res.length - bad}/${res.length} ${tag}`;
 console.log(sum); if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, '```\n' + sum + '\n```\n');

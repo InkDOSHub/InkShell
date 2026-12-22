@@ -467,9 +467,10 @@ $('erase').onclick = () => { // item BF1/DATA-OPFS2: the saved disk is IndexedDB
     stop(false).then(() => new Promise((res) => { try { const r = indexedDB.deleteDatabase('kwdisk:kwdata-v1'); r.onsuccess = r.onerror = r.onblocked = () => res(); } catch (e) { res(); } }))
       .then(async () => { // item DATA-OPFS: /data in OPFS too; ERASE: also the saved session (a copy of the old Linux's memory)
         const rm = async (dir, name) => { // the stopped kernel or another tab may still hold a file: try for ~3 s
+          let top; try { top = await navigator.storage.getDirectory(); } catch (e) { return true; } // no OPFS (a private window): nothing there
           for (let i = 0; ; i++) {
-            try { let d = await navigator.storage.getDirectory(); if (dir) d = await d.getDirectoryHandle(dir); await d.removeEntry(name, { recursive: true }); return true; } catch (e) {
-              if (!e || e.name === 'NotFoundError' || !navigator.storage || !navigator.storage.getDirectory) return true; // nothing there
+            try { let d = top; if (dir) d = await d.getDirectoryHandle(dir); await d.removeEntry(name, { recursive: true }); return true; } catch (e) {
+              if (e && e.name === 'NotFoundError') return true; // nothing there
               if (i >= 10) return false;
               await new Promise((r) => setTimeout(r, 300));
             }
