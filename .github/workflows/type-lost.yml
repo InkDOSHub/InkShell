@@ -1,8 +1,10 @@
 name: TYPE-LOST typed lines arrive whole
-# Item TYPE-LOST (22/12): tests/type-lost.mjs types numbered lines right after each command ends and counts what the guest got.
+# Item TYPE-LOST (22/12): tests/type-lost.mjs types lines right behind the cursor answer and right after each command ends, and counts what the guest got.
 on:
   push:
-    branches: ['claude/type-lost-*', 'claude/happy-albattani-41dujr']
+    branches: ['claude/type-lost-*']
+    paths: ['tests/type-lost.mjs', '.github/workflows/type-lost.yml']
+  pull_request:
     paths: ['tests/type-lost.mjs', '.github/workflows/type-lost.yml']
   workflow_dispatch:
     inputs:
