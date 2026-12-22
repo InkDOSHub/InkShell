@@ -1,0 +1,28 @@
+name: JITTAIL-IOS tail calls on iPhone/iPad and the way back after a crash
+# Item JITTAIL-IOS: tests/jittail-ios.mjs kills the page's process while Linux starts and while it runs, then loads it again.
+on:
+  pull_request:
+    paths: ['app.js', 'unkernel.js', 'docs/DEVICE-CHECK.md', 'vendor/unkernel/web.mjs', 'tests/jittail-ios.mjs', '.github/workflows/jittail-ios.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: { group: '${{ github.workflow }}-${{ github.ref }}', cancel-in-progress: true }
+jobs:
+  jittail-ios:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy: { fail-fast: false, matrix: { browser: [webkit, chromium] } }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: Playwright 1.65.1
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps ${{ matrix.browser }}'
+      - name: JITTAIL-IOS ${{ matrix.browser }}
+        timeout-minutes: 25
+        env: { BROWSER: '${{ matrix.browser }}' }
+        run: set -o pipefail; timeout 1400 node tests/jittail-ios.mjs 2>&1 | tee jt.log
+      - name: Summary
+        if: always()
+        run: sed -n '/=== SUMMARY ===/,$p' jt.log | tee -a "$GITHUB_STEP_SUMMARY"

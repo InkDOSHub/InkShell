@@ -74,3 +74,31 @@ One command, `sh /run/gfxtest`, 1 to 3 minutes. The page puts it in the guest's 
 - GZDoom is measured too when it is installed and `?wl=1` is on, which needs the saved disk (no `data=0`), so not in these two steps.
 - The last line says which parts worked: `RESULT OK`, `RESULT PARTIAL: graphics did not run (no usable WebGPU), processor OK` (the reason is in the `load` line; the `cpu` and tail-call lines still count) or `RESULT FAIL`.
 - CI: `tests/gfxtest.mjs` (workflow GFXTEST) opens these two addresses, read from this table, in Playwright's WebKit, which has no WebGPU.
+
+## Tail calls on the iPad (item JITTAIL-IOS, 22/12): `?jittail=auto`
+
+WebAssembly tail calls make the engine faster (owner's iPhone, Safari 27.3: 12-27% less CPU time), but on 13/12 they closed the iPad's tab 2.2 s into every start (iPadOS 27.2.1, IPAD-JIT). **They are still off for everybody.** This asks the iPad if they can be on. Close other InkShell tabs first; once in Safari, once in XeOS.
+
+| Step | Address | Then paste |
+|---|---|---|
+| 1 | `https://hub.inkdos.workers.dev/InkShell/?data=0&vk=1&ukworker=1&jittail=auto` | `sh /run/gfxtest` |
+| 2, only if the tab closed | the same address again | `cat /run/inksoc/jittail` |
+
+- **Read the `wasm tail calls` line.** `ON ... the page chose on: browser version 27.3` and `RESULT` at the end = the iPad is fine with them. `OFF ... this browser is version 27.2` or `does not say its version` = not tried, and why.
+- **If the tab closes**, that is the answer. Step 2 must then say `OFF ... the page died while Linux was starting` (or `running`) and work normally.
+- **The saved Linux is not touched** (`data=0`, as in gfxtest). A crash stores one small setting, `inkshell-tails`; the memory setting stays as it is.
+
+**Who runs with tail calls off, and why** (rules in `app.js`, `tails`; the default is the constant `TAILS_IOS`):
+
+| Device | Tail calls today | With `?jittail=auto`, or once `TAILS_IOS` is true |
+|---|---|---|
+| iPhone / iPad, `Version/` 27.3 or newer | off | **on** |
+| iPhone / iPad, older version | off | off: the iPad on 27.2.1 crashed |
+| iPhone / iPad app that sends no `Version/` (an app's own web view may not) | off | off: its version cannot be known |
+| iPhone / iPad where a page died with them on, starting or on the screen | off | off until the browser version changes |
+| iPhone / iPad where Linux had no prompt 60 s after the kernel began, and the page was reloaded | off | off until the browser version changes |
+| Mac, PC, Android | the engine chooses | the engine chooses |
+
+- `?jittail=0` (off) and `?jittail=2` (on) win over all of this, on any device.
+- A tab closed in the background does not count, while starting or running: iOS does that every day to free memory. A tab closed on the screen for lack of memory does count, because the page cannot tell the two apart; the cost is only speed.
+- CI: `tests/jittail-ios.mjs` (workflow JITTAIL-IOS) kills the page's process, in WebKit and Chromium, with an iPad's user agent. CI is not an iPad: whether tail calls crash there is only known on the device.
