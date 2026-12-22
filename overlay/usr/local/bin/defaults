@@ -17,6 +17,44 @@ dump() {
         else { match(t, /^<[a-z]+>/); ty = substr(t, 2, RLENGTH - 2); v = substr(t, RLENGTH + 1); sub(/<\/[a-z]+>$/, "", v); print k "\t" (ty == "real" ? "float" : ty) "\t" un(v) }
         have = 0 } }' "$1"
 }
+# KEEP-FILE: is it the flat dict this command writes, one value per line? Only then dump + save give the same file back.
+flat() {
+  awk '{ s = s $0 "\n" } END { sub(/^[ \t\r\n]*<\?xml[^>]*>/, "", s); sub(/^[ \t\r\n]*<!DOCTYPE[^>]*>/, "", s)
+    if (s ~ /&#/ || !sub(/^[ \t\r\n]*<plist[^>]*>[ \t\r\n]*/, "", s)) exit 1
+    if (s ~ /^<dict\/>[ \t\r\n]*<\/plist>[ \t\r\n]*$/) exit 0
+    if (!sub(/^<dict>/, "", s)) exit 1
+    while (match(s, /^[ \t\r\n]*<key>[^<\t\n]*<\/key>[ \t\r\n]*(<string>[^<\t\n]*<\/string>|<integer>[^<\t\n]*<\/integer>|<real>[^<\t\n]*<\/real>|<date>[^<\t\n]*<\/date>|<data>[^<\t\n]*<\/data>|<true\/>|<false\/>|<string\/>)/)) s = substr(s, RLENGTH + 1)
+    exit !(s ~ /^[ \t\r\n]*<\/dict>[ \t\r\n]*<\/plist>[ \t\r\n]*$/) }' "$1"
+}
+# other plists (nested, binary, comments): python3 changes the one key and keeps the rest; without it the file is left alone
+other() { # set|del FILE KEY [TYPE VALUE]
+  command -v python3 >/dev/null 2>&1 || { echo "defaults: $2 has nested or binary values: apk add python3 to change it (nothing was changed)" >&2; exit 1; }
+  python3 - "$@" <<'PY'
+import sys, os, plistlib, shutil
+op, f, key = sys.argv[1:4]
+f = os.path.realpath(f)
+try:
+    with open(f, "rb") as h: raw = h.read()
+    data = plistlib.loads(raw)
+    if not isinstance(data, dict): raise ValueError("not a dictionary")
+except Exception as e:
+    sys.exit("defaults: %s: %s (nothing was changed)" % (f, e))
+if op == "del":
+    if key not in data: sys.exit("Domain (%s) not found. (no key %s)" % (f, key))
+    del data[key]
+else:
+    t, v = sys.argv[4:6]
+    data[key] = {"string": str, "integer": int, "float": float, "bool": lambda x: x == "1"}[t](v)
+tmp = "%s.tmp.%d" % (f, os.getpid())
+try:
+    with open(tmp, "wb") as h: plistlib.dump(data, h, fmt=plistlib.FMT_BINARY if raw[:6] == b"bplist" else plistlib.FMT_XML, sort_keys=False)
+    shutil.copymode(f, tmp)
+    os.replace(tmp, f)
+except OSError as e:
+    if os.path.exists(tmp): os.unlink(tmp)
+    sys.exit("defaults: %s: %s (nothing was changed)" % (f, e))
+PY
+}
 save() { # TSV on stdin -> plist file $1
   mkdir -p "$(dirname "$1")" || exit 1
   awk -F '\t' 'function x(s) { gsub(/&/, "\\&amp;", s); gsub(/</, "\\&lt;", s); gsub(/>/, "\\&gt;", s); return s }
@@ -55,13 +93,16 @@ case $cmd in
     esac
     case $k$v in *'	'*|*'
 '*) echo "defaults: tabs and new lines are not supported in keys or values here" >&2; exit 1 ;; esac
+    if [ -s "$f" ] && ! flat "$f"; then other set "$f" "$k" "$t" "$v"; exit; fi
     { [ -f "$f" ] && dump "$f" | awk -F '\t' -v k="$k" '$1 != k'; printf '%s\t%s\t%s\n' "$k" "$t" "$v"; } | save "$f" ;;
   delete)
     [ $# -ge 1 ] || { usage; exit 1; }; file "$1"; [ -f "$f" ] || { echo "Domain ($1) not found." >&2; exit 1; }
     if [ $# -eq 1 ]; then rm -f "$f"; exit 0; fi
+    if ! flat "$f"; then other del "$f" "$2"; exit; fi
     dump "$f" | awk -F '\t' -v k="$2" '$1 == k { f = 1 } END { exit !f }' || { echo "Domain ($1) not found. (no key $2)" >&2; exit 1; }
     dump "$f" | awk -F '\t' -v k="$2" '$1 != k' | save "$f" ;;
   domains) ls "$P" 2>/dev/null | sed -n 's/\.plist$//p' | grep -v '^\.' | paste -sd, - | sed 's/,/, /g' ;;
+  --flat) flat "$1" ;; # for plutil
   -h|--help|help) usage; exit 0 ;;
   '') usage; exit 1 ;;
   *) echo "defaults: unknown command $cmd" >&2; usage; exit 1 ;;

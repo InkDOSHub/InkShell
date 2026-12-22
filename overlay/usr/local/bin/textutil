@@ -43,8 +43,19 @@ html() { # plain text -> a simple HTML page, one paragraph per line
   sed -e 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g' -e 's/^$/<br>/; /^<br>$/!s/.*/<p>&<\/p>/'
   printf '</body>\n</html>\n'
 }
+# KEEP-FILE: stdin -> file $1, moved into place when complete: the output may be one of the inputs
+put() {
+  if [ -e "$1" ] && [ ! -f "$1" ]; then cat > "$1"; return; fi
+  p=$(readlink -f "$1") || p=$1
+  cat > "$p.tmp.$$" && mv "$p.tmp.$$" "$p" || { rm -f "$p.tmp.$$"; return 1; }
+}
+opens() { # a .docx/.odt that is no such file must not become an empty text
+  case $(echo "$1" | tr A-Z a-z) in *.docx) m=word/document.xml ;; *.odt) m=content.xml ;; *) return 0 ;; esac
+  unzip -p "$1" $m >/dev/null 2>&1 || { echo "textutil: $1: cannot read it" >&2; return 1; }
+}
 emit() { if [ "$fmt" = html ]; then html "$1"; else cat; fi; }
 rc=0
+set -f # a name like photo[1].txt is no pattern
 IFS='
 '
 case $op in
@@ -55,11 +66,13 @@ case $op in
     done ;;
   convert) for f in $files; do
       [ -f "$f" ] || { echo "textutil: $f: not found" >&2; rc=1; continue; }
+      opens "$f" || { rc=1; continue; }
       if [ -n "$so" ]; then text "$f" | emit "$f"; continue; fi
-      d=${out:-${f%.*}.$fmt}; [ "$d" = "$f" ] && [ -z "$out" ] && d=${f%.*}.$fmt
-      if [ "$d" = "$f" ]; then t=$(text "$f"; echo x); printf '%s' "${t%x}" | emit "$f" > "$d.tmp.$$" && mv "$d.tmp.$$" "$d"; else text "$f" | emit "$f" > "$d"; fi || rc=1
+      text "$f" | emit "$f" | put "${out:-${f%.*}.$fmt}" || rc=1
     done ;;
   cat) [ -n "$out" ] || [ -n "$so" ] || { echo "textutil: -cat needs -output FILE" >&2; exit 1; }
-    for f in $files; do [ -f "$f" ] && { text "$f"; echo; } || { echo "textutil: $f: not found" >&2; rc=1; }; done | emit "${out:-out}" > "${out:-/dev/stdout}" ;;
+    for f in $files; do if [ ! -f "$f" ]; then echo "textutil: $f: not found" >&2; rc=1; else opens "$f" || rc=1; fi; done
+    [ $rc = 0 ] || exit 1
+    for f in $files; do text "$f"; echo; done | emit "${out:-out}" | { if [ -n "$out" ]; then put "$out"; else cat; fi; } || rc=1 ;;
 esac
 exit $rc

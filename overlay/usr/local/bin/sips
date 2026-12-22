@@ -37,6 +37,8 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -n "$files" ] || { usage >&2; exit 1; }
+set -f # KEEP-FILE: a name like photo[1].jpg is no pattern (it changed photo1.jpg)
+if [ -n "$out" ] && [ ! -d "$out" ] && [ "$(printf %s "$files" | grep -c '')" -gt 1 ]; then echo "Error: --out $out is not a folder (several images need one: mkdir $out)" >&2; exit 1; fi
 need
 rc=0
 IFS='
@@ -65,6 +67,8 @@ for f in $files; do
   case $d in *.*) ;; *) [ -n "$fmt" ] && d=$d.$fmt ;; esac
   pre=; [ -n "$fmt" ] && pre=$fmt:
   # shellcheck disable=SC2086
-  if magick "$f[0]" -auto-orient $ops ${q:+-quality $q} "$pre$d" 2>/dev/null; then echo "  $d"; else echo "Error: could not write $d" >&2; rc=1; fi
+  # a new file, moved into place when complete: a full disk must not cut the image
+  case ${d##*/} in *.*) t=$(dirname "$d")/.sips.$$.${d##*.} ;; *) t=$(dirname "$d")/.sips.$$ ;; esac
+  if magick "$f[0]" -auto-orient $ops ${q:+-quality $q} "$pre$t" 2>/dev/null && mv "$t" "$d"; then echo "  $d"; else rm -f "$t"; echo "Error: could not write $d" >&2; rc=1; fi
 done
 exit $rc

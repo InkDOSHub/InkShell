@@ -5,28 +5,32 @@
 # `defaults` writes still work for -lint, -p and -convert json.
 usage() { echo "usage: plutil -lint FILE... | -p FILE | -convert json|xml1|binary1 [-o OUT | -r] FILE...   (also -help)"; }
 op= fmt= out= pretty=
-while [ $# -gt 0 ]; do
+# KEEP-FILE: options and files in any order (-convert json a.plist -o out.json): files go to the end of "$@"
+n=$#
+while [ $n -gt 0 ]; do
   case $1 in
     -help|-h|--help) usage; exit 0 ;;
-    -lint) op=lint; shift ;;
-    -p|-print) op=print; shift ;;
-    -convert) [ $# -ge 2 ] || { usage >&2; exit 1; }; op=convert; fmt=$2; shift 2 ;;
-    -o) [ $# -ge 2 ] || { usage >&2; exit 1; }; out=$2; shift 2 ;;
-    -r) pretty=1; shift ;;
-    -s) shift ;;
-    --) shift; break ;;
+    -lint) op=lint; shift; n=$((n - 1)) ;;
+    -p|-print) op=print; shift; n=$((n - 1)) ;;
+    -convert) [ $n -ge 2 ] || { usage >&2; exit 1; }; op=convert; fmt=$2; shift 2; n=$((n - 2)) ;;
+    -o) [ $n -ge 2 ] || { usage >&2; exit 1; }; out=$2; shift 2; n=$((n - 2)) ;;
+    -r) pretty=1; shift; n=$((n - 1)) ;;
+    -s) shift; n=$((n - 1)) ;;
+    --) shift; n=$((n - 1)); while [ $n -gt 0 ]; do set -- "$@" "$1"; shift; n=$((n - 1)); done ;;
     -*) echo "plutil: unknown option $1" >&2; usage >&2; exit 1 ;;
-    *) break ;;
+    *) set -- "$@" "$1"; shift; n=$((n - 1)) ;;
   esac
 done
 [ -n "$op" ] && [ $# -gt 0 ] || { usage >&2; exit 1; }
 case $fmt in ''|json|xml1|binary1) ;; *) echo "plutil: unknown format $fmt (json, xml1, binary1)" >&2; exit 1 ;; esac
 # the flat XML plists of `defaults` need no python3 (it may be a big first download); others go to python3 when there is one
+D=/usr/local/bin/defaults; [ -f "$D" ] || D=${0%/*}/defaults
+isflat() { [ -f "$1" ] && ! grep -q '<data>\|<date>' "$1" && sh "$D" --flat "$1"; }
 flat=1
-for f in "$@"; do grep -q '<plist' "$f" 2>/dev/null && ! grep -q '<array\|<data>\|<date>' "$f" && [ "$(grep -c '<dict' "$f")" -le 1 ] || flat=; done
+for f in "$@"; do isflat "$f" || flat=; done
 if [ -z "$flat" ] && command -v python3 >/dev/null 2>&1; then
   exec python3 - "$op" "$fmt" "$out" "$pretty" "$@" <<'PY'
-import sys, plistlib, json, datetime, base64
+import sys, os, shutil, plistlib, json, datetime, base64
 op, fmt, out, pretty, files = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5:]
 def jsonable(v):
     if isinstance(v, dict): return {k: jsonable(x) for k, x in v.items()}
@@ -62,20 +66,41 @@ for f in files:
         else: b = plistlib.dumps(data, fmt=plistlib.FMT_BINARY if fmt == "binary1" else plistlib.FMT_XML)
         if dst is None: sys.stdout.buffer.write(b)
         else:
-            with open(dst, "wb") as h: h.write(b)
+            if os.path.exists(dst) and not os.path.isfile(dst): # /dev/stdout, a pipe
+                with open(dst, "wb") as h: h.write(b)
+                continue
+            dst = os.path.realpath(dst); tmp = "%s.tmp.%d" % (dst, os.getpid()) # a full disk must not cut the old file
+            try:
+                with open(tmp, "wb") as h: h.write(b)
+                if os.path.exists(dst): shutil.copymode(dst, tmp)
+                os.replace(tmp, dst)
+            except OSError as e:
+                if os.path.exists(tmp): os.unlink(tmp)
+                print("plutil: %s: %s" % (dst, e), file=sys.stderr); sys.exit(1)
 sys.exit(rc)
 PY
 fi
 # without python3: the flat XML plists of `defaults`
-D=/usr/local/bin/defaults
+put() { # stdin -> file $1, whole or not at all
+  if [ -e "$1" ] && [ ! -f "$1" ]; then cat > "$1"; return; fi
+  t=$(readlink -f "$1") || t=$1
+  cat > "$t.tmp.$$" && mv "$t.tmp.$$" "$t" || { rm -f "$t.tmp.$$"; return 1; }
+}
 rc=0
 for f in "$@"; do
   if ! grep -q '<plist' "$f" 2>/dev/null; then
     if head -c 8 "$f" 2>/dev/null | grep -q bplist; then echo "plutil: $f is a binary plist: apk add python3 to read it" >&2; else echo "$f: not a property list" >&2; fi
     rc=1; continue
   fi
+  if ! isflat "$f"; then
+    case $op$fmt in
+      lint) if tail -n 3 "$f" | grep -q '</plist>'; then echo "$f: OK (nested: apk add python3 for a full check)"; else echo "$f: unexpected end of file"; rc=1; fi; continue ;;
+      convertxml1) ;;
+      *) echo "plutil: $f has nested values: apk add python3 to read it" >&2; rc=1; continue ;;
+    esac
+  fi
   case $op in
-    lint) if grep -q '<array\|<dict>.*<dict>' "$f" || [ "$(grep -c '<dict' "$f")" -gt 1 ]; then echo "$f: OK (nested: apk add python3 for a full check)"; else echo "$f: OK"; fi ;;
+    lint) echo "$f: OK" ;;
     print) sh $D read "$f" ;;
     convert)
       case $fmt in
@@ -90,8 +115,8 @@ for f in "$@"; do
                 else { v = t; gsub(/<[^>]*>/, "", v) }
                 o = o (n++ ? "," : "") q(k) ":" v } }
             END { print "{" o "}" }' "$f")
-          if [ "$out" = - ]; then printf '%s\n' "$j"; else printf '%s\n' "$j" > "${out:-$f}"; fi ;;
-        xml1) [ -z "$out" ] || [ "$out" = "$f" ] || cp "$f" "$out" ;;
+          if [ "$out" = - ]; then printf '%s\n' "$j"; else printf '%s\n' "$j" | put "${out:-$f}" || rc=1; fi ;;
+        xml1) if [ "$out" = - ]; then cat "$f"; elif [ -n "$out" ] && ! [ "$out" -ef "$f" ]; then put "$out" < "$f"; fi || rc=1 ;;
         binary1) echo "plutil: binary1 needs python3 (apk add python3)" >&2; rc=1 ;;
       esac ;;
   esac
