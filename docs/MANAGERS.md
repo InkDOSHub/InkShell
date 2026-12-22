@@ -72,3 +72,18 @@ Você é o TRABALHADOR (W) do InkShell (InkDOSHub/InkShell), abaixo do gerente (
 4. Revise com cuidado: entender antes de mudar, achado só é "confirmado" com teste que falha antes do conserto, 1 conserto por PR.
 5. Não fale com o dono: tudo vai para o gerente pela #694. Commits, PRs e docs em inglês.
 ```
+
+## Rules for many workers (owner 22/12: "cada um dando o feedback externo para o outro")
+- **Evidence, not claims.** Every DONE / number names the CI run id (or job id) and the line it comes from. M (or S) opens at least
+  one log per DONE before merging. Numbers from one CI run are noise: speed claims need same-run A/B, median of 3.
+- **Second opinion.** Every page/engine/disk/network PR gets a short review comment from another worker
+  (`[Wn→M] REVIEW #PR: ok` or the problem) before M merges. Pick the worker whose files are nearest; it is a read, not a rewrite.
+- **Objections go up.** Any session may post `[Wn→M] OBJECT ITEM: ...` (or `[S→M] OBJECT`) when a brief, a merge, a number or a
+  decision of M/S looks wrong. M answers each one in the channel (accept, or why not, with data). Silence is not agreement.
+- **CI budget.** The account runs about 20 jobs at once; more wait in the queue and slow every item. Matrices: at most 8 jobs
+  each, at most 2 big matrices at a time; full sweeps (CTS-ALL, PKG-SWEEP full, JIT-FUZZ long) only 00h-07h São Paulo.
+- **Runners are not the device.** CI is x86-64 Linux with headless Chromium / Playwright WebKit. A result there is a hint for
+  iPhone Safari, not proof; device-only claims (memory, Metal, jetsam, speed on A-series) stay "to confirm on device".
+- **Version bumps.** Take main, then run `BASE=origin/main node tools/check-versions.mjs` (without BASE a collision is not seen).
+- **Merge train.** Small page PRs that are ready and reviewed are put by M in one branch with one version bump and one full CI
+  run. A worker may put related fixes in one PR, one commit each, when they share a served file (`overlay.tar`, `app.js`).

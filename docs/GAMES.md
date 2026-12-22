@@ -19,7 +19,7 @@ wland gzdoom -iwad /usr/share/games/doom/freedoom2.wad -width 640 -height 400 -w
 - `+r_scene_multithreaded 0 +gl_multithread 0` (PERF-CPU2, 21/12): with these on, GZDoom's main thread spins on an
   atomic (`ldar`) waiting for a worker; with 1 vCPU (the default) the worker only runs when the spin's time slice ends.
   Off: the spin is gone, engine samples per frame 17 to 12 (-30%), gzdoom CPU 87 to 78 ms per frame [CI-Chromium].
-- `-nosound`: sound needs `?snd=1` (item GAME-SOUND, not merged yet).
+- `-nosound`: for sound, open the page with `?snd=1` and leave this out. The cost is a fixed amount per second of audio (OpenAL's reverb and output stage, plus the music synth), and it is high: in CI (GAME-SOUND, Freedoom MAP01, 640x400, WebGPU on SwiftShader, 1 guest CPU) gzdoom went from 7% to 95-98% of the guest CPU, with gaps in the audio.
 - `+vid_fps 1`: the fps counter on screen.
 
 ## 3. Measure (paste, then send the last lines)

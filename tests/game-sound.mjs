@@ -3,6 +3,7 @@
 //   quiet: no ?snd, gzdoom -nosound (today's baseline fps)
 //   noisy: no ?snd, gzdoom with sound (what the guest prints today: the ALSA noise)
 //   snd:   ?snd=1 (the engine's sound card + createAudioOut), gzdoom with sound
+//   lib:   as snd, with libopenal rebuilt by tests/openal-cost/build.sh (OALLIB); cfg: OpenAL's limiter and dither off; libcfg: both
 //   lo:    as snd, with +snd_samplerate 22050 (half the mixing work); a suffix like -b repeats a variant (CI frame rates are noisy)
 // Each: what the guest sees (/dev/snd, /proc/asound/cards, aplay -l), a 1 s tone with speaker-test, gzdoom's first sound lines,
 // frames/s over 30 s (Wayland commits) and the audio that reached the page (window.__uk.sound: chunks, frames, non-silent frames).
@@ -97,7 +98,7 @@ try {
     const probe = await run(`echo DEV $(ls /dev/snd 2>&1 | tr '\\n' ' '); echo CARDS $(cat /proc/asound/cards 2>&1 | tr '\\n' ' ' | cut -c1-160); aplay -l 2>&1 | head -4 | sed 's/^/APLAY /'; ls /usr/lib/libopenal* /usr/share/alsa/alsa.conf 2>&1 | sed 's/^/LIB /'`, 60000);
     row.probe = probe.out.trim().split('\n').filter((l) => /^(DEV|CARDS|APLAY|LIB)/.test(l)).join('\n');
     console.log(`PROBE ${v}:\n${row.probe}`);
-    ok(`${v}: guest sound probe`, /DEV/.test(probe.out), row.probe.split('\n')[0] || last(probe.out, 2));
+    ok(`${v}: guest sound probe (card only with ?snd=1)`, /DEV/.test(probe.out) && /pcmC0D0p/.test(row.probe) === SNDV.test(v), row.probe.split('\n')[0] || last(probe.out, 2));
     const s0 = await snd();
     const tone = await run('speaker-test -t sine -f 440 -l 1 -P 2 > /tmp/st.txt 2>&1; echo STRC=$?; tail -3 /tmp/st.txt', 90000);
     const s1 = await snd();

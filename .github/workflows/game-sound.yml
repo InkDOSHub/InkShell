@@ -3,8 +3,9 @@ name: GAME-SOUND GZDoom with sound (?snd=1, audio reaching the page, fps)
 on:
   push:
     branches: ['claude/game-sound-*']
-    paths: ['tests/game-sound.mjs', '.github/workflows/game-sound.yml', 'unkernel.js']
+    paths: ['tests/game-sound.mjs', '.github/workflows/game-sound.yml']
   workflow_dispatch:
+concurrency: { group: '${{ github.workflow }}-${{ github.ref }}', cancel-in-progress: true }
 jobs:
   lib:
     runs-on: ubuntu-24.04-arm
@@ -16,7 +17,7 @@ jobs:
         with: { name: libopenal, path: tests/openal-cost/out/o3na/libopenal.so.1 }
   game-sound:
     needs: lib
-    strategy: { fail-fast: false, matrix: { rep: [1, 2, 3], v: ["quiet,snd,lib,libcfg"] } }
+    strategy: { fail-fast: false, matrix: { v: ["quiet,snd,lib"] } }
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     steps:

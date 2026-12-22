@@ -29,6 +29,9 @@ jobs:
       - name: WASM exnref fallback (item 89)
         timeout-minutes: 2
         run: set -o pipefail; node tests/exnref-fallback.mjs 2>&1 | tee -a test.log
+      - name: Save changes .tar keeps long and accented names (CLEANUP-TAR)
+        timeout-minutes: 2
+        run: set -o pipefail; node tests/tar-of.mjs 2>&1 | tee -a test.log
       - name: Summary
         if: always()
         run: |
@@ -39,6 +42,11 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
+        with: { fetch-depth: 0 } # CLEANUP-VER compares with the PR's base
+      - name: Served files have one ?v=, and a changed one a new ?v= (CLEANUP-VER)
+        run: |
+          if [ -n "${{ github.base_ref }}" ]; then export BASE=origin/${{ github.base_ref }}; fi
+          node tools/check-versions.mjs
       - name: Check overlay/etc/inksoc/wasm-catalog
         run: sh tools/check-wasm-catalog.sh
       - name: overlay.tar matches overlay/

@@ -1,0 +1,35 @@
+# mutant 3a with setFpRes in place of setVq: correct again
+# expect: pass
+diff --git a/src/a64/jit/vec.zig b/src/a64/jit/vec.zig
+index 45e61e7..c8b40b1 100644
+--- a/src/a64/jit/vec.zig
++++ b/src/a64/jit/vec.zig
+@@ -380,7 +380,18 @@ fn arith(raw: u32) ?V {
+             if (bits(raw, 16, 12) != 0b11011 or bit(raw, 29) or bits(raw, 23, 22) != 3) return null;
+             return regs3(raw, .paird);
+         }
+-        if (raw & 0xdf3e_0c00 == 0x5e20_0800) return scalarMisc(raw);
++        if (raw & 0xdf3e_0c00 == 0x5e20_0800) {
++            // FCVT{N,M,P,A}{S,U} (scalar) through the vector path
++            const w = (raw & ~@as(u32, 1 << 28)) | (1 << 30);
++            if (raw & (1 << 22) != 0 or raw & (1 << 23) == 0) if (miscFp(w)) |x| if (x.k == .fp_cvti) {
++                var v = x;
++                v.q = false;
++                v.sh = 1;
++                v.imm = raw;
++                return v;
++            };
++            return scalarMisc(raw);
++        }
+         if (raw & 0xdf80_0400 == 0x5f00_0400) return shiftImm(raw, true);
+         if (raw & 0xdf3e_0c00 == 0x5e20_0800) return scalarMiscFp(raw);
+         if (raw & 0xdf00_0400 == 0x5f00_0000) return scalarByElemFp(raw);
+@@ -3857,7 +3868,7 @@ fn emitFpCvti(e: *Emit, v: V, at: At) void {
+         e.get(r_loc);
+         e.vop(if (unsigned) cm.S.i32x4_trunc_sat_f32x4_u else cm.S.i32x4_trunc_sat_f32x4_s);
+     }
+-    cm.setVq(e, v.d, v.q);
++    setFpRes(e, v);
+     e.get(r_loc);
+     e.get(a_loc);
+     e.vop(if (dbl) cm.S.f64x2_ne else cm.S.f32x4_ne);

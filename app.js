@@ -205,7 +205,7 @@ async function selfTest(full) {
     if (full || ST_SMALL) {
     save('rest 20 s'); await new Promise((x) => setTimeout(x, 20000));
     save('room probe 0 MB');
-    const room = await new Promise((res) => { const c = new Worker('probe-worker.js?v=1'); const end = (v) => { c.terminate(); res(v); }; const to = setTimeout(() => end({ mb: 0, err: 'timeout' }), 300000);
+    const room = await new Promise((res) => { const c = new Worker('probe-worker.js?v=2'); const end = (v) => { c.terminate(); res(v); }; const to = setTimeout(() => end({ mb: 0, err: 'timeout' }), 300000);
       c.onmessage = (ev) => { const d = ev.data; if (d.type !== 'calib') return; if (d.done) { clearTimeout(to); end(d); } else save('room probe ' + (d.mb - 1) + ' MB (the page asked Safari for that much more)'); };
       c.onerror = () => { clearTimeout(to); end({ mb: 0, err: 'error' }); }; c.postMessage({ type: 'calibrate', maxMb: ST_SMALL ? 256 : 4096 }); });
     r.steps.push({ name: 'room probe', room: Math.max(0, (room.mb || 1) - 1), capped: !!room.capped, ok: !room.err, why: room.err || '' });
@@ -509,7 +509,7 @@ function ukEngine() {
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
   const ss = (f) => { try { return f(sessionStorage); } catch (e) { return null; } };
   let leaving = false; addEventListener('pagehide', () => { leaving = true; }, { once: true });
-  import('./unkernel.js?v=291').then((mod) => {
+  import('./unkernel.js?v=293').then((mod) => {
     ss((s) => s.removeItem('uk-import-retry'));
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);
@@ -1517,18 +1517,29 @@ const overlays = () => (window.__uk && window.__uk.overlays) || {};
 const refreshSave = () => { const b = $('msave'); if (b) b.hidden = !Object.keys(overlays()).length; };
 setInterval(refreshSave, 2000);
 function tarOf(items) { // ustar, files only; items = [{ name, data: Uint8Array }]
+  // CLEANUP-TAR: a name over 100 bytes (long, or accented: UTF-8 bytes) goes in a POSIX pax "path" record before its file
+  // (GNU tar, bsdtar on macOS/iOS, BusyBox read it); the old prefix split counted characters, not bytes, and cut names
   const enc = new TextEncoder(), parts = [];
   const oct = (n, w) => n.toString(8).padStart(w - 1, '0') + '\0';
-  for (const it of items) {
-    const h = new Uint8Array(512), nm = enc.encode(it.name.replace(/^\/+/, ''));
-    let name = nm, prefix = new Uint8Array(0);
-    if (nm.length > 100) { const i = it.name.replace(/^\/+/, '').lastIndexOf('/', 154); if (i > 0) { prefix = enc.encode(it.name.replace(/^\/+/, '').slice(0, i)); name = enc.encode(it.name.replace(/^\/+/, '').slice(i + 1)); } }
+  const pad = (n) => new Uint8Array((512 - n % 512) % 512);
+  const head = (name, size, type) => {
+    const h = new Uint8Array(512);
     h.set(name.subarray(0, 100), 0); h.set(enc.encode(oct(0o644, 8)), 100); h.set(enc.encode(oct(0, 8)), 108); h.set(enc.encode(oct(0, 8)), 116);
-    h.set(enc.encode(oct(it.data.length, 12)), 124); h.set(enc.encode(oct(Math.floor(Date.now() / 1000), 12)), 136);
-    h.set(enc.encode('        '), 148); h[156] = 48; h.set(enc.encode('ustar\0' + '00'), 257); h.set(prefix.subarray(0, 155), 345);
+    h.set(enc.encode(oct(size, 12)), 124); h.set(enc.encode(oct(Math.floor(Date.now() / 1000), 12)), 136);
+    h.set(enc.encode('        '), 148); h[156] = type; h.set(enc.encode('ustar\0' + '00'), 257);
     let sum = 0; for (const b of h) sum += b;
     h.set(enc.encode(sum.toString(8).padStart(6, '0') + '\0 '), 148);
-    parts.push(h, it.data, new Uint8Array((512 - it.data.length % 512) % 512));
+    return h;
+  };
+  for (const it of items) {
+    const nm = enc.encode(it.name.replace(/^\/+/, ''));
+    if (nm.length > 100) { // record = "LEN path=NAME\n", LEN counts its own digits
+      const body = ' path=' + it.name.replace(/^\/+/, '') + '\n', bl = enc.encode(body).length;
+      let n = bl + 1; while (String(n).length + bl !== n) n++;
+      const rec = enc.encode(n + body);
+      parts.push(head(enc.encode('PaxHeader/' + (it.name.split('/').pop() || 'file')).subarray(0, 100), rec.length, 120), rec, pad(rec.length));
+    }
+    parts.push(head(nm, it.data.length, 48), it.data, pad(it.data.length));
   }
   parts.push(new Uint8Array(1024));
   return new Blob(parts, { type: 'application/x-tar' });
