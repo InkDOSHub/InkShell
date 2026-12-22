@@ -309,3 +309,43 @@ THIN removed the per-draw tracking, as planned. Whole 4 KiB pages then carry abo
 **What would move it further:**
 - the JIT2 memory work (docs/JIT-COST.md, ROSETTA-STUDY): loop versioning and the anon fast region lower the 6x on every guest memory operation, the ICD's included;
 - fewer Vulkan calls per draw, by the game: GZDoom binds two sets per draw.
+
+## Unmodified Alpine programs: guest vs native on the same machine (RAW-SET, 2026-12-22)
+
+The same Alpine 3.24 aarch64 packages, unchanged, run in the page's Linux and natively **on the same arm64 runner**, so the ratio is the cost of our engine and not of another CPU. This is not what a user meets first: InkShell installs WebAssembly builds of common tools, which are faster. It shows what a program gets when it runs raw, and it is the scoreboard for engine work (JIT2).
+
+**How.** `tests/raw-set.mjs` + `tests/raw-set/raw.sh`, workflow RAW-SET. The programs live in a clean Alpine root installed by Alpine's own `apk`, with an empty environment. A row counts only if the programs' sha256, the input and the output's checksum are the native ones. Median of 3 on each machine, then the median over 6 machines (range in brackets). Runs 50946419708 and 50948049847, all 12 CPU jobs OK (29/29 checks each).
+
+**Times slower than native (smaller is better):**
+
+| Program | WebKit, default | WebKit, `?jit2=1` | Chromium, default | Chromium, `?jit2=1` |
+|---|---|---|---|---|
+| BusyBox `sh`, 600,000-step loop | 47x (40-56) | 36x (27-45) | 52x (50-59) | 47x (40-55) |
+| BusyBox `sh`, 1,000 short programs | 2.0x (1.9-2.5) | 2.2x (1.8-2.4) | 2.9x (2.8-3.2) | 2.9x (2.7-3.1) |
+| GNU `gzip -6`, 11 MB | 19x (16-22) | 14x (12-16) | 20x (20-21) | 18x (18-18) |
+| GNU `gzip -dc`, 8 x 11 MB | 9.1x (7.0-11) | 8.1x (5.9-10) | 13x (12-13) | 11x (11-12) |
+| Python 3.14 (words, JSON, queens, float loop) | 24x (23-26) | 20x (18-21) | 28x (27-29) | 24x (24-25) |
+| `7z a -mx=3`, one thread | 6.1x (4.7-7.5) | 5.6x (4.2-7.1) | 8.0x (6.6-9.2) | 7.4x (6.3-8.8) |
+| `7z x`, 6 times | 14x (11-16) | 8.9x (7.2-11) | 18x (17-18) | 13x (13-13) |
+| SQLite, 200,000 rows | 10x (9.9-11) | 7.9x (7.5-8.7) | 12x (11-13) | 9.4x (9.2-10) |
+| Game Boy emulator (Gambatte), 6,000 frames | 14x (11-17) | 12x (9.7-15) | 22x (22-22) | 19x (18-20) |
+| Game Boy Advance emulator (mGBA), 1,200 frames | 31x (27-36) | 19x (15-21) | 36x (35-37) | 24x (23-25) |
+
+**What it says:**
+- `?jit2=1` takes less time on everything but short programs, where it changes nothing clear. The largest gain is mGBA (-41% time in WebKit, -33% in Chromium), then `7z x` (-35% / -24%).
+- The guest shell loop is the worst case. A local profile puts its cost all over BusyBox (58%) and musl (42%), with no single hot spot.
+- In frames per second, default engine, medians: the Game Boy emulator makes about 750 (WebKit) and 480 (Chromium), the Game Boy Advance one about 67 and 51; a console shows about 60. With `?jit2=1`, the Game Boy Advance one makes about 112 and 78. This is emulation only, without a window or sound output.
+
+**Limits of this table.** The machines were of two kinds (Neoverse-N2 and V3). WebKit got 3 of each and Chromium 6 N2, so do not read the WebKit and Chromium columns against each other. The guest had 1 CPU. The emulator cores are Alpine's `libretro-gambatte` and `libretro-mgba`, driven by our small host (`tests/raw-set/lrhost.c`) because RetroArch installs 926 MB; the games are two zlib-licensed homebrews (Libbet and the Magic Floor, gbadev-containers), downloaded by the test. No phone or tablet was measured.
+
+**vkmark** (frames per second, bigger is better; Chromium, 3 machines, run 50948049847):
+
+| Scene | Ubuntu's vkmark, native SwiftShader, in a window | Guest, default | Guest, `?jit2=1` |
+|---|---|---|---|
+| vertex | 634 | 721 | 720 |
+| texture | 707 | 736 | 796 |
+| shading | 402 | 672 | 667 |
+| cube | 2055 | 929 | 939 |
+| desktop | 331 | 465 | 463 |
+
+All of it is drawn by SwiftShader on the CPU. The native column is a reference, not a ratio: it is another vkmark version and it also shows its frames in a window, while the guest's (Alpine's, unmodified) has none, which is why the guest can be ahead. Alpine's vkmark on native arm64 crashed in every scene with Mesa's lavapipe. The cube, the lightest scene, shows the cost per frame of our path: about 1.1 ms against 0.5 ms.

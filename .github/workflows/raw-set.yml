@@ -3,7 +3,7 @@ name: RAW-SET unmodified Alpine programs, guest vs native arm64 on the same mach
 # Both sides run on one ubuntu-24.04-arm runner: first native (Alpine container), then the page's Linux in the browser.
 on:
   push:
-    branches: ['claude/raw-set-*', 'claude/happy-albattani-41dujr']
+    branches: ['claude/raw-set-*']
     paths: ['tests/raw-set.mjs', 'tests/raw-set/**', '.github/workflows/raw-set.yml']
   workflow_dispatch:
     inputs:
