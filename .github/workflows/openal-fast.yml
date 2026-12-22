@@ -1,0 +1,25 @@
+name: OPENAL-FAST build and publish libopenal (LGPL, catalog)
+# Item OPENAL-FAST: tests/openal-cost/build.sh o3na on a native arm64 runner (Alpine 3.24 container), published once as the release
+# $TAG with its source; the catalog entry openal-fast points at it. A published release is never replaced: change TAG for a new build.
+on:
+  push:
+    branches: ['claude/openal-fast*']
+    paths: ['.github/workflows/openal-fast.yml', 'tests/openal-cost/build.sh']
+  workflow_dispatch:
+permissions: { contents: write }
+env: { TAG: wasm-tools-67-openal }
+concurrency: { group: openal-fast }
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - run: docker run --rm -v "$PWD:/w" alpine:3.24 sh /w/tests/openal-cost/build.sh o3na 2>&1 | tee b.log; grep -q '^OK o3na' b.log
+      - name: Publish ${{ env.TAG }} (once)
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then echo "$TAG already published"; exit 0; fi
+          mkdir rel; cp tests/openal-cost/out/o3na/libopenal.so.1 rel/libopenal-1.25.2-aarch64.so; cp tests/openal-cost/out/src-*.tar.bz2 rel/; cp tests/openal-cost/build.sh rel/build-openal.sh
+          cd rel; sha256sum * > SHA256SUMS; cat SHA256SUMS; wc -c *
+          gh release create "$TAG" --target "$GITHUB_SHA" --title "OpenAL Soft for the catalog ($TAG)" --notes "libopenal-1.25.2-aarch64.so: OpenAL Soft 1.25.2 (LGPL-2.0-or-later, https://openal-soft.org; parts BSD-3-Clause and MIT, see COPYING, BSD-3Clause and LICENSE-pffft in the source) for Alpine Linux 3.24 aarch64, a separate replaceable shared library for the InkShell catalog (item OPENAL-FAST). src-openal-soft-1.25.2.tar.bz2 is the exact upstream source; build-openal.sh is the build. Changes: compiled with -O3 instead of -Os, and upstream's _GLIBCXX_ASSERTIONS definition removed from CMakeLists.txt (one sed line in build-openal.sh); no other source change. Not a WebAssembly program." *
