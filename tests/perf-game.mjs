@@ -120,7 +120,7 @@ try {
     ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 'pg-')), { headless: process.env.HEADED !== '1', viewport: { width: 1280, height: 900 }, args });
     const p = ctx.pages()[0] || await ctx.newPage();
     p.on('pageerror', (e) => console.log('PAGEERR', String(e).slice(0, 200)));
-    let icdLine = ''; p.on('console', (m) => { const t = m.text(); if (t.startsWith('[vk] icd')) icdLine = t.slice(0, 160); });
+    let icdLine = '', relayLine = ''; p.on('console', (m) => { const t = m.text(); if (t.startsWith('[vk] icd')) icdLine = t.slice(0, 160); if (t.startsWith('[net] wisp connected')) relayLine = t.slice(12).replace(/\?t=[^ ]*/, ''); }); // APK-SLOW: which relay carried the install
     p.on('dialog', (d) => d.accept().catch(() => {}));
     const screen = () => p.evaluate(() => { const b = term.buffer.active; let s = ''; for (let i = 0; i < b.length; i++) { const l = b.getLine(i); if (!l) continue; const t = l.translateToString(true); s += (l.isWrapped ? '' : '\n') + t; } return s; });
     let n = 0;
@@ -146,7 +146,7 @@ try {
     for (let i = 0; i < 20 && !(await run('echo READY$((40+2))', 20000)).out.includes('READY42'); i++) await p.waitForTimeout(2000);
     const jit = await p.evaluate(() => (window.__uk && window.__uk.jitTail) || '');
     const add = await run(`for i in 1 2 3 4 5; do apk add -q ${COMM} vulkan-loader gzdoom freedoom > /tmp/apk.txt 2>&1 && break; tail -2 /tmp/apk.txt; sleep 5; done; ls ${IWAD} && echo RC=0`, 2400000);
-    ok(`${v}: apk add gzdoom freedoom`, /RC=0/.test(add.out), `${add.s} s ${last(add.out, 2)}`);
+    ok(`${v}: apk add gzdoom freedoom`, /RC=0/.test(add.out), `${add.s} s ${last(add.out, 2)}; relay ${relayLine || '?'}`);
     const row = { v, jit };
     let gz = GZ;
     if (v === 'scan') { // tests/perf-game/kwspy.c built by the workflow (KWSPY_B64)

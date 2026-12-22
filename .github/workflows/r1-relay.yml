@@ -6,6 +6,9 @@ on:
   workflow_dispatch:
     inputs:
       raw_reps: { description: 'raw speed reps (R2b: 5)', default: '3' }
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: r1-relay-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
 jobs:
   r1:
     runs-on: ubuntu-24.04
