@@ -14,7 +14,7 @@
    through the guest channels (each byte that does leaves 2-3 bytes of garbage in WebKit, M16).
    Page parameters: ?mem=MiB (default 384), ?net=0, ?wisp=wss://..., ?data=0 (no persistent disk), ?ukmirror=0 (no
    stubs: apk downloads in the guest, as before). */
-import { createKernel, checkSupport, ConsoleRouter, encodeSnapshot, decodeSnapshot, formatProfile } from './vendor/unkernel/web.mjs?v=10';
+import { createKernel, checkSupport, ConsoleRouter, encodeSnapshot, decodeSnapshot, formatProfile, createAudioOut } from './vendor/unkernel/web.mjs?v=10';
 import { serveInkWasi, WORKER_URL } from './inkwasi.js?v=56';
 import { hostMount } from './mnt-fs.js?v=4';
 import { install as gcProbe } from './gcprobe.js?v=14';
@@ -67,7 +67,7 @@ function tzArgs() {
   } catch { return ''; }
 }
 const CONSOLE_USER = (new URLSearchParams(location.search).get('user') || 'root').replace(/[^a-z0-9_-]/g, '') || 'root';
-const OVERLAY = new URL('overlay.tar?v=191', location.href).href;
+const OVERLAY = new URL('overlay.tar?v=192', location.href).href;
 const MIRROR_TXT = new URL('catalog/mirror.txt?v=10', location.href).href;
 // DOOR-CACHE (owner 18/12: XeOS downloaded everything again at every reload): with no service worker controlling the page,
 // the page itself keeps its versioned files (?v=, ?sha=: the bytes never change) in the Cache Storage the service worker
@@ -1141,6 +1141,9 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
       try { restore = await snapLoad(); info.restoring.loadMs = Math.round(performance.now() - tr); }
       catch (e) { restoring = null; restore = undefined; dim('[the saved session could not be read (' + ((e && e.message) || e) + '): starting fresh]'); await snapDrop(); }
     }
+    // GAME-SOUND: the engine refuses a saved session when the devices differ, so a continued one keeps the sound card it was saved with
+    // (snap.json `snd`; saved by an older version, without it: no sound card), as mem and cpus; ?snd= counts at the next fresh start
+    const sndAsk = q.get('snd') === '1', snd = restoring ? restoring.snd === true : sndAsk;
     // DOOR-CACHE: with no service worker (XeOS) the SDK read the Alpine image in pieces from the internet at every start
     // (its range reads revalidate). Here the whole image (4 MB) comes from the page's mirror (mirrorFetch) and the SDK reads
     // its pieces from memory. Known by its SHA-256 (SNAP-SHA), so a saved session fits either way. ?ukblob=0: the network.
@@ -1196,6 +1199,9 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
         ...(q.get('ukprof') === '1' ? { profile: true } : {}),
         // ?ukjit=0: no JIT (every guest instruction interpreted), to measure what the JIT gives (PERF-CPU); ARCHITECTURE lists it
         ...(q.get('ukjit') === '0' ? { jit: false } : {}),
+        // GAME-SOUND: ?snd=1 gives the guest the engine's sound card (ALSA) and plays it with the engine's Web Audio sink (createAudioOut:
+        // starts at the first tap/key); window.__uk.sound counts what reaches the page (chunks, frames, non-silent frames) for the CI test
+        ...(snd ? { sound: ((o) => { const c = (info.sound = { out: o, chunks: 0, frames: 0, loud: 0, rate: 0 }); return { rate: o.rate, onState: (st, ev) => o.onState(st, ev), onChunk: (ch) => { c.chunks++; c.frames += ch.frames; c.rate = ch.format.rate; if (ch.data.some((x) => x !== 0)) c.loud += ch.frames; return o.onChunk(ch); } }; })(createAudioOut({ log: (m) => console.log(m) })) } : {}),
         cmdline: BOOT_CMDLINE + ' kw.user=' + CONSOLE_USER + tzArgs() + (q.get('wl') === '1' ? ' kw.wayland=1' : '') + jit2Args(), // DISP-WL: kw-wayland.sh gives shells the Wayland session // item ROOT (owner 6/12): the console opens as root; TZ: the browser's time zone
         consoleSize: size, ...(restore ? { restore } : {}),
         onOutput: (b) => { ioAt = performance.now(); router.write(b); if (stepProf) stepProf.out(b); },
@@ -1295,7 +1301,7 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
         if (restartInMemory('WebAssembly catalog not ready on the saved disk (' + why + ')')) return;
         info.wasi = why; dim('[WebAssembly catalog not ready: ' + why + ']');
       });
-    if (restoredBoot) { keepSwap = true; emit({ type: 'restored', at: restoring.at }); }
+    if (restoredBoot) { keepSwap = true; emit({ type: 'restored', at: restoring.at }); if (snd !== sndAsk) dim('[this session was saved with' + (snd ? '' : 'out') + ' sound: the sound change (?snd) applies at the next fresh start]'); }
     // OS-TZ: the console's login shell starts before inksoc-uk-setup puts the profile in place (first boot, or a profile changed by an
     // update): its time zone, colors, aliases and macOS forms were missing until the next boot. With nothing typed yet, that idle
     // shell (no child) is ended and init starts a new login shell, which reads the profile; its prompt is the clean last line.
@@ -1332,7 +1338,7 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
       const hold = (IOS || q.get('ukhold') === '1') && document.hidden;
       // the kernel stands still while commit runs: the count read at its end is the one of the snapshot (a fast commit waits for
       // the Worker's next count)
-      const commit = async (s) => { const t1 = performance.now(); const b = encodeSnapshot(s); mb = Math.round(b.byteLength / MiB); await snapWrite(b, { at: Date.now(), mem, cpus, swap: info.swapSpecs, engine: UK_VERSION }); const left = 700 - (performance.now() - t1); if (left > 0) await new Promise((r) => setTimeout(r, left)); snapW = diskW(); };
+      const commit = async (s) => { const t1 = performance.now(); const b = encodeSnapshot(s); mb = Math.round(b.byteLength / MiB); await snapWrite(b, { at: Date.now(), mem, cpus, snd, swap: info.swapSpecs, engine: UK_VERSION }); const left = 700 - (performance.now() - t1); if (left > 0) await new Promise((r) => setTimeout(r, left)); snapW = diskW(); };
       const back = (s, sig) => new Promise((res) => {
         if (!hold) { res('continue'); return; }
         const go = () => { if (!document.hidden) { document.removeEventListener('visibilitychange', go); res('continue'); } };
