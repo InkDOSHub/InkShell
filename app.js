@@ -602,7 +602,7 @@ function ukEngine() {
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
   const ss = (f) => { try { return f(sessionStorage); } catch (e) { return null; } };
   let leaving = false; addEventListener('pagehide', () => { leaving = true; }, { once: true });
-  import('./unkernel.js?v=322').then(async (mod) => {
+  import('./unkernel.js?v=323').then(async (mod) => {
     ss((s) => s.removeItem('uk-import-retry'));
     const t = dead ? null : await tails.start();
     if (dead) { tails.end(); return; }
