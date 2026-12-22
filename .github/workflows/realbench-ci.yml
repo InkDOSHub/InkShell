@@ -4,11 +4,14 @@ name: REALBENCH-CI
 on:
   push:
     paths: ['tests/realbench-ci.mjs', '.github/workflows/realbench-ci.yml', 'overlay/usr/local/bin/realbench', 'overlay/etc/inksoc/wasm-catalog']
-  workflow_dispatch:
+  workflow_dispatch: # FULLCHECK-PREP: page queries (engines) to compare on one machine, e.g. 'default jit2=1'
+    inputs:
+      queries: { description: 'page queries, space between: default jit2=1 jit2=1&kwemu=seats=12', default: 'default' }
+      reps: { description: 'rounds, engines interleaved (speed claims: 3)', default: '1' }
 jobs:
   realbench:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 140
     strategy:
       fail-fast: false
       matrix:
@@ -32,6 +35,6 @@ jobs:
           d=$RUNNER_TEMP/pw; mkdir -p $d
           cd $d && timeout 300 sh -c "npm i -s --no-save --no-package-lock playwright@${{ matrix.pw }} && npx playwright install --with-deps ${{ matrix.browser }}"
       - name: realbench [${{ matrix.browser }}]
-        timeout-minutes: 30
-        env: { PW: '${{ runner.temp }}/pw/node_modules/playwright/index.mjs', BROWSER: '${{ matrix.browser }}', LUA_TGZ: '${{ runner.temp }}/lua.tgz', NATIVE_RB: '${{ runner.temp }}/native.txt' }
-        run: timeout 1750 node tests/realbench-ci.mjs
+        timeout-minutes: 120
+        env: { PW: '${{ runner.temp }}/pw/node_modules/playwright/index.mjs', BROWSER: '${{ matrix.browser }}', LUA_TGZ: '${{ runner.temp }}/lua.tgz', NATIVE_RB: '${{ runner.temp }}/native.txt', QUERIES: "${{ github.event.inputs.queries || 'default' }}", REPS: "${{ github.event.inputs.reps || '1' }}", GATE: ref }
+        run: node tests/fullcheck.mjs realbench-ci

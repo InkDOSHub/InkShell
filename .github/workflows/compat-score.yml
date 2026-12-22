@@ -1,27 +1,31 @@
 name: COMPAT-SCORE Linux and macOS commands
 # Item COMPAT-SCORE (measure): everyday Linux and macOS Terminal commands run in the page, out of the box and after apk add.
 on:
-  push:
-    branches: ['claude/**']
-    paths: ['tests/compat-score.mjs', '.github/workflows/compat-score.yml', 'tests/compat/compat.sh']
   pull_request:
     paths: ['tests/compat-score.mjs', '.github/workflows/compat-score.yml', 'tests/compat/compat.sh']
-  workflow_dispatch:
+  workflow_dispatch: # FULLCHECK-PREP: page queries (engines) to compare on one machine, e.g. 'default jit2=1'
+    inputs:
+      queries: { description: 'page queries, space between: default jit2=1 jit2=1&kwemu=seats=12', default: 'default' }
+      browsers: { description: 'JSON list', default: '["webkit"]' }
+      reps: { description: 'rounds, engines interleaved', default: '1' }
 jobs:
   compat:
+    strategy:
+      fail-fast: false
+      matrix: { browser: "${{ fromJSON(github.event.inputs.browsers || '[\"webkit\"]') }}" }
     runs-on: ubuntu-24.04
-    timeout-minutes: 70
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with: { node-version: 24 }
-      - name: Playwright 1.65.1 (WebKit)
+      - name: Playwright 1.65.1
         timeout-minutes: 12
-        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
-      - name: COMPAT-SCORE [CI-WebKit]
-        timeout-minutes: 55
-        env: { BROWSER: webkit }
-        run: timeout 3250 node tests/compat-score.mjs 2>&1 | tee compat.log; grep -q 'RESULT OK' compat.log
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps ${{ matrix.browser }}'
+      - name: COMPAT-SCORE [${{ matrix.browser }}]
+        timeout-minutes: 165
+        env: { BROWSER: '${{ matrix.browser }}', QUERIES: "${{ github.event.inputs.queries || 'default' }}", REPS: "${{ github.event.inputs.reps || '1' }}", GATE: ref }
+        run: set -o pipefail; node tests/fullcheck.mjs compat-score 2>&1 | tee compat.log
       - name: Summary
         if: always()
-        run: sed -n '/=== SUMMARY ===/,$p' compat.log | tail -n 110
+        run: sed -n '/=== SUMMARY ===/,$p' compat.log | tail -n 150
