@@ -1,10 +1,11 @@
 name: JIT-FUZZ random A64 programs, the engine's JIT against its interpreter (tests/jit-fuzz)
-# Manual, a long run (8 jobs): only 00h-07h Sao Paulo (docs/MANAGERS.md, CI budget). docs/JIT-FUZZ.md has the method.
+# Manual, a long run (8 jobs in V8 + 2 in WebKit's JavaScriptCore): only 00h-07h Sao Paulo (docs/MANAGERS.md, CI budget). docs/JIT-FUZZ.md has the method.
 on:
   workflow_dispatch:
     inputs:
       minutes: { description: 'Fuzzing time per job (minutes)', default: '20' }
       seed: { description: 'First seed (empty: from the run number, so every run tries new programs)', default: '' }
+      jobs: { description: 'all, or jsc: only the two WebKit jobs', default: all }
 permissions: { contents: read }
 env:
   FUZZ_SRC: ${{ github.workspace }}/../jit-fuzz
@@ -18,16 +19,20 @@ jobs:
         with: { version: 0.16.0 }
       - uses: actions/setup-node@v5
         with: { node-version: 24 }
-      - run: tests/jit-fuzz/run.sh build base && tests/jit-fuzz/run.sh build jit2 && mkdir wasm && cp "$FUZZ_SRC"/out/* wasm/
+      - run: >
+          tests/jit-fuzz/run.sh build base && tests/jit-fuzz/run.sh build jit2 &&
+          tests/jit-fuzz/run.sh page base && tests/jit-fuzz/run.sh page jit2 && tests/jit-fuzz/run.sh page-mutants && mkdir wasm && cp "$FUZZ_SRC"/out/* wasm/
       - uses: actions/upload-artifact@v4
         with: { name: wasm, path: wasm, retention-days: 7 }
       - name: Planted bugs
+        if: inputs.jobs != 'jsc'
         run: |
           set -o pipefail
           tests/jit-fuzz/run.sh mutants 120 2>&1 | tee mutants.txt
           sed -n '/=== SUMMARY ===/,$p' mutants.txt >> "$GITHUB_STEP_SUMMARY"
   fuzz:
     needs: build
+    if: inputs.jobs != 'jsc'
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     strategy:
@@ -59,8 +64,47 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'fuzz-${{ matrix.engine }}-${{ matrix.part }}', path: json, retention-days: 30 }
+  jsc: # the page's build in WebKit, and the same programs in V8. arm64 is the back end of an iPhone's JavaScriptCore
+    needs: build
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - uses: actions/download-artifact@v5
+        with: { name: wasm, path: wasm }
+      - run: |
+          mkdir -p "$FUZZ_SRC/out" && cp wasm/* "$FUZZ_SRC/out/"
+          npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit
+      - name: Planted bugs
+        run: |
+          set -o pipefail
+          tests/jit-fuzz/run.sh jsc-mutants 90 2>&1 | tee mutants.txt
+          sed -n '/=== SUMMARY ===/,$p' mutants.txt >> "$GITHUB_STEP_SUMMARY"
+      - name: Fuzz
+        if: ${{ !cancelled() }}
+        env:
+          MINUTES: ${{ inputs.minutes || '20' }}
+          SEED: ${{ inputs.seed }}
+        run: |
+          seed=${SEED:-$((GITHUB_RUN_NUMBER * 1000))} rc=0
+          for engine in base jit2; do for mode in cold hot omg; do
+            tests/jit-fuzz/run.sh jsc $engine $mode --seed $seed --seconds $((MINUTES * 10)) > fuzz.txt 2>&1 || rc=1
+            head -c 100000 fuzz.txt; tac fuzz.txt | sed '/=== SUMMARY ===/q' | tac >> "$GITHUB_STEP_SUMMARY"
+            cat fuzz.txt >> all.txt
+          done; done
+          mkdir -p json && cp "$FUZZ_SRC"/out/jsc-*.json all.txt json/
+          exit $rc
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'fuzz-jsc-${{ matrix.runner }}', path: json, retention-days: 30 }
   summary:
-    needs: [build, fuzz]
+    needs: [build, fuzz, jsc]
     if: always() && needs.build.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 10

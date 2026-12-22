@@ -343,7 +343,7 @@ fn program(r: std.Random) Prog {
         p.w[p.n] = oneWord(r, th, &p.form[p.n]);
         p.n += 1;
     }
-    if (chance(r, 25)) {
+    if (hot > 0 or chance(r, 25)) {
         p.loop = true;
         p.w[p.n] = 0xd100_0400 | 28 << 5 | 28; // sub x28, x28, #1
         p.w[p.n + 1] = 0xb500_0000 | (0 -% @as(u32, @intCast(p.n + 1)) & 0x7ffff) << 5 | 28; // cbnz x28, start
@@ -412,6 +412,64 @@ fn state(r: std.Random, s: *State) void {
     s.tlb = @intCast(r.uintLessThan(u32, 3));
 }
 
+// ---- for a second engine (jsc.mjs) ------------------------------------------------
+
+/// One hash per case (index: case & 255) of the interpreter's state at every
+/// stop: two wasm engines that run the same cases must get the same.
+var hashes: [256]u64 = @splat(0);
+export fn fz_hashes() [*]u64 {
+    return &hashes;
+}
+/// Passes of a loop in the first states of a program, before the ordinary
+/// ones (0: none), so that the engine's optimizing tier compiles the block.
+var hot: u32 = 0;
+export fn fz_hot(n: u32) void {
+    hot = n;
+}
+/// Print every stop (to compare two engines line by line).
+var verbose: bool = false;
+export fn fz_verbose(on: u32) void {
+    verbose = on != 0;
+}
+
+fn mix(h: *u64, x: u64) void {
+    h.* = std.math.rotl(u64, h.* ^ x, 23) *% 0x9e37_79b9_7f4a_7c15;
+}
+fn mixBytes(h: *u64, b: []const u8) void {
+    var i: usize = 0;
+    while (i + 8 <= b.len) : (i += 8) mix(h, std.mem.readInt(u64, b[i..][0..8], .little));
+}
+fn hashStop(d: *const Diff) void {
+    const m = &ms[1];
+    const h = &hashes[@intCast(cur_case & 255)];
+    mix(h, d.kr);
+    mix(h, m.cpu.icount);
+    mixBytes(h, std.mem.asBytes(&m.regs));
+    if (d.kr != mach.EV_BUDGET) {
+        mix(h, m.cpu.ev.addr);
+        mix(h, m.cpu.ev.insn);
+    }
+    for (0..npages) |k| mixBytes(h, m.bytes(page_pa[1][k]));
+    if (!verbose) return;
+    print("stop {d} event {d} icount {d} pc {x} nzcv {x} fpcr {x} fpsr {x} hash {x}\n", .{ d.stop, d.kr, m.cpu.icount, m.regs.pc, m.regs.nzcv, m.regs.fpcr, m.regs.fpsr, h.* });
+    for (m.regs.x, 0..) |x, k| print(" x{d}={x}", .{ k, x });
+    print("\n", .{});
+    for (m.regs.v, 0..) |v, k| print(" v{d}={x:0>32}\n", .{ k, v });
+}
+
+/// Whether the interpreter alone gets through 2,000 passes of the program's
+/// loop from this state (no fault, no way out of the loop). load() first.
+fn loops(s: *const State) bool {
+    const m = &ms[1];
+    for (0..npages) |k| @memcpy(m.bytes(page_pa[1][k]), &fill[(s.fill +% k *% 3) & 7]);
+    m.regs = s.regs;
+    m.regs.x[28] = 2000;
+    kwemu.clearReservation(m.cpu);
+    const ev = m.runRef(2000 * (max_words + 2));
+    m.cpu.icount = 0;
+    return ev == mach.EV_SYSCALL and m.regs.x[28] == 0;
+}
+
 // ---- running -------------------------------------------------------------------
 
 fn load(p: *const Prog) void {
@@ -471,9 +529,10 @@ fn runState(p: *const Prog, s: *const State, count: bool) Diff {
     const T = &ms[0];
     const R = &ms[1];
     const start = T.cpu.icount;
+    const limit: u64 = if (s.regs.x[28] > 100 and hot > 0) @as(u64, hot) * max_words else budget;
     var d: Diff = .{};
     while (d.stop < 12) : (d.stop += 1) {
-        const left = budget -| (T.cpu.icount - start);
+        const left = limit -| (T.cpu.icount - start);
         if (left == 0) break;
         const from = T.cpu.icount;
         d.kt = T.run(left);
@@ -485,7 +544,10 @@ fn runState(p: *const Prog, s: *const State, count: bool) Diff {
         d.bad = d.kt != d.kr or T.cpu.icount != R.cpu.icount or delta > left or !bufs(&T.regs, &R.regs) or
             (d.kt != mach.EV_BUDGET and !bufs(&T.cpu.ev, &R.cpu.ev)) or pagesDiffer();
         if (monitorDiffers()) d.bad = true;
-        if (count) totals.events += 1;
+        if (count) {
+            totals.events += 1;
+            hashStop(&d);
+        }
         if (d.bad) return d;
         const pc = T.regs.pc;
         const at = (pc -% code_va) / 4;
@@ -677,13 +739,28 @@ export fn fz_run(seed: u64, from: u64, to: u64) u64 {
         cur_case = k;
         cur = if (fixed.n > 0) fixed else program(r);
         load(&cur);
+        var ready = false; // cur_state is one that loops
+        if (hot > 0 and !chance(r, 20)) search: for (0..20) |_| { // the rest: loops that end early, by a fault or a moving base
+            for (0..10) |_| {
+                state(r, &cur_state);
+                ready = loops(&cur_state);
+                if (ready) break :search;
+            }
+            if (fixed.n > 0) break;
+            cur = program(r);
+            load(&cur);
+        };
         totals.cases += 1;
         for (cur.w[0..cur.n], cur.form[0..cur.n]) |w, f| if (f < nforms) {
             reached[f] += 1;
             if (ownCode(w)) inlined[f] += 1;
         };
-        for (0..states) |_| {
-            state(r, &cur_state);
+        hashes[@intCast(k & 255)] = 0;
+        const warm: usize = if (hot > 0 and cur.loop) 1 else 0;
+        if (hot > 0) j.grow_threshold = if (r.boolean()) 16 else 32768; // blocks join regions early, or as shipped
+        for (0..warm + states) |n| {
+            if (n > 0 or !ready) state(r, &cur_state);
+            if (n < warm) cur_state.regs.x[28] = hot;
             if (!runState(&cur, &cur_state, true).bad) continue;
             totals.mismatches += 1;
             var p = cur;
@@ -702,9 +779,21 @@ export fn fz_run(seed: u64, from: u64, to: u64) u64 {
     return k;
 }
 
+/// The words of one case, without running it.
+export fn fz_show(seed: u64, k: u64) void {
+    var prng = std.Random.DefaultPrng.init(seed *% 0x9e37_79b9_7f4a_7c15 +% k);
+    cur = if (fixed.n > 0) fixed else program(prng.random());
+    cur_seed = seed;
+    cur_case = k;
+    showProgram("CASE");
+}
+
 /// After a trap in compiled code: what was running (a fresh instance is needed).
 export fn fz_trapped() void {
-    print("TRAP seed {d} case {d}\n  words", .{ cur_seed, cur_case });
+    showProgram("TRAP");
+}
+fn showProgram(comptime what: []const u8) void {
+    print(what ++ " seed {d} case {d}\n  words", .{ cur_seed, cur_case });
     for (cur.w[0..cur.n]) |w| print(" {x:0>8}", .{w});
     print("\n  forms", .{});
     for (cur.form[0..cur.n]) |f| print(" {d}", .{f});
