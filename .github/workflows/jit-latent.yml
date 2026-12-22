@@ -1,0 +1,21 @@
+name: JIT-LATENT the latent items of docs/JIT-REVIEW.md as kwemu tests (tests/jit-latent)
+# Runs kwemu's unit tests only (zig, no kernel build). Also on new jit2 patches: they must keep these three rules.
+on:
+  pull_request:
+    paths: ['tests/jit-latent/**', 'tools/jit2/patches/**', '.github/workflows/jit-latent.yml']
+  workflow_dispatch:
+jobs:
+  latent:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: mlugg/setup-zig@v2
+        with: { version: 0.16.0 }
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: Latent tests and their mutants
+        run: |
+          set -o pipefail
+          tests/jit-latent/run.sh 2>&1 | tee latent.txt
+          sed -n '/=== SUMMARY ===/,$p' latent.txt >> "$GITHUB_STEP_SUMMARY"

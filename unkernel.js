@@ -16,7 +16,7 @@
    stubs: apk downloads in the guest, as before). */
 import { createKernel, checkSupport, ConsoleRouter, encodeSnapshot, decodeSnapshot, formatProfile } from './vendor/unkernel/web.mjs?v=10';
 import { serveInkWasi, WORKER_URL } from './inkwasi.js?v=54';
-import { hostMount } from './mnt-fs.js?v=2';
+import { hostMount } from './mnt-fs.js?v=3';
 import { install as gcProbe } from './gcprobe.js?v=14';
 
 // CLEANUP-UA: one browser test for the whole file (it was written 4 ways; the vk clip one missed Chrome/Firefox on iOS,
