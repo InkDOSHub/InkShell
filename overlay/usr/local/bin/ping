@@ -31,7 +31,11 @@ case $count$dead in *[!0-9]*) echo "ping: invalid count or deadline" >&2; exit 2
 ns() { s=${1%%.*}; f=${1#"$s"}; f=${f#.}000000000; case $s$f in *[!0-9]*|'') echo "ping: invalid number: $1" >&2; exit 2 ;; esac; echo $(( ${s:-0} * 1000000000 + 1${f%"${f#?????????}"} - 1000000000 )); }
 ival_ns=$(ns "$ival") wait_s=${wait%%.*}; [ "${wait_s:-0}" -ge 1 ] 2>/dev/null || wait_s=1
 [ "$ival_ns" -ge 200000000 ] || { echo "ping: cannot flood; minimal interval allowed for user is 200ms" >&2; exit 2; }
-now() { { read -r _; read -r _; read -r _ _ t _; } < /proc/timer_list; }
+if { read -r _ < /proc/timer_list; } 2>/dev/null; then
+  now() { { read -r _; read -r _; read -r _ _ t _; } < /proc/timer_list; }
+else # not root: only /proc/uptime, in steps of 10 ms
+  now() { read -r t _ < /proc/uptime; t=${t%.*}${t#*.}0000000; }
+fi
 ms() { printf '%d.%d' $(($1 / 1000000)) $(($1 / 100000 % 10)); } # ns -> "12.3"
 d=$(mktemp -d /tmp/ping.XXXXXX) || exit 2
 np=
