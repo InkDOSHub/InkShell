@@ -33,10 +33,13 @@ function web() {
 const hits = new Map(); // requests per file name, to see what the second start still fetches
 // scripts, styles and overlay.tar that a start fetched (sw.js: the browser always asks; what Settings > Update itself fetches is not counted)
 let versioned = new Set();
+// WebKit asks the network, not the service worker, for what a program's Worker imports (wasi.js). As on main; not counted here
+const byWorker = (from) => WK && /^(ink)?wasi-worker\.js$/.test(from);
 const counted = (u, req) => /(?<!\/sw)\.(m?js|css|tar)$/.test(u.pathname) && u.searchParams.has('v') && !req.headers['x-ink-update'];
 const srv = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x'), p = path.join(root, decodeURIComponent(u.pathname));
-  if (counted(u, req) && fs.existsSync(p)) versioned.add(u.pathname.slice(1));
+  const from = path.basename(String(req.headers.referer || '').replace(/\?.*/, ''));
+  if (counted(u, req) && fs.existsSync(p) && !byWorker(from)) versioned.add(`${u.pathname.slice(1)} (for ${from || 'the page'})`);
   const n = path.basename(u.pathname); hits.set(n, (hits.get(n) || 0) + 1);
   if (!p.startsWith(root) || !fs.existsSync(p) || !fs.statSync(p).isFile()) { res.writeHead(404); res.end(); return; }
   const h = { 'content-type': TYPES[path.extname(p)] || 'application/octet-stream', 'cache-control': 'no-store' };
