@@ -1,0 +1,59 @@
+// TAR-GZ: the tar of the terminal with the catalog gzip installed. Every command must give the same files, output and
+// exit code as BusyBox tar alone, and gzip must be used only where it helps. Host only: BusyBox sh + the host's gzip.
+//   node tests/tar-gz.mjs
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+
+const root = path.resolve(import.meta.dirname, '..');
+let ok = 0, fail = 0;
+const lines = [];
+const check = (c, name, got) => { c ? ok++ : fail++; const l = (c ? 'OK   ' : 'FAIL ') + name; lines.push(l); console.log(l + (c ? '' : '\n     got: ' + JSON.stringify(got).slice(0, 900))); };
+const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'targz-')));
+const sh = (c, cwd = d) => { const r = spawnSync('sh', ['-c', c], { cwd, encoding: 'utf8' }); if (r.status) throw new Error(c + ': ' + r.stderr); return r.stdout; };
+// the dispatcher, cut out of inksoc-uk-setup, with its fixed paths moved into the test folder
+const stub = /cat > \/usr\/local\/sbin\/tar <<'STUB'\n([\s\S]*?)\nSTUB\n/.exec(fs.readFileSync(root + '/overlay/usr/local/sbin/inksoc-uk-setup', 'utf8'))[1];
+sh('mkdir -p r/bin r/usr/bin r/usr/local/bin gz w src/p/sub; ln -s "$(command -v busybox)" r/bin/busybox; ln -s busybox r/bin/tar');
+fs.writeFileSync(d + '/tar', stub.replace('#!/bin/busybox sh', '').replace(/([ (])(\/usr\/local\/bin|\/usr\/bin|\/bin)\//g, `$1${d}/r$2/`));
+fs.writeFileSync(d + '/r/usr/local/bin/gzip', `#!/bin/sh\necho used >> ${d}/used\nexec /usr/bin/env -i PATH=/usr/bin:/bin gzip "$@"\n`, { mode: 0o755 });
+fs.symlinkSync('../r/usr/local/bin/gzip', d + '/gz/gzip');
+
+const rnd = (n, s) => { const b = Buffer.alloc(n); for (let i = 0; i < n; i++) { s = (s * 1103515245 + 12345) & 0x7fffffff; b[i] = s >> 16; } return b; };
+for (let i = 0; i < 40; i++) fs.writeFileSync(`${d}/src/p/sub/f ${i}`, rnd(9000 + i, i + 1));
+fs.writeFileSync(d + '/src/p/run.sh', '#!/bin/sh\n', { mode: 0o755 }); fs.symlinkSync('run.sh', d + '/src/p/link');
+sh('tar -czf ../big.tgz p; tar -czf ../small.tar.gz p/run.sh p/link; tar -cf ../plain.tar p; cp ../plain.tar ../lie.tgz; cp ../big.tgz ../noext; cp ../big.tgz "../a b.tar.gz"; tar -cJf ../xz.tgz p; cp ../big.tgz ./-dash.tgz; mv ./-dash.tgz ..', d + '/src');
+const big = fs.readFileSync(d + '/big.tgz');
+fs.writeFileSync(d + '/cut.tgz', big.subarray(0, big.length >> 1));
+fs.writeFileSync(d + '/zeros.tgz', Buffer.concat([big, Buffer.alloc(2000)]));
+
+const go = (cmd, args, input) => {
+  fs.rmSync(d + '/w', { recursive: true, force: true }); fs.mkdirSync(d + '/w/out', { recursive: true }); fs.rmSync(d + '/used', { force: true });
+  const r = spawnSync('busybox', [...cmd, ...args], { cwd: d + '/w', input: input ? fs.readFileSync(d + '/' + input) : '', env: { PATH: d + '/gz:/usr/bin:/bin' }, timeout: 20000, maxBuffer: 1 << 26 });
+  return { rc: r.status, out: r.stdout.toString('latin1'), err: r.stderr.toString(), used: fs.existsSync(d + '/used'), tree: sh('find . -printf "%P %y %m %l\\n" | sort; find . -type f | sort | tr "\\n" "\\0" | xargs -0 -r md5sum', d + '/w') };
+};
+// [gzip used, arguments, stdin, arguments for BusyBox (some builds need the z)]; null: BusyBox itself runs gzip to pack
+const cases = [
+  [1, ['-xzf', '../big.tgz']], [1, ['xzf', '../big.tgz']], [1, ['xf', '../big.tgz'], '', ['xzf', '../big.tgz']], [1, ['-x', '-z', '-f', '../big.tgz']],
+  [1, ['-xvzf', '../big.tgz']], [1, ['tzf', '../big.tgz']], [1, ['-tvf', '../big.tgz'], '', ['-tvzf', '../big.tgz']], [1, ['-xzf', '../big.tgz', '-C', 'out']],
+  [1, ['-C', 'out', '-xzf', '../big.tgz']], [1, ['-xzC', 'out', '-f', '../big.tgz']], [1, ['-xzf', '../big.tgz', '--strip-components=1']],
+  [1, ['-xzf', '../big.tgz', 'p/run.sh', 'p/sub/f 3']], [1, ['-xzOf', '../big.tgz', 'p/run.sh']], [1, ['-xzpf', '../a b.tar.gz']],
+  [1, ['-xzf', '../noext']], [1, ['-xzf', '../big.tgz', 'not-there']], [1, ['-xzf', '../zeros.tgz']], [1, ['-xzf', '../big.tgz', '-C', 'no-dir']],
+  [1, ['xz'], 'big.tgz'], [1, ['-xzf', '-', '-C', 'out'], 'big.tgz'], [1, ['-xz', '-C', 'out'], 'big.tgz'],
+  [0, ['-xzf', '../small.tar.gz']], [0, ['-xf', '../plain.tar']], [0, ['-xf', '../lie.tgz']], [0, ['-xf', '../noext']], [0, ['-xf', '../xz.tgz']],
+  [0, ['-xzf', '../gone.tgz']], [0, ['-x'], 'plain.tar'], [0, ['-xzf']], [0, []], [null, ['-czf', 'n.tgz', '-C', '..', 'plain.tar']],
+  [0, ['-xzf', '../big.tgz', '--exclude=p/sub']], [0, ['-xzf', '../big.tgz', '-X', '/dev/null']], [0, ['--help']],
+];
+for (const [used, args, input, ref] of cases) {
+  const a = go(['tar'], ref || args, input), b = go(['sh', d + '/tar'], args, input), n = 'tar ' + args.join(' ') + (input ? ' < ' + input : '');
+  const same = (a.rc === 0) === (b.rc === 0) && a.tree.replace(/n\.tgz.*\n|.*n\.tgz\n/g, '') === b.tree.replace(/n\.tgz.*\n|.*n\.tgz\n/g, '') && a.out === b.out;
+  if (!(same && (used === null || b.used === !!used)) && !fail) console.log('first failure, sh -x:\n' + go(['sh', '-x', d + '/tar'], args, input).err.slice(-2500));
+  check(same && (used === null || b.used === !!used), `${n}: as BusyBox, gzip ${used === null ? 'by BusyBox' : used ? 'used' : 'not used'}`, { a: [a.rc, a.err], b: [b.rc, b.err], used: b.used, tree: a.tree === b.tree, out: a.out === b.out });
+}
+{ const b = go(['sh', d + '/tar'], ['-xzf', '../cut.tgz']); check(b.rc > 0 && b.err, 'a cut archive is an error', b); }
+{ const b = go(['sh', d + '/tar'], ['-xz'], 'cut.tgz'); check(b.rc > 0 && b.err, 'a cut archive on stdin is an error', b); }
+fs.rmSync(d + '/r/usr/local/bin/gzip');
+{ const b = go(['sh', d + '/tar'], ['-xzf', '../big.tgz']); check(b.rc === 0 && !b.used && /f 39/.test(b.tree), 'no catalog gzip: BusyBox alone', b.err); }
+fs.rmSync(d, { recursive: true, force: true });
+console.log(['=== SUMMARY ===', ...lines.filter((l) => l.startsWith('FAIL')), `OK ${ok} FAIL ${fail}`].join('\n'));
+process.exit(fail ? 1 : 0);
