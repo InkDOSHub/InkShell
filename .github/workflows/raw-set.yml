@@ -17,13 +17,10 @@ jobs:
         include:
           - { browser: chromium, part: cpu, machine: 1 }
           - { browser: chromium, part: cpu, machine: 2 }
-          - { browser: chromium, part: cpu, machine: 3 }
           - { browser: webkit, part: cpu, machine: 1 }
           - { browser: webkit, part: cpu, machine: 2 }
-          - { browser: webkit, part: cpu, machine: 3 }
           - { browser: chromium, part: vk, machine: 1 }
           - { browser: chromium, part: vk, machine: 2 }
-          - { browser: chromium, part: vk, machine: 3 }
     name: ${{ matrix.part }} ${{ matrix.browser }} (machine ${{ matrix.machine }})
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 90
