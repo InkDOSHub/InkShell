@@ -475,10 +475,10 @@ $('erase').onclick = () => { // item BF1/DATA-OPFS2: the saved disk is IndexedDB
             }
           }
         };
-        await rm('', 'inkshell-snap'); held = !await rm('kwdisk', 'kwdata-v1');
+        const snap = await rm('', 'inkshell-snap'), disk = await rm('kwdisk', 'kwdata-v1'); held = !snap || !disk;
       })
       .then(() => { try { const sw = navigator.serviceWorker && navigator.serviceWorker.controller; if (sw) sw.postMessage({ erased: true }); } catch (e) {} return self.caches ? caches.delete('inkshell-files-1') : null; }).catch(() => {}) // item OFFLINE1: kept kernel, image and programs: a clean start fetches them again
-      .then(() => { try { localStorage.removeItem('uk-disk-engine'); localStorage.removeItem('inksoc-data-backend'); } catch (e) {} $('data-text').textContent = held ? 'Saved disk NOT erased: this browser still has it open. Close other InkShell tabs, then press Erase again.' : 'Saved disk erased: the next start makes a clean one.'; });
+      .then(() => { try { localStorage.removeItem('uk-disk-engine'); localStorage.removeItem('inksoc-data-backend'); } catch (e) {} $('data-text').textContent = held ? 'NOT everything was erased: this browser still has a file of the old Linux open. Close other InkShell tabs, then press Erase again.' : 'Saved disk erased: the next start makes a clean one.'; });
 };
 fetch('vendor/unkernel/VERSION').then((r) => r.text()).then((v) => { $('engine-text').textContent = $('about-engine').textContent = 'Running now: unkernel ' + v.trim() + ' (Alpine Linux aarch64).'; }).catch(() => {});
 $('start').onclick = () => { $('panel').hidden = true; fit(); term.reset(); start(); term.focus(); };
