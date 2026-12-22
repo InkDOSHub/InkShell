@@ -1,0 +1,19 @@
+# FRSQRTS of infinity and zero is one unit off in the JIT and the interpreter alike, in one engine only: a stand-in for a
+# wasm engine that compiles kwemu itself wrongly. Only the comparison of the engines can see it.
+# peer: the V8 side
+# only: page
+# mode: cold
+# expect: ^ENGINES .*FRSQRTS
+diff --git a/src/a64/fparith.zig b/src/a64/fparith.zig
+index e91215a..42dda79 100644
+--- a/src/a64/fparith.zig
++++ b/src/a64/fparith.zig
+@@ -451,7 +451,7 @@ pub fn rsqrtStep(comptime B: type, a: B, b: B, fpcr: u32, fl: *u32) B {
+     const y = flushIn(B, b, fpcr, fl);
+     if (nans2(B, x, y, fpcr, fl)) |n| return n;
+     const one_half = fpOne(B) | p.qbit; // 1.5
+-    if ((isInf(B, x) and isZero(B, y)) or (isZero(B, x) and isInf(B, y))) return one_half;
++    if ((isInf(B, x) and isZero(B, y)) or (isZero(B, x) and isInf(B, y))) return one_half | 1;
+     if (isInf(B, x) or isInf(B, y)) return ((x ^ y) & p.sign) | p.inf;
+     // 1.5 + x * (y / 2): halving an operand with an exponent field of 2 or
+     // more is exact, and 3 + x*y would overflow where the result does not.

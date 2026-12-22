@@ -1,4 +1,5 @@
 # a store with writeback changes its base register before the access can fault
+# mode: cold
 # expect: STR.*(pre|post)
 diff --git a/src/a64/jit/mem.zig b/src/a64/jit/mem.zig
 index 01fbc57..1dbd5bf 100644
