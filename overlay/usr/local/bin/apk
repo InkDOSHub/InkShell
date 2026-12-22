@@ -233,14 +233,33 @@ sec1() { v=$(((${1} + 5) / 10)); S="$((v / 10)).$((v % 10)) s"; } # centiseconds
 # runs "apk fix <same args>" (add) or repeats the command, up to 2 times (NET-RESUME 5/12: 10, INKSOC_APK_TRIES: a big
 # install over the relay's ~200 MB sessions finishes package by package). Exit code = the last attempt's. Only stderr is
 # looked at (it still reaches the terminal through tee); stdout is untouched.
+# item APK-SELF-UPGRADE: apk upgrades itself as two packages, the program and its library. When the second one was cut, the new
+# program did not start with the old library ("Error relocating /sbin/apk: apk_db_cancel: symbol not found", Alpine's 3.0.14 of
+# 21/12) and no apk command worked any more, this retry included. So both files are kept in memory (/run) while a command runs, and
+# put back when apk does not start; the retry then gets the library, and "apk fix apk-tools" the new program. The copy stays until
+# the next command that finds apk working: a command killed half-way is repaired by the next one.
+KEEP=${INKSOC_APK_KEEP:-/run/inksoc-apk}; APKLIB=${INKSOC_APK_LIB:-/usr/lib/libapk.so.3.0.0} # tests only
+apk_starts() { $APK --version > /dev/null 2>&1; }
+apk_keep() { # both files or none
+  [ -f "$APKLIB" ] || return 0
+  if apk_starts; then rm -rf "$KEEP"; mkdir -m 700 "$KEEP" 2>/dev/null && cp -p "$APK" "$KEEP/apk" && cp -p "$APKLIB" "$KEEP/lib" || rm -rf "$KEEP"
+  else apk_back; fi
+}
+apk_back() { # 0 = apk did not start and does again
+  [ -f "$KEEP/apk" ] && [ -f "$KEEP/lib" ] && ! apk_starts || return 1
+  cp -p "$KEEP/apk" "$APK.keep" && mv -f "$APK.keep" "$APK" && cp -p "$KEEP/lib" "$APKLIB.keep" && mv -f "$APKLIB.keep" "$APKLIB" && apk_starts || return 1
+  : > "$KEEP.fix"; echo "apk: its own upgrade was cut and it did not start any more; the version before is back" >&2
+}
 apk_try() {
   case "$cmd" in add|upgrade|fix) ;; *) $APK "$@"; return $?; esac
   ef=/tmp/.apk-err.$$; rf=/tmp/.apk-rc.$$; tries=0; quick=0
+  [ -n "$SIM$OROOT" ] || apk_keep
   while :; do
     : > "$ef"; echo 1 > "$rf"; ts=$(date +%s)
     { { $APK "$@"; echo $? > "$rf"; } 2>&1 1>&3 | tee "$ef" >&2; } 3>&1
     read -r rc < "$rf"
-    if [ "$rc" -ne 0 ] && [ "$tries" -lt "${INKSOC_APK_TRIES:-10}" ] && grep -qE 'I/O error|network error|unexpected end of file|temporary error' "$ef"; then
+    cut=; if [ "$rc" -ne 0 ]; then apk_back && cut=1; grep -qE 'I/O error|network error|unexpected end of file|temporary error|TLS: unspecified error' "$ef" && cut=1; fi
+    if [ -n "$cut" ] && [ "$tries" -lt "${INKSOC_APK_TRIES:-10}" ]; then
       tries=$((tries + 1)); echo "apk: download was cut, continuing with what is missing ($tries/${INKSOC_APK_TRIES:-10})..." >&2
       # item APK-RESUME: an attempt that failed within 20 s twice in a row is a refused/reset connect (the relay allows 60 connects
       # per minute per session; the page opens a new session, but give it a minute): wait INKSOC_LIMIT_WAIT (60 s), else the short wait
@@ -261,6 +280,8 @@ apk_try() {
     fi
     break
   done
+  # the database has the new apk-tools, the file is the one put back: get it again (a failure leaves the working one)
+  if [ -f "$KEEP.fix" ] && [ "$rc" -eq 0 ] && [ -z "$SIM$OROOT" ]; then if $APK fix apk-tools && apk_starts; then rm -f "$KEEP.fix"; else apk_back; fi; fi
   rm -f "$ef" "$rf"; return "$rc"
 }
 timed_apk() {
