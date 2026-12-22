@@ -109,7 +109,9 @@ for (const sh of [['dash'], ['busybox', 'sh']]) for (const withPy of [true, fals
   r = run('defaults', ['write', w + '/l.plist', 'n', '-int', '9']); check(r.rc === 0 && mode('b.plist') === '600' && fs.lstatSync(w + '/l.plist').isSymbolicLink() && /<integer>9</.test(get('b.plist')), 'defaults write through a link: mode 0600 and the link stay', { r, m: mode('b.plist') });
   r = run('textutil', ['-convert', 'txt', '-output', 'c.html', 'c.html']); check(r.rc === 0 && mode('c.html') === '600', 'textutil keeps the mode 0600', { r, m: mode('c.html') });
   r = run('sips', ['-Z', '10', 'd.jpg']); check(r.rc === 0 && mode('d.jpg') === '600', 'sips keeps the mode 0600', { r, m: mode('d.jpg') });
-  check(!fs.readdirSync(w).some((f) => /tmp/.test(f)), 'no temporary file left', fs.readdirSync(w));
+  fs.symlinkSync('d.jpg', w + '/link.png');
+  r = run('sips', ['-Z', '20', 'link.png']); check(r.rc === 0 && mode('d.jpg') === '600' && fs.lstatSync(w + '/link.png').isSymbolicLink() && /made from link/.test(get('d.jpg')), 'sips on a link: the real file changes, mode 0600 and the link stay', { r, l: get('d.jpg'), m: mode('d.jpg') });
+  check(!fs.readdirSync(w).some((f) => /tmp|sips/.test(f)), 'no temporary file left', fs.readdirSync(w));
   if (withPy) { put({ 'a.plist': NEST }); r = run('defaults', ['write', w + '/a.plist', 'K', '-int', '99999999999999999999999']); check(r.rc === 1 && get('a.plist') === NEST && fs.readdirSync(w).length === 1 && !/Traceback/.test(r.err), 'defaults: a number too big for a nested plist: refused, nothing left', { r, l: fs.readdirSync(w) }); }
 }
 fs.rmSync(d, { recursive: true, force: true });

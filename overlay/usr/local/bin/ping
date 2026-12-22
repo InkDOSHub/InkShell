@@ -66,14 +66,16 @@ stats() {
   exit 1
 }
 trap stats INT TERM HUP
-trap '' PIPE # the server closed the connection: the write fails and is handled below, ping goes on
+pipe() { trap '' PIPE; { exec 3>&- 4<&-; } 2>/dev/null; [ -n "$np" ] && kill "$np" 2>/dev/null; rm -rf "$d"; exit 141; }
+trap pipe PIPE
 # secs LIMIT: whole seconds to wait, at most LIMIT and at most what is left until the -w deadline (at least 1)
 secs() { w=$1; [ "$dead" -gt 0 ] || return 0; now; l=$(( (dead * 1000000000 - (t - start) + 999999999) / 1000000000 )); [ "$l" -lt "$w" ] && w=$l; [ "$w" -ge 1 ] || w=1; }
 # ask: one HEAD and its answer. l = the status line ('' = none), r = the time, shut = the server closes this connection
 ask() {
   l= shut=; secs "$wait_s"; now; b0=$t
-  printf 'HEAD / HTTP/1.1\r\nHost: %s\r\nUser-Agent: ping\r\nAccept: */*\r\n\r\n' "$host" >&3 2>/dev/null && IFS= read -r -t "$w" l <&4 || { l=; return 1; }
-  now; r=$((t - b0))
+  trap '' PIPE # the server closed the connection: the write fails and ping goes on. Only here: ping HOST | head must end
+  printf 'HEAD / HTTP/1.1\r\nHost: %s\r\nUser-Agent: ping\r\nAccept: */*\r\n\r\n' "$host" >&3 2>/dev/null && IFS= read -r -t "$w" l <&4 || { l=; trap pipe PIPE; return 1; }
+  trap pipe PIPE; now; r=$((t - b0))
   case $l in HTTP/1.0*) shut=1 ;; HTTP/*) ;; *) l=; return 1 ;; esac
   code=${l#HTTP/* }; code=${code%% *}
   while IFS= read -r -t "$w" x <&4; do

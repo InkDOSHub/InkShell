@@ -68,7 +68,8 @@ for f in $files; do
   pre=; [ -n "$fmt" ] && pre=$fmt:
   # shellcheck disable=SC2086
   # a new file, moved into place when complete: a full disk must not cut the image
-  case ${d##*/} in *.*) t=$(dirname "$d")/.sips.$$.${d##*.} ;; *) t=$(dirname "$d")/.sips.$$ ;; esac
-  if magick "$f[0]" -auto-orient $ops ${q:+-quality $q} "$pre$t" 2>/dev/null && { [ ! -f "$d" ] || chmod "$(stat -c %a "$d")" "$t"; } && mv "$t" "$d"; then echo "  $d"; else rm -f "$t"; echo "Error: could not write $d" >&2; rc=1; fi
+  # r = the real file: a link stays a link; the type still comes from the name that was given
+  r=$(readlink -f "$d") || r=$d; t=$(dirname "$r")/.sips.$$; case ${d##*/} in *.*) t=$t.${d##*.} ;; esac
+  if magick "$f[0]" -auto-orient $ops ${q:+-quality $q} "$pre$t" 2>/dev/null && { [ ! -f "$r" ] || chmod "$(stat -c %a "$r")" "$t"; } && mv "$t" "$r"; then echo "  $d"; else rm -f "$t"; echo "Error: could not write $d" >&2; rc=1; fi
 done
 exit $rc

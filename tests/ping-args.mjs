@@ -59,6 +59,14 @@ for (const h of ['close', 'rude', 'old']) {
 r = await run(['-w', '2', 'mute']); check(r.rc === 1 && r.s < 3.2 && /100% packet loss/.test(r.o), '-w 2, no answer: ends after 2 s', r);
 r = await run(['-w', '2', '-i', '9', 'keep']); check(r.rc === 0 && r.s < 3.2, '-w 2 with a long interval: ends after 2 s', r);
 r = await run(['-c', '1', '-W', '1', 'mute']); check(r.rc === 1 && r.s < 2.5 && r.conns <= 2, '-c 1 -W 1, no answer: exit 1', r);
+// ping HOST | head: the closed pipe ends ping, also when the server closes every connection
+for (const h of ['keep', 'rude']) {
+  const c = spawn('sh', ['-c', `busybox sh ${d}/ping -i 0.3 ${h} 2>/dev/null | head -n 3; echo end`], { stdio: ['ignore', 'pipe', 'ignore'], detached: true }), t0 = Date.now();
+  let o = ''; c.stdout.on('data', (x) => { o += x; });
+  const rc = await new Promise((res) => { const t = setTimeout(() => { try { process.kill(-c.pid, 'SIGKILL'); } catch (e) {} }, 6000); c.on('close', (a) => { clearTimeout(t); res(a); }); });
+  const l = left().filter((f) => !before.has(f)); l.forEach((f) => fs.rmSync('/tmp/' + f, { recursive: true, force: true }));
+  check(rc === 0 && Date.now() - t0 < 4000 && (o.match(/^reply from/gm) || []).length === 2 && !l.length, `ping ${h} | head -n 3: ends, no files left`, { rc, l, o });
+}
 r = await run(['keep'], 1500); check(r.rc === 0 && /ping statistics/.test(r.o) && !r.left.length, 'the tab is closed (SIGHUP): no files left', r);
 for (const a of [[], ['keep', 'other'], ['keep', '-c'], ['keep', '-c', 'x'], ['-Z', 'keep']]) { r = await run(a); check(r.rc === 2, `usage error, exit 2: ping ${a.join(' ')}`, r); }
 

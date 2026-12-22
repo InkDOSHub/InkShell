@@ -59,6 +59,12 @@ r = sha('-c', 's256'); check(r.rc === 0 && /a: OK/.test(r.out) && /b c: OK/.test
 r = sha('-a', '256', '-c', 'mix'); check(r.rc === 0 && (r.out.match(/OK/g) || []).length === 2, 'shasum -c: SHA-1 and SHA-512 in one list', r);
 r = sha('-c', 'miss'); check(r.rc === 1, 'shasum -c: a missing file is an error', r);
 r = sha('--ignore-missing', '-c', 'miss'); check(r.rc === 0 && /a: OK/.test(r.out) && !/gone/.test(r.out + r.err), 'shasum --ignore-missing -c', r);
+fs.writeFileSync(d + '/allmiss', sum(256, 'a').replace('  a', '  gone')); fs.writeFileSync(d + '/cut', '# list\n\n' + sum(256, 'a') + sum(256, 'b c').slice(9));
+r = sha('--ignore-missing', '-c', 'allmiss'); check(r.rc === 1 && /no file was verified/.test(r.err), 'shasum --ignore-missing -c, every file missing: exit 1', r);
+r = sha('-c', 'cut'); check(r.rc === 0 && /a: OK/.test(r.out) && /1 line is improperly formatted/.test(r.err), 'shasum -c: a cut checksum line is told', r);
+r = sha('--strict', '-c', 'cut'); check(r.rc === 1, 'shasum --strict -c: a cut line: exit 1', r);
+r = sha('--status', '-c', 'cut'); check(r.rc === 0 && !r.out && !r.err, 'shasum --status -c: silent', r);
+r = sha('--status', '-c', 'bad'); check(r.rc === 1 && !r.out && !r.err, 'shasum --status -c, a wrong checksum: silent, exit 1', r);
 r = sha('-c', 'bad'); check(r.rc === 1 && /FAILED/.test(r.out), 'shasum -c: a wrong checksum: exit 1', r);
 r = sha('-c', 'a'); check(r.rc === 1 && /no properly formatted/.test(r.err), 'shasum -c: not a list: exit 1', r);
 r = run(['dash'], [bin + 'shasum', '-c'], fs.readFileSync(d + '/s256', 'utf8')); check(r.rc === 0 && /a: OK/.test(r.out), 'shasum -c from stdin', r);
