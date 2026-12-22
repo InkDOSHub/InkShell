@@ -19,7 +19,10 @@ jobs:
         with: { node-version: 24 }
       - name: Playwright 1.65.1
         timeout-minutes: 12
-        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps ${{ matrix.browser }} && sudo apt-get install -y -q xvfb >/dev/null'
+        uses: ./.github/actions/playwright
+        with:
+          browsers: ${{ matrix.browser }}
+          xvfb: true
       - name: MEM-RELOAD [${{ matrix.browser }}]
         timeout-minutes: 40
         env: { BROWSER: '${{ matrix.browser }}', HEADED: '1' }

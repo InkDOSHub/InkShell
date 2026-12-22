@@ -16,9 +16,11 @@ jobs:
       - uses: actions/setup-node@v5
         with: { node-version: 24 }
       - name: Playwright latest, pinned to the resolved version (WebKit + Chromium)
-        run: |
-          V=$(npm view playwright version) && echo "playwright $V"
-          timeout 500 sh -c "npm i -s --no-save --no-package-lock playwright@$V && npx playwright install --with-deps chromium webkit"
+        uses: ./.github/actions/playwright
+        with:
+          browsers: chromium webkit
+          version: latest
+          seconds: 500
       - name: syntax
         run: node --check tests/m14-files.mjs
       - name: Files in WebKit

@@ -29,7 +29,9 @@ jobs:
           echo "$(printf '%s' "$e" | cut -f3)  $RUNNER_TEMP/hashsum.wasm" | sha256sum -c
       - name: Playwright 1.65.1 (WebKit)
         timeout-minutes: 10
-        run: timeout 300 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
+        uses: ./.github/actions/playwright
+        with:
+          browsers: webkit
       - name: READ-FAST [CI-WebKit]
         timeout-minutes: 15
         shell: bash
