@@ -1,0 +1,678 @@
+From 1525c5c701d28d57cc6724d34dc220969b48d053 Mon Sep 17 00:00:00 2001
+From: kwemu-jit2 <noreply@example.invalid>
+Date: Mon, 21 Dec 2026 21:47:43 +0000
+Subject: [PATCH] a64/jit: LDAR/STLR/LDXR/STXR join the data-TLB check
+ clustering and loop hoisting
+
+LDAR/LDAPR, STLR, LDXR/LDAXR and STLXR/STXR each did their own alignment
+test and a full data-TLB check (about 30 wasm ops), outside the cluster
+and preheader planning plain loads and stores got in #323. The planner
+now sees them as naturally aligned accesses at Xn|SP with no offset
+(mem.zig atomicDesc): they share a cluster's one check or a self-loop's
+hoisted one. Only the check is shared: each access stays in program
+order and keeps its kind (on SMP a seq_cst wasm atomic, plain on one
+CPU), and its alignment is still tested before it (mem.atomicAddr):
+statically for a constant address (a misaligned one keeps its own path),
+in the loop preheader for a hoisted base (handing the block back before
+its first pass, so the interpreter faults at the access), else at the
+op. LD<op>, SWP and CAS keep their own check.
+
+Runtime switch (jitcore opts, on by default): host cap bit 11
+(cap_no_ldarc; js/core/jit.ts KW_JIT_LDARC=0, test host
+KWEMU_JIT_LDARC=0) or the kernel command line word kwemu.ldarc=0 (read
+through a weak reference to Linux's saved_command_line).
+
+Tests: the cluster (6 atomic accesses planned with one plain load), the
+self-loop preheader, misaligned LDAR/LDARH/STLR/LDAXR in clusters, in a
+hoisted loop and at a constant address, all against the reference loop.
+---
+ js/core/jit.ts          |  14 +++-
+ src/a64/jit/atomic.zig  |  73 ++++++++++++++++-----
+ src/a64/jit/mem.zig     | 140 ++++++++++++++++++++++++++++++++++++++--
+ src/a64/jit/tests.zig   |  97 ++++++++++++++++++++++++++++
+ src/emu/jitcore.zig     |  62 ++++++++++++++++++
+ test/kwemu-jit-host.mjs |   7 +-
+ 6 files changed, 370 insertions(+), 23 deletions(-)
+
+diff --git a/js/core/jit.ts b/js/core/jit.ts
+index 75d0b7a..71181f0 100644
+--- a/js/core/jit.ts
++++ b/js/core/jit.ts
+@@ -260,6 +260,17 @@ function hostEnv(name: string): string | undefined {
+ }
+ /** The engine compiles both i64.mul_wide_s and i64.mul_wide_u: kwemu may emit them for UMULH and SMULH. */
+ const CAP_WIDE_MUL = 1024;
++/** Turns kwemu's LDAR/STLR check sharing off (KW_JIT_LDARC=0, to measure without it; jitcore.zig cap_no_ldarc). */
++const CAP_NO_LDARC = 2048;
++/**
++ * Cap bits that turn kwemu optimizations off: KW_JIT_LDARC=0 (a host
++ * environment variable, or a global of the same name set before the boot,
++ * like KW_JIT_TAIL). Unset: every optimization stays on.
++ */
++function jitOffCaps(): number {
++	const pin = (name: string) => (globalThis as Record<string, unknown>)[name] ?? hostEnv(name);
++	return (pin("KW_JIT_LDARC") === "0" ? CAP_NO_LDARC : 0);
++}
+ /** A module whose function runs i64.mul_wide_s and i64.mul_wide_u (wide arithmetic) and drops both results of each. */
+ const WIDE_MUL_PROBE = new Uint8Array([
+ 	0, 97, 115, 109, 1, 0, 0, 0,
+@@ -443,7 +454,8 @@ export class JitHost {
+ 		// Chaining between modules (kwemu.md) unless KW_JIT_CHAIN=0; module format v2 only with KW_JIT_V2=1.
+ 		const v2 = hostEnv("KW_JIT_V2") === "1", chain = this.#tail && hostEnv("KW_JIT_CHAIN") !== "0";
+ 		return CAP_AVAILABLE | (this.#opts.memory64() ? 0 : CAP_MEM32) | (shared ? CAP_SHARED : 0) | CAP_TABLE | (this.#simd ? CAP_SIMD : 0) |
+-			(this.#fma ? CAP_FMA : 0) | (this.#tail ? CAP_TAIL : 0) | (v2 ? CAP_V2 : 0) | (chain ? CAP_CHAIN : 0) | (this.#wideMul ? CAP_WIDE_MUL : 0);
++			(this.#fma ? CAP_FMA : 0) | (this.#tail ? CAP_TAIL : 0) | (v2 ? CAP_V2 : 0) | (chain ? CAP_CHAIN : 0) | (this.#wideMul ? CAP_WIDE_MUL : 0) |
++			jitOffCaps();
+ 	}
+ 
+ 	compile(ptr: bigint | number, len: bigint | number, slot: number, flags = 0): number {
+diff --git a/src/a64/jit/atomic.zig b/src/a64/jit/atomic.zig
+index 8c08a96..6e425b1 100644
+--- a/src/a64/jit/atomic.zig
++++ b/src/a64/jit/atomic.zig
+@@ -38,6 +38,16 @@
+ //! STXR (a store when the monitor holds; when it does not, the hand-back
+ //! leaves the interpreter to fail it).
+ //!
++//! Checks: LDAR/LDAPR, STLR, LDXR and STXR join mem.zig's planning of
++//! data-TLB checks (jitcore `opt_ldarc`, on unless the host or the kernel
++//! command line turns it off): they share a cluster's one check with the
++//! plain accesses on the same base, or a self-loop's hoisted one, as plain
++//! loads and stores do. Only the check is shared: each access stays in
++//! program order and keeps its kind (on SMP a wasm atomic), and its
++//! alignment is still tested before it (`mem.atomicAddr`; for a hoisted
++//! base in the loop's preheader, for a constant address when it is
++//! planned), so a misaligned access is handed back like any other.
++//!
+ //! Atomicity: one CPU needs none (a compiled module never stops inside an
+ //! op), so the accesses are plain wasm loads and stores. With
+ //! -Dkwemu-atomics (`c.smp`, what the interpreter's semantics depend on)
+@@ -63,6 +73,7 @@ const kwemu = @import("../../emu/kwemu.zig");
+ const jc = @import("../../emu/jitcore.zig");
+ const jit = @import("emit.zig");
+ const cm = @import("common.zig");
++const mem = @import("mem.zig");
+ const Use = jit.Use;
+ const Emit = jit.Emit;
+ const At = jit.At;
+@@ -180,6 +191,26 @@ fn mask(size: u2) u64 {
+     return if (size == 3) ~@as(u64, 0) else (@as(u64, 1) << (@as(u6, 8) << size)) - 1;
+ }
+ 
++/// LDAR, STLR, LDXR and STXR whose check mem.zig planned (`jc.opt_ldarc`:
++/// a cluster's shared check or a hoisted one, `mem.atomicAddr`, which also
++/// tests the alignment unless known): the host address is in local `base`
++/// plus `off`, and l_va = Xn|SP for the exclusive monitor. Otherwise
++/// `address`, then l_host + 0.
++fn planned(e: *Emit, a: A, at: At, write: bool) mem.HostLoc {
++    switch (a.kind) {
++        .ldar, .stlr, .ldxr, .stxr => if (mem.atomicAddr(e, at, a.n, @as(u64, 1) << a.size)) |h| {
++            if (a.kind == .ldxr or a.kind == .stxr) {
++                cm.get(e, a.n);
++                e.set(cm.l_va);
++            }
++            return h;
++        },
++        else => {},
++    }
++    address(e, a, at, write);
++    return .{ .base = l_host, .off = 0 };
++}
++
+ /// l_va = Xn|SP; hand back unless it is aligned to `bytes`; then the data
+ /// TLB (write or read) over the access, the host address in l_host.
+ fn address(e: *Emit, a: A, at: At, write: bool) void {
+@@ -205,6 +236,10 @@ fn host(e: *Emit) void {
+     e.get(l_host);
+     e.addr();
+ }
++fn hostAt(e: *Emit, h: mem.HostLoc) void {
++    e.get(h.base);
++    e.addr();
++}
+ 
+ /// A threads-proposal memory instruction (0xfe prefix) of 1 << size bytes.
+ fn atom(e: *Emit, code: u8, size: u2) void {
+@@ -230,12 +265,18 @@ const pl_store = [4]u8{ W.i64_store8, W.i64_store16, W.i64_store32, W.i64_store
+ 
+ /// Load 1 << size bytes at the address operand on the stack (zero-extended).
+ fn load(e: *Emit, size: u2) void {
+-    if (c.smp) atom(e, at_load[size], size) else e.mem(pl_load[size], size, 0);
++    loadAt(e, size, 0);
++}
++fn loadAt(e: *Emit, size: u2, off: u64) void {
++    if (c.smp) atomAt(e, at_load[size], size, off) else e.mem(pl_load[size], size, off);
+ }
+ /// Store the low 1 << size bytes of the i64 on the stack at the address
+ /// operand under it.
+ fn store(e: *Emit, size: u2) void {
+-    if (c.smp) atom(e, at_store[size], size) else e.mem(pl_store[size], size, 0);
++    storeAt(e, size, 0);
++}
++fn storeAt(e: *Emit, size: u2, off: u64) void {
++    if (c.smp) atomAt(e, at_store[size], size, off) else e.mem(pl_store[size], size, off);
+ }
+ 
+ fn cpuAddr(e: *Emit) void {
+@@ -330,21 +371,21 @@ pub fn emit(e: *Emit, a: A, at: At) void {
+             }
+         },
+         .ldar => {
+-            address(e, a, at, false);
+-            host(e);
+-            load(e, sz);
++            const h = planned(e, a, at, false);
++            hostAt(e, h);
++            loadAt(e, sz, h.off);
+             cm.set(e, xs(a.t));
+         },
+         .stlr => {
+-            address(e, a, at, true);
+-            host(e);
++            const h = planned(e, a, at, true);
++            hostAt(e, h);
+             cm.get(e, xs(a.t));
+-            store(e, sz);
++            storeAt(e, sz, h.off);
+         },
+         .ldxr => {
+-            address(e, a, at, false);
+-            host(e);
+-            load(e, sz);
++            const h = planned(e, a, at, false);
++            hostAt(e, h);
++            loadAt(e, sz, h.off);
+             e.set(l_old);
+             // excl.open: resv = va, resv_val = v, excl_size = bytes, excl_val2 = 0
+             cpuAddr(e);
+@@ -363,7 +404,7 @@ pub fn emit(e: *Emit, a: A, at: At) void {
+             cm.set(e, xs(a.t));
+         },
+         .stxr => {
+-            address(e, a, at, true);
++            const h = planned(e, a, at, true);
+             cm.get(e, xs(a.t));
+             e.set(l_v);
+             // holds: resv == va and excl_size == bytes
+@@ -379,7 +420,7 @@ pub fn emit(e: *Emit, a: A, at: At) void {
+             e.open(W.@"if", W.i64_t);
+             if (c.smp) {
+                 // compare-and-swap against what the exclusive load read
+-                host(e);
++                hostAt(e, h);
+                 cpuAddr(e);
+                 e.mem(W.i64_load, 3, resv_val_off);
+                 if (sz != 3) {
+@@ -388,14 +429,14 @@ pub fn emit(e: *Emit, a: A, at: At) void {
+                 }
+                 e.tee(l_cmp);
+                 e.get(l_v);
+-                atom(e, at_cmpxchg[sz], sz);
++                atomAt(e, at_cmpxchg[sz], sz, h.off);
+                 e.get(l_cmp);
+                 e.op(W.i64_eq);
+                 e.op(W.i64_ext_u);
+             } else {
+-                host(e);
++                hostAt(e, h);
+                 e.get(l_v);
+-                store(e, sz);
++                storeAt(e, sz, h.off);
+                 e.k64(1);
+             }
+             e.op(W.@"else");
+diff --git a/src/a64/jit/mem.zig b/src/a64/jit/mem.zig
+index cd7d89e..1e8a771 100644
+--- a/src/a64/jit/mem.zig
++++ b/src/a64/jit/mem.zig
+@@ -23,6 +23,7 @@
+ //! memory, as the tier's fast path takes plain host accesses.
+ 
+ const std = @import("std");
++const builtin = @import("builtin");
+ const ops = @import("../ops.zig");
+ const kwemu = @import("../../emu/kwemu.zig");
+ const jc = @import("../../emu/jitcore.zig");
+@@ -63,7 +64,10 @@ const Plan = packed struct(u32) {
+     slot: u3 = 0,
+     is_write: bool = false,
+     is_const: bool = false,
+-    _pad: u4 = 0,
++    /// An atomic access (`atomicDesc`) known to be naturally aligned: its
++    /// address is a constant, or the loop preheader tested it.
++    aligned: bool = false,
++    _pad: u3 = 0,
+     cluster: u4 = 0,
+     delta: u16 = 0,
+ };
+@@ -332,6 +336,94 @@ fn emitAddr(e: *Emit, o: Op, at: At, tlb_off: u64, size: u64, is_reg: bool, wb:
+     }
+ }
+ 
++/// Hand op k (at pc) back unless the host address in local `base` plus
++/// `off` is aligned to `size` bytes (a power of two). Host pages are page
++/// aligned, so this is the guest address's alignment.
++fn alignTest(e: *Emit, base: u32, off: u64, size: u64, k: usize, pc: u64) void {
++    e.get(base);
++    if (off & (size - 1) != 0) {
++        e.k64(off & (size - 1));
++        e.op(W.i64_add);
++    }
++    e.k64(size - 1);
++    e.op(W.i64_and);
++    e.op(W.i64_eqz);
++    e.op(W.i32_eqz);
++    e.open(W.@"if", W.void_t);
++    e.handBack(k, pc);
++    e.close();
++}
++
++/// Where atomic.zig's access at op `at.k` is, when the planners gave it a
++/// shared check (`atomicDesc`): a local holding a host address, and the
++/// offset of the access from it.
++pub const HostLoc = struct { base: u32, off: u64 };
++
++/// The planned check of an atomic access of `size` bytes at Xn|SP (slot
++/// `n`), or null: the op checks its address itself (no plan). Like
++/// `emitAddr` for a cluster's head (the cluster's one check), a member of
++/// it or a hoisted base (no check), then the alignment test (handing op k
++/// back, as atomic.zig does before its own check) unless the plan says the
++/// access is aligned. The alignment test comes after the head's TLB check:
++/// either one hands back the same op before it ran, so the interpreter
++/// raises what the reference raises.
++pub fn atomicAddr(e: *Emit, at: At, n: u8, size: u64) ?HostLoc {
++    if (at.k >= max_plan_ops) return null;
++    const p = e.x.mem.plan[at.k];
++    const loc: HostLoc = switch (p.mode) {
++        .normal => return null,
++        .head => blk: {
++            const lo = e.x.mem.head_lo[p.cluster];
++            const span = e.x.mem.head_span[p.cluster];
++            if (p.is_const) {
++                e.k64(@bitCast(lo));
++                e.set(cm.l_va);
++            } else {
++                vaImm(e, n, @bitCast(lo));
++            }
++            e.tlbCheck(at.k, at.pc, if (p.is_write) jc.tlb_w_off else jc.tlb_r_off, @as(u64, span) + 1);
++            const l_base: u32 = cm.l_mem + 1 + @as(u32, p.slot);
++            if (e.mem32) e.op(W.i64_ext_u);
++            e.set(l_base);
++            break :blk .{ .base = l_base, .off = p.delta };
++        },
++        .use => .{ .base = cm.l_mem + 1 + @as(u32, p.slot), .off = p.delta },
++        .hoist_use, .rg_hoist_use => .{ .base = cm.l_hoist + @as(u32, p.slot), .off = p.delta },
++        .rg_hoist_head => blk: {
++            const h = e.x.mem.rg_hoist[p.slot];
++            const l_base: u32 = cm.l_hoist + @as(u32, p.slot);
++            const bit: u64 = @as(u64, 1) << @intCast(16 + @as(u32, p.slot));
++            const l_g: u32 = cm.l_region + 3;
++            e.get(l_g);
++            e.k64(bit);
++            e.op(W.i64_and);
++            e.op(W.i64_eqz);
++            e.open(W.@"if", W.void_t);
++            if (h.is_const) {
++                e.k64(@bitCast(h.min_off));
++                e.set(cm.l_va);
++            } else {
++                vaImm(e, h.reg, @bitCast(h.min_off));
++            }
++            e.tlbCheck(at.k, at.pc, if (h.is_write) jc.tlb_w_off else jc.tlb_r_off, @as(u64, h.span) + 1);
++            if (e.mem32) e.op(W.i64_ext_u);
++            e.set(l_base);
++            e.get(l_g);
++            e.k64(bit);
++            e.op(W.i64_or);
++            e.set(l_g);
++            e.close();
++            break :blk .{ .base = l_base, .off = p.delta };
++        },
++    };
++    if (builtin.is_test) atomic_planned += 1;
++    if (!p.aligned and size > 1) alignTest(e, loc.base, loc.off, size, at.k, at.pc);
++    return loc;
++}
++
++/// Test builds: atomic accesses that took a planned check (`atomicAddr`).
++pub var atomic_planned: usize = 0;
++
+ /// With SIMD: a v128 load or store at the address operand on the stack.
+ fn vmem(e: *Emit, code: u32, off: u64) void {
+     e.vop(code);
+@@ -550,11 +642,34 @@ const MemDesc = struct {
+     is_wb: bool,
+     is_reg: bool,
+     is_pair: bool,
++    /// LDAR/LDAPR, STLR, LDXR/LDAXR, STXR/STLXR (`atomicDesc`): it must be
++    /// naturally aligned (an alignment fault otherwise).
++    atomic: bool = false,
+ };
+ 
++/// An atomic load or store of atomic.zig as an access of the planners
++/// (`jc.opt_ldarc`): Xn|SP with no offset and no writeback, 1 << size bytes.
++/// Only the data-TLB check is shared (a cluster's head, a loop preheader):
++/// the access itself stays where it is and what it is (on SMP a wasm
++/// atomic, seq_cst, at least as strong as acquire/release), and it is still
++/// tested for alignment first (`atomicAddr`). The forms that read and write
++/// (LD<op>, SWP, CAS) keep their own check.
++fn atomicDesc(o: Op) ?MemDesc {
++    if (jc.opts & jc.opt_ldarc == 0) return null;
++    if (gen_ops.decode(o.aux()) != null) return null; // emitOp's order
++    const a = atomic.decode(o.aux()) orelse return null;
++    const w = switch (a.kind) {
++        .ldar, .ldxr => false,
++        .stlr, .stxr => true,
++        else => return null,
++    };
++    return .{ .is_write = w, .base = a.n, .off = 0, .wb_delta = 0, .size = @as(u8, 1) << a.size, .is_wb = false, .is_reg = false, .is_pair = false, .atomic = true };
++}
++
+ fn memDesc(o0: Op) ?MemDesc {
+     const o = if (jit.family(o0.h) == .mem) o0 else blk: {
+         if (o0.h == .generic) {
++            if (atomicDesc(o0)) |d| return d;
+             if (ops.xzrLoad(@truncate(o0.aux()), o0.imm)) |l| {
+                 if (supported(l)) break :blk l;
+             }
+@@ -721,6 +836,7 @@ const Node = struct {
+     eff_off: i64 = 0, // sym[base].off + mi.off (for !is_const)
+     const_addr: u64 = 0, // full address (for is_const)
+     cluster: u8 = 0xff,
++    atomic: bool = false, // atomicDesc: alignment tested at the op unless constant
+ };
+ 
+ const Cluster = struct {
+@@ -955,7 +1071,7 @@ pub fn loopPreheader(e: *Emit, b: *const kwemu.Block, o: []const Op) void {
+             if (!mi.is_reg and seg <= 1) {
+                 if (mi.base == ops.zr or (mi.base < 32 and syms[mi.base].kind == .constant)) {
+                     const addr: u64 = if (mi.base == ops.zr) @bitCast(mi.off) else syms[mi.base].val +% @as(u64, @bitCast(mi.off));
+-                    if ((addr & 0xfff) + mi.size <= 4096) {
++                    if ((addr & 0xfff) + mi.size <= 4096 and !(mi.atomic and addr & (mi.size - 1) != 0)) {
+                         const pg = addr >> 12;
+                         var matched: ?usize = null;
+                         for (0..n_cand) |ci| {
+@@ -1038,6 +1154,17 @@ pub fn loopPreheader(e: *Emit, b: *const kwemu.Block, o: []const Op) void {
+         }
+         if (e.mem32) e.op(W.i64_ext_u);
+         e.set(l_base);
++        if (!c.is_const) {
++            // Its atomic accesses' alignment, loop-invariant like the base:
++            // a misaligned one hands the block back before its first pass
++            // (the interpreter raises the fault at the access, if it runs).
++            for (0..n) |k| {
++                if (op_cand[k] != ci) continue;
++                const mi = memDesc(o[k]) orelse continue;
++                if (!mi.atomic or mi.size == 1) continue;
++                alignTest(e, l_base, @intCast(op_off[k] - c.min_off), mi.size, 0, b.pc);
++            }
++        }
+         slot += 1;
+     }
+ 
+@@ -1061,6 +1188,7 @@ pub fn loopPreheader(e: *Emit, b: *const kwemu.Block, o: []const Op) void {
+             e.x.mem.plan[k] = .{
+                 .mode = .hoist_use,
+                 .slot = @intCast(c.slot),
++                .aligned = true, // atomics: constant and aligned, or tested above
+                 .delta = delta,
+             };
+         }
+@@ -1159,10 +1287,12 @@ fn planMember(e: *Emit, o: []const Op, skip_mask: u64) void {
+                         if (sv.kind == .constant) {
+                             const addr = sv.val +% @as(u64, @bitCast(mi.off));
+                             nodes[k] = .{
+-                                .eligible = (addr & 0xfff) + mi.size <= 4096,
++                                // a misaligned atomic keeps its own path (it faults)
++                                .eligible = (addr & 0xfff) + mi.size <= 4096 and !(mi.atomic and addr & (mi.size - 1) != 0),
+                                 .is_write = mi.is_write,
+                                 .is_const = true,
+-                                .from_reg_const = true,
++                                .from_reg_const = !mi.atomic, // atomic.zig folds no constant address
++                                .atomic = mi.atomic,
+                                 .size = mi.size,
+                                 .seg = seg,
+                                 .epoch = epoch,
+@@ -1176,6 +1306,7 @@ fn planMember(e: *Emit, o: []const Op, skip_mask: u64) void {
+                                     .eligible = true,
+                                     .is_write = mi.is_write,
+                                     .is_const = false,
++                                    .atomic = mi.atomic,
+                                     .size = mi.size,
+                                     .seg = seg,
+                                     .epoch = epoch,
+@@ -1306,6 +1437,7 @@ fn planMember(e: *Emit, o: []const Op, skip_mask: u64) void {
+                     .slot = @intCast(c.slot),
+                     .is_write = c.is_write,
+                     .is_const = c.is_const,
++                    .aligned = nd.atomic and c.is_const, // eligible only if aligned
+                     .cluster = @intCast(hi),
+                     .delta = delta,
+                 };
+diff --git a/src/a64/jit/tests.zig b/src/a64/jit/tests.zig
+index 010d539..996d633 100644
+--- a/src/a64/jit/tests.zig
++++ b/src/a64/jit/tests.zig
+@@ -1248,3 +1248,100 @@ test "a64 jit: scalar FP chains from loads through arithmetic and FMA to stores
+     }
+     if (jc.enabled) try t.expect(jitStats(&ms[0]).compiles >= 1);
+ }
++
++// ---- atomic accesses in the data-TLB check planning (jc.opt_ldarc) -------------
++
++const mem_fam = @import("mem.zig");
++
++/// CBZ/CBNZ (sf: X, nz: CBNZ) Rt from `from` to `to`.
++fn cbzW(sf: bool, nz: bool, rt: u32, from: u64, to: u64) u32 {
++    const imm: u32 = @as(u32, @truncate((to -% from) >> 2)) & 0x7ffff;
++    return (@as(u32, @intFromBool(sf)) << 31) | 0x3400_0000 | (@as(u32, @intFromBool(nz)) << 24) | (imm << 5) | rt;
++}
++
++/// Run `words` at 0x10000 (data page at 0x40000, x0 = 0x40000 + x0_off,
++/// its first 64 bytes from `init`) compiled and in the reference loop, and
++/// compare: event, pc, icount, x0..x7, the page. Further budget stops are
++/// resumed until another event (`run` may stop early). jc.opts = `opts`
++/// (Machine.init asked the host). Returns the compiled machine's planned
++/// atomic accesses.
++fn refCompare(words: []const u32, x0_off: u64, init: []const u8, budget: u64, opts: u32) !usize {
++    var ms: [2]Machine = .{ try Machine.init(t.allocator), try Machine.init(t.allocator) };
++    defer for (&ms) |*m| m.deinit();
++    const saved = jc.opts;
++    defer jc.opts = saved;
++    jc.opts = opts;
++    for (&ms) |*m| {
++        m.mapData(0x40000, 1);
++        @memcpy(m.at(0x40000)[0..init.len], init);
++        m.code(0x10000, words);
++        m.regs.x[0] = 0x40000 + x0_off;
++        m.regs.x[2] = 100;
++    }
++    const before = mem_fam.atomic_planned;
++    var ev0 = ms[0].run(budget);
++    while (ev0 == mach.EV_BUDGET and ms[0].cpu.icount < budget) ev0 = ms[0].run(budget - ms[0].cpu.icount);
++    const ev1 = ms[1].runRef(budget);
++    try t.expectEqual(ev1, ev0);
++    try t.expectEqual(ms[1].regs.pc, ms[0].regs.pc);
++    try t.expectEqual(ms[1].cpu.icount, ms[0].cpu.icount);
++    try t.expectEqual(ms[1].cpu.ev.addr, ms[0].cpu.ev.addr);
++    try t.expectEqualSlices(u64, ms[1].regs.x[0..8], ms[0].regs.x[0..8]);
++    try t.expectEqualSlices(u8, ms[1].at(0x40000)[0..4096], ms[0].at(0x40000)[0..4096]);
++    return mem_fam.atomic_planned - before;
++}
++
++const atomic_init = [_]u8{ 0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11, 0xaa, 0xaa, 0, 0, 0, 0, 0, 0 } ++ [_]u8{0} ** 16;
++
++test "a64 jit: LDAR, STLR, LDAXR and STLXR share the data-TLB check of plain accesses on their base" {
++    const prog = [_]u32{
++        0xf940_0401, // ldr x1, [x0, #8]
++        0xc8df_fc02, // ldar x2, [x0]
++        0x9100_4004, // add x4, x0, #16
++        0xc89f_fc81, // stlr x1, [x4]
++        0x88df_fc83, // ldar w3, [x4]
++        0x885f_fc06, // ldaxr w6, [x0]
++        0x8805_fc01, // stlxr w5, w1, [x0]
++        0xb8bf_c007, // ldapr w7, [x0]
++        svc,
++    };
++    const planned = try refCompare(&prog, 0, &atomic_init, 1000, jc.opt_all);
++    // ldar, stlr, ldar, ldaxr, stlxr, ldapr: all in the cluster of ldr x1, [x0, #8]
++    if (jc.enabled) try t.expectEqual(@as(usize, 6), planned);
++    try t.expectEqual(@as(usize, 0), try refCompare(&prog, 0, &atomic_init, 1000, jc.opt_all & ~jc.opt_ldarc));
++}
++
++test "a64 jit: a self-loop's LDAR takes the preheader's check, and still faults when misaligned" {
++    // ldar w1, [x0]; sub x2, x2, #1; cbnz x2, 0x10000; svc
++    const prog = [_]u32{ 0x88df_fc01, 0xd100_0442, cbzW(true, true, 2, 0x10008, 0x10000), svc };
++    const planned = try refCompare(&prog, 0, &atomic_init, 10_000, jc.opt_all); // 100 passes, svc
++    if (jc.enabled) try t.expect(planned >= 1);
++    // misaligned: KW_EV_MISALIGNED at the LDAR, before anything ran
++    for ([_]u64{ 1, 2, 3 }) |off| {
++        const n = try refCompare(&prog, off, &atomic_init, 10_000, jc.opt_all);
++        if (jc.enabled) try t.expect(n >= 1); // compiled with the hoisted check, handed back by its test
++    }
++    // LDARH: 2-byte alignment
++    const progh = [_]u32{ 0x48df_fc01, 0xd100_0442, cbzW(true, true, 2, 0x10008, 0x10000), svc };
++    for ([_]u64{ 0, 1, 2 }) |off| _ = try refCompare(&progh, off, &atomic_init, 10_000, jc.opt_all);
++    // a misaligned constant address is not hoisted: the op checks it itself
++    const progc = [_]u32{ 0xd280_0040, 0xf2a0_0080, // movz x0, #2; movk x0, #4, lsl #16
++        0x88df_fc01, 0xd100_0442, cbzW(true, true, 2, 0x10010, 0x10000), svc };
++    try t.expectEqual(@as(usize, 0), try refCompare(&progc, 0, &atomic_init, 10_000, jc.opt_all));
++}
++
++test "a64 jit: a misaligned LDAR or STLR in a check cluster faults at itself" {
++    // ldrh w2, [x0]; ldar w1, [x0]; svc
++    const a = [_]u32{ 0x7940_0002, 0x88df_fc01, svc };
++    // ldrh w2, [x0]; strh w2, [x0, #2]; stlr w2, [x0]; svc
++    const b2 = [_]u32{ 0x7940_0002, 0x7900_0402, 0x889f_fc02, svc };
++    // ldaxr w6, [x0] misaligned after a plain load of its base
++    const c3 = [_]u32{ 0x7940_0002, 0x885f_fc06, svc };
++    for ([_]u64{ 0, 1, 2, 4 }) |off| {
++        var n = try refCompare(&a, off, &atomic_init, 1000, jc.opt_all);
++        n += try refCompare(&b2, off, &atomic_init, 1000, jc.opt_all);
++        n += try refCompare(&c3, off, &atomic_init, 1000, jc.opt_all);
++        if (jc.enabled) try t.expectEqual(@as(usize, 3), n); // each in its cluster
++
++    }
++}
+diff --git a/src/emu/jitcore.zig b/src/emu/jitcore.zig
+index 37cc6fe..95c2b75 100644
+--- a/src/emu/jitcore.zig
++++ b/src/emu/jitcore.zig
+@@ -147,6 +147,11 @@ pub const cap_v2: u32 = 256;
+ pub const cap_chain: u32 = 512;
+ /// The engine compiles both WebAssembly wide multiply instructions.
+ pub const cap_wide_mul: u32 = 1024;
++/// Turns an optimization off (`opts`): no host needs to set it, a host that
++/// knows it sets it to measure without (js/core/jit.ts: KW_JIT_LDARC=0).
++/// LDAR/LDAPR/STLR and LDXR/STXR take part in the data-TLB check planning
++/// of plain loads and stores (A64 mem.zig, `opt_ldarc`).
++pub const cap_no_ldarc: u32 = 2048;
+ /// Exits that stay in compiled code (`chainOut`) cost little, so a region
+ /// grows along them only after 2^chain_grow_shift times as many exits as
+ /// along exits through `run` (each grow compiles the region again).
+@@ -168,6 +173,60 @@ pub var simd_ok: bool = false;
+ /// The host's relaxed multiply-adds are fused (cap_fma, with cap_simd); set
+ /// like `table_ok`.
+ pub var fma_ok: bool = false;
++/// Optional optimizations of the emitters, all on by default: a host turns
++/// one off with its cap_no_* bit, a kernel with its command line
++/// (`cmdlineOff`: kwemu.ldarc=0). Set like `table_ok`; tests change it.
++pub var opts: u32 = opt_all;
++/// Atomic loads and stores share the data-TLB checks of their neighbours
++/// and loop preheaders (A64 mem.zig `atomicDesc`).
++pub const opt_ldarc: u32 = 1;
++pub const opt_all: u32 = opt_ldarc;
++/// Each option's word on the kernel command line, which turns it off.
++const opt_words = [_]struct { []const u8, u32 }{
++    .{ "kwemu.ldarc=0", opt_ldarc },
++};
++/// The command line of the kernel kwemu is linked into (Linux's
++/// saved_command_line), through a weak reference: null in the harness and
++/// the tests, and in a kernel without the symbol.
++const cmdline_ref: ?*const ?[*:0]const u8 = if (builtin.cpu.arch == .wasm64 and !builtin.is_test)
++    @extern(?*const ?[*:0]const u8, .{ .name = "saved_command_line", .linkage = .weak })
++else
++    null;
++/// The options the kernel's command line turns off. Read by kw_cpu_init
++/// (an early initcall: the command line is saved by then); without the
++/// switch or the symbol, none.
++fn cmdlineOff() u32 {
++    const ref = cmdline_ref orelse return 0;
++    const line = ref.* orelse return 0;
++    return wordsOff(line);
++}
++/// The options the space-separated words of `line` turn off (a plain scan:
++/// the wasm object imports no strlen).
++fn wordsOff(line: [*:0]const u8) u32 {
++    var off: u32 = 0;
++    var i: usize = 0;
++    while (line[i] != 0) {
++        while (line[i] == ' ' or line[i] == '\t' or line[i] == '\n') i += 1;
++        const start = i;
++        while (line[i] != 0 and line[i] != ' ' and line[i] != '\t' and line[i] != '\n') i += 1;
++        const w = line[start..i];
++        for (opt_words) |ow| {
++            if (w.len == ow[0].len) {
++                var same = true;
++                for (w, ow[0]) |x, y| same = same and x == y;
++                if (same) off |= ow[1];
++            }
++        }
++    }
++    return off;
++}
++
++test "a64 jit: kernel command line words turn options off" {
++    try std.testing.expectEqual(@as(u32, 0), wordsOff("console=hvc0 kwemu.ldarc=1 kwemu.ldarc"));
++    try std.testing.expectEqual(opt_ldarc, wordsOff("console=hvc0  kwemu.ldarc=0\n"));
++    try std.testing.expectEqual(opt_ldarc, wordsOff("kwemu.ldarc=0"));
++    try std.testing.expectEqual(@as(u32, 0), wordsOff(""));
++}
+ /// Most blocks in one compiled region (see "regions" below).
+ pub const max_members = 16;
+ /// A region compiled for a page also takes the blocks of that page that have
+@@ -358,6 +417,9 @@ fn askHost(st: *State) void {
+     table_ok = st.caps & cap_available != 0 and st.caps & cap_table != 0;
+     simd_ok = st.caps & cap_available != 0 and st.caps & cap_simd != 0;
+     fma_ok = simd_ok and st.caps & cap_fma != 0;
++    var o: u32 = opt_all;
++    if (st.caps & cap_no_ldarc != 0) o &= ~opt_ldarc;
++    opts = o & ~cmdlineOff();
+     st.threshold = if (st.caps & cap_available == 0)
+         never
+     else if (st.caps & cap_eager != 0)
+diff --git a/test/kwemu-jit-host.mjs b/test/kwemu-jit-host.mjs
+index 3159e10..75712f7 100644
+--- a/test/kwemu-jit-host.mjs
++++ b/test/kwemu-jit-host.mjs
+@@ -20,7 +20,8 @@
+ // `KWEMU_JIT_TAIL=0` turns it off); v2: caps bit 8 (regions in module format v2,
+ // one function per cluster of members; `KWEMU_JIT_V2=1`); chain: caps bit 9 (modules
+ // enter the next module themselves; `KWEMU_JIT_CHAIN=1`); bit 10: the engine
+-// validates both wide multiply instructions; strict: a compile into a
++// validates both wide multiply instructions; bit 11: no LDAR/STLR check
++// sharing (`KWEMU_JIT_LDARC=0`); strict: a compile into a
+ // slot that is already installed is an error (it is legal after a second
+ // kw_cpu_init, which forgets its slots). Errors are collected in stats.errors.
+ // Every compile also calls the new f with cpu = 0, which must return 0 at
+@@ -29,6 +30,8 @@
+ // tests' stand-in for another CPU acting during a compile).
+ // KWEMU_JIT_DUMP=DIR keeps every module as DIR/NNNN.wasm (for wasm-dis).
+ import { writeFileSync } from "node:fs";
++// Cap bits that turn kwemu optimizations off (jitcore.zig cap_no_*), from the environment.
++const offCaps = () => (process.env.KWEMU_JIT_LDARC === "0" ? 2048 : 0);
+ export function createJitHost({ available = true, eager = false, mem32 = false, strict = false, table: table_ = true, simd = process.env.KWEMU_JIT_SIMD !== "0", fma = process.env.KWEMU_JIT_FMA !== "0", tail = process.env.KWEMU_JIT_TAIL !== "0", v2 = process.env.KWEMU_JIT_V2 === "1", chain = process.env.KWEMU_JIT_CHAIN === "1" } = {}) {
+   const fused = simd && fma && fusedFma();
+   const wideMul = available && WebAssembly.validate(WIDE_MUL_PROBE);
+@@ -37,7 +40,7 @@ export function createJitHost({ available = true, eager = false, mem32 = false,
+   const stats = { compiles: 0, frees: 0, failures: 0, bytes: 0, compileNs: 0n, errors: [] };
+   const idx = (slot) => (big ? BigInt(slot) : slot);
+   const imports = {
+-    kw_host_jit_caps: () => (available ? 1 : 0) | (mem32 ? 2 : 0) | (eager ? 4 : 0) | (table_ ? 16 : 0) | (simd ? 32 : 0) | (fused ? 64 : 0) | (tail ? 128 : 0) | (v2 ? 256 : 0) | (chain ? 512 : 0) | (wideMul ? 1024 : 0),
++    kw_host_jit_caps: () => (available ? 1 : 0) | (mem32 ? 2 : 0) | (eager ? 4 : 0) | (table_ ? 16 : 0) | (simd ? 32 : 0) | (fused ? 64 : 0) | (tail ? 128 : 0) | (v2 ? 256 : 0) | (chain ? 512 : 0) | (wideMul ? 1024 : 0) | offCaps(),
+     kw_host_jit_compile(ptr, len, slot, flags) {
+       const t0 = process.hrtime.bigint();
+       try {
+-- 
+2.43.0
+

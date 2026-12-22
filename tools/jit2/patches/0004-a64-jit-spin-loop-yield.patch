@@ -1,0 +1,546 @@
+From 369b31e2825e8b255b5a96169f4428ae76fa7a37 Mon Sep 17 00:00:00 2001
+From: kwemu-jit2 <noreply@example.invalid>
+Date: Mon, 21 Dec 2026 22:26:59 +0000
+Subject: [PATCH] a64/jit: yield to the kernel from spin-wait loops
+
+A self-loop of at most 8 instructions that only loads (plain loads
+without writeback, LDAR/LDAXR, barriers), compares and branches, and
+whose every read register is either loop-invariant or written earlier in
+the same pass (no loop-carried value, no store), is a spin-wait loop: a
+pass changes nothing another pass would not redo. Its compiled code
+counts passes in a new local (l_spin) and, after spin_passes (128)
+passes, exits with code_spin (pc = loop start, all passes retired).
+tier.run then returns a budget stop (KW_EV_BUDGET), so the kernel ends
+the slice early: timers and interrupts are looked at, and the task the
+loop waits for can run. kw_debug_spin_stop (non-ABI) tells such a stop
+from a spent budget.
+
+Off with KW_JIT_SPIN=0 (host cap 4096, js/core/jit.ts) or the kernel
+command line word kwemu.spin=0. Standalone and region (v1) self-loops
+only; v2 is unchanged.
+---
+ js/core/jit.ts           |  6 ++-
+ src/a64/jit/common.zig   | 14 +++---
+ src/a64/jit/emit.zig     |  2 +
+ src/a64/jit/kindtest.zig |  5 ++-
+ src/a64/jit/mem.zig      | 60 +++++++++++++++++++++++++
+ src/a64/jit/tests.zig    | 94 ++++++++++++++++++++++++++++++++++++++++
+ src/a64/run.zig          |  8 ++++
+ src/a64/state.zig        |  3 ++
+ src/a64/tier.zig         |  9 ++++
+ src/emu/jitcore.zig      | 62 +++++++++++++++++++++++++-
+ test/kwemu-jit-host.mjs  |  5 ++-
+ 11 files changed, 255 insertions(+), 13 deletions(-)
+
+diff --git a/js/core/jit.ts b/js/core/jit.ts
+index 71181f0..7a02563 100644
+--- a/js/core/jit.ts
++++ b/js/core/jit.ts
+@@ -262,14 +262,16 @@ function hostEnv(name: string): string | undefined {
+ const CAP_WIDE_MUL = 1024;
+ /** Turns kwemu's LDAR/STLR check sharing off (KW_JIT_LDARC=0, to measure without it; jitcore.zig cap_no_ldarc). */
+ const CAP_NO_LDARC = 2048;
++/** Turns kwemu's spin-wait yields off (KW_JIT_SPIN=0; jitcore.zig cap_no_spin). */
++const CAP_NO_SPIN = 4096;
+ /**
+- * Cap bits that turn kwemu optimizations off: KW_JIT_LDARC=0 (a host
++ * Cap bits that turn kwemu optimizations off: KW_JIT_LDARC=0, KW_JIT_SPIN=0 (a host
+  * environment variable, or a global of the same name set before the boot,
+  * like KW_JIT_TAIL). Unset: every optimization stays on.
+  */
+ function jitOffCaps(): number {
+ 	const pin = (name: string) => (globalThis as Record<string, unknown>)[name] ?? hostEnv(name);
+-	return (pin("KW_JIT_LDARC") === "0" ? CAP_NO_LDARC : 0);
++	return (pin("KW_JIT_LDARC") === "0" ? CAP_NO_LDARC : 0) | (pin("KW_JIT_SPIN") === "0" ? CAP_NO_SPIN : 0);
+ }
+ /** A module whose function runs i64.mul_wide_s and i64.mul_wide_u (wide arithmetic) and drops both results of each. */
+ const WIDE_MUL_PROBE = new Uint8Array([
+diff --git a/src/a64/jit/common.zig b/src/a64/jit/common.zig
+index 0b33241..3b8d2fe 100644
+--- a/src/a64/jit/common.zig
++++ b/src/a64/jit/common.zig
+@@ -37,12 +37,13 @@ const W = jc.W;
+ //   69       TPIDR_EL0
+ //   70       l_vtmp: with SIMD, the lane value `set` puts into a V register
+ //   71..78   l_u + 0..7: more i64 scratch of one op's code (vec.zig, generic.zig)
++//   79       l_spin: a spin-wait self-loop's pass counter (jitcore.zig spinEntry)
+ //   without SIMD (all i64):
+-//   79..142  V halves (slot 36 + j: 79 + j)
+-//   with SIMD: i64 up to 78, then v128 and i32 locals:
+-//   79..110  V0..V31 (v128)
+-//   111..118 l_q + 0..7: v128 scratch of one op's code
+-//   119..134 l_w + 0..15: i32 scratch of one op's code
++//   80..143  V halves (slot 36 + j: 80 + j)
++//   with SIMD: i64 up to 79, then v128 and i32 locals:
++//   80..111  V0..V31 (v128)
++//   112..119 l_q + 0..7: v128 scratch of one op's code
++//   120..135 l_w + 0..15: i32 scratch of one op's code
+ //
+ // A module declares locals only up to the highest one its code uses
+ // (emit.zig, `locals`), so they are in the order of how often a block
+@@ -70,7 +71,8 @@ const l_tpidr: u32 = 69;
+ pub const l_vtmp: u32 = 70;
+ pub const l_u: u32 = 71;
+ pub const n_u = 8;
+-pub const l_vbase: u32 = l_u + n_u;
++pub const l_spin: u32 = l_u + n_u;
++pub const l_vbase: u32 = l_spin + 1;
+ /// One past the last local without SIMD.
+ pub const n_locals: u32 = l_vbase + 64;
+ /// With SIMD: v128 scratch, i32 scratch (each held only within one op),
+diff --git a/src/a64/jit/emit.zig b/src/a64/jit/emit.zig
+index ae4dc61..3c5305d 100644
+--- a/src/a64/jit/emit.zig
++++ b/src/a64/jit/emit.zig
+@@ -280,6 +280,8 @@ pub const l_code = cm.l_code;
+ pub const l_va = cm.l_va;
+ pub const l_e = cm.l_e;
+ pub const l_region = cm.l_region;
++pub const l_spin = cm.l_spin;
++pub const spinLoop = mem.spinLoop;
+ 
+ pub fn ops(cpu: *Cpu, b: *const Block) []const Op {
+     return cpu.opArena(Op)[cpu.opIndex(b.op)..][0..b.n];
+diff --git a/src/a64/jit/kindtest.zig b/src/a64/jit/kindtest.zig
+index be0cc86..ccf0d10 100644
+--- a/src/a64/jit/kindtest.zig
++++ b/src/a64/jit/kindtest.zig
+@@ -209,7 +209,10 @@ pub fn kind(comptime h: ops.H, gen: Gen, opt: Opt) !void {
+         }
+         const T = &p.m[0];
+         const Rf = &p.m[1];
+-        const kt = T.run(opt.budget);
++        var kt = T.run(opt.budget);
++        // A spin-wait loop's early budget stop (jitcore.zig code_spin): the
++        // kernel runs the task on, so does this.
++        while (kt == mach.EV_BUDGET and T.cpu.priv.a64.spin_stop != 0 and T.cpu.icount < opt.budget) kt = T.run(opt.budget - T.cpu.icount);
+         const kr = Rf.runRef(opt.budget);
+         var bad = kt != kr or T.cpu.icount != Rf.cpu.icount or !std.mem.eql(u8, std.mem.asBytes(&T.regs), std.mem.asBytes(&Rf.regs));
+         if (kt != mach.EV_BUDGET and !std.mem.eql(u8, std.mem.asBytes(&T.cpu.ev), std.mem.asBytes(&Rf.cpu.ev))) bad = true;
+diff --git a/src/a64/jit/mem.zig b/src/a64/jit/mem.zig
+index 1e8a771..acff94f 100644
+--- a/src/a64/jit/mem.zig
++++ b/src/a64/jit/mem.zig
+@@ -1199,6 +1199,66 @@ pub fn beginMember(e: *Emit, o: []const Op) void {
+     planMember(e, o, 0);
+ }
+ 
++// ---- spin-wait loops (jitcore.zig opt_spin, spinEntry) ------------------------
++
++/// Most instructions of a self-loop taken for a spin-wait loop.
++pub const max_spin_insns = 8;
++
++/// Whether the self-loop b (ops `o`, all translated) only waits for memory
++/// to change: at most `max_spin_insns` instructions; it reads memory (a
++/// plain load, LDAR/LDAPR or LDXR/LDAXR, at least one) and writes none (no
++/// store, no STLR/STXR, no LD<op>/SWP/CAS, no DC ZVA, no other `generic`
++/// op but DMB/DSB/ISB); and every register or flag a pass reads is either
++/// never written in the loop or written earlier in the same pass. Then a
++/// pass computes nothing from the last pass, only from memory: run again
++/// with the same memory it takes the same path, so a loop that has not
++/// left after many passes waits for another CPU or task to write. A loop
++/// that walks memory (an address register it advances) or carries a sum
++/// or a count from pass to pass is no spin. WFE, YIELD and the other
++/// hints decode to `nop` (ops.zig), which is allowed but not needed: the
++/// loads and the branch say enough.
++pub fn spinLoop(b: *const kwemu.Block, o: []const Op) bool {
++    if (o.len == 0 or o.len > max_spin_insns or b.ninsn > max_spin_insns) return false;
++    var loop_w: Use = .{};
++    for (o) |op| loop_w.add(jit.usage(op));
++    var done: Use = .{}; // written earlier in this pass
++    var loads: usize = 0;
++    for (o) |op| {
++        switch (jit.family(op.h)) {
++            .alu, .bits => {},
++            .branch => switch (op.h) {
++                .bcond_x, .cbz_x, .tbz_x, .b_f, .bcond, .cbz, .tbz, .b, .goto => {},
++                else => return false, // calls, indirect jumps
++            },
++            .mem => {
++                const mi = memDesc(op) orelse return false;
++                if (mi.is_write or mi.is_wb) return false;
++                loads += 1;
++            },
++            .none => {
++                if (gen_ops.decode(op.aux()) != null) return false;
++                if (atomic.decode(op.aux())) |a| {
++                    switch (a.kind) {
++                        .ldar, .ldxr => loads += 1,
++                        .barrier, .isb => {},
++                        else => return false,
++                    }
++                } else if (ops.xzrLoad(@truncate(op.aux()), op.imm)) |l| {
++                    if (!supported(l)) return false;
++                    loads += 1;
++                } else return false;
++            },
++        }
++        const u = jit.usage(op);
++        if (u.read & loop_w.write & ~done.write != 0) return false;
++        if (u.vread & loop_w.vwrite & ~done.vwrite != 0) return false;
++        if (u.flags_read and loop_w.flags_write and !done.flags_write) return false;
++        if (u.tpidr_read and loop_w.tpidr_write and !done.tpidr_write) return false;
++        done.add(u);
++    }
++    return loads > 0;
++}
++
+ fn planMember(e: *Emit, o: []const Op, skip_mask: u64) void {
+     const ext = &e.x.mem;
+     ext.plan = @splat(.{});
+diff --git a/src/a64/jit/tests.zig b/src/a64/jit/tests.zig
+index 996d633..acfea29 100644
+--- a/src/a64/jit/tests.zig
++++ b/src/a64/jit/tests.zig
+@@ -1345,3 +1345,97 @@ test "a64 jit: a misaligned LDAR or STLR in a check cluster faults at itself" {
+ 
+     }
+ }
++
++// ---- spin-wait loops (jc.opt_spin) -------------------------------------------------
++
++/// Run `words` at 0x10000 (x0 = 0x40000 on a zeroed data page, x2 = 0)
++/// with `budget` and jc.opts = `opts`: the event, and whether kw_run said
++/// it stopped for a spin-wait loop.
++fn spinRun(words: []const u32, budget: u64, opts: u32) !struct { ev: u32, icount: u64, spin: bool, pc: u64 } {
++    var m = try Machine.init(t.allocator);
++    defer m.deinit();
++    const saved = jc.opts;
++    defer jc.opts = saved;
++    jc.opts = opts;
++    m.mapData(0x40000, 1);
++    m.code(0x10000, words);
++    m.regs.x[0] = 0x40000;
++    const ev = m.run(budget);
++    return .{ .ev = ev, .icount = m.cpu.icount, .spin = m.cpu.priv.a64.spin_stop != 0, .pc = m.regs.pc };
++}
++
++test "a64 jit: a spin-wait self-loop leaves to the kernel after spin_passes passes" {
++    const loops = [_][]const u32{
++        // ldar w1, [x0]; cbz w1, 0x10000
++        &.{ 0x88df_fc01, cbzW(false, false, 1, 0x10004, 0x10000) },
++        // ldr w1, [x0]; cbz w1, 0x10000
++        &.{ 0xb940_0001, cbzW(false, false, 1, 0x10004, 0x10000) },
++        // wfe; ldaxr w1, [x0]; cbz w1, 0x10000 (WFE is a hint: a nop op)
++        &.{ 0xd503_205f, 0x885f_fc01, cbzW(false, false, 1, 0x10008, 0x10000) },
++        // ldr x3, [x0]; ldr w1, [x0, #16]; yield; cmp w1, #0; b.eq 0x10000
++        // (x3 written before any read: nothing carried; flags set before B.EQ)
++        &.{ 0xf940_0003, 0xb940_1001, 0xd503_203f, 0x7100_003f, 0x54ff_ff80 },
++    };
++    for (loops) |w| {
++        const on = try spinRun(w, 1_000_000, jc.opt_all);
++        try t.expectEqual(@as(u32, mach.EV_BUDGET), on.ev);
++        if (jc.enabled) {
++            try t.expectEqual(@as(u64, 0x10000), on.pc); // at the loop's start, its passes retired
++            // spin_passes back edges after the last entry (an earlier
++            // entry may have stopped once, as for any self-loop)
++            try t.expect(on.spin);
++            try t.expect(on.icount >= jc.spin_passes * w.len and on.icount <= 2 * jc.spin_passes * w.len);
++        } else {
++            try t.expect(!on.spin);
++            try t.expectEqual(@as(u64, 1_000_000), on.icount);
++        }
++        const off = try spinRun(w, 1_000_000, jc.opt_all & ~jc.opt_spin);
++        try t.expectEqual(@as(u32, mach.EV_BUDGET), off.ev);
++        try t.expect(!off.spin);
++        try t.expectEqual(@as(u64, 1_000_000), off.icount);
++    }
++}
++
++test "a64 jit: loops that store, walk memory or carry a value are no spin-wait loops" {
++    const loops = [_][]const u32{
++        // str w2, [x0, #8]; ldar w1, [x0]; cbz w1, 0x10000 (a store)
++        &.{ 0xb900_0802, 0x88df_fc01, cbzW(false, false, 1, 0x10008, 0x10000) },
++        // add x4, x0, #8; stlr w2, [x4]; ldar w1, [x0]; cbz w1, 0x10000 (a store-release)
++        &.{ 0x9100_2004, 0x889f_fc82, 0x88df_fc01, cbzW(false, false, 1, 0x1000c, 0x10000) },
++        // ldrb w1, [x0, x2]; add x2, x2, #1; and x2, x2, #0xff; cbz w1, 0x10000 (walks the page)
++        &.{ 0x3862_6801, 0x9100_0442, 0x9240_1c42, cbzW(false, false, 1, 0x1000c, 0x10000) },
++        // ldar x1, [x0]; add x2, x2, x1; cbz x1, 0x10000 (a sum carried from pass to pass)
++        &.{ 0xc8df_fc01, 0x8b01_0042, cbzW(true, false, 1, 0x10008, 0x10000) },
++        // ldaxr w1, [x0]; stxr w5, w1, [x0]; cbz w1 (a store-exclusive)
++        &.{ 0x885f_fc01, 0x8805_7c01, cbzW(false, false, 1, 0x10008, 0x10000) },
++        // ldar w1, [x0]; sub x2, x2, #1; cbz w1, 0x10000 (a countdown carried)
++        &.{ 0x88df_fc01, 0xd100_0442, cbzW(false, false, 1, 0x10008, 0x10000) },
++    };
++    for (loops) |w| {
++        const r = try spinRun(w, 1_000_000, jc.opt_all);
++        try t.expectEqual(@as(u32, mach.EV_BUDGET), r.ev);
++        try t.expect(!r.spin);
++        try t.expectEqual(@as(u64, 1_000_000), r.icount);
++    }
++}
++
++test "a64 jit: a spin-wait loop resumed by the kernel sees another CPU's store" {
++    // ldar w1, [x0]; cbz w1, 0x10000; svc: the "kernel" writes the word after
++    // the third spin stop, as another task would, and runs the task on.
++    const w = [_]u32{ 0x88df_fc01, cbzW(false, false, 1, 0x10004, 0x10000), svc };
++    var m = try Machine.init(t.allocator);
++    defer m.deinit();
++    m.mapData(0x40000, 1);
++    m.code(0x10000, &w);
++    m.regs.x[0] = 0x40000;
++    var stops: u32 = 0;
++    var ev = m.run(1_000_000);
++    while (ev == mach.EV_BUDGET) : (ev = m.run(1_000_000)) {
++        stops += 1;
++        if (stops == 3) std.mem.writeInt(u32, m.at(0x40000)[0..4], 7, .little);
++        if (stops > 10) break;
++    }
++    try t.expectEqual(@as(u32, mach.EV_SYSCALL), ev);
++    try t.expectEqual(@as(u64, 7), m.regs.x[1]);
++    if (jc.enabled) try t.expectEqual(@as(u32, 3), stops);
++}
+diff --git a/src/a64/run.zig b/src/a64/run.zig
+index 68320f1..5d50cb2 100644
+--- a/src/a64/run.zig
++++ b/src/a64/run.zig
+@@ -143,6 +143,7 @@ pub fn exportAbi() void {
+     // (js/core/jit.ts) needs to read them.
+     @export(&kw_debug_run_ref, .{ .name = "kw_debug_run_ref" });
+     @export(&kw_debug_last_stop, .{ .name = "kw_debug_last_stop" });
++    @export(&kw_debug_spin_stop, .{ .name = "kw_debug_spin_stop" });
+     if (kwemu.stats_on) @export(&kw_debug_stats, .{ .name = "kw_debug_stats" });
+     if (kwemu.stats_on and @import("../emu/jitcore.zig").enabled)
+         @export(&kwemu.kw_debug_cpu_of_jit_buf, .{ .name = "kw_debug_cpu_of_jit_buf" });
+@@ -158,6 +159,13 @@ fn kw_debug_last_stop(cpu: *Cpu, block: *u64) callconv(.c) u32 {
+     block.* = cpu.priv.a64.stop_block;
+     return cpu.priv.a64.stop_tier;
+ }
++/// 1 if the last kw_run returned KW_EV_BUDGET early because compiled code
++/// saw a spin-wait loop make no progress (jitcore.zig code_spin), else 0:
++/// for a kernel that wants to reschedule then (it would wait for memory
++/// that only another task can change on this CPU).
++fn kw_debug_spin_stop(cpu: *Cpu) callconv(.c) u32 {
++    return cpu.priv.a64.spin_stop;
++}
+ /// Word by word through volatile pointers (a struct copy would call memmove).
+ fn kw_debug_stats(cpu: *Cpu, out: *kwemu.Stats) callconv(.c) void {
+     const n = @sizeOf(kwemu.Stats) / 8;
+diff --git a/src/a64/state.zig b/src/a64/state.zig
+index 9ffd762..acc558b 100644
+--- a/src/a64/state.zig
++++ b/src/a64/state.zig
+@@ -60,6 +60,9 @@ pub const Priv = extern struct {
+     /// Written only on those returns; the kernel's profiler reads them
+     /// through kw_debug_last_stop.
+     stop_tier: u32 = 0,
++    /// The last kw_run returned because a spin-wait loop ran its
++    /// jitcore.spin_passes passes (jc.code_spin; kw_debug_spin_stop).
++    spin_stop: u32 = 0,
+     _stop_pad: u32 = 0,
+     stop_block: u64 = 0,
+ };
+diff --git a/src/a64/tier.zig b/src/a64/tier.zig
+index 920aae3..a486df6 100644
+--- a/src/a64/tier.zig
++++ b/src/a64/tier.zig
+@@ -277,6 +277,7 @@ pub fn run(cpu: *Cpu, regs: *Regs) u32 {
+     }
+     _ = epochCheck(cpu); // an exception return: a context synchronisation
+     regs.pc = c.untag(regs.pc); // which ignores the top byte as a branch does
++    cpu.priv.a64.spin_stop = 0;
+     const irq = cpu.irq_pending;
+     if (irq) |p| if (p.* != 0) return stopEvent(cpu, .interrupt, .entry, 0);
+     const x: [*]u64 = @ptrCast(&regs.x);
+@@ -364,6 +365,14 @@ pub fn run(cpu: *Cpu, regs: *Regs) u32 {
+                     xb = blk;
+                 }
+                 if (code >= jc.code_done) {
++                    if (code == jc.code_spin) {
++                        // A spin-wait loop ran its passes (pc = its start,
++                        // all retired): end the slice early, so that the
++                        // kernel looks at its timers and interrupts (and may
++                        // run the task the loop waits for).
++                        cpu.priv.a64.spin_stop = 1;
++                        return stopEvent(cpu, .budget, .compiled, blk.pc);
++                    }
+                     if (code >= jc.code_syscall) {
+                         if (code < jc.code_side) {
+                             // SVC, the block's last instruction, retired
+diff --git a/src/emu/jitcore.zig b/src/emu/jitcore.zig
+index 95c2b75..4f363dd 100644
+--- a/src/emu/jitcore.zig
++++ b/src/emu/jitcore.zig
+@@ -108,6 +108,10 @@ pub const code_done = 64;
+ pub const code_done_side = code_done + 1;
+ pub const code_done_stop = code_done + 2;
+ pub const code_syscall = code_done + 3;
++/// Done like code_done_stop (pc = the block's start, its passes retired),
++/// after `spin_passes` passes of a spin-wait loop: `run` returns a budget
++/// stop to the kernel instead of going on. Not chained (above code_syscall).
++pub const code_spin = code_done + 4;
+ pub const code_side = 128;
+ 
+ pub const cap_available: u32 = 1;
+@@ -152,6 +156,8 @@ pub const cap_wide_mul: u32 = 1024;
+ /// LDAR/LDAPR/STLR and LDXR/STXR take part in the data-TLB check planning
+ /// of plain loads and stores (A64 mem.zig, `opt_ldarc`).
+ pub const cap_no_ldarc: u32 = 2048;
++/// Turns spin-wait yields off (`opt_spin`; js/core/jit.ts: KW_JIT_SPIN=0).
++pub const cap_no_spin: u32 = 4096;
+ /// Exits that stay in compiled code (`chainOut`) cost little, so a region
+ /// grows along them only after 2^chain_grow_shift times as many exits as
+ /// along exits through `run` (each grow compiles the region again).
+@@ -180,11 +186,24 @@ pub var opts: u32 = opt_all;
+ /// Atomic loads and stores share the data-TLB checks of their neighbours
+ /// and loop preheaders (A64 mem.zig `atomicDesc`).
+ pub const opt_ldarc: u32 = 1;
+-pub const opt_all: u32 = opt_ldarc;
++/// A self-loop that only waits for memory to change (the ISA's `spinLoop`)
++/// leaves to the kernel after `spin_passes` passes (`code_spin`).
++pub const opt_spin: u32 = 2;
++pub const opt_all: u32 = opt_ldarc | opt_spin;
+ /// Each option's word on the kernel command line, which turns it off.
+ const opt_words = [_]struct { []const u8, u32 }{
+     .{ "kwemu.ldarc=0", opt_ldarc },
++    .{ "kwemu.spin=0", opt_spin },
+ };
++/// Passes of a spin-wait self-loop per entry of its compiled code before it
++/// leaves with `code_spin` (`run` returns a budget stop, the kernel's slice
++/// end: timers, interrupts, the host yield, a reschedule if one is due).
++/// What another CPU's short critical section takes (about 0.4 us at 3 ns a
++/// pass) so that a short wait never leaves compiled code, and about what
++/// the kernel round trip costs (0.5-2 us), so that spinning on one CPU,
++/// where nothing can change the word until another task runs, wastes at
++/// most about as long as it takes to look for one.
++pub const spin_passes: u64 = 128;
+ /// The command line of the kernel kwemu is linked into (Linux's
+ /// saved_command_line), through a weak reference: null in the harness and
+ /// the tests, and in a kernel without the symbol.
+@@ -226,6 +245,7 @@ test "a64 jit: kernel command line words turn options off" {
+     try std.testing.expectEqual(opt_ldarc, wordsOff("console=hvc0  kwemu.ldarc=0\n"));
+     try std.testing.expectEqual(opt_ldarc, wordsOff("kwemu.ldarc=0"));
+     try std.testing.expectEqual(@as(u32, 0), wordsOff(""));
++    try std.testing.expectEqual(opt_ldarc | opt_spin, wordsOff("kwemu.spin=0 x kwemu.ldarc=0"));
+ }
+ /// Most blocks in one compiled region (see "regions" below).
+ pub const max_members = 16;
+@@ -419,6 +439,7 @@ fn askHost(st: *State) void {
+     fma_ok = simd_ok and st.caps & cap_fma != 0;
+     var o: u32 = opt_all;
+     if (st.caps & cap_no_ldarc != 0) o &= ~opt_ldarc;
++    if (st.caps & cap_no_spin != 0) o &= ~opt_spin;
+     opts = o & ~cmdlineOff();
+     st.threshold = if (st.caps & cap_available == 0)
+         never
+@@ -1284,6 +1305,9 @@ fn addMember(rg: *Region, i: u32) void {
+ ///                               ISA state that lives in emit-time
+ ///                               knowledge (lazy flags) architectural in
+ ///                               its locals, on that path only
++///   spinLoop(b, ops) (optional) self-loop b only waits for memory to
++///                               change (`spinEntry`); with it `l_spin`, an
++///                               i64 local for its pass counter
+ ///   syncHead(e) (optional)      instead of sync before a branch back to the
+ ///                               start of the block or member being emitted
+ ///                               (a loop head): may skip state that is dead
+@@ -1328,6 +1352,9 @@ pub fn Jit(comptime I: type) type {
+             tail: bool = false,
+             /// cap_chain usable (State.chain): `chainOut` at every exit.
+             chain: bool = false,
++            /// The self-loop being emitted is a spin-wait loop (`spinEntry`):
++            /// its back edge counts down `I.l_spin` (`spinCheck`).
++            spin: bool = false,
+             /// Base index in `__indirect_function_table` (constant for this CPU instance).
+             slot_base: u32 = 0,
+ 
+@@ -1611,6 +1638,7 @@ pub fn Jit(comptime I: type) type {
+             /// running member's own start (`toMember`), whose loop is `rg.self`.
+             pub fn backEdge(e: *Emit, b: *const Block) void {
+                 if (e.rg) |rg| return e.toMember(rg, rg.cur);
++                if (e.spin) e.spinCheck(b);
+                 I.poll(e);
+                 e.get(l_jl);
+                 e.k64(b.ninsn);
+@@ -1631,6 +1659,33 @@ pub fn Jit(comptime I: type) type {
+                 e.uleb(e.nest - 2); // the loop
+             }
+ 
++            /// Before a self-loop's `loop` (standalone or a region's guest):
++            /// whether it is a spin-wait loop (`opt_spin` and the ISA's
++            /// `spinLoop`: a few instructions that read memory and registers
++            /// only, so that a pass changes nothing another pass would not
++            /// redo); then its pass counter starts at `spin_passes`.
++            pub fn spinEntry(e: *Emit, b: *const Block, o: []const Op) void {
++                e.spin = false;
++                if (!@hasDecl(I, "spinLoop") or opts & opt_spin == 0 or e.v2) return;
++                if (!I.spinLoop(b, o)) return;
++                e.spin = true;
++                e.k64(spin_passes);
++                e.set(I.l_spin);
++            }
++            /// At a spin-wait loop's back edge, after a pass retired: leave
++            /// (pc = its start, code_spin) once `spin_passes` passes ran.
++            fn spinCheck(e: *Emit, b: *const Block) void {
++                e.get(I.l_spin);
++                e.k64(1);
++                e.op(W.i64_sub);
++                e.tee(I.l_spin);
++                e.op(W.i64_eqz);
++                e.open(W.@"if", W.void_t);
++                e.exit(b.pc, code_spin);
++                e.brExit();
++                e.close();
++            }
++
+             /// if (l_npc == member t's pc) toMember(t)
+             pub fn targetIf(e: *Emit, rg: *Region, t: usize) void {
+                 e.get(I.l_npc);
+@@ -1647,6 +1702,7 @@ pub fn Jit(comptime I: type) type {
+             pub fn toMember(e: *Emit, rg: *Region, t: usize) void {
+                 if (t == rg.cur) {
+                     const b = rg.block(t);
++                    if (e.spin) e.spinCheck(b);
+                     I.poll(e);
+                     e.get(l_jl);
+                     e.k64(b.ninsn);
+@@ -2318,7 +2374,7 @@ pub fn Jit(comptime I: type) type {
+                 Jx.handbacks
+             else if (code >= code_side or code == code_done_side)
+                 Jx.exit_side
+-            else if (code == code_done_stop)
++            else if (code == code_done_stop or code == code_spin)
+                 Jx.exit_stop
+             else if (I.indirect(I.ops(cpu, b)[b.n - 1]))
+                 Jx.exit_jalr
+@@ -2473,6 +2529,7 @@ pub fn Jit(comptime I: type) type {
+             } else {
+                 if (self_loop) {
+                     if (@hasDecl(I, "loopPreheader")) I.loopPreheader(e, b, all[0..u]);
++                    e.spinEntry(b, all[0..u]);
+                     e.open(W.loop, W.void_t);
+                 }
+                 var pc = b.pc;
+@@ -2978,6 +3035,7 @@ pub fn Jit(comptime I: type) type {
+             // back to its start through `backEdge`, as in that module.
+             const self_loop = u == all.len and I.selfLoop(all[all.len - 1], b);
+             if (self_loop and @hasDecl(I, "loopPreheader")) I.loopPreheader(e, b, all[0..u]);
++            if (self_loop) e.spinEntry(b, all[0..u]) else e.spin = false;
+             e.open(W.loop, W.void_t);
+             rg.self = e.nest;
+             var pc = b.pc;
+diff --git a/test/kwemu-jit-host.mjs b/test/kwemu-jit-host.mjs
+index 75712f7..0b8f695 100644
+--- a/test/kwemu-jit-host.mjs
++++ b/test/kwemu-jit-host.mjs
+@@ -21,7 +21,8 @@
+ // one function per cluster of members; `KWEMU_JIT_V2=1`); chain: caps bit 9 (modules
+ // enter the next module themselves; `KWEMU_JIT_CHAIN=1`); bit 10: the engine
+ // validates both wide multiply instructions; bit 11: no LDAR/STLR check
+-// sharing (`KWEMU_JIT_LDARC=0`); strict: a compile into a
++// sharing (`KWEMU_JIT_LDARC=0`); bit 12: no spin-wait yields
++// (`KWEMU_JIT_SPIN=0`); strict: a compile into a
+ // slot that is already installed is an error (it is legal after a second
+ // kw_cpu_init, which forgets its slots). Errors are collected in stats.errors.
+ // Every compile also calls the new f with cpu = 0, which must return 0 at
+@@ -31,7 +32,7 @@
+ // KWEMU_JIT_DUMP=DIR keeps every module as DIR/NNNN.wasm (for wasm-dis).
+ import { writeFileSync } from "node:fs";
+ // Cap bits that turn kwemu optimizations off (jitcore.zig cap_no_*), from the environment.
+-const offCaps = () => (process.env.KWEMU_JIT_LDARC === "0" ? 2048 : 0);
++const offCaps = () => (process.env.KWEMU_JIT_LDARC === "0" ? 2048 : 0) | (process.env.KWEMU_JIT_SPIN === "0" ? 4096 : 0);
+ export function createJitHost({ available = true, eager = false, mem32 = false, strict = false, table: table_ = true, simd = process.env.KWEMU_JIT_SIMD !== "0", fma = process.env.KWEMU_JIT_FMA !== "0", tail = process.env.KWEMU_JIT_TAIL !== "0", v2 = process.env.KWEMU_JIT_V2 === "1", chain = process.env.KWEMU_JIT_CHAIN === "1" } = {}) {
+   const fused = simd && fma && fusedFma();
+   const wideMul = available && WebAssembly.validate(WIDE_MUL_PROBE);
+-- 
+2.43.0
+

@@ -25,7 +25,9 @@ const MT0 = '+r_scene_multithreaded 0 +gl_multithread 0';
 const BUSY = { 'b-corr': '-warp 1', 'b-demo': '-playdemo demo1', 'b-map07': '-warp 7' };
 // RAW-NATIVE (owner 21/12: "usar o jogo 'cru'"): the same scenes with gzdoom's default cvars (no mt0 flags)
 // a variant name may end in ~N (a repeat of the same scene: r-demo~2); medians per scene in the summary
-const base = (v) => v.replace(/~\d+$/, '');
+// JIT2: a variant may end in @QUERY (extra page query, e.g. r-corr@jit2=1&kwemu=spin=0.yield=0); ~N = a repeat
+const base = (v) => v.replace(/@.*$/, '').replace(/~\d+$/, '');
+const extraQ = (v) => (v.includes('@') ? '&' + v.slice(v.indexOf('@') + 1) : '');
 // the guest ICD must be this checkout's (#764 review: a run that kept an older ICD reads as noise)
 // ICD-HOT: the ICD's code symbols (vendor/kwvk-icd/build.sh writes them): file offset + delta = address; by function per frame
 const ICD_SYMS = (() => { try { const l = fs.readFileSync('vendor/kwvk-icd/libvulkan_kw.syms', 'utf8').trim().split('\n'); const delta = parseInt(l[0].split(' ')[1], 16);
@@ -133,7 +135,7 @@ try {
     // CTS-CRASH (manager 21/12): the page's WebGPU validation errors since boot (each one may lose the device); smaller is better
     const vkErrors = () => p.evaluate(() => { try { return window.__uk.vm.vk.stats.renderer.errors ?? null; } catch { return null; } });
     const q = (['default', 'kwcmp', 'scan', 'wt0'].includes(v) || BUSY[base(v)] || RAW[base(v)] ? '' : '&' + v) + (PROF ? '&ukprof=1' : '');
-    await p.goto(`http://localhost:${PORT}/index.html?engine=unkernel&data=0&vk=1&wl=1&wisp=${encodeURIComponent(CI_RELAY)}&tsk=${TSK_PASS}${q}`);
+    await p.goto(`http://localhost:${PORT}/index.html?engine=unkernel&data=0&vk=1&wl=1&wisp=${encodeURIComponent(CI_RELAY)}&tsk=${TSK_PASS}${q}${extraQ(v)}`);
     await p.evaluate(() => { if (!w) $('start').click(); });
     await p.waitForFunction(() => !!w && bootTail === null, null, { timeout: 300000, polling: 500 });
     await p.waitForTimeout(3000);

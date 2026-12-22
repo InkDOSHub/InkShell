@@ -1,0 +1,69 @@
+name: JIT-BUILD unkernel bundle from upstream source (base = vendored commit, jit2 = + tools/jit2/patches)
+# Item JIT-BUILD (manager 21/12): tools/jit2/build.sh, the steps of upstream's release.yml. base must give the vendored
+# unkernel.wasm (upstream builds are reproducible); jit2 is the bundle behind ?jit2=1. The bundles are kept as artifacts.
+on:
+  push:
+    branches: ['claude/jit-build-*', 'claude/jit2-*']
+    paths: ['tools/jit2/**', '.github/workflows/jit-build.yml']
+  workflow_dispatch:
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix: { mode: [base, jit2] }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    env: { JIT2_WORK: '${{ github.workspace }}/.jit2-work' }
+    steps:
+      - uses: actions/checkout@v5
+      - name: clang 22 and host tools (as upstream's release.yml)
+        run: |
+          sudo install -d -m 0755 /etc/apt/keyrings
+          curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/keyrings/apt.llvm.org.asc >/dev/null
+          echo "deb [signed-by=/etc/apt/keyrings/apt.llvm.org.asc] http://apt.llvm.org/noble/ llvm-toolchain-noble-22 main" | sudo tee /etc/apt/sources.list.d/llvm-22.list >/dev/null
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends clang-22 lld-22 llvm-22 cmake ninja-build flex bison bc m4 e2fsprogs patch meson pkg-config
+          echo /usr/lib/llvm-22/bin >> "$GITHUB_PATH"
+      - uses: mlugg/setup-zig@v2
+        with: { version: 0.16.0 }
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - run: npm i -g pnpm@10 && pnpm --version
+      - name: Restore wasm-ld, downloads, kernel tree
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .jit2-work/uk/vendor/build/lld22/bin/lld
+            .jit2-work/uk/vendor/toolchain
+            .jit2-work/uk/vendor/downloads
+            .jit2-work/uk/vendor/src/linux-wasm-kernel
+          key: jit2-tools-8c60aa6-v1
+      - name: build ${{ matrix.mode }}
+        run: |
+          start=$(date +%s)
+          tools/jit2/build.sh ${{ matrix.mode }} 2>&1 | tee build.log | grep -vE '^\s+(CC|AR|LD|AS|GEN|HOSTCC|UPD|CHK|SYNC|WRAP|MKELF|OBJCOPY|LINK)\b' | tail -400
+          echo "build seconds: $(( $(date +%s) - start ))"
+      - name: Save wasm-ld, downloads, kernel tree
+        if: always() && matrix.mode == 'base'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            .jit2-work/uk/vendor/build/lld22/bin/lld
+            .jit2-work/uk/vendor/toolchain
+            .jit2-work/uk/vendor/downloads
+            .jit2-work/uk/vendor/src/linux-wasm-kernel
+          key: jit2-tools-8c60aa6-v1-${{ github.run_id }}
+      - name: compare with vendor
+        run: |
+          f=vendor/unkernel-jit2/unkernel.wasm; [ "${{ matrix.mode }}" = base ] && f=.jit2-work/unkernel-base.wasm
+          ls -l "$f" vendor/unkernel/unkernel.wasm; sha256sum "$f" vendor/unkernel/unkernel.wasm
+          if cmp -s "$f" vendor/unkernel/unkernel.wasm; then echo "SAME AS VENDOR"; else echo "DIFFERS FROM VENDOR"; cmp "$f" vendor/unkernel/unkernel.wasm | head -2 || true; fi
+          { echo "### ${{ matrix.mode }}"; sha256sum "$f" vendor/unkernel/unkernel.wasm; ls -l "$f" vendor/unkernel/unkernel.wasm; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unkernel-${{ matrix.mode }}
+          path: |
+            vendor/unkernel-jit2/unkernel.wasm
+            .jit2-work/unkernel-base.wasm
+          if-no-files-found: ignore
+          retention-days: 14
