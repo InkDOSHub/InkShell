@@ -108,40 +108,34 @@ $('upd-btn').onclick = async () => {
     const dir = new URL('.', location.href).href,
       got = new Map(),
       c = await caches.open(SWCACHE);
-    const refs = new Set(),
-      grab = (t) => {
-        for (const m of t.matchAll(/["'(=]\s*((?:\.\/)?[\w./-]+\.(?:m?js|css|tar|svg))\?v=(\d+)/g))
-          refs.add(m[1].replace(/^\.\//, '') + '?v=' + m[2]);
-      };
-    grab(html);
-    for (const r of [...refs]) {
-      // versioned files are immutable under their URL: fetch only those not kept yet; scripts also name their own imports
-      const u = new URL(r, dir).href;
-      let t = null;
+    // Every file with a version, from the page down: a script names the next ones (page > app.js > unkernel.js > the engine), and a
+    // Set also hands out what is added while it is read. "./x" in a script is next to that script, any other name is next to the page.
+    const refs = new Set();
+    const grab = (t, from) => {
+      for (const m of t.matchAll(/["'(=]\s*([\w./-]+\.(?:m?js|css|tar|svg)\?v=[\w.-]+)/g))
+        refs.add(new URL(m[1], m[1].startsWith('.') ? from : dir).href);
+    };
+    grab(html, dir);
+    for (const u of refs) {
+      // versioned files are immutable under their URL: fetch only those not kept yet. index.html arrived, so we are online: a file
+      // that does not arrive here is fetched at its first use instead
       const hit = await c.match(u).catch(() => null);
-      if (hit) {
-        if (/\.m?js\?/.test(r)) t = await hit.clone().text();
-      } else {
-        const resp = await updFetch(u).catch(() => null);
-        if (resp) {
-          if (/\.m?js\?/.test(r)) t = await resp.clone().text();
-          got.set(u, resp);
-        }
-      } // index.html arrived, so we are online: a missing extra file is fetched at its first use instead
-      if (t) grab(t);
-    }
-    for (const r of [...refs]) {
-      const u = new URL(r, dir).href;
-      if (!got.has(u) && !(await c.match(u).catch(() => null))) {
-        const resp = await updFetch(u).catch(() => null);
-        if (resp) got.set(u, resp);
-      }
+      const resp = hit || (await updFetch(u).catch(() => null));
+      if (!resp) continue;
+      if (/\.m?js\?/.test(u)) grab(await resp.clone().text(), u);
+      if (!hit) got.set(u, resp);
     }
     for (const [u, resp] of got) await c.put(u, resp);
     await c.put(
       new URL(location.pathname, location.origin).href,
       new Response(html, { headers: { 'content-type': 'text/html' } }),
     ); // last: the page only changes when everything arrived
+    // the older versions of what arrived are of no use now (sw.js does the same for a file that it stores itself)
+    const now = new Map([...got.keys()].map((u) => [new URL(u).pathname, u]));
+    for (const k of await c.keys()) {
+      const old = new URL(k.url);
+      if (old.searchParams.has('v') && now.has(old.pathname) && now.get(old.pathname) !== k.url) await c.delete(k);
+    }
     note.textContent = 'Updated. Reloading...';
     try {
       sessionStorage.setItem('upd-last', 'ok ' + got.size + ' files');
