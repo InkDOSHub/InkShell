@@ -8,6 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       variants: { description: 'comma list of URL variants', default: 'default,wt0' }
+      old_ref: { description: 'commit for the variants NAME@old=1 (two versions on one runner)', default: '' }
       prof: { description: '0 = without ?ukprof=1', default: '1' }
 jobs:
   perf-game:
@@ -15,6 +16,10 @@ jobs:
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@v5
+      - name: the other version
+        if: github.event.inputs.old_ref != ''
+        uses: actions/checkout@v5
+        with: { ref: '${{ github.event.inputs.old_ref }}', path: old }
       - uses: actions/setup-node@v5
         with: { node-version: 24 }
       - name: syntax
