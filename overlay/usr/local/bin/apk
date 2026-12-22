@@ -132,7 +132,9 @@ install_one() {
   # (wget -c, a Range request), up to 3 times; only for http(s), a local file has nothing to resume
   # item APK-RESUME2: a failure with 0 bytes is a refused/reset connect (the relay allows 60 connects per minute per session), so
   # retrying 2 s later only hammers it: wait INKSOC_LIMIT_WAIT (60 s) instead; a failure after bytes came keeps the short wait.
-  tries=0
+  # OPENAL-FAST: wget can end with 0 and an empty or short file (seen once in the guest): shorter than the catalog's size = cut
+  short() { case "$url" in file://*|/*) ;; *) [ "$(stat -c %s "$tmp" 2>/dev/null || echo 0)" -ge "${size:-0}" ] || : > "$tmp.fail" ;; esac; }
+  short; tries=0
   while [ -e "$tmp.fail" ] && [ "$tries" -lt 3 ]; do
     case "$url" in file://*|/*) break ;; esac
     tries=$((tries + 1)); rm -f "$tmp.fail"
@@ -143,6 +145,7 @@ install_one() {
       sleep "${INKSOC_LIMIT_WAIT:-60}"
     else sleep "${INKSOC_RETRY_WAIT:-2}"; fi
     pace; wget -q -c -T 60 -O "$tmp" "$url" 2>> "$tmp.err" || : > "$tmp.fail"
+    short
   done
   if [ -e "$tmp.fail" ]; then
     [ "$(stat -c %s "$tmp" 2>/dev/null || echo 0)" -eq 0 ] && COOL=1

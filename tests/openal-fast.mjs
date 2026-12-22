@@ -26,7 +26,7 @@ esac
 exit 0
 `, { mode: 0o755 });
 const run = (extra, ...args) => {
-  const r = spawnSync('busybox', ['sh', wrapper, ...args], { env: { PATH: process.env.PATH, INKSOC_APK: d + '/fake', INKSOC_CATS: d + '/cat', INKSOC_WASM_DB: d + '/db', INKSOC_LIBDIR: LIB, INKSOC_LIMIT_WAIT: '0', INKSOC_RETRY_WAIT: '0', INKSOC_APK_TRIES: '0', ...extra }, encoding: 'utf8', timeout: 30000 });
+  const r = spawnSync('busybox', ['sh', extra.WRAPPER || wrapper, ...args], { env: { PATH: process.env.PATH, INKSOC_APK: d + '/fake', INKSOC_CATS: d + '/cat', INKSOC_WASM_DB: d + '/db', INKSOC_LIBDIR: LIB, INKSOC_LIMIT_WAIT: '0', INKSOC_RETRY_WAIT: '0', INKSOC_APK_TRIES: '0', ...extra }, encoding: 'utf8', timeout: 30000 });
   return { rc: r.status, out: r.stdout + r.stderr };
 };
 const apk = (...a) => run({}, ...a), ours = () => fs.existsSync(OURS), alpine = () => { try { return fs.readFileSync(LIB + '/libopenal.so.1', 'utf8').trim(); } catch { return null; } };
@@ -57,6 +57,19 @@ before(); r = run({ RC: '3' }, 'fix'); check(r.rc === 3 && !ours() && !/library 
 before(); r = apk('del', 'other'); check(r.rc === 0 && !ours() && !/library build/.test(r.out), 'nor after a del', r);
 before(); r = run({ INKSOC_MIRROR_ONLY: '1' }, 'wasm-refresh'); check(r.rc === 0 && ours(), 'the page\'s refresh brings it to a system that already had OpenAL', r);
 r = run({ VER: '1.26.0', RCEND: '1' }, 'upgrade'); check(r.rc === 1 && !ours() && alpine() === 'ALPINE', 'an upgrade that failed but moved OpenAL still removes ours', r);
+apk('del', 'game');
+// wget ends with 0 and an empty (then a short) file: the download is continued, not a checksum error
+fs.mkdirSync(d + '/bin');
+fs.writeFileSync(d + '/bin/wget', `#!/bin/sh
+echo x >> ${d}/wn; n=$(wc -l < ${d}/wn); f=; while [ $# -gt 0 ]; do [ "$1" = -O ] && f=$2; shift; done
+case $n in 1) ;; 2) printf FA > "$f" ;; *) printf ST >> "$f" ;; esac
+exit 0
+`, { mode: 0o755 });
+fs.writeFileSync(d + '/cat', `openal-fast\thttps://example.invalid/fast.so\t${sum('FAST')}\t4\tLGPL-2.0-or-later\t${OURS}\tfaster OpenAL\n`);
+// BusyBox runs its own wget whatever PATH says: a copy of the wrapper calls the fake one by its path
+const src = fs.readFileSync(wrapper, 'utf8'); check(src.split('wget -q').length === 3, 'the wrapper downloads in two places');
+fs.writeFileSync(d + '/apk2', src.replaceAll('wget -q', d + '/bin/wget -q'));
+r = run({ WRAPPER: d + '/apk2' }, 'add', 'game'); check(r.rc === 0 && ours() && fs.readFileSync(OURS, 'utf8') === 'FAST', 'an empty, then a short download that wget calls a success is continued', r);
 apk('del', 'game');
 cat(sum('OTHER'));
 r = apk('add', 'game'); check(r.rc === 0 && !ours() && alpine() === 'ALPINE' && /Alpine's OpenAL is used/.test(r.out), 'a bad download does not fail the user\'s add and leaves no file', r);
