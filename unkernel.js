@@ -14,7 +14,7 @@
    through the guest channels (each byte that does leaves 2-3 bytes of garbage in WebKit, M16).
    Page parameters: ?mem=MiB (default 384), ?net=0, ?wisp=wss://..., ?data=0 (no persistent disk), ?ukmirror=0 (no
    stubs: apk downloads in the guest, as before). */
-import { createKernel, checkSupport, ConsoleRouter, encodeSnapshot, decodeSnapshot, formatProfile, createAudioOut } from './vendor/unkernel/web.mjs?v=9';
+import { createKernel, checkSupport, ConsoleRouter, encodeSnapshot, decodeSnapshot, formatProfile, createAudioOut } from './vendor/unkernel/web.mjs?v=10';
 import { serveInkWasi, WORKER_URL } from './inkwasi.js?v=56';
 import { hostMount } from './mnt-fs.js?v=4';
 import { install as gcProbe } from './gcprobe.js?v=14';
@@ -67,7 +67,7 @@ function tzArgs() {
   } catch { return ''; }
 }
 const CONSOLE_USER = (new URLSearchParams(location.search).get('user') || 'root').replace(/[^a-z0-9_-]/g, '') || 'root';
-const OVERLAY = new URL('overlay.tar?v=190', location.href).href;
+const OVERLAY = new URL('overlay.tar?v=191', location.href).href;
 const MIRROR_TXT = new URL('catalog/mirror.txt?v=10', location.href).href;
 // DOOR-CACHE (owner 18/12: XeOS downloaded everything again at every reload): with no service worker controlling the page,
 // the page itself keeps its versioned files (?v=, ?sha=: the bytes never change) in the Cache Storage the service worker
@@ -221,7 +221,7 @@ async function dataToOpfs(dim) { // dim = the engine's dim-line printer
   try { if (indexedDB.databases) idb = (await indexedDB.databases()).some((d) => d.name === 'kwdisk:kwdata-v1'); } catch (e) {}
   if (idb === false) { try { localStorage.setItem('inksoc-data-backend', 'opfs'); } catch (e) {} return true; } // a new disk
   const r = await new Promise((res) => {
-    let w; try { w = new Worker('datamove-worker.js?v=9', { type: 'module' }); } catch (e) { res({ err: { name: 'Error', message: String(e && e.message || e) } }); return; }
+    let w; try { w = new Worker('datamove-worker.js?v=10', { type: 'module' }); } catch (e) { res({ err: { name: 'Error', message: String(e && e.message || e) } }); return; }
     let last = 0, seen = Date.now();
     // no word from the worker for 60 s (a module that does not load, a stuck file handle): keep IndexedDB this time
     const t0 = Date.now(); // and 180 s in all
@@ -262,7 +262,7 @@ function keepFiles(shaKeep) {
 async function clearMovedIdb() {
   try {
     if (!indexedDB.databases || !(await indexedDB.databases()).some((d) => d.name === 'kwdisk:kwdata-v1')) return;
-    const { clearMovedDataDisk } = await import('./vendor/unkernel/web.mjs?v=9');
+    const { clearMovedDataDisk } = await import('./vendor/unkernel/web.mjs?v=10');
     const n = await clearMovedDataDisk({ log: (s) => console.log(s) });
     if (n > 0) console.log('[host] data disk: removed ' + n + ' moved blocks from IndexedDB');
   } catch (e) { console.log('[host] data disk: IndexedDB copy kept: ' + (e && e.message || e)); }
@@ -1255,7 +1255,7 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
     // Vulkan program; fetch them once now, while the network is there, so the service worker keeps them and Vulkan also
     // starts in airplane mode (owner 20/12). ~1.6 MB, once per version, only with ?vk=1
     if (q.get('vk') === '1') setTimeout(() => {
-      for (const f of ['_chunks/vk-host.mjs', '_chunks/vk-shader.mjs', 'kwvk-naga.wasm']) fetch(new URL('vendor/unkernel/' + f + '?v=261211-8c60aa6.b2', location.href)).then((r) => r.arrayBuffer()).catch(() => {});
+      for (const f of ['_chunks/vk-host.mjs', '_chunks/vk-shader.mjs', 'kwvk-naga.wasm']) fetch(new URL('vendor/unkernel/' + f + '?v=261211-8c60aa6.b3', location.href)).then((r) => r.arrayBuffer()).catch(() => {});
     }, 6000);
     if (gfxKept) dim('[graphics on: ' + [q.get('vk') === '1' && 'Vulkan', q.get('wl') === '1' && 'windows'].filter(Boolean).join(' + ') + ' (remembered from ?vk=1&wl=1; open with ?vk=0&wl=0 to turn it off)]');
     // VK-SCAN (owner 21/12: GZDoom 60-100 fps): the guest's Vulkan ICD rebuilt with write tracking (vendor/kwvk-icd, GPL-2.0

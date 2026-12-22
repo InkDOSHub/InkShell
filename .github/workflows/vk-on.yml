@@ -4,7 +4,7 @@ name: VK-ON guest Vulkan on WebGPU
 # device when the engine probes a canvas). vk=0: the page behaves as before (no kwvk device). tests/vk-on.mjs
 on:
   pull_request:
-    paths: ['tests/vk-on.mjs', '.github/workflows/vk-on.yml', 'unkernel.js', 'vendor/unkernel/**']
+    paths: ['tests/vk-on.mjs', 'tests/vk-1d.mjs', '.github/workflows/vk-on.yml', 'unkernel.js', 'vendor/unkernel/**']
   workflow_dispatch:
 jobs:
   vk-on:
@@ -21,6 +21,10 @@ jobs:
         with: { node-version: 24 }
       - name: syntax
         run: node --check tests/vk-on.mjs && node --check unkernel.js
+      - name: 1D images as 2D in shaders (item CTS-CRASH, tests/vk-1d.mjs)
+        if: ${{ matrix.vk == '1' }}
+        timeout-minutes: 5
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq glslang-tools spirv-tools && node tests/vk-1d.mjs
       - name: Playwright 1.65.1 (Chromium)
         timeout-minutes: 12
         run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps chromium'
