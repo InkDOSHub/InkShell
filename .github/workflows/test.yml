@@ -35,6 +35,9 @@ jobs:
       - name: WASM exnref fallback (item 89)
         timeout-minutes: 2
         run: set -o pipefail; node tests/exnref-fallback.mjs 2>&1 | tee -a test.log
+      - name: Save changes .tar keeps long and accented names (CLEANUP-TAR)
+        timeout-minutes: 2
+        run: set -o pipefail; node tests/tar-of.mjs 2>&1 | tee -a test.log
       - name: Summary
         if: always()
         run: |
