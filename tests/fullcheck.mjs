@@ -1,12 +1,12 @@
 // item FULLCHECK-PREP: existing browser tests, each run once per engine on the same machine, and what changed between the engines.
-// usage: BROWSER=webkit QUERIES='default jit2=1' node tests/fullcheck.mjs ITEM|GROUP ...      (LIST=1: only list them)
+// usage: BROWSER=webkit QUERIES='default jit2=1' node tests/fullcheck.mjs ITEM|GROUP ...   (BROWSER=node: group node)      (LIST=1: only list them)
 //   QUERIES: page queries, space between them; the first one is the reference. REPS: rounds, engines interleaved (times: median).
 //   GATE=ref: only the reference decides the exit code (a measurement); default: every engine must pass. LOGS=dir (fullcheck-logs).
 // tests/page-q.mjs puts the query in the page and proves by `uname -v` which kernel ran; a run without that proof is a FAIL.
 // Every log goes to stdout as the test writes it, so one query behaves as running the test alone.
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 
 const E = process.env, BROWSER = E.BROWSER || 'webkit', REPS = +(E.REPS || 1), LOGS = E.LOGS || 'fullcheck-logs';
 const QUERIES = (E.QUERIES || 'default').trim().split(/\s+/);
@@ -14,7 +14,7 @@ const QUERIES = (E.QUERIES || 'default').trim().split(/\s+/);
 const T = {
   'compat-score': { g: 'bench', t: 55 }, 'realbench-ci': { g: 'bench', t: 30, prep: 'LUA_TGZ' },
   'page-unkernel': { g: 'base', t: 16, only: 'chromium', prep: 'tests/jq.wasm' }, 'b2-overlay': { g: 'base', t: 8 }, 'b2-calibrate': { g: 'base', t: 14 }, 'boot-polish': { g: 'base', t: 12 },
-  erase: { g: 'base', t: 5 }, 'help-man': { g: 'base', t: 10 }, 'os-base': { g: 'base', t: 25 }, 'st1-selftest': { g: 'base', t: 16 }, 'dev-check': { g: 'base', t: 25 }, 'mem-ceiling': { g: 'base', t: 35, env: { MEM: '0', WANT: '320', COI: '1', LAPS: '2' } },
+  erase: { g: 'base', t: 5 }, 'help-man': { g: 'base', t: 10 }, 'os-base': { g: 'base', t: 25 }, 'st1-selftest': { g: 'base', t: 16 }, 'dev-check': { g: 'base', t: 25 }, 'mem-ceiling': { g: 'base', t: 35, env: { MEM: '0', COI: '1', LAPS: '2' }, webkit: { WANT: '320' }, chromium: { WANT: '1024' } },
   'xeos-mem2': { g: 'base', t: 12, env: { XM_STUB: '0' } }, 'mon-cost': { g: 'base', t: 30 },
   'm14-files': { g: 'disk', t: 6 }, 'data-small': { g: 'disk', t: 30, f: 'stab-big', env: { VARIANT: 'small', A_MB: '192', B_SKIP: '1' } }, 'data-base': { g: 'disk', t: 30, f: 'stab-big', env: { VARIANT: 'base', A_MB: '1024', B_SKIP: '1' } },
   'mnt-big': { g: 'disk', t: 18, f: 'stab-big', env: { A_SKIP: '1', B_MB: '1024', HASHMEM: '1', HMHOME: '512', COI: '1' } }, 'data-opfs2-migrate': { g: 'disk', t: 15 }, 'disk-wk': { g: 'disk', t: 45 }, 'mnt-remember': { g: 'disk', t: 8 }, 'door-mirror': { g: 'disk', t: 8 },
@@ -29,10 +29,27 @@ const T = {
   'cts-pipeline': { g: 'cts', t: 60, f: 'vk-cts', only: 'chromium', env: { HEADED: '1', CTS_GREP: '^dEQP-VK\\.pipeline\\.', CTS_RUNNER_LOCAL: '1', CTS_DEADLINE_S: '3000' } },
   soak: { g: 'soak', t: 130, env: { HEADED: '1' }, chromium: { VK: '1' } }, // SOAK_MIN: minutes per engine
 };
+// the catalog programs in the same guest under Node (npm `unkernel`, the same .wasm as vendor/unkernel): the engine is changed by putting the
+// other .wasm in the package. Which catalog files a test needs is read from its own workflow. No `kwemu=` there: such a query is skipped.
+const NODE = 'as1-ashell as2-gawk as3a-tools as3b-yq as3c-fq as3d-sg as4-xml as6b-graphviz bash-wasm call-trim close-lazy dash-sub env-f5f6 fast-dispatch find-root hello-prefetch js-jit ls-lr m3-catalog m4-fs open-read overlay-guest py-edit sh-sigfd sh-wasm spawn-fast stale-refresh sub-self';
+for (const k of NODE.split(' ')) T[k] = { g: 'node', t: 20, node: true, only: 'node' };
+const WASM = { default: 'vendor/unkernel/unkernel.wasm', 'jit2=1': 'vendor/unkernel-jit2/unkernel.wasm' };
+const TMP = E.RUNNER_TEMP || '/tmp';
+function nodePrep(item, query) { // -> { args, cwd } and the engine line that page-q.mjs gives for a page
+  const to = 'node_modules/unkernel/dist/unkernel.wasm', id = (f) => (/Linux version [^\0]*? (#[0-9a-f]{12}) /.exec(fs.readFileSync(f).toString('latin1')) || [])[1];
+  if (!fs.existsSync(to)) throw new Error('npm i unkernel first (the version in .github/workflows/as3a-tools.yml)');
+  fs.copyFileSync(WASM[query], to);
+  const wf = fs.readdirSync('.github/workflows').map((f) => fs.readFileSync('.github/workflows/' + f, 'utf8')).find((t) => t.includes(`$GITHUB_WORKSPACE/tests/${item}.mjs`)) || '';
+  const need = /m3-prep\.sh \$RUNNER_TEMP\/m3 ([^\n|&]+)/.exec(wf), dir = path.join(TMP, 'm3');
+  if (need) { const r = spawnSync('sh', ['tests/m3-prep.sh', dir, ...need[1].trim().split(/\s+/)], { encoding: 'utf8', timeout: 600000 }); if (r.status) throw new Error('m3-prep: ' + r.stderr.slice(-300)); }
+  const flags = spawnSync(process.execPath, ['--v8-options'], { encoding: 'utf8' }).stdout.includes('--experimental-wasm-exnref') ? ['--experimental-wasm-exnref'] : []; // as those workflows do
+  return { flags, args: need ? [dir] : [], line: `[page-q] engine OK ${query === 'default' ? 'default' : 'jit2'} ${id(to)} | the npm package's file under Node` };
+}
 // PLAN=1: the job list of .github/workflows/fullcheck.yml, long jobs first; ONLY='disk soak help-man': only these groups or tests
 if (E.PLAN) {
   const q = QUERIES.join(' '), jobs = [];
   for (const browser of ['chromium', 'webkit']) for (const one of QUERIES) jobs.push({ name: `soak ${browser} ${one}`, items: 'soak', browser, queries: one, reps: '1' });
+  jobs.push({ name: 'node catalog', items: 'node', browser: 'node', queries: QUERIES.filter((x) => WASM[x]).join(' '), reps: '1' });
   jobs.push({ name: 'cts chromium', items: 'cts', browser: 'chromium', queries: q, reps: '1' });
   for (const items of ['base', 'disk', 'compat-score', 'realbench-ci', 'term', 'prog', 'net', 'snap', 'gfx']) for (const browser of ['chromium', 'webkit']) jobs.push({ name: `${items} ${browser}`, items, browser, queries: q, reps: items === 'realbench-ci' ? '3' : '1' });
   const only = (E.ONLY || '').split(/[\s,]+/).filter(Boolean);
@@ -50,11 +67,14 @@ fs.mkdirSync(LOGS, { recursive: true });
 const run = (item, query, rep) => new Promise((done) => {
   const x = T[item], t0 = Date.now(), log = path.join(LOGS, `${item}.${BROWSER}.${query.replace(/[^\w=.-]/g, '_')}.${rep}.log`);
   console.log(`\n##### ${item} [${BROWSER}] ${query}, round ${rep} #####`);
+  let np = null;
+  if (x.node) try { if (!WASM[query]) throw new Error('no such engine under Node'); np = nodePrep(item, query); console.log(np.line); } catch (e) { const out = `FAIL ${item} not started: ${e.message}\n`; process.stdout.write(out); done({ item, query, rep, code: 2, late: false, s: 0, out }); return; }
   const env = { ...E, ...x.env, ...x[BROWSER], BROWSER, PAGE_QUERY: query, NODE_OPTIONS: `${E.NODE_OPTIONS || ''} --import ${new URL('page-q.mjs', import.meta.url)}`.trim() };
+  if (np) { delete env.PAGE_QUERY; env.NODE_OPTIONS = E.NODE_OPTIONS || ''; }
   delete env.GITHUB_STEP_SUMMARY; // many tests; this script writes one summary
   if (E.GITHUB_STEP_SUMMARY && names.length === 1 && QUERIES.length * REPS === 1) env.GITHUB_STEP_SUMMARY = E.GITHUB_STEP_SUMMARY;
-  const c = spawn(process.execPath, [`tests/${x.f || item}.mjs`], { env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
-  let out = '', late = false;
+  const c = spawn(process.execPath, [...process.execArgv, ...(np ? np.flags : []), path.resolve(`tests/${x.f || item}.mjs`), ...(np ? np.args : [])], { env, cwd: np ? TMP : undefined, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  let out = np ? np.line + '\n' : '', late = false;
   for (const s of [c.stdout, c.stderr]) { s.setEncoding('utf8'); s.on('data', (d) => { out += d; process.stdout.write(d); }); }
   const kill = () => { try { process.kill(-c.pid, 'SIGKILL'); } catch { /* already gone */ } };
   const timer = setTimeout(() => { late = true; kill(); }, x.t * 60000);

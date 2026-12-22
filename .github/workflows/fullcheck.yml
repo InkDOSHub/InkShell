@@ -7,7 +7,7 @@ on:
     paths: ['.github/workflows/fullcheck.yml', 'tests/fullcheck.mjs', 'tests/page-q.mjs']
   workflow_dispatch:
     inputs:
-      groups: { description: 'soak cts base disk compat-score realbench-ci term prog net snap gfx, or one test (empty = all)', default: '' }
+      groups: { description: 'soak node cts base disk compat-score realbench-ci term prog net snap gfx, or one test (empty = all)', default: '' }
       queries: { description: 'page queries, space between, the first is the reference', default: 'default jit2=1' }
       soak_minutes: { description: 'soak length per browser and engine (min)', default: '45' }
 permissions: { contents: read }
@@ -38,7 +38,12 @@ jobs:
         with: { fetch-depth: 0 }
       - uses: actions/setup-node@v5
         with: { node-version: 24 }
+      - name: unkernel from npm (the catalog tests under Node)
+        if: matrix.browser == 'node'
+        run: |
+          V=$(sed -n 's/^ *UK_VERSION: *//p' .github/workflows/as3a-tools.yml); npm i --no-audit --no-fund --no-save --no-package-lock "unkernel@$V" && cmp node_modules/unkernel/dist/unkernel.wasm vendor/unkernel/unkernel.wasm
       - name: Playwright 1.65.1
+        if: matrix.browser != 'node'
         timeout-minutes: 12
         run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 ws && npx playwright install --with-deps ${{ matrix.browser }} && sudo apt-get install -y -q xvfb >/dev/null'; lscpu | grep 'Model name'
       - name: files the tests need (catalog programs with their sha256)
@@ -63,7 +68,7 @@ jobs:
           HASHSUM: ${{ runner.temp }}/hashsum.wasm
           LUA_TGZ: ${{ runner.temp }}/lua.tgz
           NATIVE_RB: ${{ runner.temp }}/native.txt
-        run: xvfb-run -a -s "-screen 0 1280x1024x24" node tests/fullcheck.mjs ${{ matrix.items }}
+        run: ${{ matrix.browser != 'node' && 'xvfb-run -a -s "-screen 0 1280x1024x24"' || '' }} node tests/fullcheck.mjs ${{ matrix.items }}
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'fullcheck-${{ strategy.job-index }}', path: fullcheck-logs, retention-days: 30 }
