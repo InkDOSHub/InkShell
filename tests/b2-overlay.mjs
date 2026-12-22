@@ -36,13 +36,23 @@ try {
   check(await until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 240000), 'unkernel boots to a prompt');
   await p.evaluate(() => {
     const src = [{ path: 'ovl/a.txt', file: new File(['one\n'], 'a.txt') }, { path: 'ovl/b.txt', file: new File(['bee\n'], 'b.txt') }];
-    addMount({ root: '/mnt/ovl', dir: null, src, files: new Map(), list: '', ro: false, overlay: true });
+    addMount({ root: '/mnt/ovl', dir: null, src, files: new Map(src.map((x) => ['/mnt/' + x.path, x.file])), list: '', ro: false, overlay: true }); // files: as mountFiles() fills it
   });
   await p.waitForFunction(() => ((window.__uk || {}).mounts || []).includes('/mnt/ovl'), null, { timeout: 60000 }).catch(() => {});
   await p.evaluate(() => send('echo two >> /mnt/ovl/a.txt; echo new > /mnt/ovl/c.txt; rm /mnt/ovl/b.txt; sync; sleep 1; cat /mnt/ovl/a.txt /mnt/ovl/c.txt; ls /mnt/ovl | tr "\\n" " "; echo ovl-done\r'));
   check(await until(/one\s*\ntwo\s*\nnew\s*\na\.txt c\.txt\s*ovl-done/, 90000), 'overlay: append, new file, delete, read back, ls');
   ov = await p.evaluate(async () => { const fs = window.__uk.overlays['/mnt/ovl']; return { ch: fs.changes().map((c) => c.kind + ' ' + c.path), a: await (await fs.blobOf('/a.txt')).text(), store: fs.storage() }; });
   check(JSON.stringify(ov.ch) === JSON.stringify(['modified /a.txt', 'deleted /b.txt', 'new /c.txt']) && ov.a === 'one\ntwo\n', 'changes() + blobOf() (storage: ' + ov.store + ')', JSON.stringify(ov));
+  // FILES-EDITED: the Files window (Save / Share / View) gives the file as Linux sees it now, not the one that was picked
+  const pick = (f) => p.evaluate(async (f) => {
+    let got = null; const ready = dlReady; dlReady = (path, file, nm) => { if (path === f) got = file; return ready(path, file, nm); };
+    try { dlPick(f, document.createElement('div')); for (let i = 0; i < 100 && !got; i++) await new Promise((r) => setTimeout(r, 100)); return got ? await got.text() : 'nothing in 10 s'; } finally { dlReady = ready; }
+  }, f);
+  const edited = await pick('/mnt/ovl/a.txt'), fresh = await pick('/mnt/ovl/c.txt');
+  check(edited === 'one\ntwo\n' && fresh === 'new\n', 'Files window: an edited and a new file of the mounted folder', JSON.stringify({ edited, fresh }));
+  await p.evaluate(() => send('echo three >> /mnt/ovl/a.txt; echo nosync-$((1+1))\r')); await until(/nosync-2/, 30000); // no sync: read right after the program ends
+  const now = await pick('/mnt/ovl/a.txt');
+  check(now === 'one\ntwo\nthree\n', 'Files window: right after a write, without sync', JSON.stringify(now));
   await p.evaluate(() => document.getElementById('msave').click());
   listed = await p.evaluate(() => (document.getElementById('msave-list') || {}).textContent || '');
   check(/modified\s+\/mnt\/ovl\/a\.txt/.test(listed) && /new\s+\/mnt\/ovl\/c\.txt/.test(listed) && /deleted\s+\/mnt\/ovl\/b\.txt/.test(listed), 'Save changes lists the changes', listed);
