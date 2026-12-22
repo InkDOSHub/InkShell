@@ -24,6 +24,7 @@ const srv = http.createServer((req, res) => {
   } else { res.writeHead(200, { ...h, 'content-length': size }); fs.createReadStream(p).pipe(res); }
 }).listen(PORT);
 
+// VARIANTS: jit, nojit (?ukjit=0), jit2, each may end in @QUERY (jit2@jittail=0: no tail calls, as on the iPhone)
 // usage: VARIANTS=jit,nojit GUEST_B64=ba64.b64 WASM=b.wasm NATIVE="B 0 ...;B 1 ..." ARM="..." node tests/jit-cost.mjs
 const NAMES = ['alu loop', 'load/store', 'byte loop (memcmp-like)', 'atomic add (ldaxr/stlxr)', 'atomic load (ldar)', 'call/return', 'indirect call', 'unpredictable branch'];
 const VARIANTS = (process.env.VARIANTS || 'jit').split(',');
@@ -50,7 +51,7 @@ try {
       for (;;) { out = await screen(); if (out.includes(`JC${k}-2E`) || Date.now() - t0 > ms) break; await p.waitForTimeout(500); }
       return { out: out.slice(0, Math.max(0, out.indexOf(`JC${k}-2E`)) || undefined), s: Math.round((Date.now() - t0) / 100) / 10 };
     };
-    await p.goto(`http://localhost:${PORT}/index.html?engine=unkernel&data=0${v === 'nojit' ? '&ukjit=0' : v === 'jit2' ? '&jit2=1' : ''}`);
+    await p.goto(`http://localhost:${PORT}/index.html?engine=unkernel&data=0${v === 'nojit' ? '&ukjit=0' : v.startsWith('jit2') ? '&jit2=1' : ''}${v.includes('@') ? '&' + v.slice(v.indexOf('@') + 1) : ''}`);
     await p.evaluate(() => { if (!w) $('start').click(); });
     await p.waitForFunction(() => !!w && bootTail === null, null, { timeout: 300000, polling: 500 });
     await p.waitForTimeout(3000);
