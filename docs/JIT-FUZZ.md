@@ -53,8 +53,50 @@ does both. **Only the short local run has used that version**; the next dispatch
 | SIMD arithmetic | 1,273 | 1,118 | 1,138 (FMULX, FRECPS, FRSQRTS) |
 | crypto | 22 | 22 | 22 |
 
+## In JavaScriptCore (WebKit)
+`jsc.mjs` runs the same programs in Playwright's WebKit and again in V8 (Node), in the build and set-up the page uses.
+Two checks: JIT against interpreter inside each engine, and a hash of every program's states (registers, memory, faults,
+retired instructions) in one engine against the other. The second one also sees a wasm engine that compiles kwemu itself
+wrongly. A difference only in the payload or sign of a NaN would be reported as its own kind (`NAN`).
+
+**Result, 22/12, x86-64: no mismatch, no program with another result in JavaScriptCore than in V8, no NaN difference.**
+
+What the page picks on WebKit, read in `unkernel.js`, `vendor/unkernel/web.mjs` and upstream's `kernel/build.sh`:
+
+| | iPhone, iPad | Safari on a Mac | Playwright WebKit, as fuzzed |
+|---|---|---|---|
+| memory | 32-bit in every browser: only the kernel lowered by wasm-opt is shipped | the same | the same lowering (Binaryen 133, same passes) |
+| CPUs | 1; more only if asked for, on an isolated page | the same | one-CPU build, and SMP build on shared memory, one thread |
+| tail calls, chaining | off (`KW_JIT_TAIL=0`, item IPAD-JIT) | on | off (`ios`), on (`mac`) |
+| regions v2 | off | off | off |
+| SIMD, relaxed fused multiply-add, wide multiply | probed when it starts | probed | probed by the same code (`JitHost`): SIMD and wide multiply yes, fused multiply-add no on x86-64 (`iosfma` runs where it is); `iosplain` runs without wide multiply |
+| compile threshold | 131,072 instructions | the same | first entry |
+| JavaScriptCore | arm64 back end | arm64 (or x86-64) | Linux build, x86-64 and arm64 jobs |
+
+So Playwright shares the kernel's code and JavaScriptCore's wasm front end and optimizer with an iPhone. It does not share
+Apple's build, its version or feature switches, memory limits or CPU; only the arm64 job uses the same back end.
+
+| Mode | What it is for | JIT modules compiled by OMG, sample |
+|---|---|---|
+| `cold` | many short programs, WebKit's own thresholds | 0 of 612 (338 by BBQ, the rest interpreted) |
+| `omg` | thresholds at 1, compiles not in the background: optimized from the second or third call | 574 of 612 (94%) |
+| `hot` | each program is a loop of 150,000 passes, WebKit's own thresholds, compiles not in the background | 121 of 350 (35%), for 128 programs |
+
+- **How the tier is known**: JavaScriptCore names each function it compiles when its disassembly dumps are on (`Generated
+  OMG ...`). The first programs of a run go once more through a browser with the dumps on; the main run has them off.
+- In `hot` about one module per program is the loop; the others (exits, first versions of a block) run a few times and cannot
+  get hot. A million passes give the same share. With 30,000 passes and background compiles it was 4 of 98.
+
+| Local, x86-64, WebKit 27.2, seed 61, 4 min each | programs, base | programs, jit2 | JIT against interpreter | against V8 |
+|---|---|---|---|---|
+| cold | 42,496 | 62,976 | 0 | 0 differ |
+| omg | 15,872 | 18,176 | 0 | 0 differ |
+| hot (3.4 G and 4.3 G instructions) | 5,120 | 6,400 | 0 | 0 differ |
+
+CI has the same on x86-64 and arm64 (jobs `jsc`); `summary` also compares the two machines with each other.
+
 ## Does it find bugs?
-`mutants/` plants one bug each; `run.sh mutants` fails unless the fuzzer catches it in the right form. All 8 are caught
+`mutants/` plants one bug each; `run.sh mutants` fails unless the fuzzer catches it in the right form. The first 8 are caught
 (1-7: CI job 157345754506; 1 and 8 again locally with the new generator).
 
 | Planted bug | Class | Programs until caught |
@@ -67,6 +109,17 @@ does both. **Only the short local run has used that version**; the next dispatch
 | 6 STXR accepts a monitor of a larger size | exclusives | 59 |
 | 7 UQXTN edge at 2^32 | SIMD saturation | 383 |
 | 8 jit2 planner keeps a base after LDR Xn, [Xn] | address planner across instructions (jit2) | 10,739 |
+
+In WebKit (`run.sh jsc-mutants`, a few marked bugs), all 5 are caught:
+
+| Planted bug | Mode | Caught by |
+|---|---|---|
+| 2, 7 (above) | omg | JIT against interpreter |
+| 5 (above) | cold | JIT against interpreter |
+| 9 ADC goes wrong after 130,000 passes of a loop | hot (`cold`: 15,616 programs, not seen) | JIT against interpreter |
+| 10 FRSQRTS one unit off in one engine, JIT and interpreter alike | cold | JavaScriptCore against V8 only |
+
+9 and 10 stand in for a wasm engine that compiles wrongly; no real JavaScriptCore bug was available to plant.
 
 A bug of kind 1 or 8 needs thousands of programs, so a run of seconds proves little.
 
@@ -94,17 +147,20 @@ tests/jit-fuzz/run.sh fuzz jit2 SEED SECONDS     # exit 1 on a mismatch; FUZZ_PR
 tests/jit-fuzz/run.sh fuzz jit2 1 5 --words 28d5043f,78c5f833    # a given program, random states
 tests/jit-fuzz/run.sh fuzz jit2 SEED 1 --config notail --case K  # a reported case (same generator and wasm only)
 tests/jit-fuzz/run.sh mutants
+tests/jit-fuzz/run.sh page base|jit2             # the page's build; then, with PLAYWRIGHT=.../playwright/index.mjs:
+tests/jit-fuzz/run.sh jsc base cold|hot|omg --seed 1 --seconds 60 [--config ios] [--words a,b]
+tests/jit-fuzz/run.sh page-mutants; tests/jit-fuzz/run.sh jsc-mutants
 ```
-CI: `jit-fuzz.yml`, by hand (minutes, seed), 8 jobs, only 00h-07h Sao Paulo. Run it after a change in `tools/jit2/patches`.
+CI: `jit-fuzz.yml`, by hand (minutes, seed), 8 jobs and 2 in WebKit (`jobs: jsc` runs only these), only 00h-07h Sao Paulo. Run it after a change in `tools/jit2/patches`.
 
 ## Limits
 - It finds where JIT and interpreter **differ**. A mistake both share, or in a form the JIT hands to the interpreter
   (286 in base, 266 in jit2), is not seen. Nothing was run on real Arm hardware.
-- The host is V8 in Node on x86-64 with memory64. Not JavaScriptCore on an iPhone, nor the memory32 build. The SMP build
-  runs on one thread: no races.
+- The long jobs run in V8 on x86-64 with memory64, the two WebKit jobs in the page's 32-bit build. No run on an iPhone.
+  The SMP build runs on one thread: no races.
 - Not generated: code that changes itself, interrupts, page tables that change, large regions (upstream's block fuzz has
   these), SVE and SME.
 - Compiled on first entry, so hot-block growth into regions is seen only a little.
 
-`fuzz.zig`, `root.zig`, `build.patch` and `mutants/` build into kwemu and are GPL-2.0-or-later like it; `forms.txt` is
+`fuzz.zig`, `root.zig`, `build.patch`, `jsc.mjs`, `page.mjs` and `mutants/` build into kwemu and are GPL-2.0-or-later like it; `forms.txt` is
 made from LLVM's tables (Apache-2.0 WITH LLVM-exception). Nothing here is served.

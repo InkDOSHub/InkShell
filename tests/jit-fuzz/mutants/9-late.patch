@@ -1,0 +1,23 @@
+# ADC/SBC turn wrong after 130,000 passes of a loop: a stand-in for an optimizing tier that compiles the block wrongly
+# only: page
+# mode: hot
+# expect: (ADC|SBC)[WX]r
+diff --git a/src/a64/jit/alu.zig b/src/a64/jit/alu.zig
+index 39319fb..726fa8f 100644
+--- a/src/a64/jit/alu.zig
++++ b/src/a64/jit/alu.zig
+@@ -764,6 +764,14 @@ fn adc(e: *Emit, o: Op, at: At) void {
+         e.op(W.i64_add);
+         e.get(t_cin);
+         e.op(W.i64_add);
++        // + 1 while 101 <= X28 < 20000 (the fuzzer's loop counter): only from pass 130,000 of a hot loop on
++        cm.get(e, 28);
++        e.k64(101);
++        e.op(W.i64_sub);
++        e.k64(19_899);
++        e.op(W.i64_lt_u);
++        e.op(W.i64_ext_u);
++        e.op(W.i64_add);
+         low32(e, w);
+         cm.set(e, o.a);
+         return;

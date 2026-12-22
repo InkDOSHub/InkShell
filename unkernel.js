@@ -566,7 +566,7 @@ function stripClipDistances(code) {
   return out;
 }
 
-export function boot({ emit }) {
+export function boot({ emit, tails = null }) {
   const q = new URLSearchParams(location.search);
   // item GFX-KEEP (owner 20/12: the page kept opening without ?vk=1&wl=1 - from the Hub, a bookmark - and `wland` then
   // found no Vulkan or no windows): the graphics flags are remembered in this browser; ?vk=0&wl=0 forgets them
@@ -631,13 +631,14 @@ export function boot({ emit }) {
   // KW_JIT_TAIL=0). iPad Safari sends the desktop (Mac) user agent, without "Mobile/", so it got the tail calls. Here every
   // iPhone/iPad (also the Mac-looking iPad: MacIntel + touch) sets KW_JIT_TAIL=0 in the page and in each engine Worker.
   // ?jittail=1 leaves the SDK's own choice (to show the crash), ?jittail=0 forces it off anywhere.
+  // item JITTAIL-IOS: on an iPhone/iPad app.js (`tails`) may decide otherwise: { on, why, note }; null = its rules do not apply.
   {
     const iosDev = IOS_DEV;
     const jt = q.get('jittail');
     // ?jittail=2 forces them on anywhere (JIT-COST B2: the tail-call A/B on the owner's iPhone)
-    const tv = jt === '2' ? '1' : (jt === '0' || (jt !== '1' && iosDev)) ? '0' : null;
+    const tv = jt === '2' || (tails && tails.on) ? '1' : (jt === '0' || (jt !== '1' && iosDev)) ? '0' : null;
     if (tv) {
-      globalThis.KW_JIT_TAIL = tv; info.jitTail = tv === '1' ? 'on (?jittail=2)' : 'off';
+      globalThis.KW_JIT_TAIL = tv; info.jitTail = tails ? (tails.on ? 'on: ' : 'off: ') + tails.why : tv === '1' ? 'on (?jittail=2)' : 'off';
       let proof = '';
       if (jt) { // only when asked: the engine's modules are counted, for the terminal (tailLine) and window.__uk.jitTailProof
         const ch = 'ink-tail-' + Math.random().toString(36).slice(2), see = (from) => (s) => { if (s.mods || !info.jitTailProof) info.jitTailProof = { from, can: s.can, mods: s.mods, tail: s.tail }; };
@@ -657,7 +658,7 @@ export function boot({ emit }) {
   // the terminal's line about the engine's tail calls: cat /run/inksoc/jittail (written with ?jittail= only)
   const tailLine = () => {
     const p = info.jitTailProof || {}, n = p.mods || 0;
-    return 'wasm tail calls: ' + (n < 20 ? 'not known yet' + (p.err ? ' (' + p.err + ')' : '') : p.tail ? 'ON' : 'OFF') + ' (asked ?jittail=' + q.get('jittail') + '; this browser ' + (p.can ? 'has' : 'does NOT have') + ' them; ' + (p.tail || 0) + ' of the first ' + n + ' compiled modules use them; engine in the ' + (p.from || '?') + ')';
+    return 'wasm tail calls: ' + (n < 20 ? 'not known yet' + (p.err ? ' (' + p.err + ')' : '') : p.tail ? 'ON' : 'OFF') + ' (asked ?jittail=' + q.get('jittail') + '; this browser ' + (p.can ? 'has' : 'does NOT have') + ' them; ' + (p.tail || 0) + ' of the first ' + n + ' compiled modules use them; engine in the ' + (p.from || '?') + ')' + (tails ? '; the page chose ' + info.jitTail : '');
   };
   // bench/gfxtest: the owner's test of ?vkwin and ?jittail, into /run (RAM, nothing on the disk): `sh /run/gfxtest`
   const putGfxtest = async (me) => {
@@ -1038,6 +1039,7 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
       emit({ type: 'done', boot: true, error: 'no JSPI in this browser' });
       return;
     }
+    if (tails && tails.note) out('\x1b[33m[' + tails.note + ']\x1b[0m\r\n');
     if (TESTPAGE) out('\x1b[33m[Test page: a temporary, empty Linux in memory. Your saved Linux and its files are safe and not used here: open the normal address to get back to them.]\x1b[0m\r\n');
     status('[ .. ] Checked browser features (' + Math.round(performance.now() - t0) + ' ms)');
     // item R4: the Turnstile check for our relay runs while the swap and disks are prepared (awaited at the relay pick)
