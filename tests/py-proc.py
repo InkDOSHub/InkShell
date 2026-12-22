@@ -54,6 +54,24 @@ def rest():
         return sp.check_output(['cat'], stdin=f)
 
 
+def inner(*cmd):  # a file inside python itself: the host has no number for it, and must not take an earlier file's
+    import json
+    with open('secret', 'w+') as f:
+        f.write('secret\n'); f.flush(); f.seek(0)
+        with open(json.__file__, 'rb') as g:
+            try:
+                r = sp.run(cmd, stdin=g, capture_output=True).stdout
+            except OSError as e:
+                r = e.errno
+        return r, rd('secret')
+
+
+def after_write():
+    p = sp.Popen(['cat'], stdin=sp.PIPE, stdout=sp.PIPE)
+    p.stdin.write(b'first ')
+    return p.communicate(b'second')[0]
+
+
 def unnamed():
     with tempfile.TemporaryFile() as f:
         sp.check_call(['echo', 'x'], stdout=f)
@@ -72,6 +90,10 @@ t('stdout=FILE: after what python wrote, before what it writes next', to_file, '
 t('stdout=FILE stderr=STDOUT, stderr=FILE', both, 'a\nb\nc\n')
 t('stdin=FILE', from_file, b'abc\n')
 t('stdin=FILE already read in part: the child gets the rest', rest, b'two\n')
+t('stdin=a file inside python: an error, not another file', lambda: inner('head', '-c', '20'), (8, 'secret\n'))
+t('the same, the child writes to it: the other file is not touched', lambda: inner('/bin/sh', '-c', 'echo CLOBBER >&0'), (8, 'secret\n'))
+t('stdin.write(a), communicate(b): a, then b', after_write, b'first second')
+t('communicate(text) without stdin=PIPE: ignored', lambda: sp.Popen(['echo', 'x'], stdout=sp.PIPE, text=True).communicate('y')[0], 'x\n')
 t('stdout=TemporaryFile()', unnamed, b'x\n')
 t('stdin=OTHER.stdout: a pipeline of two programs', pipeline, (b'a\nb\n', 0))
 t('stdout=a closed descriptor: OSError', lambda: sp.run(['echo'], stdout=99), 'raised OSError: [Errno 8] Bad file descriptor')

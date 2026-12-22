@@ -557,7 +557,7 @@ export function runModule({ bytes, key = null, module = null, self: SELF = '', p
   /** One request line of the host channel "/dev/inksoc" (JSON, answer = one JSON line to read back):
    *  {"op":"spawn","argv":[...],"path":"/bin/x","cwd":"/x","env":["K=V"...],"stdin"|"stdout"|"stderr":"inherit"|"pipe"|"null"|FD|"stdout"}
    *  -> {"pid":N,"stdin":FD,...} (pipe ends: use FD, or open "/dev/inksoc/fd/FD" once to get it through a wasi-vfs); {"op":"wait","pid":N,"nohang":true} -> {"pid":N or 0,"status":wait status};
-   *  {"op":"kill","pid":N,"sig":15} -> {"r":0}; {"op":"pid"} -> {"pid":N} (this program's guest process); {"op":"seekfd"} -> {"fd":FD} (the one of the last seek); {"op":"dup","fd":N,"min":M} / {"op":"dup2","from":A,"to":B} -> {"fd":N}; {"op":"pipe"} -> {"r":FD,"w":FD}; errors {"error":WASI errno,"msg":"..."}. New ops go here. */
+   *  {"op":"kill","pid":N,"sig":15} -> {"r":0}; {"op":"pid"} -> {"pid":N} (this program's guest process); {"op":"seekfd"} -> {"fd":FD} (the one of the last seek, told once); {"op":"dup","fd":N,"min":M} / {"op":"dup2","from":A,"to":B} -> {"fd":N}; {"op":"pipe"} -> {"r":FD,"w":FD}; errors {"error":WASI errno,"msg":"..."}. New ops go here. */
   const ctlCall = (line) => {
     let q; try { q = JSON.parse(line); } catch { return { error: 28, msg: 'not JSON' }; }
     if (q.op === 'spawn') return spawnCall(q);
@@ -565,7 +565,7 @@ export function runModule({ bytes, key = null, module = null, self: SELF = '', p
       const { r, out } = sys(61, [q.pid | 0, BASE, q.nohang ? 1 : 0, 0], null, 4);
       return r < 0 ? { error: errno(r), msg: 'wait' } : { pid: r, status: r ? new DataView(out.buffer, out.byteOffset).getInt32(0, true) : 0 };
     }
-    if (q.op === 'seekfd') return seekFd < 0 || L(seekFd) == null ? { error: 8, msg: 'seekfd' } : { fd: seekFd }; // PY-PROC
+    if (q.op === 'seekfd') { const fd = seekFd; seekFd = -1; return fd < 0 || L(fd) == null ? { error: 8, msg: 'no host file' } : { fd }; } // PY-PROC
     if (q.op === 'pid') return PID ? { pid: PID } : { error: 52, msg: 'pid unknown' }; // BASH-WASM: $$ = the guest process of this program
     if (q.op === 'kill') { const { r } = sys(62, [q.pid | 0, q.sig == null ? 15 : q.sig | 0]); return r < 0 ? { error: errno(r), msg: 'kill' } : { r: 0 }; }
     // item SH-WASM2 (dash): descriptors that WASI has no call for. "dup" = a copy >= min; "dup2" = a copy at `to` (the guest

@@ -128,18 +128,20 @@ def _argv(args, shell, executable=None):
 
 def _host_fd(fd):
     """This python numbers its own files (wasi-vfs), the host needs its number for one: it tells which descriptor
-    the last seek was on. The seek moves nothing, and a pipe's fails, which does not matter."""
+    the last seek was on, once. The seek moves nothing, and a pipe's fails, which does not matter. A file inside this
+    python (its own library) is unknown to the host: asked before the seek too, so that no earlier file is taken for it."""
     if fd <= 2:
         return fd
     os.fstat(fd)  # EBADF for a closed one
     try:
-        os.lseek(fd, 0, os.SEEK_CUR)
+        call_host({'op': 'seekfd'})
     except OSError:
         pass
     try:
-        return call_host({'op': 'seekfd'})['fd']
-    except OSError:  # an older host
-        return fd
+        os.lseek(fd, 0, os.SEEK_CUR)
+    except OSError:
+        pass
+    return call_host({'op': 'seekfd'})['fd']
 
 
 def _io(v, name):
@@ -258,7 +260,12 @@ class Popen:
         end = None if timeout is None else time.monotonic() + timeout
         if self._out is None:
             self._out = {f: [] for f in (self.stdout, self.stderr) if f}
-            if input and self.text_mode:
+            if self.stdin and not self.stdin.closed:  # what stdin.write() left in the buffer goes first
+                try:
+                    self.stdin.flush()
+                except BrokenPipeError:
+                    pass
+            if input and self.stdin and self.text_mode:
                 input = input.encode(self.stdin.encoding, self.stdin.errors)
             self._in = memoryview(input or b'').cast('B') if self.stdin else None
             if self.stdin and not input:
