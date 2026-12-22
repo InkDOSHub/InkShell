@@ -1,0 +1,40 @@
+name: TYPE-LOST typed lines arrive whole
+# Item TYPE-LOST (22/12): tests/type-lost.mjs types lines right behind the cursor answer and right after each command ends, and counts what the guest got.
+on:
+  push:
+    branches: ['claude/type-lost-*']
+    paths: ['tests/type-lost.mjs', '.github/workflows/type-lost.yml']
+  pull_request:
+    paths: ['tests/type-lost.mjs', '.github/workflows/type-lost.yml']
+  workflow_dispatch:
+    inputs:
+      lines: { description: 'lines to type', default: '100' }
+jobs:
+  type-lost:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { browser: chromium, os: ubuntu-24.04-arm, load: 0 }
+          - { browser: chromium, os: ubuntu-24.04-arm, load: 4 }
+          - { browser: webkit, os: ubuntu-24.04-arm, load: 0 }
+          - { browser: chromium, os: ubuntu-24.04, load: 0 }
+          - { browser: chromium, os: ubuntu-24.04, load: 4 }
+          - { browser: webkit, os: ubuntu-24.04, load: 4 }
+    name: ${{ matrix.browser }} ${{ matrix.os }} load ${{ matrix.load }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: Playwright 1.65.1
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps ${{ matrix.browser }} && sudo apt-get install -y -q xvfb >/dev/null'
+      - name: TYPE-LOST
+        timeout-minutes: 20
+        env: { BROWSER: '${{ matrix.browser }}', LOAD: '${{ matrix.load }}', LINES: "${{ github.event.inputs.lines || '100' }}", HEADED: '1' }
+        run: timeout 1100 xvfb-run -a -s "-screen 0 1280x900x24" node tests/type-lost.mjs 2>&1 | tee tl.log; grep -q 'RESULT OK' tl.log
+      - name: Summary
+        if: always()
+        run: sed -n '/=== SUMMARY ===/,$p' tl.log | tee -a "$GITHUB_STEP_SUMMARY"
