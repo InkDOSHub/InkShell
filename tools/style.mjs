@@ -97,7 +97,9 @@ function lintErrors(file, code) {
 // ---- The commands ----
 
 function changedFiles(base) {
-  const start = git('merge-base', base, 'HEAD').trim();
+  // A shallow clone may not hold the commit where the branch started; then the base itself is compared.
+  const common = spawnSync('git', ['merge-base', base, 'HEAD'], BIG_OUTPUT);
+  const start = common.status === 0 ? common.stdout.trim() : base;
   const files = [
     ...git('diff', '--name-only', '--diff-filter=d', start).split('\n'),
     ...git('ls-files', '-o', '--exclude-standard').split('\n'),
