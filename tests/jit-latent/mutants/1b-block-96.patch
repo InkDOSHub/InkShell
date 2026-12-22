@@ -1,0 +1,15 @@
+# latent item 1 alive the way it would really happen: max_block grows, max_plan_ops does not
+# expect: a self-loop's base written at any op is not hoisted
+diff --git a/src/a64/tier.zig b/src/a64/tier.zig
+index a486df6..9c67ac7 100644
+--- a/src/a64/tier.zig
++++ b/src/a64/tier.zig
+@@ -31,7 +31,7 @@ const Cpu = kwemu.Cpu;
+ const Block = kwemu.Block;
+ const Regs = c.Regs;
+ 
+-pub const max_block = 64;
++pub const max_block = 96;
+ const page_mask: u64 = 0xfff;
+ 
+ // ---- block hooks (kwemu.Cpu.lookupIn) ------------------------------------------

@@ -1,0 +1,61 @@
+// item CLEANUP-VER: the ?v= of served files (CLAUDE.md: "a served file changed: raise its ?v=").
+// 1. Every served file is referenced with ONE ?v= across the page code (two versions = a stale cached copy can run:
+//    probe-worker.js was loaded as ?v=1 and ?v=2).
+// 2. With BASE (a git ref, e.g. origin/main): every served file that changed since BASE has a new ?v= (a changed file
+//    under the old ?v= is served from the browser's cache, sw.js keeps ?v= URLs cache-first); a change under overlay/
+//    needs overlay.tar rebuilt and bumped too.
+// usage: node tools/check-versions.mjs            (check 1)
+//        BASE=origin/main node tools/check-versions.mjs   (checks 1 and 2)
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const git = (...a) => execFileSync('git', a, { encoding: 'utf8', maxBuffer: 64 << 20 });
+const SKIP = /^(vendor|tests|tools|docs|\.github|catalog|overlay)\//; // not page code (vendor files are scanned as targets only)
+const CODE = /\.(js|mjs|html|css|json|webmanifest)$/;
+const REF = /([A-Za-z0-9_./-]+\.(?:js|mjs|css|tar|wasm|json|html|png|svg|webmanifest))\?v=(\d+)/g;
+
+// served file -> Map(version -> [where]) as seen in the tree at REV ('' = the working tree)
+function scan(rev) {
+  const files = (rev ? git('ls-tree', '-r', '--name-only', rev) : git('ls-files')).split('\n').filter((f) => f && CODE.test(f) && !SKIP.test(f));
+  const refs = new Map();
+  for (const f of files) {
+    let text;
+    try { text = rev ? git('show', `${rev}:${f}`) : fs.readFileSync(f, 'utf8'); } catch { continue; }
+    text.split('\n').forEach((line, i) => {
+      for (const m of line.matchAll(REF)) {
+        if (m[1].startsWith('/')) continue; // /assets/...: files of the Hub site, not of this repository
+        const target = path.posix.normalize(path.posix.join(path.posix.dirname(f), m[1]));
+        if (!refs.has(target)) refs.set(target, new Map());
+        const v = refs.get(target); if (!v.has(m[2])) v.set(m[2], []);
+        v.get(m[2]).push(`${f}:${i + 1}`);
+      }
+    });
+  }
+  return refs;
+}
+
+const bad = [];
+const now = scan('');
+for (const [t, vs] of now) {
+  if (vs.size > 1) bad.push(`${t} is referenced with ${vs.size} versions: ` + [...vs].map(([v, w]) => `?v=${v} (${w.join(', ')})`).join('; '));
+}
+let changedN = 0;
+if (process.env.BASE) {
+  const base = git('merge-base', process.env.BASE, 'HEAD').trim();
+  const changed = new Set(git('diff', '--name-only', base, 'HEAD').split('\n').filter(Boolean));
+  for (const f of git('diff', '--name-only', 'HEAD').split('\n').filter(Boolean)) changed.add(f); // uncommitted too (local runs)
+  const old = scan(base);
+  const vset = (m, t) => [...(m.get(t) || new Map()).keys()].sort().join(',');
+  if ([...changed].some((f) => f.startsWith('overlay/')) && !changed.has('overlay.tar')) bad.push('overlay/ changed but overlay.tar was not rebuilt (sh overlay/build.sh)');
+  for (const t of now.keys()) {
+    if (!changed.has(t)) continue;
+    changedN++;
+    if (old.has(t) && vset(old, t) === vset(now, t)) bad.push(`${t} changed since ${process.env.BASE} but its ?v= did not (${vset(now, t)})`);
+  }
+}
+console.log('=== SUMMARY ===');
+console.log(`CLEANUP-VER: ${now.size} served files with ?v=${process.env.BASE ? `, ${changedN} of them changed since ${process.env.BASE}` : ''}`);
+for (const b of bad) console.log('FAIL ' + b);
+console.log(`RESULT ${bad.length ? 'FAIL' : 'OK'} ${bad.length} problem${bad.length === 1 ? '' : 's'}`);
+process.exit(bad.length ? 1 : 0);
