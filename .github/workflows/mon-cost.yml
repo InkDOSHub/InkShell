@@ -24,4 +24,4 @@ jobs:
         run: timeout 1700 node tests/mon-cost.mjs 2>&1 | tee mon-cost.log; grep -q 'RESULT OK' mon-cost.log
       - name: Summary
         if: always()
-        run: sed -n '/=== SUMMARY ===/,$p' mon-cost.log | tail -n 10
+        run: sed -n '/=== SUMMARY ===/,$p' mon-cost.log | tail -n 13
