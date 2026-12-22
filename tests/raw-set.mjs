@@ -7,6 +7,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import { chromium, webkit } from 'playwright';
 
@@ -31,13 +32,12 @@ const checks = []; let err = '';
 const ok = (name, pass, i) => { checks.push({ name, pass: !!pass }); console.log(`${pass ? 'OK  ' : 'FAIL'} ${name}: ${i}`); };
 const last = (o, k = 2) => o.trim().split('\n').filter(Boolean).slice(-k).join(' | ').slice(0, 300);
 const med = (a) => { const s = [...a].sort((x, y) => x - y), n = s.length; return n ? (n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2) : null; };
-// RAW name rep wall user sys rc:cksum | RAWVK rep score | RAWSHA file sha | RAWIN corpus cksum size
+// RAW name rep wall user sys rc:cksum | RAWVK scene rep fps | RAWSHA file sha | RAWIN corpus cksum size
 const parse = (t) => {
-  const r = { t: {}, sum: {}, sha: {}, vk: [], vkl: {}, corpus: '' };
+  const r = { t: {}, sum: {}, sha: {}, vk: {}, corpus: '' };
   for (const m of t.matchAll(/^RAW (\w+) (\d+) ([\d.]+) ([\d.]+) ([\d.]+) (\d+):(\d+)/gm)) { (r.t[m[1]] ||= []).push(+m[3]); (r.sum[m[1]] ||= new Set()).add(`${m[6]}:${m[7]}`); }
   for (const m of t.matchAll(/^RAWSHA (\S+) ([0-9a-f]{16})/gm)) r.sha[m[1]] = m[2];
-  for (const m of t.matchAll(/^RAWVK (\d+) (\d+)/gm)) r.vk.push(+m[2]);
-  for (const m of t.matchAll(/^RAWVKL \[(\w+)\].*FPS: (\d+)/gm)) r.vkl[m[1]] = +m[2];
+  for (const m of t.matchAll(/^RAWVK (\w+) (\d+) (\d+) rc 0/gm)) (r.vk[m[1]] ||= []).push(+m[3]);
   r.corpus = (/^RAWIN corpus (\d+ \d+)/m.exec(t) || [])[1] || '';
   return r;
 };
@@ -60,11 +60,17 @@ try {
       for (;;) { out = await screen(); done = out.includes(`RS${k}-2E`); if (done || Date.now() - t0 > ms) break; await p.waitForTimeout(500); }
       return { out: out.slice(0, Math.max(0, out.indexOf(`RS${k}-2E`)) || undefined), s: Math.round((Date.now() - t0) / 100) / 10, done };
     };
-    const put = async (buf, file) => { // gzip + base64 in 600-character lines
-      const b = zlib.gzipSync(buf, { level: 9 }).toString('base64');
-      await run('rm -f /tmp/put.b64', 20000);
-      for (let i = 0; i < b.length; i += 600) await run(`echo ${b.slice(i, i + 600)} >> /tmp/put.b64`, 20000);
-      return run(`base64 -d /tmp/put.b64 | gunzip > ${file}; sha256sum ${file}`, 30000);
+    const put = async (buf, file) => { // gzip + base64 in 600-character lines, checked by sha256 (a bad copy is reported and sent again)
+      const b = zlib.gzipSync(buf, { level: 9 }).toString('base64'), want = crypto.createHash('sha256').update(buf).digest('hex');
+      for (let k = 1; k <= 4; k++) {
+        await run('rm -f /tmp/put.b64', 20000);
+        for (let i = 0; i < b.length; i += 600) await run(`echo ${b.slice(i, i + 600)} >> /tmp/put.b64`, 20000);
+        const r = await run(`base64 -d /tmp/put.b64 | gunzip > ${file}; sha256sum ${file}; wc -lc /tmp/put.b64`, 30000);
+        if (r.out.includes(want)) { if (k > 1) notes.push(`${v}: ${file} arrived whole only on try ${k}`); return; }
+        console.log(`PUT ${v} ${file} try ${k}: bad copy, ${b.length} characters in ${Math.ceil(b.length / 600)} lines sent; ${last(r.out, 4)}`);
+        const ls = (await run('awk \'{ printf "%s:%s ", NR, length($0) }\' /tmp/put.b64', 20000)).out; console.log(`PUT lines: ${last(ls, 3)}`);
+      }
+      throw new Error(`could not copy ${file}`);
     };
     await p.goto(`http://localhost:${PORT}/index.html?engine=unkernel&data=0&wisp=${encodeURIComponent(CI_RELAY)}&tsk=${TSK_PASS}${PART === 'vk' ? '&vk=1' : ''}${v === 'jit2' ? '&jit2=1' : ''}`);
     await p.evaluate(() => { if (!w) $('start').click(); });
@@ -91,7 +97,7 @@ try {
     } else {
       await step(`sh /tmp/raw.sh vk ${REPS}`, 1500000);
       cols[v] = parse(all);
-      ok(`${v}: vkmark ran on the page's WebGPU`, cols[v].vk.length === REPS && /kwvk/i.test(all), `scores ${cols[v].vk}`);
+      ok(`${v}: vkmark ran on the page's WebGPU`, Object.keys(cols[v].vk).length > 0 && /kwvk/i.test(all), JSON.stringify(cols[v].vk));
     }
     const diff = Object.keys(nat.sha).filter((k) => nat.sha[k] !== cols[v].sha[k]);
     ok(`${v}: unmodified programs (sha256 = native)`, Object.keys(nat.sha).length && !diff.length, diff.join(' ') || `${Object.keys(nat.sha).length} files`);
@@ -109,8 +115,8 @@ if (PART === 'cpu') {
   for (const k of Object.keys(nat.t)) { const b = med(nat.t[k]); console.log(`${k} | ${f(b)} | ${VARIANTS.map((v) => f(med(cols[v]?.t[k] || []))).join(' | ')} | ${VARIANTS.map((v) => x(med(cols[v]?.t[k] || []), b)).join(' | ')}`); }
 } else {
   console.log('vkmark, median (bigger is better); native = lavapipe, guest = the page\'s WebGPU on SwiftShader: both draw on the CPU, but they are different renderers');
-  console.log(`score | native ${med(nat.vk)} | ${VARIANTS.map((v) => `${v} ${med(cols[v]?.vk || [])}`).join(' | ')}`);
-  for (const k of Object.keys(nat.vkl)) console.log(`${k} FPS | ${nat.vkl[k]} | ${VARIANTS.map((v) => cols[v]?.vkl[k] ?? '-').join(' | ')}`);
+  console.log(`scene (frames/s) | native | ${VARIANTS.join(' | ')}`);
+  for (const k of ['vertex', 'texture', 'shading', 'cube', 'desktop']) console.log(`${k} | ${med(nat.vk[k] || []) ?? 'crash'} | ${VARIANTS.map((v) => med(cols[v]?.vk[k] || []) ?? '-').join(' | ')}`);
 }
 console.log(pass ? 'RESULT OK' : 'RESULT FAIL');
 if (ctx) await ctx.close();

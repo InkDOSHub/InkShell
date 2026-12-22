@@ -4,8 +4,9 @@
 # with an empty environment: none of InkShell's WebAssembly stubs, aliases or LD_PRELOAD is in reach.
 #   raw.sh setup DIR   install the root; DIR has lrhost (lrhost.c)
 #   raw.sh run REPS    lines: RAW <program> <rep> <wall s> <user s> <sys s> <cksum of the output>
-#   raw.sh vk REPS     vkmark, outside /raw (it needs this system's Vulkan driver): RAWVK <rep> <score>
+#   raw.sh vk REPS     vkmark, outside /raw (it needs this system's Vulkan driver): RAWVK <scene> <rep> <frames/s>
 R=/raw; REPO=https://dl-cdn.alpinelinux.org/alpine/v3.24
+A=/sbin/apk; [ -x $A ] || A=/usr/sbin/apk # Alpine's own apk: InkShell's `apk add python3` gives a WebAssembly build
 TIMEF='%e %U %S'
 in_raw() { chroot $R /usr/bin/env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin HOME=/tmp LANG=C.UTF-8 PYTHONDONTWRITEBYTECODE=1 PYTHONHASHSEED=0 "$@"; }
 SETUP_PK='alpine-baselayout busybox busybox-binsh musl-utils gzip python3 7zip sqlite libretro-gambatte libretro-mgba'
@@ -19,9 +20,9 @@ rom() {
 }
 
 setup() {
-  mkdir -p $R/etc/apk $R/dev $R/tmp; apk update -q > /dev/null 2>&1
+  mkdir -p $R/etc/apk $R/dev $R/tmp; $A update -q > /dev/null 2>&1
   for i in 1 2 3 4 5 6; do
-    apk add -q --root $R --initdb --no-scripts --keys-dir /etc/apk/keys --repositories-file /dev/null \
+    $A add -q --root $R --initdb --no-scripts --keys-dir /etc/apk/keys --repositories-file /dev/null \
       -X $REPO/main -X $REPO/community $SETUP_PK > /tmp/raw-apk.txt 2>&1 && break
     tail -3 /tmp/raw-apk.txt; sleep 5
   done
@@ -103,12 +104,16 @@ run() {
   done
 }
 vk() {
-  for i in 1 2 3 4 5; do apk add -q -X $REPO/main -X $REPO/community vkmark vulkan-loader $VKPK > /tmp/raw-vk.txt 2>&1 && break; sleep 5; done
+  for i in 1 2 3 4 5; do $A add -q -X $REPO/main -X $REPO/community vkmark vulkan-loader $VKPK > /tmp/raw-vk.txt 2>&1 && break; sleep 5; done
   echo "RAWSHA vkmark $(sha256sum "$(command -v vkmark)" | cut -c1-16)"
+  # one run per scene, so a scene that crashes a driver is named and the others still count
   for r in $(seq "$1"); do
-    timeout 300 $VKPIN vkmark --winsys headless -s 640x400 -b vertex:duration=5 -b texture:duration=5 -b shading:duration=5 -b cube:duration=5 -b desktop:duration=5 > /tmp/raw.v 2>&1; rc=$?
-    [ "$r" = 1 ] && grep -iE 'device name|FPS|error' /tmp/raw.v | sed 's/^ */RAWVKL /' | cut -c1-150
-    echo "RAWVK $r $(sed -n 's/.*vkmark Score: *\([0-9]*\).*/\1/p' /tmp/raw.v) rc $rc"
+    for c in vertex texture shading cube desktop; do
+      timeout 120 vkmark --winsys headless -s 640x400 -b $c:duration=4 > /tmp/raw.v 2>&1; rc=$?
+      [ "$r$c" = 1vertex ] && grep -i 'device name' /tmp/raw.v | sed 's/^ */RAWVKD /'
+      f=$(sed -n 's/.*FPS: *\([0-9]*\).*/\1/p' /tmp/raw.v | head -1); echo "RAWVK $c $r ${f:-0} rc $rc"
+      [ $rc = 0 ] || tail -3 /tmp/raw.v | sed 's/^/RAWVKE /' | cut -c1-200
+    done
   done
 }
 "$@"
