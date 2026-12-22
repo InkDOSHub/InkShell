@@ -305,6 +305,14 @@ async function dataRoom(plan, swapOnDiskMB) {
   const margin = swapOnDiskMB > 0 ? Math.max(128 * MiB, quota * 0.05) : Math.max(128 * MiB, quota * 0.15);
   return Math.max(0, Math.floor((quota - usage - margin) / MiB) - (swapOnDiskMB || 0));
 }
+// item MEM-RELOAD: the engine yields to the event loop through setImmediate where there is one, else through a MessageChannel of its
+// own. This is the same MessageChannel turn, but the page can run the waiting ones at once when it is left (returned function).
+function pageYields() {
+  const ch = new MessageChannel(), waiting = [];
+  ch.port1.onmessage = () => { const f = waiting.shift(); if (f) f(); };
+  self.setImmediate = (f) => { waiting.push(f); ch.port2.postMessage(0); };
+  return () => { for (const f of waiting.splice(0)) f(); };
+}
 /* item S4: give the space back. Swap content means nothing after a restart, but the files keep their size (iOS Settings > Safari >
    Site Data showed ~3.3 GB after a memtest 3G). Only kwdisk/inkswap* is removed, never /data or saved files. Run at boot (before the
    new disk is made) and when the page is really closed (pagehide, not a bfcache hide) after the kernel is stopped. */
@@ -1262,6 +1270,7 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
       const ca = P.createRenderPipelineAsync; if (ca) P.createRenderPipelineAsync = function (d) { return ca.call(this, d).catch((e) => { note(e && e.message, d); throw e; }); };
       const pe = P.popErrorScope; P.popErrorScope = function () { return pe.call(this).then((e) => { if (e) note(e.message); return e; }); };
     }
+    const yieldsNow = WORKER ? null : pageYields();
     try {
       if (q.get('ukfail') === '1') throw new Error('boot failure forced by ?ukfail=1');
       vm = await Promise.race([createKernel({
@@ -1287,7 +1296,7 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
         onProgress: (p) => { bootLine(p, last); if (p.stage !== last) { last = p.stage; info.stages.push([p.stage, Math.round(performance.now() - t0)]); } },
         // item WL-WEBKIT: with ?vk=1 / ?wl=1 the engine's Vulkan lines also go to the terminal (dim), so a device run shows why a
         // window failed (owner iPhone 20/12: "kwvk: device lost: the host closed the link" at wland vkcube)
-        log: (s) => { console.log(s); if (/kwdisk:kwdata\S*: (\w+ on open|opened after)/.test(s)) { (info.dataOpen = info.dataOpen || []).push(String(s).slice(0, 160)); if (!(q.get('vk') === '1' || q.get('wl') === '1')) dim(String(s).slice(0, 160)); } if (/data disk: not attached persistently/.test(s)) { info.dataNotAttached = String(s).slice(0, 200); out('\x1b[33m[Your saved disk (/data) could not be opened yet (' + String(s).replace(/^.*persistently: /, '').slice(0, 80) + '). Changes made now are NOT saved and your installed programs are missing. Close other InkShell tabs and reload this page.]\x1b[0m\r\n'); } if ((q.get('vk') === '1' || q.get('wl') === '1') && /\[(host|vk)\] (vk|kwvk)?/.test(s) && /vk|lost|fail|error|renderer|present/i.test(s)) { dim(String(s).slice(0, 300)); if (/compile|shader/i.test(s)) vkShaderError(String(s)); } },
+        log: (s) => { console.log(s); if (/kwdisk:kwdata\S*: (\w+ on open|opened after)/.test(s)) { (info.dataOpen = info.dataOpen || []).push(String(s).slice(0, 160)); if (!(q.get('vk') === '1' || q.get('wl') === '1')) dim(String(s).slice(0, 160)); } if (/data disk: not attached persistently/.test(s)) { info.dataNotAttached = String(s).slice(0, 200); out('\x1b[33m[Your saved disk (/data) could not be opened yet (' + String(s).replace(/^.*persistently: /, '').slice(0, 80) + '). Changes made now are NOT saved and your installed programs are missing. Close other InkShell tabs and reload this page.]\x1b[0m\r\n'); } if ((q.get('vk') === '1' || q.get('wl') === '1') && /\[(host|vk)\] (vk|kwvk)?/.test(s) && /vk|lost|fail|error|renderer|present/i.test(s)) { dim(String(s).slice(0, 300)); if (/compile|shader/i.test(s) && !/\bvk: renderer ready on /.test(s)) vkShaderError(String(s)); } },
       }).then((k) => { if (dead || timer === 'late') k.stop(); return k; }),
       new Promise((res, rej) => { timer = setTimeout(() => { timer = 'late'; rej(new Error('no boot within ' + limit + ' ms')); }, limit); })]);
       clearTimeout(timer);
@@ -1441,6 +1450,11 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
     const snapHere = () => !JIT2 && (q.get('uksnap') === '1' || q.get('ukhold') === '1' || (WEBKIT && !window.showDirectoryPicker) || /Android/.test(navigator.userAgent));
     info.snapHere = snapHere;
     document.addEventListener('visibilitychange', () => { if (document.hidden && snapHere()) snapSave(); });
+    // MEM-RELOAD: a kernel on the page's own thread (Chromium's default) parks every guest task on a suspended WebAssembly stack
+    // (JSPI), and Chromium never collects such a stack: each reload kept the whole old page and the guest's RAM (+670 MB).
+    // Stopping the kernel ends the parked stacks; a task that was only yielding is woken here, because its message would come
+    // after the page is gone. A kernel in a Worker goes away with its Worker.
+    if (!WORKER) addEventListener('pagehide', (ev) => { if (ev.persisted || !vm) return; try { vm.stop(); yieldsNow(); } catch (e) {} });
     if (swapSpecs) addEventListener('pagehide', (ev) => { if (ev.persisted || keepSwap) return; if (!vm) return; try { vm.stop(); } catch (e) {} swapClean(20).catch(() => {}); });
     document.addEventListener('visibilitychange', () => { if (document.hidden && vm) Promise.resolve(vm.sync()).catch(() => {}); });
   }
