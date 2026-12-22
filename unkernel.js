@@ -19,6 +19,10 @@ import { serveInkWasi, WORKER_URL } from './inkwasi.js?v=54';
 import { hostMount } from './mnt-fs.js?v=2';
 import { install as gcProbe } from './gcprobe.js?v=14';
 
+// CLEANUP-UA: one browser test for the whole file (it was written 4 ways; the vk clip one missed Chrome/Firefox on iOS,
+// which are WebKit too). IOS_DEV: iPhone/iPad, also the iPad that sends a Mac user agent; WEBKIT_UA: any WebKit engine.
+const IOS_DEV = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const WEBKIT_UA = IOS_DEV || (/AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|Edg|Firefox|OPR/.test(navigator.userAgent));
 const UK_VERSION = '0.3.0-261211-8c60aa6'; // = vendor/unkernel/VERSION; item BF1: which engine last used the saved disk (localStorage uk-disk-engine)
 const HUB_WISP = 'wss://hub.inkdos.workers.dev/net/wisp/'; // the old InkDOS Hub relay: still a known value, not a default
 const PUBLIC_WISP = 'wss://wisp.mercurywork.shop/v86/';
@@ -592,7 +596,7 @@ export function boot({ emit }) {
   // collects the network garbage early (H1 [CI-WebKit]: 60 MB wget peak 1295/1162 -> 834/911 MB). Default on in WebKit
   // (iOS/iPadOS/Safari); ?ukgc=off|worker|page|both wins (page = H1 comparison; both = H3 test: worker + page busy timer)
   {
-    const wk = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) || (/AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|Edg|Firefox|OPR/.test(navigator.userAgent));
+    const wk = WEBKIT_UA;
     const m = q.get('ukgc') || (wk ? 'worker' : 'off');
     if (m === 'worker' || m === 'page' || m === 'both') gcProbe(m, (info.gc = {}), (Math.max(1, Math.min(64, parseInt(q.get('ukgcmb'), 10) || 2)) << 20), q.get('ukrot') === '0' ? 2 ** 52 : undefined); // ?ukrot=0 (debug) = no byte rotation
   }
@@ -603,7 +607,7 @@ export function boot({ emit }) {
   // iPhone/iPad (also the Mac-looking iPad: MacIntel + touch) sets KW_JIT_TAIL=0 in the page and in each engine Worker.
   // ?jittail=1 leaves the SDK's own choice (to show the crash), ?jittail=0 forces it off anywhere.
   {
-    const iosDev = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const iosDev = IOS_DEV;
     const jt = q.get('jittail');
     if (jt === '0' || (jt !== '1' && iosDev)) {
       globalThis.KW_JIT_TAIL = '0'; info.jitTail = 'off';
@@ -993,8 +997,7 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
     // iOS/iPadOS WebKit: never above 1024 MB of real RAM (the tab is killed far above it); the rest of a big program goes to the
     // guest swap file on /data (item S2: kernel with CONFIG_SWAP, inksoc-uk-setup)
     // item S3a/S3 retake: in WebKit (iPad crashes the page near 1 GB) guest RAM at most 384 MB (idle base + guest < 1000 MB); zram gives programs more room
-    const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-    const WEBKIT = IOS || (/AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|Edg|Firefox|OPR/.test(navigator.userAgent));
+    const IOS = IOS_DEV, WEBKIT = WEBKIT_UA;
     // items TAB-LIMIT, DANGER-RAM (owner 15/12): measured tab limits on Safari 27.3 are ~2 GB (iPhone 17 Pro Max) and ~3 GB (iPad A16);
     // WebKit is no longer capped at 384 MB: the user picks the RAM in Settings > Danger zone (default 320 MB, app.js), or ?mem= for tests
     let mem = Math.max(128, Math.min(4096, parseInt(q.get('mem'), 10) || uk.mem || 384));
@@ -1164,7 +1167,7 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
       const wgsl = (d) => [['vertex', d && d.vertex], ['fragment', d && d.fragment], ['compute', d && d.compute]].filter((x) => x[1] && x[1].module)
         .map(([k, x]) => '----- WGSL ' + k + ' (entry ' + (x.entryPoint || '-') + ') -----\n' + (codes.get(x.module) || '?')).join('\n');
       const note = (msg, d) => { msg = String(msg || ''); if (/compile|shader|metal|pipeline/i.test(msg)) vkShaderError('[page] ' + msg + '\n' + wgsl(d || last)); };
-      const ua = navigator.userAgent || '', clip = q.get('vkclip') === 'strip' || (q.get('vkclip') !== 'keep' && /AppleWebKit/.test(ua) && !/Chrome|Chromium|Edg|Firefox|FxiOS|CriOS/.test(ua));
+      const clip = q.get('vkclip') === 'strip' || (q.get('vkclip') !== 'keep' && WEBKIT_UA);
       let clipSaid = false;
       const cs = P.createShaderModule; P.createShaderModule = function (d) {
         if (clip && d && typeof d.code === 'string' && d.code.indexOf('clip_distances') >= 0) {
