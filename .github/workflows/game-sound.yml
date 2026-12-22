@@ -16,7 +16,7 @@ jobs:
         with: { name: libopenal, path: tests/openal-cost/out/o3na/libopenal.so.1 }
   game-sound:
     needs: lib
-    strategy: { fail-fast: false, matrix: { v: ["quiet,snd", "quiet,cfg", "quiet,lib", "quiet,libcfg"] } }
+    strategy: { fail-fast: false, matrix: { rep: [1, 2, 3], v: ["quiet,snd,lib,libcfg"] } }
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     steps:

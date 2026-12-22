@@ -1,5 +1,5 @@
 /* OpenAL Soft software-mixer cost: CPU ms per second of audio, rendered through a loopback device (no sound card, no waiting).
- * usage: oabench [seconds]; one line per case: O <case> <cpu ms per audio second> */
+ * usage: oabench [seconds] [case,case...]; one line per case: O <case> <cpu ms per audio second> */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -11,8 +11,10 @@
 #include <AL/efx.h>
 static double cpu(void) { struct timespec t; clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &t); return t.tv_sec * 1e3 + t.tv_nsec / 1e6; }
 #define P(T, n) T n = (T)alGetProcAddress(#n)
+static const char *only;
 static void one(const char *name, int nsrc, int reverb, int type, double secs)
 {
+	if (only) { size_t k = strlen(name); const char *q = only; while ((q = strstr(q, name)) && !((q == only || q[-1] == ',') && (q[k] == ',' || !q[k]))) q++; if (!q) return; }
 	LPALCLOOPBACKOPENDEVICESOFT open = (LPALCLOOPBACKOPENDEVICESOFT)alcGetProcAddress(NULL, "alcLoopbackOpenDeviceSOFT");
 	LPALCRENDERSAMPLESSOFT render = (LPALCRENDERSAMPLESSOFT)alcGetProcAddress(NULL, "alcRenderSamplesSOFT");
 	ALCint at[] = { ALC_FORMAT_CHANNELS_SOFT, ALC_STEREO_SOFT, ALC_FORMAT_TYPE_SOFT, type, ALC_FREQUENCY, 48000, 0 };
@@ -38,7 +40,7 @@ static void one(const char *name, int nsrc, int reverb, int type, double secs)
 }
 int main(int n, char **v)
 {
-	double s = n > 1 ? atof(v[1]) : 2;
+	double s = n > 1 ? atof(v[1]) : 2; only = n > 2 ? v[2] : NULL;
 	one("idle", 0, 0, ALC_SHORT_SOFT, s); one("idle-float", 0, 0, ALC_FLOAT_SOFT, s); one("src8", 8, 0, ALC_SHORT_SOFT, s); one("src32", 32, 0, ALC_SHORT_SOFT, s);
 	one("reverb", 0, 1, ALC_SHORT_SOFT, s); one("src8+reverb", 8, 1, ALC_SHORT_SOFT, s); one("src32+reverb", 32, 1, ALC_SHORT_SOFT, s);
 	return 0;
