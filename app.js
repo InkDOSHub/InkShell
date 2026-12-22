@@ -474,8 +474,26 @@ $('upd-btn').onclick = async () => {
     btn.disabled = false;
   }
 };
+// ERASE-MNT: what Linux changed in opened folders (mnt-fs.js, IndexedDB inkshell-mnt-overlay, one session per tab). A tab that is still
+// open holds the lock of its session: its changes stay, and the answer is false. Emptied, not deleted: an open connection blocks a delete.
+async function eraseMountChanges() {
+  for (const fs of Object.values(overlays())) if (fs.forget) fs.forget(); // a write still running here must not put pieces back
+  const req = (r) => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+  let d; try { const r = indexedDB.open('inkshell-mnt-overlay', 1); r.onupgradeneeded = () => r.transaction.abort(); d = await req(r); } catch (e) { return true; } // never made: nothing there
+  try {
+    const L = 'inkshell-mnt-', busy = !(navigator.locks && navigator.locks.query) ? [] : await navigator.locks.request('inkshell-erase', async () => {
+      const held = (await navigator.locks.query()).held, me = held.find((l) => l.name === 'inkshell-erase').clientId;
+      return held.filter((l) => l.name.startsWith(L) && l.clientId !== me).map((l) => l.name.slice(L.length) + ':');
+    });
+    const t = d.transaction('ext', 'readwrite'), st = t.objectStore('ext'), end = new Promise((res, rej) => { t.oncomplete = res; t.onabort = () => rej(t.error); });
+    end.catch(() => {});
+    if (!busy.length) await req(st.clear());
+    else for (const k of await req(st.getAllKeys())) if (!busy.some((s) => k.startsWith(s))) st.delete(k);
+    const left = await req(st.count()); await end; return !left;
+  } catch (e) { return false; } finally { d.close(); }
+}
 $('erase').onclick = () => { // item BF1/DATA-OPFS2: the saved disk is IndexedDB kwdisk:kwdata-v1 and/or OPFS kwdisk/kwdata-v1; the next start makes it again from the template
-    if (!confirm('Erase the saved Linux disk of this browser (/data, installed programs, your changes) and start again from a clean Alpine? Copy files you need first with the Files window.')) return;
+    if (!confirm('Erase the saved Linux disk of this browser (/data, installed programs, your changes) and start again from a clean Alpine? Changes made inside opened folders and not saved out are erased too. Copy files you need first with the Files window or Save changes.')) return;
     let held = false;
     stop(false).then(() => new Promise((res) => { try { const r = indexedDB.deleteDatabase('kwdisk:kwdata-v1'); r.onsuccess = r.onerror = r.onblocked = () => res(); } catch (e) { res(); } }))
       .then(async () => { // item DATA-OPFS: /data in OPFS too; ERASE: also the saved session (a copy of the old Linux's memory)
@@ -489,10 +507,10 @@ $('erase').onclick = () => { // item BF1/DATA-OPFS2: the saved disk is IndexedDB
             }
           }
         };
-        const snap = await rm('', 'inkshell-snap'), disk = await rm('kwdisk', 'kwdata-v1'); held = !snap || !disk;
+        const snap = await rm('', 'inkshell-snap'), disk = await rm('kwdisk', 'kwdata-v1'), mnt = await eraseMountChanges(); held = !snap || !disk || !mnt;
       })
       .then(() => { try { const sw = navigator.serviceWorker && navigator.serviceWorker.controller; if (sw) sw.postMessage({ erased: true }); } catch (e) {} return self.caches ? caches.delete('inkshell-files-1') : null; }).catch(() => {}) // item OFFLINE1: kept kernel, image and programs: a clean start fetches them again
-      .then(() => { try { localStorage.removeItem('uk-disk-engine'); localStorage.removeItem('inksoc-data-backend'); } catch (e) {} $('data-text').textContent = held ? 'NOT everything was erased: this browser still has a file of the old Linux open. Close other InkShell tabs, then press Erase again.' : 'Saved disk erased: the next start makes a clean one.'; });
+      .then(() => { try { localStorage.removeItem('uk-disk-engine'); localStorage.removeItem('inksoc-data-backend'); } catch (e) {} $('data-text').textContent = held ? 'NOT everything was erased: something of the old Linux is still in use in this browser. Close other InkShell tabs, then press Erase again.' : 'Saved disk erased: the next start makes a clean one.'; });
 };
 fetch('vendor/unkernel/VERSION').then((r) => r.text()).then((v) => { $('engine-text').textContent = $('about-engine').textContent = 'Running now: unkernel ' + v.trim() + ' (Alpine Linux aarch64).'; }).catch(() => {});
 $('start').onclick = () => { $('panel').hidden = true; fit(); term.reset(); start(); term.focus(); };
@@ -535,7 +553,7 @@ function ukEngine() {
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
   const ss = (f) => { try { return f(sessionStorage); } catch (e) { return null; } };
   let leaving = false; addEventListener('pagehide', () => { leaving = true; }, { once: true });
-  import('./unkernel.js?v=305').then((mod) => {
+  import('./unkernel.js?v=307').then((mod) => {
     ss((s) => s.removeItem('uk-import-retry'));
     eng = mod.boot({ emit });
     for (const m of q.splice(0)) eng.post(m);
