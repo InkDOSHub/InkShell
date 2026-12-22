@@ -21,6 +21,7 @@ Read at main `d1d72ae`, 576 lines. Status: **confirmed** = a test fails before t
 |---|---|---|---|---|
 | F1 | 193, 229, 399, 434 | Writes, truncates and flushes of one file overlap: one of two writes is lost, no error. Guest: 94 and 55 of 256 pages lost. | confirmed, `tests/mnt-race.mjs` | MNT-RACE |
 | F2 | 454, 480 | Two opens at once keep separate dirty data; a close can end a file opened again meanwhile. | confirmed, same test | MNT-RACE |
+| F2b | `close` after #780 | A file opened, written and closed again while the last close flushes: the next open reads old bytes (found by W1). | confirmed, same test | MNT-OPEN |
 | F3 | 538 | `rm` of an open file: `_gone` is set and never read, so a new file of that name gets the old state. | confirmed, `tests/mnt-open.mjs` (fake folder) | MNT-OPEN |
 | F4 | 540-554 | `mv` over an open file, or writes after `mv` of an open file: old size and content, or ENOENT. | confirmed, same test | MNT-OPEN |
 | F5 | 157-173 | After one IndexedDB error, changes stored before read back as the old file. A full storage reported at the commit is missed. | confirmed, `tests/mnt-store.mjs` (fake IndexedDB) | MNT-STORE |
