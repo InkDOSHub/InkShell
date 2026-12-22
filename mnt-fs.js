@@ -167,7 +167,7 @@ function extentStore() {
   const run = async (mode, fn) => { // one step; a lost connection (iOS drops it in the background) is opened again once
     for (let again = false; ; again = true) {
       const p = db(), d = await p;
-      if (!d) throw err('EIO', 'no IndexedDB');
+      if (!d || gone) throw err('EIO', 'no IndexedDB');
       let t = null;
       try {
         t = d.transaction('ext', mode); const end = mode === 'readwrite' && new Promise((res, rej) => { t.oncomplete = res; t.onabort = () => rej(t.error || err('EIO')); });
@@ -181,14 +181,16 @@ function extentStore() {
       }
     }
   };
+  let gone = false; // Erase (app.js): this page writes nothing more, not even a flush that is still running
   let dead = false; // a write to IndexedDB failed: new writes stay in RAM (what it already holds is still read from it)
   return {
     kind: () => (dead || typeof indexedDB === 'undefined') ? 'memory' : 'indexeddb',
     async get(id, e) { return mem.get(k(id, e)) || run('readonly', (s) => s.get(k(id, e))); }, // RAM first: it is newer
     async put(id, e, u8) {
       if (!dead && await db()) { try { await run('readwrite', (s) => s.put(u8, k(id, e))); mem.delete(k(id, e)); return; } catch (er) { dead = true; } }
-      mem.set(k(id, e), u8);
+      if (!gone) mem.set(k(id, e), u8);
     },
+    forget() { gone = true; mem.clear(); },
     async drop(id) { // every extent of one file
       for (const key of [...mem.keys()]) if (key.startsWith(session + ':' + id + ':')) mem.delete(key);
       if (await db()) { try { await run('readwrite', (s) => s.delete(IDBKeyRange.bound(session + ':' + id + ':', session + ':' + id + ':~'))); } catch (er) {} }
@@ -286,6 +288,7 @@ export function overlayFs(files) {
     readOnly: false,
     overlay: true,
     storage: () => store.kind(),
+    forget: () => store.forget(), // Erase: see extentStore
     getattr: guard(async (path) => {
       const p = norm(path);
       if (p === '/') return { type: 'dir', mode: 0o755, mtimeMs: t0, nlink: 2 };

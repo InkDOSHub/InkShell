@@ -5,8 +5,8 @@ on:
   pull_request:
     paths: ['tests/relay-order.mjs', '.github/workflows/relay-order.yml', 'tools/patch-unkernel-relay.mjs', 'vendor/unkernel/**/*.mjs', 'unkernel.js']
   workflow_dispatch:
-concurrency: # a new push stops the older run of the same PR
-  group: relay-order-${{ github.event.pull_request.number || github.run_id }}
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: relay-order-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
   cancel-in-progress: true
 jobs:
   relay-order:

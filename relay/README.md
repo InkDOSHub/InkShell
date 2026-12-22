@@ -47,6 +47,13 @@ and the page happy path (`?wisp=<wisp-ci>&tsk=1x00000000000000000000BB`, the alw
 accepts only Cloudflare's dummy sitekeys in `?tsk=`) there, and the token refusals against production. Deploy like `wisp`,
 with metadata `"bindings":[{"type":"plain_text","name":"ONLY_HOSTS","text":"dl-cdn.alpinelinux.org,www.cloudflare.com"}]`.
 
+## 50 connections per session (NET-DROP)
+
+Measured on `wisp-ci` (22/12): a session opens 50 connections (25 to a Cloudflare-hosted host: the refused `connect()` and the
+fallback count one each), then every new one gets CLOSE 0x42 for as long as the session lives. The numbers fit the free plan's limit
+of 50 outgoing requests per Worker call. `MAX_OPENS` (300 per minute) is therefore not reached in practice. The page opens a new session before
+that (`relaymux.js`); another client has to do the same.
+
 ## Fallback (R2)
 
 For one stream whose `connect()` was refused, the Worker opens an outbound WebSocket to `https://anura.pro/` (`fetch` with
