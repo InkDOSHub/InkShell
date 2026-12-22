@@ -24,8 +24,9 @@ Read at main `d1d72ae`, 1701 and 400 lines (lines 230-1701 and index.html by two
 | # | Where | Finding | Status |
 |---|---|---|---|
 | F1 | 936, 1193 | A file edited in a folder mounted with the folder input (Safari): Files > Save / Share / View and `afplay` use the original. | confirmed, `tests/b2-overlay.mjs` 4/6 -> 6/6: FILES-EDITED |
-| F2 | 464-475 | Erase and Apply leave the saved session (`inkshell-snap`). After Apply it may continue with the old memory and cores. | suspect |
-| F3 | 466-469 | Erase ignores a blocked or failed delete and still says the disk was erased. | suspect |
+| F2 | 464-475 | Erase leaves the saved session (`inkshell-snap`, a copy of the old Linux's memory) on the device; a save in progress also outlived it. | confirmed with a real saved session (42 MB left on main), `tests/erase.mjs` 4/9 -> 9/9, then 11/11 with private windows (Chromium): ERASE |
+| F2b | 474 | After Apply, the saved session may continue with the old memory and cores. | suspect |
+| F3 | 466-469 | Erase says the disk was erased when the browser refused to delete it (OPFS file held open). With the IndexedDB disk it did erase, also with a second tab open. | confirmed for OPFS, same test: ERASE |
 | F4 | ~448, 605 | Update, Apply and restart reload the page without a warning when a mounted folder has changes not saved out; their index is only in RAM. | suspect |
 | F5 | 812-833 | Files dropped after Linux ended are lost; `upFile` still says "your home folder". | suspect |
 | F6 | 833 | A second file of the same name overwrites `Inbox/<name>` without a word. | suspect |
