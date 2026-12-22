@@ -30639,7 +30639,7 @@ async function createKernelOn(platform, options = {}) {
 	});
 }
 function loadTailscale() {
-	return import("./client.mjs?v=261211-8c60aa6.b2");
+	return import("./client.mjs?v=261211-8c60aa6.b3");
 }
 async function createTailscaleClient(opts) {
 	const { TailscaleClient } = await loadTailscale();
@@ -34787,6 +34787,8 @@ var Exec = class {
 		this.occlusionPool = void 0;
 		if (this.pass) this.pass.end();
 		this.pass = null;
+		this.c.feedback = void 0;
+		if (this.passBacks.length) for (const t of this.passBacks.splice(0)) t.draw ? this.msResolve(...t.draw) : this.planCopy(t, false);
 		this.passKind = "";
 		this.bound = {
 			groups: [],
@@ -34796,12 +34798,97 @@ var Exec = class {
 	buffer(id) {
 		return this.c.get(id, "buffer");
 	}
+	passBacks = [];
+	tempTex(width, height, format, samples) {
+		const t = this.dev.createTexture({
+			size: [width, height, 1],
+			format,
+			sampleCount: samples,
+			usage: TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING | (samples > 1 ? 0 : TU.COPY_SRC | TU.COPY_DST),
+			label: "kwvk temporary attachment"
+		});
+		this.scratch.push(t);
+		return t;
+	}
+	planAttachments(rp, sp) {
+		let S, mixed = false;
+		const all = [];
+		const add = (a, depth, resolve) => {
+			if (a === void 0 || a === 4294967295) return;
+			const v = this.c.get(rp.fb.views[a], "imageView"), mip = v.range.baseMipLevel;
+			const w = Math.max(1, v.image.width >> mip), h = Math.max(1, v.image.height >> mip);
+			if (S && (S.w !== w || S.h !== h) || resolve && v.image.is3D) mixed = true;
+			if (!S || depth) S = { w, h, depth };
+			else if (!S.depth) S = { w: Math.min(S.w, w), h: Math.min(S.h, h) };
+			all.push({ a, v, mip, w, h, force: resolve && v.image.is3D });
+		};
+		add(sp.depth, true);
+		for (const a of sp.colors) add(a);
+		for (const a of sp.resolves) add(a, false, true);
+		if (!mixed) return;
+		rp.width = Math.min(rp.width, S.w);
+		rp.height = Math.min(rp.height, S.h);
+		const plan = /* @__PURE__ */ new Map();
+		for (const t of all) {
+			if (t.w === S.w && t.h === S.h && !t.force || plan.has(t.a)) continue;
+			t.tex = this.tempTex(S.w, S.h, t.v.tex, t.v.image.samples);
+			t.view = t.tex.createView();
+			t.cw = Math.min(rp.width, t.w);
+			t.ch = Math.min(rp.height, t.h);
+			plan.set(t.a, t);
+		}
+		return plan;
+	}
+	planCopy(t, inward) {
+		const img = t.v.image;
+		if (img.samples > 1) {
+			const own = this.c.viewFor(t.v, "att");
+			this.msCopy(inward ? own : t.view, inward ? t.view : own, t.v.tex, img.samples, 0, 0, t.cw, t.ch);
+			return;
+		}
+		const own = { texture: img.tex, mipLevel: t.mip, origin: [0, 0, t.v.range.baseArrayLayer] }, tmp = { texture: t.tex };
+		this.enc.copyTextureToTexture(inward ? own : tmp, inward ? tmp : own, [t.cw, t.ch, 1]);
+	}
+	msCopy(from, to, format, samples, x, y, w, h) {
+		this.msDraw(msCopyPipeline(this.c, format, samples, false), from, { view: to }, x, y, w, h);
+	}
+	msResolve(from, to, slice, format, samples, x, y, w, h) {
+		this.msDraw(msCopyPipeline(this.c, format, samples, true), from, { view: to, ...slice }, x, y, w, h);
+	}
+	msDraw(p, from, to, x, y, w, h) {
+		const pass = this.enc.beginRenderPass({ colorAttachments: [{ ...to, loadOp: "load", storeOp: "store" }], label: "kwvk multisampled copy" });
+		pass.setPipeline(p.pipeline);
+		pass.setBindGroup(0, this.dev.createBindGroup({ layout: p.bgl, entries: [{ binding: 0, resource: from }] }));
+		pass.setScissorRect(x, y, w, h);
+		pass.draw(3);
+		pass.end();
+	}
+	feedback(rp, sp) {
+		for (const a of sp.inputs || []) {
+			if (a === 4294967295 || !(sp.colors.includes(a) || sp.resolves.includes(a) || sp.depth === a)) continue;
+			const v = this.c.get(rp.fb.views[a], "imageView"), img = v.image, mip = v.range.baseMipLevel;
+			const w = Math.max(1, img.width >> mip), h = Math.max(1, img.height >> mip);
+			if (img.is3D || img.samples > 1 && (hasDepth(img.format) || hasStencil(img.format))) continue;
+			const tex = this.tempTex(w, h, img.format, img.samples);
+			if (img.samples > 1) this.msCopy(this.c.viewFor(v, "att"), tex.createView(), img.format, img.samples, 0, 0, w, h);
+			else this.enc.copyTextureToTexture({ texture: img.tex, mipLevel: mip, origin: [0, 0, v.range.baseArrayLayer] }, { texture: tex }, [w, h, 1]);
+			(this.c.feedback ||= /* @__PURE__ */ new Map()).set(img, tex);
+		}
+	}
 	beginSubpass() {
+		// left over when an earlier begin was refused half way: they belong to that pass, not to this one
+		this.passBacks.length = 0;
+		this.c.feedback = void 0;
 		const rp = this.rp;
 		const pass = rp.pass;
 		const sp = pass.subpasses[rp.subpass];
 		if (!sp) throw new Error(`no subpass ${rp.subpass}`);
-		const view = (a) => this.c.viewFor(this.c.get(rp.fb.views[a], "imageView"), "att");
+		const plan = this.planAttachments(rp, sp);
+		const view = (a) => plan?.get(a)?.view ?? this.c.viewFor(this.c.get(rp.fb.views[a], "imageView"), "att");
+		const slice = (a) => {
+			const v = this.c.get(rp.fb.views[a], "imageView");
+			return v.image.is3D && !plan?.has(a) ? { depthSlice: v.range.baseArrayLayer } : void 0;
+		};
 		const first = (a) => pass.first.get(a) === rp.subpass;
 		const last = (a) => pass.last.get(a) === rp.subpass;
 		const ar = rp.area;
@@ -34815,6 +34902,7 @@ var Exec = class {
 				const att = pass.atts[a];
 				const ca = {
 					view: view(a),
+					...slice(a),
 					loadOp: load(a, att.loadOp),
 					storeOp: store(a, att.storeOp),
 					clearValue: clearColorOf(rp.clear[a], att.tex)
@@ -34873,6 +34961,28 @@ var Exec = class {
 			}
 		}
 		this.prepareFans();
+		if (plan) sp.colors.forEach((a, j) => {
+			const ca = desc.colorAttachments[j];
+			if (ca && plan.has(a)) {
+				if (ca.loadOp === "load") this.planCopy(plan.get(a), true);
+				if (ca.storeOp === "store") this.passBacks.push(plan.get(a));
+			}
+			if (ca?.resolveTarget && plan.has(sp.resolves[j])) this.passBacks.push(plan.get(sp.resolves[j]));
+		});
+		sp.colors.forEach((a, j) => { // a format WebGPU does not resolve: drawn after the pass
+			const ca = desc.colorAttachments[j];
+			if (!ca?.resolveTarget || RESOLVABLE.test(pass.atts[a].tex)) return;
+			delete ca.resolveTarget;
+			ca.storeOp = "store";
+			const t = plan?.get(sp.resolves[j]), at = t && this.passBacks.indexOf(t);
+			this.passBacks.splice(t ? at : this.passBacks.length, 0, { draw: [ca.view, view(sp.resolves[j]), slice(sp.resolves[j]), pass.atts[a].tex, pass.atts[a].samples || 1, 0, 0, rp.width, rp.height] });
+		});
+		this.feedback(rp, sp);
+		if (noAttachments(sp)) desc.colorAttachments[Math.min(7, sp.colors.length)] = {
+			view: this.tempTex(rp.width, rp.height, "r8unorm", sp.samples).createView(),
+			loadOp: "clear",
+			storeOp: "discard"
+		};
 		this.pass = this.enc.beginRenderPass(desc);
 		this.passKind = "render";
 		this.bound = {
@@ -34938,6 +35048,10 @@ var Exec = class {
 			}, dv);
 		}
 		if ((k.layerCount || 1) > 1 || k.viewMask) this.c.log("kwvk: vkCmdBeginRendering: layered and multiview rendering are unsupported (layer 0 only)");
+		if (!atts.length) { // no attachment: the pass is as large as its render area
+			width = (k.renderArea?.offset?.x || 0) + (k.renderArea?.extent?.width || 1);
+			height = (k.renderArea?.offset?.y || 0) + (k.renderArea?.extent?.height || 1);
+		}
 		const colorFormats = colors.map((a) => a === 4294967295 ? null : atts[a].tex);
 		const depthFormat = depth === 4294967295 ? null : atts[depth].tex;
 		let samples = 1;
@@ -35539,7 +35653,7 @@ var Exec = class {
 		this.scratch.push(st);
 		const move = (from, fo, to, tO) => {
 			if (row % 4 === 0 && fo % 4 === 0 && tO % 4 === 0) this.enc.copyBufferToBuffer(from, fo, to, tO, row);
-			else this.byteCopy(from, fo, to, tO, row);
+			else this.byteCopy(from, fo, to, tO, row, false);
 		};
 		if (toImage) {
 			for (let k = 0; k < d; k++) for (let y = 0; y < h; y++) move(b.buf, base + (k * imgH + y) * src, st, (k * h + y) * pad);
@@ -35581,6 +35695,12 @@ var Exec = class {
 			by * si.bh,
 			n
 		];
+		if (s.samples > 1 || d.samples > 1) {
+			const [x, y] = src.origin;
+			if (s.samples !== d.samples || s.format !== d.format || x !== dst.origin[0] || y !== dst.origin[1]) throw new Error("this copy between multisampled images is unsupported");
+			for (let l = 0; l < n; l++) this.msCopy(this.renderableView(s, 0, src.origin[2] + l), this.renderableView(d, 0, dst.origin[2] + l), s.format, s.samples, x, y, e.width, e.height);
+			return;
+		}
 		if (s.format === d.format || srgbTwin(s.format) === d.format) {
 			this.enc.copyTextureToTexture(src, dst, sSize);
 			return;
@@ -35607,6 +35727,8 @@ var Exec = class {
 		]);
 	}
 	renderableView(img, mip, layer) {
+		if (img.is3D) throw new Error("a slice of a 3D image is unsupported here");
+		if (img.msTex) return img.msTex[layer].createView();
 		return img.tex.createView({
 			dimension: "2d",
 			baseMipLevel: mip,
@@ -35620,8 +35742,18 @@ var Exec = class {
 		for (const r of ranges || [{}]) {
 			const levels = Math.min(isWhole(r.levelCount) || r.levelCount === 4294967295 ? img.mipLevels - (r.baseMipLevel || 0) : r.levelCount ?? 1, img.mipLevels);
 			const layers = Math.min(isWhole(r.layerCount) || r.layerCount === 4294967295 ? img.layers - (r.baseArrayLayer || 0) : r.layerCount ?? 1, img.layers);
-			for (let m = 0; m < levels; m++) for (let l = 0; l < layers; l++) {
-				const view = this.renderableView(img, (r.baseMipLevel || 0) + m, (r.baseArrayLayer || 0) + l);
+			let flat;
+			for (let m = 0; m < levels; m++) for (let l = 0; l < (img.is3D ? Math.max(1, img.depth >> (r.baseMipLevel || 0) + m) : layers); l++) {
+				if (img.is3D && !(img.tex.usage & TU.RENDER_ATTACHMENT)) {
+					const mip = (r.baseMipLevel || 0) + m, w = Math.max(1, img.width >> mip), h = Math.max(1, img.height >> mip);
+					if (!l) {
+						flat = this.tempTex(w, h, img.format, 1);
+						this.enc.beginRenderPass({ colorAttachments: [{ view: flat.createView(), loadOp: "clear", storeOp: "store", clearValue: clearColorOf(color, img.format) }] }).end();
+					}
+					this.enc.copyTextureToTexture({ texture: flat }, { texture: img.tex, mipLevel: mip, origin: [0, 0, l] }, [w, h, 1]);
+					continue;
+				}
+				const view = img.is3D ? img.tex.createView({ dimension: "3d", baseMipLevel: (r.baseMipLevel || 0) + m, mipLevelCount: 1 }) : this.renderableView(img, (r.baseMipLevel || 0) + m, (r.baseArrayLayer || 0) + l);
 				const desc = { colorAttachments: [] };
 				if (ds) {
 					const a = { view };
@@ -35637,6 +35769,7 @@ var Exec = class {
 					desc.depthStencilAttachment = a;
 				} else desc.colorAttachments.push({
 					view,
+					...img.is3D ? { depthSlice: l } : {},
 					loadOp: "clear",
 					storeOp: "store",
 					clearValue: clearColorOf(color, img.format)
@@ -35746,7 +35879,7 @@ var Exec = class {
 	resolve(k) {
 		const src = this.c.get(k.srcImage, "image");
 		const dst = this.c.get(k.dstImage, "image");
-		for (const r of k.regions || []) {
+		for (const r of k.regions || []) for (let l = 0; l < Math.max(1, Math.min(r.srcSubresource?.layerCount || 1, src.layers)); l++) {
 			const e = r.extent || {};
 			const ss = r.srcSubresource || {};
 			const ds = r.dstSubresource || {};
@@ -35756,8 +35889,13 @@ var Exec = class {
 			const dh = Math.max(1, dst.height >> (ds.mipLevel || 0));
 			const so = r.srcOffset || {};
 			const dO = r.dstOffset || {};
-			const whole = !so.x && !so.y && !dO.x && !dO.y && e.width === dw && e.height === dh && sw === dw && sh === dh;
-			let target = this.renderableView(dst, ds.mipLevel || 0, ds.baseArrayLayer || 0);
+			if (!RESOLVABLE.test(src.format)) {
+				if (dst.is3D || src.format !== dst.format || (so.x || 0) !== (dO.x || 0) || (so.y || 0) !== (dO.y || 0)) throw new Error(`this resolve of ${src.format} is unsupported`);
+				this.msResolve(this.renderableView(src, ss.mipLevel || 0, (ss.baseArrayLayer || 0) + l), this.renderableView(dst, ds.mipLevel || 0, (ds.baseArrayLayer || 0) + l), void 0, src.format, src.samples, so.x || 0, so.y || 0, e.width, e.height);
+				continue;
+			}
+			const whole = !dst.is3D && !so.x && !so.y && !dO.x && !dO.y && e.width === dw && e.height === dh && sw === dw && sh === dh;
+			let target = whole ? this.renderableView(dst, ds.mipLevel || 0, (ds.baseArrayLayer || 0) + l) : void 0;
 			let tmp;
 			if (!whole) {
 				tmp = this.dev.createTexture({
@@ -35773,7 +35911,7 @@ var Exec = class {
 				target = tmp.createView();
 			}
 			this.enc.beginRenderPass({ colorAttachments: [{
-				view: this.renderableView(src, ss.mipLevel || 0, ss.baseArrayLayer || 0),
+				view: this.renderableView(src, ss.mipLevel || 0, (ss.baseArrayLayer || 0) + l),
 				resolveTarget: target,
 				loadOp: "load",
 				storeOp: "store"
@@ -35792,7 +35930,7 @@ var Exec = class {
 					origin: [
 						dO.x || 0,
 						dO.y || 0,
-						ds.baseArrayLayer || 0
+						dst.is3D ? dO.z || 0 : (ds.baseArrayLayer || 0) + l
 					]
 				}, [
 					e.width,
@@ -36276,6 +36414,14 @@ var Exec = class {
 				if (!k.data) this.enc.clearBuffer(b.buf, off, size);
 				else {
 					const words = new Uint32Array(size >> 2).fill(k.data >>> 0);
+					if (isWhole(k.size) && size) {
+						const t = this.dev.createBuffer({ size, usage: BU.COPY_SRC, mappedAtCreation: true, label: "kwvk fill" });
+						new Uint32Array(t.getMappedRange()).set(words);
+						t.unmap();
+						this.scratch.push(t);
+						this.enc.copyBufferToBuffer(t, 0, b.buf, off, size);
+						break;
+					}
 					const src = this.up.alloc(new Uint8Array(words.buffer), 4);
 					this.enc.copyBufferToBuffer(this.up.buf, src, b.buf, off, size);
 				}
@@ -36409,7 +36555,18 @@ function runSubmit(c, cmds) {
 			if (!k || typeof k !== "object" || typeof k.c !== "string") throw new Error("bad command");
 			ex.run(k);
 		} catch (e) {
-			throw abandon(`command ${i} (${typeof k?.c === "string" ? k.c.slice(0, 64) : "?"})`, e);
+			if (typeof k?.c !== "string" || e instanceof VkDeviceLost) throw abandon(`command ${i} (${typeof k?.c === "string" ? k.c.slice(0, 64) : "?"})`, e);
+			if (k.c === "vkCmdBindPipeline") (k.pipelineBindPoint === 1 ? ex.comp : ex.gfx).pipeline = void 0;
+			if (k.c === "vkCmdBeginQuery") try { // its result reads as 0 instead of never coming
+				const { p, q } = ex.queryPool(k);
+				ex.touchAvail(p, q);
+			} catch {}
+			const why = `${k.c.slice(0, 64)}: ${e?.message ?? e}`, key = why.replace(/\d+/g, "#"), seen = c.cmdSkips ??= new Set();
+			c.stats.errors++;
+			if (!seen.has(key) && seen.size < 200) {
+				seen.add(key);
+				c.log(`kwvk: vkQueueSubmit: command ${i} (${why}); the command is skipped`);
+			}
 		}
 	}
 	try {
@@ -36648,6 +36805,36 @@ struct VO { @builtin(position) p: vec4f, @location(0) uv: vec2f }
 	c.r.helpers.set(key, h);
 	return h;
 }
+const RESOLVABLE = /^(r8|rg8|rgba8|bgra8)unorm(-srgb)?$|^(r|rg|rgba)16float$|^rgb10a2unorm$|^rg11b10ufloat$/;
+// copies a multisampled texture sample by sample, or (resolve) into one sample: the mean, sample 0 of an integer format
+function msCopyPipeline(c, format, samples, resolve) {
+	const key = format + ":" + samples + ":" + resolve;
+	let p = (c.msCopies ||= /* @__PURE__ */ new Map()).get(key);
+	if (p) return p;
+	const kind = texFormatInfo(format)?.kind;
+	if (hasDepth(format) || hasStencil(format)) throw new Error(`a multisampled copy of ${format} is unsupported`);
+	const T = kind === "uint" ? "u32" : kind === "sint" ? "i32" : "f32";
+	const module = c.dev.createShaderModule({ code: `@group(0) @binding(0) var t: texture_multisampled_2d<${T}>;
+@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f { return vec4f(f32(i & 1u) * 4. - 1., f32(i >> 1u) * 4. - 1., 0., 1.); }
+${!resolve ? `@fragment fn fs(@builtin(position) p: vec4f, @builtin(sample_index) s: u32) -> @location(0) vec4<${T}> { return textureLoad(t, vec2i(p.xy), s); }` : T === "f32" ? `@fragment fn fs(@builtin(position) p: vec4f) -> @location(0) vec4f {
+	var sum = vec4f();
+	for (var i = 0; i < ${samples}; i++) { sum += textureLoad(t, vec2i(p.xy), i); }
+	return sum / ${samples}.;
+}` : `@fragment fn fs(@builtin(position) p: vec4f) -> @location(0) vec4<${T}> { return textureLoad(t, vec2i(p.xy), 0); }`}` });
+	const bgl = c.dev.createBindGroupLayout({ entries: [{ binding: 0, visibility: SS.FRAGMENT, texture: { sampleType: kind === "uint" || kind === "sint" ? kind : "unfilterable-float", multisampled: true } }] });
+	p = { bgl, pipeline: c.dev.createRenderPipeline({
+		label: "kwvk multisampled copy",
+		layout: c.dev.createPipelineLayout({ bindGroupLayouts: [bgl] }),
+		vertex: { module, entryPoint: "vs" },
+		fragment: { module, entryPoint: "fs", targets: [{ format }] },
+		multisample: { count: resolve ? 1 : samples }
+	}) };
+	c.msCopies.set(key, p);
+	return p;
+}
+function noAttachments(sp) {
+	return !sp.depthFormat && !sp.colorFormats.some(Boolean);
+}
 function clearPipeline(c, sp, target, aspect) {
 	const key = `clear:${sp.key}:${target}:${aspect}`;
 	let h = c.r.helpers.get(key);
@@ -36839,7 +37026,7 @@ const ADDRESS = [
 	"mirror-repeat"
 ];
 const VIEW_DIM = [
-	"1d",
+	"2d",
 	"2d",
 	"3d",
 	"cube",
@@ -37390,6 +37577,7 @@ var Conn = class {
 		this.stats.liveObjects = this.objs.size;
 		const gpu = o.t === "buffer" ? o.buf : o.t === "image" ? o.tex : void 0;
 		if (gpu) this.r.gpuDestroy(gpu);
+		if (o.msTex) for (const t of o.msTex.slice(1)) this.r.gpuDestroy(t);
 		if (o.t === "image" && o.exportId) this.exported.delete(o.exportId);
 		if (o.t === "queryPool") {
 			if (o.set) this.r.gpuDestroy(o.set);
@@ -37416,9 +37604,12 @@ var Conn = class {
 			desc.mipLevelCount = 1;
 			desc.arrayLayerCount = 1;
 			desc.aspect = "all";
+			if (img.is3D) {
+				desc.dimension = "3d";
+				desc.baseArrayLayer = 0;
+			}
 		} else {
 			desc.dimension = dimension || VIEW_DIM[v.viewType] || "2d";
-			if (v.viewType === 4) this.log("kwvk: vkCreateImageView: 1D array views are unsupported");
 			desc.mipLevelCount = use === "storage" ? 1 : levels;
 			desc.arrayLayerCount = desc.dimension === "3d" ? 1 : desc.dimension === "2d" || desc.dimension === "1d" ? 1 : layers;
 			if (v.swizzle && use === "bind") desc.swizzle = v.swizzle;
@@ -37426,9 +37617,12 @@ var Conn = class {
 				const m = r.aspectMask;
 				if (sampleType === "uint" || m & 4 && !(m & 2)) desc.aspect = hasDepth(v.tex) ? "stencil-only" : "all";
 				else desc.aspect = ds ? "depth-only" : "all";
+				if (desc.aspect === "stencil-only") desc.format = "stencil8";
+				else if (desc.aspect === "depth-only") desc.format = v.tex.replace("-stencil8", "");
 			}
 		}
-		gv = img.tex.createView(desc);
+		if (img.msTex) desc.baseArrayLayer = 0;
+		gv = (img.msTex ? img.msTex[r.baseArrayLayer] : img.tex).createView(desc);
 		v.cache.set(key, gv);
 		return gv;
 	}
@@ -37641,7 +37835,8 @@ var Conn = class {
 	bindGroup(set, slot, override) {
 		if (!slot.entries.length) return this.emptyBG;
 		if (!set) throw new Error("descriptor set not bound");
-		let bg = override ? void 0 : set.cache.get(slot.key);
+		const loop = this.feedback && slot.entries.some((e) => e.texture) ? this.feedback : void 0;
+		let bg = override || loop ? void 0 : set.cache.get(slot.key);
 		if (bg) return bg;
 		const entries = [];
 		for (const e of slot.entries) {
@@ -37713,7 +37908,13 @@ var Conn = class {
 					resource: this.get(sid, "sampler").gpu
 				});
 			} else if (e.texture) {
-				const v = this.get(d.imageView, "imageView");
+				let v = this.get(d.imageView, "imageView");
+				if (loop?.has(v.image)) v = {
+					...v,
+					image: { ...v.image, tex: loop.get(v.image), msTex: void 0, mipLevels: 1, layers: 1 },
+					range: { ...v.range, baseMipLevel: 0, levelCount: 1, baseArrayLayer: 0, layerCount: 1 },
+					cache: /* @__PURE__ */ new Map()
+				};
 				entries.push({
 					binding: e.binding,
 					resource: this.viewFor(v, "bind", e.texture.sampleType, e.texture.viewDimension)
@@ -37730,7 +37931,7 @@ var Conn = class {
 			layout: slot.layout,
 			entries
 		});
-		if (!override) set.cache.set(slot.key, bg);
+		if (!override && !loop) set.cache.set(slot.key, bg);
 		return bg;
 	}
 	refine(pl, sets) {
@@ -38211,17 +38412,137 @@ function entriesFromVk(binding, d, visibility) {
 	}
 	return [];
 }
+function spirv1dTo2d(code) {
+	if (code.length < 20 || code.length & 3) return code;
+	const w = new Uint32Array(code.buffer.slice(code.byteOffset, code.byteOffset + code.length));
+	if (w[0] !== 119734787) return code;
+	let has = false;
+	for (let i = 5; i < w.length && (w[i] & 65535) !== 54; i += w[i] >>> 16 || 1) if ((w[i] & 65535) === 25 && w[i + 3] === 0) has = true;
+	if (!has) return code;
+	let bound = w[3];
+	const types = new Map(), vt = new Map(), oneD = new Map(), consts = new Map(), vecs = new Map();
+	const out = Array.from(w.subarray(0, 5)), decls = [];
+	let at = -1;
+	const put = (to, op, ...a) => {
+		to.push(a.length + 1 << 16 | op, ...a);
+	};
+	const vec = (comp, n) => {
+		const key = comp + ":" + n;
+		let id = vecs.get(key);
+		if (!id) {
+			vecs.set(key, id = bound++);
+			put(decls, 23, id, comp, n);
+			types.set(id, [23, id, comp, n]);
+		}
+		return id;
+	};
+	const row = (comp, sampled) => { // the second coordinate: 0.5 (the middle of the only row) or 0
+		const key = comp + ":" + sampled;
+		let id = consts.get(key);
+		if (!id) {
+			const t = types.get(comp);
+			consts.set(key, id = bound++);
+			put(decls, 43, comp, id, t[0] === 22 && sampled ? t[2] === 16 ? 14336 : 1056964608 : 0);
+		}
+		return id;
+	};
+	const compOf = (id) => {
+		const t = types.get(vt.get(id));
+		return t[0] === 23 ? t[2] : t[1];
+	};
+	const part = (id, i) => {
+		const t = types.get(vt.get(id));
+		if (t[0] !== 23) return id;
+		const r = bound++;
+		put(out, 81, t[2], r, id, i);
+		return r;
+	};
+	const make = (comp, parts) => {
+		const r = bound++;
+		put(out, 80, vec(comp, parts.length), r, ...parts);
+		return r;
+	};
+	const coord = (id, layered, proj, sampled) => {
+		const comp = compOf(id), parts = [part(id, 0)];
+		if (proj) {
+			const q = part(id, 1), y = bound++;
+			put(out, 133, comp, y, q, row(comp, true));
+			parts.push(y, q);
+		} else {
+			parts.push(row(comp, sampled));
+			if (layered) parts.push(part(id, 1));
+		}
+		return make(comp, parts);
+	};
+	const operands = (k, m) => { // gradients and offsets of the image operands at k[m] get a zero second part
+		if (k.length <= m) return;
+		const mask = k[m];
+		let p = m + 1;
+		if (mask & 1) p++;
+		if (mask & 2) p++;
+		if (mask & 4) for (let i = 0; i < 2; i++, p++) k[p] = make(compOf(k[p]), [k[p], row(compOf(k[p]), false)]);
+		if (mask & 8) {
+			const comp = compOf(k[p]), id = bound++;
+			put(decls, 44, vec(comp, 2), id, k[p], row(comp, false));
+			k[p++] = id;
+		}
+		if (mask & 16) k[p] = make(compOf(k[p]), [k[p], row(compOf(k[p]), false)]);
+	};
+	const layered = (id) => { // undefined: not a 1D image
+		let t = types.get(vt.get(id));
+		if (t && t[0] === 32) t = types.get(t[3]);
+		if (t && t[0] === 27) t = types.get(t[2]);
+		return t && oneD.get(t[1]);
+	};
+	for (let i = 5; i < w.length;) {
+		const n = w[i] >>> 16 || 1, op = w[i] & 65535, k = Array.from(w.subarray(i, i + n));
+		i += n;
+		if (op === 54 && at < 0) at = out.length;
+		if (op >= 19 && op <= 33) {
+			types.set(k[1], [op, ...k.slice(1)]);
+			if (op === 23) vecs.set(k[2] + ":" + k[3], k[1]);
+			if (op === 25 && k[3] === 0) {
+				k[3] = 1;
+				oneD.set(k[1], k[5] !== 0);
+			}
+		} else if (n > 2 && types.has(k[1])) vt.set(k[2], k[1]);
+		let l;
+		if (op >= 87 && op <= 94 && (l = layered(k[3])) !== void 0) {
+			k[4] = coord(k[4], l, op >= 91, true);
+			operands(k, op === 89 || op === 90 || op === 93 || op === 94 ? 6 : 5);
+		} else if ((op === 95 || op === 98) && (l = layered(k[3])) !== void 0) {
+			k[4] = coord(k[4], l, false, false);
+			operands(k, 5);
+		} else if (op === 99 && (l = layered(k[1])) !== void 0) {
+			k[2] = coord(k[2], l, false, false);
+			operands(k, 4);
+		} else if (op === 60 && (l = layered(k[3])) !== void 0) k[4] = coord(k[4], l, false, false);
+		else if (op === 105 && layered(k[3]) !== void 0) k[4] = coord(k[4], false, false, true);
+		else if ((op === 103 || op === 104) && (l = layered(k[3])) !== void 0) {
+			const t = types.get(k[1]), comp = t[0] === 23 ? t[2] : t[1], big = bound++;
+			put(out, op, vec(comp, l ? 3 : 2), big, ...k.slice(3));
+			if (l) put(out, 79, k[1], k[2], big, big, 0, 2);
+			else put(out, 81, k[1], k[2], big, 0);
+			continue;
+		}
+		for (const x of k) out.push(x);
+	}
+	out.splice(at < 0 ? out.length : at, 0, ...decls);
+	out[3] = bound;
+	return new Uint8Array(Uint32Array.from(out).buffer);
+}
 function makeTexture(c, msg, info) {
+	if (msg.imageType === 2 && (hasDepth(info.tex) || hasStencil(info.tex))) throw new Error("WebGPU has no 3D depth/stencil textures");
 	const ext = msg.extent || {
 		width: 1,
 		height: 1,
 		depth: 1
 	};
 	const samples = msg.samples || 1;
-	const dim = msg.imageType === 0 ? "1d" : msg.imageType === 2 ? "3d" : "2d";
+	const dim = msg.imageType === 2 ? "3d" : "2d";
 	const tex = info.tex;
 	let usage = TU.TEXTURE_BINDING;
-	const renderable = (info.caps & 20) !== 0 && dim === "2d";
+	const renderable = (info.caps & 20) !== 0 && (dim === "2d" || (msg.usage & 16) !== 0 && !hasDepth(tex) && !hasStencil(tex));
 	if (samples > 1) usage |= TU.RENDER_ATTACHMENT;
 	else {
 		usage |= TU.COPY_SRC | TU.COPY_DST;
@@ -38232,8 +38553,8 @@ function makeTexture(c, msg, info) {
 		label: `kwvk image ${msg.id}`,
 		size: [
 			ext.width,
-			dim === "1d" ? 1 : ext.height,
-			dim === "3d" ? ext.depth : msg.arrayLayers || 1
+			ext.height,
+			dim === "3d" ? ext.depth : samples > 1 ? 1 : msg.arrayLayers || 1
 		],
 		mipLevelCount: msg.mipLevels || 1,
 		sampleCount: samples,
@@ -38383,9 +38704,12 @@ const handlers = {
 		if (!info?.tex) throw new Error(`unsupported image format ${msg.format}`);
 		if (msg.tiling === 1) c.log("kwvk: vkCreateImage: linear tiling is unsupported (treated as optimal)");
 		const tex = makeTexture(c, msg, info);
+		const msTex = msg.samples > 1 && msg.arrayLayers > 1 ? [tex] : void 0;
+		if (msTex) while (msTex.length < msg.arrayLayers) msTex.push(makeTexture(c, msg, info));
 		c.put(msg.id, {
 			t: "image",
 			tex,
+			msTex,
 			info,
 			format: info.tex,
 			width: msg.extent?.width || 1,
@@ -38466,7 +38790,7 @@ const handlers = {
 	vkCreateShaderModule(c, msg, bin) {
 		let code = bin;
 		if (!code.length && Array.isArray(msg.code)) code = Uint8Array.from(msg.code);
-		code = code.slice();
+		code = spirv1dTo2d(code.slice());
 		c.put(msg.id, {
 			t: "shader",
 			id: msg.id,
@@ -38907,7 +39231,7 @@ function graphicsPipeline(c, msg) {
 	const stages = c.stages(msg, pl.setLayouts.length, pl.setLayouts);
 	const layout = c.pipelineLayout(msg.layout, stages);
 	const vi = msg.vertexInputState || {};
-	const buffers = (vi.vertexBindingDescriptions || []).slice().sort((a, b) => a.binding - b.binding).map((b) => ({
+	const buffers = (vi.vertexBindingDescriptions || []).filter((b) => (vi.vertexAttributeDescriptions || []).some((a) => a.binding === b.binding)).sort((a, b) => a.binding - b.binding).map((b) => ({
 		binding: b.binding,
 		desc: {
 			arrayStride: b.stride,
@@ -39059,6 +39383,13 @@ function effectiveExt(p, ext) {
 	}
 	return eff;
 }
+function fragmentOutputs(wgsl) {
+	const m = /@fragment[^]*?\)\s*->\s*([^{]*)\{/.exec(wgsl);
+	if (!m) return /* @__PURE__ */ new Set();
+	const ret = m[1].trim();
+	const body = /^\w+$/.test(ret) ? new RegExp(`struct\\s+${ret}\\s*\\{([^}]*)\\}`).exec(wgsl)?.[1] || "" : ret;
+	return new Set([...body.matchAll(/@location\((\d+)\)/g)].map((x) => Number(x[1])));
+}
 function pipelineVariant(c, p, sp, dyn, stripFormat, refined) {
 	const eff = effectiveExt(p, dyn.ext);
 	const topoN = eff.topology ?? p.topology;
@@ -39175,7 +39506,28 @@ function pipelineVariant(c, p, sp, dyn, stripFormat, refined) {
 			})
 		};
 		if (cb.logicOpEnable) c.log("kwvk: vkCreateGraphicsPipelines: logic ops are unsupported");
-	} else if (rs.rasterizerDiscardEnable) c.log("kwvk: vkCreateGraphicsPipelines: rasterizer discard is unsupported (fragments dropped)");
+	} else if (sp.colorFormats.some(Boolean) || noAttachments(sp)) desc.fragment = {
+		module: c.emptyFs ||= c.dev.createShaderModule({ code: "@fragment fn main() {}", label: "kwvk empty fragment shader" }),
+		entryPoint: "main",
+		targets: sp.colorFormats.map((f) => f ? { format: f, writeMask: 0 } : null)
+	};
+	if (desc.fragment) {
+		const t = desc.fragment.targets;
+		if (noAttachments(sp)) t[Math.min(7, t.length)] = { format: "r8unorm", writeMask: 0 };
+		if (fs && desc.fragment.module === fs.module) {
+			const outs = fs.res.outLocations ||= fragmentOutputs(fs.res.wgsl);
+			t.forEach((x, i) => {
+				if (x && !outs.has(i)) {
+					x.writeMask = 0;
+					delete x.blend;
+				}
+			});
+		}
+	}
+	if (desc.multisample.alphaToCoverageEnabled && !(desc.fragment?.targets[0]?.writeMask !== void 0 && sp.colorFormats[0] && fs && desc.fragment.module === fs.module && fs.res.outLocations.has(0))) {
+		c.log("kwvk: vkCreateGraphicsPipelines: alpha to coverage without a written color attachment 0 is unsupported (off)");
+		delete desc.multisample.alphaToCoverageEnabled;
+	}
 	if (sp.depthFormat) {
 		const df = sp.depthFormat;
 		const d = dss;
@@ -39214,6 +39566,11 @@ function pipelineVariant(c, p, sp, dyn, stripFormat, refined) {
 				ds.depthBiasClamp = b[1];
 				ds.depthBiasSlopeScale = b[2];
 			}
+		}
+		if (rs.rasterizerDiscardEnable) {
+			ds.depthWriteEnabled = false;
+			ds.depthCompare = depth ? "never" : "always";
+			ds.stencilWriteMask = 0;
 		}
 		desc.depthStencil = ds;
 	}
