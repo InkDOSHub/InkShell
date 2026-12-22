@@ -14,7 +14,7 @@
    through the guest channels (each byte that does leaves 2-3 bytes of garbage in WebKit, M16).
    Page parameters: ?mem=MiB (default 384), ?net=0, ?wisp=wss://..., ?data=0 (no persistent disk), ?ukmirror=0 (no
    stubs: apk downloads in the guest, as before). */
-import { createKernel, checkSupport, ConsoleRouter, encodeSnapshot, decodeSnapshot, formatProfile, createAudioOut } from './vendor/unkernel/web.mjs?v=10';
+import { createKernel, checkSupport, ConsoleRouter, encodeSnapshot, decodeSnapshot, formatProfile, createAudioOut } from './vendor/unkernel/web.mjs?v=11';
 import { serveInkWasi, WORKER_URL } from './inkwasi.js?v=56';
 import { hostMount } from './mnt-fs.js?v=4';
 import { install as gcProbe } from './gcprobe.js?v=14';
@@ -92,7 +92,7 @@ function tzArgs() {
   } catch { return ''; }
 }
 const CONSOLE_USER = (new URLSearchParams(location.search).get('user') || 'root').replace(/[^a-z0-9_-]/g, '') || 'root';
-const OVERLAY = new URL('overlay.tar?v=192', location.href).href;
+const OVERLAY = new URL('overlay.tar?v=194', location.href).href;
 const MIRROR_TXT = new URL('catalog/mirror.txt?v=10', location.href).href;
 // DOOR-CACHE (owner 18/12: XeOS downloaded everything again at every reload): with no service worker controlling the page,
 // the page itself keeps its versioned files (?v=, ?sha=: the bytes never change) in the Cache Storage the service worker
@@ -246,7 +246,7 @@ async function dataToOpfs(dim) { // dim = the engine's dim-line printer
   try { if (indexedDB.databases) idb = (await indexedDB.databases()).some((d) => d.name === 'kwdisk:kwdata-v1'); } catch (e) {}
   if (idb === false) { try { localStorage.setItem('inksoc-data-backend', 'opfs'); } catch (e) {} return true; } // a new disk
   const r = await new Promise((res) => {
-    let w; try { w = new Worker('datamove-worker.js?v=10', { type: 'module' }); } catch (e) { res({ err: { name: 'Error', message: String(e && e.message || e) } }); return; }
+    let w; try { w = new Worker('datamove-worker.js?v=11', { type: 'module' }); } catch (e) { res({ err: { name: 'Error', message: String(e && e.message || e) } }); return; }
     let last = 0, seen = Date.now();
     // no word from the worker for 60 s (a module that does not load, a stuck file handle): keep IndexedDB this time
     const t0 = Date.now(); // and 180 s in all
@@ -287,7 +287,7 @@ function keepFiles(shaKeep) {
 async function clearMovedIdb() {
   try {
     if (!indexedDB.databases || !(await indexedDB.databases()).some((d) => d.name === 'kwdisk:kwdata-v1')) return;
-    const { clearMovedDataDisk } = await import('./vendor/unkernel/web.mjs?v=10');
+    const { clearMovedDataDisk } = await import('./vendor/unkernel/web.mjs?v=11');
     const n = await clearMovedDataDisk({ log: (s) => console.log(s) });
     if (n > 0) console.log('[host] data disk: removed ' + n + ' moved blocks from IndexedDB');
   } catch (e) { console.log('[host] data disk: IndexedDB copy kept: ' + (e && e.message || e)); }
@@ -566,7 +566,7 @@ function stripClipDistances(code) {
   return out;
 }
 
-export function boot({ emit }) {
+export function boot({ emit, tails = null }) {
   const q = new URLSearchParams(location.search);
   // item GFX-KEEP (owner 20/12: the page kept opening without ?vk=1&wl=1 - from the Hub, a bookmark - and `wland` then
   // found no Vulkan or no windows): the graphics flags are remembered in this browser; ?vk=0&wl=0 forgets them
@@ -631,13 +631,14 @@ export function boot({ emit }) {
   // KW_JIT_TAIL=0). iPad Safari sends the desktop (Mac) user agent, without "Mobile/", so it got the tail calls. Here every
   // iPhone/iPad (also the Mac-looking iPad: MacIntel + touch) sets KW_JIT_TAIL=0 in the page and in each engine Worker.
   // ?jittail=1 leaves the SDK's own choice (to show the crash), ?jittail=0 forces it off anywhere.
+  // item JITTAIL-IOS: on an iPhone/iPad app.js (`tails`) may decide otherwise: { on, why, note }; null = its rules do not apply.
   {
     const iosDev = IOS_DEV;
     const jt = q.get('jittail');
     // ?jittail=2 forces them on anywhere (JIT-COST B2: the tail-call A/B on the owner's iPhone)
-    const tv = jt === '2' ? '1' : (jt === '0' || (jt !== '1' && iosDev)) ? '0' : null;
+    const tv = jt === '2' || (tails && tails.on) ? '1' : (jt === '0' || (jt !== '1' && iosDev)) ? '0' : null;
     if (tv) {
-      globalThis.KW_JIT_TAIL = tv; info.jitTail = tv === '1' ? 'on (?jittail=2)' : 'off';
+      globalThis.KW_JIT_TAIL = tv; info.jitTail = tails ? (tails.on ? 'on: ' : 'off: ') + tails.why : tv === '1' ? 'on (?jittail=2)' : 'off';
       let proof = '';
       if (jt) { // only when asked: the engine's modules are counted, for the terminal (tailLine) and window.__uk.jitTailProof
         const ch = 'ink-tail-' + Math.random().toString(36).slice(2), see = (from) => (s) => { if (s.mods || !info.jitTailProof) info.jitTailProof = { from, can: s.can, mods: s.mods, tail: s.tail }; };
@@ -657,7 +658,7 @@ export function boot({ emit }) {
   // the terminal's line about the engine's tail calls: cat /run/inksoc/jittail (written with ?jittail= only)
   const tailLine = () => {
     const p = info.jitTailProof || {}, n = p.mods || 0;
-    return 'wasm tail calls: ' + (n < 20 ? 'not known yet' + (p.err ? ' (' + p.err + ')' : '') : p.tail ? 'ON' : 'OFF') + ' (asked ?jittail=' + q.get('jittail') + '; this browser ' + (p.can ? 'has' : 'does NOT have') + ' them; ' + (p.tail || 0) + ' of the first ' + n + ' compiled modules use them; engine in the ' + (p.from || '?') + ')';
+    return 'wasm tail calls: ' + (n < 20 ? 'not known yet' + (p.err ? ' (' + p.err + ')' : '') : p.tail ? 'ON' : 'OFF') + ' (asked ?jittail=' + q.get('jittail') + '; this browser ' + (p.can ? 'has' : 'does NOT have') + ' them; ' + (p.tail || 0) + ' of the first ' + n + ' compiled modules use them; engine in the ' + (p.from || '?') + ')' + (tails ? '; the page chose ' + info.jitTail : '');
   };
   // bench/gfxtest: the owner's test of ?vkwin and ?jittail, into /run (RAM, nothing on the disk): `sh /run/gfxtest`
   const putGfxtest = async (me) => {
@@ -1038,6 +1039,7 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
       emit({ type: 'done', boot: true, error: 'no JSPI in this browser' });
       return;
     }
+    if (tails && tails.note) out('\x1b[33m[' + tails.note + ']\x1b[0m\r\n');
     if (TESTPAGE) out('\x1b[33m[Test page: a temporary, empty Linux in memory. Your saved Linux and its files are safe and not used here: open the normal address to get back to them.]\x1b[0m\r\n');
     status('[ .. ] Checked browser features (' + Math.round(performance.now() - t0) + ' ms)');
     // item R4: the Turnstile check for our relay runs while the swap and disks are prepared (awaited at the relay pick)
@@ -1130,7 +1132,7 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
       if (relay.custom) { dim('[network: custom relay ' + relay.host + ' (from the address)]'); relayBanner(relay.host); }
       // item BOOT-4G: the kernel does not wait for the relay check. Token (R4) and probe (R1) run in parallel with the other boot
       // steps; if they are not done within NET_WAIT_MS (slow 4G: Turnstile script + POST /token + WebSocket probes), boot with the
-      // public relays raced by the SDK (it connects on first use) and leave our relay for the next start. Offline: fails fast as before.
+      // public relays (the SDK connects on first use; in this order since APK-SLOW, tools/patch-unkernel-relay.mjs) and leave our relay for the next start. Offline: fails fast as before.
       let live = true;
       const decide = tokenizeRelays(relay.list, (why) => { // item R4
         info.relayToken = why ? 'fail: ' + why : 'ok';
@@ -1314,7 +1316,7 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
     // Vulkan program; fetch them once now, while the network is there, so the service worker keeps them and Vulkan also
     // starts in airplane mode (owner 20/12). ~1.6 MB, once per version, only with ?vk=1
     if (q.get('vk') === '1') setTimeout(() => {
-      for (const f of ['_chunks/vk-host.mjs', '_chunks/vk-shader.mjs', 'kwvk-naga.wasm']) fetch(new URL('vendor/unkernel/' + f + '?v=261211-8c60aa6.b3', location.href)).then((r) => r.arrayBuffer()).catch(() => {});
+      for (const f of ['_chunks/vk-host.mjs', '_chunks/vk-shader.mjs', 'kwvk-naga.wasm']) fetch(new URL('vendor/unkernel/' + f + '?v=261211-8c60aa6.b4', location.href)).then((r) => r.arrayBuffer()).catch(() => {});
     }, 6000);
     if (gfxKept) dim('[graphics on: ' + [q.get('vk') === '1' && 'Vulkan', q.get('wl') === '1' && 'windows'].filter(Boolean).join(' + ') + ' (remembered from ?vk=1&wl=1; open with ?vk=0&wl=0 to turn it off)]');
     // VK-SCAN (owner 21/12: GZDoom 60-100 fps): the guest's Vulkan ICD rebuilt with write tracking (vendor/kwvk-icd, GPL-2.0

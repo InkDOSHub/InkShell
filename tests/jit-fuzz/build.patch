@@ -2,21 +2,30 @@ diff --git a/build.zig b/build.zig
 index a0e146f..9f3cd9b 100644
 --- a/build.zig
 +++ b/build.zig
-@@ -197,6 +197,18 @@ pub fn build(b: *std.Build) void {
+@@ -197,6 +197,27 @@ pub fn build(b: *std.Build) void {
      unit_a64_wasm.entry = .disabled;
      unit_a64_wasm.rdynamic = true;
      unit_a64_wasm.export_table = true;
 +    // JIT-FUZZ (InkShell tests/jit-fuzz): zig build fuzz -> zig-out/bin/a64-fuzz.wasm
++    // -Dfuzz-page: as the page has it (jsc.mjs): optimized like the kernel's kwemu, the SMP variant on shared memory.
++    const fuzz_page = b.option(bool, "fuzz-page", "JIT-FUZZ: the build for a browser") orelse false;
 +    const fuzz_a64 = b.addExecutable(.{ .name = "a64-fuzz", .root_module = b.createModule(.{
 +        .root_source_file = b.path("src/fuzz_a64.zig"),
 +        .target = wasm64,
-+        .optimize = .ReleaseSafe,
++        .optimize = if (fuzz_page) .ReleaseFast else .ReleaseSafe,
 +        .single_threaded = true,
++        .strip = fuzz_page, // wasm-opt cannot read zig's DWARF
 +        .imports = &.{ .{ .name = "kw_h", .module = kw_h_wasm }, .{ .name = "kwemu_options", .module = kw_opts_jit_mod } },
 +    }) });
 +    fuzz_a64.entry = .disabled;
 +    fuzz_a64.rdynamic = true;
 +    fuzz_a64.export_table = true;
++    if (fuzz_page) {
++        fuzz_a64.import_memory = true;
++        fuzz_a64.shared_memory = atomics;
++        fuzz_a64.initial_memory = 64 << 20;
++        fuzz_a64.max_memory = 1 << 30;
++    }
 +    b.step("fuzz", "The JIT fuzzer").dependOn(&b.addInstallArtifact(fuzz_a64, .{}).step);
      const unit_a64_wasm_run = b.addSystemCommand(&.{"node"});
      unit_a64_wasm_run.addFileArg(b.path("test/kwemu-unit-wasm.mjs"));
