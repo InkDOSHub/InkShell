@@ -1,0 +1,34 @@
+name: EXEC-SELF a program under another name
+# Item EXEC-SELF: Claude Code's shell starts its own program as `grep` and `find` (bash: exec -a). The same starts in the real page,
+# then Claude Code itself with a stand-in for its API. Claude Code, bun and the Alpine packages are downloaded here, never stored.
+on:
+  pull_request:
+    paths: ['tests/exec-self.mjs', 'tests/exec-self/**', '.github/workflows/exec-self.yml', 'tools/wasm-tools/bash/**', 'tools/wasm-tools/dash/ink_dash.c']
+  workflow_dispatch:
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: exec-self-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
+jobs:
+  exec-self:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix: { browser: [webkit, chromium] }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: Playwright
+        run: npm i --no-audit --no-fund --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps ${{ matrix.browser }}
+      - name: this branch's bash (until the catalog has it)
+        run: |
+          curl -fsSL -o $RUNNER_TEMP/sdk.tgz https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-33/wasi-sdk-33.0-x86_64-linux.tar.gz
+          echo "0ba8b5bfaeb2adf3f29bab5841d76cf5318ab8e1642ea195f88baba1abd47bce  $RUNNER_TEMP/sdk.tgz" | sha256sum -c
+          tar -xz -C $RUNNER_TEMP -f $RUNNER_TEMP/sdk.tgz && mkdir -p $RUNNER_TEMP/kit
+          WASI_SDK=$RUNNER_TEMP/wasi-sdk-33.0-x86_64-linux WORK=$RUNNER_TEMP/work OUT=$RUNNER_TEMP/out sh tools/wasm-tools/build.sh bash > $RUNNER_TEMP/build.log 2>&1 || { tail -40 $RUNNER_TEMP/build.log; exit 1; }
+          cp $RUNNER_TEMP/out/bash.wasm $RUNNER_TEMP/kit/
+      - name: Claude Code, bun, packages
+        run: sh tests/exec-self/kit.sh $RUNNER_TEMP/kit
+      - name: EXEC-SELF [${{ matrix.browser }}]
+        run: BROWSER=${{ matrix.browser }} timeout 1000 node tests/exec-self.mjs $RUNNER_TEMP/kit
