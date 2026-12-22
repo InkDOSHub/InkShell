@@ -21,6 +21,9 @@ const DIRTY_MAX = 8 << 20;      // flush once this much is dirty
 const err = (code, msg) => Object.assign(new Error(msg || code), { code });
 const now = () => Date.now();
 const split = (p) => p.split('/').filter(Boolean);
+// MNT-RACE: the guest sends several writes, truncates and flushes of one file at once; each reads old bytes, waits, then
+// stores, so two at a time lost data. They run one after the other per file; reads do not wait.
+const queued = (o, fn) => { const p = (o.queue || Promise.resolve()).then(fn); o.queue = p.catch(() => {}); return p; };
 
 // ---- piece cache (shared by every file of every mount) ----
 const cache = new Map(); // key -> { p: Promise<Uint8Array>, n }
@@ -190,10 +193,10 @@ export function overlayFs(files) {
   const newId = () => 'o' + nextId++;
   const attrOf = (e) => e.type === 'dir' ? { type: 'dir', mode: 0o755, mtimeMs: e.mtimeMs, nlink: 2 } : { type: 'file', mode: 0o644, size: e.size, mtimeMs: e.mtimeMs };
   const parentOk = (p) => { const q = parentPath(p); need(q); if (!isDir(q)) throw err('ENOTDIR'); };
-  const flushEnt = async (e) => {
-    const list = [...e.dirty]; e.dirty = new Map();
-    for (const [x, u] of list) { await store.put(e.id, x, u); e.ext.add(x); }
+  const flushNow = async (e) => { // inside the file's queue; an extent stays readable in dirty until it is stored
+    for (const [x, u] of [...e.dirty]) { await store.put(e.id, x, u); e.ext.add(x); e.dirty.delete(x); }
   };
+  const flushEnt = (e) => queued(e, () => flushNow(e));
   const readExt = async (e, x) => { // one 64 KB extent of the file as it is now (zeros past the end)
     const hit = e.dirty.get(x); if (hit) return hit;
     if (e.ext.has(x)) { const u = await store.get(e.id, x); if (u) return u; }
@@ -226,7 +229,7 @@ export function overlayFs(files) {
       }
       return out;
     }),
-    write: guard(async (off, data) => {
+    write: guard((off, data) => queued(e, async () => {
       const end = off + data.length;
       for (let x = Math.floor(off / EXT); x * EXT < end; x++) {
         const a = Math.max(off, x * EXT), b = Math.min(end, x * EXT + EXT);
@@ -235,15 +238,16 @@ export function overlayFs(files) {
         u.set(data.subarray(a - off, b - off), a - x * EXT);
       }
       e.size = Math.max(e.size, end); e.mtimeMs = now(); e.changed = true;
-      if (e.dirty.size * EXT >= DIRTY_MAX) await flushEnt(e);
+      if (e.dirty.size * EXT >= DIRTY_MAX) await flushNow(e);
       return data.length;
-    }),
+    })),
     getattr: () => attrOf(e),
     setattr: guard(async (a) => { if (a.size !== undefined) await truncate(e, a.size); if (a.mtimeMs) e.mtimeMs = a.mtimeMs; }),
     fsync: guard(() => flushEnt(e)),
     close: guard(() => flushEnt(e)),
   });
-  async function truncate(e, size) {
+  const truncate = (e, size) => queued(e, () => truncateNow(e, size));
+  async function truncateNow(e, size) {
     for (const x of [...e.dirty.keys()]) if (x * EXT >= size) e.dirty.delete(x);
     for (const x of [...e.ext]) if (x * EXT >= size) e.ext.delete(x);
     if (size < e.size && size % EXT) { // the cut extent: bytes past the new end must read as zeros if the file grows again
@@ -396,7 +400,10 @@ class HandleFile {
     }
     return out;
   }
-  async write(off, data) {
+  write(off, data) { return queued(this, () => this.writeNow(off, data)); }
+  truncate(size) { return queued(this, () => this.truncateNow(size)); }
+  flush() { return queued(this, () => this.flushNow()); }
+  async writeNow(off, data) {
     if (this.sync) { // OPFS in a worker: straight to the file, no copy
       const n = this.sync.write(data, { at: off });
       this.size = Math.max(this.size, off + n); this.mtimeMs = now(); stats.flushed += n;
@@ -414,10 +421,10 @@ class HandleFile {
       x.set(data.subarray(a - off, b - off), a - e * EXT);
     }
     this.size = Math.max(this.size, end); this.mtimeMs = now();
-    if (this.dirty.size * EXT >= DIRTY_MAX) await this.flush();
+    if (this.dirty.size * EXT >= DIRTY_MAX) await this.flushNow();
     return data.length;
   }
-  async truncate(size) {
+  async truncateNow(size) {
     if (this.sync) { this.sync.truncate(size); this.size = size; this.mtimeMs = now(); return; }
     for (const [e, x] of this.dirty) {
       if (e * EXT >= size) this.dirty.delete(e);
@@ -431,7 +438,7 @@ class HandleFile {
     }
     this.size = size; this.mtimeMs = now();
   }
-  async flush() {
+  async flushNow() {
     if (this.sync) { this.sync.flush(); return; }
     if (!this.dirty.size && !this.trunc && this.size === this.fh._size) return;
     const w = await this.fh.createWritable({ keepExistingData: true });
@@ -451,7 +458,13 @@ class HandleFile {
     this.snap = await this.fh.getFile(); this.r = new Reader(this.snap, this.key);
     this.fh._size = this.size;
   }
-  async close() { if (--this.users <= 0) { await this.flush(); if (this.sync) { this.sync.close(); this.sync = null; } this.closed = true; } }
+  async close() {
+    if (--this.users > 0) return;
+    await this.flush();
+    if (this.users > 0 || this.closed) return; // opened again while the flush ran: still in use
+    if (this.sync) { this.sync.close(); this.sync = null; }
+    this.closed = true;
+  }
   attr() { return { type: 'file', mode: 0o644, size: this.size, mtimeMs: this.mtimeMs }; }
 }
 
@@ -477,16 +490,22 @@ export function handleFs(dirHandle, opts = {}) {
     throw err('EEXIST');
   };
   const parentOf = async (path) => { const p = split(path); return { d: await dirOf(p.slice(0, -1)), name: p[p.length - 1] }; };
+  const opening = new Map(); // path -> Promise: opens at the same time share one HandleFile (two kept separate dirty data: MNT-RACE)
   const openFile = async (path, fh) => {
-    let f = open.get(path);
-    if (f && !f.closed) { f.users++; return f; }
+    for (;;) {
+      const f = open.get(path);
+      if (f && !f.closed) { f.users++; return f; }
+      let p = opening.get(path);
+      if (!p) { p = openNew(path, fh).finally(() => opening.delete(path)); opening.set(path, p); }
+      await p;
+    }
+  };
+  const openNew = async (path, fh) => {
     let sync = null;
     if (useSync && fh.createSyncAccessHandle) { try { sync = await fh.createSyncAccessHandle(); } catch (e) { sync = null; } }
     const file = await fh.getFile();
     fh._size = file.size;
-    f = new HandleFile(fh, file, 'h' + nextId++, sync); f.users = 1;
-    open.set(path, f);
-    return f;
+    open.set(path, new HandleFile(fh, file, 'h' + nextId++, sync));
   };
   const handle = (path, f) => ({
     read: guard((off, len) => f.read(off, len)),
