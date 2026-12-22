@@ -23,10 +23,10 @@ import {
   formatProfile,
   createAudioOut,
 } from './vendor/unkernel/web.mjs?v=12';
-import { serveInkWasi, WORKER_URL } from './inkwasi.js?v=58';
-import { hostMount } from './mnt-fs.js?v=5';
-import { install as gcProbe } from './gcprobe.js?v=14';
-import { install as relayMux } from './relaymux.js?v=1';
+import { serveInkWasi, WORKER_URL } from './inkwasi.js?v=59';
+import { hostMount } from './mnt-fs.js?v=6';
+import { install as gcProbe } from './gcprobe.js?v=15';
+import { install as relayMux } from './relaymux.js?v=2';
 
 // CLEANUP-UA: one browser test for the whole file (it was written 4 ways; the vk clip one missed Chrome/Firefox on iOS,
 // which are WebKit too). IOS_DEV: iPhone/iPad, also the iPad that sends a Mac user agent; WEBKIT_UA: any WebKit engine.
@@ -423,8 +423,7 @@ function makeStepProf(print) {
           .map(([k, o]) => `${NR[k] || k} ${o[0]}/${r(o[1])}(${r(o[2])})`)
           .join(', '),
     );
-    rows.push(...calls);
-    rows.push('=== END ===');
+    rows.push(...calls, '=== END ===');
     for (const x of rows) print(x);
   };
   const line = (l) => {
@@ -505,7 +504,7 @@ async function dataToOpfs(dim) {
   const r = await new Promise((res) => {
     let w;
     try {
-      w = new Worker('datamove-worker.js?v=12', { type: 'module' });
+      w = new Worker('datamove-worker.js?v=13', { type: 'module' });
     } catch (e) {
       res({ err: { name: 'Error', message: String((e && e.message) || e) } });
       return;
@@ -589,7 +588,7 @@ function keepFiles(shaKeep) {
                 MIRROR_TXT,
                 new URL('inkdos-setup.sh?v=1', location.href).href,
                 WORKER_URL.href,
-                new URL('wasi-worker.js?v=131', location.href).href,
+                new URL('wasi-worker.js?v=132', location.href).href,
               ],
               ...(shaKeep ? { shaKeep } : {}),
             }),
@@ -1531,7 +1530,7 @@ export function boot({ emit, tails = null }) {
       ...(+q.get('wasimods') >= 1 && +q.get('wasimods') <= 64 ? { modules: +q.get('wasimods') } : {}),
       prof: /[?&]wasiprof=1/.test(location.search),
       profOut: /[?&]wasiprof=1/.test(location.search) ? (x) => dim(x) : null,
-      wasiWorkerUrl: new URL('wasi-worker.js?v=131', location.href).href,
+      wasiWorkerUrl: new URL('wasi-worker.js?v=132', location.href).href,
       log: (x) => console.log('[inkwasi] ' + x),
     });
     info.wasi = sw ? 'ready' : 'no service worker';
@@ -2731,7 +2730,7 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`,
     if (VKWIN || q.get('jittail'))
       putGfxtest(vm).catch((e) => dim('[gfxtest was not installed: ' + ((e && e.message) || e) + ']'));
     if (q.get('wl') === '1') {
-      import('./wl.js?v=7')
+      import('./wl.js?v=8')
         .then((m) => {
           info.wl = self.__inkWl = m.attachWayland(vm, {
             ext: q.get('wlext') !== '0',

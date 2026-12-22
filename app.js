@@ -529,7 +529,7 @@ async function selfTest(full) {
       await new Promise((x) => setTimeout(x, 20000));
       save('room probe 0 MB');
       const room = await new Promise((res) => {
-        const c = new Worker('probe-worker.js?v=2');
+        const c = new Worker('probe-worker.js?v=3');
         const end = (v) => {
           c.terminate();
           res(v);
@@ -1558,7 +1558,7 @@ let w = null,
   starting = false;
 const swOn = () => !!(navigator.serviceWorker && navigator.serviceWorker.controller);
 if (navigator.serviceWorker) {
-  navigator.serviceWorker.register('sw.js?v=17').catch(() => {});
+  navigator.serviceWorker.register('sw.js?v=18').catch(() => {});
 }
 let ctrl = false;
 const send = (t) => {
@@ -1598,7 +1598,7 @@ function ukEngine() {
     },
     { once: true },
   );
-  import('./unkernel.js?v=330').then(
+  import('./unkernel.js?v=331').then(
     async (mod) => {
       ss((s) => s.removeItem('uk-import-retry'));
       const t = dead ? null : await tails.start();
@@ -3319,7 +3319,7 @@ async function roomRun(trim, label) {
     roomBusy = true;
     roomSet({ at: Date.now(), mb: 0, running: true, label });
     roomSay('started');
-    const c = new Worker('probe-worker.js?v=2'),
+    const c = new Worker('probe-worker.js?v=3'),
       t0 = Date.now();
     const end = (mb, why) => {
       c.terminate();

@@ -26,9 +26,9 @@
 // on that fd are the socket's (writes with MSG_NOSIGNAL: a closed peer is EPIPE, not a killed program).
 // Python's urllib uses it through /etc/inksoc/python (inksoc_net.py). Remote hosts need the program in
 // its own Worker (service worker path): inline runWasi blocks the engine's thread, so its WebSocket too.
-import { main as inkvideo } from './inkvideo.js?v=2';
-import { main as dl } from './dl.js?v=1';
-import { main as js } from './js.js?v=1';
+import { main as inkvideo } from './inkvideo.js?v=3';
+import { main as dl } from './dl.js?v=2';
+import { main as js } from './js.js?v=2';
 const E = {
   101: 40,
   103: 13,
