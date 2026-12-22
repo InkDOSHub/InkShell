@@ -1035,7 +1035,18 @@ export function runModule({ bytes, key = null, module = null, self: SELF = '', p
     };
     for (const i of WebAssembly.Module.imports(mod)) if (!imports[i.module]) imports[i.module] = {};
     prof && prof('imports');
-    inst = new WebAssembly.Instance(mod, imports);
+    // WASM-MANY: no room in the browser for this program's memory (a RangeError). Workers that just ended give theirs back a moment
+    // later, so wait in the guest (nanosleep: 20, 40, 80, 160, 320 ms) and ask again; the last refusal is the program's error.
+    for (let wait = 20; !inst; wait *= 2) {
+      try {
+        inst = new WebAssembly.Instance(mod, imports);
+      } catch (e) {
+        if (!(e instanceof RangeError) || wait > 320) throw e;
+        const ts = new Uint8Array(16);
+        new DataView(ts.buffer).setBigUint64(8, BigInt(wait) * 1000000n, true);
+        sys(35, [BASE, 0], ts);
+      }
+    }
     prof && prof('inst');
     mem = inst.exports.memory;
     if (slot && !WebAssembly.Module.imports(mod).some((i) => i.name === 'environ_get')) { // no environ_get (a small C program: item 77): the folder goes in a page of its own

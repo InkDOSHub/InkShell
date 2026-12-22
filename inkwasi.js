@@ -12,7 +12,7 @@
 // SharedArrayBuffer (Node, cross-origin isolated pages); on a page that is not isolated the program
 // runs in wasi-worker.js and its calls go through the service worker (sw.js, "__wasi?s=SID") to the
 // BroadcastChannel this host listens on (opts.sid), the same path the old engine uses.
-import { cwdSlot, fastKey, KNOWN, unpack, pack, jsProgram } from './wasi.js?v=57';
+import { cwdSlot, fastKey, KNOWN, unpack, pack, jsProgram } from './wasi.js?v=58';
 
 export const INKWASI_PORT = 1031;
 const BUFSZ = 2 << 20; // the guest buffer's size (inkwasi.c BUFSZ): most a call may carry either way
@@ -213,6 +213,10 @@ async function fromMirror(srv, stub, remember) {
 
 let nodeWorker = null; // node:worker_threads' Worker, loaded once
 
+/** WASM-MANY: a Worker ends after this many programs. The memory of an ended program (8 MB for a small one) stays with its Worker until that
+ *  Worker cleans up, and no other one can: Chromium has room for about 124 per page, then no program starts ("Cannot allocate Wasm memory"). */
+const MAX_RUNS = 8;
+
 /** A program Worker (inkwasi-worker.js) whose messages go to the program it runs now (w.prog). */
 async function newWorker(workerUrl) {
   let w;
@@ -269,7 +273,7 @@ async function runShared(prog, start, srv) {
 
 /** Runs `prog` in wasi-worker.js, its calls through the service worker to this host's BroadcastChannel (pages that are not isolated). */
 function runViaServiceWorker(prog, start, srv) {
-  const w = new Worker(srv.opts.wasiWorkerUrl || 'wasi-worker.js?v=131', { type: 'module' });
+  const w = new Worker(srv.opts.wasiWorkerUrl || 'wasi-worker.js?v=132', { type: 'module' });
   prog.runner = w;
   w.onmessage = (e) => prog.onMessage(e.data);
   w.onerror = (e) => { if (e && e.preventDefault) e.preventDefault(); prog.onMessage({ type: 'done', code: 134, dead: true, why: e && (e.message || e.filename) || 'error' }); };
@@ -313,7 +317,7 @@ function listenServiceWorker(srv) {
  * behind an apk stub, from the page's own site).
  */
 // OFFLINE-WORKER: the page names it in its service worker keep list, so programs start offline on the next visit
-export const WORKER_URL = new URL('./inkwasi-worker.js?v=36', import.meta.url); // a URL (node:worker_threads needs one)
+export const WORKER_URL = new URL('./inkwasi-worker.js?v=37', import.meta.url); // a URL (node:worker_threads needs one)
 
 export function serveInkWasi(vsock, opts = {}) {
   const port = opts.port || INKWASI_PORT;
@@ -408,7 +412,8 @@ export function serveInkWasi(vsock, opts = {}) {
         const w = prog.last; prog.last = null;
         if (w.prog !== prog) return;
         w.prog = null;
-        if (!m.dead && !srv.closed && srv.idle.length < 2) srv.idle.push(w); else try { w.terminate(); } catch {}
+        w.runs = (w.runs || 0) + 1; // WASM-MANY: the memory of every ended program stays with its Worker, see MAX_RUNS
+        if (!m.dead && !srv.closed && srv.idle.length < 2 && w.runs < MAX_RUNS) srv.idle.push(w); else try { w.terminate(); } catch {}
         return;
       }
       if (!m || m.type !== 'done' || prog.ended) return;
@@ -423,7 +428,8 @@ export function serveInkWasi(vsock, opts = {}) {
         if ((m.dead || m.code === -1) && !prog.calls && prog.tries < 3 && !srv.closed) { prog.tries++; srv.stats.restarts = (srv.stats.restarts || 0) + 1; setTimeout(launch, [200, 800, 2000][prog.tries - 1]); return; }
         prog.request(pid, 231, [m.code || 134]); prog.end(); return;
       }
-      if (w && !m.dead && !srv.closed && srv.idle.length < 2) { w.prog = null; prog.runner = null; srv.idle.push(w); }
+      if (w) w.runs = (w.runs || 0) + 1;
+      if (w && !m.dead && !srv.closed && srv.idle.length < 2 && w.runs < MAX_RUNS) { w.prog = null; prog.runner = null; srv.idle.push(w); }
       prog.end();
     };
     const start = { prof: !!opts.prof, pid, info, key: e.key, module: e.module, bytes: e.js ? e.js.slice() : null, slot: e.slot ? { ptr: e.slot.ptr, lit: e.slot.lit } : null, base, size };
