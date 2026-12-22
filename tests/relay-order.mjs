@@ -71,7 +71,8 @@ const first = relay(FIRST, 'relay-first', 400), second = relay(SECOND, 'relay-se
 const out = []; let bad = 0, ctx = null, own = 0;
 const check = (c, m) => { const l = `${c ? 'OK  ' : 'FAIL'} ${m}`; out.push(l); console.log(l); if (!c) bad++; };
 try {
-  ctx = await (WK ? webkit : chromium).launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 'ro-')), { viewport: { width: 1200, height: 800 } });
+  // no service worker: in WebKit its requests pass by the routes below, so the fake Turnstile was never used
+  ctx = await (WK ? webkit : chromium).launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 'ro-')), { serviceWorkers: 'block', viewport: { width: 1200, height: 800 } });
   // Turnstile's script comes 3 s late, then our relay's token and probe work: ready, but after the pick
   await ctx.route((u) => /^https?:/.test(u.protocol) && u.hostname !== 'localhost', async (r) => {
     const u = r.request().url();
