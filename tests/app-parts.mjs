@@ -12,6 +12,7 @@
 // usage: BROWSER=webkit|chromium node tests/app-parts.mjs   (repo root; PW = playwright package path, PORT)
 import http from 'node:http';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 const playwright = await import(process.env.PW || 'playwright');
@@ -113,11 +114,20 @@ const stored = (page, key) => page.evaluate((k) => JSON.parse(localStorage.getIt
 const command = (page, value) =>
   page.evaluate((v) => testEmit({ type: 'out', text: `\x1b]1337;InkRoom=${btoa(v)}\x07` }), value);
 
-const browser = await (WEBKIT ? browsers.webkit : browsers.chromium).launch();
+const engine = WEBKIT ? browsers.webkit : browsers.chromium;
+const browser = await engine.launch();
+const profiles = [];
 
-/** A new visitor's page: `plan` = what each start does, `saved` = what this browser already keeps. */
-async function open(plan, saved = {}) {
-  const context = await browser.newContext({ serviceWorkers: 'block' });
+/** A context with a profile on disk: WebKit's private contexts have no folders of their own (OPFS). */
+function onDisk(options) {
+  profiles.push(fs.mkdtempSync(path.join(os.tmpdir(), 'app-parts-')));
+  return engine.launchPersistentContext(profiles.at(-1), options);
+}
+
+/** A new visitor's page: `plan` = what each start does, `saved` = what this browser already keeps; `disk`: see onDisk. */
+async function open(plan, saved = {}, disk = false) {
+  const options = { serviceWorkers: 'block' };
+  const context = await (disk ? onDisk(options) : browser.newContext(options));
   const page = await context.newPage();
   page.on('pageerror', (e) => check(false, 'no error on the page', String(e)));
   await page.addInitScript((p) => {
@@ -380,7 +390,7 @@ const parts = {
   },
 
   async folder() {
-    const page = await open(['ok']);
+    const page = await open(['ok'], {}, true);
     await shows(page, 'alpine:~#');
     const got = await page.evaluate(async () => {
       const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('test-folder', { create: true });
@@ -562,6 +572,7 @@ for (const name of wanted) {
 }
 await browser.close();
 server.close();
+for (const dir of profiles) fs.rmSync(dir, { recursive: true, force: true });
 const good = checks.filter(Boolean).length;
 const result = good === checks.length ? 'OK' : 'FAIL';
 console.log(`=== SUMMARY ===\nRESULT ${result} app-parts: ${good}/${checks.length} (${wanted.join(', ')}) ${TAG}`);
