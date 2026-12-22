@@ -1294,7 +1294,7 @@ $('upd-btn').onclick = async () => {
     // Set also hands out what is added while it is read. "./x" in a script is next to that script, any other name is next to the page.
     const refs = new Set();
     const grab = (t, from) => {
-      for (const m of t.matchAll(/["'(=]\s*([\w./-]+\.(?:m?js|css|tar|svg)\?v=[\w-]+)/g))
+      for (const m of t.matchAll(/["'(=]\s*([\w./-]+\.(?:m?js|css|tar|svg)\?v=[\w.-]+)/g))
         refs.add(new URL(m[1], m[1].startsWith('.') ? from : dir).href);
     };
     grab(html, dir);
@@ -1312,6 +1312,12 @@ $('upd-btn').onclick = async () => {
       new URL(location.pathname, location.origin).href,
       new Response(html, { headers: { 'content-type': 'text/html' } }),
     ); // last: the page only changes when everything arrived
+    // the older versions of what arrived are of no use now (sw.js does the same for a file that it stores itself)
+    const now = new Map([...got.keys()].map((u) => [new URL(u).pathname, u]));
+    for (const k of await c.keys()) {
+      const old = new URL(k.url);
+      if (old.searchParams.has('v') && now.has(old.pathname) && now.get(old.pathname) !== k.url) await c.delete(k);
+    }
     note.textContent = 'Updated. Reloading...';
     try {
       sessionStorage.setItem('upd-last', 'ok ' + got.size + ' files');

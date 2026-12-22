@@ -114,6 +114,7 @@ try {
       const c = await caches.open('inkshell-files-1');
       let n = 0;
       for (const k of await c.keys()) if (/\.(m?js|css|tar)\?v=/.test(k.url)) n += await c.delete(k);
+      await c.put('app.js?v=1', new Response('an older version'));
       return n;
     });
     versioned = new Set();
@@ -128,6 +129,12 @@ try {
     const said = await p.evaluate(() => sessionStorage.getItem('upd-last'));
     const after = `${versioned.size} of them itself: ${[...versioned].join(' ') || 'none'}`;
     check(gone > 5 && !!s2 && !versioned.size, `2c. ${gone} files deleted, Update (${said}), then the start fetched ${after}`);
+    const twice = await p.evaluate(async () => {
+      const c = await caches.open('inkshell-files-1');
+      const names = (await c.keys()).filter((k) => /\?v=/.test(k.url)).map((k) => new URL(k.url).pathname);
+      return names.filter((x, i) => names.indexOf(x) !== i).join(' ');
+    });
+    check(!twice, `2c. one version of each file is kept: ${twice || 'yes'}`);
     await p.waitForTimeout(3000);
   }
   // 3. no network at all: the server stops
