@@ -572,6 +572,10 @@ once('\t\t\telse this.byteCopy(from, fo, to, tO, row);', '\t\t\telse this.byteCo
 // copies above. Its result is wrong (a CTS Fail) and the program goes on. A malformed command still loses the device.
 once('\t\t\tthrow abandon(`command ${i} (${typeof k?.c === "string" ? k.c.slice(0, 64) : "?"})`, e);', `			if (typeof k?.c !== "string" || e instanceof VkDeviceLost) throw abandon(\`command \${i} (\${typeof k?.c === "string" ? k.c.slice(0, 64) : "?"})\`, e);
 			if (k.c === "vkCmdBindPipeline") (k.pipelineBindPoint === 1 ? ex.comp : ex.gfx).pipeline = void 0;
+			if (k.c === "vkCmdBeginQuery") try { // its result reads as 0 instead of never coming
+				const { p, q } = ex.queryPool(k);
+				ex.touchAvail(p, q);
+			} catch {}
 			const why = \`\${k.c.slice(0, 64)}: \${e?.message ?? e}\`, key = why.replace(/\\d+/g, "#"), seen = c.cmdSkips ??= new Set();
 			c.stats.errors++;
 			if (!seen.has(key) && seen.size < 200) {
