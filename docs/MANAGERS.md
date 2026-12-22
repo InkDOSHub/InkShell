@@ -31,6 +31,8 @@ COMPAT-SCORE (`tests/compat/compat.sh`, `docs/LIMITS.md`) and realbench, followi
 2. **Measure first**: the command or workflow and the number today (or "to measure").
 3. **Files it touches** (and files it must not touch). Two briefs that touch the same file are not run in parallel.
 4. **Test**: new or existing `tests/*.mjs` ending with `=== SUMMARY ===`, and the one workflow to run.
+   A new workflow copies the `concurrency` block of `test.yml` and runs on `pull_request`, not also on `push`
+   (`tools/check-workflows.mjs`). On a branch without a PR: `gh workflow run FILE --ref BRANCH`.
 5. **Done when**: the number that must be reached.
 6. **Bumps**: which `?v=` it will raise.
 
