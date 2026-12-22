@@ -21,7 +21,9 @@ jobs:
         with: { node-version: 24 }
       - name: Playwright 1.65.1 (WebKit)
         timeout-minutes: 12
-        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
+        uses: ./.github/actions/playwright
+        with:
+          browsers: webkit
       - name: NET-AFTER2 [CI-WebKit]
         timeout-minutes: 22
         env: { BROWSER: webkit, NET2_ROT: '${{ matrix.rot }}' }
