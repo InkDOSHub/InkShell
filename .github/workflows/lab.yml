@@ -28,7 +28,7 @@ jobs:
         uses: ./.github/actions/playwright
         with:
           browsers: ${{ matrix.browser }}
-      - run: npm i -s --no-save --no-package-lock ws # the local relay of CASE=each
+          packages: ws # the local relay of CASE=each
       - name: LAB
         timeout-minutes: 30
         run: timeout 1750 node tests/lab.mjs 2>&1 | tee lab.log; grep -q '^OK lab' lab.log
