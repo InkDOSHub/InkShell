@@ -80,6 +80,7 @@ const bootMark = (on) => {
 // screen iOS closes tabs for memory every day: there is no mark of theirs (ALIVE_KEY takes over after the prompt).
 const TAILS_IOS = false;
 const TAILS_KEY = 'inkshell-tails',
+  TAILS_LIVE = TAILS_KEY + '-live:', // and an id: the mark of one page
   TAILS_MIN = [27, 3];
 const TAILS_HOW = {
   start: 'the page died while Linux was starting with them on',
@@ -99,6 +100,24 @@ function dropStored(key) {
     localStorage.removeItem(key);
   } catch (e) {}
 }
+/** The version of this browser, and whether the mode is safe in it. */
+function tailsVersion() {
+  const ver = (/\bVersion\/(\d+(?:\.\d+)*)/.exec(navigator.userAgent) || [])[1] || '';
+  const [a, b = 0] = ver.split('.').map(Number),
+    newEnough = !!ver && (a > TAILS_MIN[0] || (a === TAILS_MIN[0] && b >= TAILS_MIN[1]));
+  return { ver, newEnough };
+}
+/** Takes a lock and keeps it for as long as the page lives. */
+function holdLock(name) {
+  return new Promise((res, rej) => {
+    navigator.locks
+      .request(name, () => {
+        res(true);
+        return new Promise(() => {});
+      })
+      .catch(rej);
+  });
+}
 /** Off on this device until the browser has another version. */
 function tailsOff(how, ver) {
   try {
@@ -106,8 +125,8 @@ function tailsOff(how, ver) {
   } catch (e) {}
 }
 /** Marks of pages that are gone: a mark whose page holds no lock any more is a page that died. Returns what to tell the person. */
-async function tailsLeftOver(prefix, ver) {
-  const marks = Object.keys(localStorage).filter((k) => k.startsWith(prefix)); // before the locks: a tab takes its lock first, then writes its mark
+async function tailsLeftOver(ver) {
+  const marks = Object.keys(localStorage).filter((k) => k.startsWith(TAILS_LIVE)); // before the locks: a tab takes its lock first, then writes its mark
   const alive = new Set((await navigator.locks.query()).held.map((l) => l.name));
   let note = '';
   for (const k of marks) {
@@ -123,15 +142,13 @@ async function tailsLeftOver(prefix, ver) {
   }
   return note;
 }
+/** Holds the functions below and what they share: is the mode on, and this page's mark. */
 const tails = (() => {
-  const jt = new URLSearchParams(location.search).get('jittail'),
-    LIVE = TAILS_KEY + '-live:';
+  const jt = new URLSearchParams(location.search).get('jittail');
   const asked = IOS && (jt === 'auto' || (TAILS_IOS && jt === null));
-  const ver = (/\bVersion\/(\d+(?:\.\d+)*)/.exec(navigator.userAgent) || [])[1] || '';
-  const [a, b = 0] = ver.split('.').map(Number),
-    newEnough = !!ver && (a > TAILS_MIN[0] || (a === TAILS_MIN[0] && b >= TAILS_MIN[1]));
+  const { ver, newEnough } = tailsVersion();
   const id = Math.random().toString(36).slice(2),
-    mine = LIVE + id;
+    mine = TAILS_LIVE + id;
   let on = false,
     held = false,
     failed = false,
@@ -161,16 +178,8 @@ const tails = (() => {
       };
     if (failed) return { on: false, why: 'the start before this one failed' };
     if (!navigator.locks) return { on: false, why: 'this browser has no Web Locks' };
-    if (!held)
-      held = await new Promise((res, rej) => {
-        navigator.locks
-          .request(mine, () => {
-            res(true);
-            return new Promise(() => {});
-          })
-          .catch(rej);
-      });
-    const note = await tailsLeftOver(LIVE, ver);
+    if (!held) held = await holdLock(mine);
+    const note = await tailsLeftOver(ver);
     const was = storedJson(TAILS_KEY);
     if (was && was.ver === ver)
       return {
