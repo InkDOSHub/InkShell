@@ -23,7 +23,7 @@ import {
   formatProfile,
   createAudioOut,
 } from './vendor/unkernel/web.mjs?v=12';
-import { serveInkWasi, WORKER_URL } from './inkwasi.js?v=59';
+import { serveInkWasi, WORKER_URL } from './inkwasi.js?v=60';
 import { hostMount } from './mnt-fs.js?v=6';
 import { install as gcProbe } from './gcprobe.js?v=15';
 import { install as relayMux } from './relaymux.js?v=2';
@@ -588,7 +588,7 @@ function keepFiles(shaKeep) {
                 MIRROR_TXT,
                 new URL('inkdos-setup.sh?v=1', location.href).href,
                 WORKER_URL.href,
-                new URL('wasi-worker.js?v=132', location.href).href,
+                new URL('wasi-worker.js?v=133', location.href).href,
               ],
               ...(shaKeep ? { shaKeep } : {}),
             }),
@@ -1530,7 +1530,7 @@ export function boot({ emit, tails = null }) {
       ...(+q.get('wasimods') >= 1 && +q.get('wasimods') <= 64 ? { modules: +q.get('wasimods') } : {}),
       prof: /[?&]wasiprof=1/.test(location.search),
       profOut: /[?&]wasiprof=1/.test(location.search) ? (x) => dim(x) : null,
-      wasiWorkerUrl: new URL('wasi-worker.js?v=132', location.href).href,
+      wasiWorkerUrl: new URL('wasi-worker.js?v=133', location.href).href,
       log: (x) => console.log('[inkwasi] ' + x),
     });
     info.wasi = sw ? 'ready' : 'no service worker';
