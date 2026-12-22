@@ -1,0 +1,34 @@
+name: LAB the test lab for real devices (?lab=)
+# Item WEBKIT-LAB: tests/lab.mjs opens the lab page with a tiny list (a full run, a tab killed in the middle, a reload, a hanging
+# test, the owner's settings before and after), and once each of the real tests (CASE=each).
+on:
+  pull_request:
+    paths: ['lab.js', 'bench/lab/**', 'tests/lab.mjs', '.github/workflows/lab.yml']
+  workflow_dispatch:
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: lab-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
+jobs:
+  lab:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [webkit, chromium]
+        case: [page, each]
+    env: { BROWSER: "${{ matrix.browser }}", CASE: "${{ matrix.case }}" }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - run: node --check tests/lab.mjs && node --input-type=module --check < lab.js
+      - name: Playwright 1.65.1
+        timeout-minutes: 12
+        run: timeout 600 sh -c "npm i -s --no-save --no-package-lock playwright@1.65.1 ws && npx playwright install --with-deps $BROWSER"
+      - name: LAB
+        timeout-minutes: 30
+        run: timeout 1750 node tests/lab.mjs 2>&1 | tee lab.log; grep -q '^OK lab' lab.log
+      - name: Summary
+        if: always()
+        run: grep -E '^(OK|FAIL)|^===' lab.log | tee -a "$GITHUB_STEP_SUMMARY"

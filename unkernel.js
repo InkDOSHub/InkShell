@@ -276,11 +276,12 @@ async function dataToOpfs(dim) { // dim = the engine's dim-line printer
 }
 /* item DATA-OPFS2: remove the moved IndexedDB copy's blocks (gives the browser storage back) after a good boot on OPFS */
 /* item OFFLINE1: after a good start, ask sw.js to keep the big versioned files (on a first visit the page was not
-   under the service worker yet when they were fetched); next starts and offline starts read them from this browser */
+   under the service worker yet when they were fetched); next starts and offline starts read them from this browser.
+   shaKeep = the programs this Linux has installed, the rest is dropped: never from the lab's empty Linux (WEBKIT-LAB) */
 function keepFiles(shaKeep) {
   try {
     const sw = navigator.serviceWorker;
-    if (sw) sw.ready.then((r) => r.active && r.active.postMessage({ keep: [KERNEL.href, DISTRO, OVERLAY, MIRROR_TXT, new URL('inkdos-setup.sh?v=1', location.href).href, WORKER_URL.href, new URL('wasi-worker.js?v=130', location.href).href], ...(shaKeep ? { shaKeep } : {}) })).catch(() => {});
+    if (sw) sw.ready.then((r) => r.active && r.active.postMessage({ keep: [KERNEL.href, DISTRO, OVERLAY, MIRROR_TXT, new URL('inkdos-setup.sh?v=1', location.href).href, WORKER_URL.href, new URL('wasi-worker.js?v=130', location.href).href], ...(shaKeep && !/[?&]lab=/.test(location.search) ? { shaKeep } : {}) })).catch(() => {});
   } catch (e) {}
 }
 

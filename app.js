@@ -1,6 +1,15 @@
 /* Alpine Linux terminal page: xterm.js in front, the engine behind (unkernel.js: a real Linux kernel in WebAssembly). */
 'use strict';
 const $ = (id) => document.getElementById(id);
+// item WEBKIT-LAB: ?lab=... opens the test lab (lab.js, loaded at the end of this file). The page then sees an empty localStorage and its
+// writes stay in memory (only the lab's own key is real): a test that kills the tab never changes the settings of the normal page.
+const LAB = /[?&]lab=/.test(location.search);
+if (LAB) try {
+  const P = Storage.prototype, { getItem, setItem, removeItem } = P, ls = localStorage, mem = new Map(), real = (t, k) => t !== ls || String(k) === 'inkshell-lab';
+  P.getItem = function (k) { return real(this, k) ? getItem.call(this, k) : mem.has(String(k)) ? mem.get(String(k)) : null; };
+  P.setItem = function (k, v) { if (real(this, k)) setItem.call(this, k, v); else mem.set(String(k), String(v)); };
+  P.removeItem = function (k) { if (real(this, k)) removeItem.call(this, k); else mem.delete(String(k)); };
+} catch (e) {}
 // Engine: unkernel only (item X86-OUT, owner 6/12: the InkSoC x86-64 terminal was removed; InkSoC stays the Windows app).
 const term = new Terminal({
   convertEol: true, cursorBlink: true, fontSize: 14, scrollback: 5000,
@@ -629,7 +638,7 @@ function ukEngine() {
   const emit = (data) => { if (fake.onmessage) fake.onmessage({ data }); };
   const ss = (f) => { try { return f(sessionStorage); } catch (e) { return null; } };
   let leaving = false; addEventListener('pagehide', () => { leaving = true; }, { once: true });
-  import('./unkernel.js?v=324').then(async (mod) => {
+  import('./unkernel.js?v=325').then(async (mod) => {
     ss((s) => s.removeItem('uk-import-retry'));
     const t = dead ? null : await tails.start();
     if (dead) { tails.end(); return; }
@@ -1598,7 +1607,7 @@ async function mntRemember(dir) {
 }
 let mntRestored = false;
 async function mntRestore() {
-  if (mntRestored) return; mntRestored = true;
+  if (mntRestored || LAB) return; mntRestored = true;
   const list = (await mntDb('readonly', (st) => st.get('list'))) || [];
   for (const dir of list) {
     if (!dir || mounted.has('/mnt/' + safeName(dir.name))) continue;
@@ -1838,4 +1847,6 @@ if (ta) { ta.setAttribute('autocapitalize', 'off'); ta.setAttribute('autocorrect
 // Inside InkOS (?inkos=1) the window is the terminal, so the page's own header (back link,
 // title) steps aside.
 if (new URLSearchParams(location.search).has('inkos')) document.body.classList.add('embed');
-$('start').click();
+if (!LAB) $('start').click();
+else import('./lab.js?v=1').then((m) => m.lab({ start: () => $('start').click(), booted: () => ukBooted, mem: memEff(), build: (/app\.js\?v=(\d+)/.exec(document.documentElement.innerHTML) || [])[1] || '?' }))
+  .catch((e) => { term.write('\r\n[the lab did not load: ' + ((e && e.message) || e) + ']\r\n'); });
