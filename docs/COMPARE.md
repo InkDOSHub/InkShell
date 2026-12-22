@@ -236,3 +236,57 @@ What fails here and is ours to fix (measured, 2026-12-19):
   `softwareupdate`, `mdfind`; BSD flags `sed -i ''`, `stat -f`, `date -v`, `top -l` are refused by the Linux tools.
 - The rest of the macOS list (`osascript`, `defaults`, `plutil`, `pmset`, `diskutil`, `networksetup`, `screencapture`,
   `sips`, `textutil`, `qlmanage`, `xattr`, `afplay`, `networkQuality`) control macOS itself; few have a meaning here.
+
+## Our layer under GZDoom: efficiency vs the theoretical minimum (ICD-HOT / ICD-THIN, 2026-12-21)
+
+GZDoom runs raw, as a native Linux game in the page's Alpine: the guest Vulkan ICD sends the calls over vsock and the page draws them with WebGPU. Our code is the ICD, its wire protocol and the page's decode. The engine (kwemu JIT, kernel) and GZDoom with its libc are upstream.
+
+**Theoretical minimum for our layers, per frame.** Bytes are copied once at the guest's memcpy speed:
+- the bytes the game changed in mapped memory;
+- the binary command records;
+
+plus one vsock send per submit, and a page decode with no formatting, compare or extra copy. Our efficiency = theoretical ÷ measured, and bigger is better.
+
+Raw DEMO1, CI Chromium, 1 vCPU. A/B pairs come from the same run; runner speed varies about 2x between runs.
+
+| per frame | value |
+|---|---|
+| draws | ~1,390 (2,790 descriptor-set binds, 1,390 push constants, scissors, indexed draws) |
+| changed bytes sent | 695 KiB in 39 writes |
+| command records | 296 KiB |
+| theoretical: ~1 MB at guest memcpy speed | ~1 ms |
+| ICD measured (31% of the guest CPU after ICD-HOT) | ~40 ms |
+| **our efficiency** | **~3%** |
+| page work (decode + WebGPU calls) | 8-11 ms |
+| page WebGPU validation errors | 0 |
+
+Guest CPU split after ICD-HOT (#769), median of 3. "ours" (smaller is better): ICD + kwfast. E (bigger is better): GZDoom's own code. E+: GZDoom plus musl.
+
+| scene | ours | E (E+) | spin |
+|---|---|---|---|
+| DEMO1 | 31% (was 40%) | 48% (68%) | 0 |
+| corridor | 3-7% | 36-41% (47-57%) | 34-46% |
+| MAP07 | 3-5% | 44-49% (51-59%) | 35-44% |
+
+**Where the rest goes.** No single function is above about 0.4 ICD samples per frame:
+- `vkCmdBindDescriptorSets` (2 per draw), the flush compare, `submit_send` and the record allocation, each 0.1-0.35;
+- `mark_written`, at 0.2-0.3 after the step 1-3 skips.
+
+This is the **per-call floor under emulation**. Each of the roughly 7,000 Vulkan calls per frame does a few dozen guest memory operations, and under the JIT each costs about 6x native (docs/JIT-COST.md: load/store 6.4x). Native, the same ICD work would be about 6 ms per frame, near the copy floor. That part is engine cost, not protocol cost.
+
+**What was tried:**
+
+| change | result (DEMO1 ours, A/B in one run) | kept |
+|---|---|---|
+| ICD-BIN: binary records instead of JSON | DEMO1 156 → 69 ms per frame | merged (#765) |
+| ICD-HOT 1: skip a draw with unchanged state; range fast paths | 41% → 37% | merged (#769) |
+| ICD-HOT 2: re-list only changed sets; per-buffer list index | 40% → 29% | merged (#769) |
+| ICD-HOT 3: streamed buffers sent without compare | 40% → 31% (steps 1-3) | merged (#769) |
+| ICD-THIN 1: draws record only; submit sends write-tracked pages | 40% vs HOT's 34%: 1,530 KiB compared vs 878 | no |
+| ICD-THIN 2: hot pages sent whole, one compare per page | 31% vs HOT's 29%: 1,461 KiB sent vs 695, page work 16 vs 8.5 ms | no |
+
+THIN removed the per-draw tracking, as planned. Whole 4 KiB pages then carry about twice the bytes the game changed, and the extra bytes and messages cost more than the tracking did. It stays on its branch, documented in `vendor/kwvk-icd/README.md`.
+
+**What would move it further:**
+- the JIT2 memory work (docs/JIT-COST.md, ROSETTA-STUDY): loop versioning and the anon fast region lower the 6x on every guest memory operation, the ICD's included;
+- fewer Vulkan calls per draw, by the game: GZDoom binds two sets per draw.
