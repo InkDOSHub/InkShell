@@ -100,5 +100,5 @@ WebAssembly tail calls make the engine faster (owner's iPhone, Safari 27.3: 12-2
 | Mac, PC, Android | the engine chooses | the engine chooses |
 
 - `?jittail=0` (off) and `?jittail=2` (on) win over all of this, on any device.
-- A tab closed in the background does not count: iOS does that every day to free memory. A tab closed on the screen for lack of memory does count, because the page cannot tell the two apart; the cost is only speed.
+- A tab closed in the background does not count, while starting or running: iOS does that every day to free memory. A tab closed on the screen for lack of memory does count, because the page cannot tell the two apart; the cost is only speed.
 - CI: `tests/jittail-ios.mjs` (workflow JITTAIL-IOS) kills the page's process, in WebKit and Chromium, with an iPad's user agent. CI is not an iPad: whether tail calls crash there is only known on the device.

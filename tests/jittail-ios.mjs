@@ -128,6 +128,18 @@ try {
   ok(/^on: /.test(got) && !s.off, 'a second tab next to an open one: nothing is turned off', got + ' ' + brief(s));
   await p2.close({ runBeforeUnload: false }); await p.waitForTimeout(1000);
   await p.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.startsWith('inkshell-tails-live:') && JSON.parse(localStorage.getItem(k)).st !== 'run') localStorage.removeItem(k); }); // Playwright's close may skip pagehide
+  // a tab that takes its lock and writes its mark just after the locks were read is not dead
+  got = await p.evaluate(async () => { const L = navigator.locks, real = L.query.bind(L); L.query = async () => { const r = await real(); localStorage.setItem('inkshell-tails-live:late', JSON.stringify({ ver: '27.4', st: 'start' })); return r; };
+    const t = await tails.start(); tails.running(); delete L.query; localStorage.removeItem('inkshell-tails-live:late'); return JSON.stringify({ on: t.on, why: t.why, off: localStorage.getItem('inkshell-tails') }); });
+  ok(/"on":true/.test(got) && /"off":null/.test(got), 'a tab that starts at the same moment is not taken for a dead one', got);
+  await p.evaluate(() => { localStorage.removeItem('inkshell-tails'); });
+  // the user switches to another app while Linux starts
+  await dev.page('&jittail=auto', p); await p.waitForFunction(() => window.__uk && window.__uk.bootStep === 'createKernel', null, { timeout: 60000, polling: 10 });
+  const seen = await p.evaluate(() => { const o = [], see = (h) => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => h }); document.dispatchEvent(new Event('visibilitychange')); o.push(Object.keys(localStorage).filter((k) => k.startsWith('inkshell-tails-live:')).map((k) => JSON.parse(localStorage.getItem(k)).st).join() || 'none'); }; see(true); see(false); see(true); return [ukBooted, ...o, localStorage.getItem('inkshell-boot') ? 'boot mark' : 'no boot mark'].join(' '); });
+  ok(seen === 'false none start none no boot mark', 'while starting: no mark in the background, back on the screen', seen);
+  await dev.kill(p);
+  p = await dev.page('&jittail=auto'); got = await choice(p); await prompt(p); s = await state(p);
+  ok(/^on: /.test(got) && !s.off && safe(s), 'closed in the background while starting: they stay on, memory untouched', got + ' ' + brief(s));
   // in the background first: iOS closing a tab there is no sign against them
   await p.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }); document.dispatchEvent(new Event('visibilitychange')); });
   s = await state(p); ok(!s.live.length && s.alive === '512', 'in the background: the usual mark, not theirs', brief(s));
@@ -179,7 +191,7 @@ try {
   ok(/tail calls: OFF .*the page chose off: the page died while Linux was running/.test(t) && !s.fallback && !s.hint && !s.was.boot && !s.was.alive, 'the iPad address after a crash: OFF, with the reason', t);
   await dev.ctx.close();
 } catch (e) { err = String((e && e.stack) || e).slice(0, 600); console.log('ERROR', err); }
-const N = 37, pass = !err && checks.length === N && checks.every(Boolean);
+const N = 40, pass = !err && checks.length === N && checks.every(Boolean);
 console.log('\n=== SUMMARY ===');
 console.log(`${TAG} jittail-ios: ${pass ? 'OK' : 'FAIL'} ${checks.filter(Boolean).length}/${N} checks (bigger is better)${err ? ', error: ' + err.split('\n')[0] : ''}`);
 console.log(pass ? 'RESULT OK' : 'RESULT FAIL');

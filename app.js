@@ -296,7 +296,7 @@ const bootMark = (on) => { try { if (on && RISKY) return; if (on) localStorage.s
 //     device until the browser version changes (TAILS_KEY). A page that is left fires pagehide, a killed one does not.
 // While they are on, a page keeps its own mark (TAILS_KEY + '-live:' + id) in place of BOOT_KEY / ALIVE_KEY, so a crash of theirs never
 // lowers the memory. A mark counts as dead only when its Web Lock is free: another open InkShell tab holds its lock. Off the
-// screen iOS closes tabs for memory every day: there ALIVE_KEY takes over, as without tail calls.
+// screen iOS closes tabs for memory every day: there is no mark of theirs (ALIVE_KEY takes over after the prompt).
 const TAILS_IOS = false;
 const TAILS_KEY = 'inkshell-tails', TAILS_MIN = [27, 3];
 const tails = (() => {
@@ -307,8 +307,10 @@ const tails = (() => {
   const read = (k) => { try { const v = JSON.parse(localStorage.getItem(k)); return v && typeof v === 'object' ? v : null; } catch (e) { return null; } };
   const drop = (k) => { try { localStorage.removeItem(k); } catch (e) {} };
   const id = Math.random().toString(36).slice(2), mine = LIVE + id;
-  let on = false, held = false, failed = false, st = '', kept = false;
-  const mark = (s) => { st = s; localStorage.setItem(mine, JSON.stringify({ ver, st })); }; // throws when the browser refuses
+  let on = false, held = false, failed = false, st = '', kept = false, shownAt = -1e9;
+  const mark = () => localStorage.setItem(mine, JSON.stringify({ ver, st })); // throws when the browser refuses
+  // the mark is there only while the page is on the screen; true = it is
+  const sync = () => { if (!on) return false; if (document.hidden) { drop(mine); return false; } try { mark(); } catch (e) {} return true; };
   const off = (how) => { try { localStorage.setItem(TAILS_KEY, JSON.stringify({ ver, how, at: Date.now() })); } catch (e) {} };
   const HOW = { start: 'the page died while Linux was starting with them on', run: 'the page died while Linux was running with them on', stuck: 'Linux did not reach the prompt with them on' };
   async function decide() {
@@ -316,10 +318,11 @@ const tails = (() => {
     if (failed) return { on: false, why: 'the start before this one failed' };
     if (!navigator.locks) return { on: false, why: 'this browser has no Web Locks' };
     if (!held) held = await new Promise((res, rej) => { navigator.locks.request(mine, () => { res(true); return new Promise(() => {}); }).catch(rej); });
+    const marks = Object.keys(localStorage).filter((k) => k.startsWith(LIVE)); // before the locks: a tab takes its lock first, then writes its mark
     const alive = new Set((await navigator.locks.query()).held.map((l) => l.name));
     let note = '';
-    for (const k of Object.keys(localStorage)) {
-      if (!k.startsWith(LIVE) || alive.has(k)) continue;
+    for (const k of marks) {
+      if (alive.has(k)) continue;
       const m = read(k); drop(k);
       if (m && m.ver === ver && HOW[m.st]) { off(m.st); note = 'The browser closed this page last time while the faster engine mode (WebAssembly tail calls) was on. That mode is now off on this device until the browser is updated. Your files and settings are the same.'; }
     }
@@ -333,17 +336,18 @@ const tails = (() => {
     async start() {
       if (!asked) return null;
       const t = await Promise.race([decide(), new Promise((r) => setTimeout(r, 3000, { on: false, why: 'the browser did not answer in 3 s' }))]).catch((e) => ({ on: false, why: String((e && e.message) || e) }));
-      if (t.on) try { mark('start'); on = true; bootMark(false); } catch (e) { return { on: false, why: 'this browser keeps no settings' }; }
+      if (t.on) try { st = 'start'; mark(); on = true; sync(); bootMark(false); } catch (e) { return { on: false, why: 'this browser keeps no settings' }; }
       return t;
     },
-    // at the prompt, and when the page comes back to the screen: true = this page's mark is the tail calls' own
-    running() { if (!on) return false; if (document.hidden) { drop(mine); st = ''; return false; } try { mark('run'); } catch (e) {} return true; },
+    // at the prompt: true = this page's mark is the tail calls' own
+    running() { if (on) st = 'run'; return sync(); },
+    shown() { if (!document.hidden) shownAt = performance.now(); return sync(); },
     end(bad) { if (bad && on) failed = true; on = false; st = ''; drop(mine); },
-    // the page is left before the prompt: a start that hangs dies by the user's own reload, 60 s after the kernel began
+    // the page is left before the prompt: a start that hangs dies by the user's own reload, 60 s on the screen after the kernel began
     left() {
       kept = on && st !== 'start';
       const U = window.__uk, s = on && st === 'start' && U && U.stages && U.stages.find((x) => x[0] === 'start');
-      if (s && performance.now() - U.t0 - s[1] > 60000) off('stuck');
+      if (s && performance.now() - Math.max(U.t0 + s[1], shownAt) > 60000) off('stuck');
     },
     back() { if (kept && !on) { on = true; this.running(); } }, // the browser kept the whole page (back/forward cache) and shows it again
     get on() { return on; },
@@ -364,7 +368,7 @@ let lowHint = '', dropNote = '';
 }
 addEventListener('pagehide', () => { tails.left(); aliveMark(false); });
 addEventListener('pageshow', (e) => { if (e.persisted && w) tails.back(); });
-document.addEventListener('visibilitychange', () => { if (!tails.on || !ukBooted) return; if (document.hidden) aliveMark(true); else { tails.running(); try { localStorage.removeItem(ALIVE_KEY); } catch (e) {} } });
+document.addEventListener('visibilitychange', () => { if (!tails.on) return; if (!ukBooted) tails.shown(); else if (document.hidden) aliveMark(true); else { tails.shown(); try { localStorage.removeItem(ALIVE_KEY); } catch (e) {} } });
 // BOOT-LEAVE (owner's iPhone 19/12: a start cut 3.7 s in by a reload dropped the next one to 320 MB and 1 core, and removed the
 // memory setting): a page that is left (reload, the service worker's one-time reload, closing the tab) fires pagehide; a tab the
 // system kills or that crashes does not. Only those count as "a start that did not reach the prompt".
