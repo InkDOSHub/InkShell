@@ -1,0 +1,15 @@
+# UQXTN from 64-bit lanes: 2^32 .. 2^33 - 1 does not saturate
+# expect: UQ(XT|SHR|RSHR)N
+diff --git a/src/a64/jit/vec.zig b/src/a64/jit/vec.zig
+index c185bec..e426248 100644
+--- a/src/a64/jit/vec.zig
++++ b/src/a64/jit/vec.zig
+@@ -5077,7 +5077,7 @@ fn emitQnarrow(e: *Emit, v: V) void {
+         k64x2(e, hi);
+         e.get(x);
+         e.get(x);
+-        e.k32(32);
++        e.k32(33);
+         vop(e, op_shr_u[3]);
+         k128(e, 0, 0);
+         vop(e, op_ne[3]);

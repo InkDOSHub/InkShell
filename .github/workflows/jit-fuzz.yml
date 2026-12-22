@@ -1,0 +1,73 @@
+name: JIT-FUZZ random A64 programs, the engine's JIT against its interpreter (tests/jit-fuzz)
+# Manual, a long run (8 jobs): only 00h-07h Sao Paulo (docs/MANAGERS.md, CI budget). docs/JIT-FUZZ.md has the method.
+on:
+  workflow_dispatch:
+    inputs:
+      minutes: { description: 'Fuzzing time per job (minutes)', default: '20' }
+      seed: { description: 'First seed (empty: from the run number, so every run tries new programs)', default: '' }
+permissions: { contents: read }
+env:
+  FUZZ_SRC: ${{ github.workspace }}/../jit-fuzz
+jobs:
+  build: # the engines' wasm, and the planted bugs: a fuzzer that misses them proves nothing
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: mlugg/setup-zig@v2
+        with: { version: 0.16.0 }
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - run: tests/jit-fuzz/run.sh build base && tests/jit-fuzz/run.sh build jit2 && mkdir wasm && cp "$FUZZ_SRC"/out/* wasm/
+      - uses: actions/upload-artifact@v4
+        with: { name: wasm, path: wasm, retention-days: 7 }
+      - name: Planted bugs
+        run: |
+          set -o pipefail
+          tests/jit-fuzz/run.sh mutants 120 2>&1 | tee mutants.txt
+          sed -n '/=== SUMMARY ===/,$p' mutants.txt >> "$GITHUB_STEP_SUMMARY"
+  fuzz:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [base, jit2]
+        part: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - uses: actions/download-artifact@v5
+        with: { name: wasm, path: wasm }
+      - name: Fuzz
+        env:
+          MINUTES: ${{ inputs.minutes || '20' }}
+          SEED: ${{ inputs.seed }}
+          ENGINE: ${{ matrix.engine }}
+          PART: ${{ matrix.part }}
+          FUZZ_PROCS: 4
+        run: |
+          set -o pipefail
+          mkdir -p "$FUZZ_SRC/out" && cp wasm/* "$FUZZ_SRC/out/"
+          first=$(( ${SEED:-$((GITHUB_RUN_NUMBER * 1000))} + 10 * PART )); [ "$ENGINE" = jit2 ] && first=$((first + 100))
+          tests/jit-fuzz/run.sh fuzz "$ENGINE" "$first" $((MINUTES * 60)) > fuzz.txt 2>&1 && rc=0 || rc=1
+          head -c 200000 fuzz.txt; tac fuzz.txt | sed '/=== SUMMARY ===/q' | tac | tee -a "$GITHUB_STEP_SUMMARY"
+          mkdir -p json && cp "$FUZZ_SRC"/out/*.json fuzz.txt json/
+          exit $rc
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'fuzz-${{ matrix.engine }}-${{ matrix.part }}', path: json, retention-days: 30 }
+  summary:
+    needs: [build, fuzz]
+    if: always() && needs.build.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with: { pattern: 'fuzz-*', path: all }
+      - run: |
+          set -o pipefail
+          node tests/jit-fuzz/merge.mjs all/*/*.json | tee -a "$GITHUB_STEP_SUMMARY"
