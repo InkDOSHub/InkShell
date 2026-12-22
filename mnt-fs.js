@@ -137,41 +137,60 @@ export function filesFs(files) {
 // private storage (IndexedDB, 64 KB extents; RAM when IndexedDB is missing), never the whole file at once.
 // Reads: overlay extent first, else the real file (lazy). Nothing goes back to the real folder:
 // changes() lists what differs and blobOf(path) hands a file out (Save changes, B3).
+const LOCK = 'inkshell-mnt-'; // + session: a Web Lock held while its tab is open
 function extentStore() {
   const mem = new Map();
   const session = String(Date.now()).padStart(13, '0') + ':' + Math.random().toString(36).slice(2, 8);
-  let dbp = null;
+  const old = (d) => { // sessions older than a day go away, unless their tab is still open (it holds the session's lock)
+    const lk = navigator.locks;
+    if (!lk || !lk.query) return; // cannot tell an open tab from a closed one: keep
+    lk.query().then(async (q) => {
+      const live = new Set((q.held || []).map((l) => l.name)), seen = new Set();
+      const st = () => d.transaction('ext', 'readwrite').objectStore('ext');
+      for (const key of await req(st().getAllKeys(IDBKeyRange.upperBound(String(Date.now() - 864e5).padStart(13, '0') + '~')))) seen.add(key.split(':').slice(0, 2).join(':'));
+      for (const s of seen) if (!live.has(LOCK + s)) await req(st().delete(IDBKeyRange.bound(s + ':', s + ':~')));
+    }).catch(() => {});
+  };
+  let dbp = null, first = true;
   const db = () => dbp || (dbp = new Promise((res) => {
     try {
       if (typeof indexedDB === 'undefined') return res(null);
+      if (first && typeof navigator !== 'undefined' && navigator.locks) navigator.locks.request(LOCK + session, () => new Promise(() => {})).catch(() => {}); // held until the tab ends
       const rq = indexedDB.open('inkshell-mnt-overlay', 1);
       rq.onupgradeneeded = () => rq.result.createObjectStore('ext');
-      rq.onsuccess = () => { // old sessions (crashed tabs) older than a day go away
-        try { const t = rq.result.transaction('ext', 'readwrite'); t.objectStore('ext').delete(IDBKeyRange.upperBound(String(Date.now() - 864e5).padStart(13, '0') + '~')); } catch (e) {}
-        res(rq.result);
-      };
+      rq.onsuccess = () => { if (first) { first = false; try { old(rq.result); } catch (e) {} } res(rq.result); };
       rq.onerror = () => res(null); rq.onblocked = () => res(null);
     } catch (e) { res(null); }
   }));
   const k = (id, e) => session + ':' + id + ':' + e;
   const req = (r) => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
-  let dead = false; // IndexedDB failed once: keep going in RAM
+  const run = async (mode, fn) => { // one step; a lost connection (iOS drops it in the background) is opened again once
+    for (let again = false; ; again = true) {
+      const p = db(), d = await p;
+      if (!d) throw err('EIO', 'no IndexedDB');
+      try {
+        const t = d.transaction('ext', mode), end = mode === 'readwrite' && new Promise((res, rej) => { t.oncomplete = res; t.onabort = () => rej(t.error || err('EIO')); });
+        if (end) end.catch(() => {});
+        const v = await req(fn(t.objectStore('ext')));
+        if (end) await end; // a full storage can fail only here, at the commit
+        return v;
+      } catch (e) {
+        if (again || (e && e.name === 'QuotaExceededError')) throw e;
+        if (dbp === p) dbp = null;
+      }
+    }
+  };
+  let dead = false; // a write to IndexedDB failed: new writes stay in RAM (what it already holds is still read from it)
   return {
     kind: () => (dead || typeof indexedDB === 'undefined') ? 'memory' : 'indexeddb',
-    async get(id, e) {
-      const d = dead ? null : await db();
-      if (!d) return mem.get(k(id, e));
-      try { return await req(d.transaction('ext').objectStore('ext').get(k(id, e))) || mem.get(k(id, e)); } catch (er) { return mem.get(k(id, e)); }
-    },
+    async get(id, e) { return mem.get(k(id, e)) || run('readonly', (s) => s.get(k(id, e))); }, // RAM first: it is newer
     async put(id, e, u8) {
-      const d = dead ? null : await db();
-      if (d) { try { await req(d.transaction('ext', 'readwrite').objectStore('ext').put(u8, k(id, e))); mem.delete(k(id, e)); return; } catch (er) { dead = true; } }
+      if (!dead && await db()) { try { await run('readwrite', (s) => s.put(u8, k(id, e))); mem.delete(k(id, e)); return; } catch (er) { dead = true; } }
       mem.set(k(id, e), u8);
     },
     async drop(id) { // every extent of one file
-      const d = dead ? null : await db();
       for (const key of [...mem.keys()]) if (key.startsWith(session + ':' + id + ':')) mem.delete(key);
-      if (d) { try { await req(d.transaction('ext', 'readwrite').objectStore('ext').delete(IDBKeyRange.bound(session + ':' + id + ':', session + ':' + id + ':~'))); } catch (er) {} }
+      if (await db()) { try { await run('readwrite', (s) => s.delete(IDBKeyRange.bound(session + ':' + id + ':', session + ':' + id + ':~'))); } catch (er) {} }
     },
   };
 }
@@ -199,7 +218,7 @@ export function overlayFs(files) {
   const flushEnt = (e) => queued(e, () => flushNow(e));
   const readExt = async (e, x) => { // one 64 KB extent of the file as it is now (zeros past the end)
     const hit = e.dirty.get(x); if (hit) return hit;
-    if (e.ext.has(x)) { const u = await store.get(e.id, x); if (u) return u; }
+    if (e.ext.has(x)) { const u = await store.get(e.id, x); if (u) return u; throw err('EIO', 'a saved change is gone from this browser'); } // never old bytes in its place
     const out = new Uint8Array(EXT);
     const a = x * EXT, b = Math.min(a + EXT, e.baseLimit);
     if (e.base && b > a) out.set(await e.base.read(a, b - a));
