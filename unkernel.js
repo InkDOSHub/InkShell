@@ -50,11 +50,14 @@ const JIT2 = new URLSearchParams(location.search).get('jit2') === '1';
 // JIT2 A/B: ?jit2=1&kwemu=ldarc=0,spin=0 (or . between words) adds kwemu.ldarc=0 kwemu.spin=0 to the kernel command line (kwemu reads them:
 // tools/jit2/patches 0003/0004 switches); only with ?jit2=1, only name=number words
 const jit2Args = () => JIT2 ? (new URLSearchParams(location.search).get('kwemu') || '').split(/[,.]/).filter((w) => /^[a-z0-9_]+=[0-9]+$/.test(w)).map((w) => ' kwemu.' + w).join('') : '';
-// ICD-VKWIN (opt-in, for measuring): ?vkwin=N (MiB, 1-16) = how much a guest Vulkan program may have on its way to the page before
-// its write waits; without it 256 KiB. Linux takes the smaller of the two ends, so both are raised: here (createKernel's vsock
+// ICD-VKWIN: how much a guest Vulkan program may have on its way to the page before its write waits, in MiB. This is the default with
+// ?vk=1 (0 = the engine's own 256 KiB); ?vkwin=N (1-16) asks for another, ?vkwin=0 for 256 KiB.
+const VKWIN_DEFAULT = 0;
+// Linux takes the smaller of the two ends, so both are raised: here (createKernel's vsock
 // bufferSize, one number for every vsock connection; the other programs' own end stays at 256 KiB, so nothing changes for them)
 // and in the guest's Vulkan driver (kw.vkwin on the kernel command line, vendor/kwvk-icd/vk-win.patch)
-const VKWIN = ((n) => n >= 1 ? Math.min(16, Math.floor(n)) : 0)(+new URLSearchParams(location.search).get('vkwin'));
+const vkwinOf = (n) => n >= 1 ? Math.min(16, Math.floor(n)) : 0;
+const VKWIN_ASKED = vkwinOf(+new URLSearchParams(location.search).get('vkwin')); // a page for measuring: bench/gfxtest is put in the guest
 // JIT-COST B2: ?jittail=N must prove itself. Runs in the page and, as text, in each engine Worker: whether this browser takes
 // WebAssembly tail calls at all, and how many of the first 2,000 modules the engine's JIT really compiled hold one
 // (return_call_indirect, type 0, table 0, end: jitcore.zig's only chain exit). `say` gets { can, mods, tail }.
@@ -74,7 +77,8 @@ function tailProof(say) {
   say(st);
 }
 // a page for bench/gfxtest without the saved disk (docs/DEVICE-CHECK.md)
-const TESTPAGE = /[?&]data=0(&|$)/.test(location.search) && (VKWIN > 0 || /[?&]jittail=/.test(location.search));
+const GFXTEST = VKWIN_ASKED > 0 || /[?&]jittail=/.test(location.search);
+const TESTPAGE = /[?&]data=0(&|$)/.test(location.search) && GFXTEST;
 const KERNEL = new URL(JIT2 ? 'vendor/unkernel-jit2/unkernel.wasm?v=3' : 'vendor/unkernel/unkernel.wasm?v=4', location.href);
 // item ROOT (owner 6/12: "A", the terminal opens as root, no password): the kernel's own command line (custom section
 // "unkernel.cmdline" of unkernel.wasm, read with tools in the ROOT PR; check it again when the kernel changes) plus
@@ -573,7 +577,7 @@ export function boot({ emit }) {
   let gfxKept = false;
   try {
     const K = 'inkshell-gfx';
-    if (TESTPAGE) { /* a test page (bench/gfxtest): the remembered choice stays as it is */ } else if (q.has('vk') || q.has('wl')) {
+    if (GFXTEST && (q.has('vk') || q.has('wl'))) { /* a test page (bench/gfxtest): the remembered choice stays as it is */ } else if (q.has('vk') || q.has('wl')) {
       const v = { vk: q.get('vk') === '1', wl: q.get('wl') === '1' };
       if (v.vk || v.wl) localStorage.setItem(K, JSON.stringify(v)); else localStorage.removeItem(K);
     } else {
@@ -581,6 +585,7 @@ export function boot({ emit }) {
       if (v && (v.vk || v.wl)) { if (v.vk) q.set('vk', '1'); if (v.wl) q.set('wl', '1'); gfxKept = true; }
     }
   } catch (e) {}
+  const VKWIN = q.has('vkwin') ? VKWIN_ASKED : q.get('vk') === '1' ? VKWIN_DEFAULT : 0;
   // BOOT-BANNER: the boot steps share one line that is rewritten (status); any other output first clears it
   let stLine = true; // app.js left its "[ .. ] Starting Linux" line open
   const out = (text) => { if (stLine) { stLine = false; text = '\r\x1b[2K' + text; } emit({ type: 'out', text }); };
@@ -661,7 +666,7 @@ export function boot({ emit }) {
   };
   // bench/gfxtest: the owner's test of ?vkwin and ?jittail, into /run (RAM, nothing on the disk): `sh /run/gfxtest`
   const putGfxtest = async (me) => {
-    const get = (f) => mirrorFetch(new URL('bench/gfxtest/' + f + '?v=1', location.href)).then((r) => r.ok ? r.arrayBuffer() : Promise.reject(new Error(f + ' ' + r.status))).then((b) => new Uint8Array(b));
+    const get = (f) => mirrorFetch(new URL('bench/gfxtest/' + f + '?v=2', location.href)).then((r) => r.ok ? r.arrayBuffer() : Promise.reject(new Error(f + ' ' + r.status))).then((b) => new Uint8Array(b));
     const put = async (cmd, input) => { const r = await me.exec('/bin/busybox', ['sh', '-c', 'B=/bin/busybox; $B mkdir -p /run/inksoc; ' + cmd], { user: 'root', timeout: 60000, input }); if (r.exitCode) throw new Error((r.stderr || 'exit ' + r.exitCode).trim().slice(0, 200)); };
     const enc = (s) => new TextEncoder().encode(s), tail = async () => { if (q.get('jittail')) await put('$B cat > /run/inksoc/jittail', enc(tailLine() + '\n')); };
     const [sh, bin] = await Promise.all([get('gfxtest.sh'), get('gfxload.gz')]);
@@ -1322,12 +1327,12 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
     // the whole mapping (GZDoom: 72 MB per frame). Written over /usr/lib/kw/libvulkan_kw.so (the root's upper layer, kept on
     // the disk) only when it differs; KWVK_WRITE_TRACK=0 gives the old behaviour.
     if (q.get('vk') === '1') {
-      mirrorFetch(new URL('vendor/kwvk-icd/libvulkan_kw.so.gz?v=10', location.href)).then((r) => r.ok ? r.arrayBuffer() : Promise.reject(new Error('icd ' + r.status)))
+      mirrorFetch(new URL('vendor/kwvk-icd/libvulkan_kw.so.gz?v=11', location.href)).then((r) => r.ok ? r.arrayBuffer() : Promise.reject(new Error('icd ' + r.status)))
         .then((b) => vm && vm.exec('/bin/busybox', ['sh', '-c', 'B=/bin/busybox; R=/usr/lib/kw/libvulkan_kw.so; T=/run/kwvk-icd.new; $B gunzip -c > $T && if $B cmp -s $T $R; then echo same; else $B cp $T $R.new && $B chmod 755 $R.new && $B mv -f $R.new $R && echo new; fi; r=$?; $B rm -f $T; echo rc=$r'], { user: 'root', timeout: 60000, input: new Uint8Array(b) }))
         .then((r) => { if (r) { info.vkIcd = (r.stdout + r.stderr).trim().slice(-200); console.log('[vk] icd: ' + info.vkIcd); } })
         .catch((e) => { info.vkIcd = 'failed: ' + ((e && e.message) || e); console.log('[vk] the write-tracking ICD was not installed (' + info.vkIcd + '): Vulkan apps use the engine\'s ICD'); });
     }
-    if (VKWIN || q.get('jittail')) putGfxtest(vm).catch((e) => dim('[gfxtest was not installed: ' + ((e && e.message) || e) + ']'));
+    if (GFXTEST) putGfxtest(vm).catch((e) => dim('[gfxtest was not installed: ' + ((e && e.message) || e) + ']'));
     if (q.get('wl') === '1') {
       import('./wl.js?v=7').then((m) => { info.wl = self.__inkWl = m.attachWayland(vm, { ext: q.get('wlext') !== '0', log: (x) => { console.log(x); dim(String(x).slice(0, 300)); } }); if (!info.wl) console.log('[wayland] no vsock or shm: off'); })
         .catch((e) => { const t = '[wayland] windows are off: wl.js did not load (' + ((e && e.message) || e) + '); open the page once with the network'; console.log(t); dim(t); });
@@ -1359,7 +1364,7 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`, [p], { timeout: 600
         info.wasi = why; dim('[WebAssembly catalog not ready: ' + why + ']');
       });
     if (restoredBoot) { keepSwap = true; emit({ type: 'restored', at: restoring.at }); if (snd !== sndAsk) dim('[this session was saved with' + (snd ? '' : 'out') + ' sound: the sound change (?snd) applies at the next fresh start]'); }
-    if (restoredBoot && VKWIN) dim('[continued session: ?vkwin applies at the next fresh start]');
+    if (restoredBoot && VKWIN_ASKED) dim('[continued session: ?vkwin applies at the next fresh start]');
     // OS-TZ: the console's login shell starts before inksoc-uk-setup puts the profile in place (first boot, or a profile changed by an
     // update): its time zone, colors, aliases and macOS forms were missing until the next boot. With nothing typed yet, that idle
     // shell (no child) is ended and init starts a new login shell, which reads the profile; its prompt is the clean last line.

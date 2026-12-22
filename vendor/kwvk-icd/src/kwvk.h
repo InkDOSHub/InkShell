@@ -59,6 +59,7 @@ struct kw_reply {
 };
 struct kw_link {
 	int fd;
+	int slot; /* ICD-VKWIN: its right to the larger window (win_slot), or -1 */
 	int dead; /* no more replies: every wait, submit and present returns VK_ERROR_DEVICE_LOST */
 	int lost; /* the reason was printed (link_lose) */
 	pthread_mutex_t send_mu;
@@ -307,10 +308,14 @@ struct kw_stats {
 extern struct kw_stats kw_stats;
 extern int kw_stats_on;
 int64_t kw_now(void);
-void kw_stats_tick(void);
+extern const char *kw_ab; /* KWVK_WIN_AB, or NULL */
+void kw_stats_init(void);
+void kw_stats_tick(int present);
 unsigned kw_win_kib(void);
 void kw_win_drain(void);
-void kw_win_swap(void);
+int kw_win_next(const char *list);
+void kw_probe_submit(struct kw_link *l, int64_t t0);
+int kw_probe_take(double *ms, double *sent);
 
 /* WSI (wsi.c) */
 PFN_vkVoidFunction kw_wsi_proc(const char *name);
