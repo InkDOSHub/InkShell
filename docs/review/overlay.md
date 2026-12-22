@@ -33,9 +33,9 @@ How the files get into the guest: `overlay/build.sh` packs `overlay.tar`; `inkso
 | BENCH-STOP (#785) | `bin/bench`, `xbench`, `realbench`, `memtest`, `osascript` | Ctrl+C or a closed tab did not stop them or left data; a program that fails at once counted as fast | `tests/bench-stop.mjs` |
 | PING-ARGS (#785) | `bin/ping` | `ping HOST -c 3` refused; a server that closes the connection ended ping; `-w` was no deadline | `tests/ping-args.mjs` |
 | PY-PROC (next PR) | `inksoc_proc.py`, `wasi.js` | `subprocess`: a file or another program's pipe as stdin / stdout failed; more than a pipe of data hung; `timeout=` ignored with captured output | `tests/py-proc.mjs` |
-| MAC-SMALL (next PR) | `bin/osascript`, `caffeinate`, `shasum`, tar dispatcher in `inksoc-uk-setup` | `osascript` did not work with no terminal, nor with BusyBox awk (offline, before mawk is installed), and hid the exit code of `do shell script`; `caffeinate` ended only with its `sleep`; `shasum -c` did not find the algorithm; `tar` ignored Alpine's GNU tar | `tests/mac-small.mjs` |
+| MAC-SMALL (#785) | `bin/osascript`, `caffeinate`, `shasum`, tar dispatcher in `inksoc-uk-setup` | `osascript` did not work with no terminal, nor with BusyBox awk (offline, before mawk is installed), and hid the exit code of `do shell script`; `caffeinate` ended only with its `sleep`; `shasum -c` did not find the algorithm; `tar` ignored Alpine's GNU tar | `tests/mac-small.mjs` |
 
-`tests/overlay-guest.mjs` runs 19 cases of the five #785 items in the guest.
+`tests/overlay-guest.mjs` runs 19 cases of the first five items in the guest.
 
 ## Open, by effect on the user
 
