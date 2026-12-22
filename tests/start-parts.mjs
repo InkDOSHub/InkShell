@@ -309,7 +309,10 @@ async function tabs(ctx) {
   await open(second, '');
   await booted(second);
   check(WARN.test(await screen(second)), 'tabs: the second tab says that its changes are not saved');
-  check((await guest(second, 'cat /root/first')) === 'one', 'tabs: the second tab has a copy of the files');
+  // WebKit keeps the disk in OPFS, which has no in-memory copy mode (openDisks in uk-disk.js): the second tab starts empty
+  const seen = await guest(second, 'cat /root/first 2>/dev/null || echo none');
+  if (WK) check(seen === 'none', `tabs: the second tab starts with a fresh disk (${seen})`);
+  else check(seen === 'one', `tabs: the second tab has a copy of the files (${seen})`);
   await guest(second, 'echo two > /root/second; sync');
   await second.waitForTimeout(1500);
   await second.close();
