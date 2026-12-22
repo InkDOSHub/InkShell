@@ -239,19 +239,51 @@ sec1() { v=$(((${1} + 5) / 10)); S="$((v / 10)).$((v % 10)) s"; } # centiseconds
 # put back when apk does not start; the retry then gets the library, and "apk fix apk-tools" the new program. The copy stays until
 # the next command that finds apk working: a command killed half-way is repaired by the next one.
 KEEP=${INKSOC_APK_KEEP:-/run/inksoc-apk}; APKLIB=${INKSOC_APK_LIB:-/usr/lib/libapk.so.3.0.0} # tests only
+APKIDX=${INKSOC_APK_IDX:-/var/cache/apk}; REPOS=${INKSOC_APK_REPOS:-/etc/apk/repositories}; ARCHF=${INKSOC_APK_ARCH:-/etc/apk/arch}
 apk_starts() { $APK --version > /dev/null 2>&1; }
 apk_keep() { # both files or none
   [ -f "$APKLIB" ] || return 0
   if apk_starts; then rm -rf "$KEEP"; mkdir -m 700 "$KEEP" 2>/dev/null && cp -p "$APK" "$KEEP/apk" && cp -p "$APKLIB" "$KEEP/lib" || rm -rf "$KEEP"
-  else apk_back; fi
+  else apk_back || apk_net; fi
+}
+# apk does not start and there is no copy (broken before this wrapper kept one): fetch libapk by hand. What is checked: the package index
+# in the cache (its signature was checked by apk when it was fetched) has the SHA-1 of the package's control part, and that part has the
+# SHA-256 of the data. Nothing is replaced unless both are right.
+apk_net() {
+  [ -w "$APKLIB" ] || return 1
+  nd=$KEEP.net; rm -rf "$nd"; mkdir -m 700 "$nd" 2>/dev/null || return 1; np=$nd/p; got=
+  echo "apk: apk does not start (its own upgrade was cut); fetching its library again..." >&2
+  for ni in "$APKIDX"/APKINDEX.*.tar.gz; do
+    nv=$(zcat "$ni" 2>/dev/null | grep -a -m 1 -B 1 -A 1 '^P:libapk$' | awk '/^C:/{c=substr($0,3)} /^V:/{print substr($0,3), c}')
+    case "$nv" in *' Q1'*) ;; *) continue ;; esac
+    want=$(printf %s "${nv#* Q1}" | base64 -d | od -An -v -tx1 | tr -d ' \n')
+    for nr in $(sed -n 's#^\(@[^ ]* *\)\{0,1\}\(https\{0,1\}://[^ ]*\).*#\2#p' "$REPOS"); do
+      wget -q -T 60 -O "$np" "$nr/$(cat "$ARCHF")/libapk-${nv%% *}.apk" 2>/dev/null || continue
+      # signature, control and data are three gzip streams one after the other: try the places where one can start
+      o1=; for o in $(head -c 32768 "$np" | od -An -v -tx1 -w1 | awk '{if(b=="1f"&&a=="8b"&&$1=="08")print NR-3; b=a; a=$1}'); do
+        if [ -n "$o1" ] && [ "$(tail -c +$((o1 + 1)) "$np" | head -c $((o - o1)) | sha1sum | cut -d' ' -f1)" = "$want" ]; then
+          dh=$(tail -c +$((o1 + 1)) "$np" | head -c $((o - o1)) | zcat 2>/dev/null | sed -n 's/^datahash = //p')
+          tail -c +$((o + 1)) "$np" > "$nd/d"; [ -n "$dh" ] && [ "$(sha256sum < "$nd/d" | cut -d' ' -f1)" = "$dh" ] && got=1 && break 3; break
+        fi
+        [ "$o" = 0 ] || [ -n "$o1" ] || o1=$o
+      done
+    done
+  done
+  if [ -n "$got" ] && tar xzf "$nd/d" -O usr/lib/libapk.so.3.0.0 > "$nd/lib" 2>/dev/null && [ -s "$nd/lib" ]; then
+    cp -p "$APKLIB" "$nd/old"; chmod 755 "$nd/lib"; cp -p "$nd/lib" "$APKLIB.new" && mv -f "$APKLIB.new" "$APKLIB"
+    if apk_starts; then rm -rf "$nd"; echo "apk: apk works again" >&2; return 0; fi
+    cp -p "$nd/old" "$APKLIB.new" && mv -f "$APKLIB.new" "$APKLIB"
+  fi
+  rm -rf "$nd"; echo "apk: that did not work; check the network and run apk upgrade again" >&2; return 1
 }
 apk_back() { # 0 = apk did not start and does again
   [ -f "$KEEP/apk" ] && [ -f "$KEEP/lib" ] && ! apk_starts || return 1
   cp -p "$KEEP/apk" "$APK.keep" && mv -f "$APK.keep" "$APK" && cp -p "$KEEP/lib" "$APKLIB.keep" && mv -f "$APKLIB.keep" "$APKLIB" && apk_starts || return 1
   : > "$KEEP.fix"; echo "apk: its own upgrade was cut and it did not start any more; the version before is back" >&2
 }
+[ ! -f "$KEEP/apk" ] || apk_back || : # killed between the two: any next command (update, info...) repairs it
 apk_try() {
-  case "$cmd" in add|upgrade|fix) ;; *) $APK "$@"; return $?; esac
+  case "$cmd" in add|upgrade|fix) ;; *) $APK "$@"; rc=$?; [ "$rc" -ne 127 ] || echo "apk: apk does not start; to repair it, run: apk upgrade" >&2; return "$rc"; esac
   ef=/tmp/.apk-err.$$; rf=/tmp/.apk-rc.$$; tries=0; quick=0
   [ -n "$SIM$OROOT" ] || apk_keep
   while :; do
