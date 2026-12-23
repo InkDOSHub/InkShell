@@ -12,7 +12,7 @@ Components below keep their own licenses. **REVIEW** = needs a decision by the o
 
 | Component | Version | Where | License | Obligation | Status |
 |---|---|---|---|---|---|
-| Page and workers: `app.js`, `worker.js`, `wasi.js`, `wasi-worker.js`, `sw.js`, `inkvideo.js`, `index.html` | this repo | repo root | MIT (own code; no third-party code or notices inside) | keep LICENSE | OK |
+| Page and workers: `app.js`, `app/*.js`, `worker.js`, `wasi.js`, `wasi-worker.js`, `sw.js`, `inkvideo.js`, `index.html` | this repo | repo root | MIT (own code; no third-party code or notices inside) | keep LICENSE | OK |
 | `overlay/` (`overlay.tar`: `/etc/inksoc/*`, `apk`, `sudo`, `inksoc-help`, `inkvideo`, `bench`, `inkvideo-webcodecs` stub module, wasm catalog) | this repo | `overlay/`, `overlay.tar` | MIT (own scripts and data) | none | OK |
 | xterm.js (+ `xterm.css`) | 5.3.0 (sha256 of `vendor/xterm.js` = npm `xterm@5.3.0/lib/xterm.js`); addon below | `vendor/` | MIT ([LICENSE](https://github.com/xtermjs/xterm.js/blob/5.3.0/LICENSE); notice kept in the file header) | keep notice | OK |
 | xterm-addon-web-links (`vendor/xterm-addon-web-links.js`) | 0.9.0 (npm `xterm-addon-web-links@0.9.0/lib/xterm-addon-web-links.js`, peer `xterm ^5.0.0`; links in the terminal open in a new tab) | `vendor/` | MIT (copy in `vendor/xterm-addon-web-links.LICENSE`) | keep notice | OK |

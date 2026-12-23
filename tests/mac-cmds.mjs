@@ -1,5 +1,5 @@
 // item MAC-CMDS: the macOS Terminal commands say, caffeinate and ssh on the unkernel page.
-// say prints OSC 1337;InkSay=... -> app.js speaks it with speechSynthesis; caffeinate prints InkWake=on/off -> app.js holds a Wake Lock.
+// say prints OSC 1337;InkSay=... -> app/mac-commands.js speaks it with speechSynthesis; caffeinate prints InkWake=on/off -> it holds a Wake Lock.
 // ssh = Alpine openssh-client through the relay (apk add), checked against github.com (expects "Permission denied (publickey)").
 // The page's speechSynthesis.speak and navigator.wakeLock.request are recorded by an init script (no audio, no screen in CI).
 // usage: BROWSER=webkit node tests/mac-cmds.mjs  (NO_SSH=1 skips the network part)

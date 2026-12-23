@@ -1,0 +1,33 @@
+name: APP-PARTS the page's own parts (find bar, failed starts, trace of a dead start, roomtest)
+# Item TIDY: parts of app.js that had no test before the file is split. The engine is a stand-in, so one run takes a minute.
+on:
+  pull_request:
+    paths: ['app.js', 'app/**', 'index.html', 'tests/app-parts.mjs', '.github/workflows/app-parts.yml']
+  workflow_dispatch:
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: app-parts-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
+jobs:
+  parts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix: { browser: [webkit, chromium] }
+    name: app-parts (${{ matrix.browser }})
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: Playwright 1.65.1
+        timeout-minutes: 12
+        uses: ./.github/actions/playwright
+        with:
+          browsers: ${{ matrix.browser }}
+      - name: APP-PARTS
+        timeout-minutes: 6
+        env: { BROWSER: '${{ matrix.browser }}' }
+        run: timeout 330 node tests/app-parts.mjs 2>&1 | tee app-parts.log; grep -q 'RESULT OK' app-parts.log
+      - name: Summary
+        if: always()
+        run: sed -n '/=== SUMMARY ===/,$p' app-parts.log | tail -n 10
