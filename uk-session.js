@@ -3,7 +3,7 @@
 /* The saved session: the running machine is written to this browser when the page leaves the screen, and the next start
    offers to continue it. */
 import { decodeSnapshot, encodeSnapshot } from './vendor/unkernel/web.mjs?v=13';
-import { JIT2, MiB, VKWIN_ASKED, IOS_DEV, UK_VERSION, WEBKIT_UA } from './uk-env.js?v=3';
+import { ENGINE, MiB, VKWIN_ASKED, IOS_DEV, UK_VERSION, WEBKIT_UA } from './uk-env.js?v=4';
 
 /* TERM-SNAP (owner 17/12: a closed tab, a locked screen or a left app must not lose the terminal's work). On leaving the
    screen the running machine is saved with the unkernel SDK snapshot (memory + device state; the disks keep their own
@@ -76,11 +76,12 @@ const noRestore = () => {
 };
 
 // TERM-SNAP: a saved session is offered first (the page asks; ?ukrestore=1 says yes, ?ukrestore=0 skips it). Continuing
-// needs the same memory and cores as when it was saved.
+// needs the same memory, cores and kernel as when it was saved, whatever the address asks for (snap.json `kernel`; a session
+// saved by an older version of the page has none: the default one).
 export async function offerSavedSession(host, start) {
   start.restoring = null;
+  start.engine = ENGINE;
   if (
-    !JIT2 &&
     host.query.get('ukrestore') !== '0' &&
     host.query.get('data') !== '0' &&
     navigator.storage &&
@@ -100,6 +101,7 @@ export async function offerSavedSession(host, start) {
         start.restoring = meta;
         start.mem = meta.mem;
         start.cpus = meta.cpus;
+        start.engine = meta.kernel === 'jit2' ? 'jit2' : 'default';
         host.info.restoring = { at: meta.at, mb: Math.round(meta.bytes / MiB) };
       } else await snapDrop();
     } else host.info.snapPartial = await snapPartialDrop();
@@ -138,6 +140,8 @@ export function tellRestored(host, start) {
           ' sound: the sound change (?snd) applies at the next fresh start]',
       );
   }
+  if (start.restoredBoot && start.engine !== ENGINE)
+    host.dim('[continued session: it keeps the engine it was saved with; ?jit2 applies at the next fresh start]');
   if (start.restoredBoot && VKWIN_ASKED) host.dim('[continued session: ?vkwin applies at the next fresh start]');
 }
 
@@ -194,6 +198,7 @@ function sessionSaver(host, start, me, lock) {
         snd: start.snd,
         swap: host.info.swapSpecs,
         engine: UK_VERSION,
+        kernel: start.engine,
       });
       const left = 700 - (performance.now() - t1);
       if (left > 0) await new Promise((r) => setTimeout(r, left));
@@ -250,11 +255,10 @@ export function saveOnLeaving(host, start, me, lock) {
   // folders (XeOS on iPad) and computer browsers run Linux as usual: no save, no hold, no disk writes. Checked when the page
   // leaves the screen (XeOS may add its picker after the page loads). ?uksnap=1 or ?ukhold=1: everywhere (tests).
   const snapHere = () =>
-    !JIT2 &&
-    (host.query.get('uksnap') === '1' ||
-      host.query.get('ukhold') === '1' ||
-      (WEBKIT_UA && !window.showDirectoryPicker) ||
-      /Android/.test(navigator.userAgent));
+    host.query.get('uksnap') === '1' ||
+    host.query.get('ukhold') === '1' ||
+    (WEBKIT_UA && !window.showDirectoryPicker) ||
+    /Android/.test(navigator.userAgent);
   host.info.snapHere = snapHere;
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && snapHere()) snapSave();

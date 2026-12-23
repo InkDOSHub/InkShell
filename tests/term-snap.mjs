@@ -1,6 +1,6 @@
 // item TERM-SNAP (owner 17/12: a closed tab must not lose the terminal's work): can the running Linux be saved and started again?
 // Saves the machine (on screen, then leaving the screen with the hold), reloads, continues it (button with UI=1, else ?ukrestore=1).
-// usage: BROWSER=chromium|webkit node tests/term-snap.mjs
+// usage: BROWSER=chromium|webkit node tests/term-snap.mjs   (Q = the page's address; Q2 = the address that continues it, if it is another one)
 import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -40,8 +40,11 @@ async function run(cmd, ms = 60000) { // the end marker is built by the shell, s
 
 const Q = process.env.Q ?? 'net=0&swap=0';
 const logs = []; p.on('console', (m) => { const t = m.text(); if (/snapshot|restore|resume|saved|\[host\]|\[inkwasi\]/i.test(t)) logs.push(t.slice(0, 240)); });
-const boot = async (extra) => {
-  await p.goto(`http://localhost:8139/index.html?engine=unkernel&${Q}${extra}`);
+const Q2 = process.env.Q2 || Q; // the engine of a continued session is the one that saved it
+const kernelOf = () => run('uname -v').then((s) => s.trim());
+let savedOn = '';
+const boot = async (extra, q = Q) => {
+  await p.goto(`http://localhost:8139/index.html?engine=unkernel&${q}${extra}`);
   await p.evaluate(() => { if (!w) $('start').click(); });
 };
 try {
@@ -49,6 +52,7 @@ try {
   await p.waitForFunction(() => !!w && bootTail === null, null, { timeout: 240000, polling: 500 });
   await p.waitForTimeout(3000);
   await run("cd /tmp; export SNAPX=abc123; (i=0; while :; do i=$((i+1)); echo $i > /tmp/cnt; sleep 1; done) >/dev/null 2>&1 & true");
+  savedOn = await kernelOf();
   await p.waitForTimeout(5000);
   const c1 = +(await run('cat /tmp/cnt')).trim().split(/\s+/).pop();
   check(c1 >= 3, `background counter runs before the snapshot: ${c1}`);
@@ -82,7 +86,7 @@ try {
   check(m.held && m.fileMB > 0, `left the screen: saved and held in ${m.ms} ms (snapshot + OPFS write): ${m.fileMB} MB file ${m.error}`);
   const t0 = Date.now();
   const UI = process.env.UI === '1';
-  await boot(UI ? '' : '&ukrestore=1');
+  await boot(UI ? '' : '&ukrestore=1', Q2);
   if (UI) { await p.waitForSelector('#snap-ask button[data-a="1"]', { timeout: 60000 }); await p.click('#snap-ask button[data-a="1"]', { timeout: 4000 }).catch(() => console.log('(the strip continued by itself after 5 s)')); } // QUIET-NOTICES: auto-continue
   await p.waitForFunction(() => !!w && window.__uk && (window.__uk.bootStep === 'kernel up' || /fail|error/i.test(String(window.__uk.bootStep))), null, { timeout: 240000, polling: 300 }).catch(() => {});
   const r = await p.evaluate(() => ({ step: __uk.bootStep, restoring: __uk.restoring, bootMs: Math.round(__uk.bootMs || 0), booted: ukBooted }));
@@ -95,6 +99,8 @@ try {
   const b = await run('cat /tmp/cnt', 20000);
   const c2 = +((/^(\d+)\s*$/m.exec(a) || [])[1] || 0), c3 = +((/^(\d+)\s*$/m.exec(b) || [])[1] || 0);
   check(/X=abc123/.test(a) && /^\/tmp\s*$/m.test(a), `restored shell keeps its variable and folder (${((Date.now() - t0) / 1000).toFixed(1)} s from reload): ${JSON.stringify(a.trim().slice(0, 80))}`);
+  const now = await kernelOf();
+  check(savedOn && now === savedOn, `the kernel that saved the session continues it: ${savedOn} -> ${now}`);
   if (BIG) {
     const ts = Date.now(), o = await run('sha256sum /run/memtest/big; awk \'{print $1, $4}\' /proc/swaps', 400000); console.log('after (' + ((Date.now() - ts) / 1000).toFixed(0) + ' s):', o.trim());
     console.log('wasi host after the restore: ' + JSON.stringify(await p.evaluate(() => ({ ms: __uk.wasiMs, steps: __uk.wasiSteps, sh: __uk.sh }))));
@@ -116,7 +122,7 @@ try {
   check(c2 >= c1 && c3 > c2, `background program goes on after the restore: ${c1} -> ${c2} -> ${c3}`);
 } catch (e) { err = String(e).slice(0, 300); }
 console.log('page logs:\n' + logs.slice(-30).join('\n'));
-const ok = !err && checks.length >= (+process.env.BIG ? 9 : 7) - (process.env.ONE === '1' ? 2 : 0) && checks.every((c) => c.ok);
-const sum = ['=== SUMMARY ===', `${ok ? 'OK  ' : 'FAIL'} TERM-SNAP ${TAG} ${Q}`, ...checks.map((c) => `${c.ok ? 'OK  ' : 'FAIL'} ${c.what}`), ...(err ? ['FAIL error: ' + err] : [])].join('\n');
+const ok = !err && checks.length >= (+process.env.BIG ? 10 : 8) - (process.env.ONE === '1' ? 2 : 0) && checks.every((c) => c.ok);
+const sum = ['=== SUMMARY ===', `${ok ? 'OK  ' : 'FAIL'} TERM-SNAP ${TAG} ${Q}${Q2 === Q ? '' : ` -> ${Q2}`}`, ...checks.map((c) => `${c.ok ? 'OK  ' : 'FAIL'} ${c.what}`), ...(err ? ['FAIL error: ' + err] : [])].join('\n');
 console.log(sum); fs.writeFileSync('term-snap-summary.txt', sum + '\n');
 await ctx.close(); srv.close(); process.exit(ok ? 0 : 1);
