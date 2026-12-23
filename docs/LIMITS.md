@@ -23,7 +23,7 @@ Numbers marked [CI] come from GitHub Actions runners; a real iPad/iPhone can be 
 | A game's menu cannot be steered with the on-screen controls (`Controls`, over a window on a touch screen) | they have W/A/S/D, fire, use, jump, Enter and Esc, but no arrow keys | a keyboard, or choose at the start (`gzdoom -warp 1`) | open |
 | A session about 2.5x slower in XeOS (realbench ~20000 ms instead of ~8000; a BusyBox loop ~5x slower), from the start, and a reload did not help | the page listened to XeOS's memory pressure (`PressureObserver`) while XeOS's "share memory info" option was on (owner's iPad, 13/12: loop 20000 = 4.73 s with it, 0.79 s with `?pressure=0`, 1.06 s with the option off) | fixed in build 339 (PRESSURE-OFF2: observer off by default, `?pressure=1` for tests) | fixed |
 | `alias \| cat` printed nothing and `killall NAME` missed a program a `/bin/sh` script had just put in the background | `/bin/sh` (dash WebAssembly) | - | fixed 19/12 (#700, dash 66) |
-| A terminal session saved by an older kernel (before app 535) does not continue | a session is the kernel's whole memory, and only the same build can read it; one line says so | nothing to do: Linux starts fresh and every file is kept; the programs that were running are not | JIT1-ARCHIVE |
+| A terminal session saved by an older kernel (before app 536) does not continue | a session is the kernel's whole memory, and only the same build can read it; one line says so | nothing to do: Linux starts fresh and every file is kept; the programs that were running are not | JIT1-ARCHIVE |
 | WebAssembly program hangs after ~20 s idle | only with `?net=0` | keep the network on (default) | ROADMAP IDLE-NET0 |
 
 ## Slow or limited

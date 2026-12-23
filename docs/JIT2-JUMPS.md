@@ -1,6 +1,6 @@
 # JIT2: fewer jumps between compiled modules (design 22/12, both steps built and measured 23/12)
 
-**Where it stands:** on by default since app 535: patches 0007-0009 in `tools/jit2/patches/`, 12 seats and learned jumps. Off again for a comparison: `?kwemu=edges=0.seats=16`. Gate 2 was passed on 23/12 (below).
+**Where it stands:** on by default since app 536: patches 0007-0009 in `tools/jit2/patches/`, 12 seats and learned jumps. Off again for a comparison: `?kwemu=edges=0.seats=16`. Gate 2 was passed on 23/12 (below).
 
 Numbers come from `docs/JIT-COST.md` (JIT-HOPS) unless a line says otherwise.
 
