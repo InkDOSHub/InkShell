@@ -1,7 +1,7 @@
 // SH-CWD: the folder in which dash (WebAssembly, /bin/sh) starts its programs. After "cd /" they started in the shell's old folder,
 // and an ordinary user in a folder that is not theirs (su from /root) could start none. Every case runs in BusyBox ash too, a Linux
 // program: both must say the same.
-// node tests/sh-cwd.mjs DIR   (DIR from tests/m3-prep.sh DIR dash make; needs `npm i unkernel@<pinned>`)
+// node tests/sh-cwd.mjs DIR   (DIR from tests/m3-prep.sh DIR dash; needs `npm i unkernel@<pinned>`)
 import { appendFileSync } from 'node:fs';
 import { createKernel, fetchDistro, nodeFs } from 'unkernel';
 import { serveInkWasi } from '../inkwasi.js';
@@ -23,7 +23,7 @@ const sh = async (cmd) => {
 };
 const q = (s) => "'" + s.replace(/'/g, `'\\''`) + "'";
 await sh('sh /mnt/m3/overlay/usr/local/sbin/inksoc-uk-setup /mnt/m3/overlay > /dev/null 2>&1');
-console.log(await sh('cp /mnt/m3/wasm-catalog.local /etc/inksoc/ && apk add dash make 2>&1 | grep -E "^(OK|ERROR)"'));
+console.log(await sh('cp /mnt/m3/wasm-catalog.local /etc/inksoc/ && apk add dash 2>&1 | grep -E "^(OK|ERROR)"'));
 await sh(
   'adduser -D u1; chmod 700 /root; mkdir -p /tmp/w/sub; echo old > /root/mark; cp /usr/local/bin/dash /usr/bin/dash',
 );
