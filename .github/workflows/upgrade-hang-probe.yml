@@ -1,0 +1,20 @@
+name: UPGRADE-HANG probe (not for main)
+on:
+  push: { branches: ['claude/upgrade-hang-probe-*'] }
+jobs:
+  loop:
+    name: ${{ matrix.who }} ${{ matrix.n }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    strategy: { fail-fast: false, matrix: { who: [main, pr], n: [1, 2, 3, 4] } }
+    steps:
+      - uses: actions/checkout@v5
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - uses: ./.github/actions/playwright
+        with: { browsers: webkit }
+      - run: |
+          git worktree add ../old f771b03^ -q; git worktree add ../main 85e40ff -q
+          git worktree add ../s-main aef8615ae3f842b60bc8130f3ec771199c50abb9 -q; git worktree add ../s-pr b767338596a91f6d6562880c0dd491b21bf2a9cf -q
+          BROWSER=webkit OLD=../old MAIN=../main NEW=../s-${{ matrix.who }} timeout 3400 node tests/upg-loop.mjs
