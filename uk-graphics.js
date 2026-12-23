@@ -70,7 +70,8 @@ export function stripClipDistances(code) {
 
 // item GFX-KEEP (owner 20/12: the page kept opening without ?vk=1&wl=1 - from the Hub, a bookmark - and `wland` then
 // found no Vulkan or no windows): the graphics flags are remembered in this browser; ?vk=0&wl=0 forgets them.
-// VK-DEFAULT (owner 23/12): Vulkan is on without ?vk=1 (host.vkDefault). ?vk=0 is remembered as off (vk: false).
+// VK-DEFAULT (owner 23/12): Vulkan is on without ?vk=1 (host.vkDefault). ?vk=0 is remembered as off (vk: false); an address
+// without ?vk (?wl=1 alone) leaves Vulkan on by default.
 export function rememberGraphics(host) {
   let off = host.query.get('vk') === '0';
   try {
@@ -78,8 +79,10 @@ export function rememberGraphics(host) {
     if (GFXTEST && (host.query.has('vk') || host.query.has('wl'))) {
       /* a test page (bench/gfxtest): the remembered choice stays as it is */
     } else if (host.query.has('vk') || host.query.has('wl')) {
-      const v = { vk: host.query.get('vk') === '1', wl: host.query.get('wl') === '1' };
-      if (v.vk || v.wl || off) localStorage.setItem(K, JSON.stringify(off ? { ...v, vk: false } : v));
+      // vk is kept only when the address names it: without it, Vulkan is on by default
+      const v = { wl: host.query.get('wl') === '1' };
+      if (host.query.has('vk')) v.vk = host.query.get('vk') === '1';
+      if (v.vk !== undefined || v.wl) localStorage.setItem(K, JSON.stringify(v));
       else localStorage.removeItem(K);
     } else {
       const v = JSON.parse(localStorage.getItem(K) || 'null');
@@ -222,9 +225,7 @@ function tellGraphicsKept(host) {
   if (host.gfxKept)
     host.dim(
       '[graphics on: ' +
-        [host.query.get('vk') === '1' && 'Vulkan', host.query.get('wl') === '1' && 'windows']
-          .filter(Boolean)
-          .join(' + ') +
+        [vkAsked(host) && 'Vulkan', host.query.get('wl') === '1' && 'windows'].filter(Boolean).join(' + ') +
         ' (remembered from ?vk=1&wl=1; open with ?vk=0&wl=0 to turn it off)]',
     );
 }
