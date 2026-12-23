@@ -2,7 +2,7 @@ name: offline1
 # OFFLINE1: sw.js keeps the kernel, the Alpine image, overlay.tar and the page in the browser; second start from the cache, start without network.
 on:
   pull_request:
-    paths: ['sw.js', 'unkernel.js', 'app.js', 'app/**', 'index.html', 'tests/offline1.mjs', '.github/workflows/offline1.yml']
+    paths: ['sw.js', 'unkernel.js', 'uk-*.js', 'app.js', 'app/**', 'index.html', 'tests/offline1.mjs', '.github/workflows/offline1.yml']
   workflow_dispatch:
 concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
   group: offline1-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
@@ -18,7 +18,7 @@ jobs:
         with:
           node-version: 24
       - name: syntax
-        run: node --check tests/offline1.mjs && node --check sw.js && node --check unkernel.js
+        run: node --check tests/offline1.mjs && node --check sw.js && for f in unkernel.js uk-*.js; do node --check $f || exit 1; done
       - name: Playwright 1.65.1 (WebKit)
         timeout-minutes: 12
         uses: ./.github/actions/playwright

@@ -8,7 +8,7 @@ InkShell is a web page that runs Linux. There is no server part and no build ste
 
 ```mermaid
 flowchart LR
-  page["The page<br>index.html, app.js, app/"] --> engine["Engine glue<br>unkernel.js"]
+  page["The page<br>index.html, app.js, app/"] --> engine["Engine glue<br>unkernel.js, uk-*.js"]
   engine --> linux["Linux kernel and Alpine<br>vendor/unkernel/"]
   linux -->|"python3, grep, sh ..."| bridge["WebAssembly programs<br>inkwasi.js, wasi.js"]
 ```
@@ -58,12 +58,16 @@ Every test starts with a comment that says what it checks and how to run it, and
 | what the page does for `open`, `pbcopy`, `say`, `roomtest` | `app/mac-commands.js`, `app/roomtest.js` |
 | what happens after a failed start or a closed tab, and the notices | `app/start-safety.js`, `app/notices.js` |
 | what the page does with a message of the engine | `app.js` |
-| the start, disk, memory or saved session of Linux | `unkernel.js` |
-| the network | `relaymux.js`, `relay/` |
-| folders of the device under `/mnt` | `mnt-fs.js` |
-| how WebAssembly programs run | `inkwasi.js` (page side), `wasi-worker.js` and `wasi.js` (program side) |
+| the start of Linux, step by step | `unkernel.js` (`begin()`) |
+| its disks and swap, its saved session | `uk-disk.js`, `uk-session.js` |
+| its kernel options and console | `uk-kernel.js` |
+| which files, browser and address switches it uses | `uk-env.js` |
+| the network | `uk-relay.js`, `relaymux.js`, `relay/` |
+| reading files of Linux from the page, folders of the device under `/mnt` | `uk-files.js`, `mnt-fs.js` |
+| how WebAssembly programs run | `uk-programs.js` (set-up, Store), `inkwasi.js` (page side), `wasi-worker.js` and `wasi.js` (program side) |
 | offline use | `sw.js` |
-| windows and graphics | `wl.js` |
+| windows and graphics | `wl.js`, `uk-graphics.js` |
+| measurements and what the page knows about the device | `uk-measure.js` |
 | the monitor panel, `inkvideo`, `dl`, `js` | `monitor.js`, `inkvideo.js`, `dl.js`, `js.js` |
 | commands and files added to Alpine | `overlay/`, then run `sh overlay/build.sh` |
 | the WebAssembly builds of tools | `tools/wasm-tools/` |

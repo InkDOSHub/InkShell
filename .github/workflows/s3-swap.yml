@@ -4,7 +4,7 @@ name: S3 big swap on WebKit
 # swapped, slowdown vs RAM. tests/s3-swap.mjs, [CI-WebKit] only.
 on:
   pull_request:
-    paths: ['tests/s3-swap.mjs', '.github/workflows/s3-swap.yml', 'unkernel.js', 'overlay.tar', 'vendor/unkernel/unkernel.wasm']
+    paths: ['tests/s3-swap.mjs', '.github/workflows/s3-swap.yml', 'unkernel.js', 'uk-*.js', 'overlay.tar', 'vendor/unkernel/unkernel.wasm']
   workflow_dispatch:
 concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
   group: s3-swap-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
@@ -25,7 +25,7 @@ jobs:
       - uses: actions/setup-node@v5
         with: { node-version: 24 }
       - name: syntax
-        run: node --check tests/s3-swap.mjs && node --check unkernel.js && for f in app.js app/*.js; do node --check "$f" || exit 1; done
+        run: node --check tests/s3-swap.mjs && for f in app.js app/*.js unkernel.js uk-*.js; do node --check "$f" || exit 1; done
       - name: Playwright 1.65.1 (WebKit)
         timeout-minutes: 12
         uses: ./.github/actions/playwright
