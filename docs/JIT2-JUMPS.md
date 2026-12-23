@@ -88,3 +88,16 @@ Per step, on against off with a kernel switch in the same build, interleaved, me
 The bytes limit was 10% in the first draft. It is 25% now because the programs' whole compiled code is small and most of the rise is recompiling; the time gate decides.
 
 **No gain in time is promised.** Jumps between modules take 18-53% of the time in the shell loop and 36% or more in gzip (JIT-HOPS), so that is the ceiling.
+
+## Step 1 counted in the real engine (23/12)
+Patch 0007 (`kwemu.seats=N`, `tools/jit2/trial/`, not in the served bundle). `tests/jit-split/hops-prep.sh` and `hops.sh`, counting engine from run 51053418133, Node 24, warm part, median of 3 (range), smaller is better:
+
+| jumps to another module per 1000 guest instructions | sh loop | gzip | python3 |
+|---|---|---|---|
+| 16 seats (today) | 63.1 (62.6-65.2) | 85.5 (85.5-85.5) | 30.1 (28.1-34.0) |
+| 14 seats | 49.6 (49.3-52.0) | 10.0 (7.9-11.7) | 26.5 (26.1-27.2) |
+| 12 seats | 39.8 (38.3-42.2) | 6.9 (5.9-9.6) | 27.3 (25.1-29.7) |
+
+- sh and gzip fall as the model said. python3 at 12 seats overlaps with today, so it is not a gain.
+- Earlier times (V8 with tail calls, issue #694, comment 7953014892): only gzip got faster for certain, 7z looked slightly slower, and gzip's module bytes rose 51% at 14 seats (limit 25%).
+- **Not measured: time in the page.** `jit2-seats.yml` (RAW-SET and realbench, WebKit without tail calls) was stopped before it gave a result (run 51322910824). No decision on `seats` yet.
