@@ -2,7 +2,7 @@
 
 `libvulkan_kw.so` is the Vulkan driver (ICD) that guest programs load. It sends their Vulkan calls to the page's WebGPU renderer.
 
-- **Source:** the unkernel engine's [`vk/icd`](https://github.com/pithings/unkernel/tree/8c60aa603a3e57e385b2abc7217702faf9a6cf81/vk/icd), at the engine version InkShell vendors (8c60aa6, which is the same `vk/icd` as upstream 580e63d), plus `vk-scan.patch`, `vk-dedicated.patch`, `vk-scan2.patch`, `vk-json.patch`, `vk-bin.patch`, `vk-hot.patch`, `vk-hot2.patch`, `vk-hot3.patch`, `vk-submit-stats.patch`, `vk-win.patch` and `vk-lost.patch`.
+- **Source:** the unkernel engine's [`vk/icd`](https://github.com/pithings/unkernel/tree/8c60aa603a3e57e385b2abc7217702faf9a6cf81/vk/icd), at the engine version InkShell vendors (8c60aa6, which is the same `vk/icd` as upstream 580e63d), plus `vk-scan.patch`, `vk-dedicated.patch`, `vk-scan2.patch`, `vk-json.patch`, `vk-bin.patch`, `vk-hot.patch`, `vk-hot2.patch`, `vk-hot3.patch`, `vk-submit-stats.patch`, `vk-win.patch`, `vk-lost.patch` and `vk-callcost.patch`.
 - **License:** GPL-2.0-or-later (`LICENSE`). This is part of the GPL engine, kept in its own folder apart from InkShell's MIT code.
 - **Owner's decision (21/12):** "Faça essa parte sem precisar dos autores".
 
@@ -160,6 +160,27 @@ How much may be on its way to the page before a write waits: the smaller of the 
 - **Why:** in Vulkan a buffer without memory takes none, but WebGPU takes it at once. The CTS case `api.object_management.max_concurrent.buffer_storage_large` makes 2048 buffers of 16 MiB and binds none: 32 GiB. Chromium's GPU process has 16 GiB of addresses for this, so it ended, and every Vulkan program in the page lost its device.
 - **Waiting after a loss** needed no change here: all waits already gave `VK_ERROR_DEVICE_LOST`. The endless wait was in the page (`tools/patch-unkernel-vk.mjs`: no time limit on the browser's answer to a new program).
 - **Test:** `tests/vk-lost.mjs`.
+
+## What vk-callcost.patch changes (item ICD-CALLCOST)
+
+Recording a draw or a set bind costs less. What is sent does not change.
+
+- Room for a record is taken inline while the buffer has it, without a call.
+- Dynamic offsets and scissors, a few words each, are copied and compared word by word instead of with `memcpy` / `memcmp`.
+- One "changed" bit per set replaces the two version tables of `vk-hot2.patch`.
+- A set layout keeps its number of dynamic offsets.
+
+`tests/vk-icd-ab.mjs` runs two builds in one boot. Local headed Chromium, median of 8 runs, ns per call, smaller is better; the machine was noisy, so read the direction, not the exact ratio:
+
+| call | before | after |
+|---|---|---|
+| bind, same offset | 729 | 448 |
+| bind, new offset | 776 | 398 |
+| bind (new offset) + draw | 1675 | 1186 |
+| 2 binds, push, scissor, draw | 3073 | 2284 |
+
+- That is under 1 ms in a frame of 600 such draws. The submit is not touched.
+- The same test compares every message of both builds: compute work with readbacks, then a seeded random mix with descriptor writes, pipeline changes and up to 40 dynamic offsets.
 
 ## Build
 

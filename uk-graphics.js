@@ -221,7 +221,7 @@ function tellGraphicsKept(host) {
 // the disk) only when it differs; KWVK_WRITE_TRACK=0 gives the old behaviour.
 function installVulkanDriver(host) {
   if (host.query.get('vk') !== '1') return;
-  mirrorFetch(new URL('vendor/kwvk-icd/libvulkan_kw.so.gz?v=12', location.href))
+  mirrorFetch(new URL('vendor/kwvk-icd/libvulkan_kw.so.gz?v=13', location.href))
     .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error('icd ' + r.status))))
     .then(
       (b) =>
