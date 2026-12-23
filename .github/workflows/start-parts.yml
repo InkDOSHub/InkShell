@@ -1,17 +1,18 @@
 name: START-PARTS probe
-# Probe, not for merge: start time, main against itself and against two versions of PR 856, 20 rounds
+# Probe, not for merge: start time, main against itself and against two versions of PR 856, 40 rounds
 on:
   workflow_dispatch:
 jobs:
   probe:
-    name: probe ${{ matrix.what }} (${{ matrix.browser }})
+    name: probe ${{ matrix.what }} ${{ matrix.run }} (${{ matrix.browser }})
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
         browser: [webkit, chromium]
-        what: [main, after, early]
+        what: [main, after]
+        run: [1, 2]
     env: { BROWSER: '${{ matrix.browser }}' }
     steps:
       - uses: actions/checkout@v5
@@ -26,7 +27,7 @@ jobs:
       - name: Start time
         timeout-minutes: 25
         run: |
-          git worktree add -q --detach "$RUNNER_TEMP/old" a113bbf
-          case ${{ matrix.what }} in main) ref=a113bbf ;; after) ref=b91c9fb ;; early) ref=06b7732d1201978cde322b32cc4affca4d6cb171 ;; esac
+          git worktree add -q --detach "$RUNNER_TEMP/old" b8be149
+          case ${{ matrix.what }} in main) ref=b8be149 ;; after) ref=2de739f ;; esac
           git worktree add -q --detach "$RUNNER_TEMP/new" $ref
-          ROUNDS=20 OLD="$RUNNER_TEMP/old" NEW="$RUNNER_TEMP/new" timeout 1400 node tests/start-time.mjs
+          ROUNDS=40 DELAYS=0 OLD="$RUNNER_TEMP/old" NEW="$RUNNER_TEMP/new" timeout 1400 node tests/start-time.mjs
