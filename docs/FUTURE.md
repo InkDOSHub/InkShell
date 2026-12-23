@@ -18,3 +18,23 @@ stable and the owner asks. Each one starts with a measure, like any other item.
   a WebAssembly JIT, BSD), Box64/FEX (x86-64 on ARM, native only).
 - First step when the time comes: a measure item (a tiny x86-64 loop translated by hand or by an existing translator vs the
   same loop compiled to WebAssembly, on the iPhone).
+
+### Design update (owner, 23/12): Rosetta-like, one translation only
+
+- **Why:** the measures say two translations are the trap. `docs/briefs/X86-MEASURE.md` (20/12) has qemu-user x86 in the
+  guest at ~10x the guest's aarch64, which is itself ~10x a wasm build. Box64 inside the aarch64 guest would be the same two layers.
+  InkSoC (closed 14/12) emulated a whole PC and needed per-program fixes ("teaching each reader a new language").
+- **The shape:** x86-64 straight to WebAssembly, nothing in between, in three parts:
+  1. **At install:** translate everything that can be found statically in the program and save it (like Rosetta 2 ahead of time).
+  2. **JIT fallback:** while it runs, translate on the spot the code that only exists then: unpacked or protected code,
+     code the program generates, jump targets that the install pass missed.
+  3. **Keep:** what the JIT translated is saved too, so the next start is ready (like Box64's DynaCache). This follows the disk
+     rule: write once, never rewrite what did not change.
+- **Only the program's code is translated** (Hangover's model). Wine, DXVK, Mesa and the C library stay ordinary programs of our
+  aarch64 guest, or catalog wasm. The new piece is the bridge between translated game code and those libraries.
+- **Reuse:** the back half (emitting and optimizing WebAssembly, the cache) is JIT2's. The new part is an x86-64 reader:
+  decoding, flags, the x86 memory order.
+- **Graphics are shared:** every Windows game path goes DirectX → DXVK/VKD3D → Vulkan → WebGPU (EXE-WEB, SteamOS-like). The Vulkan
+  work (VK-ON, VK-DEFAULT) is needed whichever CPU path wins.
+- **First measure, after VK-DEFAULT:** one small x86-64 loop translated ahead of time to wasm vs the same loop built for wasm, on the
+  iPhone. Worth going on if it is near 2x the wasm build. The owner's bar stays "up to 3x native".
