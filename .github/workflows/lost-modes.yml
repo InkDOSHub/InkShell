@@ -1,0 +1,25 @@
+name: LOST-MODES permissions, owner and dates of files through the WebAssembly programs
+# zip, unzip, patch, tar, gzip, bzip2, zstd, xz, python3 and git of the catalog in an unkernel guest under Node: tests/lost-modes.mjs
+on:
+  pull_request:
+    paths: ['wasi-files.js', 'wasi-linux.js', 'wasi-paths.js', 'wasi-spawn.js', 'wasi-stats.js', 'tools/inkwasi/**', 'overlay/etc/inksoc/wasm-catalog', 'tests/lost-modes.mjs', '.github/workflows/lost-modes.yml']
+  workflow_dispatch:
+env:
+  UK_VERSION: 0.3.0-261211-8c60aa6
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: lost-modes-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
+jobs:
+  lost-modes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: unkernel from npm (pinned version)
+        run: npm i --no-audit --no-fund --no-save --no-package-lock unkernel@$UK_VERSION
+      - name: catalog files (sha256 checked) + overlay into the mount folder
+        run: timeout 300 sh tests/m3-prep.sh $RUNNER_TEMP/m3 zip unzip patch tar gzip bzip2 zstd xz python3 py3-pip git
+      - name: permissions, owner and dates in the guest
+        run: timeout 300 node --experimental-wasm-exnref --experimental-wasm-jspi tests/lost-modes.mjs $RUNNER_TEMP/m3

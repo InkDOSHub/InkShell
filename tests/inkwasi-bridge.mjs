@@ -477,7 +477,7 @@ async function workers() {
 
 async function failures() {
   await check(
-    'a Worker that did not start is tried again after 200, 800 and 2000 ms, then the program ends',
+    'a Worker that did not start is tried again after 200, 800 and 2000 ms, then the program ends and says so',
     async () => {
       const bridge = new Bridge();
       FakeWorker.refuse = 100;
@@ -491,8 +491,8 @@ async function failures() {
         seen.push(tries());
       }
       return [
-        [seen, guest.exit, bridge.stats.restarts, bridge.stats.lost, bridge.stats.running],
-        [[1, 2, 2, 3, 3, 4], 134, 3, 4, 0],
+        [seen, guest.exit, guest.said, bridge.stats.restarts, bridge.stats.lost, bridge.stats.running],
+        [[1, 2, 2, 3, 3, 4], 134, 'inkwasi: the browser did not start this program (refused)\n', 3, 4, 0],
       ];
     },
   );

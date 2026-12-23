@@ -1,0 +1,33 @@
+name: OFFLINE-GREP
+# grep, sort, gzip and the other programs that BusyBox has too, on the page, when their module cannot be fetched: BusyBox answers,
+# and the WebAssembly ones are back when the network is. tests/offline-grep.mjs
+on:
+  pull_request:
+    paths: ['inkwasi-busybox.js', 'inkwasi-module.js', 'uk-programs.js', 'tools/inkwasi/inkfast.c', 'overlay/usr/local/sbin/inksoc-uk-setup', 'overlay/usr/local/sbin/inksoc-tool-links', 'tests/offline-grep.mjs', '.github/workflows/offline-grep.yml']
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: offline-grep-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
+jobs:
+  offline-grep:
+    name: offline-grep (${{ matrix.browser }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix: { browser: [webkit, chromium] }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: Playwright 1.65.1
+        timeout-minutes: 12
+        uses: ./.github/actions/playwright
+        with:
+          browsers: ${{ matrix.browser }}
+      - name: No network, a silent network, the network back
+        timeout-minutes: 8
+        env:
+          BROWSER: ${{ matrix.browser }}
+        run: timeout 450 node tests/offline-grep.mjs
