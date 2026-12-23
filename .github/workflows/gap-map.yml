@@ -1,0 +1,38 @@
+name: GAP-MAP
+# Where the time of realbench goes in WebKit, as parts that add up to the total (tests/gap-map.mjs), next to native Linux
+# on the same machine. It runs by hand, or when the measurement itself changes.
+on:
+  push:
+    paths: ['tests/real-headers.mjs', 'tests/gap-map.mjs', '.github/workflows/gap-map.yml']
+  workflow_dispatch:
+    inputs:
+      rounds: { description: 'rounds', default: '5' }
+permissions: { contents: read }
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: gap-map-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
+jobs:
+  map:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: Lua source and the native container
+        run: |
+          timeout 120 curl -fsSL --retry 3 -o $RUNNER_TEMP/lua.tgz https://www.lua.org/ftp/lua-5.4.6.tar.gz
+          printf 'FROM alpine:3.24\nRUN apk add -q git python3 sqlite clang diffutils\n' | docker build -q -t gap-native -
+      - name: WebKit
+        timeout-minutes: 15
+        run: |
+          mkdir -p $RUNNER_TEMP/pw && cd $RUNNER_TEMP/pw
+          npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit
+      - name: realbench, native and in WebKit, in turns
+        env:
+          PW: '${{ runner.temp }}/pw/node_modules/playwright/index.mjs'
+          BROWSER: webkit
+          LUA_TGZ: '${{ runner.temp }}/lua.tgz'
+          ROUNDS: "${{ inputs.rounds || '5' }}"
+          NATIVE: 'docker run --rm -v $RB:/rb:ro -v $LUA_TGZ:/lua.tgz:ro -e REALBENCH_TGZ=/lua.tgz gap-native sh /rb'
+        run: timeout 4800 node tests/gap-map.mjs
