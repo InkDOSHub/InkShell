@@ -4,10 +4,13 @@ name: AS1 a-Shell tools on unkernel
 # differences from the Linux tools are printed as listed gaps. tests/as1-ashell.mjs
 on:
   push:
-    paths: ['wasi.js', 'tests/as1-ashell.mjs', '.github/workflows/as1-ashell.yml', 'overlay/etc/inksoc/wasm-catalog']
+    paths: ['wasi.js', 'wasi-*.js', 'tests/as1-ashell.mjs', '.github/workflows/as1-ashell.yml', 'overlay/etc/inksoc/wasm-catalog']
   workflow_dispatch:
 env:
   UK_VERSION: 0.3.0-261211-8c60aa6
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: as1-ashell-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
 jobs:
   as1:
     runs-on: ubuntu-latest

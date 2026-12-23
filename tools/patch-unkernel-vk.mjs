@@ -606,11 +606,14 @@ function askGpu(what, ask) {
 }
 async function probeCanvas(gpu) {`);
 once('\t\tconst adapter = await gpu.requestAdapter();\n\t\tif (!adapter) return "no adapter for the probe";\n\t\tdev = await adapter.requestDevice();',
-  '\t\tconst adapter = await askGpu("requestAdapter()", () => gpu.requestAdapter());\n\t\tif (!adapter) return "no adapter for the probe";\n\t\tdev = await askGpu("requestDevice()", () => adapter.requestDevice());');
+  '\t\tconst adapter = await askGpu("requestAdapter()", () => gpu.requestAdapter());\n' +
+    '\t\tif (!adapter) return "no adapter for the probe";\n\t\tdev = await askGpu("requestDevice()", () => adapter.requestDevice());');
 once('adapter = await gpu.requestAdapter(opts.powerPreference ? { powerPreference: opts.powerPreference } : void 0) ?? void 0;',
   'adapter = await askGpu("requestAdapter()", () => gpu.requestAdapter(opts.powerPreference ? { powerPreference: opts.powerPreference } : void 0)) ?? void 0;');
 once('\t\t\t\tdevice = await adapter.requestDevice({\n\t\t\t\t\trequiredFeatures: [...adapter.features],\n\t\t\t\t\trequiredLimits\n\t\t\t\t});',
-  '\t\t\t\tdevice = await askGpu("requestDevice()", () => adapter.requestDevice({\n\t\t\t\t\trequiredFeatures: [...adapter.features],\n\t\t\t\t\trequiredLimits\n\t\t\t\t}));');
-once('\t\t\tthis.#log(`[host] vk: no renderer: ${msg}`);\n', '\t\t\tthis.#log(`[host] vk: no renderer: ${msg}`);\n\t\t\tif (!this.#prep.opts.device) this.#renderer = void 0;\n');
+  '\t\t\t\tdevice = await askGpu("requestDevice()", () => adapter.requestDevice({\n' +
+    '\t\t\t\t\trequiredFeatures: [...adapter.features],\n\t\t\t\t\trequiredLimits\n\t\t\t\t}));');
+once('\t\t\tthis.#log(`[host] vk: no renderer: ${msg}`);\n',
+  '\t\t\tthis.#log(`[host] vk: no renderer: ${msg}`);\n\t\t\tif (!this.#prep.opts.device) this.#renderer = void 0;\n');
 fs.writeFileSync(f, s);
 console.log(`${f}: ICD-BIN binary command records, CTS-CRASH device losts (groups A-F), VK-LOST-HANG`);

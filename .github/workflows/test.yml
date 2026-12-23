@@ -9,8 +9,8 @@ on:
   pull_request:
     paths-ignore: ['**.md', 'docs/**', 'LICENSE*', 'THIRD_PARTY_LICENSES*', '.github/prints/**']
   workflow_dispatch:
-concurrency: # a new push to the same PR stops the older run
-  group: test-${{ github.event.pull_request.number || github.ref }}
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: test-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
   cancel-in-progress: true
 jobs:
   test:
@@ -29,6 +29,9 @@ jobs:
       - name: a WebAssembly program that cannot start ends with a message (INKWASI-FAIL)
         timeout-minutes: 2
         run: set -o pipefail; node tests/inkwasi-fail.mjs 2>&1 | tee -a test.log
+      - name: sockets, mv between disks, a-Shell calls and /dev/inksoc of WebAssembly programs (TIDY)
+        timeout-minutes: 2
+        run: set -o pipefail; node tests/wasi-parts.mjs 2>&1 | grep -v '^OK   ' | tee -a test.log
       - name: answered WebAssembly calls leave the memory (REPLY-MEM)
         timeout-minutes: 2
         run: set -o pipefail; node --expose-gc tests/reply-mem.mjs 2>&1 | tee -a test.log
@@ -53,6 +56,8 @@ jobs:
         run: |
           if [ -n "${{ github.base_ref }}" ]; then export BASE=origin/${{ github.base_ref }}; fi
           node tools/check-versions.mjs
+      - name: Workflows stop superseded runs and do not run twice (CI-DIET)
+        run: node tools/check-workflows.mjs
       - name: Check overlay/etc/inksoc/wasm-catalog
         run: sh tools/check-wasm-catalog.sh
       - name: overlay.tar matches overlay/
@@ -87,8 +92,10 @@ jobs:
         timeout-minutes: 3
         run: timeout 150 sh tools/vendor-unkernel.sh --check
       - name: Playwright (Chromium with JSPI)
-        run: |
-          npm i -s --no-save --no-package-lock playwright@1.55.0 && npx playwright install --with-deps chromium
+        uses: ./.github/actions/playwright
+        with:
+          browsers: chromium
+          version: 1.55.0
       - name: SEC3 ?wisp= guard (wss only, banner for a custom relay) [CI-Chromium]
         timeout-minutes: 6
         run: timeout 300 node tests/sec3-wisp.mjs
@@ -121,7 +128,9 @@ jobs:
         with:
           node-version: 24
       - name: Playwright 1.65.1 (WebKit)
-        run: timeout 400 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
+        uses: ./.github/actions/playwright
+        with:
+          browsers: webkit
       - name: B2/B3 overlay on a file-list mount + Save changes in WebKit [CI-WebKit]
         timeout-minutes: 8
         env:

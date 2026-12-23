@@ -91,7 +91,7 @@ WebAssembly tail calls make the engine faster (owner's iPhone, Safari 27.3: 12-2
 - **If the tab closes**, that is the answer. Step 2 must then say `OFF ... the page died while Linux was starting` (or `running`) and work normally.
 - **The saved Linux is not touched** (`data=0`, as in gfxtest). A crash stores one small setting, `inkshell-tails`; the memory setting stays as it is.
 
-**Who runs with tail calls off, and why** (rules in `app.js`, `tails`; the default is the constant `TAILS_IOS`):
+**Who runs with tail calls off, and why** (rules in `app/start-safety.js`, `tails`; the default is the constant `TAILS_IOS`):
 
 | Device | Tail calls today | With `?jittail=auto`, or once `TAILS_IOS` is true |
 |---|---|---|
@@ -105,3 +105,20 @@ WebAssembly tail calls make the engine faster (owner's iPhone, Safari 27.3: 12-2
 - `?jittail=0` (off) and `?jittail=2` (on) win over all of this, on any device.
 - A tab closed in the background does not count, while starting or running: iOS does that every day to free memory. A tab closed on the screen for lack of memory does count, because the page cannot tell the two apart; the cost is only speed.
 - CI: `tests/jittail-ios.mjs` (workflow JITTAIL-IOS) kills the page's process, in WebKit and Chromium, with an iPad's user agent. CI is not an iPad: whether tail calls crash there is only known on the device.
+
+## The lab: a list of tests with one tap (`?lab=1`, item WEBKIT-LAB)
+
+Open `https://inkdoshub.github.io/InkShell/?lab=1` on the device, close other InkShell tabs, plug it in, tap **Start** and leave the page on the screen. The page reloads between tests. At the end tap **Copy** and paste the text; **Clear** deletes what the lab stored.
+
+| Address | List |
+|---|---|
+| `?lab=1` | the full list, about 15 minutes: Alpine's own programs with the default engine, `?jit2=1` and `?jittail=auto` (three starts each, in turns), realbench with default and `?jit2=1` (two starts each, two rounds per start), `gfxtest` twice |
+| `?lab=short` | each of them once |
+
+- **Alpine's own programs** (gzip, python3, sqlite3, 7zz, tcc; `apk add --native`, into RAM, needs the network) and BusyBox (shell, awk, grep, sort) are what the engine's JIT runs. realbench mostly runs the WebAssembly catalog, which the browser compiles: it shows whether something got worse, it does not judge the JIT.
+- **realbench without its `build` step:** clang needs about 155 MB of room, and with the lab's disk in memory a Linux of 320 MB (Safari's default) does not have it. The report says so for that test; its totals compare only with others without `build`.
+- **Report:** ms, smaller is better; median, lowest and highest. The first run after each start is listed apart. The shell runs 24 times per start and every time is listed in order. On an iPhone or iPad `default` has tail calls off (the report says so), so `jittail` against `default` is on against off. `engine proven` = `uname -v` names another kernel with `?jit2=1`.
+- **A tab that the browser closes** is counted: the test runs once more, then it is "tab ended twice" and not run again with that setting. The 4th death stops the list.
+- **Not touched:** the saved Linux (`data=0`), the settings and marks in localStorage (the page sees an empty one; only `inkshell-lab` is written). Programs the lab put in the browser's cache are deleted at the end.
+- **Do not trust** a test marked "the page was hidden": the browser slows down a page that is not on the screen.
+- `?jittail=auto` changes something on an iPhone/iPad only; elsewhere the report says it is the same engine as the default.

@@ -5,10 +5,14 @@ on:
   push:
     branches: ['claude/raw-set-*']
     paths: ['tests/raw-set.mjs', 'tests/raw-set/**', '.github/workflows/raw-set.yml']
+  workflow_call: # nightly.yml
   workflow_dispatch:
     inputs:
       variants: { description: 'default, jit2', default: 'default,jit2' }
       reps: { description: 'repeats per program', default: '3' }
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: raw-set-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
 jobs:
   raw-set:
     strategy:

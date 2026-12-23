@@ -18,11 +18,13 @@ P=$T/package
 node tools/patch-unkernel-opfs.mjs "$P/dist/web.mjs"
 # item ICD-BIN: the Vulkan renderer takes the guest ICD's binary command records (tools/patch-unkernel-vk.mjs)
 node tools/patch-unkernel-vk.mjs "$P/dist/_chunks/core.mjs"
+# item APK-SLOW: a list of Wisp relays is an order, not a race (both copies of the SDK's connect)
+node tools/patch-unkernel-relay.mjs "$P/dist/web.mjs" "$P/dist/_chunks/core.mjs"
 FILES="web.mjs _chunks/core.mjs _chunks/client.mjs _chunks/vk-host.mjs _chunks/vk-shader.mjs unkernel.wasm kwvk-naga.wasm" # kwvk-naga.wasm: item VK-ON, the guest Vulkan shader translator (loaded on the first Vulkan program, ?vk=1)
 # item UK-UPDATE: the SDK files import each other with ?v=<version date-hash> (sw.js keeps unversioned files until UPDATE)
-# the tag has a suffix for each change of our patches (.b1: ICD-BIN, .b2: CTS-CRASH depth/stencil copies, .b3: CTS-CRASH groups B-F, .b4: VK-LOST-HANG), so pages load the patched chunks, not a kept copy
-TAG=${V#*-}.b4
-grep -q "?v=$TAG'" unkernel.js || { echo "unkernel.js: the ?vk=1 prefetch must name ?v=$TAG (offline windows, item WL-OFFLINE)" >&2; exit 1; }
+# the tag has a suffix for each change of our patches (.b1: ICD-BIN, .b2: CTS-CRASH depth/stencil copies, .b3: CTS-CRASH groups B-F, .b4: APK-SLOW relay order, .b5: VK-LOST-HANG), so pages load the patched chunks, not a kept copy
+TAG=${V#*-}.b5
+grep -q "?v=$TAG'" uk-graphics.js || { echo "uk-graphics.js: the ?vk=1 prefetch must name ?v=$TAG (offline windows, item WL-OFFLINE)" >&2; exit 1; }
 node tools/patch-unkernel-version.mjs "$TAG" $(for f in $FILES; do case $f in *.mjs) echo "$P/dist/$f";; esac; done)
 if [ "$1" = --check ]; then
   for f in $FILES; do

@@ -3,10 +3,13 @@ name: AS2 gawk on unkernel
 # InkShell's bridge (inkwasi.js + wasi.js): system(), pipes and files; compared with Alpine's own gawk. tests/as2-gawk.mjs
 on:
   push:
-    paths: ['wasi.js', 'tests/as2-gawk.mjs', '.github/workflows/as2-gawk.yml', 'overlay/etc/inksoc/wasm-catalog']
+    paths: ['wasi.js', 'wasi-*.js', 'tests/as2-gawk.mjs', '.github/workflows/as2-gawk.yml', 'overlay/etc/inksoc/wasm-catalog']
   workflow_dispatch:
 env:
   UK_VERSION: 0.3.0-261211-8c60aa6
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: as2-gawk-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
 jobs:
   as2:
     runs-on: ubuntu-latest

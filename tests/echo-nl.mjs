@@ -49,7 +49,7 @@ try {
     // the typed line: from the prompt row to the row before the output
     const i0 = before.o.findIndex((r) => r.t.includes('printf')), lines = before.o.slice(i0).filter((r, i, a) => i === 0 || r.t || a.slice(i).some((x) => x.t));
     const hard = lines.slice(1).filter((r) => r.t && !r.w).length;
-    // what the copy key gives (wrapped rows joined, as app.js does): the command must be one line
+    // what the copy key gives (wrapped rows joined, as app/keys.js does): the command must be one line
     const copied = await p.evaluate(() => { const b = term.buffer.active, o = []; for (let i = 0; i < b.length; i++) { const l = b.getLine(i); const t = l.translateToString(true); if (l.isWrapped && o.length) o[o.length - 1] += t; else o.push(t); } return o.join('\n'); });
     const one = copied.split('\n').some((l) => l.endsWith(CMD));
     console.log(`--- ${name}: cols ${before.cols}\n` + lines.map((r) => `${r.w ? 'w' : 'H'}|${r.t}`).join('\n'));

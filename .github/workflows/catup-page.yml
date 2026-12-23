@@ -3,8 +3,11 @@ name: CATUP-PAGE
 # or onetrue-awk (WebAssembly) as awk. code=main is the page live now; code=pr is this branch.
 on:
   pull_request:
-    paths: ['tests/catup-page.mjs', '.github/workflows/catup-page.yml', 'inkwasi.js', 'overlay/usr/local/bin/apk', 'unkernel.js']
+    paths: ['tests/catup-page.mjs', '.github/workflows/catup-page.yml', 'inkwasi.js', 'overlay/usr/local/bin/apk', 'unkernel.js', 'uk-*.js']
   workflow_dispatch:
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: catup-page-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
 jobs:
   catup-page:
     runs-on: ubuntu-24.04
@@ -37,7 +40,9 @@ jobs:
           printf '%s\t%s\tawk.wasm\n' "$s" "$z" >> catalog/mirror.txt
       - name: Playwright 1.65.1 (WebKit)
         timeout-minutes: 12
-        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
+        uses: ./.github/actions/playwright
+        with:
+          browsers: webkit
       - name: CATUP-PAGE [CI-WebKit]
         timeout-minutes: 12
         shell: bash

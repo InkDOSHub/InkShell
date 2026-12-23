@@ -1,15 +1,14 @@
 name: GFXTEST the owner's iPhone test (?vkwin, ?jittail) in WebKit
 # Item ICD-VKWIN: tests/gfxtest.mjs opens the addresses without the saved disk of docs/DEVICE-CHECK.md and runs `sh /run/gfxtest` in the terminal.
 on:
-  push:
-    branches: ['claude/icd-win-*']
-    paths: ['bench/gfxtest/**', 'tests/gfxtest.mjs', '.github/workflows/gfxtest.yml', 'vendor/unkernel/web.mjs']
   pull_request:
     paths: ['bench/gfxtest/**', 'tests/gfxtest.mjs', '.github/workflows/gfxtest.yml', 'vendor/unkernel/web.mjs']
   workflow_dispatch:
     inputs:
       browser: { description: 'webkit or chromium', default: 'webkit' }
-concurrency: { group: 'gfxtest-${{ github.ref }}', cancel-in-progress: true }
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: gfxtest-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
 jobs:
   gfxtest:
     runs-on: ubuntu-24.04

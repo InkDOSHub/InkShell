@@ -3,10 +3,13 @@ name: OPEN-READ small files in one bridge call
 # realbench's backup step, before (INK_NOOPENREAD=1) vs after, outputs identical and equal to BusyBox. tests/open-read.mjs. [Node]
 on:
   push:
-    paths: ['tests/open-read.mjs', '.github/workflows/open-read.yml', 'wasi.js', 'tools/inkwasi/**', 'overlay/usr/lib/inksoc/inkwasi']
+    paths: ['tests/open-read.mjs', '.github/workflows/open-read.yml', 'wasi.js', 'wasi-*.js', 'tools/inkwasi/**', 'overlay/usr/lib/inksoc/inkwasi']
   workflow_dispatch:
 env:
   UK_VERSION: 0.3.0-261211-8c60aa6
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: open-read-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
 jobs:
   open-read:
     runs-on: ubuntu-latest
