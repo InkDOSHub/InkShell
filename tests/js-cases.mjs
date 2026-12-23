@@ -248,6 +248,8 @@ export async function runCases(exec) {
     const outOk = out instanceof RegExp ? out.test(got.stdout) : got.stdout === out;
     const errorOk = err instanceof RegExp ? err.test(got.stderr) : err ? got.stderr.includes(err) : got.stderr === '';
     const wrong = [];
+    // the stack of an error names the lines of the script, not those of InkShell
+    if (/js(-modules)?\.js|wasi/.test(got.stderr)) wrong.push(`InkShell's own files in ${JSON.stringify(got.stderr)}`);
     if (!outOk) wrong.push(`output ${JSON.stringify(got.stdout)}, expected ${out}`);
     if (!errorOk) wrong.push(`standard error ${JSON.stringify(got.stderr)}, expected ${err || 'nothing'}`);
     if (got.exitCode !== code) wrong.push(`exit code ${got.exitCode}, expected ${code}`);

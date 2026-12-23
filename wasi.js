@@ -144,7 +144,7 @@ export function runWasi(x, pid, opts = {}) {
 const JS = {
   dl: () => import('./dl.js?v=2'),
   inkvideo: () => import('./inkvideo.js?v=3'),
-  js: () => import('./js.js?v=2'),
+  js: () => import('./js.js?v=3'),
 };
 export function jsProgram(bytes) {
   if (bytes.length > 64 || bytes[8] !== 0 || bytes[9] !== bytes.length - 10) return null;

@@ -10,7 +10,7 @@ import './wasi-paths.js?v=1';
 import './wasi-spawn.js?v=1';
 import './wasi-stats.js?v=1';
 import './wasi-system.js?v=1';
-import { runModule, parseInfo, Exit } from './wasi.js?v=59';
+import { runModule, parseInfo, Exit } from './wasi.js?v=62';
 
 const node =
   typeof process !== 'undefined' && !!(process.versions && process.versions.node) && typeof self === 'undefined';
