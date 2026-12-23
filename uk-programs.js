@@ -2,11 +2,11 @@
    their modules on this site, and runs the Store. */
 import { mirrorFetch, kernelUrl, DISTRO, CONSOLE_USER } from './uk-env.js?v=5';
 
-const OVERLAY = new URL('overlay.tar?v=202', location.href).href;
-const MIRROR_TXT = new URL('catalog/mirror.txt?v=10', location.href).href;
+const OVERLAY = new URL('overlay.tar?v=203', location.href).href;
+const MIRROR_TXT = new URL('catalog/mirror.txt?v=11', location.href).href;
 
 /* what answers the programs' calls: loaded while Linux is being set up for them, not before the prompt */
-const loadBridge = () => import('./inkwasi.js?v=70');
+const loadBridge = () => import('./inkwasi.js?v=71');
 
 /* item M11d: catalog/mirror.txt (SHA256 TAB SIZE TAB PATH) -> Map sha256 -> { size, url }; its text goes to the guest */
 async function mirrorList() {
@@ -53,7 +53,7 @@ export async function keepFiles(engine, shaKeep) {
                 WORKER_URL.href,
                 // a program's Worker asks for these by itself, the page never does
                 ...[
-                  'wasi-worker.js?v=142',
+                  'wasi-worker.js?v=143',
                   'dl.js?v=3',
                   'inkvideo.js?v=5',
                   'inkvideo-read.js?v=2',
@@ -370,7 +370,7 @@ export async function setUpPrograms(host) {
       : {}),
     prof: /[?&]wasiprof=1/.test(location.search),
     profOut: /[?&]wasiprof=1/.test(location.search) ? (x) => host.dim(x) : null,
-    wasiWorkerUrl: new URL('wasi-worker.js?v=142', location.href).href,
+    wasiWorkerUrl: new URL('wasi-worker.js?v=143', location.href).href,
     log: (x) => console.log('[inkwasi] ' + x),
   });
   host.info.wasi = sw ? 'ready' : 'no service worker';

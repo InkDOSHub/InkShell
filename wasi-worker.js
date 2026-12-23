@@ -5,14 +5,14 @@
    worker, which makes it a Linux call of the program's process: the engine keeps running meanwhile.
    A JS program (wasi.js jsProgram: inkvideo, which uses this Worker's WebCodecs) may end asynchronously. */
 // all files at once, not one after the other: this Worker starts with every program
-import './wasi-files.js?v=5';
-import './wasi-linux.js?v=5';
+import './wasi-files.js?v=6';
+import './wasi-linux.js?v=6';
 import './wasi-module.js?v=2';
-import './wasi-paths.js?v=5';
-import './wasi-spawn.js?v=5';
-import './wasi-stats.js?v=5';
-import './wasi-system.js?v=5';
-import { runModule, parseInfo, pack, unpack, Exit } from './wasi.js?v=68';
+import './wasi-paths.js?v=6';
+import './wasi-spawn.js?v=6';
+import './wasi-stats.js?v=6';
+import './wasi-system.js?v=6';
+import { runModule, parseInfo, pack, unpack, Exit } from './wasi.js?v=69';
 
 onmessage = async (ev) => {
   const { pid, sid, info, bytes, key, module, base, size, slots, spawn, prof: dbg } = ev.data;

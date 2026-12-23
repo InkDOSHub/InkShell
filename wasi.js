@@ -38,15 +38,15 @@
 //   wasi-spawn.js   other processes, through "/dev/inksoc"
 //   wasi-system.js  arguments, clock, random numbers, poll, terminal
 //   wasi-module.js  what is known of a WebAssembly file: keys, compiled modules, its folder pointer
-import { fileCalls } from './wasi-files.js?v=5';
-import { createRun, Exit, NR, sys } from './wasi-linux.js?v=5';
+import { fileCalls } from './wasi-files.js?v=6';
+import { createRun, Exit, NR, sys } from './wasi-linux.js?v=6';
 import { cacheModule, genKey, hasExnref, modCache, slotCache, slotOf } from './wasi-module.js?v=2';
-import { askFirstAnswers, openStartFolders, pathCalls } from './wasi-paths.js?v=5';
-import './wasi-spawn.js?v=5'; // for wasi-files.js and wasi-system.js: named here so that all files load at once
-import { statCalls } from './wasi-stats.js?v=5';
-import { complain, exit, setFolderInMemory, systemCalls, terminalCalls } from './wasi-system.js?v=5';
+import { askFirstAnswers, openStartFolders, pathCalls } from './wasi-paths.js?v=6';
+import './wasi-spawn.js?v=6'; // for wasi-files.js and wasi-system.js: named here so that all files load at once
+import { statCalls } from './wasi-stats.js?v=6';
+import { complain, exit, setFolderInMemory, systemCalls, terminalCalls } from './wasi-system.js?v=6';
 
-export { Exit } from './wasi-linux.js?v=5';
+export { Exit } from './wasi-linux.js?v=6';
 export {
   cacheModule,
   cwdSlot,

@@ -21,7 +21,7 @@ import {
   sys,
   textAt,
   u8,
-} from './wasi-linux.js?v=5';
+} from './wasi-linux.js?v=6';
 
 const FILE_MAX = 65536; // OPEN-READ: the longest file that comes with its open
 

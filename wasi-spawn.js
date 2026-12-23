@@ -32,8 +32,8 @@ import {
   newFd,
   sys,
   textAt,
-} from './wasi-linux.js?v=5';
-import { setMode, setOwner } from './wasi-paths.js?v=5';
+} from './wasi-linux.js?v=6';
+import { setMode, setOwner } from './wasi-paths.js?v=6';
 
 const failed = (r, msg) => ({ error: errno(r), msg });
 const O_CLOEXEC = 0x80000;
