@@ -112,7 +112,7 @@ const NAMES = 'cd /root/fill; find . | sort | tr "\\n" "\\0" | xargs -0 stat -c 
 const FILL =
   'mkdir -p /root/fill/mine; cd /root/fill; cp -a /usr/bin /usr/sbin /usr/lib /etc . 2>/dev/null; echo secret > mine/key; chmod 600 mine/key; ' +
   'echo run > mine/run; chmod 4755 mine/run; chown 1000:100 mine/key; ln mine/run mine/hard; ln -s ../mine/key "mine/a link"; mkdir -m 1777 mine/tmp; ' +
-  `touch -d "2001-02-03 04:05:06" mine/key; seq -w 1 ${(MB * 1048576) / 8} > big; sync`;
+  `touch -d "2001-02-03 04:05:06" mine/key; head -c ${MB * 1048576} /dev/urandom > big; sync`;
 // sw.js keeps the worker that it got: forget its files
 const forget = (p) =>
   p.evaluate(async () => {
@@ -165,52 +165,45 @@ const cutMove = async (noted) => {
 const fill = async () => {
   const t = await open('&dataopfs=0');
   await run(t.p, FILL);
-  await run(t.p, `${NAMES} > /root/fill.names; sync`);
   const list = await run(t.p, LIST),
     { blocks } = await state(t.p);
+  detail = await sums(t.p);
   await close(t.p);
   return { list, blocks };
 };
 const cutRight = (s, had) => s.mark === 'migrating' && !s.whole && s.blocks >= had.blocks;
-// every file as before? If not, say what differs, and whether a second look says the same
+const PART = `cd /root/fill; B=/bin/busybox; $B find . -type f | $B sort | $B tr "\\n" "\\0" | $B xargs -0 $B sha256sum; i=0; while [ $i -lt ${MB} ]; do echo "$($B dd if=big bs=1048576 skip=$i count=1 2>/dev/null | $B sha256sum | $B cut -c1-64)  big.$i"; i=$((i+1)); done`;
+const FIRST = 'cd /root/fill; find . -type f | sort | tr "\\n" "\\0" | xargs -0 sha256sum 2>&1';
+let detail;
+const sums = async (p) => ({ busybox: await run(p, PART), again: await run(p, LIST), plain: await run(p, FIRST) });
+const lines = (a, b) => { const B = new Set(b.split('\n')); return a.split('\n').filter((x) => !B.has(x)).slice(0, 12).join('\n') || '(none)'; };
 const same = async (p, had) => {
   const now = await run(p, LIST);
+  console.log(`  same page: LIST twice ${detail.again === had.list ? 'the same' : 'DIFFERENT\n' + had.list + '\n--\n' + detail.again}`);
   if (now === had.list) return true;
-  const diff = await run(p, `${NAMES} > /tmp/names; /bin/busybox diff /root/fill.names /tmp/names | head -n 12`);
-  const again = (await run(p, LIST)) === had.list;
-  console.log(
-    `  before:\n${had.list}\n  now:\n${now}\n  a second look: ${again ? 'as before' : 'differs too'}\n${diff}`,
-  );
+  const d = await sums(p);
+  console.log(`MISMATCH had\n${had.list}\nnow\n${now}\nnow again ${d.again === now}`);
+  for (const k of ['busybox', 'plain']) console.log(`[${k}] before, not now:\n${lines(detail[k], d[k])}\n[${k}] now, not before:\n${lines(d[k], detail[k])}`);
+  console.log(`before, busybox against plain:\n${lines(detail.plain, detail.busybox)}\nnow, busybox against plain:\n${lines(d.plain, d.busybox)}`);
   return false;
 };
 const REFUSED = /could not be read|could not be opened/;
 const flat = (t) => t.screen.replace(/\s+/g, ' ');
-// MOVE-DIAG: what differs, and where
-const SUMS = 'cd /root/fill; find . -type f | sort | tr "\\n" "\\0" | xargs -0 sha256sum';
-const where = fs.readFileSync('tests/move-diag.sh', 'utf8').replace('LINES', String((MB * 1048576) / 8));
-const ROUNDS = +(process.env.ROUNDS || 3);
 try {
-  for (let i = 0; i < ROUNDS; i++)
-    for (const kind of ['reopen', 'move', 'cut']) {
-      await newBrowser();
-      const f = await open('&dataopfs=0');
-      await run(f.p, FILL);
-      await run(f.p, `${SUMS} > /root/fill.sums; sync`);
-      const had = await run(f.p, LIST);
-      if (process.env.BREAK) await run(f.p, 'cd /root/fill; dd if=/dev/zero of=big bs=4096 seek=700 count=2 conv=notrunc; dd if=/dev/zero of=bin/busybox bs=1 seek=9000 count=3 conv=notrunc; sync');
-      await close(f.p);
-      if (kind === 'cut') await cutMove(false);
-      const t = await open(kind === 'reopen' ? '&dataopfs=0' : '&dataopfs=1');
-      const now = await run(t.p, LIST);
-      check(now === had, `${kind} ${i}: the files are as before (start ${t.ms} ms)`);
-      if (now !== had) {
-        await run(t.p, `${SUMS} > /tmp/sums`);
-        console.log(`${had}\n--\n${now}\n${await run(t.p, where)}`);
-        await run(t.p, 'echo 3 > /proc/sys/vm/drop_caches');
-        console.log('caches dropped: ' + ((await run(t.p, LIST)) === now ? 'same' : 'another content'));
-      }
-      await close(t.p);
-    }
+  for (let i = 0; i < +(process.env.ROUNDS || 3); i++) {
+  await newBrowser();
+  let had = await fill(),
+    s = await cutMove(false);
+  check(cutRight(s, had), `1. cut at the right place: ${JSON.stringify(s)}, blocks before ${had.blocks}`);
+  let t = await open('&dataopfs=1');
+  check(
+    (await same(t.p, had)) && !REFUSED.test(flat(t)),
+    `1. the next start has every file, right, owner, link and date (start ${t.ms} ms)`,
+  );
+  await run(t.p, 'echo after > /root/after; sync');
+  await close(t.p);
+
+  }
 } catch (e) {
   check(false, String((e && e.message) || e).slice(0, 300));
 }
