@@ -30,7 +30,9 @@ const check = (c, m) => {
   if (!c) ok = false;
 };
 // the worker that moves the disk hears that only 1 MB is left
-const NO_ROOM = 'navigator.storage.estimate = async () => ({ quota: 1048576, usage: 0 });\n';
+// (on the prototype: WebKit may make a new navigator.storage object, without what was set on the old one)
+const NO_ROOM =
+  'StorageManager.prototype.estimate = async () => ({ quota: 1048576, usage: 0 }); console.log("[datamove] test: no room");\n';
 const srv = http
   .createServer((req, res) => {
     const p = path.join(root, decodeURIComponent(new URL(req.url, 'http://x').pathname));

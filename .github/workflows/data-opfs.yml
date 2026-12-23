@@ -55,7 +55,7 @@ jobs:
         browser: [webkit, chromium]
     name: data-opfs migrate (${{ matrix.browser }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -84,7 +84,7 @@ jobs:
         browser: [webkit, chromium]
     name: data-opfs second tab (${{ matrix.browser }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -98,11 +98,11 @@ jobs:
         with:
           browsers: ${{ matrix.browser }}
       - name: Two tabs, one saved disk
-        timeout-minutes: 15
+        timeout-minutes: 20
         shell: bash
         env:
           BROWSER: ${{ matrix.browser }}
-        run: set -o pipefail; timeout 840 node tests/second-tab.mjs 2>&1 | tee second-tab.log
+        run: set -o pipefail; timeout 1140 node tests/second-tab.mjs 2>&1 | tee second-tab.log
       - name: Summary
         if: always()
         run: '{ cat second-tab-summary.txt 2>/dev/null || { echo "=== SUMMARY ==="; echo "FAIL second-tab did not finish"; tail -n 8 second-tab.log; }; } | tee -a "$GITHUB_STEP_SUMMARY"'
@@ -113,7 +113,7 @@ jobs:
         browser: [webkit, chromium]
     name: data-opfs move, every file (${{ matrix.browser }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5

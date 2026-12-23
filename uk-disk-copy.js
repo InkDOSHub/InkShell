@@ -6,7 +6,8 @@
    template of a disk in memory, in the engine's own sparse format (KWSPARS1: header, block numbers, blocks). */
 const BLOCK = 4096;
 const SPARSE_HEADER = 24;
-const TRIES = 3;
+const PASSES = 3; // at least, and until
+const WAIT_MS = 5000; // the first tab had this long to stop writing for a moment
 
 /** One header slot: its JSON, or null when it is not whole. */
 function readSlot(bytes) {
@@ -24,91 +25,104 @@ function readHeader(meta) {
   return slots.sort((a, b) => b.seq - a.seq)[0] || null;
 }
 
-/** The disk's files as they are now: Map of file name to File. */
-async function listFiles(dir) {
-  const files = new Map();
-  for await (const [name, handle] of dir.entries()) if (handle.kind === 'file') files.set(name, await handle.getFile());
-  return files;
-}
-
-/** Did the first tab write while we read? A name, a size or a time that changed says so. */
-const sameFiles = (a, b) =>
-  a.size === b.size &&
-  [...a].every(
-    ([name, f]) => b.has(name) && b.get(name).size === f.size && b.get(name).lastModified === f.lastModified,
-  );
-
 const isZero = (words, at) => {
   for (let i = at; i < at + BLOCK / 4; i++) if (words[i]) return false;
   return true;
 };
 
-/** The blocks that are not all zeros: { numbers, parts, bytes }, or null when they are more than `limit` bytes. */
-async function readBlocks(files, extent, limit) {
-  const numbers = [],
-    parts = [];
-  const pieces = [...files.keys()].filter((n) => /^e\d+$/.test(n)).map((n) => +n.slice(1));
-  for (const piece of pieces.sort((a, b) => a - b)) {
-    const raw = new Uint8Array(await files.get('e' + piece).arrayBuffer());
-    const data = new Uint8Array(Math.ceil(raw.length / BLOCK) * BLOCK);
-    data.set(raw);
-    const words = new Uint32Array(data.buffer);
-    let kept = 0; // the blocks that stay are moved to the front of `data`
-    for (let at = 0; at < data.length; at += BLOCK) {
-      if (isZero(words, at / 4)) continue;
-      data.copyWithin(kept, at, at + BLOCK);
-      kept += BLOCK;
-      numbers.push((piece * extent + at) / BLOCK);
-    }
-    if (numbers.length * BLOCK > limit) return null;
-    parts.push(data.slice(0, kept));
+/** One piece of the disk without its blocks of zeros: { numbers, data }. */
+function packPiece(piece, raw, extent) {
+  const data = new Uint8Array(Math.ceil(raw.length / BLOCK) * BLOCK),
+    numbers = [];
+  data.set(raw);
+  const words = new Uint32Array(data.buffer);
+  let kept = 0; // the blocks that stay are moved to the front of `data`
+  for (let at = 0; at < data.length; at += BLOCK) {
+    if (isZero(words, at / 4)) continue;
+    data.copyWithin(kept, at, at + BLOCK);
+    kept += BLOCK;
+    numbers.push((piece * extent + at) / BLOCK);
   }
-  return { numbers, parts, bytes: numbers.length * BLOCK };
+  return { numbers, data: data.slice(0, kept) };
 }
 
-function encodeSparse(size, blocks) {
-  const out = new Uint8Array(SPARSE_HEADER + 8 * blocks.numbers.length + blocks.bytes),
+const bytesOf = async (handle) => new Uint8Array(await (await handle.getFile()).arrayBuffer());
+const readHead = async (dir) => readHeader(await bytesOf(await dir.getFileHandle('meta')));
+
+/** One pass over the disk's files: what changed since the last one is read into `known` (name -> { sum, numbers, data }). */
+async function readChanged(dir, extent, known, limit) {
+  const seen = new Set();
+  let changed = false,
+    bytes = 0;
+  for await (const [name, handle] of dir.entries()) {
+    if (handle.kind !== 'file' || !/^(meta|e\d+)$/.test(name)) continue;
+    seen.add(name);
+    const raw = await bytesOf(handle),
+      sum = new Uint8Array(await crypto.subtle.digest('SHA-256', raw)).join();
+    if (known.get(name)?.sum !== sum) {
+      changed = true;
+      known.set(name, { sum, ...(name === 'meta' ? {} : packPiece(+name.slice(1), raw, extent)) });
+    }
+    bytes += known.get(name).data?.length || 0;
+    if (bytes > limit) return { bytes, changed };
+  }
+  for (const name of [...known.keys()])
+    if (!seen.has(name)) {
+      changed = true;
+      known.delete(name);
+    }
+  return { bytes, changed };
+}
+
+/** The disk as the engine's sparse image, blocks in order. */
+function encodeSparse(size, known, bytes) {
+  const pieces = [...known.values()].filter((p) => p.data?.length).sort((a, b) => a.numbers[0] - b.numbers[0]),
+    count = bytes / BLOCK,
+    out = new Uint8Array(SPARSE_HEADER + 8 * count + bytes),
     view = new DataView(out.buffer);
   out.set(new TextEncoder().encode('KWSPARS1'));
   view.setBigUint64(8, BigInt(size), true);
   view.setUint32(16, BLOCK, true);
-  view.setUint32(20, blocks.numbers.length, true);
-  blocks.numbers.forEach((n, i) => view.setBigUint64(SPARSE_HEADER + 8 * i, BigInt(n), true));
-  let at = SPARSE_HEADER + 8 * blocks.numbers.length;
-  for (const part of blocks.parts) {
-    out.set(part, at);
-    at += part.length;
+  view.setUint32(20, count, true);
+  let i = 0,
+    at = SPARSE_HEADER + 8 * count;
+  for (const { numbers, data } of pieces) {
+    for (const n of numbers) view.setBigUint64(SPARSE_HEADER + 8 * i++, BigInt(n), true);
+    out.set(data, at);
+    at += data.length;
   }
   return out;
 }
 
 /**
- * A copy of the saved disk for this tab.
+ * A copy of the saved disk for this tab. The files are read again until a whole pass finds what the pass before it found: then
+ * all of it was on the disk at one moment, as after a power cut, and ext4 repairs that by itself. The time of a file is no
+ * proof: the first tab writes in place, times are coarse, and Windows may set them late.
  * @param {number} limit the most bytes of data to copy
  * @returns {Promise<{image?: Uint8Array, bytes?: number, why?: 'none' | 'big' | 'busy'}>} the image, or why there is none
  */
 export async function copySavedDisk(limit) {
   let dir;
   try {
-    dir = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('kwdisk')).getDirectoryHandle(
-      'kwdata-v1',
-    );
+    const root = await (await navigator.storage.getDirectory()).getDirectoryHandle('kwdisk');
+    dir = await root.getDirectoryHandle('kwdata-v1');
+    await dir.getFileHandle('meta');
   } catch (e) {
     return { why: 'none' };
   }
-  for (let i = 0; i < TRIES; i++) {
+  const known = new Map(),
+    end = performance.now() + WAIT_MS;
+  for (let pass = 0; pass < PASSES || performance.now() < end; pass++) {
     try {
-      const files = await listFiles(dir),
-        header = files.has('meta') && readHeader(new Uint8Array(await files.get('meta').arrayBuffer()));
+      const header = await readHead(dir);
       if (!header || !header.complete) return { why: 'none' };
-      const blocks = await readBlocks(files, header.extent, limit);
-      if (!blocks) return { why: 'big' };
-      if (sameFiles(files, await listFiles(dir)))
-        return { image: encodeSparse(header.size, blocks), bytes: blocks.bytes };
+      const { bytes, changed } = await readChanged(dir, header.extent, known, limit);
+      if (bytes > limit) return { why: 'big' };
+      if (!changed) return { image: encodeSparse(header.size, known, bytes), bytes };
     } catch (e) {
       console.log('[disk copy] ' + ((e && e.message) || e)); // a file that changed or went away while it was read
+      await new Promise((r) => setTimeout(r, 200));
     }
-    await new Promise((r) => setTimeout(r, 400));
   }
   return { why: 'busy' };
 }

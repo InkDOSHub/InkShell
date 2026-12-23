@@ -40,6 +40,7 @@ export function keepFiles(shaKeep) {
                 MIRROR_TXT,
                 new URL('inkdos-setup.sh?v=1', location.href).href,
                 WORKER_URL.href,
+                new URL('uk-disk-copy.js?v=1', location.href).href, // only a second tab asks for it
                 // a program's Worker asks for these by itself, the page never does
                 ...[
                   'wasi-worker.js?v=138',

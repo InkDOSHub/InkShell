@@ -463,15 +463,21 @@ export async function planData(host, start) {
 async function copyForThisTab(host, disk) {
   if (storedBackend() !== 'opfs') return; // the saved disk is still in IndexedDB: the engine's own copy
   const limit = IOS_DEV ? 64 * MiB : disk.snapshotLimit;
-  const t = performance.now(),
-    { copySavedDisk } = await import('./uk-disk-copy.js?v=1'),
-    copy = await copySavedDisk(limit);
-  host.info.diskCopy = { why: copy.why || '', bytes: copy.bytes || 0, ms: Math.round(performance.now() - t) };
   disk.snapshotLimit = -1; // never the emptied IndexedDB disk
+  const t = performance.now();
+  let copy;
+  try {
+    copy = await (await import('./uk-disk-copy.js?v=1')).copySavedDisk(limit);
+  } catch (e) {
+    console.log('[disk copy] ' + ((e && e.message) || e));
+    copy = { why: 'failed' }; // the tab starts all the same
+  }
+  host.info.diskCopy = { why: copy.why || '', bytes: copy.bytes || 0, ms: Math.round(performance.now() - t) };
   if (copy.image) disk.template = copy.image;
   else if (copy.why === 'big')
     host.dim('[your saved files are more than ' + limit / MiB + ' MB: not copied to this tab]');
   else if (copy.why === 'busy') host.dim('[the other tab is writing its files: they were not copied to this tab]');
+  else if (copy.why === 'failed') host.dim('[your saved files could not be copied to this tab]');
 }
 
 // /data: one tab owns it (the lock); false = the page reloads, because another tab has the disks of the saved session
