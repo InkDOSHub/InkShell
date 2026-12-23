@@ -18,7 +18,7 @@ jobs:
       - uses: actions/setup-node@v5
         with: { node-version: 24 }
       - name: WebKit
-        timeout-minutes: 15
+        timeout-minutes: 16
         run: |
           mkdir -p $RUNNER_TEMP/pw && cd $RUNNER_TEMP/pw
           npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit
