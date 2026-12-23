@@ -298,7 +298,7 @@ function installWindowRelay(host) {
 // and listen for it (wl.js: the compositor over the terminal). `wland vkcube` (or any Wayland app) opens a window.
 export function startWindows(host) {
   if (host.query.get('wl') !== '1') return;
-  import('./wl.js?v=9')
+  import('./wl.js?v=10')
     .then((m) => {
       host.info.wl = self.__inkWl = m.attachWayland(host.vm, {
         ext: host.query.get('wlext') !== '0',
