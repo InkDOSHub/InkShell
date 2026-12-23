@@ -24,9 +24,14 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with: { node-version: 24 }
-      - name: syntax and Playwright 1.65.1
+      - name: syntax
+        run: node --check tests/touch-pad.mjs && node --check wl.js
+      - name: Playwright 1.65.1
         timeout-minutes: 12
-        run: node --check tests/touch-pad.mjs && node --check wl.js && timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 ws && npx playwright install --with-deps ${{ matrix.browser }}'
+        uses: ./.github/actions/playwright
+        with:
+          browsers: ${{ matrix.browser }}
+          packages: ws
       - name: TOUCH-PAD
         env: { BROWSER: '${{ matrix.browser }}', PARTS: '${{ matrix.parts }}', HEADED: '1', SHOT_DIR: '${{ runner.temp }}' }
         run: timeout 1500 xvfb-run -a -s "-screen 0 1280x1024x24" node tests/touch-pad.mjs 2>&1 | tee pad.log; grep -q 'RESULT OK' pad.log

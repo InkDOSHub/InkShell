@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<!-- What: measures on this device how long a program's Worker waits for an answer (tests/wake-up.mjs). Never: starts Linux or writes to the disk. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>WAKE-UP</title>
+<style>
+  body { font: 16px/1.5 -apple-system, system-ui, sans-serif; margin: 1.5em; }
+  pre { font: 14px/1.5 ui-monospace, monospace; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<h1>One question and its answer</h1>
+<pre id="out">measuring, about 10 s, keep this tab in front...</pre>
+<script type="module">
+  import { WAYS, wakeUp } from './wake-up.mjs';
+  const out = document.getElementById('out');
+  const lines = ['WAKE-UP, ms, median of 5 rounds of 1,000 (lowest to highest), smaller is better'];
+  try {
+    if (!self.crossOriginIsolated) throw new Error('this page has no shared memory: open the terminal once on this site, then reload this page');
+    const got = Object.fromEntries(Object.keys(WAYS).map((k) => [k, []]));
+    for (const k in WAYS) await wakeUp(k, 200);
+    for (let r = 0; r < 5; r++) for (const k in WAYS) got[k].push(await wakeUp(k, 1000));
+    for (const [k, list] of Object.entries(got)) {
+      const s = list.sort((a, b) => a - b).map((x) => x.toFixed(3));
+      lines.push(`${s[2]} (${s[0]} to ${s[4]})  ${WAYS[k]}`);
+    }
+    lines.push(navigator.userAgent, 'DONE');
+  } catch (e) {
+    lines.push('FAIL ' + e.message);
+  }
+  out.textContent = lines.join('\n');
+</script>
+</body>
+</html>

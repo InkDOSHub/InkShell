@@ -25,7 +25,9 @@ jobs:
           sh tests/vk-stream/build.sh vs && sh tests/vk-callcost/build.sh cc
       - name: Playwright 1.65.1 (Chromium)
         timeout-minutes: 12
-        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps chromium'
+        uses: ./.github/actions/playwright
+        with:
+          browsers: chromium
       - name: VK-ICD-AB [CI-Chromium]
         timeout-minutes: 20
         env: { HEADED: '1', OLD: old.so.gz }
