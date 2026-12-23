@@ -1,4 +1,5 @@
 // The compiled programs of inkwasi.js: which are kept, a file that Linux sends, and the programs of this page's mirror.
+import { inBusybox } from './inkwasi-busybox.js?v=1';
 import { cwdSlot, fastKey, KNOWN, jsProgram } from './wasi.js?v=68';
 
 // MOD-CACHE-FIX: keep counts compiled modules, not keys: a catalog program is kept under two keys (the stub's id and its
@@ -24,17 +25,38 @@ async function readFile(reader, bytes) {
   }
 }
 
-async function compileFile(srv, id, bytes) {
+// OFFLINE-GREP: how long a program that BusyBox has too waits for its module, from the start of the download (which goes on)
+const MIRROR_WAIT = 5000;
+
+/** The error of a module that is not to be had now, though nothing is wrong with it: BusyBox may answer (inkwasi-busybox.js). */
+const absent = (msg) => Object.assign(new Error(msg), { absent: true });
+
+/** The module behind a stub; for a program that BusyBox has too, only if it comes soon. */
+async function mirrored(srv, id, stub, name) {
+  const got = fromMirror(srv, stub, (key, x) => remember(srv, key, x)).then((e) => {
+    remember(srv, id, e);
+    return e;
+  });
+  if (!inBusybox(name)) return got;
+  const since = srv.mirrorGets.get('sha:' + stub.sha)?.since ?? performance.now();
+  let timer;
+  const late = new Promise((_, no) => {
+    const ms = Math.max(0, since + MIRROR_WAIT - performance.now());
+    timer = setTimeout(() => no(absent(`${stub.name}: this page's mirror does not answer`)), ms);
+  });
+  return Promise.race([got, late]).finally(() => clearTimeout(timer));
+}
+
+async function compileFile(srv, id, bytes, name) {
   srv.stats.received++;
   try {
     const stub = stubOf(bytes);
-    const e = stub
-      ? await fromMirror(srv, stub, (key, x) => remember(srv, key, x))
-      : await compileEntry(bytes, 'uk:' + id);
+    if (stub) return await mirrored(srv, id, stub, name);
+    const e = await compileEntry(bytes, 'uk:' + id);
     remember(srv, id, e);
     return e;
   } catch (err) {
-    return { error: String(reason(err)) };
+    return { error: String(reason(err)), absent: !!(err && err.absent) };
   }
 }
 
@@ -55,10 +77,10 @@ async function receive(srv, prog, { id, fsize }, link, reader) {
   );
   link.send(16, new Uint8Array([bytes ? 1 : 0, 0, 0, 0]));
   let e = null;
+  const name = prog.name();
   if (!bytes) {
-    const name = prog.argv0().split('/').pop();
     e = { error: `not enough memory in this page for ${name} (${Math.ceil(fsize / 1048576)} MB)` };
-  } else if (await readFile(reader, bytes)) e = await compileFile(srv, id, bytes);
+  } else if (await readFile(reader, bytes)) e = await compileFile(srv, id, bytes, name);
   srv.sending.delete(id);
   done(e && !e.error ? e : null);
   return e;
@@ -119,11 +141,11 @@ export async function fromMirror(srv, stub, remember) {
   const key = 'sha:' + stub.sha,
     have = srv.mods.get(key);
   if (have) return have;
-  if (!srv.mirrorGets.has(key))
-    srv.mirrorGets.set(
-      key,
-      mirrorEntry(srv, stub, remember).finally(() => srv.mirrorGets.delete(key)),
-    );
+  if (!srv.mirrorGets.has(key)) {
+    const get = mirrorEntry(srv, stub, remember).finally(() => srv.mirrorGets.delete(key));
+    get.since = performance.now();
+    srv.mirrorGets.set(key, get);
+  }
   return srv.mirrorGets.get(key);
 }
 
@@ -151,7 +173,7 @@ async function mirrorBuild(srv, stub, L) {
   const o = srv.opts;
   const get = (sha) =>
     o.fetchModule(sha).catch((err) => {
-      throw new Error(`${stub.name}: this page's mirror failed (${reason(err)}); ${byHand(stub)}`);
+      throw absent(`${stub.name}: this page's mirror failed (${reason(err)}); ${byHand(stub)}`);
     });
   const newer = (bytes, sha) => {
     refreshOnce(srv, stub, true);
@@ -198,14 +220,14 @@ function missingBuild(srv, stub, L) {
   // item CATUP-LOOP: never hold the command for the download (up to 4 min, the iPhone looked frozen): it goes on in the background
   const download = refreshOnce(srv, stub, false);
   if (!download)
-    return new Error(
+    return absent(
       `${stub.name}: installed from this page's mirror, which does not have it now (sha256 ${stub.sha.slice(0, 12)}); ${byHand(stub)}`,
     );
   download.then(
     (r) => L('release download ' + (r && r.ok ? 'done' : 'failed: ' + (r && r.msg))),
     () => {},
   );
-  return new Error(
+  return absent(
     `${stub.name}: the mirror no longer has this build; downloading the current one from its release ` +
       `page in the background, run the command again in a minute (or: apk add --no-mirror ${stub.name})`,
   );

@@ -84,6 +84,9 @@ export class Program {
   argv0() {
     return new TextDecoder().decode(this.info).split('\0')[1] || '?';
   }
+  name() {
+    return this.argv0().split('/').pop();
+  }
   end() {
     if (this.ended) return;
     this.ended = true;
