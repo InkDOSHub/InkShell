@@ -1,0 +1,23 @@
+name: START-JIT2 probe (item JIT2-ON, not for main)
+on:
+  push: { branches: ['claude/start-jit2-probe-*'] }
+jobs:
+  time:
+    name: ${{ matrix.pair }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy: { fail-fast: false, matrix: { pair: [main-main, main-jit1, main-jit2, jit1-jit2] } }
+    steps:
+      - uses: actions/checkout@v5
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - uses: ./.github/actions/playwright
+        with: { browsers: webkit }
+      - run: |
+          lscpu | grep 'Model name'
+          git worktree add -q --detach "$RUNNER_TEMP/main" origin/main
+          git worktree add -q --detach "$RUNNER_TEMP/jit2" a0beb63339bcdcb18c9a386f048d04303b89087e
+          git worktree add -q --detach "$RUNNER_TEMP/jit1" a0beb63339bcdcb18c9a386f048d04303b89087e
+          sed -i "s/DEFAULT_ENGINE = 'jit2'/DEFAULT_ENGINE = 'jit1'/" "$RUNNER_TEMP/jit1/uk-env.js"; grep -h "^const DEFAULT_ENGINE" "$RUNNER_TEMP"/jit?/uk-env.js
+          P=${{ matrix.pair }}; OLD="$RUNNER_TEMP/${P%-*}" NEW="$RUNNER_TEMP/${P#*-}" BROWSER=webkit DELAYS=100 ROUNDS=40 timeout 2300 node tests/start-time.mjs || true
