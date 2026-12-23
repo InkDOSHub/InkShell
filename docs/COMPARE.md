@@ -257,6 +257,8 @@ plus one vsock send per submit, and a page decode with no formatting, compare or
 
 - **Still true:** the A/B results (ICD-BIN, HOT, THIN, SUBMIT) and the cost per call. Both sides drew the same screen, so they compare our layer under many small draws.
 - **Not true for a game:** "~1,390 draws per frame", "ours 31%" and "~3-8% efficiency". They describe a page full of text. The corridor and MAP07 rows are the game.
+- **Measured on the moving scene** (CI Chromium, run 51202174463, two rounds): ours 3% and 4% (smaller is better, target 10 or less), E 59% and 60%
+  (bigger is better, floor 70), 39 frames in 30 s in both rounds.
 - PERF-GAME and RAW-NATIVE now use the moving scene, and fail when the player does not move.
 
 Raw "DEMO1" (the console), CI Chromium, 1 vCPU. A/B pairs come from the same run; runner speed varies about 2x between runs.
