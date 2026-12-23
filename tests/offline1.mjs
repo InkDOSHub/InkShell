@@ -2,7 +2,8 @@
 // One persistent WebKit profile: 1. first start (network); 2. second start: the kernel and the image are not fetched
 // again and "Downloaded the kernel" is faster; 3. the server is stopped (no network at all): the page still opens and
 // Linux starts. Neither the second start nor
-// the one after Settings > Update may fetch a script. Summary: download/boot times of each start and the requests the server saw.
+// the one after Settings > Update may fetch a script. A catalog module (?sha=) is asked for with no-store, so that only sw.js
+// keeps it (item MODULES-ONCE), and runs with the server stopped. Summary: download/boot times of each start and the requests the server saw.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -36,7 +37,9 @@ let versioned = new Set();
 // WebKit asks the network, not the service worker, for what a program's Worker imports (wasi.js). As on main; not counted here
 const byWorker = (from) => WK && /^(ink)?wasi-worker\.js$/.test(from);
 const counted = (u, req) => /(?<!\/sw)\.(m?js|css|tar)$/.test(u.pathname) && u.searchParams.has('v') && !req.headers['x-ink-update'];
+const modules = []; // requests for catalog modules: [url, its cache-control header]
 const srv = http.createServer((req, res) => {
+  if (/[?&]sha=/.test(req.url)) modules.push([req.url, req.headers['cache-control'] || 'no header']);
   const u = new URL(req.url, 'http://x'), p = path.join(root, decodeURIComponent(u.pathname));
   const from = path.basename(String(req.headers.referer || '').replace(/\?.*/, ''));
   if (counted(u, req) && fs.existsSync(p) && !byWorker(from)) versioned.add(`${u.pathname.slice(1)} (for ${from || 'the page'})`);
@@ -141,6 +144,24 @@ try {
     check(!twice, `2c. one version of each file is kept: ${twice || 'yes'}`);
     await p.waitForTimeout(3000);
   }
+  // 2d. item MODULES-ONCE: sw.js asks for a module with no-store (the browser then says no-cache), so the HTTP cache keeps no copy
+  const cached = () => p.evaluate(async () => {
+    const c = await caches.open('inkshell-files-1');
+    return (await c.keys()).map((r) => r.url).filter((x) => /[?&]sha=/.test(x));
+  });
+  {
+    await step('echo abc | grep -c b'); // grep is a catalog module
+    const [url] = await cached();
+    modules.length = 0;
+    if (url) await p.evaluate(async (x) => {
+      await (await caches.open('inkshell-files-1')).delete(x);
+      await (await fetch(x)).arrayBuffer();
+    }, url);
+    for (let i = 0; i < 50 && !(await cached()).includes(url); i++) await p.waitForTimeout(200);
+    const again = (await cached()).includes(url);
+    const once = url && again && modules.length === 1 && modules[0][1] === 'no-cache';
+    check(once, `2d. a catalog module is kept by sw.js only: ${JSON.stringify(modules)}, in its cache: ${again}`);
+  }
   // 3. no network at all: the server stops
   await p.goto('about:blank'); await p.waitForTimeout(2000);
   await new Promise((r) => { srv.close(() => r()); for (const s of socks) s.destroy(); });
@@ -148,6 +169,8 @@ try {
   check(/Alpine Linux/.test(b.screen), `3. offline (server stopped): page opened and Linux started (boot ${b.ms} ms, kernel ${dlms(b.screen)} ms)`);
   const v = await step('echo OK=$((40+2))');
   check(v('OK') === '42', '3. offline: the shell answers');
+  const g = await step('echo N=$(echo abc | grep -c b) V=$(grep --version 2>&1 | head -n 1 | tr " " _)');
+  check(g('N') === '1' && /GNU/.test(g('V') || ''), `3. offline: a catalog module runs, from the cache of sw.js: grep says ${g('V')}`);
   // the code of /mnt folders is loaded only when one is opened: also without a network
   const mounted = await p.evaluate(async () => {
     const src = [{ path: 'off/a.txt', file: new File(['from a folder'], 'a.txt') }];
