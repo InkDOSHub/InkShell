@@ -3,17 +3,15 @@ on:
   workflow_dispatch:
 jobs:
   diag:
-    name: webkit 538 python3
+    name: webkit 539 offline-grep
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
-        with: { ref: '02a40a9f48d5593f10f61afd738b16069d74759f' }
-      - uses: actions/checkout@v5
-        with: { path: diag }
+        with: { ref: '0e17c5bbb68dad7c1929d5725ab152c43a069299' }
       - uses: actions/setup-node@v5
         with: { node-version: 24 }
       - uses: ./.github/actions/playwright
         with: { browsers: webkit }
-      - env: { BROWSER: webkit, ROUNDS: '40' }
-        run: cp diag/tests/py-page.mjs tests/ && rm -rf diag && timeout 1500 node tests/py-page.mjs
+      - env: { BROWSER: webkit }
+        run: timeout 900 node tests/offline-grep.mjs
