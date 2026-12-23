@@ -1,7 +1,7 @@
 name: VK-ON guest Vulkan on WebGPU
 # Item VK-ON (EXE-WEB proof 1): ?vk=1 gives the guest the engine's Vulkan (libvulkan_kw.so -> vsock -> WebGPU renderer,
 # shaders by vendor/unkernel/kwvk-naga.wasm). Chromium headed under Xvfb (headless Chromium loses its SwiftShader WebGPU
-# device when the engine probes a canvas). vk=0: the page behaves as before (no kwvk device). tests/vk-on.mjs
+# device when the engine probes a canvas). vk=0: no kwvk device. default/nogpu: VK-DEFAULT, on without ?vk (tests/vk-on.mjs)
 on:
   pull_request:
     paths: ['tests/vk-on.mjs', 'tests/vk-1d.mjs', '.github/workflows/vk-on.yml', 'unkernel.js', 'uk-*.js', 'vendor/unkernel/**']
@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        vk: ['1', '0']
+        vk: ['1', '0', 'default', 'nogpu']
     name: vk-on chromium vk=${{ matrix.vk }}
     steps:
       - uses: actions/checkout@v5

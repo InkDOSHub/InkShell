@@ -69,18 +69,24 @@ export function stripClipDistances(code) {
 }
 
 // item GFX-KEEP (owner 20/12: the page kept opening without ?vk=1&wl=1 - from the Hub, a bookmark - and `wland` then
-// found no Vulkan or no windows): the graphics flags are remembered in this browser; ?vk=0&wl=0 forgets them
+// found no Vulkan or no windows): the graphics flags are remembered in this browser; ?vk=0&wl=0 forgets them.
+// VK-DEFAULT (owner 23/12): Vulkan is on without ?vk=1 (host.vkDefault). ?vk=0 is remembered as off (vk: false); an address
+// without ?vk (?wl=1 alone) leaves Vulkan on by default.
 export function rememberGraphics(host) {
+  let off = host.query.get('vk') === '0';
   try {
     const K = 'inkshell-gfx';
     if (GFXTEST && (host.query.has('vk') || host.query.has('wl'))) {
       /* a test page (bench/gfxtest): the remembered choice stays as it is */
     } else if (host.query.has('vk') || host.query.has('wl')) {
-      const v = { vk: host.query.get('vk') === '1', wl: host.query.get('wl') === '1' };
-      if (v.vk || v.wl) localStorage.setItem(K, JSON.stringify(v));
+      // vk is kept only when the address names it: without it, Vulkan is on by default
+      const v = { wl: host.query.get('wl') === '1' };
+      if (host.query.has('vk')) v.vk = host.query.get('vk') === '1';
+      if (v.vk !== undefined || v.wl) localStorage.setItem(K, JSON.stringify(v));
       else localStorage.removeItem(K);
     } else {
       const v = JSON.parse(localStorage.getItem(K) || 'null');
+      off = !!v && v.vk === false;
       if (v && (v.vk || v.wl)) {
         if (v.vk) host.query.set('vk', '1');
         if (v.wl) host.query.set('wl', '1');
@@ -88,7 +94,16 @@ export function rememberGraphics(host) {
       }
     }
   } catch (e) {}
+  if (!host.query.has('vk') && !off) {
+    host.query.set('vk', '1');
+    host.vkDefault = true;
+  }
 }
+
+/** VK-DEFAULT: Vulkan asked for by ?vk=1 or by the remembered choice, not only on by default. Only then the page fetches its parts at
+ *  the start and shows the engine's Vulkan lines in the terminal; on by default, nothing is fetched or written before the first Vulkan
+ *  program (the engine loads its renderer then). */
+export const vkAsked = (host) => host.query.get('vk') === '1' && !host.vkDefault;
 
 // item VK-ERR (owner's iPhone 20/12: GZDoom's pipeline 82 "Failed to compile the shader source, generated metal" - the
 // reason is at the end of a long message, past the terminal line's 300 characters): the compiler's error lines go to
@@ -195,9 +210,9 @@ export function watchPipelines(host, vkShaderError) {
 
 // item WL-OFFLINE: the engine fetches its Vulkan renderer (two chunks + the shader translator) only on the guest's first
 // Vulkan program; fetch them once now, while the network is there, so the service worker keeps them and Vulkan also
-// starts in airplane mode (owner 20/12). ~1.6 MB, once per version, only with ?vk=1
+// starts in airplane mode (owner 20/12). ~1.6 MB, once per version, only with ?vk=1 (not when on by default: VK-DEFAULT)
 function prefetchVulkan(host) {
-  if (host.query.get('vk') === '1')
+  if (vkAsked(host))
     setTimeout(() => {
       for (const f of ['_chunks/vk-host.mjs', '_chunks/vk-shader.mjs', 'kwvk-naga.wasm'])
         fetch(new URL('vendor/unkernel/' + f + '?v=261211-8c60aa6.b5', location.href))
@@ -210,9 +225,7 @@ function tellGraphicsKept(host) {
   if (host.gfxKept)
     host.dim(
       '[graphics on: ' +
-        [host.query.get('vk') === '1' && 'Vulkan', host.query.get('wl') === '1' && 'windows']
-          .filter(Boolean)
-          .join(' + ') +
+        [vkAsked(host) && 'Vulkan', host.query.get('wl') === '1' && 'windows'].filter(Boolean).join(' + ') +
         ' (remembered from ?vk=1&wl=1; open with ?vk=0&wl=0 to turn it off)]',
     );
 }
@@ -221,8 +234,17 @@ function tellGraphicsKept(host) {
 // like the rest of the engine; unkernel vk/icd + vk-scan.patch): a flush compares only the mapped pages the app wrote, not
 // the whole mapping (GZDoom: 72 MB per frame). Written over /usr/lib/kw/libvulkan_kw.so (the root's upper layer, kept on
 // the disk) only when it differs; KWVK_WRITE_TRACK=0 gives the old behaviour.
+// VK-DEFAULT: Vulkan on by default installs it after the first Vulkan program (host.vkFirstUse, uk-kernel.js), for the next ones.
 function installVulkanDriver(host) {
   if (host.query.get('vk') !== '1') return;
+  if (host.vkDefault && !host.vkUsed) {
+    host.vkFirstUse = () => {
+      host.vkFirstUse = null;
+      host.vkUsed = true;
+      installVulkanDriver(host);
+    };
+    return;
+  }
   mirrorFetch(new URL('vendor/kwvk-icd/libvulkan_kw.so.gz?v=13', location.href))
     .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error('icd ' + r.status))))
     .then(

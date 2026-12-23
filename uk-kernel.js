@@ -2,6 +2,7 @@
    running machine, or throws with the reason. */
 import { ConsoleRouter, createAudioOut, createKernel } from './vendor/unkernel/web.mjs?v=13';
 import { dataLostNotice, moveCutNotice } from './uk-disk.js?v=9';
+import { vkAsked } from './uk-graphics.js?v=12';
 import {
   KERNEL,
   DISTRO_SHA,
@@ -81,7 +82,7 @@ function kernelLog(host, start, s) {
   console.log(s);
   if (/kwdisk:kwdata\S*: (\w+ on open|opened after)/.test(s)) {
     (host.info.dataOpen = host.info.dataOpen || []).push(String(s).slice(0, 160));
-    if (!(host.query.get('vk') === '1' || host.query.get('wl') === '1')) host.dim(String(s).slice(0, 160));
+    if (!(vkAsked(host) || host.query.get('wl') === '1')) host.dim(String(s).slice(0, 160));
   }
   if (/data disk: not attached persistently/.test(s)) {
     const n = dataLostNotice(String(s));
@@ -93,8 +94,9 @@ function kernelLog(host, start, s) {
         (e) => console.log('[host] data disk: the old copy was not looked at: ' + e),
       );
   }
+  if (host.vkFirstUse && /\bvk: renderer ready on /.test(s)) host.vkFirstUse(); // VK-DEFAULT (uk-graphics.js)
   if (
-    (host.query.get('vk') === '1' || host.query.get('wl') === '1') &&
+    (vkAsked(host) || host.query.get('wl') === '1' || (host.vkUsed && !/first Vulkan instance|no WebGPU/.test(s))) &&
     /\[(host|vk)\] (vk|kwvk)?/.test(s) &&
     /vk|lost|fail|error|renderer|present/i.test(s)
   ) {

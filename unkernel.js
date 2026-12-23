@@ -30,8 +30,8 @@ import {
 } from './uk-disk.js?v=9';
 import { PATH, noSupport, TESTPAGE, pageYields, GFXTEST, mirrorFetch, UK_VERSION } from './uk-env.js?v=7';
 import { mountFolder, fileJob } from './uk-files.js?v=9';
-import { rememberGraphics, shaderErrors, watchPipelines, setUpVulkan, startWindows } from './uk-graphics.js?v=11';
-import { findDistro, bootKernel } from './uk-kernel.js?v=9';
+import { rememberGraphics, shaderErrors, watchPipelines, setUpVulkan, startWindows } from './uk-graphics.js?v=12';
+import { findDistro, bootKernel } from './uk-kernel.js?v=10';
 import { makeStepProf, startGcProbe, chooseTailCalls, hostMemory, putGfxtest } from './uk-measure.js?v=8';
 import { storeSend, storeDo, setUpPrograms, keptModules, keepFiles, storePump } from './uk-programs.js?v=23';
 import { askTokenEarly, chooseRelay } from './uk-relay.js?v=3';

@@ -1,14 +1,18 @@
 // item VK-ON (EXE-WEB proof 1): with ?vk=1 the guest gets the engine's Vulkan (ICD libvulkan_kw.so -> vsock -> a WebGPU renderer
 // on the page, SPIR-V -> WGSL by vendor/unkernel/kwvk-naga.wasm). Checks: vulkaninfo names the kwvk device, a Vulkan program
-// draws (vkcube headless frames, if this vkcube has a headless mode), and without ?vk=1 the ICD stays off as before.
-// CI Chromium (WebGPU on SwiftShader). usage: BROWSER=chromium VK=1 node tests/vk-on.mjs
+// draws (vkcube headless frames, if this vkcube has a headless mode), and with ?vk=0 the ICD stays off.
+// VK-DEFAULT: VK=default opens the page without ?vk: Vulkan is on, and nothing of it is fetched or written, and no line of it is in the
+// terminal, before the first Vulkan program; after it the write-tracking ICD is installed. VK=nogpu: the same page in a Chromium without
+// WebGPU starts as always, with no Vulkan line in the terminal.
+// CI Chromium (WebGPU on SwiftShader). usage: BROWSER=chromium VK=1|0|default|nogpu node tests/vk-on.mjs
 import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
 const pw = await import(process.env.PW || 'playwright');
-const WK = process.env.BROWSER === 'webkit', TAG = WK ? '[CI-WebKit]' : '[CI-Chromium]', VK = process.env.VK !== '0';
+const WK = process.env.BROWSER === 'webkit', TAG = WK ? '[CI-WebKit]' : '[CI-Chromium]', MODE = process.env.VK || '1';
+const VK = MODE === '1' || MODE === 'default', DEF = MODE === 'default' || MODE === 'nogpu';
 const CI_RELAY = process.env.CI_RELAY || 'wss://wisp-ci.feitores-varanda-0a.workers.dev/', TSK_PASS = '1x00000000000000000000BB';
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.txt': 'text/plain' };
 const root = process.cwd(), PORT = 8141;
@@ -25,10 +29,13 @@ const srv = http.createServer((req, res) => {
 }).listen(PORT);
 const checks = []; let err = '';
 const ok = (name, pass, info) => { checks.push({ name, pass: !!pass, info }); console.log(`${pass ? 'OK  ' : 'FAIL'} ${name}: ${info}`); };
-const args = WK ? [] : ['--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader', '--ignore-gpu-blocklist'];
+const GPU_ARGS = ['--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader', '--ignore-gpu-blocklist'];
+const args = WK ? [] : MODE === 'nogpu' ? ['--disable-features=WebGPU,Vulkan', '--disable-gpu'] : GPU_ARGS;
 const ctx = await (WK ? pw.webkit : pw.chromium).launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 'vk-')), { headless: process.env.HEADED !== '1', viewport: { width: 1200, height: 900 }, args, ...(process.env.PW_CHANNEL ? { channel: process.env.PW_CHANNEL } : {}) });
 const p = ctx.pages()[0] || await ctx.newPage();
-const vkLog = [];
+const vkLog = [], vkGets = []; // VK-DEFAULT: the Vulkan parts the page fetched
+const VK_PART = /kwvk-naga\.wasm|libvulkan_kw\.so|_chunks\/vk-(host|shader)\.mjs/;
+p.on('request', (q) => { if (VK_PART.test(q.url())) vkGets.push(q.url().replace(/^.*\//, '').replace(/\?.*/, '')); });
 p.on('console', (m) => { const t = m.text(); if (/\bvk\b/.test(t)) { vkLog.push(t); console.log('LOG', t.slice(0, 240)); } });
 p.on('pageerror', (e) => console.log('PAGEERR', String(e).slice(0, 200)));
 p.on('dialog', (d) => d.accept().catch(() => {}));
@@ -45,22 +52,38 @@ async function run(cmd, ms) { // the end marker is built by the shell, so the ty
 let info = {};
 try {
   const net = `&wisp=${encodeURIComponent(CI_RELAY)}&tsk=${TSK_PASS}`;
-  await p.goto(`http://localhost:${PORT}/index.html?engine=unkernel${VK ? '&vk=1' : ''}${net}`);
+  await p.goto(`http://localhost:${PORT}/index.html?engine=unkernel${DEF ? '' : '&vk=' + MODE}${net}`);
   await p.evaluate(() => { if (!w) $('start').click(); });
   await p.waitForFunction(() => !!w && bootTail === null, null, { timeout: 240000, polling: 500 });
   await p.waitForTimeout(3000);
   for (let i = 0; i < 20 && !(await run('echo READY$((40+2))', 20000)).out.includes('READY42'); i++) await p.waitForTimeout(2000); // the shell answers
   const gpu = await p.evaluate(async () => { try { const a = await navigator.gpu?.requestAdapter(); return a ? 'yes' : 'no adapter'; } catch (e) { return 'error ' + e.message; } });
   info.pageWebGPU = gpu;
+  if (DEF) {
+    await p.waitForTimeout(8000); // the explicit ?vk=1 fetches its parts 6 s after the start
+    const before = await screen();
+    const vkLines = before.split('\n').filter((l) => /\[(host|vk)\]|kwvk|WebGPU/.test(l));
+    ok('on by default: Vulkan is on (no ?vk)', await p.evaluate(() => window.__uk.vk === true), `__uk.vk, page WebGPU: ${gpu}`);
+    ok('on by default: nothing of Vulkan fetched before the first Vulkan program', vkGets.length === 0, vkGets.join(', ') || 'none');
+    ok('on by default: no Vulkan line in the terminal', vkLines.length === 0, vkLines.join(' | ').slice(0, 200) || 'none');
+  }
   const add = await run('for i in $(seq 30); do apk add -q vulkan-loader vulkan-tools 2>&1 | tail -2; command -v vulkaninfo >/dev/null && break; sleep 3; done; command -v vulkaninfo >/dev/null; echo RC=$?', 600000);
   ok('apk add vulkan-loader vulkan-tools', add.done && /RC=0/.test(add.out), `${add.s} s ${add.out.trim().slice(-120)}`);
   const vi = await run('vulkaninfo --summary 2>&1 | grep -E "deviceName|driverName|apiVersion|deviceType|ERROR|Skipping" | head -12', 300000);
   console.log(vi.out);
   const kw = /deviceName\s*=\s*.*kwvk/i.test(vi.out) || /driverName\s*=\s*.*kw/i.test(vi.out);
   info.vulkaninfo = vi.out.trim().split('\n').filter((l) => /deviceName|driverName|apiVersion/.test(l)).map((l) => l.trim()).join(' | ').slice(0, 300);
-  if (VK) ok('vulkaninfo names the engine\'s WebGPU device (kwvk)', kw, `${vi.s} s: ${info.vulkaninfo || vi.out.trim().slice(-200)}`);
-  else ok('without ?vk=1 the kwvk device is not offered', !kw, `${vi.s} s`);
-  if (VK) {
+  if (MODE === 'nogpu') ok('without WebGPU the shell works and no kwvk device is offered', vi.done && !kw, `${vi.s} s`);
+  else if (VK) ok('vulkaninfo names the engine\'s WebGPU device (kwvk)', kw, `${vi.s} s: ${info.vulkaninfo || vi.out.trim().slice(-200)}`);
+  else ok('with ?vk=0 the kwvk device is not offered', !kw, `${vi.s} s`);
+  if (MODE === 'default') {
+    await p.waitForFunction(() => !!window.__uk.vkIcd, null, { timeout: 60000 }).catch(() => {});
+    const icd = await p.evaluate(() => window.__uk.vkIcd || '');
+    ok('on by default: the write-tracking ICD is installed after the first Vulkan program', /rc=0/.test(icd),
+      icd.replace(/\s+/g, ' ').slice(-80) || 'not installed');
+    info.vkFetched = vkGets.join(', ');
+  }
+  if (VK && MODE !== 'default') {
     ok('the page loaded the Vulkan renderer', vkLog.some((l) => /renderer ready/.test(l)), vkLog.filter((l) => /ready|no renderer|failed/.test(l)).join(' | ').slice(0, 240) || 'no log line');
     // proof 2 preview: vkcube can render without a window on some builds (--wsi headless); only reported, not a pass/fail yet
     const cube = await run('timeout 60 vkcube --help 2>&1 | grep -iA3 wsi | head -4; timeout 60 vkcube --wsi headless --c 60 2>&1 | tail -3; echo RC=$?', 120000);
@@ -75,7 +98,7 @@ try {
 } catch (e) { err = String(e && e.message || e); console.log('ERROR', err); }
 const pass = !err && checks.length > 0 && checks.every((c) => c.pass);
 console.log('\n=== SUMMARY ===');
-console.log(`${TAG} VK-ON vk=${VK ? 1 : 0}: ${pass ? 'OK' : 'FAIL'} (${checks.filter((c) => c.pass).length}/${checks.length} checks${err ? ', error: ' + err : ''})`);
+console.log(`${TAG} VK-ON vk=${MODE}: ${pass ? 'OK' : 'FAIL'} (${checks.filter((c) => c.pass).length}/${checks.length} checks${err ? ', error: ' + err : ''})`);
 for (const [k, v] of Object.entries(info)) console.log(`${k}: ${v}`);
 console.log(pass ? 'RESULT OK' : 'RESULT FAIL');
 await ctx.close(); srv.close();

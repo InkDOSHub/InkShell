@@ -145,14 +145,23 @@ async function gfx(ctx) {
   check(r.vk && r.wayland && !r.line && r.saved, `gfx: ?vk=1&wl=1 turns both on and is remembered (${show(r)})`);
   r = await visit('');
   check(r.vk && r.wayland && r.line === 'Vulkan + windows', `gfx: the next visit has both and says so (${show(r)})`);
+  // VK-DEFAULT: an address without ?vk leaves Vulkan on by default (not remembered, not in the line); ?vk=0 is remembered as off
   r = await visit('&wl=1');
-  check(!r.vk && r.wayland && !r.line, `gfx: ?wl=1 alone replaces the choice (${show(r)})`);
+  check(r.vk && r.wayland && !r.line, `gfx: ?wl=1 alone replaces the choice, Vulkan on by default (${show(r)})`);
   r = await visit('');
-  check(!r.vk && r.wayland && r.line === 'windows', `gfx: the next visit has windows only (${show(r)})`);
+  check(
+    r.vk && r.wayland && r.line === 'windows',
+    `gfx: the next visit has windows remembered, Vulkan by default (${show(r)})`,
+  );
   r = await visit('&vk=0&wl=0');
-  check(!r.vk && !r.wayland && !r.saved, `gfx: ?vk=0&wl=0 turns both off and forgets (${show(r)})`);
+  check(
+    !r.vk && !r.wayland && r.saved === '{"wl":false,"vk":false}',
+    `gfx: ?vk=0&wl=0 turns both off, Vulkan's off is kept (${show(r)})`,
+  );
   r = await visit('');
   check(!r.vk && !r.wayland && !r.line, `gfx: the next visit has none (${show(r)})`);
+  r = await visit('&vk=1');
+  check(r.vk && !r.wayland && r.saved === '{"wl":false,"vk":true}', `gfx: ?vk=1 turns it on again (${show(r)})`);
 }
 
 // a stand-in for WebGPU that keeps the shader it was given and fails to build a pipeline, as WebKit's Metal compiler does
