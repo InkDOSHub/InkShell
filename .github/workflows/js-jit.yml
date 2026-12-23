@@ -2,7 +2,7 @@ name: JS-JIT js command vs qjs
 # js (js.js) vs qjs of the catalog on an unkernel Alpine guest from Node 24, through InkShell's bridge (item JS-JIT). tests/js-jit.mjs
 on:
   push:
-    paths: ['js.js', 'wasi.js', 'wasi-*.js', 'inkwasi.js', 'inkwasi-worker.js', 'tests/js-jit.mjs', '.github/workflows/js-jit.yml', 'overlay/usr/local/bin/js']
+    paths: ['js.js', 'wasi.js', 'wasi-*.js', 'inkwasi*.js', 'tests/js-jit.mjs', '.github/workflows/js-jit.yml', 'overlay/usr/local/bin/js']
   workflow_dispatch:
 env:
   UK_VERSION: 0.3.0-261211-8c60aa6

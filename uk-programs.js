@@ -1,10 +1,12 @@
 /* The WebAssembly programs of the guest: installs the catalog in Linux, answers the programs' calls (inkwasi.js), finds
    their modules on this site, and runs the Store. */
-import { WORKER_URL, serveInkWasi } from './inkwasi.js?v=61';
 import { mirrorFetch, KERNEL, DISTRO, CONSOLE_USER } from './uk-env.js?v=2';
 
 const OVERLAY = new URL('overlay.tar?v=198', location.href).href;
 const MIRROR_TXT = new URL('catalog/mirror.txt?v=10', location.href).href;
+
+/* what answers the programs' calls: loaded while Linux is being set up for them, not before the prompt */
+const loadBridge = () => import('./inkwasi.js?v=62');
 
 /* item M11d: catalog/mirror.txt (SHA256 TAB SIZE TAB PATH) -> Map sha256 -> { size, url }; its text goes to the guest */
 async function mirrorList() {
@@ -21,8 +23,9 @@ async function mirrorList() {
 }
 /* item OFFLINE1: after a good start, ask sw.js to keep the big versioned files (on a first visit the page was not
    under the service worker yet when they were fetched); next starts and offline starts read them from this browser */
-export function keepFiles(shaKeep) {
+export async function keepFiles(shaKeep) {
   try {
+    const { WORKER_URL } = await loadBridge();
     // the scripts and styles of this page too: the first visit loads them before the service worker answers for the page
     const loaded = performance.getEntriesByType('resource').map((x) => x.name);
     const own = loaded.filter((x) => x.startsWith(location.origin) && /\.(m?js|css)\?v=/.test(x));
@@ -313,6 +316,8 @@ async function findHome(host) {
 // overlay.tar into the guest, its set-up, then this page answers the programs' calls
 export async function setUpPrograms(host) {
   const tw = performance.now();
+  const bridge = loadBridge();
+  bridge.catch(() => {}); // awaited below
   const r = await mirrorFetch(OVERLAY);
   if (!r.ok) throw new Error('overlay.tar: HTTP ' + r.status);
   const tar = new Uint8Array(await r.arrayBuffer());
@@ -328,6 +333,8 @@ export async function setUpPrograms(host) {
   if (!host.vm) return;
   const { ml, mst } = await sendMirrorList(host);
   ws.mirror = Math.round(performance.now() - tw);
+  if (!host.vm) return;
+  const { serveInkWasi } = await bridge;
   if (!host.vm) return;
   const services = programServices(host, ml, mst);
   host.wasi = serveInkWasi(host.vm.vsock, {
