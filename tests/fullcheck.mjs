@@ -64,7 +64,7 @@ const T = {
   'dash-subst': { g: 'term', t: 8 },
   'm19-nonblocking-pipe': { g: 'term', t: 20 },
   'stab-session': { g: 'term', t: 30 },
-  // saved sessions (?jit2=1 has them since JIT2-SESSION); in Chromium with both disks in OPFS, as term-snap.yml does
+  // saved sessions; in Chromium with both disks in OPFS, as term-snap.yml does
   'term-snap': {
     g: 'snap',
     t: 30,

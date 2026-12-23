@@ -1,5 +1,5 @@
 // item FULLCHECK-PREP: any browser test with an extra page query, and the proof of which engine really booted.
-// Preloaded, so no test changes:   PAGE_QUERY='jit2=1' NODE_OPTIONS="--import $PWD/tests/page-q.mjs" node tests/X.mjs
+// Preloaded, so no test changes:   PAGE_QUERY='kwemu=ldarc=0' NODE_OPTIONS="--import $PWD/tests/page-q.mjs" node tests/X.mjs
 // - page.goto() of index.html gets PAGE_QUERY added ('' = the default page; 'default' is the same as '').
 // - on the first load whose kernel answers, `uname -v` in the guest is compared with the build id inside the .wasm file
 //   (vendor/unkernel-jit2): one line "[page-q] engine OK jit2 #<id> ..."; the words of ?kwemu= must be on its command line.
