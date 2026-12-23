@@ -12,4 +12,7 @@ for p in ('sh', 'gz', 'py'):
         a, b = words(f'out-{p}1-{r}.txt'), words(f'out-{p}3-{r}.txt')
         d = [y - x for x, y in zip(a, b)]; k = d[0] / 1000
         R.append([d[1 + i] / k for _, i in ROWS])
+    # whole runs of size 3, boot included: what the engine compiled, and most modules alive at once
+    J = [re.search(r'\[host\] jit: (\d+) compiled, \d+ live \(max (\d+)\).*?(\d+) ms compiling (\d+) KiB', open(f'out-{p}3-{r}.txt', errors='replace').read()) for r in 'abc']
     print(p); [print('  %-34s %.2f   (%s)' % (n, st.median(c), ' '.join('%.2f' % x for x in c))) for (n, _), c in zip(ROWS, zip(*R))]
+    if all(J): [print('  %-34s %d   (%s)' % (n, st.median(int(j[i]) for j in J), ' '.join(j[i] for j in J))) for n, i in (('modules compiled, whole run', 1), ('modules alive, most', 2), ('ms compiling', 3), ('KiB compiled, whole run', 4))]

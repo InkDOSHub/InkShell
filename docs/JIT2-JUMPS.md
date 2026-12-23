@@ -100,4 +100,22 @@ Patch 0007 (`kwemu.seats=N`, `tools/jit2/trial/`, not in the served bundle). `te
 
 - sh and gzip fall as the model said. python3 at 12 seats overlaps with today, so it is not a gain.
 - Earlier times (V8 with tail calls, issue #694, comment 7953014892): only gzip got faster for certain, 7z looked slightly slower, and gzip's module bytes rose 51% at 14 seats (limit 25%).
-- **Not measured: time in the page.** `jit2-seats.yml` (RAW-SET and realbench, WebKit without tail calls) was stopped before it gave a result (run 51322910824). No decision on `seats` yet.
+- **realbench: no change** (run 51323607500, median of 3 rounds in turns, all 24 runs OK, total ms, smaller is better):
+
+| engine | WebKit, `jittail=0` | Chromium |
+|---|---|---|
+| default | 10,970 | 10,000 |
+| `?jit2=1`, 16 seats | 10,940 | 9,860 |
+| 14 seats | 10,880 | 9,930 |
+| 12 seats | 11,090 | 10,100 |
+
+realbench cannot judge this work: JIT2 itself is a tie there. Its Linux part is many short programs, and a block compiles only after 131,072 instructions. RAW-SET judges it; realbench only shows that nothing is lost.
+
+## Step 2 built (23/12)
+Patch 0008 (`kwemu.edges=1`, `tools/jit2/trial/`, off by default, not in the served bundle). It differs from the plan above in one point: **a small shared table instead of two counters per block.**
+
+- While blocks are interpreted, `run` samples one jump in 16 into a table of 2,048 edges (from, to, count): 16 KiB, taken from the op arena, so the engine's memory does not grow. Two counters per block would take 256 KiB for 32,768 blocks.
+- A full set halves its rarer edge, so old edges fade and a hot one gets in within a few samples.
+- When a block compiles, its region takes the block with the most jumps to and from the members, again and again, up to `kwemu.seats`. A block needs 3 samples. If no edge is known, the old rule applies.
+- Nothing is added to compiled code. Growth, self-loops and closing are unchanged.
+- An edge only orders candidates. Whether a block may join is tested on the block as before, so a stale edge can cost speed, never correctness.
