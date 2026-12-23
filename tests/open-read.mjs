@@ -17,7 +17,7 @@ const sh = async (cmd) => {
   catch (e) { r = { stdout: '', stderr: 'exec failed: ' + (e && e.message), exitCode: -1 }; }
   return { out: strip(r.stdout + r.stderr).trim(), ms: Math.round(performance.now() - t0) };
 };
-const inst = await sh('sh /mnt/m3/overlay/usr/local/sbin/inksoc-uk-setup /mnt/m3/overlay >/dev/null 2>&1; cp /mnt/m3/wasm-catalog.local /etc/inksoc/ && apk add tar gzip diffutils hashtools 2>&1 | grep -c "^OK"');
+const inst = await sh('sh /mnt/m3/overlay/usr/local/sbin/inksoc-uk-setup /mnt/m3/overlay >/dev/null 2>&1; cp /mnt/m3/wasm-catalog.local /etc/inksoc/ && export INKSOC_RETRY_WAIT=0 INKSOC_LIMIT_WAIT=0 && apk add tar gzip diffutils hashtools 2>&1 | grep -c "^OK"');
 const prep = await sh('mkdir -p w && cd w && tar -xzf /mnt/m3/lua.tgz && mkdir r && tar -xzf /mnt/m3/lua.tgz -C r && cp -r lua-5.4.6 work && ' +
   'for f in work/src/*.c; do sed "s/lua_State/LuaState/g" "$f" > "$f.new" && mv "$f.new" "$f"; done; cat lua-5.4.6/src/*.c > big.c; : > e0; ' +
   'head -c 65535 big.c > e64m; head -c 65536 big.c > e64; head -c 65537 big.c > e64p; echo prep ok');
