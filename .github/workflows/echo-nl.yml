@@ -2,7 +2,7 @@ name: ECHO-NL long command line wraps at the edge (copy = one line)
 # Item ECHO-NL: BusyBox line editor breaks at the screen edge become xterm wraps (CI WebKit).
 on:
   pull_request:
-    paths: ['tests/echo-nl.mjs', '.github/workflows/echo-nl.yml', 'app.js']
+    paths: ['tests/echo-nl.mjs', '.github/workflows/echo-nl.yml', 'app.js', 'app/**']
   workflow_dispatch:
 concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
   group: echo-nl-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}

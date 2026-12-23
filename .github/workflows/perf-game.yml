@@ -3,7 +3,7 @@ name: PERF-GAME where GZDoom's CPU goes (frames/s, guest CPU split, ICD scan per
 # tests/perf-game.mjs: Chromium + WebGPU on SwiftShader, ?vk=1&wl=1; prof=1 adds ?ukprof=1 (engine profiler) when the page has it.
 on:
   push:
-    branches: ['claude/perf-cpu-*', 'claude/vk-scan-*', 'claude/vk-scan2-*', 'claude/vk-dedicated-*', 'claude/game-busy-*', 'claude/raw-native-*', 'claude/icd-json-*', 'claude/raw-med-*', 'claude/icd-bin-*', 'claude/icd-hot-*', 'claude/jit2-*']
+    branches: ['claude/perf-cpu-*', 'claude/vk-scan-*', 'claude/vk-scan2-*', 'claude/vk-dedicated-*', 'claude/game-busy-*', 'claude/raw-native-*', 'claude/icd-json-*', 'claude/raw-med-*', 'claude/icd-bin-*', 'claude/icd-hot-*', 'claude/jit2-*', 'claude/demo-scene-*']
     paths: ['tests/perf-game.mjs', 'tests/perf-game/**', '.github/workflows/perf-game.yml', 'vendor/kwvk-icd/**']
   workflow_dispatch:
     inputs:
@@ -38,7 +38,7 @@ jobs:
         run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps chromium && sudo apt-get install -y -q xvfb >/dev/null'
       - name: PERF-GAME
         timeout-minutes: 130
-        env: { HEADED: '1', VARIANTS: "${{ github.event.inputs.variants || (startsWith(github.ref_name, 'claude/jit2-') && 'r-corr,r-corr@jit2=1,r-corr@jit2=1&kwemu=ldarc=0,r-corr@jit2=1&kwemu=spin=0,r-corr@jit2=1&kwemu=yield=0,r-corr@jit2=1&kwemu=ldarc=0.spin=0.yield=0,r-map07,r-map07@jit2=1,r-map07@jit2=1&kwemu=ldarc=0.spin=0.yield=0,r-demo,r-demo@jit2=1') || (startsWith(github.ref_name, 'claude/icd-hot-') && 'r-demo,h-demo,r-corr,h-corr,r-map07,h-map07,r-demo~2,h-demo~2,r-demo~3,h-demo~3') || (startsWith(github.ref_name, 'claude/icd-bin-') && 'r-demo,j-demo,r-corr,j-corr,r-map07,j-map07,r-demo~2,j-demo~2,r-demo~3,j-demo~3') || (startsWith(github.ref_name, 'claude/raw-med-') && 'r-corr,r-demo,r-map07,r-corr~2,r-demo~2,r-map07~2,r-corr~3,r-demo~3,r-map07~3') || (startsWith(github.ref_name, 'claude/game-busy-') && 'b-corr,b-demo,b-map07') || ((startsWith(github.ref_name, 'claude/raw-native-') || startsWith(github.ref_name, 'claude/icd-json-')) && 'r-corr,r-demo,r-map07') || 'default,s20' }}", PROF: "${{ github.event.inputs.prof || '1' }}" }
+        env: { HEADED: '1', VARIANTS: "${{ github.event.inputs.variants || (startsWith(github.ref_name, 'claude/jit2-') && 'r-corr,r-corr@jit2=1,r-corr@jit2=1&kwemu=ldarc=0,r-corr@jit2=1&kwemu=spin=0,r-corr@jit2=1&kwemu=yield=0,r-corr@jit2=1&kwemu=ldarc=0.spin=0.yield=0,r-map07,r-map07@jit2=1,r-map07@jit2=1&kwemu=ldarc=0.spin=0.yield=0,r-scene,r-scene@jit2=1') || (startsWith(github.ref_name, 'claude/icd-hot-') && 'r-scene,h-scene,r-corr,h-corr,r-map07,h-map07,r-scene~2,h-scene~2,r-scene~3,h-scene~3') || (startsWith(github.ref_name, 'claude/icd-bin-') && 'r-scene,j-scene,r-corr,j-corr,r-map07,j-map07,r-scene~2,j-scene~2,r-scene~3,j-scene~3') || (startsWith(github.ref_name, 'claude/raw-med-') && 'r-corr,r-scene,r-map07,r-corr~2,r-scene~2,r-map07~2,r-corr~3,r-scene~3,r-map07~3') || (startsWith(github.ref_name, 'claude/game-busy-') && 'b-corr,b-scene,b-map07') || ((startsWith(github.ref_name, 'claude/raw-native-') || startsWith(github.ref_name, 'claude/icd-json-')) && 'r-corr,r-scene,r-map07') || (startsWith(github.ref_name, 'claude/demo-scene-') && 'r-corr,r-scene,r-map07,r-scene~2') || 'default,s20' }}", PROF: "${{ github.event.inputs.prof || '1' }}" }
         run: timeout 7600 xvfb-run -a -s "-screen 0 1280x900x24" node tests/perf-game.mjs 2>&1 | tee pg.log; grep -q 'RESULT OK' pg.log
       - name: Summary
         if: always()

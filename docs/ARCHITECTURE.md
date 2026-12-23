@@ -36,9 +36,9 @@ Offline matters because the target use is a tablet used away from a desk: after 
 
 ```mermaid
 flowchart TB
-  subgraph Page["Page: index.html, app.js"]
+  subgraph Page["Page: index.html, app.js, app/"]
     UI["xterm.js terminal plus menus: Files, Store, Mount, Settings, Monitor, About"]
-    UKJS["unkernel.js: boot, relay choice, swap plan, storage"]
+    UKJS["unkernel.js: boot, with uk-*.js: relay choice, swap plan, storage"]
     MNT["mnt-fs.js: 9p file system for the mount folder"]
     MON["monitor.js: resource panel"]
   end
@@ -57,7 +57,7 @@ flowchart TB
   end
   subgraph Bridge["WASI bridge"]
     IW["inkwasi.js: compile once, one Worker per program"]
-    WW["wasi-worker.js and wasi.js: WASI calls"]
+    WW["wasi-worker.js, wasi.js and wasi-*.js: WASI calls"]
   end
   CAT["WASM catalog: python3, git, clang, vim, jq ... separate .wasm files"]
   MIRROR["same-origin Pages mirror of big catalog files"]
@@ -77,7 +77,7 @@ flowchart TB
 
 ### 2.2 Element by element
 
-**Page (`index.html`, `app.js`).** A normal web page. The terminal is xterm.js 5.3.0 (MIT, `vendor/xterm.js`). `app.js` builds the three-line menu: Files (upload, download, view, edit), Export/Import, Mount, WASM programs (the "Store"), Settings (memory, swap, cores, network), Monitor, About. It also holds the engine choice: `UK_DEFAULT = true`, so the unkernel is the default in every browser that has JSPI and memory64 (owner decision 29/11, WebKit since #179). If the browser lacks them or boot fails, the page falls back to the reserve engine (section 2.8).
+**Page (`index.html`, `app.js`, `app/`).** A normal web page. The terminal is xterm.js 5.3.0 (MIT, `vendor/xterm.js`). The page's code is in plain scripts by subject in `app/` (each starts with what it is for and what it uses); `app.js` loads last, starts Linux and handles the engine's messages. Together they build the three-line menu: Files (upload, download, view, edit), Export/Import, Mount, WASM programs (the "Store"), Settings (memory, swap, cores, network), Monitor, About. It also holds the engine choice: `UK_DEFAULT = true`, so the unkernel is the default in every browser that has JSPI and memory64 (owner decision 29/11, WebKit since #179). If the browser lacks them or boot fails, the page falls back to the reserve engine (section 2.8).
 
 **Engine: unkernel.** [pithings/unkernel](https://github.com/pithings/unkernel) is a real Linux kernel compiled to WebAssembly (aarch64, with a guest of Alpine Linux 3.24 aarch64, `vendor/unkernel/alpine.erofs`). The vendored version is `0.3.0-261211-8c60aa6` (file `vendor/unkernel/VERSION`, and the unkernel row of `THIRD_PARTY_LICENSES.md`). The SDK is MIT; `unkernel.wasm` (the kernel) is GPL-2.0. Since item S2 the kernel is rebuilt in GitHub Actions (`uk-kernel.yml`) with swap and later zram support; see `vendor/unkernel/KERNEL` and `kernel-config.diff`. It needs WebAssembly JSPI. The vendored kernel imports a 32-bit memory (`env.memory`, limits flags 0x1), so memory64 is not needed; the owner's iPad Safari reports memory64 "no" (bench/xeos.html, 13/12) and runs it. Measured support [CI-WebKit 27.2]: JSPI yes, memory64 yes, `SharedArrayBuffer` only with COOP+COEP, OPFS quota 1000 MB, no `showDirectoryPicker`, no `performance.memory` (M8). Safari and iPadOS 27 have JSPI (owner confirmed on iPadOS 27, M0).
 
@@ -89,7 +89,7 @@ flowchart TB
 |---|---|
 | `inkwasi` in the guest (own C code, MIT, 7 KB aarch64, no libc) | registered by `binfmt_misc`; when the shell runs a `.wasm` file it makes the Linux calls the bridge asks for (x86-64 call numbers translated to aarch64; a fork becomes a new vsock connection) |
 | `inkwasi.js` on the host | compiles the module once per file version, reuses Workers, talks over a `SharedArrayBuffer` channel or, on a page without cross-origin isolation, through `wasi-worker.js` and the service worker `sw.js` |
-| `wasi.js`, `wasi-worker.js` | the WASI calls for the program (files, pipes, tty, `/mnt`, cwd) |
+| `wasi.js` (start and end of a program), `wasi-*.js` (its calls, by subject), `wasi-worker.js` | the WASI calls for the program (files, pipes, tty, `/mnt`, cwd) |
 | `inksoc-uk-setup` | installs the overlay into the guest at boot |
 
 Measured: `python3 -c pass` takes 110 ms median in the guest [CI-Node] (M9; 85 ms in the first M3 test); nearly all of it, about 73 ms, is Python itself running in WebAssembly. The first run, which has to compile and send a 31 MB module, takes 315 ms [CI-Node].
@@ -210,7 +210,7 @@ This is the central constraint, so it has the most measurements.
 
 ### 5.1 The hard limit
 
-The owner reports that iOS ends the tab near 1 GB (a page that touches that much is unloaded; the code comment in `unkernel.js` says "iPad crashes the page near 1 GB"). The owner's goal is a page peak under 1000 MB. Real Safari on macOS gave footprint peaks of 1159 MB (`memtest 3G`, T4) and 777 MB (installing and starting Claude Code, C2) [CI-Safari-macOS]; those peaks are not iPad numbers.
+The owner reports that iOS ends the tab near 1 GB (a page that touches that much is unloaded; the code comment in `unkernel.js` (`readSettings`) says "iPad crashes the page near 1 GB"). The owner's goal is a page peak under 1000 MB. Real Safari on macOS gave footprint peaks of 1159 MB (`memtest 3G`, T4) and 777 MB (installing and starting Claude Code, C2) [CI-Safari-macOS]; those peaks are not iPad numbers.
 
 ### 5.2 Findings
 
@@ -302,10 +302,10 @@ A browser page cannot open a raw TCP or UDP socket. It has `fetch` and WebSocket
 
 ### 7.2 Which relay
 
-- **Order (item R1, `unkernel.js` `pickRelay`)**: the page tries the relays one by one, each for at most 4 s (WebSocket open plus the Wisp CONTINUE packet), and gives the SDK only the first that answers (the SDK raced a list and took the fastest to answer; since APK-SLOW a small patch, `tools/patch-unkernel-relay.mjs`, makes the list an order: the next relay is opened when the one before fails or is silent for 3 s. It matters when our relay is late, BOOT-4G: the list is then anura, mercurywork, and mercurywork's 0.5 MB/s used to win about half the starts). (1) our own relay `wss://wisp.feitores-varanda-0a.workers.dev/` (source `relay/worker.js`, Cloudflare Worker on a separate account, not the Hub's), (2) `wss://anura.pro/`, (3) `wss://wisp.mercurywork.shop/v86/` as the last resort. The three are "ours/known": no banner (SEC3). Why: N3 measured, one raw Wisp stream, 24 MB file: mercurywork 0.48 MB/s, anura 33 MB/s, curl direct 377 MB/s [CI-WebKit runner], so the old default relay was the bottleneck.
+- **Order (item R1, `uk-relay.js` `pickRelay`)**: the page tries the relays one by one, each for at most 4 s (WebSocket open plus the Wisp CONTINUE packet), and gives the SDK only the first that answers (the SDK raced a list and took the fastest to answer; since APK-SLOW a small patch, `tools/patch-unkernel-relay.mjs`, makes the list an order: the next relay is opened when the one before fails or is silent for 3 s. It matters when our relay is late, BOOT-4G: the list is then anura, mercurywork, and mercurywork's 0.5 MB/s used to win about half the starts). (1) our own relay `wss://wisp.feitores-varanda-0a.workers.dev/` (source `relay/worker.js`, Cloudflare Worker on a separate account, not the Hub's), (2) `wss://anura.pro/`, (3) `wss://wisp.mercurywork.shop/v86/` as the last resort. The three are "ours/known": no banner (SEC3). Why: N3 measured, one raw Wisp stream, 24 MB file: mercurywork 0.48 MB/s, anura 33 MB/s, curl direct 377 MB/s [CI-WebKit runner], so the old default relay was the bottleneck.
 - **During the session (item NET-DROP, `relaymux.js`)**: one session on our relay opens **50** guest connections (25 to a Cloudflare-hosted host), then answers every new one with CLOSE 0x42 while it lives (measured 22/12 on `wisp-ci`; the numbers fit the free plan's 50 outgoing requests per Worker call). The SDK keeps one session, so the guest had no new connection until a reload. The SDK's WebSocket is now a front over several real sessions: after 15 to 20 connections (our relay), 96 MB, a refusal for limits or no answer, new connections go to a new session and the old one stays until its last connection ends. The public relays stay behind ours for the whole session, so a relay that dies, answers 401 or says nothing is passed over; `gcprobe.js` runs in WebKit only, this runs everywhere. Seen in Settings, Network and in `window.__uk.relayLog`. Test: `tests/net-drop.mjs`.
 - **Own relay locks** (`relay/README.md`): only Origin `https://hub.inkdos.workers.dev`, `https://inkdoshub.github.io`, `http://localhost[:port]`; private/loopback/link-local/CGNAT IP literals and localhost names refused; only ports 80, 443, 22, 9418 allowed (R3; so 25, 465, 587 and everything else refused); per WebSocket session at most 300 CONNECTs per minute (60 until 20/12) and 2 GB of data (R3, in-memory counters, over = CLOSE 0x49); at most 16 streams per socket; TCP only. A Worker cannot open sockets to Cloudflare-hosted hosts; since R2 only those streams (after every lock) are forwarded one by one through `wss://anura.pro/` inside the Worker (see `relay/README.md`, Fallback).
-- **Relay token (R4)**: the Origin check alone can be forged by any non-browser client, so since R4 the own relay's WebSocket upgrade needs `?t=<token>` (else HTTP 401). The page (`unkernel.js` `relayWithToken`) runs an invisible Cloudflare Turnstile check (script only from `challenges.cloudflare.com`, sitekey `0x4AAAAAAGeWfmyO-G3-w2yV`) while swap and disks are prepared, posts the response to the Worker's `POST /token` (siteverify with the widget secret) and gets `exp.HMAC-SHA256(RELAY_HMAC, exp)`, valid 10 min; it is reused for new connections until 60 s before it expires. Any failure (Turnstile blocked or unsupported, /token refused, 12 s timeout) drops the own relay from the list and the order continues with anura and mercurywork exactly as before; the terminal never depends on Turnstile. Not yet checked: Turnstile inside the cross-origin isolated Hub page (COEP `require-corp`); if its iframe is blocked there, the Hub silently uses anura.
+- **Relay token (R4)**: the Origin check alone can be forged by any non-browser client, so since R4 the own relay's WebSocket upgrade needs `?t=<token>` (else HTTP 401). The page (`uk-relay.js` `relayWithToken`) runs an invisible Cloudflare Turnstile check (script only from `challenges.cloudflare.com`, sitekey `0x4AAAAAAGeWfmyO-G3-w2yV`) while swap and disks are prepared, posts the response to the Worker's `POST /token` (siteverify with the widget secret) and gets `exp.HMAC-SHA256(RELAY_HMAC, exp)`, valid 10 min; it is reused for new connections until 60 s before it expires. Any failure (Turnstile blocked or unsupported, /token refused, 12 s timeout) drops the own relay from the list and the order continues with anura and mercurywork exactly as before; the terminal never depends on Turnstile. Not yet checked: Turnstile inside the cross-origin isolated Hub page (COEP `require-corp`); if its iframe is blocked there, the Hub silently uses anura.
 - The public relay `wss://wisp.mercurywork.shop/v86/` was the only default before R1.
 - An InkDOS Hub relay existed and was removed from the unkernel path on 30/11 (owner decision, `docs/history/GERENTE-until-2026-12-14.md`, section 9): a Cloudflare Worker cannot open sockets to Cloudflare hosts (TLS end-of-file on `hub.inkdos.workers.dev` itself), and a binary-message problem was found. The history is in the commits of the Hub repository `inkdoshub.github.io`, which was not readable from this worker session; the exact dates are therefore not repeated here. Some code (`HUB_WISP` in `unkernel.js`) still accepts that address as a known value.
 - Earlier history (inkdoshub.github.io commits): the Hub tunnel was added on 5/11 on the Cloudflare Worker (Wisp for Linux, DNS over HTTPS); on 12/11 it read empty frames after Cloudflare started delivering binary WebSocket messages as Blob (fixed by reading them as ArrayBuffer), and the same day the Alpine terminal switched to the public relay only. Today `wss://hub.inkdos.workers.dev/net/wisp/` answers 404.

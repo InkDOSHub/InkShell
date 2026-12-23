@@ -1,5 +1,5 @@
 name: GFXTEST the owner's iPhone test (?vkwin, ?jittail) in WebKit
-# Item ICD-VKWIN: tests/gfxtest.mjs opens the two addresses of docs/DEVICE-CHECK.md and runs `sh /run/gfxtest` in the terminal.
+# Item ICD-VKWIN: tests/gfxtest.mjs opens the addresses without the saved disk of docs/DEVICE-CHECK.md and runs `sh /run/gfxtest` in the terminal.
 on:
   pull_request:
     paths: ['bench/gfxtest/**', 'tests/gfxtest.mjs', '.github/workflows/gfxtest.yml', 'vendor/unkernel/web.mjs']
@@ -25,7 +25,7 @@ jobs:
       - name: GFXTEST
         timeout-minutes: 25
         env: { HEADED: '1' }
-        run: timeout 1450 xvfb-run -a -s "-screen 0 1280x900x24" node tests/gfxtest.mjs 2>&1 | tee gt.log; grep -q 'RESULT OK' gt.log && ! grep -q 'RESULT FAIL' gt.log
+        run: timeout 1450 xvfb-run -a -s "-screen 0 1280x900x24" node tests/gfxtest.mjs 2>&1 | tee gt.log; tail -n 1 gt.log | grep -q '^RESULT OK'
       - name: Summary
         if: always()
         run: sed -n '/=== SUMMARY ===/,$p' gt.log | tee -a "$GITHUB_STEP_SUMMARY"

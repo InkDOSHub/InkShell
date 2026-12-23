@@ -443,7 +443,8 @@ group('mv between two disks', () => {
   const linux = new Linux();
   const content = Uint8Array.from({ length: 3 * SIZE + 17 }, (_, i) => (i * 7) & 255);
   linux.addFile('/tmp/new', content, 0o751);
-  linux.addFile('/root/old', 'older and different');
+  // longer than the new file: its end must go (O_TRUNC)
+  linux.addFile('/root/old', 'older and different, and longer than the new file: '.repeat(1000));
   let opened;
   const error = run(linux, (program) => {
     const before = linux.open.size;

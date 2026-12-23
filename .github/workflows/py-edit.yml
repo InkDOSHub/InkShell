@@ -4,7 +4,7 @@ name: PY-EDIT python3 lzma + REPL line editing
 # tests/py-edit.mjs. [CI-Node]
 on:
   push:
-    paths: ['wasi.js', 'tests/py-edit.mjs', '.github/workflows/py-edit.yml', 'overlay/etc/inksoc/wasm-catalog']
+    paths: ['wasi.js', 'wasi-*.js', 'tests/py-edit.mjs', '.github/workflows/py-edit.yml', 'overlay/etc/inksoc/wasm-catalog']
   workflow_dispatch:
 env:
   UK_VERSION: 0.3.0-261211-8c60aa6
