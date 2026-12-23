@@ -24,7 +24,7 @@ FILES="web.mjs _chunks/core.mjs _chunks/client.mjs _chunks/vk-host.mjs _chunks/v
 # item UK-UPDATE: the SDK files import each other with ?v=<version date-hash> (sw.js keeps unversioned files until UPDATE)
 # the tag has a suffix for each change of our patches (.b1: ICD-BIN, .b2: CTS-CRASH depth/stencil copies, .b3: CTS-CRASH groups B-F, .b4: APK-SLOW relay order), so pages load the patched chunks, not a kept copy
 TAG=${V#*-}.b4
-grep -q "?v=$TAG'" unkernel.js || { echo "unkernel.js: the ?vk=1 prefetch must name ?v=$TAG (offline windows, item WL-OFFLINE)" >&2; exit 1; }
+grep -q "?v=$TAG'" uk-graphics.js || { echo "uk-graphics.js: the ?vk=1 prefetch must name ?v=$TAG (offline windows, item WL-OFFLINE)" >&2; exit 1; }
 node tools/patch-unkernel-version.mjs "$TAG" $(for f in $FILES; do case $f in *.mjs) echo "$P/dist/$f";; esac; done)
 if [ "$1" = --check ]; then
   for f in $FILES; do

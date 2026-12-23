@@ -22,12 +22,12 @@ const WK = process.env.BROWSER !== 'chromium', TAG = WK ? 'CI-WebKit' : 'CI-Chro
 const WORKER = process.env.WORKER === '1', PORT = +(process.env.PORT || 8196), WHERE = WORKER ? 'engine in a Worker' : 'engine in the page';
 const OURS = PORT + 1, PUBLIC = PORT + 2, LIMIT = 50, root = process.cwd();
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.txt': 'text/plain' };
-const swap = (s, from, to) => { if (s.split(from).length !== 2) throw new Error('unkernel.js: not found once: ' + from); return s.replace(from, () => to); };
+const swap = (s, from, to) => { if (s.split(from).length !== 2) throw new Error('uk-relay.js: not found once: ' + from); return s.replace(from, () => to); };
 http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x'), p = path.join(root, decodeURIComponent(u.pathname));
   if (!p.startsWith(root) || !fs.existsSync(p) || !fs.statSync(p).isFile()) { res.writeHead(404); res.end(); return; }
   let b = fs.readFileSync(p);
-  if (u.pathname === '/unkernel.js') { // test only: ours and the first public relay are local
+  if (u.pathname === '/uk-relay.js') { // test only: ours and the first public relay are local
     let s = b.toString();
     s = swap(s, "OWN_WISP = 'wss://wisp.feitores-varanda-0a.workers.dev/'", `OWN_WISP = 'ws://127.0.0.1:${OURS}/'`);
     s = swap(s, 'OWN_RELAY_HOST = /(^|\\.)feitores-varanda-0a\\.workers\\.dev$/', 'OWN_RELAY_HOST = /^127\\.0\\.0\\.1$/');

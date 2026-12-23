@@ -8,7 +8,7 @@
 // Every rule compares a file with its older version, so there is no list of exceptions to keep: the count of old
 // problems can only go down.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
@@ -77,14 +77,30 @@ async function longFunctions(code) {
   return found.filter((f) => f.own > MAX_FUNCTION).map((f) => ({ line: f.line, text: `${f.name}, ${f.own} lines` }));
 }
 
+// app.js and app/*.js are plain scripts that share their top-level names, so a name declared in one of them is known in all.
+const isPageScript = (file) => file === 'app.js' || /^app\/[\w-]+\.js$/.test(file);
+
+async function sharedNames() {
+  const { parse } = await import('acorn');
+  const files = ['app.js', ...readdirSync('app').map((name) => `app/${name}`)].filter(isPageScript);
+  return files.flatMap((file) =>
+    parse(readFileSync(file, 'utf8'), { ecmaVersion: 'latest' }).body.flatMap((node) => {
+      if (node.type === 'FunctionDeclaration') return [node.id.name];
+      return node.type === 'VariableDeclaration' ? node.declarations.map((d) => d.id.name).filter(Boolean) : [];
+    }),
+  );
+}
+
 // The linter prints a file it gets on stdin, not its findings, so it gets a copy of the file.
-function lintErrors(file, code) {
+async function lintErrors(file, code) {
   const folder = mkdtempSync(join(tmpdir(), 'style-'));
   try {
     const copy = join(folder, file);
     mkdirSync(dirname(copy), { recursive: true });
     writeFileSync(copy, code);
-    copyFileSync('biome.json', join(folder, 'biome.json'));
+    const config = JSON.parse(readFileSync('biome.json', 'utf8'));
+    if (isPageScript(file)) config.javascript.globals.push(...(await sharedNames()));
+    writeFileSync(join(folder, 'biome.json'), JSON.stringify(config));
     const options = ['--reporter=json', '--max-diagnostics=none', '--diagnostic-level=error'];
     const { stdout, stderr, error } = spawnSync(BIOME_FILE, ['lint', ...options, file], { ...BIG_OUTPUT, cwd: folder });
     if (error || !stdout.startsWith('{')) throw error || new Error(`no answer from the linter for ${file}:\n${stderr}`);
@@ -135,7 +151,7 @@ async function check(base) {
       await longFunctions(tidyNow),
       before === null ? [] : await longFunctions(tidyBefore),
     );
-    compare('linter errors', lintErrors(file, now), before === null ? [] : lintErrors(file, before));
+    compare('linter errors', await lintErrors(file, now), before === null ? [] : await lintErrors(file, before));
   }
   report(`${files.length} changed files checked`, problems);
 }
