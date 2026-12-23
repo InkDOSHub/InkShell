@@ -6,6 +6,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { REAL_HEADERS, mustBeIsolated } from './real-headers.mjs';
 
 const pw = await import(process.env.PW || 'playwright');
 const WK = process.env.BROWSER !== 'chromium', TAG = WK ? '[CI-WebKit]' : '[CI-Chromium]';
@@ -15,7 +16,7 @@ const root = process.cwd();
 const srv = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x'), p = path.join(root, decodeURIComponent(u.pathname));
   if (!p.startsWith(root) || !fs.existsSync(p) || !fs.statSync(p).isFile()) { res.writeHead(404); res.end(); return; }
-  const size = fs.statSync(p).size, h = { 'content-type': TYPES[path.extname(p)] || 'application/octet-stream', 'accept-ranges': 'bytes', 'cache-control': 'no-store' };
+  const size = fs.statSync(p).size, h = { ...REAL_HEADERS, 'content-type': TYPES[path.extname(p)] || 'application/octet-stream', 'accept-ranges': 'bytes', 'cache-control': 'no-store' };
   const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
   if (m) {
     const a = m[1] ? +m[1] : size - +m[2], b = m[1] && m[2] ? Math.min(+m[2], size - 1) : size - 1;
@@ -43,12 +44,23 @@ try {
   await p.goto(`http://localhost:8137/index.html?engine=unkernel&wisp=${encodeURIComponent(CI_RELAY)}&tsk=${TSK_PASS}`);
   await p.evaluate(() => { if (!w) $('start').click(); });
   await p.waitForFunction(() => !!w && bootTail === null, null, { timeout: 240000, polling: 500 });
+  await mustBeIsolated(p);
   await p.waitForTimeout(3000);
   const sh = fs.readFileSync(path.join(root, 'tests/compat/compat.sh'), 'utf8');
   await p.evaluate((t) => w.postMessage({ type: 'put', name: '/tmp/compat.sh', file: new File([t], 'compat.sh') }), sh);
   await p.waitForTimeout(3000);
   if (process.env.DEBUG_CMD) { const d = await run(process.env.DEBUG_CMD, +(process.env.DEBUG_MS || 120000)); console.log('DEBUG:\n' + d.out.trim()); throw new Error('debug only'); }
   console.log((await run('df -m /tmp /root; free -m', 60000)).out.trim());
+  // out of the box = with the programs of PREINSTALL, which the page adds once the terminal has been quiet for 4 s. Without
+  // this wait the test raced it, and the same page gave 102 to 113 of 122
+  const t0 = Date.now(), WANT = 10;
+  let ready = 0;
+  while (ready < WANT && Date.now() - t0 < 180000) {
+    await p.waitForTimeout(8000);
+    const seen = await run('echo READY=$(cat /var/lib/inksoc-wasm/.preinstalled 2>/dev/null | wc -l)', 60000);
+    ready = +(/READY=(\d+)/.exec(seen.out)?.[1] || 0);
+  }
+  console.log(`${ready >= WANT ? 'OK  ' : 'WARN'} ${ready}/${WANT} everyday programs ready after ${Math.round((Date.now() - t0) / 1000)} s`);
   let r = await run('sh /tmp/compat.sh > /tmp/c1.txt 2>&1; tail -n 1 /tmp/c1.txt', 600000);
   console.log(`plain run ${r.s} s`); out1 = await grab('/tmp/c1.txt');
   // a test must not fill somebody's disk: no Node.js (232 MB) in the home folder, no work folder
