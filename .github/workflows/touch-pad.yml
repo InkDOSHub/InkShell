@@ -1,0 +1,38 @@
+name: TOUCH-PAD on-screen controls
+# Item TOUCH-PAD: wl.js's on-screen controls for the guest's windows (tests/touch-pad.mjs). unit = the controls alone;
+# wev = the real compositor and a Wayland program that prints its events; game = GZDoom (Chromium only: it needs WebGPU).
+on:
+  pull_request:
+    paths: ['tests/touch-pad.mjs', '.github/workflows/touch-pad.yml', 'wl.js', 'vendor/wland/**']
+  workflow_dispatch:
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: touch-pad-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
+jobs:
+  touch-pad:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { browser: webkit, parts: 'unit,wev' }
+          - { browser: chromium, parts: 'unit,wev' }
+          - { browser: chromium, parts: 'game' }
+    name: touch-pad ${{ matrix.browser }} ${{ matrix.parts }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: syntax and Playwright 1.65.1
+        timeout-minutes: 12
+        run: node --check tests/touch-pad.mjs && node --check wl.js && timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 ws && npx playwright install --with-deps ${{ matrix.browser }}'
+      - name: TOUCH-PAD
+        env: { BROWSER: '${{ matrix.browser }}', PARTS: '${{ matrix.parts }}', HEADED: '1', SHOT_DIR: '${{ runner.temp }}' }
+        run: timeout 1500 xvfb-run -a -s "-screen 0 1280x1024x24" node tests/touch-pad.mjs 2>&1 | tee pad.log; grep -q 'RESULT OK' pad.log
+      - name: Summary
+        if: always()
+        run: sed -n '/=== SUMMARY ===/,$p' pad.log | tail -n 12 | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "touch-pad-${{ matrix.browser }}-${{ matrix.parts == 'game' && 'game' || 'wev' }}", path: '${{ runner.temp }}/touch-pad-*.png', if-no-files-found: ignore }

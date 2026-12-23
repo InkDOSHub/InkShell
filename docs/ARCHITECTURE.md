@@ -39,7 +39,7 @@ flowchart TB
   subgraph Page["Page: index.html, app.js, app/"]
     UI["xterm.js terminal plus menus: Files, Store, Mount, Settings, Monitor, About"]
     UKJS["unkernel.js: boot, with uk-*.js: relay choice, swap plan, storage"]
-    MNT["mnt-fs.js: 9p file system for the mount folder"]
+    MNT["mnt-*.js: 9p file system for the mount folder"]
     MON["monitor.js: resource panel"]
   end
   subgraph SW["Service worker sw.js"]

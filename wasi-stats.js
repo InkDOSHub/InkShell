@@ -19,8 +19,8 @@ import {
   sys,
   textAt,
   u8,
-} from './wasi-linux.js?v=1';
-import { normalPath, pathCall } from './wasi-paths.js?v=1';
+} from './wasi-linux.js?v=2';
+import { normalPath, pathCall } from './wasi-paths.js?v=2';
 
 const BATCH = 256; // stats in one call, at most
 const dtype = { 1: 0, 2: 2, 4: 3, 6: 1, 8: 4, 10: 7, 12: 6 }; // Linux directory entry type -> WASI file type

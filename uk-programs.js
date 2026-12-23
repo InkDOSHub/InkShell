@@ -6,7 +6,7 @@ const OVERLAY = new URL('overlay.tar?v=198', location.href).href;
 const MIRROR_TXT = new URL('catalog/mirror.txt?v=10', location.href).href;
 
 /* what answers the programs' calls: loaded while Linux is being set up for them, not before the prompt */
-const loadBridge = () => import('./inkwasi.js?v=67');
+const loadBridge = () => import('./inkwasi.js?v=68');
 
 /* item M11d: catalog/mirror.txt (SHA256 TAB SIZE TAB PATH) -> Map sha256 -> { size, url }; its text goes to the guest */
 async function mirrorList() {
@@ -45,7 +45,7 @@ export async function keepFiles(shaKeep) {
                 WORKER_URL.href,
                 // a program's Worker asks for these by itself, the page never does
                 ...[
-                  'wasi-worker.js?v=138',
+                  'wasi-worker.js?v=139',
                   'dl.js?v=2',
                   'inkvideo.js?v=4',
                   'inkvideo-read.js?v=1',
@@ -53,6 +53,11 @@ export async function keepFiles(shaKeep) {
                   'js.js?v=3',
                   'js-modules.js?v=1',
                 ].map((f) => new URL(f, location.href).href),
+                // and these only when a folder of the device is opened (uk-files.js)
+                ...['common', 'folder', 'list', 'overlay', 'store'].map(
+                  (f) => new URL(`mnt-${f}.js?v=1`, location.href).href,
+                ),
+                new URL('mnt-fs.js?v=8', location.href).href,
                 ...own,
               ],
               ...(shaKeep && !/[?&]lab=/.test(location.search) ? { shaKeep } : {}),
@@ -352,7 +357,7 @@ export async function setUpPrograms(host) {
       : {}),
     prof: /[?&]wasiprof=1/.test(location.search),
     profOut: /[?&]wasiprof=1/.test(location.search) ? (x) => host.dim(x) : null,
-    wasiWorkerUrl: new URL('wasi-worker.js?v=138', location.href).href,
+    wasiWorkerUrl: new URL('wasi-worker.js?v=139', location.href).href,
     log: (x) => console.log('[inkwasi] ' + x),
   });
   host.info.wasi = sw ? 'ready' : 'no service worker';
