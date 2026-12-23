@@ -99,6 +99,18 @@ export function swapFailNotice(err, plan, memMB) {
    the engine refused it (DataDiskFormatError: every file is kept, a reload changes nothing), or it could not be opened now. */
 export function dataLostNotice(log) {
   const why = log.replace(/^.*persistently: /, '');
+  if (/unfinished copy \(migrated\)/.test(why)) {
+    // the move was cut off at its end, and an older page noted it as done: the next start looks again and repairs it
+    try {
+      localStorage.removeItem('inksoc-data-backend');
+    } catch (e) {}
+    return {
+      why,
+      text:
+        'Moving your saved disk (/data) to the faster storage was cut off. Nothing was deleted. ' +
+        'Changes made now are NOT saved: reload this page to finish the move.',
+    };
+  }
   if (/^DataDiskFormatError: /.test(why)) {
     return {
       why,
@@ -123,8 +135,8 @@ export function dataLostNotice(log) {
    migrateDataDisk (needs a dedicated worker: datamove-worker.js): blocks are copied in batches of 4 MiB (no whole-disk copy in
    memory), the quota is checked first, IndexedDB is marked " moved=opfs" and its blocks are removed in a later start (clearMovedIdb).
    A failed move (quota, error) keeps IndexedDB (false), with a message; the next boot tries again. Call with the data lock held. */
-async function dataToOpfs(dim) {
-  // dim = the engine's dim-line printer
+async function dataToOpfs(dim, keepIdb) {
+  // dim = the engine's dim-line printer; keepIdb (?dataidb=1) = repair a move that was cut off, but do not move
   let had = null;
   try {
     had = localStorage.getItem('inksoc-data-backend');
@@ -184,7 +196,7 @@ async function dataToOpfs(dim) {
       console.log('[datamove] worker error: ' + (e.message || '?'));
       res({ err: { name: 'Error', message: e.message || 'worker error' } });
     };
-    w.postMessage({ go: 1 });
+    w.postMessage({ keep: !!keepIdb });
   });
   console.log('[datamove] result: ' + JSON.stringify(r).slice(0, 200));
   if (r.ok) {
@@ -200,8 +212,10 @@ async function dataToOpfs(dim) {
     try {
       localStorage.setItem('inksoc-data-backend', 'opfs');
     } catch (x) {}
+    if (keepIdb) dim(MOVED_BEFORE);
     return true;
   }
+  if (e.name === 'Kept') return false;
   dim(
     '[/data stays in IndexedDB this time: ' +
       (e.name === 'DataDiskSpaceError'
@@ -463,11 +477,22 @@ function storedBackend() {
 // 69-79 s -> 0.7 s, copy 1 GB and check it 67 -> 20 s, 3,000 small files 720 -> 531 ms. Firefox stays on IndexedDB (not tested).
 // ?dataidb=1 is the way back for one release: a disk that was not moved yet stays in IndexedDB. The move itself is one way (the
 // engine's rule), so a disk that was moved stays where its files are, and the terminal says so.
+const MOVED_BEFORE = '[?dataidb=1: your saved files were already moved to the faster storage; Linux uses them there]';
+/** The engine marked the disk in IndexedDB as moved, whether the move ended or not (datamove-worker.js finds out). */
+async function idbMarkedMoved() {
+  try {
+    const { dataDiskInfo } = await import('./vendor/unkernel/web.mjs?v=13');
+    return !!(await dataDiskInfo()).fenced;
+  } catch (e) {
+    return false;
+  }
+}
 export async function planData(host, start) {
   let dq = host.query.get('dataopfs');
   if (host.query.get('dataidb') === '1') {
-    if (storedBackend() !== 'opfs') dq = '0';
-    else host.dim('[?dataidb=1: your saved files were already moved to the faster storage; Linux uses them there]');
+    if (storedBackend() === 'opfs') host.dim(MOVED_BEFORE);
+    else if (await idbMarkedMoved()) start.keepIdb = true;
+    else dq = '0';
   }
   start.opfsData =
     host.query.get('data') !== '0' &&
@@ -539,7 +564,7 @@ export async function openDisks(host, start) {
     if (start.settings.diskGiB > 0) disk.size = start.settings.diskGiB * 1073741824;
     // item DATA-OPFS/DATA-OPFS2: /data in OPFS (written from the kernel Worker, no page copy of the written blocks); needs the
     // persistent lock (OPFS has no in-memory copy mode). dataToOpfs moves a saved IndexedDB disk first.
-    if (start.opfsData && host.lock.mode === 'persistent' && (await dataToOpfs(host.dim))) {
+    if (start.opfsData && host.lock.mode === 'persistent' && (await dataToOpfs(host.dim, start.keepIdb))) {
       disk.backend = 'opfs';
       disk.waitMs = DATA_OPEN_WAIT_MS;
       host.info.dataOpfs = true;

@@ -1,6 +1,7 @@
 // Item DISK-CHROME: the move of a saved IndexedDB /data to OPFS keeps every file, whatever happens on the way. A filled disk (a copy
 // of /usr with its rights, owners, links and dates, and MB megabytes of random data) is listed and summed before and after:
-// 1. too little room for both copies: the old disk opens, with a line; 2. the tab is closed in the middle of the move: the old disk
+// 1. too little room for both copies: the old disk opens, with a line; 2. the tab is closed in the middle of the move, and just after
+// the engine marked the old disk as moved, before the new one is whole: the old disk
 // opens (?dataidb=1); 3. the move, whole; 4. the old copy stays through the start that moved it and any start whose check fails, and goes in the next good one;
 // 5. ?dataidb=1 after it: the same files. BROWSER=chromium|webkit MB=400 (250 in WebKit: CI lets the site keep about 800 MB)
 import http from 'node:http';
@@ -24,16 +25,26 @@ const root = process.cwd(),
   PORT = 8184;
 const out = [];
 let ok = true,
-  noRoom = false;
+  change = '';
 const check = (c, m) => {
   out.push(`${c ? 'OK  ' : 'FAIL'} ${m}`);
   console.log(out.at(-1));
   if (!c) ok = false;
 };
-// the worker that moves the disk hears that only 1 MB is left
-// (on the prototype: WebKit may make a new navigator.storage object, without what was set on the old one)
-const NO_ROOM =
-  'StorageManager.prototype.estimate = async () => ({ quota: 1048576, usage: 0 }); console.log("[datamove] test: no room");\n';
+// what is put before the worker that moves the disk. A worker that hangs says so first; then the test closes the tab
+const HANG = (m) => `{ console.log('[datamove] test: ${m}'); for (;;); }`;
+const WRITES = 'const H = FileSystemSyncAccessHandle.prototype, { write, flush } = H;\n';
+const CHANGES = {
+  noRoom: // only 1 MB is left. On the prototype: WebKit may make a new navigator.storage object, without what was set on the old one
+    'StorageManager.prototype.estimate = async () => ({ quota: 1048576, usage: 0 }); console.log("[datamove] test: no room");\n',
+  middle: `${WRITES} let bytes = 0; H.write = function (b, o) { if ((bytes += b.byteLength) > 5e7) ${HANG('middle')} return write.call(this, b, o); };\n`,
+  // the old disk is marked, and the new one gets nothing more
+  end:
+    `${WRITES} let marked = false; const { put } = IDBObjectStore.prototype;\n` +
+    "IDBObjectStore.prototype.put = function (v, k) { if (k === 'fenced' && v === 'migrating') marked = true; return put.call(this, v, k); };\n" +
+    `H.write = function (b, o) { if (marked) ${HANG('end')} return write.call(this, b, o); };\n` +
+    `H.flush = function () { if (marked) ${HANG('end')} return flush.call(this); };\n`,
+};
 const srv = http
   .createServer((req, res) => {
     const p = path.join(root, decodeURIComponent(new URL(req.url, 'http://x').pathname));
@@ -43,7 +54,8 @@ const srv = http
       'cache-control': 'no-store',
       'accept-ranges': 'bytes',
     };
-    if (noRoom && p.endsWith('/datamove-worker.js')) return res.writeHead(200, h).end(NO_ROOM + fs.readFileSync(p));
+    if (change && p.endsWith('/datamove-worker.js'))
+      return res.writeHead(200, h).end(CHANGES[change] + fs.readFileSync(p));
     const size = fs.statSync(p).size,
       m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
     if (!m) {
@@ -97,6 +109,26 @@ const FILL =
   'mkdir -p /root/fill/mine; cd /root/fill; cp -a /usr/bin /usr/sbin /usr/lib /etc . 2>/dev/null; echo secret > mine/key; chmod 600 mine/key; ' +
   'echo run > mine/run; chmod 4755 mine/run; chown 1000:100 mine/key; ln mine/run mine/hard; ln -s ../mine/key "mine/a link"; mkdir -m 1777 mine/tmp; ' +
   `touch -d "2001-02-03 04:05:06" mine/key; head -c ${MB * 1048576} /dev/urandom > big; sync`;
+// sw.js keeps the changed worker: forget its files
+const forget = async (p) => {
+  change = '';
+  await p.evaluate(async () => {
+    for (const k of await caches.keys()) await caches.delete(k);
+  });
+};
+const cutAt = async (where, noted) => {
+  change = where;
+  const p = await ctx.newPage(),
+    there = p.waitForEvent('console', { predicate: (m) => m.text() === '[datamove] test: ' + where, timeout: 120000 });
+  there.catch(() => {});
+  await p.goto(`http://localhost:${PORT}/index.html?engine=unkernel&net=0`);
+  await there;
+  await forget(p);
+  if (noted) await p.evaluate(() => localStorage.setItem('inksoc-data-backend', 'opfs'));
+  await close(p);
+};
+const marked = (p) =>
+  p.evaluate(async () => (await (await import('/vendor/unkernel/web.mjs?v=13')).dataDiskInfo()).fenced);
 // the blocks that the old IndexedDB disk still has
 const oldBlocks = (p) =>
   p.evaluate(async () => {
@@ -113,7 +145,7 @@ try {
   check(entries > 300 && size > MB, `0. IndexedDB disk filled: ${entries} entries, ${size} MB`);
   await close(t.p);
 
-  noRoom = true;
+  change = 'noRoom';
   t = await open('');
   const line = /\/data stays in IndexedDB this time: not enough browser storage/.test(t.screen);
   check(
@@ -121,26 +153,27 @@ try {
     `1. too little room for both copies: says so (${line}), the old disk has every file`,
   );
   await run(t.p, 'sync');
-  noRoom = false;
-  // sw.js keeps the changed worker of this case: forget its files
-  await t.p.evaluate(async () => {
-    for (const k of await caches.keys()) await caches.delete(k);
-  });
+  await forget(t.p);
   await close(t.p);
 
-  const cut = await load(''),
-    ready = cut.waitForEvent('console', {
-      predicate: (m) => /\[datamove\] worker ready/.test(m.text()),
-      timeout: 120000,
-    });
-  await ready;
-  await cut.waitForTimeout(WK ? 1500 : 700);
-  const at = await cut.evaluate(() => (localStorage.getItem('inksoc-data-backend') === 'opfs' ? 'too late' : 'moving'));
-  await close(cut);
+  await cutAt('middle');
+  t = await open('&dataidb=1');
+  check(await same(t.p), '2. tab closed in the middle of the move: the old disk has every file');
+  await close(t.p);
+  await cutAt('end');
   t = await open('&dataidb=1');
   check(
-    at !== 'too late' && (await same(t.p)),
-    `2. tab closed in the middle of the move (${at}): the old disk has every file`,
+    (await same(t.p)) && !(await marked(t.p)),
+    '2. tab closed after the old disk was marked as moved: it is in use again, with every file',
+  );
+  await forget(t.p);
+  await close(t.p);
+  // the same, and an older page noted the move as done: one start says so, the next one moves the disk
+  await cutAt('end', true);
+  t = await open('');
+  check(
+    /was cut off\. Nothing was deleted/.test(t.screen.replace(/\s+/g, ' ')),
+    '2. the same after an older page: says to reload',
   );
   await close(t.p);
 
@@ -163,8 +196,9 @@ try {
   const bad = await oldBlocks(t.p);
   await close(t.p);
   t = await open('');
-  await settle(t.p);
-  const left = await oldBlocks(t.p);
+  let left = kept;
+  for (const end = Date.now() + 90000; left && Date.now() < end; left = await oldBlocks(t.p))
+    await t.p.waitForTimeout(2000);
   check(
     kept > 0 && bad === kept && left === 0 && (await same(t.p)),
     `4. blocks of the old copy: ${kept} after the start that moved it, ${bad} after a failed check, ${left} after the next start; the files are the same`,

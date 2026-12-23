@@ -246,7 +246,8 @@ try {
     for (const f of ['uk-disk-copy.js', 'one-look.js']) {
       const { copySavedDisk } = await import('/' + f);
       all[f] = { copies: 0, torn: 0 };
-      for (let i = 0; i < 30; i++) {
+      // without the second look: until one torn copy was seen
+      for (let i = 0; f === 'one-look.js' ? i < 400 && !all[f].torn : i < 30; i++) {
         const r = await copySavedDisk(268435456);
         if (!r.image) continue;
         const v = new DataView(r.image.buffer),
