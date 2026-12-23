@@ -28,7 +28,7 @@ is 'no install possible: it says so' "$(echo "$o" | grep -c 'zsh: could not inst
 mv /usr/local/bin/apk.away /usr/local/bin/apk
 rc-service --version > /dev/null 2>&1; is 'rc-service is there' "$(ls /sbin/rc-service 2>&1)" /sbin/rc-service
 apk del -q openrc > /dev/null 2>&1; is 'apk del openrc removes it' "$(ls /sbin/rc-service 2> /dev/null | wc -l)" 0
-i=0; while [ "$(cat /var/lib/inksoc-wasm/.preinstalled 2> /dev/null | wc -l)" -lt 10 ] && [ $i -lt 100 ]; do sleep 1; i=$((i+1)); done
-is 'git, nano, jq... are still made ready in this session' "$(cat /var/lib/inksoc-wasm/.preinstalled 2> /dev/null | wc -l)" 10
+i=0; while [ "$(cat /var/lib/inksoc-wasm/.preinstalled 2> /dev/null | wc -l)" -lt 12 ] && [ $i -lt 100 ]; do sleep 1; i=$((i+1)); done
+is 'git, nano, jq... are still made ready in this session' "$(cat /var/lib/inksoc-wasm/.preinstalled 2> /dev/null | wc -l)" 12
 cd /; rm -rf $D
 echo "=== SUMMARY ==="; echo "FIRST-USE $ok of $((ok+bad))"
