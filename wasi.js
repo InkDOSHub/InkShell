@@ -58,10 +58,20 @@ export {
   moduleKey,
 } from './wasi-module.js?v=2';
 
-/** The "path\0args\0\0env" description (wasi_info) as { args, envs }. */
+/** Where the arguments end in the strings of a program's description. An empty string ends them, and an empty argument is one too:
+ *  so inkwasi.c adds an empty string at the very end for each of the k empty arguments, which makes 2k + 2 in all (theirs, the end
+ *  of the arguments, the added ones, what follows the last \0). From one that does not add them: the first empty string. */
+function argsEnd(parts) {
+  const empty = parts.flatMap((s, i) => (i && !s ? [i] : [])),
+    k = empty.length / 2 - 1,
+    atTheEnd = parts.length - 1 - parts.findLastIndex((s) => s);
+  return k > 0 && Number.isInteger(k) && atTheEnd > k ? empty[k] : empty[0];
+}
+
+/** The "path\0args\0\0env" description (wasi_info, inkwasi.c) as { path, args, envs }. */
 export function parseInfo(bytes) {
   const parts = new TextDecoder().decode(bytes).split('\0');
-  const sep = parts.indexOf('', 1);
+  const sep = argsEnd(parts);
   const envs = parts.slice(sep + 1).filter((s) => s);
   // the catalog's python3 gets http/https and subprocess from /etc/inksoc/python (sitecustomize.py) through PYTHONPATH;
   // a shell that did not read /etc/profile.d (the unkernel login shell, iPhone 6/12: inkmenu "unknown url type: https") still gets it
