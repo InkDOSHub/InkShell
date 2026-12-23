@@ -370,8 +370,9 @@ try {
       JSON.stringify(s.res.slice(3, 5).map((r) => r.why || [r.rounds, r.note])),
     );
     ok(
-      /^RESULT (OK|PARTIAL)/m.test(s.res[5].text || ''),
-      'graphics test gives its summary (no WebGPU in CI: PARTIAL)',
+      // the vkwin pages have no processor part, so without WebGPU nothing ran and gfxtest says FAIL with this reason
+      /^RESULT (OK|PARTIAL|FAIL: graphics did not run \(no usable WebGPU\), processor not needed)/m.test(s.res[5].text || ''),
+      'graphics test gives its summary (no WebGPU in CI: it says so)',
       s.res[5].why || (/^RESULT.*/m.exec(s.res[5].text) || [''])[0],
     );
     ok(/engine proven/.test(t), 'the other engine is proven');
