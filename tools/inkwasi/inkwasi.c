@@ -12,7 +12,8 @@
  *
  * Frames (little endian), both ways [u32 payload length][u32 type][payload]:
  *   guest -> host: 1 HELLO  u32 pid, u32 size, u64 base, u64 dev, ino, file size, mtime ns, ctime ns,
- *                          then "path\0argv0\0argv1...\0\0ENV=1\0..." (wasi.js parseInfo)
+ *                          then "path\0argv0\0argv1...\0\0ENV=1\0..." and one more \0 for each empty argument, because an
+ *                          empty argument looks like the end of the arguments (wasi.js parseInfo; one that does not know ignores them)
  *                  2 CHILD  u32 pid, u32 parent pid (a fork of a served process, before any call)
  *                  3 DATA   module bytes (when asked), 4 END (no payload)
  *                  5 REPLY  i64 r, then OUTLEN bytes of the buffer
@@ -383,14 +384,18 @@ __attribute__((used)) void cmain(i64 *sp)
   u64 n = 0;
 #define ADD(s) do { u64 l_ = slen(s) + 1; if (n + l_ + 1 > BUFSZ) { say("inkwasi: arguments too long\n"); die(126); } mcpy(buf + n, s, l_); n += l_; } while (0)
   ADD(file); ADD(a0);
-  for (int i = 3; i < argc; i++) ADD(argv[i]);
+  u64 empty = 0;
+  for (int i = 3; i < argc; i++) { ADD(argv[i]); if (!argv[i][0]) empty++; }
   buf[n++] = 0;
   for (char **e = envp; *e; e++) {
+    if (!**e) continue; /* not a variable; it would look like an empty argument's \0 at the end */
     ADD(*e);
     const char *v = *e, *k = "INK_PIPEBIG=0"; int j = 0;
     while (k[j] && v[j] == k[j]) j++;
     if (!k[j] && !v[j]) bigpipe = 0;
   }
+  if (n + empty > BUFSZ) { say("inkwasi: arguments too long\n"); die(126); }
+  while (empty--) buf[n++] = 0;
   if (frame(1, &hi, sizeof hi, buf, (u32)n)) die(126);
   u32 h[2], need;
   if (get(h, 8) || h[1] != 16 || h[0] != 4 || get(&need, 4)) die(126);
