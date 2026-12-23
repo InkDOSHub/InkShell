@@ -1,4 +1,4 @@
-name: FULL-CHECK every page test and benchmark on both browsers and both engines, with a soak
+name: FULL-CHECK every page test and benchmark on both browsers, with a soak
 # Item FULLCHECK-PREP (docs/FULLCHECK.md). By hand only, 00h-07h Sao Paulo (docs/MANAGERS.md, CI budget): at most 8 jobs at once.
 # Each job runs its tests once per page query on the same machine (tests/fullcheck.mjs) and proves which engine ran (tests/page-q.mjs).
 # A pull request that changes these files runs one short test through it (help-man, both browsers).
@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       groups: { description: 'soak node cts base disk compat-score realbench-ci term prog net snap gfx, or one test (empty = all)', default: '' }
-      queries: { description: 'page queries, space between, the first is the reference', default: 'jit2=0 jit2=1' }
+      queries: { description: 'page queries, space between, the first is the reference', default: 'default' }
       soak_minutes: { description: 'soak length per browser and engine (min)', default: '45' }
 permissions: { contents: read }
 concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
@@ -22,7 +22,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - id: p
-        env: { PLAN: '1', ONLY: "${{ github.event_name == 'pull_request' && 'help-man' || inputs.groups }}", QUERIES: "${{ inputs.queries || 'jit2=0 jit2=1' }}" }
+        env: { PLAN: '1', ONLY: "${{ github.event_name == 'pull_request' && 'help-man' || inputs.groups }}", QUERIES: "${{ inputs.queries || 'default' }}" }
         run: set -o pipefail; node tests/fullcheck.mjs | tee plan.json && echo "jobs=$(cat plan.json)" >> "$GITHUB_OUTPUT"
   check:
     needs: plan
@@ -41,7 +41,7 @@ jobs:
       - name: unkernel from npm (the catalog tests under Node)
         if: matrix.browser == 'node'
         run: |
-          V=$(sed -n 's/^ *UK_VERSION: *//p' .github/workflows/as3a-tools.yml); npm i --no-audit --no-fund --no-save --no-package-lock "unkernel@$V" && cmp node_modules/unkernel/dist/unkernel.wasm vendor/unkernel/unkernel.wasm
+          V=$(sed -n 's/^ *UK_VERSION: *//p' .github/workflows/as3a-tools.yml); npm i --no-audit --no-fund --no-save --no-package-lock "unkernel@$V"
       - name: Playwright 1.65.1
         if: matrix.browser != 'node'
         timeout-minutes: 12

@@ -408,6 +408,8 @@ The same Alpine 3.24 aarch64 packages, unchanged, run in the page's Linux and na
 
 **Times slower than native (smaller is better):**
 
+Measured before app 529: `default` is the old engine (JIT1), `?jit2=1` the one the page has now.
+
 | Program | WebKit, default | WebKit, `?jit2=1` | Chromium, default | Chromium, `?jit2=1` |
 |---|---|---|---|---|
 | BusyBox `sh`, 600,000-step loop | 47x (40-56) | 36x (27-45) | 52x (50-59) | 47x (40-55) |

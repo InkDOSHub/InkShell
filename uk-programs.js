@@ -1,6 +1,6 @@
 /* The WebAssembly programs of the guest: installs the catalog in Linux, answers the programs' calls (inkwasi.js), finds
    their modules on this site, and runs the Store. */
-import { mirrorFetch, kernelUrl, DISTRO, CONSOLE_USER } from './uk-env.js?v=5';
+import { mirrorFetch, KERNEL, DISTRO, CONSOLE_USER } from './uk-env.js?v=6';
 
 const OVERLAY = new URL('overlay.tar?v=201', location.href).href;
 const MIRROR_TXT = new URL('catalog/mirror.txt?v=10', location.href).href;
@@ -23,15 +23,13 @@ async function mirrorList() {
 }
 /* item OFFLINE1: after a good start, ask sw.js to keep the big versioned files (on a first visit the page was not
    under the service worker yet when they were fetched); next starts and offline starts read them from this browser */
-export async function keepFiles(engine, shaKeep) {
-  // JIT2-ON: the kernel of the engine that is not used any more leaves the browser (13 MB); not when the address asks for an
-  // engine (a test, the lab): the normal page would download its own again
-  if (!/[?&]jit2=/.test(location.search))
-    try {
-      const files = await caches.open('inkshell-files-1'),
-        other = kernelUrl(engine === 'jit2' ? 'jit1' : 'jit2');
-      await files.delete(other.href);
-    } catch (e) {}
+export async function keepFiles(shaKeep) {
+  // JIT1-ARCHIVE: the kernel of the engine before this one leaves the browser (13 MB)
+  try {
+    await (await caches.open('inkshell-files-1')).delete(new URL('vendor/unkernel/unkernel.wasm', location.href), {
+      ignoreSearch: true,
+    });
+  } catch (e) {}
   try {
     const { WORKER_URL } = await loadBridge();
     // the scripts and styles of this page too: the first visit loads them before the service worker answers for the page
@@ -45,7 +43,7 @@ export async function keepFiles(engine, shaKeep) {
             r.active &&
             r.active.postMessage({
               keep: [
-                kernelUrl(engine).href,
+                KERNEL.href,
                 DISTRO,
                 OVERLAY,
                 MIRROR_TXT,

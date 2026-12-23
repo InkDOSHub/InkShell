@@ -1,0 +1,14 @@
+=== SUMMARY ===
+OK   TERM-SNAP [CI-Chromium] net=0&swapdisk=1&dataopfs=1&jit2=0 | saved by the old engine
+OK   the engine that ran is the old one: #bdb9ff8723eb Tue Dec  8 09:12:39 UTC 2026
+OK   background counter runs before the snapshot: 7
+OK   the disk comes to rest: no write for 8 s, after 11 s
+OK   on screen: saved ({"ms":733,"mb":38,"held":false,"n":1}), then skipped with nothing new: same
+OK   a quiet disk write after a save makes the next one save again: saved, saved
+OK   left the screen: saved and held in 754 ms (snapshot + OPFS write): 38.2 MB file 
+OK   the old session is not offered and not started
+OK   one line says why it does not continue
+OK   Linux runs on this page's engine: #e06a5a875351 Mon Dec 21 23:00:00 UTC 2026
+OK   the file on the data disk is there: "kept-7319\nls: /tmp/cnt: No such file or directory"
+OK   the old session is gone from the browser
+OK   the old engine left the browser's cache: 0 files

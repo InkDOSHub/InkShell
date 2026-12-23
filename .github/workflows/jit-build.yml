@@ -1,6 +1,6 @@
 name: JIT-BUILD unkernel bundle from upstream source (base = vendored commit, jit2 = + tools/jit2/patches)
-# Item JIT-BUILD (manager 21/12): tools/jit2/build.sh, the steps of upstream's release.yml. base must give the vendored
-# unkernel.wasm (upstream builds are reproducible); jit2 is the bundle behind ?jit2=1; stats is jit2 with the engine's
+# Item JIT-BUILD (manager 21/12): tools/jit2/build.sh, the steps of upstream's release.yml. base must give the npm package's
+# unkernel.wasm (upstream builds are reproducible); jit2 is the page's engine; stats is jit2 with the engine's
 # counters, for JIT-HOPS measurements only. The bundles are kept as artifacts.
 on:
   push:
@@ -63,9 +63,9 @@ jobs:
         if: matrix.mode != 'stats'
         run: |
           f=vendor/unkernel-jit2/unkernel.wasm; [ "${{ matrix.mode }}" = base ] && f=.jit2-work/unkernel-base.wasm
-          ls -l "$f" vendor/unkernel/unkernel.wasm; sha256sum "$f" vendor/unkernel/unkernel.wasm
-          if cmp -s "$f" vendor/unkernel/unkernel.wasm; then echo "SAME AS VENDOR"; else echo "DIFFERS FROM VENDOR"; cmp "$f" vendor/unkernel/unkernel.wasm | head -2 || true; fi
-          { echo "### ${{ matrix.mode }}"; sha256sum "$f" vendor/unkernel/unkernel.wasm; ls -l "$f" vendor/unkernel/unkernel.wasm; } >> "$GITHUB_STEP_SUMMARY"
+          ls -l "$f"; npm=$(sed -n 's/^NPM_SHA=\([0-9a-f]*\).*/\1/p' tools/jit2/build.sh)
+          if [ "$(sha256sum "$f" | cut -d' ' -f1)" = "$npm" ]; then echo "SAME AS NPM"; else echo "DIFFERS FROM NPM"; fi
+          { echo "### ${{ matrix.mode }}"; sha256sum "$f"; echo "$npm  npm"; ls -l "$f"; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
           name: unkernel-${{ matrix.mode }}

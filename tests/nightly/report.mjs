@@ -68,7 +68,7 @@ const per = (re, f) => cpus(re).map((c) => `${c}: ${f(c)}`).join('<br>') || '-';
 const cs = Object.values(cts), c1 = cs.filter(Boolean), sum = (f) => c1.reduce((s, c) => s + f(c), 0);
 const of = (re) => { const e = ks(re)[0]; return e ? `${e[1]}/${e[0].split('|of ')[1]}` : '-'; };
 const compat = (b, k) => `${b} ${of(new RegExp(`^compat\\|${k}out`))}, ${of(new RegExp(`^compat\\|${k}after`))}`;
-const raw = (b) => per(new RegExp(`^raw ${b}\\|`), (c) => `${g(new RegExp(`^raw ${b}\\|`), 'default', c)}x → ${g(new RegExp(`^raw ${b}\\|`), 'jit2', c)}x`);
+const raw = (b) => per(new RegExp(`^raw ${b}\\|`), (c) => `${g(new RegExp(`^raw ${b}\\|`), 'jit2', c)}x`);
 const rb = (b) => ks(new RegExp(`^realbench\\|${b}`)).map(([k, v]) => `${b} ${v}x (${k.split('|')[3]})`)[0] || `${b} -`;
 const row = {
   date: (E.NIGHT_DATE || new Date(Date.now() - 3 * 3600e3).toISOString()).slice(0, 10), sha: (E.GITHUB_SHA || '').slice(0, 7), run: E.GITHUB_RUN_ID || '', m: now,
@@ -102,7 +102,7 @@ for (const [k, v] of Object.entries(now)) { // the last 5 nights that have this 
 const cnt = (f) => /^(compat|cts)\|/.test(f.k); // counts first: they do not vary by themselves
 flags.sort((a, b) => b.out - a.out || cnt(b) - cnt(a) || b.worse - a.worse);
 const nm = (k) => k.split('|').join(' ');
-const real = flags.filter((f) => f.out), HEAD = '| night | main | compat (plain, after apk add) | realbench vs native (WebKit, Chromium) | CTS pass | RAW-SET WebKit, default → jit2 | RAW-SET Chromium, default → jit2 | vkmark f/s | worse |\n|---|---|---|---|---|---|---|---|---|';
+const real = flags.filter((f) => f.out), HEAD = '| night | main | compat (plain, after apk add) | realbench vs native (WebKit, Chromium) | CTS pass | RAW-SET WebKit | RAW-SET Chromium | vkmark f/s | worse |\n|---|---|---|---|---|---|---|---|---|';
 row.worse = !base.length ? 'first' : String(real.length);
 const line = (r) => `| ${r.date} | ${r.sha} | ${r.cells.join(' | ')} | ${r.worse ?? '-'} |`;
 const md = [`[NIGHTLY→M] ${!base.length ? 'first night, nothing to compare yet' : real.length ? `**${real.length} number(s) worse than on every one of the nights compared**` : `nothing worse beyond the range of the earlier nights`}${bad.length ? `; ${bad.length} job(s) not green` : ''}`, '',

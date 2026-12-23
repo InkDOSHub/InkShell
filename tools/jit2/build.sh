@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # JIT-BUILD (manager 21/12): build unkernel's bundle (unkernel.wasm: the kernel with kwemu, the aarch64 CPU and its JIT)
 # from upstream source, the way upstream's release.yml does, to vendor/unkernel-jit2/.
-#   tools/jit2/build.sh base   upstream at the vendored commit, no patches: must match vendor/unkernel/unkernel.wasm
+#   tools/jit2/build.sh base   upstream at the vendored commit, no patches: must match the npm package's unkernel.wasm (NPM_SHA below)
 #   tools/jit2/build.sh jit2   the same commit plus tools/jit2/patches/*.patch (kwemu sources only, include/kw_emu.h
 #                              untouched, so the bundle pairs with the vendored web.mjs)
 #   tools/jit2/build.sh stats  jit2 plus tools/jit2/stats/ with kwemu's counters (-Dkwemu-stats), 1 CPU, for measuring only (JIT-HOPS): the bundle stays
@@ -13,6 +13,7 @@ set -euo pipefail
 MODE="${1:-jit2}"
 UK_REPO=https://github.com/pithings/unkernel
 UK_COMMIT=8c60aa603a3e57e385b2abc7217702faf9a6cf81   # = vendor/unkernel/VERSION 0.3.0-261211-8c60aa6
+NPM_SHA=462be42ae29e3b0797dbb49fd55bf1a092d8b7f31c4dcd781c42038edd52d61b # npm unkernel@0.3.0-261211-8c60aa6, 13346400 bytes; the default engine until app 528
 here="$(cd "$(dirname "$0")" && pwd)"; top="$(cd "$here/../.." && pwd)"
 W="${JIT2_WORK:-$top/.jit2-work}"; mkdir -p "$W"
 if [ ! -d "$W/uk/.git" ]; then git init -q "$W/uk"; git -C "$W/uk" remote add origin "$UK_REPO"; fi
@@ -53,4 +54,4 @@ dst="$out/unkernel.wasm"; [ "$MODE" = base ] && dst="$W/unkernel-base.wasm"
 cp vendor/build/bundle/unkernel.wasm "$dst"
 [ "$MODE" = jit2 ] && echo "8c60aa6+$(ls "$here"/patches/*.patch | wc -l)p $(sha256sum "$dst" | cut -c1-12)" > "$out/VERSION"
 echo "built $MODE: $(stat -c %s "$dst") bytes, sha256 $(sha256sum "$dst" | cut -d' ' -f1)"
-echo "vendor:      $(stat -c %s "$top/vendor/unkernel/unkernel.wasm") bytes, sha256 $(sha256sum "$top/vendor/unkernel/unkernel.wasm" | cut -d' ' -f1)"
+echo "npm:         sha256 $NPM_SHA"

@@ -7,7 +7,6 @@
 //   folder   what Linux changes in a mounted folder reaches the folder: write, big write, ranges, move, delete, a folder that is
 //            read-only; then Save changes of a folder that this browser cannot write to
 //   memory   the memory test in Settings: its question, every step, the result
-//   engine   Settings > Danger zone > Engine: the choice goes with the start of Linux, also after a reload; none by default
 //   update   Settings > Update and About: the build of this page; the red dot and "new version" only when the server has a newer
 //            one; Update now without a service worker ends on the new page, without the dot
 // The engine is a stand-in (ENGINE below), so this tests the page alone: what the page does with each message of the engine.
@@ -49,7 +48,7 @@ export function boot({ emit }) {
       if (window.testAnswer) window.testAnswer(m, emit);
       if (m.type !== 'start') return;
       const plan = (window.testPlan || ['ok'])[starts.length] || 'ok';
-      starts.push({ at: performance.now(), cpus: m.uk.cpus, mem: m.uk.mem, engine: m.uk.engine });
+      starts.push({ at: performance.now(), cpus: m.uk.cpus, mem: m.uk.mem });
       setTimeout(() => {
         if (plan === 'fail') emit({ type: 'done', boot: true, error: 'test: no kernel' });
         if (plan === 'hang') emit({ type: 'out', text: '\\r\\nkernel line before the end\\r\\n' });
@@ -573,29 +572,6 @@ const parts = {
     check(kept.steps.length === 7 && kept.running === false, 'memory: the result is kept');
     check((await stored(page, 'inkshell-selftest')) === null, 'memory: the mark of a running test is gone');
     check(await page.isEnabled('#selftest', { timeout: 1000 }), 'memory: the button works again');
-    await close(page);
-  },
-
-  async engine() {
-    const page = await open(['ok', 'ok', 'ok']);
-    await shows(page, 'alpine:~#');
-    const last = () => page.evaluate(() => testStarts.at(-1).engine ?? 'none');
-    const choose = async (value) => {
-      await page.evaluate(() => document.getElementById('settings').click());
-      await page.selectOption('#engine-sel', value);
-      const again = page.waitForEvent('load', { timeout: 60000 }); // Restart with these settings loads the page again
-      await page.evaluate(() => document.getElementById('apply').click());
-      await again;
-      await shows(page, 'alpine:~#');
-    };
-    check((await last()) === 'none', 'engine: without a choice the page names none', await last());
-    await choose('jit2');
-    check((await last()) === 'jit2', 'engine: JIT2 chosen, Linux starts again with it', await last());
-    await page.reload();
-    await shows(page, 'alpine:~#');
-    check((await last()) === 'jit2', 'engine: the choice is kept after a reload', await last());
-    await choose('');
-    check((await last()) === 'none', 'engine: Standard takes the choice away', await last());
     await close(page);
   },
 
