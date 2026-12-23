@@ -3,6 +3,7 @@ name: AS6b graphviz on unkernel
 # guest from Node 24, through InkShell's bridge (inkwasi.js + wasi.js: AT_FDCWD, DOTFONTPATH). tests/as6b-graphviz.mjs
 on:
   push:
+    branches: ['claude/**']
     paths: ['wasi.js', 'wasi-*.js', 'tests/as6b-graphviz.mjs', '.github/workflows/as6b-graphviz.yml', 'overlay/etc/inksoc/wasm-catalog']
   workflow_dispatch:
 env:

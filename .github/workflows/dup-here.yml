@@ -3,6 +3,7 @@ name: DUP-HERE copies of a descriptor without a Linux call
 # BusyBox sh: same output, fewer bridge calls in one turn of a loop. tests/dup-here.mjs. [Node]
 on:
   push:
+    branches: ['claude/**']
     paths: ['tests/dup-here.mjs', '.github/workflows/dup-here.yml', 'wasi.js', 'wasi-*.js']
   workflow_dispatch:
 env:

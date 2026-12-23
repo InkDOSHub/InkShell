@@ -2,6 +2,7 @@ name: LS-LR
 # Item LS-LR: coreutils ls -lR / cp -r with the WASI file identity by device + inode (tests/ls-lr.mjs). Linux guest only, no browser.
 on:
   push:
+    branches: ['claude/**']
     paths: ['tests/ls-lr.mjs', 'wasi.js', 'wasi-*.js', 'overlay/etc/inksoc/wasm-catalog', '.github/workflows/ls-lr.yml']
   workflow_dispatch:
 env:
