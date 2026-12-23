@@ -3,7 +3,7 @@
 /* The saved session: the running machine is written to this browser when the page leaves the screen, and the next start
    offers to continue it. */
 import { decodeSnapshot, encodeSnapshot } from './vendor/unkernel/web.mjs?v=13';
-import { MiB, VKWIN_ASKED, IOS_DEV, UK_VERSION, WEBKIT_UA } from './uk-env.js?v=6';
+import { MiB, KERNEL_ID, VKWIN_ASKED, IOS_DEV, UK_VERSION, WEBKIT_UA } from './uk-env.js?v=7';
 
 /* TERM-SNAP (owner 17/12: a closed tab, a locked screen or a left app must not lose the terminal's work). On leaving the
    screen the running machine is saved with the unkernel SDK snapshot (memory + device state; the disks keep their own
@@ -76,8 +76,9 @@ const noRestore = () => {
 };
 
 // TERM-SNAP: a saved session is offered first (the page asks; ?ukrestore=1 says yes, ?ukrestore=0 skips it). Continuing
-// needs the same memory, cores and kernel as when it was saved, whatever Settings ask for. snap.json `kernel` is 'jit2'; a session
-// of the engine before it (JIT1: 'jit1', 'default' or no name) cannot go on: it is put away, and Linux starts fresh with every file.
+// needs the same memory, cores and kernel as when it was saved, whatever Settings ask for. snap.json `kernel` names the kernel's file
+// (KERNEL_ID). A session of an older one ('jit2' until app 533, 'jit1', 'default' or no name before that) cannot go on: it is put
+// away, and Linux starts fresh with every file.
 export async function offerSavedSession(host, start) {
   start.restoring = null;
   if (
@@ -88,7 +89,7 @@ export async function offerSavedSession(host, start) {
     !noRestore()
   ) {
     const meta = await snapMeta();
-    if (meta && meta.kernel !== 'jit2') {
+    if (meta && meta.kernel !== KERNEL_ID) {
       await snapDrop();
       start.oldEngine = true;
     } else if (meta) {
@@ -201,7 +202,7 @@ function sessionSaver(host, start, me, lock) {
         snd: start.snd,
         swap: host.info.swapSpecs,
         engine: UK_VERSION,
-        kernel: 'jit2',
+        kernel: KERNEL_ID,
       });
       const left = 700 - (performance.now() - t1);
       if (left > 0) await new Promise((r) => setTimeout(r, left));

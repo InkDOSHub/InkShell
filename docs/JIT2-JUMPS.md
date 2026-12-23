@@ -1,6 +1,6 @@
 # JIT2: fewer jumps between compiled modules (design 22/12, both steps built and measured 23/12)
 
-**Where it stands:** both steps exist as patches in `tools/jit2/trial/`, off by default, not in the served bundle. Step 2 with 12 seats (`kwemu.edges=1 kwemu.seats=12`) is the candidate. It passed the counting gate; its times in the page are still to be measured.
+**Where it stands:** on by default since app 535: patches 0007-0009 in `tools/jit2/patches/`, 12 seats and learned jumps. Off again for a comparison: `?kwemu=edges=0.seats=16`. Gate 2 was passed on 23/12 (below).
 
 Numbers come from `docs/JIT-COST.md` (JIT-HOPS) unless a line says otherwise.
 
@@ -92,7 +92,7 @@ The bytes limit was 10% in the first draft. It is 25% now because the programs' 
 **No gain in time is promised.** Jumps between modules take 18-53% of the time in the shell loop and 36% or more in gzip (JIT-HOPS), so that is the ceiling.
 
 ## Step 1 counted in the real engine (23/12)
-Patch 0007 (`kwemu.seats=N`, `tools/jit2/trial/`, not in the served bundle). `tests/jit-split/hops-prep.sh` and `hops.sh`, counting engine from run 51053418133, Node 24, warm part, median of 3 (range), smaller is better:
+Patch 0007 (`kwemu.seats=N`). `tests/jit-split/hops-prep.sh` and `hops.sh`, counting engine from run 51053418133, Node 24, warm part, median of 3 (range), smaller is better:
 
 | jumps to another module per 1000 guest instructions | sh loop | gzip | python3 |
 |---|---|---|---|
@@ -132,7 +132,7 @@ realbench cannot judge this work: JIT2 itself is a tie there. Its time is mostly
 14 seats: 0.88, 0.82, 0.93, 0.93. Step 1 is a clear gain on average, but gunzip and sqlite3 lose 4-5% on one Chromium machine (limit 3%), and it compiles more code (below).
 
 ## Step 2 built (23/12)
-Patch 0008 (`kwemu.edges=1`, `tools/jit2/trial/`, off by default, not in the served bundle). It differs from the plan above in one point: **a small shared table instead of two counters per block.**
+Patch 0008 (`kwemu.edges=1`). It differs from the plan above in one point: **a small shared table instead of two counters per block.**
 
 - While blocks are interpreted, `run` samples one jump in 16 into a table of 2,048 edges (from, to, count): 16 KiB, taken from the op arena, so the engine's memory does not grow. Two counters per block would take 256 KiB for 32,768 blocks.
 - A full set halves its rarer edge, so old edges fade and a hot one gets in within a few samples.
@@ -170,18 +170,19 @@ Gate 1 is passed: far more than 20% fewer jumps, none worse, bytes within 25%. B
 | python3 | 7.79 (6.99-8.86) | 7.12 (6.06-8.37) | 6.04 (5.08-7.18) |
 | 400 x `true` | 0.92 (0.69-1.07) | 0.82 (0.73-1.01) | 0.79 (0.73-0.88) |
 
-Bold: no overlap with today. Gate 2 (RAW-SET in both browsers) is `jit2-seats.yml`, prepared and not run yet.
+Bold: no overlap with today. 
+
+### Gate 2: RAW-SET in the page, both browsers (23/12, trial kernel, time against today, smaller is better)
+
+| learned, 12 seats | WebKit `jittail=0`, 1 | WebKit `jittail=0`, 2 | Chromium, 1 | Chromium, 2 |
+|---|---|---|---|---|
+| **geometric mean of 10 programs** | **0.72** | **0.70** | **0.81** | **0.81** |
+
+1,000 short programs (`spawn`) were 11% slower on the first WebKit machine, with overlapping ranges, and 0%, +2% and 0% on the others: noise by the rule of the gate. The rows of each machine are on #694 (23/12).
 
 ### Correctness
 - The engine's unit tests pass in all six setups (base, chaining, v2, v2 without tail calls, no SIMD, no FMA).
 - **The first fuzz runs hardly tested this patch:** a fuzzed block compiles within 200 instructions, too early for 3 samples at one in 16. In a test build every jump is now noted, one sample is enough, and the test fails if no region was built from a learned jump. With that: 1,800 programs against the interpreter, 236 regions from learned jumps, 0 differences; then 15,000 more with chaining, as in the page (seeds from 100001, 200001 and 300001), 1,089 such regions, 0 differences. These are test-build switches; the engine's code is the same bytes as in the trial kernel (only symbol names differ).
 
-## How to go on (handover, 23/12)
-Nothing below changes a served file. The trial kernels are the artifacts of run 51325948069 (kept until 6 January); later, `gh api -X POST repos/InkDOSHub/InkShell/actions/workflows/jit-build.yml/dispatches -f ref=BRANCH -f 'inputs[modes]=["trial","trialstats"]'` builds them again, and the two sha256 in `jit2-seats.yml` must follow.
-
-1. **Start the deciding run** when #876's jobs have ended: push to a `claude/seats-*` branch a commit **without** `[skip ci]` that changes `.github/workflows/jit2-seats.yml` (any comment). It runs 4 RAW-SET jobs (2 machines per browser; today, 12 seats, 12 seats with learned jumps; WebKit with `jittail=0`), realbench in WebKit and the counts. Another push to that branch that changes this workflow, `raw-set.mjs` or `hops*` cancels it.
-2. **Read it:** `gh api repos/InkDOSHub/InkShell/actions/jobs/ID/logs > ID.log` for the four `raw` jobs, then `python3 tests/jit-split/rawset-cmp.py *.log`.
-3. **Gate for `kwemu.edges=1 kwemu.seats=12`:** geometric mean under 1 in both browsers, and no program more than 3% worse. A program over it on one machine only, or with overlapping ranges, is noise until the other machine says the same. realbench: no loss outside the spread.
-4. **If yes:** a PR of its own moves both patches to `tools/jit2/patches/`, makes the two settings the default (`first_seats`, `learn_edges`), runs JIT-FUZZ, JIT-LATENT, `jit2-check` and PERF-GAME, and then builds `vendor/unkernel-jit2`. **If no:** the patches stay in `trial/`, and this file says why.
-
-Without a runner: `hops-prep.sh DIR`, then `hops.sh DIR` (counts, needs `stats.wasm`) or `time.sh DIR 5 kwemu.edges=1,kwemu.seats=12` (seconds, needs `trial.wasm`). The longer fuzz: in the engine's tree with the patches applied, `zig build test -Dcpu=baseline -Dkwemu-a64-fuzz=5000 -Dkwemu-a64-fuzz-seed=N` (its last part, the guests, needs `qemu-aarch64`; `KWEMU_JIT_CHAIN=1` as in the page).
+## Measuring it again
+`python3 tests/jit-split/rawset-cmp.py *.log` compares the logs of RAW-SET jobs (`VARIANTS=jit2,jit2@kwemu=edges=0.seats=16`). Without a runner: `hops-prep.sh DIR`, then `hops.sh DIR` (counts, needs `stats.wasm`) or `time.sh DIR 5 kwemu.edges=1,kwemu.seats=12` (seconds, needs `trial.wasm`). The longer fuzz: in the engine's tree with the patches applied, `zig build test -Dcpu=baseline -Dkwemu-a64-fuzz=5000 -Dkwemu-a64-fuzz-seed=N` (its last part, the guests, needs `qemu-aarch64`; `KWEMU_JIT_CHAIN=1` as in the page).
