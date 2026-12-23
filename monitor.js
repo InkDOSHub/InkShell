@@ -1,3 +1,5 @@
+// What: the resource meters above the terminal and their cards.
+// Never: put text that comes from Linux in the page as HTML, or ask Linux for numbers while the page is hidden.
 /* Resource monitors (items M5 + UI2), in the style of unkernel.dev's top bar (github.com/pithings/unkernel, MIT; idea only):
    a strip above the terminal with CPU, memory, disk and network, each an icon + a small level bar; a tap opens a floating
    card with a 2-minute graph and details; the last button opens a menu (status, Settings, About, save, restart).

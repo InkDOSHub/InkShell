@@ -1,3 +1,5 @@
+// What: the terminal on the screen, `w` (the running Linux) and `send(text)`.
+// Never: use another file of app/: it loads before them.
 /* The terminal on the screen: xterm.js, its keys (Cmd+F, Cmd+K, paste), the find bar, its size, and the way output gets in.
    It also holds the two things every other file uses: `w`, the running Linux (null = not running), and `send(text)`, which
    types into it.

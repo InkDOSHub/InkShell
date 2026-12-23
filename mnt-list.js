@@ -1,6 +1,8 @@
+// What: a read-only folder made from a list of picked files.
+// Never: write: a list that Linux may change is in mnt-overlay.js.
 // mnt-list.js — a read-only folder from a list of files: <input webkitdirectory>, drag and drop (iPad Safari).
 // MIT (InkShell). Called by hostMount (mnt-fs.js) and, for the real files below the overlay, by mnt-overlay.js.
-import { err, guard, nextId, now, Reader, split } from './mnt-common.js?v=1';
+import { err, guard, nextId, now, Reader, split } from './mnt-common.js?v=2';
 
 // Items: File/Blob-like ({ size, slice(), name, lastModified, webkitRelativePath }) or { path, file }.
 export function filesFs(files) {

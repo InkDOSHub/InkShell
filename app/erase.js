@@ -1,3 +1,5 @@
+// What: Settings > Erase: deletes the saved Linux and the kept files.
+// Never: delete anything before the person confirms, or say "erased" when something is left.
 /* Settings > Erase: deletes the saved Linux disk, the saved session, the changes in opened folders and the kept files.
    Uses `stop()` (settings.js) and `overlays()` (mount-changes.js). */
 'use strict';

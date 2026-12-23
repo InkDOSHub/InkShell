@@ -1,3 +1,5 @@
+// What: what the three kinds of mounted folder share: sizes, error codes, work in order on a file, reading in pieces.
+// Never: read a whole file at once: the memory of the page is small.
 // mnt-common.js — what the three kinds of mounted folder share (mnt-list.js, mnt-overlay.js, mnt-folder.js): sizes, Linux
 // error codes, one-after-the-other work on a file, and reading a file of the device in pieces.
 // MIT (InkShell). It must never read a whole file: the memory of the page is small (item 65).

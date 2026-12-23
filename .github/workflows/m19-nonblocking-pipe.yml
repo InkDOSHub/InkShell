@@ -3,7 +3,7 @@ name: M19 non-blocking pipes
 # ONE job: Chromium (Playwright 1.55.0, as the M6 gates) then WebKit (Playwright 1.65.1), each with its own Playwright copy.
 on:
   push:
-    paths: ['tests/m19-nonblocking-pipe.mjs', '.github/workflows/m19-nonblocking-pipe.yml', 'tools/inkwasi/**', 'overlay.tar', 'inkwasi.js', 'inkwasi-worker.js', 'wasi-worker.js']
+    paths: ['tests/m19-nonblocking-pipe.mjs', '.github/workflows/m19-nonblocking-pipe.yml', 'tools/inkwasi/**', 'overlay.tar', 'inkwasi*.js', 'wasi-worker.js']
   workflow_dispatch:
 concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
   group: m19-nonblocking-pipe-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}

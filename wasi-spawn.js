@@ -1,3 +1,5 @@
+// What: starts and ends other programs for a WebAssembly program (/dev/inksoc).
+// Never: let a child inherit a file that the program already closed.
 // Processes for WebAssembly programs (wasi.js): WASI has none, so "/dev/inksoc" is the host channel (item 78). A program opens it,
 // writes one JSON line per request and reads one JSON line back. Who uses it: see "Processes" at the top of wasi.js.
 //
@@ -24,7 +26,7 @@ import {
   newFd,
   sys,
   textAt,
-} from './wasi-linux.js?v=2';
+} from './wasi-linux.js?v=3';
 
 const failed = (r, msg) => ({ error: errno(r), msg });
 const O_CLOEXEC = 0x80000;

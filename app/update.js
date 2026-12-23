@@ -1,3 +1,5 @@
+// What: Settings > Update: finds and installs a newer version of the page.
+// Never: download an update before the person asks.
 /* Settings > Update: which version is installed, whether there is a newer one, and installing it. The page runs from its copy
    in this browser (sw.js), so this is the only way to a newer one. The version is the number in `app.js?v=`.
    Uses `$` (terminal.js). */

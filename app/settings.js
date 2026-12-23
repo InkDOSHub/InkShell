@@ -1,3 +1,5 @@
+// What: the Settings and About pages, and `stop()`, which ends Linux.
+// Never: choose the default memory and cores (memory-plan.js does).
 /* The Settings and About pages: cores, memory, disk, swap and network; Start, Apply, Save; and `stop()`, which ends Linux.
    Uses the numbers of memory-plan.js, `start()` (app.js) and `w` (terminal.js). */
 'use strict';

@@ -105,10 +105,14 @@ async function visit(ctx, site) {
   const p = await ctx.newPage();
   await p.addInitScript(watchStart);
   requests = 0;
+  const began = performance.now();
   await p.goto(`${address[site]}/index.html?engine=unkernel&net=0&swap=0&data=0`);
   await p.waitForFunction(() => self.promptAt, null, { timeout: START_MS, polling: 100 });
   const times = await p.evaluate(() => ({ engine: self.engineAt, prompt: self.promptAt }));
   times.requests = requests;
+  // the page answers the WebAssembly programs (python3, git ...) from here on; a first visit may load itself once more before
+  await p.waitForFunction(() => window.__uk?.wasiMs, null, { timeout: START_MS, polling: 20 });
+  times.programs = performance.now() - began;
   return { p, times };
 }
 
@@ -163,6 +167,7 @@ function compare(name, rounds, visitName) {
       ` (slower in ${Math.round(agree * 100)}% of ${diffs.length} rounds)`,
     `       scripts loaded ${show(of('old', 'engine'))} -> ${show(of('new', 'engine'))} ms;` +
       ` requests ${median(of('old', 'requests'))} -> ${median(of('new', 'requests'))}`,
+    `       WebAssembly programs can start ${show(of('old', 'programs'))} -> ${show(of('new', 'programs'))} ms`,
   );
 }
 

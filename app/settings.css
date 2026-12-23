@@ -1,0 +1,252 @@
+/* The pages over the terminal (.pg): their bar, cards, fields and buttons, with what only Settings and About have. Files
+   and WASM programs are .pg too; what only they have is in files.css. */
+#about p {
+  margin: 0 0 8px;
+  line-height: 1.45;
+}
+#about details {
+  border: 1px solid rgba(127, 127, 127, 0.35);
+  border-radius: 10px;
+  margin: 0 0 8px;
+  padding: 0 12px;
+}
+#about summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 10px 0;
+}
+#about details ul {
+  margin: 0 0 10px;
+  padding-left: 20px;
+  line-height: 1.5;
+}
+#about code {
+  font-size: 12px;
+}
+.pg .fila {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 8px;
+}
+.pg .fila .v {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  font-size: 13px;
+}
+.pg input[type="range"] {
+  width: 100%;
+  margin: 6px 0 0;
+  accent-color: var(--accent);
+}
+.pg .marcas {
+  position: relative;
+  height: 16px;
+  margin: 2px 8px 0;
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.pg .marcas span {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+.pg .marcas span::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: -5px;
+  width: 1px;
+  height: 4px;
+  background: currentColor;
+  opacity: 0.6;
+}
+.pg .marcas span:first-child {
+  transform: none;
+  margin-left: -8px;
+}
+.pg .marcas span:last-child:not(:first-child) {
+  transform: translateX(-100%);
+  margin-left: 8px;
+}
+.pg .marcas span:first-child::before {
+  left: 8px;
+}
+.pg .marcas span:last-child:not(:first-child)::before {
+  left: auto;
+  right: 8px;
+}
+.pg .marcas span.off {
+  opacity: 0.35;
+}
+@media (max-width: 520px) {
+  .pg #mem-m span:nth-child(even) {
+    color: transparent;
+  }
+  .pg #mem-m span::before {
+    background: var(--muted, #888);
+  }
+}
+.pg label.chk {
+  align-items: center;
+}
+.pg input[type="checkbox"] {
+  accent-color: var(--accent);
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+.pg #apply {
+  font: inherit;
+  font-size: 14px;
+  background: var(--btn);
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  color: var(--text);
+  padding: 8px 12px;
+  cursor: pointer;
+}
+.pg #apply[hidden] {
+  display: none;
+}
+/* Settings: a page of its own over the terminal; its bar has only a small red X back to the terminal */
+.pg {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--text);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+}
+.pg[hidden] {
+  display: none;
+}
+.pg .barra {
+  flex: none;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  min-height: 44px;
+  padding: 4px 10px;
+  background: var(--card);
+  border-bottom: 1px solid var(--border);
+}
+.pg .barra b {
+  grid-column: 2;
+  font-weight: 600;
+  font-size: 14px;
+}
+.pg .barra #dl-pick {
+  grid-column: 1;
+  justify-self: start;
+  font-size: 13px;
+  padding: 4px 10px;
+}
+.pg .barra .fechar {
+  grid-column: 3;
+  justify-self: end;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--perigo);
+  color: #fff;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.pg .barra .fechar svg {
+  width: 12px;
+  height: 12px;
+}
+.pg .rolar {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 20px 16px;
+}
+.pg .card {
+  max-width: 520px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.pg fieldset {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin: 0;
+  background: var(--card);
+}
+.pg legend {
+  font-weight: 600;
+  padding: 0 4px;
+}
+.pg label {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  padding: 4px 0;
+}
+.pg .nota {
+  color: var(--muted);
+  font-size: 13px;
+}
+.pg .linha {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+.pg .linha button {
+  font: inherit;
+  font-size: 14px;
+  background: var(--btn);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  padding: 6px 12px;
+  cursor: pointer;
+}
+.pg .linha button.perigo {
+  color: var(--perigo);
+}
+/* DANGER-ZONE (owner 14/12): resource controls apart, in red, with the WebKit warning */
+.pg fieldset.danger {
+  border-color: var(--perigo);
+}
+.pg fieldset.danger legend {
+  color: var(--perigo);
+}
+.pg fieldset.danger .aviso {
+  color: var(--perigo);
+  font-size: 0.9em;
+  margin: 4px 0 8px;
+}
+.pg button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.pg #start {
+  font: inherit;
+  background: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  color: #0d1117;
+  font-size: 16px;
+  padding: 10px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.pg #start[hidden] {
+  display: none;
+}

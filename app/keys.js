@@ -1,3 +1,5 @@
+// What: the keys, the key bar and the pad with arrows.
+// Never: write to the terminal's screen: keys go to Linux, which answers.
 /* What the person types: the terminal's keys, the key bar (esc, tab, copy, paste ...) and the pad with the arrows. While a
    command runs, the screen stays on and a computer asks before it closes the tab (TERM-AWAKE).
    Uses `send`, `w` and `term` (terminal.js), `snapPick` (notices.js), `openFiles` (files.js). */
