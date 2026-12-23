@@ -59,7 +59,7 @@ while IFS= read -r line <&3; do
     if [ -n "$lc" ]; then set -- "$@" --undefined=chdir -lwasi-emulated-signal -lwasi-emulated-process-clocks -lwasi-emulated-mman -lwasi-emulated-getpid; fi
   fi
   "$B/$t" "$@" 3<&- 2> "$T/err"; rc=$?
-  cat "$T/err" >&2
+  [ -s "$T/err" ] && cat "$T/err" >&2
   if [ "$rc" -ne 0 ]; then
     grep -qE "$NATIVE" "$T/err" && echo "${0##*/}: programs built here are WebAssembly: no fork, exec or sockets. Use gcc for those: apk add gcc musl-dev" >&2
     exit "$rc"

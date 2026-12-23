@@ -18,15 +18,16 @@ real() { # the program itself: the first $n on PATH that is not a link to this f
 }
 real && exec "$r" "$@"
 # one install at a time (make -j starts many cc): the others wait for the lock, then find the program
-k=/tmp/.first-use.$(id -u)
-if (: > $k) 2> /dev/null; then exec 9> $k; /bin/busybox flock 9 2> /dev/null; fi
+# (not in /tmp: another user could put a link with that name there, and root would write through it)
+k=$HOME/.first-use.lock; [ "$(id -u)" != 0 ] || k=/run/first-use.lock
+if (: > "$k") 2> /dev/null; then exec 9> "$k"; /bin/busybox flock 9 2> /dev/null; fi
 if ! real; then
   echo "$n: first use, installing it (apk add $p)..." >&2
   s=; [ -w /usr/local/bin ] || s='sudo -n'
   if ip link show eth0 > /dev/null 2>&1; then
     o=$($s env INKSOC_APK_TRIES=1 INKSOC_RETRY_WAIT=1 timeout 600 /usr/local/bin/apk add -q $p 2>&1 < /dev/null 9>&-)
   else o='no network'; fi
-  real || { echo "$n: could not install it: $(echo "$o" | grep -v '^$' | tail -n 1)" >&2; exit 127; }
+  real || { echo "$n: could not install it: $(echo "$o" | grep -v '^$' | tail -n 1)" >&2; rm -f "$k"; exit 127; }
 fi
-exec 9>&-; rm -f $k
+exec 9>&-; rm -f "$k"
 exec "$r" "$@"

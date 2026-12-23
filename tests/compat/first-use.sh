@@ -18,6 +18,7 @@ hint 'fork at the link' 'int fork(void);\nint main(){return fork();}\n' 1
 hint socket '#include <sys/socket.h>\nint main(){return socket(1,1,0);}\n' 1
 hint 'a missing header' '#include <netdb.h>\nint main(){return 0;}\n' 1
 hint 'another mistake (no advice)' 'int main(){return forks;}\n' 0
+is 'the lock file is gone' "$(ls /run/first-use.lock /tmp/.first-use.* 2> /dev/null | wc -l)" 0
 is 'exit status and arguments pass through' "$(zsh -c 'echo $2; exit 5' x 'a  b' 'c d' 2> /dev/null; echo $?)" 'c d
 5'
 is 'input passes through' "$(apk del -q zsh > /dev/null 2>&1; echo 'echo from input' | zsh 2> /dev/null)" 'from input'
