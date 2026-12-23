@@ -128,8 +128,22 @@ const cutMove = async (noted) => {
   cut = true;
   const there = p.waitForEvent('console', { predicate: (m) => m.text() === '[datamove] test: cut', timeout: 120000 });
   there.catch(() => {});
+  const lines = [],
+    t0 = Date.now();
+  p.on('console', (m) => lines.push(`${Date.now() - t0} ${m.text().slice(0, 200)}`));
+  p.on('pageerror', (e) => lines.push(`${Date.now() - t0} ERROR ${e.message}`));
+  p.on('requestfailed', (q) => lines.push(`${Date.now() - t0} NOT LOADED ${q.url()} ${q.failure()?.errorText}`));
   await p.goto(`http://localhost:${PORT}/index.html?engine=unkernel&net=0&dataopfs=1`);
-  await there;
+  await there.catch(async (e) => {
+    // say where the page was
+    const at = await Promise.race([
+      p.evaluate(() => JSON.stringify([ukBooted, window.__uk?.info?.bootStep, document.visibilityState])).catch(String),
+      new Promise((r) => setTimeout(r, 5000, 'the page does not answer')),
+    ]);
+    const screen = await Promise.race([text(p).catch(String), new Promise((r) => setTimeout(r, 5000, ''))]);
+    console.log(`  no cut: ${at}\n  ${lines.slice(-25).join('\n  ')}\n${screen.trim().slice(-900)}`);
+    throw e;
+  });
   cut = false;
   await forget(p);
   await close(p);
