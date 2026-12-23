@@ -2,6 +2,7 @@
 // packages run natively on the same machine (an arm64 runner), so the ratio is the engine's cost and not the CPU's.
 // tests/raw-set/raw.sh runs on both sides (native: an Alpine container, its output in NATIVE); a row counts only if the
 // output's checksum is the native one and the programs' sha256 are the same.
+// VARIANTS: default or jit2, each may end in @QUERY (jit2@jittail=0&kwemu=seats=12: no tail calls, as on the iPhone, and an engine switch)
 // usage: BROWSER=chromium PART=cpu|vk VARIANTS=default,jit2 REPS=3 NATIVE=native.txt HOST_BIN=lrhost node tests/raw-set.mjs
 import http from 'node:http';
 import fs from 'node:fs';
@@ -9,7 +10,9 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
-import { chromium, webkit } from 'playwright';
+import { REAL_HEADERS, mustBeIsolated } from './real-headers.mjs';
+
+const { chromium, webkit } = await import(process.env.PW || 'playwright');
 
 const WK = process.env.BROWSER === 'webkit', TAG = WK ? '[CI-WebKit arm64]' : '[CI-Chromium arm64]';
 const PART = process.env.PART || 'cpu', VARIANTS = (process.env.VARIANTS || 'default,jit2').split(','), REPS = +(process.env.REPS || 3);
@@ -19,7 +22,7 @@ const root = process.cwd(), PORT = 8157;
 const srv = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x'), p = path.join(root, decodeURIComponent(u.pathname));
   if (!p.startsWith(root) || !fs.existsSync(p) || !fs.statSync(p).isFile()) { res.writeHead(404); res.end(); return; }
-  const size = fs.statSync(p).size, h = { 'content-type': TYPES[path.extname(p)] || 'application/octet-stream', 'accept-ranges': 'bytes', 'cache-control': 'no-store' };
+  const size = fs.statSync(p).size, h = { ...REAL_HEADERS, 'content-type': TYPES[path.extname(p)] || 'application/octet-stream', 'accept-ranges': 'bytes', 'cache-control': 'no-store' };
   const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
   if (m) {
     const a = m[1] ? +m[1] : size - +m[2], b = m[1] && m[2] ? Math.min(+m[2], size - 1) : size - 1;
@@ -45,6 +48,7 @@ const nat = parse(fs.readFileSync(process.env.NATIVE || 'native.txt', 'utf8')), 
 let ctx = null;
 try {
   for (const v of VARIANTS) {
+    const [engine, query] = v.split('@');
     const args = WK || PART !== 'vk' ? [] : ['--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader', '--ignore-gpu-blocklist'];
     ctx = await (WK ? webkit : chromium).launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 'rs-')), { headless: process.env.HEADED !== '1', viewport: { width: 1280, height: 900 }, args });
     const p = ctx.pages()[0] || await ctx.newPage();
@@ -72,12 +76,17 @@ try {
       }
       throw new Error(`could not copy ${file}`);
     };
-    await p.goto(`http://localhost:${PORT}/index.html?engine=unkernel&data=0&wisp=${encodeURIComponent(CI_RELAY)}&tsk=${TSK_PASS}${PART === 'vk' ? '&vk=1' : ''}${v === 'jit2' ? '&jit2=1' : ''}`);
+    await p.goto(`http://localhost:${PORT}/index.html?engine=unkernel&data=0&wisp=${encodeURIComponent(CI_RELAY)}&tsk=${TSK_PASS}${PART === 'vk' ? '&vk=1' : ''}${engine === 'jit2' ? '&jit2=1' : ''}${query ? '&' + query : ''}`);
+    await mustBeIsolated(p);
     await p.evaluate(() => { if (!w) $('start').click(); });
     await p.waitForFunction(() => !!w && bootTail === null, null, { timeout: 300000, polling: 500 });
     await p.waitForTimeout(3000);
     for (let i = 0; i < 20 && !(await run('echo READY$((40+2))', 20000)).out.includes('READY42'); i++) await p.waitForTimeout(2000);
-    if (v === 'jit2') { await p.waitForFunction(() => window.__uk && window.__uk.jit2, null, { timeout: 20000 }).catch(() => {}); const k = await p.evaluate(() => (window.__uk && window.__uk.jit2) || ''); ok('jit2: the JIT2 kernel booted', !!k, k || 'window.__uk.jit2 unset'); notes.push(`jit2 = ${k}`); }
+    const kernel = (await run('uname -v; cat /proc/cmdline', 20000)).out.replace(/\s+/g, ' ').trim();
+    const words = (/kwemu=([^&]*)/.exec(query || '') || ['', ''])[1].split('.').filter(Boolean);
+    const jit2 = await p.evaluate(() => (window.__uk && window.__uk.jit2) || '');
+    ok(`${v}: the asked engine booted`, !!jit2 === (engine === 'jit2') && words.every((w) => kernel.includes('kwemu.' + w)), `${jit2 || 'default'} | ${kernel}`);
+    notes.push(`${v} = ${jit2 || 'default'} ${(/#[0-9a-f]{12}/.exec(kernel) || [''])[0]}`);
     await p.waitForTimeout(20000); // the page's own pre-install after the first quiet seconds
     let all = '';
     const step = async (cmd, ms) => { const r = await run(`${cmd} > /tmp/rs.txt 2>&1; cat /tmp/rs.txt`, ms); const o = r.out.split('\n').filter((l) => /^RAW/.test(l)).join('\n'); console.log(`-- ${v} ${cmd} (${r.s} s)\n${o || last(r.out, 6)}`); all += o + '\n'; return r; };

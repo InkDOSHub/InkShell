@@ -1,0 +1,376 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: InkShell <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 12:00:00 +0000
+Subject: [PATCH] a64/jit: kwemu.edges=1, a region starts with the blocks its members jump to
+
+A first region took the warm blocks of its page in address order and then
+static branch targets, warm or not. With kwemu.edges=1 on the kernel command
+line, `run` samples one in 16 jumps between interpreted blocks into a table
+of 2048 edges (16 KiB of the op arena), and a region takes the blocks with
+the most jumps to and from its members, up to kwemu.seats. No change in
+compiled code. Off by default.
+---
+ src/a64/jit/tests.zig  |  60 +++++++++++++++++++++++
+ src/a64/tier.zig       |  16 ++++++
+ src/a64/tier_tests.zig |   7 ++-
+ src/emu/jitcore.zig    | 129 +++++++++++++++++++++++++++++++++++++++++++++++--
+ src/emu/kwemu.zig      |   3 +-
+ 5 files changed, 207 insertions(+), 8 deletions(-)
+
+diff --git a/src/a64/jit/tests.zig b/src/a64/jit/tests.zig
+index 0940464..9b16dd4 100644
+--- a/src/a64/jit/tests.zig
++++ b/src/a64/jit/tests.zig
+@@ -1573,3 +1573,63 @@ test "a64 jit seats: a region that starts with fewer blocks still grows, and run
+         try t.expectEqual(@as(u64, 0), grows[1]); // from 16: all at once
+     }
+ }
++
++test "a64 jit edges: a first region takes the blocks its members jump to, not the first warm ones of the page" {
++    // The hot loop is H -> T -> H on two pages. H's page starts with eight
++    // blocks that are warm and that no hot block jumps to.
++    const seats = jc.first_seats;
++    defer jc.first_seats = seats;
++    defer jc.learn_edges = false;
++    for ([_]bool{ false, true }) |learn| {
++        jc.learn_edges = learn;
++        jc.first_seats = 4;
++        var ms: [2]Machine = .{ try Machine.init(t.allocator), try Machine.init(t.allocator) };
++        defer for (&ms) |*m| m.deinit();
++        const addi_x0: u32 = 0x9100_0400; // add x0, x0, #1
++        const hot: u64 = 0x10800;
++        const far: u64 = 0x11000;
++        for (&ms) |*m| {
++            // 0x10000: a chain of eight blocks; each ends in `br x9`, so none
++            // names the next. One m.code per page: it maps the page anew.
++            var page: [0x202]u32 = @splat(0xd503_201f); // nop
++            for (0..8) |k| page[k * 8 ..][0..3].* = .{ addi_x0, 0x9100_8129, 0xd61f_0120 }; // add x9, x9, #32; br x9
++            page[0x40] = b(0x10100, hot);
++            page[0x200] = addi_x0;
++            page[0x201] = b(hot + 4, far);
++            m.code(0x10000, &page);
++            m.code(far, &.{ addi_x0, b(far + 4, hot) });
++            if (jc.enabled) {
++                const st = &m.cpu.priv.jit;
++                st.region_max = jc.max_members;
++                st.grow_threshold = std.math.maxInt(u32);
++                st.threshold = 4000;
++            }
++        }
++        for (0..500) |_| for (&ms, 0..) |*m, i| {
++            m.regs.pc = 0x10000;
++            m.regs.x[9] = 0x10000;
++            _ = if (i == 0) m.run(25) else m.runRef(25); // warms the ring, ends in the loop
++        };
++        for ([_]u64{ 20000, 777, 1 }) |budget| {
++            try t.expectEqual(ms[1].runRef(budget), ms[0].run(budget));
++            try t.expect(std.mem.eql(u8, std.mem.asBytes(&ms[0].regs), std.mem.asBytes(&ms[1].regs)));
++        }
++        if (!jc.enabled) continue;
++        const st = jitStats(&ms[0]);
++        try t.expect(st.compiles > 0);
++        // Is there a module that holds both blocks of the loop?
++        var both = false;
++        for (&st.members, st.owner) |*mb, o| {
++            if (o == 0) continue;
++            var h = false;
++            var f = false;
++            for (mb) |x| if (x != 0) {
++                const pc = ms[0].cpu.priv.blocks[x - 1].pc;
++                h = h or pc == hot;
++                f = f or pc == far;
++            };
++            both = both or (h and f);
++        }
++        try t.expectEqual(learn, both);
++    }
++}
+diff --git a/src/a64/tier.zig b/src/a64/tier.zig
+index a486df6..8ab1f6d 100644
+--- a/src/a64/tier.zig
++++ b/src/a64/tier.zig
+@@ -288,6 +288,11 @@ pub fn run(cpu: *Cpu, regs: *Regs) u32 {
+     // through an exit (not a hand-back) towards the block looked up next.
+     var xs: u32 = 0;
+     var left_region = false;
++    // JIT, kwemu.edges=1: the block interpreted last, if it ran to an exit,
++    // and the sampler (one jump in 16, at no fixed distance).
++    const learn = jc.enabled and jc.learn_edges;
++    var from: ?*const Block = null;
++    var dice: u32 = @truncate(cpu.icount);
+     // -Dkwemu-stats: how the last compiled pass left (jit.C.countExit), and
+     // from which block, for jit.C.countNext.
+     var xk: u32 = 0;
+@@ -350,6 +355,7 @@ pub fn run(cpu: *Cpu, regs: *Regs) u32 {
+                 continue;
+             }
+             if (go == .compiled) {
++                from = null;
+                 const jl = @min(left, jc.max_jl);
+                 const ret = jc.enter(cpu, blk, x, jl);
+                 // The module that returned (with chaining, maybe not blk's).
+@@ -402,6 +408,15 @@ pub fn run(cpu: *Cpu, regs: *Regs) u32 {
+             } else if (blk.jx.st != jc.never) {
+                 cap = @min(left, blk.jx.st);
+                 if (kwemu.stats_on) axReason(cpu, Ax.countdown);
++                if (learn) {
++                    if (from) |f| {
++                        dice = dice *% 0x915f_77f5 +% 0x6d2b_79f5;
++                        if ((jc.edge_test or dice >> 28 == 0) and f != blk) jit.C.noteEdge(cpu, f, blk);
++                    }
++                    from = blk; // cleared below unless blk runs to an exit
++                }
++            } else {
++                from = null;
+             }
+         }
+         x[ops.zr] = 0; // XZR while the ops run (compiled code left pc there)
+@@ -411,6 +426,7 @@ pub fn run(cpu: *Cpu, regs: *Regs) u32 {
+         left -= passes;
+         if (jc.enabled and passes != 0) jc.loopDone(blk, passes);
+         if (kwemu.stats_on and jc.enabled) countdownHist(cpu, blk, passes);
++        if (r.next != .done and r.next != .side) from = null;
+         if (r.next == .done or r.next == .side) {
+             if (r.next == .side) {
+                 // Side exit after k + 1 instructions: refund the rest.
+diff --git a/src/a64/tier_tests.zig b/src/a64/tier_tests.zig
+index 0d1aeac..a04fc00 100644
+--- a/src/a64/tier_tests.zig
++++ b/src/a64/tier_tests.zig
+@@ -1165,6 +1165,7 @@ fn fuzzOne(gpa: std.mem.Allocator, seed: u64, max_insns: u64) !void {
+         st.threshold = if (jr.random().boolean()) 1 else 1 + jr.random().uintLessThan(u32, 200);
+         st.region_max = 1 + jr.random().uintLessThan(u32, jc.max_members);
+         jc.first_seats = 1 + @as(usize, @truncate(seed *% 0x9e37_79b9 >> 7)) % jc.max_members;
++        jc.learn_edges = (seed *% 0x9e37_79b9 >> 13) & 1 != 0;
+         st.grow_threshold = switch (jr.random().uintLessThan(u32, 3)) {
+             0 => 1,
+             1 => 16,
+@@ -1173,6 +1174,7 @@ fn fuzzOne(gpa: std.mem.Allocator, seed: u64, max_insns: u64) !void {
+         jit_tests.hook = .{ .cpu = T.cpu, .flush_every = 2 };
+     }
+     defer jc.first_seats = jc.max_members;
++    defer jc.learn_edges = false;
+     defer if (jc.enabled) {
+         const st = &T.cpu.priv.jit;
+         jit_totals.compiles += st.compiles;
+@@ -1290,8 +1292,9 @@ test "a64 tier fuzz: random instruction soups, tier (wasm64 unit tests: the JIT)
+         if (options.a64_fuzz != 0 and (n <= 64 or k % 64 == 0)) std.debug.print("a64 fuzz: seeds from {d}\n", .{options.a64_fuzz_seed + k});
+         try fuzzOne(t.allocator, options.a64_fuzz_seed + k, 30_000);
+     }
+-    if (jc.enabled) std.debug.print("a64 jit fuzz: {d} programs: {d} compiles ({d} regions grown), {d} entries, {d} hand-backs, {d} flushes during a compile\n", .{
+-        n, jit_totals.compiles, jit_totals.grows, jit_totals.entries, jit_totals.handbacks, jit_totals.flushes,
++    if (jc.enabled) try t.expect(jc.edge_regions > 0);
++    if (jc.enabled) std.debug.print("a64 jit fuzz: {d} programs: {d} compiles ({d} regions grown, {d} by learned jumps), {d} entries, {d} hand-backs, {d} flushes during a compile\n", .{
++        n, jit_totals.compiles, jit_totals.grows, jc.edge_regions, jit_totals.entries, jit_totals.handbacks, jit_totals.flushes,
+     });
+ }
+ 
+diff --git a/src/emu/jitcore.zig b/src/emu/jitcore.zig
+index 36d6a22..6c9c068 100644
+--- a/src/emu/jitcore.zig
++++ b/src/emu/jitcore.zig
+@@ -196,6 +196,11 @@ pub const opt_all: u32 = opt_ldarc | opt_spin;
+ /// good. The kernel command line's kwemu.seats=N sets it. Set like
+ /// `table_ok`; tests change it.
+ pub var first_seats: usize = max_members;
++/// A first region takes the blocks that jump to and from its members most,
++/// as `run` saw them while they were interpreted (`noteEdge`, `gatherEdges`),
++/// instead of the warm blocks of its page in address order. Off unless the
++/// kernel command line has kwemu.edges=1. Set like `table_ok`; tests change it.
++pub var learn_edges: bool = false;
+ /// Each option's word on the kernel command line, which turns it off.
+ const opt_words = [_]struct { []const u8, u32 }{
+     .{ "kwemu.ldarc=0", opt_ldarc },
+@@ -224,6 +229,7 @@ fn cmdlineOff() u32 {
+     const ref = cmdline_ref orelse return 0;
+     const line = ref.* orelse return 0;
+     first_seats = wordSeats(line);
++    learn_edges = hasWord(line, "kwemu.edges=1");
+     return wordsOff(line);
+ }
+ /// N of the last word kwemu.seats=N in `line`, 1 to max_members; anything
+@@ -246,6 +252,19 @@ fn wordSeats(line: [*:0]const u8) usize {
+     }
+     return n;
+ }
++/// Whether `word` is one of the space-separated words of `line`.
++fn hasWord(line: [*:0]const u8, word: []const u8) bool {
++    var i: usize = 0;
++    while (line[i] != 0) {
++        while (line[i] == ' ' or line[i] == '\t' or line[i] == '\n') i += 1;
++        var k: usize = 0;
++        while (k < word.len and line[i] == word[k]) : (k += 1) i += 1;
++        const ends = line[i] == 0 or line[i] == ' ' or line[i] == '\t' or line[i] == '\n';
++        if (k == word.len and ends) return true;
++        while (line[i] != 0 and line[i] != ' ' and line[i] != '\t' and line[i] != '\n') i += 1;
++    }
++    return false;
++}
+ /// The options the space-separated words of `line` turn off (a plain scan:
+ /// the wasm object imports no strlen).
+ fn wordsOff(line: [*:0]const u8) u32 {
+@@ -285,6 +304,15 @@ test "a64 jit seats: kwemu.seats=N on the kernel command line" {
+         .{ "kwemu.seats=99999999999999999999999", max_members },
+     }) |c| try std.testing.expectEqual(c[1], wordSeats(c[0]));
+ }
++
++test "a64 jit edges: kwemu.edges=1 on the kernel command line" {
++    for ([_]struct { [*:0]const u8, bool }{
++        .{ "", false },                 .{ "console=hvc0 kwemu.edges=1 x", true },
++        .{ "kwemu.edges=1\n", true },   .{ "kwemu.edges=0", false },
++        .{ "kwemu.edges=11", false },   .{ "akwemu.edges=1", false },
++        .{ "kwemu.edges=", false },     .{ "kwemu.kwemu.edges=1", false },
++    }) |c| try std.testing.expectEqual(c[1], hasWord(c[0], "kwemu.edges=1"));
++}
+ /// Most blocks in one compiled region (see "regions" below).
+ pub const max_members = 16;
+ /// A region compiled for a page also takes the blocks of that page that have
+@@ -402,9 +430,27 @@ pub const State = if (enabled) extern struct {
+     /// CRC tables the compiled CRC32/CRC32C ops read cpu-relative
+     /// (`CrcTab`; A64's CRC32B/H/W/X, CRC32CB/CH/CW/CX).
+     crc: CrcTab,
++    /// Jumps between interpreted blocks, sampled (`noteEdge`).
++    edges: [edge_sets][edge_ways]Edge,
+     buf: [buf_size]u8,
+ } else extern struct {};
+ 
++/// A jump from one block to another: (from << 16 | to) + 1 as block indices,
++/// 0 = free, and how often `run` sampled it. A block index may name a newer
++/// block by now: an edge only orders candidates, whether a block may join is
++/// tested on the block (`joinable`).
++pub const Edge = extern struct { key: u32, n: u32 };
++const edge_ways = 2;
++const edge_sets = 1024; // `noteEdge` hashes to 10 bits
++/// Op-arena slots (16 bytes) the table takes, so that KW_CPU_SIZE stays.
++pub const edge_extra_ops = edge_sets * edge_ways * @sizeOf(Edge) / 16;
++/// Fewest samples for a block to get a seat because of an edge.
++const edge_min = if (@import("builtin").is_test) 1 else 3;
++/// Tests only: note every jump instead of one in 16 (a fuzzed block compiles
++/// after a few passes), and how many regions took blocks because of an edge.
++pub const edge_test = @import("builtin").is_test;
++pub var edge_regions: u64 = 0;
++
+ /// Room for the `Emit` of the module being emitted (`newEmit`), the last
+ /// field of struct kw_cpu's private part (kwemu.zig `Priv.emit`), so that no
+ /// field compiled code addresses moves.
+@@ -2843,6 +2889,81 @@ pub fn Jit(comptime I: type) type {
+             return e.pos;
+         }
+ 
++        /// c is valid under the current fill of its page (on b's page: also on
++        /// b's host page).
++        inline fn sameFill(cpu: *Cpu, b: *const Block, c: *const Block) bool {
++            if ((c.pc ^ b.pc) >> 12 == 0) return c.tgen == b.tgen and c.host >> 12 == b.host >> 12;
++            return current(cpu, c);
++        }
++
++        /// A valid block that a first region may take: not compiled, compilable,
++        /// no self-loop.
++        inline fn joinable(cpu: *Cpu, c: *const Block) bool {
++            return c.jx.st != never and c.jx.st < compiled and I.supported(I.ops(cpu, c)[0]) and !selfLoop(cpu, c);
++        }
++
++        /// `run`: interpreted block `b` ran right after interpreted block `from`
++        /// (one pass in 16 is noted). A full set halves its rarer edge, so a hot
++        /// edge gets in within a few samples and an old one fades.
++        pub noinline fn noteEdge(cpu: *Cpu, from: *const Block, b: *const Block) void {
++            const key = (blockIndex(cpu, from) << 16 | blockIndex(cpu, b)) + 1;
++            const set = &cpu.priv.jit.edges[(key *% 0x9e37_79b1) >> 22]; // edge_sets = 2^10
++            var low: *Edge = &set[0];
++            for (set) |*e| {
++                if (e.key == key) {
++                    e.n +|= 1;
++                    return;
++                }
++                if (e.n < low.n) low = e;
++            }
++            low.n >>= 1;
++            if (low.n == 0) low.* = .{ .key = key, .n = 1 };
++        }
++
++        /// Fill rg with the blocks that jump to and from its members most, the
++        /// strongest first. False: no edge of its members is known (nothing was
++        /// added).
++        fn gatherEdges(cpu: *Cpu, b: *Block, rg: *Region, limit: usize) bool {
++            const Cand = struct { idx: u32, n: u32 };
++            var cs: [64]Cand = undefined;
++            var nc: usize = 0;
++            const n0 = rg.n;
++            var q: usize = 0;
++            while (rg.n < limit) {
++                // The edges of the members added since the last round.
++                while (q < rg.n) : (q += 1) {
++                    const me = rg.idx[q];
++                    for (&cpu.priv.jit.edges) |*set| for (set) |e| {
++                        if (e.key == 0) continue;
++                        const from = (e.key - 1) >> 16;
++                        const to = (e.key - 1) & 0xffff;
++                        if ((from == me) == (to == me)) continue;
++                        const o = if (from == me) to else from;
++                        for (cs[0..nc]) |*c| {
++                            if (c.idx != o) continue;
++                            c.n +|= e.n;
++                            break;
++                        } else {
++                            if (nc == cs.len) continue;
++                            const c = &cpu.priv.blocks[o];
++                            if (c.pc == std.math.maxInt(u64) or c.op == kwemu.op_gone or !sameFill(cpu, b, c) or !joinable(cpu, c)) continue;
++                            cs[nc] = .{ .idx = o, .n = e.n };
++                            nc += 1;
++                        }
++                    };
++                }
++                var best: usize = nc;
++                for (cs[0..nc], 0..) |c, i| {
++                    if (c.n < edge_min or (best < nc and c.n <= cs[best].n)) continue;
++                    if (std.mem.indexOfScalar(u32, rg.idx[0..rg.n], c.idx) == null) best = i;
++                }
++                if (best == nc) break;
++                addMember(rg, cs[best].idx);
++            }
++            if (edge_test and rg.n > n0) edge_regions += 1;
++            return rg.n > n0;
++        }
++
+         /// Index of the decoded block at pc t that may join b's region: valid under
+         /// the current fill of its page (on b's page: also on b's host page), not
+         /// compiled, compilable, no self-loop.
+@@ -2850,11 +2971,8 @@ pub fn Jit(comptime I: type) type {
+             const set = kwemu.blockSet(t);
+             for (cpu.priv.blocks[set..][0..kwemu.block_ways], set..) |*c, i| {
+                 if (c.pc != t) continue;
+-                if ((t ^ b.pc) >> 12 == 0) {
+-                    if (c.tgen != b.tgen or c.host >> 12 != b.host >> 12) continue;
+-                } else if (!current(cpu, c)) continue;
+-                if (c.jx.st == never or c.jx.st >= compiled or !I.supported(I.ops(cpu, c)[0]) or selfLoop(cpu, c)) return null;
+-                return @intCast(i);
++                if (!sameFill(cpu, b, c)) continue;
++                return if (joinable(cpu, c)) @intCast(i) else null;
+             }
+             return null;
+         }
+@@ -2882,6 +3000,7 @@ pub fn Jit(comptime I: type) type {
+                 freeSlot(cpu, i, .grow);
+                 st.grows += 1;
+             }
++            if (learn_edges and gatherEdges(cpu, b, rg, limit)) return;
+             pageWarm(cpu, b, rg, limit);
+             var q: usize = 0;
+             while (q < rg.n and rg.n < limit) : (q += 1) {
+diff --git a/src/emu/kwemu.zig b/src/emu/kwemu.zig
+index ca8d211..34cb2c6 100644
+--- a/src/emu/kwemu.zig
++++ b/src/emu/kwemu.zig
+@@ -143,8 +143,9 @@ const nblocks = block_ways * nsets;
+ /// make room (their code is dropped).
+ const nops = 448 * 1024 - dtlb_extra_ops - xfer_extra_ops;
+ /// Ops given up for the JIT transfer cache (`jc.xfer_n` 16-byte entries + log + page filter)
++/// and the table of jumps between interpreted blocks (`jc.Edge`)
+ /// so `KW_CPU_SIZE` stays unchanged.
+-const xfer_extra_ops = if (jc.enabled) jc.xfer_n + 64 else 0;
++const xfer_extra_ops = if (jc.enabled) jc.xfer_n + 64 + jc.edge_extra_ops else 0;
+ /// Ops given up for the data TLBs beyond 1024 entries each, the fill log and
+ /// the write-TLB reverse map (544.5 KiB), in steps of 1024 ops: 35K, so that
+ /// KW_CPU_SIZE stays. The nursery shrinks by as much.
+-- 
+2.43.0

@@ -8,7 +8,7 @@ on:
     paths: ['tools/jit2/**', '.github/workflows/jit-build.yml']
   workflow_dispatch:
     inputs:
-      modes: { description: 'JSON list: base, jit2, stats', default: '["base", "jit2"]' }
+      modes: { description: 'JSON list: base, jit2, stats, trial, trialstats', default: '["base", "jit2"]' }
 concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
   group: jit-build-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
   cancel-in-progress: true
@@ -60,7 +60,7 @@ jobs:
             .jit2-work/uk/vendor/src/linux-wasm-kernel
           key: jit2-tools-8c60aa6-v1-${{ github.run_id }}
       - name: compare with vendor
-        if: matrix.mode != 'stats'
+        if: matrix.mode == 'base' || matrix.mode == 'jit2'
         run: |
           f=vendor/unkernel-jit2/unkernel.wasm; [ "${{ matrix.mode }}" = base ] && f=.jit2-work/unkernel-base.wasm
           ls -l "$f" vendor/unkernel/unkernel.wasm; sha256sum "$f" vendor/unkernel/unkernel.wasm
@@ -73,6 +73,7 @@ jobs:
             vendor/unkernel-jit2/unkernel.wasm
             .jit2-work/unkernel-base.wasm
             .jit2-work/unkernel-stats.wasm
+            .jit2-work/unkernel-trial.wasm
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 14

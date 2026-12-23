@@ -1,0 +1,160 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: InkShell <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 12:07:37 +0000
+Subject: [PATCH] a64/jit: kwemu.seats=N, how many blocks a region starts with
+
+A first region took up to max_members (16) blocks, and a full region is
+closed for good: hot targets it leaves towards, small loops among them,
+could never join. kwemu.seats=14 on the kernel command line keeps seats
+for growth. The default is unchanged.
+---
+ src/a64/jit/tests.zig  | 40 ++++++++++++++++++++++++++++++++++++++++
+ src/a64/tier_tests.zig |  2 ++
+ src/emu/jitcore.zig    | 40 +++++++++++++++++++++++++++++++++++++++-
+ 3 files changed, 81 insertions(+), 1 deletion(-)
+
+diff --git a/src/a64/jit/tests.zig b/src/a64/jit/tests.zig
+index d018930..0940464 100644
+--- a/src/a64/jit/tests.zig
++++ b/src/a64/jit/tests.zig
+@@ -1533,3 +1533,43 @@ test "a64 jit 0006: a pair load of XZR and its own base forgets the old base" {
+         try t.expect(std.mem.eql(u8, std.mem.asBytes(&ms[0].regs), std.mem.asBytes(&ms[1].regs)));
+     }
+ }
++
++test "a64 jit seats: a region that starts with fewer blocks still grows, and runs the same" {
++    // Four blocks on four pages in a loop, all warm before the first compile.
++    const saved = jc.first_seats;
++    defer jc.first_seats = saved;
++    var grows: [2]u64 = undefined;
++    for ([_]usize{ 2, jc.max_members }, 0..) |seats, i| {
++        jc.first_seats = seats;
++        var ms: [2]Machine = .{ try Machine.init(t.allocator), try Machine.init(t.allocator) };
++        defer for (&ms) |*m| m.deinit();
++        for (&ms) |*m| {
++            modulesLoop(m);
++            if (jc.enabled) {
++                const st = &m.cpu.priv.jit;
++                st.region_max = jc.max_members;
++                st.grow_threshold = 4;
++                st.threshold = 100;
++            }
++        }
++        for ([_]u64{ 20000, 777, 1 }) |budget| {
++            try t.expectEqual(ms[1].runRef(budget), ms[0].run(budget));
++            try t.expect(std.mem.eql(u8, std.mem.asBytes(&ms[0].regs), std.mem.asBytes(&ms[1].regs)));
++        }
++        if (!jc.enabled) continue;
++        const st = jitStats(&ms[0]);
++        grows[i] = st.exit_grows;
++        // One region holds all four in the end.
++        var most: usize = 0;
++        for (&st.members, st.owner) |*mb, o| {
++            var n: usize = 0;
++            for (mb) |x| n += @intFromBool(x != 0);
++            if (o != 0) most = @max(most, n);
++        }
++        try t.expectEqual(@as(usize, 4), most);
++    }
++    if (jc.enabled) {
++        try t.expect(grows[0] >= 1); // from 2 seats: grown along its exits
++        try t.expectEqual(@as(u64, 0), grows[1]); // from 16: all at once
++    }
++}
+diff --git a/src/a64/tier_tests.zig b/src/a64/tier_tests.zig
+index f177dfd..0d1aeac 100644
+--- a/src/a64/tier_tests.zig
++++ b/src/a64/tier_tests.zig
+@@ -1164,6 +1164,7 @@ fn fuzzOne(gpa: std.mem.Allocator, seed: u64, max_insns: u64) !void {
+         const st = &T.cpu.priv.jit;
+         st.threshold = if (jr.random().boolean()) 1 else 1 + jr.random().uintLessThan(u32, 200);
+         st.region_max = 1 + jr.random().uintLessThan(u32, jc.max_members);
++        jc.first_seats = 1 + @as(usize, @truncate(seed *% 0x9e37_79b9 >> 7)) % jc.max_members;
+         st.grow_threshold = switch (jr.random().uintLessThan(u32, 3)) {
+             0 => 1,
+             1 => 16,
+@@ -1171,6 +1172,7 @@ fn fuzzOne(gpa: std.mem.Allocator, seed: u64, max_insns: u64) !void {
+         };
+         jit_tests.hook = .{ .cpu = T.cpu, .flush_every = 2 };
+     }
++    defer jc.first_seats = jc.max_members;
+     defer if (jc.enabled) {
+         const st = &T.cpu.priv.jit;
+         jit_totals.compiles += st.compiles;
+diff --git a/src/emu/jitcore.zig b/src/emu/jitcore.zig
+index f7f6d60..36d6a22 100644
+--- a/src/emu/jitcore.zig
++++ b/src/emu/jitcore.zig
+@@ -190,6 +190,12 @@ pub const opt_ldarc: u32 = 1;
+ /// leaves to the kernel after `spin_passes` passes (`code_spin`).
+ pub const opt_spin: u32 = 2;
+ pub const opt_all: u32 = opt_ldarc | opt_spin;
++/// Most blocks a region takes when it is first compiled (`gatherRegion`).
++/// Fewer than `max_members` leaves seats for the hot targets it grows
++/// towards, small loops among them: a region that starts full is closed for
++/// good. The kernel command line's kwemu.seats=N sets it. Set like
++/// `table_ok`; tests change it.
++pub var first_seats: usize = max_members;
+ /// Each option's word on the kernel command line, which turns it off.
+ const opt_words = [_]struct { []const u8, u32 }{
+     .{ "kwemu.ldarc=0", opt_ldarc },
+@@ -217,8 +223,29 @@ else
+ fn cmdlineOff() u32 {
+     const ref = cmdline_ref orelse return 0;
+     const line = ref.* orelse return 0;
++    first_seats = wordSeats(line);
+     return wordsOff(line);
+ }
++/// N of the last word kwemu.seats=N in `line`, 1 to max_members; anything
++/// else: max_members.
++fn wordSeats(line: [*:0]const u8) usize {
++    const key = "kwemu.seats=";
++    var n: usize = max_members;
++    var i: usize = 0;
++    while (line[i] != 0) {
++        while (line[i] == ' ' or line[i] == '\t' or line[i] == '\n') i += 1;
++        var k: usize = 0;
++        while (k < key.len and line[i] == key[k]) : (k += 1) i += 1;
++        var v: usize = 0;
++        var ok = k == key.len;
++        while (line[i] != 0 and line[i] != ' ' and line[i] != '\t' and line[i] != '\n') : (i += 1) {
++            ok = ok and line[i] >= '0' and line[i] <= '9' and v <= max_members;
++            if (ok) v = v * 10 + (line[i] - '0');
++        }
++        if (k == key.len) n = if (ok and v >= 1 and v <= max_members) v else max_members;
++    }
++    return n;
++}
+ /// The options the space-separated words of `line` turn off (a plain scan:
+ /// the wasm object imports no strlen).
+ fn wordsOff(line: [*:0]const u8) u32 {
+@@ -247,6 +274,17 @@ test "a64 jit: kernel command line words turn options off" {
+     try std.testing.expectEqual(@as(u32, 0), wordsOff(""));
+     try std.testing.expectEqual(opt_ldarc | opt_spin, wordsOff("kwemu.spin=0 x kwemu.ldarc=0"));
+ }
++
++test "a64 jit seats: kwemu.seats=N on the kernel command line" {
++    for ([_]struct { [*:0]const u8, usize }{
++        .{ "", max_members },                     .{ "console=hvc0 kwemu.seats=14 x", 14 },
++        .{ "kwemu.seats=1\n", 1 },                .{ "kwemu.seats=16", 16 },
++        .{ "kwemu.seats=0", max_members },        .{ "kwemu.seats=17", max_members },
++        .{ "kwemu.seats=", max_members },         .{ "kwemu.seats=1x", max_members },
++        .{ "akwemu.seats=3", max_members },       .{ "kwemu.seat=3 kwemu.spin=0", max_members },
++        .{ "kwemu.seats=99999999999999999999999", max_members },
++    }) |c| try std.testing.expectEqual(c[1], wordSeats(c[0]));
++}
+ /// Most blocks in one compiled region (see "regions" below).
+ pub const max_members = 16;
+ /// A region compiled for a page also takes the blocks of that page that have
+@@ -2833,7 +2871,7 @@ pub fn Jit(comptime I: type) type {
+         /// Collect the region for b (see above).
+         fn gatherRegion(cpu: *Cpu, b: *Block, rg: *Region) void {
+             const st = &cpu.priv.jit;
+-            const limit = @min(st.region_max, max_members);
++            const limit = @min(st.region_max, first_seats);
+             rg.idx[0] = blockIndex(cpu, b);
+             rg.n = 1;
+             if (limit <= 1 or selfLoop(cpu, b)) return;
+-- 
+2.43.0
+
