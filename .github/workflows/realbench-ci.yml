@@ -5,14 +5,19 @@ on:
   push:
     paths: ['tests/real-headers.mjs', 'tests/realbench-ci.mjs', '.github/workflows/realbench-ci.yml', 'overlay/usr/local/bin/realbench', 'overlay/etc/inksoc/wasm-catalog']
   workflow_call: # nightly.yml
-  workflow_dispatch:
+  workflow_dispatch: # with queries: engines compared on one machine (tests/fullcheck.mjs), e.g. 'default jit2=1'
+    inputs:
+      queries: { description: 'page queries, space between; empty = one plain run', default: '' }
+      reps: { description: 'rounds per query, engines interleaved', default: '3' }
+      browsers: { description: 'webkit, chromium or both', default: 'webkit chromium' }
 concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
   group: realbench-ci-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
   cancel-in-progress: true
 jobs:
   realbench:
+    name: realbench (${{ matrix.browser }}, ${{ matrix.pw }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: ${{ inputs.queries && 180 || 45 }}
     strategy:
       fail-fast: false
       matrix:
@@ -37,6 +42,12 @@ jobs:
           d=$RUNNER_TEMP/pw; mkdir -p $d
           cd $d && timeout 300 sh -c "npm i -s --no-save --no-package-lock playwright@${{ matrix.pw }} && npx playwright install --with-deps ${{ matrix.browser }}"
       - name: realbench [${{ matrix.browser }}]
+        if: ${{ !inputs.queries }}
         timeout-minutes: 30
         env: { PW: '${{ runner.temp }}/pw/node_modules/playwright/index.mjs', BROWSER: '${{ matrix.browser }}', LUA_TGZ: '${{ runner.temp }}/lua.tgz', NATIVE_RB: '${{ runner.temp }}/native.txt' }
         run: timeout 1750 node tests/realbench-ci.mjs
+      - name: realbench, engines compared [${{ matrix.browser }}]
+        if: ${{ inputs.queries && contains(inputs.browsers, matrix.browser) }}
+        timeout-minutes: 160
+        env: { PW: '${{ runner.temp }}/pw/node_modules/playwright/index.mjs', BROWSER: '${{ matrix.browser }}', LUA_TGZ: '${{ runner.temp }}/lua.tgz', NATIVE_RB: '${{ runner.temp }}/native.txt', QUERIES: '${{ inputs.queries }}', REPS: '${{ inputs.reps }}', GATE: ref }
+        run: node tests/fullcheck.mjs realbench-ci
