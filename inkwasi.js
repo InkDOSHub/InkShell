@@ -14,16 +14,16 @@
 // BroadcastChannel this host listens on (opts.sid), the same path the old engine uses.
 // The parts: inkwasi-link.js (the connection), inkwasi-module.js (finding and compiling a program), inkwasi-program.js (a running
 // program), inkwasi-run.js and inkwasi-sw.js (its Worker, with and without shared memory), inkwasi-prof.js (measuring).
-import { Link, Reader } from './inkwasi-link.js?v=1';
-import { findModule, fromMirror, kept, stubOf } from './inkwasi-module.js?v=1';
+import { Link, Reader } from './inkwasi-link.js?v=2';
+import { findModule, fromMirror, kept, stubOf } from './inkwasi-module.js?v=3';
 import { profStart } from './inkwasi-prof.js?v=1';
-import { Program } from './inkwasi-program.js?v=1';
-import { isNode } from './inkwasi-run.js?v=1';
-import { listenServiceWorker } from './inkwasi-sw.js?v=1';
+import { Program } from './inkwasi-program.js?v=3';
+import { isNode } from './inkwasi-run.js?v=3';
+import { listenServiceWorker } from './inkwasi-sw.js?v=3';
 
 export const INKWASI_PORT = 1031;
 // OFFLINE-WORKER: the page names it in its service worker keep list, so programs start offline on the next visit
-export const WORKER_URL = new URL('./inkwasi-worker.js?v=45', import.meta.url); // a URL (node:worker_threads needs one)
+export const WORKER_URL = new URL('./inkwasi-worker.js?v=47', import.meta.url); // a URL (node:worker_threads needs one)
 
 // TERM-SNAP diagnostics: the running programs (JSON of stats lists them): how far each got
 const running = (srv) =>

@@ -12,15 +12,18 @@ import {
   forgetLinuxFd,
   ftype,
   gatherWrite,
+  holdsFolder,
   joined,
   kind,
+  letGo,
   linuxFd,
   readNext,
   sys,
   takeWriteError,
   u8,
-} from './wasi-linux.js?v=3';
-import { channelRead, channelWrite } from './wasi-spawn.js?v=3';
+  users,
+} from './wasi-linux.js?v=5';
+import { channelRead, channelWrite } from './wasi-spawn.js?v=5';
 
 /** The program's list of `n` buffers at `p`: [[address, length]]. */
 function bufferList(run, p, n) {
@@ -144,11 +147,7 @@ function done(run, [err, n], np) {
 
 // ---- close ----
 
-const onlyUser = (run, lfd) => {
-  let c = 0;
-  for (const x of run.fds.values()) if (x === lfd) c++;
-  return c === 1;
-};
+const onlyUser = (run, lfd) => users(run, lfd) === 1;
 function forgetFd(run, fd) {
   run.fds.delete(fd);
   run.dirs.delete(fd);
@@ -164,7 +163,8 @@ function closeOnPreopen(run, fd, lfd) {
   const last = onlyUser(run, lfd);
   run.fds.set(fd, folder);
   run.tcp.delete(fd);
-  if (last) {
+  if (last && run.dupOn) letGo(run, lfd);
+  else if (last) {
     forgetLinuxFd(run, lfd);
     sys(run, NR.close, [lfd]);
   }
@@ -176,6 +176,14 @@ function fdClose(run, fd) {
   const lfd = linuxFd(run, fd);
   if (lfd == null) return 8;
   if (run.preopens.has(fd)) return closeOnPreopen(run, fd, lfd);
+  // DUP-HERE: another number keeps the file open, or the file on number 0-2 moves to its place
+  if (run.dupOn && (!onlyUser(run, lfd) || (lfd <= 2 && fd !== lfd))) {
+    if (run.wlen && run.wfd === lfd) flushWrites(run);
+    forgetFd(run, fd);
+    letGo(run, lfd);
+    const e = takeWriteError(run);
+    return e ? errno(e) : 0;
+  }
   // CLOSE-LAZY (wasi-linux.js): a file opened read-only; or 1 and 2, as gnulib's close_stdout does at exit
   const readOnly = fd > 2 && run.readOnly.has(lfd) && !run.noAhead.has(lfd),
     output = (fd === 1 || fd === 2) && lfd === fd;
@@ -279,10 +287,16 @@ function fdRenumber(run, a, b) {
   const la = linuxFd(run, a),
     lb = linuxFd(run, b);
   if (la == null || lb == null) return 8;
-  const { r } = sys(run, NR.dup2, [la, lb]);
-  if (r < 0) return errno(r);
-  sys(run, NR.close, [la]);
-  run.fds.delete(a);
+  if (run.dupOn && a !== b && !holdsFolder(run, a) && !holdsFolder(run, b)) {
+    run.fds.set(b, la);
+    run.fds.delete(a);
+    if (la !== lb) letGo(run, lb);
+  } else {
+    const { r } = sys(run, NR.dup2, [la, lb]);
+    if (r < 0) return errno(r);
+    sys(run, NR.close, [la]);
+    run.fds.delete(a);
+  }
   run.opened.delete(a);
   run.opened.delete(b);
   if (run.tcp.has(a)) run.tcp.set(b, run.tcp.get(a));

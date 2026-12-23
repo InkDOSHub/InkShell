@@ -38,15 +38,15 @@
 //   wasi-spawn.js   other processes, through "/dev/inksoc"
 //   wasi-system.js  arguments, clock, random numbers, poll, terminal
 //   wasi-module.js  what is known of a WebAssembly file: keys, compiled modules, its folder pointer
-import { fileCalls } from './wasi-files.js?v=3';
-import { createRun, Exit, NR, sys } from './wasi-linux.js?v=3';
+import { fileCalls } from './wasi-files.js?v=5';
+import { createRun, Exit, NR, sys } from './wasi-linux.js?v=5';
 import { cacheModule, genKey, hasExnref, modCache, slotCache, slotOf } from './wasi-module.js?v=2';
-import { askFirstAnswers, openStartFolders, pathCalls } from './wasi-paths.js?v=3';
-import './wasi-spawn.js?v=3'; // for wasi-files.js and wasi-system.js: named here so that all files load at once
-import { statCalls } from './wasi-stats.js?v=3';
-import { complain, exit, setFolderInMemory, systemCalls, terminalCalls } from './wasi-system.js?v=3';
+import { askFirstAnswers, openStartFolders, pathCalls } from './wasi-paths.js?v=5';
+import './wasi-spawn.js?v=5'; // for wasi-files.js and wasi-system.js: named here so that all files load at once
+import { statCalls } from './wasi-stats.js?v=5';
+import { complain, exit, setFolderInMemory, systemCalls, terminalCalls } from './wasi-system.js?v=5';
 
-export { Exit } from './wasi-linux.js?v=3';
+export { Exit } from './wasi-linux.js?v=5';
 export {
   cacheModule,
   cwdSlot,
@@ -253,17 +253,17 @@ function codeOf(run, e) {
 }
 
 /** Runs a WASI module to its end; its exit code. Its calls go through `sys(nr, args, data, outLen, child) -> { r, out }`
- *  (a Linux call of the stub process; throws Exit when the process is gone).
+ *  (a Linux call of the stub process; throws Exit when the process is gone); sendClose(fd), if given, closes one without an answer.
  *  bytes: the .wasm (none when `module` is given); key: names this version of the file; self: its path; pid: its process;
  *  base, size: the stub's buffer for data; inline: in the engine's thread; slots, mods: what earlier runs found and compiled,
  *  onSlot, onModule: told of new ones; spawn: 0 cannot start programs, 1 x86 ones only, 2 all; prof: told of each phase. */
 export function runModule(options) {
   const { bytes, key = null, self = '', pid = 0, args, envs, base, size, sys, spawn = 0, prof = null } = options,
-    { slots = slotCache, onSlot } = options;
+    { sendClose = null, slots = slotCache, onSlot } = options;
   prof && prof('rm0'); // item 91: debug timestamps (page ?wasiprof=1), off by default
   const prog = bytes && jsProgram(bytes); // no bytes: the page holds the compiled Module (item 93; never a JS program)
   if (prog) return runJsProgram(prog, options);
-  const run = createRun({ self, pid, args, envs, base, size, callStub: sys, spawn, prof });
+  const run = createRun({ self, pid, args, envs, base, size, callStub: sys, sendClose, spawn, prof });
   askFirstAnswers(run);
   try {
     openStartFolders(run, () => slotOf(bytes, slots, onSlot, key));

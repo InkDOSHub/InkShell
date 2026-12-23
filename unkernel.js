@@ -32,7 +32,7 @@ import { mountFolder, fileJob } from './uk-files.js?v=7';
 import { rememberGraphics, shaderErrors, watchPipelines, setUpVulkan, startWindows } from './uk-graphics.js?v=9';
 import { findDistro, bootKernel } from './uk-kernel.js?v=7';
 import { makeStepProf, startGcProbe, chooseTailCalls, hostMemory, putGfxtest } from './uk-measure.js?v=5';
-import { storeSend, storeDo, setUpPrograms, keptModules, keepFiles, storePump } from './uk-programs.js?v=16';
+import { storeSend, storeDo, setUpPrograms, keptModules, keepFiles, storePump } from './uk-programs.js?v=18';
 import { askTokenEarly, chooseRelay } from './uk-relay.js?v=2';
 import { offerSavedSession, loadSavedSession, snapDrop, tellRestored, saveOnLeaving } from './uk-session.js?v=6';
 
