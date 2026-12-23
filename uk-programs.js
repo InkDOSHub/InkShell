@@ -42,12 +42,13 @@ export function keepFiles(shaKeep) {
                 WORKER_URL.href,
                 // a program's Worker asks for these by itself, the page never does
                 ...[
-                  'wasi-worker.js?v=137',
+                  'wasi-worker.js?v=138',
                   'dl.js?v=2',
                   'inkvideo.js?v=4',
                   'inkvideo-read.js?v=1',
                   'inkvideo-write.js?v=1',
-                  'js.js?v=2',
+                  'js.js?v=3',
+                  'js-modules.js?v=1',
                 ].map((f) => new URL(f, location.href).href),
                 ...own,
               ],
@@ -344,7 +345,7 @@ export async function setUpPrograms(host) {
       : {}),
     prof: /[?&]wasiprof=1/.test(location.search),
     profOut: /[?&]wasiprof=1/.test(location.search) ? (x) => host.dim(x) : null,
-    wasiWorkerUrl: new URL('wasi-worker.js?v=137', location.href).href,
+    wasiWorkerUrl: new URL('wasi-worker.js?v=138', location.href).href,
     log: (x) => console.log('[inkwasi] ' + x),
   });
   host.info.wasi = sw ? 'ready' : 'no service worker';
