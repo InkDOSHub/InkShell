@@ -488,7 +488,7 @@ table(
       mid(second, (r) => sumSteps(r, (s) => s.parts[i])),
     ]),
     [
-      'realbench reading its clock',
+      'between the steps (realbench reads its clock)',
       mid(first, (r) => r.total - sumSteps(r, (s) => s.ms)),
       mid(second, (r) => r.total - sumSteps(r, (s) => s.ms)),
     ],

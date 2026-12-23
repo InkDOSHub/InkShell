@@ -1,9 +1,7 @@
 name: GAP-MAP
 # Where the time of realbench goes in WebKit, as parts that add up to the total (tests/gap-map.mjs), next to native Linux
-# on the same machine. It runs by hand, or when the measurement itself changes.
+# on the same machine. It runs by hand only.
 on:
-  push:
-    paths: ['tests/real-headers.mjs', 'tests/gap-map.mjs', '.github/workflows/gap-map.yml']
   workflow_dispatch:
     inputs:
       rounds: { description: 'rounds', default: '5' }
