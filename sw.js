@@ -130,7 +130,9 @@ async function fixed(req, u) {
     if (c) keep(c, u).catch(() => {});
     return fetch(req);
   }
-  const r = await fetch(req);
+  // MODULES-ONCE: a catalog module is big; without no-store the browser's HTTP cache writes it to the disk a second time.
+  // No cache here (a private window): the HTTP cache may still keep it.
+  const r = await fetch(req, c && u.searchParams.has('sha') ? { cache: 'no-store' } : {});
   if (c && r.ok && r.status === 200) {
     const copy = r.clone();
     once(c, u, () => copy)
