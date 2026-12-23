@@ -1,6 +1,6 @@
 // item WEBKIT-LAB: the lab page (?lab=, lab.js) with a tiny list, in the real page with the real Linux.
 //   1 without ?lab nothing of the lab is loaded and Linux starts as always; the owner's settings, saved disk and cached programs are noted
-//   2 a full run after one tap: a test that hangs is given up, the engine of ?jit2=1 is proven, the report has every number
+//   2 a full run after one tap: a test that hangs is given up, the kernel that ran is named, the report has every number
 //   3 a tab that dies during a test: tried once more; twice: "tab ended", the list goes on; the 4th death stops the list
 //   4 a reload in the middle and a hidden page are marked; Stop and Continue; an address that is not the next test runs nothing
 //   5 nothing of the owner changed: every other localStorage key, the databases, the cached programs; Clear leaves nothing of the lab
@@ -296,7 +296,7 @@ const owner = async () => {
       opfs: opfs.sort(),
       prog: (await c.keys())
         .map((x) => x.url)
-        .filter((u) => /[?&]sha=|unkernel-jit2|\/bench\//.test(u))
+        .filter((u) => /[?&]sha=|\/bench\//.test(u))
         .sort(),
     };
   });
@@ -339,10 +339,10 @@ try {
     const t = await out(p);
     console.log(t);
     console.log(`INFO downloaded over the relay: ${(sent / 1e6).toFixed(0)} MB for the whole list`);
-    ok(s.end === 'finished' && s.res.length === 6, 'the short list ends', s.end);
+    ok(s.end === 'finished' && s.res.length === 5, 'the short list ends', s.end);
     ok(
       s.res
-        .slice(0, 3)
+        .slice(0, 2)
         .every(
           (r) =>
             !r.why &&
@@ -352,11 +352,11 @@ try {
             ),
         ),
       "programs: 5 values each (shell 24), Alpine's own programs",
-      JSON.stringify(s.res.slice(0, 3).map((r) => r.why || r.note || r.ms)),
+      JSON.stringify(s.res.slice(0, 2).map((r) => r.why || r.note || r.ms)),
     );
     ok(
       s.res
-        .slice(3, 5)
+        .slice(2, 4)
         .every(
           (r) =>
             !r.why &&
@@ -367,17 +367,16 @@ try {
                 +(/^without the step build \(clang is not installed: (\d+) MB free/.exec(r.note) || [])[1] < 160)),
         ),
       'realbench: 2 rounds, every step OK' + (SMALL ? ' (clang may not fit in a small Linux, with the reason)' : ''),
-      JSON.stringify(s.res.slice(3, 5).map((r) => r.why || [r.rounds, r.note])),
+      JSON.stringify(s.res.slice(2, 4).map((r) => r.why || [r.rounds, r.note])),
     );
     ok(
       // the vkwin pages have no processor part, so without WebGPU nothing ran and gfxtest says FAIL with this reason
       /^RESULT (OK|PARTIAL|FAIL: graphics did not run \(no usable WebGPU\), processor not needed)/m.test(
-        s.res[5].text || '',
+        s.res[4].text || '',
       ),
       'graphics test gives its summary (no WebGPU in CI: it says so)',
-      s.res[5].why || (/^RESULT.*/m.exec(s.res[5].text) || [''])[0],
+      s.res[4].why || (/^RESULT.*/m.exec(s.res[4].text) || [''])[0],
     );
-    ok(/engine proven/.test(t), 'the other engine is proven');
     ok(!(await owner()).prog.length, 'the programs the lab loaded are gone from the cache');
   } else {
     // 1
@@ -404,7 +403,7 @@ try {
     const was = await owner();
     console.log('INFO the owner has: ' + JSON.stringify(was).slice(0, 600));
     // 4a: nothing runs without the tap
-    await p.goto(URL0 + '?lab=run&data=0&ukworker=1&jit2=1');
+    await p.goto(URL0 + '?lab=run&data=0&ukworker=1&jittail=auto');
     await p.waitForSelector('#lab-start', { timeout: 30000 });
     ok(
       p.url().endsWith('?lab=1') && !(await st(p)) && !(await p.evaluate(() => !!window.__uk && !!window.__uk.vm)),
@@ -413,7 +412,7 @@ try {
     );
     await p.goto(URL0 + '?lab=constructor');
     await p.waitForSelector('#lab-start');
-    ok(/Runs 15 tests/.test(await p.textContent('#lab')), 'an unknown list name gives the full list');
+    ok(/Runs 12 tests/.test(await p.textContent('#lab')), 'an unknown list name gives the full list');
     // 2
     await p.goto(URL0 + '?lab=tiny');
     await p.click('#lab-start');
@@ -434,8 +433,8 @@ try {
     );
     ok(/no answer in 8 s/.test(s.res[2].why), 'a test that hangs is given up, the list goes on', s.res[2].why);
     ok(
-      s.res[0].engine !== s.res[1].engine && s.res[0].engine === s.res[3].engine && /engine proven/.test(t),
-      'the engine is proven by uname -v',
+      s.res[0].engine === s.res[1].engine && t.includes(`engine default: ${s.res[0].engine}`),
+      'the report names the kernel that ran (uname -v)',
       s.res.map((r) => r.engine).join(' '),
     );
     ok(!s.res.some((r) => r.hidden || r.deaths), 'no false "hidden" or "ended"');

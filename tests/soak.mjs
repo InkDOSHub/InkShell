@@ -9,7 +9,7 @@
 //   MemAvailable, and from the 2nd quarter on (the guest's RAM fills up first) the browser's whole memory (PSS of all its
 //   processes: worker, WebAssembly and GPU memory too). A segment under SEG_MIN rounds is reported, not judged.
 // Before the rounds the detectors are tested on faults made on purpose ("self-check" lines).
-// usage: BROWSER=webkit|chromium EXTRA='&jit2=1' VK=1 SOAK_MIN=40 node tests/soak.mjs
+// usage: BROWSER=webkit|chromium EXTRA='&kwemu=ldarc=0' VK=1 SOAK_MIN=40 node tests/soak.mjs
 import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';

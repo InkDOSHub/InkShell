@@ -2,21 +2,17 @@
 
 `build.sh base` builds unkernel's `unkernel.wasm` (Linux kernel + kwemu, the aarch64 CPU with its JIT, + base initramfs)
 from upstream [pithings/unkernel](https://github.com/pithings/unkernel) at the vendored commit `8c60aa6`, with the steps
-of upstream's `release.yml`. Upstream builds are reproducible, so the result must equal `vendor/unkernel/unkernel.wasm`.
+of upstream's `release.yml`. Upstream builds are reproducible, so the result must equal the npm package's `unkernel.wasm` (sha256 462be42a…).
 
 `build.sh jit2` builds the same commit plus `patches/*.patch` into `vendor/unkernel-jit2/unkernel.wasm`, the bundle the
-page loads only with `?jit2=1` (the default stays `vendor/unkernel/`). The patches touch kwemu's sources (`src/`) only:
+page loads. The patches touch kwemu's sources (`src/`) only:
 `include/kw_emu.h` (ABI 6) is unchanged, so the bundle pairs with the vendored `web.mjs`.
 
 `build.sh stats` builds the jit2 tree with kwemu's counters (`-Dkwemu-stats`, 1 CPU), for measuring only (JIT-HOPS). It
 stays a CI artifact (`jit-build.yml`, `modes=["stats"]`) and is never served.
 
-**Default switch and the reference engine (owner, 22/12).** JIT2 becomes the default only after all five JIT2 steps and
-a robust FULL-CHECK: the whole battery on WebKit and Chromium under both engines, benchmarks before and after, and a
-30-60 min soak (`tests/soak.mjs`). The owner pre-approved the switch on that pass. The current engine is kept as the
-reference: branch `claude/jit-reference-1797901650` (main e2813f7), `vendor/unkernel/` VERSION 0.3.0-261211-8c60aa6.
-When JIT2 is the default, the old engine stays in `vendor/unkernel/` and loads with `?jit2=0` and a Settings switch.
-It is not deleted until the owner says so.
+**The engine before it (JIT1).** The default until app 528; it left the code in app 533 (owner, 23/12). It is kept as the branch
+`claude/jit-reference-1797901650` (main e2813f7, `vendor/unkernel/` VERSION 0.3.0-261211-8c60aa6): never delete that branch.
 
 | Patch | What | Upstream's own number |
 | --- | --- | --- |
@@ -28,7 +24,7 @@ It is not deleted until the owner says so.
 | 0005 | InkShell (JIT2 step 1): a kernel patch at the end of the series, so the task calls `yield()` after a 0004 spin stop (on one CPU the task it waits for can then run); off with `kwemu.yield=0` | - |
 | 0006 | InkShell (docs/JIT-REVIEW.md): a module entered only from other modules is no longer evicted after one sweep of the 1,024 slots (no instruction added to the jump); a vector load across a page end from a constant address stays compiled; scalar `FCM<cc> #0.0` compiles; JIT-FUZZ's one mismatch (a pair load of XZR and its own base, unpredictable on Arm) now matches the interpreter; a build-time guard `max_plan_ops >= max_block` | not measured: rare cases, each with a kwemu test; a local JIT-FUZZ run (120 M instructions) found no mismatch |
 
-The page passes the switches as `?jit2=1&kwemu=ldarc=0,spin=0,yield=0` (kernel command line, read by kwemu; `unkernel.js`).
+The page passes the switches as `?kwemu=ldarc=0,spin=0,yield=0` (kernel command line, read by kwemu; `unkernel.js`).
 
 InkShell's own JIT changes (item JIT2) go here as later patches, measured with `tests/jit-cost.mjs` (JIT-BRIEF), and are
 offered upstream. License: GPL-2.0-or-later (upstream's LICENSE), like the engine; THIRD_PARTY_LICENSES.md has the row.
@@ -38,7 +34,7 @@ offered upstream. License: GPL-2.0-or-later (upstream's LICENSE), like the engin
 | | bytes | sha256 |
 |---|---|---|
 | base (upstream 8c60aa6, rebuilt here) | 13346400 | 82173a3e… |
-| vendor/unkernel/unkernel.wasm (upstream release) | 13346400 | 462be42a… |
+| npm `unkernel.wasm` (upstream release) | 13346400 | 462be42a… |
 | jit2 (+ 2 patches) → vendor/unkernel-jit2/unkernel.wasm | 13403738 | 53171530… |
 
 - base and vendor differ in 172 bytes, all from the compiler's version string. The kernel's banner embeds clang's git commit 3 times, 40 bytes each. That commit is e4d41d6 from apt.llvm.org here, and 7e959b5 upstream. The other 52 bytes are in a 64-byte compressed block, most likely the gzipped kernel config, which holds the same string. No code differs, so the build reproduces upstream.

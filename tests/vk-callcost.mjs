@@ -1,6 +1,6 @@
 // Item ICD-CALLCOST (manager 22/12): ns per recorded Vulkan call in the page's Linux (loader + guest ICD), per call kind,
 // against an empty loader-dispatched call and a bare record append (tests/vk-callcost/cc.c). VARIANTS: default (ICD as
-// shipped), hot0 (KWVK_HOT=0), or any @QUERY for the page (e.g. jit2@jit2=1).
+// shipped), hot0 (KWVK_HOT=0), or any @QUERY for the page (e.g. ldarc0@kwemu=ldarc=0).
 import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
