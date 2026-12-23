@@ -38,7 +38,8 @@ onMsg(async (m) => {
     const c1 = PR ? performance.now() : 0;
     if (PR) ts[0] = epoch();
     Atomics.store(ctl, 0, 1);
-    Atomics.notify(ctl, 0);
+    if (m.wake) post('call');
+    else Atomics.notify(ctl, 0);
     while (Atomics.load(ctl, 0) !== 2) Atomics.wait(ctl, 0, 1, 1000);
     const c2 = PR ? performance.now() : 0;
     const gone = ctl[5],

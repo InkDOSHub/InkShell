@@ -18,14 +18,14 @@ async function newWorker(workerUrl) {
   if (isNode) {
     if (!nodeWorker) nodeWorker = (await import('node:worker_threads')).Worker;
     w = new nodeWorker(workerUrl);
-    w.on('message', (m) => w.prog && w.prog.onMessage(m));
+    w.on('message', (m) => (m === 'call' ? w.called?.() : w.prog && w.prog.onMessage(m)));
     w.on('error', () => {
       w.dead = true;
       if (w.prog) w.prog.onMessage({ type: 'done', code: 134, dead: true });
     });
   } else {
     w = new Worker(workerUrl, { type: 'module' });
-    w.onmessage = (e) => w.prog && w.prog.onMessage(e.data);
+    w.onmessage = (e) => (e.data === 'call' ? w.called?.() : w.prog && w.prog.onMessage(e.data));
     // SPARE-DEAD (term-snap [CI-WebKit]): WebKit can refuse a module Worker for a moment; a spare that failed so (no program yet)
     // is marked dead and never given a program: before, the next program waited forever on it (0 calls, no message)
     w.onerror = (e) => {
@@ -69,7 +69,8 @@ export async function runShared(prog, start, srv) {
       },
       () => {},
     ); // a spare for the next program
-  w.postMessage({ ...start, sab });
+  const wake = !!globalThis.INK_WAKEMSG;
+  w.postMessage({ ...start, sab, wake });
   // BRIDGE-IO (opt-in, srv.opts.prof): host side counters per call kind: worker -> host wake, copy in, guest round trip (vsock, stub, kernel), copy out
   const ts = new Float64Array(sab, 88, 5),
     HP = srv.opts.prof ? (prog.hio = { ops: {}, wake: 0 }) : null,
@@ -78,6 +79,11 @@ export async function runShared(prog, start, srv) {
     // answer the program's calls; the worker sleeps in Atomics.wait meanwhile (it resets 2 -> 0 without a notify: one page wake per call)
     const s = Atomics.load(ctl, 0);
     if (s !== 1) {
+      if (wake) {
+        await new Promise((f) => (w.called = f));
+        if (prog.ended) return;
+        continue;
+      }
       const r = Atomics.waitAsync(ctl, 0, s, 2000);
       if (r.async) await r.value;
       if (prog.ended) return;

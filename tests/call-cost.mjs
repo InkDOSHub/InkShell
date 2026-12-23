@@ -79,6 +79,7 @@ const LOOP = {
   'open and read a small file': ': < /etc/hostname',
   'echo to an open file (>&3)': 'echo >&3',
 };
+for (const k of Object.keys(LOOP)) LOOP[`${k}, by message`] = LOOP[k];
 const rows = Object.fromEntries(Object.keys(LOOP).map((k) => [k, []]));
 const floors = { page: [], message: [], worker: [] },
   linux = Object.fromEntries(Object.keys(LOOP).map((k) => [k, []]));
@@ -102,6 +103,7 @@ try {
   for (let r = 0; r < ROUNDS; r++) {
     for (const k in floors) floors[k].push(await floor(k));
     for (const k of Object.keys(LOOP)) {
+      await page.evaluate((m) => void (globalThis.INK_WAKEMSG = m), k.endsWith('by message'));
       const file = `/tmp/loop-${k.replace(/\W+/g, '-')}.sh`;
       const one = await run(
         `up() { cut -d' ' -f1 /proc/uptime; }; a=$(up); for n in 1 2 3 4; do busybox sh ${file}; done; echo LX $a $(up)`,
