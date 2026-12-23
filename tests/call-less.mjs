@@ -89,22 +89,23 @@ check(
   `the end of a pipe is seen while the shell is busy: ${end - seen} s before the shell ends (1 or more is right)`,
 );
 
-// calls that the program waits for in one turn of a loop: 300 turns, many programs, the last full block of 20
-const calls = async (body, env) => {
+// calls that a program waits for: the last full block of 20 programs
+const calls = async (cmd, env) => {
   prof = [];
-  await sh(
-    `cd w; ${env} echo 'i=0; while [ $i -lt 300 ]; do ${body}; i=$((i+1)); done' > l; for n in $(busybox seq 45); do ${DASH} l; done`,
-    400000,
-  );
+  await sh(`cd w; ${env} for n in $(busybox seq 45); do ${cmd}; done`, 400000);
   const v = prof.map((l) => /\(([\d.]+) calls,/.exec(l)).filter(Boolean);
-  return v.length ? +v.at(-1)[1] / 300 : NaN;
+  return v.length ? +v.at(-1)[1] : NaN;
 };
-for (const [body, less] of [['x=$(busybox true)', 3]]) {
-  const before = await calls(body, 'export INK_NOCALLLESS=1;'),
-    after = await calls(body, '');
+await sh(`echo 'i=0; while [ $i -lt 300 ]; do x=$(busybox true); i=$((i+1)); done' > w/l`);
+for (const [name, cmd, turns, less] of [
+  ['one turn of x=$(busybox true)', `${DASH} l`, 300, 3],
+  ['sed -n 1p FILE', '/usr/local/bin/sed -n 1p n', 1, 1],
+]) {
+  const before = (await calls(cmd, 'export INK_NOCALLLESS=1;')) / turns,
+    after = (await calls(cmd, '')) / turns;
   check(
     before - after >= less,
-    `${body}: ${before.toFixed(2)} -> ${after.toFixed(2)} calls to wait for in one turn (${less} fewer or more)`,
+    `${name}: ${before.toFixed(2)} -> ${after.toFixed(2)} calls to wait for (${less} fewer or more)`,
   );
 }
 const result = bad ? `FAIL ${bad} of ${rows.length}` : `OK ${rows.length} of ${rows.length}`,
