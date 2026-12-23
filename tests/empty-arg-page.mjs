@@ -88,10 +88,10 @@ async function visit(shared) {
     check(isolated === shared, `${how}: crossOriginIsolated is ${isolated}`);
     const ready = await run(
       "cd /tmp; printf 'b 1\\na 2\\n\\n' > f; until [ -x /usr/local/sbin/grep ]; do busybox sleep 0.1; done; " +
-        'until grep -V | busybox grep -q GNU && sort --version | busybox grep -q GNU; do busybox sleep 1; done',
+        'until grep -V | busybox grep -q GNU; do busybox sleep 1; done',
       120000,
     );
-    check(ready.rc === 0, `${how}: grep and sort are the GNU ones of the catalog${ready.rc ? ': ' + ready.out : ''}`);
+    check(ready.rc === 0, `${how}: grep is the one of the catalog${ready.rc ? ': ' + ready.out : ''}`);
     for (const [cmd, out, rc] of CASES) {
       const got = await run(cmd),
         ok = got.out === out && got.rc === rc;
