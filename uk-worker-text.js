@@ -1,6 +1,7 @@
-// What: puts our own code in front of the engine's Workers (their source is a text in vendor/unkernel/web.mjs).
-// Never: wrap window.Blob anywhere else. Each start of Linux asks again, also one without loading the page (a start that failed is
-// tried again); a text that went in twice did not parse, so in Safari every later try failed (SW-SWITCH, 23/12).
+// What: puts our own code in front of the engine's Workers, whose source is a text in vendor/unkernel/web.mjs.
+// Never: wrap window.Blob anywhere else.
+// Each start of Linux asks again, also one without loading the page (a start that failed is tried again); a text that went in
+// twice did not parse, so in Safari every later try failed (SW-SWITCH, 23/12).
 const texts = new Map(); // name -> { kinds, code, used }
 const mark = /^\/\*unkernel-worker:(\w+)\*\//;
 
