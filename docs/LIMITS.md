@@ -179,3 +179,4 @@ A lap: write 200 MB in ~, sha256sum it (BusyBox and WebAssembly), `memtest` 90% 
 - Settings > Data > Erase removes the saved disk (both storages) and starts a clean one.
 - In the background (other app, home screen) iOS pauses the tab: running commands stop and continue when you come back, with no reload and no data lost (owner's iPhone, 10/12: a 5 s counter paused ~2 min, 17:47:54 -> 17:50:02, then went on). For long jobs (install, download, convert) keep Safari on screen.
 - Start time depends on the network today: airplane mode 1.2 s, Wi-Fi 2.4-4.4 s, 4G 6.5 s to the prompt (owner's iPhone, 10/12); the page checks for updates and relays before booting (BOOT-4G queued). The guest clock shows UTC, not local time (TZ queued).
+- Added 23/12 (SH-CWD): in `/bin/sh` (dash), `cd` into a folder that the user may not enter says OK, and the next program then answers `cannot run`; Linux refuses the `cd` itself. Root is not touched by this [CI-Node].

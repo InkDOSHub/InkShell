@@ -7,7 +7,7 @@
 W=/tmp/compat.$$; mkdir -p "$W"; cd "$W" || exit 1
 # The first `node` downloads Node.js (232 MB) into ~/.local and keeps it there. A test must not leave that on somebody's disk,
 # so node gets a home of its own, removed at the end, unless this home already has it. It is on the disk and not in /tmp, which
-# is memory.
+# is memory. COMPAT_NODE=0 leaves the node check out: for a device whose disk should not get these 232 MB even for a moment.
 NH=$HOME; [ -d "$HOME/.local/share/node" ] || { NH=$HOME/.compat-node.$$; mkdir -p "$NH"; }; export NH
 INSTALL=; [ "$1" = --install ] && INSTALL=1
 # FIRST-USE: some programs install themselves the first time they run. Run once here, because a check has only 25 s, and removed
@@ -101,7 +101,7 @@ c linux 'wget' wget - 'wget -q -O - http://dl-cdn.alpinelinux.org/alpine/ | grep
 c linux 'ping -c 1' ping - 'ping -c 1 -W 5 dl-cdn.alpinelinux.org'
 c linux 'git init, commit' git git 'git init -q r && cd r && echo a > a && git add -A && git -c user.name=t -c user.email=t@t commit -qm m && git log --oneline | grep -q m'
 c linux 'python3' /usr/local/bin/python3 python3 '[ "$(python3 -c "print(6*7)")" = 42 ]'
-c linux 'node' node nodejs '[ "$(HOME=$NH node -e "console.log(6*7)")" = 42 ]'
+[ "$COMPAT_NODE" = 0 ] || c linux 'node' node nodejs '[ "$(HOME=$NH node -e "console.log(6*7)")" = 42 ]'
 c linux 'sqlite3' sqlite3 sqlite '[ "$(sqlite3 :memory: "select 6*7")" = 42 ]'
 c linux 'jq' jq jq '[ "$(echo "{\"a\":42}" | jq .a)" = 42 ]'
 warm_cc
