@@ -402,7 +402,7 @@ THIN removed the per-draw tracking, as planned. Whole 4 KiB pages then carry abo
 
 ## Unmodified Alpine programs: guest vs native on the same machine (RAW-SET, 2026-12-22)
 
-The same Alpine 3.24 aarch64 packages, unchanged, run in the page's Linux and natively **on the same arm64 runner**, so the ratio is the cost of our engine and not of another CPU. This is not what a user meets first: InkShell installs WebAssembly builds of common tools, which are faster. It shows what a program gets when it runs raw, and it is the scoreboard for engine work (JIT2).
+The same Alpine 3.24 aarch64 packages, unchanged, run in the page's Linux and natively **on the same arm64 runner**, so the ratio is the cost of our engine and not of another CPU. This is not what a user meets first: InkShell installs WebAssembly builds of common tools, which are faster. It shows what a program gets when it runs raw, and it is the scoreboard for engine work (JIT2). In this section "default" is JIT1, the default until app 528; since app 529 JIT2 is, and the `?jit2=1` columns are what the page does by itself.
 
 **How.** `tests/raw-set.mjs` + `tests/raw-set/raw.sh`, workflow RAW-SET. The programs live in a clean Alpine root installed by Alpine's own `apk`, with an empty environment. A row counts only if the programs' sha256, the input and the output's checksum are the native ones. Median of 3 on each machine, then the median over 6 machines (range in brackets). Runs 50946419708 and 50948049847, all 12 CPU jobs OK (29/29 checks each).
 

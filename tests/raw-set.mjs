@@ -2,7 +2,7 @@
 // packages run natively on the same machine (an arm64 runner), so the ratio is the engine's cost and not the CPU's.
 // tests/raw-set/raw.sh runs on both sides (native: an Alpine container, its output in NATIVE); a row counts only if the
 // output's checksum is the native one and the programs' sha256 are the same.
-// usage: BROWSER=chromium PART=cpu|vk VARIANTS=default,jit2 REPS=3 NATIVE=native.txt HOST_BIN=lrhost node tests/raw-set.mjs
+// usage: BROWSER=chromium PART=cpu|vk VARIANTS=jit1,jit2 REPS=3 NATIVE=native.txt HOST_BIN=lrhost node tests/raw-set.mjs
 import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -12,7 +12,7 @@ import zlib from 'node:zlib';
 import { chromium, webkit } from 'playwright';
 
 const WK = process.env.BROWSER === 'webkit', TAG = WK ? '[CI-WebKit arm64]' : '[CI-Chromium arm64]';
-const PART = process.env.PART || 'cpu', VARIANTS = (process.env.VARIANTS || 'default,jit2').split(','), REPS = +(process.env.REPS || 3);
+const PART = process.env.PART || 'cpu', VARIANTS = (process.env.VARIANTS || 'jit1,jit2').split(','), REPS = +(process.env.REPS || 3);
 const CI_RELAY = process.env.CI_RELAY || 'wss://wisp-ci.feitores-varanda-0a.workers.dev/', TSK_PASS = '1x00000000000000000000BB';
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.txt': 'text/plain' };
 const root = process.cwd(), PORT = 8157;
@@ -72,7 +72,7 @@ try {
       }
       throw new Error(`could not copy ${file}`);
     };
-    await p.goto(`http://localhost:${PORT}/index.html?engine=unkernel&data=0&wisp=${encodeURIComponent(CI_RELAY)}&tsk=${TSK_PASS}${PART === 'vk' ? '&vk=1' : ''}${v === 'jit2' ? '&jit2=1' : ''}`);
+    await p.goto(`http://localhost:${PORT}/index.html?engine=unkernel&data=0&wisp=${encodeURIComponent(CI_RELAY)}&tsk=${TSK_PASS}${PART === 'vk' ? '&vk=1' : ''}${v === 'jit2' ? '&jit2=1' : v === 'jit1' ? '&jit2=0' : ''}`);
     await p.evaluate(() => { if (!w) $('start').click(); });
     await p.waitForFunction(() => !!w && bootTail === null, null, { timeout: 300000, polling: 500 });
     await p.waitForTimeout(3000);

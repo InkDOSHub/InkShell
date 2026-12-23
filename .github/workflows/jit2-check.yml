@@ -1,10 +1,9 @@
-name: JIT2-CHECK the page test on the JIT2 kernel (?jit2=1)
-# Item JIT-BUILD (owner 21/12: a second JIT behind ?jit2=1, default unchanged): tests/page-unkernel.mjs with PAGE_Q=&jit2=1
-# boots vendor/unkernel-jit2/unkernel.wasm (tools/jit2/build.sh) and runs the default page test on it.
+name: JIT2-CHECK the page test on the engine that is not the default (?jit2=0)
+# Item JIT2-ON: JIT2 is the default, so page-unkernel.yml tests it; this is the same test on JIT1 (vendor/unkernel), the way back.
 on:
   push:
     branches: ['claude/jit-build-*', 'claude/jit2-*']
-    paths: ['vendor/unkernel-jit2/**', 'tools/jit2/**', '.github/workflows/jit2-check.yml']
+    paths: ['uk-env.js', 'vendor/unkernel/**', 'vendor/unkernel-jit2/**', 'tools/jit2/**', '.github/workflows/jit2-check.yml']
   workflow_dispatch:
 concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
   group: jit2-check-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
@@ -31,7 +30,7 @@ jobs:
             timeout 120 curl -fsSL --retry 3 -o "$f" "$(printf '%s' "$e" | cut -f2)"
             echo "$(printf '%s' "$e" | cut -f3)  $f" | sha256sum -c
           done
-      - name: Page test on the JIT2 kernel [CI-Chromium]
+      - name: Page test on the JIT1 kernel [CI-Chromium]
         timeout-minutes: 16
-        env: { PAGE_Q: '&jit2=1' }
+        env: { PAGE_Q: '&jit2=0' }
         run: timeout 900 node tests/page-unkernel.mjs

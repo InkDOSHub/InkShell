@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       groups: { description: 'soak node cts base disk compat-score realbench-ci term prog net snap gfx, or one test (empty = all)', default: '' }
-      queries: { description: 'page queries, space between, the first is the reference', default: 'default jit2=1' }
+      queries: { description: 'page queries, space between, the first is the reference', default: 'jit2=0 jit2=1' }
       soak_minutes: { description: 'soak length per browser and engine (min)', default: '45' }
 permissions: { contents: read }
 concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
@@ -22,7 +22,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - id: p
-        env: { PLAN: '1', ONLY: "${{ github.event_name == 'pull_request' && 'help-man' || inputs.groups }}", QUERIES: "${{ inputs.queries || 'default jit2=1' }}" }
+        env: { PLAN: '1', ONLY: "${{ github.event_name == 'pull_request' && 'help-man' || inputs.groups }}", QUERIES: "${{ inputs.queries || 'jit2=0 jit2=1' }}" }
         run: set -o pipefail; node tests/fullcheck.mjs | tee plan.json && echo "jobs=$(cat plan.json)" >> "$GITHUB_OUTPUT"
   check:
     needs: plan

@@ -112,7 +112,7 @@ Open `https://inkdoshub.github.io/InkShell/?lab=1` on the device, close other In
 
 | Address | List |
 |---|---|
-| `?lab=1` | the full list, about 15 minutes: Alpine's own programs with the default engine, `?jit2=1` and `?jittail=auto` (three starts each, in turns), realbench with default and `?jit2=1` (two starts each, two rounds per start), `gfxtest` twice |
+| `?lab=1` | the full list, about 15 minutes: Alpine's own programs with JIT1 (`default` in the report: `?jit2=0`), `?jit2=1` and JIT1 with `?jittail=auto` (three starts each, in turns), realbench with default and `?jit2=1` (two starts each, two rounds per start), `gfxtest` twice |
 | `?lab=short` | each of them once |
 
 - **Alpine's own programs** (gzip, python3, sqlite3, 7zz, tcc; `apk add --native`, into RAM, needs the network) and BusyBox (shell, awk, grep, sort) are what the engine's JIT runs. realbench mostly runs the WebAssembly catalog, which the browser compiles: it shows whether something got worse, it does not judge the JIT.

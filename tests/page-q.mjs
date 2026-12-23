@@ -7,18 +7,24 @@
 // PAGE_QUERY not set: does nothing. PAGE_Q_PROOF=0: only the query (tests that never boot the guest).
 import fs from 'node:fs';
 
+// the engine of the plain page, from uk-env.js
+export const defaultEngine = /DEFAULT_ENGINE = '(\w+)'/.exec(
+  fs.readFileSync(new URL('../uk-env.js', import.meta.url), 'utf8'),
+)[1];
+
 if (process.env.PAGE_QUERY !== undefined) {
   const ask = process.env.PAGE_QUERY.replace(/^[?&]+/, ''),
     query = ask === 'default' ? '' : ask;
-  const want = new URLSearchParams(query).get('jit2') === '1' ? 'jit2' : 'default';
+  const flag = new URLSearchParams(query).get('jit2');
+  const want = flag === '1' ? 'jit2' : flag === '0' ? 'jit1' : defaultEngine;
   const idOf = (dir) => {
     const m = /Linux version [^\0]*? (#[0-9a-f]{12}) /.exec(
       fs.readFileSync(new URL(`../vendor/${dir}/unkernel.wasm`, import.meta.url)).toString('latin1'),
     );
     return m ? m[1] : '?';
   };
-  const ids = { default: idOf('unkernel'), jit2: idOf('unkernel-jit2') };
-  if (ids.default === ids.jit2 || Object.values(ids).includes('?'))
+  const ids = { jit1: idOf('unkernel'), jit2: idOf('unkernel-jit2') };
+  if (ids.jit1 === ids.jit2 || Object.values(ids).includes('?'))
     throw new Error('page-q: the two kernels cannot be told apart: ' + JSON.stringify(ids));
   const proof = process.env.PAGE_Q_PROOF !== '0',
     seen = new Set(),

@@ -25,6 +25,7 @@ const checks = []; let err = '';
 const check = (ok, what) => { checks.push({ ok: !!ok, what }); console.log(`${ok ? 'OK  ' : 'FAIL'} ${what}`); };
 const ctx = await (WK ? pw.webkit : pw.chromium).launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 'tsn-')), { viewport: { width: 1200, height: 900 } });
 const p = ctx.pages()[0] || await ctx.newPage();
+if (process.env.SET) await p.addInitScript((e) => localStorage.setItem('uk-machine', JSON.stringify({ engine: e })), process.env.SET);
 p.on('dialog', (d) => d.accept().catch(() => {}));
 const screen = () => p.evaluate(() => { const b = term.buffer.active; let s = ''; for (let i = 0; i < b.length; i++) s += (b.getLine(i)?.translateToString(true) || '') + '\n'; return s; });
 let n = 0;
@@ -40,8 +41,13 @@ async function run(cmd, ms = 60000) { // the end marker is built by the shell, s
 
 const Q = process.env.Q ?? 'net=0&swap=0';
 const logs = []; p.on('console', (m) => { const t = m.text(); if (/snapshot|restore|resume|saved|\[host\]|\[inkwasi\]/i.test(t)) logs.push(t.slice(0, 240)); });
+const SET = process.env.SET || ''; // the engine chosen in Settings
+const DEFAULT_ENGINE = /DEFAULT_ENGINE = '(\w+)'/.exec(fs.readFileSync('uk-env.js', 'utf8'))[1];
 const Q2 = process.env.Q2 || Q; // the engine of a continued session is the one that saved it
 const kernelOf = () => run('uname -v').then((s) => s.trim());
+const asked = (q) => (/jit2=1/.test(q) ? 'jit2' : /jit2=0/.test(q) ? 'jit1' : SET || DEFAULT_ENGINE);
+const idOf = (dir) => /Linux version [^\0]*? (#[0-9a-f]{12}) /.exec(fs.readFileSync(`vendor/${dir}/unkernel.wasm`).toString('latin1'))[1];
+const IDS = { jit1: idOf('unkernel'), jit2: idOf('unkernel-jit2') }; // what `uname -v` says in each engine
 let savedOn = '';
 const boot = async (extra, q = Q) => {
   await p.goto(`http://localhost:8139/index.html?engine=unkernel&${q}${extra}`);
@@ -53,6 +59,8 @@ try {
   await p.waitForTimeout(3000);
   await run("cd /tmp; export SNAPX=abc123; (i=0; while :; do i=$((i+1)); echo $i > /tmp/cnt; sleep 1; done) >/dev/null 2>&1 & true");
   savedOn = await kernelOf();
+  const ran = Object.keys(IDS).find((e) => savedOn.includes(IDS[e])) || `another one (${savedOn})`;
+  check(ran === asked(Q), `the engine that ran is the one asked for (address ${Q}, Settings ${SET || 'no choice'}): ${ran}`);
   await p.waitForTimeout(5000);
   const c1 = +(await run('cat /tmp/cnt')).trim().split(/\s+/).pop();
   check(c1 >= 3, `background counter runs before the snapshot: ${c1}`);
@@ -63,6 +71,16 @@ try {
     check(!!sumA, `${BIG} MB of random data in a memory disk before the snapshot`);
   }
   if (process.env.ONE === '1') console.log('ONE=1: only the save on leaving the screen'); else { // ONE=1 isolates the held save
+  // the guest's own set-up writes to /data for some 25 s after the prompt; a write between the two saves rightly makes the second one save again
+  const quiet = await p.evaluate(async () => {
+    const writes = () => __uk.vm.stats().block.writes, t0 = performance.now();
+    for (let last = writes(), since = t0; performance.now() - t0 < 120000; await new Promise((r) => setTimeout(r, 250))) {
+      if (writes() !== last) { last = writes(); since = performance.now(); }
+      if (performance.now() - since > 8000) return Math.round((performance.now() - t0) / 1000);
+    }
+    return -1;
+  });
+  check(quiet >= 0, `the disk comes to rest: no write for 8 s, after ${quiet} s`);
   const v = await p.evaluate(async () => { const a = await __uk.snapSave(); const b = await __uk.snapSave(); return { a, b, snap: __uk.snap }; });
   check(v.a === 'saved' && v.b === 'same', `on screen: saved (${JSON.stringify(v.snap)}), then skipped with nothing new: ${v.b}`);
   // SNAP-STALE: a disk written with nothing on the console (a background job) must not leave the old snapshot in place
@@ -86,6 +104,16 @@ try {
   check(m.held && m.fileMB > 0, `left the screen: saved and held in ${m.ms} ms (snapshot + OPFS write): ${m.fileMB} MB file ${m.error}`);
   const t0 = Date.now();
   const UI = process.env.UI === '1';
+  if (process.env.OLD === '1') { // the session as app 526 and older saved it: without the name of the engine
+    await p.goto('http://localhost:8139/tests/wake-up.html'); // the same origin, without the page and without Linux
+    const had = await p.evaluate(async () => {
+      const root = await navigator.storage.getDirectory(), h = await (await root.getDirectoryHandle('inkshell-snap')).getFileHandle('snap.json');
+      const { kernel, ...rest } = JSON.parse(await (await h.getFile()).text());
+      const out = await h.createWritable(); await out.write(JSON.stringify(rest)); await out.close();
+      return kernel;
+    });
+    check(had === asked(Q), `the saved session loses the name of its engine, as an old one: ${had}`);
+  }
   await boot(UI ? '' : '&ukrestore=1', Q2);
   if (UI) { await p.waitForSelector('#snap-ask button[data-a="1"]', { timeout: 60000 }); await p.click('#snap-ask button[data-a="1"]', { timeout: 4000 }).catch(() => console.log('(the strip continued by itself after 5 s)')); } // QUIET-NOTICES: auto-continue
   await p.waitForFunction(() => !!w && window.__uk && (window.__uk.bootStep === 'kernel up' || /fail|error/i.test(String(window.__uk.bootStep))), null, { timeout: 240000, polling: 300 }).catch(() => {});
@@ -95,9 +123,8 @@ try {
   console.log('restore:', JSON.stringify(r));
   await p.waitForTimeout(1500);
   const line = (await screen()).replace(/\n/g, '');
-  const said = (/continued session: it runs on (JIT2|the default engine), which saved it/.exec(line) || [])[1] || 'nothing';
-  const jit2 = (q) => /jit2=1/.test(q);
-  const should = jit2(Q) === jit2(Q2) ? 'nothing' : jit2(Q) ? 'JIT2' : 'the default engine';
+  const said = (/continued session: it runs on (JIT2|JIT1), which saved it/.exec(line) || [])[1] || 'nothing';
+  const should = asked(Q) === asked(Q2) ? 'nothing' : asked(Q).toUpperCase();
   check(said === should, `the line that names another engine than the address asks for: ${said}`);
   const a = await run('echo X=$SNAPX; pwd; cat /tmp/cnt', 30000);
   await p.waitForTimeout(3000);
@@ -127,7 +154,7 @@ try {
   check(c2 >= c1 && c3 > c2, `background program goes on after the restore: ${c1} -> ${c2} -> ${c3}`);
 } catch (e) { err = String(e).slice(0, 300); }
 console.log('page logs:\n' + logs.slice(-30).join('\n'));
-const ok = !err && checks.length >= (+process.env.BIG ? 11 : 9) - (process.env.ONE === '1' ? 2 : 0) && checks.every((c) => c.ok);
+const ok = !err && checks.length >= (+process.env.BIG ? 13 : 11) - (process.env.ONE === '1' ? 3 : 0) && checks.every((c) => c.ok);
 const sum = ['=== SUMMARY ===', `${ok ? 'OK  ' : 'FAIL'} TERM-SNAP ${TAG} ${Q}${Q2 === Q ? '' : ` -> ${Q2}`}`, ...checks.map((c) => `${c.ok ? 'OK  ' : 'FAIL'} ${c.what}`), ...(err ? ['FAIL error: ' + err] : [])].join('\n');
 console.log(sum); fs.writeFileSync('term-snap-summary.txt', sum + '\n');
 await ctx.close(); srv.close(); process.exit(ok ? 0 : 1);
