@@ -28,7 +28,9 @@ const ctx = await (WK ? pw.webkit : pw.chromium).launchPersistentContext(fs.mkdt
 const p = ctx.pages()[0] || await ctx.newPage();
 p.on('dialog', (d) => d.accept().catch(() => {}));
 const screen = () => p.evaluate(() => { const b = term.buffer.active; let s = ''; for (let i = 0; i < b.length; i++) s += (b.getLine(i)?.translateToString(true) || '') + '\n'; return s; });
-const LEFT = 'echo LEFT=$(ls -d ~/.local/share/node ~/.compat-node.* /tmp/compat.[0-9]* /usr/bin/{python3,zsh,rsync,htop,ssh} /usr/local/bin/cc 2>/dev/null | wc -l)';
+const KEPT = ['~/.local/share/node', '~/.compat-node.*', '/tmp/compat.[0-9]*', '/usr/local/bin/cc', '/sbin/rc-service'];
+for (const x of ['python3', 'zsh', 'rsync', 'htop', 'ssh']) KEPT.push('/usr/bin/' + x);
+const LEFT = `echo LEFT=$(ls -d ${KEPT.join(' ')} 2>/dev/null | wc -l)`;
 let n = 0;
 async function run(cmd, ms) {
   const k = ++n, t0 = Date.now();
