@@ -231,10 +231,32 @@ async function realPage(round) {
           }
         }
     }
+    await readTwoWays(page);
     await context.close();
   } finally {
     fs.rmSync(profile, { recursive: true, force: true });
   }
+}
+
+/** The page asks for a module with fetch, so sw.js finds it in its cache; the page could read that cache itself. Both, in turns. */
+async function readTwoWays(page) {
+  const found = await page.evaluate(async () => {
+    const cache = await caches.open('inkshell-files-1');
+    const modules = (await cache.keys()).map((r) => r.url).filter((u) => /[?&]sha=/.test(u));
+    const read = async (way, url) => {
+      const t = performance.now();
+      await (await (way === 'sw' ? fetch(url) : cache.match(url))).arrayBuffer();
+      return performance.now() - t;
+    };
+    const out = [];
+    for (let turn = 0; turn < 4; turn++)
+      for (const url of modules)
+        for (const way of turn % 2 ? ['sw', 'direct'] : ['direct', 'sw'])
+          out.push([/([^/]+)\.wasm/.exec(url)[1], way, await read(way, url)]);
+    return { out, controlled: !!navigator.serviceWorker.controller };
+  });
+  notes.set('the service worker answers for the page', String(found.controlled));
+  for (const [name, way, ms] of found.out) add(`read|${name}|${way}`, ms);
 }
 
 // ---------------------------------------------------------------- part 2: the engine alone
@@ -486,6 +508,20 @@ if (PARTS.includes('page')) {
           ['1st', '2nd', '3rd', 'fetch', 'sha', 'compile', 'before', 'after'].map((k) => show(`page|${n}|${s}|${k}`)),
         ),
       ]),
+    ),
+  );
+}
+if (PARTS.includes('page')) {
+  const read = [...samples.keys()].filter((key) => /^read\|.*\|sw$/.test(key)).map((key) => key.split('|')[1]);
+  out.push(
+    '',
+    'The bytes of an installed module, asked for as today (fetch, answered by sw.js) and read from that same cache by the page:',
+    '',
+  );
+  out.push(
+    ...table(
+      ['module', 'through sw.js', 'from the cache'],
+      read.map((n) => [n, show(`read|${n}|sw`), show(`read|${n}|direct`)]),
     ),
   );
 }
