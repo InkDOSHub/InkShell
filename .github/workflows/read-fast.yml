@@ -3,6 +3,7 @@ name: READ-FAST big reads from WebAssembly programs
 # before (INK_PIPEBIG=0: 64 KiB pipe) vs after (the stub gives the pipe 1 MiB). tests/read-fast.mjs.
 on:
   push:
+    branches: ['claude/**']
     paths: ['tests/read-fast.mjs', '.github/workflows/read-fast.yml', 'tools/inkwasi/**', 'overlay/usr/lib/inksoc/inkwasi']
   workflow_dispatch:
 concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped

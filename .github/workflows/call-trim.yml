@@ -3,6 +3,7 @@ name: CALL-TRIM calls a program need not make
 # Outputs identical before (INK_NOCALLTRIM=1) vs after and equal to BusyBox, calls per program smaller. tests/call-trim.mjs. [Node]
 on:
   push:
+    branches: ['claude/**']
     paths: ['tests/call-trim.mjs', '.github/workflows/call-trim.yml', 'wasi.js', 'wasi-*.js']
   workflow_dispatch:
 env:

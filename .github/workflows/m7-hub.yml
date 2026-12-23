@@ -2,6 +2,7 @@ name: M7 Hub commands on unkernel
 # The page apps/comandos of the Hub builds python3 -c "...exec(urlopen(...SCRIPT.py))" lines; run them in the unkernel guest (Node 24, JSPI).
 on:
   push:
+    branches: ['claude/**']
     paths: ['inkdos-setup.sh', 'tests/m7-hub.mjs', 'tests/m7-gen.py', '.github/workflows/m7-hub.yml']
   workflow_dispatch:
 env:

@@ -4,6 +4,7 @@ name: AS4 xml tools on unkernel
 # differences from the Linux tools are printed as listed gaps. tests/as4-xml.mjs
 on:
   push:
+    branches: ['claude/**']
     paths: ['wasi.js', 'wasi-*.js', 'tests/as4-xml.mjs', '.github/workflows/as4-xml.yml', 'overlay/etc/inksoc/wasm-catalog']
   workflow_dispatch:
 env:

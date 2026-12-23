@@ -3,6 +3,7 @@ name: D2 dl
 # WebKit, 1 job, 1 file (~30 MB PyPI wheel), 1 rep: MB/s, sha256 guest vs runner, web PSS peak. Result: ROADMAP D2.
 on:
   push:
+    branches: ['claude/**']
     paths: ['tests/d2-dl.mjs', 'dl.js', '.github/workflows/d2-dl.yml']
   workflow_dispatch:
 concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped

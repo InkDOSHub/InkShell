@@ -3,6 +3,7 @@ name: SUB-SELF dash sub-shells run the same dash
 # catalog dash in /usr/local/bin made realbench's script step start a new dash per $(count ...)). tests/sub-self.mjs. [Node]
 on:
   push:
+    branches: ['claude/**']
     paths: ['tests/sub-self.mjs', '.github/workflows/sub-self.yml', 'wasi.js', 'wasi-*.js', 'inkwasi-worker.js']
   workflow_dispatch:
 env:

@@ -3,6 +3,7 @@ name: CLOSE-LAZY read-only closes in one bridge call
 # Outputs identical before (INK_NOLAZYCLOSE=1) vs after, no EMFILE, space freed, calls per program smaller. tests/close-lazy.mjs. [Node]
 on:
   push:
+    branches: ['claude/**']
     paths: ['tests/close-lazy.mjs', '.github/workflows/close-lazy.yml', 'wasi.js', 'wasi-*.js', 'tools/inkwasi/**', 'overlay/usr/lib/inksoc/inkwasi']
   workflow_dispatch:
 env:

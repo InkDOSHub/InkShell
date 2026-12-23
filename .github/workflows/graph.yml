@@ -6,6 +6,7 @@ name: Code graph
 on:
   workflow_dispatch:
   push:
+    branches: ['claude/**']
     paths: ['.github/workflows/graph.yml', 'tools/graph-summary.py', '.graphifyignore']
 permissions:
   contents: write

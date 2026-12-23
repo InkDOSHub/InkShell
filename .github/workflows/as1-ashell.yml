@@ -4,6 +4,7 @@ name: AS1 a-Shell tools on unkernel
 # differences from the Linux tools are printed as listed gaps. tests/as1-ashell.mjs
 on:
   push:
+    branches: ['claude/**']
     paths: ['wasi.js', 'wasi-*.js', 'tests/as1-ashell.mjs', '.github/workflows/as1-ashell.yml', 'overlay/etc/inksoc/wasm-catalog']
   workflow_dispatch:
 env:

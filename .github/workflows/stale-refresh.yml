@@ -3,6 +3,7 @@ name: STALE-REFRESH programs from the release page refresh at boot
 # in /run/inksoc-stale); an old /usr/local/bin/dash becomes a link to /usr/bin/dash. tests/stale-refresh.mjs. [Node]
 on:
   push:
+    branches: ['claude/**']
     paths: ['tests/stale-refresh.mjs', '.github/workflows/stale-refresh.yml', 'overlay/usr/local/bin/apk', 'overlay/usr/local/sbin/inksoc-uk-setup', 'overlay/usr/local/bin/inksh', 'overlay/etc/inksoc/wasm-catalog']
   workflow_dispatch:
 env:
