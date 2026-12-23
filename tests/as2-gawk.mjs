@@ -54,7 +54,9 @@ try {
     ok(re.test(w.out) && !/LinkError|unreachable|Exec format/.test(w.out), `${name} [CI-Node]` + (re.test(w.out) ? '' : ': got ' + JSON.stringify(w.out.slice(0, 120))));
     if (haveNative) {
       const l = await sh(cmd.replace(/\bgawk\b/g, '/usr/bin/gawk'));
-      if (l.out === w.out) same++; else { gaps++; if (name !== '--version') ok(false, `${name}: same as Alpine's gawk`); console.log(`GAP ${name}:\n--- wasm\n${w.out}\n--- alpine\n${l.out}`); }
+      if (l.out === w.out) { same++; continue; }
+      gaps++; console.log(`GAP ${name}:\n--- wasm\n${w.out}\n--- alpine\n${l.out}`);
+      if (name !== '--version') ok(false, `${name}: same as Alpine's gawk`);
     }
   }
   ok(same + gaps === T.length, `every command also ran in Alpine's gawk (${same + gaps} of ${T.length})`);
