@@ -9,8 +9,34 @@ W=/tmp/compat.$$; mkdir -p "$W"; cd "$W" || exit 1
 # so node gets a home of its own, removed at the end, unless this home already has it. It is on the disk and not in /tmp, which
 # is memory. COMPAT_NODE=0 leaves the node check out: for a device whose disk should not get these 232 MB even for a moment.
 NH=$HOME; [ -d "$HOME/.local/share/node" ] || { NH=$HOME/.compat-node.$$; mkdir -p "$NH"; }; export NH
-trap 'cd /; rm -rf "$W" "$HOME/.compat-node.$$"' EXIT; trap 'exit 130' INT TERM HUP
 INSTALL=; [ "$1" = --install ] && INSTALL=1
+# FIRST-USE: some programs install themselves the first time they run. Run once here, because a check has only 25 s, and removed
+# at the end of a plain run. COMPAT_DOWNLOAD=0 leaves them all out (and node): for a disk that should not get them even for a moment.
+[ "$COMPAT_DOWNLOAD" != 0 ] || PATH=$(printf %s "$PATH" | sed 's|:/usr/lib/kw/bin||')
+first=
+tidy() {
+  cd /; rm -rf "$W" "$HOME/.compat-node.$$"
+  [ -n "$INSTALL" ] || [ -z "$first" ] || for q in $first; do
+    case $q in python3-native) /sbin/apk del -q python3 ;; *) apk del -q $q ;; esac
+  done > /dev/null 2>&1
+}
+trap tidy EXIT; trap 'exit 130' INT TERM HUP
+warm() { # warm PKG COMMAND...
+  q=$1; shift; read -r a _ < /proc/uptime; first="$first $q"
+  timeout 600 "$@" > /dev/null 2>&1 < /dev/null; read -r b _ < /proc/uptime
+  echo "first use of $1 ($q): $((${b%.*} - ${a%.*})) s"
+}
+for x in rsync:rsync ssh:openssh-client htop:htop zsh:zsh rc-service:openrc; do
+  case $(command -v ${x%%:*}) in /usr/lib/kw/bin/*) warm ${x#*:} ${x%%:*} --version ;; esac
+done
+# clang (155 MB while it installs) comes after node (232 MB) has been checked and removed: WebKit in CI has no room for both
+warm_cc() {
+  [ "$NH" = "$HOME" ] || rm -rf "$NH/.local" "$NH/.npm" "$NH/.cache"
+  case $(command -v cc) in /usr/lib/kw/bin/*) warm clang cc --version ;; esac
+}
+if [ "$COMPAT_DOWNLOAD" != 0 ] && [ -x /usr/local/sbin/python3 ] && [ ! -x /usr/bin/python3 ]; then
+  warm python3-native python3 -c 'import threading'
+fi
 ok=0 fail=0 miss=0 apk=0 n=0 sec= pkgs= lines=
 c() { # c SECTION NAME NEED PKG SNIPPET
   s=$1 name=$2 need=$3 pkg=$4 snip=$5; n=$((n+1)); pre=
@@ -78,6 +104,7 @@ c linux 'python3' /usr/local/bin/python3 python3 '[ "$(python3 -c "print(6*7)")"
 [ "$COMPAT_NODE" = 0 ] || c linux 'node' node nodejs '[ "$(HOME=$NH node -e "console.log(6*7)")" = 42 ]'
 c linux 'sqlite3' sqlite3 sqlite '[ "$(sqlite3 :memory: "select 6*7")" = 42 ]'
 c linux 'jq' jq jq '[ "$(echo "{\"a\":42}" | jq .a)" = 42 ]'
+warm_cc
 c linux 'cc (C compile)' cc clang 'printf "int main(){return 42;}" > m.c && cc m.c -o mc; ./mc; [ $? = 42 ]'
 c linux 'make' make make 'printf "all:\n\t@echo 42\n" > Makefile && [ "$(make -s)" = 42 ]'
 c linux 'rsync -a' rsync rsync 'rsync -a a/ w/ && [ -d w/b/c ]'
