@@ -6,6 +6,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { REAL_HEADERS, mustBeIsolated } from './real-headers.mjs';
 
 const pw = await import(process.env.PW || 'playwright');
 const WK = process.env.BROWSER !== 'chromium', TAG = WK ? '[CI-WebKit]' : '[CI-Chromium]';
@@ -15,7 +16,7 @@ const root = process.cwd();
 const srv = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x'), p = path.join(root, decodeURIComponent(u.pathname));
   if (!p.startsWith(root) || !fs.existsSync(p) || !fs.statSync(p).isFile()) { res.writeHead(404); res.end(); return; }
-  const size = fs.statSync(p).size, h = { 'content-type': TYPES[path.extname(p)] || 'application/octet-stream', 'accept-ranges': 'bytes', 'cache-control': 'no-store' };
+  const size = fs.statSync(p).size, h = { ...REAL_HEADERS, 'content-type': TYPES[path.extname(p)] || 'application/octet-stream', 'accept-ranges': 'bytes', 'cache-control': 'no-store' };
   const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
   if (m) {
     const a = m[1] ? +m[1] : size - +m[2], b = m[1] && m[2] ? Math.min(+m[2], size - 1) : size - 1;
@@ -43,6 +44,7 @@ try {
   await p.goto(`http://localhost:8137/index.html?engine=unkernel&wisp=${encodeURIComponent(CI_RELAY)}&tsk=${TSK_PASS}`);
   await p.evaluate(() => { if (!w) $('start').click(); });
   await p.waitForFunction(() => !!w && bootTail === null, null, { timeout: 240000, polling: 500 });
+  await mustBeIsolated(p);
   await p.waitForTimeout(3000);
   const sh = fs.readFileSync(path.join(root, 'tests/compat/compat.sh'), 'utf8');
   await p.evaluate((t) => w.postMessage({ type: 'put', name: '/tmp/compat.sh', file: new File([t], 'compat.sh') }), sh);

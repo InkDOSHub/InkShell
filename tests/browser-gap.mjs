@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { REAL_HEADERS } from './real-headers.mjs';
 
 const STEPS = ['extract', 'explore', 'edit', 'git', 'build', 'logs', 'python', 'sqlite', 'backup', 'script'];
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css' };
@@ -33,11 +34,6 @@ const counted = source
 if (counted.split('made0').length !== 3) throw new Error('realbench changed: the counter does not fit any more');
 fs.writeFileSync(RB, counted);
 
-const ISOLATED = {
-  'cross-origin-opener-policy': 'same-origin',
-  'cross-origin-embedder-policy': 'require-corp',
-  'cross-origin-resource-policy': 'cross-origin',
-}; // as https://hub.inkdos.workers.dev sends them
 const serve = (more) => (req, res) => {
   const file = path.join(root, decodeURIComponent(new URL(req.url, 'http://x').pathname));
   if (!file.startsWith(root) || !fs.existsSync(file) || !fs.statSync(file).isFile())
@@ -60,7 +56,7 @@ const serve = (more) => (req, res) => {
   res.writeHead(206, { ...head, 'content-range': `bytes ${start}-${end}/${size}`, 'content-length': end - start + 1 });
   fs.createReadStream(file, { start, end }).pipe(res);
 };
-const servers = [http.createServer(serve(ISOLATED)).listen(8141), http.createServer(serve({})).listen(8142)];
+const servers = [http.createServer(serve(REAL_HEADERS)).listen(8141), http.createServer(serve({})).listen(8142)];
 
 /** realbench's text as numbers: { ok, step: { ms, made, split } }. */
 function read(text) {

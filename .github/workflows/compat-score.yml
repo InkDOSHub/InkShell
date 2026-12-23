@@ -2,7 +2,7 @@ name: COMPAT-SCORE Linux and macOS commands
 # Item COMPAT-SCORE (measure): everyday Linux and macOS Terminal commands run in the page, out of the box and after apk add, in both browsers.
 on:
   pull_request:
-    paths: ['tests/compat-score.mjs', '.github/workflows/compat-score.yml', 'tests/compat/compat.sh']
+    paths: ['tests/real-headers.mjs', 'tests/compat-score.mjs', '.github/workflows/compat-score.yml', 'tests/compat/compat.sh']
   workflow_call: # nightly.yml
   workflow_dispatch:
 concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped

@@ -3,7 +3,7 @@ name: REALBENCH-CI
 # programs started x "before" (NOPROC-MEASURE gate). BENCH-NORM: the same script natively in an Alpine container first, ratio per step. The lua tarball is fetched by the runner (the guest has no network here).
 on:
   push:
-    paths: ['tests/realbench-ci.mjs', '.github/workflows/realbench-ci.yml', 'overlay/usr/local/bin/realbench', 'overlay/etc/inksoc/wasm-catalog']
+    paths: ['tests/real-headers.mjs', 'tests/realbench-ci.mjs', '.github/workflows/realbench-ci.yml', 'overlay/usr/local/bin/realbench', 'overlay/etc/inksoc/wasm-catalog']
   workflow_call: # nightly.yml
   workflow_dispatch:
 concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped

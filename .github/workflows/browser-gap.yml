@@ -4,7 +4,7 @@ name: BROWSER-GAP
 # that the real site sends. It runs by hand, or when the measurement itself changes.
 on:
   push:
-    paths: ['tests/browser-gap.mjs', '.github/workflows/browser-gap.yml']
+    paths: ['tests/real-headers.mjs', 'tests/browser-gap.mjs', '.github/workflows/browser-gap.yml']
   workflow_dispatch:
     inputs:
       rounds: { description: 'rounds', default: '5' }
