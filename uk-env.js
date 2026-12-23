@@ -17,7 +17,7 @@ export const DISTRO_SHA = '562fe5903b78ff621cb06ba89c16a07a62eb951fbbad3a2873975
 export const DISTRO = new URL('vendor/unkernel/alpine.erofs.gz?v=3', location.href).href;
 // item S2: the npm bundle with its kernel rebuilt with CONFIG_SWAP=y (vendor/unkernel/KERNEL); ?v= so browsers drop the old one
 // item JIT-BUILD/JIT2 (owner 21/12): ?jit2=1 boots vendor/unkernel-jit2/unkernel.wasm (built from upstream source + newer JIT,
-// tools/jit2/); without the flag nothing changes. With it, saved sessions are neither restored nor saved (another kernel)
+// tools/jit2/); without the flag nothing changes. A saved session continues with the kernel that saved it (uk-session.js)
 export const JIT2 = new URLSearchParams(location.search).get('jit2') === '1';
 // JIT2 A/B: ?jit2=1&kwemu=ldarc=0,spin=0 (or . between words) adds kwemu.ldarc=0 kwemu.spin=0 to the kernel command line (kwemu reads them:
 // tools/jit2/patches 0003/0004 switches); only with ?jit2=1, only name=number words
@@ -42,10 +42,10 @@ export const vulkanWindow = (query) => (query.has('vkwin') ? VKWIN_ASKED : query
 // a page for bench/gfxtest without the saved disk (docs/DEVICE-CHECK.md)
 export const GFXTEST = VKWIN_ASKED > 0 || /[?&]jittail=/.test(location.search);
 export const TESTPAGE = /[?&]data=0(&|$)/.test(location.search) && GFXTEST;
-export const KERNEL = new URL(
-  JIT2 ? 'vendor/unkernel-jit2/unkernel.wasm?v=3' : 'vendor/unkernel/unkernel.wasm?v=4',
-  location.href,
-);
+const KERNELS = { default: 'vendor/unkernel/unkernel.wasm?v=4', jit2: 'vendor/unkernel-jit2/unkernel.wasm?v=3' };
+export const ENGINE = JIT2 ? 'jit2' : 'default'; // the one the address asks for
+export const kernelUrl = (engine) => new URL(KERNELS[engine], location.href);
+export const KERNEL = kernelUrl(ENGINE);
 // item ROOT (owner 6/12: "A", the terminal opens as root, no password): the kernel's own command line (custom section
 // "unkernel.cmdline" of unkernel.wasm, read with tools in the ROOT PR; check it again when the kernel changes) plus
 // kw.user=, which `kwbox tty login` reads for the console's user. ?user=NAME keeps another one (e.g. ?user=user).
