@@ -18,7 +18,9 @@ export const DISTRO = new URL('vendor/unkernel/alpine.erofs.gz?v=3', location.hr
 // The kernel with its JIT ("JIT2"), built from upstream's source plus tools/jit2/patches. The engine before it ("JIT1", the npm
 // package's own file, the default until app 528) left in app 533; ?jit2= in an address does nothing any more.
 // ?v=: kept by sw.js; bump when the file changes, also in unkernel.js (its VERSION)
-export const KERNEL = new URL('vendor/unkernel-jit2/unkernel.wasm?v=3', location.href);
+export const KERNEL = new URL('vendor/unkernel-jit2/unkernel.wasm?v=4', location.href);
+// which kernel saved a session: only the same file can continue it
+export const KERNEL_ID = 'jit2-' + KERNEL.searchParams.get('v');
 // to compare switches of the JIT: ?kwemu=ldarc=0,spin=0 (or . between words) adds kwemu.ldarc=0 kwemu.spin=0 to the kernel command line
 // (kwemu reads them: tools/jit2/patches 0003/0004); only name=number words
 export const kwemuArgs = () =>

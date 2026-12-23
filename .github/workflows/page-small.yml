@@ -1,0 +1,69 @@
+name: PAGE-SMALL Small page checks in WebKit
+# Item CI-TIDY: these small workflows run here as one job, each test its own steps, run even when an earlier test fails.
+# Each test has its own mount folder ($RUNNER_TEMP/<test>). Generated once from the old files; edit this file directly now.
+#   echo-nl: ECHO-NL long command line wraps at the edge (copy = one line)
+#   storage-denied: STORAGE-DENIED the terminal starts with browser storage refused
+#   mac-cmds3: MAC-CMDS3 osascript screencapture qlmanage diskutil networksetup
+on:
+  pull_request:
+    paths:
+    - .github/workflows/page-small.yml
+    - app.js
+    - app/**
+    - overlay/usr/local/bin/diskutil
+    - overlay/usr/local/bin/networksetup
+    - overlay/usr/local/bin/osascript
+    - overlay/usr/local/bin/qlmanage
+    - overlay/usr/local/bin/screencapture
+    - tests/echo-nl.mjs
+    - tests/mac-cmds3.mjs
+    - tests/storage-denied.mjs
+    - uk-*.js
+    - unkernel.js
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: page-small-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
+jobs:
+  page-small:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+    - uses: actions/checkout@v5
+    - uses: actions/setup-node@v5
+      with:
+        node-version: 24
+    - name: Playwright
+      timeout-minutes: 12
+      uses: ./.github/actions/playwright
+      with:
+        browsers: webkit
+    - name: 'echo-nl: ECHO-NL [CI-WebKit]'
+      if: ${{ !cancelled() }}
+      timeout-minutes: 20
+      env:
+        BROWSER: webkit
+      run: timeout 1100 node tests/echo-nl.mjs 2>&1 | tee echo-nl.log; grep -q 'RESULT OK' echo-nl.log
+    - name: 'echo-nl: Summary'
+      if: always()
+      run: sed -n '/=== SUMMARY ===/,$p' echo-nl.log | tail -n 10
+    - name: 'storage-denied: STORAGE-DENIED [CI-WebKit]'
+      if: ${{ !cancelled() }}
+      timeout-minutes: 20
+      env:
+        BROWSER: webkit
+      run: timeout 1100 node tests/storage-denied.mjs 2>&1 | tee storage-denied.log; grep -q 'RESULT OK' storage-denied.log
+    - name: 'storage-denied: Summary'
+      if: always()
+      run: sed -n '/=== SUMMARY ===/,$p' storage-denied.log | tail -n 10
+    - name: 'mac-cmds3: MAC-CMDS3 [CI-WebKit]'
+      if: ${{ !cancelled() }}
+      timeout-minutes: 20
+      env:
+        BROWSER: webkit
+      run: timeout 1150 node tests/mac-cmds3.mjs 2>&1 | tee mac3.log; grep -q 'RESULT OK' mac3.log
+    - name: 'mac-cmds3: Summary'
+      if: always()
+      run: sed -n '/=== SUMMARY ===/,$p' mac3.log | tail -n 15

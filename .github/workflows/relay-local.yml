@@ -1,0 +1,109 @@
+name: RELAY-LOCAL Network through a local relay (WebKit, Chromium)
+# Item CI-TIDY: these small workflows run here as one job, each test its own steps, run even when an earlier test fails.
+# Each test has its own mount folder ($RUNNER_TEMP/<test>). Generated once from the old files; edit this file directly now.
+#   apkresume: APK-RESUME new relay session after the connect limit
+#   netresume: NET-RESUME big download over a dropping relay
+#   net-drop: NET-DROP the guest's network comes back by itself
+#   relay-order: RELAY-ORDER a list of relays is an order, not a race
+on:
+  pull_request:
+    paths:
+    - .github/workflows/relay-local.yml
+    - gcprobe.js
+    - overlay.tar
+    - overlay/usr/local/bin/apk
+    - overlay/usr/local/bin/wget
+    - relaymux.js
+    - tests/apkresume.mjs
+    - tests/net-drop.mjs
+    - tests/netresume.mjs
+    - tests/relay-order.mjs
+    - tools/patch-unkernel-relay.mjs
+    - uk-*.js
+    - unkernel.js
+    - vendor/unkernel/**/*.mjs
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: relay-local-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
+jobs:
+  relay-local:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+    - uses: actions/checkout@v5
+    - uses: actions/setup-node@v5
+      with:
+        node-version: 24
+    - name: Playwright
+      timeout-minutes: 12
+      uses: ./.github/actions/playwright
+      with:
+        browsers: webkit chromium
+        packages: ws
+    - name: 'apkresume: syntax'
+      if: ${{ !cancelled() }}
+      run: node --check tests/apkresume.mjs && sh -n overlay/usr/local/bin/wget && sh -n overlay/usr/local/bin/apk
+    - name: 'apkresume: APK-RESUME [CI-WebKit]'
+      if: ${{ !cancelled() }}
+      timeout-minutes: 17
+      env:
+        BROWSER: webkit
+      shell: bash
+      run: set -o pipefail; timeout 900 node tests/apkresume.mjs 2>&1 | tee apkresume.log
+    - name: 'apkresume: Summary'
+      if: always()
+      run: '{ cat apkresume-summary.txt 2>/dev/null || { echo "=== SUMMARY ==="; echo "FAIL apkresume did not finish"; tail -n 8 apkresume.log; }; } | tee -a "$GITHUB_STEP_SUMMARY"'
+    - name: 'netresume: syntax'
+      if: ${{ !cancelled() }}
+      run: node --check tests/netresume.mjs && sh -n overlay/usr/local/bin/wget && sh -n overlay/usr/local/bin/apk
+    - name: 'netresume: NET-RESUME [CI-WebKit]'
+      if: ${{ !cancelled() }}
+      timeout-minutes: 15
+      env:
+        BROWSER: webkit
+      shell: bash
+      run: set -o pipefail; timeout 840 node tests/netresume.mjs 2>&1 | tee netresume.log
+    - name: 'netresume: Summary'
+      if: always()
+      run: '{ cat netresume-summary.txt 2>/dev/null || { echo "=== SUMMARY ==="; echo "FAIL netresume did not finish"; tail -n 8 netresume.log; }; } | tee -a "$GITHUB_STEP_SUMMARY"'
+    - name: 'net-drop: syntax'
+      if: ${{ !cancelled() }}
+      run: node --check tests/net-drop.mjs && node --check relaymux.js
+    - name: 'net-drop: NET-DROP'
+      if: ${{ !cancelled() }}
+      timeout-minutes: 14
+      shell: bash
+      run: |
+        rc=0
+        for B in webkit chromium; do
+          BROWSER=$B WORKER=0 PORT=8196 timeout 300 node tests/net-drop.mjs > $B-page.log 2>&1 & a=$!
+          BROWSER=$B WORKER=1 PORT=8206 timeout 300 node tests/net-drop.mjs > $B-worker.log 2>&1 & b=$!
+          wait $a || rc=1; wait $b || rc=1
+        done
+        cat webkit-*.log chromium-*.log
+        exit $rc
+    - name: 'net-drop: Summary'
+      if: always()
+      run: for f in webkit-*.log chromium-*.log; do echo "$f"; sed -n '/=== SUMMARY ===/,$p' "$f"; done | tee -a "$GITHUB_STEP_SUMMARY"
+    - name: 'relay-order: syntax'
+      if: ${{ !cancelled() }}
+      run: node --check tests/relay-order.mjs && node --check tools/patch-unkernel-relay.mjs
+    - name: 'relay-order: RELAY-ORDER'
+      if: ${{ !cancelled() }}
+      timeout-minutes: 11
+      shell: bash
+      run: |
+        rc=0
+        for B in webkit chromium; do
+          BROWSER=$B WORKER=0 PORT=8176 timeout 200 node tests/relay-order.mjs > $B-page.log 2>&1 & a=$!
+          BROWSER=$B WORKER=1 PORT=8186 timeout 200 node tests/relay-order.mjs > $B-worker.log 2>&1 & b=$!
+          wait $a || rc=1; wait $b || rc=1
+        done
+        cat webkit-*.log chromium-*.log
+        exit $rc
+    - name: 'relay-order: Summary'
+      if: always()
+      run: for f in webkit-*.log chromium-*.log; do echo "$f"; sed -n '/=== SUMMARY ===/,$p' "$f"; done | tee -a "$GITHUB_STEP_SUMMARY"

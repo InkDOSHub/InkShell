@@ -7,9 +7,8 @@
 import fs from 'node:fs';
 
 const LIST = `
-  as1-ashell as2-gawk as3a-tools as3b-yq as3c-fq as3d-sg as4-xml as6b-graphviz bash-wasm browser-gap call-cost
-  call-less call-trim close-lazy d2-dl dup-here find-root js-jit ls-lr m14-files m19-nonblocking-pipe m3-catalog m4-fs
-  m7-hub open-read py-edit py-numpy r1-relay read-fast sh-wasm stale-refresh start-parts sub-self wake-message
+  browser-gap call-cost d2-dl guest-bridge guest-programs js-jit m14-files m19-nonblocking-pipe m4-fs m7-hub py-numpy
+  r1-relay read-fast start-parts
   jit-fuzz net2 s1-swap soak st1
 `
   .trim()

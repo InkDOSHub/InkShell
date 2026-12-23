@@ -6,11 +6,14 @@
 #                              untouched, so the bundle pairs with the vendored web.mjs)
 #   tools/jit2/build.sh stats  jit2 plus tools/jit2/stats/ with kwemu's counters (-Dkwemu-stats), 1 CPU, for measuring only (JIT-HOPS): the bundle stays
 #                              in the work tree ($JIT2_WORK/unkernel-stats.wasm), never in vendor/
+#   tools/jit2/build.sh trial | trialstats   jit2 | stats plus tools/jit2/trial/*.patch, for measuring only: both stay in the work
+#                              tree ($JIT2_WORK/unkernel-trial.wasm, unkernel-stats.wasm), never in vendor/
 # Needs (as in upstream's release.yml): clang/lld/llvm 22, cmake, ninja, flex, bison, bc, m4, e2fsprogs, patch, meson,
 # pkg-config, zig 0.16.0, node, pnpm. Work tree: $JIT2_WORK (default ./.jit2-work, gitignored by the workflow's runner).
 # The source is GPL-2.0-or-later (upstream LICENSE); our patches are under the same license. THIRD_PARTY_LICENSES has the row.
 set -euo pipefail
 MODE="${1:-jit2}"
+TRIAL=; case "$MODE" in trial) TRIAL=1; MODE=jit2;; trialstats) TRIAL=1; MODE=stats;; esac
 UK_REPO=https://github.com/pithings/unkernel
 UK_COMMIT=8c60aa603a3e57e385b2abc7217702faf9a6cf81   # = vendor/unkernel/VERSION 0.3.0-261211-8c60aa6
 NPM_SHA=462be42ae29e3b0797dbb49fd55bf1a092d8b7f31c4dcd781c42038edd52d61b # npm unkernel@0.3.0-261211-8c60aa6, 13346400 bytes; the default engine until app 528
@@ -23,6 +26,10 @@ git -C "$W/uk" checkout -q -f --detach FETCH_HEAD
 git -C "$W/uk" clean -qfdx -e vendor -e zig-out -e .zig-cache -e node_modules
 if [ "$MODE" != base ]; then
   for p in "$here"/patches/*.patch; do git -C "$W/uk" apply --whitespace=nowarn "$p"; echo "applied $(basename "$p")"; done
+fi
+if [ -n "$TRIAL" ]; then
+  ls "$here"/trial/*.patch >/dev/null || { echo "no patches in tools/jit2/trial/"; exit 1; }
+  for p in "$here"/trial/*.patch; do git -C "$W/uk" apply --whitespace=nowarn "$p"; echo "applied trial/$(basename "$p")"; done
 fi
 if [ "$MODE" = stats ]; then git -C "$W/uk" apply --whitespace=nowarn "$here"/stats/*.patch; echo "applied stats/"; fi
 cd "$W/uk"
@@ -51,7 +58,8 @@ kernel/build.sh datadisk
 kernel/build.sh base
 out="$top/vendor/unkernel-jit2"; mkdir -p "$out"
 dst="$out/unkernel.wasm"; [ "$MODE" = base ] && dst="$W/unkernel-base.wasm"
+[ -n "$TRIAL" ] && dst="$W/unkernel-trial.wasm"
 cp vendor/build/bundle/unkernel.wasm "$dst"
-[ "$MODE" = jit2 ] && echo "8c60aa6+$(ls "$here"/patches/*.patch | wc -l)p $(sha256sum "$dst" | cut -c1-12)" > "$out/VERSION"
+[ "$MODE" = jit2 ] && [ -z "$TRIAL" ] && echo "8c60aa6+$(ls "$here"/patches/*.patch | wc -l)p $(sha256sum "$dst" | cut -c1-12)" > "$out/VERSION"
 echo "built $MODE: $(stat -c %s "$dst") bytes, sha256 $(sha256sum "$dst" | cut -d' ' -f1)"
 echo "npm:         sha256 $NPM_SHA"

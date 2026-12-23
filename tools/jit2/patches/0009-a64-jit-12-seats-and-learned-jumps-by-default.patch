@@ -1,0 +1,142 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: InkShell <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 16:00:00 +0000
+Subject: [PATCH] a64/jit: 12 seats and learned jumps by default
+
+0007 and 0008 on without a word on the kernel command line. kwemu.edges=0
+turns the learned jumps off, kwemu.seats=16 gives a first region all its
+seats again; both together are the engine before 0007.
+---
+ src/a64/jit/tests.zig  |  2 +-
+ src/a64/tier.zig       |  2 +-
+ src/a64/tier_tests.zig |  4 ++--
+ src/emu/jitcore.zig    | 39 ++++++++++++++++++++-------------------
+ 4 files changed, 24 insertions(+), 23 deletions(-)
+
+diff --git a/src/a64/jit/tests.zig b/src/a64/jit/tests.zig
+index 9b16dd4..c320a08 100644
+--- a/src/a64/jit/tests.zig
++++ b/src/a64/jit/tests.zig
+@@ -1579,7 +1579,7 @@ test "a64 jit edges: a first region takes the blocks its members jump to, not th
+     // blocks that are warm and that no hot block jumps to.
+     const seats = jc.first_seats;
+     defer jc.first_seats = seats;
+-    defer jc.learn_edges = false;
++    defer jc.learn_edges = true;
+     for ([_]bool{ false, true }) |learn| {
+         jc.learn_edges = learn;
+         jc.first_seats = 4;
+diff --git a/src/a64/tier.zig b/src/a64/tier.zig
+index 8ab1f6d..6e41f4b 100644
+--- a/src/a64/tier.zig
++++ b/src/a64/tier.zig
+@@ -288,7 +288,7 @@ pub fn run(cpu: *Cpu, regs: *Regs) u32 {
+     // through an exit (not a hand-back) towards the block looked up next.
+     var xs: u32 = 0;
+     var left_region = false;
+-    // JIT, kwemu.edges=1: the block interpreted last, if it ran to an exit,
++    // JIT, unless kwemu.edges=0: the block interpreted last, if it ran to an exit,
+     // and the sampler (one jump in 16, at no fixed distance).
+     const learn = jc.enabled and jc.learn_edges;
+     var from: ?*const Block = null;
+diff --git a/src/a64/tier_tests.zig b/src/a64/tier_tests.zig
+index a04fc00..03f5c56 100644
+--- a/src/a64/tier_tests.zig
++++ b/src/a64/tier_tests.zig
+@@ -1173,8 +1173,8 @@ fn fuzzOne(gpa: std.mem.Allocator, seed: u64, max_insns: u64) !void {
+         };
+         jit_tests.hook = .{ .cpu = T.cpu, .flush_every = 2 };
+     }
+-    defer jc.first_seats = jc.max_members;
+-    defer jc.learn_edges = false;
++    defer jc.first_seats = jc.seats_default;
++    defer jc.learn_edges = true;
+     defer if (jc.enabled) {
+         const st = &T.cpu.priv.jit;
+         jit_totals.compiles += st.compiles;
+diff --git a/src/emu/jitcore.zig b/src/emu/jitcore.zig
+index 6c9c068..c054553 100644
+--- a/src/emu/jitcore.zig
++++ b/src/emu/jitcore.zig
+@@ -195,12 +195,13 @@ pub const opt_all: u32 = opt_ldarc | opt_spin;
+ /// towards, small loops among them: a region that starts full is closed for
+ /// good. The kernel command line's kwemu.seats=N sets it. Set like
+ /// `table_ok`; tests change it.
+-pub var first_seats: usize = max_members;
++pub var first_seats: usize = seats_default;
++pub const seats_default = 12;
+ /// A first region takes the blocks that jump to and from its members most,
+ /// as `run` saw them while they were interpreted (`noteEdge`, `gatherEdges`),
+-/// instead of the warm blocks of its page in address order. Off unless the
+-/// kernel command line has kwemu.edges=1. Set like `table_ok`; tests change it.
+-pub var learn_edges: bool = false;
++/// instead of the warm blocks of its page in address order. The kernel command
++/// line's kwemu.edges=0 turns it off. Set like `table_ok`; tests change it.
++pub var learn_edges: bool = true;
+ /// Each option's word on the kernel command line, which turns it off.
+ const opt_words = [_]struct { []const u8, u32 }{
+     .{ "kwemu.ldarc=0", opt_ldarc },
+@@ -229,14 +230,14 @@ fn cmdlineOff() u32 {
+     const ref = cmdline_ref orelse return 0;
+     const line = ref.* orelse return 0;
+     first_seats = wordSeats(line);
+-    learn_edges = hasWord(line, "kwemu.edges=1");
++    learn_edges = !hasWord(line, "kwemu.edges=0");
+     return wordsOff(line);
+ }
+ /// N of the last word kwemu.seats=N in `line`, 1 to max_members; anything
+-/// else: max_members.
++/// else: seats_default.
+ fn wordSeats(line: [*:0]const u8) usize {
+     const key = "kwemu.seats=";
+-    var n: usize = max_members;
++    var n: usize = seats_default;
+     var i: usize = 0;
+     while (line[i] != 0) {
+         while (line[i] == ' ' or line[i] == '\t' or line[i] == '\n') i += 1;
+@@ -248,7 +249,7 @@ fn wordSeats(line: [*:0]const u8) usize {
+             ok = ok and line[i] >= '0' and line[i] <= '9' and v <= max_members;
+             if (ok) v = v * 10 + (line[i] - '0');
+         }
+-        if (k == key.len) n = if (ok and v >= 1 and v <= max_members) v else max_members;
++        if (k == key.len) n = if (ok and v >= 1 and v <= max_members) v else seats_default;
+     }
+     return n;
+ }
+@@ -296,22 +297,22 @@ test "a64 jit: kernel command line words turn options off" {
+ 
+ test "a64 jit seats: kwemu.seats=N on the kernel command line" {
+     for ([_]struct { [*:0]const u8, usize }{
+-        .{ "", max_members },                     .{ "console=hvc0 kwemu.seats=14 x", 14 },
++        .{ "", seats_default },                     .{ "console=hvc0 kwemu.seats=14 x", 14 },
+         .{ "kwemu.seats=1\n", 1 },                .{ "kwemu.seats=16", 16 },
+-        .{ "kwemu.seats=0", max_members },        .{ "kwemu.seats=17", max_members },
+-        .{ "kwemu.seats=", max_members },         .{ "kwemu.seats=1x", max_members },
+-        .{ "akwemu.seats=3", max_members },       .{ "kwemu.seat=3 kwemu.spin=0", max_members },
+-        .{ "kwemu.seats=99999999999999999999999", max_members },
++        .{ "kwemu.seats=0", seats_default },        .{ "kwemu.seats=17", seats_default },
++        .{ "kwemu.seats=", seats_default },         .{ "kwemu.seats=1x", seats_default },
++        .{ "akwemu.seats=3", seats_default },       .{ "kwemu.seat=3 kwemu.spin=0", seats_default },
++        .{ "kwemu.seats=99999999999999999999999", seats_default },
+     }) |c| try std.testing.expectEqual(c[1], wordSeats(c[0]));
+ }
+ 
+-test "a64 jit edges: kwemu.edges=1 on the kernel command line" {
++test "a64 jit edges: kwemu.edges=0 on the kernel command line" {
+     for ([_]struct { [*:0]const u8, bool }{
+-        .{ "", false },                 .{ "console=hvc0 kwemu.edges=1 x", true },
+-        .{ "kwemu.edges=1\n", true },   .{ "kwemu.edges=0", false },
+-        .{ "kwemu.edges=11", false },   .{ "akwemu.edges=1", false },
+-        .{ "kwemu.edges=", false },     .{ "kwemu.kwemu.edges=1", false },
+-    }) |c| try std.testing.expectEqual(c[1], hasWord(c[0], "kwemu.edges=1"));
++        .{ "", false },                 .{ "console=hvc0 kwemu.edges=0 x", true },
++        .{ "kwemu.edges=0\n", true },   .{ "kwemu.edges=1", false },
++        .{ "kwemu.edges=01", false },   .{ "akwemu.edges=0", false },
++        .{ "kwemu.edges=", false },     .{ "kwemu.kwemu.edges=0", false },
++    }) |c| try std.testing.expectEqual(c[1], hasWord(c[0], "kwemu.edges=0"));
+ }
+ /// Most blocks in one compiled region (see "regions" below).
+ pub const max_members = 16;
+-- 
+2.43.0
+

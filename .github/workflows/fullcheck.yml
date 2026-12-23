@@ -41,7 +41,7 @@ jobs:
       - name: unkernel from npm (the catalog tests under Node)
         if: matrix.browser == 'node'
         run: |
-          V=$(sed -n 's/^ *UK_VERSION: *//p' .github/workflows/as3a-tools.yml); npm i --no-audit --no-fund --no-save --no-package-lock "unkernel@$V"
+          V=$(sed -n 's/^ *UK_VERSION: *//p' .github/workflows/guest-programs.yml); npm i --no-audit --no-fund --no-save --no-package-lock "unkernel@$V"
       - name: Playwright 1.65.1
         if: matrix.browser != 'node'
         timeout-minutes: 12

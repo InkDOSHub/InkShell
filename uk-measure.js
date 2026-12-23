@@ -5,7 +5,7 @@
    bench/gfxtest. */
 import { install as gcProbe } from './gcprobe.js?v=17';
 import { workerText } from './uk-worker-text.js?v=1';
-import { WEBKIT_UA, IOS_DEV, mirrorFetch, vulkanWindow } from './uk-env.js?v=6';
+import { WEBKIT_UA, IOS_DEV, mirrorFetch, vulkanWindow } from './uk-env.js?v=7';
 
 // JIT-COST B2: ?jittail=N must prove itself. Runs in the page and, as text, in each engine Worker: whether this browser takes
 // WebAssembly tail calls at all, and how many of the first 2,000 modules the engine's JIT really compiled hold one

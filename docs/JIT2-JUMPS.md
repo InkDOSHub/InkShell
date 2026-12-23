@@ -1,6 +1,8 @@
-# JIT2: fewer jumps between compiled modules (design, 22/12)
+# JIT2: fewer jumps between compiled modules (design 22/12, both steps built and measured 23/12)
 
-A design to review. Nothing here is built. Numbers come from `docs/JIT-COST.md` (JIT-HOPS) unless a line says otherwise.
+**Where it stands:** on by default since app 535: patches 0007-0009 in `tools/jit2/patches/`, 12 seats and learned jumps. Off again for a comparison: `?kwemu=edges=0.seats=16`. Gate 2 was passed on 23/12 (below).
+
+Numbers come from `docs/JIT-COST.md` (JIT-HOPS) unless a line says otherwise.
 
 ## The problem
 The JIT compiles guest code into WebAssembly modules of up to 16 blocks (a *region*). Inside one, registers stay in locals. A jump to a block outside it stores the registers, looks the target up, tail-calls the other module and loads them again.
@@ -88,3 +90,99 @@ Per step, on against off with a kernel switch in the same build, interleaved, me
 The bytes limit was 10% in the first draft. It is 25% now because the programs' whole compiled code is small and most of the rise is recompiling; the time gate decides.
 
 **No gain in time is promised.** Jumps between modules take 18-53% of the time in the shell loop and 36% or more in gzip (JIT-HOPS), so that is the ceiling.
+
+## Step 1 counted in the real engine (23/12)
+Patch 0007 (`kwemu.seats=N`). `tests/jit-split/hops-prep.sh` and `hops.sh`, counting engine from run 51053418133, Node 24, warm part, median of 3 (range), smaller is better:
+
+| jumps to another module per 1000 guest instructions | sh loop | gzip | python3 |
+|---|---|---|---|
+| 16 seats (today) | 63.1 (62.6-65.2) | 85.5 (85.5-85.5) | 30.1 (28.1-34.0) |
+| 14 seats | 49.6 (49.3-52.0) | 10.0 (7.9-11.7) | 26.5 (26.1-27.2) |
+| 12 seats | 39.8 (38.3-42.2) | 6.9 (5.9-9.6) | 27.3 (25.1-29.7) |
+
+- sh and gzip fall as the model said. python3 at 12 seats overlaps with today, so it is not a gain.
+- Earlier times (V8 with tail calls, issue #694, comment 7953014892): only gzip got faster for certain, 7z looked slightly slower, and gzip's module bytes rose 51% at 14 seats (limit 25%).
+- **realbench: no change** (run 51323607500, median of 3 rounds in turns, all 24 runs OK, total ms, smaller is better):
+
+| engine | WebKit, `jittail=0` | Chromium |
+|---|---|---|
+| default | 10,970 | 10,000 |
+| `?jit2=1`, 16 seats | 10,940 | 9,860 |
+| 14 seats | 10,880 | 9,930 |
+| 12 seats | 11,090 | 10,100 |
+
+realbench cannot judge this work: JIT2 itself is a tie there. Its time is mostly calls between a program and Linux; Linux alone is 6% (GAP-MAP, #881). RAW-SET judges it; realbench only shows that nothing is lost.
+
+**RAW-SET** (same run, time against `?jit2=1` with 16 seats, smaller is better; two machines per browser, median of 3 each; * = the ranges do not overlap):
+
+| 12 seats | WebKit `jittail=0`, 1 | WebKit `jittail=0`, 2 | Chromium, 1 | Chromium, 2 |
+|---|---|---|---|---|
+| sh loop | -28%* | -18%* | +1% | -15%* |
+| 1,000 short programs | +4%* | +1% | +2% | +5% |
+| gzip | -68%* | -65%* | -52%* | -47%* |
+| gunzip | -7% | -4% | +4%* | -3% |
+| python3 | -9%* | -18%* | -4% | -3%* |
+| 7z | -23%* | -24%* | +3% | -3%* |
+| 7z x | -9%* | -8%* | -5%* | -14%* |
+| sqlite3 | -4% | -6% | +5%* | +1%* |
+| Game Boy | -8%* | -8%* | -4%* | -7%* |
+| Game Boy Advance | +27% | -25%* | -3% | +5% |
+| **geometric mean** | **0.83** | **0.80** | **0.93** | **0.91** |
+
+14 seats: 0.88, 0.82, 0.93, 0.93. Step 1 is a clear gain on average, but gunzip and sqlite3 lose 4-5% on one Chromium machine (limit 3%), and it compiles more code (below).
+
+## Step 2 built (23/12)
+Patch 0008 (`kwemu.edges=1`). It differs from the plan above in one point: **a small shared table instead of two counters per block.**
+
+- While blocks are interpreted, `run` samples one jump in 16 into a table of 2,048 edges (from, to, count): 16 KiB, taken from the op arena, so the engine's memory does not grow. Two counters per block would take 256 KiB for 32,768 blocks.
+- A full set halves its rarer edge, so old edges fade and a hot one gets in within a few samples.
+- When a block compiles, its region takes the block with the most jumps to and from the members, again and again, up to `kwemu.seats`. A block needs 3 samples. If no edge is known, the old rule applies.
+- Nothing is added to compiled code. Growth, self-loops and closing are unchanged.
+- An edge only orders candidates. Whether a block may join is tested on the block as before, so a stale edge can cost speed, never correctness.
+
+### Counted (trial kernel of run 51325948069, Node 24, warm part, median of 3)
+
+| jumps to another module per 1000 instructions, smaller is better | sh loop | gzip | python3 |
+|---|---|---|---|
+| today | 65.1 | 85.5 | 34.8 |
+| 12 seats (step 1) | 42.0 | 6.9 | 30.2 |
+| learned, 16 seats | 48.5 | 74.5 (53-96) | 24.9 |
+| **learned, 12 seats (step 2)** | **22.6** | **5.5** | **19.7** |
+
+| KiB compiled in the whole run, smaller is better | sh loop | gzip | python3 |
+|---|---|---|---|
+| today | 1,659 | 231 | 2,463 |
+| 12 seats (step 1) | 2,201 (+33%) | 321 (+39%) | 2,904 (+18%) |
+| **learned, 12 seats (step 2)** | **1,467 (-12%)** | **252 (+9%)** | **1,842 (-25%)** |
+
+Gate 1 is passed: far more than 20% fewer jumps, none worse, bytes within 25%. Both parts are needed: learned jumps alone leave gzip's loop outside a full region.
+
+### Timed in Node (x86-64, V8, seconds, median of 5 rounds in turns; two sets ran side by side, so the spread is wide)
+
+| | today | 12 seats | learned, 12 seats |
+|---|---|---|---|
+| sh loop | 7.44 (6.58-8.68) | 8.09 (6.11-8.28) | 5.79 (5.00-6.92) |
+| gzip | 4.59 (3.98-5.45) | 2.69 (2.42-3.13) | **2.35 (2.17-2.75)** |
+| python3 | 6.95 (5.57-7.53) | 6.39 (5.68-6.66) | 5.63 (5.39-6.77) |
+| 400 x `true` | 0.84 (0.74-0.95) | 0.83 (0.80-1.14) | 0.91 (0.81-0.96) |
+| **no tail calls:** sh loop | 11.79 (10.83-12.30) | 10.66 (7.67-10.93) | **6.84 (6.68-8.32)** |
+| gzip | 5.67 (5.14-6.75) | 3.05 (2.27-3.08) | **2.46 (2.16-3.05)** |
+| python3 | 7.79 (6.99-8.86) | 7.12 (6.06-8.37) | 6.04 (5.08-7.18) |
+| 400 x `true` | 0.92 (0.69-1.07) | 0.82 (0.73-1.01) | 0.79 (0.73-0.88) |
+
+Bold: no overlap with today. 
+
+### Gate 2: RAW-SET in the page, both browsers (23/12, trial kernel, time against today, smaller is better)
+
+| learned, 12 seats | WebKit `jittail=0`, 1 | WebKit `jittail=0`, 2 | Chromium, 1 | Chromium, 2 |
+|---|---|---|---|---|
+| **geometric mean of 10 programs** | **0.72** | **0.70** | **0.81** | **0.81** |
+
+1,000 short programs (`spawn`) were 11% slower on the first WebKit machine, with overlapping ranges, and 0%, +2% and 0% on the others: noise by the rule of the gate. The rows of each machine are on #694 (23/12).
+
+### Correctness
+- The engine's unit tests pass in all six setups (base, chaining, v2, v2 without tail calls, no SIMD, no FMA).
+- **The first fuzz runs hardly tested this patch:** a fuzzed block compiles within 200 instructions, too early for 3 samples at one in 16. In a test build every jump is now noted, one sample is enough, and the test fails if no region was built from a learned jump. With that: 1,800 programs against the interpreter, 236 regions from learned jumps, 0 differences; then 15,000 more with chaining, as in the page (seeds from 100001, 200001 and 300001), 1,089 such regions, 0 differences. These are test-build switches; the engine's code is the same bytes as in the trial kernel (only symbol names differ).
+
+## Measuring it again
+`python3 tests/jit-split/rawset-cmp.py *.log` compares the logs of RAW-SET jobs (`VARIANTS=jit2,jit2@kwemu=edges=0.seats=16`). Without a runner: `hops-prep.sh DIR`, then `hops.sh DIR` (counts, needs `stats.wasm`) or `time.sh DIR 5 kwemu.edges=1,kwemu.seats=12` (seconds, needs `trial.wasm`). The longer fuzz: in the engine's tree with the patches applied, `zig build test -Dcpu=baseline -Dkwemu-a64-fuzz=5000 -Dkwemu-a64-fuzz-seed=N` (its last part, the guests, needs `qemu-aarch64`; `KWEMU_JIT_CHAIN=1` as in the page).
