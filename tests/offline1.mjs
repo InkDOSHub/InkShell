@@ -148,6 +148,15 @@ try {
   check(/Alpine Linux/.test(b.screen), `3. offline (server stopped): page opened and Linux started (boot ${b.ms} ms, kernel ${dlms(b.screen)} ms)`);
   const v = await step('echo OK=$((40+2))');
   check(v('OK') === '42', '3. offline: the shell answers');
+  // the code of /mnt folders is loaded only when one is opened: also without a network
+  const mounted = await p.evaluate(async () => {
+    const src = [{ path: 'off/a.txt', file: new File(['from a folder'], 'a.txt') }];
+    addMount({ root: '/mnt/off', dir: null, src, files: new Map(), list: '', ro: false, overlay: true });
+    for (let i = 0; i < 100 && !(window.__uk.mounts || []).includes('/mnt/off'); i++) await new Promise((r) => setTimeout(r, 200));
+    return (window.__uk.mounts || []).join();
+  });
+  const m = await step('echo OK=$(cat /mnt/off/a.txt | tr " " _)');
+  check(m('OK') === 'from_a_folder', `3. offline: a folder of the device opens (mounted: ${mounted || 'none'})`);
 } catch (e) {
   check(false, String(e && e.message || e));
   for (const l of DM.slice(-6)) note('log ' + l);
