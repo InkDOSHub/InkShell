@@ -11,6 +11,8 @@
    - the page gets every change over BroadcastChannel (window.__uk.relayLog, the Network card).
    Used in the kernel Worker (as text, after gcprobe.js) and in the page (kernel in the page). Everything else that opens a WebSocket
    gets the browser's own. */
+import { workerText } from './uk-worker-text.js?v=1';
+
 export function relayMux(cfg) {
   // self-contained: it is also sent to the Worker as text
   const Real = self.WebSocket;
@@ -305,16 +307,10 @@ export function relayMux(cfg) {
   });
 }
 
+const Browsers = self.WebSocket; // the browser's own, also for a second start in the same page
+
 export function install(cfg) {
+  self.WebSocket = Browsers;
   relayMux(cfg); // the kernel in the page
-  const B0 = window.Blob,
-    mark = '/*unkernel-worker:web*/',
-    text = `(${relayMux})(${JSON.stringify(cfg)});`; // ... and in its Worker
-  window.Blob = class extends B0 {
-    constructor(parts, opts) {
-      if (Array.isArray(parts) && parts.length === 1 && typeof parts[0] === 'string' && parts[0].startsWith(mark))
-        parts = [parts[0].replace(mark, () => mark + text)];
-      super(parts, opts);
-    }
-  };
+  workerText('relay', ['web'], `(${relayMux})(${JSON.stringify(cfg)});`); // ... and in its Worker
 }

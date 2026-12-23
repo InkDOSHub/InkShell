@@ -2,7 +2,7 @@
 // v=45) is visited, then the site has this tree. The programs must work: /bin/sh becomes dash in seconds. Before the repair the request for
 // the Worker's file was lost while the service worker was replaced, and inksh gave up after 30 s (app 530 and 531, Chromium).
 // usage: OLD_ROOT=../old BROWSER=chromium|webkit ROUNDS=4 node tests/sw-switch.mjs     (NEW_ROOT: another tree, to see it fail;
-//        CASES=reload,button,lost: only these). Each start is a line with its seconds; one that hangs prints what the page knows.
+//        CASES=reload,button,lost,retry: only these). Each start is a line with its seconds; one that hangs prints what the page knows.
 import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -94,7 +94,6 @@ async function profile() {
 
 /** Waits until this start has chosen /bin/sh: seconds since the page's own beginning. */
 async function started(p, ver, name) {
-  heard.length = 0;
   try {
     await p.waitForFunction(
       (v) => document.querySelector(`script[src="app.js?v=${v}"]`) && typeof w !== 'undefined',
@@ -114,22 +113,27 @@ async function started(p, ver, name) {
         s: +(performance.now() / 1000).toFixed(1),
         sh: String(__uk.sh),
         restarts: __uk.inkwasi?.restarts || 0,
+        engines: window.__engines, // the case 'retry'
       })),
     );
     step(`${name}: app ${ver}, ${show([x])}`);
+    heard.length = 0;
     return x;
   } catch (e) {
     const what = String(e.message || e).split('\n')[0];
     step(`${name}: app ${ver} did not start: ${what}`);
     step('  page: ' + (await within(10, 'page', p.evaluate(know)).catch((x) => x.message)));
-    for (const t of heard.slice(-15)) step('  console: ' + t);
+    // the first lines say why, the last ones where it stands
+    for (const t of heard.length > 24 ? [...heard.slice(0, 16), '...', ...heard.slice(-8)] : heard)
+      step('  console: ' + t);
+    heard.length = 0;
     return { s: 0, sh: what, restarts: 0 };
   }
 }
 const good = (x) => /: dash/.test(x.sh) && x.s < LIMIT;
 const show = (l) => l.map((x) => (/: dash/.test(x.sh) ? `${x.s}s` : `${x.s}s ${x.sh.slice(0, 40)}`)).join(', ');
 
-const cases = (process.env.CASES || 'reload,button,lost').split(',');
+const cases = (process.env.CASES || 'reload,button,lost,retry').split(',');
 try {
   const by = { reload: [], button: [] },
     again = [],
@@ -193,6 +197,26 @@ try {
     const x = await started(p, verOf(NEW), 'lost');
     const ok = lost > 0 && x.restarts > 0 && /: dash/.test(x.sh) && x.s < 25;
     check(ok, `a Worker's file that never comes (${lost} asked): started again ${x.restarts} time(s), ${show([x])}`);
+    await end();
+  }
+  if (cases.includes('retry')) {
+    // a start of Linux that fails is tried again in the same page. The engine's Worker gets our code in front of its own, in WebKit
+    // always, here everywhere (ukgc=worker): put in twice it did not parse, and no second try could work (until app 531)
+    root = NEW;
+    const { p, end } = await profile();
+    await p.addInitScript(() => {
+      window.__engines = 0;
+      const Real = Worker;
+      window.Worker = class extends Real {
+        constructor(u, o) {
+          super(o?.name === 'unkernel' && ++__engines === 1 ? '/none.js' : u, o);
+        }
+      };
+    });
+    await p.goto(URL0 + '&ukgc=worker', { timeout: 60000 });
+    const x = await started(p, verOf(NEW), 'retry');
+    const ok = x.engines === 2 && /: dash/.test(x.sh) && x.s < 25;
+    check(ok, `the engine's Worker fails once: Linux starts at the second try in the same page: ${show([x])}`);
     await end();
   }
 } catch (e) {

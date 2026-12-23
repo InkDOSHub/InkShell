@@ -3,12 +3,12 @@ name: SW-SWITCH the first start after an update that brings a new service worker
 # dash in seconds. App 530 and 531 fail it in Chromium (a program's Worker that never started: 30 s, and BusyBox as /bin/sh).
 on:
   pull_request:
-    paths: ['sw.js', 'app.js', 'app/update.js', 'inkwasi*.js', 'uk-programs.js', 'tests/sw-switch.mjs', '.github/workflows/sw-switch.yml']
+    paths: ['sw.js', 'app.js', 'app/update.js', 'inkwasi*.js', 'uk-programs.js', 'uk-worker-text.js', 'gcprobe.js', 'relaymux.js', 'uk-measure.js', 'tests/sw-switch.mjs', '.github/workflows/sw-switch.yml']
   workflow_dispatch:
     inputs:
       rounds: { description: 'starts of each kind', default: '4' }
-      cases: { description: 'reload, button, lost: which', default: 'reload,button,lost' }
-      new_ref: { description: 'another commit as the new version, to compare (empty: this tree)', default: '' }
+      cases: { description: 'reload, button, lost, retry: which', default: 'reload,button,lost,retry' }
+      new_ref: { description: 'another commit (the whole 40 characters) as the new version, to compare; empty: this tree', default: '' }
 concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
   group: sw-switch-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
   cancel-in-progress: true
