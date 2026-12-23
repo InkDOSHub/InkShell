@@ -53,7 +53,7 @@ This is how the review was done. Each step can be repeated from this repository,
 
 **1. List what the page runs.** Everything that reaches a visitor's browser:
 
-- `index.html`, `app.js`, `sw.js`
+- `index.html`, `app.js`, `app/`, `sw.js`
 - `unkernel.js`, `uk-*.js`, `gcprobe.js`, `inkwasi*.js`, `wasi*.js`
 - `js.js`, `dl.js`, `monitor.js`, `mnt-fs.js`, `inkvideo.js`
 - the files in `vendor/`

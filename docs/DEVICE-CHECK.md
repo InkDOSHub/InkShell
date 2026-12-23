@@ -88,7 +88,7 @@ WebAssembly tail calls make the engine faster (owner's iPhone, Safari 27.3: 12-2
 - **If the tab closes**, that is the answer. Step 2 must then say `OFF ... the page died while Linux was starting` (or `running`) and work normally.
 - **The saved Linux is not touched** (`data=0`, as in gfxtest). A crash stores one small setting, `inkshell-tails`; the memory setting stays as it is.
 
-**Who runs with tail calls off, and why** (rules in `app.js`, `tails`; the default is the constant `TAILS_IOS`):
+**Who runs with tail calls off, and why** (rules in `app/start-safety.js`, `tails`; the default is the constant `TAILS_IOS`):
 
 | Device | Tail calls today | With `?jittail=auto`, or once `TAILS_IOS` is true |
 |---|---|---|

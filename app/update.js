@@ -1,0 +1,154 @@
+/* Settings > Update: which version is installed, whether there is a newer one, and installing it. The page runs from its copy
+   in this browser (sw.js), so this is the only way to a newer one. The version is the number in `app.js?v=`.
+   Uses `$` (terminal.js). */
+'use strict';
+
+// item BOOT-INSTALLED (owner 10/12): the page runs from its installed copy (sw.js, cache first on every network). Settings > UPDATE is
+// the one way to a newer copy: fresh index.html and the versioned files it names (cache 'no-store'), put into the service
+// worker's cache only when all of them arrived (offline: the old copy stays), then a reload.
+const SWCACHE = 'inkshell-files-1';
+const verOf = (t) => {
+  const m = /app\.js\?v=(\d+)/.exec(t || '');
+  return m ? +m[1] : 0;
+};
+const updInstalled = verOf(
+  Array.from(document.scripts)
+    .map((s) => s.getAttribute('src'))
+    .join(' '),
+);
+const updFrom =
+  navigator.serviceWorker && navigator.serviceWorker.controller
+    ? "this browser's installed copy"
+    : 'the network (first visit or no service worker)'; // UPD-DOT: shows whether a reload kept the installed copy
+const relOf = (t) => {
+  const m = /name="inkshell-release" content="([^"]+)"/.exec(t || '');
+  return m ? m[1] : '';
+}; // item BETA-1
+const relName = (r, v) => (r ? r + ' (build ' + v + ')' : String(v || '?'));
+const updRel = relName(relOf(document.documentElement.outerHTML.slice(0, 4000)), updInstalled);
+$('upd-ver').textContent = 'Installed version: ' + updRel + ' (this page came from ' + updFrom + ')';
+$('about-ver').textContent = 'Version ' + updRel + '. Changes: CHANGELOG.md in the source code.';
+const updFetch = (u) =>
+  fetch(u + (u.includes('?') ? '&' : '?') + 'upd=' + Date.now(), {
+    cache: 'no-store',
+    credentials: 'same-origin',
+    headers: { 'x-ink-update': '1' },
+  }).then((r) => {
+    if (!r.ok || r.status !== 200) throw new Error(u + ' ' + r.status);
+    return r;
+  });
+async function updCheck() {
+  // only when the user taps "Check" (a reload never downloads anything): the new version number and the approximate size
+  const note = $('upd-note');
+  note.textContent = 'Checking...';
+  try {
+    const t = await (await updFetch(location.pathname)).text();
+    const v = verOf(t),
+      dir = new URL('.', location.href).href,
+      c = self.caches ? await caches.open(SWCACHE) : null;
+    let bytes = 0,
+      n = 0;
+    for (const m of t.matchAll(/["'(=]\s*((?:\.\/)?[\w./-]+\.(?:m?js|css|tar|svg))\?v=(\d+)/g)) {
+      const u = new URL(m[1].replace(/^\.\//, '') + '?v=' + m[2], dir).href;
+      if (c && (await c.match(u).catch(() => null))) continue;
+      const h = await fetch(u, { method: 'HEAD', cache: 'no-store', headers: { 'x-ink-update': '1' } }).catch(
+        () => null,
+      );
+      if (h && h.ok) {
+        n++;
+        bytes += +h.headers.get('content-length') || 0;
+      }
+    }
+    const size = bytes
+      ? ' (about ' +
+        (bytes < 1048576 ? Math.max(1, Math.round(bytes / 1024)) + ' KB' : (bytes / 1048576).toFixed(1) + ' MB') +
+        ' to download)'
+      : '';
+    if (v && v !== updInstalled)
+      note.textContent = 'New version available: ' + relName(relOf(t), v) + size + '. Tap Update now to install it.';
+    else note.textContent = 'You have the latest version' + (n ? ' (some files changed' + size + ')' : '') + '.';
+  } catch (e) {
+    note.textContent = 'Cannot check now (offline?). Your installed version keeps working.';
+  }
+}
+$('upd-chk').onclick = updCheck;
+// item BOOT-INSTALLED (owner 10/12): UPDATE first in Settings, and a red dot on the Settings button when a newer version exists
+// (one small index.html request per visit, a few seconds after boot, only online; the files themselves only on "Update now")
+let updLast = 0;
+const updDot = async () => {
+  // item UPD-DOT: after boot, and again when the tab comes back to the screen (phones keep tabs open for days)
+  if (navigator.onLine === false || Date.now() - updLast < 600000) return;
+  updLast = Date.now();
+  try {
+    const t = await (await updFetch(location.pathname)).text(),
+      v = verOf(t),
+      vn = relName(relOf(t), v);
+    if (v && v > updInstalled) {
+      window.__inkUpd = v;
+      for (const el of [$('settings'), document.querySelector('#ukbar [data-k=menu]')])
+        if (el) el.classList.add('has-upd');
+      $('settings').title = 'New version ' + vn;
+      $('upd-note').textContent =
+        'New version available: ' + vn + '. Tap Update now to install it (Check shows its size).';
+    }
+  } catch (e) {}
+};
+setTimeout(updDot, 8000);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') updDot();
+});
+$('upd-btn').onclick = async () => {
+  const note = $('upd-note'),
+    btn = $('upd-btn');
+  btn.disabled = true;
+  note.textContent = 'Updating...';
+  try {
+    if (!self.caches) throw new Error('no cache in this browser');
+    const html = await updFetch(location.pathname).then((r) => r.text());
+    const dir = new URL('.', location.href).href,
+      got = new Map(),
+      c = await caches.open(SWCACHE);
+    // Every file with a version, from the page down: a script names the next ones (page > app.js > unkernel.js > the engine), and a
+    // Set also hands out what is added while it is read. "./x" in a script is next to that script, any other name is next to the page.
+    const refs = new Set();
+    const grab = (t, from) => {
+      for (const m of t.matchAll(/["'(=]\s*([\w./-]+\.(?:m?js|css|tar|svg)\?v=[\w.-]+)/g))
+        refs.add(new URL(m[1], m[1].startsWith('.') ? from : dir).href);
+    };
+    grab(html, dir);
+    for (const u of refs) {
+      // versioned files are immutable under their URL: fetch only those not kept yet. index.html arrived, so we are online: a file
+      // that does not arrive here is fetched at its first use instead
+      const hit = await c.match(u).catch(() => null);
+      const resp = hit || (await updFetch(u).catch(() => null));
+      if (!resp) continue;
+      if (/\.m?js\?/.test(u)) grab(await resp.clone().text(), u);
+      if (!hit) got.set(u, resp);
+    }
+    for (const [u, resp] of got) await c.put(u, resp);
+    await c.put(
+      new URL(location.pathname, location.origin).href,
+      new Response(html, { headers: { 'content-type': 'text/html' } }),
+    ); // last: the page only changes when everything arrived
+    // the older versions of what arrived are of no use now (sw.js does the same for a file that it stores itself)
+    const now = new Map([...got.keys()].map((u) => [new URL(u).pathname, u]));
+    for (const k of await c.keys()) {
+      const old = new URL(k.url);
+      if (old.searchParams.has('v') && now.has(old.pathname) && now.get(old.pathname) !== k.url) await c.delete(k);
+    }
+    note.textContent = 'Updated. Reloading...';
+    try {
+      sessionStorage.setItem('upd-last', 'ok ' + got.size + ' files');
+    } catch (e) {}
+    setTimeout(() => location.reload(), 300);
+  } catch (e) {
+    try {
+      sessionStorage.setItem('upd-last', 'fail ' + ((e && e.message) || e));
+    } catch (x) {}
+    note.textContent =
+      'Could not update (' +
+      ((e && e.message) || e) +
+      '). Your installed version is kept; try again with a connection.';
+    btn.disabled = false;
+  }
+};

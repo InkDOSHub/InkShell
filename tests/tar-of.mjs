@@ -1,6 +1,6 @@
-// item CLEANUP-TAR: app.js tarOf (Save changes of a device folder, several files -> mounted-changes.tar) must keep every
+// item CLEANUP-TAR: app/mount-changes.js tarOf (Save changes of a device folder, several files -> mounted-changes.tar) must keep every
 // file name: names over 100 bytes (long, or accented: UTF-8 bytes) were cut by the old ustar prefix split (it counted
-// characters, not bytes). Takes tarOf out of app.js, builds a tar and reads it back with Python's tarfile (and BusyBox
+// characters, not bytes). Takes tarOf out of that file, builds a tar and reads it back with Python's tarfile (and BusyBox
 // tar when BUSYBOX=path is given). Node only, no browser.
 // usage: node tests/tar-of.mjs
 import fs from 'node:fs';
@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 
-const src = fs.readFileSync('app.js', 'utf8');
+const src = fs.readFileSync('app/mount-changes.js', 'utf8');
 const a = src.indexOf('function tarOf(items)'), b = src.indexOf('\n}\n', a);
 const tarOf = new Function(src.slice(a, b + 2) + '; return tarOf;')();
 const names = {

@@ -25,7 +25,7 @@ jobs:
       - uses: actions/setup-node@v5
         with: { node-version: 24 }
       - name: syntax
-        run: node --check tests/s3-swap.mjs && for f in unkernel.js uk-*.js; do node --check $f || exit 1; done && node --check app.js
+        run: node --check tests/s3-swap.mjs && for f in app.js app/*.js unkernel.js uk-*.js; do node --check "$f" || exit 1; done
       - name: Playwright 1.65.1 (WebKit)
         timeout-minutes: 12
         uses: ./.github/actions/playwright
