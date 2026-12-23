@@ -574,6 +574,9 @@ async function dataToOpfs(dim) {
    under the service worker yet when they were fetched); next starts and offline starts read them from this browser */
 function keepFiles(shaKeep) {
   try {
+    // the scripts and styles of this page too: the first visit loads them before the service worker answers for the page
+    const loaded = performance.getEntriesByType('resource').map((x) => x.name);
+    const own = loaded.filter((x) => x.startsWith(location.origin) && /\.(m?js|css)\?v=/.test(x));
     const sw = navigator.serviceWorker;
     if (sw)
       sw.ready
@@ -588,7 +591,11 @@ function keepFiles(shaKeep) {
                 MIRROR_TXT,
                 new URL('inkdos-setup.sh?v=1', location.href).href,
                 WORKER_URL.href,
-                new URL('wasi-worker.js?v=133', location.href).href,
+                // a program's Worker asks for these by itself, the page never does
+                ...['wasi-worker.js?v=133', 'dl.js?v=2', 'inkvideo.js?v=3', 'js.js?v=2'].map(
+                  (f) => new URL(f, location.href).href,
+                ),
+                ...own,
               ],
               ...(shaKeep ? { shaKeep } : {}),
             }),

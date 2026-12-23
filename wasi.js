@@ -36,9 +36,6 @@
 //   wasi-spawn.js   other processes, through "/dev/inksoc"
 //   wasi-system.js  arguments, clock, random numbers, poll, terminal
 //   wasi-module.js  what is known of a WebAssembly file: keys, compiled modules, its folder pointer
-import { main as dl } from './dl.js?v=2';
-import { main as inkvideo } from './inkvideo.js?v=3';
-import { main as js } from './js.js?v=2';
 import { fileCalls } from './wasi-files.js?v=1';
 import { createRun, Exit } from './wasi-linux.js?v=1';
 import { cacheModule, genKey, hasExnref, modCache, slotCache, slotOf } from './wasi-module.js?v=1';
@@ -144,7 +141,11 @@ export function runWasi(x, pid, opts = {}) {
 
 /** JS programs: a module that is only a custom section "inkshell.js" whose content names the program
  *  (e.g. /usr/local/libexec/inkvideo-webcodecs = "inkvideo"); it runs as JS with the same calls. */
-const JS = { inkvideo, dl, js };
+const JS = {
+  dl: () => import('./dl.js?v=2'),
+  inkvideo: () => import('./inkvideo.js?v=3'),
+  js: () => import('./js.js?v=2'),
+};
 export function jsProgram(bytes) {
   if (bytes.length > 64 || bytes[8] !== 0 || bytes[9] !== bytes.length - 10) return null;
   const d = new TextDecoder(),
@@ -154,21 +155,16 @@ export function jsProgram(bytes) {
 
 class NoExnref extends Error {}
 
-/** Runs a JS program; its exit code (a Promise of it when it works asynchronously, as WebCodecs does). */
-function runJsProgram(prog, { args, envs, base, size, sys, inline = false }) {
-  const end = (c) => {
-    try {
-      sys(231, [c]); // exit_group
-    } catch {}
-    return c;
-  };
-  let r;
+/** Runs a JS program, loaded only now: every program's Worker reads this file, few run one. A Promise of its exit code. */
+async function runJsProgram(load, { args, envs, base, size, sys, inline = false }) {
+  let code = 1;
   try {
-    r = prog({ args, envs, sys, base, size, inline });
-  } catch {
-    return end(1);
-  }
-  return typeof r === 'number' ? end(r) : r.then(end, () => end(1));
+    code = await (await load()).main({ args, envs, sys, base, size, inline });
+  } catch {}
+  try {
+    sys(231, [code]); // exit_group
+  } catch {}
+  return code;
 }
 
 /** The compiled module: the page's, one kept from an earlier run, or compiled now. */
