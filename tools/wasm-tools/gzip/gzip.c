@@ -150,6 +150,13 @@ static void copy_times(int fd, const struct stat *st) {
   futimens(fd, ts);
 }
 
+/* LOST-MODES: the new file gets the permissions of the old one before a byte is in it, and as root its owner */
+uid_t geteuid(void); int fchown(int, uid_t, gid_t); /* wasi-libc declares neither; compat/modes.c has them */
+static void copy_mode(int fd, const struct stat *st) {
+  if (geteuid() == 0 && (st->st_uid || st->st_gid)) fchown(fd, st->st_uid, st->st_gid);
+  fchmod(fd, st->st_mode & 0777);
+}
+
 static int listed;
 
 static void list_one(const char *name, int fd, const struct stat *st) {
@@ -188,12 +195,13 @@ static void process(const char *name) {
       if (has_suffix(name, &suf) && strcmp(suf, suffix) == 0) { warn("already has the suffix -- unchanged", name); if (!status) status = 2; close(in); return; }
       oname = malloc(n + strlen(suffix) + 1); strcpy(oname, name); strcat(oname, suffix);
     }
-    out = open(oname, O_WRONLY | O_CREAT | (opt_f ? O_TRUNC : O_EXCL), 0644);
+    out = open(oname, O_WRONLY | O_CREAT | (opt_f ? O_TRUNC : O_EXCL), 0600);
     if (out < 0) {
       if (errno == EEXIST) fprintf(stderr, "%s: %s already exists; not overwritten\n", prog, oname);
       else fprintf(stderr, "%s: %s: %s\n", prog, oname, strerror(errno));
       status = 1; close(in); free(oname); return;
     }
+    copy_mode(out, &st);
   } else if (opt_t) out = -1;
   if (std && !opt_d && !opt_t && isatty(1) && !opt_f) { fprintf(stderr, "%s: compressed data not written to a terminal. Use -f to force compression.\n", prog); status = 1; return; }
   if (std && (opt_d || opt_t) && isatty(0) && !opt_f) { fprintf(stderr, "%s: compressed data not read from a terminal. Use -f to force decompression.\n", prog); status = 1; return; }

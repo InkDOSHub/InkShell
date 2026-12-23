@@ -1,5 +1,5 @@
 // What: WASI calls that take a path: open, rename, remove, links.
-// Never: answer path_filestat_get (wasi-stats.js does).
+// Never: answer path_filestat_get (wasi-stats.js does), or call a change done that Linux refused.
 // The WASI calls of a WebAssembly program (wasi.js) that take a path: open, rename, remove, links; and which folder a path
 // starts from ("Folders" at the top of wasi.js). path_filestat_get is in wasi-stats.js.
 import {
@@ -15,6 +15,7 @@ import {
   folderFd,
   ftype,
   kindOf,
+  linuxFd,
   newFd,
   settleFor,
   sys,
@@ -391,6 +392,25 @@ function remove(run, fd, p, n, flags) {
   flushCloses(run);
   return result(pathCall(run, NR.unlinkat, fd, p, n, [flags]).r);
 }
+
+// ---- Permissions and owner ----
+
+// LOST-MODES: these answered "done" and did nothing. The program's own process makes the call, so Linux decides who may and its error
+// goes back. `at` = { fd } an open file, or { fd, path } a path on a folder. A stub without the call answers ENOSYS (NO_CALL).
+function change(run, at, nrFd, nrPath, args, end = [], more = new Uint8Array(0)) {
+  for (const k of run.kinds.values()) k.st = undefined; // the fstat answers kept with open files
+  if (at.path === undefined) {
+    const lfd = linuxFd(run, at.fd);
+    return lfd == null ? -9 : sys(run, nrFd, [lfd, ...args], more).r;
+  }
+  const lfd = pathFd(run, at.fd, at.path);
+  return lfd == null ? -9 : sys(run, nrPath, [lfd, run.base, ...args, ...end], twoPaths(cstr(at.path), more)).r;
+}
+/** chmod: the Linux result. */
+export const setMode = (run, at, mode) => change(run, at, NR.fchmod, NR.fchmodat, [mode & 0o7777]);
+/** chown, lchown (noFollow): the Linux result; -1 = leave that one. */
+export const setOwner = (run, at, uid, gid, noFollow) =>
+  change(run, at, NR.fchown, NR.fchownat, [uid, gid], [noFollow ? 0x100 : 0]);
 
 // ---- a-Shell's own folder calls (see systemCalls in wasi-system.js) ----
 
