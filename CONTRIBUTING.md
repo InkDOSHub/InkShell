@@ -51,7 +51,7 @@ Every test starts with a comment that says what it checks and how to run it, and
 
 | You want to change | Open |
 |---|---|
-| how the page looks: menus, panels, colors | `index.html` |
+| how the page looks: menus, panels, colors | `index.html`, `app/terminal.css`, `app/settings.css`, `app/files.css` |
 | the terminal, find, the key bar | `app/terminal.js`, `app/keys.js` |
 | settings: memory, cores, swap, network, update, erase, the memory test | `app/settings.js`, `app/memory-plan.js`, `app/update.js`, `app/erase.js`, `app/self-test.js` |
 | the Files panel, upload, export, the Store, mounted folders | `app/files.js`, `app/file-transfer.js`, `app/store.js`, `app/mounts.js`, `app/mount-changes.js` |
