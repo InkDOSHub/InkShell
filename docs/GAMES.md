@@ -1,7 +1,9 @@
 # Games: GZDoom (Freedoom) on the terminal
 
 The command we give for GZDoom, with the settings measured to run best. Open the page with `?vk=1&wl=1`: the engine's
-Vulkan (`?vk=1`, boot line `[vk] icd: new`) and Wayland windows (`?wl=1`).
+Vulkan (`?vk=1`, boot line `[vk] icd: new`) and Wayland windows (`?wl=1`). Since app 536 Vulkan is on without `?vk=1` too
+(VK-DEFAULT): then nothing of it is fetched before the first Vulkan program, and the faster ICD comes after that program, so the
+first game start runs on the engine's own ICD. `?vk=1` fetches all of it at the start; `?vk=0` turns Vulkan off and is remembered.
 
 ## 1. Install (about 100 MB on the data disk, once)
 
