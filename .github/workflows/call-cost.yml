@@ -1,0 +1,28 @@
+name: CALL-COST
+# Where the time of one Linux call of a WebAssembly program goes: the wake-ups on both sides, the way to Linux and back, and the
+# program itself (tests/call-cost.mjs). It runs by hand, or when the measurement itself changes.
+on:
+  push:
+    paths: ['tests/call-cost.mjs', 'tests/wake-up.mjs', 'tests/wake-up.html', '.github/workflows/call-cost.yml']
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: call-cost-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
+jobs:
+  cost:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: WebKit
+        timeout-minutes: 15
+        run: |
+          mkdir -p $RUNNER_TEMP/pw && cd $RUNNER_TEMP/pw
+          npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit
+      - name: Cost of one call
+        run: |
+          lscpu | grep 'Model name'
+          PW=$RUNNER_TEMP/pw/node_modules/playwright/index.mjs BROWSER=webkit ROUNDS=5 timeout 1500 node tests/call-cost.mjs
