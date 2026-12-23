@@ -99,6 +99,18 @@ export function swapFailNotice(err, plan, memMB) {
    the engine refused it (DataDiskFormatError: every file is kept, a reload changes nothing), or it could not be opened now. */
 export function dataLostNotice(log) {
   const why = log.replace(/^.*persistently: /, '');
+  if (/unfinished copy \(migrated\)/.test(why)) {
+    // the move was cut off at its end, and an older page noted it as done: the next start looks again and repairs it
+    try {
+      localStorage.removeItem('inksoc-data-backend');
+    } catch (e) {}
+    return {
+      why,
+      text:
+        'Moving your saved disk (/data) to the faster storage was cut off. Nothing was deleted. ' +
+        'Changes made now are NOT saved: reload this page to finish the move.',
+    };
+  }
   if (/^DataDiskFormatError: /.test(why)) {
     return {
       why,
@@ -143,7 +155,7 @@ async function dataToOpfs(dim) {
   const r = await new Promise((res) => {
     let w;
     try {
-      w = new Worker('datamove-worker.js?v=14', { type: 'module' });
+      w = new Worker('datamove-worker.js?v=15', { type: 'module' });
     } catch (e) {
       res({ err: { name: 'Error', message: String((e && e.message) || e) } });
       return;
