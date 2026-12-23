@@ -1,0 +1,47 @@
+name: EMPTY-ARG
+# a WebAssembly program gets its arguments exactly, the empty ones too: tests/empty-arg.mjs (Linux under Node), tests/empty-arg-page.mjs (the page)
+on:
+  pull_request:
+    paths: ['wasi.js', 'wasi-spawn.js', 'wasi-worker.js', 'inkwasi-worker.js', 'inkwasi-sw.js', 'tools/inkwasi/**', 'overlay/usr/lib/inksoc/inkwasi', 'tests/empty-arg*.mjs', 'tests/args-wasm.mjs', '.github/workflows/empty-arg.yml']
+  workflow_dispatch:
+permissions: { contents: read }
+env:
+  UK_VERSION: 0.3.0-261211-8c60aa6
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: empty-arg-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: unkernel from npm (pinned version)
+        run: npm i --no-audit --no-fund --no-save --no-package-lock unkernel@$UK_VERSION
+      - name: catalog files (sha256 checked) + overlay into the mount folder
+        run: timeout 300 sh tests/m3-prep.sh $RUNNER_TEMP/m3 dash bash python3 py3-pip grep onetrue-awk
+      - name: the same arguments as BusyBox gets
+        run: timeout 240 node --experimental-wasm-exnref --experimental-wasm-jspi tests/empty-arg.mjs $RUNNER_TEMP/m3
+  page:
+    name: page (${{ matrix.browser }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix: { browser: [webkit, chromium] }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: Playwright 1.65.1
+        timeout-minutes: 12
+        uses: ./.github/actions/playwright
+        with:
+          browsers: ${{ matrix.browser }}
+      - name: empty arguments on the page, with and without shared memory
+        timeout-minutes: 8
+        env:
+          BROWSER: ${{ matrix.browser }}
+        run: timeout 450 node tests/empty-arg-page.mjs

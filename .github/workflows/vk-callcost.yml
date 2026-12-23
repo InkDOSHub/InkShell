@@ -30,7 +30,7 @@ jobs:
           browsers: chromium
       - name: ICD-CALLCOST [CI-Chromium]
         timeout-minutes: 70
-        env: { HEADED: '1', VARIANTS: "${{ github.event.inputs.variants || (startsWith(github.ref_name, 'claude/jit2-') && 'jit1@jit2=0,jit2@jit2=1,jit2-ldarc0@jit2=1&kwemu=ldarc=0') || 'default,hot0' }}" }
+        env: { HEADED: '1', VARIANTS: "${{ github.event.inputs.variants || (startsWith(github.ref_name, 'claude/jit2-') && 'default,ldarc0@kwemu=ldarc=0') || 'default,hot0' }}" }
         run: timeout 4100 xvfb-run -a -s "-screen 0 1280x1024x24" node tests/vk-callcost.mjs 2>&1 | tee cc.log; grep -q 'RESULT OK' cc.log
       - name: Summary
         if: always()

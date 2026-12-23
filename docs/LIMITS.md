@@ -23,7 +23,7 @@ Numbers marked [CI] come from GitHub Actions runners; a real iPad/iPhone can be 
 | A game's menu cannot be steered with the on-screen controls (`Controls`, over a window on a touch screen) | they have W/A/S/D, fire, use, jump, Enter and Esc, but no arrow keys | a keyboard, or choose at the start (`gzdoom -warp 1`) | open |
 | A session about 2.5x slower in XeOS (realbench ~20000 ms instead of ~8000; a BusyBox loop ~5x slower), from the start, and a reload did not help | the page listened to XeOS's memory pressure (`PressureObserver`) while XeOS's "share memory info" option was on (owner's iPad, 13/12: loop 20000 = 4.73 s with it, 0.79 s with `?pressure=0`, 1.06 s with the option off) | fixed in build 339 (PRESSURE-OFF2: observer off by default, `?pressure=1` for tests) | fixed |
 | `alias \| cat` printed nothing and `killall NAME` missed a program a `/bin/sh` script had just put in the background | `/bin/sh` (dash WebAssembly) | - | fixed 19/12 (#700, dash 66) |
-| A program works on one engine and not on the other | since app 529 the page runs Linux on JIT2; no such program is known | open the page with `?jit2=0`, or Settings > Danger zone > Engine > JIT1, and please report it | JIT2-ON |
+| A terminal session saved before app 529 does not continue | it was saved by the old engine, which left in app 532; one line says so | nothing to do: Linux starts fresh and every file is kept; the programs that were running are not | JIT1-ARCHIVE |
 | WebAssembly program hangs after ~20 s idle | only with `?net=0` | keep the network on (default) | ROADMAP IDLE-NET0 |
 
 ## Slow or limited
@@ -192,3 +192,7 @@ A lap: write 200 MB in ~, sha256sum it (BusyBox and WebAssembly), `memtest` 90% 
 - In the background (other app, home screen) iOS pauses the tab: running commands stop and continue when you come back, with no reload and no data lost (owner's iPhone, 10/12: a 5 s counter paused ~2 min, 17:47:54 -> 17:50:02, then went on). For long jobs (install, download, convert) keep Safari on screen.
 - Start time depends on the network today: airplane mode 1.2 s, Wi-Fi 2.4-4.4 s, 4G 6.5 s to the prompt (owner's iPhone, 10/12); the page checks for updates and relays before booting (BOOT-4G queued). The guest clock shows UTC, not local time (TZ queued).
 - Added 23/12 (SH-CWD): in `/bin/sh` (dash), `cd` into a folder that the user may not enter says OK, and the next program then answers `cannot run`; Linux refuses the `cd` itself. Root is not touched by this [CI-Node].
+- Added 23/12 (EMPTY-ARG): WebAssembly programs get empty arguments right (before app 535 everything after an empty one was lost: `grep -c '' file` gave an error) [CI-Node].
+- Added 23/12 (LOST-MODES): permissions, owner and dates of files stay right through `zip`, `unzip`, `patch`, `tar`, `gzip`, `bzip2`, `xz`,
+  `zstd` and `git` (before: a script lost its 755 and a private file its 600). A repository made by the `git` of before has
+  `core.filemode false`: set it to `true` to see changes of permissions there. Not yet: Python's `os.stat` and `os.chmod` know no permissions, and `sed -i` gives the file to who runs it [CI-Node].

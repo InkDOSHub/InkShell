@@ -15,29 +15,18 @@ export const DISTRO_SHA = '562fe5903b78ff621cb06ba89c16a07a62eb951fbbad3a2873975
 // plain erofs bytes; the .gz name keeps GitHub Pages from gzipping Range answers (BOOT-SAFE). ?v=: kept by sw.js
 // (OFFLINE1); bump when the image changes
 export const DISTRO = new URL('vendor/unkernel/alpine.erofs.gz?v=3', location.href).href;
-// item S2: the npm bundle with its kernel rebuilt with CONFIG_SWAP=y (vendor/unkernel/KERNEL); ?v= so browsers drop the old one
-// item JIT-BUILD/JIT2 (owner 21/12): ?jit2=1 boots vendor/unkernel-jit2/unkernel.wasm (built from upstream source + newer JIT,
-// tools/jit2/), ?jit2=0 the other one; without either, Settings > Danger zone > Engine, and without a choice there DEFAULT_ENGINE.
-// A saved session continues with the kernel that saved it (uk-session.js)
-const DEFAULT_ENGINE = 'jit2'; // since app 529; changing it is the owner's decision
-const KERNELS = { jit1: 'vendor/unkernel/unkernel.wasm?v=4', jit2: 'vendor/unkernel-jit2/unkernel.wasm?v=3' };
-export const engineAsked = (settings) => {
-  const flag = new URLSearchParams(location.search).get('jit2');
-  if (flag === '1') return 'jit2';
-  if (flag === '0') return 'jit1';
-  return Object.hasOwn(KERNELS, settings.engine) ? settings.engine : DEFAULT_ENGINE;
-};
-export const kernelUrl = (engine) => new URL(KERNELS[engine], location.href);
-// JIT2 A/B: ?jit2=1&kwemu=ldarc=0,spin=0 (or . between words) adds kwemu.ldarc=0 kwemu.spin=0 to the kernel command line (kwemu reads them:
-// tools/jit2/patches 0003/0004 switches); only on JIT2, only name=number words
-export const jit2Args = (engine) =>
-  engine === 'jit2'
-    ? (new URLSearchParams(location.search).get('kwemu') || '')
-        .split(/[,.]/)
-        .filter((w) => /^[a-z0-9_]+=[0-9]+$/.test(w))
-        .map((w) => ' kwemu.' + w)
-        .join('')
-    : '';
+// The kernel with its JIT ("JIT2"), built from upstream's source plus tools/jit2/patches. The engine before it ("JIT1", the npm
+// package's own file, the default until app 528) left in app 532; ?jit2= in an address does nothing any more.
+// ?v=: kept by sw.js; bump when the file changes, also in unkernel.js (its VERSION)
+export const KERNEL = new URL('vendor/unkernel-jit2/unkernel.wasm?v=3', location.href);
+// to compare switches of the JIT: ?kwemu=ldarc=0,spin=0 (or . between words) adds kwemu.ldarc=0 kwemu.spin=0 to the kernel command line
+// (kwemu reads them: tools/jit2/patches 0003/0004); only name=number words
+export const kwemuArgs = () =>
+  (new URLSearchParams(location.search).get('kwemu') || '')
+    .split(/[,.]/)
+    .filter((w) => /^[a-z0-9_]+=[0-9]+$/.test(w))
+    .map((w) => ' kwemu.' + w)
+    .join('');
 // ICD-VKWIN: how much a guest Vulkan program may have on its way to the page before its write waits, in MiB. This is the default with
 // ?vk=1 (0 = the engine's own 256 KiB); ?vkwin=N (1-16) asks for another, ?vkwin=0 for 256 KiB.
 const VKWIN_DEFAULT = 0;
