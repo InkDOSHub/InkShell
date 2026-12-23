@@ -150,13 +150,13 @@ async function dataToOpfs(dim) {
     }
     let last = 0,
       seen = Date.now();
-    // no word from the worker for 60 s (a module that does not load, a stuck file handle): keep IndexedDB this time
-    const t0 = Date.now(); // and 180 s in all
+    // no word from the worker for 60 s (a module that does not load, a stuck file handle): keep IndexedDB this time. No limit in
+    // all: a big disk (1 GB takes about 12 s here) would be given up after minutes, and tried again at every start
     const dog = setInterval(() => {
-      if (Date.now() - seen > 60000 || Date.now() - t0 > 180000) {
+      if (Date.now() - seen > 60000) {
         clearInterval(dog);
         w.terminate();
-        res({ err: { name: 'TimeoutError', message: 'the move did not finish (no answer in 60 s or 180 s in all)' } });
+        res({ err: { name: 'TimeoutError', message: 'the move did not finish (no answer in 60 s)' } });
       }
     }, 5000);
     w.onmessage = (e) => {
@@ -425,14 +425,27 @@ export async function planSwap(host, start) {
   host.info.swapSpecs = start.swapSpecs ? start.swapSpecs.map((x) => ({ name: x.name, size: x.size })) : [];
 }
 
+function storedBackend() {
+  try {
+    return localStorage.getItem('inksoc-data-backend');
+  } catch (e) {
+    return null;
+  }
+}
 // item DATA-OPFS2: /data in OPFS (kwdisk/kwdata-v1) instead of IndexedDB, by default in WebKit (Safari, iPad, iPhone).
 // STAB-BIG [CI-WebKit]: 1 GB written to ~ on the IndexedDB disk = page 4.1-5.6 GB, 2-3.5 MB/s, then a read-only remount;
 // in OPFS 0.7-1.0 GB, 18-31 MB/s. An existing IndexedDB disk is moved first (the SDK's migrateDataDisk, in a worker, after
 // the lock below). ?dataopfs=1 forces OPFS, ?dataopfs=0 keeps IndexedDB. The OPFS disk needs the kernel in a Worker.
 // item DISK-CHROME: Chromium too, so every browser has the same disk. Local Chromium, IndexedDB -> OPFS: delete 2 files of 1 GB
 // 69-79 s -> 0.7 s, copy 1 GB and check it 67 -> 20 s, 3,000 small files 720 -> 531 ms. Firefox stays on IndexedDB (not tested).
+// ?dataidb=1 is the way back for one release: a disk that was not moved yet stays in IndexedDB. The move itself is one way (the
+// engine's rule), so a disk that was moved stays where its files are, and the terminal says so.
 export async function planData(host, start) {
-  const dq = host.query.get('dataopfs');
+  let dq = host.query.get('dataopfs');
+  if (host.query.get('dataidb') === '1') {
+    if (storedBackend() !== 'opfs') dq = '0';
+    else host.dim('[?dataidb=1: your saved files were already moved to the faster storage; Linux uses them there]');
+  }
   start.opfsData =
     host.query.get('data') !== '0' &&
     !!(navigator.storage && navigator.storage.getDirectory) &&
@@ -448,11 +461,7 @@ export async function planData(host, start) {
 /* item DISK-CHROME: the engine copies a disk in IndexedDB for a second tab, but not one in OPFS (Safari's second tab started
    empty). The page makes that copy itself. An iPhone or iPad copies less: the tab's memory is small and Linux already uses most. */
 async function copyForThisTab(host, disk) {
-  let moved = null;
-  try {
-    moved = localStorage.getItem('inksoc-data-backend');
-  } catch (e) {}
-  if (moved !== 'opfs') return; // the saved disk is still in IndexedDB: the engine's own copy
+  if (storedBackend() !== 'opfs') return; // the saved disk is still in IndexedDB: the engine's own copy
   const limit = IOS_DEV ? 64 * MiB : disk.snapshotLimit;
   const t = performance.now(),
     { copySavedDisk } = await import('./uk-disk-copy.js?v=1'),

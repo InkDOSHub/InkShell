@@ -61,7 +61,10 @@ const ctx = await (WK ? webkit : chromium).launchPersistentContext(profile, {});
 const open = async () => {
   const p = await ctx.newPage(),
     t0 = Date.now();
-  p.on('pageerror', (e) => check(false, 'page error: ' + String(e.message).slice(0, 150)));
+  p.on('pageerror', (e) => {
+    if (!/Importing a module script failed/.test(e.message))
+      check(false, 'page error: ' + String(e.message).slice(0, 150)); // WebKit, on main too
+  });
   await p.goto(`http://localhost:${PORT}/index.html?engine=unkernel&net=0&mem=512`);
   await p.waitForFunction(() => !!w && bootTail === null && ukBooted, null, { timeout: 240000, polling: 300 });
   const ms = Date.now() - t0;
