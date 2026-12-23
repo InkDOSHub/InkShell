@@ -22,13 +22,15 @@ import {
   sys,
   textAt,
   u8,
-} from './wasi-linux.js?v=5';
-import { normalPath, pathCall } from './wasi-paths.js?v=5';
+} from './wasi-linux.js?v=6';
+import { normalPath, pathCall } from './wasi-paths.js?v=6';
 
 const BATCH = 256; // stats in one call, at most
 const dtype = { 1: 0, 2: 2, 4: 3, 6: 1, 8: 4, 10: 7, 12: 6 }; // Linux directory entry type -> WASI file type
 
-/** Writes a Linux struct stat (144 bytes) as a WASI filestat at `ptr`. */
+/** Writes a Linux struct stat (144 bytes) as a WASI filestat at `ptr`. LOST-MODES: WASI has no permissions and no owner; they go in
+ *  the 7 bytes that its filestat leaves unused: 1 (= they are there), then mode, uid, gid (16 bits each). Programs built with
+ *  tools/wasm-tools/compat/modes.c read them; others do not look. */
 function putStat(run, b, ptr) {
   const s = new DataView(b.buffer, b.byteOffset),
     d = dv(run);
@@ -36,7 +38,9 @@ function putStat(run, b, ptr) {
   d.setBigUint64(ptr, s.getBigUint64(0, true), true);
   d.setBigUint64(ptr + 8, s.getBigUint64(8, true), true);
   d.setUint8(ptr + 16, ftype(s.getUint32(24, true)));
-  for (let k = 17; k < 24; k++) d.setUint8(ptr + k, 0);
+  d.setUint8(ptr + 17, 1);
+  d.setUint16(ptr + 18, s.getUint32(24, true) & 0o7777, true);
+  for (const k of [0, 4]) d.setUint16(ptr + 20 + k / 2, Math.min(s.getUint32(28 + k, true), 65534), true);
   d.setBigUint64(ptr + 24, s.getBigUint64(16, true), true);
   d.setBigUint64(ptr + 32, s.getBigUint64(48, true), true);
   d.setBigUint64(ptr + 40, ns(72), true);
@@ -219,7 +223,14 @@ function pathFilestatGet(run, fd, lookup, p, n, sp) {
       }
     }
   }
-  const { r, out } = pathCall(run, NR.fstatat, fd, p, n, [run.base + 4096, lookup & 1 ? 0 : 0x100], 4096 + 144);
+  // STAT-GONE: unzip and others ask up to four times in a row whether a new file is there. Not there as a link (lstat) = not there.
+  const noFollow = !(lookup & 1),
+    path = run.statsOn ? textAt(run, p, n) : '',
+    m = run.missing;
+  if (path && m && m.path === path && m.fd === fd && (m.noFollow || !noFollow) && performance.now() - m.t < FRESH_MS)
+    return 44;
+  const { r, out } = pathCall(run, NR.fstatat, fd, p, n, [run.base + 4096, noFollow ? 0x100 : 0], 4096 + 144);
+  if (r === -2 && path) run.missing = { fd, path, noFollow, t: performance.now() };
   if (r < 0) return errno(r);
   putStat(run, out.subarray(4096), sp);
   return 0;

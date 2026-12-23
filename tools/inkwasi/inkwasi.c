@@ -12,7 +12,8 @@
  *
  * Frames (little endian), both ways [u32 payload length][u32 type][payload]:
  *   guest -> host: 1 HELLO  u32 pid, u32 size, u64 base, u64 dev, ino, file size, mtime ns, ctime ns,
- *                          then "path\0argv0\0argv1...\0\0ENV=1\0..." (wasi.js parseInfo)
+ *                          then "path\0argv0\0argv1...\0\0ENV=1\0..." and one more \0 for each empty argument, because an
+ *                          empty argument looks like the end of the arguments (wasi.js parseInfo; one that does not know ignores them)
  *                  2 CHILD  u32 pid, u32 parent pid (a fork of a served process, before any call)
  *                  3 DATA   module bytes (when asked), 4 END (no payload)
  *                  5 REPLY  i64 r, then OUTLEN bytes of the buffer
@@ -62,7 +63,8 @@ static i64 sc(i64 n, i64 a, i64 b, i64 c, i64 d, i64 e, i64 f)
 
 enum { A_GETCWD = 17, A_DUP3 = 24, A_FCNTL = 25, A_IOCTL = 29, A_MKDIRAT = 34, A_UNLINKAT = 35, A_SYMLINKAT = 36,
   A_LINKAT = 37, A_FTRUNCATE = 46, A_CHDIR = 49, A_OPENAT = 56, A_CLOSE = 57, A_PIPE2 = 59, A_GETDENTS64 = 61,
-  A_LSEEK = 62, A_READ = 63, A_WRITE = 64, A_PREAD = 67, A_PWRITE = 68, A_PPOLL = 73, A_READLINKAT = 78,
+  A_FCHMOD = 52, A_FCHMODAT = 53,
+  A_FCHOWNAT = 54, A_FCHOWN = 55, A_UTIMENSAT = 88, A_UMASK = 166, A_GETEUID = 175, A_GETEGID = 177, A_LSEEK = 62, A_READ = 63, A_WRITE = 64, A_PREAD = 67, A_PWRITE = 68, A_PPOLL = 73, A_READLINKAT = 78,
   A_FSTATAT = 79, A_FSTAT = 80, A_EXIT = 93, A_EXIT_GROUP = 94, A_NANOSLEEP = 101, A_KILL = 129, A_GETPID = 172,
   A_GETPPID = 173, A_SOCKET = 198, A_CONNECT = 203, A_SENDTO = 206, A_CLONE = 220, A_EXECVE = 221, A_MMAP = 222,
   A_WAIT4 = 260, A_RENAMEAT2 = 276, A_PREADV2 = 286, A_PWRITEV2 = 287 };
@@ -256,6 +258,11 @@ static i64 call(u32 nr, i64 *a)
   case 77: return S2(A_FTRUNCATE, a[0], a[1]);
   case 79: return S2(A_GETCWD, a[0], a[1]);
   case 80: return S1(A_CHDIR, a[0]);
+  case 91: return S2(A_FCHMOD, a[0], a[1]); /* LOST-MODES: this process has the program's user, so Linux decides who may */
+  case 93: return S3(A_FCHOWN, a[0], a[1], a[2]);
+  case 95: return S1(A_UMASK, a[0]);
+  case 107: return S0(A_GETEUID);
+  case 108: return S0(A_GETEGID);
   case 217: return S3(A_GETDENTS64, a[0], a[1], a[2]);
   case 257: return S4(A_OPENAT, a[0], a[1], oflags_in(a[2]), a[3]);
   case 258: return S3(A_MKDIRAT, a[0], a[1], a[2]);
@@ -307,12 +314,15 @@ static i64 call(u32 nr, i64 *a)
     }
     return S2(A_GETCWD, o + 512, 4096);
   }
+  case 260: return S5(A_FCHOWNAT, a[0], a[1], a[2], a[3], a[4]);
   case 262: r = S4(A_FSTATAT, a[0], a[1], a[2], a[3]); if (r == 0) stat_out((u8 *)a[2]); return r;
   case 263: return S3(A_UNLINKAT, a[0], a[1], a[2]);
   case 264: return S5(A_RENAMEAT2, a[0], a[1], a[2], a[3], 0);
   case 265: return S5(A_LINKAT, a[0], a[1], a[2], a[3], a[4]);
   case 266: return S3(A_SYMLINKAT, a[0], a[1], a[2]);
   case 267: return S4(A_READLINKAT, a[0], a[1], a[2], a[3]);
+  case 268: return S3(A_FCHMODAT, a[0], a[1], a[2]);
+  case 280: return S4(A_UTIMENSAT, a[0], a[1], a[2], a[3]);
   case 293: return S2(A_PIPE2, a[0], a[1]);
   default: return -38; /* ENOSYS */
   }
@@ -374,14 +384,18 @@ __attribute__((used)) void cmain(i64 *sp)
   u64 n = 0;
 #define ADD(s) do { u64 l_ = slen(s) + 1; if (n + l_ + 1 > BUFSZ) { say("inkwasi: arguments too long\n"); die(126); } mcpy(buf + n, s, l_); n += l_; } while (0)
   ADD(file); ADD(a0);
-  for (int i = 3; i < argc; i++) ADD(argv[i]);
+  u64 empty = 0;
+  for (int i = 3; i < argc; i++) { ADD(argv[i]); if (!argv[i][0]) empty++; }
   buf[n++] = 0;
   for (char **e = envp; *e; e++) {
+    if (!**e) continue; /* not a variable; it would look like an empty argument's \0 at the end */
     ADD(*e);
     const char *v = *e, *k = "INK_PIPEBIG=0"; int j = 0;
     while (k[j] && v[j] == k[j]) j++;
     if (!k[j] && !v[j]) bigpipe = 0;
   }
+  if (n + empty > BUFSZ) { say("inkwasi: arguments too long\n"); die(126); }
+  while (empty--) buf[n++] = 0;
   if (frame(1, &hi, sizeof hi, buf, (u32)n)) die(126);
   u32 h[2], need;
   if (get(h, 8) || h[1] != 16 || h[0] != 4 || get(&need, 4)) die(126);

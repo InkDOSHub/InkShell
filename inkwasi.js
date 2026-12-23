@@ -12,18 +12,22 @@
 // SharedArrayBuffer (Node, cross-origin isolated pages); on a page that is not isolated the program
 // runs in wasi-worker.js and its calls go through the service worker (sw.js, "__wasi?s=SID") to the
 // BroadcastChannel this host listens on (opts.sid), the same path the old engine uses.
-// The parts: inkwasi-link.js (the connection), inkwasi-module.js (finding and compiling a program), inkwasi-program.js (a running
+// The parts: inkwasi-link.js (the connection), inkwasi-module.js (finding and compiling a program),
+// inkwasi-busybox.js (BusyBox instead, when a module cannot be fetched), inkwasi-program.js (a running
 // program), inkwasi-run.js and inkwasi-sw.js (its Worker, with and without shared memory), inkwasi-prof.js (measuring).
+import { runBusybox } from './inkwasi-busybox.js?v=1';
 import { Link, Reader } from './inkwasi-link.js?v=2';
-import { findModule, fromMirror, kept, stubOf } from './inkwasi-module.js?v=3';
+import { findModule, fromMirror, kept, stubOf } from './inkwasi-module.js?v=4';
 import { profStart } from './inkwasi-prof.js?v=1';
-import { Program } from './inkwasi-program.js?v=4';
+import { Program } from './inkwasi-program.js?v=5';
 import { isNode } from './inkwasi-run.js?v=4';
-import { listenServiceWorker } from './inkwasi-sw.js?v=3';
+import { listenServiceWorker } from './inkwasi-sw.js?v=4';
 
 export const INKWASI_PORT = 1031;
 // OFFLINE-WORKER: the page names it in its service worker keep list, so programs start offline on the next visit
-export const WORKER_URL = new URL('./inkwasi-worker.js?v=48', import.meta.url); // a URL (node:worker_threads needs one)
+export const WORKER_URL = isNode
+  ? new URL('./inkwasi-worker.js?v=49', import.meta.url) // a URL (node:worker_threads needs one)
+  : new URL('./inkwasi-start.js?v=1', import.meta.url);
 
 // TERM-SNAP diagnostics: the running programs (JSON of stats lists them): how far each got
 const running = (srv) =>
@@ -156,7 +160,10 @@ async function onConnection(srv, conn, at0) {
     return close();
   }
   link.loop(() => prog.end());
-  if (e.error) return prog.fail('inkwasi: ' + e.error, 127);
+  if (e.error) {
+    if (e.absent && (await runBusybox(prog, hello))) return srv.log && srv.log(prog.name() + ': BusyBox, ' + e.error);
+    return prog.fail('inkwasi: ' + e.error, 127);
+  }
   return startProgram(srv, prog, hello, e);
 }
 
@@ -172,7 +179,7 @@ function stopSpares(srv) {
  * opts: port (1031), workerUrl (inkwasi-worker.js), sid (pages without cross-origin isolation: the
  * service worker session, see sw.js), wasiWorkerUrl, modules (compiled modules kept, 16), log(msg), prof (log each
  * program's phases in ms and its number of calls), fetchModule(sha256) -> Uint8Array | null (item M11d: the module
- * behind an apk stub, from the page's own site).
+ * behind an apk stub, from the page's own site), onLost() (a program's Worker did not start: see stats).
  */
 export function serveInkWasi(vsock, opts = {}) {
   const srv = newServer(opts);

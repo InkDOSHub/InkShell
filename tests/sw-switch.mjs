@@ -197,7 +197,7 @@ try {
       const Real = Worker;
       window.Worker = class extends Real {
         constructor(u, o) {
-          super(/inkwasi-worker/.test(u) && n-- > 0 ? '/never.js' : u, o);
+          super(/inkwasi-(start|worker)/.test(u) && n-- > 0 ? '/never.js' : u, o);
         }
       };
     });

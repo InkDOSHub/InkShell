@@ -3,18 +3,18 @@
 // page's Worker), started by inkwasi.js. InkShell's wasi.js runs it; each Linux call it makes is a synchronous
 // request over a SharedArrayBuffer to inkwasi.js, which has the guest process (inkwasi) make it.
 // all files at once, not one after the other: this Worker starts with every program
-import './wasi-files.js?v=5';
-import './wasi-linux.js?v=5';
-import './wasi-module.js?v=2';
-import './wasi-paths.js?v=5';
-import './wasi-spawn.js?v=5';
-import './wasi-stats.js?v=5';
-import './wasi-system.js?v=5';
-import { runModule, parseInfo, Exit } from './wasi.js?v=68';
+import './wasi-files.js?v=6';
+import './wasi-linux.js?v=6';
+import './wasi-module.js?v=3';
+import './wasi-paths.js?v=6';
+import './wasi-spawn.js?v=6';
+import './wasi-stats.js?v=6';
+import './wasi-system.js?v=6';
+import { runModule, parseInfo, Exit } from './wasi.js?v=69';
 
 const node =
   typeof process !== 'undefined' && !!(process.versions && process.versions.node) && typeof self === 'undefined';
-const wt = node ? await import('node:worker_threads') : null;
+const wt = node ? process.getBuiltinModule('node:worker_threads') : null; // no await here: inkwasi-start.js counts on it
 const post = (m) => (node ? wt.parentPort.postMessage(m) : self.postMessage(m));
 const onMsg = (f) => (node ? wt.parentPort.on('message', f) : (self.onmessage = (e) => f(e.data)));
 

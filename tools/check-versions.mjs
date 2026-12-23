@@ -5,9 +5,11 @@
 //    under the old ?v= is served from the browser's cache, sw.js keeps ?v= URLs cache-first); a change under overlay/
 //    needs overlay.tar rebuilt and bumped too.
 // 3. A change in app/ also raises app.js?v=: that number is the version Settings > Update compares (app/update.js).
+// 4. Every program in catalog/ is the one catalog/mirror.txt names, or its command stops with "checksum mismatch".
 // usage: node tools/check-versions.mjs            (checks 1 and 2 against origin/main when that ref exists)
 //        BASE=origin/x node tools/check-versions.mjs   (another base); BASE= node tools/check-versions.mjs  (check 1 only)
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -52,6 +54,13 @@ for (const [t, vs] of now) {
   if (vs.size > 1) bad.push(`${t} is referenced with ${vs.size} versions: ` + [...vs].map(([v, w]) => `?v=${v} (${w.join(', ')})`).join('; '));
 }
 for (const at of built) bad.push(`${at}: write the whole file name before ?v=, not a name put together from pieces`);
+for (const line of fs.readFileSync('catalog/mirror.txt', 'utf8').split('\n')) {
+  if (!line || line.startsWith('#')) continue;
+  const [sha, , name] = line.split('\t');
+  const file = `catalog/${name.split('?')[0]}`;
+  const has = fs.existsSync(file) ? createHash('sha256').update(fs.readFileSync(file)).digest('hex') : 'no file';
+  if (has !== sha) bad.push(`${file} is not the program of catalog/mirror.txt (has ${has.slice(0, 8)}, wanted ${sha.slice(0, 8)})`);
+}
 let changedN = 0;
 if (BASE) {
   const base = git('merge-base', BASE, 'HEAD').trim();

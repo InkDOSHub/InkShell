@@ -34,8 +34,9 @@ function web() {
 const hits = new Map(); // requests per file name, to see what the second start still fetches
 // scripts, styles and overlay.tar that a start fetched (sw.js: the browser always asks; what Settings > Update itself fetches is not counted)
 let versioned = new Set();
-// WebKit asks the network, not the service worker, for what a program's Worker imports (wasi.js). As on main; not counted here
-const byWorker = (from) => WK && /^(ink)?wasi-worker\.js$/.test(from);
+// WebKit asks the network, not the service worker, for what a program's Worker imports (wasi.js; inkwasi-worker.js from inkwasi-start.js,
+// app 534). As on main; not counted here (the offline start, case 3, still runs a program)
+const byWorker = (from) => WK && /^((ink)?wasi-worker|inkwasi-start)\.js$/.test(from);
 const counted = (u, req) => /(?<!\/sw)\.(m?js|css|tar)$/.test(u.pathname) && u.searchParams.has('v') && !req.headers['x-ink-update'];
 const modules = []; // requests for catalog modules: [url, its cache-control header]
 const srv = http.createServer((req, res) => {
