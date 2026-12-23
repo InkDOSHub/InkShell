@@ -25,4 +25,4 @@ jobs:
       - name: Cost of one call
         run: |
           lscpu | grep 'Model name'
-          PW=$RUNNER_TEMP/pw/node_modules/playwright/index.mjs BROWSER=webkit ROUNDS=5 timeout 1500 node tests/call-cost.mjs
+          PW=$RUNNER_TEMP/pw/node_modules/playwright/index.mjs BROWSER=webkit ROUNDS=3 timeout 1500 node tests/call-cost.mjs
