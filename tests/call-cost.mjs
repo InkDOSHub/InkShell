@@ -79,11 +79,12 @@ const LOOP = {
   'open and read a small file': ': < /etc/hostname',
   'echo to an open file (>&3)': 'echo >&3',
 };
-for (const k of Object.keys(LOOP)) for (const way of ['message', 'spin']) LOOP[`${k}, ${way}`] = LOOP[k];
+for (const k of Object.keys(LOOP)) for (const way of ['message']) LOOP[`${k}, ${way}`] = LOOP[k];
 const rows = Object.fromEntries(Object.keys(LOOP).map((k) => [k, []]));
 const floors = { page: [], message: [], worker: [] },
   linux = Object.fromEntries(Object.keys(LOOP).map((k) => [k, []]));
 let error = '';
+page.on('console', (m) => m.text().includes('[inworker]') && console.log(m.text()));
 try {
   await page.goto('http://localhost:8143/index.html?engine=unkernel&wisp=off&wasiprof=1');
   await page.evaluate(() => {
