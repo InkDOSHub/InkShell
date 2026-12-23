@@ -585,5 +585,35 @@ once('\t\t\tthrow abandon(`command ${i} (${typeof k?.c === "string" ? k.c.slice(
 				seen.add(key);
 				c.log(\`kwvk: vkQueueSubmit: command \${i} (\${why}); the command is skipped\`);
 			}`);
+// Item VK-LOST-HANG: a guest program must never wait for ever for the renderer. After a lost device (the GPU process ended)
+// the browser can leave requestAdapter() or requestDevice() without an answer: every new Vulkan program then waited in
+// vkCreateInstance for good. Now each request has VK_ASK_MS; then the program gets an error (VK_ERROR_INCOMPATIBLE_DRIVER)
+// and goes on. A renderer that could not be made is tried again by the next program; before, one failure lasted until the
+// page was loaded again. The answer that comes late is dropped, its device destroyed.
+once('async function probeCanvas(gpu) {', `const VK_ASK_MS = 1e4;
+function askGpu(what, ask) {
+	let timer, late = false;
+	const p = Promise.resolve(ask());
+	p.then((v) => {
+		if (late) v?.destroy?.();
+	}, () => {});
+	return Promise.race([p, new Promise((_, no) => {
+		timer = setTimeout(() => {
+			late = true;
+			no(/* @__PURE__ */ new Error(\`the browser did not answer \${what} in \${VK_ASK_MS / 1e3} s\`));
+		}, VK_ASK_MS);
+	})]).finally(() => clearTimeout(timer));
+}
+async function probeCanvas(gpu) {`);
+once('\t\tconst adapter = await gpu.requestAdapter();\n\t\tif (!adapter) return "no adapter for the probe";\n\t\tdev = await adapter.requestDevice();',
+  '\t\tconst adapter = await askGpu("requestAdapter()", () => gpu.requestAdapter());\n' +
+    '\t\tif (!adapter) return "no adapter for the probe";\n\t\tdev = await askGpu("requestDevice()", () => adapter.requestDevice());');
+once('adapter = await gpu.requestAdapter(opts.powerPreference ? { powerPreference: opts.powerPreference } : void 0) ?? void 0;',
+  'adapter = await askGpu("requestAdapter()", () => gpu.requestAdapter(opts.powerPreference ? { powerPreference: opts.powerPreference } : void 0)) ?? void 0;');
+once('\t\t\t\tdevice = await adapter.requestDevice({\n\t\t\t\t\trequiredFeatures: [...adapter.features],\n\t\t\t\t\trequiredLimits\n\t\t\t\t});',
+  '\t\t\t\tdevice = await askGpu("requestDevice()", () => adapter.requestDevice({\n' +
+    '\t\t\t\t\trequiredFeatures: [...adapter.features],\n\t\t\t\t\trequiredLimits\n\t\t\t\t}));');
+once('\t\t\tthis.#log(`[host] vk: no renderer: ${msg}`);\n',
+  '\t\t\tthis.#log(`[host] vk: no renderer: ${msg}`);\n\t\t\tif (!this.#prep.opts.device) this.#renderer = void 0;\n');
 fs.writeFileSync(f, s);
-console.log(`${f}: ICD-BIN binary command records, CTS-CRASH device losts (groups A-F)`);
+console.log(`${f}: ICD-BIN binary command records, CTS-CRASH device losts (groups A-F), VK-LOST-HANG`);

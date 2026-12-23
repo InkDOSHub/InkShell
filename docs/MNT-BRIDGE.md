@@ -4,7 +4,7 @@ Item B1 (measure, 1 pt, 2026-12-01). Owner wish: the iPad Files / Windows Explor
 
 ## 1. What the code does today (read from the repo, no new run)
 
-- `app.js` `$('mount').onclick`: with `window.showDirectoryPicker` -> `mountDir(dir)`; without it -> hidden `<input webkitdirectory multiple id=mountdir>` -> `mountFiles(list)` (`ro: true`). On unkernel it also calls `mountBrowserFolder()` (`/mnt/browser`, OPFS).
+- `app/mounts.js` `$('mount').onclick`: with `window.showDirectoryPicker` -> `mountDir(dir)`; without it -> hidden `<input webkitdirectory multiple id=mountdir>` -> `mountFiles(list)` (`ro: true`). On unkernel it also calls `mountBrowserFolder()` (`/mnt/browser`, OPFS).
 - Unkernel path: `addMount` -> `hostMount(src)` in `mnt-fs.js` -> 9p over vsock. `filesFs(files)` (input/drop) and `handleFs(dirHandle)` (picker, OPFS).
 - **Reads are lazy, not copies**: a file is never read whole; each guest read asks `File.slice(a,b).arrayBuffer()` for 1 MB pieces, one LRU <= 16 MB, read-ahead 4 pieces. Nothing is stored in OPFS, IndexedDB or the guest disk. Proven by `tests/m4-fs.mjs` (Node: 4.5 GiB virtual file, cache peak <= 17 MB, a `dd skip` slices <= 8 MB) and `big-mnt.yml` (10 GB sparse file in the real page, item 61). `tests/page-unkernel.mjs` mounts a File list and an OPFS handle in the real page and checks `cat` and `sha256sum` (WebKit and Chromium in CI), so the existing hook already covers "mount + ls/read"; no new CI test was added (it would repeat that one).
 - **Writes**: `filesFs` is read-only (`ro: true`, the guest gets EROFS). `handleFs` writes 64 KB dirty extents back with `createWritable({keepExistingData:true})` / `createSyncAccessHandle`, but only exists with `showDirectoryPicker` or an OPFS handle.
@@ -25,7 +25,7 @@ Item B1 (measure, 1 pt, 2026-12-01). Owner wish: the iPad Files / Windows Explor
 | Share sheet `navigator.share({files})` | Yes, needs a user gesture; lets the user send a file to Files / another app | platform |
 | `<a download>` / Blob download | Yes, goes to the Downloads folder, not back into the original folder | platform |
 
-XeOS: `app.js` says XeOS adds its own `showDirectoryPicker` to pages (a host feature of that browser, not of WebKit). No public documentation was found for how it does so, so nothing here can be copied or relied on; the code already uses it automatically when the property exists (`mountDir`, read + write back).
+XeOS: `app/mounts.js` says XeOS adds its own `showDirectoryPicker` to pages (a host feature of that browser, not of WebKit). No public documentation was found for how it does so, so nothing here can be copied or relied on; the code already uses it automatically when the property exists (`mountDir`, read + write back).
 
 ## 3. Verdict
 

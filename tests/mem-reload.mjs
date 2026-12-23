@@ -15,7 +15,7 @@ const WK = process.env.BROWSER === 'webkit', TAG = WK ? '[CI-WebKit]' : '[CI-Chr
 const CI_RELAY = process.env.CI_RELAY || 'wss://wisp-ci.feitores-varanda-0a.workers.dev/', TSK_PASS = '1x00000000000000000000BB';
 const MAIN = '&swapdisk=0&dataopfs=0'; // WebKit with the kernel on the page's thread, as in Chromium (not its default)
 const CASES = WK ? [['shipped', ''], ['page thread, no fix', MAIN, true], ['page thread', MAIN]] : [['no fix', '', true], ['shipped', ''], ['shipped, Vulkan', '&vk=1&wl=1']];
-const FIX = "if (!WORKER)\n      addEventListener('pagehide'";
+const FIX = "if (!start.worker)\n    addEventListener('pagehide'";
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.txt': 'text/plain' };
 const root = process.cwd(), PORT = 8231; let noFix = false;
 const srv = http.createServer((q, r) => {

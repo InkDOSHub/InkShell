@@ -2,7 +2,7 @@ name: NET-AFTER2 relay session
 # Item NET-AFTER2 (measure): one guest session through the CI relay Worker: full downloads, an aborted one, a slow reader, then a small one.
 on:
   pull_request:
-    paths: ['tests/net2-relay-session.mjs', '.github/workflows/net2.yml', 'gcprobe.js', 'unkernel.js']
+    paths: ['tests/net2-relay-session.mjs', '.github/workflows/net2.yml', 'gcprobe.js', 'unkernel.js', 'uk-*.js']
   workflow_dispatch:
 concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
   group: net2-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}

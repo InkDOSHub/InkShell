@@ -3,7 +3,7 @@ name: NET-DROP the guest's network comes back by itself
 # also stopped the guest's network until a reload. tests/net-drop.mjs: local relays, engine in the page and in a Worker.
 on:
   pull_request:
-    paths: ['tests/net-drop.mjs', '.github/workflows/net-drop.yml', 'relaymux.js', 'gcprobe.js', 'unkernel.js', 'vendor/unkernel/**/*.mjs']
+    paths: ['tests/net-drop.mjs', '.github/workflows/net-drop.yml', 'relaymux.js', 'gcprobe.js', 'unkernel.js', 'uk-*.js', 'vendor/unkernel/**/*.mjs']
   workflow_dispatch:
 concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
   group: net-drop-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}

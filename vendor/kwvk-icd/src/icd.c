@@ -104,31 +104,40 @@ static void ops_tally_bin(const char *p, size_t n)
 	}
 }
 
-void kw_stats_tick(void)
+const char *kw_ab;
+
+void kw_stats_init(void)
+{
+	kw_stats_on = getenv("KWVK_STATS") != NULL;
+	kw_ab = kw_stats_on ? getenv("KWVK_WIN_AB") : NULL;
+}
+
+void kw_stats_tick(int present)
 {
 	static int64_t last, cpu0;
-	static int ab = -1;
+	static int presents, round = -1;
 	int64_t now = kw_now();
-	if (ab < 0) {
-		const char *e = getenv("KWVK_WIN_AB");
-		ab = e && *e == '1';
-	}
+	presents |= present;
+	if (kw_ab && presents && !present)
+		return; /* a turn ends with a whole frame */
 	if (!last)
 		last = now;
-	if (now - last < (ab ? 1000000000 : 2000000000))
+	if (now - last < (kw_ab ? 500000000 : 2000000000))
 		return;
 	struct kw_stats *s = &kw_stats;
-	if (ab) { /* one line per turn of a second, for bench/gfxtest to compare; a turn ends when the host has done its frames */
+	if (kw_ab) { /* one line per turn, for bench/gfxtest to compare; a turn ends when the host has done its frames */
+		double lat, sent;
 		kw_win_drain();
+		int probes = kw_probe_take(&lat, &sent);
 		now = kw_now();
 		struct timespec t;
 		clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &t);
 		int64_t cpu = (int64_t)t.tv_sec * 1000000000 + t.tv_nsec;
-		fprintf(stderr, "kwvk turn: window %u KiB frames %lld ms %.1f blocked %.2f write %.2f cpu %.2f KiB %.0f\n", kw_win_kib(),
+		fprintf(stderr, "kwvk turn: window %u KiB frames %lld ms %.1f blocked %.2f write %.2f cpu %.2f KiB %.0f round %d done %.2f inflight %.2f probes %d\n", kw_win_kib(),
 			(long long)(s->presents ? s->presents : s->submits), (now - last) / 1e6, s->send_blocked_ns / 1e6, s->send_ns / 1e6,
-			(cpu - cpu0) / 1e6, s->send_bytes / 1024.0);
+			(cpu - cpu0) / 1e6, s->send_bytes / 1024.0, round, lat, sent, probes);
 		cpu0 = cpu;
-		kw_win_swap();
+		round = kw_win_next(kw_ab);
 	}
 	/* per present, or per submit for compute programs (no presents) */
 	double sec = (now - last) / 1e9, fr = s->presents ? (double)s->presents : s->submits ? (double)s->submits : 1;
@@ -1694,9 +1703,10 @@ static API VkResult CALL kw_vkCreateBuffer(VkDevice dh, const VkBufferCreateInfo
 	b->id = link_id(d->link);
 	b->size = ci->size;
 	b->usage = ci->usage;
-	struct jb j = {0};
-	jb_printf(&j, "{\"op\":\"vkCreateBuffer\",\"id\":%u,\"size\":%llu,\"usage\":%u}", b->id, (unsigned long long)ci->size, ci->usage);
-	send_msg(d, &j, NULL, 0);
+	/* InkShell VK-LOST-HANG: the host makes the buffer when it gets its memory
+	 * (kw_vkBindBufferMemory). A VkBuffer has no memory of its own: the CTS
+	 * makes 2048 of 16 MiB and never binds them, and the browser's GPU
+	 * process died of the 32 GiB (every Vulkan device lost with it) */
 	pthread_mutex_lock(&d->mu);
 	b->next = d->buffers;
 	if (d->buffers)
@@ -1723,7 +1733,8 @@ static API void CALL kw_vkDestroyBuffer(VkDevice dh, VkBuffer bh, const VkAlloca
 	if (b->next)
 		b->next->prev = b->prev;
 	pthread_mutex_unlock(&d->mu);
-	destroy_id(d, b->id);
+	if (b->made)
+		destroy_id(d, b->id);
 	free(b);
 }
 
@@ -1741,6 +1752,12 @@ static API VkResult CALL kw_vkBindBufferMemory(VkDevice dh, VkBuffer bh, VkDevic
 	struct kw_device *d = DEV(dh);
 	struct kw_buffer *b = HANDLE(struct kw_buffer, bh);
 	struct kw_memory *m = HANDLE(struct kw_memory, mh);
+	if (!b->made) { /* before b->mem: a flush sends only to buffers with memory */
+		b->made = 1;
+		struct jb j = {0};
+		jb_printf(&j, "{\"op\":\"vkCreateBuffer\",\"id\":%u,\"size\":%llu,\"usage\":%u}", b->id, (unsigned long long)b->size, b->usage);
+		send_msg(d, &j, NULL, 0);
+	}
 	pthread_mutex_lock(&d->mu);
 	b->mem = m;
 	b->offset = off;
@@ -4362,7 +4379,7 @@ static void submit_send(struct kw_device *d, struct kw_cmdbuf *const *cbs, uint3
 	pthread_mutex_lock(&d->mu);
 	/* host-visible memory: CPU writes to what these commands may read or
 	 * write, not every mapped byte (ggml keeps hundreds of MiB mapped) */
-	int64_t t0 = kw_now(), sn0 = kw_stats.send_ns;
+	int64_t t0 = kw_now(), sn0 = kw_stats.send_ns, tb = t0;
 	for (uint32_t k = 0; k < ncb; k++) {
 		flush_list(d, cbs[k]->reads, cbs[k]->nreads);
 		flush_list(d, cbs[k]->written, cbs[k]->nwritten);
@@ -4447,6 +4464,8 @@ static void submit_send(struct kw_device *d, struct kw_cmdbuf *const *cbs, uint3
 		}
 	}
 	pthread_mutex_unlock(&d->mu);
+	if (kw_ab)
+		kw_probe_submit(d->link, tb);
 	kw_stats.submit_send_ns += kw_stats.send_ns - sn0;
 	int64_t tr = kw_now();
 	while (fast) {
@@ -4688,9 +4707,9 @@ static API VkResult CALL kw_vkQueueSubmit(VkQueue qh, uint32_t n, const VkSubmit
 	}
 	pthread_mutex_unlock(&d->q_mu);
 	if (kw_stats_on < 0)
-		kw_stats_on = getenv("KWVK_STATS") != NULL;
+		kw_stats_init();
 	if (kw_stats_on)
-		kw_stats_tick();
+		kw_stats_tick(0);
 	return d->link->dead ? VK_ERROR_DEVICE_LOST : VK_SUCCESS;
 }
 

@@ -4,7 +4,7 @@ name: RAM-BIG default Linux RAM on iPhone and iPad, page memory bounded
 on:
   push:
     branches: ['claude/**']
-    paths: ['tests/mem-ceiling.mjs', '.github/workflows/ram-big.yml', 'app.js']
+    paths: ['tests/mem-ceiling.mjs', '.github/workflows/ram-big.yml', 'app.js', 'app/**']
   workflow_dispatch:
 permissions:
   contents: read

@@ -14,6 +14,7 @@
 #include <netinet/tcp.h>
 #include <poll.h>
 #include <stdarg.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -415,8 +416,14 @@ void js_strcpy(const char *v, char *out, size_t cap)
  * ICD-VKWIN: how much may be on its way to the host before a write waits. It
  * is the smaller of the host's window and this socket's own buffer, both
  * 256 KiB unless asked: KWVK_WIN=MiB (0: the default), else kw.vkwin=MiB on
- * the kernel's command line (the page's ?vkwin=, which raises its end too).
+ * the kernel's command line (from the page, which raises its end too).
+ *
+ * What is on its way waits in the page's memory, and nothing else bounds how
+ * many programs there are: so only KW_WIN_SLOTS connections at a time, in the
+ * whole guest, get the larger window; the others keep 256 KiB. A slot is an
+ * abstract socket name, which the kernel frees however the program ends.
  */
+#define KW_WIN_SLOTS 4
 #define KW_WIN_DEF (256u << 10)
 #define KW_SO_VM_BUFFER_SIZE 0
 #define KW_SO_VM_BUFFER_MAX_SIZE 2
@@ -444,6 +451,20 @@ static uint64_t win_setting(void)
 	return m > 16 ? 16u << 20 : (uint64_t)m << 20;
 }
 
+static int win_slot(void)
+{
+	for (int i = 0; i < KW_WIN_SLOTS; i++) {
+		struct sockaddr_un a = {.sun_family = AF_UNIX};
+		int n = snprintf(a.sun_path + 1, sizeof a.sun_path - 1, "kwvk-window-%d", i);
+		int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+		if (fd >= 0 && !bind(fd, (struct sockaddr *)&a, (socklen_t)(offsetof(struct sockaddr_un, sun_path) + 1 + (size_t)n)))
+			return fd;
+		if (fd >= 0)
+			close(fd);
+	}
+	return -1;
+}
+
 static void win_set(int fd, uint64_t v)
 {
 	if (setsockopt(fd, AF_VSOCK, KW_SO_VM_BUFFER_MAX_SIZE, &v, sizeof v) || setsockopt(fd, AF_VSOCK, KW_SO_VM_BUFFER_SIZE, &v, sizeof v))
@@ -460,7 +481,10 @@ unsigned kw_win_kib(void)
 	return (unsigned)(v >> 10);
 }
 
-/* KWVK_WIN_AB=1, for measuring: the asked window and the default, in turns.
+/* KWVK_WIN_AB="256 1024 4096", for measuring: these windows (KiB) in turns.
+ * In each round every window has one turn, in an order that changes so that
+ * over n rounds each comes at each place and after each other one once.
+ * Returns the round; the turn after this one belongs to it.
  * The host must have read everything first (kw_win_drain): it tells a reader's
  * progress only when the window it knows runs low, so a window made smaller
  * under data on its way would wait for good. */
@@ -474,13 +498,102 @@ void kw_win_drain(void)
 	jb_free(&b);
 }
 
-void kw_win_swap(void)
+int kw_win_next(const char *list)
 {
-	if (win_link && win_want)
-		win_set(win_link->fd, kw_win_kib() == KW_WIN_DEF >> 10 ? win_want : KW_WIN_DEF);
+	static unsigned win[8], n, turn;
+	if (!n)
+		for (char *e; n < 8; list = e) {
+			unsigned long v = strtoul(list, &e, 10);
+			if (e == list)
+				break;
+			win[n++] = (unsigned)v;
+		}
+	if (!n || !win_link || win_link->slot < 0)
+		return -1;
+	unsigned k = turn % n, r = turn / n;
+	unsigned at = k & 1 ? (k + 1) / 2 : (n - k / 2) % n; /* 0, 1, n-1, 2, n-2, ... */
+	turn++;
+	win_set(win_link->fd, (uint64_t)win[(at + r) % n] << 10);
+	return (int)r;
 }
 
-static int link_connect(void)
+/*
+ * With KWVK_WIN_AB: how long from a submit to the host's GPU being done with
+ * it, and how many submits were sent in that time (itself included). Every
+ * fourth submit is followed by a "sync"; a thread of its own waits for the
+ * answer, so the time is the answer's and not the next call's.
+ */
+static struct {
+	pthread_mutex_t mu;
+	pthread_cond_t cv;
+	struct kw_link *l;
+	uint32_t r;
+	int started;
+	int64_t t0, n0, submits, ns, sent, n;
+} probe = {.mu = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER};
+
+static void *probe_main(void *arg)
+{
+	(void)arg;
+	pthread_mutex_lock(&probe.mu);
+	for (;;) {
+		while (!probe.l)
+			pthread_cond_wait(&probe.cv, &probe.mu);
+		struct kw_link *l = probe.l;
+		uint32_t r = probe.r;
+		pthread_mutex_unlock(&probe.mu);
+		struct kw_reply *rep = link_wait(l, r);
+		int64_t t = kw_now();
+		reply_free(rep);
+		pthread_mutex_lock(&probe.mu);
+		probe.ns += t - probe.t0;
+		probe.sent += probe.submits - probe.n0 + 1;
+		probe.n++;
+		probe.l = NULL;
+		pthread_cond_broadcast(&probe.cv);
+	}
+	return NULL;
+}
+
+/* a submit that began at t0 was sent on l */
+void kw_probe_submit(struct kw_link *l, int64_t t0)
+{
+	pthread_mutex_lock(&probe.mu);
+	probe.submits++;
+	if (!probe.started) {
+		pthread_t t;
+		probe.started = pthread_create(&t, NULL, probe_main, NULL) ? -1 : 1;
+		if (probe.started > 0)
+			pthread_detach(t);
+	}
+	if (probe.started > 0 && !probe.l && probe.submits % 4 == 0) {
+		struct jb b = {0};
+		JS(&b, "{\"op\":\"sync\"}");
+		probe.r = link_send(l, &b, NULL, 0, 1);
+		jb_free(&b);
+		probe.t0 = t0;
+		probe.n0 = probe.submits;
+		probe.l = l;
+		pthread_cond_broadcast(&probe.cv);
+	}
+	pthread_mutex_unlock(&probe.mu);
+}
+
+/* the averages since the last call, once no probe is out */
+int kw_probe_take(double *ms, double *sent)
+{
+	pthread_mutex_lock(&probe.mu);
+	while (probe.l)
+		pthread_cond_wait(&probe.cv, &probe.mu);
+	int n = (int)probe.n;
+	*ms = n ? probe.ns / 1e6 / n : 0;
+	*sent = n ? (double)probe.sent / n : 0;
+	probe.ns = probe.sent = probe.n = 0;
+	pthread_mutex_unlock(&probe.mu);
+	return n;
+}
+
+static int link_connect(int *slot)
 {
 	const char *spec = getenv("KWVK_LINK");
 	if (!spec || !*spec)
@@ -494,7 +607,7 @@ static int link_connect(void)
 		a.svm_port = c ? strtoul(c + 1, NULL, 10) : 1018;
 		fd = socket(AF_VSOCK, SOCK_STREAM | SOCK_CLOEXEC, 0);
 		win_want = win_setting();
-		if (fd >= 0 && win_want)
+		if (fd >= 0 && win_want && (*slot = win_slot()) >= 0)
 			win_set(fd, win_want);
 		if (fd >= 0 && connect(fd, (struct sockaddr *)&a, sizeof a) < 0) {
 			close(fd);
@@ -538,11 +651,15 @@ static int link_connect(void)
 
 struct kw_link *link_open(void)
 {
-	int fd = link_connect();
-	if (fd < 0)
+	int slot = -1, fd = link_connect(&slot);
+	if (fd < 0) {
+		if (slot >= 0)
+			close(slot);
 		return NULL;
+	}
 	struct kw_link *l = calloc(1, sizeof *l);
 	l->fd = fd;
+	l->slot = slot;
 	l->next_r = 1;
 	l->next_id = 1;
 	pthread_mutex_init(&l->send_mu, NULL);
@@ -558,6 +675,12 @@ void link_close(struct kw_link *l)
 		return;
 	if (win_link == l)
 		win_link = NULL;
+	pthread_mutex_lock(&probe.mu); /* its last probe reads this link */
+	while (probe.l == l)
+		pthread_cond_wait(&probe.cv, &probe.mu);
+	pthread_mutex_unlock(&probe.mu);
+	if (l->slot >= 0)
+		close(l->slot);
 	close(l->fd);
 	while (l->done) {
 		struct kw_reply *n = l->done->next;

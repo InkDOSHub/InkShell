@@ -59,6 +59,7 @@ struct kw_reply {
 };
 struct kw_link {
 	int fd;
+	int slot; /* ICD-VKWIN: its right to the larger window (win_slot), or -1 */
 	int dead; /* no more replies: every wait, submit and present returns VK_ERROR_DEVICE_LOST */
 	int lost; /* the reason was printed (link_lose) */
 	pthread_mutex_t send_mu;
@@ -171,6 +172,7 @@ struct kw_buffer {
 	VkDeviceSize offset;
 	struct kw_ranges dirty; /* what submitted work may have written: read back at the next wait (or map) */
 	int fresh; /* bound while its memory had no last-sent copy */
+	int made; /* VK-LOST-HANG: the host has it (sent when it was bound to memory) */
 	uint8_t streak, skipc; /* ICD-HOT3: flushes in a row that changed >= 90% of the range; flushes sent without compare */
 	size_t lidx[2]; /* ICD-HOT2: its entry in the reads (0) / written (1) list it was last added to; checked before use */
 	struct kw_buffer *next, *prev;
@@ -307,10 +309,14 @@ struct kw_stats {
 extern struct kw_stats kw_stats;
 extern int kw_stats_on;
 int64_t kw_now(void);
-void kw_stats_tick(void);
+extern const char *kw_ab; /* KWVK_WIN_AB, or NULL */
+void kw_stats_init(void);
+void kw_stats_tick(int present);
 unsigned kw_win_kib(void);
 void kw_win_drain(void);
-void kw_win_swap(void);
+int kw_win_next(const char *list);
+void kw_probe_submit(struct kw_link *l, int64_t t0);
+int kw_probe_take(double *ms, double *sent);
 
 /* WSI (wsi.c) */
 PFN_vkVoidFunction kw_wsi_proc(const char *name);

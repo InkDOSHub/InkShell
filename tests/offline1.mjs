@@ -134,8 +134,9 @@ try {
     check(gone > 5 && !!s2 && !versioned.size, `2c. ${gone} files deleted, Update (${said}), then the start fetched ${after}`);
     const twice = await p.evaluate(async () => {
       const c = await caches.open('inkshell-files-1');
-      const names = (await c.keys()).filter((k) => /\?v=/.test(k.url)).map((k) => new URL(k.url).pathname);
-      return names.filter((x, i) => names.indexOf(x) !== i).join(' ');
+      const all = (await c.keys()).filter((k) => /\?v=/.test(k.url)).map((k) => k.url.replace(location.origin, ''));
+      const names = all.map((x) => x.replace(/\?.*/, ''));
+      return all.filter((x, i) => names.indexOf(names[i]) !== names.lastIndexOf(names[i])).join(' ');
     });
     check(!twice, `2c. one version of each file is kept: ${twice || 'yes'}`);
     await p.waitForTimeout(3000);

@@ -3,7 +3,7 @@ name: RELAY-ORDER a list of relays is an order, not a race
 # local relays, engine in the page and in a Worker, WebKit and Chromium.
 on:
   pull_request:
-    paths: ['tests/relay-order.mjs', '.github/workflows/relay-order.yml', 'tools/patch-unkernel-relay.mjs', 'vendor/unkernel/**/*.mjs', 'unkernel.js']
+    paths: ['tests/relay-order.mjs', '.github/workflows/relay-order.yml', 'tools/patch-unkernel-relay.mjs', 'vendor/unkernel/**/*.mjs', 'unkernel.js', 'uk-*.js']
   workflow_dispatch:
 concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
   group: relay-order-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}

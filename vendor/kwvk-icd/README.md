@@ -2,7 +2,7 @@
 
 `libvulkan_kw.so` is the Vulkan driver (ICD) that guest programs load. It sends their Vulkan calls to the page's WebGPU renderer.
 
-- **Source:** the unkernel engine's [`vk/icd`](https://github.com/pithings/unkernel/tree/8c60aa603a3e57e385b2abc7217702faf9a6cf81/vk/icd), at the engine version InkShell vendors (8c60aa6, which is the same `vk/icd` as upstream 580e63d), plus `vk-scan.patch`, `vk-dedicated.patch`, `vk-scan2.patch`, `vk-json.patch`, `vk-bin.patch`, `vk-hot.patch`, `vk-hot2.patch`, `vk-hot3.patch`, `vk-submit-stats.patch` and `vk-win.patch`.
+- **Source:** the unkernel engine's [`vk/icd`](https://github.com/pithings/unkernel/tree/8c60aa603a3e57e385b2abc7217702faf9a6cf81/vk/icd), at the engine version InkShell vendors (8c60aa6, which is the same `vk/icd` as upstream 580e63d), plus `vk-scan.patch`, `vk-dedicated.patch`, `vk-scan2.patch`, `vk-json.patch`, `vk-bin.patch`, `vk-hot.patch`, `vk-hot2.patch`, `vk-hot3.patch`, `vk-submit-stats.patch`, `vk-win.patch` and `vk-lost.patch`.
 - **License:** GPL-2.0-or-later (`LICENSE`). This is part of the GPL engine, kept in its own folder apart from InkShell's MIT code.
 - **Owner's decision (21/12):** "Faça essa parte sem precisar dos autores".
 
@@ -149,7 +149,17 @@ How much may be on its way to the page before a write waits: the smaller of the 
 
 - `KWVK_WIN=N` (MiB, at most 16; 0 = the default) or `kw.vkwin=N` on the kernel's command line (the page's `?vkwin=N`, which also raises the page's end) sets `SO_VM_SOCKETS_BUFFER_MAX_SIZE` and `SO_VM_SOCKETS_BUFFER_SIZE` before the connect. Without them no option is set.
 - With `KWVK_STATS=1`, the `kwvk submit vsock` line ends with the window this end really has (`getsockopt`).
-- `KWVK_WIN_AB=1` (with the stats, for measuring) switches between the asked window and 256 KiB about every second, in one running program, and prints one `kwvk turn` line for each. Each turn ends with a round trip, so the page has done its frames. That also avoids a hang: the page reports its progress only when the window it knows runs low, so a window made smaller while data is on its way would wait for good.
+- **Bound:** what is on its way waits in the page's memory, and neither the page nor the ICD limits how many programs there are. So at most 4 connections at a time, in the whole guest, get the larger window (`KW_WIN_SLOTS`); the others keep 256 KiB. A slot is an abstract socket name, which the kernel frees even after `kill -9`. This bounds programs that use this driver. A program that opens vsock connections of its own can still fill the page's window on each of them, as before with 256 KiB.
+- `KWVK_WIN_AB="256 1024 2048 4096"` (KiB, with the stats, for measuring) gives each window a turn of half a second in one running program, in an order that changes every round (each window at each place and after each other one), and prints one `kwvk turn` line for each. Each turn ends with a round trip, so the page has done its frames. That also avoids a hang: the page reports its progress only when the window it knows runs low, so a window made smaller while data is on its way would wait for good.
+- The turn line also has `done` (from a submit to the page's GPU being done with it) and `inflight` (submits sent in that time), measured on every fourth submit by a thread that waits for the page's answer.
+- **What limits frames in flight:** submits with a fence, 8 (`KW_INFLIGHT`); a program that presents, one frame, because `vkQueuePresentKHR` waits for the page's answer, whatever the window; submits with neither, only the window.
+
+## What vk-lost.patch changes (item VK-LOST-HANG)
+
+- `vkCreateBuffer` sends nothing. The page makes the GPU buffer when the buffer gets its memory (`vkBindBufferMemory`), and `vkDestroyBuffer` tells the page only about a buffer it has.
+- **Why:** in Vulkan a buffer without memory takes none, but WebGPU takes it at once. The CTS case `api.object_management.max_concurrent.buffer_storage_large` makes 2048 buffers of 16 MiB and binds none: 32 GiB. Chromium's GPU process has 16 GiB of addresses for this, so it ended, and every Vulkan program in the page lost its device.
+- **Waiting after a loss** needed no change here: all waits already gave `VK_ERROR_DEVICE_LOST`. The endless wait was in the page (`tools/patch-unkernel-vk.mjs`: no time limit on the browser's answer to a new program).
+- **Test:** `tests/vk-lost.mjs`.
 
 ## Build
 

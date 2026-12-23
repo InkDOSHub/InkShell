@@ -4,16 +4,18 @@
 //   node tools/style.mjs check  [base]   compare with base (default origin/main); old problems may stay, new ones may not
 //   node tools/style.mjs format FILE...  format files
 //   node tools/style.mjs same   [base]   prove that a formatting change does not change the code
+//   node tools/style.mjs big             list the served files and functions that are too big; it only reports
 //
 // Every rule compares a file with its older version, so there is no list of exceptions to keep: the count of old
 // problems can only go down.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
 const MAX_LINE = 160;
 const MAX_FUNCTION = 100;
+const MAX_FILE = 600;
 const BIOME = /schemas\/([\d.]+)\//.exec(readFileSync('biome.json', 'utf8'))[1];
 const BIOME_FILE = resolve('tools/node_modules/.bin/biome');
 const TOOLS = [`@biomejs/biome@${BIOME}`, 'acorn@8.15.0', 'esbuild@0.25.12'];
@@ -46,8 +48,8 @@ function longLines(code) {
   return all.filter(({ text }) => text.length > MAX_LINE);
 }
 
-// Lines of a function without the lines of the functions inside it: a function that only holds others is not long.
-async function longFunctions(code) {
+// Every function with its lines in all, and its own lines: those without the lines of the functions inside it.
+async function functionsIn(code) {
   const { parse } = await import('acorn');
   const found = [];
   const lines = (node) => node.loc.end.line - node.loc.start.line + 1;
@@ -56,7 +58,8 @@ async function longFunctions(code) {
     if (!node || typeof node.type !== 'string') return;
     let owner = parentFunction;
     if (/Function/.test(node.type)) {
-      owner = { name: node.id?.name || name || 'no name', line: node.loc.start.line, own: lines(node) };
+      const all = lines(node);
+      owner = { name: node.id?.name || name || 'no name', line: node.loc.start.line, all, own: all };
       if (parentFunction) parentFunction.own -= owner.own - 1;
       found.push(owner);
     }
@@ -74,17 +77,39 @@ async function longFunctions(code) {
     tree = parse(code, { ...options, sourceType: 'script' });
   }
   visit(tree, null, '');
-  return found.filter((f) => f.own > MAX_FUNCTION).map((f) => ({ line: f.line, text: `${f.name}, ${f.own} lines` }));
+  return found;
+}
+
+// A function that only holds others is not long, so this rule counts its own lines.
+async function longFunctions(code) {
+  const long = (await functionsIn(code)).filter((f) => f.own > MAX_FUNCTION);
+  return long.map((f) => ({ line: f.line, text: `${f.name}, ${f.own} lines` }));
+}
+
+// app.js and app/*.js are plain scripts that share their top-level names, so a name declared in one of them is known in all.
+const isPageScript = (file) => file === 'app.js' || /^app\/[\w-]+\.js$/.test(file);
+
+async function sharedNames() {
+  const { parse } = await import('acorn');
+  const files = ['app.js', ...readdirSync('app').map((name) => `app/${name}`)].filter(isPageScript);
+  return files.flatMap((file) =>
+    parse(readFileSync(file, 'utf8'), { ecmaVersion: 'latest' }).body.flatMap((node) => {
+      if (node.type === 'FunctionDeclaration') return [node.id.name];
+      return node.type === 'VariableDeclaration' ? node.declarations.map((d) => d.id.name).filter(Boolean) : [];
+    }),
+  );
 }
 
 // The linter prints a file it gets on stdin, not its findings, so it gets a copy of the file.
-function lintErrors(file, code) {
+async function lintErrors(file, code) {
   const folder = mkdtempSync(join(tmpdir(), 'style-'));
   try {
     const copy = join(folder, file);
     mkdirSync(dirname(copy), { recursive: true });
     writeFileSync(copy, code);
-    copyFileSync('biome.json', join(folder, 'biome.json'));
+    const config = JSON.parse(readFileSync('biome.json', 'utf8'));
+    if (isPageScript(file)) config.javascript.globals.push(...(await sharedNames()));
+    writeFileSync(join(folder, 'biome.json'), JSON.stringify(config));
     const options = ['--reporter=json', '--max-diagnostics=none', '--diagnostic-level=error'];
     const { stdout, stderr, error } = spawnSync(BIOME_FILE, ['lint', ...options, file], { ...BIG_OUTPUT, cwd: folder });
     if (error || !stdout.startsWith('{')) throw error || new Error(`no answer from the linter for ${file}:\n${stderr}`);
@@ -135,7 +160,7 @@ async function check(base) {
       await longFunctions(tidyNow),
       before === null ? [] : await longFunctions(tidyBefore),
     );
-    compare('linter errors', lintErrors(file, now), before === null ? [] : lintErrors(file, before));
+    compare('linter errors', await lintErrors(file, now), before === null ? [] : await lintErrors(file, before));
   }
   report(`${files.length} changed files checked`, problems);
 }
@@ -149,6 +174,36 @@ async function same(base) {
     if ((await small(now)) !== (await small(before))) problems.push(`${file}: the code is not the same`);
   }
   report(`${files.length} changed scripts compared after removing spaces and comments`, problems);
+}
+
+// The site serves the whole repository; these are the files that the page and its workers load as code.
+const isServed = (file) => /^(app\/)?[\w-]+\.(js|css|html)$/.test(file);
+
+// Counted as the formatter writes the file, so that long lines do not hide a big function.
+async function big() {
+  const files = git('ls-files').split('\n').filter(isServed);
+  const bigFiles = [];
+  const bigFunctions = [];
+  for (const file of files) {
+    const onDisk = readFileSync(file, 'utf8');
+    const code = isScript(file) ? format(file, onDisk) : onDisk;
+    const count = code.split('\n').length - 1;
+    if (count > MAX_FILE) bigFiles.push({ file, count });
+    if (!isScript(file)) continue;
+    for (const f of await functionsIn(code)) if (f.all > MAX_FUNCTION) bigFunctions.push({ file, ...f });
+  }
+  console.log(`Files over ${MAX_FILE} lines:`);
+  for (const { file, count } of bigFiles.sort((a, b) => b.count - a.count)) console.log(`${count}  ${file}`);
+  console.log(`\nFunctions over ${MAX_FUNCTION} lines (in brackets: without the functions inside):`);
+  for (const { file, line, name, all, own } of bigFunctions.sort((a, b) => b.all - a.all)) {
+    console.log(`${all} (${own})  ${file}:${line}  ${name}`);
+  }
+  const alsoAlone = bigFunctions.filter((f) => f.own > MAX_FUNCTION).length;
+  console.log('=== SUMMARY ===');
+  console.log(`BIG: ${files.length} served files, ${bigFiles.length} over ${MAX_FILE} lines (less is better)`);
+  console.log(
+    `BIG: ${bigFunctions.length} functions over ${MAX_FUNCTION} lines, ${alsoAlone} without the functions inside`,
+  );
 }
 
 function report(what, problems) {
@@ -169,6 +224,7 @@ if (command === 'setup') {
   process.exitCode = 1;
 } else if (command === 'check') await check(rest[0] || 'origin/main');
 else if (command === 'same') await same(rest[0] || 'origin/main');
+else if (command === 'big') await big();
 else if (command === 'format' && rest.length)
   for (const file of rest) writeFileSync(file, format(file, readFileSync(file, 'utf8')));
-else console.log('Use: node tools/style.mjs setup | check [base] | same [base] | format FILE...');
+else console.log('Use: node tools/style.mjs setup | check [base] | same [base] | big | format FILE...');

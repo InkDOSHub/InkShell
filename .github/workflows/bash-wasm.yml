@@ -3,7 +3,7 @@ name: BASH-WASM bash as WebAssembly
 # "apk add bash" from the catalog, bash features with known outputs, loop and $(...) times next to /bin/sh. tests/bash-wasm.mjs. [Node]
 on:
   push:
-    paths: ['tests/bash-wasm.mjs', '.github/workflows/bash-wasm.yml', 'overlay/etc/inksoc/wasm-catalog', 'wasi.js', 'wasi-worker.js', 'inkwasi-worker.js']
+    paths: ['tests/bash-wasm.mjs', '.github/workflows/bash-wasm.yml', 'overlay/etc/inksoc/wasm-catalog', 'wasi.js', 'wasi-*.js', 'inkwasi-worker.js']
   workflow_dispatch:
 env:
   UK_VERSION: 0.3.0-261211-8c60aa6
