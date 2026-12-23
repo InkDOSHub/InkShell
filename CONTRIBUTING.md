@@ -69,7 +69,7 @@ Every test starts with a comment that says what it checks and how to run it, and
 | offline use | `sw.js` |
 | windows and graphics | `wl.js`, `uk-graphics.js` |
 | measurements and what the page knows about the device | `uk-measure.js` |
-| the monitor panel, `inkvideo`, `dl`, `js` | `monitor.js`, `inkvideo.js`, `dl.js`, `js.js` and `js-modules.js` |
+| the monitor panel, `inkvideo`, `dl`, `js` | `monitor.js`, `inkvideo.js` (the command; `inkvideo-read.js` and `inkvideo-write.js`: the files), `dl.js`, `js.js` and `js-modules.js` |
 | commands and files added to Alpine | `overlay/`, then run `sh overlay/build.sh` |
 | the WebAssembly builds of tools | `tools/wasm-tools/` |
 | a test, or when it runs | `tests/`, `.github/workflows/` |

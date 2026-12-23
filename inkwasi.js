@@ -12,7 +12,7 @@
 // SharedArrayBuffer (Node, cross-origin isolated pages); on a page that is not isolated the program
 // runs in wasi-worker.js and its calls go through the service worker (sw.js, "__wasi?s=SID") to the
 // BroadcastChannel this host listens on (opts.sid), the same path the old engine uses.
-import { cwdSlot, fastKey, KNOWN, unpack, pack, jsProgram } from './wasi.js?v=62';
+import { cwdSlot, fastKey, KNOWN, unpack, pack, jsProgram } from './wasi.js?v=64';
 
 export const INKWASI_PORT = 1031;
 const BUFSZ = 2 << 20; // the guest buffer's size (inkwasi.c BUFSZ): most a call may carry either way
@@ -536,7 +536,7 @@ async function runShared(prog, start, srv) {
 
 /** Runs `prog` in wasi-worker.js, its calls through the service worker to this host's BroadcastChannel (pages that are not isolated). */
 function runViaServiceWorker(prog, start, srv) {
-  const w = new Worker(srv.opts.wasiWorkerUrl || 'wasi-worker.js?v=136', { type: 'module' });
+  const w = new Worker(srv.opts.wasiWorkerUrl || 'wasi-worker.js?v=138', { type: 'module' });
   prog.runner = w;
   w.onmessage = (e) => prog.onMessage(e.data);
   w.onerror = (e) => {
@@ -631,7 +631,7 @@ function listenServiceWorker(srv) {
  * behind an apk stub, from the page's own site).
  */
 // OFFLINE-WORKER: the page names it in its service worker keep list, so programs start offline on the next visit
-export const WORKER_URL = new URL('./inkwasi-worker.js?v=41', import.meta.url); // a URL (node:worker_threads needs one)
+export const WORKER_URL = new URL('./inkwasi-worker.js?v=43', import.meta.url); // a URL (node:worker_threads needs one)
 
 export function serveInkWasi(vsock, opts = {}) {
   const port = opts.port || INKWASI_PORT;

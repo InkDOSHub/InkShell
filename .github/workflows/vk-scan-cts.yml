@@ -29,7 +29,9 @@ jobs:
         run: node --check tests/vk-cts.mjs
       - name: Playwright 1.65.1 (Chromium)
         timeout-minutes: 12
-        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps chromium'
+        uses: ./.github/actions/playwright
+        with:
+          browsers: chromium
       - name: VK-CTS groups, write tracking ${{ matrix.track }} [CI-Chromium]
         timeout-minutes: 280
         env:

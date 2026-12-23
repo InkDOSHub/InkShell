@@ -643,7 +643,7 @@ class HandleFile {
   async base(off, len) {
     // the folder's bytes (snapshot size), without dirty data
     if (this.sync) {
-      const n = Math.max(0, Math.min(len, this.snap.size - off));
+      const n = Math.max(0, Math.min(len, this.size - off)); // written straight to the file: the snapshot is older
       const b = new Uint8Array(n);
       if (n) this.sync.read(b, { at: off });
       return b;
@@ -744,7 +744,9 @@ class HandleFile {
     if (!this.dirty.size && !this.trunc && this.size === this.fh._size) return;
     const w = await this.fh.createWritable({ keepExistingData: true });
     try {
-      if (this.trunc || this.size !== this.snap.size) await w.write({ type: 'truncate', size: this.size });
+      // cut to the shortest size it had first: a file cut and then grown must have zeros there, not its old bytes
+      if (this.trunc) await w.write({ type: 'truncate', size: this.snap.size });
+      if (this.size !== this.snap.size) await w.write({ type: 'truncate', size: this.size });
       for (const e of [...this.dirty.keys()].sort((a, b) => a - b)) {
         const n = Math.min(EXT, this.size - e * EXT);
         if (n <= 0) continue;

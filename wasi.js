@@ -143,7 +143,7 @@ export function runWasi(x, pid, opts = {}) {
  *  (e.g. /usr/local/libexec/inkvideo-webcodecs = "inkvideo"); it runs as JS with the same calls. */
 const JS = {
   dl: () => import('./dl.js?v=2'),
-  inkvideo: () => import('./inkvideo.js?v=3'),
+  inkvideo: () => import('./inkvideo.js?v=4'),
   js: () => import('./js.js?v=3'),
 };
 export function jsProgram(bytes) {
