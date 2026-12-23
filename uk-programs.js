@@ -51,7 +51,7 @@ export async function keepFiles(shaKeep) {
                 WORKER_URL.href,
                 // a program's Worker asks for these by itself, the page never does
                 ...[
-                  'inkwasi-worker.js?v=48',
+                  'inkwasi-worker.js?v=49',
                   'wasi-worker.js?v=142',
                   'dl.js?v=3',
                   'inkvideo.js?v=5',

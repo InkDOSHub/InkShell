@@ -24,7 +24,7 @@ import { listenServiceWorker } from './inkwasi-sw.js?v=3';
 export const INKWASI_PORT = 1031;
 // OFFLINE-WORKER: the page names it in its service worker keep list, so programs start offline on the next visit
 export const WORKER_URL = isNode
-  ? new URL('./inkwasi-worker.js?v=48', import.meta.url) // a URL (node:worker_threads needs one)
+  ? new URL('./inkwasi-worker.js?v=49', import.meta.url) // a URL (node:worker_threads needs one)
   : new URL('./inkwasi-start.js?v=1', import.meta.url);
 
 // TERM-SNAP diagnostics: the running programs (JSON of stats lists them): how far each got
