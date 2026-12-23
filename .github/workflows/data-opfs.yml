@@ -3,22 +3,17 @@ on:
   workflow_dispatch:
 jobs:
   diag:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: '534 worker-start', ref: dfe87b771256f92c204fbcc2fdbabb4ba7f2c738, run: 'node tests/worker-start.mjs' }
-          - { name: '535 worker-start', ref: 023cc1a5d0fb3a58e4cb10af6a6cc3216839e05d, run: 'node tests/worker-start.mjs' }
-          - { name: '535 move-cut', ref: 023cc1a5d0fb3a58e4cb10af6a6cc3216839e05d, run: 'node tests/move-cut.mjs' }
-    name: webkit ${{ matrix.name }}
+    name: webkit 538 python3
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
-        with: { ref: '${{ matrix.ref }}' }
+        with: { ref: '02a40a9f48d5593f10f61afd738b16069d74759f' }
+      - uses: actions/checkout@v5
+        with: { path: diag }
       - uses: actions/setup-node@v5
         with: { node-version: 24 }
       - uses: ./.github/actions/playwright
         with: { browsers: webkit }
-      - env: { BROWSER: webkit, ROUNDS: '150' }
-        run: timeout 1500 ${{ matrix.run }}
+      - env: { BROWSER: webkit, ROUNDS: '40' }
+        run: cp diag/tests/py-page.mjs tests/ && rm -rf diag && timeout 1500 node tests/py-page.mjs
