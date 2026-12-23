@@ -27,15 +27,15 @@ import {
   checkSwapDisk,
   removeSwapOnLeaving,
   clearMovedIdb,
-} from './uk-disk.js?v=7';
-import { PATH, noSupport, TESTPAGE, pageYields, GFXTEST, mirrorFetch, UK_VERSION } from './uk-env.js?v=5';
-import { mountFolder, fileJob } from './uk-files.js?v=7';
-import { rememberGraphics, shaderErrors, watchPipelines, setUpVulkan, startWindows } from './uk-graphics.js?v=9';
-import { findDistro, bootKernel } from './uk-kernel.js?v=7';
-import { makeStepProf, startGcProbe, chooseTailCalls, hostMemory, putGfxtest } from './uk-measure.js?v=6';
-import { storeSend, storeDo, setUpPrograms, keptModules, keepFiles, storePump } from './uk-programs.js?v=21';
+} from './uk-disk.js?v=8';
+import { PATH, noSupport, TESTPAGE, pageYields, GFXTEST, mirrorFetch, UK_VERSION } from './uk-env.js?v=6';
+import { mountFolder, fileJob } from './uk-files.js?v=8';
+import { rememberGraphics, shaderErrors, watchPipelines, setUpVulkan, startWindows } from './uk-graphics.js?v=10';
+import { findDistro, bootKernel } from './uk-kernel.js?v=8';
+import { makeStepProf, startGcProbe, chooseTailCalls, hostMemory, putGfxtest } from './uk-measure.js?v=7';
+import { storeSend, storeDo, setUpPrograms, keptModules, keepFiles, storePump } from './uk-programs.js?v=22';
 import { askTokenEarly, chooseRelay } from './uk-relay.js?v=3';
-import { offerSavedSession, loadSavedSession, snapDrop, tellRestored, saveOnLeaving } from './uk-session.js?v=6';
+import { offerSavedSession, loadSavedSession, snapDrop, tellRestored, saveOnLeaving } from './uk-session.js?v=7';
 
 const BUILD = (/v=(\d+)/.exec(import.meta.url) || [])[1] || '?';
 
@@ -337,7 +337,7 @@ function kernelUp(host, start) {
     () => programsReady(host, start, me, myLock),
     (e) => programsFailed(host, me, e),
   );
-  setupP.then(() => readEngineVersion(host, start));
+  setupP.then(() => readEngineVersion(host));
   tellRestored(host, start);
   Promise.all([setupP, start.hubLine]).then(
     () => freshPrompt(host, start, me),
@@ -357,18 +357,16 @@ function kernelUp(host, start) {
 }
 
 // for the tests; after the programs are set up, so that it does not take a connection from the start
-function readEngineVersion(host, start) {
-  if (start.engine === 'jit2')
-    fetch('vendor/unkernel-jit2/VERSION?v=3')
-      .then((r) => r.text())
-      .then((v) => {
-        host.info.jit2 = v.trim();
-      })
-      .catch(() => {});
+function readEngineVersion(host) {
+  fetch('vendor/unkernel-jit2/VERSION?v=3')
+    .then((r) => r.text())
+    .then((v) => {
+      host.info.jit2 = v.trim();
+    })
+    .catch(() => {});
 }
 
 function tellKernelUp(host, start) {
-  host.info.engine = start.engine;
   host.info.bootStep = 'kernel up';
   host.info.vm = host.vm;
   host.info.vk = host.query.get('vk') === '1';
@@ -450,8 +448,8 @@ function programsReady(host, start, me, myLock) {
       } catch (e) {}
     if (host.info.dataOpfs && !host.info.dataNotAttached) clearMovedIdb();
     keptModules(host).then(
-      (shas) => keepFiles(start.engine, shas),
-      () => keepFiles(start.engine),
+      (shas) => keepFiles(shas),
+      () => keepFiles(),
     );
   }
   if (host.wasi && host.vm === me) {
@@ -579,4 +577,4 @@ function diskError(host, i, e) {
 
 // what app.js and the tests take from here
 export { relayFromQuery, pickRelay, relayWithToken, tokenizeRelays, relayLabel } from './uk-relay.js?v=3';
-export { swapFailNotice, dataLostNotice } from './uk-disk.js?v=7';
+export { swapFailNotice, dataLostNotice } from './uk-disk.js?v=8';

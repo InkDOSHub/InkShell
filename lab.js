@@ -16,10 +16,8 @@ const KEY = 'inkshell-lab',
   MAX_DEATHS = 4,
   MAX_RELOADS = 3;
 const COMMON = 'data=0&ukworker=1'; // ukworker=1: the engine in a Worker, as Safari has it with the saved disk
-const JIT1 = '&jit2=0', // the address wins over Settings
-  JIT2 = '&jit2=1',
-  TAIL = '&jit2=0&jittail=auto',
-  GFX = '&jit2=0&vk=1&vkwin=4';
+const TAIL = '&jittail=auto',
+  GFX = '&vk=1&vkwin=4';
 
 // ---- the tests: guest scripts for `sh`, run as root; `limit` in seconds, for the test alone (BOOT_S for the start)
 const BOOT_S = 180;
@@ -78,31 +76,30 @@ const TESTS = {
 };
 // [test, name of the setting, page query]. The same setting never runs twice in a row: the device gets warmer with time
 const PROG = [
-    ['programs', 'default', JIT1],
-    ['programs', 'jit2', JIT2],
+    ['programs', 'default', ''],
     ['programs', 'jittail', TAIL],
   ],
   RB = [
-    ['realbench', 'default', JIT1],
-    ['realbench', 'jit2', JIT2],
+    ['realbench', 'default', ''],
+    ['realbench', 'jittail', TAIL],
   ];
 const LISTS = {
   1: {
     name: 'full',
-    min: 15,
+    min: 12,
     mb: 350,
     runs: [...PROG, ...RB, ...PROG, ...RB, ...PROG, ['graphics', 'vkwin 4', GFX], ['graphics', 'vkwin 4', GFX]],
   },
-  short: { name: 'short', min: 6, mb: 150, runs: [...PROG, ...RB, ['graphics', 'vkwin 4', GFX]] },
+  short: { name: 'short', min: 5, mb: 150, runs: [...PROG, ...RB, ['graphics', 'vkwin 4', GFX]] },
   tiny: {
     name: 'tiny',
     min: 1,
     runs: [
-      ['quick', 'default', JIT1],
-      ['quick', 'jit2', JIT2],
-      ['hang', 'default', JIT1],
-      ['quick', 'default', JIT1],
-      ['quick', 'jit2', JIT2],
+      ['quick', 'default', ''],
+      ['quick', 'jittail', TAIL],
+      ['hang', 'default', ''],
+      ['quick', 'default', ''],
+      ['quick', 'jittail', TAIL],
     ],
   },
 };
@@ -171,8 +168,8 @@ function lost(s) {
   return false;
 }
 
-// ---- the browser's cache: programs and engines only the lab needed go away again
-const LABONLY = /[?&]sha=|\/unkernel-jit2\/|\/bench\/|kwvk/;
+// ---- the browser's cache: programs only the lab needed go away again
+const LABONLY = /[?&]sha=|\/bench\/|kwvk/;
 const cached = async () => {
   try {
     const c = await caches.open(CACHE);
@@ -232,14 +229,8 @@ export function report(s) {
     by.get(k).push(r);
     if (r.engine) (engines[set] = engines[set] || new Set()).add(r.engine);
   }
-  // the proof that another kernel really ran: ?jit2=1 in the address alone proves nothing
+  // which kernel really ran
   for (const [set, e] of Object.entries(engines)) L.push(`engine ${set}: ${[...e].join(' + ')}`);
-  if (engines.jit2 && engines.default)
-    L.push(
-      [...engines.jit2].some((x) => engines.default.has(x))
-        ? 'ENGINE NOT PROVEN: jit2 and default ran the same kernel'
-        : 'engine proven: jit2 is another kernel',
-    );
   const base = {};
   for (const [k, rs] of by) {
     const [t, set] = k.split('|'),

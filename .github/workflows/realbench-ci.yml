@@ -6,7 +6,7 @@ on:
     branches: ['claude/**']
     paths: ['tests/real-headers.mjs', 'tests/realbench-ci.mjs', '.github/workflows/realbench-ci.yml', 'overlay/usr/local/bin/realbench', 'overlay/etc/inksoc/wasm-catalog']
   workflow_call: # nightly.yml
-  workflow_dispatch: # with queries: engines compared on one machine (tests/fullcheck.mjs), e.g. 'jit2=0 jit2=1'
+  workflow_dispatch: # with queries: engines compared on one machine (tests/fullcheck.mjs), e.g. 'default kwemu=ldarc=0'
     inputs:
       queries: { description: 'page queries, space between; empty = one plain run', default: '' }
       reps: { description: 'rounds per query, engines interleaved', default: '3' }

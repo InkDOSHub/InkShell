@@ -10,7 +10,7 @@ hidden line, and the next night reads them back (only from comments written by t
 | compat | `compat-score.yml`: everyday commands that work, plain and after `apk add` | bigger |
 | realbench | `realbench-ci.yml`: total time / native Alpine on the same runner | smaller |
 | CTS pass | `vk-cts-full.yml`: passed / supported cases, over the shards that gave a result | bigger |
-| RAW-SET | `raw-set.yml`: unmodified Alpine programs / native, geometric mean, default engine → `?jit2=1` | smaller |
+| RAW-SET | `raw-set.yml`: unmodified Alpine programs / native, geometric mean (until 23/12 two numbers: the old engine → JIT2) | smaller |
 | vkmark | `raw-set.yml`: frames per second in the guest, geometric mean, default engine | bigger |
 | worse | numbers worse than on every earlier night compared | smaller |
 
