@@ -41,7 +41,7 @@ function ukEngine() {
     },
     { once: true },
   );
-  import('./unkernel.js?v=362').then(
+  import('./unkernel.js?v=363').then(
     async (mod) => {
       ss((s) => s.removeItem('uk-import-retry'));
       const t = dead ? null : await tails.start();

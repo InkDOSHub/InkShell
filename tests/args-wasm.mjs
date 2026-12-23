@@ -47,7 +47,13 @@ export const ARGS_WASM = Uint8Array.from([
   ...section(2, vec([from('args_sizes_get', 0), from('args_get', 0), from('fd_write', 1)])),
   ...section(3, vec([[2]])),
   ...section(5, vec([[0, 64]])),
-  ...section(7, vec([[...text('memory'), 2, 0], [...text('_start'), 0, 3]])),
+  ...section(
+    7,
+    vec([
+      [...text('memory'), 2, 0],
+      [...text('_start'), 0, 3],
+    ]),
+  ),
   ...section(10, vec([[...u(body.length), ...body]])),
   ...section(11, vec([[0, ...constant(24), 0x0b, ...text('<>')]])),
 ]);
