@@ -4,7 +4,7 @@ name: AS2 gawk on unkernel
 on:
   push:
     branches: ['claude/**']
-    paths: ['wasi.js', 'wasi-*.js', 'tests/as2-gawk.mjs', '.github/workflows/as2-gawk.yml', 'overlay/etc/inksoc/wasm-catalog']
+    paths: ['wasi.js', 'wasi-*.js', 'tests/as2-gawk.mjs', 'tests/alpine-pkg.sh', '.github/workflows/as2-gawk.yml', 'overlay/etc/inksoc/wasm-catalog']
   workflow_dispatch:
 env:
   UK_VERSION: 0.3.0-261211-8c60aa6
@@ -25,6 +25,8 @@ jobs:
         run: node --check wasi.js && node --check tests/as2-gawk.mjs
       - name: catalog files (sha256 checked) + overlay into the mount folder
         run: timeout 300 sh tests/m3-prep.sh $RUNNER_TEMP/m3 gawk
+      - name: Alpine's own gawk, for the comparison
+        run: timeout 300 sh tests/alpine-pkg.sh $RUNNER_TEMP/m3 gawk
       - name: tools in the guest
         # run outside the checkout: the repo has an alpine/ folder
         run: |
