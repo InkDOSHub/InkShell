@@ -15,11 +15,11 @@
 // The parts: inkwasi-link.js (the connection), inkwasi-module.js (finding and compiling a program), inkwasi-program.js (a running
 // program), inkwasi-run.js and inkwasi-sw.js (its Worker, with and without shared memory), inkwasi-prof.js (measuring).
 import { Link, Reader } from './inkwasi-link.js?v=2';
-import { findModule, fromMirror, kept, stubOf } from './inkwasi-module.js?v=2';
+import { findModule, fromMirror, kept, stubOf } from './inkwasi-module.js?v=3';
 import { profStart } from './inkwasi-prof.js?v=1';
 import { Program } from './inkwasi-program.js?v=3';
 import { isNode } from './inkwasi-run.js?v=3';
-import { listenServiceWorker } from './inkwasi-sw.js?v=2';
+import { listenServiceWorker } from './inkwasi-sw.js?v=3';
 
 export const INKWASI_PORT = 1031;
 // OFFLINE-WORKER: the page names it in its service worker keep list, so programs start offline on the next visit
