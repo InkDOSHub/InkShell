@@ -91,6 +91,7 @@ The files in `app/` are plain scripts, not modules: they share their top-level n
 node tools/style.mjs setup          # once
 node tools/style.mjs check          # what your branch changed against main
 node tools/style.mjs format FILE    # format a file
+node tools/style.mjs big            # served files over 600 lines, functions over 100 (a report, never red)
 ```
 
 Older files do not follow the rules yet. The check only refuses **new** problems, so you do not have to repair what was there. Do not format an old file in the same pull request as a change: formatting has its own pull requests, and `node tools/style.mjs same` proves that they do not change the code. After such a pull request is merged, add its commit to `.git-blame-ignore-revs`, so that the blame view skips it.
