@@ -29,11 +29,13 @@ const srv = http.createServer((req, res) => {
 }).listen(PORT);
 const checks = []; let err = '';
 const ok = (name, pass, info) => { checks.push({ name, pass: !!pass, info }); console.log(`${pass ? 'OK  ' : 'FAIL'} ${name}: ${info}`); };
-const args = WK ? [] : MODE === 'nogpu' ? ['--disable-features=WebGPU,Vulkan', '--disable-gpu'] : ['--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader', '--ignore-gpu-blocklist'];
+const GPU_ARGS = ['--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader', '--ignore-gpu-blocklist'];
+const args = WK ? [] : MODE === 'nogpu' ? ['--disable-features=WebGPU,Vulkan', '--disable-gpu'] : GPU_ARGS;
 const ctx = await (WK ? pw.webkit : pw.chromium).launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 'vk-')), { headless: process.env.HEADED !== '1', viewport: { width: 1200, height: 900 }, args, ...(process.env.PW_CHANNEL ? { channel: process.env.PW_CHANNEL } : {}) });
 const p = ctx.pages()[0] || await ctx.newPage();
 const vkLog = [], vkGets = []; // VK-DEFAULT: the Vulkan parts the page fetched
-p.on('request', (q) => { if (/kwvk-naga\.wasm|libvulkan_kw\.so|_chunks\/vk-(host|shader)\.mjs/.test(q.url())) vkGets.push(q.url().replace(/^.*\//, '').replace(/\?.*/, '')); });
+const VK_PART = /kwvk-naga\.wasm|libvulkan_kw\.so|_chunks\/vk-(host|shader)\.mjs/;
+p.on('request', (q) => { if (VK_PART.test(q.url())) vkGets.push(q.url().replace(/^.*\//, '').replace(/\?.*/, '')); });
 p.on('console', (m) => { const t = m.text(); if (/\bvk\b/.test(t)) { vkLog.push(t); console.log('LOG', t.slice(0, 240)); } });
 p.on('pageerror', (e) => console.log('PAGEERR', String(e).slice(0, 200)));
 p.on('dialog', (d) => d.accept().catch(() => {}));
@@ -59,7 +61,7 @@ try {
   info.pageWebGPU = gpu;
   if (DEF) {
     await p.waitForTimeout(8000); // the explicit ?vk=1 fetches its parts 6 s after the start
-    const before = await p.evaluate(() => { const b = term.buffer.active; let s = ''; for (let i = 0; i < b.length; i++) s += (b.getLine(i)?.translateToString(true) || '') + '\n'; return s; });
+    const before = await screen();
     const vkLines = before.split('\n').filter((l) => /\[(host|vk)\]|kwvk|WebGPU/.test(l));
     ok('on by default: Vulkan is on (no ?vk)', await p.evaluate(() => window.__uk.vk === true), `__uk.vk, page WebGPU: ${gpu}`);
     ok('on by default: nothing of Vulkan fetched before the first Vulkan program', vkGets.length === 0, vkGets.join(', ') || 'none');
@@ -77,7 +79,8 @@ try {
   if (MODE === 'default') {
     await p.waitForFunction(() => !!window.__uk.vkIcd, null, { timeout: 60000 }).catch(() => {});
     const icd = await p.evaluate(() => window.__uk.vkIcd || '');
-    ok('on by default: the write-tracking ICD is installed after the first Vulkan program', /rc=0/.test(icd), icd.replace(/\s+/g, ' ').slice(-80) || 'not installed');
+    ok('on by default: the write-tracking ICD is installed after the first Vulkan program', /rc=0/.test(icd),
+      icd.replace(/\s+/g, ' ').slice(-80) || 'not installed');
     info.vkFetched = vkGets.join(', ');
   }
   if (VK && MODE !== 'default') {
