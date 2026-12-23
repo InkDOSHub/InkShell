@@ -19,8 +19,8 @@ const PORT = +process.env.PORT || 8151;
 const ROUNDS = +process.env.ROUNDS || 6;
 const DELAYS = (process.env.DELAYS || '0,100').split(',').map(Number);
 // four sites, one machine; TURN moves them over the ports, so that no site always has the same one
-const DIR = process.env.DIR, TURN = +process.env.TURN || 0, RETURNS = 3;
-const NAMES = ['mainA', 'mainB', 'jit1', 'jit2'].map((_, i, a) => a[(i + TURN) % 4]);
+const DIR = process.env.DIR, TURN = +process.env.TURN || 0, RETURNS = 1;
+const NAMES = ['mainA', 'mainB', 'newA', 'newB'].map((_, i, a) => a[(i + TURN) % 4]);
 const SITES = Object.fromEntries(NAMES.map((n) => [n, path.join(DIR, n)]));
 const START_MS = 240000;
 // slower = the middle value is worse by more than this, and nearly every round agrees
@@ -170,7 +170,7 @@ const show = (list) =>
   `${Math.round(median(list))} (${Math.round(Math.min(...list))}-${Math.round(Math.max(...list))})`;
 
 
-delay = 100;
+delay = +process.env.DELAY;
 const all = [];
 for (let i = 0; i < ROUNDS; i++)
   for (let k = 0; k < 4; k++) {
@@ -182,7 +182,7 @@ for (let i = 0; i < ROUNDS; i++)
     all.push([site, m]);
   }
 console.log('=== SUMMARY ===');
-for (const n of ['mainA', 'mainB', 'jit1', 'jit2']) {
+for (const n of ['mainA', 'mainB', 'newA', 'newB']) {
   const v = all.filter(([s]) => s === n).map(([, m]) => m), ret = v.flatMap((m) => m.second);
   console.log(`${n}: first ${show(v.map((m) => m.first.prompt))}, return ${show(ret.map((t) => t.prompt))}, scripts on return ${show(ret.map((t) => t.engine))}`);
 }
