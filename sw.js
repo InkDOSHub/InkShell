@@ -31,7 +31,10 @@ function chan(sid) {
   }
   return c;
 }
-self.addEventListener('install', () => self.skipWaiting());
+// SW-SWITCH: no skipWaiting(). A new version of this file waits until the page is closed. When it took over at once, that was in the middle of
+// the page's start, and a file asked for at that moment could stay without an answer or an error for ever (Chromium: a program that never
+// started, /bin/sh stuck for 30 s; WebKit: item BOOT-LOAD in app.js). So a page can run for a while with the service worker of an older
+// version: what the two say to each other must stay the same. The first visit has nothing to wait for.
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', (e) => {
   const u = new URL(e.request.url);

@@ -3,7 +3,8 @@
 /* What the page knows about the device and the engine: the garbage probe (?ukgc=), the choice of the engine's tail calls and its
    proof (?jittail=), the device's memory pressure told to the guest, time per realbench step (?wasiprof=2), and the files of
    bench/gfxtest. */
-import { install as gcProbe } from './gcprobe.js?v=16';
+import { install as gcProbe } from './gcprobe.js?v=17';
+import { workerText } from './uk-worker-text.js?v=1';
 import { WEBKIT_UA, IOS_DEV, mirrorFetch, vulkanWindow } from './uk-env.js?v=6';
 
 // JIT-COST B2: ?jittail=N must prove itself. Runs in the page and, as text, in each engine Worker: whether this browser takes
@@ -271,23 +272,15 @@ export function chooseTailCalls(host) {
         ? 'on (?jittail=2)'
         : 'off';
     const proof = jt ? watchTailCalls(host) : ''; // only when asked
-    const B1 = window.Blob;
-    window.Blob = class extends B1 {
-      constructor(parts, opts) {
-        if (
-          Array.isArray(parts) &&
-          parts.length === 1 &&
-          typeof parts[0] === 'string' &&
-          parts[0].startsWith('/*unkernel-worker:')
-        ) {
-          const i = parts[0].indexOf('*/') + 2;
-          parts = [parts[0].slice(0, i) + `self.KW_JIT_TAIL='${tv}';` + proof + parts[0].slice(i)];
-          host.info.jitTailWorkers = (host.info.jitTailWorkers || 0) + 1;
-        }
-        super(parts, opts);
-      }
-    };
-  } else host.info.jitTail = jt === '1' ? 'SDK choice (?jittail=1)' : 'SDK choice';
+    workerText('tails', null, `self.KW_JIT_TAIL='${tv}';` + proof, () => {
+      host.info.jitTailWorkers = (host.info.jitTailWorkers || 0) + 1;
+    });
+  } else {
+    // the start before this one may have chosen
+    delete globalThis.KW_JIT_TAIL;
+    workerText('tails', null, '');
+    host.info.jitTail = jt === '1' ? 'SDK choice (?jittail=1)' : 'SDK choice';
+  }
 }
 
 // the terminal's line about the engine's tail calls: cat /run/inksoc/jittail (written with ?jittail= only)

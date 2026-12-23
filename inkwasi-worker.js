@@ -18,6 +18,7 @@ const wt = node ? await import('node:worker_threads') : null;
 const post = (m) => (node ? wt.parentPort.postMessage(m) : self.postMessage(m));
 const onMsg = (f) => (node ? wt.parentPort.on('message', f) : (self.onmessage = (e) => f(e.data)));
 
+post('up'); // SW-SWITCH (inkwasi-run.js)
 onMsg(async (m) => {
   const ctl = new Int32Array(m.sab, 0, 8),
     f64 = new Float64Array(m.sab, 32, 7),

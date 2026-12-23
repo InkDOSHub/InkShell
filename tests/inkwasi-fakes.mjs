@@ -134,6 +134,7 @@ export class Guest {
 export class FakeWorker {
   static made = [];
   static refuse = 0; // this many new ones end with an error at once, as WebKit does now and then
+  static silent = 0; // the file of this many new ones never comes: no message, no error
 
   constructor(url, options) {
     this.url = String(url);
@@ -144,7 +145,8 @@ export class FakeWorker {
     if (FakeWorker.refuse > 0) {
       FakeWorker.refuse--;
       setImmediate(() => this.crash('refused'));
-    }
+    } else if (FakeWorker.silent > 0) FakeWorker.silent--;
+    else this.tell('up');
   }
   postMessage(message) {
     this.started.push(message);
