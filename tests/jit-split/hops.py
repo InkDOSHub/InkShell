@@ -13,3 +13,10 @@ for p in ('sh', 'gz', 'py'):
         d = [y - x for x, y in zip(a, b)]; k = d[0] / 1000
         R.append([d[1 + i] / k for _, i in ROWS])
     print(p); [print('  %-34s %.2f   (%s)' % (n, st.median(c), ' '.join('%.2f' % x for x in c))) for (n, _), c in zip(ROWS, zip(*R))]
+    # whole runs of size 3, boot included: what the engine compiled, and most modules alive at once
+    line = r'\[host\] jit: (\d+) compiled, \d+ live \(max (\d+)\).*?(\d+) ms compiling (\d+) KiB'
+    jit = [re.search(line, open(f'out-{p}3-{r}.txt', errors='replace').read()) for r in 'abc']
+    names = ('modules compiled, whole run', 'modules alive, most', 'ms compiling', 'KiB compiled, whole run')
+    if all(jit):
+        for i, n in enumerate(names, 1):
+            print('  %-34s %d   (%s)' % (n, st.median(int(j[i]) for j in jit), ' '.join(j[i] for j in jit)))

@@ -8,6 +8,8 @@ of upstream's `release.yml`. Upstream builds are reproducible, so the result mus
 page loads. The patches touch kwemu's sources (`src/`) only:
 `include/kw_emu.h` (ABI 6) is unchanged, so the bundle pairs with the vendored `web.mjs`.
 
+`build.sh trial` and `trialstats` build the jit2 and stats trees plus `trial/*.patch`: patches being measured, never served (none now).
+
 `build.sh stats` builds the jit2 tree with kwemu's counters (`-Dkwemu-stats`, 1 CPU), for measuring only (JIT-HOPS). It
 stays a CI artifact (`jit-build.yml`, `modes=["stats"]`) and is never served.
 
@@ -23,6 +25,9 @@ stays a CI artifact (`jit-build.yml`, `modes=["stats"]`) and is never served.
 
 | 0005 | InkShell (JIT2 step 1): a kernel patch at the end of the series, so the task calls `yield()` after a 0004 spin stop (on one CPU the task it waits for can then run); off with `kwemu.yield=0` | - |
 | 0006 | InkShell (docs/JIT-REVIEW.md): a module entered only from other modules is no longer evicted after one sweep of the 1,024 slots (no instruction added to the jump); a vector load across a page end from a constant address stays compiled; scalar `FCM<cc> #0.0` compiles; JIT-FUZZ's one mismatch (a pair load of XZR and its own base, unpredictable on Arm) now matches the interpreter; a build-time guard `max_plan_ops >= max_block` | not measured: rare cases, each with a kwemu test; a local JIT-FUZZ run (120 M instructions) found no mismatch |
+| 0007 | InkShell (docs/JIT2-JUMPS.md): a region starts with at most `kwemu.seats=N` blocks (1-16), the other seats are for the hot targets it grows towards | with 0008: below |
+| 0008 | InkShell (docs/JIT2-JUMPS.md): the interpreter samples one jump in 16, and a region takes the blocks its members really jump to; no change in compiled code; off with `kwemu.edges=0` | RAW-SET, geometric mean of 10 programs, time against 0006: WebKit without tail calls 0.72 and 0.70, Chromium 0.81 and 0.81 |
+| 0009 | InkShell: 0007 with 12 seats and 0008 are the default; `?kwemu=edges=0.seats=16` is the engine before them | - |
 
 The page passes the switches as `?kwemu=ldarc=0,spin=0,yield=0` (kernel command line, read by kwemu; `unkernel.js`).
 
