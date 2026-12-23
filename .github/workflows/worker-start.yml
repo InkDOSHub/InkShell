@@ -1,6 +1,6 @@
 name: WORKER-START the programs' Workers start in every browser
-# tests/worker-start.mjs: pipelines of catalog programs, from a site with and without the isolation headers. Until app 531 WebKit lost about
-# half of the Workers without them, and a pipeline now and then gave nothing.
+# tests/worker-start.mjs: pipelines of catalog programs, from a site with and without the isolation headers. Until app 533 WebKit lost up to
+# 45 of 60 Workers without them, and a pipeline now and then gave nothing.
 on:
   pull_request:
     paths: ['sw.js', 'inkwasi*.js', 'tests/worker-start.mjs', '.github/workflows/worker-start.yml']
