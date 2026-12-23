@@ -31,8 +31,27 @@ jobs:
       - name: Parts
         timeout-minutes: 20
         run: timeout 1150 node tests/start-parts.mjs
+  time: # its own machines, one per delay: the longest part of this workflow
+    name: start-time (${{ matrix.browser }}, ${{ matrix.delay }} ms)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [webkit, chromium]
+        delay: [0, 100]
+    env: { BROWSER: '${{ matrix.browser }}', DELAYS: '${{ matrix.delay }}' }
+    steps:
+      - uses: actions/checkout@v5
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: Playwright 1.65.1
+        timeout-minutes: 12
+        uses: ./.github/actions/playwright
+        with:
+          browsers: ${{ matrix.browser }}
       - name: Start time against main
-        if: always()
         timeout-minutes: 15
         run: |
           git worktree add -q --detach "$RUNNER_TEMP/main" origin/main

@@ -71,6 +71,11 @@ for (const [name, cmd, re, must] of F) {
   const good = re.test(w.out);
   ok(good || !must, `dash: ${name}` + (good ? '' : ': ' + w.out.split('\n').slice(-1)[0].slice(0, 100)));
 }
+// a lazy install that fails (this folder has grep and gzip, not sort) is tried once per boot: later calls do not wait for it
+await sh('echo a | sort', 200000);
+const again = await sh('echo a | sort', 200000);
+ok(again.out === 'a' && again.ms < 10000, `sort after its install failed: BusyBox at once (${again.ms} ms)`);
+
 // the same POSIX snippets in BusyBox sh and dash: same output
 const C = [
   'echo a b  c', 'x=5; echo $((x*3+1))', 'for i in 1 2 3; do printf "%s," $i; done; echo', 'case abc in a*) echo A;; *) echo B;; esac',
