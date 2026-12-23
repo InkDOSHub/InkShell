@@ -2,7 +2,8 @@ name: COMPAT-SCORE Linux and macOS commands
 # Item COMPAT-SCORE (measure): everyday Linux and macOS Terminal commands run in the page, out of the box and after apk add, in both browsers.
 on:
   pull_request:
-    paths: ['tests/compat-score.mjs', '.github/workflows/compat-score.yml', 'tests/compat/compat.sh']
+    paths: ['tests/compat-score.mjs', '.github/workflows/compat-score.yml', 'tests/compat/*.sh',
+      'overlay/usr/local/libexec/inksoc-first-use', 'overlay/usr/local/sbin/inksoc-preinstall']
   workflow_call: # nightly.yml
   workflow_dispatch:
 concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
@@ -11,7 +12,7 @@ concurrency: # item CI-DIET: a new push to the branch or PR stops its older run;
 jobs:
   compat:
     runs-on: ubuntu-24.04
-    timeout-minutes: 70
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -28,6 +29,10 @@ jobs:
         with:
           version: ${{ matrix.pw }}
           browsers: ${{ matrix.browser }}
+      - name: FIRST-USE [${{ matrix.browser }}]
+        timeout-minutes: 20
+        env: { BROWSER: '${{ matrix.browser }}', GUEST: tests/compat/first-use.sh }
+        run: timeout 1100 node tests/compat-score.mjs
       - name: COMPAT-SCORE [${{ matrix.browser }}]
         timeout-minutes: 55
         env: { BROWSER: '${{ matrix.browser }}' }

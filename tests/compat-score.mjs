@@ -28,7 +28,7 @@ const ctx = await (WK ? pw.webkit : pw.chromium).launchPersistentContext(fs.mkdt
 const p = ctx.pages()[0] || await ctx.newPage();
 p.on('dialog', (d) => d.accept().catch(() => {}));
 const screen = () => p.evaluate(() => { const b = term.buffer.active; let s = ''; for (let i = 0; i < b.length; i++) s += (b.getLine(i)?.translateToString(true) || '') + '\n'; return s; });
-const LEFT = 'echo LEFT=$(ls -d ~/.local/share/node ~/.compat-node.* /tmp/compat.[0-9]* 2>/dev/null | wc -l)';
+const LEFT = 'echo LEFT=$(ls -d ~/.local/share/node ~/.compat-node.* /tmp/compat.[0-9]* /usr/bin/{python3,zsh,rsync,htop,ssh} /usr/local/bin/cc 2>/dev/null | wc -l)';
 let n = 0;
 async function run(cmd, ms) {
   const k = ++n, t0 = Date.now();
@@ -38,23 +38,30 @@ async function run(cmd, ms) {
   for (;;) { out = await screen(); if (out.includes(`CS${k}-2E`) || Date.now() - t0 > ms) break; await p.waitForTimeout(1000); }
   return { out, s: Math.round((Date.now() - t0) / 1000), done: out.includes(`CS${k}-2E`) };
 }
-const grab = async (f) => (await run(`cat ${f}`, 60000)).out.split('\n').filter((l) => /^(linux|mac|os) |^COMPAT|^--- |^(OK|ERROR|WARNING|apk|clang|wget)[: ]|failed|retrying|^(df|tar|gzip)[: ]|space|error/i.test(l)).join('\n');
+const grab = async (f) => (await run(`cat ${f}`, 60000)).out.split('\n').filter((l) => /^(linux|mac|os|first) |^COMPAT|^--- |^(OK|ERROR|WARNING|apk|clang|wget)[: ]|failed|retrying|^(df|tar|gzip)[: ]|space|error/i.test(l)).join('\n');
 try {
   await p.goto(`http://localhost:8137/index.html?engine=unkernel&wisp=${encodeURIComponent(CI_RELAY)}&tsk=${TSK_PASS}`);
   await p.evaluate(() => { if (!w) $('start').click(); });
   await p.waitForFunction(() => !!w && bootTail === null, null, { timeout: 240000, polling: 500 });
   await p.waitForTimeout(3000);
-  const sh = fs.readFileSync(path.join(root, 'tests/compat/compat.sh'), 'utf8');
+  const sh = fs.readFileSync(path.join(root, process.env.GUEST || 'tests/compat/compat.sh'), 'utf8');
   await p.evaluate((t) => w.postMessage({ type: 'put', name: '/tmp/compat.sh', file: new File([t], 'compat.sh') }), sh);
   await p.waitForTimeout(3000);
+  if (process.env.GUEST) { // another script of tests/compat instead of the score, right after the start
+    const s = await run('sh /tmp/compat.sh', 900000), m = /^FIRST-USE (\d+) of (\d+)$/m.exec(s.out);
+    console.log(s.out.split('\n').filter((l) => /^(OK|FAIL|=== |FIRST-USE)/.test(l)).join('\n') + `\n${TAG} RESULT ${m && m[1] === m[2] ? 'OK' : 'FAIL'}`);
+    await ctx.close(); process.exit(m && m[1] === m[2] ? 0 : 1);
+  }
   if (process.env.DEBUG_CMD) { const d = await run(process.env.DEBUG_CMD, +(process.env.DEBUG_MS || 120000)); console.log('DEBUG:\n' + d.out.trim()); throw new Error('debug only'); }
   console.log((await run('df -m /tmp /root; free -m', 60000)).out.trim());
+  // PREINSTALL puts git, nano, jq... there a few seconds after the start: "out of the box" is with them
+  await run('i=0; while [ $(wc -l < /var/lib/inksoc-wasm/.preinstalled) -lt 10 ] && [ $i -lt 90 ]; do sleep 1; i=$((i+1)); done 2>/dev/null', 120000);
   let r = await run('sh /tmp/compat.sh > /tmp/c1.txt 2>&1; tail -n 1 /tmp/c1.txt', 600000);
   console.log(`plain run ${r.s} s`); out1 = await grab('/tmp/c1.txt');
-  // a test must not fill somebody's disk: no Node.js (232 MB) in the home folder, no work folder
+  // a test must not fill somebody's disk: no Node.js (232 MB) in the home folder, no program that installed itself, no work folder
   const left = /LEFT=(\d+)/.exec((await run(LEFT, 60000)).out);
   const clean = left && left[1] === '0';
-  console.log(`${clean ? 'OK  ' : 'FAIL'} the plain run left nothing on the disk: ${left ? left[1] : '?'} folders`);
+  console.log(`${clean ? 'OK  ' : 'FAIL'} the plain run left nothing on the disk: ${left ? left[1] : '?'} files or folders`);
   if (!clean) err = 'the plain run left files on the disk';
   if (process.env.INSTALL !== '0') { r = await run('sh /tmp/compat.sh --install > /tmp/c2.txt 2>&1; tail -n 1 /tmp/c2.txt', 2700000); console.log(`install run ${r.s} s`); out2 = await grab('/tmp/c2.txt'); }
 } catch (e) { err = String(e && e.stack || e).slice(0, 300); }
