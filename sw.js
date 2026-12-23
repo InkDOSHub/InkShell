@@ -56,7 +56,7 @@ self.addEventListener('fetch', (e) => {
     e.respondWith(fresh(e.request, u).then(sc));
 });
 
-// the page names its big versioned files after a start (the first visit was not controlled yet): keep the missing ones
+// the page names its versioned files (scripts, kernel, image) after a start (the first visit was not controlled yet): keep the missing ones
 self.addEventListener('message', (e) => {
   if (e.data && e.data.erased) {
     blobs.clear();
@@ -78,6 +78,7 @@ self.addEventListener('message', (e) => {
           }
         }
       }
+      const have = new Set((await c.keys()).map((k) => k.url));
       for (const href of list) {
         let u;
         try {
@@ -86,7 +87,7 @@ self.addEventListener('message', (e) => {
           continue;
         }
         if (u.origin !== location.origin || !(u.searchParams.has('v') || u.searchParams.has('sha'))) continue;
-        if (!(await c.match(u.href).catch(() => null))) await keep(c, u).catch(() => {});
+        if (!have.has(u.href)) await keep(c, u).catch(() => {});
       }
     })(),
   );
@@ -112,7 +113,7 @@ async function wasiCall(req, u) {
 // item OFFLINE1
 const CACHE = 'inkshell-files-1';
 const busy = new Set(),
-  blobs = new Map(); // whole-file fetches running; cached files already read (ranges)
+  blobs = new Map(); // files being written; cached files already read (ranges)
 const cacheOpen = () => caches.open(CACHE);
 
 // a file that never changes under this URL: cache first; a range is cut from the cached whole file
@@ -130,21 +131,28 @@ async function fixed(req, u) {
   const r = await fetch(req);
   if (c && r.ok && r.status === 200) {
     const copy = r.clone();
-    store(c, u, copy).catch(() => {});
+    once(c, u, () => copy)
+      .then((used) => used || copy.body.cancel()) // do not hold its bytes
+      .catch(() => {});
   }
   return r;
 }
 
-async function keep(c, u) {
-  if (busy.has(u.href)) return;
+// One writer at a time for each file, and the first copy stays: a second one is a download and a write for nothing, and WebKit
+// can then hold the file twice (10 MB for the image). `get` gives the answer to keep; it is not called when there is a copy.
+async function once(c, u, get) {
+  if (busy.has(u.href)) return false;
   busy.add(u.href);
   try {
-    const r = await fetch(u.href);
+    if (await c.match(u.href)) return false;
+    const r = await get();
     if (r.ok && r.status === 200) await store(c, u, r);
+    return true;
   } finally {
     busy.delete(u.href);
   }
 }
+const keep = (c, u) => once(c, u, () => fetch(u.href));
 
 async function store(c, u, r) {
   await c.put(u.href, r);

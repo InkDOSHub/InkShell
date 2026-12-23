@@ -4,6 +4,7 @@
 // 2. With BASE (a git ref, e.g. origin/main): every served file that changed since BASE has a new ?v= (a changed file
 //    under the old ?v= is served from the browser's cache, sw.js keeps ?v= URLs cache-first); a change under overlay/
 //    needs overlay.tar rebuilt and bumped too.
+// 3. A change in app/ also raises app.js?v=: that number is the version Settings > Update compares (app/update.js).
 // usage: node tools/check-versions.mjs            (checks 1 and 2 against origin/main when that ref exists)
 //        BASE=origin/x node tools/check-versions.mjs   (another base); BASE= node tools/check-versions.mjs  (check 1 only)
 import { execFileSync } from 'node:child_process';
@@ -25,7 +26,9 @@ function scan(rev) {
     text.split('\n').forEach((line, i) => {
       for (const m of line.matchAll(REF)) {
         if (m[1].startsWith('/')) continue; // /assets/...: files of the Hub site, not of this repository
-        const target = path.posix.normalize(path.posix.join(path.posix.dirname(f), m[1]));
+        // app/*.js are plain scripts: the browser reads the paths in them from the page, not from their folder
+        const folder = f.startsWith('app/') ? '.' : path.posix.dirname(f);
+        const target = path.posix.normalize(path.posix.join(folder, m[1]));
         if (!refs.has(target)) refs.set(target, new Map());
         const v = refs.get(target); if (!v.has(m[2])) v.set(m[2], []);
         v.get(m[2]).push(`${f}:${i + 1}`);
@@ -51,6 +54,9 @@ if (BASE) {
   const old = scan(base);
   const vset = (m, t) => [...(m.get(t) || new Map()).keys()].sort().join(',');
   if ([...changed].some((f) => f.startsWith('overlay/')) && !changed.has('overlay.tar')) bad.push('overlay/ changed but overlay.tar was not rebuilt (sh overlay/build.sh)');
+  if ([...changed].some((f) => f.startsWith('app/')) && vset(old, 'app.js') === vset(now, 'app.js')) {
+    bad.push(`app/ changed but app.js?v= did not (${vset(now, 'app.js')}): Settings > Update would not offer it`);
+  }
   for (const t of now.keys()) {
     if (!changed.has(t)) continue;
     changedN++;

@@ -2,7 +2,7 @@ name: PY-PROC subprocess of the WebAssembly python3 in the guest
 # files and pipes as stdin and stdout, more data than a pipe holds, timeouts, errors: tests/py-proc.py in an unkernel guest under Node.
 on:
   pull_request:
-    paths: ['wasi.js', 'overlay/etc/inksoc/python/inksoc_proc.py', 'tests/py-proc.*', '.github/workflows/py-proc.yml']
+    paths: ['wasi.js', 'wasi-*.js', 'overlay/etc/inksoc/python/inksoc_proc.py', 'tests/py-proc.*', '.github/workflows/py-proc.yml']
   workflow_dispatch:
 env:
   UK_VERSION: 0.3.0-261211-8c60aa6

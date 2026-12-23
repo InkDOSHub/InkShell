@@ -3,7 +3,7 @@ name: DISK-SAFE a start never deletes a saved disk it cannot read
 # heavy writes, Erase. The data files must be the same bytes before and after a refused start.
 on:
   pull_request:
-    paths: ['tests/disk-safe.mjs', '.github/workflows/disk-safe.yml', 'tools/patch-unkernel-opfs.mjs', 'vendor/unkernel/web.mjs', 'unkernel.js', 'datamove-worker.js']
+    paths: ['tests/disk-safe.mjs', '.github/workflows/disk-safe.yml', 'tools/patch-unkernel-opfs.mjs', 'vendor/unkernel/web.mjs', 'unkernel.js', 'uk-*.js', 'datamove-worker.js']
   workflow_dispatch:
 concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
   group: disk-safe-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}

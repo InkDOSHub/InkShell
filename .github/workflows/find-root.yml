@@ -2,7 +2,7 @@ name: FIND-ROOT
 # Item FIND-ROOT: find on / with -xdev (catalog findutils fails: walkdir same_file_system on WASI), dispatcher falls back to BusyBox; ls/du/grep root-path sanity (tests/find-root.mjs).
 on:
   push:
-    paths: ['tests/find-root.mjs', 'wasi.js', 'overlay/usr/local/sbin/inksoc-uk-setup', '.github/workflows/find-root.yml']
+    paths: ['tests/find-root.mjs', 'wasi.js', 'wasi-*.js', 'overlay/usr/local/sbin/inksoc-uk-setup', '.github/workflows/find-root.yml']
   workflow_dispatch:
 env:
   UK_VERSION: 0.3.0-261211-8c60aa6

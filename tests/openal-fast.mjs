@@ -67,7 +67,10 @@ exit 0
 `, { mode: 0o755 });
 fs.writeFileSync(d + '/cat', `openal-fast\thttps://example.invalid/fast.so\t${sum('FAST')}\t4\tLGPL-2.0-or-later\t${OURS}\tfaster OpenAL\n`);
 // BusyBox runs its own wget whatever PATH says: a copy of the wrapper calls the fake one by its path
-const src = fs.readFileSync(wrapper, 'utf8'); check(src.split('wget -q').length === 3, 'the wrapper downloads in two places');
+// Three places download: the first try and its continuation (used here), and the repair of a broken apk (APK-REPAIR, not used here)
+const src = fs.readFileSync(wrapper, 'utf8');
+const downloads = src.split('\n').filter((l) => !/^\s*#/.test(l) && /\bwget -/.test(l));
+check(downloads.length === 3 && downloads.every((l) => l.includes('wget -q ')), 'all three downloads of the wrapper use the fake wget', { downloads });
 fs.writeFileSync(d + '/apk2', src.replaceAll('wget -q', d + '/bin/wget -q'));
 r = run({ WRAPPER: d + '/apk2' }, 'add', 'game'); check(r.rc === 0 && ours() && fs.readFileSync(OURS, 'utf8') === 'FAST', 'an empty, then a short download that wget calls a success is continued', r);
 apk('del', 'game');
