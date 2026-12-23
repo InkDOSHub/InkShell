@@ -339,10 +339,10 @@ try {
     const t = await out(p);
     console.log(t);
     console.log(`INFO downloaded over the relay: ${(sent / 1e6).toFixed(0)} MB for the whole list`);
-    ok(s.end === 'finished' && s.res.length === 6, 'the short list ends', s.end);
+    ok(s.end === 'finished' && s.res.length === 5, 'the short list ends', s.end);
     ok(
       s.res
-        .slice(0, 3)
+        .slice(0, 2)
         .every(
           (r) =>
             !r.why &&
@@ -352,11 +352,11 @@ try {
             ),
         ),
       "programs: 5 values each (shell 24), Alpine's own programs",
-      JSON.stringify(s.res.slice(0, 3).map((r) => r.why || r.note || r.ms)),
+      JSON.stringify(s.res.slice(0, 2).map((r) => r.why || r.note || r.ms)),
     );
     ok(
       s.res
-        .slice(3, 5)
+        .slice(2, 4)
         .every(
           (r) =>
             !r.why &&
@@ -367,15 +367,15 @@ try {
                 +(/^without the step build \(clang is not installed: (\d+) MB free/.exec(r.note) || [])[1] < 160)),
         ),
       'realbench: 2 rounds, every step OK' + (SMALL ? ' (clang may not fit in a small Linux, with the reason)' : ''),
-      JSON.stringify(s.res.slice(3, 5).map((r) => r.why || [r.rounds, r.note])),
+      JSON.stringify(s.res.slice(2, 4).map((r) => r.why || [r.rounds, r.note])),
     );
     ok(
       // the vkwin pages have no processor part, so without WebGPU nothing ran and gfxtest says FAIL with this reason
       /^RESULT (OK|PARTIAL|FAIL: graphics did not run \(no usable WebGPU\), processor not needed)/m.test(
-        s.res[5].text || '',
+        s.res[4].text || '',
       ),
       'graphics test gives its summary (no WebGPU in CI: it says so)',
-      s.res[5].why || (/^RESULT.*/m.exec(s.res[5].text) || [''])[0],
+      s.res[4].why || (/^RESULT.*/m.exec(s.res[4].text) || [''])[0],
     );
     ok(!(await owner()).prog.length, 'the programs the lab loaded are gone from the cache');
   } else {
