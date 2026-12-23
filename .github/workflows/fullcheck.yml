@@ -79,7 +79,7 @@ jobs:
         with: { name: 'fullcheck-${{ strategy.job-index }}', path: fullcheck-logs, retention-days: 30 }
   report:
     needs: check
-    if: always()
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
