@@ -1,0 +1,38 @@
+name: COMPILE-ONCE
+# What a person pays for compiling the catalog's programs in WebKit, and when it is paid again (tests/compile-once.mjs).
+# A measurement: it runs by hand, or when the test itself changes.
+on:
+  push:
+    paths: ['tests/compile-once.mjs', '.github/workflows/compile-once.yml']
+  workflow_dispatch:
+    inputs:
+      rounds: { description: 'rounds', default: '5' }
+permissions: { contents: read }
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: compile-once-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: clang's module, the build that the catalog names
+        run: |
+          mkdir -p $RUNNER_TEMP/clang && cd $RUNNER_TEMP/clang
+          awk -F '\t' '$1 == "clang" { print $2; exit }' $GITHUB_WORKSPACE/overlay/etc/inksoc/wasm-catalog > url
+          timeout 300 curl -fsSL --retry 3 -o c.tgz "$(cat url)" && tar xzf c.tgz package/gen/llvm.core.wasm
+      - name: WebKit
+        timeout-minutes: 15
+        run: |
+          mkdir -p $RUNNER_TEMP/pw && cd $RUNNER_TEMP/pw
+          npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit
+      - name: the page and the engine, in turns
+        env:
+          PW: '${{ runner.temp }}/pw/node_modules/playwright/index.mjs'
+          BROWSER: webkit
+          CLANG_WASM: '${{ runner.temp }}/clang/package/gen/llvm.core.wasm'
+          ROUNDS: "${{ inputs.rounds || '5' }}"
+        run: timeout 3300 node tests/compile-once.mjs
