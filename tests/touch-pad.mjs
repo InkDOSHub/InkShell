@@ -312,6 +312,28 @@ async function sixDragsRight(f) {
   }
 }
 
+// Fire and W held while another window becomes the target
+async function otherWindow(p, f, log, [sx, sy], [fx, fy]) {
+  await f.down(1, sx, sy - 55);
+  await f.down(2, fx, fy);
+  await log();
+  await p.evaluate(() => (self.wins = [{ conn: 2, surface: 9 }]));
+  await f.down(3, 200, 250);
+  const ev = await log();
+  let l = ev.map((e) => (e[0] === 'button' || e[0] === 'key' ? `${e[0]} ${e[1]} ${e[2]}` : `${e[0]} ${e[1]}`));
+  ok(
+    'another window: Fire is released before the pointer leaves the old one',
+    l.indexOf('button 272 false') >= 0 && l.indexOf('button 272 false') < l.indexOf('leave 1'),
+    l.join(', '),
+  );
+  await f.up(3);
+  await f.up(2);
+  await f.up(1);
+  l = keys(await log());
+  ok('then lifted: W is released, Fire not twice', l === '-17' && !(await p.evaluate(() => self.pad.held().length)), l);
+  await p.evaluate(() => (self.wins = [{ conn: 1, surface: 7 }]));
+}
+
 async function unit() {
   const ctx = await open(390, 844),
     p = ctx.pages()[0] || (await ctx.newPage());
@@ -425,24 +447,7 @@ async function unit() {
     self.pad.windows();
     self.wins = w;
   });
-  await f.down(1, sx, sy - 55);
-  await f.down(2, fx, fy);
-  await log();
-  await p.evaluate(() => (self.wins = [{ conn: 2, surface: 9 }]));
-  await f.down(3, 200, 250);
-  ev = await log();
-  l = ev.map((e) => (e[0] === 'button' || e[0] === 'key' ? `${e[0]} ${e[1]} ${e[2]}` : `${e[0]} ${e[1]}`));
-  ok(
-    'another window: Fire is released before the pointer leaves the old one',
-    l.indexOf('button 272 false') >= 0 && l.indexOf('button 272 false') < l.indexOf('leave 1'),
-    l.join(', '),
-  );
-  await f.up(3);
-  await f.up(2);
-  await f.up(1);
-  l = keys(await log());
-  ok('then lifted: W is released, Fire not twice', l === '-17' && !(await held()), l);
-  await p.evaluate(() => (self.wins = [{ conn: 1, surface: 7 }]));
+  await otherWindow(p, f, log, [sx, sy], [fx, fy]);
   await p.evaluate(() => self.pad.event({ type: 'pointer-lock', conn: 1, surface: 7 }));
   await stuck('controls off', () => self.pad.toggle());
   ok(
