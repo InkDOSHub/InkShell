@@ -1,22 +1,17 @@
-name: START-PARTS the engine's start
-# Item TIDY: tests/start-parts.mjs covers the parts of unkernel.js that no other test names (graphics choice, shader errors, the
-# Store, a second tab, a failed start, a session that does not fit). tests/start-time.mjs compares the start with main's.
+name: START-PARTS probe
+# Probe, not for merge: start time, main against itself and against two versions of PR 856, 20 rounds
 on:
-  pull_request:
-    paths: ['unkernel.js', 'uk-*.js', 'tests/start-parts.mjs', 'tests/start-time.mjs', '.github/workflows/start-parts.yml']
   workflow_dispatch:
-concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
-  group: start-parts-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
-  cancel-in-progress: true
 jobs:
-  start:
-    name: start-parts (${{ matrix.browser }})
+  probe:
+    name: probe ${{ matrix.what }} (${{ matrix.browser }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 50
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
         browser: [webkit, chromium]
+        what: [main, after, early]
     env: { BROWSER: '${{ matrix.browser }}' }
     steps:
       - uses: actions/checkout@v5
@@ -28,12 +23,10 @@ jobs:
         uses: ./.github/actions/playwright
         with:
           browsers: ${{ matrix.browser }}
-      - name: Parts
-        timeout-minutes: 20
-        run: timeout 1150 node tests/start-parts.mjs
-      - name: Start time against main
-        if: always()
-        timeout-minutes: 15
+      - name: Start time
+        timeout-minutes: 25
         run: |
-          git worktree add -q --detach "$RUNNER_TEMP/main" origin/main
-          OLD="$RUNNER_TEMP/main" NEW=. timeout 850 node tests/start-time.mjs
+          git worktree add -q --detach "$RUNNER_TEMP/old" a113bbf
+          case ${{ matrix.what }} in main) ref=a113bbf ;; after) ref=b91c9fb ;; early) ref=06b7732d1201978cde322b32cc4affca4d6cb171 ;; esac
+          git worktree add -q --detach "$RUNNER_TEMP/new" $ref
+          ROUNDS=20 OLD="$RUNNER_TEMP/old" NEW="$RUNNER_TEMP/new" timeout 1400 node tests/start-time.mjs
