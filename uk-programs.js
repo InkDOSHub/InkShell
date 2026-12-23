@@ -1,6 +1,6 @@
 /* The WebAssembly programs of the guest: installs the catalog in Linux, answers the programs' calls (inkwasi.js), finds
    their modules on this site, and runs the Store. */
-import { mirrorFetch, KERNEL, DISTRO, CONSOLE_USER } from './uk-env.js?v=3';
+import { mirrorFetch, KERNEL, DISTRO, CONSOLE_USER } from './uk-env.js?v=4';
 
 const OVERLAY = new URL('overlay.tar?v=201', location.href).href;
 const MIRROR_TXT = new URL('catalog/mirror.txt?v=10', location.href).href;

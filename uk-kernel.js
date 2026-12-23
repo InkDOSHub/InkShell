@@ -1,9 +1,9 @@
 /* The kernel itself: the options the engine is started with, its console and its progress lines. bootKernel() gives the
    running machine, or throws with the reason. */
 import { ConsoleRouter, createAudioOut, createKernel } from './vendor/unkernel/web.mjs?v=13';
-import { dataLostNotice, moveCutNotice } from './uk-disk.js?v=5';
+import { dataLostNotice, moveCutNotice } from './uk-disk.js?v=6';
 import {
-  KERNEL,
+  kernelUrl,
   DISTRO_SHA,
   vulkanWindow,
   BOOT_CMDLINE,
@@ -12,7 +12,7 @@ import {
   jit2Args,
   DISTRO,
   mirrorFetch,
-} from './uk-env.js?v=3';
+} from './uk-env.js?v=4';
 
 // boot steps as lines, like unkernel.dev ([ .. ] / [ OK ] with times), so a slow start does not look frozen
 const STEP = { compile: 'Compiling the kernel', worker: 'Started the CPU workers', boot: 'Starting Linux' };
@@ -108,7 +108,7 @@ function kernelOptions(host, start, onDiskError) {
   const router = kernelConsole(host);
   const vkwin = vulkanWindow(host.query);
   return {
-    kernel: KERNEL,
+    kernel: kernelUrl(start.engine),
     distro: { kind: 'http', url: start.distroUrl, readOnly: true, sha256: DISTRO_SHA, ignoreValidator: true },
     memoryMiB: start.mem,
     net: start.net,
