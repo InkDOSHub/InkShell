@@ -3,7 +3,9 @@
 // also says how many processes the kernel made in each step (/proc/stat), and ?wasiprof=2 (uk-measure.js) splits the time.
 // It only measures: it is red when a run is incomplete, never because of a slow number.
 // usage: LUA_TGZ=lua-5.4.6.tar.gz [ROUNDS=5] [NATIVE='sh -c "..."'] BROWSERS='name=type:playwright/index.mjs ...' node tests/browser-gap.mjs
-//   type = webkit or chromium. NATIVE = a command that runs $RB with $LUA_TGZ on this machine; without it there is no "x native".
+//   type = webkit or chromium; webkit+plain, chromium+plain = the site without its cross-origin isolation headers, as most tests
+//   serve it: the page then uses the slow way to run programs (service worker instead of SharedArrayBuffer).
+//   NATIVE = a command that runs $RB with $LUA_TGZ on this machine; without it there is no "x native".
 import { execSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -31,12 +33,18 @@ const counted = source
 if (counted.split('made0').length !== 3) throw new Error('realbench changed: the counter does not fit any more');
 fs.writeFileSync(RB, counted);
 
-const server = http.createServer((req, res) => {
+const ISOLATED = {
+  'cross-origin-opener-policy': 'same-origin',
+  'cross-origin-embedder-policy': 'require-corp',
+  'cross-origin-resource-policy': 'cross-origin',
+}; // as https://hub.inkdos.workers.dev sends them
+const serve = (more) => (req, res) => {
   const file = path.join(root, decodeURIComponent(new URL(req.url, 'http://x').pathname));
   if (!file.startsWith(root) || !fs.existsSync(file) || !fs.statSync(file).isFile())
     return void res.writeHead(404).end();
   const size = fs.statSync(file).size;
   const head = {
+    ...more,
     'content-type': TYPES[path.extname(file)] || 'application/octet-stream',
     'accept-ranges': 'bytes',
     'cache-control': 'no-store',
@@ -51,8 +59,8 @@ const server = http.createServer((req, res) => {
   const end = range[1] && range[2] ? Math.min(+range[2], size - 1) : size - 1;
   res.writeHead(206, { ...head, 'content-range': `bytes ${start}-${end}/${size}`, 'content-length': end - start + 1 });
   fs.createReadStream(file, { start, end }).pipe(res);
-});
-await new Promise((ok) => server.listen(8141, ok));
+};
+const servers = [http.createServer(serve(ISOLATED)).listen(8141), http.createServer(serve({})).listen(8142)];
 
 /** realbench's text as numbers: { ok, step: { ms, made, split } }. */
 function read(text) {
@@ -72,7 +80,7 @@ function read(text) {
   return out;
 }
 
-async function inBrowser(kind, playwright) {
+async function inBrowser(kind, plain, playwright) {
   const { [kind]: type } = await import(playwright);
   const browser = await type.launch();
   try {
@@ -98,10 +106,12 @@ async function inBrowser(kind, playwright) {
         await page.waitForTimeout(1000);
       }
     };
-    await page.goto(`http://localhost:8141/index.html?engine=unkernel&wasiprof=2${QUERY}`);
+    await page.goto(`http://localhost:${plain ? 8142 : 8141}/index.html?engine=unkernel&wasiprof=2${QUERY}`);
     await page.evaluate(() => void (w || $('start').click()));
     await page.waitForFunction(() => !!w && bootTail === null, null, { timeout: 240000, polling: 500 });
     await page.waitForFunction(() => window.__uk?.wasi === 'ready', null, { timeout: 120000 });
+    if ((await page.evaluate(() => self.crossOriginIsolated)) === !!plain)
+      throw new Error('the page is on the other path');
     for (const [name, file] of [
       ['/tmp/lua.tgz', LUA],
       ['/tmp/rb', RB],
@@ -117,7 +127,11 @@ async function inBrowser(kind, playwright) {
       `while [ "$(cat /tmp/lua.tgz /tmp/rb 2>/dev/null | wc -c)" != ${fs.statSync(LUA).size + fs.statSync(RB).size} ]; do sleep 1; done; clear`,
       60000,
     );
-    const text = await run('REALBENCH_TGZ=/tmp/lua.tgz sh /tmp/rb', 1200000);
+    let text = await run('REALBENCH_TGZ=/tmp/lua.tgz sh /tmp/rb', 1200000);
+    for (let i = 0; i < 20 && !/^=== END ===/m.test(text); i++) {
+      await page.waitForTimeout(500); // the split is printed a moment after realbench ends
+      text = await screen();
+    }
     const result = read(text);
     if (!result) throw new Error('no REALBENCH line: ' + text.trim().slice(-600));
     result.version = browser.version();
@@ -131,7 +145,7 @@ async function inBrowser(kind, playwright) {
 
 const places = (process.env.BROWSERS || 'chromium=chromium:playwright')
   .split(/\s+/)
-  .map((x) => /^([^=]+)=(webkit|chromium):(.+)$/.exec(x).slice(1));
+  .map((x) => /^([^=]+)=(webkit|chromium)(\+plain)?:(.+)$/.exec(x).slice(1));
 const runs = { native: [] };
 let failed = 0;
 for (let round = 1; round <= ROUNDS; round++) {
@@ -148,9 +162,9 @@ for (let round = 1; round <= ROUNDS; round++) {
   }
   // the order turns too, so that no browser always runs right after the native run
   const order = places.map((_, i) => places[(i + round - 1) % places.length]);
-  for (const [name, kind, playwright] of order) {
+  for (const [name, kind, plain, playwright] of order) {
     try {
-      const r = await inBrowser(kind, playwright);
+      const r = await inBrowser(kind, plain, playwright);
       (runs[name] ||= []).push(r);
       if (!r.ok) failed++;
       console.log(
@@ -219,6 +233,6 @@ const text = [
 ].join('\n');
 console.log(text);
 if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, text + '\n');
-server.close();
+for (const x of servers) x.close();
 fs.rmSync(work, { recursive: true, force: true });
 process.exit(failed ? 1 : 0);

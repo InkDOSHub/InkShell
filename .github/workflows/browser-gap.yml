@@ -1,7 +1,7 @@
 name: BROWSER-GAP
 # How far WebKit and Chromium are from native Linux, all on one machine: realbench in turns, natively and in every browser
 # (tests/browser-gap.mjs). Chromium runs twice: 140, which the other tests use, and the one of the current Playwright.
-# About 30 to 45 minutes, so it runs by hand, or when the measurement itself changes.
+# "plain" = served without the isolation headers that the real site sends. About an hour, so it runs by hand, or when the measurement itself changes.
 on:
   push:
     paths: ['tests/browser-gap.mjs', '.github/workflows/browser-gap.yml']
@@ -38,6 +38,8 @@ jobs:
           NATIVE: 'docker run --rm -v $RB:/rb:ro -v $LUA_TGZ:/lua.tgz:ro -e REALBENCH_TGZ=/lua.tgz gap-native sh /rb'
           BROWSERS: >-
             webkit=webkit:${{ runner.temp }}/pw-1.65.1/node_modules/playwright/index.mjs
+            webkit-plain=webkit+plain:${{ runner.temp }}/pw-1.65.1/node_modules/playwright/index.mjs
             chromium140=chromium:${{ runner.temp }}/pw-1.55.0/node_modules/playwright/index.mjs
+            chromium140-plain=chromium+plain:${{ runner.temp }}/pw-1.55.0/node_modules/playwright/index.mjs
             chromium=chromium:${{ runner.temp }}/pw-1.65.1/node_modules/playwright/index.mjs
         run: timeout 4800 node tests/browser-gap.mjs
