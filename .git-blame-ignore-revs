@@ -1,0 +1,5 @@
+# Commits that only change the layout of the code. GitHub skips them in the blame view.
+# Locally: git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# Page scripts, relay/worker.js and index.html formatted (#834)
+a847a2019227ea3a28b0faab52179b58e48bbe51

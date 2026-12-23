@@ -1,7 +1,8 @@
 // Item OFFLINE1: sw.js keeps the kernel, the Alpine image, overlay.tar and the scripts in this browser's cache.
 // One persistent WebKit profile: 1. first start (network); 2. second start: the kernel and the image are not fetched
 // again and "Downloaded the kernel" is faster; 3. the server is stopped (no network at all): the page still opens and
-// Linux starts. Summary: download/boot times of each start and the requests the server saw.
+// Linux starts. Neither the second start nor
+// the one after Settings > Update may fetch a script. Summary: download/boot times of each start and the requests the server saw.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -30,8 +31,15 @@ function web() {
   } catch (e) { return null; }
 }
 const hits = new Map(); // requests per file name, to see what the second start still fetches
+// scripts, styles and overlay.tar that a start fetched (sw.js: the browser always asks; what Settings > Update itself fetches is not counted)
+let versioned = new Set();
+// WebKit asks the network, not the service worker, for what a program's Worker imports (wasi.js). As on main; not counted here
+const byWorker = (from) => WK && /^(ink)?wasi-worker\.js$/.test(from);
+const counted = (u, req) => /(?<!\/sw)\.(m?js|css|tar)$/.test(u.pathname) && u.searchParams.has('v') && !req.headers['x-ink-update'];
 const srv = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x'), p = path.join(root, decodeURIComponent(u.pathname));
+  const from = path.basename(String(req.headers.referer || '').replace(/\?.*/, ''));
+  if (counted(u, req) && fs.existsSync(p) && !byWorker(from)) versioned.add(`${u.pathname.slice(1)} (for ${from || 'the page'})`);
   const n = path.basename(u.pathname); hits.set(n, (hits.get(n) || 0) + 1);
   if (!p.startsWith(root) || !fs.existsSync(p) || !fs.statSync(p).isFile()) { res.writeHead(404); res.end(); return; }
   const h = { 'content-type': TYPES[path.extname(p)] || 'application/octet-stream', 'cache-control': 'no-store' };
@@ -79,10 +87,11 @@ try {
   const keys = await p.evaluate(async () => { try { const c = await caches.open('inkshell-files-1'); return (await c.keys()).map((r) => new URL(r.url).pathname.split('/').pop()).join(' '); } catch (e) { return 'none: ' + e.message; } });
   check(/unkernel\.wasm/.test(keys) && /alpine\.erofs/.test(keys) && /overlay\.tar/.test(keys), `1. cache has the kernel, the Alpine image and overlay.tar (${keys.split(' ').length} files)`);
   // 2. second start: from the cache
-  hits.clear(); await p.goto('about:blank'); await p.waitForTimeout(2000);
+  hits.clear(); await p.goto('about:blank'); await p.waitForTimeout(2000); versioned = new Set();
   b = await boot('');
   const d2 = dlms(b.screen);
   check(!hits.get('unkernel.wasm') && !hits.get('alpine.erofs.gz') && !hits.get('overlay.tar'), `2. second start fetched none of the big files again (server: ${big()})`);
+  check(!versioned.size, `2. second start fetched ${versioned.size} scripts again: ${[...versioned].join(' ') || 'none'}`);
   // from this browser's cache through the service worker: ~1 s for 12.8 MB in CI WebKit; the first start here reads a
   // localhost server (~0.2 s), so it is not the reference: a real network was 3-5 s on the owner's iPhone
   check(d2 != null && d2 < 2500, `2. kernel from the cache ${d2} ms (first start, localhost server: ${d1} ms; iPhone network: 3000-5000 ms), boot ${b.ms} ms`);
@@ -100,6 +109,35 @@ try {
     }
     p.off('framenavigated', onNav);
     check(!!s2 && navs >= 1, `2b. restart (Settings > Apply) reloaded the page (${navs} navigation) and Linux started again (${Date.now() - t0} ms)`);
+    await p.waitForTimeout(3000);
+  }
+  // 2c. Settings > Update brings every file of the new version, the engine's too: the start after it fetches none by itself
+  {
+    const gone = await p.evaluate(async () => {
+      const c = await caches.open('inkshell-files-1');
+      let n = 0;
+      for (const k of await c.keys()) if (/\.(m?js|css|tar)\?v=/.test(k.url)) n += await c.delete(k);
+      await c.put('app.js?v=1', new Response('an older version'));
+      return n;
+    });
+    versioned = new Set();
+    const reload = p.waitForEvent('framenavigated', { timeout: 60000 });
+    await p.evaluate(() => { term.clear(); $('upd-btn').click(); });
+    await reload;
+    let s2 = null;
+    for (const end = Date.now() + 240000; !s2 && Date.now() < end;) {
+      s2 = await text().then((x) => /Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m.test(x) ? x : null, () => null);
+      if (!s2) await p.waitForTimeout(1000);
+    }
+    const said = await p.evaluate(() => sessionStorage.getItem('upd-last'));
+    const after = `${versioned.size} of them itself: ${[...versioned].join(' ') || 'none'}`;
+    check(gone > 5 && !!s2 && !versioned.size, `2c. ${gone} files deleted, Update (${said}), then the start fetched ${after}`);
+    const twice = await p.evaluate(async () => {
+      const c = await caches.open('inkshell-files-1');
+      const names = (await c.keys()).filter((k) => /\?v=/.test(k.url)).map((k) => new URL(k.url).pathname);
+      return names.filter((x, i) => names.indexOf(x) !== i).join(' ');
+    });
+    check(!twice, `2c. one version of each file is kept: ${twice || 'yes'}`);
     await p.waitForTimeout(3000);
   }
   // 3. no network at all: the server stops

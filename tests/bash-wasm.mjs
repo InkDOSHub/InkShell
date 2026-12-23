@@ -41,7 +41,6 @@ const C = [
   ['background', `sleep 0.1 & p=$!; wait $p; echo "w=$? $([ "$p" -gt 0 ] && echo pid)"`, 'w=0 pid'],
   ['redirect + here', `cat <<EOF > /tmp/bw.txt\nl1 $((1+1))\nEOF\nwhile read -r a b; do echo "$a:$b"; done < /tmp/bw.txt; [[ -s /tmp/bw.txt && abc == a* ]] && echo match`, 'l1:2\nmatch'],
   ['pids', `[ "$$" != 42 ] && [ "$BASHPID" = "$$" ] && (s=$BASHPID; [ "$s" != "$$" ] && echo sub) && echo main`, 'sub\nmain'],
-  ['exec', `(exec -a other sh -c "exit 7"); echo "st=$?"; (exec -a ls /bin/busybox -d /); echo in | (exec cat) | cat; (exec /nosuch) 2>/dev/null; echo "st=$?"; (exec echo f > /tmp/bw.e); cat /tmp/bw.e`, 'st=7\n/\nin\nst=127\nf'],
   ['shebang /bin/bash', `printf '#!/bin/bash\\necho "s \${BASH_VERSINFO[0]} $1"\\n' > /tmp/bw.sh; chmod +x /tmp/bw.sh; /tmp/bw.sh x`, 's 5 x'],
 ];
 for (const [name, script, want] of C) {

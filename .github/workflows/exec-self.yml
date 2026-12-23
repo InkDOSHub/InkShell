@@ -20,7 +20,9 @@ jobs:
       - uses: actions/setup-node@v5
         with: { node-version: 24 }
       - name: Playwright
-        run: npm i --no-audit --no-fund --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps ${{ matrix.browser }}
+        uses: ./.github/actions/playwright
+        with:
+          browsers: ${{ matrix.browser }}
       - name: this branch's bash (until the catalog has it)
         run: |
           curl -fsSL -o $RUNNER_TEMP/sdk.tgz https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-33/wasi-sdk-33.0-x86_64-linux.tar.gz
