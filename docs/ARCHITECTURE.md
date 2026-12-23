@@ -191,7 +191,7 @@ InkSoC had its own JIT: it groups hot x86 basic blocks into "regions" and emits 
 | swap disk, 539 MB written out (compressible data, zram-assisted) | 261 MB/s, about 2.6x slower than RAM | [CI-WebKit], S3 |
 | swap disk (OPFS), incompressible data, zram off, 492 MB program | 164 MB/s swapped (340 MB out); with zram on: 220 MB/s incompressible, 157 MB/s compressible. The 261 MB/s above was zram-assisted | [CI-WebKit], DISK1 |
 | `/data` file write, batched fsync, 512 MB incompressible | 1004 MB/s write, 1024 MB/s read back: an SDK write-back cache on a CI runner (`/data` was IndexedDB then), not a disk speed | [CI-WebKit], DISK1 |
-| `/data` in OPFS (WebKit default since DATA-OPFS2), 1 GB written to `~` by `head /dev/urandom` | 18-31 MB/s write, sha256 32-145 MB/s, page memory 0.7-1.0 GB; IndexedDB before: 2-3.5 MB/s and 4.1-5.6 GB | [CI-WebKit], STAB-BIG, DATA-OPFS |
+| `/data` in OPFS (WebKit default since DATA-OPFS2, Chromium since DISK-CHROME), 1 GB written to `~` by `head /dev/urandom` | 18-31 MB/s write, sha256 32-145 MB/s, page memory 0.7-1.0 GB; IndexedDB before: 2-3.5 MB/s and 4.1-5.6 GB | [CI-WebKit], STAB-BIG, DATA-OPFS |
 | iPad: `memtest 3G`, write / read back, zram 120 MB, swap disk 3379 MB | OK, 221 MB/s / 95 MB/s | [iPad-real], owner 3/12 |
 | `bench` on an iPad (A16), BusyBox vs the faster installed versions (WASM catalog), 6/12 | grep 32 MB 9650 -> 20 ms (480x), awk loop 3390 -> 60 ms (WASM awk; mawk 210 ms), sort 300k lines 14010 -> 280 ms (50x), gzip 32 MB 11630 -> 1000 ms (12x), wc -l 770 -> 110 ms (7x), sha256 460 -> 180 ms (2.5x); total 40.8 s -> 2.5 s; shell loop 20k steps 810 ms (no WASM shell) | [iPad-real], BENCH-WASM |
 | 385 MB install estimate | network 3 MB/s [iPad-real] = 128 s + disk 1.7 s at 221 MB/s: about 130 s, the network is the limit | DISK1 |
@@ -278,7 +278,7 @@ Measured examples against the budget: s3 test on 256 MB RAM peak 815 MB; same on
 
 | Place | What | How it is kept |
 |---|---|---|
-| `/data` | the user's home and installed programs | the SDK data disk, with a lock (one tab owns it; a second tab gets an in-memory copy). WebKit: OPFS (`kwdisk/kwdata-v1`, written by the kernel Worker, no page copy of written blocks; DATA-OPFS/DATA-OPFS2); other browsers: IndexedDB. A saved IndexedDB disk is moved to OPFS at the first start (the SDK's `migrateDataDisk`, 4 MiB batches, quota checked first; the IndexedDB blocks are removed after a good boot). The disk size is a Settings slider |
+| `/data` | the user's home and installed programs | the SDK data disk, with a lock (one tab owns it; a second tab gets an in-memory copy, which the page reads from the first tab's OPFS files: `uk-disk-copy.js`). WebKit and Chromium: OPFS (`kwdisk/kwdata-v1`, written by the kernel Worker, no page copy of written blocks; DATA-OPFS/DATA-OPFS2/DISK-CHROME); Firefox: IndexedDB. A saved IndexedDB disk is moved to OPFS at the first start (the SDK's `migrateDataDisk`, 4 MiB batches, quota checked first; the IndexedDB blocks are removed after a good boot). The disk size is a Settings slider |
 | OPFS swap disk | swap pages only | private browser storage, deleted at boot and on `pagehide` (S4) |
 | `/mnt/NAME` | a folder of the device | read in 1 MB pieces with `File.slice`, one LRU cache of at most 16 MB, read-ahead of 4 pieces; never the whole file in RAM |
 | `/mnt/browser` | writable, a **copy** in OPFS | exists only if a write probe passes; otherwise it is empty and read-only and the message says to use Export/Import (M14b) |

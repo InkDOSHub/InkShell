@@ -1,6 +1,6 @@
 /* The guest's disks in this browser's storage: /data (the saved files; moved from IndexedDB to OPFS once), the swap disk,
    how much space each may take, and the lock that gives /data to one tab at a time. */
-import { MiB, WEBKIT_UA } from './uk-env.js?v=2';
+import { MiB, WEBKIT_UA, IOS_DEV, CHROMIUM_UA } from './uk-env.js?v=2';
 
 /* item S3: the swap disk. An SDK "data" disk in OPFS (kwdisk/inkswap<slot>-v1), N GiB + 1 MiB (the guest finds it by that size).
    The SDK's OPFS disk keeps 8 MiB extent files and at most 128 open; a write to an extent that is not open waits for an async
@@ -99,6 +99,18 @@ export function swapFailNotice(err, plan, memMB) {
    the engine refused it (DataDiskFormatError: every file is kept, a reload changes nothing), or it could not be opened now. */
 export function dataLostNotice(log) {
   const why = log.replace(/^.*persistently: /, '');
+  if (/unfinished copy \(migrated\)/.test(why)) {
+    // the move was cut off at its end, and an older page noted it as done: the next start looks again and repairs it
+    try {
+      localStorage.removeItem('inksoc-data-backend');
+    } catch (e) {}
+    return {
+      why,
+      text:
+        'Moving your saved disk (/data) to the faster storage was cut off. Nothing was deleted. ' +
+        'Changes made now are NOT saved: reload this page to finish the move.',
+    };
+  }
   if (/^DataDiskFormatError: /.test(why)) {
     return {
       why,
@@ -121,15 +133,18 @@ export function dataLostNotice(log) {
 
 /* item DATA-OPFS2: true = /data lives in OPFS (kwdisk/kwdata-v1). A saved IndexedDB disk is moved there first with the SDK's
    migrateDataDisk (needs a dedicated worker: datamove-worker.js): blocks are copied in batches of 4 MiB (no whole-disk copy in
-   memory), the quota is checked first, IndexedDB is marked " moved=opfs" and its blocks are removed after a good boot on OPFS.
+   memory), the quota is checked first, IndexedDB is marked " moved=opfs" and its blocks are removed in a later start (clearMovedIdb).
    A failed move (quota, error) keeps IndexedDB (false), with a message; the next boot tries again. Call with the data lock held. */
-async function dataToOpfs(dim) {
-  // dim = the engine's dim-line printer
+async function dataToOpfs(dim, keepIdb) {
+  // dim = the engine's dim-line printer; keepIdb (?dataidb=1) = repair a move that was cut off, but do not move
   let had = null;
   try {
     had = localStorage.getItem('inksoc-data-backend');
   } catch (e) {}
   if (had === 'opfs') return true;
+  try {
+    localStorage.removeItem(OLD_DISK); // a move, or one whose end this page did not see: the old copy waits for a good start again
+  } catch (e) {}
   let idb = null; // null = unknown
   try {
     if (indexedDB.databases) idb = (await indexedDB.databases()).some((d) => d.name === 'kwdisk:kwdata-v1');
@@ -150,13 +165,13 @@ async function dataToOpfs(dim) {
     }
     let last = 0,
       seen = Date.now();
-    // no word from the worker for 60 s (a module that does not load, a stuck file handle): keep IndexedDB this time
-    const t0 = Date.now(); // and 180 s in all
+    // no word from the worker for 60 s (a module that does not load, a stuck file handle): keep IndexedDB this time. No limit in
+    // all: a big disk (1 GB takes about 12 s here) would be given up after minutes, and tried again at every start
     const dog = setInterval(() => {
-      if (Date.now() - seen > 60000 || Date.now() - t0 > 180000) {
+      if (Date.now() - seen > 60000) {
         clearInterval(dog);
         w.terminate();
-        res({ err: { name: 'TimeoutError', message: 'the move did not finish (no answer in 60 s or 180 s in all)' } });
+        res({ err: { name: 'TimeoutError', message: 'the move did not finish (no answer in 60 s)' } });
       }
     }, 5000);
     w.onmessage = (e) => {
@@ -181,7 +196,7 @@ async function dataToOpfs(dim) {
       console.log('[datamove] worker error: ' + (e.message || '?'));
       res({ err: { name: 'Error', message: e.message || 'worker error' } });
     };
-    w.postMessage({ go: 1 });
+    w.postMessage({ keep: !!keepIdb });
   });
   console.log('[datamove] result: ' + JSON.stringify(r).slice(0, 200));
   if (r.ok) {
@@ -197,8 +212,10 @@ async function dataToOpfs(dim) {
     try {
       localStorage.setItem('inksoc-data-backend', 'opfs');
     } catch (x) {}
+    if (keepIdb) dim(MOVED_BEFORE);
     return true;
   }
+  if (e.name === 'Kept') return false;
   dim(
     '[/data stays in IndexedDB this time: ' +
       (e.name === 'DataDiskSpaceError'
@@ -209,12 +226,32 @@ async function dataToOpfs(dim) {
   return false;
 }
 
-/* item DATA-OPFS2: remove the moved IndexedDB copy's blocks (gives the browser storage back) after a good boot on OPFS */
-export async function clearMovedIdb() {
+/* item DATA-OPFS2: remove the moved IndexedDB copy's blocks (gives the browser storage back). Never in the start that moved the disk
+   (G2, 23/12): the first good start on OPFS only notes itself, a later good one removes them. Good: Linux writes and syncs a file
+   on /data, and ext4 has counted no error since the disk was made. The mark: none, 'started', 'cleared' (nothing left to do). */
+const OLD_DISK = 'inksoc-data-old';
+const DATA_GOOD =
+  'd=$(awk \'$2 == "/data" { print $1 }\' /proc/mounts) && echo ok > /data/.inksoc-check && sync && rm /data/.inksoc-check && ' +
+  '[ "$(cat /sys/fs/ext4/${d##*/}/errors_count)" = 0 ]';
+
+export async function clearMovedIdb(host) {
   try {
+    const mark = localStorage.getItem(OLD_DISK);
+    if (mark === 'cleared') return;
     if (!indexedDB.databases || !(await indexedDB.databases()).some((d) => d.name === 'kwdisk:kwdata-v1')) return;
+    const good = await host.vm.exec('/bin/busybox', ['sh', '-c', DATA_GOOD], { user: 'root', timeout: 60000 });
+    if (good.exitCode !== 0) {
+      console.log('[host] data disk: the check of /data failed: the IndexedDB copy is kept');
+      return;
+    }
+    if (mark !== 'started') {
+      localStorage.setItem(OLD_DISK, 'started');
+      console.log('[host] data disk: /data is good; the IndexedDB copy is kept until the next start');
+      return;
+    }
     const { clearMovedDataDisk } = await import('./vendor/unkernel/web.mjs?v=13');
     const n = await clearMovedDataDisk({ log: (s) => console.log(s) });
+    localStorage.setItem(OLD_DISK, 'cleared');
     if (n > 0) console.log('[host] data disk: removed ' + n + ' moved blocks from IndexedDB');
   } catch (e) {
     console.log('[host] data disk: IndexedDB copy kept: ' + ((e && e.message) || e));
@@ -425,22 +462,70 @@ export async function planSwap(host, start) {
   host.info.swapSpecs = start.swapSpecs ? start.swapSpecs.map((x) => ({ name: x.name, size: x.size })) : [];
 }
 
+function storedBackend() {
+  try {
+    return localStorage.getItem('inksoc-data-backend');
+  } catch (e) {
+    return null;
+  }
+}
 // item DATA-OPFS2: /data in OPFS (kwdisk/kwdata-v1) instead of IndexedDB, by default in WebKit (Safari, iPad, iPhone).
 // STAB-BIG [CI-WebKit]: 1 GB written to ~ on the IndexedDB disk = page 4.1-5.6 GB, 2-3.5 MB/s, then a read-only remount;
 // in OPFS 0.7-1.0 GB, 18-31 MB/s. An existing IndexedDB disk is moved first (the SDK's migrateDataDisk, in a worker, after
-// the lock below). ?dataopfs=1 forces OPFS (Chromium too), ?dataopfs=0 keeps IndexedDB. The OPFS disk needs the kernel in a Worker.
+// the lock below). ?dataopfs=1 forces OPFS, ?dataopfs=0 keeps IndexedDB. The OPFS disk needs the kernel in a Worker.
+// item DISK-CHROME: Chromium too, so every browser has the same disk. Local Chromium, IndexedDB -> OPFS: delete 2 files of 1 GB
+// 69-79 s -> 0.7 s, copy 1 GB and check it 67 -> 20 s, 3,000 small files 720 -> 531 ms. Firefox stays on IndexedDB (not tested).
+// ?dataidb=1 is the way back for one release: a disk that was not moved yet stays in IndexedDB. The move itself is one way (the
+// engine's rule), so a disk that was moved stays where its files are, and the terminal says so.
+const MOVED_BEFORE = '[?dataidb=1: your saved files were already moved to the faster storage; Linux uses them there]';
+/** The engine marked the disk in IndexedDB as moved, whether the move ended or not (datamove-worker.js finds out). */
+async function idbMarkedMoved() {
+  try {
+    const { dataDiskInfo } = await import('./vendor/unkernel/web.mjs?v=13');
+    return !!(await dataDiskInfo()).fenced;
+  } catch (e) {
+    return false;
+  }
+}
 export async function planData(host, start) {
-  const dq = host.query.get('dataopfs');
+  let dq = host.query.get('dataopfs');
+  if (host.query.get('dataidb') === '1') {
+    if (storedBackend() === 'opfs') host.dim(MOVED_BEFORE);
+    else if (await idbMarkedMoved()) start.keepIdb = true;
+    else dq = '0';
+  }
   start.opfsData =
     host.query.get('data') !== '0' &&
     !!(navigator.storage && navigator.storage.getDirectory) &&
-    (dq === '1' || (dq !== '0' && WEBKIT_UA));
+    (dq === '1' || (dq !== '0' && (WEBKIT_UA || CHROMIUM_UA)));
   // item DATA-OPFS: the browser may let this site store less than /data shows free (CI WebKit: ~1-2 GB; past it a write
   // fails with QuotaExceededError and ext4 remounts /data read-only). The guest gets the room in MB (INKSOC_DATAROOM) and
   // holds the rest in a reserve file, so a big write ends with "No space left on device" and /data stays writable.
   // the OPFS disk only (IndexedDB has its own limits)
   host.dataRoomMB = start.opfsData ? await dataRoom(start.swapPlan, start.swapSpecs ? start.swapPlan.mb : 0) : -1;
   host.info.dataRoom = host.dataRoomMB;
+}
+
+/* item DISK-CHROME: the engine copies a disk in IndexedDB for a second tab, but not one in OPFS (Safari's second tab started
+   empty). The page makes that copy itself. An iPhone or iPad copies less: the tab's memory is small and Linux already uses most. */
+async function copyForThisTab(host, disk) {
+  if (storedBackend() !== 'opfs') return; // the saved disk is still in IndexedDB: the engine's own copy
+  const limit = IOS_DEV ? 64 * MiB : disk.snapshotLimit;
+  disk.snapshotLimit = -1; // never the emptied IndexedDB disk
+  const t = performance.now();
+  let copy;
+  try {
+    copy = await (await import('./uk-disk-copy.js?v=1')).copySavedDisk(limit);
+  } catch (e) {
+    console.log('[disk copy] ' + ((e && e.message) || e));
+    copy = { why: 'failed' }; // the tab starts all the same
+  }
+  host.info.diskCopy = { why: copy.why || '', bytes: copy.bytes || 0, ms: Math.round(performance.now() - t) };
+  if (copy.image) disk.template = copy.image;
+  else if (copy.why === 'big')
+    host.dim('[your saved files are more than ' + limit / MiB + ' MB: not copied to this tab]');
+  else if (copy.why === 'busy') host.dim('[the other tab is writing its files: they were not copied to this tab]');
+  else if (copy.why === 'failed') host.dim('[your saved files could not be copied to this tab]');
 }
 
 // /data: one tab owns it (the lock); false = the page reloads, because another tab has the disks of the saved session
@@ -479,11 +564,12 @@ export async function openDisks(host, start) {
     if (start.settings.diskGiB > 0) disk.size = start.settings.diskGiB * 1073741824;
     // item DATA-OPFS/DATA-OPFS2: /data in OPFS (written from the kernel Worker, no page copy of the written blocks); needs the
     // persistent lock (OPFS has no in-memory copy mode). dataToOpfs moves a saved IndexedDB disk first.
-    if (start.opfsData && host.lock.mode === 'persistent' && (await dataToOpfs(host.dim))) {
+    if (start.opfsData && host.lock.mode === 'persistent' && (await dataToOpfs(host.dim, start.keepIdb))) {
       disk.backend = 'opfs';
       disk.waitMs = DATA_OPEN_WAIT_MS;
       host.info.dataOpfs = true;
     }
+    if (disk.mode === 'snapshot' && start.opfsData) await copyForThisTab(host, disk);
     start.disks.push(disk);
     // TAB-WARN (owner 10/12: one Safari tab per terminal): yellow, not dim, and what it means for the person's work
     if (host.lock.mode !== 'persistent' && !host.memData)

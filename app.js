@@ -327,6 +327,7 @@ else {
   // Not a click on Start: that clears the screen, and with it what the files before this one wrote (BOOT-TRACE).
   $('panel').hidden = true;
   fit();
-  start();
+  if (dropChecked) dropChecked.then(start);
+  else start();
   term.focus();
 }

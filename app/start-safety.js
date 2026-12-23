@@ -247,9 +247,11 @@ const tails = (() => {
 // leaves ALIVE_KEY behind. The next load only SUGGESTS one memory step lower in Settings > Memory; it never changes the setting
 // (owner 4/12: nothing automatic). Only the user applies a lower step (Memory in Settings).
 const ALIVE_KEY = 'inkshell-alive';
+let markOfAnotherTab = false; // a second tab leaves the first one's mark alone
 const aliveMark = (on) => {
   if (!on) tails.end();
   else if (tails.running()) return;
+  if (markOfAnotherTab) return;
   try {
     if (on && RISKY) return;
     if (on) localStorage.setItem(ALIVE_KEY, String(memEff()));
@@ -257,7 +259,18 @@ const aliveMark = (on) => {
   } catch (e) {}
 };
 let lowHint = '',
-  dropNote = '';
+  dropNote = '',
+  dropChecked = null; // while it is checked that the mark is not of a tab that is still open
+/* DISK-CHROME: the mark is shared by the tabs of this site. A tab that is still open holds the lock of the saved disk: nothing was
+   closed then, and its mark goes back. */
+async function checkDrop(was) {
+  const locks = navigator.locks ? navigator.locks.query() : Promise.resolve({ held: [] }),
+    { held } = await Promise.race([locks, new Promise((r) => setTimeout(() => r({ held: [] }), 1000))]);
+  if (!held.some((l) => l.name === 'inkshell-unkernel-data')) return;
+  markOfAnotherTab = true;
+  dropNote = lowHint = '';
+  localStorage.setItem(ALIVE_KEY, was);
+}
 {
   let was = null;
   try {
@@ -275,6 +288,7 @@ let lowHint = '',
     lowHint =
       ` The last session ended without closing (Safari may have closed the tab for memory). If it happens again, ` +
       `set Memory one step lower, ${lower} MB.`;
+  if (was) dropChecked = checkDrop(was).catch(() => {});
 }
 addEventListener('pagehide', () => {
   tails.left();
@@ -290,7 +304,7 @@ document.addEventListener('visibilitychange', () => {
   else {
     tails.shown();
     try {
-      localStorage.removeItem(ALIVE_KEY);
+      if (!markOfAnotherTab) localStorage.removeItem(ALIVE_KEY);
     } catch (e) {}
   }
 });

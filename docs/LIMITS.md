@@ -173,8 +173,13 @@ A lap: write 200 MB in ~, sha256sum it (BusyBox and WebAssembly), `memtest` 90% 
 ## Keep in mind
 
 - Safari may erase a site's data after about 7 days without use: Export often, or add InkShell to the Home Screen.
-- One tab owns the saved disk. A second tab works in memory: Chromium gives it a copy of the files (up to 256 MB), Safari a fresh
-  disk without them. The terminal says that its changes are not saved.
+- One tab owns the saved disk. A second tab works in memory with a copy of the files (up to 256 MB; 64 MB on an iPhone or iPad;
+  with more files it starts without them and says so). The terminal says that its changes are not saved.
+  A first tab that writes without a pause for 5 s cannot be copied: the second tab says so and starts without the files.
+- Chromium keeps the Linux disk in the browser's private files (OPFS), as Safari does; a disk from before is moved at the first start.
+  `?dataidb=1` leaves a disk that was not moved yet where it is, for one release. A moved disk cannot go back.
+  The old copy is removed only in a later start than the move, after Linux wrote to the new disk and ext4 counted no error.
+  The price in Chromium: output of one write per line is slower (`seq 300000`: 4.2 -> 5.1 s, local); a typed key shows in 0.9 ms (was 4.6).
 - After the first start the page, the kernel and big programs (python3) are kept in this browser: later starts do not download them again and the terminal opens without the network (programs that need the internet still need it).
 - Settings > Data > Erase removes the saved disk (both storages) and starts a clean one.
 - In the background (other app, home screen) iOS pauses the tab: running commands stop and continue when you come back, with no reload and no data lost (owner's iPhone, 10/12: a 5 s counter paused ~2 min, 17:47:54 -> 17:50:02, then went on). For long jobs (install, download, convert) keep Safari on screen.
