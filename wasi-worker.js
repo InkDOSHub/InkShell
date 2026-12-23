@@ -1,3 +1,5 @@
+// What: runs one WebAssembly program in its Worker, with calls through the service worker.
+// Never: touch the page: a Worker has none.
 /* One WebAssembly (WASI) program of the terminal, in its own Worker (started by app.js when the engine
    lists it). Each WASI call is a synchronous request through the service worker (sw.js) to the engine's
    worker, which makes it a Linux call of the program's process: the engine keeps running meanwhile.

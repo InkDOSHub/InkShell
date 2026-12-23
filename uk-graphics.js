@@ -1,3 +1,5 @@
+// What: Vulkan and Wayland windows for Linux (?vk=1, ?wl=1).
+// Never: load the driver or the windows when the person asked for neither.
 /* Vulkan and Wayland windows of the guest (?vk=1, ?wl=1): the driver and the relay put into Linux, the shader errors told
    in the terminal, and repairs for WebKit's shader compiler. */
 import { GFXTEST, WEBKIT_UA, mirrorFetch } from './uk-env.js?v=2';

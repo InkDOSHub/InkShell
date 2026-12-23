@@ -1,3 +1,5 @@
+// What: files between this device and Linux: upload, drop, Export, Import, View.
+// Never: list folders (files.js does).
 /* Files between this device and Linux: upload, drop, Export, Import, and View, which hands a file to an InkDOS Hub app.
    Uses `w` and `send` (terminal.js) and the Files panel (files.js). */
 'use strict';

@@ -1,3 +1,5 @@
+// What: gives Linux the folders of this device as a file system, read in pieces.
+// Never: read a whole file at once, or run two writes to one file at the same time.
 // mnt-fs.js — host folders as an unkernel `Fs` (served over 9p on vsock), read in slices.
 // MIT (InkShell). No unkernel code here: only its public `Fs` shape (getattr/readdir/open by path).
 //

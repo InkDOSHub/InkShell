@@ -1,3 +1,5 @@
+// What: runs qpdf, ImageMagick or 7-Zip from any web page, without Linux.
+// Never: send the person's files anywhere.
 /* InkTools (item INKTOOLS1): the command-line tools of InkShell's WebAssembly catalog, without Linux or a terminal.
    Any web page, PWA or app that shows web pages (e.g. XeOS) can run qpdf, ImageMagick or 7-Zip on files the person
    picks, all inside the browser: nothing is uploaded, nothing native runs. Docs: docs/INKTOOLS.md.

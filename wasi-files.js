@@ -1,3 +1,5 @@
+// What: WASI calls on an open file: read, write, close, seek.
+// Never: leave a kept stat in place after a write to the file.
 // The WASI calls of a WebAssembly program (wasi.js) on an open descriptor: read, write, close, seek, its flags.
 import {
   NR,

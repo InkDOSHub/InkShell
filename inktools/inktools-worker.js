@@ -1,3 +1,5 @@
+// What: runs one InkTools program and then ends, so its memory comes back.
+// Never: run a second program, or delete the files of a page that is still open.
 /* InkTools worker (item INKTOOLS1): one program run per Worker, then the page ends the Worker, so the browser gets all
    of its memory back (iPad: a run of ImageMagick can use hundreds of MB).
    Item INKTOOLS-OPFS: the files the page gives stay Blobs/Files (read in 1 MB pieces with FileReaderSync, never copied

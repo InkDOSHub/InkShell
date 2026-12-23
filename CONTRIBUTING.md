@@ -97,6 +97,10 @@ node tools/style.mjs big            # served files over 600 lines, functions ove
 
 Older files do not follow the rules yet. The check only refuses **new** problems, so you do not have to repair what was there. Do not format an old file in the same pull request as a change: formatting has its own pull requests, and `node tools/style.mjs same` proves that they do not change the code. After such a pull request is merged, add its commit to `.git-blame-ignore-revs`, so that the blame view skips it.
 
+### The first two lines of a file
+
+Every script that the page loads starts with `// What:` (what the file does) and `// Never:` (what it must not do). Read them before you add code to a file: if your change is under `Never:`, it belongs in another file. `node tools/check-heads.mjs` tells you which files miss them.
+
 ### Version numbers
 
 The browser keeps files by their address, such as `app.js?v=495`. If you change a file that the page loads, raise its number everywhere it appears. A change in `app/` also raises the number of `app.js`: it is the version of the page that Settings > Update compares. `node tools/check-versions.mjs` tells you which ones are missing.

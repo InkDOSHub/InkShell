@@ -1,3 +1,5 @@
+// What: WASI calls that take a path: open, rename, remove, links.
+// Never: answer path_filestat_get (wasi-stats.js does).
 // The WASI calls of a WebAssembly program (wasi.js) that take a path: open, rename, remove, links; and which folder a path
 // starts from ("Folders" at the top of wasi.js). path_filestat_get is in wasi-stats.js.
 import {

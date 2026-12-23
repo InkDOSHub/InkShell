@@ -1,3 +1,5 @@
+// What: the command `roomtest`, and the page's part of the room lab.
+// Never: take memory without the command or the room lab: it can close the tab.
 /* The command `roomtest`: how much memory the browser still gives this page. Also the page's part of the room lab (roomlab.js).
    Uses `ask()` (mac-commands.js), `w`, `send` and `term` (terminal.js). */
 'use strict';

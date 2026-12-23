@@ -1,3 +1,5 @@
+// What: stat and folder lists for WebAssembly programs, fetched many at a time.
+// Never: give an old answer after a call that could change it.
 // The stats and folder lists a WebAssembly program (wasi.js) asks for: fstat, stat and readdir, and the stats fetched in batches.
 //
 // STAT-MANY-FIX: the stat of a folder's entries is fetched in batches (one Linux call, statMany of the stub) after the program listed

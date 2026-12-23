@@ -1,3 +1,5 @@
+// What: measures the device and the engine, and chooses the engine's fast calls.
+// Never: turn on the fast calls before this browser has shown that they work.
 /* What the page knows about the device and the engine: the garbage probe (?ukgc=), the choice of the engine's tail calls and its
    proof (?jittail=), the device's memory pressure told to the guest, time per realbench step (?wasiprof=2), and the files of
    bench/gfxtest. */

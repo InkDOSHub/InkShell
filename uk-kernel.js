@@ -1,3 +1,5 @@
+// What: starts the kernel: its options, console and progress lines.
+// Never: draw in the page: it sends the page messages.
 /* The kernel itself: the options the engine is started with, its console and its progress lines. bootKernel() gives the
    running machine, or throws with the reason. */
 import { ConsoleRouter, createAudioOut, createKernel } from './vendor/unkernel/web.mjs?v=13';

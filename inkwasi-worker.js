@@ -1,3 +1,5 @@
+// What: runs one WebAssembly program of Linux in a Worker of its own.
+// Never: answer a Linux call itself: each one goes to inkwasi.js.
 // One WebAssembly program (or a JS program: inkvideo, which may end asynchronously) of the unkernel guest (item M3),
 // in a Worker of its own (Node worker_threads or a
 // page's Worker), started by inkwasi.js. InkShell's wasi.js runs it; each Linux call it makes is a synchronous

@@ -1,3 +1,5 @@
+// What: spreads the engine's one relay connection over several sessions.
+// Never: use names from outside relayMux() (it is also sent to a Worker as text), or change WebSockets that are not the relay's.
 /* Item NET-DROP: one relay connection for the SDK, several real sessions behind it.
    Measured on our relay (22/12, wisp-ci): one session opens 50 guest connections (25 to a Cloudflare-hosted host, which costs two), then
    answers every new one with CLOSE 0x42 for as long as the session lives. The SDK keeps one session, and a program with a connection

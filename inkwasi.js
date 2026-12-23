@@ -1,3 +1,5 @@
+// What: the bridge between Linux and its WebAssembly programs: gets the module, starts the Worker, passes on the calls.
+// Never: touch the page, or run a module from this site before its sha256 and size are checked.
 // InkShell's WebAssembly bridge on the unkernel kernel (item M3; own code, MIT, no unkernel code).
 // The guest's .wasm files run on the host's engine with InkShell's own WASI layer (wasi.js runModule:
 // cwd slot, /dev/inksoc processes, /dev/tcp sockets, inksoc tty imports for vim/nano/less), not with

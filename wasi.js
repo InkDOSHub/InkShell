@@ -1,3 +1,5 @@
+// What: runs a WebAssembly program and joins the parts wasi-*.js.
+// Never: hold the calls themselves: they are in the wasi-*.js files.
 // WASI (preview1) programs on the InkShell kernel. When a process execs a .wasm file, the kernel
 // turns it into a small stub process and lists it in wasi_next(); this file runs the module and
 // makes each WASI call a Linux call of that stub (wasi_call / wasi_take), so the program uses the

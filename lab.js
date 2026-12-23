@@ -1,3 +1,5 @@
+// What: the test lab (?lab=): runs a list of tests on a real device.
+// Never: be loaded without ?lab=, or use the person's saved Linux.
 /* item WEBKIT-LAB: a list of tests on a real device with one tap. app.js loads this file only with ?lab= in the address.
      ?lab=1             the lab's page (no Linux is started): Start, Continue, the results, Copy, Clear
      ?lab=run&...       one test: Linux starts with that test's page query, the test runs, the page moves on to the next one

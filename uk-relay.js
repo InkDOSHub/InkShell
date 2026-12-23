@@ -1,3 +1,5 @@
+// What: the network of Linux: which relay to use, and the short token ours asks for.
+// Never: make the network depend on the token: the public relays work without it.
 /* The network of the guest: which Wisp relays to use and in which order, the short token our own relay asks for (Cloudflare
    Turnstile), and what the page says about it. relaymux.js keeps the connection itself, inside the engine. */
 import { install as relayMux } from './relaymux.js?v=2';

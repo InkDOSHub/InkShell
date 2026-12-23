@@ -1,3 +1,5 @@
+// What: saves the running Linux when the page leaves the screen, and continues it.
+// Never: replace a saved session by one whose /data is only in memory.
 /* The saved session: the running machine is written to this browser when the page leaves the screen, and the next start
    offers to continue it. */
 import { decodeSnapshot, encodeSnapshot } from './vendor/unkernel/web.mjs?v=13';

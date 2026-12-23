@@ -1,3 +1,5 @@
+// What: starts Alpine Linux on the kernel in WebAssembly and answers the page's messages.
+// Never: hold what a uk-*.js file is for, or give an iPhone or iPad more than 1024 MB of real memory.
 /* The unkernel engine (item M2; the page's default engine since item M6, where the browser has WebAssembly JSPI):
    a real Linux kernel compiled to WebAssembly (npm unkernel, vendored in vendor/unkernel/) boots Alpine (aarch64)
    on this page's thread. It is the only engine since item X86-OUT (the old x86-64 engine InkSoC left the page).

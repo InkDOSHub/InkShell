@@ -1,3 +1,5 @@
+// What: moves the saved /data disk from IndexedDB to OPFS, once.
+// Never: run on the page's thread, or decide whether to move (uk-disk.js does).
 // item DATA-OPFS2: moves the saved /data disk from IndexedDB to OPFS with the SDK's migrateDataDisk. It needs a dedicated
 // worker (OPFS synchronous file handles). Messages: { log }, { p: { done, total } }, then { ok } or { err: { name, message } }.
 import { migrateDataDisk } from './vendor/unkernel/web.mjs?v=13';

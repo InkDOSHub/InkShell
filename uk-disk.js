@@ -1,3 +1,5 @@
+// What: the disks of Linux in this browser: /data, the swap disk, and the lock for one tab at a time.
+// Never: delete /data to make room, or let the swap disk fill the space the browser gives.
 /* The guest's disks in this browser's storage: /data (the saved files; moved from IndexedDB to OPFS once), the swap disk,
    how much space each may take, and the lock that gives /data to one tab at a time. */
 import { MiB, WEBKIT_UA } from './uk-env.js?v=2';

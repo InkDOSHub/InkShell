@@ -1,3 +1,5 @@
+// What: Settings > Memory > Test memory: runs Linux commands and keeps each step.
+// Never: start by itself: it can close the tab.
 /* Settings > Memory > Test memory on this device: types commands into Linux, measures, and keeps every step, so that a tab
    that is closed in the middle still gives a result.
    Uses `send` and `w` (terminal.js), `IOS` and `WEBKIT` (memory-plan.js), `bootTail` (start-safety.js).

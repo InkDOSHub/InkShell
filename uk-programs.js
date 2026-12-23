@@ -1,3 +1,5 @@
+// What: puts the WebAssembly catalog in Linux, finds the modules on this site, runs the Store.
+// Never: send a big module through Linux, or refresh programs in the middle of a command.
 /* The WebAssembly programs of the guest: installs the catalog in Linux, answers the programs' calls (inkwasi.js), finds
    their modules on this site, and runs the Store. */
 import { WORKER_URL, serveInkWasi } from './inkwasi.js?v=61';

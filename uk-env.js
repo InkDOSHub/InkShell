@@ -1,3 +1,5 @@
+// What: what all uk-*.js files share: which browser this is, the switches of the address, which kernel and image to load.
+// Never: import another file of the page.
 /* What the start of Linux (unkernel.js) and its parts (uk-*.js) all need: which browser this is, the switches of the page's
    address, which kernel and Alpine image to load, and mirrorFetch, which keeps the page's files where no service worker does. */
 

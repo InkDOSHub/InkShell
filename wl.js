@@ -1,3 +1,5 @@
+// What: shows the windows of Linux programs over the terminal (?wl=1).
+// Never: be loaded when the person did not ask for windows.
 // item DISP-WL (owner 20/12, EXE-WEB proof 2): Wayland apps of the guest as windows over the terminal, with ?wl=1.
 // The guest's relay (wland's wlandr, vendor/wland/wlandr-linux-arm64.gz, written to /usr/lib/kw/wlandr at boot by
 // unkernel.js: the engine's Alpine image has the kw layer's `wland` script and kw-wayland.sh but not the relay) dials

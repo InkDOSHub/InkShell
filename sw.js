@@ -1,3 +1,5 @@
+// What: the service worker: keeps the page's files for offline use and passes on the calls of WebAssembly programs.
+// Never: fetch a newer version by itself: only Settings > Update does.
 /* Service worker. Two jobs:
    1. WebAssembly programs: the module runs in its own Worker (wasi-worker.js) and makes each WASI call a synchronous
       request to "__wasi?s=SESSION". This worker passes it to the engine's worker over BroadcastChannel

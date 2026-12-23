@@ -1,3 +1,5 @@
+// What: the room lab: compares free memory on an empty page and with Linux running.
+// Never: run without the person asking: it closes the tab on purpose.
 /* ROOM-LAB (owner 16/12: find out why roomtest gives 1664-1792 MB some times and 768 MB others). Hands-free A/B of the room
    (memory this tab may still take, probe-worker.js: 128 MB steps of random data until the browser refuses or closes the tab)
    on a BLANK page (roomlab.html: no Linux, nothing else) and on the InkShell page with Linux started and idle 10 s, right

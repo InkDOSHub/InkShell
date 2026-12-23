@@ -1,3 +1,5 @@
+// What: writes what Linux changes under /mnt back to the device, or keeps it for Save changes.
+// Never: drop a change without telling the person.
 /* What Linux reads from and changes in the folders of /mnt: written back to the device, or, where the browser cannot do that,
    kept here and given out by Save changes.
    Uses `mounted`, `rootOf` and `note` (mounts.js), `w` (terminal.js). */

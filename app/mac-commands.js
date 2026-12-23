@@ -1,3 +1,5 @@
+// What: the page's half of open, get, pbcopy, pbpaste, say and others.
+// Never: share, pick files or touch the clipboard without the person's tap: any program can print these sequences.
 /* The page's half of open, get, pbcopy, pbpaste, say, screencapture, afplay and caffeinate. The commands are in
    overlay/usr/local/bin: they print an escape sequence, and the two handlers in this file (OSC 52 and OSC 1337) do the rest.
    Uses `term` and `w` (terminal.js), the Files panel (files.js, file-transfer.js) and roomtest.js. */

@@ -1,3 +1,5 @@
+// What: starts Linux and hands each message of the engine to the file of app/ that handles it.
+// Never: hold the code of a panel or a setting (that is in app/), or start a second Linux while one runs.
 /* Starts Linux. This file loads last: it loads the engine (unkernel.js, a real Linux kernel in WebAssembly), starts it with the
    chosen settings, and hands every message of the engine to the file that knows what to do with it.
    Uses all files of app/. They are plain scripts that share their top-level names; index.html says the order. */

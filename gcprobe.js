@@ -1,3 +1,5 @@
+// What: makes WebKit free the relay's used-up messages early, so the tab needs less memory.
+// Never: use names from outside install(): that function is also sent to a Worker as text.
 /* items H1 (measure) and H2 (default on in WebKit): make WebKit collect the Wisp garbage early with a short allocation burst.
    ?ukgc=off|worker|page (WebKit default: worker; elsewhere off). H1 [CI-WebKit 27.2], 60 MB wget stage peak PSS: off 1295/1162 MB,
    worker 834/911 (anon -350 MB), page mixed. The Wisp WebSocket lives in the SDK's inline kernel Worker (F1 finding), so
