@@ -17,13 +17,13 @@
 import { Link, Reader } from './inkwasi-link.js?v=2';
 import { findModule, fromMirror, kept, stubOf } from './inkwasi-module.js?v=3';
 import { profStart } from './inkwasi-prof.js?v=1';
-import { Program } from './inkwasi-program.js?v=3';
-import { isNode } from './inkwasi-run.js?v=3';
+import { Program } from './inkwasi-program.js?v=4';
+import { isNode } from './inkwasi-run.js?v=4';
 import { listenServiceWorker } from './inkwasi-sw.js?v=3';
 
 export const INKWASI_PORT = 1031;
 // OFFLINE-WORKER: the page names it in its service worker keep list, so programs start offline on the next visit
-export const WORKER_URL = new URL('./inkwasi-worker.js?v=47', import.meta.url); // a URL (node:worker_threads needs one)
+export const WORKER_URL = new URL('./inkwasi-worker.js?v=48', import.meta.url); // a URL (node:worker_threads needs one)
 
 // TERM-SNAP diagnostics: the running programs (JSON of stats lists them): how far each got
 const running = (srv) =>
