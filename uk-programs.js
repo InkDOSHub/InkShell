@@ -2,7 +2,7 @@
    their modules on this site, and runs the Store. */
 import { mirrorFetch, KERNEL, DISTRO, CONSOLE_USER } from './uk-env.js?v=6';
 
-const OVERLAY = new URL('overlay.tar?v=202', location.href).href;
+const OVERLAY = new URL('overlay.tar?v=203', location.href).href;
 const MIRROR_TXT = new URL('catalog/mirror.txt?v=10', location.href).href;
 
 /* what answers the programs' calls: loaded while Linux is being set up for them, not before the prompt */
@@ -155,10 +155,20 @@ async function runSetup(host, tar, tw) {
 
 // WORKER-START: `cat /run/inksoc-wasi-up` tells how often a program's Worker did not start. In the guest's memory, written once at the
 // start and again only when one fails.
-function tellWorkers(host, sw) {
+async function tellWorkers(host, sw) {
+  const by = await host.isolatedBy;
   const { restarts = 0, gaveUp = 0 } = host.wasi.stats;
-  const line = `program Workers: ${restarts} started again, ${gaveUp} given up; service worker: ${sw ? 'yes' : 'no'}`;
+  const line =
+    `program Workers: ${restarts} started again, ${gaveUp} given up; ` +
+    `service worker: ${sw ? 'yes' : 'no'}; isolated by: ${by}`;
   host.root('echo "$0" > /run/inksoc-wasi-up', [line]).catch(() => {});
+}
+// who sends the isolation headers. The page asks for a file as the site sent it: sw.js adds them only to pages, scripts and Workers
+async function isolatedBy() {
+  if (!crossOriginIsolated) return 'nothing';
+  const { WORKER_URL } = await loadBridge();
+  const r = await fetch(WORKER_URL.href, { signal: AbortSignal.timeout(1000) });
+  return r.headers.get('cross-origin-embedder-policy') ? 'the site' : 'sw.js';
 }
 
 async function sendMirrorList(host) {
@@ -349,6 +359,7 @@ export async function setUpPrograms(host) {
   const tw = performance.now();
   const bridge = loadBridge();
   bridge.catch(() => {}); // awaited below
+  host.isolatedBy = isolatedBy().catch(() => 'unknown'); // asked now, so that it is there when tellWorkers needs it
   const r = await mirrorFetch(OVERLAY);
   if (!r.ok) throw new Error('overlay.tar: HTTP ' + r.status);
   const tar = new Uint8Array(await r.arrayBuffer());

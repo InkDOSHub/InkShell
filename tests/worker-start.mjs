@@ -46,7 +46,7 @@ const sums = (b) =>
   `cat /etc/*.conf /etc/passwd | ${b}sort | ${b}sha256sum | ${b}sort | ${b}sha256sum | ${b}cut -c1-64`;
 
 /** One browser of its own, `ROUNDS` pipelines. `lost` counts the Workers that failed under a program, as inkwasi.js does. */
-async function visit(name) {
+async function visit(name, h) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ws-'));
   const c = await pw[NAME].launchPersistentContext(dir, {});
   try {
@@ -83,8 +83,9 @@ async function visit(name) {
     for (const w of new Set(wrong)) console.log(`  should be ${want}, is ${w}`);
     check(want.length === 64 && x.shared && x.sw, `${name}: isolated page, with its service worker`);
     const told = await run('cat /run/inksoc-wasi-up');
-    const line = `program Workers: ${x.restarts} started again, 0 given up; service worker: yes`;
+    const line = `program Workers: ${x.restarts} started again, 0 given up; service worker: yes; isolated by: ${h}`;
     check(told === line, `${name}: the guest can read it: ${told}`);
+    check((await run('grep -c inksoc-wasi-up /usr/local/bin/inkcheck')) !== '0', `${name}: inkcheck shows it`);
     check(!wrong.length, `${name}: ${wrong.length} of ${ROUNDS} pipelines wrong, ${ms}`);
     check(!x.lost, `${name}: ${x.lost} first tries failed in ${x.programs} programs, ${x.restarts} started again`);
   } finally {
@@ -97,7 +98,9 @@ for (const [name, h] of [
   ['headers from the site', REAL_HEADERS],
 ]) {
   headers = h;
-  await visit(name).catch((e) => check(false, `${name}: ${String(e.message).split('\n')[0]}`));
+  await visit(name, name.replace('headers from ', '')).catch((e) =>
+    check(false, `${name}: ${String(e.message).split('\n')[0]}`),
+  );
 }
 srv.close();
 srv.closeAllConnections();
