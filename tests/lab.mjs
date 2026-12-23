@@ -371,7 +371,9 @@ try {
     );
     ok(
       // the vkwin pages have no processor part, so without WebGPU nothing ran and gfxtest says FAIL with this reason
-      /^RESULT (OK|PARTIAL|FAIL: graphics did not run \(no usable WebGPU\), processor not needed)/m.test(s.res[5].text || ''),
+      /^RESULT (OK|PARTIAL|FAIL: graphics did not run \(no usable WebGPU\), processor not needed)/m.test(
+        s.res[5].text || '',
+      ),
       'graphics test gives its summary (no WebGPU in CI: it says so)',
       s.res[5].why || (/^RESULT.*/m.exec(s.res[5].text) || [''])[0],
     );
