@@ -14,6 +14,8 @@
    Counters go to the page over BroadcastChannel (window.__uk.gc).
    NET-AFTER (owner's iPhone 4/12: the self-test's 64 MB download stopped after 4-6 s in 4 of 5 runs): the last 8 WebSocket closes
    (code, reason) and Wisp CLOSE packets (reason byte: 0x02 voluntary, 0x03 network error, 0x43 timeout, 0x49 throttled) go in stats.closes. */
+import { workerText } from './uk-worker-text.js?v=1';
+
 // GC-RATE (#319, 320 MB, 4 runs each): whole-sequence peak 1 MB 1076, 2 MB 1085, 4 MB 1159 avg; 2 MB = same gain as 1
 // MB with half the bursts. H3 round 2: 4 MB (nodejs install 25 MB in 6 s): peak 1059 vs 1168 MB at 16 MB, ~4 ms per
 // burst
@@ -259,30 +261,18 @@ function watchWorker(mode, every, rotate, burst) {
 const prefix = (mode, every, rot) =>
   `const __inkGC=(${watchWorker})(${JSON.stringify(mode)},${every},${rot},${burst});\n`;
 
+let channel = null,
+  timer = 0; // of the last start
+
 export function install(mode, info, every = EVERY, rot = ROTATE) {
   // rot: NET-A1 ?ukrot=0 (debug) = never rotate
-  const B0 = window.Blob;
   Object.assign(info, { mode, everyMB: every >> 20, patched: 0, pageBursts: 0, pageMs: 0, stats: null });
-  window.Blob = class extends B0 {
-    constructor(parts, opts) {
-      if (
-        Array.isArray(parts) &&
-        parts.length === 1 &&
-        typeof parts[0] === 'string' &&
-        parts[0].startsWith('/*unkernel-worker:web*/')
-      ) {
-        parts = [
-          parts[0].replace('/*unkernel-worker:web*/', () => '/*unkernel-worker:web*/' + prefix(mode, every, rot)),
-        ];
-        info.patched++;
-      }
-      super(parts, opts);
-    }
-  };
+  workerText('gc', ['web'], prefix(mode, every, rot), () => info.patched++);
+  clearInterval(timer);
   if (mode === 'both') {
     let last = performance.now(),
       busy = 0;
-    setInterval(() => {
+    timer = setInterval(() => {
       const n = performance.now(),
         late = n - last - 1000;
       last = n;
@@ -295,8 +285,9 @@ export function install(mode, info, every = EVERY, rot = ROTATE) {
     }, 1000);
   }
   try {
-    const bc = new BroadcastChannel('inksoc-gc');
-    bc.onmessage = (e) => {
+    channel?.close();
+    channel = new BroadcastChannel('inksoc-gc');
+    channel.onmessage = (e) => {
       if (e.data && e.data.stats) info.stats = e.data.stats;
       if (e.data && e.data.burst && mode === 'page') {
         const t = performance.now();
