@@ -38,12 +38,20 @@ const srv = http
       r.end();
       return;
     }
-    r.writeHead(200, {
-      ...REAL_HEADERS,
-      'content-type': TYPES[path.extname(f)] || 'application/octet-stream',
-      'cache-control': 'no-cache',
-    });
-    r.end(q.method === 'HEAD' ? undefined : fs.readFileSync(f));
+    const all = fs.readFileSync(f),
+      head = {
+        ...REAL_HEADERS,
+        'content-type': TYPES[path.extname(f)] || 'application/octet-stream',
+        'cache-control': 'no-cache',
+        'accept-ranges': 'bytes',
+      };
+    // the engine reads the Alpine image in pieces; without them the first start fails ("does not support Range requests")
+    const m = /^bytes=(\d*)-(\d*)$/.exec(q.headers.range || '');
+    const a = m ? (m[1] ? +m[1] : all.length - +m[2]) : 0,
+      b = m && m[1] && m[2] ? Math.min(+m[2], all.length - 1) : all.length - 1;
+    if (m) head['content-range'] = `bytes ${a}-${b}/${all.length}`;
+    r.writeHead(m ? 206 : 200, { ...head, 'content-length': b - a + 1 });
+    r.end(q.method === 'HEAD' ? undefined : all.subarray(a, b + 1));
   })
   .listen(0);
 await new Promise((r) => srv.once('listening', r));
