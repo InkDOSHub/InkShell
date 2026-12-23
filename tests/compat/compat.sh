@@ -5,6 +5,11 @@
 # usage: sh compat.sh [--install]   (--install: apk add the missing packages, then check again; writes to the disk)
 # Works in /tmp/compat.$$ and removes it at the end. The macOS checks run after the login profile, as in a new Terminal window.
 W=/tmp/compat.$$; mkdir -p "$W"; cd "$W" || exit 1
+# The first `node` downloads Node.js (232 MB) into ~/.local and keeps it there. A test must not leave that on somebody's disk,
+# so node gets a home of its own, removed at the end, unless this home already has it. It is on the disk and not in /tmp, which
+# is memory. COMPAT_NODE=0 leaves the node check out: for a device whose disk should not get these 232 MB even for a moment.
+NH=$HOME; [ -d "$HOME/.local/share/node" ] || { NH=$HOME/.compat-node.$$; mkdir -p "$NH"; }; export NH
+trap 'cd /; rm -rf "$W" "$HOME/.compat-node.$$"' EXIT; trap 'exit 130' INT TERM HUP
 INSTALL=; [ "$1" = --install ] && INSTALL=1
 ok=0 fail=0 miss=0 apk=0 n=0 sec= pkgs= lines=
 c() { # c SECTION NAME NEED PKG SNIPPET
@@ -70,7 +75,7 @@ c linux 'wget' wget - 'wget -q -O - http://dl-cdn.alpinelinux.org/alpine/ | grep
 c linux 'ping -c 1' ping - 'ping -c 1 -W 5 dl-cdn.alpinelinux.org'
 c linux 'git init, commit' git git 'git init -q r && cd r && echo a > a && git add -A && git -c user.name=t -c user.email=t@t commit -qm m && git log --oneline | grep -q m'
 c linux 'python3' /usr/local/bin/python3 python3 '[ "$(python3 -c "print(6*7)")" = 42 ]'
-c linux 'node' node nodejs '[ "$(node -e "console.log(6*7)")" = 42 ]'
+[ "$COMPAT_NODE" = 0 ] || c linux 'node' node nodejs '[ "$(HOME=$NH node -e "console.log(6*7)")" = 42 ]'
 c linux 'sqlite3' sqlite3 sqlite '[ "$(sqlite3 :memory: "select 6*7")" = 42 ]'
 c linux 'jq' jq jq '[ "$(echo "{\"a\":42}" | jq .a)" = 42 ]'
 c linux 'cc (C compile)' cc clang 'printf "int main(){return 42;}" > m.c && cc m.c -o mc; ./mc; [ $? = 42 ]'
@@ -100,7 +105,10 @@ c os 'unix socket (python)' /usr/bin/python3 python3-native 'python3 -c "import 
 c os 'threads (python)' /usr/bin/python3 python3-native 'python3 -c "import threading;r=[];t=[threading.Thread(target=r.append,args=(i,)) for i in range(4)];[x.start() for x in t];[x.join() for x in t];assert len(r)==4"'
 c os '200 MB in one program' /usr/local/bin/python3 python3 'python3 -c "b=bytearray(200*1024*1024);b[-1]=1;print(len(b))" | grep -q 209715200'
 c os 'shared libraries (ldd)' ldd - 'ldd /bin/busybox | grep -q libc'
-c os 'terminal size (stty)' stty - '[ -t 0 ] || true; stty size </dev/tty 2>/dev/null | grep -qE "^[0-9]+ [0-9]+$"'
+# Without a terminal (a script run in the background) there is no size to ask for, on any Linux: not counted, not a fault.
+if (: < /dev/tty) 2>/dev/null; then
+  c os 'terminal size (stty)' stty - 'stty size </dev/tty 2>/dev/null | grep -qE "^[0-9]+ [0-9]+$"'
+else echo "os    SKIP terminal size (stty): this shell has no terminal"; fi
 c os 'package search (apk)' apk - 'apk search -q busybox | grep -q busybox'
 c os 'disk free (df)' df - 'df -k / | tail -n 1 | grep -qE "[0-9]+"'
 c os 'hostname' hostname - '[ -n "$(hostname)" ]'
@@ -160,4 +168,4 @@ fi
 pct() { [ "$2" -gt 0 ] && echo $(( ($1 * 1000 / $2 + 5) / 10 )) || echo 0; }
 echo "=== SUMMARY ==="
 echo "COMPAT Linux $o_linux/$n_linux ($(pct $o_linux $n_linux)%) | macOS $o_mac/$n_mac ($(pct $o_mac $n_mac)%) | OS $o_os/$n_os ($(pct $o_os $n_os)%) | total $ok/$n ($(pct $ok $n)%); fail $fail, missing $miss ($apk of them one apk add away)"
-cd /; rm -rf "$W"; id cmpu >/dev/null 2>&1 && deluser cmpu 2>/dev/null; :
+cd /; id cmpu >/dev/null 2>&1 && deluser cmpu 2>/dev/null; :
