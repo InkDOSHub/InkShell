@@ -44,7 +44,10 @@ function row(ok, what, note = '') {
   console.log(rows.at(-1));
 }
 
-const setup = [await sh('INKSOC_NONET=1 sh /mnt/m3/overlay/usr/local/sbin/inksoc-uk-setup /mnt/m3/overlay 2>&1', 90000)];
+// into a file: the programs that the set-up leaves running would keep the output's pipe open, and exec would not end
+const setup = [
+  await sh('INKSOC_NONET=1 sh /mnt/m3/overlay/usr/local/sbin/inksoc-uk-setup /mnt/m3/overlay >/tmp/log 2>&1', 90000),
+];
 // /w/args is WebAssembly and /n/args is BusyBox's; each argument in < >, so an empty one shows
 setup.push(await sh(
   `cp /mnt/m3/wasm-catalog.local /etc/inksoc/
