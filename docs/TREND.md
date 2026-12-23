@@ -20,6 +20,10 @@ hidden line, and the next night reads them back (only from comments written by t
 - **Times and frames:** 5% or more worse than the median of up to 5 earlier nights **on the same CPU**. Only when it is also
   worse than every one of at least 3 such nights is it marked "new" and counted in the "worse" column.
 
+**realbench, headers on from 2026-12-24.** The real site sends cross-origin isolation headers and the test server did not, so the
+earlier rows measured a slower way to run programs that visitors do not get. On one machine (EPYC 7763, 5 rounds in turns, run
+51302626760, WebKit): 7.0x native without the headers, 3.4x with them. The two are kept under different names and never compared.
+
 Why per CPU: GitHub's arm64 runners are Neoverse-V3 or N2, and the ratio to native is not the same on both. Two RAW-SET runs
 of the same served code (50946419708 and 50948049847) differed by up to 59% per program when their machines were mixed, which
 would have flagged 17 RAW-SET numbers. Compared per CPU, two are over 5%, the larger one 5.3%.

@@ -1,3 +1,5 @@
+// What: the Files panel: lists folders; opens, edits and deletes a file.
+// Never: delete outside the person's own folders, or show a file name as HTML.
 /* The Files panel: lists the folders of Linux; opens, saves, edits and deletes a file.
    Uses `w` (terminal.js), the opened folders (mounts.js, mount-changes.js), `dlView` (file-transfer.js). */
 'use strict';

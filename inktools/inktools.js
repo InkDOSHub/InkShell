@@ -1,3 +1,5 @@
+// What: runs qpdf, ImageMagick or 7-Zip from any web page, without Linux.
+// Never: send the person's files anywhere.
 /* InkTools (item INKTOOLS1): the command-line tools of InkShell's WebAssembly catalog, without Linux or a terminal.
    Any web page, PWA or app that shows web pages (e.g. XeOS) can run qpdf, ImageMagick or 7-Zip on files the person
    picks, all inside the browser: nothing is uploaded, nothing native runs. Docs: docs/INKTOOLS.md.
@@ -69,7 +71,7 @@
     const files = {}, moves = [];
     for (const [k, v] of Object.entries(opt.files || {})) { files[k] = await bytes(v, true); if (files[k] instanceof Uint8Array) moves.push(files[k].buffer); }
     const stdin = opt.stdin != null ? await bytes(opt.stdin) : null;
-    const w = new Worker(BASE + 'inktools-worker.js?v=4');
+    const w = new Worker(BASE + 'inktools-worker.js?v=5');
     try {
       const r = await new Promise((ok, bad) => {
         w.onmessage = (e) => { if (e.data && e.data.progress) { if (opt.onRun) try { opt.onRun(e.data.progress[0], e.data.progress[1], e.data.progress[2]); } catch (x) {} } else ok(e.data); };

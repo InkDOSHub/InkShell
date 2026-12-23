@@ -1,3 +1,5 @@
+// What: fills memory step by step, to find how much this tab may take.
+// Never: run without the person asking (it can close the tab), or on the page's thread.
 /* Memory room probe (Settings > Test memory, "up to the limit"): grows a WebAssembly memory 128 MB at a time, filled
    with random data (iOS compresses empty pages), and posts each step; if the tab is closed, the last step the page
    saved is this device's limit. Moved out of worker.js (the old x86 engine) by item X86-OUT. MIT, part of InkShell. */

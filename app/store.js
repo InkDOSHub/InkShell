@@ -1,3 +1,5 @@
+// What: the Store page: installs and removes programs of the catalog.
+// Never: install by itself: Linux does it, with `apk`.
 /* The Store page: installs and removes the WebAssembly programs of the catalog.
    Uses `w` and `send` (terminal.js) and `human()` (files.js). */
 'use strict';

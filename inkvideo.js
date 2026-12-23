@@ -1,3 +1,5 @@
+// What: the command `inkvideo`: decodes and encodes video with the browser's WebCodecs.
+// Never: hold a whole media file in memory, or touch the page: it runs in the program's Worker.
 // inkvideo: video decode/transcode with the page's WebCodecs (VideoDecoder/VideoEncoder: H.264/HEVC by
 // the device's hardware when it has it). It is a "JS program" of the terminal: /usr/local/libexec/
 // inkvideo-webcodecs is a tiny WebAssembly module with only a custom section "inkshell.js" = "inkvideo",
@@ -14,8 +16,8 @@
 //
 // This file has the command: options, messages, WebCodecs. inkvideo-read.js reads the files, inkvideo-write.js makes
 // what is written.
-import { openSource } from './inkvideo-read.js?v=1';
-import { i420, mp4Mux, sampleEntry } from './inkvideo-write.js?v=1';
+import { openSource } from './inkvideo-read.js?v=2';
+import { i420, mp4Mux, sampleEntry } from './inkvideo-write.js?v=2';
 
 export const NO_WEBCODECS = 69;
 const USAGE = `usage: inkvideo info [FILE]                WebCodecs and codecs here (hw = hardware); FILE: its tracks

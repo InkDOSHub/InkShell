@@ -1,3 +1,5 @@
+// What: reads video files for `inkvideo`: finds the video and the sound, and gives them piece by piece, still compressed.
+// Never: decode, write, show messages, or hold a whole file in memory.
 // The files inkvideo reads (inkvideo.js, the only one that calls this): finds the video and the sound in an MP4/MOV, or the
 // pictures in a raw H.264/HEVC stream (Annex B), and gives them one by one, still compressed. openSource() is the way in.
 //

@@ -2,7 +2,8 @@
 // old disk as moved, and the new one is not whole yet. Before the fix both disks were refused at every later start.
 // 1. cut there: the next start has every file; 2. the same, and an older page already noted the move as done (a disk that is stuck
 // today): one start says to reload, the next one has every file; 3. the move is whole and only its last note is missing: the
-// new disk stays in use, with what was written after the move. In 1 and 2 no block of the old disk is gone before the repair.
+// new disk stays in use, with what was written after the move. 4. no old disk is left: no promise.
+// In 1 and 2 no block of the old disk is gone before the repair.
 // Bigger is better: OK count. BROWSER=chromium|webkit MB=60
 import http from 'node:http';
 import fs from 'node:fs';
@@ -64,8 +65,14 @@ const srv = http
   })
   .listen(PORT);
 
-const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'cut-'));
-const ctx = await (WK ? webkit : chromium).launchPersistentContext(profile, {});
+// each case has a browser profile of its own: WebKit still counts a removed disk as used for a while (1000 MB in all in CI)
+const profiles = [];
+let ctx;
+const newBrowser = async () => {
+  await ctx?.close();
+  profiles.push(fs.mkdtempSync(path.join(os.tmpdir(), 'cut-')));
+  ctx = await (WK ? webkit : chromium).launchPersistentContext(profiles.at(-1), {});
+};
 const load = async (q) => {
   const p = await ctx.newPage();
   p.on('console', (m) => /datamove|data disk/.test(m.text()) && console.log('  [console] ' + m.text().slice(0, 250)));
@@ -127,8 +134,22 @@ const cutMove = async (noted) => {
   cut = true;
   const there = p.waitForEvent('console', { predicate: (m) => m.text() === '[datamove] test: cut', timeout: 120000 });
   there.catch(() => {});
+  const lines = [],
+    t0 = Date.now();
+  p.on('console', (m) => lines.push(`${Date.now() - t0} ${m.text().slice(0, 200)}`));
+  p.on('pageerror', (e) => lines.push(`${Date.now() - t0} ERROR ${e.message}`));
+  p.on('requestfailed', (q) => lines.push(`${Date.now() - t0} NOT LOADED ${q.url()} ${q.failure()?.errorText}`));
   await p.goto(`http://localhost:${PORT}/index.html?engine=unkernel&net=0&dataopfs=1`);
-  await there;
+  await there.catch(async (e) => {
+    // say where the page was
+    const at = await Promise.race([
+      p.evaluate(() => JSON.stringify([ukBooted, window.__uk?.info?.bootStep, document.visibilityState])).catch(String),
+      new Promise((r) => setTimeout(r, 5000, 'the page does not answer')),
+    ]);
+    const screen = await Promise.race([text(p).catch(String), new Promise((r) => setTimeout(r, 5000, ''))]);
+    console.log(`  no cut: ${at}\n  ${lines.slice(-25).join('\n  ')}\n${screen.trim().slice(-900)}`);
+    throw e;
+  });
   cut = false;
   await forget(p);
   await close(p);
@@ -148,24 +169,10 @@ const fill = async () => {
   return { list, blocks };
 };
 const cutRight = (s, had) => s.mark === 'migrating' && !s.whole && s.blocks >= had.blocks;
-// a new disk in IndexedDB for the next case
-const eraseAll = async () => {
-  const p = await ctx.newPage();
-  await p.goto(`http://localhost:${PORT}/blank`);
-  await p.evaluate(async () => {
-    localStorage.clear();
-    await new Promise((res, rej) => {
-      const r = indexedDB.deleteDatabase('kwdisk:kwdata-v1');
-      r.onsuccess = res;
-      r.onerror = r.onblocked = () => rej(new Error('the test cannot remove its own disk'));
-    });
-    await (await navigator.storage.getDirectory()).removeEntry('kwdisk', { recursive: true });
-  });
-  await close(p);
-};
 const REFUSED = /could not be read|could not be opened/;
 const flat = (t) => t.screen.replace(/\s+/g, ' ');
 try {
+  await newBrowser();
   let had = await fill(),
     s = await cutMove(false);
   check(cutRight(s, had), `1. cut at the right place: ${JSON.stringify(s)}, blocks before ${had.blocks}`);
@@ -195,12 +202,12 @@ try {
   );
   await close(t.p);
 
-  await eraseAll();
+  await newBrowser();
   had = await fill();
   s = await cutMove(true);
   check(cutRight(s, had), `2. a disk stuck by an older page: ${JSON.stringify(s)}, blocks before ${had.blocks}`);
   t = await open('&dataopfs=1');
-  const said = /Nothing was deleted.*was cut off: reload this page once/.test(flat(t));
+  const said = /Nothing was deleted.*was cut off.*reload this page once/.test(flat(t));
   s = await state(t.p);
   check(
     said && s.blocks >= had.blocks,
@@ -213,12 +220,34 @@ try {
     `2. the second start has every file (start ${t.ms} ms)`,
   );
   await close(t.p);
+
+  // the same unfinished copy, but the old disk is gone: nothing to finish it from, so no promise
+  await newBrowser();
+  await fill();
+  await cutMove(true);
+  p = await ctx.newPage();
+  await p.goto(`http://localhost:${PORT}/blank`);
+  await p.evaluate(
+    () =>
+      new Promise((res, rej) => {
+        const r = indexedDB.deleteDatabase('kwdisk:kwdata-v1');
+        r.onsuccess = res;
+        r.onerror = r.onblocked = () => rej(new Error('the test cannot remove its own disk'));
+      }),
+  );
+  await close(p);
+  t = await open('&dataopfs=1');
+  check(
+    /could not be read\. Nothing was deleted/.test(flat(t)) && !/reload this page once/.test(flat(t)),
+    '4. an unfinished copy without the old disk: refused with the old words, no word about a reload',
+  );
+  await close(t.p);
 } catch (e) {
   check(false, String((e && e.message) || e).slice(0, 300));
 }
-await ctx.close().catch(() => {});
+await ctx?.close().catch(() => {});
 srv.close();
-fs.rmSync(profile, { recursive: true, force: true });
+for (const p of profiles) fs.rmSync(p, { recursive: true, force: true });
 out.push(`RESULT ${ok ? 'PASS' : 'FAIL'} [${TAG}]`);
 const s = ['=== SUMMARY ===', ...out].join('\n');
 console.log(s);

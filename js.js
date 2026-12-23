@@ -1,3 +1,5 @@
+// What: the command `js`: runs JavaScript in the browser's own engine.
+// Never: run on the page's thread, or give a script the page or the relay's token.
 // js (item JS-JIT): `js [-e CODE] [SCRIPT [ARGS...]]` runs JavaScript in the browser's own engine (Safari/WebKit JIT,
 // V8 in Node) instead of `qjs` (QuickJS, an interpreter). Own code, MIT. A "JS program" like dl.js: the stub /usr/local/bin/js is a
 // wasm module with only a custom section "inkshell.js" = "js"; wasi.js runs main() in the program's own Worker (never the page's
@@ -7,7 +9,7 @@
 // stdout.write, stderr.write, platform), console, module/exports, __filename/__dirname, top-level await; timers keep it alive.
 // The modules are in js-modules.js. This file must not touch the page: it runs in the program's Worker.
 // Not there: npm modules, network, child processes, stdin as a stream (read it with fs.readFileSync(0)).
-import { errorText, format, fsModule, inspect, joinBytes, osModule, pathModule, util } from './js-modules.js?v=1';
+import { errorText, format, fsModule, inspect, joinBytes, osModule, pathModule, util } from './js-modules.js?v=2';
 
 const enc = new TextEncoder(),
   dec = new TextDecoder();

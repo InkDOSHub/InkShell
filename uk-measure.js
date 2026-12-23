@@ -1,8 +1,10 @@
+// What: measures the device and the engine, and chooses the engine's fast calls.
+// Never: turn on the fast calls before this browser has shown that they work.
 /* What the page knows about the device and the engine: the garbage probe (?ukgc=), the choice of the engine's tail calls and its
    proof (?jittail=), the device's memory pressure told to the guest, time per realbench step (?wasiprof=2), and the files of
    bench/gfxtest. */
-import { install as gcProbe } from './gcprobe.js?v=15';
-import { WEBKIT_UA, IOS_DEV, mirrorFetch, vulkanWindow } from './uk-env.js?v=2';
+import { install as gcProbe } from './gcprobe.js?v=16';
+import { WEBKIT_UA, IOS_DEV, mirrorFetch, vulkanWindow } from './uk-env.js?v=3';
 
 // JIT-COST B2: ?jittail=N must prove itself. Runs in the page and, as text, in each engine Worker: whether this browser takes
 // WebAssembly tail calls at all, and how many of the first 2,000 modules the engine's JIT really compiled hold one

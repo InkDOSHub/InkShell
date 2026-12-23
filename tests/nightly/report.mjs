@@ -14,6 +14,8 @@ const api = async (p, o = {}) => {
     await new Promise((f) => setTimeout(f, 5000 * i));
   }
 };
+// the benches serve the real site's isolation headers since this name; the nights before are under 'times native' and never compared
+const HEADERS_ON = 'times native, headers on';
 const med = (a) => { const s = [...a].sort((x, y) => x - y), n = s.length; return n ? (n % 2 ? s[n >> 1] : (s[n / 2 - 1] + s[n / 2]) / 2) : null; };
 const geo = (a) => a.length ? Math.exp(a.reduce((s, v) => s + Math.log(v), 0) / a.length) : null;
 
@@ -40,7 +42,7 @@ for (const j of jobs) {
   const cb = /^\[CI-Chromium\] COMPAT-SCORE/m.test(t) ? 'Chromium ' : ''; // WebKit has no name, as in the rows of earlier nights
   if ((m = /^out of the box: COMPAT .*?total (\d+)\/(\d+)/m.exec(t))) put(`compat|${cb}out of the box|of ${m[2]}`, +m[1]);
   if ((m = /^after apk add: COMPAT .*?total (\d+)\/(\d+)/m.exec(t))) put(`compat|${cb}after apk add|of ${m[2]}`, +m[1]);
-  if ((m = /^BENCH-NORM \[CI-(\w+)\].*? total \S+ = ([\d.]+)x/m.exec(t))) put(`realbench|${m[1]}|times native|${cpu}`, +m[2]);
+  if ((m = /^BENCH-NORM \[CI-(\w+)\].*? total \S+ = ([\d.]+)x/m.exec(t))) put(`realbench|${m[1]}|${HEADERS_ON}|${cpu}`, +m[2]);
   if ((m = /shard \(([\w-]+)/.exec(name))) {
     const c = /^cts: (\d+) cases: (\d+) pass, (\d+) fail, (\d+) crash, (\d+) not supported/m.exec(t);
     cts[m[1]] = c && +c[1] ? { cases: +c[1], pass: +c[2], crash: +c[4], sup: +c[1] - +c[5], part: /^partial: /m.test(t) } : null;
@@ -86,7 +88,11 @@ else if (!E.LOGS) for (let p = 1; ; p++) {
 hist = hist.filter((h) => h.run !== row.run);
 const LIM = 5, NEED = 3, flags = [], gone = [], base = hist.slice(-5);
 const noCpu = (k) => k.split('|').slice(0, 3).join('|'), have = new Set(Object.keys(now).map(noCpu));
-for (const k of new Set(base.flatMap((h) => Object.keys(h.m)).map(noCpu))) if (!have.has(k)) gone.push(k);
+const before = new Set(base.flatMap((h) => Object.keys(h.m)).map(noCpu));
+for (const k of before) {
+  if (have.has(k) || /^realbench\|\w+\|times native$/.test(k)) continue; // that name: the nights before the headers
+  gone.push(k);
+}
 for (const [k, v] of Object.entries(now)) { // the last 5 nights that have this number on this CPU
   const old = hist.map((h) => h.m[k]).filter(Number.isFinite).slice(-5), b = med(old); if (b == null) continue;
   const up = /^(compat|cts|vkmark)\|/.test(k), count = /^(compat|cts)\|/.test(k), worse = 100 * (up ? (b - v) / b : (v - b) / b);
@@ -102,6 +108,7 @@ const line = (r) => `| ${r.date} | ${r.sha} | ${r.cells.join(' | ')} | ${r.worse
 const md = [`[NIGHTLY→M] ${!base.length ? 'first night, nothing to compare yet' : real.length ? `**${real.length} number(s) worse than on every one of the nights compared**` : `nothing worse beyond the range of the earlier nights`}${bad.length ? `; ${bad.length} job(s) not green` : ''}`, '',
   HEAD, ...[...hist.slice(-7), row].map(line), '',
   'Bigger is better: compat, CTS, vkmark. Smaller is better: realbench and RAW-SET (times slower than native on the same runner; geometric mean over the programs). N2, V3 and so on = the CPU of the runner; only the same CPU is comparable. Runners, not a device.'];
+md.push('realbench: headers on from 2026-12-24; the rows before measured a slower way to run programs and are not comparable.');
 if (flags.length) md.push('', `**Worse than the median of up to 5 earlier nights on the same CPU** (times and frames: ${LIM}% or more; compat and CTS: any loss). "new" = worse than every one of them; a time needs ${NEED} nights for that. The rest is noise or not known yet:`, '', '| number | nights | before | now | worse by | |', '|---|---|---|---|---|---|', ...flags.slice(0, 25).map((f) => `| ${nm(f.k)} | ${f.n} | ${+f.b.toFixed(2)} | ${f.v} | ${f.worse.toFixed(1)}% | ${f.out ? 'new' : ''} |`));
 if (flags.length > 25) md.push('', `and ${flags.length - 25} more in the run's artifact.`);
 if (gone.length) md.push('', `**No number tonight:** ${gone.slice(0, 25).map(nm).join('; ')}${gone.length > 25 ? ` and ${gone.length - 25} more` : ''}.`);

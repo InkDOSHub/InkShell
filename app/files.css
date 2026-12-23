@@ -1,0 +1,356 @@
+/* Files (#dl) with its menu and its question (#ask), and WASM programs (#st). Both also use the .pg rules of
+   settings.css. */
+/* Files: a Finder-like page (sidebar, path bar, grid of macOS-style folder and file icons) */
+#dl .rolar {
+  padding: 0;
+  display: flex;
+  min-height: 0;
+}
+#dl .lado {
+  flex: none;
+  width: 190px;
+  padding: 14px 8px;
+  border-right: 1px solid var(--border);
+  background: var(--card);
+  overflow: auto;
+}
+#dl .lado h4 {
+  margin: 4px 10px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+#dl .lado button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  background: none;
+  border: 0;
+  border-radius: 7px;
+  color: var(--text);
+  padding: 6px 10px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+#dl .lado button.on {
+  background: var(--accent-soft, rgba(0, 122, 255, 0.18));
+}
+#dl .lado svg {
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+#dl .main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+#dl .barrap {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+}
+#dl .barrap button {
+  font: inherit;
+  width: 30px;
+  height: 28px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--btn);
+  color: var(--text);
+  cursor: pointer;
+}
+#dl .barrap button:disabled {
+  opacity: 0.35;
+}
+#dl .caminho {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#dl .grade {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 14px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(98px, 1fr));
+  gap: 6px;
+  align-content: start;
+}
+#dl .item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 4px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+#dl .item svg {
+  width: 64px;
+  height: 64px;
+}
+#dl .item .n {
+  font-size: 12px;
+  line-height: 1.25;
+  text-align: center;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  padding: 1px 5px;
+  border-radius: 5px;
+}
+#dl .item .t {
+  font-size: 11px;
+  color: var(--muted);
+}
+#dl .item.on {
+  background: rgba(127, 127, 127, 0.16);
+}
+#dl .item.on .n {
+  background: #0a64d8;
+  color: #fff;
+}
+#dl .vazio {
+  grid-column: 1 / -1;
+  text-align: center;
+  color: var(--muted);
+  padding: 40px 0;
+  font-size: 14px;
+}
+#dl .acoes {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--border);
+  background: var(--card);
+}
+#dl .acoes[hidden] {
+  display: none;
+}
+#dl .acoes .nome {
+  flex: 1;
+  min-width: 120px;
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#dl .acoes a,
+#dl .acoes button {
+  font: inherit;
+  font-size: 14px;
+  background: #0a64d8;
+  border: 1px solid #0a64d8;
+  border-radius: 8px;
+  color: #fff;
+  padding: 6px 14px;
+  text-decoration: none;
+  cursor: pointer;
+}
+#dl .acoes button.sec {
+  background: var(--btn);
+  border-color: var(--border);
+  color: var(--text);
+}
+#ask {
+  position: fixed;
+  z-index: 2200;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(64px + env(safe-area-inset-bottom));
+  max-width: calc(100vw - 24px);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 8px 8px 14px;
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--text);
+  border: 1px solid var(--border);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  font:
+    14px -apple-system,
+    system-ui,
+    sans-serif;
+}
+#ask[hidden] {
+  display: none;
+}
+#ask span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+#ask button {
+  flex: none;
+  font: inherit;
+  background: #0a64d8;
+  border: 1px solid #0a64d8;
+  border-radius: 8px;
+  color: #fff;
+  padding: 6px 14px;
+  cursor: pointer;
+}
+#ask button.x {
+  background: var(--btn);
+  border-color: var(--border);
+  color: var(--text);
+  padding: 6px 10px;
+}
+#dl-menu {
+  position: fixed;
+  z-index: 2100;
+  min-width: 190px;
+  padding: 5px;
+  border-radius: 10px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+}
+#dl-menu[hidden] {
+  display: none;
+}
+#dl-menu .t {
+  font-size: 12px;
+  color: var(--muted);
+  padding: 4px 10px 6px;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#dl-menu button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  font-size: 14px;
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  color: var(--text);
+  padding: 7px 10px;
+  cursor: pointer;
+}
+#dl-menu button:hover {
+  background: rgba(127, 127, 127, 0.18);
+}
+#dl-menu button.perigo {
+  color: var(--perigo);
+}
+#dl-menu button.perigo.sim {
+  background: var(--perigo);
+  color: #fff;
+}
+#dl .item {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+@media (max-width: 560px) {
+  #dl .rolar {
+    flex-direction: column;
+  }
+  #dl .lado {
+    width: auto;
+    display: flex;
+    gap: 4px;
+    padding: 8px;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+    overflow-x: auto;
+  }
+  #dl .lado h4 {
+    display: none;
+  }
+  #dl .lado button {
+    width: auto;
+    white-space: nowrap;
+  }
+  #dl .grade {
+    grid-template-columns: repeat(auto-fill, minmax(86px, 1fr));
+  }
+}
+/* WASM programs (was Store): the WebAssembly catalog, one row per package */
+#st-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+#st .pkg {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: var(--card);
+}
+#st .pkg .d {
+  flex: 1;
+  min-width: 0;
+}
+#st .pkg button {
+  flex: none;
+  font: inherit;
+  font-size: 14px;
+  background: #0a64d8;
+  border: 1px solid #0a64d8;
+  border-radius: 8px;
+  color: #fff;
+  padding: 6px 14px;
+  cursor: pointer;
+}
+#st .pkg button.perigo {
+  background: var(--btn);
+  border-color: var(--border);
+  color: var(--perigo);
+}
+#st .pkg progress {
+  display: block;
+  width: 100%;
+  height: 6px;
+  margin-top: 6px;
+  accent-color: #0a64d8;
+}
+#st-log {
+  margin: 0;
+  max-height: 200px;
+  overflow: auto;
+  font:
+    12px ui-monospace,
+    Menlo,
+    monospace;
+  white-space: pre-wrap;
+  color: var(--muted);
+}
+#st-log:empty {
+  display: none;
+}

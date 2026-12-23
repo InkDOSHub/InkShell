@@ -1,3 +1,5 @@
+// What: the small notices: memory, a saved session, time to export.
+// Never: be a dialog that stops the person's work: a slim strip is enough.
 /* What the page tells the person: the tab was in the background, memory is critical, a saved session can continue, and it is
    time to export files. Small and out of the way on purpose (QUIET-NOTICES).
    Uses `term` and `w` (terminal.js), `ukBooted` (start-safety.js), `hostPressure` (memory-plan.js). */

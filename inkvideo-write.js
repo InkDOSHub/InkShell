@@ -1,3 +1,5 @@
+// What: writes the files `inkvideo` makes: pictures as I420 for a .y4m, and MP4 files.
+// Never: encode, show messages, or keep the media in memory: samples are written as they come.
 // What inkvideo writes (inkvideo.js, the only one that calls this): pictures as I420 for a .y4m, and MP4 files.
 //
 // The MP4 is ISO BMFF, own small muxer. ftyp, then an mdat with a 64-bit size patched at the end (pwrite), samples written as

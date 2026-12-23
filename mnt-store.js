@@ -1,7 +1,9 @@
+// What: keeps the changed parts of a picked folder in IndexedDB, or in memory when that is missing or full.
+// Never: give zeros or old bytes for a part that was stored: it reads back, or the read fails.
 // mnt-store.js — where the overlay of a /mnt folder (mnt-overlay.js) keeps its 64 KB extents: IndexedDB, or RAM when
 // IndexedDB is missing or full.
 // MIT (InkShell). An extent that was stored must read back or the read must fail: never zeros or old bytes in its place.
-import { err } from './mnt-common.js?v=1';
+import { err } from './mnt-common.js?v=2';
 
 const LOCK = 'inkshell-mnt-'; // + session: a Web Lock held while its tab is open
 const STORE = 'ext';

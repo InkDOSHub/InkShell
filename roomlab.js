@@ -1,3 +1,5 @@
+// What: the room lab: compares free memory on an empty page and with Linux running.
+// Never: run without the person asking: it closes the tab on purpose.
 /* ROOM-LAB (owner 16/12: find out why roomtest gives 1664-1792 MB some times and 768 MB others). Hands-free A/B of the room
    (memory this tab may still take, probe-worker.js: 128 MB steps of random data until the browser refuses or closes the tab)
    on a BLANK page (roomlab.html: no Linux, nothing else) and on the InkShell page with Linux started and idle 10 s, right
@@ -8,7 +10,7 @@
 (function () {
   const KEY = 'inkshell-roomlab',
     SHELL = './?roomlab=1',
-    BLANK = 'roomlab.html?v=5'; // ?v: the service worker serves an unversioned page from its cache (iPad 16/12 lab3 ran an old roomlab.html)
+    BLANK = 'roomlab.html?v=6'; // ?v: the service worker serves an unversioned page from its cache (iPad 16/12 lab3 ran an old roomlab.html)
   const PLANS = {
     lab: ['blank', 'shell', 'blank', 'blank', 'shell', 'shell', 'wait120', 'blank', 'wait120', 'shell'],
     // ROOM-LAB2: one growing Memory (grow) vs separate blocks (chunks), same blank page, alternating; then InkShell with blocks
@@ -84,7 +86,7 @@
     p.startAt = Date.now();
     p.lastAt = Date.now();
     set(p);
-    const c = new Worker('probe-worker.js?v=3');
+    const c = new Worker('probe-worker.js?v=4');
     c.onmessage = (ev) => {
       const d = ev.data;
       if (d.type !== 'calib') return;

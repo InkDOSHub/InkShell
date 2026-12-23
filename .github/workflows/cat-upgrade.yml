@@ -3,7 +3,7 @@ name: CAT-UPGRADE installed programs survive a catalog update
 # apk add / apk upgrade move installed WebAssembly programs to the catalog's current sha256. Node only, no browser.
 on:
   pull_request:
-    paths: ['tests/cat-upgrade.mjs', '.github/workflows/cat-upgrade.yml', 'inkwasi.js', 'overlay/usr/local/bin/apk', 'unkernel.js', 'uk-*.js']
+    paths: ['tests/cat-upgrade.mjs', '.github/workflows/cat-upgrade.yml', 'inkwasi*.js', 'overlay/usr/local/bin/apk', 'unkernel.js', 'uk-*.js']
   workflow_dispatch:
 concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
   group: cat-upgrade-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
