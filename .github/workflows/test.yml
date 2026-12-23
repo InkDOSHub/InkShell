@@ -32,6 +32,9 @@ jobs:
       - name: sockets, mv between disks, a-Shell calls and /dev/inksoc of WebAssembly programs (TIDY)
         timeout-minutes: 2
         run: set -o pipefail; node tests/wasi-parts.mjs 2>&1 | grep -v '^OK   ' | tee -a test.log
+      - name: inkvideo reads and writes MP4, H.264 and HEVC files, its options and messages (TIDY-2)
+        timeout-minutes: 2
+        run: set -o pipefail; node tests/video-files.mjs 2>&1 | grep -v '^OK   ' | tee -a test.log
       - name: answered WebAssembly calls leave the memory (REPLY-MEM)
         timeout-minutes: 2
         run: set -o pipefail; node --expose-gc tests/reply-mem.mjs 2>&1 | tee -a test.log

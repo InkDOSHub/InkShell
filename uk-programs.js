@@ -46,7 +46,7 @@ export function keepFiles(shaKeep) {
                 ),
                 ...own,
               ],
-              ...(shaKeep ? { shaKeep } : {}),
+              ...(shaKeep && !/[?&]lab=/.test(location.search) ? { shaKeep } : {}),
             }),
         )
         .catch(() => {});

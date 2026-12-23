@@ -423,6 +423,10 @@ async function fromMirror(srv, stub, remember) {
 
 let nodeWorker = null; // node:worker_threads' Worker, loaded once
 
+/** WASM-MANY: a Worker ends after this many programs. The memory of an ended program (8 MB for a small one) stays with its Worker until that
+ *  Worker cleans up, and no other one can: Chromium has room for about 124 per page, then no program starts ("Cannot allocate Wasm memory"). */
+const MAX_RUNS = 8;
+
 /** A program Worker (inkwasi-worker.js) whose messages go to the program it runs now (w.prog). */
 async function newWorker(workerUrl) {
   let w;
@@ -845,7 +849,8 @@ export function serveInkWasi(vsock, opts = {}) {
         prog.last = null;
         if (w.prog !== prog) return;
         w.prog = null;
-        if (!m.dead && !srv.closed && srv.idle.length < 2) srv.idle.push(w);
+        w.runs = (w.runs || 0) + 1; // WASM-MANY: the memory of every ended program stays with its Worker, see MAX_RUNS
+        if (!m.dead && !srv.closed && srv.idle.length < 2 && w.runs < MAX_RUNS) srv.idle.push(w);
         else
           try {
             w.terminate();
@@ -882,7 +887,8 @@ export function serveInkWasi(vsock, opts = {}) {
         prog.end();
         return;
       }
-      if (w && !m.dead && !srv.closed && srv.idle.length < 2) {
+      if (w) w.runs = (w.runs || 0) + 1;
+      if (w && !m.dead && !srv.closed && srv.idle.length < 2 && w.runs < MAX_RUNS) {
         w.prog = null;
         prog.runner = null;
         srv.idle.push(w);

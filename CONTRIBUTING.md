@@ -56,6 +56,7 @@ Every test starts with a comment that says what it checks and how to run it, and
 | settings: memory, cores, swap, network, update, erase, the memory test | `app/settings.js`, `app/memory-plan.js`, `app/update.js`, `app/erase.js`, `app/self-test.js` |
 | the Files panel, upload, export, the Store, mounted folders | `app/files.js`, `app/file-transfer.js`, `app/store.js`, `app/mounts.js`, `app/mount-changes.js` |
 | what the page does for `open`, `pbcopy`, `say`, `roomtest` | `app/mac-commands.js`, `app/roomtest.js` |
+| the test lab, `?lab=...` | `lab.js`, `app/lab-store.js` |
 | what happens after a failed start or a closed tab, and the notices | `app/start-safety.js`, `app/notices.js` |
 | what the page does with a message of the engine | `app.js` |
 | the start of Linux, step by step | `unkernel.js` (`begin()`) |
@@ -91,6 +92,7 @@ The files in `app/` are plain scripts, not modules: they share their top-level n
 node tools/style.mjs setup          # once
 node tools/style.mjs check          # what your branch changed against main
 node tools/style.mjs format FILE    # format a file
+node tools/style.mjs big            # served files over 600 lines, functions over 100 (a report, never red)
 ```
 
 Older files do not follow the rules yet. The check only refuses **new** problems, so you do not have to repair what was there. Do not format an old file in the same pull request as a change: formatting has its own pull requests, and `node tools/style.mjs same` proves that they do not change the code. After such a pull request is merged, add its commit to `.git-blame-ignore-revs`, so that the blame view skips it.

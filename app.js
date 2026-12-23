@@ -313,8 +313,20 @@ if (ta) {
 // Inside InkOS (?inkos=1) the window is the terminal, so the page's own header (back link,
 // title) steps aside.
 if (new URLSearchParams(location.search).has('inkos')) document.body.classList.add('embed');
-// Not a click on Start: that clears the screen, and with it what the files before this one wrote (BOOT-TRACE).
-$('panel').hidden = true;
-fit();
-start();
-term.focus();
+// item WEBKIT-LAB: ?lab=... opens the test lab in place of Linux; each of its tests presses Start itself.
+if (LAB)
+  import('./lab.js?v=1')
+    .then((m) => {
+      const build = (/app\.js\?v=(\d+)/.exec(document.documentElement.innerHTML) || [])[1] || '?';
+      return m.lab({ start: () => $('start').click(), booted: () => ukBooted, mem: memEff(), build });
+    })
+    .catch((e) => {
+      term.write('\r\n[the lab did not load: ' + ((e && e.message) || e) + ']\r\n');
+    });
+else {
+  // Not a click on Start: that clears the screen, and with it what the files before this one wrote (BOOT-TRACE).
+  $('panel').hidden = true;
+  fit();
+  start();
+  term.focus();
+}
