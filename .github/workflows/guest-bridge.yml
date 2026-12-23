@@ -1,0 +1,213 @@
+name: GUEST-BRIDGE Bridge calls in the guest under Node
+# Item CI-TIDY: these small workflows run here as one job, each test its own steps, run even when an earlier test fails.
+# Each test has its own mount folder ($RUNNER_TEMP/<test>). Generated once from the old files; edit this file directly now.
+#   call-trim: CALL-TRIM calls a program need not make
+#   call-less: CALL-LESS closes and pipes that a program does not wait for
+#   close-lazy: CLOSE-LAZY read-only closes in one bridge call
+#   open-read: OPEN-READ small files in one bridge call
+#   dup-here: DUP-HERE copies of a descriptor without a Linux call
+#   wake-message: WAKE-MESSAGE a message wakes the page for each Linux call
+#   sub-self: SUB-SELF dash sub-shells run the same dash
+#   sh-wasm: SH-WASM dash (WebAssembly) vs BusyBox sh
+on:
+  push:
+    branches:
+    - claude/**
+    paths:
+    - .github/workflows/guest-bridge.yml
+    - inkwasi*.js
+    - inkwasi-worker.js
+    - overlay/etc/inksoc/wasm-catalog
+    - overlay/usr/lib/inksoc/inkwasi
+    - overlay/usr/local/sbin/inksoc-tool-links
+    - overlay/usr/local/sbin/inksoc-uk-setup
+    - tests/call-less.mjs
+    - tests/call-trim.mjs
+    - tests/close-lazy.mjs
+    - tests/dash-sub.mjs
+    - tests/dup-here.mjs
+    - tests/fast-dispatch.mjs
+    - tests/hello-prefetch.mjs
+    - tests/m3-prep.sh
+    - tests/open-read.mjs
+    - tests/sh-cwd.mjs
+    - tests/sh-sigfd.mjs
+    - tests/sh-wasm.mjs
+    - tests/spawn-fast.mjs
+    - tests/sub-self.mjs
+    - tests/tools-compare.*
+    - tests/tools-default.mjs
+    - tests/wake-message.mjs
+    - tools/inkwasi/**
+    - wasi-*.js
+    - wasi.js
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  UK_VERSION: 0.3.0-261211-8c60aa6
+concurrency:
+  group: guest-bridge-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
+jobs:
+  guest-bridge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+    - uses: actions/checkout@v5
+    - uses: actions/setup-node@v5
+      with:
+        node-version: 24
+    - name: unkernel from npm (pinned version)
+      run: npm i --no-audit --no-fund --no-save --no-package-lock unkernel@$UK_VERSION
+    - name: 'call-trim: syntax'
+      if: ${{ !cancelled() }}
+      run: node --check tests/call-trim.mjs && node --check wasi.js
+    - name: 'call-trim: guest inkwasi rebuilds to the committed file'
+      if: ${{ !cancelled() }}
+      run: |
+        sh tools/inkwasi/build.sh $RUNNER_TEMP/inkwasi && cmp $RUNNER_TEMP/inkwasi overlay/usr/lib/inksoc/inkwasi && echo "same bytes" || echo "::warning::tools/inkwasi/build.sh gives other bytes here; the test uses the committed file"
+        mkdir -p $RUNNER_TEMP/ov && tar -xf overlay.tar -C $RUNNER_TEMP/ov && cmp $RUNNER_TEMP/ov/usr/lib/inksoc/inkwasi overlay/usr/lib/inksoc/inkwasi && echo "overlay.tar: current"
+    - name: 'call-trim: catalog files (sha256 checked), overlay, lua source'
+      if: ${{ !cancelled() }}
+      run: |
+        timeout 300 sh tests/m3-prep.sh $RUNNER_TEMP/call-trim dash grep coreutils sed
+        timeout 120 curl -fsSL --retry 3 -o $RUNNER_TEMP/call-trim/lua.tgz https://www.lua.org/ftp/lua-5.4.6.tar.gz
+        echo "7d5ea1b9cb6aa0b59ca3dde1c6adcb57ef83a1ba8e5432c0ecd06bf439b3ad88  $RUNNER_TEMP/call-trim/lua.tgz" | sha256sum -c
+    - name: 'call-trim: CALL-TRIM [Node]'
+      if: ${{ !cancelled() }}
+      run: |
+        F=; node --v8-options | grep -q -- '--experimental-wasm-exnref' && F=--experimental-wasm-exnref
+        cd $RUNNER_TEMP && timeout 1200 node $F $GITHUB_WORKSPACE/tests/call-trim.mjs $RUNNER_TEMP/call-trim
+    - name: 'call-less: syntax'
+      if: ${{ !cancelled() }}
+      run: node --check tests/call-less.mjs && node --check wasi.js
+    - name: 'call-less: catalog files (sha256 checked), overlay'
+      if: ${{ !cancelled() }}
+      run: |
+        timeout 300 sh tests/m3-prep.sh $RUNNER_TEMP/call-less dash grep coreutils sed
+    - name: 'call-less: CALL-LESS [Node]'
+      if: ${{ !cancelled() }}
+      run: |
+        F=; node --v8-options | grep -q -- '--experimental-wasm-exnref' && F=--experimental-wasm-exnref
+        cd $RUNNER_TEMP && timeout 1200 node $F $GITHUB_WORKSPACE/tests/call-less.mjs $RUNNER_TEMP/call-less
+    - name: 'close-lazy: syntax'
+      if: ${{ !cancelled() }}
+      run: node --check tests/close-lazy.mjs && node --check wasi.js
+    - name: 'close-lazy: catalog files (sha256 checked), overlay, lua source'
+      if: ${{ !cancelled() }}
+      run: |
+        timeout 300 sh tests/m3-prep.sh $RUNNER_TEMP/close-lazy dash grep diffutils tar gzip hashtools
+        timeout 120 curl -fsSL --retry 3 -o $RUNNER_TEMP/close-lazy/lua.tgz https://www.lua.org/ftp/lua-5.4.6.tar.gz
+        echo "7d5ea1b9cb6aa0b59ca3dde1c6adcb57ef83a1ba8e5432c0ecd06bf439b3ad88  $RUNNER_TEMP/close-lazy/lua.tgz" | sha256sum -c
+    - name: 'close-lazy: CLOSE-LAZY [Node]'
+      if: ${{ !cancelled() }}
+      run: |
+        F=; node --v8-options | grep -q -- '--experimental-wasm-exnref' && F=--experimental-wasm-exnref
+        cd $RUNNER_TEMP && timeout 1200 node $F $GITHUB_WORKSPACE/tests/close-lazy.mjs $RUNNER_TEMP/close-lazy
+    - name: 'open-read: syntax'
+      if: ${{ !cancelled() }}
+      run: node --check tests/open-read.mjs && node --check wasi.js
+    - name: 'open-read: catalog files (sha256 checked), overlay, lua source'
+      if: ${{ !cancelled() }}
+      run: |
+        timeout 300 sh tests/m3-prep.sh $RUNNER_TEMP/open-read tar gzip diffutils hashtools
+        timeout 120 curl -fsSL --retry 3 -o $RUNNER_TEMP/open-read/lua.tgz https://www.lua.org/ftp/lua-5.4.6.tar.gz
+        echo "7d5ea1b9cb6aa0b59ca3dde1c6adcb57ef83a1ba8e5432c0ecd06bf439b3ad88  $RUNNER_TEMP/open-read/lua.tgz" | sha256sum -c
+    - name: 'open-read: OPEN-READ [Node]'
+      if: ${{ !cancelled() }}
+      run: |
+        F=; node --v8-options | grep -q -- '--experimental-wasm-exnref' && F=--experimental-wasm-exnref
+        cd $RUNNER_TEMP && timeout 1200 node $F $GITHUB_WORKSPACE/tests/open-read.mjs $RUNNER_TEMP/open-read
+    - name: 'dup-here: syntax'
+      if: ${{ !cancelled() }}
+      run: node --check tests/dup-here.mjs && node --check wasi.js
+    - name: 'dup-here: catalog files (sha256 checked), overlay'
+      if: ${{ !cancelled() }}
+      run: |
+        timeout 300 sh tests/m3-prep.sh $RUNNER_TEMP/dup-here dash grep coreutils sed
+    - name: 'dup-here: DUP-HERE [Node]'
+      if: ${{ !cancelled() }}
+      run: |
+        F=; node --v8-options | grep -q -- '--experimental-wasm-exnref' && F=--experimental-wasm-exnref
+        cd $RUNNER_TEMP && timeout 1200 node $F $GITHUB_WORKSPACE/tests/dup-here.mjs $RUNNER_TEMP/dup-here
+    - name: 'wake-message: syntax'
+      if: ${{ !cancelled() }}
+      run: node --check tests/wake-message.mjs && node --check inkwasi-run.js
+    - name: 'wake-message: catalog files (sha256 checked), overlay'
+      if: ${{ !cancelled() }}
+      run: |
+        timeout 300 sh tests/m3-prep.sh $RUNNER_TEMP/wake-message dash grep coreutils
+    - name: 'wake-message: WAKE-MESSAGE [Node]'
+      if: ${{ !cancelled() }}
+      run: |
+        F=; node --v8-options | grep -q -- '--experimental-wasm-exnref' && F=--experimental-wasm-exnref
+        cd $RUNNER_TEMP && timeout 1200 node $F $GITHUB_WORKSPACE/tests/wake-message.mjs $RUNNER_TEMP/wake-message
+    - name: 'sub-self: syntax'
+      if: ${{ !cancelled() }}
+      run: node --check tests/sub-self.mjs && node --check wasi.js && node --check wasi-worker.js && node --check inkwasi-worker.js
+    - name: 'sub-self: catalog files (sha256 checked), overlay, lua source, the older dash (wasm-tools-53-dashsub)'
+      if: ${{ !cancelled() }}
+      run: |
+        timeout 300 sh tests/m3-prep.sh $RUNNER_TEMP/sub-self grep coreutils sort
+        timeout 120 curl -fsSL --retry 3 -o $RUNNER_TEMP/sub-self/lua.tgz https://www.lua.org/ftp/lua-5.4.6.tar.gz
+        echo "7d5ea1b9cb6aa0b59ca3dde1c6adcb57ef83a1ba8e5432c0ecd06bf439b3ad88  $RUNNER_TEMP/sub-self/lua.tgz" | sha256sum -c
+        timeout 120 curl -fsSL --retry 3 -o $RUNNER_TEMP/sub-self/olddash.wasm https://github.com/InkDOSHub/InkShell/releases/download/wasm-tools-53-dashsub/dash.wasm
+        echo "230ad2c0ce7e23bd0dbf88045b5272c8ab4d41c0bb14ac75fa9610a143590764  $RUNNER_TEMP/sub-self/olddash.wasm" | sha256sum -c
+    - name: 'sub-self: SUB-SELF [Node]'
+      if: ${{ !cancelled() }}
+      run: |
+        F=; node --v8-options | grep -q -- '--experimental-wasm-exnref' && F=--experimental-wasm-exnref
+        cd $RUNNER_TEMP && timeout 1200 node $F $GITHUB_WORKSPACE/tests/sub-self.mjs $RUNNER_TEMP/sub-self
+    - name: 'sh-wasm: syntax'
+      if: ${{ !cancelled() }}
+      run: node --check wasi.js && node --check tests/sh-wasm.mjs && node --check tests/spawn-fast.mjs && node --check tests/dash-sub.mjs && node --check tests/fast-dispatch.mjs && node --check tests/hello-prefetch.mjs
+        && node --check tests/sh-sigfd.mjs && node --check tests/sh-cwd.mjs && node --check tests/tools-default.mjs && node --check tests/tools-compare.mjs
+    - name: 'sh-wasm: catalog files (sha256 checked) + overlay into the mount folder'
+      if: ${{ !cancelled() }}
+      run: timeout 300 sh tests/m3-prep.sh $RUNNER_TEMP/sh-wasm dash grep gzip coreutils onetrue-awk diffutils cmp diff3 sdiff sed
+    - name: 'sh-wasm: tools in the guest'
+      if: ${{ !cancelled() }}
+      run: |
+        F=; node --v8-options | grep -q -- '--experimental-wasm-exnref' && F=--experimental-wasm-exnref
+        cd $RUNNER_TEMP && timeout 900 node $F $GITHUB_WORKSPACE/tests/sh-wasm.mjs $RUNNER_TEMP/sh-wasm
+    - name: 'sh-wasm: SPAWN-FAST (dash starts each command with one call of the guest stub)'
+      if: ${{ !cancelled() }}
+      run: |
+        F=; node --v8-options | grep -q -- '--experimental-wasm-exnref' && F=--experimental-wasm-exnref
+        cd $RUNNER_TEMP && timeout 600 node $F $GITHUB_WORKSPACE/tests/spawn-fast.mjs $RUNNER_TEMP/sh-wasm
+    - name: 'sh-wasm: DASH-SUB ($(...) of one external command or echo/printf without a new dash)'
+      if: ${{ !cancelled() }}
+      run: |
+        F=; node --v8-options | grep -q -- '--experimental-wasm-exnref' && F=--experimental-wasm-exnref
+        cd $RUNNER_TEMP && timeout 600 node $F $GITHUB_WORKSPACE/tests/dash-sub.mjs $RUNNER_TEMP/sh-wasm
+    - name: 'sh-wasm: FAST-DISPATCH (grep/sort/gzip through the native inkfast, not a BusyBox sh script per call)'
+      if: ${{ !cancelled() }}
+      run: |
+        F=; node --v8-options | grep -q -- '--experimental-wasm-exnref' && F=--experimental-wasm-exnref
+        cd $RUNNER_TEMP && timeout 600 node $F $GITHUB_WORKSPACE/tests/fast-dispatch.mjs $RUNNER_TEMP/sh-wasm
+    - name: 'sh-wasm: HELLO-PREFETCH (a program''s first questions in one stub call)'
+      if: ${{ !cancelled() }}
+      run: |
+        F=; node --v8-options | grep -q -- '--experimental-wasm-exnref' && F=--experimental-wasm-exnref
+        cd $RUNNER_TEMP && timeout 600 node $F $GITHUB_WORKSPACE/tests/hello-prefetch.mjs $RUNNER_TEMP/sh-wasm
+    - name: 'sh-wasm: SH-SIG (file descriptors and signals in dash vs BusyBox sh)'
+      if: ${{ !cancelled() }}
+      run: |
+        F=; node --v8-options | grep -q -- '--experimental-wasm-exnref' && F=--experimental-wasm-exnref
+        cd $RUNNER_TEMP && timeout 600 node $F $GITHUB_WORKSPACE/tests/sh-sigfd.mjs $RUNNER_TEMP/sh-wasm
+    - name: 'sh-wasm: SH-CWD (the folder a program starts in, for root and for an ordinary user, vs BusyBox sh)'
+      if: ${{ !cancelled() }}
+      run: |
+        F=; node --v8-options | grep -q -- '--experimental-wasm-exnref' && F=--experimental-wasm-exnref
+        cd $RUNNER_TEMP && timeout 300 node $F $GITHUB_WORKSPACE/tests/sh-cwd.mjs $RUNNER_TEMP/sh-wasm
+    - name: 'sh-wasm: TOOLS-DEFAULT (which program answers to awk, diff, cmp, diff3, sdiff and sed)'
+      if: ${{ !cancelled() }}
+      run: |
+        F=; node --v8-options | grep -q -- '--experimental-wasm-exnref' && F=--experimental-wasm-exnref
+        cd $RUNNER_TEMP && timeout 600 node $F $GITHUB_WORKSPACE/tests/tools-default.mjs $RUNNER_TEMP/sh-wasm
+    - name: 'sh-wasm: TOOLS-COMPARE (the catalog''s sed, awk, diff and cmp give GNU''s answers)'
+      if: ${{ !cancelled() }}
+      run: |
+        sudo apt-get install -y -q gawk mawk busybox-static > /dev/null
+        timeout 600 node tests/tools-compare.mjs $RUNNER_TEMP/sh-wasm -v

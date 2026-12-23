@@ -115,15 +115,18 @@ function nodePrep(item, query) {
   // -> { args, cwd } and the engine line that page-q.mjs gives for a page
   const to = 'node_modules/unkernel/dist/unkernel.wasm',
     id = (f) => (/Linux version [^\0]*? (#[0-9a-f]{12}) /.exec(fs.readFileSync(f).toString('latin1')) || [])[1];
-  if (!fs.existsSync(to)) throw new Error('npm i unkernel first (the version in .github/workflows/as3a-tools.yml)');
+  if (!fs.existsSync(to)) throw new Error('npm i unkernel first (the version in .github/workflows/guest-programs.yml)');
   fs.copyFileSync(WASM[query], to);
-  const wf =
-    fs
-      .readdirSync('.github/workflows')
-      .map((f) => fs.readFileSync('.github/workflows/' + f, 'utf8'))
-      .find((t) => t.includes(`$GITHUB_WORKSPACE/tests/${item}.mjs`)) || '';
-  const need = /m3-prep\.sh \$RUNNER_TEMP\/m3 ([^\n|&]+)/.exec(wf),
-    dir = path.join(TMP, 'm3');
+  const run = `$GITHUB_WORKSPACE/tests/${item}.mjs`,
+    wf =
+      fs
+        .readdirSync('.github/workflows')
+        .map((f) => fs.readFileSync('.github/workflows/' + f, 'utf8'))
+        .find((t) => t.includes(run)) || '';
+  // the mount folder the test gets: m3, or its own name in a joined workflow (item CI-TIDY)
+  const mnt = (new RegExp(run.replace(/[$.]/g, '\\$&') + ' \\$RUNNER_TEMP/([\\w-]+)').exec(wf) || [])[1] || 'm3',
+    need = new RegExp('m3-prep\\.sh \\$RUNNER_TEMP/' + mnt + ' ([^\\n|&]+)').exec(wf),
+    dir = path.join(TMP, mnt);
   if (need) {
     const r = spawnSync('sh', ['tests/m3-prep.sh', dir, ...need[1].trim().split(/\s+/)], {
       encoding: 'utf8',

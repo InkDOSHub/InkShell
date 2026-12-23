@@ -1,0 +1,113 @@
+name: HOST-TOOLS InkShell tools on the runner (no browser)
+# Item CI-TIDY: these small workflows run here as one job, each test its own steps, run even when an earlier test fails.
+# Each test has its own mount folder ($RUNNER_TEMP/<test>). Generated once from the old files; edit this file directly now.
+#   apk-opts: APK-OPTS the apk wrapper's options for catalog names (simulate, root, info -e/-L) and Ctrl+C
+#   mac-small: MAC-SMALL osascript, caffeinate, shasum -c and tar
+#   keep-file: KEEP-FILE plutil, defaults, textutil and sips never lose the user's file
+#   tar-gz: TAR-GZ the catalog gzip unpacks for tar
+#   ping-args: PING-ARGS ping HOST -c 3, servers that close the connection, -w
+#   wget-keep: WGET-KEEP wget continues a dropped download, never an older file
+#   bench-stop: BENCH-STOP Ctrl+C stops bench, xbench, realbench and memtest; a failed program is not a fast one
+#   cat-upgrade: CAT-UPGRADE installed programs survive a catalog update
+on:
+  pull_request:
+    paths:
+    - .github/workflows/host-tools.yml
+    - inkwasi*.js
+    - overlay/usr/local/bin/apk
+    - overlay/usr/local/bin/bench
+    - overlay/usr/local/bin/caffeinate
+    - overlay/usr/local/bin/defaults
+    - overlay/usr/local/bin/memtest
+    - overlay/usr/local/bin/osascript
+    - overlay/usr/local/bin/ping
+    - overlay/usr/local/bin/plutil
+    - overlay/usr/local/bin/realbench
+    - overlay/usr/local/bin/shasum
+    - overlay/usr/local/bin/sips
+    - overlay/usr/local/bin/textutil
+    - overlay/usr/local/bin/wget
+    - overlay/usr/local/bin/xbench
+    - overlay/usr/local/sbin/inksoc-uk-setup
+    - tests/apk-opts.mjs
+    - tests/apk-self-upgrade.mjs
+    - tests/bench-stop.mjs
+    - tests/cat-upgrade.mjs
+    - tests/keep-file.mjs
+    - tests/mac-small.mjs
+    - tests/ping-args.mjs
+    - tests/tar-gz.mjs
+    - tests/wget-keep.mjs
+    - uk-*.js
+    - unkernel.js
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: host-tools-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
+jobs:
+  host-tools:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+    - uses: actions/checkout@v5
+    - uses: actions/setup-node@v5
+      with:
+        node-version: 24
+    - name: 'apk-opts: step'
+      if: ${{ !cancelled() }}
+      run: busybox | head -n 1 || { sudo apt-get update -q; sudo apt-get install -y -q busybox; }
+    - name: 'apk-opts: step'
+      if: ${{ !cancelled() }}
+      run: node tests/apk-opts.mjs
+    - name: 'apk-opts: step'
+      if: ${{ !cancelled() }}
+      run: node tests/apk-self-upgrade.mjs
+    - name: 'mac-small: step'
+      if: ${{ !cancelled() }}
+      run: busybox | head -n 1 && dpkg -s mawk > /dev/null || { sudo apt-get update -q; sudo apt-get install -y -q busybox mawk; }
+    - name: 'mac-small: step'
+      if: ${{ !cancelled() }}
+      run: node tests/mac-small.mjs
+    - name: 'keep-file: step'
+      if: ${{ !cancelled() }}
+      run: busybox | head -n 1 || { sudo apt-get update -q; sudo apt-get install -y -q busybox; }
+    - name: 'keep-file: step'
+      if: ${{ !cancelled() }}
+      run: node tests/keep-file.mjs
+    - name: 'tar-gz: step'
+      if: ${{ !cancelled() }}
+      run: busybox | head -n 1 || { sudo apt-get update -q; sudo apt-get install -y -q busybox; }
+    - name: 'tar-gz: step'
+      if: ${{ !cancelled() }}
+      run: node tests/tar-gz.mjs
+    - name: 'ping-args: step'
+      if: ${{ !cancelled() }}
+      run: busybox | head -n 1 || { sudo apt-get update -q; sudo apt-get install -y -q busybox; }
+    - name: 'ping-args: step'
+      if: ${{ !cancelled() }}
+      run: node tests/ping-args.mjs
+    - name: 'wget-keep: step'
+      if: ${{ !cancelled() }}
+      run: busybox | head -n 1 || { sudo apt-get update -q; sudo apt-get install -y -q busybox; }
+    - name: 'wget-keep: step'
+      if: ${{ !cancelled() }}
+      run: node tests/wget-keep.mjs
+    - name: 'bench-stop: step'
+      if: ${{ !cancelled() }}
+      run: busybox | head -n 1 || { sudo apt-get update -q; sudo apt-get install -y -q busybox; }
+    - name: 'bench-stop: step'
+      if: ${{ !cancelled() }}
+      run: sudo "$(command -v node)" tests/bench-stop.mjs
+    - name: 'cat-upgrade: syntax'
+      if: ${{ !cancelled() }}
+      run: node --check tests/cat-upgrade.mjs && sh -n overlay/usr/local/bin/apk
+    - name: 'cat-upgrade: CAT-UPGRADE [CI-Node]'
+      if: ${{ !cancelled() }}
+      timeout-minutes: 5
+      shell: bash
+      run: set -o pipefail; timeout 240 node tests/cat-upgrade.mjs 2>&1 | tee cat-upgrade.log
+    - name: 'cat-upgrade: Summary'
+      if: always()
+      run: '{ cat cat-upgrade-summary.txt 2>/dev/null || { echo "=== SUMMARY ==="; echo "FAIL cat-upgrade did not finish"; tail -n 8 cat-upgrade.log; }; } | tee -a "$GITHUB_STEP_SUMMARY"'

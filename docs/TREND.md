@@ -16,7 +16,7 @@ hidden line, and the next night reads them back (only from comments written by t
 
 ## The second part: NIGHT-TESTS (pass or fail)
 
-When the scheduled NIGHTLY ends, `.github/workflows/night-tests.yml` runs 39 more workflows on main, at most 6 at once: the
+When the scheduled NIGHTLY ends, `.github/workflows/night-tests.yml` runs more workflows on main, at most 6 at once: the
 ones that no longer start on main (#886) and a few that nobody else runs at night. Its result goes on top of the same comment,
 reds first, with the step that failed and whether it was already red in the last round. If NIGHTLY wrote no comment, it writes
 its own. It does not run when main is still the commit of the last round. List: `tests/night-tests.mjs`. By hand: Actions,

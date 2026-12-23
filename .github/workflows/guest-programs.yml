@@ -1,0 +1,268 @@
+name: GUEST-PROGRAMS Guest programs on unkernel under Node
+# Item CI-TIDY: these small workflows run here as one job, each test its own steps, run even when an earlier test fails.
+# Each test has its own mount folder ($RUNNER_TEMP/<test>). Generated once from the old files; edit this file directly now.
+#   as1-ashell: AS1 a-Shell tools on unkernel
+#   as2-gawk: AS2 gawk on unkernel
+#   as3a-tools: AS3a tools on unkernel
+#   as3b-yq: AS3b yq on unkernel
+#   as3c-fq: AS3c fq on unkernel
+#   as3d-sg: AS3d sg and betterleaks on unkernel
+#   as4-xml: AS4 xml tools on unkernel
+#   as6b-graphviz: AS6b graphviz on unkernel
+#   ls-lr: LS-LR
+#   py-edit: PY-EDIT python3 lzma + REPL line editing
+#   py-proc: PY-PROC subprocess of the WebAssembly python3 in the guest
+#   bash-wasm: BASH-WASM bash as WebAssembly
+#   m3-catalog: M3 catalog on unkernel
+#   find-root: FIND-ROOT
+#   stale-refresh: STALE-REFRESH programs from the release page refresh at boot
+on:
+  push:
+    branches:
+    - claude/**
+    paths:
+    - .github/workflows/guest-programs.yml
+    - inkwasi*.js
+    - inkwasi-worker.js
+    - overlay/etc/inksoc/python/inksoc_proc.py
+    - overlay/etc/inksoc/wasm-catalog
+    - overlay/etc/profile.d/inksoc.sh
+    - overlay/usr/local/bin/apk
+    - overlay/usr/local/bin/inksh
+    - overlay/usr/local/sbin/inksoc-uk-setup
+    - tests/alpine-pkg.sh
+    - tests/as1-ashell.mjs
+    - tests/as2-gawk.mjs
+    - tests/as3a-tools.mjs
+    - tests/as3b-yq.mjs
+    - tests/as3c-fq.mjs
+    - tests/as3d-sg.mjs
+    - tests/as4-xml.mjs
+    - tests/as6b-graphviz.mjs
+    - tests/bash-wasm.mjs
+    - tests/env-f5f6.mjs
+    - tests/find-root.mjs
+    - tests/ls-lr.mjs
+    - tests/m3-catalog.mjs
+    - tests/m3-prep.sh
+    - tests/py-edit.mjs
+    - tests/py-proc.*
+    - tests/stale-refresh.mjs
+    - tools/inkwasi/**
+    - wasi-*.js
+    - wasi.js
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  UK_VERSION: 0.3.0-261211-8c60aa6
+concurrency:
+  group: guest-programs-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
+jobs:
+  guest-programs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+    - uses: actions/checkout@v5
+    - uses: actions/setup-node@v5
+      with:
+        node-version: 24
+    - name: unkernel from npm (pinned version)
+      run: npm i --no-audit --no-fund --no-save --no-package-lock unkernel@$UK_VERSION
+    - name: 'as1-ashell: syntax'
+      if: ${{ !cancelled() }}
+      run: node --check wasi.js && node --check tests/as1-ashell.mjs
+    - name: 'as1-ashell: catalog files (sha256 checked) + overlay into the mount folder, plus the shim fixture'
+      if: ${{ !cancelled() }}
+      run: |
+        timeout 300 sh tests/m3-prep.sh $RUNNER_TEMP/as1-ashell banner ncal col colrm column jot lam look morse rs
+        # fixture, not shipped: the a-Shell strings imports ashell_getcwd (exercises the shim)
+        timeout 120 curl -fsSL --retry 3 -o $RUNNER_TEMP/as1-ashell/cat/strings https://github.com/holzschu/a-Shell-commands/releases/download/0.1/strings
+        echo "b2b31a61ee5747e7507d69125ac674ccc0d94f6728e3644aed2ff88ba8724bd4  $RUNNER_TEMP/as1-ashell/cat/strings" | sha256sum -c
+    - name: 'as1-ashell: tools in the guest'
+      if: ${{ !cancelled() }}
+      run: |
+        F=; node --v8-options | grep -q -- '--experimental-wasm-exnref' && F=--experimental-wasm-exnref
+        cd $RUNNER_TEMP && timeout 900 node $F $GITHUB_WORKSPACE/tests/as1-ashell.mjs $RUNNER_TEMP/as1-ashell
+    - name: 'as2-gawk: syntax'
+      if: ${{ !cancelled() }}
+      run: node --check wasi.js && node --check tests/as2-gawk.mjs
+    - name: 'as2-gawk: catalog files (sha256 checked) + overlay into the mount folder'
+      if: ${{ !cancelled() }}
+      run: timeout 300 sh tests/m3-prep.sh $RUNNER_TEMP/as2-gawk gawk
+    - name: 'as2-gawk: Alpine''s own gawk, for the comparison'
+      if: ${{ !cancelled() }}
+      run: timeout 300 sh tests/alpine-pkg.sh $RUNNER_TEMP/as2-gawk gawk
+    - name: 'as2-gawk: tools in the guest'
+      if: ${{ !cancelled() }}
+      run: |
+        F=; node --v8-options | grep -q -- '--experimental-wasm-exnref' && F=--experimental-wasm-exnref
+        cd $RUNNER_TEMP && timeout 900 node $F $GITHUB_WORKSPACE/tests/as2-gawk.mjs $RUNNER_TEMP/as2-gawk
+    - name: 'as3a-tools: syntax'
+      if: ${{ !cancelled() }}
+      run: node --check wasi.js && node --check tests/as3a-tools.mjs
+    - name: 'as3a-tools: catalog files (sha256 checked) + overlay into the mount folder'
+      if: ${{ !cancelled() }}
+      run: timeout 300 sh tests/m3-prep.sh $RUNNER_TEMP/as3a-tools bat sd numbat age age-keygen minisign json2csv
+    - name: 'as3a-tools: tools in the guest'
+      if: ${{ !cancelled() }}
+      run: |
+        F=; node --v8-options | grep -q -- '--experimental-wasm-exnref' && F=--experimental-wasm-exnref
+        cd $RUNNER_TEMP && timeout 900 node $F $GITHUB_WORKSPACE/tests/as3a-tools.mjs $RUNNER_TEMP/as3a-tools
+    - name: 'as3b-yq: syntax'
+      if: ${{ !cancelled() }}
+      run: node --check wasi.js && node --check tests/as3b-yq.mjs
+    - name: 'as3b-yq: catalog files (sha256 checked) + overlay into the mount folder'
+      if: ${{ !cancelled() }}
+      run: timeout 300 sh tests/m3-prep.sh $RUNNER_TEMP/as3b-yq yq
+    - name: 'as3b-yq: tools in the guest'
+      if: ${{ !cancelled() }}
+      run: |
+        F=; node --v8-options | grep -q -- '--experimental-wasm-exnref' && F=--experimental-wasm-exnref
+        cd $RUNNER_TEMP && timeout 900 node $F $GITHUB_WORKSPACE/tests/as3b-yq.mjs $RUNNER_TEMP/as3b-yq
+    - name: 'as3c-fq: syntax'
+      if: ${{ !cancelled() }}
+      run: node --check wasi.js && node --check tests/as3c-fq.mjs
+    - name: 'as3c-fq: catalog files (sha256 checked) + overlay into the mount folder'
+      if: ${{ !cancelled() }}
+      run: timeout 300 sh tests/m3-prep.sh $RUNNER_TEMP/as3c-fq fq
+    - name: 'as3c-fq: tools in the guest'
+      if: ${{ !cancelled() }}
+      run: |
+        F=; node --v8-options | grep -q -- '--experimental-wasm-exnref' && F=--experimental-wasm-exnref
+        cd $RUNNER_TEMP && timeout 900 node $F $GITHUB_WORKSPACE/tests/as3c-fq.mjs $RUNNER_TEMP/as3c-fq
+    - name: 'as3d-sg: syntax'
+      if: ${{ !cancelled() }}
+      run: node --check wasi.js && node --check tests/as3d-sg.mjs
+    - name: 'as3d-sg: catalog files (sha256 checked) + overlay into the mount folder'
+      if: ${{ !cancelled() }}
+      run: timeout 300 sh tests/m3-prep.sh $RUNNER_TEMP/as3d-sg sg betterleaks
+    - name: 'as3d-sg: tools in the guest'
+      if: ${{ !cancelled() }}
+      run: |
+        F=; node --v8-options | grep -q -- '--experimental-wasm-exnref' && F=--experimental-wasm-exnref
+        cd $RUNNER_TEMP && timeout 900 node $F $GITHUB_WORKSPACE/tests/as3d-sg.mjs $RUNNER_TEMP/as3d-sg
+    - name: 'as4-xml: syntax'
+      if: ${{ !cancelled() }}
+      run: node --check wasi.js && node --check tests/as4-xml.mjs
+    - name: 'as4-xml: catalog files (sha256 checked) + overlay into the mount folder'
+      if: ${{ !cancelled() }}
+      run: timeout 300 sh tests/m3-prep.sh $RUNNER_TEMP/as4-xml xmllint xmlcatalog xsltproc
+    - name: 'as4-xml: tools in the guest'
+      if: ${{ !cancelled() }}
+      run: |
+        F=; node --v8-options | grep -q -- '--experimental-wasm-exnref' && F=--experimental-wasm-exnref
+        cd $RUNNER_TEMP && timeout 900 node $F $GITHUB_WORKSPACE/tests/as4-xml.mjs $RUNNER_TEMP/as4-xml
+    - name: 'as6b-graphviz: syntax'
+      if: ${{ !cancelled() }}
+      run: node --check wasi.js && node --check tests/as6b-graphviz.mjs
+    - name: 'as6b-graphviz: catalog files (sha256 checked) + overlay into the mount folder'
+      if: ${{ !cancelled() }}
+      run: timeout 300 sh tests/m3-prep.sh $RUNNER_TEMP/as6b-graphviz graphviz graphviz-fonts acyclic bcomps ccomps cluster dijkstra edgepaint gc gml2gv graphml2gv gv2gml gvcolor gvgen gvmap gvpack gvpr
+        gxl2gv mm2gv nop prune sccmap tred unflatten
+    - name: 'as6b-graphviz: tools in the guest'
+      if: ${{ !cancelled() }}
+      run: |
+        F=; node --v8-options | grep -q -- '--experimental-wasm-exnref' && F=--experimental-wasm-exnref
+        cd $RUNNER_TEMP && timeout 900 node $F $GITHUB_WORKSPACE/tests/as6b-graphviz.mjs $RUNNER_TEMP/as6b-graphviz
+    - name: 'ls-lr: syntax'
+      if: ${{ !cancelled() }}
+      run: node --check tests/ls-lr.mjs
+    - name: 'ls-lr: catalog files (sha256 checked) + overlay into the mount folder'
+      if: ${{ !cancelled() }}
+      run: timeout 300 sh tests/m3-prep.sh $RUNNER_TEMP/ls-lr coreutils
+    - name: 'ls-lr: ls -lR, cp -r [CI-Node]'
+      if: ${{ !cancelled() }}
+      run: |
+        set -o pipefail
+        F=; node --v8-options | grep -q -- '--experimental-wasm-exnref' && F=--experimental-wasm-exnref
+        cd $RUNNER_TEMP && timeout 600 node $F $GITHUB_WORKSPACE/tests/ls-lr.mjs $RUNNER_TEMP/ls-lr 2>&1 | tee ls-lr.log | grep -v '^\[inkwasi\]'
+    - name: 'ls-lr: Summary'
+      if: always()
+      run: |
+        { sed -n '/=== SUMMARY ===/,$p' $RUNNER_TEMP/ls-lr.log 2>/dev/null | head -20 || true; } | tee -a "$GITHUB_STEP_SUMMARY"
+        grep -q 'RESULT: all OK' $RUNNER_TEMP/ls-lr.log || { echo '=== SUMMARY ==='; echo 'FAIL no summary (the test did not finish)'; } | tee -a "$GITHUB_STEP_SUMMARY"
+    - name: 'py-edit: syntax'
+      if: ${{ !cancelled() }}
+      run: node --check wasi.js && node --check tests/py-edit.mjs
+    - name: 'py-edit: catalog files (sha256 checked) + overlay into the mount folder'
+      if: ${{ !cancelled() }}
+      run: timeout 300 sh tests/m3-prep.sh $RUNNER_TEMP/py-edit python3 py3-pip
+    - name: 'py-edit: python3 in the guest'
+      if: ${{ !cancelled() }}
+      run: |
+        F=; node --v8-options | grep -q -- '--experimental-wasm-exnref' && F=--experimental-wasm-exnref
+        cd $RUNNER_TEMP && timeout 900 node $F $GITHUB_WORKSPACE/tests/py-edit.mjs $RUNNER_TEMP/py-edit 2>&1 | tee $RUNNER_TEMP/pyedit.log; rc=${PIPESTATUS[0]}
+        sed -n '/=== SUMMARY ===/,$p' $RUNNER_TEMP/pyedit.log
+        exit $rc
+      shell: bash
+    - name: 'py-proc: catalog files (sha256 checked) + overlay into the mount folder'
+      if: ${{ !cancelled() }}
+      run: timeout 300 sh tests/m3-prep.sh $RUNNER_TEMP/py-proc python3 py3-pip gzip grep sort hashtools
+    - name: 'py-proc: subprocess in the guest'
+      if: ${{ !cancelled() }}
+      run: |
+        F=; node --v8-options | grep -q -- '--experimental-wasm-exnref' && F=--experimental-wasm-exnref
+        cd $RUNNER_TEMP && timeout 420 node $F $GITHUB_WORKSPACE/tests/py-proc.mjs $RUNNER_TEMP/py-proc
+    - name: 'bash-wasm: syntax'
+      if: ${{ !cancelled() }}
+      run: node --check tests/bash-wasm.mjs && node --check wasi.js
+    - name: 'bash-wasm: catalog files (sha256 checked), overlay'
+      if: ${{ !cancelled() }}
+      run: timeout 400 sh tests/m3-prep.sh $RUNNER_TEMP/bash-wasm grep coreutils bash
+    - name: 'bash-wasm: BASH-WASM [Node]'
+      if: ${{ !cancelled() }}
+      run: |
+        F=; node --v8-options | grep -q -- '--experimental-wasm-exnref' && F=--experimental-wasm-exnref
+        cd $RUNNER_TEMP && timeout 1200 node $F $GITHUB_WORKSPACE/tests/bash-wasm.mjs $RUNNER_TEMP/bash-wasm
+    - name: 'm3-catalog: syntax'
+      if: ${{ !cancelled() }}
+      run: for f in inkwasi*.js; do node --check $f || exit 1; done && node --check tests/m3-catalog.mjs && sh -n overlay/usr/local/sbin/inksoc-uk-setup && sh -n overlay/usr/local/bin/apk
+    - name: 'm3-catalog: guest inkwasi rebuilds to the committed file'
+      if: ${{ !cancelled() }}
+      run: |
+        sh tools/inkwasi/build.sh $RUNNER_TEMP/inkwasi && file $RUNNER_TEMP/inkwasi
+        cmp $RUNNER_TEMP/inkwasi overlay/usr/lib/inksoc/inkwasi && echo "same bytes" || echo "::warning::tools/inkwasi/build.sh gives other bytes here (clang $(clang --version | head -1)); the test uses the committed file"
+    - name: 'm3-catalog: catalog files (sha256 checked) + overlay into the mount folder'
+      if: ${{ !cancelled() }}
+      run: timeout 300 sh tests/m3-prep.sh $RUNNER_TEMP/m3-catalog python3 py3-pip jq grep sed make git vim less clang
+    - name: 'm3-catalog: catalog in the guest'
+      if: ${{ !cancelled() }}
+      run: |
+        F=; node --v8-options | grep -q -- '--experimental-wasm-exnref' && F=--experimental-wasm-exnref
+        cd $RUNNER_TEMP && timeout 900 node $F $GITHUB_WORKSPACE/tests/m3-catalog.mjs $RUNNER_TEMP/m3-catalog
+    - name: 'm3-catalog: ENV-F5F6 (COLORTERM and /etc/machine-id)'
+      if: ${{ !cancelled() }}
+      run: |
+        F=; node --v8-options | grep -q -- '--experimental-wasm-exnref' && F=--experimental-wasm-exnref
+        cd $RUNNER_TEMP && timeout 300 node $F $GITHUB_WORKSPACE/tests/env-f5f6.mjs $RUNNER_TEMP/m3-catalog
+    - name: 'find-root: syntax'
+      if: ${{ !cancelled() }}
+      run: node --check tests/find-root.mjs
+    - name: 'find-root: catalog files (sha256 checked) + overlay into the mount folder'
+      if: ${{ !cancelled() }}
+      run: timeout 300 sh tests/m3-prep.sh $RUNNER_TEMP/find-root coreutils findutils coreutils grep
+    - name: 'find-root: find on root paths [CI-Node]'
+      if: ${{ !cancelled() }}
+      run: |
+        F=; node --v8-options | grep -q -- '--experimental-wasm-exnref' && F=--experimental-wasm-exnref
+        cd $RUNNER_TEMP && timeout 900 node $F $GITHUB_WORKSPACE/tests/find-root.mjs $RUNNER_TEMP/find-root 2>&1 | tee find-root.log | grep -v '^\[inkwasi\]'
+    - name: 'find-root: Summary'
+      if: always()
+      run: |
+        { echo '=== SUMMARY ==='; sed '1d' $RUNNER_TEMP/find-root-summary.txt 2>/dev/null || echo 'FAIL no summary (the test did not finish)'; } | tee -a "$GITHUB_STEP_SUMMARY"
+    - name: 'stale-refresh: syntax'
+      if: ${{ !cancelled() }}
+      run: node --check tests/stale-refresh.mjs && node --check wasi.js && node --check wasi-worker.js && node --check inkwasi-worker.js
+    - name: 'stale-refresh: catalog files (sha256 checked), overlay, the older dash (wasm-tools-53-dashsub)'
+      if: ${{ !cancelled() }}
+      run: |
+        timeout 300 sh tests/m3-prep.sh $RUNNER_TEMP/stale-refresh grep coreutils dash
+        timeout 120 curl -fsSL --retry 3 -o $RUNNER_TEMP/stale-refresh/olddash.wasm https://github.com/InkDOSHub/InkShell/releases/download/wasm-tools-53-dashsub/dash.wasm
+        echo "230ad2c0ce7e23bd0dbf88045b5272c8ab4d41c0bb14ac75fa9610a143590764  $RUNNER_TEMP/stale-refresh/olddash.wasm" | sha256sum -c
+    - name: 'stale-refresh: STALE-REFRESH [Node]'
+      if: ${{ !cancelled() }}
+      run: |
+        F=; node --v8-options | grep -q -- '--experimental-wasm-exnref' && F=--experimental-wasm-exnref
+        cd $RUNNER_TEMP && timeout 1200 node $F $GITHUB_WORKSPACE/tests/stale-refresh.mjs $RUNNER_TEMP/stale-refresh
