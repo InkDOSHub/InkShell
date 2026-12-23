@@ -5,8 +5,11 @@ name: DATA-OPFS ~ on OPFS, 1 GB + move
 # DATA-OPFS2: the same with the WebKit default (no ?dataopfs), plus the move of a saved IndexedDB /data (migrate job).
 on:
   pull_request:
-    paths: ['unkernel.js', 'datamove-worker.js', 'tests/data-opfs2-migrate.mjs', 'overlay.tar', 'overlay/usr/local/sbin/inksoc-uk-setup', 'tests/stab-big.mjs', '.github/workflows/data-opfs.yml']
+    paths: ['unkernel.js', 'uk-*.js', 'datamove-worker.js', 'tests/data-opfs2-migrate.mjs', 'overlay.tar', 'overlay/usr/local/sbin/inksoc-uk-setup', 'tests/stab-big.mjs', '.github/workflows/data-opfs.yml']
   workflow_dispatch:
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: data-opfs-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
 jobs:
   data-opfs:
     strategy:
@@ -24,10 +27,12 @@ jobs:
         with:
           node-version: 24
       - name: syntax
-        run: node --check tests/stab-big.mjs && node --check unkernel.js
+        run: node --check tests/stab-big.mjs && for f in unkernel.js uk-*.js; do node --check $f || exit 1; done
       - name: Playwright 1.65.1 (WebKit)
         timeout-minutes: 12
-        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
+        uses: ./.github/actions/playwright
+        with:
+          browsers: webkit
       - name: DATA-OPFS [CI-WebKit]
         timeout-minutes: 30
         shell: bash
@@ -52,10 +57,12 @@ jobs:
         with:
           node-version: 24
       - name: syntax
-        run: node --check tests/data-opfs2-migrate.mjs && node --check unkernel.js && node --check datamove-worker.js
+        run: node --check tests/data-opfs2-migrate.mjs && for f in unkernel.js uk-*.js; do node --check $f || exit 1; done && node --check datamove-worker.js
       - name: Playwright 1.65.1 (WebKit)
         timeout-minutes: 12
-        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
+        uses: ./.github/actions/playwright
+        with:
+          browsers: webkit
       - name: Move IndexedDB /data to OPFS [CI-WebKit]
         timeout-minutes: 15
         shell: bash

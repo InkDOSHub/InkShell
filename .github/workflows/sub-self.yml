@@ -3,10 +3,13 @@ name: SUB-SELF dash sub-shells run the same dash
 # catalog dash in /usr/local/bin made realbench's script step start a new dash per $(count ...)). tests/sub-self.mjs. [Node]
 on:
   push:
-    paths: ['tests/sub-self.mjs', '.github/workflows/sub-self.yml', 'wasi.js', 'wasi-worker.js', 'inkwasi-worker.js']
+    paths: ['tests/sub-self.mjs', '.github/workflows/sub-self.yml', 'wasi.js', 'wasi-*.js', 'inkwasi-worker.js']
   workflow_dispatch:
 env:
   UK_VERSION: 0.3.0-261211-8c60aa6
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: sub-self-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
 jobs:
   sub-self:
     runs-on: ubuntu-latest

@@ -3,10 +3,13 @@ name: CLOSE-LAZY read-only closes in one bridge call
 # Outputs identical before (INK_NOLAZYCLOSE=1) vs after, no EMFILE, space freed, calls per program smaller. tests/close-lazy.mjs. [Node]
 on:
   push:
-    paths: ['tests/close-lazy.mjs', '.github/workflows/close-lazy.yml', 'wasi.js', 'tools/inkwasi/**', 'overlay/usr/lib/inksoc/inkwasi']
+    paths: ['tests/close-lazy.mjs', '.github/workflows/close-lazy.yml', 'wasi.js', 'wasi-*.js', 'tools/inkwasi/**', 'overlay/usr/lib/inksoc/inkwasi']
   workflow_dispatch:
 env:
   UK_VERSION: 0.3.0-261211-8c60aa6
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: close-lazy-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
 jobs:
   close-lazy:
     runs-on: ubuntu-latest

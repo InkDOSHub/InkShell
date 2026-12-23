@@ -2,10 +2,13 @@ name: LS-LR
 # Item LS-LR: coreutils ls -lR / cp -r with the WASI file identity by device + inode (tests/ls-lr.mjs). Linux guest only, no browser.
 on:
   push:
-    paths: ['tests/ls-lr.mjs', 'wasi.js', 'overlay/etc/inksoc/wasm-catalog', '.github/workflows/ls-lr.yml']
+    paths: ['tests/ls-lr.mjs', 'wasi.js', 'wasi-*.js', 'overlay/etc/inksoc/wasm-catalog', '.github/workflows/ls-lr.yml']
   workflow_dispatch:
 env:
   UK_VERSION: 0.3.0-261211-8c60aa6
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: ls-lr-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
 jobs:
   ls-lr:
     runs-on: ubuntu-latest

@@ -2,10 +2,14 @@
 <html lang="en">
 <head><script src="/assets/endereco.js?v=2"></script><script src="/assets/inkos-bridge.js?v=1"></script>
 <meta charset="utf-8">
-<meta name="inkshell-release" content="1.0 beta 1"><!-- item BETA-1: the name people see; app.js?v= stays the build number the update check compares -->
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="inkshell-release" content="1.0 beta 1"><!-- item BETA-1: the name people see; app.js?v= stays the build
+  number the update check compares -->
+<meta name="viewport"
+  content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <link rel="icon" type="image/svg+xml" href="/assets/icones-inkdos/terminal.svg?v=3">
-<link rel="apple-touch-icon" sizes="180x180" href="/assets/icones-app/terminal-180.png?v=1"><!-- APP-ICONS: its own Home Screen icon, not the Hub's. No manifest link: WebKit fetches it from the network on every load (boot4g: the page must download nothing) -->
+<link rel="apple-touch-icon" sizes="180x180" href="/assets/icones-app/terminal-180.png?v=1"><!-- APP-ICONS: its own
+  Home Screen icon, not the Hub's. No manifest link: WebKit fetches it from the network on every load (boot4g: the
+  page must download nothing) -->
 <meta name="apple-mobile-web-app-title" content="Terminal">
 <title>Alpine Linux · InkDOS Hub</title>
 <script src="/assets/tema.js?v=1"></script>
@@ -14,162 +18,971 @@
 <script src="/assets/icones.js?v=2" defer></script>
 <link rel="stylesheet" href="vendor/xterm.css?v=1">
 <style>
-  :root{--term:#0b0b0d;--perigo:#e5484d}
-  *{box-sizing:border-box}
-  html,body{height:100%;overflow:hidden}
-  body{display:flex;flex-direction:column;font-size:15px;line-height:1.4}
-  #ukbar{flex:none;display:flex;align-items:center;gap:2px;padding:3px 8px;background:var(--term);border-bottom:1px solid #1f1f24;color:#b8b8c0;font:12px ui-monospace,Menlo,monospace}
-  #ukbar[hidden]{display:none}
-  #ukbar .st{margin-right:auto;display:flex;align-items:center;gap:6px;color:#9a9aa3}
-  #ukbar .ind{display:flex;align-items:center;gap:3px;background:none;border:0;color:#c9c9d1;padding:4px 6px;border-radius:7px;cursor:pointer;-webkit-tap-highlight-color:transparent}
-  #ukbar .ind.on,#ukbar .ind:hover{background:#1d1d23}
-  #ukbar .ind svg{width:17px;height:17px}
-  #ukbar .mb{position:relative;width:4px;height:14px;border-radius:2px;background:#2a2a31;overflow:hidden}
-  #ukbar .mb i{position:absolute;left:0;right:0;bottom:0;height:0;background:#d8d8de;transition:height .4s}
-  .has-upd{position:relative} .has-upd::after{content:"";position:absolute;top:1px;right:1px;width:10px;height:10px;border-radius:50%;background:#ff3b30;box-shadow:0 0 0 2px #111} /* item BOOT-INSTALLED: newer version */
-  .has-exp{position:relative} .has-exp::before{content:"";position:absolute;top:2px;left:2px;width:6px;height:6px;border-radius:50%;background:#e0a030} /* QUIET-NOTICES: export reminder */
-  .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#30c463}
-  #find{position:fixed;top:calc(env(safe-area-inset-top) + 8px);right:max(8px,env(safe-area-inset-right));z-index:1400;display:flex;gap:6px;align-items:center;padding:6px 8px;border-radius:10px;background:var(--card);border:1px solid var(--border);box-shadow:0 8px 24px rgba(0,0,0,.35)}
-  #find[hidden]{display:none}
-  #find input{width:min(220px,48vw);font:inherit;font-size:14px;padding:4px 8px;border:1px solid var(--border);border-radius:7px;background:var(--bg);color:var(--text)}
-  #find button{font:inherit;width:28px;height:28px;padding:0;border:1px solid var(--border);border-radius:7px;background:var(--btn);color:var(--text);cursor:pointer}
-  #find .nf{font-size:12px;color:var(--muted)}
-  #ukpop{position:fixed;z-index:1500;width:min(340px,calc(100vw - 16px));padding:12px 14px;border-radius:14px;background:#121216;border:1px solid #26262d;box-shadow:0 14px 40px rgba(0,0,0,.5);color:#d6d6dc;font:13px -apple-system,system-ui,sans-serif}
-  #ukpop[hidden]{display:none}
-  #ukpop .hd{display:flex;align-items:center;gap:8px;margin-bottom:8px}
-  #ukpop .hd svg{width:18px;height:18px}
-  #ukpop .hd b{font-weight:600}
-  #ukpop .bd{margin-left:auto;font-size:12px;color:#a9a9b2;border:1px solid #2e2e36;border-radius:999px;padding:2px 9px}
-  #ukpop .nota{color:#8d8d96;font-size:12px;margin-left:auto}
-  #ukpop .sc{font:11px ui-monospace,Menlo,monospace;color:#77777f}
-  #ukpop .gr{display:block;width:100%;height:70px;margin:2px 0 10px}
-  #ukpop .gr .ln{stroke:#2a2a31;stroke-dasharray:3 3;stroke-width:1}
-  #ukpop .gr .pl{fill:none;stroke:#4c9bff;stroke-width:1.6;vector-effect:non-scaling-stroke}
-  #ukpop .kv{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px}
-  #ukpop .kv span{display:block;font-size:11.5px;color:#8d8d96}
-  #ukpop .kv b{font:500 13px ui-monospace,Menlo,monospace;color:#e4e4ea}
-  #ukpop .mn{display:flex;flex-direction:column;border-top:1px solid #23232a;margin-top:4px;padding-top:6px}
-  #ukpop .mn button{text-align:left;background:none;border:0;color:#d6d6dc;font:13px ui-monospace,Menlo,monospace;padding:9px 6px;border-radius:7px;cursor:pointer}
-  #ukpop .mn button:hover{background:#1d1d23}
-  #box{flex:1;min-height:0;overflow:hidden;background:var(--term);padding:6px;position:relative}
-  #term{width:100%;height:100%}
-  #keys{display:flex;gap:4px;padding:6px;overflow-x:auto;background:var(--term);border-top:1px solid #222}
-  #keys button{flex:1 1 0;font:13px ui-monospace,Menlo,monospace;background:#26262b;color:#ddd;border:0;border-radius:6px;padding:6px 4px;min-width:40px;white-space:nowrap}
-  #keys button.on{background:#7c3aed;color:#fff}
+  :root {
+    --term: #0b0b0d;
+    --perigo: #e5484d;
+  }
+  * {
+    box-sizing: border-box;
+  }
+  html,
+  body {
+    height: 100%;
+    overflow: hidden;
+  }
+  body {
+    display: flex;
+    flex-direction: column;
+    font-size: 15px;
+    line-height: 1.4;
+  }
+  #ukbar {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 3px 8px;
+    background: var(--term);
+    border-bottom: 1px solid #1f1f24;
+    color: #b8b8c0;
+    font:
+      12px ui-monospace,
+      Menlo,
+      monospace;
+  }
+  #ukbar[hidden] {
+    display: none;
+  }
+  #ukbar .st {
+    margin-right: auto;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: #9a9aa3;
+  }
+  #ukbar .ind {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    background: none;
+    border: 0;
+    color: #c9c9d1;
+    padding: 4px 6px;
+    border-radius: 7px;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #ukbar .ind.on,
+  #ukbar .ind:hover {
+    background: #1d1d23;
+  }
+  #ukbar .ind svg {
+    width: 17px;
+    height: 17px;
+  }
+  #ukbar .mb {
+    position: relative;
+    width: 4px;
+    height: 14px;
+    border-radius: 2px;
+    background: #2a2a31;
+    overflow: hidden;
+  }
+  #ukbar .mb i {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 0;
+    background: #d8d8de;
+    transition: height 0.4s;
+  }
+  .has-upd {
+    position: relative;
+  }
+  .has-upd::after {
+    content: "";
+    position: absolute;
+    top: 1px;
+    right: 1px;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: #ff3b30;
+    box-shadow: 0 0 0 2px #111;
+  } /* item BOOT-INSTALLED: newer version */
+  .has-exp {
+    position: relative;
+  }
+  .has-exp::before {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #e0a030;
+  } /* QUIET-NOTICES: export reminder */
+  .dot {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #30c463;
+  }
+  #find {
+    position: fixed;
+    top: calc(env(safe-area-inset-top) + 8px);
+    right: max(8px, env(safe-area-inset-right));
+    z-index: 1400;
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    padding: 6px 8px;
+    border-radius: 10px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  }
+  #find[hidden] {
+    display: none;
+  }
+  #find input {
+    width: min(220px, 48vw);
+    font: inherit;
+    font-size: 14px;
+    padding: 4px 8px;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    background: var(--bg);
+    color: var(--text);
+  }
+  #find button {
+    font: inherit;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    background: var(--btn);
+    color: var(--text);
+    cursor: pointer;
+  }
+  #find .nf {
+    font-size: 12px;
+    color: var(--muted);
+  }
+  #ukpop {
+    position: fixed;
+    z-index: 1500;
+    width: min(340px, calc(100vw - 16px));
+    padding: 12px 14px;
+    border-radius: 14px;
+    background: #121216;
+    border: 1px solid #26262d;
+    box-shadow: 0 14px 40px rgba(0, 0, 0, 0.5);
+    color: #d6d6dc;
+    font:
+      13px -apple-system,
+      system-ui,
+      sans-serif;
+  }
+  #ukpop[hidden] {
+    display: none;
+  }
+  #ukpop .hd {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  #ukpop .hd svg {
+    width: 18px;
+    height: 18px;
+  }
+  #ukpop .hd b {
+    font-weight: 600;
+  }
+  #ukpop .bd {
+    margin-left: auto;
+    font-size: 12px;
+    color: #a9a9b2;
+    border: 1px solid #2e2e36;
+    border-radius: 999px;
+    padding: 2px 9px;
+  }
+  #ukpop .nota {
+    color: #8d8d96;
+    font-size: 12px;
+    margin-left: auto;
+  }
+  #ukpop .sc {
+    font:
+      11px ui-monospace,
+      Menlo,
+      monospace;
+    color: #77777f;
+  }
+  #ukpop .gr {
+    display: block;
+    width: 100%;
+    height: 70px;
+    margin: 2px 0 10px;
+  }
+  #ukpop .gr .ln {
+    stroke: #2a2a31;
+    stroke-dasharray: 3 3;
+    stroke-width: 1;
+  }
+  #ukpop .gr .pl {
+    fill: none;
+    stroke: #4c9bff;
+    stroke-width: 1.6;
+    vector-effect: non-scaling-stroke;
+  }
+  #ukpop .kv {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px 14px;
+  }
+  #ukpop .kv span {
+    display: block;
+    font-size: 11.5px;
+    color: #8d8d96;
+  }
+  #ukpop .kv b {
+    font:
+      500 13px ui-monospace,
+      Menlo,
+      monospace;
+    color: #e4e4ea;
+  }
+  #ukpop .mn {
+    display: flex;
+    flex-direction: column;
+    border-top: 1px solid #23232a;
+    margin-top: 4px;
+    padding-top: 6px;
+  }
+  #ukpop .mn button {
+    text-align: left;
+    background: none;
+    border: 0;
+    color: #d6d6dc;
+    font:
+      13px ui-monospace,
+      Menlo,
+      monospace;
+    padding: 9px 6px;
+    border-radius: 7px;
+    cursor: pointer;
+  }
+  #ukpop .mn button:hover {
+    background: #1d1d23;
+  }
+  #box {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+    background: var(--term);
+    padding: 6px;
+    position: relative;
+  }
+  #term {
+    width: 100%;
+    height: 100%;
+  }
+  #keys {
+    display: flex;
+    gap: 4px;
+    padding: 6px;
+    overflow-x: auto;
+    background: var(--term);
+    border-top: 1px solid #222;
+  }
+  #keys button {
+    flex: 1 1 0;
+    font:
+      13px ui-monospace,
+      Menlo,
+      monospace;
+    background: #26262b;
+    color: #ddd;
+    border: 0;
+    border-radius: 6px;
+    padding: 6px 4px;
+    min-width: 40px;
+    white-space: nowrap;
+  }
+  #keys button.on {
+    background: #7c3aed;
+    color: #fff;
+  }
   /* ARROW-PAD: a cross of arrow keys above the key bar (owner 12/12: pick an option in Claude Code's menus) */
-  #pad{position:fixed;right:max(12px,env(safe-area-inset-right));bottom:60px;z-index:20;display:grid;grid-template-columns:repeat(3,56px);grid-template-rows:repeat(3,56px);gap:6px;padding:8px;background:rgba(20,20,24,.94);border:1px solid #333;border-radius:16px;box-shadow:0 8px 24px rgba(0,0,0,.5);touch-action:manipulation;user-select:none;-webkit-user-select:none}
-  #pad[hidden]{display:none}
-  #pad button{font:20px ui-monospace,Menlo,monospace;background:#26262b;color:#eee;border:0;border-radius:12px;padding:0}
-  #pad button:active{background:#7c3aed;color:#fff}
-  #pad button[data-k=esc],#pad button[data-k=tab],#pad button[data-k="^C"],#pad button.x{font-size:13px;color:#aaa;background:#1c1c20}
-  #pad button.ok{background:#3b2a63}
-  #about p{margin:0 0 8px;line-height:1.45}
-  #about details{border:1px solid rgba(127,127,127,.35);border-radius:10px;margin:0 0 8px;padding:0 12px}
-  #about summary{cursor:pointer;font-weight:600;padding:10px 0}
-  #about details ul{margin:0 0 10px;padding-left:20px;line-height:1.5}
-  #about code{font-size:12px}
-  .pg .fila{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-top:8px}
-  .pg .fila .v{font-variant-numeric:tabular-nums;color:var(--muted);font-size:13px}
-  .pg input[type=range]{width:100%;margin:6px 0 0;accent-color:var(--accent)}
-  .pg .marcas{position:relative;height:16px;margin:2px 8px 0;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
-  .pg .marcas span{position:absolute;top:0;transform:translateX(-50%);white-space:nowrap}
-  .pg .marcas span::before{content:"";position:absolute;left:50%;top:-5px;width:1px;height:4px;background:currentColor;opacity:.6}
-  .pg .marcas span:first-child{transform:none;margin-left:-8px}
-  .pg .marcas span:last-child:not(:first-child){transform:translateX(-100%);margin-left:8px}
-  .pg .marcas span:first-child::before{left:8px}
-  .pg .marcas span:last-child:not(:first-child)::before{left:auto;right:8px}
-  .pg .marcas span.off{opacity:.35}
-  @media (max-width:520px){ .pg #mem-m span:nth-child(even){color:transparent} .pg #mem-m span::before{background:var(--muted,#888)} }
-  .pg label.chk{align-items:center}
-  .pg input[type=checkbox]{accent-color:var(--accent);width:16px;height:16px;margin:0}
-  .pg #apply{font:inherit;font-size:14px;background:var(--btn);border:1px solid var(--accent);border-radius:8px;color:var(--text);padding:8px 12px;cursor:pointer}
-  .pg #apply[hidden]{display:none}
+  #pad {
+    position: fixed;
+    right: max(12px, env(safe-area-inset-right));
+    bottom: 60px;
+    z-index: 20;
+    display: grid;
+    grid-template-columns: repeat(3, 56px);
+    grid-template-rows: repeat(3, 56px);
+    gap: 6px;
+    padding: 8px;
+    background: rgba(20, 20, 24, 0.94);
+    border: 1px solid #333;
+    border-radius: 16px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+    touch-action: manipulation;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  #pad[hidden] {
+    display: none;
+  }
+  #pad button {
+    font:
+      20px ui-monospace,
+      Menlo,
+      monospace;
+    background: #26262b;
+    color: #eee;
+    border: 0;
+    border-radius: 12px;
+    padding: 0;
+  }
+  #pad button:active {
+    background: #7c3aed;
+    color: #fff;
+  }
+  #pad button[data-k="esc"],
+  #pad button[data-k="tab"],
+  #pad button[data-k="^C"],
+  #pad button.x {
+    font-size: 13px;
+    color: #aaa;
+    background: #1c1c20;
+  }
+  #pad button.ok {
+    background: #3b2a63;
+  }
+  #about p {
+    margin: 0 0 8px;
+    line-height: 1.45;
+  }
+  #about details {
+    border: 1px solid rgba(127, 127, 127, 0.35);
+    border-radius: 10px;
+    margin: 0 0 8px;
+    padding: 0 12px;
+  }
+  #about summary {
+    cursor: pointer;
+    font-weight: 600;
+    padding: 10px 0;
+  }
+  #about details ul {
+    margin: 0 0 10px;
+    padding-left: 20px;
+    line-height: 1.5;
+  }
+  #about code {
+    font-size: 12px;
+  }
+  .pg .fila {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 8px;
+    margin-top: 8px;
+  }
+  .pg .fila .v {
+    font-variant-numeric: tabular-nums;
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .pg input[type="range"] {
+    width: 100%;
+    margin: 6px 0 0;
+    accent-color: var(--accent);
+  }
+  .pg .marcas {
+    position: relative;
+    height: 16px;
+    margin: 2px 8px 0;
+    font-size: 11px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .pg .marcas span {
+    position: absolute;
+    top: 0;
+    transform: translateX(-50%);
+    white-space: nowrap;
+  }
+  .pg .marcas span::before {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: -5px;
+    width: 1px;
+    height: 4px;
+    background: currentColor;
+    opacity: 0.6;
+  }
+  .pg .marcas span:first-child {
+    transform: none;
+    margin-left: -8px;
+  }
+  .pg .marcas span:last-child:not(:first-child) {
+    transform: translateX(-100%);
+    margin-left: 8px;
+  }
+  .pg .marcas span:first-child::before {
+    left: 8px;
+  }
+  .pg .marcas span:last-child:not(:first-child)::before {
+    left: auto;
+    right: 8px;
+  }
+  .pg .marcas span.off {
+    opacity: 0.35;
+  }
+  @media (max-width: 520px) {
+    .pg #mem-m span:nth-child(even) {
+      color: transparent;
+    }
+    .pg #mem-m span::before {
+      background: var(--muted, #888);
+    }
+  }
+  .pg label.chk {
+    align-items: center;
+  }
+  .pg input[type="checkbox"] {
+    accent-color: var(--accent);
+    width: 16px;
+    height: 16px;
+    margin: 0;
+  }
+  .pg #apply {
+    font: inherit;
+    font-size: 14px;
+    background: var(--btn);
+    border: 1px solid var(--accent);
+    border-radius: 8px;
+    color: var(--text);
+    padding: 8px 12px;
+    cursor: pointer;
+  }
+  .pg #apply[hidden] {
+    display: none;
+  }
   /* Settings: a page of its own over the terminal; its bar has only a small red X back to the terminal */
-  .pg{position:fixed;inset:0;z-index:2000;display:flex;flex-direction:column;background:var(--bg);color:var(--text);padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left)}
-  .pg[hidden]{display:none}
-  .pg .barra{flex:none;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;min-height:44px;padding:4px 10px;background:var(--card);border-bottom:1px solid var(--border)}
-  .pg .barra b{grid-column:2;font-weight:600;font-size:14px}
-  .pg .barra #dl-pick{grid-column:1;justify-self:start;font-size:13px;padding:4px 10px}
-  .pg .barra .fechar{grid-column:3;justify-self:end;display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;padding:0;border:0;border-radius:50%;background:var(--perigo);color:#fff;cursor:pointer;-webkit-tap-highlight-color:transparent}
-  .pg .barra .fechar svg{width:12px;height:12px}
-  .pg .rolar{flex:1;min-height:0;overflow:auto;padding:20px 16px}
-  .pg .card{max-width:520px;margin:0 auto;display:flex;flex-direction:column;gap:14px}
-  .pg fieldset{border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin:0;background:var(--card)}
-  .pg legend{font-weight:600;padding:0 4px}
-  .pg label{display:flex;gap:8px;align-items:baseline;padding:4px 0}
-  .pg .nota{color:var(--muted);font-size:13px}
-  .pg .linha{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
-  .pg .linha button{font:inherit;font-size:14px;background:var(--btn);border:1px solid var(--border);border-radius:8px;color:var(--text);padding:6px 12px;cursor:pointer}
-  .pg .linha button.perigo{color:var(--perigo)}
+  .pg {
+    position: fixed;
+    inset: 0;
+    z-index: 2000;
+    display: flex;
+    flex-direction: column;
+    background: var(--bg);
+    color: var(--text);
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  }
+  .pg[hidden] {
+    display: none;
+  }
+  .pg .barra {
+    flex: none;
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    min-height: 44px;
+    padding: 4px 10px;
+    background: var(--card);
+    border-bottom: 1px solid var(--border);
+  }
+  .pg .barra b {
+    grid-column: 2;
+    font-weight: 600;
+    font-size: 14px;
+  }
+  .pg .barra #dl-pick {
+    grid-column: 1;
+    justify-self: start;
+    font-size: 13px;
+    padding: 4px 10px;
+  }
+  .pg .barra .fechar {
+    grid-column: 3;
+    justify-self: end;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: var(--perigo);
+    color: #fff;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .pg .barra .fechar svg {
+    width: 12px;
+    height: 12px;
+  }
+  .pg .rolar {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding: 20px 16px;
+  }
+  .pg .card {
+    max-width: 520px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .pg fieldset {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 12px;
+    margin: 0;
+    background: var(--card);
+  }
+  .pg legend {
+    font-weight: 600;
+    padding: 0 4px;
+  }
+  .pg label {
+    display: flex;
+    gap: 8px;
+    align-items: baseline;
+    padding: 4px 0;
+  }
+  .pg .nota {
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .pg .linha {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 6px;
+  }
+  .pg .linha button {
+    font: inherit;
+    font-size: 14px;
+    background: var(--btn);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--text);
+    padding: 6px 12px;
+    cursor: pointer;
+  }
+  .pg .linha button.perigo {
+    color: var(--perigo);
+  }
   /* DANGER-ZONE (owner 14/12): resource controls apart, in red, with the WebKit warning */
-  .pg fieldset.danger{border-color:var(--perigo)}
-  .pg fieldset.danger legend{color:var(--perigo)}
-  .pg fieldset.danger .aviso{color:var(--perigo);font-size:.9em;margin:4px 0 8px}
-  .pg button:disabled{opacity:.45;cursor:default}
-  .pg #start{font:inherit;background:var(--accent);border:1px solid var(--accent);border-radius:8px;color:#0d1117;font-size:16px;padding:10px;font-weight:600;cursor:pointer}
-  .pg #start[hidden]{display:none}
+  .pg fieldset.danger {
+    border-color: var(--perigo);
+  }
+  .pg fieldset.danger legend {
+    color: var(--perigo);
+  }
+  .pg fieldset.danger .aviso {
+    color: var(--perigo);
+    font-size: 0.9em;
+    margin: 4px 0 8px;
+  }
+  .pg button:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+  .pg #start {
+    font: inherit;
+    background: var(--accent);
+    border: 1px solid var(--accent);
+    border-radius: 8px;
+    color: #0d1117;
+    font-size: 16px;
+    padding: 10px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .pg #start[hidden] {
+    display: none;
+  }
   /* Files: a Finder-like page (sidebar, path bar, grid of macOS-style folder and file icons) */
-  #dl .rolar{padding:0;display:flex;min-height:0}
-  #dl .lado{flex:none;width:190px;padding:14px 8px;border-right:1px solid var(--border);background:var(--card);overflow:auto}
-  #dl .lado h4{margin:4px 10px 6px;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
-  #dl .lado button{display:flex;align-items:center;gap:8px;width:100%;font:inherit;font-size:14px;text-align:left;background:none;border:0;border-radius:7px;color:var(--text);padding:6px 10px;cursor:pointer;-webkit-tap-highlight-color:transparent}
-  #dl .lado button.on{background:var(--accent-soft,rgba(0,122,255,.18))}
-  #dl .lado svg{width:20px;height:20px;flex:none}
-  #dl .main{flex:1;min-width:0;display:flex;flex-direction:column}
-  #dl .barrap{flex:none;display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--border)}
-  #dl .barrap button{font:inherit;width:30px;height:28px;border:1px solid var(--border);border-radius:7px;background:var(--btn);color:var(--text);cursor:pointer}
-  #dl .barrap button:disabled{opacity:.35}
-  #dl .caminho{flex:1;min-width:0;font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  #dl .grade{flex:1;min-height:0;overflow:auto;padding:14px;display:grid;grid-template-columns:repeat(auto-fill,minmax(98px,1fr));gap:6px;align-content:start}
-  #dl .item{display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 4px;border:0;border-radius:10px;background:none;color:var(--text);font:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
-  #dl .item svg{width:64px;height:64px}
-  #dl .item .n{font-size:12px;line-height:1.25;text-align:center;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;padding:1px 5px;border-radius:5px}
-  #dl .item .t{font-size:11px;color:var(--muted)}
-  #dl .item.on{background:rgba(127,127,127,.16)}
-  #dl .item.on .n{background:#0a64d8;color:#fff}
-  #dl .vazio{grid-column:1/-1;text-align:center;color:var(--muted);padding:40px 0;font-size:14px}
-  #dl .acoes{flex:none;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 12px calc(10px + env(safe-area-inset-bottom));border-top:1px solid var(--border);background:var(--card)}
-  #dl .acoes[hidden]{display:none}
-  #dl .acoes .nome{flex:1;min-width:120px;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  #dl .acoes a,#dl .acoes button{font:inherit;font-size:14px;background:#0a64d8;border:1px solid #0a64d8;border-radius:8px;color:#fff;padding:6px 14px;text-decoration:none;cursor:pointer}
-  #dl .acoes button.sec{background:var(--btn);border-color:var(--border);color:var(--text)}
-  #ask{position:fixed;z-index:2200;left:50%;transform:translateX(-50%);bottom:calc(64px + env(safe-area-inset-bottom));max-width:calc(100vw - 24px);display:flex;align-items:center;gap:8px;padding:8px 8px 8px 14px;border-radius:12px;background:var(--card);color:var(--text);border:1px solid var(--border);box-shadow:0 10px 30px rgba(0,0,0,.35);font:14px -apple-system,system-ui,sans-serif}
-  #ask[hidden]{display:none}
-  #ask span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
-  #ask button{flex:none;font:inherit;background:#0a64d8;border:1px solid #0a64d8;border-radius:8px;color:#fff;padding:6px 14px;cursor:pointer}
-  #ask button.x{background:var(--btn);border-color:var(--border);color:var(--text);padding:6px 10px}
-  #dl-menu{position:fixed;z-index:2100;min-width:190px;padding:5px;border-radius:10px;background:var(--card);border:1px solid var(--border);box-shadow:0 10px 30px rgba(0,0,0,.35)}
-  #dl-menu[hidden]{display:none}
-  #dl-menu .t{font-size:12px;color:var(--muted);padding:4px 10px 6px;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  #dl-menu button{display:block;width:100%;text-align:left;font:inherit;font-size:14px;background:none;border:0;border-radius:6px;color:var(--text);padding:7px 10px;cursor:pointer}
-  #dl-menu button:hover{background:rgba(127,127,127,.18)}
-  #dl-menu button.perigo{color:var(--perigo)}
-  #dl-menu button.perigo.sim{background:var(--perigo);color:#fff}
-  #dl .item{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
-  @media (max-width:560px){
-    #dl .rolar{flex-direction:column}
-    #dl .lado{width:auto;display:flex;gap:4px;padding:8px;border-right:0;border-bottom:1px solid var(--border);overflow-x:auto}
-    #dl .lado h4{display:none}
-    #dl .lado button{width:auto;white-space:nowrap}
-    #dl .grade{grid-template-columns:repeat(auto-fill,minmax(86px,1fr))}
+  #dl .rolar {
+    padding: 0;
+    display: flex;
+    min-height: 0;
+  }
+  #dl .lado {
+    flex: none;
+    width: 190px;
+    padding: 14px 8px;
+    border-right: 1px solid var(--border);
+    background: var(--card);
+    overflow: auto;
+  }
+  #dl .lado h4 {
+    margin: 4px 10px 6px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  #dl .lado button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    font: inherit;
+    font-size: 14px;
+    text-align: left;
+    background: none;
+    border: 0;
+    border-radius: 7px;
+    color: var(--text);
+    padding: 6px 10px;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #dl .lado button.on {
+    background: var(--accent-soft, rgba(0, 122, 255, 0.18));
+  }
+  #dl .lado svg {
+    width: 20px;
+    height: 20px;
+    flex: none;
+  }
+  #dl .main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  #dl .barrap {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--border);
+  }
+  #dl .barrap button {
+    font: inherit;
+    width: 30px;
+    height: 28px;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    background: var(--btn);
+    color: var(--text);
+    cursor: pointer;
+  }
+  #dl .barrap button:disabled {
+    opacity: 0.35;
+  }
+  #dl .caminho {
+    flex: 1;
+    min-width: 0;
+    font-size: 13px;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  #dl .grade {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding: 14px;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(98px, 1fr));
+    gap: 6px;
+    align-content: start;
+  }
+  #dl .item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    padding: 8px 4px;
+    border: 0;
+    border-radius: 10px;
+    background: none;
+    color: var(--text);
+    font: inherit;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #dl .item svg {
+    width: 64px;
+    height: 64px;
+  }
+  #dl .item .n {
+    font-size: 12px;
+    line-height: 1.25;
+    text-align: center;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    padding: 1px 5px;
+    border-radius: 5px;
+  }
+  #dl .item .t {
+    font-size: 11px;
+    color: var(--muted);
+  }
+  #dl .item.on {
+    background: rgba(127, 127, 127, 0.16);
+  }
+  #dl .item.on .n {
+    background: #0a64d8;
+    color: #fff;
+  }
+  #dl .vazio {
+    grid-column: 1 / -1;
+    text-align: center;
+    color: var(--muted);
+    padding: 40px 0;
+    font-size: 14px;
+  }
+  #dl .acoes {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--border);
+    background: var(--card);
+  }
+  #dl .acoes[hidden] {
+    display: none;
+  }
+  #dl .acoes .nome {
+    flex: 1;
+    min-width: 120px;
+    font-size: 13px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  #dl .acoes a,
+  #dl .acoes button {
+    font: inherit;
+    font-size: 14px;
+    background: #0a64d8;
+    border: 1px solid #0a64d8;
+    border-radius: 8px;
+    color: #fff;
+    padding: 6px 14px;
+    text-decoration: none;
+    cursor: pointer;
+  }
+  #dl .acoes button.sec {
+    background: var(--btn);
+    border-color: var(--border);
+    color: var(--text);
+  }
+  #ask {
+    position: fixed;
+    z-index: 2200;
+    left: 50%;
+    transform: translateX(-50%);
+    bottom: calc(64px + env(safe-area-inset-bottom));
+    max-width: calc(100vw - 24px);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 8px 8px 14px;
+    border-radius: 12px;
+    background: var(--card);
+    color: var(--text);
+    border: 1px solid var(--border);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+    font:
+      14px -apple-system,
+      system-ui,
+      sans-serif;
+  }
+  #ask[hidden] {
+    display: none;
+  }
+  #ask span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+  }
+  #ask button {
+    flex: none;
+    font: inherit;
+    background: #0a64d8;
+    border: 1px solid #0a64d8;
+    border-radius: 8px;
+    color: #fff;
+    padding: 6px 14px;
+    cursor: pointer;
+  }
+  #ask button.x {
+    background: var(--btn);
+    border-color: var(--border);
+    color: var(--text);
+    padding: 6px 10px;
+  }
+  #dl-menu {
+    position: fixed;
+    z-index: 2100;
+    min-width: 190px;
+    padding: 5px;
+    border-radius: 10px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  }
+  #dl-menu[hidden] {
+    display: none;
+  }
+  #dl-menu .t {
+    font-size: 12px;
+    color: var(--muted);
+    padding: 4px 10px 6px;
+    max-width: 240px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  #dl-menu button {
+    display: block;
+    width: 100%;
+    text-align: left;
+    font: inherit;
+    font-size: 14px;
+    background: none;
+    border: 0;
+    border-radius: 6px;
+    color: var(--text);
+    padding: 7px 10px;
+    cursor: pointer;
+  }
+  #dl-menu button:hover {
+    background: rgba(127, 127, 127, 0.18);
+  }
+  #dl-menu button.perigo {
+    color: var(--perigo);
+  }
+  #dl-menu button.perigo.sim {
+    background: var(--perigo);
+    color: #fff;
+  }
+  #dl .item {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  @media (max-width: 560px) {
+    #dl .rolar {
+      flex-direction: column;
+    }
+    #dl .lado {
+      width: auto;
+      display: flex;
+      gap: 4px;
+      padding: 8px;
+      border-right: 0;
+      border-bottom: 1px solid var(--border);
+      overflow-x: auto;
+    }
+    #dl .lado h4 {
+      display: none;
+    }
+    #dl .lado button {
+      width: auto;
+      white-space: nowrap;
+    }
+    #dl .grade {
+      grid-template-columns: repeat(auto-fill, minmax(86px, 1fr));
+    }
   }
   /* inside InkOS (?inkos=1) the window is the terminal: only the menu stays in the bar */
   /* WASM programs (was Store): the WebAssembly catalog, one row per package */
-  #st-list{display:flex;flex-direction:column;gap:8px}
-  #st .pkg{display:flex;align-items:center;gap:12px;border:1px solid var(--border);border-radius:10px;padding:10px 12px;background:var(--card)}
-  #st .pkg .d{flex:1;min-width:0}
-  #st .pkg button{flex:none;font:inherit;font-size:14px;background:#0a64d8;border:1px solid #0a64d8;border-radius:8px;color:#fff;padding:6px 14px;cursor:pointer}
-  #st .pkg button.perigo{background:var(--btn);border-color:var(--border);color:var(--perigo)}
-  #st .pkg progress{display:block;width:100%;height:6px;margin-top:6px;accent-color:#0a64d8}
-  #st-log{margin:0;max-height:200px;overflow:auto;font:12px ui-monospace,Menlo,monospace;white-space:pre-wrap;color:var(--muted)}
-  #st-log:empty{display:none}
-  body.embed .ink-bar{min-height:34px;padding:2px 8px}
+  #st-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  #st .pkg {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 12px;
+    background: var(--card);
+  }
+  #st .pkg .d {
+    flex: 1;
+    min-width: 0;
+  }
+  #st .pkg button {
+    flex: none;
+    font: inherit;
+    font-size: 14px;
+    background: #0a64d8;
+    border: 1px solid #0a64d8;
+    border-radius: 8px;
+    color: #fff;
+    padding: 6px 14px;
+    cursor: pointer;
+  }
+  #st .pkg button.perigo {
+    background: var(--btn);
+    border-color: var(--border);
+    color: var(--perigo);
+  }
+  #st .pkg progress {
+    display: block;
+    width: 100%;
+    height: 6px;
+    margin-top: 6px;
+    accent-color: #0a64d8;
+  }
+  #st-log {
+    margin: 0;
+    max-height: 200px;
+    overflow: auto;
+    font:
+      12px ui-monospace,
+      Menlo,
+      monospace;
+    white-space: pre-wrap;
+    color: var(--muted);
+  }
+  #st-log:empty {
+    display: none;
+  }
+  body.embed .ink-bar {
+    min-height: 34px;
+    padding: 2px 8px;
+  }
 </style>
 </head>
 <body class="ink-app">
 <header class="ink-bar">
   <a class="ink-home" href="/" data-icone="voltar">InkDOS Hub</a>
-  <span class="ink-title"><img src="/assets/icones-inkdos/terminal.svg?v=3" alt="" style="width:22px;height:22px;vertical-align:-5px;margin-right:6px">Alpine Linux</span>
+  <span class="ink-title"><img src="/assets/icones-inkdos/terminal.svg?v=3" alt=""
+    style="width:22px;height:22px;vertical-align:-5px;margin-right:6px">Alpine Linux</span>
   <button class="ink-btn" id="down" type="button">Files</button>
   <button class="ink-btn" id="exp" type="button">Export (Linux → this device)</button>
   <button class="ink-btn" id="imp" type="button">Import (this device → Linux)</button>
@@ -185,36 +998,58 @@
 </div>
 <div id="pad" hidden role="group" aria-label="Arrow keys">
   <button data-k="esc">esc</button><button data-k="up" aria-label="Up">▲</button><button data-k="tab">tab</button>
-  <button data-k="left" aria-label="Left">◀</button><button data-k="enter" class="ok" aria-label="Enter">⏎</button><button data-k="right" aria-label="Right">▶</button>
-  <button data-k="close" class="x" aria-label="Close the arrows">✕</button><button data-k="down" aria-label="Down">▼</button><button data-k="^C">^C</button>
+  <button data-k="left" aria-label="Left">◀</button><button data-k="enter" class="ok"
+    aria-label="Enter">⏎</button><button data-k="right" aria-label="Right">▶</button>
+  <button data-k="close" class="x" aria-label="Close the arrows">✕</button><button data-k="down"
+    aria-label="Down">▼</button><button data-k="^C">^C</button>
 </div>
 <div id="keys">
-  <button data-k="copy" title="Copy the terminal text (all of it, for a bug report); if copying is not allowed, it is saved as a .txt file" aria-label="Copy">copy</button><button data-k="paste" title="Paste from the clipboard" aria-label="Paste">paste</button><button data-k="file" title="Files: your Linux files (opens at ~/Output, where inkmenu saves its results); Select file there picks files of this device" aria-label="Files">files</button><button data-k="esc">esc</button><button data-k="tab">tab</button><button data-k="ctrl" id="ctrl">ctrl</button><button data-k="pad" id="padbtn" title="Arrows: a cross of ↑ ↓ ← → with Enter in the middle (menus like Claude Code's)" aria-label="Arrows" aria-expanded="false">✥</button>
+  <button data-k="copy"
+    title="Copy the terminal text (all of it, for a bug report); if copying is not allowed, it is saved as a .txt file"
+    aria-label="Copy">copy</button><button data-k="paste" title="Paste from the clipboard"
+    aria-label="Paste">paste</button><button data-k="file"
+    title="Files: your Linux files (opens at ~/Output, where inkmenu saves its results); Select file there picks files of this device"
+    aria-label="Files">files</button><button data-k="esc">esc</button><button data-k="tab">tab</button><button
+    data-k="ctrl" id="ctrl">ctrl</button><button data-k="pad" id="padbtn"
+    title="Arrows: a cross of ↑ ↓ ← → with Enter in the middle (menus like Claude Code's)" aria-label="Arrows"
+    aria-expanded="false">✥</button>
   <button data-k="^C">^C</button><button data-k="^D">^D</button>
 </div>
 <div id="panel" class="pg" hidden>
-<div class="barra"><b>Settings</b><button id="fechar" class="fechar" type="button" title="Back to the terminal" aria-label="Back to the terminal"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 2l8 8M10 2l-8 8"/></svg></button></div>
+<div class="barra"><b>Settings</b><button id="fechar" class="fechar" type="button" title="Back to the terminal"
+  aria-label="Back to the terminal"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2"
+  stroke-linecap="round"><path d="M2 2l8 8M10 2l-8 8"/></svg></button></div>
 <div class="rolar"><div class="card">
   <fieldset><legend>UPDATE</legend>
     <div class="nota" id="upd-ver"></div>
-    <div class="nota">This page runs from the copy installed in this browser, with or without a network. A reload downloads nothing; this page only asks, once per visit, for the version number (a few KB) to show a red dot on Settings when a newer one exists.</div>
-    <div class="linha"><button id="upd-chk" type="button">Check for a new version</button> <button id="upd-btn" type="button">Update now</button></div>
+    <div class="nota">This page runs from the copy installed in this browser, with or without a network. A reload
+      downloads nothing; this page only asks, once per visit, for the version number (a few KB) to show a red dot on
+      Settings when a newer one exists.</div>
+    <div class="linha"><button id="upd-chk" type="button">Check for a new version</button> <button id="upd-btn"
+      type="button">Update now</button></div>
     <div class="nota" id="upd-note"></div>
   </fieldset>
   <fieldset><legend>Distro</legend>
-    <label><input type="radio" name="sys" value="unkernel"><span><strong>Alpine Linux</strong> <span class="nota">aarch64 · unkernel, a real Linux kernel in WebAssembly</span></span></label>
+    <label><input type="radio" name="sys" value="unkernel"><span><strong>Alpine Linux</strong> <span
+      class="nota">aarch64 · unkernel, a real Linux kernel in WebAssembly</span></span></label>
     <div class="nota" id="engine-text">Engine: unkernel</div>
   </fieldset>
   <fieldset><legend>Memory and tests</legend>
     <div class="nota" id="mem-text"></div>
     <div class="nota" id="persist-n"></div>
-    <div class="linha"><button id="selftest" type="button">Quick memory test</button> <button id="st-copy" type="button" hidden>Copy result</button></div>
+    <div class="linha"><button id="selftest" type="button">Quick memory test</button> <button id="st-copy"
+      type="button" hidden>Copy result</button></div>
     <div class="nota" id="st-out" style="white-space:pre-wrap"></div>
-    <div class="linha"><button id="memlimit" type="button" title="Types the memlimit command in the terminal; press Enter to run it (needs Internet, several minutes)">Memory limit test (in the terminal)</button></div>
-    <div class="nota">Fills memory close to the limit with 5 programs at once, shows RAM, zram and swap live, and checks every byte. On an iPhone 17 Pro Max: 6.9 GB checked on 304 MB of RAM.</div>
+    <div class="linha"><button id="memlimit" type="button"
+      title="Types the memlimit command in the terminal; press Enter to run it (needs Internet, several minutes)">Memory
+      limit test (in the terminal)</button></div>
+    <div class="nota">Fills memory close to the limit with 5 programs at once, shows RAM, zram and swap live, and
+      checks every byte. On an iPhone 17 Pro Max: 6.9 GB checked on 304 MB of RAM.</div>
   </fieldset>
   <fieldset><legend>Network</legend>
-    <label class="chk"><input type="checkbox" id="net-on"><span><strong>Internet</strong> <span class="nota" id="net-label">through a wisp relay</span></span></label>
+    <label class="chk"><input type="checkbox" id="net-on"><span><strong>Internet</strong> <span class="nota"
+      id="net-label">through a wisp relay</span></span></label>
+    <div class="nota" id="net-log" style="user-select:text;-webkit-user-select:text" hidden></div>
 <input type="checkbox" id="net-hub" hidden>
 <input type="checkbox" id="net-pub" hidden>
   </fieldset>
@@ -223,22 +1058,38 @@
     <div class="nota">To start over, see <em>Erase and start from zero</em> in the danger zone below.</div>
   </fieldset>
   <fieldset id="danger" class="danger"><legend>Danger zone</legend>
-    <p class="aviso"><strong>The defaults are the tested ones.</strong> On iPhone, iPad, Safari and XeOS (WebKit) they were measured for this device: 1 core, Linux RAM 1 GB on iPhone and 1.75 GB on iPad (320 MB elsewhere or when the page is not cross-origin isolated), swap on with 8 GB. There the whole tab gets about 2 GB on iPhone and 3 GB on iPad (measured), and Safari closes it when it is passed. The page itself already uses about 0.8 GB more than the Linux RAM: 320 MB peaks near 1.1 GB, 640 MB near 1.5 GB, 1 GB near 1.8 GB. More RAM runs bigger programs without swap, but brings that moment closer (a 6.9 GB memory test passed with the defaults, through swap). Memory goes up to what this device holds (iPhone 1 GB, iPad 2 GB). If a start fails, the next one goes back to 320 MB.</p>
-    <p class="aviso">These controls are meant for desktop browsers (Chrome, Edge, Brave or Firefox on a Windows or Linux PC), which give a page much more memory. Change them only if you know why, then press <em>Restart with these settings</em>.</p>
+    <p class="aviso"><strong>The defaults are the tested ones.</strong> On iPhone, iPad, Safari and XeOS (WebKit) they
+      were measured for this device: 1 core, Linux RAM 1 GB on iPhone and 1.75 GB on iPad (320 MB elsewhere or when
+      the page is not cross-origin isolated), swap on with 8 GB. There the whole tab gets about 2 GB on iPhone and 3
+      GB on iPad (measured), and Safari closes it when it is passed. The page itself already uses about 0.8 GB more
+      than the Linux RAM: 320 MB peaks near 1.1 GB, 640 MB near 1.5 GB, 1 GB near 1.8 GB. More RAM runs bigger
+      programs without swap, but brings that moment closer (a 6.9 GB memory test passed with the defaults, through
+      swap). Memory goes up to what this device holds (iPhone 1 GB, iPad 2 GB). If a start fails, the next one goes
+      back to 320 MB.</p>
+    <p class="aviso">These controls are meant for desktop browsers (Chrome, Edge, Brave or Firefox on a Windows or
+      Linux PC), which give a page much more memory. Change them only if you know why, then press <em>Restart with
+      these settings</em>.</p>
     <div id="res">
-    <div class="fila"><span>Cores</span><select id="cpu-r" aria-label="Cores"></select><span class="v" id="cpu-v" hidden></span></div>
+    <div class="fila"><span>Cores</span><select id="cpu-r" aria-label="Cores"></select><span class="v" id="cpu-v"
+      hidden></span></div>
     <div class="marcas" id="cpu-m" hidden></div>
     <div class="nota" id="cpu-n"></div>
-    <div class="fila"><span>Memory</span><select id="mem-r" aria-label="Memory"></select><span class="v" id="mem-v" hidden></span></div>
+    <div class="fila"><span>Memory</span><select id="mem-r" aria-label="Memory"></select><span class="v" id="mem-v"
+      hidden></span></div>
     <div class="marcas" id="mem-m" hidden></div>
-    <div class="fila"><span>Disk</span><select id="disk-r" aria-label="Disk"></select><span class="v" id="disk-v" hidden></span></div>
+    <div class="fila"><span>Disk</span><select id="disk-r" aria-label="Disk"></select><span class="v" id="disk-v"
+      hidden></span></div>
     <div class="marcas" id="disk-m" hidden></div>
-    <div class="nota" id="disk-n">Space for your files in this browser. It only grows: a smaller size keeps the current one.</div>
+    <div class="nota" id="disk-n">Space for your files in this browser. It only grows: a smaller size keeps the
+      current one.</div>
     </div>
-    <label class="chk"><input type="checkbox" id="swap-on"><span><strong>Swap</strong> <span class="nota">memory on the disk when programs need more than the RAM</span></span></label>
+    <label class="chk"><input type="checkbox" id="swap-on"><span><strong>Swap</strong> <span class="nota">memory on
+      the disk when programs need more than the RAM</span></span></label>
     <div class="fila"><span>Swap size</span><select id="swap-gb" aria-label="Swap size"></select></div>
     <div class="nota" id="swap-n"></div>
-    <div class="linha"><button id="selftest-full" type="button" title="2 GB to 4 GB, about 9 GB written to this device's storage and erased, until Safari closes the tab">Up to the limit</button></div>
+    <div class="linha"><button id="selftest-full" type="button"
+      title="2 GB to 4 GB, about 9 GB written to this device's storage and erased, until Safari closes the tab">Up to
+      the limit</button></div>
     <div class="nota">Writes about 9 GB to this device's storage and erases it, until Safari closes the tab.</div>
     <div class="linha"><button id="erase" class="perigo" type="button">Erase and start from zero</button></div>
   </fieldset>
@@ -248,129 +1099,247 @@
 </div>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <defs>
-    <linearGradient id="fo-b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4fa8f0"/><stop offset="1" stop-color="#2f8de4"/></linearGradient>
-    <linearGradient id="fo-f" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8ccdfb"/><stop offset="1" stop-color="#5fb3f6"/></linearGradient>
-    <linearGradient id="do-g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#eef0f3"/></linearGradient>
+    <linearGradient id="fo-b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4fa8f0"/><stop offset="1"
+      stop-color="#2f8de4"/></linearGradient>
+    <linearGradient id="fo-f" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8ccdfb"/><stop offset="1"
+      stop-color="#5fb3f6"/></linearGradient>
+    <linearGradient id="do-g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1"
+      stop-color="#eef0f3"/></linearGradient>
   </defs>
-  <symbol id="ic-folder" viewBox="0 0 64 64"><path d="M6 15a4 4 0 0 1 4-4h14.5a4 4 0 0 1 2.9 1.2l2.6 2.8H54a4 4 0 0 1 4 4v29a4 4 0 0 1-4 4H10a4 4 0 0 1-4-4z" fill="url(#fo-b)"/><path d="M6 22.5a3.5 3.5 0 0 1 3.5-3.5h45a3.5 3.5 0 0 1 3.5 3.5V48a4 4 0 0 1-4 4H10a4 4 0 0 1-4-4z" fill="url(#fo-f)"/><path d="M6.5 23.5h51" stroke="#b8e0fd" stroke-width="1" opacity=".8"/></symbol>
-  <symbol id="ic-file" viewBox="0 0 64 64"><path d="M15 5h24l12 12v40a2.5 2.5 0 0 1-2.5 2.5h-33A2.5 2.5 0 0 1 13 57V7.5A2.5 2.5 0 0 1 15.5 5z" fill="url(#do-g)" stroke="#c7ccd3" stroke-width="1.2"/><path d="M39 5v9.5a2.5 2.5 0 0 0 2.5 2.5H51" fill="#e3e6ea" stroke="#c7ccd3" stroke-width="1.2" stroke-linejoin="round"/><path d="M20 24h22M20 29h22M20 34h22M20 39h14" stroke="#d3d7dd" stroke-width="1.6" stroke-linecap="round"/></symbol>
-  <symbol id="ic-home" viewBox="0 0 20 20"><path d="M3 9.2 10 3l7 6.2V17a1 1 0 0 1-1 1h-3.6v-5H7.6v5H4a1 1 0 0 1-1-1z" fill="none" stroke="#0a84ff" stroke-width="1.6" stroke-linejoin="round"/></symbol>
-  <symbol id="ic-disk" viewBox="0 0 20 20"><rect x="2.5" y="5" width="15" height="10" rx="2" fill="none" stroke="#8e8e93" stroke-width="1.6"/><circle cx="14" cy="12" r="1" fill="#8e8e93"/></symbol>
-  <symbol id="ic-side-folder" viewBox="0 0 20 20"><path d="M2.5 5.5a1.5 1.5 0 0 1 1.5-1.5h4l1.6 1.8H16a1.5 1.5 0 0 1 1.5 1.5v7.7a1.5 1.5 0 0 1-1.5 1.5H4a1.5 1.5 0 0 1-1.5-1.5z" fill="none" stroke="#0a84ff" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+  <symbol id="ic-folder" viewBox="0 0 64 64"><path
+    d="M6 15a4 4 0 0 1 4-4h14.5a4 4 0 0 1 2.9 1.2l2.6 2.8H54a4 4 0 0 1 4 4v29a4 4 0 0 1-4 4H10a4 4 0 0 1-4-4z"
+    fill="url(#fo-b)"/><path
+    d="M6 22.5a3.5 3.5 0 0 1 3.5-3.5h45a3.5 3.5 0 0 1 3.5 3.5V48a4 4 0 0 1-4 4H10a4 4 0 0 1-4-4z"
+    fill="url(#fo-f)"/><path d="M6.5 23.5h51" stroke="#b8e0fd" stroke-width="1" opacity=".8"/></symbol>
+  <symbol id="ic-file" viewBox="0 0 64 64"><path
+    d="M15 5h24l12 12v40a2.5 2.5 0 0 1-2.5 2.5h-33A2.5 2.5 0 0 1 13 57V7.5A2.5 2.5 0 0 1 15.5 5z" fill="url(#do-g)"
+    stroke="#c7ccd3" stroke-width="1.2"/><path d="M39 5v9.5a2.5 2.5 0 0 0 2.5 2.5H51" fill="#e3e6ea" stroke="#c7ccd3"
+    stroke-width="1.2" stroke-linejoin="round"/><path d="M20 24h22M20 29h22M20 34h22M20 39h14" stroke="#d3d7dd"
+    stroke-width="1.6" stroke-linecap="round"/></symbol>
+  <symbol id="ic-home" viewBox="0 0 20 20"><path d="M3 9.2 10 3l7 6.2V17a1 1 0 0 1-1 1h-3.6v-5H7.6v5H4a1 1 0 0 1-1-1z"
+    fill="none" stroke="#0a84ff" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+  <symbol id="ic-disk" viewBox="0 0 20 20"><rect x="2.5" y="5" width="15" height="10" rx="2" fill="none"
+    stroke="#8e8e93" stroke-width="1.6"/><circle cx="14" cy="12" r="1" fill="#8e8e93"/></symbol>
+  <symbol id="ic-side-folder" viewBox="0 0 20 20"><path
+    d="M2.5 5.5a1.5 1.5 0 0 1 1.5-1.5h4l1.6 1.8H16a1.5 1.5 0 0 1 1.5 1.5v7.7a1.5 1.5 0 0 1-1.5 1.5H4a1.5 1.5 0 0 1-1.5-1.5z"
+    fill="none" stroke="#0a84ff" stroke-width="1.6" stroke-linejoin="round"/></symbol>
 </svg>
 <div id="about" class="pg" hidden>
-<div class="barra"><b>About</b><button class="fechar" id="about-x" type="button" title="Back to the terminal" aria-label="Back to the terminal"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 2l8 8M10 2l-8 8"/></svg></button></div>
+<div class="barra"><b>About</b><button class="fechar" id="about-x" type="button" title="Back to the terminal"
+  aria-label="Back to the terminal"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2"
+  stroke-linecap="round"><path d="M2 2l8 8M10 2l-8 8"/></svg></button></div>
 <div class="rolar"><div class="card">
   <fieldset><legend>Alpine Linux in the browser</legend>
-    <p>A Linux terminal that runs offline in this browser. It runs as root (the administrator): no user or password to set up, and nothing asks for one. Your files stay in this browser between visits. Type <code>help</code> for the guide.</p>
+    <p>A Linux terminal that runs offline in this browser. It runs as root (the administrator): no user or password to
+      set up, and nothing asks for one. Your files stay in this browser between visits. Type <code>help</code> for the
+      guide.</p>
     <p class="nota" id="about-ver"></p>
     <p class="nota" id="about-engine"></p>
-    <p>Source code, issues and changes: <a href="https://github.com/InkDOSHub/InkShell" target="_blank" rel="noopener">github.com/InkDOSHub/InkShell</a> (MIT).</p>
+    <p>Source code, issues and changes: <a href="https://github.com/InkDOSHub/InkShell" target="_blank"
+      rel="noopener">github.com/InkDOSHub/InkShell</a> (MIT).</p>
   </fieldset>
   <fieldset id="tutorial"><legend>How to use it (tap a title)</legend>
     <details><summary>1. Getting started</summary>
       <ul>
-        <li>The black area is the terminal. You type a command and press Enter (Return). The prompt looks like <code>name:~$</code>; <code>~</code> is your home folder.</li>
-        <li>The row of keys under the terminal helps on a touch screen: <code>esc</code>, <code>tab</code> (completes names), <code>ctrl</code> (tap it, then a letter), <code>^C</code> (stop a running program), <code>^D</code> (end of input / log out). Older commands: <code>ctrl</code> then <code>p</code> (previous) or <code>n</code> (next).</li>
+        <li>The black area is the terminal. You type a command and press Enter (Return). The prompt looks like
+          <code>name:~$</code>; <code>~</code> is your home folder.</li>
+        <li>The row of keys under the terminal helps on a touch screen: <code>esc</code>, <code>tab</code> (completes
+          names), <code>ctrl</code> (tap it, then a letter), <code>^C</code> (stop a running program), <code>^D</code>
+          (end of input / log out). Older commands: <code>ctrl</code> then <code>p</code> (previous) or <code>n</code>
+          (next).</li>
         <li><code>paste</code> pastes what you copied. On a keyboard use Ctrl+V or Cmd+V.</li>
-        <li>Try <code>ls</code> (list files), <code>pwd</code> (where am I), <code>cd folder</code> (go into it), <code>cd ..</code> (go back). <code>help</code> prints a short guide.</li>
+        <li>Try <code>ls</code> (list files), <code>pwd</code> (where am I), <code>cd folder</code> (go into it),
+          <code>cd ..</code> (go back). <code>help</code> prints a short guide.</li>
       </ul>
     </details>
     <details><summary>2. Your files</summary>
       <ul>
-        <li><strong>files</strong> (key row under the terminal) shows your folders as icons, opening at <code>~/Output</code> (where <code>inkmenu</code> saves its results). <strong>Select file</strong> there picks files of this device: they are copied to <code>~/Inbox</code> and their path is typed in the terminal. Tap a file for: <strong>Save</strong> (download it to this device), <strong>Save to Files / Share</strong> (the system sheet), <strong>View</strong> (open it in a viewer) and <strong>Edit</strong> (goes back to the terminal with <code>nano 'the file'</code> already typed; press Enter).</li>
-        <li><strong>Import</strong> brings files from this device into the folder open in <strong>Files</strong> (else your home folder). <strong>Export</strong> takes a file or folder out (a folder comes as a .tar); Import of that .tar puts the folder back (files already there are kept).</li>
-        <li>Where files live: your home folder (<code>~</code>, or <code>/root</code> for root) and <code>/data</code> are saved in this browser between visits. <code>/tmp</code> is temporary. <strong>Save files now</strong> writes everything right away.</li>
-        <li><strong>Mount a folder of this device</strong> (iCloud Drive, On My iPad, a disk) shows it at <code>/mnt/NAME</code>. The terminal prints the path. Where Safari does not let pages write to device folders it is read-only: copy results to your home folder and use Export.</li>
+        <li><strong>files</strong> (key row under the terminal) shows your folders as icons, opening at
+          <code>~/Output</code> (where <code>inkmenu</code> saves its results). <strong>Select file</strong> there
+          picks files of this device: they are copied to <code>~/Inbox</code> and their path is typed in the terminal.
+          Tap a file for: <strong>Save</strong> (download it to this device), <strong>Save to Files / Share</strong>
+          (the system sheet), <strong>View</strong> (open it in a viewer) and <strong>Edit</strong> (goes back to the
+          terminal with <code>nano 'the file'</code> already typed; press Enter).</li>
+        <li><strong>Import</strong> brings files from this device into the folder open in <strong>Files</strong> (else
+          your home folder). <strong>Export</strong> takes a file or folder out (a folder comes as a .tar); Import of
+          that .tar puts the folder back (files already there are kept).</li>
+        <li>Where files live: your home folder (<code>~</code>, or <code>/root</code> for root) and <code>/data</code>
+          are saved in this browser between visits. <code>/tmp</code> is temporary. <strong>Save files now</strong>
+          writes everything right away.</li>
+        <li><strong>Mount a folder of this device</strong> (iCloud Drive, On My iPad, a disk) shows it at
+          <code>/mnt/NAME</code>. The terminal prints the path. Where Safari does not let pages write to device
+          folders it is read-only: copy results to your home folder and use Export.</li>
       </ul>
     </details>
     <details><summary>3. Editing a file</summary>
       <ul>
-        <li><code>nano notes.txt</code> opens (or creates) a file. Type normally. Save: Ctrl+O then Enter. Exit: Ctrl+X. On the touch keys: tap <code>ctrl</code>, then the letter <code>o</code> or <code>x</code>.</li>
+        <li><code>nano notes.txt</code> opens (or creates) a file. Type normally. Save: Ctrl+O then Enter. Exit:
+          Ctrl+X. On the touch keys: tap <code>ctrl</code>, then the letter <code>o</code> or <code>x</code>.</li>
         <li>If it says <code>nano: not found</code>, run <code>apk add nano</code> first (a few seconds).</li>
-        <li>Also there: <code>vi</code> (always present; press <code>i</code> to type, Esc, then <code>:wq</code> and Enter to save and quit) and <code>vim</code> from the WASM programs.</li>
+        <li>Also there: <code>vi</code> (always present; press <code>i</code> to type, Esc, then <code>:wq</code> and
+          Enter to save and quit) and <code>vim</code> from the WASM programs.</li>
         <li><code>cat file</code> shows a file, <code>less file</code> scrolls it (q to quit).</li>
       </ul>
     </details>
     <details><summary>4. Installing programs</summary>
       <ul>
-        <li><code>apk add NAME</code> installs a program (for example <code>apk add python3</code>); <code>apk search NAME</code> looks for one; <code>apk del NAME</code> removes it. Needs Internet (Settings).</li>
-        <li>Names marked [wasm] are WebAssembly builds: they run much faster here. The <strong>WASM programs</strong> button lists them with an Install button; <code>apk add --all-wasm</code> (or <strong>Install all</strong> there) installs every one of them.</li>
-        <li><code>inkdos-setup</code> installs everything the InkDOS Hub command menu needs (python3, ffmpeg, ImageMagick, qpdf, 7-Zip). Run it once; it takes a few minutes.</li>
+        <li><code>apk add NAME</code> installs a program (for example <code>apk add python3</code>); <code>apk search
+          NAME</code> looks for one; <code>apk del NAME</code> removes it. Needs Internet (Settings).</li>
+        <li>Names marked [wasm] are WebAssembly builds: they run much faster here. The <strong>WASM programs</strong>
+          button lists them with an Install button; <code>apk add --all-wasm</code> (or <strong>Install all</strong>
+          there) installs every one of them.</li>
+        <li><code>inkdos-setup</code> installs everything the InkDOS Hub command menu needs (python3, ffmpeg,
+          ImageMagick, qpdf, 7-Zip). Run it once; it takes a few minutes.</li>
       </ul>
     </details>
     <details><summary>5. The InkDOS menu (inkmenu)</summary>
       <ul>
-        <li>Type <code>inkmenu</code>. It loads the InkDOS Hub menu from the Internet and shows numbered choices for files, PDF, images and media. Type a number and press Enter. It asks for the folder every time: type a path such as <code>/mnt/NAME</code>, or just press Enter to use the current folder.</li>
-        <li>First time: if python3 is missing, <code>inkmenu</code> runs <code>inkdos-setup</code> for you. You can also paste the long <code>python3 -c "..."</code> line from the Hub commands page; it does the same.</li>
+        <li>Type <code>inkmenu</code>. It loads the InkDOS Hub menu from the Internet and shows numbered choices for
+          files, PDF, images and media. Type a number and press Enter. It asks for the folder every time: type a path
+          such as <code>/mnt/NAME</code>, or just press Enter to use the current folder.</li>
+        <li>First time: if python3 is missing, <code>inkmenu</code> runs <code>inkdos-setup</code> for you. You can
+          also paste the long <code>python3 -c "..."</code> line from the Hub commands page; it does the same.</li>
         <li>Needs Internet (Settings, Network). To work on device files, use <strong>Mount a folder</strong> first.</li>
       </ul>
     </details>
     <details><summary>6. Measuring speed</summary>
       <ul>
-        <li><code>bench</code> runs a short test (CPU, memory, compression, files) and prints times in milliseconds. Smaller is faster.</li>
+        <li><code>bench</code> runs a short test (CPU, memory, compression, files) and prints times in milliseconds.
+          Smaller is faster.</li>
         <li><strong>Monitor</strong> (top bar of the machine) shows live CPU, memory, disk and network.</li>
       </ul>
     </details>
     <details><summary>7. Starting over</summary>
       <ul>
-        <li><strong>Settings, Erase and start from zero</strong> deletes your Linux user, all files saved in this browser (home folder, <code>/data</code>), and every program you installed, then gives you a clean Alpine. It cannot be undone. Export what you want to keep first.</li>
+        <li><strong>Settings, Erase and start from zero</strong> deletes your Linux user, all files saved in this
+          browser (home folder, <code>/data</code>), and every program you installed, then gives you a clean Alpine.
+          It cannot be undone. Export what you want to keep first.</li>
         <li>Files in mounted device folders (<code>/mnt</code>) are not touched.</li>
       </ul>
     </details>
         <details><summary>8. What fits and what does not</summary>
           <ul>
-            <li>Good for: the shell, scripts, text tools, editing, <code>apk add</code>, files up to a few hundred MB, reading big files from a mounted folder.</li>
-            <li>Slow: heavy CPU work (compressing, big builds) runs about 20-70 times slower than natively on the same device.</li>
-            <li>Storage: this browser decides how much the site may keep. <code>cat /run/inksoc-room</code> shows the room; past it a write stops with <code>No space left on device</code> and everything keeps working.</li>
-            <li>Programs stop when the tab closes or the device sleeps; your files stay. Measured numbers: <a href="https://github.com/InkDOSHub/InkShell/blob/main/docs/LIMITS.md" target="_blank" rel="noopener">docs/LIMITS.md</a>.</li>
+            <li>Good for: the shell, scripts, text tools, editing, <code>apk add</code>, files up to a few hundred MB,
+              reading big files from a mounted folder.</li>
+            <li>Slow: heavy CPU work (compressing, big builds) runs about 20-70 times slower than natively on the same
+              device.</li>
+            <li>Storage: this browser decides how much the site may keep. <code>cat /run/inksoc-room</code> shows the
+              room; past it a write stops with <code>No space left on device</code> and everything keeps working.</li>
+            <li>Programs stop when the tab closes or the device sleeps; your files stay. Measured numbers: <a
+              href="https://github.com/InkDOSHub/InkShell/blob/main/docs/LIMITS.md" target="_blank"
+              rel="noopener">docs/LIMITS.md</a>.</li>
           </ul>
         </details>
         <details id="about-mem"><summary>9. How memory works</summary>
-          <p>Think of a hybrid car. <strong>RAM is the battery</strong>: fast, but small. <strong>Swap is the gasoline</strong>: slower, but it keeps you going when the battery runs out. The tab has a hard limit, about 1 GB on iPhone and iPad Safari, and Safari closes the page if it is passed.</p>
+          <p>Think of a hybrid car. <strong>RAM is the battery</strong>: fast, but small. <strong>Swap is the
+            gasoline</strong>: slower, but it keeps you going when the battery runs out. The tab has a hard limit,
+            about 1 GB on iPhone and iPad Safari, and Safari closes the page if it is passed.</p>
           <ul>
-            <li><strong>Calibrate and tune</strong> (Settings, Memory; only when you press it) and <code>memtest</code> measure what this device can take. Calibrate can only keep or lower the Linux RAM, never raise it.</li>
-            <li><strong>Defaults</strong>: Linux gets 1 GB of RAM on iPhone and 1.75 GB on iPad (measured 19/12: the page settles at about the Linux RAM plus a fixed part, and work garbage does not pile up), 320 MB in other WebKit browsers. Past that, a compressed part in RAM (zram) comes first, then a swap disk in this browser's private storage (OPFS). The page cleans up network garbage every 2 MB received.</li>
-            <li><strong>Trade-offs</strong>: the network relay's Turnstile check costs page memory; unused JavaScript garbage builds up near 750 MB before Safari cleans it; WebAssembly memory never shrinks once grown; swap makes room for Linux, but it does not give page memory back.</li>
-            <li><strong>Cores</strong>: 1 is the default. More cores only help parallel work: on an iPhone <code>bench --par</code> was 1.7x faster with 2 cores and 2.4x with 4 (higher is better). An idle extra core costs about 12% speed and 16 MB of RAM.</li>
-            <li><strong>Memory limit test</strong> (Settings, Memory): 4 programs fill memory to 85% of RAM + swap while SQLite runs queries, with live bars and peaks, then every byte is read back. On an iPhone 17 Pro Max: 6.9 GB checked on 304 MB of RAM, swap peak 6.7 GB, about 3 minutes.</li>
-            <li>Numbers and sources: <a href="https://github.com/InkDOSHub/InkShell/blob/main/docs/LIMITS.md" target="_blank" rel="noopener">docs/LIMITS.md</a>.</li>
+            <li><strong>Calibrate and tune</strong> (Settings, Memory; only when you press it) and
+              <code>memtest</code> measure what this device can take. Calibrate can only keep or lower the Linux RAM,
+              never raise it.</li>
+            <li><strong>Defaults</strong>: Linux gets 1 GB of RAM on iPhone and 1.75 GB on iPad (measured 19/12: the
+              page settles at about the Linux RAM plus a fixed part, and work garbage does not pile up), 320 MB in
+              other WebKit browsers. Past that, a compressed part in RAM (zram) comes first, then a swap disk in this
+              browser's private storage (OPFS). The page cleans up network garbage every 2 MB received.</li>
+            <li><strong>Trade-offs</strong>: the network relay's Turnstile check costs page memory; unused JavaScript
+              garbage builds up near 750 MB before Safari cleans it; WebAssembly memory never shrinks once grown; swap
+              makes room for Linux, but it does not give page memory back.</li>
+            <li><strong>Cores</strong>: 1 is the default. More cores only help parallel work: on an iPhone <code>bench
+              --par</code> was 1.7x faster with 2 cores and 2.4x with 4 (higher is better). An idle extra core costs
+              about 12% speed and 16 MB of RAM.</li>
+            <li><strong>Memory limit test</strong> (Settings, Memory): 4 programs fill memory to 85% of RAM + swap
+              while SQLite runs queries, with live bars and peaks, then every byte is read back. On an iPhone 17 Pro
+              Max: 6.9 GB checked on 304 MB of RAM, swap peak 6.7 GB, about 3 minutes.</li>
+            <li>Numbers and sources: <a href="https://github.com/InkDOSHub/InkShell/blob/main/docs/LIMITS.md"
+              target="_blank" rel="noopener">docs/LIMITS.md</a>.</li>
           </ul>
         </details>
         <details id="about-claude"><summary>10. Claude Code (an AI coding agent)</summary>
-          <p>Claude Code runs here like on any Linux: it reads and edits files, runs commands, reads the errors and tries again. It needs a Claude account (it asks you to log in the first time) and Internet (Settings, Network).</p>
+          <p>Claude Code runs here like on any Linux: it reads and edits files, runs commands, reads the errors and
+            tries again. It needs a Claude account (it asks you to log in the first time) and Internet (Settings,
+            Network).</p>
           <ul>
-            <li><strong>Install, once</strong> (a few minutes): <code>apk add bash</code> (the WebAssembly bash, fast), then <code>curl -fsSL https://claude.ai/install.sh | bash</code>. Claude Code needs bash for its commands; Alpine comes with ash only. A <code>cd</code> outside the folder where you started Claude Code is reset after each command: that is Claude Code's own rule.</li>
-            <li><strong>Start it</strong>: <code>SHELL=/bin/bash claude</code>. Or start it with a task: <code>SHELL=/bin/bash claude "your request"</code>. Leave with <code>/exit</code>.</li>
-            <li><strong>Menus</strong>: the <strong>✥</strong> key opens arrows with Enter in the middle (the keyboard steps aside while they are open). <code>esc</code> cancels.</li>
-            <li><strong>Reading back</strong>: scroll the terminal; <code>ctrl</code> then <code>o</code> shows the whole conversation; <code>/export</code> saves it to a file (then <code>open FILE</code>).</li>
-            <li><strong>Good to know</strong>: python3, git, sqlite3 and clang here are WebAssembly builds (fast). Tell Claude that python3 is WebAssembly (WASI: no fork, threads or <code>os.geteuid</code>) and that clang builds WebAssembly programs; it then adapts. Plain Alpine packages and long shell loops run on an emulated CPU, so they are slow. Programs it starts show their output inside Claude Code only in part: to see a program's colors or animation, <code>/exit</code> and run it in the terminal.</li>
-            <li>Examples that worked on an iPhone: it compiled the Lua language from source (fixing three build errors by itself), ran a Python library's 6,256 tests, and wrote the memory limit test.</li>
+            <li><strong>Install, once</strong> (a few minutes): <code>apk add bash</code> (the WebAssembly bash,
+              fast), then <code>curl -fsSL https://claude.ai/install.sh | bash</code>. Claude Code needs bash for its
+              commands; Alpine comes with ash only. A <code>cd</code> outside the folder where you started Claude Code
+              is reset after each command: that is Claude Code's own rule.</li>
+            <li><strong>Start it</strong>: <code>SHELL=/bin/bash claude</code>. Or start it with a task:
+              <code>SHELL=/bin/bash claude "your request"</code>. Leave with <code>/exit</code>.</li>
+            <li><strong>Menus</strong>: the <strong>✥</strong> key opens arrows with Enter in the middle (the keyboard
+              steps aside while they are open). <code>esc</code> cancels.</li>
+            <li><strong>Reading back</strong>: scroll the terminal; <code>ctrl</code> then <code>o</code> shows the
+              whole conversation; <code>/export</code> saves it to a file (then <code>open FILE</code>).</li>
+            <li><strong>Good to know</strong>: python3, git, sqlite3 and clang here are WebAssembly builds (fast).
+              Tell Claude that python3 is WebAssembly (WASI: no fork, threads or <code>os.geteuid</code>) and that
+              clang builds WebAssembly programs; it then adapts. Plain Alpine packages and long shell loops run on an
+              emulated CPU, so they are slow. Programs it starts show their output inside Claude Code only in part: to
+              see a program's colors or animation, <code>/exit</code> and run it in the terminal.</li>
+            <li>Examples that worked on an iPhone: it compiled the Lua language from source (fixing three build errors
+              by itself), ran a Python library's 6,256 tests, and wrote the memory limit test.</li>
           </ul>
         </details>
   </fieldset>
   <fieldset><legend>Engine</legend>
-    <p><strong>unkernel</strong> (needs WebAssembly JSPI and memory64: Safari and iPadOS, Chrome and Edge): a real Linux kernel compiled to WebAssembly, running Alpine Linux for aarch64. GPL-2.0, github.com/pithings/unkernel.</p>
+    <p><strong>unkernel</strong> (needs WebAssembly JSPI and memory64: Safari and iPadOS, Chrome and Edge): a real
+      Linux kernel compiled to WebAssembly, running Alpine Linux for aarch64. GPL-2.0,
+      github.com/pithings/unkernel.</p>
   </fieldset>
   <fieldset><legend>Menu</legend>
-    <p><strong>files</strong> (the key under the terminal) shows your folders, opening at <code>~/Output</code>, and saves files to this device; <strong>Select file</strong> there brings files of this device in. <strong>Import</strong> brings files from this device (into the folder open in Files, else your home folder); <strong>Export</strong> takes a file or folder out (a folder comes as a .tar; Import of that .tar puts the folder back, keeping files already there).</p>
-    <p><strong>WASM programs</strong> installs WebAssembly builds of programs (python3, ruby and more); on unkernel, <code>apk add</code> also installs any native Alpine package. <strong>Mount a folder</strong> shows a folder of this device (iCloud Drive, On My iPad, a disk) at <code>/mnt/NAME</code> (the terminal prints the path to copy; paste it when the Hub command menu asks for the folder, or <code>cd</code> there and press Enter); what programs change goes back into the real folder within two seconds where the browser allows it, otherwise the folder is read-only and Export brings results out.</p>
-    <p><strong>Terminal commands like macOS</strong> (Safari needs one tap, so a button shows at the bottom of the screen): <code>open FILE</code> opens Files with the file ready for <em>Save to Files / Share</em> (Photos, AirDrop, any app); <code>open .</code> opens Files at the current folder; <code>open URL</code> opens a link in a new tab. <code>get</code> brings files of this device into the current folder (or <code>get FOLDER</code>) and prints their paths. <code>cat notes.txt | pbcopy</code> copies to the clipboard of this device (up to 4 MB); <code>pbpaste &gt; notes.txt</code> pastes from it. The <strong>copy</strong> key copies the whole terminal screen. <code>help</code> lists the commands of this terminal (<code>help files</code>, <code>help apk</code>…); <code>man NAME</code> shows the full manual of a command (the first time it installs the manual with apk, so it needs the network).</p>
-    <p><strong>Monitor</strong> shows guest RAM, CPU and the page memory. <strong>Settings</strong> chooses the distro, cores, memory, disk and network.</p>
-    <p><strong>Swap</strong>: programs that need more memory than the guest RAM use swap: memory kept on the disk, much slower than RAM but the page is not closed. On iPad, iPhone and Safari it is a swap disk in this browser's private storage (8 GB by default, never more than this browser's storage quota allows: Settings &gt; Memory shows the size really used and why) with a compressed part in RAM (zram) first, and Linux runs in a Web Worker; elsewhere a swap file on your Linux disk. Settings &gt; Memory &gt; <em>Swap</em> turns it off or changes the size (then restart Linux). To see it work, type <code>memtest 3G</code>: it fills 3 GB of memory and prints how much went to zram and to the swap disk, and the speed; it ends with <code>memtest OK</code>.</p>
+    <p><strong>files</strong> (the key under the terminal) shows your folders, opening at <code>~/Output</code>, and
+      saves files to this device; <strong>Select file</strong> there brings files of this device in.
+      <strong>Import</strong> brings files from this device (into the folder open in Files, else your home folder);
+      <strong>Export</strong> takes a file or folder out (a folder comes as a .tar; Import of that .tar puts the
+      folder back, keeping files already there).</p>
+    <p><strong>WASM programs</strong> installs WebAssembly builds of programs (python3, ruby and more); on unkernel,
+      <code>apk add</code> also installs any native Alpine package. <strong>Mount a folder</strong> shows a folder of
+      this device (iCloud Drive, On My iPad, a disk) at <code>/mnt/NAME</code> (the terminal prints the path to copy;
+      paste it when the Hub command menu asks for the folder, or <code>cd</code> there and press Enter); what programs
+      change goes back into the real folder within two seconds where the browser allows it, otherwise the folder is
+      read-only and Export brings results out.</p>
+    <p><strong>Terminal commands like macOS</strong> (Safari needs one tap, so a button shows at the bottom of the
+      screen): <code>open FILE</code> opens Files with the file ready for <em>Save to Files / Share</em> (Photos,
+      AirDrop, any app); <code>open .</code> opens Files at the current folder; <code>open URL</code> opens a link in
+      a new tab. <code>get</code> brings files of this device into the current folder (or <code>get FOLDER</code>) and
+      prints their paths. <code>cat notes.txt | pbcopy</code> copies to the clipboard of this device (up to 4 MB);
+      <code>pbpaste &gt; notes.txt</code> pastes from it. The <strong>copy</strong> key copies the whole terminal
+      screen. <code>help</code> lists the commands of this terminal (<code>help files</code>, <code>help apk</code>…);
+      <code>man NAME</code> shows the full manual of a command (the first time it installs the manual with apk, so it
+      needs the network).</p>
+    <p><strong>Monitor</strong> shows guest RAM, CPU and the page memory. <strong>Settings</strong> chooses the
+      distro, cores, memory, disk and network.</p>
+    <p><strong>Swap</strong>: programs that need more memory than the guest RAM use swap: memory kept on the disk,
+      much slower than RAM but the page is not closed. On iPad, iPhone and Safari it is a swap disk in this browser's
+      private storage (8 GB by default, never more than this browser's storage quota allows: Settings &gt; Memory
+      shows the size really used and why) with a compressed part in RAM (zram) first, and Linux runs in a Web Worker;
+      elsewhere a swap file on your Linux disk. Settings &gt; Memory &gt; <em>Swap</em> turns it off or changes the
+      size (then restart Linux). To see it work, type <code>memtest 3G</code>: it fills 3 GB of memory and prints how
+      much went to zram and to the swap disk, and the speed; it ends with <code>memtest OK</code>.</p>
   </fieldset>
   <fieldset><legend>Licenses</legend>
-    <p class="nota">unkernel and its Linux kernel: GPL-2.0 (github.com/pithings/unkernel). BusyBox: GPL-2.0 (busybox.net). Alpine's packages keep their own licenses (alpinelinux.org). Network relay: wisp (the InkDOS Hub relay, or a public one).</p>
+    <p class="nota">unkernel and its Linux kernel: GPL-2.0 (github.com/pithings/unkernel). BusyBox: GPL-2.0
+      (busybox.net). Alpine's packages keep their own licenses (alpinelinux.org). Network relay: wisp (the InkDOS Hub
+      relay, or a public one).</p>
   </fieldset>
 </div></div>
 </div>
-<div id="find" role="search" hidden><input id="find-q" type="search" placeholder="Find" aria-label="Find in the terminal" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"><span class="nf" id="find-n"></span><button id="find-prev" type="button" aria-label="Previous match">&#8593;</button><button id="find-next" type="button" aria-label="Next match">&#8595;</button><button id="find-x" type="button" aria-label="Close find">&#10005;</button></div>
+<div id="find" role="search" hidden><input id="find-q" type="search" placeholder="Find"
+  aria-label="Find in the terminal" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"><span
+  class="nf" id="find-n"></span><button id="find-prev" type="button"
+  aria-label="Previous match">&#8593;</button><button id="find-next" type="button"
+  aria-label="Next match">&#8595;</button><button id="find-x" type="button"
+  aria-label="Close find">&#10005;</button></div>
 <div id="dl" class="pg" hidden>
-<div class="barra"><button class="ink-btn" id="dl-pick" type="button" title="Choose files of this device: copied to ~/Inbox, their path typed in the terminal">Select file</button><b>Files</b><button class="fechar" id="dl-x" type="button" title="Back to the terminal" aria-label="Back to the terminal"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 2l8 8M10 2l-8 8"/></svg></button></div>
+<div class="barra"><button class="ink-btn" id="dl-pick" type="button"
+  title="Choose files of this device: copied to ~/Inbox, their path typed in the terminal">Select
+  file</button><b>Files</b><button class="fechar" id="dl-x" type="button" title="Back to the terminal"
+  aria-label="Back to the terminal"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2"
+  stroke-linecap="round"><path d="M2 2l8 8M10 2l-8 8"/></svg></button></div>
 <div class="rolar">
   <nav class="lado" id="dl-side"></nav>
   <div class="main">
-    <div class="barrap"><button id="dl-up" type="button" title="Up" aria-label="Up">↑</button><div class="caminho" id="dl-path"></div></div>
+    <div class="barrap"><button id="dl-up" type="button" title="Up" aria-label="Up">↑</button><div class="caminho"
+      id="dl-path"></div></div>
     <div class="grade" id="dl-list"></div>
     <div class="acoes" id="dl-acts" hidden></div>
   </div>
@@ -378,11 +1347,19 @@
 <div id="dl-menu" hidden></div>
 </div>
 <div id="st" class="pg" hidden>
-<div class="barra"><b>WASM programs</b><button class="fechar" id="st-x" type="button" title="Back to the terminal" aria-label="Back to the terminal"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 2l8 8M10 2l-8 8"/></svg></button></div>
+<div class="barra"><b>WASM programs</b><button class="fechar" id="st-x" type="button" title="Back to the terminal"
+  aria-label="Back to the terminal"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2"
+  stroke-linecap="round"><path d="M2 2l8 8M10 2l-8 8"/></svg></button></div>
 <div class="rolar"><div class="card">
-  <div class="nota">WebAssembly builds: they run directly in the browser, much faster than the Alpine (aarch64) programs. Install is the same as <code>apk add NAME</code> in the terminal (your own entries go in <code>/etc/inksoc/wasm-catalog.local</code>).</div>
-  <div class="linha"><button id="st-all" type="button" title="Types apk add --all-wasm in the terminal; press Enter to run it">Install all (in the terminal)</button></div>
-  <div class="nota">Same as typing <code>apk add --all-wasm</code>: every program above, one after another (a few hundred MB and several minutes; needs Internet). One that fails does not stop the rest; run it again to retry only those.</div>
+  <div class="nota">WebAssembly builds: they run directly in the browser, much faster than the Alpine (aarch64)
+    programs. Install is the same as <code>apk add NAME</code> in the terminal (your own entries go in
+    <code>/etc/inksoc/wasm-catalog.local</code>).</div>
+  <div class="linha"><button id="st-all" type="button"
+    title="Types apk add --all-wasm in the terminal; press Enter to run it">Install all (in the
+    terminal)</button></div>
+  <div class="nota">Same as typing <code>apk add --all-wasm</code>: every program above, one after another (a few
+    hundred MB and several minutes; needs Internet). One that fails does not stop the rest; run it again to retry only
+    those.</div>
   <div id="st-list"></div>
   <div class="nota" id="st-msg"></div>
   <pre id="st-log"></pre>
@@ -393,8 +1370,26 @@
 <script src="vendor/xterm.js?v=1"></script>
 <script src="vendor/xterm-addon-web-links.js?v=1"></script>
 <script src="vendor/xterm-addon-search.js?v=1"></script>
-<script src="roomlab.js?v=4"></script>
-<script src="app.js?v=488"></script>
-<script src="monitor.js?v=14"></script>
+<script src="roomlab.js?v=5"></script>
+<!-- The page's own code: plain scripts that share their top-level names, so the order matters. app.js is last: it starts Linux. -->
+<script src="app/lab-store.js?v=1"></script>
+<script src="app/terminal.js?v=1"></script>
+<script src="app/memory-plan.js?v=1"></script>
+<script src="app/start-safety.js?v=1"></script>
+<script src="app/settings.js?v=1"></script>
+<script src="app/self-test.js?v=1"></script>
+<script src="app/update.js?v=1"></script>
+<script src="app/erase.js?v=1"></script>
+<script src="app/notices.js?v=1"></script>
+<script src="app/keys.js?v=1"></script>
+<script src="app/file-transfer.js?v=1"></script>
+<script src="app/files.js?v=1"></script>
+<script src="app/mac-commands.js?v=1"></script>
+<script src="app/roomtest.js?v=1"></script>
+<script src="app/store.js?v=1"></script>
+<script src="app/mounts.js?v=2"></script>
+<script src="app/mount-changes.js?v=1"></script>
+<script src="app.js?v=509"></script>
+<script src="monitor.js?v=15"></script>
 </body>
 </html>

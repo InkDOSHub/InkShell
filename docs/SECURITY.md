@@ -53,8 +53,8 @@ This is how the review was done. Each step can be repeated from this repository,
 
 **1. List what the page runs.** Everything that reaches a visitor's browser:
 
-- `index.html`, `app.js`, `sw.js`
-- `unkernel.js`, `gcprobe.js`, `inkwasi*.js`, `wasi*.js`
+- `index.html`, `app.js`, `app/`, `sw.js`
+- `unkernel.js`, `uk-*.js`, `gcprobe.js`, `inkwasi*.js`, `wasi*.js`
 - `js.js`, `dl.js`, `monitor.js`, `mnt-fs.js`, `inkvideo.js`
 - the files in `vendor/`
 - the overlay scripts copied into Linux (`overlay/`)
@@ -102,7 +102,7 @@ git log -p main -- . ':!vendor' ':!*.wasm' ':!*.tar' | grep -nE "(ghp_|github_pa
 | 1 | low-medium | **pbcopy escape (OSC 52) set the clipboard without asking** where the browser allows it (Chrome/Edge on a computer). Safari needed a tap, so there it already asked. | `cat` of a hostile text file could put a command in the clipboard ("pastejacking"); it runs only if you paste it yourself. | **fixed (build 338):** always one tap ("Copy N bytes to the clipboard?", with the start of the text); test `tests/term-open.mjs` checks nothing is copied before the tap |
 | 2 | low | **BOOT-TRACE kept the last lines of the screen** (first ~90 s after a start) in the browser's localStorage and never deleted it. | Something printed right after a start stayed in this browser's storage of the site. | **fixed (build 338):** the trace is deleted when a start reaches the prompt (and an old one at the next load); kept only for a start that failed; `tests/term-open.mjs` checks it |
 | 3 | info | `inkmenu` downloads and runs the InkDOS Hub menu (Python) from `hub.inkdos.workers.dev` over HTTPS when you type it. | Same trust as the page itself (same site and owner). | none (documented) |
-| 4 | info | If our relay is unreachable, the backup relays are third-party (`anura.pro`, `mercurywork.shop`). | They see which hosts the Linux connects to and how much; HTTPS stays encrypted end to end; plain `http://` is readable by them. | choose "Off" or a relay of your own in Settings for sensitive work |
+| 4 | info | If our relay is unreachable, the backup relays are third-party (`anura.pro`, `mercurywork.shop`). Connections to Cloudflare-hosted hosts always go through one of them, also with our relay (a Worker cannot reach those hosts). | They see which hosts the Linux connects to and how much; HTTPS stays encrypted end to end; plain `http://` is readable by them. | choose "Off" or a relay of your own in Settings for sensitive work |
 | 5 | info | InkShell shares its web origin with the other InkDOS Hub apps (SEC1 finding 4, ROADMAP SEC6). | A bug in another Hub app could read InkShell's browser storage. | SEC6: InkShell on its own origin (after the beta) |
 
 Findings 1 and 2 were fixed as security repairs of the frozen beta (owner's OK, 13/12; PR #562).

@@ -1,8 +1,11 @@
 name: APK-OPTS the apk wrapper's options for catalog names (simulate, root, info -e/-L) and Ctrl+C
 on:
   pull_request:
-    paths: ['overlay/usr/local/bin/apk', 'tests/apk-opts.mjs', '.github/workflows/apk-opts.yml']
+    paths: ['overlay/usr/local/bin/apk', 'tests/apk-opts.mjs', 'tests/apk-self-upgrade.mjs', '.github/workflows/apk-opts.yml']
   workflow_dispatch:
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: apk-opts-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
 jobs:
   apk-opts:
     runs-on: ubuntu-24.04
@@ -13,3 +16,4 @@ jobs:
         with: { node-version: 24 }
       - run: busybox | head -n 1 || { sudo apt-get update -q; sudo apt-get install -y -q busybox; }
       - run: node tests/apk-opts.mjs
+      - run: node tests/apk-self-upgrade.mjs

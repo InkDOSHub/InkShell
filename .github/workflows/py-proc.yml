@@ -1,0 +1,28 @@
+name: PY-PROC subprocess of the WebAssembly python3 in the guest
+# files and pipes as stdin and stdout, more data than a pipe holds, timeouts, errors: tests/py-proc.py in an unkernel guest under Node.
+on:
+  pull_request:
+    paths: ['wasi.js', 'wasi-*.js', 'overlay/etc/inksoc/python/inksoc_proc.py', 'tests/py-proc.*', '.github/workflows/py-proc.yml']
+  workflow_dispatch:
+env:
+  UK_VERSION: 0.3.0-261211-8c60aa6
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: py-proc-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
+jobs:
+  py-proc:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: unkernel from npm (pinned version)
+        run: npm i --no-audit --no-fund --no-save --no-package-lock unkernel@$UK_VERSION
+      - name: catalog files (sha256 checked) + overlay into the mount folder
+        run: timeout 300 sh tests/m3-prep.sh $RUNNER_TEMP/m3 python3 py3-pip gzip grep sort hashtools
+      - name: subprocess in the guest
+        # run outside the checkout: the repo has an alpine/ folder
+        run: |
+          F=; node --v8-options | grep -q -- '--experimental-wasm-exnref' && F=--experimental-wasm-exnref
+          cd $RUNNER_TEMP && timeout 420 node $F $GITHUB_WORKSPACE/tests/py-proc.mjs $RUNNER_TEMP/m3

@@ -3,11 +3,14 @@ name: M3 catalog on unkernel
 # Alpine guest from Node 24 (push of these paths, or workflow_dispatch after merge), through InkShell's own bridge (inkwasi.js + guest inkwasi + wasi.js), not kwwasi.
 on:
   push:
-    paths: ['overlay/etc/profile.d/inksoc.sh', 'tests/env-f5f6.mjs', 'inkwasi.js', 'inkwasi-worker.js', 'wasi.js', 'tools/inkwasi/**', 'overlay/usr/local/sbin/inksoc-uk-setup', 'overlay/usr/local/bin/apk',
+    paths: ['overlay/etc/profile.d/inksoc.sh', 'tests/env-f5f6.mjs', 'inkwasi.js', 'inkwasi-worker.js', 'wasi.js', 'wasi-*.js', 'tools/inkwasi/**', 'overlay/usr/local/sbin/inksoc-uk-setup', 'overlay/usr/local/bin/apk',
       'tests/m3-catalog.mjs', 'tests/m3-prep.sh', '.github/workflows/m3-catalog.yml']
   workflow_dispatch:
 env:
   UK_VERSION: 0.3.0-261211-8c60aa6
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: m3-catalog-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
 jobs:
   m3:
     runs-on: ubuntu-latest

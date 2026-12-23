@@ -1,0 +1,35 @@
+name: DISK-SAFE a start never deletes a saved disk it cannot read
+# tests/disk-safe.mjs on the real page: damaged, missing and unfinished disk headers, a disk in use, reloads and closed pages during
+# heavy writes, Erase. The data files must be the same bytes before and after a refused start.
+on:
+  pull_request:
+    paths: ['tests/disk-safe.mjs', '.github/workflows/disk-safe.yml', 'tools/patch-unkernel-opfs.mjs', 'vendor/unkernel/web.mjs', 'unkernel.js', 'uk-*.js', 'datamove-worker.js']
+  workflow_dispatch:
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: disk-safe-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
+jobs:
+  disk-safe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [webkit, chromium]
+    name: disk-safe ${{ matrix.browser }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: syntax
+        run: node --check tests/disk-safe.mjs
+      - name: Playwright 1.65.1
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps ${{ matrix.browser }}'
+      - name: DISK-SAFE
+        timeout-minutes: 45
+        env: { BROWSER: '${{ matrix.browser }}' }
+        run: timeout 2640 node tests/disk-safe.mjs 2>&1 | tee ds.log; grep -q 'RESULT OK' ds.log
+      - name: Summary
+        if: always()
+        run: sed -n '/=== SUMMARY ===/,$p' ds.log | tee -a "$GITHUB_STEP_SUMMARY"
