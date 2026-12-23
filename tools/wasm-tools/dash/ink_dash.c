@@ -203,7 +203,17 @@ int sigdelset(sigset_t *s, int n) { *s &= ~(1u << (n & 31)); return 0; }
 int sigismember(const sigset_t *s, int n) { return (*s >> (n & 31)) & 1; }
 int sigprocmask(int how, const sigset_t *s, sigset_t *old) { (void)how; (void)s; if (old) *old = 0; return 0; }
 int sigsuspend(const sigset_t *s) { (void)s; errno = EINTR; return -1; }
-int execve(const char *p, char *const a[], char *const e[]) { (void)p; (void)a; (void)e; errno = ENOSYS; return -1; }
+/* EXEC-SELF: no exec in place in WebAssembly: the program is started from file p under the name a[0], with this shell's
+   descriptors 0/1/2, and this shell ends with its status. Comes back only when it could not start (errno from the host). */
+int execve(const char *p, char *const a[], char *const e[])
+{
+  static const int inherited[3] = { -1, -1, -1 };
+  int st = 0;
+  pid_t pid = ink_dash_spawn_io(p, (char **)a, (char **)e, inherited);
+  if (pid < 0) return -1;
+  if (ink_dash_waitpid(pid, &st) < 0) _exit(127);
+  _exit(WIFSIGNALED(st) ? 128 + WTERMSIG(st) : WEXITSTATUS(st));
+}
 pid_t vfork(void) { errno = ENOSYS; return -1; }
 pid_t getpgrp(void) { return 1; }
 int setpgid(pid_t p, pid_t g) { (void)p; (void)g; return 0; }
