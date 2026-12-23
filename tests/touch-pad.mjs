@@ -45,11 +45,11 @@ const srv = http
       res.end();
       return;
     }
-    if (u.pathname === '/unkernel.js') {
+    if (u.pathname === '/uk-relay.js') {
       // test only: let the page use the local ws:// relay (as tests/pkg-sweep.mjs)
       const a = "u.protocol !== 'wss:' || !u.hostname",
         s = fs.readFileSync(p, 'utf8');
-      if (s.split(a).length !== 2) throw new Error('unkernel.js relay check not found');
+      if (s.split(a).length !== 2) throw new Error('uk-relay.js relay check not found');
       const o = s.replace(
         a,
         () => "(u.protocol !== 'wss:' && !(u.protocol === 'ws:' && u.hostname === 'localhost')) || !u.hostname",
