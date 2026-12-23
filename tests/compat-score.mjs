@@ -28,6 +28,7 @@ const ctx = await (WK ? pw.webkit : pw.chromium).launchPersistentContext(fs.mkdt
 const p = ctx.pages()[0] || await ctx.newPage();
 p.on('dialog', (d) => d.accept().catch(() => {}));
 const screen = () => p.evaluate(() => { const b = term.buffer.active; let s = ''; for (let i = 0; i < b.length; i++) s += (b.getLine(i)?.translateToString(true) || '') + '\n'; return s; });
+const LEFT = 'echo LEFT=$(ls -d ~/.local/share/node /tmp/compat.[0-9]* 2>/dev/null | wc -l)';
 let n = 0;
 async function run(cmd, ms) {
   const k = ++n, t0 = Date.now();
@@ -49,6 +50,11 @@ try {
   if (process.env.DEBUG_CMD) { const d = await run(process.env.DEBUG_CMD, +(process.env.DEBUG_MS || 120000)); console.log('DEBUG:\n' + d.out.trim()); throw new Error('debug only'); }
   let r = await run('sh /tmp/compat.sh > /tmp/c1.txt 2>&1; tail -n 1 /tmp/c1.txt', 600000);
   console.log(`plain run ${r.s} s`); out1 = await grab('/tmp/c1.txt');
+  // a test must not fill somebody's disk: no Node.js (232 MB) in the home folder, no work folder
+  const left = /LEFT=(\d+)/.exec((await run(LEFT, 60000)).out);
+  const clean = left && left[1] === '0';
+  console.log(`${clean ? 'OK  ' : 'FAIL'} the plain run left nothing on the disk: ${left ? left[1] : '?'} folders`);
+  if (!clean) err = 'the plain run left files on the disk';
   if (process.env.INSTALL !== '0') { r = await run('sh /tmp/compat.sh --install > /tmp/c2.txt 2>&1; tail -n 1 /tmp/c2.txt', 2700000); console.log(`install run ${r.s} s`); out2 = await grab('/tmp/c2.txt'); }
 } catch (e) { err = String(e && e.stack || e).slice(0, 300); }
 const s1 = (/^COMPAT.*$/m.exec(out1) || [''])[0], s2 = (out2.match(/^COMPAT.*$/gm) || []).pop() || '';
