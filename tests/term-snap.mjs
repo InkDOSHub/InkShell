@@ -13,6 +13,7 @@ const WK = process.env.BROWSER !== 'chromium', TAG = WK ? '[CI-WebKit]' : '[CI-C
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.txt': 'text/plain' };
 let root = process.env.OLD_ROOT || process.cwd();
 const OLD = !!process.env.OLD_ROOT;
+const JIT2 = process.env.OLD_ENGINE === 'jit2'; // the session was saved by an older build of the engine of today
 const srv = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x'), p = path.join(root, decodeURIComponent(u.pathname));
   if (!p.startsWith(root) || !fs.existsSync(p) || !fs.statSync(p).isFile()) { res.writeHead(404); res.end(); return; }
@@ -28,7 +29,7 @@ const checks = []; let err = '';
 const check = (ok, what) => { checks.push({ ok: !!ok, what }); console.log(`${ok ? 'OK  ' : 'FAIL'} ${what}`); };
 const ctx = await (WK ? pw.webkit : pw.chromium).launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 'tsn-')), { viewport: { width: 1200, height: 900 } });
 const p = ctx.pages()[0] || await ctx.newPage();
-if (OLD) await p.addInitScript(() => localStorage.setItem('uk-machine', JSON.stringify({ engine: 'jit1' }))); // what app 529's Settings kept
+if (OLD && !JIT2) await p.addInitScript(() => localStorage.setItem('uk-machine', JSON.stringify({ engine: 'jit1' }))); // what app 529's Settings kept
 p.on('dialog', (d) => d.accept().catch(() => {}));
 const screen = () => p.evaluate(() => { const b = term.buffer.active; let s = ''; for (let i = 0; i < b.length; i++) s += (b.getLine(i)?.translateToString(true) || '') + '\n'; return s; });
 let n = 0;
@@ -58,7 +59,7 @@ try {
   await p.waitForTimeout(3000);
   await run("cd /tmp; export SNAPX=abc123; (i=0; while :; do i=$((i+1)); echo $i > /tmp/cnt; sleep 1; done) >/dev/null 2>&1 & true");
   savedOn = await kernelOf();
-  const saver = OLD ? idOf(path.join(root, 'vendor/unkernel')) : ID;
+  const saver = OLD ? idOf(path.join(root, JIT2 ? 'vendor/unkernel-jit2' : 'vendor/unkernel')) : ID;
   check(savedOn.includes(saver) && (!OLD || saver !== ID), `the engine that ran is ${OLD ? 'the old one' : "this page's"}: ${savedOn}`);
   if (OLD) await run('echo kept-7319 > /data/snap-old.txt');
   if (!OLD) await run('echo 1 > /run/inksoc-app'); // APP-NUMBER: as if another version had saved the session
@@ -172,7 +173,7 @@ try {
 } catch (e) { err = String(e).slice(0, 300); }
 console.log('page logs:\n' + logs.slice(-30).join('\n'));
 const ok = !err && checks.length >= (+process.env.BIG ? 12 : 10) - (process.env.ONE === '1' ? 3 : 0) && checks.every((c) => c.ok);
-const title = `${ok ? 'OK  ' : 'FAIL'} TERM-SNAP ${TAG} ${Q}${OLD ? ' | saved by the old engine' : ''}`;
+const title = `${ok ? 'OK  ' : 'FAIL'} TERM-SNAP ${TAG} ${Q}${OLD ? ` | saved by the old ${JIT2 ? 'build' : 'engine'}` : ''}`;
 const sum = ['=== SUMMARY ===', title, ...checks.map((c) => `${c.ok ? 'OK  ' : 'FAIL'} ${c.what}`), ...(err ? ['FAIL error: ' + err] : [])].join('\n');
 console.log(sum); fs.writeFileSync('term-snap-summary.txt', sum + '\n');
 await ctx.close(); srv.close(); process.exit(ok ? 0 : 1);

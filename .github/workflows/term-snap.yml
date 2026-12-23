@@ -33,6 +33,9 @@ jobs:
           - { browser: webkit, q: 'net=0', old: d0f96613ef33cee072379a595d7da6d9ab70a3df, big: '0' }
           - { browser: webkit, q: 'net=0&jit2=0', old: 505ed628698ab6a29fd9ff7746cd456e7104bcf0, big: '0' }
           - { browser: chromium, q: 'net=0&swapdisk=1&dataopfs=1', old: d0f96613ef33cee072379a595d7da6d9ab70a3df, big: '0' }
+          # a session saved by an older build of today's engine (app 531): the same
+          - { browser: webkit, q: 'net=0', old: c7922ba86ce2299319c69ad160007f3cc29e8f8d, old_engine: jit2, big: '0' }
+          - { browser: chromium, q: 'net=0&swapdisk=1&dataopfs=1', old: c7922ba86ce2299319c69ad160007f3cc29e8f8d, old_engine: jit2, big: '0' }
     steps:
       - uses: actions/checkout@v5
       - uses: actions/checkout@v5
@@ -52,6 +55,7 @@ jobs:
           BROWSER: ${{ matrix.browser }}
           Q: ${{ matrix.q }}
           OLD_ROOT: ${{ matrix.old && format('{0}/old', github.workspace) }}
+          OLD_ENGINE: ${{ matrix.old_engine }}
           BIG: ${{ matrix.big }}
           UI: ${{ matrix.ui }}
           ONE: ${{ matrix.one }}
