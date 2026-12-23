@@ -13,7 +13,7 @@ const ME = fileURLToPath(import.meta.url);
 /** The catalog's file, the programs to compare (GNU first) and how many cases the catalog must answer as GNU does. */
 const TOOLS = {
   sed: { module: 'sed', others: { GNU: ['sed'], BusyBox: ['busybox', 'sed'] }, want: 221 },
-  awk: { module: 'onetrue-awk', others: { GNU: ['gawk'], BusyBox: ['busybox', 'awk'], mawk: ['mawk'] }, want: 167 },
+  awk: { module: 'onetrue-awk', others: { GNU: ['gawk'], BusyBox: ['busybox', 'awk'], mawk: ['mawk'] }, want: 166 },
   diff: { module: 'diffutils', others: { GNU: ['diff'], BusyBox: ['busybox', 'diff'] }, want: 43 },
   cmp: { module: 'cmp', others: { GNU: ['cmp'], BusyBox: ['busybox', 'cmp'] }, want: 11 },
 };
@@ -122,6 +122,11 @@ async function compare(dir, verbose) {
         const got = {};
         for (const [k, cmd] of Object.entries(programs))
           got[k] = await oneCase(tool, cmd, c, data.input[tool], path.join(tmp, `${tool}-${i}-${k}`));
+        // GNU's program itself crashed (code null: a signal): its "failure" is no answer to agree with
+        if (got.GNU.r.code === null) {
+          console.log(`${tool} ${JSON.stringify(c.args)}: the host's GNU program crashed`);
+          continue;
+        }
         for (const k in got) if (got[k].seen === got.GNU.seen) right[k]++;
         if (verbose && got.catalog.seen !== got.GNU.seen) {
           const others = Object.keys(t.others).filter((k) => k !== 'GNU' && got[k].seen === got.GNU.seen);
