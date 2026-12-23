@@ -11,6 +11,9 @@ page loads only with `?jit2=1` (the default stays `vendor/unkernel/`). The patch
 `build.sh stats` builds the jit2 tree with kwemu's counters (`-Dkwemu-stats`, 1 CPU), for measuring only (JIT-HOPS). It
 stays a CI artifact (`jit-build.yml`, `modes=["stats"]`) and is never served.
 
+`build.sh trial` and `trialstats` build the jit2 and stats trees plus `trial/*.patch`: patches being measured, off by
+default, never served (0007 `kwemu.seats=N`, 0008 `kwemu.edges=1`; docs/JIT2-JUMPS.md).
+
 **Default switch and the reference engine (owner, 22/12).** JIT2 becomes the default only after all five JIT2 steps and
 a robust FULL-CHECK: the whole battery on WebKit and Chromium under both engines, benchmarks before and after, and a
 30-60 min soak (`tests/soak.mjs`). The owner pre-approved the switch on that pass. The current engine is kept as the
