@@ -1,5 +1,5 @@
 // item FULLCHECK-PREP: existing browser tests, each run once per engine on the same machine, and what changed between the engines.
-// usage: BROWSER=webkit QUERIES='default jit2=1' node tests/fullcheck.mjs ITEM|GROUP ...   (BROWSER=node: group node)      (LIST=1: only list them)
+// usage: BROWSER=webkit QUERIES='jit2=0 jit2=1' node tests/fullcheck.mjs ITEM|GROUP ...   (BROWSER=node: group node)      (LIST=1: only list them)
 //   QUERIES: page queries, space between them; the first one is the reference. REPS: rounds, engines interleaved (times: median).
 //   GATE=ref: only the reference decides the exit code (a measurement); default: every engine must pass. LOGS=dir (fullcheck-logs).
 // tests/page-q.mjs puts the query in the page and proves by `uname -v` which kernel ran; a run without that proof is a FAIL.
@@ -7,6 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
+import { defaultEngine } from './page-q.mjs';
 
 const E = process.env,
   BROWSER = E.BROWSER || 'webkit',
@@ -107,7 +108,8 @@ const NODE =
   'as1-ashell as2-gawk as3a-tools as3b-yq as3c-fq as3d-sg as4-xml as6b-graphviz bash-wasm call-trim close-lazy dash-sub env-f5f6 fast-dispatch ' +
   'find-root hello-prefetch js-jit ls-lr m3-catalog m4-fs open-read overlay-guest py-edit sh-sigfd sh-wasm spawn-fast stale-refresh sub-self';
 for (const k of NODE.split(' ')) T[k] = { g: 'node', t: 20, node: true, only: 'node' };
-const WASM = { default: 'vendor/unkernel/unkernel.wasm', 'jit2=1': 'vendor/unkernel-jit2/unkernel.wasm' };
+const WASM = { 'jit2=0': 'vendor/unkernel/unkernel.wasm', 'jit2=1': 'vendor/unkernel-jit2/unkernel.wasm' };
+WASM.default = WASM[defaultEngine === 'jit2' ? 'jit2=1' : 'jit2=0'];
 const TMP = E.RUNNER_TEMP || '/tmp';
 function nodePrep(item, query) {
   // -> { args, cwd } and the engine line that page-q.mjs gives for a page
@@ -137,7 +139,7 @@ function nodePrep(item, query) {
   return {
     flags,
     args: need ? [dir] : [],
-    line: `[page-q] engine OK ${query === 'default' ? 'default' : 'jit2'} ${id(to)} | the npm package's file under Node`,
+    line: `[page-q] engine OK ${WASM[query] === WASM['jit2=1'] ? 'jit2' : 'jit1'} ${id(to)} | the npm package's file under Node`,
   };
 }
 // PLAN=1: the job list of .github/workflows/fullcheck.yml, long jobs first; ONLY='disk soak help-man': only these groups or tests

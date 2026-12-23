@@ -3,7 +3,7 @@
 One workflow, `.github/workflows/fullcheck.yml`, started by hand. It runs the tests that exist, on both browsers, once per engine **on the same machine**, and lists what differs. At most 8 jobs at once. Only 00h-07h São Paulo (`docs/MANAGERS.md`, CI budget).
 
 ```
-gh workflow run fullcheck.yml -f queries='default jit2=1' -f soak_minutes=45     # everything
+gh workflow run fullcheck.yml -f queries='jit2=0 jit2=1' -f soak_minutes=45     # everything
 gh workflow run fullcheck.yml -f groups='snap offline1'                          # some groups, or single tests
 ```
 
@@ -11,10 +11,10 @@ gh workflow run fullcheck.yml -f groups='snap offline1'                         
 | File | What it does |
 |---|---|
 | `tests/page-q.mjs` | Preloaded into any browser test. Adds `PAGE_QUERY` to the page's address and proves which kernel ran: `uname -v` in the guest against the build id inside the `.wasm` file. No proof, or the wrong kernel = exit code 1. The test itself is not changed. |
-| `tests/fullcheck.mjs` | Runs tests once per query, engines interleaved, and prints: result and seconds, the engine seen, checks that differ, times next to each other. `BROWSER=chromium QUERIES='default jit2=1' node tests/fullcheck.mjs term-open` works locally too. |
+| `tests/fullcheck.mjs` | Runs tests once per query, engines interleaved, and prints: result and seconds, the engine seen, checks that differ, times next to each other. `BROWSER=chromium QUERIES='jit2=0 jit2=1' node tests/fullcheck.mjs term-open` works locally too. |
 | `realbench-ci.yml` | Inputs `queries`, `reps`, `browsers`: the same comparison for realbench alone. Without inputs it runs as before. |
 
-A query is one engine: `default`, `jit2=1`, `jit2=1&kwemu=seats=12`. The first one is the reference.
+A query is one engine: `jit2=0`, `jit2=1`, `jit2=1&kwemu=seats=12`, or `default` (what the page takes by itself). The first one is the reference.
 
 ## Groups
 | Group | Jobs | What |

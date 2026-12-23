@@ -51,12 +51,12 @@ try {
       for (;;) { out = await screen(); if (out.includes(`JC${k}-2E`) || Date.now() - t0 > ms) break; await p.waitForTimeout(500); }
       return { out: out.slice(0, Math.max(0, out.indexOf(`JC${k}-2E`)) || undefined), s: Math.round((Date.now() - t0) / 100) / 10 };
     };
-    await p.goto(`http://localhost:${PORT}/index.html?engine=unkernel&data=0${v === 'nojit' ? '&ukjit=0' : v.startsWith('jit2') ? '&jit2=1' : ''}${v.includes('@') ? '&' + v.slice(v.indexOf('@') + 1) : ''}`);
+    await p.goto(`http://localhost:${PORT}/index.html?engine=unkernel&data=0${v === 'nojit' ? '&ukjit=0' : ''}${v.startsWith('jit2') ? '&jit2=1' : '&jit2=0'}${v.includes('@') ? '&' + v.slice(v.indexOf('@') + 1) : ''}`);
     await p.evaluate(() => { if (!w) $('start').click(); });
     await p.waitForFunction(() => !!w && bootTail === null, null, { timeout: 300000, polling: 500 });
     await p.waitForTimeout(3000);
     for (let i = 0; i < 20 && !(await run('echo READY$((40+2))', 20000)).out.includes('READY42'); i++) await p.waitForTimeout(2000);
-    if (v === 'jit2') { const k = await p.evaluate(() => (window.__uk && window.__uk.jit2) || ''); ok('jit2: the JIT2 kernel booted', /\+\d+p /.test(k), k || 'window.__uk.jit2 unset: the default kernel ran'); }
+    if (v === 'jit2') { const k = await p.evaluate(() => (window.__uk && window.__uk.jit2) || ''); ok('jit2: the JIT2 kernel booted', /\+\d+p /.test(k), k || 'window.__uk.jit2 unset: the JIT1 kernel ran'); }
     if (v === VARIANTS[0]) { // plain WebAssembly in the same page (main thread), once
       const bytes = [...fs.readFileSync(process.env.WASM || 'b.wasm')];
       const w = await p.evaluate(async (b) => {

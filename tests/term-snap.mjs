@@ -42,7 +42,7 @@ async function run(cmd, ms = 60000) { // the end marker is built by the shell, s
 const Q = process.env.Q ?? 'net=0&swap=0';
 const logs = []; p.on('console', (m) => { const t = m.text(); if (/snapshot|restore|resume|saved|\[host\]|\[inkwasi\]/i.test(t)) logs.push(t.slice(0, 240)); });
 const SET = process.env.SET || ''; // the engine chosen in Settings
-const DEFAULT_ENGINE = 'jit1'; // uk-env.js
+const DEFAULT_ENGINE = /DEFAULT_ENGINE = '(\w+)'/.exec(fs.readFileSync('uk-env.js', 'utf8'))[1];
 const Q2 = process.env.Q2 || Q; // the engine of a continued session is the one that saved it
 const kernelOf = () => run('uname -v').then((s) => s.trim());
 const asked = (q) => (/jit2=1/.test(q) ? 'jit2' : /jit2=0/.test(q) ? 'jit1' : SET || DEFAULT_ENGINE);
