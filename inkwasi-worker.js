@@ -3,14 +3,14 @@
 // page's Worker), started by inkwasi.js. InkShell's wasi.js runs it; each Linux call it makes is a synchronous
 // request over a SharedArrayBuffer to inkwasi.js, which has the guest process (inkwasi) make it.
 // all files at once, not one after the other: this Worker starts with every program
-import './wasi-files.js?v=3';
-import './wasi-linux.js?v=3';
+import './wasi-files.js?v=5';
+import './wasi-linux.js?v=5';
 import './wasi-module.js?v=2';
-import './wasi-paths.js?v=3';
-import './wasi-spawn.js?v=3';
-import './wasi-stats.js?v=3';
-import './wasi-system.js?v=3';
-import { runModule, parseInfo, Exit } from './wasi.js?v=66';
+import './wasi-paths.js?v=5';
+import './wasi-spawn.js?v=5';
+import './wasi-stats.js?v=5';
+import './wasi-system.js?v=5';
+import { runModule, parseInfo, Exit } from './wasi.js?v=68';
 
 const node =
   typeof process !== 'undefined' && !!(process.versions && process.versions.node) && typeof self === 'undefined';
@@ -23,6 +23,12 @@ onMsg(async (m) => {
     f64 = new Float64Array(m.sab, 32, 7),
     data = new Uint8Array(m.sab, 128);
   const { path, args, envs } = parseInfo(m.info);
+  // CALL-LESS: a close whose answer nobody needs is a message; the next call tells how many went before it
+  let closes = 0;
+  const sendClose = (fd) => {
+    ctl[7] = ++closes;
+    post(fd);
+  };
   // BRIDGE-IO (opt-in, host opts.prof): per layer counters; none of this runs when m.prof is false
   const PR = m.prof ? { ops: {}, hw: 0, hwn: 0 } : null,
     ts = new Float64Array(m.sab, 88, 5),
@@ -38,14 +44,14 @@ onMsg(async (m) => {
     const c1 = PR ? performance.now() : 0;
     if (PR) ts[0] = epoch();
     Atomics.store(ctl, 0, 1);
-    Atomics.notify(ctl, 0);
+    post('call'); // WAKE-MESSAGE (inkwasi-run.js)
     while (Atomics.load(ctl, 0) !== 2) Atomics.wait(ctl, 0, 1, 1000);
     const c2 = PR ? performance.now() : 0;
     const gone = ctl[5],
       n = ctl[6],
       r = f64[6],
       out = !gone && n > 0 ? data.slice(0, n) : null;
-    Atomics.store(ctl, 0, 0); // ONE-WAKE: no notify: the host waits for the next call (state 1), not for this reset (a second page wake per call)
+    Atomics.store(ctl, 0, 0); // no message: the host waits for the next call, not for this
     if (PR) {
       const c3 = performance.now(),
         o = PR.ops[nr] || (PR.ops[nr] = { n: 0, pre: 0, wait: 0, post: 0, bytes: 0 });
@@ -110,6 +116,7 @@ onMsg(async (m) => {
       base: m.base,
       size: m.size,
       sys: sysP,
+      sendClose,
       spawn: 2,
       prof,
       slots: new Map([[m.key, m.slot]]),

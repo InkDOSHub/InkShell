@@ -1,0 +1,31 @@
+name: WAKE-MESSAGE a message wakes the page for each Linux call
+# Item WAKE-MESSAGE (3c FILE-CALLS): no Atomics.waitAsync on a program's channel, and no wake-up is lost (a silent program, a killed
+# one, many short ones, pipes). tests/wake-message.mjs. [Node]
+on:
+  push:
+    paths: ['tests/wake-message.mjs', '.github/workflows/wake-message.yml', 'inkwasi*.js']
+  workflow_dispatch:
+env:
+  UK_VERSION: 0.3.0-261211-8c60aa6
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: wake-message-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
+jobs:
+  wake-message:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: unkernel from npm (pinned version)
+        run: npm i --no-audit --no-fund --no-save --no-package-lock unkernel@$UK_VERSION
+      - name: syntax
+        run: node --check tests/wake-message.mjs && node --check inkwasi-run.js
+      - name: catalog files (sha256 checked), overlay
+        run: |
+          timeout 300 sh tests/m3-prep.sh $RUNNER_TEMP/m3 dash grep coreutils
+      - name: WAKE-MESSAGE [Node]
+        run: |
+          F=; node --v8-options | grep -q -- '--experimental-wasm-exnref' && F=--experimental-wasm-exnref
+          cd $RUNNER_TEMP && timeout 1200 node $F $GITHUB_WORKSPACE/tests/wake-message.mjs $RUNNER_TEMP/m3

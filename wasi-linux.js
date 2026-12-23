@@ -113,7 +113,7 @@ const PAGE_MS = 8; // ms that a write to a pipe may wait for more
 const LAZY_MAX = 32; // closes that wait, at most
 
 /** The state of one program. All fields are made here, in this order: it keeps the reads of them fast. */
-export function createRun({ self, pid, args, envs, base, size, callStub, spawn, prof }) {
+export function createRun({ self, pid, args, envs, base, size, callStub, sendClose, spawn, prof }) {
   const smallGather = envs.includes('INK_SMALLGATHER=1'); // the INK_ variables here are the tests' "before"
   const ownWorker = spawn === 2; // the stub has the calls from 1000 on
   return {
@@ -124,6 +124,7 @@ export function createRun({ self, pid, args, envs, base, size, callStub, spawn, 
     base, // where the stub's buffer for a call's data lies, and its size
     size,
     callStub,
+    sendClose: envs.includes('INK_NOCALLLESS=1') ? null : sendClose, // CALL-LESS (sys below)
     spawn, // 0: cannot start programs, 1: only x86 ones (inline), 2: all
     prof,
     mem: undefined, // the program's memory
@@ -155,6 +156,11 @@ export function createRun({ self, pid, args, envs, base, size, callStub, spawn, 
     // CALL-TRIM: HELLO-STAT, preopen flags, STDIN-EOF (calls a program need not make)
     trimOn: ownWorker && !envs.includes('INK_NOCALLTRIM=1'),
     fastSpawn: !envs.includes('INK_NOFASTSPAWN=1'), // SPAWN-FAST (wasi-spawn.js)
+    dupOn: ownWorker && !envs.includes('INK_NODUPHERE=1'), // DUP-HERE (below)
+    home: new Set([0, 1, 2]), // DUP-HERE: Linux 0-2 that a child inherits (not closed, not taken by a file of this program)
+    // CALL-LESS: what this host makes is known without asking (knownKind); pipeEnds: Linux fds of its pipes, closed without waiting
+    knownOn: !envs.includes('INK_NOCALLLESS=1'),
+    pipeEnds: new Set(),
     closing: [], // linux fds that wait to close
     readOnly: new Set(), // linux fds opened read-only: the ones that may wait
 
@@ -241,6 +247,18 @@ export function kind(run, lfd) {
   return k;
 }
 
+/** CALL-LESS: what kindOf() would say of a descriptor that this host made as a pipe or a folder; fl: its F_GETFL. */
+export function knownKind(mode, fl) {
+  return { reg: false, pipe: ftype(mode) !== 3, nul: false, mode, key: '', size: 0, err: 0, fl };
+}
+/** CALL-LESS: the two ends of a new pipe: no fstat and no F_GETFL to learn what they are. */
+export function knowPipe(run, reads, writes) {
+  if (!run.knownOn) return;
+  run.kinds.set(reads, knownKind(0o010600, 0));
+  run.kinds.set(writes, knownKind(0o010600, 1));
+  run.pipeEnds.add(reads).add(writes);
+}
+
 // ---- Gathered writes, files read ahead ----
 
 // BRIDGE-IO-FIX: fewer bridge calls. (1) small writes to a regular file are gathered into one gatherMax buffer and sent as one call;
@@ -257,7 +275,7 @@ export function kind(run, lfd) {
 // INK_SMALLGATHER=1 = the test's "before".
 
 /** Forgets the bytes read ahead of lfd; the kernel's offset goes back to what the program has read. */
-function dropAhead(run, lfd) {
+export function dropAhead(run, lfd) {
   const g = run.ahead.get(lfd);
   if (!g) return;
   run.ahead.delete(lfd);
@@ -412,12 +430,68 @@ export function closeLater(run, lfd) {
 }
 /** Drops what is known of lfd, as it is closed. */
 export function forgetLinuxFd(run, lfd) {
+  run.home.delete(lfd);
   run.kinds.delete(lfd);
   run.ahead.delete(lfd);
   run.openFlags.delete(lfd);
   run.stats.delete(lfd);
   run.listed.delete(lfd);
   run.readOnly.delete(lfd);
+}
+
+// ---- Copies of a descriptor ----
+
+// DUP-HERE: a copy (dup, dup2) shares everything with its source under Linux: the open file, its place, its flags. So here it is
+// only a second number in run.fds for the same Linux fd, and no Linux call. A shell copies, moves and gives back its 0-2 around every
+// redirect of a builtin (": < file" was 8 calls in dash). The Linux fd closes with its last number.
+// Linux 0-2 stay open while a number names them; when the last one goes, the file that this number holds now moves there (a real dup2),
+// so that Linux 0-2 are never free for the next file. A child gets the files on its 0-2 from spawn (wasi-spawn.js).
+// INK_NODUPHERE=1 = the test's "before".
+
+export function users(run, lfd) {
+  let c = 0;
+  for (const x of run.fds.values()) if (x === lfd) c++;
+  return c;
+}
+/** Puts the file of number i (0-2) on the Linux fd i, which no number names any more. */
+function bringHome(run, i) {
+  const from = run.fds.get(i);
+  if (sys(run, NR.dup2, [from, i]).r < 0) return;
+  run.fds.set(i, i);
+  letGo(run, from);
+}
+/** Closes lfd when no number names it any more; the Linux result. */
+export function letGo(run, lfd) {
+  if (users(run, lfd)) return 0;
+  if (lfd <= 2 && run.fds.has(lfd)) {
+    bringHome(run, lfd);
+    return 0;
+  }
+  if (run.lazyOn && run.readOnly.has(lfd) && !run.noAhead.has(lfd)) {
+    forgetLinuxFd(run, lfd);
+    closeLater(run, lfd);
+    return 0;
+  }
+  return sys(run, NR.close, [lfd]).r;
+}
+/** Makes Linux 0-2 what the program's 0-2 are, for a path that names them (/dev/stdout, /proc/self/fd/1). */
+function settle(run) {
+  for (let i = 0; i < 3; i++) {
+    const now = run.fds.get(i);
+    if (now == null || now === i || run.preopens.has(i)) continue;
+    if (users(run, i)) {
+      const { r } = sys(run, NR.fcntl, [i, 1030, 0]); // F_DUPFD_CLOEXEC
+      if (r < 0) continue;
+      for (const [fd, l] of run.fds) if (l === i) run.fds.set(fd, r);
+    }
+    bringHome(run, i);
+  }
+}
+const OWN_FD = /^\.?\/?(dev\/(std(in|out|err)|fd\/)|proc\/(self|thread-self|\d+)\/fd)/;
+/** Before a call on `path`. */
+export function settleFor(run, path) {
+  if (!run.dupOn || !OWN_FD.test(path)) return;
+  settle(run);
 }
 
 // ---- The Linux call ----
@@ -444,6 +518,7 @@ function updateStats(run, nr, a, to) {
 function updateDescriptors(run, nr, a) {
   const f = a[0];
   if (nr === NR.close) {
+    run.home.delete(f);
     dropAhead(run, f);
     run.noAhead.delete(f);
     run.kinds.delete(f);
@@ -460,10 +535,12 @@ function updateDescriptors(run, nr, a) {
     run.noAhead.add(f);
     if (nr === NR.dup || nr === NR.fcntl) return;
     const onto = a[1];
+    if (onto <= 2) run.home.add(onto);
     dropAhead(run, onto);
     run.kinds.delete(onto);
     run.openFlags.delete(onto);
     run.readOnly.delete(onto);
+    run.pipeEnds.delete(onto);
     // CLOSE-LAZY: dup2 onto a number still waiting to close (dash: close 1, dup2 file to 1) closes the old file itself
     const waiting = run.closing.indexOf(onto);
     if (waiting >= 0) run.closing.splice(waiting, 1);
@@ -478,5 +555,10 @@ export function sys(run, nr, a, d, o, to) {
   if (run.stdinEnd && a && (a[0] === 0 || ((nr === NR.dup2 || nr === NR.dup3) && a[1] === 0)) && nr !== NR.read)
     run.stdinEnd = 0;
   if (to === undefined && a) updateDescriptors(run, nr, a);
+  // CALL-LESS: the page gets this close at once and in order, so the other end sees it as soon as before
+  if (nr === NR.close && to === undefined && run.pipeEnds.delete(a[0]) && run.sendClose) {
+    run.sendClose(a[0]);
+    return { r: 0, out: null };
+  }
   return run.callStub(nr, a, d, o, to);
 }

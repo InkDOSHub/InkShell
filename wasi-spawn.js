@@ -18,15 +18,18 @@ import {
   NO_CALL,
   NR,
   cstr,
+  dropAhead,
   encoder,
   errno,
   flushCloses,
   holdsFolder,
+  knowPipe,
+  letGo,
   linuxFd,
   newFd,
   sys,
   textAt,
-} from './wasi-linux.js?v=3';
+} from './wasi-linux.js?v=5';
 
 const failed = (r, msg) => ({ error: errno(r), msg });
 const O_CLOEXEC = 0x80000;
@@ -77,7 +80,10 @@ function makePipe(run) {
   const { r, out } = sys(run, NR.pipe2, [run.base, O_CLOEXEC], null, 8);
   if (r < 0) return { r };
   const v = new DataView(out.buffer, out.byteOffset);
-  return { r, reads: v.getInt32(0, true), writes: v.getInt32(4, true) };
+  const reads = v.getInt32(0, true),
+    writes = v.getInt32(4, true);
+  knowPipe(run, reads, writes);
+  return { r, reads, writes };
 }
 
 /** Makes descriptor i of the child what the request says; an error answer, or undefined. */
@@ -202,6 +208,22 @@ function driveChild(run, kid, { cwd, paths, argv, env }, { theirs }) {
   return err;
 }
 
+/** DUP-HERE: the child's 0-2 are set in turn, so one that an earlier turn replaces (3>&1 1>&2 2>&3) is copied first; the child
+ *  goes on where this program has read to, and moves the place of the files that it shares. */
+function shareWithChild(run, io) {
+  const { theirs } = io;
+  for (let i = 0; i < 3; i++) {
+    const l = theirs[i];
+    dropAhead(run, l);
+    run.noAhead.add(l);
+    if (l >= i || theirs[l] === l) continue;
+    const { r } = sys(run, NR.fcntl, [l, 1030, 0]); // F_DUPFD_CLOEXEC
+    if (r < 0) continue;
+    theirs[i] = r;
+    io.shut.push(r);
+  }
+}
+
 function spawnInSteps(run, job, io) {
   const { r: kid } = sys(run, NR.fork);
   if (kid < 0) {
@@ -242,6 +264,7 @@ function spawnCall(run, q) {
     const msg = argv[0] + ': a WebAssembly program cannot start another one here (no service worker)';
     return { error: 52, msg };
   }
+  if (run.dupOn) shareWithChild(run, io);
   return spawnInOneCall(run, job, io) || spawnInSteps(run, job, io);
 }
 
@@ -281,7 +304,7 @@ function dup(run, q) {
   const a = q.fd | 0,
     from = copyable(run, a);
   if (from == null) return { error: 8, msg: 'dup' };
-  const r = copy(run, from);
+  const r = run.dupOn ? from : copy(run, from); // DUP-HERE (wasi-linux.js)
   if (r < 0) return failed(r, 'dup');
   let n = Math.max(3, q.min | 0);
   while (run.fds.has(n) || run.channels.has(n)) n++;
@@ -299,7 +322,12 @@ function dup2(run, q) {
   if (a === b) return { fd: b };
   run.dirs.delete(b);
   const old = holdsFolder(run, b) ? null : linuxFd(run, b); // on a preopen's number: a new descriptor, the folder stays for path calls
-  if (old != null) {
+  if (run.dupOn && (from !== b || run.home.has(b))) {
+    // DUP-HERE; not for a file of this program that Linux put on a free 0-2: it closes in a child
+    run.fds.set(b, from);
+    if (b >= run.nextFd) run.nextFd = b + 1;
+    if (old != null && old !== from) letGo(run, old);
+  } else if (old != null) {
     const { r } = sys(run, NR.dup2, [from, old]);
     if (r < 0) return failed(r, 'dup2');
   } else {
