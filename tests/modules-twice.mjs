@@ -220,9 +220,8 @@ function note(label, profile, start) {
   add(`${label}|sent`, [...sent.values()].reduce((a, b) => a + b, 0) / MB);
   if (start) add(`${label}|start`, start);
   const big = [...sent].filter(([, n]) => n > 0.3 * MB).map(([p, n]) => `${path.basename(p)} ${(n / MB).toFixed(1)}`);
-  console.log(
-    `${label}: sw ${mb.sw.toFixed(1)}, http ${mb.http.toFixed(1)}, linux ${mb.linux.toFixed(1)}, other ${mb.other.toFixed(1)} MB; sent: ${big.join(', ') || 'nothing big'}; start ${start || '-'} ms`,
-  );
+  const places = Object.entries(mb).map(([k, n]) => `${k} ${n.toFixed(1)}`);
+  console.log(`${label}: ${places.join(', ')} MB; sent: ${big.join(', ') || 'nothing big'}; start ${start || '-'} ms`);
   sent = new Map();
 }
 async function step(label, profile, work) {
@@ -316,6 +315,10 @@ const median = (key) => {
   return v.length ? (v[(v.length - 1) >> 1] + v[v.length >> 1]) / 2 : NaN;
 };
 const labels = [...new Set([...samples.keys()].map((k) => k.split('|').slice(0, 2).join('|')))].sort();
+const row = (l) => {
+  const mb = ['sw', 'http', 'linux', 'other', 'sent'].map((k) => median(`${l}|${k}`).toFixed(1));
+  return `| ${[...l.split('|'), ...mb, Math.round(median(`${l}|start`))].join(' | ')} |`;
+};
 const out = [
   '=== SUMMARY ===',
   `MODULES-TWICE: ${problems.length ? `FAIL, ${problems.length} persons incomplete` : 'OK'}; ${KIND} ${version}; ${os.cpus()[0].model}`,
@@ -325,10 +328,7 @@ const out = [
   '',
   '| sw.js | step | cache of sw.js | HTTP cache | Linux disk | other | sent by the server | start ms |',
   '|---|---|---|---|---|---|---|---|',
-  ...labels.map(
-    (l) =>
-      `| ${l.replace('|', ' | ')} | ${['sw', 'http', 'linux', 'other', 'sent'].map((k) => median(`${l}|${k}`).toFixed(1)).join(' | ')} | ${Math.round(median(`${l}|start`))} |`,
-  ),
+  ...labels.map(row),
   ...[...seenPaths].map(([p, n]) => `other: ${p} ${(n / MB).toFixed(1)} MB`),
 ];
 console.log(out.join('\n'));
