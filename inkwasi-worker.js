@@ -5,12 +5,12 @@
 // all files at once, not one after the other: this Worker starts with every program
 import './wasi-files.js?v=6';
 import './wasi-linux.js?v=6';
-import './wasi-module.js?v=2';
+import './wasi-module.js?v=3';
 import './wasi-paths.js?v=6';
 import './wasi-spawn.js?v=6';
 import './wasi-stats.js?v=6';
 import './wasi-system.js?v=6';
-import { runModule, parseInfo, Exit } from './wasi.js?v=69';
+import { runModule, parseInfo, Exit } from './wasi.js?v=70';
 
 const node =
   typeof process !== 'undefined' && !!(process.versions && process.versions.node) && typeof self === 'undefined';

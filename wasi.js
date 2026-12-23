@@ -40,7 +40,7 @@
 //   wasi-module.js  what is known of a WebAssembly file: keys, compiled modules, its folder pointer
 import { fileCalls } from './wasi-files.js?v=6';
 import { createRun, Exit, NR, sys } from './wasi-linux.js?v=6';
-import { cacheModule, genKey, hasExnref, modCache, slotCache, slotOf } from './wasi-module.js?v=2';
+import { cacheModule, genKey, hasExnref, modCache, slotCache, slotOf } from './wasi-module.js?v=3';
 import { askFirstAnswers, openStartFolders, pathCalls } from './wasi-paths.js?v=6';
 import './wasi-spawn.js?v=6'; // for wasi-files.js and wasi-system.js: named here so that all files load at once
 import { statCalls } from './wasi-stats.js?v=6';
@@ -56,7 +56,7 @@ export {
   hasExnref,
   KNOWN,
   moduleKey,
-} from './wasi-module.js?v=2';
+} from './wasi-module.js?v=3';
 
 /** The "path\0args\0\0env" description (wasi_info) as { args, envs }. */
 export function parseInfo(bytes) {

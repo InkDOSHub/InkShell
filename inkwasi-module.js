@@ -1,5 +1,5 @@
 // The compiled programs of inkwasi.js: which are kept, a file that Linux sends, and the programs of this page's mirror.
-import { cwdSlot, fastKey, KNOWN, jsProgram } from './wasi.js?v=69';
+import { cwdSlot, fastKey, KNOWN, jsProgram } from './wasi.js?v=70';
 
 // MOD-CACHE-FIX: keep counts compiled modules, not keys: a catalog program is kept under two keys (the stub's id and its
 // sha), so counting keys kept only about 4 programs (owner's iPad: python3 recompiled after a few other programs, +0.4 s)
