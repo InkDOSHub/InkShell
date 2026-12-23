@@ -3,7 +3,7 @@ name: M3 catalog on unkernel
 # Alpine guest from Node 24 (push of these paths, or workflow_dispatch after merge), through InkShell's own bridge (inkwasi.js + guest inkwasi + wasi.js), not kwwasi.
 on:
   push:
-    paths: ['overlay/etc/profile.d/inksoc.sh', 'tests/env-f5f6.mjs', 'inkwasi.js', 'inkwasi-worker.js', 'wasi.js', 'wasi-*.js', 'tools/inkwasi/**', 'overlay/usr/local/sbin/inksoc-uk-setup', 'overlay/usr/local/bin/apk',
+    paths: ['overlay/etc/profile.d/inksoc.sh', 'tests/env-f5f6.mjs', 'inkwasi*.js', 'wasi.js', 'wasi-*.js', 'tools/inkwasi/**', 'overlay/usr/local/sbin/inksoc-uk-setup', 'overlay/usr/local/bin/apk',
       'tests/m3-catalog.mjs', 'tests/m3-prep.sh', '.github/workflows/m3-catalog.yml']
   workflow_dispatch:
 env:
@@ -22,7 +22,7 @@ jobs:
       - name: unkernel from npm (pinned version)
         run: npm i --no-audit --no-fund --no-save --no-package-lock unkernel@$UK_VERSION
       - name: syntax
-        run: node --check inkwasi.js && node --check inkwasi-worker.js && node --check tests/m3-catalog.mjs && sh -n overlay/usr/local/sbin/inksoc-uk-setup && sh -n overlay/usr/local/bin/apk
+        run: for f in inkwasi*.js; do node --check $f || exit 1; done && node --check tests/m3-catalog.mjs && sh -n overlay/usr/local/sbin/inksoc-uk-setup && sh -n overlay/usr/local/bin/apk
       - name: guest inkwasi rebuilds to the committed file
         run: |
           sh tools/inkwasi/build.sh $RUNNER_TEMP/inkwasi && file $RUNNER_TEMP/inkwasi

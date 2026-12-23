@@ -65,7 +65,7 @@ Every test starts with a comment that says what it checks and how to run it, and
 | which files, browser and address switches it uses | `uk-env.js` |
 | the network | `uk-relay.js`, `relaymux.js`, `relay/` |
 | reading files of Linux from the page, folders of the device under `/mnt` | `uk-files.js`, `mnt-fs.js` (starts here), `mnt-list.js`, `mnt-folder.js`, `mnt-overlay.js`, `mnt-store.js`, `mnt-common.js` |
-| how WebAssembly programs run | `uk-programs.js` (set-up, Store), `inkwasi.js` (page side), `wasi-worker.js`, `wasi.js` and `wasi-*.js` (program side; the list is at the top of `wasi.js`) |
+| how WebAssembly programs run | `uk-programs.js` (set-up, Store), `inkwasi.js` and `inkwasi-*.js` (page side; the list is at the top of `inkwasi.js`), `wasi-worker.js`, `wasi.js` and `wasi-*.js` (program side; the list is at the top of `wasi.js`) |
 | offline use | `sw.js` |
 | windows and graphics | `wl.js`, `uk-graphics.js` |
 | measurements and what the page knows about the device | `uk-measure.js` |
