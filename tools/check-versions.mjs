@@ -16,6 +16,9 @@ const SKIP = /^(vendor|tests|tools|docs|\.github|catalog|overlay)\//; // not pag
 const CODE = /\.(js|mjs|html|css|json|webmanifest)$/;
 const REF = /([A-Za-z0-9_./-]+\.(?:js|mjs|css|tar|wasm|json|html|png|svg|webmanifest))\?v=(\d+)/g;
 
+const BUILT = /\}[\w.-]*\.(?:m?js|css|tar|wasm)\?v=\d/;
+const built = [];
+
 // served file -> Map(version -> [where]) as seen in the tree at REV ('' = the working tree)
 function scan(rev) {
   const files = (rev ? git('ls-tree', '-r', '--name-only', rev) : git('ls-files')).split('\n').filter((f) => f && CODE.test(f) && !SKIP.test(f));
@@ -24,6 +27,8 @@ function scan(rev) {
     let text;
     try { text = rev ? git('show', `${rev}:${f}`) : fs.readFileSync(f, 'utf8'); } catch { continue; }
     text.split('\n').forEach((line, i) => {
+      // a name put together from pieces: nobody who looks for the file finds its number (TIDY-2: mnt-${f}.js stayed behind)
+      if (!rev && BUILT.test(line)) built.push(`${f}:${i + 1}`);
       for (const m of line.matchAll(REF)) {
         if (m[1].startsWith('/')) continue; // /assets/...: files of the Hub site, not of this repository
         // app/*.js are plain scripts: the browser reads the paths in them from the page, not from their folder
@@ -46,6 +51,7 @@ const now = scan('');
 for (const [t, vs] of now) {
   if (vs.size > 1) bad.push(`${t} is referenced with ${vs.size} versions: ` + [...vs].map(([v, w]) => `?v=${v} (${w.join(', ')})`).join('; '));
 }
+for (const at of built) bad.push(`${at}: write the whole file name before ?v=, not a name put together from pieces`);
 let changedN = 0;
 if (BASE) {
   const base = git('merge-base', BASE, 'HEAD').trim();

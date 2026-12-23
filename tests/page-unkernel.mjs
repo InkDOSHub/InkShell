@@ -211,8 +211,9 @@ try {
   // item DOC1: the `inkmenu` wrapper is installed by set-up (the full menu run is covered by the M7 workflow)
   await send('command -v inkmenu; sh -n /usr/local/bin/inkmenu && echo inkmenu-syntax-ok\r');
   check(await untilAll(/\/usr\/local\/bin\/inkmenu\s*\n[\s\S]*inkmenu-syntax-ok/, 20000), 'inkmenu command is installed in the guest (wrapper parses)');
-  // item MK1: mawk is installed during set-up; the runner may be offline, so BusyBox awk also passes (the line says which one)
-  await send('awk -W version 2>&1 | head -n 1; awk "BEGIN{print 6*7}"; echo awk-done\r');
+  // item MK1: mawk is installed during set-up; the runner may be offline, so BusyBox awk also passes, and the catalog's awk once it is
+  // there (TOOLS-DEFAULT; `-W version` is mawk's only: another awk takes "version" as the program and waits for input)
+  await send('awk --version < /dev/null 2>&1 | head -n 1; awk "BEGIN{print 6*7}"; echo awk-done\r');
   const awkOk = await untilAll(/(mawk 1\.\d|BusyBox|awk version \d)[^\n]*\n[\s\S]*42\s*\nawk-done/, 20000);
   check(awkOk, 'awk works at the first prompt (mawk after set-up; BusyBox only if the apk install failed/offline)');
   // item DASH-DEFAULT: /bin/sh = dash by default (sudo inksh busybox opts out); the login shell stays BusyBox ash

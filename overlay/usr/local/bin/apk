@@ -13,6 +13,8 @@
 # - "apk add --all-wasm" installs every catalog program (item ALLWASM): one after another, a failed one does
 #   not stop the rest; ends with a count and the names that failed (run it again to retry only those).
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+# TOOLS-DEFAULT: many tiny awk calls here (each name is looked up in the catalog): the awk that starts fastest, not the catalog's
+if [ -x /usr/bin/mawk ]; then awk() { /usr/bin/mawk "$@"; }; else awk() { /bin/busybox awk "$@"; }; fi
 APK=/sbin/apk; [ -x $APK ] || APK=/usr/sbin/apk
 [ -n "$INKSOC_APK" ] && APK=$INKSOC_APK # item B3: tests point this at a fake apk
 CATS=${INKSOC_CATS:-"/etc/inksoc/wasm-catalog.local /etc/inksoc/wasm-catalog"} # INKSOC_CATS, INKSOC_WASM_DB: tests only
@@ -184,6 +186,7 @@ install_one() {
     mkdir -p "$(dirname "$f")" && ln -sf "$main" "$f" && echo "$f" >> "$DB/$1"
   done
   echo "OK: $1 installed: $main"
+  [ "$1" != sed ] || echo "(sed) the command sed stays Alpine's, which gives more of GNU's answers; this one runs as $main"
   install_with $with
 }
 install_with() { for w in "$@"; do [ -n "$(entry "$w")" ] && { install_one "$w" || return 1; }; done; return 0; }
@@ -426,6 +429,7 @@ add|del)
   # OS-SERVICES: OpenRC runs as in a container (rc_sys lxc): no fsck, remount, hwclock, modules or hostname (it would rename the
   # machine "localhost") for a service's needs; once, on the line Alpine ships commented out
   [ -f /etc/rc.conf ] && grep -q '^#rc_sys=""' /etc/rc.conf && sed -i 's/^#rc_sys=""/rc_sys="lxc" # InkShell: unkernel boots, not OpenRC/' /etc/rc.conf
+  [ -z "$SIM$OROOT" ] && [ -x /usr/local/sbin/inksoc-tool-links ] && /usr/local/sbin/inksoc-tool-links # TOOLS-DEFAULT: --native gawk, diffutils
   if [ "$isdel" = 1 ]; then openal_sync 1; else openal_sync "$rc"; fi # a del never downloads
   exit "$rc" ;;
 search)

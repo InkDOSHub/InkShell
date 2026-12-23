@@ -60,7 +60,7 @@ try {
   console.log((await run('df -m /tmp /root; free -m', 60000)).out.trim());
   // out of the box = with the programs of PREINSTALL, which the page adds once the terminal has been quiet for 4 s. Without
   // this wait the test raced it, and the same page gave 102 to 113 of 122
-  const t0 = Date.now(), WANT = 10;
+  const t0 = Date.now(), WANT = 12;
   let ready = 0;
   while (ready < WANT && Date.now() - t0 < 180000) {
     await p.waitForTimeout(8000);
