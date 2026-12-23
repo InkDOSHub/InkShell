@@ -86,6 +86,9 @@ ink_state (void)
   alias_t **al;
   int i, j, k;
 
+  /* one redirection for each group: a 2>/dev/null of its own on every line cost 26 ms each, 0.65 s for a sub-shell (EXEC-SELF).
+     Two groups: extglob must be on before the functions below are read */
+  tb_put (&t, "{\n");
   so = get_string_value ("SHELLOPTS");
   bo = get_string_value ("BASHOPTS");
   for (i = 0; ink_setopts[i]; i++)
@@ -102,7 +105,7 @@ ink_state (void)
 	  *p = ' ';
       tb_put (&t, "shopt -s ");
       tb_put (&t, c);
-      tb_put (&t, " 2>/dev/null\n");
+      tb_put (&t, "\n");
       free (c);
     }
   for (i = 0; ink_shopts_on[i]; i++)
@@ -110,8 +113,9 @@ ink_state (void)
       {
 	tb_put (&t, "shopt -u ");
 	tb_put (&t, ink_shopts_on[i]);
-	tb_put (&t, " 2>/dev/null\n");
+	tb_put (&t, "\n");
       }
+  tb_put (&t, "} 2>/dev/null\n{ :\n");
 
   vars = all_shell_variables ();
   for (i = 0; vars && vars[i]; i++)
@@ -148,8 +152,9 @@ ink_state (void)
 	  else
 	    tb_q (&t, value_cell (v));
 	}
-      tb_put (&t, " 2>/dev/null\n");
+      tb_put (&t, "\n");
     }
+  tb_put (&t, "} 2>/dev/null\n");
   FREE (vars);
 
   vars = all_shell_functions ();

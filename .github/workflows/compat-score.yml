@@ -1,5 +1,5 @@
 name: COMPAT-SCORE Linux and macOS commands
-# Item COMPAT-SCORE (measure): everyday Linux and macOS Terminal commands run in the page, out of the box and after apk add.
+# Item COMPAT-SCORE (measure): everyday Linux and macOS Terminal commands run in the page, out of the box and after apk add, in both browsers.
 on:
   pull_request:
     paths: ['tests/compat-score.mjs', '.github/workflows/compat-score.yml', 'tests/compat/compat.sh']
@@ -12,16 +12,25 @@ jobs:
   compat:
     runs-on: ubuntu-24.04
     timeout-minutes: 70
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { browser: webkit, pw: 1.65.1 }
+          - { browser: chromium, pw: 1.55.0 }
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with: { node-version: 24 }
-      - name: Playwright 1.65.1 (WebKit)
+      - name: Playwright ${{ matrix.pw }} (${{ matrix.browser }})
         timeout-minutes: 12
-        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
-      - name: COMPAT-SCORE [CI-WebKit]
+        uses: ./.github/actions/playwright
+        with:
+          version: ${{ matrix.pw }}
+          browsers: ${{ matrix.browser }}
+      - name: COMPAT-SCORE [${{ matrix.browser }}]
         timeout-minutes: 55
-        env: { BROWSER: webkit }
+        env: { BROWSER: '${{ matrix.browser }}' }
         run: timeout 3250 node tests/compat-score.mjs 2>&1 | tee compat.log; grep -q 'RESULT OK' compat.log
       - name: Summary
         if: always()

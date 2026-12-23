@@ -38,7 +38,87 @@
  #  define WAITPID(pid, statusp, options) waitpid (pid, statusp, options)
  #else
  #  define WAITPID(pid, statusp, options) wait (statusp)
-@@ -1046,3 +1050,43 @@
+@@ -83,6 +87,38 @@
+ /* Call this when you start making children. */
+ int already_making_children = 0;
+ 
++#if defined (__wasi__)
++/* EXEC-SELF: the last children that ended and their statuses, for PIPESTATUS and pipefail (bash has them only in jobs.c).
++   pid_list forgets a child as soon as another one starts. */
++static struct { pid_t pid; int status; } ink_dead[512];
++static unsigned ink_dead_n;
++static void
++ink_dead_drop (pid_t pid)
++{
++  int i;
++  for (i = 0; i < 512; i++)
++    if (ink_dead[i].pid == pid)
++      ink_dead[i].pid = 0;
++}
++static void
++ink_dead_add (pid_t pid, int status)
++{
++  ink_dead_drop (pid);
++  ink_dead[ink_dead_n % 512].pid = pid;
++  ink_dead[ink_dead_n++ % 512].status = status;
++}
++/* the status of a pipeline's child; waits for it, as bash waits for the whole pipeline */
++int
++ink_child_status (pid_t pid)
++{
++  int i;
++  for (i = 0; i < 512; i++)
++    if (ink_dead[i].pid == pid)
++      return ink_dead[i].status;
++  return wait_for (pid, 0);
++}
++#endif
++
+ /* The controlling tty for this shell. */
+ int shell_tty = -1;
+ 
+@@ -264,6 +300,10 @@
+     /* XXX - also saving in list below */
+ #endif
+ 
++#if defined (__wasi__)
++  ink_dead_add (pid, process_exit_status (status));
++#endif
++
+   slot = find_index_by_pid (pid);
+   if (slot == NO_PID)
+     return;
+@@ -322,6 +362,9 @@
+ {
+   int slot;
+ 
++#if defined (__wasi__)
++  ink_dead_drop (pid);
++#endif
+   slot = find_proc_slot (pid);
+ 
+   pid_list[slot].pid = pid;
+@@ -807,6 +850,9 @@
+     {
+       if (pstatus > 128)
+ 	last_command_exit_signal = find_termsig_by_pid (pid);
++#if defined (__wasi__)
++      set_pipestatus_from_exit (pstatus);
++#endif
+       return (pstatus);
+     }
+ 
+@@ -906,6 +952,9 @@
+   else if (interactive_shell == 0 && subshell_environment == 0 && check_window_size)
+     get_new_window_size (0, (int *)0, (int *)0);
+ 
++#if defined (__wasi__)
++  set_pipestatus_from_exit (return_val);	/* jobs.c does it for a job; execute_pipeline sets the whole list */
++#endif
+   return (return_val);
+ }
+ 
+@@ -1046,3 +1095,43 @@
  {
    return 0;
  }
@@ -125,7 +205,54 @@
    coproc_pid = make_child (p = savestring (tcmd), FORK_ASYNC);
  
    if (coproc_pid == 0)
-@@ -4218,7 +4237,22 @@
+@@ -2624,6 +2643,11 @@
+   COMMAND *cmd;
+   struct fd_bitmap *fd_bitmap;
+   pid_t lastpid;
++#if defined (__wasi__)
++  extern int ink_child_status (pid_t);
++  pid_t *ink_pids = 0;
++  int ink_n = 0;
++#endif
+ 
+ #if defined (JOB_CONTROL)
+   sigset_t set, oset;
+@@ -2703,6 +2727,10 @@
+ 	cmd->value.Connection->first->flags |= CMD_IGNORE_RETURN;
+       execute_command_internal (cmd->value.Connection->first, asynchronous,
+ 				prev, fildes[1], fd_bitmap);
++#if defined (__wasi__)
++      ink_pids = xrealloc (ink_pids, (ink_n + 2) * sizeof (pid_t));
++      ink_pids[ink_n++] = last_made_pid;
++#endif
+ 
+       if (prev >= 0)
+ 	close (prev);
+@@ -2802,6 +2830,23 @@
+       set_jobs_list_frozen (old_frozen);
+     }
+ 
++#if defined (__wasi__) && defined (ARRAY_VARS)
++  /* EXEC-SELF: PIPESTATUS and `set -o pipefail' (in bash only with job control compiled in) */
++  if (asynchronous == 0 && ink_n > 0 && pipe_out == NO_PIPE)
++    {
++      int *ps = xmalloc ((ink_n + 1) * sizeof (int)), i;
++      for (i = 0; i < ink_n; i++)
++	ps[i] = ink_child_status (ink_pids[i]);
++      ps[ink_n] = exec_result;
++      set_pipestatus_array (ps, ink_n + 1);
++      if (pipefail_opt)
++	for (i = ink_n; i >= 0 && exec_result == 0; i--)
++	  exec_result = ps[i];
++      free (ps);
++    }
++  FREE (ink_pids);
++#endif
++
+   discard_unwind_frame ("lastpipe-exec");
+ 
+   return (exec_result);
+@@ -4218,7 +4263,22 @@
        /* We have a null command, but we really want a subshell to take
  	 care of it.  Just fork, do piping and redirections, and exit. */
        fork_flags = async ? FORK_ASYNC : 0;
@@ -148,7 +275,7 @@
  	{
  	  /* Cancel traps, in trap.c. */
  	  restore_original_signals ();		/* XXX */
-@@ -4535,6 +4569,10 @@
+@@ -4535,6 +4595,10 @@
  	(simple_command->words->word->word[0] == '%'))
      dofork = 0;
  
@@ -159,7 +286,7 @@
    if (dofork)
      {
        char *p, *xc;
-@@ -4547,7 +4585,20 @@
+@@ -4547,7 +4611,20 @@
  	 the process/job associated with this child. */
        fork_flags = async ? FORK_ASYNC : 0;
        xc = the_printed_command_except_trap;
@@ -180,7 +307,7 @@
  	{
  	  already_forked = 1;
  	  cmdflags |= CMD_NO_FORK;
-@@ -5813,8 +5864,10 @@
+@@ -5813,8 +5890,10 @@
        /* If we're optimizing out the fork (implicit `exec'), decrement the
  	 shell level like `exec' would do. Don't do this if we are already
  	 in a pipeline environment, assuming it's already been done. */
@@ -191,7 +318,7 @@
  
        maybe_make_export_env ();
        put_command_name_into_env (command);
-@@ -5826,6 +5879,10 @@
+@@ -5826,6 +5905,10 @@
       of COMMAND, since we want the error messages to be redirected. */
    /* If we can get away without forking and there are no pipes to deal with,
       don't bother to fork, just directly exec the command. */
@@ -202,7 +329,7 @@
    if (nofork && pipe_in == NO_PIPE && pipe_out == NO_PIPE)
      pid = 0;
    else
-@@ -6407,3 +6464,7 @@
+@@ -6407,3 +6490,7 @@
  #endif /* __CYGWIN__ */
      }
  }

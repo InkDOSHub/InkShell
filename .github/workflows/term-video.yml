@@ -2,7 +2,7 @@ name: TERM-VIDEO chip vs ffmpeg in the terminal
 # Item TERM-VIDEO: the same 1080p H.264 clip to 720p by inkvideo (WebCodecs) and by the catalog ffmpeg; fps of each.
 on:
   pull_request:
-    paths: ['.github/workflows/term-video.yml', 'tests/term-video.mjs', 'inkvideo.js', 'overlay/usr/local/bin/inkvideo']
+    paths: ['.github/workflows/term-video.yml', 'tests/term-video.mjs', 'inkvideo*.js', 'overlay/usr/local/bin/inkvideo']
   workflow_dispatch:
 permissions:
   contents: read
@@ -24,7 +24,9 @@ jobs:
           node-version: 24
       - name: Playwright 1.65.1
         timeout-minutes: 12
-        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps ${{ matrix.browser }}'
+        uses: ./.github/actions/playwright
+        with:
+          browsers: ${{ matrix.browser }}
       - name: Test clip (30 s 1080p H.264 + AAC) and the catalog ffmpeg
         run: |
           sudo apt-get install -y -qq ffmpeg >/dev/null

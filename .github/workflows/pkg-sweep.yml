@@ -33,7 +33,12 @@ jobs:
         with: { node-version: 24 }
       - name: Playwright 1.65.1 + ws
         timeout-minutes: 12
-        run: node --check tests/pkg-sweep.mjs && sh -n tests/pkg-sweep/sweep.sh && timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 ws && npx playwright install --with-deps "$BROWSER"'
+        uses: ./.github/actions/playwright
+        with:
+          browsers: ${{ env.BROWSER }}
+          packages: ws
+      - name: syntax
+        run: node --check tests/pkg-sweep.mjs && sh -n tests/pkg-sweep/sweep.sh
       - name: PKG-SWEEP
         timeout-minutes: 155
         env: { SHARD: '${{ matrix.shard }}/8', DOCKER_ARGS: '--privileged', LIMIT_MIN: '140', ITMO: '4200' } # --privileged: the guest's root has every right too
