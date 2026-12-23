@@ -3,6 +3,7 @@
 // The WASI calls of a WebAssembly program (wasi.js) that take a path: open, rename, remove, links; and which folder a path
 // starts from ("Folders" at the top of wasi.js). path_filestat_get is in wasi-stats.js.
 import {
+  knownKind,
   NO_CALL,
   NR,
   cstr,
@@ -15,10 +16,11 @@ import {
   ftype,
   kindOf,
   newFd,
+  settleFor,
   sys,
   textAt,
   u8,
-} from './wasi-linux.js?v=3';
+} from './wasi-linux.js?v=5';
 
 const FILE_MAX = 65536; // OPEN-READ: the longest file that comes with its open
 
@@ -66,6 +68,7 @@ function preopen(run, lfd, name) {
   run.preopens.set(run.nextFd++, name);
   // opened O_DIRECTORY here: no O_APPEND/O_NONBLOCK, wasi-libc's fdstat per open needs no fcntl
   if (run.trimOn) run.openFlags.set(lfd, 0);
+  if (run.knownOn) run.kinds.set(lfd, knownKind(0o040000, 0)); // CALL-LESS: nor an fstat to learn that it is a folder
 }
 /** The path without "/" and "./" before it and "/" after it. */
 function strip(x) {
@@ -184,6 +187,7 @@ function pathFd(run, fd, p) {
 /** A Linux call whose first arguments are a folder and a path. */
 export function pathCall(run, nr, fd, p, n, extra = [], outLen = 0) {
   let s = textAt(run, p, n);
+  settleFor(run, s);
   const lfd = pathFd(run, fd, s);
   if (lfd == null) return { r: -9 };
   if ((fd === -2 || fd === -100) && run.cwdChanged && s[0] !== '/') s = run.shellCwd + '/' + s; // after ashell_chdir

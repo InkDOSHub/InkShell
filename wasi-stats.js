@@ -18,11 +18,12 @@ import {
   folderFd,
   ftype,
   linuxFd,
+  settleFor,
   sys,
   textAt,
   u8,
-} from './wasi-linux.js?v=3';
-import { normalPath, pathCall } from './wasi-paths.js?v=3';
+} from './wasi-linux.js?v=5';
+import { normalPath, pathCall } from './wasi-paths.js?v=5';
 
 const BATCH = 256; // stats in one call, at most
 const dtype = { 1: 0, 2: 2, 4: 3, 6: 1, 8: 4, 10: 7, 12: 6 }; // Linux directory entry type -> WASI file type
@@ -209,6 +210,7 @@ function pathFilestatGet(run, fd, lookup, p, n, sp) {
     const q = textAt(run, p, n),
       lfd = folderFd(run, fd),
       fl = lookup & 1 ? 0 : 0x100;
+    settleFor(run, q);
     if (lfd != null && lfd >= 0) {
       const st = statCached(run, lfd, q, fl);
       if (st) {

@@ -44,14 +44,14 @@ export class Reader {
   }
 }
 
-/** One guest process (a program's stub or a fork of it): its connection, one call at a time. */
+/** One guest process (a program's stub or a fork of it): its connection, its calls in order. */
 export class Link {
   constructor(conn, reader) {
     this.conn = conn;
     this.reader = reader;
     this.w = conn.writable.getWriter();
     this.closed = false;
-    this.wait = null;
+    this.waits = []; // who waits for an answer; the stub answers in order
   }
   send(type, payload) {
     const b = new Uint8Array(8 + payload.length),
@@ -72,7 +72,7 @@ export class Link {
     for (let i = 0; i < 6; i++) d.setBigInt64(16 + 8 * i, BigInt(Math.trunc(Number(a[i] || 0))), true);
     if (dl) p.set(data, 64);
     return new Promise((res) => {
-      this.wait = res;
+      this.waits.push(res);
       this.send(17, p);
     });
   }
@@ -81,22 +81,17 @@ export class Link {
     for (;;) {
       const f = await this.reader.frame().catch(() => null);
       if (!f) break;
-      if (f.type === 5 && this.wait) {
+      if (f.type === 5 && this.waits.length) {
         const d = new DataView(f.p.buffer, f.p.byteOffset),
           r = Number(d.getBigInt64(0, true)),
-          w = this.wait;
+          w = this.waits.shift();
         // READ-COPY (20/12): a view, not a copy: f.p is this frame's own new array (Reader.take); a 1 MiB read was copied once more here
         // [Node 64 MB WASM cat > /dev/null: median 303 -> 211 ms]
-        this.wait = null;
         w({ r, out: f.p.length > 8 ? f.p.subarray(8) : null });
       }
     }
     this.closed = true;
-    if (this.wait) {
-      const w = this.wait;
-      this.wait = null;
-      w({ closed: true });
-    }
+    for (const w of this.waits.splice(0)) w({ closed: true });
     try {
       this.conn.close();
     } catch {}
