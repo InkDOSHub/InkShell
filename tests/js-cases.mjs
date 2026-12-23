@@ -98,7 +98,9 @@ console.log(util.format('100%', 1), util.format('%s'), util.format('%s %s', 'one
 const loop = { name: 'x', 'a-b': [1, 'it\\'s'] };
 loop.self = loop;
 console.log(loop, [], {}, null, undefined, 10n, Symbol('s'), /r/g, new Date(0));
-console.log(new Map([['k', { v: 1 }]]), new Set([1, 'a']), new Uint8Array(60), new (class Point { x = 1; })());
+console.log(new Map([['k', { v: 1 }]]), new Set([1, 'a']), new (class Point { x = 1; })());
+const zeros = util.inspect(new Uint8Array(60));
+console.log(zeros.length, zeros.replaceAll('0, ', ''));
 console.log([() => 1, function named() {}, class Q {}], { a: { b: { c: { d: 1 } } } }, { a: [[[[1]]]] });
 console.log(util.inspect({ a: { b: { c: 1 } } }, { depth: 0 }), util.inspect('s'), util.inspect(['s']));
 console.log(Object.fromEntries(Array.from({ length: 12 }, (_, i) => ['key' + i, { value: 'text ' + i }])));
@@ -109,7 +111,8 @@ util.promisify((cb) => cb(new Error('refused')))().catch((e) => console.log('pro
 a|4|5|1.5|{"a":1}|[ 1 ]|%|{ b: 2 } more 3
 100% 1 %s one %s
 { name: 'x', 'a-b': [ 1, 'it\\'s' ], self: [Circular] } [] {} null undefined 10n Symbol(s) /r/g 1970-01-01T00:00:00.000Z
-Map(1) { 'k' => { v: 1 } } Set(2) { 1, 'a' } Uint8Array(60) [ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, ... ] Point { x: 1 }
+Map(1) { 'k' => { v: 1 } } Set(2) { 1, 'a' } Point { x: 1 }
+172 Uint8Array(60) [ ... ]
 [ [Function (anonymous)], [Function: named], [Function: Q] ] { a: { b: { c: [Object] } } } { a: [ [ [Array] ] ] }
 { a: [Object] } s [ 's' ]
 {
