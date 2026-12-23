@@ -1,0 +1,35 @@
+name: FIRST-VISIT the real sites, first visit and later ones
+# How long a new visitor stays on the slow way to run programs (no SharedArrayBuffer), on GitHub Pages and on the Hub. It opens
+# the live sites, not this branch, so it runs by hand (and when the test itself changes). Smaller is better.
+on:
+  pull_request:
+    paths: ['tests/first-visit.mjs', '.github/workflows/first-visit.yml']
+  workflow_dispatch:
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: first-visit-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
+jobs:
+  first-visit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: lua 5.4.6 tarball (as realbench downloads it)
+        run: node --check tests/first-visit.mjs && timeout 120 curl -fsSL --retry 3 -o $RUNNER_TEMP/lua.tgz https://www.lua.org/ftp/lua-5.4.6.tar.gz
+      - name: Playwright 1.65.1 (WebKit)
+        timeout-minutes: 12
+        uses: ./.github/actions/playwright
+        with:
+          browsers: webkit
+      - name: Three visits of each site
+        timeout-minutes: 70
+        shell: bash
+        env:
+          BROWSER: webkit
+        run: set -o pipefail; LUA_TGZ=$RUNNER_TEMP/lua.tgz timeout 4140 node tests/first-visit.mjs 2>&1 | tee first-visit.log
+      - name: Summary
+        if: always()
+        run: '{ cat first-visit-summary.txt 2>/dev/null || { echo "=== SUMMARY ==="; echo "FAIL first-visit did not finish"; tail -n 8 first-visit.log; }; } | tee -a "$GITHUB_STEP_SUMMARY"'
