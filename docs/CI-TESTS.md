@@ -81,6 +81,14 @@ Joining saves few minutes once the wait is gone. Its gain is jobs: runners are w
 - **`overlay.tar`** starts `s1-swap`. Swap depends on the kernel; the kernel files are enough.
 - Other docs already start nothing.
 
+### After app 531 (#886): 35 workflows no longer run again on `main`
+
+The list already uses the workflow files of #886, now on `main`. The minutes in section 1 are per change, so the saved second run after each merge is extra.
+
+- **`m3-catalog`: remove its cache step.** Nothing on `main` fills the cache now, so new branches will miss it. That costs almost nothing: in 24 green runs the download step took 0-1 s with the cache (23 runs) and 3 s without it (1 run). The whole job takes 37-55 s with the cache and took 52 s without it. No other workflow uses this cache.
+- **`graph`: keep it, by hand only.** Its step for `main` still works when started by hand on `main`, so keep the step. No run on `main` since 12-14 was found, so the trigger change lost nothing in practice. The real problem is older: `docs/graph/SUMMARY.md` is from 12-14, 51 commits ago, and agents are told to read it first. Proposal: the manager starts it before each release and merges the branch it makes.
+- **What is lost:** two PRs that are green alone can break together, and these 35 tests no longer see `main` after the merge. The night round runs on `main` and can catch that, one more reason to extend it first (section 7).
+
 ## 6. Shared setup
 
 | Joined job | Tests | Estimate |
@@ -140,7 +148,7 @@ Includes the tools that are not tests (builders, publishers, summaries).
 | exec-self | A program that starts itself under another name (coding agent on the page) | bash-wasm has part of it (H) | 5.7 / 2 | change, 1 | 1 red: not checked | **KEEP** | - |
 | fullcheck | Not a test: the full round by hand before a release | Contains 40+ of the page tests (R) | 3.4 / 5 | change, 3 | Not counted | **KEEP** | - |
 | gfxtest | The graphics self-test page opens and runs | vk-on (H) | 2.9 / 1 | change, 5 | No red since 12-14 | **KEEP** | - |
-| graph | Not a test: writes the code map | None | 0.5 / 1 | change, 1 | No red since 12-14 | **KEEP** | - |
+| graph | Not a test: writes the code map | None | 0.5 / 1 | change, 1 | No red since 12-14 | **KEEP**, by hand before each release | - |
 | help-man | `help` and `man`, offline | None (H) | 4.1 / 1 | change, 1 | No red since 12-14 | **KEEP** | - |
 | idle-net0 | A program started after 20 s idle does not hang (no network) | xeos-mem2 found it, does not test it (H) | 6.0 / 4 | change, 1 | No red since 12-14 | **KEEP** | - |
 | inktools | InkTools (PDF, images, zip) without Linux | inktools-big (H) | 1.0 / 1 | change, 2 | No red since 12-14 | **KEEP** | - |
@@ -217,7 +225,7 @@ Includes the tools that are not tests (builders, publishers, summaries).
 | inktools-big | InkTools with big files stays small in memory | inktools: small files (H) | 2.2 / 1 | change, 2 | No red since 12-14 | **JOIN** with inktools | Nothing |
 | keep-file | plutil, textutil, sips never lose the user's file | overlay-guest has plutil/textutil in a guest (H) | 0.2 / 1 | change, 0 | No red since 12-14 | **JOIN** with host-tools | Nothing |
 | ls-lr | `ls -lR` and `cp -r` keep file identity | find-root (H) | 0.3 / 1 | change, 10 | No red since 12-14 | **JOIN** with guest-programs | Nothing |
-| m3-catalog | python3, grep, sed, jq, make, clang, git, vim, less in the guest | sh-wasm, py-edit overlap in part (H) | 0.7 / 1 | change, 12 | No red since 12-14 | **JOIN** with guest-programs | Nothing |
+| m3-catalog | python3, grep, sed, jq, make, clang, git, vim, less in the guest | sh-wasm, py-edit overlap in part (H) | 0.7 / 1 | change, 12 | No red since 12-14 | **JOIN** with guest-programs, without its cache step | Nothing |
 | mac-cmds3 | osascript, screencapture, qlmanage... on the page | mac-small: osascript with no page (H) | 1.2 / 1 | change, 29 | 1 red, while being built | **JOIN** with page-small | Nothing |
 | mac-small | osascript, caffeinate, `shasum -c`, tar with no browser | mac-cmds3 (H) | 0.2 / 1 | change, 2 | No red since 12-14 | **JOIN** with host-tools | Nothing |
 | net-drop | The network comes back after refused or silent relays | relay-order, apkresume: other relay faults (H) | 3.1 / 1 | change, 26 | 1 red: browser install | **JOIN** with relay-local | Nothing |
