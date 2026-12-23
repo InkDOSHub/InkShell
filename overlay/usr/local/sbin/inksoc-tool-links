@@ -1,0 +1,19 @@
+#!/bin/busybox sh
+# TOOLS-DEFAULT: which program answers to awk, diff, cmp, diff3, sdiff and sed (links in /usr/local/sbin, first on PATH).
+# awk and the diff family: inkfast, so the catalog's WebAssembly build as soon as the page's host answers (mawk or BusyBox before).
+# Alpine's own gawk or diffutils, when someone asked for it (apk add --native: it is in /etc/apk/world), wins over the catalog.
+# sed: Alpine's (BusyBox, or GNU sed when installed), also where the catalog's uutils sed 0.3.0 is installed: that one gives wrong
+# answers without an error (s/\bfoo\b/X/, 2,4c text) and stops at /x/{s/a/b/} (tests/tools-compare.mjs).
+# Run at every boot by inksoc-uk-setup and by apk after a change of Alpine's packages. A link that is right is not written again.
+b=/bin/busybox; to=/usr/local/sbin
+f=inksoc-fast; [ -x /usr/lib/inksoc/inkfast ] && f=/usr/lib/inksoc/inkfast
+link() { [ -L $to/$2 ] && [ "$($b readlink $to/$2)" = "$1" ] || $b ln -sfn "$1" $to/$2; }
+for n in awk diff cmp diff3 sdiff; do
+  p=diffutils; [ $n = awk ] && p=gawk
+  t=$f
+  if $b grep -qx $p /etc/apk/world 2>/dev/null; then
+    case $($b readlink -f /usr/bin/$n) in ''|*/busybox|*mawk*) ;; *) [ -x /usr/bin/$n ] && t=/usr/bin/$n ;; esac
+  fi
+  link $t $n
+done
+link /bin/sed sed
