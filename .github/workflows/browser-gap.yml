@@ -24,17 +24,17 @@ jobs:
         run: |
           timeout 120 curl -fsSL --retry 3 -o $RUNNER_TEMP/lua.tgz https://www.lua.org/ftp/lua-5.4.6.tar.gz
           printf 'FROM alpine:3.24\nRUN apk add -q git python3 sqlite clang diffutils\n' | docker build -q -t gap-native -
-      - name: WebKit
-        timeout-minutes: 15
-        run: |
-          mkdir -p $RUNNER_TEMP/pw && cd $RUNNER_TEMP/pw
-          npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit
+      - name: Playwright 1.65.1 (WebKit)
+        timeout-minutes: 12
+        uses: ./.github/actions/playwright
+        with:
+          browsers: webkit
       - name: realbench, native and in WebKit, in turns
         env:
           LUA_TGZ: '${{ runner.temp }}/lua.tgz'
           ROUNDS: "${{ inputs.rounds || '5' }}"
           NATIVE: 'docker run --rm -v $RB:/rb:ro -v $LUA_TGZ:/lua.tgz:ro -e REALBENCH_TGZ=/lua.tgz gap-native sh /rb'
           BROWSERS: >-
-            webkit=webkit:${{ runner.temp }}/pw/node_modules/playwright/index.mjs
-            webkit-plain=webkit+plain:${{ runner.temp }}/pw/node_modules/playwright/index.mjs
+            webkit=webkit:${{ github.workspace }}/node_modules/playwright/index.mjs
+            webkit-plain=webkit+plain:${{ github.workspace }}/node_modules/playwright/index.mjs
         run: timeout 4800 node tests/browser-gap.mjs

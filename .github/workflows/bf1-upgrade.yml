@@ -36,10 +36,11 @@ jobs:
           timeout 120 curl -fsSL --retry 3 -o tests/sed.wasm "$(printf '%s' "$e" | cut -f2)"
           echo "$(printf '%s' "$e" | cut -f3)  tests/sed.wasm" | sha256sum -c
       - name: Playwright
-        timeout-minutes: 8
-        run: |
-          if [ ${{ matrix.browser }} = webkit ]; then v=1.65.1; else v=1.55.0; fi
-          timeout 400 sh -c "npm i -s --no-save --no-package-lock playwright@$v && npx playwright install --with-deps ${{ matrix.browser }}"
+        timeout-minutes: 12
+        uses: ./.github/actions/playwright
+        with:
+          version: ${{ matrix.browser == 'webkit' && '1.65.1' || '1.55.0' }}
+          browsers: ${{ matrix.browser }}
       - name: Upgrade test [${{ matrix.browser }}]
         timeout-minutes: 30
         env:
