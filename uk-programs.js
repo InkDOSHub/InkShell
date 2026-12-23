@@ -5,8 +5,8 @@ import { mirrorFetch, KERNEL, DISTRO, CONSOLE_USER } from './uk-env.js?v=2';
 const OVERLAY = new URL('overlay.tar?v=198', location.href).href;
 const MIRROR_TXT = new URL('catalog/mirror.txt?v=10', location.href).href;
 
-/* what answers the programs' calls: loaded while Linux is being set up for them, not before the prompt */
-const loadBridge = () => import('./inkwasi.js?v=67');
+/* what answers the programs' calls: nothing before the kernel waits for it, and unkernel.js asks for it while the kernel comes */
+export const loadBridge = () => import('./inkwasi.js?v=67');
 
 /* item M11d: catalog/mirror.txt (SHA256 TAB SIZE TAB PATH) -> Map sha256 -> { size, url }; its text goes to the guest */
 async function mirrorList() {
