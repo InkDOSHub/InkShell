@@ -13,7 +13,8 @@ with no permissions, `unzip`, `tar`, `patch` and `gzip` lost the 755 of a script
   its first moment. The umask goes to Linux only before a call that uses it.
 - **File times:** `fd_filestat_set_times` and `path_filestat_set_times` are real (`wasi-paths.js`). No program is rebuilt for them.
 - **Guest stub:** `tools/inkwasi/inkwasi.c` has the system calls, so `overlay.tar` changed.
-- **Programs** take part when linked with `$MODES` (`tools/wasm-tools/build.sh`): `zip`, `unzip`, `patch`, `tar`, `gzip`, `bzip2`, `zstd`, `xz`, `git`.
+- **Programs** take part when linked with `$MODES` (`tools/wasm-tools/build.sh`): `zip`, `unzip`, `patch`, `tar`, `gzip`, `bzip2`, `zstd`, `xz`, `git`,
+  `python3`.
 - `unzip` reads "no permission bits at all" from a Unix archive as "use the default": archives made by our old `zip` look like that.
 - An old page or stub with a new program, and a new page with an old program: modes as before the change, no error.
 
@@ -31,7 +32,7 @@ set and given back around every file.
 
 ## Test
 
-`tests/lost-modes.mjs` (workflow `lost-modes`): 39 checks, as root and as a normal user. On the page and programs from before: 0 pass.
+`tests/lost-modes.mjs` (workflow `lost-modes`): 41 checks, as root and as a normal user. On the page and programs from before: 0 pass.
 A rebuild: `sh tools/wasm-tools/build.sh zip` with `WASI_SDK`, `WORK`, `OUT`; give `$OUT` as the second argument of the test.
 
 ## git
@@ -42,6 +43,22 @@ terminal is root, and they worked before. The link `git-upload-pack` makes `git 
 the native git (it wants a second process with a pipe). 1,000 small files, median of 5, ms, before and now: `add` 2,810 and 2,780,
 `commit` 460 and 460, `status` 120 and 120, `clone` 3,299 and 2,930.
 
+## python3
+
+CPython is configured with `compat/modes.c` already linked (`b_python3`), so `os` gains `chown`, `fchown`, `lchown`, `fchmod`, `getuid`,
+`geteuid`, `getgid` and `getegid`, and `shutil`, `tarfile`, `zipfile` and `tempfile` keep modes with no change of their own. The library
+inside the program (wasi-vfs) gives open files numbers of its own; `page_fd()` finds the page's number by device and inode.
+
+| ms, median, smaller is better (guest under Node) | before | now |
+|---|---|---|
+| start | 122 | 134 |
+| 5,000 `os.stat` | 462 | 486 |
+| 1,000 files written | 2,132 | 2,179 |
+| imports | 341 | 359 |
+
+`pip install`, `pip uninstall`, `venv`, `sqlite3` and `zipfile` give the same output as before, as root and as a normal user.
+
 ## Left
 
-`python3` (`$MODES` on its link line), and `sed -i`, which loses the owner.
+`python3-sci` gets it at its next build. `sed -i` loses the owner. `os.access(file, os.X_OK)` still always says yes, and a refused call
+has WASI's number (63) in `PermissionError.errno`, not Linux's.
