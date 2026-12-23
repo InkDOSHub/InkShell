@@ -28,6 +28,13 @@ jobs:
           - { browser: webkit, q: 'net=0', big: '500', ui: '0', one: '1', rep: 4 }
           - { browser: webkit, q: '', big: '0', ui: '1' }
           - { browser: chromium, q: 'net=0&swapdisk=1&dataopfs=1', big: '0', ui: '1' }
+          # JIT2-SESSION: the other engine, and a session saved by one and opened with the other (it keeps the one that saved it)
+          - { browser: webkit, q: 'net=0&jit2=1', big: '0', ui: '1' }
+          - { browser: webkit, q: 'net=0&jit2=1', big: '500', ui: '1', rep: 1 }
+          - { browser: webkit, q: 'net=0&jit2=1', big: '500', ui: '0', one: '1', rep: 2 }
+          - { browser: webkit, q: 'net=0', q2: 'net=0&jit2=1', big: '0', ui: '1' }
+          - { browser: webkit, q: 'net=0&jit2=1', q2: 'net=0', big: '0', ui: '1' }
+          - { browser: chromium, q: 'net=0&swapdisk=1&dataopfs=1&jit2=1', big: '0', ui: '1' }
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -43,6 +50,7 @@ jobs:
         env:
           BROWSER: ${{ matrix.browser }}
           Q: ${{ matrix.q }}
+          Q2: ${{ matrix.q2 }}
           BIG: ${{ matrix.big }}
           UI: ${{ matrix.ui }}
           ONE: ${{ matrix.one }}

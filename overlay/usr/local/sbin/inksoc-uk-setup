@@ -20,7 +20,7 @@ if [ -n "$D" ]; then
   done
   # one list: each command is copied and made executable (a name missing here is not installed in the guest)
   for f in apk pip pip3 openssl inkvideo bench xbench realbench inkmenu memtest roomtest inkcheck dl js wget inksh open get pbcopy pbpaste say caffeinate md5 shasum sw_vers ditto brew softwareupdate mdfind sips textutil afplay networkQuality defaults plutil xattr pmset ping diskutil networksetup qlmanage osascript screencapture man inksoc-help; do cp "$D/usr/local/bin/$f" /usr/local/bin/ && chmod 755 "/usr/local/bin/$f"; done
-  cp "$D/usr/local/libexec/clang-driver" "$D/usr/local/libexec/inksoc-tls" "$D/usr/local/libexec/inkvideo-webcodecs" "$D/usr/local/libexec/inksoc-curl-first" /usr/local/libexec/
+  cp "$D/usr/local/libexec/clang-driver" "$D/usr/local/libexec/inksoc-tls" "$D/usr/local/libexec/inkvideo-webcodecs" "$D/usr/local/libexec/inksoc-curl-first" "$D/usr/local/libexec/inksoc-first-use" /usr/local/libexec/
   cp "$D/usr/local/libexec/inksoc-net" /usr/local/libexec/; cp "$D/usr/local/sbin/inksoc-net" /usr/local/sbin/
   cp "$D/usr/local/sbin/python3" "$D/usr/local/sbin/python" "$D/usr/local/sbin/inksoc-preinstall" /usr/local/sbin/ # PY-AUTO, PREINSTALL
   chmod 755 /usr/local/libexec/inksoc-net /usr/local/sbin/inksoc-net /usr/local/sbin/python3 /usr/local/sbin/python /usr/local/sbin/inksoc-preinstall
@@ -29,7 +29,7 @@ if [ -n "$D" ]; then
   cp "$D/usr/lib/inksoc/inkfast" /usr/lib/inksoc/inkfast && chmod 755 /usr/lib/inksoc/inkfast # FAST-DISPATCH
   cp "$D/usr/lib/inksoc/dash.wasm" /usr/lib/inksoc/dash.wasm # item SH-DEFAULT: dash, shipped here so /bin/sh needs no network
   cmp -s "$D/usr/lib/inksoc/libkwfast.so" /usr/lib/inksoc/libkwfast.so || cp "$D/usr/lib/inksoc/libkwfast.so" /usr/lib/inksoc/libkwfast.so # VK-MEMCMP (profile LD_PRELOAD)
-  chmod 755 /usr/local/libexec/inksoc-curl-first /usr/local/libexec/inkvideo-webcodecs /usr/local/libexec/clang-driver /usr/local/libexec/inksoc-tls /usr/local/sbin/inksoc-uk-setup /usr/lib/inksoc/inkwasi
+  chmod 755 /usr/local/libexec/inksoc-curl-first /usr/local/libexec/inksoc-first-use /usr/local/libexec/inkvideo-webcodecs /usr/local/libexec/clang-driver /usr/local/libexec/inksoc-tls /usr/local/sbin/inksoc-uk-setup /usr/lib/inksoc/inkwasi
 fi
 # item STALE-DASH: "apk add dash" used to put a copy in /usr/local/bin, before /usr/bin on PATH, so a device kept that first build
 # for every "dash" by name (owner's iPhone 12/12: a dash of 8/12, without DASH-SUB2). The catalog entry is now /usr/bin/dash (the
@@ -75,6 +75,12 @@ for l in /var/cache/kw-apk/*.cmds; do { [ -f "$l" ] && [ "$(wc -l < "$l")" -le 1
 # CURL-FIRST: unkernel's small curl script (needs Alpine's curl for -I, -L...) -> ours: installs the catalog curl on first use
 c=/usr/local/bin/curl
 if [ -f $c ] && [ -x /usr/local/libexec/inksoc-curl-first ] && head -n 2 $c | grep -q '^real=/usr/bin/curl'; then cp /usr/local/libexec/inksoc-curl-first $c && chmod 755 $c; fi
+# FIRST-USE: these install themselves the first time they run, also inside a script (see the file)
+if [ -d /usr/lib/kw/bin ] && [ -x /usr/local/libexec/inksoc-first-use ]; then
+  for n in cc c++ clang clang++ ssh scp sftp ssh-keygen rsync zsh htop rc-service rc-update rc-status; do
+    [ -L /usr/lib/kw/bin/$n ] || ln -s /usr/local/libexec/inksoc-first-use /usr/lib/kw/bin/$n
+  done
+fi
 b=/proc/sys/fs/binfmt_misc
 [ -e $b/register ] || mount -t binfmt_misc binfmt_misc $b
 [ -e $b/wasi ] && echo -1 > $b/wasi

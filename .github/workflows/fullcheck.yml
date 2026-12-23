@@ -1,0 +1,108 @@
+name: FULL-CHECK every page test and benchmark on both browsers and both engines, with a soak
+# Item FULLCHECK-PREP (docs/FULLCHECK.md). By hand only, 00h-07h Sao Paulo (docs/MANAGERS.md, CI budget): at most 8 jobs at once.
+# Each job runs its tests once per page query on the same machine (tests/fullcheck.mjs) and proves which engine ran (tests/page-q.mjs).
+# A pull request that changes these files runs one short test through it (help-man, both browsers).
+on:
+  pull_request:
+    paths: ['.github/workflows/fullcheck.yml', 'tests/fullcheck.mjs', 'tests/page-q.mjs']
+  workflow_dispatch:
+    inputs:
+      groups: { description: 'soak node cts base disk compat-score realbench-ci term prog net snap gfx, or one test (empty = all)', default: '' }
+      queries: { description: 'page queries, space between, the first is the reference', default: 'default jit2=1' }
+      soak_minutes: { description: 'soak length per browser and engine (min)', default: '45' }
+permissions: { contents: read }
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: fullcheck-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs: { jobs: '${{ steps.p.outputs.jobs }}' }
+    steps:
+      - uses: actions/checkout@v5
+      - id: p
+        env: { PLAN: '1', ONLY: "${{ github.event_name == 'pull_request' && 'help-man' || inputs.groups }}", QUERIES: "${{ inputs.queries || 'default jit2=1' }}" }
+        run: set -o pipefail; node tests/fullcheck.mjs | tee plan.json && echo "jobs=$(cat plan.json)" >> "$GITHUB_OUTPUT"
+  check:
+    needs: plan
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix: { include: '${{ fromJSON(needs.plan.outputs.jobs) }}' }
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v5
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: unkernel from npm (the catalog tests under Node)
+        if: matrix.browser == 'node'
+        run: |
+          V=$(sed -n 's/^ *UK_VERSION: *//p' .github/workflows/as3a-tools.yml); npm i --no-audit --no-fund --no-save --no-package-lock "unkernel@$V" && cmp node_modules/unkernel/dist/unkernel.wasm vendor/unkernel/unkernel.wasm
+      - name: Playwright 1.65.1
+        if: matrix.browser != 'node'
+        timeout-minutes: 12
+        uses: ./.github/actions/playwright
+        with:
+          browsers: ${{ matrix.browser }}
+          packages: ws
+          xvfb: true
+      - run: lscpu | grep 'Model name'
+      - name: files the tests need (catalog programs with their sha256)
+        timeout-minutes: 10
+        run: |
+          get() { e=$(awk -F '\t' -v n="$1" '$1 == n' overlay/etc/inksoc/wasm-catalog); timeout 200 curl -fsSL --retry 3 -o "$2" "$(printf '%s' "$e" | cut -f2)"; echo "$(printf '%s' "$e" | cut -f3)  $2" | sha256sum -c; }
+          case '${{ matrix.items }}' in # a single test that needs one of these: run its group
+            base) get jq tests/jq.wasm; get sed tests/sed.wasm ;;
+            disk) get hashtools "$RUNNER_TEMP/hashsum.wasm" ;;
+            prog) sudo apt-get install -y -qq ffmpeg >/dev/null; get ffmpeg tests/ffmpeg.wasm
+              ffmpeg -v error -f lavfi -i testsrc2=size=1920x1080:rate=30 -f lavfi -i sine=frequency=440 -t 30 -c:v libx264 -preset fast -pix_fmt yuv420p -c:a aac -shortest tests/v.mp4 ;;
+            realbench-ci) timeout 120 curl -fsSL --retry 3 -o "$RUNNER_TEMP/lua.tgz" https://www.lua.org/ftp/lua-5.4.6.tar.gz
+              docker run --rm -v "$PWD/overlay/usr/local/bin/realbench:/rb:ro" -v "$RUNNER_TEMP:/w" alpine:3.24 sh -c 'apk add -q git python3 sqlite clang diffutils >/dev/null && REALBENCH_TGZ=/w/lua.tgz sh /rb' | tee "$RUNNER_TEMP/native.txt" ;;
+          esac
+      - name: ${{ matrix.name }}
+        timeout-minutes: 310
+        env:
+          BROWSER: ${{ matrix.browser }}
+          QUERIES: ${{ matrix.queries }}
+          REPS: ${{ matrix.reps }}
+          SOAK_MIN: ${{ inputs.soak_minutes }}
+          HASHSUM: ${{ runner.temp }}/hashsum.wasm
+          LUA_TGZ: ${{ runner.temp }}/lua.tgz
+          NATIVE_RB: ${{ runner.temp }}/native.txt
+        run: ${{ matrix.browser != 'node' && 'xvfb-run -a -s "-screen 0 1280x1024x24"' || '' }} node tests/fullcheck.mjs ${{ matrix.items }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'fullcheck-${{ strategy.job-index }}', path: fullcheck-logs, retention-days: 30 }
+  native-arm: # realbench without InkShell on an arm64 machine: the page's guest is arm64 too, and so are iPhone and iPad
+    if: ${{ github.event_name == 'pull_request' || inputs.groups == '' || contains(inputs.groups, 'realbench-ci') }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - name: realbench in an Alpine container, 3 rounds
+        run: |
+          lscpu | grep 'Model name'
+          timeout 120 curl -fsSL --retry 3 -o "$RUNNER_TEMP/lua.tgz" https://www.lua.org/ftp/lua-5.4.6.tar.gz
+          docker run --rm -v "$PWD/overlay/usr/local/bin/realbench:/rb:ro" -v "$RUNNER_TEMP:/w" alpine:3.24 sh -c \
+            'apk add -q git python3 sqlite clang diffutils >/dev/null; for r in 1 2 3; do REALBENCH_TGZ=/w/lua.tgz sh /rb; done' > native.txt
+          { echo '=== SUMMARY ==='; echo 'realbench native on arm64, ms, 3 rounds (smaller is better); do not compare with an x86 runner'
+            grep '^REALBENCH v2' native.txt; } | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$(grep -c 'ok=10/10' native.txt)" = 3 ]
+  report:
+    needs: check
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v5
+        with: { pattern: 'fullcheck-*', path: all }
+      - name: one page with every job's summary
+        run: |
+          cat all/*/summary-*.txt | grep -v '^=== SUMMARY' > all.txt
+          { echo '=== SUMMARY ==='; cat all.txt; echo "FULL-CHECK: $(grep -c '^RESULT OK' all.txt) job(s) green, $(grep -c '^RESULT FAIL' all.txt) red"; } | tee r.txt
+          { echo '```'; cat r.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          ! grep -q '^RESULT FAIL' all.txt
