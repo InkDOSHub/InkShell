@@ -42,16 +42,24 @@ export const NR = Object.freeze({
   ftruncate: 77,
   getcwd: 79,
   chdir: 80,
+  fchmod: 91,
+  fchown: 93,
+  umask: 95,
+  geteuid: 107,
+  getegid: 108,
   getdents: 217,
   exitGroup: 231,
   openat: 257,
   mkdirat: 258,
+  fchownat: 260,
   fstatat: 262,
   unlinkat: 263,
   renameat: 264,
   linkat: 265,
   symlinkat: 266,
   readlinkat: 267,
+  fchmodat: 268,
+  utimensat: 280,
   dup3: 292,
   pipe2: 293,
   statMany: 1000,
@@ -424,7 +432,7 @@ export function forgetLinuxFd(run, lfd) {
 
 // calls that change no stat (close: only that fd's entries go; openat: only when it opens to write); 4 stat, 6 lstat, 21 access,
 // 269 faccessat and 332 statx are not made here today
-const SAFE = new Set([0, 3, 4, 5, 6, 7, 8, 16, 17, 21, 35, 72, 79, 217, 257, 262, 1000, 1002, 1003, 267, 269, 332]);
+const SAFE = new Set([0, 3, 4, 5, 6, 7, 8, 16, 17, 21, 35, 72, 79, 95, 107, 108, 217, 257, 262, 1000, 1002, 1003, 267, 269, 332]);
 export function clearStats(run) {
   if (run.stats.size) run.stats.clear();
 }

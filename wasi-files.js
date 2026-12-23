@@ -308,7 +308,6 @@ export const fileCalls = (run) => ({
   fd_fdstat_set_flags: (fd, f) => fdFdstatSetFlags(run, fd, f),
   fd_fdstat_set_rights: () => 0,
   fd_filestat_set_size: (fd, n) => fdFilestatSetSize(run, fd, n),
-  fd_filestat_set_times: () => 0,
   fd_prestat_get: (fd, p) => fdPrestatGet(run, fd, p),
   fd_prestat_dir_name: (fd, p, n) => fdPrestatDirName(run, fd, p, n),
   fd_renumber: (a, b) => fdRenumber(run, a, b),

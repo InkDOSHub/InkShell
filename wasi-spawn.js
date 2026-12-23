@@ -12,6 +12,9 @@
 //   {"op":"seekfd"} -> {"fd":FD} (the one of the last seek, told once)
 //   {"op":"dup","fd":N,"min":M} / {"op":"dup2","from":A,"to":B} -> {"fd":N}
 //   {"op":"pipe"} -> {"r":FD,"w":FD}
+//   {"op":"chmod","fd":FD,"path":"x","mode":493} -> {"r":0} (path = on the folder FD, as path_open; without it: the file FD)
+//   {"op":"chown","fd":FD,"path":"x","uid":U,"gid":G,"nofollow":true} -> {"r":0}
+//   {"op":"ids"} -> {"uid":U,"gid":G} / {"op":"umask","mask":18} -> {"mask":the one before} (without "mask": only told)
 //   errors: {"error":WASI errno,"msg":"..."}
 // A new request goes in REQUESTS below.
 import {
@@ -27,6 +30,7 @@ import {
   sys,
   textAt,
 } from './wasi-linux.js?v=3';
+import { setMode, setOwner } from './wasi-paths.js?v=3';
 
 const failed = (r, msg) => ({ error: errno(r), msg });
 const O_CLOEXEC = 0x80000;
@@ -326,6 +330,22 @@ function pipe(run) {
   return { r: rd, w: wr };
 }
 
+// LOST-MODES: permissions and owner, which WASI has no calls for. ENOSYS (52) = an older stub: the program does without
+const fileOf = (q) => ({ fd: q.fd | 0, path: q.path === undefined ? undefined : String(q.path) });
+const changed = (r, name) => (r < 0 ? failed(r, name) : { r: 0 });
+const chmod = (run, q) => changed(setMode(run, fileOf(q), q.mode | 0), 'chmod');
+const chown = (run, q) => changed(setOwner(run, fileOf(q), q.uid | 0, q.gid | 0, q.nofollow === true), 'chown');
+function ids(run) {
+  const { r } = sys(run, NR.geteuid, [0]);
+  return r < 0 ? failed(r, 'ids') : { uid: r, gid: sys(run, NR.getegid, [0]).r };
+}
+function umask(run, q) {
+  const { r } = sys(run, NR.umask, [q.mask === undefined ? 0o77 : q.mask & 0o777]);
+  if (r < 0) return failed(r, 'umask');
+  if (q.mask === undefined) sys(run, NR.umask, [r]);
+  return { mask: r };
+}
+
 const REQUESTS = new Map([
   ['spawn', spawnCall],
   ['wait', wait],
@@ -335,6 +355,10 @@ const REQUESTS = new Map([
   ['dup', dup],
   ['dup2', dup2],
   ['pipe', pipe],
+  ['chmod', chmod],
+  ['chown', chown],
+  ['ids', ids],
+  ['umask', umask],
 ]);
 
 function answerRequest(run, line) {

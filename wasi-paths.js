@@ -1,5 +1,5 @@
 // What: WASI calls that take a path: open, rename, remove, links.
-// Never: answer path_filestat_get (wasi-stats.js does).
+// Never: answer path_filestat_get (wasi-stats.js does), or call a change done that Linux refused.
 // The WASI calls of a WebAssembly program (wasi.js) that take a path: open, rename, remove, links; and which folder a path
 // starts from ("Folders" at the top of wasi.js). path_filestat_get is in wasi-stats.js.
 import {
@@ -14,6 +14,7 @@ import {
   folderFd,
   ftype,
   kindOf,
+  linuxFd,
   newFd,
   sys,
   textAt,
@@ -388,6 +389,51 @@ function remove(run, fd, p, n, flags) {
   return result(pathCall(run, NR.unlinkat, fd, p, n, [flags]).r);
 }
 
+// ---- Permissions, owner and times ----
+
+// LOST-MODES: these answered "done" and did nothing. The program's own process makes the call, so Linux decides who may and its error
+// goes back. `at` = { fd } an open file, or { fd, path } a path on a folder. A stub without the call answers ENOSYS (NO_CALL).
+function change(run, at, nrFd, nrPath, args, end = [], more = new Uint8Array(0)) {
+  for (const k of run.kinds.values()) k.st = undefined; // the fstat answers kept with open files
+  if (at.path === undefined) {
+    const lfd = linuxFd(run, at.fd);
+    return lfd == null ? -9 : sys(run, nrFd, [lfd, ...args], more).r;
+  }
+  const lfd = pathFd(run, at.fd, at.path);
+  return lfd == null ? -9 : sys(run, nrPath, [lfd, run.base, ...args, ...end], twoPaths(cstr(at.path), more)).r;
+}
+/** chmod: the Linux result. */
+export const setMode = (run, at, mode) => change(run, at, NR.fchmod, NR.fchmodat, [mode & 0o7777]);
+/** chown, lchown (noFollow): the Linux result; -1 = leave that one. */
+export const setOwner = (run, at, uid, gid, noFollow) =>
+  change(run, at, NR.fchown, NR.fchownat, [uid, gid], [noFollow ? 0x100 : 0]);
+
+/** The two struct timespec of a WASI set_times call: 1, 4 = this time (access, change); 2, 8 = now; none = leave it. */
+function timesOf(atime, mtime, flags) {
+  const b = new Uint8Array(32),
+    v = new DataView(b.buffer);
+  for (const [at, ns, f] of [
+    [0, atime, flags & 3],
+    [16, mtime, (flags >> 2) & 3],
+  ]) {
+    v.setBigInt64(at, f === 1 ? BigInt.asIntN(64, ns) / 1000000000n : 0n, true);
+    v.setBigInt64(at + 8, f === 1 ? BigInt.asIntN(64, ns) % 1000000000n : f ? 0x3fffffffn : 0x3ffffffen, true);
+  }
+  return b;
+}
+const done = (r) => (r === NO_CALL ? 0 : result(r)); // an older stub: as before
+function fdSetTimes(run, fd, atime, mtime, flags) {
+  const lfd = linuxFd(run, fd);
+  if (lfd == null) return run.channels.has(fd) ? 0 : 8;
+  for (const k of run.kinds.values()) k.st = undefined;
+  return done(sys(run, NR.utimensat, [lfd, 0, run.base, 0], timesOf(atime, mtime, flags)).r); // no path: the open file
+}
+function pathSetTimes(run, fd, lookup, p, n, ...times) {
+  const at = { fd, path: textAt(run, p, n) };
+  const r = change(run, at, 0, NR.utimensat, [run.base + 4096], [lookup & 1 ? 0 : 0x100], timesOf(...times));
+  return done(r);
+}
+
 // ---- a-Shell's own folder calls (see systemCalls in wasi-system.js) ----
 
 // a-Shell's wasi-libc (holzschu/wasi-libc, programs of github.com/holzschu/a-Shell-commands) replaces getcwd/chdir/fchdir/system
@@ -423,7 +469,8 @@ function ashellChdir(run, p, n) {
 export const pathCalls = (run) => ({
   path_open: (fd, lookup, p, n, oflags, rights, _inheriting, fdflags, fdp) =>
     pathOpen(run, fd, lookup, p, n, oflags, rights, fdflags, fdp),
-  path_filestat_set_times: () => 0,
+  path_filestat_set_times: (fd, lookup, p, n, at, mt, flags) => pathSetTimes(run, fd, lookup, p, n, at, mt, flags),
+  fd_filestat_set_times: (fd, at, mt, flags) => fdSetTimes(run, fd, at, mt, flags),
   path_create_directory: (fd, p, n) => result(pathCall(run, NR.mkdirat, fd, p, n, [0o777]).r),
   path_unlink_file: (fd, p, n) => remove(run, fd, p, n, 0),
   path_remove_directory: (fd, p, n) => remove(run, fd, p, n, 0x200),

@@ -23,6 +23,10 @@ SJLJ="-mllvm -wasm-enable-sjlj -mllvm -wasm-use-legacy-eh=false" # setjmp/longjm
 # wasi-libc links its working-directory support (__wasilibc_cwd, cwd-relative path lookup) only when the program
 # references chdir/getcwd; force it so every tool resolves relative paths against the cwd that wasi.js sets
 CWDL="-Wl,--undefined=chdir"
+# LOST-MODES: link line of a program whose files keep their permissions (compat/modes.c; with -lcompat)
+MODES="-Wl"
+for f in fstat __wasilibc_nocwd_fstatat __wasi_fd_filestat_get __wasi_path_filestat_get chmod fchmod fchmodat chown lchown fchown fchownat \
+  getuid geteuid getgid getegid umask; do MODES="$MODES,--wrap=$f"; done
 STACK="-Wl,-z,stack-size=8388608 $CWDL" # every tool's link line has $STACK
 
 ZLIB=1.3.1 PNG=1.6.44 JPEG=3.0.4 FFMPEG=5.1.9 MAGICK=7.1.1-41 QPDF=11.9.1 SEVENZIP=24.08
@@ -48,7 +52,8 @@ dl() { # tarball url, dir name: download and unpack once into $WORK/dir; the tar
 compat() { # stub headers + libcompat.a for what WASI lacks (sys/wait.h, pwd.h, fork/exec/popen...)
   [ -f "$P/lib/libcompat.a" ] && return 0
   mkdir -p "$P/lib" "$P/compat"; cp -r "$here/compat/include/." "$P/compat/"
-  $CC -O2 -I"$P/compat" -c "$here/compat/compat.c" -o "$WORK/compat.o" && $AR rcs "$P/lib/libcompat.a" "$WORK/compat.o"
+  $CC -O2 -I"$P/compat" -c "$here/compat/compat.c" -o "$WORK/compat.o" && $CC -O2 -c "$here/compat/modes.c" -o "$WORK/modes.o"
+  $AR rcs "$P/lib/libcompat.a" "$WORK/compat.o" "$WORK/modes.o"
 }
 
 zlib() {
@@ -181,7 +186,7 @@ b_zip() { # Info-ZIP zip 3.0 (Debian's copy of the upstream tarball), no bzip2; 
   compat; dl "http://deb.debian.org/debian/pool/main/z/zip/zip_$ZIP.orig.tar.gz" zip
   (cd "$WORK/zip" && $CC -O2 $EMU -I"$P/compat" -include compat.h $IZ -I. -DHAVE_DIRENT_H -DNO_BZIP2_SUPPORT -DZIP64_SUPPORT -DNO_ASM -DUIDGID_NOT_16BIT \
     zip.c zipfile.c zipup.c fileio.c util.c globals.c crypt.c ttyio.c crc32.c zbz2err.c deflate.c trees.c unix/unix.c \
-    -o "$OUT/zip.wasm" -L"$P/lib" -lcompat $EMUL $STACK)
+    -o "$OUT/zip.wasm" -L"$P/lib" -lcompat $EMUL $MODES $STACK)
 }
 
 b_unzip() { # Info-ZIP unzip 6.0 (Debian's copy of the upstream tarball) with Debian's security fixes, no bzip2; times are UTC (no time zones); its ztimbuf has the layout of struct utimbuf
@@ -193,9 +198,23 @@ b_unzip() { # Info-ZIP unzip 6.0 (Debian's copy of the upstream tarball) with De
     touch "$WORK/unzip/.patched"; tar -czf "$OUT/src-unzip-$UNZIP-debian-patches.tar.gz" -C "$here/patches" unzip
   fi
   sed -i 's/^    m_time += timezone; /    m_time += 0; /' "$WORK/unzip/fileio.c"
-  (cd "$WORK/unzip" && $CC -O2 $EMU -I"$P/compat" -include compat.h $IZ -I. -DDIRENT -DNO_LCHMOD -DDATE_FORMAT=DF_YMD -Wno-error=incompatible-pointer-types \
+  # LOST-MODES: our zip up to wasm-tools-5 stored no permission bits at all (unx, mode 0): such an entry gets the default, not mode 0
+  python3 - "$WORK/unzip/unix/unix.c" << 'PY'
+import sys
+t = open(sys.argv[1]).read()
+if 'LOST-MODES' not in t:
+    a = '''            G.pInfo->file_attr = (unsigned)(tmp >> 16);
+            if (G.pInfo->file_attr == 0'''
+    assert t.count(a) == 1
+    t = t.replace(a, a.replace('            if (', '''            if (G.pInfo->hostnum == UNIX_ && !(G.pInfo->file_attr & 07777) && !S_ISLNK(G.pInfo->file_attr)) {
+                tmp &= ~(ulg)1; /* LOST-MODES: not read-only, that bit came from the missing mode */
+                r = TRUE;
+            } else if ('''))
+    open(sys.argv[1], 'w').write(t)
+PY
+  (cd "$WORK/unzip" && $CC -O2 $EMU -I"$P/compat" -include compat.h $IZ -I. -DDIRENT -DNO_LCHMOD -DIZ_HAVE_UXUIDGID -DDATE_FORMAT=DF_YMD -Wno-error=incompatible-pointer-types \
     unzip.c crc32.c crypt.c envargs.c explode.c extract.c fileio.c globals.c inflate.c list.c match.c process.c ttyio.c \
-    ubz2err.c unreduce.c unshrink.c zipinfo.c unix/unix.c -o "$OUT/unzip.wasm" -L"$P/lib" -lcompat $EMUL $STACK)
+    ubz2err.c unreduce.c unshrink.c zipinfo.c unix/unix.c -o "$OUT/unzip.wasm" -L"$P/lib" -lcompat $EMUL $MODES $STACK)
 }
 
 b_rg() { # ripgrep (Rust, wasm32-wasip1): one thread (WASI has none), no PCRE2
@@ -657,16 +676,12 @@ PY
 b_patch() { # GNU patch 2.8.1 (GPL-3.0-or-later; a separate catalog program, source release in the GitHub release): apply a diff; no NLS. Same WASI stubs as diffutils (dup/pipe/fchdir); gnulib opendirat renamed (it clashes with wasi-libc's).
   compat; dl "https://ftp.gnu.org/gnu/patch/patch-$PATCH.tar.xz" patch
   g=$WORK/patch
-  printf 'typedef unsigned long rlim_t;\nstruct rlimit { rlim_t rlim_cur; rlim_t rlim_max; };\n#define RLIMIT_NOFILE 7\n#define RLIM_INFINITY (~0UL)\nint dup(int);\nint dup2(int, int);\nint fchdir(int);\nint getdtablesize(void);\nint pipe(int[2]);\nint getrlimit(int, struct rlimit *);\n#define flockfile(f) ((void)0)\n#define funlockfile(f) ((void)0)\n' > "$g/ink_patch.h"
+  printf 'typedef unsigned long rlim_t;\nstruct rlimit { rlim_t rlim_cur; rlim_t rlim_max; };\n#define RLIMIT_NOFILE 7\n#define RLIM_INFINITY (~0UL)\nint dup(int);\nint dup2(int, int);\nint fchdir(int);\nint getdtablesize(void);\nint pipe(int[2]);\nint getrlimit(int, struct rlimit *);\nint fchownat(int, const char *, unsigned, unsigned, int);\n#define flockfile(f) ((void)0)\n#define funlockfile(f) ((void)0)\n' > "$g/ink_patch.h"
   # no COMPAT_CHMOD_OK: gnulib's rpl_chmod #undefs that macro and then calls chmod, which wasi-libc does provide
   # getrlimit: WASI has no rlimit. safe.c only uses it to size a dirfd cache and already falls back when it fails.
   printf '#include <errno.h>\n#include "ink_patch.h"\nint dup(int f) { (void)f; errno = ENOSYS; return -1; }\nint dup2(int f, int g) { (void)f; (void)g; errno = ENOSYS; return -1; }\nint fchdir(int f) { (void)f; errno = ENOSYS; return -1; }\nint getdtablesize(void) { return 1024; }\nint pipe(int p[2]) { (void)p; errno = ENOSYS; return -1; }\nint getrlimit(int r, struct rlimit *l) { (void)r; (void)l; errno = ENOSYS; return -1; }\n' > "$g/ink_patch.c"
   $CC -O2 -c "$g/ink_patch.c" -o "$g/ink_patch.o"
   sed -i "s/\\bopendirat\\b\\([^.]\\)/ink_opendirat\\1/g" "$g/lib/backupfile.c" "$g/lib/opendirat.c" "$g/lib/opendirat.h"
-  # WASI has no permission bits (fchmodat/fchmod are ENOSYS): patch's "set the permissions of the new file" step is a no-op that succeeds
-  sed -i 's/return fchmodat (dirfd, pathname, mode, 0);/(void) dirfd; (void) pathname; (void) mode; return 0;/' "$g/src/safe.c"
-  sed -i 's/(tofd < 0 ? safe_chmod (to, mode) : fchmod (tofd, mode)) < 0/(tofd < 0 ? safe_chmod (to, mode) : 0) < 0/' "$g/src/util.c"
-  grep -q "(void) dirfd; (void) pathname" "$g/src/safe.c" && grep -q "safe_chmod (to, mode) : 0" "$g/src/util.c"
   if [ -f "$g/lib/sigaction.c" ]; then
     sed -i 's/# error "Revisit the assumptions made in the sigaction module"/\/\* WASI defines SIGCHLD but has no sigaction: keep gnulib'\''s replacement. *\//' "$g/lib/sigaction.c"
   fi
@@ -683,7 +698,7 @@ if old not in t:
 else:
     p.write_text(t.replace(old, new, 1))
 PY
-  rm -rf "$g/b" && mkdir -p "$g/b" && (cd "$g/b" && CFLAGS="-O2 $EMU $SJLJ -I$P/compat -include $g/ink_patch.h" LDFLAGS="-L$P/lib $STACK" LIBS="$g/ink_patch.o -lcompat -lsetjmp $EMUL" \
+  rm -rf "$g/b" && mkdir -p "$g/b" && (cd "$g/b" && CFLAGS="-O2 $EMU $SJLJ -I$P/compat -include $g/ink_patch.h" LDFLAGS="-L$P/lib $MODES $STACK" LIBS="$g/ink_patch.o -lcompat -lsetjmp $EMUL" \
     ac_cv_func_fork_works=no ac_cv_func_vfork_works=no ac_cv_func_fchdir=yes ac_cv_func_getdtablesize=yes ac_cv_func_pipe=yes ac_cv_func_dup2=yes \
     gl_cv_func_fcntl_f_dupfd_cloexec=yes gl_cv_func_dup2_works=yes gl_cv_func_fdopendir_works=yes \
     gl_cv_func_strcasecmp_works=yes gl_cv_func_getopt_posix=yes \

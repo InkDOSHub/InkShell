@@ -27,7 +27,9 @@ import { normalPath, pathCall } from './wasi-paths.js?v=3';
 const BATCH = 256; // stats in one call, at most
 const dtype = { 1: 0, 2: 2, 4: 3, 6: 1, 8: 4, 10: 7, 12: 6 }; // Linux directory entry type -> WASI file type
 
-/** Writes a Linux struct stat (144 bytes) as a WASI filestat at `ptr`. */
+/** Writes a Linux struct stat (144 bytes) as a WASI filestat at `ptr`. LOST-MODES: WASI has no permissions and no owner; they go in
+ *  the 7 bytes that its filestat leaves unused: 1 (= they are there), then mode, uid, gid (16 bits each). Programs built with
+ *  tools/wasm-tools/compat/modes.c read them; others do not look. */
 function putStat(run, b, ptr) {
   const s = new DataView(b.buffer, b.byteOffset),
     d = dv(run);
@@ -35,7 +37,9 @@ function putStat(run, b, ptr) {
   d.setBigUint64(ptr, s.getBigUint64(0, true), true);
   d.setBigUint64(ptr + 8, s.getBigUint64(8, true), true);
   d.setUint8(ptr + 16, ftype(s.getUint32(24, true)));
-  for (let k = 17; k < 24; k++) d.setUint8(ptr + k, 0);
+  d.setUint8(ptr + 17, 1);
+  d.setUint16(ptr + 18, s.getUint32(24, true) & 0o7777, true);
+  for (const k of [0, 4]) d.setUint16(ptr + 20 + k / 2, Math.min(s.getUint32(28 + k, true), 65534), true);
   d.setBigUint64(ptr + 24, s.getBigUint64(16, true), true);
   d.setBigUint64(ptr + 32, s.getBigUint64(48, true), true);
   d.setBigUint64(ptr + 40, ns(72), true);
