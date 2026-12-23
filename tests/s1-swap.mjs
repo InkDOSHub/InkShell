@@ -1,4 +1,4 @@
-// S1/S2 (swap back, safe on iOS): with the kernel rebuilt with CONFIG_SWAP=y (item S2, vendor/unkernel/KERNEL), the page's
+// S1/S2 (swap back, safe on iOS): with a kernel that has CONFIG_SWAP=y, the page's
 // boot makes a swap file on the persistent data disk (inksoc-uk-setup) and sets vm.overcommit_memory=1. Proof:
 //   1. probe: /run/inksoc-swap, /proc/swaps, /proc/meminfo Swap*, overcommit, kernel;
 //   2. native python3 (apk add --native): touch MemTotal+256 MB of an anonymous mmap and map 5 GB virtual (touch 1 page per GB);

@@ -121,7 +121,6 @@ function showMachine() {
       saveUKP();
     },
   );
-  $('engine-sel').value = UKP.engine || '';
   $('swap-on').checked = swapOn();
   showSwap();
   $('net-on').checked = network !== 'off';
@@ -187,12 +186,6 @@ function swapEff() {
   if (last && last.wantMB) t += ` Last start: ${last.mb} MB (${last.why}).`;
   return t;
 }
-$('engine-sel').onchange = () => {
-  if ($('engine-sel').value) UKP.engine = $('engine-sel').value;
-  else delete UKP.engine;
-  saveUKP();
-  markDirty();
-}; // applies at the next start of Linux; a continued session keeps the engine that saved it
 $('swap-on').onchange = () => {
   UKP.swap = $('swap-on').checked;
   saveUKP();
@@ -240,7 +233,6 @@ const ukStart = () => {
     swap: swapOn(),
     swapGiB: swapGiB(),
     zram: zramOn(),
-    engine: UKP.engine, // none: the page's default (uk-env.js)
   };
 };
 
@@ -252,18 +244,11 @@ function showData() {
   $('erase').disabled = false;
 }
 showData();
-let engineVersion = '';
-function showEngine() {
-  const ran = window.__uk && window.__uk.engine;
-  if (engineVersion)
-    $('engine-text').textContent = $('about-engine').textContent =
-      `Running now: unkernel ${engineVersion}${ran ? ', ' + ran.toUpperCase() : ''} (Alpine Linux aarch64).`;
-}
 fetch('vendor/unkernel/VERSION')
   .then((r) => r.text())
   .then((v) => {
-    engineVersion = v.trim();
-    showEngine();
+    $('engine-text').textContent = $('about-engine').textContent =
+      `Running now: unkernel ${v.trim()}, JIT2 (Alpine Linux aarch64).`;
   })
   .catch(() => {});
 $('start').onclick = () => {
@@ -279,7 +264,6 @@ const openSettings = () => {
   showMem();
   showMachine();
   showData();
-  showEngine();
   $('start').hidden = !!w;
   $('apply').hidden = !(w && dirty);
   $('panel').hidden = false;
@@ -333,7 +317,6 @@ function stop(save) {
   });
 }
 $('i').onclick = () => {
-  showEngine();
   $('panel').hidden = true;
   $('about').hidden = false;
 };

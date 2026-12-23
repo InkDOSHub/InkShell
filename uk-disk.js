@@ -1,6 +1,6 @@
 /* The guest's disks in this browser's storage: /data (the saved files; moved from IndexedDB to OPFS once), the swap disk,
    how much space each may take, and the lock that gives /data to one tab at a time. */
-import { MiB, WEBKIT_UA } from './uk-env.js?v=5';
+import { MiB, WEBKIT_UA } from './uk-env.js?v=6';
 
 /* item S3: the swap disk. An SDK "data" disk in OPFS (kwdisk/inkswap<slot>-v1), N GiB + 1 MiB (the guest finds it by that size).
    The SDK's OPFS disk keeps 8 MiB extent files and at most 128 open; a write to an extent that is not open waits for an async
