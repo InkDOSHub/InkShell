@@ -29,7 +29,7 @@ import {
   newFd,
   sys,
   textAt,
-} from './wasi-linux.js?v=4';
+} from './wasi-linux.js?v=5';
 
 const failed = (r, msg) => ({ error: errno(r), msg });
 const O_CLOEXEC = 0x80000;

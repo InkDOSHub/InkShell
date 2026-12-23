@@ -2,8 +2,8 @@
 // Never: open or read files by path.
 // The WASI calls of a WebAssembly program (wasi.js) that are not about files: arguments, environment, clock, random numbers,
 // waiting (poll_oneoff), the terminal, the end.
-import { Exit, NR, cstr, dv, encoder, flushWrites, linuxFd, sys, u8 } from './wasi-linux.js?v=4';
-import { ashellSystem } from './wasi-spawn.js?v=4';
+import { Exit, NR, cstr, dv, encoder, flushWrites, linuxFd, sys, u8 } from './wasi-linux.js?v=5';
+import { ashellSystem } from './wasi-spawn.js?v=5';
 
 // ---- Arguments, environment ----
 

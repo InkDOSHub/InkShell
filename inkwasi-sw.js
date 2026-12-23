@@ -1,5 +1,5 @@
 // The way of inkwasi.js on a page that cannot share memory with Workers: the calls come through the service worker (sw.js).
-import { pack, unpack } from './wasi.js?v=67';
+import { pack, unpack } from './wasi.js?v=68';
 
 /** Runs `prog` in wasi-worker.js, its calls through the service worker to this host's BroadcastChannel (pages that are not isolated). */
 export function runViaServiceWorker(prog, start, srv) {

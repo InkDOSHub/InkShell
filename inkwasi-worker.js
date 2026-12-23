@@ -4,13 +4,13 @@
 // request over a SharedArrayBuffer to inkwasi.js, which has the guest process (inkwasi) make it.
 // all files at once, not one after the other: this Worker starts with every program
 import './wasi-files.js?v=4';
-import './wasi-linux.js?v=4';
+import './wasi-linux.js?v=5';
 import './wasi-module.js?v=2';
-import './wasi-paths.js?v=4';
-import './wasi-spawn.js?v=4';
+import './wasi-paths.js?v=5';
+import './wasi-spawn.js?v=5';
 import './wasi-stats.js?v=4';
 import './wasi-system.js?v=4';
-import { runModule, parseInfo, Exit } from './wasi.js?v=67';
+import { runModule, parseInfo, Exit } from './wasi.js?v=68';
 
 const node =
   typeof process !== 'undefined' && !!(process.versions && process.versions.node) && typeof self === 'undefined';
