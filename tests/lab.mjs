@@ -40,7 +40,7 @@ const MIR = PORT + 100,
 // test only (CASE=each): the page may use the local ws:// relay, the lab's addresses name it, and the guest's apk reads the mirror
 // (/x/HOST/... on the mirror = https://HOST/..., for the catalog's programs that are not on this site, such as clang)
 const EDIT = {
-  '/unkernel.js': [
+  '/uk-relay.js': [
     "u.protocol !== 'wss:' || !u.hostname",
     "(u.protocol !== 'wss:' && !(u.protocol === 'ws:' && u.hostname === 'localhost')) || !u.hostname",
   ],

@@ -1371,7 +1371,25 @@
 <script src="vendor/xterm-addon-web-links.js?v=1"></script>
 <script src="vendor/xterm-addon-search.js?v=1"></script>
 <script src="roomlab.js?v=5"></script>
-<script src="app.js?v=501"></script>
+<!-- The page's own code: plain scripts that share their top-level names, so the order matters. app.js is last: it starts Linux. -->
+<script src="app/lab-store.js?v=1"></script>
+<script src="app/terminal.js?v=1"></script>
+<script src="app/memory-plan.js?v=1"></script>
+<script src="app/start-safety.js?v=1"></script>
+<script src="app/settings.js?v=1"></script>
+<script src="app/self-test.js?v=1"></script>
+<script src="app/update.js?v=1"></script>
+<script src="app/erase.js?v=1"></script>
+<script src="app/notices.js?v=1"></script>
+<script src="app/keys.js?v=1"></script>
+<script src="app/file-transfer.js?v=1"></script>
+<script src="app/files.js?v=1"></script>
+<script src="app/mac-commands.js?v=1"></script>
+<script src="app/roomtest.js?v=1"></script>
+<script src="app/store.js?v=1"></script>
+<script src="app/mounts.js?v=2"></script>
+<script src="app/mount-changes.js?v=1"></script>
+<script src="app.js?v=508"></script>
 <script src="monitor.js?v=15"></script>
 </body>
 </html>

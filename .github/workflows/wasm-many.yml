@@ -2,7 +2,7 @@ name: WASM-MANY hundreds of short programs
 # Item WASM-MANY: hundreds of short WebAssembly programs in a row all start, in a browser with little room for their memories.
 on:
   pull_request:
-    paths: ['wasi.js', 'inkwasi.js', 'inkwasi-worker.js', 'tests/wasm-many.mjs', '.github/workflows/wasm-many.yml']
+    paths: ['wasi*.js', 'inkwasi.js', 'inkwasi-worker.js', 'tests/wasm-many.mjs', '.github/workflows/wasm-many.yml']
   workflow_dispatch:
 concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
   group: wasm-many-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}

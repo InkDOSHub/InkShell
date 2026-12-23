@@ -3,7 +3,7 @@ name: LAB the test lab for real devices (?lab=)
 # test, the owner's settings before and after), and once each of the real tests (CASE=each).
 on:
   pull_request:
-    paths: ['lab.js', 'bench/lab/**', 'tests/lab.mjs', '.github/workflows/lab.yml']
+    paths: ['lab.js', 'app/lab-store.js', 'bench/lab/**', 'tests/lab.mjs', '.github/workflows/lab.yml']
   workflow_dispatch:
 concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
   group: lab-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
