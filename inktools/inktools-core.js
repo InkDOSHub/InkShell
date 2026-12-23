@@ -1,3 +1,5 @@
+// What: runs one WebAssembly program on a small file system in memory or on disk.
+// Never: touch the page: it also runs in a Worker and in Node.
 /* InkTools core (item INKTOOLS1): runs one WASI (preview1) command-line program, such as qpdf, ImageMagick or 7-Zip,
    on your files. No Linux and no terminal: the program sees a small file system with your files in "/" and a "/tmp"
    folder. It returns its exit code, what it printed, and the files it created or changed.

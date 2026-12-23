@@ -1,3 +1,5 @@
+// What: the modules a script of `js` gets with require(): fs, path, os and util.
+// Never: end the program or keep it alive: options, timers and the exit are in js.js.
 // The modules a script of `js` can ask for with require(): fs, path, os and util, with the calls most scripts use (item JS-JIT).
 // Own code, MIT. Only js.js loads this file, in the Worker of the program.
 // It must not end the program or keep it alive: options, timers and the exit are in js.js.

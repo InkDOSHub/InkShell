@@ -1,3 +1,5 @@
+// What: a folder handle of the browser that Linux reads and writes.
+// Never: write a whole file again for a small change: only the changed parts go to the folder.
 // mnt-folder.js — a folder handle of the browser (showDirectoryPicker, OPFS) that Linux reads and writes.
 // MIT (InkShell). Called by hostMount (mnt-fs.js). Writes go to 64 KB dirty extents and reach the folder as positioned
 // writes of only those extents (createWritable({ keepExistingData: true }) + write({ position }), item 24), or through
@@ -16,7 +18,7 @@ import {
   split,
   stats,
   wrap,
-} from './mnt-common.js?v=1';
+} from './mnt-common.js?v=2';
 
 async function listDir(d) {
   const out = [];

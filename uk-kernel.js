@@ -12,7 +12,7 @@ import {
   jit2Args,
   DISTRO,
   mirrorFetch,
-} from './uk-env.js?v=2';
+} from './uk-env.js?v=3';
 
 // boot steps as lines, like unkernel.dev ([ .. ] / [ OK ] with times), so a slow start does not look frozen
 const STEP = { compile: 'Compiling the kernel', worker: 'Started the CPU workers', boot: 'Starting Linux' };

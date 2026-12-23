@@ -1,3 +1,5 @@
+// What: opens folders of this device under /mnt, and opens them again at the next start.
+// Never: write what Linux changed back to the device (mount-changes.js does).
 /* Folders of this device under /mnt: the Mount button, what is mounted (`mounted`), and mounting it again at the next start.
    Uses `w` and `term` (terminal.js). What Linux changes in such a folder is in mount-changes.js. */
 'use strict';

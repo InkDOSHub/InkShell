@@ -1,3 +1,5 @@
+// What: WASI calls on an open file: read, write, close, seek.
+// Never: leave a kept stat in place after a write to the file.
 // The WASI calls of a WebAssembly program (wasi.js) on an open descriptor: read, write, close, seek, its flags.
 import {
   NR,
@@ -17,8 +19,8 @@ import {
   sys,
   takeWriteError,
   u8,
-} from './wasi-linux.js?v=2';
-import { channelRead, channelWrite } from './wasi-spawn.js?v=2';
+} from './wasi-linux.js?v=3';
+import { channelRead, channelWrite } from './wasi-spawn.js?v=3';
 
 /** The program's list of `n` buffers at `p`: [[address, length]]. */
 function bufferList(run, p, n) {
