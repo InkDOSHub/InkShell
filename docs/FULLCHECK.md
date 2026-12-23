@@ -25,6 +25,7 @@ A query is one engine: `default`, `jit2=1`, `jit2=1&kwemu=seats=12`. The first o
 | `base`, `disk`, `term`, `prog`, `net`, `gfx` | 2 each | boot, memory, files, swap, terminal, C, macOS commands, network, windows |
 | `snap` | 2 | saved sessions |
 | `compat-score`, `realbench-ci` | 2 each | commands; the owner's benchmark, 3 rounds |
+| `native-arm` | 1 | the same benchmark without InkShell on an arm64 runner, 3 rounds; runs with `realbench-ci`. The iPad's numbers are never divided by an x86 number |
 
 ## How to read the result
 - A check listed under "checks that differ" and red only with the new engine is a **regression to explain**. `unstable` = the same engine gave both results.
