@@ -84,6 +84,7 @@ try {
     for (let i = 0; i < 20 && !(await run('echo READY$((40+2))', 20000)).out.includes('READY42'); i++) await p.waitForTimeout(2000);
     const kernel = (await run('uname -v; cat /proc/cmdline', 20000)).out.replace(/\s+/g, ' ').trim();
     const words = (/kwemu=([^&]*)/.exec(query || '') || ['', ''])[1].split('.').filter(Boolean);
+    await p.waitForFunction(() => window.__uk && window.__uk.jit2, null, { timeout: 20000 }).catch(() => {}); // set once the engine is chosen: a slow page had not yet
     const jit2 = await p.evaluate(() => (window.__uk && window.__uk.jit2) || '');
     ok(`${v}: the asked engine booted`, !!jit2 === (engine === 'jit2') && words.every((w) => kernel.includes('kwemu.' + w)), `${jit2 || 'default'} | ${kernel}`);
     notes.push(`${v} = ${jit2 || 'default'} ${(/#[0-9a-f]{12}/.exec(kernel) || [''])[0]}`);
