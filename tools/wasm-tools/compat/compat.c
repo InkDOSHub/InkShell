@@ -21,7 +21,7 @@
  * popen() start a command without shell syntax directly (split on blanks), else through /bin/sh -c. */
 extern char **environ;
 static int ink_ch = -1;
-typedef struct { char *b; size_t n, cap; int bad; } ink_buf;
+#include "ink_ask.h" /* ink_buf */
 static void ink_put(ink_buf *o, const char *s, size_t n)
 {
   if (o->bad) return;
@@ -32,8 +32,8 @@ static void ink_put(ink_buf *o, const char *s, size_t n)
   }
   memcpy(o->b + o->n, s, n); o->n += n; o->b[o->n] = 0;
 }
-static void ink_puts(ink_buf *o, const char *s) { ink_put(o, s, strlen(s)); }
-static void ink_str(ink_buf *o, const char *s) /* a JSON string */
+void ink_puts(ink_buf *o, const char *s) { ink_put(o, s, strlen(s)); }
+void ink_str(ink_buf *o, const char *s) /* a JSON string */
 {
   ink_puts(o, "\"");
   for (; *s; s++) {
@@ -44,13 +44,13 @@ static void ink_str(ink_buf *o, const char *s) /* a JSON string */
   }
   ink_puts(o, "\"");
 }
-static long ink_num(const char *a, const char *k, long def) /* "k":N in an answer */
+long ink_num(const char *a, const char *k, long def) /* "k":N in an answer */
 {
   char key[32]; snprintf(key, sizeof key, "\"%s\":", k);
   const char *p = strstr(a, key);
   return p ? strtol(p + strlen(key), NULL, 10) : def;
 }
-static int ink_ask(ink_buf *q, char *ans, size_t cap) /* 0, or -1 with errno */
+int ink_ask(ink_buf *q, char *ans, size_t cap) /* 0, or -1 with errno */
 {
   if (q->bad) { errno = ENOMEM; return -1; }
   if (ink_ch < 0 && (ink_ch = open("/dev/inksoc", O_RDWR)) < 0) { errno = ENOSYS; return -1; }

@@ -62,7 +62,8 @@ static i64 sc(i64 n, i64 a, i64 b, i64 c, i64 d, i64 e, i64 f)
 
 enum { A_GETCWD = 17, A_DUP3 = 24, A_FCNTL = 25, A_IOCTL = 29, A_MKDIRAT = 34, A_UNLINKAT = 35, A_SYMLINKAT = 36,
   A_LINKAT = 37, A_FTRUNCATE = 46, A_CHDIR = 49, A_OPENAT = 56, A_CLOSE = 57, A_PIPE2 = 59, A_GETDENTS64 = 61,
-  A_LSEEK = 62, A_READ = 63, A_WRITE = 64, A_PREAD = 67, A_PWRITE = 68, A_PPOLL = 73, A_READLINKAT = 78,
+  A_FCHMOD = 52, A_FCHMODAT = 53,
+  A_FCHOWNAT = 54, A_FCHOWN = 55, A_UTIMENSAT = 88, A_UMASK = 166, A_GETEUID = 175, A_GETEGID = 177, A_LSEEK = 62, A_READ = 63, A_WRITE = 64, A_PREAD = 67, A_PWRITE = 68, A_PPOLL = 73, A_READLINKAT = 78,
   A_FSTATAT = 79, A_FSTAT = 80, A_EXIT = 93, A_EXIT_GROUP = 94, A_NANOSLEEP = 101, A_KILL = 129, A_GETPID = 172,
   A_GETPPID = 173, A_SOCKET = 198, A_CONNECT = 203, A_SENDTO = 206, A_CLONE = 220, A_EXECVE = 221, A_MMAP = 222,
   A_WAIT4 = 260, A_RENAMEAT2 = 276, A_PREADV2 = 286, A_PWRITEV2 = 287 };
@@ -256,6 +257,11 @@ static i64 call(u32 nr, i64 *a)
   case 77: return S2(A_FTRUNCATE, a[0], a[1]);
   case 79: return S2(A_GETCWD, a[0], a[1]);
   case 80: return S1(A_CHDIR, a[0]);
+  case 91: return S2(A_FCHMOD, a[0], a[1]); /* LOST-MODES: this process has the program's user, so Linux decides who may */
+  case 93: return S3(A_FCHOWN, a[0], a[1], a[2]);
+  case 95: return S1(A_UMASK, a[0]);
+  case 107: return S0(A_GETEUID);
+  case 108: return S0(A_GETEGID);
   case 217: return S3(A_GETDENTS64, a[0], a[1], a[2]);
   case 257: return S4(A_OPENAT, a[0], a[1], oflags_in(a[2]), a[3]);
   case 258: return S3(A_MKDIRAT, a[0], a[1], a[2]);
@@ -307,12 +313,15 @@ static i64 call(u32 nr, i64 *a)
     }
     return S2(A_GETCWD, o + 512, 4096);
   }
+  case 260: return S5(A_FCHOWNAT, a[0], a[1], a[2], a[3], a[4]);
   case 262: r = S4(A_FSTATAT, a[0], a[1], a[2], a[3]); if (r == 0) stat_out((u8 *)a[2]); return r;
   case 263: return S3(A_UNLINKAT, a[0], a[1], a[2]);
   case 264: return S5(A_RENAMEAT2, a[0], a[1], a[2], a[3], 0);
   case 265: return S5(A_LINKAT, a[0], a[1], a[2], a[3], a[4]);
   case 266: return S3(A_SYMLINKAT, a[0], a[1], a[2]);
   case 267: return S4(A_READLINKAT, a[0], a[1], a[2], a[3]);
+  case 268: return S3(A_FCHMODAT, a[0], a[1], a[2]);
+  case 280: return S4(A_UTIMENSAT, a[0], a[1], a[2], a[3]);
   case 293: return S2(A_PIPE2, a[0], a[1]);
   default: return -38; /* ENOSYS */
   }
