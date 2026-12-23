@@ -1,7 +1,0 @@
-=== SUMMARY ===
-OK   0. IndexedDB disk filled: 360 entries, 1009 MB
-OK   1. too little room for both copies: says so (true), the old disk has every file
-OK   2. tab closed in the middle of the move (moving): the old disk has every file
-OK   3. /data moved to faster storage (OPFS): 1031 MB copied; every file, right, owner, link and date is the same (start 13632 ms)
-OK   4. ?dataidb=1 after the move: the same files, not an old or empty disk
-RESULT PASS [local-Chromium]

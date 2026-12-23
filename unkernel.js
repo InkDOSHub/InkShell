@@ -487,7 +487,7 @@ function freshPrompt(host, start, me) {
     });
 }
 
-// MEM-RELOAD: a kernel on the page's own thread (Chromium's default) parks every guest task on a suspended WebAssembly stack
+// MEM-RELOAD: a kernel on the page's own thread (Firefox; ?dataopfs=0) parks every guest task on a suspended WebAssembly stack
 // (JSPI), and Chromium never collects such a stack: each reload kept the whole old page and the guest's RAM (+670 MB).
 // Stopping the kernel ends the parked stacks; a task that was only yielding is woken here, because its message would come
 // after the page is gone. A kernel in a Worker goes away with its Worker.
