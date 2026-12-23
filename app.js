@@ -5,7 +5,7 @@
 
 const swOn = () => !!(navigator.serviceWorker && navigator.serviceWorker.controller);
 if (navigator.serviceWorker) {
-  navigator.serviceWorker.register('sw.js?v=19').catch(() => {});
+  navigator.serviceWorker.register('sw.js?v=20').catch(() => {});
 }
 
 function ukEngine() {
