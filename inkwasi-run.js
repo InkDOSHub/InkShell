@@ -69,7 +69,8 @@ export async function runShared(prog, start, srv) {
       },
       () => {},
     ); // a spare for the next program
-  const wake = !!globalThis.INK_WAKEMSG;
+  const wake = globalThis.INK_WAKEMSG === 'message',
+    spin = globalThis.INK_WAKEMSG === 'spin';
   w.postMessage({ ...start, sab, wake });
   // BRIDGE-IO (opt-in, srv.opts.prof): host side counters per call kind: worker -> host wake, copy in, guest round trip (vsock, stub, kernel), copy out
   const ts = new Float64Array(sab, 88, 5),
@@ -122,6 +123,7 @@ export async function runShared(prog, start, srv) {
     }
     Atomics.store(ctl, 0, 2);
     Atomics.notify(ctl, 0);
+    if (spin) for (const end = performance.now() + 0.1; Atomics.load(ctl, 0) !== 1 && performance.now() < end; );
   }
 }
 
