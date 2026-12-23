@@ -462,7 +462,8 @@ try {
     await p.click('#lab-start');
     await until(p, running(0), 200000, 'test 1');
     p = await kill(p);
-    s = await until(p, running(0), 200000, 'test 1 again');
+    // until the new page has seen the death, the stored state is still the dead page's: "test running", no deaths
+    s = await until(p, (x) => running(0)(x) && x.cur.deaths, 200000, 'test 1 again');
     ok(s.cur.deaths === 1, 'the tab died during a test: the test runs once more');
     s = await until(p, running(1), 200000, 'test 2');
     ok(
