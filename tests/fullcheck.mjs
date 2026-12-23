@@ -64,9 +64,20 @@ const T = {
   'dash-subst': { g: 'term', t: 8 },
   'm19-nonblocking-pipe': { g: 'term', t: 20 },
   'stab-session': { g: 'term', t: 30 },
-  // saved sessions (?jit2=1 has them since JIT2-SESSION)
-  'term-snap': { g: 'snap', t: 30, env: { Q: 'net=0', BIG: '0', UI: '1' } },
-  'term-snap-500': { g: 'snap', t: 30, f: 'term-snap', env: { Q: 'net=0', BIG: '500', UI: '1', ONE: '1' } },
+  // saved sessions (?jit2=1 has them since JIT2-SESSION); in Chromium with both disks in OPFS, as term-snap.yml does
+  'term-snap': {
+    g: 'snap',
+    t: 30,
+    env: { Q: 'net=0', BIG: '0', UI: '1' },
+    chromium: { Q: 'net=0&swapdisk=1&dataopfs=1' },
+  },
+  'term-snap-500': {
+    g: 'snap',
+    t: 30,
+    f: 'term-snap',
+    env: { Q: 'net=0', BIG: '500', UI: '1', ONE: '1' },
+    chromium: { Q: 'net=0&swapdisk=1&dataopfs=1' },
+  },
   'snap-snd': { g: 'snap', t: 25 },
   cc: { g: 'prog', t: 40 },
   'mac-cmds': { g: 'prog', t: 10 },
