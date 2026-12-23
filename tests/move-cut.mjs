@@ -163,7 +163,7 @@ const eraseAll = async () => {
   });
   await close(p);
 };
-const REFUSED = /could not be read|could not be opened|was cut off/;
+const REFUSED = /could not be read|could not be opened/;
 const flat = (t) => t.screen.replace(/\s+/g, ' ');
 try {
   let had = await fill(),
@@ -200,7 +200,7 @@ try {
   s = await cutMove(true);
   check(cutRight(s, had), `2. a disk stuck by an older page: ${JSON.stringify(s)}, blocks before ${had.blocks}`);
   t = await open('&dataopfs=1');
-  const said = /was cut off\. Nothing was deleted/.test(flat(t));
+  const said = /Nothing was deleted.*was cut off: reload this page once/.test(flat(t));
   s = await state(t.p);
   check(
     said && s.blocks >= had.blocks,
