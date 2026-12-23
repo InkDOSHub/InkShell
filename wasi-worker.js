@@ -10,7 +10,7 @@ import './wasi-paths.js?v=1';
 import './wasi-spawn.js?v=1';
 import './wasi-stats.js?v=1';
 import './wasi-system.js?v=1';
-import { runModule, parseInfo, pack, unpack, Exit } from './wasi.js?v=59';
+import { runModule, parseInfo, pack, unpack, Exit } from './wasi.js?v=60';
 
 onmessage = async (ev) => {
   const { pid, sid, info, bytes, key, module, base, size, slots, spawn, prof: dbg } = ev.data;
