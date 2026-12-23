@@ -145,10 +145,9 @@ export class Program {
   /** The program ended by itself: its Worker can run the next one. */
   done(m) {
     const w = this.runner;
-    if (w && reusable(this.srv, w, m.dead)) {
-      w.prog = null;
+    if (w) {
       this.runner = null;
-      this.srv.idle.push(w);
+      this.freeWorker(w, m);
     }
     this.end();
   }
@@ -156,7 +155,11 @@ export class Program {
   doneLate(m) {
     const w = this.last;
     this.last = null;
-    if (!w || w.prog !== this) return;
+    if (w && w.prog === this) this.freeWorker(w, m);
+  }
+  /** WORKER-END: a Worker that is not used again stops now, not in the 5 s of end(): short programs in a row left up to 30 such
+   *  Workers waiting, with 8 memories each, and in Chromium the next program found no room (14 of 20 times 300 programs). */
+  freeWorker(w, m) {
     w.prog = null;
     if (reusable(this.srv, w, m.dead)) this.srv.idle.push(w);
     else
