@@ -189,21 +189,33 @@ const same = async (p, had) => {
 };
 const REFUSED = /could not be read|could not be opened/;
 const flat = (t) => t.screen.replace(/\s+/g, ' ');
+// PIPE: find | sort | tr | xargs sha256sum as the first commands of a fresh page, with what every stage said and answered
+const st = (c, n) => `{ ${c} 2>/tmp/e${n}; echo $? >/tmp/r${n}; }`;
+const PIPE = (k) => {
+  const f = [`find . -type f`, `sort`, `tr "\\n" "\\0"`, `xargs -0 sha256sum`].map((c, n) => (k % 2 ? st(c, n) : `${c} 2>/tmp/e${n}`)).join(' | ');
+  return `cd /root/fill; rm -f /tmp/[er][0-9]; find . | sort | tr "\\n" "\\0" | xargs -0 stat -c "%n %a %u %g %F %s %Y %h %N" | sha256sum | cut -c1-64 > /tmp/l1; ` +
+    `${f} | tee /tmp/o | sha256sum | cut -c1-64; wc -l < /tmp/o; cat /tmp/l1; head -c 150 /tmp/o; echo; for i in 0 1 2 3; do echo "stage $i rc $(cat /tmp/r$i 2>/dev/null) err $(head -c 200 /tmp/e$i)"; done`;
+};
 try {
-  for (let i = 0; i < +(process.env.ROUNDS || 3); i++) {
   await newBrowser();
-  let had = await fill(),
-    s = await cutMove(false);
-  check(cutRight(s, had), `1. cut at the right place: ${JSON.stringify(s)}, blocks before ${had.blocks}`);
-  let t = await open('&dataopfs=1');
-  check(
-    (await same(t.p, had)) && !REFUSED.test(flat(t)),
-    `1. the next start has every file, right, owner, link and date (start ${t.ms} ms)`,
-  );
-  await run(t.p, 'echo after > /root/after; sync');
-  await close(t.p);
-
+  const f = await open('&dataopfs=0');
+  await run(f.p, FILL);
+  await run(f.p, 'cd /root/fill; head -c 100000 big > b2; mv b2 big; sync');
+  await close(f.p);
+  let good, bad = [0, 0], calls = [0, 0];
+  const t0 = Date.now(), END = +(process.env.MIN || 12) * 60000;
+  for (let i = 0; Date.now() - t0 < END; i++) {
+    const { p } = await open('&dataopfs=0');
+    for (let k = 0; k < 8; k++) {
+      const r = await run(p, PIPE(i + k)), key = r.split('\n').slice(0, 3).join(' ');
+      if (!good && i === 0 && k === 3) good = key;
+      calls[k ? 1 : 0]++;
+      if (good && key !== good) { bad[k ? 1 : 0]++; console.log(`BAD page ${i} call ${k}\n${r}`); }
+    }
+    await p.close();
   }
+  console.log(`good ${good}`);
+  check(bad[0] + bad[1] === 0, `PIPE: wrong ${bad[0]} of ${calls[0]} first calls, ${bad[1]} of ${calls[1]} later calls`);
 } catch (e) {
   check(false, String((e && e.message) || e).slice(0, 300));
 }
