@@ -50,6 +50,11 @@ export function keepFiles(shaKeep) {
                   'js.js?v=3',
                   'js-modules.js?v=1',
                 ].map((f) => new URL(f, location.href).href),
+                // and these only when a folder of the device is opened (uk-files.js)
+                ...['common', 'folder', 'list', 'overlay', 'store'].map(
+                  (f) => new URL(`mnt-${f}.js?v=1`, location.href).href,
+                ),
+                new URL('mnt-fs.js?v=8', location.href).href,
                 ...own,
               ],
               ...(shaKeep && !/[?&]lab=/.test(location.search) ? { shaKeep } : {}),
