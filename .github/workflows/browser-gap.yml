@@ -1,7 +1,7 @@
 name: BROWSER-GAP
-# How far WebKit and Chromium are from native Linux, all on one machine: realbench in turns, natively and in every browser
-# (tests/browser-gap.mjs). Chromium runs twice: 140, which the other tests use, and the one of the current Playwright.
-# "plain" = served without the isolation headers that the real site sends. About an hour, so it runs by hand, or when the measurement itself changes.
+# How far WebKit is from native Linux on one machine: realbench natively and in WebKit, in turns, with the time and the
+# processes of each step (tests/browser-gap.mjs, which can also run Chromium). "plain" = served without the isolation headers
+# that the real site sends. It runs by hand, or when the measurement itself changes.
 on:
   push:
     paths: ['tests/browser-gap.mjs', '.github/workflows/browser-gap.yml']
@@ -24,22 +24,17 @@ jobs:
         run: |
           timeout 120 curl -fsSL --retry 3 -o $RUNNER_TEMP/lua.tgz https://www.lua.org/ftp/lua-5.4.6.tar.gz
           printf 'FROM alpine:3.24\nRUN apk add -q git python3 sqlite clang diffutils\n' | docker build -q -t gap-native -
-      - name: Browsers
+      - name: WebKit
         timeout-minutes: 15
         run: |
-          for v in 1.55.0:chromium '1.65.1:webkit chromium'; do
-            d=$RUNNER_TEMP/pw-${v%%:*}; mkdir -p $d
-            (cd $d && npm i -s --no-save --no-package-lock playwright@${v%%:*} && npx playwright install --with-deps ${v#*:})
-          done
-      - name: realbench, native and in every browser, in turns
+          mkdir -p $RUNNER_TEMP/pw && cd $RUNNER_TEMP/pw
+          npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit
+      - name: realbench, native and in WebKit, in turns
         env:
           LUA_TGZ: '${{ runner.temp }}/lua.tgz'
           ROUNDS: "${{ inputs.rounds || '5' }}"
           NATIVE: 'docker run --rm -v $RB:/rb:ro -v $LUA_TGZ:/lua.tgz:ro -e REALBENCH_TGZ=/lua.tgz gap-native sh /rb'
           BROWSERS: >-
-            webkit=webkit:${{ runner.temp }}/pw-1.65.1/node_modules/playwright/index.mjs
-            webkit-plain=webkit+plain:${{ runner.temp }}/pw-1.65.1/node_modules/playwright/index.mjs
-            chromium140=chromium:${{ runner.temp }}/pw-1.55.0/node_modules/playwright/index.mjs
-            chromium140-plain=chromium+plain:${{ runner.temp }}/pw-1.55.0/node_modules/playwright/index.mjs
-            chromium=chromium:${{ runner.temp }}/pw-1.65.1/node_modules/playwright/index.mjs
+            webkit=webkit:${{ runner.temp }}/pw/node_modules/playwright/index.mjs
+            webkit-plain=webkit+plain:${{ runner.temp }}/pw/node_modules/playwright/index.mjs
         run: timeout 4800 node tests/browser-gap.mjs
