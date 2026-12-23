@@ -175,3 +175,13 @@ Bold: no overlap with today. Gate 2 (RAW-SET in both browsers) is `jit2-seats.ym
 ### Correctness
 - The engine's unit tests pass in all six setups (base, chaining, v2, v2 without tail calls, no SIMD, no FMA).
 - **The first fuzz runs hardly tested this patch:** a fuzzed block compiles within 200 instructions, too early for 3 samples at one in 16. In a test build every jump is now noted, one sample is enough, and the test fails if no region was built from a learned jump. With that: 1,800 programs against the interpreter, 236 regions from learned jumps, 0 differences. These are test-build switches; the engine's code is the same bytes as in the trial kernel (only symbol names differ).
+
+## How to go on (handover, 23/12)
+Nothing below changes a served file. The trial kernels are the artifacts of run 51325948069 (kept until 6 January); later, `gh api -X POST repos/InkDOSHub/InkShell/actions/workflows/jit-build.yml/dispatches -f ref=BRANCH -f 'inputs[modes]=["trial","trialstats"]'` builds them again, and the two sha256 in `jit2-seats.yml` must follow.
+
+1. **Start the deciding run** when #876's jobs have ended: push to a `claude/seats-*` branch a commit **without** `[skip ci]` that changes `.github/workflows/jit2-seats.yml` (any comment). It runs 4 RAW-SET jobs (2 machines per browser; today, 12 seats, 12 seats with learned jumps; WebKit with `jittail=0`), realbench in WebKit and the counts. Another push to that branch that changes this workflow, `raw-set.mjs` or `hops*` cancels it.
+2. **Read it:** `gh api repos/InkDOSHub/InkShell/actions/jobs/ID/logs > ID.log` for the four `raw` jobs, then `python3 tests/jit-split/rawset-cmp.py *.log`.
+3. **Gate for `kwemu.edges=1 kwemu.seats=12`:** geometric mean under 1 in both browsers, and no program more than 3% worse. A program over it on one machine only, or with overlapping ranges, is noise until the other machine says the same. realbench: no loss outside the spread.
+4. **If yes:** a PR of its own moves both patches to `tools/jit2/patches/`, makes the two settings the default (`first_seats`, `learn_edges`), runs JIT-FUZZ, JIT-LATENT, `jit2-check` and PERF-GAME, and then builds `vendor/unkernel-jit2`. **If no:** the patches stay in `trial/`, and this file says why.
+
+Without a runner: `hops-prep.sh DIR`, then `hops.sh DIR` (counts, needs `stats.wasm`) or `time.sh DIR 5 kwemu.edges=1,kwemu.seats=12` (seconds, needs `trial.wasm`). The longer fuzz: in the engine's tree with the patches applied, `zig build test -Dcpu=baseline -Dkwemu-a64-fuzz=5000 -Dkwemu-a64-fuzz-seed=N` (its last part, the guests, needs `qemu-aarch64`; `KWEMU_JIT_CHAIN=1` as in the page).
