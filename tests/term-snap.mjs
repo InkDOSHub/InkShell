@@ -94,6 +94,11 @@ try {
   check(r.restoring && r.booted, `continued${UI ? ' by the Continue button' : ''}: ${JSON.stringify(r)}`);
   console.log('restore:', JSON.stringify(r));
   await p.waitForTimeout(1500);
+  const line = (await screen()).replace(/\n/g, '');
+  const said = (/continued session: it runs on (JIT2|the default engine), which saved it/.exec(line) || [])[1] || 'nothing';
+  const jit2 = (q) => /jit2=1/.test(q);
+  const should = jit2(Q) === jit2(Q2) ? 'nothing' : jit2(Q) ? 'JIT2' : 'the default engine';
+  check(said === should, `the line that names another engine than the address asks for: ${said}`);
   const a = await run('echo X=$SNAPX; pwd; cat /tmp/cnt', 30000);
   await p.waitForTimeout(3000);
   const b = await run('cat /tmp/cnt', 20000);
@@ -122,7 +127,7 @@ try {
   check(c2 >= c1 && c3 > c2, `background program goes on after the restore: ${c1} -> ${c2} -> ${c3}`);
 } catch (e) { err = String(e).slice(0, 300); }
 console.log('page logs:\n' + logs.slice(-30).join('\n'));
-const ok = !err && checks.length >= (+process.env.BIG ? 10 : 8) - (process.env.ONE === '1' ? 2 : 0) && checks.every((c) => c.ok);
+const ok = !err && checks.length >= (+process.env.BIG ? 11 : 9) - (process.env.ONE === '1' ? 2 : 0) && checks.every((c) => c.ok);
 const sum = ['=== SUMMARY ===', `${ok ? 'OK  ' : 'FAIL'} TERM-SNAP ${TAG} ${Q}${Q2 === Q ? '' : ` -> ${Q2}`}`, ...checks.map((c) => `${c.ok ? 'OK  ' : 'FAIL'} ${c.what}`), ...(err ? ['FAIL error: ' + err] : [])].join('\n');
 console.log(sum); fs.writeFileSync('term-snap-summary.txt', sum + '\n');
 await ctx.close(); srv.close(); process.exit(ok ? 0 : 1);

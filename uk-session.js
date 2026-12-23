@@ -141,7 +141,11 @@ export function tellRestored(host, start) {
       );
   }
   if (start.restoredBoot && start.engine !== ENGINE)
-    host.dim('[continued session: it keeps the engine it was saved with; ?jit2 applies at the next fresh start]');
+    host.dim(
+      start.engine === 'jit2'
+        ? '[continued session: it runs on JIT2, which saved it; the default engine starts with the next fresh start]'
+        : '[continued session: it runs on the default engine, which saved it; JIT2 starts with the next fresh start]',
+    );
   if (start.restoredBoot && VKWIN_ASKED) host.dim('[continued session: ?vkwin applies at the next fresh start]');
 }
 
