@@ -6,9 +6,9 @@
 // The picked files stay read lazily (mnt-list.js). Writes, new files, deletes and renames go to an overlay kept in
 // private storage (mnt-store.js), never the whole file at once. Reads: overlay extent first, else the real file (lazy).
 // Nothing goes back to the real folder: changes() lists what differs and blobOf(path) hands a file out (Save changes, B3).
-import { DIRTY_MAX, err, EXT, guard, nextId, now, PIECE, queued, split } from './mnt-common.js?v=1';
-import { filesFs } from './mnt-list.js?v=1';
-import { ExtentStore } from './mnt-store.js?v=1';
+import { DIRTY_MAX, err, EXT, guard, nextId, now, PIECE, queued, split } from './mnt-common.js?v=2';
+import { filesFs } from './mnt-list.js?v=2';
+import { ExtentStore } from './mnt-store.js?v=2';
 
 /** A new or changed file: the extents that were written, over the real file if there is one. */
 class OverlayFile {

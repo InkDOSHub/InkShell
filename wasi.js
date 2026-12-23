@@ -38,15 +38,15 @@
 //   wasi-spawn.js   other processes, through "/dev/inksoc"
 //   wasi-system.js  arguments, clock, random numbers, poll, terminal
 //   wasi-module.js  what is known of a WebAssembly file: keys, compiled modules, its folder pointer
-import { fileCalls } from './wasi-files.js?v=2';
-import { createRun, Exit, NR, sys } from './wasi-linux.js?v=2';
+import { fileCalls } from './wasi-files.js?v=3';
+import { createRun, Exit, NR, sys } from './wasi-linux.js?v=3';
 import { cacheModule, genKey, hasExnref, modCache, slotCache, slotOf } from './wasi-module.js?v=2';
-import { askFirstAnswers, openStartFolders, pathCalls } from './wasi-paths.js?v=2';
-import './wasi-spawn.js?v=2'; // for wasi-files.js and wasi-system.js: named here so that all files load at once
-import { statCalls } from './wasi-stats.js?v=2';
-import { complain, exit, setFolderInMemory, systemCalls, terminalCalls } from './wasi-system.js?v=2';
+import { askFirstAnswers, openStartFolders, pathCalls } from './wasi-paths.js?v=3';
+import './wasi-spawn.js?v=3'; // for wasi-files.js and wasi-system.js: named here so that all files load at once
+import { statCalls } from './wasi-stats.js?v=3';
+import { complain, exit, setFolderInMemory, systemCalls, terminalCalls } from './wasi-system.js?v=3';
 
-export { Exit } from './wasi-linux.js?v=2';
+export { Exit } from './wasi-linux.js?v=3';
 export {
   cacheModule,
   cwdSlot,
@@ -145,8 +145,8 @@ export function runWasi(x, pid, opts = {}) {
  *  (e.g. /usr/local/libexec/inkvideo-webcodecs = "inkvideo"); it runs as JS with the same calls. */
 const JS = {
   dl: () => import('./dl.js?v=3'),
-  inkvideo: () => import('./inkvideo.js?v=4'),
-  js: () => import('./js.js?v=3'),
+  inkvideo: () => import('./inkvideo.js?v=5'),
+  js: () => import('./js.js?v=4'),
 };
 export function jsProgram(bytes) {
   if (bytes.length > 64 || bytes[8] !== 0 || bytes[9] !== bytes.length - 10) return null;

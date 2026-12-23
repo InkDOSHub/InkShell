@@ -14,9 +14,11 @@ const files = execFileSync('git', ['ls-files', '*.js'], { encoding: 'utf8' })
 const good = (f) => /^\/\/ What: .{10,}\.\n\/\/ Never: .{10,}\.\n/.test(fs.readFileSync(f, 'utf8'));
 const bad = files.filter((f) => !LATER.test(f) && !good(f));
 const later = files.filter((f) => LATER.test(f) && !good(f));
+if (later.length) console.log(`to come: ${later.join(' ')}`);
 for (const f of bad)
   console.log(`FAIL ${f}: its first two lines must be "// What: ..." and "// Never: ...", each ending in a full stop`);
+console.log('=== SUMMARY ===');
 console.log(
-  `=== SUMMARY ===\nRESULT ${bad.length || !files.length ? 'FAIL' : 'OK'} ${files.length} files, ${bad.length} without the two lines, ${later.length} to come: ${later.join(' ')}`,
+  `RESULT ${bad.length || !files.length ? 'FAIL' : 'OK'} ${files.length} files, ${bad.length} without the two lines, ${later.length} to come`,
 );
 process.exit(bad.length || !files.length ? 1 : 0);

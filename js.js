@@ -9,7 +9,7 @@
 // stdout.write, stderr.write, platform), console, module/exports, __filename/__dirname, top-level await; timers keep it alive.
 // The modules are in js-modules.js. This file must not touch the page: it runs in the program's Worker.
 // Not there: npm modules, network, child processes, stdin as a stream (read it with fs.readFileSync(0)).
-import { errorText, format, fsModule, inspect, joinBytes, osModule, pathModule, util } from './js-modules.js?v=1';
+import { errorText, format, fsModule, inspect, joinBytes, osModule, pathModule, util } from './js-modules.js?v=2';
 
 const enc = new TextEncoder(),
   dec = new TextDecoder();

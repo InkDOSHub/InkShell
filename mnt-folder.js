@@ -18,7 +18,7 @@ import {
   split,
   stats,
   wrap,
-} from './mnt-common.js?v=1';
+} from './mnt-common.js?v=2';
 
 async function listDir(d) {
   const out = [];

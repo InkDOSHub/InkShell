@@ -16,8 +16,8 @@
 //
 // This file has the command: options, messages, WebCodecs. inkvideo-read.js reads the files, inkvideo-write.js makes
 // what is written.
-import { openSource } from './inkvideo-read.js?v=1';
-import { i420, mp4Mux, sampleEntry } from './inkvideo-write.js?v=1';
+import { openSource } from './inkvideo-read.js?v=2';
+import { i420, mp4Mux, sampleEntry } from './inkvideo-write.js?v=2';
 
 export const NO_WEBCODECS = 69;
 const USAGE = `usage: inkvideo info [FILE]                WebCodecs and codecs here (hw = hardware); FILE: its tracks

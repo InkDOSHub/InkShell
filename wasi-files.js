@@ -19,8 +19,8 @@ import {
   sys,
   takeWriteError,
   u8,
-} from './wasi-linux.js?v=2';
-import { channelRead, channelWrite } from './wasi-spawn.js?v=2';
+} from './wasi-linux.js?v=3';
+import { channelRead, channelWrite } from './wasi-spawn.js?v=3';
 
 /** The program's list of `n` buffers at `p`: [[address, length]]. */
 function bufferList(run, p, n) {
