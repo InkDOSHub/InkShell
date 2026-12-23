@@ -1,0 +1,53 @@
+diff --git a/src/icd.c b/src/icd.c
+index 6632096..25c5a28 100644
+--- a/src/icd.c
++++ b/src/icd.c
+@@ -1703,9 +1703,10 @@ static API VkResult CALL kw_vkCreateBuffer(VkDevice dh, const VkBufferCreateInfo
+ 	b->id = link_id(d->link);
+ 	b->size = ci->size;
+ 	b->usage = ci->usage;
+-	struct jb j = {0};
+-	jb_printf(&j, "{\"op\":\"vkCreateBuffer\",\"id\":%u,\"size\":%llu,\"usage\":%u}", b->id, (unsigned long long)ci->size, ci->usage);
+-	send_msg(d, &j, NULL, 0);
++	/* InkShell VK-LOST-HANG: the host makes the buffer when it gets its memory
++	 * (kw_vkBindBufferMemory). A VkBuffer has no memory of its own: the CTS
++	 * makes 2048 of 16 MiB and never binds them, and the browser's GPU
++	 * process died of the 32 GiB (every Vulkan device lost with it) */
+ 	pthread_mutex_lock(&d->mu);
+ 	b->next = d->buffers;
+ 	if (d->buffers)
+@@ -1732,7 +1733,8 @@ static API void CALL kw_vkDestroyBuffer(VkDevice dh, VkBuffer bh, const VkAlloca
+ 	if (b->next)
+ 		b->next->prev = b->prev;
+ 	pthread_mutex_unlock(&d->mu);
+-	destroy_id(d, b->id);
++	if (b->made)
++		destroy_id(d, b->id);
+ 	free(b);
+ }
+ 
+@@ -1750,6 +1752,12 @@ static API VkResult CALL kw_vkBindBufferMemory(VkDevice dh, VkBuffer bh, VkDevic
+ 	struct kw_device *d = DEV(dh);
+ 	struct kw_buffer *b = HANDLE(struct kw_buffer, bh);
+ 	struct kw_memory *m = HANDLE(struct kw_memory, mh);
++	if (!b->made) { /* before b->mem: a flush sends only to buffers with memory */
++		b->made = 1;
++		struct jb j = {0};
++		jb_printf(&j, "{\"op\":\"vkCreateBuffer\",\"id\":%u,\"size\":%llu,\"usage\":%u}", b->id, (unsigned long long)b->size, b->usage);
++		send_msg(d, &j, NULL, 0);
++	}
+ 	pthread_mutex_lock(&d->mu);
+ 	b->mem = m;
+ 	b->offset = off;
+diff --git a/src/kwvk.h b/src/kwvk.h
+index 67430d8..84a8b2c 100644
+--- a/src/kwvk.h
++++ b/src/kwvk.h
+@@ -172,6 +172,7 @@ struct kw_buffer {
+ 	VkDeviceSize offset;
+ 	struct kw_ranges dirty; /* what submitted work may have written: read back at the next wait (or map) */
+ 	int fresh; /* bound while its memory had no last-sent copy */
++	int made; /* VK-LOST-HANG: the host has it (sent when it was bound to memory) */
+ 	uint8_t streak, skipc; /* ICD-HOT3: flushes in a row that changed >= 90% of the range; flushes sent without compare */
+ 	size_t lidx[2]; /* ICD-HOT2: its entry in the reads (0) / written (1) list it was last added to; checked before use */
+ 	struct kw_buffer *next, *prev;
