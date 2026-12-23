@@ -5,6 +5,7 @@
 import { appendFileSync } from 'node:fs';
 import { createKernel, fetchDistro, nodeFs } from 'unkernel';
 import { serveInkWasi } from '../inkwasi.js';
+import { runCases } from './js-cases.mjs';
 
 const DIR = process.argv[2];
 const strip = (s) => String(s).replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\r/g, '');
@@ -50,6 +51,13 @@ const tm = await sh(`js -e 'await new Promise((r) => setTimeout(r, 50)); setTime
 ok(tm.out === 'late\nt2', 'top-level await + timer keeps the process alive');
 const mod = await sh(`js -e 'require("left-pad")' 2>&1; echo "code $?"`);
 ok(/Cannot find module/.test(mod.out) && /code 1/.test(mod.out), 'npm module: clear error');
+// one case per module (fs, path, os, util) and per part of js.js; js-page.mjs runs the same ones in the browsers
+const exec = (command, input = '') =>
+  vm.exec('sh', ['-c', `. /etc/profile; ${command}`], { user: 'root', cwd: '/root', timeout: 60000, input: new TextEncoder().encode(input) });
+for (const { name, pass, why } of await runCases(exec)) {
+  if (!pass) console.log(why);
+  ok(pass, `case ${name}`, why);
+}
 // kill: a hot loop ended by timeout (SIGTERM to the guest stub -> the host terminates the Worker), then the next js still works
 const kill = await sh(`timeout 3 js -e 'for (;;);'; echo "code $?"; js -e 'console.log("after")'`, 120000);
 ok(/code (124|143)[\s\S]*after/.test(kill.out) && kill.ms < 60000, `timeout kills a hot loop (${kill.ms} ms incl. the next js)`, kill.out);

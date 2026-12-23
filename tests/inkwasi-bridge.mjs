@@ -384,7 +384,6 @@ async function workers() {
       for (let i = 0; i < 5; i++) programs.push(await bridge.start(FILE, { slow }));
       for (const { worker } of programs) await worker.exit();
       await settle();
-      if (slow) await later(5000);
       const waiting = FakeWorker.made.filter((w) => !w.ended).length;
       return [
         [waiting, bridge.server.trim(), FakeWorker.made.filter((w) => !w.ended).length],
@@ -398,7 +397,6 @@ async function workers() {
     await check(`a Worker runs 8 programs, not more${when}`, async () => {
       const bridge = new Bridge();
       for (let i = 0; i < 40; i++) await bridge.run(FILE, 0, { slow });
-      if (slow) await later(5000); // then one that is not kept has 5 s
       const runs = FakeWorker.made.map((w) => w.started.length);
       const full = FakeWorker.made.filter((w) => w.started.length === 8);
       const { running, lost } = bridge.stats;

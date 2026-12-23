@@ -37,8 +37,9 @@ for (const j of jobs) {
   // the runners are not one machine: arm64 is Neoverse-V3 or N2, and the same commit is up to 60% slower against native on N2
   // (runs 50946419708, 50948049847), so every time is kept per CPU and compared only with the same CPU
   const cpu = (/^Model name:\s*(.+)$/m.exec(t)?.[1] || 'cpu ?').replace(/Neoverse-|\((R|TM)\)|CPU|Processor|\d+-Core|@.*/g, '').replace(/\s+/g, ' ').trim();
-  if ((m = /^out of the box: COMPAT .*?total (\d+)\/(\d+)/m.exec(t))) put(`compat|out of the box|of ${m[2]}`, +m[1]);
-  if ((m = /^after apk add: COMPAT .*?total (\d+)\/(\d+)/m.exec(t))) put(`compat|after apk add|of ${m[2]}`, +m[1]);
+  const cb = /^\[CI-Chromium\] COMPAT-SCORE/m.test(t) ? 'Chromium ' : ''; // WebKit has no name, as in the rows of earlier nights
+  if ((m = /^out of the box: COMPAT .*?total (\d+)\/(\d+)/m.exec(t))) put(`compat|${cb}out of the box|of ${m[2]}`, +m[1]);
+  if ((m = /^after apk add: COMPAT .*?total (\d+)\/(\d+)/m.exec(t))) put(`compat|${cb}after apk add|of ${m[2]}`, +m[1]);
   if ((m = /^BENCH-NORM \[CI-(\w+)\].*? total \S+ = ([\d.]+)x/m.exec(t))) put(`realbench|${m[1]}|times native|${cpu}`, +m[2]);
   if ((m = /shard \(([\w-]+)/.exec(name))) {
     const c = /^cts: (\d+) cases: (\d+) pass, (\d+) fail, (\d+) crash, (\d+) not supported/m.exec(t);
@@ -64,11 +65,12 @@ const g = (kind, v, c) => num(geo(ks(kind).filter(([k]) => k.split('|')[2] === v
 const per = (re, f) => cpus(re).map((c) => `${c}: ${f(c)}`).join('<br>') || '-';
 const cs = Object.values(cts), c1 = cs.filter(Boolean), sum = (f) => c1.reduce((s, c) => s + f(c), 0);
 const of = (re) => { const e = ks(re)[0]; return e ? `${e[1]}/${e[0].split('|of ')[1]}` : '-'; };
+const compat = (b, k) => `${b} ${of(new RegExp(`^compat\\|${k}out`))}, ${of(new RegExp(`^compat\\|${k}after`))}`;
 const raw = (b) => per(new RegExp(`^raw ${b}\\|`), (c) => `${g(new RegExp(`^raw ${b}\\|`), 'default', c)}x → ${g(new RegExp(`^raw ${b}\\|`), 'jit2', c)}x`);
 const rb = (b) => ks(new RegExp(`^realbench\\|${b}`)).map(([k, v]) => `${b} ${v}x (${k.split('|')[3]})`)[0] || `${b} -`;
 const row = {
   date: (E.NIGHT_DATE || new Date(Date.now() - 3 * 3600e3).toISOString()).slice(0, 10), sha: (E.GITHUB_SHA || '').slice(0, 7), run: E.GITHUB_RUN_ID || '', m: now,
-  cells: [`${of(/^compat\|out/)}, ${of(/^compat\|after/)}`, `${rb('WebKit')}<br>${rb('Chromium')}`,
+  cells: [`${compat('WebKit', '')}<br>${compat('Chromium', 'Chromium ')}`, `${rb('WebKit')}<br>${rb('Chromium')}`,
     `${sum((c) => c.pass)}/${sum((c) => c.sup)}${sum((c) => c.sup) ? ` (${(100 * sum((c) => c.pass) / sum((c) => c.sup)).toFixed(1)}%)` : ''}, ${c1.length} of ${cs.length} shards`,
     raw('webkit'), raw('chromium'), per(/^vkmark\|/, (c) => g(/^vkmark\|/, 'default', c))],
 };
