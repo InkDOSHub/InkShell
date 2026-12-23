@@ -1,0 +1,32 @@
+#!/bin/busybox sh
+# FIRST-USE: everyday programs that install themselves the first time something runs them, and then run at once with the same
+# arguments. The links to this file (inksoc-uk-setup) are in /usr/lib/kw/bin, the last folder on PATH, like the engine's own node
+# and bun, so an installed program always wins. Before: typed at the prompt they were installed, but the command had to be
+# typed again ("installed, run the command again"), and in a script they were only "not found".
+n=${0##*/}
+case $n in
+  cc|c++|clang|clang++) p=clang ;;
+  ssh|scp|sftp|ssh-keygen) p=openssh-client ;;
+  rc-service|rc-update|rc-status) p=openrc ;;
+  *) p=$n ;;
+esac
+own=/usr/lib/kw/bin/$n
+real() { # the program itself: the first $n on PATH that is not a link to this file
+  IFS=:; for d in $PATH:/usr/local/bin:/usr/bin:/sbin; do
+    [ -x "$d/$n" ] && [ ! "$d/$n" -ef "$own" ] && { r=$d/$n; unset IFS; return 0; }
+  done; unset IFS; return 1
+}
+real && exec "$r" "$@"
+# one install at a time (make -j starts many cc): the others wait for the lock, then find the program
+k=/tmp/.first-use.$(id -u)
+if (: > $k) 2> /dev/null; then exec 9> $k; /bin/busybox flock 9 2> /dev/null; fi
+if ! real; then
+  echo "$n: first use, installing it (apk add $p)..." >&2
+  s=; [ -w /usr/local/bin ] || s='sudo -n'
+  if ip link show eth0 > /dev/null 2>&1; then
+    o=$($s env INKSOC_APK_TRIES=1 INKSOC_RETRY_WAIT=1 timeout 600 /usr/local/bin/apk add -q $p 2>&1 < /dev/null 9>&-)
+  else o='no network'; fi
+  real || { echo "$n: could not install it: $(echo "$o" | grep -v '^$' | tail -n 1)" >&2; exit 127; }
+fi
+exec 9>&-; rm -f $k
+exec "$r" "$@"
