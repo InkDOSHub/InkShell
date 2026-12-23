@@ -26,9 +26,14 @@ warm() { # warm PKG COMMAND...
   timeout 600 "$@" > /dev/null 2>&1 < /dev/null; read -r b _ < /proc/uptime
   echo "first use of $1 ($q): $((${b%.*} - ${a%.*})) s"
 }
-for x in cc:clang rsync:rsync ssh:openssh-client htop:htop zsh:zsh rc-service:openrc; do
+for x in rsync:rsync ssh:openssh-client htop:htop zsh:zsh rc-service:openrc; do
   case $(command -v ${x%%:*}) in /usr/lib/kw/bin/*) warm ${x#*:} ${x%%:*} --version ;; esac
 done
+# clang (155 MB while it installs) comes after node (232 MB) has been checked and removed: WebKit in CI has no room for both
+warm_cc() {
+  [ "$NH" = "$HOME" ] || rm -rf "$NH/.local" "$NH/.npm" "$NH/.cache"
+  case $(command -v cc) in /usr/lib/kw/bin/*) warm clang cc --version ;; esac
+}
 if [ "$COMPAT_DOWNLOAD" != 0 ] && [ -x /usr/local/sbin/python3 ] && [ ! -x /usr/bin/python3 ]; then
   warm python3-native python3 -c 'import threading'
 fi
@@ -99,6 +104,7 @@ c linux 'python3' /usr/local/bin/python3 python3 '[ "$(python3 -c "print(6*7)")"
 c linux 'node' node nodejs '[ "$(HOME=$NH node -e "console.log(6*7)")" = 42 ]'
 c linux 'sqlite3' sqlite3 sqlite '[ "$(sqlite3 :memory: "select 6*7")" = 42 ]'
 c linux 'jq' jq jq '[ "$(echo "{\"a\":42}" | jq .a)" = 42 ]'
+warm_cc
 c linux 'cc (C compile)' cc clang 'printf "int main(){return 42;}" > m.c && cc m.c -o mc; ./mc; [ $? = 42 ]'
 c linux 'make' make make 'printf "all:\n\t@echo 42\n" > Makefile && [ "$(make -s)" = 42 ]'
 c linux 'rsync -a' rsync rsync 'rsync -a a/ w/ && [ -d w/b/c ]'
