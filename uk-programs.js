@@ -153,6 +153,14 @@ async function runSetup(host, tar, tw) {
   if (res.exitCode !== 0) throw new Error('inksoc-uk-setup: ' + (res.stderr || res.stdout).trim().split('\n').pop());
 }
 
+// WORKER-START: `cat /run/inksoc-wasi-up` tells how often a program's Worker did not start. In the guest's memory, written once at the
+// start and again only when one fails.
+function tellWorkers(host, sw) {
+  const { restarts = 0, gaveUp = 0 } = host.wasi.stats;
+  const line = `program Workers: ${restarts} started again, ${gaveUp} given up; service worker: ${sw ? 'yes' : 'no'}`;
+  host.root('echo "$0" > /run/inksoc-wasi-up', [line]).catch(() => {});
+}
+
 async function sendMirrorList(host) {
   // item M11d: the mirror list (a few hundred bytes) into the guest, so apk installs stubs for these files
   const ml = await mirrorList().catch((e) => {
@@ -371,11 +379,12 @@ export async function setUpPrograms(host) {
     profOut: /[?&]wasiprof=1/.test(location.search) ? (x) => host.dim(x) : null,
     wasiWorkerUrl: new URL('wasi-worker.js?v=142', location.href).href,
     log: (x) => console.log('[inkwasi] ' + x),
+    onLost: () => host.wasi && tellWorkers(host, sw),
   });
   host.info.wasi = sw ? 'ready' : 'no service worker';
   // item HOST-WAIT: the guest's grep/sort/gzip/sha*sum dispatcher (inkfast, inksoc-fast) uses the WebAssembly builds only once
   // this host answers (until then BusyBox: dev-check, sha256sum right after a reload failed with 'no WebAssembly host')
-  host.root('touch /run/inksoc-wasi-up').catch(() => {});
+  tellWorkers(host, sw);
   setTimeout(() => refreshLater(host, mst, services.catalogNow), 5000);
   host.info.wasiMs = Math.round(performance.now() - tw);
   host.info.inkwasi = host.wasi.stats;

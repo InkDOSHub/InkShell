@@ -82,6 +82,9 @@ async function visit(name) {
     const ms = `median ${times[times.length >> 1].toFixed(0)} ms, slowest ${times.at(-1).toFixed(0)} ms`;
     for (const w of new Set(wrong)) console.log(`  should be ${want}, is ${w}`);
     check(want.length === 64 && x.shared && x.sw, `${name}: isolated page, with its service worker`);
+    const told = await run('cat /run/inksoc-wasi-up');
+    const line = `program Workers: ${x.restarts} started again, 0 given up; service worker: yes`;
+    check(told === line, `${name}: the guest can read it: ${told}`);
     check(!wrong.length, `${name}: ${wrong.length} of ${ROUNDS} pipelines wrong, ${ms}`);
     check(!x.lost, `${name}: ${x.lost} first tries failed in ${x.programs} programs, ${x.restarts} started again`);
   } finally {

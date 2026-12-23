@@ -174,7 +174,7 @@ function stopSpares(srv) {
  * opts: port (1031), workerUrl (inkwasi-worker.js), sid (pages without cross-origin isolation: the
  * service worker session, see sw.js), wasiWorkerUrl, modules (compiled modules kept, 16), log(msg), prof (log each
  * program's phases in ms and its number of calls), fetchModule(sha256) -> Uint8Array | null (item M11d: the module
- * behind an apk stub, from the page's own site).
+ * behind an apk stub, from the page's own site), onLost() (a program's Worker did not start: see stats).
  */
 export function serveInkWasi(vsock, opts = {}) {
   const srv = newServer(opts);
