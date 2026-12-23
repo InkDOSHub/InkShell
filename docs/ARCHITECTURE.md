@@ -39,7 +39,7 @@ flowchart TB
   subgraph Page["Page: index.html, app.js, app/"]
     UI["xterm.js terminal plus menus: Files, Store, Mount, Settings, Monitor, About"]
     UKJS["unkernel.js: boot, with uk-*.js: relay choice, swap plan, storage"]
-    MNT["mnt-fs.js: 9p file system for the mount folder"]
+    MNT["mnt-*.js: 9p file system for the mount folder"]
     MON["monitor.js: resource panel"]
   end
   subgraph SW["Service worker sw.js"]
@@ -56,7 +56,7 @@ flowchart TB
     OV["overlay commands: dl, memtest, inkmenu, inkvideo, apk wrapper"]
   end
   subgraph Bridge["WASI bridge"]
-    IW["inkwasi.js: compile once, one Worker per program"]
+    IW["inkwasi*.js: compile once, one Worker per program"]
     WW["wasi-worker.js, wasi.js and wasi-*.js: WASI calls"]
   end
   CAT["WASM catalog: python3, git, clang, vim, jq ... separate .wasm files"]
@@ -88,7 +88,7 @@ flowchart TB
 | Piece | What it does |
 |---|---|
 | `inkwasi` in the guest (own C code, MIT, 7 KB aarch64, no libc) | registered by `binfmt_misc`; when the shell runs a `.wasm` file it makes the Linux calls the bridge asks for (x86-64 call numbers translated to aarch64; a fork becomes a new vsock connection) |
-| `inkwasi.js` on the host | compiles the module once per file version, reuses Workers, talks over a `SharedArrayBuffer` channel or, on a page without cross-origin isolation, through `wasi-worker.js` and the service worker `sw.js` |
+| `inkwasi.js` and `inkwasi-*.js` on the host (the list is at the top of `inkwasi.js`) | compiles the module once per file version, reuses Workers, talks over a `SharedArrayBuffer` channel or, on a page without cross-origin isolation, through `wasi-worker.js` and the service worker `sw.js` |
 | `wasi.js` (start and end of a program), `wasi-*.js` (its calls, by subject), `wasi-worker.js` | the WASI calls for the program (files, pipes, tty, `/mnt`, cwd) |
 | `inksoc-uk-setup` | installs the overlay into the guest at boot |
 

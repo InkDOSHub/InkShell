@@ -1,3 +1,5 @@
+// What: Settings > Update: finds and installs a newer version of the page.
+// Never: download an update before the person asks.
 /* Settings > Update: which version is installed, whether there is a newer one, and installing it. The page runs from its copy
    in this browser (sw.js), so this is the only way to a newer one. The version is the number in `app.js?v=`.
    Uses `$` (terminal.js). */
@@ -11,11 +13,9 @@ const verOf = (t) => {
   const m = /app\.js\?v=(\d+)/.exec(t || '');
   return m ? +m[1] : 0;
 };
-const updInstalled = verOf(
-  Array.from(document.scripts)
-    .map((s) => s.getAttribute('src'))
-    .join(' '),
-);
+// Asked when it is needed, not when this file runs: index.html loads app.js after this file, so its tag is not there yet
+// (item UPD-ZERO: this was always 0, so Settings said "build 0" and the red dot never went away). 0 = not known yet.
+const updInstalled = () => verOf((document.querySelector('script[src^="app.js?v="]') || { outerHTML: '' }).outerHTML);
 const updFrom =
   navigator.serviceWorker && navigator.serviceWorker.controller
     ? "this browser's installed copy"
@@ -25,9 +25,12 @@ const relOf = (t) => {
   return m ? m[1] : '';
 }; // item BETA-1
 const relName = (r, v) => (r ? r + ' (build ' + v + ')' : String(v || '?'));
-const updRel = relName(relOf(document.documentElement.outerHTML.slice(0, 4000)), updInstalled);
-$('upd-ver').textContent = 'Installed version: ' + updRel + ' (this page came from ' + updFrom + ')';
-$('about-ver').textContent = 'Version ' + updRel + '. Changes: CHANGELOG.md in the source code.';
+const showInstalled = () => {
+  const rel = relName(relOf(document.documentElement.outerHTML.slice(0, 4000)), updInstalled());
+  $('upd-ver').textContent = 'Installed version: ' + rel + ' (this page came from ' + updFrom + ')';
+  $('about-ver').textContent = 'Version ' + rel + '. Changes: CHANGELOG.md in the source code.';
+};
+document.addEventListener('DOMContentLoaded', showInstalled); // the whole page is read
 const updFetch = (u) =>
   fetch(u + (u.includes('?') ? '&' : '?') + 'upd=' + Date.now(), {
     cache: 'no-store',
@@ -64,7 +67,7 @@ async function updCheck() {
         (bytes < 1048576 ? Math.max(1, Math.round(bytes / 1024)) + ' KB' : (bytes / 1048576).toFixed(1) + ' MB') +
         ' to download)'
       : '';
-    if (v && v !== updInstalled)
+    if (v && v !== updInstalled())
       note.textContent = 'New version available: ' + relName(relOf(t), v) + size + '. Tap Update now to install it.';
     else note.textContent = 'You have the latest version' + (n ? ' (some files changed' + size + ')' : '') + '.';
   } catch (e) {
@@ -82,8 +85,9 @@ const updDot = async () => {
   try {
     const t = await (await updFetch(location.pathname)).text(),
       v = verOf(t),
-      vn = relName(relOf(t), v);
-    if (v && v > updInstalled) {
+      vn = relName(relOf(t), v),
+      now = updInstalled();
+    if (now && v > now) {
       window.__inkUpd = v;
       for (const el of [$('settings'), document.querySelector('#ukbar [data-k=menu]')])
         if (el) el.classList.add('has-upd');

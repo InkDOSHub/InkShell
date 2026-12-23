@@ -1,3 +1,5 @@
+// What: stat and folder lists for WebAssembly programs, fetched many at a time.
+// Never: give an old answer after a call that could change it.
 // The stats and folder lists a WebAssembly program (wasi.js) asks for: fstat, stat and readdir, and the stats fetched in batches.
 //
 // STAT-MANY-FIX: the stat of a folder's entries is fetched in batches (one Linux call, statMany of the stub) after the program listed
@@ -19,8 +21,8 @@ import {
   sys,
   textAt,
   u8,
-} from './wasi-linux.js?v=1';
-import { normalPath, pathCall } from './wasi-paths.js?v=1';
+} from './wasi-linux.js?v=3';
+import { normalPath, pathCall } from './wasi-paths.js?v=3';
 
 const BATCH = 256; // stats in one call, at most
 const dtype = { 1: 0, 2: 2, 4: 3, 6: 1, 8: 4, 10: 7, 12: 6 }; // Linux directory entry type -> WASI file type

@@ -5,7 +5,7 @@
 
 const swOn = () => !!(navigator.serviceWorker && navigator.serviceWorker.controller);
 if (navigator.serviceWorker) {
-  navigator.serviceWorker.register('sw.js?v=20').catch(() => {});
+  navigator.serviceWorker.register('sw.js?v=21').catch(() => {});
 }
 
 function ukEngine() {
@@ -41,7 +41,7 @@ function ukEngine() {
     },
     { once: true },
   );
-  import('./unkernel.js?v=352').then(
+  import('./unkernel.js?v=356').then(
     async (mod) => {
       ss((s) => s.removeItem('uk-import-retry'));
       const t = dead ? null : await tails.start();
@@ -315,7 +315,7 @@ if (ta) {
 if (new URLSearchParams(location.search).has('inkos')) document.body.classList.add('embed');
 // item WEBKIT-LAB: ?lab=... opens the test lab in place of Linux; each of its tests presses Start itself.
 if (LAB)
-  import('./lab.js?v=1')
+  import('./lab.js?v=2')
     .then((m) => {
       const build = (/app\.js\?v=(\d+)/.exec(document.documentElement.innerHTML) || [])[1] || '?';
       return m.lab({ start: () => $('start').click(), booted: () => ukBooted, mem: memEff(), build });

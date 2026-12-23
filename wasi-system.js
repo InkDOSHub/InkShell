@@ -1,7 +1,9 @@
+// What: WASI calls that are not about files: arguments, clock, random numbers, waiting, the end.
+// Never: open or read files by path.
 // The WASI calls of a WebAssembly program (wasi.js) that are not about files: arguments, environment, clock, random numbers,
 // waiting (poll_oneoff), the terminal, the end.
-import { Exit, NR, cstr, dv, encoder, flushWrites, linuxFd, sys, u8 } from './wasi-linux.js?v=1';
-import { ashellSystem } from './wasi-spawn.js?v=1';
+import { Exit, NR, cstr, dv, encoder, flushWrites, linuxFd, sys, u8 } from './wasi-linux.js?v=3';
+import { ashellSystem } from './wasi-spawn.js?v=3';
 
 // ---- Arguments, environment ----
 
@@ -28,6 +30,7 @@ function putSizes(run, list, a, b) {
 function environGet(run, a, b) {
   // the "PWD=..." string, in the program's memory now, becomes its cwd
   putStrings(run, run.envs, a, b);
+  run.folderGiven = !!run.slot; // from now on "/" there means that the program went to "/"
   if (run.slot && dv(run).getUint32(run.slot.ptr, true) === run.slot.lit)
     dv(run).setUint32(run.slot.ptr, b + run.slot.at, true);
   return 0;

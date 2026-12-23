@@ -1,3 +1,5 @@
+// What: Settings > Memory > Test memory: runs Linux commands and keeps each step.
+// Never: start by itself: it can close the tab.
 /* Settings > Memory > Test memory on this device: types commands into Linux, measures, and keeps every step, so that a tab
    that is closed in the middle still gives a result.
    Uses `send` and `w` (terminal.js), `IOS` and `WEBKIT` (memory-plan.js), `bootTail` (start-safety.js).
@@ -272,7 +274,7 @@ async function stMemStep(r, sz) {
 async function stRoomStep(r) {
   stSave(r, 'room probe 0 MB');
   const room = await new Promise((res) => {
-    const c = new Worker('probe-worker.js?v=3');
+    const c = new Worker('probe-worker.js?v=4');
     const end = (v) => {
       c.terminate();
       res(v);

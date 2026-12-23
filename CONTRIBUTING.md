@@ -51,7 +51,7 @@ Every test starts with a comment that says what it checks and how to run it, and
 
 | You want to change | Open |
 |---|---|
-| how the page looks: menus, panels, colors | `index.html` |
+| how the page looks: menus, panels, colors | `index.html`, `app/terminal.css`, `app/settings.css`, `app/files.css` |
 | the terminal, find, the key bar | `app/terminal.js`, `app/keys.js` |
 | settings: memory, cores, swap, network, update, erase, the memory test | `app/settings.js`, `app/memory-plan.js`, `app/update.js`, `app/erase.js`, `app/self-test.js` |
 | the Files panel, upload, export, the Store, mounted folders | `app/files.js`, `app/file-transfer.js`, `app/store.js`, `app/mounts.js`, `app/mount-changes.js` |
@@ -64,12 +64,12 @@ Every test starts with a comment that says what it checks and how to run it, and
 | its kernel options and console | `uk-kernel.js` |
 | which files, browser and address switches it uses | `uk-env.js` |
 | the network | `uk-relay.js`, `relaymux.js`, `relay/` |
-| reading files of Linux from the page, folders of the device under `/mnt` | `uk-files.js`, `mnt-fs.js` |
-| how WebAssembly programs run | `uk-programs.js` (set-up, Store), `inkwasi.js` (page side), `wasi-worker.js`, `wasi.js` and `wasi-*.js` (program side; the list is at the top of `wasi.js`) |
+| reading files of Linux from the page, folders of the device under `/mnt` | `uk-files.js`, `mnt-fs.js` (starts here), `mnt-list.js`, `mnt-folder.js`, `mnt-overlay.js`, `mnt-store.js`, `mnt-common.js` |
+| how WebAssembly programs run | `uk-programs.js` (set-up, Store), `inkwasi.js` and `inkwasi-*.js` (page side; the list is at the top of `inkwasi.js`), `wasi-worker.js`, `wasi.js` and `wasi-*.js` (program side; the list is at the top of `wasi.js`) |
 | offline use | `sw.js` |
 | windows and graphics | `wl.js`, `uk-graphics.js` |
 | measurements and what the page knows about the device | `uk-measure.js` |
-| the monitor panel, `inkvideo`, `dl`, `js` | `monitor.js`, `inkvideo.js` (the command; `inkvideo-read.js` and `inkvideo-write.js`: the files), `dl.js`, `js.js` |
+| the monitor panel, `inkvideo`, `dl`, `js` | `monitor.js`, `inkvideo.js` (the command; `inkvideo-read.js` and `inkvideo-write.js`: the files), `dl.js`, `js.js` and `js-modules.js` |
 | commands and files added to Alpine | `overlay/`, then run `sh overlay/build.sh` |
 | the WebAssembly builds of tools | `tools/wasm-tools/` |
 | a test, or when it runs | `tests/`, `.github/workflows/` |
@@ -96,6 +96,10 @@ node tools/style.mjs big            # served files over 600 lines, functions ove
 ```
 
 Older files do not follow the rules yet. The check only refuses **new** problems, so you do not have to repair what was there. Do not format an old file in the same pull request as a change: formatting has its own pull requests, and `node tools/style.mjs same` proves that they do not change the code. After such a pull request is merged, add its commit to `.git-blame-ignore-revs`, so that the blame view skips it.
+
+### The first two lines of a file
+
+Every script that the page loads starts with `// What:` (what the file does) and `// Never:` (what it must not do). Read them before you add code to a file: if your change is under `Never:`, it belongs in another file. `node tools/check-heads.mjs` tells you which files miss them.
 
 ### Version numbers
 

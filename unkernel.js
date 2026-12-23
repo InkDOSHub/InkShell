@@ -16,10 +16,8 @@
    stubs: apk downloads in the guest, as before). */
 import { checkSupport, formatProfile } from './vendor/unkernel/web.mjs?v=13';
 // also used by the uk-*.js files: named here too, so the browser asks for all of them at once (not one more round trip later)
-import './gcprobe.js?v=15';
-import './inkwasi.js?v=64';
-import './mnt-fs.js?v=7';
-import './relaymux.js?v=2';
+import './gcprobe.js?v=16';
+import './relaymux.js?v=3';
 import {
   planSwap,
   planData,
@@ -28,15 +26,15 @@ import {
   checkSwapDisk,
   removeSwapOnLeaving,
   clearMovedIdb,
-} from './uk-disk.js?v=3';
-import { PATH, noSupport, TESTPAGE, pageYields, GFXTEST, JIT2, mirrorFetch, UK_VERSION } from './uk-env.js?v=2';
-import { mountFolder, fileJob } from './uk-files.js?v=3';
-import { rememberGraphics, shaderErrors, watchPipelines, setUpVulkan, startWindows } from './uk-graphics.js?v=4';
-import { findDistro, bootKernel } from './uk-kernel.js?v=3';
-import { makeStepProf, startGcProbe, chooseTailCalls, hostMemory, putGfxtest } from './uk-measure.js?v=2';
-import { storeSend, storeDo, setUpPrograms, keptModules, keepFiles, storePump } from './uk-programs.js?v=11';
-import { askTokenEarly, chooseRelay } from './uk-relay.js?v=1';
-import { offerSavedSession, loadSavedSession, snapDrop, tellRestored, saveOnLeaving } from './uk-session.js?v=3';
+} from './uk-disk.js?v=6';
+import { PATH, noSupport, TESTPAGE, pageYields, GFXTEST, mirrorFetch, UK_VERSION } from './uk-env.js?v=4';
+import { mountFolder, fileJob } from './uk-files.js?v=6';
+import { rememberGraphics, shaderErrors, watchPipelines, setUpVulkan, startWindows } from './uk-graphics.js?v=8';
+import { findDistro, bootKernel } from './uk-kernel.js?v=6';
+import { makeStepProf, startGcProbe, chooseTailCalls, hostMemory, putGfxtest } from './uk-measure.js?v=4';
+import { storeSend, storeDo, setUpPrograms, keptModules, keepFiles, storePump } from './uk-programs.js?v=15';
+import { askTokenEarly, chooseRelay } from './uk-relay.js?v=2';
+import { offerSavedSession, loadSavedSession, snapDrop, tellRestored, saveOnLeaving } from './uk-session.js?v=5';
 
 const BUILD = (/v=(\d+)/.exec(import.meta.url) || [])[1] || '?';
 
@@ -320,7 +318,7 @@ function kernelUp(host, start) {
     };
   start.restoredBoot = !!start.restore;
   start.restore = null; // TERM-SNAP: the saved session (hundreds of MB) is in the machine now: free it
-  tellKernelUp(host);
+  tellKernelUp(host, start);
   checkSwapDisk(host, start);
   installHubSetup(host, start);
   setUpVulkan(host);
@@ -356,8 +354,8 @@ function kernelUp(host, start) {
   });
 }
 
-function tellKernelUp(host) {
-  if (JIT2)
+function tellKernelUp(host, start) {
+  if (start.engine === 'jit2')
     fetch('vendor/unkernel-jit2/VERSION?v=3')
       .then((r) => r.text())
       .then((v) => {
@@ -571,5 +569,5 @@ function diskError(host, i, e) {
 }
 
 // what app.js and the tests take from here
-export { relayFromQuery, pickRelay, relayWithToken, tokenizeRelays, relayLabel } from './uk-relay.js?v=1';
-export { swapFailNotice, dataLostNotice } from './uk-disk.js?v=3';
+export { relayFromQuery, pickRelay, relayWithToken, tokenizeRelays, relayLabel } from './uk-relay.js?v=2';
+export { swapFailNotice, dataLostNotice } from './uk-disk.js?v=6';

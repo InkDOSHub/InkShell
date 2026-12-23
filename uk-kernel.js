@@ -1,9 +1,9 @@
 /* The kernel itself: the options the engine is started with, its console and its progress lines. bootKernel() gives the
    running machine, or throws with the reason. */
 import { ConsoleRouter, createAudioOut, createKernel } from './vendor/unkernel/web.mjs?v=13';
-import { dataLostNotice } from './uk-disk.js?v=3';
+import { dataLostNotice, moveCutNotice } from './uk-disk.js?v=6';
 import {
-  KERNEL,
+  kernelUrl,
   DISTRO_SHA,
   vulkanWindow,
   BOOT_CMDLINE,
@@ -12,7 +12,7 @@ import {
   jit2Args,
   DISTRO,
   mirrorFetch,
-} from './uk-env.js?v=2';
+} from './uk-env.js?v=4';
 
 // boot steps as lines, like unkernel.dev ([ .. ] / [ OK ] with times), so a slow start does not look frozen
 const STEP = { compile: 'Compiling the kernel', worker: 'Started the CPU workers', boot: 'Starting Linux' };
@@ -87,6 +87,11 @@ function kernelLog(host, start, s) {
     const n = dataLostNotice(String(s));
     host.info.dataNotAttached = n.why.slice(0, 300);
     host.out('\x1b[33m[' + n.text + ']\x1b[0m\r\n');
+    if (/unfinished copy \(migrated\)/.test(n.why))
+      moveCutNotice().then(
+        (t) => t && host.out('\x1b[33m[' + t + ']\x1b[0m\r\n'),
+        (e) => console.log('[host] data disk: the old copy was not looked at: ' + e),
+      );
   }
   if (
     (host.query.get('vk') === '1' || host.query.get('wl') === '1') &&
@@ -103,7 +108,7 @@ function kernelOptions(host, start, onDiskError) {
   const router = kernelConsole(host);
   const vkwin = vulkanWindow(host.query);
   return {
-    kernel: KERNEL,
+    kernel: kernelUrl(start.engine),
     distro: { kind: 'http', url: start.distroUrl, readOnly: true, sha256: DISTRO_SHA, ignoreValidator: true },
     memoryMiB: start.mem,
     net: start.net,

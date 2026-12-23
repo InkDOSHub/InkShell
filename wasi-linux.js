@@ -1,3 +1,5 @@
+// What: the state of a WebAssembly program, and its calls to Linux.
+// Never: let a call pass writes that still wait: they are sent first.
 // The Linux side of a WebAssembly program (wasi.js): its state, and the calls it makes of its stub process.
 // `run` is the state of one program: made once by createRun(), passed first to every function of the wasi-*.js files.
 // Linux calls go through sys(). It keeps three kinds of saving right, so that a program makes few calls (each is a trip to
@@ -180,6 +182,8 @@ export function createRun({ self, pid, args, envs, base, size, callStub, spawn, 
     // the folder the program starts in (wasi-paths.js)
     preRoot: -1,
     preCwd: null,
+    folderGiven: false, // wasi-libc's folder in the program's memory was set (environ_get)
+    startCwd: '', // the folder this program was started in; it stays the Linux one of its process
     slot: null, // where wasi-libc keeps its folder (cwdSlot in wasi-module.js)
     vroot: -1, // the "/" preopen that stands for two folders, and these two
     cwdFd: -1,

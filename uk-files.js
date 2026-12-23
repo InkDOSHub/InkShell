@@ -1,7 +1,8 @@
+// What: the engine's half of the Files panel, and the folders under /mnt.
+// Never: replace a file that exists when it imports, or hold a whole uploaded file in memory.
 /* Files between the page and the guest: the Files window (list, download, upload, remove) and this device's folders
    mounted at /mnt/NAME. */
-import { hostMount } from './mnt-fs.js?v=7';
-import { PATH, CONSOLE_USER } from './uk-env.js?v=2';
+import { PATH, CONSOLE_USER } from './uk-env.js?v=4';
 
 /* ☰ Files and the upload button: your files, read and written by small root commands */
 const userPath = (host, p) => [host.home, '/root', '/tmp', '/mnt'].some((r) => p.startsWith(r + '/'));
@@ -185,6 +186,7 @@ export async function mountFolder(host, m) {
   if (!m.src || host.mounted.has(m.root)) return;
   host.mounted.add(m.root);
   try {
+    const { hostMount } = await import('./mnt-fs.js?v=9'); // only now: most starts open no folder (kept offline: uk-programs.js)
     const spec = hostMount(m.src, { overlay: !!m.overlay });
     if (spec.fs.overlay) (host.info.overlays = host.info.overlays || {})[m.root] = spec.fs; // Save changes (app.js) lists and exports what the guest changed
     await host.root('mkdir -p -- "$0"', [m.root]);

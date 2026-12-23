@@ -1,3 +1,5 @@
+// What: keeps the test lab away from the normal page's settings (?lab=).
+// Never: change anything without ?lab=, or load after another file of app/.
 /* The test lab's settings (?lab=..., item WEBKIT-LAB): the page sees an empty localStorage and its writes stay in memory (only
    the lab's own key is real), so a test that kills the tab never changes the settings of the normal page.
    First of the page's files: the others read their settings as soon as they load. app.js opens the lab itself (lab.js). */
