@@ -71,48 +71,8 @@ async function run(cmd, ms = 180000) {
   }
 }
 
-/** ms per question and answer with nothing behind them; `inWorker`: a Worker answers, asleep in Atomics.wait, not the page. */
-const floor = (inWorker) =>
-  page.evaluate(async (inWorker) => {
-    const url = (code) => URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
-    const N = 3000,
-      sab = new SharedArrayBuffer(8),
-      ctl = new Int32Array(sab);
-    const asker = new Worker(
-      url(`onmessage = (e) => { const c = new Int32Array(e.data); const t = performance.now();
-        for (let i = 0; i < ${N}; i++) { Atomics.store(c, 0, 1); Atomics.notify(c, 0);
-          while (Atomics.load(c, 0) !== 2) Atomics.wait(c, 0, 1, 1000); Atomics.store(c, 0, 0); }
-        const ms = performance.now() - t; Atomics.store(c, 1, 1); Atomics.store(c, 0, 1); Atomics.notify(c, 0); postMessage(ms / ${N}); };`),
-    );
-    const answer = new Promise((f) => (asker.onmessage = (e) => f(e.data)));
-    let other;
-    if (inWorker) {
-      other = new Worker(
-        url(`onmessage = (e) => { const c = new Int32Array(e.data); postMessage(0);
-          for (;;) { const s = Atomics.load(c, 0); if (Atomics.load(c, 1)) return;
-            if (s !== 1) { Atomics.wait(c, 0, s, 1000); continue; }
-            Atomics.store(c, 0, 2); Atomics.notify(c, 0); } };`),
-      );
-      const up = new Promise((f) => (other.onmessage = f));
-      other.postMessage(sab);
-      await up;
-    }
-    asker.postMessage(sab);
-    while (!inWorker && !Atomics.load(ctl, 1)) {
-      const s = Atomics.load(ctl, 0);
-      if (s !== 1) {
-        const r = Atomics.waitAsync(ctl, 0, s, 1000);
-        if (r.async) await r.value;
-        continue;
-      }
-      Atomics.store(ctl, 0, 2);
-      Atomics.notify(ctl, 0);
-    }
-    const ms = await answer;
-    asker.terminate();
-    other?.terminate();
-    return ms;
-  }, inWorker);
+/** ms per question and answer with nothing behind them, by who answers (WAYS in tests/wake-up.mjs). */
+const floor = (way) => page.evaluate(async (k) => (await import('/tests/wake-up.mjs')).wakeUp(k), way);
 
 const LOOP = {
   'stat, no such file': '[ -e /tmp/none$i ]',
@@ -120,7 +80,7 @@ const LOOP = {
   'echo to an open file (>&3)': 'echo >&3',
 };
 const rows = Object.fromEntries(Object.keys(LOOP).map((k) => [k, []]));
-const floors = { page: [], worker: [] },
+const floors = { page: [], message: [], worker: [] },
   linux = Object.fromEntries(Object.keys(LOOP).map((k) => [k, []]));
 let error = '';
 try {
@@ -140,8 +100,7 @@ try {
   await run('ls -l /bin/sh /tmp/loop-*');
   console.log((await screen()).trim());
   for (let r = 0; r < ROUNDS; r++) {
-    floors.page.push(await floor(false));
-    floors.worker.push(await floor(true));
+    for (const k in floors) floors[k].push(await floor(k));
     for (const k of Object.keys(LOOP)) {
       const file = `/tmp/loop-${k.replace(/\W+/g, '-')}.sh`;
       const one = await run(
@@ -168,7 +127,9 @@ console.log(
 );
 if (!error) {
   const m = (a) => median(a).toFixed(3);
-  console.log(`two wake-ups alone: answered by the page ${m(floors.page)} | by a Worker ${m(floors.worker)}`);
+  console.log(
+    `two wake-ups alone: the page answers ${m(floors.page)} | the page, by message ${m(floors.message)} | a Worker ${m(floors.worker)}`,
+  );
   console.log('one turn of the loop (300 turns per program):');
   console.log(
     '| loop | calls | ms | the same in BusyBox sh | calls by number (x86), per program |\n|---|---|---|---|---|',

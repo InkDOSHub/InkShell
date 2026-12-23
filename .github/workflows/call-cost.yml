@@ -3,7 +3,7 @@ name: CALL-COST
 # program itself (tests/call-cost.mjs). It runs by hand, or when the measurement itself changes.
 on:
   push:
-    paths: ['tests/call-cost.mjs', '.github/workflows/call-cost.yml']
+    paths: ['tests/call-cost.mjs', 'tests/wake-up.mjs', 'tests/wake-up.html', '.github/workflows/call-cost.yml']
   workflow_dispatch:
 permissions: { contents: read }
 concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
