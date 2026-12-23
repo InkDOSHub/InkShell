@@ -26,7 +26,7 @@ CWDL="-Wl,--undefined=chdir"
 STACK="-Wl,-z,stack-size=8388608 $CWDL" # every tool's link line has $STACK
 
 ZLIB=1.3.1 PNG=1.6.44 JPEG=3.0.4 FFMPEG=5.1.9 MAGICK=7.1.1-41 QPDF=11.9.1 SEVENZIP=24.08
-SQLITE=3470200 SQLITE_YEAR=2024 JQ=1.7.1 ONIG=6.9.10 LUA=5.4.7 ZIP=3.0 UNZIP=6.0 RG=14.1.1 UUTILS=0.8.0 QJS=v0.18.0 USED=0.3.0 UFIND=0.9.1 OTAWK=2025-01-16 XZ=5.8.1 LIBARCHIVE=3.8.1 BZIP2=1.0.8 ZSTD=1.5.7 BC=7.0.3 FILE=5.46 LESS=692 GREP=3.12 GAWK=5.3.2 VIM=9.1.1400 NANO=8.3 NCURSES=6.5 GIT=2.47.1 DIFFUTILS=3.12 PATCH=2.8.1 OPENSSL=3.5.4 GMAKE=4.4.1 DASH=0.5.12 BASHV=5.3
+SQLITE=3470200 SQLITE_YEAR=2024 JQ=1.7.1 ONIG=6.9.10 LUA=5.4.7 ZIP=3.0 UNZIP=6.0 RG=14.1.1 UUTILS=0.8.0 QJS=v0.18.0 USED=0.3.0 UFIND=0.9.1 OTAWK=2025-01-16 XZ=5.8.1 LIBARCHIVE=3.8.1 BZIP2=1.0.8 ZSTD=1.5.7 BC=7.0.3 FILE=5.46 LESS=692 GREP=3.12 GAWK=5.3.2 VIM=9.1.1400 NANO=8.3 NCURSES=6.5 GIT=2.47.1 DIFFUTILS=3.12 PATCH=2.8.1 OPENSSL=3.5.4 GMAKE=4.4.1 DASH=0.5.12 BASHV=5.3 GSED=4.9 GSED_SHA=6e226b732e1cd739464ad6862bd1a1aba42d7982922da7a53519631d24975181
 PY13=3.13.9 PY13_SHA=c4c066af19c98fb7835d473bebd7e23be84f6e9874d47db9e39a68ee5d0ce35c WASIVFS=0.4.0 BINARYEN=124 WASMTIME=44.0.0 FREETYPE=2.13.3 WEBP=1.5.0 TIFF=4.7.0 PILLOW=11.3.0 PILLOW_SHA=3828ee7586cd0b2091b6209e5ad53e20d0649bbe87164a459d0676e035e8f523
 PILLOW_URL=https://files.pythonhosted.org/packages/f3/0d/d0d6dea55cd152ce3d6767bb38a8fc10e33796ba4ba210cbab9354b6d238/pillow-$PILLOW.tar.gz
 NUMPY=2.2.6 NUMPY_SHA=e29554e2bef54a90aa5cc07da6ce955accb83f21ab5de01a62c8478897b264fd CYTHON=3.0.11 # PY-NUMPY / PY-SCI-313 (python3-sci)
@@ -381,6 +381,21 @@ b_grep() { # GNU grep 3.12 (GPL-3.0-or-later; a separate catalog program, source
     ac_cv_func_fchdir=yes ac_cv_func_getdtablesize=yes ac_cv_func_pipe=yes gl_cv_func_fcntl_f_dupfd_cloexec=yes gl_cv_func_dup2_works=yes gl_cv_func_fdopendir_works=yes \
     ../configure --host=$T --disable-nls --disable-perl-regexp --disable-threads --disable-assert >/dev/null &&
     make -j"$J" -C lib GL_CFLAG_GNULIB_WARNINGS= >/dev/null && make -j"$J" -C src grep GL_CFLAG_GNULIB_WARNINGS= && cp src/grep "$OUT/grep.wasm")
+}
+
+b_gsed() { # GNU sed 4.9 (GPL-3.0-or-later; a separate catalog program, source release in the GitHub release): gnulib's own regex/dfa; no NLS, ACL or SELinux.
+  # Like b_grep: gnulib needs config.h before any system header, so no -include compat.h. The `e` command runs through popen (the host process channel).
+  compat; dl "https://ftp.gnu.org/gnu/sed/sed-$GSED.tar.xz" gsed
+  echo "$GSED_SHA  $OUT/src-sed-$GSED.tar.xz" | sha256sum -c -
+  g=$WORK/gsed
+  printf 'int dup(int);\nint dup2(int, int);\nint fchdir(int);\nint getdtablesize(void);\nint pipe(int[2]);\n#define flockfile(f) ((void)0)\n#define funlockfile(f) ((void)0)\nunsigned umask(unsigned);\nint compat_fchmod(int, unsigned);\nint compat_chmod(const char *, unsigned);\n#define fchmod compat_fchmod\n#define chmod compat_chmod\n' > "$g/ink_sed.h"
+  printf '#include <errno.h>\nint dup(int f) { (void)f; errno = ENOSYS; return -1; }\nint dup2(int f, int g) { (void)f; (void)g; errno = ENOSYS; return -1; }\nint fchdir(int f) { (void)f; errno = ENOSYS; return -1; }\nint getdtablesize(void) { return 1024; }\nint pipe(int p[2]) { (void)p; errno = ENOSYS; return -1; }\n' > "$g/ink_sed.c"
+  $CC -O2 -c "$g/ink_sed.c" -o "$g/ink_sed.o"
+  grep -q 'FILE \*popen' "$g/sed/execute.c" || sed -i 's/^#include "sed.h"$/&\nFILE *popen (const char *, const char *);\nint pclose (FILE *);\nint fchown (int, uid_t, gid_t);/' "$g/sed/execute.c"
+  rm -rf "$g/b" && mkdir -p "$g/b" && (cd "$g/b" && CFLAGS="-O2 $EMU -I$P/compat -include $g/ink_sed.h" LDFLAGS="-L$P/lib $STACK" LIBS="$g/ink_sed.o -lcompat $EMUL" \
+    ac_cv_func_fchdir=yes ac_cv_func_getdtablesize=yes ac_cv_func_pipe=yes gl_cv_func_fcntl_f_dupfd_cloexec=yes gl_cv_func_dup2_works=yes \
+    ../configure --host=$T --disable-nls --disable-acl --without-selinux --disable-threads --disable-assert >/dev/null &&
+    make -j"$J" sed/sed GL_CFLAG_GNULIB_WARNINGS= && cp sed/sed "$OUT/gsed.wasm")
 }
 
 b_gawk() { # GNU Awk 5.3.2 (GPL-3.0-or-later; a separate catalog program, source release in the GitHub release; item AS2): no dynamic extensions, MPFR, readline,
@@ -1007,5 +1022,5 @@ EOF2
 }
 
 # b_ prefix: functions named zip, unzip... would hide those commands
-for t in "$@"; do case $t in 7zz) sevenzip ;; ffmpeg|magick|qpdf) $t ;; sqlite3|jq|lua|zip|unzip|rg|hashsum|coreutils|qjs|sed|find|awk|xz|tar|gzip|bzip2|zstd|bc|file|less|grep|vim|nano|curl|git|make|python3|diffutils|patch|openssl|ashell|ashell_xml|ashell_graphviz|ashell_as3a|ashell_as3b|ashell_as3c|ashell_as3d|gawk|dash|bash) b_$t ;; python3-sci) b_python3_sci ;; *) echo "unknown tool $t"; exit 2 ;; esac; done
+for t in "$@"; do case $t in 7zz) sevenzip ;; ffmpeg|magick|qpdf) $t ;; sqlite3|jq|lua|zip|unzip|rg|hashsum|coreutils|qjs|sed|find|awk|xz|tar|gzip|bzip2|zstd|bc|file|less|grep|vim|nano|curl|git|make|python3|diffutils|patch|openssl|ashell|ashell_xml|ashell_graphviz|ashell_as3a|ashell_as3b|ashell_as3c|ashell_as3d|gawk|gsed|dash|bash) b_$t ;; python3-sci) b_python3_sci ;; *) echo "unknown tool $t"; exit 2 ;; esac; done
 ls -l "$OUT"
