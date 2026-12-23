@@ -2,7 +2,15 @@
 // in a Worker of its own (Node worker_threads or a
 // page's Worker), started by inkwasi.js. InkShell's wasi.js runs it; each Linux call it makes is a synchronous
 // request over a SharedArrayBuffer to inkwasi.js, which has the guest process (inkwasi) make it.
-import { runModule, parseInfo, Exit } from './wasi.js?v=58';
+// all files at once, not one after the other: this Worker starts with every program
+import './wasi-files.js?v=1';
+import './wasi-linux.js?v=1';
+import './wasi-module.js?v=1';
+import './wasi-paths.js?v=1';
+import './wasi-spawn.js?v=1';
+import './wasi-stats.js?v=1';
+import './wasi-system.js?v=1';
+import { runModule, parseInfo, Exit } from './wasi.js?v=59';
 
 const node =
   typeof process !== 'undefined' && !!(process.versions && process.versions.node) && typeof self === 'undefined';

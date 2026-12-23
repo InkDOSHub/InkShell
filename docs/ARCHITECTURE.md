@@ -57,7 +57,7 @@ flowchart TB
   end
   subgraph Bridge["WASI bridge"]
     IW["inkwasi.js: compile once, one Worker per program"]
-    WW["wasi-worker.js and wasi.js: WASI calls"]
+    WW["wasi-worker.js, wasi.js and wasi-*.js: WASI calls"]
   end
   CAT["WASM catalog: python3, git, clang, vim, jq ... separate .wasm files"]
   MIRROR["same-origin Pages mirror of big catalog files"]
@@ -89,7 +89,7 @@ flowchart TB
 |---|---|
 | `inkwasi` in the guest (own C code, MIT, 7 KB aarch64, no libc) | registered by `binfmt_misc`; when the shell runs a `.wasm` file it makes the Linux calls the bridge asks for (x86-64 call numbers translated to aarch64; a fork becomes a new vsock connection) |
 | `inkwasi.js` on the host | compiles the module once per file version, reuses Workers, talks over a `SharedArrayBuffer` channel or, on a page without cross-origin isolation, through `wasi-worker.js` and the service worker `sw.js` |
-| `wasi.js`, `wasi-worker.js` | the WASI calls for the program (files, pipes, tty, `/mnt`, cwd) |
+| `wasi.js` (start and end of a program), `wasi-*.js` (its calls, by subject), `wasi-worker.js` | the WASI calls for the program (files, pipes, tty, `/mnt`, cwd) |
 | `inksoc-uk-setup` | installs the overlay into the guest at boot |
 
 Measured: `python3 -c pass` takes 110 ms median in the guest [CI-Node] (M9; 85 ms in the first M3 test); nearly all of it, about 73 ms, is Python itself running in WebAssembly. The first run, which has to compile and send a 31 MB module, takes 315 ms [CI-Node].
