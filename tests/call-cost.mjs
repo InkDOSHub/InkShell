@@ -145,7 +145,7 @@ try {
     for (const k of Object.keys(LOOP)) {
       const file = `/tmp/loop-${k.replace(/\W+/g, '-')}.sh`;
       const one = await run(
-        `a=$(cut -d' ' -f1 /proc/uptime); busybox sh ${file}; busybox sh ${file}; busybox sh ${file}; busybox sh ${file}; b=$(cut -d' ' -f1 /proc/uptime); echo LX $a $b`,
+        `up() { cut -d' ' -f1 /proc/uptime; }; a=$(up); for n in 1 2 3 4; do busybox sh ${file}; done; echo LX $a $(up)`,
       );
       const [, a, b] = /LX ([\d.]+) ([\d.]+)/.exec(one);
       linux[k].push(((b - a) * 1000) / 1200);
