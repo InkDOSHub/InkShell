@@ -171,3 +171,7 @@ Gate 1 is passed: far more than 20% fewer jumps, none worse, bytes within 25%. B
 | 400 x `true` | 0.92 (0.69-1.07) | 0.82 (0.73-1.01) | 0.79 (0.73-0.88) |
 
 Bold: no overlap with today. Gate 2 (RAW-SET in both browsers) is `jit2-seats.yml`, prepared and not run yet.
+
+### Correctness
+- The engine's unit tests pass in all six setups (base, chaining, v2, v2 without tail calls, no SIMD, no FMA).
+- **The first fuzz runs hardly tested this patch:** a fuzzed block compiles within 200 instructions, too early for 3 samples at one in 16. In a test build every jump is now noted, one sample is enough, and the test fails if no region was built from a learned jump. With that: 1,800 programs against the interpreter, 236 regions from learned jumps, 0 differences. These are test-build switches; the engine's code is the same bytes as in the trial kernel (only symbol names differ).

@@ -10,12 +10,12 @@ of 2048 edges (16 KiB of the op arena), and a region takes the blocks with
 the most jumps to and from its members, up to kwemu.seats. No change in
 compiled code. Off by default.
 ---
- src/a64/jit/tests.zig  |  60 ++++++++++++++++++++++++
- src/a64/tier.zig       |  16 +++++++
- src/a64/tier_tests.zig |   2 +
- src/emu/jitcore.zig    | 124 +++++++++++++++++++++++++++++++++++++++++++++++--
+ src/a64/jit/tests.zig  |  60 +++++++++++++++++++++++
+ src/a64/tier.zig       |  16 ++++++
+ src/a64/tier_tests.zig |   7 ++-
+ src/emu/jitcore.zig    | 129 +++++++++++++++++++++++++++++++++++++++++++++++--
  src/emu/kwemu.zig      |   3 +-
- 5 files changed, 199 insertions(+), 6 deletions(-)
+ 5 files changed, 207 insertions(+), 8 deletions(-)
 
 diff --git a/src/a64/jit/tests.zig b/src/a64/jit/tests.zig
 index 0940464..9b16dd4 100644
@@ -86,7 +86,7 @@ index 0940464..9b16dd4 100644
 +    }
 +}
 diff --git a/src/a64/tier.zig b/src/a64/tier.zig
-index a486df6..21b04ab 100644
+index a486df6..8ab1f6d 100644
 --- a/src/a64/tier.zig
 +++ b/src/a64/tier.zig
 @@ -288,6 +288,11 @@ pub fn run(cpu: *Cpu, regs: *Regs) u32 {
@@ -116,7 +116,7 @@ index a486df6..21b04ab 100644
 +                if (learn) {
 +                    if (from) |f| {
 +                        dice = dice *% 0x915f_77f5 +% 0x6d2b_79f5;
-+                        if (dice >> 28 == 0 and f != blk) jit.C.noteEdge(cpu, f, blk);
++                        if ((jc.edge_test or dice >> 28 == 0) and f != blk) jit.C.noteEdge(cpu, f, blk);
 +                    }
 +                    from = blk; // cleared below unless blk runs to an exit
 +                }
@@ -134,7 +134,7 @@ index a486df6..21b04ab 100644
              if (r.next == .side) {
                  // Side exit after k + 1 instructions: refund the rest.
 diff --git a/src/a64/tier_tests.zig b/src/a64/tier_tests.zig
-index 0d1aeac..3e712dc 100644
+index 0d1aeac..a04fc00 100644
 --- a/src/a64/tier_tests.zig
 +++ b/src/a64/tier_tests.zig
 @@ -1165,6 +1165,7 @@ fn fuzzOne(gpa: std.mem.Allocator, seed: u64, max_insns: u64) !void {
@@ -153,8 +153,20 @@ index 0d1aeac..3e712dc 100644
      defer if (jc.enabled) {
          const st = &T.cpu.priv.jit;
          jit_totals.compiles += st.compiles;
+@@ -1290,8 +1292,9 @@ test "a64 tier fuzz: random instruction soups, tier (wasm64 unit tests: the JIT)
+         if (options.a64_fuzz != 0 and (n <= 64 or k % 64 == 0)) std.debug.print("a64 fuzz: seeds from {d}\n", .{options.a64_fuzz_seed + k});
+         try fuzzOne(t.allocator, options.a64_fuzz_seed + k, 30_000);
+     }
+-    if (jc.enabled) std.debug.print("a64 jit fuzz: {d} programs: {d} compiles ({d} regions grown), {d} entries, {d} hand-backs, {d} flushes during a compile\n", .{
+-        n, jit_totals.compiles, jit_totals.grows, jit_totals.entries, jit_totals.handbacks, jit_totals.flushes,
++    if (jc.enabled) try t.expect(jc.edge_regions > 0);
++    if (jc.enabled) std.debug.print("a64 jit fuzz: {d} programs: {d} compiles ({d} regions grown, {d} by learned jumps), {d} entries, {d} hand-backs, {d} flushes during a compile\n", .{
++        n, jit_totals.compiles, jit_totals.grows, jc.edge_regions, jit_totals.entries, jit_totals.handbacks, jit_totals.flushes,
+     });
+ }
+ 
 diff --git a/src/emu/jitcore.zig b/src/emu/jitcore.zig
-index 36d6a22..3ee2505 100644
+index 36d6a22..6c9c068 100644
 --- a/src/emu/jitcore.zig
 +++ b/src/emu/jitcore.zig
 @@ -196,6 +196,11 @@ pub const opt_all: u32 = opt_ldarc | opt_spin;
@@ -213,7 +225,7 @@ index 36d6a22..3ee2505 100644
  /// Most blocks in one compiled region (see "regions" below).
  pub const max_members = 16;
  /// A region compiled for a page also takes the blocks of that page that have
-@@ -402,9 +430,23 @@ pub const State = if (enabled) extern struct {
+@@ -402,9 +430,27 @@ pub const State = if (enabled) extern struct {
      /// CRC tables the compiled CRC32/CRC32C ops read cpu-relative
      /// (`CrcTab`; A64's CRC32B/H/W/X, CRC32CB/CH/CW/CX).
      crc: CrcTab,
@@ -232,12 +244,16 @@ index 36d6a22..3ee2505 100644
 +/// Op-arena slots (16 bytes) the table takes, so that KW_CPU_SIZE stays.
 +pub const edge_extra_ops = edge_sets * edge_ways * @sizeOf(Edge) / 16;
 +/// Fewest samples for a block to get a seat because of an edge.
-+const edge_min = 3;
++const edge_min = if (@import("builtin").is_test) 1 else 3;
++/// Tests only: note every jump instead of one in 16 (a fuzzed block compiles
++/// after a few passes), and how many regions took blocks because of an edge.
++pub const edge_test = @import("builtin").is_test;
++pub var edge_regions: u64 = 0;
 +
  /// Room for the `Emit` of the module being emitted (`newEmit`), the last
  /// field of struct kw_cpu's private part (kwemu.zig `Priv.emit`), so that no
  /// field compiled code addresses moves.
-@@ -2843,6 +2885,80 @@ pub fn Jit(comptime I: type) type {
+@@ -2843,6 +2889,81 @@ pub fn Jit(comptime I: type) type {
              return e.pos;
          }
  
@@ -312,13 +328,14 @@ index 36d6a22..3ee2505 100644
 +                if (best == nc) break;
 +                addMember(rg, cs[best].idx);
 +            }
++            if (edge_test and rg.n > n0) edge_regions += 1;
 +            return rg.n > n0;
 +        }
 +
          /// Index of the decoded block at pc t that may join b's region: valid under
          /// the current fill of its page (on b's page: also on b's host page), not
          /// compiled, compilable, no self-loop.
-@@ -2850,11 +2966,8 @@ pub fn Jit(comptime I: type) type {
+@@ -2850,11 +2971,8 @@ pub fn Jit(comptime I: type) type {
              const set = kwemu.blockSet(t);
              for (cpu.priv.blocks[set..][0..kwemu.block_ways], set..) |*c, i| {
                  if (c.pc != t) continue;
@@ -332,7 +349,7 @@ index 36d6a22..3ee2505 100644
              }
              return null;
          }
-@@ -2882,6 +2995,7 @@ pub fn Jit(comptime I: type) type {
+@@ -2882,6 +3000,7 @@ pub fn Jit(comptime I: type) type {
                  freeSlot(cpu, i, .grow);
                  st.grows += 1;
              }
