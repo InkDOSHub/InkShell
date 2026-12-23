@@ -75,7 +75,7 @@ const newBrowser = async () => {
 };
 const load = async (q) => {
   const p = await ctx.newPage();
-  p.on('console', (m) => /datamove|data disk/.test(m.text()) && console.log('  [console] ' + m.text().slice(0, 250)));
+  p.on('console', (m) => /inkwasi|lost|try \d/.test(m.text()) && console.log('  [console] ' + m.text().slice(0, 250)));
   await p.goto(`http://localhost:${PORT}/index.html?engine=unkernel&net=0${q}`);
   return p;
 };
@@ -189,33 +189,30 @@ const same = async (p, had) => {
 };
 const REFUSED = /could not be read|could not be opened/;
 const flat = (t) => t.screen.replace(/\s+/g, ' ');
-// PIPE: find | sort | tr | xargs sha256sum as the first commands of a fresh page, with what every stage said and answered
+// PIPE-EMPTY: as in the red test: a NEW browser, 60 MB just written, then LIST; the exit code and the errors of every stage
 const st = (c, n) => `{ ${c} 2>/tmp/e${n}; echo $? >/tmp/r${n}; }`;
-const PIPE = (k) => {
-  const f = [`find . -type f`, `sort`, `tr "\\n" "\\0"`, `xargs -0 sha256sum`].map((c, n) => (k % 2 ? st(c, n) : `${c} 2>/tmp/e${n}`)).join(' | ');
-  return `cd /root/fill; rm -f /tmp/[er][0-9]; find . | sort | tr "\\n" "\\0" | xargs -0 stat -c "%n %a %u %g %F %s %Y %h %N" | sha256sum | cut -c1-64 > /tmp/l1; ` +
-    `${f} | tee /tmp/o | sha256sum | cut -c1-64; wc -l < /tmp/o; cat /tmp/l1; head -c 150 /tmp/o; echo; for i in 0 1 2 3; do echo "stage $i rc $(cat /tmp/r$i 2>/dev/null) err $(head -c 200 /tmp/e$i)"; done`;
-};
+const TWO = `cd /root/fill; find . | sort | tr "\\n" "\\0" | xargs -0 stat -c "%n %a %u %g %F %s %Y %h %N" | sha256sum | cut -c1-64; ` +
+  [st('find . -type f', 0), st('sort', 1), st('tr "\\n" "\\0"', 2), st('xargs -0 sha256sum', 3), 'sha256sum'].join(' | ') + ' | cut -c1-64; ' +
+  'for i in 0 1 2 3; do echo "stage $i rc $(cat /tmp/r$i) err $(head -c 200 /tmp/e$i)"; done; cat /proc/uptime; free | head -2 | tail -1; ls -d /run/inksoc-lazy/*';
+const stats = (p) => p.evaluate(() => { try { return JSON.stringify(window.__uk, (k, v) => (k === 'vm' || typeof v === 'function' ? undefined : v)).slice(0, 1500); } catch (e) { return String(e); } });
 try {
-  await newBrowser();
-  const f = await open('&dataopfs=0');
-  await run(f.p, FILL);
-  await run(f.p, 'cd /root/fill; head -c 100000 big > b2; mv b2 big; sync');
-  await close(f.p);
-  let good, bad = [0, 0], calls = [0, 0];
   const t0 = Date.now(), END = +(process.env.MIN || 12) * 60000;
-  for (let i = 0; Date.now() - t0 < END; i++) {
+  let bad = 0, n = 0, rounds = 0;
+  for (; Date.now() - t0 < END; rounds++) {
+    await newBrowser();
     const { p } = await open('&dataopfs=0');
-    for (let k = 0; k < 8; k++) {
-      const r = await run(p, PIPE(i + k)), key = r.split('\n').slice(0, 3).join(' ');
-      if (!good && i === 0 && k === 3) good = key;
-      calls[k ? 1 : 0]++;
-      if (good && key !== good) { bad[k ? 1 : 0]++; console.log(`BAD page ${i} call ${k}\n${r}`); }
-    }
+    await run(p, FILL);
+    const R = [];
+    for (let k = 0; k < 5; k++) R.push(await run(p, TWO));
+    const key = (r) => r.split('\n').slice(0, 2).join(' '), good = key(R.at(-1));
+    n += 5;
+    R.forEach((r, k) => { if (key(r) !== good) { bad++; console.log(`BAD round ${rounds} call ${k}\n${r}\n-- the last call, right:\n${R.at(-1)}`); } });
+    if (!rounds || R.some((r) => key(r) !== good)) console.log('stats ' + (await stats(p)));
     await p.close();
+    await ctx.close(); ctx = null;
+    fs.rmSync(profiles.at(-1), { recursive: true, force: true });
   }
-  console.log(`good ${good}`);
-  check(bad[0] + bad[1] === 0, `PIPE: wrong ${bad[0]} of ${calls[0]} first calls, ${bad[1]} of ${calls[1]} later calls`);
+  check(bad === 0, `PIPE-EMPTY: wrong ${bad} of ${n} calls in ${rounds} new browsers`);
 } catch (e) {
   check(false, String((e && e.message) || e).slice(0, 300));
 }
