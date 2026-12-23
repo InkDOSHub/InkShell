@@ -15,10 +15,15 @@
    Page parameters: ?mem=MiB (default 384), ?net=0, ?wisp=wss://..., ?data=0 (no persistent disk), ?ukmirror=0 (no
    stubs: apk downloads in the guest, as before). */
 import { checkSupport, formatProfile } from './vendor/unkernel/web.mjs?v=13';
-// also used by the uk-*.js files: named here too, so the browser asks for all of them at once (not one more round trip later)
+// also used by the uk-*.js files and by each other: named here too, so the browser asks for all of them at once (not one more round trip later)
 import './gcprobe.js?v=15';
 import './inkwasi.js?v=61';
+import './mnt-common.js?v=1';
+import './mnt-folder.js?v=1';
 import './mnt-fs.js?v=8';
+import './mnt-list.js?v=1';
+import './mnt-overlay.js?v=1';
+import './mnt-store.js?v=1';
 import './relaymux.js?v=2';
 import {
   planSwap,
