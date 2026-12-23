@@ -174,7 +174,7 @@ Bold: no overlap with today. Gate 2 (RAW-SET in both browsers) is `jit2-seats.ym
 
 ### Correctness
 - The engine's unit tests pass in all six setups (base, chaining, v2, v2 without tail calls, no SIMD, no FMA).
-- **The first fuzz runs hardly tested this patch:** a fuzzed block compiles within 200 instructions, too early for 3 samples at one in 16. In a test build every jump is now noted, one sample is enough, and the test fails if no region was built from a learned jump. With that: 1,800 programs against the interpreter, 236 regions from learned jumps, 0 differences. These are test-build switches; the engine's code is the same bytes as in the trial kernel (only symbol names differ).
+- **The first fuzz runs hardly tested this patch:** a fuzzed block compiles within 200 instructions, too early for 3 samples at one in 16. In a test build every jump is now noted, one sample is enough, and the test fails if no region was built from a learned jump. With that: 1,800 programs against the interpreter, 236 regions from learned jumps, 0 differences; then 15,000 more with chaining, as in the page (seeds from 100001, 200001 and 300001), 1,089 such regions, 0 differences. These are test-build switches; the engine's code is the same bytes as in the trial kernel (only symbol names differ).
 
 ## How to go on (handover, 23/12)
 Nothing below changes a served file. The trial kernels are the artifacts of run 51325948069 (kept until 6 January); later, `gh api -X POST repos/InkDOSHub/InkShell/actions/workflows/jit-build.yml/dispatches -f ref=BRANCH -f 'inputs[modes]=["trial","trialstats"]'` builds them again, and the two sha256 in `jit2-seats.yml` must follow.
