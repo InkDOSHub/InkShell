@@ -59,6 +59,7 @@ export const NR = Object.freeze({
   symlinkat: 266,
   readlinkat: 267,
   fchmodat: 268,
+  utimensat: 280,
   dup3: 292,
   pipe2: 293,
   statMany: 1000,

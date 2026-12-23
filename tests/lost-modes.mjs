@@ -98,6 +98,18 @@ for (const u of ['root', 'joe']) {
     ),
     'N\nN\n755\n600',
   );
+  // FILE-TIMES: programs that keep the date set it; the page answered "done" and did nothing
+  const dates = 'for d in zip/x tar/x gzip bzip2 xz zstd; do echo $d $(stat -c %Y $d/s $d/r); done';
+  same(
+    `${u}: unzip, tar, gzip, bzip2, xz and zstd keep the date of 2001`,
+    await sh(dates.replace(/\b(zip\/x|tar\/x|gzip|bzip2|xz|zstd)\b(?=.*;)/g, `/tmp/${u}-$1`), u),
+    ['zip/x', 'tar/x', 'gzip', 'bzip2', 'xz', 'zstd'].map((d) => `/tmp/${u}-${d} 981173106 981173106`).join('\n'),
+  );
+  same(
+    `${u}: python3 os.utime`,
+    await at('py', `python3 -c "import os; os.utime('d/f', (1, 981173106))"; stat -c %Y d/f`),
+    '981173106',
+  );
 }
 
 same(
