@@ -2,7 +2,8 @@
 // old disk as moved, and the new one is not whole yet. Before the fix both disks were refused at every later start.
 // 1. cut there: the next start has every file; 2. the same, and an older page already noted the move as done (a disk that is stuck
 // today): one start says to reload, the next one has every file; 3. the move is whole and only its last note is missing: the
-// new disk stays in use, with what was written after the move. In 1 and 2 no block of the old disk is gone before the repair.
+// new disk stays in use, with what was written after the move. 4. no old disk is left: no promise.
+// In 1 and 2 no block of the old disk is gone before the repair.
 // Bigger is better: OK count. BROWSER=chromium|webkit MB=60
 import http from 'node:http';
 import fs from 'node:fs';
@@ -200,7 +201,7 @@ try {
   s = await cutMove(true);
   check(cutRight(s, had), `2. a disk stuck by an older page: ${JSON.stringify(s)}, blocks before ${had.blocks}`);
   t = await open('&dataopfs=1');
-  const said = /Nothing was deleted.*was cut off: reload this page once/.test(flat(t));
+  const said = /Nothing was deleted.*was cut off.*reload this page once/.test(flat(t));
   s = await state(t.p);
   check(
     said && s.blocks >= had.blocks,
@@ -211,6 +212,28 @@ try {
   check(
     (await run(t.p, LIST)) === had.list && !REFUSED.test(flat(t)),
     `2. the second start has every file (start ${t.ms} ms)`,
+  );
+  await close(t.p);
+
+  // the same unfinished copy, but the old disk is gone: nothing to finish it from, so no promise
+  await eraseAll();
+  await fill();
+  await cutMove(true);
+  p = await ctx.newPage();
+  await p.goto(`http://localhost:${PORT}/blank`);
+  await p.evaluate(
+    () =>
+      new Promise((res, rej) => {
+        const r = indexedDB.deleteDatabase('kwdisk:kwdata-v1');
+        r.onsuccess = res;
+        r.onerror = r.onblocked = () => rej(new Error('the test cannot remove its own disk'));
+      }),
+  );
+  await close(p);
+  t = await open('&dataopfs=1');
+  check(
+    /could not be read\. Nothing was deleted/.test(flat(t)) && !/reload this page once/.test(flat(t)),
+    '4. an unfinished copy without the old disk: refused with the old words, no word about a reload',
   );
   await close(t.p);
 } catch (e) {
