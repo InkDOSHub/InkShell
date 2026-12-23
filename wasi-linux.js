@@ -42,16 +42,24 @@ export const NR = Object.freeze({
   ftruncate: 77,
   getcwd: 79,
   chdir: 80,
+  fchmod: 91,
+  fchown: 93,
+  umask: 95,
+  geteuid: 107,
+  getegid: 108,
   getdents: 217,
   exitGroup: 231,
   openat: 257,
   mkdirat: 258,
+  fchownat: 260,
   fstatat: 262,
   unlinkat: 263,
   renameat: 264,
   linkat: 265,
   symlinkat: 266,
   readlinkat: 267,
+  fchmodat: 268,
+  utimensat: 280,
   dup3: 292,
   pipe2: 293,
   statMany: 1000,
@@ -146,6 +154,7 @@ export function createRun({ self, pid, args, envs, base, size, callStub, sendClo
 
     // stats fetched in batches (STAT-MANY-FIX, wasi-stats.js)
     stats: new Map(), // linux fd -> Map(path -> { t, st: 144 bytes, ln: is a link }): stats keyed by the fd and path the program used
+    missing: null, // STAT-GONE: the last path that was not there { fd, path, noFollow, t }, until any other Linux call
     listed: new Map(), // linux fd -> Map(folder path -> { names, idx: name -> index, bs: batch size }): what fd_readdir saw
     unlisted: new Map(), // linux fd -> Map(folder path -> stats asked without a listing)
     statsOn: ownWorker && !envs.includes('INK_NOSTATCACHE=1'),
@@ -162,6 +171,8 @@ export function createRun({ self, pid, args, envs, base, size, callStub, sendClo
     knownOn: !envs.includes('INK_NOCALLLESS=1'),
     pipeEnds: new Set(),
     closing: [], // linux fds that wait to close
+    mask: -1, // LOST-MODES: the program's umask once it set one, and the one its Linux process has (makes, below)
+    linuxMask: -1,
     readOnly: new Set(), // linux fds opened read-only: the ones that may wait
 
     // WASI fd -> Linux fd; 3... = the preopens (see "Folders" in wasi.js)
@@ -498,7 +509,9 @@ export function settleFor(run, path) {
 
 // calls that change no stat (close: only that fd's entries go; openat: only when it opens to write); 4 stat, 6 lstat, 21 access,
 // 269 faccessat and 332 statx are not made here today
-const SAFE = new Set([0, 3, 4, 5, 6, 7, 8, 16, 17, 21, 35, 72, 79, 217, 257, 262, 1000, 1002, 1003, 267, 269, 332]);
+const SAFE = new Set([
+  0, 3, 4, 5, 6, 7, 8, 16, 17, 21, 35, 72, 79, 95, 107, 108, 217, 257, 262, 1000, 1002, 1003, 267, 269, 332,
+]);
 export function clearStats(run) {
   if (run.stats.size) run.stats.clear();
 }
@@ -547,6 +560,11 @@ function updateDescriptors(run, nr, a) {
   }
 }
 
+// LOST-MODES: a new umask reaches Linux only before a call that uses it: one that may make a file or folder, or start a process.
+// (unzip sets 077 and back around every open: two calls per file that nothing would see.)
+const makes = (nr, a) =>
+  (nr === NR.openat && (a[2] & 0x40) !== 0) || nr === NR.mkdirat || nr === NR.spawn || nr === NR.fork;
+
 /** One Linux call of the program's process, or of a child `to` that it forked: { r: result, out: bytes that came back }.
  *  a: the arguments, d: bytes put at run.base first, o: how many bytes to bring back. */
 export function sys(run, nr, a, d, o, to) {
@@ -555,6 +573,11 @@ export function sys(run, nr, a, d, o, to) {
   if (run.stdinEnd && a && (a[0] === 0 || ((nr === NR.dup2 || nr === NR.dup3) && a[1] === 0)) && nr !== NR.read)
     run.stdinEnd = 0;
   if (to === undefined && a) updateDescriptors(run, nr, a);
+  if (nr !== NR.fstatat) run.missing = null;
+  if (run.mask !== run.linuxMask && to === undefined && makes(nr, a)) {
+    run.linuxMask = run.mask;
+    run.callStub(NR.umask, [run.mask]);
+  }
   // CALL-LESS: the page gets this close at once and in order, so the other end sees it as soon as before
   if (nr === NR.close && to === undefined && run.pipeEnds.delete(a[0]) && run.sendClose) {
     run.sendClose(a[0]);

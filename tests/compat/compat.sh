@@ -65,6 +65,8 @@ c linux 'find -name' find - 'find . -name f -type f | grep -qx ./f'
 c linux 'sed -i' sed - 'cp f g && sed -i s/hi/yo/ g && grep -qx yo g'
 c linux 'awk' awk - '[ "$(printf "a 1\nb 2\n" | awk "{s+=\$2} END{print s}")" = 3 ]'
 c linux 'sort, uniq -c' sort - 'printf "b\na\nb\n" | sort | uniq -c | grep -q "2 b"'
+c linux "grep -c '' (empty argument)" grep - "[ \"\$(printf 'a\nb\n' > ea; grep -c '' ea)\" = 2 ]"
+c linux "awk with an empty argument" awk - "[ \"\$(awk 'BEGIN{print ARGC ARGV[2]}' a '' b)\" = 4 ]"
 c linux 'wc -l' wc - '[ $(seq 5 | wc -l) -eq 5 ]'
 c linux 'cut, tr' cut - '[ "$(echo a:b:c | cut -d: -f2 | tr a-z A-Z)" = B ]'
 c linux 'xargs' xargs - '[ "$(printf "1\n2\n" | xargs echo)" = "1 2" ]'

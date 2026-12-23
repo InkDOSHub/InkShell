@@ -23,6 +23,13 @@ SJLJ="-mllvm -wasm-enable-sjlj -mllvm -wasm-use-legacy-eh=false" # setjmp/longjm
 # wasi-libc links its working-directory support (__wasilibc_cwd, cwd-relative path lookup) only when the program
 # references chdir/getcwd; force it so every tool resolves relative paths against the cwd that wasi.js sets
 CWDL="-Wl,--undefined=chdir"
+# LOST-MODES: link line of a program whose files keep their permissions (compat/modes.c; with -lcompat)
+MODES="-Wl"
+for f in fstat __wasilibc_nocwd_fstatat __wasi_fd_filestat_get __wasi_path_filestat_get chmod fchmod fchmodat chown lchown fchown fchownat \
+  getuid geteuid getgid getegid umask \
+  open openat mkdir mkdirat __wasilibc_nocwd_openat_nomode __wasilibc_nocwd_mkdirat_nomode ink_ask; do
+  MODES="$MODES,--wrap=$f"
+done
 STACK="-Wl,-z,stack-size=8388608 $CWDL" # every tool's link line has $STACK
 
 ZLIB=1.3.1 PNG=1.6.44 JPEG=3.0.4 FFMPEG=5.1.9 MAGICK=7.1.1-41 QPDF=11.9.1 SEVENZIP=24.08
@@ -48,7 +55,8 @@ dl() { # tarball url, dir name: download and unpack once into $WORK/dir; the tar
 compat() { # stub headers + libcompat.a for what WASI lacks (sys/wait.h, pwd.h, fork/exec/popen...)
   [ -f "$P/lib/libcompat.a" ] && return 0
   mkdir -p "$P/lib" "$P/compat"; cp -r "$here/compat/include/." "$P/compat/"
-  $CC -O2 -I"$P/compat" -c "$here/compat/compat.c" -o "$WORK/compat.o" && $AR rcs "$P/lib/libcompat.a" "$WORK/compat.o"
+  $CC -O2 -I"$P/compat" -c "$here/compat/compat.c" -o "$WORK/compat.o" && $CC -O2 -c "$here/compat/modes.c" -o "$WORK/modes.o"
+  $AR rcs "$P/lib/libcompat.a" "$WORK/compat.o" "$WORK/modes.o"
 }
 
 zlib() {
@@ -181,7 +189,7 @@ b_zip() { # Info-ZIP zip 3.0 (Debian's copy of the upstream tarball), no bzip2; 
   compat; dl "http://deb.debian.org/debian/pool/main/z/zip/zip_$ZIP.orig.tar.gz" zip
   (cd "$WORK/zip" && $CC -O2 $EMU -I"$P/compat" -include compat.h $IZ -I. -DHAVE_DIRENT_H -DNO_BZIP2_SUPPORT -DZIP64_SUPPORT -DNO_ASM -DUIDGID_NOT_16BIT \
     zip.c zipfile.c zipup.c fileio.c util.c globals.c crypt.c ttyio.c crc32.c zbz2err.c deflate.c trees.c unix/unix.c \
-    -o "$OUT/zip.wasm" -L"$P/lib" -lcompat $EMUL $STACK)
+    -o "$OUT/zip.wasm" -L"$P/lib" -lcompat $EMUL $MODES $STACK)
 }
 
 b_unzip() { # Info-ZIP unzip 6.0 (Debian's copy of the upstream tarball) with Debian's security fixes, no bzip2; times are UTC (no time zones); its ztimbuf has the layout of struct utimbuf
@@ -193,9 +201,25 @@ b_unzip() { # Info-ZIP unzip 6.0 (Debian's copy of the upstream tarball) with De
     touch "$WORK/unzip/.patched"; tar -czf "$OUT/src-unzip-$UNZIP-debian-patches.tar.gz" -C "$here/patches" unzip
   fi
   sed -i 's/^    m_time += timezone; /    m_time += 0; /' "$WORK/unzip/fileio.c"
-  (cd "$WORK/unzip" && $CC -O2 $EMU -I"$P/compat" -include compat.h $IZ -I. -DDIRENT -DNO_LCHMOD -DDATE_FORMAT=DF_YMD -Wno-error=incompatible-pointer-types \
+  # LOST-MODES: our zip up to wasm-tools-5 stored no permission bits at all (unx, mode 0): such an entry gets the default, not mode 0
+  python3 - "$WORK/unzip/unix/unix.c" << 'PY'
+import sys
+t = open(sys.argv[1]).read()
+if 'LOST-MODES' not in t:
+    a = '''            G.pInfo->file_attr = (unsigned)(tmp >> 16);
+            if (G.pInfo->file_attr == 0'''
+    assert t.count(a) == 1
+    t = t.replace(a, a.replace('            if (', '''\
+            if (G.pInfo->hostnum == UNIX_ && !(G.pInfo->file_attr & 07777) && !S_ISLNK(G.pInfo->file_attr)) {
+                tmp &= ~(ulg)1; /* LOST-MODES: not read-only, that bit came from the missing mode */
+                r = TRUE;
+            } else if ('''))
+    open(sys.argv[1], 'w').write(t)
+PY
+  (cd "$WORK/unzip" && $CC -O2 $EMU -I"$P/compat" -include compat.h $IZ -I. \
+    -DDIRENT -DNO_LCHMOD -DIZ_HAVE_UXUIDGID -DDATE_FORMAT=DF_YMD -Wno-error=incompatible-pointer-types \
     unzip.c crc32.c crypt.c envargs.c explode.c extract.c fileio.c globals.c inflate.c list.c match.c process.c ttyio.c \
-    ubz2err.c unreduce.c unshrink.c zipinfo.c unix/unix.c -o "$OUT/unzip.wasm" -L"$P/lib" -lcompat $EMUL $STACK)
+    ubz2err.c unreduce.c unshrink.c zipinfo.c unix/unix.c -o "$OUT/unzip.wasm" -L"$P/lib" -lcompat $EMUL $MODES $STACK)
 }
 
 b_rg() { # ripgrep (Rust, wasm32-wasip1): one thread (WASI has none), no PCRE2
@@ -278,7 +302,7 @@ liblzma() { # xz-utils 5.8 (release tarball: configure included): liblzma + the 
     sed -i '0,/#include "private.h"/s//#include "private.h"\n#undef SIGALRM \/\/ no alarm(): upstream polls the clock then/' "$WORK/xz/src/xz/message.c"
     touch "$WORK/xz/.patched"
   fi
-  (cd "$WORK/xz" && CFLAGS="-O2 -DCOMPAT_CHMOD_OK $EMU -I$P/compat -include compat.h" LDFLAGS="-L$P/lib $STACK" LIBS="-lcompat $EMUL" \
+  (cd "$WORK/xz" && CFLAGS="-O2 $EMU -I$P/compat -include compat.h" LDFLAGS="-L$P/lib $MODES $STACK" LIBS="-lcompat $EMUL" \
     ./configure --host=$T --prefix="$P" --disable-shared --enable-static --disable-threads --disable-nls --disable-scripts --disable-doc \
     --disable-lzmainfo --disable-lzmadec --disable-xzdec --disable-sandbox --disable-dependency-tracking 2>&1 | tail -5 &&
     make -j"$J" -C src/liblzma && make -C src/liblzma install >/dev/null && make -j"$J" -C src/xz xz)
@@ -303,27 +327,27 @@ b_tar() { # libarchive 3.8 bsdtar (BSD-2/3-Clause): tar -c -x -t, -z (zlib) -J (
     -DENABLE_BZip2=OFF -DENABLE_ZSTD=OFF -DENABLE_LZ4=OFF -DENABLE_LZO=OFF -DENABLE_LIBB2=OFF -DENABLE_MBEDTLS=OFF -DENABLE_NETTLE=OFF \
     -DREGEX_INCLUDE_DIR="$S/include" -DHAVE_REGCOMP_LIBC=1 -DHAVE_CHOWN=1 -DHAVE_FCHOWN=1 -DHAVE_LCHOWN=1 -DHAVE_FCHMOD=1 -DHAVE_STATVFS=0 -DHAVE_FSTATVFS=0 -DHAVE_STATFS=0 -DHAVE_FSTATFS=0 -DENABLE_CNG=OFF -DENABLE_PCREPOSIX=OFF -DENABLE_PCRE2POSIX=OFF -DENABLE_LIBGCC=OFF -DENABLE_ZLIB=ON -DENABLE_LZMA=ON \
     -DZLIB_ROOT="$P" -DLIBLZMA_INCLUDE_DIR="$P/include" -DLIBLZMA_LIBRARY="$P/lib/liblzma.a" -DLZMA_INCLUDE_DIR="$P/include" -DLZMA_LIBRARY="$P/lib/liblzma.a" \
-    -DCMAKE_C_FLAGS="-O2 -DCOMPAT_CHMOD_OK $EMU -I$P/compat -include compat.h" -DCMAKE_EXE_LINKER_FLAGS="-L$P/lib -lcompat $EMUL $STACK"
+    -DCMAKE_C_FLAGS="-O2 $EMU -I$P/compat -include compat.h" -DCMAKE_EXE_LINKER_FLAGS="-L$P/lib -lcompat $EMUL $MODES $STACK"
   cmake --build "$WORK/libarchive/b" -j"$J" --target bsdtar
   cp "$WORK/libarchive/b/bin/bsdtar" "$OUT/bsdtar.wasm"
 }
 
 b_gzip() { # gzip, gunzip, zcat: InkShell's own program (gzip/gzip.c, MIT) over zlib (zlib license), by argv[0]
-  zlib
-  $CC -O2 -Wall -I"$P/include" "$here/gzip/gzip.c" -o "$OUT/gzip.wasm" -L"$P/lib" -lz $CWDL
+  zlib; compat
+  $CC -O2 -Wall -I"$P/include" "$here/gzip/gzip.c" -o "$OUT/gzip.wasm" -L"$P/lib" -lcompat -lz $MODES $CWDL
 }
 
 b_bzip2() { # bzip2 1.0.8 (bzip2 license, BSD-style): bzip2, bunzip2, bzcat by argv[0] (the program looks for "unzip"/"zcat" in its name); no signals needed beyond the emulated ones
   compat; dl "https://sourceware.org/pub/bzip2/bzip2-$BZIP2.tar.gz" bzip2
-  (cd "$WORK/bzip2" && $CC -O2 -Wall -Winline -D_FILE_OFFSET_BITS=64 -DCOMPAT_CHMOD_OK $EMU -I"$P/compat" -include compat.h \
-    blocksort.c huffman.c crctable.c randtable.c compress.c decompress.c bzlib.c bzip2.c -o "$OUT/bzip2.wasm" -L"$P/lib" -lcompat $EMUL $STACK)
+  (cd "$WORK/bzip2" && $CC -O2 -Wall -Winline -D_FILE_OFFSET_BITS=64 $EMU -I"$P/compat" -include compat.h \
+    blocksort.c huffman.c crctable.c randtable.c compress.c decompress.c bzlib.c bzip2.c -o "$OUT/bzip2.wasm" -L"$P/lib" -lcompat $EMUL $MODES $STACK)
 }
 
 b_zstd() { # zstd 1.5.7 (BSD-3-Clause; the GPL-2.0 option of its dual license is not used): zstd, unzstd, zstdcat by argv[0]; one thread (no ZSTD_MULTITHREAD), no zlib/lzma/lz4 formats, no asm
   compat; dl "https://github.com/facebook/zstd/releases/download/v$ZSTD/zstd-$ZSTD.tar.gz" zstd
-  (cd "$WORK/zstd" && $CC -O2 -DZSTD_LEGACY_SUPPORT=0 -DDYNAMIC_BMI2=0 -DZSTD_DISABLE_ASM=1 -DCOMPAT_CHMOD_OK $EMU -I"$P/compat" -include compat.h \
+  (cd "$WORK/zstd" && $CC -O2 -DZSTD_LEGACY_SUPPORT=0 -DDYNAMIC_BMI2=0 -DZSTD_DISABLE_ASM=1 $EMU -I"$P/compat" -include compat.h \
     -Ilib -Ilib/common -Ilib/compress -Ilib/decompress -Ilib/dictBuilder -Iprograms \
-    lib/common/*.c lib/compress/*.c lib/decompress/*.c lib/dictBuilder/*.c programs/*.c -o "$OUT/zstd.wasm" -L"$P/lib" -lcompat $EMUL $STACK)
+    lib/common/*.c lib/compress/*.c lib/decompress/*.c lib/dictBuilder/*.c programs/*.c -o "$OUT/zstd.wasm" -L"$P/lib" -lcompat $EMUL $MODES $STACK)
 }
 
 b_bc() { # Gavin Howard's bc 7.0.3 (BSD-2-Clause; not GNU bc): bc and dc are one program, picked by argv[0]; no readline/history, no NLS, no man pages
@@ -468,7 +492,7 @@ b_nano() { # GNU nano 8.3 (GPL-3.0-or-later; a separate catalog program, source 
     make -j"$J" -C src nano GL_CFLAG_GNULIB_WARNINGS= CFLAGS="-O2 $EMU -I$P/compat -I$tc/include" >/dev/null && cp src/nano "$OUT/nano.wasm")
 }
 
-b_git() { # git 2.47 (GPL-2.0-only; a separate catalog program, source release in the GitHub release): every builtin in one program; no threads, no curl/https (clone/fetch/push over https: apk add --x86 git), no perl/python/tcl commands, no gettext/iconv; child processes (pager, editor, hooks, git maintenance) through the host channel (git/ink_git.c: start_command over compat_spawn); pager off by default (cat), core.filemode false (WASI has no permission bits)
+b_git() { # git 2.47 (GPL-2.0-only; a separate catalog program, source release in the GitHub release): every builtin in one program; no threads, no curl/https (clone/fetch/push over https: apk add --x86 git), no perl/python/tcl commands, no gettext/iconv; child processes (pager, editor, hooks, git maintenance) through the host channel (git/ink_git.c: start_command over compat_spawn); pager off by default (cat), permission bits through compat/modes.c
   compat; zlib; dl "https://mirrors.edge.kernel.org/pub/software/scm/git/git-$GIT.tar.xz" git
   g=$WORK/git; cp "$here/git/ink_git.c" "$g/compat/ink_git.c"
   # start_command: the host starts the child and makes its pipes (WASI has no fork/pipe): ink_start_command in compat/ink_git.c
@@ -490,7 +514,7 @@ b_git() { # git 2.47 (GPL-2.0-only; a separate catalog program, source release i
 CC = $CC
 AR = $AR
 CFLAGS = -O2 $EMU -DCOMPAT_CHMOD_OK -I$here/git/include -I$P/compat -I$here/compat/termios -I$P/include -include $here/git/ink_git.h
-LDFLAGS = -L$P/lib $STACK
+LDFLAGS = -L$P/lib $MODES $STACK
 EXTLIBS = -lcompat $EMUL
 ZLIB_PATH = $P
 prefix = /usr/local
@@ -509,7 +533,6 @@ NO_UNIX_SOCKETS = YesPlease
 NO_IPV6 = YesPlease
 NO_SETITIMER = YesPlease
 NO_STRUCT_ITIMERVAL = YesPlease
-NO_TRUSTABLE_FILEMODE = YesPlease
 NO_SYMLINK_HEAD = YesPlease
 NO_INSTALL_HARDLINKS = YesPlease
 NO_POSIX_GOODIES = UnfortunatelyYes
@@ -657,16 +680,12 @@ PY
 b_patch() { # GNU patch 2.8.1 (GPL-3.0-or-later; a separate catalog program, source release in the GitHub release): apply a diff; no NLS. Same WASI stubs as diffutils (dup/pipe/fchdir); gnulib opendirat renamed (it clashes with wasi-libc's).
   compat; dl "https://ftp.gnu.org/gnu/patch/patch-$PATCH.tar.xz" patch
   g=$WORK/patch
-  printf 'typedef unsigned long rlim_t;\nstruct rlimit { rlim_t rlim_cur; rlim_t rlim_max; };\n#define RLIMIT_NOFILE 7\n#define RLIM_INFINITY (~0UL)\nint dup(int);\nint dup2(int, int);\nint fchdir(int);\nint getdtablesize(void);\nint pipe(int[2]);\nint getrlimit(int, struct rlimit *);\n#define flockfile(f) ((void)0)\n#define funlockfile(f) ((void)0)\n' > "$g/ink_patch.h"
+  printf 'typedef unsigned long rlim_t;\nstruct rlimit { rlim_t rlim_cur; rlim_t rlim_max; };\n#define RLIMIT_NOFILE 7\n#define RLIM_INFINITY (~0UL)\nint dup(int);\nint dup2(int, int);\nint fchdir(int);\nint getdtablesize(void);\nint pipe(int[2]);\nint getrlimit(int, struct rlimit *);\nint fchownat(int, const char *, unsigned, unsigned, int);\n#define flockfile(f) ((void)0)\n#define funlockfile(f) ((void)0)\n' > "$g/ink_patch.h"
   # no COMPAT_CHMOD_OK: gnulib's rpl_chmod #undefs that macro and then calls chmod, which wasi-libc does provide
   # getrlimit: WASI has no rlimit. safe.c only uses it to size a dirfd cache and already falls back when it fails.
   printf '#include <errno.h>\n#include "ink_patch.h"\nint dup(int f) { (void)f; errno = ENOSYS; return -1; }\nint dup2(int f, int g) { (void)f; (void)g; errno = ENOSYS; return -1; }\nint fchdir(int f) { (void)f; errno = ENOSYS; return -1; }\nint getdtablesize(void) { return 1024; }\nint pipe(int p[2]) { (void)p; errno = ENOSYS; return -1; }\nint getrlimit(int r, struct rlimit *l) { (void)r; (void)l; errno = ENOSYS; return -1; }\n' > "$g/ink_patch.c"
   $CC -O2 -c "$g/ink_patch.c" -o "$g/ink_patch.o"
   sed -i "s/\\bopendirat\\b\\([^.]\\)/ink_opendirat\\1/g" "$g/lib/backupfile.c" "$g/lib/opendirat.c" "$g/lib/opendirat.h"
-  # WASI has no permission bits (fchmodat/fchmod are ENOSYS): patch's "set the permissions of the new file" step is a no-op that succeeds
-  sed -i 's/return fchmodat (dirfd, pathname, mode, 0);/(void) dirfd; (void) pathname; (void) mode; return 0;/' "$g/src/safe.c"
-  sed -i 's/(tofd < 0 ? safe_chmod (to, mode) : fchmod (tofd, mode)) < 0/(tofd < 0 ? safe_chmod (to, mode) : 0) < 0/' "$g/src/util.c"
-  grep -q "(void) dirfd; (void) pathname" "$g/src/safe.c" && grep -q "safe_chmod (to, mode) : 0" "$g/src/util.c"
   if [ -f "$g/lib/sigaction.c" ]; then
     sed -i 's/# error "Revisit the assumptions made in the sigaction module"/\/\* WASI defines SIGCHLD but has no sigaction: keep gnulib'\''s replacement. *\//' "$g/lib/sigaction.c"
   fi
@@ -683,7 +702,7 @@ if old not in t:
 else:
     p.write_text(t.replace(old, new, 1))
 PY
-  rm -rf "$g/b" && mkdir -p "$g/b" && (cd "$g/b" && CFLAGS="-O2 $EMU $SJLJ -I$P/compat -include $g/ink_patch.h" LDFLAGS="-L$P/lib $STACK" LIBS="$g/ink_patch.o -lcompat -lsetjmp $EMUL" \
+  rm -rf "$g/b" && mkdir -p "$g/b" && (cd "$g/b" && CFLAGS="-O2 $EMU $SJLJ -I$P/compat -include $g/ink_patch.h" LDFLAGS="-L$P/lib $MODES $STACK" LIBS="$g/ink_patch.o -lcompat -lsetjmp $EMUL" \
     ac_cv_func_fork_works=no ac_cv_func_vfork_works=no ac_cv_func_fchdir=yes ac_cv_func_getdtablesize=yes ac_cv_func_pipe=yes ac_cv_func_dup2=yes \
     gl_cv_func_fcntl_f_dupfd_cloexec=yes gl_cv_func_dup2_works=yes gl_cv_func_fdopendir_works=yes \
     gl_cv_func_strcasecmp_works=yes gl_cv_func_getopt_posix=yes \
@@ -735,14 +754,23 @@ b_python3() { # PY-FAST2: python3 = CPython 3.13.9 (PSF-2.0) built here from pyt
     grep -q 'if( aSyscall\[14\].pCurrent ) osFchmod(fd, m);' "$WORK/sqlite/sqlite3.c" || { echo 'python3: sqlite3.c without the fchmod fix'; exit 1; }
     $xc -O2 -DSQLITE_THREADSAFE=0 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_OMIT_WAL -DSQLITE_ENABLE_MATH_FUNCTIONS -DSQLITE_ENABLE_FTS5 -c "$WORK/sqlite/sqlite3.c" -o "$py/sq.o" &&
       $AR rcs "$pre/lib/libsqlite3.a" "$py/sq.o" && cp "$WORK/sqlite/sqlite3.h" "$pre/include/"; fi
-  P=$py/Python-$PY13; B=$P/cross-build/wasm32-wasip1
+  compat; compat_lib=$P/lib; P=$py/Python-$PY13; B=$P/cross-build/wasm32-wasip1
   if [ ! -f "$B/libpython3.13.a" ]; then
     [ -d "$P" ] || { curl -fsSL --retry 3 -o "$OUT/src-Python-$PY13.tgz" "https://www.python.org/ftp/python/$PY13/Python-$PY13.tgz" && echo "$PY13_SHA  $OUT/src-Python-$PY13.tgz" | sha256sum -c - &&
       tar -xzf "$OUT/src-Python-$PY13.tgz" -C "$py"; }
+    # PY-MODES: os.chmod, os.chown, os.umask, os.getuid and the bits of os.stat (compat/modes.c). wasi-libc's headers hide some of them, and
+    # the target's configure must not see the rest of libcompat (fork, waitpid, popen...): Python's own answers for those stay as they were
+    grep -q PY-MODES "$P/Include/pyport.h" || cat "$here/python/modes.h" >>"$P/Include/pyport.h"
     (cd "$P" && unset CC CXX AR RANLIB NM STRIP && export WASI_SDK_PATH="$X" PATH="$py/wasmtime:$PATH" && python3 Tools/wasm/wasi.py configure-build-python -- --config-cache >"$py/b1.log" 2>&1 &&
       python3 Tools/wasm/wasi.py make-build-python >>"$py/b1.log" 2>&1 || { tail -30 "$py/b1.log"; exit 1; }
+      for f in execvp fork getppid getpwnam getpwnam_r getpwuid getpwuid_r getgrgid getgrnam getgrgid_r getgrnam_r \
+        mkstemp popen system wait waitpid sysinfo; do export "ac_cv_func_$f=no"; done
       ZLIB_CFLAGS="-I$pre/include" ZLIB_LIBS="-L$pre/lib -lz" LIBLZMA_CFLAGS="-I$pre/include" LIBLZMA_LIBS="-L$pre/lib -llzma" BZIP2_CFLAGS="-I$pre/include" BZIP2_LIBS="-L$pre/lib -lbz2" \
-        LIBSQLITE3_CFLAGS="-I$pre/include" LIBSQLITE3_LIBS="-L$pre/lib -lsqlite3" python3 Tools/wasm/wasi.py configure-host >"$py/b2.log" 2>&1 &&
+        LIBSQLITE3_CFLAGS="-I$pre/include" LIBSQLITE3_LIBS="-L$pre/lib -lsqlite3" \
+        LDFLAGS="-L$compat_lib $MODES" LIBS=-lcompat python3 Tools/wasm/wasi.py configure-host >"$py/b2.log" 2>&1 &&
+      # CPython's configure turns these off on WASI
+      sed -i -E 's,^/\* #undef HAVE_(CHMOD|FCHMOD|FCHMODAT) \*/$,#define HAVE_\1 1,' "$B/pyconfig.h" &&
+      grep -q '^#define HAVE_FCHMODAT 1' "$B/pyconfig.h" &&
       python3 Tools/wasm/wasi.py make-host >>"$py/b2.log" 2>&1 || { tail -40 "$py/b2.log"; exit 1; })
     for m in ZLIB _LZMA _BZ2 _SQLITE3; do grep -q "^MODULE_${m}_STATE=yes" "$B/Makefile" || { echo "python3: module $m not built"; exit 1; }; done
   fi
@@ -846,7 +874,7 @@ EOF2
   $ld -o "$py/python.wasm" "$o"/*.o $nobj "$pre/lib/libtiff.a" "$pre/lib/libwebpmux.a" "$pre/lib/libwebpdemux.a" "$pre/lib/libwebp.a" "$pre/lib/libsharpyuv.a" "$pre/lib/libfreetype.a" \
     "$jp/lib/libjpeg.a" "$B/libpython3.13.a" "$B/Modules/_decimal/libmpdec/libmpdec.a" "$B/Modules/expat/libexpat.a" "$B/Modules/_hacl/libHacl_Hash_SHA2.a" \
     -L"$pre/lib" -lsqlite3 -lbz2 -llzma -lz -L"$py/vfs" -lwasi_vfs -lsetjmp -Wl,-z,stack-size=524288 -Wl,--stack-first -Wl,--initial-memory=10485760 \
-    -lwasi-emulated-getpid -lwasi-emulated-signal -lwasi-emulated-process-clocks -ldl $nlib
+    -lwasi-emulated-getpid -lwasi-emulated-signal -lwasi-emulated-process-clocks -ldl $nlib -L"$compat_lib" -lcompat $MODES
   "$X/bin/llvm-strip" "$py/python.wasm" # libpython is built with -g
   r=$py/root; rm -rf "$r"; d=$r/usr/local/lib/python3.13; mkdir -p "$d/lib-dynload" "$d/site-packages"
   tar -C "$P/Lib" --exclude=test --exclude=idlelib --exclude=tkinter --exclude=turtledemo --exclude=ensurepip --exclude=__pycache__ -cf - . | tar -C "$d" -xf -

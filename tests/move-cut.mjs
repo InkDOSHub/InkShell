@@ -8,6 +8,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import os from 'node:os';
 import { webkit, chromium } from 'playwright';
 
@@ -103,10 +104,29 @@ const close = async (p) => {
   await p.close();
   await new Promise((r) => setTimeout(r, 1500));
 };
-// one line for the names, rights, owners, links, sizes and dates, one for the contents, one for the number of entries
+// The disk: names, rights, owners, links, sizes and dates, then the sum of every file and of every MB of the big one. Only BusyBox, so that
+// a list that differs is the disk's fault and not a program's. Kept here, not on the disk that is tested.
 const LIST =
-  'cd /root/fill; find . | sort | tr "\\n" "\\0" | xargs -0 stat -c "%n %a %u %g %F %s %Y %h %N" | sha256sum | cut -c1-64; ' +
-  'find . -type f | sort | tr "\\n" "\\0" | xargs -0 sha256sum | sha256sum | cut -c1-64; find . | wc -l; du -sm . | cut -f1';
+  'cd /root/fill; B=/bin/busybox; $B find . | $B sort | $B tr "\\n" "\\0" | $B xargs -0 $B stat -c "%n %a %u %g %F %s %Y %h %N"; ' +
+  'echo; $B find . -type f | $B sort | $B tr "\\n" "\\0" | $B xargs -0 $B sha256sum; echo; ' +
+  `i=0; while [ $i -lt ${MB} ]; do ` +
+  'echo "$($B dd if=big bs=1048576 skip=$i count=1 2>/dev/null | $B sha256sum | $B cut -c1-64)  big, MB $i"; i=$((i + 1)); done';
+// PIPE-EMPTY: the same sums through the programs a user gets. Before app 534 a pipeline gave nothing in 3 of about 100 new browsers (WebKit, CI):
+// its Workers did not start (tests/worker-start.mjs) and no stage said a word. So each one leaves its exit code and its errors.
+const stage = (c, n) => `{ ${c} 2>/tmp/e${n}; echo $? >/tmp/r${n}; }`;
+const PIPE =
+  'cd /root/fill; ' +
+  ['find . -type f', 'sort', 'tr "\\n" "\\0"', 'xargs -0 sha256sum'].map(stage).join(' | ') +
+  ' | sha256sum | cut -c1-64; for i in 0 1 2 3; do echo "  stage $i: exit $(cat /tmp/r$i), $(head -c 200 /tmp/e$i)"; done';
+const pipe = async (p, list, name) => {
+  const want = createHash('sha256')
+      .update(list.split('\n\n')[1] + '\n')
+      .digest('hex'),
+    got = await run(p, PIPE),
+    right = got.startsWith(want);
+  check(right, `${name}: find | sort | tr | xargs sha256sum gives the sums of the files that are there`);
+  if (!right) console.log(`  should be ${want}, is ${got}\n  asked again: ${await run(p, PIPE)}`);
+};
 const FILL =
   'mkdir -p /root/fill/mine; cd /root/fill; cp -a /usr/bin /usr/sbin /usr/lib /etc . 2>/dev/null; echo secret > mine/key; chmod 600 mine/key; ' +
   'echo run > mine/run; chmod 4755 mine/run; chown 1000:100 mine/key; ln mine/run mine/hard; ln -s ../mine/key "mine/a link"; mkdir -m 1777 mine/tmp; ' +
@@ -163,12 +183,25 @@ const cutMove = async (noted) => {
 const fill = async () => {
   const t = await open('&dataopfs=0');
   await run(t.p, FILL);
-  const list = await run(t.p, LIST),
-    { blocks } = await state(t.p);
+  const list = await run(t.p, LIST);
+  await pipe(t.p, list, 'a new browser');
+  const { blocks } = await state(t.p);
   await close(t.p);
   return { list, blocks };
 };
 const cutRight = (s, had) => s.mark === 'migrating' && !s.whole && s.blocks >= had.blocks;
+// every file as before? If not, say what differs, and whether a second look says the same
+const same = async (p, had) => {
+  const now = await run(p, LIST);
+  if (now === had.list) return true;
+  const only = (a, b) => {
+    const there = new Set(b.split('\n'));
+    const l = a.split('\n').filter((x) => !there.has(x));
+    return `${l.length} lines\n${l.slice(0, 12).join('\n')}`;
+  };
+  console.log(`  only before: ${only(had.list, now)}\n  only now: ${only(now, had.list)}`);
+  return false;
+};
 const REFUSED = /could not be read|could not be opened/;
 const flat = (t) => t.screen.replace(/\s+/g, ' ');
 try {
@@ -178,9 +211,10 @@ try {
   check(cutRight(s, had), `1. cut at the right place: ${JSON.stringify(s)}, blocks before ${had.blocks}`);
   let t = await open('&dataopfs=1');
   check(
-    (await run(t.p, LIST)) === had.list && !REFUSED.test(flat(t)),
+    (await same(t.p, had)) && !REFUSED.test(flat(t)),
     `1. the next start has every file, right, owner, link and date (start ${t.ms} ms)`,
   );
+  await pipe(t.p, had.list, '1. after the move');
   await run(t.p, 'echo after > /root/after; sync');
   await close(t.p);
 
@@ -197,7 +231,7 @@ try {
   await close(p);
   t = await open('&dataopfs=1');
   check(
-    (await run(t.p, 'cat /root/after')) === 'after' && (await run(t.p, LIST)) === had.list && !REFUSED.test(flat(t)),
+    (await run(t.p, 'cat /root/after')) === 'after' && (await same(t.p, had)) && !REFUSED.test(flat(t)),
     '3. the new disk is whole, only the last note was missing: it stays in use, with what was written after the move',
   );
   await close(t.p);
@@ -215,10 +249,7 @@ try {
   );
   await close(t.p);
   t = await open('&dataopfs=1');
-  check(
-    (await run(t.p, LIST)) === had.list && !REFUSED.test(flat(t)),
-    `2. the second start has every file (start ${t.ms} ms)`,
-  );
+  check((await same(t.p, had)) && !REFUSED.test(flat(t)), `2. the second start has every file (start ${t.ms} ms)`);
   await close(t.p);
 
   // the same unfinished copy, but the old disk is gone: nothing to finish it from, so no promise

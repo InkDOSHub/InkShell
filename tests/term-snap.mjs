@@ -61,6 +61,7 @@ try {
   const saver = OLD ? idOf(path.join(root, 'vendor/unkernel')) : ID;
   check(savedOn.includes(saver) && (!OLD || saver !== ID), `the engine that ran is ${OLD ? 'the old one' : "this page's"}: ${savedOn}`);
   if (OLD) await run('echo kept-7319 > /data/snap-old.txt');
+  if (!OLD) await run('echo 1 > /run/inksoc-app'); // APP-NUMBER: as if another version had saved the session
   await p.waitForTimeout(5000);
   const c1 = +(await run('cat /tmp/cnt')).trim().split(/\s+/).pop();
   check(c1 >= 3, `background counter runs before the snapshot: ${c1}`);
@@ -142,6 +143,10 @@ try {
   const b = await run('cat /tmp/cnt', 20000);
   const c2 = +((/^(\d+)\s*$/m.exec(a) || [])[1] || 0), c3 = +((/^(\d+)\s*$/m.exec(b) || [])[1] || 0);
   check(/X=abc123/.test(a) && /^\/tmp\s*$/m.test(a), `restored shell keeps its variable and folder (${((Date.now() - t0) / 1000).toFixed(1)} s from reload): ${JSON.stringify(a.trim().slice(0, 80))}`);
+  const app = /app\.js\?v=(\d+)/.exec(fs.readFileSync('index.html', 'utf8'))[1];
+  await p.waitForFunction(() => window.__uk?.wasiMs, null, { timeout: 120000 }).catch(() => {});
+  const told = (await run('su nobody -s /bin/sh -c "cat /run/inksoc-app"', 20000)).trim();
+  check(told === app, `continued: /run/inksoc-app is this page's app number for anyone: ${told} (app ${app})`);
   const now = await kernelOf();
   check(savedOn && now === savedOn, `the kernel that saved the session continues it: ${savedOn} -> ${now}`);
   if (BIG) {
