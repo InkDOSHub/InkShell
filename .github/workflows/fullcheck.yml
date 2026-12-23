@@ -77,6 +77,21 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'fullcheck-${{ strategy.job-index }}', path: fullcheck-logs, retention-days: 30 }
+  native-arm: # realbench without InkShell on an arm64 machine: the page's guest is arm64 too, and so are iPhone and iPad
+    if: ${{ github.event_name == 'pull_request' || inputs.groups == '' || contains(inputs.groups, 'realbench-ci') }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - name: realbench in an Alpine container, 3 rounds
+        run: |
+          lscpu | grep 'Model name'
+          timeout 120 curl -fsSL --retry 3 -o "$RUNNER_TEMP/lua.tgz" https://www.lua.org/ftp/lua-5.4.6.tar.gz
+          docker run --rm -v "$PWD/overlay/usr/local/bin/realbench:/rb:ro" -v "$RUNNER_TEMP:/w" alpine:3.24 sh -c \
+            'apk add -q git python3 sqlite clang diffutils >/dev/null; for r in 1 2 3; do REALBENCH_TGZ=/w/lua.tgz sh /rb; done' > native.txt
+          { echo '=== SUMMARY ==='; echo 'realbench native on arm64, ms, 3 rounds (smaller is better); do not compare with an x86 runner'
+            grep '^REALBENCH v2' native.txt; } | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$(grep -c 'ok=10/10' native.txt)" = 3 ]
   report:
     needs: check
     if: ${{ !cancelled() }}

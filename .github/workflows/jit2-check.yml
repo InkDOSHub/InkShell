@@ -17,8 +17,12 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with: { node-version: 24 }
-      - name: Playwright (Chromium with JSPI)
-        run: npm i -s --no-save --no-package-lock playwright@1.55.0 && npx playwright install --with-deps chromium
+      - name: Playwright 1.55.0 (Chromium with JSPI)
+        timeout-minutes: 12
+        uses: ./.github/actions/playwright
+        with:
+          version: 1.55.0
+          browsers: chromium
       - name: jq and sed from the WebAssembly catalog
         timeout-minutes: 3
         run: |
