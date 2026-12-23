@@ -5,7 +5,7 @@ name: DATA-OPFS ~ on OPFS, 1 GB + move
 # DATA-OPFS2: the same with the WebKit default (no ?dataopfs), plus the move of a saved IndexedDB /data (migrate job).
 on:
   pull_request:
-    paths: ['unkernel.js', 'uk-*.js', 'datamove-worker.js', 'tests/data-opfs2-migrate.mjs', 'overlay.tar', 'overlay/usr/local/sbin/inksoc-uk-setup', 'tests/stab-big.mjs', '.github/workflows/data-opfs.yml']
+    paths: ['unkernel.js', 'uk-*.js', 'datamove-worker.js', 'tests/data-opfs2-migrate.mjs', 'tests/move-cut.mjs', 'overlay.tar', 'overlay/usr/local/sbin/inksoc-uk-setup', 'tests/stab-big.mjs', '.github/workflows/data-opfs.yml']
   workflow_dispatch:
 concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
   group: data-opfs-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
@@ -72,3 +72,32 @@ jobs:
       - name: Summary
         if: always()
         run: '{ cat migrate-summary.txt 2>/dev/null || { echo "=== SUMMARY ==="; echo "FAIL migrate did not finish"; tail -n 8 migrate.log; }; } | tee -a "$GITHUB_STEP_SUMMARY"'
+  move-cut:
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [webkit, chromium]
+    name: data-opfs move cut at its end (${{ matrix.browser }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: syntax
+        run: node --check tests/move-cut.mjs && for f in unkernel.js uk-*.js; do node --check $f || exit 1; done && node --check datamove-worker.js
+      - name: Playwright 1.65.1 (${{ matrix.browser }})
+        timeout-minutes: 12
+        uses: ./.github/actions/playwright
+        with:
+          browsers: ${{ matrix.browser }}
+      - name: The tab closed between the last two steps of the move
+        timeout-minutes: 15
+        shell: bash
+        env:
+          BROWSER: ${{ matrix.browser }}
+        run: set -o pipefail; timeout 840 node tests/move-cut.mjs 2>&1 | tee move-cut.log
+      - name: Summary
+        if: always()
+        run: '{ cat move-cut-summary.txt 2>/dev/null || { echo "=== SUMMARY ==="; echo "FAIL move-cut did not finish"; tail -n 8 move-cut.log; }; } | tee -a "$GITHUB_STEP_SUMMARY"'

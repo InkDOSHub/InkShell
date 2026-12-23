@@ -3,7 +3,7 @@ name: M4 host folder on unkernel
 # ls, sha256sum 64 MB, dd past 4 GiB of a lazily generated 4.5 GiB file, Node RSS bounded, writes of dirty extents.
 on:
   push:
-    paths: ['mnt-fs.js', 'tests/m4-fs.mjs', 'tests/mnt-race.mjs', 'tests/mnt-open.mjs', 'tests/mnt-store.mjs', 'tests/mnt-files.mjs', 'tests/mnt-fakes.mjs', '.github/workflows/m4-fs.yml']
+    paths: ['mnt-*.js', 'tests/m4-fs.mjs', 'tests/mnt-race.mjs', 'tests/mnt-open.mjs', 'tests/mnt-store.mjs', 'tests/mnt-files.mjs', 'tests/mnt-fakes.mjs', '.github/workflows/m4-fs.yml']
   workflow_dispatch:
 env:
   UK_VERSION: 0.3.0-261211-8c60aa6
@@ -21,7 +21,7 @@ jobs:
       - name: unkernel from npm (pinned version)
         run: npm i --no-audit --no-fund --no-save --no-package-lock unkernel@$UK_VERSION
       - name: syntax
-        run: node --check mnt-fs.js && node --check tests/m4-fs.mjs && node --check tests/mnt-race.mjs
+        run: for f in mnt-*.js tests/m4-fs.mjs tests/mnt-*.mjs; do node --check $f || exit 1; done
       - name: mount test in the guest
         # run outside the checkout: the repo has an alpine/ folder
         run: cd $RUNNER_TEMP && timeout 300 node $GITHUB_WORKSPACE/tests/m4-fs.mjs
