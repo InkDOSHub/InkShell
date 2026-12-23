@@ -12,10 +12,11 @@ let nodeWorker = null; // node:worker_threads' Worker, loaded once
  *  Worker cleans up, and no other one can: Chromium has room for about 124 per page, then no program starts ("Cannot allocate Wasm memory"). */
 const MAX_RUNS = 8;
 
-/** A message of a program Worker, for the program it runs now: 'call' = a Linux call waits in the shared memory; a number = CALL-LESS: a
- *  Linux fd to close, nobody waits for the answer. */
+/** A message of a program Worker, for the program it runs now: 'up' = its file is loaded (SW-SWITCH); 'call' = a Linux call waits in the
+ *  shared memory; a number = CALL-LESS: a Linux fd to close, nobody waits for the answer. */
 function toProgram(w, m) {
-  if (m === 'call') w.prog?.wake?.();
+  if (m === 'up') w.up = true;
+  else if (m === 'call') w.prog?.wake?.();
   else if (typeof m === 'number') w.prog?.closeFd(m);
   else w.prog?.onMessage(m);
 }
@@ -45,6 +46,26 @@ async function newWorker(workerUrl) {
   }
   w.prog = null;
   return w;
+}
+
+/** SW-SWITCH: a Worker's request for its file can be lost without an answer or an error, when the service worker is replaced at that moment
+ *  (Chromium, the first start after a version with a new sw.js: the program waited for ever). A Worker that does not say 'up' is given up,
+ *  the spare ones with it, and Program.lost starts the program again. Each try waits longer, the last one without a limit. */
+const UP_MS = [5000, 10000, 20000];
+function watchStart(prog, w, srv) {
+  const ms = UP_MS[prog.tries];
+  if (w.up || !ms) return;
+  setTimeout(() => {
+    // calls: the host can answer the first call before it reads 'up' (a page that was frozen meanwhile): that program runs
+    if (w.up || prog.calls || w.dead || w.prog !== prog || prog.ended) return;
+    for (const x of srv.idle)
+      if (!x.up) {
+        x.dead = true;
+        x.terminate();
+      }
+    w.dead = true;
+    prog.onMessage({ type: 'done', code: 134, dead: true, why: `did not start in ${ms / 1000} s` });
+  }, ms);
 }
 
 /** Runs `prog` in a Worker with a SharedArrayBuffer channel (Node; pages that are cross-origin isolated).
@@ -78,6 +99,7 @@ export async function runShared(prog, start, srv) {
       () => {},
     ); // a spare for the next program
   w.postMessage({ ...start, sab });
+  watchStart(prog, w, srv);
   // BRIDGE-IO (opt-in, srv.opts.prof): host side counters per call kind: worker -> host wake, copy in, guest round trip (vsock, stub, kernel), copy out
   const ts = new Float64Array(sab, 88, 5),
     HP = srv.opts.prof ? (prog.hio = { ops: {}, wake: 0 }) : null,

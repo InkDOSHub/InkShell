@@ -13,7 +13,7 @@ page loads. The patches touch kwemu's sources (`src/`) only:
 `build.sh stats` builds the jit2 tree with kwemu's counters (`-Dkwemu-stats`, 1 CPU), for measuring only (JIT-HOPS). It
 stays a CI artifact (`jit-build.yml`, `modes=["stats"]`) and is never served.
 
-**The engine before it (JIT1).** The default until app 528; it left the code in app 532 (owner, 23/12). It is kept as the branch
+**The engine before it (JIT1).** The default until app 528; it left the code in app 533 (owner, 23/12). It is kept as the branch
 `claude/jit-reference-1797901650` (main e2813f7, `vendor/unkernel/` VERSION 0.3.0-261211-8c60aa6): never delete that branch.
 
 | Patch | What | Upstream's own number |

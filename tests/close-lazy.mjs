@@ -20,7 +20,7 @@ const sh = async (cmd) => {
   catch (e) { r = { stdout: '', stderr: 'exec failed: ' + (e && e.message), exitCode: -1 }; }
   return { out: strip(r.stdout + r.stderr).trim(), ms: Math.round(performance.now() - t0) };
 };
-const inst = await sh('sh /mnt/m3/overlay/usr/local/sbin/inksoc-uk-setup /mnt/m3/overlay >/dev/null 2>&1; cp /mnt/m3/wasm-catalog.local /etc/inksoc/ && apk add dash grep diffutils tar gzip hashtools 2>&1 | grep -c "^OK"');
+const inst = await sh('sh /mnt/m3/overlay/usr/local/sbin/inksoc-uk-setup /mnt/m3/overlay >/dev/null 2>&1; cp /mnt/m3/wasm-catalog.local /etc/inksoc/ && export INKSOC_RETRY_WAIT=0 INKSOC_LIMIT_WAIT=0 && apk add dash grep diffutils tar gzip hashtools 2>&1 | grep -c "^OK"');
 const prep = await sh('mkdir -p w && cd w && tar -xzf /mnt/m3/lua.tgz && mkdir r && tar -xzf /mnt/m3/lua.tgz -C r && mkdir many && ' +
   'i=0; while [ $i -lt 3000 ]; do echo "line $i" > many/f$i; i=$((i+1)); done; echo prep ok');
 console.log(inst.out, prep.out);

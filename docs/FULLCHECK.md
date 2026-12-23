@@ -14,7 +14,7 @@ gh workflow run fullcheck.yml -f groups='snap offline1'                         
 | `tests/fullcheck.mjs` | Runs tests once per query, queries interleaved, and prints: result and seconds, the engine seen, checks that differ, times next to each other. `BROWSER=chromium QUERIES='default kwemu=ldarc=0' node tests/fullcheck.mjs term-open` works locally too. |
 | `realbench-ci.yml` | Inputs `queries`, `reps`, `browsers`: the same comparison for realbench alone. Without inputs it runs as before. |
 
-A query is one setting of the page: `default` (what the page takes by itself), or for example `kwemu=seats=12`. There is one engine since app 532. The first one is the reference.
+A query is one setting of the page: `default` (what the page takes by itself), or for example `kwemu=seats=12`. There is one engine since app 533. The first one is the reference.
 
 ## Groups
 | Group | Jobs | What |
