@@ -7,6 +7,7 @@ export const IOS_DEV =
   /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 export const WEBKIT_UA =
   IOS_DEV || (/AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|Edg|Firefox|OPR/.test(navigator.userAgent));
+export const CHROMIUM_UA = !WEBKIT_UA && /Chrome|Chromium/.test(navigator.userAgent); // also Edge, Brave and Opera
 export const UK_VERSION = '0.3.0-261211-8c60aa6'; // = vendor/unkernel/VERSION; item BF1: which engine last used the saved disk (localStorage uk-disk-engine)
 // SNAP-SHA (iPad in the Hub: "disk wda was changed by another program after the snapshot"): the saved session knew the image by
 // its HTTP validator (etag), which the Hub's server gives differently between loads. Known by its SHA-256 (sha256sum of the file;

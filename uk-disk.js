@@ -1,6 +1,6 @@
 /* The guest's disks in this browser's storage: /data (the saved files; moved from IndexedDB to OPFS once), the swap disk,
    how much space each may take, and the lock that gives /data to one tab at a time. */
-import { MiB, WEBKIT_UA } from './uk-env.js?v=2';
+import { MiB, WEBKIT_UA, IOS_DEV, CHROMIUM_UA } from './uk-env.js?v=2';
 
 /* item S3: the swap disk. An SDK "data" disk in OPFS (kwdisk/inkswap<slot>-v1), N GiB + 1 MiB (the guest finds it by that size).
    The SDK's OPFS disk keeps 8 MiB extent files and at most 128 open; a write to an extent that is not open waits for an async
@@ -428,19 +428,41 @@ export async function planSwap(host, start) {
 // item DATA-OPFS2: /data in OPFS (kwdisk/kwdata-v1) instead of IndexedDB, by default in WebKit (Safari, iPad, iPhone).
 // STAB-BIG [CI-WebKit]: 1 GB written to ~ on the IndexedDB disk = page 4.1-5.6 GB, 2-3.5 MB/s, then a read-only remount;
 // in OPFS 0.7-1.0 GB, 18-31 MB/s. An existing IndexedDB disk is moved first (the SDK's migrateDataDisk, in a worker, after
-// the lock below). ?dataopfs=1 forces OPFS (Chromium too), ?dataopfs=0 keeps IndexedDB. The OPFS disk needs the kernel in a Worker.
+// the lock below). ?dataopfs=1 forces OPFS, ?dataopfs=0 keeps IndexedDB. The OPFS disk needs the kernel in a Worker.
+// item DISK-CHROME: Chromium too, so every browser has the same disk. Local Chromium, IndexedDB -> OPFS: delete 2 files of 1 GB
+// 69-79 s -> 0.7 s, copy 1 GB and check it 67 -> 20 s, 3,000 small files 720 -> 531 ms. Firefox stays on IndexedDB (not tested).
 export async function planData(host, start) {
   const dq = host.query.get('dataopfs');
   start.opfsData =
     host.query.get('data') !== '0' &&
     !!(navigator.storage && navigator.storage.getDirectory) &&
-    (dq === '1' || (dq !== '0' && WEBKIT_UA));
+    (dq === '1' || (dq !== '0' && (WEBKIT_UA || CHROMIUM_UA)));
   // item DATA-OPFS: the browser may let this site store less than /data shows free (CI WebKit: ~1-2 GB; past it a write
   // fails with QuotaExceededError and ext4 remounts /data read-only). The guest gets the room in MB (INKSOC_DATAROOM) and
   // holds the rest in a reserve file, so a big write ends with "No space left on device" and /data stays writable.
   // the OPFS disk only (IndexedDB has its own limits)
   host.dataRoomMB = start.opfsData ? await dataRoom(start.swapPlan, start.swapSpecs ? start.swapPlan.mb : 0) : -1;
   host.info.dataRoom = host.dataRoomMB;
+}
+
+/* item DISK-CHROME: the engine copies a disk in IndexedDB for a second tab, but not one in OPFS (Safari's second tab started
+   empty). The page makes that copy itself. An iPhone or iPad copies less: the tab's memory is small and Linux already uses most. */
+async function copyForThisTab(host, disk) {
+  let moved = null;
+  try {
+    moved = localStorage.getItem('inksoc-data-backend');
+  } catch (e) {}
+  if (moved !== 'opfs') return; // the saved disk is still in IndexedDB: the engine's own copy
+  const limit = IOS_DEV ? 64 * MiB : disk.snapshotLimit;
+  const t = performance.now(),
+    { copySavedDisk } = await import('./uk-disk-copy.js?v=1'),
+    copy = await copySavedDisk(limit);
+  host.info.diskCopy = { why: copy.why || '', bytes: copy.bytes || 0, ms: Math.round(performance.now() - t) };
+  disk.snapshotLimit = -1; // never the emptied IndexedDB disk
+  if (copy.image) disk.template = copy.image;
+  else if (copy.why === 'big')
+    host.dim('[your saved files are more than ' + limit / MiB + ' MB: not copied to this tab]');
+  else if (copy.why === 'busy') host.dim('[the other tab is writing its files: they were not copied to this tab]');
 }
 
 // /data: one tab owns it (the lock); false = the page reloads, because another tab has the disks of the saved session
@@ -484,6 +506,7 @@ export async function openDisks(host, start) {
       disk.waitMs = DATA_OPEN_WAIT_MS;
       host.info.dataOpfs = true;
     }
+    if (disk.mode === 'snapshot' && start.opfsData) await copyForThisTab(host, disk);
     start.disks.push(disk);
     // TAB-WARN (owner 10/12: one Safari tab per terminal): yellow, not dim, and what it means for the person's work
     if (host.lock.mode !== 'persistent' && !host.memData)
