@@ -86,6 +86,9 @@ async function visit(name, h) {
     const line = `program Workers: ${x.restarts} started again, 0 given up; service worker: yes; isolated by: ${h}`;
     check(told === line, `${name}: the guest can read it: ${told}`);
     check((await run('grep -c inksoc-wasi-up /usr/local/bin/inkcheck')) !== '0', `${name}: inkcheck shows it`);
+    const app = /app\.js\?v=(\d+)/.exec(fs.readFileSync(path.join(root, 'index.html'), 'utf8'))[1],
+      told2 = await run('su nobody -s /bin/sh -c "cat /run/inksoc-app"');
+    check(told2 === app, `${name}: /run/inksoc-app is this page's app number for anyone: ${told2} (app ${app})`);
     check(!wrong.length, `${name}: ${wrong.length} of ${ROUNDS} pipelines wrong, ${ms}`);
     check(!x.lost, `${name}: ${x.lost} first tries failed in ${x.programs} programs, ${x.restarts} started again`);
   } finally {

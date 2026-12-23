@@ -1,5 +1,5 @@
 name: WORKER-START the programs' Workers start in every browser
-# tests/worker-start.mjs: pipelines of catalog programs, from a site with and without the isolation headers. Until app 533 WebKit lost up to
+# tests/worker-start.mjs: pipelines of catalog programs, from a site with and without the isolation headers. Until app 534 WebKit lost up to
 # 45 of 60 Workers without them, and a pipeline now and then gave nothing.
 on:
   pull_request:

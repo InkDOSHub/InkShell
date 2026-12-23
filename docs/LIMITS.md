@@ -193,7 +193,7 @@ A lap: write 200 MB in ~, sha256sum it (BusyBox and WebAssembly), `memtest` 90% 
 - Start time depends on the network today: airplane mode 1.2 s, Wi-Fi 2.4-4.4 s, 4G 6.5 s to the prompt (owner's iPhone, 10/12); the page checks for updates and relays before booting (BOOT-4G queued). The guest clock shows UTC, not local time (TZ queued).
 - Added 23/12 (SH-CWD): in `/bin/sh` (dash), `cd` into a folder that the user may not enter says OK, and the next program then answers `cannot run`; Linux refuses the `cd` itself. Root is not touched by this [CI-Node].
 - Added 23/12 (OFFLINE-GREP): with no network, a catalog command not used before and that BusyBox has too (grep, sort, gzip, awk, diff, find...) is answered by BusyBox, first call 0.13 s; the catalog's one is back with the network [local-Chromium].
-- Added 23/12 (EMPTY-ARG): WebAssembly programs get empty arguments right (before app 537 everything after an empty one was lost: `grep -c '' file` gave an error) [CI-Node].
+- Added 23/12 (EMPTY-ARG): WebAssembly programs get empty arguments right (before app 534 everything after an empty one was lost: `grep -c '' file` gave an error) [CI-Node].
 - Added 23/12 (LOST-MODES): permissions, owner and dates of files stay right through `zip`, `unzip`, `patch`, `tar`, `gzip`, `bzip2`, `xz`,
   `zstd` and `git` (before: a script lost its 755 and a private file its 600). A repository made by the `git` of before has
-  `core.filemode false`: set it to `true` to see changes of permissions there. `python3` too (app 538): `os.stat`, `chmod`, `chown`, `umask`, `getuid`. Not yet: `python3-sci`, `os.access(X_OK)` always says yes, and `sed -i` gives the file to who runs it [CI-Node].
+  `core.filemode false`: set it to `true` to see changes of permissions there. `python3` too (app 534): `os.stat`, `chmod`, `chown`, `umask`, `getuid`. Not yet: `python3-sci`, `os.access(X_OK)` always says yes, and `sed -i` gives the file to who runs it [CI-Node].

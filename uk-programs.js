@@ -2,11 +2,11 @@
    their modules on this site, and runs the Store. */
 import { mirrorFetch, KERNEL, DISTRO, CONSOLE_USER } from './uk-env.js?v=6';
 
-const OVERLAY = new URL('overlay.tar?v=207', location.href).href;
-const MIRROR_TXT = new URL('catalog/mirror.txt?v=13', location.href).href;
+const OVERLAY = new URL('overlay.tar?v=203', location.href).href;
+const MIRROR_TXT = new URL('catalog/mirror.txt?v=11', location.href).href;
 
 /* what answers the programs' calls: loaded while Linux is being set up for them, not before the prompt */
-const loadBridge = () => import('./inkwasi.js?v=76');
+const loadBridge = () => import('./inkwasi.js?v=72');
 
 /* item M11d: catalog/mirror.txt (SHA256 TAB SIZE TAB PATH) -> Map sha256 -> { size, url }; its text goes to the guest */
 async function mirrorList() {
@@ -51,8 +51,8 @@ export async function keepFiles(shaKeep) {
                 WORKER_URL.href,
                 // a program's Worker asks for these by itself, the page never does
                 ...[
-                  'inkwasi-worker.js?v=52',
-                  'wasi-worker.js?v=145',
+                  'inkwasi-worker.js?v=49',
+                  'wasi-worker.js?v=143',
                   'dl.js?v=3',
                   'inkvideo.js?v=5',
                   'inkvideo-read.js?v=2',
@@ -170,6 +170,10 @@ async function isolatedBy() {
   const r = await fetch(WORKER_URL.href, { signal: AbortSignal.timeout(1000) });
   return r.headers.get('cross-origin-embedder-policy') ? 'the site' : 'sw.js';
 }
+
+const appNumber = () =>
+  (/app\.js\?v=(\d+)/.exec(globalThis.document?.querySelector('script[src^="app.js?v="]')?.getAttribute('src') || '') ||
+    [])[1] || '?';
 
 async function sendMirrorList(host) {
   // item M11d: the mirror list (a few hundred bytes) into the guest, so apk installs stubs for these files
@@ -388,14 +392,18 @@ export async function setUpPrograms(host) {
       : {}),
     prof: /[?&]wasiprof=1/.test(location.search),
     profOut: /[?&]wasiprof=1/.test(location.search) ? (x) => host.dim(x) : null,
-    wasiWorkerUrl: new URL('wasi-worker.js?v=145', location.href).href,
+    wasiWorkerUrl: new URL('wasi-worker.js?v=143', location.href).href,
     log: (x) => console.log('[inkwasi] ' + x),
     onLost: () => host.wasi && tellWorkers(host, sw),
   });
   host.info.wasi = sw ? 'ready' : 'no service worker';
   // item HOST-WAIT: the guest's grep/sort/gzip/sha*sum dispatcher (inkfast, inksoc-fast) uses the WebAssembly builds only once
   // this host answers (until then BusyBox: dev-check, sha256sum right after a reload failed with 'no WebAssembly host')
-  host.root('touch /run/inksoc-wasi-up').catch(() => {});
+  // APP-NUMBER: /run/inksoc-app = the app number of the page that runs (its own app.js?v=, as app/update.js reads it), at every start and
+  // after a continued session too (the saved memory brought back the file of the page that saved it); anyone can read it
+  host
+    .root('touch /run/inksoc-wasi-up; echo "$0" > /run/inksoc-app; chmod 644 /run/inksoc-app', [appNumber()])
+    .catch(() => {});
   tellWorkers(host, sw); // its line comes when it is known: no program waits for it
   setTimeout(() => refreshLater(host, mst, services.catalogNow), 5000);
   host.info.wasiMs = Math.round(performance.now() - tw);

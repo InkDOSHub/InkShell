@@ -2,7 +2,7 @@
 // its Linux process, which has read nothing yet, becomes /usr/local/sbin/inksoc-fast (inksoc-uk-setup) told to use BusyBox.
 // So the output and the exit code are BusyBox's. The next run asks for the module again.
 
-import { parseInfo } from './wasi.js?v=71';
+import { parseInfo } from './wasi.js?v=69';
 
 // the names that inksoc-uk-setup and inksoc-tool-links send to inksoc-fast, without those BusyBox does not have (diff3, sdiff...)
 const NAMES = new Set(
