@@ -1,0 +1,43 @@
+name: BRIDGE-AB
+# realbench of three versions of the bridge on one machine, in turns (WebKit)
+on:
+  push:
+    paths: ['.github/workflows/bridge-ab.yml']
+permissions: { contents: read }
+jobs:
+  ab:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with: { ref: main, path: v/main }
+      - uses: actions/checkout@v5
+        with: { ref: claude/wake-message-1798036500, path: v/wake }
+      - uses: actions/checkout@v5
+        with: { ref: claude/bridge-both-1798037000, path: v/both }
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - run: timeout 120 curl -fsSL --retry 3 -o $RUNNER_TEMP/lua.tgz https://www.lua.org/ftp/lua-5.4.6.tar.gz
+      - name: native
+        run: docker run --rm -v $PWD/overlay/usr/local/bin/realbench:/rb:ro -v $RUNNER_TEMP:/w alpine:3.24 sh -c 'apk add -q git python3 sqlite clang diffutils >/dev/null && REALBENCH_TGZ=/w/lua.tgz sh /rb' | tee $RUNNER_TEMP/native.txt
+      - uses: ./.github/actions/playwright
+        with: { version: 1.65.1, browsers: webkit }
+      - name: realbench in turns
+        env: { BROWSER: webkit }
+        run: |
+          export LUA_TGZ=$RUNNER_TEMP/lua.tgz NATIVE_RB=$RUNNER_TEMP/native.txt
+          lscpu | grep 'Model name'
+          for r in 1 2 3 4; do for v in main wake both; do
+            (cd v/$v && timeout 400 node tests/realbench-ci.mjs > $RUNNER_TEMP/$v-$r.log 2>&1) || echo "exit $? $v $r"
+            grep -E '^BENCH-NORM' $RUNNER_TEMP/$v-$r.log | sed "s/^/$v $r /" | tee -a $RUNNER_TEMP/all.txt || tail -5 $RUNNER_TEMP/$v-$r.log
+          done; done
+          echo '=== SUMMARY ==='
+          python3 - $RUNNER_TEMP/all.txt <<'P'
+          import re,sys,statistics as st
+          d={}
+          for l in open(sys.argv[1]):
+              v=l.split()[0]
+              for k,a,b in re.findall(r'(\w+) (\d+)/(\d+) = ',l): d.setdefault(k,{}).setdefault(v,[]).append(int(a))
+          for k,x in d.items(): print(k,' | '.join(f'{v} {st.median(x.get(v,[0])):.0f} {x.get(v)}' for v in ('main','wake','both')))
+          P
