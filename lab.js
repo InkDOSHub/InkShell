@@ -16,9 +16,10 @@ const KEY = 'inkshell-lab',
   MAX_DEATHS = 4,
   MAX_RELOADS = 3;
 const COMMON = 'data=0&ukworker=1'; // ukworker=1: the engine in a Worker, as Safari has it with the saved disk
-const JIT2 = '&jit2=1',
-  TAIL = '&jittail=auto',
-  GFX = '&vk=1&vkwin=4';
+const JIT1 = '&jit2=0', // the address wins over Settings
+  JIT2 = '&jit2=1',
+  TAIL = '&jit2=0&jittail=auto',
+  GFX = '&jit2=0&vk=1&vkwin=4';
 
 // ---- the tests: guest scripts for `sh`, run as root; `limit` in seconds, for the test alone (BOOT_S for the start)
 const BOOT_S = 180;
@@ -77,12 +78,12 @@ const TESTS = {
 };
 // [test, name of the setting, page query]. The same setting never runs twice in a row: the device gets warmer with time
 const PROG = [
-    ['programs', 'default', ''],
+    ['programs', 'default', JIT1],
     ['programs', 'jit2', JIT2],
     ['programs', 'jittail', TAIL],
   ],
   RB = [
-    ['realbench', 'default', ''],
+    ['realbench', 'default', JIT1],
     ['realbench', 'jit2', JIT2],
   ];
 const LISTS = {
@@ -97,10 +98,10 @@ const LISTS = {
     name: 'tiny',
     min: 1,
     runs: [
-      ['quick', 'default', ''],
+      ['quick', 'default', JIT1],
       ['quick', 'jit2', JIT2],
-      ['hang', 'default', ''],
-      ['quick', 'default', ''],
+      ['hang', 'default', JIT1],
+      ['quick', 'default', JIT1],
       ['quick', 'jit2', JIT2],
     ],
   },

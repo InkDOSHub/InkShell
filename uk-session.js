@@ -3,7 +3,7 @@
 /* The saved session: the running machine is written to this browser when the page leaves the screen, and the next start
    offers to continue it. */
 import { decodeSnapshot, encodeSnapshot } from './vendor/unkernel/web.mjs?v=13';
-import { ENGINE, MiB, VKWIN_ASKED, IOS_DEV, UK_VERSION, WEBKIT_UA } from './uk-env.js?v=4';
+import { engineAsked, MiB, VKWIN_ASKED, IOS_DEV, UK_VERSION, WEBKIT_UA } from './uk-env.js?v=5';
 
 /* TERM-SNAP (owner 17/12: a closed tab, a locked screen or a left app must not lose the terminal's work). On leaving the
    screen the running machine is saved with the unkernel SDK snapshot (memory + device state; the disks keep their own
@@ -76,11 +76,11 @@ const noRestore = () => {
 };
 
 // TERM-SNAP: a saved session is offered first (the page asks; ?ukrestore=1 says yes, ?ukrestore=0 skips it). Continuing
-// needs the same memory, cores and kernel as when it was saved, whatever the address asks for (snap.json `kernel`; a session
-// saved by an older version of the page has none: the default one).
+// needs the same memory, cores and kernel as when it was saved, whatever the address or Settings ask for (snap.json `kernel`; a
+// session saved by an older version of the page has none or 'default': JIT1).
 export async function offerSavedSession(host, start) {
   start.restoring = null;
-  start.engine = ENGINE;
+  start.engineAsked = start.engine = engineAsked(start.settings);
   if (
     host.query.get('ukrestore') !== '0' &&
     host.query.get('data') !== '0' &&
@@ -101,7 +101,7 @@ export async function offerSavedSession(host, start) {
         start.restoring = meta;
         start.mem = meta.mem;
         start.cpus = meta.cpus;
-        start.engine = meta.kernel === 'jit2' ? 'jit2' : 'default';
+        start.engine = meta.kernel === 'jit2' ? 'jit2' : 'jit1';
         host.info.restoring = { at: meta.at, mb: Math.round(meta.bytes / MiB) };
       } else await snapDrop();
     } else host.info.snapPartial = await snapPartialDrop();
@@ -140,11 +140,11 @@ export function tellRestored(host, start) {
           ' sound: the sound change (?snd) applies at the next fresh start]',
       );
   }
-  if (start.restoredBoot && start.engine !== ENGINE)
+  if (start.restoredBoot && start.engine !== start.engineAsked)
     host.dim(
       start.engine === 'jit2'
-        ? '[continued session: it runs on JIT2, which saved it; the default engine starts with the next fresh start]'
-        : '[continued session: it runs on the default engine, which saved it; JIT2 starts with the next fresh start]',
+        ? '[continued session: it runs on JIT2, which saved it; JIT1 starts with the next fresh start]'
+        : '[continued session: it runs on JIT1, which saved it; JIT2 starts with the next fresh start]',
     );
   if (start.restoredBoot && VKWIN_ASKED) host.dim('[continued session: ?vkwin applies at the next fresh start]');
 }

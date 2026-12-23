@@ -121,6 +121,7 @@ function showMachine() {
       saveUKP();
     },
   );
+  $('engine-sel').value = UKP.engine || '';
   $('swap-on').checked = swapOn();
   showSwap();
   $('net-on').checked = network !== 'off';
@@ -186,6 +187,12 @@ function swapEff() {
   if (last && last.wantMB) t += ` Last start: ${last.mb} MB (${last.why}).`;
   return t;
 }
+$('engine-sel').onchange = () => {
+  if ($('engine-sel').value) UKP.engine = $('engine-sel').value;
+  else delete UKP.engine;
+  saveUKP();
+  markDirty();
+}; // applies at the next start of Linux; a continued session keeps the engine that saved it
 $('swap-on').onchange = () => {
   UKP.swap = $('swap-on').checked;
   saveUKP();
@@ -233,6 +240,7 @@ const ukStart = () => {
     swap: swapOn(),
     swapGiB: swapGiB(),
     zram: zramOn(),
+    engine: UKP.engine, // none: the page's default (uk-env.js)
   };
 };
 

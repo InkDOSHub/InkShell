@@ -26,15 +26,15 @@ import {
   checkSwapDisk,
   removeSwapOnLeaving,
   clearMovedIdb,
-} from './uk-disk.js?v=6';
-import { PATH, noSupport, TESTPAGE, pageYields, GFXTEST, mirrorFetch, UK_VERSION } from './uk-env.js?v=4';
-import { mountFolder, fileJob } from './uk-files.js?v=6';
-import { rememberGraphics, shaderErrors, watchPipelines, setUpVulkan, startWindows } from './uk-graphics.js?v=8';
-import { findDistro, bootKernel } from './uk-kernel.js?v=6';
-import { makeStepProf, startGcProbe, chooseTailCalls, hostMemory, putGfxtest } from './uk-measure.js?v=4';
-import { storeSend, storeDo, setUpPrograms, keptModules, keepFiles, storePump } from './uk-programs.js?v=14';
+} from './uk-disk.js?v=7';
+import { PATH, noSupport, TESTPAGE, pageYields, GFXTEST, mirrorFetch, UK_VERSION } from './uk-env.js?v=5';
+import { mountFolder, fileJob } from './uk-files.js?v=7';
+import { rememberGraphics, shaderErrors, watchPipelines, setUpVulkan, startWindows } from './uk-graphics.js?v=9';
+import { findDistro, bootKernel } from './uk-kernel.js?v=7';
+import { makeStepProf, startGcProbe, chooseTailCalls, hostMemory, putGfxtest } from './uk-measure.js?v=5';
+import { storeSend, storeDo, setUpPrograms, keptModules, keepFiles, storePump } from './uk-programs.js?v=15';
 import { askTokenEarly, chooseRelay } from './uk-relay.js?v=2';
-import { offerSavedSession, loadSavedSession, snapDrop, tellRestored, saveOnLeaving } from './uk-session.js?v=5';
+import { offerSavedSession, loadSavedSession, snapDrop, tellRestored, saveOnLeaving } from './uk-session.js?v=6';
 
 const BUILD = (/v=(\d+)/.exec(import.meta.url) || [])[1] || '?';
 
@@ -333,7 +333,7 @@ function kernelUp(host, start) {
   const me = host.vm,
     myLock = host.lock;
   const setupP = setUpPrograms(host).then(
-    () => programsReady(host, me, myLock),
+    () => programsReady(host, start, me, myLock),
     (e) => programsFailed(host, me, e),
   );
   tellRestored(host, start);
@@ -430,7 +430,7 @@ function sysLine(host) {
     );
 }
 
-function programsReady(host, me, myLock) {
+function programsReady(host, start, me, myLock) {
   if (host.vm === me) {
     host.setupDone = true;
     if (host.memLater) {
@@ -443,7 +443,10 @@ function programsReady(host, me, myLock) {
         localStorage.setItem('uk-disk-engine', UK_VERSION);
       } catch (e) {}
     if (host.info.dataOpfs && !host.info.dataNotAttached) clearMovedIdb();
-    keptModules(host).then(keepFiles, () => keepFiles());
+    keptModules(host).then(
+      (shas) => keepFiles(start.engine, shas),
+      () => keepFiles(start.engine),
+    );
   }
   if (host.wasi && host.vm === me) {
     storePump(host);
@@ -570,4 +573,4 @@ function diskError(host, i, e) {
 
 // what app.js and the tests take from here
 export { relayFromQuery, pickRelay, relayWithToken, tokenizeRelays, relayLabel } from './uk-relay.js?v=2';
-export { swapFailNotice, dataLostNotice } from './uk-disk.js?v=6';
+export { swapFailNotice, dataLostNotice } from './uk-disk.js?v=7';

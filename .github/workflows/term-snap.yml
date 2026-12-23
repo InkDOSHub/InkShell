@@ -35,6 +35,10 @@ jobs:
           - { browser: webkit, q: 'net=0', q2: 'net=0&jit2=1', big: '0', ui: '1' }
           - { browser: webkit, q: 'net=0&jit2=1', q2: 'net=0', big: '0', ui: '1' }
           - { browser: chromium, q: 'net=0&swapdisk=1&dataopfs=1&jit2=1', big: '0', ui: '1' }
+          # JIT2-SWITCH: the engine chosen in Settings; ?jit2=0 in the address wins over it
+          - { browser: webkit, q: 'net=0', set: jit2, big: '0', ui: '1' }
+          - { browser: webkit, q: 'net=0', q2: 'net=0&jit2=0', set: jit2, big: '0', ui: '1' }
+          - { browser: chromium, q: 'net=0&swapdisk=1&dataopfs=1&jit2=0', set: jit2, big: '0', ui: '1' }
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -51,6 +55,7 @@ jobs:
           BROWSER: ${{ matrix.browser }}
           Q: ${{ matrix.q }}
           Q2: ${{ matrix.q2 }}
+          SET: ${{ matrix.set }}
           BIG: ${{ matrix.big }}
           UI: ${{ matrix.ui }}
           ONE: ${{ matrix.one }}

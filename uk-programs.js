@@ -1,6 +1,6 @@
 /* The WebAssembly programs of the guest: installs the catalog in Linux, answers the programs' calls (inkwasi.js), finds
    their modules on this site, and runs the Store. */
-import { mirrorFetch, KERNEL, DISTRO, CONSOLE_USER } from './uk-env.js?v=4';
+import { mirrorFetch, kernelUrl, DISTRO, CONSOLE_USER } from './uk-env.js?v=5';
 
 const OVERLAY = new URL('overlay.tar?v=198', location.href).href;
 const MIRROR_TXT = new URL('catalog/mirror.txt?v=10', location.href).href;
@@ -23,7 +23,7 @@ async function mirrorList() {
 }
 /* item OFFLINE1: after a good start, ask sw.js to keep the big versioned files (on a first visit the page was not
    under the service worker yet when they were fetched); next starts and offline starts read them from this browser */
-export async function keepFiles(shaKeep) {
+export async function keepFiles(engine, shaKeep) {
   try {
     const { WORKER_URL } = await loadBridge();
     // the scripts and styles of this page too: the first visit loads them before the service worker answers for the page
@@ -37,7 +37,7 @@ export async function keepFiles(shaKeep) {
             r.active &&
             r.active.postMessage({
               keep: [
-                KERNEL.href,
+                kernelUrl(engine).href,
                 DISTRO,
                 OVERLAY,
                 MIRROR_TXT,
