@@ -51,7 +51,7 @@ inside the program (wasi-vfs) gives open files numbers of its own; `page_fd()` f
 
 | ms, median, smaller is better (guest under Node) | before | now |
 |---|---|---|
-| start | 122 | 134 |
+| start (22 each, in turns) | 112 | 111 |
 | 5,000 `os.stat` | 462 | 486 |
 | 1,000 files written | 2,132 | 2,179 |
 | imports | 341 | 359 |
