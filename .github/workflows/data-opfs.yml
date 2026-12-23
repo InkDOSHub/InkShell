@@ -5,20 +5,18 @@ jobs:
   diag:
     strategy:
       fail-fast: false
-      matrix: { n: [1, 2], tree: [main] }
+      matrix: { n: [1, 2], tree: [before, after] }
     name: move-diag ${{ matrix.tree }} ${{ matrix.n }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
       - uses: actions/checkout@v5
-        if: matrix.tree == 'w7'
-        with: { ref: 4a59be66f9f5f925fd6b1485cfdbf570b4bcfd31, path: other }
+        with: { ref: "${{ matrix.tree == 'after' && '1569ca4b0a00ff2addbf90e1958e6840b55fbab4' || 'b767338596a91f6d6562880c0dd491b21bf2a9cf' }}", path: other }
       - uses: actions/setup-node@v5
         with: { node-version: 24 }
       - uses: ./.github/actions/playwright
         with: { browsers: webkit }
       - env: { BROWSER: webkit, MIN: '20' }
         run: |
-          [ ${{ matrix.tree }} = main ] || { cp tests/move-cut.mjs other/tests/; [ -d node_modules ] && ln -sfn "$PWD/node_modules" other/node_modules; cd other; }
-          set -o pipefail; timeout 1500 node tests/move-cut.mjs 2>&1 | tee move-cut.log
+          set -o pipefail; mv other "$RUNNER_TEMP/other"; TREE="$RUNNER_TEMP/other" ROUNDS=100 timeout 1500 node tests/worker-start.mjs 2>&1 | tee ws.log
