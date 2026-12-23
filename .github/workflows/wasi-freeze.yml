@@ -3,7 +3,7 @@ name: WASI-FREEZE
 # The code under test decides the result; the same test on main's code runs after it, only to show the difference.
 on:
   pull_request:
-    paths: ['tests/wasi-freeze.mjs', '.github/workflows/wasi-freeze.yml', 'wasi-worker.js', 'sw.js', 'inkwasi.js']
+    paths: ['tests/wasi-freeze.mjs', '.github/workflows/wasi-freeze.yml', 'wasi-worker.js', 'sw.js', 'inkwasi*.js']
   workflow_dispatch:
 concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
   group: wasi-freeze-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}

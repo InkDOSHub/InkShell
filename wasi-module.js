@@ -1,3 +1,5 @@
+// What: what can be told from a WebAssembly file alone: its keys, the compiled modules kept.
+// Never: need a running program.
 // What is known of a WebAssembly file itself (for wasi.js and inkwasi.js): keys, the compiled modules kept, and where a
 // module keeps wasi-libc's current folder. Nothing here needs a running program.
 let exnrefOk;

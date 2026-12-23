@@ -1,3 +1,5 @@
+// What: the command `roomtest`, and the page's part of the room lab.
+// Never: take memory without the command or the room lab: it can close the tab.
 /* The command `roomtest`: how much memory the browser still gives this page. Also the page's part of the room lab (roomlab.js).
    Uses `ask()` (mac-commands.js), `w`, `send` and `term` (terminal.js). */
 'use strict';
@@ -54,7 +56,7 @@ async function roomRun(trim, label) {
     roomBusy = true;
     roomSet({ at: Date.now(), mb: 0, running: true, label });
     roomSay('started');
-    const c = new Worker('probe-worker.js?v=3'),
+    const c = new Worker('probe-worker.js?v=4'),
       t0 = Date.now();
     const end = (mb, why) => {
       c.terminate();

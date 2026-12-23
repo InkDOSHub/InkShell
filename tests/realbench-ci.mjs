@@ -7,6 +7,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import { REAL_HEADERS, mustBeIsolated } from './real-headers.mjs';
 
 const { chromium, webkit } = await import(process.env.PW || 'playwright');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.txt': 'text/plain' };
@@ -14,7 +15,7 @@ const root = process.cwd();
 const srv = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x'), p = path.join(root, decodeURIComponent(u.pathname));
   if (!p.startsWith(root) || !fs.existsSync(p) || !fs.statSync(p).isFile()) { res.writeHead(404); res.end(); return; }
-  const size = fs.statSync(p).size, h = { 'content-type': TYPES[path.extname(p)] || 'application/octet-stream', 'accept-ranges': 'bytes', 'cache-control': 'no-store' };
+  const size = fs.statSync(p).size, h = { ...REAL_HEADERS, 'content-type': TYPES[path.extname(p)] || 'application/octet-stream', 'accept-ranges': 'bytes', 'cache-control': 'no-store' };
   const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
   if (m) {
     const a = m[1] ? +m[1] : size - +m[2], b = m[1] && m[2] ? Math.min(+m[2], size - 1) : size - 1;
@@ -45,6 +46,7 @@ const lines = []; let bad = 0, err = '', rb = '', forkUs = NaN;
 try {
   await p.goto(BASE + '?engine=unkernel&wasiprof=1');
   await p.evaluate(() => { if (!w) $('start').click(); });
+  await mustBeIsolated(p);
   if (!(await until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 240000))) throw new Error('no prompt');
   const ready = await p.waitForFunction(() => window.__uk && window.__uk.wasi !== 'starting', null, { timeout: 120000 }).then(() => true, () => false);
   if (!ready || (await p.evaluate(() => window.__uk.wasi)) !== 'ready') throw new Error('WebAssembly catalog not ready');

@@ -1,3 +1,5 @@
+// What: how much memory, cores and swap this device can give Linux.
+// Never: give an iPhone or iPad more than 1024 MB of real memory.
 /* How much memory, how many cores and how much swap this device can give Linux, and the settings the person chose (`UKP`).
    Uses `$` and `w` (terminal.js), and `lowHint` (start-safety.js) for the text in Settings. */
 'use strict';

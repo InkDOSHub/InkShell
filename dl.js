@@ -1,3 +1,5 @@
+// What: the command `dl`: downloads a URL with the browser's own network into a file of Linux.
+// Never: hold the whole file in memory, or go through the relay.
 // dl (item D2): `dl URL [OUT]` downloads through the BROWSER's network stack (fetch in the program's Worker), not the guest's
 // Wisp relay (D1: page fetch ~99 MB/s vs guest wget over Wisp 0.58 MB/s), and streams the bytes into a guest file in
 // chunks of ~1 MB (never the whole file in JS). Only hosts that send CORS "*" (registry.npmjs.org, files.pythonhosted.org,

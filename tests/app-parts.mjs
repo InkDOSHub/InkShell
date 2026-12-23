@@ -7,6 +7,8 @@
 //   folder   what Linux changes in a mounted folder reaches the folder: write, big write, ranges, move, delete, a folder that is
 //            read-only; then Save changes of a folder that this browser cannot write to
 //   memory   the memory test in Settings: its question, every step, the result
+//   update   Settings > Update and About: the build of this page; the red dot and "new version" only when the server has a newer
+//            one; Update now without a service worker ends on the new page, without the dot
 // The engine is a stand-in (ENGINE below), so this tests the page alone: what the page does with each message of the engine.
 // `page-unkernel` tests the page with the real one.
 // usage: BROWSER=webkit|chromium node tests/app-parts.mjs   (repo root; PW = playwright package path, PORT)
@@ -570,6 +572,56 @@ const parts = {
     check(kept.steps.length === 7 && kept.running === false, 'memory: the result is kept');
     check((await stored(page, 'inkshell-selftest')) === null, 'memory: the mark of a running test is gone');
     check(await page.isEnabled('#selftest', { timeout: 1000 }), 'memory: the button works again');
+    await close(page);
+  },
+
+  async update() {
+    const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+    const build = +/<script src="app\.js\?v=(\d+)/.exec(html)[1];
+    const page = await open(['ok']);
+    const says = async (id) => (await page.textContent(id)).trim();
+    const dot = () => page.evaluate(() => document.getElementById('settings').classList.contains('has-upd'));
+    const has = (text, number) => text.includes(`(build ${number})`);
+    await shows(page, 'alpine:~#');
+    check(has(await says('#upd-ver'), build), 'update: Settings shows the build of this page', await says('#upd-ver'));
+    check(has(await says('#about-ver'), build), 'update: About shows it too', await says('#about-ver'));
+    await page.evaluate(() => updDot());
+    check(!(await dot()), 'update: no red dot when the server has the same build');
+    await page.evaluate(() => updCheck());
+    const same = await says('#upd-note');
+    check(same.startsWith('You have the latest version'), 'update: Check says that it is the latest', same);
+
+    // From here the server has the next build.
+    const newer = html.replace(`app.js?v=${build}`, `app.js?v=${build + 1}`);
+    await page.route(/\/index\.html/, (route) =>
+      route.fulfill({
+        body: newer,
+        headers: {
+          'content-type': 'text/html',
+          'cross-origin-opener-policy': 'same-origin',
+          'cross-origin-embedder-policy': 'require-corp',
+        },
+      }),
+    );
+    await page.evaluate(() => updCheck());
+    const found = await says('#upd-note');
+    check(
+      found.startsWith('New version available') && has(found, build + 1),
+      'update: Check finds the newer build',
+      found,
+    );
+    await page.evaluate(() => {
+      updLast = 0; // the next look would come 10 minutes later
+      return updDot();
+    });
+    check(await dot(), 'update: a red dot when the server has a newer build');
+    const again = page.waitForEvent('load', { timeout: 60000 });
+    await page.evaluate(() => document.getElementById('upd-btn').click());
+    await again;
+    await shows(page, 'alpine:~#');
+    check(has(await says('#upd-ver'), build + 1), 'update: after Update now, the new build', await says('#upd-ver'));
+    await page.evaluate(() => updDot());
+    check(!(await dot()), 'update: after Update now, no red dot');
     await close(page);
   },
 };

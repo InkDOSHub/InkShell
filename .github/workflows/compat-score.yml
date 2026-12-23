@@ -2,7 +2,7 @@ name: COMPAT-SCORE Linux and macOS commands
 # Item COMPAT-SCORE (measure): everyday Linux and macOS Terminal commands run in the page, out of the box and after apk add, in both browsers.
 on:
   pull_request:
-    paths: ['tests/compat-score.mjs', '.github/workflows/compat-score.yml', 'tests/compat/*.sh',
+    paths: ['tests/real-headers.mjs', 'tests/compat-score.mjs', '.github/workflows/compat-score.yml', 'tests/compat/*.sh',
       'overlay/usr/local/libexec/inksoc-first-use', 'overlay/usr/local/sbin/inksoc-preinstall']
   workflow_call: # nightly.yml
   workflow_dispatch:
