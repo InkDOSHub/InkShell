@@ -1,10 +1,11 @@
 name: NIGHT-TESTS on main
 # Item NIGHT-TESTS (manager 23/12): since #886 these tests run on claude/ branches only, so two PRs that are green alone could
-# break together on main and nobody would see it. Once a night (04:23 São Paulo, after nightly.yml's start) they run on main,
-# a few at a time, and one comment on #694 lists the reds first. Nothing runs when main has not changed since the last round.
+# break together on main and nobody would see it. Once a night, when the scheduled NIGHTLY ends, they run on main, a few at a
+# time; the result goes on top of NIGHTLY's comment on #694, reds first. Not by its own cron: GitHub starts those hours late
+# (NIGHTLY of 23/12: 7.5 h), in any order. Nothing runs when main has not changed since the last round.
 # The list and the rules: tests/night-tests.mjs. A pull request that changes the round starts two short tests, no comment.
 on:
-  schedule: [{ cron: '23 7 * * *' }]
+  workflow_run: { workflows: ['NIGHTLY trend scoreboard on main'], types: [completed] }
   workflow_dispatch:
     inputs:
       only: { description: 'workflow names, space between (empty: the whole list)', default: '' }
@@ -17,6 +18,7 @@ concurrency: # item CI-DIET: a new push to the branch or PR stops its older run;
   cancel-in-progress: true
 jobs:
   round:
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.event == 'schedule' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 175
     permissions: { contents: read, actions: write, issues: write }
@@ -28,6 +30,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           ONLY: ${{ github.event_name == 'pull_request' && 'ls-lr find-root' || inputs.only }}
-          POST: ${{ (github.event_name == 'schedule' || inputs.post) && '1' || '0' }}
-          SKIP_SAME: ${{ github.event_name == 'schedule' && '1' || '0' }}
+          POST: ${{ (github.event_name == 'workflow_run' || inputs.post) && '1' || '0' }}
+          SKIP_SAME: ${{ github.event_name == 'workflow_run' && '1' || '0' }}
+          NIGHTLY_RUN: ${{ github.event.workflow_run.id }}
         run: node tests/night-tests.mjs
