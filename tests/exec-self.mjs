@@ -15,7 +15,7 @@ const checks = [];
 
 function serve(req, res) {
   const url = decodeURIComponent(new URL(req.url, 'http://x').pathname);
-  const file = url.startsWith('/__kit/') ? path.join(kit, url.slice(7)) : path.join(root, url);
+  const file = path.join(root, url);
   if (!fs.existsSync(file) || !fs.statSync(file).isFile()) return res.writeHead(404).end();
   const size = fs.statSync(file).size;
   const head = {
@@ -55,19 +55,16 @@ const screen = () => page.evaluate(() => {
   return text;
 });
 
-async function put(file) {
-  await page.evaluate(async (n) => {
-    const blob = await (await fetch('/__kit/' + n)).blob();
-    window.__putDone = 0;
-    w.postMessage({ type: 'put', name: '/root/s/' + n, file: new File([blob], n) });
-    for (let i = 0; i < 3000 && !window.__putDone; i++) await new Promise((resolve) => setTimeout(resolve, 100));
-  }, file);
-}
-
+// waits for the end; the guest's lines are printed as they come, with the seconds, so a run that stops shows where
 async function waitFor(pattern, ms) {
-  const end = Date.now() + ms;
-  while (Date.now() < end) {
-    if (pattern.test(await screen())) return;
+  const start = Date.now();
+  let shown = 0;
+  for (;;) {
+    const lines = (await screen()).trim().split('\n');
+    const done = pattern.test(lines.join('\n'));
+    const ready = done ? lines.length : lines.length - 1;
+    for (; shown < ready; shown++) console.log(`${Math.round((Date.now() - start) / 1000)} s | ${lines[shown].slice(0, 300)}`);
+    if (done || Date.now() - start > ms) return;
     await page.waitForTimeout(1000);
   }
 }
@@ -78,12 +75,12 @@ await page.waitForTimeout(1000);
 await page.evaluate(() => { if (!w) $('start').click(); });
 await page.waitForFunction(() => !!w && bootTail === null, null, { timeout: 180000 });
 await page.waitForTimeout(6000);
+// The kit (475 MB) is read in place, as a folder the user mounts: copied, it did not fit in the disk that CI's WebKit allows.
 fs.copyFileSync('tests/exec-self/guest.sh', path.join(kit, 'guest.sh'));
-for (const file of ['kit.tar', 'guest.sh', 'bun', 'claude']) await put(file);
-await page.evaluate(() => term.paste('clear; sh /root/s/guest.sh\n'));
+await page.setInputFiles('#mountdir', kit);
+await page.evaluate((dir) => term.paste(`clear; until [ -s /mnt/${dir}/guest.sh ]; do sleep 1; done; sh /mnt/${dir}/guest.sh /mnt/${dir}\n`), path.basename(kit));
 await waitFor(/EXEC-SELF-END/, 600000);
 const text = await screen();
-console.log(text.trim().slice(-7000));
 
 for (const way of ['direct', 'renamed', 'subshell', 'pipe', 'find', 'status', 'redirect', 'missing']) {
   const good = (new RegExp(`WAY ${way}: (\\d+) of 15`).exec(text) || [])[1];

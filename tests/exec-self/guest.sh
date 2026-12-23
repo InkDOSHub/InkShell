@@ -1,10 +1,12 @@
 # EXEC-SELF, in the guest: a big program started from bash under another name, alone and by Claude Code itself.
-cd /root/s && tar xf kit.tar && chmod +x bun claude
+# usage: sh guest.sh FOLDER   (the mounted kit). Its files cannot be started as they are (no x bit), so a layer on top holds
+# only the new mode (metacopy) and the 475 MB stay outside the disk.
+K=/root/kit; C=$K/claude; mkdir -p $K /root/s /data/kit-up /data/kit-work
+mount -t overlay overlay -o "lowerdir=$1,upperdir=/data/kit-up,workdir=/data/kit-work,metacopy=on" $K && chmod +x $K/claude $K/bun
+cd /root/s && tar xf $K/kit.tar; du -sm /data/kit-up; df -m / | tail -n 1
 apk add --allow-untrusted --no-network apk/*.apk > /root/apk.log 2>&1 || tail -3 /root/apk.log
-apk add bash 2>&1 | tail -1
-[ -s bash.wasm ] && cp bash.wasm "$(readlink -f /bin/bash)"
+if [ -s bash.wasm ]; then cp bash.wasm /bin/bash && chmod 755 /bin/bash; else apk add bash 2>&1 | tail -1; fi
 echo "BASH $(readlink -f /bin/bash) $(wc -c < /bin/bash) $(head -c 4 /bin/bash | od -An -tx1 | tr -d ' ')"
-V=/root/.local/share/claude/versions; mkdir -p $V; mv claude $V/2; C=$V/2
 printf 'abc\nxyz\n' > /root/f
 free -m | sed -n '2,3p'; cat /proc/swaps | tail -n +2
 $C --version
@@ -23,11 +25,11 @@ way find "(exec -a bfs $C /root/f -maxdepth 0)" "/root/f"
 way status "(exec -a x sh -c 'exit 7'); echo \$?" "7"
 way redirect "(exec -a x sh -c 'echo to-file' > /root/out); cat /root/out" "to-file"
 way missing "(exec /nosuch) 2> /dev/null; echo \$?" "127"
-(/root/s/bun run /root/s/mock.js > /root/mock.log 2>&1 &)
+($K/bun run /root/s/mock.js > /root/mock.log 2>&1 &)
 sleep 8; cat /root/mock.log
 export ANTHROPIC_BASE_URL=http://127.0.0.1:8099 ANTHROPIC_API_KEY=dummy SHELL=/bin/bash
 export CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 DISABLE_AUTOUPDATER=1
-timeout 200 $C --debug-file /root/debug.log -p go --allowedTools Bash > /root/claude.log 2>&1; echo "claude rc $?"; tail -n 3 /root/claude.log
+T=$(date +%s); timeout 200 $C --debug-file /root/debug.log -p go --allowedTools Bash > /root/claude.log 2>&1; echo "claude rc $? in $(($(date +%s) - T)) s"; tail -n 3 /root/claude.log
 [ -s /root/result.txt ] || { tail -n 25 /root/debug.log; ps -o pid,ppid,args | tail -n 25; }
 echo "TOOL lines $(grep -so '1:abc' /root/result.txt | wc -l) $(grep -so '[^n]xyz\|nxyz' /root/result.txt | wc -l) $(grep -so 'n/root/f' /root/result.txt | wc -l)"
 echo "TOOL not implemented: $(grep -so 'not implemented' /root/result.txt | wc -l)"
