@@ -46,7 +46,10 @@ jobs:
           ! grep -E 'RAWERR|RAWROM.*FAILED' native.txt
       - name: Playwright 1.65.1
         timeout-minutes: 12
-        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps ${{ matrix.browser }} && sudo apt-get install -y -q xvfb >/dev/null'
+        uses: ./.github/actions/playwright
+        with:
+          browsers: ${{ matrix.browser }}
+          xvfb: true
       # Alpine's vkmark crashes on lavapipe on arm64 (every scene), so native = Ubuntu's vkmark on SwiftShader, the renderer
       # behind the page's WebGPU here: the same renderer on both sides, vkmark's own build and version differ
       - name: native vkmark on the browser's SwiftShader

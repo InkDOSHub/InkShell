@@ -18,9 +18,12 @@ jobs:
       - uses: actions/setup-node@v5
         with: { node-version: 24 }
       - name: Playwright latest + ws (WebKit)
-        run: |
-          V=$(npm view playwright version) && echo "playwright $V"
-          timeout 400 sh -c "npm i -s --no-save --no-package-lock playwright@$V ws && npx playwright install --with-deps webkit"
+        uses: ./.github/actions/playwright
+        with:
+          browsers: webkit
+          version: latest
+          seconds: 400
+          packages: ws
       - name: syntax
         run: node --check tests/r1-relay.mjs && node --check relay/worker.js
       - name: Relay check [CI-WebKit]
