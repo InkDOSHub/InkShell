@@ -29,7 +29,7 @@ Of the 92 minutes saved on #886, about 27 move to the night round and 9 to the c
 
 ## 2. The biggest gain needs no test removed
 
-Eight workflows spend most of their time waiting for a network that the test does not have.
+Seven workflows spend most of their time waiting for a network that the test does not have.
 
 - In the Node tests the guest has no network. The first `grep`, `sort` or `gzip` makes the guest install four fast programs (`gzip grep sort hashtools`). Those missing from the test's local folder are fetched from the internet, and the fetch fails slowly: about 81 s for one, about 161 s for two or more. In `close-lazy` and `open-read`, `apk add` also waits 60 s per retry.
 - Cost in #886: **about 30 of 213 minutes**.
