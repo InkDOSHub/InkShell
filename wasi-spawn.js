@@ -23,6 +23,7 @@ import {
   errno,
   flushCloses,
   holdsFolder,
+  knowPipe,
   letGo,
   linuxFd,
   newFd,
@@ -79,7 +80,10 @@ function makePipe(run) {
   const { r, out } = sys(run, NR.pipe2, [run.base, O_CLOEXEC], null, 8);
   if (r < 0) return { r };
   const v = new DataView(out.buffer, out.byteOffset);
-  return { r, reads: v.getInt32(0, true), writes: v.getInt32(4, true) };
+  const reads = v.getInt32(0, true),
+    writes = v.getInt32(4, true);
+  knowPipe(run, reads, writes);
+  return { r, reads, writes };
 }
 
 /** Makes descriptor i of the child what the request says; an error answer, or undefined. */

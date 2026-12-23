@@ -253,17 +253,17 @@ function codeOf(run, e) {
 }
 
 /** Runs a WASI module to its end; its exit code. Its calls go through `sys(nr, args, data, outLen, child) -> { r, out }`
- *  (a Linux call of the stub process; throws Exit when the process is gone).
+ *  (a Linux call of the stub process; throws Exit when the process is gone); sendClose(fd), if given, closes one without an answer.
  *  bytes: the .wasm (none when `module` is given); key: names this version of the file; self: its path; pid: its process;
  *  base, size: the stub's buffer for data; inline: in the engine's thread; slots, mods: what earlier runs found and compiled,
  *  onSlot, onModule: told of new ones; spawn: 0 cannot start programs, 1 x86 ones only, 2 all; prof: told of each phase. */
 export function runModule(options) {
   const { bytes, key = null, self = '', pid = 0, args, envs, base, size, sys, spawn = 0, prof = null } = options,
-    { slots = slotCache, onSlot } = options;
+    { sendClose = null, slots = slotCache, onSlot } = options;
   prof && prof('rm0'); // item 91: debug timestamps (page ?wasiprof=1), off by default
   const prog = bytes && jsProgram(bytes); // no bytes: the page holds the compiled Module (item 93; never a JS program)
   if (prog) return runJsProgram(prog, options);
-  const run = createRun({ self, pid, args, envs, base, size, callStub: sys, spawn, prof });
+  const run = createRun({ self, pid, args, envs, base, size, callStub: sys, sendClose, spawn, prof });
   askFirstAnswers(run);
   try {
     openStartFolders(run, () => slotOf(bytes, slots, onSlot, key));

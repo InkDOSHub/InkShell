@@ -23,6 +23,12 @@ onMsg(async (m) => {
     f64 = new Float64Array(m.sab, 32, 7),
     data = new Uint8Array(m.sab, 128);
   const { path, args, envs } = parseInfo(m.info);
+  // CALL-LESS: a close whose answer nobody needs is a message; the next call tells how many went before it
+  let closes = 0;
+  const sendClose = (fd) => {
+    ctl[7] = ++closes;
+    post(fd);
+  };
   // BRIDGE-IO (opt-in, host opts.prof): per layer counters; none of this runs when m.prof is false
   const PR = m.prof ? { ops: {}, hw: 0, hwn: 0 } : null,
     ts = new Float64Array(m.sab, 88, 5),
@@ -110,6 +116,7 @@ onMsg(async (m) => {
       base: m.base,
       size: m.size,
       sys: sysP,
+      sendClose,
       spawn: 2,
       prof,
       slots: new Map([[m.key, m.slot]]),

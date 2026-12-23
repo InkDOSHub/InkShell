@@ -113,7 +113,7 @@ const PAGE_MS = 8; // ms that a write to a pipe may wait for more
 const LAZY_MAX = 32; // closes that wait, at most
 
 /** The state of one program. All fields are made here, in this order: it keeps the reads of them fast. */
-export function createRun({ self, pid, args, envs, base, size, callStub, spawn, prof }) {
+export function createRun({ self, pid, args, envs, base, size, callStub, sendClose, spawn, prof }) {
   const smallGather = envs.includes('INK_SMALLGATHER=1'); // the INK_ variables here are the tests' "before"
   const ownWorker = spawn === 2; // the stub has the calls from 1000 on
   return {
@@ -124,6 +124,7 @@ export function createRun({ self, pid, args, envs, base, size, callStub, spawn, 
     base, // where the stub's buffer for a call's data lies, and its size
     size,
     callStub,
+    sendClose: envs.includes('INK_NOCALLLESS=1') ? null : sendClose, // CALL-LESS (sys below)
     spawn, // 0: cannot start programs, 1: only x86 ones (inline), 2: all
     prof,
     mem: undefined, // the program's memory
@@ -157,6 +158,9 @@ export function createRun({ self, pid, args, envs, base, size, callStub, spawn, 
     fastSpawn: !envs.includes('INK_NOFASTSPAWN=1'), // SPAWN-FAST (wasi-spawn.js)
     dupOn: ownWorker && !envs.includes('INK_NODUPHERE=1'), // DUP-HERE (below)
     home: new Set([0, 1, 2]), // DUP-HERE: Linux 0-2 that a child inherits (not closed, not taken by a file of this program)
+    // CALL-LESS: Linux fds of pipes made here: what they are is known, and nobody needs the answer of their close
+    pipesOn: !envs.includes('INK_NOCALLLESS=1'),
+    pipeEnds: new Set(),
     closing: [], // linux fds that wait to close
     readOnly: new Set(), // linux fds opened read-only: the ones that may wait
 
@@ -241,6 +245,16 @@ export function kind(run, lfd) {
   k = kindOf(run, lfd, r, out);
   run.kinds.set(lfd, k);
   return k;
+}
+
+/** CALL-LESS: the two ends of a new pipe: no fstat and no F_GETFL to learn what they are. */
+export function knowPipe(run, reads, writes) {
+  if (!run.pipesOn) return;
+  for (const lfd of [reads, writes]) {
+    const fl = lfd === writes ? 1 : 0;
+    run.kinds.set(lfd, { reg: false, pipe: true, nul: false, mode: 0o010600, key: 'pipe ' + lfd, size: 0, err: 0, fl });
+    run.pipeEnds.add(lfd);
+  }
 }
 
 // ---- Gathered writes, files read ahead ----
@@ -524,6 +538,7 @@ function updateDescriptors(run, nr, a) {
     run.kinds.delete(onto);
     run.openFlags.delete(onto);
     run.readOnly.delete(onto);
+    run.pipeEnds.delete(onto);
     // CLOSE-LAZY: dup2 onto a number still waiting to close (dash: close 1, dup2 file to 1) closes the old file itself
     const waiting = run.closing.indexOf(onto);
     if (waiting >= 0) run.closing.splice(waiting, 1);
@@ -538,5 +553,10 @@ export function sys(run, nr, a, d, o, to) {
   if (run.stdinEnd && a && (a[0] === 0 || ((nr === NR.dup2 || nr === NR.dup3) && a[1] === 0)) && nr !== NR.read)
     run.stdinEnd = 0;
   if (to === undefined && a) updateDescriptors(run, nr, a);
+  // CALL-LESS: the page gets this close at once and in order, so the other end sees it as soon as before
+  if (nr === NR.close && to === undefined && run.pipeEnds.delete(a[0]) && run.sendClose) {
+    run.sendClose(a[0]);
+    return { r: 0, out: null };
+  }
   return run.callStub(nr, a, d, o, to);
 }
