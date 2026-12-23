@@ -1,0 +1,32 @@
+name: MODULES-TWICE
+# Does WebKit keep the site's files twice on the device, and what would one copy cost? (tests/modules-twice.mjs).
+# A measurement: it runs when sw.js or the test itself changes, or by hand.
+on:
+  pull_request:
+    paths: ['sw.js', 'tests/modules-twice.mjs', '.github/workflows/modules-twice.yml']
+  workflow_dispatch:
+    inputs:
+      rounds: { description: 'rounds', default: '3' }
+permissions: { contents: read }
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: modules-twice-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: WebKit
+        timeout-minutes: 15
+        run: |
+          mkdir -p $RUNNER_TEMP/pw && cd $RUNNER_TEMP/pw
+          npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit
+      - name: the visits, variants in turns
+        env:
+          PW: '${{ runner.temp }}/pw/node_modules/playwright/index.mjs'
+          BROWSER: webkit
+          ROUNDS: "${{ inputs.rounds || '3' }}"
+        run: timeout 3300 node tests/modules-twice.mjs
