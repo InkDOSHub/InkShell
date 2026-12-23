@@ -70,6 +70,22 @@ await check('changes of a closed tab older than a day are deleted, newer ones st
   await put(base(1, 1), '/z', 0, fill(1, 1)); await new Promise((r) => setTimeout(r, 30));
   return (!idb.data.has(two) && idb.data.has(half)) || `2 days: ${idb.data.has(two)}, half a day: ${idb.data.has(half)} (want false, true)`;
 });
+const stored = () => [...idb.data.keys()].map((k) => k.split(':').slice(2).join(':')); // file:block, without the tab's session
+await check('blocks of 64 KB, one entry each; a deleted new file leaves nothing behind', async () => {
+  idb.data.clear(); const fs = base(100, 1); await put(fs, '/b', 0, fill(E + 1, 2)); await put(fs, '/c', 0, fill(1, 3));
+  const before = stored(); await fs.remove('/b', false); const after = stored();
+  const blocks = before.map((k) => k.split(':')[1]).join();
+  return (fs.storage() === 'indexeddb' && blocks === '0,1,0' && after.join() === before[2]) || `${before} -> ${after}`;
+});
+await check('8 MB of changes are stored without waiting for a close', async () => {
+  idb.data.clear(); const fs = base(1, 1), h = await fs.create('/b');
+  await h.write(0, fill(8 << 20, 2)); return stored().length === 128 || `${stored().length} blocks (want 128)`;
+});
+await check('Erase: after forget() nothing is stored any more, in the browser or in RAM', async () => {
+  idb.data.clear(); const fs = base(100, 1), a = await fs.open('/a', { write: true });
+  await a.write(0, fill(100, 9)); fs.forget(); await a.close();
+  const x = await byte(a, 0); return (!stored().length && x === 'EIO') || `${stored().length} blocks, read ${x} (want 0, EIO)`;
+});
 const bad = res.filter((x) => !x).length;
 console.log('=== SUMMARY ===');
 console.log(`${bad ? 'FAIL' : 'OK'} mnt-store: ${res.length - bad}/${res.length} cases`);
