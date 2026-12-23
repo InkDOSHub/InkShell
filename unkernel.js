@@ -27,15 +27,15 @@ import {
   checkSwapDisk,
   removeSwapOnLeaving,
   clearMovedIdb,
-} from './uk-disk.js?v=7';
-import { PATH, noSupport, TESTPAGE, pageYields, GFXTEST, mirrorFetch, UK_VERSION } from './uk-env.js?v=5';
-import { mountFolder, fileJob } from './uk-files.js?v=7';
-import { rememberGraphics, shaderErrors, watchPipelines, setUpVulkan, startWindows } from './uk-graphics.js?v=9';
-import { findDistro, bootKernel } from './uk-kernel.js?v=7';
-import { makeStepProf, startGcProbe, chooseTailCalls, hostMemory, putGfxtest } from './uk-measure.js?v=6';
-import { storeSend, storeDo, setUpPrograms, keptModules, keepFiles, storePump } from './uk-programs.js?v=20';
+} from './uk-disk.js?v=8';
+import { PATH, noSupport, TESTPAGE, pageYields, GFXTEST, mirrorFetch, UK_VERSION } from './uk-env.js?v=6';
+import { mountFolder, fileJob } from './uk-files.js?v=8';
+import { rememberGraphics, shaderErrors, watchPipelines, setUpVulkan, startWindows } from './uk-graphics.js?v=10';
+import { findDistro, bootKernel } from './uk-kernel.js?v=8';
+import { makeStepProf, startGcProbe, chooseTailCalls, hostMemory, putGfxtest } from './uk-measure.js?v=7';
+import { storeSend, storeDo, setUpPrograms, keptModules, keepFiles, storePump } from './uk-programs.js?v=21';
 import { askTokenEarly, chooseRelay } from './uk-relay.js?v=3';
-import { offerSavedSession, loadSavedSession, snapDrop, tellRestored, saveOnLeaving } from './uk-session.js?v=6';
+import { offerSavedSession, loadSavedSession, snapDrop, tellRestored, saveOnLeaving } from './uk-session.js?v=7';
 
 const BUILD = (/v=(\d+)/.exec(import.meta.url) || [])[1] || '?';
 
@@ -577,4 +577,4 @@ function diskError(host, i, e) {
 
 // what app.js and the tests take from here
 export { relayFromQuery, pickRelay, relayWithToken, tokenizeRelays, relayLabel } from './uk-relay.js?v=3';
-export { swapFailNotice, dataLostNotice } from './uk-disk.js?v=7';
+export { swapFailNotice, dataLostNotice } from './uk-disk.js?v=8';
