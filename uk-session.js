@@ -3,7 +3,7 @@
 /* The saved session: the running machine is written to this browser when the page leaves the screen, and the next start
    offers to continue it. */
 import { decodeSnapshot, encodeSnapshot } from './vendor/unkernel/web.mjs?v=13';
-import { engineAsked, MiB, VKWIN_ASKED, IOS_DEV, UK_VERSION, WEBKIT_UA } from './uk-env.js?v=5';
+import { MiB, VKWIN_ASKED, IOS_DEV, UK_VERSION, WEBKIT_UA } from './uk-env.js?v=6';
 
 /* TERM-SNAP (owner 17/12: a closed tab, a locked screen or a left app must not lose the terminal's work). On leaving the
    screen the running machine is saved with the unkernel SDK snapshot (memory + device state; the disks keep their own
@@ -76,11 +76,10 @@ const noRestore = () => {
 };
 
 // TERM-SNAP: a saved session is offered first (the page asks; ?ukrestore=1 says yes, ?ukrestore=0 skips it). Continuing
-// needs the same memory, cores and kernel as when it was saved, whatever the address or Settings ask for (snap.json `kernel`; a
-// session saved by an older version of the page has none or 'default': JIT1).
+// needs the same memory, cores and kernel as when it was saved, whatever Settings ask for. snap.json `kernel` is 'jit2'; a session
+// of the engine before it (JIT1: 'jit1', 'default' or no name) cannot go on: it is put away, and Linux starts fresh with every file.
 export async function offerSavedSession(host, start) {
   start.restoring = null;
-  start.engineAsked = start.engine = engineAsked(start.settings);
   if (
     host.query.get('ukrestore') !== '0' &&
     host.query.get('data') !== '0' &&
@@ -89,7 +88,10 @@ export async function offerSavedSession(host, start) {
     !noRestore()
   ) {
     const meta = await snapMeta();
-    if (meta) {
+    if (meta && meta.kernel !== 'jit2') {
+      await snapDrop();
+      start.oldEngine = true;
+    } else if (meta) {
       const yes =
         host.query.get('ukrestore') === '1'
           ? true
@@ -101,7 +103,6 @@ export async function offerSavedSession(host, start) {
         start.restoring = meta;
         start.mem = meta.mem;
         start.cpus = meta.cpus;
-        start.engine = meta.kernel === 'jit2' ? 'jit2' : 'jit1';
         host.info.restoring = { at: meta.at, mb: Math.round(meta.bytes / MiB) };
       } else await snapDrop();
     } else host.info.snapPartial = await snapPartialDrop();
@@ -140,11 +141,9 @@ export function tellRestored(host, start) {
           ' sound: the sound change (?snd) applies at the next fresh start]',
       );
   }
-  if (start.restoredBoot && start.engine !== start.engineAsked)
+  if (start.oldEngine)
     host.dim(
-      start.engine === 'jit2'
-        ? '[continued session: it runs on JIT2, which saved it; JIT1 starts with the next fresh start]'
-        : '[continued session: it runs on JIT1, which saved it; JIT2 starts with the next fresh start]',
+      '[the saved session was made by an older engine and cannot continue: this is a fresh start; your files are kept]',
     );
   if (start.restoredBoot && VKWIN_ASKED) host.dim('[continued session: ?vkwin applies at the next fresh start]');
 }
@@ -202,7 +201,7 @@ function sessionSaver(host, start, me, lock) {
         snd: start.snd,
         swap: host.info.swapSpecs,
         engine: UK_VERSION,
-        kernel: start.engine,
+        kernel: 'jit2',
       });
       const left = 700 - (performance.now() - t1);
       if (left > 0) await new Promise((r) => setTimeout(r, left));

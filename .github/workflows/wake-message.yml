@@ -3,6 +3,7 @@ name: WAKE-MESSAGE a message wakes the page for each Linux call
 # one, many short ones, pipes). tests/wake-message.mjs. [Node]
 on:
   push:
+    branches: ['claude/**']
     paths: ['tests/wake-message.mjs', '.github/workflows/wake-message.yml', 'inkwasi*.js']
   workflow_dispatch:
 env:

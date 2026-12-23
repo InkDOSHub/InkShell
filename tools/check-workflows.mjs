@@ -15,7 +15,7 @@ const block = (f) => `concurrency: # item CI-DIET: a new push to the branch or P
 `;
 const OWN = { // no cancelling here, and why
   'ci-summary.yml': 'reports other runs, each run is a different one', 'graph.yml': 'commits its result',
-  'uk-kernel.yml': 'publishes a kernel build', 'wasm-tools.yml': 'publishes program builds',
+  'wasm-tools.yml': 'publishes program builds',
 };
 const bad = [];
 const files = fs.readdirSync(DIR).filter((f) => /\.ya?ml$/.test(f)).sort();

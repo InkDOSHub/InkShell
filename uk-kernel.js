@@ -1,18 +1,18 @@
 /* The kernel itself: the options the engine is started with, its console and its progress lines. bootKernel() gives the
    running machine, or throws with the reason. */
 import { ConsoleRouter, createAudioOut, createKernel } from './vendor/unkernel/web.mjs?v=13';
-import { dataLostNotice, moveCutNotice } from './uk-disk.js?v=7';
+import { dataLostNotice, moveCutNotice } from './uk-disk.js?v=8';
 import {
-  kernelUrl,
+  KERNEL,
   DISTRO_SHA,
   vulkanWindow,
   BOOT_CMDLINE,
   CONSOLE_USER,
   tzArgs,
-  jit2Args,
+  kwemuArgs,
   DISTRO,
   mirrorFetch,
-} from './uk-env.js?v=5';
+} from './uk-env.js?v=6';
 
 // boot steps as lines, like unkernel.dev ([ .. ] / [ OK ] with times), so a slow start does not look frozen
 const STEP = { compile: 'Compiling the kernel', worker: 'Started the CPU workers', boot: 'Starting Linux' };
@@ -108,7 +108,7 @@ function kernelOptions(host, start, onDiskError) {
   const router = kernelConsole(host);
   const vkwin = vulkanWindow(host.query);
   return {
-    kernel: kernelUrl(start.engine),
+    kernel: KERNEL,
     distro: { kind: 'http', url: start.distroUrl, readOnly: true, sha256: DISTRO_SHA, ignoreValidator: true },
     memoryMiB: start.mem,
     net: start.net,
@@ -135,7 +135,7 @@ function kernelOptions(host, start, onDiskError) {
       CONSOLE_USER +
       tzArgs() +
       (host.query.get('wl') === '1' ? ' kw.wayland=1' : '') +
-      jit2Args(start.engine) +
+      kwemuArgs() +
       // DISP-WL: kw-wayland.sh gives shells the Wayland session // item ROOT (owner 6/12): the console opens as
       // root; TZ: the browser's time zone
       (vkwin ? ' kw.vkwin=' + vkwin : ''),

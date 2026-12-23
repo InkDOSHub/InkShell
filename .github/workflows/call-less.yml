@@ -3,6 +3,7 @@ name: CALL-LESS closes and pipes that a program does not wait for
 # dash before (INK_NOCALLLESS=1), after and in BusyBox sh: same output, fewer calls to wait for. tests/call-less.mjs. [Node]
 on:
   push:
+    branches: ['claude/**']
     paths: ['tests/call-less.mjs', '.github/workflows/call-less.yml', 'wasi.js', 'wasi-*.js', 'inkwasi*.js']
   workflow_dispatch:
 env:

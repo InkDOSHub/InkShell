@@ -4,7 +4,7 @@ name: S3 big swap on WebKit
 # swapped, slowdown vs RAM. tests/s3-swap.mjs, [CI-WebKit] only.
 on:
   pull_request:
-    paths: ['tests/s3-swap.mjs', '.github/workflows/s3-swap.yml', 'unkernel.js', 'uk-*.js', 'overlay.tar', 'vendor/unkernel/unkernel.wasm']
+    paths: ['tests/s3-swap.mjs', '.github/workflows/s3-swap.yml', 'unkernel.js', 'uk-*.js', 'overlay.tar', 'vendor/unkernel-jit2/unkernel.wasm']
   workflow_dispatch:
 concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
   group: s3-swap-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}

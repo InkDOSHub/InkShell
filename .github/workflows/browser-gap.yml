@@ -4,6 +4,7 @@ name: BROWSER-GAP
 # that the real site sends. It runs by hand, or when the measurement itself changes.
 on:
   push:
+    branches: ['claude/**']
     paths: ['tests/real-headers.mjs', 'tests/browser-gap.mjs', '.github/workflows/browser-gap.yml']
   workflow_dispatch:
     inputs:

@@ -28,7 +28,7 @@ const SCENE_FILE = 'tests/perf-game/scene.cfg', SCENE = '-warp 18 -skill 4 -rngs
 const BUSY = { 'b-corr': '-warp 1', 'b-scene': SCENE, 'b-map07': '-warp 7' };
 // RAW-NATIVE (owner 21/12: "usar o jogo 'cru'"): the same scenes with gzdoom's default cvars (no mt0 flags)
 // a variant name may end in ~N (a repeat of the same scene: r-scene~2); medians per scene in the summary
-// JIT2: a variant may end in @QUERY (extra page query, e.g. r-corr@jit2=1&kwemu=spin=0.yield=0); ~N = a repeat
+// JIT2: a variant may end in @QUERY (extra page query, e.g. r-corr@kwemu=spin=0.yield=0); ~N = a repeat
 const base = (v) => v.replace(/@.*$/, '').replace(/~\d+$/, '');
 const extraQ = (v) => (v.includes('@') ? '&' + v.slice(v.indexOf('@') + 1) : '');
 // the guest ICD must be this checkout's (#764 review: a run that kept an older ICD reads as noise)

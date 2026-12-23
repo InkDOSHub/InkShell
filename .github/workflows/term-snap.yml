@@ -28,21 +28,16 @@ jobs:
           - { browser: webkit, q: 'net=0', big: '500', ui: '0', one: '1', rep: 4 }
           - { browser: webkit, q: '', big: '0', ui: '1' }
           - { browser: chromium, q: 'net=0&swapdisk=1&dataopfs=1', big: '0', ui: '1' }
-          # the way back (?jit2=0), and a session saved by one engine and opened with the other: it keeps the one that saved it.
-          # old: snap.json as app 526 and older wrote it, without the engine
-          - { browser: webkit, q: 'net=0&jit2=0', big: '0', ui: '1' }
-          - { browser: webkit, q: 'net=0&jit2=0', big: '500', ui: '1', rep: 1 }
-          - { browser: webkit, q: 'net=0&jit2=0', big: '500', ui: '0', one: '1', rep: 2 }
-          - { browser: webkit, q: 'net=0&jit2=0', q2: 'net=0', big: '0', ui: '1' }
-          - { browser: webkit, q: 'net=0&jit2=0', q2: 'net=0', old: '1', big: '0', ui: '1' }
-          - { browser: webkit, q: 'net=0', q2: 'net=0&jit2=0', big: '0', ui: '1' }
-          - { browser: chromium, q: 'net=0&swapdisk=1&dataopfs=1&jit2=0', q2: 'net=0&swapdisk=1&dataopfs=1', old: '1', big: '0', ui: '1' }
-          # the engine chosen in Settings; the address wins over it
-          - { browser: webkit, q: 'net=0', set: jit1, big: '0', ui: '1' }
-          - { browser: webkit, q: 'net=0', q2: 'net=0&jit2=1', set: jit1, big: '0', ui: '1' }
-          - { browser: chromium, q: 'net=0&swapdisk=1&dataopfs=1', set: jit1, big: '0', ui: '1' }
+          # a session saved by the engine that left (JIT1), by the page of app 528 and by app 529 with ?jit2=0: this page starts fresh,
+          # says so in one line, and the files are there (also with that address)
+          - { browser: webkit, q: 'net=0', old: d0f96613ef33cee072379a595d7da6d9ab70a3df, big: '0' }
+          - { browser: webkit, q: 'net=0&jit2=0', old: 505ed628698ab6a29fd9ff7746cd456e7104bcf0, big: '0' }
+          - { browser: chromium, q: 'net=0&swapdisk=1&dataopfs=1', old: d0f96613ef33cee072379a595d7da6d9ab70a3df, big: '0' }
     steps:
       - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        if: matrix.old
+        with: { ref: '${{ matrix.old }}', path: old }
       - uses: actions/setup-node@v5
         with:
           node-version: 24
@@ -56,9 +51,7 @@ jobs:
         env:
           BROWSER: ${{ matrix.browser }}
           Q: ${{ matrix.q }}
-          Q2: ${{ matrix.q2 }}
-          SET: ${{ matrix.set }}
-          OLD: ${{ matrix.old }}
+          OLD_ROOT: ${{ matrix.old && format('{0}/old', github.workspace) }}
           BIG: ${{ matrix.big }}
           UI: ${{ matrix.ui }}
           ONE: ${{ matrix.one }}

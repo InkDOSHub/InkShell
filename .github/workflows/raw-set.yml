@@ -8,7 +8,7 @@ on:
   workflow_call: # nightly.yml
   workflow_dispatch:
     inputs:
-      variants: { description: 'jit1, jit2, default (what the page takes by itself)', default: 'jit1,jit2' }
+      variants: { description: 'jit2 (the engine; the name the nightly numbers have)', default: 'jit2' }
       reps: { description: 'repeats per program', default: '3' }
 concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
   group: raw-set-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
@@ -65,7 +65,7 @@ jobs:
           done; done
       - name: RAW-SET
         timeout-minutes: 70
-        env: { BROWSER: '${{ matrix.browser }}', HEADED: '1', VARIANTS: "${{ github.event.inputs.variants || 'jit1,jit2' }}" }
+        env: { BROWSER: '${{ matrix.browser }}', HEADED: '1', VARIANTS: "${{ github.event.inputs.variants || 'jit2' }}" }
         run: timeout 4100 xvfb-run -a -s "-screen 0 1280x900x24" node tests/raw-set.mjs 2>&1 | tee rs.log; grep -q 'RESULT OK' rs.log
       - name: Summary
         if: always()

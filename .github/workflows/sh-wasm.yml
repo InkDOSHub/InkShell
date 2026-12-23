@@ -3,6 +3,7 @@ name: SH-WASM dash (WebAssembly) vs BusyBox sh
 # through InkShell's bridge (inkwasi.js + wasi.js): the same loop in both + which shell features work without fork. tests/sh-wasm.mjs
 on:
   push:
+    branches: ['claude/**']
     paths: ['wasi.js', 'wasi-*.js', 'tools/inkwasi/**', 'overlay/usr/lib/inksoc/inkwasi', 'tests/sh-wasm.mjs', 'tests/spawn-fast.mjs', 'tests/dash-sub.mjs', 'tests/fast-dispatch.mjs', 'tests/hello-prefetch.mjs', 'tests/sh-sigfd.mjs', 'tests/sh-cwd.mjs', 'tests/tools-default.mjs', 'tests/tools-compare.*', 'overlay/usr/local/sbin/inksoc-uk-setup', 'overlay/usr/local/sbin/inksoc-tool-links', '.github/workflows/sh-wasm.yml', 'overlay/etc/inksoc/wasm-catalog']
   workflow_dispatch:
 env:
