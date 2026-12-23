@@ -37,7 +37,7 @@
 //   wasi-system.js  arguments, clock, random numbers, poll, terminal
 //   wasi-module.js  what is known of a WebAssembly file: keys, compiled modules, its folder pointer
 import { fileCalls } from './wasi-files.js?v=1';
-import { createRun, Exit } from './wasi-linux.js?v=1';
+import { createRun, Exit, NR, sys } from './wasi-linux.js?v=1';
 import { cacheModule, genKey, hasExnref, modCache, slotCache, slotOf } from './wasi-module.js?v=1';
 import { askFirstAnswers, openStartFolders, pathCalls } from './wasi-paths.js?v=1';
 import './wasi-spawn.js?v=1'; // for wasi-files.js and wasi-system.js: named here so that all files load at once
@@ -196,13 +196,28 @@ function importsFor(run, wanted) {
   return imports;
 }
 
+/** WASM-MANY: no room in the browser for this program's memory is a RangeError. Workers that just ended give theirs back a
+ *  moment later, so wait in the guest (20, 40, 80, 160, 320 ms) and ask again; the last refusal is the program's error. */
+function instanceOf(run, mod, imports) {
+  for (let wait = 20; ; wait *= 2) {
+    try {
+      return new WebAssembly.Instance(mod, imports);
+    } catch (e) {
+      if (!(e instanceof RangeError) || wait > 320) throw e;
+      const ts = new Uint8Array(16);
+      new DataView(ts.buffer).setBigUint64(8, BigInt(wait) * 1000000n, true);
+      sys(run, NR.nanosleep, [run.base, 0], ts);
+    }
+  }
+}
+
 /** Runs the program to its end: always throws, an Exit when it ended by itself. */
 function runToEnd(run, mod) {
   const { prof } = run,
     wanted = WebAssembly.Module.imports(mod),
     imports = importsFor(run, wanted);
   prof && prof('imports');
-  const inst = new WebAssembly.Instance(mod, imports);
+  const inst = instanceOf(run, mod, imports);
   prof && prof('inst');
   run.mem = inst.exports.memory;
   if (run.slot && !wanted.some((i) => i.name === 'environ_get')) setFolderInMemory(run);

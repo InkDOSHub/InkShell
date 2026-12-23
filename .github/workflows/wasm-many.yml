@@ -1,0 +1,31 @@
+name: WASM-MANY hundreds of short programs
+# Item WASM-MANY: hundreds of short WebAssembly programs in a row all start, in a browser with little room for their memories.
+on:
+  pull_request:
+    paths: ['wasi*.js', 'inkwasi.js', 'inkwasi-worker.js', 'tests/wasm-many.mjs', '.github/workflows/wasm-many.yml']
+  workflow_dispatch:
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: wasm-many-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
+jobs:
+  many:
+    name: wasm-many (${{ matrix.browser }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [webkit, chromium]
+    env: { BROWSER: '${{ matrix.browser }}' }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: Playwright 1.65.1
+        timeout-minutes: 12
+        uses: ./.github/actions/playwright
+        with:
+          browsers: ${{ matrix.browser }}
+      - name: Many programs
+        timeout-minutes: 14
+        run: timeout 800 node tests/wasm-many.mjs

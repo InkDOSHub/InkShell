@@ -56,6 +56,7 @@ Every test starts with a comment that says what it checks and how to run it, and
 | settings: memory, cores, swap, network, update, erase, the memory test | `app/settings.js`, `app/memory-plan.js`, `app/update.js`, `app/erase.js`, `app/self-test.js` |
 | the Files panel, upload, export, the Store, mounted folders | `app/files.js`, `app/file-transfer.js`, `app/store.js`, `app/mounts.js`, `app/mount-changes.js` |
 | what the page does for `open`, `pbcopy`, `say`, `roomtest` | `app/mac-commands.js`, `app/roomtest.js` |
+| the test lab, `?lab=...` | `lab.js`, `app/lab-store.js` |
 | what happens after a failed start or a closed tab, and the notices | `app/start-safety.js`, `app/notices.js` |
 | what the page does with a message of the engine | `app.js` |
 | the start of Linux, step by step | `unkernel.js` (`begin()`) |
