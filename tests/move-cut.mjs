@@ -65,8 +65,14 @@ const srv = http
   })
   .listen(PORT);
 
-const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'cut-'));
-const ctx = await (WK ? webkit : chromium).launchPersistentContext(profile, {});
+// each case has a browser profile of its own: WebKit still counts a removed disk as used for a while (1000 MB in all in CI)
+const profiles = [];
+let ctx;
+const newBrowser = async () => {
+  await ctx?.close();
+  profiles.push(fs.mkdtempSync(path.join(os.tmpdir(), 'cut-')));
+  ctx = await (WK ? webkit : chromium).launchPersistentContext(profiles.at(-1), {});
+};
 const load = async (q) => {
   const p = await ctx.newPage();
   p.on('console', (m) => /datamove|data disk/.test(m.text()) && console.log('  [console] ' + m.text().slice(0, 250)));
@@ -163,24 +169,10 @@ const fill = async () => {
   return { list, blocks };
 };
 const cutRight = (s, had) => s.mark === 'migrating' && !s.whole && s.blocks >= had.blocks;
-// a new disk in IndexedDB for the next case
-const eraseAll = async () => {
-  const p = await ctx.newPage();
-  await p.goto(`http://localhost:${PORT}/blank`);
-  await p.evaluate(async () => {
-    localStorage.clear();
-    await new Promise((res, rej) => {
-      const r = indexedDB.deleteDatabase('kwdisk:kwdata-v1');
-      r.onsuccess = res;
-      r.onerror = r.onblocked = () => rej(new Error('the test cannot remove its own disk'));
-    });
-    await (await navigator.storage.getDirectory()).removeEntry('kwdisk', { recursive: true });
-  });
-  await close(p);
-};
 const REFUSED = /could not be read|could not be opened/;
 const flat = (t) => t.screen.replace(/\s+/g, ' ');
 try {
+  await newBrowser();
   let had = await fill(),
     s = await cutMove(false);
   check(cutRight(s, had), `1. cut at the right place: ${JSON.stringify(s)}, blocks before ${had.blocks}`);
@@ -210,7 +202,7 @@ try {
   );
   await close(t.p);
 
-  await eraseAll();
+  await newBrowser();
   had = await fill();
   s = await cutMove(true);
   check(cutRight(s, had), `2. a disk stuck by an older page: ${JSON.stringify(s)}, blocks before ${had.blocks}`);
@@ -230,7 +222,7 @@ try {
   await close(t.p);
 
   // the same unfinished copy, but the old disk is gone: nothing to finish it from, so no promise
-  await eraseAll();
+  await newBrowser();
   await fill();
   await cutMove(true);
   p = await ctx.newPage();
@@ -253,9 +245,9 @@ try {
 } catch (e) {
   check(false, String((e && e.message) || e).slice(0, 300));
 }
-await ctx.close().catch(() => {});
+await ctx?.close().catch(() => {});
 srv.close();
-fs.rmSync(profile, { recursive: true, force: true });
+for (const p of profiles) fs.rmSync(p, { recursive: true, force: true });
 out.push(`RESULT ${ok ? 'PASS' : 'FAIL'} [${TAG}]`);
 const s = ['=== SUMMARY ===', ...out].join('\n');
 console.log(s);
