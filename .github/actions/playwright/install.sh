@@ -1,6 +1,6 @@
 #!/bin/sh
 # Installs Playwright, its browsers and their Ubuntu packages (action.yml calls it).
-# apt checks the size and hash of every cached package and downloads the ones that are missing, old or damaged.
+# apt checks the size of every cached package (not its hash) and downloads the ones that are missing, old or damaged.
 set -e
 debs=$HOME/playwright-debs
 archives=/var/cache/apt/archives
@@ -23,4 +23,4 @@ npx playwright install-deps $BROWSERS
 echo "Ubuntu packages ready after $(($(date +%s) - start)) s"
 # shellcheck disable=SC2086
 npx playwright install $BROWSERS
-echo "Playwright ready after $(($(date +%s) - start)) s"
+echo "Playwright $(npx playwright --version | sed 's/^Version //') ready after $(($(date +%s) - start)) s"
