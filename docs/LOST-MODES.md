@@ -13,7 +13,7 @@ with no permissions, `unzip`, `tar`, `patch` and `gzip` lost the 755 of a script
   its first moment. The umask goes to Linux only before a call that uses it.
 - **File times:** `fd_filestat_set_times` and `path_filestat_set_times` are real (`wasi-paths.js`). No program is rebuilt for them.
 - **Guest stub:** `tools/inkwasi/inkwasi.c` has the system calls, so `overlay.tar` changed.
-- **Programs** take part when linked with `$MODES` (`tools/wasm-tools/build.sh`): `zip`, `unzip`, `patch`, `tar`, `gzip`, `bzip2`, `zstd`, `xz`.
+- **Programs** take part when linked with `$MODES` (`tools/wasm-tools/build.sh`): `zip`, `unzip`, `patch`, `tar`, `gzip`, `bzip2`, `zstd`, `xz`, `git`.
 - `unzip` reads "no permission bits at all" from a Unix archive as "use the default": archives made by our old `zip` look like that.
 - An old page or stub with a new program, and a new page with an old program: modes as before the change, no error.
 
@@ -31,9 +31,17 @@ set and given back around every file.
 
 ## Test
 
-`tests/lost-modes.mjs` (workflow `lost-modes`): 36 checks, as root and as a normal user. On the page and programs from before: 0 pass.
+`tests/lost-modes.mjs` (workflow `lost-modes`): 39 checks, as root and as a normal user. On the page and programs from before: 0 pass.
 A rebuild: `sh tools/wasm-tools/build.sh zip` with `WASI_SDK`, `WORK`, `OUT`; give `$OUT` as the second argument of the test.
+
+## git
+
+Linked with `$MODES`, and `core.filemode` is no longer off for good: `git init` tries it, so it is on where the folder keeps permissions.
+Our `git` takes a repository of any owner (native git refuses one of another user): folders of the device belong to uid 1000 while the
+terminal is root, and they worked before. The link `git-upload-pack` makes `git clone` of a local folder work; `push` still needs
+the native git (it wants a second process with a pipe). 1,000 small files, median of 5, ms, before and now: `add` 2,810 and 2,780,
+`commit` 460 and 460, `status` 120 and 120, `clone` 3,299 and 2,930.
 
 ## Left
 
-`git` and `python3` (`$MODES` on their link line, one at a time), and `sed -i`, which loses the owner.
+`python3` (`$MODES` on its link line), and `sed -i`, which loses the owner.

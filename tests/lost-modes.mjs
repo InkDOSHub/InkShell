@@ -1,7 +1,7 @@
 // Item LOST-MODES: a WebAssembly program keeps the permissions, the owner and the times of files. In the guest under Node, as root and as
 // a normal user: a 755 and a 600 file of 2001, and a 750 folder, through every program of PROGRAMS; what Linux must refuse; umask; the
 // number of Linux calls per file. usage (from the folder that holds node_modules):
-//   sh tests/m3-prep.sh /tmp/m3 zip unzip patch tar gzip bzip2 zstd xz python3 py3-pip
+//   sh tests/m3-prep.sh /tmp/m3 zip unzip patch tar gzip bzip2 zstd xz python3 py3-pip git
 //   node --experimental-wasm-exnref --experimental-wasm-jspi tests/lost-modes.mjs /tmp/m3 [folder with NAME.wasm to use instead]
 // Another checkout's page and guest files: ROOT=DIR (and a folder prepared from it).
 import fs from 'node:fs';
@@ -12,7 +12,7 @@ const unkernel = createRequire(process.cwd() + '/')
 const { createKernel, fetchDistro, nodeFs } = await import(unkernel);
 const root = process.env.ROOT || new URL('..', import.meta.url).pathname.replace(/\/$/, ''),
   [dir, out] = process.argv.slice(2);
-const PROGRAMS = ['zip', 'unzip', 'patch', 'tar', 'gzip', 'bzip2', 'zstd', 'xz', 'python3'];
+const PROGRAMS = ['zip', 'unzip', 'patch', 'tar', 'gzip', 'bzip2', 'zstd', 'xz', 'python3', 'git'];
 
 // counts the Linux calls: the class that the page's own files import
 const programFile = fs
@@ -56,7 +56,8 @@ const same = (what, got, want) =>
 await sh('INKSOC_NONET=1 sh /mnt/m3/overlay/usr/local/sbin/inksoc-uk-setup /mnt/m3/overlay >/tmp/log 2>&1');
 await sh(`cp /mnt/m3/wasm-catalog.local /etc/inksoc/; adduser -D joe; mkdir /n; chmod 1777 /tmp
   for p in ${PROGRAMS.join(' ')}; do INKSOC_NONET=1 apk add $p </dev/null; done
-  for f in /mnt/new/*.wasm; do [ -f "$f" ] && b=\${f##*/} && cp $f /n/\${b%.wasm}; done; mv /n/bsdtar /n/tar 2>/dev/null; chmod -f 755 /n/*`);
+  for f in /mnt/new/*.wasm; do [ -f "$f" ] && b=\${f##*/} && cp $f /n/\${b%.wasm}; done
+  mv /n/bsdtar /n/tar 2>/dev/null; chmod -f 755 /n/*; ln -s git /n/git-upload-pack`);
 
 // ---- every program, as root and as joe ----
 const OLD = '2001-02-03 04:05:06',
@@ -110,8 +111,24 @@ for (const u of ['root', 'joe']) {
     await at('py', `python3 -c "import os; os.utime('d/f', (1, 981173106))"; stat -c %Y d/f`),
     '981173106',
   );
+  const git = 'export HOME=/tmp GIT_AUTHOR_NAME=a GIT_AUTHOR_EMAIL=a@b GIT_COMMITTER_NAME=a GIT_COMMITTER_EMAIL=a@b; ';
+  same(
+    `${u}: git: a script is stored as 755, a change of it is seen, checkout and clone give it back`,
+    await at(
+      'git',
+      `${git} git init -q .; git config core.filemode; git add s r; git commit -qm 1; git ls-files -s s | cut -c1-6
+      chmod 644 s; git status --short s; rm s; git checkout -q s; stat -c '%a %U' s
+      git clone -q . ../${u}-clone; stat -c '%a %U' ../${u}-clone/s; stat -c %a .git/objects/*/* | sort -u`,
+    ),
+    `true\n100755\n M s\n755 ${u}\n755 ${u}\n444`,
+  );
 }
 
+same(
+  'git works in a folder of another owner, as before',
+  await sh('cd /tmp/joe-git; HOME=/tmp git status --short r; echo $?'),
+  '0',
+);
 same(
   'root: tar gives a file back to its owner',
   await sh('cd /tmp; mkdir own; cd own; tar xpf ../joe-tar/t.tar; stat -c "%U %a" s r'),

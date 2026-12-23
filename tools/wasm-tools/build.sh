@@ -492,7 +492,7 @@ b_nano() { # GNU nano 8.3 (GPL-3.0-or-later; a separate catalog program, source 
     make -j"$J" -C src nano GL_CFLAG_GNULIB_WARNINGS= CFLAGS="-O2 $EMU -I$P/compat -I$tc/include" >/dev/null && cp src/nano "$OUT/nano.wasm")
 }
 
-b_git() { # git 2.47 (GPL-2.0-only; a separate catalog program, source release in the GitHub release): every builtin in one program; no threads, no curl/https (clone/fetch/push over https: apk add --x86 git), no perl/python/tcl commands, no gettext/iconv; child processes (pager, editor, hooks, git maintenance) through the host channel (git/ink_git.c: start_command over compat_spawn); pager off by default (cat), core.filemode false (WASI has no permission bits)
+b_git() { # git 2.47 (GPL-2.0-only; a separate catalog program, source release in the GitHub release): every builtin in one program; no threads, no curl/https (clone/fetch/push over https: apk add --x86 git), no perl/python/tcl commands, no gettext/iconv; child processes (pager, editor, hooks, git maintenance) through the host channel (git/ink_git.c: start_command over compat_spawn); pager off by default (cat), permission bits through compat/modes.c
   compat; zlib; dl "https://mirrors.edge.kernel.org/pub/software/scm/git/git-$GIT.tar.xz" git
   g=$WORK/git; cp "$here/git/ink_git.c" "$g/compat/ink_git.c"
   # start_command: the host starts the child and makes its pipes (WASI has no fork/pipe): ink_start_command in compat/ink_git.c
@@ -514,7 +514,7 @@ b_git() { # git 2.47 (GPL-2.0-only; a separate catalog program, source release i
 CC = $CC
 AR = $AR
 CFLAGS = -O2 $EMU -DCOMPAT_CHMOD_OK -I$here/git/include -I$P/compat -I$here/compat/termios -I$P/include -include $here/git/ink_git.h
-LDFLAGS = -L$P/lib $STACK
+LDFLAGS = -L$P/lib $MODES $STACK
 EXTLIBS = -lcompat $EMUL
 ZLIB_PATH = $P
 prefix = /usr/local
@@ -533,7 +533,6 @@ NO_UNIX_SOCKETS = YesPlease
 NO_IPV6 = YesPlease
 NO_SETITIMER = YesPlease
 NO_STRUCT_ITIMERVAL = YesPlease
-NO_TRUSTABLE_FILEMODE = YesPlease
 NO_SYMLINK_HEAD = YesPlease
 NO_INSTALL_HARDLINKS = YesPlease
 NO_POSIX_GOODIES = UnfortunatelyYes
