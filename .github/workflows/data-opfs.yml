@@ -126,7 +126,7 @@ jobs:
         uses: ./.github/actions/playwright
         with:
           browsers: ${{ matrix.browser }}
-      - name: The move: no room, tab closed, whole
+      - name: The move with no room, with the tab closed, and whole
         timeout-minutes: 15
         shell: bash
         env:

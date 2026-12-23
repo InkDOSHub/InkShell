@@ -1,5 +1,5 @@
 // item MEM-RELOAD: a direct reload must give the old page's memory back, and must not lose data the guest was told is on the disk.
-// With the kernel on the page's own thread (?swapdisk=0&dataopfs=0; Chromium's default until DISK-CHROME) every guest task is then a suspended WebAssembly stack (JSPI), and Chromium
+// With the kernel on the page's own thread (?dataopfs=0; Chromium's default until DISK-CHROME) every guest task is then a suspended WebAssembly stack (JSPI), and Chromium
 // keeps such a stack, its document and the guest's RAM for ever unless it is ended (unkernel.js, pagehide).
 // Each case: N reloads. Per load: use about half of the guest's RAM, then the browser's memory (PSS of all its processes; after a
 // GC in Chromium) and Chromium's count of live documents; then a loop of write + sync runs and the page is reloaded in the middle
@@ -14,7 +14,8 @@ const pw = await import(process.env.PW || 'playwright');
 const WK = process.env.BROWSER === 'webkit', TAG = WK ? '[CI-WebKit]' : '[CI-Chromium]', N = +(process.env.N || 5), PER_RELOAD = 150;
 const CI_RELAY = process.env.CI_RELAY || 'wss://wisp-ci.feitores-varanda-0a.workers.dev/', TSK_PASS = '1x00000000000000000000BB';
 const MAIN = '&swapdisk=0&dataopfs=0'; // the kernel on the page's thread: only by request since DISK-CHROME (a disk in OPFS needs a Worker)
-const CASES = WK ? [['shipped', ''], ['page thread, no fix', MAIN, true], ['page thread', MAIN]] : [['page thread, no fix', MAIN, true], ['page thread', MAIN], ['shipped', ''], ['shipped, Vulkan', '&vk=1&wl=1']];
+const CASES = WK ? [['shipped', ''], ['page thread, no fix', MAIN, true], ['page thread', MAIN]] : [['page thread, no fix', MAIN, true], ['page thread', MAIN], ['shipped', ''],
+  ['shipped, Vulkan', '&vk=1&wl=1']];
 const FIX = "if (!start.worker)\n    addEventListener('pagehide'";
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.txt': 'text/plain' };
 const root = process.cwd(), PORT = 8231; let noFix = false;
