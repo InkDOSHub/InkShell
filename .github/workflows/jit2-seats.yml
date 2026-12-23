@@ -1,5 +1,5 @@
 name: JIT2-SEATS kwemu.seats=N in the page, a trial engine that is not in the bundle
-# Item JIT2 (route map step 4): tools/jit2/trial/0007 on top of the served JIT2, switched on by ?jit2=1&kwemu=seats=N. Measurement only:
+# Item JIT2 (route map step 4): tools/jit2/trial/ on top of the served JIT2, switched on by ?jit2=1&kwemu=edges=1.seats=12. Measurement only:
 # nothing served changes (item JIT2, PLAN step 4). The trial engine and the counting one are the artifacts of a jit-build.yml run (kept 14 days; docs/JIT2-JUMPS.md
 # says how to build them again) and are checked by sha256. Everything runs without tail calls in WebKit, the iPhone's setting.
 on:
@@ -8,14 +8,14 @@ on:
     paths: ['.github/workflows/jit2-seats.yml', 'tests/raw-set.mjs', 'tests/jit-split/hops*']
   workflow_dispatch:
     inputs:
-      build_run: { description: 'jit-build.yml run with the artifacts unkernel-jit2 and unkernel-stats', default: '51053418133' }
+      build_run: { description: 'jit-build.yml run with the artifacts unkernel-trial and unkernel-trialstats', default: '51325948069' }
 permissions:
   contents: read
   actions: read # the artifacts of another run
 env:
-  BUILD_RUN: ${{ github.event.inputs.build_run || '51053418133' }}
-  TRIAL: c31a472f4c207e78ae951dc0ba1d8946c71bd43aed391816d67c54089590eac7
-  STATS: 83ce7a3a186781907f56932c3974cc3a4798a52b6123bec8e30074cac90d1b44
+  BUILD_RUN: ${{ github.event.inputs.build_run || '51325948069' }}
+  TRIAL: bf703eef95e364544df7193fe33c1dd70964041619082602224d2cf82e5979de
+  STATS: 8281e8bd6a1f058dbb7d956f05f2b6287e358061e9576edc05f88512553db58c
   FULLCHECK: bbf4d099943a8a86c67cfbaa6967f7df2de99b62 # tests/fullcheck.mjs and page-q.mjs, until #871 is on main
 concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
   group: jit2-seats-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
@@ -34,10 +34,10 @@ jobs:
       - uses: actions/setup-node@v5
         with: { node-version: 24 }
       - uses: actions/download-artifact@v5
-        with: { name: unkernel-jit2, run-id: '${{ env.BUILD_RUN }}', github-token: '${{ github.token }}', path: trial }
+        with: { name: unkernel-trial, run-id: '${{ env.BUILD_RUN }}', github-token: '${{ github.token }}', path: trial }
       - name: the trial engine in place of the served JIT2
         run: |
-          f=$(find trial -name unkernel.wasm); echo "$TRIAL  $f" | sha256sum -c && cp "$f" vendor/unkernel-jit2/unkernel.wasm
+          f=$(find trial -name unkernel-trial.wasm); echo "$TRIAL  $f" | sha256sum -c && cp "$f" vendor/unkernel-jit2/unkernel.wasm
       - name: native arm64 (Alpine 3.24 container)
         timeout-minutes: 15
         run: |
@@ -47,12 +47,12 @@ jobs:
           ! grep -E 'RAWERR|RAWROM.*FAILED' native.txt
       - uses: ./.github/actions/playwright
         with: { browsers: '${{ matrix.browser }}', xvfb: 'true' }
-      - name: RAW-SET, four engines on this machine (machine 2 in the opposite order)
+      - name: RAW-SET, three settings on this machine (machine 2 in the opposite order)
         timeout-minutes: 145
         run: |
           t=; [ "$BROWSER" = webkit ] && t='jittail=0'
-          a="default${t:+@$t}"; b="jit2${t:+@$t}"; c="jit2@${t:+$t&}kwemu=seats=14"; d="jit2@${t:+$t&}kwemu=seats=12"
-          VARIANTS="$a,$b,$c,$d"; [ ${{ matrix.machine }} = 2 ] && VARIANTS="$d,$c,$b,$a"; export VARIANTS
+          a="jit2${t:+@$t}"; b="jit2@${t:+$t&}kwemu=seats=12"; c="jit2@${t:+$t&}kwemu=edges=1.seats=12"
+          VARIANTS="$a,$b,$c"; [ ${{ matrix.machine }} = 2 ] && VARIANTS="$c,$b,$a"; export VARIANTS
           timeout 8600 xvfb-run -a -s "-screen 0 1280x900x24" node tests/raw-set.mjs 2>&1 | tee rs.log; grep -q 'RESULT OK' rs.log
       - if: always()
         run: sed -n '/=== SUMMARY ===/,$p' rs.log | tee -a "$GITHUB_STEP_SUMMARY"
@@ -65,22 +65,22 @@ jobs:
       - uses: actions/setup-node@v5
         with: { node-version: 24 }
       - uses: actions/download-artifact@v5
-        with: { name: unkernel-stats, run-id: '${{ env.BUILD_RUN }}', github-token: '${{ github.token }}', path: trial }
-      - name: three programs, 16, 14 and 12 seats
+        with: { name: unkernel-trialstats, run-id: '${{ env.BUILD_RUN }}', github-token: '${{ github.token }}', path: trial }
+      - name: three programs, today, 12 seats, and 12 seats with learned jumps
         run: |
           f=$(find trial -name unkernel-stats.wasm); echo "$STATS  $f" | sha256sum -c
           bash tests/jit-split/hops-prep.sh "$RUNNER_TEMP/h"; cp "$f" "$RUNNER_TEMP/h/stats.wasm"
-          for s in 16 14 12; do
-            mkdir "$RUNNER_TEMP/h$s"; ln -s ../h/npm ../h/stats.wasm ../h/d.ext4 "$RUNNER_TEMP/h$s/"
-            ARGS="kwemu.seats=$s" bash tests/jit-split/hops.sh "$RUNNER_TEMP/h$s" > "$s.txt" 2>&1 &
+          for a in kwemu.seats=16 kwemu.seats=12 kwemu.edges=1,kwemu.seats=12; do
+            mkdir "$RUNNER_TEMP/h.$a"; ln -s ../h/npm ../h/stats.wasm ../h/d.ext4 "$RUNNER_TEMP/h.$a/"
+            ARGS="${a//,/ }" bash tests/jit-split/hops.sh "$RUNNER_TEMP/h.$a" > "$a.txt" 2>&1 &
           done; wait
-          { echo '=== SUMMARY ==='; for s in 16 14 12; do echo "seats $s"; cat "$s.txt"; done; } | tee -a "$GITHUB_STEP_SUMMARY"
-          ! grep -E 'failed|Traceback' ./*.txt; echo 'RESULT OK'
+          { echo '=== SUMMARY ==='; for f in kwemu.*.txt; do echo "${f%.txt}"; cat "$f"; done; } | tee -a "$GITHUB_STEP_SUMMARY"
+          ! grep -E 'failed|Traceback' ./kwemu.*.txt; echo 'RESULT OK'
   realbench:
     name: realbench ${{ matrix.browser }}
     strategy:
       fail-fast: false
-      matrix: { browser: [webkit, chromium] }
+      matrix: { browser: [webkit] } # Chromium was a tie like WebKit (run 51323607500)
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     steps:
@@ -88,21 +88,21 @@ jobs:
       - uses: actions/setup-node@v5
         with: { node-version: 24 }
       - uses: actions/download-artifact@v5
-        with: { name: unkernel-jit2, run-id: '${{ env.BUILD_RUN }}', github-token: '${{ github.token }}', path: trial }
+        with: { name: unkernel-trial, run-id: '${{ env.BUILD_RUN }}', github-token: '${{ github.token }}', path: trial }
       - name: the trial engine, the comparison script, the lua tarball
         run: |
           lscpu | grep 'Model name'
-          f=$(find trial -name unkernel.wasm); echo "$TRIAL  $f" | sha256sum -c && cp "$f" vendor/unkernel-jit2/unkernel.wasm
+          f=$(find trial -name unkernel-trial.wasm); echo "$TRIAL  $f" | sha256sum -c && cp "$f" vendor/unkernel-jit2/unkernel.wasm
           if [ ! -e tests/fullcheck.mjs ]; then
             git fetch -q --depth=1 origin "${FULLCHECK%% *}" && git checkout -q FETCH_HEAD -- tests/fullcheck.mjs tests/page-q.mjs
           fi
           timeout 120 curl -fsSL --retry 3 -o "$RUNNER_TEMP/lua.tgz" https://www.lua.org/ftp/lua-5.4.6.tar.gz
       - uses: ./.github/actions/playwright
         with: { browsers: '${{ matrix.browser }}' }
-      - name: realbench, four engines in turns, 3 rounds
+      - name: realbench, today and step 2 in turns, 3 rounds
         timeout-minutes: 130
         env: { BROWSER: '${{ matrix.browser }}', LUA_TGZ: '${{ runner.temp }}/lua.tgz', REPS: '3', GATE: ref }
         run: |
-          QUERIES='default jit2=1 jit2=1&kwemu=seats=14 jit2=1&kwemu=seats=12'
-          [ "$BROWSER" = webkit ] && QUERIES='jittail=0 jit2=1&jittail=0 jit2=1&jittail=0&kwemu=seats=14 jit2=1&jittail=0&kwemu=seats=12'
+          QUERIES='jit2=1 jit2=1&kwemu=edges=1.seats=12'
+          [ "$BROWSER" = webkit ] && QUERIES='jit2=1&jittail=0 jit2=1&jittail=0&kwemu=edges=1.seats=12'
           export QUERIES; node tests/fullcheck.mjs realbench-ci
