@@ -147,6 +147,14 @@ export function makePad(parent, { onChange = () => {} } = {}) {
     if (granted && want && (granted.conn !== want.conn || granted.surface !== want.surface)) unlock();
     lock();
   };
+  // a window gets the release of its mouse buttons before the pointer leaves it; keys follow their own touch
+  const buttonsUp = (conn) => {
+    for (const [code, h] of held) {
+      if (code < BTN_LEFT || h.conn !== conn) continue;
+      held.delete(code);
+      send(conn, code, false);
+    }
+  };
   // keyboard focus and the pointer inside the target window
   const enter = () => {
     const w = target();
@@ -154,6 +162,7 @@ export function makePad(parent, { onChange = () => {} } = {}) {
     if (!wl.input.focused(w.conn, w.surface)) wl.input.focus(w.conn, w.surface);
     const surface = want && want.conn === w.conn ? want.surface : w.surface;
     if (!inside || inside.conn !== w.conn || inside.surface !== surface) {
+      if (inside && inside.conn !== w.conn) buttonsUp(inside.conn);
       leave();
       const c = wl.view.hitTarget(w.conn, surface) || wl.view.canvas(w.conn, w.surface),
         r = c ? c.getBoundingClientRect() : { width: 2, height: 2 };
