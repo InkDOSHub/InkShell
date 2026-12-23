@@ -3,7 +3,7 @@ name: SH-WASM dash (WebAssembly) vs BusyBox sh
 # through InkShell's bridge (inkwasi.js + wasi.js): the same loop in both + which shell features work without fork. tests/sh-wasm.mjs
 on:
   push:
-    paths: ['wasi.js', 'wasi-*.js', 'tools/inkwasi/**', 'overlay/usr/lib/inksoc/inkwasi', 'tests/sh-wasm.mjs', 'tests/spawn-fast.mjs', 'tests/dash-sub.mjs', 'tests/fast-dispatch.mjs', 'tests/hello-prefetch.mjs', 'tests/sh-sigfd.mjs', 'overlay/usr/local/sbin/inksoc-uk-setup', '.github/workflows/sh-wasm.yml', 'overlay/etc/inksoc/wasm-catalog']
+    paths: ['wasi.js', 'wasi-*.js', 'tools/inkwasi/**', 'overlay/usr/lib/inksoc/inkwasi', 'tests/sh-wasm.mjs', 'tests/spawn-fast.mjs', 'tests/dash-sub.mjs', 'tests/fast-dispatch.mjs', 'tests/hello-prefetch.mjs', 'tests/sh-sigfd.mjs', 'tests/tools-default.mjs', 'tests/tools-compare.*', 'overlay/usr/local/sbin/inksoc-uk-setup', 'overlay/usr/local/sbin/inksoc-tool-links', '.github/workflows/sh-wasm.yml', 'overlay/etc/inksoc/wasm-catalog']
   workflow_dispatch:
 env:
   UK_VERSION: 0.3.0-261211-8c60aa6
@@ -21,9 +21,9 @@ jobs:
       - name: unkernel from npm (pinned version)
         run: npm i --no-audit --no-fund --no-save --no-package-lock unkernel@$UK_VERSION
       - name: syntax
-        run: node --check wasi.js && node --check tests/sh-wasm.mjs && node --check tests/spawn-fast.mjs && node --check tests/dash-sub.mjs && node --check tests/fast-dispatch.mjs && node --check tests/hello-prefetch.mjs && node --check tests/sh-sigfd.mjs
+        run: node --check wasi.js && node --check tests/sh-wasm.mjs && node --check tests/spawn-fast.mjs && node --check tests/dash-sub.mjs && node --check tests/fast-dispatch.mjs && node --check tests/hello-prefetch.mjs && node --check tests/sh-sigfd.mjs && node --check tests/tools-default.mjs && node --check tests/tools-compare.mjs
       - name: catalog files (sha256 checked) + overlay into the mount folder
-        run: timeout 300 sh tests/m3-prep.sh $RUNNER_TEMP/m3 dash grep gzip coreutils
+        run: timeout 300 sh tests/m3-prep.sh $RUNNER_TEMP/m3 dash grep gzip coreutils onetrue-awk diffutils cmp diff3 sdiff sed
       - name: tools in the guest
         # run outside the checkout: the repo has an alpine/ folder
         run: |
@@ -49,3 +49,11 @@ jobs:
         run: |
           F=; node --v8-options | grep -q -- '--experimental-wasm-exnref' && F=--experimental-wasm-exnref
           cd $RUNNER_TEMP && timeout 600 node $F $GITHUB_WORKSPACE/tests/sh-sigfd.mjs $RUNNER_TEMP/m3
+      - name: TOOLS-DEFAULT (which program answers to awk, diff, cmp, diff3, sdiff and sed)
+        run: |
+          F=; node --v8-options | grep -q -- '--experimental-wasm-exnref' && F=--experimental-wasm-exnref
+          cd $RUNNER_TEMP && timeout 600 node $F $GITHUB_WORKSPACE/tests/tools-default.mjs $RUNNER_TEMP/m3
+      - name: TOOLS-COMPARE (the catalog's sed, awk, diff and cmp give GNU's answers)
+        run: |
+          sudo apt-get install -y -q gawk mawk busybox-static > /dev/null
+          timeout 600 node tests/tools-compare.mjs $RUNNER_TEMP/m3 -v

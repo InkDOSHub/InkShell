@@ -184,6 +184,7 @@ install_one() {
     mkdir -p "$(dirname "$f")" && ln -sf "$main" "$f" && echo "$f" >> "$DB/$1"
   done
   echo "OK: $1 installed: $main"
+  [ "$1" != sed ] || echo "(sed) the command sed stays Alpine's, which gives more of GNU's answers; this one runs as $main"
   install_with $with
 }
 install_with() { for w in "$@"; do [ -n "$(entry "$w")" ] && { install_one "$w" || return 1; }; done; return 0; }
@@ -426,6 +427,7 @@ add|del)
   # OS-SERVICES: OpenRC runs as in a container (rc_sys lxc): no fsck, remount, hwclock, modules or hostname (it would rename the
   # machine "localhost") for a service's needs; once, on the line Alpine ships commented out
   [ -f /etc/rc.conf ] && grep -q '^#rc_sys=""' /etc/rc.conf && sed -i 's/^#rc_sys=""/rc_sys="lxc" # InkShell: unkernel boots, not OpenRC/' /etc/rc.conf
+  [ -z "$SIM$OROOT" ] && [ -x /usr/local/sbin/inksoc-tool-links ] && /usr/local/sbin/inksoc-tool-links # TOOLS-DEFAULT: --native gawk, diffutils
   if [ "$isdel" = 1 ]; then openal_sync 1; else openal_sync "$rc"; fi # a del never downloads
   exit "$rc" ;;
 search)

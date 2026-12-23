@@ -1,19 +1,32 @@
 #!/bin/busybox sh
 # PREINSTALL (owner 20/12): everyday programs ready out of the box, as on a desktop Linux: git, python3, jq, sqlite3, bash, nano,
-# make, file, xz, zip. Each is a stub of ~100 bytes (apk with INKSOC_MIRROR_ONLY=1: only from this page's mirror, never a
-# download); the page loads the module the first time it runs. Once per name: a name removed later (apk del) is not put back
+# make, file, xz, zip, and awk and diff (TOOLS-DEFAULT: in the place of mawk and BusyBox). Each is a stub of ~100 bytes (apk
+# with INKSOC_MIRROR_ONLY=1: only from this page's mirror, never a download); the page loads the module the first time it runs. Once per name: a name removed later (apk del) is not put back
 # (.preinstalled keeps the names done). Run by the page when the terminal has been quiet 15 s, before the catalog refresh.
 DB=/var/lib/inksoc-wasm; M=$DB/.preinstalled
 [ -s /run/inksoc-mirror/list ] || exit 0
 mkdir -p $DB; i=0
-for n in git python3 jq sqlite bash nano make file xz zip; do
+# TOOLS-DEFAULT: a stub that never ran has no module offline, and awk and diff worked offline before: each runs once now, so the
+# browser keeps its module. One that does not start is taken out again (mawk or BusyBox answers) and tried at the next boot.
+warm() {
+  case $1 in onetrue-awk) set -- "$1" awk ;; diffutils) set -- "$1" diff cmp diff3 sdiff ;; *) return 0 ;; esac
+  p=$1; shift
+  for t; do
+    [ $t = awk ] && set -- 1 || set -- --version
+    /usr/local/bin/$t "$@" > /dev/null 2>&1 < /dev/null || { /usr/local/bin/apk del -q $p > /dev/null 2>&1 < /dev/null; return 1; }
+  done
+}
+for n in onetrue-awk diffutils git python3 jq sqlite bash nano make file xz zip; do
   grep -qx "$n" $M 2>/dev/null && continue
   # someone's apk runs: wait for it, at most about 90 s in all, then next boot. It used to stop here at once, so a program that
   # installed itself in the first seconds (FIRST-USE) left git, nano, jq... out until the next boot
   while pgrep -f '/usr/local/bin/apk (add|del|upgrade|fix)' > /dev/null 2>&1; do
     i=$((i + 1)); [ $i -le 45 ] || exit 0; sleep 2
   done
-  [ -f "$DB/$n" ] || INKSOC_MIRROR_ONLY=1 /usr/local/bin/apk add -q "$n" > /dev/null 2>&1 < /dev/null
+  if [ ! -f "$DB/$n" ]; then
+    INKSOC_MIRROR_ONLY=1 /usr/local/bin/apk add -q "$n" > /dev/null 2>&1 < /dev/null
+    [ -f "$DB/$n" ] && warm $n
+  fi
   [ -f "$DB/$n" ] && echo "$n" >> $M # not in the mirror (yet): tried again next boot
 done
 exit 0

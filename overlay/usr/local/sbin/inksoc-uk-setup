@@ -22,8 +22,8 @@ if [ -n "$D" ]; then
   for f in apk pip pip3 openssl inkvideo bench xbench realbench inkmenu memtest roomtest inkcheck dl js wget inksh open get pbcopy pbpaste say caffeinate md5 shasum sw_vers ditto brew softwareupdate mdfind sips textutil afplay networkQuality defaults plutil xattr pmset ping diskutil networksetup qlmanage osascript screencapture man inksoc-help; do cp "$D/usr/local/bin/$f" /usr/local/bin/ && chmod 755 "/usr/local/bin/$f"; done
   cp "$D/usr/local/libexec/clang-driver" "$D/usr/local/libexec/inksoc-tls" "$D/usr/local/libexec/inkvideo-webcodecs" "$D/usr/local/libexec/inksoc-curl-first" "$D/usr/local/libexec/inksoc-first-use" /usr/local/libexec/
   cp "$D/usr/local/libexec/inksoc-net" /usr/local/libexec/; cp "$D/usr/local/sbin/inksoc-net" /usr/local/sbin/
-  cp "$D/usr/local/sbin/python3" "$D/usr/local/sbin/python" "$D/usr/local/sbin/inksoc-preinstall" /usr/local/sbin/ # PY-AUTO, PREINSTALL
-  chmod 755 /usr/local/libexec/inksoc-net /usr/local/sbin/inksoc-net /usr/local/sbin/python3 /usr/local/sbin/python /usr/local/sbin/inksoc-preinstall
+  cp "$D/usr/local/sbin/python3" "$D/usr/local/sbin/python" "$D/usr/local/sbin/inksoc-preinstall" "$D/usr/local/sbin/inksoc-tool-links" /usr/local/sbin/ # PY-AUTO, PREINSTALL, TOOLS-DEFAULT
+  chmod 755 /usr/local/libexec/inksoc-net /usr/local/sbin/inksoc-net /usr/local/sbin/python3 /usr/local/sbin/python /usr/local/sbin/inksoc-preinstall /usr/local/sbin/inksoc-tool-links
   cp "$D/usr/local/sbin/inksoc-uk-setup" /usr/local/sbin/
   cp "$D/usr/lib/inksoc/inkwasi" /usr/lib/inksoc/inkwasi
   cp "$D/usr/lib/inksoc/inkfast" /usr/lib/inksoc/inkfast && chmod 755 /usr/lib/inksoc/inkfast # FAST-DISPATCH
@@ -98,7 +98,7 @@ mkdir -p /run/memtest && { grep -q ' /run/memtest ' /proc/mounts || mount -t tmp
 # /usr/local/bin in PATH) picks per call: busybox for gzip --list/--test (GUNZIP-WASM: unpacking goes to WebAssembly too) and for per-file calls
 # from find -exec / xargs (spawn storms); the WebAssembly build otherwise. First use installs the three ("apk add gzip grep sort",
 # coreutils.wasm comes from the page's mirror), once; offline or on failure busybox (tried again next boot); after "apk del" it
-# stays busybox; only root installs (a user never gets a sudo prompt from grep). INKSOC_BUSYBOX=1 = always busybox. sed, wc, awk, tar, find stay busybox (M15: lose in b.py, spawns/pipes; TAR-FIND-BB: tar and find also when the catalog builds are installed).
+# stays busybox; only root installs (a user never gets a sudo prompt from grep). INKSOC_BUSYBOX=1 = always busybox. sed, wc, tar, find stay busybox (M15: lose in b.py, spawns/pipes; TAR-FIND-BB: tar and find also when the catalog builds are installed). awk and the diff family: TOOLS-DEFAULT, below.
 mkdir -p /usr/local/sbin /var/lib/inksoc-lazy /run/inksoc-lazy
 cat > /usr/local/sbin/inksoc-fast <<'STUB'
 #!/bin/busybox sh
@@ -109,7 +109,9 @@ n=${INKFAST_NAME:-${0##*/}}; unset INKFAST_NAME
 case $n in gunzip|zcat) p=gzip ;; egrep|fgrep) p=grep ;; md5sum|sha*sum) p=hashtools ;; *) p=$n ;; esac
 w=/usr/local/bin/$n
 use=${INKSOC_BUSYBOX:+no}
-[ -z "$use" ] && read -r c 2>/dev/null < /proc/$PPID/comm && case $c in find|xargs) use=no ;; esac
+# TOOLS-DEFAULT: awk and the diff family are the same program from find and xargs too (BusyBox diff has no -y, -c, --label...)
+case $n in awk|diff|cmp|diff3|sdiff) same=1 ;; *) same= ;; esac
+[ -z "$use$same" ] && read -r c 2>/dev/null < /proc/$PPID/comm && case $c in find|xargs) use=no ;; esac
 # GUNZIP-WASM (owner iPhone 10/12, after DEVNULL-FAST): unpacking with the WebAssembly gzip is faster too, alone (0.03 s, BusyBox
 # 0.20 s) and in a WebAssembly pipe (gzip -dc | grep: 0.07 s, BusyBox 0.27 s); only --list/--test stay BusyBox
 if [ -z "$use" ] && [ $p = gzip ]; then
@@ -128,7 +130,7 @@ if [ $n = find ]; then
     k=0; for a; do [ "$a" = -mount ] && a=-xdev; set -- "$@" "$a"; k=$((k+1)); done; shift $k
   fi
 fi
-if [ -z "$use" ] && [ ! -x $w ] && [ ! -e /var/lib/inksoc-lazy/$p ] && [ ! -e /run/inksoc-lazy/bad ]; then
+if [ -z "$use$same" ] && [ ! -x $w ] && [ ! -e /var/lib/inksoc-lazy/$p ] && [ ! -e /run/inksoc-lazy/bad ]; then
   if [ $p = hashtools ]; then i=no; else i=; fi # a hash: BusyBox now, the install in the background (small gain, no wait)
   if [ -w /var/lib/inksoc-lazy ]; then
     if [ -n "$i" ]; then /usr/local/sbin/inksoc-fast-install < /dev/null > /dev/null 2>&1 & else /usr/local/sbin/inksoc-fast-install; fi
@@ -138,6 +140,7 @@ if [ -z "$use" ] && [ ! -x $w ] && [ ! -e /var/lib/inksoc-lazy/$p ] && [ ! -e /r
 fi
 [ -e /run/inksoc-wasi-up ] || use=no # item HOST-WAIT: the page's WebAssembly host does not answer yet (early boot): BusyBox
 [ -z "$use" ] && [ -x $w ] && exec $w "$@"
+[ $n = awk ] && [ -z "$INKSOC_BUSYBOX" ] && [ -x /usr/bin/mawk ] && exec /usr/bin/mawk "$@" # MK1 installs it at set-up
 for d in /usr/sbin /usr/bin /sbin /bin; do [ -x $d/$n ] && exec $d/$n "$@"; done
 exec /bin/busybox $n "$@"
 STUB
@@ -208,26 +211,17 @@ chmod 755 /usr/local/sbin/inksoc-fast /usr/local/sbin/inksoc-fast-install /usr/l
 # FAST-DISPATCH: through the native inkfast when it is there (one exec instead of a BusyBox sh script per call)
 f=inksoc-fast; [ -x /usr/lib/inksoc/inkfast ] && f=/usr/lib/inksoc/inkfast
 for n in find gzip gunzip zcat grep egrep fgrep sort md5sum sha1sum sha224sum sha256sum sha384sum sha512sum; do ln -sf $f /usr/local/sbin/$n; done
-# default awk (AWK-WASM, owner iPhone 10/12 after DEVNULL-FAST: 300k printf lines, WebAssembly onetrue-awk 0.12 s, mawk 1.16 s, a-Shell
-# 0.14 s; it is also macOS's awk): /usr/local/bin/awk when installed (apk add onetrue-awk; xbench and bench install it), else mawk,
-# else BusyBox awk. No install from here: a background apk on the first awk call took the 1 CPU from the user and the first-prompt
-# checks (CI 10/12, as MK1 saw with mawk on 2/12). INKSOC_BUSYBOX=1 = BusyBox.
-cat > /usr/local/sbin/awk <<'STUB'
-#!/bin/busybox sh
-if [ -z "$INKSOC_BUSYBOX" ]; then
-  [ -x /usr/local/bin/awk ] && [ -s /run/inksoc-sh ] && exec /usr/local/bin/awk "$@" # only once the page's WebAssembly host answers (inksh auto wrote it)
-  [ -x /usr/bin/mawk ] && exec /usr/bin/mawk "$@" # MK1 installs it at set-up
-fi
-exec /bin/busybox awk "$@"
-STUB
-chmod 755 /usr/local/sbin/awk
+# TOOLS-DEFAULT: awk, diff, cmp, diff3, sdiff -> the catalog's builds (inksoc-preinstall brings them), sed -> Alpine's.
+# awk is the one-true-awk, as on macOS (owner iPhone 10/12, 300k printf lines: 0.12 s, mawk 1.16 s). It used to be a BusyBox sh
+# script here (one more program start per call): the file becomes a link.
+/usr/local/sbin/inksoc-tool-links
 # item MK1: install mawk now, synchronously, so it is the awk at the first prompt (iPad 2/12, 1 CPU: first bench awk loop 3210 ms with
 # BusyBox awk while the lazy background "apk add mawk" fought the user for the CPU; 200 ms with mawk). Last step before the helpers,
 # after binfmt_misc points to inkwasi (no WebAssembly program runs before that). Root only (the page runs this as root), bounded by
-# timeout; offline or on failure BusyBox stays and the lazy install above is the fallback (it is tried again at the first awk).
+# timeout; offline or on failure BusyBox stays. mawk answers until the page's WebAssembly host is ready and the catalog awk is installed.
 if [ -z "$INKSOC_BUSYBOX" ] && [ "$INKSOC_NONET" != 1 ] && [ ! -x /usr/bin/mawk ] && [ -x /usr/local/bin/apk ] && [ "$(/bin/busybox id -u)" = 0 ]; then
   # SNAP-WASI-60S: skipped with no network (INKSOC_NONET=1, the page knows); short waits and at most 20 s: offline (or a Continue of a saved session that had no network) this step held
-  # every WebAssembly program back for the whole 60 s [CI-WebKit, net=0: wasiMs 60.5 s]; on failure the lazy install stays
+  # every WebAssembly program back for the whole 60 s [CI-WebKit, net=0: wasiMs 60.5 s]
   INKSOC_LIMIT_WAIT=5 INKSOC_RETRY_WAIT=1 INKSOC_APK_TRIES=2 /bin/busybox timeout 20 /usr/local/bin/apk add -q mawk > /dev/null 2>&1 < /dev/null || echo "inksoc-uk-setup: mawk not installed (BusyBox awk until it is)"
 fi
 # network helper of WebAssembly programs (python3 urllib: /etc/inksoc/python/inksoc_net.py -> 127.0.0.1:9417),
