@@ -1,7 +1,7 @@
 name: JIT2-SEATS kwemu.seats=N in the page, a trial engine that is not in the bundle
 # Item JIT2 (route map step 4): tools/jit2/trial/ on top of the served JIT2, switched on by ?jit2=1&kwemu=edges=1.seats=12. Measurement only:
 # nothing served changes (item JIT2, PLAN step 4). The trial engine and the counting one are the artifacts of a jit-build.yml run (kept 14 days; docs/JIT2-JUMPS.md
-# says how to build them again) and are checked by sha256. Everything runs without tail calls in WebKit, the iPhone's setting.
+# says how to build them again) and are checked by sha256. The deciding run started 23/12 after #876. Everything runs without tail calls in WebKit, the iPhone's setting.
 on:
   push:
     branches: ['claude/seats-*']
