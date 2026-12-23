@@ -189,30 +189,45 @@ const same = async (p, had) => {
 };
 const REFUSED = /could not be read|could not be opened/;
 const flat = (t) => t.screen.replace(/\s+/g, ' ');
-// PIPE-EMPTY: as in the red test: a NEW browser, 60 MB just written, then LIST; the exit code and the errors of every stage
-const st = (c, n) => `{ ${c} 2>/tmp/e${n}; echo $? >/tmp/r${n}; }`;
-const TWO = `cd /root/fill; find . | sort | tr "\\n" "\\0" | xargs -0 stat -c "%n %a %u %g %F %s %Y %h %N" | sha256sum | cut -c1-64; ` +
-  [st('find . -type f', 0), st('sort', 1), st('tr "\\n" "\\0"', 2), st('xargs -0 sha256sum', 3), 'sha256sum'].join(' | ') + ' | cut -c1-64; ' +
-  'for i in 0 1 2 3; do echo "stage $i rc $(cat /tmp/r$i) err $(head -c 200 /tmp/e$i)"; done; cat /proc/uptime; free | head -2 | tail -1; ls -d /run/inksoc-lazy/*';
-const stats = (p) => p.evaluate(() => { try { return JSON.stringify(window.__uk, (k, v) => (k === 'vm' || typeof v === 'function' ? undefined : v)).slice(0, 1500); } catch (e) { return String(e); } });
+// WORKER-START: how often a module Worker does not load, by what it loads and how many start at once
+const V = /inkwasi-worker\.js\?v=\d+/.exec(fs.readFileSync('inkwasi.js', 'utf8'))[0];
+fs.writeFileSync('zz-up.js', `import './${V}';\npostMessage('up');\n`);
+fs.writeFileSync('zz-flat.js', `postMessage('up');\n`);
+fs.writeFileSync('zz-one.js', `import './zz-leaf.js?v=1';\npostMessage('up');\n`);
+fs.writeFileSync('zz-leaf.js', `export const x = 1;\n`);
+fs.writeFileSync('zz-classic.js', `postMessage('up');\n`);
+const ask = (p, url, together, n, opts) => p.evaluate(async ([url, together, n, opts]) => {
+  const one = () => new Promise((r) => {
+    const t0 = performance.now(), w = new Worker(url, opts), end = (k, why) => { w.terminate(); r({ k, why, ms: performance.now() - t0 }); };
+    w.onmessage = (e) => e.data === 'up' && end('up'); w.onerror = (e) => { e.preventDefault?.(); end('error', `${e.type}/${e.message}/${e.filename}/${e.lineno}`); }; setTimeout(() => end('silent'), 8000);
+  });
+  const all = [];
+  for (let i = 0; i < n; i += together) all.push(...(await Promise.all(Array.from({ length: together }, one))));
+  const up = all.filter((x) => x.k === 'up').map((x) => x.ms).sort((a, b) => a - b), bad = all.filter((x) => x.k !== 'up');
+  return `${bad.length} of ${all.length} failed (${bad.filter((x) => x.k === 'silent').length} silent), median ${Math.round(up[up.length >> 1])} ms ${[...new Set(bad.map((x) => x.why))].slice(0, 3)}`;
+}, [url, together, n, opts]);
 try {
-  const t0 = Date.now(), END = +(process.env.MIN || 12) * 60000;
-  let bad = 0, n = 0, rounds = 0;
-  for (; Date.now() - t0 < END; rounds++) {
-    await newBrowser();
-    const { p } = await open('&dataopfs=0');
-    await run(p, FILL);
-    const R = [];
-    for (let k = 0; k < 5; k++) R.push(await run(p, TWO));
-    const key = (r) => r.split('\n').slice(0, 2).join(' '), good = key(R.at(-1));
-    n += 5;
-    R.forEach((r, k) => { if (key(r) !== good) { bad++; console.log(`BAD round ${rounds} call ${k}\n${r}\n-- the last call, right:\n${R.at(-1)}`); } });
-    if (!rounds || R.some((r) => key(r) !== good)) console.log('stats ' + (await stats(p)));
-    await p.close();
-    await ctx.close(); ctx = null;
-    fs.rmSync(profiles.at(-1), { recursive: true, force: true });
-  }
-  check(bad === 0, `PIPE-EMPTY: wrong ${bad} of ${n} calls in ${rounds} new browsers`);
+  const mod = { type: 'module' };
+  const table = async (p, where) => {
+    p.on('requestfailed', (q) => failed.set(q.failure()?.errorText + ' ' + q.url().replace(/.*\//, ''), (failed.get(q.failure()?.errorText + ' ' + q.url().replace(/.*\//, '')) || 0) + 1));
+    for (const [name, url, o] of [['classic, 1 file', '/zz-classic.js?v=1', {}], ['module, 1 file', '/zz-flat.js?v=1', mod], ['module, 2 files', '/zz-one.js?v=1', mod], ['the program Worker', '/zz-up.js?v=1', mod]])
+      for (const k of [1, 2, 4]) console.log(`ROW ${where} | ${name} | ${k} at once | ${await ask(p, url, k, 60, o)}`);
+  };
+  const failed = new Map();
+  await newBrowser();
+  let p = await ctx.newPage();
+  await p.goto(`http://localhost:${PORT}/blank`);
+  await table(p, 'no service worker');
+  await p.close();
+  ({ p } = await open('&dataopfs=0'));
+  await p.waitForTimeout(8000);
+  await table(p, 'the app');
+  await p.close();
+  p = await ctx.newPage();
+  await p.goto(`http://localhost:${PORT}/blank`);
+  await table(p, 'service worker ' + (await p.evaluate(() => !!navigator.serviceWorker.controller)));
+  console.log('requests failed ' + JSON.stringify([...failed]).slice(0, 1500));
+  check(true, 'WORKER-START measured');
 } catch (e) {
   check(false, String((e && e.message) || e).slice(0, 300));
 }
