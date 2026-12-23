@@ -135,6 +135,8 @@ export class FakeWorker {
   static made = [];
   static refuse = 0; // this many new ones end with an error at once, as WebKit does now and then
   static silent = 0; // the file of this many new ones never comes: no message, no error
+  static alone = false; // of the Workers that load together only the first lives, as in WebKit behind a service worker
+  static loading = 0;
 
   constructor(url, options) {
     this.url = String(url);
@@ -146,7 +148,15 @@ export class FakeWorker {
       FakeWorker.refuse--;
       setImmediate(() => this.crash('refused'));
     } else if (FakeWorker.silent > 0) FakeWorker.silent--;
-    else this.tell('up');
+    else if (FakeWorker.alone && FakeWorker.loading) setImmediate(() => this.crash('blocked'));
+    else {
+      FakeWorker.loading++;
+      setImmediate(() => {
+        FakeWorker.loading--;
+        this.up = true;
+        this.onmessage({ data: 'up' });
+      });
+    }
   }
   postMessage(message) {
     this.started.push(message);

@@ -1,0 +1,40 @@
+name: WORKER-START the programs' Workers start in every browser
+# tests/worker-start.mjs: pipelines of catalog programs, from a site with and without the isolation headers. Until app 531 WebKit lost about
+# half of the Workers without them, and a pipeline now and then gave nothing.
+on:
+  pull_request:
+    paths: ['sw.js', 'inkwasi*.js', 'tests/worker-start.mjs', '.github/workflows/worker-start.yml']
+  workflow_dispatch:
+    inputs:
+      rounds: { description: 'pipelines for each site', default: '60' }
+      ref: { description: 'another commit (the whole 40 characters) to test, to compare; empty: this tree', default: '' }
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: worker-start-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
+jobs:
+  start:
+    name: worker-start (${{ matrix.browser }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy: { fail-fast: false, matrix: { browser: [chromium, webkit] } }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        if: github.event.inputs.ref != ''
+        with: { ref: '${{ github.event.inputs.ref }}', path: other }
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: Playwright 1.65.1
+        timeout-minutes: 12
+        uses: ./.github/actions/playwright
+        with:
+          browsers: ${{ matrix.browser }}
+      - name: Pipelines
+        timeout-minutes: 18
+        env: { BROWSER: '${{ matrix.browser }}', ROUNDS: "${{ github.event.inputs.rounds || '60' }}" }
+        run: |
+          if [ -d other ]; then mv other "$RUNNER_TEMP/other"; export TREE="$RUNNER_TEMP/other"; fi
+          timeout 1000 node tests/worker-start.mjs | tee ws.log; [ "${PIPESTATUS[0]}" = 0 ]
+      - name: Summary
+        if: always()
+        run: sed -n '/=== SUMMARY ===/,$p' ws.log | tee -a "$GITHUB_STEP_SUMMARY"

@@ -15,14 +15,24 @@ const MAX_RUNS = 8;
 /** A message of a program Worker, for the program it runs now: 'up' = its file is loaded (SW-SWITCH); 'call' = a Linux call waits in the
  *  shared memory; a number = CALL-LESS: a Linux fd to close, nobody waits for the answer. */
 function toProgram(w, m) {
-  if (m === 'up') w.up = true;
-  else if (m === 'call') w.prog?.wake?.();
+  if (m === 'up') {
+    w.up = true;
+    w.loaded?.();
+  } else if (m === 'call') w.prog?.wake?.();
   else if (typeof m === 'number') w.prog?.closeFd(m);
   else w.prog?.onMessage(m);
 }
 
-/** A program Worker (inkwasi-worker.js) whose messages go to the program it runs now (w.prog). */
-async function newWorker(workerUrl) {
+/** WORKER-START: from a site that does not send the isolation headers itself (GitHub Pages: sw.js adds them), WebKit lets only one of the
+ *  module Workers that load together live; the others end with an error ("blocked by Cross-Origin-Embedder-Policy"). A program and its spare
+ *  Worker, or two programs of a pipeline, are such. So after the first such error the Workers of this page load one after the other. */
+async function newWorker(srv) {
+  const before = srv.loading;
+  let loaded;
+  srv.loading = new Promise((f) => (loaded = f));
+  if (srv.oneByOne) await before;
+  setTimeout(loaded, 1000); // a Worker that was stopped while it loaded says nothing
+  const { workerUrl } = srv;
   let w;
   if (isNode) {
     if (!nodeWorker) nodeWorker = (await import('node:worker_threads')).Worker;
@@ -40,10 +50,13 @@ async function newWorker(workerUrl) {
     w.onerror = (e) => {
       if (e && e.preventDefault) e.preventDefault();
       w.dead = true;
+      if (!w.up) srv.oneByOne = true;
+      loaded();
       if (w.prog)
         w.prog.onMessage({ type: 'done', code: 134, dead: true, why: (e && (e.message || e.filename)) || 'error' });
     };
   }
+  w.loaded = loaded;
   w.prog = null;
   return w;
 }
@@ -82,7 +95,7 @@ export async function runShared(prog, start, srv) {
     } catch {}
     w = srv.idle.pop();
   }
-  if (!w) w = await newWorker(srv.workerUrl);
+  if (!w) w = await newWorker(srv);
   if (prog.ended) {
     srv.idle.push(w);
     return;
@@ -91,7 +104,7 @@ export async function runShared(prog, start, srv) {
   prog.runner = w;
   prog.step = 'worker';
   if (!srv.idle.length)
-    newWorker(srv.workerUrl).then(
+    newWorker(srv).then(
       (x) => {
         if (srv.closed || srv.idle.length >= 2) x.terminate();
         else if (!x.dead) srv.idle.push(x);
