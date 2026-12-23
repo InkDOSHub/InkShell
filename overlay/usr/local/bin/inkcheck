@@ -230,6 +230,7 @@ dev="$DEVICE"; ram=$(awk '/^MemTotal/ { print int($2 / 1024) }' /proc/meminfo 2>
 DEVSTR="${dev:+$dev, }$(uname -srm), RAM ${ram:-?} MB"
 echo "inkcheck: $(date -u '+%Y-%m-%d %H:%M UTC'), $DEVSTR"
 [ -s /run/inksoc-hostmem ] && echo "  host (XEOS-MEM2): $(head -c 200 /run/inksoc-hostmem)" # XeOS shares device RAM + memory pressure
+[ -s /run/inksoc-wasi-up ] && echo "  $(head -c 200 /run/inksoc-wasi-up)" # WORKER-START: Workers that did not start, who isolates the page
 if [ $MODE = after ]; then
   echo "inkcheck --after: what survived the reload"
   run_step 1 "marker" a_marker 20

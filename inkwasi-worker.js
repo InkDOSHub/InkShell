@@ -14,10 +14,11 @@ import { runModule, parseInfo, Exit } from './wasi.js?v=70';
 
 const node =
   typeof process !== 'undefined' && !!(process.versions && process.versions.node) && typeof self === 'undefined';
-const wt = node ? await import('node:worker_threads') : null;
+const wt = node ? process.getBuiltinModule('node:worker_threads') : null; // no await here: inkwasi-start.js counts on it
 const post = (m) => (node ? wt.parentPort.postMessage(m) : self.postMessage(m));
 const onMsg = (f) => (node ? wt.parentPort.on('message', f) : (self.onmessage = (e) => f(e.data)));
 
+post('up'); // SW-SWITCH (inkwasi-run.js)
 onMsg(async (m) => {
   const ctl = new Int32Array(m.sab, 0, 8),
     f64 = new Float64Array(m.sab, 32, 7),

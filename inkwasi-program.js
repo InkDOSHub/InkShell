@@ -1,7 +1,7 @@
 // A running program of inkwasi.js: its Linux processes, its calls, its Worker and how it ends.
 import { profEnd, profOfWorker } from './inkwasi-prof.js?v=1';
-import { reusable, runShared } from './inkwasi-run.js?v=3';
-import { runViaServiceWorker } from './inkwasi-sw.js?v=5';
+import { reusable, runShared } from './inkwasi-run.js?v=5';
+import { runViaServiceWorker } from './inkwasi-sw.js?v=6';
 
 /** A program: its main process and the forks it drives. */
 export class Program {
@@ -194,10 +194,19 @@ export class Program {
     // never ran: start it again. CATUP-RETRY (catup-page [CI-WebKit], 3 of 30 red): right after a catalog upgrade (a 9 MB fetch +
     // compile) WebKit refuses module Workers for a moment ("Importing a module script failed"); 50/100 ms retries all fell in that
     // moment, so the waits grow: 200 ms, 800 ms, 2 s (3 retries)
-    if ((m.dead || m.code === -1) && !this.calls && this.tries < 3 && !srv.closed) {
+    const never = (m.dead || m.code === -1) && !this.calls && !srv.closed;
+    if (never && this.tries < 3) {
       this.tries++;
       srv.stats.restarts = (srv.stats.restarts || 0) + 1;
+      srv.opts.onLost?.();
       setTimeout(() => this.launch(), [200, 800, 2000][this.tries - 1]);
+      return;
+    }
+    // said aloud: in a pipeline nobody sees the exit code, and an empty answer looks like a right one
+    if (never) {
+      srv.stats.gaveUp = (srv.stats.gaveUp || 0) + 1;
+      srv.opts.onLost?.();
+      this.fail(`inkwasi: the browser did not start this program (${m.why || 'no reason given'})`, 134);
       return;
     }
     this.request(this.pid, 231, [m.code || 134]);

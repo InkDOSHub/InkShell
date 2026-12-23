@@ -16,8 +16,9 @@
    stubs: apk downloads in the guest, as before). */
 import { checkSupport, formatProfile } from './vendor/unkernel/web.mjs?v=13';
 // also used by the uk-*.js files: named here too, so the browser asks for all of them at once (not one more round trip later)
-import './gcprobe.js?v=16';
-import './relaymux.js?v=3';
+import './gcprobe.js?v=17';
+import './relaymux.js?v=4';
+import './uk-worker-text.js?v=1';
 import {
   planSwap,
   planData,
@@ -31,9 +32,9 @@ import { PATH, noSupport, TESTPAGE, pageYields, GFXTEST, mirrorFetch, UK_VERSION
 import { mountFolder, fileJob } from './uk-files.js?v=8';
 import { rememberGraphics, shaderErrors, watchPipelines, setUpVulkan, startWindows } from './uk-graphics.js?v=10';
 import { findDistro, bootKernel } from './uk-kernel.js?v=8';
-import { makeStepProf, startGcProbe, chooseTailCalls, hostMemory, putGfxtest } from './uk-measure.js?v=6';
-import { storeSend, storeDo, setUpPrograms, keptModules, keepFiles, storePump } from './uk-programs.js?v=22';
-import { askTokenEarly, chooseRelay } from './uk-relay.js?v=2';
+import { makeStepProf, startGcProbe, chooseTailCalls, hostMemory, putGfxtest } from './uk-measure.js?v=7';
+import { storeSend, storeDo, setUpPrograms, keptModules, keepFiles, storePump } from './uk-programs.js?v=24';
+import { askTokenEarly, chooseRelay } from './uk-relay.js?v=3';
 import { offerSavedSession, loadSavedSession, snapDrop, tellRestored, saveOnLeaving } from './uk-session.js?v=7';
 
 const BUILD = (/v=(\d+)/.exec(import.meta.url) || [])[1] || '?';
@@ -575,5 +576,5 @@ function diskError(host, i, e) {
 }
 
 // what app.js and the tests take from here
-export { relayFromQuery, pickRelay, relayWithToken, tokenizeRelays, relayLabel } from './uk-relay.js?v=2';
+export { relayFromQuery, pickRelay, relayWithToken, tokenizeRelays, relayLabel } from './uk-relay.js?v=3';
 export { swapFailNotice, dataLostNotice } from './uk-disk.js?v=8';
