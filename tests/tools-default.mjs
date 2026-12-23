@@ -57,6 +57,12 @@ const sed = await sh(
   `printf 'foo bar\\n' | sed 's/\\bfoo\\b/X/'; printf '1\\n2\\n3\\n' | sed '1,2c t'; echo ax | sed '/x/{s/a/b/}'`,
 );
 ok(sed.out === 'X bar\nt\n3\nbx', "sed = Alpine's, also with the catalog's uutils sed installed");
+// apk looks each name up with awk, many times: with the catalog's awk there, making the 12 programs ready took 7.4 s, not 2 s
+const inApk = await sh(
+  `cp /usr/local/bin/awk /tmp/awk.real; printf '#!/bin/sh\necho x >> /tmp/awk.calls\nexec /tmp/awk.real "$@"\n' > /usr/local/bin/awk; ` +
+    `awk 1 /dev/null; wc -l < /tmp/awk.calls; apk info onetrue-awk | head -1; wc -l < /tmp/awk.calls; mv /tmp/awk.real /usr/local/bin/awk`,
+);
+ok(/^1\nonetrue-awk \[wasm\].*\n1$/.test(inApk.out), 'apk itself does not start the WebAssembly awk');
 const pipe = await sh(
   `awk 'BEGIN { print "x" > "/dev/stderr"; print "y" > "/dev/null"; "echo z" | getline a; print a; system("echo s") }'`,
 );

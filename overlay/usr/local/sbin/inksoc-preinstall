@@ -16,17 +16,22 @@ warm() {
     /usr/local/bin/$t "$@" > /dev/null 2>&1 < /dev/null || { /usr/local/bin/apk del -q $p > /dev/null 2>&1 < /dev/null; return 1; }
   done
 }
+need=
 for n in onetrue-awk diffutils git python3 jq sqlite bash nano make file xz zip; do
-  grep -qx "$n" $M 2>/dev/null && continue
-  # someone's apk runs: wait for it, at most about 90 s in all, then next boot. It used to stop here at once, so a program that
-  # installed itself in the first seconds (FIRST-USE) left git, nano, jq... out until the next boot
-  while pgrep -f '/usr/local/bin/apk (add|del|upgrade|fix)' > /dev/null 2>&1; do
-    i=$((i + 1)); [ $i -le 45 ] || exit 0; sleep 2
-  done
-  if [ ! -f "$DB/$n" ]; then
-    INKSOC_MIRROR_ONLY=1 /usr/local/bin/apk add -q "$n" > /dev/null 2>&1 < /dev/null
-    [ -f "$DB/$n" ] && warm $n
-  fi
+  grep -qx "$n" $M 2>/dev/null || need="$need $n"
+done
+[ "$need" ] || exit 0
+# someone's apk runs: wait for it, at most about 90 s, then next boot. It used to stop here at once, so a program that installed
+# itself in the first seconds (FIRST-USE) left git, nano, jq... out until the next boot
+while pgrep -f '/usr/local/bin/apk (add|del|upgrade|fix)' > /dev/null 2>&1; do
+  i=$((i + 1)); [ $i -le 45 ] || exit 0; sleep 2
+done
+# all in one call: 2.0 s, one call each 2.5 s (Chromium)
+new=
+for n in $need; do [ -f "$DB/$n" ] || new="$new $n"; done
+[ "$new" ] && INKSOC_MIRROR_ONLY=1 /usr/local/bin/apk add -q $new > /dev/null 2>&1 < /dev/null
+for n in $need; do
+  [ -f "$DB/$n" ] && warm $n
   [ -f "$DB/$n" ] && echo "$n" >> $M # not in the mirror (yet): tried again next boot
 done
 exit 0

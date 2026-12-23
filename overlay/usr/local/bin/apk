@@ -13,6 +13,8 @@
 # - "apk add --all-wasm" installs every catalog program (item ALLWASM): one after another, a failed one does
 #   not stop the rest; ends with a count and the names that failed (run it again to retry only those).
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+# TOOLS-DEFAULT: many tiny awk calls here (each name is looked up in the catalog): the awk that starts fastest, not the catalog's
+if [ -x /usr/bin/mawk ]; then awk() { /usr/bin/mawk "$@"; }; else awk() { /bin/busybox awk "$@"; }; fi
 APK=/sbin/apk; [ -x $APK ] || APK=/usr/sbin/apk
 [ -n "$INKSOC_APK" ] && APK=$INKSOC_APK # item B3: tests point this at a fake apk
 CATS=${INKSOC_CATS:-"/etc/inksoc/wasm-catalog.local /etc/inksoc/wasm-catalog"} # INKSOC_CATS, INKSOC_WASM_DB: tests only
