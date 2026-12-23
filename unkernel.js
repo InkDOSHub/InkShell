@@ -355,14 +355,14 @@ function kernelUp(host, start) {
 }
 
 function tellKernelUp(host, start) {
+  host.info.engine = start.engine;
   if (start.engine === 'jit2')
     fetch('vendor/unkernel-jit2/VERSION?v=3')
       .then((r) => r.text())
       .then((v) => {
         host.info.jit2 = v.trim();
-        host.dim('[uk] jit2 ' + v.trim());
       })
-      .catch(() => host.dim('[uk] jit2'));
+      .catch(() => {});
   host.info.bootStep = 'kernel up';
   host.info.vm = host.vm;
   host.info.vk = host.query.get('vk') === '1';

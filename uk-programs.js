@@ -24,6 +24,14 @@ async function mirrorList() {
 /* item OFFLINE1: after a good start, ask sw.js to keep the big versioned files (on a first visit the page was not
    under the service worker yet when they were fetched); next starts and offline starts read them from this browser */
 export async function keepFiles(engine, shaKeep) {
+  // JIT2-ON: the kernel of the engine that is not used any more leaves the browser (13 MB); not when the address asks for an
+  // engine (a test, the lab): the normal page would download its own again
+  if (!/[?&]jit2=/.test(location.search))
+    try {
+      const files = await caches.open('inkshell-files-1'),
+        other = kernelUrl(engine === 'jit2' ? 'jit1' : 'jit2');
+      await files.delete(other.href);
+    } catch (e) {}
   try {
     const { WORKER_URL } = await loadBridge();
     // the scripts and styles of this page too: the first visit loads them before the service worker answers for the page

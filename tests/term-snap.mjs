@@ -92,6 +92,16 @@ try {
   check(m.held && m.fileMB > 0, `left the screen: saved and held in ${m.ms} ms (snapshot + OPFS write): ${m.fileMB} MB file ${m.error}`);
   const t0 = Date.now();
   const UI = process.env.UI === '1';
+  if (process.env.OLD === '1') { // the session as app 526 and older saved it: without the name of the engine
+    await p.goto('http://localhost:8139/tests/wake-up.html'); // the same origin, without the page and without Linux
+    const had = await p.evaluate(async () => {
+      const root = await navigator.storage.getDirectory(), h = await (await root.getDirectoryHandle('inkshell-snap')).getFileHandle('snap.json');
+      const { kernel, ...rest } = JSON.parse(await (await h.getFile()).text());
+      const out = await h.createWritable(); await out.write(JSON.stringify(rest)); await out.close();
+      return kernel;
+    });
+    check(had === asked(Q), `the saved session loses the name of its engine, as an old one: ${had}`);
+  }
   await boot(UI ? '' : '&ukrestore=1', Q2);
   if (UI) { await p.waitForSelector('#snap-ask button[data-a="1"]', { timeout: 60000 }); await p.click('#snap-ask button[data-a="1"]', { timeout: 4000 }).catch(() => console.log('(the strip continued by itself after 5 s)')); } // QUIET-NOTICES: auto-continue
   await p.waitForFunction(() => !!w && window.__uk && (window.__uk.bootStep === 'kernel up' || /fail|error/i.test(String(window.__uk.bootStep))), null, { timeout: 240000, polling: 300 }).catch(() => {});

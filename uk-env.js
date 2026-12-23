@@ -19,7 +19,7 @@ export const DISTRO = new URL('vendor/unkernel/alpine.erofs.gz?v=3', location.hr
 // item JIT-BUILD/JIT2 (owner 21/12): ?jit2=1 boots vendor/unkernel-jit2/unkernel.wasm (built from upstream source + newer JIT,
 // tools/jit2/), ?jit2=0 the other one; without either, Settings > Danger zone > Engine, and without a choice there DEFAULT_ENGINE.
 // A saved session continues with the kernel that saved it (uk-session.js)
-const DEFAULT_ENGINE = 'jit1'; // changing it is the owner's decision
+const DEFAULT_ENGINE = 'jit2'; // since app 529; changing it is the owner's decision
 const KERNELS = { jit1: 'vendor/unkernel/unkernel.wasm?v=4', jit2: 'vendor/unkernel-jit2/unkernel.wasm?v=3' };
 export const engineAsked = (settings) => {
   const flag = new URLSearchParams(location.search).get('jit2');

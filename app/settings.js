@@ -252,11 +252,18 @@ function showData() {
   $('erase').disabled = false;
 }
 showData();
+let engineVersion = '';
+function showEngine() {
+  const ran = window.__uk && window.__uk.engine;
+  if (engineVersion)
+    $('engine-text').textContent = $('about-engine').textContent =
+      `Running now: unkernel ${engineVersion}${ran ? ', ' + ran.toUpperCase() : ''} (Alpine Linux aarch64).`;
+}
 fetch('vendor/unkernel/VERSION')
   .then((r) => r.text())
   .then((v) => {
-    $('engine-text').textContent = $('about-engine').textContent =
-      'Running now: unkernel ' + v.trim() + ' (Alpine Linux aarch64).';
+    engineVersion = v.trim();
+    showEngine();
   })
   .catch(() => {});
 $('start').onclick = () => {
@@ -272,6 +279,7 @@ const openSettings = () => {
   showMem();
   showMachine();
   showData();
+  showEngine();
   $('start').hidden = !!w;
   $('apply').hidden = !(w && dirty);
   $('panel').hidden = false;
@@ -325,6 +333,7 @@ function stop(save) {
   });
 }
 $('i').onclick = () => {
+  showEngine();
   $('panel').hidden = true;
   $('about').hidden = false;
 };
