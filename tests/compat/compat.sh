@@ -105,7 +105,10 @@ c os 'unix socket (python)' /usr/bin/python3 python3-native 'python3 -c "import 
 c os 'threads (python)' /usr/bin/python3 python3-native 'python3 -c "import threading;r=[];t=[threading.Thread(target=r.append,args=(i,)) for i in range(4)];[x.start() for x in t];[x.join() for x in t];assert len(r)==4"'
 c os '200 MB in one program' /usr/local/bin/python3 python3 'python3 -c "b=bytearray(200*1024*1024);b[-1]=1;print(len(b))" | grep -q 209715200'
 c os 'shared libraries (ldd)' ldd - 'ldd /bin/busybox | grep -q libc'
-c os 'terminal size (stty)' stty - '[ -t 0 ] || true; stty size </dev/tty 2>/dev/null | grep -qE "^[0-9]+ [0-9]+$"'
+# Without a terminal (a script run in the background) there is no size to ask for, on any Linux: not counted, not a fault.
+if (: < /dev/tty) 2>/dev/null; then
+  c os 'terminal size (stty)' stty - 'stty size </dev/tty 2>/dev/null | grep -qE "^[0-9]+ [0-9]+$"'
+else echo "os    SKIP terminal size (stty): this shell has no terminal"; fi
 c os 'package search (apk)' apk - 'apk search -q busybox | grep -q busybox'
 c os 'disk free (df)' df - 'df -k / | tail -n 1 | grep -qE "[0-9]+"'
 c os 'hostname' hostname - '[ -n "$(hostname)" ]'
