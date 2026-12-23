@@ -46,6 +46,8 @@ const DEFAULT_ENGINE = /DEFAULT_ENGINE = '(\w+)'/.exec(fs.readFileSync('uk-env.j
 const Q2 = process.env.Q2 || Q; // the engine of a continued session is the one that saved it
 const kernelOf = () => run('uname -v').then((s) => s.trim());
 const asked = (q) => (/jit2=1/.test(q) ? 'jit2' : /jit2=0/.test(q) ? 'jit1' : SET || DEFAULT_ENGINE);
+const idOf = (dir) => /Linux version [^\0]*? (#[0-9a-f]{12}) /.exec(fs.readFileSync(`vendor/${dir}/unkernel.wasm`).toString('latin1'))[1];
+const IDS = { jit1: idOf('unkernel'), jit2: idOf('unkernel-jit2') }; // what `uname -v` says in each engine
 let savedOn = '';
 const boot = async (extra, q = Q) => {
   await p.goto(`http://localhost:8139/index.html?engine=unkernel&${q}${extra}`);
@@ -57,7 +59,7 @@ try {
   await p.waitForTimeout(3000);
   await run("cd /tmp; export SNAPX=abc123; (i=0; while :; do i=$((i+1)); echo $i > /tmp/cnt; sleep 1; done) >/dev/null 2>&1 & true");
   savedOn = await kernelOf();
-  const ran = await p.evaluate(() => (__uk.jit2 ? 'jit2' : 'jit1'));
+  const ran = Object.keys(IDS).find((e) => savedOn.includes(IDS[e])) || `another one (${savedOn})`;
   check(ran === asked(Q), `the engine that ran is the one asked for (address ${Q}, Settings ${SET || 'no choice'}): ${ran}`);
   await p.waitForTimeout(5000);
   const c1 = +(await run('cat /tmp/cnt')).trim().split(/\s+/).pop();

@@ -336,6 +336,7 @@ function kernelUp(host, start) {
     () => programsReady(host, start, me, myLock),
     (e) => programsFailed(host, me, e),
   );
+  setupP.then(() => readEngineVersion(host, start));
   tellRestored(host, start);
   Promise.all([setupP, start.hubLine]).then(
     () => freshPrompt(host, start, me),
@@ -354,8 +355,8 @@ function kernelUp(host, start) {
   });
 }
 
-function tellKernelUp(host, start) {
-  host.info.engine = start.engine;
+// for the tests; after the programs are set up, so that it does not take a connection from the start
+function readEngineVersion(host, start) {
   if (start.engine === 'jit2')
     fetch('vendor/unkernel-jit2/VERSION?v=3')
       .then((r) => r.text())
@@ -363,6 +364,10 @@ function tellKernelUp(host, start) {
         host.info.jit2 = v.trim();
       })
       .catch(() => {});
+}
+
+function tellKernelUp(host, start) {
+  host.info.engine = start.engine;
   host.info.bootStep = 'kernel up';
   host.info.vm = host.vm;
   host.info.vk = host.query.get('vk') === '1';

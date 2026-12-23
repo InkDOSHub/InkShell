@@ -123,7 +123,8 @@ try {
   await p.evaluate(() => { if (!w) $('start').click(); }).catch(() => {});
   // the prompt (the console is a shell, no login): Alpine on unkernel prints "~ ⇒ "; also accept $ and #
   const ok = await until(/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m, 180000); // a line ending in the prompt (a notice may follow it)
-  await p.waitForTimeout(3000); const k = await p.evaluate(() => (window.__uk && window.__uk.jit2) || '');
+  if (engine === 'jit2') await p.waitForFunction(() => window.__uk && window.__uk.jit2, null, { timeout: 60000 }).catch(() => {});
+  const k = await p.evaluate(() => (window.__uk && window.__uk.jit2) || '');
   check(ok && /\+\d+p /.test(k) === (engine === 'jit2') && kernels[engine] > 0 && !kernels[other], `the engine that ran is ${engine}, and the other kernel is not downloaded`, `requests ${JSON.stringify(kernels)}, window.__uk.jit2 '${k}'`);
   promptMs = Date.now() - t0;
   check(ok, 'default page (no ?engine) boots Alpine on unkernel to a shell prompt');
