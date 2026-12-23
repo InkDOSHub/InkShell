@@ -100,18 +100,11 @@ export function swapFailNotice(err, plan, memMB) {
 export function dataLostNotice(log) {
   const why = log.replace(/^.*persistently: /, '');
   if (/^DataDiskFormatError: /.test(why)) {
-    // a move that was cut off at its end, and that an older page noted as done: without the note the next start looks again
-    const cut = /unfinished copy \(migrated\)/.test(why);
-    if (cut)
-      try {
-        localStorage.removeItem('inksoc-data-backend');
-      } catch (e) {}
     return {
       why,
       text:
         'Your saved disk (/data) could not be read. Nothing was deleted: its files are kept as they were. ' +
         'This session runs in memory: changes made now are NOT saved and your installed programs are missing. ' +
-        (cut ? 'Its move to faster storage was cut off: reload this page once, and Linux tries to finish it. ' : '') +
         'Reason: ' +
         why.replace(/^\w+: /, '').slice(0, 200),
     };
@@ -124,6 +117,16 @@ export function dataLostNotice(log) {
       '). ' +
       'Changes made now are NOT saved and your installed programs are missing. Close other InkShell tabs and reload this page.',
   };
+}
+
+/* item MOVE-CUT: the disk was refused as "an unfinished copy". When its move was cut off and the whole old disk is still in
+   IndexedDB, the next start can move it again (datamove-worker.js): it must not find the note that the move is done. */
+export async function moveCutNotice() {
+  const { dataDiskInfo } = await import('./vendor/unkernel/web.mjs?v=13');
+  const old = await dataDiskInfo();
+  if (old.fencedFor !== 'migrating' || !(old.blocks > 0)) return '';
+  localStorage.removeItem('inksoc-data-backend');
+  return 'Its move to faster storage was cut off, and the old copy is still here: reload this page once to get your files back.';
 }
 
 /* item DATA-OPFS2: true = /data lives in OPFS (kwdisk/kwdata-v1). A saved IndexedDB disk is moved there first with the SDK's
