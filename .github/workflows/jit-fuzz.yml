@@ -83,7 +83,11 @@ jobs:
         with: { name: wasm, path: wasm }
       - run: |
           mkdir -p "$FUZZ_SRC/out" && cp wasm/* "$FUZZ_SRC/out/"
-          npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit
+      - name: Playwright 1.65.1 (WebKit)
+        timeout-minutes: 12
+        uses: ./.github/actions/playwright
+        with:
+          browsers: webkit
       - name: Planted bugs
         run: |
           set -o pipefail

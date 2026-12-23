@@ -27,7 +27,8 @@ now() {
 }
 base=0
 if [ "$ck" = py ]; then base=999999; for i in 1 2 3; do s=$(now); e=$(now); [ $((e - s)) -lt $base ] && base=$((e - s)); done; fi
-have() { command -v "$1" >/dev/null 2>&1; }
+# (a program that would only install itself now, /usr/lib/kw/bin on InkShell, is not there yet: its download is not the step's time)
+have() { case $(command -v "$1" 2>/dev/null) in ''|/usr/lib/kw/bin/*) return 1 ;; esac; }
 host=other; [ -d /usr/lib/inksoc ] && host=inkshell
 [ -n "$TERM_PROGRAM" ] && host=$TERM_PROGRAM
 case $(uname -s 2>/dev/null) in Darwin) [ "$host" = other ] && host=apple ;; esac

@@ -5,10 +5,14 @@
 # (.preinstalled keeps the names done). Run by the page when the terminal has been quiet 15 s, before the catalog refresh.
 DB=/var/lib/inksoc-wasm; M=$DB/.preinstalled
 [ -s /run/inksoc-mirror/list ] || exit 0
-mkdir -p $DB
+mkdir -p $DB; i=0
 for n in git python3 jq sqlite bash nano make file xz zip; do
   grep -qx "$n" $M 2>/dev/null && continue
-  pgrep -f '/usr/local/bin/apk (add|del|upgrade|fix)' > /dev/null 2>&1 && exit 0 # someone's apk runs: next quiet moment / boot
+  # someone's apk runs: wait for it, at most about 90 s in all, then next boot. It used to stop here at once, so a program that
+  # installed itself in the first seconds (FIRST-USE) left git, nano, jq... out until the next boot
+  while pgrep -f '/usr/local/bin/apk (add|del|upgrade|fix)' > /dev/null 2>&1; do
+    i=$((i + 1)); [ $i -le 45 ] || exit 0; sleep 2
+  done
   [ -f "$DB/$n" ] || INKSOC_MIRROR_ONLY=1 /usr/local/bin/apk add -q "$n" > /dev/null 2>&1 < /dev/null
   [ -f "$DB/$n" ] && echo "$n" >> $M # not in the mirror (yet): tried again next boot
 done
