@@ -1703,9 +1703,10 @@ static API VkResult CALL kw_vkCreateBuffer(VkDevice dh, const VkBufferCreateInfo
 	b->id = link_id(d->link);
 	b->size = ci->size;
 	b->usage = ci->usage;
-	struct jb j = {0};
-	jb_printf(&j, "{\"op\":\"vkCreateBuffer\",\"id\":%u,\"size\":%llu,\"usage\":%u}", b->id, (unsigned long long)ci->size, ci->usage);
-	send_msg(d, &j, NULL, 0);
+	/* InkShell VK-LOST-HANG: the host makes the buffer when it gets its memory
+	 * (kw_vkBindBufferMemory). A VkBuffer has no memory of its own: the CTS
+	 * makes 2048 of 16 MiB and never binds them, and the browser's GPU
+	 * process died of the 32 GiB (every Vulkan device lost with it) */
 	pthread_mutex_lock(&d->mu);
 	b->next = d->buffers;
 	if (d->buffers)
@@ -1732,7 +1733,8 @@ static API void CALL kw_vkDestroyBuffer(VkDevice dh, VkBuffer bh, const VkAlloca
 	if (b->next)
 		b->next->prev = b->prev;
 	pthread_mutex_unlock(&d->mu);
-	destroy_id(d, b->id);
+	if (b->made)
+		destroy_id(d, b->id);
 	free(b);
 }
 
@@ -1750,6 +1752,12 @@ static API VkResult CALL kw_vkBindBufferMemory(VkDevice dh, VkBuffer bh, VkDevic
 	struct kw_device *d = DEV(dh);
 	struct kw_buffer *b = HANDLE(struct kw_buffer, bh);
 	struct kw_memory *m = HANDLE(struct kw_memory, mh);
+	if (!b->made) { /* before b->mem: a flush sends only to buffers with memory */
+		b->made = 1;
+		struct jb j = {0};
+		jb_printf(&j, "{\"op\":\"vkCreateBuffer\",\"id\":%u,\"size\":%llu,\"usage\":%u}", b->id, (unsigned long long)b->size, b->usage);
+		send_msg(d, &j, NULL, 0);
+	}
 	pthread_mutex_lock(&d->mu);
 	b->mem = m;
 	b->offset = off;
@@ -2127,6 +2135,7 @@ static API VkResult CALL kw_vkCreateDescriptorSetLayout(VkDevice dh, const VkDes
 		o->b[i].dyn = ndyn;
 		if (o->b[i].type == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC || o->b[i].type == VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC)
 			ndyn += o->b[i].count;
+		o->ndyn = ndyn;
 	}
 	struct jb j = {0};
 	jb_printf(&j, "{\"op\":\"vkCreateDescriptorSetLayout\",\"id\":%u,\"flags\":%u,\"bindings\":[", o->id, ci->flags);
@@ -3622,11 +3631,11 @@ static uint32_t *rec(VkCommandBuffer c, uint16_t op, uint32_t len)
 	struct kw_cmdbuf *cb = CB(c);
 	bin_close(cb);
 	uint32_t pad = (len + 3) & ~3u;
-	uint8_t *h = jb_room(&cb->cmds, 8 + pad);
+	uint8_t *h = jb_room_fast(&cb->cmds, 8 + pad);
 	uint32_t w0 = op;
 	memcpy(h, &w0, 4);
 	memcpy(h + 4, &len, 4);
-	if (pad > len)
+	if (__builtin_expect(pad > len, 0))
 		memset(h + 8 + len, 0, pad - len);
 	return (uint32_t *)(void *)(h + 8); /* 4-aligned: malloc'd, records are whole words */
 }
@@ -3707,11 +3716,11 @@ static void mark_written(VkCommandBuffer c, int bp)
 	cb->mark_ver[bp] = cb->state_ver[bp];
 	cb->mark_gen[bp] = kw_dset_gen;
 	cb->mark_pipe[bp] = p;
-	for (int s = 0; s < KW_MAX_SETS; s++) {
+	uint32_t todo = all ? (1u << KW_MAX_SETS) - 1 : cb->set_dirty[bp];
+	cb->set_dirty[bp] = 0;
+	for (; todo; todo &= todo - 1) {
+		int s = __builtin_ctz(todo);
 		struct kw_dset *ds = cb->sets[bp][s];
-		if (!all && cb->set_mark[bp][s] == cb->set_ver[bp][s])
-			continue;
-		cb->set_mark[bp][s] = cb->set_ver[bp][s];
 		if (!ds)
 			continue;
 		for (size_t k = 0; k < ds->nslots; k++) {
@@ -3745,7 +3754,7 @@ static API void CALL kw_vkCmdBindDescriptorSets(VkCommandBuffer c, VkPipelineBin
 		w[3] = n;
 		w[4] = ndyn;
 		if (ndyn)
-			memcpy(w + 5 + n, dyn, 4 * ndyn);
+			kw_copy_words(w + 5 + n, dyn, ndyn);
 	} else {
 		b = cmd(c, "vkCmdBindDescriptorSets");
 		JU(b, ",\"pipelineBindPoint\":", bp);
@@ -3764,13 +3773,8 @@ static API void CALL kw_vkCmdBindDescriptorSets(VkCommandBuffer c, VkPipelineBin
 			jb_u64(b, s ? s->id : 0);
 		}
 		uint32_t nd = 0;
-		if (s && s->layout && s->layout->n) {
-			const struct kw_dsl_binding *lb = &s->layout->b[s->layout->n - 1];
-			nd = lb->dyn + (lb->type == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC ||
-						lb->type == VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC
-					? lb->count
-					: 0);
-		}
+		if (s && s->layout)
+			nd = s->layout->ndyn;
 		uint32_t have = di < ndyn ? ndyn - di : 0;
 		if (have > nd)
 			have = nd;
@@ -3778,13 +3782,12 @@ static API void CALL kw_vkCmdBindDescriptorSets(VkCommandBuffer c, VkPipelineBin
 			struct kw_cmdbuf *cb = CB(c);
 			uint32_t keep = have < KW_MAX_DYN ? have : KW_MAX_DYN; /* past KW_MAX_DYN: whole buffers */
 			if (cb->sets[bp][first + i] != s || cb->ndyn[bp][first + i] != keep ||
-			    (keep && memcmp(cb->dyn[bp][first + i], dyn + di, keep * sizeof *dyn))) {
+			    !kw_same_words(cb->dyn[bp][first + i], dyn + di, keep)) {
 				cb->sets[bp][first + i] = s;
-				if (keep)
-					memcpy(cb->dyn[bp][first + i], dyn + di, keep * sizeof *dyn);
+				kw_copy_words(cb->dyn[bp][first + i], dyn + di, keep);
 				cb->ndyn[bp][first + i] = keep;
 				cb->state_ver[bp]++;
-				cb->set_ver[bp][first + i]++;
+				cb->set_dirty[bp] |= 1u << (first + i);
 			}
 		} else if (s) /* another bind point: mark them all now */
 			for (size_t k = 0; k < s->nslots; k++) {
@@ -3867,7 +3870,7 @@ static API void CALL kw_vkCmdSetScissor(VkCommandBuffer c, uint32_t first, uint3
 		uint32_t *w = rec(c, KB_SCISSOR, 8 + 16 * n);
 		w[0] = first;
 		w[1] = n;
-		memcpy(w + 2, r, 16 * (size_t)n);
+		kw_copy_words(w + 2, (const uint32_t *)(const void *)r, 4 * n);
 		return;
 	}
 	struct jb *b = cmd(c, "vkCmdSetScissor");

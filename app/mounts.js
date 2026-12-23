@@ -152,7 +152,7 @@ async function mntRemember(dir) {
 }
 let mntRestored = false;
 async function mntRestore() {
-  if (mntRestored) return;
+  if (mntRestored || LAB) return; // the lab opens none of the owner's folders
   mntRestored = true;
   const list = (await mntDb('readonly', (st) => st.get('list'))) || [];
   for (const dir of list) {
