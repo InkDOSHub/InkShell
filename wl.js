@@ -503,6 +503,34 @@ function makeLayer(onClose) {
   };
 }
 
+// One second of the renderer's counters, per frame. A window's frame is one present: the engine counts it in `presents`, and in
+// `externalPresents` too when it goes to a window, so adding the two would show twice the real frames per second (DEMO-FIX).
+export function meterRow(now, prev, seconds) {
+  const d = (k) => (now[k] || 0) - (prev[k] || 0),
+    frames = d('presents'),
+    perFrame = (k, unit = 1) => d(k) / Math.max(1, frames) / unit;
+  return {
+    fps: +(frames / seconds).toFixed(1),
+    msgsPerFrame: Math.round(perFrame('messages')),
+    submitsPerFrame: +perFrame('submits').toFixed(1),
+    drawsPerFrame: Math.round(perFrame('draws')),
+    kbPerFrame: Math.round(perFrame('bytesWritten', 1024)),
+    kbReadPerFrame: Math.round(perFrame('bytesRead', 1024)),
+    encodeMsPerS: Math.round(d('encodeMs') / seconds),
+    parseMsPerS: Math.round(d('parseMs') / seconds),
+    translations: d('translations'),
+    pipelines: d('pipelines'),
+  };
+}
+
+// the meter's two lines under the windows; empty while nothing is drawn
+export function meterText(m) {
+  if (!m.fps && !m.msgsPerFrame) return '';
+  const calls = `vk ${m.fps} fps · ${m.msgsPerFrame} msgs/frame · ${m.submitsPerFrame} submits · ${m.drawsPerFrame} draws`;
+  const bytes = `${m.kbPerFrame} KB in, ${m.kbReadPerFrame} KB out /frame · page work ${m.encodeMsPerS + m.parseMsPerS} ms/s`;
+  return calls + '\n' + bytes + (m.translations ? ` · +${m.translations} shaders` : '');
+}
+
 // listen for the relay; returns stop(), or null without vsock or shm
 export function attachWayland(vm, { log = () => {}, base = location.href, ext = true } = {}) {
   if (!vm.vsock || !vm.shm) return null;
@@ -575,43 +603,8 @@ export function attachWayland(vm, { log = () => {}, base = location.href, ext = 
         if (!r || !layer) return;
         const now = performance.now();
         if (prev) {
-          const s = (now - pt) / 1000,
-            d = (k) => (r[k] || 0) - (prev[k] || 0),
-            f = Math.max(1, d('presents') + d('externalPresents'));
-          const fps = (d('presents') + d('externalPresents')) / s;
-          stats.meter = {
-            fps: +fps.toFixed(1),
-            msgsPerFrame: Math.round(d('messages') / f),
-            submitsPerFrame: +(d('submits') / f).toFixed(1),
-            drawsPerFrame: Math.round(d('draws') / f),
-            kbPerFrame: Math.round(d('bytesWritten') / f / 1024),
-            kbReadPerFrame: Math.round(d('bytesRead') / f / 1024),
-            encodeMsPerS: Math.round(d('encodeMs') / s),
-            parseMsPerS: Math.round(d('parseMs') / s),
-            translations: d('translations'),
-            pipelines: d('pipelines'),
-          };
-          const m = stats.meter;
-          layer.meter(
-            fps || m.msgsPerFrame
-              ? 'vk ' +
-                  m.fps +
-                  ' fps · ' +
-                  m.msgsPerFrame +
-                  ' msgs/frame · ' +
-                  m.submitsPerFrame +
-                  ' submits · ' +
-                  m.drawsPerFrame +
-                  ' draws\n' +
-                  m.kbPerFrame +
-                  ' KB in, ' +
-                  m.kbReadPerFrame +
-                  ' KB out /frame · page work ' +
-                  (m.encodeMsPerS + m.parseMsPerS) +
-                  ' ms/s' +
-                  (m.translations ? ' · +' + m.translations + ' shaders' : '')
-              : '',
-          );
+          stats.meter = meterRow(r, prev, (now - pt) / 1000);
+          layer.meter(meterText(stats.meter));
         }
         prev = { ...r };
         pt = now;
