@@ -496,6 +496,35 @@ async function failures() {
       ];
     },
   );
+  await check('a Worker whose file never comes is replaced after 5 s, the spare one with it', async () => {
+    const bridge = new Bridge();
+    FakeWorker.silent = 2;
+    const { guest, worker } = await bridge.start();
+    const spare = FakeWorker.made.at(-1);
+    await later(4999);
+    const before = worker.ended;
+    await later(1);
+    await later(200);
+    const again = await until(() => bridge.workerOf(guest));
+    await again.exit(4);
+    return [
+      [before, worker.ended, spare.ended, again !== worker && again !== spare, guest.exit, bridge.stats.restarts],
+      [false, true, true, true, 4, 1],
+    ];
+  });
+  await check("a program that makes calls is left alone, also when 'up' was not read", async () => {
+    const bridge = new Bridge();
+    FakeWorker.silent = 2;
+    const { guest, worker } = await bridge.start();
+    await worker.call(39);
+    await later(5000);
+    const ended = worker.ended;
+    await worker.exit(3);
+    return [
+      [ended, guest.exit, bridge.stats.restarts || 0],
+      [false, 3, 0],
+    ];
+  });
   await check('a program that starts at the second try runs as always', async () => {
     const bridge = new Bridge();
     const ends = [];

@@ -56,7 +56,8 @@ function watchStart(prog, w, srv) {
   const ms = UP_MS[prog.tries];
   if (w.up || !ms) return;
   setTimeout(() => {
-    if (w.up || w.dead || w.prog !== prog || prog.ended) return;
+    // calls: the host can answer the first call before it reads 'up' (a page that was frozen meanwhile): that program runs
+    if (w.up || prog.calls || w.dead || w.prog !== prog || prog.ended) return;
     for (const x of srv.idle)
       if (!x.up) {
         x.dead = true;

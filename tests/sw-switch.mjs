@@ -10,7 +10,7 @@ import { REAL_HEADERS, mustBeIsolated } from './real-headers.mjs';
 const pw = await import(process.env.PW || 'playwright');
 const NAME = process.env.BROWSER === 'webkit' ? 'webkit' : 'chromium',
   N = +(process.env.ROUNDS || 4),
-  LIMIT = 15;
+  LIMIT = 10;
 const OLD = path.resolve(process.env.OLD_ROOT),
   NEW = path.resolve(process.env.NEW_ROOT || '.');
 const TYPES = {
@@ -85,7 +85,7 @@ try {
       p = await c.newPage();
     await p.goto(URL0);
     await started(p, verOf(OLD));
-    await p.waitForTimeout(6000);
+    await p.waitForTimeout(5000);
     root = NEW;
     return { c, p };
   };
