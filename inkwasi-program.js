@@ -1,7 +1,7 @@
 // A running program of inkwasi.js: its Linux processes, its calls, its Worker and how it ends.
 import { profEnd, profOfWorker } from './inkwasi-prof.js?v=1';
-import { reusable, runShared } from './inkwasi-run.js?v=1';
-import { runViaServiceWorker } from './inkwasi-sw.js?v=1';
+import { reusable, runShared } from './inkwasi-run.js?v=2';
+import { runViaServiceWorker } from './inkwasi-sw.js?v=2';
 
 /** A program: its main process and the forks it drives. */
 export class Program {
@@ -14,6 +14,7 @@ export class Program {
     this.info = info;
     this.ended = false;
     this.runner = null;
+    this.wake = null; // ends the wait for the next call (inkwasi-run.js)
     this.calls = 0;
     this.exited = false;
     this.tries = 0;
@@ -80,6 +81,7 @@ export class Program {
   end() {
     if (this.ended) return;
     this.ended = true;
+    this.wake?.();
     if (this.pf) profEnd(this.srv, this.pf, this.calls, this.hio, this);
     // DASH-SPAWN: a pid may already be a new program's (a fork that ran execve)
     for (const p of this.links.keys()) if (this.srv.byPid.get(p) === this) this.srv.byPid.delete(p);

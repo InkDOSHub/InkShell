@@ -12,20 +12,23 @@ let nodeWorker = null; // node:worker_threads' Worker, loaded once
  *  Worker cleans up, and no other one can: Chromium has room for about 124 per page, then no program starts ("Cannot allocate Wasm memory"). */
 const MAX_RUNS = 8;
 
+/** A message of a program Worker, for the program it runs now: 'call' = a Linux call waits in the shared memory. */
+const toProgram = (w, m) => (m === 'call' ? w.prog?.wake?.() : w.prog?.onMessage(m));
+
 /** A program Worker (inkwasi-worker.js) whose messages go to the program it runs now (w.prog). */
 async function newWorker(workerUrl) {
   let w;
   if (isNode) {
     if (!nodeWorker) nodeWorker = (await import('node:worker_threads')).Worker;
     w = new nodeWorker(workerUrl);
-    w.on('message', (m) => w.prog && w.prog.onMessage(m));
+    w.on('message', (m) => toProgram(w, m));
     w.on('error', () => {
       w.dead = true;
       if (w.prog) w.prog.onMessage({ type: 'done', code: 134, dead: true });
     });
   } else {
     w = new Worker(workerUrl, { type: 'module' });
-    w.onmessage = (e) => w.prog && w.prog.onMessage(e.data);
+    w.onmessage = (e) => toProgram(w, e.data);
     // SPARE-DEAD (term-snap [CI-WebKit]): WebKit can refuse a module Worker for a moment; a spare that failed so (no program yet)
     // is marked dead and never given a program: before, the next program waited forever on it (0 calls, no message)
     w.onerror = (e) => {
@@ -75,11 +78,10 @@ export async function runShared(prog, start, srv) {
     HP = srv.opts.prof ? (prog.hio = { ops: {}, wake: 0 }) : null,
     epoch = () => performance.timeOrigin + performance.now();
   for (;;) {
-    // answer the program's calls; the worker sleeps in Atomics.wait meanwhile (it resets 2 -> 0 without a notify: one page wake per call)
-    const s = Atomics.load(ctl, 0);
-    if (s !== 1) {
-      const r = Atomics.waitAsync(ctl, 0, s, 2000);
-      if (r.async) await r.value;
+    // answer the program's calls; the worker sleeps in Atomics.wait meanwhile. WAKE-MESSAGE: it wakes this page with a message, not with
+    // Atomics.waitAsync, which made every call of a program 2.4 times as long in WebKit (0.57 ms against 0.24, tests/call-cost.mjs)
+    if (Atomics.load(ctl, 0) !== 1) {
+      await new Promise((f) => (prog.wake = f));
       if (prog.ended) return;
       continue;
     }
