@@ -57,7 +57,7 @@ await sh('INKSOC_NONET=1 sh /mnt/m3/overlay/usr/local/sbin/inksoc-uk-setup /mnt/
 await sh(`cp /mnt/m3/wasm-catalog.local /etc/inksoc/; adduser -D joe; mkdir /n; chmod 1777 /tmp
   for p in ${PROGRAMS.join(' ')}; do INKSOC_NONET=1 apk add $p </dev/null; done
   for f in /mnt/new/*.wasm; do [ -f "$f" ] && b=\${f##*/} && cp $f /n/\${b%.wasm}; done
-  mv /n/bsdtar /n/tar 2>/dev/null; chmod -f 755 /n/*; ln -s git /n/git-upload-pack`);
+  mv /n/bsdtar /n/tar 2>/dev/null; chmod -f 755 /n/*`);
 
 // ---- every program, as root and as joe ----
 const OLD = '2001-02-03 04:05:06',
