@@ -416,7 +416,8 @@ add|del)
   fi
   # OS-SERVICES: Alpine adds busybox-openrc (crond, syslog, ntpd... services) along with openrc only when busybox is the exact
   # repository build (install_if); this system's busybox is not, so "apk add openrc" brought rc-service with no service to run
-  if [ "$cmd" = add ]; then
+  # The same for del: openrc stayed, with "OK", because the package we had added still needed it
+  if [ "$cmd" = add ] || { [ "$cmd$OROOT" = del ] && grep -qx busybox-openrc /etc/apk/world; }; then
     o=; b=; for a in "$@"; do case "$a" in openrc) o=1 ;; busybox-openrc) b=1 ;; esac; done
     [ -n "$o" ] && [ -z "$b" ] && set -- "$@" busybox-openrc
   fi
