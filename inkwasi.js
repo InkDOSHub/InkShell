@@ -887,11 +887,17 @@ export function serveInkWasi(vsock, opts = {}) {
         prog.end();
         return;
       }
-      if (w) w.runs = (w.runs || 0) + 1;
-      if (w && !m.dead && !srv.closed && srv.idle.length < 2 && w.runs < MAX_RUNS) {
+      if (w) {
+        w.runs = (w.runs || 0) + 1;
         w.prog = null;
         prog.runner = null;
-        srv.idle.push(w);
+        if (!m.dead && !srv.closed && srv.idle.length < 2 && w.runs < MAX_RUNS) srv.idle.push(w);
+        else
+          try {
+            // WORKER-END: now, not in Program.end's 5 s: short programs in a row left up to 30 such Workers waiting, with 8 memories
+            // each, and in Chromium the next program found no room (14 of 20 times 300 programs)
+            w.terminate();
+          } catch {}
       }
       prog.end();
     };
