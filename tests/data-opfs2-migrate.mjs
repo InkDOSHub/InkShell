@@ -80,7 +80,7 @@ try {
   check(!!moved, `2. move at boot: ${moved ? moved[0] : stays ? stays[0] : 'no message'} (boot ${b.ms} ms, page ${web()} MB)`);
   check(v('H2') === h, `2. file after the move: ${v('H2') === h ? 'same sha256' : 'DIFFERS/missing (' + (v('H2') || '-') + ')'}; OPFS kwdisk: ${opfs}; backend ${ls}`);
   note(`room: ${v('RM')}`); note('move log: ' + (DM.slice(-3).join(' | ') || 'none'));
-  await p.waitForTimeout(8000); // the moved IndexedDB blocks are removed after a good boot
+  await p.waitForTimeout(8000); // the check of the moved disk
   const idb = await p.evaluate(async () => { try { return (await indexedDB.databases()).map((d) => d.name).join(',') || 'none'; } catch (e) { return '?'; } });
   note(`IndexedDB databases after the move: ${idb}`);
   await p.goto('about:blank'); await p.waitForTimeout(3000);

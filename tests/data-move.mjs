@@ -1,7 +1,8 @@
 // Item DISK-CHROME: the move of a saved IndexedDB /data to OPFS keeps every file, whatever happens on the way. A filled disk (a copy
 // of /usr with its rights, owners, links and dates, and MB megabytes of random data) is listed and summed before and after:
 // 1. too little room for both copies: the old disk opens, with a line; 2. the tab is closed in the middle of the move: the old disk
-// opens (?dataidb=1); 3. the move, whole; 4. ?dataidb=1 after it: the same files. BROWSER=chromium|webkit MB=400
+// opens (?dataidb=1); 3. the move, whole; 4. the old copy stays through the start that moved it and any start whose check fails, and goes in the next good one;
+// 5. ?dataidb=1 after it: the same files. BROWSER=chromium|webkit MB=400 (250 in WebKit: CI lets the site keep about 800 MB)
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -18,7 +19,7 @@ const TYPES = {
 };
 const WK = process.env.BROWSER === 'webkit',
   TAG = (process.env.CI ? 'CI' : 'local') + (WK ? '-WebKit' : '-Chromium'),
-  MB = +(process.env.MB || 400);
+  MB = +(process.env.MB || (WK ? 250 : 400));
 const root = process.cwd(),
   PORT = 8184;
 const out = [];
@@ -96,6 +97,13 @@ const FILL =
   'mkdir -p /root/fill/mine; cd /root/fill; cp -a /usr/bin /usr/sbin /usr/lib /etc . 2>/dev/null; echo secret > mine/key; chmod 600 mine/key; ' +
   'echo run > mine/run; chmod 4755 mine/run; chown 1000:100 mine/key; ln mine/run mine/hard; ln -s ../mine/key "mine/a link"; mkdir -m 1777 mine/tmp; ' +
   `touch -d "2001-02-03 04:05:06" mine/key; head -c ${MB * 1048576} /dev/urandom > big; sync`;
+// the blocks that the old IndexedDB disk still has
+const oldBlocks = (p) =>
+  p.evaluate(async () => {
+    const { dataDiskInfo } = await import('/vendor/unkernel/web.mjs?v=13');
+    return (await dataDiskInfo({ backend: 'idb' })).blocks;
+  });
+const settle = (p) => p.waitForTimeout(12000); // the page checks the disk after a good start, and removes the old copy when it may
 try {
   let t = await open('&dataidb=1');
   await run(t.p, FILL);
@@ -143,12 +151,29 @@ try {
     `3. ${moved ? moved[0] : 'NOT moved: ' + /\/data stays[^\]]*|$/.exec(t.screen)[0]}; every file, right, owner, link and date is the same (start ${t.ms} ms)`,
   );
   await run(t.p, 'echo after > /root/after; sync');
-  await t.p.waitForTimeout(8000); // the blocks of the old copy are removed after a good start
+  await settle(t.p);
+  const kept = await oldBlocks(t.p);
+  // a start whose check fails: the page's own function, with a Linux that says no
+  const module = await t.p.evaluate(
+    () => performance.getEntriesByType('resource').find((x) => /\/uk-disk\.js/.test(x.name)).name,
+  );
+  await t.p.evaluate(async (m) => {
+    await (await import(m)).clearMovedIdb({ vm: { exec: async () => ({ exitCode: 1 }) } });
+  }, module);
+  const bad = await oldBlocks(t.p);
+  await close(t.p);
+  t = await open('');
+  await settle(t.p);
+  const left = await oldBlocks(t.p);
+  check(
+    kept > 0 && bad === kept && left === 0 && (await same(t.p)),
+    `4. blocks of the old copy: ${kept} after the start that moved it, ${bad} after a failed check, ${left} after the next start; the files are the same`,
+  );
   await close(t.p);
   t = await open('&dataidb=1');
   check(
     (await run(t.p, 'cat /root/after')) === 'after' && (await same(t.p)),
-    '4. ?dataidb=1 after the move: the same files, not an old or empty disk',
+    '5. ?dataidb=1 after the move: the same files, not an old or empty disk',
   );
 } catch (e) {
   check(false, String((e && e.message) || e).slice(0, 300));

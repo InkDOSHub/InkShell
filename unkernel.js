@@ -444,7 +444,7 @@ function programsReady(host, me, myLock) {
       try {
         localStorage.setItem('uk-disk-engine', UK_VERSION);
       } catch (e) {}
-    if (host.info.dataOpfs && !host.info.dataNotAttached) clearMovedIdb();
+    if (host.info.dataOpfs && !host.info.dataNotAttached) clearMovedIdb(host);
     keptModules(host).then(keepFiles, () => keepFiles());
   }
   if (host.wasi && host.vm === me) {

@@ -121,7 +121,7 @@ export function dataLostNotice(log) {
 
 /* item DATA-OPFS2: true = /data lives in OPFS (kwdisk/kwdata-v1). A saved IndexedDB disk is moved there first with the SDK's
    migrateDataDisk (needs a dedicated worker: datamove-worker.js): blocks are copied in batches of 4 MiB (no whole-disk copy in
-   memory), the quota is checked first, IndexedDB is marked " moved=opfs" and its blocks are removed after a good boot on OPFS.
+   memory), the quota is checked first, IndexedDB is marked " moved=opfs" and its blocks are removed in a later start (clearMovedIdb).
    A failed move (quota, error) keeps IndexedDB (false), with a message; the next boot tries again. Call with the data lock held. */
 async function dataToOpfs(dim) {
   // dim = the engine's dim-line printer
@@ -130,6 +130,9 @@ async function dataToOpfs(dim) {
     had = localStorage.getItem('inksoc-data-backend');
   } catch (e) {}
   if (had === 'opfs') return true;
+  try {
+    localStorage.removeItem(OLD_DISK); // a move, or one whose end this page did not see: the old copy waits for a good start again
+  } catch (e) {}
   let idb = null; // null = unknown
   try {
     if (indexedDB.databases) idb = (await indexedDB.databases()).some((d) => d.name === 'kwdisk:kwdata-v1');
@@ -209,12 +212,32 @@ async function dataToOpfs(dim) {
   return false;
 }
 
-/* item DATA-OPFS2: remove the moved IndexedDB copy's blocks (gives the browser storage back) after a good boot on OPFS */
-export async function clearMovedIdb() {
+/* item DATA-OPFS2: remove the moved IndexedDB copy's blocks (gives the browser storage back). Never in the start that moved the disk
+   (G2, 23/12): the first good start on OPFS only notes itself, a later good one removes them. Good: Linux writes and syncs a file
+   on /data, and ext4 has counted no error since the disk was made. The mark: none, 'started', 'cleared' (nothing left to do). */
+const OLD_DISK = 'inksoc-data-old';
+const DATA_GOOD =
+  'd=$(awk \'$2 == "/data" { print $1 }\' /proc/mounts) && echo ok > /data/.inksoc-check && sync && rm /data/.inksoc-check && ' +
+  '[ "$(cat /sys/fs/ext4/${d##*/}/errors_count)" = 0 ]';
+
+export async function clearMovedIdb(host) {
   try {
+    const mark = localStorage.getItem(OLD_DISK);
+    if (mark === 'cleared') return;
     if (!indexedDB.databases || !(await indexedDB.databases()).some((d) => d.name === 'kwdisk:kwdata-v1')) return;
+    const good = await host.vm.exec('/bin/busybox', ['sh', '-c', DATA_GOOD], { user: 'root', timeout: 60000 });
+    if (good.exitCode !== 0) {
+      console.log('[host] data disk: the check of /data failed: the IndexedDB copy is kept');
+      return;
+    }
+    if (mark !== 'started') {
+      localStorage.setItem(OLD_DISK, 'started');
+      console.log('[host] data disk: /data is good; the IndexedDB copy is kept until the next start');
+      return;
+    }
     const { clearMovedDataDisk } = await import('./vendor/unkernel/web.mjs?v=13');
     const n = await clearMovedDataDisk({ log: (s) => console.log(s) });
+    localStorage.setItem(OLD_DISK, 'cleared');
     if (n > 0) console.log('[host] data disk: removed ' + n + ' moved blocks from IndexedDB');
   } catch (e) {
     console.log('[host] data disk: IndexedDB copy kept: ' + ((e && e.message) || e));

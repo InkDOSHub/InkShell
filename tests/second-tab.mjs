@@ -29,7 +29,8 @@ const root = process.cwd(),
   SAYS_CLOSED = /The browser closed this tab last time/;
 const out = [];
 let ok = true,
-  noScript = false;
+  noScript = false,
+  noNetwork = false;
 const images = [];
 const check = (c, m) => {
   out.push(`${c ? 'OK  ' : 'FAIL'} ${m}`);
@@ -134,6 +135,8 @@ const open = async () => {
   const p = await ctx.newPage(),
     t0 = Date.now();
   p.on('pageerror', (e) => {
+    // with the server stopped (case 7) WebKit names here every file that the browser did not keep
+    if (noNetwork && /Load failed|^\/localhost:\d+\/assets\//.test(e.message)) return;
     if (!/Importing a module script failed/.test(e.message))
       check(false, 'page error: ' + String(e.message).slice(0, 150)); // WebKit, on main too
   });
@@ -286,6 +289,7 @@ try {
     srv.close(r);
     for (const c of socks) c.destroy();
   });
+  noNetwork = true;
   const h = await open(),
     shaH = await run(h.p, '/bin/busybox sha256sum /root/big | cut -c1-64');
   check(
@@ -293,6 +297,7 @@ try {
     `7. no network: the second tab has the files (script kept by the first start: ${kept}; ${shaH}; ${await copyInfo(h.p)})`,
   );
   await h.p.close();
+  noNetwork = false;
   srv.listen(PORT);
 
   // 4.
