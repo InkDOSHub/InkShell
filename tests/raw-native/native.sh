@@ -22,7 +22,7 @@ for s in r-corr r-scene r-map07; do
   case $s in r-corr) a='-warp 1';; r-scene) a='-warp 18 -skill 4 -rngseed 1 +exec /tmp/scene.cfg';; r-map07) a='-warp 7';; esac
   rm -f /tmp/ov.csv
   VK_INSTANCE_LAYERS=VK_LAYER_MESA_overlay VK_LAYER_MESA_OVERLAY_CONFIG=no_display,output_file=/tmp/ov.csv,fps \
-    gzdoom -iwad $IWAD -width 640 -height 400 -nosound +vid_preferbackend 1 $a > /tmp/gz-$s.log 2>&1 &
+    gzdoom -iwad $IWAD -width 640 -height 400 -nosound +vid_preferbackend 1 +logfile /tmp/con-$s.txt $a > /tmp/gz-$s.log 2>&1 &
   pid=$!
   sleep 15
   r0=$(wc -l < /tmp/ov.csv 2>/dev/null || echo 0); threads $pid > /tmp/t0
@@ -38,9 +38,9 @@ for s in r-corr r-scene r-map07; do
     END { for (k in e) { d = (e[k] - b[k]) / hz * 1000; if (d <= 0) continue; if (k ~ /llvmpipe|lavapipe|lvp|^lp|queue/) gpu += d; else game += d; list = list sprintf(" %s=%.0f", k, d / 30) }
           fr = fps * 30; printf "NATIVE %s | frames/s %s | game threads CPU %.1f ms/frame (smaller is better) | lavapipe CPU %.1f ms/frame | alive %s | per thread ms/s:%s\n", s, fps, fr ? game / fr : -1, fr ? gpu / fr : -1, alive, list }' /tmp/t0 /tmp/t1 | tee -a /tmp/native.txt
   if [ $s = r-scene ]; then
-    n=$(grep -a 'player position' /tmp/gz-$s.log | sort -u | wc -l)
+    n=$(grep -a 'player position' /tmp/con-$s.txt | sort -u | wc -l)
     echo "SCENE $s | $n different player positions (at least 10 in 45 s)" | tee -a /tmp/native.txt
-    [ "$n" -ge 10 ] || { fails=$((fails + 1)); grep -a 'Cannot play' /tmp/gz-$s.log; }
+    [ "$n" -ge 10 ] || { fails=$((fails + 1)); grep -a 'Cannot play' /tmp/con-$s.txt; }
   fi
   [ "$fps" = 0 ] && { fails=$((fails + 1)); echo "overlay csv: $(head -3 /tmp/ov.csv 2>/dev/null | tr '\n' ' ')"; tail -5 /tmp/gz-$s.log; }
 done

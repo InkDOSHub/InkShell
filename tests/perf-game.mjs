@@ -103,10 +103,11 @@ const putB64 = async (run, b64, file, test = `LD_PRELOAD=${file} busybox true`) 
   for (let i = 0; i < b64.length; i += 600) await run(`echo ${b64.slice(i, i + 600)} >> /tmp/put.b64`, 20000);
   return run(`base64 -d /tmp/put.b64 | gunzip > ${file} && rm /tmp/put.b64 && ${test} && echo RC=0`, 60000);
 };
-// DEMO-FIX: the scene prints SCENE and the player's position at each place it leaves; the console prints neither
+// DEMO-FIX: the scene prints SCENE and the player's position at each place it leaves; the console prints neither.
+// Read from GZDoom's own logfile, written line by line: its stdout waits in a buffer when it goes to a file
 const sceneLog = async (run) => {
   const positions = "$(grep -a 'player position' $L | sort -u | wc -l)";
-  const o = (await run(`L=/tmp/gz.log; echo SC=$(grep -ac ^SCENE $L) ${positions} $(grep -ac 'Cannot play' $L)`, 30000)).out;
+  const o = (await run(`L=/tmp/gz-console.txt; echo SC=$(grep -ac ^SCENE $L) ${positions} $(grep -ac 'Cannot play' $L)`, 30000)).out;
   const m = /SC=(\d+) (\d+) (\d+)/.exec(o);
   return m ? { places: +m[1], positions: +m[2], refused: +m[3] } : { places: 0, positions: 0, refused: 0 };
 };
@@ -145,6 +146,10 @@ try {
     };
     const getProf = () => p.evaluate(async () => { const r = await window.__uk?.profile?.(); return r ? { text: r.text, report: JSON.parse(JSON.stringify(r.report, (k, x) => typeof x === 'bigint' ? String(x) : x)) } : null; }).catch((e) => (console.log('PROF error', String(e).slice(0, 200)), null));
     const wlStats = () => p.evaluate(() => self.__inkWl && { ...self.__inkWl.stats, windows: self.__inkWl.windows().length });
+    const vkStats = () => p.evaluate(() => { // the engine's Vulkan renderer: its counters since boot
+      const r = window.__uk?.vm?.vk?.stats?.renderer;
+      return r ? Object.fromEntries(['encodeMs', 'parseMs', 'bytesWritten', 'draws'].map((k) => [k, Number(r[k] || 0)])) : null;
+    }).catch(() => null);
     // CTS-CRASH (manager 21/12): the page's WebGPU validation errors since boot (each one may lose the device); smaller is better
     const vkErrors = () => p.evaluate(() => { try { return window.__uk.vm.vk.stats.renderer.errors ?? null; } catch { return null; } });
     const q = (['default', 'kwcmp', 'scan', 'wt0'].includes(v) || BUSY[base(v)] || RAW[base(v)] ? '' : '&' + v) + (PROF ? '&ukprof=1' : '');
@@ -184,7 +189,7 @@ try {
       const put = await putB64(run, zlib.gzipSync(fs.readFileSync(SCENE_FILE)).toString('base64'), '/tmp/scene.cfg', 'grep -q kw_6 /tmp/scene.cfg');
       ok(`${v}: scene.cfg in the guest`, /RC=0/.test(put.out), last(put.out, 1));
     }
-    await p.evaluate((t) => send(t), `${gz} ${scene} > /tmp/gz.log 2>&1 &\r`);
+    await p.evaluate((t) => send(t), `${gz} +logfile /tmp/gz-console.txt ${scene} > /tmp/gz.log 2>&1 &\r`);
     let st = null; const t0 = Date.now();
     for (let i = 0; i < 300; i++) { st = await wlStats(); if (st && st.windows > 0 && st.commits > 20) break; await p.waitForTimeout(1000); }
     row.windowS = Math.round((Date.now() - t0) / 1000);
@@ -193,9 +198,9 @@ try {
         const pa = PROF ? await getProf() : null;
     const f0 = v === 'scan' ? +((/F0=(\d+)/.exec((await run('echo F0=$(grep -c ^F /tmp/kwspy.txt)', 30000)).out) || [])[1] || 0) : 0;
     const s0 = moving ? await sceneLog(run) : null;
-    const a = parseSnap((await run(SNAP, 30000)).out), wa = await wlStats();
+    const a = parseSnap((await run(SNAP, 30000)).out), wa = await wlStats(), ra = await vkStats();
     await p.waitForTimeout(30000);
-    const b = parseSnap((await run(SNAP, 30000)).out), wb = await wlStats();
+    const b = parseSnap((await run(SNAP, 30000)).out), wb = await wlStats(), rb = await vkStats();
     if (moving) {
       const s1 = await sceneLog(run), places = s1.places - s0.places;
       ok(`${v}: the scene moves`, places >= 2 && s1.positions >= 3, `${places} places in the window, ${s1.positions} positions so far` +
@@ -208,9 +213,12 @@ try {
     if (BUSY[base(v)] || RAW[base(v)]) { const al = await run('pidof gzdoom > /dev/null && echo ALIVE=1 || echo ALIVE=0', 20000); row.alive = /ALIVE=1/.test(al.out); ok(`${v}: gzdoom still running at the end of the window`, row.alive, row.alive ? 'yes' : 'no: the scene ended early'); }
     row.vkErrors = await vkErrors();
     row.fps = wa && wb ? Math.round((wb.commits - wa.commits) / 30 * 10) / 10 : null;
-    if (wb?.meter && row.fps) { // per Wayland commit: the meter's own fps counted each window frame twice (DEMO-FIX)
-      const m = wb.meter, msS = m.encodeMsPerS + m.parseMsPerS;
-      row.page = { kb: Math.round(m.kbPerFrame * m.fps / row.fps), msS, parseS: m.parseMsPerS, ms: Math.round(msS / row.fps * 10) / 10 };
+    // The page's work over the same window, per Wayland commit. Not from the page's meter: that one looks at the last second only,
+    // and it counts each window frame twice
+    const frames = wa && wb ? wb.commits - wa.commits : 0;
+    if (ra && rb && frames) {
+      const d = (k) => (rb[k] || 0) - (ra[k] || 0), per = (x, digits = 1) => +(x / frames).toFixed(digits);
+      row.page = { ms: per(d('encodeMs') + d('parseMs')), parse: per(d('parseMs')), kb: per(d('bytesWritten') / 1024, 0), draws: per(d('draws'), 0) };
     }
     if (a && b) {
       const T = b.total - a.total || 1, pct = (x) => Math.round(x / T * 100);
@@ -261,7 +269,9 @@ console.log('variant | jitTail | window s | frames/s (bigger is better) | guest 
 console.log('variant | frames in 30 s | gzdoom CPU ms per frame (smaller is better) | engine samples per frame, gzdoom process files (smaller is better)');
 for (const r of rows) console.log(`${r.v} | ${r.frames} | ${r.split && r.frames ? Math.round((r.split.gzUser + r.split.gzSys) / 100 * 30000 / r.frames) : '-'} | ${r.insPerFrame}`);
 for (const r of rows) if (r.kw) console.log(`--- kwvk stats, ${r.v}:\n${r.kw}`);
-for (const r of rows) if (r.page) console.log(`PAGE ${r.v} | page work ${r.page.ms ?? '-'} ms/frame (${r.page.msS} ms/s, of it parse ${r.page.parseS} ms/s; smaller is better) | ${r.page.kb} KB in/frame`);
+for (const { v, page } of rows.filter((r) => r.page)) {
+  console.log(`PAGE ${v} | page work ${page.ms} ms/frame (of it parse ${page.parse}; smaller is better) | ${page.kb} KB in/frame | ${page.draws} draws/frame`);
+}
 for (const r of rows) console.log(`VKERR ${r.v} | page WebGPU validation errors since boot: ${r.vkErrors ?? '?'} (smaller is better)`);
 for (const r of rows) if (r.eff) console.log(`EFF ${r.v} | E ${r.eff.e}% (E+ ${r.eff.ep}% with musl as the app's; bigger is better, floor 70) | ours ${r.eff.ours}% (ICD + kwfast; smaller is better, target <= 10) | spin ${r.eff.spin}%`);
 for (const r of rows) if (r.icdFn) console.log(`ICDFN ${r.v} | ICD samples per frame by function (smaller is better): ${r.icdFn}`);
