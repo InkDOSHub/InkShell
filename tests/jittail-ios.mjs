@@ -1,4 +1,4 @@
-// item JITTAIL-IOS: WebAssembly tail calls on an iPhone/iPad, with an automatic way back (app.js `tails`, unkernel.js IPAD-JIT).
+// item JITTAIL-IOS: WebAssembly tail calls on an iPhone/iPad, with an automatic way back (app/start-safety.js `tails`, unkernel.js IPAD-JIT).
 // The real page boots the real Linux here with an iPhone's or iPad's user agent; "the tab dies" = its process is killed (Chromium:
 // Page.crash; WebKit: kill -9 of the web process), so no pagehide, as on the device. ?jittail=auto = the rules, while the default is off.
 //   1 who gets them: default, version 27.2 / none / 27.3 / 27.10 / 28, iPhone and Mac-looking iPad, not a Mac
@@ -22,7 +22,7 @@ const srv = http.createServer((req, res) => {
   const p = path.join(root, decodeURIComponent(new URL(req.url, 'http://x').pathname));
   if (!p.startsWith(root) || !fs.existsSync(p) || !fs.statSync(p).isFile()) { res.writeHead(404); res.end(); return; }
   const size = fs.statSync(p).size, h = { 'content-type': TYPES[path.extname(p)] || 'application/octet-stream', 'accept-ranges': 'bytes', 'cache-control': 'no-store' };
-  if (flip && p.endsWith('/app.js')) { const t = fs.readFileSync(p, 'utf8'), n = t.replace('const TAILS_IOS = false;', 'const TAILS_IOS = true;'); if (n === t) console.log('FLIP: the constant was not found'); res.writeHead(200, { 'content-type': TYPES['.js'], 'cache-control': 'no-store' }); res.end(n); return; }
+  if (flip && p.endsWith('/app/start-safety.js')) { const t = fs.readFileSync(p, 'utf8'), n = t.replace('const TAILS_IOS = false;', 'const TAILS_IOS = true;'); if (n === t) console.log('FLIP: the constant was not found'); res.writeHead(200, { 'content-type': TYPES['.js'], 'cache-control': 'no-store' }); res.end(n); return; }
   const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
   if (m) {
     const a = m[1] ? +m[1] : size - +m[2], b = m[1] && m[2] ? Math.min(+m[2], size - 1) : size - 1;
@@ -30,7 +30,7 @@ const srv = http.createServer((req, res) => {
     fs.createReadStream(p, { start: a, end: b }).pipe(res);
   } else { res.writeHead(200, { ...h, 'content-length': size }); fs.createReadStream(p).pipe(res); }
 }).listen(PORT);
-let flip = false; // case 7: app.js is served with the default switched on
+let flip = false; // case 7: app/start-safety.js is served with the default switched on
 
 const checks = [];
 const ok = (pass, name, got = '') => { checks.push(!!pass); console.log(`${pass ? 'OK  ' : 'FAIL'} ${name}${got === '' ? '' : ': ' + got}`); };
@@ -47,7 +47,7 @@ class Device {
     await this.ctx.addInitScript(({ mac, touch }) => {
       Object.defineProperty(Navigator.prototype, 'platform', { configurable: true, get: () => mac ? 'MacIntel' : 'iPhone' });
       Object.defineProperty(Navigator.prototype, 'maxTouchPoints', { configurable: true, get: () => touch });
-      // what the page finds at its load, before app.js touches it
+      // what the page finds at its load, before the page's scripts touch it
       if (location.protocol === 'http:') window.__was = { boot: localStorage.getItem('inkshell-boot'), alive: localStorage.getItem('inkshell-alive') };
     }, { mac: /Macintosh/.test(ua), touch });
   }

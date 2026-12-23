@@ -1,0 +1,18 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.6.11/schema.json",
+  "assist": { "enabled": false },
+  "formatter": { "indentStyle": "space", "lineWidth": 120 },
+  "javascript": {
+    "formatter": { "quoteStyle": "single" },
+    "globals": ["Terminal", "SearchAddon", "WebLinksAddon", "RoomLab", "InkTools", "term", "PressureObserver", "WebSocketPair"]
+  },
+  "linter": {
+    "rules": {
+      "preset": "none",
+      "correctness": { "noUndeclaredVariables": "error", "noUnreachable": "error", "noUnusedVariables": "warn" }
+    }
+  },
+  "overrides": [
+    { "includes": ["tests/**"], "linter": { "rules": { "correctness": { "noUndeclaredVariables": "off" } } } }
+  ]
+}

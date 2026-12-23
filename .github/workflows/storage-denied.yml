@@ -2,7 +2,7 @@ name: STORAGE-DENIED the terminal starts with browser storage refused
 # Item CLEANUP-STORAGE: localStorage/sessionStorage that throw (site data blocked) must not stop the boot (CI WebKit).
 on:
   pull_request:
-    paths: ['tests/storage-denied.mjs', '.github/workflows/storage-denied.yml', 'unkernel.js']
+    paths: ['tests/storage-denied.mjs', '.github/workflows/storage-denied.yml', 'unkernel.js', 'uk-*.js']
   workflow_dispatch:
 concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
   group: storage-denied-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
@@ -17,7 +17,9 @@ jobs:
         with: { node-version: 24 }
       - name: Playwright 1.65.1 (WebKit)
         timeout-minutes: 12
-        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
+        uses: ./.github/actions/playwright
+        with:
+          browsers: webkit
       - name: STORAGE-DENIED [CI-WebKit]
         timeout-minutes: 20
         env: { BROWSER: webkit }

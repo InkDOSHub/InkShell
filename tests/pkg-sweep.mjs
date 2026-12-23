@@ -77,8 +77,8 @@ const srv = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x'), p = path.join(root, decodeURIComponent(u.pathname));
   if (!p.startsWith(root) || !fs.existsSync(p) || !fs.statSync(p).isFile()) { res.writeHead(404); res.end(); return; }
   const h = { 'content-type': TYPES[path.extname(p)] || 'application/octet-stream', 'cache-control': 'no-store', 'accept-ranges': 'bytes' };
-  if (u.pathname === '/unkernel.js') { // test only: let the page use the local ws:// relay (as tests/netresume.mjs)
-    const a = "u.protocol !== 'wss:' || !u.hostname", s = fs.readFileSync(p, 'utf8'); if (s.split(a).length !== 2) throw new Error('unkernel.js relay check not found');
+  if (u.pathname === '/uk-relay.js') { // test only: let the page use the local ws:// relay (as tests/netresume.mjs)
+    const a = "u.protocol !== 'wss:' || !u.hostname", s = fs.readFileSync(p, 'utf8'); if (s.split(a).length !== 2) throw new Error('uk-relay.js relay check not found');
     const o = s.replace(a, () => "(u.protocol !== 'wss:' && !(u.protocol === 'ws:' && u.hostname === 'localhost')) || !u.hostname");
     res.writeHead(200, { ...h, 'content-length': Buffer.byteLength(o) }); res.end(o); return;
   }

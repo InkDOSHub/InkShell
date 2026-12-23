@@ -247,7 +247,21 @@ GZDoom runs raw, as a native Linux game in the page's Alpine: the guest Vulkan I
 
 plus one vsock send per submit, and a page decode with no formatting, compare or extra copy. Our efficiency = theoretical ÷ measured, and bigger is better.
 
-Raw DEMO1, CI Chromium, 1 vCPU. A/B pairs come from the same run; runner speed varies about 2x between runs.
+**Correction (DEMO-FIX, 2026-12-22): every "DEMO1" number in this section measured GZDoom's console, not the game.** GZDoom answers `-playdemo demo1` with "Cannot play non-GZDoom demos" and stays in its console, which draws each letter on its own. Draws per frame, counted natively (Alpine x86_64, lavapipe, Mesa's overlay layer, 640x400):
+
+| scene | draws per frame, mean (most) |
+|---|---|
+| "DEMO1" (the console) | 597 (598) |
+| the moving scene, `tests/perf-game/scene.cfg` (MAP18, monsters in view) | 122 (284) |
+| corridor, MAP01 standing still | 146 (146) |
+
+- **Still true:** the A/B results (ICD-BIN, HOT, THIN, SUBMIT) and the cost per call. Both sides drew the same screen, so they compare our layer under many small draws.
+- **Not true for a game:** "~1,390 draws per frame", "ours 31%" and "~3-8% efficiency". They describe a page full of text. The corridor and MAP07 rows are the game.
+- **Measured on the moving scene** (CI Chromium, run 51202174463, two rounds): ours 3% and 4% (smaller is better, target 10 or less), E 59% and 60%
+  (bigger is better, floor 70), 39 frames in 30 s in both rounds.
+- PERF-GAME and RAW-NATIVE now use the moving scene, and fail when the player does not move.
+
+Raw "DEMO1" (the console), CI Chromium, 1 vCPU. A/B pairs come from the same run; runner speed varies about 2x between runs.
 
 | per frame | value |
 |---|---|
@@ -291,7 +305,19 @@ Per DEMO1 frame:
 | submit: 296 KiB of records over vsock (wall time; includes waiting for the vsock) | 3-13 ms | smaller |
 | theoretical minimum for the same bytes | ~1 ms | |
 
-So the calls are **not** a floor. Each call does 2-5x more than the loader's dispatch plus the record write. Most of that is the per-draw tracking: the set bind's checks and `mark_written` listing the new offset's range. That part is removable work (ICD-CALLCOST next). The bigger share is the submit: the flush compare and the vsock send of about 1 MB per frame, at the guest's emulated memory speed (docs/JIT-COST.md: load/store and byte loops 6-8x native). The JIT2 memory work lowers the compare; the vsock write is kernel work, which the JIT does not run (next).
+So the calls are **not** a floor. Each call does 2-5x more than the loader's dispatch plus the record write. Most of that is the per-draw tracking: the set bind's checks and `mark_written` listing the new offset's range. Part of that is gone since ICD-CALLCOST (below). The bigger share is the submit: the flush compare and the vsock send of about 1 MB per frame, at the guest's emulated memory speed (docs/JIT-COST.md: load/store and byte loops 6-8x native). The JIT2 memory work lowers the compare; the vsock write is kernel work, which the JIT does not run (next).
+
+**Cheaper calls (ICD-CALLCOST, 2026-12-22).** Old and new driver in one boot (`tests/vk-icd-ab.mjs`), local Chromium on a noisy machine, median of 8, ns per call, smaller is better. Both send exactly the same bytes.
+
+| call | before | after |
+|---|---|---|
+| `vkCmdDrawIndexed`, no sets bound | 468 | 221 |
+| `vkCmdBindDescriptorSets`, same offset | 729 | 448 |
+| `vkCmdBindDescriptorSets`, new dynamic offset | 776 | 398 |
+| bind (new offset) + draw | 1,675 | 1,186 |
+| GZDoom-like draw: 2 binds, push, scissor, draw | 3,073 | 2,284 |
+
+About 0.8 µs less per draw: 0.5 ms in a frame of 600 draws. No effect on fps was measured.
 
 **What the vsock write time is made of (ICD-SUBMIT, 2026-12-22).** The copy itself is about 2-3 ms per MB. Most of the rest is waiting for the page to read: only 256 KiB may be on its way at once, and a DEMO1 frame is about 1 MB. These numbers are local: Chromium, 1 vCPU, on a 4-core machine that was also compiling (load 4-10), so read the ratios, not the milliseconds. CI and the iPhone were not measured with these counters.
 
@@ -328,7 +354,33 @@ Raw GZDoom DEMO1, frames of 1.0 MB, kernel in a Worker, 3 interleaved rounds in 
 | quiet or lightly loaded, 4 runs | 54-67 ms | 55-60 ms | 2 of 12, 8 of 11, 3 of 11, 8 of 12: no clear gain |
 | busy with another job, 1 run | 268 ms | 178 ms | 13 of 13 |
 
-The blocked time per frame went from 18-81 ms to 0-3 ms in all five. Cost, measured: 8 connections filled while the page read nothing held 32 MiB, and the page grew by 40 MB (the guest by 0); it all came back after `kill -9`. Whether the iPhone gains is not known yet: docs/DEVICE-CHECK.md has the test.
+The blocked time per frame went from 18-81 ms to 0-3 ms in all five. Cost, measured: 8 connections filled while the page read nothing held 32 MiB, and the page grew by 40 MB (the guest by 0); it all came back after `kill -9`. 
+**On the owner's iPhone it does gain** (Safari 27.3, build 305, the same load, two runs; smaller is better):
+
+| window | time per frame | blocked per frame | pairs of turns where 4 MiB was faster |
+|---|---|---|---|
+| 256 KiB | 5.9 / 5.8 ms | 2.1 / 2.3 ms | |
+| 4 MiB | 4.6 / 4.4 ms | 0.0 / 0.0 ms | 19 of 19 / 19 of 19 |
+
+**Which window, and does it queue frames? (ICD-WIN-DEFAULT, 2026-12-22.)** Local Chromium with a software GPU, turns of half a second in balanced order, one run on a page with a saved disk. The iPhone has not run this version yet; the default is still 256 KiB (`VKWIN_DEFAULT` in `unkernel.js`).
+
+| load | | 256 KiB | 1 MiB | 2 MiB | 4 MiB |
+|---|---|---|---|---|---|
+| "game": each frame shown before the next | ms per frame | 66.1 | 64.1 | 67.2 | 59.3 |
+| | blocked, ms | 9.4 | 4.0 | 0.0 | 0.0 |
+| | submits in flight | 3.0 | 2.5 | 3.0 | 3.5 |
+| "free": submits only | ms per frame | 59.1 | 63.8 | 57.1 | 62.0 |
+| | blocked, ms | 14.6 | 10.8 | 3.5 | 4.5 |
+| | submits in flight | 5.0 | 5.8 | 6.5 | 7.8 |
+| GZDoom (2 submits a frame) | ms per frame | 1448 | 1431 | 1373 | 1280 |
+| | blocked, ms | 34.9 | 0.2 | 0.0 | 0.0 |
+| | submit to GPU done, ms | 1466 | 1356 | 1361 | 1381 |
+| | submits in flight | 4.0 | 4.0 | 4.0 | 4.0 |
+
+- **The GZDoom rows were measured with `-playdemo demo1`,** which does not really play ("Cannot play non-GZDoom demos"), so they are not gameplay. `gfxtest` now starts the first map (`-warp 1`); that has not been measured yet.
+- **2 MiB is the smallest window with no wait** in the game-like load here; 1 MiB is nearly enough for GZDoom. The time per frame does not separate the windows on this machine.
+- **A program that presents does not queue more frames** with a larger window: the present waits for the page's answer. A program that only submits does queue more (5.0 to 7.8 submits), which would be input lag if it showed them.
+- **Memory:** at most 4 connections in the guest get the large window, the rest 256 KiB (`vendor/kwvk-icd/README.md`). Twelve programs at once: 4 with 4 MiB, 8 with 256 KiB; after `kill -9` none was left and the next program got 4 MiB again.
 
 **What was tried:**
 

@@ -2,7 +2,7 @@ name: APK-RESUME new relay session after the connect limit
 # Item APK-RESUME (owner 8/12): after the relay connect limit (CLOSE 0x49) the page opens a new relay session by itself.
 on:
   pull_request:
-    paths: ['tests/apkresume.mjs', '.github/workflows/apkresume.yml', 'gcprobe.js', 'unkernel.js', 'overlay.tar', 'overlay/usr/local/bin/apk']
+    paths: ['tests/apkresume.mjs', '.github/workflows/apkresume.yml', 'gcprobe.js', 'unkernel.js', 'uk-*.js', 'overlay.tar', 'overlay/usr/local/bin/apk']
   workflow_dispatch:
 concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
   group: apkresume-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
@@ -20,7 +20,10 @@ jobs:
         run: node --check tests/apkresume.mjs && sh -n overlay/usr/local/bin/wget && sh -n overlay/usr/local/bin/apk
       - name: Playwright 1.65.1 + ws (WebKit)
         timeout-minutes: 12
-        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 ws && npx playwright install --with-deps webkit'
+        uses: ./.github/actions/playwright
+        with:
+          browsers: webkit
+          packages: ws
       - name: APK-RESUME [CI-WebKit]
         timeout-minutes: 17
         env:

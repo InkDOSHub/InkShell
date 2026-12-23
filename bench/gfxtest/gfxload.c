@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
-// gfxload SECONDS: a Vulkan load shaped like a busy raw GZDoom frame (DEMO1, docs/COMPARE.md), with no window and no game to
+// gfxload SECONDS [present]: a Vulkan load shaped like a busy raw GZDoom frame (DEMO1, docs/COMPARE.md), with no window and no game to
 // install: 1,390 indexed draws, each with two new uniform blocks (695 KiB in 39 pieces) and ~300 KiB of commands, drawn into a
-// 640x400 image. It calls the page's Vulkan driver directly, without Khronos' loader, so nothing has to be installed. It only draws; the driver prints the numbers (KWVK_STATS=1 KWVK_WIN_AB=1, see gfxtest.sh).
+// 640x400 image. With "present" each frame is shown before the next one starts, as a game does (a swapchain without a window);
+// without it frames are only submitted. It calls the page's Vulkan driver directly, without Khronos' loader, so nothing has to be installed. It only draws; the driver prints the numbers (KWVK_STATS=1 KWVK_WIN_AB=1, see gfxtest.sh).
 #define VK_NO_PROTOTYPES
 #include <vulkan/vulkan.h>
 #include <dlfcn.h>
@@ -98,25 +99,46 @@ int main(int argc, char **argv)
 	const uint32_t ioff = (1 << 20) - 256;
 	memcpy(map + ioff, (uint16_t[]){ 0, 1, 2, 0 }, 8);
 
-	VkImageCreateInfo ii = { .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D, .format = VK_FORMAT_R8G8B8A8_UNORM, .extent = { 640, 400, 1 },
+	int present = argc > 2 && !strcmp(argv[2], "present");
+	uint32_t ni = 1;
+	VkSwapchainKHR sc3 = VK_NULL_HANDLE;
+	VkImageCreateInfo ii = { .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D, .format = VK_FORMAT_B8G8R8A8_UNORM, .extent = { 640, 400, 1 },
 		.mipLevels = 1, .arrayLayers = 1, .samples = 1, .tiling = VK_IMAGE_TILING_OPTIMAL, .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT };
-	VkImage img; CK(vkCreateImage(dev, &ii, NULL, &img), "image");
-	vkGetImageMemoryRequirements(dev, img, &mr);
-	for (mt = 0; !(mr.memoryTypeBits & (1u << mt)); mt++) {}
-	mai.allocationSize = mr.size; mai.memoryTypeIndex = mt;
-	VkDeviceMemory imem; CK(vkAllocateMemory(dev, &mai, NULL, &imem), "image memory");
-	CK(vkBindImageMemory(dev, img, imem, 0), "bind image");
-	VkImageViewCreateInfo vi = { .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = img, .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = ii.format,
-		.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } };
-	VkImageView view; CK(vkCreateImageView(dev, &vi, NULL, &view), "view");
+	VkImage img[8];
+	if (present) {
+		IP(vkCreateHeadlessSurfaceEXT); DP(vkCreateSwapchainKHR); DP(vkGetSwapchainImagesKHR);
+		VkHeadlessSurfaceCreateInfoEXT hi = { .sType = VK_STRUCTURE_TYPE_HEADLESS_SURFACE_CREATE_INFO_EXT };
+		VkSurfaceKHR surf; CK(vkCreateHeadlessSurfaceEXT(inst, &hi, NULL, &surf), "surface");
+		VkSwapchainCreateInfoKHR sci = { .sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR, .surface = surf, .minImageCount = 3, .imageFormat = ii.format,
+			.imageExtent = { 640, 400 }, .imageArrayLayers = 1, .imageUsage = ii.usage, .preTransform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR,
+			.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR, .presentMode = VK_PRESENT_MODE_FIFO_KHR };
+		CK(vkCreateSwapchainKHR(dev, &sci, NULL, &sc3), "swapchain");
+		ni = 8; CK(vkGetSwapchainImagesKHR(dev, sc3, &ni, img), "swapchain images");
+	} else {
+		CK(vkCreateImage(dev, &ii, NULL, &img[0]), "image");
+		vkGetImageMemoryRequirements(dev, img[0], &mr);
+		for (mt = 0; !(mr.memoryTypeBits & (1u << mt)); mt++) {}
+		mai.allocationSize = mr.size; mai.memoryTypeIndex = mt;
+		VkDeviceMemory imem; CK(vkAllocateMemory(dev, &mai, NULL, &imem), "image memory");
+		CK(vkBindImageMemory(dev, img[0], imem, 0), "bind image");
+	}
+	VkImageView view[8];
+	for (uint32_t i = 0; i < ni; i++) {
+		VkImageViewCreateInfo vi = { .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = img[i], .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = ii.format,
+			.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } };
+		CK(vkCreateImageView(dev, &vi, NULL, &view[i]), "view");
+	}
 	VkAttachmentDescription at = { .format = ii.format, .samples = 1, .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR, .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
 		.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE, .stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE, .finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL };
 	VkAttachmentReference ar = { 0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL };
 	VkSubpassDescription sp = { .pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS, .colorAttachmentCount = 1, .pColorAttachments = &ar };
 	VkRenderPassCreateInfo rpi = { .sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO, .attachmentCount = 1, .pAttachments = &at, .subpassCount = 1, .pSubpasses = &sp };
 	VkRenderPass rp; CK(vkCreateRenderPass(dev, &rpi, NULL, &rp), "render pass");
-	VkFramebufferCreateInfo fi = { .sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO, .renderPass = rp, .attachmentCount = 1, .pAttachments = &view, .width = 640, .height = 400, .layers = 1 };
-	VkFramebuffer fb; CK(vkCreateFramebuffer(dev, &fi, NULL, &fb), "framebuffer");
+	VkFramebuffer fb[8];
+	for (uint32_t i = 0; i < ni; i++) {
+		VkFramebufferCreateInfo fi = { .sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO, .renderPass = rp, .attachmentCount = 1, .pAttachments = &view[i], .width = 640, .height = 400, .layers = 1 };
+		CK(vkCreateFramebuffer(dev, &fi, NULL, &fb[i]), "framebuffer");
+	}
 	VkShaderModule sm[2];
 	for (int i = 0; i < 2; i++) {
 		VkShaderModuleCreateInfo si = { .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = i ? sizeof frag_spv : sizeof vert_spv, .pCode = i ? frag_spv : vert_spv };
@@ -140,13 +162,18 @@ int main(int argc, char **argv)
 
 	VkCommandBufferBeginInfo cbi = { .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
 	VkClearValue cv = { .color = { .float32 = { 0, 0, 0, 1 } } };
-	VkRenderPassBeginInfo rb = { .sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, .renderPass = rp, .framebuffer = fb, .renderArea = { { 0, 0 }, { 640, 400 } }, .clearValueCount = 1, .pClearValues = &cv };
+	VkRenderPassBeginInfo rb = { .sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, .renderPass = rp, .renderArea = { { 0, 0 }, { 640, 400 } }, .clearValueCount = 1, .pClearValues = &cv };
 	VkViewport vp = { 0, 0, 640, 400, 0, 1 };
 	VkSubmitInfo sub = { .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &cb };
+	DP(vkAcquireNextImageKHR); DP(vkQueuePresentKHR);
 	double secs = argc > 1 ? atof(argv[1]) : 10, t0 = now_ns();
 	float pc[16] = { 0 };
 	long f = 0;
 	for (; now_ns() - t0 < secs * 1e9; f++) {
+		uint32_t at_img = 0;
+		if (present)
+			CK(vkAcquireNextImageKHR(dev, sc3, UINT64_MAX, VK_NULL_HANDLE, VK_NULL_HANDLE, &at_img), "acquire");
+		rb.framebuffer = fb[at_img];
 		vkResetCommandBuffer(cb, 0); vkBeginCommandBuffer(cb, &cbi);
 		vkCmdBeginRenderPass(cb, &rb, VK_SUBPASS_CONTENTS_INLINE);
 		vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
@@ -168,6 +195,10 @@ int main(int argc, char **argv)
 		}
 		vkCmdEndRenderPass(cb); vkEndCommandBuffer(cb);
 		CK(vkQueueSubmit(q, 1, &sub, VK_NULL_HANDLE), "submit");
+		if (present) {
+			VkPresentInfoKHR pi = { .sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, .swapchainCount = 1, .pSwapchains = &sc3, .pImageIndices = &at_img };
+			CK(vkQueuePresentKHR(q, &pi), "present");
+		}
 	}
 	CK(vkDeviceWaitIdle(dev), "wait idle");
 	printf("frames %ld in %.2f s\n", f, (now_ns() - t0) / 1e9);

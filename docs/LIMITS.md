@@ -173,7 +173,8 @@ A lap: write 200 MB in ~, sha256sum it (BusyBox and WebAssembly), `memtest` 90% 
 ## Keep in mind
 
 - Safari may erase a site's data after about 7 days without use: Export often, or add InkShell to the Home Screen.
-- One tab owns the saved disk; a second tab gets a copy in memory.
+- One tab owns the saved disk. A second tab works in memory: Chromium gives it a copy of the files (up to 256 MB), Safari a fresh
+  disk without them. The terminal says that its changes are not saved.
 - After the first start the page, the kernel and big programs (python3) are kept in this browser: later starts do not download them again and the terminal opens without the network (programs that need the internet still need it).
 - Settings > Data > Erase removes the saved disk (both storages) and starts a clean one.
 - In the background (other app, home screen) iOS pauses the tab: running commands stop and continue when you come back, with no reload and no data lost (owner's iPhone, 10/12: a 5 s counter paused ~2 min, 17:47:54 -> 17:50:02, then went on). For long jobs (install, download, convert) keep Safari on screen.

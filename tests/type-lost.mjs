@@ -1,7 +1,7 @@
 // Item TYPE-LOST: does a line typed right after a command ends arrive whole?
 // 1. TOP lines (default 10), each typed right behind the terminal's answer to the shell's cursor question, with the prompt on
 //    the first row (after `clear`). BusyBox 1.37 read_key takes ESC [ 1 ; 5 R (row 1, column 5) and ESC [ 1 ; 3 R for the start
-//    of a Ctrl/Alt-arrow key and drops up to 10 characters after it, so without app.js's TYPE-LOST lines every one is cut.
+//    of a Ctrl/Alt-arrow key and drops up to 10 characters after it, so without app/terminal.js's TYPE-LOST lines every one is cut.
 // 2. LINES numbered 600-character lines, each typed the moment the previous end marker is on the screen (how RAW-SET met it).
 // A lost line is printed with the screen after it. LOAD=N keeps N busy Workers running in the page's browser.
 // usage: BROWSER=chromium LINES=100 LOAD=0 node tests/type-lost.mjs

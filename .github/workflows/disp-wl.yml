@@ -4,7 +4,7 @@ name: DISP-WL Wayland windows (vkcube)
 # Chromium headed under Xvfb (headless Chromium loses its SwiftShader WebGPU device on canvas use). tests/disp-wl.mjs
 on:
   pull_request:
-    paths: ['tests/disp-wl.mjs', '.github/workflows/disp-wl.yml', 'wl.js', 'unkernel.js', 'vendor/wland/**', 'vendor/unkernel/**']
+    paths: ['tests/disp-wl.mjs', '.github/workflows/disp-wl.yml', 'wl.js', 'unkernel.js', 'uk-*.js', 'vendor/wland/**', 'vendor/unkernel/**']
   workflow_dispatch:
 concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
   group: disp-wl-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
@@ -29,10 +29,12 @@ jobs:
       - uses: actions/setup-node@v5
         with: { node-version: 24 }
       - name: syntax
-        run: node --check tests/disp-wl.mjs && node --check wl.js && node --check unkernel.js
+        run: node --check tests/disp-wl.mjs && node --check wl.js && for f in unkernel.js uk-*.js; do node --check $f || exit 1; done
       - name: Playwright 1.65.1 (Chromium)
         timeout-minutes: 12
-        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps ${{ matrix.browser }}'
+        uses: ./.github/actions/playwright
+        with:
+          browsers: ${{ matrix.browser }}
       - name: DISP-WL [${{ matrix.browser }}]
         timeout-minutes: 15
         env: { BROWSER: '${{ matrix.browser }}', WLEXT: '${{ matrix.wlext }}', VK: '1', HEADED: '1', SHOT_DIR: '${{ runner.temp }}' }
