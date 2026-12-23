@@ -1,10 +1,10 @@
 name: RAW-NATIVE unmodified gzdoom on native arm64 (Alpine container, lavapipe)
 # Item RAW-NATIVE (owner 21/12: "usar o jogo 'cru' para tentar alcançar nível nativo"): tests/raw-native/native.sh on a
-# native arm64 runner, the same Alpine gzdoom and freedoom2 scenes as perf-game.yml's r-corr / r-demo / r-map07 in the guest.
+# native arm64 runner, the same Alpine gzdoom and freedoom2 scenes as perf-game.yml's r-corr / r-scene / r-map07 in the guest.
 on:
   push:
-    branches: ['claude/raw-native-*']
-    paths: ['tests/raw-native/**', '.github/workflows/raw-native.yml']
+    branches: ['claude/raw-native-*', 'claude/demo-scene-*']
+    paths: ['tests/raw-native/**', 'tests/perf-game/scene.cfg', '.github/workflows/raw-native.yml']
   workflow_dispatch:
 concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
   group: raw-native-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
