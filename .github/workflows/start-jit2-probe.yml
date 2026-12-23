@@ -17,7 +17,7 @@ jobs:
       - run: |
           lscpu | grep 'Model name'
           D=$RUNNER_TEMP/sites; mkdir -p $D
-          git worktree add -q --detach $D/mainA aef8615ae3f842b60bc8130f3ec771199c50abb9
-          git worktree add -q --detach $D/mainB aef8615ae3f842b60bc8130f3ec771199c50abb9
-          for x in newA newB; do git worktree add -q --detach $D/$x b767338596a91f6d6562880c0dd491b21bf2a9cf; done
+          git worktree add -q --detach $D/mainA ee8583cadaf5c2276ff1febed961de4c709c11ea
+          git worktree add -q --detach $D/mainB ee8583cadaf5c2276ff1febed961de4c709c11ea
+          for x in newA newB; do git worktree add -q --detach $D/$x 64a41c8517fb54fdad14898e99fe26b1dae54d4e; done
           P=${{ matrix.pair }}; DELAY=100 DIR=$D TURN=$P BROWSER=webkit ROUNDS=${ROUNDS:-30} timeout 3000 node tests/start-four.mjs
