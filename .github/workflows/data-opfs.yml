@@ -5,7 +5,7 @@ jobs:
   diag:
     strategy:
       fail-fast: false
-      matrix: { n: [1, 2], tree: [before, after] }
+      matrix: { n: [1, 2], tree: [main] }
     name: move-diag ${{ matrix.tree }} ${{ matrix.n }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -19,4 +19,4 @@ jobs:
         with: { browsers: webkit }
       - env: { BROWSER: webkit, MIN: '20' }
         run: |
-          set -o pipefail; mv other "$RUNNER_TEMP/other"; TREE="$RUNNER_TEMP/other" ROUNDS=100 timeout 1500 node tests/worker-start.mjs 2>&1 | tee ws.log
+          set -o pipefail; timeout 1500 node tests/move-cut.mjs 2>&1 | tee move-cut.log

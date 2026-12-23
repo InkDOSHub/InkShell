@@ -43,10 +43,15 @@ const CUT =
   `H.flush = function () { if (marked) ${HANG} return flush.call(this); };\n`;
 let MODE = 'as on GitHub Pages';
 const DEST = "sc = d === 'worker' || d === 'script' ? (r) => scriptCoep(r) : (r) => r;";
+const CORP = "if (!h.get('cross-origin-resource-policy')) h.set('cross-origin-resource-policy', 'same-origin');";
 const SW = {
-  'sw: every .js gets the header': [DEST, "sc = d === 'worker' || d === 'script' || /\\.m?js$/.test(u.pathname) ? (r) => scriptCoep(r) : (r) => r;"],
-  'sw: the answer whole, not a stream': [DEST, "sc = d === 'worker' || d === 'script' ? async (r) => { const x = scriptCoep(r); return new Response(await x.arrayBuffer(), { status: x.status, headers: x.headers }); } : (r) => r;"],
-  'sw: says what it is asked': [DEST, "sc = d === 'worker' || d === 'script' ? (r) => scriptCoep(r) : (r) => r; if (/zz-/.test(u.pathname)) new BroadcastChannel('zz').postMessage(u.pathname + ' ' + d + ' ' + e.request.mode + ' ' + e.request.cache);"],
+  'as today': ['', ''],
+  'corp cross-origin': [CORP, "h.set('cross-origin-resource-policy', 'cross-origin');"],
+  'no-store': [CORP, CORP + " h.set('cache-control', 'no-store'); h.set('vary', '*');"],
+  'coop too': [CORP, CORP + " h.set('cross-origin-opener-policy', 'same-origin');"],
+  'cacheable': [CORP, CORP + " h.set('cache-control', 'public, max-age=31536000, immutable');"],
+  'never passed on': [DEST, "sc = (r) => scriptCoep(r);"],
+  'server timing': ["h.set('cross-origin-opener-policy', 'same-origin');", "h.set('cross-origin-opener-policy', 'same-origin'); h.set('server-timing', 'inkcoi');"],
 };
 const srv = http
   .createServer((req, res) => {
@@ -205,33 +210,39 @@ fs.writeFileSync('zz-up.js', `import './${V}';\npostMessage('up');\n`);
 fs.writeFileSync('zz-flat.js', `postMessage('up');\n`);
 fs.writeFileSync('zz-one.js', `import './zz-leaf.js?v=1';\npostMessage('up');\n`);
 fs.writeFileSync('zz-leaf.js', `export const x = 1;\n`);
+fs.writeFileSync('zz-dyn.js', `const n = new URL(location).searchParams.get('n');\nimport('./${V}' + (n ? '&n=' + n : '')).then(() => postMessage('up'), (e) => postMessage('bad ' + e));\n`);
+fs.writeFileSync('zz-wasi.js', `import './wasi-worker.js?v=142';\npostMessage('up');\n`);
 fs.writeFileSync('zz-classic.js', `postMessage('up');\n`);
-const ask = (p, url, together, n, opts) => p.evaluate(async ([url, together, n, opts]) => {
+const ask = (p, url, together, n, opts) => p.evaluate(async ([url, together, n, opts, VV]) => {
+  const leaf = new URL(VV, location.href).href;
+  const addr = () => url.startsWith('blob') ? URL.createObjectURL(new Blob([url === 'blob' ? `import '${leaf}';\npostMessage('up');` : `import('${leaf}').then(() => postMessage('up'), (e) => postMessage('bad ' + e));`], { type: 'text/javascript' })) : url.replace('=N', () => '=' + (window.zn = (window.zn || 0) + 1));
   const one = () => new Promise((r) => {
-    const t0 = performance.now(), w = new Worker(url, opts), end = (k, why) => { w.terminate(); r({ k, why, ms: performance.now() - t0 }); };
-    w.onmessage = (e) => e.data === 'up' && end('up'); w.onerror = (e) => { e.preventDefault?.(); end('error', `${e.type}/${e.message}/${e.filename}/${e.lineno}`); }; setTimeout(() => end('silent'), 8000);
+    const t0 = performance.now(), w = new Worker(addr(), opts), end = (k, why) => { w.terminate(); r({ k, why, ms: performance.now() - t0 }); };
+    w.onmessage = (e) => e.data === 'up' ? end('up') : /^bad/.test(e.data) && end('error', e.data); w.onerror = (e) => { e.preventDefault?.(); end('error', `${e.type}/${e.message}/${e.filename}/${e.lineno}`); }; setTimeout(() => end('silent'), 8000);
   });
   const all = [];
   for (let i = 0; i < n; i += together) all.push(...(await Promise.all(Array.from({ length: together }, one))));
   const up = all.filter((x) => x.k === 'up').map((x) => x.ms).sort((a, b) => a - b), bad = all.filter((x) => x.k !== 'up');
   return `${bad.length} of ${all.length} failed (${bad.filter((x) => x.k === 'silent').length} silent), median ${Math.round(up[up.length >> 1])} ms ${[...new Set(bad.map((x) => x.why))].slice(0, 3)}`;
-}, [url, together, n, opts]);
+}, [url, together, n, opts, V]);
 try {
   const mod = { type: 'module' };
   const table = async (p, where) => {
     p.on('requestfailed', (q) => failed.set(q.failure()?.errorText + ' ' + q.url().replace(/.*\//, ''), (failed.get(q.failure()?.errorText + ' ' + q.url().replace(/.*\//, '')) || 0) + 1));
-    for (const [name, url, o] of [['module, 2 files', '/zz-one.js?v=1', mod], ['the program Worker', '/zz-up.js?v=1', mod]])
+    for (const [name, url, o] of [['the program Worker', '/zz-up.js?v=1', mod], ...(where === 'as today' ? [['own address each', '/zz-up.js?v=1&n=N', mod],
+      ['dynamic import', '/zz-dyn.js?v=1', mod], ['dynamic import, classic', '/zz-dyn.js?v=1', {}], ['one address, imports by N', '/zz-dyn.js?v=1&n=N', mod],
+      ['blob with an import', 'blob', mod], ['blob, dynamic import', 'blobdyn', mod], ['wasi-worker', '/zz-wasi.js?v=1', mod]] : [])])
       for (const k of [2, 4]) console.log(`ROW ${where} | ${name} | ${k} at once | ${await ask(p, url, k, 60, o)}`);
   };
   const failed = new Map();
-  for (MODE of ['as on GitHub Pages', 'headers', 'headers, immutable', ...Object.keys(SW)]) {
+  for (MODE of Object.keys(SW)) {
     failed.clear();
     await newBrowser();
     const { p } = await open('&dataopfs=0');
     await p.waitForTimeout(6000);
     await p.evaluate(() => { window.zz = []; window.zzc = new BroadcastChannel('zz'); zzc.onmessage = (e) => zz.push(e.data); });
     await table(p, MODE);
-    console.log(`ROW ${MODE} | asked ${JSON.stringify(await p.evaluate(() => Object.entries(zz.reduce((o, x) => ((o[x] = (o[x] || 0) + 1), o), {}))))} | failed ${JSON.stringify([...failed]).slice(0, 400)}`);
+    console.log(`ROW ${MODE} | timing ${JSON.stringify(await p.evaluate(() => performance.getEntriesByType('navigation')[0]?.serverTiming))} | asked ${JSON.stringify(await p.evaluate(() => Object.entries(zz.reduce((o, x) => ((o[x] = (o[x] || 0) + 1), o), {}))))} | failed ${JSON.stringify([...failed]).slice(0, 400)}`);
     await p.close();
   }
   check(true, 'WORKER-START measured');
