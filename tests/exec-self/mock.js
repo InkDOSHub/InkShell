@@ -5,7 +5,9 @@ const command = fs.readFileSync('/root/s/cmd.txt', 'utf8');
 
 function events(body) {
   // (the tool's result is not always in the last message)
-  const results = (body.messages || []).flatMap((m) => (Array.isArray(m.content) ? m.content : [])).filter((c) => c.type === 'tool_result');
+  const results = (body.messages || [])
+    .flatMap((m) => (Array.isArray(m.content) ? m.content : []))
+    .filter((c) => c.type === 'tool_result');
   const answered = results.length > 0;
   if (answered) fs.writeFileSync('/root/result.txt', JSON.stringify(results[0]));
   const callTool = !answered && (body.tools || []).some((t) => t.name === 'Bash');
@@ -14,7 +16,15 @@ function events(body) {
     ? { type: 'input_json_delta', partial_json: JSON.stringify({ command, description: 'test' }) }
     : { type: 'text_delta', text: 'end' };
   const usage = { input_tokens: 1, output_tokens: 1 };
-  const message = { id: 'msg_' + Date.now(), type: 'message', role: 'assistant', model: body.model, content: [], stop_reason: null, usage };
+  const message = {
+    id: 'msg_' + Date.now(),
+    type: 'message',
+    role: 'assistant',
+    model: body.model,
+    content: [],
+    stop_reason: null,
+    usage,
+  };
   return [
     { type: 'message_start', message },
     { type: 'content_block_start', index: 0, content_block: block },
@@ -31,7 +41,9 @@ Bun.serve({
   async fetch(req) {
     const body = await req.json().catch(() => ({}));
     if (!new URL(req.url).pathname.endsWith('/messages')) return Response.json({ input_tokens: 1 });
-    const text = events(body).map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join('');
+    const text = events(body)
+      .map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`)
+      .join('');
     return new Response(text, { headers: { 'content-type': 'text/event-stream' } });
   },
 });

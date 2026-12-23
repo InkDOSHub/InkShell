@@ -10,7 +10,7 @@ get() { curl -fsSL --retry 3 -o "$1" "$2"; }
 get "$D/idx.tgz" $A/APKINDEX.tar.gz
 tar -xzOf "$D/idx.tgz" APKINDEX > "$D/index"
 for p in libgcc libstdc++; do
-  v=$(awk -v p="$p" 'BEGIN { RS = ""; FS = "\n" } { n = v = ""; for (i = 1; i <= NF; i++) { if ($i == "P:" p) n = 1; if ($i ~ /^V:/) v = substr($i, 3) } if (n) print v }' "$D/index")
+  v=$(awk -F: -v p="$p" '$1 == "P" { n = $2 } $1 == "V" && n == p { print $2 }' "$D/index") # the name comes before the version
   get "$D/apk/$p.apk" "$A/$p-$v.apk"
 done
 cp tests/exec-self/mock.js tests/exec-self/cmd.txt "$D/"
