@@ -52,6 +52,21 @@ int __wrap___wasilibc_nocwd_fstatat(int d, const char *restrict p, struct stat *
 
 /* ---- changes ---- */
 
+/* python3 carries its library inside (wasi-vfs), and that numbers open files its own way: the page would be told the wrong one. The page's
+ * number is then the one with the same file behind it: a change through it is the same change. It is never above f: the page gives the
+ * lowest free number, wasi-vfs counts up and never uses one again, and python3 has no dup here. Other programs: f itself */
+__attribute__((weak)) void __internal_wasi_vfs_pack_fs(void);
+__attribute__((import_module("wasi_snapshot_preview1"), import_name("fd_filestat_get"))) int page_filestat(int, __wasi_filestat_t *);
+static int page_fd(int f)
+{
+  __wasi_filestat_t a, b;
+  if (!__internal_wasi_vfs_pack_fs || f < 3) return f;
+  if (__wasi_fd_filestat_get(f, &a)) return -1;
+  for (int n = 3; n <= f; n++)
+    if (!page_filestat(n, &b) && b.ino == a.ino && b.dev == a.dev) return n;
+  return -1;
+}
+
 /* sends {"op":NAME ARGS} for the open file f (p: NULL) or the path p on the folder f (AT_FDCWD: the program's).
  * 1 = this host cannot (then as before: done, nothing changed) */
 static int ask_file(const char *op, const char *args, int f, const char *p)
@@ -63,7 +78,7 @@ static int ask_file(const char *op, const char *args, int f, const char *p)
     f = __wasilibc_find_relpath(p, &folder, &rel, cap); /* moves rel to a part of itself or of p */
     if (f < 0) { free(space); return -1; }
   }
-  snprintf(t, sizeof t, "{\"op\":\"%s\",\"fd\":%d%s", op, f, args);
+  snprintf(t, sizeof t, "{\"op\":\"%s\",\"fd\":%d%s", op, page_fd(f), args);
   ink_puts(&q, t);
   if (p) { ink_puts(&q, ",\"path\":"); ink_str(&q, rel ? rel : p); }
   ink_puts(&q, "}");

@@ -17,15 +17,17 @@
 // program), inkwasi-run.js and inkwasi-sw.js (its Worker, with and without shared memory), inkwasi-prof.js (measuring).
 import { runBusybox } from './inkwasi-busybox.js?v=1';
 import { Link, Reader } from './inkwasi-link.js?v=2';
-import { findModule, fromMirror, kept, stubOf } from './inkwasi-module.js?v=6';
+import { findModule, fromMirror, kept, stubOf } from './inkwasi-module.js?v=7';
 import { profStart } from './inkwasi-prof.js?v=1';
-import { Program } from './inkwasi-program.js?v=6';
-import { isNode } from './inkwasi-run.js?v=3';
-import { listenServiceWorker } from './inkwasi-sw.js?v=5';
+import { Program } from './inkwasi-program.js?v=9';
+import { isNode } from './inkwasi-run.js?v=5';
+import { listenServiceWorker } from './inkwasi-sw.js?v=7';
 
 export const INKWASI_PORT = 1031;
 // OFFLINE-WORKER: the page names it in its service worker keep list, so programs start offline on the next visit
-export const WORKER_URL = new URL('./inkwasi-worker.js?v=49', import.meta.url); // a URL (node:worker_threads needs one)
+export const WORKER_URL = isNode
+  ? new URL('./inkwasi-worker.js?v=52', import.meta.url) // a URL (node:worker_threads needs one)
+  : new URL('./inkwasi-start.js?v=4', import.meta.url);
 
 // TERM-SNAP diagnostics: the running programs (JSON of stats lists them): how far each got
 const running = (srv) =>
@@ -177,7 +179,7 @@ function stopSpares(srv) {
  * opts: port (1031), workerUrl (inkwasi-worker.js), sid (pages without cross-origin isolation: the
  * service worker session, see sw.js), wasiWorkerUrl, modules (compiled modules kept, 16), log(msg), prof (log each
  * program's phases in ms and its number of calls), fetchModule(sha256) -> Uint8Array | null (item M11d: the module
- * behind an apk stub, from the page's own site).
+ * behind an apk stub, from the page's own site), onLost() (a program's Worker did not start: see stats).
  */
 export function serveInkWasi(vsock, opts = {}) {
   const srv = newServer(opts);

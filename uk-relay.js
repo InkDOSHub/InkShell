@@ -2,7 +2,7 @@
 // Never: make the network depend on the token: the public relays work without it.
 /* The network of the guest: which Wisp relays to use and in which order, the short token our own relay asks for (Cloudflare
    Turnstile), and what the page says about it. relaymux.js keeps the connection itself, inside the engine. */
-import { install as relayMux } from './relaymux.js?v=3';
+import { install as relayMux } from './relaymux.js?v=4';
 
 const HUB_WISP = 'wss://hub.inkdos.workers.dev/net/wisp/'; // the old InkDOS Hub relay: still a known value, not a default
 const PUBLIC_WISP = 'wss://wisp.mercurywork.shop/v86/';

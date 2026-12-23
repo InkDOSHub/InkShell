@@ -754,14 +754,23 @@ b_python3() { # PY-FAST2: python3 = CPython 3.13.9 (PSF-2.0) built here from pyt
     grep -q 'if( aSyscall\[14\].pCurrent ) osFchmod(fd, m);' "$WORK/sqlite/sqlite3.c" || { echo 'python3: sqlite3.c without the fchmod fix'; exit 1; }
     $xc -O2 -DSQLITE_THREADSAFE=0 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_OMIT_WAL -DSQLITE_ENABLE_MATH_FUNCTIONS -DSQLITE_ENABLE_FTS5 -c "$WORK/sqlite/sqlite3.c" -o "$py/sq.o" &&
       $AR rcs "$pre/lib/libsqlite3.a" "$py/sq.o" && cp "$WORK/sqlite/sqlite3.h" "$pre/include/"; fi
-  P=$py/Python-$PY13; B=$P/cross-build/wasm32-wasip1
+  compat; compat_lib=$P/lib; P=$py/Python-$PY13; B=$P/cross-build/wasm32-wasip1
   if [ ! -f "$B/libpython3.13.a" ]; then
     [ -d "$P" ] || { curl -fsSL --retry 3 -o "$OUT/src-Python-$PY13.tgz" "https://www.python.org/ftp/python/$PY13/Python-$PY13.tgz" && echo "$PY13_SHA  $OUT/src-Python-$PY13.tgz" | sha256sum -c - &&
       tar -xzf "$OUT/src-Python-$PY13.tgz" -C "$py"; }
+    # PY-MODES: os.chmod, os.chown, os.umask, os.getuid and the bits of os.stat (compat/modes.c). wasi-libc's headers hide some of them, and
+    # the target's configure must not see the rest of libcompat (fork, waitpid, popen...): Python's own answers for those stay as they were
+    grep -q PY-MODES "$P/Include/pyport.h" || cat "$here/python/modes.h" >>"$P/Include/pyport.h"
     (cd "$P" && unset CC CXX AR RANLIB NM STRIP && export WASI_SDK_PATH="$X" PATH="$py/wasmtime:$PATH" && python3 Tools/wasm/wasi.py configure-build-python -- --config-cache >"$py/b1.log" 2>&1 &&
       python3 Tools/wasm/wasi.py make-build-python >>"$py/b1.log" 2>&1 || { tail -30 "$py/b1.log"; exit 1; }
+      for f in execvp fork getppid getpwnam getpwnam_r getpwuid getpwuid_r getgrgid getgrnam getgrgid_r getgrnam_r \
+        mkstemp popen system wait waitpid sysinfo; do export "ac_cv_func_$f=no"; done
       ZLIB_CFLAGS="-I$pre/include" ZLIB_LIBS="-L$pre/lib -lz" LIBLZMA_CFLAGS="-I$pre/include" LIBLZMA_LIBS="-L$pre/lib -llzma" BZIP2_CFLAGS="-I$pre/include" BZIP2_LIBS="-L$pre/lib -lbz2" \
-        LIBSQLITE3_CFLAGS="-I$pre/include" LIBSQLITE3_LIBS="-L$pre/lib -lsqlite3" python3 Tools/wasm/wasi.py configure-host >"$py/b2.log" 2>&1 &&
+        LIBSQLITE3_CFLAGS="-I$pre/include" LIBSQLITE3_LIBS="-L$pre/lib -lsqlite3" \
+        LDFLAGS="-L$compat_lib $MODES" LIBS=-lcompat python3 Tools/wasm/wasi.py configure-host >"$py/b2.log" 2>&1 &&
+      # CPython's configure turns these off on WASI
+      sed -i -E 's,^/\* #undef HAVE_(CHMOD|FCHMOD|FCHMODAT) \*/$,#define HAVE_\1 1,' "$B/pyconfig.h" &&
+      grep -q '^#define HAVE_FCHMODAT 1' "$B/pyconfig.h" &&
       python3 Tools/wasm/wasi.py make-host >>"$py/b2.log" 2>&1 || { tail -40 "$py/b2.log"; exit 1; })
     for m in ZLIB _LZMA _BZ2 _SQLITE3; do grep -q "^MODULE_${m}_STATE=yes" "$B/Makefile" || { echo "python3: module $m not built"; exit 1; }; done
   fi
@@ -865,7 +874,7 @@ EOF2
   $ld -o "$py/python.wasm" "$o"/*.o $nobj "$pre/lib/libtiff.a" "$pre/lib/libwebpmux.a" "$pre/lib/libwebpdemux.a" "$pre/lib/libwebp.a" "$pre/lib/libsharpyuv.a" "$pre/lib/libfreetype.a" \
     "$jp/lib/libjpeg.a" "$B/libpython3.13.a" "$B/Modules/_decimal/libmpdec/libmpdec.a" "$B/Modules/expat/libexpat.a" "$B/Modules/_hacl/libHacl_Hash_SHA2.a" \
     -L"$pre/lib" -lsqlite3 -lbz2 -llzma -lz -L"$py/vfs" -lwasi_vfs -lsetjmp -Wl,-z,stack-size=524288 -Wl,--stack-first -Wl,--initial-memory=10485760 \
-    -lwasi-emulated-getpid -lwasi-emulated-signal -lwasi-emulated-process-clocks -ldl $nlib
+    -lwasi-emulated-getpid -lwasi-emulated-signal -lwasi-emulated-process-clocks -ldl $nlib -L"$compat_lib" -lcompat $MODES
   "$X/bin/llvm-strip" "$py/python.wasm" # libpython is built with -g
   r=$py/root; rm -rf "$r"; d=$r/usr/local/lib/python3.13; mkdir -p "$d/lib-dynload" "$d/site-packages"
   tar -C "$P/Lib" --exclude=test --exclude=idlelib --exclude=tkinter --exclude=turtledemo --exclude=ensurepip --exclude=__pycache__ -cf - . | tar -C "$d" -xf -

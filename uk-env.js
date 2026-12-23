@@ -16,7 +16,7 @@ export const DISTRO_SHA = '562fe5903b78ff621cb06ba89c16a07a62eb951fbbad3a2873975
 // (OFFLINE1); bump when the image changes
 export const DISTRO = new URL('vendor/unkernel/alpine.erofs.gz?v=3', location.href).href;
 // The kernel with its JIT ("JIT2"), built from upstream's source plus tools/jit2/patches. The engine before it ("JIT1", the npm
-// package's own file, the default until app 528) left in app 532; ?jit2= in an address does nothing any more.
+// package's own file, the default until app 528) left in app 533; ?jit2= in an address does nothing any more.
 // ?v=: kept by sw.js; bump when the file changes, also in unkernel.js (its VERSION)
 export const KERNEL = new URL('vendor/unkernel-jit2/unkernel.wasm?v=3', location.href);
 // to compare switches of the JIT: ?kwemu=ldarc=0,spin=0 (or . between words) adds kwemu.ldarc=0 kwemu.spin=0 to the kernel command line

@@ -31,7 +31,11 @@ function chan(sid) {
   }
   return c;
 }
-self.addEventListener('install', () => self.skipWaiting());
+// SW-SWITCH: no skipWaiting(). A new version of this file waits until the page is closed. When it took over at once, that was in the middle of
+// the page's start, and a file asked for at that moment could stay without an answer or an error for ever (Chromium: a program that never
+// started, /bin/sh stuck for 30 s; WebKit: item BOOT-LOAD in app.js). So a page can run for a while with the service worker of an older
+// version: what the two say to each other must stay the same. The first visit has nothing to wait for. A page that
+// is not isolated asks for the change at once (`take`).
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', (e) => {
   const u = new URL(e.request.url);
@@ -60,6 +64,10 @@ self.addEventListener('fetch', (e) => {
 
 // the page names its versioned files (scripts, kernel, image) after a start (the first visit was not controlled yet): keep the missing ones
 self.addEventListener('message', (e) => {
+  if (e.data && e.data.take) {
+    self.skipWaiting(); // app.js: a page that is not isolated
+    return;
+  }
   if (e.data && e.data.erased) {
     blobs.clear();
     return;

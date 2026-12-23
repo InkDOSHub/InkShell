@@ -5,19 +5,20 @@
 // all files at once, not one after the other: this Worker starts with every program
 import './wasi-files.js?v=6';
 import './wasi-linux.js?v=6';
-import './wasi-module.js?v=2';
+import './wasi-module.js?v=3';
 import './wasi-paths.js?v=6';
 import './wasi-spawn.js?v=6';
 import './wasi-stats.js?v=6';
 import './wasi-system.js?v=6';
-import { runModule, parseInfo, Exit } from './wasi.js?v=70';
+import { runModule, parseInfo, Exit } from './wasi.js?v=71';
 
 const node =
   typeof process !== 'undefined' && !!(process.versions && process.versions.node) && typeof self === 'undefined';
-const wt = node ? await import('node:worker_threads') : null;
+const wt = node ? process.getBuiltinModule('node:worker_threads') : null; // no await here: inkwasi-start.js counts on it
 const post = (m) => (node ? wt.parentPort.postMessage(m) : self.postMessage(m));
 const onMsg = (f) => (node ? wt.parentPort.on('message', f) : (self.onmessage = (e) => f(e.data)));
 
+post('up'); // SW-SWITCH (inkwasi-run.js)
 onMsg(async (m) => {
   const ctl = new Int32Array(m.sab, 0, 8),
     f64 = new Float64Array(m.sab, 32, 7),

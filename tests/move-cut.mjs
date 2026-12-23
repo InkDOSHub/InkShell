@@ -111,8 +111,8 @@ const LIST =
   'echo; $B find . -type f | $B sort | $B tr "\\n" "\\0" | $B xargs -0 $B sha256sum; echo; ' +
   `i=0; while [ $i -lt ${MB} ]; do ` +
   'echo "$($B dd if=big bs=1048576 skip=$i count=1 2>/dev/null | $B sha256sum | $B cut -c1-64)  big, MB $i"; i=$((i + 1)); done';
-// PIPE-EMPTY: the same sums through the programs a user gets. Seen in 3 of about 100 new browsers (WebKit, CI): the last stages got nothing
-// and no stage said a word. So each one leaves its exit code and its errors.
+// PIPE-EMPTY: the same sums through the programs a user gets. Before app 534 a pipeline gave nothing in 3 of about 100 new browsers (WebKit, CI):
+// its Workers did not start (tests/worker-start.mjs) and no stage said a word. So each one leaves its exit code and its errors.
 const stage = (c, n) => `{ ${c} 2>/tmp/e${n}; echo $? >/tmp/r${n}; }`;
 const PIPE =
   'cd /root/fill; ' +
