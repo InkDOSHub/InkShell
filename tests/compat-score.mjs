@@ -28,7 +28,7 @@ const ctx = await (WK ? pw.webkit : pw.chromium).launchPersistentContext(fs.mkdt
 const p = ctx.pages()[0] || await ctx.newPage();
 p.on('dialog', (d) => d.accept().catch(() => {}));
 const screen = () => p.evaluate(() => { const b = term.buffer.active; let s = ''; for (let i = 0; i < b.length; i++) s += (b.getLine(i)?.translateToString(true) || '') + '\n'; return s; });
-const LEFT = 'echo LEFT=$(ls -d ~/.local/share/node /tmp/compat.[0-9]* 2>/dev/null | wc -l)';
+const LEFT = 'echo LEFT=$(ls -d ~/.local/share/node ~/.compat-node.* /tmp/compat.[0-9]* 2>/dev/null | wc -l)';
 let n = 0;
 async function run(cmd, ms) {
   const k = ++n, t0 = Date.now();
@@ -48,6 +48,7 @@ try {
   await p.evaluate((t) => w.postMessage({ type: 'put', name: '/tmp/compat.sh', file: new File([t], 'compat.sh') }), sh);
   await p.waitForTimeout(3000);
   if (process.env.DEBUG_CMD) { const d = await run(process.env.DEBUG_CMD, +(process.env.DEBUG_MS || 120000)); console.log('DEBUG:\n' + d.out.trim()); throw new Error('debug only'); }
+  console.log((await run('df -m /tmp /root; free -m', 60000)).out.trim());
   let r = await run('sh /tmp/compat.sh > /tmp/c1.txt 2>&1; tail -n 1 /tmp/c1.txt', 600000);
   console.log(`plain run ${r.s} s`); out1 = await grab('/tmp/c1.txt');
   // a test must not fill somebody's disk: no Node.js (232 MB) in the home folder, no work folder
