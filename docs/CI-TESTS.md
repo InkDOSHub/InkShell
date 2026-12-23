@@ -1,6 +1,6 @@
 # CI tests: what each one is for, and what to do with it
 
-Item CI-TIDY, phase 1: **the list only**. No test or workflow was changed. Everything below is a proposal; phase 2 starts after the owner has seen it.
+Item CI-TIDY, phase 1: **the list only**. No test or workflow was changed. Everything below is a proposal. Two parts that remove nothing are already PRs: the network wait (#888) and the night round (#889). Joins, moves to the night and archiving wait for the owner.
 Data: 2026-12-23, the 132 workflows on `main`, the runs since 2026-12-14, and one full round (PR #886, 68 workflows).
 
 ## 1. Result
@@ -9,23 +9,23 @@ Less is better in every column.
 
 | What changes | Now: minutes / jobs | After: minutes / jobs |
 |---|---|---|
-| PR #886, measured round | 212.6 / 105 | about 121 / 54 |
-| Middle PR of 49 recent ones | 115 / 58 | about 82 / 38 |
-| Average of the same 49 | 96 / 46 | about 63 / 30 |
-| Only `app.js` | 50 / 27 | about 29 / 16 |
-| Version numbers only (`app.js`, `index.html`, `unkernel.js`, `sw.js`) | 133 / 60 | about 84 / 39, or about 6 with section 5 |
+| PR #886, measured round | 212.6 / 105 | about 128 / 56 |
+| Middle PR of 49 recent ones | 115 / 58 | about 85 / 40 |
+| Average of the same 49 | 96 / 46 | about 68 / 31 |
+| Only `app.js` | 50 / 27 | about 36 / 18 |
+| Version numbers only (`app.js`, `index.html`, `unkernel.js`, `sw.js`) | 133 / 60 | about 91 / 41, or about 6 with section 5 |
 | `wasi.js` | 58 / 31 | about 24 / 11 |
 
 "Now" for #886 is measured. The other "now" rows apply each workflow's `paths:` to the PR's file list and add the minutes of its newest green run. "After" is an **estimate**: test times are measured, but the joined jobs do not exist yet. Minutes are machine time, not waiting time.
 
 | Proposal | Workflows |
 |---|---|
-| KEEP on each change (7 of them smaller) | 65 |
+| KEEP on each change (7 of them smaller) | 66 |
 | JOIN with others | 39: 38 become 5 jobs, and `inktools-big` goes into `inktools` |
-| NIGHTLY, or before a release | 9 (4 already run only there or by hand) |
+| NIGHTLY, or before a release | 8 (4 already run only there or by hand) |
 | ARCHIVE | 19 |
 
-Of the 92 minutes saved on #886, about 27 move to the night round and 9 to the check before a release; they do not disappear.
+Of the 85 minutes saved on #886, about 20 move to the night round and 9 to the check before a release; they do not disappear.
 
 ## 2. The biggest gain needs no test removed
 
@@ -45,15 +45,17 @@ Tried on a local copy, every check still OK:
 | as2-gawk | 174 s | 14 s |
 | as3b-yq | 170 s | 10 s |
 | sh-wasm, 3 steps | 272 s | 37 s |
-| as6b-graphviz | 172 s | not run; same wait in its log |
+| as6b-graphviz | 172 s | 13 s |
 
 The CI and local machines differ. Without the fix, as3b-yq took 162 s locally too, so the wait is the cause and not the machine.
 
-Not checked: a user with no network, before the fast programs are installed, may meet the same wait at the first `grep`. That would be a product item of its own.
+**In CI (PR #888):** the seven, plus `m3-catalog` without its cache step, went from 36.8 to 7.5 machine minutes in one run each. Same number of OK lines in seven of the eight; `as2-gawk` has two checks more.
+
+**On the page** the wait is rare, but the measurement found a bug: with the network gone and `grep` never used before, the first `grep` is answered by BusyBox and the next ones fail (rc 127). Numbers: comment "OFFLINE-GREP" on #694.
 
 ## 3. A check that never runs
 
-`as2-gawk` says it compares the catalog's gawk with Alpine's own. In CI Alpine's gawk cannot be installed (no network), so the log says "0 same, 0 differ" and the test is green. Phase 2 should supply the package, or remove the promise from the header.
+`as2-gawk` said it compared the catalog's gawk with Alpine's own. In CI Alpine's gawk could not be installed (no network), so the log said "0 same, 0 differ" and the test was green. PR #888 supplies the package and makes a missing comparison a FAIL. First real result: 12 the same, 1 different (the `--version` text).
 
 ## 4. The ten largest gains, measured on #886
 
@@ -63,14 +65,14 @@ Not checked: a user with no network, before the fast programs are installed, may
 | 2 | start-parts: start time in 1 of 4 cases (WebKit, 100 ms) | 9.4 | Slower start only in Chromium, or only with no delay |
 | 3 | ram-big: 1 of 4 devices | 7.6 | Memory growth on the other three, until the next morning |
 | 4 | modules-twice: archive | 7.3 | The size of a second copy; offline1 still catches the copy |
-| 5 | bf1-upgrade: at night | 6.8 | Upgrade from a very old page, until the next morning |
-| 6 | wasi-freeze: do not repeat it on main's code | 4.7 | None |
-| 7 | s3-swap: 1 of 3 RAM sizes | 4.0 | The other two sizes, until the next morning |
-| 8 | realbench-ci: only at night | 3.5 | Benchmark, until the next morning |
-| 9 | 15 guest program tests in 1 job | 2.5, and 14 jobs | None |
-| 10 | 4 relay tests in 1 job | 2.4, and 3 jobs | None |
+| 5 | wasi-freeze: do not repeat it on main's code | 4.7 | None |
+| 6 | s3-swap: 1 of 3 RAM sizes | 4.0 | The other two sizes, until the next morning |
+| 7 | realbench-ci: only at night | 3.5 | Benchmark, until the next morning |
+| 8 | 15 guest program tests in 1 job | 2.5, and 14 jobs | None |
+| 9 | 4 relay tests in 1 job | 2.4, and 3 jobs | None |
+| 10 | net2: at night | 2.3 | A fault only the real relay shows, until the next morning |
 
-Next: net2 2.3, s4-giveback 2.1, st1 2.1, xeos-mem2 2.0 (4 jobs in 1), s1-swap 1.8, guest-bridge 1.6 and 7 jobs, page-small 1.5, js-jit 0.5.
+Next: s4-giveback 2.1, st1 2.1, xeos-mem2 2.0 (4 jobs in 1), s1-swap 1.8, guest-bridge 1.6 and 7 jobs, page-small 1.5, js-jit 0.5.
 Joining saves few minutes once the wait is gone. Its gain is jobs: runners are what a change waits for.
 
 ## 5. Narrower `paths:`
@@ -87,7 +89,7 @@ The list already uses the workflow files of #886, now on `main`. The minutes in 
 
 - **`m3-catalog`: remove its cache step.** Nothing on `main` fills the cache now, so new branches will miss it. That costs almost nothing: in 24 green runs the download step took 0-1 s with the cache (23 runs) and 3 s without it (1 run). The whole job takes 37-55 s with the cache and took 52 s without it. No other workflow uses this cache.
 - **`graph`: keep it, by hand only.** Its step for `main` still works when started by hand on `main`, so keep the step. No run on `main` since 12-14 was found, so the trigger change lost nothing in practice. The real problem is older: `docs/graph/SUMMARY.md` is from 12-14, 51 commits ago, and agents are told to read it first. Proposal: the manager starts it before each release and merges the branch it makes.
-- **What is lost:** two PRs that are green alone can break together, and these 35 tests no longer see `main` after the merge. The night round runs on `main` and can catch that, one more reason to extend it first (section 7).
+- **What is lost:** two PRs that are green alone can break together, and these 35 tests no longer see `main` after the merge. The night round runs on `main` and can catch that, so it is extended first: PR #889 runs 39 workflows there (section 7).
 
 ## 6. Shared setup
 
@@ -103,10 +105,10 @@ Rules for a join: each test stays its own step, runs even when an earlier one fa
 
 ## 7. Risks
 
-1. **The night round is not ready.** `nightly.yml` runs only compat-score, realbench-ci, vk-cts-full and raw-set. The others must be added there *before* they leave the changes, and someone must read the result each morning.
+1. **The night round is new.** PR #889 adds one for 39 workflows: those that left `main`, and the NIGHTLY rows below that no round had. It must be merged, and have run a full night, *before* any test leaves the changes, and someone must read the result each morning.
 2. **The full check before a release has never run whole**, says `docs/FULLCHECK.md`. "Fullcheck has it" below means the test is on its list, not that it has passed there. Not on the list: bf1-upgrade, boot4g, jittail-ios, net-drop, relay-order, app-parts, start-parts, wasi-freeze, wasm-many.
-3. **bf1-upgrade protects user data.** Moving it to the night is the proposal with the worst case. If in doubt, keep it on each change (6.8 min).
-4. **ARCHIVE saves little time**: about 4% of the minutes of the 49 PRs, a fifth of that from `modules-twice`. The others start mostly when their own files change. The manager must confirm that each one's decision is taken.
+3. **bf1-upgrade protects user data**, so it stays on each change (manager's decision, 6.8 min).
+4. **ARCHIVE saves little time**: about 4% of the minutes of the 49 PRs, a fifth of that from `modules-twice`. The others start mostly when their own files change. The manager must confirm that each one's decision is taken. Two are more than measurements: `d2-dl` is the only test of the `dl` command, and `game-sound` the only one that a game's sound reaches the page. Fullcheck has neither.
 5. **Few reds were checked one by one.** "Not checked" means exactly that.
 
 ## 8. The standing rule (proposal)
@@ -115,7 +117,8 @@ Rules for a join: each test stays its own step, runs even when an earlier one fa
 2. A measurement leaves the per-change round in the PR that closes its item.
 3. The manager checks both at each merge, and adds or changes the row in this file.
 4. Before each release, and at least once a month, the manager reviews this list: slowest ten, tests with no real catch, reds that were the test's fault. The owner sees what is to be removed first.
-5. A test that protects user data (disk, `/mnt`, upgrade) is never archived for being green.
+5. Before each release the manager starts `graph` by hand on `main` and merges the branch it makes, so the code map is current.
+6. A test that protects user data (disk, `/mnt`, upgrade) is never archived for being green.
 
 ## 9. The list
 
@@ -127,13 +130,14 @@ How to read it:
 - **Red runs**: REAL = confirmed in the fixing change. "Probably" = concluded from logs and dates. "Not checked" = not read.
 - In the last column "-" = nothing changes.
 
-### KEEP on each change (65)
+### KEEP on each change (66)
 
 Includes the tools that are not tests (builders, publishers, summaries).
 
 | Workflow | What it protects | Other test for the same thing | Min / jobs | Runs on, PRs of 49 | Red runs since 12-14: product defect? | Proposal | What would escape, and who catches it |
 |---|---|---|---|---|---|---|---|
 | app-parts | Parts of `app.js` that no other test names, with a stand-in engine | page-unkernel covers the real engine, not these parts (H) | 4.4 / 2 | change, 29 | 2 red: not checked | **KEEP** | - |
+| bf1-upgrade | A very old page (engine 0.2.0), then this one, in the same profile: `/data` kept | data-opfs "migrate" covers the move of `/data` to faster storage, not an old page or engine (checks only) | 6.8 / 2 | change, 30 | 10 red: most are the browser install; the rest not checked | **KEEP** | - |
 | boot4g | The start does not wait for a slow network; a reload downloads nothing; UPDATE brings the new copy | offline1 also counts repeated downloads, on a second start (R, checks only) | 2.1 / 1 | change, 29 | 8 red: 4 are files fetched again on a plain reload, probably real (cause not confirmed) | **KEEP** | - |
 | catup-page | The old-stub hang seen on a phone, on the real page | cat-upgrade (R) | 2.0 / 2 | change, 26 | 5 red: browser install | **KEEP** | - |
 | cc | C compiles and runs on the page | compat-score runs many commands, clang not checked (H) | 1.1 / 1 | change, 4 | 5 red: 4 browser install, 1 not checked | **KEEP** | - |
@@ -154,7 +158,7 @@ Includes the tools that are not tests (builders, publishers, summaries).
 | inktools | InkTools (PDF, images, zip) without Linux | inktools-big (H) | 1.0 / 1 | change, 2 | No red since 12-14 | **KEEP** | - |
 | jit-build | Not a test: builds the engine; checks that the base build gives the same bytes | None | 72.2 / 2 | own branch, 0 | No red since 12-14 | **KEEP** | - |
 | jit-latent | Three rules of the engine's unit tests | jit-fuzz (H) | 2.3 / 1 | change, 0 | No red since 12-14 | **KEEP** | - |
-| jit2-check | The older JIT (the way back) still works | Same test as page-unkernel, other engine (H) | 3.0 / 1 | own branch, 0 | 1 red: not checked | **KEEP** | - |
+| jit2-check | The older JIT (the way back) still works | Same test as page-unkernel, other engine (H) | 3.0 / 1 | own branch, 0 | 1 red: not checked | **KEEP** | #883 deletes this workflow with the old engine |
 | jittail-ios | After the browser kills the page, the next load starts | st1 and lab simulate a cut test, not a cut start (H) | 3.8 / 2 | change, 29 | 3 red: 2 browser install | **KEEP** | - |
 | js-jit | The two JavaScript programs give the same answers, in the guest and on the page | None | 3.1 / 3 | change, 10 | 1 red: not checked | **KEEP** (smaller: 2.6 min) | - |
 | lab | The lab page: full run, killed tab, hanging test | None | 18.7 / 4 | change, 4 | 8 red: the "each" job, a benchmark step; not checked | **KEEP** | - |
@@ -190,7 +194,7 @@ Includes the tools that are not tests (builders, publishers, summaries).
 | tidy | Code rules on changed files | None | 0.3 / 1 | change, 45 | 3 red: all right catches or a deleted branch | **KEEP** | - |
 | touch-pad | On-screen controls for windows | disp-wl shows windows, no controls (H) | 6.2 / 3 | change, 4 | No red since 12-14 | **KEEP** | - |
 | type-lost | Fast typed lines are not lost | echo-nl: wrapping only (H) | 8.5 / 6 | change, 2 | 1 red: 96 of 100 lines arrived, on the branch that studied it | **KEEP** | - |
-| uk-kernel | Not a test: builds the kernel | None | 37.8 / 1 | change, 0 | No red since 12-14 | **KEEP** | - |
+| uk-kernel | Not a test: builds the kernel | None | 37.8 / 1 | change, 0 | No red since 12-14 | **KEEP** | #883 deletes this workflow with the old engine |
 | vk-icd-ab | A new graphics driver sends the same messages | vk-cts-full checks results (H) | 1.7 / 1 | change, 2 | No red since 12-14 | **KEEP** | - |
 | vk-lost | The program goes on when graphics are lost | None | 0.9 / 1 | change, 4 | No red since 12-14 | **KEEP** | - |
 | vk-on | Vulkan works with `?vk=1`, and nothing changes without it | disp-wl (H) | 2.3 / 2 | change, 26 | No red since 12-14 | **KEEP** | - |
@@ -243,18 +247,17 @@ Includes the tools that are not tests (builders, publishers, summaries).
 | wake-message | No wake-up is lost between page and program | m19 covers pipes on the page (H) | 0.5 / 1 | change, 10 | No red since 12-14 | **JOIN** with guest-bridge | Nothing |
 | wget-keep | `wget` continues a cut download, never an older file | netresume: the same on the page (H) | 0.2 / 1 | change, 0 | No red since 12-14 | **JOIN** with host-tools | Nothing |
 
-### NIGHTLY, or before a release (9)
+### NIGHTLY, or before a release (8)
 
 | Workflow | What it protects | Other test for the same thing | Min / jobs | Runs on, PRs of 49 | Red runs since 12-14: product defect? | Proposal | What would escape, and who catches it |
 |---|---|---|---|---|---|---|---|
-| bf1-upgrade | A very old page (engine 0.2.0), then this one, in the same profile: `/data` kept | data-opfs "migrate" covers the newer move of `/data`, not this old page (H) | 6.8 / 2 | change, 30 | 10 red: most are the browser install; the rest not checked | **NIGHTLY** | A break in the upgrade from the old page is seen the next morning, not on the PR. It is user data: run it before every release |
 | jit-fuzz | Random programs give the same result under the JIT | None: the only wide check of JIT results | 29.6 / 4 | by hand, 0 | 1 red: a mismatch, probably REAL | **NIGHTLY** | By hand today. Must run before any new engine is released |
 | net2 | Measurement: one long session through the CI relay | netresume checks a cut session with a local relay (R) | 2.3 / 1 | change, 26 | 11 red: slow or unstable outside relay; no product defect found | **NIGHTLY** | A fault only the real relay shows, seen the next morning |
 | raw-set | Speed against native Linux, scored | nightly already runs it (R) | 150.6 / 9 | own branch, 0 | No red since 12-14 | **NIGHTLY** | Nothing: already so |
 | realbench-ci | The benchmark end to end, against native | nightly already runs it (R) | 3.5 / 2 | change, 6 | 4 red: benchmark step or install | **NIGHTLY** | A broken benchmark or a slower step, seen the next morning |
-| s1-swap | A program bigger than the RAM, 5 GB virtual map, swap as a file on `/data` | s3, s4: the default swap disk, not the file or the 5 GB map (R for s4, H for s3) | 1.8 / 1 | change, 5 | 5 red: 3 browser install, 1 shared bad commit | **NIGHTLY** | A break of the swap file or the 5 GB map, seen the next morning. Run it at once when the kernel changes |
+| s1-swap | A program bigger than the RAM, 5 GB virtual map, swap as a file on `/data` | s3, s4: the default swap disk, not the file or the 5 GB map (R for s4, checks only for s3) | 1.8 / 1 | change, 5 | 5 red: 3 browser install, 1 shared bad commit | **NIGHTLY** | A break of the swap file or the 5 GB map, seen the next morning. Run it at once when the kernel changes |
 | soak | Long run of mixed work | Fullcheck includes it (R) | 9.8 / 1 | own branch, 0 | 3 red: not checked | **NIGHTLY** | Nothing: already by hand, before a release |
-| st1 | Settings > Memory self-test runs, reports a cut | ram-big, s3, s4 use the same memtest without the button (H) | 2.1 / 1 | change, 29 | 12 red: 7 on one branch while it was changed, 4 install, 1 shared bad commit | **NIGHTLY** | A broken settings button, seen the next morning |
+| st1 | Settings > Memory self-test runs, reports a cut | ram-big, s3 and s4 load memory too, none presses the button or reads its report (checks only) | 2.1 / 1 | change, 29 | 12 red: 7 on one branch while it was changed, 4 install, 1 shared bad commit | **NIGHTLY** | A broken settings button, seen the next morning |
 | vk-cts-full | The Vulkan conformance subset | nightly already runs it (R) | 4.8 / 6 | own branch, 0 | 6 red: mostly setup of the package, 0 cases run | **NIGHTLY** | Nothing: already so |
 
 ### ARCHIVE (19)
@@ -263,22 +266,22 @@ The workflow stops starting on changes. The file stays, to run by hand, until th
 
 | Workflow | What it protects | Other test for the same thing | Min / jobs | Runs on, PRs of 49 | Red runs since 12-14: product defect? | Proposal | What would escape, and who catches it |
 |---|---|---|---|---|---|---|---|
-| browser-gap | Measurement: how far WebKit is from native Linux | gap-map: same question in parts (H) | 9.6 / 1 | change, 3 | No red since 12-14 | **ARCHIVE** | A growing gap; nightly realbench shows the total |
+| browser-gap | Measurement: how far WebKit is from native Linux | gap-map splits the same benchmark into parts (checks only) | 9.6 / 1 | change, 3 | No red since 12-14 | **ARCHIVE** | A growing gap; nightly realbench shows the total |
 | call-cost | Measurement: where the time of one Linux call goes | None | 12.2 / 1 | change, 2 | 1 red: not checked | **ARCHIVE** | Nothing now: it only starts when its own files change |
-| d2-dl | Measurement: `dl` download speed | None (H) | 2.2 / 1 | change, 4 | 1 red: browser install | **ARCHIVE** | A broken `dl` command. No other test found for it: keep one small `dl` check in mac-cmds before archiving |
+| d2-dl | Measurement: `dl` download speed | None: the only test of `dl` (found by searching all tests) | 2.2 / 1 | change, 4 | 1 red: browser install | **ARCHIVE** | **A broken `dl`: same bytes, the refusal of other sites, the usage text. Not in Fullcheck. Put a small `dl` check in mac-cmds first** |
 | dash-subst | Measurement: `x=$(...)` under dash | sh-wasm's dash-sub checks the same feature's output (R) | 4.1 / 2 | change, 1 | No red since 12-14 | **ARCHIVE** | Nothing: the test file stays in Fullcheck |
 | first-visit | Measurement of the live sites | None | 15.1 / 1 | change, 1 | No red since 12-14 | **ARCHIVE** | Nothing now: by hand |
-| game-sound | Measurement: cost of sound in a game | snap-snd covers sessions with sound (H) | 31.2 / 3 | own branch, 0 | 1 red: not checked | **ARCHIVE** | A slower game with sound; openal-fast-test still checks that the library works |
-| gap-map | Measurement: realbench in parts | browser-gap (H) | 6.7 / 1 | by hand, 0 | No red since 12-14 | **ARCHIVE** | Nothing now: by hand |
-| jit-cost | Measurement of the JIT | jit-fuzz checks results, not speed (H) | 5.6 / 3 | own branch, 0 | No red since 12-14 | **ARCHIVE** | A slower JIT; nightly realbench and raw-set show it |
-| mnt-ci | Measurement: why `/mnt` was empty in one test | m14-files, m4-fs (H) | 5.7 / 2 | change, 1 | No red since 12-14 | **ARCHIVE** | Nothing: the test file stays in Fullcheck |
+| game-sound | Measurement: cost of sound in a game | snap-snd checks a saved session with sound, not that sound plays; openal-fast checks the library loads (checks only) | 31.2 / 3 | own branch, 0 | 1 red: not checked | **ARCHIVE** | **Sound of a game not reaching the page. Not in Fullcheck: add it there first** |
+| gap-map | Measurement: realbench in parts | browser-gap has the total, not the parts (checks only) | 6.7 / 1 | by hand, 0 | No red since 12-14 | **ARCHIVE** | Nothing now: by hand |
+| jit-cost | Measurement of the JIT | jit-fuzz checks results, not speed (checks only) | 5.6 / 3 | own branch, 0 | No red since 12-14 | **ARCHIVE** | A slower JIT; nightly realbench and raw-set show it |
+| mnt-ci | Measurement: why `/mnt` was empty in one test | The same test file, only its `/mnt` part; m14-files and m4-fs write and read `/mnt` with small or virtual files (checks only) | 5.7 / 2 | change, 1 | No red since 12-14 | **ARCHIVE** | Nothing: the test file stays in Fullcheck |
 | modules-twice | Measurement: are the files kept twice on the device? | offline1 fails when one version is kept twice (R, checks only) | 7.3 / 1 | change, 5 | 1 red: not checked | **ARCHIVE** | The size of a second copy. offline1 still catches the copy itself |
 | mon-cost | Measurement: cost of the resource bar | None | 6.4 / 1 | change, 3 | No red since 12-14 | **ARCHIVE** | A costlier bar; the test file stays in Fullcheck |
-| openal-cost | Measurement + build of sound libraries | openal-fast builds the one in use (H) | 8.6 / 6 | own branch, 0 | 1 red: not checked | **ARCHIVE** | Nothing |
-| pkg-sweep | Measurement: many Alpine packages against native | compat-score has fewer (H) | 1.2 / 1 | own branch, 0 | No red since 12-14 | **ARCHIVE** | Nothing now: by hand |
-| raw-native | Measurement: a game on native Linux | raw-set (H) | 2.7 / 1 | own branch, 0 | 1 red: not checked | **ARCHIVE** | Nothing |
-| read-fast | Measurement: file, stdin and pipe reads | m19 has pipe speed (H) | 5.3 / 1 | change, 2 | No red since 12-14 | **ARCHIVE** | A slower pipe; the test file stays in Fullcheck |
+| openal-cost | Measurement + build of sound libraries | openal-fast tests the library in use, and does not measure it (checks only) | 8.6 / 6 | own branch, 0 | 1 red: not checked | **ARCHIVE** | Nothing |
+| pkg-sweep | Measurement: many Alpine packages against native | compat-score has fewer packages and a fixed list (checks only) | 1.2 / 1 | own branch, 0 | No red since 12-14 | **ARCHIVE** | Nothing now: by hand |
+| raw-native | Measurement: a game on native Linux | raw-set also runs the native side, for its own programs (checks only) | 2.7 / 1 | own branch, 0 | 1 red: not checked | **ARCHIVE** | Nothing |
+| read-fast | Measurement: file, stdin and pipe reads | m19 runs pipes of 1 and 10 MB and fails on a hang or wrong output, not on speed (checks only) | 5.3 / 1 | change, 2 | No red since 12-14 | **ARCHIVE** | A slower pipe; the test file stays in Fullcheck |
 | stab-session | Measurement: reloads and a killed tab | dev-check has pass/fail for reloads (R) | 1.9 / 1 | change, 1 | No red since 12-14 | **ARCHIVE** | The killed-tab case; the test file stays in Fullcheck |
-| term-video | Measurement: video conversion speed | None (H) | 4.2 / 2 | change, 4 | 1 red: not checked | **ARCHIVE** | A slower inkvideo; the test file stays in Fullcheck |
-| vk-callcost | Measurement: time per graphics call | vk-icd-ab compares two versions (H) | 1.6 / 1 | own branch, 0 | No red since 12-14 | **ARCHIVE** | Nothing: vk-icd-ab still compares |
-| vk-scan-cts | Conformance with write tracking on and off | vk-cts-full has the default mode (H) | 7.2 / 2 | own branch, 0 | 1 red: no summary, not checked | **ARCHIVE** | The mode with tracking off |
+| term-video | Measurement: video conversion speed | video-files tests inkvideo's own code without a browser; no other test converts a video on the page (checks only) | 4.2 / 2 | change, 4 | 1 red: not checked | **ARCHIVE** | inkvideo or ffmpeg failing on the page; the test file stays in Fullcheck |
+| vk-callcost | Measurement: time per graphics call | vk-icd-ab runs the same program on two builds and also checks the results (checks only) | 1.6 / 1 | own branch, 0 | No red since 12-14 | **ARCHIVE** | Nothing: vk-icd-ab still compares |
+| vk-scan-cts | Conformance with write tracking on and off | Same test file as vk-cts-full, for the memory and copy groups, with write tracking on and off (checks only) | 7.2 / 2 | own branch, 0 | 1 red: no summary, not checked | **ARCHIVE** | The mode with tracking off |
