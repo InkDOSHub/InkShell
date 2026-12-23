@@ -1,7 +1,7 @@
 // WORKER-START: the Workers of the WebAssembly programs start in every browser, from a site that sends the isolation headers itself (the
 // Hub) and from one that does not (GitHub Pages: sw.js adds them). There WebKit blocks all but one of the module Workers that load together
 // (30 of 60 when 2 start together, 45 of 60 when 4 do); a program that was never started ended without a word, so a pipeline gave nothing.
-// Each round runs find | sort | tr | xargs sha256sum | sha256sum with the catalog's programs, and the same with BusyBox.
+// Each round runs sort | sha256sum | sort | sha256sum with the catalog's programs; BusyBox says what is right.
 // Smaller is better: wrong answers and Workers lost. BROWSER=chromium|webkit ROUNDS=60 TREE=another tree, to see it fail
 import http from 'node:http';
 import fs from 'node:fs';
@@ -41,8 +41,9 @@ const check = (ok, text) => {
   rows.push(`${ok ? 'OK  ' : 'FAIL'} ${text}`);
   console.log(rows.at(-1));
 };
+// four programs of the catalog that start together (at most 2 Workers are kept from the round before)
 const sums = (b) =>
-  `${b}find /etc -type f | ${b}sort | ${b}tr "\\n" "\\0" | ${b}xargs -0 ${b}sha256sum | ${b}sha256sum | ${b}cut -c1-64`;
+  `cat /etc/*.conf /etc/passwd | ${b}sort | ${b}sha256sum | ${b}sort | ${b}sha256sum | ${b}cut -c1-64`;
 
 /** One browser of its own, `ROUNDS` pipelines. `lost` counts the Workers that failed under a program, as inkwasi.js does. */
 async function visit(name) {
@@ -61,6 +62,9 @@ async function visit(name) {
         const r = await window.__uk.vm.exec('/bin/busybox', ['sh', '-c', x], { user: 'root', timeout: 120000 });
         return (r.stdout + r.stderr).trim();
       }, cmd);
+    // until then the tools of the start are BusyBox's
+    await p.waitForFunction(() => /: dash/.test(window.__uk.sh), null, { timeout: 60000 });
+    await p.waitForTimeout(3000);
     const want = await run(sums('/bin/busybox '));
     const wrong = [],
       times = [];
@@ -79,11 +83,7 @@ async function visit(name) {
     for (const w of new Set(wrong)) console.log(`  should be ${want}, is ${w}`);
     check(want.length === 64 && x.shared && x.sw, `${name}: isolated page, with its service worker`);
     check(!wrong.length, `${name}: ${wrong.length} of ${ROUNDS} pipelines wrong, ${ms}`);
-    // at most the Workers that were loading together when the first one failed
-    check(
-      x.lost <= 6,
-      `${name}: ${x.lost} Workers lost in ${x.programs} programs (limit 6), ${x.restarts} started again`,
-    );
+    check(!x.lost, `${name}: ${x.lost} first tries failed in ${x.programs} programs, ${x.restarts} started again`);
   } finally {
     await c.close();
     fs.rmSync(dir, { recursive: true, force: true });
