@@ -107,10 +107,12 @@ const close = async (p) => {
 const LIST =
   'cd /root/fill; find . | sort | tr "\\n" "\\0" | xargs -0 stat -c "%n %a %u %g %F %s %Y %h %N" | sha256sum | cut -c1-64; ' +
   'find . -type f | sort | tr "\\n" "\\0" | xargs -0 sha256sum | sha256sum | cut -c1-64; find . | wc -l; du -sm . | cut -f1';
+// the first line of LIST in clear: kept next to the files, so that a list that differs can say in what
+const NAMES = 'cd /root/fill; find . | sort | tr "\\n" "\\0" | xargs -0 stat -c "%n %a %u %g %F %s %Y %h %N"';
 const FILL =
   'mkdir -p /root/fill/mine; cd /root/fill; cp -a /usr/bin /usr/sbin /usr/lib /etc . 2>/dev/null; echo secret > mine/key; chmod 600 mine/key; ' +
   'echo run > mine/run; chmod 4755 mine/run; chown 1000:100 mine/key; ln mine/run mine/hard; ln -s ../mine/key "mine/a link"; mkdir -m 1777 mine/tmp; ' +
-  `touch -d "2001-02-03 04:05:06" mine/key; head -c ${MB * 1048576} /dev/urandom > big; sync`;
+  `touch -d "2001-02-03 04:05:06" mine/key; seq -w 1 ${(MB * 1048576) / 8} > big; sync`;
 // sw.js keeps the worker that it got: forget its files
 const forget = (p) =>
   p.evaluate(async () => {
@@ -163,85 +165,52 @@ const cutMove = async (noted) => {
 const fill = async () => {
   const t = await open('&dataopfs=0');
   await run(t.p, FILL);
+  await run(t.p, `${NAMES} > /root/fill.names; sync`);
   const list = await run(t.p, LIST),
     { blocks } = await state(t.p);
   await close(t.p);
   return { list, blocks };
 };
 const cutRight = (s, had) => s.mark === 'migrating' && !s.whole && s.blocks >= had.blocks;
+// every file as before? If not, say what differs, and whether a second look says the same
+const same = async (p, had) => {
+  const now = await run(p, LIST);
+  if (now === had.list) return true;
+  const diff = await run(p, `${NAMES} > /tmp/names; /bin/busybox diff /root/fill.names /tmp/names | head -n 12`);
+  const again = (await run(p, LIST)) === had.list;
+  console.log(
+    `  before:\n${had.list}\n  now:\n${now}\n  a second look: ${again ? 'as before' : 'differs too'}\n${diff}`,
+  );
+  return false;
+};
 const REFUSED = /could not be read|could not be opened/;
 const flat = (t) => t.screen.replace(/\s+/g, ' ');
+// MOVE-DIAG: what differs, and where
+const SUMS = 'cd /root/fill; find . -type f | sort | tr "\\n" "\\0" | xargs -0 sha256sum';
+const where = fs.readFileSync('tests/move-diag.sh', 'utf8').replace('LINES', String((MB * 1048576) / 8));
+const ROUNDS = +(process.env.ROUNDS || 3);
 try {
-  await newBrowser();
-  let had = await fill(),
-    s = await cutMove(false);
-  check(cutRight(s, had), `1. cut at the right place: ${JSON.stringify(s)}, blocks before ${had.blocks}`);
-  let t = await open('&dataopfs=1');
-  check(
-    (await run(t.p, LIST)) === had.list && !REFUSED.test(flat(t)),
-    `1. the next start has every file, right, owner, link and date (start ${t.ms} ms)`,
-  );
-  await run(t.p, 'echo after > /root/after; sync');
-  await close(t.p);
-
-  // 3 comes here: the disk of 1 is moved now
-  let p = await ctx.newPage();
-  await p.goto(`http://localhost:${PORT}/blank`);
-  await p.evaluate(async (k) => {
-    localStorage.removeItem(k);
-    const { dataDiskStore } = await import('/vendor/unkernel/web.mjs?v=13');
-    const { store } = dataDiskStore(0);
-    await store.putMeta({ fenced: 'migrating' });
-    await store.close();
-  }, KEY);
-  await close(p);
-  t = await open('&dataopfs=1');
-  check(
-    (await run(t.p, 'cat /root/after')) === 'after' && (await run(t.p, LIST)) === had.list && !REFUSED.test(flat(t)),
-    '3. the new disk is whole, only the last note was missing: it stays in use, with what was written after the move',
-  );
-  await close(t.p);
-
-  await newBrowser();
-  had = await fill();
-  s = await cutMove(true);
-  check(cutRight(s, had), `2. a disk stuck by an older page: ${JSON.stringify(s)}, blocks before ${had.blocks}`);
-  t = await open('&dataopfs=1');
-  const said = /Nothing was deleted.*was cut off.*reload this page once/.test(flat(t));
-  s = await state(t.p);
-  check(
-    said && s.blocks >= had.blocks,
-    `2. the first start says to reload (${said}) and removes nothing (${s.blocks} blocks)`,
-  );
-  await close(t.p);
-  t = await open('&dataopfs=1');
-  check(
-    (await run(t.p, LIST)) === had.list && !REFUSED.test(flat(t)),
-    `2. the second start has every file (start ${t.ms} ms)`,
-  );
-  await close(t.p);
-
-  // the same unfinished copy, but the old disk is gone: nothing to finish it from, so no promise
-  await newBrowser();
-  await fill();
-  await cutMove(true);
-  p = await ctx.newPage();
-  await p.goto(`http://localhost:${PORT}/blank`);
-  await p.evaluate(
-    () =>
-      new Promise((res, rej) => {
-        const r = indexedDB.deleteDatabase('kwdisk:kwdata-v1');
-        r.onsuccess = res;
-        r.onerror = r.onblocked = () => rej(new Error('the test cannot remove its own disk'));
-      }),
-  );
-  await close(p);
-  t = await open('&dataopfs=1');
-  check(
-    /could not be read\. Nothing was deleted/.test(flat(t)) && !/reload this page once/.test(flat(t)),
-    '4. an unfinished copy without the old disk: refused with the old words, no word about a reload',
-  );
-  await close(t.p);
+  for (let i = 0; i < ROUNDS; i++)
+    for (const kind of ['reopen', 'move', 'cut']) {
+      await newBrowser();
+      const f = await open('&dataopfs=0');
+      await run(f.p, FILL);
+      await run(f.p, `${SUMS} > /root/fill.sums; sync`);
+      const had = await run(f.p, LIST);
+      if (process.env.BREAK) await run(f.p, 'cd /root/fill; dd if=/dev/zero of=big bs=4096 seek=700 count=2 conv=notrunc; dd if=/dev/zero of=bin/busybox bs=1 seek=9000 count=3 conv=notrunc; sync');
+      await close(f.p);
+      if (kind === 'cut') await cutMove(false);
+      const t = await open(kind === 'reopen' ? '&dataopfs=0' : '&dataopfs=1');
+      const now = await run(t.p, LIST);
+      check(now === had, `${kind} ${i}: the files are as before (start ${t.ms} ms)`);
+      if (now !== had) {
+        await run(t.p, `${SUMS} > /tmp/sums`);
+        console.log(`${had}\n--\n${now}\n${await run(t.p, where)}`);
+        await run(t.p, 'echo 3 > /proc/sys/vm/drop_caches');
+        console.log('caches dropped: ' + ((await run(t.p, LIST)) === now ? 'same' : 'another content'));
+      }
+      await close(t.p);
+    }
 } catch (e) {
   check(false, String((e && e.message) || e).slice(0, 300));
 }

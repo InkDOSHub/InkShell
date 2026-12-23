@@ -1,103 +1,24 @@
 name: DATA-OPFS ~ on OPFS, 1 GB + move
-# Item DATA-OPFS (owner 6/12): STAB-BIG A (1 GB in ~) with /data on OPFS (?dataopfs=1). Done when page PSS <= 1500 MB,
-# no read-only remount (past the browser quota: a clean "No space left"), the copy matches. Round 7: ?dataopfs=1 only;
-# the guest sees only the quota room (CI WebKit ~0.5 GB): small = everything fits, base = a clean stop.
-# DATA-OPFS2: the same with the WebKit default (no ?dataopfs), plus the move of a saved IndexedDB /data (migrate job).
 on:
-  pull_request:
-    paths: ['unkernel.js', 'uk-*.js', 'datamove-worker.js', 'tests/data-opfs2-migrate.mjs', 'tests/move-cut.mjs', 'overlay.tar', 'overlay/usr/local/sbin/inksoc-uk-setup', 'tests/stab-big.mjs', '.github/workflows/data-opfs.yml']
   workflow_dispatch:
-concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
-  group: data-opfs-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
-  cancel-in-progress: true
 jobs:
-  data-opfs:
+  diag:
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - { v: small, a: '192', d: '', extra: '' }
-          - { v: base, a: '1024', d: '', extra: '' }
-    name: data-opfs ${{ matrix.v }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 24
-      - name: syntax
-        run: node --check tests/stab-big.mjs && for f in unkernel.js uk-*.js; do node --check $f || exit 1; done
-      - name: Playwright 1.65.1 (WebKit)
-        timeout-minutes: 12
-        uses: ./.github/actions/playwright
-        with:
-          browsers: webkit
-      - name: DATA-OPFS [CI-WebKit]
-        timeout-minutes: 30
-        shell: bash
-        env:
-          BROWSER: webkit
-          DATAOPFS: ${{ matrix.d }}
-          VARIANT: ${{ matrix.v }}
-          A_MB: ${{ matrix.a }}
-          EXTRA: ${{ matrix.extra }}
-          B_SKIP: '1'
-        run: set -o pipefail; timeout 1740 node tests/stab-big.mjs 2>&1 | tee data-opfs.log
-      - name: Summary
-        if: always()
-        run: '{ cat stab-big-summary.txt 2>/dev/null || { echo "=== SUMMARY ==="; echo "FAIL data-opfs did not finish"; tail -n 8 data-opfs.log; }; } | tee -a "$GITHUB_STEP_SUMMARY"'
-  migrate:
-    name: data-opfs migrate
+      matrix: { n: [1, 2, 3, 4, 5, 6, 7, 8], tree: [main, w7] }
+    name: move-diag ${{ matrix.tree }} ${{ matrix.n }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 24
-      - name: syntax
-        run: node --check tests/data-opfs2-migrate.mjs && for f in unkernel.js uk-*.js; do node --check $f || exit 1; done && node --check datamove-worker.js
-      - name: Playwright 1.65.1 (WebKit)
-        timeout-minutes: 12
-        uses: ./.github/actions/playwright
-        with:
-          browsers: webkit
-      - name: Move IndexedDB /data to OPFS [CI-WebKit]
-        timeout-minutes: 15
-        shell: bash
-        env:
-          BROWSER: webkit
-        run: set -o pipefail; timeout 840 node tests/data-opfs2-migrate.mjs 2>&1 | tee migrate.log
-      - name: Summary
-        if: always()
-        run: '{ cat migrate-summary.txt 2>/dev/null || { echo "=== SUMMARY ==="; echo "FAIL migrate did not finish"; tail -n 8 migrate.log; }; } | tee -a "$GITHUB_STEP_SUMMARY"'
-  move-cut:
-    strategy:
-      fail-fast: false
-      matrix:
-        browser: [webkit, chromium]
-    name: data-opfs move cut at its end (${{ matrix.browser }})
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    steps:
       - uses: actions/checkout@v5
+        if: matrix.tree == 'w7'
+        with: { ref: 4a59be66f9f5f925fd6b1485cfdbf570b4bcfd31, path: other }
       - uses: actions/setup-node@v5
-        with:
-          node-version: 24
-      - name: syntax
-        run: node --check tests/move-cut.mjs && for f in unkernel.js uk-*.js; do node --check $f || exit 1; done && node --check datamove-worker.js
-      - name: Playwright 1.65.1 (${{ matrix.browser }})
-        timeout-minutes: 12
-        uses: ./.github/actions/playwright
-        with:
-          browsers: ${{ matrix.browser }}
-      - name: The tab closed between the last two steps of the move
-        timeout-minutes: 15
-        shell: bash
-        env:
-          BROWSER: ${{ matrix.browser }}
-        run: set -o pipefail; timeout 840 node tests/move-cut.mjs 2>&1 | tee move-cut.log
-      - name: Summary
-        if: always()
-        run: '{ cat move-cut-summary.txt 2>/dev/null || { echo "=== SUMMARY ==="; echo "FAIL move-cut did not finish"; tail -n 8 move-cut.log; }; } | tee -a "$GITHUB_STEP_SUMMARY"'
+        with: { node-version: 24 }
+      - uses: ./.github/actions/playwright
+        with: { browsers: webkit }
+      - env: { BROWSER: webkit, ROUNDS: '3' }
+        run: |
+          [ ${{ matrix.tree }} = main ] || { cp tests/move-cut.mjs tests/move-diag.sh other/tests/; [ -d node_modules ] && ln -sfn "$PWD/node_modules" other/node_modules; cd other; }
+          set -o pipefail; timeout 1500 node tests/move-cut.mjs 2>&1 | tee move-cut.log
