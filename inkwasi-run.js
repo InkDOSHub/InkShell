@@ -1,7 +1,7 @@
 // Runs a program of inkwasi.js in a Worker that shares memory with this page, and keeps Workers for the next programs.
 const BUFSZ = 2 << 20; // the guest buffer's size (inkwasi.c BUFSZ): most a call may carry either way
 // SharedArrayBuffer channel: Int32 [0] state (0 idle, 1 request, 2 reply), [1] to, [2] nr, [3] outLen, [4] dataLen,
-// [5] gone, [6] out bytes; Float64 at 32: a[0..5], r; data at 128
+// [5] gone, [6] out bytes, [7] closes sent as messages before this call; Float64 at 32: a[0..5], r; data at 128
 const HDR = 128;
 export const isNode =
   typeof process !== 'undefined' && !!(process.versions && process.versions.node) && typeof window === 'undefined';
@@ -12,8 +12,13 @@ let nodeWorker = null; // node:worker_threads' Worker, loaded once
  *  Worker cleans up, and no other one can: Chromium has room for about 124 per page, then no program starts ("Cannot allocate Wasm memory"). */
 const MAX_RUNS = 8;
 
-/** A message of a program Worker, for the program it runs now: 'call' = a Linux call waits in the shared memory. */
-const toProgram = (w, m) => (m === 'call' ? w.prog?.wake?.() : w.prog?.onMessage(m));
+/** A message of a program Worker, for the program it runs now: 'call' = a Linux call waits in the shared memory; a number = CALL-LESS: a
+ *  Linux fd to close, nobody waits for the answer. */
+function toProgram(w, m) {
+  if (m === 'call') w.prog?.wake?.();
+  else if (typeof m === 'number') w.prog?.closeFd(m);
+  else w.prog?.onMessage(m);
+}
 
 /** A program Worker (inkwasi-worker.js) whose messages go to the program it runs now (w.prog). */
 async function newWorker(workerUrl) {
@@ -80,7 +85,8 @@ export async function runShared(prog, start, srv) {
   for (;;) {
     // answer the program's calls; the worker sleeps in Atomics.wait meanwhile. WAKE-MESSAGE: it wakes this page with a message, not with
     // Atomics.waitAsync, which made every call of a program 2.4 times as long in WebKit (0.57 ms against 0.24, tests/call-cost.mjs)
-    if (Atomics.load(ctl, 0) !== 1) {
+    // CALL-LESS: a call seen here before the message of a close that came first waits for that message
+    if (Atomics.load(ctl, 0) !== 1 || ctl[7] !== prog.closes) {
       await new Promise((f) => (prog.wake = f));
       if (prog.ended) return;
       continue;

@@ -16,6 +16,7 @@ export class Program {
     this.runner = null;
     this.wake = null; // ends the wait for the next call (inkwasi-run.js)
     this.calls = 0;
+    this.closes = 0; // CALL-LESS: closes that came as messages
     this.exited = false;
     this.tries = 0;
     this.t0 = performance.now();
@@ -74,6 +75,11 @@ export class Program {
     } // STEPPROF-SPLIT: per call kind: count, ms, ms of the calls over 1 ms
     if (rep.closed) return nr === 59 && to !== this.pid ? { r: 0, out: null } : { gone: true }; // execve worked: the stub became the program
     return rep;
+  }
+  /** CALL-LESS: closes a Linux fd of the program; no answer goes back. */
+  closeFd(fd) {
+    this.closes++;
+    this.links.get(this.pid)?.call(3, [fd], null, 0);
   }
   argv0() {
     return new TextDecoder().decode(this.info).split('\0')[1] || '?';
