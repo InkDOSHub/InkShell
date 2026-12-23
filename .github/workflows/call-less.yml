@@ -1,0 +1,31 @@
+name: CALL-LESS closes and pipes that a program does not wait for
+# Item CALL-LESS (3c FILE-CALLS): the close of a pipe is a message without an answer, and a new pipe is known without fstat and fcntl.
+# dash before (INK_NOCALLLESS=1), after and in BusyBox sh: same output, fewer calls to wait for. tests/call-less.mjs. [Node]
+on:
+  push:
+    paths: ['tests/call-less.mjs', '.github/workflows/call-less.yml', 'wasi.js', 'wasi-*.js', 'inkwasi*.js']
+  workflow_dispatch:
+env:
+  UK_VERSION: 0.3.0-261211-8c60aa6
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: call-less-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
+jobs:
+  call-less:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: unkernel from npm (pinned version)
+        run: npm i --no-audit --no-fund --no-save --no-package-lock unkernel@$UK_VERSION
+      - name: syntax
+        run: node --check tests/call-less.mjs && node --check wasi.js
+      - name: catalog files (sha256 checked), overlay
+        run: |
+          timeout 300 sh tests/m3-prep.sh $RUNNER_TEMP/m3 dash grep coreutils sed
+      - name: CALL-LESS [Node]
+        run: |
+          F=; node --v8-options | grep -q -- '--experimental-wasm-exnref' && F=--experimental-wasm-exnref
+          cd $RUNNER_TEMP && timeout 1200 node $F $GITHUB_WORKSPACE/tests/call-less.mjs $RUNNER_TEMP/m3

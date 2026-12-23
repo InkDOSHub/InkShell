@@ -248,6 +248,23 @@ async function calls() {
       ],
     ];
   });
+  await check('closes without an answer go to Linux in order, before the call after them', async () => {
+    const { guest, worker } = await new Bridge().start(FILE, { answer: (call) => ({ r: call.nr === 3 ? -9 : 7 }) });
+    worker.close(5);
+    worker.close(6);
+    const { r } = await worker.call(39);
+    return [
+      [r, guest.calls.map((c) => [c.nr, c.a[0]])],
+      [
+        7,
+        [
+          [3, 5],
+          [3, 6],
+          [39, 0],
+        ],
+      ],
+    ];
+  });
   await check('the program is killed in the middle of a call: its Worker stops', async () => {
     const bridge = new Bridge();
     const { guest, worker } = await bridge.start(FILE, { answer: () => null });

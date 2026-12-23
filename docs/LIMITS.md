@@ -175,6 +175,13 @@ A lap: write 200 MB in ~, sha256sum it (BusyBox and WebAssembly), `memtest` 90% 
 ## Keep in mind
 
 - Safari may erase a site's data after about 7 days without use: Export often, or add InkShell to the Home Screen.
+- Added 23/12 (MODULES-ONCE): catalog programs are kept once on the device, no longer also in the browser's own HTTP cache. In CI
+  WebKit with 6 programs that copy went from 67 to 21 MiB (run 51322930901). What stays: the kernel, the image and the scripts are
+  there twice (about 20 MiB); a page without a service worker (XeOS) can still hold programs twice; copies made before this change
+  go when the browser drops them.
+- Added 23/12 (COMPILE-ONCE): a program is compiled again after each reload, and WebKit gives no way to avoid it: IndexedDB refuses a
+  compiled module (`DataCloneError`), and neither the HTTP cache nor the service worker keeps compiled code. Tried without a useful
+  gain: `compileStreaming`. Price in CI WebKit: clang 0.5 to 0.7 s, python3 under 0.1 s (runs 51313551418, 51317786297).
 - One tab owns the saved disk. A second tab works in memory: Chromium gives it a copy of the files (up to 256 MB), Safari a fresh
   disk without them. The terminal says that its changes are not saved.
 - After the first start the page, the kernel and big programs (python3) are kept in this browser: later starts do not download them again and the terminal opens without the network (programs that need the internet still need it).

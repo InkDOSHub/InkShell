@@ -148,6 +148,16 @@ export class FakeWorker {
   }
   postMessage(message) {
     this.started.push(message);
+    this.closes = 0;
+  }
+  /** A message to the page: it arrives later, as a real one does. */
+  tell(message) {
+    setImmediate(() => this.onmessage({ data: message }));
+  }
+  /** Closes a Linux fd as inkwasi-worker.js does when nobody needs the answer. */
+  close(fd) {
+    this.closes++;
+    this.tell(fd);
   }
   terminate() {
     this.ended = true;
@@ -164,8 +174,9 @@ export class FakeWorker {
     state.set([to, nr, outLen, data ? data.length : 0], 1);
     for (let i = 0; i < 6; i++) numbers[i] = a[i] || 0;
     if (data) bytes.set(data);
+    state[7] = this.closes;
     Atomics.store(state, 0, 1);
-    Atomics.notify(state, 0);
+    this.tell('call');
     while (Atomics.load(state, 0) !== 2) {
       if (this.ended) return { killed: true };
       await nextTurn();
