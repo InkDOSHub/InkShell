@@ -111,6 +111,28 @@ for (const u of ['root', 'joe']) {
     await at('py', `python3 -c "import os; os.utime('d/f', (1, 981173106))"; stat -c %Y d/f`),
     '981173106',
   );
+  same(
+    `${u}: python3: os.stat, chmod, fchmod, mkdir, umask, shutil.copy, tarfile, tempfile`,
+    await at(
+      'pymodes',
+      `cat > t.py <<'END'
+import os, shutil, tarfile, tempfile
+m = lambda p: print('%o' % (os.stat(p).st_mode & 0o7777), end=' ')
+m('s'); m('r'); m('d')
+os.chmod('s', 0o711); m('s')
+os.close(os.open('r', os.O_RDONLY)) # python's own numbers of open files are no longer the page's
+with open('r') as f, open('n', 'w') as g: os.fchmod(g.fileno(), 0o640)
+m('n'); m('r')
+os.mkdir('k', 0o700); m('k'); os.umask(0o077); open('u', 'w').close(); m('u')
+shutil.copy('s', 'c'); m('c')
+with tarfile.open('t.tar', 'w') as t: t.add('s')
+tarfile.open('t.tar').extractall('x', filter='data'); m('x/s')
+m(tempfile.mkstemp()[1]); print(os.getuid() == os.stat('s').st_uid)
+END
+      python3 t.py; stat -c '%a %U' s n u x/s`,
+    ),
+    `755 600 750 711 640 600 700 600 711 711 600 True\n711 ${u}\n640 ${u}\n600 ${u}\n711 ${u}`,
+  );
   const git = 'export HOME=/tmp GIT_AUTHOR_NAME=a GIT_AUTHOR_EMAIL=a@b GIT_COMMITTER_NAME=a GIT_COMMITTER_EMAIL=a@b; ';
   same(
     `${u}: git: a script is stored as 755, a change of it is seen, checkout and clone give it back`,
