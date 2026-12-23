@@ -3,6 +3,7 @@ name: AS3c fq on unkernel
 # guest from Node 24, through InkShell's bridge (inkwasi.js + wasi.js). tests/as3c-fq.mjs
 on:
   push:
+    branches: ['claude/**']
     paths: ['wasi.js', 'wasi-*.js', 'tests/as3c-fq.mjs', '.github/workflows/as3c-fq.yml', 'overlay/etc/inksoc/wasm-catalog']
   workflow_dispatch:
 env:

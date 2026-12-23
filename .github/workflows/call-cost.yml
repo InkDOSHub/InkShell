@@ -3,6 +3,7 @@ name: CALL-COST
 # program itself (tests/call-cost.mjs). It runs by hand, or when the measurement itself changes.
 on:
   push:
+    branches: ['claude/**']
     paths: ['tests/call-cost.mjs', 'tests/wake-up.mjs', 'tests/wake-up.html', '.github/workflows/call-cost.yml']
   workflow_dispatch:
 permissions: { contents: read }

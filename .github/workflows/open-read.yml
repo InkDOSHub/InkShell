@@ -3,6 +3,7 @@ name: OPEN-READ small files in one bridge call
 # realbench's backup step, before (INK_NOOPENREAD=1) vs after, outputs identical and equal to BusyBox. tests/open-read.mjs. [Node]
 on:
   push:
+    branches: ['claude/**']
     paths: ['tests/open-read.mjs', '.github/workflows/open-read.yml', 'wasi.js', 'wasi-*.js', 'tools/inkwasi/**', 'overlay/usr/lib/inksoc/inkwasi']
   workflow_dispatch:
 env:

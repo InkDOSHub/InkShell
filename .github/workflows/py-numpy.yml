@@ -2,6 +2,7 @@ name: PY-NUMPY python3-sci (numpy on WASI)
 # Item PY-NUMPY: the catalog python3-sci.wasm (python3 (CPython 3.13) + NumPy 2.2.6 built in, item PY-SCI-313) imports numpy and computes; python3 is unchanged. tests/py-numpy.mjs. [CI-Node]
 on:
   push:
+    branches: ['claude/**']
     paths: ['tests/py-numpy.mjs', '.github/workflows/py-numpy.yml', 'overlay/etc/inksoc/wasm-catalog']
   workflow_dispatch:
 concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
