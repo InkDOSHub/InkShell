@@ -21,3 +21,4 @@ jobs:
           git worktree add -q --detach "$RUNNER_TEMP/jit1" a0beb63339bcdcb18c9a386f048d04303b89087e
           sed -i "s/DEFAULT_ENGINE = 'jit2'/DEFAULT_ENGINE = 'jit1'/" "$RUNNER_TEMP/jit1/uk-env.js"; grep -h "^const DEFAULT_ENGINE" "$RUNNER_TEMP"/jit?/uk-env.js
           P=${{ matrix.pair }}; OLD="$RUNNER_TEMP/${P%-*}" NEW="$RUNNER_TEMP/${P#*-}" BROWSER=webkit DELAYS=100 ROUNDS=40 timeout 2300 node tests/start-time.mjs || true
+# main-main shows what this test calls a difference when there is none
