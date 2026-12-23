@@ -149,8 +149,8 @@ L=/run/inksoc-lazy
 if /bin/busybox mkdir $L/lock 2>/dev/null; then
   INKSOC_RETRY_WAIT=0 INKSOC_LIMIT_WAIT=0 /usr/local/bin/apk add gzip grep sort hashtools > $L/log 2>&1 < /dev/null || :
   [ -x /usr/local/bin/sha256sum ] && : > /var/lib/inksoc-lazy/hashtools
-  for t in gzip grep sort; do [ -x /usr/local/bin/$t ] && : > /var/lib/inksoc-lazy/$t; done
-  [ -x /usr/local/bin/grep ] || : > $L/bad
+  # one of them missing (its download failed): no new try before the next boot, or every call of it waits for the network again
+  for t in gzip grep sort; do if [ -x /usr/local/bin/$t ]; then : > /var/lib/inksoc-lazy/$t; else : > $L/bad; fi; done
   /bin/busybox rmdir $L/lock
 else
   i=0; while [ -d $L/lock ] && [ $i -lt 300 ]; do /bin/busybox sleep 0.2; i=$((i+1)); done
