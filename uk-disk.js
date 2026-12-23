@@ -100,11 +100,18 @@ export function swapFailNotice(err, plan, memMB) {
 export function dataLostNotice(log) {
   const why = log.replace(/^.*persistently: /, '');
   if (/^DataDiskFormatError: /.test(why)) {
+    // a move that was cut off at its end, and that an older page noted as done: without the note the next start looks again
+    const cut = /unfinished copy \(migrated\)/.test(why);
+    if (cut)
+      try {
+        localStorage.removeItem('inksoc-data-backend');
+      } catch (e) {}
     return {
       why,
       text:
         'Your saved disk (/data) could not be read. Nothing was deleted: its files are kept as they were. ' +
         'This session runs in memory: changes made now are NOT saved and your installed programs are missing. ' +
+        (cut ? 'Its move to faster storage was cut off: reload this page once, and Linux tries to finish it. ' : '') +
         'Reason: ' +
         why.replace(/^\w+: /, '').slice(0, 200),
     };
@@ -143,7 +150,7 @@ async function dataToOpfs(dim) {
   const r = await new Promise((res) => {
     let w;
     try {
-      w = new Worker('datamove-worker.js?v=14', { type: 'module' });
+      w = new Worker('datamove-worker.js?v=15', { type: 'module' });
     } catch (e) {
       res({ err: { name: 'Error', message: String((e && e.message) || e) } });
       return;
