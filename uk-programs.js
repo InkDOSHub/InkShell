@@ -51,7 +51,7 @@ export async function keepFiles(shaKeep) {
                 WORKER_URL.href,
                 // a program's Worker asks for these by itself, the page never does
                 ...[
-                  'inkwasi-worker.js?v=50',
+                  'inkwasi-worker.js?v=51',
                   'wasi-worker.js?v=144',
                   'dl.js?v=3',
                   'inkvideo.js?v=5',
@@ -395,7 +395,8 @@ export async function setUpPrograms(host) {
   host.info.wasi = sw ? 'ready' : 'no service worker';
   // item HOST-WAIT: the guest's grep/sort/gzip/sha*sum dispatcher (inkfast, inksoc-fast) uses the WebAssembly builds only once
   // this host answers (until then BusyBox: dev-check, sha256sum right after a reload failed with 'no WebAssembly host')
-  tellWorkers(host, sw);
+  host.root('touch /run/inksoc-wasi-up').catch(() => {});
+  tellWorkers(host, sw); // its line comes when it is known: no program waits for it
   setTimeout(() => refreshLater(host, mst, services.catalogNow), 5000);
   host.info.wasiMs = Math.round(performance.now() - tw);
   host.info.inkwasi = host.wasi.stats;
