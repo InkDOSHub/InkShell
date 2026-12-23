@@ -164,6 +164,16 @@ export function fsModule(guest, put) {
   };
 }
 
+// V8 starts an error's stack with "Error: message". WebKit's stack has only the calls, so the message is put before it.
+const STACK_HAS_MESSAGE = String(new Error('x').stack).startsWith('Error: x');
+
+/** The text of an error in every browser: its name, its message and the calls that led to it. */
+export const errorText = (e) => {
+  if (!e.stack) return String(e);
+  if (STACK_HAS_MESSAGE || !(e instanceof Error)) return String(e.stack);
+  return `${e}\n${e.stack}`.trimEnd();
+};
+
 // ---- a small inspect/format (not node's: JSON-like with cycles marked, strings quoted inside objects)
 export const inspect = (v, depth = 2, seen = []) => {
   if (typeof v === 'string') return seen.length ? "'" + v.replace(/'/g, "\\'") + "'" : v;
@@ -171,7 +181,7 @@ export const inspect = (v, depth = 2, seen = []) => {
   if (typeof v === 'function') return `[Function${v.name ? ': ' + v.name : ' (anonymous)'}]`;
   if (typeof v === 'symbol') return v.toString();
   if (v === null || typeof v !== 'object') return String(v);
-  if (v instanceof Error) return v.stack || String(v);
+  if (v instanceof Error) return errorText(v);
   if (seen.includes(v)) return '[Circular]';
   if (v instanceof Date) return v.toISOString();
   if (v instanceof RegExp) return String(v);

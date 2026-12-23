@@ -231,6 +231,11 @@ process.exit(5);
     err: "ENOENT: no such file or directory, open '/no/file'",
     code: 1,
   },
+  {
+    name: 'error printed by console.log', // WebKit's e.stack has no message
+    script: 'console.log(new RangeError("shown"));\nconsole.log([new Error("in a list")]);\n',
+    out: /^RangeError: shown\n[^]*Error: in a list\n/,
+  },
   { name: 'error that is no Error', script: 'throw { a: 1 };\n', out: '', err: 'Uncaught { a: 1 }', code: 1 },
   { name: 'syntax error', script: 'let = = 1;\n', out: '', err: 'js: ', code: 1 },
   { name: 'no such module', script: 'require("left-pad");\n', out: '', err: "Cannot find module 'left-pad'", code: 1 },
