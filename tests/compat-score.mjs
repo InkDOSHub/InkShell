@@ -51,6 +51,16 @@ try {
   await p.waitForTimeout(3000);
   if (process.env.DEBUG_CMD) { const d = await run(process.env.DEBUG_CMD, +(process.env.DEBUG_MS || 120000)); console.log('DEBUG:\n' + d.out.trim()); throw new Error('debug only'); }
   console.log((await run('df -m /tmp /root; free -m', 60000)).out.trim());
+  // out of the box = with the programs of PREINSTALL, which the page adds once the terminal has been quiet for 4 s. Without
+  // this wait the test raced it, and the same page gave 102 to 113 of 122
+  const t0 = Date.now(), WANT = 10;
+  let ready = 0;
+  while (ready < WANT && Date.now() - t0 < 180000) {
+    await p.waitForTimeout(8000);
+    const seen = await run('echo READY=$(cat /var/lib/inksoc-wasm/.preinstalled 2>/dev/null | wc -l)', 60000);
+    ready = +(/READY=(\d+)/.exec(seen.out)?.[1] || 0);
+  }
+  console.log(`${ready >= WANT ? 'OK  ' : 'WARN'} ${ready}/${WANT} everyday programs ready after ${Math.round((Date.now() - t0) / 1000)} s`);
   let r = await run('sh /tmp/compat.sh > /tmp/c1.txt 2>&1; tail -n 1 /tmp/c1.txt', 600000);
   console.log(`plain run ${r.s} s`); out1 = await grab('/tmp/c1.txt');
   // a test must not fill somebody's disk: no Node.js (232 MB) in the home folder, no work folder
