@@ -12,6 +12,12 @@ printf '#include <stdio.h>\nint main(){puts("ran");return 7;}\n' > m.c
 (cc m.c -o p1 & cc m.c -o p2 & cc m.c -o p3 & wait) 2> err
 is 'three cc at once: three programs' "$(for p in p1 p2 p3; do ./$p; done 2>&1 | tr '\n' ' ')" 'ran ran ran '
 is 'three cc at once: one install' "$(grep -c 'first use, installing' err)" 1
+hint() { printf "$2" > n.c; is "cc, $1: the error says to use gcc" "$(cc n.c -o n 2>&1 | grep -c 'Use gcc for those')" "$3"; }
+hint fork '#include <unistd.h>\nint main(){return fork();}\n' 1
+hint 'fork at the link' 'int fork(void);\nint main(){return fork();}\n' 1
+hint socket '#include <sys/socket.h>\nint main(){return socket(1,1,0);}\n' 1
+hint 'a missing header' '#include <netdb.h>\nint main(){return 0;}\n' 1
+hint 'another mistake (no advice)' 'int main(){return forks;}\n' 0
 is 'exit status and arguments pass through' "$(zsh -c 'echo $2; exit 5' x 'a  b' 'c d' 2> /dev/null; echo $?)" 'c d
 5'
 is 'input passes through' "$(apk del -q zsh > /dev/null 2>&1; echo 'echo from input' | zsh 2> /dev/null)" 'from input'

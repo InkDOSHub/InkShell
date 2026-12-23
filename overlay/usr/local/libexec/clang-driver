@@ -39,6 +39,9 @@ done <<EOF
 $out
 EOF
 [ -n "$verbose" ] && printf '%s' "$cmds" >&2
+# what WebAssembly has not, as clang (a call, a header) and the linker (a symbol) name it
+F='v?fork|exec(l|le|lp|v|ve|vp|vpe)|posix_spawnp?|popen|system|wait|waitpid|pipe2?|socket|socketpair|connect|bind|listen|getaddrinfo|gethostbyname'
+NATIVE="(undeclared function '|undeclared identifier '|undefined symbol: )($F)('|\$|[^A-Za-z0-9_])|'(sys/wait|netdb|spawn|sys/un)\.h' file not found"
 while IFS= read -r line <&3; do
   [ -n "$line" ] || continue
   case $line in *'`'*) line=$(printf '%s\n' "$line" | sed 's/`/\\`/g') ;; esac # clang escapes " \ $ only
@@ -55,7 +58,12 @@ while IFS= read -r line <&3; do
     for a in "$@"; do [ "$prev" = -o ] && exe=$a; [ "$a" = -lc ] && lc=1; prev=$a; done
     if [ -n "$lc" ]; then set -- "$@" --undefined=chdir -lwasi-emulated-signal -lwasi-emulated-process-clocks -lwasi-emulated-mman -lwasi-emulated-getpid; fi
   fi
-  "$B/$t" "$@" 3<&- || exit $?
+  "$B/$t" "$@" 3<&- 2> "$T/err"; rc=$?
+  cat "$T/err" >&2
+  if [ "$rc" -ne 0 ]; then
+    grep -qE "$NATIVE" "$T/err" && echo "${0##*/}: programs built here are WebAssembly: no fork, exec or sockets. Use gcc for those: apk add gcc musl-dev" >&2
+    exit "$rc"
+  fi
   if [ -n "$exe" ] && [ -f "$exe" ]; then chmod +x "$exe"; fi
 done 3<<EOF
 $cmds
