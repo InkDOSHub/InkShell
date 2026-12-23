@@ -1,7 +1,8 @@
 // AS2: GNU Awk 5.3.2 built here for WASI (tools/wasm-tools/build.sh b_gawk, release wasm-tools-43) on the unkernel kernel through
 // InkShell's bridge (inkwasi.js + wasi.js). Each check: the WebAssembly gawk runs and gives the expected output; Alpine's own gawk
-// (apk add --native gawk, /usr/bin/gawk) runs the same command and any difference is listed as a gap.
-// node tests/as2-gawk.mjs DIR   (DIR from tests/m3-prep.sh; needs `npm i unkernel@<pinned>`; GitHub Actions only)
+// (/usr/bin/gawk, from DIR/native/gawk.apk of tests/alpine-pkg.sh: the guest has no network) runs the same command and any
+// difference but the version text is a FAIL. So is a missing Alpine gawk.
+// node tests/as2-gawk.mjs DIR   (DIR from tests/m3-prep.sh and tests/alpine-pkg.sh; needs `npm i unkernel@<pinned>`; GitHub Actions only)
 import { appendFileSync } from 'node:fs';
 import { createKernel, fetchDistro, nodeFs } from 'unkernel';
 import { serveInkWasi } from '../inkwasi.js';
@@ -29,8 +30,9 @@ try {
   ok(setup.code === 0 && /enabled/.test(setup.out), 'binfmt_misc: .wasm files go to inkwasi');
   const add = await sh('apk add gawk 2>&1 | grep -E "^(OK|ERROR)"; command -v gawk', 300000);
   ok(/OK: gawk installed/.test(add.out) && /\/usr\/local\/bin\/gawk/.test(add.out), 'apk add gawk (WebAssembly catalog build, /usr/local/bin/gawk)');
-  const nat = await sh('apk add --native -X https://dl-cdn.alpinelinux.org/alpine/v3.24/main gawk 2>&1 | tail -2; ls /usr/bin/gawk 2>&1', 300000);
+  const nat = await sh('apk add --native /mnt/m3/native/gawk.apk 2>&1 | tail -2; ls /usr/bin/gawk 2>&1; /usr/bin/gawk --version | head -1', 300000);
   const haveNative = /^\/usr\/bin\/gawk$/m.test(nat.out);
+  ok(haveNative, "Alpine's own gawk is installed for the comparison");
   await sh("cd /root && printf 'a,1\\nb,2\\nc,39\\n' > t.csv && printf 'x y\\nz w\\n' > w.txt");
   const T = [ // [name, command, expected output]
     ['--version', 'gawk --version | head -1', /^GNU Awk 5\.3\.2/],
@@ -52,10 +54,10 @@ try {
     ok(re.test(w.out) && !/LinkError|unreachable|Exec format/.test(w.out), `${name} [CI-Node]` + (re.test(w.out) ? '' : ': got ' + JSON.stringify(w.out.slice(0, 120))));
     if (haveNative) {
       const l = await sh(cmd.replace(/\bgawk\b/g, '/usr/bin/gawk'));
-      if (l.out === w.out) same++; else { gaps++; console.log(`GAP ${name}:\n--- wasm\n${w.out}\n--- alpine\n${l.out}`); }
+      if (l.out === w.out) same++; else { gaps++; if (name !== '--version') ok(false, `${name}: same as Alpine's gawk`); console.log(`GAP ${name}:\n--- wasm\n${w.out}\n--- alpine\n${l.out}`); }
     }
   }
-  if (!haveNative) lines.push('NOTE Alpine gawk not installed: no side-by-side compare');
+  ok(same + gaps === T.length, `every command also ran in Alpine's gawk (${same + gaps} of ${T.length})`);
 } catch (e) { ok(false, 'test ran: ' + (e && e.message)); }
 const sum = ['=== SUMMARY ===', ...lines, `vs Alpine gawk: ${same} same, ${gaps} differ (gaps listed in the log)`, `${lines.filter((l) => l.startsWith('OK')).length}/${lines.filter((l) => /^(OK|FAIL)/.test(l)).length} OK`].join('\n');
 console.log(sum);
