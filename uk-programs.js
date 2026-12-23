@@ -1,6 +1,6 @@
 /* The WebAssembly programs of the guest: installs the catalog in Linux, answers the programs' calls (inkwasi.js), finds
    their modules on this site, and runs the Store. */
-import { WORKER_URL, serveInkWasi } from './inkwasi.js?v=65';
+import { WORKER_URL, serveInkWasi } from './inkwasi.js?v=67';
 import { mirrorFetch, KERNEL, DISTRO, CONSOLE_USER } from './uk-env.js?v=2';
 
 const OVERLAY = new URL('overlay.tar?v=198', location.href).href;
@@ -42,7 +42,7 @@ export function keepFiles(shaKeep) {
                 WORKER_URL.href,
                 // a program's Worker asks for these by itself, the page never does
                 ...[
-                  'wasi-worker.js?v=138',
+                  'wasi-worker.js?v=139',
                   'dl.js?v=2',
                   'inkvideo.js?v=4',
                   'inkvideo-read.js?v=1',
@@ -345,7 +345,7 @@ export async function setUpPrograms(host) {
       : {}),
     prof: /[?&]wasiprof=1/.test(location.search),
     profOut: /[?&]wasiprof=1/.test(location.search) ? (x) => host.dim(x) : null,
-    wasiWorkerUrl: new URL('wasi-worker.js?v=138', location.href).href,
+    wasiWorkerUrl: new URL('wasi-worker.js?v=139', location.href).href,
     log: (x) => console.log('[inkwasi] ' + x),
   });
   host.info.wasi = sw ? 'ready' : 'no service worker';
