@@ -41,6 +41,13 @@ const CUT =
   "IDBObjectStore.prototype.put = function (v, k) { if (k === 'fenced' && v === 'migrating') marked = true; return put.call(this, v, k); };\n" +
   `H.write = function (b, o) { if (marked) ${HANG} return write.call(this, b, o); };\n` +
   `H.flush = function () { if (marked) ${HANG} return flush.call(this); };\n`;
+let MODE = 'as on GitHub Pages';
+const DEST = "sc = d === 'worker' || d === 'script' ? (r) => scriptCoep(r) : (r) => r;";
+const SW = {
+  'sw: every .js gets the header': [DEST, "sc = d === 'worker' || d === 'script' || /\\.m?js$/.test(u.pathname) ? (r) => scriptCoep(r) : (r) => r;"],
+  'sw: the answer whole, not a stream': [DEST, "sc = d === 'worker' || d === 'script' ? async (r) => { const x = scriptCoep(r); return new Response(await x.arrayBuffer(), { status: x.status, headers: x.headers }); } : (r) => r;"],
+  'sw: says what it is asked': [DEST, "sc = d === 'worker' || d === 'script' ? (r) => scriptCoep(r) : (r) => r; if (/zz-/.test(u.pathname)) new BroadcastChannel('zz').postMessage(u.pathname + ' ' + d + ' ' + e.request.mode + ' ' + e.request.cache);"],
+};
 const srv = http
   .createServer((req, res) => {
     if (req.url === '/blank') return res.writeHead(200, { 'content-type': 'text/html' }).end('');
@@ -50,7 +57,10 @@ const srv = http
       'content-type': TYPES[path.extname(p)] || 'application/octet-stream',
       'cache-control': 'no-store',
       'accept-ranges': 'bytes',
+      ...(MODE.startsWith('headers') ? { 'cross-origin-opener-policy': 'same-origin', 'cross-origin-embedder-policy': 'require-corp', 'cross-origin-resource-policy': 'cross-origin' } : {}),
+      ...(MODE === 'headers, immutable' && req.url.includes('?v=') ? { 'cache-control': 'public, max-age=31536000, immutable' } : {}),
     };
+    if (p.endsWith('/sw.js') && SW[MODE]) { const [a, b] = SW[MODE], t = fs.readFileSync(p, 'utf8'); if (!t.includes(a)) throw new Error('sw.js changed'); return res.writeHead(200, h).end(t.replace(a, () => b)); }
     if (cut && p.endsWith('/datamove-worker.js')) return res.writeHead(200, h).end(CUT + fs.readFileSync(p));
     const size = fs.statSync(p).size,
       m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
@@ -210,23 +220,20 @@ try {
   const mod = { type: 'module' };
   const table = async (p, where) => {
     p.on('requestfailed', (q) => failed.set(q.failure()?.errorText + ' ' + q.url().replace(/.*\//, ''), (failed.get(q.failure()?.errorText + ' ' + q.url().replace(/.*\//, '')) || 0) + 1));
-    for (const [name, url, o] of [['classic, 1 file', '/zz-classic.js?v=1', {}], ['module, 1 file', '/zz-flat.js?v=1', mod], ['module, 2 files', '/zz-one.js?v=1', mod], ['the program Worker', '/zz-up.js?v=1', mod]])
-      for (const k of [1, 2, 4]) console.log(`ROW ${where} | ${name} | ${k} at once | ${await ask(p, url, k, 60, o)}`);
+    for (const [name, url, o] of [['module, 2 files', '/zz-one.js?v=1', mod], ['the program Worker', '/zz-up.js?v=1', mod]])
+      for (const k of [2, 4]) console.log(`ROW ${where} | ${name} | ${k} at once | ${await ask(p, url, k, 60, o)}`);
   };
   const failed = new Map();
-  await newBrowser();
-  let p = await ctx.newPage();
-  await p.goto(`http://localhost:${PORT}/blank`);
-  await table(p, 'no service worker');
-  await p.close();
-  ({ p } = await open('&dataopfs=0'));
-  await p.waitForTimeout(8000);
-  await table(p, 'the app');
-  await p.close();
-  p = await ctx.newPage();
-  await p.goto(`http://localhost:${PORT}/blank`);
-  await table(p, 'service worker ' + (await p.evaluate(() => !!navigator.serviceWorker.controller)));
-  console.log('requests failed ' + JSON.stringify([...failed]).slice(0, 1500));
+  for (MODE of ['as on GitHub Pages', 'headers', 'headers, immutable', ...Object.keys(SW)]) {
+    failed.clear();
+    await newBrowser();
+    const { p } = await open('&dataopfs=0');
+    await p.waitForTimeout(6000);
+    await p.evaluate(() => { window.zz = []; window.zzc = new BroadcastChannel('zz'); zzc.onmessage = (e) => zz.push(e.data); });
+    await table(p, MODE);
+    console.log(`ROW ${MODE} | asked ${JSON.stringify(await p.evaluate(() => Object.entries(zz.reduce((o, x) => ((o[x] = (o[x] || 0) + 1), o), {}))))} | failed ${JSON.stringify([...failed]).slice(0, 400)}`);
+    await p.close();
+  }
   check(true, 'WORKER-START measured');
 } catch (e) {
   check(false, String((e && e.message) || e).slice(0, 300));
