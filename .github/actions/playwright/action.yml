@@ -30,7 +30,7 @@ runs:
       with:
         path: ~/playwright-debs
         key: ${{ steps.name.outputs.key }}
-        # apt checks every package, so an older cache still saves most of the download
+        # apt downloads only what is missing or has another version, so an older cache still saves most of the download
         restore-keys: |
           ${{ steps.name.outputs.version }}
           ${{ steps.name.outputs.system }}

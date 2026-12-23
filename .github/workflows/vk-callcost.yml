@@ -25,7 +25,9 @@ jobs:
           sh tests/vk-callcost/build.sh cc && ls -l cc && gzip -9c cc | base64 -w0 > cc.b64
       - name: Playwright 1.65.1 (Chromium)
         timeout-minutes: 12
-        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps chromium'
+        uses: ./.github/actions/playwright
+        with:
+          browsers: chromium
       - name: ICD-CALLCOST [CI-Chromium]
         timeout-minutes: 70
         env: { HEADED: '1', VARIANTS: "${{ github.event.inputs.variants || (startsWith(github.ref_name, 'claude/jit2-') && 'default,jit2@jit2=1,jit2-ldarc0@jit2=1&kwemu=ldarc=0') || 'default,hot0' }}" }
