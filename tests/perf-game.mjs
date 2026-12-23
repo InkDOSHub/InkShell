@@ -11,6 +11,7 @@
 //   - variant s20 (VK-SCAN2): KWVK_SCAN2=0, the ICD stops tracking a mapping at unmap (as VK-SCAN #755)
 //   - GAME-BUSY variants (docs/GAMES.md's flags +r_scene_multithreaded 0 +gl_multithread 0): b-corr = MAP01 start corridor,
 //     b-scene = the moving scene (tests/perf-game/scene.cfg: MAP18, monsters, open areas), b-map07 = MAP07 with no input
+//   - VK-DEMO: g-corr / g-scene / g-map07 = the r-* scenes on GZDoom's OpenGL renderer (llvmpipe), Vulkan against GL
 //   - DEMO-FIX: *-demo (freedoom2's DEMO1) was the busy scene until 22/12, but GZDoom refuses that demo and stays in its console.
 //     r-demo is kept as the red case of the scene check: a run with it must FAIL "the scene moves"
 // usage: VARIANTS=default,jittail=0 node tests/perf-game.mjs
@@ -45,6 +46,8 @@ const RAW = { 'r-corr': '-warp 1', 'r-scene': SCENE, 'r-map07': '-warp 7', 'r-de
 for (const k of ['corr', 'scene', 'map07']) RAW['j-' + k] = RAW['r-' + k];
 // ICD-HOT: h-* = the raw scenes with the ICD's bookkeeping fast paths off (KWVK_HOT=0)
 for (const k of ['corr', 'scene', 'map07']) RAW['h-' + k] = RAW['r-' + k];
+// VK-DEMO: g-* = the raw scenes on GZDoom's OpenGL renderer (+vid_preferbackend 0: Mesa's llvmpipe, the CPU), to compare with Vulkan (r-*)
+for (const k of ['corr', 'scene', 'map07']) RAW['g-' + k] = RAW['r-' + k];
 const PROF = process.env.PROF !== '0'; // ?ukprof=1 (UK-PROF #752): the profile covers the whole run, boot and install included
 const CI_RELAY = process.env.CI_RELAY || 'wss://wisp-ci.feitores-varanda-0a.workers.dev/', TSK_PASS = '1x00000000000000000000BB';
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.txt': 'text/plain' };
@@ -161,7 +164,7 @@ try {
     await p.waitForTimeout(3000);
     for (let i = 0; i < 20 && !(await run('echo READY$((40+2))', 20000)).out.includes('READY42'); i++) await p.waitForTimeout(2000);
     const jit = await p.evaluate(() => (window.__uk && window.__uk.jitTail) || '');
-    const add = await run(`for i in 1 2 3 4 5; do apk add -q ${COMM} vulkan-loader gzdoom freedoom > /tmp/apk.txt 2>&1 && break; tail -2 /tmp/apk.txt; sleep 5; done; ls ${IWAD} && echo RC=0`, 2400000);
+    const add = await run(`for i in 1 2 3 4 5; do apk add -q ${COMM} vulkan-loader gzdoom freedoom${base(v).startsWith('g-') ? ' mesa-gl mesa-egl mesa-dri-gallium' : ''} > /tmp/apk.txt 2>&1 && break; tail -2 /tmp/apk.txt; sleep 5; done; ls ${IWAD} && echo RC=0`, 2400000);
     ok(`${v}: apk add gzdoom freedoom`, /RC=0/.test(add.out), `${add.s} s ${last(add.out, 2)}; relay ${relayLine || '?'}`);
     const row = { v, jit };
     let gz = GZ;
@@ -173,6 +176,7 @@ try {
     }
     if (base(v).startsWith('j-')) gz = GZ.replace('wland env ', 'wland env KWVK_BIN=0 '); // ICD-BIN off: JSON commands
     if (base(v).startsWith('h-')) gz = GZ.replace('wland env ', 'wland env KWVK_HOT=0 '); // ICD-HOT off
+    if (base(v).startsWith('g-')) gz = GZ.replace('+vid_preferbackend 1', '+vid_preferbackend 0'); // VK-DEMO: OpenGL
     if (v === 's20') gz = GZ.replace('wland env ', 'wland env KWVK_SCAN2=0 '); // VK-SCAN2 off: tracking restarts after each unmap
     if (v === 'wt0') gz = GZ.replace('wland env ', 'wland env KWVK_WRITE_TRACK=0 '); // VK-SCAN (#755) off: the full scan again
     gz = gz.replace('wland env ', 'wland env KWVK_STATS=1 ').replace('KWVK_STATS=1 LD_PRELOAD=/usr/lib/libkwspy.so KWVK_STATS=1 ', 'LD_PRELOAD=/usr/lib/libkwspy.so KWVK_STATS=1 ');
