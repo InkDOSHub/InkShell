@@ -1,6 +1,6 @@
 /* The saved session: the running machine is written to this browser when the page leaves the screen, and the next start
    offers to continue it. */
-import { decodeSnapshot, encodeSnapshot } from './vendor/unkernel/web.mjs?v=12';
+import { decodeSnapshot, encodeSnapshot } from './vendor/unkernel/web.mjs?v=13';
 import { JIT2, MiB, VKWIN_ASKED, IOS_DEV, UK_VERSION, WEBKIT_UA } from './uk-env.js?v=2';
 
 /* TERM-SNAP (owner 17/12: a closed tab, a locked screen or a left app must not lose the terminal's work). On leaving the

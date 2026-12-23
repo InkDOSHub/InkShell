@@ -143,7 +143,7 @@ async function dataToOpfs(dim) {
   const r = await new Promise((res) => {
     let w;
     try {
-      w = new Worker('datamove-worker.js?v=13', { type: 'module' });
+      w = new Worker('datamove-worker.js?v=14', { type: 'module' });
     } catch (e) {
       res({ err: { name: 'Error', message: String((e && e.message) || e) } });
       return;
@@ -213,7 +213,7 @@ async function dataToOpfs(dim) {
 export async function clearMovedIdb() {
   try {
     if (!indexedDB.databases || !(await indexedDB.databases()).some((d) => d.name === 'kwdisk:kwdata-v1')) return;
-    const { clearMovedDataDisk } = await import('./vendor/unkernel/web.mjs?v=12');
+    const { clearMovedDataDisk } = await import('./vendor/unkernel/web.mjs?v=13');
     const n = await clearMovedDataDisk({ log: (s) => console.log(s) });
     if (n > 0) console.log('[host] data disk: removed ' + n + ' moved blocks from IndexedDB');
   } catch (e) {
