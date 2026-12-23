@@ -56,7 +56,7 @@ async function roomRun(trim, label) {
     roomBusy = true;
     roomSet({ at: Date.now(), mb: 0, running: true, label });
     roomSay('started');
-    const c = new Worker('probe-worker.js?v=3'),
+    const c = new Worker('probe-worker.js?v=4'),
       t0 = Date.now();
     const end = (mb, why) => {
       c.terminate();

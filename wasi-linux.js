@@ -182,6 +182,8 @@ export function createRun({ self, pid, args, envs, base, size, callStub, spawn, 
     // the folder the program starts in (wasi-paths.js)
     preRoot: -1,
     preCwd: null,
+    folderGiven: false, // wasi-libc's folder in the program's memory was set (environ_get)
+    startCwd: '', // the folder this program was started in; it stays the Linux one of its process
     slot: null, // where wasi-libc keeps its folder (cwdSlot in wasi-module.js)
     vroot: -1, // the "/" preopen that stands for two folders, and these two
     cwdFd: -1,

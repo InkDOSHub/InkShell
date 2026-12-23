@@ -21,7 +21,9 @@ jobs:
         run: for f in inktools/inktools.js inktools/inktools-core.js inktools/inktools-worker.js tests/inktools.mjs; do node --check $f; done
       - name: Playwright 1.65.1 (WebKit)
         timeout-minutes: 12
-        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps webkit'
+        uses: ./.github/actions/playwright
+        with:
+          browsers: webkit
       - name: qpdf, magick, 7zz in node + demo page merge [CI-WebKit]
         timeout-minutes: 6
         shell: bash

@@ -22,7 +22,8 @@ jobs:
           sh tests/vk-callcost/build.sh lost tests/vk-lost/lost.c && gzip -9c lost | base64 -w0 > lost.b64
       - name: Playwright 1.65.1 (Chromium)
         timeout-minutes: 12
-        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps chromium'
+        uses: ./.github/actions/playwright
+        with: { browsers: chromium }
       - name: VK-LOST-HANG [CI-Chromium]
         timeout-minutes: 15
         env: { HEADED: '1' }

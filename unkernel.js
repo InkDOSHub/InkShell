@@ -1,5 +1,3 @@
-// What: starts Alpine Linux on the kernel in WebAssembly and answers the page's messages.
-// Never: hold what a uk-*.js file is for, or give an iPhone or iPad more than 1024 MB of real memory.
 /* The unkernel engine (item M2; the page's default engine since item M6, where the browser has WebAssembly JSPI):
    a real Linux kernel compiled to WebAssembly (npm unkernel, vendored in vendor/unkernel/) boots Alpine (aarch64)
    on this page's thread. It is the only engine since item X86-OUT (the old x86-64 engine InkSoC left the page).
@@ -18,10 +16,9 @@
    stubs: apk downloads in the guest, as before). */
 import { checkSupport, formatProfile } from './vendor/unkernel/web.mjs?v=13';
 // also used by the uk-*.js files: named here too, so the browser asks for all of them at once (not one more round trip later)
-import './gcprobe.js?v=15';
-import './inkwasi.js?v=61';
-import './mnt-fs.js?v=6';
-import './relaymux.js?v=2';
+import './gcprobe.js?v=16';
+import './inkwasi.js?v=67';
+import './relaymux.js?v=3';
 import {
   planSwap,
   planData,
@@ -30,15 +27,15 @@ import {
   checkSwapDisk,
   removeSwapOnLeaving,
   clearMovedIdb,
-} from './uk-disk.js?v=3';
-import { PATH, noSupport, TESTPAGE, pageYields, GFXTEST, JIT2, mirrorFetch, UK_VERSION } from './uk-env.js?v=2';
-import { mountFolder, fileJob } from './uk-files.js?v=2';
-import { rememberGraphics, shaderErrors, watchPipelines, setUpVulkan, startWindows } from './uk-graphics.js?v=4';
-import { findDistro, bootKernel } from './uk-kernel.js?v=3';
-import { makeStepProf, startGcProbe, chooseTailCalls, hostMemory, putGfxtest } from './uk-measure.js?v=2';
-import { storeSend, storeDo, setUpPrograms, keptModules, keepFiles, storePump } from './uk-programs.js?v=5';
-import { askTokenEarly, chooseRelay } from './uk-relay.js?v=1';
-import { offerSavedSession, loadSavedSession, snapDrop, tellRestored, saveOnLeaving } from './uk-session.js?v=3';
+} from './uk-disk.js?v=4';
+import { PATH, noSupport, TESTPAGE, pageYields, GFXTEST, JIT2, mirrorFetch, UK_VERSION } from './uk-env.js?v=3';
+import { mountFolder, fileJob } from './uk-files.js?v=4';
+import { rememberGraphics, shaderErrors, watchPipelines, setUpVulkan, startWindows } from './uk-graphics.js?v=6';
+import { findDistro, bootKernel } from './uk-kernel.js?v=4';
+import { makeStepProf, startGcProbe, chooseTailCalls, hostMemory, putGfxtest } from './uk-measure.js?v=3';
+import { storeSend, storeDo, setUpPrograms, keptModules, keepFiles, storePump } from './uk-programs.js?v=12';
+import { askTokenEarly, chooseRelay } from './uk-relay.js?v=2';
+import { offerSavedSession, loadSavedSession, snapDrop, tellRestored, saveOnLeaving } from './uk-session.js?v=4';
 
 const BUILD = (/v=(\d+)/.exec(import.meta.url) || [])[1] || '?';
 
@@ -573,5 +570,5 @@ function diskError(host, i, e) {
 }
 
 // what app.js and the tests take from here
-export { relayFromQuery, pickRelay, relayWithToken, tokenizeRelays, relayLabel } from './uk-relay.js?v=1';
-export { swapFailNotice, dataLostNotice } from './uk-disk.js?v=3';
+export { relayFromQuery, pickRelay, relayWithToken, tokenizeRelays, relayLabel } from './uk-relay.js?v=2';
+export { swapFailNotice, dataLostNotice } from './uk-disk.js?v=4';

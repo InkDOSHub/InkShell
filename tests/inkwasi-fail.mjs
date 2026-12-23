@@ -48,6 +48,15 @@ await check('no memory for the call buffer: the program ends', async () => {
 await check('a file that is not a program: message and exit 127', async () => {
   const a = await start(3, 8, new RealU8(8)); return (a.exit === 127 && /inkwasi:/.test(a.text)) || show(a);
 });
+// (module (memory (export "memory") 1) (func (export "_start") ...)); a body with "unreachable" traps
+const exported = (name, kind) => [name.length, ...Buffer.from(name), kind, 0];
+const program = (...body) => new RealU8([...wasm, 1, 4, 1, 96, 0, 0, 3, 2, 1, 0, 5, 3, 1, 0, 1, 7, 19, 2, ...exported('memory', 2),
+  ...exported('_start', 0), 10, 4 + body.length, 1, 2 + body.length, 0, ...body, 11]);
+await check('a real program in a real Worker of Node: it ends with 0, one that traps with 134', async () => {
+  const ends = [], files = [[4, program()], [5, program(0)], [4, program()]];
+  for (const [ino, bytes] of files) ends.push((await start(ino, bytes.length, bytes)).exit);
+  return ends.join() === '0,134,0' || ends.join();
+});
 srv.close();
 const bad = res.filter((x) => !x).length;
 console.log('=== SUMMARY ===');

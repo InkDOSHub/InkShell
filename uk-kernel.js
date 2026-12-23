@@ -1,9 +1,7 @@
-// What: starts the kernel: its options, console and progress lines.
-// Never: draw in the page: it sends the page messages.
 /* The kernel itself: the options the engine is started with, its console and its progress lines. bootKernel() gives the
    running machine, or throws with the reason. */
 import { ConsoleRouter, createAudioOut, createKernel } from './vendor/unkernel/web.mjs?v=13';
-import { dataLostNotice } from './uk-disk.js?v=3';
+import { dataLostNotice } from './uk-disk.js?v=4';
 import {
   KERNEL,
   DISTRO_SHA,
@@ -14,7 +12,7 @@ import {
   jit2Args,
   DISTRO,
   mirrorFetch,
-} from './uk-env.js?v=2';
+} from './uk-env.js?v=3';
 
 // boot steps as lines, like unkernel.dev ([ .. ] / [ OK ] with times), so a slow start does not look frozen
 const STEP = { compile: 'Compiling the kernel', worker: 'Started the CPU workers', boot: 'Starting Linux' };

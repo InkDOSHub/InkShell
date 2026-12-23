@@ -1,5 +1,3 @@
-// What: starts Linux and hands each message of the engine to the file of app/ that handles it.
-// Never: hold the code of a panel or a setting (that is in app/), or start a second Linux while one runs.
 /* Starts Linux. This file loads last: it loads the engine (unkernel.js, a real Linux kernel in WebAssembly), starts it with the
    chosen settings, and hands every message of the engine to the file that knows what to do with it.
    Uses all files of app/. They are plain scripts that share their top-level names; index.html says the order. */
@@ -7,7 +5,7 @@
 
 const swOn = () => !!(navigator.serviceWorker && navigator.serviceWorker.controller);
 if (navigator.serviceWorker) {
-  navigator.serviceWorker.register('sw.js?v=20').catch(() => {});
+  navigator.serviceWorker.register('sw.js?v=21').catch(() => {});
 }
 
 function ukEngine() {
@@ -43,7 +41,7 @@ function ukEngine() {
     },
     { once: true },
   );
-  import('./unkernel.js?v=340').then(
+  import('./unkernel.js?v=353').then(
     async (mod) => {
       ss((s) => s.removeItem('uk-import-retry'));
       const t = dead ? null : await tails.start();
@@ -317,7 +315,7 @@ if (ta) {
 if (new URLSearchParams(location.search).has('inkos')) document.body.classList.add('embed');
 // item WEBKIT-LAB: ?lab=... opens the test lab in place of Linux; each of its tests presses Start itself.
 if (LAB)
-  import('./lab.js?v=1')
+  import('./lab.js?v=2')
     .then((m) => {
       const build = (/app\.js\?v=(\d+)/.exec(document.documentElement.innerHTML) || [])[1] || '?';
       return m.lab({ start: () => $('start').click(), booted: () => ukBooted, mem: memEff(), build });

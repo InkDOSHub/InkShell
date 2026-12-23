@@ -26,12 +26,25 @@ import {
   newFd,
   sys,
   textAt,
-} from './wasi-linux.js?v=1';
+} from './wasi-linux.js?v=2';
 
 const failed = (r, msg) => ({ error: errno(r), msg });
 const O_CLOEXEC = 0x80000;
 
 // ---- spawn ----
+
+/** The folder a child starts in when the request names none ("" = the one this program was started in). dash, bash and make name
+ *  none after "cd /" (SH-CWD): then wasi-libc's folder, in the program's memory, is "/". */
+function folderOf(run, q) {
+  if (q.cwd) return String(q.cwd);
+  if (!run.folderGiven) return '';
+  const v = new DataView(run.mem.buffer),
+    at = v.getUint32(run.slot.ptr, true);
+  return at + 1 < v.byteLength && v.getUint16(at, true) === 0x2f ? '/' : '';
+}
+/** This program's own start folder could not be entered again (SH-CWD: another user's /root after su): the child inherits it, as
+ *  under Linux. */
+const mayInherit = (run, cwd, r) => cwd !== '' && cwd === run.startCwd && (r === -2 || r === -13);
 
 /** Where the program file of `argv` may be, in the order to try. */
 function programPaths(run, q, argv, env) {
@@ -137,6 +150,7 @@ function spawnInOneCall(run, job, io) {
     run.fastSpawn = false;
     return null;
   }
+  if (mayInherit(run, cwd, r)) return spawnInOneCall(run, { ...job, cwd: '' }, io);
   closeAll(run, io.shut);
   if (r >= 0) return started(run, r, io);
   closePipes(run, io);
@@ -174,7 +188,7 @@ function driveChild(run, kid, { cwd, paths, argv, env }, { theirs }) {
   }
   if (cwd) {
     const { r } = child(NR.chdir, [run.base], cstr(cwd));
-    if (r < 0) return r;
+    if (r < 0 && !mayInherit(run, cwd, r)) return r;
   }
   let err = -2;
   for (const path of paths) {
@@ -212,7 +226,7 @@ function spawnCall(run, q) {
   const argv = Array.isArray(q.argv) ? q.argv.map(String) : [];
   if (!argv.length || !argv[0]) return { error: 28, msg: 'argv is empty' };
   const env = Array.isArray(q.env) ? q.env.map(String) : run.envs,
-    job = { argv, env, cwd: q.cwd ? String(q.cwd) : '', paths: programPaths(run, q, argv, env) };
+    job = { argv, env, cwd: folderOf(run, q), paths: programPaths(run, q, argv, env) };
   // theirs: the Linux fds of the child's 0-2; shut: the ones to close here once it runs; mine: [name, fd] of this program's pipe ends
   const io = { theirs: [0, 1, 2].map((i) => linuxFd(run, i) ?? i), shut: [], mine: [] };
   for (const [i, name] of ['stdin', 'stdout', 'stderr'].entries()) {

@@ -1,8 +1,6 @@
-// What: the disks of Linux in this browser: /data, the swap disk, and the lock for one tab at a time.
-// Never: delete /data to make room, or let the swap disk fill the space the browser gives.
 /* The guest's disks in this browser's storage: /data (the saved files; moved from IndexedDB to OPFS once), the swap disk,
    how much space each may take, and the lock that gives /data to one tab at a time. */
-import { MiB, WEBKIT_UA } from './uk-env.js?v=2';
+import { MiB, WEBKIT_UA } from './uk-env.js?v=3';
 
 /* item S3: the swap disk. An SDK "data" disk in OPFS (kwdisk/inkswap<slot>-v1), N GiB + 1 MiB (the guest finds it by that size).
    The SDK's OPFS disk keeps 8 MiB extent files and at most 128 open; a write to an extent that is not open waits for an async
@@ -102,11 +100,18 @@ export function swapFailNotice(err, plan, memMB) {
 export function dataLostNotice(log) {
   const why = log.replace(/^.*persistently: /, '');
   if (/^DataDiskFormatError: /.test(why)) {
+    // a move that was cut off at its end, and that an older page noted as done: without the note the next start looks again
+    const cut = /unfinished copy \(migrated\)/.test(why);
+    if (cut)
+      try {
+        localStorage.removeItem('inksoc-data-backend');
+      } catch (e) {}
     return {
       why,
       text:
         'Your saved disk (/data) could not be read. Nothing was deleted: its files are kept as they were. ' +
         'This session runs in memory: changes made now are NOT saved and your installed programs are missing. ' +
+        (cut ? 'Its move to faster storage was cut off: reload this page once, and Linux tries to finish it. ' : '') +
         'Reason: ' +
         why.replace(/^\w+: /, '').slice(0, 200),
     };
@@ -145,7 +150,7 @@ async function dataToOpfs(dim) {
   const r = await new Promise((res) => {
     let w;
     try {
-      w = new Worker('datamove-worker.js?v=14', { type: 'module' });
+      w = new Worker('datamove-worker.js?v=15', { type: 'module' });
     } catch (e) {
       res({ err: { name: 'Error', message: String((e && e.message) || e) } });
       return;

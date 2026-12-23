@@ -25,7 +25,9 @@ jobs:
         run: node --check tests/disk-safe.mjs
       - name: Playwright 1.65.1
         timeout-minutes: 12
-        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps ${{ matrix.browser }}'
+        uses: ./.github/actions/playwright
+        with:
+          browsers: ${{ matrix.browser }}
       - name: DISK-SAFE
         timeout-minutes: 45
         env: { BROWSER: '${{ matrix.browser }}' }

@@ -2,7 +2,7 @@ name: M14 files
 # Item M14: upload, download and /mnt write on the unkernel engine, WebKit and Chromium (tests/m14-files.mjs).
 on:
   push:
-    paths: ['tests/m14-files.mjs', '.github/workflows/m14-files.yml', 'app.js', 'app/**', 'unkernel.js', 'uk-*.js', 'mnt-fs.js']
+    paths: ['tests/m14-files.mjs', '.github/workflows/m14-files.yml', 'app.js', 'app/**', 'unkernel.js', 'uk-*.js', 'mnt-*.js']
   workflow_dispatch:
 concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
   group: m14-files-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
@@ -16,9 +16,11 @@ jobs:
       - uses: actions/setup-node@v5
         with: { node-version: 24 }
       - name: Playwright latest, pinned to the resolved version (WebKit + Chromium)
-        run: |
-          V=$(npm view playwright version) && echo "playwright $V"
-          timeout 500 sh -c "npm i -s --no-save --no-package-lock playwright@$V && npx playwright install --with-deps chromium webkit"
+        uses: ./.github/actions/playwright
+        with:
+          browsers: chromium webkit
+          version: latest
+          seconds: 500
       - name: syntax
         run: node --check tests/m14-files.mjs
       - name: Files in WebKit

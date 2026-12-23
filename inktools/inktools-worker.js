@@ -8,7 +8,7 @@
    holds a Web Lock "inktools-<page>" while it lives; a run deletes the folders of pages that hold none any more.
    Without OPFS (e.g. a private window) or FileReaderSync, everything stays in memory as before. MIT, part of InkShell. */
 'use strict';
-importScripts('inktools-core.js?v=4');
+importScripts('inktools-core.js?v=5');
 
 async function clean(top, page) { // folders of closed pages (their Blobs are gone with them)
   let held = null;

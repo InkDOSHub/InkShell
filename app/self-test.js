@@ -274,7 +274,7 @@ async function stMemStep(r, sz) {
 async function stRoomStep(r) {
   stSave(r, 'room probe 0 MB');
   const room = await new Promise((res) => {
-    const c = new Worker('probe-worker.js?v=3');
+    const c = new Worker('probe-worker.js?v=4');
     const end = (v) => {
       c.terminate();
       res(v);

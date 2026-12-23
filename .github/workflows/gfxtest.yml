@@ -21,7 +21,8 @@ jobs:
       - run: node --check tests/gfxtest.mjs && sh -n bench/gfxtest/gfxtest.sh
       - name: Playwright 1.65.1
         timeout-minutes: 12
-        run: timeout 600 sh -c "npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps $BROWSER && sudo apt-get install -y -q xvfb >/dev/null"
+        uses: ./.github/actions/playwright
+        with: { browsers: '${{ env.BROWSER }}', xvfb: 'true' }
       - name: GFXTEST
         timeout-minutes: 25
         env: { HEADED: '1' }

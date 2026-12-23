@@ -18,7 +18,7 @@ import {
   sys,
   textAt,
   u8,
-} from './wasi-linux.js?v=1';
+} from './wasi-linux.js?v=2';
 
 const FILE_MAX = 65536; // OPEN-READ: the longest file that comes with its open
 
@@ -138,7 +138,7 @@ export function openStartFolders(run, findSlot) {
     const { r, out } = sys(run, NR.getcwd, [run.base, 4096], null, 4096);
     cwd = r > 1 ? decode(out.subarray(0, r - 1)) : '/';
   }
-  run.shellCwd = cwd;
+  run.shellCwd = run.startCwd = cwd;
   run.slot = cwd !== '/' ? findSlot() : null;
   if (run.slot) {
     // real root at "/", the shell's folder becomes wasi-libc's cwd (see environGet in wasi-system.js)

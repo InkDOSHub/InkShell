@@ -10,7 +10,7 @@
 (function () {
   const KEY = 'inkshell-roomlab',
     SHELL = './?roomlab=1',
-    BLANK = 'roomlab.html?v=5'; // ?v: the service worker serves an unversioned page from its cache (iPad 16/12 lab3 ran an old roomlab.html)
+    BLANK = 'roomlab.html?v=6'; // ?v: the service worker serves an unversioned page from its cache (iPad 16/12 lab3 ran an old roomlab.html)
   const PLANS = {
     lab: ['blank', 'shell', 'blank', 'blank', 'shell', 'shell', 'wait120', 'blank', 'wait120', 'shell'],
     // ROOM-LAB2: one growing Memory (grow) vs separate blocks (chunks), same blank page, alternating; then InkShell with blocks
@@ -86,7 +86,7 @@
     p.startAt = Date.now();
     p.lastAt = Date.now();
     set(p);
-    const c = new Worker('probe-worker.js?v=3');
+    const c = new Worker('probe-worker.js?v=4');
     c.onmessage = (ev) => {
       const d = ev.data;
       if (d.type !== 'calib') return;

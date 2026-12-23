@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// gfxload SECONDS [present]: a Vulkan load shaped like a busy raw GZDoom frame (DEMO1, docs/COMPARE.md), with no window and no game to
+// gfxload SECONDS [present]: a Vulkan load shaped like GZDoom's console, many small draws ("DEMO1", docs/COMPARE.md), with no window and no game to
 // install: 1,390 indexed draws, each with two new uniform blocks (695 KiB in 39 pieces) and ~300 KiB of commands, drawn into a
 // 640x400 image. With "present" each frame is shown before the next one starts, as a game does (a swapchain without a window);
 // without it frames are only submitted. It calls the page's Vulkan driver directly, without Khronos' loader, so nothing has to be installed. It only draws; the driver prints the numbers (KWVK_STATS=1 KWVK_WIN_AB=1, see gfxtest.sh).

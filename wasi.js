@@ -38,15 +38,15 @@
 //   wasi-spawn.js   other processes, through "/dev/inksoc"
 //   wasi-system.js  arguments, clock, random numbers, poll, terminal
 //   wasi-module.js  what is known of a WebAssembly file: keys, compiled modules, its folder pointer
-import { fileCalls } from './wasi-files.js?v=1';
-import { createRun, Exit, NR, sys } from './wasi-linux.js?v=1';
-import { cacheModule, genKey, hasExnref, modCache, slotCache, slotOf } from './wasi-module.js?v=1';
-import { askFirstAnswers, openStartFolders, pathCalls } from './wasi-paths.js?v=1';
-import './wasi-spawn.js?v=1'; // for wasi-files.js and wasi-system.js: named here so that all files load at once
-import { statCalls } from './wasi-stats.js?v=1';
-import { complain, exit, setFolderInMemory, systemCalls, terminalCalls } from './wasi-system.js?v=1';
+import { fileCalls } from './wasi-files.js?v=2';
+import { createRun, Exit, NR, sys } from './wasi-linux.js?v=2';
+import { cacheModule, genKey, hasExnref, modCache, slotCache, slotOf } from './wasi-module.js?v=2';
+import { askFirstAnswers, openStartFolders, pathCalls } from './wasi-paths.js?v=2';
+import './wasi-spawn.js?v=2'; // for wasi-files.js and wasi-system.js: named here so that all files load at once
+import { statCalls } from './wasi-stats.js?v=2';
+import { complain, exit, setFolderInMemory, systemCalls, terminalCalls } from './wasi-system.js?v=2';
 
-export { Exit } from './wasi-linux.js?v=1';
+export { Exit } from './wasi-linux.js?v=2';
 export {
   cacheModule,
   cwdSlot,
@@ -56,7 +56,7 @@ export {
   hasExnref,
   KNOWN,
   moduleKey,
-} from './wasi-module.js?v=1';
+} from './wasi-module.js?v=2';
 
 /** The "path\0args\0\0env" description (wasi_info) as { args, envs }. */
 export function parseInfo(bytes) {
@@ -144,9 +144,9 @@ export function runWasi(x, pid, opts = {}) {
 /** JS programs: a module that is only a custom section "inkshell.js" whose content names the program
  *  (e.g. /usr/local/libexec/inkvideo-webcodecs = "inkvideo"); it runs as JS with the same calls. */
 const JS = {
-  dl: () => import('./dl.js?v=2'),
-  inkvideo: () => import('./inkvideo.js?v=3'),
-  js: () => import('./js.js?v=2'),
+  dl: () => import('./dl.js?v=3'),
+  inkvideo: () => import('./inkvideo.js?v=4'),
+  js: () => import('./js.js?v=3'),
 };
 export function jsProgram(bytes) {
   if (bytes.length > 64 || bytes[8] !== 0 || bytes[9] !== bytes.length - 10) return null;

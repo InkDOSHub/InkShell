@@ -130,6 +130,13 @@ ok(shimWritten <= 256 * 1024, `bytes written to the handle ${shimWritten} (<= 25
 const back = await sh('sha256sum /mnt/rw/data.bin');
 ok(back.out.startsWith(sha(want)), 'guest reads the written file back');
 
+// a file emptied when it was opened, then written further on (the hole must be zeros, not the old bytes)
+(await rwRoot.getFileHandle('old.bin', { create: true })).data = new Uint8Array(300000).fill(7);
+const hole = await sh('( exec 3>/mnt/rw/old.bin; printf x | dd bs=65536 seek=2 conv=notrunc >&3 2>/dev/null ); sync; ls -l /mnt/rw/old.bin');
+const holed = rwRoot.kids.get('old.bin').data;
+const old = holed.subarray(0, 131072).filter((b) => b !== 0).length;
+ok(holed.length === 131073 && holed[131072] === 120 && !old, `a hole in an emptied file is zeros: ${old} old bytes (${hole.out})`);
+
 clearInterval(tick);
 summary(`### M4 mnt-fs (unkernel 9p)\n\n| measure | value |\n|---|---|\n| sequential read 64 MB (dd bs=1M, cold) | **${mbs.toFixed(0)} MB/s** |\n| Node RSS growth during reads | ${rssGrow.toFixed(0)} MB |\n| piece cache peak | ${(stats.peakCache / MB).toFixed(0)} MB |\n| slices / MB sliced | ${stats.slices} / ${(stats.sliced / MB).toFixed(0)} |\n| bytes to handle for 1 KB dd | ${shimWritten} |\n| failures | ${fails} |\n`);
 await vm.stop();

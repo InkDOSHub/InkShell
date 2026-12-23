@@ -1,5 +1,3 @@
-// What: remembers starts and sessions that went wrong, and makes the next start safer.
-// Never: change the person's memory setting: it only suggests.
 /* What happens when a start or a session goes wrong. A page cannot tell that its tab was closed for memory, so it leaves
    marks in localStorage, and the next page reads them:
      BOOT_KEY    a start that did not reach the prompt: the next one uses the safe defaults

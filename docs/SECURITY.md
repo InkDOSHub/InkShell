@@ -55,7 +55,7 @@ This is how the review was done. Each step can be repeated from this repository,
 
 - `index.html`, `app.js`, `app/`, `sw.js`
 - `unkernel.js`, `uk-*.js`, `gcprobe.js`, `inkwasi*.js`, `wasi*.js`
-- `js.js`, `dl.js`, `monitor.js`, `mnt-fs.js`, `inkvideo.js`
+- `js.js`, `js-modules.js`, `dl.js`, `monitor.js`, `mnt-*.js`, `inkvideo*.js`
 - the files in `vendor/`
 - the overlay scripts copied into Linux (`overlay/`)
 - the relay (`relay/worker.js`)

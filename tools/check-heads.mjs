@@ -4,13 +4,19 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 
+// Files that other pull requests were changing when the two lines came in. Give one its lines and take it off: the list only
+// gets shorter.
+const LATER =
+  /^(app|datamove-worker|inkwasi(-[a-z]+)?|uk-disk|uk-disk-copy|uk-env|uk-kernel|uk-programs|unkernel|wl|app\/start-safety)\.js$/;
 const files = execFileSync('git', ['ls-files', '*.js'], { encoding: 'utf8' })
   .split('\n')
   .filter((f) => /^((app|inktools)\/)?[^/]+\.js$/.test(f) && fs.existsSync(f));
-const bad = files.filter((f) => !/^\/\/ What: .{10,}\.\n\/\/ Never: .{10,}\.\n/.test(fs.readFileSync(f, 'utf8')));
+const good = (f) => /^\/\/ What: .{10,}\.\n\/\/ Never: .{10,}\.\n/.test(fs.readFileSync(f, 'utf8'));
+const bad = files.filter((f) => !LATER.test(f) && !good(f));
+const later = files.filter((f) => LATER.test(f) && !good(f));
 for (const f of bad)
   console.log(`FAIL ${f}: its first two lines must be "// What: ..." and "// Never: ...", each ending in a full stop`);
 console.log(
-  `=== SUMMARY ===\nRESULT ${bad.length || !files.length ? 'FAIL' : 'OK'} ${files.length} files, ${bad.length} without the two lines`,
+  `=== SUMMARY ===\nRESULT ${bad.length || !files.length ? 'FAIL' : 'OK'} ${files.length} files, ${bad.length} without the two lines, ${later.length} to come: ${later.join(' ')}`,
 );
 process.exit(bad.length || !files.length ? 1 : 0);

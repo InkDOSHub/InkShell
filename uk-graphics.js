@@ -2,7 +2,7 @@
 // Never: load the driver or the windows when the person asked for neither.
 /* Vulkan and Wayland windows of the guest (?vk=1, ?wl=1): the driver and the relay put into Linux, the shader errors told
    in the terminal, and repairs for WebKit's shader compiler. */
-import { GFXTEST, WEBKIT_UA, mirrorFetch } from './uk-env.js?v=2';
+import { GFXTEST, WEBKIT_UA, mirrorFetch } from './uk-env.js?v=3';
 
 // item VK-CLIP (owner's iPhone 21/12, GZDoom's main vertex shader): WebKit's WGSL->Metal compiler mistranslates an
 // @builtin(clip_distances) array ("no viable conversion from 'array<float, 5>' to 'float'"), so the pipeline fails and the
@@ -300,7 +300,7 @@ function installWindowRelay(host) {
 // and listen for it (wl.js: the compositor over the terminal). `wland vkcube` (or any Wayland app) opens a window.
 export function startWindows(host) {
   if (host.query.get('wl') !== '1') return;
-  import('./wl.js?v=8')
+  import('./wl.js?v=10')
     .then((m) => {
       host.info.wl = self.__inkWl = m.attachWayland(host.vm, {
         ext: host.query.get('wlext') !== '0',
