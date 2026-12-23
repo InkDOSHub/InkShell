@@ -1,0 +1,356 @@
+/* The terminal's page: its colours, the bar (#ukbar) and its pop-ups, the find bar, the terminal, the key bar and the
+   arrow pad. */
+:root {
+  --term: #0b0b0d;
+  --perigo: #e5484d;
+}
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+}
+body {
+  display: flex;
+  flex-direction: column;
+  font-size: 15px;
+  line-height: 1.4;
+}
+#ukbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 8px;
+  background: var(--term);
+  border-bottom: 1px solid #1f1f24;
+  color: #b8b8c0;
+  font:
+    12px ui-monospace,
+    Menlo,
+    monospace;
+}
+#ukbar[hidden] {
+  display: none;
+}
+#ukbar .st {
+  margin-right: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #9a9aa3;
+}
+#ukbar .ind {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  background: none;
+  border: 0;
+  color: #c9c9d1;
+  padding: 4px 6px;
+  border-radius: 7px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+#ukbar .ind.on,
+#ukbar .ind:hover {
+  background: #1d1d23;
+}
+#ukbar .ind svg {
+  width: 17px;
+  height: 17px;
+}
+#ukbar .mb {
+  position: relative;
+  width: 4px;
+  height: 14px;
+  border-radius: 2px;
+  background: #2a2a31;
+  overflow: hidden;
+}
+#ukbar .mb i {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 0;
+  background: #d8d8de;
+  transition: height 0.4s;
+}
+.has-upd {
+  position: relative;
+}
+.has-upd::after {
+  content: "";
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #ff3b30;
+  box-shadow: 0 0 0 2px #111;
+} /* item BOOT-INSTALLED: newer version */
+.has-exp {
+  position: relative;
+}
+.has-exp::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #e0a030;
+} /* QUIET-NOTICES: export reminder */
+.dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #30c463;
+}
+#find {
+  position: fixed;
+  top: calc(env(safe-area-inset-top) + 8px);
+  right: max(8px, env(safe-area-inset-right));
+  z-index: 1400;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+#find[hidden] {
+  display: none;
+}
+#find input {
+  width: min(220px, 48vw);
+  font: inherit;
+  font-size: 14px;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg);
+  color: var(--text);
+}
+#find button {
+  font: inherit;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--btn);
+  color: var(--text);
+  cursor: pointer;
+}
+#find .nf {
+  font-size: 12px;
+  color: var(--muted);
+}
+#ukpop {
+  position: fixed;
+  z-index: 1500;
+  width: min(340px, calc(100vw - 16px));
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: #121216;
+  border: 1px solid #26262d;
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.5);
+  color: #d6d6dc;
+  font:
+    13px -apple-system,
+    system-ui,
+    sans-serif;
+}
+#ukpop[hidden] {
+  display: none;
+}
+#ukpop .hd {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+#ukpop .hd svg {
+  width: 18px;
+  height: 18px;
+}
+#ukpop .hd b {
+  font-weight: 600;
+}
+#ukpop .bd {
+  margin-left: auto;
+  font-size: 12px;
+  color: #a9a9b2;
+  border: 1px solid #2e2e36;
+  border-radius: 999px;
+  padding: 2px 9px;
+}
+#ukpop .nota {
+  color: #8d8d96;
+  font-size: 12px;
+  margin-left: auto;
+}
+#ukpop .sc {
+  font:
+    11px ui-monospace,
+    Menlo,
+    monospace;
+  color: #77777f;
+}
+#ukpop .gr {
+  display: block;
+  width: 100%;
+  height: 70px;
+  margin: 2px 0 10px;
+}
+#ukpop .gr .ln {
+  stroke: #2a2a31;
+  stroke-dasharray: 3 3;
+  stroke-width: 1;
+}
+#ukpop .gr .pl {
+  fill: none;
+  stroke: #4c9bff;
+  stroke-width: 1.6;
+  vector-effect: non-scaling-stroke;
+}
+#ukpop .kv {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px 14px;
+}
+#ukpop .kv span {
+  display: block;
+  font-size: 11.5px;
+  color: #8d8d96;
+}
+#ukpop .kv b {
+  font:
+    500 13px ui-monospace,
+    Menlo,
+    monospace;
+  color: #e4e4ea;
+}
+#ukpop .mn {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid #23232a;
+  margin-top: 4px;
+  padding-top: 6px;
+}
+#ukpop .mn button {
+  text-align: left;
+  background: none;
+  border: 0;
+  color: #d6d6dc;
+  font:
+    13px ui-monospace,
+    Menlo,
+    monospace;
+  padding: 9px 6px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+#ukpop .mn button:hover {
+  background: #1d1d23;
+}
+#box {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--term);
+  padding: 6px;
+  position: relative;
+}
+#term {
+  width: 100%;
+  height: 100%;
+}
+#keys {
+  display: flex;
+  gap: 4px;
+  padding: 6px;
+  overflow-x: auto;
+  background: var(--term);
+  border-top: 1px solid #222;
+}
+#keys button {
+  flex: 1 1 0;
+  font:
+    13px ui-monospace,
+    Menlo,
+    monospace;
+  background: #26262b;
+  color: #ddd;
+  border: 0;
+  border-radius: 6px;
+  padding: 6px 4px;
+  min-width: 40px;
+  white-space: nowrap;
+}
+#keys button.on {
+  background: #7c3aed;
+  color: #fff;
+}
+/* ARROW-PAD: a cross of arrow keys above the key bar (owner 12/12: pick an option in Claude Code's menus) */
+#pad {
+  position: fixed;
+  right: max(12px, env(safe-area-inset-right));
+  bottom: 60px;
+  z-index: 20;
+  display: grid;
+  grid-template-columns: repeat(3, 56px);
+  grid-template-rows: repeat(3, 56px);
+  gap: 6px;
+  padding: 8px;
+  background: rgba(20, 20, 24, 0.94);
+  border: 1px solid #333;
+  border-radius: 16px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+#pad[hidden] {
+  display: none;
+}
+#pad button {
+  font:
+    20px ui-monospace,
+    Menlo,
+    monospace;
+  background: #26262b;
+  color: #eee;
+  border: 0;
+  border-radius: 12px;
+  padding: 0;
+}
+#pad button:active {
+  background: #7c3aed;
+  color: #fff;
+}
+#pad button[data-k="esc"],
+#pad button[data-k="tab"],
+#pad button[data-k="^C"],
+#pad button.x {
+  font-size: 13px;
+  color: #aaa;
+  background: #1c1c20;
+}
+#pad button.ok {
+  background: #3b2a63;
+}
+/* inside InkOS (?inkos=1) the window is the terminal: only the menu stays in the bar */
+body.embed .ink-bar {
+  min-height: 34px;
+  padding: 2px 8px;
+}
