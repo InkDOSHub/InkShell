@@ -28,15 +28,15 @@ import {
   checkSwapDisk,
   removeSwapOnLeaving,
   clearMovedIdb,
-} from './uk-disk.js?v=1';
-import { PATH, noSupport, TESTPAGE, pageYields, VKWIN, JIT2, mirrorFetch, UK_VERSION } from './uk-env.js?v=1';
-import { mountFolder, fileJob } from './uk-files.js?v=1';
-import { rememberGraphics, shaderErrors, watchPipelines, setUpVulkan, startWindows } from './uk-graphics.js?v=1';
-import { findDistro, bootKernel } from './uk-kernel.js?v=1';
-import { makeStepProf, startGcProbe, chooseTailCalls, hostMemory, putGfxtest } from './uk-measure.js?v=1';
-import { storeSend, storeDo, setUpPrograms, keptModules, keepFiles, storePump } from './uk-programs.js?v=2';
+} from './uk-disk.js?v=2';
+import { PATH, noSupport, TESTPAGE, pageYields, GFXTEST, JIT2, mirrorFetch, UK_VERSION } from './uk-env.js?v=2';
+import { mountFolder, fileJob } from './uk-files.js?v=2';
+import { rememberGraphics, shaderErrors, watchPipelines, setUpVulkan, startWindows } from './uk-graphics.js?v=2';
+import { findDistro, bootKernel } from './uk-kernel.js?v=2';
+import { makeStepProf, startGcProbe, chooseTailCalls, hostMemory, putGfxtest } from './uk-measure.js?v=2';
+import { storeSend, storeDo, setUpPrograms, keptModules, keepFiles, storePump } from './uk-programs.js?v=3';
 import { askTokenEarly, chooseRelay } from './uk-relay.js?v=1';
-import { offerSavedSession, loadSavedSession, snapDrop, tellRestored, saveOnLeaving } from './uk-session.js?v=1';
+import { offerSavedSession, loadSavedSession, snapDrop, tellRestored, saveOnLeaving } from './uk-session.js?v=2';
 
 const BUILD = (/v=(\d+)/.exec(import.meta.url) || [])[1] || '?';
 
@@ -324,7 +324,7 @@ function kernelUp(host, start) {
   checkSwapDisk(host, start);
   installHubSetup(host, start);
   setUpVulkan(host);
-  if (VKWIN || host.query.get('jittail'))
+  if (GFXTEST)
     putGfxtest(host, host.vm).catch((e) => host.dim('[gfxtest was not installed: ' + ((e && e.message) || e) + ']'));
   startWindows(host);
   if (host.dead) {
@@ -572,4 +572,4 @@ function diskError(host, i, e) {
 
 // what app.js and the tests take from here
 export { relayFromQuery, pickRelay, relayWithToken, tokenizeRelays, relayLabel } from './uk-relay.js?v=1';
-export { swapFailNotice, dataLostNotice } from './uk-disk.js?v=1';
+export { swapFailNotice, dataLostNotice } from './uk-disk.js?v=2';

@@ -945,9 +945,9 @@ static API VkResult CALL kw_vkQueuePresentKHR(VkQueue q, const VkPresentInfoKHR 
 	kw_stats.present_ns += kw_now() - t0;
 	kw_stats.presents++;
 	if (kw_stats_on < 0)
-		kw_stats_on = getenv("KWVK_STATS") != NULL;
+		kw_stats_init();
 	if (kw_stats_on)
-		kw_stats_tick();
+		kw_stats_tick(1);
 	return res;
 }
 

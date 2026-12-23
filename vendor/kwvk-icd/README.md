@@ -149,7 +149,10 @@ How much may be on its way to the page before a write waits: the smaller of the 
 
 - `KWVK_WIN=N` (MiB, at most 16; 0 = the default) or `kw.vkwin=N` on the kernel's command line (the page's `?vkwin=N`, which also raises the page's end) sets `SO_VM_SOCKETS_BUFFER_MAX_SIZE` and `SO_VM_SOCKETS_BUFFER_SIZE` before the connect. Without them no option is set.
 - With `KWVK_STATS=1`, the `kwvk submit vsock` line ends with the window this end really has (`getsockopt`).
-- `KWVK_WIN_AB=1` (with the stats, for measuring) switches between the asked window and 256 KiB about every second, in one running program, and prints one `kwvk turn` line for each. Each turn ends with a round trip, so the page has done its frames. That also avoids a hang: the page reports its progress only when the window it knows runs low, so a window made smaller while data is on its way would wait for good.
+- **Bound:** what is on its way waits in the page's memory, and neither the page nor the ICD limits how many programs there are. So at most 4 connections at a time, in the whole guest, get the larger window (`KW_WIN_SLOTS`); the others keep 256 KiB. A slot is an abstract socket name, which the kernel frees even after `kill -9`. This bounds programs that use this driver. A program that opens vsock connections of its own can still fill the page's window on each of them, as before with 256 KiB.
+- `KWVK_WIN_AB="256 1024 2048 4096"` (KiB, with the stats, for measuring) gives each window a turn of half a second in one running program, in an order that changes every round (each window at each place and after each other one), and prints one `kwvk turn` line for each. Each turn ends with a round trip, so the page has done its frames. That also avoids a hang: the page reports its progress only when the window it knows runs low, so a window made smaller while data is on its way would wait for good.
+- The turn line also has `done` (from a submit to the page's GPU being done with it) and `inflight` (submits sent in that time), measured on every fourth submit by a thread that waits for the page's answer.
+- **What limits frames in flight:** submits with a fence, 8 (`KW_INFLIGHT`); a program that presents, one frame, because `vkQueuePresentKHR` waits for the page's answer, whatever the window; submits with neither, only the window.
 
 ## Build
 

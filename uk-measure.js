@@ -2,7 +2,7 @@
    proof (?jittail=), the device's memory pressure told to the guest, time per realbench step (?wasiprof=2), and the files of
    bench/gfxtest. */
 import { install as gcProbe } from './gcprobe.js?v=15';
-import { WEBKIT_UA, IOS_DEV, mirrorFetch, VKWIN } from './uk-env.js?v=1';
+import { WEBKIT_UA, IOS_DEV, mirrorFetch, vulkanWindow } from './uk-env.js?v=2';
 
 // JIT-COST B2: ?jittail=N must prove itself. Runs in the page and, as text, in each engine Worker: whether this browser takes
 // WebAssembly tail calls at all, and how many of the first 2,000 modules the engine's JIT really compiled hold one
@@ -313,7 +313,7 @@ const tailLine = (host) => {
 // bench/gfxtest: the owner's test of ?vkwin and ?jittail, into /run (RAM, nothing on the disk): `sh /run/gfxtest`
 export const putGfxtest = async (host, me) => {
   const get = (f) =>
-    mirrorFetch(new URL('bench/gfxtest/' + f + '?v=1', location.href))
+    mirrorFetch(new URL('bench/gfxtest/' + f + '?v=2', location.href))
       .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(f + ' ' + r.status))))
       .then((b) => new Uint8Array(b));
   const put = async (cmd, input) => {
@@ -347,7 +347,7 @@ export const putGfxtest = async (host, me) => {
       'build ' +
         host.build +
         ', ?vkwin=' +
-        (VKWIN || 'no') +
+        (vulkanWindow(host.query) || 'no') +
         ', ?jittail=' +
         (host.query.get('jittail') || 'no') +
         ', engine in the ' +

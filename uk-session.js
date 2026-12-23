@@ -1,7 +1,7 @@
 /* The saved session: the running machine is written to this browser when the page leaves the screen, and the next start
    offers to continue it. */
 import { decodeSnapshot, encodeSnapshot } from './vendor/unkernel/web.mjs?v=12';
-import { JIT2, MiB, VKWIN, IOS_DEV, UK_VERSION, WEBKIT_UA } from './uk-env.js?v=1';
+import { JIT2, MiB, VKWIN_ASKED, IOS_DEV, UK_VERSION, WEBKIT_UA } from './uk-env.js?v=2';
 
 /* TERM-SNAP (owner 17/12: a closed tab, a locked screen or a left app must not lose the terminal's work). On leaving the
    screen the running machine is saved with the unkernel SDK snapshot (memory + device state; the disks keep their own
@@ -136,7 +136,7 @@ export function tellRestored(host, start) {
           ' sound: the sound change (?snd) applies at the next fresh start]',
       );
   }
-  if (start.restoredBoot && VKWIN) host.dim('[continued session: ?vkwin applies at the next fresh start]');
+  if (start.restoredBoot && VKWIN_ASKED) host.dim('[continued session: ?vkwin applies at the next fresh start]');
 }
 
 // TERM-SNAP: save the machine when the page leaves the screen (lock, app switch, Control Center, tab switch): the last

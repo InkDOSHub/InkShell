@@ -1,7 +1,7 @@
 /* Files between the page and the guest: the Files window (list, download, upload, remove) and this device's folders
    mounted at /mnt/NAME. */
 import { hostMount } from './mnt-fs.js?v=6';
-import { PATH, CONSOLE_USER } from './uk-env.js?v=1';
+import { PATH, CONSOLE_USER } from './uk-env.js?v=2';
 
 /* ☰ Files and the upload button: your files, read and written by small root commands */
 const userPath = (host, p) => [host.home, '/root', '/tmp', '/mnt'].some((r) => p.startsWith(r + '/'));

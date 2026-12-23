@@ -29,15 +29,19 @@ export const jit2Args = () =>
         .map((w) => ' kwemu.' + w)
         .join('')
     : '';
-// ICD-VKWIN (opt-in, for measuring): ?vkwin=N (MiB, 1-16) = how much a guest Vulkan program may have on its way to the page before
-// its write waits; without it 256 KiB. Linux takes the smaller of the two ends, so both are raised: here (createKernel's vsock
+// ICD-VKWIN: how much a guest Vulkan program may have on its way to the page before its write waits, in MiB. This is the default with
+// ?vk=1 (0 = the engine's own 256 KiB); ?vkwin=N (1-16) asks for another, ?vkwin=0 for 256 KiB.
+const VKWIN_DEFAULT = 0;
+// Linux takes the smaller of the two ends, so both are raised: here (createKernel's vsock
 // bufferSize, one number for every vsock connection; the other programs' own end stays at 256 KiB, so nothing changes for them)
 // and in the guest's Vulkan driver (kw.vkwin on the kernel command line, vendor/kwvk-icd/vk-win.patch)
-export const VKWIN = ((n) => (n >= 1 ? Math.min(16, Math.floor(n)) : 0))(
-  +new URLSearchParams(location.search).get('vkwin'),
-);
+const vkwinOf = (n) => (n >= 1 ? Math.min(16, Math.floor(n)) : 0);
+export const VKWIN_ASKED = vkwinOf(+new URLSearchParams(location.search).get('vkwin')); // a page for measuring: bench/gfxtest is put in the guest
+// query: the address with the remembered ?vk=1 (rememberGraphics)
+export const vulkanWindow = (query) => (query.has('vkwin') ? VKWIN_ASKED : query.get('vk') === '1' ? VKWIN_DEFAULT : 0);
 // a page for bench/gfxtest without the saved disk (docs/DEVICE-CHECK.md)
-export const TESTPAGE = /[?&]data=0(&|$)/.test(location.search) && (VKWIN > 0 || /[?&]jittail=/.test(location.search));
+export const GFXTEST = VKWIN_ASKED > 0 || /[?&]jittail=/.test(location.search);
+export const TESTPAGE = /[?&]data=0(&|$)/.test(location.search) && GFXTEST;
 export const KERNEL = new URL(
   JIT2 ? 'vendor/unkernel-jit2/unkernel.wasm?v=3' : 'vendor/unkernel/unkernel.wasm?v=4',
   location.href,

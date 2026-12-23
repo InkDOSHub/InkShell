@@ -1,6 +1,6 @@
 /* Vulkan and Wayland windows of the guest (?vk=1, ?wl=1): the driver and the relay put into Linux, the shader errors told
    in the terminal, and repairs for WebKit's shader compiler. */
-import { TESTPAGE, WEBKIT_UA, mirrorFetch } from './uk-env.js?v=1';
+import { GFXTEST, WEBKIT_UA, mirrorFetch } from './uk-env.js?v=2';
 
 // item VK-CLIP (owner's iPhone 21/12, GZDoom's main vertex shader): WebKit's WGSL->Metal compiler mistranslates an
 // @builtin(clip_distances) array ("no viable conversion from 'array<float, 5>' to 'float'"), so the pipeline fails and the
@@ -71,7 +71,7 @@ export function stripClipDistances(code) {
 export function rememberGraphics(host) {
   try {
     const K = 'inkshell-gfx';
-    if (TESTPAGE) {
+    if (GFXTEST && (host.query.has('vk') || host.query.has('wl'))) {
       /* a test page (bench/gfxtest): the remembered choice stays as it is */
     } else if (host.query.has('vk') || host.query.has('wl')) {
       const v = { vk: host.query.get('vk') === '1', wl: host.query.get('wl') === '1' };
@@ -221,7 +221,7 @@ function tellGraphicsKept(host) {
 // the disk) only when it differs; KWVK_WRITE_TRACK=0 gives the old behaviour.
 function installVulkanDriver(host) {
   if (host.query.get('vk') !== '1') return;
-  mirrorFetch(new URL('vendor/kwvk-icd/libvulkan_kw.so.gz?v=10', location.href))
+  mirrorFetch(new URL('vendor/kwvk-icd/libvulkan_kw.so.gz?v=11', location.href))
     .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error('icd ' + r.status))))
     .then(
       (b) =>

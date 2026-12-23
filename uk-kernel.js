@@ -1,18 +1,18 @@
 /* The kernel itself: the options the engine is started with, its console and its progress lines. bootKernel() gives the
    running machine, or throws with the reason. */
 import { ConsoleRouter, createAudioOut, createKernel } from './vendor/unkernel/web.mjs?v=12';
-import { dataLostNotice } from './uk-disk.js?v=1';
+import { dataLostNotice } from './uk-disk.js?v=2';
 import {
   KERNEL,
   DISTRO_SHA,
-  VKWIN,
+  vulkanWindow,
   BOOT_CMDLINE,
   CONSOLE_USER,
   tzArgs,
   jit2Args,
   DISTRO,
   mirrorFetch,
-} from './uk-env.js?v=1';
+} from './uk-env.js?v=2';
 
 // boot steps as lines, like unkernel.dev ([ .. ] / [ OK ] with times), so a slow start does not look frozen
 const STEP = { compile: 'Compiling the kernel', worker: 'Started the CPU workers', boot: 'Starting Linux' };
@@ -101,6 +101,7 @@ function kernelLog(host, start, s) {
 function kernelOptions(host, start, onDiskError) {
   let last = '';
   const router = kernelConsole(host);
+  const vkwin = vulkanWindow(host.query);
   return {
     kernel: KERNEL,
     distro: { kind: 'http', url: start.distroUrl, readOnly: true, sha256: DISTRO_SHA, ignoreValidator: true },
@@ -112,7 +113,7 @@ function kernelOptions(host, start, onDiskError) {
     // item VK-ON (owner 20/12): ?vk=1 gives the guest the engine's Vulkan (its ICD libvulkan_kw.so sends the calls over vsock to a
     // WebGPU renderer on this page; shaders become WGSL through vendor/unkernel/kwvk-naga.wasm, loaded on the first Vulkan program)
     ...(host.query.get('vk') === '1' ? { vk: true } : {}),
-    ...(VKWIN ? { vsock: { bufferSize: VKWIN << 20 } } : {}), // ICD-VKWIN
+    ...(vkwin ? { vsock: { bufferSize: vkwin << 20 } } : {}), // ICD-VKWIN
     // item DISP-WL: ?wl=1 shares the guest's memory exports with the page (kwshm: Wayland apps' buffers, read in place by wl.js)
     ...(host.query.get('wl') === '1' ? { shm: true } : {}),
     // PERF-CPU (owner 21/12, GZDoom at 6 fps with the guest CPU busy): ?ukprof=1 turns on the engine's sampler (kw_prof);
@@ -132,7 +133,7 @@ function kernelOptions(host, start, onDiskError) {
       jit2Args() +
       // DISP-WL: kw-wayland.sh gives shells the Wayland session // item ROOT (owner 6/12): the console opens as
       // root; TZ: the browser's time zone
-      (VKWIN ? ' kw.vkwin=' + VKWIN : ''),
+      (vkwin ? ' kw.vkwin=' + vkwin : ''),
     consoleSize: host.size,
     ...(start.restore ? { restore: start.restore } : {}),
     onOutput: (b) => {

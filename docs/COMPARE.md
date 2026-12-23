@@ -342,7 +342,33 @@ Raw GZDoom DEMO1, frames of 1.0 MB, kernel in a Worker, 3 interleaved rounds in 
 | quiet or lightly loaded, 4 runs | 54-67 ms | 55-60 ms | 2 of 12, 8 of 11, 3 of 11, 8 of 12: no clear gain |
 | busy with another job, 1 run | 268 ms | 178 ms | 13 of 13 |
 
-The blocked time per frame went from 18-81 ms to 0-3 ms in all five. Cost, measured: 8 connections filled while the page read nothing held 32 MiB, and the page grew by 40 MB (the guest by 0); it all came back after `kill -9`. Whether the iPhone gains is not known yet: docs/DEVICE-CHECK.md has the test.
+The blocked time per frame went from 18-81 ms to 0-3 ms in all five. Cost, measured: 8 connections filled while the page read nothing held 32 MiB, and the page grew by 40 MB (the guest by 0); it all came back after `kill -9`. 
+**On the owner's iPhone it does gain** (Safari 27.3, build 305, the same load, two runs; smaller is better):
+
+| window | time per frame | blocked per frame | pairs of turns where 4 MiB was faster |
+|---|---|---|---|
+| 256 KiB | 5.9 / 5.8 ms | 2.1 / 2.3 ms | |
+| 4 MiB | 4.6 / 4.4 ms | 0.0 / 0.0 ms | 19 of 19 / 19 of 19 |
+
+**Which window, and does it queue frames? (ICD-WIN-DEFAULT, 2026-12-22.)** Local Chromium with a software GPU, turns of half a second in balanced order, one run on a page with a saved disk. The iPhone has not run this version yet; the default is still 256 KiB (`VKWIN_DEFAULT` in `unkernel.js`).
+
+| load | | 256 KiB | 1 MiB | 2 MiB | 4 MiB |
+|---|---|---|---|---|---|
+| "game": each frame shown before the next | ms per frame | 66.1 | 64.1 | 67.2 | 59.3 |
+| | blocked, ms | 9.4 | 4.0 | 0.0 | 0.0 |
+| | submits in flight | 3.0 | 2.5 | 3.0 | 3.5 |
+| "free": submits only | ms per frame | 59.1 | 63.8 | 57.1 | 62.0 |
+| | blocked, ms | 14.6 | 10.8 | 3.5 | 4.5 |
+| | submits in flight | 5.0 | 5.8 | 6.5 | 7.8 |
+| GZDoom (2 submits a frame) | ms per frame | 1448 | 1431 | 1373 | 1280 |
+| | blocked, ms | 34.9 | 0.2 | 0.0 | 0.0 |
+| | submit to GPU done, ms | 1466 | 1356 | 1361 | 1381 |
+| | submits in flight | 4.0 | 4.0 | 4.0 | 4.0 |
+
+- **The GZDoom rows were measured with `-playdemo demo1`,** which does not really play ("Cannot play non-GZDoom demos"), so they are not gameplay. `gfxtest` now starts the first map (`-warp 1`); that has not been measured yet.
+- **2 MiB is the smallest window with no wait** in the game-like load here; 1 MiB is nearly enough for GZDoom. The time per frame does not separate the windows on this machine.
+- **A program that presents does not queue more frames** with a larger window: the present waits for the page's answer. A program that only submits does queue more (5.0 to 7.8 submits), which would be input lag if it showed them.
+- **Memory:** at most 4 connections in the guest get the large window, the rest 256 KiB (`vendor/kwvk-icd/README.md`). Twelve programs at once: 4 with 4 MiB, 8 with 256 KiB; after `kill -9` none was left and the next program got 4 MiB again.
 
 **What was tried:**
 
