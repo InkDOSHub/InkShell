@@ -53,7 +53,8 @@ int __wrap___wasilibc_nocwd_fstatat(int d, const char *restrict p, struct stat *
 /* ---- changes ---- */
 
 /* python3 carries its library inside (wasi-vfs), and that numbers open files its own way: the page would be told the wrong one. The page's
- * number is then the one with the same file behind it: a change through it is the same change. Other programs: f itself */
+ * number is then the one with the same file behind it: a change through it is the same change. It is never above f: the page gives the
+ * lowest free number, wasi-vfs counts up and never uses one again, and python3 has no dup here. Other programs: f itself */
 __attribute__((weak)) void __internal_wasi_vfs_pack_fs(void);
 __attribute__((import_module("wasi_snapshot_preview1"), import_name("fd_filestat_get"))) int page_filestat(int, __wasi_filestat_t *);
 static int page_fd(int f)
