@@ -18,7 +18,8 @@ The third row was measured inside the kernel Worker (3 rounds, 0.04 to 0.06). Th
 
 ## What it can gain, at most
 - Two Workers that wait for each other need 0.026 ms for a question and its answer on that machine. So a call can fall from 0.25 to about 0.11 ms: **0.14 ms less**.
-- realbench made about 4,630 calls before #872, and makes fewer now. That is **at most 0.65 s of 9.5 s (7%)**. An estimate, not a measurement.
+- The ten steps of realbench make 11,007 calls (counted 23/12 with #875 and #872, local Chromium). So this is **at most about 1.5 s of 9.5 s (16%)**. An
+  estimate, not a measurement: programs of one pipe wait at the same time, so the real gain is lower.
 - Before #875 a call cost 0.57 to 0.76 ms. Most of what this repair was meant to win is already won by #875: 11,555 -> 9,715 ms.
 - The iPad's own times are not known. `tests/wake-up.html` (#867) gives the first one.
 
@@ -45,10 +46,29 @@ The third row was measured inside the kernel Worker (3 rounds, 0.04 to 0.06). Th
 | The change is inside the minified engine (`vendor/unkernel/web.mjs`) | a patch that is applied again at each engine update |
 | Battery | the blocking wait happens only after an answer, never when idle |
 
+## The cheaper way first: fewer calls
+A call that is not made saves its whole 0.25 ms, and needs no engine patch. Calls in the ten steps, by kind:
+
+| Calls | Count | What could go |
+|---|---|---|
+| `read` | 1,717 | little: pipes, and the data itself |
+| open and read a whole file | 1,175 | no |
+| `stat` | 1,150 | few: git asks for `packed-refs` 52 times, but another process may change it |
+| `pwrite` | 962 | all from sqlite, 4 KB each |
+| `close` | 864 | the wait: nobody needs the answer |
+| `write` | 761 | 123 are clang's, 5 bytes each |
+| `fstat` | 597 | those on a pipe the program has just made |
+| `lseek` | 373 | 258 are clang's |
+| `fcntl` | 280 | the flags of a descriptor the program has just made |
+| all others | 3,128 | fork, wait, exit, folders |
+
+One `$(command)` in dash makes 9 calls: pipe, fork, close, fstat, fcntl, read, read, close, wait. Four of them (both closes, fstat, fcntl) need no wait.
+
 ## Recommendation
-**Not now.** At most 7% of realbench, for a patch in the engine and a second path to keep. In order:
+**Fewer calls first, this after.** In order:
 1. #875 and #872, already built.
-2. realbench on the iPad after them, and `tests/wake-up.html` there.
-3. Count which calls realbench still makes. Each one that is not needed saves its whole 0.25 ms, without touching the engine.
-4. Build Repair 1 only if a call on the iPad still costs more than about 0.2 ms and realbench still makes more than 3,000. Stop if the first version
-   takes less than 300 ms off realbench in CI WebKit.
+2. `close` without waiting for its answer, and no `fstat` / `fcntl` for a pipe the program has just made: about 1,000 to 1,500 calls, so 0.2 to 0.4 s
+   (an estimate). No engine patch.
+3. realbench on the iPad, and `tests/wake-up.html` there, to know what a call costs on the device.
+4. Then a first version of Repair 1 behind an address option. Stop if it takes less than 500 ms off realbench in CI WebKit: it needs a patch in the
+   engine and a second path to keep.
