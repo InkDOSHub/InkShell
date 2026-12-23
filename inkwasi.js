@@ -14,7 +14,7 @@
 // BroadcastChannel this host listens on (opts.sid), the same path the old engine uses.
 // The parts: inkwasi-link.js (the connection), inkwasi-module.js (finding and compiling a program), inkwasi-program.js (a running
 // program), inkwasi-run.js and inkwasi-sw.js (its Worker, with and without shared memory), inkwasi-prof.js (measuring).
-import { Link, Reader } from './inkwasi-link.js?v=1';
+import { Link, Reader } from './inkwasi-link.js?v=2';
 import { findModule, fromMirror, kept, stubOf } from './inkwasi-module.js?v=2';
 import { profStart } from './inkwasi-prof.js?v=1';
 import { Program } from './inkwasi-program.js?v=3';
