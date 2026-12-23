@@ -5,7 +5,7 @@
 
 const swOn = () => !!(navigator.serviceWorker && navigator.serviceWorker.controller);
 if (navigator.serviceWorker) {
-  navigator.serviceWorker.register('sw.js?v=22').catch(() => {});
+  navigator.serviceWorker.register('sw.js?v=23').catch(() => {});
 }
 
 function ukEngine() {
@@ -41,7 +41,7 @@ function ukEngine() {
     },
     { once: true },
   );
-  import('./unkernel.js?v=362').then(
+  import('./unkernel.js?v=364').then(
     async (mod) => {
       ss((s) => s.removeItem('uk-import-retry'));
       const t = dead ? null : await tails.start();

@@ -2,11 +2,11 @@
    their modules on this site, and runs the Store. */
 import { mirrorFetch, KERNEL, DISTRO, CONSOLE_USER } from './uk-env.js?v=6';
 
-const OVERLAY = new URL('overlay.tar?v=203', location.href).href;
-const MIRROR_TXT = new URL('catalog/mirror.txt?v=11', location.href).href;
+const OVERLAY = new URL('overlay.tar?v=204', location.href).href;
+const MIRROR_TXT = new URL('catalog/mirror.txt?v=12', location.href).href;
 
 /* what answers the programs' calls: loaded while Linux is being set up for them, not before the prompt */
-const loadBridge = () => import('./inkwasi.js?v=71');
+const loadBridge = () => import('./inkwasi.js?v=73');
 
 /* item M11d: catalog/mirror.txt (SHA256 TAB SIZE TAB PATH) -> Map sha256 -> { size, url }; its text goes to the guest */
 async function mirrorList() {
@@ -51,6 +51,7 @@ export async function keepFiles(shaKeep) {
                 WORKER_URL.href,
                 // a program's Worker asks for these by itself, the page never does
                 ...[
+                  'inkwasi-worker.js?v=49',
                   'wasi-worker.js?v=143',
                   'dl.js?v=3',
                   'inkvideo.js?v=5',
@@ -150,6 +151,24 @@ async function runSetup(host, tar, tw) {
   }
   host.info.wasiSteps.setup = Math.round(performance.now() - tw);
   if (res.exitCode !== 0) throw new Error('inksoc-uk-setup: ' + (res.stderr || res.stdout).trim().split('\n').pop());
+}
+
+// WORKER-START: `cat /run/inksoc-wasi-up` tells how often a program's Worker did not start. In the guest's memory, written once at the
+// start and again only when one fails.
+async function tellWorkers(host, sw) {
+  const by = await host.isolatedBy;
+  const { restarts = 0, gaveUp = 0 } = host.wasi.stats;
+  const line =
+    `program Workers: ${restarts} started again, ${gaveUp} given up; ` +
+    `service worker: ${sw ? 'yes' : 'no'}; isolated by: ${by}`;
+  host.root('echo "$0" > /run/inksoc-wasi-up', [line]).catch(() => {});
+}
+// who sends the isolation headers. The page asks for a file as the site sent it: sw.js adds them only to pages, scripts and Workers
+async function isolatedBy() {
+  if (!crossOriginIsolated) return 'nothing';
+  const { WORKER_URL } = await loadBridge();
+  const r = await fetch(WORKER_URL.href, { signal: AbortSignal.timeout(1000) });
+  return r.headers.get('cross-origin-embedder-policy') ? 'the site' : 'sw.js';
 }
 
 async function sendMirrorList(host) {
@@ -340,6 +359,7 @@ export async function setUpPrograms(host) {
   const tw = performance.now();
   const bridge = loadBridge();
   bridge.catch(() => {}); // awaited below
+  host.isolatedBy = isolatedBy().catch(() => 'unknown'); // asked now, so that it is there when tellWorkers needs it
   const r = await mirrorFetch(OVERLAY);
   if (!r.ok) throw new Error('overlay.tar: HTTP ' + r.status);
   const tar = new Uint8Array(await r.arrayBuffer());
@@ -370,11 +390,12 @@ export async function setUpPrograms(host) {
     profOut: /[?&]wasiprof=1/.test(location.search) ? (x) => host.dim(x) : null,
     wasiWorkerUrl: new URL('wasi-worker.js?v=143', location.href).href,
     log: (x) => console.log('[inkwasi] ' + x),
+    onLost: () => host.wasi && tellWorkers(host, sw),
   });
   host.info.wasi = sw ? 'ready' : 'no service worker';
   // item HOST-WAIT: the guest's grep/sort/gzip/sha*sum dispatcher (inkfast, inksoc-fast) uses the WebAssembly builds only once
   // this host answers (until then BusyBox: dev-check, sha256sum right after a reload failed with 'no WebAssembly host')
-  host.root('touch /run/inksoc-wasi-up').catch(() => {});
+  tellWorkers(host, sw);
   setTimeout(() => refreshLater(host, mst, services.catalogNow), 5000);
   host.info.wasiMs = Math.round(performance.now() - tw);
   host.info.inkwasi = host.wasi.stats;
