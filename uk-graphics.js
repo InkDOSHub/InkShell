@@ -221,7 +221,7 @@ function tellGraphicsKept(host) {
 // the disk) only when it differs; KWVK_WRITE_TRACK=0 gives the old behaviour.
 function installVulkanDriver(host) {
   if (host.query.get('vk') !== '1') return;
-  mirrorFetch(new URL('vendor/kwvk-icd/libvulkan_kw.so.gz?v=12', location.href))
+  mirrorFetch(new URL('vendor/kwvk-icd/libvulkan_kw.so.gz?v=13', location.href))
     .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error('icd ' + r.status))))
     .then(
       (b) =>
@@ -298,7 +298,7 @@ function installWindowRelay(host) {
 // and listen for it (wl.js: the compositor over the terminal). `wland vkcube` (or any Wayland app) opens a window.
 export function startWindows(host) {
   if (host.query.get('wl') !== '1') return;
-  import('./wl.js?v=9')
+  import('./wl.js?v=10')
     .then((m) => {
       host.info.wl = self.__inkWl = m.attachWayland(host.vm, {
         ext: host.query.get('wlext') !== '0',

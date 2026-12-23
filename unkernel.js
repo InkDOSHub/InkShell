@@ -17,8 +17,8 @@
 import { checkSupport, formatProfile } from './vendor/unkernel/web.mjs?v=13';
 // also used by the uk-*.js files: named here too, so the browser asks for all of them at once (not one more round trip later)
 import './gcprobe.js?v=15';
-import './inkwasi.js?v=61';
-import './mnt-fs.js?v=6';
+import './inkwasi.js?v=67';
+import './mnt-fs.js?v=7';
 import './relaymux.js?v=2';
 import {
   planSwap,
@@ -30,11 +30,11 @@ import {
   clearMovedIdb,
 } from './uk-disk.js?v=3';
 import { PATH, noSupport, TESTPAGE, pageYields, GFXTEST, JIT2, mirrorFetch, UK_VERSION } from './uk-env.js?v=2';
-import { mountFolder, fileJob } from './uk-files.js?v=2';
-import { rememberGraphics, shaderErrors, watchPipelines, setUpVulkan, startWindows } from './uk-graphics.js?v=4';
+import { mountFolder, fileJob } from './uk-files.js?v=3';
+import { rememberGraphics, shaderErrors, watchPipelines, setUpVulkan, startWindows } from './uk-graphics.js?v=6';
 import { findDistro, bootKernel } from './uk-kernel.js?v=3';
 import { makeStepProf, startGcProbe, chooseTailCalls, hostMemory, putGfxtest } from './uk-measure.js?v=2';
-import { storeSend, storeDo, setUpPrograms, keptModules, keepFiles, storePump } from './uk-programs.js?v=4';
+import { storeSend, storeDo, setUpPrograms, keptModules, keepFiles, storePump } from './uk-programs.js?v=11';
 import { askTokenEarly, chooseRelay } from './uk-relay.js?v=1';
 import { offerSavedSession, loadSavedSession, snapDrop, tellRestored, saveOnLeaving } from './uk-session.js?v=3';
 

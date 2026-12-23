@@ -1,9 +1,9 @@
 /* The WebAssembly programs of the guest: installs the catalog in Linux, answers the programs' calls (inkwasi.js), finds
    their modules on this site, and runs the Store. */
-import { WORKER_URL, serveInkWasi } from './inkwasi.js?v=61';
+import { WORKER_URL, serveInkWasi } from './inkwasi.js?v=67';
 import { mirrorFetch, KERNEL, DISTRO, CONSOLE_USER } from './uk-env.js?v=2';
 
-const OVERLAY = new URL('overlay.tar?v=197', location.href).href;
+const OVERLAY = new URL('overlay.tar?v=198', location.href).href;
 const MIRROR_TXT = new URL('catalog/mirror.txt?v=10', location.href).href;
 
 /* item M11d: catalog/mirror.txt (SHA256 TAB SIZE TAB PATH) -> Map sha256 -> { size, url }; its text goes to the guest */
@@ -41,9 +41,15 @@ export function keepFiles(shaKeep) {
                 new URL('inkdos-setup.sh?v=1', location.href).href,
                 WORKER_URL.href,
                 // a program's Worker asks for these by itself, the page never does
-                ...['wasi-worker.js?v=134', 'dl.js?v=2', 'inkvideo.js?v=3', 'js.js?v=2'].map(
-                  (f) => new URL(f, location.href).href,
-                ),
+                ...[
+                  'wasi-worker.js?v=139',
+                  'dl.js?v=2',
+                  'inkvideo.js?v=4',
+                  'inkvideo-read.js?v=1',
+                  'inkvideo-write.js?v=1',
+                  'js.js?v=3',
+                  'js-modules.js?v=1',
+                ].map((f) => new URL(f, location.href).href),
                 ...own,
               ],
               ...(shaKeep && !/[?&]lab=/.test(location.search) ? { shaKeep } : {}),
@@ -339,7 +345,7 @@ export async function setUpPrograms(host) {
       : {}),
     prof: /[?&]wasiprof=1/.test(location.search),
     profOut: /[?&]wasiprof=1/.test(location.search) ? (x) => host.dim(x) : null,
-    wasiWorkerUrl: new URL('wasi-worker.js?v=134', location.href).href,
+    wasiWorkerUrl: new URL('wasi-worker.js?v=139', location.href).href,
     log: (x) => console.log('[inkwasi] ' + x),
   });
   host.info.wasi = sw ? 'ready' : 'no service worker';
