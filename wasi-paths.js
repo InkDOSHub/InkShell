@@ -3,6 +3,7 @@
 // The WASI calls of a WebAssembly program (wasi.js) that take a path: open, rename, remove, links; and which folder a path
 // starts from ("Folders" at the top of wasi.js). path_filestat_get is in wasi-stats.js.
 import {
+  knownKind,
   NO_CALL,
   NR,
   cstr,
@@ -67,6 +68,7 @@ function preopen(run, lfd, name) {
   run.preopens.set(run.nextFd++, name);
   // opened O_DIRECTORY here: no O_APPEND/O_NONBLOCK, wasi-libc's fdstat per open needs no fcntl
   if (run.trimOn) run.openFlags.set(lfd, 0);
+  if (run.knownOn) run.kinds.set(lfd, knownKind(0o040000, 0)); // CALL-LESS: nor an fstat to learn that it is a folder
 }
 /** The path without "/" and "./" before it and "/" after it. */
 function strip(x) {

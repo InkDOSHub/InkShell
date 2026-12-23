@@ -158,8 +158,8 @@ export function createRun({ self, pid, args, envs, base, size, callStub, sendClo
     fastSpawn: !envs.includes('INK_NOFASTSPAWN=1'), // SPAWN-FAST (wasi-spawn.js)
     dupOn: ownWorker && !envs.includes('INK_NODUPHERE=1'), // DUP-HERE (below)
     home: new Set([0, 1, 2]), // DUP-HERE: Linux 0-2 that a child inherits (not closed, not taken by a file of this program)
-    // CALL-LESS: Linux fds of pipes made here: what they are is known, and nobody needs the answer of their close
-    pipesOn: !envs.includes('INK_NOCALLLESS=1'),
+    // CALL-LESS: what this host makes is known without asking (knownKind); pipeEnds: Linux fds of its pipes, closed without waiting
+    knownOn: !envs.includes('INK_NOCALLLESS=1'),
     pipeEnds: new Set(),
     closing: [], // linux fds that wait to close
     readOnly: new Set(), // linux fds opened read-only: the ones that may wait
@@ -247,14 +247,16 @@ export function kind(run, lfd) {
   return k;
 }
 
+/** CALL-LESS: what kindOf() would say of a descriptor that this host made as a pipe or a folder; fl: its F_GETFL. */
+export function knownKind(mode, fl) {
+  return { reg: false, pipe: ftype(mode) !== 3, nul: false, mode, key: '', size: 0, err: 0, fl };
+}
 /** CALL-LESS: the two ends of a new pipe: no fstat and no F_GETFL to learn what they are. */
 export function knowPipe(run, reads, writes) {
-  if (!run.pipesOn) return;
-  for (const lfd of [reads, writes]) {
-    const fl = lfd === writes ? 1 : 0;
-    run.kinds.set(lfd, { reg: false, pipe: true, nul: false, mode: 0o010600, key: 'pipe ' + lfd, size: 0, err: 0, fl });
-    run.pipeEnds.add(lfd);
-  }
+  if (!run.knownOn) return;
+  run.kinds.set(reads, knownKind(0o010600, 0));
+  run.kinds.set(writes, knownKind(0o010600, 1));
+  run.pipeEnds.add(reads).add(writes);
 }
 
 // ---- Gathered writes, files read ahead ----
