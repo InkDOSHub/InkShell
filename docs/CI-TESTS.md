@@ -21,9 +21,9 @@ Less is better in every column.
 | Proposal | Workflows |
 |---|---|
 | KEEP on each change (7 of them smaller) | 66 |
-| JOIN with others | 39: 38 become 5 jobs, and `inktools-big` goes into `inktools` |
+| JOIN with others | 40: 39 become 5 jobs, and `inktools-big` goes into `inktools` |
 | NIGHTLY, or before a release | 8 (4 already run only there or by hand) |
-| ARCHIVE | 19 |
+| ARCHIVE | 18 |
 
 Of the 85 minutes saved on #886, about 20 move to the night round and 9 to the check before a release; they do not disappear.
 
@@ -99,7 +99,7 @@ The list already uses the workflow files of #886, now on `main`. The minutes in 
 | guest-bridge | call-trim, call-less, close-lazy, open-read, dup-here, wake-message, sub-self, sh-wasm | 6.7 min |
 | host-tools | apk-opts, mac-small, keep-file, tar-gz, ping-args, wget-keep, bench-stop, cat-upgrade | 1.5 min |
 | relay-local | apkresume, netresume, net-drop, relay-order | 8.0 min |
-| page-small | echo-nl, storage-denied, mac-cmds3 | 2.8 min |
+| page-small | echo-nl, storage-denied, mac-cmds3, and one small `dl` check from d2-dl (its time is not in this number) | 2.8 min |
 
 Rules for a join: each test stays its own step, runs even when an earlier one fails, and keeps its name and time limit, so a red still says which test. A joined job starts when any of its tests would have started, so a small change can run more tests than today; the estimates above already count the whole job.
 
@@ -108,7 +108,7 @@ Rules for a join: each test stays its own step, runs even when an earlier one fa
 1. **The night round is new.** PR #889 adds one for 39 workflows: those that left `main`, and the NIGHTLY rows below that no round had. It must be merged, and have run a full night, *before* any test leaves the changes, and someone must read the result each morning.
 2. **The full check before a release has never run whole**, says `docs/FULLCHECK.md`. "Fullcheck has it" below means the test is on its list, not that it has passed there. Not on the list: bf1-upgrade, boot4g, jittail-ios, net-drop, relay-order, app-parts, start-parts, wasi-freeze, wasm-many.
 3. **bf1-upgrade protects user data**, so it stays on each change (manager's decision, 6.8 min).
-4. **ARCHIVE saves little time**: about 4% of the minutes of the 49 PRs, a fifth of that from `modules-twice`. The others start mostly when their own files change. The manager must confirm that each one's decision is taken. Two are more than measurements: `d2-dl` is the only test of the `dl` command, and `game-sound` the only one that a game's sound reaches the page. Fullcheck has neither.
+4. **ARCHIVE saves little time**: about 4% of the minutes of the 49 PRs, a fifth of that from `modules-twice`. The others start mostly when their own files change. The manager must confirm that each one's decision is taken. One is more than a measurement: `game-sound` is the only test that a game's sound reaches the page, and Fullcheck does not have it. It is archived only after a short check of that exists.
 5. **Few reds were checked one by one.** "Not checked" means exactly that.
 
 ## 8. The standing rule (proposal)
@@ -203,7 +203,7 @@ Includes the tools that are not tests (builders, publishers, summaries).
 | wasm-tools | Not a test: builds the catalog | None | 1.6 / 2 | change, 1 | No red since 12-14 | **KEEP** | - |
 | xeos-mem2 | Memory pressure signals are used; without them nothing changes | None | 3.9 / 4 | change, 29 | 12 red: 8 install, 2 "sort" did not run, 2 while it was changed | **KEEP** (smaller: 1.9 min) | Nothing: 4 jobs become 1 |
 
-### JOIN (39)
+### JOIN (40)
 
 | Workflow | What it protects | Other test for the same thing | Min / jobs | Runs on, PRs of 49 | Red runs since 12-14: product defect? | Proposal | What would escape, and who catches it |
 |---|---|---|---|---|---|---|---|
@@ -223,6 +223,7 @@ Includes the tools that are not tests (builders, publishers, summaries).
 | call-trim | Fewer calls at a program's start: same output | As above (H) | 0.5 / 1 | change, 9 | No red since 12-14 | **JOIN** with guest-bridge | Nothing |
 | cat-upgrade | Host unit of the catalog update: old stub runs, `apk add`/`upgrade` move to the new build | catup-page: the old stub on the real page (R). Not the same: this one has 15 cases with no browser | 0.2 / 1 | change, 26 | No red since 12-14 | **JOIN** with host-tools | Nothing |
 | close-lazy | Late closes: same output, no "too many files", space comes back | open-read: other call, same setup (R) | 8.4 / 1 | change, 9 | No red since 12-14 | **JOIN** with guest-bridge | Nothing |
+| d2-dl | The `dl` command works; it also measures its speed | None: the only test of `dl` (found by searching all tests) | 2.2 / 1 | change, 4 | 1 red: browser install | **JOIN** with page-small, as one small pass/fail `dl` check | The speed number. Kept: same bytes, the refusal of other sites, the usage text |
 | dup-here | dup/dup2 answered in the host: same output, fewer calls | call-less (H) | 0.9 / 1 | change, 9 | No red since 12-14 | **JOIN** with guest-bridge | Nothing |
 | echo-nl | Long typed lines wrap correctly | None (H) | 2.0 / 1 | change, 29 | 6 red: all browser install | **JOIN** with page-small | Nothing |
 | find-root | `find / -xdev` works; ls/du/grep on `/` | ls-lr: ls and cp only (H) | 0.5 / 1 | change, 10 | No red since 12-14 | **JOIN** with guest-programs | Nothing |
@@ -260,7 +261,7 @@ Includes the tools that are not tests (builders, publishers, summaries).
 | st1 | Settings > Memory self-test runs, reports a cut | ram-big, s3 and s4 load memory too, none presses the button or reads its report (checks only) | 2.1 / 1 | change, 29 | 12 red: 7 on one branch while it was changed, 4 install, 1 shared bad commit | **NIGHTLY** | A broken settings button, seen the next morning |
 | vk-cts-full | The Vulkan conformance subset | nightly already runs it (R) | 4.8 / 6 | own branch, 0 | 6 red: mostly setup of the package, 0 cases run | **NIGHTLY** | Nothing: already so |
 
-### ARCHIVE (19)
+### ARCHIVE (18)
 
 The workflow stops starting on changes. The file stays, to run by hand, until the owner agrees to remove it.
 
@@ -268,10 +269,9 @@ The workflow stops starting on changes. The file stays, to run by hand, until th
 |---|---|---|---|---|---|---|---|
 | browser-gap | Measurement: how far WebKit is from native Linux | gap-map splits the same benchmark into parts (checks only) | 9.6 / 1 | change, 3 | No red since 12-14 | **ARCHIVE** | A growing gap; nightly realbench shows the total |
 | call-cost | Measurement: where the time of one Linux call goes | None | 12.2 / 1 | change, 2 | 1 red: not checked | **ARCHIVE** | Nothing now: it only starts when its own files change |
-| d2-dl | Measurement: `dl` download speed | None: the only test of `dl` (found by searching all tests) | 2.2 / 1 | change, 4 | 1 red: browser install | **ARCHIVE** | **A broken `dl`: same bytes, the refusal of other sites, the usage text. Not in Fullcheck. Put a small `dl` check in mac-cmds first** |
 | dash-subst | Measurement: `x=$(...)` under dash | sh-wasm's dash-sub checks the same feature's output (R) | 4.1 / 2 | change, 1 | No red since 12-14 | **ARCHIVE** | Nothing: the test file stays in Fullcheck |
 | first-visit | Measurement of the live sites | None | 15.1 / 1 | change, 1 | No red since 12-14 | **ARCHIVE** | Nothing now: by hand |
-| game-sound | Measurement: cost of sound in a game | snap-snd checks a saved session with sound, not that sound plays; openal-fast checks the library loads (checks only) | 31.2 / 3 | own branch, 0 | 1 red: not checked | **ARCHIVE** | **Sound of a game not reaching the page. Not in Fullcheck: add it there first** |
+| game-sound | Measurement: cost of sound in a game | snap-snd checks a saved session with sound, not that sound plays; openal-fast checks the library loads (checks only) | 31.2 / 3 | own branch, 0 | 1 red: not checked | **ARCHIVE**, only after one short check "a game's sound reaches the page" exists in openal-fast-test or disp-wl | **Until that check exists: sound of a game not reaching the page** |
 | gap-map | Measurement: realbench in parts | browser-gap has the total, not the parts (checks only) | 6.7 / 1 | by hand, 0 | No red since 12-14 | **ARCHIVE** | Nothing now: by hand |
 | jit-cost | Measurement of the JIT | jit-fuzz checks results, not speed (checks only) | 5.6 / 3 | own branch, 0 | No red since 12-14 | **ARCHIVE** | A slower JIT; nightly realbench and raw-set show it |
 | mnt-ci | Measurement: why `/mnt` was empty in one test | The same test file, only its `/mnt` part; m14-files and m4-fs write and read `/mnt` with small or virtual files (checks only) | 5.7 / 2 | change, 1 | No red since 12-14 | **ARCHIVE** | Nothing: the test file stays in Fullcheck |
