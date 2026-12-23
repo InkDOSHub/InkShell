@@ -5,7 +5,17 @@
 
 const swOn = () => !!(navigator.serviceWorker && navigator.serviceWorker.controller);
 if (navigator.serviceWorker) {
-  navigator.serviceWorker.register('sw.js?v=23').catch(() => {});
+  navigator.serviceWorker
+    .register('sw.js?v=23')
+    .then((g) => {
+      // SW-SWITCH: a page that is not cross-origin isolated has a service worker from before COI-DEFAULT, on a site that does not send the
+      // headers itself. Its programs talk through the service worker, and with the old one some never started: the new one takes over.
+      if (self.crossOriginIsolated) return;
+      const take = () => (g.installing || g.waiting)?.postMessage({ take: true });
+      take();
+      g.addEventListener('updatefound', take);
+    })
+    .catch(() => {});
 }
 
 function ukEngine() {
