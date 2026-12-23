@@ -1,0 +1,54 @@
+# Repair 1: a program's Worker talks to Linux without the page (design, 23/12)
+
+A design to review. Nothing here is built. Numbers are CI WebKit 27.2, ms, smaller is better.
+
+## Where one Linux call spends its time
+One `stat`, after WAKE-MESSAGE (#875). Medians of 3 rounds, run 51328074806, Xeon 8573C.
+
+| Part | ms | Repair 1 removes it? |
+|---|---|---|
+| program's Worker wakes the page | 0.03 | yes |
+| page to kernel Worker and back, two messages | 0.11 | yes |
+| Linux itself, packet in to packet out | 0.05 | no |
+| page wakes the program's Worker | 0.03 | yes |
+| the program itself | 0.03 | no |
+| **total** | **0.25** | |
+
+The third row was measured inside the kernel Worker (3 rounds, 0.04 to 0.06). The second is the rest of page -> Linux -> page (0.16).
+
+## What it can gain, at most
+- Two Workers that wait for each other need 0.026 ms for a question and its answer on that machine. So a call can fall from 0.25 to about 0.11 ms: **0.14 ms less**.
+- realbench made about 4,630 calls before #872, and makes fewer now. That is **at most 0.65 s of 9.5 s (7%)**. An estimate, not a measurement.
+- Before #875 a call cost 0.57 to 0.76 ms. Most of what this repair was meant to win is already won by #875: 11,555 -> 9,715 ms.
+- The iPad's own times are not known. `tests/wake-up.html` (#867) gives the first one.
+
+## How it would work
+1. **Start, as today.** The page accepts the program's connection, reads its first frames and starts the Worker.
+2. **Handing over.** The page makes one shared block per program (a ring each way and one bell word) and gives it to both Workers, with the state of the
+   connection (`Connection` can already save and load it, for saved sessions). From then on the page drops packets of that connection.
+3. **A call.** The program's Worker writes the request into its ring, rings the kernel Worker's bell and sleeps in `Atomics.wait`, as it does now. The kernel
+   Worker turns it into a vsock packet, and the packet that answers goes into the other ring, not to the page.
+4. **The kernel Worker must be awake.** An idle kernel waits in its event loop, and waking that costs what a message costs. So after an answer it first
+   sleeps in a blocking `Atomics.wait` on its bell, 1 ms at most, and only then goes to the event loop. Without this step the gain is only the page's
+   part, 0.06 ms.
+5. **Forks.** Each fork has its own connection. The page still accepts it, then hands it over in the same way.
+6. **End, kill, saved session.** The connection goes back to the page with its state; the page ends the program as today. A session is saved only when no
+   call is under way, as now.
+7. **No shared memory, or the kernel on the page** (Chromium's default): the path of today stays. Two paths to keep and to test.
+
+## What can go wrong
+| Risk | What the test must show |
+|---|---|
+| A key press or a network packet waits up to 1 ms while the kernel Worker blocks | typing and a download are not slower; both also ring the bell |
+| One packet reaches both page and Worker at the handover | 500 short programs and forks, no lost or doubled byte |
+| The flow control count (bytes the other side may still send) is wrong after handing back | a 100 MB pipe through a program |
+| The change is inside the minified engine (`vendor/unkernel/web.mjs`) | a patch that is applied again at each engine update |
+| Battery | the blocking wait happens only after an answer, never when idle |
+
+## Recommendation
+**Not now.** At most 7% of realbench, for a patch in the engine and a second path to keep. In order:
+1. #875 and #872, already built.
+2. realbench on the iPad after them, and `tests/wake-up.html` there.
+3. Count which calls realbench still makes. Each one that is not needed saves its whole 0.25 ms, without touching the engine.
+4. Build Repair 1 only if a call on the iPad still costs more than about 0.2 ms and realbench still makes more than 3,000. Stop if the first version
+   takes less than 300 ms off realbench in CI WebKit.
