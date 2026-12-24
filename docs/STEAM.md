@@ -13,24 +13,22 @@ our side. Each step starts with a measurement on the owner's iPhone; a step that
 | Windows on screen | guest Wayland windows over the terminal (`?wl=1`) | proof 2: `vkcube` on the iPhone in airplane mode (20/12) |
 | A real 3D game | GZDoom 4.14 + Freedoom on its Vulkan renderer (`docs/GAMES.md`) | owner's device: **104-184 presents/s**, driver flush 0.21-0.30 ms per frame (21/12: 6 fps). Target 60-100 met |
 | OpenGL games | Mesa Zink on kwvk blocked by `nullDescriptor` (`docs/briefs/GL-ZINK.md`); llvmpipe (CPU) runs out of memory for GZDoom in a 1 GB guest | none |
-| x86 code | not started; design in `docs/FUTURE.md` X86-USER (Rosetta-like: x86-64 straight to wasm, at install + JIT fallback + kept cache) | qemu-user 9-12x the guest's aarch64 (`docs/briefs/X86-MEASURE.md`) |
-| DXVK / Wine | not started | none |
+| Memory | the iPhone tab holds about 2 GB (`docs/LIMITS.md`); the guest gets 1 GB by default | a Windows game plus Wine must fit in it |
+| x86 code | not started; design in `docs/FUTURE.md` X86-USER (Rosetta-like: x86-64 straight to wasm, at install + JIT fallback + kept cache). First measure (Friday): one x86-64 loop translated ahead of time against the same loop built for wasm, bar ≤ 2x | qemu-user 9-12x the guest's aarch64 (`docs/briefs/X86-MEASURE.md`) |
+| Wine / DXVK | not started. Alpine packages (aports master, 24/12): `wine` 11.21 for **aarch64**, x86, x86_64; `dxvk` 3.2.1 in testing, **x86_64 only** | none |
 
 Not measurable in CI: WebKit there has no WebGPU, so every Vulkan fps number for Safari comes from the owner's device.
 
-## Plan: one measurement per step, cheapest first
+## Next measure steps (no x86 needed; the CPU path runs apart, see above)
 
-| # | Step | Measure (on the iPhone unless said) | Go on when |
+| # | Step | Measure (on the iPhone) | Go on when |
 |---|---|---|---|
-| 1 | **X86-LOOP**: one small x86-64 compute loop translated ahead of time to wasm by hand-written rules, against the same loop built for wasm | time ratio | ≤ 2x the wasm build (= owner's bar, ≤ 3x native) |
-| 2 | **DXVK-NATIVE**: DXVK's own D3D11 sample built for aarch64 Linux (no x86, no Wine: DXVK as a library), on kwvk | frames/s, Vulkan features it asks for that kwvk lacks | it draws; the missing features listed |
-| 3 | **WINE-ARM**: Wine for aarch64 (first check that Alpine ships it) runs an aarch64 Windows test program (no x86) in the guest | start time, memory | starts under 10 s in the 1 GB guest |
-| 4 | **X86-READER**: the x86-64 decoder + flags on JIT2's back half; a real small x86-64 Linux program (`busybox` x86-64) | time vs the aarch64 build | ≤ 3x |
-| 5 | **FIRST-EXE**: a free old D3D9/D3D11 Windows game through 3 + 4 + 2 | frames/s, start time, memory | proof 6 of the ladder (a public D3D11 sample through DXVK) |
+| 1 | **WINE-ARM**: Alpine's aarch64 `wine` in the guest runs a tiny aarch64 Windows program (a console hello, then `notepad`) in a Wayland window | start time, memory, what fails | starts and draws within the 1 GB guest |
+| 2 | **D3D-SAMPLE**: a tiny D3D11 sample built for aarch64 Windows, on Wine's own D3D (wined3d, Vulkan renderer) over kwvk; Alpine has no aarch64 DXVK | frames/s; Vulkan features it asks for that kwvk lacks | it draws; the missing features listed |
+| 3 | **DXVK-ARM64**: DXVK built for aarch64 Windows (llvm-mingw), the same sample | frames/s against step 2 | faster than step 2: DXVK becomes the D3D path |
 
-Order reason: step 1 decides whether the CPU path can meet the bar at all, for one small item. Steps 2 and 3 need no x86 and
-show which Vulkan and Wine pieces fail, in parallel with step 4. Zink (`nullDescriptor`) is a separate item: OpenGL games,
-not on this path.
+Then: x86 games need the CPU path (X86-USER) on top of 1-3; proof 6 of the ladder is a public D3D11 sample through DXVK.
+Zink (`nullDescriptor`) is a separate item for OpenGL games.
 
 ## Rules for this path
 
