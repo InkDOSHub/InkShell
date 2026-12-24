@@ -196,6 +196,8 @@ try {
     if (SKIP.has('idle')) await sleep(3000);
     if (SKIP.has('poll')) { const pe = Date.now() + 3000; while (Date.now() < pe) { await text(5000).catch(() => {}); await sleep(250); } }
     // 'exec': 20 runs of /bin/true per round (each one a new process), with nothing else
+    // 'rootread': caches dropped, then big files of the read-only system image (not /data) read again: the block path without OPFS
+    if (SKIP.has('rootread')) { const rr = await sh('root read', 'sync; echo 3 > /proc/sys/vm/drop_caches; echo RB=$(find /usr -xdev -type f -size +200k 2>/dev/null | head -300 | xargs cat 2>/dev/null | wc -c)', 300000); check('root read', rr && +rr.v('RB') > 0, rr ? rr.s.slice(-80) : 'hang'); if (round < 3 && rr) say('root read bytes: ' + rr.v('RB')); }
     if (SKIP.has('exec')) { const x = await sh('exec', 'i=0; while [ $i -lt 20 ]; do /bin/true; i=$((i+1)); done; echo X=$i', 60000); check('exec', x && x.v('X') === '20', x ? x.s.slice(-80) : 'hang'); }
     if (!SKIP.has('probe')) {
     const pr = await sh('probe', 'echo P=$((6*7))', 30000);
