@@ -15,6 +15,8 @@
  *                          then "path\0argv0\0argv1...\0\0ENV=1\0..." and one more \0 for each empty argument, because an
  *                          empty argument looks like the end of the arguments (wasi.js parseInfo; one that does not know ignores them)
  *                  2 CHILD  u32 pid, u32 parent pid (a fork of a served process, before any call)
+ *                  6 FIRST  i64 r, then the answer of nr 1002 (512 bytes + the folder): sent before HELLO (SHORT-GREP), so the
+ *                           program's first call needs no round trip; a host that does not know it still asks 1002
  *                  3 DATA   module bytes (when asked), 4 END (no payload)
  *                  5 REPLY  i64 r, then OUTLEN bytes of the buffer
  *   host -> guest: 16 NEED  u32 (1 = send the module, 0 = the host has it)
@@ -373,6 +375,13 @@ __attribute__((used)) void cmain(i64 *sp)
     if (t >= 600) { say("inkwasi: no WebAssembly host on vsock port 1031 (start the page's or test's serveInkWasi)\n"); die(126); }
     i64 ts[2] = { 0, 100000000 };
     S2(A_NANOSLEEP, ts, 0);
+  }
+  /* SHORT-GREP: the answer of HELLO-PREFETCH (1002) goes with the start, one bridge round trip less per program (~0.35 ms in
+     CI WebKit of a ~10 ms short program) */
+  {
+    static u8 pre[512 + 4096];
+    i64 pa[6] = { (i64)pre, 0, 0, 0, 0, 0 }, pr = call(1002, pa);
+    if (frame(6, &pr, 8, pre, 512 + (pr > 0 ? (u32)pr : 0))) die(126);
   }
   /* HELLO: header, then the info strings, built in the buffer */
   struct { u32 pid, size; u64 base, dev, ino, fsize, mt, ct; } hi;

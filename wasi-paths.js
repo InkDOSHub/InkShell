@@ -29,9 +29,18 @@ const FILE_MAX = 65536; // OPEN-READ: the longest file that comes with its open
 
 /** HELLO-PREFETCH: what every program asks first (folder, "/" opened, fstat + F_GETFL + is-a-terminal of 0-2) in ONE call of the
  *  stub (hello) instead of ~5; a stub without it answers ENOSYS. INK_NOPREFETCH=1 = the test's "before". */
-export function askFirstAnswers(run) {
-  if (run.spawn !== 2 || run.envs.includes('INK_NOPREFETCH=1')) return;
-  const { r, out } = sys(run, NR.hello, [run.base], null, 512 + 4096);
+export function askFirstAnswers(run, first = null) {
+  if (run.spawn !== 2 || run.envs.includes('INK_NOPREFETCH=1')) {
+    // SHORT-GREP: the stub opened "/" for its answer; not used, so it is closed
+    if (first && first.out && first.out.length >= 8) {
+      const fd = Number(new DataView(first.out.buffer, first.out.byteOffset).getBigInt64(0, true));
+      if (fd >= 0) sys(run, NR.close, [fd]);
+    }
+    return;
+  }
+  // SHORT-GREP: the answer came with the start (the stub's FIRST frame): no call
+  const { r, out } =
+    first && first.out && first.out.length >= 512 ? first : sys(run, NR.hello, [run.base], null, 512 + 4096);
   if (r === NO_CALL || !out || out.length < 512) return;
   const v = new DataView(out.buffer, out.byteOffset);
   run.preRoot = Number(v.getBigInt64(0, true));

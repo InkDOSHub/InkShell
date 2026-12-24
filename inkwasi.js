@@ -15,19 +15,19 @@
 // The parts: inkwasi-link.js (the connection), inkwasi-module.js (finding and compiling a program),
 // inkwasi-busybox.js (BusyBox instead, when a module cannot be fetched), inkwasi-program.js (a running
 // program), inkwasi-run.js and inkwasi-sw.js (its Worker, with and without shared memory), inkwasi-prof.js (measuring).
-import { runBusybox } from './inkwasi-busybox.js?v=1';
+import { runBusybox } from './inkwasi-busybox.js?v=2';
 import { Link, Reader } from './inkwasi-link.js?v=2';
-import { findModule, fromMirror, kept, stubOf } from './inkwasi-module.js?v=4';
+import { findModule, fromMirror, kept, stubOf } from './inkwasi-module.js?v=5';
 import { profStart } from './inkwasi-prof.js?v=1';
-import { Program } from './inkwasi-program.js?v=5';
+import { Program } from './inkwasi-program.js?v=6';
 import { isNode } from './inkwasi-run.js?v=4';
-import { listenServiceWorker } from './inkwasi-sw.js?v=4';
+import { listenServiceWorker } from './inkwasi-sw.js?v=5';
 
 export const INKWASI_PORT = 1031;
 // OFFLINE-WORKER: the page names it in its service worker keep list, so programs start offline on the next visit
 export const WORKER_URL = isNode
-  ? new URL('./inkwasi-worker.js?v=49', import.meta.url) // a URL (node:worker_threads needs one)
-  : new URL('./inkwasi-start.js?v=1', import.meta.url);
+  ? new URL('./inkwasi-worker.js?v=50', import.meta.url) // a URL (node:worker_threads needs one)
+  : new URL('./inkwasi-start.js?v=2', import.meta.url);
 
 // TERM-SNAP diagnostics: the running programs (JSON of stats lists them): how far each got
 const running = (srv) =>
@@ -128,6 +128,7 @@ async function startProgram(srv, prog, hello, e) {
     slot: e.slot ? { ptr: e.slot.ptr, lit: e.slot.lit } : null,
     base: hello.base,
     size: hello.size,
+    first: hello.first,
   };
   prog.step = 'module';
   if (srv.shared || srv.calls) return prog.launch(); // an error goes to the listener's catch
@@ -147,12 +148,19 @@ async function onConnection(srv, conn, at0) {
       conn.close();
     } catch {}
   };
-  const h = await reader.frame().catch(() => null);
+  let h = await reader.frame().catch(() => null),
+    first = null;
+  if (h && h.type === 6) {
+    // SHORT-GREP: the stub's answer to the program's first questions (nr 1002), sent before its HELLO
+    first = { r: Number(new DataView(h.p.buffer, h.p.byteOffset).getBigInt64(0, true)), out: h.p.slice(8) };
+    h = await reader.frame().catch(() => null);
+  }
   if (!h) return close();
   const d = new DataView(h.p.buffer, h.p.byteOffset, h.p.length);
   if (h.type === 2) return addChild(srv, d, link);
   if (h.type !== 1) return conn.close();
   const hello = readHello(d, h.p);
+  hello.first = first;
   const prog = (at0.prog = addProgram(srv, hello, link, t0));
   const e = await findModule(srv, prog, hello, link, reader);
   if (!e) {
