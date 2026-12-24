@@ -50,7 +50,8 @@ for (const sh of [['busybox', 'sh'], ['dash']]) {
   for (const sig of ['SIGINT', 'SIGHUP', 'SIGTERM']) {
     let r = await stop(sh, [bin + 'bench'], sig, /awk loop/); check(told(sig)(r), `${S}: bench stops on ${sig}, says why (exit ${CODE[sig]}), nothing left`, r);
     r = await stop(sh, [bin + 'xbench'], sig, /sort-300k/); check(good(r), `${S}: xbench stops on ${sig}, nothing left`, r);
-    r = await stop(sh, [bin + 'realbench'], sig, /extract .*\n/); check(told(sig)(r), `${S}: realbench stops on ${sig}, says why (exit ${CODE[sig]}), nothing left here or in /`, r);
+    r = await stop(sh, [bin + 'realbench'], sig, /extract .*\n/);
+    check(told(sig)(r), `${S}: realbench stops on ${sig}, says why (exit ${CODE[sig]}), nothing left here or in /`, r);
   }
 }
 
