@@ -1,0 +1,34 @@
+name: SHORT-PROGS
+# Where a short program's start time goes (tests/short-progs.mjs): catalog WebAssembly against BusyBox, WebKit and Chromium.
+# It runs by hand, or when the measurement itself changes.
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['tests/short-progs.mjs', '.github/workflows/short-progs.yml']
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: short-progs-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
+jobs:
+  progs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix: { browser: [webkit, chromium] }
+    name: short-progs ${{ matrix.browser }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: Playwright
+        timeout-minutes: 15
+        run: |
+          mkdir -p $RUNNER_TEMP/pw && cd $RUNNER_TEMP/pw
+          npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps ${{ matrix.browser }}
+      - name: Short programs
+        run: |
+          lscpu | grep 'Model name'
+          PW=$RUNNER_TEMP/pw/node_modules/playwright/index.mjs BROWSER=${{ matrix.browser }} ROUNDS=3 timeout 1800 node tests/short-progs.mjs | tee sp.log
+          sed -n '/=== SUMMARY ===/,$p' sp.log >> "$GITHUB_STEP_SUMMARY"
