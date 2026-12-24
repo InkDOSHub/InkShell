@@ -20,6 +20,8 @@ const { webkit, chromium } = await import(process.env.PW || 'playwright');
 const WK = process.env.BROWSER === 'webkit', TAG = WK ? 'CI-WebKit' : 'CI-Chromium';
 const SOAK_MIN = +(process.env.SOAK_MIN || 40), VK = process.env.VK === '1', EXTRA = process.env.EXTRA || '';
 const RELOAD_AT = (process.env.RELOAD_AT || '0.35,0.7').split(',').map(Number);
+// SOAK-BISECT: '&soakskip=disk,python,...' in EXTRA leaves those steps out of each round (to find which one grows browser memory)
+const SKIP = new Set(((EXTRA.match(/soakskip=([\w,]+)/) || [])[1] || '').split(',').filter(Boolean));
 const LEAK_X = +(process.env.LEAK_X || 1.5), SEG_MIN = 8;
 const CI_RELAY = process.env.CI_RELAY || 'wss://wisp-ci.feitores-varanda-0a.workers.dev/', TSK_PASS = '1x00000000000000000000BB';
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.txt': 'text/plain' };
@@ -191,21 +193,33 @@ try {
     round++;
     const pr = await sh('probe', 'echo P=$((6*7))', 30000);
     if (check('shell answers', pr && pr.v('P') === '42', pr ? pr.s.slice(-80) : 'hang')) probeMs.push(pr.ms);
+    if (!SKIP.has('compile')) {
     const c = await sh('compile', 'cd ~/soak && gcc -O1 -o t t.c && ./t; cd', 300000);
     check('C compile + run', c && +c.v('C') === C_WANT, c ? c.s.trim().slice(-120) : 'hang');
+    }
+    if (!SKIP.has('python')) {
     const py = await sh('python', `cd ~/soak && python3 g.py ${round} p${round % 4}.bin && sha256sum p${round % 4}.bin | sed 's/^/S=/'; cd`, 300000);
     check('python', py && py.v('PY') && py.v('PY') === py.v('S'), py ? py.s.trim().slice(-160) : 'hang');
+    }
+    if (!SKIP.has('git')) {
     const g = await sh('git', `cd ~/soak/repo && echo ${round} >> log && git add -A && git commit -qm r${round} && echo G=$(git rev-list --count HEAD); cd`, 120000);
     check('git commit', g && +g.v('G') === round + 1, g ? g.s.trim().slice(-120) : 'hang');
+    }
+    if (!SKIP.has('pipes')) {
     const pi = await sh('pipes', "seq 1 200000 | awk '{s+=$1} END{print \"S=\" s}'; seq 1 50000 | sort -rn | head -1 | sed 's/^/M=/'", 120000);
     check('pipes', pi && pi.v('S') === '20000100000' && pi.v('M') === '50000', pi ? pi.s.trim().slice(-120) : 'hang');
+    }
+    if (!SKIP.has('bg')) {
     const bg = await sh('background jobs', `cd ~/soak; rm -f bg gz; (sleep 2; echo b${round} > bg) & (cat p*.bin | gzip -1 | wc -c > gz) & wait; echo BG=$(cat bg) Z=$(cat gz); cd`, 120000);
     check('background jobs', bg && bg.v('BG') === 'b' + round && +bg.v('Z') > 0, bg ? bg.s.trim().slice(-120) : 'hang');
+    }
+    if (!SKIP.has('disk')) {
     const f = `d${round % 4}.bin`; ledger.delete(f);
     const d = await sh('disk write', `cd ~/soak && dd if=/dev/urandom of=${f} bs=1M count=32 2>/dev/null && sync && sha256sum ${f} | sed 's/^/D=/'; cd`, 600000);
     if (check('disk write', d && /^[0-9a-f]{64}$/.test(d.v('D') || ''), d ? d.s.trim().slice(-120) : 'hang')) ledger.set(f, d.v('D'));
     await verifyLedger('each round');
-    if (round % 3 === 0) {
+    }
+    if (round % 3 === 0 && !SKIP.has('swap')) {
       const mb = Math.max(64, Math.round(memTotal * 1.1));
       const sw = await sh('swap pressure', `cd ~/soak && python3 sw.py ${mb}; echo RC=$?; cd`, 900000);
       check('swap pressure', sw && (sw.v('SW') || sw.v('RC') === '137'), sw ? `${mb} MiB: ${sw.s.trim().slice(-120)}` : 'hang'); // 137 = OOM-killed: allowed, not a hang
