@@ -13,7 +13,7 @@ our side. Each step starts with a measurement on the owner's iPhone; a step that
 | Windows on screen | guest Wayland windows over the terminal (`?wl=1`) | proof 2: `vkcube` on the iPhone in airplane mode (20/12) |
 | A real 3D game | GZDoom 4.14 + Freedoom on its Vulkan renderer (`docs/GAMES.md`) | owner's device: **104-184 presents/s**, driver flush 0.21-0.30 ms per frame (21/12: 6 fps). Target 60-100 met |
 | OpenGL games | Mesa Zink on kwvk blocked by `nullDescriptor` (`docs/briefs/GL-ZINK.md`); llvmpipe (CPU) runs out of memory for GZDoom in a 1 GB guest | none |
-| Memory | the iPhone tab holds about 2 GB (`docs/LIMITS.md`); the guest gets 1 GB by default | a Windows game plus Wine must fit in it |
+| Memory | the iPhone tab holds about 2 GB (1984 MB, `docs/LIMITS.md` MEM-CEILING); the guest gets 1 GB by default | a Windows game plus Wine must fit in it |
 | x86 code | not started; design in `docs/FUTURE.md` X86-USER (Rosetta-like: x86-64 straight to wasm, at install + JIT fallback + kept cache). First measure (Friday): one x86-64 loop translated ahead of time against the same loop built for wasm, bar ≤ 2x | qemu-user 9-12x the guest's aarch64 (`docs/briefs/X86-MEASURE.md`) |
 | Wine / DXVK | not started. Alpine packages (aports master, 24/12): `wine` 11.21 for **aarch64**, x86, x86_64; `dxvk` 3.2.1 in testing, **x86_64 only** | none |
 
