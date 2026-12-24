@@ -87,6 +87,7 @@ const boot = async (how) => {
   await ev(() => { if (!w) $('start').click(); }).catch(() => {});
   const s = await until(PROMPT, 300000);
   if (s) await sleep(3000);
+  if (s) say(`data disk after ${how}: ${/already open in another tab/.test(s) ? 'IN MEMORY (another tab holds the lock)' : 'saved disk'}`);
   return s ? Date.now() - t0 : null;
 };
 const put = async (file, src) => sh('put ' + file, `echo ${b64(src)} | base64 -d > ${file} && echo PUT=ok`, 30000);
