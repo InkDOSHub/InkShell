@@ -72,3 +72,19 @@ One `$(command)` in dash makes 9 calls: pipe, fork, close, fstat, fcntl, read, r
 3. realbench on the iPad, and `tests/wake-up.html` there, to know what a call costs on the device.
 4. Then a first version of Repair 1 behind an address option. Stop if it takes less than 500 ms off realbench in CI WebKit: it needs a patch in the
    engine and a second path to keep.
+
+## Ceiling measured, parked (24/12)
+GAP-MAP on main 399047e (app 537), CI WebKit 27.2, Xeon 6975P-C, run 51480071820, medians of 3 rounds, ms, smaller is better.
+realbench first run 7,980 (second 6,260; native Linux on the same machine 2,950).
+
+| Part of the first run | ms | Repair 1 |
+|---|---|---|
+| call: program's Worker to page | 421 | removed |
+| call: page to program's Worker | 303 | removed |
+| call: Linux answers (page <-> kernel Worker, and Linux) | 1,650 | about 2/3 removed (0.11 of 0.16 ms per call, table above) |
+| direct Worker <-> Worker wake that replaces them | about +290 | added (0.026 ms x ~11,000 calls) |
+
+**Ceiling: about 1.5 s of 7,980 (19%)**, as estimated above; the real gain is lower (programs of one pipe wait at the same time). It passes the
+500 ms stop rule on paper, so only a build can decide. Parked by M on 24/12 until there are credits for it: the build is a patch inside the
+minified engine (ring per connection, handover of the flow-control state, a 1 ms blocking wait in the kernel loop) and a second path to keep.
+SHORT-PROGS (W10, measuring) overlaps with these calls and may change the order.
