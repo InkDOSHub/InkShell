@@ -48,6 +48,8 @@ for (const k of ['corr', 'scene', 'map07']) RAW['j-' + k] = RAW['r-' + k];
 for (const k of ['corr', 'scene', 'map07']) RAW['h-' + k] = RAW['r-' + k];
 // VK-DEMO: g-* = the raw scenes on GZDoom's OpenGL renderer (+vid_preferbackend 0: Mesa's llvmpipe, the CPU), to compare with Vulkan (r-*)
 for (const k of ['corr', 'scene', 'map07']) RAW['g-' + k] = RAW['r-' + k];
+// VK-DEMO: d-* = the raw scenes on a page opened without ?vk=1 (Vulkan on by default since app 536, its ICD after first use)
+for (const k of ['corr', 'scene', 'map07']) RAW['d-' + k] = RAW['r-' + k];
 const PROF = process.env.PROF !== '0'; // ?ukprof=1 (UK-PROF #752): the profile covers the whole run, boot and install included
 const CI_RELAY = process.env.CI_RELAY || 'wss://wisp-ci.feitores-varanda-0a.workers.dev/', TSK_PASS = '1x00000000000000000000BB';
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.txt': 'text/plain' };
@@ -158,7 +160,7 @@ try {
     const q = (['default', 'kwcmp', 'scan', 'wt0'].includes(v) || BUSY[base(v)] || RAW[base(v)] ? '' : '&' + v) + (PROF ? '&ukprof=1' : '');
     // NAME@old=1: the page of another version, checked out in ./OLD_DIR (same runner, interleaved with this one's)
     const dir = /[&.]old=1/.test(extraQ(v)) ? `${process.env.OLD_DIR || 'old'}/` : '';
-    await p.goto(`http://localhost:${PORT}/${dir}index.html?engine=unkernel&data=0&vk=1&wl=1&wisp=${encodeURIComponent(CI_RELAY)}&tsk=${TSK_PASS}${q}${extraQ(v)}`);
+    await p.goto(`http://localhost:${PORT}/${dir}index.html?engine=unkernel&data=0${base(v).startsWith('d-') ? '' : '&vk=1'}&wl=1&wisp=${encodeURIComponent(CI_RELAY)}&tsk=${TSK_PASS}${q}${extraQ(v)}`);
     await p.evaluate(() => { if (!w) $('start').click(); });
     await p.waitForFunction(() => !!w && bootTail === null, null, { timeout: 300000, polling: 500 });
     await p.waitForTimeout(3000);
@@ -198,6 +200,7 @@ try {
     for (let i = 0; i < 300; i++) { st = await wlStats(); if (st && st.windows > 0 && st.commits > 20) break; await p.waitForTimeout(1000); }
     row.windowS = Math.round((Date.now() - t0) / 1000);
     ok(`${v}: gzdoom window`, st && st.windows > 0, `${row.windowS} s`);
+    if (!(st && st.windows > 0)) console.log(`GZLOG ${v} ${last((await run('tail -8 /tmp/gz.log | cut -c1-200', 30000)).out, 8)}`);
     await p.waitForTimeout(15000); // past the level load
         const pa = PROF ? await getProf() : null;
     const f0 = v === 'scan' ? +((/F0=(\d+)/.exec((await run('echo F0=$(grep -c ^F /tmp/kwspy.txt)', 30000)).out) || [])[1] || 0) : 0;
