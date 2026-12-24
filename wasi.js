@@ -38,13 +38,13 @@
 //   wasi-spawn.js   other processes, through "/dev/inksoc"
 //   wasi-system.js  arguments, clock, random numbers, poll, terminal
 //   wasi-module.js  what is known of a WebAssembly file: keys, compiled modules, its folder pointer
-import { fileCalls } from './wasi-files.js?v=6';
+import { fileCalls } from './wasi-files.js?v=7';
 import { createRun, Exit, NR, sys } from './wasi-linux.js?v=6';
 import { cacheModule, genKey, hasExnref, modCache, slotCache, slotOf } from './wasi-module.js?v=3';
-import { askFirstAnswers, openStartFolders, pathCalls } from './wasi-paths.js?v=6';
-import './wasi-spawn.js?v=6'; // for wasi-files.js and wasi-system.js: named here so that all files load at once
-import { statCalls } from './wasi-stats.js?v=6';
-import { complain, exit, setFolderInMemory, systemCalls, terminalCalls } from './wasi-system.js?v=6';
+import { askFirstAnswers, openStartFolders, pathCalls } from './wasi-paths.js?v=7';
+import './wasi-spawn.js?v=7'; // for wasi-files.js and wasi-system.js: named here so that all files load at once
+import { statCalls } from './wasi-stats.js?v=7';
+import { complain, exit, setFolderInMemory, systemCalls, terminalCalls } from './wasi-system.js?v=7';
 
 export { Exit } from './wasi-linux.js?v=6';
 export {
@@ -274,7 +274,7 @@ export function runModule(options) {
   const prog = bytes && jsProgram(bytes); // no bytes: the page holds the compiled Module (item 93; never a JS program)
   if (prog) return runJsProgram(prog, options);
   const run = createRun({ self, pid, args, envs, base, size, callStub: sys, sendClose, spawn, prof });
-  askFirstAnswers(run);
+  askFirstAnswers(run, options.first);
   try {
     openStartFolders(run, () => slotOf(bytes, slots, onSlot, key));
   } catch {
