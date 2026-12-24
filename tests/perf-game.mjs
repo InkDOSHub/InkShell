@@ -200,7 +200,7 @@ try {
     for (let i = 0; i < 300; i++) { st = await wlStats(); if (st && st.windows > 0 && st.commits > 20) break; await p.waitForTimeout(1000); }
     row.windowS = Math.round((Date.now() - t0) / 1000);
     ok(`${v}: gzdoom window`, st && st.windows > 0, `${row.windowS} s`);
-    if (!(st && st.windows > 0)) console.log(`GZLOG ${v} ${last((await run('tail -8 /tmp/gz.log | cut -c1-200', 30000)).out, 8)}`);
+    if (!(st && st.windows > 0)) console.log(`GZLOG ${v}\n${(await run('tail -4 /tmp/gz.log | cut -c1-160; dmesg | tail -4 | cut -c1-160; free -m', 30000)).out.trim()}`);
     await p.waitForTimeout(15000); // past the level load
         const pa = PROF ? await getProf() : null;
     const f0 = v === 'scan' ? +((/F0=(\d+)/.exec((await run('echo F0=$(grep -c ^F /tmp/kwspy.txt)', 30000)).out) || [])[1] || 0) : 0;
