@@ -222,10 +222,13 @@ try {
     check('background jobs', bg && bg.v('BG') === 'b' + round && +bg.v('Z') > 0, bg ? bg.s.trim().slice(-120) : 'hang');
     }
     if (!SKIP.has('disk')) {
+    // 'nowrite': the 4 files are written once, then only read back; 'noverify': written, never read back
+    if (!SKIP.has('nowrite') || ledger.size < 4) {
     const f = `d${round % 4}.bin`; ledger.delete(f);
     const d = await sh('disk write', `cd ~/soak && dd if=/dev/urandom of=${f} bs=1M count=32 2>/dev/null && sync && sha256sum ${f} | sed 's/^/D=/'; cd`, 600000);
     if (check('disk write', d && /^[0-9a-f]{64}$/.test(d.v('D') || ''), d ? d.s.trim().slice(-120) : 'hang')) ledger.set(f, d.v('D'));
-    await verifyLedger('each round');
+    }
+    if (!SKIP.has('noverify')) await verifyLedger('each round');
     }
     if (round % 3 === 0 && !SKIP.has('swap')) {
       const mb = Math.max(64, Math.round(memTotal * 1.1));
