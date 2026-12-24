@@ -8,17 +8,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        browser: [webkit]
-        ref: ['2d1e03e72df6bfcffcdae7702132e76b885ca3e7', '0c92efa401f511e25d711823ebbebc19a0833f16', '2d1e03e72df6bfcffcdae7702132e76b885ca3e7', '0c92efa401f511e25d711823ebbebc19a0833f16']
-    name: short-grep ${{ matrix.ref }}
+        ref: ['6676a1edb05ab089e10db17da9d1a87f34e9ccaf', '399047eeb3b3884e2f1cb497463fac1133741be4']
+        t: [mac-cmds2, mac-cmds3]
+    name: mac ${{ matrix.t }} ${{ matrix.ref }}
     steps:
       - uses: actions/checkout@v5
-        with: { ref: '${{ matrix.ref }}' }
-      - uses: actions/checkout@v5
-        with: { path: diag }
+        with: { ref: '${{ matrix.ref }}', fetch-depth: 0 }
       - uses: actions/setup-node@v5
         with: { node-version: 24 }
       - uses: ./.github/actions/playwright
-        with: { browsers: '${{ matrix.browser }}' }
-      - env: { BROWSER: '${{ matrix.browser }}' }
-        run: cp diag/tests/zz-grep.mjs tests/ && rm -rf diag && timeout 1200 node tests/zz-grep.mjs 2>&1 | tail -60
+        with: { browsers: webkit }
+      - env: { BROWSER: webkit }
+        run: timeout 1200 node tests/${{ matrix.t }}.mjs 2>&1 | grep -a "^OK\|^FAIL\|RESULT" | cut -c1-300
