@@ -65,11 +65,11 @@ async function visit(name, h) {
       }, cmd);
     await p.waitForFunction(() => /: dash/.test(window.__uk.sh), null, { timeout: 60000 });
     await p.waitForTimeout(25000);
-    for (const c of ['grep root /etc/passwd', '/usr/local/bin/coreutils true', '/usr/local/bin/wc -l /etc/passwd']) { CL.length = 0;
+    for (const c of ['grep root /etc/passwd', '/bin/busybox grep root /etc/passwd', 'grep root /etc/passwd']) { CL.length = 0;
       await run(c); await run(c);
       // the calls go through the inkwasi Worker in the page's own scope? log lives on the page
 
-      const t = performance.now(); for (let i = 0; i < 20; i++) await run(c); const ms = (performance.now() - t) / 20;
+      const t = performance.now(); for (let i = 0; i < 50; i++) await run(c); const ms = (performance.now() - t) / 50;
       const log = [];
       const per = {}; for (const [n, nr] of log) per[nr] = (per[nr] || 0) + 1;
       console.log('ZZ ' + c + ': ' + ms.toFixed(1) + ' ms per run (sh -c + program), bridge calls per run ' + (log.length / 10) + ' ' + JSON.stringify(Object.fromEntries(Object.entries(per).map(([k, v]) => [k, v / 10]))));

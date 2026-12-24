@@ -8,11 +8,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        browser: [webkit, chromium]
-    name: short-grep ${{ matrix.browser }}
+        browser: [webkit]
+        ref: ['2d1e03e72df6bfcffcdae7702132e76b885ca3e7', '0c92efa401f511e25d711823ebbebc19a0833f16', '2d1e03e72df6bfcffcdae7702132e76b885ca3e7', '0c92efa401f511e25d711823ebbebc19a0833f16']
+    name: short-grep ${{ matrix.ref }}
     steps:
       - uses: actions/checkout@v5
-        with: { ref: '2d1e03e72df6bfcffcdae7702132e76b885ca3e7' }
+        with: { ref: '${{ matrix.ref }}' }
       - uses: actions/checkout@v5
         with: { path: diag }
       - uses: actions/setup-node@v5
