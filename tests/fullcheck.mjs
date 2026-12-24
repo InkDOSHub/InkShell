@@ -204,7 +204,7 @@ const run = (item, query, rep) =>
     let np = null;
     if (x.node)
       try {
-        if (!WASM[query]) throw new Error('no such engine under Node');
+        if (query !== 'default') throw new Error('no such engine under Node'); // one engine since JIT1-ARCHIVE (KERNEL)
         np = nodePrep(item);
         console.log(np.line);
       } catch (e) {
