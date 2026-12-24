@@ -247,6 +247,8 @@ try {
     const heap = await heapNow(), docs = await docsNow(), pss = pssNow();
     const av = SKIP.has('probe') || SKIP.has('nomem') ? null : await sh('meminfo', "awk '/MemAvailable/{print \"A=\" $2}' /proc/meminfo", 30000);
     mem.push({ t: Math.round((Date.now() - t0) / 1000), seg: reloads, heap, docs, pss, avail: av ? +av.v('A') / 1024 : null });
+    const js = await ev(() => { try { const v = window.__uk && window.__uk.vm, j = v && v.jitStatsAll && v.jitStatsAll(); return j ? ['compiled', 'live', 'freed', 'collected', 'retained', 'maxRetained', 'gcNudges', 'refused', 'bytes'].map((k) => k + '=' + Math.round(j[k])).join(' ') : 'none'; } catch (e) { return 'err ' + e.message; } }).catch(() => 'page');
+    say(`jit round ${round}: ${js}`);
     say(`round ${round} at ${Math.round((Date.now() - t0) / 60000)} min: heap ${heap ? Math.round(heap) + ' MiB' : '-'}, browser ${pss ? Math.round(pss) + ' MiB' : '-'}, guest MemAvailable ${mem.at(-1).avail ? Math.round(mem.at(-1).avail) + ' MiB' : '-'}, fails ${fails.length}, hangs ${hangs.length}`);
     if (reloadAt.length && Date.now() >= reloadAt[0]) {
       reloadAt.shift(); reloads++;
