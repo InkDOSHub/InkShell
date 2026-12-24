@@ -245,6 +245,11 @@ try {
     // 'rootread': caches dropped, then big files of the read-only system image (not /data) read again: the block path without OPFS
     if (SKIP.has('rootread')) { const rr = await sh('root read', 'sync; echo 3 > /proc/sys/vm/drop_caches; echo RB=$(find /usr -xdev -type f -size +200k 2>/dev/null | head -300 | xargs cat 2>/dev/null | wc -c)', 300000); check('root read', rr && +rr.v('RB') > 0, rr ? rr.s.slice(-80) : 'hang'); if (round < 3 && rr) say('root read bytes: ' + rr.v('RB')); }
     if (SKIP.has('exec')) { const x = await sh('exec', 'i=0; while [ $i -lt 20 ]; do /bin/true; i=$((i+1)); done; echo X=$i', 60000); check('exec', x && x.v('X') === '20', x ? x.s.slice(-80) : 'hang'); }
+    if (SKIP.has('inpage')) { // 20 commands driven inside the page: no test-side evaluate per command
+      const n = await ev(async () => { let ok = 0; for (let i = 0; i < 20; i++) { const id = 'q' + Date.now() + 'x' + i; term.clear(); send(`echo ${id}""-END\r`); const t0 = Date.now(); while (Date.now() - t0 < 10000) { await new Promise((r) => setTimeout(r, 50)); const b = term.buffer.active; let f = false; for (let j = 0; j < b.length; j++) { const l = b.getLine(j); if (l && l.translateToString(true).trim() === id + '-END') { f = true; break; } } if (f) { ok++; break; } } } return ok; }, null, 300000).catch(() => -1);
+      check('in-page commands', n === 20, 'answered ' + n + ' of 20');
+    }
+    if (SKIP.has('evals')) { for (let i = 0; i < 20; i++) { await text(5000).catch(() => {}); await sleep(50); } } // 20 test-side reads, no command
     if (!SKIP.has('probe')) {
     const pr = await sh('probe', (SKIP.has('bigout') ? 'seq 1 3000 | tr "\\n" " "; echo; ' : '') + (SKIP.has('bigin') ? ': ' + 'x'.repeat(3000) + '; ' : '') + 'echo P=$((6*7))', 30000);
     if (check('shell answers', pr && pr.v('P') === '42', pr ? pr.s.slice(-80) : 'hang')) probeMs.push(pr.ms);
