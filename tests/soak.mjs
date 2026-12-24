@@ -70,7 +70,7 @@ const sh = async (name, cmd, ms = 120000) => {
   if (row >= 3) throw new Error('3 hangs in a row');
   const id = 'k' + (++k), t0 = Date.now(); let s = null, why = 'no end';
   try {
-    await ev(() => term.clear(), null, Math.min(ms, 10000)); await sleep(150);
+    if (!SKIP.has('noclear')) await ev(() => term.clear(), null, Math.min(ms, 10000)); await sleep(150);
     await ev((t) => send(t), `${cmd}; echo ${id}""-END\r`, Math.min(ms, 10000));
     s = await until(new RegExp('(?:^|\\n)' + id + '-END\\s*(?:\\n|$)'), ms);
   } catch (e) { why = String(e.message || e).slice(0, 120); }
@@ -246,7 +246,7 @@ try {
     if (SKIP.has('rootread')) { const rr = await sh('root read', 'sync; echo 3 > /proc/sys/vm/drop_caches; echo RB=$(find /usr -xdev -type f -size +200k 2>/dev/null | head -300 | xargs cat 2>/dev/null | wc -c)', 300000); check('root read', rr && +rr.v('RB') > 0, rr ? rr.s.slice(-80) : 'hang'); if (round < 3 && rr) say('root read bytes: ' + rr.v('RB')); }
     if (SKIP.has('exec')) { const x = await sh('exec', 'i=0; while [ $i -lt 20 ]; do /bin/true; i=$((i+1)); done; echo X=$i', 60000); check('exec', x && x.v('X') === '20', x ? x.s.slice(-80) : 'hang'); }
     if (!SKIP.has('probe')) {
-    const pr = await sh('probe', 'echo P=$((6*7))', 30000);
+    const pr = await sh('probe', (SKIP.has('bigout') ? 'seq 1 3000 | tr "\\n" " "; echo; ' : '') + (SKIP.has('bigin') ? ': ' + 'x'.repeat(3000) + '; ' : '') + 'echo P=$((6*7))', 30000);
     if (check('shell answers', pr && pr.v('P') === '42', pr ? pr.s.slice(-80) : 'hang')) probeMs.push(pr.ms);
     }
     if (!SKIP.has('compile')) {
