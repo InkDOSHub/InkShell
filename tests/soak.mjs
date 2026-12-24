@@ -190,7 +190,7 @@ try {
       const z = new Uint8Array(1 << 20); for (let i = 0; i < 64; i++) h.write(z, { at: i << 20 }); h.flush();
       const shared = variant.endsWith('shared');
       const mem = new WebAssembly.Memory(shared ? { initial: 2048, maximum: 4096, shared: true } : { initial: 2048, maximum: 4096 });
-      self.keep = mem; const plain = new Uint8Array(65536), t0 = performance.now();
+      new Uint8Array(mem.buffer).fill(1); self.keep = mem; const plain = new Uint8Array(65536), t0 = performance.now();
       for (let i = 0; i < n; i++) {
         const at = (i * 65536) % (64 << 20);
         if (variant.startsWith('views')) { const u8 = new Uint8Array(mem.buffer); u8.subarray(at, at + 65536)[0] = i; }
@@ -202,10 +202,13 @@ try {
     };`;
     const N = 200000, rows = [];
     let base = pssNow(); say(`micro: browser ${Math.round(base)} MiB before, crossOriginIsolated ${await ev(() => self.crossOriginIsolated)}`);
-    for (const v of ['views-plain', 'views-shared', 'readplain-plain', 'readview-plain', 'readview-shared', 'writeview-shared']) {
-      const r = await within(p.evaluate(([c, v, n]) => new Promise((res) => { const w = new Worker(URL.createObjectURL(new Blob([c]))); (self.__mw ??= []).push(w); w.onmessage = (e) => res(e.data); w.onerror = (e) => res({ err: String(e.message) }); w.postMessage({ variant: v, n }); }), [code, v, N]), 600000, v).catch((e) => ({ err: String(e.message || e) }));
-      await sleep(5000); const now = pssNow();
-      rows.push(`${v}: ${N} calls in ${r.ms} ms${r.err ? ' ERR ' + r.err : ''}, browser +${Math.round(now - base)} MiB (${Math.round(now)})`); say('micro ' + rows.at(-1)); base = now;
+    for (const v of ['views-plain', 'readplain-plain', 'readview-plain', 'readview-shared', 'writeview-shared']) {
+      const steps = [];
+      for (let b = 0; b < 6; b++) {
+        const r = await within(p.evaluate(([c, v, n, b]) => new Promise((res) => { if (!b) { self.__w = new Worker(URL.createObjectURL(new Blob([c]))); (self.__mw ??= []).push(self.__w); } const w = self.__w; w.onmessage = (e) => res(e.data); w.onerror = (e) => res({ err: String(e.message) }); w.postMessage({ variant: v, n }); }), [code, v, N, b]), 600000, v).catch((e) => ({ err: String(e.message || e) }));
+        await sleep(3000); const now = pssNow(); steps.push(Math.round(now - base) + (r.err ? ' ERR ' + r.err : '')); base = now;
+      }
+      rows.push(`${v}: 6 x ${N} calls, browser MiB added per batch: ${steps.join(' / ')} (first batch includes the 128 MiB memory)`); say('micro ' + rows.at(-1));
     }
     console.log('=== SUMMARY ===\n' + rows.join('\n') + '\nRESULT OK (micro)'); await ctx.close().catch(() => {}); process.exit(0);
   }
