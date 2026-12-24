@@ -179,6 +179,36 @@ try {
   p.on('crash', () => { crashed = true; say('[page crashed]'); });
   p.on('console', (m) => { const t = m.text(); if (/^\[(host|vk)\] .*(lost|no renderer|error|fail)/i.test(t)) { say('[vk console] ' + t.slice(0, 300)); if (!leaving) vkBad.push(t.slice(0, 200)); } });
   p.on('dialog', (d) => d.accept().catch(() => {}));
+  // SOAK-BISECT micro (EXTRA has 'micro=1'): no engine; a Worker does n OPFS sync-handle calls of 64 KiB in 6 ways, the
+  // browser's memory read after each (workers kept alive, so whatever they keep stays counted)
+  if (/micro=1/.test(EXTRA)) {
+    await p.goto(URL0); await sleep(3000);
+    const code = `onmessage = async ({ data: { variant, n } }) => {
+      const root = await navigator.storage.getDirectory();
+      const fh = await root.getFileHandle('micro-' + variant + '.bin', { create: true });
+      const h = await fh.createSyncAccessHandle();
+      const z = new Uint8Array(1 << 20); for (let i = 0; i < 64; i++) h.write(z, { at: i << 20 }); h.flush();
+      const shared = variant.endsWith('shared');
+      const mem = new WebAssembly.Memory(shared ? { initial: 2048, maximum: 4096, shared: true } : { initial: 2048, maximum: 4096 });
+      self.keep = mem; const plain = new Uint8Array(65536), t0 = performance.now();
+      for (let i = 0; i < n; i++) {
+        const at = (i * 65536) % (64 << 20);
+        if (variant.startsWith('views')) { const u8 = new Uint8Array(mem.buffer); u8.subarray(at, at + 65536)[0] = i; }
+        else if (variant.startsWith('readplain')) h.read(plain, { at });
+        else if (variant.startsWith('readview')) { const u8 = new Uint8Array(mem.buffer); h.read(u8.subarray(at, at + 65536), { at }); }
+        else if (variant.startsWith('writeview')) { const u8 = new Uint8Array(mem.buffer); h.write(u8.subarray(at, at + 65536), { at }); }
+      }
+      h.close(); postMessage({ ms: Math.round(performance.now() - t0), iso: self.crossOriginIsolated });
+    };`;
+    const N = 200000, rows = [];
+    let base = pssNow(); say(`micro: browser ${Math.round(base)} MiB before, crossOriginIsolated ${await ev(() => self.crossOriginIsolated)}`);
+    for (const v of ['views-plain', 'views-shared', 'readplain-plain', 'readview-plain', 'readview-shared', 'writeview-shared']) {
+      const r = await within(p.evaluate(([c, v, n]) => new Promise((res) => { const w = new Worker(URL.createObjectURL(new Blob([c]))); (self.__mw ??= []).push(w); w.onmessage = (e) => res(e.data); w.onerror = (e) => res({ err: String(e.message) }); w.postMessage({ variant: v, n }); }), [code, v, N]), 600000, v).catch((e) => ({ err: String(e.message || e) }));
+      await sleep(5000); const now = pssNow();
+      rows.push(`${v}: ${N} calls in ${r.ms} ms${r.err ? ' ERR ' + r.err : ''}, browser +${Math.round(now - base)} MiB (${Math.round(now)})`); say('micro ' + rows.at(-1)); base = now;
+    }
+    console.log('=== SUMMARY ===\n' + rows.join('\n') + '\nRESULT OK (micro)'); await ctx.close().catch(() => {}); process.exit(0);
+  }
   const b0 = await boot('goto'); bootMs.push(b0);
   if (!check('boot', !!b0, 'no prompt')) throw new Error('no boot');
   const pk = 'python3 git gcc musl-dev' + (VK ? ' vulkan-loader vulkan-tools' : '');
