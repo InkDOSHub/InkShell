@@ -123,6 +123,16 @@ const heapNow = async () => { // MiB after a GC: without it the reading swings 2
 };
 // Chromium's live documents after that GC: more than 1 = the page before the reload is still held (item MEM-RELOAD)
 const docsNow = async () => { if (!cdp) return null; try { await within(cdp.send('Performance.enable'), 10000, 'cdp'); return (await within(cdp.send('Performance.getMetrics'), 10000, 'cdp')).metrics.find((x) => x.name === 'Documents').value; } catch (e) { return null; } };
+// SOAK-BISECT: the browser's memory split by process and kind (anon / file / shmem), MiB
+const pssKinds = () => {
+  try {
+    const kids = new Map();
+    for (const d of fs.readdirSync('/proc')) if (/^\d+$/.test(d)) try { const pp = fs.readFileSync(`/proc/${d}/stat`, 'utf8').replace(/^.*\) /, '').split(' ')[1]; kids.set(pp, [...(kids.get(pp) || []), d]); } catch (e) {}
+    const out = {}; const todo = [...(kids.get(String(process.pid)) || [])];
+    while (todo.length) { const d = todo.pop(); todo.push(...(kids.get(d) || [])); try { const r = fs.readFileSync(`/proc/${d}/smaps_rollup`, 'utf8'), n = fs.readFileSync(`/proc/${d}/comm`, 'utf8').trim(); const g = (k) => +((new RegExp('^' + k + ':\\s+(\\d+)', 'm').exec(r)) || [0, 0])[1] / 1024; const o = (out[n] ??= [0, 0, 0]); o[0] += g('Pss_Anon'); o[1] += g('Pss_File'); o[2] += g('Pss_Shmem'); } catch (e) {} }
+    return Object.entries(out).filter(([, v]) => v[0] + v[1] + v[2] > 20).map(([n, v]) => `${n} a${Math.round(v[0])}/f${Math.round(v[1])}/s${Math.round(v[2])}`).join(', ');
+  } catch (e) { return 'err'; }
+};
 const pssNow = () => { // MiB, all processes under this one (the browser); null when /proc cannot say
   try {
     const kids = new Map();
@@ -292,6 +302,7 @@ try {
     say(`jit round ${round}: ${js}`);
     const os = await ev(() => { if (!self.__osL) { self.__osL = 1; try { new BroadcastChannel('uk-opfs-stats').onmessage = (e) => { self.__opfsStat = e.data; }; } catch (e) {} } return JSON.stringify(self.__opfsStat || null); }).catch(() => 'page');
     say(`opfs round ${round}: ${os}`);
+    if (round % 10 === 1) say(`kinds round ${round}: ${pssKinds()}`);
     say(`round ${round} at ${Math.round((Date.now() - t0) / 60000)} min: heap ${heap ? Math.round(heap) + ' MiB' : '-'}, browser ${pss ? Math.round(pss) + ' MiB' : '-'}, guest MemAvailable ${mem.at(-1).avail ? Math.round(mem.at(-1).avail) + ' MiB' : '-'}, fails ${fails.length}, hangs ${hangs.length}`);
     if (reloadAt.length && Date.now() >= reloadAt[0]) {
       reloadAt.shift(); reloads++;
