@@ -41,13 +41,17 @@ async function stop(sh, args, sig, when, ms = 0) {
   return r;
 }
 const good = (r) => !r.early && r.stopped && r.rc === 130 && !r.left.length;
+// FRESH-CUT: bench and realbench say why they stop, with the usual code of the signal
+const CODE = { SIGINT: 130, SIGHUP: 129, SIGTERM: 143 }, WHY = { SIGINT: /Ctrl-C/, SIGHUP: /hung up \(HUP\)/, SIGTERM: /TERM signal/ };
+const told = (sig) => (r) => !r.early && r.stopped && r.rc === CODE[sig] && WHY[sig].test(r.after) && !r.left.length;
 
 for (const sh of [['busybox', 'sh'], ['dash']]) {
   const S = sh.join(' ');
   for (const sig of ['SIGINT', 'SIGHUP', 'SIGTERM']) {
-    let r = await stop(sh, [bin + 'bench'], sig, /awk loop/); check(good(r), `${S}: bench stops on ${sig}, nothing left`, r);
+    let r = await stop(sh, [bin + 'bench'], sig, /awk loop/); check(told(sig)(r), `${S}: bench stops on ${sig}, says why (exit ${CODE[sig]}), nothing left`, r);
     r = await stop(sh, [bin + 'xbench'], sig, /sort-300k/); check(good(r), `${S}: xbench stops on ${sig}, nothing left`, r);
-    r = await stop(sh, [bin + 'realbench'], sig, /extract .*\n/); check(good(r), `${S}: realbench stops on ${sig}, nothing left here or in /`, r);
+    r = await stop(sh, [bin + 'realbench'], sig, /extract .*\n/);
+    check(told(sig)(r), `${S}: realbench stops on ${sig}, says why (exit ${CODE[sig]}), nothing left here or in /`, r);
   }
 }
 

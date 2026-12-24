@@ -26,7 +26,9 @@ if [ "$1" = --par ]; then
   case $par in ''|*[!0-9]*) echo "usage: bench [--par N]   (N = 1..8 copies at once)"; exit 2 ;; esac
   { [ "$par" -ge 1 ] && [ "$par" -le 8 ]; } || { echo "usage: bench [--par N]   (N = 1..8 copies at once)"; exit 2; }
 fi
-d=${TMPDIR:-/tmp}/bench.$$; mkdir -p "$d"; trap 'rm -rf "$d"' EXIT; trap 'exit 130' INT TERM HUP
+d=${TMPDIR:-/tmp}/bench.$$; mkdir -p "$d"; trap 'rm -rf "$d"' EXIT
+# FRESH-CUT: say why it stops (owner 20/12: back at the prompt after one row, no message)
+trap 'echo "bench: stopped by Ctrl-C" >&2; exit 130' INT; trap 'echo "bench: stopped by a TERM signal" >&2; exit 143' TERM; trap 'echo "bench: stopped: its terminal hung up (HUP)" >&2; exit 129' HUP
 case "$(uname -m)" in x86_64) e=InkSoC ;; *) e=unkernel ;; esac
 printf '\033[1m%s bench\033[0m (%s)\n' "$e" "$(uname -m)"
 # the faster versions are installed first when missing (owner 6/12: a full comparison without typing apk add); offline or
