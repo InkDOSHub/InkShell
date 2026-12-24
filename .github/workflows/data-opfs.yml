@@ -2,56 +2,27 @@ name: DATA-OPFS ~ on OPFS, 1 GB + move
 on:
   workflow_dispatch:
 jobs:
-  raw-set:
+  snap:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { browser: chromium, part: vk, machine: 1 }
-          - { browser: chromium, part: vk, machine: 2 }
-    name: ${{ matrix.part }} ${{ matrix.browser }} (machine ${{ matrix.machine }})
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 90
-    env: { REPS: "${{ github.event.inputs.reps || '3' }}", PART: '${{ matrix.part }}' }
+          - { browser: webkit, q: 'net=0', old: c7922ba86ce2299319c69ad160007f3cc29e8f8d, old_engine: jit2, n: 1 }
+          - { browser: webkit, q: 'net=0', old: c7922ba86ce2299319c69ad160007f3cc29e8f8d, old_engine: jit2, n: 2 }
+          - { browser: webkit, q: 'net=0', old: d0f96613ef33cee072379a595d7da6d9ab70a3df, n: 3 }
+    name: fresh-cut ${{ matrix.n }}
     steps:
       - uses: actions/checkout@v5
-        with: { ref: '2943077e4caf2ca69ef387804499df96ad9a5899' }
+        with: { ref: 'b12f382dcc76e3295303864ffeeb388e02ad1c05' }
+      - uses: actions/checkout@v5
+        with: { ref: '${{ matrix.old }}', path: old }
+      - uses: actions/checkout@v5
+        with: { path: diag }
       - uses: actions/setup-node@v5
         with: { node-version: 24 }
-      - name: native arm64 (Alpine 3.24 container)
-        timeout-minutes: 15
-        run: |
-          node --check tests/raw-set.mjs; lscpu | grep -E 'Model name|^CPU\(s\)'
-          if [ "$PART" = cpu ]; then
-            docker run --rm -v "$PWD:/w" -w /w alpine:3.24 sh -c 'apk add -q --no-cache gcc musl-dev && gcc -O2 -s -Wall -Wextra -o lrhost tests/raw-set/lrhost.c && chmod 755 lrhost'
-            docker run --rm -e REPS -v "$PWD:/w" alpine:3.24 sh -c 'apk add -q --no-cache curl; mkdir /d; cp /w/lrhost /d/; sh /w/tests/raw-set/raw.sh setup /d; sh /w/tests/raw-set/raw.sh run "$REPS"' 2>&1 | tee native.txt
-          else
-            docker run --rm -v "$PWD:/w" alpine:3.24 sh /w/tests/raw-set/raw.sh vk 0 2>&1 | tee native.txt
-          fi
-          ! grep -E 'RAWERR|RAWROM.*FAILED' native.txt
-      - name: Playwright 1.65.1
-        timeout-minutes: 12
-        uses: ./.github/actions/playwright
-        with:
-          browsers: ${{ matrix.browser }}
-          xvfb: true
-      # Alpine's vkmark crashes on lavapipe on arm64 (every scene), so native = Ubuntu's vkmark on SwiftShader, the renderer
-      # behind the page's WebGPU here: the same renderer on both sides, vkmark's own build and version differ
-      - name: native vkmark on the browser's SwiftShader
-        if: matrix.part == 'vk'
-        timeout-minutes: 8
-        run: |
-          sudo apt-get install -y -q vkmark >/dev/null
-          export VK_DRIVER_FILES=$(find ~/.cache/ms-playwright -name vk_swiftshader_icd.json | head -1); export VK_ICD_FILENAMES=$VK_DRIVER_FILES; echo "ICD $VK_ICD_FILENAMES"
-          for r in $(seq "$REPS"); do for c in vertex texture shading cube desktop; do
-            rc=0; timeout 60 xvfb-run -a -s "-screen 0 1280x900x24" vkmark -s 640x400 -b $c:duration=4 > v.txt 2>&1 || rc=$?
-            [ "$r$c" = 1vertex ] && grep -i 'device name' v.txt
-            echo "RAWVK $c $r $(sed -n 's/.*FPS: *\([0-9]*\).*/\1/p' v.txt | head -1) rc $rc" | tee -a native.txt
-          done; done
-      - name: RAW-SET
-        timeout-minutes: 70
-        env: { BROWSER: '${{ matrix.browser }}', HEADED: '1', VARIANTS: "${{ github.event.inputs.variants || 'jit2' }}" }
-        run: timeout 4100 xvfb-run -a -s "-screen 0 1280x900x24" node tests/raw-set.mjs 2>&1 | tee rs.log; grep -q 'RESULT OK' rs.log
-      - name: Summary
-        if: always()
-        run: sed -n '/=== SUMMARY ===/,$p' rs.log | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: ./.github/actions/playwright
+        with: { browsers: webkit }
+      - env: { BROWSER: webkit, Q: '${{ matrix.q }}', OLD_ROOT: '${{ github.workspace }}/old', OLD_ENGINE: '${{ matrix.old_engine }}', BIG: '0' }
+        run: cp diag/tests/zz-fresh.mjs tests/ && rm -rf diag && timeout 1700 node tests/zz-fresh.mjs 2>&1 | tail -150
