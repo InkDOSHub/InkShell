@@ -85,16 +85,25 @@ const rows = [];
 let error = '',
   where = '';
 try {
-  await page.goto('http://localhost:8144/index.html?engine=unkernel&wisp=off&wasiprof=1');
+  // the CI relay: `apk add coreutils` (the catalog's) needs the network; grep is there from the start
+  const relay = process.env.CI_RELAY || 'wss://wisp-ci.feitores-varanda-0a.workers.dev/';
+  await page.goto(`http://localhost:8144/index.html?engine=unkernel&wasiprof=1&wisp=${encodeURIComponent(relay)}`);
   await page.evaluate(() => {
     if (!w) $('start').click();
   });
   await page.waitForFunction(() => !!w && bootTail === null, null, { timeout: 240000, polling: 500 });
   await mustBeIsolated(page);
   await page.waitForTimeout(20000); // PREINSTALL and the first refresh are over
+  const add = await run(
+    'for i in 1 2 3 4 5; do apk add -q coreutils > /tmp/apk.txt 2>&1 && break; tail -2 /tmp/apk.txt; sleep 5; done; ' +
+      'ls -l /usr/local/bin/coreutils /usr/local/bin/wc && echo ADD-OK',
+    900000,
+  );
+  if (!/ADD-OK/.test(add)) throw new Error('apk add coreutils: ' + add.trim().slice(-400));
+  for (const [w, b] of Object.values(CMDS)) await run(`${w}; ${b}`, 600000);
   where = (
     await run(
-      'for c in true ls grep; do echo "WHERE $c=$(command -v $c) $(readlink -f $(command -v $c) 2>/dev/null)"; done',
+      'for c in coreutils wc grep; do echo "WHERE $c=$(command -v $c) $(readlink -f $(command -v $c) 2>/dev/null)"; done',
     )
   )
     .split('\n')
