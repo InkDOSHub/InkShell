@@ -194,6 +194,8 @@ try {
     // 'idle': the page is left alone 3 s per round; 'poll': the test only reads the terminal text every 250 ms for 3 s (as it does while a command runs)
     if (SKIP.has('idle')) await sleep(3000);
     if (SKIP.has('poll')) { const pe = Date.now() + 3000; while (Date.now() < pe) { await text(5000).catch(() => {}); await sleep(250); } }
+    // 'exec': 20 runs of /bin/true per round (each one a new process), with nothing else
+    if (SKIP.has('exec')) { const x = await sh('exec', 'i=0; while [ $i -lt 20 ]; do /bin/true; i=$((i+1)); done; echo X=$i', 60000); check('exec', x && x.v('X') === '20', x ? x.s.slice(-80) : 'hang'); }
     if (!SKIP.has('probe')) {
     const pr = await sh('probe', 'echo P=$((6*7))', 30000);
     if (check('shell answers', pr && pr.v('P') === '42', pr ? pr.s.slice(-80) : 'hang')) probeMs.push(pr.ms);
@@ -242,7 +244,7 @@ try {
       check('vk app: no error in kwvk-error.txt', v && !errs.length, v ? errs.filter((l) => /error/i.test(l)).concat(errs).slice(0, 3).join(' / ') : 'hang');
     }
     const heap = await heapNow(), docs = await docsNow(), pss = pssNow();
-    const av = SKIP.has('probe') ? null : await sh('meminfo', "awk '/MemAvailable/{print \"A=\" $2}' /proc/meminfo", 30000);
+    const av = SKIP.has('probe') || SKIP.has('nomem') ? null : await sh('meminfo', "awk '/MemAvailable/{print \"A=\" $2}' /proc/meminfo", 30000);
     mem.push({ t: Math.round((Date.now() - t0) / 1000), seg: reloads, heap, docs, pss, avail: av ? +av.v('A') / 1024 : null });
     say(`round ${round} at ${Math.round((Date.now() - t0) / 60000)} min: heap ${heap ? Math.round(heap) + ' MiB' : '-'}, browser ${pss ? Math.round(pss) + ' MiB' : '-'}, guest MemAvailable ${mem.at(-1).avail ? Math.round(mem.at(-1).avail) + ' MiB' : '-'}, fails ${fails.length}, hangs ${hangs.length}`);
     if (reloadAt.length && Date.now() >= reloadAt[0]) {
