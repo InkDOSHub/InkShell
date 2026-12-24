@@ -44,6 +44,9 @@ with `?vk=1`, 1.2 fps by default (first game: engine ICD, flush 77-129 ms, 72 MB
 SwiftShader (present 625-1255 ms), so CI fps say nothing of the iPhone. OpenGL (`+vid_preferbackend 0`, Mesa llvmpipe on the
 CPU) opens no window: gzdoom is `Killed` (out of memory, 1 GB guest). CI WebKit has no WebGPU: no Vulkan number there.
 
+Owner's device (24/12, app 537, the command above, session continued): game 1 184 then 104 presents/s, game 2 140 and 138
+presents/s, driver flush 0.21-0.30 ms per frame (21/12: 6 fps). The 60-100 fps target is reached on MAP01 without sound.
+
 ## 4. Remove (100 MB back)
 
 ```
