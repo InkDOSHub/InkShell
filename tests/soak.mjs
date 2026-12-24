@@ -184,13 +184,16 @@ try {
   if (/micro=1/.test(EXTRA)) {
     await p.goto(URL0); await sleep(3000);
     const code = `onmessage = async ({ data: { variant, n } }) => {
-      const root = await navigator.storage.getDirectory();
-      const fh = await root.getFileHandle('micro-' + variant + '.bin', { create: true });
-      const h = await fh.createSyncAccessHandle();
-      const z = new Uint8Array(1 << 20); for (let i = 0; i < 64; i++) h.write(z, { at: i << 20 }); h.flush();
-      const shared = variant.endsWith('shared');
-      const mem = new WebAssembly.Memory(shared ? { initial: 2048, maximum: 4096, shared: true } : { initial: 2048, maximum: 4096 });
-      new Uint8Array(mem.buffer).fill(1); self.keep = mem; const plain = new Uint8Array(65536), t0 = performance.now();
+      if (!self.h) {
+        const root = await navigator.storage.getDirectory();
+        const fh = await root.getFileHandle('micro-' + variant + '.bin', { create: true });
+        self.h = await fh.createSyncAccessHandle();
+        const z = new Uint8Array(1 << 20); for (let i = 0; i < 64; i++) self.h.write(z, { at: i << 20 }); self.h.flush();
+        const shared = variant.endsWith('shared');
+        self.mem = new WebAssembly.Memory(shared ? { initial: 2048, maximum: 4096, shared: true } : { initial: 2048, maximum: 4096 });
+        new Uint8Array(self.mem.buffer).fill(1); self.plain = new Uint8Array(65536);
+      }
+      const h = self.h, mem = self.mem, plain = self.plain, t0 = performance.now();
       for (let i = 0; i < n; i++) {
         const at = (i * 65536) % (64 << 20);
         if (variant.startsWith('views')) { const u8 = new Uint8Array(mem.buffer); u8.subarray(at, at + 65536)[0] = i; }
@@ -198,7 +201,7 @@ try {
         else if (variant.startsWith('readview')) { const u8 = new Uint8Array(mem.buffer); h.read(u8.subarray(at, at + 65536), { at }); }
         else if (variant.startsWith('writeview')) { const u8 = new Uint8Array(mem.buffer); h.write(u8.subarray(at, at + 65536), { at }); }
       }
-      h.close(); postMessage({ ms: Math.round(performance.now() - t0), iso: self.crossOriginIsolated });
+      postMessage({ ms: Math.round(performance.now() - t0), iso: self.crossOriginIsolated });
     };`;
     const N = 200000, rows = [];
     let base = pssNow(); say(`micro: browser ${Math.round(base)} MiB before, crossOriginIsolated ${await ev(() => self.crossOriginIsolated)}`);
