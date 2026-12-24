@@ -197,3 +197,5 @@ A lap: write 200 MB in ~, sha256sum it (BusyBox and WebAssembly), `memtest` 90% 
 - Added 23/12 (LOST-MODES): permissions, owner and dates of files stay right through `zip`, `unzip`, `patch`, `tar`, `gzip`, `bzip2`, `xz`,
   `zstd` and `git` (before: a script lost its 755 and a private file its 600). A repository made by the `git` of before has
   `core.filemode false`: set it to `true` to see changes of permissions there. `python3` too (app 534): `os.stat`, `chmod`, `chown`, `umask`, `getuid`. Not yet: `python3-sci`, `os.access(X_OK)` always says yes, and `sed -i` gives the file to who runs it [CI-Node].
+- Added 24/12 (VK-DEFAULT): Vulkan is on by default, but its parts (renderer, shader translator `kwvk-naga.wasm`, 1.5 MB) are
+  fetched at the first Vulkan program. In airplane mode, Vulkan needs one Vulkan run made online before; then they are kept.

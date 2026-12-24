@@ -32,6 +32,18 @@ wland env KWVK_STATS=1 gzdoom -iwad /usr/share/games/doom/freedoom2.wad -width 6
 
 `kwvk stats` lines: per frame, the Vulkan driver's flush (smaller is better) and the page's present time.
 
+VK-DEMO (24/12), on a page opened without `?vk=1` (Vulkan on by default): install, then two 40 s games; the first runs on the
+engine's own ICD, the second on the faster one installed after the first. `presents/s` = frames per second (bigger is better).
+
+```
+apk add -q -X https://dl-cdn.alpinelinux.org/alpine/v3.24/community vulkan-loader gzdoom freedoom && for i in 1 2; do wland env KWVK_STATS=1 timeout 40 gzdoom -iwad /usr/share/games/doom/freedoom2.wad -width 640 -height 400 -nosound -warp 1 +vid_preferbackend 1 +vid_fps 1 +r_scene_multithreaded 0 +gl_multithread 0 2>/tmp/kw$i.log; done; for i in 1 2; do echo run $i; grep 'kwvk stats' /tmp/kw$i.log | tail -2 | cut -c1-120; done; rm /tmp/kw?.log
+```
+
+CI (perf-game, Chromium, WebGPU on SwiftShader, MAP01 corridor; runs 51459585266, 51472750133, 51474383205): Vulkan 0.8 fps
+with `?vk=1`, 1.2 fps by default (first game: engine ICD, flush 77-129 ms, 72 MB compared per frame); the frame waits on
+SwiftShader (present 625-1255 ms), so CI fps say nothing of the iPhone. OpenGL (`+vid_preferbackend 0`, Mesa llvmpipe on the
+CPU) opens no window: gzdoom is `Killed` (out of memory, 1 GB guest). CI WebKit has no WebGPU: no Vulkan number there.
+
 ## 4. Remove (100 MB back)
 
 ```
