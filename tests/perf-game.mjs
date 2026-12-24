@@ -160,13 +160,15 @@ try {
     const q = (['default', 'kwcmp', 'scan', 'wt0'].includes(v) || BUSY[base(v)] || RAW[base(v)] ? '' : '&' + v) + (PROF ? '&ukprof=1' : '');
     // NAME@old=1: the page of another version, checked out in ./OLD_DIR (same runner, interleaved with this one's)
     const dir = /[&.]old=1/.test(extraQ(v)) ? `${process.env.OLD_DIR || 'old'}/` : '';
-    await p.goto(`http://localhost:${PORT}/${dir}index.html?engine=unkernel&data=0${base(v).startsWith('d-') ? '' : '&vk=1'}&wl=1&wisp=${encodeURIComponent(CI_RELAY)}&tsk=${TSK_PASS}${q}${extraQ(v)}`);
+    const vkq = base(v).startsWith('d-') ? '' : '&vk=1'; // d-*: Vulkan by default
+    await p.goto(`http://localhost:${PORT}/${dir}index.html?engine=unkernel&data=0${vkq}&wl=1&wisp=${encodeURIComponent(CI_RELAY)}&tsk=${TSK_PASS}${q}${extraQ(v)}`);
     await p.evaluate(() => { if (!w) $('start').click(); });
     await p.waitForFunction(() => !!w && bootTail === null, null, { timeout: 300000, polling: 500 });
     await p.waitForTimeout(3000);
     for (let i = 0; i < 20 && !(await run('echo READY$((40+2))', 20000)).out.includes('READY42'); i++) await p.waitForTimeout(2000);
+    const glPkgs = base(v).startsWith('g-') ? ' mesa-gl mesa-egl mesa-dri-gallium' : ''; // VK-DEMO: GZDoom's OpenGL path
     const jit = await p.evaluate(() => (window.__uk && window.__uk.jitTail) || '');
-    const add = await run(`for i in 1 2 3 4 5; do apk add -q ${COMM} vulkan-loader gzdoom freedoom${base(v).startsWith('g-') ? ' mesa-gl mesa-egl mesa-dri-gallium' : ''} > /tmp/apk.txt 2>&1 && break; tail -2 /tmp/apk.txt; sleep 5; done; ls ${IWAD} && echo RC=0`, 2400000);
+    const add = await run(`for i in 1 2 3 4 5; do apk add -q ${COMM} vulkan-loader gzdoom freedoom${glPkgs} > /tmp/apk.txt 2>&1 && break; tail -2 /tmp/apk.txt; sleep 5; done; ls ${IWAD} && echo RC=0`, 2400000);
     ok(`${v}: apk add gzdoom freedoom`, /RC=0/.test(add.out), `${add.s} s ${last(add.out, 2)}; relay ${relayLine || '?'}`);
     const row = { v, jit };
     let gz = GZ;
@@ -200,7 +202,8 @@ try {
     for (let i = 0; i < 300; i++) { st = await wlStats(); if (st && st.windows > 0 && st.commits > 20) break; await p.waitForTimeout(1000); }
     row.windowS = Math.round((Date.now() - t0) / 1000);
     ok(`${v}: gzdoom window`, st && st.windows > 0, `${row.windowS} s`);
-    if (!(st && st.windows > 0)) console.log(`GZLOG ${v}\n${(await run('tail -4 /tmp/gz.log | cut -c1-160; dmesg | tail -4 | cut -c1-160; free -m', 30000)).out.trim()}`);
+    const why = 'tail -4 /tmp/gz.log | cut -c1-160; dmesg | tail -4 | cut -c1-160; free -m'; // VK-DEMO: why no window (GL: Killed)
+    if (!(st && st.windows > 0)) console.log(`GZLOG ${v}\n${(await run(why, 30000)).out.trim()}`);
     await p.waitForTimeout(15000); // past the level load
         const pa = PROF ? await getProf() : null;
     const f0 = v === 'scan' ? +((/F0=(\d+)/.exec((await run('echo F0=$(grep -c ^F /tmp/kwspy.txt)', 30000)).out) || [])[1] || 0) : 0;
