@@ -37,14 +37,16 @@ const T = {
   'mon-cost': { g: 'base', t: 30 },
   'm14-files': { g: 'disk', t: 6 },
   'data-small': { g: 'disk', t: 30, f: 'stab-big', env: { VARIANT: 'small', A_MB: '192', B_SKIP: '1' } },
-  'data-base': { g: 'disk', t: 30, f: 'stab-big', env: { VARIANT: 'base', A_MB: '1024', B_SKIP: '1' } },
+  // data-base, data-opfs2-migrate: WebKit only, as in their own workflow data-opfs.yml (FULL-CHECK 51489579935 ran them on Chromium
+  // for the first time: the 1500 MB cap is WebKit's, and Chromium keeps /data in IndexedDB unless ?dataopfs=1, so there is no move)
+  'data-base': { g: 'disk', t: 30, f: 'stab-big', env: { VARIANT: 'base', A_MB: '1024', B_SKIP: '1' }, only: 'webkit' },
   'mnt-big': {
     g: 'disk',
     t: 18,
     f: 'stab-big',
     env: { A_SKIP: '1', B_MB: '1024', HASHMEM: '1', HMHOME: '512', COI: '1' },
   },
-  'data-opfs2-migrate': { g: 'disk', t: 15 },
+  'data-opfs2-migrate': { g: 'disk', t: 15, only: 'webkit' },
   'disk-wk': { g: 'disk', t: 45 },
   'mnt-remember': { g: 'disk', t: 8 },
   'door-mirror': { g: 'disk', t: 8 },
