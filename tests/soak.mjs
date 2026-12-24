@@ -254,6 +254,8 @@ try {
     mem.push({ t: Math.round((Date.now() - t0) / 1000), seg: reloads, heap, docs, pss, avail: av ? +av.v('A') / 1024 : null });
     const js = await ev(() => { try { const v = window.__uk && window.__uk.vm, j = v && (v.jitStatsAll ? v.jitStatsAll() : v.stats && (v.stats() || {}).jit); return j ? ['compiled', 'live', 'freed', 'collected', 'retained', 'maxRetained', 'gcNudges', 'refused', 'bytes'].map((k) => k + '=' + Math.round(j[k])).join(' ') : 'none'; } catch (e) { return 'err ' + e.message; } }).catch(() => 'page');
     say(`jit round ${round}: ${js}`);
+    const os = await ev(() => { if (!self.__osL) { self.__osL = 1; try { new BroadcastChannel('uk-opfs-stats').onmessage = (e) => { self.__opfsStat = e.data; }; } catch (e) {} } return JSON.stringify(self.__opfsStat || null); }).catch(() => 'page');
+    say(`opfs round ${round}: ${os}`);
     say(`round ${round} at ${Math.round((Date.now() - t0) / 60000)} min: heap ${heap ? Math.round(heap) + ' MiB' : '-'}, browser ${pss ? Math.round(pss) + ' MiB' : '-'}, guest MemAvailable ${mem.at(-1).avail ? Math.round(mem.at(-1).avail) + ' MiB' : '-'}, fails ${fails.length}, hangs ${hangs.length}`);
     if (reloadAt.length && Date.now() >= reloadAt[0]) {
       reloadAt.shift(); reloads++;
