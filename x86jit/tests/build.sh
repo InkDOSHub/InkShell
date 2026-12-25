@@ -16,3 +16,6 @@ command -v musl-gcc >/dev/null && musl-gcc -O2 -s -o bin/hello-dyn hello-dyn.c #
 # X86-M4a: a library loaded by ld-musl through mmap
 command -v musl-gcc >/dev/null && musl-gcc -O2 -s -shared -fPIC -o bin/libm4.so m4lib.c &&
   musl-gcc -O2 -s -o bin/hello-lib hello-lib.c -Lbin -lm4
+# X86-M4b: system/posix_spawn, execve
+command -v musl-gcc >/dev/null && musl-gcc -O2 -s -static -o bin/spawn-x86 spawn-x86.c &&
+  musl-gcc -O2 -s -static -o bin/exec-x86 exec-x86.c
