@@ -29,3 +29,17 @@ server need only Node, not binutils.
 
 - Interpreter (N=1e7) = JIT flat = JIT TLB: same output, same 16 registers, rip and status flags.
 - JIT (N=1e9) = native: prints 500000000500000000, same registers except `rax` (native shows -ENOSYS at the exit event) and `rsp`.
+
+## M2 (in progress)
+
+- `x86.mjs`: machine, loader (argv, envp, kernel-order auxv, 16-byte rsp), decoder for the general-purpose set
+  (8/16/32/64-bit ALU, shifts/rotates, mul/div, bit ops, cmov/setcc, string ops with rep, cmpxchg/xadd/bswap, FS/GS
+  base) and SSE2 integer ops, BigInt reference interpreter, CPUID (plain x86-64 + SSE2), Linux syscalls with
+  read-only host files (Node). `core.mjs` keeps the JIT for the M1 subset and falls back to the interpreter per block.
+- `7zzs i` (7-Zip 25.01 static, from github.com/ip7z/7zip releases) prints the same text as native under the
+  interpreter, the JIT and the JIT with TLB: `MODE=jit node run-node.mjs ./7zzs i`.
+- `tests/run-insn.mjs`: 5586 single-instruction cases (spec 5.2 layer 1), native = interpreter = JIT.
+- `tools/steptrace.c` + `tools/tracediff.py`: native single-step trace (CPUID answered like the emulator) and a
+  diff against the emulator's `STEPLOG=n` trace; found the movzx/bh decoder bug.
+- `tlbcache.mjs`: TLB page cache per base register (spec 4.4) before/after.
+- `M2-OPCODES.md`: static histogram, decoder coverage, executed list for `7zzs i`.

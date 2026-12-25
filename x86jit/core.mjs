@@ -7,238 +7,26 @@
 //   65536.. guest window: linear = guest - BASE + WIN
 // Flags are lazy: (fk kind, fa, fb, fr result, fc carry-in for inc/dec).
 
-export const BASE = 0x400000n, WIN = 65536, WIN_SIZE = 64 << 20;
-const TLB = 4096, TLB_N = 256;
-const K_ADD = 1, K_SUB = 2, K_LOGIC = 3, K_INC = 4, K_DEC = 5; // fk = kind*2 + (64-bit ? 1 : 0)
-const M64 = (1n << 64n) - 1n, M32 = 0xffffffffn;
-const RNAMES = ['rax', 'rcx', 'rdx', 'rbx', 'rsp', 'rbp', 'rsi', 'rdi', 'r8', 'r9', 'r10', 'r11', 'r12', 'r13', 'r14', 'r15'];
-const ALU = ['add', 'or', 'adc', 'sbb', 'and', 'sub', 'xor', 'cmp'];
+import { BASE, WIN, WIN_SIZE, TLB, TLB_N, K_ADD, K_SUB, K_LOGIC, K_INC, K_DEC, K_EXPL, RNAMES, makeMachine, lin, loadElf, decode, getIns,
+  resetCaches, interpBlock, doSyscall, rflags, flagsOf, ENDS } from './x86.mjs';
+export { BASE, makeMachine, loadElf, decode, resetCaches, interpBlock, doSyscall, rflags, flagsOf };
 
-// ---------------------------------------------------------------- machine
-export function makeMachine() {
-  const memory = new WebAssembly.Memory({ initial: (WIN + WIN_SIZE) >> 16 });
-  const m = { memory, u8: new Uint8Array(memory.buffer), dv: new DataView(memory.buffer),
-    q: new BigUint64Array(memory.buffer, 0, 22), out: [], exited: null, icount: 0 };
-  for (let i = 0; i < TLB_N; i++) m.dv.setBigUint64(TLB + i * 16, M64, true);
-  return m;
-}
-const lin = (a) => { const t = a - BASE; if (t < 0n || t >= BigInt(WIN_SIZE - 16)) throw new Error('fault at 0x' + a.toString(16)); return Number(t) + WIN; };
-
-// Static non-PIE ELF64 loader: copy PT_LOAD, zero BSS, build the stack.
-export function loadElf(m, bytes) {
-  const b = new Uint8Array(bytes), dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
-  if (dv.getUint32(0) !== 0x7f454c46 || b[4] !== 2 || b[5] !== 1) throw new Error('not ELF64 LE');
-  if (dv.getUint16(16, true) !== 2) throw new Error('not a static ET_EXEC');
-  if (dv.getUint16(18, true) !== 62) throw new Error('not EM_X86_64');
-  const entry = dv.getBigUint64(24, true), phoff = Number(dv.getBigUint64(32, true));
-  const phent = dv.getUint16(54, true), phnum = dv.getUint16(56, true);
-  for (let i = 0; i < phnum; i++) {
-    const p = phoff + i * phent;
-    if (dv.getUint32(p, true) === 3) throw new Error('dynamic ELF (PT_INTERP) not supported');
-    if (dv.getUint32(p, true) !== 1) continue;
-    const off = Number(dv.getBigUint64(p + 8, true)), va = dv.getBigUint64(p + 16, true);
-    const fsz = Number(dv.getBigUint64(p + 32, true)), msz = Number(dv.getBigUint64(p + 40, true));
-    const l = lin(va); lin(va + BigInt(msz));
-    m.u8.set(b.subarray(off, off + fsz), l);
-    m.u8.fill(0, l + fsz, l + msz);
-  }
-  // Stack at the top of the window: argc=1, argv[0], NULL, envp NULL, auxv (AT_PAGESZ, AT_RANDOM, AT_NULL).
-  let sp = BASE + BigInt(WIN_SIZE) - 4096n;
-  const name = sp + 64n, rnd = sp + 128n;
-  m.u8.set(new TextEncoder().encode('prog\0'), lin(name));
-  const words = [1n, name, 0n, 0n, 6n, 4096n, 25n, rnd, 0n, 0n];
-  words.forEach((w, i) => m.dv.setBigUint64(lin(sp + BigInt(i * 8)), w, true));
-  m.q.fill(0n, 0, 22);
-  m.q[4] = sp; m.q[16] = entry;
-  return entry;
-}
-
-// ---------------------------------------------------------------- decoder
-// Returns {rip, len, next, op, w, d, s, cc, target}. Operands: {k:'r', r, hi} | {k:'m', base, idx, sc, disp} | {k:'i', v}.
-export function decode(m, rip) {
-  let p = rip; const rd = () => m.u8[lin(p++)];
-  const s8 = () => BigInt.asIntN(8, BigInt(rd()));
-  const s32 = () => { let v = 0; for (let i = 0; i < 4; i++) v |= rd() << (8 * i); return BigInt(v | 0); };
-  let p66 = false, b = rd();
-  for (;;) {
-    if (b === 0x66) p66 = true; else if (![0x2e, 0x3e, 0x26, 0x36].includes(b)) break;
-    b = rd();
-  }
-  if ([0xf0, 0xf2, 0xf3, 0x64, 0x65, 0x67].includes(b)) throw new Error(`prefix ${b.toString(16)} at 0x${rip.toString(16)} not in M1`);
-  let rex = 0;
-  if ((b & 0xf0) === 0x40) { rex = b; b = rd(); }
-  const W = rex & 8, R = (rex >> 2) & 1, X = (rex >> 1) & 1, B = rex & 1;
-  const w = W ? 8 : 4;
-  const reg8 = (r) => (!rex && r >= 4 && r < 8) ? { k: 'r', r: r - 4, hi: true } : { k: 'r', r };
-  let ripRel = null;
-  const modrm = (byteOp) => {
-    const x = rd(), mod = x >> 6, reg = ((x >> 3) & 7) | (R << 3), rm = x & 7;
-    if (mod === 3) { const r = rm | (B << 3); return { reg, rm: byteOp ? reg8(r) : { k: 'r', r }, regop: byteOp ? reg8(reg) : { k: 'r', r: reg } }; }
-    const o = { k: 'm', base: -1, idx: -1, sc: 1, disp: 0n };
-    if (rm === 4) {
-      const sib = rd(), ix = ((sib >> 3) & 7) | (X << 3), bs = sib & 7;
-      if (ix !== 4) { o.idx = ix; o.sc = 1 << (sib >> 6); }
-      if (bs === 5 && mod === 0) o.disp = s32(); else o.base = bs | (B << 3);
-    } else if (rm === 5 && mod === 0) { o.disp = s32(); ripRel = o; } else o.base = rm | (B << 3);
-    if (mod === 1) o.disp = s8(); else if (mod === 2) o.disp = s32();
-    return { reg, rm: o, regop: byteOp ? reg8(reg) : { k: 'r', r: reg } };
-  };
-  const I = { rip, w };
-  const imm = (v) => ({ k: 'i', v });
-  if (p66 && !(b === 0x0f || b === 0x90)) throw new Error(`66 prefix at 0x${rip.toString(16)} not in M1`);
-  if (b < 0x40 && (b & 7) <= 5 && (b & 7) !== 4 && ((b >> 3) & 7) !== 2 && ((b >> 3) & 7) !== 3 && (b & 6) !== 6) {
-    const o = b & 7; I.op = ALU[b >> 3];
-    if (o === 0 || o === 2) throw new Error(`8-bit ALU at 0x${rip.toString(16)} not in M1`);
-    if (o === 5) { I.d = { k: 'r', r: 0 }; I.s = imm(s32()); }
-    else { const x = modrm(false); if (o === 1) { I.d = x.rm; I.s = x.regop; } else { I.d = x.regop; I.s = x.rm; } }
-  } else if (b === 0x81 || b === 0x83) {
-    const x = modrm(false); I.op = ALU[x.reg & 7]; I.d = x.rm; I.s = imm(b === 0x81 ? s32() : s8());
-    if (I.op === 'adc' || I.op === 'sbb') throw new Error('adc/sbb not in M1');
-  } else if (b === 0x85) { const x = modrm(false); I.op = 'test'; I.d = x.rm; I.s = x.regop; }
-  else if (b === 0xa9) { I.op = 'test'; I.d = { k: 'r', r: 0 }; I.s = imm(s32()); }
-  else if (b === 0xf7) { const x = modrm(false); if ((x.reg & 7) !== 0) throw new Error('f7 /n not in M1'); I.op = 'test'; I.d = x.rm; I.s = imm(s32()); }
-  else if (b === 0x88 || b === 0x89) { const x = modrm(b === 0x88); I.op = 'mov'; if (b === 0x88) I.w = 1; I.d = x.rm; I.s = x.regop; }
-  else if (b === 0x8a || b === 0x8b) { const x = modrm(b === 0x8a); I.op = 'mov'; if (b === 0x8a) I.w = 1; I.d = x.regop; I.s = x.rm; }
-  else if (b === 0x8d) { const x = modrm(false); I.op = 'lea'; I.d = x.regop; I.s = x.rm; }
-  else if (b === 0xc6 || b === 0xc7) { const x = modrm(b === 0xc6); I.op = 'mov'; if (b === 0xc6) I.w = 1; I.d = x.rm; I.s = imm(b === 0xc6 ? s8() : s32()); }
-  else if (b >= 0xb8 && b <= 0xbf) {
-    I.op = 'mov'; I.d = { k: 'r', r: (b & 7) | (B << 3) };
-    if (W) { let v = 0n; for (let i = 0; i < 8; i++) v |= BigInt(rd()) << BigInt(8 * i); I.s = imm(v); }
-    else I.s = imm(BigInt.asUintN(32, s32()));
-  } else if (b >= 0xb0 && b <= 0xb7) { I.op = 'mov'; I.w = 1; I.d = reg8((b & 7) | (B << 3)); I.s = imm(s8()); }
-  else if (b === 0xff) {
-    const x = modrm(false), n = x.reg & 7;
-    if (n > 1) throw new Error(`ff /${n} not in M1`);
-    I.op = n ? 'dec' : 'inc'; I.d = x.rm;
-  } else if (b >= 0x50 && b <= 0x57) { I.op = 'push'; I.w = 8; I.s = { k: 'r', r: (b & 7) | (B << 3) }; }
-  else if (b >= 0x58 && b <= 0x5f) { I.op = 'pop'; I.w = 8; I.d = { k: 'r', r: (b & 7) | (B << 3) }; }
-  else if (b >= 0x70 && b <= 0x7f) { I.op = 'jcc'; I.cc = b & 15; I.rel = s8(); }
-  else if (b === 0xeb) { I.op = 'jmp'; I.rel = s8(); }
-  else if (b === 0xe9) { I.op = 'jmp'; I.rel = s32(); }
-  else if (b === 0xe8) { I.op = 'call'; I.rel = s32(); }
-  else if (b === 0xc3) I.op = 'ret';
-  else if (b === 0x90) I.op = 'nop';
-  else if (b === 0x0f) {
-    const c = rd();
-    if (c === 0x05) I.op = 'syscall';
-    else if (c >= 0x80 && c <= 0x8f) { I.op = 'jcc'; I.cc = c & 15; I.rel = s32(); }
-    else if (c === 0x1f) { modrm(false); I.op = 'nop'; }
-    else throw new Error(`0f ${c.toString(16)} at 0x${rip.toString(16)} not in M1`);
-  } else throw new Error(`opcode ${b.toString(16)} at 0x${rip.toString(16)} not in M1`);
-  I.next = p; I.len = Number(p - rip);
-  if (ripRel) { ripRel.disp += p; ripRel.abs = true; }
-  if (I.rel !== undefined) I.target = BigInt.asUintN(64, p + I.rel);
-  return I;
-}
-const ENDS = new Set(['jcc', 'jmp', 'call', 'ret', 'syscall']);
-
-// ---------------------------------------------------------------- flags (reference, BigInt)
-export function flagsOf(fk, a, b, r, fc) {
-  const k = fk >> 1, sh = (fk & 1) ? 0n : 32n;
-  let x = BigInt.asUintN(8, r), pf = 1n;
-  while (x) { pf ^= x & 1n; x >>= 1n; }
-  const af = k === K_LOGIC ? 0n : ((a ^ b ^ r) >> 4n) & 1n;
-  a = (a << sh) & M64; b = (b << sh) & M64; r = (r << sh) & M64;
-  const zf = r === 0n ? 1n : 0n, sf = r >> 63n;
-  let cf = 0n, of = 0n;
-  if (k === K_ADD) cf = r < a ? 1n : 0n; else if (k === K_SUB) cf = a < b ? 1n : 0n; else if (k === K_INC || k === K_DEC) cf = fc;
-  if (k === K_ADD || k === K_INC) of = ((a ^ r) & (b ^ r)) >> 63n; else if (k === K_SUB || k === K_DEC) of = ((a ^ b) & (a ^ r)) >> 63n;
-  return Number(cf | pf << 2n | af << 4n | zf << 6n | sf << 7n | of << 11n);
-}
-export function rflags(m) { const q = m.q; return q[17] ? flagsOf(Number(q[17]), q[18], q[19], q[20], q[21]) : 0; }
-function cond(cc, f) {
-  const CF = f & 1, PF = (f >> 2) & 1, ZF = (f >> 6) & 1, SF = (f >> 7) & 1, OF = (f >> 11) & 1;
-  const v = [OF, CF, ZF, CF | ZF, SF, PF, SF ^ OF, ZF | (SF ^ OF)][cc >> 1];
-  return (v ^ (cc & 1)) === 1;
-}
-
-// ---------------------------------------------------------------- interpreter
-const icache = new Map();
-function getIns(m, rip) { let i = icache.get(rip); if (!i) { i = decode(m, rip); icache.set(rip, i); } return i; }
-export function resetCaches() { icache.clear(); }
-
-function iAddr(m, o) {
-  let a = o.disp;
-  if (o.base >= 0) a += m.q[o.base];
-  if (o.idx >= 0) a += m.q[o.idx] * BigInt(o.sc);
-  return BigInt.asUintN(64, a);
-}
-function iRead(m, o, w) {
-  if (o.k === 'i') return BigInt.asUintN(w * 8, o.v);
-  if (o.k === 'r') return o.hi ? (m.q[o.r] >> 8n) & 0xffn : BigInt.asUintN(w * 8, m.q[o.r]);
-  const l = lin(iAddr(m, o));
-  return w === 8 ? m.dv.getBigUint64(l, true) : w === 4 ? BigInt(m.dv.getUint32(l, true)) : BigInt(m.u8[l]);
-}
-function iWrite(m, o, w, v) {
-  if (o.k === 'r') {
-    if (w === 8) m.q[o.r] = v; else if (w === 4) m.q[o.r] = v & M32;
-    else if (o.hi) m.q[o.r] = (m.q[o.r] & ~0xff00n) | ((v & 0xffn) << 8n);
-    else m.q[o.r] = (m.q[o.r] & ~0xffn) | (v & 0xffn);
-    return;
-  }
-  const l = lin(iAddr(m, o));
-  if (w === 8) m.dv.setBigUint64(l, v & M64, true); else if (w === 4) m.dv.setUint32(l, Number(v & M32), true); else m.u8[l] = Number(v & 0xffn);
-}
-function setFlags(m, kind, w, a, b, r, fc = 0n) { const q = m.q; q[17] = BigInt(kind * 2 + (w === 8 ? 1 : 0)); q[18] = a; q[19] = b; q[20] = r; q[21] = fc; }
-
-// Run one basic block in the interpreter. Returns 'exit' or 'ok'.
-export function interpBlock(m) {
-  const q = m.q;
-  for (;;) {
-    const I = getIns(m, q[16]), w = I.w;
-    m.icount++;
-    q[16] = I.next;
-    switch (I.op) {
-      case 'mov': iWrite(m, I.d, w, iRead(m, I.s, w)); break;
-      case 'lea': iWrite(m, I.d, w, iAddr(m, I.s)); break;
-      case 'add': case 'sub': case 'cmp': case 'and': case 'or': case 'xor': case 'test': {
-        const a = iRead(m, I.d, w), b = BigInt.asUintN(w * 8, iRead(m, I.s, w)), mk = w === 8 ? M64 : M32;
-        let r, k;
-        if (I.op === 'add') { r = (a + b) & mk; k = K_ADD; } else if (I.op === 'sub' || I.op === 'cmp') { r = (a - b) & mk; k = K_SUB; }
-        else { r = I.op === 'xor' ? a ^ b : I.op === 'or' ? a | b : a & b; k = K_LOGIC; }
-        setFlags(m, k, w, a, b, r);
-        if (I.op !== 'cmp' && I.op !== 'test') iWrite(m, I.d, w, r);
-        break;
-      }
-      case 'inc': case 'dec': {
-        const cf = BigInt(rflags(m) & 1), a = iRead(m, I.d, w), mk = w === 8 ? M64 : M32;
-        const r = (I.op === 'inc' ? a + 1n : a - 1n) & mk;
-        setFlags(m, I.op === 'inc' ? K_INC : K_DEC, w, a, 1n, r, cf);
-        iWrite(m, I.d, w, r);
-        break;
-      }
-      case 'push': { const v = q[I.s.r]; q[4] -= 8n; m.dv.setBigUint64(lin(q[4]), v, true); break; }
-      case 'pop': { const v = m.dv.getBigUint64(lin(q[4]), true); q[4] += 8n; q[I.d.r] = v; break; }
-      case 'nop': break;
-      case 'jcc': if (cond(I.cc, rflags(m))) q[16] = I.target; return 'ok';
-      case 'jmp': q[16] = I.target; return 'ok';
-      case 'call': q[4] -= 8n; m.dv.setBigUint64(lin(q[4]), I.next, true); q[16] = I.target; return 'ok';
-      case 'ret': q[16] = m.dv.getBigUint64(lin(q[4]), true); q[4] += 8n; return 'ok';
-      case 'syscall': return doSyscall(m);
-      default: throw new Error('op ' + I.op);
-    }
-  }
-}
-
-// Host system calls: write (1), exit (60). syscall overwrites rcx (next rip) and r11 (rflags).
-export function doSyscall(m) {
-  const q = m.q;
-  q[1] = q[16]; q[11] = BigInt(rflags(m) | 0x202);
-  const nr = Number(q[0]);
-  if (nr === 1) {
-    const len = Number(q[2]), l = lin(q[6]); lin(q[6] + q[2]);
-    if (q[7] === 1n || q[7] === 2n) m.out.push(new TextDecoder().decode(m.u8.slice(l, l + len)));
-    q[0] = BigInt(len);
-  } else if (nr === 60 || nr === 231) { m.exited = Number(q[7] & 0xffn); return 'exit'; }
-  else q[0] = BigInt.asUintN(64, -38n); // ENOSYS
-  return 'ok';
+// The JIT translates the M1 subset; anything else ends the block and runs in the interpreter.
+const JOPS = new Set(['mov', 'lea', 'add', 'sub', 'cmp', 'and', 'or', 'xor', 'test', 'inc', 'dec', 'push', 'pop', 'nop', 'jcc', 'jmp', 'call', 'ret', 'syscall']);
+const plainOp = (o) => !o || o.k === 'r' || o.k === 'i' || (o.k === 'm' && !o.seg);
+export function jitable(I) {
+  if (!JOPS.has(I.op) || I.rep || I.pop) return false;
+  if (I.op === 'mov' ? I.w === 2 : (I.w !== 4 && I.w !== 8)) return false;
+  if ((I.op === 'push' || I.op === 'pop') && (I.s || I.d).k !== 'r') return false;
+  return plainOp(I.d) && plainOp(I.s);
 }
 
 // ---------------------------------------------------------------- wasm writer
 const uleb = (out, v) => { do { let b = v & 0x7f; v >>>= 7; if (v) b |= 0x80; out.push(b); } while (v); };
 const sleb = (out, v) => { v = BigInt(v); for (;;) { const b = Number(v & 0x7fn); v >>= 7n; if ((v === 0n && !(b & 0x40)) || (v === -1n && (b & 0x40))) { out.push(b); return; } out.push(b | 0x80); } };
-const section = (out, id, body) => { out.push(id); uleb(out, body.length); out.push(...body); };
-const vec = (items) => { const o = []; uleb(o, items.length); items.forEach((x) => o.push(...x)); return o; };
+const append = (out, a) => { for (let i = 0; i < a.length; i++) out.push(a[i]); };
+const section = (out, id, body) => { out.push(id); uleb(out, body.length); append(out, body); };
+const vec = (items) => { const o = []; uleb(o, items.length); items.forEach((x) => append(o, x)); return o; };
 const str = (s) => { const o = []; uleb(o, s.length); o.push(...new TextEncoder().encode(s)); return o; };
 const I32 = 0x7f, I64 = 0x7e;
 // opcodes
@@ -255,17 +43,16 @@ function flagsFuncBody() {
   const c = []; const L = { fk: 0, a: 1, b: 2, r: 3, fc: 4, k: 5, res: 6 };
   const g = (l) => c.push(OP.lget, l), s = (l) => c.push(OP.lset, l), i64 = (v) => { c.push(OP.i64c); sleb(c, v); }, i32 = (v) => { c.push(OP.i32c); sleb(c, v); };
   g(L.fk); c.push(OP.i32eqz, OP.if, 0x40); i32(0); c.push(OP.ret, OP.end); // no flag writer yet
-  g(L.fk); i32(1); c.push(OP.i32shru); s(L.k);
+  g(L.fk); i32(4); c.push(OP.i32shru); s(L.k);
+  g(L.k); i32(K_EXPL); c.push(OP.i32eq, OP.if, 0x40); g(L.r); c.push(OP.wrap, OP.ret, OP.end);
   // pf
   g(L.r); i64(0xff); c.push(OP.i64and, OP.i64popcnt, OP.wrap); i32(1); c.push(OP.i32and); i32(1); c.push(OP.i32xor); i32(2); c.push(OP.i32shl); s(L.res);
   // af (not for logic)
   g(L.k); i32(K_LOGIC); c.push(OP.i32ne, OP.if, 0x40);
   g(L.a); g(L.b); c.push(OP.i64xor); g(L.r); c.push(OP.i64xor); i64(16); c.push(OP.i64and, OP.wrap); g(L.res); c.push(OP.i32or); s(L.res);
   c.push(OP.end);
-  // 32-bit: shift operands up so bit 63 is the sign bit
-  g(L.fk); i32(1); c.push(OP.i32and, OP.i32eqz, OP.if, 0x40);
-  for (const l of [L.a, L.b, L.r]) { g(l); i64(32); c.push(OP.i64shl); s(l); }
-  c.push(OP.end);
+  // narrow widths: shift operands up so bit 63 is the sign bit (shift = 64 - 8*width)
+  for (const l of [L.a, L.b, L.r]) { g(l); i64(64); g(L.fk); i32(15); c.push(OP.i32and, OP.extu); i64(8); c.push(OP.i64mul, OP.i64sub, OP.i64shl); s(l); }
   g(L.r); c.push(OP.i64eqz); i32(6); c.push(OP.i32shl); g(L.res); c.push(OP.i32or); s(L.res);
   g(L.r); i64(63); c.push(OP.i64shru, OP.wrap); i32(7); c.push(OP.i32shl); g(L.res); c.push(OP.i32or); s(L.res);
   // cf
@@ -290,8 +77,8 @@ function flagsFuncBody() {
 const LF = { fk: 17, fa: 18, fb: 19, fr: 20, fc: 21 }; // locals 1..16 = regs (param 0 = entry index)
 const RL = (r) => 1 + r;
 
-export function compileRegion(m, starts, tlbMode) {
-  const blocks = starts.map((s) => { const list = []; let rip = s; for (;;) { const I = getIns(m, rip); list.push(I); if (ENDS.has(I.op) || list.length >= 64) break; rip = I.next; } return list; });
+export function compileRegion(m, starts, tlbMode, tlbCache = true) {
+  const blocks = starts.map((s) => { const list = []; let rip = s; for (;;) { const I = getIns(m, rip); if (!jitable(I)) break; list.push(I); if (ENDS.has(I.op) || list.length >= 64) break; rip = I.next; } return list; });
   const index = new Map(starts.map((s, i) => [s, i]));
   const N = blocks.length;
   let nextLocal = 22; const temps64 = [], temps32 = [];
@@ -320,12 +107,29 @@ export function compileRegion(m, starts, tlbMode) {
     if (o.abs && o.base >= 0) throw new Error('bad operand');
   };
   // push linear i32 address for guest address on stack; offset immediate returned for the access
-  const linear = (w) => {
+  // TLB page cache (spec 4.4): per base register a recently translated page (PG) and its addend (AD), checked at
+  // run time with one subtract + compare, so writes to the register need no invalidation. Locals 22..55.
+  const PG = (sl) => 22 + 2 * sl, AD = (sl) => 23 + 2 * sl;
+  const linear = (w, slot) => {
+    if (tlbMode && tlbCache) {
+      const A = t64(), L = t32();
+      s(A);
+      g(A); g(PG(slot)); c.push(OP.i64sub); i64(4097 - w); c.push(OP.i64ltu, OP.if, I32);
+      g(A); g(AD(slot)); c.push(OP.i64add, OP.wrap);
+      c.push(OP.else); g(A); fullTlb(w); s(L);
+      g(L); c.push(OP.extu); g(A); c.push(OP.i64sub); s(AD(slot));
+      g(A); i64(~0xfff); c.push(OP.i64and); s(PG(slot)); g(L);
+      c.push(OP.end);
+      return 0;
+    }
     if (!tlbMode) {
       const t = t64(); i64(BASE); c.push(OP.i64sub); s(t);
       g(t); i64(WIN_SIZE - 16); c.push(OP.i64geu, OP.if, 0x40, OP.unreachable, OP.end);
       g(t); c.push(OP.wrap); return WIN;
     }
+    fullTlb(w); return 0;
+  };
+  const fullTlb = (w) => {
     const A = t64(), E = t32();
     s(A);
     g(A); i64(12); c.push(OP.i64shru); i64(TLB_N - 1); c.push(OP.i64and, OP.wrap); i32(4); c.push(OP.i32shl); s(E);
@@ -335,10 +139,9 @@ export function compileRegion(m, starts, tlbMode) {
     c.push(OP.if, I32);
     g(A); g(E); c.push(OP.i64load, 3); uleb(c, TLB + 8); c.push(OP.i64add, OP.wrap);
     c.push(OP.else); g(A); c.push(OP.call, 0); c.push(OP.end);
-    return 0;
   };
   const memOp = (o, w, kind, valLocal) => { // kind 'ld' pushes value; 'st' stores valLocal
-    addr(o); const off = linear(w);
+    addr(o); const off = linear(w, o.base >= 0 ? o.base : 16);
     if (kind === 'ld') { ld(w); uleb(c, off); } else { g(valLocal); st(w); uleb(c, off); }
   };
   const read = (o, w) => { // push i64 value
@@ -389,6 +192,7 @@ export function compileRegion(m, starts, tlbMode) {
   for (let r = 0; r < 16; r++) { i32(0); c.push(OP.i64load, 3); uleb(c, r * 8); s(RL(r)); }
   i32(0); c.push(OP.i64load, 3); uleb(c, 136); c.push(OP.wrap); s(LF.fk);
   for (const [l, off] of [[LF.fa, 144], [LF.fb, 152], [LF.fr, 160], [LF.fc, 168]]) { i32(0); c.push(OP.i64load, 3); uleb(c, off); s(l); }
+  for (let sl = 0; sl < 17; sl++) { i64(1n << 63n); s(PG(sl)); }
   c.push(OP.loop, 0x40, OP.block, 0x40);
   for (let k = 0; k < N; k++) c.push(OP.block, 0x40);
   g(0); c.push(OP.br_table); uleb(c, N); for (let k = 0; k < N; k++) uleb(c, k); uleb(c, N);
@@ -419,7 +223,7 @@ export function compileRegion(m, starts, tlbMode) {
           if (w === 4) { i64(0xffffffff); c.push(OP.i64and); }
           s(r);
           const kind = I.op === 'add' ? K_ADD : (I.op === 'sub' || I.op === 'cmp') ? K_SUB : K_LOGIC;
-          if (need[i]) { i32(kind * 2 + (w === 8 ? 1 : 0)); s(LF.fk); g(a); s(LF.fa); g(b); s(LF.fb); g(r); s(LF.fr); known = { kind, w }; }
+          if (need[i]) { i32(kind * 16 + w); s(LF.fk); g(a); s(LF.fa); g(b); s(LF.fb); g(r); s(LF.fr); known = { kind, w }; }
           if (I.op !== 'cmp' && I.op !== 'test') write(I.d, w, r);
           break;
         }
@@ -431,7 +235,7 @@ export function compileRegion(m, starts, tlbMode) {
             s(LF.fc);
           }
           read(I.d, w); s(a); g(a); i64(1); c.push(I.op === 'inc' ? OP.i64add : OP.i64sub); if (w === 4) { i64(0xffffffff); c.push(OP.i64and); } s(r);
-          if (need[i]) { const kind = I.op === 'inc' ? K_INC : K_DEC; i32(kind * 2 + (w === 8 ? 1 : 0)); s(LF.fk); g(a); s(LF.fa); i64(1); s(LF.fb); g(r); s(LF.fr); known = { kind, w }; }
+          if (need[i]) { const kind = I.op === 'inc' ? K_INC : K_DEC; i32(kind * 16 + w); s(LF.fk); g(a); s(LF.fa); i64(1); s(LF.fb); g(r); s(LF.fr); known = { kind, w }; }
           write(I.d, w, r);
           break;
         }
@@ -458,11 +262,11 @@ export function compileRegion(m, starts, tlbMode) {
   g(REASON); c.push(OP.ret, OP.end); // end loop
   c.push(OP.unreachable, OP.end); // end func
   // allocate temps: i64 after 21, then i32
-  let li = 22; for (const t of temps64) t.i = li++; for (const t of temps32) t.i = li++;
+  let li = 56; for (const t of temps64) t.i = li++; for (const t of temps32) t.i = li++;
   for (const [pos, l] of pending) c[pos] = l.i; // all < 128? check below
   if (li > 127) throw new Error('too many locals for 1-byte patch');
   // fk is local 17 but declared i64-range: declare locals as runs: 16 i64 (1..16), 1 i32 (17), 4 i64 (18..21), temps
-  const locals = vec([[16, I64], [1, I32], [4, I64], ...(temps64.length ? [[temps64.length, I64]] : []), ...(temps32.length ? [[temps32.length, I32]] : [])].map(([n, t]) => { const o = []; uleb(o, n); o.push(t); return o; }));
+  const locals = vec([[16, I64], [1, I32], [4, I64], [34, I64], ...(temps64.length ? [[temps64.length, I64]] : []), ...(temps32.length ? [[temps32.length, I32]] : [])].map(([n, t]) => { const o = []; uleb(o, n); o.push(t); return o; }));
   const runBody = [...locals, ...c];
   const out = [0, 0x61, 0x73, 0x6d, 1, 0, 0, 0];
   section(out, 1, vec([[0x60, 1, I64, 1, I32], [0x60, 5, I32, I64, I64, I64, I64, 1, I32], [0x60, 1, I32, 1, I32]]));
@@ -489,24 +293,28 @@ function tlbFill(m, a) {
 }
 
 // ---------------------------------------------------------------- driver
-// mode: 'interp' | 'jit'. Hot blocks (entered HOT times) are compiled into one region.
-export function run(m, { mode = 'jit', tlb = false, hot = 50, log = () => {} } = {}) {
-  const q = m.q, counts = new Map(); let region = null, compiles = 0, jitMs = 0;
+// mode: 'interp' | 'jit'. When a block is entered HOT times, the not-yet-compiled blocks seen at least twice
+// (up to MAXB, hottest first) are compiled into a new region. Jumps between regions go through this loop.
+export function run(m, { mode = 'jit', tlb = false, tlbCache = true, hot = 50, maxBlocks = 128, log = () => {} } = {}) {
+  const q = m.q, counts = new Map(), where = new Map(); let compiles = 0, jitMs = 0;
   while (m.exited === null) {
-    const rip = q[16];
-    if (region && region.index.has(rip)) {
+    const rip = q[16], region = where.get(rip);
+    if (region) {
       const reason = region.run(region.index.get(rip));
-      if (reason === 1) { q[16] = q[16]; if (doSyscall(m) === 'exit') break; }
+      if (reason === 1 && doSyscall(m) === 'exit') break;
       continue;
     }
     if (mode === 'jit') {
       const n = (counts.get(rip) || 0) + 1; counts.set(rip, n);
-      if (n === hot) {
+      if (n === hot && jitable(getIns(m, rip))) {
         const t0 = performance.now();
-        const starts = [...counts.keys()].filter((r) => counts.get(r) >= 2 || r === rip);
-        region = compileRegion(m, starts, tlb); compiles++;
+        const cand = [...counts.entries()].filter(([r, c]) => c >= 2 && r !== rip && !where.has(r) && jitable(getIns(m, r)))
+          .sort((x, y) => y[1] - x[1]).slice(0, maxBlocks - 1).map(([r]) => r);
+        const starts = [rip, ...cand];
+        const reg = compileRegion(m, starts, tlb, tlbCache); compiles++;
+        for (const r of starts) where.set(r, reg);
         jitMs += performance.now() - t0;
-        log(`compiled region #${compiles}: ${starts.length} blocks, ${region.size} bytes, ${(performance.now() - t0).toFixed(1)} ms`);
+        log(`compiled region #${compiles}: ${starts.length} blocks, ${reg.size} bytes, ${(performance.now() - t0).toFixed(1)} ms`);
         continue;
       }
     }
