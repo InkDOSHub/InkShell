@@ -107,6 +107,8 @@ function flagsFuncBody() {
 const LF = { fk: 17, fa: 18, fb: 19, fr: 20, fc: 21 }; // locals 1..16 = regs (param 0 = entry index)
 const RL = (r) => 1 + r;
 
+export const JCOUNT = 192; // q[24]: instructions executed in JIT code, when run({ count: true })
+let countJit = false;
 export function compileRegion(m, starts, tlbMode, tlbCache = true) {
   const blocks = starts.map((s) => { const list = []; let rip = s; for (;;) { const I = getIns(m, rip); if (!jitable(I)) break; list.push(I); if (ENDS.has(I.op) || list.length >= 64) break; rip = I.next; } return list; });
   const index = new Map(starts.map((s, i) => [s, i]));
@@ -259,6 +261,7 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
       else if (['add', 'sub', 'cmp', 'and', 'or', 'xor', 'test', 'neg', 'shl', 'shr', 'sar', 'imul2', 'imul3'].includes(op)) { need[i] = liveAll || liveCf; liveAll = false; liveCf = false; }
       else if (op === 'inc' || op === 'dec') { need[i] = liveAll || liveCf; needCf[i] = need[i]; liveAll = false; /* liveCf unchanged */ if (need[i]) liveCf = true; }
     }
+    if (countJit) { i32(0); i32(0); c.push(OP.i64load, 3); uleb(c, JCOUNT); i64(list.length); c.push(OP.i64add, OP.i64store, 3); uleb(c, JCOUNT); } // instructions run by the JIT
     let known = null; // writer kind known statically in this block
     for (let i = 0; i < list.length; i++) {
       const I = list[i], w = I.w;
@@ -454,8 +457,8 @@ function tlbFill(m, a) {
 // ---------------------------------------------------------------- driver
 // mode: 'interp' | 'jit'. When a block is entered HOT times, the not-yet-compiled blocks seen at least twice
 // (up to MAXB, hottest first) are compiled into a new region. Jumps between regions go through this loop.
-export function run(m, { mode = 'jit', tlb = false, tlbCache = true, hot = 50, maxBlocks = 128, jitOps = 'all', log = () => {} } = {}) {
-  m1Only = jitOps === 'm1';
+export function run(m, { mode = 'jit', tlb = false, tlbCache = true, hot = 50, maxBlocks = 128, jitOps = 'all', count = false, log = () => {} } = {}) {
+  m1Only = jitOps === 'm1'; countJit = count;
   const q = m.q, counts = new Map(), where = new Map(); let compiles = 0, jitMs = 0;
   while (m.exited === null) {
     const rip = q[16], region = where.get(rip);
@@ -481,7 +484,7 @@ export function run(m, { mode = 'jit', tlb = false, tlbCache = true, hot = 50, m
     if (m.blockProf) m.blockProf.set(rip, (m.blockProf.get(rip) || 0) + 1);
     if (interpBlock(m) === 'exit') break;
   }
-  return { compiles, jitMs };
+  return { compiles, jitMs, ...(count ? { jitInsns: Number(q[24]) } : {}) };
 }
 
 export function regsOf(m) {

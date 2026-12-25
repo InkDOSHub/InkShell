@@ -26,7 +26,7 @@ m.exe = (await import('node:path')).resolve(prog); m.cwd = process.cwd(); m.prof
 loadElf(m, readFileSync(prog), [prog, ...args], []);
 const t0 = performance.now();
 let st = {}, err = null;
-try { st = run(m, { mode, tlb: mem === 'tlb', hot: +(process.env.HOT || 50), jitOps: process.env.JITOPS || 'all', log: (s) => process.env.LOG && console.error(s) }); } catch (e) { err = e; }
+try { st = run(m, { mode, tlb: mem === 'tlb', hot: +(process.env.HOT || 50), jitOps: process.env.JITOPS || 'all', count: !!process.env.COUNT, log: (s) => process.env.LOG && console.error(s) }); } catch (e) { err = e; }
 const ms = performance.now() - t0;
 if (m.steplog) { (await import('node:fs')).writeFileSync(process.env.STEPOUT || 'emu.trace', m.steplog.out.join('\n') + '\n'); }
 process.stdout.write(m.out.join(''));
