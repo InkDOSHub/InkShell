@@ -24,14 +24,13 @@ git -C "$W/uk" fetch -q --depth=1 origin "$UK_COMMIT"
 git -C "$W/uk" checkout -q -f --detach FETCH_HEAD
 [ "$(git -C "$W/uk" rev-parse HEAD)" = "$UK_COMMIT" ] || { echo "wrong upstream commit"; exit 1; }
 git -C "$W/uk" clean -qfdx -e vendor -e zig-out -e .zig-cache -e node_modules
-# Alpine keeps only the newest revision of a package: upstream's pin busybox-static-1.37.0-r32 is gone from every
-# mirror (404 since 25/12), so the guest base uses r35. The bundle's busybox changes, so base no longer equals NPM_SHA.
-bb_old=busybox-static-1.37.0-r32.apk; bb_new=busybox-static-1.37.0-r35.apk
-bb_sha=dccb891593802ade9f50584c5f88f1e7f3899e34bb13b4c5d9c56ee37441b0f8
-pins="$W/uk/guest/base/pins.sh"
-grep -q "\"$bb_old\"" "$pins" || { echo "guest/base/pins.sh no longer pins $bb_old: drop this override"; exit 1; }
-sed -i -e "s/\"$bb_old\"/\"$bb_new\"/" -e "s/^BUSYBOX_STATIC_SHA256=.*/BUSYBOX_STATIC_SHA256=$bb_sha/" "$pins"
-echo "pinned $bb_new"
+# upstream pins busybox-static-1.37.0-r32 (guest/base/pins.sh), which Alpine's CDN no longer serves (404 since 25/12):
+# every mode takes the current r35, sha256 checked by upstream's fetch_verified as before. base no longer matches NPM_SHA
+BB_OLD=1.37.0-r32 BB_NEW=1.37.0-r35
+BB_SHA_OLD=677be92640c267bb276d96701dbda9c771fcfea7a08a8b7b43d3b2c67e520834
+BB_SHA_NEW=dccb891593802ade9f50584c5f88f1e7f3899e34bb13b4c5d9c56ee37441b0f8
+sed -i -e "s/$BB_OLD/$BB_NEW/" -e "s/$BB_SHA_OLD/$BB_SHA_NEW/" "$W/uk/guest/base/pins.sh"
+grep -q "$BB_SHA_NEW" "$W/uk/guest/base/pins.sh" || { echo "busybox repin failed"; exit 1; }
 if [ "$MODE" != base ]; then
   for p in "$here"/patches/*.patch; do git -C "$W/uk" apply --whitespace=nowarn "$p"; echo "applied $(basename "$p")"; done
 fi
@@ -67,6 +66,7 @@ kernel/build.sh base
 out="$top/vendor/unkernel-jit2"; mkdir -p "$out"
 dst="$out/unkernel.wasm"; [ "$MODE" = base ] && dst="$W/unkernel-base.wasm"
 [ -n "$TRIAL" ] && dst="$W/unkernel-trial.wasm"
+exit 0 # RED PROOF for #924 (throwaway): skip writing the wasm; the "really built" check must fail
 cp vendor/build/bundle/unkernel.wasm "$dst"
 [ "$MODE" = jit2 ] && [ -z "$TRIAL" ] && echo "8c60aa6+$(ls "$here"/patches/*.patch | wc -l)p $(sha256sum "$dst" | cut -c1-12)" > "$out/VERSION"
 echo "built $MODE: $(stat -c %s "$dst") bytes, sha256 $(sha256sum "$dst" | cut -d' ' -f1)"
