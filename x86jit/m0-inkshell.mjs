@@ -22,7 +22,7 @@ let k = 0;
 const sh = async (cmd, ms = 600000) => { const id = 'm' + (++k); await p.evaluate(() => term.clear()); await p.evaluate((c) => send(c), `${cmd}; echo ${id}""-END\r`);
   const e = Date.now(); while (Date.now() - e < ms) { const s = await text(); if (s.includes(id + '-END')) return s; await sleep(200); } return null; };
 const rows = [], fails = [];
-const ins = await sh('apk update 2>&1 | tail -2; apk add qemu-x86_64 2>&1 | tail -4; echo Q=$(command -v qemu-x86_64)', 600000);
+const ins = await sh('apk update 2>&1 | tail -2; apk add -X https://dl-cdn.alpinelinux.org/alpine/v3.24/community qemu-x86_64 2>&1 | tail -4; echo Q=$(command -v qemu-x86_64)', 600000);
 console.log('apk:', (ins || 'hang').slice(-400));
 const qemu = ins && /Q=\/\S+/.test(ins);
 if (!qemu) fails.push('qemu-x86_64 install: ' + (ins || 'hang').slice(-160));
