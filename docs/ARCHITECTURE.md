@@ -153,6 +153,15 @@ Measured consequences:
 - Speed against the old x86 engine on the same Python benchmark: see section 4 (M12). The cause named by M12 is compute of the emulated aarch64 busybox, not I/O or spawn.
 - V8 tiers up on its own: forcing only the top tier (`--no-liftoff`) made it slower (unkernel +19%, InkSoC +11%, [CI-Chromium 140], M12).
 
+### 3.2a x86-64 programs: qemu-x86_64 by default, x86jit opt-in (X86-M3)
+
+An x86-64 file run in the shell goes to `qemu-x86_64` (binfmt_misc, `/etc/kw-qemu`): x86 -> aarch64 -> the kernel's JIT -> WebAssembly. Opt-in since X86-M3: `x86run PROG [ARGS]` runs a static x86-64 ELF on **x86jit** (`x86jit/`, own clean-room x86-64 -> WebAssembly JIT, MIT, `docs/X86-JIT-SPEC.md`), with no ARM step:
+
+- `x86run` (overlay script) execs the bridge's guest stub `/usr/lib/inksoc/inkwasi` on the file, exactly as binfmt_misc does for `.wasm`. No new guest C code.
+- `inkwasi-module.js` sees ELF bytes instead of a WebAssembly module; `inkwasi-run.js` starts `x86-worker.js` (a Worker of its own, never reused) instead of `inkwasi-worker.js`.
+- In the Worker, x86jit runs the program in its own memory window (flat mode). `x86jit/remote.mjs` sends the file, pipe, terminal and cwd calls to the stub over the same SharedArrayBuffer channel and wire format as WebAssembly programs (x86-64 numbers; pointers copied through the stub's buffer). So the program's files and terminal are the guest Linux's. Memory, brk/mmap, FS base, clocks and exit stay inside x86jit.
+- Needs SharedArrayBuffer (cross-origin isolated page, the default). Not yet: dynamic ELFs, fork/exec, signals, threads, mmap of files. Test: `x86jit/m3-inkshell.mjs` (CI `x86-m3.yml`).
+
 ### 3.3 The older x86 JIT (InkSoC), frozen
 
 InkSoC had its own JIT: it groups hot x86 basic blocks into "regions" and emits a WebAssembly module per region once a block has run `HOT` times. Work done (CI numbers from the item rows):
