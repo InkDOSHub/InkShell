@@ -153,6 +153,17 @@ Measured consequences:
 - Speed against the old x86 engine on the same Python benchmark: see section 4 (M12). The cause named by M12 is compute of the emulated aarch64 busybox, not I/O or spawn.
 - V8 tiers up on its own: forcing only the top tier (`--no-liftoff`) made it slower (unkernel +19%, InkSoC +11%, [CI-Chromium 140], M12).
 
+### 3.2a x86-64 programs: qemu-x86_64 by default, x86jit opt-in (X86-M3)
+
+An x86-64 file run in the shell goes to `qemu-x86_64` (binfmt_misc, `/etc/kw-qemu`): x86 -> aarch64 -> the kernel's JIT -> WebAssembly. Opt-in since X86-M3: `x86run PROG [ARGS]` runs a static x86-64 ELF on **x86jit** (`x86jit/`, own clean-room x86-64 -> WebAssembly JIT, MIT, `docs/X86-JIT-SPEC.md`), with no ARM step:
+
+- `x86run` (overlay script) execs the bridge's guest stub `/usr/lib/inksoc/inkwasi` on the file, exactly as binfmt_misc does for `.wasm`. No new guest C code.
+- `inkwasi-module.js` sees ELF bytes instead of a WebAssembly module; `inkwasi-run.js` starts `x86-worker.js` (a Worker of its own, never reused) instead of `inkwasi-worker.js`.
+- In the Worker, x86jit runs the program in its own memory window (flat mode). `x86jit/remote.mjs` sends the file, pipe, terminal and cwd calls to the stub over the same SharedArrayBuffer channel and wire format as WebAssembly programs (x86-64 numbers; pointers copied through the stub's buffer). So the program's files and terminal are the guest Linux's. Memory, brk/mmap, FS base, clocks and exit stay inside x86jit.
+- Dynamic ELFs (X86-M4a): the PT_INTERP interpreter (e.g. musl's `ld-musl-x86_64.so.1`) is read through the stub from the user's x86-64 sysroot, `$X86_ROOT` (default `/usr/x86_64-alpine`, then `/`), and `LD_LIBRARY_PATH` points at its `lib` and `usr/lib`. Nothing new is served. File `mmap` is a private copy (zeroed pages filled by pread through the stub); a shared writable file mapping gets `ENODEV`, because it cannot stay in step with the file from here.
+- Spawn and exec (X86-M4b): `clone(CLONE_VM|CLONE_VFORK)`/`vfork`, as musl's `posix_spawn` and `system()` use them, run the child in place: its registers are saved, its dup2 (onto 0-2), close and chdir are recorded, and its `execve` becomes one SPAWN-FAST call (nr 1001) in the stub; then the parent goes on with the pid. A plain `execve` replaces the stub with the new program. A real `fork` (copy of the memory) gets `ENOSYS` for now.
+- Needs SharedArrayBuffer (cross-origin isolated page, the default). Not yet: fork, signals, threads, shared writable file mappings. Test: `x86jit/m3-inkshell.mjs` (CI `x86-m3.yml`).
+
 ### 3.3 The older x86 JIT (InkSoC), frozen
 
 InkSoC had its own JIT: it groups hot x86 basic blocks into "regions" and emits a WebAssembly module per region once a block has run `HOT` times. Work done (CI numbers from the item rows):

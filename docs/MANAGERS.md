@@ -12,11 +12,21 @@ COMPAT-SCORE (`tests/compat/compat.sh`, `docs/LIMITS.md`) and realbench, followi
 - Read the channel at the start of every session and before every merge: `gh api 'repos/InkDOSHub/InkShell/issues/694/comments?per_page=100&page=N'`.
 - Durable record stays where it is today: `git log` of main, `ROADMAP.md`, `docs/history/`. The channel is for coordination only.
 
+## Roles in one line each (owner 25/12)
+Each session (tab) has one kind of work, in parallel, with no overlap, so the load on each is small and the project moves faster.
+- **Manager M (also called G) = project manager:** direction, priorities, decisions, talks to the owner, merges.
+- **Sub-manager S = team manager:** turns priorities into items (briefs), hands them to workers, follows them, unblocks them, and tells M only results or decisions M must take.
+- **Workers W7, W10, W11:** one item at a time, thinking and writing (design, code, analysis).
+- **D:** the bridge to the owner's iPad.
+- **External machines = reality check:** CI (GitHub runners) for correctness, regressions and long builds; the owner's iPad for what only the real device shows. Each test has one home, never run twice in two places.
+- At most 3 sessions working at once; blocks of up to 2 h so work never stalls on the 5-hour usage window.
+
 ## Who does what
 | | Manager (M) | Sub-manager (S) |
 |---|---|---|
 | `CONTROLE:` line, `ROADMAP.md`, `docs/GERENTE.md`, `CLAUDE.md` | owns | proposes in the channel (`ASK`) |
 | Priorities, owner questions, device tests | owns | prepares the 1 command for the owner, M sends it |
+| Handing items to workers and following them | sets priorities | owns (all workers) |
 | Briefs `docs/briefs/ITEM.md`, board of #694 | reviews | owns |
 | Measurement before an item (CI run of an existing test, read-only scans) | yes | yes |
 | Implementing an item | yes | only an item M gave it (`[M→S] CLAIM ITEM`) |

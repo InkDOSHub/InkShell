@@ -50,7 +50,7 @@ async function mirrored(srv, id, stub, name) {
 async function compileFile(srv, id, bytes, name) {
   srv.stats.received++;
   try {
-    const stub = stubOf(bytes);
+    const stub = isElf(bytes) ? null : stubOf(bytes);
     if (stub) return await mirrored(srv, id, stub, name);
     const e = await compileEntry(bytes, 'uk:' + id);
     remember(srv, id, e);
@@ -101,8 +101,13 @@ export async function findModule(srv, prog, hello, link, reader) {
   return e;
 }
 
-/** A compiled program: its Module, the key/slot wasi.js uses and, for a JS program, its bytes. */
+/** X86-M3: an x86-64 ELF that the stub sent (`x86run PROG`; binfmt_misc still gives x86 files to qemu-x86_64). */
+const isElf = (b) => b.length > 64 && b[0] === 0x7f && b[1] === 0x45 && b[2] === 0x4c && b[3] === 0x46;
+
+/** A compiled program: its Module, the key/slot wasi.js uses and, for a JS program, its bytes; for an ELF, its bytes
+ *  (elf: x86-worker.js runs it with x86jit). */
 export async function compileEntry(bytes, key) {
+  if (isElf(bytes)) return { module: null, key, slot: null, js: null, elf: bytes };
   const module = await WebAssembly.compile(bytes);
   const k = KNOWN[fastKey(bytes)];
   // a JS program (inkvideo: only a custom section naming it) runs as JS in the Worker: it needs its bytes

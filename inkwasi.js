@@ -17,10 +17,10 @@
 // program), inkwasi-run.js and inkwasi-sw.js (its Worker, with and without shared memory), inkwasi-prof.js (measuring).
 import { runBusybox } from './inkwasi-busybox.js?v=2';
 import { Link, Reader } from './inkwasi-link.js?v=2';
-import { findModule, fromMirror, kept, stubOf } from './inkwasi-module.js?v=5';
+import { findModule, fromMirror, kept, stubOf } from './inkwasi-module.js?v=6';
 import { profStart } from './inkwasi-prof.js?v=1';
-import { Program } from './inkwasi-program.js?v=6';
-import { isNode } from './inkwasi-run.js?v=4';
+import { Program } from './inkwasi-program.js?v=10';
+import { isNode } from './inkwasi-run.js?v=8';
 import { listenServiceWorker } from './inkwasi-sw.js?v=5';
 
 export const INKWASI_PORT = 1031;
@@ -124,7 +124,8 @@ async function startProgram(srv, prog, hello, e) {
     info: hello.info,
     key: e.key,
     module: e.module,
-    bytes: e.js ? e.js.slice() : null,
+    bytes: e.js ? e.js.slice() : e.elf || null,
+    x86: !!e.elf, // X86-M3: x86-worker.js, not inkwasi-worker.js
     slot: e.slot ? { ptr: e.slot.ptr, lit: e.slot.lit } : null,
     base: hello.base,
     size: hello.size,
