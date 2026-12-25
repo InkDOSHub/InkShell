@@ -42,10 +42,21 @@ A jump between modules costs 7.5-16.4 ns. Ceiling if every full-region exit went
 - Module bytes per program, cap 16 vs 24 vs 32.
 - Kept set: test, tidy, plus the full 8 if any served file changes (the jit2 wasm does).
 
+## Speed target per row (warm time vs cap 16, same slot, `jittail=0`, smaller is better)
+
+| row | target | why |
+|---|---|---|
+| python3 | at least -3%, outside the run-to-run range | largest full-region row (8.31/1000) |
+| sh loop | at least -2%, outside the range | second row (3.26/1000) |
+| gzip, gb | no worse than the range | few full-region exits; guards against code-size loss |
+| realbench total | no worse than the range | the whole-system check that 12 seats did not pass |
+| module bytes | under +25% | upstream's loss |
+
 ## Done when
 - Go: python3 or sh warm time falls by more than the run-to-run range in both browsers, realbench is not worse, module bytes rise less
   than 25%, fuzz 0 differences. Then the knob ships off by default, and a later item asks the owner about the default.
 - No-go: the same numbers in a short note in `docs/JIT2-JUMPS.md` and no engine change merged. A clear no-go is a finished item.
+- After a go in CI: iPad numbers through D (realbench and python3, cap 16 vs the best cap), only with the owner's go in D's tab.
 - Every number carries its CI run id. Ends with `=== SUMMARY ===` in each new test script.
 
 ## Risks
