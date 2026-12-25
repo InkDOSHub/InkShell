@@ -24,6 +24,14 @@ git -C "$W/uk" fetch -q --depth=1 origin "$UK_COMMIT"
 git -C "$W/uk" checkout -q -f --detach FETCH_HEAD
 [ "$(git -C "$W/uk" rev-parse HEAD)" = "$UK_COMMIT" ] || { echo "wrong upstream commit"; exit 1; }
 git -C "$W/uk" clean -qfdx -e vendor -e zig-out -e .zig-cache -e node_modules
+# Alpine keeps only the newest revision of a package: upstream's pin busybox-static-1.37.0-r32 is gone from every
+# mirror (404 since 25/12), so the guest base uses r35. The bundle's busybox changes, so base no longer equals NPM_SHA.
+bb_old=busybox-static-1.37.0-r32.apk; bb_new=busybox-static-1.37.0-r35.apk
+bb_sha=dccb891593802ade9f50584c5f88f1e7f3899e34bb13b4c5d9c56ee37441b0f8
+pins="$W/uk/guest/base/pins.sh"
+grep -q "\"$bb_old\"" "$pins" || { echo "guest/base/pins.sh no longer pins $bb_old: drop this override"; exit 1; }
+sed -i -e "s/\"$bb_old\"/\"$bb_new\"/" -e "s/^BUSYBOX_STATIC_SHA256=.*/BUSYBOX_STATIC_SHA256=$bb_sha/" "$pins"
+echo "pinned $bb_new"
 if [ "$MODE" != base ]; then
   for p in "$here"/patches/*.patch; do git -C "$W/uk" apply --whitespace=nowarn "$p"; echo "applied $(basename "$p")"; done
 fi

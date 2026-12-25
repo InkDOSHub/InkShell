@@ -1,6 +1,6 @@
 name: JIT-BUILD unkernel bundle from upstream source (base = vendored commit, jit2 = + tools/jit2/patches)
-# Item JIT-BUILD (manager 21/12): tools/jit2/build.sh, the steps of upstream's release.yml. base must give the npm package's
-# unkernel.wasm (upstream builds are reproducible); jit2 is the page's engine; stats is jit2 with the engine's
+# Item JIT-BUILD (manager 21/12): tools/jit2/build.sh, the steps of upstream's release.yml. base gave the npm package's
+# unkernel.wasm until Alpine dropped busybox r32 (25/12, see build.sh); jit2 is the page's engine; stats is jit2 with the engine's
 # counters, for JIT-HOPS measurements only. The bundles are kept as artifacts.
 on:
   push:
@@ -46,10 +46,25 @@ jobs:
             .jit2-work/uk/vendor/src/linux-wasm-kernel
           key: jit2-tools-8c60aa6-v1
       - name: build ${{ matrix.mode }}
-        run: |
-          start=$(date +%s)
+        run: | # pipefail: without it the step took tail's exit code and a failed build was green (25/12, curl 404)
+          set -o pipefail
+          start=$(date +%s); rm -f .jit2-work/unkernel-*.wasm
           tools/jit2/build.sh ${{ matrix.mode }} 2>&1 | tee build.log | grep -vE '^\s+(CC|AR|LD|AS|GEN|HOSTCC|UPD|CHK|SYNC|WRAP|MKELF|OBJCOPY|LINK)\b' | tail -400
-          echo "build seconds: $(( $(date +%s) - start ))"
+          echo "build seconds: $(( $(date +%s) - start ))"; touch -d "@$start" .build-start
+      - name: check the build output is new
+        run: |
+          case "${{ matrix.mode }}" in base) f=.jit2-work/unkernel-base.wasm;; jit2) f=vendor/unkernel-jit2/unkernel.wasm;;
+            stats|trialstats) f=.jit2-work/unkernel-stats.wasm;; trial) f=.jit2-work/unkernel-trial.wasm;; esac
+          [ -s "$f" ] || { echo "FAIL: no $f"; exit 1; }
+          [ "$f" -nt .build-start ] || { echo "FAIL: $f is older than the build (from checkout, not built)"; exit 1; }
+          sha=$(sha256sum "$f" | cut -d' ' -f1); echo "$f: $(stat -c %s "$f") bytes, sha256 $sha"
+          if [ "${{ matrix.mode }}" = jit2 ]; then # a changed tools/jit2 must give another bundle than main's
+            git fetch -q --depth=1 origin main
+            main=$(git show FETCH_HEAD:vendor/unkernel-jit2/unkernel.wasm | sha256sum | cut -d' ' -f1)
+            if ! git diff --quiet FETCH_HEAD HEAD -- tools/jit2 && [ "$sha" = "$main" ]; then
+              echo "FAIL: tools/jit2 differs from main but the bundle equals main's ($main)"; exit 1; fi
+          fi
+          echo "OK: new build output"
       - name: Save wasm-ld, downloads, kernel tree
         if: always() && matrix.mode == 'base'
         uses: actions/cache/save@v4
