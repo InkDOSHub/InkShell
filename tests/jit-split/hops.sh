@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Item JIT-HOPS: runs the counting engine (tools/jit2/build.sh stats) in the engine's own Node CLI on three programs at size 1
+# Item JIT-HOPS: runs the counting engine (tools/jit2/build.sh stats) in the engine's own Node CLI on four programs (JIT2-WHERE
+# added the Game Boy Advance one) at size 1
 # and size 3, three times; hops.py then prints jumps per 1000 guest instructions for the warm part (size 3 - size 1).
 #   hops.sh DIR     DIR as hops-prep.sh leaves it, plus stats.wasm.  Needs Node 24.
 #                   ARGS='kwemu.seats=12' adds words to the kernel command line.
@@ -14,5 +15,6 @@ for r in a b c; do
   job sh1-$r 'env N=25000 sh /tmp/loop.sh'; job sh3-$r 'env N=75000 sh /tmp/loop.sh'
   job gz1-$r 'sh -c "gzip -6 -n -c /tmp/c4 | cksum"'; job gz3-$r 'sh -c "gzip -6 -n -c /tmp/c4 /tmp/c4 /tmp/c4 | cksum"'
   job py1-$r 'python3 /tmp/w5.py 1'; job py3-$r 'python3 /tmp/w5.py 3'
+  job gb1-$r '/tmp/lrhost /usr/lib/libretro/mgba_libretro.so /tmp/gba.rom 400'; job gb3-$r '/tmp/lrhost /usr/lib/libretro/mgba_libretro.so /tmp/gba.rom 1200'
 done
 python3 "$here/hops.py"

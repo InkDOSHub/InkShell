@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # Everything tests/jit-split/hops.sh needs, in DIR: the engine's Node CLI patched to print kwemu's words, and d.ext4 (an Alpine
 # aarch64 root with the three programs). The counting engine itself (DIR/stats.wasm) comes from jit-build.yml, modes=["stats"].
-#   hops-prep.sh DIR     needs npm, curl, mke2fs; no root, no emulation (apk.static only unpacks the aarch64 packages)
+#   hops-prep.sh DIR     needs npm, curl, mke2fs, clang + lld (lrhost for aarch64 musl); no root, no emulation (apk.static
+#                        only unpacks the aarch64 packages). JIT2-WHERE added the Game Boy Advance program of RAW-SET (mGBA core,
+#                        tests/raw-set/lrhost.c, the same homebrew ROM).
 set -euo pipefail
+here="$(cd "$(dirname "$0")/.." && pwd)"
 mkdir -p "$1"; cd "$1"
 REPO=https://dl-cdn.alpinelinux.org/alpine/v3.24
 rm -rf npm root t; mkdir -p npm root/etc/apk t
@@ -15,9 +18,14 @@ curl -fsSL "$REPO/main/$arch/apk-tools-static-$(pkg "$arch" apk-tools-static).ap
 # --allow-untrusted: only this throw-away test root, over https from Alpine's own server
 user=; [ "$(id -u)" = 0 ] || user=--usermode
 t/sbin/apk.static add -q --arch aarch64 --root root --initdb --no-scripts $user --allow-untrusted -X "$REPO/main" \
-  alpine-baselayout busybox busybox-binsh gzip python3
+  -X "$REPO/community" alpine-baselayout busybox busybox-binsh gzip python3 libretro-mgba musl-dev
 for a in sh mount poweroff env cksum time; do [ -e root/bin/$a ] || [ -L root/bin/$a ] || ln -s /bin/busybox root/bin/$a; done
 mkdir -p root/tmp root/proc root/mnt root/dev
+clang --target=aarch64-linux-musl -nostdinc -isystem root/usr/include -O2 -Wall -c -o t/lrhost.o "$here/raw-set/lrhost.c"
+ld.lld -s -o root/tmp/lrhost --dynamic-linker /lib/ld-musl-aarch64.so.1 root/usr/lib/crt1.o root/usr/lib/crti.o t/lrhost.o \
+  -Lroot/usr/lib -lc root/usr/lib/crtn.o
+curl -fsSL -o root/tmp/gba.rom https://hh3.gbdev.io/static/database-gba/entries/breadmakesyoufull_gbadev-containers/files/gbadev-containers_jam.gba
+echo "d33fcfe3cdf70316550e7b29a4caa16c2104c6fd8fa6ecc31752a702210b7438  root/tmp/gba.rom" | sha256sum -c
 cat > root/tmp/loop.sh <<'L'
 i=0; s=0; w=
 while [ $i -lt $N ]; do
