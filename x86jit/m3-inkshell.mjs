@@ -1,6 +1,7 @@
 // X86-M3 smallest proof: static x86-64 ELFs typed in the InkShell shell run on x86jit (x86run -> inkwasi stub ->
 // x86-worker.js), not qemu. Boots InkShell (unkernel) in the browser, copies hello and the sum_* ELFs into /tmp,
 // checks output, exit status, a pipe and a file redirect, and times sum_reg/sum_call at N = 1e9 (compare M0 qemu).
+// X86-M4a adds dynamic ELFs (PT_INTERP: musl's ld from a sysroot in /tmp, a library mmapped through the stub).
 // Ends with === SUMMARY ===.   usage: BROWSER=webkit|chromium node x86jit/m3-inkshell.mjs   (from the repository root)
 import http from 'node:http';
 import fs from 'node:fs';
@@ -114,6 +115,66 @@ check(
   await sh('x86run /tmp/hello > /tmp/h.txt; echo L=$(wc -l < /tmp/h.txt) H=$(head -c 5 /tmp/h.txt)', 120000),
   /L=2 H=hello/,
 );
+// X86-M4a: dynamic ELFs. The interpreter (musl's ld-musl-x86_64.so.1, MIT, from the runner's musl package) and a test
+// library go into a sysroot the test makes (the user's own, via apk, on a real device); the page serves nothing new.
+const LD = process.env.X86_LD || '/lib/ld-musl-x86_64.so.1',
+  dynStart = [];
+if (!fs.existsSync(LD)) check('M4a: musl interpreter on the runner', null, /x/, `${LD} missing (apt-get install musl)`);
+else {
+  const put = [
+    ['/tmp/hello-dyn', 'x86jit/tests/bin/hello-dyn'],
+    ['/tmp/hello-lib', 'x86jit/tests/bin/hello-lib'],
+    ['/tmp/x86root/lib/ld-musl-x86_64.so.1', LD],
+    ['/tmp/x86root/lib/libm4.so', 'x86jit/tests/bin/libm4.so'],
+  ];
+  for (const [name, f] of put)
+    await p.evaluate(
+      ([name, b64]) => {
+        const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+        // biome-ignore lint/correctness/noUndeclaredVariables: w is the page's unkernel worker
+        w.postMessage({ type: 'put', name, file: new File([bytes], 'x') });
+      },
+      [name, fs.readFileSync(f).toString('base64')],
+    );
+  const total = put.reduce((n, [, f]) => n + fs.statSync(f).size, 0);
+  await sh(
+    `while [ "$(cat ${put.map((x) => x[0]).join(' ')} 2>/dev/null | wc -c)" != ${total} ]; do sleep 1; done; chmod +x /tmp/hello-dyn /tmp/hello-lib`,
+    120000,
+  );
+  check(
+    'M4a: no sysroot = clear message, exit 134',
+    await sh('X86_ROOT=/nonexistent x86run /tmp/hello-dyn; echo C=$?', 120000),
+    /needs \/lib\/ld-musl-x86_64\.so\.1[\s\S]*C=134/,
+  );
+  check(
+    'M4a: hello-dyn (PIE + ld-musl): argv + cwd + exit 0',
+    await sh(`cd /tmp && X86_ROOT=/tmp/x86root x86run /tmp/hello-dyn a 'b c'; echo C=$?`, 120000),
+    /hello-dyn argc=3 \[a\] \[b c\]\s*\ncwd: \/tmp\s*\nC=0/,
+  );
+  check(
+    'M4a: hello-lib (libm4.so mmapped through the stub)',
+    await sh('X86_ROOT=/tmp/x86root x86run /tmp/hello-lib; echo C=$?', 120000),
+    /libm4\.so: sum 1\.\.1000 = 500500\s*\nC=0/,
+  );
+  check(
+    'M4a: dynamic | cat',
+    await sh('X86_ROOT=/tmp/x86root x86run /tmp/hello-dyn x | cat; echo P=done', 120000),
+    /hello-dyn argc=2 \[x\][\s\S]*P=done/,
+  );
+  for (const [t, cmd] of [
+    ['static hello', 'x86run /tmp/hello'],
+    ['hello-dyn', 'X86_ROOT=/tmp/x86root x86run /tmp/hello-dyn'],
+    ['hello-lib', 'X86_ROOT=/tmp/x86root x86run /tmp/hello-lib'],
+  ]) {
+    let best = 1e9;
+    for (let i = 0; i < 3; i++) {
+      const a = Date.now();
+      await sh(`${cmd} > /dev/null`, 120000);
+      best = Math.min(best, Date.now() - a);
+    }
+    dynStart.push([t, best]);
+  }
+}
 let base = 0;
 for (let i = 0; i < 3; i++) {
   const a = Date.now();
@@ -140,6 +201,13 @@ console.log(
     '| test | ins/iter | ms | MIPS |\n|---|---|---|---|\n' +
     speed.join('\n'),
 );
+if (dynStart.length)
+  console.log(
+    'start time, best of 3, incl. the shell round trip (ms, lower = better; minus ' +
+      base +
+      ' ms for `true`)\n| program | ms | minus true |\n|---|---|---|\n' +
+      dynStart.map(([t, ms]) => `| ${t} | ${ms} | ${ms - base} |`).join('\n'),
+  );
 console.log(fails.length ? 'FAIL: ' + fails.join(' / ') : 'OK');
 await b.close();
 srv.close();

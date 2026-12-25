@@ -30,6 +30,7 @@ import {
   makeMachine,
   lin,
   loadElf,
+  elfInterp,
   decode,
   getIns,
   resetCaches,
@@ -39,8 +40,20 @@ import {
   flagsOf,
   ENDS,
   exportFiles,
-} from './x86.mjs?v=7'; // ?v= busts browser/CDN caches; bump when x86.mjs changes
-export { exportFiles, BASE, makeMachine, loadElf, decode, resetCaches, interpBlock, doSyscall, rflags, flagsOf };
+} from './x86.mjs?v=8'; // ?v= busts browser/CDN caches; bump when x86.mjs changes
+export {
+  exportFiles,
+  BASE,
+  makeMachine,
+  loadElf,
+  elfInterp,
+  decode,
+  resetCaches,
+  interpBlock,
+  doSyscall,
+  rflags,
+  flagsOf,
+};
 
 // The JIT translates the M1 subset; anything else ends the block and runs in the interpreter.
 const JOPS = new Set([

@@ -6,11 +6,12 @@
 // is put at base + 0 and inputs after it; pointer arguments become base + offset. Big reads/writes are cut to `size`
 // (a short read/write is legal; libc loops).
 //   m.remote = remoteBackend(sys, base, size)   with sys(nr, a, data, outLen) -> { r, out } (inkwasi-worker's sys1)
-import { lin } from './x86.mjs?v=7';
+import { lin } from './x86.mjs?v=8';
 
 const AT_FDCWD = -100,
   ENOSYS = -38,
-  ENOTTY = -25;
+  ENOTTY = -25,
+  ENODEV = -19;
 const enc = new TextEncoder();
 const sx = (v) => Number(BigInt.asIntN(64, v)); // a register as a signed number
 const sx32 = (v) => Number(BigInt.asIntN(32, v & 0xffffffffn));
@@ -211,7 +212,7 @@ export function remoteBackend(sys, base, size) {
     }
   }
 
-  return function remote(m, nr, A) {
+  const remote = function remote(m, nr, A) {
     const a = A.map(sx),
       fd = sx32(A[0]);
     switch (nr) {
@@ -303,4 +304,49 @@ export function remoteBackend(sys, base, size) {
         return remoteB(m, nr, A);
     }
   };
+  // X86-M4: mmap of a file = x86jit's zeroed pages filled by pread through the stub (a private copy).
+  // A shared writable mapping cannot stay in step with the file from here: ENODEV.
+  remote.mmapFile = (m, fd, off, n, at, prot, flags) => {
+    if ((flags & 3) === 1 && prot & 2) return ENODEV;
+    for (let done = 0; done < n; ) {
+      const r = readInto(m, 17, fd, at + BigInt(done), n - done, off + done);
+      if (r < 0) return done ? 0 : r;
+      if (r === 0) break; // past the end of the file: the rest stays zero
+      done += r;
+    }
+    return 0;
+  };
+  // the whole of a guest file (the interpreter of a dynamic ELF), or a negative errno
+  remote.readFile = (path) => {
+    const { d, at } = pack(0, enc.encode(path + '\0')),
+      fd = call(257, [AT_FDCWD, at[0], 0x80000, 0], d).r; // O_RDONLY|O_CLOEXEC
+    if (fd < 0) return fd;
+    const parts = [];
+    let size = 0,
+      err = 0;
+    for (;;) {
+      const rep = call(17, [fd, base, CH, size], null, CH);
+      if (rep.r < 0) {
+        err = rep.r;
+        break;
+      }
+      if (rep.r === 0 || !rep.out) break;
+      parts.push(rep.out.slice(0, rep.r));
+      size += rep.r;
+      if (size > 64 << 20) {
+        err = -27;
+        break;
+      } // EFBIG
+    }
+    plain(3, [fd]);
+    if (err) return err;
+    const b = new Uint8Array(size);
+    let o = 0;
+    for (const p of parts) {
+      b.set(p, o);
+      o += p.length;
+    }
+    return b;
+  };
+  return remote;
 }

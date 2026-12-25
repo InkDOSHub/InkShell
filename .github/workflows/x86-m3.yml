@@ -1,6 +1,6 @@
 name: X86-M3 x86run in the InkShell shell (Chromium + WebKit)
 # Item X86-M3: static x86-64 ELFs typed in the InkShell shell run on x86jit (x86run -> inkwasi stub -> x86-worker.js),
-# with qemu-x86_64 still the default. Also the remote backend's quick Node check (fake stub) and the insn diff tests.
+# with qemu-x86_64 still the default. X86-M4a: dynamic ELFs (PT_INTERP, a library mmapped through the stub). Also the remote backend's quick Node check (fake stub) and the insn diff tests.
 on:
   workflow_dispatch:
   push:
@@ -20,6 +20,8 @@ jobs:
         with: { node-version: 24 }
       - name: overlay.tar is current
         run: mkdir -p $RUNNER_TEMP/ov && tar -xf overlay.tar -C $RUNNER_TEMP/ov && cmp $RUNNER_TEMP/ov/usr/local/bin/x86run overlay/usr/local/bin/x86run && cmp $RUNNER_TEMP/ov/usr/local/sbin/inksoc-uk-setup overlay/usr/local/sbin/inksoc-uk-setup && echo "overlay.tar is current"
+      - name: musl's x86-64 interpreter for the dynamic ELF checks (X86-M4a; MIT, the user's sysroot on a device)
+        run: sudo apt-get install -y -q musl && ls -l /lib/ld-musl-x86_64.so.1
       - name: remote backend (fake stub) + insn diff tests in Node (chromium leg only)
         if: matrix.browser == 'chromium'
         timeout-minutes: 15
@@ -37,4 +39,4 @@ jobs:
       - name: Summary
         if: always()
         run: cat node.log m3.log 2>/dev/null | sed -n '/^[|]/p;/=== SUMMARY ===/,$p;/^FAIL\|^OK/p' | tee -a "$GITHUB_STEP_SUMMARY"
-# rerun 2026-12-25T19:46:00Z (X86-M3 first proof, YAML fix)
+# rerun 2026-12-25T20:00:00Z (X86-M4a dynamic ELFs)
