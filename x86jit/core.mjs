@@ -8,7 +8,7 @@
 // Flags are lazy: (fk kind, fa, fb, fr result, fc carry-in for inc/dec).
 
 import { BASE, WIN, WIN_SIZE, TLB, TLB_N, K_ADD, K_SUB, K_LOGIC, K_INC, K_DEC, K_EXPL, K_SHL, K_SHR, K_SAR, K_ADC, K_SBB, K_MUL, XMM, RNAMES, makeMachine, lin, loadElf, decode, getIns,
-  resetCaches, interpBlock, doSyscall, rflags, flagsOf, ENDS, exportFiles } from './x86.mjs?v=5'; // ?v= busts browser/CDN caches; bump when x86.mjs changes
+  resetCaches, interpBlock, doSyscall, rflags, flagsOf, ENDS, exportFiles } from './x86.mjs?v=6'; // ?v= busts browser/CDN caches; bump when x86.mjs changes
 export { exportFiles, BASE, makeMachine, loadElf, decode, resetCaches, interpBlock, doSyscall, rflags, flagsOf };
 
 // The JIT translates the M1 subset; anything else ends the block and runs in the interpreter.
@@ -128,6 +128,7 @@ const LOOPS = !globalThis.process?.env?.NOLOOPS; // direct wasm loops for self-l
 const BLOCKC = !!globalThis.process?.env?.BLOCKC, BLOCKC_N = +(globalThis.process?.env?.BLOCKCN || 4); // block-local TLB page cache for bases used BLOCKC_N+ times
 const ZX = !globalThis.process?.env?.NOZX;
 const ZX_CLEAR = new Set(['push', 'pop', 'call', 'ret', 'callr', 'jmpr', 'syscall', 'shl', 'shr', 'sar', 'rol', 'ror']);
+const INLINE_MAX = +(globalThis.process?.env?.INLINE ?? 8); // max callee length for call inlining (0 = off)
 const BUDGET = +(globalThis.process?.env?.BUDGET || 1 << 20);
 const TLBINL = +(globalThis.process?.env?.TLBINL ?? 2); // 0: tlbf helper; 1: full inline check; 2: inline aligned hit + helper
 const CACHE_SLOTS = new Set((globalThis.process?.env?.CSLOTS ?? '').split(',').filter(Boolean).map(Number)); // page cache kept in big regions too (rsp)
@@ -142,7 +143,12 @@ export const JCOUNT = 192; // q[24]: instructions executed in JIT code, when run
 let countJit = false;
 export function compileRegion(m, starts, tlbMode, tlbCache = true) {
   if (FALL) starts = [...starts].sort((x, y) => (x < y ? -1 : x > y ? 1 : 0)); // address order: a jump to the next block falls through
-  const blocks = starts.map((s) => { const list = []; let rip = s, nj = 0; for (;;) { const I = getIns(m, rip); if (!jitable(I)) break; list.push(I); if (I.op === 'jcc') nj++; if ((ENDS.has(I.op) && !(I.op === 'jcc' && nj <= SUPER)) || list.length >= 64) break; rip = I.next; } return list; });
+  // a direct call to a short leaf (straight code ending in ret) is inlined: call pushes as usual, the callee's code
+  // follows, and its ret checks the popped address against the call's return address (match: straight on)
+  const leaf = (t) => { const L = []; let r = t; for (let n = 0; n < INLINE_MAX; n++) { const I = getIns(m, r); if (!jitable(I)) return null; L.push(I); if (I.op === 'ret') return L; if (ENDS.has(I.op)) return null; r = I.next; } return null; };
+  const blocks = starts.map((s) => { const list = []; let rip = s, nj = 0; for (;;) { const I = getIns(m, rip); if (!jitable(I)) break;
+    if (I.op === 'call' && INLINE_MAX && list.length < 48) { const L = leaf(I.target); if (L) { list.push({ ...I, inl: true }, ...L.slice(0, -1), { ...L[L.length - 1], inlRet: I.next }); break; } }
+    list.push(I); if (I.op === 'jcc') nj++; if ((ENDS.has(I.op) && !(I.op === 'jcc' && nj <= SUPER)) || list.length >= 64) break; rip = I.next; } return list; });
   const index = new Map(starts.map((s, i) => [s, i]));
   const N = blocks.length;
   if (tlbCache === 'auto') tlbCache = N <= 64; // the page cache keeps 34 locals live: a win in small loops, a loss in big regions
@@ -294,9 +300,11 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
     for (;;) {
       const L = blocks[seq[seq.length - 1]], I = L[L.length - 1];
       if (!I) return null;
+      const fall = I.inlRet !== undefined ? I.inlRet : I.next;
       if ((I.op === 'jcc' || I.op === 'jmp') && I.target === starts[k]) return seq;
-      if (I.op !== 'jcc' || seq.length >= 3) return null;
-      const nx = index.get(I.next); if (nx === undefined || seq.includes(nx)) return null;
+      if (I.inlRet !== undefined && I.inlRet === starts[k]) return seq;
+      if ((I.op !== 'jcc' && I.inlRet === undefined) || seq.length >= 3) return null;
+      const nx = index.get(fall); if (nx === undefined || seq.includes(nx)) return null;
       seq.push(nx);
     }
   };
@@ -426,8 +434,13 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
           if (i === list.length - 1) goStatic(k, I.next, true); // else fall through into the rest of the superblock
           break;
         case 'jmp': goStatic(k, I.target, true); break;
-        case 'call': { const v = t64(); i64(I.next); s(v); g(RL(4)); i64(8); c.push(OP.i64sub); s(RL(4)); memOp({ k: 'm', base: 4, idx: -1, sc: 1, disp: 0n }, 8, 'st', v); goStatic(k, I.target); break; }
-        case 'ret': { const v = t64(); memOp({ k: 'm', base: 4, idx: -1, sc: 1, disp: 0n }, 8, 'ld'); s(v); g(RL(4)); i64(8); c.push(OP.i64add); s(RL(4)); goDynamic(k, v); break; }
+        case 'call': { const v = t64(); i64(I.next); s(v); g(RL(4)); i64(8); c.push(OP.i64sub); s(RL(4)); memOp({ k: 'm', base: 4, idx: -1, sc: 1, disp: 0n }, 8, 'st', v); if (!I.inl) goStatic(k, I.target); break; }
+        case 'ret': {
+          const v = t64(); memOp({ k: 'm', base: 4, idx: -1, sc: 1, disp: 0n }, 8, 'ld'); s(v); g(RL(4)); i64(8); c.push(OP.i64add); s(RL(4));
+          if (I.inlRet !== undefined) { g(v); i64(I.inlRet); c.push(OP.i64ne, OP.if, 0x40); depth++; goDynamic(k, v); depth--; c.push(OP.end); goStatic(k, I.inlRet, true); }
+          else goDynamic(k, v);
+          break;
+        }
         case 'syscall': i64(I.next); s(NRIP); i32(1); s(REASON); c.push(OP.br); uleb(c, depthX(k)); break;
         case 'movzx': case 'movsx': {
           const v = t64(); read(I.s, I.sw);

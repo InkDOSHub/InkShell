@@ -17,7 +17,7 @@ function go() {
   document.getElementById('go').disabled = true;
   log(navigator.userAgent);
   const modes = document.getElementById('flat').checked ? ['tlb', 'flat'] : ['tlb'];
-  const w = new Worker(new URL('./7zip-worker.mjs?v=5', import.meta.url), { type: 'module' });
+  const w = new Worker(new URL('./7zip-worker.mjs?v=6', import.meta.url), { type: 'module' });
   w.onerror = (e) => log('ERROR worker: ' + (e.message || e));
   w.onmessage = async ({ data }) => {
     if (data.log !== undefined) { log(data.log); return; }

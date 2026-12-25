@@ -67,3 +67,11 @@ Merged regions are capped at 256 blocks: with 1024, Chromium's tab crashed in `b
 cache, other hot thresholds. Knobs for experiments: env NOLOOPS, NOLIVEX, NOZX, TLBINL=0|1|2, BLOCKC=1, SUPER=n,
 BUDGET=n. `m.runStats` and `m.jitProf` (per-block counters, `jitProfile`) show where time goes; in `b`, the CPU
 frequency loop is ~12% of the instructions and does not count in the rating.
+
+### Call/ret (X86-NEXT)
+
+Direct calls to a short leaf (straight code of up to 8 instructions ending in `ret`) are inlined into the caller's
+block: the call pushes as usual, the leaf's code follows, and its `ret` compares the popped address with the call's
+return address (equal: straight on, which also lets the loop become a direct wasm loop; else the dynamic dispatch).
+Node: sum_call TLB 1389 -> 2656 MIPS, flat 2836 -> 6533; 7zzs b TLB 853 -> 821 (inside Node's noise). Switch: env
+INLINE=0 (or 7zip.html?env=INLINE=0). The deciding numbers are in the x86jit.yml CI run (A/B steps).

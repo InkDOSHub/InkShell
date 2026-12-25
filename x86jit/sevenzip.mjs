@@ -1,6 +1,6 @@
 // 7-Zip test suite for the x86-64 front end: runs the official static `7zzs` (x86-64 Linux) on an in-memory
 // file system and checks it against stored native results. Used by 7zip.html (in a worker) and tests/7zip-node.mjs.
-import { makeMachine, loadElf, run, resetCaches, exportFiles } from './core.mjs?v=5'; // bump ?v= when core.mjs or x86.mjs changes
+import { makeMachine, loadElf, run, resetCaches, exportFiles } from './core.mjs?v=6'; // bump ?v= when core.mjs or x86.mjs changes
 
 // Native numbers, measured on the x86 work machine (7-Zip 25.01 7zzs, same generated input and mtime).
 export const NATIVE = {

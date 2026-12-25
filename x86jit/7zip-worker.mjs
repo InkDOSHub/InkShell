@@ -6,7 +6,7 @@ onmessage = async (e) => {
   try {
     // debug switches from the page URL (?env=NAME=1,NAME2=3) reach core.mjs as process.env, read when it loads
     const env = e.data.env || {}; if (Object.keys(env).length) { globalThis.process = { env }; log('env ' + JSON.stringify(env)); }
-    const { suite, table, NATIVE } = await import('./sevenzip.mjs?v=5');
+    const { suite, table, NATIVE } = await import('./sevenzip.mjs?v=6');
     log('fetching 7zzs ...');
     const bin = new Uint8Array(await (await get('third_party/7zip/7zzs')).arrayBuffer());
     log(`7zzs: ${bin.length} bytes`);

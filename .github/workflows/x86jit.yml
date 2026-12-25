@@ -22,11 +22,24 @@ jobs:
         timeout-minutes: 15
         env: { BROWSER: '${{ matrix.browser }}' }
         run: cd x86jit && timeout 800 xvfb-run -a node chromium.mjs 2>&1 | tee ../x86.log
+      - name: 7zip.html A/B (${{ matrix.browser }}; default vs INLINE=0)
+        timeout-minutes: 20
+        env: { BROWSER: '${{ matrix.browser }}', PAGE: 7zip.html }
+        run: |
+          cd x86jit && timeout 500 xvfb-run -a node chromium.mjs 2>&1 | grep -v '^RESULT' | tee ../7zip.log
+          QUERY='&env=INLINE=0' timeout 500 xvfb-run -a node chromium.mjs 2>&1 | grep -v '^RESULT' | sed 's/^|/| INLINE=0/' | tee -a ../7zip.log
+      - name: insn diff tests + M1 bench A/B in Node (chromium leg only)
+        if: matrix.browser == 'chromium'
+        timeout-minutes: 15
+        run: |
+          cd x86jit && timeout 600 node tests/run-insn.mjs 2>&1 | tail -4 | tee ../node.log
+          timeout 300 node bench-node.mjs 2>&1 | grep '^|\|^OK\|FAIL' | tee -a ../node.log
+          INLINE=0 timeout 300 node bench-node.mjs 2>&1 | grep '^|' | sed 's/^|/| INLINE=0/' | tee -a ../node.log
       - name: M0 qemu-x86_64 in InkShell (${{ matrix.browser }})
         timeout-minutes: 40
         env: { BROWSER: '${{ matrix.browser }}' }
         run: timeout 2300 xvfb-run -a node x86jit/m0-inkshell.mjs 2>&1 | tee m0.log
       - name: Summary
         if: always()
-        run: cat x86.log m0.log 2>/dev/null | sed -n '/^[|]/p;/=== SUMMARY ===/,$p' | tee -a "$GITHUB_STEP_SUMMARY"
-# rerun 2026-12-25T15:21:38Z
+        run: cat x86.log 7zip.log node.log m0.log 2>/dev/null | sed -n '/^[|]/p;/=== SUMMARY ===/,$p' | tee -a "$GITHUB_STEP_SUMMARY"
+# rerun 2026-12-25T19:40:00Z (X86-NEXT call inlining A/B)
