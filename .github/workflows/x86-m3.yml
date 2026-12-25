@@ -1,6 +1,7 @@
 name: X86-M3 x86run in the InkShell shell (Chromium + WebKit)
 # Item X86-M3: static x86-64 ELFs typed in the InkShell shell run on x86jit (x86run -> inkwasi stub -> x86-worker.js),
 # with qemu-x86_64 still the default. X86-M4a: dynamic ELFs (PT_INTERP, a library mmapped through the stub). Also the remote backend's quick Node check (fake stub) and the insn diff tests.
+# X86-7ZIP: 7-Zip's 7zzs (LGPL, fetched here at test time, never in the repository) i/a/x/t/b in the shell, b rating vs qemu.
 on:
   workflow_dispatch:
   push:
@@ -13,7 +14,7 @@ jobs:
   run:
     strategy: { fail-fast: false, matrix: { browser: [chromium, webkit] } }
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -36,7 +37,16 @@ jobs:
         timeout-minutes: 25
         env: { BROWSER: '${{ matrix.browser }}' }
         run: timeout 1400 xvfb-run -a node x86jit/m3-inkshell.mjs 2>&1 | tee m3.log; test "${PIPESTATUS[0]}" = 0
+      - name: 7-Zip 7zzs 25.01 for X86-7ZIP (LGPL; release asset, checked by sha256, kept in the runner's temp)
+        run: |
+          curl -sSfL -o $RUNNER_TEMP/7z.tar.xz https://github.com/ip7z/7zip/releases/download/25.01/7z2501-linux-x64.tar.xz
+          echo "4ca3b7c6f2f67866b92622818b58233dc70367be2f36b498eb0bdeaaa44b53f4  $RUNNER_TEMP/7z.tar.xz" | sha256sum -c
+          mkdir -p $RUNNER_TEMP/7z && tar -xf $RUNNER_TEMP/7z.tar.xz -C $RUNNER_TEMP/7z 7zzs License.txt && ls -l $RUNNER_TEMP/7z
+      - name: 7zzs in InkShell, x86run vs qemu (${{ matrix.browser }})
+        timeout-minutes: 50
+        env: { BROWSER: '${{ matrix.browser }}' }
+        run: X86_7Z=$RUNNER_TEMP/7z/7zzs timeout 2900 xvfb-run -a node x86jit/m3-7zip.mjs 2>&1 | tee 7z.log; test "${PIPESTATUS[0]}" = 0
       - name: Summary
         if: always()
-        run: cat node.log m3.log 2>/dev/null | sed -n '/^[|]/p;/=== SUMMARY ===/,$p;/^FAIL\|^OK/p' | tee -a "$GITHUB_STEP_SUMMARY"
-# rerun 2026-12-25T20:30:00Z (X86-M4b: 10 ms poll, start time vs true)
+        run: cat node.log m3.log 7z.log 2>/dev/null | sed -n '/^[|]/p;/=== SUMMARY ===/,$p;/^FAIL\|^OK/p' | tee -a "$GITHUB_STEP_SUMMARY"
+# rerun 2026-12-25T21:30:00Z (X86-7ZIP: 7zzs i/a/x/t/b, x86run vs qemu)
