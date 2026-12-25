@@ -8,7 +8,7 @@
 // Flags are lazy: (fk kind, fa, fb, fr result, fc carry-in for inc/dec).
 
 import { BASE, WIN, WIN_SIZE, TLB, TLB_N, K_ADD, K_SUB, K_LOGIC, K_INC, K_DEC, K_EXPL, K_SHL, K_SHR, K_SAR, K_ADC, K_SBB, K_MUL, XMM, RNAMES, makeMachine, lin, loadElf, decode, getIns,
-  resetCaches, interpBlock, doSyscall, rflags, flagsOf, ENDS, exportFiles } from './x86.mjs?v=6'; // ?v= busts browser/CDN caches; bump when x86.mjs changes
+  resetCaches, interpBlock, doSyscall, rflags, flagsOf, ENDS, exportFiles } from './x86.mjs?v=7'; // ?v= busts browser/CDN caches; bump when x86.mjs changes
 export { exportFiles, BASE, makeMachine, loadElf, decode, resetCaches, interpBlock, doSyscall, rflags, flagsOf };
 
 // The JIT translates the M1 subset; anything else ends the block and runs in the interpreter.

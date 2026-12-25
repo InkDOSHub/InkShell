@@ -720,6 +720,7 @@ export function doSyscall(m) {
 }
 function sysBody(m, nr, a0, a1, a2, a3, ret, fd) {
   const q = m.q;
+  if (m.remote) { const r = m.remote(m, nr, [a0, a1, a2, a3, q[8], q[9]]); if (r !== undefined) return ret(r); } // X86-M3 (remote.mjs)
   switch (nr) {
     case 0: case 17: { // read, pread64
       const f = m.fds.get(fd); if (!f || f.node.dir) return ret(-E.EBADF);

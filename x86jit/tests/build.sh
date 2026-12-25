@@ -10,4 +10,5 @@ for t in sum_reg sum_mem sum_call; do
     rm bin/$t.$n.o
   done
 done
+as -o bin/hello.o hello.s && ld -static -o bin/hello bin/hello.o && rm bin/hello.o
 gcc -O2 -o bin/nativeregs nativeregs.c
