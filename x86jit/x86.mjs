@@ -8,7 +8,7 @@
 
 export const BASE = 0x400000n, WIN = 65536, WIN_SIZE = 256 << 20;
 export const TLB = 4096, TLB_N = 256, XMM = 256;
-export const K_ADD = 1, K_SUB = 2, K_LOGIC = 3, K_INC = 4, K_DEC = 5, K_EXPL = 6;
+export const K_ADD = 1, K_SUB = 2, K_LOGIC = 3, K_INC = 4, K_DEC = 5, K_EXPL = 6, K_SHL = 7, K_SHR = 8, K_SAR = 9, K_ADC = 10, K_SBB = 11, K_MUL = 12;
 const M64 = (1n << 64n) - 1n;
 export const RNAMES = ['rax', 'rcx', 'rdx', 'rbx', 'rsp', 'rbp', 'rsi', 'rdi', 'r8', 'r9', 'r10', 'r11', 'r12', 'r13', 'r14', 'r15'];
 const ALU = ['add', 'or', 'adc', 'sbb', 'and', 'sub', 'xor', 'cmp'];
@@ -246,15 +246,21 @@ export const ENDS = new Set(['jcc', 'jmp', 'call', 'ret', 'syscall', 'callr', 'j
 export function flagsOf(fk, a, b, r, fc) {
   const k = fk >> 4, w = fk & 15;
   if (k === K_EXPL) return Number(r);
-  const sh = BigInt(64 - 8 * w);
+  const sh = BigInt(64 - 8 * w), cnt = b;
   let x = BigInt.asUintN(8, r), pf = 1n;
   while (x) { pf ^= x & 1n; x >>= 1n; }
-  const af = k === K_LOGIC ? 0n : ((a ^ b ^ r) >> 4n) & 1n;
+  const arith = [K_ADD, K_SUB, K_INC, K_DEC, K_ADC, K_SBB].includes(k);
+  const af = arith ? ((a ^ b ^ r) >> 4n) & 1n : 0n;
   a = (a << sh) & M64; b = (b << sh) & M64; r = (r << sh) & M64;
   const zf = r === 0n ? 1n : 0n, sf = r >> 63n;
   let cf = 0n, of = 0n;
   if (k === K_ADD) cf = r < a ? 1n : 0n; else if (k === K_SUB) cf = a < b ? 1n : 0n; else if (k === K_INC || k === K_DEC) cf = fc;
-  if (k === K_ADD || k === K_INC) of = ((a ^ r) & (b ^ r)) >> 63n; else if (k === K_SUB || k === K_DEC) of = ((a ^ b) & (a ^ r)) >> 63n;
+  else if (k === K_ADC) cf = r < a || (fc && r === a) ? 1n : 0n; else if (k === K_SBB) cf = a < b || (fc && a === b) ? 1n : 0n;
+  else if (k === K_MUL) cf = fc; else if (k === K_SHL) cf = (a >> (64n - cnt)) & 1n; else if (k === K_SHR) cf = (a >> (sh + cnt - 1n)) & 1n;
+  else if (k === K_SAR) cf = (BigInt.asIntN(64, a) >> (sh + cnt - 1n)) & 1n;
+  if (k === K_ADD || k === K_INC || k === K_ADC) of = ((a ^ r) & (b ^ r)) >> 63n;
+  else if (k === K_SUB || k === K_DEC || k === K_SBB) of = ((a ^ b) & (a ^ r)) >> 63n;
+  else if (k === K_MUL) of = fc; else if (k === K_SHL) of = (r >> 63n) ^ cf; else if (k === K_SHR) of = a >> 63n;
   return Number(cf | pf << 2n | af << 4n | zf << 6n | sf << 7n | of << 11n);
 }
 export function rflags(m) { const q = m.q; return q[17] ? flagsOf(Number(q[17]), q[18], q[19], q[20], q[21]) : 0; }
@@ -342,9 +348,8 @@ function step(m, I) {
     case 'adc': case 'sbb': {
       const a = iRead(m, I.d, w), b = iRead(m, I.s, w), c = BigInt(rflags(m) & 1), mk = MASK[w], sh = BigInt(w * 8 - 1);
       let r, cf, of;
-      if (I.op === 'adc') { const t = a + b + c; r = t & mk; cf = t > mk; of = ((a ^ r) & (b ^ r)) >> sh & 1n; }
-      else { const t = a - b - c; r = t & mk; cf = t < 0n; of = ((a ^ b) & (a ^ r)) >> sh & 1n; }
-      setExpl(m, (cf ? 1 : 0) | szp(r, w) | (Number((a ^ b ^ r) >> 4n & 1n) << 4) | (Number(of) << 11));
+      r = (I.op === 'adc' ? a + b + c : a - b - c) & mk;
+      setFlags(m, I.op === 'adc' ? K_ADC : K_SBB, w, a, b, r, c);
       iWrite(m, I.d, w, r); return;
     }
     case 'inc': case 'dec': {
@@ -464,6 +469,7 @@ function shift(m, I) {
     case 'rcr': { const x = (BigInt(f0 & 1) << B) | a, M = (1n << (B + 1n)) - 1n; const y = ((x >> c) | (x << (B + 1n - c))) & M; r = y & mk; cf = y >> B; of = ((r >> (B - 1n)) ^ (r >> (B - 2n))) & 1n; break; }
   }
   if (I.op[0] === 'r') setExpl(m, (f0 & ~0x801) | Number(cf) | (Number(of) << 11)); // rotates keep SF ZF PF AF
+  else if (w >= 4) setFlags(m, I.op === 'shl' ? K_SHL : I.op === 'shr' ? K_SHR : K_SAR, w, a, c, r); // lazy, same as the JIT
   else setExpl(m, Number(cf) | szp(r, w) | (Number(of) << 11));
   iWrite(m, I.d, w, r);
 }

@@ -1,5 +1,5 @@
 # usage: ax.sh MODE  — 7zzs a -mmt1 / x on in.txt, native vs emulator, compare text and bytes
-D=/tmp/claude-0/s/019551022562/scratchpad/7z; R=/home/user/InkShell/x86jit/run-node.mjs
+D=${D:?set D to the folder with 7zzs and ax/in.txt}; R=$(cd "$(dirname "$0")/.." && pwd)/run-node.mjs
 cd $D/ax && rm -rf nat emu && mkdir -p nat emu && cp in.txt nat/ && cp in.txt emu/ && touch -r in.txt nat/in.txt emu/in.txt
 (cd nat && env -i $D/7zzs a -mmt1 t.7z in.txt > a.out)
 (cd emu && MODE=$1 OUTDIR=$D/ax/emu/o timeout 900 node $R $D/7zzs a -mmt1 t.7z in.txt > a.out 2> a.err; tail -c 400 a.err; echo)

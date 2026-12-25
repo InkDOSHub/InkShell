@@ -19,7 +19,7 @@ const FIELDS = ['rax', 'rbx', 'rcx', 'rdx', 'rsi', 'rdi', 'flags', 'mem0', 'mem1
 let allOk = true;
 for (const mode of ['interp', 'jit']) {
   resetCaches(); const m = makeMachine(); loadElf(m, readFileSync(dir + 'bin/insn'));
-  const raw = []; m.rawOut = raw;
+  const raw = []; m.rawOut = raw; m.jitStats = new Map();
   const t0 = performance.now(); run(m, { mode, hot: 1 }); const ms = performance.now() - t0;
   const out = Buffer.concat(raw);
   let bad = 0; const fam = new Map();
@@ -34,6 +34,7 @@ for (const mode of ['interp', 'jit']) {
     }
   }
   allOk &&= bad === 0 && out.length === native.length;
+  if (mode === 'jit') console.log(`jit compiled ${m.jitStats.size} op kinds: ${[...m.jitStats.keys()].sort().join(' ')}`);
   console.log(`${mode}: ${cases.length - bad}/${cases.length} cases match (${ms.toFixed(0)} ms)${bad ? ' failing: ' + JSON.stringify(Object.fromEntries(fam)) : ''}`);
 }
 console.log('=== SUMMARY ===\n' + (allOk ? 'OK' : 'FAIL') + ` ${cases.length} single-instruction cases, native = interpreter = JIT`);
