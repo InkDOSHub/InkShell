@@ -1,0 +1,33 @@
+name: ARM-LOOPS (aarch64 sum loops on InkShell JIT2)
+# Item ARM-LOOPS (25/12, measure only): the aarch64 twins of x86jit/tests/sum_*.s, run natively in the InkShell guest in
+# WebKit and Chromium, for the ARM-vs-x86 comparison. Runs only on its own branch.
+on:
+  push:
+    branches: ['claude/arm-loops-*']
+    paths: ['.github/workflows/arm-loops.yml']
+concurrency:
+  group: arm-loops-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
+jobs:
+  run:
+    strategy: { fail-fast: false, matrix: { browser: [webkit, chromium] } }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: Playwright
+        timeout-minutes: 12
+        uses: ./.github/actions/playwright
+        with: { browsers: '${{ matrix.browser }}', xvfb: true }
+      - name: Build check (binaries in git = fresh build)
+        run: |
+          cp -r tests/armloops/bin /tmp/bin.git && tests/armloops/build.sh && diff -r /tmp/bin.git tests/armloops/bin && echo "build: identical"
+      - name: ARM loops in InkShell (${{ matrix.browser }})
+        timeout-minutes: 40
+        env: { BROWSER: '${{ matrix.browser }}' }
+        run: timeout 2300 xvfb-run -a node tests/armloops/run-inkshell.mjs 2>&1 | tee arm.log; exit ${PIPESTATUS[0]}
+      - name: Summary
+        if: always()
+        run: sed -n '/=== SUMMARY ===/,$p' arm.log 2>/dev/null | tee -a "$GITHUB_STEP_SUMMARY"
