@@ -1,5 +1,5 @@
 // Worker for 7zip.html: fetches 7zzs and the native texts from this branch and runs the suite off the main thread.
-import { suite, table, NATIVE } from './sevenzip.mjs';
+import { suite, table, NATIVE } from './sevenzip.mjs?v=3';
 const base = new URL('.', import.meta.url);
 const get = async (p) => { const r = await fetch(new URL(p, base)); if (!r.ok) throw new Error(`fetch ${p}: ${r.status}`); return r; };
 onmessage = async (e) => {

@@ -1,8 +1,7 @@
 // Run an x86-64 static ELF under the interpreter or JIT in Node, with read-only host files.
 // usage: [MODE=interp|jit] [MEM=flat|tlb] [PROF=1] node run-node.mjs PROG [args...]
 import { readFileSync, statSync, readdirSync } from 'node:fs';
-import { makeMachine, loadElf, run, regsOf, resetCaches } from './core.mjs';
-import { exportFiles } from './x86.mjs';
+import { makeMachine, loadElf, run, regsOf, resetCaches, exportFiles } from './core.mjs';
 import { mkdirSync, writeFileSync } from 'node:fs';
 const [prog, ...args] = process.argv.slice(2);
 const mode = process.env.MODE || 'jit', mem = process.env.MEM || 'flat';

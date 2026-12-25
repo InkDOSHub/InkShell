@@ -12,7 +12,7 @@ await new Promise((ok) => setTimeout(ok, 500));
 const b = await engine.launch();
 const p = await b.newPage();
 p.on('console', (m) => console.log('[page]', m.text()));
-await p.goto(`http://127.0.0.1:${port}/${process.env.PAGE || 'page.html'}?auto`);
+await p.goto(`http://127.0.0.1:${port}/${process.env.PAGE || 'page.html'}?auto${process.env.QUERY || ''}`);
 await done;
 console.log(process.env.PAGE ? await p.textContent('#log') : (await p.textContent('#log')).split('\n').slice(0, 6).join('\n'));
 await b.close(); srv.kill();

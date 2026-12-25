@@ -1,7 +1,6 @@
 // 7-Zip test suite for the x86-64 front end: runs the official static `7zzs` (x86-64 Linux) on an in-memory
 // file system and checks it against stored native results. Used by 7zip.html (in a worker) and tests/7zip-node.mjs.
-import { makeMachine, loadElf, run, resetCaches } from './core.mjs';
-import { exportFiles } from './x86.mjs';
+import { makeMachine, loadElf, run, resetCaches, exportFiles } from './core.mjs?v=3'; // bump ?v= when core.mjs or x86.mjs changes
 
 // Native numbers, measured on the x86 work machine (7-Zip 25.01 7zzs, same generated input and mtime).
 export const NATIVE = {
@@ -56,10 +55,11 @@ function exec(bin, files, args, { tlb, count }) {
   try { st = run(m, { mode: 'jit', tlb, count }); } catch (e) { error = String(e.message || e); }
   const ms = performance.now() - t0;
   const r = { ms, out: m.out.join(''), exit: m.exited, error, files: exportFiles(m), interp: m.icount, compiles: st.compiles, jitMs: st.jitMs };
-  if (count) r.pctInterp = (100 * m.icount) / (m.icount + st.jitInsns);
+  if (count) r.pctInterp = typeof st.jitInsns === 'number' ? (100 * m.icount) / (m.icount + st.jitInsns) : NaN;
   return r;
 }
 
+const pct = (p) => (Number.isFinite(p) ? p.toFixed(2) : 'n/a');
 const hex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
 export const sha256 = async (d) => hex(await crypto.subtle.digest('SHA-256', d));
 const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
@@ -84,14 +84,14 @@ export async function suite({ bin, nativeI, nativeA, log, modes = ['tlb', 'flat'
     log('7zzs i ...');
     const i = exec(bin, new Map(), ['i'], { tlb, count: true });
     row.i = { ms: i.ms, pctInterp: i.pctInterp };
-    log(`  ${i.ms.toFixed(0)} ms, ${i.pctInterp.toFixed(2)}% of instructions interpreted; host line: ${i.out.split('\n')[2]}`);
+    log(`  ${i.ms.toFixed(0)} ms, ${pct(i.pctInterp)}% of instructions interpreted; host line: ${i.out.split('\n')[2]}`);
     check(row, 'i text = native', i.exit === 0 && body(i.out) === body(nativeI), i.error || '');
 
     log(`7zzs a -mmt1 t.7z in.txt (${input.length} bytes) ...`);
     const a = exec(bin, new Map([['/w/in.txt', input]]), ['a', '-mmt1', 't.7z', 'in.txt'], { tlb, count: true });
     const arc = a.files['/w/t.7z'];
     row.a = { ms: a.ms, pctInterp: a.pctInterp, size: arc ? arc.length : 0 };
-    log(`  ${a.ms.toFixed(0)} ms, ${a.pctInterp.toFixed(2)}% interpreted, archive ${arc ? arc.length : 0} bytes`);
+    log(`  ${a.ms.toFixed(0)} ms, ${pct(a.pctInterp)}% interpreted, archive ${arc ? arc.length : 0} bytes`);
     check(row, 'a text = native', a.exit === 0 && body(a.out) === body(nativeA), a.error || '');
     const sha = arc ? await sha256(arc) : '';
     check(row, 'archive bytes = native (SHA-256)', sha === NATIVE.archiveSha256, sha.slice(0, 16));
@@ -100,7 +100,7 @@ export async function suite({ bin, nativeI, nativeA, log, modes = ['tlb', 'flat'
     const x = exec(bin, new Map([['/w/t.7z', arc || new Uint8Array()]]), ['x', '-y', '-oout', 't.7z'], { tlb, count: true });
     const got = x.files['/w/out/in.txt'];
     row.x = { ms: x.ms, pctInterp: x.pctInterp };
-    log(`  ${x.ms.toFixed(0)} ms, ${x.pctInterp.toFixed(2)}% interpreted`);
+    log(`  ${x.ms.toFixed(0)} ms, ${pct(x.pctInterp)}% interpreted`);
     check(row, 'x: CRC OK and bytes = input', x.exit === 0 && /Everything is Ok/.test(x.out) && !!got && same(got, input), x.error || '');
 
     if (bench) {

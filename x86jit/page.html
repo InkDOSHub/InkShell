@@ -7,7 +7,7 @@
 <p><button id="go">Run</button> <label><input type="checkbox" id="big" checked> N=1e9 runs</label></p>
 <pre id="log"></pre>
 <script type="module">
-import { bench } from './bench.mjs';
+import { bench } from './bench.mjs?v=3';
 const out = document.getElementById('log');
 const log = (s) => { out.textContent += s + '\n'; };
 async function go() {
