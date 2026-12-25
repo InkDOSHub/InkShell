@@ -39,4 +39,4 @@ jobs:
       - name: Summary
         if: always()
         run: cat node.log m3.log 2>/dev/null | sed -n '/^[|]/p;/=== SUMMARY ===/,$p;/^FAIL\|^OK/p' | tee -a "$GITHUB_STEP_SUMMARY"
-# rerun 2026-12-25T20:20:00Z (X86-M4a: no aarch64 LD_PRELOAD for x86 ld-musl)
+# rerun 2026-12-25T20:25:00Z (X86-M4a: 10 ms poll, start time vs true)
