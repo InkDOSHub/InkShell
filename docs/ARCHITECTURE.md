@@ -160,7 +160,8 @@ An x86-64 file run in the shell goes to `qemu-x86_64` (binfmt_misc, `/etc/kw-qem
 - `x86run` (overlay script) execs the bridge's guest stub `/usr/lib/inksoc/inkwasi` on the file, exactly as binfmt_misc does for `.wasm`. No new guest C code.
 - `inkwasi-module.js` sees ELF bytes instead of a WebAssembly module; `inkwasi-run.js` starts `x86-worker.js` (a Worker of its own, never reused) instead of `inkwasi-worker.js`.
 - In the Worker, x86jit runs the program in its own memory window (flat mode). `x86jit/remote.mjs` sends the file, pipe, terminal and cwd calls to the stub over the same SharedArrayBuffer channel and wire format as WebAssembly programs (x86-64 numbers; pointers copied through the stub's buffer). So the program's files and terminal are the guest Linux's. Memory, brk/mmap, FS base, clocks and exit stay inside x86jit.
-- Needs SharedArrayBuffer (cross-origin isolated page, the default). Not yet: dynamic ELFs, fork/exec, signals, threads, mmap of files. Test: `x86jit/m3-inkshell.mjs` (CI `x86-m3.yml`).
+- Dynamic ELFs (X86-M4a): the PT_INTERP interpreter (e.g. musl's `ld-musl-x86_64.so.1`) is read through the stub from the user's x86-64 sysroot, `$X86_ROOT` (default `/usr/x86_64-alpine`, then `/`), and `LD_LIBRARY_PATH` points at its `lib` and `usr/lib`. Nothing new is served. File `mmap` is a private copy (zeroed pages filled by pread through the stub); a shared writable file mapping gets `ENODEV`, because it cannot stay in step with the file from here.
+- Needs SharedArrayBuffer (cross-origin isolated page, the default). Not yet: fork/exec, signals, threads, shared writable file mappings. Test: `x86jit/m3-inkshell.mjs` (CI `x86-m3.yml`).
 
 ### 3.3 The older x86 JIT (InkSoC), frozen
 
