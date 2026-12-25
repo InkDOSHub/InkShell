@@ -1,0 +1,34 @@
+name: JIT2-REGIONS counts per seat/cap setting (hops, counting engine)
+# Item JIT2-REGIONS (S, 25/12), step 1: hops.sh once per kernel-arg setting in tests/jit-split/regions.env (SETS, ';'-separated,
+# each a space-separated list of kernel words), counting engine from its jit-build run (STATS_RUN). Node 24 on x86-64.
+on: # one trigger per commit (catalog check)
+  push:
+    branches: ['claude/jit2-regions-*']
+    paths: ['tests/jit-split/regions.env', '.github/workflows/jit2-regions.yml']
+concurrency: # item CI-DIET: a new push to the branch stops its older run
+  group: jit2-regions-${{ github.ref }}
+  cancel-in-progress: true
+permissions: { contents: read, actions: read }
+defaults: { run: { shell: bash } } # bash -eo pipefail: a failed test piped into tee goes red
+jobs:
+  counts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - run: sudo apt-get install -y -q --no-install-recommends lld e2fsprogs
+      - name: counting engine from the jit-build run
+        run: |
+          . tests/jit-split/regions.env; echo "STATS_RUN=$STATS_RUN" >> "$GITHUB_ENV"
+          gh run download "$STATS_RUN" -n unkernel-stats -D art
+          mkdir -p h; cp "$(find art -name unkernel-stats.wasm)" h/stats.wasm; sha256sum h/stats.wasm
+        env: { GH_TOKEN: '${{ github.token }}' }
+      - name: prepare (Alpine root, GBA ROM, lrhost)
+        run: bash tests/jit-split/hops-prep.sh "$PWD/h"
+      - name: counts per setting
+        run: |
+          . tests/jit-split/regions.env; IFS=';' read -ra sets <<< "$SETS"
+          for s in "${sets[@]}"; do echo "=== $s"; ARGS="$s" bash tests/jit-split/hops.sh "$PWD/h"; done | tee counts.txt
+          { echo '```'; grep -E '^(===|sh|gz|py|gb)$|^=== |to another module|full region|modules compiled|KiB compiled' counts.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
