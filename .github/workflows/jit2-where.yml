@@ -4,7 +4,7 @@ name: JIT2-WHERE where the default engine's warm time goes (counts, cpu-prof, ju
 # engine, vendor/unkernel-jit2); jump cost: shape bench in today's engine. Node 24 on x86-64, as JIT-HOPS.
 on:
   push:
-    branches: ['claude/jit2-where-*']
+    branches: ['claude/jit2-where*']
     paths: ['tests/jit-split/where.env', '.github/workflows/jit2-where.yml']
   pull_request:
     paths: ['.github/workflows/jit2-where.yml']
@@ -12,6 +12,7 @@ concurrency: # item CI-DIET: a new push to the branch or PR stops its older run;
   group: jit2-where-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
   cancel-in-progress: true
 permissions: { contents: read, actions: read }
+defaults: { run: { shell: bash } } # bash -eo pipefail: a failed test piped into tee goes red
 jobs:
   where:
     runs-on: ubuntu-24.04
