@@ -1,7 +1,7 @@
 // X86-M3 smallest proof: static x86-64 ELFs typed in the InkShell shell run on x86jit (x86run -> inkwasi stub ->
 // x86-worker.js), not qemu. Boots InkShell (unkernel) in the browser, copies hello and the sum_* ELFs into /tmp,
 // checks output, exit status, a pipe and a file redirect, and times sum_reg/sum_call at N = 1e9 (compare M0 qemu).
-// X86-M4b adds system()/posix_spawn/execve from x86 programs.
+// X86-M4b adds system()/posix_spawn/execve from x86 programs. X86-M5b adds fork (fork-x86), timed against qemu-x86_64.
 // X86-M4a adds dynamic ELFs (PT_INTERP: musl's ld from a sysroot in /tmp, a library mmapped through the stub).
 // Ends with === SUMMARY ===.   usage: BROWSER=webkit|chromium node x86jit/m3-inkshell.mjs   (from the repository root)
 import http from 'node:http';
@@ -73,6 +73,7 @@ await sleep(5000);
 console.log('crossOriginIsolated:', await p.evaluate(() => self.crossOriginIsolated));
 let k = 0;
 let trueMs = null; // best `true` round trip (startMs below)
+const forkUs = {}; // X86-M5b: us per fork + exit + wait (lower = better)
 const sh = async (cmd, ms = 600000) => {
   const id = 'm' + ++k;
   await p.evaluate(() => term.clear());
@@ -177,6 +178,7 @@ else {
   const put = [
     ['/tmp/spawn-x86', 'x86jit/tests/bin/spawn-x86'],
     ['/tmp/exec-x86', 'x86jit/tests/bin/exec-x86'],
+    ['/tmp/fork-x86', 'x86jit/tests/bin/fork-x86'],
   ];
   for (const [name, f] of put)
     await p.evaluate(
@@ -189,7 +191,7 @@ else {
     );
   const total = put.reduce((n, [, f]) => n + fs.statSync(f).size, 0);
   await sh(
-    `while [ "$(cat ${put.map((x) => x[0]).join(' ')} 2>/dev/null | wc -c)" != ${total} ]; do sleep 1; done; chmod +x /tmp/spawn-x86 /tmp/exec-x86`,
+    `while [ "$(cat ${put.map((x) => x[0]).join(' ')} 2>/dev/null | wc -c)" != ${total} ]; do sleep 1; done; chmod +x ${put.map((x) => x[0]).join(' ')}`,
     120000,
   );
   const sp = await sh('x86run /tmp/spawn-x86 /tmp/sp.txt; echo C=$?', 180000);
@@ -203,6 +205,25 @@ else {
     /before exec\s*\nexec-ok\s*\nC=0/,
   );
   dynStart.push(['spawn-x86 (4 spawns + system)', await startMs('x86run /tmp/spawn-x86 /tmp/sp.txt')]);
+  // X86-M5b: a real fork (the child's machine runs from a copy of the used memory in a Worker of its own)
+  const fk = await sh('x86run /tmp/fork-x86; echo C=$?', 300000);
+  check('M5b: fork: pipe from the child', fk, /pipe: \[child sees g=2 heap=child\]/);
+  check('M5b: fork: the parent keeps its memory', fk, /copy: parent g=1 heap=parent/);
+  check('M5b: fork: wait status', fk, /wait: exit 7/);
+  check('M5b: fork + execve /bin/echo in the child', fk, /exec-in-child\s*\nexec \/bin\/echo: exit 0/);
+  check('M5b: fork in a fork (grandchild)', fk, /grandchild: exit 13/);
+  check('M5b: 20 forks in a row', fk, /loop: 20\/20/);
+  check('M5b: cap of 8 live forks, then EAGAIN', fk, /cap: 8 forked, 2 EAGAIN\s*\nC=0/);
+  const ft = await sh('x86run /tmp/fork-x86 -t 20; echo C=$?', 300000),
+    us = ft.match(/= (\d+) us per fork/);
+  check('M5b: fork + exit + wait, 20 rounds', ft, /forkwait: 20\/20 .*\nC=0/, us ? `${us[1]} us per fork` : '');
+  if (us) forkUs.x86run = +us[1];
+  check(
+    'M5b: 10 forks killed (SIGKILL) free their places: fork again works',
+    await sh('x86run /tmp/fork-x86 -k; echo C=$?', 300000),
+    /kill: 8\/8 killed, then 3\/3 forks\s*\nC=0/,
+  );
+  dynStart.push(['fork-x86 (34 forks)', await startMs('x86run /tmp/fork-x86')]);
 }
 // start time: page wall time, best of 3, minus the best of 3 for `true` (busybox date has no %N)
 async function wallMs(cmd) {
@@ -235,6 +256,21 @@ for (const [t, per] of [
   if (check(`${t}: output`, s, /R=500000000500000000 C=0/, `${ms} ms`))
     speed.push(`| ${t.split('.')[0]} | ${per} | ${ms} | ${((per * 1e9) / (ms * 1000)).toFixed(1)} |`);
 }
+// X86-M5b: the same fork test on qemu-x86_64 in the guest (today's default path for x86 files), as X86-M0 installs it
+if (forkUs.x86run) {
+  const ins = await sh(
+    'apk update 2>&1 | tail -2; apk add -X https://dl-cdn.alpinelinux.org/alpine/v3.24/community qemu-x86_64 2>&1 | tail -4; ' +
+      'echo Q=$(command -v qemu-x86_64)',
+    900000,
+  );
+  if (check('qemu-x86_64 installed (fork timing)', ins, /Q=\/\S+/)) {
+    const q = await sh('qemu-x86_64 /tmp/fork-x86 -t 20; echo C=$?', 300000),
+      us = q.match(/= (\d+) us per fork/);
+    check('qemu: fork + exit + wait, 20 rounds', q, /forkwait: 20\/20 .*\nC=0/, us ? `${us[1]} us per fork` : '');
+    if (us) forkUs.qemu = +us[1];
+    dynStart.push(['fork-x86 (34 forks) on qemu-x86_64', await startMs('qemu-x86_64 /tmp/fork-x86')]);
+  }
+}
 console.log(
   `\n=== SUMMARY ===\n${process.env.BROWSER || 'chromium'}: X86-M3, static x86-64 ELFs in the InkShell shell on x86jit (x86run)`,
 );
@@ -248,6 +284,11 @@ if (dynStart.length)
   console.log(
     'start time, page wall time minus `true`, best of 3, 10 ms poll (ms, lower = better)\n| program | ms |\n|---|---|\n' +
       dynStart.map(([t, ms]) => `| ${t} | ${ms} |`).join('\n'),
+  );
+if (forkUs.x86run)
+  console.log(
+    'fork + exit + wait in the guest, 20 rounds (us per fork, lower = better)\n| path | us |\n|---|---|\n' +
+      `| x86run (x86jit) | ${forkUs.x86run} |\n| qemu-x86_64 | ${forkUs.qemu ?? 'none'} |`,
   );
 console.log(fails.length ? 'FAIL: ' + fails.join(' / ') : 'OK');
 await b.close();
