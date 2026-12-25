@@ -22,21 +22,20 @@ advanced tools, and the functions of a standard OS without problems. Measured, b
 Linux, macOS and OS sections) and realbench time against native on the same device (smaller is better). Where the browser makes
 1:1 impossible (no ICMP, nothing runs with the page hidden on iOS, no inbound connections), the terminal says so and LIMITS lists it.
 
-**Main goal (owner 24/12): bring the "blocked" functions to the iPad.** The M-series iPad has the same chip as the Mac (even
-the x86 memory-order mode Rosetta 2 uses); iPadOS blocks the functions, not the silicon. WebKit is the only place with a JIT, so
-the page rebuilds each blocked function on top of it, measured against the Mac:
+**Main goal (owner 24/12): the whole system lives around the Linux terminal, with WebKit features as its hardware.** The Hub is
+a set of apps, one function each; the Linux terminal is the full Alpine terminal on the iPad. No system-integration features
+(monitors, automation, file manager: the terminal already has `top` and friends). The M-series iPad has the Mac's chip; iPadOS
+blocks the functions, not the silicon, and WebKit is the only place with a JIT. Biggest aim: everything runs at one level,
+without extra translation, so the JIT works as the processor.
 
-| Blocked on iPad (macOS has it) | Our approximation | State |
+| Hardware part | WebKit feature | State |
 |---|---|---|
-| JIT for apps | JIT2: ARM code -> WebAssembly, compiled by WebKit | done (default) |
-| fork/exec, processes, a real OS | Linux kernel in WebAssembly (unkernel) | done |
-| Virtual machine | the same kernel as a guest | done |
-| Swap / memory beyond the app limit | swap on OPFS, memory room tests | done; Safari garbage peak under work (SOAK-SAFARI-MEM) |
-| Hardware video decode for programs | WebCodecs (VideoDecoder) instead of ffmpeg in WebAssembly | WEBCODECS-VIDEO, measure first |
-| Rosetta 2 (x86 on ARM) | x86 translator under JIT2 (path A); later x86 -> WebAssembly direct, translations kept on disk | X86-LOOP measure first |
-| Activity Monitor / Instruments | `top`, `inkcheck`, memory card; more from browser APIs where they exist | open |
-| Automator / launchd / AppleScript | `osascript` basics, OpenRC services, cron in the guest | part done |
-| Finder: mount disks and shares | OPFS disks, mounted folders, network through the relay | part done |
+| Processor | JIT: WebAssembly (catalog programs, kernel) and JIT2 (ARM -> WebAssembly), compiled by WebKit | done (default) |
+| Operating system, processes | Linux kernel in WebAssembly (unkernel) | done |
+| Video card (video decode) | WebCodecs (VideoDecoder) instead of ffmpeg in WebAssembly | WEBCODECS-VIDEO, measure first |
+| Video card (3D) | WebGPU / WebGL2 (Vulkan bridge) | done (Vulkan default) |
+| Disk, swap and extra RAM | OPFS: large disk and swap, so heavy programs such as games can run past the RAM limit | done; Safari garbage peak under work (SOAK-SAFARI-MEM) |
+| x86 programs | x86 translator under JIT2; later x86 -> WebAssembly direct | X86-LOOP measure first |
 
 Short on purpose (owner 14/12: simplify). Every finished item, all old queues, points and measurements up to 14/12:
 `docs/history/ROADMAP-until-2026-12-14.md`. What was merged and why: `git log` of `main` (squash titles).
