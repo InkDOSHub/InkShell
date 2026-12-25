@@ -19,8 +19,8 @@ import { runBusybox } from './inkwasi-busybox.js?v=2';
 import { Link, Reader } from './inkwasi-link.js?v=2';
 import { findModule, fromMirror, kept, stubOf } from './inkwasi-module.js?v=6';
 import { profStart } from './inkwasi-prof.js?v=1';
-import { Program } from './inkwasi-program.js?v=10';
-import { isNode } from './inkwasi-run.js?v=8';
+import { Program } from './inkwasi-program.js?v=12';
+import { isNode } from './inkwasi-run.js?v=10';
 import { listenServiceWorker } from './inkwasi-sw.js?v=5';
 
 export const INKWASI_PORT = 1031;
@@ -82,6 +82,7 @@ function addChild(srv, d, link) {
   // often registered before this one's close is read): drop the pid only while it still names this program
   link.loop(() => {
     prog.links.delete(pid);
+    prog.kidRun?.get(pid)?.onGone(); // X86-M5: an x86 fork whose stub ended (killed, or it ran execve): its Worker stops
     if (srv.byPid.get(pid) === prog) srv.byPid.delete(pid);
   });
 }

@@ -6,7 +6,7 @@ const HDR = 128;
 export const isNode =
   typeof process !== 'undefined' && !!(process.versions && process.versions.node) && typeof window === 'undefined';
 
-const X86_WORKER_URL = new URL('./x86-worker.js?v=4', import.meta.url); // X86-M3
+const X86_WORKER_URL = new URL('./x86-worker.js?v=6', import.meta.url); // X86-M3
 let nodeWorker = null; // node:worker_threads' Worker, loaded once
 
 /** WASM-MANY: a Worker ends after this many programs. The memory of an ended program (8 MB for a small one) stays with its Worker until that
@@ -72,10 +72,7 @@ function watchStart(prog, w, srv) {
 /** Runs `prog` in a Worker with a SharedArrayBuffer channel (Node; pages that are cross-origin isolated).
  *  Workers whose program ended by itself are kept (srv.idle, 2 at most) for the next one: no Worker start, wasi.js already loaded. */
 export async function runShared(prog, start, srv) {
-  const sab = new SharedArrayBuffer(HDR + BUFSZ),
-    ctl = new Int32Array(sab, 0, 8),
-    f64 = new Float64Array(sab, 32, 7),
-    data = new Uint8Array(sab, HDR);
+  const sab = new SharedArrayBuffer(HDR + BUFSZ);
   // X86-M3: an x86 program gets a Worker of its own (x86-worker.js), never kept for the next program
   let w = start.x86 ? await newWorker(X86_WORKER_URL) : srv.idle.pop();
   if (start.x86) w.x86 = true;
@@ -101,19 +98,86 @@ export async function runShared(prog, start, srv) {
       },
       () => {},
     ); // a spare for the next program
+  // X86-M5: the x86 program and its forks share one count of live forks (x86-worker.js MAX_KIDS)
+  if (start.x86 && !start.live) start.live = new SharedArrayBuffer(4);
   w.postMessage({ ...start, sab });
   watchStart(prog, w, srv);
+  return serve(prog, prog, sab, srv);
+}
+
+/** X86-M5: a fork of an x86 program (message { type: 'fork', s, pid } of its Worker): the child's machine runs from the
+ *  snapshot `s` in a Worker of its own, its calls going to its own stub (pid), which forked already and connects again. */
+export async function runKid(prog, m, srv) {
+  const live = new Int32Array(prog.start.live),
+    sab = new SharedArrayBuffer(HDR + BUFSZ);
+  let w = null;
+  const kid = {
+    closes: 0,
+    ended: false,
+    wake: null,
+    counted: true, // one place in the live count (x86-worker.js MAX_KIDS) until free()
+    exitSent: false,
+    closeFd() {},
+    onMessage(x) {
+      if (x && x.type === 'fork') runKid(prog, x, srv);
+      else if (x && x.type === 'done') kid.end(x);
+    },
+    onGone() {
+      kid.end({ code: 134 });
+    },
+    // the page owns the count: once per child, at its exit_group (before its parent's wait4 can return) or at any end
+    free() {
+      if (!kid.counted) return;
+      kid.counted = false;
+      Atomics.sub(live, 0, 1);
+      Atomics.notify(live, 0);
+    },
+    end(x) {
+      if (kid.ended) return;
+      kid.ended = true;
+      kid.free();
+      // died before its exit_group (Worker error, trap, terminated): end its stub, which must not wait forever
+      if (!kid.exitSent) prog.kid(m.pid).then((l) => l && l.call(231, [x.code || 134], null, 0));
+      if (prog.kidRun?.get(m.pid) === kid) prog.kidRun.delete(m.pid);
+      kid.wake?.();
+      try {
+        w?.terminate();
+      } catch {}
+    },
+  };
+  (prog.kidRun ||= new Map()).set(m.pid, kid);
+  try {
+    w = await newWorker(X86_WORKER_URL);
+  } catch (err) {
+    return kid.end({ code: 134 });
+  }
+  w.x86 = true;
+  w.prog = kid;
+  const { base, size } = prog.start,
+    s = m.s;
+  w.postMessage({ x86: true, fork: s, pid: m.pid, base, size, live: prog.start.live, sab }, [
+    s.cpu.buffer,
+    ...s.parts.map((p) => p.bytes.buffer),
+  ]);
+  return serve(prog, kid, sab, srv);
+}
+
+/** Answers the calls of one Worker (`who`: the program itself or a fork of it) until `who` ends. */
+async function serve(prog, who, sab, srv) {
+  const ctl = new Int32Array(sab, 0, 8),
+    f64 = new Float64Array(sab, 32, 7),
+    data = new Uint8Array(sab, HDR);
   // BRIDGE-IO (opt-in, srv.opts.prof): host side counters per call kind: worker -> host wake, copy in, guest round trip (vsock, stub, kernel), copy out
   const ts = new Float64Array(sab, 88, 5),
-    HP = srv.opts.prof ? (prog.hio = { ops: {}, wake: 0 }) : null,
+    HP = srv.opts.prof && who === prog ? (prog.hio = { ops: {}, wake: 0 }) : null,
     epoch = () => performance.timeOrigin + performance.now();
   for (;;) {
     // answer the program's calls; the worker sleeps in Atomics.wait meanwhile. WAKE-MESSAGE: it wakes this page with a message, not with
     // Atomics.waitAsync, which made every call of a program 2.4 times as long in WebKit (0.57 ms against 0.24, tests/call-cost.mjs)
     // CALL-LESS: a call seen here before the message of a close that came first waits for that message
-    if (Atomics.load(ctl, 0) !== 1 || ctl[7] !== prog.closes) {
-      await new Promise((f) => (prog.wake = f));
-      if (prog.ended) return;
+    if (Atomics.load(ctl, 0) !== 1 || ctl[7] !== who.closes) {
+      await new Promise((f) => (who.wake = f));
+      if (who.ended) return;
       continue;
     }
     const h0 = HP ? performance.now() : 0,
@@ -122,6 +186,10 @@ export async function runShared(prog, start, srv) {
       nr = ctl[2],
       outLen = Math.min(ctl[3], BUFSZ),
       dl = ctl[4];
+    if (nr === 231 && who !== prog) {
+      who.exitSent = true;
+      who.free();
+    }
     const a = Array.from(f64.subarray(0, 6)),
       d = dl ? data.slice(0, dl) : null;
     const h1 = HP ? performance.now() : 0;
@@ -129,8 +197,11 @@ export async function runShared(prog, start, srv) {
     const rep = await prog.request(to, nr, a, d, outLen);
     prog.step = 'answered ' + nr;
     const h2 = HP ? performance.now() : 0;
-    if (rep.gone) ctl[5] = 1;
-    else {
+    if (who !== prog && who.ended) return; // a fork's Worker is gone already
+    if (rep.gone) {
+      ctl[5] = 1;
+      who.onGone?.();
+    } else {
       ctl[5] = 0;
       f64[6] = rep.r;
       const n = rep.out ? Math.min(rep.out.length, BUFSZ) : 0;

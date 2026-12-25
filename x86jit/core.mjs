@@ -40,9 +40,15 @@ import {
   flagsOf,
   ENDS,
   exportFiles,
-} from './x86.mjs?v=8'; // ?v= busts browser/CDN caches; bump when x86.mjs changes
+  forkSnapshot,
+  forkBytes,
+  restoreFork,
+} from './x86.mjs?v=9'; // ?v= busts browser/CDN caches; bump when x86.mjs changes
 export {
   exportFiles,
+  forkSnapshot,
+  forkBytes,
+  restoreFork,
   BASE,
   makeMachine,
   loadElf,

@@ -5,14 +5,17 @@
 // guest stub (tools/inkwasi/inkwasi.c) sent is an ELF: today only through `x86run PROG` (qemu-x86_64 stays the
 // default for x86 files). The program's memory is x86jit's window; its file, pipe and tty calls go to the stub
 // over the same SharedArrayBuffer channel as inkwasi-worker.js (x86jit/remote.mjs), so its files and terminal are
-// the guest Linux's. Messages: 'up', 'call' (a call waits), { type: 'done', code }.
-import { makeMachine, loadElf, elfInterp, run } from './x86jit/core.mjs?v=8';
-import { remoteBackend } from './x86jit/remote.mjs?v=3';
+// the guest Linux's. Messages: 'up', 'call' (a call waits), { type: 'done', code }. X86-M5: fork posts { type: 'fork', s, pid }
+// (the used memory and CPU state, x86jit forkSnapshot); the page starts the child in another of these Workers ({ fork: s }).
+import { makeMachine, loadElf, elfInterp, run, restoreFork } from './x86jit/core.mjs?v=9';
+import { remoteBackend } from './x86jit/remote.mjs?v=4';
 
 const node =
   typeof process !== 'undefined' && !!(process.versions && process.versions.node) && typeof self === 'undefined';
 const wt = node ? process.getBuiltinModule('node:worker_threads') : null;
-const post = (m) => (node ? wt.parentPort.postMessage(m) : self.postMessage(m));
+const post = (m, tr) => (node ? wt.parentPort.postMessage(m, tr) : self.postMessage(m, tr));
+/** X86-M5: most forks alive at once for one program and its forks (each is a Worker with its own window); more = EAGAIN. */
+const MAX_KIDS = 8;
 const onMsg = (f) => (node ? wt.parentPort.on('message', f) : (self.onmessage = (e) => f(e.data)));
 
 // set NAME=value in an env list (undefined = remove it)
@@ -62,12 +65,49 @@ onMsg((m) => {
     const b = new TextEncoder().encode(s + '\n');
     sys(1, [2, m.base, b.length], b);
   };
+  // X86-M5: the program's forks, counted in a buffer the page shares with all of them
+  const live = m.live ? new Int32Array(m.live) : null;
+  const host = live
+    ? {
+        // a child that just ended may not be counted out yet (the page frees its place when it sees it end): wait up to 200 ms
+        forkOk: () => {
+          const until = performance.now() + 200;
+          for (;;) {
+            const n = Atomics.load(live, 0),
+              left = until - performance.now();
+            if (n < MAX_KIDS) return true;
+            if (left <= 0) return false;
+            Atomics.wait(live, 0, n, left);
+          }
+        },
+        fork: (s, pid) => {
+          Atomics.add(live, 0, 1);
+          post({ type: 'fork', s, pid }, [s.cpu.buffer, ...s.parts.map((p) => p.bytes.buffer)]);
+          return 0;
+        },
+      }
+    : {};
   let code = 134;
+  if (m.fork) {
+    try {
+      const mach = restoreFork(m.fork);
+      const remote = remoteBackend(sys, m.base, m.size, host);
+      mach.remote = remote;
+      mach.mmapFile = remote.mmapFile;
+      run(mach, { mode: 'jit', tlb: false });
+      code = mach.exited ?? 134;
+    } catch (e) {
+      say('x86run: ' + ((e && e.message) || e));
+    }
+    sys(231, [code]); // the page counts this child out when it sees this call (or any other end)
+    post({ type: 'done', code });
+    return;
+  }
   try {
     const { path, args, envs } = info(m.info);
     const mach = makeMachine({});
     mach.exe = path;
-    const remote = remoteBackend(sys, m.base, m.size);
+    const remote = remoteBackend(sys, m.base, m.size, host);
     // X86-M4: a dynamic ELF's interpreter comes from the user's x86-64 sysroot ($X86_ROOT, then /), read through the stub
     const want = elfInterp(m.bytes);
     let interp = null;
