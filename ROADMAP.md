@@ -22,6 +22,22 @@ advanced tools, and the functions of a standard OS without problems. Measured, b
 Linux, macOS and OS sections) and realbench time against native on the same device (smaller is better). Where the browser makes
 1:1 impossible (no ICMP, nothing runs with the page hidden on iOS, no inbound connections), the terminal says so and LIMITS lists it.
 
+**Main goal (owner 24/12): bring the "blocked" functions to the iPad.** The M-series iPad has the same chip as the Mac (even
+the x86 memory-order mode Rosetta 2 uses); iPadOS blocks the functions, not the silicon. WebKit is the only place with a JIT, so
+the page rebuilds each blocked function on top of it, measured against the Mac:
+
+| Blocked on iPad (macOS has it) | Our approximation | State |
+|---|---|---|
+| JIT for apps | JIT2: ARM code -> WebAssembly, compiled by WebKit | done (default) |
+| fork/exec, processes, a real OS | Linux kernel in WebAssembly (unkernel) | done |
+| Virtual machine | the same kernel as a guest | done |
+| Swap / memory beyond the app limit | swap on OPFS, memory room tests | done; Safari garbage peak under work (SOAK-SAFARI-MEM) |
+| Hardware video decode for programs | WebCodecs (VideoDecoder) instead of ffmpeg in WebAssembly | WEBCODECS-VIDEO, measure first |
+| Rosetta 2 (x86 on ARM) | x86 translator under JIT2 (path A); later x86 -> WebAssembly direct, translations kept on disk | X86-LOOP measure first |
+| Activity Monitor / Instruments | `top`, `inkcheck`, memory card; more from browser APIs where they exist | open |
+| Automator / launchd / AppleScript | `osascript` basics, OpenRC services, cron in the guest | part done |
+| Finder: mount disks and shares | OPFS disks, mounted folders, network through the relay | part done |
+
 Short on purpose (owner 14/12: simplify). Every finished item, all old queues, points and measurements up to 14/12:
 `docs/history/ROADMAP-until-2026-12-14.md`. What was merged and why: `git log` of `main` (squash titles).
 
@@ -51,6 +67,7 @@ Short on purpose (owner 14/12: simplify). Every finished item, all old queues, p
 | WRITE-GATHER | done (this PR): measured first (read-fast, CI WebKit 100 MB): a WebAssembly program's writes were the slow side (uutils cat 64 KiB writes: 4-16x more bridge calls). wasi.js gathers file and pipe writes up to 1 MiB (was 256/64 KiB). Bigger is better: WASM cat to a pipe 24 -> 49 MB/s (2.0x), to a file 39 -> 48 MB/s (1.2x), WASM cat \| WASM sha256sum 36 MB/s; output byte-identical; 25 CI runs green. Owner's iPhone 17 Pro Max v416, 100 MB in RAM (/run/memtest): WASM cat | busybox dd 419 -> 219 ms (239 -> 457 MB/s, 1.9x), WASM cat > file 309 -> 230 ms (324 -> 435 MB/s, 1.3x) | done |
 | BENCH-DASH | done (#720): bench looked for /usr/local/bin/dash (gone since STALE-DASH), re-added a dash stub every run and timed its first load (1390 ms on a fresh page); now /usr/bin/dash + a warm-up run per faster program. Merge when CI is green | PR open |
 | FRESH-CUT | owner's iPhone 20/12: on a freshly opened page ("starting fresh" after a saved session, battery 22%, no charger) `bench` stopped after its first row and `realbench` after its first line, back to the prompt, no message, twice; in a page already open both ran fully. Not reproduced in local Chromium (fresh disk). Data asked: `bench; echo SAIDA=$?` on a fresh page (129 = HUP, 137 = KILL, 143 = TERM). Suspects to check first: the 4 s quiet pre-install / 15 s refresh (#713) running beside the command, the console shell restart (RESH), memory pressure | open |
+| WEBCODECS-VIDEO | main goal (owner 24/12): Hub video decodes in software (ffmpeg in WebAssembly, ONE-CORE); Safari exposes the iPad hardware decoder through WebCodecs. Measure decode fps and CPU on the iPad (D) for H.264/HEVC first, then switch where the format allows | Friday, measure first |
 | R1-RELAY-TEST | done: the test was stale, not the relays. Since BOOT-4G the page waits 1.2 s for our relay, so in CI the guest went through anura or mercurywork while the test said "via the CI Worker". Now the page waits, the public relays are local stand-ins, and 0 streams may reach them | done |
 
 ### Memory room (ROOMTEST / ROOM-LAB, 16/12)
