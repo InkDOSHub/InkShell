@@ -48,3 +48,22 @@ server need only Node, not binutils.
   diff against the emulator's `STEPLOG=n` trace; found the movzx/bh decoder bug.
 - `tlbcache.mjs`: TLB page cache per base register (spec 4.4) before/after.
 - `M2-OPCODES.md`: static histogram, decoder coverage, executed list for `7zzs i`.
+
+### JIT speed for `7zzs b` (block 3, Node; Chromium similar)
+
+| step | b TLB total (comp/decomp) | b flat total | a 1 MB TLB ms |
+|---|---|---|---|
+| start | 488 (380/596) | 598 | 10070 |
+| merge regions that switch often (4096 hand-offs, up to 1024 blocks) + TLB 256 -> 2048 entries | 617 (284/951) | 858 | 5460 |
+| TLB 16384 entries after the window, page cache only in small regions | 685 (373/997) | 904 | 4017 |
+| tlbf helper (smaller code, TurboFan 4.9 -> 2.9 s CPU), budget check at the dispatch | 688 (483/892) | 1010 | 3719 |
+| inline aligned TLB hit, helper for the rest | 785 (536/1035) | | 3243 |
+| SF fast path, flag liveness across blocks | 845 (528/1162) | 1106 | 3478 |
+| direct wasm loops for self-looping block chains | 853 (553/1153) | 1115 | 3191 |
+| zero-extension tracking for 32-bit registers | 866 (549/1183) | | 3359 |
+
+Merged regions are capped at 256 blocks: with 1024, Chromium's tab crashed in `b` (likely optimizing-compiler memory);
+256 and 512 both ran (TLB total 1055 / 1042 in headless Chromium). Native: 6474/5823/6148. Tried and dropped (slower): superblocks past jcc, rsp-only page cache, block-local page
+cache, other hot thresholds. Knobs for experiments: env NOLOOPS, NOLIVEX, NOZX, TLBINL=0|1|2, BLOCKC=1, SUPER=n,
+BUDGET=n. `m.runStats` and `m.jitProf` (per-block counters, `jitProfile`) show where time goes; in `b`, the CPU
+frequency loop is ~12% of the instructions and does not count in the rating.

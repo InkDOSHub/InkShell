@@ -8,7 +8,7 @@
 // Flags are lazy: (fk kind, fa, fb, fr result, fc carry-in for inc/dec).
 
 import { BASE, WIN, WIN_SIZE, TLB, TLB_N, K_ADD, K_SUB, K_LOGIC, K_INC, K_DEC, K_EXPL, K_SHL, K_SHR, K_SAR, K_ADC, K_SBB, K_MUL, XMM, RNAMES, makeMachine, lin, loadElf, decode, getIns,
-  resetCaches, interpBlock, doSyscall, rflags, flagsOf, ENDS, exportFiles } from './x86.mjs?v=4'; // ?v= busts browser/CDN caches; bump when x86.mjs changes
+  resetCaches, interpBlock, doSyscall, rflags, flagsOf, ENDS, exportFiles } from './x86.mjs?v=5'; // ?v= busts browser/CDN caches; bump when x86.mjs changes
 export { exportFiles, BASE, makeMachine, loadElf, decode, resetCaches, interpBlock, doSyscall, rflags, flagsOf };
 
 // The JIT translates the M1 subset; anything else ends the block and runs in the interpreter.
@@ -125,12 +125,15 @@ const RL = (r) => 1 + r;
 
 const LIVEX = !globalThis.process?.env?.NOLIVEX; // flag liveness across blocks of a region
 const LOOPS = !globalThis.process?.env?.NOLOOPS; // direct wasm loops for self-looping block chains
+const BLOCKC = !!globalThis.process?.env?.BLOCKC, BLOCKC_N = +(globalThis.process?.env?.BLOCKCN || 4); // block-local TLB page cache for bases used BLOCKC_N+ times
+const ZX = !globalThis.process?.env?.NOZX;
+const ZX_CLEAR = new Set(['push', 'pop', 'call', 'ret', 'callr', 'jmpr', 'syscall', 'shl', 'shr', 'sar', 'rol', 'ror']);
 const BUDGET = +(globalThis.process?.env?.BUDGET || 1 << 20);
 const TLBINL = +(globalThis.process?.env?.TLBINL ?? 2); // 0: tlbf helper; 1: full inline check; 2: inline aligned hit + helper
 const CACHE_SLOTS = new Set((globalThis.process?.env?.CSLOTS ?? '').split(',').filter(Boolean).map(Number)); // page cache kept in big regions too (rsp)
 const FALL = !globalThis.process?.env?.NOFALL;
 const SUPER = +(globalThis.process?.env?.SUPER ?? 0); // blocks continue past up to SUPER not-taken jccs (superblocks)
-const PROF_AT = 36864, PROF_N = (65536 - 36864) / 8; // m.jitProf = { slots: [] } turns on per-block counters (free bytes below the guest window)
+export const PROF_AT = TLB + TLB_N * 16, PROF_N = (1 << 19) / 8; // m.jitProf = { slots: [] } turns on per-block counters (area after the TLB)
 export function jitProfile(m, top = 20) {
   const r = m.jitProf.slots.map((sl, i) => ({ ...sl, n: Number(m.dv.getBigUint64(PROF_AT + i * 8, true)) }));
   return r.sort((a, b) => b.n * b.list.length - a.n * a.list.length).slice(0, top);
@@ -175,7 +178,7 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
   // run time with one subtract + compare, so writes to the register need no invalidation. Locals 22..55.
   const PG = (sl) => 22 + 2 * sl, AD = (sl) => 23 + 2 * sl;
   const linear = (w, slot) => {
-    if (tlbMode && (tlbCache || (CACHE_SLOTS.has(slot)))) {
+    if (tlbMode && (tlbCache || CACHE_SLOTS.has(slot) || blockSlots.has(slot))) {
       const A = t64(), L = t32();
       s(A);
       g(A); g(PG(slot)); c.push(OP.i64sub); i64(4097 - w); c.push(OP.i64ltu, OP.if, I32);
@@ -225,13 +228,13 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
   };
   const read = (o, w) => { // push i64 value
     if (o.k === 'i') { i64(BigInt.asUintN(w * 8, o.v)); return; }
-    if (o.k === 'r') { g(RL(o.r)); if (o.hi) { i64(8); c.push(OP.i64shru); } if (w === 1 || o.hi) { i64(0xff); c.push(OP.i64and); } else if (w === 4) { i64(0xffffffff); c.push(OP.i64and); } else if (w === 2) { i64(0xffff); c.push(OP.i64and); } return; }
+    if (o.k === 'r') { g(RL(o.r)); if (o.hi) { i64(8); c.push(OP.i64shru); } if (w === 1 || o.hi) { i64(0xff); c.push(OP.i64and); } else if (w === 4) { if (!(ZX && zx.has(o.r))) { i64(0xffffffff); c.push(OP.i64and); } } else if (w === 2) { i64(0xffff); c.push(OP.i64and); } return; }
     memOp(o, w, 'ld');
   };
-  const write = (o, w, vl) => { // vl = local holding value
+  const write = (o, w, vl, zext = false) => { // vl = local holding value; zext: value already zero-extended from 32 bits
     if (o.k === 'r') {
-      if (w === 8) { g(vl); s(RL(o.r)); }
-      else if (w === 4) { g(vl); i64(0xffffffff); c.push(OP.i64and); s(RL(o.r)); }
+      if (w === 8) { g(vl); s(RL(o.r)); zx.delete(o.r); }
+      else if (w === 4) { g(vl); if (!(ZX && zext)) { i64(0xffffffff); c.push(OP.i64and); } s(RL(o.r)); zx.add(o.r); }
       else if (w === 2) { g(RL(o.r)); i64(~0xffff); c.push(OP.i64and); g(vl); i64(0xffff); c.push(OP.i64and, OP.i64or); s(RL(o.r)); }
       else { const sh = o.hi ? 8 : 0; g(RL(o.r)); i64(~(0xff << sh)); c.push(OP.i64and); g(vl); i64(0xff); c.push(OP.i64and); if (sh) { i64(8); c.push(OP.i64shl); } c.push(OP.i64or); s(RL(o.r)); }
       return;
@@ -283,7 +286,8 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
   const depthL = (k) => (N - 1 - k) + 1 + depth; // branch depth to the dispatch loop from block k
   const depthX = (k) => (N - 1 - k) + depth;     // branch depth to the exit block
   const NRIP = t64(), REASON = t32(), BUD = t32(); const base64 = u64, base32 = u32;
-  let loopTarget = null, loopAt = 0, chainNext = null;
+  let loopTarget = null, loopAt = 0, chainNext = null, blockSlots = new Set();
+  let zx = new Set(); // registers whose upper 32 bits are known zero at this point of the block
   const findChain = (k) => {
     if (!LOOPS) return null;
     const seq = [k];
@@ -369,8 +373,15 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
   for (let k = 0; k < N; k++) {
     c.push(OP.end);
     const emitBlock = (j) => {
-    const list = blocks[j];
+    const list = blocks[j]; zx = new Set();
     const { need, needCf } = live[j];
+    if (tlbMode && !tlbCache && BLOCKC) { // block-local page cache for base registers used 2+ times in this block
+      const n = new Map();
+      for (const I of list) for (const o of [I.d, I.s, I.s2]) if (o && o.k === 'm' && I.op !== 'lea' && !o.abs) { const sl = o.base >= 0 ? o.base : 16; n.set(sl, (n.get(sl) || 0) + 1); }
+      if (['push', 'pop', 'call', 'ret'].some((x) => list.some((I) => I.op === x))) n.set(4, (n.get(4) || 0) + list.filter((I) => ['push', 'pop', 'call', 'ret'].includes(I.op)).length);
+      blockSlots = new Set([...n].filter(([, c]) => c >= BLOCKC_N).map(([sl]) => sl));
+      for (const sl of blockSlots) { i64(1n << 63n); s(PG(sl)); }
+    } else blockSlots = new Set();
     if (countJit) { i32(0); i32(0); c.push(OP.i64load, 3); uleb(c, JCOUNT); i64(list.length); c.push(OP.i64add, OP.i64store, 3); uleb(c, JCOUNT); } // instructions run by the JIT
     if (m.jitProf && m.jitProf.slots.length < PROF_N) { // profiling: entry counter per block at PROF_AT
       const slot = m.jitProf.slots.length; m.jitProf.slots.push({ rip: starts[j], list, flagCalls: 0 }); curSlot = m.jitProf.slots[slot];
@@ -381,16 +392,17 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
       const I = list[i], w = I.w;
       u64 = base64; u32 = base32;
       if (m.jitStats) { const key = I.op + (I.sop ? ':' + I.sop : ''); m.jitStats.set(key, (m.jitStats.get(key) || 0) + 1); }
+      if (ZX_CLEAR.has(I.op)) zx = new Set(); // these write registers directly, not through write()
       const c0 = c.length;
       switch (I.op) {
-        case 'mov': { const v = t64(); read(I.s, w); s(v); write(I.d, w, v); break; }
+        case 'mov': { const v = t64(); read(I.s, w); s(v); write(I.d, w, v, w === 4); break; } // read() of 4 bytes is zero-extended
         case 'lea': { const v = t64(); addr(I.s); s(v); write(I.d, w, v); break; }
         case 'nop': break;
         case 'add': case 'sub': case 'cmp': case 'and': case 'or': case 'xor': case 'test': {
           const a = t64(), b = t64(), r = t64();
           read(I.d, w); s(a); read(I.s, w); s(b);
           g(a); g(b); c.push(OP[{ add: 'i64add', sub: 'i64sub', cmp: 'i64sub', and: 'i64and', or: 'i64or', xor: 'i64xor', test: 'i64and' }[I.op]]);
-          mask(w);
+          if (w !== 4 || !ZX) mask(w); // 32-bit: write() masks, the flag code ignores the upper half
           s(r);
           const kind = I.op === 'add' ? K_ADD : (I.op === 'sub' || I.op === 'cmp') ? K_SUB : K_LOGIC;
           if (need[i]) { i32(kind * 16 + w); s(LF.fk); g(a); s(LF.fa); g(b); s(LF.fb); g(r); s(LF.fr); known = { kind, w }; }
@@ -420,7 +432,7 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
         case 'movzx': case 'movsx': {
           const v = t64(); read(I.s, I.sw);
           if (I.op === 'movsx') c.push(I.sw === 1 ? OP.ext8s : I.sw === 2 ? OP.ext16s : OP.ext32s);
-          s(v); write(I.d, w, v); break;
+          s(v); write(I.d, w, v, I.op === 'movzx'); break;
         }
         case 'neg': case 'not': {
           const a = t64(), r = t64(); read(I.d, w); s(a);
@@ -586,7 +598,7 @@ function tlbFill(m, a) {
 // (up to MAXB, hottest first) are compiled into a new region. Jumps between regions go through this loop.
 // Regions that hand control to each other often (MERGE times along one edge) are recompiled as one region of up to
 // MAXMERGE blocks, so hot loops that span them stay inside wasm.
-export function run(m, { mode = 'jit', tlb = false, tlbCache = 'auto', hot = 50, maxBlocks = 128, jitOps = 'all', count = false, merge = 4096, maxMerge = 1024, log = () => {} } = {}) {
+export function run(m, { mode = 'jit', tlb = false, tlbCache = 'auto', hot = 50, maxBlocks = 128, jitOps = 'all', count = false, merge = +(globalThis.process?.env?.MERGE ?? 4096), maxMerge = +(globalThis.process?.env?.MAXM ?? 256), log = () => {} } = {}) {
   m1Only = jitOps === 'm1'; countJit = count;
   const q = m.q, counts = new Map(), where = new Map(); let compiles = 0, jitMs = 0;
   const stats = m.runStats; let reason0 = null; // optional counters: region entries, region changes, interpreted blocks

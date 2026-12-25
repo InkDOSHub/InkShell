@@ -17,7 +17,7 @@ function go() {
   document.getElementById('go').disabled = true;
   log(navigator.userAgent);
   const modes = document.getElementById('flat').checked ? ['tlb', 'flat'] : ['tlb'];
-  const w = new Worker(new URL('./7zip-worker.mjs?v=4', import.meta.url), { type: 'module' });
+  const w = new Worker(new URL('./7zip-worker.mjs?v=5', import.meta.url), { type: 'module' });
   w.onerror = (e) => log('ERROR worker: ' + (e.message || e));
   w.onmessage = async ({ data }) => {
     if (data.log !== undefined) { log(data.log); return; }
@@ -28,7 +28,8 @@ function go() {
     try { await fetch('/result', { method: 'POST', body: JSON.stringify({ suite: '7zip', ua: navigator.userAgent, ok: data.ok, rows: data.rows, error: data.error }) }); log('sent to server'); } catch {}
     w.terminate();
   };
-  w.postMessage({ modes, bench: document.getElementById('bench').checked });
+  const env = Object.fromEntries((new URLSearchParams(location.search).get('env') || '').split(',').filter(Boolean).map((x) => x.split('=')));
+  w.postMessage({ modes, bench: document.getElementById('bench').checked, env });
 }
 if (location.search.includes('nobench')) document.getElementById('bench').checked = false;
 if (location.search.includes('noflat')) document.getElementById('flat').checked = false;

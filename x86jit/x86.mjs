@@ -7,7 +7,7 @@
 // Flags are lazy: fk = kind*16 + width (bytes). K_EXPL keeps the status bits in fr.
 
 export const BASE = 0x400000n, WIN = 65536, WIN_SIZE = 256 << 20;
-export const TLB_N = 16384, TLB = WIN + WIN_SIZE, XMM = 256;
+export const TLB_N = 16384, TLB = WIN + WIN_SIZE, XMM = 256, PROF_SIZE = 1 << 19; // PROF: JIT profiling counters after the TLB
 export const K_ADD = 1, K_SUB = 2, K_LOGIC = 3, K_INC = 4, K_DEC = 5, K_EXPL = 6, K_SHL = 7, K_SHR = 8, K_SAR = 9, K_ADC = 10, K_SBB = 11, K_MUL = 12;
 const M64 = (1n << 64n) - 1n;
 export const RNAMES = ['rax', 'rcx', 'rdx', 'rbx', 'rsp', 'rbp', 'rsi', 'rdi', 'r8', 'r9', 'r10', 'r11', 'r12', 'r13', 'r14', 'r15'];
@@ -18,7 +18,7 @@ const STACK_TOP = BASE + BigInt(WIN_SIZE) - 4096n, STACK_SIZE = 8n << 20n;
 
 // ---------------------------------------------------------------- machine
 export function makeMachine(host = {}) {
-  const memory = new WebAssembly.Memory({ initial: (WIN + WIN_SIZE + TLB_N * 16) >> 16 });
+  const memory = new WebAssembly.Memory({ initial: (WIN + WIN_SIZE + TLB_N * 16 + PROF_SIZE) >> 16 });
   const m = { memory, u8: new Uint8Array(memory.buffer), dv: new DataView(memory.buffer),
     q: new BigUint64Array(memory.buffer, 0, 32), out: [], err: [], exited: null, icount: 0, host,
     fds: new Map(), files: new Map(), brk: 0n, mmapTop: STACK_TOP - STACK_SIZE, umask: 0o22n, ops: new Map() };
