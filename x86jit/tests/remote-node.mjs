@@ -3,8 +3,8 @@
 // flat JIT mode with m.remote set and checks their output. Ends with === SUMMARY ===.
 import fs from 'node:fs';
 import cp from 'node:child_process';
-import { makeMachine, loadElf, run, resetCaches } from '../core.mjs?v=8';
-import { remoteBackend } from '../remote.mjs?v=3';
+import { makeMachine, loadElf, run, resetCaches, restoreFork, forkBytes } from '../core.mjs?v=9';
+import { remoteBackend } from '../remote.mjs?v=4';
 const dir = new URL('./bin/', import.meta.url).pathname,
   BASE = 0x7f0000000000,
   SIZE = 1 << 20,
@@ -13,9 +13,13 @@ const calls = new Map();
 // X86-M4b: pipes (pipe2) and processes (SPAWN-FAST nr 1001 + wait4) for the fake stub
 const pipes = new Map(),
   kids = new Map();
-let nextFd = 1000;
+let nextFd = 1000,
+  nextPid = 5000;
+// X86-M5: forked children (pid -> unreaped), live = not yet reaped (the host's cap counts these)
+const forked = new Set();
+let live = 0;
 // X86-M4b: the fake stub's pipes and processes (pipe2, SPAWN-FAST, wait4); undefined for the rest
-function fakeProc(nr, a, at, out) {
+function fakeProc(nr, a, at, out, str, self) {
   switch (nr) {
     case 293: {
       const rd = nextFd++,
@@ -50,11 +54,31 @@ function fakeProc(nr, a, at, out) {
       kids.set(k.pid, (k.status & 255) << 8);
       return k.pid;
     }
+    case 57:
+      return nextPid++; // X86-M5: the guest's fork; the host below runs the child's machine
+    case 59: {
+      // X86-M5: execve of a forked child: run it natively, the stub is then gone (-5)
+      const ptrs = (p) => {
+        const o = [];
+        for (let i = 0; ; i++) {
+          const e = Number(new DataView(buf.buffer).getBigUint64(at(p) + i * 8, true));
+          if (!e) return o;
+          o.push(str(e));
+        }
+      };
+      const argv = ptrs(a[1]),
+        k = cp.spawnSync(str(a[0]), argv.slice(1), { argv0: argv[0], stdio: ['ignore', 'pipe', 'inherit'] });
+      if (k.error) return -2;
+      out.push(k.stdout.toString());
+      kids.set(self, (k.status & 255) << 8);
+      return -5;
+    }
     case 61: {
       const st = kids.get(a[0]);
       if (st === undefined) {
         return -10;
       }
+      if (forked.delete(a[0])) live--;
       kids.delete(a[0]);
       new DataView(buf.buffer, at(a[1]), 4).setInt32(0, st, true);
       return a[0];
@@ -63,7 +87,7 @@ function fakeProc(nr, a, at, out) {
       return undefined;
   }
 }
-function fakeStub(out) {
+function fakeStub(out, self = 4000) {
   return (nr, a, d, outLen) => {
     calls.set(nr, (calls.get(nr) || 0) + 1);
     if (d) buf.set(d);
@@ -76,7 +100,7 @@ function fakeStub(out) {
       };
     let r;
     try {
-      r = fakeProc(nr, a, at, out);
+      r = fakeProc(nr, a, at, out, str, self);
       if (r === undefined)
         switch (nr) {
           case 72:
@@ -140,6 +164,26 @@ function fakeStub(out) {
     return { r, out: outLen ? buf.slice(0, outLen) : null };
   };
 }
+// X86-M5: the host side of fork: run the child's machine at once (the page runs it in a Worker of its own)
+let copied = 0;
+const forkHost = (out) => {
+  const h = {
+    forkOk: () => live < 8,
+    fork(s, pid) {
+      forked.add(pid);
+      live++;
+      copied = Math.max(copied, forkBytes(s));
+      const cm = restoreFork(s, {}),
+        r = remoteBackend(fakeStub(out, pid), BASE, SIZE, h);
+      cm.remote = r;
+      cm.mmapFile = r.mmapFile;
+      run(cm, { mode: 'jit' });
+      if (!kids.has(pid)) kids.set(pid, (cm.exited & 255) << 8);
+      return 0;
+    },
+  };
+  return h;
+};
 const res = [],
   fails = [];
 const LD = '/lib/ld-musl-x86_64.so.1'; // X86-M4a: musl's interpreter (MIT; musl-tools), read through the fake stub like the worker does
@@ -148,6 +192,14 @@ for (const [name, want, args, envs] of [
   ['sum_reg.10000000', '50000005000000\n'],
   ['hello-dyn', 'hello-dyn argc=3 [a] [b c]\ncwd: /fake/cwd\n', ['a', 'b c']],
   ['hello-lib', 'libm4.so: sum 1..1000 = 500500\n', [], ['LD_LIBRARY_PATH=' + dir]],
+  [
+    'fork-x86',
+    cp
+      .execFileSync(dir + 'fork-x86', [dir + 'hello'])
+      .toString()
+      .replace(/cap: 10 forked, 0 EAGAIN/, 'cap: 8 forked, 2 EAGAIN'),
+    [dir + 'hello'],
+  ],
   [
     'spawn-x86',
     cp.execFileSync(dir + 'spawn-x86', ['/tmp/spawn-native.txt']).toString(),
@@ -158,7 +210,7 @@ for (const [name, want, args, envs] of [
   resetCaches();
   const out = [],
     m = makeMachine({});
-  const remote = remoteBackend(fakeStub(out), BASE, SIZE);
+  const remote = remoteBackend(fakeStub(out), BASE, SIZE, forkHost(out));
   let interp = null;
   if (name.startsWith('hello-')) {
     interp = remote.readFile(LD);
@@ -197,6 +249,9 @@ if (fs.existsSync(LD)) {
   if (!ok) fails.push('native hello-dyn: ' + JSON.stringify(nat));
   console.log(`native hello-dyn (cwd /): ${ok ? 'same' : 'DIFFERENT'}`);
 }
+console.log(
+  `fork: largest copy per child ${(copied / 1048576).toFixed(2)} MB (the used window parts + 64 KB CPU state)`,
+);
 console.log('stub calls by nr: ' + JSON.stringify(Object.fromEntries(calls)));
 console.log(fails.length ? 'FAIL: ' + fails.join(' / ') : 'OK');
 process.exit(fails.length ? 1 : 0);
