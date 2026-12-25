@@ -31,8 +31,11 @@
 4. **Files.** `tests/jit-split/hops-prep.sh`, `hops.sh`, `hops.py`, maybe `tools/jit2/stats/*.patch` (stats build only,
    never served), and a new section "JIT2-WHERE (date)" at the end of `docs/JIT-COST.md`. Not: `tools/jit2/patches/`
    (the served engine), `vendor/`, `x86jit/` (W10), any served file. No `?v=` bump.
-5. **Test.** `jit-build.yml` (stats) once, then the counts in Node (no browser needed); one RAW-SET run is not needed.
-   If a new test script is added it ends with `=== SUMMARY ===`.
+5. **Test (CI run + iPad step; owner 25/12: every reported number from a CI run, local runs only to iterate).**
+   `jit-build.yml` (stats) once; the counts and the cpu-prof split run in a CI job (an existing workflow such as
+   `jit-cost.yml`, or a small new one that copies `test.yml`'s `concurrency` block), each number with its run id.
+   If a new test script is added it ends with `=== SUMMARY ===`. iPad step: none needed for counts (they are the same
+   on every host); the chosen patch's own brief will carry the iPad timing.
 6. **Done when.** The new JIT-COST section has, per program, the jump table, the time split and the ceiling of each
    candidate, with CI run ids and the line each number comes from, and names **one** next patch with the largest
    ceiling that adds no hot code (upstream's rule). S then writes that patch's brief. Docs + test scripts only: merge
