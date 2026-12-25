@@ -4,8 +4,8 @@
 // default for x86 files). The program's memory is x86jit's window; its file, pipe and tty calls go to the stub
 // over the same SharedArrayBuffer channel as inkwasi-worker.js (x86jit/remote.mjs), so its files and terminal are
 // the guest Linux's. Messages: 'up', 'call' (a call waits), { type: 'done', code }.
-import { makeMachine, loadElf, run } from './x86jit/core.mjs?v=7';
-import { remoteBackend } from './x86jit/remote.mjs?v=1';
+import { makeMachine, loadElf, elfInterp, run } from './x86jit/core.mjs?v=8';
+import { remoteBackend } from './x86jit/remote.mjs?v=2';
 
 const node =
   typeof process !== 'undefined' && !!(process.versions && process.versions.node) && typeof self === 'undefined';
@@ -60,8 +60,26 @@ onMsg((m) => {
     const { path, args, envs } = info(m.info);
     const mach = makeMachine({});
     mach.exe = path;
-    loadElf(mach, m.bytes, args.length ? args : [path], envs);
-    mach.remote = remoteBackend(sys, m.base, m.size);
+    const remote = remoteBackend(sys, m.base, m.size);
+    // X86-M4: a dynamic ELF's interpreter comes from the user's x86-64 sysroot ($X86_ROOT, then /), read through the stub
+    const want = elfInterp(m.bytes);
+    let interp = null;
+    if (want) {
+      const env = Object.fromEntries(envs.map((e) => [e.slice(0, e.indexOf('=')), e.slice(e.indexOf('=') + 1)]));
+      const root = (env.X86_ROOT || '/usr/x86_64-alpine').replace(/\/+$/, '');
+      for (const [dir, p] of [[root, root + want], ['', want]]) {
+        const b = remote.readFile(p);
+        if (b instanceof Uint8Array) {
+          interp = b;
+          if (dir && !env.LD_LIBRARY_PATH) envs.push(`LD_LIBRARY_PATH=${dir}/lib:${dir}/usr/lib`);
+          break;
+        }
+      }
+      if (!interp) throw new Error(`dynamic ELF needs ${want}: not in ${root} ($X86_ROOT) nor in /; put an x86-64 sysroot there (apk --arch x86_64 --root ${root} add musl)`);
+    }
+    loadElf(mach, m.bytes, args.length ? args : [path], envs, interp);
+    mach.remote = remote;
+    mach.mmapFile = remote.mmapFile;
     run(mach, { mode: 'jit', tlb: false });
     code = mach.exited ?? 134;
   } catch (e) {
