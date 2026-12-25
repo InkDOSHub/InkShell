@@ -136,7 +136,8 @@ export class Program {
     // INKWASI-FAIL: a Worker or its call buffer refused (no memory): the stub still waits for a call, so tell it and end it
     try {
       if (this.srv.shared) await runShared(this, this.start, this.srv);
-      else if (this.start.x86) await this.fail('x86run: this page has no SharedArrayBuffer (cross-origin isolation)', 126);
+      else if (this.start.x86)
+        await this.fail('x86run: this page has no SharedArrayBuffer (cross-origin isolation)', 126);
       else runViaServiceWorker(this, this.start, this.srv);
     } catch (err) {
       this.srv.log && this.srv.log('launch: ' + err);
