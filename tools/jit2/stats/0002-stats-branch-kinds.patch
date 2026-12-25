@@ -1,13 +1,14 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: InkShell <noreply@anthropic.com>
 Date: Fri, 25 Dec 2026 18:02:42 +0000
-Subject: [PATCH] stats: branch kinds in and out of a module (JIT2-WHERE)
+Subject: [PATCH] stats: branch kinds in and out of a module, SoftTLB checks
+ (JIT2-WHERE)
 
 -Dkwemu-stats builds only; no code is emitted without it.
 ---
  src/a64/jit/branch.zig | 63 ++++++++++++++++++++++++++++++++----------
- src/emu/jitcore.zig    | 44 +++++++++++++++++++++++++++++
- 2 files changed, 93 insertions(+), 14 deletions(-)
+ src/emu/jitcore.zig    | 49 ++++++++++++++++++++++++++++++++
+ 2 files changed, 98 insertions(+), 14 deletions(-)
 
 diff --git a/src/a64/jit/branch.zig b/src/a64/jit/branch.zig
 index d63da53..b4579a8 100644
@@ -158,10 +159,10 @@ index d63da53..b4579a8 100644
          else => unreachable,
      }
 diff --git a/src/emu/jitcore.zig b/src/emu/jitcore.zig
-index 6ed3d07..9e08260 100644
+index 6ed3d07..669f2b6 100644
 --- a/src/emu/jitcore.zig
 +++ b/src/emu/jitcore.zig
-@@ -1018,8 +1018,21 @@ pub const Cx = struct {
+@@ -1018,8 +1018,24 @@ pub const Cx = struct {
      /// through a block's terminator (the rest: side exits).
      pub const by_class = 4;
      pub const by_term = 12;
@@ -173,6 +174,9 @@ index 6ed3d07..9e08260 100644
 +    pub const term_in = 20;
 +    pub const side_out = 27;
 +    pub const side_in = 28;
++    /// SoftTLB checks run by compiled code: reads (with split loads), writes.
++    pub const tlb_r = 29;
++    pub const tlb_w = 30;
 +    pub const term_last = 31;
  };
  
@@ -183,7 +187,23 @@ index 6ed3d07..9e08260 100644
  /// Classes of a module for Cx.by_class: a self-loop's own module / one block
  /// that did not fit whole or takes no more / one block, open / a region,
  /// open, of 2-7 members / of 8 or more / closed because it is full / closed
-@@ -1797,6 +1810,7 @@ pub fn Jit(comptime I: type) type {
+@@ -1659,6 +1675,7 @@ pub fn Jit(comptime I: type) type {
+             /// (same test as Cpu.load/storeChk: tag == vpn of the last byte).
+             /// `tlb_off`: tlb_r_off or tlb_w_off.
+             pub fn tlbCheck(e: *Emit, k: usize, pc: u64, tlb_off: u64, size: u64) void {
++                e.statCx(if (tlb_off == tlb_r_off) Cx.tlb_r else Cx.tlb_w);
+                 e.get(l_cpu);
+                 e.get(I.l_va);
+                 e.k64(8);
+@@ -1696,6 +1713,7 @@ pub fn Jit(comptime I: type) type {
+             pub fn tlbCheckSplit(e: *Emit, k: usize, pc: u64, size: u64) void {
+                 std.debug.assert(size <= split_max);
+                 if (!e.table or size < 2) return e.tlbCheck(k, pc, tlb_r_off, size);
++                e.statCx(Cx.tlb_r);
+                 e.get(l_cpu);
+                 e.get(I.l_va);
+                 e.k64(8);
+@@ -1797,6 +1815,7 @@ pub fn Jit(comptime I: type) type {
                  e.k64(rg.block(t).pc);
                  e.op(W.i64_eq);
                  e.open(W.@"if", W.void_t);
@@ -191,7 +211,7 @@ index 6ed3d07..9e08260 100644
                  e.toMember(rg, t);
                  e.close();
              }
-@@ -2173,6 +2187,36 @@ pub fn Jit(comptime I: type) type {
+@@ -2173,6 +2192,36 @@ pub fn Jit(comptime I: type) type {
                  e.statAt(priv_off + @offsetOf(@FieldType(Cpu, "priv"), "stats") + @offsetOf(kwemu.Stats, "jit") + @offsetOf(kwemu.JitStats, "hb") + 8 * (Cx.base + i));
              }
  
