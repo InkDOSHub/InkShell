@@ -93,7 +93,16 @@ async function modules() {
         String(WORKER_URL),
         { type: 'module' },
         '/bin/cat\0cat\0-x\0\0A=1\0',
-        { prof: false, pid: guest.pid, key: 'uk:0:1:8:0:0', bytes: null, x86: false, base: 4096, size: MB, first: null },
+        {
+          prof: false,
+          pid: guest.pid,
+          key: 'uk:0:1:8:0:0',
+          bytes: null,
+          x86: false,
+          base: 4096,
+          size: MB,
+          first: null,
+        },
         2 * MB + 128,
       ],
     ];
