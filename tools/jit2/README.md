@@ -28,6 +28,7 @@ stays a CI artifact (`jit-build.yml`, `modes=["stats"]`) and is never served.
 | 0007 | InkShell (docs/JIT2-JUMPS.md): a region starts with at most `kwemu.seats=N` blocks (1-16), the other seats are for the hot targets it grows towards | with 0008: below |
 | 0008 | InkShell (docs/JIT2-JUMPS.md): the interpreter samples one jump in 16, and a region takes the blocks its members really jump to; no change in compiled code; off with `kwemu.edges=0` | RAW-SET, geometric mean of 10 programs, time against 0006: WebKit without tail calls 0.72 and 0.70, Chromium 0.81 and 0.81 |
 | 0009 | InkShell: 0007 with 12 seats and 0008 are the default; `?kwemu=edges=0.seats=16` is the engine before them | - |
+| 0010 | upstream 9ed4458 (#342), ported: without tail calls a v1 module chains through a loop in `enter` (no `return_call_indirect`); on with `kwemu.chain=loop` (`?kwemu=chain=loop`), off by default until the iPad check | to measure (JIT2-CHAIN-LOOP) |
 
 The page passes the switches as `?kwemu=ldarc=0,spin=0,yield=0` (kernel command line, read by kwemu; `unkernel.js`).
 
