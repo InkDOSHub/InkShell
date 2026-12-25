@@ -31,4 +31,5 @@ jobs:
         run: |
           . tests/jit-split/regions.env; IFS=';' read -ra sets <<< "$SETS"
           for s in "${sets[@]}"; do echo "=== $s"; ARGS="$s" bash tests/jit-split/hops.sh "$PWD/h"; done | tee counts.txt
-          { echo '```'; grep -E '^(===|sh|gz|py|gb)$|^=== |to another module|full region|modules compiled|KiB compiled' counts.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          keep='^(sh|gz|py|gb)$|^=== |to another module|full region|modules compiled|KiB compiled'
+          { echo '```'; grep -E "$keep" counts.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
