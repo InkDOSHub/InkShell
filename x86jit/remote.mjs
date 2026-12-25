@@ -86,6 +86,124 @@ export function remoteBackend(sys, base, size) {
     return v;
   };
 
+  // X86-M4b: clone(CLONE_VM|CLONE_VFORK) / vfork, as posix_spawn and system() use them. The child runs in place
+  // (the parent waits anyway): its registers are saved, its dup2/close/chdir are recorded instead of done, and its
+  // execve becomes one SPAWN-FAST call (nr 1001: fork + dup2 + chdir + execve in the stub). Then the parent goes on
+  // with the child's pid. A real fork (copy of the memory) is not done here: ENOSYS (X86-M5).
+  const XMM = 256,
+    NOPID = 0x7ffffff0;
+  const restore = (m, v) => {
+    m.q.set(v.q);
+    m.u8.set(v.xmm, XMM);
+    m.vfork = null;
+  };
+  const strs = (m, p) => {
+    const o = [];
+    for (let i = 0; p; i++) {
+      const e = m.dv.getBigUint64(lin(p + BigInt(i * 8)), true);
+      if (!e) break;
+      o.push(cstr(m, e));
+    }
+    return o;
+  };
+  const inChild = (m, nr, A) => {
+    const v = m.vfork,
+      a = A.map(sx);
+    const res = (fd) => (fd >= 0 && fd <= 2 && v.fd[fd] !== -1 ? v.fd[fd] : fd);
+    switch (nr) {
+      case 33:
+      case 292: {
+        const o = sx32(A[0]),
+          n = sx32(A[1]);
+        if (n >= 0 && n <= 2) v.fd[n] = res(o);
+        return n;
+      } // dup2/dup3: recorded for 0..2
+      case 3:
+        return 0; // close: the parent's descriptors stay open
+      case 80:
+        v.cwd = cstr(m, A[0]);
+        return 0;
+      case 81:
+        return 0; // fchdir: not carried over
+      case 59: {
+        // execve: the whole spawn in the stub
+        const path = cstr(m, A[0]),
+          av = strs(m, A[1]),
+          ev = strs(m, A[2]);
+        if (!av.length) av.push(path);
+        const head = new Uint8Array(12),
+          hv = new DataView(head.buffer);
+        for (let i = 0; i < 3; i++) hv.setInt32(i * 4, v.fd[i], true);
+        const all = [head, v.cwd || new Uint8Array(1), path, ...av, ...ev],
+          d = new Uint8Array(all.reduce((n, b) => n + b.length, 0));
+        let o = 0;
+        for (const b of all) {
+          d.set(b, o);
+          o += b.length;
+        }
+        if (d.length > CH) return -7; // E2BIG
+        const r = call(1001, [1, av.length, ev.length], d).r;
+        if (r < 0) return r; // the child goes on to its error path
+        restore(m, v);
+        return r; // the parent, with the pid
+      }
+      case 60:
+      case 231: {
+        restore(m, v);
+        return NOPID;
+      } // the child ended without exec
+      default:
+        return undefined;
+    }
+  };
+  // clone/vfork, fork, wait4 and execve of the program (X86-M4b)
+  const spawnCall = (m, nr, A) => {
+    const a = A.map(sx);
+    switch (nr) {
+      case 56:
+      case 58: {
+        // clone, vfork
+        const flags = nr === 58 ? 0x4100 : a[0];
+        if ((flags & 0x4100) !== 0x4100 || flags & 0x10000 || m.vfork) return ENOSYS; // only CLONE_VM|CLONE_VFORK, not threads, not nested
+        m.vfork = { q: m.q.slice(), xmm: m.u8.slice(XMM, XMM + 256), fd: [-1, -1, -1], cwd: null };
+        if (nr === 56 && A[1]) m.q[4] = A[1]; // the child's stack
+        return 0;
+      }
+      case 57:
+        return ENOSYS; // fork: needs a copy of the memory (X86-M5)
+      case 61: {
+        // wait4(pid, status, options, rusage): no rusage
+        const rep = call(61, [a[0], base, a[2], 0], null, 4);
+        if (rep.r > 0 && A[1] && rep.out) putAt(m, A[1], rep.out.subarray(0, 4));
+        return rep.r;
+      }
+      case 59: {
+        // execve of the whole program: the stub becomes the new program; x86jit ends here
+        const path = cstr(m, A[0]),
+          av = strs(m, A[1]),
+          ev = strs(m, A[2]);
+        const { d, at } = pack(0, path, ...av, ...ev),
+          ptr = new Uint8Array((av.length + ev.length + 2) * 8),
+          pv = new DataView(ptr.buffer);
+        av.forEach((_, i) => pv.setBigUint64(i * 8, BigInt(at[1 + i]), true));
+        ev.forEach((_, i) => pv.setBigUint64((av.length + 1 + i) * 8, BigInt(at[1 + av.length + i]), true));
+        const all = new Uint8Array(d.length + ptr.length);
+        all.set(d);
+        all.set(ptr, d.length);
+        if (all.length > CH) return -7;
+        const pa = base + d.length,
+          r = call(59, [at[0], pa, pa + (av.length + 1) * 8], all).r;
+        if (r === -5 || r === 0) {
+          m.exited = 0;
+          return 0;
+        } // the stub is gone: the new program runs in its place
+        return r;
+      }
+      default:
+        return undefined;
+    }
+  };
+
   function remoteB(m, nr, A) {
     const a = A.map(sx),
       fd = sx32(A[0]);
@@ -215,6 +333,12 @@ export function remoteBackend(sys, base, size) {
   const remote = function remote(m, nr, A) {
     const a = A.map(sx),
       fd = sx32(A[0]);
+    if (m.vfork) {
+      const r = inChild(m, nr, A);
+      if (r !== undefined) return r;
+    }
+    const r4 = spawnCall(m, nr, A);
+    if (r4 !== undefined) return r4;
     switch (nr) {
       case 0:
         return readInto(m, 0, fd, A[1], a[2], 0);

@@ -1,6 +1,7 @@
 // X86-M3 smallest proof: static x86-64 ELFs typed in the InkShell shell run on x86jit (x86run -> inkwasi stub ->
 // x86-worker.js), not qemu. Boots InkShell (unkernel) in the browser, copies hello and the sum_* ELFs into /tmp,
 // checks output, exit status, a pipe and a file redirect, and times sum_reg/sum_call at N = 1e9 (compare M0 qemu).
+// X86-M4b adds system()/posix_spawn/execve from x86 programs.
 // X86-M4a adds dynamic ELFs (PT_INTERP: musl's ld from a sysroot in /tmp, a library mmapped through the stub).
 // Ends with === SUMMARY ===.   usage: BROWSER=webkit|chromium node x86jit/m3-inkshell.mjs   (from the repository root)
 import http from 'node:http';
@@ -174,6 +175,44 @@ else {
     }
     dynStart.push([t, best]);
   }
+}
+// X86-M4b: system()/posix_spawn (clone VFORK -> one SPAWN-FAST call in the stub) and execve (the stub becomes the program)
+{
+  const put = [
+    ['/tmp/spawn-x86', 'x86jit/tests/bin/spawn-x86'],
+    ['/tmp/exec-x86', 'x86jit/tests/bin/exec-x86'],
+  ];
+  for (const [name, f] of put)
+    await p.evaluate(
+      ([name, b64]) => {
+        const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+        // biome-ignore lint/correctness/noUndeclaredVariables: w is the page's unkernel worker
+        w.postMessage({ type: 'put', name, file: new File([bytes], 'x') });
+      },
+      [name, fs.readFileSync(f).toString('base64')],
+    );
+  const total = put.reduce((n, [, f]) => n + fs.statSync(f).size, 0);
+  await sh(
+    `while [ "$(cat ${put.map((x) => x[0]).join(' ')} 2>/dev/null | wc -c)" != ${total} ]; do sleep 1; done; chmod +x /tmp/spawn-x86 /tmp/exec-x86`,
+    120000,
+  );
+  const sp = await sh('x86run /tmp/spawn-x86 /tmp/sp.txt; echo C=$?', 180000);
+  check('M4b: system("echo hi | wc -c")', sp, /\n\s*3\s*\nsystem: exit 0/);
+  check('M4b: posix_spawn true / false: wait status', sp, /spawn true: err 0 exit 0\s*\nspawn false: err 0 exit 1/);
+  check('M4b: posix_spawn missing file = ENOENT', sp, /spawn missing: err ENOENT/);
+  check('M4b: posix_spawn dup2 > file + exit 0', sp, /spawn dup2 > file: err 0 got \[to-file\]\s*\nC=0/);
+  check(
+    'M4b: execve: the stub becomes /bin/echo',
+    await sh('x86run /tmp/exec-x86; echo C=$?', 120000),
+    /before exec\s*\nexec-ok\s*\nC=0/,
+  );
+  let best = 1e9;
+  for (let i = 0; i < 3; i++) {
+    const a = Date.now();
+    await sh('x86run /tmp/spawn-x86 /tmp/sp.txt > /dev/null', 180000);
+    best = Math.min(best, Date.now() - a);
+  }
+  dynStart.push(['spawn-x86 (4 spawns + system)', best]);
 }
 let base = 0;
 for (let i = 0; i < 3; i++) {
