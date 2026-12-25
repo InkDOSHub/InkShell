@@ -104,6 +104,11 @@ for (const s of ['sub eax, ebx\n  cmovb eax, ecx', 'cmp eax, ebx\n  setl al\n  s
   'xor eax, eax\n  sar ebx, cl\n  cmovs eax, ecx', 'cmp bl, al\n  movzx eax, bl\n  setb ch', 'dec cx\n  inc ax\n  setne dl', 'neg rbx\n  cmovge rax, rbx',
   'imul eax, ebx, 7\n  seto cl', 'movsx eax, bl\n  shl eax, 3\n  cmp eax, ecx\n  cmova eax, ecx'])
   add(s, /imul/.test(s) ? F_CO : /bsf/.test(s) ? F_Z : F_NOAF & ~0x800, { n: 12 });
+// jcc in the middle of a block (superblocks) and 8/16-bit compare fast paths
+for (const cc of ['b', 'be', 'l', 'le', 'e', 'ne', 'a', 'g', 'ge', 's', 'o', 'p'])
+  for (const r of [['al', 'bl'], ['ax', 'bx'], ['byte ptr [r13]', 'cl']])
+    add(`cmp ${r[0]}, ${r[1]}\n  j${cc} 2f\n  mov ecx, 7\n2:`, F_ALL, { n: 6 });
+add('cmp eax, ebx\n  jb 2f\n  add eax, ecx\n  cmp ax, bx\n  jge 2f\n  inc edx\n  test dl, 1\n  jz 2f\n  sub esi, edi\n2:', F_ALL, { n: 12 });
 // scalar SSE floating point (values from integers, so no NaN payload questions; comis also on raw bit patterns)
 const FI = 'cvtsi2sd xmm0, rax\n  cvtsi2sd xmm1, rbx', FS = 'cvtsi2ss xmm0, eax\n  cvtsi2ss xmm1, ebx';
 for (const op of ['addsd', 'subsd', 'mulsd', 'divsd', 'minsd', 'maxsd']) add(`${op} xmm0, xmm1`, F_ALL, { pre: FI, n: 6, ok: (a, b) => b !== 0n });

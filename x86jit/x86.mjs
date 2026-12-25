@@ -3,11 +3,11 @@
 //
 // One wasm memory holds the CPU state, a software TLB and a flat guest window:
 //   q[0..15] r0..r15  q[16] rip  q[17] fk  q[18] fa  q[19] fb  q[20] fr  q[21] fc  q[22] fs base  q[23] gs base
-//   bytes 256..511: xmm0..xmm15     4096..: TLB (256 x {tag, addend})     65536..: guest window
+//   bytes 256..511: xmm0..xmm15     65536..: guest window (WIN_SIZE)     then the TLB (TLB_N x {tag, addend})
 // Flags are lazy: fk = kind*16 + width (bytes). K_EXPL keeps the status bits in fr.
 
 export const BASE = 0x400000n, WIN = 65536, WIN_SIZE = 256 << 20;
-export const TLB = 4096, TLB_N = 256, XMM = 256;
+export const TLB_N = 16384, TLB = WIN + WIN_SIZE, XMM = 256;
 export const K_ADD = 1, K_SUB = 2, K_LOGIC = 3, K_INC = 4, K_DEC = 5, K_EXPL = 6, K_SHL = 7, K_SHR = 8, K_SAR = 9, K_ADC = 10, K_SBB = 11, K_MUL = 12;
 const M64 = (1n << 64n) - 1n;
 export const RNAMES = ['rax', 'rcx', 'rdx', 'rbx', 'rsp', 'rbp', 'rsi', 'rdi', 'r8', 'r9', 'r10', 'r11', 'r12', 'r13', 'r14', 'r15'];
@@ -18,7 +18,7 @@ const STACK_TOP = BASE + BigInt(WIN_SIZE) - 4096n, STACK_SIZE = 8n << 20n;
 
 // ---------------------------------------------------------------- machine
 export function makeMachine(host = {}) {
-  const memory = new WebAssembly.Memory({ initial: (WIN + WIN_SIZE) >> 16 });
+  const memory = new WebAssembly.Memory({ initial: (WIN + WIN_SIZE + TLB_N * 16) >> 16 });
   const m = { memory, u8: new Uint8Array(memory.buffer), dv: new DataView(memory.buffer),
     q: new BigUint64Array(memory.buffer, 0, 32), out: [], err: [], exited: null, icount: 0, host,
     fds: new Map(), files: new Map(), brk: 0n, mmapTop: STACK_TOP - STACK_SIZE, umask: 0o22n, ops: new Map() };

@@ -17,10 +17,11 @@ const emu = (mode) => {
 // output is binary: collect raw bytes instead of text
 const FIELDS = ['rax', 'rbx', 'rcx', 'rdx', 'rsi', 'rdi', 'flags', 'mem0', 'mem16', 'xmm0lo', 'xmm0hi', 'xmm1lo', 'xmm1hi'];
 let allOk = true;
-for (const mode of ['interp', 'jit']) {
+for (const mname of ['interp', 'jit', 'jit-tlb']) {
+  const mode = mname === 'interp' ? 'interp' : 'jit', tlb = mname === 'jit-tlb';
   resetCaches(); const m = makeMachine(); loadElf(m, readFileSync(dir + 'bin/insn'));
   const raw = []; m.rawOut = raw; m.jitStats = new Map();
-  const t0 = performance.now(); run(m, { mode, hot: 1 }); const ms = performance.now() - t0;
+  const t0 = performance.now(); run(m, { mode, tlb, tlbCache: false, hot: 1 }); const ms = performance.now() - t0;
   const out = Buffer.concat(raw);
   let bad = 0; const fam = new Map();
   for (let i = 0; i < cases.length; i++) {
@@ -30,11 +31,11 @@ for (const mode of ['interp', 'jit']) {
     if (bad <= 8) {
       const diffs = FIELDS.filter((_, k) => !a.subarray(k * 8, k * 8 + 8).equals(b.subarray(k * 8, k * 8 + 8)))
         .map((n) => { const k = FIELDS.indexOf(n); return `${n} native ${a.readBigUInt64LE(k * 8).toString(16)} emu ${b.length >= k * 8 + 8 ? b.readBigUInt64LE(k * 8).toString(16) : '-'}`; });
-      console.log(`${mode} case ${i} [${cases[i]}]: ${diffs.join('; ')}`);
+      console.log(`${mname} case ${i} [${cases[i]}]: ${diffs.join('; ')}`);
     }
   }
   allOk &&= bad === 0 && out.length === native.length;
-  if (mode === 'jit') console.log(`jit compiled ${m.jitStats.size} op kinds: ${[...m.jitStats.keys()].sort().join(' ')}`);
-  console.log(`${mode}: ${cases.length - bad}/${cases.length} cases match (${ms.toFixed(0)} ms)${bad ? ' failing: ' + JSON.stringify(Object.fromEntries(fam)) : ''}`);
+  if (mname === 'jit') console.log(`jit compiled ${m.jitStats.size} op kinds: ${[...m.jitStats.keys()].sort().join(' ')}`);
+  console.log(`${mname}: ${cases.length - bad}/${cases.length} cases match (${ms.toFixed(0)} ms)${bad ? ' failing: ' + JSON.stringify(Object.fromEntries(fam)) : ''}`);
 }
 console.log('=== SUMMARY ===\n' + (allOk ? 'OK' : 'FAIL') + ` ${cases.length} single-instruction cases, native = interpreter = JIT`);
