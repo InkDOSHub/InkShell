@@ -1,6 +1,6 @@
 // A running program of inkwasi.js: its Linux processes, its calls, its Worker and how it ends.
 import { profEnd, profOfWorker } from './inkwasi-prof.js?v=1';
-import { reusable, runShared } from './inkwasi-run.js?v=4';
+import { reusable, runShared } from './inkwasi-run.js?v=8';
 import { runViaServiceWorker } from './inkwasi-sw.js?v=5';
 
 /** A program: its main process and the forks it drives. */
@@ -136,6 +136,8 @@ export class Program {
     // INKWASI-FAIL: a Worker or its call buffer refused (no memory): the stub still waits for a call, so tell it and end it
     try {
       if (this.srv.shared) await runShared(this, this.start, this.srv);
+      else if (this.start.x86)
+        await this.fail('x86run: this page has no SharedArrayBuffer (cross-origin isolation)', 126);
       else runViaServiceWorker(this, this.start, this.srv);
     } catch (err) {
       this.srv.log && this.srv.log('launch: ' + err);

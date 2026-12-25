@@ -1,0 +1,21 @@
+#!/bin/sh
+# Build the M1 test programs (static, non-PIE ELF64). Needs binutils on x86-64.
+set -e
+cd "$(dirname "$0")"
+mkdir -p bin
+for t in sum_reg sum_mem sum_call; do
+  for n in 1000000000 10000000 1000; do
+    as --defsym N=$n -o bin/$t.$n.o $t.s
+    ld -static -o bin/$t.$n bin/$t.$n.o
+    rm bin/$t.$n.o
+  done
+done
+as -o bin/hello.o hello.s && ld -static -o bin/hello bin/hello.o && rm bin/hello.o
+gcc -O2 -o bin/nativeregs nativeregs.c
+command -v musl-gcc >/dev/null && musl-gcc -O2 -s -o bin/hello-dyn hello-dyn.c # X86-M4a: dynamic PIE, interpreter /lib/ld-musl-x86_64.so.1 (needs musl-tools)
+# X86-M4a: a library loaded by ld-musl through mmap
+command -v musl-gcc >/dev/null && musl-gcc -O2 -s -shared -fPIC -o bin/libm4.so m4lib.c &&
+  musl-gcc -O2 -s -o bin/hello-lib hello-lib.c -Lbin -lm4
+# X86-M4b: system/posix_spawn, execve
+command -v musl-gcc >/dev/null && musl-gcc -O2 -s -static -o bin/spawn-x86 spawn-x86.c &&
+  musl-gcc -O2 -s -static -o bin/exec-x86 exec-x86.c

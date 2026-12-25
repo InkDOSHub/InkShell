@@ -1,0 +1,30 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>x86jit M1</title>
+<style>body{font:14px monospace;margin:1em}pre{white-space:pre-wrap}</style>
+<h3>x86-64 → wasm, M1</h3>
+<p><button id="go">Run</button> <label><input type="checkbox" id="big" checked> N=1e9 runs</label></p>
+<pre id="log"></pre>
+<script type="module">
+import { bench } from './bench.mjs?v=8';
+const out = document.getElementById('log');
+const log = (s) => { out.textContent += s + '\n'; };
+async function go() {
+  document.getElementById('go').disabled = true;
+  log(navigator.userAgent);
+  try {
+    const rows = await bench(async (n) => new Uint8Array(await (await fetch('tests/bin/' + n)).arrayBuffer()), log,
+      { big: document.getElementById('big').checked });
+    const ok = rows.every((r) => r.ok);
+    log('=== SUMMARY ===\n' + (ok ? 'OK' : 'FAIL'));
+    await fetch('/result', { method: 'POST', body: JSON.stringify({ ua: navigator.userAgent, ok, rows }) });
+    log('sent to server');
+  } catch (e) {
+    log('ERROR ' + (e.stack || e));
+    await fetch('/result', { method: 'POST', body: JSON.stringify({ ua: navigator.userAgent, error: String(e.stack || e) }) });
+  }
+}
+document.getElementById('go').onclick = go;
+if (location.search.includes('auto')) go();
+</script>
