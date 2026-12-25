@@ -36,6 +36,9 @@
    `jit-cost.yml`, or a small new one that copies `test.yml`'s `concurrency` block), each number with its run id.
    If a new test script is added it ends with `=== SUMMARY ===`. iPad step: none needed for counts (they are the same
    on every host); the chosen patch's own brief will carry the iPad timing.
+   Owner rule 2 (25/12): the session thinks and writes; heavy running goes to CI. No long local benchmark loops or big
+   local builds (the engine build is CI's job): push, dispatch the one workflow, wait in the background (one sleep-loop on
+   the run status), read the log. Local runs only for quick checks (seconds to a few minutes).
 6. **Done when.** The new JIT-COST section has, per program, the jump table, the time split and the ceiling of each
    candidate, with CI run ids and the line each number comes from, and names **one** next patch with the largest
    ceiling that adds no hot code (upstream's rule). S then writes that patch's brief. Docs + test scripts only: merge

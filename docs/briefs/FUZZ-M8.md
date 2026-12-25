@@ -15,6 +15,9 @@
    equivalent bug in the planner and say so in the patch's first comment line. Run `gh workflow run jit-fuzz.yml --ref
    claude/fuzz-m8-<n>` (only this workflow). CI run + iPad step (owner 25/12): the CI run id is the proof; iPad step: none
    (the fuzz runs the engine in Node and the CI browsers, nothing served changes).
+   Owner rule 2 (25/12): the session thinks and writes; heavy running goes to CI. No long local benchmark loops or big
+   local builds (the engine build is CI's job): push, dispatch the one workflow, wait in the background (one sleep-loop on
+   the run status), read the log. Local runs only for quick checks (seconds to a few minutes).
 5. **Done when.** "Planted bugs" ends `OK 8 FAIL 0` and mutant 8 is caught (the log line `OK mutant 8-jit2-stale-base:
    caught after N programs`); the run id goes in the PR.
 6. **Bumps.** None. Test-only: the worker may merge it when green (MANAGERS.md, Worker), or G merges.
