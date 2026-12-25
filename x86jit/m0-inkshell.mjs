@@ -26,6 +26,7 @@ const ins = await sh('apk update 2>&1 | tail -2; apk add -X https://dl-cdn.alpin
 console.log('apk:', (ins || 'hang').slice(-400));
 const qemu = ins && /Q=\/\S+/.test(ins);
 if (!qemu) fails.push('qemu-x86_64 install: ' + (ins || 'hang').slice(-160));
+let base = 0; for (let i = 0; i < 3; i++) { const a = Date.now(); await sh('true', 30000); base = i ? Math.min(base, Date.now() - a) : Date.now() - a; }
 for (const t of ['sum_reg', 'sum_mem', 'sum_call']) {
   const n = '10000000', f = `x86jit/tests/bin/${t}.${n}`, b64 = fs.readFileSync(f).toString('base64');
   // the console shell's line editor (BusyBox ash) drops lines over ~2 KB, so send the file in pieces
@@ -33,11 +34,12 @@ for (const t of ['sum_reg', 'sum_mem', 'sum_call']) {
   for (let i = 0; i < b64.length; i += 1200) await sh(`printf %s ${b64.slice(i, i + 1200)} >> /tmp/${t}.b64`, 30000);
   await sh(`base64 -d /tmp/${t}.b64 > /tmp/${t} && chmod +x /tmp/${t}`, 60000);
   if (!qemu) continue;
-  const s = await sh(`a=$(date +%s%N); qemu-x86_64 /tmp/${t} > /tmp/${t}.out; c=$?; z=$(date +%s%N); echo R=$(cat /tmp/${t}.out) C=$c MS=$(( (z-a)/1000000 ))`, 900000);
-  const m = s && /R=(\d+) C=(\d+) MS=(\d+)/.exec(s);
+  const t1 = Date.now(); const s = await sh(`qemu-x86_64 /tmp/${t} > /tmp/${t}.out; echo R=$(cat /tmp/${t}.out) C=$?`, 900000);
+  const ms = Date.now() - t1 - base; // busybox date has no %N: time it here, minus a plain command's round trip
+  const m = s && /R=(\d+) C=(\d+)/.exec(s);
   if (!m || m[1] !== '50000005000000') { fails.push(`${t}: ${(s || 'hang').slice(-160)}`); continue; }
-  const per = { sum_reg: 4, sum_mem: 5, sum_call: 10 }[t], mips = per * 1e7 / (+m[3] * 1000);
-  rows.push(`| ${t} | ${per} | ${m[3]} | ${mips.toFixed(1)} |`);
+  const per = { sum_reg: 4, sum_mem: 5, sum_call: 10 }[t], mips = per * 1e7 / (ms * 1000);
+  rows.push(`| ${t} | ${per} | ${ms} | ${mips.toFixed(1)} |`);
 }
 console.log(`\n=== SUMMARY ===\n${process.env.BROWSER || 'chromium'}: x86 -> ARM (qemu-x86_64 in the guest) -> wasm, N = 1e7 (higher MIPS = better)`);
 console.log('| test | ins/iter | ms | MIPS |\n|---|---|---|---|\n' + rows.join('\n'));
