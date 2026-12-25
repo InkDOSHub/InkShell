@@ -1,3 +1,5 @@
+// What: runs one x86-64 Linux program of the guest on x86jit in its own Worker, its system calls going to the inkwasi stub.
+// Never: carry GPL or code from other x86 emulators, or become the default for x86 files (qemu-x86_64 stays it).
 // X86-M3 (MIT, own code): one x86-64 Linux program of the unkernel guest, run by x86jit (x86jit/, clean room,
 // docs/X86-JIT-SPEC.md) in a Worker of its own. Started by inkwasi.js like a WebAssembly program, when the file the
 // guest stub (tools/inkwasi/inkwasi.c) sent is an ELF: today only through `x86run PROG` (qemu-x86_64 stays the
