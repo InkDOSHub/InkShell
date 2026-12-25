@@ -24,6 +24,13 @@ git -C "$W/uk" fetch -q --depth=1 origin "$UK_COMMIT"
 git -C "$W/uk" checkout -q -f --detach FETCH_HEAD
 [ "$(git -C "$W/uk" rev-parse HEAD)" = "$UK_COMMIT" ] || { echo "wrong upstream commit"; exit 1; }
 git -C "$W/uk" clean -qfdx -e vendor -e zig-out -e .zig-cache -e node_modules
+# upstream pins busybox-static-1.37.0-r32 (guest/base/pins.sh), which Alpine's CDN no longer serves (404 since 25/12):
+# every mode takes the current r35, sha256 checked by upstream's fetch_verified as before. base no longer matches NPM_SHA
+BB_OLD=1.37.0-r32 BB_NEW=1.37.0-r35
+BB_SHA_OLD=677be92640c267bb276d96701dbda9c771fcfea7a08a8b7b43d3b2c67e520834
+BB_SHA_NEW=dccb891593802ade9f50584c5f88f1e7f3899e34bb13b4c5d9c56ee37441b0f8
+sed -i -e "s/$BB_OLD/$BB_NEW/" -e "s/$BB_SHA_OLD/$BB_SHA_NEW/" "$W/uk/guest/base/pins.sh"
+grep -q "$BB_SHA_NEW" "$W/uk/guest/base/pins.sh" || { echo "busybox repin failed"; exit 1; }
 if [ "$MODE" != base ]; then
   for p in "$here"/patches/*.patch; do git -C "$W/uk" apply --whitespace=nowarn "$p"; echo "applied $(basename "$p")"; done
 fi

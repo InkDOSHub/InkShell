@@ -47,9 +47,19 @@ jobs:
           key: jit2-tools-8c60aa6-v1
       - name: build ${{ matrix.mode }}
         run: |
+          set -o pipefail   # the pipe ends in tail: without this a failed build.sh leaves the step green
+          in=$(sha256sum vendor/unkernel-jit2/unkernel.wasm | cut -d' ' -f1)
           start=$(date +%s)
           tools/jit2/build.sh ${{ matrix.mode }} 2>&1 | tee build.log | grep -vE '^\s+(CC|AR|LD|AS|GEN|HOSTCC|UPD|CHK|SYNC|WRAP|MKELF|OBJCOPY|LINK)\b' | tail -400
           echo "build seconds: $(( $(date +%s) - start ))"
+          # wasm really built: the mode's output exists, was written by this step, and (except jit2, which may rebuild the
+          # same bytes) is not the checked-out bundle
+          case "${{ matrix.mode }}" in base) f=.jit2-work/unkernel-base.wasm;; stats|trialstats) f=.jit2-work/unkernel-stats.wasm;;
+            trial) f=.jit2-work/unkernel-trial.wasm;; *) f=vendor/unkernel-jit2/unkernel.wasm;; esac
+          [ -f "$f" ] && [ "$(stat -c %Y "$f")" -ge "$start" ] || { echo "NOT BUILT: $f missing or older than this step"; exit 1; }
+          out=$(sha256sum "$f" | cut -d' ' -f1)
+          if [ "$out" = "$in" ]; then [ "${{ matrix.mode }}" = jit2 ] && echo "same bytes as the checked-out bundle" || { echo "NOT BUILT: $f = input bundle"; exit 1; }; fi
+          echo "built: $f $(stat -c %s "$f") bytes, sha256 $out"
       - name: Save wasm-ld, downloads, kernel tree
         if: always() && matrix.mode == 'base'
         uses: actions/cache/save@v4
