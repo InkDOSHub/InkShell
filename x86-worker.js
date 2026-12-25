@@ -4,8 +4,8 @@
 // default for x86 files). The program's memory is x86jit's window; its file, pipe and tty calls go to the stub
 // over the same SharedArrayBuffer channel as inkwasi-worker.js (x86jit/remote.mjs), so its files and terminal are
 // the guest Linux's. Messages: 'up', 'call' (a call waits), { type: 'done', code }.
-import { makeMachine, loadElf, run } from './x86jit/core.mjs?v=7';
-import { remoteBackend } from './x86jit/remote.mjs?v=1';
+import { makeMachine, loadElf, elfInterp, run } from './x86jit/core.mjs?v=8';
+import { remoteBackend } from './x86jit/remote.mjs?v=2';
 
 const node =
   typeof process !== 'undefined' && !!(process.versions && process.versions.node) && typeof self === 'undefined';
@@ -13,6 +13,11 @@ const wt = node ? process.getBuiltinModule('node:worker_threads') : null;
 const post = (m) => (node ? wt.parentPort.postMessage(m) : self.postMessage(m));
 const onMsg = (f) => (node ? wt.parentPort.on('message', f) : (self.onmessage = (e) => f(e.data)));
 
+// set NAME=value in an env list (undefined = remove it)
+const setEnv = (envs, name, value) => {
+  for (let i = envs.length - 1; i >= 0; i--) if (envs[i].startsWith(name + '=')) envs.splice(i, 1);
+  if (value !== undefined) envs.push(`${name}=${value}`);
+};
 /** "path\0argv0\0argv1...\0\0ENV=1\0..." (inkwasi.c HELLO; one more \0 per empty argument) as { args, envs }. */
 function info(bytes) {
   const parts = new TextDecoder().decode(bytes).split('\0');
@@ -60,8 +65,37 @@ onMsg((m) => {
     const { path, args, envs } = info(m.info);
     const mach = makeMachine({});
     mach.exe = path;
-    loadElf(mach, m.bytes, args.length ? args : [path], envs);
-    mach.remote = remoteBackend(sys, m.base, m.size);
+    const remote = remoteBackend(sys, m.base, m.size);
+    // X86-M4: a dynamic ELF's interpreter comes from the user's x86-64 sysroot ($X86_ROOT, then /), read through the stub
+    const want = elfInterp(m.bytes);
+    let interp = null;
+    if (want) {
+      const env = Object.fromEntries(envs.map((e) => [e.slice(0, e.indexOf('=')), e.slice(e.indexOf('=') + 1)]));
+      const root = (env.X86_ROOT || '/usr/x86_64-alpine').replace(/\/+$/, '');
+      for (const [dir, p] of [
+        [root, root + want],
+        ['', want],
+      ]) {
+        const b = remote.readFile(p);
+        if (b instanceof Uint8Array) {
+          interp = b;
+          if (dir) {
+            // the sysroot's libraries first; the shell's own dirs (aarch64) stay after them
+            const own = env.LD_LIBRARY_PATH ? `:${env.LD_LIBRARY_PATH}` : '';
+            setEnv(envs, 'LD_LIBRARY_PATH', `${dir}/lib:${dir}/usr/lib${own}`);
+          }
+          break;
+        }
+      }
+      // the shell's LD_PRELOAD names aarch64 libraries (libkwfast.so): x86-64 ld-musl cannot load them.
+      // X86_LD_PRELOAD, if set, is the x86-64 program's own LD_PRELOAD.
+      setEnv(envs, 'LD_PRELOAD', env.X86_LD_PRELOAD);
+      const fix = `put an x86-64 sysroot there (apk --arch x86_64 --root ${root} add musl)`;
+      if (!interp) throw new Error(`dynamic ELF needs ${want}: not in ${root} ($X86_ROOT) nor in /; ${fix}`);
+    }
+    loadElf(mach, m.bytes, args.length ? args : [path], envs, interp);
+    mach.remote = remote;
+    mach.mmapFile = remote.mmapFile;
     run(mach, { mode: 'jit', tlb: false });
     code = mach.exited ?? 134;
   } catch (e) {

@@ -80,36 +80,80 @@ export const lin = (a) => {
 };
 const page = (x) => (x + 4095n) & ~4095n;
 
-// Static non-PIE ELF64 loader: copy PT_LOAD, zero BSS, build the stack (argv, envp, auxv; rsp 16-byte aligned).
-export function loadElf(m, bytes, argv = ['prog'], envp = []) {
+// ELF64 loader: static ET_EXEC, or PIE/dynamic (ET_DYN at BASE, PT_INTERP: the interpreter's bytes in `interp`,
+// loaded below the stack like an mmap, X86-M4). Copies PT_LOAD, zeroes BSS, builds the stack (argv, envp, auxv; rsp 16-byte aligned).
+function elfHead(bytes, what) {
   const b = new Uint8Array(bytes),
     dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
-  if (dv.getUint32(0) !== 0x7f454c46 || b[4] !== 2 || b[5] !== 1) throw new Error('not ELF64 LE');
-  if (dv.getUint16(16, true) !== 2) throw new Error('not a static ET_EXEC');
-  if (dv.getUint16(18, true) !== 62) throw new Error('not EM_X86_64');
-  const entry = dv.getBigUint64(24, true),
-    phoff = Number(dv.getBigUint64(32, true));
-  const phent = dv.getUint16(54, true),
+  if (b.length < 64 || dv.getUint32(0) !== 0x7f454c46 || b[4] !== 2 || b[5] !== 1)
+    throw new Error(what + ': not ELF64 LE');
+  const type = dv.getUint16(16, true);
+  if (type !== 2 && type !== 3) throw new Error(what + ': not ET_EXEC or ET_DYN');
+  if (dv.getUint16(18, true) !== 62) throw new Error(what + ': not EM_X86_64');
+  const phoff = Number(dv.getBigUint64(32, true)),
+    phent = dv.getUint16(54, true),
     phnum = dv.getUint16(56, true);
-  let end = 0n,
-    phdr = 0n;
+  const ph = [];
   for (let i = 0; i < phnum; i++) {
-    const p = phoff + i * phent,
-      type = dv.getUint32(p, true);
-    if (type === 3) throw new Error('dynamic ELF (PT_INTERP) not supported');
-    if (type !== 1) continue;
-    const off = Number(dv.getBigUint64(p + 8, true)),
-      va = dv.getBigUint64(p + 16, true);
-    const fsz = Number(dv.getBigUint64(p + 32, true)),
-      msz = Number(dv.getBigUint64(p + 40, true));
-    const l = lin(va);
-    lin(va + BigInt(msz));
-    m.u8.set(b.subarray(off, off + fsz), l);
-    m.u8.fill(0, l + fsz, l + msz);
-    if (off === 0) phdr = va + BigInt(phoff);
-    if (va + BigInt(msz) > end) end = va + BigInt(msz);
+    const p = phoff + i * phent;
+    ph.push({
+      type: dv.getUint32(p, true),
+      off: Number(dv.getBigUint64(p + 8, true)),
+      va: dv.getBigUint64(p + 16, true),
+      fsz: Number(dv.getBigUint64(p + 32, true)),
+      msz: Number(dv.getBigUint64(p + 40, true)),
+    });
   }
+  return { b, type, entry: dv.getBigUint64(24, true), phoff, phent, phnum, ph };
+}
+/** The PT_INTERP path of an x86-64 ELF, or null (static). */
+export function elfInterp(bytes) {
+  const h = elfHead(bytes, 'program'),
+    p = h.ph.find((x) => x.type === 3);
+  if (!p) return null;
+  const s = h.b.subarray(p.off, p.off + p.fsz);
+  const z = s.indexOf(0);
+  return new TextDecoder().decode(z < 0 ? s : s.subarray(0, z));
+}
+function loadSegs(m, h, bias) {
+  let end = 0n;
+  for (const p of h.ph) {
+    if (p.type !== 1) continue;
+    const va = bias + p.va,
+      l = lin(va);
+    lin(va + BigInt(p.msz));
+    m.u8.set(h.b.subarray(p.off, p.off + p.fsz), l);
+    m.u8.fill(0, l + p.fsz, l + p.msz);
+    if (va + BigInt(p.msz) > end) end = va + BigInt(p.msz);
+  }
+  return end;
+}
+export function loadElf(m, bytes, argv = ['prog'], envp = [], interp = null) {
+  const h = elfHead(bytes, 'program'),
+    dyn = h.type === 3,
+    bias = dyn ? BASE : 0n;
+  const hasInterp = h.ph.some((x) => x.type === 3);
+  if (hasInterp && !interp) throw new Error('dynamic ELF: no interpreter given (PT_INTERP)');
+  const end = loadSegs(m, h, bias);
+  const pPhdr = h.ph.find((x) => x.type === 6),
+    pFirst = h.ph.find((x) => x.type === 1 && x.off === 0);
+  const phdr = pPhdr ? bias + pPhdr.va : pFirst ? bias + pFirst.va + BigInt(h.phoff) : 0n;
+  const entry = bias + h.entry,
+    phent = h.phent,
+    phnum = h.phnum;
   m.brk = m.brk0 = page(end);
+  let ibase = 0n,
+    start = entry;
+  if (hasInterp) {
+    // the interpreter: its own ET_DYN image, placed like an mmap below the stack
+    const ih = elfHead(interp, 'interpreter');
+    let span = 0n;
+    for (const p of ih.ph) if (p.type === 1 && p.va + BigInt(p.msz) > span) span = p.va + BigInt(p.msz);
+    ibase = ih.type === 3 ? mmapAlloc(m, span) : 0n;
+    if (ibase === null) throw new Error('no room for the interpreter');
+    loadSegs(m, ih, ibase);
+    start = ibase + ih.entry;
+  }
   // strings at the top, then auxv/envp/argv below
   let sp = STACK_TOP;
   const putStr = (s) => {
@@ -136,7 +180,7 @@ export function loadElf(m, bytes, argv = ['prog'], envp = []) {
     [3n, phdr],
     [4n, BigInt(phent)],
     [5n, BigInt(phnum)],
-    [7n, 0n],
+    [7n, ibase],
     [8n, 0n],
     [9n, entry],
     [11n, 1000n],
@@ -157,8 +201,8 @@ export function loadElf(m, bytes, argv = ['prog'], envp = []) {
   m.q.fill(0n, 0, 32);
   m.u8.fill(0, XMM, XMM + 256);
   m.q[4] = sp;
-  m.q[16] = entry;
-  return entry;
+  m.q[16] = start;
+  return start;
 }
 
 // ---------------------------------------------------------------- decoder
@@ -2368,23 +2412,49 @@ function sysBody4(m, nr, a0, a1, a2, a3, ret, fd) {
       return ret(m.brk);
     }
     case 9: {
-      // mmap(addr, len, prot, flags, fd, off)
+      // mmap(addr, len, prot, flags, fd, off); MAP_FIXED(_NOREPLACE) = the address asked (the window is always there)
       const len = a1,
         flags = Number(a3),
         mfd = Number(BigInt.asIntN(32, q[8] & 0xffffffffn)),
         off = Number(q[9]);
-      if (flags & 0x10) return ret(-E.ENOMEM); // MAP_FIXED: not supported yet
-      const at = mmapAlloc(m, len);
-      if (!at) return ret(-E.ENOMEM);
-      const l = lin(at);
+      if (len === 0n) return ret(-E.EINVAL);
+      let at;
+      if (flags & 0x100010) {
+        if (a0 & 4095n) return ret(-E.EINVAL);
+        at = a0;
+        try {
+          lin(at);
+          lin(at + len - 1n);
+        } catch {
+          return ret(-E.ENOMEM);
+        }
+      } else {
+        at = mmapAlloc(m, len);
+        if (!at) return ret(-E.ENOMEM);
+      }
+      const l = lin(at),
+        n = Number(len);
       m.u8.fill(0, l, l + Number(page(len)));
       if (!(flags & 0x20)) {
-        const f = m.fds.get(mfd);
-        if (!f || f.node.dir) return ret(-E.EBADF);
-        m.u8.set(f.node.data.subarray(off, Math.min(f.node.size, off + Number(len))), l);
+        if (m.mmapFile) {
+          const r = m.mmapFile(m, mfd, off, n, at, Number(a2), flags);
+          if (r < 0) return ret(r);
+        } else {
+          const f = m.fds.get(mfd);
+          if (!f || f.node.dir) return ret(-E.EBADF);
+          m.u8.set(f.node.data.subarray(off, Math.min(f.node.size, off + n)), l);
+        }
       }
       return ret(at);
     }
+    default:
+      return sysBody4b(m, nr, a0, a1, a2, a3, ret, fd);
+  }
+}
+
+function sysBody4b(m, nr, a0, a1, a2, a3, ret, fd) {
+  const q = m.q;
+  switch (nr) {
     case 11:
     case 10:
     case 28:

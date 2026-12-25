@@ -12,3 +12,7 @@ for t in sum_reg sum_mem sum_call; do
 done
 as -o bin/hello.o hello.s && ld -static -o bin/hello bin/hello.o && rm bin/hello.o
 gcc -O2 -o bin/nativeregs nativeregs.c
+command -v musl-gcc >/dev/null && musl-gcc -O2 -s -o bin/hello-dyn hello-dyn.c # X86-M4a: dynamic PIE, interpreter /lib/ld-musl-x86_64.so.1 (needs musl-tools)
+# X86-M4a: a library loaded by ld-musl through mmap
+command -v musl-gcc >/dev/null && musl-gcc -O2 -s -shared -fPIC -o bin/libm4.so m4lib.c &&
+  musl-gcc -O2 -s -o bin/hello-lib hello-lib.c -Lbin -lm4
