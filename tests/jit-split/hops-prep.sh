@@ -51,5 +51,7 @@ for _ in range(int(sys.argv[1])):
     for i in range(1, 300000): x += 1.0 / (i * i)
     print(len(c), nq(7), x)
 P
+python3 "$here/jit-split/shape.py" && clang --target=aarch64-linux-musl -O2 -ffreestanding -fno-builtin -nostdlib -static \
+  -fuse-ld=lld shape.c shape.S -o root/tmp/shape && rm -f shape.c shape.S
 rm -f d.ext4; mke2fs -q -t ext4 -d root d.ext4 300M
 ls -l d.ext4
