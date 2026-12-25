@@ -13,7 +13,8 @@
    patches 0001-0009): the same planted bug (a non-writeback load into its own base is taken as leaving the base
    unchanged), same `# engine: jit2` and `# expect:` lines. If the code no longer has that shape, plant the nearest
    equivalent bug in the planner and say so in the patch's first comment line. Run `gh workflow run jit-fuzz.yml --ref
-   claude/fuzz-m8-<n>` (only this workflow).
+   claude/fuzz-m8-<n>` (only this workflow). CI run + iPad step (owner 25/12): the CI run id is the proof; iPad step: none
+   (the fuzz runs the engine in Node and the CI browsers, nothing served changes).
 5. **Done when.** "Planted bugs" ends `OK 8 FAIL 0` and mutant 8 is caught (the log line `OK mutant 8-jit2-stale-base:
    caught after N programs`); the run id goes in the PR.
 6. **Bumps.** None. Test-only: the worker may merge it when green (MANAGERS.md, Worker), or G merges.
