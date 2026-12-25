@@ -6,6 +6,7 @@ const HDR = 128;
 export const isNode =
   typeof process !== 'undefined' && !!(process.versions && process.versions.node) && typeof window === 'undefined';
 
+const X86_WORKER_URL = new URL('./x86-worker.js?v=1', import.meta.url); // X86-M3
 let nodeWorker = null; // node:worker_threads' Worker, loaded once
 
 /** WASM-MANY: a Worker ends after this many programs. The memory of an ended program (8 MB for a small one) stays with its Worker until that
@@ -75,7 +76,9 @@ export async function runShared(prog, start, srv) {
     ctl = new Int32Array(sab, 0, 8),
     f64 = new Float64Array(sab, 32, 7),
     data = new Uint8Array(sab, HDR);
-  let w = srv.idle.pop();
+  // X86-M3: an x86 program gets a Worker of its own (x86-worker.js), never kept for the next program
+  let w = start.x86 ? await newWorker(X86_WORKER_URL) : srv.idle.pop();
+  if (start.x86) w.x86 = true;
   while (w && w.dead) {
     try {
       w.terminate();
@@ -90,7 +93,7 @@ export async function runShared(prog, start, srv) {
   w.prog = prog;
   prog.runner = w;
   prog.step = 'worker';
-  if (!srv.idle.length)
+  if (!srv.idle.length && !start.x86)
     newWorker(srv.workerUrl).then(
       (x) => {
         if (srv.closed || srv.idle.length >= 2) x.terminate();
@@ -152,5 +155,5 @@ export async function runShared(prog, start, srv) {
 /** Counts one more program that this Worker ran; true when it can run the next one. */
 export function reusable(srv, w, dead) {
   w.runs = (w.runs || 0) + 1; // WASM-MANY: the memory of every ended program stays with its Worker, see MAX_RUNS
-  return !dead && !srv.closed && srv.idle.length < 2 && w.runs < MAX_RUNS;
+  return !dead && !w.x86 && !srv.closed && srv.idle.length < 2 && w.runs < MAX_RUNS;
 }

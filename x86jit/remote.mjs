@@ -1,0 +1,306 @@
+// X86-M3: x86jit's "remote" syscall backend (MIT, own code). File, pipe, tty and process calls of the x86 program
+// are made by InkShell's guest stub (tools/inkwasi/inkwasi.c) as calls of its own process, over the inkwasi bridge:
+// the program's files, cwd, terminal and pipes are then the guest Linux's. Memory, brk/mmap, FS base, clocks and
+// exit stay in x86jit (x86.mjs). Wire rules (inkwasi.c header): x86-64 call numbers, a[6] numbers, input data copied
+// to the stub's buffer at `base` first, the answer's first outLen bytes copied back from `base`. So an output area
+// is put at base + 0 and inputs after it; pointer arguments become base + offset. Big reads/writes are cut to `size`
+// (a short read/write is legal; libc loops).
+//   m.remote = remoteBackend(sys, base, size)   with sys(nr, a, data, outLen) -> { r, out } (inkwasi-worker's sys1)
+import { lin } from './x86.mjs?v=7';
+
+const AT_FDCWD = -100,
+  ENOSYS = -38,
+  ENOTTY = -25;
+const enc = new TextEncoder();
+const sx = (v) => Number(BigInt.asIntN(64, v)); // a register as a signed number
+const sx32 = (v) => Number(BigInt.asIntN(32, v & 0xffffffffn));
+
+export function remoteBackend(sys, base, size) {
+  const CH = Math.min(size, 1 << 20) - 4096; // room left for nothing else in a read/write call
+  const bytesAt = (m, p, n) => {
+    if (!n) return new Uint8Array(0);
+    const l = lin(p);
+    lin(p + BigInt(n - 1));
+    return m.u8.slice(l, l + n);
+  };
+  const putAt = (m, p, b) => {
+    if (!b || !b.length) return;
+    const l = lin(p);
+    lin(p + BigInt(b.length - 1));
+    m.u8.set(b, l);
+  };
+  const cstr = (m, p) => {
+    let l = lin(p),
+      e = l;
+    while (m.u8[e]) e++;
+    const b = new Uint8Array(e - l + 1);
+    b.set(m.u8.subarray(l, e));
+    return b;
+  };
+  // inputs after an output area of outLen bytes; returns the data and each input's pointer in the stub's buffer
+  const pack = (outLen, ...ins) => {
+    let off = (outLen + 15) & ~15;
+    const at = [],
+      parts = [];
+    for (const b of ins) {
+      at.push(base + off);
+      parts.push([off, b]);
+      off = (off + b.length + 15) & ~15;
+    }
+    const d = new Uint8Array(off);
+    for (const [o, b] of parts) d.set(b, o);
+    return { d, at };
+  };
+  const call = (nr, a, d = null, outLen = 0) => sys(nr, a, d, outLen);
+  // a call with no pointers
+  const plain = (nr, a) => call(nr, a).r;
+  // one path in, nothing out: build the a[] with fn(pathPtr)
+  const path1 = (m, p, nr, fn) => {
+    const { d, at } = pack(0, cstr(m, p));
+    return call(nr, fn(at[0]), d).r;
+  };
+  const statAt = (m, dirfd, p, st, flags) => {
+    const { d, at } = pack(144, cstr(m, p)),
+      rep = call(262, [dirfd, at[0], base, flags], d, 144);
+    if (rep.r === 0 && rep.out) putAt(m, st, rep.out.subarray(0, 144));
+    return rep.r;
+  };
+  const readInto = (m, nr, fd, buf, n, off) => {
+    const c = Math.min(n, CH),
+      rep = call(nr, nr === 17 ? [fd, base, c, off] : [fd, base, c], null, c);
+    if (rep.r > 0 && rep.out) putAt(m, buf, rep.out.subarray(0, rep.r));
+    return rep.r;
+  };
+  const writeFrom = (m, nr, fd, buf, n, off) => {
+    const c = Math.min(n, CH),
+      { d } = pack(0, bytesAt(m, buf, c));
+    return call(nr, nr === 18 ? [fd, base, c, off] : [fd, base, c], d).r;
+  };
+  const iov = (m, p, cnt) => {
+    const v = [];
+    for (let i = 0; i < cnt; i++) {
+      const e = lin(p + BigInt(i * 16));
+      v.push([m.dv.getBigUint64(e, true), Number(m.dv.getBigUint64(e + 8, true))]);
+    }
+    return v;
+  };
+
+  function remoteB(m, nr, A) {
+    const a = A.map(sx),
+      fd = sx32(A[0]);
+    switch (nr) {
+      case 16: {
+        // ioctl: only the terminal ones a program asks at start
+        const req = a[1] >>> 0;
+        if (req === 0x5413 || req === 0x5401) {
+          // TIOCGWINSZ (8 bytes), TCGETS (struct termios, 36 bytes on both)
+          const n = req === 0x5413 ? 8 : 36,
+            rep = call(16, [fd, req, base], null, n);
+          if (rep.r === 0 && rep.out) putAt(m, A[2], rep.out.subarray(0, n));
+          return rep.r;
+        }
+        if (req >= 0x5402 && req <= 0x5404) return call(16, [fd, req, base], bytesAt(m, A[2], 36)).r; // TCSETS*
+        if (req === 0x540f || req === 0x5410) return ENOTTY; // TIOCGPGRP / TIOCSPGRP: no job control yet
+        return ENOTTY;
+      }
+      case 35: {
+        const rep = call(35, [base, 0], bytesAt(m, A[0], 16));
+        return rep.r;
+      } // nanosleep (no remainder)
+      case 32:
+        return plain(72, [fd, 0, 0]); // dup = fcntl F_DUPFD 0
+      case 33:
+        return plain(33, [fd, a[1]]);
+      case 292:
+        return a[2] ? ENOSYS : plain(33, [fd, a[1]]); // dup3 without O_CLOEXEC
+      case 22:
+      case 293: {
+        // pipe, pipe2
+        const rep = call(293, [base, nr === 22 ? 0 : a[1]], null, 8);
+        if (rep.r === 0 && rep.out) putAt(m, A[0], rep.out.subarray(0, 8));
+        return rep.r;
+      }
+      case 72:
+        return a[1] <= 4 || a[1] === 1030 ? plain(72, [fd, a[1], a[2]]) : 0; // fcntl: F_DUPFD..F_SETFL, F_DUPFD_CLOEXEC; locks = 0
+      case 77:
+        return plain(77, [fd, a[1]]);
+      case 79: {
+        // getcwd
+        const rep = call(79, [base, a[1]], null, a[1]);
+        if (rep.r > 0 && rep.out) putAt(m, A[0], rep.out.subarray(0, rep.r));
+        return rep.r;
+      }
+      case 80:
+        return path1(m, A[0], 80, (p) => [p]);
+      case 87:
+        return path1(m, A[0], 263, (p) => [AT_FDCWD, p, 0]);
+      case 84:
+        return path1(m, A[0], 263, (p) => [AT_FDCWD, p, 0x200]);
+      case 263:
+        return path1(m, A[1], 263, (p) => [fd, p, a[2]]);
+      case 83:
+        return path1(m, A[0], 258, (p) => [AT_FDCWD, p, a[1]]);
+      case 258:
+        return path1(m, A[1], 258, (p) => [fd, p, a[2]]);
+      case 90:
+        return path1(m, A[0], 268, (p) => [AT_FDCWD, p, a[1]]);
+      case 268:
+        return path1(m, A[1], 268, (p) => [fd, p, a[2]]);
+      case 91:
+        return plain(91, [fd, a[1]]);
+      case 82:
+      case 264:
+      case 316: {
+        // rename, renameat, renameat2 (no flags)
+        if (nr === 316 && a[4]) return ENOSYS;
+        const two = nr === 82,
+          { d, at } = pack(0, cstr(m, two ? A[0] : A[1]), cstr(m, two ? A[1] : A[3]));
+        return call(264, [two ? AT_FDCWD : fd, at[0], two ? AT_FDCWD : sx32(A[2]), at[1]], d).r;
+      }
+      default:
+        return remoteC(m, nr, A);
+    }
+  }
+
+  function remoteC(m, nr, A) {
+    const a = A.map(sx),
+      fd = sx32(A[0]);
+    switch (nr) {
+      case 89:
+      case 267: {
+        // readlink(at): /proc/self/exe stays x86jit's (the program, not the stub)
+        const p = nr === 89 ? A[0] : A[1],
+          s = cstr(m, p),
+          buf = nr === 89 ? A[1] : A[2],
+          n = nr === 89 ? a[2] : a[3];
+        if (new TextDecoder().decode(s.subarray(0, -1)) === '/proc/self/exe') return undefined;
+        const { d, at } = pack(n, s),
+          rep = call(267, [nr === 89 ? AT_FDCWD : fd, at[0], base, n], d, n);
+        if (rep.r > 0 && rep.out) putAt(m, buf, rep.out.subarray(0, rep.r));
+        return rep.r;
+      }
+      case 217: {
+        // getdents64 (x86-64 and aarch64 share struct linux_dirent64)
+        const c = Math.min(a[2], CH),
+          rep = call(217, [fd, base, c], null, c);
+        if (rep.r > 0 && rep.out) putAt(m, A[1], rep.out.subarray(0, rep.r));
+        return rep.r;
+      }
+      case 280: {
+        // utimensat(dirfd, path or NULL, times or NULL, flags)
+        const ins = [],
+          ptr = [];
+        let k = 0;
+        if (A[1]) {
+          ins.push(cstr(m, A[1]));
+          ptr.push(k++);
+        } else ptr.push(-1);
+        if (A[2]) {
+          ins.push(bytesAt(m, A[2], 32));
+          ptr.push(k++);
+        } else ptr.push(-1);
+        const { d, at } = pack(0, ...ins);
+        return call(280, [fd, ptr[0] < 0 ? 0 : at[ptr[0]], ptr[1] < 0 ? 0 : at[ptr[1]], a[3]], d).r;
+      }
+      case 62:
+        return plain(62, [a[0], a[1]]);
+      case 95:
+        return plain(95, [a[0]]);
+      default:
+        return undefined; // x86jit's own (memory, clocks, exit, ...)
+    }
+  }
+
+  return function remote(m, nr, A) {
+    const a = A.map(sx),
+      fd = sx32(A[0]);
+    switch (nr) {
+      case 0:
+        return readInto(m, 0, fd, A[1], a[2], 0);
+      case 17:
+        return readInto(m, 17, fd, A[1], a[2], a[3]);
+      case 1:
+        return writeFrom(m, 1, fd, A[1], a[2], 0);
+      case 18:
+        return writeFrom(m, 18, fd, A[1], a[2], a[3]);
+      case 19: {
+        // readv: one read, then spread over the vectors
+        const v = iov(m, A[1], a[2]),
+          tot = v.reduce((s, x) => s + x[1], 0),
+          c = Math.min(tot, CH);
+        const rep = call(0, [fd, base, c], null, c);
+        if (rep.r <= 0 || !rep.out) return rep.r;
+        let o = 0;
+        for (const [p, l] of v) {
+          if (o >= rep.r) break;
+          const k = Math.min(l, rep.r - o);
+          putAt(m, p, rep.out.subarray(o, o + k));
+          o += k;
+        }
+        return rep.r;
+      }
+      case 20: {
+        // writev: one write of the joined vectors
+        const v = iov(m, A[1], a[2]),
+          parts = [];
+        let tot = 0;
+        for (const [p, l] of v) {
+          const k = Math.min(l, CH - tot);
+          if (k <= 0) break;
+          parts.push(bytesAt(m, p, k));
+          tot += k;
+        }
+        const j = new Uint8Array(tot);
+        let o = 0;
+        for (const b of parts) {
+          j.set(b, o);
+          o += b.length;
+        }
+        return call(1, [fd, base, tot], j).r;
+      }
+      case 2: {
+        const { d, at } = pack(0, cstr(m, A[0]));
+        return call(257, [AT_FDCWD, at[0], a[1], a[2]], d).r;
+      } // open
+      case 257: {
+        const { d, at } = pack(0, cstr(m, A[1]));
+        return call(257, [fd, at[0], a[2], a[3]], d).r;
+      } // openat
+      case 3:
+        return plain(3, [fd]);
+      case 8:
+        return plain(8, [fd, a[1], a[2]]);
+      case 5: {
+        const rep = call(5, [fd, base], null, 144);
+        if (rep.r === 0 && rep.out) putAt(m, A[1], rep.out.subarray(0, 144));
+        return rep.r;
+      }
+      case 4:
+        return statAt(m, AT_FDCWD, A[0], A[1], 0);
+      case 6:
+        return statAt(m, AT_FDCWD, A[0], A[1], 0x100);
+      case 262: {
+        if (a[3] & 0x1000) {
+          const p = lin(A[1]);
+          if (m.u8[p] === 0) return remote(m, 5, [A[0], A[2]]);
+        } // AT_EMPTY_PATH = fstat
+        return statAt(m, fd, A[1], A[2], a[3]);
+      }
+      case 21:
+      case 269: {
+        // access/faccessat: the stub has no access; exists = stat answers 0 (the program runs as root)
+        const { d, at } = pack(144, cstr(m, nr === 21 ? A[0] : A[1]));
+        return call(262, [nr === 21 ? AT_FDCWD : fd, at[0], base, 0], d, 144).r;
+      }
+      case 7: {
+        // poll(fds, n, ms): the fds are read and written
+        const n = a[1] * 8,
+          rep = call(7, [base, a[1], a[2]], bytesAt(m, A[0], n), n);
+        if (rep.r >= 0 && rep.out) putAt(m, A[0], rep.out.subarray(0, n));
+        return rep.r;
+      }
+      default:
+        return remoteB(m, nr, A);
+    }
+  };
+}
