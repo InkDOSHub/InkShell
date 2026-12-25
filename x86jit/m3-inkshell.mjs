@@ -162,18 +162,26 @@ else {
     /hello-dyn argc=2 \[x\][\s\S]*P=done/,
   );
   for (const [t, cmd] of [
+    ['`true` (the shell starting a program)', 'true'],
     ['static hello', 'x86run /tmp/hello'],
     ['hello-dyn', 'X86_ROOT=/tmp/x86root x86run /tmp/hello-dyn'],
     ['hello-lib', 'X86_ROOT=/tmp/x86root x86run /tmp/hello-lib'],
   ]) {
-    let best = 1e9;
-    for (let i = 0; i < 3; i++) {
-      const a = Date.now();
-      await sh(`${cmd} > /dev/null`, 120000);
-      best = Math.min(best, Date.now() - a);
-    }
-    dynStart.push([t, best]);
+    dynStart.push([t, await startMs(cmd)]);
   }
+}
+// start time measured inside the shell (date +%s%N), best of 3: the page polls the terminal only every 200 ms
+async function startMs(cmd) {
+  let best = null;
+  for (let i = 0; i < 3; i++) {
+    const out = await sh(
+      `a=$(date +%s%N); ${cmd} > /dev/null; b=$(date +%s%N); echo T=$(( (b - a) / 1000000 ))`,
+      180000,
+    );
+    const t = /T=(\d+)/.exec(out);
+    if (t) best = best === null ? +t[1] : Math.min(best, +t[1]);
+  }
+  return best === null ? 'n/a' : best;
 }
 let base = 0;
 for (let i = 0; i < 3; i++) {
@@ -203,10 +211,8 @@ console.log(
 );
 if (dynStart.length)
   console.log(
-    'start time, best of 3, incl. the shell round trip (ms, lower = better; minus ' +
-      base +
-      ' ms for `true`)\n| program | ms | minus true |\n|---|---|---|\n' +
-      dynStart.map(([t, ms]) => `| ${t} | ${ms} | ${ms - base} |`).join('\n'),
+    'start time inside the shell, best of 3 (ms, lower = better)\n| program | ms |\n|---|---|\n' +
+      dynStart.map(([t, ms]) => `| ${t} | ${ms} |`).join('\n'),
   );
 console.log(fails.length ? 'FAIL: ' + fails.join(' / ') : 'OK');
 await b.close();
