@@ -21,7 +21,7 @@ export function makeMachine(host = {}) {
   const memory = new WebAssembly.Memory({ initial: (WIN + WIN_SIZE) >> 16 });
   const m = { memory, u8: new Uint8Array(memory.buffer), dv: new DataView(memory.buffer),
     q: new BigUint64Array(memory.buffer, 0, 32), out: [], err: [], exited: null, icount: 0, host,
-    fds: new Map(), brk: 0n, mmapTop: STACK_TOP - STACK_SIZE, umask: 0o22n, ops: new Map() };
+    fds: new Map(), files: new Map(), brk: 0n, mmapTop: STACK_TOP - STACK_SIZE, umask: 0o22n, ops: new Map() };
   for (let i = 0; i < TLB_N; i++) m.dv.setBigUint64(TLB + i * 16, M64, true);
   return m;
 }
@@ -93,8 +93,8 @@ export function decode(m, rip) {
     const x = rd(), mod = x >> 6, reg = ((x >> 3) & 7) | (R << 3), rm = x & 7;
     const regop = xmmReg ? { k: 'x', r: reg } : byteOp && !fullReg ? reg8(reg) : { k: 'r', r: reg };
     if (mod === 3) { const r = rm | (B << 3); return { reg, regop, rm: xmmRm ? { k: 'x', r } : byteOp ? reg8(r) : { k: 'r', r } }; }
-    if (a32) throw new Error(`32-bit addressing at 0x${rip.toString(16)}`);
     const o = { k: 'm', base: -1, idx: -1, sc: 1, disp: 0n, seg };
+    if (a32) o.a32 = true; // 67 prefix: the effective address wraps to 32 bits
     if (rm === 4) {
       const sib = rd(), ix = ((sib >> 3) & 7) | (X << 3), bs = sib & 7;
       if (ix !== 4) { o.idx = ix; o.sc = 1 << (sib >> 6); }
@@ -278,6 +278,7 @@ export function iAddr(m, o) {
   let a = o.disp;
   if (o.base >= 0) a += m.q[o.base];
   if (o.idx >= 0) a += m.q[o.idx] * BigInt(o.sc);
+  if (o.a32) a = BigInt.asUintN(32, a);
   if (o.seg) a += m.q[o.seg];
   return BigInt.asUintN(64, a);
 }
@@ -613,17 +614,64 @@ const E = { ENOENT: 2, EBADF: 9, ENOMEM: 12, EACCES: 13, EFAULT: 14, EINVAL: 22,
 const cstr = (m, a) => { let l = lin(a), e = l; while (m.u8[e]) e++; return new TextDecoder().decode(m.u8.subarray(l, e)); };
 function writeStat(m, a, st) {
   const l = lin(a); lin(a + 143n); m.u8.fill(0, l, l + 144);
-  const dv = m.dv;
+  const dv = m.dv, ns = BigInt(st.mtimeNs || 0n);
   dv.setBigUint64(l + 8, BigInt(st.ino || 1), true); dv.setBigUint64(l + 16, 1n, true);
-  dv.setUint32(l + 24, st.mode, true); dv.setBigUint64(l + 40, BigInt(st.rdev || 0), true);
+  dv.setUint32(l + 24, st.mode, true); dv.setUint32(l + 28, st.uid || 0, true); dv.setUint32(l + 32, st.gid || 0, true);
+  dv.setBigUint64(l + 40, BigInt(st.rdev || 0), true);
   dv.setBigUint64(l + 48, BigInt(st.size || 0), true); dv.setBigUint64(l + 56, 4096n, true);
   dv.setBigUint64(l + 64, BigInt(Math.ceil((st.size || 0) / 512)), true);
-  for (const off of [72, 88, 104]) dv.setBigUint64(l + off, BigInt(st.mtime || 0), true);
+  const at = st.atimeNs !== undefined ? BigInt(st.atimeNs) : ns, ct = st.ctimeNs !== undefined ? BigInt(st.ctimeNs) : ns;
+  for (const [off, t] of [[72, at], [88, ns], [104, ct]]) { dv.setBigUint64(l + off, t / 1000000000n, true); dv.setBigUint64(l + off + 8, t % 1000000000n, true); }
 }
 const STDIO_STAT = { mode: 0o20666, rdev: 0x103 }; // like /dev/null
-function statPath(m, path) {
-  const st = m.host.stat ? m.host.stat(path) : null;
-  return st;
+
+// ---- file system: host files (read-only, through m.host) overlaid by an in-memory layer (m.files: path -> node).
+// node = { dir, data, size, entries (host dirs), st: {mode, ino, mtimeNs, ...} }. A null entry marks a deleted path.
+const S_IFREG = 0o100000, S_IFDIR = 0o40000;
+let inoNext = 1n << 40n;
+function resolvePath(m, path, dirfd = -100) {
+  let base = m.cwd || '/';
+  if (dirfd !== -100 && !path.startsWith('/')) { const f = m.fds.get(dirfd); if (f) base = f.path; }
+  const parts = (path.startsWith('/') ? path : base + '/' + path).split('/'), out = [];
+  for (const x of parts) { if (!x || x === '.') continue; if (x === '..') out.pop(); else out.push(x); }
+  return '/' + out.join('/');
+}
+function lookup(m, abs) {
+  if (m.files.has(abs)) return m.files.get(abs);
+  const h = m.host.open ? m.host.open(abs) : null;
+  if (!h) return null;
+  const node = h.dir ? { dir: true, entries: h.entries, st: h.stat } : { data: h.data, size: h.data.length, st: h.stat };
+  m.files.set(abs, node);
+  return node;
+}
+function nodeStat(n) { return { ...n.st, size: n.dir ? 4096 : n.size }; }
+function newNode(m, dir, mode) {
+  const t = BigInt(Date.now()) * 1000000n;
+  return dir ? { dir: true, entries: [], st: { mode: S_IFDIR | (mode & 0o7777), ino: inoNext++, mtimeNs: t } }
+    : { data: new Uint8Array(4096), size: 0, st: { mode: S_IFREG | (mode & 0o7777 & ~Number(m.umask)), ino: inoNext++, mtimeNs: t } };
+}
+function dirEntries(m, abs, n) {
+  const seen = new Map((n.entries || []).map((e) => [e[0], e]));
+  const pre = abs === '/' ? '/' : abs + '/';
+  for (const [k, v] of m.files) {
+    if (!k.startsWith(pre) || k.length === pre.length || k.slice(pre.length).includes('/')) continue;
+    const name = k.slice(pre.length);
+    if (v === null) seen.delete(name); else seen.set(name, [name, v.dir ? 4 : 8]);
+  }
+  if (!seen.has('.')) seen.set('.', ['.', 4]); if (!seen.has('..')) seen.set('..', ['..', 4]);
+  return [...seen.values()];
+}
+function fileWrite(n, pos, bytes) {
+  const end = pos + bytes.length;
+  if (end > n.data.length) { const d = new Uint8Array(Math.max(end, n.data.length * 2)); d.set(n.data.subarray(0, n.size)); n.data = d; }
+  if (pos > n.size) n.data.fill(0, n.size, pos);
+  n.data.set(bytes, pos); if (end > n.size) n.size = end;
+  n.st = { ...n.st, mtimeNs: BigInt(Date.now()) * 1000000n };
+}
+function truncate(n, len) { if (len > n.data.length) { const d = new Uint8Array(len); d.set(n.data.subarray(0, n.size)); n.data = d; } else if (len > n.size) n.data.fill(0, n.size, len); n.size = len; }
+const parentOk = (m, abs) => { const p = abs.slice(0, abs.lastIndexOf('/')) || '/'; const n = lookup(m, p); return n && n.dir; };
+export function exportFiles(m) { // files written by the guest: path -> bytes
+  const o = {}; for (const [k, v] of m.files) if (v && !v.dir && v.written) o[k] = v.data.slice(0, v.size); return o;
 }
 function mmapAlloc(m, len) { m.mmapTop = (m.mmapTop - page(len)) & ~4095n; if (m.mmapTop <= m.brk) return null; return m.mmapTop; }
 
@@ -641,12 +689,17 @@ function sysBody(m, nr, a0, a1, a2, a3, ret, fd) {
   const q = m.q;
   switch (nr) {
     case 0: case 17: { // read, pread64
-      const f = m.fds.get(fd); if (!f || f.dir) return ret(-E.EBADF);
-      const pos = nr === 17 ? Number(a3) : f.pos, n = Math.max(0, Math.min(Number(a2), f.data.length - pos));
-      lin(a1 + a2); m.u8.set(f.data.subarray(pos, pos + n), lin(a1)); if (nr === 0) f.pos += n; return ret(n);
+      const f = m.fds.get(fd); if (!f || f.node.dir) return ret(-E.EBADF);
+      const n = f.node, pos = nr === 17 ? Number(a3) : f.pos, cnt = Math.max(0, Math.min(Number(a2), n.size - pos));
+      lin(a1 + a2); m.u8.set(n.data.subarray(pos, pos + cnt), lin(a1)); if (nr === 0) f.pos += cnt; return ret(cnt);
     }
-    case 1: { // write
+    case 1: case 18: { // write, pwrite64
       const len = Number(a2), l = lin(a1); lin(a1 + a2);
+      if (fd >= 3) {
+        const f = m.fds.get(fd); if (!f || f.node.dir || !(f.flags & 3)) return ret(-E.EBADF);
+        const pos = nr === 18 ? Number(a3) : (f.flags & 0o2000) ? f.node.size : f.pos;
+        fileWrite(f.node, pos, m.u8.slice(l, l + len)); f.node.written = true; if (nr === 1) f.pos = pos + len; return ret(len);
+      }
       if (m.rawOut && fd === 1) { m.rawOut.push(m.u8.slice(l, l + len)); return ret(len); }
       const s = new TextDecoder().decode(m.u8.slice(l, l + len));
       if (fd === 1) m.out.push(s); else if (fd === 2) m.err.push(s); else return ret(-E.EBADF);
@@ -656,28 +709,32 @@ function sysBody(m, nr, a0, a1, a2, a3, ret, fd) {
       let n = 0; for (let i = 0n; i < a2; i++) { const base = mget(m, a1 + i * 16n, 8), len = mget(m, a1 + i * 16n + 8n, 8); const s = new TextDecoder().decode(m.u8.slice(lin(base), lin(base) + Number(len))); (fd === 2 ? m.err : m.out).push(s); n += Number(len); }
       return ret(n);
     }
-    case 3: m.fds.delete(fd); return ret(0); // close
-    case 8: { const f = m.fds.get(fd); if (!f) return ret(-E.EBADF); const off = Number(BigInt.asIntN(64, a1)); f.pos = a2 === 0n ? off : a2 === 1n ? f.pos + off : f.data.length + off; return ret(f.pos); } // lseek
+    case 3: return ret(m.fds.delete(fd) || fd <= 2 ? 0 : -E.EBADF); // close
+    case 8: { // lseek
+      const f = m.fds.get(fd); if (!f) return ret(-E.EBADF); const off = Number(BigInt.asIntN(64, a1));
+      const p = a2 === 0n ? off : a2 === 1n ? f.pos + off : (f.node.size || 0) + off; if (p < 0) return ret(-E.EINVAL); f.pos = p; return ret(p);
+    }
     case 2: case 257: { // open, openat
-      const path = cstr(m, nr === 2 ? a0 : a1), flags = Number(nr === 2 ? a1 : a2);
-      if (flags & 3) return ret(-E.EACCES); // read-only file system for now
-      const f = m.host.open ? m.host.open(path) : null; if (!f) return ret(-E.ENOENT);
-      if ((flags & 0o200000) && !f.dir) return ret(-E.ENOTDIR);
-      let n = 3; while (m.fds.has(n)) n++; m.fds.set(n, { ...f, pos: 0, path }); return ret(n);
+      const path = cstr(m, nr === 2 ? a0 : a1), flags = Number(nr === 2 ? a1 : a2), mode = Number(nr === 2 ? a2 : a3);
+      const abs = resolvePath(m, path, nr === 2 ? -100 : fd);
+      let n = lookup(m, abs);
+      if (n && (flags & 0o300) === 0o300) return ret(-17); // EEXIST
+      if (!n) { if (!(flags & 0o100)) return ret(-E.ENOENT); if (!parentOk(m, abs)) return ret(-E.ENOENT); n = newNode(m, false, mode); n.written = true; m.files.set(abs, n); }
+      if ((flags & 0o200000) && !n.dir) return ret(-E.ENOTDIR);
+      if (n.dir && (flags & 3)) return ret(-21); // EISDIR
+      if ((flags & 0o1000) && (flags & 3)) { truncate(n, 0); n.written = true; }
+      let k = 3; while (m.fds.has(k)) k++; m.fds.set(k, { node: n, pos: 0, path: abs, flags }); return ret(k);
     }
     case 4: case 6: case 262: { // stat, lstat, newfstatat
-      let st;
-      if (nr === 262) {
-        const path = cstr(m, a1);
-        if (path === '' && (Number(a3) & 0x1000)) { const f = m.fds.get(fd); st = fd <= 2 ? STDIO_STAT : f ? f.stat : null; if (!st) return ret(-E.EBADF); }
-        else st = statPath(m, path);
-        if (!st) return ret(-E.ENOENT); writeStat(m, a2, st); return ret(0);
-      }
-      st = statPath(m, cstr(m, a0)); if (!st) return ret(-E.ENOENT); writeStat(m, a1, st); return ret(0);
+      let st, path = cstr(m, nr === 262 ? a1 : a0);
+      if (nr === 262 && path === '' && (Number(a3) & 0x1000)) { const f = m.fds.get(fd); st = fd <= 2 ? STDIO_STAT : f ? nodeStat(f.node) : null; if (!st) return ret(-E.EBADF); }
+      else { const n = lookup(m, resolvePath(m, path, nr === 262 ? fd : -100)); if (!n) return ret(-E.ENOENT); st = nodeStat(n); }
+      writeStat(m, nr === 262 ? a2 : a1, st); return ret(0);
     }
-    case 5: { const f = m.fds.get(fd); const st = fd <= 2 ? STDIO_STAT : f ? f.stat : null; if (!st) return ret(-E.EBADF); writeStat(m, a1, st); return ret(0); } // fstat
+    case 5: { const f = m.fds.get(fd); const st = fd <= 2 ? STDIO_STAT : f ? nodeStat(f.node) : null; if (!st) return ret(-E.EBADF); writeStat(m, a1, st); return ret(0); } // fstat
     case 217: { // getdents64
-      const f = m.fds.get(fd); if (!f || !f.dir) return ret(-E.EBADF);
+      const f = m.fds.get(fd); if (!f || !f.node.dir) return ret(-E.EBADF);
+      if (!f.entries) f.entries = dirEntries(m, f.path, f.node);
       let off = 0; const cap = Number(a2);
       while (f.pos < f.entries.length) {
         const [name, type] = f.entries[f.pos], nb = new TextEncoder().encode(name), reclen = (19 + nb.length + 1 + 7) & ~7;
@@ -688,6 +745,36 @@ function sysBody(m, nr, a0, a1, a2, a3, ret, fd) {
         off += reclen; f.pos++;
       }
       return ret(off);
+    }
+    case 77: { const f = m.fds.get(fd); if (!f || f.node.dir) return ret(-E.EBADF); truncate(f.node, Number(a1)); f.node.written = true; return ret(0); } // ftruncate
+    case 74: case 75: return ret(0); // fsync, fdatasync
+    case 72: return ret(a1 === 1n || a1 === 3n ? (a1 === 3n ? (m.fds.get(fd) || {}).flags || 0 : 0) : 0); // fcntl
+    case 82: case 264: case 316: { // rename, renameat, renameat2
+      const from = resolvePath(m, cstr(m, nr === 82 ? a0 : a1), nr === 82 ? -100 : fd);
+      const to = resolvePath(m, cstr(m, nr === 82 ? a1 : a3), nr === 82 ? -100 : Number(BigInt.asIntN(32, a2 & 0xffffffffn)));
+      const n = lookup(m, from); if (!n) return ret(-E.ENOENT);
+      m.files.set(to, n); m.files.set(from, null); n.written = true; return ret(0);
+    }
+    case 87: case 263: case 84: { // unlink, unlinkat, rmdir
+      const abs = resolvePath(m, cstr(m, nr === 263 ? a1 : a0), nr === 263 ? fd : -100);
+      if (!lookup(m, abs)) return ret(-E.ENOENT); m.files.set(abs, null); return ret(0);
+    }
+    case 83: case 258: { // mkdir, mkdirat
+      const abs = resolvePath(m, cstr(m, nr === 83 ? a0 : a1), nr === 83 ? -100 : fd);
+      if (lookup(m, abs)) return ret(-17); if (!parentOk(m, abs)) return ret(-E.ENOENT);
+      m.files.set(abs, newNode(m, true, Number(nr === 83 ? a1 : a2))); return ret(0);
+    }
+    case 90: case 91: case 268: { // chmod, fchmod, fchmodat
+      const n = nr === 91 ? (m.fds.get(fd) || {}).node : lookup(m, resolvePath(m, cstr(m, nr === 90 ? a0 : a1), nr === 90 ? -100 : fd));
+      if (!n) return ret(-E.ENOENT); const md = Number(nr === 268 ? a2 : a1); n.st = { ...n.st, mode: (n.st.mode & ~0o7777) | (md & 0o7777) }; return ret(0);
+    }
+    case 280: { // utimensat(dirfd, path, times, flags)
+      const n = a1 ? lookup(m, resolvePath(m, cstr(m, a1), fd)) : (m.fds.get(fd) || {}).node; if (!n) return ret(-E.ENOENT);
+      if (a2) { const sec = mget(m, a2 + 16n, 8), nsec = mget(m, a2 + 24n, 8); if (nsec !== 0x3ffffffen) n.st = { ...n.st, mtimeNs: nsec === 0x3fffffffn ? BigInt(Date.now()) * 1000000n : sec * 1000000000n + nsec }; }
+      return ret(0);
+    }
+    case 99: { // sysinfo: 4 GiB RAM
+      const l = lin(a0); m.u8.fill(0, l, l + 112); m.dv.setBigUint64(l + 32, 4n << 30n, true); m.dv.setBigUint64(l + 40, 3n << 30n, true); m.dv.setUint32(l + 104, 1, true); return ret(0);
     }
     case 89: { const s = new TextEncoder().encode(m.exe || '/prog'); const n = Math.min(s.length, Number(a2)); m.u8.set(s.subarray(0, n), lin(a1)); return ret(n); } // readlink
     case 267: { const s = new TextEncoder().encode(m.exe || '/prog'); const n = Math.min(s.length, Number(a3)); m.u8.set(s.subarray(0, n), lin(a2)); return ret(n); } // readlinkat
@@ -702,7 +789,7 @@ function sysBody(m, nr, a0, a1, a2, a3, ret, fd) {
       if (flags & 0x10) return ret(-E.ENOMEM); // MAP_FIXED: not supported yet
       const at = mmapAlloc(m, len); if (!at) return ret(-E.ENOMEM);
       const l = lin(at); m.u8.fill(0, l, l + Number(page(len)));
-      if (!(flags & 0x20)) { const f = m.fds.get(mfd); if (!f || f.dir) return ret(-E.EBADF); m.u8.set(f.data.subarray(off, off + Number(len)), l); }
+      if (!(flags & 0x20)) { const f = m.fds.get(mfd); if (!f || f.node.dir) return ret(-E.EBADF); m.u8.set(f.node.data.subarray(off, Math.min(f.node.size, off + Number(len))), l); }
       return ret(at);
     }
     case 11: case 10: case 28: return ret(0); // munmap (leaked), mprotect, madvise
@@ -735,7 +822,7 @@ function sysBody(m, nr, a0, a1, a2, a3, ret, fd) {
     case 228: { const t = BigInt(Math.floor(Date.now() * 1e6)); mset(m, a1, 8, t / 1000000000n); mset(m, a1 + 8n, 8, t % 1000000000n); return ret(0); } // clock_gettime
     case 96: { const t = Date.now(); mset(m, a0, 8, BigInt(Math.floor(t / 1000))); mset(m, a0 + 8n, 8, BigInt((t % 1000) * 1000)); return ret(0); } // gettimeofday
     case 79: { const s = new TextEncoder().encode((m.cwd || '/') + '\0'); m.u8.set(s, lin(a0)); return ret(s.length); } // getcwd
-    case 21: case 269: { const path = cstr(m, nr === 21 ? a0 : a1); return ret(statPath(m, path) ? 0 : -E.ENOENT); } // access, faccessat
+    case 21: case 269: return ret(lookup(m, resolvePath(m, cstr(m, nr === 21 ? a0 : a1), nr === 21 ? -100 : fd)) ? 0 : -E.ENOENT); // access, faccessat
     case 60: case 231: m.exited = Number(a0 & 0xffn); return 'exit';
     default:
       m.unknownSys = m.unknownSys || new Map(); m.unknownSys.set(nr, (m.unknownSys.get(nr) || 0) + 1);

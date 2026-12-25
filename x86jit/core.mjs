@@ -13,7 +13,7 @@ export { BASE, makeMachine, loadElf, decode, resetCaches, interpBlock, doSyscall
 
 // The JIT translates the M1 subset; anything else ends the block and runs in the interpreter.
 const JOPS = new Set(['mov', 'lea', 'add', 'sub', 'cmp', 'and', 'or', 'xor', 'test', 'inc', 'dec', 'push', 'pop', 'nop', 'jcc', 'jmp', 'call', 'ret', 'syscall']);
-const plainOp = (o) => !o || o.k === 'r' || o.k === 'i' || (o.k === 'm' && !o.seg);
+const plainOp = (o) => !o || o.k === 'r' || o.k === 'i' || (o.k === 'm' && !o.seg && !o.a32);
 export function jitable(I) {
   if (!JOPS.has(I.op) || I.rep || I.pop) return false;
   if (I.op === 'mov' ? I.w === 2 : (I.w !== 4 && I.w !== 8)) return false;

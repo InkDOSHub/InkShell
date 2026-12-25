@@ -2,14 +2,16 @@
 // usage: [MODE=interp|jit] [MEM=flat|tlb] [PROF=1] node run-node.mjs PROG [args...]
 import { readFileSync, statSync, readdirSync } from 'node:fs';
 import { makeMachine, loadElf, run, regsOf, resetCaches } from './core.mjs';
+import { exportFiles } from './x86.mjs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 const [prog, ...args] = process.argv.slice(2);
 const mode = process.env.MODE || 'jit', mem = process.env.MEM || 'flat';
-const toStat = (st) => ({ mode: st.mode, size: st.size, ino: st.ino, mtime: Math.floor(st.mtimeMs / 1000) });
+const toStat = (st) => ({ mode: Number(st.mode), size: Number(st.size), ino: st.ino, uid: Number(st.uid), gid: Number(st.gid), mtimeNs: st.mtimeNs, atimeNs: st.atimeNs, ctimeNs: st.ctimeNs });
 const host = {
   stat(path) { try { return toStat(statSync(path)); } catch { return null; } },
   open(path) {
     try {
-      const st = statSync(path);
+      const st = statSync(path, { bigint: true });
       if (st.isDirectory()) {
         const entries = [['.', 4], ['..', 4], ...readdirSync(path, { withFileTypes: true }).map((d) => [d.name, d.isDirectory() ? 4 : d.isSymbolicLink() ? 10 : 8])];
         return { dir: true, entries, stat: toStat(st) };
@@ -29,6 +31,9 @@ const ms = performance.now() - t0;
 if (m.steplog) { (await import('node:fs')).writeFileSync(process.env.STEPOUT || 'emu.trace', m.steplog.out.join('\n') + '\n'); }
 process.stdout.write(m.out.join(''));
 process.stderr.write(m.err.join(''));
+if (process.env.OUTDIR) { // copy the files the guest wrote (in memory) to OUTDIR, keeping paths relative to cwd
+  for (const [p, data] of Object.entries(exportFiles(m))) { const rel = p.startsWith(m.cwd + '/') ? p.slice(m.cwd.length + 1) : p.replace(/^\//, 'ROOT/'); const dst = process.env.OUTDIR + '/' + rel; mkdirSync(dst.slice(0, dst.lastIndexOf('/')), { recursive: true }); writeFileSync(dst, data); }
+}
 const info = { mode, mem, ms: +ms.toFixed(1), icount: m.icount, exit: m.exited, ...st, regs: regsOf(m) };
 if (m.unknownSys) info.unknownSys = Object.fromEntries(m.unknownSys);
 if (m.prof) info.ops = Object.fromEntries([...m.ops].sort((a, b) => b[1] - a[1]));

@@ -60,7 +60,7 @@ for (const [w, B] of [[8, 'rbx'], [4, 'ebx'], [2, 'bx'], [1, 'bl']]) {
 for (const s of ['movzx eax, bl', 'movzx eax, bh', 'movzx ebx, ah', 'movzx rax, bx', 'movzx edi, bl', 'movzx ax, bl', 'movsx eax, bl', 'movsx rax, bx', 'movsx rax, bl', 'movsx edi, ah',
   'movsxd rax, ebx', 'movsx ax, bl', 'movsx edi, byte ptr [r13]', 'movzx esi, word ptr [r13]', 'cbw', 'cwde', 'cdqe', 'cwd', 'cdq', 'cqo',
   'bswap eax', 'bswap rax', 'xchg rax, rbx', 'xchg eax, ebx', 'xchg al, bh', 'xchg [r13], rbx', 'xchg ax, bx',
-  'lea rax, [rbx + rcx*4 + 0x10]', 'lea eax, [rbx + rcx*8 - 1]', 'lea rax, [rcx + rcx]', 'mov ah, bl', 'mov bh, ah', 'mov ax, bx',
+  'lea rax, [rbx + rcx*4 + 0x10]', 'lea eax, [rbx + rcx*8 - 1]', 'lea rax, [rcx + rcx]', 'lea edi, [ebx - 8]', 'lea esi, [esi + ecx*2 + 0x7fffffff]', 'mov ah, bl', 'mov bh, ah', 'mov ax, bx',
   'mov word ptr [r13], bx', 'mov byte ptr [r13], dil', 'mov eax, ebx', 'mov rax, -2', 'mov al, -2', 'mov ax, 0x1234'])
   add(s, F_ALL, { n: 4 });
 for (let cc = 0; cc < 16; cc++) {
