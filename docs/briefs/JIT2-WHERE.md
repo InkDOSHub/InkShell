@@ -31,14 +31,12 @@
 4. **Files.** `tests/jit-split/hops-prep.sh`, `hops.sh`, `hops.py`, maybe `tools/jit2/stats/*.patch` (stats build only,
    never served), and a new section "JIT2-WHERE (date)" at the end of `docs/JIT-COST.md`. Not: `tools/jit2/patches/`
    (the served engine), `vendor/`, `x86jit/` (W10), any served file. No `?v=` bump.
-5. **Test (CI run + iPad step; owner 25/12: every reported number from a CI run, local runs only to iterate).**
-   `jit-build.yml` (stats) once; the counts and the cpu-prof split run in a CI job (an existing workflow such as
-   `jit-cost.yml`, or a small new one that copies `test.yml`'s `concurrency` block), each number with its run id.
-   If a new test script is added it ends with `=== SUMMARY ===`. iPad step: none needed for counts (they are the same
-   on every host); the chosen patch's own brief will carry the iPad timing.
-   Owner rule 2 (25/12): the session thinks and writes; heavy running goes to CI. No long local benchmark loops or big
-   local builds (the engine build is CI's job): push, dispatch the one workflow, wait in the background (one sleep-loop on
-   the run status), read the log. Local runs only for quick checks (seconds to a few minutes).
+5. **Test. Home: CI** (owner 25/12: each test runs in one place). Counts and the cpu-prof split are the same on every host,
+   and the engine build is long, so both are CI work: `jit-build.yml` (stats) once, then the counts in one CI job
+   (`jit-cost.yml` or a small new workflow that copies `test.yml`'s `concurrency` block, `pull_request` only); every
+   number with its run id. No iPad run here (the chosen patch's own brief takes the iPad timing). The session thinks and
+   writes; local runs only for quick checks (seconds to a few minutes); wait for CI in the background with one
+   sleep-loop on the run status. A new test script ends with `=== SUMMARY ===`.
 6. **Done when.** The new JIT-COST section has, per program, the jump table, the time split and the ceiling of each
    candidate, with CI run ids and the line each number comes from, and names **one** next patch with the largest
    ceiling that adds no hot code (upstream's rule). S then writes that patch's brief. Docs + test scripts only: merge
