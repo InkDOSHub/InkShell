@@ -5,7 +5,7 @@
 // over the same SharedArrayBuffer channel as inkwasi-worker.js (x86jit/remote.mjs), so its files and terminal are
 // the guest Linux's. Messages: 'up', 'call' (a call waits), { type: 'done', code }.
 import { makeMachine, loadElf, elfInterp, run } from './x86jit/core.mjs?v=8';
-import { remoteBackend } from './x86jit/remote.mjs?v=2';
+import { remoteBackend } from './x86jit/remote.mjs?v=3';
 
 const node =
   typeof process !== 'undefined' && !!(process.versions && process.versions.node) && typeof self === 'undefined';

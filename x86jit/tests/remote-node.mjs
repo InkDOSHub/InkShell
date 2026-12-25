@@ -1,11 +1,13 @@
 // X86-M3 quick check of remote.mjs with a fake stub (Node): the stub's buffer is a 2 MB array at a made-up
 // address; the fake makes write/getcwd/openat/read/fstat/close with Node. Runs hello and sum_reg.10000000 in
 // flat JIT mode with m.remote set and checks their output. Ends with === SUMMARY ===.
-import fs from 'node:fs';
+import fs from 'node:fs'; import cp from 'node:child_process';
 import { makeMachine, loadElf, run, resetCaches } from '../core.mjs?v=8';
-import { remoteBackend } from '../remote.mjs?v=2';
+import { remoteBackend } from '../remote.mjs?v=3';
 const dir = new URL('./bin/', import.meta.url).pathname, BASE = 0x7f0000000000, SIZE = 1 << 20, buf = new Uint8Array(2 << 20);
 const calls = new Map();
+// X86-M4b: pipes (pipe2) and processes (SPAWN-FAST nr 1001 + wait4) for the fake stub
+const pipes = new Map(), kids = new Map(); let nextFd = 1000;
 function fakeStub(out) {
   return (nr, a, d, outLen) => {
     calls.set(nr, (calls.get(nr) || 0) + 1);
@@ -14,11 +16,23 @@ function fakeStub(out) {
     let r;
     try {
       switch (nr) {
-        case 1: r = a[0] === 1 ? (out.push(Buffer.from(buf.subarray(at(a[1]), at(a[1]) + a[2])).toString()), a[2]) : fs.writeSync(a[0], buf, at(a[1]), a[2]); break;
-        case 0: r = fs.readSync(a[0], buf, at(a[1]), a[2], null); break;
+        case 293: { const rd = nextFd++, wr = nextFd++, pp = { data: [], w: true }; pipes.set(rd, { pp, rd: true }); pipes.set(wr, { pp, rd: false });
+          const v = new DataView(buf.buffer, at(a[0]), 8); v.setInt32(0, rd, true); v.setInt32(4, wr, true); r = 0; break; }
+        case 1001: { const v = new DataView(buf.buffer, 0, 12), fds = [0, 1, 2].map((i) => v.getInt32(i * 4, true));
+          const parts = Buffer.from(buf.subarray(12, 12 + 65536)).toString('latin1').split('\0'), [cwd, file] = parts, argv = parts.slice(2, 2 + a[1]), env = parts.slice(2 + a[1], 2 + a[1] + a[2]);
+          const k = cp.spawnSync(file, argv.slice(1), { argv0: argv[0], cwd: cwd || undefined, env: Object.fromEntries(env.map((e) => [e.slice(0, e.indexOf('=')), e.slice(e.indexOf('=') + 1)])),
+            stdio: ['ignore', fds[1] < 0 ? 'pipe' : fds[1], fds[2] < 0 ? 'inherit' : fds[2]] });
+          if (k.error) { r = -(k.error.errno ? Math.abs(k.error.errno) : 2); break; }
+          if (k.stdout) out.push(k.stdout.toString());
+          kids.set(k.pid, (k.status & 255) << 8); r = k.pid; break; }
+        case 61: { const st = kids.get(a[0]); if (st === undefined) { r = -10; break; } kids.delete(a[0]); new DataView(buf.buffer, at(a[1]), 4).setInt32(0, st, true); r = a[0]; break; }
+        case 72: r = pipes.has(a[0]) ? 0 : 0; break;
+        case 1: r = pipes.has(a[0]) ? (pipes.get(a[0]).pp.data.push(...buf.subarray(at(a[1]), at(a[1]) + a[2])), a[2]) : a[0] === 1 ? (out.push(Buffer.from(buf.subarray(at(a[1]), at(a[1]) + a[2])).toString()), a[2]) : fs.writeSync(a[0], buf, at(a[1]), a[2]); break;
+        case 0: if (pipes.has(a[0])) { const pp = pipes.get(a[0]).pp, n = Math.min(a[2], pp.data.length); buf.set(pp.data.splice(0, n), at(a[1])); r = n; break; }
+          r = fs.readSync(a[0], buf, at(a[1]), a[2], null); break;
         case 79: { const s = Buffer.from('/fake/cwd\0'); buf.set(s, at(a[0])); r = s.length; break; }
-        case 257: r = fs.openSync(str(a[1]), 'r'); break;
-        case 3: fs.closeSync(a[0]); r = 0; break;
+        case 257: r = fs.openSync(str(a[1]), a[2] & ~0x80000, a[3] || 0o644); break;
+        case 3: if (pipes.has(a[0])) { pipes.delete(a[0]); r = 0; break; } fs.closeSync(a[0]); r = 0; break;
         case 17: r = fs.readSync(a[0], buf, at(a[1]), a[2], a[3]); break;
         case 5: { const st = fs.fstatSync(a[0], { bigint: true }), v = new DataView(buf.buffer, at(a[1]), 144); new Uint8Array(buf.buffer, at(a[1]), 144).fill(0); // struct stat (x86-64 layout)
           v.setBigUint64(0, st.dev, true); v.setBigUint64(8, st.ino, true); v.setUint32(24, Number(st.mode), true); v.setBigInt64(48, st.size, true); r = 0; break; }
@@ -31,7 +45,8 @@ function fakeStub(out) {
 const res = [], fails = [];
 const LD = '/lib/ld-musl-x86_64.so.1'; // X86-M4a: musl's interpreter (MIT; musl-tools), read through the fake stub like the worker does
 for (const [name, want, args, envs] of [['hello', 'hello from x86-64 (x86jit)\ncwd: /fake/cwd\n'], ['sum_reg.10000000', '50000005000000\n'],
-  ['hello-dyn', 'hello-dyn argc=3 [a] [b c]\ncwd: /fake/cwd\n', ['a', 'b c']], ['hello-lib', 'libm4.so: sum 1..1000 = 500500\n', [], ['LD_LIBRARY_PATH=' + dir]]]) {
+  ['hello-dyn', 'hello-dyn argc=3 [a] [b c]\ncwd: /fake/cwd\n', ['a', 'b c']], ['hello-lib', 'libm4.so: sum 1..1000 = 500500\n', [], ['LD_LIBRARY_PATH=' + dir]],
+  ['spawn-x86', cp.execFileSync(dir + 'spawn-x86', ['/tmp/spawn-native.txt']).toString(), ['/tmp/spawn-node.txt'], ['PATH=/usr/bin:/bin']]]) {
   resetCaches(); const out = [], m = makeMachine({});
   const remote = remoteBackend(fakeStub(out), BASE, SIZE);
   let interp = null;
