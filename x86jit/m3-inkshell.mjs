@@ -248,7 +248,7 @@ else {
   forkSplit = diffFork(fk0, await forkStats());
   // X86-FORK-POOL: the browser's memory with 0, 1 and 8 live forks
   await sleep(3000);
-  forkMem.push(['0 forks', await pageMem()]);
+  forkMem.push(['0 forks, spare Worker alive', await pageMem()]);
   for (const n of [1, 8]) {
     await sh(
       `(x86run /tmp/fork-x86 -h ${n} 20 > /tmp/h.txt &); sleep 1; while ! grep -q live /tmp/h.txt; do sleep 1; done`,
@@ -258,6 +258,11 @@ else {
     forkMem.push([`${n} live fork${n > 1 ? 's' : ''}`, await pageMem()]);
     await sh('while pgrep -f "fork-x86 -h" >/dev/null; do sleep 1; done', 120000);
   }
+  // the spare goes after 30 s unused (inkwasi-run.js SPARE_MS): its idle cost = the first row minus this one
+  await sleep(33000);
+  const mb = await pageMem(),
+    alive = await p.evaluate(() => !!window.__uk?.inkwasi?.x86Spare);
+  forkMem.push([`0 forks, spare ${alive ? 'STILL alive' : 'gone'}`, mb]);
   check(
     'M5b: 10 forks killed (SIGKILL) free their places: fork again works',
     await sh('x86run /tmp/fork-x86 -k; echo C=$?', 300000),

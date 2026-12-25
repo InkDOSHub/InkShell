@@ -23,22 +23,26 @@ function toProgram(w, m) {
 }
 
 /** X86-FORK-POOL: one spare x86 Worker, x86jit loaded (no window: each run makes its machine), for the next x86 program or fork
- *  (a new Worker was 18 of the 28 ms of a fork). A fork that ended by itself gives its Worker back as the spare, so fork + exit +
- *  wait loops start no Worker. Made only once an x86 program ran; it goes after SPARE_MS without use and on trim (low memory). */
+ *  (a new Worker was 18 of the 28 ms of a fork). Made at the first fork only. A fork that ended by itself gives its Worker back as the spare, so fork + exit +
+ *  wait loops start no Worker. It goes after SPARE_MS without use and on trim (low memory). */
 const SPARE_MS = 30000;
 export function dropX86Spare(srv) {
   const x = srv.x86Spare;
   srv.x86Spare = null;
+  srv.stats.x86Spare = false;
   clearTimeout(srv.x86SpareT);
   try {
     x?.terminate();
   } catch {}
 }
-async function x86Worker(srv) {
+async function x86Worker(srv, fork = false) {
   let w = srv.x86Spare;
   srv.x86Spare = null;
+  srv.stats.x86Spare = false;
   clearTimeout(srv.x86SpareT);
   if (!w || w.dead) w = await newWorker(X86_WORKER_URL);
+  w.x86 = true;
+  if (!fork) return w; // only a program that forks gets a spare: one that never forks pays nothing
   // a new spare, unless a fork that ends soon gives its Worker back first (fork + exit + wait loops: no Worker start at all)
   setTimeout(() => {
     if (srv.closed || srv.x86Spare || srv.x86Making) return;
@@ -51,7 +55,6 @@ async function x86Worker(srv) {
       () => (srv.x86Making = false),
     );
   }, 50);
-  w.x86 = true;
   return w;
 }
 /** Keeps x86 Worker `w` (fresh, or its fork ended by itself: x86-worker.js dropped its decoded code) as the spare. */
@@ -64,6 +67,7 @@ function parkX86(srv, w) {
     return;
   }
   srv.x86Spare = w;
+  srv.stats.x86Spare = true; // the tests read it (window.__uk.inkwasi)
   clearTimeout(srv.x86SpareT);
   srv.x86SpareT = setTimeout(() => srv.x86Spare === w && dropX86Spare(srv), SPARE_MS);
 }
@@ -209,7 +213,7 @@ export async function runKid(prog, m, srv) {
   };
   (prog.kidRun ||= new Map()).set(m.pid, kid);
   try {
-    w = await x86Worker(srv);
+    w = await x86Worker(srv, true);
     made = performance.timeOrigin + performance.now();
   } catch (err) {
     return kid.end({ code: 134 });
