@@ -235,7 +235,14 @@ function decode0f(I, rd, s8, s32, modrm, w, p66, rep, B, bad, imm, rip) {
   else if (p66 && SSE66[c]) { xx(); I.op = 'sse'; I.sop = SSE66[c]; }
   else if (!rep && SSEPS[c]) { xx(); I.op = 'sse'; I.sop = SSEPS[c]; }
   else if (c === 0xc6 && !rep) { xx(); I.op = 'shufp'; I.pd = p66; I.s2 = imm(BigInt(rd())); }
-  else if ((c === 0x2e || c === 0x2f || c === 0x2a || c === 0x2c || c === 0x2d || (c >= 0x51 && c <= 0x5f)) ) badc(); // floating point: not yet
+  // scalar SSE/SSE2 floating point (sd with f2, ss with f3); comis/ucomis by 66 (double) or none (single)
+  else if (c === 0x2a && rep) { const x = modrm(false, true, false); I.op = 'cvtsi2f'; I.sz = rep === 0xf2 ? 8 : 4; I.w = w === 8 ? 8 : 4; I.d = x.regop; I.s = x.rm; }
+  else if ((c === 0x2c || c === 0x2d) && rep) { const x = modrm(false, false, true); I.op = 'cvtf2si'; I.trunc = c === 0x2c; I.sz = rep === 0xf2 ? 8 : 4; I.w = w === 8 ? 8 : 4; I.d = x.regop; I.s = x.rm; }
+  else if ((c === 0x2e || c === 0x2f) && !rep) { xx(); I.op = 'fcom'; I.sz = p66 ? 8 : 4; }
+  else if (c === 0x5a && rep) { xx(); I.op = 'cvtf2f'; I.sz = rep === 0xf2 ? 8 : 4; }
+  else if (c === 0x50 && !rep) { const x = modrm(false, false, true); I.op = 'movmsk'; I.sz = p66 ? 8 : 4; I.d = x.regop; I.s = x.rm; }
+  else if ([0x51, 0x58, 0x59, 0x5c, 0x5d, 0x5e, 0x5f].includes(c) && rep) { xx(); I.op = 'fp'; I.sop = { 0x51: 'sqrt', 0x58: 'add', 0x59: 'mul', 0x5c: 'sub', 0x5d: 'min', 0x5e: 'div', 0x5f: 'max' }[c]; I.sz = rep === 0xf2 ? 8 : 4; }
+  else if ([0x54, 0x55, 0x56, 0x57].includes(c) && p66) { xx(); I.op = 'sse'; I.sop = { 0x54: 'pand', 0x55: 'pandn', 0x56: 'por', 0x57: 'pxor' }[c]; }
   else if (c === 0xae) { const x = modrm(false); const n = x.reg & 7; if (n >= 5 && !(x.rm.k === 'm')) I.op = 'nop'; else if (n === 7 || n === 2 || n === 3) { I.op = n === 7 ? 'nop' : n === 2 ? 'ldmxcsr' : 'stmxcsr'; I.d = x.rm; } else badc(); }
   else badc();
 }
@@ -545,9 +552,29 @@ function sse(m, I) {
       xset(m, I.d, packedShift(v, I.sop, n)); return;
     }
     case 'sse': xset(m, I.d, packedOp(I.sop, xget(m, I.d), xget(m, I.s))); return;
+    case 'cvtsi2f': { const v = xget(m, I.d), x = new DataView(v.buffer), n = Number(sx(iRead(m, I.s, I.w), I.w)); if (I.sz === 8) x.setFloat64(0, n, true); else x.setFloat32(0, n, true); xset(m, I.d, v); return; }
+    case 'cvtf2si': {
+      const f = fget(m, I.s, I.sz); let r = I.trunc ? Math.trunc(f) : roundEven(f);
+      const lim = I.w === 8 ? 2 ** 63 : 2 ** 31;
+      iWrite(m, I.d, I.w, (!Number.isFinite(r) || r >= lim || r < -lim) ? (1n << BigInt(I.w * 8 - 1)) : BigInt.asUintN(I.w * 8, BigInt(r))); return;
+    }
+    case 'fcom': { // ZF PF CF: unordered 111, less 001, equal 100, greater 000
+      const a = fget(m, I.d, I.sz), b = fget(m, I.s, I.sz);
+      setExpl(m, Number.isNaN(a) || Number.isNaN(b) ? 0x45 : a < b ? 0x1 : a === b ? 0x40 : 0); return;
+    }
+    case 'cvtf2f': { const f = fget(m, I.s, I.sz), v = xget(m, I.d), x = new DataView(v.buffer); if (I.sz === 8) x.setFloat32(0, f, true); else x.setFloat64(0, f, true); xset(m, I.d, v); return; }
+    case 'movmsk': { const v = xget(m, I.s); let r = 0; for (let i = 0; i < 16 / I.sz; i++) r |= (v[(i + 1) * I.sz - 1] >> 7) << i; iWrite(m, I.d, 4, BigInt(r)); return; }
+    case 'fp': {
+      const a = fget(m, I.d, I.sz), b = fget(m, I.s, I.sz), R = I.sz === 4 ? Math.fround : (x) => x;
+      // min/max return the second operand when either is NaN or both are zero (Intel)
+      const r = { add: () => a + b, sub: () => a - b, mul: () => a * b, div: () => a / b, sqrt: () => Math.sqrt(b), min: () => (a < b ? a : b), max: () => (a > b ? a : b) }[I.sop]();
+      const v = xget(m, I.d), x = new DataView(v.buffer); if (I.sz === 8) x.setFloat64(0, R(r), true); else x.setFloat32(0, R(r), true); xset(m, I.d, v); return;
+    }
     default: throw new Error(`no interpreter for ${I.op} at 0x${I.rip.toString(16)}`);
   }
 }
+function fget(m, o, sz) { const v = o.k === 'x' ? xget(m, o) : (() => { const a = iAddr(m, o), b = new Uint8Array(16); b.set(m.u8.subarray(lin(a), lin(a) + sz)); return b; })(); const x = new DataView(v.buffer); return sz === 8 ? x.getFloat64(0, true) : x.getFloat32(0, true); }
+function roundEven(f) { const r = Math.round(f); return (Math.abs(f % 1) === 0.5 && r % 2 !== 0) ? r - 1 : r; }
 function packedShift(v, op, n) {
   const o = new Uint8Array(16);
   if (op === 'psrldq' || op === 'pslldq') { if (n > 15) return o; if (op === 'psrldq') o.set(v.subarray(n), 0); else o.set(v.subarray(0, 16 - n), n); return o; }
@@ -778,6 +805,9 @@ function sysBody(m, nr, a0, a1, a2, a3, ret, fd) {
       const n = a1 ? lookup(m, resolvePath(m, cstr(m, a1), fd)) : (m.fds.get(fd) || {}).node; if (!n) return ret(-E.ENOENT);
       if (a2) { const sec = mget(m, a2 + 16n, 8), nsec = mget(m, a2 + 24n, 8); if (nsec !== 0x3ffffffen) n.st = { ...n.st, mtimeNs: nsec === 0x3fffffffn ? BigInt(Date.now()) * 1000000n : sec * 1000000000n + nsec }; }
       return ret(0);
+    }
+    case 100: { // times: report wall time as user CPU time (one guest thread), 100 ticks/s
+      const t = BigInt(Math.floor(performance.now() / 10)); if (a0) { m.u8.fill(0, lin(a0), lin(a0) + 32); mset(m, a0, 8, t); } return ret(t);
     }
     case 99: { // sysinfo: 4 GiB RAM
       const l = lin(a0); m.u8.fill(0, l, l + 112); m.dv.setBigUint64(l + 32, 4n << 30n, true); m.dv.setBigUint64(l + 40, 3n << 30n, true); m.dv.setUint32(l + 104, 1, true); return ret(0);

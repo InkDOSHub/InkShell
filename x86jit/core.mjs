@@ -20,7 +20,7 @@ const SIMD = { pxor: [0x51], por: [0x50], pand: [0x4e], pandn: [0x4f, true], pcm
   pcmpgtw: [0x31], pcmpgtd: [0x3b], psubb: [0x71], psubw: [0x91], psubd: [0xb1], psubq: [0xd1], paddb: [0x6e], paddw: [0x8e], paddd: [0xae], paddq: [0xce],
   pminub: [0x77], pmaxub: [0x79] };
 const W48 = new Set(['lea', 'rol', 'ror', 'imul2', 'imul3', 'cmov', 'movzx', 'movsx']);
-const plainOp = (o) => !o || o.k === 'r' || o.k === 'i' || o.k === 'x' || (o.k === 'm' && !o.seg && !o.a32);
+const plainOp = (o) => !o || o.k === 'r' || o.k === 'i' || o.k === 'x' || (o.k === 'm' && !o.seg);
 const M1OPS = new Set(['mov', 'lea', 'add', 'sub', 'cmp', 'and', 'or', 'xor', 'test', 'inc', 'dec', 'push', 'pop', 'nop', 'jcc', 'jmp', 'call', 'ret', 'syscall']);
 let m1Only = false; // run({ jitOps: 'm1' }) limits the JIT to the M1 subset, for before/after numbers
 const NOJIT = new Set((globalThis.process?.env?.JITNO || '').split(',').filter(Boolean)); // debugging: keep these ops in the interpreter
@@ -132,10 +132,11 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
 
   // push guest address of memory operand (i64)
   const addr = (o) => {
-    if (o.abs || o.base < 0) { i64(o.disp); if (o.base < 0 && o.idx < 0) return; }
+    if (o.abs || o.base < 0) { i64(o.disp); if (o.base < 0 && o.idx < 0) { if (o.a32) { i64(0xffffffff); c.push(OP.i64and); } return; } }
     else { g(RL(o.base)); if (o.disp) { i64(o.disp); c.push(OP.i64add); } }
     if (o.idx >= 0) { g(RL(o.idx)); if (o.sc > 1) { i64(o.sc); c.push(OP.i64mul); } c.push(OP.i64add); }
     if (o.abs && o.base >= 0) throw new Error('bad operand');
+    if (o.a32) { i64(0xffffffff); c.push(OP.i64and); } // 67 prefix: 32-bit effective address
   };
   // push linear i32 address for guest address on stack; offset immediate returned for the access
   // TLB page cache (spec 4.4): per base register a recently translated page (PG) and its addend (AD), checked at
