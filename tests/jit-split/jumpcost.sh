@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Item JIT2-WHERE: cost of a taken jump in today's engine (DIR/engine.wasm), from shape.py's bench (built by hops-prep.sh into
 # /tmp/shape): blocks of 5 instructions, each left by a taken jump (k_jump) or by a branch never taken (k_fall), in random
-# order. ns per taken jump = (k_jump - k_fall) ps per instruction x (5 nb + 2) / (nb - 1) / 1000 (nb - 1 more taken jumps per pass); 8 blocks fit one module (a jump
+# order. ns per taken jump = (k_jump - k_fall) ps per instruction x (5 nb + 2) / (nb - 1) / 1000
+# (nb - 1 more taken jumps per pass); 8 blocks fit one module (a jump
 # inside a module), 512 do not (mostly jumps to another module). 3 runs, median. Smaller is better.
 cd "$1" || exit 1
 for r in a b c; do
@@ -22,6 +23,7 @@ for nb in (8, 64, 512):
         j, f = v.get(f'k_jump_{m}_{nb}'), v.get(f'k_fall_{m}_{nb}')
         if not j or not f: bad += 1; continue
         ns = (st.median(j) - st.median(f)) * (5 * nb + 2) / (nb - 1) / 1000
-        print('%3d blocks %-4s  jump %5d (%s)  fall %5d (%s)  ns per taken jump %.1f' % (nb, m, st.median(j), ' '.join(map(str, j)), st.median(f), ' '.join(map(str, f)), ns))
+        print('%3d blocks %-4s  jump %5d (%s)  fall %5d (%s)  ns per taken jump %.1f' %
+              (nb, m, st.median(j), ' '.join(map(str, j)), st.median(f), ' '.join(map(str, f)), ns))
 print('FAIL %d shapes missing' % bad if bad else 'OK')
 P

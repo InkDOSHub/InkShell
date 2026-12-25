@@ -6,7 +6,8 @@
 here="$(cd "$(dirname "$0")" && pwd)"
 cd "$1" || exit 1
 job() { # NAME COMMAND
-  printf 'export PATH=/bin:/usr/bin LANG=C.UTF-8 PYTHONHASHSEED=0 PYTHONDONTWRITEBYTECODE=1\nmount -t proc p /proc; mount -t tmpfs t /mnt\ntime %s\npoweroff -f\n' "$2" > in.txt
+  printf 'export PATH=/bin:/usr/bin LANG=C.UTF-8 PYTHONHASHSEED=0 PYTHONDONTWRITEBYTECODE=1\n%s\ntime %s\npoweroff -f\n' \
+    'mount -t proc p /proc; mount -t tmpfs t /mnt' "$2" > in.txt
   rm -rf "prof-$1"
   timeout 280 node --cpu-prof --cpu-prof-dir="prof-$1" npm/package/dist/cli.mjs --kernel engine.wasm --distro none --no-net --mem 1024 \
     --disk "$PWD/d.ext4:ro" --append 'console=hvc0 root=/dev/wda ro init=/bin/sh' --input "$(cat in.txt)"$'\n' > "prof-$1.txt" 2>&1 || echo "$1 failed"
