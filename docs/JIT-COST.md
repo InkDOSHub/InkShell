@@ -697,7 +697,8 @@ negatives (shown in the run log); they mean zero within noise.
 | per load (TLB check + load), from the fall-through rows (1 load in 5 instructions) | 0.79 | 0.92 | 1.68 |
 
 **Ceilings** (ns saved per 1000 guest instructions, at most, if the event became free; larger is better). These are
-upper bounds: each one takes the counted events times a unit cost from the 8–512-block range.
+upper bounds: counted events times 7.5–16.4 ns per jump between modules (the 64- and 512-block rows, more blocks
+than one region holds), or times 0.79–1.68 ns per load for the SoftTLB row.
 
 | candidate | removes | sh | gz | py | gb | adds hot code? |
 |---|---|---|---|---|---|---|
@@ -709,8 +710,8 @@ upper bounds: each one takes the counted events times a unit cost from the 8–5
 
 The SoftTLB row is the largest bound, but it prices the whole load, and the load stays. Only the check's share
 (about 22 wasm ops of it) can go, and either design adds a second hot path. The RET shadow stack has the largest jump
-ceiling, but it adds a push to every BL. That push runs 13–18 times per 1000 instructions, against the 2.7–10 RET
-exits it removes.
+ceiling, but it adds a push to every BL. That push runs 3–18 times per 1000 instructions (all BLs), against the 0.4–10
+RET exits it removes.
 
 **Next patch: bigger regions** (raise the region cap from 16 blocks so hot code that leaves through a full region stays
 in one module). It is the largest ceiling that adds no hot code (python3 62–136 ns per 1000 instructions), it costs
