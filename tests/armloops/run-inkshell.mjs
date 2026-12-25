@@ -21,11 +21,12 @@ while (Date.now() - tb < 300000) { if (/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒]
 console.log(`boot: ${booted ? 'ok' : 'TIMEOUT'} ${Date.now() - tb} ms`);
 await sleep(5000);
 let k = 0;
-const sh = async (cmd, ms = 600000) => { const id = 'm' + (++k); await p.evaluate(() => term.clear()); await p.evaluate((c) => send(c), `${cmd}; echo ${id}""-END\r`);
-  const e = Date.now(); while (Date.now() - e < ms) { const s = await text(); if (s.includes(id + '-END')) return s; await sleep(200); } return null; };
+const sh = async (cmd, ms = 600000, poll = 200) => { const id = 'm' + (++k); await p.evaluate(() => term.clear()); await p.evaluate((c) => send(c), `${cmd}; echo ${id}""-END\r`);
+  const e = Date.now(); while (Date.now() - e < ms) { const s = await text(); if (s.includes(id + '-END')) return s; await sleep(poll); } return null; };
 const rows = [], fails = [];
-console.log('uname:', ((await sh('uname -m', 30000)) || 'hang').trim().split('\n').slice(-2, -1)[0]);
+console.log('uname:', (/aarch64|x86_64|\w+64/.exec((await sh('uname -m', 30000)) || '') || ['?'])[0]);
 let base = 0; for (let i = 0; i < 5; i++) { const a = Date.now(); await sh('true', 30000); base = i ? Math.min(base, Date.now() - a) : Date.now() - a; }
+for (let i = 0; i < 5; i++) { const a = Date.now(); await sh('true', 30000, 10); base = Math.min(base, Date.now() - a); }
 console.log(`true round trip: ${base} ms`);
 const put = async (src, dst) => { const b64 = fs.readFileSync(src).toString('base64');
   await sh(`rm -f ${dst}.b64`, 30000);
@@ -39,7 +40,7 @@ for (const t of ['sum_reg', 'sum_mem', 'sum_call']) {
   await put(`tests/armloops/bin/${t}.1000000000`, `/tmp/${t}`);
   const ms = [];
   for (let r = 0; r < RUNS; r++) {
-    const t1 = Date.now(); const s = await sh(`/tmp/${t} > /tmp/${t}.out; echo R=$(cat /tmp/${t}.out) C=$?`, 900000);
+    const t1 = Date.now(); const s = await sh(`/tmp/${t} > /tmp/${t}.out; echo R=$(cat /tmp/${t}.out) C=$?`, 900000, 10); // 10 ms poll: the timing resolution
     const d = Date.now() - t1 - base; // busybox date has no %N: time it here, minus a plain command's round trip
     const m = s && /R=(\d+) C=(\d+)/.exec(s);
     if (!m || m[1] !== '500000000500000000') { fails.push(`${t} run ${r}: ${(s || 'hang').slice(-160)}`); break; }

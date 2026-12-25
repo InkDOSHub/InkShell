@@ -1,7 +1,7 @@
 name: ARM-LOOPS (aarch64 sum loops on InkShell JIT2)
 # Item ARM-LOOPS (25/12, measure only): the aarch64 twins of x86jit/tests/sum_*.s, run natively in the InkShell guest in
 # WebKit and Chromium, for the ARM-vs-x86 comparison. Runs only on its own branch.
-on:
+on: # rerun: 10 ms poll
   push:
     branches: ['claude/arm-loops-*']
     paths: ['.github/workflows/arm-loops.yml']
@@ -27,7 +27,7 @@ jobs:
           cp -r tests/armloops/bin /tmp/bin.git && tests/armloops/build.sh && diff -r /tmp/bin.git tests/armloops/bin && echo "build: identical"
       - name: ARM loops in InkShell (${{ matrix.browser }})
         timeout-minutes: 40
-        env: { BROWSER: '${{ matrix.browser }}' }
+        env: { BROWSER: '${{ matrix.browser }}', RUNS: 5 }
         run: timeout 2300 xvfb-run -a node tests/armloops/run-inkshell.mjs 2>&1 | tee arm.log; exit ${PIPESTATUS[0]}
       - name: Summary
         if: always()
