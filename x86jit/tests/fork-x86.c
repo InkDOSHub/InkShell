@@ -4,7 +4,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
+#include <signal.h>
 #include <sys/wait.h>
 static int g = 1;
 static int run(char *const av[]) {
@@ -13,7 +15,52 @@ static int run(char *const av[]) {
   int st; waitpid(p, &st, 0);
   return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
 }
+/* -t N: time N rounds of fork + _exit + waitpid (X86-M5b: the cost of one fork) */
+static int timed(int n) {
+  struct timespec a, b;
+  clock_gettime(CLOCK_MONOTONIC, &a);
+  int ok = 0, st;
+  for (int i = 0; i < n; i++) {
+    pid_t p = fork();
+    if (p == 0) _exit(0);
+    if (p > 0 && waitpid(p, &st, 0) == p) ok++;
+  }
+  clock_gettime(CLOCK_MONOTONIC, &b);
+  long us = (b.tv_sec - a.tv_sec) * 1000000L + (b.tv_nsec - a.tv_nsec) / 1000;
+  printf("forkwait: %d/%d in %ld us = %ld us per fork\n", ok, n, us, ok ? us / ok : 0);
+  return ok == n ? 0 : 1;
+}
+/* -k: kill 10 forked children (half wait on a pipe, half compute), then fork again: the killed ones must free their
+ * places in the host's cap (X86-M5b) */
+static int killed(void) {
+  int fd[2], st, made = 0, gone = 0;
+  pid_t kid[10];
+  pipe(fd);
+  for (int i = 0; i < 10; i++) {
+    pid_t p = fork();
+    if (p == 0) {
+      if (i & 1) for (volatile unsigned long n = 0;; n++) {}
+      char c; read(fd[0], &c, 1); _exit(0);
+    }
+    if (p > 0) kid[made++] = p;
+  }
+  for (int i = 0; i < made; i++) {
+    kill(kid[i], SIGKILL);
+    if (waitpid(kid[i], &st, 0) == kid[i] && WIFSIGNALED(st)) gone++;
+  }
+  close(fd[0]); close(fd[1]);
+  int ok = 0;
+  for (int i = 0; i < 3; i++) {
+    pid_t p = fork();
+    if (p == 0) _exit(5);
+    if (p > 0 && waitpid(p, &st, 0) == p && WIFEXITED(st) && WEXITSTATUS(st) == 5) ok++;
+  }
+  printf("kill: %d/%d killed, then %d/3 forks\n", gone, made, ok);
+  return gone == made && ok == 3 ? 0 : 1;
+}
 int main(int argc, char **argv) {
+  if (argc > 1 && !strcmp(argv[1], "-k")) return killed();
+  if (argc > 2 && !strcmp(argv[1], "-t")) return timed(atoi(argv[2]));
   char *heap = malloc(1 << 20);
   strcpy(heap, "parent");
   setvbuf(stdout, 0, _IONBF, 0);
