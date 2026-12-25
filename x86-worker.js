@@ -13,6 +13,11 @@ const wt = node ? process.getBuiltinModule('node:worker_threads') : null;
 const post = (m) => (node ? wt.parentPort.postMessage(m) : self.postMessage(m));
 const onMsg = (f) => (node ? wt.parentPort.on('message', f) : (self.onmessage = (e) => f(e.data)));
 
+// set NAME=value in an env list (undefined = remove it)
+const setEnv = (envs, name, value) => {
+  for (let i = envs.length - 1; i >= 0; i--) if (envs[i].startsWith(name + '=')) envs.splice(i, 1);
+  if (value !== undefined) envs.push(`${name}=${value}`);
+};
 /** "path\0argv0\0argv1...\0\0ENV=1\0..." (inkwasi.c HELLO; one more \0 per empty argument) as { args, envs }. */
 function info(bytes) {
   const parts = new TextDecoder().decode(bytes).split('\0');
@@ -74,10 +79,17 @@ onMsg((m) => {
         const b = remote.readFile(p);
         if (b instanceof Uint8Array) {
           interp = b;
-          if (dir && !env.LD_LIBRARY_PATH) envs.push(`LD_LIBRARY_PATH=${dir}/lib:${dir}/usr/lib`);
+          if (dir) {
+            // the sysroot's libraries first; the shell's own dirs (aarch64) stay after them
+            const own = env.LD_LIBRARY_PATH ? `:${env.LD_LIBRARY_PATH}` : '';
+            setEnv(envs, 'LD_LIBRARY_PATH', `${dir}/lib:${dir}/usr/lib${own}`);
+          }
           break;
         }
       }
+      // the shell's LD_PRELOAD names aarch64 libraries (libkwfast.so): x86-64 ld-musl cannot load them.
+      // X86_LD_PRELOAD, if set, is the x86-64 program's own LD_PRELOAD.
+      setEnv(envs, 'LD_PRELOAD', env.X86_LD_PRELOAD);
       const fix = `put an x86-64 sysroot there (apk --arch x86_64 --root ${root} add musl)`;
       if (!interp) throw new Error(`dynamic ELF needs ${want}: not in ${root} ($X86_ROOT) nor in /; ${fix}`);
     }
