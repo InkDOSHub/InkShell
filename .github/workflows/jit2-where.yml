@@ -1,0 +1,43 @@
+name: JIT2-WHERE where the default engine's warm time goes (counts, cpu-prof, jump cost)
+# Item JIT2-WHERE (S, 25/12): measure only. Needs a jit-build.yml run with modes=["stats"] on this branch; its id goes in
+# tests/jit-split/where.env (STATS_RUN). Counts: tests/jit-split/hops.sh (counting engine); time split: prof.sh (today's
+# engine, vendor/unkernel-jit2); jump cost: shape bench in today's engine. Node 24 on x86-64, as JIT-HOPS.
+on:
+  push:
+    branches: ['claude/jit2-where-*']
+    paths: ['tests/jit-split/where.env', '.github/workflows/jit2-where.yml']
+  pull_request:
+    paths: ['.github/workflows/jit2-where.yml']
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: jit2-where-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
+permissions: { contents: read, actions: read }
+jobs:
+  where:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - run: sudo apt-get install -y -q --no-install-recommends lld e2fsprogs && clang --version | head -1 && lscpu | grep -E 'Model name|^CPU\(s\)'
+      - name: stats engine from the jit-build run
+        run: |
+          . tests/jit-split/where.env; echo "STATS_RUN=$STATS_RUN" >> "$GITHUB_ENV"
+          gh run download "$STATS_RUN" -n unkernel-stats -D art
+          mkdir -p h; cp "$(find art -name unkernel-stats.wasm)" h/stats.wasm; cp vendor/unkernel-jit2/unkernel.wasm h/engine.wasm
+          sha256sum h/stats.wasm h/engine.wasm; cat vendor/unkernel-jit2/VERSION
+        env: { GH_TOKEN: '${{ github.token }}' }
+      - name: prepare (Alpine root, GBA ROM, lrhost, shape bench)
+        run: bash tests/jit-split/hops-prep.sh "$PWD/h"
+      - name: counts (counting engine, size 3 - size 1, median of 3)
+        run: bash tests/jit-split/hops.sh "$PWD/h" | tee hops.txt
+      - name: time split (today's engine, cpu-prof, median of 3)
+        run: bash tests/jit-split/prof.sh "$PWD/h" | tee prof.txt
+      - name: jump cost (shape bench, today's engine, 3 runs)
+        run: bash tests/jit-split/jumpcost.sh "$PWD/h" | tee jump.txt
+      - name: summary
+        if: always()
+        run: |
+          { echo "### JIT2-WHERE, stats engine from run $STATS_RUN"; echo '```'; cat hops.txt prof.txt jump.txt 2>/dev/null; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          ! grep -q '^FAIL' prof.txt jump.txt
