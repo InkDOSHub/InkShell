@@ -8,6 +8,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { execFileSync } from 'node:child_process';
 const pw = createRequire(import.meta.url)(process.env.PW || 'playwright');
 const engine = process.env.BROWSER === 'webkit' ? pw.webkit : pw.chromium;
 const RELAY = process.env.CI_RELAY || 'wss://wisp-ci.feitores-varanda-0a.workers.dev/',
@@ -74,6 +75,31 @@ console.log('crossOriginIsolated:', await p.evaluate(() => self.crossOriginIsola
 let k = 0;
 let trueMs = null; // best `true` round trip (startMs below)
 const forkUs = {}; // X86-M5b: us per fork + exit + wait (lower = better)
+let forkSplit = null; // X86-FORK-POOL: where one fork's time goes (ms), from the page's counters (window.__uk.inkwasi.fork)
+const forkMem = [];
+const forkStats = () => p.evaluate(() => ({ ...(window.__uk?.inkwasi?.fork || { n: 0 }) }));
+const diffFork = (a, b) => {
+  const n = b.n - (a.n || 0),
+    o = { n, window: b.window, reused: (b.reused || 0) - (a.reused || 0) };
+  for (const k of ['copy', 'post', 'worker', 'start', 'wait', 'restore', 'run', 'jit'])
+    o[k] = n ? ((b[k] || 0) - (a[k] || 0)) / n : 0;
+  return o;
+};
+// MB of resident memory of the browser's processes (RSS, from ps on the runner: all its Workers and the guest included), median of 5
+const rssNow = () => {
+  const out = execFileSync('ps', ['-eo', 'rss=,args='], { encoding: 'utf8' });
+  let kb = 0;
+  for (const line of out.split('\n')) {
+    const m = line.trim().match(/^(\d+)\s+(.*)$/);
+    if (m && /ms-playwright|pw-browsers|chrom|WebKit|headless_shell/i.test(m[2]) && !/node /.test(m[2])) kb += +m[1];
+  }
+  return kb / 1024;
+};
+const pageMem = async () => {
+  const v = [];
+  for (let i = 0; i < 5; i++, await sleep(400)) v.push(rssNow());
+  return Math.round(v.sort((x, y) => x - y)[2]);
+};
 const sh = async (cmd, ms = 600000) => {
   const id = 'm' + ++k;
   await p.evaluate(() => term.clear());
@@ -214,10 +240,24 @@ else {
   check('M5b: fork in a fork (grandchild)', fk, /grandchild: exit 13/);
   check('M5b: 20 forks in a row', fk, /loop: 20\/20/);
   check('M5b: cap of 8 live forks, then EAGAIN', fk, /cap: 8 forked, 2 EAGAIN\s*\nC=0/);
+  const fk0 = await forkStats();
   const ft = await sh('x86run /tmp/fork-x86 -t 20; echo C=$?', 300000),
     us = ft.match(/= (\d+) us per fork/);
   check('M5b: fork + exit + wait, 20 rounds', ft, /forkwait: 20\/20 .*\nC=0/, us ? `${us[1]} us per fork` : '');
   if (us) forkUs.x86run = +us[1];
+  forkSplit = diffFork(fk0, await forkStats());
+  // X86-FORK-POOL: the browser's memory with 0, 1 and 8 live forks
+  await sleep(3000);
+  forkMem.push(['0 forks', await pageMem()]);
+  for (const n of [1, 8]) {
+    await sh(
+      `(x86run /tmp/fork-x86 -h ${n} 20 > /tmp/h.txt &); sleep 1; while ! grep -q live /tmp/h.txt; do sleep 1; done`,
+      120000,
+    );
+    await sleep(3000);
+    forkMem.push([`${n} live fork${n > 1 ? 's' : ''}`, await pageMem()]);
+    await sh('while pgrep -f "fork-x86 -h" >/dev/null; do sleep 1; done', 120000);
+  }
   check(
     'M5b: 10 forks killed (SIGKILL) free their places: fork again works',
     await sh('x86run /tmp/fork-x86 -k; echo C=$?', 300000),
@@ -289,6 +329,29 @@ if (forkUs.x86run)
   console.log(
     'fork + exit + wait in the guest, 20 rounds (us per fork, lower = better)\n| path | us |\n|---|---|\n' +
       `| x86run (x86jit) | ${forkUs.x86run} |\n| qemu-x86_64 | ${forkUs.qemu ?? 'none'} |`,
+  );
+if (forkSplit)
+  console.log(
+    `where one fork goes in x86run, mean of ${forkSplit.n} forks (ms, lower = better; window = ${(forkSplit.window / 1048576).toFixed(0)} MB per fork)\n` +
+      `${forkSplit.reused} took the Worker of a fork that had ended\n` +
+      '| step | ms |\n|---|---|\n' +
+      [
+        ['parent: copy of the used memory', 'copy'],
+        ['parent -> page message', 'post'],
+        ['page: new Worker object', 'worker'],
+        ['Worker start + x86jit load (from its own start)', 'start'],
+        ['Worker made -> has the snapshot', 'wait'],
+        ['child: window + restore', 'restore'],
+        ['child: run to exit', 'run'],
+        ['  of it JIT compile', 'jit'],
+      ]
+        .map(([t, k]) => `| ${t} | ${forkSplit[k].toFixed(2)} |`)
+        .join('\n'),
+  );
+if (forkMem.length)
+  console.log(
+    'browser memory (RSS of its processes) with live forks (MB, lower = better)\n| forks | MB |\n|---|---|\n' +
+      forkMem.map(([t, mb]) => `| ${t} | ${mb ?? 'none'} |`).join('\n'),
   );
 console.log(fails.length ? 'FAIL: ' + fails.join(' / ') : 'OK');
 await b.close();

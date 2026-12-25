@@ -58,7 +58,20 @@ static int killed(void) {
   printf("kill: %d/%d killed, then %d/3 forks\n", gone, made, ok);
   return gone == made && ok == 3 ? 0 : 1;
 }
+/* -h N S: hold N forked children alive for S seconds (X86-FORK-POOL: the page's memory with N live forks) */
+static int hold(int n, int sec) {
+  int made = 0, st;
+  for (int i = 0; i < n; i++) {
+    pid_t p = fork();
+    if (p == 0) { sleep(sec); _exit(0); }
+    if (p > 0) made++;
+  }
+  printf("hold: %d live\n", made);
+  while (wait(&st) > 0) {}
+  return made == n ? 0 : 1;
+}
 int main(int argc, char **argv) {
+  if (argc > 3 && !strcmp(argv[1], "-h")) return hold(atoi(argv[2]), atoi(argv[3]));
   if (argc > 1 && !strcmp(argv[1], "-k")) return killed();
   if (argc > 2 && !strcmp(argv[1], "-t")) return timed(atoi(argv[2]));
   char *heap = malloc(1 << 20);
