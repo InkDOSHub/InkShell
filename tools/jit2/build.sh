@@ -32,6 +32,11 @@ if [ -n "$TRIAL" ]; then
   for p in "$here"/trial/*.patch; do git -C "$W/uk" apply --whitespace=nowarn "$p"; echo "applied trial/$(basename "$p")"; done
 fi
 if [ "$MODE" = stats ]; then git -C "$W/uk" apply --whitespace=nowarn "$here"/stats/*.patch; echo "applied stats/"; fi
+# upstream's pin busybox-static-1.37.0-r32 is gone from Alpine's CDN (404 since 25/12); the stats build is not served,
+# so it takes the current r35 (sha256 checked as before)
+if [ "$MODE" = stats ]; then sed -i -e 's/1.37.0-r32/1.37.0-r35/' \
+  -e 's/677be92640c267bb276d96701dbda9c771fcfea7a08a8b7b43d3b2c67e520834/dccb891593802ade9f50584c5f88f1e7f3899e34bb13b4c5d9c56ee37441b0f8/' \
+  "$W/uk/guest/base/pins.sh"; grep -q r35 "$W/uk/guest/base/pins.sh"; fi
 cd "$W/uk"
 export KW_RELEASE=1 KW_SMP=1
 zig build -Dkwemu-jit=true -Dcpu=baseline

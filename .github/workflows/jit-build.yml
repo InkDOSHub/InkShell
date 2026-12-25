@@ -47,6 +47,7 @@ jobs:
           key: jit2-tools-8c60aa6-v1
       - name: build ${{ matrix.mode }}
         run: |
+          set -o pipefail
           start=$(date +%s)
           tools/jit2/build.sh ${{ matrix.mode }} 2>&1 | tee build.log | grep -vE '^\s+(CC|AR|LD|AS|GEN|HOSTCC|UPD|CHK|SYNC|WRAP|MKELF|OBJCOPY|LINK)\b' | tail -400
           echo "build seconds: $(( $(date +%s) - start ))"
