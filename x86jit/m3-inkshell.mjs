@@ -71,6 +71,7 @@ while (Date.now() - t0 < 300000) {
 await sleep(5000);
 console.log('crossOriginIsolated:', await p.evaluate(() => self.crossOriginIsolated));
 let k = 0;
+let trueMs = null; // best `true` round trip (startMs below)
 const sh = async (cmd, ms = 600000) => {
   const id = 'm' + ++k;
   await p.evaluate(() => term.clear());
@@ -171,7 +172,6 @@ else {
   }
 }
 // start time: page wall time, best of 3, minus the best of 3 for `true` (busybox date has no %N)
-let trueMs = null;
 async function wallMs(cmd) {
   let best = 1e9;
   for (let i = 0; i < 3; i++) {
