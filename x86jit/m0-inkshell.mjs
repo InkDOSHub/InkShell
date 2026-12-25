@@ -28,7 +28,10 @@ const qemu = ins && /Q=\/\S+/.test(ins);
 if (!qemu) fails.push('qemu-x86_64 install: ' + (ins || 'hang').slice(-160));
 for (const t of ['sum_reg', 'sum_mem', 'sum_call']) {
   const n = '10000000', f = `x86jit/tests/bin/${t}.${n}`, b64 = fs.readFileSync(f).toString('base64');
-  await sh(`echo ${b64} | base64 -d > /tmp/${t} && chmod +x /tmp/${t}`, 60000);
+  // the console shell's line editor (BusyBox ash) drops lines over ~2 KB, so send the file in pieces
+  await sh(`rm -f /tmp/${t}.b64`, 30000);
+  for (let i = 0; i < b64.length; i += 1200) await sh(`printf %s ${b64.slice(i, i + 1200)} >> /tmp/${t}.b64`, 30000);
+  await sh(`base64 -d /tmp/${t}.b64 > /tmp/${t} && chmod +x /tmp/${t}`, 60000);
   if (!qemu) continue;
   const s = await sh(`a=$(date +%s%N); qemu-x86_64 /tmp/${t} > /tmp/${t}.out; c=$?; z=$(date +%s%N); echo R=$(cat /tmp/${t}.out) C=$c MS=$(( (z-a)/1000000 ))`, 900000);
   const m = s && /R=(\d+) C=(\d+) MS=(\d+)/.exec(s);
