@@ -81,7 +81,7 @@ const sh = async (cmd, ms = 600000) => {
   while (Date.now() - e < ms) {
     const s = await text();
     if (s.includes(id + '-END')) return s;
-    await sleep(200);
+    await sleep(10); // a short poll: timings below come from this loop
   }
   return null;
 };
@@ -163,7 +163,7 @@ else {
     /hello-dyn argc=2 \[x\][\s\S]*P=done/,
   );
   for (const [t, cmd] of [
-    ['`true` (the shell starting a program)', 'true'],
+    ['`true` (shell round trip; the rows below are minus this)', 'true'],
     ['static hello', 'x86run /tmp/hello'],
     ['hello-dyn', 'X86_ROOT=/tmp/x86root x86run /tmp/hello-dyn'],
     ['hello-lib', 'X86_ROOT=/tmp/x86root x86run /tmp/hello-lib'],
@@ -203,18 +203,20 @@ else {
   );
   dynStart.push(['spawn-x86 (4 spawns + system)', await startMs('x86run /tmp/spawn-x86 /tmp/sp.txt')]);
 }
-// start time measured inside the shell (date +%s%N), best of 3: the page polls the terminal only every 200 ms
-async function startMs(cmd) {
-  let best = null;
+// start time: page wall time, best of 3, minus the best of 3 for `true` (busybox date has no %N)
+let trueMs = null;
+async function wallMs(cmd) {
+  let best = 1e9;
   for (let i = 0; i < 3; i++) {
-    const out = await sh(
-      `a=$(date +%s%N); ${cmd} > /dev/null; b=$(date +%s%N); echo T=$(( (b - a) / 1000000 ))`,
-      180000,
-    );
-    const t = /T=(\d+)/.exec(out);
-    if (t) best = best === null ? +t[1] : Math.min(best, +t[1]);
+    const a = Date.now();
+    await sh(`${cmd} > /dev/null`, 180000);
+    best = Math.min(best, Date.now() - a);
   }
-  return best === null ? 'n/a' : best;
+  return best;
+}
+async function startMs(cmd) {
+  if (trueMs === null) trueMs = await wallMs('true');
+  return cmd === 'true' ? trueMs : (await wallMs(cmd)) - trueMs;
 }
 let base = 0;
 for (let i = 0; i < 3; i++) {
@@ -244,7 +246,7 @@ console.log(
 );
 if (dynStart.length)
   console.log(
-    'start time inside the shell, best of 3 (ms, lower = better)\n| program | ms |\n|---|---|\n' +
+    'start time, page wall time minus `true`, best of 3, 10 ms poll (ms, lower = better)\n| program | ms |\n|---|---|\n' +
       dynStart.map(([t, ms]) => `| ${t} | ${ms} |`).join('\n'),
   );
 console.log(fails.length ? 'FAIL: ' + fails.join(' / ') : 'OK');
