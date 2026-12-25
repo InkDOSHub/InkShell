@@ -1,0 +1,31 @@
+name: X86JIT milestone check (WebKit + M0)
+# Item X86-M1 (owner 25/12): runs only at milestones, on the skeleton branch. The x86jit page in WebKit and Chromium,
+# and M0: today's x86 -> ARM -> wasm path (qemu-x86_64 inside InkShell) on the same test programs.
+on:
+  push:
+    branches: ['claude/x86-skeleton-*']
+    paths: ['.github/workflows/x86jit.yml']
+jobs:
+  run:
+    strategy: { fail-fast: false, matrix: { browser: [webkit, chromium] } }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: Playwright
+        timeout-minutes: 12
+        uses: ./.github/actions/playwright
+        with: { browsers: '${{ matrix.browser }}', xvfb: true }
+      - name: x86jit page (${{ matrix.browser }})
+        timeout-minutes: 15
+        env: { BROWSER: '${{ matrix.browser }}' }
+        run: cd x86jit && timeout 800 xvfb-run -a node chromium.mjs 2>&1 | tee ../x86.log
+      - name: M0 qemu-x86_64 in InkShell (${{ matrix.browser }})
+        timeout-minutes: 40
+        env: { BROWSER: '${{ matrix.browser }}' }
+        run: timeout 2300 xvfb-run -a node x86jit/m0-inkshell.mjs 2>&1 | tee m0.log
+      - name: Summary
+        if: always()
+        run: cat x86.log m0.log 2>/dev/null | sed -n '/^[|]/p;/=== SUMMARY ===/,$p' | tee -a "$GITHUB_STEP_SUMMARY"
