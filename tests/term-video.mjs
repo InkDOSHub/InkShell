@@ -71,8 +71,23 @@ try {
   const fc = +([...d.out.matchAll(/frame=\s*(\d+)/g)].pop() || [])[1] || 0;
   check(fc >= FRAMES - 2, `the chip's MP4 decodes whole in ffmpeg: ${fc} frames`);
   if (fpsA && fb) check(true, `chip vs ffmpeg speed: ${(fpsA / (fb / b.s)).toFixed(1)}x (bigger = chip faster)`);
+  // 3) WEBCODECS-VIDEO step 2: the Hub's exact "Make smaller" (720p) line, through the front door overlay/usr/local/sbin/ffmpeg
+  const HUB = 'ffmpeg -nostdin -y -hide_banner -loglevel error -i /mnt/v/v.mp4 -c:v libx264 -preset veryfast -b:v 2M' +
+    ' -vf scale=w=1280:h=1280:force_original_aspect_ratio=decrease:force_divisible_by=2 -c:a aac -b:a 128k';
+  const h = await run(`${HUB} /tmp/s.mp4 2>/tmp/e; echo rc=$?; tail -n 2 /tmp/e; inkvideo info /tmp/s.mp4 2>&1 | grep MP4;` +
+    ` ls -l /mnt/v/v.mp4 /tmp/s.mp4 | awk '{print "size " $5}'`, 900000);
+  console.log(h.out);
+  const fh = +(/MP4, video \S+ 1280x720, (\d+) frames/.exec(h.out) || [])[1] || 0;
+  const sz = [...h.out.matchAll(/size (\d+)/g)].map((m) => +m[1]);
+  const door = /WebCodecs \(hardware\) via inkvideo/.test(h.out);
+  check(/rc=0/.test(h.out) && door && fh >= FRAMES - 2 && /audio mp4a/.test(h.out) && sz.length === 2 && sz[1] < sz[0],
+    `Hub Make smaller via the front door: rc=0, 1280x720 ${fh}/${FRAMES} frames, audio kept, ${sz[0]} -> ${sz[1]} bytes, ${h.s.toFixed(1)} s`);
+  const o = await run(`INKVIDEO=0 ${HUB} -t 1 /tmp/o.mp4 2>/tmp/e; echo rc=$?; tail -n 1 /tmp/e`, 600000);
+  console.log(o.out);
+  const today = o.out.trim().split('\n').slice(0, 2).join(' ').slice(0, 90);
+  check(!/WebCodecs/.test(o.out) && /libx264/.test(o.out) && /rc=[1-9]/.test(o.out), `INKVIDEO=0: the real ffmpeg runs it (today: ${today})`);
 } catch (e) { err = String(e).slice(0, 300); }
-const ok = !err && checks.length >= 3 && checks.every((c) => c.ok);
+const ok = !err && checks.length >= 5 && checks.every((c) => c.ok);
 const sum = ['=== SUMMARY ===', `${ok ? 'OK  ' : 'FAIL'} TERM-VIDEO ${TAG} ${SEC} s clip`, ...checks.map((c) => `${c.ok ? 'OK  ' : 'FAIL'} ${c.what}`), ...(err ? ['FAIL error: ' + err] : [])].join('\n');
 console.log(sum); fs.writeFileSync('term-video-summary.txt', sum + '\n');
 await ctx.close(); srv.close(); process.exit(ok ? 0 : 1);

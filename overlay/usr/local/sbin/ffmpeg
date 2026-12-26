@@ -1,0 +1,106 @@
+#!/bin/busybox sh
+# WEBCODECS-VIDEO (26/12): ffmpeg's simple H.264/HEVC video jobs go to inkvideo (WebCodecs: the device's hardware; owner's iPad decodes
+# 1080p 12x (H.264) and 28x (HEVC) faster than ffmpeg). The catalog ffmpeg (/usr/local/bin) has no H.264/HEVC encoder (LGPL, no x264),
+# so a line like the Hub's "Make smaller" (-c:v libx264 -b:v 2M -vf scale=w=1280:h=1280:force_original_aspect_ratio=decrease) failed.
+# Before /usr/local/bin on PATH (/usr/local/sbin, like python). Taken only when every option is one known here and the output is a
+# regular .mp4/.mov/.m4v file. Anything else (pipes, `-f null -`, -ss/-t/-to, other filters, several -i, other codecs or audio) runs
+# the real ffmpeg unchanged. inkvideo failed = its output removed (never half a file), then the real ffmpeg.
+# One line on stderr, nothing on stdout. INKVIDEO=0: always the real ffmpeg.
+IV=${INKVIDEO_WEBCODECS:-/usr/local/libexec/inkvideo-webcodecs}
+
+real() {
+  for f in ${FFMPEG_REAL:-/usr/local/bin/ffmpeg /usr/bin/ffmpeg}; do [ -x "$f" ] && exec "$f" "$@"; done
+  echo "ffmpeg: not installed (sudo apk add ffmpeg)" >&2
+  exit 127
+}
+
+# 2M, 500k, 1500000 -> bits per second
+bps() {
+  case $1 in *[kK]) n=${1%?} m=1000 ;; *[mM]) n=${1%?} m=1000000 ;; *) n=$1 m=1 ;; esac
+  case $n in '' | *[!0-9.]* | *.*.*) return 1 ;; esac
+  awk "BEGIN { printf \"%d\", $n * $m }"
+}
+
+# only a plain scale: scale=W:H or scale=w=W:h=H, -1/-2 = keep the aspect, force_original_aspect_ratio=decrease = fit in the box
+scale() {
+  v=${1#scale=}
+  [ "$v" != "$1" ] || return 1
+  sw= sh= dec=
+  IFS=: read -r p1 p2 p3 p4 p5 <<EOF
+$v
+EOF
+  for p in "$p1" "$p2" "$p3" "$p4" "$p5"; do
+    case $p in
+      '') ;;
+      w=* | width=*) sw=${p#*=} ;;
+      h=* | height=*) sh=${p#*=} ;;
+      force_original_aspect_ratio=decrease) dec=1 ;;
+      force_divisible_by=2) ;;
+      *=*) return 1 ;;
+      *) if [ -z "$sw" ]; then sw=$p; elif [ -z "$sh" ]; then sh=$p; else return 1; fi ;;
+    esac
+  done
+  for x in "$sw" "$sh"; do case $x in -1 | -2) ;; '' | *[!0-9]*) return 1 ;; esac; done
+  [ "$sw" = -2 ] && sw=-1
+  [ "$sh" = -2 ] && sh=-1
+  if [ -n "$dec" ]; then
+    [ "$sw" -gt 0 ] && [ "$sh" -gt 0 ] || return 1
+    fit=${sw}x$sh
+  else
+    [ "$sw" -gt 0 ] || [ "$sh" -gt 0 ] || return 1
+    size=${sw}x$sh
+  fi
+}
+
+# 0 = done by inkvideo; 1 = the real ffmpeg must do it
+door() {
+  in= out= codec= rate= fit= size= audio=aac noa= over= log=info fmt=
+  while [ $# -gt 0 ]; do
+    a=$1
+    shift
+    case $a in
+      -nostdin | -hide_banner | -nostats | -stats) ;;
+      -y) over=1 ;;
+      -loglevel | -v) log=${1:-info}; shift ;;
+      -i) [ -z "$in" ] && [ $# -gt 0 ] || return 1; in=$1; shift ;;
+      -c:v | -vcodec | -codec:v)
+        case $1 in libx264 | h264 | h264_videotoolbox) codec=h264 ;; libx265 | hevc | hevc_videotoolbox) codec=hevc ;; *) return 1 ;; esac
+        shift ;;
+      -preset) shift ;;
+      -b:v) rate=$(bps "$1") || return 1; shift ;;
+      -vf | -filter:v) scale "$1" || return 1; shift ;;
+      -c:a | -acodec | -codec:a) case $1 in aac) audio=aac ;; copy) audio=copy ;; *) return 1 ;; esac; shift ;;
+      -b:a) shift ;;
+      -an) noa=1 ;;
+      -f) fmt=$1; shift ;;
+      -) [ -z "$out" ] || return 1; out=- ;;
+      -*) return 1 ;;
+      *) [ -z "$out" ] || return 1; out=$a ;;
+    esac
+  done
+  [ -f "$in" ] && [ -x "$IV" ] || return 1
+  case $fmt in '' | mp4 | mov) ;; *) return 1 ;; esac
+  case $out in *.mp4 | *.mov | *.m4v | *.MP4 | *.MOV | *.M4V) ;; *) return 1 ;; esac
+  case $out in -* | pipe:* | /dev/*) return 1 ;; esac
+  if [ -e "$out" ]; then [ -f "$out" ] && [ -n "$over" ] || return 1; fi
+  # the audio is copied as it is: asked for AAC, the input's must already be AAC
+  if [ -z "$noa" ]; then
+    inf=$("$IV" info "$in" 2>/dev/null) || return 1
+    case $inf in *", audio "*) [ "$audio" = copy ] || case $inf in *", audio mp4a "*) ;; *) return 1 ;; esac ;; esac
+  fi
+  set -- transcode "$in" "$out" --codec "${codec:-h264}"
+  [ -n "$rate" ] && set -- "$@" --bitrate "$rate"
+  [ -n "$fit" ] && set -- "$@" --fit "$fit"
+  [ -n "$size" ] && set -- "$@" -s "$size"
+  [ -n "$noa" ] && set -- "$@" --no-audio
+  if res=$("$IV" "$@" 2>&1); then
+    case $log in quiet | -8 | panic | fatal) ;; *) echo "ffmpeg: WebCodecs (hardware) via inkvideo: $(echo "$res" | tail -n 1)" >&2 ;; esac
+    return 0
+  fi
+  rm -f "$out"
+  echo "ffmpeg: inkvideo failed ($(echo "$res" | tail -n 1)); using the real ffmpeg" >&2
+  return 1
+}
+
+if [ "${INKVIDEO:-1}" != 0 ] && door "$@"; then exit 0; fi
+real "$@"

@@ -500,6 +500,20 @@ async function options() {
       pictures: [Picture.open, 0],
     });
   }
+  // WEBCODECS-VIDEO: --fit = ffmpeg's force_original_aspect_ratio=decrease:force_divisible_by=2 (only smaller, even sizes)
+  for (const [asked, size] of Object.entries({ '32x20': '20x20', '33x99': '32x32' })) {
+    const run = await inkvideo(`transcode v o.mp4 --fit ${asked}`, { files });
+    check(`--fit ${asked}`, {
+      size: [`${run.encoder.width}x${run.encoder.height}`, size],
+      drawn: [run.drawn, Array(12).fill(size)],
+      said: [run.said.includes(`64x64 -> ${size} `), true],
+    });
+  }
+  const big = await inkvideo('transcode v o.mp4 --fit 1280x1280', { files });
+  check('--fit larger than the picture: kept', {
+    size: [`${big.encoder.width}x${big.encoder.height}`, '64x64'],
+    drawn: [big.drawn.length, 0],
+  });
 }
 
 async function encoderNames() {
@@ -571,6 +585,8 @@ async function mistakes() {
     ['decode w', {}, 1, 'w: cannot open (-2)\n'],
     ['decode v -s 12', {}, 2, '--scale WxH (e.g. 1280x720 or 1280x-1)\n'],
     ['decode v -s 0x0', {}, 2, '--scale WxH (e.g. 1280x720 or 1280x-1)\n'],
+    ['transcode v o.mp4 --fit 1x9', {}, 2, '--fit WxH (e.g. 1280x1280)\n'],
+    ['transcode v o.mp4 --fit 640x-1', {}, 2, '--fit WxH (e.g. 1280x1280)\n'],
     ['transcode v o.mp4 --codec mpeg2', {}, 2, '--codec h264, hevc, vp9 or av1\n'],
     ['transcode v o.265 --codec vp9', {}, 2, '--codec vp9 goes only in MP4 (OUT.mp4)\n'],
     ['decode v /no-folder/o.y4m', {}, 1, '/no-folder/o.y4m: cannot create (-2)\n'],
