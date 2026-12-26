@@ -1,0 +1,22 @@
+name: Hub video args (probe)
+# Item WEBCODECS-VIDEO step 2, probe only (removed before the PR): which ffmpeg / inkvideo command lines the served Hub scripts build.
+on:
+  push:
+    branches: ['claude/webcodecs-ffmpeg-*']
+    paths: ['.github/workflows/hub-video-args.yml']
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: hub-video-args-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: |
+          V=$(curl -s -A curl/8 https://hub.inkdos.workers.dev/apps/comandos/app.js | grep -o 'var V = "[0-9]*"' | grep -o '[0-9]*' || echo 10)
+          echo "V=$V"
+          for s in inkfinder inkmenu inkmedia; do
+            curl -s -A curl/8 "https://hub.inkdos.workers.dev/apps/seguranca/native/$s.py?v=$V" -o $s.py; echo "== $s.py $(wc -c < $s.py) bytes"
+            grep -n -i -E 'ffmpeg|inkvideo|ffprobe|smaller|crf|scale|libx26|-c:v|-vf|transcode' $s.py | cut -c1-300
+          done
+          echo '=== SUMMARY ==='; echo "RESULT OK probe printed"
