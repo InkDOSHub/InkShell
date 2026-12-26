@@ -250,11 +250,11 @@ const checks = {
 // NET-CF: anura (7-22 MB/s) before mercurywork (0.5-0.6 MB/s per stream, run 51947912040), and the leg told to the page
 const via = () => net.via.map((u) => new URL(u).host).join(', ');
 checks.waitAnura = async (c) => {
-  reset({ delay: (url) => (url.includes('anura') ? 1500 : 0) });
+  reset({ delay: (url) => (url.includes('anura') ? 5000 : 0) });
   const s = c.open(CF_HOST, 443, 'hello'), t = Date.now();
   await until(() => s.text || s.reason);
   check(s.text === 'server hello' && net.via.at(-1).includes('anura'),
-    `anura opens in 1.5 s, mercurywork at once: the stream waits for anura (${via()}, ${Date.now() - t} ms)`);
+    `anura opens in 5 s, mercurywork at once: the stream waits for anura (${via()}, ${Date.now() - t} ms)`);
 };
 checks.notOnOpenMercury = async (c) => {
   const anuraTries = () => net.opened.filter((u) => u.includes('anura')).length;
@@ -266,6 +266,26 @@ checks.notOnOpenMercury = async (c) => {
   await until(() => b.text || b.reason);
   check(a.text === 'server one' && net.via[0].includes('mercury') && b.text === 'server two' && net.via.at(-1).includes('anura'),
     `anura refused once, mercurywork open: the next stream still waits for anura (${via()})`);
+};
+checks.anuraAgain = async (c) => {
+  // anura refuses 8 times: the streams go on via mercurywork; 30 s later anura is asked again and carries the next stream
+  let refusing = true;
+  reset({ refuse: (_n, url) => refusing && url.includes('anura') });
+  const anura = () => net.opened.filter((u) => u.includes('anura')).length;
+  let ok = 0;
+  for (let i = 0; i < 10; i++) {
+    const s = c.open(CF_HOST, 443, 'n' + i);
+    await until(() => s.text || s.reason);
+    if (s.text === 'server n' + i) ok++;
+    await sleep(350); // LINK_GAP_MS
+  }
+  const tried = anura();
+  refusing = false;
+  await sleep(30000); // LINK_PAUSE_MS
+  const s = c.open(CF_HOST, 443, 'later');
+  await until(() => s.text || s.reason);
+  check(ok === 10 && tried === 8 && s.text === 'server later' && net.via.at(-1).includes('anura'),
+    `anura refuses 8 times: ${ok} of 10 answered by mercurywork, anura tried ${tried} (8 wanted); 30 s later asked again: ${new URL(net.via.at(-1)).host}`);
 };
 checks.legsAsked = async () => {
   reset();

@@ -209,6 +209,14 @@ const LEGS = [
   },
 ];
 const LEGS_NAME = ['-', 'direct', 'anura', 'mercurywork'];
+// NET-CF (owner 26/12): of the streams that went to a public relay, the share on anura; 90% or more wanted while anura is up
+const anuraShare = (rs) => {
+  const pub = rs.filter((r) => r.leg === 2 || r.leg === 3);
+  const on = pub.filter((r) => r.leg === 2).length;
+  return pub.length
+    ? `on anura ${on} of ${pub.length} (${Math.round((100 * on) / pub.length)}%, 90% or more wanted)`
+    : 'on anura: no leg told';
+};
 const rows = Object.fromEntries(LEGS.map((l) => [l.name, []]));
 const mbs = (r) => (r.bytes && r.ms > 0 ? r.bytes / 1048576 / (r.ms / 1000) : 0);
 const f = (x, d = 2) => (x == null ? '-' : x.toFixed(d));
@@ -249,7 +257,7 @@ for (const l of LEGS) {
       ` MB/s ${speeds.map((x) => f(x)).join(' / ')} (median ${f(med(speeds))}); below 1 MB/s: ${speeds.filter((x) => x < 1).length};` +
       ` first byte ms median ${f(med(ok.map((r) => r.ttfb)), 0)}; bytes ${ok.map((r) => r.bytes).join('/')}` +
       (l.name === 'W-cf'
-        ? `; leg ${rs.map((r) => LEGS_NAME[r.leg || 0]).join('/')} (- = the deployed Worker does not tell yet)`
+        ? `; leg ${rs.map((r) => LEGS_NAME[r.leg || 0]).join('/')} (- = the deployed Worker does not tell yet); ${anuraShare(rs)}`
         : '') +
       (ok.length < rs.length
         ? '; errors: ' +

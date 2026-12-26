@@ -69,10 +69,11 @@ Measured from a Worker (22/12):
 
 - **One WebSocket per public relay for a whole session**, shared by all its streams. Until 22/12 each stream opened its own to anura, and
   most were refused: of 12 connections at once, 2 to 6 worked.
-- **Choice:** anura when it is open. Otherwise a new stream asks both and waits up to 3 s for anura, then takes mercurywork; it waits
-  even when mercurywork is already open (NET-CF: mercurywork carries 0.48-0.60 MB/s per stream against anura's 17-22, run
-  51947912040, and a stream stays on the relay it starts on). A new try after a failure waits only 0.5 s. Anura is asked again at most
-  8 times in a session.
+- **Choice:** anura when it is open. Otherwise a new stream asks both and waits up to 8 s for anura (as long as a relay may take to
+  open), so mercurywork carries it only when anura errs or times out; it waits even when mercurywork is already open (NET-CF, owner
+  26/12: mercurywork carries 0.48-0.60 MB/s per stream against anura's 17-22, run 51947912040, and a stream stays on the relay it
+  starts on). A new try after a failure waits only 0.5 s. Anura is asked again up to 8 times at once, then once every 30 s (16 in all
+  per session, for the plan's 50 connections), so a session is not left on mercurywork.
 - **Leg packet:** a client that opens the relay with `?legs=1` (the page, `relaymux.js`) gets our own packet `[0xf0, stream id u32 LE,
   leg]` once per stream, when its first bytes arrive: 1 = direct (Worker `connect()`), 2 = anura, 3 = mercurywork. The page keeps it
   away from the engine, counts it (`__uk.info.relayLegs`) and the Network card says how many streams were slow. Without `?legs=1`

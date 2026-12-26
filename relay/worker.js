@@ -16,14 +16,18 @@ const CONNECT_MS = 10000;
 // So a stream takes anura when it is open and mercurywork otherwise.
 const ANURA = 'https://anura.pro/',
   MERCURY = 'https://wisp.mercurywork.shop/';
-const ANURA_WAIT_MS = 3000; // NET-CF: a stream waits this long for anura (7-22 MB/s) before mercurywork (0.5-0.6 MB/s per stream, run 51947912040)
+// NET-CF (owner 26/12, "19 to 0.5 is 48x"): a new stream waits this long for anura (17-22 MB/s) before mercurywork (0.48-0.60 MB/s per
+// stream, run 51947912040); as long as a public relay may take to open (FALLBACK_MS), so mercurywork only when anura errs or times out
+const ANURA_WAIT_MS = 8000;
 const RETRY_WAIT_MS = 500; // a stream that failed on one relay waits this long for the other one
 const LEG = 0xf0; // NET-CF: our packet (not Wisp) [0xf0, stream id, leg], sent only when the page asked with ?legs=1
 const LEG_DIRECT = 1,
   LEG_ANURA = 2,
   LEG_MERCURY = 3;
-const LINK_TRIES = 8; // WebSockets opened to one public relay in a session, at most; the plan allows 50 connections in all
+const LINK_TRIES = 8; // WebSockets opened at once to one public relay in a session, then one per LINK_PAUSE_MS
+const LINK_TRIES_MAX = 16; // and never more in all: the plan allows 50 connections per session (NET-DROP)
 const LINK_GAP_MS = 300; // and never two within this time
+const LINK_PAUSE_MS = 30000; // NET-CF: tries used up = asked again after this, not left on mercurywork for the session
 const FALLBACK_WAITS = [400, 1000, 3000, 6000]; // ms before each new try of a stream; together as long as mercurywork's pause
 const HOST_TRIES = 2; // the host itself does not answer: one more try, on the next relay, is enough
 const FALLBACK_MS = 8000; // a public relay must open and be ready within this time
@@ -463,7 +467,9 @@ function publicRelays() {
     const r = relays[url];
     if (r.link) return Promise.resolve(r.link);
     if (r.opening) return r.opening;
-    if (over || r.tries >= LINK_TRIES || Date.now() - r.last < LINK_GAP_MS) return Promise.resolve(null);
+    const since = Date.now() - r.last;
+    if (over || r.tries >= LINK_TRIES_MAX || since < (r.tries >= LINK_TRIES ? LINK_PAUSE_MS : LINK_GAP_MS))
+      return Promise.resolve(null);
     r.tries++;
     r.last = Date.now();
     r.opening = openLink(url, () => {
