@@ -161,6 +161,29 @@ if (put.some((x) => x[0] === '/tmp/7zzs'))
   check('7zzs (static) still runs', await sh('x86run /tmp/7zzs i | head -3; echo C=$?', 300000), /7-Zip[\s\S]*C=0/);
 let glibc = 'not tried (no 7zz)';
 if (put.some((x) => x[0] === '/tmp/7zz')) {
+  // X86-GLIBC: the cause first. 7zz's PT_INTERP (read here from the ELF), then each hop of it inside the sysroot
+  const z = fs.readFileSync(`${ZD}/7zz`),
+    ph = Number(z.readBigUInt64LE(32)),
+    pn = z.readUInt16LE(56);
+  let interp = '?';
+  for (let i = 0; i < pn; i++) {
+    const o = ph + i * 56;
+    if (z.readUInt32LE(o) === 3)
+      interp = z.toString(
+        'latin1',
+        Number(z.readBigUInt64LE(o + 8)),
+        Number(z.readBigUInt64LE(o + 8)) + Number(z.readBigUInt64LE(o + 32)) - 1,
+      );
+  }
+  console.log('X86-GLIBC 7zz PT_INTERP:', interp);
+  const hops = await sh(
+    `R=/usr/x86_64-alpine; for f in $R${interp} $R/lib/ld-linux-x86-64.so.2 $R/lib/ld-musl-x86_64.so.1 $R/lib/libgcompat.so.0 $R/lib/libc.so.6; do ` +
+      `echo "HOP $f -> $(readlink $f 2>/dev/null || echo '(file)') size=$(stat -L -c %s $f 2>/dev/null || echo missing) ` +
+      `execve-str=$(grep -c execve $f 2>/dev/null) musl-str=$(grep -c ld-musl $f 2>/dev/null)"; done; ls -l $R/lib64 /lib64 2>&1 | head; ` +
+      `ls -l /lib/ld-musl-x86_64.so.1 2>&1; strings -n 6 $R/lib/ld-linux-x86-64.so.2 2>/dev/null | grep -i 'ld-musl\|preload\|execve\|gcompat' | head`,
+    60000,
+  );
+  console.log('X86-GLIBC hops:\n' + (hops || 'hang'));
   const s = await sh('x86run /tmp/7zz i | head -3; echo C=$?', 300000);
   glibc = /7-Zip \(z\)[\s\S]*C=0/.test(s || '') ? 'yes' : `NO: ${t(s).slice(-160)}`;
 }
