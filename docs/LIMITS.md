@@ -249,3 +249,8 @@ A lap: write 200 MB in ~, sha256sum it (BusyBox and WebAssembly), `memtest` 90% 
   threads of that program until it returns. A program whose threads all wait on each other ends with one line,
   `x86run: deadlock: all N threads wait on a futex (tids ...)`, and exit code 1, where Linux would hang. Real parallel threads
   (Workers on shared memory, Plan B): later, with data [Node, x86jit/tests/remote-node.mjs].
+- Added 26/12 (X86-X87): x86 programs under `x86run` can use the x87 floating-point unit (`long double`, glibc's `strtold`,
+  `printf("%Lf")`, libm's `*l` functions, `fesetround`, `fegetenv`). It computes in 64-bit doubles: `long double` keeps 53
+  bits (about 16 significant digits instead of 19), so a result can differ from Linux in its last digits. Loading and storing
+  80-bit values without arithmetic (`fldt`/`fstpt` copies, `fxsave`) and the `fldpi`-style constants are exact. Each thread
+  keeps its own control word (rounding) [x86-matrix rows x87-ld, x87-copy, x87-threads].

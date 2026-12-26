@@ -196,7 +196,7 @@ console.log(
     `| native on the runner | ${natB} |\n| x86run / qemu | ${rJ && rQ ? (rJ / rQ).toFixed(2) + 'x' : 'none'} |`,
 );
 console.log(
-  `x86run = ${rJ && natB ? ((100 * rJ) / natB).toFixed(1) : 'none'}% of native for the 7zz rating (report only; goal ~50%)`,
+  `x86run = ${rJ && natB ? ((100 * rJ) / natB).toFixed(1) : 'none'}% of native for the 7zz MIPS rating (higher = better; report only; goal ~50%)`,
 );
 console.log(
   `7zzs ${B2.join(' ')}: x86run rating ${rJ2 ?? 'none'} (threads take turns in one Worker: about the -mmt1 rating)`,
