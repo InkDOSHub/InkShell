@@ -29,11 +29,11 @@ import {
   clearMovedIdb,
 } from './uk-disk.js?v=16';
 import { PATH, noSupport, TESTPAGE, pageYields, GFXTEST, mirrorFetch, UK_VERSION } from './uk-env.js?v=9';
-import { mountFolder, fileJob } from './uk-files.js?v=11';
+import { mountFolder, fileJob } from './uk-files.js?v=12';
 import { rememberGraphics, shaderErrors, watchPipelines, setUpVulkan, startWindows } from './uk-graphics.js?v=17';
 import { findDistro, bootKernel } from './uk-kernel.js?v=17';
 import { makeStepProf, startGcProbe, chooseTailCalls, hostMemory, putGfxtest } from './uk-measure.js?v=10';
-import { storeSend, storeDo, setUpPrograms, keptModules, keepFiles, storePump } from './uk-programs.js?v=53';
+import { storeSend, storeDo, setUpPrograms, keptModules, keepFiles, storePump } from './uk-programs.js?v=54';
 import { askTokenEarly, chooseRelay } from './uk-relay.js?v=4';
 import { dropOldSession } from './uk-session.js?v=11';
 
