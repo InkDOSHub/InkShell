@@ -1,0 +1,503 @@
+// What: Linux syscalls for one program: doSyscall dispatches by number to sysBody..sysBody5 (files, memory, time, signals, ...).
+// Next: os/files.mjs for the file system; a host (remote.mjs in the page) can take calls over instead (m.host.syscall).
+// MIT, clean room: written from docs/X86-JIT-SPEC.md and the public Intel/AMD manuals.
+
+import { M64 } from '../cpu/consts.mjs?v=1';
+import { rflags } from '../cpu/flags.mjs?v=1';
+import { mget, mset } from '../cpu/interp.mjs?v=1';
+import { lin, page } from '../cpu/machine.mjs?v=1';
+import {
+  cstr,
+  dirEntries,
+  E,
+  fileWrite,
+  lookup,
+  newNode,
+  nodeStat,
+  parentOk,
+  resolvePath,
+  STDIO_STAT,
+  truncate,
+  writeStat,
+} from './files.mjs?v=1';
+
+export function mmapAlloc(m, len) {
+  m.mmapTop = (m.mmapTop - page(len)) & ~4095n;
+  if (m.mmapTop <= m.brk) return null;
+  return m.mmapTop;
+}
+
+export function doSyscall(m) {
+  const q = m.q,
+    nr = Number(q[0]);
+  const [a0, a1, a2, a3] = [q[7], q[6], q[2], q[10]];
+  q[1] = q[16];
+  q[11] = BigInt(rflags(m) | 0x202);
+  const ret = (v) => {
+    q[0] = BigInt.asUintN(64, BigInt(v));
+    return 'ok';
+  };
+  const fd = Number(BigInt.asIntN(32, a0 & 0xffffffffn));
+  m.sys = m.sys || new Map();
+  m.sys.set(nr, (m.sys.get(nr) || 0) + 1);
+  if (m.syslog) {
+    const r = sysBody(m, nr, a0, a1, a2, a3, ret, fd);
+    m.syslog(`sys ${nr}(${[a0, a1, a2, a3].map((x) => x.toString(16)).join(',')}) = ${BigInt.asIntN(64, q[0])}`);
+    return r;
+  }
+  return sysBody(m, nr, a0, a1, a2, a3, ret, fd);
+}
+function sysBody(m, nr, a0, a1, a2, a3, ret, fd) {
+  const q = m.q;
+  if (m.remote) {
+    const r = m.remote(m, nr, [a0, a1, a2, a3, q[8], q[9]]);
+    if (r !== undefined) return ret(r);
+  } // X86-M3 (remote.mjs)
+  switch (nr) {
+    case 0:
+    case 17: {
+      // read, pread64
+      const f = m.fds.get(fd);
+      if (!f || f.node.dir) return ret(-E.EBADF);
+      const n = f.node,
+        pos = nr === 17 ? Number(a3) : f.pos,
+        cnt = Math.max(0, Math.min(Number(a2), n.size - pos));
+      lin(a1 + a2);
+      m.u8.set(n.data.subarray(pos, pos + cnt), lin(a1));
+      if (nr === 0) f.pos += cnt;
+      return ret(cnt);
+    }
+    case 1:
+    case 18: {
+      // write, pwrite64
+      const len = Number(a2),
+        l = lin(a1);
+      lin(a1 + a2);
+      if (fd >= 3) {
+        const f = m.fds.get(fd);
+        if (!f || f.node.dir || !(f.flags & 3)) return ret(-E.EBADF);
+        const pos = nr === 18 ? Number(a3) : f.flags & 0o2000 ? f.node.size : f.pos;
+        fileWrite(f.node, pos, m.u8.slice(l, l + len));
+        f.node.written = true;
+        if (nr === 1) f.pos = pos + len;
+        return ret(len);
+      }
+      if (m.rawOut && fd === 1) {
+        m.rawOut.push(m.u8.slice(l, l + len));
+        return ret(len);
+      }
+      const s = new TextDecoder().decode(m.u8.slice(l, l + len));
+      if (fd === 1) m.out.push(s);
+      else if (fd === 2) m.err.push(s);
+      else return ret(-E.EBADF);
+      return ret(len);
+    }
+    case 20: {
+      // writev
+      let n = 0;
+      for (let i = 0n; i < a2; i++) {
+        const base = mget(m, a1 + i * 16n, 8),
+          len = mget(m, a1 + i * 16n + 8n, 8);
+        const s = new TextDecoder().decode(m.u8.slice(lin(base), lin(base) + Number(len)));
+        (fd === 2 ? m.err : m.out).push(s);
+        n += Number(len);
+      }
+      return ret(n);
+    }
+    case 3:
+      return ret(m.fds.delete(fd) || fd <= 2 ? 0 : -E.EBADF); // close
+    case 8: {
+      // lseek
+      const f = m.fds.get(fd);
+      if (!f) return ret(-E.EBADF);
+      const off = Number(BigInt.asIntN(64, a1));
+      const p = a2 === 0n ? off : a2 === 1n ? f.pos + off : (f.node.size || 0) + off;
+      if (p < 0) return ret(-E.EINVAL);
+      f.pos = p;
+      return ret(p);
+    }
+    default:
+      return sysBody2(m, nr, a0, a1, a2, a3, ret, fd);
+  }
+}
+
+function sysBody2(m, nr, a0, a1, a2, a3, ret, fd) {
+  const q = m.q;
+  switch (nr) {
+    case 2:
+    case 257: {
+      // open, openat
+      const path = cstr(m, nr === 2 ? a0 : a1),
+        flags = Number(nr === 2 ? a1 : a2),
+        mode = Number(nr === 2 ? a2 : a3);
+      const abs = resolvePath(m, path, nr === 2 ? -100 : fd);
+      let n = lookup(m, abs);
+      if (n && (flags & 0o300) === 0o300) return ret(-17); // EEXIST
+      if (!n) {
+        if (!(flags & 0o100)) return ret(-E.ENOENT);
+        if (!parentOk(m, abs)) return ret(-E.ENOENT);
+        n = newNode(m, false, mode);
+        n.written = true;
+        m.files.set(abs, n);
+      }
+      if (flags & 0o200000 && !n.dir) return ret(-E.ENOTDIR);
+      if (n.dir && flags & 3) return ret(-21); // EISDIR
+      if (flags & 0o1000 && flags & 3) {
+        truncate(n, 0);
+        n.written = true;
+      }
+      let k = 3;
+      while (m.fds.has(k)) k++;
+      m.fds.set(k, { node: n, pos: 0, path: abs, flags });
+      return ret(k);
+    }
+    case 4:
+    case 6:
+    case 262: {
+      // stat, lstat, newfstatat
+      let st,
+        path = cstr(m, nr === 262 ? a1 : a0);
+      if (nr === 262 && path === '' && Number(a3) & 0x1000) {
+        const f = m.fds.get(fd);
+        st = fd <= 2 ? STDIO_STAT : f ? nodeStat(f.node) : null;
+        if (!st) return ret(-E.EBADF);
+      } else {
+        const n = lookup(m, resolvePath(m, path, nr === 262 ? fd : -100));
+        if (!n) return ret(-E.ENOENT);
+        st = nodeStat(n);
+      }
+      writeStat(m, nr === 262 ? a2 : a1, st);
+      return ret(0);
+    }
+    case 5: {
+      const f = m.fds.get(fd);
+      const st = fd <= 2 ? STDIO_STAT : f ? nodeStat(f.node) : null;
+      if (!st) return ret(-E.EBADF);
+      writeStat(m, a1, st);
+      return ret(0);
+    } // fstat
+    case 217: {
+      // getdents64
+      const f = m.fds.get(fd);
+      if (!f || !f.node.dir) return ret(-E.EBADF);
+      if (!f.entries) f.entries = dirEntries(m, f.path, f.node);
+      let off = 0;
+      const cap = Number(a2);
+      while (f.pos < f.entries.length) {
+        const [name, type] = f.entries[f.pos],
+          nb = new TextEncoder().encode(name),
+          reclen = (19 + nb.length + 1 + 7) & ~7;
+        if (off + reclen > cap) break;
+        const l = lin(a1 + BigInt(off));
+        m.u8.fill(0, l, l + reclen);
+        m.dv.setBigUint64(l, BigInt(f.pos + 1), true);
+        m.dv.setBigUint64(l + 8, BigInt(f.pos + 1), true);
+        m.dv.setUint16(l + 16, reclen, true);
+        m.u8[l + 18] = type;
+        m.u8.set(nb, l + 19);
+        off += reclen;
+        f.pos++;
+      }
+      return ret(off);
+    }
+    case 77: {
+      const f = m.fds.get(fd);
+      if (!f || f.node.dir) return ret(-E.EBADF);
+      truncate(f.node, Number(a1));
+      f.node.written = true;
+      return ret(0);
+    } // ftruncate
+    case 74:
+    case 75:
+      return ret(0); // fsync, fdatasync
+    case 72:
+      return ret(a1 === 1n || a1 === 3n ? (a1 === 3n ? (m.fds.get(fd) || {}).flags || 0 : 0) : 0); // fcntl
+    default:
+      return sysBody3(m, nr, a0, a1, a2, a3, ret, fd);
+  }
+}
+
+function sysBody3(m, nr, a0, a1, a2, a3, ret, fd) {
+  const q = m.q;
+  switch (nr) {
+    case 82:
+    case 264:
+    case 316: {
+      // rename, renameat, renameat2
+      const from = resolvePath(m, cstr(m, nr === 82 ? a0 : a1), nr === 82 ? -100 : fd);
+      const to = resolvePath(
+        m,
+        cstr(m, nr === 82 ? a1 : a3),
+        nr === 82 ? -100 : Number(BigInt.asIntN(32, a2 & 0xffffffffn)),
+      );
+      const n = lookup(m, from);
+      if (!n) return ret(-E.ENOENT);
+      m.files.set(to, n);
+      m.files.set(from, null);
+      n.written = true;
+      return ret(0);
+    }
+    case 87:
+    case 263:
+    case 84: {
+      // unlink, unlinkat, rmdir
+      const abs = resolvePath(m, cstr(m, nr === 263 ? a1 : a0), nr === 263 ? fd : -100);
+      if (!lookup(m, abs)) return ret(-E.ENOENT);
+      m.files.set(abs, null);
+      return ret(0);
+    }
+    case 83:
+    case 258: {
+      // mkdir, mkdirat
+      const abs = resolvePath(m, cstr(m, nr === 83 ? a0 : a1), nr === 83 ? -100 : fd);
+      if (lookup(m, abs)) return ret(-17);
+      if (!parentOk(m, abs)) return ret(-E.ENOENT);
+      m.files.set(abs, newNode(m, true, Number(nr === 83 ? a1 : a2)));
+      return ret(0);
+    }
+    case 90:
+    case 91:
+    case 268: {
+      // chmod, fchmod, fchmodat
+      const n =
+        nr === 91
+          ? (m.fds.get(fd) || {}).node
+          : lookup(m, resolvePath(m, cstr(m, nr === 90 ? a0 : a1), nr === 90 ? -100 : fd));
+      if (!n) return ret(-E.ENOENT);
+      const md = Number(nr === 268 ? a2 : a1);
+      n.st = { ...n.st, mode: (n.st.mode & ~0o7777) | (md & 0o7777) };
+      return ret(0);
+    }
+    case 280: {
+      // utimensat(dirfd, path, times, flags)
+      const n = a1 ? lookup(m, resolvePath(m, cstr(m, a1), fd)) : (m.fds.get(fd) || {}).node;
+      if (!n) return ret(-E.ENOENT);
+      if (a2) {
+        const sec = mget(m, a2 + 16n, 8),
+          nsec = mget(m, a2 + 24n, 8);
+        if (nsec !== 0x3ffffffen)
+          n.st = { ...n.st, mtimeNs: nsec === 0x3fffffffn ? BigInt(Date.now()) * 1000000n : sec * 1000000000n + nsec };
+      }
+      return ret(0);
+    }
+    case 100: {
+      // times: report wall time as user CPU time (one guest thread), 100 ticks/s
+      const t = BigInt(Math.floor(performance.now() / 10));
+      if (a0) {
+        m.u8.fill(0, lin(a0), lin(a0) + 32);
+        mset(m, a0, 8, t);
+      }
+      return ret(t);
+    }
+    case 99: {
+      // sysinfo: 4 GiB RAM
+      const l = lin(a0);
+      m.u8.fill(0, l, l + 112);
+      m.dv.setBigUint64(l + 32, 4n << 30n, true);
+      m.dv.setBigUint64(l + 40, 3n << 30n, true);
+      m.dv.setUint32(l + 104, 1, true);
+      return ret(0);
+    }
+    default:
+      return sysBody4(m, nr, a0, a1, a2, a3, ret, fd);
+  }
+}
+
+function sysBody4(m, nr, a0, a1, a2, a3, ret, fd) {
+  const q = m.q;
+  switch (nr) {
+    case 89: {
+      const s = new TextEncoder().encode(m.exe || '/prog');
+      const n = Math.min(s.length, Number(a2));
+      m.u8.set(s.subarray(0, n), lin(a1));
+      return ret(n);
+    } // readlink
+    case 267: {
+      const s = new TextEncoder().encode(m.exe || '/prog');
+      const n = Math.min(s.length, Number(a3));
+      m.u8.set(s.subarray(0, n), lin(a2));
+      return ret(n);
+    } // readlinkat
+    case 12: {
+      // brk
+      if (a0 === 0n || a0 < m.brk0) return ret(m.brk);
+      if (a0 >= m.mmapTop) return ret(m.brk);
+      const old = m.brk;
+      m.brk = a0;
+      if (page(a0) > page(old)) {
+        const l0 = lin(page(old)),
+          l1 = lin(page(a0) - 1n) + 1;
+        m.u8.fill(0, l0, l1);
+      }
+      return ret(m.brk);
+    }
+    case 9: {
+      // mmap(addr, len, prot, flags, fd, off); MAP_FIXED(_NOREPLACE) = the address asked (the window is always there)
+      const len = a1,
+        flags = Number(a3),
+        mfd = Number(BigInt.asIntN(32, q[8] & 0xffffffffn)),
+        off = Number(q[9]);
+      if (len === 0n) return ret(-E.EINVAL);
+      let at;
+      if (flags & 0x100010) {
+        if (a0 & 4095n) return ret(-E.EINVAL);
+        at = a0;
+        try {
+          lin(at);
+          lin(at + len - 1n);
+        } catch {
+          return ret(-E.ENOMEM);
+        }
+      } else {
+        at = mmapAlloc(m, len);
+        if (!at) return ret(-E.ENOMEM);
+      }
+      const l = lin(at),
+        n = Number(len);
+      m.u8.fill(0, l, l + Number(page(len)));
+      if (!(flags & 0x20)) {
+        if (m.mmapFile) {
+          const r = m.mmapFile(m, mfd, off, n, at, Number(a2), flags);
+          if (r < 0) return ret(r);
+        } else {
+          const f = m.fds.get(mfd);
+          if (!f || f.node.dir) return ret(-E.EBADF);
+          m.u8.set(f.node.data.subarray(off, Math.min(f.node.size, off + n)), l);
+        }
+      }
+      return ret(at);
+    }
+    default:
+      return sysBody4b(m, nr, a0, a1, a2, a3, ret, fd);
+  }
+}
+
+function sysBody4b(m, nr, a0, a1, a2, a3, ret, fd) {
+  const q = m.q;
+  switch (nr) {
+    case 11:
+    case 10:
+    case 28:
+      return ret(0); // munmap (leaked), mprotect, madvise
+    case 25:
+      return ret(-E.ENOMEM); // mremap
+    case 158: {
+      // arch_prctl
+      if (a0 === 0x1002n) {
+        q[22] = a1;
+        return ret(0);
+      }
+      if (a0 === 0x1001n) {
+        q[23] = a1;
+        return ret(0);
+      }
+      if (a0 === 0x1003n) {
+        mset(m, a1, 8, q[22]);
+        return ret(0);
+      }
+      return ret(-E.EINVAL);
+    }
+    case 63: {
+      // uname
+      const l = lin(a0);
+      m.u8.fill(0, l, l + 390);
+      ['Linux', 'inkshell', '6.1.0', '#1 SMP', 'x86_64', '(none)'].forEach((s, i) =>
+        m.u8.set(new TextEncoder().encode(s), l + i * 65),
+      );
+      return ret(0);
+    }
+    case 218:
+      return ret(1000); // set_tid_address
+    case 39:
+    case 186:
+    case 102:
+    case 104:
+    case 107:
+    case 108:
+    case 110:
+      return ret(1000); // getpid gettid getuid getgid geteuid getegid getppid
+    case 273:
+      return ret(0); // set_robust_list
+    case 334:
+      return ret(-E.ENOSYS); // rseq
+    default:
+      return sysBody5(m, nr, a0, a1, a2, a3, ret, fd);
+  }
+}
+
+function sysBody5(m, nr, a0, a1, a2, a3, ret, fd) {
+  const q = m.q;
+  switch (nr) {
+    case 13: {
+      if (a2) m.u8.fill(0, lin(a2), lin(a2) + 32);
+      return ret(0);
+    } // rt_sigaction
+    case 14: {
+      if (a2) m.u8.fill(0, lin(a2), lin(a2) + 8);
+      return ret(0);
+    } // rt_sigprocmask
+    case 302: {
+      // prlimit64(pid, res, new, old)
+      if (a3) {
+        const lim = { 3: [8n << 20n, M64], 7: [20000n, 20000n] }[Number(a1)] || [M64, M64];
+        mset(m, a3, 8, lim[0]);
+        mset(m, a3 + 8n, 8, lim[1]);
+      }
+      return ret(0);
+    }
+    case 97: {
+      const lim = { 3: [8n << 20n, M64], 7: [20000n, 20000n] }[Number(a0)] || [M64, M64];
+      mset(m, a1, 8, lim[0]);
+      mset(m, a1 + 8n, 8, lim[1]);
+      return ret(0);
+    } // getrlimit
+    case 318: {
+      for (let i = 0; i < Number(a1); i++) m.u8[lin(a0) + i] = (i * 151 + 7) & 255;
+      return ret(Number(a1));
+    } // getrandom
+    case 202:
+      return ret(0); // futex (single thread)
+    case 16:
+      return ret(-E.ENOTTY); // ioctl
+    case 95: {
+      const o = m.umask;
+      m.umask = a0 & 0o777n;
+      return ret(o);
+    } // umask
+    case 204: {
+      if (a1 >= 8n) {
+        mset(m, a2, 8, 0xfn);
+        return ret(8);
+      }
+      return ret(-E.EINVAL);
+    } // sched_getaffinity
+    case 228: {
+      const t = BigInt(Math.floor(Date.now() * 1e6));
+      mset(m, a1, 8, t / 1000000000n);
+      mset(m, a1 + 8n, 8, t % 1000000000n);
+      return ret(0);
+    } // clock_gettime
+    case 96: {
+      const t = Date.now();
+      mset(m, a0, 8, BigInt(Math.floor(t / 1000)));
+      mset(m, a0 + 8n, 8, BigInt((t % 1000) * 1000));
+      return ret(0);
+    } // gettimeofday
+    case 79: {
+      const s = new TextEncoder().encode((m.cwd || '/') + '\0');
+      m.u8.set(s, lin(a0));
+      return ret(s.length);
+    } // getcwd
+    case 21:
+    case 269:
+      return ret(lookup(m, resolvePath(m, cstr(m, nr === 21 ? a0 : a1), nr === 21 ? -100 : fd)) ? 0 : -E.ENOENT); // access, faccessat
+    case 60:
+    case 231:
+      m.exited = Number(a0 & 0xffn);
+      return 'exit';
+    default:
+      m.unknownSys = m.unknownSys || new Map();
+      m.unknownSys.set(nr, (m.unknownSys.get(nr) || 0) + 1);
+      return ret(-E.ENOSYS);
+  }
+}

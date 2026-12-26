@@ -1,0 +1,612 @@
+// What: the x86-64 decoder: bytes at rip -> one instruction object {op, w, d, s, len, ...} (one-byte map, 0F map, SSE tables).
+// Next: cpu/interp.mjs runs the objects (getIns caches them); jit/ops.mjs says which ones the JIT compiles. ENDS = ops that end a block.
+// MIT, clean room: written from docs/X86-JIT-SPEC.md and the public Intel/AMD manuals.
+
+import { ALU, SHIFTS } from './consts.mjs?v=1';
+import { lin } from './machine.mjs?v=1';
+
+// ---------------------------------------------------------------- decoder
+// Returns {rip, len, next, op, w, d, s, s2, cc, target, rep, ...}.
+// Operands: {k:'r', r, hi} | {k:'m', base, idx, sc, disp, abs, seg} | {k:'i', v} | {k:'x', r}.
+export function decode(m, rip) {
+  let p = rip;
+  const rd = () => m.u8[lin(p++)];
+  const s8 = () => BigInt.asIntN(8, BigInt(rd()));
+  const s16 = () => {
+    const v = rd() | (rd() << 8);
+    return BigInt.asIntN(16, BigInt(v));
+  };
+  const s32 = () => {
+    let v = 0;
+    for (let i = 0; i < 4; i++) v |= rd() << (8 * i);
+    return BigInt(v | 0);
+  };
+  let p66 = false,
+    rep = 0,
+    seg = 0,
+    lock = false,
+    a32 = false,
+    b = rd();
+  for (;;) {
+    if (b === 0x66) p66 = true;
+    else if (b === 0xf2 || b === 0xf3) rep = b;
+    else if (b === 0xf0) lock = true;
+    else if (b === 0x64) seg = 22;
+    else if (b === 0x65) seg = 23;
+    else if (b === 0x67) a32 = true;
+    else if (![0x2e, 0x3e, 0x26, 0x36].includes(b)) break;
+    b = rd();
+  }
+  let rex = 0;
+  if ((b & 0xf0) === 0x40) {
+    rex = b;
+    b = rd();
+  }
+  const W = rex & 8,
+    R = (rex >> 2) & 1,
+    X = (rex >> 1) & 1,
+    B = rex & 1;
+  const w = W ? 8 : p66 ? 2 : 4;
+  const reg8 = (r) => (!rex && r >= 4 && r < 8 ? { k: 'r', r: r - 4, hi: true } : { k: 'r', r });
+  let ripRel = null;
+  const modrm = (byteOp, xmmReg = false, xmmRm = false, fullReg = false) => {
+    const x = rd(),
+      mod = x >> 6,
+      reg = ((x >> 3) & 7) | (R << 3),
+      rm = x & 7;
+    const regop = xmmReg ? { k: 'x', r: reg } : byteOp && !fullReg ? reg8(reg) : { k: 'r', r: reg };
+    if (mod === 3) {
+      const r = rm | (B << 3);
+      return { reg, regop, rm: xmmRm ? { k: 'x', r } : byteOp ? reg8(r) : { k: 'r', r } };
+    }
+    const o = { k: 'm', base: -1, idx: -1, sc: 1, disp: 0n, seg };
+    if (a32) o.a32 = true; // 67 prefix: the effective address wraps to 32 bits
+    if (rm === 4) {
+      const sib = rd(),
+        ix = ((sib >> 3) & 7) | (X << 3),
+        bs = sib & 7;
+      if (ix !== 4) {
+        o.idx = ix;
+        o.sc = 1 << (sib >> 6);
+      }
+      if (bs === 5 && mod === 0) o.disp = s32();
+      else o.base = bs | (B << 3);
+    } else if (rm === 5 && mod === 0) {
+      o.disp = s32();
+      ripRel = o;
+    } else o.base = rm | (B << 3);
+    if (mod === 1) o.disp = s8();
+    else if (mod === 2) o.disp = s32();
+    return { reg, regop, rm: o };
+  };
+  const I = { rip, w, rep, lock };
+  const imm = (v) => ({ k: 'i', v });
+  const immW = (ww) => imm(ww === 1 ? s8() : ww === 2 ? s16() : s32());
+  const bad = () => {
+    throw new Error(`opcode ${b.toString(16)} at 0x${rip.toString(16)} not decoded`);
+  };
+  if (b < 0x40 && (b & 7) < 6) {
+    const o = b & 7;
+    I.op = ALU[b >> 3];
+    if (o === 4) {
+      I.w = 1;
+      I.d = { k: 'r', r: 0 };
+      I.s = imm(s8());
+    } else if (o === 5) {
+      I.d = { k: 'r', r: 0 };
+      I.s = immW(w);
+    } else {
+      const x = modrm(!(o & 1));
+      if (!(o & 1)) I.w = 1;
+      if (o < 2) {
+        I.d = x.rm;
+        I.s = x.regop;
+      } else {
+        I.d = x.regop;
+        I.s = x.rm;
+      }
+    }
+  } else if (b >= 0x80 && b <= 0x83 && b !== 0x82) {
+    const x = modrm(b === 0x80);
+    I.op = ALU[x.reg & 7];
+    I.d = x.rm;
+    if (b === 0x80) I.w = 1;
+    I.s = b === 0x81 ? immW(w) : imm(s8());
+  } else if (b === 0x84 || b === 0x85) {
+    const x = modrm(b === 0x84);
+    I.op = 'test';
+    if (b === 0x84) I.w = 1;
+    I.d = x.rm;
+    I.s = x.regop;
+  } else decodeB(rip, rd, s8, s16, s32, p66, rep, b, W, B, w, reg8, modrm, I, imm, immW, bad);
+  I.next = p;
+  I.len = Number(p - rip);
+  if (ripRel) {
+    ripRel.disp += p;
+    ripRel.abs = true;
+  }
+  if (I.rel !== undefined) I.target = BigInt.asUintN(64, p + I.rel);
+  return I;
+}
+
+function decodeB(rip, rd, s8, s16, s32, p66, rep, b, W, B, w, reg8, modrm, I, imm, immW, bad) {
+  if (b === 0xa8) {
+    I.op = 'test';
+    I.w = 1;
+    I.d = { k: 'r', r: 0 };
+    I.s = imm(s8());
+  } else if (b === 0xa9) {
+    I.op = 'test';
+    I.d = { k: 'r', r: 0 };
+    I.s = immW(w);
+  } else if (b === 0x86 || b === 0x87) {
+    const x = modrm(b === 0x86);
+    I.op = 'xchg';
+    if (b === 0x86) I.w = 1;
+    I.d = x.rm;
+    I.s = x.regop;
+  } else if (b >= 0x91 && b <= 0x97) {
+    I.op = 'xchg';
+    I.d = { k: 'r', r: 0 };
+    I.s = { k: 'r', r: (b & 7) | (B << 3) };
+  } else if (b === 0x88 || b === 0x89) {
+    const x = modrm(b === 0x88);
+    I.op = 'mov';
+    if (b === 0x88) I.w = 1;
+    I.d = x.rm;
+    I.s = x.regop;
+  } else if (b === 0x8a || b === 0x8b) {
+    const x = modrm(b === 0x8a);
+    I.op = 'mov';
+    if (b === 0x8a) I.w = 1;
+    I.d = x.regop;
+    I.s = x.rm;
+  } else if (b === 0x8d) {
+    const x = modrm(false);
+    I.op = 'lea';
+    I.d = x.regop;
+    I.s = x.rm;
+  } else if (b === 0x8f) {
+    const x = modrm(false);
+    I.op = 'pop';
+    I.w = 8;
+    I.d = x.rm;
+  } else if (b === 0x63) {
+    const x = modrm(false);
+    I.op = 'movsx';
+    I.sw = 4;
+    I.d = x.regop;
+    I.s = x.rm;
+  } else if (b === 0xc6 || b === 0xc7) {
+    const x = modrm(b === 0xc6);
+    I.op = 'mov';
+    if (b === 0xc6) I.w = 1;
+    I.d = x.rm;
+    I.s = b === 0xc6 ? imm(s8()) : immW(w);
+  } else if (b >= 0xb8 && b <= 0xbf) {
+    I.op = 'mov';
+    I.d = { k: 'r', r: (b & 7) | (B << 3) };
+    if (W) {
+      let v = 0n;
+      for (let i = 0; i < 8; i++) v |= BigInt(rd()) << BigInt(8 * i);
+      I.s = imm(v);
+    } else I.s = imm(BigInt.asUintN(w * 8, w === 2 ? s16() : s32()));
+  } else if (b >= 0xb0 && b <= 0xb7) {
+    I.op = 'mov';
+    I.w = 1;
+    I.d = reg8((b & 7) | (B << 3));
+    I.s = imm(s8());
+  } else if (b === 0xfe || b === 0xff) {
+    const x = modrm(b === 0xfe),
+      n = x.reg & 7;
+    I.d = x.rm;
+    if (b === 0xfe) I.w = 1;
+    if (n === 0) I.op = 'inc';
+    else if (n === 1) I.op = 'dec';
+    else if (b === 0xff && n === 2) {
+      I.op = 'callr';
+      I.w = 8;
+    } else if (b === 0xff && n === 4) {
+      I.op = 'jmpr';
+      I.w = 8;
+    } else if (b === 0xff && n === 6) {
+      I.op = 'push';
+      I.w = 8;
+      I.s = x.rm;
+    } else bad();
+  } else decodeC(rip, rd, s8, s16, s32, p66, rep, b, B, w, modrm, I, imm, immW, bad);
+}
+
+function decodeC(rip, rd, s8, s16, s32, p66, rep, b, B, w, modrm, I, imm, immW, bad) {
+  if (b === 0xf6 || b === 0xf7) {
+    const x = modrm(b === 0xf6),
+      n = x.reg & 7;
+    I.d = x.rm;
+    if (b === 0xf6) I.w = 1;
+    I.op = ['test', 'test', 'not', 'neg', 'mul1', 'imul1', 'div', 'idiv'][n];
+    if (n < 2) I.s = b === 0xf6 ? imm(s8()) : immW(I.w);
+  } else if ([0xc0, 0xc1, 0xd0, 0xd1, 0xd2, 0xd3].includes(b)) {
+    const x = modrm(!(b & 1));
+    I.op = SHIFTS[x.reg & 7];
+    I.d = x.rm;
+    if (!(b & 1)) I.w = 1;
+    I.s = b <= 0xc1 ? imm(BigInt(rd())) : b <= 0xd1 ? imm(1n) : { k: 'r', r: 1, cl: true };
+  } else if (b >= 0x50 && b <= 0x57) {
+    I.op = 'push';
+    I.w = 8;
+    I.s = { k: 'r', r: (b & 7) | (B << 3) };
+  } else if (b >= 0x58 && b <= 0x5f) {
+    I.op = 'pop';
+    I.w = 8;
+    I.d = { k: 'r', r: (b & 7) | (B << 3) };
+  } else if (b === 0x68) {
+    I.op = 'push';
+    I.w = 8;
+    I.s = imm(s32());
+  } else if (b === 0x6a) {
+    I.op = 'push';
+    I.w = 8;
+    I.s = imm(s8());
+  } else if (b === 0x69 || b === 0x6b) {
+    const x = modrm(false);
+    I.op = 'imul3';
+    I.d = x.regop;
+    I.s = x.rm;
+    I.s2 = b === 0x69 ? immW(w) : imm(s8());
+  } else if (b >= 0x70 && b <= 0x7f) {
+    I.op = 'jcc';
+    I.cc = b & 15;
+    I.rel = s8();
+  } else if (b === 0xeb) {
+    I.op = 'jmp';
+    I.rel = s8();
+  } else if (b === 0xe9) {
+    I.op = 'jmp';
+    I.rel = s32();
+  } else if (b === 0xe8) {
+    I.op = 'call';
+    I.rel = s32();
+  } else if (b === 0xc3) I.op = 'ret';
+  else if (b === 0xc2) {
+    I.op = 'ret';
+    I.pop = Number(s16()) & 0xffff;
+  } else if (b === 0xc9) I.op = 'leave';
+  else if (b === 0x90) I.op = 'nop';
+  else if (b === 0x98) I.op = 'cext';
+  else if (b === 0x99) I.op = 'cwdq';
+  else if (b === 0xfc) I.op = 'cld';
+  else if (b === 0x9c) {
+    I.op = 'pushf';
+    I.w = 8;
+  } else if (b === 0x9d) {
+    I.op = 'popf';
+    I.w = 8;
+  } else if (b === 0xf4 || b === 0xcc) I.op = 'hlt';
+  else if (b === 0xa4 || b === 0xa5) {
+    I.op = 'movs';
+    if (b === 0xa4) I.w = 1;
+  } else if (b === 0xaa || b === 0xab) {
+    I.op = 'stos';
+    if (b === 0xaa) I.w = 1;
+  } else if (b === 0xa6 || b === 0xa7) {
+    I.op = 'cmps';
+    if (b === 0xa6) I.w = 1;
+  } else if (b === 0xae || b === 0xaf) {
+    I.op = 'scas';
+    if (b === 0xae) I.w = 1;
+  } else if (b === 0xac || b === 0xad) {
+    I.op = 'lods';
+    if (b === 0xac) I.w = 1;
+  } else if (b === 0x0f) decode0f(I, rd, s8, s32, modrm, w, p66, rep, B, bad, imm, rip);
+  else bad();
+}
+
+// SSE ops handled on 16-byte lanes: name by (prefix, opcode)
+const SSE66 = {
+  0x60: 'punpcklbw',
+  0x61: 'punpcklwd',
+  0x62: 'punpckldq',
+  0x6c: 'punpcklqdq',
+  0x68: 'punpckhbw',
+  0x69: 'punpckhwd',
+  0x6a: 'punpckhdq',
+  0x6d: 'punpckhqdq',
+  0x64: 'pcmpgtb',
+  0x65: 'pcmpgtw',
+  0x66: 'pcmpgtd',
+  0x74: 'pcmpeqb',
+  0x75: 'pcmpeqw',
+  0x76: 'pcmpeqd',
+  0xd4: 'paddq',
+  0xda: 'pminub',
+  0xde: 'pmaxub',
+  0xdb: 'pand',
+  0xdf: 'pandn',
+  0xeb: 'por',
+  0xef: 'pxor',
+  0xf8: 'psubb',
+  0xf9: 'psubw',
+  0xfa: 'psubd',
+  0xfb: 'psubq',
+  0xfc: 'paddb',
+  0xfd: 'paddw',
+  0xfe: 'paddd',
+  0x67: 'packuswb',
+  0x63: 'packsswb',
+  0x6b: 'packssdw',
+  0xd8: 'psubusb',
+  0xd9: 'psubusw',
+  0xdc: 'paddusb',
+  0xdd: 'paddusw',
+  0xe0: 'pavgb',
+  0xd5: 'pmullw',
+  0xf4: 'pmuludq',
+  0xe4: 'pmulhuw',
+  0xf6: 'psadbw',
+};
+const SSEPS = { 0x57: 'pxor', 0x54: 'pand', 0x55: 'pandn', 0x56: 'por', 0x14: 'punpckldq', 0x15: 'punpckhdq' }; // integer-equivalent bit ops on ps/pd
+
+function decode0f(I, rd, s8, s32, modrm, w, p66, rep, B, bad, imm, rip) {
+  const c = rd();
+  const badc = () => {
+    throw new Error(
+      `opcode 0f ${c.toString(16)}${p66 ? ' (66)' : ''}${rep ? ' (' + rep.toString(16) + ')' : ''} at 0x${rip.toString(16)} not decoded`,
+    );
+  };
+  const xx = () => {
+    const x = modrm(false, true, true);
+    I.d = x.regop;
+    I.s = x.rm;
+    return x;
+  };
+  if (c === 0x05) I.op = 'syscall';
+  else if (c === 0x0b) I.op = 'ud2';
+  else if (c === 0xa2) I.op = 'cpuid';
+  else if (c === 0x31) I.op = 'rdtsc';
+  else if (c >= 0x80 && c <= 0x8f) {
+    I.op = 'jcc';
+    I.cc = c & 15;
+    I.rel = s32();
+  } else if (c === 0x1f || c === 0x18 || c === 0x0d || (c >= 0x19 && c <= 0x1e)) {
+    modrm(false);
+    I.op = 'nop';
+  } // nop, prefetch, endbr64 (f3 0f 1e fa)
+  else if (c >= 0x40 && c <= 0x4f) {
+    const x = modrm(false);
+    I.op = 'cmov';
+    I.cc = c & 15;
+    I.d = x.regop;
+    I.s = x.rm;
+  } else if (c >= 0x90 && c <= 0x9f) {
+    const x = modrm(true);
+    I.op = 'setcc';
+    I.cc = c & 15;
+    I.w = 1;
+    I.d = x.rm;
+  } else if (c === 0xb6 || c === 0xb7 || c === 0xbe || c === 0xbf) {
+    const x = modrm(!(c & 1), false, false, true);
+    I.op = c < 0xb8 ? 'movzx' : 'movsx';
+    I.sw = c & 1 ? 2 : 1;
+    I.d = x.regop;
+    I.s = x.rm;
+  } else if (c === 0xaf) {
+    const x = modrm(false);
+    I.op = 'imul2';
+    I.d = x.regop;
+    I.s = x.rm;
+  } else if (c === 0xb0 || c === 0xb1) {
+    const x = modrm(c === 0xb0);
+    I.op = 'cmpxchg';
+    if (c === 0xb0) I.w = 1;
+    I.d = x.rm;
+    I.s = x.regop;
+  } else if (c === 0xc0 || c === 0xc1) {
+    const x = modrm(c === 0xc0);
+    I.op = 'xadd';
+    if (c === 0xc0) I.w = 1;
+    I.d = x.rm;
+    I.s = x.regop;
+  } else if (c >= 0xc8 && c <= 0xcf) {
+    I.op = 'bswap';
+    I.d = { k: 'r', r: (c & 7) | (B << 3) };
+  } else if (c === 0xa3 || c === 0xab || c === 0xb3 || c === 0xbb) {
+    const x = modrm(false);
+    I.op = { 0xa3: 'bt', 0xab: 'bts', 0xb3: 'btr', 0xbb: 'btc' }[c];
+    I.d = x.rm;
+    I.s = x.regop;
+  } else if (c === 0xba) {
+    const x = modrm(false);
+    const n = x.reg & 7;
+    if (n < 4) badc();
+    I.op = ['bt', 'bts', 'btr', 'btc'][n - 4];
+    I.d = x.rm;
+    I.s = imm(BigInt(rd()));
+  } else if (c === 0xbc || c === 0xbd) {
+    const x = modrm(false);
+    I.op = c === 0xbc ? 'bsf' : 'bsr';
+    I.d = x.regop;
+    I.s = x.rm;
+  } // tzcnt/lzcnt run as bsf/bsr: no BMI1/ABM in CPUID
+  else if (c === 0xa4 || c === 0xac) {
+    const x = modrm(false);
+    I.op = c === 0xa4 ? 'shld' : 'shrd';
+    I.d = x.rm;
+    I.s = x.regop;
+    I.s2 = imm(BigInt(rd()));
+  } else decode0fB(I, rd, modrm, w, p66, rep, imm, c, badc, xx);
+}
+
+function decode0fB(I, rd, modrm, w, p66, rep, imm, c, badc, xx) {
+  if (c === 0xa5 || c === 0xad) {
+    const x = modrm(false);
+    I.op = c === 0xa5 ? 'shld' : 'shrd';
+    I.d = x.rm;
+    I.s = x.regop;
+    I.s2 = { k: 'r', r: 1, cl: true };
+  }
+  // SSE / SSE2
+  else if (c === 0x6f || c === 0x7f) {
+    if (!p66 && rep !== 0xf3) badc(); // MMX not supported
+    const x = modrm(false, true, true);
+    I.op = 'movx';
+    if (c === 0x6f) {
+      I.d = x.regop;
+      I.s = x.rm;
+    } else {
+      I.d = x.rm;
+      I.s = x.regop;
+    }
+  } else if (c === 0x10 || c === 0x11 || c === 0x28 || c === 0x29) {
+    const x = modrm(false, true, true);
+    if (rep) {
+      I.op = 'movsd_ss';
+      I.sw = rep === 0xf3 ? 4 : 8;
+    } else I.op = 'movx';
+    if (!(c & 1)) {
+      I.d = x.regop;
+      I.s = x.rm;
+    } else {
+      I.d = x.rm;
+      I.s = x.regop;
+    }
+  } else if (c === 0xe7 || c === 0x2b) {
+    const x = modrm(false, true, true);
+    I.op = 'movx';
+    I.d = x.rm;
+    I.s = x.regop;
+  } else if (c === 0x6e) {
+    if (!p66) badc();
+    const x = modrm(false, true, false);
+    I.op = 'movd_to';
+    I.w = w === 8 ? 8 : 4;
+    I.d = x.regop;
+    I.s = x.rm;
+  } else if (c === 0x7e) {
+    if (rep === 0xf3) {
+      const x = modrm(false, true, true);
+      I.op = 'movq_x';
+      I.d = x.regop;
+      I.s = x.rm;
+    } else {
+      if (!p66) badc();
+      const x = modrm(false, true, false);
+      I.op = 'movd_from';
+      I.w = w === 8 ? 8 : 4;
+      I.d = x.rm;
+      I.s = x.regop;
+    }
+  } else if (c === 0xd6 && p66) {
+    const x = modrm(false, true, true);
+    I.op = 'movq_x';
+    I.d = x.rm;
+    I.s = x.regop;
+  } else if ((c === 0x12 || c === 0x13 || c === 0x16 || c === 0x17) && !rep) {
+    const x = modrm(false, true, true);
+    I.op = c < 0x16 ? 'movlp' : 'movhp';
+    if (c & 1) {
+      I.d = x.rm;
+      I.s = x.regop;
+    } else {
+      I.d = x.regop;
+      I.s = x.rm;
+    }
+    if (x.rm.k === 'x' && !(c & 1)) I.op = c === 0x12 ? 'movhlps' : 'movlhps';
+  } else if (c === 0xd7 && p66) {
+    const x = modrm(false, false, true);
+    I.op = 'pmovmskb';
+    I.d = x.regop;
+    I.s = x.rm;
+  } else decode0fC(I, rd, modrm, w, p66, rep, imm, c, badc, xx);
+}
+
+function decode0fC(I, rd, modrm, w, p66, rep, imm, c, badc, xx) {
+  if (c === 0x70 && p66) {
+    xx();
+    I.op = 'pshufd';
+    I.s2 = imm(BigInt(rd()));
+  } else if (c === 0x70 && rep) {
+    xx();
+    I.op = rep === 0xf2 ? 'pshuflw' : 'pshufhw';
+    I.s2 = imm(BigInt(rd()));
+  } else if ((c === 0x71 || c === 0x72 || c === 0x73) && p66) {
+    const x = modrm(false, true, true);
+    const n = x.reg & 7;
+    I.d = x.rm;
+    I.s = imm(BigInt(rd()));
+    const t = {
+      0x71: { 2: 'psrlw', 4: 'psraw', 6: 'psllw' },
+      0x72: { 2: 'psrld', 4: 'psrad', 6: 'pslld' },
+      0x73: { 2: 'psrlq', 3: 'psrldq', 6: 'psllq', 7: 'pslldq' },
+    }[c][n];
+    if (!t) badc();
+    I.op = 'psimm';
+    I.sop = t;
+  } else if ((c === 0xd3 || c === 0xf3 || c === 0xd2 || c === 0xf2 || c === 0xd1 || c === 0xf1) && p66) {
+    xx();
+    I.op = 'psreg';
+    I.sop = { 0xd3: 'psrlq', 0xf3: 'psllq', 0xd2: 'psrld', 0xf2: 'pslld', 0xd1: 'psrlw', 0xf1: 'psllw' }[c];
+  } else if (p66 && SSE66[c]) {
+    xx();
+    I.op = 'sse';
+    I.sop = SSE66[c];
+  } else if (!rep && SSEPS[c]) {
+    xx();
+    I.op = 'sse';
+    I.sop = SSEPS[c];
+  } else if (c === 0xc6 && !rep) {
+    xx();
+    I.op = 'shufp';
+    I.pd = p66;
+    I.s2 = imm(BigInt(rd()));
+  }
+  // scalar SSE/SSE2 floating point (sd with f2, ss with f3); comis/ucomis by 66 (double) or none (single)
+  else if (c === 0x2a && rep) {
+    const x = modrm(false, true, false);
+    I.op = 'cvtsi2f';
+    I.sz = rep === 0xf2 ? 8 : 4;
+    I.w = w === 8 ? 8 : 4;
+    I.d = x.regop;
+    I.s = x.rm;
+  } else if ((c === 0x2c || c === 0x2d) && rep) {
+    const x = modrm(false, false, true);
+    I.op = 'cvtf2si';
+    I.trunc = c === 0x2c;
+    I.sz = rep === 0xf2 ? 8 : 4;
+    I.w = w === 8 ? 8 : 4;
+    I.d = x.regop;
+    I.s = x.rm;
+  } else if ((c === 0x2e || c === 0x2f) && !rep) {
+    xx();
+    I.op = 'fcom';
+    I.sz = p66 ? 8 : 4;
+  } else if (c === 0x5a && rep) {
+    xx();
+    I.op = 'cvtf2f';
+    I.sz = rep === 0xf2 ? 8 : 4;
+  } else if (c === 0x50 && !rep) {
+    const x = modrm(false, false, true);
+    I.op = 'movmsk';
+    I.sz = p66 ? 8 : 4;
+    I.d = x.regop;
+    I.s = x.rm;
+  } else if ([0x51, 0x58, 0x59, 0x5c, 0x5d, 0x5e, 0x5f].includes(c) && rep) {
+    xx();
+    I.op = 'fp';
+    I.sop = { 0x51: 'sqrt', 0x58: 'add', 0x59: 'mul', 0x5c: 'sub', 0x5d: 'min', 0x5e: 'div', 0x5f: 'max' }[c];
+    I.sz = rep === 0xf2 ? 8 : 4;
+  } else if ([0x54, 0x55, 0x56, 0x57].includes(c) && p66) {
+    xx();
+    I.op = 'sse';
+    I.sop = { 0x54: 'pand', 0x55: 'pandn', 0x56: 'por', 0x57: 'pxor' }[c];
+  } else if (c === 0xae) {
+    const x = modrm(false);
+    const n = x.reg & 7;
+    if (n >= 5 && !(x.rm.k === 'm')) I.op = 'nop';
+    else if (n === 7 || n === 2 || n === 3) {
+      I.op = n === 7 ? 'nop' : n === 2 ? 'ldmxcsr' : 'stmxcsr';
+      I.d = x.rm;
+    } else badc();
+  } else badc();
+}
+
+export const ENDS = new Set(['jcc', 'jmp', 'call', 'ret', 'syscall', 'callr', 'jmpr', 'hlt', 'ud2']);
