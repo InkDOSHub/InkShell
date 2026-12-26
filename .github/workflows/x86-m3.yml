@@ -16,4 +16,5 @@ jobs:
         run: timeout 2100 node tests/x87-probe.mjs 2>&1 | tee p.log
       - name: Summary
         if: always()
-        run: grep -E '^(== |X87 |stdout|stderr|ERROR|RESULT|[a-z].*: [0-9]+ x87)' p.log | tee -a "$GITHUB_STEP_SUMMARY"
+        run: |
+          cat p.log >> "$GITHUB_STEP_SUMMARY"
