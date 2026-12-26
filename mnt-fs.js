@@ -13,7 +13,7 @@
 // item 65).
 import { handleFs } from './mnt-folder.js?v=2';
 import { filesFs } from './mnt-list.js?v=2';
-import { overlayFs } from './mnt-overlay.js?v=2';
+import { overlayFs } from './mnt-overlay.js?v=3';
 
 export { stats } from './mnt-common.js?v=2';
 export { filesFs, handleFs, overlayFs };
