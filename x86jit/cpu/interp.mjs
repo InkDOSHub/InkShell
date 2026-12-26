@@ -20,10 +20,10 @@ import {
 import { decode } from './decode.mjs?v=5';
 import { cond, rflags, setExpl, setFlags, szp } from './flags.mjs?v=2';
 import { lin } from './machine.mjs?v=2';
-import { sse } from './sse.mjs?v=6';
-import { fpstate } from './fpstate.mjs?v=4';
-import { x87 } from './x87.mjs?v=3';
-import { doSyscall } from '../os/syscalls.mjs?v=6';
+import { sse } from './sse.mjs?v=7';
+import { fpstate } from './fpstate.mjs?v=5';
+import { x87 } from './x87.mjs?v=4';
+import { doSyscall } from '../os/syscalls.mjs?v=7';
 
 // ---------------------------------------------------------------- interpreter
 const icache = new Map();

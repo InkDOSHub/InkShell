@@ -257,3 +257,7 @@ A lap: write 200 MB in ~, sha256sum it (BusyBox and WebAssembly), `memtest` 90% 
 - Added 26/12 (X86-CX16): `cmpxchg8b`/`cmpxchg16b`, `rdrand` and `rdseed` run under `x86run` (steamcmd uses `cmpxchg16b`).
   `cpuid` still does not offer CX16, RDRAND or RDSEED, so only programs that use them without asking get them. A misaligned
   `cmpxchg16b` works instead of crashing (SIGSEGV on Linux) [x86-m3 run-insn].
+- Added 26/12 (X86-STEAM-SYS1): `x86run` has `time`, `sigaltstack` and `prctl` PR_SET_NAME/PR_GET_NAME (other prctl
+  options: EINVAL; a new thread starts with the program's name, not its creator's). Without the page (run-node) it also has
+  `chdir`/`fchdir`, `faccessat2` and `flock` (always granted: one process). In the page, `chdir` already went to the guest
+  Linux; `fchdir`, `faccessat2` and `flock` still answer ENOSYS there [x86-matrix row sys-misc].
