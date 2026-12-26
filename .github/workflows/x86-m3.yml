@@ -27,9 +27,11 @@ jobs:
       - name: remote backend (fake stub) + insn diff tests in Node (chromium leg only)
         if: matrix.browser == 'chromium'
         timeout-minutes: 15
+        # pipefail: the exit code is the test's, not tee's (a FAIL behind `| tail | tee` once went green unseen)
         run: |
+          set -o pipefail
           cd x86jit && timeout 120 node tests/remote-node.mjs 2>&1 | tee ../node.log
-          timeout 600 node tests/run-insn.mjs 2>&1 | tail -4 | tee -a ../node.log
+          timeout 600 node tests/run-insn.mjs 2>&1 | tee -a ../node.log
       - name: Playwright
         timeout-minutes: 12
         uses: ./.github/actions/playwright

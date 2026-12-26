@@ -251,7 +251,13 @@ else {
   check(
     'THREADS: condvar, detached + sem, timedwait',
     th,
-    /condvar: (po){10}\s*\ndetached: 3 posts seen\s*\ntimedwait: ETIMEDOUT\s*\nthreads: OK\s*\nC=0/,
+    /condvar: (po){10}\s*\ndetached: 3 posts seen\s*\ntimedwait: ETIMEDOUT\s*\n/,
+  );
+  // X86-SSE-FX: each thread keeps its own MXCSR rounding mode across switches (os/threads.mjs saves it per thread)
+  check(
+    'THREADS: MXCSR per thread',
+    th,
+    /mxcsr: main RC 111 \(want 111\), thread RC 1222 \(want 1222\)\s*\nthreads: OK\s*\nC=0/,
   );
   check(
     'THREADS: deadlock = one line + exit 1',

@@ -181,9 +181,9 @@ check(
 );
 // X86-THREADS: the same pthread test built with glibc, through gcompat (glibc's pthread_create = musl's: clone + futex)
 check(
-  'glibc pthreads (threads-glibc through gcompat): mutex, __thread, condvar, detached, timedwait',
+  'glibc pthreads (threads-glibc through gcompat): mutex, __thread, condvar, detached, timedwait, MXCSR per thread',
   await sh('cd /tmp && x86run /tmp/threads-glibc; echo C=$?', 300000),
-  /mutex: counter 400000 \(want 400000\)[\s\S]*timedwait: ETIMEDOUT\s*\nthreads: OK\s*\nC=0/,
+  /mutex: counter 400000 \(want 400000\)[\s\S]*timedwait: ETIMEDOUT\s*\nmxcsr: main RC 111 \(want 111\), thread RC 1222 \(want 1222\)\s*\nthreads: OK\s*\nC=0/,
 );
 if (put.some((x) => x[0] === '/tmp/7zzs'))
   check(
