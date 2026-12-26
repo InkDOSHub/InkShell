@@ -1,8 +1,9 @@
 name: TERM-VIDEO chip vs ffmpeg in the terminal
 # Item TERM-VIDEO: the same 1080p H.264 clip to 720p by inkvideo (WebCodecs) and by the catalog ffmpeg; fps of each.
+# WEBCODECS-VIDEO step 2: also the Hub's "Make smaller" ffmpeg line through the front door (overlay/usr/local/sbin/ffmpeg).
 on:
   pull_request:
-    paths: ['.github/workflows/term-video.yml', 'tests/term-video.mjs', 'inkvideo*.js', 'overlay/usr/local/bin/inkvideo']
+    paths: ['.github/workflows/term-video.yml', 'tests/term-video.mjs', 'inkvideo*.js', 'overlay/usr/local/bin/inkvideo', 'overlay/usr/local/sbin/ffmpeg']
   workflow_dispatch:
 permissions:
   contents: read

@@ -440,6 +440,13 @@ static void pd_init(struct kw_physical_device *pd, struct kw_reply *rep, int wgp
 	p->vendorID = 0x10005;
 	p->deviceID = 0x6b77;
 	p->deviceType = VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU;
+	/* GL-ZINK-PRESENT: KWVK_DEVICE_TYPE=cpu reports a CPU device, opt-in for
+	 * Mesa's Zink: without a DRM device its only way to the window (kopper)
+	 * runs when LIBGL_ALWAYS_SOFTWARE=1, and then Zink takes only a CPU-type
+	 * device. The `zink` script sets it for one program. */
+	const char *dt = getenv("KWVK_DEVICE_TYPE");
+	if (dt && !strcmp(dt, "cpu"))
+		p->deviceType = VK_PHYSICAL_DEVICE_TYPE_CPU;
 	/* The device name has the adapter, with the words programs read meaning
 	 * into spelled apart ("a.p.p.l.e m.e.t.a.l-3"): Ollama takes a device
 	 * whose name has "apple" or "metal" for a Metal one, "hip" for ROCm,
