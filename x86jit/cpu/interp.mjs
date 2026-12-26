@@ -1,0 +1,656 @@
+// What: the reference interpreter: guest memory access, the instruction cache, interpBlock and step..step4 (one case per op).
+// Next: cpu/sse.mjs for SSE ops, os/syscalls.mjs for syscall; the JIT (jit/region.mjs) must give the same results as this.
+// MIT, clean room: written from docs/X86-JIT-SPEC.md and the public Intel/AMD manuals.
+
+import {
+  K_ADC,
+  K_ADD,
+  K_DEC,
+  K_INC,
+  K_LOGIC,
+  K_SAR,
+  K_SBB,
+  K_SHL,
+  K_SHR,
+  K_SUB,
+  M64,
+  MASK,
+  XMM,
+} from './consts.mjs?v=1';
+import { decode } from './decode.mjs?v=1';
+import { cond, rflags, setExpl, setFlags, szp } from './flags.mjs?v=1';
+import { lin } from './machine.mjs?v=1';
+import { sse } from './sse.mjs?v=1';
+import { doSyscall } from '../os/syscalls.mjs?v=1';
+
+// ---------------------------------------------------------------- interpreter
+const icache = new Map();
+export function getIns(m, rip) {
+  let i = icache.get(rip);
+  if (!i) {
+    i = decode(m, rip);
+    icache.set(rip, i);
+  }
+  return i;
+}
+export function resetCaches() {
+  icache.clear();
+}
+
+export function iAddr(m, o) {
+  let a = o.disp;
+  if (o.base >= 0) a += m.q[o.base];
+  if (o.idx >= 0) a += m.q[o.idx] * BigInt(o.sc);
+  if (o.a32) a = BigInt.asUintN(32, a);
+  if (o.seg) a += m.q[o.seg];
+  return BigInt.asUintN(64, a);
+}
+export const mget = (m, a, w) => {
+  const l = lin(a);
+  return w === 8
+    ? m.dv.getBigUint64(l, true)
+    : w === 4
+      ? BigInt(m.dv.getUint32(l, true))
+      : w === 2
+        ? BigInt(m.dv.getUint16(l, true))
+        : BigInt(m.u8[l]);
+};
+export const mset = (m, a, w, v) => {
+  const l = lin(a);
+  if (w === 8) m.dv.setBigUint64(l, v & M64, true);
+  else if (w === 4) m.dv.setUint32(l, Number(v & 0xffffffffn), true);
+  else if (w === 2) m.dv.setUint16(l, Number(v & 0xffffn), true);
+  else m.u8[l] = Number(v & 0xffn);
+};
+export function iRead(m, o, w) {
+  if (o.k === 'i') return BigInt.asUintN(w * 8, o.v);
+  if (o.k === 'r') return o.hi ? (m.q[o.r] >> 8n) & 0xffn : m.q[o.r] & MASK[w];
+  if (o.k === 'x') return m.dv.getBigUint64(XMM + o.r * 16, true) & MASK[w];
+  return mget(m, iAddr(m, o), w);
+}
+export function iWrite(m, o, w, v) {
+  v &= MASK[w];
+  if (o.k === 'r') {
+    if (w === 8 || w === 4) m.q[o.r] = v;
+    else if (o.hi) m.q[o.r] = (m.q[o.r] & ~0xff00n) | (v << 8n);
+    else m.q[o.r] = (m.q[o.r] & ~MASK[w]) | v;
+    return;
+  }
+  mset(m, iAddr(m, o), w, v);
+}
+export const sx = (v, w) => BigInt.asIntN(w * 8, v);
+const push = (m, v) => {
+  m.q[4] -= 8n;
+  mset(m, m.q[4], 8, v);
+};
+const pop = (m) => {
+  const v = mget(m, m.q[4], 8);
+  m.q[4] += 8n;
+  return v;
+};
+// 16-byte xmm/memory access
+export const xget = (m, o) => {
+  if (o.k === 'x') return m.u8.slice(XMM + o.r * 16, XMM + o.r * 16 + 16);
+  const l = lin(iAddr(m, o));
+  lin(iAddr(m, o) + 15n);
+  return m.u8.slice(l, l + 16);
+};
+export const xset = (m, o, v) => {
+  if (o.k === 'x') m.u8.set(v, XMM + o.r * 16);
+  else {
+    const a = iAddr(m, o);
+    lin(a + 15n);
+    m.u8.set(v, lin(a));
+  }
+};
+
+// Run one basic block in the interpreter. Returns 'exit' or 'ok'.
+export function interpBlock(m) {
+  const q = m.q;
+  for (;;) {
+    const I = getIns(m, q[16]);
+    m.icount++;
+    if (m.steplog) {
+      if (m.steplog.n-- <= 0) throw new Error('steplog done');
+      const f = rflags(m) | 0x202;
+      m.steplog.out.push(
+        [
+          q[16],
+          q[0],
+          q[1],
+          q[2],
+          q[3],
+          q[4],
+          q[5],
+          q[6],
+          q[7],
+          q[8],
+          q[9],
+          q[10],
+          q[11],
+          q[12],
+          q[13],
+          q[14],
+          q[15],
+          BigInt(f),
+        ]
+          .map((x) => x.toString(16))
+          .join(' '),
+      );
+    }
+    if (m.trace) {
+      m.trace.push(q[16]);
+      if (m.trace.length > 4000) m.trace.splice(0, 2000);
+    }
+    if (m.prof) m.ops.set(I.op + (I.sop ? ':' + I.sop : ''), (m.ops.get(I.op + (I.sop ? ':' + I.sop : '')) || 0) + 1);
+    q[16] = I.next;
+    const r = step(m, I);
+    if (r) return r;
+  }
+}
+
+function step(m, I) {
+  const q = m.q,
+    w = I.w;
+  switch (I.op) {
+    case 'mov':
+      iWrite(m, I.d, w, iRead(m, I.s, w));
+      return;
+    case 'movzx':
+      iWrite(m, I.d, w, iRead(m, I.s, I.sw));
+      return;
+    case 'movsx':
+      iWrite(m, I.d, w, BigInt.asUintN(64, sx(iRead(m, I.s, I.sw), I.sw)));
+      return;
+    case 'lea':
+      iWrite(m, I.d, w, iAddr(m, I.s));
+      return;
+    case 'add':
+    case 'sub':
+    case 'cmp':
+    case 'and':
+    case 'or':
+    case 'xor':
+    case 'test': {
+      const a = iRead(m, I.d, w),
+        b = iRead(m, I.s, w),
+        mk = MASK[w];
+      let r, k;
+      if (I.op === 'add') {
+        r = (a + b) & mk;
+        k = K_ADD;
+      } else if (I.op === 'sub' || I.op === 'cmp') {
+        r = (a - b) & mk;
+        k = K_SUB;
+      } else {
+        r = I.op === 'xor' ? a ^ b : I.op === 'or' ? a | b : a & b;
+        k = K_LOGIC;
+      }
+      setFlags(m, k, w, a, b, r);
+      if (I.op !== 'cmp' && I.op !== 'test') iWrite(m, I.d, w, r);
+      return;
+    }
+    case 'adc':
+    case 'sbb': {
+      const a = iRead(m, I.d, w),
+        b = iRead(m, I.s, w),
+        c = BigInt(rflags(m) & 1),
+        mk = MASK[w],
+        sh = BigInt(w * 8 - 1);
+      let r, cf, of;
+      r = (I.op === 'adc' ? a + b + c : a - b - c) & mk;
+      setFlags(m, I.op === 'adc' ? K_ADC : K_SBB, w, a, b, r, c);
+      iWrite(m, I.d, w, r);
+      return;
+    }
+    case 'inc':
+    case 'dec': {
+      const cf = BigInt(rflags(m) & 1),
+        a = iRead(m, I.d, w);
+      const r = (I.op === 'inc' ? a + 1n : a - 1n) & MASK[w];
+      setFlags(m, I.op === 'inc' ? K_INC : K_DEC, w, a, 1n, r, cf);
+      iWrite(m, I.d, w, r);
+      return;
+    }
+    case 'neg': {
+      const a = iRead(m, I.d, w),
+        r = -a & MASK[w];
+      setFlags(m, K_SUB, w, 0n, a, r);
+      iWrite(m, I.d, w, r);
+      return;
+    }
+    case 'not':
+      iWrite(m, I.d, w, ~iRead(m, I.d, w));
+      return;
+    case 'xchg': {
+      const a = iRead(m, I.d, w),
+        b = iRead(m, I.s, w);
+      iWrite(m, I.d, w, b);
+      iWrite(m, I.s, w, a);
+      return;
+    }
+    case 'cmpxchg': {
+      const acc = q[0] & MASK[w],
+        d = iRead(m, I.d, w);
+      setFlags(m, K_SUB, w, acc, d, (acc - d) & MASK[w]);
+      if (acc === d) iWrite(m, I.d, w, iRead(m, I.s, w));
+      else iWrite(m, { k: 'r', r: 0 }, w, d);
+      return;
+    }
+    default:
+      return step2(m, I);
+  }
+}
+
+function step2(m, I) {
+  const q = m.q,
+    w = I.w;
+  switch (I.op) {
+    case 'xadd': {
+      const a = iRead(m, I.d, w),
+        b = iRead(m, I.s, w),
+        r = (a + b) & MASK[w];
+      setFlags(m, K_ADD, w, a, b, r);
+      iWrite(m, I.s, w, a);
+      iWrite(m, I.d, w, r);
+      return;
+    }
+    case 'bswap': {
+      let v = iRead(m, I.d, w),
+        r = 0n;
+      for (let i = 0; i < w; i++) {
+        r = (r << 8n) | (v & 0xffn);
+        v >>= 8n;
+      }
+      iWrite(m, I.d, w, r);
+      return;
+    }
+    case 'cext': {
+      // cbw/cwde/cdqe
+      const h = w / 2;
+      iWrite(m, { k: 'r', r: 0 }, w, BigInt.asUintN(64, sx(q[0] & MASK[h], h)));
+      return;
+    }
+    case 'cwdq': {
+      const s = sx(q[0] & MASK[w], w) < 0n;
+      iWrite(m, { k: 'r', r: 2 }, w, s ? M64 : 0n);
+      return;
+    }
+    case 'cmov': {
+      const v = iRead(m, I.s, w);
+      if (cond(I.cc, rflags(m))) iWrite(m, I.d, w, v);
+      else if (w === 4) iWrite(m, I.d, 4, q[I.d.r]);
+      return;
+    }
+    case 'setcc':
+      iWrite(m, I.d, 1, cond(I.cc, rflags(m)) ? 1n : 0n);
+      return;
+    case 'rol':
+    case 'ror':
+    case 'rcl':
+    case 'rcr':
+    case 'shl':
+    case 'shr':
+    case 'sar':
+      return shift(m, I);
+    case 'shld':
+    case 'shrd': {
+      const bits = BigInt(w * 8),
+        cnt = iRead(m, I.s2, 1) & (w === 8 ? 63n : 31n);
+      if (!cnt) {
+        if (w === 4 && I.d.k === 'r') q[I.d.r] &= 0xffffffffn;
+        return;
+      }
+      const a = iRead(m, I.d, w),
+        b = iRead(m, I.s, w),
+        mk = MASK[w];
+      let r, cf;
+      if (I.op === 'shld') {
+        r = ((a << cnt) | (b >> (bits - cnt))) & mk;
+        cf = (a >> (bits - cnt)) & 1n;
+      } else {
+        r = ((a >> cnt) | (b << (bits - cnt))) & mk;
+        cf = (a >> (cnt - 1n)) & 1n;
+      }
+      const of = ((r ^ a) >> (bits - 1n)) & 1n;
+      setExpl(m, Number(cf) | szp(r, w) | (Number(of) << 11));
+      iWrite(m, I.d, w, r);
+      return;
+    }
+    case 'mul1':
+    case 'imul1': {
+      const a = q[0] & MASK[w],
+        b = iRead(m, I.d, w),
+        bits = BigInt(w * 8);
+      const p = I.op === 'mul1' ? a * b : sx(a, w) * sx(b, w);
+      const lo = p & MASK[w],
+        hi = (p >> bits) & MASK[w];
+      const over = I.op === 'mul1' ? hi !== 0n : sx(lo, w) !== p;
+      if (w === 1) q[0] = (q[0] & ~0xffffn) | (p & 0xffffn);
+      else {
+        iWrite(m, { k: 'r', r: 0 }, w, lo);
+        iWrite(m, { k: 'r', r: 2 }, w, hi);
+      }
+      setExpl(m, (over ? 0x801 : 0) | szp(lo, w));
+      return;
+    }
+    default:
+      return step3(m, I);
+  }
+}
+
+function step3(m, I) {
+  const q = m.q,
+    w = I.w;
+  switch (I.op) {
+    case 'imul2':
+    case 'imul3': {
+      const a = sx(iRead(m, I.op === 'imul2' ? I.d : I.s, w), w),
+        b = sx(iRead(m, I.op === 'imul2' ? I.s : I.s2, w), w);
+      const p = a * b,
+        lo = BigInt.asUintN(w * 8, p);
+      setExpl(m, (sx(lo, w) !== p ? 0x801 : 0) | szp(lo, w));
+      iWrite(m, I.d, w, lo);
+      return;
+    }
+    case 'div':
+    case 'idiv': {
+      const bits = BigInt(w * 8),
+        d = iRead(m, I.d, w);
+      let n = w === 1 ? q[0] & 0xffffn : ((q[2] & MASK[w]) << bits) | (q[0] & MASK[w]);
+      if (d === 0n) throw new Error('#DE divide by zero at 0x' + I.rip.toString(16));
+      let qq, rr;
+      if (I.op === 'div') {
+        qq = n / d;
+        rr = n % d;
+        if (qq > MASK[w]) throw new Error('#DE overflow');
+      } else {
+        n = BigInt.asIntN(w * 16, n);
+        const dd = sx(d, w);
+        qq = n / dd;
+        rr = n % dd;
+        if (qq !== sx(BigInt.asUintN(w * 8, qq), w)) throw new Error('#DE overflow');
+      }
+      if (w === 1) q[0] = (q[0] & ~0xffffn) | ((BigInt.asUintN(8, rr) << 8n) | BigInt.asUintN(8, qq));
+      else {
+        iWrite(m, { k: 'r', r: 0 }, w, BigInt.asUintN(64, qq));
+        iWrite(m, { k: 'r', r: 2 }, w, BigInt.asUintN(64, rr));
+      }
+      return;
+    }
+    case 'bt':
+    case 'bts':
+    case 'btr':
+    case 'btc': {
+      let bit,
+        o = I.d;
+      if (I.s.k === 'i') bit = iRead(m, I.s, 1) & BigInt(w * 8 - 1);
+      else if (o.k === 'm') {
+        // register bit offset may address outside the operand
+        const off = sx(iRead(m, I.s, w), w),
+          byteOff = (off >> 3n) & ~BigInt(w - 1);
+        o = { ...o, disp: o.disp + byteOff };
+        bit = off & BigInt(w * 8 - 1);
+      } else bit = iRead(m, I.s, w) & BigInt(w * 8 - 1);
+      const v = iRead(m, o, w),
+        cf = (v >> bit) & 1n,
+        f = rflags(m) & ~1;
+      setExpl(m, f | Number(cf));
+      if (I.op === 'bts') iWrite(m, o, w, v | (1n << bit));
+      else if (I.op === 'btr') iWrite(m, o, w, v & ~(1n << bit));
+      else if (I.op === 'btc') iWrite(m, o, w, v ^ (1n << bit));
+      return;
+    }
+    case 'bsf':
+    case 'bsr': {
+      const v = iRead(m, I.s, w),
+        f = rflags(m) & ~0x40;
+      if (v === 0n) {
+        setExpl(m, f | 0x40);
+        return;
+      }
+      let n = 0n;
+      if (I.op === 'bsf') {
+        while (!((v >> n) & 1n)) n++;
+      } else {
+        n = BigInt(v.toString(2).length - 1);
+      }
+      setExpl(m, f);
+      iWrite(m, I.d, w, n);
+      return;
+    }
+    case 'push':
+      push(m, I.s.k === 'i' ? BigInt.asUintN(64, I.s.v) : iRead(m, I.s, 8));
+      return;
+    case 'pop': {
+      const v = pop(m);
+      iWrite(m, I.d, 8, v);
+      return;
+    }
+    default:
+      return step4(m, I);
+  }
+}
+
+function step4(m, I) {
+  const q = m.q,
+    w = I.w;
+  switch (I.op) {
+    case 'leave':
+      q[4] = q[5];
+      q[5] = pop(m);
+      return;
+    case 'pushf':
+      push(m, BigInt(rflags(m) | 0x202));
+      return;
+    case 'popf':
+      setExpl(m, Number(pop(m) & 0x8d5n));
+      return;
+    case 'nop':
+    case 'cld':
+    case 'ldmxcsr':
+      return;
+    case 'stmxcsr':
+      mset(m, iAddr(m, I.d), 4, 0x1f80n);
+      return;
+    case 'jcc':
+      if (cond(I.cc, rflags(m))) q[16] = I.target;
+      return 'ok';
+    case 'jmp':
+      q[16] = I.target;
+      return 'ok';
+    case 'call':
+      push(m, I.next);
+      q[16] = I.target;
+      return 'ok';
+    case 'callr': {
+      const t = iRead(m, I.d, 8);
+      push(m, I.next);
+      q[16] = t;
+      return 'ok';
+    }
+    case 'jmpr':
+      q[16] = iRead(m, I.d, 8);
+      return 'ok';
+    case 'ret':
+      q[16] = pop(m);
+      if (I.pop) q[4] += BigInt(I.pop);
+      return 'ok';
+    case 'syscall':
+      return doSyscall(m);
+    case 'cpuid':
+      cpuid(m);
+      return;
+    case 'rdtsc': {
+      const t = BigInt(Math.floor(performance.now() * 1e6));
+      q[0] = t & 0xffffffffn;
+      q[2] = (t >> 32n) & 0xffffffffn;
+      return;
+    }
+    case 'movs':
+    case 'stos':
+    case 'cmps':
+    case 'scas':
+    case 'lods':
+      return stringOp(m, I);
+    case 'hlt':
+    case 'ud2':
+      throw new Error(`${I.op} at 0x${I.rip.toString(16)}`);
+    default:
+      return sse(m, I);
+  }
+}
+
+function shift(m, I) {
+  const w = I.w,
+    bits = w * 8,
+    mk = MASK[w];
+  let cnt = Number(iRead(m, I.s, 1) & (w === 8 ? 63n : 31n));
+  if (I.op === 'rcl' || I.op === 'rcr') cnt %= bits + 1;
+  if (!cnt) {
+    if (w === 4 && I.d.k === 'r') m.q[I.d.r] &= 0xffffffffn;
+    return;
+  } // count 0: no flag change, but a 32-bit register is still written
+  const a = iRead(m, I.d, w),
+    f0 = rflags(m),
+    B = BigInt(bits),
+    c = BigInt(cnt);
+  let r, cf, of;
+  switch (I.op) {
+    case 'shl':
+      r = (a << c) & mk;
+      cf = cnt <= bits ? (a >> (B - c)) & 1n : 0n;
+      of = ((r >> (B - 1n)) & 1n) ^ cf;
+      break;
+    case 'shr':
+      r = a >> c;
+      cf = (a >> (c - 1n)) & 1n;
+      of = (a >> (B - 1n)) & 1n;
+      break;
+    case 'sar':
+      r = BigInt.asUintN(bits, sx(a, w) >> c);
+      cf = (sx(a, w) >> (c - 1n)) & 1n;
+      of = 0n;
+      break;
+    case 'rol': {
+      const k = c % B;
+      r = ((a << k) | (a >> (B - k))) & mk;
+      cf = r & 1n;
+      of = ((r >> (B - 1n)) & 1n) ^ cf;
+      break;
+    }
+    case 'ror': {
+      const k = c % B;
+      r = ((a >> k) | (a << (B - k))) & mk;
+      cf = (r >> (B - 1n)) & 1n;
+      of = ((r >> (B - 1n)) ^ (r >> (B - 2n))) & 1n;
+      break;
+    }
+    case 'rcl': {
+      const x = (BigInt(f0 & 1) << B) | a,
+        M = (1n << (B + 1n)) - 1n;
+      const y = ((x << c) | (x >> (B + 1n - c))) & M;
+      r = y & mk;
+      cf = y >> B;
+      of = ((r >> (B - 1n)) & 1n) ^ cf;
+      break;
+    }
+    case 'rcr': {
+      const x = (BigInt(f0 & 1) << B) | a,
+        M = (1n << (B + 1n)) - 1n;
+      const y = ((x >> c) | (x << (B + 1n - c))) & M;
+      r = y & mk;
+      cf = y >> B;
+      of = ((r >> (B - 1n)) ^ (r >> (B - 2n))) & 1n;
+      break;
+    }
+  }
+  if (I.op[0] === 'r')
+    setExpl(m, (f0 & ~0x801) | Number(cf) | (Number(of) << 11)); // rotates keep SF ZF PF AF
+  else if (w >= 4)
+    setFlags(m, I.op === 'shl' ? K_SHL : I.op === 'shr' ? K_SHR : K_SAR, w, a, c, r); // lazy, same as the JIT
+  else setExpl(m, Number(cf) | szp(r, w) | (Number(of) << 11));
+  iWrite(m, I.d, w, r);
+}
+
+function stringOp(m, I) {
+  const q = m.q,
+    w = I.w,
+    W = BigInt(w),
+    rep = I.rep;
+  if (rep && q[1] === 0n) return;
+  for (;;) {
+    switch (I.op) {
+      case 'movs':
+        mset(m, q[7], w, mget(m, q[6], w));
+        q[6] += W;
+        q[7] += W;
+        break;
+      case 'stos':
+        mset(m, q[7], w, q[0]);
+        q[7] += W;
+        break;
+      case 'lods':
+        iWrite(m, { k: 'r', r: 0 }, w, mget(m, q[6], w));
+        q[6] += W;
+        break;
+      case 'cmps': {
+        const a = mget(m, q[6], w),
+          b = mget(m, q[7], w);
+        setFlags(m, K_SUB, w, a, b, (a - b) & MASK[w]);
+        q[6] += W;
+        q[7] += W;
+        break;
+      }
+      case 'scas': {
+        const a = q[0] & MASK[w],
+          b = mget(m, q[7], w);
+        setFlags(m, K_SUB, w, a, b, (a - b) & MASK[w]);
+        q[7] += W;
+        break;
+      }
+    }
+    if (!rep) return;
+    q[1]--;
+    m.icount++;
+    if (q[1] === 0n) return;
+    if (I.op === 'cmps' || I.op === 'scas') {
+      const zf = (rflags(m) >> 6) & 1;
+      if (rep === 0xf3 ? !zf : zf) return;
+    }
+  }
+}
+
+// CPUID: a plain x86-64 CPU up to SSE2 (spec 1, rule 4).
+function cpuid(m) {
+  const q = m.q,
+    leaf = Number(q[0] & 0xffffffffn);
+  const str = (s) =>
+    [0, 4, 8].map(
+      (i) =>
+        BigInt(
+          s.charCodeAt(i) | (s.charCodeAt(i + 1) << 8) | (s.charCodeAt(i + 2) << 16) | (s.charCodeAt(i + 3) << 24),
+        ) & 0xffffffffn,
+    );
+  let a = 0n,
+    b = 0n,
+    c = 0n,
+    d = 0n;
+  if (leaf === 0) {
+    a = 1n;
+    [b, d, c] = str('GenuineIntel');
+  } else if (leaf === 1) {
+    a = 0x000006f6n;
+    b = 0x00010800n;
+    c = 0n;
+    d = 0x078bfbffn & ~(1n << 28n);
+  } else if (leaf === 0x80000000) a = 0x80000001n;
+  else if (leaf === 0x80000001) {
+    c = 1n;
+    d = (1n << 11n) | (1n << 20n) | (1n << 29n);
+  }
+  q[0] = a;
+  q[3] = b;
+  q[1] = c;
+  q[2] = d;
+}

@@ -2,6 +2,34 @@
 
 MIT. Served from `main` since X86-M3 (only through `x86run`, see `docs/ARCHITECTURE.md` 3.2a). The 7-Zip test binary, its pages (`7zip.html`, `sevenzip.mjs`, `7zip-worker.mjs`), its checks and `x86jit.yml` stay on branch `claude/x86-skeleton-1798186134`, so `main` serves only MIT code. Built from `docs/X86-JIT-SPEC.md` (section 3, M1) and the public Intel/AMD manuals only.
 
+## Map
+
+Each file starts with 2-4 lines: what it does and where to look next.
+
+| file | what |
+|---|---|
+| `core.mjs` | `run()`: interpreter first, hot blocks compiled into regions; re-exports the API below |
+| `x86.mjs` | re-exports `cpu/*` and `os/*`, so older importers keep working |
+| `cpu/consts.mjs` | memory layout (guest window, CPU state, TLB), lazy-flag kinds, register names |
+| `cpu/machine.mjs` | `makeMachine`, `lin` (guest address -> window offset) |
+| `cpu/elf.mjs` | ELF64 loader, dynamic loader, start stack |
+| `cpu/decode.mjs` | decoder: bytes -> instruction object |
+| `cpu/flags.mjs` | lazy flags: `rflags`, `cond` |
+| `cpu/interp.mjs` | reference interpreter (`interpBlock`, instruction cache) |
+| `cpu/sse.mjs` | SSE/SSE2 in the interpreter |
+| `os/files.mjs` | in-memory file system, errno |
+| `os/fork.mjs` | fork snapshot / restore |
+| `os/syscalls.mjs` | Linux syscalls (`doSyscall`) |
+| `jit/ops.mjs` | which ops the JIT compiles (`jitable`, `SIMD`) |
+| `jit/wasm.mjs` | wasm binary writer (LEB128, sections, opcodes) |
+| `jit/helpers.mjs` | wasm helper functions in every module: flags, TLB fill |
+| `jit/region.mjs` | `compileRegion`: the JIT (table of contents above the function) |
+
+Next to split: `compileRegion` in `jit/region.mjs` (~1700 lines). Not yet, because its 12 sections share the function's
+locals (block count, branch depth, temp and TLB-slot numbering) through closures; splitting it first needs those passed
+as one explicit context object, which is a code change, not a pure move, and needs its own region-hash proof
+(`tests/region-hash.mjs`: SHA-256 of every wasm module the JIT emits, same before and after).
+
 ## What it is
 
 - `core.mjs`: static non-PIE ELF64 loader, flat guest window (`linear = guest - 0x400000 + 65536`, bounds check), decoder,
