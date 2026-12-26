@@ -1,7 +1,8 @@
-// Run an x86-64 static ELF under the interpreter or JIT in Node, with read-only host files.
-// usage: [MODE=interp|jit] [MEM=flat|tlb] [PROF=1] node run-node.mjs PROG [args...]
+// Run an x86-64 ELF under the interpreter or JIT in Node, with read-only host files. A dynamic ELF gets its PT_INTERP
+// (e.g. /lib64/ld-linux-x86-64.so.2) from the host. GUEST_X=v in the environment becomes X=v in the guest's envp.
+// usage: [MODE=interp|jit] [MEM=flat|tlb] [PROF=1] [GUEST_HOME=/tmp] node run-node.mjs PROG [args...]
 import { readFileSync, statSync, readdirSync } from 'node:fs';
-import { makeMachine, loadElf, run, regsOf, resetCaches, exportFiles } from './core.mjs';
+import { makeMachine, loadElf, elfInterp, run, regsOf, resetCaches, exportFiles } from './core.mjs';
 import { mkdirSync, writeFileSync } from 'node:fs';
 const [prog, ...args] = process.argv.slice(2);
 const mode = process.env.MODE || 'jit',
@@ -53,7 +54,12 @@ if (process.env.PROFB) m.blockProf = new Map();
 if (process.env.TRACE) m.trace = [];
 if (process.env.STEPLOG) m.steplog = { n: +process.env.STEPLOG, out: [] };
 if (process.env.SYSLOG) m.syslog = (s) => console.error(s);
-loadElf(m, readFileSync(prog), [prog, ...args], []);
+const bytes = readFileSync(prog),
+  want = elfInterp(bytes),
+  envp = Object.entries(process.env)
+    .filter(([k]) => k.startsWith('GUEST_'))
+    .map(([k, v]) => k.slice(6) + '=' + v);
+loadElf(m, bytes, [prog, ...args], envp, want ? readFileSync(want) : null);
 const t0 = performance.now();
 let st = {},
   err = null;

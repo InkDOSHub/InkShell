@@ -1,0 +1,24 @@
+name: X86-MATRIX real x86-64 programs on x86jit (report-only)
+# Item fix 2: busybox, glibc static/dynamic/lazy, C++, SSE compares, fxsave and Valve's steamcmd, run natively and under
+# x86jit in Node; the table shows where each one first fails. Report-only: red only if a pinned input's sha256 is wrong
+# or the harness breaks, never because a row fails.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['x86jit/**', 'tests/x86-matrix.mjs', '.github/workflows/x86-matrix.yml']
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: x86-matrix-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
+jobs:
+  matrix:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: x86-matrix
+        run: timeout 1500 node tests/x86-matrix.mjs 2>&1 | tee mx.log; test "${PIPESTATUS[0]}" = 0 && grep -q '^RESULT INFO' mx.log
+      - name: Summary
+        if: always()
+        run: sed -n '/^[|]/p;/=== SUMMARY ===/,$p' mx.log | tee -a "$GITHUB_STEP_SUMMARY"
