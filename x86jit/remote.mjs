@@ -107,6 +107,21 @@ export function remoteBackend(sys, base, size, host = {}) {
     }
     return o;
   };
+  // X86-GLIBC: the environment a program passes to execve, with what x86-worker.js added for this x86 program put back as the
+  // shell had it (remote.envSwap: added "NAME=value" -> the shell's "NAME=value" or null). gcompat's loader preloads libgcompat
+  // for its own program only; an aarch64 child (system()'s /bin/sh) must not get an x86-64 library to preload.
+  const envOf = (m, p) => {
+    const ev = strs(m, p),
+      sw = remote.envSwap;
+    if (!sw) return ev;
+    const dec = new TextDecoder();
+    return ev.flatMap((b) => {
+      const k = dec.decode(b.subarray(0, -1));
+      if (!sw.has(k)) return [b];
+      const o = sw.get(k);
+      return o == null ? [] : [enc.encode(o + '\0')];
+    });
+  };
   const inChild = (m, nr, A) => {
     const v = m.vfork,
       a = A.map(sx);
@@ -130,7 +145,7 @@ export function remoteBackend(sys, base, size, host = {}) {
         // execve: the whole spawn in the stub
         const path = cstr(m, A[0]),
           av = strs(m, A[1]),
-          ev = strs(m, A[2]);
+          ev = envOf(m, A[2]);
         if (!av.length) av.push(path);
         const head = new Uint8Array(12),
           hv = new DataView(head.buffer);
@@ -209,7 +224,7 @@ export function remoteBackend(sys, base, size, host = {}) {
         // execve of the whole program: the stub becomes the new program; x86jit ends here
         const path = cstr(m, A[0]),
           av = strs(m, A[1]),
-          ev = strs(m, A[2]);
+          ev = envOf(m, A[2]);
         const { d, at } = pack(0, path, ...av, ...ev),
           ptr = new Uint8Array((av.length + ev.length + 2) * 8),
           pv = new DataView(ptr.buffer);

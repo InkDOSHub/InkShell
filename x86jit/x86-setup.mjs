@@ -103,7 +103,10 @@ const timed = async (cmd, ms) => {
   return [s, ((Date.now() - t0) / 1000).toFixed(1)];
 };
 const ZD = process.env.X86_7Z_DIR || '';
-const put = [['/tmp/hello-dyn', 'x86jit/tests/bin/hello-dyn']];
+const put = [
+  ['/tmp/hello-dyn', 'x86jit/tests/bin/hello-dyn'],
+  ['/tmp/sys-glibc', 'x86jit/tests/bin/sys-glibc'],
+];
 for (const z of ['7zz', '7zzs']) if (ZD && fs.existsSync(`${ZD}/${z}`)) put.push([`/tmp/${z}`, `${ZD}/${z}`]);
 for (const [name, f] of put)
   await p.evaluate(
@@ -156,6 +159,12 @@ check(
   'hello-dyn (musl PIE) from the default sysroot, no X86_ROOT',
   await sh(`cd /tmp && x86run /tmp/hello-dyn a 'b c'; echo C=$?`, 120000),
   /hello-dyn argc=3 \[a\] \[b c\]\s*\ncwd: \/tmp\s*\nC=0/,
+);
+// X86-GLIBC: a small glibc-built program: argv[0] and AT_EXECFN are its own, system() runs the guest's sh without the x86 preload
+check(
+  'glibc program (gcc, sys-glibc): argv0/AT_EXECFN its own, system() -> guest sh, no x86 preload in the child',
+  await sh('cd /tmp && x86run /tmp/sys-glibc x; echo C=$?', 120000),
+  /argv0=\/tmp\/sys-glibc execfn=\/tmp\/sys-glibc argc=2\s*\nSYS-OK\s*\nchild LD_PRELOAD=\[[^\]\n]*\]\s*\nsystem=0\s*\nC=0/,
 );
 if (put.some((x) => x[0] === '/tmp/7zzs'))
   check('7zzs (static) still runs', await sh('x86run /tmp/7zzs i | head -3; echo C=$?', 300000), /7-Zip[\s\S]*C=0/);
@@ -217,7 +226,7 @@ check(
   ),
   /Offline\?[\s\S]*removed the unfinished[\s\S]*C=1\s*\nL=done/,
 );
-await sh(`${S}rm -rf /usr/x86_64-alpine /tmp/stamp /tmp/hello-dyn /tmp/7zz /tmp/7zzs /tmp/g`, 120000);
+await sh(`${S}rm -rf /usr/x86_64-alpine /tmp/stamp /tmp/hello-dyn /tmp/sys-glibc /tmp/7zz /tmp/7zzs /tmp/g`, 120000);
 console.log(
   `\n=== SUMMARY ===\n${process.env.BROWSER || 'chromium'}: X86-ROOT-SETUP, x86setup for x86run's sysroot\n| check | ok | note |\n|---|---|---|`,
 );
