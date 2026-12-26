@@ -3,9 +3,9 @@
 // flat JIT mode with m.remote set and checks their output. Ends with === SUMMARY ===.
 import fs from 'node:fs';
 import cp from 'node:child_process';
-import { makeMachine, loadElf, run, resetCaches, restoreFork, forkBytes } from '../core.mjs?v=14';
-import { lin } from '../x86.mjs?v=14';
-import { remoteBackend } from '../remote.mjs?v=13';
+import { makeMachine, loadElf, run, resetCaches, restoreFork, forkBytes } from '../core.mjs?v=15';
+import { lin } from '../x86.mjs?v=15';
+import { remoteBackend } from '../remote.mjs?v=14';
 const dir = new URL('./bin/', import.meta.url).pathname,
   BASE = 0x7f0000000000,
   SIZE = 1 << 20,
@@ -202,6 +202,15 @@ for (const [name, want, args, envs, code = 0] of [
       .replace(/cap: 10 forked, 0 EAGAIN/, 'cap: 8 forked, 2 EAGAIN'),
     [dir + 'hello'],
   ],
+  // X86-LOWBASE: the same fork test linked at 0x10000 (= BASE): fork must still copy an image that low
+  [
+    'fork-low',
+    cp
+      .execFileSync(dir + 'fork-low', [dir + 'hello'])
+      .toString()
+      .replace(/cap: 10 forked, 0 EAGAIN/, 'cap: 8 forked, 2 EAGAIN'),
+    [dir + 'hello'],
+  ],
   [
     'spawn-x86',
     cp.execFileSync(dir + 'spawn-x86', ['/tmp/spawn-native.txt']).toString(),
@@ -296,6 +305,9 @@ if (fs.existsSync(LD)) {
 console.log(
   `fork: largest copy per child ${(copied / 1048576).toFixed(2)} MB (the used window parts + 64 KB CPU state)`,
 );
+// X86-LOWBASE: fork copies from the lowest mapped page, not from BASE (0x10000): copying the empty 4 MB below a program
+// at 0x400000 made each fork 2x slower in the page. main before the low BASE: 1.11 MB; the regression: 5.05 MB.
+if (copied > 2 * 1048576) fails.push(`fork copies ${(copied / 1048576).toFixed(2)} MB per child (want <= 2 MB)`);
 console.log('stub calls by nr: ' + JSON.stringify(Object.fromEntries(calls)));
 console.log(fails.length ? 'FAIL: ' + fails.join(' / ') : 'OK');
 process.exit(fails.length ? 1 : 0);
