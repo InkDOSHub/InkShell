@@ -62,3 +62,15 @@ A page on app 538 can't receive `inkupdate` (538 doesn't have it), and the owner
 - Test (chromium and webkit): a page on an old build gets the new `sw.js`, reloads twice, and the new build loads. A
   page already on the new build makes no extra fetches (count the requests).
 - After the merge, D does the two reloads from the bridge.
+
+## Addendum 2: the one-time update becomes a knob (owner 26/12: G may update the devices whenever needed)
+- `sw.js` gets one constant, `const UPD_MIN = <build that ships inkupdate>;`. Its comment says the owner allowed G to
+  raise it (26/12).
+- `install`: if the cached `index.html` names `app.js?v=` < `UPD_MIN` (compared as numbers), refresh the copy
+  (`no-store`, all files or nothing, offline keeps the old copy).
+- Raising `UPD_MIN` in a later PR changes `sw.js`: the browser installs it on the next reload, and the reload after
+  that serves the new build.
+- Copies at or above `UPD_MIN`: nothing, ever. Otherwise, updates still come only from the tap or `inkupdate`.
+- Document the knob in `docs/ARCHITECTURE.md` (Update section) and ROADMAP.
+- Extra test: `UPD_MIN` above any served build → no loop. It fetches at most once per `install` (install runs only
+  when `sw.js` changes), and the result is whatever the server has.
