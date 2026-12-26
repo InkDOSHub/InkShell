@@ -221,3 +221,9 @@ A lap: write 200 MB in ~, sha256sum it (BusyBox and WebAssembly), `memtest` 90% 
   shared memory (no start message) saved little: per short WebAssembly program, WebKit 4.85 -> 4.51 ms (-7%), Chromium 3.86 ->
   3.96 ms (noise) (lower = better) [CI A/B, short-progs 51949247672]. Inside the Worker the instance was ready (0.14 ms instead
   of 0.5-1.0), but the wake costs its own thread switch and the other starts got slower. Parked on branch `claude/wasm-spare-1798288627`.
+- Added 26/12 (STEAMSETUP): `steamsetup` sets up Valve's arm64 `steamcmd` in one command (Ubuntu's arm64 glibc 2.39 into
+  `/usr/lib/aarch64-linux-gnu` and Valve's bootstrapper into `~/.local/share/steamcmd`, both checked by sha256, ~9 MB
+  downloaded); then `steamcmd +login NAME` (the wrapper reruns it after its self-update, exit 42). App 1007 (anonymous,
+  107 MB) in 51 s in Chromium through the CI relay [CI-Chromium, steamsetup]. A second `steamsetup` writes nothing;
+  `steamsetup --remove` takes it away (not `~/Steam`, steamcmd's own login and games). It stops if Alpine's aarch64
+  `gcompat` holds `/lib/ld-linux-aarch64.so.1`. steamcmd's first run updates itself to ~200 MB.
