@@ -314,7 +314,7 @@ $('memlimit').onclick = () => {
     term.write('\r\n\x1b[33m[start Linux first, then press Memory limit test again]\x1b[0m\r\n');
     return;
   }
-  send('curl -sLo memlimit https://raw.githubusercontent.com/InkDOSHub/InkShell/main/bench/memlimit.sh; sh memlimit');
+  send('curl -sLo memlimit https://raw.githubusercontent.com/Inkterminal/InkShell/main/bench/memlimit.sh; sh memlimit');
 };
 $('selftest-full').onclick = () => {
   selfTest(true);

@@ -44,7 +44,7 @@ Result on a fresh start in CI (Chromium, build 337): `SECCHECK v1 aarch64: 0 WAR
 | WebAssembly programs | each catalog file is checked against its SHA-256 before it runs (mirror stubs carry the sum, the page verifies the module) |
 | `js` command | your script runs in its own Worker with no access to the page, its storage or the relay token |
 | `dl URL` | host allowlist enforced in the page Worker (the Linux side only passes the address), no cookies, no referrer |
-| Relay (`relay/worker.js`) | origin check, short-lived token after a Turnstile check, TCP only, refuses private/loopback/link-local addresses and internal names, refuses mail ports (25, 465, 587), stream cap |
+| Relay (`relay/worker.js`) | origin check, short-lived token after a Turnstile check (a bearer token: by design it can open several sessions until it expires, up to 10 min, so a page reload or reconnect needs no new Turnstile; no nonce, because that needs paid storage), TCP only, refuses private/loopback/link-local addresses and internal names, refuses mail ports (25, 465, 587), stream cap |
 | Repository | no secrets; `main` protected by a ruleset (SEC2); workflows hardened (SEC5) |
 
 ## Method
@@ -54,6 +54,7 @@ This is how the review was done. Each step can be repeated from this repository,
 **1. List what the page runs.** Everything that reaches a visitor's browser:
 
 - `index.html`, `app.js`, `app/`, `sw.js`
+- `hub/`: the InkDOS Hub bar files (`barra.js/css`, `tema.js`, `catppuccin.css`, `icones.js`, `inkos-bridge.js`), copied from the Hub repository (MIT, same owner) since SEC6 (26/12/2026); before that they loaded from the Hub's `/assets/` and were outside this list
 - `unkernel.js`, `uk-*.js`, `gcprobe.js`, `inkwasi*.js`, `wasi*.js`
 - `js.js`, `js-modules.js`, `dl.js`, `monitor.js`, `mnt-*.js`, `inkvideo*.js`
 - the files in `vendor/`
