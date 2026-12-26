@@ -615,5 +615,54 @@ once('\t\t\t\tdevice = await adapter.requestDevice({\n\t\t\t\t\trequiredFeatures
     '\t\t\t\t\trequiredFeatures: [...adapter.features],\n\t\t\t\t\trequiredLimits\n\t\t\t\t}));');
 once('\t\t\tthis.#log(`[host] vk: no renderer: ${msg}`);\n',
   '\t\t\tthis.#log(`[host] vk: no renderer: ${msg}`);\n\t\t\tif (!this.#prep.opts.device) this.#renderer = void 0;\n');
+// VK-FIXES: VK_EXT_robustness2 nullDescriptor (the guest ICD's vk-nulldesc.patch). A null buffer or image view comes as
+// id 0: the descriptor is dropped, as a null texel buffer view already was, so binding takes the renderer's own "not
+// written" placeholder (a zeroed buffer, a 1x1 texture): reads give zeros. A sampler-only write has no view and is kept.
+once('\t\t\t\tconst k = dkey(b, el);\n\t\t\t\tconst prev = set.desc.get(k);',
+  '\t\t\t\tif (w.imageInfo?.length ? w.descriptorType !== DT.SAMPLER && !d.imageView : w.bufferInfo?.length && !d.buffer) {\n' +
+  '\t\t\t\t\tset.desc.delete(dkey(b, el));\n\t\t\t\t\tel++;\n\t\t\t\t\tcontinue;\n\t\t\t\t}\n' +
+  '\t\t\t\tconst k = dkey(b, el);\n\t\t\t\tconst prev = set.desc.get(k);');
+// VK-FIXES: a shader may declare a binding as an array of one element (ubo[1], sampler[1]); the shader translator maps an
+// array only through opts.arrays, which the layout built for more than one element alone. Shaders without arrays ignore
+// the entry (the bind group follows the reflection), so one-element bindings get an entry too.
+once('\t\t\tif (d.count > 1) {\n\t\t\t\tarrays[b] = {', '\t\t\tif (d.count >= 1) {\n\t\t\t\tarrays[b] = {');
+// VK-FIXES: a computed index into a one-element descriptor array: the shader translator turns it into a switch that needs
+// each loaded handle used once, and fails. The only valid index into one element is 0, so the module gets the constant 0
+// there before translation (a new OpConstant 0 after the first 32-bit OpTypeInt when the module has none). Unit checks:
+// tests/zink-one-index.mjs.
+function oneElementIndex(code) {
+	if (code.length < 20 || code.length & 3) return code;
+	const w = new Uint32Array(code.buffer.slice(code.byteOffset, code.byteOffset + code.length));
+	if (w[0] !== 119734787) return code;
+	const int32 = new Set(), consts = new Map(), one = new Set(), ptrs = new Set(), vars = new Set(), chains = [];
+	let zero = 0, intAt = -1, intType = 0;
+	for (let i = 5; i < w.length; i += w[i] >>> 16 || 1) {
+		const op = w[i] & 65535;
+		if (op === 21 && w[i + 2] === 32) {
+			int32.add(w[i + 1]);
+			if (intAt < 0) (intAt = i + (w[i] >>> 16)), (intType = w[i + 1]);
+		} else if (op === 43) {
+			consts.set(w[i + 2], w[i + 3]);
+			if (int32.has(w[i + 1]) && w[i + 3] === 0) zero ||= w[i + 2];
+		} else if (op === 28 && consts.get(w[i + 3]) === 1) one.add(w[i + 1]);
+		else if (op === 32 && one.has(w[i + 3])) ptrs.add(w[i + 1]);
+		else if (op === 59 && ptrs.has(w[i + 1]) && [0, 2, 12].includes(w[i + 3])) vars.add(w[i + 2]); // UniformConstant, Uniform, StorageBuffer
+		else if ((op === 65 || op === 66) && (w[i] >>> 16) > 4 && vars.has(w[i + 3]) && !consts.has(w[i + 4])) chains.push(i + 4);
+	}
+	if (!chains.length || (!zero && intAt < 0)) return code;
+	let out = w;
+	if (!zero) {
+		zero = w[3];
+		out = new Uint32Array(w.length + 4);
+		out.set(w.subarray(0, intAt));
+		out.set([4 << 16 | 43, intType, zero, 0], intAt);
+		out.set(w.subarray(intAt), intAt + 4);
+		out[3] = zero + 1;
+	}
+	for (const at of chains) out[at >= intAt && out !== w ? at + 4 : at] = zero;
+	return new Uint8Array(out.buffer);
+}
+once('function spirv1dTo2d(code) {', `${oneElementIndex.toString()}\nfunction spirv1dTo2d(code) {`);
+once('\t\tcode = spirv1dTo2d(code.slice());\n\t\tc.put(msg.id, {', '\t\tcode = oneElementIndex(spirv1dTo2d(code.slice()));\n\t\tc.put(msg.id, {');
 fs.writeFileSync(f, s);
-console.log(`${f}: ICD-BIN binary command records, CTS-CRASH device losts (groups A-F), VK-LOST-HANG`);
+console.log(`${f}: ICD-BIN binary command records, CTS-CRASH device losts (groups A-F), VK-LOST-HANG, VK-FIXES (null descriptors, one-element arrays)`);
