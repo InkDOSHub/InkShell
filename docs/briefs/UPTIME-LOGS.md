@@ -38,3 +38,34 @@ catup-page, worker-start, wasm-many), plus the new test. Bump `?v=` of the chang
 ## Done when
 CI shows aged `logs` within 1.2× of fresh (it was 4.5× on the iPad), with the growing counter named and bounded.
 Then, with the owner's go, one D run on the iPad after ~3 h confirms it.
+
+## Owner data point (iPad, 26/12, about 10:00 UTC): the aged tab hung
+- A tab open for hours (build 547) became **fully unresponsive**: no command was accepted, and only a reload brought it
+  back (it then updated). So an aged tab doesn't just slow down, it can hang.
+- Just before, a large paste of an old log went into the terminal, and the shell ran each line as a command. That may
+  have been the trigger.
+- A pasted log can also look like a hang without one, which the repro must tell apart:
+  - a line with an unmatched `'` or `"` leaves `sh` waiting for the rest of the quote (the `>` prompt);
+  - a bare `cat`, `python3` or `sh` line waits on stdin;
+  - `> file` lines write files.
+
+## Paste repro (`tests/paste-hang.mjs`, workflow `paste-hang.yml`)
+G's OK, trimmed: two ages (fresh, then after 5000 short WebAssembly runs; the idle age added nothing in the earlier CI),
+both browsers, one CI round. If nothing hangs, the item stops there.
+- **Pastes:**
+  - (a) 10 KB of `echo` lines, three times, via `term.paste` (xterm's paste: what Cmd+V and the page's paste key send);
+  - the same 10 KB typed into xterm's textarea, a line at a time with Enter;
+  - (b) the last ~10 KB of a real terminal log, made on the same page (prompts, quotes, pipes, `>`);
+  - (c) 100 KB of `echo` lines.
+- **After each paste:** the page must answer within 5 s, and the paste's own end marker is timed. Then ^C ^C, and a new
+  marker command must print within 60 s. A pasted `bash` line leaves a nested bash; the test leaves it, so every paste
+  starts in the terminal's own shell.
+- **Pass:** the page and the shell answer after every paste in both ages, and (a) aged is ≤ 1.2× fresh.
+
+What making the test showed (local Chromium; not hangs, but how a pasted log can look like one):
+- **A pasted line naming a full-screen program opens it.** `apk info` output contains a bare `nano` line, which opened
+  nano. It takes every key and ^C does not leave it (^X does), so the terminal seems to take no command. The generated
+  log avoids bare program names; this is a candidate for the owner's case.
+- **A pasted `bash` line opens bash,** with BusyBox's prompt shown raw (`\[\]/tmp/ph \[\]⇒`).
+- **Typed Enters closer than 150 ms are dropped** on purpose (`app/keys.js`: iOS can send two for one tap). So text
+  typed line by line faster than that joins into one long line. Xterm's paste is not affected.

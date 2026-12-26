@@ -1,0 +1,36 @@
+name: PASTE-HANG long paste into a fresh and an aged page
+# Item UPTIME-LOGS (owner's iPad 26/12: an aged tab took no command after a big paste): pastes 10 KB, a real 10 KB terminal log
+# and 100 KB into the terminal on a fresh page and after thousands of short WebAssembly programs (tests/paste-hang.mjs).
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['tests/paste-hang.mjs', '.github/workflows/paste-hang.yml']
+  workflow_dispatch:
+    inputs:
+      runs: { description: 'short WebAssembly programs in the ageing', default: '5000' }
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: paste-hang-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
+jobs:
+  paste:
+    name: paste-hang (${{ matrix.browser }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [webkit, chromium]
+    env: { BROWSER: '${{ matrix.browser }}', RUNS: '${{ inputs.runs || 5000 }}' }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - run: node --check tests/paste-hang.mjs
+      - name: Playwright 1.65.1
+        timeout-minutes: 12
+        uses: ./.github/actions/playwright
+        with:
+          browsers: ${{ matrix.browser }}
+      - name: pastes, fresh vs aged
+        timeout-minutes: 70
+        run: timeout 4100 node tests/paste-hang.mjs
