@@ -238,3 +238,7 @@ A lap: write 200 MB in ~, sha256sum it (BusyBox and WebAssembly), `memtest` 90% 
   107 MB) in 51 s in Chromium through the CI relay [CI-Chromium, steamsetup]. A second `steamsetup` writes nothing;
   `steamsetup --remove` takes it away (not `~/Steam`, steamcmd's own login and games). It stops if Alpine's aarch64
   `gcompat` holds `/lib/ld-linux-aarch64.so.1`. steamcmd's first run updates itself to ~200 MB.
+- Added 26/12, parked (GL-ZINK, SuperTuxKart fps): `wland zink supertuxkart` starts and renders on Zink ("OpenGL renderer: zink
+  Vulkan 1.2(kwvk (WebGPU))"), but gives no fps number in CI: 761 MiB of data, a 3 min `apk add`, ~700-800 MB RSS in the 1 GB guest;
+  in 30 s it is still loading the track, and the llvmpipe run made the guest stop answering. A number needs more guest memory
+  and a real device. OpenGL through Zink itself works (#986): es2gears 59.4 fps against llvmpipe's 25.5 in CI (higher = better).
