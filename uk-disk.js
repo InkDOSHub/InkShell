@@ -96,10 +96,18 @@ export function swapFailNotice(err, plan, memMB) {
 }
 
 /* DISK-SAFE: the terminal's words when the saved disk is not in use and /data is in memory. Two cases: the disk is there but
-   the engine refused it (DataDiskFormatError: every file is kept, a reload changes nothing), or it could not be opened now. */
-export function dataLostNotice(log) {
+   the engine refused it (DataDiskFormatError: every file is kept, a reload changes nothing), or it could not be opened now.
+   PRIVATE-TAB-MSG: in Safari's private tab "close other tabs and reload" is wrong advice (no file storage there at all): when the
+   private tab was already told (told = host.info.privateTab) or the reason passes PRIV-DETECT (swapFailNotice: UnknownError and a
+   small/unknown quota or persist() refused), priv is true and the text is the private-tab line once ('' when already told). */
+export function dataLostNotice(log, plan, memMB, told) {
   const why = log.replace(/^.*persistently: /, '');
-  if (/^DataDiskFormatError: /.test(why)) {
+  const fmt = /^DataDiskFormatError: /.test(why);
+  const p = fmt
+    ? null
+    : swapFailNotice({ name: /UnknownError/.test(why) ? 'UnknownError' : '', message: why }, plan, memMB);
+  if (p && (told || p.priv)) return { why, priv: true, text: told ? '' : p.text.slice(1, -1) };
+  if (fmt) {
     return {
       why,
       text:
@@ -391,8 +399,9 @@ async function openSwapDisks(host, start) {
       : start.swapPlan && start.swapPlan.mb >= 64
         ? await swapDisks(start.swapPlan.mb).catch((e) => {
             const n = swapFailNotice(e, start.swapPlan, start.mem);
-            host.info.privateTab = n.priv;
-            host.dim(n.text);
+            const told = n.priv && host.info.privateTab; // PRIVATE-TAB-MSG: said once (dataLostNotice may have)
+            host.info.privateTab = host.info.privateTab || n.priv;
+            if (!told) host.dim(n.text);
             host.swapWhy = '';
             return null;
           })
@@ -542,8 +551,9 @@ export function checkSwapDisk(host, start) {
       host.swapDev = 0;
       host.swapWhy = '';
       const n = swapFailNotice(di.notice ? { message: di.notice } : null, start.swapPlan, start.mem);
-      host.info.privateTab = n.priv;
-      host.dim(n.text);
+      const told = n.priv && host.info.privateTab; // PRIVATE-TAB-MSG: said once (dataLostNotice may have)
+      host.info.privateTab = host.info.privateTab || n.priv;
+      if (!told) host.dim(n.text);
     }
   }
 }
