@@ -55,6 +55,12 @@ try {
   check(!/zram0: detected capacity change|Hub terminal commands|WebAssembly catalog: apk add/.test(s), 'BOOT-BANNER: no zram, Hub or catalog lines');
   check(/Started Linux \(\d+ ms\) · Machine: /.test(s) && !/Compiled the kernel|Checked browser features/.test(s), 'BOOT-BANNER: boot steps fold into one line', (s.match(/[^\n]*Started Linux[^\n]*/) || [''])[0]);
   check(await run('after', 60000), 'the shell still runs a command');
+  const cmd = await p.evaluate(async () => {
+    const r = await window.__uk.vm.exec('/bin/busybox', ['cat', '/proc/cmdline'], { user: 'root', timeout: 20000 });
+    const o = r && r.stdout !== undefined ? r.stdout : r;
+    return typeof o === 'string' ? o : new TextDecoder().decode(o);
+  }).catch((e) => String(e));
+  check(/(^| )kwemu\.chain=1( |$)/m.test(cmd), 'JIT2-CHAIN: kwemu.chain=1 is on the kernel command line by default', cmd);
   const n = await p.evaluate(async () => {
     const m = /import\('\.\/unkernel\.js\?v=(\d+)'\)/.exec(await (await fetch('app.js')).text());
     const mod = await import('./unkernel.js?v=' + m[1]);
