@@ -1,6 +1,6 @@
 // A running program of inkwasi.js: its Linux processes, its calls, its Worker and how it ends.
 import { profEnd, profOfWorker } from './inkwasi-prof.js?v=1';
-import { reusable, runShared } from './inkwasi-run.js?v=8';
+import { reusable, runKid, runShared } from './inkwasi-run.js?v=11';
 import { runViaServiceWorker } from './inkwasi-sw.js?v=5';
 
 /** A program: its main process and the forks it drives. */
@@ -150,6 +150,7 @@ export class Program {
     this.lastMsg = m && m.type;
     if (!m) return;
     if (m.type === 'prof') profOfWorker(this.srv, this, m);
+    if (m.type === 'fork') return void runKid(this, m, this.srv); // X86-M5: a fork of an x86 program
     if (m.type !== 'done') return;
     if (this.ended) this.doneLate(m);
     else if (this.exited) this.done(m);

@@ -5,8 +5,9 @@
 // to the stub's buffer at `base` first, the answer's first outLen bytes copied back from `base`. So an output area
 // is put at base + 0 and inputs after it; pointer arguments become base + offset. Big reads/writes are cut to `size`
 // (a short read/write is legal; libc loops).
-//   m.remote = remoteBackend(sys, base, size)   with sys(nr, a, data, outLen) -> { r, out } (inkwasi-worker's sys1)
-import { lin } from './x86.mjs?v=8';
+//   m.remote = remoteBackend(sys, base, size, host)   with sys(nr, a, data, outLen) -> { r, out } (inkwasi-worker's sys1)
+//   host (X86-M5, optional): { forkOk() -> bool, fork(snapshot, pid) -> 0 or -errno } runs a forked child elsewhere
+import { lin, forkSnapshot } from './x86.mjs?v=9';
 
 const AT_FDCWD = -100,
   ENOSYS = -38,
@@ -16,7 +17,7 @@ const enc = new TextEncoder();
 const sx = (v) => Number(BigInt.asIntN(64, v)); // a register as a signed number
 const sx32 = (v) => Number(BigInt.asIntN(32, v & 0xffffffffn));
 
-export function remoteBackend(sys, base, size) {
+export function remoteBackend(sys, base, size, host = {}) {
   const CH = Math.min(size, 1 << 20) - 4096; // room left for nothing else in a read/write call
   const bytesAt = (m, p, n) => {
     if (!n) return new Uint8Array(0);
@@ -89,7 +90,7 @@ export function remoteBackend(sys, base, size) {
   // X86-M4b: clone(CLONE_VM|CLONE_VFORK) / vfork, as posix_spawn and system() use them. The child runs in place
   // (the parent waits anyway): its registers are saved, its dup2/close/chdir are recorded instead of done, and its
   // execve becomes one SPAWN-FAST call (nr 1001: fork + dup2 + chdir + execve in the stub). Then the parent goes on
-  // with the child's pid. A real fork (copy of the memory) is not done here: ENOSYS (X86-M5).
+  // with the child's pid. A real fork (copy of the memory): forkCall below (X86-M5).
   const XMM = 256,
     NOPID = 0x7ffffff0;
   const restore = (m, v) => {
@@ -156,6 +157,32 @@ export function remoteBackend(sys, base, size) {
         return undefined;
     }
   };
+  // X86-M5: a real fork. The stub forks the guest process first (nr 57: the child stub connects again and waits for
+  // calls); then the used memory and the CPU state go to the host, which runs the child's machine (restoreFork) with
+  // that pid. Past the host's cap of live children: EAGAIN, before any guest process is made.
+  const forkCall = (m, flags, A) => {
+    if (!host.fork) return ENOSYS;
+    if (host.forkOk && !host.forkOk()) return -11;
+    const pid = call(57, []).r;
+    if (pid <= 0) return pid || ENOSYS;
+    const t0 = performance.now(),
+      s = forkSnapshot(m);
+    s.snapMs = performance.now() - t0; // X86-FORK-POOL: the copy's cost, for the page's fork counters
+    s.child = {
+      stack: flags && A[1] ? A[1] : 0n,
+      tls: flags & 0x80000 ? A[4] : 0n,
+      ctid: flags & 0x1000000 ? A[3] : 0n,
+      pid,
+    };
+    if (flags & 0x100000 && A[2]) m.dv.setInt32(lin(A[2]), pid, true); // CLONE_PARENT_SETTID
+    const r = host.fork(s, pid);
+    if (r < 0) {
+      plain(62, [pid, 9]); // the host could not run it: the child stub must not wait forever
+      plain(61, [pid, 0, 0, 0]);
+      return r;
+    }
+    return pid;
+  };
   // clone/vfork, fork, wait4 and execve of the program (X86-M4b)
   const spawnCall = (m, nr, A) => {
     const a = A.map(sx);
@@ -164,13 +191,14 @@ export function remoteBackend(sys, base, size) {
       case 58: {
         // clone, vfork
         const flags = nr === 58 ? 0x4100 : a[0];
+        if (!(flags & 0x10100)) return forkCall(m, flags, A); // no CLONE_VM, no CLONE_THREAD: a fork (glibc's fork is a clone)
         if ((flags & 0x4100) !== 0x4100 || flags & 0x10000 || m.vfork) return ENOSYS; // only CLONE_VM|CLONE_VFORK, not threads, not nested
         m.vfork = { q: m.q.slice(), xmm: m.u8.slice(XMM, XMM + 256), fd: [-1, -1, -1], cwd: null };
         if (nr === 56 && A[1]) m.q[4] = A[1]; // the child's stack
         return 0;
       }
       case 57:
-        return ENOSYS; // fork: needs a copy of the memory (X86-M5)
+        return forkCall(m, 0, A);
       case 61: {
         // wait4(pid, status, options, rusage): no rusage
         const rep = call(61, [a[0], base, a[2], 0], null, 4);

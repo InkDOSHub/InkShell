@@ -19,3 +19,5 @@ command -v musl-gcc >/dev/null && musl-gcc -O2 -s -shared -fPIC -o bin/libm4.so 
 # X86-M4b: system/posix_spawn, execve
 command -v musl-gcc >/dev/null && musl-gcc -O2 -s -static -o bin/spawn-x86 spawn-x86.c &&
   musl-gcc -O2 -s -static -o bin/exec-x86 exec-x86.c
+# X86-M5: fork
+command -v musl-gcc >/dev/null && musl-gcc -O2 -s -static -o bin/fork-x86 fork-x86.c

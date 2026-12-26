@@ -1,13 +1,14 @@
 // X86-M3 smallest proof: static x86-64 ELFs typed in the InkShell shell run on x86jit (x86run -> inkwasi stub ->
 // x86-worker.js), not qemu. Boots InkShell (unkernel) in the browser, copies hello and the sum_* ELFs into /tmp,
 // checks output, exit status, a pipe and a file redirect, and times sum_reg/sum_call at N = 1e9 (compare M0 qemu).
-// X86-M4b adds system()/posix_spawn/execve from x86 programs.
+// X86-M4b adds system()/posix_spawn/execve from x86 programs. X86-M5b adds fork (fork-x86), timed against qemu-x86_64.
 // X86-M4a adds dynamic ELFs (PT_INTERP: musl's ld from a sysroot in /tmp, a library mmapped through the stub).
 // Ends with === SUMMARY ===.   usage: BROWSER=webkit|chromium node x86jit/m3-inkshell.mjs   (from the repository root)
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { execFileSync } from 'node:child_process';
 const pw = createRequire(import.meta.url)(process.env.PW || 'playwright');
 const engine = process.env.BROWSER === 'webkit' ? pw.webkit : pw.chromium;
 const RELAY = process.env.CI_RELAY || 'wss://wisp-ci.feitores-varanda-0a.workers.dev/',
@@ -73,6 +74,32 @@ await sleep(5000);
 console.log('crossOriginIsolated:', await p.evaluate(() => self.crossOriginIsolated));
 let k = 0;
 let trueMs = null; // best `true` round trip (startMs below)
+const forkUs = {}; // X86-M5b: us per fork + exit + wait (lower = better)
+let forkSplit = null; // X86-FORK-POOL: where one fork's time goes (ms), from the page's counters (window.__uk.inkwasi.fork)
+const forkMem = [];
+const forkStats = () => p.evaluate(() => ({ ...(window.__uk?.inkwasi?.fork || { n: 0 }) }));
+const diffFork = (a, b) => {
+  const n = b.n - (a.n || 0),
+    o = { n, window: b.window, reused: (b.reused || 0) - (a.reused || 0) };
+  for (const k of ['copy', 'post', 'worker', 'start', 'wait', 'restore', 'run', 'jit'])
+    o[k] = n ? ((b[k] || 0) - (a[k] || 0)) / n : 0;
+  return o;
+};
+// MB of resident memory of the browser's processes (RSS, from ps on the runner: all its Workers and the guest included), median of 5
+const rssNow = () => {
+  const out = execFileSync('ps', ['-eo', 'rss=,args='], { encoding: 'utf8' });
+  let kb = 0;
+  for (const line of out.split('\n')) {
+    const m = line.trim().match(/^(\d+)\s+(.*)$/);
+    if (m && /ms-playwright|pw-browsers|chrom|WebKit|headless_shell/i.test(m[2]) && !/node /.test(m[2])) kb += +m[1];
+  }
+  return kb / 1024;
+};
+const pageMem = async () => {
+  const v = [];
+  for (let i = 0; i < 5; i++, await sleep(400)) v.push(rssNow());
+  return Math.round(v.sort((x, y) => x - y)[2]);
+};
 const sh = async (cmd, ms = 600000) => {
   const id = 'm' + ++k;
   await p.evaluate(() => term.clear());
@@ -177,6 +204,7 @@ else {
   const put = [
     ['/tmp/spawn-x86', 'x86jit/tests/bin/spawn-x86'],
     ['/tmp/exec-x86', 'x86jit/tests/bin/exec-x86'],
+    ['/tmp/fork-x86', 'x86jit/tests/bin/fork-x86'],
   ];
   for (const [name, f] of put)
     await p.evaluate(
@@ -189,7 +217,7 @@ else {
     );
   const total = put.reduce((n, [, f]) => n + fs.statSync(f).size, 0);
   await sh(
-    `while [ "$(cat ${put.map((x) => x[0]).join(' ')} 2>/dev/null | wc -c)" != ${total} ]; do sleep 1; done; chmod +x /tmp/spawn-x86 /tmp/exec-x86`,
+    `while [ "$(cat ${put.map((x) => x[0]).join(' ')} 2>/dev/null | wc -c)" != ${total} ]; do sleep 1; done; chmod +x ${put.map((x) => x[0]).join(' ')}`,
     120000,
   );
   const sp = await sh('x86run /tmp/spawn-x86 /tmp/sp.txt; echo C=$?', 180000);
@@ -203,6 +231,44 @@ else {
     /before exec\s*\nexec-ok\s*\nC=0/,
   );
   dynStart.push(['spawn-x86 (4 spawns + system)', await startMs('x86run /tmp/spawn-x86 /tmp/sp.txt')]);
+  // X86-M5b: a real fork (the child's machine runs from a copy of the used memory in a Worker of its own)
+  const fk = await sh('x86run /tmp/fork-x86; echo C=$?', 300000);
+  check('M5b: fork: pipe from the child', fk, /pipe: \[child sees g=2 heap=child\]/);
+  check('M5b: fork: the parent keeps its memory', fk, /copy: parent g=1 heap=parent/);
+  check('M5b: fork: wait status', fk, /wait: exit 7/);
+  check('M5b: fork + execve /bin/echo in the child', fk, /exec-in-child\s*\nexec \/bin\/echo: exit 0/);
+  check('M5b: fork in a fork (grandchild)', fk, /grandchild: exit 13/);
+  check('M5b: 20 forks in a row', fk, /loop: 20\/20/);
+  check('M5b: cap of 8 live forks, then EAGAIN', fk, /cap: 8 forked, 2 EAGAIN\s*\nC=0/);
+  const fk0 = await forkStats();
+  const ft = await sh('x86run /tmp/fork-x86 -t 20; echo C=$?', 300000),
+    us = ft.match(/= (\d+) us per fork/);
+  check('M5b: fork + exit + wait, 20 rounds', ft, /forkwait: 20\/20 .*\nC=0/, us ? `${us[1]} us per fork` : '');
+  if (us) forkUs.x86run = +us[1];
+  forkSplit = diffFork(fk0, await forkStats());
+  // X86-FORK-POOL: the browser's memory with 0, 1 and 8 live forks
+  await sleep(3000);
+  forkMem.push(['0 forks, spare Worker alive', await pageMem()]);
+  for (const n of [1, 8]) {
+    await sh(
+      `(x86run /tmp/fork-x86 -h ${n} 20 > /tmp/h.txt &); sleep 1; while ! grep -q live /tmp/h.txt; do sleep 1; done`,
+      120000,
+    );
+    await sleep(3000);
+    forkMem.push([`${n} live fork${n > 1 ? 's' : ''}`, await pageMem()]);
+    await sh('while pgrep -f "fork-x86 -h" >/dev/null; do sleep 1; done', 120000);
+  }
+  // the spare goes after 30 s unused (inkwasi-run.js SPARE_MS): its idle cost = the first row minus this one
+  await sleep(33000);
+  const mb = await pageMem(),
+    alive = await p.evaluate(() => !!window.__uk?.inkwasi?.x86Spare);
+  forkMem.push([`0 forks, spare ${alive ? 'STILL alive' : 'gone'}`, mb]);
+  check(
+    'M5b: 10 forks killed (SIGKILL) free their places: fork again works',
+    await sh('x86run /tmp/fork-x86 -k; echo C=$?', 300000),
+    /kill: 8\/8 killed, then 3\/3 forks\s*\nC=0/,
+  );
+  dynStart.push(['fork-x86 (34 forks)', await startMs('x86run /tmp/fork-x86')]);
 }
 // start time: page wall time, best of 3, minus the best of 3 for `true` (busybox date has no %N)
 async function wallMs(cmd) {
@@ -235,6 +301,21 @@ for (const [t, per] of [
   if (check(`${t}: output`, s, /R=500000000500000000 C=0/, `${ms} ms`))
     speed.push(`| ${t.split('.')[0]} | ${per} | ${ms} | ${((per * 1e9) / (ms * 1000)).toFixed(1)} |`);
 }
+// X86-M5b: the same fork test on qemu-x86_64 in the guest (today's default path for x86 files), as X86-M0 installs it
+if (forkUs.x86run) {
+  const ins = await sh(
+    'apk update 2>&1 | tail -2; apk add -X https://dl-cdn.alpinelinux.org/alpine/v3.24/community qemu-x86_64 2>&1 | tail -4; ' +
+      'echo Q=$(command -v qemu-x86_64)',
+    900000,
+  );
+  if (check('qemu-x86_64 installed (fork timing)', ins, /Q=\/\S+/)) {
+    const q = await sh('qemu-x86_64 /tmp/fork-x86 -t 20; echo C=$?', 300000),
+      us = q.match(/= (\d+) us per fork/);
+    check('qemu: fork + exit + wait, 20 rounds', q, /forkwait: 20\/20 .*\nC=0/, us ? `${us[1]} us per fork` : '');
+    if (us) forkUs.qemu = +us[1];
+    dynStart.push(['fork-x86 (34 forks) on qemu-x86_64', await startMs('qemu-x86_64 /tmp/fork-x86')]);
+  }
+}
 console.log(
   `\n=== SUMMARY ===\n${process.env.BROWSER || 'chromium'}: X86-M3, static x86-64 ELFs in the InkShell shell on x86jit (x86run)`,
 );
@@ -248,6 +329,34 @@ if (dynStart.length)
   console.log(
     'start time, page wall time minus `true`, best of 3, 10 ms poll (ms, lower = better)\n| program | ms |\n|---|---|\n' +
       dynStart.map(([t, ms]) => `| ${t} | ${ms} |`).join('\n'),
+  );
+if (forkUs.x86run)
+  console.log(
+    'fork + exit + wait in the guest, 20 rounds (us per fork, lower = better)\n| path | us |\n|---|---|\n' +
+      `| x86run (x86jit) | ${forkUs.x86run} |\n| qemu-x86_64 | ${forkUs.qemu ?? 'none'} |`,
+  );
+if (forkSplit)
+  console.log(
+    `where one fork goes in x86run, mean of ${forkSplit.n} forks (ms, lower = better; window = ${(forkSplit.window / 1048576).toFixed(0)} MB per fork)\n` +
+      `${forkSplit.reused} took the Worker of a fork that had ended\n` +
+      '| step | ms |\n|---|---|\n' +
+      [
+        ['parent: copy of the used memory', 'copy'],
+        ['parent -> page message', 'post'],
+        ['page: new Worker object', 'worker'],
+        ['Worker start + x86jit load (from its own start)', 'start'],
+        ['Worker made -> has the snapshot', 'wait'],
+        ['child: window + restore', 'restore'],
+        ['child: run to exit', 'run'],
+        ['  of it JIT compile', 'jit'],
+      ]
+        .map(([t, k]) => `| ${t} | ${forkSplit[k].toFixed(2)} |`)
+        .join('\n'),
+  );
+if (forkMem.length)
+  console.log(
+    'browser memory (RSS of its processes) with live forks (MB, lower = better)\n| forks | MB |\n|---|---|\n' +
+      forkMem.map(([t, mb]) => `| ${t} | ${mb ?? 'none'} |`).join('\n'),
   );
 console.log(fails.length ? 'FAIL: ' + fails.join(' / ') : 'OK');
 await b.close();

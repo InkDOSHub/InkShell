@@ -6,7 +6,7 @@ const HDR = 128;
 export const isNode =
   typeof process !== 'undefined' && !!(process.versions && process.versions.node) && typeof window === 'undefined';
 
-const X86_WORKER_URL = new URL('./x86-worker.js?v=4', import.meta.url); // X86-M3
+const X86_WORKER_URL = new URL('./x86-worker.js?v=7', import.meta.url); // X86-M3
 let nodeWorker = null; // node:worker_threads' Worker, loaded once
 
 /** WASM-MANY: a Worker ends after this many programs. The memory of an ended program (8 MB for a small one) stays with its Worker until that
@@ -20,6 +20,56 @@ function toProgram(w, m) {
   else if (m === 'call') w.prog?.wake?.();
   else if (typeof m === 'number') w.prog?.closeFd(m);
   else w.prog?.onMessage(m);
+}
+
+/** X86-FORK-POOL: one spare x86 Worker, x86jit loaded (no window: each run makes its machine), for the next x86 program or fork
+ *  (a new Worker was 18 of the 28 ms of a fork). Made at the first fork only. A fork that ended by itself gives its Worker back as the spare, so fork + exit +
+ *  wait loops start no Worker. It goes after SPARE_MS without use and on trim (low memory). */
+const SPARE_MS = 30000;
+export function dropX86Spare(srv) {
+  const x = srv.x86Spare;
+  srv.x86Spare = null;
+  srv.stats.x86Spare = false;
+  clearTimeout(srv.x86SpareT);
+  try {
+    x?.terminate();
+  } catch {}
+}
+async function x86Worker(srv, fork = false) {
+  let w = srv.x86Spare;
+  srv.x86Spare = null;
+  srv.stats.x86Spare = false;
+  clearTimeout(srv.x86SpareT);
+  if (!w || w.dead) w = await newWorker(X86_WORKER_URL);
+  w.x86 = true;
+  if (!fork) return w; // only a program that forks gets a spare: one that never forks pays nothing
+  // a new spare, unless a fork that ends soon gives its Worker back first (fork + exit + wait loops: no Worker start at all)
+  setTimeout(() => {
+    if (srv.closed || srv.x86Spare || srv.x86Making) return;
+    srv.x86Making = true;
+    newWorker(X86_WORKER_URL).then(
+      (x) => {
+        srv.x86Making = false;
+        parkX86(srv, x);
+      },
+      () => (srv.x86Making = false),
+    );
+  }, 50);
+  return w;
+}
+/** Keeps x86 Worker `w` (fresh, or its fork ended by itself: x86-worker.js dropped its decoded code) as the spare. */
+function parkX86(srv, w) {
+  w.prog = null;
+  if (srv.closed || w.dead || srv.x86Spare) {
+    try {
+      w.terminate();
+    } catch {}
+    return;
+  }
+  srv.x86Spare = w;
+  srv.stats.x86Spare = true; // the tests read it (window.__uk.inkwasi)
+  clearTimeout(srv.x86SpareT);
+  srv.x86SpareT = setTimeout(() => srv.x86Spare === w && dropX86Spare(srv), SPARE_MS);
 }
 
 /** A program Worker (inkwasi-worker.js) whose messages go to the program it runs now (w.prog). */
@@ -72,13 +122,9 @@ function watchStart(prog, w, srv) {
 /** Runs `prog` in a Worker with a SharedArrayBuffer channel (Node; pages that are cross-origin isolated).
  *  Workers whose program ended by itself are kept (srv.idle, 2 at most) for the next one: no Worker start, wasi.js already loaded. */
 export async function runShared(prog, start, srv) {
-  const sab = new SharedArrayBuffer(HDR + BUFSZ),
-    ctl = new Int32Array(sab, 0, 8),
-    f64 = new Float64Array(sab, 32, 7),
-    data = new Uint8Array(sab, HDR);
+  const sab = new SharedArrayBuffer(HDR + BUFSZ);
   // X86-M3: an x86 program gets a Worker of its own (x86-worker.js), never kept for the next program
-  let w = start.x86 ? await newWorker(X86_WORKER_URL) : srv.idle.pop();
-  if (start.x86) w.x86 = true;
+  let w = start.x86 ? await x86Worker(srv) : srv.idle.pop();
   while (w && w.dead) {
     try {
       w.terminate();
@@ -87,7 +133,8 @@ export async function runShared(prog, start, srv) {
   }
   if (!w) w = await newWorker(srv.workerUrl);
   if (prog.ended) {
-    srv.idle.push(w);
+    if (start.x86) parkX86(srv, w);
+    else srv.idle.push(w);
     return;
   }
   w.prog = prog;
@@ -101,19 +148,133 @@ export async function runShared(prog, start, srv) {
       },
       () => {},
     ); // a spare for the next program
+  // X86-M5: the x86 program and its forks share one count of live forks (x86-worker.js MAX_KIDS)
+  if (start.x86 && !start.live) start.live = new SharedArrayBuffer(4);
   w.postMessage({ ...start, sab });
   watchStart(prog, w, srv);
+  return serve(prog, prog, sab, srv);
+}
+
+/** X86-M5: a fork of an x86 program (message { type: 'fork', s, pid } of its Worker): the child's machine runs from the
+ *  snapshot `s` in a Worker of its own, its calls going to its own stub (pid), which forked already and connects again. */
+export async function runKid(prog, m, srv) {
+  const t0 = performance.timeOrigin + performance.now();
+  let made = 0;
+  const live = new Int32Array(prog.start.live),
+    sab = new SharedArrayBuffer(HDR + BUFSZ);
+  let w = null;
+  const kid = {
+    closes: 0,
+    ended: false,
+    wake: null,
+    counted: true, // one place in the live count (x86-worker.js MAX_KIDS) until free()
+    exitSent: false,
+    closeFd() {},
+    onMessage(x) {
+      if (x && x.type === 'forkprof') forkProf(srv, x, t0, made, w);
+      else if (x && x.type === 'fork') runKid(prog, x, srv);
+      else if (x && x.type === 'done') kid.ended ? kid.release(x) : kid.end(x);
+    },
+    onGone() {
+      kid.end({ code: 134 });
+    },
+    // the page owns the count: once per child, at its exit_group (before its parent's wait4 can return) or at any end
+    free() {
+      if (!kid.counted) return;
+      kid.counted = false;
+      Atomics.sub(live, 0, 1);
+      Atomics.notify(live, 0);
+    },
+    end(x) {
+      if (kid.ended) return;
+      kid.ended = true;
+      kid.free();
+      // died before its exit_group (Worker error, trap, terminated): end its stub, which must not wait forever
+      if (!kid.exitSent) prog.kid(m.pid).then((l) => l && l.call(231, [x.code || 134], null, 0));
+      if (prog.kidRun?.get(m.pid) === kid) prog.kidRun.delete(m.pid);
+      kid.wake?.();
+      // after its exit_group its stub goes first: its Worker's 'done' comes just after (then the Worker is kept), 2 s at most
+      if (kid.exitSent && x.type !== 'done') kid.t = setTimeout(() => kid.release({}), 2000);
+      else kid.release(x);
+    },
+    released: false,
+    t: 0,
+    // ended by itself (its last message): its Worker, x86jit loaded, is the next fork's
+    release(x) {
+      if (kid.released || !w) return;
+      kid.released = true;
+      clearTimeout(kid.t);
+      if (x.type === 'done' && !x.dead) parkX86(srv, w);
+      else
+        try {
+          w.terminate();
+        } catch {}
+    },
+  };
+  (prog.kidRun ||= new Map()).set(m.pid, kid);
+  try {
+    w = await x86Worker(srv, true);
+    made = performance.timeOrigin + performance.now();
+  } catch (err) {
+    return kid.end({ code: 134 });
+  }
+  if (kid.ended) return parkX86(srv, w); // its stub went before it had a Worker
+  w.prog = kid;
+  const { base, size } = prog.start,
+    s = m.s;
+  w.postMessage({ x86: true, fork: s, pid: m.pid, base, size, live: prog.start.live, sab }, [
+    s.cpu.buffer,
+    ...s.parts.map((p) => p.bytes.buffer),
+  ]);
+  return serve(prog, kid, sab, srv);
+}
+
+/** X86-FORK-POOL: sums where the forks' time went (ms; window = the child's Wasm memory, bytes), for window.__uk.inkwasi.fork.
+ *  copy: the parent's snapshot; post: parent -> page; worker: page asks a Worker -> it exists; start: -> its module is loaded
+ *  (from its own start); wait: Worker made -> it has the snapshot; restore: window + copy; run: the child's machine to its exit. */
+function forkProf(srv, x, t0, made, w) {
+  const f = (srv.stats.fork ||= {
+    n: 0,
+    copy: 0,
+    post: 0,
+    worker: 0,
+    start: 0,
+    wait: 0,
+    restore: 0,
+    run: 0,
+    jit: 0,
+    window: 0,
+    reused: 0,
+  });
+  f.n++;
+  if (x.uses > 1) f.reused++;
+  f.copy += x.snap;
+  f.post += x.sent ? t0 - x.sent : 0;
+  f.worker += made - t0;
+  f.start += x.uses > 1 ? 0 : x.loaded - x.born;
+  f.wait += x.recv - made;
+  f.restore += x.restored - x.recv;
+  f.run += x.end - x.restored;
+  f.jit += x.jitMs || 0;
+  f.window = x.mem;
+}
+
+/** Answers the calls of one Worker (`who`: the program itself or a fork of it) until `who` ends. */
+async function serve(prog, who, sab, srv) {
+  const ctl = new Int32Array(sab, 0, 8),
+    f64 = new Float64Array(sab, 32, 7),
+    data = new Uint8Array(sab, HDR);
   // BRIDGE-IO (opt-in, srv.opts.prof): host side counters per call kind: worker -> host wake, copy in, guest round trip (vsock, stub, kernel), copy out
   const ts = new Float64Array(sab, 88, 5),
-    HP = srv.opts.prof ? (prog.hio = { ops: {}, wake: 0 }) : null,
+    HP = srv.opts.prof && who === prog ? (prog.hio = { ops: {}, wake: 0 }) : null,
     epoch = () => performance.timeOrigin + performance.now();
   for (;;) {
     // answer the program's calls; the worker sleeps in Atomics.wait meanwhile. WAKE-MESSAGE: it wakes this page with a message, not with
     // Atomics.waitAsync, which made every call of a program 2.4 times as long in WebKit (0.57 ms against 0.24, tests/call-cost.mjs)
     // CALL-LESS: a call seen here before the message of a close that came first waits for that message
-    if (Atomics.load(ctl, 0) !== 1 || ctl[7] !== prog.closes) {
-      await new Promise((f) => (prog.wake = f));
-      if (prog.ended) return;
+    if (Atomics.load(ctl, 0) !== 1 || ctl[7] !== who.closes) {
+      await new Promise((f) => (who.wake = f));
+      if (who.ended) return;
       continue;
     }
     const h0 = HP ? performance.now() : 0,
@@ -122,6 +283,10 @@ export async function runShared(prog, start, srv) {
       nr = ctl[2],
       outLen = Math.min(ctl[3], BUFSZ),
       dl = ctl[4];
+    if (nr === 231 && who !== prog) {
+      who.exitSent = true;
+      who.free();
+    }
     const a = Array.from(f64.subarray(0, 6)),
       d = dl ? data.slice(0, dl) : null;
     const h1 = HP ? performance.now() : 0;
@@ -129,8 +294,11 @@ export async function runShared(prog, start, srv) {
     const rep = await prog.request(to, nr, a, d, outLen);
     prog.step = 'answered ' + nr;
     const h2 = HP ? performance.now() : 0;
-    if (rep.gone) ctl[5] = 1;
-    else {
+    if (who !== prog && who.ended) return; // a fork's Worker is gone already
+    if (rep.gone) {
+      ctl[5] = 1;
+      who.onGone?.();
+    } else {
       ctl[5] = 0;
       f64[6] = rep.r;
       const n = rep.out ? Math.min(rep.out.length, BUFSZ) : 0;

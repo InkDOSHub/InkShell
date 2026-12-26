@@ -648,3 +648,73 @@ Sources:
 - [WebKit bug 284752](https://bugs.webkit.org/show_bug.cgi?id=284752)
 - [V8 wasm code caching](https://v8.dev/blog/wasm-code-caching)
 - [Mozilla bug 1860808](https://bugzilla.mozilla.org/show_bug.cgi?id=1860808)
+
+## JIT2-WHERE: where today's engine spends its warm time (25/12)
+Measure only. The counts come from the counting engine (`tools/jit2/stats/`, jit-build run
+[51847898384](https://github.com/InkDOSHub/InkShell/actions/runs/51847898384), sha256 f0f34d09…). Time split and
+jump cost come from today's engine (`vendor/unkernel-jit2`, 8c60aa6+9p cd3027f4cdfa). Every number below is from
+jit2-where.yml run [51852236832](https://github.com/InkDOSHub/InkShell/actions/runs/51852236832): Node 24 on x86-64,
+median of 3, size 3 minus size 1 (warm only). Programs: the sh loop, gzip (control), python3, and GBA (mGBA libretro
+core running a pinned homebrew ROM). Tools: `tests/jit-split/hops.sh`, `prof.sh`, `jumpcost.sh`.
+
+**Time split** (share of warm time, from cpu-prof samples):
+
+| | sh | gz | py | gb |
+|---|---|---|---|---|
+| compiled guest code | 97.3% | 98.5% | 98.0% | 96.7% |
+| kw_run + interpreter | 1.2% | 0.9% | 0.7% | 1.4% |
+| compile | 0.3% | 0.1% | 0.4% | 0.4% |
+| rest (kernel, V8, GC, JS) | 1.2% | 0.6% | 1.4% | 1.2% |
+
+Almost all the time is inside compiled modules. A gain has to come from what that code does, not from the dispatcher,
+the compiler or the kernel.
+
+**Events per 1000 guest instructions** (smaller is better):
+
+| | sh | gz | py | gb |
+|---|---|---|---|---|
+| jumps to another module (chained) | 21.4 | 5.7 | 22.2 | 9.0 |
+| … left by RET | 6.31 | 0.39 | 10.19 | 2.71 |
+| … left by BR + BLR | 1.18 | 0.00 | 6.18 | 2.81 |
+| … left by BL | 2.78 | 0.13 | 1.94 | 0.67 |
+| … left by B, B.cond, CBZ/TBZ | 1.65 | 0.32 | 1.94 | 0.24 |
+| … side branches taken, left | 7.71 | 4.46 | 2.99 | 2.89 |
+| … left from a self-loop module | 2.65 | 0.82 | 0.18 | 0.39 |
+| … left from a full region (16 blocks) | 3.26 | 1.71 | 8.31 | 1.23 |
+| jumps that stay in the module (terminators) | 58.9 | 30.7 | 38.0 | 50.8 |
+| side branches taken, stayed | 60.4 | 99.1 | 21.6 | 34.9 |
+| SoftTLB checks (read + write) | 211.5 | 231.5 | 244.4 | 194.5 |
+
+RET, BR and BLR are counted when they run, so "left" here is runs minus stayed. Size 3 − size 1 can give small
+negatives (shown in the run log); they mean zero within noise.
+
+**Unit cost** (shape bench in today's engine, ns, smaller is better):
+
+| | 8 blocks (one module) | 64 blocks | 512 blocks |
+|---|---|---|---|
+| per taken jump, ALU block | 7.3 | 7.5 | 11.2 |
+| per taken jump, load block | 2.7 | 10.7 | 16.4 |
+| per load (TLB check + load), from the fall-through rows (1 load in 5 instructions) | 0.79 | 0.92 | 1.68 |
+
+**Ceilings** (ns saved per 1000 guest instructions, at most, if the event became free; larger is better). These are
+upper bounds: counted events times 7.5–16.4 ns per jump between modules (the 64- and 512-block rows, more blocks
+than one region holds), or times 0.79–1.68 ns per load for the SoftTLB row.
+
+| candidate | removes | sh | gz | py | gb | adds hot code? |
+|---|---|---|---|---|---|---|
+| RET shadow stack | RET leaving a module | 47–103 | 3–6 | 76–167 | 20–44 | yes, a push at every BL |
+| BR/BLR inline cache | BR/BLR leaving a module | 9–19 | 0 | 46–101 | 21–46 | yes, a compare at every BR/BLR |
+| self-loop entry and exit | ×2 the self-loop exits | 40–87 | 12–27 | 3–6 | 6–13 | small |
+| bigger regions (16 → 32 blocks) | exits from a full region | 24–53 | 13–28 | 62–136 | 9–20 | **no**, compile time only |
+| page-chunked loop versioning / anon fast region | part of each SoftTLB check | below 167–355 | below 183–389 | below 193–411 | below 154–327 | yes, a second code path |
+
+The SoftTLB row is the largest bound, but it prices the whole load, and the load stays. Only the check's share
+(about 22 wasm ops of it) can go, and either design adds a second hot path. The RET shadow stack has the largest jump
+ceiling, but it adds a push to every BL. That push runs 3–18 times per 1000 instructions (all BLs), against the 0.4–10
+RET exits it removes.
+
+**Next patch: bigger regions** (raise the region cap from 16 blocks so hot code that leaves through a full region stays
+in one module). It is the largest ceiling that adds no hot code (python3 62–136 ns per 1000 instructions), it costs
+only compile time (0.1–0.4% of warm time today), and it sets up the RET shadow stack and the BR/BLR cache, because
+more callers and callees then sit in the same module. Measure: the same three tools, with hops' "left: full region"
+row as the test that must fall.
