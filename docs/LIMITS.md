@@ -221,3 +221,7 @@ A lap: write 200 MB in ~, sha256sum it (BusyBox and WebAssembly), `memtest` 90% 
   shared memory (no start message) saved little: per short WebAssembly program, WebKit 4.85 -> 4.51 ms (-7%), Chromium 3.86 ->
   3.96 ms (noise) (lower = better) [CI A/B, short-progs 51949247672]. Inside the Worker the instance was ready (0.14 ms instead
   of 0.5-1.0), but the wake costs its own thread switch and the other starts got slower. Parked on branch `claude/wasm-spare-1798288627`.
+- Added 26/12, fixed 26/12 (TAR-ZST): `tar xf FILE.tar.zst` (also `.tzst`, `--zstd`, or any file that starts as zstd does, such
+  as a `.deb`'s `data.tar.zst`) works when the catalog `zstd` is installed (`apk add zstd`): it unpacks for BusyBox tar, as
+  `zstd -dc FILE | tar x`. Before, it went to the catalog `bsdtar`, which cannot run the `zstd -d -qq` program it needs ("Can't
+  initialize filter", owner's iPad). Without the catalog `zstd`, or for creating (`cf`) and other options, bsdtar still gets it [CI, host-tools].

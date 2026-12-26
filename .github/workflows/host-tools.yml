@@ -4,7 +4,7 @@ name: HOST-TOOLS InkShell tools on the runner (no browser)
 #   apk-opts: APK-OPTS the apk wrapper's options for catalog names (simulate, root, info -e/-L) and Ctrl+C
 #   mac-small: MAC-SMALL osascript, caffeinate, shasum -c and tar
 #   keep-file: KEEP-FILE plutil, defaults, textutil and sips never lose the user's file
-#   tar-gz: TAR-GZ the catalog gzip unpacks for tar
+#   tar-gz: TAR-GZ the catalog gzip unpacks for tar (TAR-XZ: xz, TAR-ZST: zstd)
 #   ping-args: PING-ARGS ping HOST -c 3, servers that close the connection, -w
 #   wget-keep: WGET-KEEP wget continues a dropped download, never an older file
 #   bench-stop: BENCH-STOP Ctrl+C stops bench, xbench, realbench and memtest; a failed program is not a fast one
@@ -78,7 +78,7 @@ jobs:
       run: node tests/keep-file.mjs
     - name: 'tar-gz: step'
       if: ${{ !cancelled() }}
-      run: busybox | head -n 1 || { sudo apt-get update -q; sudo apt-get install -y -q busybox; }
+      run: busybox | head -n 1 && zstd --version || { sudo apt-get update -q; sudo apt-get install -y -q busybox zstd; }
     - name: 'tar-gz: step'
       if: ${{ !cancelled() }}
       run: node tests/tar-gz.mjs

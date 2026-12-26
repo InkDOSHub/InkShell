@@ -165,22 +165,25 @@ STUB
 cat > /usr/local/sbin/tar <<'STUB'
 #!/bin/busybox sh
 w=; [ -z "$INKSOC_WASM_TAR" ] || w=1
-for a; do case $a in --format*|--zstd|-a|--auto-compress|--options*|*.zip|*.7z|*.iso|*.rar|*.cpio|*.zst|*.tzst|*.xar|*.cab|*.lha) w=1 ;; esac; done
+zs=; for a; do case $a in --format*|-a|--auto-compress|--options*|*.zip|*.7z|*.iso|*.rar|*.cpio|*.xar|*.cab|*.lha) w=1 ;; --zstd|*.zst|*.tzst) zs=1 ;; esac; done
 if [ -n "$w" ]; then for t in /usr/local/bin/bsdtar /usr/local/bin/tar; do [ -x $t ] && exec $t "$@"; done; fi
 # TAR-NATIVE: Alpine's GNU tar, when it was installed (apk add --native tar): /bin/tar is a link only for BusyBox
 for t in /usr/bin/tar /bin/tar; do [ -x $t ] && [ ! -L $t ] && exec $t "$@"; done
 # TAR-GZ: the catalog gzip, when installed, unpacks for BusyBox tar (x and t only): 2 to 7 times faster from 0.5 MB on.
 # TAR-XZ: the catalog xz (5.8.1, preinstalled) unpacks every .xz for it, at any size: BusyBox's own unxz, built for aarch64,
 # has only the ARM BCJ filters, so an .xz made with the x86 filter (7-Zip's 7z2501-linux-x64.tar.xz) was "corrupted data".
-# Only the usual options; anything else, and small .gz files, go to BusyBox as they are.
+# TAR-ZST: the catalog zstd, when installed, unpacks .zst/.tzst/--zstd (or a file starting with zstd's magic) the same way:
+# bsdtar (WebAssembly) cannot run "zstd -d -qq" for its filter, so `tar xf data.tar.zst` failed (a .deb's data part).
+# Only the usual options; anything else, and small .gz files, go to BusyBox as they are (a .zst to bsdtar, as before).
 gz() {
-  n=$# first=1 op= z= J= f=- want=
+  n=$# first=1 op= z= J= Z= f=- want=
   while [ $n -gt 0 ]; do
     a=$1; shift; n=$((n - 1))
     if [ "$want" = f ]; then f=$a want=; continue; fi
     if [ "$want" ]; then want=; set -- "$@" "$a"; continue; fi
     case $a in
       --strip-components=*) set -- "$@" "$a"; first=; continue ;;
+      --zstd) Z=1; continue ;;
       --*|-) return ;;
       -*) l=${a#-} ;;
       *) [ "$first" ] || { set -- "$@" "$a"; continue; }; l=$a ;;
@@ -191,19 +194,22 @@ gz() {
     k=; while [ "$l" ]; do c=${l%"${l#?}"}; l=${l#?}; case $c in z) z=1 ;; J) J=1 ;; f) ;; *) k=$k$c ;; esac; done
     [ -z "$k" ] || set -- "$@" "-$k"
   done
-  [ "$op" ] && [ -z "$want" ] && [ -z "$z$J" -o "$z" != "$J" ] || return
-  if [ "$f" = - ]; then [ "$z$J" ] || return
+  k=$z$J$Z
+  [ "$op" ] && [ -z "$want" ] && [ ${#k} -le 1 ] || return
+  if [ "$f" = - ]; then [ "$k" ] || return
   else
     case $f in -*) return ;; esac
     [ -f "$f" ] || return
     m=$(/bin/busybox head -c 6 "$f" | /bin/busybox od -An -tx1 | /bin/busybox tr -d ' \n')
-    # no z or J: an xz file by its first bytes, whatever its name (BusyBox would read it itself); a .gz file by its name only
-    if [ -z "$z$J" ]; then case $m in fd377a585a00) J=1 ;; *) case $f in *.gz|*.tgz) z=1 ;; esac ;; esac; fi
+    # no z, J or --zstd: an xz or zstd file by its first bytes, whatever its name; a .gz file by its name only
+    if [ -z "$k" ]; then case $m in fd377a585a00) J=1 ;; 28b52ffd*) Z=1 ;; *) case $f in *.gz|*.tgz) z=1 ;; esac ;; esac; fi
     if [ "$J" ]; then [ "$m" = fd377a585a00 ] || return
+    elif [ "$Z" ]; then case $m in 28b52ffd*) ;; *) return ;; esac
     else [ "$z" ] && [ "$(/bin/busybox stat -Lc %s "$f")" -ge 100000 ] && [ "${m%"${m#????}"}" = 1f8b ] || return
     fi
   fi
   if [ "$J" ]; then [ -x /usr/local/bin/xz ] && [ -e /run/inksoc-wasi-up ] || return; u=/usr/local/bin/xz
+  elif [ "$Z" ]; then [ -x /usr/local/bin/zstd ] && [ -e /run/inksoc-wasi-up ] || return; u=/usr/local/bin/zstd
   else [ -x /usr/local/bin/gzip ] || return; u=/usr/local/bin/gzip
   fi
   set -o pipefail
@@ -212,6 +218,8 @@ gz() {
   exit $r
 }
 [ -z "$1" ] || gz "$@"
+# TAR-ZST: a .zst that gz() did not take (no catalog zstd, other options): bsdtar, as before
+if [ -n "$zs" ]; then for t in /usr/local/bin/bsdtar /usr/local/bin/tar; do [ -x $t ] && exec $t "$@"; done; fi
 exec /bin/busybox tar "$@"
 STUB
 chmod 755 /usr/local/sbin/inksoc-fast /usr/local/sbin/inksoc-fast-install /usr/local/sbin/tar
