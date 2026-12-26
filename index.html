@@ -1,21 +1,21 @@
 <!doctype html>
 <html lang="en">
-<head><script src="/assets/endereco.js?v=2"></script><script src="/assets/inkos-bridge.js?v=1"></script>
+<head><script src="hub/inkos-bridge.js?v=1"></script><!-- SEC6: the Hub bar files are copied into hub/ (own origin; no files from other origins) -->
 <meta charset="utf-8">
 <meta name="inkshell-release" content="1.0 beta 1"><!-- item BETA-1: the name people see; app.js?v= stays the build
   number the update check compares -->
 <meta name="viewport"
   content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<link rel="icon" type="image/svg+xml" href="/assets/icones-inkdos/terminal.svg?v=3">
-<link rel="apple-touch-icon" sizes="180x180" href="/assets/icones-app/terminal-180.png?v=1"><!-- APP-ICONS: its own
+<link rel="icon" type="image/svg+xml" href="hub/terminal.svg?v=3">
+<link rel="apple-touch-icon" sizes="180x180" href="hub/terminal-180.png?v=1"><!-- APP-ICONS: its own
   Home Screen icon, not the Hub's. No manifest link: WebKit fetches it from the network on every load (boot4g: the
   page must download nothing) -->
 <meta name="apple-mobile-web-app-title" content="Terminal">
 <title>Alpine Linux · InkDOS Hub</title>
-<script src="/assets/tema.js?v=1"></script>
-<link rel="stylesheet" href="/assets/barra.css?v=5">
-<script src="/assets/barra.js?v=5" defer></script>
-<script src="/assets/icones.js?v=2" defer></script>
+<script src="hub/tema.js?v=1"></script>
+<link rel="stylesheet" href="hub/barra.css?v=5">
+<script src="hub/barra.js?v=5" defer></script>
+<script src="hub/icones.js?v=2" defer></script>
 <link rel="stylesheet" href="vendor/xterm.css?v=1">
 <!-- The page's own style, after the Hub's bar and xterm.css: it changes some of their rules. -->
 <link rel="stylesheet" href="app/terminal.css?v=1">
@@ -24,8 +24,8 @@
 </head>
 <body class="ink-app">
 <header class="ink-bar">
-  <a class="ink-home" href="/" data-icone="voltar">InkDOS Hub</a>
-  <span class="ink-title"><img src="/assets/icones-inkdos/terminal.svg?v=3" alt=""
+  <a class="ink-home" href="https://hub.inkdos.workers.dev/" data-icone="voltar">InkDOS Hub</a>
+  <span class="ink-title"><img src="hub/terminal.svg?v=3" alt=""
     style="width:22px;height:22px;vertical-align:-5px;margin-right:6px">Alpine Linux</span>
   <button class="ink-btn" id="down" type="button">Files</button>
   <button class="ink-btn" id="exp" type="button">Export (Linux → this device)</button>
