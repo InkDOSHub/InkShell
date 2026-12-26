@@ -1,0 +1,19 @@
+# One-off probe (W11, steamcmd regression after #994): upload the runner's glibc and C++ runtime so the x86jit run can
+# be reproduced locally with the same libraries. Runs only on its own branch; not meant for main.
+name: libc-probe
+on:
+  push:
+    branches: ['claude/libc-probe-*']
+    paths: ['.github/workflows/libc-probe.yml']
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: |
+          mkdir out
+          cp -L /lib/x86_64-linux-gnu/libc.so.6 /lib64/ld-linux-x86-64.so.2 /lib/x86_64-linux-gnu/libm.so.6 /lib/x86_64-linux-gnu/libstdc++.so.6 /lib/x86_64-linux-gnu/libgcc_s.so.1 out/
+          dpkg -l libc6 libstdc++6 libgcc-s1 | tee out/dpkg.txt
+          sha256sum out/* | tee out/sha256.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: runner-libc, path: out }
