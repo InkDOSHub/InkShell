@@ -8,7 +8,7 @@
 // the guest Linux's. Messages: 'up', 'call' (a call waits), { type: 'done', code }. X86-M5: fork posts { type: 'fork', s, pid }
 // (the used memory and CPU state, x86jit forkSnapshot); the page starts the child in another of these Workers ({ fork: s }).
 import { makeMachine, loadElf, elfInterp, run, restoreFork, resetCaches } from './x86jit/core.mjs?v=9';
-import { remoteBackend } from './x86jit/remote.mjs?v=6';
+import { remoteBackend } from './x86jit/remote.mjs?v=7';
 
 const node =
   typeof process !== 'undefined' && !!(process.versions && process.versions.node) && typeof self === 'undefined';
