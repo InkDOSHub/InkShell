@@ -228,3 +228,7 @@ A lap: write 200 MB in ~, sha256sum it (BusyBox and WebAssembly), `memtest` 90% 
   beside musl: `+login anonymous +app_update 1007` installed 107 MB in 32 s on the owner's iPad, 18 s on a native arm64
   runner [CI steamcmd-arm64 51947874712]. Alpine's own glibc shim (`gcompat`) cannot run it: `pthread_rwlockattr_setkind_np:
   symbol not found`. steamcmd also tries ports 27018-27023, which the relay does not carry; it works without them (443 CMs).
+- Added 26/12, fixed 26/12 (TAR-ZST): `tar xf FILE.tar.zst` (also `.tzst`, `--zstd`, or any file that starts as zstd does, such
+  as a `.deb`'s `data.tar.zst`) works when the catalog `zstd` is installed (`apk add zstd`): it unpacks for BusyBox tar, as
+  `zstd -dc FILE | tar x`. Before, it went to the catalog `bsdtar`, which cannot run the `zstd -d -qq` program it needs ("Can't
+  initialize filter", owner's iPad). Without the catalog `zstd`, or for creating (`cf`) and other options, bsdtar still gets it [CI, host-tools].
