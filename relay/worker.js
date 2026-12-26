@@ -48,6 +48,10 @@ const MAX_OPENS = 300; // R3: CONNECTs per minute per WebSocket session (fixed w
 const OPEN_WINDOW_MS = 60000;
 const TOKEN_TTL = 600; // R4: seconds a relay token from POST /token is valid (a shorter `ttl` may be asked, min 5)
 const SITEVERIFY = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
+// SEC-DNS (external audit, 26/12): blockedHost reads only the text, so a name that resolves to a private address (127.0.0.1.nip.io)
+// reached connect(), and on a refusal went to a public relay, which resolved it to its own loopback. Every name is now resolved here
+// first (A and AAAA over DNS-over-HTTPS, once per session) and refused when an answer is private or there is no answer.
+const DOH = 'https://cloudflare-dns.com/dns-query';
 
 // Wisp close reasons
 const R_UNSPEC = 0x01,
@@ -76,6 +80,18 @@ function privateV4(a, b) {
     (a === 192 && b === 0) ||
     a >= 224
   );
+}
+// SEC-DNS (second review): the name as a resolver reads it, so a lock checks what is reached: IDNA and WHATWG URL rules
+// ('127。0。0。1', fullwidth digits and 'ⓛocalhost' become 127.0.0.1 and localhost; '2130706433' becomes 127.0.0.1), lowercase, no
+// trailing dot. null = refuse: characters a host cannot have ('evil.com@127.0.0.1' would read as 127.0.0.1), or no valid name.
+export function normHost(h) {
+  if (!h || /[\/@#?\\%\s]/.test(h)) return null;
+  if (h.includes(':')) return h.toLowerCase(); // an IPv6 literal: blockedHost reads it
+  try {
+    return new URL('http://' + h + '/').hostname.replace(/\.$/, '') || null;
+  } catch (e) {
+    return null;
+  }
 }
 // true = refuse: private/loopback/link-local/CGNAT literals, localhost and internal names, odd numeric spellings
 export function blockedHost(h) {
@@ -107,6 +123,29 @@ export function blockedHost(h) {
   // numeric-looking names that some resolvers read as an IPv4 (2130706433, 0x7f.1, 017700000001)
   if (/^[0-9a-fx.]+$/.test(h) && /^(0x[0-9a-f]+|\d+)(\.(0x[0-9a-f]+|\d+))*$/.test(h)) return true;
   return false;
+}
+
+// SEC-DNS: the address to use when the name has an A or AAAA answer and every address is public (blockedHost's private, loopback,
+// link-local, CGNAT and IPv6 checks; a CNAME counts by the addresses it ends at); null for a private address, no answer, or a resolver
+// that does not answer (closed, not open, on doubt). The caller connects to this address, not the name: a second lookup by connect()
+// or a public relay could answer differently (DNS rebinding). Plain TCP, so TLS and its SNI travel inside the stream unchanged.
+export async function publicName(host) {
+  const ask = async (type) => {
+    const r = await fetch(`${DOH}?name=${encodeURIComponent(host)}&type=${type}`, {
+      headers: { accept: 'application/dns-json' },
+    });
+    const j = await r.json();
+    return j.Status === 0
+      ? (j.Answer || []).filter((a) => a.type === (type === 'A' ? 1 : 28)).map((a) => String(a.data))
+      : [];
+  };
+  try {
+    const [v4, v6] = await Promise.all([ask('A'), ask('AAAA')]);
+    const ips = [...v4, ...v6];
+    return ips.length > 0 && !ips.some((ip) => blockedHost(ip)) ? ips[0] : null;
+  } catch (e) {
+    return null;
+  }
 }
 
 const pkt = (type, id, payload) => {
@@ -299,6 +338,7 @@ function session(ws, legs, onlyHosts) {
   const budget = { spent: 0 }; // NET-REGRESS: outgoing requests in this session
   const upstream = publicRelays(budget);
   const unreachable = new Set(); // hosts whose connect() was refused in this session: the next stream skips it, which saves one connection
+  const dnsOk = new Map(); // SEC-DNS: name -> promise of its checked address (null = refuse), once per session
   const killAll = () => {
     for (const s of streams.values()) s.kill();
     streams.clear();
@@ -338,10 +378,38 @@ function session(ws, legs, onlyHosts) {
       return close(id, R_INVALID);
     }
     if (kind !== 1) return close(id, R_BLOCKED); // TCP only
+    host = normHost(host); // SEC-DNS: every lock, DoH, connect() and a public relay get the same normalized name
+    if (!host) return close(id, R_BLOCKED);
     if (!port || !ALLOWED_PORTS.has(port) || BAD_PORTS.has(port) || blockedHost(host)) return close(id, R_BLOCKED);
     if (onlyHosts && !onlyHosts.has(host.toLowerCase().replace(/\.$/, ''))) return close(id, R_BLOCKED); // CI test Worker only
     if (streams.size >= MAX_STREAMS) return close(id, R_THROTTLED);
+    if (/^[\d.]+$/.test(host) || host.includes(':')) return start(id, host, port); // an IP literal: blockedHost decided
 
+    // SEC-DNS: a name waits for its addresses; the stream keeps what the client sends meanwhile
+    const held = [],
+      wait = { write: (u8) => held.push(u8.slice()), kill() {} };
+    streams.set(id, wait);
+    let ok = dnsOk.get(host.toLowerCase());
+    if (!ok) {
+      budget.spent += 2;
+      dnsOk.set(host.toLowerCase(), (ok = publicName(host)));
+    }
+    ok.then((ip) => {
+      if (streams.get(id) !== wait) return; // the client closed it meanwhile
+      streams.delete(id);
+      if (!ip) return close(id, R_BLOCKED);
+      start(id, ip, port); // the checked address, never the name again (anti-rebinding)
+      const s = streams.get(id);
+      if (s) for (const u8 of held) s.write(u8);
+    });
+  }
+
+  function start(id, host, port) {
+    // a public relay gets this host (normalized, or the checked address), never the client's own bytes: Wisp CONNECT = TCP, port LE, host
+    const name = new TextEncoder().encode(host),
+      p = new Uint8Array(3 + name.length);
+    p.set([1, port & 255, port >> 8]);
+    p.set(name, 3);
     if (unreachable.has(host)) {
       const s = { write() {}, kill() {} };
       streams.set(id, s);
@@ -556,7 +624,8 @@ function publicRelays(budget = { spent: 0 }) {
 // Opens a WebSocket to a public relay; this Worker is its Wisp client. Resolves when the relay says how much it takes (CONTINUE
 // on stream 0). `gone` is called once when the link can no longer be used.
 async function openLink(url, gone) {
-  const asked = fetch(url, { headers: { Upgrade: 'websocket', Origin: 'https://inkdoshub.github.io' } });
+  // the terminal's own origin (SEC6); measured 26/12: anura and mercurywork accept it (they accepted any Origin, even evil.example)
+  const asked = fetch(url, { headers: { Upgrade: 'websocket', Origin: 'https://inkterminal.github.io' } });
   let r;
   try {
     r = await within(FALLBACK_MS, asked);
