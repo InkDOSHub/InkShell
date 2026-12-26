@@ -29,6 +29,7 @@ if [ -n "$D" ]; then
   cp "$D/usr/lib/inksoc/inkfast" /usr/lib/inksoc/inkfast && chmod 755 /usr/lib/inksoc/inkfast # FAST-DISPATCH
   cp "$D/usr/lib/inksoc/dash.wasm" /usr/lib/inksoc/dash.wasm # item SH-DEFAULT: dash, shipped here so /bin/sh needs no network
   cmp -s "$D/usr/lib/inksoc/libkwfast.so" /usr/lib/inksoc/libkwfast.so || cp "$D/usr/lib/inksoc/libkwfast.so" /usr/lib/inksoc/libkwfast.so # VK-MEMCMP (profile LD_PRELOAD)
+  mkdir -p /usr/lib/inksoc/x86 && { cmp -s "$D/usr/lib/inksoc/x86/libinkglibc.so" /usr/lib/inksoc/x86/libinkglibc.so || cp "$D/usr/lib/inksoc/x86/libinkglibc.so" /usr/lib/inksoc/x86/libinkglibc.so; } # X86-GLIBC: what gcompat lacks (x86run)
   chmod 755 /usr/local/libexec/inksoc-curl-first /usr/local/libexec/inksoc-first-use /usr/local/libexec/inkvideo-webcodecs /usr/local/libexec/clang-driver /usr/local/libexec/inksoc-tls /usr/local/sbin/inksoc-uk-setup /usr/lib/inksoc/inkwasi
 fi
 # item STALE-DASH: "apk add dash" used to put a copy in /usr/local/bin, before /usr/bin on PATH, so a device kept that first build

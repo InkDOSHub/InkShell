@@ -34,7 +34,10 @@ function glibc(remote, root, want, env, pre) {
   const gc = `${root}/lib/libgcompat.so.0`,
     musl = remote.readFile(`${root}/lib/ld-musl-x86_64.so.1`);
   if (!(musl instanceof Uint8Array) || !(remote.readFile(gc) instanceof Uint8Array)) return null;
-  const all = pre ? `${gc}:${pre}` : gc;
+  // what gcompat lacks (pthread_attr_setaffinity_np for 7zz): InkShell's own small x86-64 library, from the overlay
+  const shim = '/usr/lib/inksoc/x86/libinkglibc.so',
+    gcs = remote.readFile(shim) instanceof Uint8Array ? `${gc}:${shim}` : gc,
+    all = pre ? `${gcs}:${pre}` : gcs;
   remote.envSwap = new Map([[`LD_PRELOAD=${all}`, env.LD_PRELOAD == null ? null : `LD_PRELOAD=${env.LD_PRELOAD}`]]);
   return [musl, all];
 }
