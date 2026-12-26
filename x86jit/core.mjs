@@ -40,6 +40,7 @@ export function run(
     merge = +(globalThis.process?.env?.MERGE ?? 4096),
     maxMerge = +(globalThis.process?.env?.MAXM ?? 256),
     log = () => {},
+    watch = null, // X86-STEAM-RIP: called with each block start; 'exit' stops the run (run-node MAXRSS)
   } = {},
 ) {
   setM1Only(jitOps === 'm1');
@@ -70,6 +71,7 @@ export function run(
   while (m.exited === null) {
     const rip = q[16],
       region = where.get(rip);
+    if (watch && watch(rip) === 'exit') break;
     if (region) {
       if (stats) {
         stats.entries++;

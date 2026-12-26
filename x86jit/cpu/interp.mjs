@@ -106,10 +106,12 @@ export const xset = (m, o, v) => {
   }
 };
 
-// Run one basic block in the interpreter. Returns 'exit' or 'ok'.
+// Run one basic block in the interpreter. Returns 'exit' or 'ok'. X86-STEAM-RIP: a block also ends after 4096
+// instructions, so a jump into data (zeros decode as "add [rax],al" with no branch) comes back to the run loop.
 export function interpBlock(m) {
   const q = m.q;
-  for (;;) {
+  for (let n = 0; ; n++) {
+    if (n === 4096) return 'ok';
     const I = getIns(m, q[16]);
     m.icount++;
     if (m.steplog) {
