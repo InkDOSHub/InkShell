@@ -58,18 +58,37 @@ try {
   const n = await p.evaluate(async () => {
     const m = /import\('\.\/unkernel\.js\?v=(\d+)'\)/.exec(await (await fetch('app.js')).text());
     const mod = await import('./unkernel.js?v=' + m[1]);
+    const D = '[host] data disk: not attached persistently: ';
+    const PRIVR =
+      'OpfsUnavailableError: the browser refused OPFS (UnknownError: The operation failed for an unknown transient reason)';
     const err = new DOMException('The operation failed for an unknown transient reason (e.g. out of memory).', 'UnknownError');
     return {
       priv: mod.swapFailNotice(err, { quotaMB: 600, persisted: false }, 320),
       privNoQuota: mod.swapFailNotice(err, { persisted: true }, 320),
       big: mod.swapFailNotice(err, { quotaMB: 20000, persisted: true }, 320),
       other: mod.swapFailNotice(new Error('every swap slot is in use by other tabs'), { quotaMB: 600, persisted: false }, 320),
+      // PRIVATE-TAB-MSG: the iPhone private-tab line 2 (owner 26/12), and a normal-tab OPFS failure
+      dPriv: mod.dataLostNotice(D + PRIVR, { quotaMB: 600, persisted: false }, 320, false),
+      dTold: mod.dataLostNotice(D + PRIVR, { quotaMB: 600, persisted: false }, 320, true),
+      dBig: mod.dataLostNotice(D + PRIVR, { quotaMB: 20000, persisted: true }, 320, false),
+      dHeld: mod.dataLostNotice(D + 'OpfsUnavailableError: held by another page', { quotaMB: 600, persisted: false }, 320, false),
+      dFmt: mod.dataLostNotice(D + 'DataDiskFormatError: an unfinished copy', { quotaMB: 600, persisted: false }, 320, true),
     };
   });
   check(n.priv.priv && /private tab/.test(n.priv.text) && !/transient/.test(n.priv.text) && /320 MB/.test(n.priv.text), 'PRIV-DETECT: UnknownError + small quota = private-tab notice', JSON.stringify(n.priv));
   check(n.privNoQuota.priv, 'PRIV-DETECT: UnknownError + unknown quota = private-tab notice');
   check(!n.big.priv && /transient/.test(n.big.text) && /memory limited to 320 MB/.test(n.big.text), 'PRIV-DETECT: UnknownError with a big quota and persist() ok stays a plain message', JSON.stringify(n.big));
   check(!n.other.priv && /every swap slot/.test(n.other.text), 'PRIV-DETECT: other errors stay a plain message');
+  const reload = /reload this page/;
+  const dp = n.dPriv;
+  check(dp.priv && /^private tab\? .*open a normal tab$/.test(dp.text) && !reload.test(dp.text),
+    'PRIVATE-TAB-MSG: /data refused in a private tab = the private-tab line, not "reload"', JSON.stringify(dp));
+  check(n.dTold.priv && n.dTold.text === '', 'PRIVATE-TAB-MSG: private tab already told = nothing more', JSON.stringify(n.dTold));
+  check(!n.dBig.priv && reload.test(n.dBig.text) && /could not be opened yet/.test(n.dBig.text),
+    'PRIVATE-TAB-MSG: normal tab (big quota, persisted) keeps "close other tabs and reload"', JSON.stringify(n.dBig));
+  check(!n.dHeld.priv && reload.test(n.dHeld.text), 'PRIVATE-TAB-MSG: held by another page keeps "reload"', JSON.stringify(n.dHeld));
+  check(!n.dFmt.priv && /could not be read\. Nothing was deleted/.test(n.dFmt.text),
+    'PRIVATE-TAB-MSG: a format error keeps its own words', JSON.stringify(n.dFmt));
 } catch (e) { check(false, 'test ran', String(e && e.stack || e)); }
 const summary = '=== SUMMARY ===\n' + names.join('\n') + `\n${names.length - bad}/${names.length} passed ${tag}; boot ${up} ms; tail: ${tail.slice(-200)}`;
 console.log(summary);
