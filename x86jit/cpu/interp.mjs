@@ -451,11 +451,11 @@ function step4(m, I) {
     case 'nop':
     case 'cld':
       return;
+    case 'x87':
+      return x87(m, I);
     case 'cmpf':
     case 'ldmxcsr':
     case 'stmxcsr':
-    case 'x87':
-      return x87(m, I);
     case 'fxsave':
     case 'fxrstor':
       return fpstate(m, I);
