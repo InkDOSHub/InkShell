@@ -217,3 +217,7 @@ A lap: write 200 MB in ~, sha256sum it (BusyBox and WebAssembly), `memtest` 90% 
   0.78 -> 0.35 ms (Chromium) and 1.30 -> 0.75 ms (WebKit) over the shell loop, `apk --version` 43 -> 22 ms (Chromium) and 50 -> 37 ms
   (WebKit) [CI, short-progs 51945578472]. Memory bugs in programs inside Linux are easier to exploit; the page's own sandbox is the
   same. Settings > Your Linux > *ASLR* turns it on (at once and kept); `sysctl -w kernel.randomize_va_space=2` for one session.
+- Added 26/12, not doing (WASM-SPARE): keeping the next catalog program instantiated in the idle Worker and starting it through
+  shared memory (no start message) saved little: per short WebAssembly program, WebKit 4.85 -> 4.51 ms (-7%), Chromium 3.86 ->
+  3.96 ms (noise) (lower = better) [CI A/B, short-progs 51949247672]. Inside the Worker the instance was ready (0.14 ms instead
+  of 0.5-1.0), but the wake costs its own thread switch and the other starts got slower. Parked on branch `claude/wasm-spare-1798288627`.
