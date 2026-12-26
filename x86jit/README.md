@@ -19,6 +19,7 @@ Each file starts with 2-4 lines: what it does and where to look next.
 | `cpu/sse.mjs` | SSE/SSE2 in the interpreter |
 | `os/files.mjs` | in-memory file system, errno |
 | `os/fork.mjs` | fork snapshot / restore |
+| `os/threads.mjs` | pthreads as green threads: clone(THREAD), futex, switch, deadlock line |
 | `os/syscalls.mjs` | Linux syscalls (`doSyscall`) |
 | `jit/ops.mjs` | which ops the JIT compiles (`jitable`, `SIMD`) |
 | `jit/wasm.mjs` | wasm binary writer (LEB128, sections, opcodes) |
@@ -41,6 +42,7 @@ as one explicit context object, which is a code change, not a pure move, and nee
 | bad address, fault below 0x400000 | `cpu/machine.mjs` (lin), `cpu/consts.mjs` (BASE, window), `cpu/elf.mjs` (load bias) |
 | won't start, ld.so error, missing segment | `cpu/elf.mjs` (loadElf, elfInterp) |
 | ENOSYS or -errno where Linux succeeds | `os/syscalls.mjs` (doSyscall, sysBody*); files `os/files.mjs`; fork `os/fork.mjs` |
+| wrong output or a hang with threads; `x86run: deadlock` | `os/threads.mjs` (next = the switch, futex, cloneThread); test `tests/threads-x86.c` |
 | slow: recompiles, TLB misses | `core.mjs` run() (region choice), `jit/region.mjs` (tlbFill, jitProfile) |
 | libc picks an odd CPU path | `cpu/interp.mjs` cpuid (plain x86-64 + SSE2; highest leaf 1) |
 | Worker, file or pipe traffic in the page | `remote.mjs` and `../x86-worker.js` |

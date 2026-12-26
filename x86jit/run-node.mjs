@@ -53,7 +53,7 @@ if (process.env.PROFB) m.blockProf = new Map();
 if (process.env.TRACE) m.trace = [];
 if (process.env.STEPLOG) m.steplog = { n: +process.env.STEPLOG, out: [] };
 if (process.env.SYSLOG) m.syslog = (s) => console.error(s);
-loadElf(m, readFileSync(prog), [prog, ...args], []);
+loadElf(m, readFileSync(prog), [prog, ...args], [], process.env.INTERP ? readFileSync(process.env.INTERP) : undefined); // INTERP: dynamic ELF interpreter
 const t0 = performance.now();
 let st = {},
   err = null;

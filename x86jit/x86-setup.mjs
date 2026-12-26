@@ -106,6 +106,7 @@ const ZD = process.env.X86_7Z_DIR || '';
 const put = [
   ['/tmp/hello-dyn', 'x86jit/tests/bin/hello-dyn'],
   ['/tmp/sys-glibc', 'x86jit/tests/bin/sys-glibc'],
+  ['/tmp/threads-glibc', 'x86jit/tests/bin/threads-glibc'],
 ];
 for (const z of ['7zz', '7zzs']) if (ZD && fs.existsSync(`${ZD}/${z}`)) put.push([`/tmp/${z}`, `${ZD}/${z}`]);
 for (const [name, f] of put)
@@ -178,6 +179,12 @@ check(
   /argv0=\.\/sys-glibc execfn=\.\/sys-glibc argc=1 exe=\/tmp\/sys-glibc\s*\nSYS-OK[\s\S]*system=0\s*\nC=0/,
   `exe=${/exe=(\S*)/.exec(g2 || '')?.[1] || '(empty)'}`,
 );
+// X86-THREADS: the same pthread test built with glibc, through gcompat (glibc's pthread_create = musl's: clone + futex)
+check(
+  'glibc pthreads (threads-glibc through gcompat): mutex, __thread, condvar, detached, timedwait',
+  await sh('cd /tmp && x86run /tmp/threads-glibc; echo C=$?', 300000),
+  /mutex: counter 400000 \(want 400000\)[\s\S]*timedwait: ETIMEDOUT\s*\nthreads: OK\s*\nC=0/,
+);
 if (put.some((x) => x[0] === '/tmp/7zzs'))
   check(
     '7zzs (static) still runs, as ./7zzs from its folder (D547)',
@@ -248,7 +255,10 @@ check(
   ),
   /Offline\?[\s\S]*removed the unfinished[\s\S]*C=1\s*\nL=done/,
 );
-await sh(`${S}rm -rf /usr/x86_64-alpine /tmp/stamp /tmp/hello-dyn /tmp/sys-glibc /tmp/7zz /tmp/7zzs /tmp/g`, 120000);
+await sh(
+  `${S}rm -rf /usr/x86_64-alpine /tmp/stamp /tmp/hello-dyn /tmp/sys-glibc /tmp/threads-glibc /tmp/7zz /tmp/7zzs /tmp/g`,
+  120000,
+);
 console.log(
   `\n=== SUMMARY ===\n${process.env.BROWSER || 'chromium'}: X86-ROOT-SETUP, x86setup for x86run's sysroot\n| check | ok | note |\n|---|---|---|`,
 );
