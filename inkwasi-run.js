@@ -128,6 +128,7 @@ function watchStart(prog, w, srv) {
 export async function runShared(prog, start, srv) {
   const sab = new SharedArrayBuffer(HDR + BUFSZ);
   // X86-M3: an x86 program gets a Worker of its own (x86-worker.js), never kept for the next program
+  const T0 = performance.timeOrigin + performance.now(), IDLE = srv.idle.length;
   let w = start.x86 ? await x86Worker(srv) : srv.idle.pop();
   while (w && w.dead) {
     try {
@@ -135,7 +136,8 @@ export async function runShared(prog, start, srv) {
     } catch {}
     w = srv.idle.pop();
   }
-  if (!w) w = await newWorker(srv.workerUrl);
+  let FRESH = 0;
+  if (!w) (w = await newWorker(srv.workerUrl)), (FRESH = 1);
   if (prog.ended) {
     if (start.x86) parkX86(srv, w);
     else srv.idle.push(w);
@@ -154,7 +156,7 @@ export async function runShared(prog, start, srv) {
     ); // a spare for the next program
   // X86-M5: the x86 program and its forks share one count of live forks (x86-worker.js MAX_KIDS)
   if (start.x86 && !start.live) start.live = new SharedArrayBuffer(4);
-  w.postMessage({ ...start, sab });
+  w.postMessage({ ...start, sab, dbgT0: T0, dbgSent: performance.timeOrigin + performance.now(), dbgFresh: FRESH, dbgIdle: IDLE });
   watchStart(prog, w, srv);
   return serve(prog, prog, sab, srv);
 }

@@ -79,7 +79,7 @@ onMsg(async (m) => {
   };
   // m.prof (host opts.prof): ms since the start message at each phase of wasi.js + number of calls, posted at the end
   const t0 = performance.now(),
-    P = m.prof ? [] : null,
+    P = m.prof ? [`get ${(performance.timeOrigin + t0 - m.dbgT0).toFixed(2)} deliver ${(performance.timeOrigin + t0 - m.dbgSent).toFixed(2)} fresh ${m.dbgFresh} idle ${m.dbgIdle}`] : null,
     prof = P && ((e) => P.push(e + ' ' + (performance.now() - t0).toFixed(1)));
   const wio = { r: [0, 0, 0], w: [0, 0, 0] }; // WASI level: fd_read / fd_write calls, bytes, ms (wasi.js calls prof.io)
   if (prof)

@@ -1,4 +1,5 @@
 // item SHORT-PROGS, step 1 (measurement only): where the time of one short program goes, from spawn to exit.
+// SHORT-PROGS-SPLIT (measurement branch only, never merged): inkwasi-run.js/inkwasi-worker.js add get/deliver/fresh/idle marks.
 // Loops of N programs run from BusyBox sh in the page's Linux; each case adds one part on top of the one before it:
 //   builtin `:`           the shell loop alone
 //   `( : )`               + fork, exit, wait in the kernel (no exec)
