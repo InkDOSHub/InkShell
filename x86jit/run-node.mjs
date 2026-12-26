@@ -104,6 +104,7 @@ console.error(JSON.stringify(info));
 if (m.x87log) console.error('X87 ' + JSON.stringify([...m.x87log].sort((a, b) => b[1] - a[1])));
 if (err) {
   console.error('ERROR', err.message);
+  if (process.env.X87LOG) console.error('STACK ' + err.stack.split('\n').slice(0, 6).join(' | ') + ' rip=' + m.q[16].toString(16));
   if (m.trace)
     console.error(
       'TRACE ' +
