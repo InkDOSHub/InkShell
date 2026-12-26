@@ -1,21 +1,21 @@
 <!doctype html>
 <html lang="en">
-<head><script src="/assets/endereco.js?v=2"></script><script src="/assets/inkos-bridge.js?v=1"></script>
+<head><script src="hub/inkos-bridge.js?v=3"></script><!-- SEC6: the Hub bar files are copied into hub/ (own origin; no files from other origins) -->
 <meta charset="utf-8">
 <meta name="inkshell-release" content="1.0 beta 1"><!-- item BETA-1: the name people see; app.js?v= stays the build
   number the update check compares -->
 <meta name="viewport"
   content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<link rel="icon" type="image/svg+xml" href="/assets/icones-inkdos/terminal.svg?v=3">
-<link rel="apple-touch-icon" sizes="180x180" href="/assets/icones-app/terminal-180.png?v=1"><!-- APP-ICONS: its own
+<link rel="icon" type="image/svg+xml" href="hub/terminal.svg?v=3">
+<link rel="apple-touch-icon" sizes="180x180" href="hub/terminal-180.png?v=1"><!-- APP-ICONS: its own
   Home Screen icon, not the Hub's. No manifest link: WebKit fetches it from the network on every load (boot4g: the
   page must download nothing) -->
 <meta name="apple-mobile-web-app-title" content="Terminal">
 <title>Alpine Linux · InkDOS Hub</title>
-<script src="/assets/tema.js?v=1"></script>
-<link rel="stylesheet" href="/assets/barra.css?v=5">
-<script src="/assets/barra.js?v=5" defer></script>
-<script src="/assets/icones.js?v=2" defer></script>
+<script src="hub/tema.js?v=1"></script>
+<link rel="stylesheet" href="hub/barra.css?v=5">
+<script src="hub/barra.js?v=5" defer></script>
+<script src="hub/icones.js?v=2" defer></script>
 <link rel="stylesheet" href="vendor/xterm.css?v=1">
 <!-- The page's own style, after the Hub's bar and xterm.css: it changes some of their rules. -->
 <link rel="stylesheet" href="app/terminal.css?v=1">
@@ -24,8 +24,8 @@
 </head>
 <body class="ink-app">
 <header class="ink-bar">
-  <a class="ink-home" href="/" data-icone="voltar">InkDOS Hub</a>
-  <span class="ink-title"><img src="/assets/icones-inkdos/terminal.svg?v=3" alt=""
+  <a class="ink-home" href="https://hub.inkdos.workers.dev/" data-icone="voltar">InkDOS Hub</a>
+  <span class="ink-title"><img src="hub/terminal.svg?v=3" alt=""
     style="width:22px;height:22px;vertical-align:-5px;margin-right:6px">Alpine Linux</span>
   <button class="ink-btn" id="down" type="button">Files</button>
   <button class="ink-btn" id="exp" type="button">Export (Linux → this device)</button>
@@ -181,8 +181,8 @@
       guide.</p>
     <p class="nota" id="about-ver"></p>
     <p class="nota" id="about-engine"></p>
-    <p>Source code, issues and changes: <a href="https://github.com/InkDOSHub/InkShell" target="_blank"
-      rel="noopener">github.com/InkDOSHub/InkShell</a> (MIT).</p>
+    <p>Source code, issues and changes: <a href="https://github.com/Inkterminal/InkShell" target="_blank"
+      rel="noopener">github.com/Inkterminal/InkShell</a> (MIT).</p>
   </fieldset>
   <fieldset id="tutorial"><legend>How to use it (tap a title)</legend>
     <details><summary>1. Getting started</summary>
@@ -272,7 +272,7 @@
             <li>Storage: this browser decides how much the site may keep. <code>cat /run/inksoc-room</code> shows the
               room; past it a write stops with <code>No space left on device</code> and everything keeps working.</li>
             <li>Programs stop when the tab closes or the device sleeps; your files stay. Measured numbers: <a
-              href="https://github.com/InkDOSHub/InkShell/blob/main/docs/LIMITS.md" target="_blank"
+              href="https://github.com/Inkterminal/InkShell/blob/main/docs/LIMITS.md" target="_blank"
               rel="noopener">docs/LIMITS.md</a>.</li>
           </ul>
         </details>
@@ -297,7 +297,7 @@
             <li><strong>Memory limit test</strong> (Settings, Memory): 4 programs fill memory to 85% of RAM + swap
               while SQLite runs queries, with live bars and peaks, then every byte is read back. On an iPhone 17 Pro
               Max: 6.9 GB checked on 304 MB of RAM, swap peak 6.7 GB, about 3 minutes.</li>
-            <li>Numbers and sources: <a href="https://github.com/InkDOSHub/InkShell/blob/main/docs/LIMITS.md"
+            <li>Numbers and sources: <a href="https://github.com/Inkterminal/InkShell/blob/main/docs/LIMITS.md"
               target="_blank" rel="noopener">docs/LIMITS.md</a>.</li>
           </ul>
         </details>
@@ -327,7 +327,7 @@
         </details>
   </fieldset>
   <fieldset><legend>Engine</legend>
-    <p><strong>unkernel</strong> (needs WebAssembly JSPI and memory64: Safari and iPadOS, Chrome and Edge): a real
+    <p><strong>unkernel</strong> (needs WebAssembly JSPI; 32-bit memory, no memory64: Safari and iPadOS, Chrome and Edge): a real
       Linux kernel compiled to WebAssembly, running Alpine Linux for aarch64. GPL-2.0,
       github.com/pithings/unkernel.</p>
   </fieldset>
@@ -423,7 +423,7 @@
 <script src="app/memory-plan.js?v=2"></script>
 <script src="app/start-safety.js?v=2"></script>
 <script src="app/settings.js?v=5"></script>
-<script src="app/self-test.js?v=2"></script>
+<script src="app/self-test.js?v=3"></script>
 <script src="app/update.js?v=5"></script>
 <script src="app/erase.js?v=2"></script>
 <script src="app/notices.js?v=3"></script>
@@ -434,8 +434,8 @@
 <script src="app/roomtest.js?v=2"></script>
 <script src="app/store.js?v=2"></script>
 <script src="app/mounts.js?v=3"></script>
-<script src="app/mount-changes.js?v=2"></script>
-<script src="app.js?v=572"></script>
+<script src="app/mount-changes.js?v=3"></script>
+<script src="app.js?v=573"></script>
 <script src="monitor.js?v=16"></script>
 </body>
 </html>

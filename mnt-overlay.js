@@ -8,7 +8,7 @@
 // Nothing goes back to the real folder: changes() lists what differs and blobOf(path) hands a file out (Save changes, B3).
 import { DIRTY_MAX, err, EXT, guard, nextId, now, PIECE, queued, split } from './mnt-common.js?v=2';
 import { filesFs } from './mnt-list.js?v=2';
-import { ExtentStore } from './mnt-store.js?v=2';
+import { ExtentStore } from './mnt-store.js?v=3';
 
 /** A new or changed file: the extents that were written, over the real file if there is one. */
 class OverlayFile {
@@ -301,6 +301,7 @@ export function overlayFs(files) {
     readOnly: false,
     overlay: true,
     storage: () => o.store.kind(),
+    retry: (force) => o.store.retry(force), // SEC-PERSIST: the page tries again while changes are only in RAM
     forget: () => o.store.forget(), // Erase: see ExtentStore
     getattr: guard((path) => o.getattr(norm(path))),
     readdir: guard((path) => o.readdir(norm(path))),

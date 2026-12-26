@@ -4,8 +4,8 @@
 // MIT, clean room: written from the Linux man pages pipe(2), pipe(7), eventfd(2), epoll(7), epoll_ctl(2), epoll_wait(2).
 
 import { lin } from '../cpu/machine.mjs?v=2';
-import { writeStat } from './files.mjs?v=2';
-import { blockOn } from './threads.mjs?v=8';
+import { writeStat } from './files.mjs?v=3';
+import { blockOn } from './threads.mjs?v=9';
 
 const EBADF = -9,
   EAGAIN = -11,

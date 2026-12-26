@@ -1,4 +1,4 @@
-// What: keeps the changed parts of a picked folder in IndexedDB, or in memory when that is missing or full.
+// What: keeps the changed parts of a picked folder in IndexedDB, or in memory (with a warning, retried) when that is missing or full.
 // Never: give zeros or old bytes for a part that was stored: it reads back, or the read fails.
 // mnt-store.js — where the overlay of a /mnt folder (mnt-overlay.js) keeps its 64 KB extents: IndexedDB, or RAM when
 // IndexedDB is missing or full.
@@ -8,6 +8,7 @@ import { err } from './mnt-common.js?v=2';
 const LOCK = 'inkshell-mnt-'; // + session: a Web Lock held while its tab is open
 const STORE = 'ext';
 const DAY = 864e5;
+const RETRY_MS = 15000; // SEC-PERSIST: while changes are only in RAM, IndexedDB is tried again at most this often
 const sessionTime = (ms) => String(ms).padStart(13, '0');
 const request = (r) =>
   new Promise((res, rej) => {
@@ -35,6 +36,8 @@ export class ExtentStore {
     this.first = true;
     this.gone = false; // Erase (app.js): this page writes nothing more, not even a flush that is still running
     this.dead = false; // a write to IndexedDB failed: new writes stay in RAM (what it already holds is still read from it)
+    this.lastTry = 0; // SEC-PERSIST: when retry() last tried IndexedDB
+    this.trying = null; // the retry() that is running
   }
   key(id, x) {
     return this.session + ':' + id + ':' + x;
@@ -85,8 +88,37 @@ export class ExtentStore {
       }
     }
   }
+  /** 'memory' while any change lives only in RAM (it is lost when the tab closes): the page warns (app/mount-changes.js). */
   kind() {
-    return this.dead || typeof indexedDB === 'undefined' ? 'memory' : 'indexeddb';
+    return this.dead || this.mem.size || typeof indexedDB === 'undefined' ? 'memory' : 'indexeddb';
+  }
+  /** SEC-PERSIST: tries IndexedDB again (at most once per RETRY_MS unless forced) and moves the RAM-only changes there,
+   *  each one leaving RAM only after its write committed. True when nothing is left only in RAM. */
+  async retry(force) {
+    while (this.trying) await this.trying; // one try at a time; a forced one runs after it
+    if (!this.dead && !this.mem.size) return true;
+    if (this.gone || typeof indexedDB === 'undefined') return false;
+    if (!force && Date.now() - this.lastTry < RETRY_MS) return false;
+    this.lastTry = Date.now();
+    this.trying = this.moveToDb().finally(() => (this.trying = null));
+    return this.trying;
+  }
+  async moveToDb() {
+    try {
+      const c = this.connection;
+      if (c && !(await c)) this.connection = null; // the open failed before: open again
+      if (!(await this.db())) return false;
+      for (let n = 0; this.mem.size && n < 1e6; n++) {
+        const [key, u8] = this.mem.entries().next().value;
+        await this.run('readwrite', (s) => s.put(u8, key));
+        if (this.mem.get(key) === u8) this.mem.delete(key); // a newer write of the same block stays for the next turn
+      }
+      this.dead = false;
+      return !this.mem.size;
+    } catch (er) {
+      this.dead = true;
+      return false;
+    }
   }
   async get(id, x) {
     return this.mem.get(this.key(id, x)) || this.run('readonly', (s) => s.get(this.key(id, x))); // RAM first: it is newer
@@ -100,9 +132,12 @@ export class ExtentStore {
         return;
       } catch (er) {
         this.dead = true;
+        this.lastTry = Date.now(); // it just failed: the next try waits RETRY_MS
       }
     }
-    if (!this.gone) this.mem.set(key, u8);
+    if (this.gone) return;
+    this.mem.set(key, u8);
+    this.retry().catch(() => {}); // not awaited: the guest's write does not wait for the move
   }
   forget() {
     this.gone = true;

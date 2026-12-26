@@ -15,7 +15,7 @@ The first full review was SEC1 (2026-12-03, 13 findings); this one re-checks tho
 Inside InkShell (it reads, changes nothing):
 
 ```sh
-curl -sLo seccheck https://raw.githubusercontent.com/InkDOSHub/InkShell/main/bench/seccheck.sh; sh seccheck
+curl -sLo seccheck https://raw.githubusercontent.com/Inkterminal/InkShell/main/bench/seccheck.sh; sh seccheck
 ```
 
 It looks where a backdoor would hide and ends with `SECCHECK v1 ...: N WARN, M OK`:
@@ -32,6 +32,16 @@ It looks where a backdoor would hide and ends with `SECCHECK v1 ...: N WARN, M O
 
 Result on a fresh start in CI (Chromium, build 337): `SECCHECK v1 aarch64: 0 WARN, 11 OK`.
 
+## Relay token (decision, 26/12/2026)
+
+| Question | Answer |
+|---|---|
+| Validity | 10 minutes from `POST /token` (a shorter `ttl` may be asked, minimum 5 s) |
+| Reuse | yes, by design: the same token opens new sessions until it expires, so a reload or a reconnect needs no new Turnstile check |
+| If it leaks | whoever has it can use the relay like the visitor, for at most 10 minutes, with the same limits (allowed ports, no private addresses, stream and traffic caps per session). It gives no access to the visitor's page, files or storage |
+| Renewal | the page asks for a new token (one invisible Turnstile check) when the old one is near its end |
+| Revocation | all tokens at once, by changing the `RELAY_HMAC` secret of the Worker (owner). Single tokens cannot be revoked: that needs per-token storage (Durable Objects/KV), not worth its cost for this risk |
+
 ## What was reviewed (2026-12-13)
 
 | Area | Result |
@@ -44,7 +54,7 @@ Result on a fresh start in CI (Chromium, build 337): `SECCHECK v1 aarch64: 0 WAR
 | WebAssembly programs | each catalog file is checked against its SHA-256 before it runs (mirror stubs carry the sum, the page verifies the module) |
 | `js` command | your script runs in its own Worker with no access to the page, its storage or the relay token |
 | `dl URL` | host allowlist enforced in the page Worker (the Linux side only passes the address), no cookies, no referrer |
-| Relay (`relay/worker.js`) | origin check, short-lived token after a Turnstile check, TCP only, refuses private/loopback/link-local addresses and internal names, refuses mail ports (25, 465, 587), stream cap |
+| Relay (`relay/worker.js`) | origin check, short-lived token after a Turnstile check (a bearer token: by design it can open several sessions until it expires, up to 10 min, so a page reload or reconnect needs no new Turnstile; no nonce, because that needs paid storage), TCP only, refuses private/loopback/link-local addresses and internal names, refuses mail ports (25, 465, 587), stream cap |
 | Repository | no secrets; `main` protected by a ruleset (SEC2); workflows hardened (SEC5) |
 
 ## Method
@@ -54,6 +64,7 @@ This is how the review was done. Each step can be repeated from this repository,
 **1. List what the page runs.** Everything that reaches a visitor's browser:
 
 - `index.html`, `app.js`, `app/`, `sw.js`
+- `hub/`: the InkDOS Hub bar files (`barra.js/css`, `tema.js`, `catppuccin.css`, `icones.js`, `inkos-bridge.js`), copied from the Hub repository (MIT, same owner) since SEC6 (26/12/2026); before that they loaded from the Hub's `/assets/` and were outside this list
 - `unkernel.js`, `uk-*.js`, `gcprobe.js`, `inkwasi*.js`, `wasi*.js`
 - `js.js`, `js-modules.js`, `dl.js`, `monitor.js`, `mnt-*.js`, `inkvideo*.js`
 - the files in `vendor/`
@@ -103,11 +114,11 @@ git log -p main -- . ':!vendor' ':!*.wasm' ':!*.tar' | grep -nE "(ghp_|github_pa
 | 2 | low | **BOOT-TRACE kept the last lines of the screen** (first ~90 s after a start) in the browser's localStorage and never deleted it. | Something printed right after a start stayed in this browser's storage of the site. | **fixed (build 338):** the trace is deleted when a start reaches the prompt (and an old one at the next load); kept only for a start that failed; `tests/term-open.mjs` checks it |
 | 3 | info | `inkmenu` downloads and runs the InkDOS Hub menu (Python) from `hub.inkdos.workers.dev` over HTTPS when you type it. | Same trust as the page itself (same site and owner). | none (documented) |
 | 4 | info | If our relay is unreachable, the backup relays are third-party (`anura.pro`, `mercurywork.shop`). Connections to Cloudflare-hosted hosts always go through one of them, also with our relay (a Worker cannot reach those hosts). | They see which hosts the Linux connects to and how much; HTTPS stays encrypted end to end; plain `http://` is readable by them. | choose "Off" or a relay of your own in Settings for sensitive work |
-| 5 | info | InkShell shares its web origin with the other InkDOS Hub apps (SEC1 finding 4, ROADMAP SEC6). | A bug in another Hub app could read InkShell's browser storage. | SEC6: InkShell on its own origin (after the beta) |
+| 5 | info | InkShell shares its web origin with the other InkDOS Hub apps (SEC1 finding 4, ROADMAP SEC6). | A bug in another Hub app could read InkShell's browser storage. | **fixed** 26/12/2026 (SEC6): own origin `inkterminal.github.io`; relay ORIGINS and Turnstile updated |
 
 Findings 1 and 2 were fixed as security repairs of the frozen beta (owner's OK, 13/12; PR #562).
 
 ## Reporting a problem
 
-Open an issue at <https://github.com/InkDOSHub/InkShell/issues>. For something that should not be public yet, use GitHub's private
+Open an issue at <https://github.com/Inkterminal/InkShell/issues>. For something that should not be public yet, use GitHub's private
 vulnerability report (Security tab ▸ Report a vulnerability) if it is enabled, or open an issue that only asks for a contact.
