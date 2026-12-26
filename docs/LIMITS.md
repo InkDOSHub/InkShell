@@ -221,3 +221,6 @@ A lap: write 200 MB in ~, sha256sum it (BusyBox and WebAssembly), `memtest` 90% 
   shared memory (no start message) saved little: per short WebAssembly program, WebKit 4.85 -> 4.51 ms (-7%), Chromium 3.86 ->
   3.96 ms (noise) (lower = better) [CI A/B, short-progs 51949247672]. Inside the Worker the instance was ready (0.14 ms instead
   of 0.5-1.0), but the wake costs its own thread switch and the other starts got slower. Parked on branch `claude/wasm-spare-1798288627`.
+- Added 26/12, not doing (JIT2-JUMPS grouping): after 12 seats and learned jumps, the jumps between compiled modules left are
+  worth a few % of time at most; bigger regions and a return stack were both measured no-go. The remaining no-tail-call cost
+  (iPhone/iPad, +8-18%) is removed by chaining through a loop, on by default with PR #982 [RAW-SET 51950713868; docs/JIT2-JUMPS.md].

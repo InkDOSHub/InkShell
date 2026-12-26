@@ -17,7 +17,7 @@
 import { checkSupport, formatProfile } from './vendor/unkernel/web.mjs?v=14';
 // also used by the uk-*.js files: named here too, so the browser asks for all of them at once (not one more round trip later)
 import './gcprobe.js?v=17';
-import './relaymux.js?v=4';
+import './relaymux.js?v=5';
 import './uk-worker-text.js?v=1';
 import {
   planSwap,
@@ -34,7 +34,7 @@ import { rememberGraphics, shaderErrors, watchPipelines, setUpVulkan, startWindo
 import { findDistro, bootKernel } from './uk-kernel.js?v=14';
 import { makeStepProf, startGcProbe, chooseTailCalls, hostMemory, putGfxtest } from './uk-measure.js?v=9';
 import { storeSend, storeDo, setUpPrograms, keptModules, keepFiles, storePump } from './uk-programs.js?v=42';
-import { askTokenEarly, chooseRelay } from './uk-relay.js?v=3';
+import { askTokenEarly, chooseRelay } from './uk-relay.js?v=4';
 import { dropOldSession } from './uk-session.js?v=11';
 
 const BUILD = (/v=(\d+)/.exec(import.meta.url) || [])[1] || '?';
@@ -581,5 +581,5 @@ function diskError(host, i, e) {
 }
 
 // what app.js and the tests take from here
-export { relayFromQuery, pickRelay, relayWithToken, tokenizeRelays, relayLabel } from './uk-relay.js?v=3';
+export { relayFromQuery, pickRelay, relayWithToken, tokenizeRelays, relayLabel } from './uk-relay.js?v=4';
 export { swapFailNotice, dataLostNotice } from './uk-disk.js?v=13';
