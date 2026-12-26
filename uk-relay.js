@@ -2,7 +2,7 @@
 // Never: make the network depend on the token: the public relays work without it.
 /* The network of the guest: which Wisp relays to use and in which order, the short token our own relay asks for (Cloudflare
    Turnstile), and what the page says about it. relaymux.js keeps the connection itself, inside the engine. */
-import { install as relayMux } from './relaymux.js?v=4';
+import { install as relayMux } from './relaymux.js?v=5';
 
 const HUB_WISP = 'wss://hub.inkdos.workers.dev/net/wisp/'; // the old InkDOS Hub relay: still a known value, not a default
 const PUBLIC_WISP = 'wss://wisp.mercurywork.shop/v86/';
@@ -270,12 +270,17 @@ async function firstRelay(host, relay) {
 // the Network card: the relay in use and the last problems
 function showRelay(host) {
   const h = (u) => new URL(u).host,
-    bad = host.info.relayLog.filter((x) => !(x.ev === 'connected' || x.why === 'changed')).slice(-3);
+    bad = (host.info.relayLog || []).filter((x) => !(x.ev === 'connected' || x.why === 'changed')).slice(-3);
   const nl = document.getElementById('net-label');
   if (nl) nl.textContent = relayLabel(host.info.relay);
   const el = document.getElementById('net-log');
   if (el) {
-    el.hidden = !bad.length;
+    const legs = host.info.relayLegs,
+      slow =
+        legs && legs.mercurywork
+          ? ` Slow streams (mercurywork, ~0.5 MB/s): ${legs.mercurywork} of ${legs.direct + legs.anura + legs.mercurywork}.`
+          : '';
+    el.hidden = !bad.length && !slow;
     el.textContent =
       'Relay now: ' +
       h(host.info.relay) +
@@ -291,13 +296,23 @@ function showRelay(host) {
             (x.code ? ' ' + x.code : '') +
             (x.why ? ' (' + x.why + ')' : ''),
         )
-        .join('; ');
+        .join('; ') +
+      slow;
   }
 }
 
 function relayEvents(host, first) {
   let relayOn = first;
   return (v) => {
+    if (v.ev === 'leg') {
+      // NET-CF: streams by the way their bytes came; mercurywork is the slow one (0.5-0.6 MB/s each)
+      const k = ['?', 'direct', 'anura', 'mercurywork'][v.leg] || '?';
+      (host.info.relayLegs ||= { direct: 0, anura: 0, mercurywork: 0 })[k] = (host.info.relayLegs[k] || 0) + 1;
+      try {
+        if (host.info.relay) showRelay(host);
+      } catch (e) {}
+      return;
+    }
     // relaymux.js: the last 30 changes, for the Network card and window.__uk
     (host.info.relayLog ||= []).push(v);
     if (host.info.relayLog.length > 30) host.info.relayLog.shift();

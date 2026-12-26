@@ -6,7 +6,8 @@
 //   P-anura  runner -> anura directly, HTTPS 20 MB from speed.cloudflare.com (what the page would do by itself)
 //   P-merc   runner -> mercurywork directly, the same file
 //   W-direct our CI Worker (wisp-ci) -> dl-cdn.alpinelinux.org (Fastly, the Worker's own connect()), HTTP, ~25 MB apk
-//   W-cf     our CI Worker -> www.cloudflare.com (Cloudflare-hosted: the Worker's public-relay fallback), HTTPS home page
+//   W-cf     our CI Worker -> www.cloudflare.com (Cloudflare-hosted: the Worker's public-relay fallback), HTTPS home page;
+//            asks ?legs=1, so a Worker with NET-CF says which public relay served it
 // usage: node tests/net-cf.mjs   (REPS=5, CAP=90 seconds per row)
 import WebSocket from 'ws';
 import tls from 'node:tls';
@@ -63,6 +64,7 @@ function fetchVia(relay, host, port, secure, path, want, origin) {
       open = 0,
       hdr = Buffer.alloc(0),
       status = '',
+      leg = 0,
       link = null;
     const fin = (err) => {
       if (done) return;
@@ -78,6 +80,7 @@ function fetchVia(relay, host, port, secure, path, want, origin) {
         bytes,
         status,
         err,
+        leg,
         wall: performance.now() - t00,
       });
     };
@@ -130,6 +133,8 @@ function fetchVia(relay, host, port, secure, path, want, origin) {
         link.on('data', body);
         link.on('error', (e) => fin('tls: ' + String(e.message).slice(0, 60)));
         link.on('end', () => fin(want && bytes < want ? 'ended early' : null));
+      } else if (m[0] === 0xf0 && id === 1) {
+        leg = m[5]; // our relay with ?legs=1 (relay/worker.js LEG): 1 direct, 2 anura, 3 mercurywork
       } else if (m[0] === 2 && id === 1) {
         if (pipe) pipe.push(m.subarray(5));
         else body(m.subarray(5));
@@ -194,7 +199,7 @@ const LEGS = [
   },
   {
     name: 'W-cf',
-    relay: ciUrl,
+    relay: async () => (await ciUrl()) + '&legs=1',
     host: 'www.cloudflare.com',
     port: 443,
     tls: true,
@@ -203,6 +208,7 @@ const LEGS = [
     origin: 'http://localhost',
   },
 ];
+const LEGS_NAME = ['-', 'direct', 'anura', 'mercurywork'];
 const rows = Object.fromEntries(LEGS.map((l) => [l.name, []]));
 const mbs = (r) => (r.bytes && r.ms > 0 ? r.bytes / 1048576 / (r.ms / 1000) : 0);
 const f = (x, d = 2) => (x == null ? '-' : x.toFixed(d));
@@ -218,7 +224,7 @@ for (let i = 0; i < REPS; i++)
     rows[l.name].push(r);
     console.log(
       `${l.name} #${i + 1}: ${r.err ? 'ERR ' + r.err + ' ' : ''}${r.bytes} B, ${f(mbs(r))} MB/s,`,
-      `relay open ${f(r.open, 0)} ms, first byte ${f(r.ttfb, 0)} ms, ${r.status || ''}`,
+      `relay open ${f(r.open, 0)} ms, first byte ${f(r.ttfb, 0)} ms, ${r.status || ''}${r.leg ? ', leg ' + LEGS_NAME[r.leg] : ''}`,
     );
     await new Promise((ok) => setTimeout(ok, 1000));
   }
@@ -242,6 +248,9 @@ for (const l of LEGS) {
     `${ok.length === rs.length ? 'OK  ' : 'INFO'} ${l.name} (${l.host}): ${ok.length}/${rs.length} done;` +
       ` MB/s ${speeds.map((x) => f(x)).join(' / ')} (median ${f(med(speeds))}); below 1 MB/s: ${speeds.filter((x) => x < 1).length};` +
       ` first byte ms median ${f(med(ok.map((r) => r.ttfb)), 0)}; bytes ${ok.map((r) => r.bytes).join('/')}` +
+      (l.name === 'W-cf'
+        ? `; leg ${rs.map((r) => LEGS_NAME[r.leg || 0]).join('/')} (- = the deployed Worker does not tell yet)`
+        : '') +
       (ok.length < rs.length
         ? '; errors: ' +
           rs

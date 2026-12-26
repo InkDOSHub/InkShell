@@ -16,7 +16,12 @@ const CONNECT_MS = 10000;
 // So a stream takes anura when it is open and mercurywork otherwise.
 const ANURA = 'https://anura.pro/',
   MERCURY = 'https://wisp.mercurywork.shop/';
-const ANURA_FIRST_MS = 500; // the first stream waits this long for anura's answer
+const ANURA_WAIT_MS = 3000; // NET-CF: a stream waits this long for anura (7-22 MB/s) before mercurywork (0.5-0.6 MB/s per stream, run 51947912040)
+const RETRY_WAIT_MS = 500; // a stream that failed on one relay waits this long for the other one
+const LEG = 0xf0; // NET-CF: our packet (not Wisp) [0xf0, stream id, leg], sent only when the page asked with ?legs=1
+const LEG_DIRECT = 1,
+  LEG_ANURA = 2,
+  LEG_MERCURY = 3;
 const LINK_TRIES = 8; // WebSockets opened to one public relay in a session, at most; the plan allows 50 connections in all
 const LINK_GAP_MS = 300; // and never two within this time
 const FALLBACK_WAITS = [400, 1000, 3000, 6000]; // ms before each new try of a stream; together as long as mercurywork's pause
@@ -220,6 +225,7 @@ export default {
     // ONLY_HOSTS (CI test Worker `wisp-ci` only, see README): a comma list; every other host is refused after all locks
     session(
       ws,
+      new URL(req.url).searchParams.get('legs') === '1',
       env.ONLY_HOSTS
         ? new Set(
             String(env.ONLY_HOSTS)
@@ -234,7 +240,7 @@ export default {
   },
 };
 
-function session(ws, onlyHosts) {
+function session(ws, legs, onlyHosts) {
   const streams = new Map();
   let chain = Promise.resolve(); // messages in order, even if a runtime hands us a Blob
   const send = (u8) => {
@@ -243,6 +249,7 @@ function session(ws, onlyHosts) {
     } catch (e) {}
   };
   const close = (id, reason) => send(pkt(4, id, Uint8Array.of(reason)));
+  const tellLeg = (id, leg) => legs && send(pkt(LEG, id, Uint8Array.of(leg))); // NET-CF: which way this stream's bytes come
   let total = 0,
     opens = 0,
     winStart = Date.now(),
@@ -385,6 +392,7 @@ function session(ws, onlyHosts) {
         isUp = true;
         early.length = 0;
         send(cont(id, BUFFER));
+        tellLeg(id, LEG_DIRECT);
         pump(sock.readable.getReader());
       },
       (e) => {
@@ -405,6 +413,7 @@ function session(ws, onlyHosts) {
       const f = fallbackStream(upstream, p.slice(), sent, {
         ready: () => send(cont(id, BUFFER)),
         refill: () => send(cont(id, BUFFER)),
+        leg: (url) => tellLeg(id, url === ANURA ? LEG_ANURA : LEG_MERCURY),
         data: (body) => {
           if (count(body.length)) return;
           for (let o = 0; o < body.length; o += CHUNK) send(pkt(2, id, body.subarray(o, o + CHUNK)));
@@ -477,14 +486,15 @@ function publicRelays() {
     return r.opening;
   }
   return {
-    // `not` = the relay that just failed this stream: the other one comes first
+    // `not` = the relay that just failed this stream: the other one comes first. NET-CF: a stream stays on the relay it starts on,
+    // and mercurywork carries 0.5-0.6 MB/s per stream, so a new stream waits up to ANURA_WAIT_MS for anura even when mercurywork is
+    // already open (that shortcut put whole downloads on 0.5 MB/s); mercurywork opens meanwhile, ready if anura fails.
     async pick(not) {
       const [first, second] = not === ANURA ? [MERCURY, ANURA] : [ANURA, MERCURY];
       if (relays[first].link) return relays[first].link;
       const a = want(first),
         b = want(second);
-      if (!not && relays[second].link) return b; // no waiting; `a` may be open for the next stream
-      const quick = await within(ANURA_FIRST_MS, a).catch(() => null);
+      const quick = await within(not ? RETRY_WAIT_MS : ANURA_WAIT_MS, a).catch(() => null);
       return quick || (await b) || a;
     },
     close() {
@@ -666,12 +676,17 @@ function fallbackStream(relays, connectBody, sent, client) {
     if (!l) return again(R_UNREACH, true);
     credit = 0;
     let ended = false; // the link can die while the stream is added
+    let heard = false;
     const added = l.add(connectBody, {
       credit: (n) => {
         credit = n;
         flush();
       },
       data: (body) => {
+        if (!heard) {
+          heard = true; // the first byte through this link: the stream stays on it now
+          client.leg(l.url);
+        }
         kept = null;
         if (!over) client.data(body);
       },

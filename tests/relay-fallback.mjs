@@ -65,6 +65,7 @@ const reset = (o = {}) => { connects = 0; net = { opened: [], via: [], links: []
 const echo = (link, id, text) => link.data(id, 'server ' + text);
 globalThis.fetch = async (url) => {
   net.opened.push(url);
+  if (net.delay) await sleep(net.delay(url)); // NET-CF: a relay slow to open
   if (net.refuse(net.opened.length, url)) return { status: 525, webSocket: null };
   const [worker, relay] = pair();
   const streams = new Map();
@@ -103,8 +104,8 @@ async function relayUrl() {
   const sig = Buffer.from(await crypto.subtle.sign('HMAC', key, enc.encode('wisp1:' + exp))).toString('base64url');
   return 'https://relay.example/?t=' + exp + '.' + sig;
 }
-async function client(worker) {
-  const url = await relayUrl();
+async function client(worker, query = '') {
+  const url = (await relayUrl()) + query;
   const headers = new Map([['Upgrade', 'websocket'], ['Origin', 'http://localhost']]);
   const answer = await worker.fetch({ url, headers: { get: (k) => headers.get(k) || null } }, env);
   const ws = answer.webSocket, streams = new Map();
@@ -113,11 +114,12 @@ async function client(worker) {
     const { type, id, body } = parse(ev.data), s = streams.get(id);
     if (s && type === 2) s.text += dec.decode(body);
     if (s && type === 4) { s.reason = body[0]; s.closes++; }
+    if (s && type === 0xf0) s.legs.push(body[0]); // NET-CF: which way the stream's bytes came
   });
   return {
     close: () => ws.close(),
     open(host, port, ...texts) {
-      const id = nextId++, s = { id, text: '', reason: null, closes: 0 };
+      const id = nextId++, s = { id, text: '', reason: null, closes: 0, legs: [] };
       streams.set(id, s);
       ws.send(packet(1, id, Uint8Array.of(1, port & 255, port >> 8, ...enc.encode(host))));
       s.send = (t) => ws.send(packet(2, id, enc.encode(t)));
@@ -244,6 +246,44 @@ const checks = {
     await until(() => own.text);
     check(own.text === 'own hello' && net.opened.length === opened, 'a host the Worker can reach never goes through a public relay');
   },
+};
+// NET-CF: anura (7-22 MB/s) before mercurywork (0.5-0.6 MB/s per stream, run 51947912040), and the leg told to the page
+const via = () => net.via.map((u) => new URL(u).host).join(', ');
+checks.waitAnura = async (c) => {
+  reset({ delay: (url) => (url.includes('anura') ? 1500 : 0) });
+  const s = c.open(CF_HOST, 443, 'hello'), t = Date.now();
+  await until(() => s.text || s.reason);
+  check(s.text === 'server hello' && net.via.at(-1).includes('anura'),
+    `anura opens in 1.5 s, mercurywork at once: the stream waits for anura (${via()}, ${Date.now() - t} ms)`);
+};
+checks.notOnOpenMercury = async (c) => {
+  const anuraTries = () => net.opened.filter((u) => u.includes('anura')).length;
+  reset({ refuse: (_n, url) => url.includes('anura') && anuraTries() < 2, delay: (url) => (url.includes('anura') ? 600 : 0) });
+  const a = c.open(CF_HOST, 443, 'one');
+  await until(() => a.text || a.reason);
+  await sleep(350); // LINK_GAP_MS
+  const b = c.open(CF_HOST, 443, 'two');
+  await until(() => b.text || b.reason);
+  check(a.text === 'server one' && net.via[0].includes('mercury') && b.text === 'server two' && net.via.at(-1).includes('anura'),
+    `anura refused once, mercurywork open: the next stream still waits for anura (${via()})`);
+};
+checks.legsAsked = async () => {
+  reset();
+  const c = await client(worker, '&legs=1');
+  const cf = c.open(CF_HOST, 443, 'hello'), own = c.open(OWN_HOST, 443, 'hello');
+  await until(() => cf.text && own.text);
+  await sleep(20);
+  c.close();
+  check(cf.legs.join() === '2' && own.legs.join() === '1',
+    `?legs=1: one leg packet per stream (Cloudflare host ${cf.legs.join() || 'none'}: 2 = anura; own reach ${own.legs.join() || 'none'}: 1 = direct)`);
+};
+checks.legsNotAsked = async (c) => {
+  reset();
+  const cf = c.open(CF_HOST, 443, 'hello'), own = c.open(OWN_HOST, 443, 'hello');
+  await until(() => cf.text && own.text);
+  await sleep(20);
+  check(!cf.legs.length && !own.legs.length,
+    `without ?legs=1 no leg packet (old pages and the engine see only Wisp): ${cf.legs.length + own.legs.length} sent`);
 };
 const linkGone = () => goneCount() === net.links.length;
 const goneCount = () => net.links.filter((l) => { try { l.data(999, ''); return false; } catch (e) { return true; } }).length;
