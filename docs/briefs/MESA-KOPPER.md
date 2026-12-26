@@ -1,5 +1,8 @@
 # MESA-KOPPER: Zink presents through kopper on kwvk, with a one-file Mesa patch
 
+**Result (26/12): no-go.** The patch builds and the page delivers it, but kopper still finds no DRI config. Details are
+in "Outcome" at the end. Mesa stays stock, and GL apps keep running on llvmpipe.
+
 ## Goal
 `es2gears_wayland` (and other GL/GLES apps) on Mesa Zink put frames on the page through kopper. kopper is Zink's
 Vulkan-WSI path: kwvk's swapchain does the presenting, with no CPU copy. This is the "present" half of GL-ZINK-PRESENT
@@ -106,3 +109,30 @@ Upstream: the patch could also go to Mesa, but nothing goes to outside authors w
 The gl-zink `gearsKopper` row passes with no KNOWN in Chromium and WebKit: presents > 0, GL_RENDERER "zink" and pixels
 above the tight bar. llvmpipe and vkcube rows are unchanged, and fps are printed next to llvmpipe. Making Zink the
 default is not part of this item (it needs numbers and the owner's go).
+
+## Outcome (26/12): no-go
+
+- **The build works.** Mesa 26.1.6 + the patch builds in an `alpine:3.24` arm64 container (job `mesa-egl.yml` on
+  branch `claude/mesa-kopper-1798300000`, run 51939628070).
+  - It imports the same 68 versioned symbols from libgallium as Alpine's libEGL, with the same 48 exports and the same
+    NEEDED list.
+  - It initializes a surfaceless display next to Alpine's libgallium.
+  - Size: 330504 B (Alpine's own is 330656 B), 115559 B gzipped.
+  - A rebuild gives the same bytes (run 51940366758).
+- **The delivery works.** The page wrote the file to `/usr/lib/inksoc/egl/libEGL.so.1` (`[vk] zink egl: new`).
+- **Kopper still fails.** Seen in the gl-zink run 51941027572, branch `claude/mesa-kopper-zink-1798302000` (stacked
+  on #950), on a new row `gearsKopperEgl`: `wland env LD_LIBRARY_PATH=/usr/lib/inksoc/egl
+  MESA_LOADER_DRIVER_OVERRIDE=zink EGL_LOG_LEVEL=debug es2gears_wayland`.
+  - The EGL log ends on the same wall as the stock libEGL in #950's WLPATH probe:
+    - `No DRI config supports native format PIPE_FORMAT_*` for all 17 formats;
+    - `DRI2: failed to validate config` (270 lines);
+    - `conflicting surface type and native visual/texture binding`;
+    - `EGL user error 0x300d (EGL_BAD_SURFACE) in eglSwapBuffers`.
+  - Then the window draws with llvmpipe: 11625 px changed in 1 s, 22 fps against llvmpipe's 24 fps in the same run
+    (bigger is better), and no vk meter, so no presents on Vulkan.
+- **Why:** the missing piece is not EGL's choice of path. Zink's screen offers no config that matches a Wayland native
+  format when kopper runs on kwvk. That sits in Zink's format support on kwvk (the Vulkan side), which this item
+  excludes ("if No DRI config comes back, stop; don't widen into kwvk").
+- **Test gap for later:** es2gears_wayland does not print `GL_RENDERER`. A Zink row needs another source for it, for
+  example `eglinfo` or `es2_info` under the same environment.
+- The patch, `build.sh` and the job stay on branch `claude/mesa-kopper-1798300000` if the Vulkan side is ever done.
