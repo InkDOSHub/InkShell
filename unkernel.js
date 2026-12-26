@@ -137,6 +137,7 @@ function onMessage(host, m) {
     host.ioAt = performance.now();
     if (host.vm) Promise.resolve(host.vm.write(m.data)).catch(() => {});
   } else if (m.type === 'busy') host.cmdBusy = !!m.on;
+  else if (m.type === 'aslr') setAslr(host, !!m.on);
   else if (m.type === 'resize') {
     if (host.vm && m.cols && m.rows) host.vm.resize(m.cols, m.rows);
   } else if (m.type === 'mem') hostMemory(host, m);
@@ -305,6 +306,18 @@ async function startFailed(host, start, e) {
 }
 
 /* The kernel runs: the guest gets its programs, the page its listeners. All in one go, with no wait in between. */
+/* ASLR-OFF (owner 26/12): the guest's address randomization is off by default, so programs start faster (BusyBox exec 42-55% less,
+   SHORT-PROGS); Settings > ASLR turns it back on. Written at every start (a saved session keeps its old value) and at once when the
+   box changes. ?aslr=1 / ?aslr=0 in the address win (tests). In the guest, `sysctl -w kernel.randomize_va_space=2` lasts one session. */
+function setAslr(host, on) {
+  host.info.aslr = on ? 2 : 0;
+  if (!host.vm) return;
+  const sh = `echo ${on ? 2 : 0} > /proc/sys/kernel/randomize_va_space`;
+  Promise.resolve(host.vm.exec('/bin/busybox', ['sh', '-c', sh], { user: 'root', timeout: 10000 })).catch((e) =>
+    console.log('[host] aslr: ' + ((e && e.message) || e)),
+  );
+}
+
 function kernelUp(host, start) {
   if (host.query.get('ukprof') === '1')
     host.info.profile = async () => {
@@ -312,6 +325,7 @@ function kernelUp(host, start) {
       return r ? { text: formatProfile(r, 25), report: r } : null;
     };
   tellKernelUp(host, start);
+  setAslr(host, host.query.get('aslr') ? host.query.get('aslr') === '1' : !!start.settings.aslr);
   checkSwapDisk(host, start);
   installHubSetup(host, start);
   setUpVulkan(host);
