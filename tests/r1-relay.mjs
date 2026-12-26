@@ -284,7 +284,8 @@ try {
   row(publicStreams === 0 && nowOn === RELAY, 'the downloads went through our relay', `relay=${nowOn}, ${publicStreams} streams at the public relays`);
   await p.evaluate(() => term.clear());
   await p.evaluate((t) => send(t), `echo r2x-a; timeout 60 wget -q -O /tmp/cf.txt http://www.cloudflare.com/cdn-cgi/trace; echo r2x-rc=$?; grep -c '^h=www.cloudflare.com' /tmp/cf.txt; echo r2x-end\r`);
-  const s2 = await until(/r2x-end\s*\n/, 90000);
+  // wait for the result itself: the terminal's echo of the typed line already holds 'r2x-end' and a newline (rc=undefined, seen 26/12)
+  const s2 = await until(/r2x-rc=\d+\s*\n\d+\s*\n/, 90000);
   const rc2 = s2 ? (/r2x-rc=(\d+)\s*\n(\d+)/.exec(s2.slice(s2.lastIndexOf('r2x-a'))) || []) : [];
   const cfOk = rc2[1] === '0' && rc2[2] === '1';
   if (!cfOk && !(await cfTry()).ok) info('the public relays behind our Worker do not answer now, not decided: R2 guest wget of http://www.cloudflare.com/cdn-cgi/trace');
