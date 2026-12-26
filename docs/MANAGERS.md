@@ -16,8 +16,10 @@ COMPAT-SCORE (`tests/compat/compat.sh`, `docs/LIMITS.md`) and realbench, followi
 Each session (tab) has one kind of work, in parallel, with no overlap, so the load on each is small and the project moves faster.
 - **Manager M (also called G) = project manager:** direction, priorities, decisions, talks to the owner, merges.
 - **Sub-manager S = team manager:** turns priorities into items (briefs), hands them to workers, follows them, unblocks them, and tells M only results or decisions M must take.
-- **Workers W7, W10, W11:** one item at a time, thinking and writing (design, code, analysis).
-- **D:** the bridge to the owner's iPad.
+- **Workers W10, W11, W7' (26/12):** one item at a time, thinking and writing (design, code, analysis).
+- **Now (26/12):** S is suspended, so G assigns items to workers and merges. **C** = the CI bridge (dispatches the item's
+  workflows at the exact head and reports the runs). D is cut; G holds the iPad SSH bridge (no ids or keys in the repository).
+  Reserves R2-R4 stay idle until activated.
 - **External machines = reality check:** CI (GitHub runners) for correctness, regressions and long builds; the owner's iPad for what only the real device shows. Each test has one home, never run twice in two places.
 - At most 3 sessions working at once; blocks of up to 2 h so work never stalls on the 5-hour usage window.
 
