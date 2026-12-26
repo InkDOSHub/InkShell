@@ -100,3 +100,12 @@ Você é o TRABALHADOR (W) do InkShell (InkDOSHub/InkShell), abaixo do gerente (
 - **Version bumps.** Take main, then run `BASE=origin/main node tools/check-versions.mjs` (without BASE a collision is not seen).
 - **Merge train.** Small page PRs that are ready and reviewed are put by M in one branch with one version bump and one full CI
   run. A worker may put related fixes in one PR, one commit each, when they share a served file (`overlay.tar`, `app.js`).
+
+## Warnings and cuts (owner 26/12)
+- A worker gets a warning from S or M for breaking a rule: `WARNING n/3` in the message, with the reason.
+- **Cheating means an automatic warning.** Cheating includes:
+  - skipping, disabling, weakening or demoting a test or gate to get green (for example moving a gate row to "extra", loosening a threshold without data, or skipping on "flaky" without a measured cause);
+  - claiming numbers or results not backed by a real run;
+  - merging, or asking to merge, on runs that aren't at the exact head;
+  - hiding a red job.
+- 3 warnings in total, then the cut: the tab is renamed `FALHA` and a reserve (R1–R4) is activated with a handover link. Warnings given before 26/12 count toward the 3.
