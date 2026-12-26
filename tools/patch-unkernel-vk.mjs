@@ -657,11 +657,50 @@ function oneElementIndex(code) {
 	for (const at of chains) out[at >= intAt && out !== w ? at + 4 : at] = zero;
 	return new Uint8Array(out.buffer);
 }
+// GL-ZINK: Zink decorates its fragment outputs with an explicit Index 0, also at Location 1; the translator turns any Index into
+// @blend_src, which WGSL allows only for dual-source blending at Location 0. Index 0 is the default, so it is dropped, except
+// on a Location 0 output of a module that also has an Index 1 (real dual-source blending, left as it is).
+function defaultIndexDrop(code) {
+	if (code.length < 20 || code.length & 3) return code;
+	const w = new Uint32Array(code.buffer.slice(code.byteOffset, code.byteOffset + code.length));
+	if (w[0] !== 119734787) return code;
+	const loc = new Map(), idx0 = [];
+	let dual = false;
+	for (let i = 5; i < w.length; i += w[i] >>> 16 || 1) {
+		if ((w[i] & 65535) !== 71 || w[i] >>> 16 !== 4) continue;
+		if (w[i + 2] === 30) loc.set(w[i + 1], w[i + 3]);
+		else if (w[i + 2] === 32) w[i + 3] ? (dual = true) : idx0.push(i);
+	}
+	const drop = new Set(idx0.filter((i) => !(dual && loc.get(w[i + 1]) === 0)));
+	if (!drop.size) return code;
+	const out = [];
+	for (let i = 0; i < w.length; ) {
+		const n = i < 5 ? 1 : w[i] >>> 16 || 1;
+		if (!drop.has(i)) for (let k = 0; k < n; k++) out.push(w[i + k]);
+		i += n;
+	}
+	return new Uint8Array(Uint32Array.from(out).buffer);
+}
 // GL-ZINK: Zink declares every UBO and sampler binding as an array of one element; the shader translator maps an array only
 // through opts.arrays, which the layout built for more than one element alone. Shaders without arrays ignore the entry (the
 // bind group follows the reflection), so give one-element bindings an entry too.
 once('\t\t\tif (d.count > 1) {\n\t\t\t\tarrays[b] = {', '\t\t\tif (d.count >= 1) {\n\t\t\t\tarrays[b] = {');
-once('function spirv1dTo2d(code) {', `${oneElementIndex.toString()}\nfunction spirv1dTo2d(code) {`);
-once('\t\tcode = spirv1dTo2d(code.slice());\n\t\tc.put(msg.id, {', '\t\tcode = oneElementIndex(spirv1dTo2d(code.slice()));\n\t\tc.put(msg.id, {');
+once('function spirv1dTo2d(code) {', `${oneElementIndex.toString()}\n${defaultIndexDrop.toString()}\nfunction spirv1dTo2d(code) {`);
+once(
+  '\t\tcode = spirv1dTo2d(code.slice());\n\t\tc.put(msg.id, {',
+  '\t\tcode = defaultIndexDrop(oneElementIndex(spirv1dTo2d(code.slice())));\n\t\tc.put(msg.id, {');
+// GL-ZINK: a pipeline whose first stage fails to translate still translates the others, and the error names every failing
+// stage (joined by ' || '), so one run shows all of a guest's shader blockers instead of the first.
+once(
+  '\t\tfor (const st of msg.stages || []) {\n\t\t\tconst kind = st.stage === 1',
+  '\t\tlet stageErrs;\n\t\tfor (const st of msg.stages || []) {\n\t\t\tconst kind = st.stage === 1');
+once(
+  '\t\t\tconst { module, res, check } = this.translate(sm, opts);\n\t\t\tout.push({',
+  '\t\t\tlet tr;\n\t\t\ttry {\n\t\t\t\ttr = this.translate(sm, opts);\n\t\t\t} catch (e) {\n\t\t\t\t(stageErrs ||= []).push(e);\n\t\t\t\tcontinue;\n\t\t\t}\n' +
+  '\t\t\tconst { module, res, check } = tr;\n\t\t\tout.push({');
+once(
+  '\t\t}\n\t\treturn out;\n\t}\n\tmakePipeline(msg, make) {',
+  '\t\t}\n\t\tif (stageErrs) {\n\t\t\tif (stageErrs.length > 1) stageErrs[0].message = stageErrs.map((e) => e?.message ?? String(e)).join(" || ");\n' +
+  '\t\t\tthrow stageErrs[0];\n\t\t}\n\t\treturn out;\n\t}\n\tmakePipeline(msg, make) {');
 fs.writeFileSync(f, s);
 console.log(`${f}: ICD-BIN binary command records, CTS-CRASH device losts (groups A-F), VK-LOST-HANG, GL-ZINK (null descriptors, one-element arrays)`);

@@ -1,9 +1,12 @@
-// GL-ZINK: the renderer's SPIR-V pre-pass that gives a computed index into a one-element descriptor array the constant 0
+// GL-ZINK: the renderer's SPIR-V pre-passes: Index 0 decorations dropped without dual-source blending, and one
+// that gives a computed index into a one-element descriptor array the constant 0
 // (Zink's ubo[1]/sampler[1]); run: node tests/zink-one-index.mjs [vendor/unkernel/_chunks/core.mjs]
 import fs from 'node:fs';
 const src = fs.readFileSync(process.argv[2] || 'vendor/unkernel/_chunks/core.mjs', 'utf8');
 const m = /function oneElementIndex\(code\) \{[\s\S]*?\n\}\n/.exec(src)[0];
 const oneElementIndex = new Function(m + 'return oneElementIndex;')();
+const m2 = /function defaultIndexDrop\(code\) \{[\s\S]*?\n\}\n/.exec(src)[0];
+const defaultIndexDrop = new Function(m2 + 'return defaultIndexDrop;')();
 const mod = (zero) =>
   new Uint8Array(
     new Uint32Array([
@@ -76,6 +79,45 @@ const fnOut = oneElementIndex(new Uint8Array(fnVar.buffer));
 t(
   'a non-descriptor variable is left byte for byte',
   fnOut.buffer === fnVar.buffer && Buffer.compare(Buffer.from(fnOut), Buffer.from(fnVar.buffer)) === 0,
+);
+// Index decorations: OpDecorate %v Location L (30) / Index I (32), then the output variables
+const deco = (list) =>
+  new Uint32Array([
+    0x07230203,
+    0x10000,
+    0,
+    20,
+    0,
+    ...list.flatMap(([v, d, x]) => [(4 << 16) | 71, v, d, x]),
+    (4 << 16) | 59,
+    5,
+    7,
+    3,
+    (4 << 16) | 59,
+    5,
+    8,
+    3,
+  ]);
+const zink = deco([
+  [7, 30, 0],
+  [7, 32, 0],
+  [8, 30, 1],
+  [8, 32, 0],
+]);
+const zOut = new Uint32Array(defaultIndexDrop(new Uint8Array(zink.buffer)).buffer);
+t(
+  'Index 0 without dual-source blending is dropped (Zink, locations 0 and 1)',
+  zOut.length === zink.length - 8 && !zOut.some((x, i) => x === 32 && zOut[i - 2] === ((4 << 16) | 71)),
+);
+const dual = deco([
+  [7, 30, 0],
+  [7, 32, 0],
+  [8, 30, 0],
+  [8, 32, 1],
+]);
+t(
+  'a real dual-source pair (location 0, index 0 and 1) is left byte for byte',
+  defaultIndexDrop(new Uint8Array(dual.buffer)).buffer === dual.buffer,
 );
 console.log('=== SUMMARY ===');
 console.log(`RESULT ${fail ? 'FAIL' : 'OK'} ${ok} ok, ${fail} fail`);

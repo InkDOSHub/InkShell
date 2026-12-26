@@ -72,9 +72,13 @@ const ctx = await pw.chromium.launchPersistentContext(fs.mkdtempSync(path.join(o
   args,
 });
 const p = ctx.pages()[0] || (await ctx.newPage());
+// GL-ZINK: every distinct renderer error, whole (a pipeline's error names each failing stage), printed as VKERR at the end
+const vkErrs = new Set();
 p.on('console', (m) => {
   const t = m.text();
   if (/\bvk\b|wayland|wland/i.test(t)) console.log('LOG', t.slice(0, 200));
+  if (/kwvk: vkCreate\w*Pipelines/.test(t))
+    vkErrs.add(t.replace(/\(pipeline \d+\)|shader module \d+/g, '').slice(0, 4000));
 });
 p.on('pageerror', (e) => console.log('PAGEERR', String(e).slice(0, 200)));
 p.on('dialog', (d) => d.accept().catch(() => {}));
@@ -391,6 +395,8 @@ try {
       );
       await p.waitForTimeout(3000);
     }
+    info.vkErrs = vkErrs.size;
+    for (const e of vkErrs) console.log('VKERR', e);
     await run('apk del -q mesa-demos mesa-utils mesa-dri-gallium vulkan-tools vulkan-loader; echo RC=$?', 120000);
   }
 

@@ -38086,6 +38086,7 @@ var Conn = class {
 			const dsl = id ? this.objs.get(id) : void 0;
 			for (const b in dsl?.arrays || {}) (arrays ||= {})[`${s}.${b}`] = dsl.arrays[b];
 		});
+		let stageErrs;
 		for (const st of msg.stages || []) {
 			const kind = st.stage === 1 ? "vertex" : st.stage === 16 ? "fragment" : st.stage === 32 ? "compute" : "";
 			if (!kind) throw new Error(`unsupported shader stage ${st.stage}`);
@@ -38126,7 +38127,14 @@ var Conn = class {
 					if (Object.keys(fm.inputs).length) opts.relink = fm.inputs;
 				}
 			}
-			const { module, res, check } = this.translate(sm, opts);
+			let tr;
+			try {
+				tr = this.translate(sm, opts);
+			} catch (e) {
+				(stageErrs ||= []).push(e);
+				continue;
+			}
+			const { module, res, check } = tr;
 			out.push({
 				stage: kind === "vertex" ? SS.VERTEX : kind === "fragment" ? SS.FRAGMENT : SS.COMPUTE,
 				kind,
@@ -38137,6 +38145,10 @@ var Conn = class {
 				opts,
 				check
 			});
+		}
+		if (stageErrs) {
+			if (stageErrs.length > 1) stageErrs[0].message = stageErrs.map((e) => e?.message ?? String(e)).join(" || ");
+			throw stageErrs[0];
 		}
 		return out;
 	}
@@ -38472,6 +38484,27 @@ function oneElementIndex(code) {
 	}
 	for (const at of chains) out[at >= intAt && out !== w ? at + 4 : at] = zero;
 	return new Uint8Array(out.buffer);
+}
+function defaultIndexDrop(code) {
+	if (code.length < 20 || code.length & 3) return code;
+	const w = new Uint32Array(code.buffer.slice(code.byteOffset, code.byteOffset + code.length));
+	if (w[0] !== 119734787) return code;
+	const loc = new Map(), idx0 = [];
+	let dual = false;
+	for (let i = 5; i < w.length; i += w[i] >>> 16 || 1) {
+		if ((w[i] & 65535) !== 71 || w[i] >>> 16 !== 4) continue;
+		if (w[i + 2] === 30) loc.set(w[i + 1], w[i + 3]);
+		else if (w[i + 2] === 32) w[i + 3] ? (dual = true) : idx0.push(i);
+	}
+	const drop = new Set(idx0.filter((i) => !(dual && loc.get(w[i + 1]) === 0)));
+	if (!drop.size) return code;
+	const out = [];
+	for (let i = 0; i < w.length; ) {
+		const n = i < 5 ? 1 : w[i] >>> 16 || 1;
+		if (!drop.has(i)) for (let k = 0; k < n; k++) out.push(w[i + k]);
+		i += n;
+	}
+	return new Uint8Array(Uint32Array.from(out).buffer);
 }
 function spirv1dTo2d(code) {
 	if (code.length < 20 || code.length & 3) return code;
@@ -38851,7 +38884,7 @@ const handlers = {
 	vkCreateShaderModule(c, msg, bin) {
 		let code = bin;
 		if (!code.length && Array.isArray(msg.code)) code = Uint8Array.from(msg.code);
-		code = oneElementIndex(spirv1dTo2d(code.slice()));
+		code = defaultIndexDrop(oneElementIndex(spirv1dTo2d(code.slice())));
 		c.put(msg.id, {
 			t: "shader",
 			id: msg.id,
