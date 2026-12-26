@@ -223,14 +223,28 @@ function instanceOf(run, mod, imports) {
   }
 }
 
+/** WASM-SPARE (SHORT-PROGS): the module instantiated ahead, while its Worker waits for the next program (inkwasi-worker.js park).
+ *  Its imports call through `run`, an empty object until runModule fills it (every import reads run's fields at call time); an
+ *  import called now (a module with a start section) finds no stub and throws, so there is no spare. null when it cannot be made
+ *  (no room for its memory: the next program instantiates as before). */
+export function prepareModule(mod) {
+  try {
+    const run = {},
+      wanted = WebAssembly.Module.imports(mod);
+    return { mod, run, wanted, inst: new WebAssembly.Instance(mod, importsFor(run, wanted)) };
+  } catch {
+    return null;
+  }
+}
+
 /** Runs the program to its end: always throws, an Exit when it ended by itself. */
-function runToEnd(run, mod) {
+function runToEnd(run, mod, spare) {
   const { prof } = run,
-    wanted = WebAssembly.Module.imports(mod),
-    imports = importsFor(run, wanted);
+    wanted = spare ? spare.wanted : WebAssembly.Module.imports(mod),
+    imports = spare ? null : importsFor(run, wanted);
   prof && prof('imports');
-  const inst = instanceOf(run, mod, imports);
-  prof && prof('inst');
+  const inst = spare ? spare.inst : instanceOf(run, mod, imports);
+  prof && prof(spare ? 'inst:spare' : 'inst');
   run.mem = inst.exports.memory;
   if (run.slot && !wanted.some((i) => i.name === 'environ_get')) setFolderInMemory(run);
   if (inst.exports._start) inst.exports._start();
@@ -273,7 +287,10 @@ export function runModule(options) {
   prof && prof('rm0'); // item 91: debug timestamps (page ?wasiprof=1), off by default
   const prog = bytes && jsProgram(bytes); // no bytes: the page holds the compiled Module (item 93; never a JS program)
   if (prog) return runJsProgram(prog, options);
-  const run = createRun({ self, pid, args, envs, base, size, callStub: sys, sendClose, spawn, prof });
+  // WASM-SPARE: a spare instantiated ahead for this very module gets this program's run (same object, see prepareModule)
+  const spare = options.spare && options.module && options.spare.mod === options.module ? options.spare : null;
+  const fresh = createRun({ self, pid, args, envs, base, size, callStub: sys, sendClose, spawn, prof });
+  const run = spare ? Object.assign(spare.run, fresh) : fresh;
   askFirstAnswers(run, options.first);
   try {
     openStartFolders(run, () => slotOf(bytes, slots, onSlot, key));
@@ -283,7 +300,7 @@ export function runModule(options) {
   prof && prof('setup');
   let code = 0;
   try {
-    runToEnd(run, compiled(prof, options));
+    runToEnd(run, compiled(prof, options), spare);
   } catch (e) {
     code = codeOf(run, e);
   }

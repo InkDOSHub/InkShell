@@ -10,7 +10,7 @@ import './wasi-paths.js?v=7';
 import './wasi-spawn.js?v=7';
 import './wasi-stats.js?v=7';
 import './wasi-system.js?v=7';
-import { runModule, parseInfo, Exit } from './wasi.js?v=70';
+import { runModule, parseInfo, Exit, prepareModule } from './wasi.js?v=71';
 
 const node =
   typeof process !== 'undefined' && !!(process.versions && process.versions.node) && typeof self === 'undefined';
@@ -19,7 +19,43 @@ const post = (m) => (node ? wt.parentPort.postMessage(m) : self.postMessage(m));
 const onMsg = (f) => (node ? wt.parentPort.on('message', f) : (self.onmessage = (e) => f(e.data)));
 
 post('up'); // SW-SWITCH (inkwasi-run.js)
-onMsg(async (m) => {
+let last = null; // WASM-SPARE: the module of the last program, { key, module }
+onMsg((m) => {
+  if (m && m.type === 'park') return park(m);
+  if (m.module && m.key) last = { key: m.key, module: m.module };
+  return runStart(m, null);
+});
+
+/** WASM-SPARE (SHORT-PROGS): after a program ended, the page may ask this idle Worker to keep the next one ready: the same module
+ *  instantiated now (prepareModule), then a wait on the dock (Int32 [0]: 0 waiting, 1 a start record is in m.sab, 2 a message comes
+ *  next: drop the spare). No timeout and no polling: the page always writes the dock and notifies before a postMessage, and
+ *  terminate() ends a waiting Worker too. The start needs no postMessage: the record (inkwasi-run.js dockStart) is read here. */
+function park(m) {
+  const spare = last && last.key === m.key ? prepareModule(last.module) : null;
+  const dock = new Int32Array(m.dock);
+  // the page may write a start before it reads this answer (programs back to back): with no spare it still runs, instantiated now
+  if (!spare && Atomics.compareExchange(dock, 0, 0, 2) === 0) return void post({ type: 'parked', ok: false });
+  if (spare) post({ type: 'parked', ok: true });
+  for (;;) {
+    Atomics.wait(dock, 0, 0);
+    const v = Atomics.load(dock, 0);
+    if (v === 2) return; // a message waits in the event loop; the spare goes with this frame
+    if (v !== 1) continue;
+    const d = new Uint8Array(m.sab, 128),
+      dv = new DataView(m.sab, 128),
+      n = dv.getUint32(0, true),
+      h = JSON.parse(new TextDecoder().decode(d.slice(4, 4 + n))),
+      info = d.slice(4 + n, 4 + n + h.infoLen),
+      fo = h.firstLen < 0 ? null : d.slice(4 + n + h.infoLen, 4 + n + h.infoLen + h.firstLen);
+    const first = fo ? { r: h.firstR, out: fo } : null;
+    return runStart(
+      { ...h, info, first, sab: m.sab, key: last.key, module: last.module, bytes: null, x86: false },
+      spare,
+    );
+  }
+}
+
+async function runStart(m, spare) {
   const ctl = new Int32Array(m.sab, 0, 8),
     f64 = new Float64Array(m.sab, 32, 7),
     data = new Uint8Array(m.sab, 128);
@@ -122,6 +158,7 @@ onMsg(async (m) => {
       spawn: 2,
       prof,
       slots: new Map([[m.key, m.slot]]),
+      spare,
     });
   } catch (e) {
     if (e instanceof Exit) code = e.code;
@@ -133,4 +170,4 @@ onMsg(async (m) => {
       io: { wasi: wio, ops: PR.ops, hw: PR.hw, hwn: PR.hwn },
     });
   post({ type: 'done', code });
-});
+}

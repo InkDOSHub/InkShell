@@ -16,6 +16,7 @@ const MAX_RUNS = 8;
 /** A message of a program Worker, for the program it runs now: 'up' = its file is loaded (SW-SWITCH); 'call' = a Linux call waits in the
  *  shared memory; a number = CALL-LESS: a Linux fd to close, nobody waits for the answer. */
 function toProgram(w, m) {
+  if (m && m.type === 'parked') return void parked(w, m.ok);
   if (m === 'up') w.up = true;
   else if (m === 'call') w.prog?.wake?.();
   else if (typeof m === 'number') w.prog?.closeFd(m);
@@ -123,9 +124,97 @@ function watchStart(prog, w, srv) {
   }, ms);
 }
 
+/** WASM-SPARE (SHORT-PROGS step 2: of a short catalog program's ~3.5 ms, 0.5 ms was the start message reaching the idle Worker
+ *  and 0.4-0.9 ms making the instance). A Worker whose program just ended keeps the same module instantiated and waits on a dock
+ *  (inkwasi-worker.js park): if the next program is that module, its start is written to the shared memory and the Worker woken,
+ *  with no message. One spare in the page (srv.spareW), for the last program only. Its memory is the next program's own, taken
+ *  early: the Worker's count of memories (MAX_RUNS) already holds it. opts.spare false (?wasispare=0) turns it off. */
+export function parkSpare(srv, w, start) {
+  if (!srv.shared || srv.opts.spare === false || srv.closed || w.dead || w.x86) return;
+  if (!start || start.x86 || start.bytes || !start.module || !start.key || w.runs + 1 >= MAX_RUNS) return;
+  if (srv.spareW && srv.spareW !== w) unpark(srv, srv.spareW);
+  w.dock = new Int32Array(new SharedArrayBuffer(4));
+  w.nextSab = new SharedArrayBuffer(HDR + BUFSZ);
+  w.parked = true;
+  w.spareReady = false;
+  w.parkKey = start.key;
+  srv.spareW = w;
+  w.postMessage({ type: 'park', key: start.key, sab: w.nextSab, dock: w.dock.buffer });
+}
+/** The Worker's answer: its spare is made (it waits on the dock now), or not (it waits for messages as before). */
+function parked(w, ok) {
+  if (!w.parked) return;
+  w.spareReady = ok;
+  if (!ok) w.parked = false;
+}
+/** WASM-SPARE: before any message to a parked Worker (or to drop its spare): the dock says so first, then the message can come. */
+export function unpark(srv, w) {
+  if (!w) return;
+  if (w.parked) {
+    Atomics.store(w.dock, 0, 2);
+    Atomics.notify(w.dock, 0);
+  }
+  w.parked = w.spareReady = false;
+  if (srv.spareW === w) srv.spareW = null;
+}
+/** The start record in the dock's channel: [u32 n][JSON n bytes][info][first.out]; false (no spare used) when it does not fit. */
+function dockStart(w, start) {
+  if (Atomics.load(w.dock, 0) !== 0) return false; // the Worker said "no spare" (2) already: the message way
+  let j;
+  try {
+    const { prof, pid, key, slot, base, size, first } = start;
+    j = new TextEncoder().encode(
+      JSON.stringify({
+        prof,
+        pid,
+        key,
+        slot,
+        base,
+        size,
+        infoLen: start.info.length,
+        firstR: first ? first.r : 0,
+        firstLen: first ? first.out.length : -1,
+      }),
+    );
+  } catch {
+    return false;
+  }
+  const fo = start.first ? start.first.out : null,
+    n = 4 + j.length + start.info.length + (fo ? fo.length : 0);
+  if (n > BUFSZ) return false;
+  const d = new Uint8Array(w.nextSab, HDR);
+  new DataView(w.nextSab, HDR).setUint32(0, j.length, true);
+  d.set(j, 4);
+  d.set(start.info, 4 + j.length);
+  if (fo) d.set(fo, 4 + j.length + start.info.length);
+  if (Atomics.compareExchange(w.dock, 0, 0, 1) !== 0) return false; // it gave up meanwhile
+  Atomics.notify(w.dock, 0);
+  return true;
+}
+
 /** Runs `prog` in a Worker with a SharedArrayBuffer channel (Node; pages that are cross-origin isolated).
  *  Workers whose program ended by itself are kept (srv.idle, 2 at most) for the next one: no Worker start, wasi.js already loaded. */
 export async function runShared(prog, start, srv) {
+  // WASM-SPARE: the parked Worker whose spare is this module, first
+  // (parked is enough: a Worker that could not make its spare still takes the start from the dock, inkwasi-worker.js park)
+  const si = start.x86 ? -1 : srv.idle.findIndex((x) => x.parked && x.parkKey === start.key && !x.dead);
+  if (si >= 0 && !prog.ended) {
+    const w = srv.idle.splice(si, 1)[0];
+    w.prog = prog;
+    prog.runner = w;
+    prog.step = 'worker';
+    const sab = w.nextSab;
+    if (dockStart(w, start)) {
+      w.parked = w.spareReady = false;
+      srv.spareW = null;
+      srv.stats.spare = (srv.stats.spare || 0) + 1;
+      return serve(prog, prog, sab, srv);
+    }
+    unpark(srv, w); // the record did not fit: the message way, as below
+    w.postMessage({ ...start, sab });
+    watchStart(prog, w, srv);
+    return serve(prog, prog, sab, srv);
+  }
   const sab = new SharedArrayBuffer(HDR + BUFSZ);
   // X86-M3: an x86 program gets a Worker of its own (x86-worker.js), never kept for the next program
   let w = start.x86 ? await x86Worker(srv) : srv.idle.pop();
@@ -141,6 +230,7 @@ export async function runShared(prog, start, srv) {
     else srv.idle.push(w);
     return;
   }
+  unpark(srv, w); // WASM-SPARE: a parked Worker reads the dock before this message
   w.prog = prog;
   prog.runner = w;
   prog.step = 'worker';
