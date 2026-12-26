@@ -224,3 +224,7 @@ A lap: write 200 MB in ~, sha256sum it (BusyBox and WebAssembly), `memtest` 90% 
 - Added 26/12, not doing (JIT2-JUMPS grouping): after 12 seats and learned jumps, the jumps between compiled modules left are
   worth a few % of time at most; bigger regions and a return stack were both measured no-go. The remaining no-tail-call cost
   (iPhone/iPad, +8-18%) is removed by chaining through a loop, on by default with PR #982 [RAW-SET 51950713868; docs/JIT2-JUMPS.md].
+- Added 26/12 (X86-POC a): Valve's arm64 `steamcmd` runs in this Linux with Ubuntu's arm64 glibc (`libc6` 2.39) unpacked
+  beside musl: `+login anonymous +app_update 1007` installed 107 MB in 32 s on the owner's iPad, 18 s on a native arm64
+  runner [CI steamcmd-arm64 51947874712]. Alpine's own glibc shim (`gcompat`) cannot run it: `pthread_rwlockattr_setkind_np:
+  symbol not found`. steamcmd also tries ports 27018-27023, which the relay does not carry; it works without them (443 CMs).
