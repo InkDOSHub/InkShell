@@ -2,8 +2,8 @@
 // Wisp v1: CONNECT(1) DATA(2) CONTINUE(3) CLOSE(4); TCP only; TCP sockets from 'cloudflare:sockets'.
 import { connect } from 'cloudflare:sockets';
 
-// the last: owner's test fork (owner OK 7/12)
-const ORIGINS = ['https://hub.inkdos.workers.dev', 'https://inkdoshub.github.io', 'https://vfydr2m9wk-ops.github.io'];
+// inkterminal.github.io: the terminal's own origin (SEC6, owner OK 26/12); the last: owner's test fork (owner OK 7/12)
+const ORIGINS = ['https://hub.inkdos.workers.dev', 'https://inkdoshub.github.io', 'https://inkterminal.github.io', 'https://vfydr2m9wk-ops.github.io'];
 const MAX_STREAMS = 64; // per WebSocket (RELAY-LIMITS 20/12: was 16; Claude Code + parallel tools opened more)
 const BUFFER = 128; // DATA packets the client may have in flight per stream (the CONTINUE value)
 const REFILL_EVERY = 16; // send a CONTINUE after this many completed writes
