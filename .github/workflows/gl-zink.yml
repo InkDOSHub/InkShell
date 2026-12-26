@@ -33,7 +33,7 @@ jobs:
       - name: Summary
         if: always()
         run: |
-          { echo '```'; grep -E '^(ZINKWHY|KWVK|VKERR|WLPATH|OK|FAIL) ' m.log | cut -c1-2600; sed -n '/=== SUMMARY ===/,$p' m.log | tail -n 25; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          { echo '```'; grep -E '^(ZINKWHY|KWVK|VKERR|WLPATH|OK|FAIL|KNOWN) ' m.log | cut -c1-2600; sed -n '/=== SUMMARY ===/,$p' m.log | tail -n 25; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           sed -n '/=== SUMMARY ===/,$p' m.log | tail -n 25
       - uses: actions/upload-artifact@v4
         if: always()
