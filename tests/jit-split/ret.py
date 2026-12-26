@@ -81,5 +81,6 @@ for p in NAMES:
 # the brief's rule, at 64 entries and the cautious end: go if python3 or sh gains more than its run-to-run range, and no
 # program is predicted to lose more than 3%
 go = any(res[p][0] > res[p][1] for p in ('sh', 'py', 'rp') if p in res) and all(x[0] >= -3 for x in res.values()) and len(res) == len(NAMES)
-print('VERDICT %s (64 entries, cautious end: %s)' % ('GO' if go else 'NO-GO', ', '.join('%s %+.1f%% vs range %.1f%%' % (p, x[0], x[1]) for p, x in res.items())))
+why = ', '.join('%s %+.1f%% vs range %.1f%%' % (p, x[0], x[1]) for p, x in res.items())
+print('VERDICT %s (64 entries, cautious end: %s)' % ('GO' if go else 'NO-GO', why))
 print('FAIL %d runs missing' % bad if bad else 'OK')

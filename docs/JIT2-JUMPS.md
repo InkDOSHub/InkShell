@@ -235,7 +235,7 @@ better:
 | program | calls | RET exits | hit rate | push paid | net, cautious..best | run-to-run range |
 |---|---|---|---|---|---|---|
 | sh loop | 21.1 | 6.9 | 99% | 8-14 ns | +1.7..+4.0% | 7.6% |
-| gzip | 4.5 | 0.4 | 100% | 2-3 ns | 0..+0.7% | 10.9% |
+| gzip | 4.5 | 0.4 | 100% | 2-3 ns | 0..+0.2% | 10.9% |
 | python3 (w5) | 23.4 | 9.9 | 100% | 8-15 ns | +2.8..+6.2% | 5.8% |
 | mGBA | 22.3 | 3.1 | 99% | 8-14 ns | +0.4..+2.2% | 3.8% |
 | python3 (realbench's step, 30,000 lines) | 17.0 | 8.8 | 89% | 6-11 ns | +1.4..+3.1% | 9.3% |
