@@ -51,6 +51,20 @@ Short on purpose (owner 14/12: simplify). Every finished item, all old queues, p
 | Video card (video) | hardware decode should let the GPU use native resources; if WebCodecs gives no gain, it moves to later | WEBCODECS-VIDEO (measure first) |
 | The rest (disk, memory, terminal) | not touched for now; the private-tab notice (#969) is parked and watched | PRIVATE-TAB-MSG (watch), comfort items (multi-line paste) later |
 
+## External audit (owner 26/12)
+
+An outside review scored the product 6.8/10: strong engine, weak on sustainability (one owner + agents, rules hard to hand over), user expectations and docs for newcomers. What we take, in the owner's order (fronts close first, then x86; these are docs, no engine change):
+
+| Item | What | When |
+|---|---|---|
+| X86-TIDY | already first on x86: clean code another dev can read and fix | now (x86) |
+| PATHS-DOC | one page: when a command runs as catalog WebAssembly, as an Alpine package on JIT2, or on x86jit, and how to tell which | after X86-TIDY |
+| USER-EXPECT | one plain page for users: what works well, what does not, why Safari can close the tab, what to keep in Export | before 1.0 |
+| PROC-SLIM | GERENTE + MANAGERS shrink to one short "how to work here" page any dev or agent can follow; done rows leave this file for `docs/history/` | before 1.0 |
+| CLAIMS | public text states facts anyone can repeat ("runs with a JIT", measured numbers, the command), never comparisons that age ("the App Store does not have this") | standing rule |
+
+Not taken: aggressive marketing and long onboarding tours. Already done: SESSION-OFF (#972, the audit read an older ROADMAP). Open the project to outside contributors or keep it personal: owner decision.
+
 ## Open or watching
 
 | Item | What | State |
