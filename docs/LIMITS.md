@@ -254,3 +254,6 @@ A lap: write 200 MB in ~, sha256sum it (BusyBox and WebAssembly), `memtest` 90% 
   bits (about 16 significant digits instead of 19), so a result can differ from Linux in its last digits. Loading and storing
   80-bit values without arithmetic (`fldt`/`fstpt` copies, `fxsave`) and the `fldpi`-style constants are exact. Each thread
   keeps its own control word (rounding) [x86-matrix rows x87-ld, x87-copy, x87-threads].
+- Added 26/12 (X86-CX16): `cmpxchg8b`/`cmpxchg16b`, `rdrand` and `rdseed` run under `x86run` (steamcmd uses `cmpxchg16b`).
+  `cpuid` still does not offer CX16, RDRAND or RDSEED, so only programs that use them without asking get them. A misaligned
+  `cmpxchg16b` works instead of crashing (SIGSEGV on Linux) [x86-m3 run-insn].
