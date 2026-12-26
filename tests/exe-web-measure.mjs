@@ -383,6 +383,8 @@ try {
       const st = await openWindow(cmd, 120);
       const fps = st && st.windows > 0 ? await rate(20) : null;
       const changed = st && st.windows > 0 ? await changedPixels() : 0;
+      if (st && st.windows > 0)
+        await p.screenshot({ path: path.join(process.env.SHOT_DIR || os.tmpdir(), `zink-${k}.png`) });
       const mem = await memLine(proc);
       const log = last((await run(`pkill ${proc}; sleep 2; tail -4 /tmp/app.log`, 30000)).out, 3);
       info[k] =
