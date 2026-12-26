@@ -5,22 +5,22 @@
 
 import { RNAMES } from './cpu/consts.mjs?v=2';
 import { rflags } from './cpu/flags.mjs?v=2';
-import { getIns, interpBlock } from './cpu/interp.mjs?v=7';
+import { getIns, interpBlock } from './cpu/interp.mjs?v=8';
 import { jitable, setM1Only } from './jit/ops.mjs?v=1';
-import { compileRegion, setCountJit } from './jit/region.mjs?v=7';
-import { doSyscall, sayErr } from './os/syscalls.mjs?v=7';
-import { preempt } from './os/threads.mjs?v=6';
+import { compileRegion, setCountJit } from './jit/region.mjs?v=8';
+import { doSyscall, sayErr } from './os/syscalls.mjs?v=8';
+import { preempt } from './os/threads.mjs?v=7';
 export { exportFiles } from './os/files.mjs?v=2';
 export { forkSnapshot, forkBytes, restoreFork } from './os/fork.mjs?v=2';
 export { BASE } from './cpu/consts.mjs?v=2';
 export { makeMachine } from './cpu/machine.mjs?v=2';
-export { loadElf, elfInterp } from './cpu/elf.mjs?v=7';
+export { loadElf, elfInterp } from './cpu/elf.mjs?v=8';
 export { decode } from './cpu/decode.mjs?v=5';
-export { resetCaches, interpBlock } from './cpu/interp.mjs?v=7';
-export { doSyscall } from './os/syscalls.mjs?v=7';
+export { resetCaches, interpBlock } from './cpu/interp.mjs?v=8';
+export { doSyscall } from './os/syscalls.mjs?v=8';
 export { rflags, flagsOf } from './cpu/flags.mjs?v=2';
 export { setM1Only, jitable } from './jit/ops.mjs?v=1';
-export { PROF_AT, PROF_N, jitProfile, JCOUNT, setCountJit, compileRegion } from './jit/region.mjs?v=7';
+export { PROF_AT, PROF_N, jitProfile, JCOUNT, setCountJit, compileRegion } from './jit/region.mjs?v=8';
 
 // ---------------------------------------------------------------- driver
 // mode: 'interp' | 'jit'. When a block is entered HOT times, the not-yet-compiled blocks seen at least twice
@@ -40,6 +40,7 @@ export function run(
     merge = +(globalThis.process?.env?.MERGE ?? 4096),
     maxMerge = +(globalThis.process?.env?.MAXM ?? 256),
     log = () => {},
+    watch = null, // X86-STEAM-RIP: called with each block start; 'exit' stops the run (run-node MAXRSS)
   } = {},
 ) {
   setM1Only(jitOps === 'm1');
@@ -70,6 +71,7 @@ export function run(
   while (m.exited === null) {
     const rip = q[16],
       region = where.get(rip);
+    if (watch && watch(rip) === 'exit') break;
     if (region) {
       if (stats) {
         stats.entries++;

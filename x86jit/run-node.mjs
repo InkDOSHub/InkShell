@@ -68,6 +68,25 @@ const bytes = readFileSync(prog),
     .filter(([k]) => k.startsWith('GUEST_'))
     .map(([k, v]) => k.slice(6) + '=' + v);
 loadElf(m, bytes, [prog, ...args], envp, want ? readFileSync(want) : null);
+// X86-STEAM-RIP: MAXRSS=<MB> stops a run whose memory passes the cap (a jump into data runs on block after block, each
+// new one kept), printing the rip and the last 16 block starts, oldest first, so the bad jump can be found
+function runaway() {
+  const cap = +(process.env.MAXRSS || 0);
+  if (!cap) return null;
+  const ring = new Array(16).fill(null);
+  let n = 0;
+  return (rip) => {
+    ring[n++ & 15] = rip;
+    if (n & 63 || process.memoryUsage.rss() < cap * 1048576) return;
+    const last = [];
+    for (let i = n - 16; i < n; i++) if (i >= 0) last.push(ring[i & 15].toString(16));
+    const mb = Math.round(process.memoryUsage.rss() / 1048576);
+    console.error(
+      `ERROR runaway at rip=${rip.toString(16)} (RSS ${mb} MB > ${cap} MB; last 16 block starts ${last.join(' ')})`,
+    );
+    return 'exit';
+  };
+}
 const t0 = performance.now();
 let st = {},
   err = null;
@@ -79,6 +98,7 @@ try {
     jitOps: process.env.JITOPS || 'all',
     count: !!process.env.COUNT,
     log: (s) => process.env.LOG && console.error(s),
+    watch: runaway(),
   });
 } catch (e) {
   err = e;
