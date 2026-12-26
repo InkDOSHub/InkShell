@@ -46,8 +46,10 @@ done
 t1=$(date +%s)
 size=$(du -sm "$W/app" 2>/dev/null | cut -f1)
 conn=$(cat "$W"/st*.txt 2>/dev/null | grep -c 'connect(.*AF_INET')
-permin=$(cat "$W"/st*.txt 2>/dev/null | grep 'connect(.*AF_INET' | grep -v 'htons(53)' | awk '{print substr($2,1,5)}' | sort | uniq -c | sort -rn | head -1 | awk '{print $1}')
-ports=$(cat "$W"/st*.txt 2>/dev/null | grep -o 'connect(.*AF_INET.*htons([0-9]*)' | grep -o 'htons([0-9]*)' | sort | uniq -c | sort -rn | head -6 | tr -s ' ' | tr '\n' ' ')
+permin=$(cat "$W"/st*.txt 2>/dev/null | grep 'connect(.*AF_INET' | grep -v 'htons(53)' | awk '{print substr($2,1,5)}' \
+  | sort | uniq -c | sort -rn | head -1 | awk '{print $1}')
+ports=$(cat "$W"/st*.txt 2>/dev/null | grep -o 'connect(.*AF_INET.*htons([0-9]*)' | grep -o 'htons([0-9]*)' \
+  | sort | uniq -c | sort -rn | head -6 | tr -s ' ' | tr '\n' ' ')
 dgram=$(cat "$W"/st*.txt 2>/dev/null | grep -c 'SOCK_DGRAM')
 cms=$(grep -h 'GetCMListForConnect' "$W"/home/Steam/logs/connection_log.txt 2>/dev/null | tail -1 | sed 's/.*-- //')
 echo "STEAM $MODE: network: $conn TCP/UDP connects, busiest minute $permin non-DNS connects, ports: $ports; UDP sockets $dgram; CMs: $cms"
@@ -55,4 +57,5 @@ ok=0
 grep -q "Success! App '1007' fully installed" "$W"/out*.txt && [ "${size:-0}" -gt 50 ] && ok=1
 [ $ok = 1 ] || { tail -20 "$W"/home/Steam/logs/stderr.txt 2>/dev/null; tail -5 "$W"/home/Steam/logs/bootstrap_log.txt 2>/dev/null; }
 echo "=== SUMMARY ==="
-if [ $ok = 1 ]; then echo "STEAM $MODE: OK (app 1007 installed, ${size} MB, $((t1 - t0)) s, $n runs; busiest minute $permin connects)"; else echo "STEAM $MODE: FAIL (exit $rc after $n runs, ${size:-0} MB, $((t1 - t0)) s)"; exit 1; fi
+if [ $ok = 1 ]; then echo "STEAM $MODE: OK (app 1007 installed, ${size} MB, $((t1 - t0)) s, $n runs; busiest minute $permin connects)"
+else echo "STEAM $MODE: FAIL (exit $rc after $n runs, ${size:-0} MB, $((t1 - t0)) s)"; exit 1; fi
