@@ -17,13 +17,13 @@ import {
   MASK,
   XMM,
 } from './consts.mjs?v=1';
-import { decode } from './decode.mjs?v=3';
+import { decode } from './decode.mjs?v=4';
 import { cond, rflags, setExpl, setFlags, szp } from './flags.mjs?v=1';
 import { lin } from './machine.mjs?v=1';
-import { sse } from './sse.mjs?v=4';
-import { fpstate } from './fpstate.mjs?v=2';
-import { x87 } from './x87.mjs?v=1';
-import { doSyscall } from '../os/syscalls.mjs?v=4';
+import { sse } from './sse.mjs?v=5';
+import { fpstate } from './fpstate.mjs?v=3';
+import { x87 } from './x87.mjs?v=2';
+import { doSyscall } from '../os/syscalls.mjs?v=5';
 
 // ---------------------------------------------------------------- interpreter
 const icache = new Map();
@@ -487,6 +487,17 @@ function step4(m, I) {
       return 'ok';
     case 'syscall':
       return doSyscall(m);
+    case 'cmpxchg8b':
+    case 'cmpxchg16b':
+      return cmpxchgWide(m, I);
+    case 'rdrand':
+    case 'rdseed': {
+      // a random value and CF=1 (the other arithmetic flags 0); cpuid does not offer them, as before
+      const r = crypto.getRandomValues(new BigUint64Array(1))[0];
+      iWrite(m, I.d, I.w, r);
+      setExpl(m, 1);
+      return;
+    }
     case 'cpuid':
       cpuid(m);
       return;
@@ -662,4 +673,25 @@ function cpuid(m) {
   q[3] = b;
   q[1] = c;
   q[2] = d;
+}
+
+// cmpxchg8b m64 (edx:eax vs memory, ecx:ebx stored) and cmpxchg16b m128 (rdx:rax, rcx:rbx); only ZF changes.
+// The guest runs one thread at a time, so the compare and store need no lock. (No #GP for a misaligned m128.)
+function cmpxchgWide(m, I) {
+  const q = m.q,
+    a = iAddr(m, I.d),
+    n = I.op === 'cmpxchg16b' ? 8 : 4,
+    lo = mget(m, a, n),
+    hi = mget(m, a + BigInt(n), n),
+    M = n === 8 ? M64 : 0xffffffffn,
+    eq = lo === (q[0] & M) && hi === (q[2] & M),
+    f = rflags(m) & 0x895;
+  if (eq) {
+    mset(m, a, n, q[3]);
+    mset(m, a + BigInt(n), n, q[1]);
+  } else {
+    q[0] = lo; // a 32-bit form writes eax/edx, so the upper halves become 0
+    q[2] = hi;
+  }
+  setExpl(m, f | (eq ? 0x40 : 0));
 }

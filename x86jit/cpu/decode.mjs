@@ -409,6 +409,15 @@ function decode0f(I, rd, s8, s32, modrm, w, p66, rep, B, bad, imm, rip) {
     I.op = 'imul2';
     I.d = x.regop;
     I.s = x.rm;
+  } else if (c === 0xc7) {
+    // group 9: cmpxchg8b/16b m64/m128 (/1), rdrand/rdseed r (/6, /7)
+    const x = modrm(false),
+      r = x.regop.r & 7,
+      mem = x.rm.k !== 'r';
+    if (mem && r === 1) I.op = w === 8 ? 'cmpxchg16b' : 'cmpxchg8b';
+    else if (!mem && (r === 6 || r === 7)) I.op = r === 6 ? 'rdrand' : 'rdseed';
+    else bad();
+    I.d = x.rm;
   } else if (c === 0xb0 || c === 0xb1) {
     const x = modrm(c === 0xb0);
     I.op = 'cmpxchg';
