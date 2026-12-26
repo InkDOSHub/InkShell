@@ -2,11 +2,11 @@
 // Next: core.mjs run() starts at the entry point it sets; os/syscalls.mjs maps memory after the program (brk, mmap).
 // MIT, clean room: written from docs/X86-JIT-SPEC.md and the public Intel/AMD manuals.
 
-import { BASE, STACK_TOP, XMM } from './consts.mjs?v=1';
-import { lin, page } from './machine.mjs?v=1';
+import { PIE_BIAS, STACK_TOP, XMM } from './consts.mjs?v=2';
+import { lin, page } from './machine.mjs?v=2';
 import { mmapAlloc } from '../os/syscalls.mjs?v=2';
 
-// ELF64 loader: static ET_EXEC, or PIE/dynamic (ET_DYN at BASE, PT_INTERP: the interpreter's bytes in `interp`,
+// ELF64 loader: static ET_EXEC, or PIE/dynamic (ET_DYN at PIE_BIAS, PT_INTERP: the interpreter's bytes in `interp`,
 // loaded below the stack like an mmap, X86-M4). Copies PT_LOAD, zeroes BSS, builds the stack (argv, envp, auxv; rsp 16-byte aligned).
 function elfHead(bytes, what) {
   const b = new Uint8Array(bytes),
@@ -57,7 +57,7 @@ function loadSegs(m, h, bias) {
 export function loadElf(m, bytes, argv = ['prog'], envp = [], interp = null) {
   const h = elfHead(bytes, 'program'),
     dyn = h.type === 3,
-    bias = dyn ? BASE : 0n;
+    bias = dyn ? PIE_BIAS : 0n;
   const hasInterp = h.ph.some((x) => x.type === 3);
   if (hasInterp && !interp) throw new Error('dynamic ELF: no interpreter given (PT_INTERP)');
   const end = loadSegs(m, h, bias);

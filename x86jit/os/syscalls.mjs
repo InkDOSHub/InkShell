@@ -2,10 +2,10 @@
 // Next: os/files.mjs for the file system; a host (remote.mjs in the page) can take calls over instead (m.host.syscall).
 // MIT, clean room: written from docs/X86-JIT-SPEC.md and the public Intel/AMD manuals.
 
-import { M64 } from '../cpu/consts.mjs?v=1';
-import { rflags } from '../cpu/flags.mjs?v=1';
+import { M64 } from '../cpu/consts.mjs?v=2';
+import { rflags } from '../cpu/flags.mjs?v=2';
 import { mget, mset } from '../cpu/interp.mjs?v=2';
-import { lin, page } from '../cpu/machine.mjs?v=1';
+import { lin, page } from '../cpu/machine.mjs?v=2';
 import {
   cstr,
   dirEntries,
@@ -19,7 +19,7 @@ import {
   STDIO_STAT,
   truncate,
   writeStat,
-} from './files.mjs?v=1';
+} from './files.mjs?v=2';
 
 export function mmapAlloc(m, len) {
   m.mmapTop = (m.mmapTop - page(len)) & ~4095n;

@@ -1,4 +1,5 @@
-// Build tests/insn.s, run it natively, under the interpreter and under the JIT (hot = 1), and compare every case.
+// Build tests/insn.s, run it natively, under the interpreter and under the JIT (hot = 1), and compare every case;
+// the JIT again on the same cases linked at 0x10000.
 // usage: node tests/run-insn.mjs     (x86-64 host with binutils)
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -7,8 +8,13 @@ const dir = new URL('.', import.meta.url).pathname;
 execFileSync('node', [dir + 'gen-insn.mjs'], { stdio: 'inherit' });
 execFileSync('as', ['-o', dir + 'bin/insn.o', dir + 'insn.s']);
 execFileSync('ld', ['-static', '-o', dir + 'bin/insn', dir + 'bin/insn.o']);
+// the same cases linked at 0x10000 (Linux's lowest mmap address; x86jit's BASE): a low static program must load and run
+execFileSync('ld', ['-static', '-Ttext-segment=0x10000', '-o', dir + 'bin/insn-low', dir + 'bin/insn.o']);
 const cases = JSON.parse(readFileSync(dir + 'insn-cases.json', 'utf8'));
-const native = execFileSync(dir + 'bin/insn', { maxBuffer: 1 << 26 });
+const NATIVE = {
+  insn: execFileSync(dir + 'bin/insn', { maxBuffer: 1 << 26 }),
+  'insn-low': execFileSync(dir + 'bin/insn-low', { maxBuffer: 1 << 26 }),
+};
 const emu = (mode) => {
   resetCaches();
   const m = makeMachine();
@@ -34,12 +40,20 @@ const FIELDS = [
   'xmm1hi',
 ];
 let allOk = true;
-for (const mname of ['interp', 'jit', 'jit-tlb']) {
+for (const mname of ['interp', 'jit', 'jit-tlb', 'jit-low']) {
   const mode = mname === 'interp' ? 'interp' : 'jit',
-    tlb = mname === 'jit-tlb';
+    tlb = mname === 'jit-tlb',
+    bin = mname === 'jit-low' ? 'insn-low' : 'insn',
+    native = NATIVE[bin];
   resetCaches();
   const m = makeMachine();
-  loadElf(m, readFileSync(dir + 'bin/insn'));
+  try {
+    loadElf(m, readFileSync(dir + 'bin/' + bin));
+  } catch (e) {
+    console.log(`${mname}: ${bin} does not load: ${e.message}`);
+    allOk = false;
+    continue;
+  }
   const raw = [];
   m.rawOut = raw;
   m.jitStats = new Map();
@@ -76,5 +90,5 @@ for (const mname of ['interp', 'jit', 'jit-tlb']) {
 console.log(
   '=== SUMMARY ===\n' +
     (allOk ? 'OK' : 'FAIL') +
-    ` ${cases.length} single-instruction cases, native = interpreter = JIT`,
+    ` ${cases.length} single-instruction cases, native = interpreter = JIT (and JIT linked at 0x10000)`,
 );

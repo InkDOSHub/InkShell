@@ -1,5 +1,6 @@
 tests/bin/nativeregs
 tests/bin/insn
 tests/bin/insn.o
+tests/bin/insn-low
 tests/insn.s
 tests/insn-cases.json

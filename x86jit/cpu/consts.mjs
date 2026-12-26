@@ -7,7 +7,11 @@
 //   bytes 256..511: xmm0..xmm15     65536..: guest window (WIN_SIZE)     then the TLB (TLB_N x {tag, addend})
 // Flags are lazy: fk = kind*16 + width (bytes). K_EXPL keeps the status bits in fr.
 
-export const BASE = 0x400000n,
+// BASE is the lowest guest address: Linux's default vm.mmap_min_addr (64 KiB), so a program linked low (busybox-style
+// -Ttext-segment=0x10000, as some static builds are) loads, and page 0..15 still faults like a null pointer.
+// PIE_BIAS is where an ET_DYN program goes (cpu/elf.mjs): 0x400000, as before, away from the null page.
+export const BASE = 0x10000n,
+  PIE_BIAS = 0x400000n,
   WIN = 65536,
   WIN_SIZE = 256 << 20;
 export const TLB_N = 16384,
