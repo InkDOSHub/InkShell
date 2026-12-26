@@ -71,7 +71,7 @@ const parse = (data) => { const m = new Uint8Array(data); return { type: m[0], i
 let net;
 const reset = (o = {}) => { connects = 0; net = { opened: [], via: [], links: [], got: [], overrun: 0, closes: 0, window: 128, refuse: () => false, onConnect: () => {}, onData: echo, ...o }; };
 const echo = (link, id, text) => link.data(id, 'server ' + text);
-globalThis.fetch = async (url) => {
+globalThis.fetch = async (url, opts) => {
   if (String(url).startsWith('https://cloudflare-dns.com/dns-query')) {
     const q = new URL(url), name = q.searchParams.get('name'), type = q.searchParams.get('type');
     dnsAsked.push(name);
@@ -79,6 +79,7 @@ globalThis.fetch = async (url) => {
     return { status: 200, json: async () => ({ Status: DNS[name] ? 0 : 3, Answer: ips.map((data) => ({ type: type === 'A' ? 1 : 28, data })) }) };
   }
   net.opened.push(url);
+  (net.origins ||= []).push(opts?.headers?.Origin);
   if (net.delay) await sleep(net.delay(url)); // NET-CF: a relay slow to open
   if (net.refuse(net.opened.length, url)) return { status: 525, webSocket: null };
   const [worker, relay] = pair();
@@ -322,7 +323,7 @@ checks.secDns = async (c) => {
   const cases = [
     ['127.0.0.1.nip.io', 80], ['10.0.0.1.sslip.io', 443], ['localtest.me', 80], ['nx.example', 80], ['localhost.', 80],
     ['[::ffff:127.0.0.1]', 80], ['::ffff:7f00:1', 80], ['2130706433', 80], ['0x7f000001', 80], ['0177.0.0.1', 80], ['0x7f.1', 80],
-    ['8.8.8.8', 8080],
+    ['8.8.8.8', 8080], ['127。0。0。1', 80], ['１２７.０.０.１', 80], ['ⓛocalhost', 80], ['evil.com@127.0.0.1', 80],
   ];
   for (const [host, port] of cases) {
     reset();
@@ -339,6 +340,21 @@ checks.secDns = async (c) => {
   const ok = c.open(OWN_HOST, 443, 'hello');
   await until(() => ok.text || ok.reason);
   check(ok.text === 'own hello', `SEC-DNS a public name still connects (${OWN_HOST}: ${ok.text || 'CLOSE 0x' + (ok.reason || 0).toString(16)})`);
+};
+// SEC6/SEC-DNS: the terminal's own origin may ask for a token (CORS preflight 204), a foreign one may not (403); the public relays
+// are opened with the terminal's own origin (measured 26/12: anura and mercurywork accept it)
+checks.origins = async (c) => {
+  const pre = async (origin) => {
+    const h = new Map([['Origin', origin], ['Access-Control-Request-Method', 'POST']]);
+    const r = await worker.fetch({ url: 'https://relay.example/token', method: 'OPTIONS', headers: { get: (k) => h.get(k) || null } }, env);
+    return r.status;
+  };
+  const [own, evil] = [await pre('https://inkterminal.github.io'), await pre('https://evil.example')];
+  check(own === 204 && evil === 403, `token preflight: inkterminal.github.io ${own} (204 wanted), evil.example ${evil} (403 wanted)`);
+  reset();
+  const s = c.open(CF_HOST, 443, 'hello');
+  await until(() => s.text || s.reason);
+  check(net.origins?.[0] === 'https://inkterminal.github.io', `public relays are opened with Origin ${net.origins?.[0]} (inkterminal.github.io wanted)`);
 };
 checks.legsNotAsked = async (c) => {
   reset();

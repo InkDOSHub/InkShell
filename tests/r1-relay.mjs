@@ -165,12 +165,25 @@ try {
   // Worker. On wisp-ci ONLY_HOSTS refuses every other host with the same 0x48 before connect(), so the layer that refuses cannot be
   // told apart here (tests/relay-fallback.mjs shows it per case, with stand-ins).
   for (const host of ['127.0.0.1.nip.io', '10.0.0.1.sslip.io', 'localtest.me', 'localhost.', '[::ffff:127.0.0.1]', '::ffff:7f00:1',
-    '2130706433', '0x7f000001', '0177.0.0.1', '0x7f.1', '8.8.8.8:8080']) {
+    '2130706433', '0x7f000001', '0177.0.0.1', '0x7f.1', '127。0。0。1', '１２７.０.０.１', 'ⓛocalhost', 'evil.com@127.0.0.1', '8.8.8.8:8080']) {
     const [h, port] = host === '8.8.8.8:8080' ? ['8.8.8.8', 8080] : [host, 80];
     const x = await wisp('http://localhost', { host: h, port, get: '/' }, 1);
     row(x.closed === 0x48 && !x.ok, `SEC-DNS CONNECT ${host} refused (layer not told apart on wisp-ci: ONLY_HOSTS)`,
       'CLOSE 0x' + (x.closed || 0).toString(16) + ' in ' + Math.round(x.wall) + ' ms');
   }
+  // SEC6/SEC-DNS: the Worker opens the public relays with the terminal's own origin: does anura take it (its CONTINUE on stream 0)?
+  const anuraTakes = (origin) => new Promise((res) => {
+    const t0 = Date.now(), ws = new WebSocket('wss://anura.pro/', { headers: { Origin: origin } });
+    const done = (r) => { try { ws.terminate(); } catch (e) {} res({ r, ms: Date.now() - t0 }); };
+    ws.on('message', (d) => done(Buffer.from(d)[0] === 3 ? 'accepted' : 'other'));
+    ws.on('unexpected-response', (_q, r) => done('HTTP ' + r.statusCode));
+    ws.on('error', (e) => done('error ' + e.message));
+    setTimeout(() => done('timeout'), 8000);
+  });
+  const at = [];
+  for (let i = 0; i < 3 && !at.some((x) => x.r === 'accepted'); i++) at.push(await anuraTakes('https://inkterminal.github.io'));
+  row(at.some((x) => x.r === 'accepted'), 'anura accepts Origin https://inkterminal.github.io (the Worker sends it)',
+    at.map((x) => `${x.r} ${x.ms} ms`).join(' / '));
   // R2: a Cloudflare-hosted host (server: cloudflare) used to get CLOSE 0x42; now the Worker forwards that stream through a public relay
   const cfTry = async () => { // up to 3 tries; `ours`: the Worker refused by itself (a lock, or 0x42 before it could have tried a public relay twice)
     let x;

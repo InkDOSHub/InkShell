@@ -81,6 +81,18 @@ function privateV4(a, b) {
     a >= 224
   );
 }
+// SEC-DNS (second review): the name as a resolver reads it, so a lock checks what is reached: IDNA and WHATWG URL rules
+// ('127。0。0。1', fullwidth digits and 'ⓛocalhost' become 127.0.0.1 and localhost; '2130706433' becomes 127.0.0.1), lowercase, no
+// trailing dot. null = refuse: characters a host cannot have ('evil.com@127.0.0.1' would read as 127.0.0.1), or no valid name.
+export function normHost(h) {
+  if (!h || /[\/@#?\\%\s]/.test(h)) return null;
+  if (h.includes(':')) return h.toLowerCase(); // an IPv6 literal: blockedHost reads it
+  try {
+    return new URL('http://' + h + '/').hostname.replace(/\.$/, '') || null;
+  } catch (e) {
+    return null;
+  }
+}
 // true = refuse: private/loopback/link-local/CGNAT literals, localhost and internal names, odd numeric spellings
 export function blockedHost(h) {
   h = h.toLowerCase().replace(/\.$/, '');
@@ -363,6 +375,8 @@ function session(ws, legs, onlyHosts) {
       return close(id, R_INVALID);
     }
     if (kind !== 1) return close(id, R_BLOCKED); // TCP only
+    host = normHost(host); // SEC-DNS: every lock, DoH, connect() and a public relay get the same normalized name
+    if (!host) return close(id, R_BLOCKED);
     if (!port || !ALLOWED_PORTS.has(port) || BAD_PORTS.has(port) || blockedHost(host)) return close(id, R_BLOCKED);
     if (onlyHosts && !onlyHosts.has(host.toLowerCase().replace(/\.$/, ''))) return close(id, R_BLOCKED); // CI test Worker only
     if (streams.size >= MAX_STREAMS) return close(id, R_THROTTLED);
@@ -602,7 +616,8 @@ function publicRelays(budget = { spent: 0 }) {
 // Opens a WebSocket to a public relay; this Worker is its Wisp client. Resolves when the relay says how much it takes (CONTINUE
 // on stream 0). `gone` is called once when the link can no longer be used.
 async function openLink(url, gone) {
-  const asked = fetch(url, { headers: { Upgrade: 'websocket', Origin: 'https://inkdoshub.github.io' } });
+  // the terminal's own origin (SEC6); measured 26/12: anura and mercurywork accept it (they accepted any Origin, even evil.example)
+  const asked = fetch(url, { headers: { Upgrade: 'websocket', Origin: 'https://inkterminal.github.io' } });
   let r;
   try {
     r = await within(FALLBACK_MS, asked);
