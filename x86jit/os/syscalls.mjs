@@ -390,11 +390,9 @@ function sysBody4b(m, nr, a0, a1, a2, a3, ret, fd) {
   const q = m.q;
   switch (nr) {
     case 11:
-      if (a0 === m.mmapTop) m.mmapTop += page(a1); // munmap: the lowest block comes back (mmap zero-fills); others leak
-      return ret(0);
     case 10:
     case 28:
-      return ret(0); // mprotect, madvise
+      return ret(0); // munmap (leaked), mprotect, madvise
     case 25:
       return ret(-E.ENOMEM); // mremap
     case 158: {
