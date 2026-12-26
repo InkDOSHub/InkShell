@@ -165,7 +165,9 @@ export function remoteBackend(sys, base, size, host = {}) {
     if (host.forkOk && !host.forkOk()) return -11;
     const pid = call(57, []).r;
     if (pid <= 0) return pid || ENOSYS;
-    const s = forkSnapshot(m);
+    const t0 = performance.now(),
+      s = forkSnapshot(m);
+    s.snapMs = performance.now() - t0; // X86-FORK-POOL: the copy's cost, for the page's fork counters
     s.child = {
       stack: flags && A[1] ? A[1] : 0n,
       tls: flags & 0x80000 ? A[4] : 0n,

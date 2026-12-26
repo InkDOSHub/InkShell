@@ -254,6 +254,10 @@ term.parser.registerOscHandler(1337, (data) => {
     try {
       inkPlay(v);
     } catch (e) {}
+  } else if (k === 'InkUpdate') {
+    try {
+      inkUpdate(v); // item INK-UPDATE-OSC (app/update.js)
+    } catch (e) {}
   } else if (k === 'InkWake') cafSet(v === 'on');
   else if (k === 'InkRoom') {
     if (v.startsWith('auto:')) roomAuto(v.slice(5));

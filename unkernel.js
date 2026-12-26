@@ -33,7 +33,7 @@ import { mountFolder, fileJob } from './uk-files.js?v=9';
 import { rememberGraphics, shaderErrors, watchPipelines, setUpVulkan, startWindows } from './uk-graphics.js?v=13';
 import { findDistro, bootKernel } from './uk-kernel.js?v=11';
 import { makeStepProf, startGcProbe, chooseTailCalls, hostMemory, putGfxtest } from './uk-measure.js?v=8';
-import { storeSend, storeDo, setUpPrograms, keptModules, keepFiles, storePump } from './uk-programs.js?v=31';
+import { storeSend, storeDo, setUpPrograms, keptModules, keepFiles, storePump } from './uk-programs.js?v=34';
 import { askTokenEarly, chooseRelay } from './uk-relay.js?v=3';
 import { offerSavedSession, loadSavedSession, snapDrop, tellRestored, saveOnLeaving } from './uk-session.js?v=9';
 
@@ -159,7 +159,7 @@ function onMessage(host, m) {
         () => host.emit({ type: 'saved' }),
       );
     else host.emit({ type: 'saved' });
-  } else if (['store', 'store-do', 'mount', 'ls', 'get', 'put', 'rm'].includes(m.type)) {
+  } else if (['store', 'store-do', 'mount', 'ls', 'get', 'put', 'rm', 'updkey'].includes(m.type)) {
     if (host.vm) handle(host, m);
     else if (m.type === 'store')
       host.emit({ type: 'store', items: null }); // the page asks again each second
@@ -187,7 +187,19 @@ function handle(host, m) {
   if (m.type === 'store') storeSend(host);
   else if (m.type === 'store-do') storeDo(host, m);
   else if (m.type === 'mount') mountFolder(host, m);
-  else fileJob(host, m);
+  else if (m.type === 'updkey') {
+    // item INK-UPDATE-OSC: the page's code for `inkupdate`, in a file only root reads (tmpfs: nothing on the device's disk)
+    if (/^[0-9a-f]{32}$/.test(m.key))
+      host
+        .root(
+          'umask 077; printf %s "$0" > /run/inksoc-updkey.n && mv -f /run/inksoc-updkey.n /run/inksoc-updkey',
+          [m.key],
+          {
+            timeout: 10000,
+          },
+        )
+        .catch(() => {});
+  } else fileJob(host, m);
 }
 
 // the steps of a start, used by begin() below, in its order

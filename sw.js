@@ -37,6 +37,62 @@ function chan(sid) {
 // version: what the two say to each other must stay the same. The first visit has nothing to wait for. A page that
 // is not isolated asks for the change at once (`take`).
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
+// UPD-MIN (owner exception 26/12: "no taps on the iPad"; the owner allowed G to raise UPD_MIN to update the devices whenever
+// needed; otherwise BOOT-INSTALLED, owner 10/12, holds). An installed page older than build UPD_MIN (its app.js?v=, compared as a
+// number) is refreshed once when this file is installed: the fresh page and its versioned files (no-store, as Settings > Update
+// fetches them), written only when every one arrived; offline keeps the old copy. Reload 1 installs this file (no skipWaiting),
+// reload 2 serves the new build. A copy at UPD_MIN or newer: nothing is fetched, ever. Install runs only when this file changes,
+// so a UPD_MIN above what the site serves fetches once per install, never in a loop.
+const UPD_MIN = 547;
+self.addEventListener('install', (e) => e.waitUntil(updMin().catch(() => {})));
+async function updMin() {
+  const c = await cacheOpen(),
+    get = (u) =>
+      fetch(u + (u.includes('?') ? '&' : '?') + 'upd=' + Date.now(), {
+        cache: 'no-store',
+        credentials: 'same-origin',
+        headers: { 'x-ink-update': '1' },
+      }).then((r) => {
+        if (r.status === 404) return null; // not on this site (a test or local copy without the Hub's files): skipped, as Update does
+        if (r.status !== 200) throw new Error(u + ' ' + r.status);
+        return r;
+      });
+  for (const k of await c.keys()) {
+    const u = new URL(k.url);
+    if (u.search || u.origin !== location.origin || !(u.pathname.endsWith('/') || u.pathname.endsWith('.html')))
+      continue;
+    const old = await c.match(k).then((r) => r.text());
+    const m = /app\.js\?v=(\d+)/.exec(old);
+    if (!m || +m[1] >= UPD_MIN) continue; // at UPD_MIN or newer: nothing
+    const page = await get(u.href);
+    if (!page) continue;
+    const html = await page.text(),
+      dir = new URL('.', u.href).href,
+      refs = new Set(),
+      got = new Map();
+    const grab = (t, from) => {
+      for (const x of t.matchAll(/["'(=]\s*([\w./-]+\.(?:m?js|css|tar|svg)\?v=[\w.-]+)/g)) {
+        const f = new URL(x[1], x[1].startsWith('.') ? from : dir);
+        if (f.origin === location.origin) refs.add(f.href);
+      }
+    };
+    grab(html, dir);
+    for (const f of refs) {
+      const hit = await c.match(f).catch(() => null);
+      const r = hit || (await get(f)); // all or nothing: offline or a server error keeps the old copy
+      if (!r) continue;
+      if (/\.m?js\?/.test(f)) grab(await r.clone().text(), f);
+      if (!hit) got.set(f, r);
+    }
+    for (const [f, r] of got) await c.put(f, r);
+    await c.put(u.href, new Response(html, { headers: { 'content-type': 'text/html' } })); // last: the page changes when all arrived
+    const now = new Map([...got.keys()].map((f) => [new URL(f).pathname, f])); // older versions of what arrived: no use now
+    for (const o of await c.keys()) {
+      const x = new URL(o.url);
+      if (x.searchParams.has('v') && now.has(x.pathname) && now.get(x.pathname) !== o.url) await c.delete(o);
+    }
+  }
+}
 self.addEventListener('fetch', (e) => {
   const u = new URL(e.request.url);
   if (u.origin !== location.origin) return;

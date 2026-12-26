@@ -7,8 +7,8 @@
 // over the same SharedArrayBuffer channel as inkwasi-worker.js (x86jit/remote.mjs), so its files and terminal are
 // the guest Linux's. Messages: 'up', 'call' (a call waits), { type: 'done', code }. X86-M5: fork posts { type: 'fork', s, pid }
 // (the used memory and CPU state, x86jit forkSnapshot); the page starts the child in another of these Workers ({ fork: s }).
-import { makeMachine, loadElf, elfInterp, run, restoreFork } from './x86jit/core.mjs?v=9';
-import { remoteBackend } from './x86jit/remote.mjs?v=4';
+import { makeMachine, loadElf, elfInterp, run, restoreFork, resetCaches } from './x86jit/core.mjs?v=9';
+import { remoteBackend } from './x86jit/remote.mjs?v=5';
 
 const node =
   typeof process !== 'undefined' && !!(process.versions && process.versions.node) && typeof self === 'undefined';
@@ -33,7 +33,11 @@ function info(bytes) {
   return { path: parts[0], args: parts.slice(1, sep), envs: parts.slice(sep + 1).filter((s) => s) };
 }
 
+const epoch = () => performance.timeOrigin + performance.now(),
+  loaded = epoch(); // X86-FORK-POOL: this Worker's start + module load = loaded - performance.timeOrigin
 post('up');
+// X86-FORK-POOL: a Worker the page keeps as a spare (fresh, or its fork ended) holds no window: each run makes its own machine
+let uses = 0;
 onMsg((m) => {
   const ctl = new Int32Array(m.sab, 0, 8),
     f64 = new Float64Array(m.sab, 32, 7),
@@ -82,6 +86,7 @@ onMsg((m) => {
         },
         fork: (s, pid) => {
           Atomics.add(live, 0, 1);
+          s.sent = epoch();
           post({ type: 'fork', s, pid }, [s.cpu.buffer, ...s.parts.map((p) => p.bytes.buffer)]);
           return 0;
         },
@@ -89,17 +94,28 @@ onMsg((m) => {
     : {};
   let code = 134;
   if (m.fork) {
+    // X86-FORK-POOL: where a fork's time goes (epoch ms), summed by the page (stats.fork)
+    const fp = { type: 'forkprof', snap: m.fork.snapMs || 0, sent: m.fork.sent || 0, born: performance.timeOrigin };
+    fp.loaded = loaded;
+    fp.recv = epoch();
+    fp.uses = ++uses;
     try {
       const mach = restoreFork(m.fork);
+      fp.restored = epoch();
+      fp.mem = mach.u8.buffer.byteLength;
       const remote = remoteBackend(sys, m.base, m.size, host);
       mach.remote = remote;
       mach.mmapFile = remote.mmapFile;
-      run(mach, { mode: 'jit', tlb: false });
+      fp.jitMs = run(mach, { mode: 'jit', tlb: false }).jitMs;
       code = mach.exited ?? 134;
     } catch (e) {
       say('x86run: ' + ((e && e.message) || e));
     }
+    fp.end = epoch();
+    post(fp);
     sys(231, [code]); // the page counts this child out when it sees this call (or any other end)
+    // X86-FORK-POOL: the page may keep this Worker for the next fork: no decoded code of this one is kept
+    resetCaches();
     post({ type: 'done', code });
     return;
   }
@@ -132,7 +148,8 @@ onMsg((m) => {
       // the shell's LD_PRELOAD names aarch64 libraries (libkwfast.so): x86-64 ld-musl cannot load them.
       // X86_LD_PRELOAD, if set, is the x86-64 program's own LD_PRELOAD.
       setEnv(envs, 'LD_PRELOAD', env.X86_LD_PRELOAD);
-      const fix = `put an x86-64 sysroot there (apk --arch x86_64 --root ${root} add musl)`;
+      const fix =
+        root === '/usr/x86_64-alpine' ? 'run x86setup to set it up' : `run X86_ROOT=${root} x86setup to set it up`;
       if (!interp) throw new Error(`dynamic ELF needs ${want}: not in ${root} ($X86_ROOT) nor in /; ${fix}`);
     }
     loadElf(mach, m.bytes, args.length ? args : [path], envs, interp);
