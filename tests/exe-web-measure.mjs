@@ -1,6 +1,9 @@
 // EXE-WEB measurements by the sub-manager (read-only: nothing in the product changes). One mode per run:
 //   MODE=x86   X86-MEASURE: qemu-x86_64 (Alpine package) vs native aarch64 in the guest: Lua fib(27)/fib(32), BusyBox sha256 of 32 MB
-//   MODE=zink  GL-ZINK: Mesa Zink (OpenGL on Vulkan) over the engine's kwvk: eglinfo, es2gears_wayland fps zink vs llvmpipe, vkcube rate
+//   MODE=zink  GL-ZINK: Mesa Zink (OpenGL on Vulkan) over the engine's kwvk: eglinfo, es2gears_wayland fps zink vs llvmpipe, vkcube rate,
+//              peglgears (headless, EGL pbuffer) fps zink vs llvmpipe. Any renderer pipeline error during a row fails it (GL-ZINK-WEBKIT).
+//              WGSL_HIDE=a,b hides those WGSL language features from the page (GL-ZINK-WEBKIT: the Safari-like leg hides what
+//              Safari's WebGPU lacks, uniform_buffer_standard_layout, so CI Chromium catches what only the iPad showed)
 //   MODE=cts   VK-CTS (proof 4): a subset of the Khronos Vulkan CTS (deqp-vk built by tests/exe-web/build-deqp-vk.sh) on kwvk
 //   MODE=game  GAME-PICK (proof 5): GAME=gzdoom|luanti|stk: install size, window, frame rate (Wayland commits/s), guest memory
 // The zink and game modes use ?wl=1 (DISP-WL #736).
@@ -14,7 +17,8 @@ import path from 'node:path';
 const pw = await import(process.env.PW || 'playwright');
 const MODE = process.env.MODE || 'x86',
   GAME = process.env.GAME || 'gzdoom',
-  TAG = '[CI-Chromium]';
+  WGSL_HIDE = (process.env.WGSL_HIDE || '').split(',').filter(Boolean),
+  TAG = WGSL_HIDE.length ? '[CI-Chromium, Safari-like WGSL]' : '[CI-Chromium]';
 const WL = MODE === 'zink' || MODE === 'game',
   VK = MODE !== 'x86';
 const CI_RELAY = process.env.CI_RELAY || 'wss://wisp-ci.feitores-varanda-0a.workers.dev/',
@@ -74,12 +78,25 @@ const ctx = await pw.chromium.launchPersistentContext(fs.mkdtempSync(path.join(o
 const p = ctx.pages()[0] || (await ctx.newPage());
 // GL-ZINK: every distinct renderer error, whole (a pipeline's error names each failing stage), printed as VKERR at the end
 const vkErrs = new Set();
+let pipeFails = 0; // GL-ZINK-WEBKIT: renderer pipeline errors so far (a row that prints frames with failed pipelines draws nothing)
 p.on('console', (m) => {
   const t = m.text();
   if (/\bvk\b|wayland|wland/i.test(t)) console.log('LOG', t.slice(0, 200));
-  if (/kwvk: vkCreate\w*Pipelines/.test(t))
+  if (/kwvk: vkCreate\w*Pipelines/.test(t)) {
+    pipeFails++;
     vkErrs.add(t.replace(/\(pipeline \d+\)|shader module \d+/g, '').slice(0, 4000));
+  }
 });
+if (WGSL_HIDE.length)
+  await p.addInitScript((hide) => {
+    const d = Object.getOwnPropertyDescriptor(GPU.prototype, 'wgslLanguageFeatures');
+    if (d)
+      Object.defineProperty(GPU.prototype, 'wgslLanguageFeatures', {
+        get() {
+          return new Set([...d.get.call(this)].filter((f) => !hide.includes(f)));
+        },
+      });
+  }, WGSL_HIDE);
 p.on('pageerror', (e) => console.log('PAGEERR', String(e).slice(0, 200)));
 p.on('dialog', (d) => d.accept().catch(() => {}));
 const screen = () =>
@@ -383,6 +400,7 @@ try {
         'es2gears_wayland',
       ],
     ]) {
+      const fails0 = pipeFails;
       const st = await openWindow(cmd, 120);
       const fps = st && st.windows > 0 ? await rate(20) : null;
       const changed = st && st.windows > 0 ? await changedPixels() : 0;
@@ -409,7 +427,30 @@ try {
       );
       // a Zink row must run on Vulkan: a silent fallback to llvmpipe has no vk submits on the page's meter
       if (/Zink/.test(k)) ok(`${k} runs on Zink (vk submits > 0)`, submits > 0, meter || 'no vk meter: not on Vulkan');
+      ok(
+        `${k}: no renderer pipeline error`,
+        pipeFails === fails0,
+        `${pipeFails - fails0} pipeline errors (VKERR lines below)`,
+      );
       await p.waitForTimeout(3000);
+    }
+    // GL-ZINK-WEBKIT: headless OpenGL (EGL pbuffer on the surfaceless platform, no window): peglgears prints its own frames/s
+    // every 5 s; run 1 of each renderer warms its shaders, run 2 is the number. Zink counts only with no pipeline error.
+    for (const [k, env] of [
+      ['peglgearsZink', 'GALLIUM_DRIVER=zink'],
+      ['peglgearsLlvmpipe', 'LIBGL_ALWAYS_SOFTWARE=1'],
+    ]) {
+      const fails0 = pipeFails;
+      const r = await run(
+        `for r in 1 2; do env EGL_PLATFORM=surfaceless ${env} timeout 120 peglgears 2>&1 | grep -E "FPS|failed" | head -3; done`,
+        300000,
+      );
+      const fps = [...r.out.matchAll(/= *([\d.]+) FPS/g)].map((m) => Number(m[1]));
+      const guestFail = /failed/.test(r.out);
+      info[k] =
+        `runs ${fps.join(', ')} frames/s (CI, run 2 counts), ${pipeFails - fails0} pipeline errors${guestFail ? ', Mesa: failed' : ''}`;
+      ok(`${k} prints frames/s`, fps.length === 2 && fps[1] > 0, info[k]);
+      ok(`${k}: no renderer pipeline error`, pipeFails === fails0 && !guestFail, info[k]);
     }
     // GL-ZINK: which Wayland buffer path Mesa's EGL takes with Zink (kopper = Vulkan swapchain, as vkcube; or DRI images)
     const wd = await run(
