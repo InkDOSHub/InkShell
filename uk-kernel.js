@@ -1,8 +1,8 @@
 /* The kernel itself: the options the engine is started with, its console and its progress lines. bootKernel() gives the
    running machine, or throws with the reason. */
-import { ConsoleRouter, createAudioOut, createKernel } from './vendor/unkernel/web.mjs?v=14';
-import { dataLostNotice, moveCutNotice } from './uk-disk.js?v=14';
-import { vkAsked } from './uk-graphics.js?v=15';
+import { ConsoleRouter, createAudioOut, createKernel } from './vendor/unkernel/web.mjs?v=15';
+import { dataLostNotice, moveCutNotice } from './uk-disk.js?v=15';
+import { vkAsked } from './uk-graphics.js?v=16';
 import {
   KERNEL,
   DISTRO_SHA,
