@@ -217,3 +217,56 @@ Values are per 1000 guest instructions, median of 3 (range in brackets); smaller
 they raise them. No engine patch (`kwemu.cap`) was written. The full-region exits that JIT2-WHERE counted are regions
 closing at 12 seats. A cut there would come from choosing which blocks get a seat, not from raising the cap. For the jumps
 python3 makes, RET (10.2 per 1000) and BR/BLR (6.2) leaving a module stay the next largest rows (JIT-COST, JIT2-WHERE).
+
+## JIT2-RET step 1: no-go for a return-prediction stack (26/12)
+
+Brief: `docs/briefs/JIT2-RET.md`. Question: would a small return stack pay? It would push the return address at each call
+(BL, BLR, and BLs folded into their block) and, at a RET that leaves its module, jump straight to the predicted module.
+Counted, not built: `tools/jit2/stats/0003-stats-return-stack.patch` simulates 16-, 32- and 64-entry stacks in the counting
+engine. `0001` was rebased onto patch 0010, so `build.sh stats` works again. Measured with `tests/jit-split/ret.sh` and
+`ret.py` (workflow `jit2-ret.yml`, counting engine from jit-build run 51923491980):
+- counts: size 3 − size 1, median of 3 runs;
+- price of a jump to another module, and of one store in compiled code (shape bench, `k_fall_st` vs `k_fall_alu`);
+- warm time of each program in today's engine, median of 5 runs.
+
+Per 1000 guest instructions, 64 entries (16 and 32 give the same hit rate). Local run, Node 24, 0 runs missing. Bigger net is
+better:
+
+| program | calls | RET exits | hit rate | push paid | net, cautious..best | run-to-run range |
+|---|---|---|---|---|---|---|
+| sh loop | 21.1 | 6.9 | 99% | 8-14 ns | +1.7..+4.0% | 7.6% |
+| gzip | 4.5 | 0.4 | 100% | 2-3 ns | 0..+0.7% | 10.9% |
+| python3 (w5) | 23.4 | 9.9 | 100% | 8-15 ns | +2.8..+6.2% | 5.8% |
+| mGBA | 22.3 | 3.1 | 99% | 8-14 ns | +0.4..+2.2% | 3.8% |
+| python3 (realbench's step, 30,000 lines) | 17.0 | 8.8 | 89% | 6-11 ns | +1.4..+3.1% | 9.3% |
+
+The net is computed as follows:
+- **Saved** = RET exits × hit rate × the price of a jump to another module (6.6-12.3 ns).
+- **Paid** = (calls + RETs) × the price of a store in compiled code (0.18-0.32 ns): a push at each call and a check at each
+  RET. This store goes through SoftTLB, so it costs more than a push to a table would. Paid is therefore an upper bound.
+- **Cautious end** = the lowest saved minus the highest paid.
+
+- **The stack predicts almost every RET** (89-100%, already at 16 entries). The cost is not in prediction. It is in how
+  few RETs leave their module: 0.4-9.9 per 1000, against 17-23 calls that would all pay for a push.
+- **RET exits swing from run to run.** RET exits = RET runs − RETs that stayed. Which RETs stay depends on when modules got
+  compiled (in the background). For gzip, size 3 − size 1 even went below 0 in one run (−0.14, 0.39, 1.44). So exits are
+  medians. A run with no exits gives no hit rate, and the rate is capped at 100%: a few stays miss the counter, which makes
+  hits − hit_stay read up to 0.06% above the exits.
+- **CI runs.** Two runs of jit2-ret.yml count as failed rounds; a third was red on purpose:
+  - 51928449835 was green but **invalid**. realbench's `report.py` writes `report.json`, and the guest root is read-only,
+    so the program failed at once. Its row was garbage, and the "GO" it printed came only from that row.
+  - 51929452522 was **red**. The guest has no `cp` link (apk runs with `--no-scripts`; now `busybox cp`), and the first
+    sanity check also dropped real, noisy runs.
+  - 51923421781 was red on purpose: the first push had `STATS_RUN=0`.
+
+  On the four programs that ran, both CI runs agree with the table: python3 +3.2..+6.9% and +1.0..+3.5%, sh +1.8..+4.0%
+  and +1.9..+5.1%. No confirming run was made, to save CI.
+
+**Verdict: no-go** by the brief's rule, at the cautious end:
+- No program loses more than 3%, so that part of the rule is met.
+- But neither sh nor python3 gains more than its own run-to-run range: python3 +2.8% against 5.8%, sh +1.7% against 7.6%.
+- At the best end, only python3 (w5) clears its range, and only just (+6.2% against 5.8%).
+
+No engine patch was written. To get past this, a stack would need RETs that leave their module far more often than today,
+or a push cheaper than a store. Going by the rows above, the gain is 1-4% at most, smaller than the noise of the
+measurements.
