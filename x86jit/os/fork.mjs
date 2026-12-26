@@ -2,8 +2,8 @@
 // Next: x86-worker.js starts the child in another Worker; os/syscalls.mjs answers fork/clone through the host.
 // MIT, clean room: written from docs/X86-JIT-SPEC.md and the public Intel/AMD manuals.
 
-import { BASE, STACK_SIZE, STACK_TOP, WIN, WIN_SIZE } from '../cpu/consts.mjs?v=1';
-import { lin, makeMachine } from '../cpu/machine.mjs?v=1';
+import { BASE, STACK_SIZE, STACK_TOP, WIN, WIN_SIZE } from '../cpu/consts.mjs?v=2';
+import { lin, makeMachine } from '../cpu/machine.mjs?v=2';
 
 // X86-M5: fork. The CPU state (bytes 0..WIN) and only the used parts of the window, as plain buffers that a
 // postMessage can transfer: [BASE, brk) (the ELF images and the heap), [mmapTop, stack low) (mmaps) and the stack from
