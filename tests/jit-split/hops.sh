@@ -3,7 +3,7 @@
 # added the Game Boy Advance one) at size 1
 # and size 3, three times; hops.py then prints jumps per 1000 guest instructions for the warm part (size 3 - size 1).
 #   hops.sh DIR     DIR as hops-prep.sh leaves it, plus stats.wasm.  Needs Node 24.
-#                   ARGS='kwemu.seats=12' adds words to the kernel command line.
+#                   ARGS='kwemu.seats=12' adds words to the kernel command line. RP=1 adds realbench's Python step (JIT2-RET).
 here="$(cd "$(dirname "$0")" && pwd)"
 cd "$1" || exit 1
 job() { # NAME COMMAND
@@ -16,5 +16,7 @@ for r in a b c; do
   job gz1-$r 'sh -c "gzip -6 -n -c /tmp/c4 | cksum"'; job gz3-$r 'sh -c "gzip -6 -n -c /tmp/c4 /tmp/c4 /tmp/c4 | cksum"'
   job py1-$r 'python3 /tmp/w5.py 1'; job py3-$r 'python3 /tmp/w5.py 3'
   job gb1-$r '/tmp/lrhost /usr/lib/libretro/mgba_libretro.so /tmp/gba.rom 400'; job gb3-$r '/tmp/lrhost /usr/lib/libretro/mgba_libretro.so /tmp/gba.rom 1200'
+  [ -n "${RP:-}" ] || continue # JIT2-RET: realbench's Python step, 1 and 3 times
+  job rp1-$r 'sh -c "cd /tmp && python3 report.py"'; job rp3-$r 'sh -c "cd /tmp && python3 report.py && python3 report.py && python3 report.py"'
 done
 python3 "$here/hops.py"

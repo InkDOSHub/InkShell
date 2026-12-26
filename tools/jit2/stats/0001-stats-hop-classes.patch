@@ -9,10 +9,10 @@ Subject: [PATCH] stats: which module a chained transfer leaves (JIT-HOPS)
  1 file changed, 22 insertions(+)
 
 diff --git a/src/emu/jitcore.zig b/src/emu/jitcore.zig
-index f7f6d60..b8e17ad 100644
+index d32ca13..80d458e 100644
 --- a/src/emu/jitcore.zig
 +++ b/src/emu/jitcore.zig
-@@ -929,8 +929,18 @@ pub const Cx = struct {
+@@ -1041,8 +1041,18 @@ pub const Cx = struct {
      pub const v2_xfer = 2;
      /// Loads that crossed a page end and ran on (`tlbCheckSplit`).
      pub const split = 3;
@@ -31,7 +31,7 @@ index f7f6d60..b8e17ad 100644
  /// Most bytes of one access through `tlbCheckSplit` (Cpu.jitLoadSplit's
  /// buffer).
  pub const split_max = 64;
-@@ -1360,6 +1370,8 @@ pub fn Jit(comptime I: type) type {
+@@ -1472,6 +1482,8 @@ pub fn Jit(comptime I: type) type {
              tail: bool = false,
              /// cap_chain usable (State.chain): `chainOut` at every exit.
              chain: bool = false,
@@ -40,7 +40,7 @@ index f7f6d60..b8e17ad 100644
              /// The self-loop being emitted is a spin-wait loop (`spinEntry`):
              /// its back edge counts down `I.l_spin` (`spinCheck`).
              spin: bool = false,
-@@ -2045,6 +2057,15 @@ pub fn Jit(comptime I: type) type {
+@@ -2158,6 +2170,15 @@ pub fn Jit(comptime I: type) type {
                  e.op(W.i64_and);
                  e.mem(W.i64_store32, 2, jit_off + @offsetOf(State, "cur_slot"));
                  e.statCx(Cx.chained);
@@ -53,10 +53,10 @@ index f7f6d60..b8e17ad 100644
 +                    e.statCx(Cx.by_term);
 +                    e.close();
 +                }
-                 e.get(l_x);
-                 e.get(l_cpu);
-                 e.get(l_irq);
-@@ -2557,6 +2578,7 @@ pub fn Jit(comptime I: type) type {
+                 if (e.tail) {
+                     e.get(l_x);
+                     e.get(l_cpu);
+@@ -2680,6 +2701,7 @@ pub fn Jit(comptime I: type) type {
              e.get(I.l_npc);
              e.mem(W.i64_store, 3, 32 * 8);
              if (rg != null) regionExit(e);

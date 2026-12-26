@@ -13,7 +13,7 @@ ROWS += [('left by ' + k, CX + 13 + i) for i, k in enumerate(KINDS)] + [('stayed
 ROWS += [('side branch taken, left', CX + 27), ('side branch taken, stayed', CX + 28), ('SoftTLB checks, read', CX + 29), ('SoftTLB checks, write', CX + 30)]
 NAMES = [n for n, _ in ROWS]
 import os
-for p in ('sh', 'gz', 'py', 'gb'):
+for p in ('sh', 'gz', 'py', 'gb', 'rp'):
     if not os.path.exists(f'out-{p}1-a.txt'): continue
     R = []
     for r in 'abc':

@@ -19,6 +19,15 @@ for nb in (8,64,512):
                 if jump=='jump' or b+1==nb: out.append(f' b.ne {t}')
                 else: out.append(f' b.eq {f}_end')
             out.append(f'{f}_end: subs x0,x0,#1\n b.ne {f}_0\n mov x0,x9\n ret')
+# JIT2-RET: the same never-taken blocks with one more store to a fixed place (k_fall_st), the price of a store in compiled
+# code (a SoftTLB check and the store); after the loops above, so their shapes and order stay as they were
+for nb in (8,64,512):
+    f=f'k_fall_st_{nb}'; tab.append((f,nb))
+    out+=[f'.balign 4096\n.globl {f}\n{f}: mov x13,#-1\n mov x9,#0\n mov x10,#0']
+    for b in range(nb):
+        out+=[f'{f}_{b}: add x10,x10,#40',' eor x9,x10,x9',' add x11,x9,x10',' str x10,[x1,#64]',' cmp x11,x13']
+        out.append(f' b.eq {f}_end' if b+1<nb else f' b.ne {f}_end')
+    out.append(f'{f}_end: subs x0,x0,#1\n b.ne {f}_0\n mov x0,x9\n ret')
 open('shape.S','w').write('\n'.join(out)+'\n')
 c='''typedef unsigned long u64; extern long write_(int,const char*,u64);
 struct ts{long s,n;}; static long sys(long n,long a,long b,long c){register long x8 asm("x8")=n,x0 asm("x0")=a,x1 asm("x1")=b,x2 asm("x2")=c;asm volatile("svc 0":"+r"(x0):"r"(x8),"r"(x1),"r"(x2):"memory");return x0;}
