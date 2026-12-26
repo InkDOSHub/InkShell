@@ -143,6 +143,7 @@ function log(m, key) {
 }
 
 export function x87(m, I) {
+  if (I.esc === undefined) throw new Error('x87 I=' + JSON.stringify(I, (k, v) => (typeof v === 'bigint' ? v.toString(16) : v)) + ' bytes=' + [...m.u8.subarray(Number(lin(I.rip)), Number(lin(I.rip)) + 8)].map((b) => b.toString(16)).join(' '));
   const e = I.esc,
     r = I.r,
     mb = I.mb;
