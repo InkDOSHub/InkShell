@@ -217,3 +217,7 @@ A lap: write 200 MB in ~, sha256sum it (BusyBox and WebAssembly), `memtest` 90% 
   0.78 -> 0.35 ms (Chromium) and 1.30 -> 0.75 ms (WebKit) over the shell loop, `apk --version` 43 -> 22 ms (Chromium) and 50 -> 37 ms
   (WebKit) [CI, short-progs 51945578472]. Memory bugs in programs inside Linux are easier to exploit; the page's own sandbox is the
   same. Settings > Your Linux > *ASLR* turns it on (at once and kept); `sysctl -w kernel.randomize_va_space=2` for one session.
+- Added 26/12 (X86-POC a): Valve's arm64 `steamcmd` runs in this Linux with Ubuntu's arm64 glibc (`libc6` 2.39) unpacked
+  beside musl: `+login anonymous +app_update 1007` installed 107 MB in 32 s on the owner's iPad, 18 s on a native arm64
+  runner [CI steamcmd-arm64 51947874712]. Alpine's own glibc shim (`gcompat`) cannot run it: `pthread_rwlockattr_setkind_np:
+  symbol not found`. steamcmd also tries ports 27018-27023, which the relay does not carry; it works without them (443 CMs).

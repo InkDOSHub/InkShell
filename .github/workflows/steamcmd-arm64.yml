@@ -1,0 +1,34 @@
+name: X86-POC steamcmd arm64 (native runner)
+# Item X86-POC (a): Valve's arm64 steamcmd, +login anonymous +app_update 1007, on a native arm64 runner:
+# the runner's own glibc, and Alpine 3.24 (the guest's userland) + Ubuntu's arm64 libc6. tests/steamcmd-arm64/run.sh
+# Alpine + gcompat is a no-go (run 51947874712: pthread_rwlockattr_setkind_np missing), so it is not a leg: docs/LIMITS.md.
+on:
+  push:
+    branches: ['claude/steamcmd-arm64-*']
+    paths: ['tests/steamcmd-arm64/**', '.github/workflows/steamcmd-arm64.yml']
+  workflow_dispatch:
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: steamcmd-arm64-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
+jobs:
+  native:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [ubuntu, glibc]
+    steps:
+      - uses: actions/checkout@v5
+      - name: steamcmd arm64 (${{ matrix.mode }})
+        timeout-minutes: 25
+        run: |
+          if [ "${{ matrix.mode }}" = ubuntu ]; then
+            MODE=ubuntu sh tests/steamcmd-arm64/run.sh 2>&1 | tee st.log
+          else
+            docker run --rm --cap-add SYS_PTRACE -e MODE=${{ matrix.mode }} -v "$PWD:/w" alpine:3.24 sh /w/tests/steamcmd-arm64/run.sh 2>&1 | tee st.log
+          fi
+          grep -q "STEAM ${{ matrix.mode }}: OK" st.log
+      - name: Summary
+        if: always()
+        run: sed -n '/=== SUMMARY ===/,$p' st.log | tee -a "$GITHUB_STEP_SUMMARY"
