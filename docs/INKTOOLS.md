@@ -5,7 +5,7 @@ run on Linux. **InkTools** runs the same programs directly in the browser, with 
 gives it files, it returns the files the program made. It opens at once and uses far less memory than the
 terminal (no Linux RAM, no swap).
 
-- Demo: <https://hub.inkdos.workers.dev/InkShell/inktools/> (merge or split PDFs, images to PDF or JPG, make or
+- Demo: <https://inkterminal.github.io/InkShell/inktools/> (merge or split PDFs, images to PDF or JPG, make or
   extract a .zip, or type a command).
 - Nothing is uploaded: everything runs on the device. Offline after the first use (InkShell's service worker).
 - Any page, PWA or app that shows web pages (XeOS, a WKWebView or Android WebView app) can use it. The programs are
@@ -14,7 +14,7 @@ terminal (no Linux RAM, no swap).
 ## Use it
 
 ```html
-<script src="https://hub.inkdos.workers.dev/InkShell/inktools/inktools.js"></script>
+<script src="https://inkterminal.github.io/InkShell/inktools/inktools.js"></script>
 <script>
   const r = await InkTools.run('qpdf', ['--empty', '--pages', 'a.pdf', 'b.pdf', '--', 'merged.pdf'],
                                { files: { 'a.pdf': fileA, 'b.pdf': fileB } });
