@@ -12,5 +12,7 @@ case $p in */*) ;; *) p=$(command -v -- "$p") || { echo "x86run: $1: not found" 
 [ -f "$p" ] || { echo "x86run: $1: no such file" >&2; exit 127; }
 # D547 X86-RELPATH: the program's absolute path, as the kernel gives /proc/self/exe (glibc's $ORIGIN asserts it starts with /);
 # argv[0] (and AT_EXECFN) stay as typed
-p=$(realpath -- "$p") || exit 127
+# (the guest's realpath takes no --: a path starting with - gets ./ first)
+case $p in -*) p=./$p ;; esac
+p=$(realpath "$p") || exit 127
 exec /usr/lib/inksoc/inkwasi "$p" "$@"
