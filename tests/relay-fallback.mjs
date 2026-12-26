@@ -35,10 +35,18 @@ const pair = () => { const a = new Side(), b = new Side(); a.peer = b; b.peer = 
 globalThis.WebSocketPair = class { constructor() { [this[0], this[1]] = pair(); } };
 globalThis.Response = class { constructor(body, o = {}) { this.body = body; this.status = o.status || 200; this.webSocket = o.webSocket; } };
 
+// SEC-DNS: a stand-in DNS-over-HTTPS resolver (names -> addresses; a missing name has no answer) and the names a Worker's connect()
+// refuses like a Cloudflare host (a private address: Cloudflare will not connect there, the old relay then forwarded the name)
+const DNS = { [CF_HOST]: ['104.16.0.1'], [OWN_HOST]: ['93.184.216.34', '2606:2800:220:1::1'], '127.0.0.1.nip.io': ['127.0.0.1'],
+  '10.0.0.1.sslip.io': ['10.0.0.1'], 'localtest.me': ['127.0.0.1', '::1'] };
+const PRIVATE_NAMES = new Set(['127.0.0.1.nip.io', '10.0.0.1.sslip.io', 'localtest.me']);
+const dnsAsked = [];
 let connects = 0;
+const connected = [];
 globalThis.fakeConnect = ({ hostname }) => {
   connects++;
-  if (hostname === CF_HOST) {
+  connected.push(hostname);
+  if (hostname === CF_HOST || PRIVATE_NAMES.has(hostname)) {
     const no = Promise.reject(new Error(REFUSED));
     no.catch(() => {});
     return { opened: no, readable: new ReadableStream(), writable: new WritableStream({ write: () => no }), close() {} };
@@ -64,6 +72,12 @@ let net;
 const reset = (o = {}) => { connects = 0; net = { opened: [], via: [], links: [], got: [], overrun: 0, closes: 0, window: 128, refuse: () => false, onConnect: () => {}, onData: echo, ...o }; };
 const echo = (link, id, text) => link.data(id, 'server ' + text);
 globalThis.fetch = async (url) => {
+  if (String(url).startsWith('https://cloudflare-dns.com/dns-query')) {
+    const q = new URL(url), name = q.searchParams.get('name'), type = q.searchParams.get('type');
+    dnsAsked.push(name);
+    const ips = (DNS[name] || []).filter((ip) => ip.includes(':') === (type === 'AAAA'));
+    return { status: 200, json: async () => ({ Status: DNS[name] ? 0 : 3, Answer: ips.map((data) => ({ type: type === 'A' ? 1 : 28, data })) }) };
+  }
   net.opened.push(url);
   if (net.delay) await sleep(net.delay(url)); // NET-CF: a relay slow to open
   if (net.refuse(net.opened.length, url)) return { status: 525, webSocket: null };
@@ -301,6 +315,30 @@ checks.legsAsked = async () => {
   c.close();
   check(cf.legs.join() === '2' && own.legs.join() === '1',
     `?legs=1: one leg packet per stream (Cloudflare host ${cf.legs.join() || 'none'}: 2 = anura; own reach ${own.legs.join() || 'none'}: 1 = direct)`);
+};
+// SEC-DNS: hosts that must never be reached, and which layer refuses each: blockedHost (the text), DNS (an address is private or
+// there is none), or, the old hole, Cloudflare's connect() refusing a private address and the name FORWARDED to a public relay
+checks.secDns = async (c) => {
+  const cases = [
+    ['127.0.0.1.nip.io', 80], ['10.0.0.1.sslip.io', 443], ['localtest.me', 80], ['nx.example', 80], ['localhost.', 80],
+    ['[::ffff:127.0.0.1]', 80], ['::ffff:7f00:1', 80], ['2130706433', 80], ['0x7f000001', 80], ['0177.0.0.1', 80], ['0x7f.1', 80],
+    ['8.8.8.8', 8080],
+  ];
+  for (const [host, port] of cases) {
+    reset();
+    const c0 = connected.length, d0 = dnsAsked.length;
+    const s = c.open(host, port, 'GET / HTTP/1.0\r\n\r\n');
+    await until(() => s.reason !== null || s.text, 3000);
+    const reached = connected.slice(c0).includes(host), forwarded = net.via.length > 0, asked = dnsAsked.slice(d0).includes(host);
+    const layer = forwarded ? 'FORWARDED to a public relay' : reached ? 'reached connect()'
+      : asked ? 'DNS (private or no answer)' : 'the locks (port, or blockedHost on the text)';
+    const said = s.reason === null ? 'no CLOSE' : 'CLOSE 0x' + s.reason.toString(16);
+    check(s.reason === 0x48 && !reached && !forwarded && !s.text, `SEC-DNS ${host}:${port} refused before any connection: ${said}, layer: ${layer}`);
+  }
+  reset();
+  const ok = c.open(OWN_HOST, 443, 'hello');
+  await until(() => ok.text || ok.reason);
+  check(ok.text === 'own hello', `SEC-DNS a public name still connects (${OWN_HOST}: ${ok.text || 'CLOSE 0x' + (ok.reason || 0).toString(16)})`);
 };
 checks.legsNotAsked = async (c) => {
   reset();

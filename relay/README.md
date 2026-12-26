@@ -16,6 +16,10 @@ handled in order).
 - R3: only TCP ports 80, 443, 22 and 9418 are allowed (anything else CLOSE 0x48). Per WebSocket session, in memory only (no KV): at most 300 CONNECTs per minute (60 until RELAY-LIMITS 20/12) (fixed window, refused attempts count too; over = CLOSE 0x49) and 2 GB of DATA in both directions (over = every stream gets CLOSE 0x49, then the socket closes with code 1000). Counters only, nothing heavier per chunk.
 - Refused (CLOSE 0x48): private, loopback, link-local, CGNAT and multicast IP literals, `localhost` and `.local`/`.internal`
   names, odd numeric spellings of an IPv4; ports 25, 465, 587 (and, since R3, every port not in the allowlist); UDP streams.
+- SEC-DNS: a name (not an IP literal) is resolved first over DNS-over-HTTPS (`cloudflare-dns.com`, A and AAAA, once per session,
+  2 of the plan's 50 requests) and refused with CLOSE 0x48 when an address is private by the same checks or there is no answer, before
+  `connect()` and before any public relay: a name like `127.0.0.1.nip.io` used to pass the text check, and on Cloudflare's refusal
+  went to anura or mercurywork, which resolved it to their own loopback.
 - At most 64 streams per WebSocket (16 until RELAY-LIMITS 20/12) (CLOSE 0x49); 8 MB queued per stream at most; 10 s connect timeout.
 - A Worker cannot open sockets to Cloudflare-hosted hosts (R2): `connect()` fails at once for those, and only then that one stream
   is forwarded through a public relay (see Fallback). Every lock above runs BEFORE `connect()` and so before
