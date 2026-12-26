@@ -4,8 +4,9 @@
 
 import { M64 } from '../cpu/consts.mjs?v=2';
 import { rflags } from '../cpu/flags.mjs?v=2';
-import { mget, mset } from '../cpu/interp.mjs?v=7';
+import { mget, mset } from '../cpu/interp.mjs?v=8';
 import { lin, page } from '../cpu/machine.mjs?v=2';
+import { fdSys } from './fdio.mjs?v=1';
 import {
   cstr,
   dirEntries,
@@ -20,7 +21,7 @@ import {
   truncate,
   writeStat,
 } from './files.mjs?v=2';
-import { threadSys } from './threads.mjs?v=6';
+import { threadSys } from './threads.mjs?v=7';
 
 export function mmapAlloc(m, len) {
   const at = (m.mmapTop - page(len)) & ~4095n;
@@ -62,6 +63,11 @@ function sysBody(m, nr, a0, a1, a2, a3, ret, fd) {
   const q = m.q;
   const tr = threadSys(m, nr, [a0, a1, a2, a3, q[8], q[9]], (t) => sayErr(m, t)); // X86-THREADS
   if (tr !== undefined) return typeof tr === 'number' ? ret(tr) : tr;
+  if (!m.remote) {
+    // X86-EPOLL: pipes, eventfds, epoll (in the page the guest Linux owns fds; epoll/eventfd stay ENOSYS there)
+    const r = fdSys(m, nr, [a0, a1, a2, a3, q[8], q[9]], (t) => sayErr(m, t));
+    if (r !== undefined) return typeof r === 'number' ? ret(r) : r;
+  }
   if (m.remote) {
     const r = m.remote(m, nr, [a0, a1, a2, a3, q[8], q[9]]);
     if (r !== undefined) return ret(r);

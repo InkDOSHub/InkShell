@@ -257,6 +257,12 @@ A lap: write 200 MB in ~, sha256sum it (BusyBox and WebAssembly), `memtest` 90% 
 - Added 26/12 (X86-CX16): `cmpxchg8b`/`cmpxchg16b`, `rdrand` and `rdseed` run under `x86run` (steamcmd uses `cmpxchg16b`).
   `cpuid` still does not offer CX16, RDRAND or RDSEED, so only programs that use them without asking get them. A misaligned
   `cmpxchg16b` works instead of crashing (SIGSEGV on Linux) [x86-m3 run-insn].
+- Added 26/12 (X86-EPOLL): in Node (`x86jit/run-node.mjs`, no guest Linux) x86jit has its own `pipe`/`pipe2`,
+  `eventfd`/`eventfd2` and `epoll_create`/`epoll_create1`/`epoll_ctl`/`epoll_wait`/`epoll_pwait` (level-triggered,
+  `EPOLLET`, `EPOLLONESHOT`); a thread that waits on one lets the other threads run. Writing to a pipe with no reader gives
+  `EPIPE` without `SIGPIPE`; `epoll_ctl` refuses regular files and stdio (`EPERM`); there is no `dup` of these fds yet. In
+  the page (`x86run`) fds belong to the guest Linux: `pipe` works there, while `epoll` and `eventfd` stay `ENOSYS` on purpose
+  for now (they need a guest-side helper) [x86-matrix row epoll].
 - Added 26/12 (X86-STEAM-SYS1): `x86run` has `time`, `sigaltstack` and `prctl` PR_SET_NAME/PR_GET_NAME (other prctl
   options: EINVAL; a new thread starts with the program's name, not its creator's). Without the page (run-node) it also has
   `chdir`/`fchdir`, `faccessat2` and `flock` (always granted: one process). In the page, `chdir` already went to the guest
