@@ -21,3 +21,4 @@ command -v musl-gcc >/dev/null && musl-gcc -O2 -s -static -o bin/spawn-x86 spawn
   musl-gcc -O2 -s -static -o bin/exec-x86 exec-x86.c
 # X86-M5: fork
 command -v musl-gcc >/dev/null && musl-gcc -O2 -s -static -o bin/fork-x86 fork-x86.c
+gcc -O2 -s -o bin/sys-glibc sys-glibc.c # X86-GLIBC: glibc-built dynamic program (interpreter /lib64/ld-linux-x86-64.so.2), run through gcompat
