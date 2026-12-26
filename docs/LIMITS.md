@@ -232,3 +232,20 @@ A lap: write 200 MB in ~, sha256sum it (BusyBox and WebAssembly), `memtest` 90% 
   as a `.deb`'s `data.tar.zst`) works when the catalog `zstd` is installed (`apk add zstd`): it unpacks for BusyBox tar, as
   `zstd -dc FILE | tar x`. Before, it went to the catalog `bsdtar`, which cannot run the `zstd -d -qq` program it needs ("Can't
   initialize filter", owner's iPad). Without the catalog `zstd`, or for creating (`cf`) and other options, bsdtar still gets it [CI, host-tools].
+- Added 26/12 (STEAMSETUP): `steamsetup` sets up Valve's arm64 `steamcmd` in one command (Ubuntu's arm64 glibc 2.39 into
+  `/usr/lib/aarch64-linux-gnu` and Valve's bootstrapper into `~/.local/share/steamcmd`, both checked by sha256, ~9 MB
+  downloaded); then `steamcmd +login NAME` (the wrapper reruns it after its self-update, exit 42). App 1007 (anonymous,
+  107 MB) in 51 s in Chromium through the CI relay [CI-Chromium, steamsetup]. A second `steamsetup` writes nothing;
+  `steamsetup --remove` takes it away (not `~/Steam`, steamcmd's own login and games). It stops if Alpine's aarch64
+  `gcompat` holds `/lib/ld-linux-aarch64.so.1`. steamcmd's first run updates itself to ~200 MB.
+- Added 26/12, parked (GL-ZINK, SuperTuxKart fps): `wland zink supertuxkart` starts and renders on Zink ("OpenGL renderer: zink
+  Vulkan 1.2(kwvk (WebGPU))"), but gives no fps number in CI: 761 MiB of data, a 3 min `apk add`, ~700-800 MB RSS in the 1 GB guest;
+  in 30 s it is still loading the track, and the llvmpipe run made the guest stop answering. A number needs more guest memory
+  and a real device. OpenGL through Zink itself works (#986): es2gears 59.4 fps against llvmpipe's 25.5 in CI (higher = better).
+- Added 26/12 (X86-THREADS): x86 programs under `x86run` can start threads (`pthread_create`, musl static and glibc 2.34+
+  dynamic; glibc's `clone3` gets ENOSYS and falls back to `clone`). The threads take turns in the program's one Worker (green
+  threads, a switch at a futex wait, `sched_yield`, `nanosleep` or every 4 ms), so `7zz -mmt2` gives the same archive as on Linux
+  but no more speed than `-mmt1`. A thread blocked in a slow host call (a `read` of the terminal, a network wait) stops all
+  threads of that program until it returns. A program whose threads all wait on each other ends with one line,
+  `x86run: deadlock: all N threads wait on a futex (tids ...)`, and exit code 1, where Linux would hang. Real parallel threads
+  (Workers on shared memory, Plan B): later, with data [Node, x86jit/tests/remote-node.mjs].
