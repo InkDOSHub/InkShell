@@ -20,7 +20,7 @@ import {
   truncate,
   writeStat,
 } from './files.mjs?v=1';
-import { threadSys } from './threads.mjs?v=1';
+import { threadSys } from './threads.mjs?v=2';
 
 export function mmapAlloc(m, len) {
   const at = (m.mmapTop - page(len)) & ~4095n;

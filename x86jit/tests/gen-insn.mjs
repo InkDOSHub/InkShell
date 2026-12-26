@@ -382,6 +382,8 @@ for (const s of [
   add(s, F_ALL, { pre: X, n: 4 });
 // stmxcsr default (x86jit keeps no exception flags: earlier cases leave some set natively); ldmxcsr round trip (FZ +
 // DAZ + round toward zero, then back); fxsave fields, then fxrstor brings back MXCSR and xmm1 after both were changed.
+// MXCSR_MASK (fxsave +28): only its 16 architectural bits are compared. Above them the mask is per vendor (AMD Zen sets
+// bit 17, MM, its misaligned-SSE mode); x86jit models the 16 bits, so it reports 0xffff whatever the host is.
 // rsp moves to a 16-byte aligned 512-byte area on the stack (before the case's flags are set) and back.
 const MX = (v) => `mov dword ptr [r13], ${v}\n  ldmxcsr [r13]`;
 add('stmxcsr [r13]\n  and dword ptr [r13], 0xffc0', F_ALL, { n: 1 }); // control bits: the 6 sticky exception flags are not kept
@@ -389,7 +391,7 @@ add(`${MX('0xffc0')}\n  stmxcsr [r13 + 16]\n  ${MX('0x1f80')}`, F_ALL, { n: 1 })
 add(
   [
     MX('0x7f80'),
-    'fxsave [rsp]\n  mov eax, [rsp + 24]\n  mov ebx, [rsp + 28]\n  movzx ecx, word ptr [rsp]\n  movdqu xmm0, [rsp + 176]',
+    'fxsave [rsp]\n  mov eax, [rsp + 24]\n  movzx ebx, word ptr [rsp + 28]\n  movzx ecx, word ptr [rsp]\n  movdqu xmm0, [rsp + 176]',
     MX('0x1f80'),
     'pxor xmm1, xmm1\n  fxrstor [rsp]\n  stmxcsr [r13 + 16]',
     MX('0x1f80'),
