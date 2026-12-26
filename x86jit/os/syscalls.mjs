@@ -4,10 +4,11 @@
 
 import { M64 } from '../cpu/consts.mjs?v=2';
 import { rflags } from '../cpu/flags.mjs?v=2';
-import { mget, mset } from '../cpu/interp.mjs?v=8';
+import { mget, mset } from '../cpu/interp.mjs?v=9';
 import { lin, page } from '../cpu/machine.mjs?v=2';
 import {
   cstr,
+  devRead,
   dirEntries,
   E,
   fileWrite,
@@ -19,8 +20,8 @@ import {
   STDIO_STAT,
   truncate,
   writeStat,
-} from './files.mjs?v=2';
-import { threadSys } from './threads.mjs?v=7';
+} from './files.mjs?v=3';
+import { threadSys } from './threads.mjs?v=8';
 
 export function mmapAlloc(m, len) {
   const at = (m.mmapTop - page(len)) & ~4095n;
@@ -72,6 +73,10 @@ function sysBody(m, nr, a0, a1, a2, a3, ret, fd) {
       // read, pread64
       const f = m.fds.get(fd);
       if (!f || f.node.dir) return ret(-E.EBADF);
+      if (f.node.dev) {
+        lin(a1 + a2);
+        return ret(devRead(f.node, m.u8.subarray(lin(a1), lin(a1) + Number(a2)))); // X86-DEVFILES
+      }
       const n = f.node,
         pos = nr === 17 ? Number(a3) : f.pos,
         cnt = Math.max(0, Math.min(Number(a2), n.size - pos));
@@ -89,6 +94,7 @@ function sysBody(m, nr, a0, a1, a2, a3, ret, fd) {
       if (fd >= 3) {
         const f = m.fds.get(fd);
         if (!f || f.node.dir || !(f.flags & 3)) return ret(-E.EBADF);
+        if (f.node.dev) return ret(len); // a device takes every byte (random: Linux mixes them into its pool)
         const pos = nr === 18 ? Number(a3) : f.flags & 0o2000 ? f.node.size : f.pos;
         fileWrite(f.node, pos, m.u8.slice(l, l + len));
         f.node.written = true;
@@ -154,6 +160,7 @@ function sysBody2(m, nr, a0, a1, a2, a3, ret, fd) {
         n.written = true;
         m.files.set(abs, n);
       }
+      if (n.dev === 'other') return ret(-6); // ENXIO: a character device x86jit does not serve (X86-DEVFILES)
       if (flags & 0o200000 && !n.dir) return ret(-E.ENOTDIR);
       if (n.dir && flags & 3) return ret(-21); // EISDIR
       if (flags & 0o1000 && flags & 3) {

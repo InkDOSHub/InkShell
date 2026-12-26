@@ -77,7 +77,9 @@ export function lookup(m, abs) {
   if (!h) return null;
   const node = h.dir
     ? { dir: true, entries: h.entries, st: h.stat }
-    : { data: h.data, size: h.data.length, st: h.stat };
+    : h.dev
+      ? { dev: h.dev, data: new Uint8Array(0), size: 0, st: h.stat } // X86-DEVFILES
+      : { data: h.data, size: h.data.length, st: h.stat };
   m.files.set(abs, node);
   return node;
 }
@@ -137,4 +139,12 @@ export function exportFiles(m) {
   const o = {};
   for (const [k, v] of m.files) if (v && !v.dir && v.written) o[k] = v.data.slice(0, v.size);
   return o;
+}
+
+// X86-DEVFILES: read from a device node: null is empty, zero gives zeros, random/urandom give fresh random bytes
+export function devRead(n, out) {
+  if (n.dev === 'null') return 0;
+  if (n.dev === 'zero') out.fill(0);
+  else for (let i = 0; i < out.length; i += 65536) crypto.getRandomValues(out.subarray(i, i + 65536));
+  return out.length;
 }

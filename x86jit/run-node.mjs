@@ -17,6 +17,7 @@ const toStat = (st) => ({
   atimeNs: st.atimeNs,
   ctimeNs: st.ctimeNs,
 });
+const DEVS = { '1:3': 'null', '1:5': 'zero', '1:8': 'random', '1:9': 'urandom' }; // Linux mem-device numbers
 const host = {
   stat(path) {
     try {
@@ -39,6 +40,10 @@ const host = {
         ];
         return { dir: true, entries, stat: toStat(st) };
       }
+      // X86-DEVFILES: a character device is never read whole (/dev/urandom never ends); os/files.mjs serves the four
+      // below on each read, any other one fails to open (ENXIO)
+      if (st.isCharacterDevice())
+        return { dev: DEVS[`${st.rdev >> 8n}:${st.rdev & 0xffn}`] || 'other', stat: toStat(st) };
       return { data: new Uint8Array(readFileSync(path)), stat: toStat(st) };
     } catch {
       return null;
