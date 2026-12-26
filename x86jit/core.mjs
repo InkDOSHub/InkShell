@@ -3,22 +3,22 @@
 //   cpu/* = machine, loader, decoder, interpreter;  os/* = files, fork, syscalls;  jit/* = the compiler
 // MIT, clean room: written from docs/X86-JIT-SPEC.md and the public Intel/AMD manuals.
 
-import { RNAMES } from './cpu/consts.mjs?v=2';
-import { rflags } from './cpu/flags.mjs?v=2';
+import { RNAMES } from './cpu/consts.mjs?v=1';
+import { rflags } from './cpu/flags.mjs?v=1';
 import { getIns, interpBlock } from './cpu/interp.mjs?v=5';
 import { jitable, setM1Only } from './jit/ops.mjs?v=1';
 import { compileRegion, setCountJit } from './jit/region.mjs?v=5';
 import { doSyscall, sayErr } from './os/syscalls.mjs?v=5';
 import { preempt } from './os/threads.mjs?v=4';
-export { exportFiles } from './os/files.mjs?v=2';
-export { forkSnapshot, forkBytes, restoreFork } from './os/fork.mjs?v=2';
-export { BASE } from './cpu/consts.mjs?v=2';
-export { makeMachine } from './cpu/machine.mjs?v=2';
+export { exportFiles } from './os/files.mjs?v=1';
+export { forkSnapshot, forkBytes, restoreFork } from './os/fork.mjs?v=1';
+export { BASE } from './cpu/consts.mjs?v=1';
+export { makeMachine } from './cpu/machine.mjs?v=1';
 export { loadElf, elfInterp } from './cpu/elf.mjs?v=5';
 export { decode } from './cpu/decode.mjs?v=4';
 export { resetCaches, interpBlock } from './cpu/interp.mjs?v=5';
 export { doSyscall } from './os/syscalls.mjs?v=5';
-export { rflags, flagsOf } from './cpu/flags.mjs?v=2';
+export { rflags, flagsOf } from './cpu/flags.mjs?v=1';
 export { setM1Only, jitable } from './jit/ops.mjs?v=1';
 export { PROF_AT, PROF_N, jitProfile, JCOUNT, setCountJit, compileRegion } from './jit/region.mjs?v=5';
 

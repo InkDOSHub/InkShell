@@ -3,9 +3,9 @@
 // The JIT has none of them (jit/ops.mjs JOPS), so a region ends before each one and the interpreter runs it.
 // MIT, clean room: written from the public Intel/AMD manuals (Intel SDM vol. 2 CMPPS/CMPSD, FXSAVE table 3-53).
 
-import { XMM } from './consts.mjs?v=2';
+import { XMM } from './consts.mjs?v=1';
 import { iAddr, mset, xget, xset } from './interp.mjs?v=5';
-import { lin } from './machine.mjs?v=2';
+import { lin } from './machine.mjs?v=1';
 import { fxrstorX87, fxsaveX87 } from './x87.mjs?v=2';
 
 export const MXCSR = 200; // q[25] of the CPU state (jit/region.mjs JCOUNT is q[24])

@@ -2,8 +2,8 @@
 // Next: cpu/interp.mjs runs the objects (getIns caches them); jit/ops.mjs says which ones the JIT compiles. ENDS = ops that end a block.
 // MIT, clean room: written from docs/X86-JIT-SPEC.md and the public Intel/AMD manuals.
 
-import { ALU, SHIFTS } from './consts.mjs?v=2';
-import { lin } from './machine.mjs?v=2';
+import { ALU, SHIFTS } from './consts.mjs?v=1';
+import { lin } from './machine.mjs?v=1';
 
 // ---------------------------------------------------------------- decoder
 // Returns {rip, len, next, op, w, d, s, s2, cc, target, rep, ...}.
@@ -409,6 +409,15 @@ function decode0f(I, rd, s8, s32, modrm, w, p66, rep, B, bad, imm, rip) {
     I.op = 'imul2';
     I.d = x.regop;
     I.s = x.rm;
+  } else if (c === 0xc7) {
+    // group 9: cmpxchg8b/16b m64/m128 (/1), rdrand/rdseed r (/6, /7)
+    const x = modrm(false),
+      r = x.regop.r & 7,
+      mem = x.rm.k !== 'r';
+    if (mem && r === 1) I.op = w === 8 ? 'cmpxchg16b' : 'cmpxchg8b';
+    else if (!mem && (r === 6 || r === 7)) I.op = r === 6 ? 'rdrand' : 'rdseed';
+    else bad();
+    I.d = x.rm;
   } else if (c === 0xb0 || c === 0xb1) {
     const x = modrm(c === 0xb0);
     I.op = 'cmpxchg';
