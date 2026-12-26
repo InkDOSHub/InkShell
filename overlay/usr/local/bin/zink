@@ -1,0 +1,15 @@
+#!/bin/sh
+# zink (item GL-ZINK-PRESENT): run an OpenGL / OpenGL ES program on the GPU, through Mesa's Zink (OpenGL on Vulkan) and the
+# page's Vulkan (kwvk on WebGPU), in place of the CPU renderer (llvmpipe).   zink es2gears_wayland
+# The guest has no DRM device, so EGL takes its software start (LIBGL_ALWAYS_SOFTWARE=1); with Zink as the driver
+# (MESA_LOADER_DRIVER_OVERRIDE=zink) that start shows frames through kopper, Zink's Vulkan swapchain path. There Zink
+# takes only a CPU-type Vulkan device, so kwvk reports one for this program (KWVK_DEVICE_TYPE=cpu, vk-devtype.patch).
+# The engine's image turns kopper off for every program (/etc/profile.d/kw-gl.sh: LIBGL_KOPPER_DISABLE=1, for its own
+# virpipe path), so this program runs without that variable.
+# Zink then tunes itself as for a CPU device: inline uniforms on (ZINK_INLINE_UNIFORMS=0 turns them off), no compute
+# texture copies, and GL_RENDERER does not claim an accelerated device.
+# SPDX-License-Identifier: MIT
+[ $# -gt 0 ] || { echo 'usage: zink PROGRAM [ARGS...]   (an OpenGL program, drawn with Zink on the page'"'"'s Vulkan)' >&2; exit 2; }
+unset LIBGL_KOPPER_DISABLE GALLIUM_DRIVER
+export LIBGL_ALWAYS_SOFTWARE=1 MESA_LOADER_DRIVER_OVERRIDE=zink KWVK_DEVICE_TYPE=cpu
+exec "$@"

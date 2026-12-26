@@ -1,4 +1,4 @@
-// VK-FIXES: unit checks of three fixes in the Vulkan renderer (vendor/unkernel/_chunks/core.mjs, patched by
+// VK-FIXES (+ GL-ZINK-PRESENT defaultIndexDrop): unit checks of the fixes in the Vulkan renderer (vendor/unkernel/_chunks/core.mjs, patched by
 // tools/patch-unkernel-vk.mjs). Each check reads the function from the patched file, so it fails on main's copy:
 // 1. oneElementIndex: a computed index into a one-element descriptor array (ubo[1], sampler[1]) becomes the constant 0;
 // 2. vkCreateDescriptorSetLayout: a one-element binding gets an opts.arrays entry;
@@ -93,7 +93,29 @@ t(
   'a non-descriptor variable is left byte for byte',
   fnOut.buffer === fnVar.buffer && Buffer.compare(Buffer.from(fnOut), Buffer.from(fnVar.buffer)) === 0,
 );
-t('the shader module goes through it', /code = oneElementIndex\(spirv1dTo2d\(code\.slice\(\)\)\);/.test(src));
+t(
+  'the shader module goes through it (and through defaultIndexDrop)',
+  /code = defaultIndexDrop\(oneElementIndex\(spirv1dTo2d\(code\.slice\(\)\)\)\);/.test(src),
+);
+
+// 1b. GL-ZINK-PRESENT defaultIndexDrop: OpDecorate (op 71, 4 words) %id Location(30) n / Index(32) n
+const dropSrc = grab(/function defaultIndexDrop\(code\) \{[\s\S]*?\n\}\n/, 'defaultIndexDrop');
+const defaultIndexDrop = dropSrc ? new Function(dropSrc + 'return defaultIndexDrop;')() : (c) => c;
+const deco = (id, kind, n) => [(4 << 16) | 71, id, kind, n];
+const spv = (...d) => new Uint8Array(new Uint32Array([0x07230203, 0x10000, 0, 20, 0, ...d.flat()]).buffer);
+const words = (u8) => Array.from(new Uint32Array(u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.length)));
+const z1 = defaultIndexDrop(spv(deco(1, 30, 0), deco(1, 32, 0), deco(2, 30, 1), deco(2, 32, 0)));
+t(
+  'Index 0 is dropped at Locations 0 and 1 (no dual-source blending)',
+  JSON.stringify(words(z1)) === JSON.stringify(words(spv(deco(1, 30, 0), deco(2, 30, 1)))),
+);
+const dual = spv(deco(1, 30, 0), deco(1, 32, 0), deco(2, 30, 0), deco(2, 32, 1));
+t(
+  'dual-source blending (an Index 1) keeps Location 0 Index 0',
+  JSON.stringify(words(defaultIndexDrop(dual))) === JSON.stringify(words(dual)),
+);
+const none = spv(deco(1, 30, 0));
+t('a module with no Index is left as it is', defaultIndexDrop(none) === none);
 
 // 2. and 3.: the two handlers, run on a stub context
 const method = (name) => grab(new RegExp(`\\n\\t${name}\\(c, msg\\) \\{[\\s\\S]*?\\n\\t\\},\\n`), name);

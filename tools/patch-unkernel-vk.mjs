@@ -662,7 +662,36 @@ function oneElementIndex(code) {
 	for (const at of chains) out[at >= intAt && out !== w ? at + 4 : at] = zero;
 	return new Uint8Array(out.buffer);
 }
-once('function spirv1dTo2d(code) {', `${oneElementIndex.toString()}\nfunction spirv1dTo2d(code) {`);
-once('\t\tcode = spirv1dTo2d(code.slice());\n\t\tc.put(msg.id, {', '\t\tcode = oneElementIndex(spirv1dTo2d(code.slice()));\n\t\tc.put(msg.id, {');
+// GL-ZINK-PRESENT: Zink decorates its fragment outputs with an explicit Index 0, also at Location 1; the translator turns any
+// Index into @blend_src, which WGSL allows only for dual-source blending at Location 0. Index 0 is the default, so it is
+// dropped, except on a Location 0 output of a module that also has an Index 1 (real dual-source blending, left as it is).
+function defaultIndexDrop(code) {
+	if (code.length < 20 || code.length & 3) return code;
+	const w = new Uint32Array(code.buffer.slice(code.byteOffset, code.byteOffset + code.length));
+	if (w[0] !== 119734787) return code;
+	const loc = new Map(), idx0 = [];
+	let dual = false;
+	for (let i = 5; i < w.length; i += w[i] >>> 16 || 1) {
+		if ((w[i] & 65535) !== 71 || w[i] >>> 16 !== 4) continue;
+		if (w[i + 2] === 30) loc.set(w[i + 1], w[i + 3]);
+		else if (w[i + 2] === 32) w[i + 3] ? (dual = true) : idx0.push(i);
+	}
+	const drop = new Set(idx0.filter((i) => !(dual && loc.get(w[i + 1]) === 0)));
+	if (!drop.size) return code;
+	const out = [];
+	for (let i = 0; i < w.length; ) {
+		const n = i < 5 ? 1 : w[i] >>> 16 || 1;
+		if (!drop.has(i)) for (let k = 0; k < n; k++) out.push(w[i + k]);
+		i += n;
+	}
+	return new Uint8Array(Uint32Array.from(out).buffer);
+}
+once('function spirv1dTo2d(code) {', `${oneElementIndex.toString()}\n${defaultIndexDrop.toString()}\nfunction spirv1dTo2d(code) {`);
+once(
+  '\t\tcode = spirv1dTo2d(code.slice());\n\t\tc.put(msg.id, {',
+  '\t\tcode = defaultIndexDrop(oneElementIndex(spirv1dTo2d(code.slice())));\n\t\tc.put(msg.id, {');
 fs.writeFileSync(f, s);
-console.log(`${f}: ICD-BIN binary command records, CTS-CRASH device losts (groups A-F), VK-LOST-HANG, VK-FIXES (null descriptors, one-element arrays)`);
+console.log(
+  `${f}: ICD-BIN binary command records, CTS-CRASH device losts (groups A-F), VK-LOST-HANG, ` +
+    'VK-FIXES (null descriptors, one-element arrays), GL-ZINK-PRESENT (default Index 0)',
+);

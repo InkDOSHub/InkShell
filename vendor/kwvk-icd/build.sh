@@ -4,6 +4,7 @@
 # aarch64 musl with clang + lld, into libvulkan_kw.so.gz here. Needs: clang, ld.lld, curl, tar, sha256sum.
 # The sysroot is Alpine v3.24's musl, musl-dev, linux-headers and vulkan-headers packages (sha256 checked).
 # VK-FIXES: + vk-nulldesc.patch (VK_EXT_robustness2, nullDescriptor only).
+# GL-ZINK-PRESENT: + vk-devtype.patch (KWVK_DEVICE_TYPE=cpu reports a CPU device, opt-in).
 set -e
 cd "$(dirname "$0")"
 w=$(mktemp -d); trap 'rm -rf "$w"' EXIT
