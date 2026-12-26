@@ -113,7 +113,9 @@ export function relayMux(cfg) {
         f(v);
       };
       try {
-        s.ws = new Real(urls.get(b));
+        const u = urls.get(b);
+        // NET-CF: our relay then says which way each stream's bytes come (direct, anura or mercurywork), 1 small packet per stream
+        s.ws = new Real(s.own ? u + (u.includes('?') ? '&' : '?') + 'legs=1' : u);
       } catch (e) {
         setTimeout(() => first(null), 0);
         return;
@@ -158,6 +160,10 @@ export function relayMux(cfg) {
           return;
         }
         if (s.own) mute = 0;
+        if (u[0] === 0xf0) {
+          if (s.own) tell({ relay: b, ev: 'leg', leg: u[5] }); // never for the engine: it is not Wisp
+          return;
+        }
         if (!s.ids.has(id)) return;
         if (u[0] === 4) {
           s.ids.delete(id);
