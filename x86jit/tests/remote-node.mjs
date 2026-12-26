@@ -4,7 +4,8 @@
 import fs from 'node:fs';
 import cp from 'node:child_process';
 import { makeMachine, loadElf, run, resetCaches, restoreFork, forkBytes } from '../core.mjs?v=9';
-import { remoteBackend } from '../remote.mjs?v=7';
+import { lin } from '../x86.mjs?v=9';
+import { remoteBackend } from '../remote.mjs?v=8';
 const dir = new URL('./bin/', import.meta.url).pathname,
   BASE = 0x7f0000000000,
   SIZE = 1 << 20,
@@ -248,6 +249,39 @@ if (fs.existsSync(LD)) {
   const ok = nat === 'hello-dyn argc=3 [a] [b c]\ncwd: /\n';
   if (!ok) fails.push('native hello-dyn: ' + JSON.stringify(nat));
   console.log(`native hello-dyn (cwd /): ${ok ? 'same' : 'DIFFERENT'}`);
+}
+{
+  // X86-GLIBC-EXE: libgcompat's realpath(LINKER) before readlink("/proc/self/exe"): readlink/readlinkat of exactly
+  // /lib/ld-musl-x86_64.so.1 is asked of the gcompat sysroot's file (remote.linker, set by x86-worker.js), nothing else
+  const asked = [];
+  const stub = (nr, a, d) => {
+    if (nr === 267)
+      asked.push(
+        Buffer.from(d.subarray(a[1] - BASE))
+          .toString('latin1')
+          .split('\0')[0],
+      );
+    return { r: nr === 267 ? -22 : -38, out: null };
+  };
+  const r = remoteBackend(stub, BASE, SIZE),
+    mm = makeMachine({}),
+    P = 0x410000n,
+    B = 0x420000n;
+  const ask = (path, at) => {
+    const b = Buffer.from(path + '\0');
+    mm.u8.set(b, lin(P));
+    return at ? r(mm, 267, [-100n & 0xffffffffffffffffn, P, B, 4096n]) : r(mm, 89, [P, B, 4096n]);
+  };
+  const L = '/lib/ld-musl-x86_64.so.1',
+    root = '/usr/x86_64-alpine/lib/ld-musl-x86_64.so.1';
+  const got = [ask(L), ask('/lib'), ask('/proc/self/exe')];
+  r.linker = root;
+  got.push(ask(L), ask(L, 1), ask('/lib'), ask('/lib/ld-musl-x86_64.so.1x'), ask('/proc/self/exe'));
+  const want = [L, '/lib', root, root, '/lib', '/lib/ld-musl-x86_64.so.1x'];
+  const ok =
+    JSON.stringify(asked) === JSON.stringify(want) && got[2] === undefined && got[7] === undefined && got[3] === -22;
+  if (!ok) fails.push('readlink of the gcompat LINKER: asked ' + JSON.stringify(asked) + ' got ' + JSON.stringify(got));
+  console.log(`readlink ${L} with a gcompat sysroot: ${ok ? 'the sysroot file' : 'WRONG'} (other paths unchanged)`);
 }
 console.log(
   `fork: largest copy per child ${(copied / 1048576).toFixed(2)} MB (the used window parts + 64 KB CPU state)`,

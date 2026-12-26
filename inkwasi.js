@@ -19,8 +19,8 @@ import { runBusybox } from './inkwasi-busybox.js?v=2';
 import { Link, Reader } from './inkwasi-link.js?v=2';
 import { findModule, fromMirror, kept, stubOf } from './inkwasi-module.js?v=6';
 import { profStart } from './inkwasi-prof.js?v=1';
-import { Program } from './inkwasi-program.js?v=17';
-import { dropX86Spare, isNode } from './inkwasi-run.js?v=15';
+import { Program } from './inkwasi-program.js?v=18';
+import { dropX86Spare, isNode } from './inkwasi-run.js?v=16';
 import { listenServiceWorker } from './inkwasi-sw.js?v=5';
 
 export const INKWASI_PORT = 1031;
