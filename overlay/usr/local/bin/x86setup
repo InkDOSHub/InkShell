@@ -1,0 +1,47 @@
+#!/bin/sh
+# x86setup [PKG...]: sets up the x86-64 sysroot that x86run uses for dynamic x86-64 programs (item X86-ROOT-SETUP), in place
+# of the long "apk --arch x86_64 --root ... --initdb ..." line. Installs Alpine's x86-64 musl, libgcc, libstdc++ and gcompat
+# (glibc-built programs on musl), plus any PKG named, into $X86_ROOT (default /usr/x86_64-alpine, where x86run looks).
+# A second run with nothing new to install changes nothing and writes nothing. Packages come over the network (Alpine's
+# mirrors, through the relay); offline it says so, and a sysroot it started is removed again. x86run stays opt-in:
+# qemu-x86_64 is still what runs x86 files by default.
+R=${X86_ROOT:-/usr/x86_64-alpine}
+R=${R%/}
+[ -n "$R" ] || R=/usr/x86_64-alpine
+case $1 in
+  -h|--help) echo "usage: x86setup [PKG...]   (x86-64 sysroot for x86run in ${R}: musl libgcc libstdc++ gcompat + PKG)"; exit 0 ;;
+esac
+PKGS="musl libgcc libstdc++ gcompat $*"
+APK=/sbin/apk; [ -x $APK ] || APK=/usr/sbin/apk
+[ -n "$INKSOC_APK" ] && APK=$INKSOC_APK # tests: a fake apk
+
+# installed already? (a read of apk's own list: no apk run, no write)
+missing=
+for p in $PKGS; do grep -qx "P:$p" "$R/lib/apk/db/installed" 2>/dev/null || missing="$missing $p"; done
+if [ -z "$missing" ]; then
+  echo "x86setup: $R is set up ($(echo $PKGS)): nothing to do"
+  exit 0
+fi
+# writing needs root, as "sudo apk ..." would (it asks your password)
+if [ "$(id -u)" -ne 0 ] && [ -z "$INKSOC_APK" ]; then exec sudo env X86_ROOT="$R" /usr/local/bin/x86setup "$@"; fi
+
+t0=$(date +%s)
+fresh=; [ -e "$R" ] || fresh=1
+echo "x86setup: 1/3 $R: Alpine's repositories and x86-64 keys"
+mkdir -p "$R/etc/apk/keys" || exit 1
+# same repositories as this Linux (same Alpine release); written only when they differ
+cmp -s /etc/apk/repositories "$R/etc/apk/repositories" || cp /etc/apk/repositories "$R/etc/apk/repositories"
+# the x86_64 signing keys (alpine-keys), and this Linux's own, copied only when missing
+for k in /usr/share/apk/keys/x86_64/*.pub /etc/apk/keys/*.pub; do
+  [ -f "$k" ] && [ ! -f "$R/etc/apk/keys/${k##*/}" ] && cp "$k" "$R/etc/apk/keys/"
+done
+init=; [ -f "$R/lib/apk/db/installed" ] || init=--initdb
+echo "x86setup: 2/3 downloading and installing:$missing"
+# --no-scripts: package scripts are x86-64 programs, which cannot run here
+if ! $APK --root "$R" --arch x86_64 $init --no-scripts add $PKGS; then
+  echo "x86setup: could not install$missing. Offline? Alpine's packages come over the network (try: ping dl-cdn.alpinelinux.org)." >&2
+  if [ -n "$fresh" ]; then rm -rf "$R"; echo "x86setup: removed the unfinished $R" >&2; fi
+  exit 1
+fi
+mb=$(du -sm "$R" 2>/dev/null | cut -f1)
+echo "x86setup: 3/3 done in $(($(date +%s) - t0)) s: $R, ${mb:-?} MB. Dynamic x86-64 programs now run with: x86run PROG"

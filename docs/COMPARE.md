@@ -441,3 +441,23 @@ Measured before app 529: `default` is the old engine (JIT1), `?jit2=1` the one t
 | desktop | 331 | 465 | 463 |
 
 All of it is drawn by SwiftShader on the CPU. The native column is a reference, not a ratio: it is another vkmark version and it also shows its frames in a window, while the guest's (Alpine's, unmodified) has none, which is why the guest can be ahead. Alpine's vkmark on native arm64 crashed in every scene with Mesa's lavapipe. The cube, the lightest scene, shows the cost per frame of our path: about 1.1 ms against 0.5 ms.
+
+## iPad A16, 26/12 (IPAD-PERF, app 538 and 547)
+
+Measured on the owner's iPad (Apple A16) in Safari, with no taps. The realbench rows ran on app 538, the x86 rows on app 547.
+
+| What | Result | Better |
+|---|---|---|
+| realbench v2, fresh page (538), mean of R2+R3 | 4700 ms | smaller |
+| realbench after 3 h up (538) | 7475 ms; `logs` 3500 ms vs 770 ms fresh (followed up in UPTIME-LOGS) | smaller |
+| `7zzs b 1 -mmt1 -md18`, x86run | 1626 MIPS (32 s) | bigger |
+| same, `qemu-x86_64` | 393 MIPS (79 s) | bigger |
+| x86run vs qemu | 4.14x overall; compress 1.7x, decompress 5.6x | bigger |
+| x86run vs the old test page (573 TLB) | 2.7x | bigger |
+| fork + `_exit` + wait, x86run vs qemu | 2.9 ms vs 1.5 ms (CI: chromium 5.05 vs 5.60, webkit 3.30 vs 4.72) | smaller |
+| 8 live forks | OK: the cap is 8, then EAGAIN; after killing the 8, fork works again. Tab memory cannot be measured from Linux | — |
+| roomtest | skipped (needs a tap) | — |
+
+The x86run fork on WebKit/iPad costs 1.9x qemu's; it is queued as X86-FORK-IPAD (low priority).
+
+**The A16, for context** (public figures, approximate): Geekbench 6 about 2600–2750 single-core and 6100–6650 multi-core; 2 performance cores at 3.46 GHz plus 4 efficiency cores at 2.02 GHz; 4 nm; about 16 billion transistors. Apple does not publish its power; sites estimate 5–10 W.

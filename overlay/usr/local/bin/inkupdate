@@ -1,0 +1,18 @@
+#!/bin/sh
+# inkupdate: installs the newest version of this terminal (the page), as Settings > Update > "Update now" does, then reloads it.
+# Asking is the person's choice: nothing downloads without it (item INK-UPDATE-OSC). The new page comes only from this site.
+# The page says the result in the terminal: "already latest", "updating to build N, reloading", or why it could not (offline:
+# the installed version is kept). The Linux packages update with apk upgrade.
+# How: the page keeps a secret code in /run/inksoc-updkey (root only); this command sends it back in an escape sequence
+# (OSC 1337;InkUpdate=CODE), so text shown in the terminal cannot start an update by itself.
+K=/run/inksoc-updkey
+case $1 in
+  -h|--help) echo "usage: inkupdate   (newest version of the terminal page from this site, then a reload; Linux packages: apk upgrade)"; exit 0 ;;
+  '') ;;
+  *) echo "inkupdate: unknown option $1" >&2; exit 1 ;;
+esac
+if [ -r "$K" ]; then c=$(cat "$K"); else c=$(sudo cat "$K" 2>/dev/null); fi
+[ ${#c} -eq 32 ] || { echo "inkupdate: no code from the page in $K (a page before inkupdate, or Linux still starting): use Settings > Update" >&2; exit 1; }
+{ printf '\033]1337;InkUpdate=%s\a' "$(printf %s "$c" | busybox base64 -w0)" > /dev/tty; } 2>/dev/null || { echo "inkupdate: needs the terminal" >&2; exit 1; }
+echo "inkupdate: asked the page for the newest version from this site"
+sleep 1 # the page's answer line comes after this one
