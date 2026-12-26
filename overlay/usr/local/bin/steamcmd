@@ -1,0 +1,19 @@
+#!/bin/busybox sh
+# steamcmd: Valve's arm64 steamcmd, set up by steamsetup (item STEAMSETUP). Runs steamsetup first when needed, then
+# steamcmd itself with CPU_MHZ set (it reads the CPU speed; this Linux's /proc/cpuinfo has none) and its own folder in
+# LD_LIBRARY_PATH, as Valve's steamcmd.sh does. Exit 42 means steamcmd updated itself and must start again: done here,
+# up to 3 times, with the same arguments. Your arguments go to steamcmd only: this script never prints, logs or keeps them.
+D=${STEAMCMD_DIR:-$HOME/.local/share/steamcmd}
+D=${D%/}
+if [ ! -x "$D/linuxarm64/steamcmd" ] || [ "$(cat /usr/lib/aarch64-linux-gnu/.inkshell-libc6 2>/dev/null)" = "" ]; then
+  /usr/local/bin/steamsetup || exit 1
+fi
+export CPU_MHZ="${CPU_MHZ:-2000}" LD_LIBRARY_PATH="$D/linuxarm64${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+i=0
+while :; do
+  "$D/linuxarm64/steamcmd" "$@"
+  r=$?
+  i=$((i + 1))
+  [ $r = 42 ] && [ $i -le 3 ] || exit $r
+  echo "steamcmd: updated itself (exit 42), starting it again ($i of 3)" >&2
+done

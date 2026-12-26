@@ -1,0 +1,30 @@
+name: STEAMSETUP steamcmd arm64 in the page's Linux
+# Item STEAMSETUP: steamsetup, a second steamsetup (writes nothing), steamcmd +login anonymous +app_update 1007, steamsetup --remove,
+# in the page's Linux through the CI relay Worker. tests/steamsetup.mjs
+on:
+  pull_request:
+    paths: ['tests/steamsetup.mjs', '.github/workflows/steamsetup.yml', 'overlay/usr/local/bin/steamsetup', 'overlay/usr/local/bin/steamcmd']
+  workflow_dispatch:
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: steamsetup-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
+jobs:
+  steamsetup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: Playwright 1.65.1 (Chromium)
+        timeout-minutes: 12
+        uses: ./.github/actions/playwright
+        with:
+          browsers: chromium
+      - name: STEAMSETUP [CI-Chromium]
+        timeout-minutes: 32
+        env: { BROWSER: chromium }
+        run: timeout 1900 node tests/steamsetup.mjs 2>&1 | tee steam.log; grep -q 'RESULT OK' steam.log
+      - name: Summary
+        if: always()
+        run: sed -n '/=== SUMMARY ===/,$p' steam.log | tail -n 10

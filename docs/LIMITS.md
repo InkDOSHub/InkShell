@@ -232,3 +232,9 @@ A lap: write 200 MB in ~, sha256sum it (BusyBox and WebAssembly), `memtest` 90% 
   as a `.deb`'s `data.tar.zst`) works when the catalog `zstd` is installed (`apk add zstd`): it unpacks for BusyBox tar, as
   `zstd -dc FILE | tar x`. Before, it went to the catalog `bsdtar`, which cannot run the `zstd -d -qq` program it needs ("Can't
   initialize filter", owner's iPad). Without the catalog `zstd`, or for creating (`cf`) and other options, bsdtar still gets it [CI, host-tools].
+- Added 26/12 (STEAMSETUP): `steamsetup` sets up Valve's arm64 `steamcmd` in one command (Ubuntu's arm64 glibc 2.39 into
+  `/usr/lib/aarch64-linux-gnu` and Valve's bootstrapper into `~/.local/share/steamcmd`, both checked by sha256, ~9 MB
+  downloaded); then `steamcmd +login NAME` (the wrapper reruns it after its self-update, exit 42). App 1007 (anonymous,
+  107 MB) in 51 s in Chromium through the CI relay [CI-Chromium, steamsetup]. A second `steamsetup` writes nothing;
+  `steamsetup --remove` takes it away (not `~/Steam`, steamcmd's own login and games). It stops if Alpine's aarch64
+  `gcompat` holds `/lib/ld-linux-aarch64.so.1`. steamcmd's first run updates itself to ~200 MB.
