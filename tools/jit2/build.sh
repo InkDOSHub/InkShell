@@ -44,6 +44,11 @@ export KW_RELEASE=1 KW_SMP=1
 zig build -Dkwemu-jit=true -Dcpu=baseline
 zig build -Dkwemu-jit=true -Dkwemu-atomics=true -Dcpu=baseline --prefix vendor/build/kwemu-smp
 export KWEMU="$PWD/zig-out/lib/libkwemu.a" KWEMU_SMP="$PWD/vendor/build/kwemu-smp/lib/libkwemu.a"
+# JIT-BUILD-REPRO: upstream applies its llvm and kernel patches with `git am`, which stamps each commit with the time of the
+# build. LLD writes its git commit into every wasm it links ("LLD 22.1.8 (... llvm-project.git <commit>)"), so two builds that
+# missed the cache differed in 175 bytes (that string 3x and the kwpatch header's two image hashes). A fixed committer time
+# makes the commit, and so the bundle, the same in every build.
+export GIT_COMMITTER_DATE='2026-01-01T00:00:00Z' GIT_AUTHOR_DATE='2026-01-01T00:00:00Z'
 [ -x vendor/toolchain/bin/wasm-ld ] || kernel/build.sh toolchain
 # patch 0005 adds a kernel patch: a cached kernel tree (actions/cache) has the old series applied, and upstream's
 # build never re-applies an existing branch, so drop it to get the series applied again

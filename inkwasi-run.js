@@ -57,9 +57,13 @@ async function x86Worker(srv, fork = false) {
   }, 50);
   return w;
 }
-/** Keeps x86 Worker `w` (fresh, or its fork ended by itself: x86-worker.js dropped its decoded code) as the spare. */
-function parkX86(srv, w) {
+/** Keeps x86 Worker `w` (fresh, or its fork ended by itself: x86-worker.js dropped its decoded code) as the spare.
+ *  X86-FORK-IPAD: a Worker that ran a fork (warm: its JS compiled) wins over a fresh spare; before, the fresh one made
+ *  meanwhile (x86Worker, 50 ms) stayed and the warm one was dropped: 6 of 20 forks on WebKit ran in a cold Worker. */
+function parkX86(srv, w, warm = false) {
   w.prog = null;
+  w.warm ||= warm;
+  if (srv.x86Spare && w.warm && !srv.x86Spare.warm && !srv.closed && !w.dead) dropX86Spare(srv);
   if (srv.closed || w.dead || srv.x86Spare) {
     try {
       w.terminate();
@@ -204,7 +208,7 @@ export async function runKid(prog, m, srv) {
       if (kid.released || !w) return;
       kid.released = true;
       clearTimeout(kid.t);
-      if (x.type === 'done' && !x.dead) parkX86(srv, w);
+      if (x.type === 'done' && !x.dead) parkX86(srv, w, true);
       else
         try {
           w.terminate();
@@ -294,7 +298,9 @@ async function serve(prog, who, sab, srv) {
     const rep = await prog.request(to, nr, a, d, outLen);
     prog.step = 'answered ' + nr;
     const h2 = HP ? performance.now() : 0;
-    if (who !== prog && who.ended) return; // a fork's Worker is gone already
+    // a fork's Worker is gone already; X86-FORK-IPAD: but its exit_group is still answered when its stub ended first (inkwasi.js
+    // onGone): unanswered, its Worker waited 2 s and was dropped, so the next fork started a new one (WebKit: 6 of 20 forks)
+    if (who !== prog && who.ended && !(nr === 231 && who.exitSent)) return;
     if (rep.gone) {
       ctl[5] = 1;
       who.onGone?.();
