@@ -48,9 +48,9 @@ jobs:
         env: { BROWSER: '${{ matrix.browser }}' }
         run: X86_7Z=$RUNNER_TEMP/7z/7zzs timeout 2900 xvfb-run -a node x86jit/m3-7zip.mjs 2>&1 | tee 7z.log; test "${PIPESTATUS[0]}" = 0
       - name: x86setup, the sysroot for dynamic x86 programs (X86-ROOT-SETUP; ${{ matrix.browser }})
-        timeout-minutes: 20
+        timeout-minutes: 25
         env: { BROWSER: '${{ matrix.browser }}' }
-        run: X86_7Z_DIR=$RUNNER_TEMP/7z timeout 1150 xvfb-run -a node x86jit/x86-setup.mjs 2>&1 | tee setup.log; test "${PIPESTATUS[0]}" = 0
+        run: X86_7Z_DIR=$RUNNER_TEMP/7z timeout 1450 xvfb-run -a node x86jit/x86-setup.mjs 2>&1 | tee setup.log; test "${PIPESTATUS[0]}" = 0
       - name: Summary
         if: always()
         run: cat node.log m3.log 7z.log setup.log 2>/dev/null | sed -n '/^[|]/p;/=== SUMMARY ===/,$p;/^FAIL\|^OK/p' | tee -a "$GITHUB_STEP_SUMMARY"

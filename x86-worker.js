@@ -8,7 +8,7 @@
 // the guest Linux's. Messages: 'up', 'call' (a call waits), { type: 'done', code }. X86-M5: fork posts { type: 'fork', s, pid }
 // (the used memory and CPU state, x86jit forkSnapshot); the page starts the child in another of these Workers ({ fork: s }).
 import { makeMachine, loadElf, elfInterp, run, restoreFork, resetCaches } from './x86jit/core.mjs?v=9';
-import { remoteBackend } from './x86jit/remote.mjs?v=5';
+import { remoteBackend } from './x86jit/remote.mjs?v=6';
 
 const node =
   typeof process !== 'undefined' && !!(process.versions && process.versions.node) && typeof self === 'undefined';
@@ -23,6 +23,24 @@ const setEnv = (envs, name, value) => {
   for (let i = envs.length - 1; i >= 0; i--) if (envs[i].startsWith(name + '=')) envs.splice(i, 1);
   if (value !== undefined) envs.push(`${name}=${value}`);
 };
+
+// X86-GLIBC: a glibc-built program's loader in the sysroot is gcompat's, a small program that execve's the absolute
+// /lib/ld-musl-x86_64.so.1 with libgcompat preloaded; from here that path is the guest's (aarch64) /lib: ENOENT. Do what it does,
+// inside the sysroot: ld-musl is the interpreter and libgcompat (libc.so.6 and friends link to it) is preloaded. As with the
+// loader's --preload, only this program gets it: its execve hands children the shell's LD_PRELOAD back (remote.envSwap).
+// Returns [interpreter, LD_PRELOAD] or null (not a glibc loader, or no gcompat in the sysroot).
+function glibc(remote, root, want, env, pre) {
+  if (!/\/ld-linux[\w.-]*\.so\.\d$/.test(want)) return null;
+  const gc = `${root}/lib/libgcompat.so.0`,
+    musl = remote.readFile(`${root}/lib/ld-musl-x86_64.so.1`);
+  if (!(musl instanceof Uint8Array) || !(remote.readFile(gc) instanceof Uint8Array)) return null;
+  // what gcompat lacks (pthread_attr_setaffinity_np for 7zz): InkShell's own small x86-64 library, from the overlay
+  const shim = '/usr/lib/inksoc/x86/libinkglibc.so',
+    gcs = remote.readFile(shim) instanceof Uint8Array ? `${gc}:${shim}` : gc,
+    all = pre ? `${gcs}:${pre}` : gcs;
+  remote.envSwap = new Map([[`LD_PRELOAD=${all}`, env.LD_PRELOAD == null ? null : `LD_PRELOAD=${env.LD_PRELOAD}`]]);
+  return [musl, all];
+}
 /** "path\0argv0\0argv1...\0\0ENV=1\0..." (inkwasi.c HELLO; one more \0 per empty argument) as { args, envs }. */
 function info(bytes) {
   const parts = new TextDecoder().decode(bytes).split('\0');
@@ -147,7 +165,10 @@ onMsg((m) => {
       }
       // the shell's LD_PRELOAD names aarch64 libraries (libkwfast.so): x86-64 ld-musl cannot load them.
       // X86_LD_PRELOAD, if set, is the x86-64 program's own LD_PRELOAD.
-      setEnv(envs, 'LD_PRELOAD', env.X86_LD_PRELOAD);
+      let pre = env.X86_LD_PRELOAD;
+      const g = interp && glibc(remote, root, want, env, pre);
+      if (g) [interp, pre] = g;
+      setEnv(envs, 'LD_PRELOAD', pre);
       const fix =
         root === '/usr/x86_64-alpine' ? 'run x86setup to set it up' : `run X86_ROOT=${root} x86setup to set it up`;
       if (!interp) throw new Error(`dynamic ELF needs ${want}: not in ${root} ($X86_ROOT) nor in /; ${fix}`);
