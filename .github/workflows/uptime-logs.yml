@@ -1,0 +1,38 @@
+name: UPTIME-LOGS logs fresh vs aged page
+# Item UPTIME-LOGS: realbench `logs` on a fresh page, after thousands of short WebAssembly programs, and after the page sat idle
+# (tests/uptime-logs.mjs); with what could grow on the page side.
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['tests/uptime-logs.mjs', '.github/workflows/uptime-logs.yml']
+  workflow_dispatch:
+    inputs:
+      runs: { description: 'short WebAssembly programs in the ageing', default: '5000' }
+      loops: { description: 'whole logs runs in the ageing', default: '100' }
+      idle: { description: 'minutes idle', default: '30' }
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: uptime-logs-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
+jobs:
+  uptime:
+    name: uptime-logs (${{ matrix.browser }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [webkit, chromium]
+    env: { BROWSER: '${{ matrix.browser }}', RUNS: '${{ inputs.runs || 5000 }}', LOOPS: '${{ inputs.loops || 100 }}', IDLE_MIN: '${{ inputs.idle || 30 }}' }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - run: node --check tests/uptime-logs.mjs
+      - name: Playwright 1.65.1
+        timeout-minutes: 12
+        uses: ./.github/actions/playwright
+        with:
+          browsers: ${{ matrix.browser }}
+      - name: logs fresh vs aged
+        timeout-minutes: 100
+        run: timeout 5900 node tests/uptime-logs.mjs
