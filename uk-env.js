@@ -23,12 +23,16 @@ export const KERNEL = new URL('vendor/unkernel-jit2/unkernel.wasm?v=5', location
 export const KERNEL_ID = 'jit2-' + KERNEL.searchParams.get('v');
 // to compare switches of the JIT: ?kwemu=ldarc=0,spin=0 (or . between words) adds kwemu.ldarc=0 kwemu.spin=0 to the kernel command line
 // (kwemu reads them: tools/jit2/patches 0003/0004); only name=number words
-export const kwemuArgs = () =>
-  (new URLSearchParams(location.search).get('kwemu') || '')
-    .split(/[,.]/)
-    .filter((w) => /^[a-z0-9_]+=[0-9]+$/.test(w))
-    .map((w) => ' kwemu.' + w)
-    .join('');
+// JIT2-JUMPS (26/12): kwemu.chain=1 is on by default. It only acts where the browser runs the engine without WebAssembly tail calls
+// (iPhone/iPad: patch 0010 chains modules through a loop in `enter`); with tail calls the kernel ignores it. RAW-SET with jittail=0,
+// run 51950713868: 9-13% less time (geometric mean of 10 programs, both browsers). ?kwemu=chain=0 turns it off for a comparison.
+const words = () =>
+  (new URLSearchParams(location.search).get('kwemu') || '').split(/[,.]/).filter((w) => /^[a-z0-9_]+=[0-9]+$/.test(w));
+export const kwemuArgs = () => {
+  const w = words();
+  if (!w.some((x) => x.startsWith('chain='))) w.push('chain=1');
+  return w.map((x) => ' kwemu.' + x).join('');
+};
 // ICD-VKWIN: how much a guest Vulkan program may have on its way to the page before its write waits, in MiB. This is the default with
 // ?vk=1 (0 = the engine's own 256 KiB); ?vkwin=N (1-16) asks for another, ?vkwin=0 for 256 KiB.
 const VKWIN_DEFAULT = 0;

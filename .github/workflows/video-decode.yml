@@ -1,0 +1,46 @@
+name: WEBCODECS-VIDEO decode, WebCodecs vs ffmpeg
+# Item WEBCODECS-VIDEO (measure only): the clips and lines the owner runs on the iPad; decode fps of inkvideo (WebCodecs) and of the
+# catalog ffmpeg (tests/video-decode.mjs).
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['.github/workflows/video-decode.yml', 'tests/video-decode.mjs']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: video-decode-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
+jobs:
+  video:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [webkit, chromium]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Playwright 1.65.1
+        timeout-minutes: 12
+        uses: ./.github/actions/playwright
+        with:
+          browsers: ${{ matrix.browser }}
+      - name: The owner's clips (10 s 1080p Big Buck Bunny, CC BY 3.0, H.264 and HEVC) and the catalog ffmpeg
+        run: |
+          for c in h264:h h265:e; do curl -sSfL -o tests/${c#*:}.mp4 "https://test-videos.co.uk/vids/bigbuckbunny/mp4/${c%:*}/1080/Big_Buck_Bunny_1080_10s_30MB.mp4"; done
+          line=$(grep -P '^ffmpeg\t' overlay/etc/inksoc/wasm-catalog)
+          curl -sSfL -o tests/ffmpeg.wasm "$(echo "$line" | cut -f2)"
+          echo "$(echo "$line" | cut -f3)  tests/ffmpeg.wasm" | sha256sum -c -
+          ls -l tests/h.mp4 tests/e.mp4 tests/ffmpeg.wasm
+      - name: WEBCODECS-VIDEO ${{ matrix.browser }}
+        timeout-minutes: 50
+        env:
+          BROWSER: ${{ matrix.browser }}
+        run: set -o pipefail; timeout 2900 node tests/video-decode.mjs 2>&1 | tee video.log
+      - name: Summary
+        if: always()
+        run: '{ cat video-decode-summary.txt 2>/dev/null || { echo "=== SUMMARY ==="; echo "FAIL video-decode did not finish"; tail -n 8 video.log; }; } | tee -a "$GITHUB_STEP_SUMMARY"'

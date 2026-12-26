@@ -1,8 +1,8 @@
 /* The WebAssembly programs of the guest: installs the catalog in Linux, answers the programs' calls (inkwasi.js), finds
    their modules on this site, and runs the Store. */
-import { mirrorFetch, KERNEL, DISTRO, CONSOLE_USER } from './uk-env.js?v=8';
+import { mirrorFetch, KERNEL, DISTRO, CONSOLE_USER } from './uk-env.js?v=9';
 
-const OVERLAY = new URL('overlay.tar?v=213', location.href).href;
+const OVERLAY = new URL('overlay.tar?v=214', location.href).href;
 const MIRROR_TXT = new URL('catalog/mirror.txt?v=11', location.href).href;
 
 /* what answers the programs' calls: loaded while Linux is being set up for them, not before the prompt */
