@@ -213,3 +213,7 @@ A lap: write 200 MB in ~, sha256sum it (BusyBox and WebAssembly), `memtest` 90% 
 - Added 26/12, not doing (X86-FORK-2): keeping the fork window in the reused Worker made `fork` under `x86run` slower, not
   faster: WebKit 3200 -> 4349 µs per fork (lower = better), because the ~9.5 MB scrub of the window queues ahead of the next
   fork [CI-WebKit, x86-m3 51935041185]. PR #963 closed; fork stays as it is.
+- Added 26/12 (ASLR-OFF, owner's choice): the guest Linux runs with address randomization off by default, for speed: `/bin/busybox true`
+  0.78 -> 0.35 ms (Chromium) and 1.30 -> 0.75 ms (WebKit) over the shell loop, `apk --version` 43 -> 22 ms (Chromium) and 50 -> 37 ms
+  (WebKit) [CI, short-progs 51945578472]. Memory bugs in programs inside Linux are easier to exploit; the page's own sandbox is the
+  same. Settings > Your Linux > *ASLR* turns it on (at once and kept); `sysctl -w kernel.randomize_va_space=2` for one session.

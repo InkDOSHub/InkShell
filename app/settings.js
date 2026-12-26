@@ -122,6 +122,7 @@ function showMachine() {
     },
   );
   $('swap-on').checked = swapOn();
+  $('aslr-on').checked = UKP.aslr === true;
   showSwap();
   $('net-on').checked = network !== 'off';
   $('net-hub').checked = UKP.hub !== false;
@@ -192,6 +193,13 @@ $('swap-on').onchange = () => {
   showSwap();
   markDirty();
 }; // applies at the next start of Linux
+// ASLR-OFF: applied at once in the running Linux (unkernel.js setAslr) and kept for the next start
+$('aslr-on').onchange = () => {
+  UKP.aslr = $('aslr-on').checked;
+  saveUKP();
+  if (w) w.postMessage({ type: 'aslr', on: UKP.aslr });
+};
+$('aslr-on').checked = UKP.aslr === true; // shown right away (the reload keeps it), not only when Settings opens
 $('swap-gb').onchange = () => {
   UKP.swapGiB = +$('swap-gb').value;
   saveUKP();
@@ -231,6 +239,7 @@ const ukStart = () => {
     hub: UKP.hub !== false,
     pub: UKP.pub !== false,
     swap: swapOn(),
+    aslr: UKP.aslr === true, // ASLR-OFF: off unless Settings > ASLR is ticked
     swapGiB: swapGiB(),
     zram: zramOn(),
   };

@@ -118,6 +118,9 @@ jobs:
       - name: Page test on unkernel, the default page (load -> prompt, uname -m, apk add jq, ☰ Store, inkvideo, /mnt)
         timeout-minutes: 16
         run: timeout 900 node tests/page-unkernel.mjs
+      - name: ASLR-OFF guest ASLR off by default, Settings box live and kept across reloads [CI-Chromium]
+        timeout-minutes: 8
+        run: timeout 420 node tests/aslr-off.mjs
       - name: Screenshots of the About window and Settings
         if: always()
         uses: actions/upload-artifact@v4
@@ -159,4 +162,9 @@ jobs:
         env:
           BROWSER: webkit
         run: timeout 700 node tests/boot-polish.mjs
+      - name: ASLR-OFF guest ASLR off by default, Settings box live and kept across reloads [CI-WebKit]
+        timeout-minutes: 8
+        env:
+          BROWSER: webkit
+        run: timeout 420 node tests/aslr-off.mjs
 
