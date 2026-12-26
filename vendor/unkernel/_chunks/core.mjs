@@ -38441,6 +38441,38 @@ function entriesFromVk(binding, d, visibility) {
 	}
 	return [];
 }
+function oneElementIndex(code) {
+	if (code.length < 20 || code.length & 3) return code;
+	const w = new Uint32Array(code.buffer.slice(code.byteOffset, code.byteOffset + code.length));
+	if (w[0] !== 119734787) return code;
+	const int32 = new Set(), consts = new Map(), one = new Set(), ptrs = new Set(), vars = new Set(), chains = [];
+	let zero = 0, intAt = -1, intType = 0;
+	for (let i = 5; i < w.length; i += w[i] >>> 16 || 1) {
+		const op = w[i] & 65535;
+		if (op === 21 && w[i + 2] === 32) {
+			int32.add(w[i + 1]);
+			if (intAt < 0) (intAt = i + (w[i] >>> 16)), (intType = w[i + 1]);
+		} else if (op === 43) {
+			consts.set(w[i + 2], w[i + 3]);
+			if (int32.has(w[i + 1]) && w[i + 3] === 0) zero ||= w[i + 2];
+		} else if (op === 28 && consts.get(w[i + 3]) === 1) one.add(w[i + 1]);
+		else if (op === 32 && one.has(w[i + 3])) ptrs.add(w[i + 1]);
+		else if (op === 59 && ptrs.has(w[i + 1]) && [0, 2, 12].includes(w[i + 3])) vars.add(w[i + 2]); // UniformConstant, Uniform, StorageBuffer
+		else if ((op === 65 || op === 66) && (w[i] >>> 16) > 4 && vars.has(w[i + 3]) && !consts.has(w[i + 4])) chains.push(i + 4);
+	}
+	if (!chains.length || (!zero && intAt < 0)) return code;
+	let out = w;
+	if (!zero) {
+		zero = w[3];
+		out = new Uint32Array(w.length + 4);
+		out.set(w.subarray(0, intAt));
+		out.set([4 << 16 | 43, intType, zero, 0], intAt);
+		out.set(w.subarray(intAt), intAt + 4);
+		out[3] = zero + 1;
+	}
+	for (const at of chains) out[at >= intAt && out !== w ? at + 4 : at] = zero;
+	return new Uint8Array(out.buffer);
+}
 function spirv1dTo2d(code) {
 	if (code.length < 20 || code.length & 3) return code;
 	const w = new Uint32Array(code.buffer.slice(code.byteOffset, code.byteOffset + code.length));
@@ -38819,7 +38851,7 @@ const handlers = {
 	vkCreateShaderModule(c, msg, bin) {
 		let code = bin;
 		if (!code.length && Array.isArray(msg.code)) code = Uint8Array.from(msg.code);
-		code = spirv1dTo2d(code.slice());
+		code = oneElementIndex(spirv1dTo2d(code.slice()));
 		c.put(msg.id, {
 			t: "shader",
 			id: msg.id,

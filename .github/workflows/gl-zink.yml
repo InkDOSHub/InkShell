@@ -5,7 +5,7 @@ name: GL-ZINK measure (Mesa Zink on kwvk, CI Chromium)
 on: # one trigger per commit (catalog check); a branch with a PR: gh workflow run gl-zink.yml --ref BRANCH
   push:
     branches: ['claude/gl-zink-*']
-    paths: ['tests/exe-web-measure.mjs', '.github/workflows/gl-zink.yml']
+    paths: ['tests/exe-web-measure.mjs', 'tests/zink-one-index.mjs', '.github/workflows/gl-zink.yml']
   workflow_dispatch:
 concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
   group: gl-zink-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
@@ -20,6 +20,9 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with: { node-version: 24 }
+      - name: one-element index pre-pass (unit)
+        timeout-minutes: 2
+        run: node tests/zink-one-index.mjs
       - name: Playwright 1.65.1 (Chromium)
         timeout-minutes: 12
         run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps chromium'

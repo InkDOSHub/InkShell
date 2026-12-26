@@ -622,9 +622,46 @@ once('\t\t\t\tconst k = dkey(b, el);\n\t\t\t\tconst prev = set.desc.get(k);',
   '\t\t\t\tif (w.imageInfo?.length ? w.descriptorType !== DT.SAMPLER && !d.imageView : w.bufferInfo?.length && !d.buffer) {\n' +
   '\t\t\t\t\tset.desc.delete(dkey(b, el));\n\t\t\t\t\tel++;\n\t\t\t\t\tcontinue;\n\t\t\t\t}\n' +
   '\t\t\t\tconst k = dkey(b, el);\n\t\t\t\tconst prev = set.desc.get(k);');
+// GL-ZINK: Zink indexes its one-element descriptor arrays (ubo[1], sampler[1]) with a value it computes; the shader translator
+// turns a computed index into a switch that needs each loaded handle used once, and fails. The only valid index into one
+// element is 0, so the module gets the constant 0 there before translation.
+function oneElementIndex(code) {
+	if (code.length < 20 || code.length & 3) return code;
+	const w = new Uint32Array(code.buffer.slice(code.byteOffset, code.byteOffset + code.length));
+	if (w[0] !== 119734787) return code;
+	const int32 = new Set(), consts = new Map(), one = new Set(), ptrs = new Set(), vars = new Set(), chains = [];
+	let zero = 0, intAt = -1, intType = 0;
+	for (let i = 5; i < w.length; i += w[i] >>> 16 || 1) {
+		const op = w[i] & 65535;
+		if (op === 21 && w[i + 2] === 32) {
+			int32.add(w[i + 1]);
+			if (intAt < 0) (intAt = i + (w[i] >>> 16)), (intType = w[i + 1]);
+		} else if (op === 43) {
+			consts.set(w[i + 2], w[i + 3]);
+			if (int32.has(w[i + 1]) && w[i + 3] === 0) zero ||= w[i + 2];
+		} else if (op === 28 && consts.get(w[i + 3]) === 1) one.add(w[i + 1]);
+		else if (op === 32 && one.has(w[i + 3])) ptrs.add(w[i + 1]);
+		else if (op === 59 && ptrs.has(w[i + 1]) && [0, 2, 12].includes(w[i + 3])) vars.add(w[i + 2]); // UniformConstant, Uniform, StorageBuffer
+		else if ((op === 65 || op === 66) && (w[i] >>> 16) > 4 && vars.has(w[i + 3]) && !consts.has(w[i + 4])) chains.push(i + 4);
+	}
+	if (!chains.length || (!zero && intAt < 0)) return code;
+	let out = w;
+	if (!zero) {
+		zero = w[3];
+		out = new Uint32Array(w.length + 4);
+		out.set(w.subarray(0, intAt));
+		out.set([4 << 16 | 43, intType, zero, 0], intAt);
+		out.set(w.subarray(intAt), intAt + 4);
+		out[3] = zero + 1;
+	}
+	for (const at of chains) out[at >= intAt && out !== w ? at + 4 : at] = zero;
+	return new Uint8Array(out.buffer);
+}
 // GL-ZINK: Zink declares every UBO and sampler binding as an array of one element; the shader translator maps an array only
 // through opts.arrays, which the layout built for more than one element alone. Shaders without arrays ignore the entry (the
 // bind group follows the reflection), so give one-element bindings an entry too.
 once('\t\t\tif (d.count > 1) {\n\t\t\t\tarrays[b] = {', '\t\t\tif (d.count >= 1) {\n\t\t\t\tarrays[b] = {');
+once('function spirv1dTo2d(code) {', `${oneElementIndex.toString()}\nfunction spirv1dTo2d(code) {`);
+once('\t\tcode = spirv1dTo2d(code.slice());\n\t\tc.put(msg.id, {', '\t\tcode = oneElementIndex(spirv1dTo2d(code.slice()));\n\t\tc.put(msg.id, {');
 fs.writeFileSync(f, s);
-console.log(`${f}: ICD-BIN binary command records, CTS-CRASH device losts (groups A-F), VK-LOST-HANG, GL-ZINK null descriptors and one-element arrays`);
+console.log(`${f}: ICD-BIN binary command records, CTS-CRASH device losts (groups A-F), VK-LOST-HANG, GL-ZINK (null descriptors, one-element arrays)`);
