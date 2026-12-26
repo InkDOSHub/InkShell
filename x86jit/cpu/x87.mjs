@@ -7,9 +7,9 @@
 // keeps the 10 bytes it was loaded from until arithmetic writes it: fld/fstp m80 copies (and fxch, fld st(i), fst st(i)
 // between them) are exact. Exception flags are not kept and no #MF is raised (every exception is masked on Linux).
 
-import { rflags, setExpl } from './flags.mjs?v=1';
-import { iAddr } from './interp.mjs?v=4';
-import { lin } from './machine.mjs?v=1';
+import { rflags, setExpl } from './flags.mjs?v=2';
+import { iAddr } from './interp.mjs?v=5';
+import { lin } from './machine.mjs?v=2';
 
 // Bytes 512..663 of the CPU state (cpu/consts.mjs: free after xmm); exec zeroes them, so each field reads 0 as its reset value
 export const X87 = 512;

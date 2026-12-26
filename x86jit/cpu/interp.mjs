@@ -16,14 +16,14 @@ import {
   M64,
   MASK,
   XMM,
-} from './consts.mjs?v=1';
-import { decode } from './decode.mjs?v=3';
-import { cond, rflags, setExpl, setFlags, szp } from './flags.mjs?v=1';
-import { lin } from './machine.mjs?v=1';
-import { sse } from './sse.mjs?v=4';
-import { fpstate } from './fpstate.mjs?v=2';
-import { x87 } from './x87.mjs?v=1';
-import { doSyscall } from '../os/syscalls.mjs?v=4';
+} from './consts.mjs?v=2';
+import { decode } from './decode.mjs?v=4';
+import { cond, rflags, setExpl, setFlags, szp } from './flags.mjs?v=2';
+import { lin } from './machine.mjs?v=2';
+import { sse } from './sse.mjs?v=5';
+import { fpstate } from './fpstate.mjs?v=3';
+import { x87 } from './x87.mjs?v=2';
+import { doSyscall } from '../os/syscalls.mjs?v=5';
 
 // ---------------------------------------------------------------- interpreter
 const icache = new Map();
