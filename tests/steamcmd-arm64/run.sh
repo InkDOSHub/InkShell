@@ -1,7 +1,8 @@
 #!/bin/sh
 # Item X86-POC (a): Valve's arm64 steamcmd (Linux, glibc) on a native arm64 runner, as a first proof before the InkShell guest.
 # MODE=ubuntu    the runner itself (Ubuntu 24.04 arm64, real glibc), with strace for the network calls
-# MODE=gcompat   an Alpine 3.24 aarch64 container (the guest's userland) with Alpine's glibc shim: apk add gcompat
+# MODE=gcompat   an Alpine 3.24 aarch64 container with Alpine's glibc shim (apk add gcompat): a known no-go, kept only to
+#                reproduce it (pthread_rwlockattr_setkind_np: symbol not found, run 51947874712); not run in CI
 # MODE=glibc     the same Alpine container with Ubuntu's arm64 libc6 2.39 (LGPL) unpacked into /usr/lib/aarch64-linux-gnu
 #                and /lib/ld-linux-aarch64.so.1 (paths musl does not use)
 # Each: +login anonymous +app_update 1007 validate (Steamworks SDK Redist, free, anonymous), rerun on exit 42 (self-update).
