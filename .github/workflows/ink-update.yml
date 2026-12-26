@@ -1,9 +1,11 @@
-name: INK-UPDATE-OSC inkupdate in the shell installs the newer build
+name: INK-UPDATE-OSC inkupdate and sw.js UPD_MIN update the page
 # tests/ink-update.mjs: the page is installed (service worker), the site gets a newer build, and `inkupdate` typed in the shell
-# loads it (Settings > Update's path). Also: no newer build = no reload, a forged escape code does nothing, offline keeps the old copy.
+# loads it (Settings > Update's path) with the page's root-only code. Also: no newer build = "already latest", no code or a wrong code
+# does nothing, offline keeps the old copy; sw.js UPD_MIN updates an older installed copy in two reloads, fetches nothing at UPD_MIN,
+# and refreshes once per install, no loop.
 on:
   pull_request:
-    paths: ['app/update.js', 'app/mac-commands.js', 'overlay/usr/local/bin/inkupdate', 'sw.js', 'tests/ink-update.mjs', '.github/workflows/ink-update.yml']
+    paths: ['app/update.js', 'app/mac-commands.js', 'app.js', 'unkernel.js', 'overlay/usr/local/bin/inkupdate', 'sw.js', 'tests/ink-update.mjs', '.github/workflows/ink-update.yml']
   workflow_dispatch:
 concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
   group: ink-update-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
@@ -25,9 +27,9 @@ jobs:
         uses: ./.github/actions/playwright
         with: { browsers: '${{ matrix.browser }}', xvfb: true }
       - name: inkupdate (${{ matrix.browser }})
-        timeout-minutes: 10
+        timeout-minutes: 16
         env: { BROWSER: '${{ matrix.browser }}' }
-        run: timeout 560 xvfb-run -a node tests/ink-update.mjs 2>&1 | tee upd.log; test "${PIPESTATUS[0]}" = 0
+        run: timeout 920 xvfb-run -a node tests/ink-update.mjs 2>&1 | tee upd.log; test "${PIPESTATUS[0]}" = 0
       - name: Summary
         if: always()
         run: sed -n '/=== SUMMARY ===/,$p' upd.log | tee -a "$GITHUB_STEP_SUMMARY"

@@ -6,7 +6,7 @@
 const swOn = () => !!(navigator.serviceWorker && navigator.serviceWorker.controller);
 if (navigator.serviceWorker) {
   navigator.serviceWorker
-    .register('sw.js?v=23')
+    .register('sw.js?v=24')
     .then((g) => {
       // SW-SWITCH: a page that is not cross-origin isolated has a service worker from before COI-DEFAULT, on a site that does not send the
       // headers itself. Its programs talk through the service worker, and with the old one some never started: the new one takes over.
@@ -51,7 +51,7 @@ function ukEngine() {
     },
     { once: true },
   );
-  import('./unkernel.js?v=375').then(
+  import('./unkernel.js?v=376').then(
     async (mod) => {
       ss((s) => s.removeItem('uk-import-retry'));
       const t = dead ? null : await tails.start();
@@ -203,6 +203,7 @@ function linuxIsUp(restored) {
   bootMark(false);
   aliveMark(true);
   ukBooted = true;
+  updKeyNew(); // item INK-UPDATE-OSC (app/update.js): a new code for inkupdate at every start
   if (!restored) mntRestore().catch(() => {});
   roomLabBoot();
   traceDone();
@@ -212,7 +213,7 @@ function linuxIsUp(restored) {
 
 /** A file from this device is in Linux (or could not be saved there). */
 function gotSavedFile(m) {
-  if (pasteDone(m) || shotDone(m) || updDone(m)) return;
+  if (pasteDone(m) || shotDone(m)) return;
   if (!typeWait) saySavedFile(m);
   window.__putDone = (window.__putDone || 0) + 1;
   if (typeWait) typeSavedFile(m);

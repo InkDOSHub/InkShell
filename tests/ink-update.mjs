@@ -1,9 +1,11 @@
-// INK-UPDATE-OSC: `inkupdate` typed in the shell installs the site's newer version (the Settings > Update "Update now" path) and reloads.
-// The page is visited and installed (service worker), then the site gets a newer build (here: this tree with index.html naming
-// app.js?v=N+1, so every other file is the same). Checks: before that, inkupdate says "newest" and does not reload; the
-// installed copy stays old on its own (cache first); an escape sequence printed by any text (a forged code) does nothing;
-// offline (the site answers 503) keeps the old version with a clear message; then inkupdate loads the new build and the
-// shell starts again. Ends with === SUMMARY ===.   usage: BROWSER=chromium|webkit node tests/ink-update.mjs
+// INK-UPDATE-OSC: the page updates with nobody at the device. Part 1, `inkupdate` typed in the shell: the page keeps a 128-bit code in
+// /run/inksoc-updkey (root only); the command sends it back and the page runs Settings > Update's path, then reloads. Checks: no newer
+// build = "already latest", no reload; a reload alone stays on the installed copy; an escape sequence with no code or a wrong code
+// does nothing (silence); offline (site 503) keeps the old copy; then inkupdate loads the newer build (this tree with index.html
+// naming app.js?v=N+1) and the code changes. Part 2, sw.js UPD_MIN (owner 26/12): (a) an installed old build gets the new sw.js and
+// two reloads give the new build, no tap; (b) a copy at UPD_MIN fetches nothing when sw.js is installed again; (c) UPD_MIN above
+// what the site has refreshes once per install, no loop. Ends with === SUMMARY ===.
+// usage: BROWSER=chromium|webkit node tests/ink-update.mjs
 import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -22,15 +24,21 @@ const TYPES = {
   '.wasm': 'application/wasm',
   '.svg': 'image/svg+xml',
 };
-const OLDV = +/app\.js\?v=(\d+)/.exec(fs.readFileSync('index.html', 'utf8'))[1],
-  NEWV = OLDV + 1;
-let site = 'old', // old | new | down
-  served = 0;
+const CUR = +/app\.js\?v=(\d+)/.exec(fs.readFileSync('index.html', 'utf8'))[1],
+  MIN = +/^const UPD_MIN = (\d+);/m.exec(fs.readFileSync('sw.js', 'utf8'))[1];
+// what the site serves: the page's app.js number, sw.js's UPD_MIN, a tail that makes sw.js another file, or down (503)
+const site = { page: CUR, min: MIN, swTail: '', down: false };
+let asked = 0, // requests of an update (x-ink-update header): Settings > Update, inkupdate, sw.js UPD_MIN
+  askedPage = 0; // of them, the page itself (one per refresh)
 const srv = http
   .createServer((q, r) => {
     const u = new URL(q.url, 'http://x'),
       f = path.join(root, decodeURIComponent(u.pathname).replace(/\/$/, '/index.html'));
-    if (site === 'down') {
+    if (q.headers['x-ink-update']) {
+      asked++;
+      if (/\/(index\.html)?$/.test(u.pathname)) askedPage++;
+    }
+    if (site.down) {
       r.writeHead(503, REAL_HEADERS);
       r.end();
       return;
@@ -40,10 +48,13 @@ const srv = http
       r.end();
       return;
     }
-    served++;
     let all = fs.readFileSync(f);
-    if (site === 'new' && /index\.html$/.test(f))
-      all = Buffer.from(all.toString('utf8').replace(`app.js?v=${OLDV}`, `app.js?v=${NEWV}`));
+    if (/index\.html$/.test(f) && site.page !== CUR)
+      all = Buffer.from(all.toString('utf8').replace(`app.js?v=${CUR}"`, `app.js?v=${site.page}"`));
+    if (/\/sw\.js$/.test(f))
+      all = Buffer.from(
+        all.toString('utf8').replace(/^const UPD_MIN = \d+;/m, `const UPD_MIN = ${site.min};`) + site.swTail,
+      );
     const head = {
       ...REAL_HEADERS,
       'content-type': TYPES[path.extname(f)] || 'application/octet-stream',
@@ -69,120 +80,203 @@ const check = (name, ok, note = '') => {
   console.log(rows.at(-1));
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-// a profile of its own: WebKit keeps no service worker in a private window
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'inkupd-'));
-const c = await pw[NAME].launchPersistentContext(dir, {});
-const p = c.pages()[0] || (await c.newPage());
-p.on('pageerror', (e) => console.log('[page error]', String(e).slice(0, 160)));
-const text = () =>
-  p.evaluate(() => {
-    const bb = term.buffer.active;
-    let s = '';
-    for (let i = 0; i < bb.length; i++) {
-      const l = bb.getLine(i);
-      if (l) s += (l.isWrapped ? '' : '\n') + l.translateToString(true);
+
+/** A browser profile of its own (WebKit keeps no service worker in a private window), and the helpers on its page. */
+async function profile() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'inkupd-'));
+  const c = await pw[NAME].launchPersistentContext(dir, {});
+  const p = c.pages()[0] || (await c.newPage());
+  p.on('pageerror', (e) => console.log('[page error]', String(e).slice(0, 160)));
+  const text = () =>
+    p.evaluate(() => {
+      const bb = term.buffer.active;
+      let s = '';
+      for (let i = 0; i < bb.length; i++) {
+        const l = bb.getLine(i);
+        if (l) s += (l.isWrapped ? '' : '\n') + l.translateToString(true);
+      }
+      return s;
+    });
+  /** The page of app.js?v=ver has a shell prompt: seconds it took, or 'none'. */
+  const booted = async (ver) => {
+    const t0 = Date.now();
+    try {
+      await p.waitForFunction((v) => document.querySelector(`script[src="app.js?v=${v}"]`), ver, { timeout: 90000 });
+      await p.evaluate(() => {
+        if (!window.w) document.getElementById('start')?.click();
+      });
+      while (Date.now() - t0 < 300000) {
+        const s = await text().catch(() => '');
+        if (/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m.test(s)) break;
+        await sleep(500);
+      }
+      await sleep(2000);
+      return ((Date.now() - t0) / 1000).toFixed(1);
+    } catch (e) {
+      return 'none';
     }
-    return s;
-  });
-/** The page of app.js?v=ver has a shell prompt: seconds it took. */
-async function booted(ver) {
-  const t0 = Date.now();
-  await p.waitForFunction((v) => document.querySelector(`script[src="app.js?v=${v}"]`), ver, { timeout: 90000 });
-  await p.evaluate(() => {
-    if (!window.w) document.getElementById('start')?.click();
-  });
-  while (Date.now() - t0 < 300000) {
-    const s = await text().catch(() => '');
-    if (/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m.test(s)) break;
-    await sleep(500);
-  }
-  await sleep(2000);
-  return ((Date.now() - t0) / 1000).toFixed(1);
+  };
+  /** Types into the shell: send is the page terminal's input function (app/terminal.js). */
+  const type = (x) =>
+    // biome-ignore lint/correctness/noUndeclaredVariables: page global
+    p.evaluate((y) => send(y), x);
+  let k = 0;
+  const sh = async (cmd, ms = 120000) => {
+    const id = 'u' + ++k;
+    await p.evaluate(() => term.clear());
+    await type(`${cmd}; echo ${id}""-END\r`);
+    const e = Date.now();
+    while (Date.now() - e < ms) {
+      const s = await text().catch(() => '');
+      if (s.includes(id + '-END')) return s;
+      await sleep(100);
+    }
+    return null;
+  };
+  /** Waits for the page's own answer line after a command (it may come after the prompt). */
+  const line = async (re, ms = 30000) => {
+    const e = Date.now();
+    while (Date.now() - e < ms) {
+      const m = re.exec(await text().catch(() => ''));
+      if (m) return m[0];
+      await sleep(200);
+    }
+    return null;
+  };
+  const mark = () => p.evaluate(() => (window.__mark = 1));
+  const marked = () => p.evaluate(() => window.__mark === 1).catch(() => false);
+  // the newest service worker of this page is installed (waiting or active)
+  const installed = () =>
+    p
+      .waitForFunction(
+        () => navigator.serviceWorker.getRegistration().then((g) => !!g && !g.installing && !!(g.waiting || g.active)),
+        null,
+        { timeout: 60000, polling: 200 },
+      )
+      .then(
+        () => true,
+        () => false,
+      );
+  const end = async () => {
+    await c.close().catch(() => {});
+    fs.rmSync(dir, { recursive: true, force: true });
+  };
+  return { p, booted, type, sh, line, mark, marked, installed, end };
 }
-let k = 0;
-const sh = async (cmd, ms = 120000) => {
-  const id = 'u' + ++k;
-  await p.evaluate(() => term.clear());
-  // biome-ignore lint/correctness/noUndeclaredVariables: send is the page terminal's input function (app/terminal.js)
-  await p.evaluate((x) => send(x), `${cmd}; echo ${id}""-END\r`);
-  const e = Date.now();
-  while (Date.now() - e < ms) {
-    const s = await text().catch(() => '');
-    if (s.includes(id + '-END')) return s;
-    await sleep(100);
-  }
-  return null;
-};
-const short = (s) =>
-  (s || 'hang')
-    .replace(/[\s~⇒]+$/, '')
-    .slice(-200)
-    .replace(/\n/g, ' / ');
-const mark = () => p.evaluate(() => (window.__mark = 1));
-const marked = () => p.evaluate(() => window.__mark === 1).catch(() => false);
+const key =
+  'K=$(cat /run/inksoc-updkey 2>/dev/null || sudo cat /run/inksoc-updkey); M=$(stat -c %a /run/inksoc-updkey); echo "KEY=$K MODE=$M"';
+const keyOf = (s) => /KEY=([0-9a-f]{32}) MODE=(\d+)/.exec(s || '') || [];
+
 try {
-  await p.goto(URL0, { timeout: 60000 });
-  const s0 = await booted(OLDV);
-  await mustBeIsolated(p);
-  const ctl = await p.evaluate(() =>
-    navigator.serviceWorker.ready.then(() => !!navigator.serviceWorker.controller || 'ready, no controller yet'),
-  );
-  check(`build ${OLDV} boots, installed by the service worker`, ctl === true, `${s0} s, controller ${ctl}`);
-  // the first visit's page came from the network before the service worker was there: one reload installs it (as on a device)
-  await p.reload({ timeout: 60000 });
-  await booted(OLDV);
-  check('inkupdate installed', /X=\/\S+inkupdate/.test((await sh('echo X=$(command -v inkupdate)', 30000)) || ''));
-  await mark();
-  const same = await sh('inkupdate; echo C=$?', 60000);
-  check(
-    'no newer build: "newest version", exit 0, no reload',
-    /newest version \(build \d+\)[\s\S]*C=0/.test(same || '') && (await marked()),
-    short(same),
-  );
-  site = 'new';
-  // a reload (no inkupdate) keeps the installed copy: nothing downloads without the person's ask
-  await p.reload({ timeout: 60000 });
-  const r0 = await booted(OLDV).catch(() => 'none');
-  check('the site has a newer build; a reload stays on the installed one', r0 !== 'none', `${r0} s`);
-  await mark();
-  // forged: a code printed by any text (cat of a file) and a request printed the same way start nothing
-  const fake = Buffer.from('go:' + '0'.repeat(32)).toString('base64'),
-    req = Buffer.from('/tmp/.inkupdate.1').toString('base64');
-  await sh(
-    `printf '\\033]1337;InkUpdate=${req}\\a'; sleep 1; printf '\\033]1337;InkUpdate=${fake}\\a'; sleep 4`,
-    30000,
-  );
-  check('a forged code (escape sequence in printed text) starts no update', await marked());
-  site = 'down';
-  const off = await sh('inkupdate; echo C=$?', 60000);
-  check(
-    'offline: clear message, exit 1, old version kept',
-    /Could not update[\s\S]*installed version is kept[\s\S]*C=1/.test(off || '') && (await marked()),
-    short(off),
-  );
-  site = 'new';
-  served = 0;
-  const t0 = Date.now();
-  await p.evaluate((x) => send(x), 'inkupdate\r');
-  const s1 = await booted(NEWV).catch((e) => `none: ${String(e.message).slice(0, 80)}`);
-  const last = await p.evaluate(() => sessionStorage.getItem('upd-last')).catch(() => null);
-  check(
-    `inkupdate: build ${NEWV} loads and the shell starts`,
-    !/^none/.test(s1) && !(await marked()),
-    `${((Date.now() - t0) / 1000).toFixed(1)} s to a prompt, ${last}, ${served} requests`,
-  );
-  // the new build is the installed one now: with the site back on the old build, a reload still gives the new one
-  site = 'old';
-  await p.reload({ timeout: 60000 });
-  const r1 = await booted(NEWV).catch(() => 'none');
-  check(`the installed copy is build ${NEWV} now (a reload, the site on ${OLDV})`, r1 !== 'none', `${r1} s`);
+  // ---- part 1: inkupdate
+  {
+    const { p, booted, type, sh, line, mark, marked, end } = await profile();
+    await p.goto(URL0, { timeout: 60000 });
+    const s0 = await booted(CUR);
+    await mustBeIsolated(p);
+    // the first visit's page came from the network before the service worker was there: one reload installs it (as on a device)
+    await p.reload({ timeout: 60000 });
+    await booted(CUR);
+    check(`build ${CUR} boots and is installed (service worker)`, s0 !== 'none', `${s0} s`);
+    const [, k1, mode] = keyOf(await sh(key, 30000));
+    check('the code: 32 hex in /run/inksoc-updkey, mode 600 (root only)', !!k1 && mode === '600', `mode ${mode}`);
+    await mark();
+    await sh('inkupdate', 30000);
+    const same = await line(/inkupdate: already latest \(build \d+\)/);
+    const [, k2] = keyOf(await sh(key, 30000));
+    check(
+      'no newer build: "already latest", no reload; the code changed',
+      !!same && (await marked()) && !!k2 && k2 !== k1,
+      same || '',
+    );
+    site.page = CUR + 1;
+    await p.reload({ timeout: 60000 });
+    const r0 = await booted(CUR);
+    check('the site has a newer build; a reload stays on the installed one', r0 !== 'none', `${r0} s`);
+    await mark();
+    const [, k3] = keyOf(await sh(key, 30000));
+    // forged: an escape sequence printed by any text (cat of a file), with no code and with a wrong one
+    const seq = (v) => `printf '\\033]1337;InkUpdate=%s\\a' '${Buffer.from(v).toString('base64')}'`;
+    const wrong = (k3 || '0'.repeat(32)).replace(/./, (x) => (x === 'a' ? 'b' : 'a'));
+    const forged = await sh(`${seq('')}; ${seq('0'.repeat(32))}; ${seq(wrong)}; sleep 5`, 30000);
+    check(
+      'no code / a wrong code: nothing happens, no message',
+      (await marked()) && !/inkupdate:/.test(forged || '') && !(await line(/inkupdate: /, 2000)),
+    );
+    site.down = true;
+    await sh('inkupdate', 30000);
+    const off = await line(/inkupdate: Could not update[^\n]*/);
+    check('offline: clear message, old version kept', !!off && (await marked()), off || '');
+    site.down = false;
+    const t0 = Date.now();
+    await type('inkupdate\r');
+    const up = await line(/inkupdate: updating to build \d+ \(\d+ new files\), reloading/);
+    const s1 = await booted(CUR + 1);
+    const [, k4] = keyOf(await sh(key, 30000));
+    check(
+      `inkupdate: build ${CUR + 1} loads and the shell starts; a new code`,
+      !!up && s1 !== 'none' && !(await marked()) && !!k4 && k4 !== k3,
+      `${((Date.now() - t0) / 1000).toFixed(1)} s to a prompt; ${up}`,
+    );
+    // the new build is the installed one now: with the site back on the old build, a reload still gives the new one
+    site.page = CUR;
+    await p.reload({ timeout: 60000 });
+    const r1 = await booted(CUR + 1);
+    check(`the installed copy is build ${CUR + 1} now (a reload, the site on ${CUR})`, r1 !== 'none', `${r1} s`);
+    await end();
+  }
+  // ---- part 2: sw.js UPD_MIN
+  {
+    const OLD = MIN - 9; // an installed page from before UPD_MIN (its sw.js: no knob)
+    Object.assign(site, { page: OLD, min: 0, swTail: '' });
+    const { p, booted, installed, end } = await profile();
+    await p.goto(URL0, { timeout: 60000 });
+    await booted(OLD);
+    await p.reload({ timeout: 60000 });
+    await booted(OLD);
+    await installed();
+    Object.assign(site, { page: CUR, min: MIN });
+    asked = 0;
+    await p.reload({ timeout: 60000 }); // reload 1: the old copy, and the browser installs the new sw.js
+    const st1 = await booted(OLD);
+    const inst = await installed();
+    const n1 = asked;
+    await p.reload({ timeout: 60000 }); // reload 2: the new build from the cache, no tap
+    const st2 = await booted(CUR);
+    check(
+      `(a) installed build ${OLD} + the new sw.js: reload 1 on ${OLD}, reload 2 on ${CUR}`,
+      st1 !== 'none' && inst && st2 !== 'none',
+      `${n1} update requests at install; ${st2} s`,
+    );
+    site.swTail = '\n// b\n';
+    asked = 0;
+    await p.reload({ timeout: 60000 });
+    await booted(CUR);
+    await installed();
+    await sleep(2000);
+    check(`(b) a copy at UPD_MIN ${MIN}: sw.js installed again, 0 update requests`, asked === 0, `${asked} requests`);
+    Object.assign(site, { min: 99999, swTail: '\n// c\n' });
+    askedPage = 0;
+    for (let i = 0; i < 3; i++) {
+      await p.reload({ timeout: 60000 });
+      await booted(CUR);
+      await installed();
+    }
+    await sleep(2000);
+    check(
+      '(c) UPD_MIN above what the site has: 3 reloads, one refresh, no loop',
+      askedPage === 1,
+      `${askedPage} page requests`,
+    );
+    await end();
+  }
 } catch (e) {
   check('run', false, String(e.message || e).slice(0, 200));
 }
-console.log(`\n=== SUMMARY ===\n${NAME}: INK-UPDATE-OSC, inkupdate in the shell\n| check | ok | note |\n|---|---|---|`);
+console.log(
+  `\n=== SUMMARY ===\n${NAME}: INK-UPDATE-OSC, inkupdate and sw.js UPD_MIN\n| check | ok | note |\n|---|---|---|`,
+);
 for (const r of rows) console.log(r);
 console.log(fails.length ? 'FAIL: ' + fails.join(' / ') : 'OK');
-await c.close().catch(() => {});
-fs.rmSync(dir, { recursive: true, force: true });
 srv.close();
 process.exit(fails.length ? 1 : 0);

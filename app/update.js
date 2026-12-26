@@ -103,7 +103,7 @@ document.addEventListener('visibilitychange', () => {
 });
 // Settings > Update now, and the `inkupdate` command (item INK-UPDATE-OSC): fresh index.html and the versioned files it names, kept
 // only when all arrived. same = false: a page that has the newest version already is left as it is (no reload). say(text): progress.
-async function updNow(say, same = true) {
+async function updRun(say, same = true) {
   if (!self.caches) throw new Error('no cache in this browser');
   const html = await updFetch(location.pathname).then((r) => r.text());
   const v = verOf(html);
@@ -146,7 +146,6 @@ async function updNow(say, same = true) {
   try {
     sessionStorage.setItem('upd-last', 'ok ' + got.size + ' files');
   } catch (e) {}
-  setTimeout(() => location.reload(), 300);
   return { v, n: got.size, same: false };
 }
 const updFail = (e) => {
@@ -163,40 +162,51 @@ $('upd-btn').onclick = async () => {
   btn.disabled = true;
   note.textContent = 'Updating...';
   try {
-    await updNow((t) => (note.textContent = t));
+    await updRun((t) => (note.textContent = t));
     note.textContent = 'Updated. Reloading...';
+    setTimeout(() => location.reload(), 300);
   } catch (e) {
     note.textContent = updFail(e);
     btn.disabled = false;
   }
 };
-// item INK-UPDATE-OSC: `inkupdate` in the shell is the person's ask (nothing downloads without one). Any text shown in the terminal
-// can carry an escape sequence, so a request alone does nothing: the page answers with a random code in a file that only a program
-// in Linux can read (the request names it: /tmp/.inkupdate.PID), and the update starts when the command sends that code back.
-let updAsk = null;
+// item INK-UPDATE-OSC (owner 26/12: updates with nobody at the device): `inkupdate` in the shell is the person's ask. Any text shown in
+// the terminal can carry an escape sequence, so a secret stands in for the tap: at every start the page makes a 128-bit code, kept in
+// /run/inksoc-updkey (root only, tmpfs) through unkernel.js; `inkupdate` reads it and sends it back (OSC 1337 InkUpdate=CODE). A wrong
+// or missing code gets silence; each use makes a new one. It updates only to a different app.js?v=, at most once per 10 min.
+let updKey = '';
+function updKeyNew() {
+  updKey = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+  if (w) w.postMessage({ type: 'updkey', key: updKey });
+}
+const updSame = (a, b) => {
+  // constant time: the time of a wrong code says nothing about how much of it was right
+  if (typeof a !== 'string' || a.length !== b.length) return false;
+  let d = 0;
+  for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+};
 function inkUpdate(v) {
-  if (/^\/tmp\/\.inkupdate\.\d+$/.test(v)) {
-    const code = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join(
-      '',
-    );
-    updAsk = { path: v, code, at: Date.now() };
-    if (w) w.postMessage({ type: 'put', name: v, file: new File([code], 'code') });
+  if (!updKey || !updSame(v, updKey)) return;
+  updKeyNew();
+  const say = (t) => term.write('\r\n\x1b[2m[' + t + ']\x1b[0m\r\n');
+  let at = 0;
+  try {
+    at = +sessionStorage.getItem('upd-at') || 0;
+  } catch (e) {}
+  if (Date.now() - at < 600000) {
+    say('inkupdate: the page updated less than 10 min ago; try again later');
     return;
   }
-  const a = updAsk;
-  if (!a || !v.startsWith('go:') || v.slice(3) !== a.code || Date.now() - a.at > 60000) return;
-  updAsk = null;
-  const put = (t) => w && w.postMessage({ type: 'put', name: a.path + '.res', file: new File([t + '\n'], 'res') });
-  const say = (t) => term.write('\r\n\x1b[2m[' + t + ']\x1b[0m\r\n');
-  updNow(say, false).then(
+  updRun(() => {}, false).then(
     (r) => {
-      if (r.same) put('same ' + relName('', r.v));
-      else say('Updated (' + r.n + ' new files). Reloading...');
+      if (r.same) return say('inkupdate: already latest (build ' + r.v + ')');
+      try {
+        sessionStorage.setItem('upd-at', String(Date.now()));
+      } catch (e) {}
+      say('inkupdate: updating to build ' + r.v + ' (' + r.n + ' new files), reloading');
+      setTimeout(() => location.reload(), 1500);
     },
-    (e) => put('fail ' + updFail(e)),
+    (e) => say('inkupdate: ' + updFail(e)),
   );
-}
-// the code file and the answer file arrived in Linux: not a file the person sent, so the page says nothing about them
-function updDone(m) {
-  return !!(m && typeof m.path === 'string' && /^\/tmp\/\.inkupdate\.\d+(\.res)?$/.test(m.path));
 }
