@@ -5,7 +5,7 @@
 
 import { XMM } from '../cpu/consts.mjs?v=2';
 import { lin } from '../cpu/machine.mjs?v=2';
-import { MXCSR } from '../cpu/fpstate.mjs?v=1';
+import { MXCSR } from '../cpu/fpstate.mjs?v=2';
 
 const ENOSYS = -38,
   EAGAIN = -11,
