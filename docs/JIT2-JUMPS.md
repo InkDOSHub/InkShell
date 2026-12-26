@@ -186,3 +186,34 @@ Bold: no overlap with today.
 
 ## Measuring it again
 `python3 tests/jit-split/rawset-cmp.py *.log` compares the logs of RAW-SET jobs (`VARIANTS=jit2,jit2@kwemu=edges=0.seats=16`). Without a runner: `hops-prep.sh DIR`, then `hops.sh DIR` (counts, needs `stats.wasm`) or `time.sh DIR 5 kwemu.edges=1,kwemu.seats=12` (seconds, needs `trial.wasm`). The longer fuzz: in the engine's tree with the patches applied, `zig build test -Dcpu=baseline -Dkwemu-a64-fuzz=5000 -Dkwemu-a64-fuzz-seed=N` (its last part, the guests, needs `qemu-aarch64`; `KWEMU_JIT_CHAIN=1` as in the page).
+
+## JIT2-REGIONS step 1: no-go for a bigger cap (25/12)
+Brief `docs/briefs/JIT2-REGIONS.md`. Step 1 asks: does python3 leave regions because they hit the 16-block limit? If its
+full-region exits already fall at 12 or 14 seats, the limit is not what stops it, and the item ends here.
+
+Counts come from the counting engine (jit-build run 51847898384) with hops.sh at `kwemu.seats=12`, `14` and `16`. All of them
+are from run [51854784117](https://github.com/InkDOSHub/InkShell/actions/runs/51854784117), `.github/workflows/jit2-regions.yml`.
+Values are per 1000 guest instructions, median of 3 (range in brackets); smaller is better.
+
+| seats | | sh | gz | py | gb |
+|---|---|---|---|---|---|
+| 12 (default) | jumps to another module | 23.5 (22.4-26.4) | 5.3 (2.4-5.7) | 20.7 (20.0-23.4) | 8.6 (7.9-8.8) |
+| | exits from a full region | 3.9 (1.7-4.5) | 0.0 (-0.7-2.8) | 6.9 (6.7-12.1) | 1.2 (0.6-1.3) |
+| 14 | jumps to another module | 33.7 (33.4-34.3) | 4.5 (4.4-6.0) | 20.7 (20.2-26.1) | 10.1 (9.5-10.2) |
+| | exits from a full region | 10.7 (10.0-11.9) | 1.4 (-1.2-1.4) | 7.7 (2.5-10.0) | 1.2 (0.7-1.8) |
+| 16 | jumps to another module | 47.7 (45.7-48.8) | 65.5 (40.1-65.8) | 22.4 (22.3-26.7) | 9.4 (9.2-9.5) |
+| | exits from a full region | 23.4 (21.4-24.8) | 32.0 (19.8-32.1) | 13.8 (10.8-17.3) | 3.7 (2.0-3.9) |
+| | KiB compiled, 12 / 14 / 16 | 1464 / 1408 / 1197 | 283 / 276 / 222 | 2097 / 2082 / 1884 | 3246 / 3181 / 2716 |
+
+- **python3's full-region exits are lowest at 12 seats** (6.9) and highest at 16 (13.8). Its jumps between modules do
+  not move (20.7, 20.7, 22.4; the ranges overlap). Regions close when their seats run out, which happens at 12 today, not
+  at the 16-block limit. Each extra seat goes to a block the region then leaves from, not to a hot target that keeps
+  python3 inside.
+- **sh and gzip get worse as seats rise** (sh 23.5 → 47.7, gzip 5.3 → 65.5). This is the result JIT2-JUMPS already
+  recorded, now with the learned-jumps rule (0008/0009) in the engine.
+- **Code shrinks with more seats** (python3 2097 → 1884 KiB), so code size is not the loss here: the extra exits are.
+
+**Verdict: no-go.** Raising the 16-block cap only helps if seats beyond 12 lower the full-region exits, and at 14 and 16
+they raise them. No engine patch (`kwemu.cap`) was written. The full-region exits that JIT2-WHERE counted are regions
+closing at 12 seats. A cut there would come from choosing which blocks get a seat, not from raising the cap. For the jumps
+python3 makes, RET (10.2 per 1000) and BR/BLR (6.2) leaving a module stay the next largest rows (JIT-COST, JIT2-WHERE).
