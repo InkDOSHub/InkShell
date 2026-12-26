@@ -8,7 +8,7 @@
 // the guest Linux's. Messages: 'up', 'call' (a call waits), { type: 'done', code }. X86-M5: fork posts { type: 'fork', s, pid }
 // (the used memory and CPU state, x86jit forkSnapshot); the page starts the child in another of these Workers ({ fork: s }).
 import { makeMachine, loadElf, elfInterp, run, restoreFork, resetCaches } from './x86jit/core.mjs?v=9';
-import { remoteBackend } from './x86jit/remote.mjs?v=7';
+import { remoteBackend } from './x86jit/remote.mjs?v=8';
 
 const node =
   typeof process !== 'undefined' && !!(process.versions && process.versions.node) && typeof self === 'undefined';
@@ -49,6 +49,7 @@ function glibc(remote, root, want, env, pre) {
     gcs = remote.readFile(shim) instanceof Uint8Array ? `${gc}:${shim}` : gc,
     all = pre ? `${gcs}:${pre}` : gcs;
   remote.envSwap = new Map([[`LD_PRELOAD=${all}`, env.LD_PRELOAD == null ? null : `LD_PRELOAD=${env.LD_PRELOAD}`]]);
+  remote.linker = `${root}/lib/ld-musl-x86_64.so.1`; // X86-GLIBC-EXE: libgcompat's realpath(LINKER) (remote.mjs readlink)
   return [musl, all];
 }
 /** "path\0argv0\0argv1...\0\0ENV=1\0..." (inkwasi.c HELLO; one more \0 per empty argument) as { args, envs }. */

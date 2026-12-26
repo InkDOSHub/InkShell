@@ -204,3 +204,8 @@ A lap: write 200 MB in ~, sha256sum it (BusyBox and WebAssembly), `memtest` 90% 
   `xz` (5.8.1, ready out of the box), as `xz -dc FILE | tar x` (7zzs: same sha256 as on Linux) [local guest, aarch64].
   BusyBox's own `unxz`/`xzcat` (`busybox unxz`), built for aarch64 with only the ARM filters, still say "corrupted data";
   plain `unxz` and `xzcat` are the full `xz`. Before the WebAssembly host is up (early boot) or after `apk del xz`, BusyBox reads it alone.
+- Added 26/12, fixed 26/12 (X86-GLIBC-EXE): a glibc-built x86-64 program under `x86run` (through gcompat) reads its own
+  absolute path from `/proc/self/exe` (it was empty). gcompat looks for its loader at `/lib/ld-musl-x86_64.so.1`, which on this
+  aarch64 Linux is in the x86-64 sysroot (`/usr/x86_64-alpine/lib`, or `$X86_ROOT/lib`): x86run answers a `readlink` of that
+  exact path from the sysroot's file. Only `readlink` of that one path, and only for programs that run through gcompat; an
+  `ls -l /lib/ld-musl-x86_64.so.1` still finds nothing there [CI-Chromium, x86-m3].

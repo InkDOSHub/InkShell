@@ -335,8 +335,16 @@ export function remoteBackend(sys, base, size, host = {}) {
           s = cstr(m, p),
           buf = nr === 89 ? A[1] : A[2],
           n = nr === 89 ? a[2] : a[3];
-        if (new TextDecoder().decode(s.subarray(0, -1)) === '/proc/self/exe') return undefined;
-        const { d, at } = pack(n, s),
+        const name = new TextDecoder().decode(s.subarray(0, -1));
+        if (name === '/proc/self/exe') return undefined;
+        // X86-GLIBC-EXE: libgcompat's readlink("/proc/self/exe") first does realpath(LINKER), LINKER = /lib/ld-musl-x86_64.so.1
+        // (musl's realpath only calls readlink per component). x86-worker.js runs that loader from the sysroot, so here the
+        // guest's (aarch64) /lib has none: ENOENT, and libgcompat gave -1 (exe empty). Only this exact path, only readlink and
+        // readlinkat, and only when x86-worker.js chose gcompat (remote.linker = <root>/lib/ld-musl-x86_64.so.1) is asked of the
+        // sysroot's file instead: a regular file, EINVAL, as on an x86-64 Alpine; then the real readlink gives the program's path.
+        const p2 =
+          name === '/lib/ld-musl-x86_64.so.1' && remote.linker ? new TextEncoder().encode(remote.linker + '\0') : s;
+        const { d, at } = pack(n, p2),
           rep = call(267, [nr === 89 ? AT_FDCWD : fd, at[0], base, n], d, n);
         if (rep.r > 0 && rep.out) putAt(m, buf, rep.out.subarray(0, rep.r));
         return rep.r;
