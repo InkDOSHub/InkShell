@@ -315,16 +315,29 @@ for (let i = 0; i < 3; i++) {
   base = i ? Math.min(base, Date.now() - a) : Date.now() - a;
 }
 const speed = [];
-for (const [t, per] of [
-  ['sum_reg.1e9', 4],
-  ['sum_call.1e9', 10],
+// the same ELF run natively on the runner (an x86-64 host): report only, the owner's goal is ~50% of native
+const natMs = (f) => {
+  const a = Date.now();
+  execFileSync(f, { stdio: 'ignore' });
+  return Date.now() - a;
+};
+const ofNat = (ms, nat) => (ms && nat ? `${((100 * nat) / ms).toFixed(1)}%` : 'none');
+for (const [t, per, bin] of [
+  ['sum_reg.1e9', 4, 'sum_reg.1000000000'],
+  ['sum_call.1e9', 10, 'sum_call.1000000000'],
 ]) {
   const a = Date.now(),
     s = await sh(`x86run /tmp/${t} > /tmp/o.txt; echo R=$(cat /tmp/o.txt) C=$?`, 600000),
-    ms = Date.now() - a - base;
+    ms = Date.now() - a - base,
+    nat = natMs(`x86jit/tests/bin/${bin}`);
   if (check(`${t}: output`, s, /R=500000000500000000 C=0/, `${ms} ms`))
-    speed.push(`| ${t.split('.')[0]} | ${per} | ${ms} | ${((per * 1e9) / (ms * 1000)).toFixed(1)} |`);
+    speed.push(
+      `| ${t.split('.')[0]} | ${per} | ${ms} | ${((per * 1e9) / (ms * 1000)).toFixed(1)} | ${nat} | ${ofNat(ms, nat)} |`,
+    );
 }
+const natFork = (execFileSync('x86jit/tests/bin/fork-x86', ['-t', '20'], { encoding: 'utf8' }).match(
+  /= (\d+) us per fork/,
+) || [])[1];
 // X86-M5b: the same fork test on qemu-x86_64 in the guest (today's default path for x86 files), as X86-M0 installs it
 if (forkUs.x86run) {
   const ins = await sh(
@@ -346,7 +359,7 @@ console.log(
 console.log('| check | ok | note |\n|---|---|---|\n' + rows.join('\n'));
 console.log(
   'x86jit in the shell, N = 1e9, wall time incl. start (higher MIPS = better; M0 qemu-x86_64 for comparison)\n' +
-    '| test | ins/iter | ms | MIPS |\n|---|---|---|---|\n' +
+    '| test | ins/iter | ms | MIPS | native ms | x86run = % of native (higher = better) |\n|---|---|---|---|---|---|\n' +
     speed.join('\n'),
 );
 if (dynStart.length)
@@ -357,7 +370,8 @@ if (dynStart.length)
 if (forkUs.x86run)
   console.log(
     'fork + exit + wait in the guest, 20 rounds (us per fork, lower = better)\n| path | us |\n|---|---|\n' +
-      `| x86run (x86jit) | ${forkUs.x86run} |\n| qemu-x86_64 | ${forkUs.qemu ?? 'none'} |`,
+      `| x86run (x86jit) | ${forkUs.x86run} |\n| qemu-x86_64 | ${forkUs.qemu ?? 'none'} |\n` +
+      `| native on the runner | ${natFork ?? 'none'} |\n| x86run = % of native (higher = better) | ${ofNat(forkUs.x86run, natFork && +natFork)} |`,
   );
 if (forkSplit)
   console.log(

@@ -2,8 +2,8 @@
 // Next: cpu/interp.mjs runs the objects (getIns caches them); jit/ops.mjs says which ones the JIT compiles. ENDS = ops that end a block.
 // MIT, clean room: written from docs/X86-JIT-SPEC.md and the public Intel/AMD manuals.
 
-import { ALU, SHIFTS } from './consts.mjs?v=2';
-import { lin } from './machine.mjs?v=2';
+import { ALU, SHIFTS } from './consts.mjs?v=1';
+import { lin } from './machine.mjs?v=1';
 
 // ---------------------------------------------------------------- decoder
 // Returns {rip, len, next, op, w, d, s, s2, cc, target, rep, ...}.

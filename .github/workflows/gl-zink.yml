@@ -2,10 +2,13 @@ name: GL-ZINK measure (Mesa Zink on kwvk, CI Chromium)
 # Item GL-ZINK (docs/briefs/GL-ZINK.md), GL-ZINK-PRESENT (the `zink` script: Zink frames reach the window through kopper): OpenGL on the guest's Vulkan through Mesa Zink. tests/exe-web-measure.mjs MODE=zink
 # (S's EXE-WEB measure, 02cc302): eglinfo on zink, es2gears_wayland on zink and llvmpipe, vkcube; plus Zink's own reason
 # (ZINK_DEBUG=validation) and what kwvk offers (vulkaninfo). CI Chromium headed under Xvfb, WebGPU on SwiftShader.
+# GL-ZINK-WEBKIT: a second leg hides the WGSL language feature Safari's WebGPU lacks (uniform_buffer_standard_layout, seen on the
+# owner's iPad 26/12), so a pipeline that only Safari refuses fails here; CI WebKit has no WebGPU at all (its legs skip).
+# Any renderer pipeline error during a row fails that row; peglgears (headless, EGL pbuffer) rows give a number without Wayland.
 on: # one trigger per commit (catalog check); a branch with a PR: gh workflow run gl-zink.yml --ref BRANCH
   push:
     branches: ['claude/gl-zink-*']
-    paths: ['tests/exe-web-measure.mjs', 'tests/zink-one-index.mjs', '.github/workflows/gl-zink.yml', 'overlay/usr/local/bin/zink', 'vendor/kwvk-icd/**', 'tools/patch-unkernel-vk.mjs']
+    paths: ['tests/exe-web-measure.mjs', 'tests/zink-one-index.mjs', '.github/workflows/gl-zink.yml', 'overlay/usr/local/bin/zink', 'vendor/kwvk-icd/**', 'tools/patch-unkernel-vk.mjs', 'tests/fixtures/zink-*']
   workflow_dispatch:
 concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
   group: gl-zink-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
@@ -14,13 +17,20 @@ permissions: { contents: read }
 defaults: { run: { shell: bash } } # bash -eo pipefail
 jobs:
   zink:
+    name: zink ${{ matrix.leg }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { leg: chromium, hide: '' }
+          - { leg: safari-wgsl, hide: 'uniform_buffer_standard_layout' }
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with: { node-version: 24 }
-      - name: one-element index pre-pass (unit)
+      - name: renderer SPIR-V pre-passes (unit)
         timeout-minutes: 2
         run: node tests/zink-one-index.mjs
       - name: Playwright 1.65.1 (Chromium)
@@ -29,9 +39,9 @@ jobs:
         with:
           browsers: chromium
           xvfb: true
-      - name: measure zink [CI-Chromium]
+      - name: measure zink [CI-Chromium ${{ matrix.leg }}]
         timeout-minutes: 75
-        env: { BROWSER: chromium, MODE: zink, HEADED: '1', SHOT_DIR: shots }
+        env: { BROWSER: chromium, MODE: zink, HEADED: '1', SHOT_DIR: shots, WGSL_HIDE: '${{ matrix.hide }}' }
         run: mkdir -p shots; timeout 4400 xvfb-run -a -s '-screen 0 1280x900x24' node tests/exe-web-measure.mjs 2>&1 | tee m.log; grep -q 'RESULT OK' m.log
       - name: Summary
         if: always()
@@ -40,4 +50,4 @@ jobs:
           sed -n '/=== SUMMARY ===/,$p' m.log | tail -n 25
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: gl-zink-shots, path: 'shots/', retention-days: 7 }
+        with: { name: 'gl-zink-shots-${{ matrix.leg }}', path: 'shots/', retention-days: 7 }

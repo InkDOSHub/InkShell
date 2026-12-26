@@ -16,7 +16,7 @@ import {
   K_SUB,
   TLB,
   TLB_N,
-} from '../cpu/consts.mjs?v=2';
+} from '../cpu/consts.mjs?v=1';
 import { I32, I64, OP, sleb, uleb, vec } from './wasm.mjs?v=1';
 
 // Generic lazy-flags function in wasm: flags(fk, a, b, r, fc) -> rflags status bits. Mirrors flagsOf().
