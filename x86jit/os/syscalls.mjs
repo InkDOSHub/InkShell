@@ -4,7 +4,7 @@
 
 import { M64 } from '../cpu/consts.mjs?v=1';
 import { rflags } from '../cpu/flags.mjs?v=1';
-import { mget, mset } from '../cpu/interp.mjs?v=2';
+import { mget, mset } from '../cpu/interp.mjs?v=3';
 import { lin, page } from '../cpu/machine.mjs?v=1';
 import {
   cstr,

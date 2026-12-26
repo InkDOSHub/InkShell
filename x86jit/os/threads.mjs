@@ -5,6 +5,7 @@
 
 import { XMM } from '../cpu/consts.mjs?v=1';
 import { lin } from '../cpu/machine.mjs?v=1';
+import { MXCSR } from '../cpu/fpstate.mjs?v=1';
 
 const ENOSYS = -38,
   EAGAIN = -11,
@@ -32,15 +33,25 @@ const tsMs = (m, p) =>
   Number(m.dv.getBigInt64(lin(p), true)) * 1000 + Number(m.dv.getBigInt64(lin(p + 8n), true)) / 1e6;
 
 // ---------------------------------------------------------------- thread table
+// MXCSR (rounding mode, exception masks) is per thread on Linux too; it sits outside q[0..23], after the JIT's q[24]
 const save = (m, t) => {
   t.q.set(m.q.subarray(0, STATE));
   t.xmm.set(m.u8.subarray(XMM, XMM + 256));
+  t.mx = m.dv.getUint32(MXCSR, true);
 };
 const load = (m, t) => {
   m.q.set(t.q);
   m.u8.set(t.xmm, XMM);
+  m.dv.setUint32(MXCSR, t.mx, true);
 };
-const newThread = (tid) => ({ tid, q: new BigUint64Array(STATE), xmm: new Uint8Array(256), wait: null, ctid: 0n });
+const newThread = (tid) => ({
+  tid,
+  q: new BigUint64Array(STATE),
+  xmm: new Uint8Array(256),
+  mx: 0,
+  wait: null,
+  ctid: 0n,
+});
 
 // the first clone makes the table; the caller becomes the main thread (tid = pid, 1000)
 function table(m) {
@@ -178,6 +189,7 @@ function cloneThread(m, A) {
   save(m, T.cur); // rax, rcx and r11 already hold what the syscall leaves; the child gets rax = 0
   t.q.set(T.cur.q);
   t.xmm.set(T.cur.xmm);
+  t.mx = T.cur.mx; // clone(2): the new thread starts with the caller's MXCSR
   t.q[0] = 0n;
   if (stack) t.q[4] = stack;
   if (flags & CLONE_SETTLS) t.q[22] = tls;

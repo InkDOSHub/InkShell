@@ -20,9 +20,9 @@ import {
 import { decode } from './decode.mjs?v=2';
 import { cond, rflags, setExpl, setFlags, szp } from './flags.mjs?v=1';
 import { lin } from './machine.mjs?v=1';
-import { sse } from './sse.mjs?v=2';
+import { sse } from './sse.mjs?v=3';
 import { fpstate } from './fpstate.mjs?v=1';
-import { doSyscall } from '../os/syscalls.mjs?v=2';
+import { doSyscall } from '../os/syscalls.mjs?v=3';
 
 // ---------------------------------------------------------------- interpreter
 const icache = new Map();

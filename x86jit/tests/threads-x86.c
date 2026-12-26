@@ -6,6 +6,7 @@
 #include <string.h>
 #include <time.h>
 #include <errno.h>
+#include <xmmintrin.h>
 
 #define N 4
 #define LOOPS 100000
@@ -49,6 +50,22 @@ static sem_t done;
 static void *detached(void *p) {
   (void)p;
   sem_post(&done);
+  return 0;
+}
+
+// MXCSR is per thread: main rounds down, the thread inherits that and switches to round up; the two hand the CPU
+// back and forth over semaphores and each must still see its own rounding mode (RC = MXCSR bits 14:13).
+static sem_t to_thr, to_main;
+static int thr_seen[4];
+static void *mx_thread(void *p) {
+  (void)p;
+  thr_seen[0] = (_mm_getcsr() >> 13) & 3; // inherited from main: 1 (down)
+  _mm_setcsr((_mm_getcsr() & ~0x6000u) | 0x4000u); // up
+  for (int i = 1; i < 4; i++) {
+    sem_post(&to_main);
+    sem_wait(&to_thr);
+    thr_seen[i] = (_mm_getcsr() >> 13) & 3;
+  }
   return 0;
 }
 
@@ -119,6 +136,22 @@ int main(int argc, char **argv) {
   int rc = pthread_cond_timedwait(&pc, &pm, &ts);
   pthread_mutex_unlock(&pm);
   printf("timedwait: %s\n", rc == ETIMEDOUT ? "ETIMEDOUT" : strerror(rc));
+
+  unsigned csr0 = _mm_getcsr();
+  sem_init(&to_thr, 0, 0);
+  sem_init(&to_main, 0, 0);
+  _mm_setcsr((csr0 & ~0x6000u) | 0x2000u); // down
+  int main_seen[3];
+  pthread_create(&q, 0, mx_thread, 0);
+  for (int i = 0; i < 3; i++) {
+    sem_wait(&to_main);
+    main_seen[i] = (_mm_getcsr() >> 13) & 3;
+    sem_post(&to_thr);
+  }
+  pthread_join(q, 0);
+  _mm_setcsr(csr0);
+  printf("mxcsr: main RC %d%d%d (want 111), thread RC %d%d%d%d (want 1222)\n", main_seen[0], main_seen[1],
+         main_seen[2], thr_seen[0], thr_seen[1], thr_seen[2], thr_seen[3]);
   printf("threads: OK\n");
   return 0;
 }
