@@ -401,10 +401,11 @@ try {
     }
     // GL-ZINK: which Wayland buffer path Mesa's EGL takes with Zink (kopper = Vulkan swapchain, as vkcube; or DRI images)
     const wd = await run(
-      'wland env GALLIUM_DRIVER=zink WAYLAND_DEBUG=client EGL_LOG_LEVEL=debug MESA_DEBUG=1 timeout 10 es2gears_wayland > /tmp/wd.txt 2>&1; ' +
+      'wland env MESA_LOADER_DRIVER_OVERRIDE=zink EGL_LOG_LEVEL=debug MESA_DEBUG=1 ZINK_DEBUG=validation timeout 10 es2gears_wayland > /tmp/wd.txt 2>&1; ' +
         'grep -oE "(zwp_linux_dmabuf_v1|zwp_linux_buffer_params_v1|zwp_linux_dmabuf_feedback_v1|wl_shm|wl_shm_pool|wl_drm|wp_[a-z_]+)@[0-9]+\\.[a-z_]+" ' +
         '/tmp/wd.txt | sed "s/@[0-9]*//" | sort | uniq -c | sort -rn | head -14; echo ---; ' +
-        'grep -viE "^\\[ *[0-9]" /tmp/wd.txt | grep -iE "kopper|dri|swrast|fallback|libEGL|zink|failed" | sort | uniq -c | sort -rn | head -12; echo ---; ' +
+        'grep -viE "^\\[ *[0-9]" /tmp/wd.txt | ' +
+        'grep -iE "kopper|dri|swrast|fallback|libEGL|zink|failed|vk|error|screen" | sort | uniq -c | sort -rn | head -30; echo ---; ' +
         'vulkaninfo 2>/dev/null | grep -iE "VK_KHR_(wayland_surface|surface|swapchain)|VK_EXT_(image_drm_format_modifier|external_memory_dma_buf)|' +
         'VK_KHR_external_memory_fd" | sort -u | head -8',
       120000,
