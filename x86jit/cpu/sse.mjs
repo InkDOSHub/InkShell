@@ -4,7 +4,7 @@
 
 import { MASK, XMM } from './consts.mjs?v=1';
 import { setExpl } from './flags.mjs?v=1';
-import { iAddr, iRead, iWrite, mset, sx, xget, xset } from './interp.mjs?v=1';
+import { iAddr, iRead, iWrite, mset, sx, xget, xset } from './interp.mjs?v=2';
 import { lin } from './machine.mjs?v=1';
 
 // SSE2 integer ops on 16-byte lanes.

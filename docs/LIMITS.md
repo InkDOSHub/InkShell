@@ -242,3 +242,10 @@ A lap: write 200 MB in ~, sha256sum it (BusyBox and WebAssembly), `memtest` 90% 
   Vulkan 1.2(kwvk (WebGPU))"), but gives no fps number in CI: 761 MiB of data, a 3 min `apk add`, ~700-800 MB RSS in the 1 GB guest;
   in 30 s it is still loading the track, and the llvmpipe run made the guest stop answering. A number needs more guest memory
   and a real device. OpenGL through Zink itself works (#986): es2gears 59.4 fps against llvmpipe's 25.5 in CI (higher = better).
+- Added 26/12 (X86-THREADS): x86 programs under `x86run` can start threads (`pthread_create`, musl static and glibc 2.34+
+  dynamic; glibc's `clone3` gets ENOSYS and falls back to `clone`). The threads take turns in the program's one Worker (green
+  threads, a switch at a futex wait, `sched_yield`, `nanosleep` or every 4 ms), so `7zz -mmt2` gives the same archive as on Linux
+  but no more speed than `-mmt1`. A thread blocked in a slow host call (a `read` of the terminal, a network wait) stops all
+  threads of that program until it returns. A program whose threads all wait on each other ends with one line,
+  `x86run: deadlock: all N threads wait on a futex (tids ...)`, and exit code 1, where Linux would hang. Real parallel threads
+  (Workers on shared memory, Plan B): later, with data [Node, x86jit/tests/remote-node.mjs].
