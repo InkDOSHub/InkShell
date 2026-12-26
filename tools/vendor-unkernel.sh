@@ -22,8 +22,10 @@ node tools/patch-unkernel-vk.mjs "$P/dist/_chunks/core.mjs"
 node tools/patch-unkernel-relay.mjs "$P/dist/web.mjs" "$P/dist/_chunks/core.mjs"
 FILES="web.mjs _chunks/core.mjs _chunks/client.mjs _chunks/vk-host.mjs _chunks/vk-shader.mjs kwvk-naga.wasm" # kwvk-naga.wasm: item VK-ON, the guest Vulkan shader translator (loaded on the first Vulkan program, ?vk=1)
 # item UK-UPDATE: the SDK files import each other with ?v=<version date-hash> (sw.js keeps unversioned files until UPDATE)
-# the tag has a suffix for each change of our patches (.b1: ICD-BIN, .b2: CTS-CRASH depth/stencil copies, .b3: CTS-CRASH groups B-F, .b4: APK-SLOW relay order, .b5: VK-LOST-HANG), so pages load the patched chunks, not a kept copy
-TAG=${V#*-}.b5
+# the tag has a suffix for each change of our patches (.b1: ICD-BIN, .b2: CTS-CRASH depth/stencil copies, .b3: CTS-CRASH
+# groups B-F, .b4: APK-SLOW relay order, .b5: VK-LOST-HANG, .b6: VK-FIXES null descriptors, one-element arrays), so pages
+# load the patched chunks, not a kept copy
+TAG=${V#*-}.b6
 grep -q "?v=$TAG'" uk-graphics.js || { echo "uk-graphics.js: the ?vk=1 prefetch must name ?v=$TAG (offline windows, item WL-OFFLINE)" >&2; exit 1; }
 node tools/patch-unkernel-version.mjs "$TAG" $(for f in $FILES; do case $f in *.mjs) echo "$P/dist/$f";; esac; done)
 if [ "$1" = --check ]; then
