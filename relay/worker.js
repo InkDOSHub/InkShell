@@ -2,8 +2,13 @@
 // Wisp v1: CONNECT(1) DATA(2) CONTINUE(3) CLOSE(4); TCP only; TCP sockets from 'cloudflare:sockets'.
 import { connect } from 'cloudflare:sockets';
 
-// the last: owner's test fork (owner OK 7/12)
-const ORIGINS = ['https://hub.inkdos.workers.dev', 'https://inkdoshub.github.io', 'https://vfydr2m9wk-ops.github.io'];
+// inkterminal.github.io: the terminal's own origin (SEC6, owner OK 26/12); the last: owner's test fork (owner OK 7/12)
+const ORIGINS = [
+  'https://hub.inkdos.workers.dev',
+  'https://inkdoshub.github.io',
+  'https://inkterminal.github.io',
+  'https://vfydr2m9wk-ops.github.io',
+];
 const MAX_STREAMS = 64; // per WebSocket (RELAY-LIMITS 20/12: was 16; Claude Code + parallel tools opened more)
 const BUFFER = 128; // DATA packets the client may have in flight per stream (the CONTINUE value)
 const REFILL_EVERY = 16; // send a CONTINUE after this many completed writes
@@ -24,10 +29,14 @@ const LEG = 0xf0; // NET-CF: our packet (not Wisp) [0xf0, stream id, leg], sent 
 const LEG_DIRECT = 1,
   LEG_ANURA = 2,
   LEG_MERCURY = 3;
-const LINK_TRIES = 8; // WebSockets opened at once to one public relay in a session, then one per LINK_PAUSE_MS
-const LINK_TRIES_MAX = 16; // and never more in all: the plan allows 50 connections per session (NET-DROP)
-const LINK_GAP_MS = 300; // and never two within this time
-const LINK_PAUSE_MS = 30000; // NET-CF: tries used up = asked again after this, not left on mercurywork for the session
+// NET-REGRESS (owner 26/12, iPad: 20 MB in 2-3 s, then 40 s for minutes): after 8 tries a relay was asked again only every 30 s,
+// and never after 16 in a session, so a new stream in that time went straight to mercurywork for its whole life. Now:
+const LINK_PER_MIN = 16; // WebSockets opened to one public relay in any rolling 60 s (owner's estimate of what anura takes, not
+// measured; measured 22/12 from a Worker: anura took 7 of 24 new WebSockets, see above), never left off for the whole session
+const LINK_WINDOW_MS = 60000;
+const LINK_BACKOFF_MS = [300, 1000, 2000]; // after a failed open or a lost link, the next try waits this long (the last one repeats)
+const SESSION_REQUESTS = 45; // outgoing requests (connect() and relay WebSockets) after which no relay WebSocket is opened: the plan
+// allows 50 per session, and the page moves to a new session after 15-20 streams (NET-DROP)
 const FALLBACK_WAITS = [400, 1000, 3000, 6000]; // ms before each new try of a stream; together as long as mercurywork's pause
 const HOST_TRIES = 2; // the host itself does not answer: one more try, on the next relay, is enough
 const FALLBACK_MS = 8000; // a public relay must open and be ready within this time
@@ -287,7 +296,8 @@ function session(ws, legs, onlyHosts) {
       })
       .catch(() => {});
   });
-  const upstream = publicRelays();
+  const budget = { spent: 0 }; // NET-REGRESS: outgoing requests in this session
+  const upstream = publicRelays(budget);
   const unreachable = new Set(); // hosts whose connect() was refused in this session: the next stream skips it, which saves one connection
   const killAll = () => {
     for (const s of streams.values()) s.kill();
@@ -338,6 +348,7 @@ function session(ws, legs, onlyHosts) {
       return forward(s, []);
     }
     let sock;
+    budget.spent++;
     try {
       sock = connect({ hostname: host, port });
     } catch (e) {
@@ -457,23 +468,30 @@ function session(ws, legs, onlyHosts) {
 }
 
 // One WebSocket per public relay for a whole relay session, opened when a stream needs it and shared by all the others.
-function publicRelays() {
+// `budget.spent` counts the session's outgoing requests (connect() calls and these WebSockets).
+function publicRelays(budget = { spent: 0 }) {
   const relays = {};
-  for (const url of [ANURA, MERCURY]) relays[url] = { link: null, opening: null, tries: 0, last: 0 };
+  for (const url of [ANURA, MERCURY])
+    relays[url] = { link: null, opening: null, opened: [], fails: 0, last: 0, timer: 0 };
   let over = false;
 
-  function want(url) {
-    // -> promise of a link, or of null when it cannot be had now
+  // the earliest time a new WebSocket to this relay may be opened: a backoff after a failure, and LINK_PER_MIN in any 60 s
+  function nextTry(r) {
+    const now = Date.now();
+    while (r.opened.length && now - r.opened[0] >= LINK_WINDOW_MS) r.opened.shift();
+    let at = r.fails ? r.last + LINK_BACKOFF_MS[Math.min(r.fails, LINK_BACKOFF_MS.length) - 1] : now;
+    if (r.opened.length >= LINK_PER_MIN) at = Math.max(at, r.opened[0] + LINK_WINDOW_MS);
+    return Math.max(at, now);
+  }
+  function open(url) {
     const r = relays[url];
-    if (r.link) return Promise.resolve(r.link);
-    if (r.opening) return r.opening;
-    const since = Date.now() - r.last;
-    if (over || r.tries >= LINK_TRIES_MAX || since < (r.tries >= LINK_TRIES ? LINK_PAUSE_MS : LINK_GAP_MS))
-      return Promise.resolve(null);
-    r.tries++;
+    r.opened.push(Date.now());
     r.last = Date.now();
+    budget.spent++;
     r.opening = openLink(url, () => {
       r.link = null;
+      r.fails++;
+      r.last = Date.now();
     }).then(
       (link) => {
         r.opening = null;
@@ -481,31 +499,56 @@ function publicRelays() {
           link.close();
           return null;
         }
+        r.fails = 0;
         r.link = link;
         return link;
       },
       () => {
         r.opening = null;
+        r.fails++;
+        r.last = Date.now();
         return null;
       },
     );
     return r.opening;
   }
+  // -> promise of a link, or of null when it cannot be had within `wait` ms (a try due later is waited for)
+  function want(url, wait) {
+    const r = relays[url];
+    if (r.link) return Promise.resolve(r.link);
+    if (r.opening) return r.opening;
+    if (over || budget.spent >= SESSION_REQUESTS) return Promise.resolve(null);
+    const delay = nextTry(r) - Date.now();
+    if (delay <= 0) return open(url);
+    if (delay > wait) return Promise.resolve(null);
+    r.opening = new Promise((resolve) => {
+      r.timer = setTimeout(() => {
+        r.opening = null;
+        resolve(over || budget.spent >= SESSION_REQUESTS ? null : want(url, 0));
+      }, delay);
+    });
+    return r.opening;
+  }
   return {
     // `not` = the relay that just failed this stream: the other one comes first. NET-CF: a stream stays on the relay it starts on,
     // and mercurywork carries 0.5-0.6 MB/s per stream, so a new stream waits up to ANURA_WAIT_MS for anura even when mercurywork is
-    // already open (that shortcut put whole downloads on 0.5 MB/s); mercurywork opens meanwhile, ready if anura fails.
+    // already open (that shortcut put whole downloads on 0.5 MB/s), also for a try that is not due yet (NET-REGRESS); mercurywork
+    // opens meanwhile, ready if anura fails.
     async pick(not) {
       const [first, second] = not === ANURA ? [MERCURY, ANURA] : [ANURA, MERCURY];
       if (relays[first].link) return relays[first].link;
-      const a = want(first),
-        b = want(second);
-      const quick = await within(not ? RETRY_WAIT_MS : ANURA_WAIT_MS, a).catch(() => null);
+      const wait = not ? RETRY_WAIT_MS : ANURA_WAIT_MS;
+      const a = want(first, wait),
+        b = want(second, 0);
+      const quick = await within(wait, a).catch(() => null);
       return quick || (await b) || a;
     },
     close() {
       over = true;
-      for (const r of Object.values(relays)) if (r.link) r.link.close();
+      for (const r of Object.values(relays)) {
+        clearTimeout(r.timer);
+        if (r.link) r.link.close();
+      }
     },
   };
 }

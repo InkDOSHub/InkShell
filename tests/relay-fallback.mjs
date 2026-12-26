@@ -139,7 +139,11 @@ const checks = {
     const s = many(12, (i) => c.open(CF_HOST, 443, 'hello ' + i));
     await until(() => s.every((x) => x.text || x.reason));
     const ok = s.filter((x, i) => x.text === 'server hello ' + i).length;
-    check(ok === 12 && net.opened.length === 2, `12 at once, anura refuses its first WebSocket: ${ok} of 12 answered, ${net.opened.length} WebSockets opened (12 and 2 wanted)`);
+    // NET-REGRESS: a stream that comes after the refusal waits for anura's next try (0.3 s backoff) instead of going straight to
+    // mercurywork, so 1 anura retry may come on a slow machine (the old "exactly 2" held only for streams all set up before the refusal)
+    const an = net.opened.filter((u) => u.includes('anura')).length, me = net.opened.filter((u) => u.includes('mercury')).length;
+    check(ok === 12 && net.opened.length <= 3 && an >= 1 && an <= 2 && me === 1,
+      `12 at once, anura refuses its first WebSocket: ${ok} of 12 answered, ${net.opened.length} WebSockets opened (anura ${an}, mercurywork ${me}; 12 and at most 3 wanted: mercurywork 1, anura 1 + at most 1 retry)`);
     await sleep(350);
     const before = connects, again = many(12, (i) => c.open(CF_HOST, 443, 'more ' + i));
     await until(() => again.every((x) => x.text || x.reason));
@@ -268,7 +272,8 @@ checks.notOnOpenMercury = async (c) => {
     `anura refused once, mercurywork open: the next stream still waits for anura (${via()})`);
 };
 checks.anuraAgain = async (c) => {
-  // anura refuses 8 times: the streams go on via mercurywork; 30 s later anura is asked again and carries the next stream
+  // anura refuses: the streams go on via mercurywork, anura is asked again at most 16 times a minute (NET-REGRESS: was 8, then once per
+  // 30 s, never after 16 in a session), and once it answers it carries the next stream after at most the 2 s backoff
   let refusing = true;
   reset({ refuse: (_n, url) => refusing && url.includes('anura') });
   const anura = () => net.opened.filter((u) => u.includes('anura')).length;
@@ -277,15 +282,15 @@ checks.anuraAgain = async (c) => {
     const s = c.open(CF_HOST, 443, 'n' + i);
     await until(() => s.text || s.reason);
     if (s.text === 'server n' + i) ok++;
-    await sleep(350); // LINK_GAP_MS
+    await sleep(350);
   }
   const tried = anura();
   refusing = false;
-  await sleep(30000); // LINK_PAUSE_MS
+  await sleep(2500); // the longest backoff (LINK_BACKOFF_MS) and a margin
   const s = c.open(CF_HOST, 443, 'later');
   await until(() => s.text || s.reason);
-  check(ok === 10 && tried === 8 && s.text === 'server later' && net.via.at(-1).includes('anura'),
-    `anura refuses 8 times: ${ok} of 10 answered by mercurywork, anura tried ${tried} (8 wanted); 30 s later asked again: ${new URL(net.via.at(-1)).host}`);
+  check(ok === 10 && tried >= 2 && tried <= 16 && s.text === 'server later' && net.via.at(-1).includes('anura'),
+    `anura refuses: ${ok} of 10 answered by mercurywork, anura tried ${tried} (2-16 wanted); 2.5 s after it answers again: ${new URL(net.via.at(-1)).host}`);
 };
 checks.legsAsked = async () => {
   reset();

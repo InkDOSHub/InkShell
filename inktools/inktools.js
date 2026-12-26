@@ -26,6 +26,14 @@
     '7zz': ['7zz.wasm', '825461d123f2087ba02a41881a53d5bb7b60eb562be9571d5b4d0b9a39a50504', 2115894, 'LGPL-2.1-or-later + BSD (7-Zip 24.08)'],
   };
   const ALIAS = { convert: 'magick', identify: 'magick', mogrify: 'magick', '7z': '7zz' };
+  // A page on another origin (e.g. a Hub app loading InkTools from the terminal's origin) may not start a Worker
+  // from this folder directly: start it from a blob that loads the same scripts by absolute URL.
+  function newWorker() {
+    const url = BASE + 'inktools-worker.js?v=6';
+    if (!G.location || new URL(BASE).origin === G.location.origin) return new Worker(url);
+    const src = 'self.INKTOOLS_BASE=' + JSON.stringify(BASE) + ';importScripts(' + JSON.stringify(url) + ');';
+    return new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+  }
   const mods = new Map();
   // this page's id: its runs' disk folders are inktools/<page>-<n>; the Web Lock tells other pages it is still open
   const PAGE = 'p' + Date.now() + 'x' + Math.random().toString(36).slice(2, 8); let runs = 0;
@@ -71,7 +79,7 @@
     const files = {}, moves = [];
     for (const [k, v] of Object.entries(opt.files || {})) { files[k] = await bytes(v, true); if (files[k] instanceof Uint8Array) moves.push(files[k].buffer); }
     const stdin = opt.stdin != null ? await bytes(opt.stdin) : null;
-    const w = new Worker(BASE + 'inktools-worker.js?v=5');
+    const w = newWorker();
     try {
       const r = await new Promise((ok, bad) => {
         w.onmessage = (e) => { if (e.data && e.data.progress) { if (opt.onRun) try { opt.onRun(e.data.progress[0], e.data.progress[1], e.data.progress[2]); } catch (x) {} } else ok(e.data); };
