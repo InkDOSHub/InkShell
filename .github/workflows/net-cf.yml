@@ -1,0 +1,33 @@
+name: NET-CF relay legs
+# Item NET-CF (measure only): one stream per row, legs interleaved: runner -> anura and runner -> mercurywork directly (20 MB from
+# speed.cloudflare.com), and through our CI Worker wisp-ci to a Fastly host (its own connect()) and to www.cloudflare.com (its
+# public-relay fallback). Tells which leg a ~0.5 MB/s stream rides (tests/net-cf.mjs).
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['tests/net-cf.mjs', '.github/workflows/net-cf.yml']
+  workflow_dispatch:
+    inputs:
+      reps: { description: 'rows per leg', default: '5' }
+concurrency:
+  group: net-cf-${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  cancel-in-progress: true
+jobs:
+  net-cf:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: ws
+        run: npm i --no-save ws
+      - name: Relay legs
+        timeout-minutes: 26
+        env: { REPS: '${{ inputs.reps || 5 }}' }
+        run: |
+          set -o pipefail
+          timeout 1500 node tests/net-cf.mjs 2>&1 | tee net-cf.log
+      - name: Summary
+        if: always()
+        run: sed -n '/=== SUMMARY ===/,$p' net-cf.log || echo "no SUMMARY block"
