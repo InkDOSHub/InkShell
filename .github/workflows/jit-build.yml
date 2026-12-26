@@ -8,7 +8,7 @@ on:
     paths: ['tools/jit2/**', '.github/workflows/jit-build.yml']
   workflow_dispatch:
     inputs:
-      modes: { description: 'JSON list: base, jit2, stats, trial, trialstats', default: '["base", "jit2"]' }
+      modes: { description: 'JSON list: base, jit2, stats, trial, trialstats; MODE-fresh = MODE without the cache (JIT-BUILD-REPRO: compared with MODE)', default: '["base", "jit2"]' }
       commit: { description: '1 = put the built jit2 bundle on this claude/* branch (one commit, [skip ci])', default: '0' }
 concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
   group: jit-build-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
@@ -37,6 +37,7 @@ jobs:
         with: { node-version: 24 }
       - run: npm i -g pnpm@10 && pnpm --version
       - name: Restore wasm-ld, downloads, kernel tree
+        if: ${{ !endsWith(matrix.mode, '-fresh') }}
         uses: actions/cache/restore@v4
         with:
           path: |
@@ -44,21 +45,22 @@ jobs:
             .jit2-work/uk/vendor/toolchain
             .jit2-work/uk/vendor/downloads
             .jit2-work/uk/vendor/src/linux-wasm-kernel
-          key: jit2-tools-8c60aa6-v1
+          key: jit2-tools-8c60aa6-v2 # v2: wasm-ld built with a fixed git time (JIT-BUILD-REPRO)
       - name: build ${{ matrix.mode }}
         run: |
           set -o pipefail   # the pipe ends in tail: without this a failed build.sh leaves the step green
+          m=${{ matrix.mode }}; m=${m%-fresh}
           in=$(sha256sum vendor/unkernel-jit2/unkernel.wasm | cut -d' ' -f1)
           start=$(date +%s)
-          tools/jit2/build.sh ${{ matrix.mode }} 2>&1 | tee build.log | grep -vE '^\s+(CC|AR|LD|AS|GEN|HOSTCC|UPD|CHK|SYNC|WRAP|MKELF|OBJCOPY|LINK)\b' | tail -400
+          tools/jit2/build.sh $m 2>&1 | tee build.log | grep -vE '^\s+(CC|AR|LD|AS|GEN|HOSTCC|UPD|CHK|SYNC|WRAP|MKELF|OBJCOPY|LINK)\b' | tail -400
           echo "build seconds: $(( $(date +%s) - start ))"
           # wasm really built: the mode's output exists, was written by this step, and (except jit2, which may rebuild the
           # same bytes) is not the checked-out bundle
-          case "${{ matrix.mode }}" in base) f=.jit2-work/unkernel-base.wasm;; stats|trialstats) f=.jit2-work/unkernel-stats.wasm;;
+          case "$m" in base) f=.jit2-work/unkernel-base.wasm;; stats|trialstats) f=.jit2-work/unkernel-stats.wasm;;
             trial) f=.jit2-work/unkernel-trial.wasm;; *) f=vendor/unkernel-jit2/unkernel.wasm;; esac
           [ -f "$f" ] && [ "$(stat -c %Y "$f")" -ge "$start" ] || { echo "NOT BUILT: $f missing or older than this step"; exit 1; }
           out=$(sha256sum "$f" | cut -d' ' -f1)
-          if [ "$out" = "$in" ]; then [ "${{ matrix.mode }}" = jit2 ] && echo "same bytes as the checked-out bundle" || { echo "NOT BUILT: $f = input bundle"; exit 1; }; fi
+          if [ "$out" = "$in" ]; then [ "$m" = jit2 ] && echo "same bytes as the checked-out bundle" || { echo "NOT BUILT: $f = input bundle"; exit 1; }; fi
           echo "built: $f $(stat -c %s "$f") bytes, sha256 $out"
       - name: Save wasm-ld, downloads, kernel tree
         if: always() && matrix.mode == 'base'
@@ -69,11 +71,11 @@ jobs:
             .jit2-work/uk/vendor/toolchain
             .jit2-work/uk/vendor/downloads
             .jit2-work/uk/vendor/src/linux-wasm-kernel
-          key: jit2-tools-8c60aa6-v1-${{ github.run_id }}
+          key: jit2-tools-8c60aa6-v2-${{ github.run_id }}
       - name: compare with vendor
-        if: matrix.mode == 'base' || matrix.mode == 'jit2'
+        if: startsWith(matrix.mode, 'base') || startsWith(matrix.mode, 'jit2')
         run: |
-          f=vendor/unkernel-jit2/unkernel.wasm; [ "${{ matrix.mode }}" = base ] && f=.jit2-work/unkernel-base.wasm
+          f=vendor/unkernel-jit2/unkernel.wasm; case "${{ matrix.mode }}" in base*) f=.jit2-work/unkernel-base.wasm;; esac
           ls -l "$f"; npm=$(sed -n 's/^NPM_SHA=\([0-9a-f]*\).*/\1/p' tools/jit2/build.sh)
           if [ "$(sha256sum "$f" | cut -d' ' -f1)" = "$npm" ]; then echo "SAME AS NPM"; else echo "DIFFERS FROM NPM"; fi
           { echo "### ${{ matrix.mode }}"; sha256sum "$f"; echo "$npm  npm"; ls -l "$f"; } >> "$GITHUB_STEP_SUMMARY"
@@ -88,6 +90,29 @@ jobs:
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 14
+  repro: # JIT-BUILD-REPRO: MODE (cache) and MODE-fresh (no cache, wasm-ld and kernel tree built again) give the same bytes
+    if: contains(github.event.inputs.modes, '-fresh')
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v5
+        with: { pattern: 'unkernel-*', path: got }
+      - name: same bytes with and without the cache
+        run: |
+          bad=0; n=0; out=""
+          for d in got/unkernel-*-fresh; do
+            m=${d#got/unkernel-}; m=${m%-fresh}; w=unkernel-jit2/unkernel.wasm; [ "$m" = base ] && w=unkernel-base.wasm
+            a=$(find "got/unkernel-$m" -path "*$w" | head -1); b=$(find "$d" -path "*$w" | head -1)
+            sa=$( [ -n "$a" ] && sha256sum "$a" | cut -d' ' -f1 ); sb=$( [ -n "$b" ] && sha256sum "$b" | cut -d' ' -f1 )
+            n=$((n + 1))
+            if [ -n "$sa" ] && [ "$sa" = "$sb" ]; then out="$out\nOK   $m: cache = fresh = $sa ($(stat -c %s "$a") bytes)"
+            else bad=$((bad + 1)); out="$out\nFAIL $m: cache ${sa:-missing} vs fresh ${sb:-missing}"
+              [ -n "$a" ] && [ -n "$b" ] && cmp -l "$a" "$b" | wc -l | sed 's/^/     bytes that differ: /'; fi
+          done
+          s=$(printf '=== SUMMARY ===\nJIT-BUILD-REPRO %s modes%b\nRESULT %s' "$n" "$out" "$([ $bad = 0 ] && [ $n -gt 0 ] && echo OK || echo FAIL)")
+          echo "$s"; printf '```\n%s\n```\n' "$s" >> "$GITHUB_STEP_SUMMARY"
+          [ $bad = 0 ] && [ $n -gt 0 ]
   commit: # the bundle comes from this run, not from someone's computer: its sha256 is in the log of the build
     if: github.event.inputs.commit == '1' && startsWith(github.ref_name, 'claude/')
     needs: build
