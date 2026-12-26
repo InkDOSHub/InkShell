@@ -22,11 +22,12 @@ import { i420, mp4Mux, sampleEntry } from './inkvideo-write.js?v=2';
 export const NO_WEBCODECS = 69;
 const USAGE = `usage: inkvideo info [FILE]                WebCodecs and codecs here (hw = hardware); FILE: its tracks
        inkvideo decode IN [OUT.y4m] [-s WxH]  decode (no OUT: count frames, show fps)
-       inkvideo transcode IN OUT [--codec h264|hevc|vp9|av1] [-s WxH] [--bitrate BPS] [--sw] [--no-audio]
+       inkvideo transcode IN OUT [--codec h264|hevc|vp9|av1] [-s WxH | --fit WxH] [--bitrate BPS] [--sw] [--no-audio]
        inkvideo selftest [OUT]             encode + decode 30 frames here (OUT: .mp4 or the raw stream)
 IN: .mp4/.mov (H.264/HEVC/VP9/AV1) or raw .h264/.265
 OUT of transcode: .mp4/.mov (audio of an MP4 IN copied) or raw .h264/.265
--s, --scale WxH: resize (1280x720; 1280x-1 keeps the aspect)\n`;
+-s, --scale WxH: resize (1280x720; 1280x-1 keeps the aspect)
+--fit WxH: only smaller, inside WxH, same aspect (ffmpeg's force_original_aspect_ratio=decrease)\n`;
 const enc = new TextEncoder();
 const hex2 = (n) => n.toString(16).padStart(2, '0');
 const isMp4 = (p) => /\.(mp4|mov|m4v)$/i.test(p);
@@ -273,7 +274,16 @@ async function selftest({ args, io, say, err }) {
 
 /** The options of decode and transcode, or the exit code after a complaint. `sc` is the size asked with -s: [w, h]. */
 function readOptions({ args, io, err }, trans) {
-  const opt = { codec: 'h264', bitrate: 0, hw: 'prefer-hardware', scale: null, audio: true, sc: null },
+  const opt = {
+      codec: 'h264',
+      bitrate: 0,
+      hw: 'prefer-hardware',
+      scale: null,
+      fit: null,
+      audio: true,
+      sc: null,
+      fc: null,
+    },
     pos = [];
   for (let i = 2; i < args.length; i++) {
     const a = args[i];
@@ -281,6 +291,7 @@ function readOptions({ args, io, err }, trans) {
     else if (a === '--bitrate') opt.bitrate = +args[++i];
     else if (a === '--sw') opt.hw = 'prefer-software';
     else if (a === '--scale' || a === '-s') opt.scale = args[++i] || '';
+    else if (a === '--fit') opt.fit = args[++i] || '';
     else if (a === '--no-audio' || a === '-an') opt.audio = false;
     else pos.push(a);
   }
@@ -295,6 +306,14 @@ function readOptions({ args, io, err }, trans) {
       return 2;
     }
     opt.sc = [+m[1], +m[2]];
+  }
+  if (opt.fit != null) {
+    const m = /^(\d+)[x:](\d+)$/.exec(opt.fit);
+    if (!m || +m[1] < 2 || +m[2] < 2) {
+      err('--fit WxH (e.g. 1280x1280)');
+      return 2;
+    }
+    opt.fc = [+m[1], +m[2]];
   }
   if (trans && !['h264', 'hevc', 'vp9', 'av1'].includes(opt.codec)) {
     err('--codec h264, hevc, vp9 or av1');
@@ -379,7 +398,14 @@ async function encoderSettings(opt, w, h, fps) {
 }
 
 /** The output size for pictures of sw x sh. Even sizes (4:2:0); <= 0 keeps the aspect. */
-function outputSize(sc, sw, sh) {
+function outputSize(sc, sw, sh, fc) {
+  if (fc) {
+    // WEBCODECS-VIDEO: ffmpeg's scale=w=W:h=H:force_original_aspect_ratio=decrease:force_divisible_by=2 (the Hub's Make smaller)
+    const k = Math.min(1, fc[0] / sw, fc[1] / sh),
+      w = Math.floor(sw * k),
+      h = Math.floor(sh * k);
+    return [Math.max(2, w - (w & 1)), Math.max(2, h - (h & 1))];
+  }
   if (!sc) return [sw, sh];
   const w = sc[0] > 0 ? sc[0] : Math.round((sw * sc[1]) / sh);
   const h = sc[1] > 0 ? sc[1] : Math.round((sh * sc[0]) / sw);
@@ -459,7 +485,7 @@ class Conversion {
   async begin(f) {
     this.sw = f.visibleRect ? f.visibleRect.width : f.displayWidth;
     this.sh = f.visibleRect ? f.visibleRect.height : f.displayHeight;
-    [this.w, this.h] = outputSize(this.opt.sc, this.sw, this.sh);
+    [this.w, this.h] = outputSize(this.opt.sc, this.sw, this.sh, this.opt.fc);
     if (this.opt.trans) await this.startEncoder();
     else if (this.ofd >= 0) {
       const rate = Math.round(this.fps * 1000);

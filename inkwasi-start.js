@@ -3,7 +3,7 @@
 // all but one of the module Workers that load together ("blocked by Cross-Origin-Embedder-Policy", 45 of 60 when 4 do); with import() none.
 const early = []; // what the page sent before inkwasi-worker.js listens
 self.onmessage = (e) => early.push(e);
-import('./inkwasi-worker.js?v=50').then(
+import('./inkwasi-worker.js?v=51').then(
   () => early.forEach((e) => self.onmessage(e)),
   (e) => {
     setTimeout(() => {

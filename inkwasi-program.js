@@ -1,7 +1,7 @@
 // A running program of inkwasi.js: its Linux processes, its calls, its Worker and how it ends.
 import { profEnd, profOfWorker } from './inkwasi-prof.js?v=1';
 import { reusable, runKid, runShared } from './inkwasi-run.js?v=16';
-import { runViaServiceWorker } from './inkwasi-sw.js?v=5';
+import { runViaServiceWorker } from './inkwasi-sw.js?v=6';
 
 /** A program: its main process and the forks it drives. */
 export class Program {
