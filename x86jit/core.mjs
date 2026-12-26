@@ -43,12 +43,14 @@ import {
   forkSnapshot,
   forkBytes,
   restoreFork,
-} from './x86.mjs?v=9'; // ?v= busts browser/CDN caches; bump when x86.mjs changes
+  scrubWindow,
+} from './x86.mjs?v=10'; // ?v= busts browser/CDN caches; bump when x86.mjs changes
 export {
   exportFiles,
   forkSnapshot,
   forkBytes,
   restoreFork,
+  scrubWindow,
   BASE,
   makeMachine,
   loadElf,

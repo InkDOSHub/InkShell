@@ -41,7 +41,10 @@ const srv = http
     fs.createReadStream(p).pipe(r);
   })
   .listen(PORT);
-const b = await engine.launch();
+// X86-FORK-2: Chromium's JS heap figure, exact and after a gc() (the heap row below); other browsers have none
+const b = await engine.launch(
+  engine === pw.chromium ? { args: ['--enable-precise-memory-info', '--js-flags=--expose-gc'] } : {},
+);
 const p = await b.newPage();
 p.on('pageerror', (e) => console.log('[page error]', String(e).slice(0, 160)));
 p.on('console', (m) => {
@@ -80,7 +83,7 @@ const forkMem = [];
 const forkStats = () => p.evaluate(() => ({ ...(window.__uk?.inkwasi?.fork || { n: 0 }) }));
 const diffFork = (a, b) => {
   const n = b.n - (a.n || 0),
-    o = { n, window: b.window, reused: (b.reused || 0) - (a.reused || 0) };
+    o = { n, window: b.window, reused: (b.reused || 0) - (a.reused || 0), kept: (b.kept || 0) - (a.kept || 0) };
   for (const k of ['copy', 'post', 'worker', 'start', 'wait', 'restore', 'run', 'jit'])
     o[k] = n ? ((b[k] || 0) - (a[k] || 0)) / n : 0;
   return o;
@@ -246,6 +249,38 @@ else {
   check('M5b: fork + exit + wait, 20 rounds', ft, /forkwait: 20\/20 .*\nC=0/, us ? `${us[1]} us per fork` : '');
   if (us) forkUs.x86run = +us[1];
   forkSplit = diffFork(fk0, await forkStats());
+  // X86-FORK-2: a fork child reuses the window of the last child of the same program (scrubbed): the second child
+  // must not read what the first one wrote below the stack the parent used; and the reuse must have happened
+  const z0 = await forkStats(),
+    zt = await sh('x86run /tmp/fork-x86 -z 5; echo C=$?', 300000),
+    kept = ((await forkStats()).kept || 0) - (z0.kept || 0);
+  check(
+    'FORK-2: a fork child sees nothing of the last child (stack bytes it wrote), 5 rounds',
+    kept >= 5 ? zt : `only ${kept} of 10 forks reused a window`,
+    /stale: 0 of 5 second children saw old bytes\s*\nC=0/,
+    `${kept} of 10 forks reused the last child's window`,
+  );
+  // X86-FORK-2: 50 more forks leave the page's JS heap and its Worker count as they were
+  const heapNow = () =>
+    p.evaluate(() => {
+      globalThis.gc?.();
+      return {
+        heap: performance.memory ? performance.memory.usedJSHeapSize / 1048576 : null,
+        workers: window.__uk?.inkwasi?.workers ?? -1,
+      };
+    });
+  await sh('x86run /tmp/fork-x86 -t 50 >/dev/null', 300000);
+  const h0 = await heapNow(),
+    h50 = await sh('x86run /tmp/fork-x86 -t 50; echo C=$?', 300000),
+    h1 = await heapNow(),
+    grew = h0.heap == null ? null : h1.heap - h0.heap;
+  check(
+    'FORK-2: 50 forks: page JS heap grows under 5 MB, same Worker count',
+    h0.workers >= 0 && h1.workers === h0.workers && (grew == null || grew < 5) ? h50 : 'no',
+    /forkwait: 50\/50 .*\nC=0/,
+    `heap ${grew == null ? 'n/a (no performance.memory)' : `${h0.heap.toFixed(1)} -> ${h1.heap.toFixed(1)} MB`}, ` +
+      `Workers ${h0.workers} -> ${h1.workers}`,
+  );
   // X86-FORK-POOL: the browser's memory with 0, 1 and 8 live forks
   await sleep(3000);
   forkMem.push(['0 forks, spare Worker alive', await pageMem()]);
@@ -338,7 +373,7 @@ if (forkUs.x86run)
 if (forkSplit)
   console.log(
     `where one fork goes in x86run, mean of ${forkSplit.n} forks (ms, lower = better; window = ${(forkSplit.window / 1048576).toFixed(0)} MB per fork)\n` +
-      `${forkSplit.reused} took the Worker of a fork that had ended\n` +
+      `${forkSplit.reused} took the Worker of a fork that had ended, ${forkSplit.kept} its window too\n` +
       '| step | ms |\n|---|---|\n' +
       [
         ['parent: copy of the used memory', 'copy'],

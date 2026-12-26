@@ -7,8 +7,8 @@
 // over the same SharedArrayBuffer channel as inkwasi-worker.js (x86jit/remote.mjs), so its files and terminal are
 // the guest Linux's. Messages: 'up', 'call' (a call waits), { type: 'done', code }. X86-M5: fork posts { type: 'fork', s, pid }
 // (the used memory and CPU state, x86jit forkSnapshot); the page starts the child in another of these Workers ({ fork: s }).
-import { makeMachine, loadElf, elfInterp, run, restoreFork, resetCaches } from './x86jit/core.mjs?v=9';
-import { remoteBackend } from './x86jit/remote.mjs?v=7';
+import { makeMachine, loadElf, elfInterp, run, restoreFork, resetCaches, scrubWindow } from './x86jit/core.mjs?v=10';
+import { remoteBackend } from './x86jit/remote.mjs?v=8';
 
 const node =
   typeof process !== 'undefined' && !!(process.versions && process.versions.node) && typeof self === 'undefined';
@@ -64,8 +64,45 @@ function info(bytes) {
 const epoch = () => performance.timeOrigin + performance.now(),
   loaded = epoch(); // X86-FORK-POOL: this Worker's start + module load = loaded - performance.timeOrigin
 post('up');
-// X86-FORK-POOL: a Worker the page keeps as a spare (fresh, or its fork ended) holds no window: each run makes its own machine
+// X86-FORK-POOL: a Worker the page keeps as a spare (fresh, or its fork ended); each run makes its own machine (but see kept)
 let uses = 0;
+// X86-FORK-2: the window of the last fork child that ended here ({ memory, exe }), zeroed by scrubWindow once the page
+// had its exit: only the next fork child of the same program (same exe) reuses it; any other run drops it
+let kept = null;
+// X86-M5: a fork child: its machine from the parent's snapshot, run to its end
+function runFork(m, sys, say, host) {
+  let code = 134;
+  // X86-FORK-POOL: where a fork's time goes (epoch ms), summed by the page (stats.fork)
+  const fp = { type: 'forkprof', snap: m.fork.snapMs || 0, sent: m.fork.sent || 0, born: performance.timeOrigin };
+  fp.loaded = loaded;
+  fp.recv = epoch();
+  fp.uses = ++uses;
+  let done = null;
+  try {
+    fp.kept = !!(kept && kept.exe === m.fork.exe);
+    const mach = restoreFork(m.fork, {}, fp.kept ? kept.memory : null);
+    kept = null;
+    fp.restored = epoch();
+    fp.mem = mach.u8.buffer.byteLength;
+    const remote = remoteBackend(sys, m.base, m.size, host);
+    mach.remote = remote;
+    mach.mmapFile = remote.mmapFile;
+    fp.jitMs = run(mach, { mode: 'jit', tlb: false }).jitMs;
+    code = mach.exited ?? 134;
+    done = mach;
+  } catch (e) {
+    say('x86run: ' + ((e && e.message) || e));
+  }
+  fp.end = epoch();
+  post(fp);
+  sys(231, [code]); // the page counts this child out when it sees this call (or any other end)
+  // X86-FORK-POOL: the page may keep this Worker for the next fork: no decoded code of this one is kept
+  resetCaches();
+  post({ type: 'done', code });
+  // X86-FORK-2: zeroed after the parent's wait got its answer and the page can keep this Worker (a next fork message
+  // waits for this to end), not on that fork's path
+  if (done) kept = { memory: scrubWindow(done), exe: done.exe };
+}
 onMsg((m) => {
   const ctl = new Int32Array(m.sab, 0, 8),
     f64 = new Float64Array(m.sab, 32, 7),
@@ -120,33 +157,9 @@ onMsg((m) => {
         },
       }
     : {};
+  if (m.fork) return runFork(m, sys, say, host);
   let code = 134;
-  if (m.fork) {
-    // X86-FORK-POOL: where a fork's time goes (epoch ms), summed by the page (stats.fork)
-    const fp = { type: 'forkprof', snap: m.fork.snapMs || 0, sent: m.fork.sent || 0, born: performance.timeOrigin };
-    fp.loaded = loaded;
-    fp.recv = epoch();
-    fp.uses = ++uses;
-    try {
-      const mach = restoreFork(m.fork);
-      fp.restored = epoch();
-      fp.mem = mach.u8.buffer.byteLength;
-      const remote = remoteBackend(sys, m.base, m.size, host);
-      mach.remote = remote;
-      mach.mmapFile = remote.mmapFile;
-      fp.jitMs = run(mach, { mode: 'jit', tlb: false }).jitMs;
-      code = mach.exited ?? 134;
-    } catch (e) {
-      say('x86run: ' + ((e && e.message) || e));
-    }
-    fp.end = epoch();
-    post(fp);
-    sys(231, [code]); // the page counts this child out when it sees this call (or any other end)
-    // X86-FORK-POOL: the page may keep this Worker for the next fork: no decoded code of this one is kept
-    resetCaches();
-    post({ type: 'done', code });
-    return;
-  }
+  kept = null; // not a fork: its window goes (X86-FORK-2)
   try {
     const { path, args, envs } = info(m.info);
     const mach = makeMachine({});

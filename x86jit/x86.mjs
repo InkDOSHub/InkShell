@@ -51,8 +51,15 @@ const STACK_TOP = BASE + BigInt(WIN_SIZE) - 4096n,
   STACK_SIZE = 8n << 20n;
 
 // ---------------------------------------------------------------- machine
-export function makeMachine(host = {}) {
-  const memory = new WebAssembly.Memory({ initial: (WIN + WIN_SIZE + TLB_N * 16 + PROF_SIZE) >> 16 });
+// every TLB entry = {tag M64 (no page), addend 0}: Uint32 stores, 2-3x faster than BigInt DataView stores (X86-FORK-2)
+function tlbClear(memory) {
+  const tl = new Uint32Array(memory.buffer, TLB, TLB_N * 4);
+  tl.fill(0);
+  for (let i = 0; i < tl.length; i += 4) tl[i] = tl[i + 1] = 0xffffffff;
+}
+export function makeMachine(host = {}, clean = null) {
+  // X86-FORK-2: a fork child may reuse the Memory of the last child of the same program, once scrubWindow cleaned it
+  const memory = clean || new WebAssembly.Memory({ initial: (WIN + WIN_SIZE + TLB_N * 16 + PROF_SIZE) >> 16 });
   const m = {
     memory,
     u8: new Uint8Array(memory.buffer),
@@ -70,7 +77,8 @@ export function makeMachine(host = {}) {
     umask: 0o22n,
     ops: new Map(),
   };
-  for (let i = 0; i < TLB_N; i++) m.dv.setBigUint64(TLB + i * 16, M64, true);
+  // every TLB tag = M64 (no page): Uint32 stores, 2-3x faster than BigInt DataView stores (X86-FORK-2)
+  if (!clean) tlbClear(memory);
   return m;
 }
 export const lin = (a) => {
@@ -2122,11 +2130,26 @@ export function forkSnapshot(m) {
   const cpu = m.u8.slice(0, WIN);
   return { cpu, parts, brk: m.brk, brk0: m.brk0, mmapTop: m.mmapTop, umask: m.umask, exe: m.exe };
 }
+/** X86-FORK-2: zero all that an ended fork child may have written (CPU state, [BASE, brk), every mmap and the whole
+ *  stack [mmapTop, end), its MAP_FIXED ranges, the PROF counters) and clear the TLB, so the next fork child of the same
+ *  program can reuse its Memory (restoreFork's `clean`) with nothing of this one left. Returns that Memory. */
+export function scrubWindow(m) {
+  const u = m.u8,
+    lin0 = (a) => WIN + Number(a - BASE);
+  u.fill(0, 0, WIN);
+  u.fill(0, WIN, lin0(m.brk));
+  u.fill(0, lin0(m.mmapTop), WIN + WIN_SIZE);
+  for (const [o, n] of m.fixed || []) u.fill(0, o, o + n);
+  u.fill(0, TLB + TLB_N * 16, TLB + TLB_N * 16 + PROF_SIZE);
+  tlbClear(m.memory);
+  return m.memory;
+}
 export function forkBytes(s) {
   return s.cpu.length + s.parts.reduce((n, p) => n + p.bytes.length, 0);
 }
-export function restoreFork(s, host = {}) {
-  const m = makeMachine(host);
+/** The child's machine from snapshot s; `clean` = a Memory from scrubWindow to reuse (X86-FORK-2), else a new one. */
+export function restoreFork(s, host = {}, clean = null) {
+  const m = makeMachine(host, clean);
   m.u8.set(s.cpu, 0);
   for (const p of s.parts) m.u8.set(p.bytes, p.at);
   Object.assign(m, { brk: s.brk, brk0: s.brk0, mmapTop: s.mmapTop, umask: s.umask, exe: s.exe });
@@ -2464,6 +2487,8 @@ function sysBody4(m, nr, a0, a1, a2, a3, ret, fd) {
         } catch {
           return ret(-E.ENOMEM);
         }
+        // X86-FORK-2: scrubWindow zeroes it too when it is out of [BASE, brk) and [mmapTop, end)
+        if (at < m.mmapTop && at + len > m.brk) (m.fixed ||= []).push([lin(at), Number(page(len))]);
       } else {
         at = mmapAlloc(m, len);
         if (!at) return ret(-E.ENOMEM);

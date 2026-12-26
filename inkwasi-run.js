@@ -6,7 +6,7 @@ const HDR = 128;
 export const isNode =
   typeof process !== 'undefined' && !!(process.versions && process.versions.node) && typeof window === 'undefined';
 
-const X86_WORKER_URL = new URL('./x86-worker.js?v=10', import.meta.url); // X86-M3
+const X86_WORKER_URL = new URL('./x86-worker.js?v=11', import.meta.url); // X86-M3
 let nodeWorker = null; // node:worker_threads' Worker, loaded once
 
 /** WASM-MANY: a Worker ends after this many programs. The memory of an ended program (8 MB for a small one) stays with its Worker until that
@@ -36,6 +36,7 @@ export function dropX86Spare(srv) {
   } catch {}
 }
 async function x86Worker(srv, fork = false) {
+  if (!('workers' in srv.stats)) Object.defineProperty(srv.stats, 'workers', { get: () => live.n, enumerable: true });
   let w = srv.x86Spare;
   srv.x86Spare = null;
   srv.stats.x86Spare = false;
@@ -76,6 +77,8 @@ function parkX86(srv, w, warm = false) {
   srv.x86SpareT = setTimeout(() => srv.x86Spare === w && dropX86Spare(srv), SPARE_MS);
 }
 
+// X86-FORK-2: Workers alive now (made, not yet terminated or dead), in every srv.stats.workers (the tests read it)
+const live = { n: 0 };
 /** A program Worker (inkwasi-worker.js) whose messages go to the program it runs now (w.prog). */
 async function newWorker(workerUrl) {
   let w;
@@ -100,6 +103,13 @@ async function newWorker(workerUrl) {
     };
   }
   w.prog = null;
+  live.n++;
+  const end = w.terminate.bind(w);
+  w.terminate = () => {
+    if (!w.gone) live.n--;
+    w.gone = true;
+    return end();
+  };
   return w;
 }
 
@@ -252,6 +262,7 @@ function forkProf(srv, x, t0, made, w) {
   });
   f.n++;
   if (x.uses > 1) f.reused++;
+  if (x.kept) f.kept = (f.kept || 0) + 1; // X86-FORK-2: it reused the last child's window
   f.copy += x.snap;
   f.post += x.sent ? t0 - x.sent : 0;
   f.worker += made - t0;

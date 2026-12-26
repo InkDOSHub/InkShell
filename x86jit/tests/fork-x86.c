@@ -70,7 +70,32 @@ static int hold(int n, int sec) {
   while (wait(&st) > 0) {}
   return made == n ? 0 : 1;
 }
+/* -z N: N rounds of two forks. The first child fills a 256 KB stack buffer (deep below the stack the parent used) with a
+ * marker and exits; the second child, at the same depth, reads that buffer before writing it: none of the first child's
+ * bytes may be there (X86-FORK-2: a fork child that reuses the last child's window must see nothing of it). Stack, not
+ * mmap or brk: those zero what they hand out, the stack below sp is never handed out. */
+#define DEEP (256 << 10)
+static __attribute__((noinline)) int deep(int write) {
+  volatile unsigned char b[DEEP];
+  int seen = 0;
+  if (write) for (int j = 0; j < DEEP; j++) b[j] = 0xa5;
+  else for (int j = 0; j < DEEP; j += 61) seen += b[j] == 0xa5;
+  return seen;
+}
+static int stale(int n) {
+  int bad = 0, st;
+  for (int i = 0; i < n; i++)
+    for (int k = 0; k < 2; k++) {
+      pid_t p = fork();
+      if (p == 0) _exit(deep(k == 0) ? 1 : 0);
+      waitpid(p, &st, 0);
+      if (k == 1 && (!WIFEXITED(st) || WEXITSTATUS(st))) bad++;
+    }
+  printf("stale: %d of %d second children saw old bytes\n", bad, n);
+  return bad ? 1 : 0;
+}
 int main(int argc, char **argv) {
+  if (argc > 2 && !strcmp(argv[1], "-z")) return stale(atoi(argv[2]));
   if (argc > 3 && !strcmp(argv[1], "-h")) return hold(atoi(argv[2]), atoi(argv[3]));
   if (argc > 1 && !strcmp(argv[1], "-k")) return killed();
   if (argc > 2 && !strcmp(argv[1], "-t")) return timed(atoi(argv[2]));

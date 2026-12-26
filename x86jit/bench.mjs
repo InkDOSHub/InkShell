@@ -1,7 +1,7 @@
 // M1 bench, shared by Node (bench-node.mjs) and the browser page (page.html).
 // For each test: interpreter on N=1e7, JIT flat and JIT TLB on N=1e7 and N=1e9.
 // Guest instruction counts come from the interpreter (exact on 1e3 and 1e7, linear for 1e9).
-import { makeMachine, loadElf, run, regsOf, resetCaches } from './core.mjs?v=9';
+import { makeMachine, loadElf, run, regsOf, resetCaches } from './core.mjs?v=10';
 export const TESTS = ['sum_reg', 'sum_mem', 'sum_call'];
 const MASK = 0x8d5; // CF PF AF ZF SF OF
 
