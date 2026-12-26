@@ -8,6 +8,7 @@
 //   W-direct our CI Worker (wisp-ci) -> dl-cdn.alpinelinux.org (Fastly, the Worker's own connect()), HTTP, ~25 MB apk
 //   W-cf     our CI Worker -> www.cloudflare.com (Cloudflare-hosted: the Worker's public-relay fallback), HTTPS home page;
 //            asks ?legs=1, so a Worker with NET-CF says which public relay served it
+//   W-cf-big our CI Worker -> speed.cloudflare.com, the same 20 MB (needs speed.cloudflare.com in wisp-ci's ONLY_HOSTS)
 // usage: node tests/net-cf.mjs   (REPS=5, CAP=90 seconds per row)
 import WebSocket from 'ws';
 import tls from 'node:tls';
@@ -207,6 +208,17 @@ const LEGS = [
     want: 0,
     origin: 'http://localhost',
   },
+  {
+    // the same 20 MB as P-anura, through our Worker's fallback; refused (CLOSE 0x48) until wisp-ci's ONLY_HOSTS lists speed.cloudflare.com
+    name: 'W-cf-big',
+    relay: async () => (await ciUrl()) + '&legs=1',
+    host: 'speed.cloudflare.com',
+    port: 443,
+    tls: true,
+    path: '/__down?bytes=' + CF_BYTES,
+    want: CF_BYTES,
+    origin: 'http://localhost',
+  },
 ];
 const LEGS_NAME = ['-', 'direct', 'anura', 'mercurywork'];
 // NET-CF (owner 26/12): of the streams that went to a public relay, the share on anura; 90% or more wanted while anura is up
@@ -256,7 +268,7 @@ for (const l of LEGS) {
     `${ok.length === rs.length ? 'OK  ' : 'INFO'} ${l.name} (${l.host}): ${ok.length}/${rs.length} done;` +
       ` MB/s ${speeds.map((x) => f(x)).join(' / ')} (median ${f(med(speeds))}); below 1 MB/s: ${speeds.filter((x) => x < 1).length};` +
       ` first byte ms median ${f(med(ok.map((r) => r.ttfb)), 0)}; bytes ${ok.map((r) => r.bytes).join('/')}` +
-      (l.name === 'W-cf'
+      (l.name.startsWith('W-cf')
         ? `; leg ${rs.map((r) => LEGS_NAME[r.leg || 0]).join('/')} (- = the deployed Worker does not tell yet); ${anuraShare(rs)}`
         : '') +
       (ok.length < rs.length
