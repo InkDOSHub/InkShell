@@ -177,15 +177,30 @@ if (put.some((x) => x[0] === '/tmp/7zz')) {
   }
   console.log('X86-GLIBC 7zz PT_INTERP:', interp);
   const hops = await sh(
-    `R=/usr/x86_64-alpine; for f in $R${interp} $R/lib/ld-linux-x86-64.so.2 $R/lib/ld-musl-x86_64.so.1 $R/lib/libgcompat.so.0 $R/lib/libc.so.6; do ` +
-      `echo "HOP $f -> $(readlink $f 2>/dev/null || echo '(file)') size=$(stat -L -c %s $f 2>/dev/null || echo missing) ` +
-      `execve-str=$(grep -c execve $f 2>/dev/null) musl-str=$(grep -c ld-musl $f 2>/dev/null)"; done; ls -l $R/lib64 /lib64 2>&1 | head; ` +
-      `ls -l /lib/ld-musl-x86_64.so.1 2>&1; strings -n 6 $R/lib/ld-linux-x86-64.so.2 2>/dev/null | grep -i 'ld-musl\|preload\|execve\|gcompat' | head`,
+    `R=/usr/x86_64-alpine; for f in $R${interp} $R/lib/ld-musl-x86_64.so.1 $R/lib/libgcompat.so.0; do ` +
+      `echo "HOP $f -> $(readlink $f 2>/dev/null || echo '(file)') size=$(stat -L -c %s $f 2>/dev/null || echo missing)"; done; ` +
+      'ls -l /lib/ld-musl-x86_64.so.1 2>&1',
     60000,
   );
   console.log('X86-GLIBC hops:\n' + (hops || 'hang'));
-  const s = await sh('x86run /tmp/7zz i | head -3; echo C=$?', 300000);
-  glibc = /7-Zip \(z\)[\s\S]*C=0/.test(s || '') ? 'yes' : `NO: ${t(s).slice(-160)}`;
+  const [s, iS] = await timed('x86run /tmp/7zz i | head -3; echo C=$?', 300000);
+  glibc = /7-Zip \(z\)[\s\S]*C=0/.test(s || '') ? `yes (${iS} s)` : `NO: ${t(s).slice(-160)}`;
+  check('7zz (glibc, through gcompat) i from the default sysroot', s, /7-Zip \(z\)[\s\S]*C=0/, `${iS} s`);
+  // a/x round trip: what comes out is byte-equal to what went in (text, 1 MB of random bytes, an empty file, a subfolder)
+  const [rt, rtS] = await timed(
+    'rm -rf /tmp/g && mkdir -p /tmp/g/in/sub /tmp/g/out && cd /tmp/g/in && seq 1 20000 > a.txt && ' +
+      'head -c 1048576 /dev/urandom > sub/r.bin && : > e && ' +
+      'x86run /tmp/7zz a -bd -mmt1 /tmp/g/t.7z . > /tmp/g/a.log; echo A=$?; ' +
+      'x86run /tmp/7zz x -bd -mmt1 -o/tmp/g/out /tmp/g/t.7z > /tmp/g/x.log; echo X=$?; ' +
+      'cd /tmp/g && diff -r in out && echo SAME=yes; ls -l t.7z | awk \'{print "SIZE=" $5}\'; cd /tmp',
+    600000,
+  );
+  check(
+    '7zz (glibc) a + x: files byte-equal to the originals',
+    rt,
+    /A=0[\s\S]*X=0[\s\S]*SAME=yes/,
+    `${rtS} s; ${t(rt).match(/SIZE=\d+/)?.[0]}`,
+  );
 }
 // second run: nothing to do, nothing written (no file in the sysroot newer than the stamp)
 const [again, againS] = await timed(
@@ -202,7 +217,7 @@ check(
   ),
   /Offline\?[\s\S]*removed the unfinished[\s\S]*C=1\s*\nL=done/,
 );
-await sh(`${S}rm -rf /usr/x86_64-alpine /tmp/stamp /tmp/hello-dyn /tmp/7zz /tmp/7zzs`, 120000);
+await sh(`${S}rm -rf /usr/x86_64-alpine /tmp/stamp /tmp/hello-dyn /tmp/7zz /tmp/7zzs /tmp/g`, 120000);
 console.log(
   `\n=== SUMMARY ===\n${process.env.BROWSER || 'chromium'}: X86-ROOT-SETUP, x86setup for x86run's sysroot\n| check | ok | note |\n|---|---|---|`,
 );
@@ -219,7 +234,7 @@ console.log(
 console.log(
   `\nwhat x86setup installed (from apk's list; MB installed, lower = better)\n| package | license | MB |\n|---|---|---|\n${pkgs.join('\n')}`,
 );
-console.log(`glibc-built 7zz through gcompat (extra, not a gate): ${glibc}`);
+console.log(`glibc-built 7zz through gcompat: ${glibc}`);
 console.log(fails.length ? 'FAIL: ' + fails.join(' / ') : 'OK');
 await b.close();
 srv.close();

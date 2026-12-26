@@ -147,7 +147,18 @@ onMsg((m) => {
       }
       // the shell's LD_PRELOAD names aarch64 libraries (libkwfast.so): x86-64 ld-musl cannot load them.
       // X86_LD_PRELOAD, if set, is the x86-64 program's own LD_PRELOAD.
-      setEnv(envs, 'LD_PRELOAD', env.X86_LD_PRELOAD);
+      let pre = env.X86_LD_PRELOAD;
+      // X86-GLIBC: a glibc-built program's loader in the sysroot is gcompat's, a small program that execve's the absolute
+      // /lib/ld-musl-x86_64.so.1 with libgcompat preloaded; from here that path is the guest's (aarch64) /lib: ENOENT. Do what it
+      // does, inside the sysroot: ld-musl is the interpreter and libgcompat (libc.so.6 and friends link to it) is preloaded.
+      const gc = `${root}/lib/libgcompat.so.0`,
+        musl =
+          interp && /\/ld-linux[\w.-]*\.so\.\d$/.test(want) ? remote.readFile(`${root}/lib/ld-musl-x86_64.so.1`) : null;
+      if (musl instanceof Uint8Array && remote.readFile(gc) instanceof Uint8Array) {
+        interp = musl;
+        pre = pre ? `${gc}:${pre}` : gc;
+      }
+      setEnv(envs, 'LD_PRELOAD', pre);
       const fix =
         root === '/usr/x86_64-alpine' ? 'run x86setup to set it up' : `run X86_ROOT=${root} x86setup to set it up`;
       if (!interp) throw new Error(`dynamic ELF needs ${want}: not in ${root} ($X86_ROOT) nor in /; ${fix}`);
