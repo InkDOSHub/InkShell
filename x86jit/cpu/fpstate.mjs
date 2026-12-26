@@ -4,8 +4,9 @@
 // MIT, clean room: written from the public Intel/AMD manuals (Intel SDM vol. 2 CMPPS/CMPSD, FXSAVE table 3-53).
 
 import { XMM } from './consts.mjs?v=1';
-import { iAddr, mset, xget, xset } from './interp.mjs?v=3';
+import { iAddr, mset, xget, xset } from './interp.mjs?v=4';
 import { lin } from './machine.mjs?v=1';
+import { fxrstorX87, fxsaveX87 } from './x87.mjs?v=1';
 
 export const MXCSR = 200; // q[25] of the CPU state (jit/region.mjs JCOUNT is q[24])
 // MXCSR is kept XOR its reset value 0x1f80 (all exceptions masked, round to nearest): loadElf zeroes the CPU state at
@@ -69,15 +70,15 @@ function cmpf(m, I) {
   xset(m, I.d, d);
 }
 
-// The 512-byte FXSAVE area, 64-bit layout (REX.W changes only how FIP/FDP are stored, both zero here): FCW 0x37f and
-// an empty x87 stack (no x87 here), MXCSR at 24, MXCSR_MASK at 28, xmm0..15 at 160. Bytes 416..511 are not written:
+// The 512-byte FXSAVE area, 64-bit layout (REX.W changes only how FIP/FDP are stored, both zero here): the x87 state
+// from cpu/x87.mjs (FCW, FSW, abridged tag, ST0..7 at 32), MXCSR at 24, MXCSR_MASK at 28, xmm0..15 at 160. Bytes 416..511 are not written:
 // 464..511 belong to software. glibc's lazy-binding trampoline (_dl_runtime_resolve_fxsave) saves and restores the
 // vector registers this way, so dynamic programs built with -z lazy need it.
 function fxsave(m, a) {
   const l = lin(a);
   lin(a + 415n);
   m.u8.fill(0, l, l + 160);
-  m.dv.setUint16(l, 0x37f, true);
+  fxsaveX87(m, l);
   m.dv.setUint32(l + 24, mxcsr(m), true);
   m.dv.setUint32(l + 28, MX_MASK, true);
   m.u8.copyWithin(l + 160, XMM, XMM + 256);
@@ -87,4 +88,5 @@ function fxrstor(m, a) {
   lin(a + 415n);
   setMxcsr(m, m.dv.getUint32(l + 24, true));
   m.u8.copyWithin(XMM, l + 160, l + 416);
+  fxrstorX87(m, l);
 }

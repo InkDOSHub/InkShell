@@ -66,8 +66,10 @@ const BUILDS = [
   ['ssecmp', 'gcc', 'ssecmp.c', ['-static', '-no-pie']],
   ['fxsave', 'gcc', 'fxsave.c', ['-static', '-no-pie']],
   ['cpp-dyn', 'g++', 'cpp.cc', []],
+  ['x87', 'gcc', 'x87.c', ['-pthread'], ['-lm']],
 ];
-for (const [name, cc, file, flags] of BUILDS) sh(cc, ['-O2', ...flags, '-o', B + '/' + name, src + file]);
+for (const [name, cc, file, flags, libs = []] of BUILDS)
+  sh(cc, ['-O2', ...flags, '-o', B + '/' + name, src + file, ...libs]);
 
 const BBSH = 'x=; for i in 1 2 3 4 5; do x=$x$i; done; echo $x $((6*7)) ${#x}; set -- a b c; echo $# "$2"';
 const ROWS = [
@@ -78,6 +80,9 @@ const ROWS = [
   ['ssecmp', 'cmpss/cmpsd/cmpps/cmppd, all predicates, NaN/inf/-0', B + '/ssecmp', []],
   ['fxsave', 'fxsave/fxrstor + ldmxcsr/stmxcsr round-trip', B + '/fxsave', []],
   ['cpp-dyn', 'C++ dynamic: iostream, map, exceptions', B + '/cpp-dyn', []],
+  ['x87-ld', 'long double: strtold, %Lf, libm *l, fenv, conversions (x87)', B + '/x87', ['ld']],
+  ['x87-copy', 'fldt/fstpt copies and fldpi stay exact (80-bit)', B + '/x87', ['copy']],
+  ['x87-threads', 'two threads, each its own x87 rounding mode', B + '/x87', ['threads']],
   // builtins only: run-node has no fork/exec backend (pipes and spawn run through the Worker's, tested by x86-m3)
   ['busybox', 'busybox 1.35.0 static musl: sh builtins, loops, arithmetic', W + '/busybox', ['sh', '-c', BBSH]],
 ];
