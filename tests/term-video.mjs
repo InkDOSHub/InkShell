@@ -82,10 +82,12 @@ try {
   const door = /WebCodecs \(hardware\) via inkvideo/.test(h.out);
   check(/rc=0/.test(h.out) && door && fh >= FRAMES - 2 && /audio mp4a/.test(h.out) && sz.length === 2 && sz[1] < sz[0],
     `Hub Make smaller via the front door: rc=0, 1280x720 ${fh}/${FRAMES} frames, audio kept, ${sz[0]} -> ${sz[1]} bytes, ${h.s.toFixed(1)} s`);
-  const o = await run(`INKVIDEO=0 ${HUB} -t 1 /tmp/o.mp4 2>/tmp/e; echo rc=$?; tail -n 1 /tmp/e`, 600000);
+  // only the real ffmpeg prints these (catalog 5.1.9 has no x264, so it stops at -preset); the door prints a WebCodecs line
+  const realSays = (t) => !/WebCodecs/.test(t) && /rc=[1-9]/.test(t) && /Unrecognized option 'preset'|Unknown encoder 'libx264'/.test(t);
+  const o = await run(`INKVIDEO=0 ${HUB} -t 1 /tmp/o.mp4 2>/tmp/e; echo rc=$?; tail -n 3 /tmp/e`, 600000);
   console.log(o.out);
   const today = o.out.trim().split('\n').slice(0, 2).join(' ').slice(0, 90);
-  check(!/WebCodecs/.test(o.out) && /libx264/.test(o.out) && /rc=[1-9]/.test(o.out), `INKVIDEO=0: the real ffmpeg runs it (today: ${today})`);
+  check(realSays(o.out), `INKVIDEO=0: the real ffmpeg runs it (today: ${today})`);
 } catch (e) { err = String(e).slice(0, 300); }
 const ok = !err && checks.length >= 5 && checks.every((c) => c.ok);
 const sum = ['=== SUMMARY ===', `${ok ? 'OK  ' : 'FAIL'} TERM-VIDEO ${TAG} ${SEC} s clip`, ...checks.map((c) => `${c.ok ? 'OK  ' : 'FAIL'} ${c.what}`), ...(err ? ['FAIL error: ' + err] : [])].join('\n');

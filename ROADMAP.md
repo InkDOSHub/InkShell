@@ -84,6 +84,7 @@ Short on purpose (owner 14/12: simplify). Every finished item, all old queues, p
 | SOAK-SAFARI-MEM | Safari tab memory under use (notes on branch `claude/soak-bisect-1798108964`, `docs/SOAK-SAFARI-MEM.md`): mostly garbage WebKit collects late. iPad `roomtest` 25/12 (bigger is better): fresh page 2560 and 2432 MB, after 20,000 console lines 2432 MB, so no measurable loss; no engine change for now (one earlier 1792 MB reading on a used page is treated as an outlier) | parked: revisit only if tabs close in real use |
 | ASH-LINE | a typed line over ~2 KB is lost by the console shell's line editor (BusyBox ash, same as Alpine); the tty passes 3001 characters to `wc -c`, dash and `bash --noediting` take it | no engine bug; known limit |
 | R1-RELAY-TEST | done: the test was stale, not the relays. Since BOOT-4G the page waits 1.2 s for our relay, so in CI the guest went through anura or mercurywork while the test said "via the CI Worker". Now the page waits, the public relays are local stand-ins, and 0 streams may reach them | done |
+| NET-CF | done (#977, deployed 26/12): the relay Worker sends Cloudflare hosts through anura instead of mercurywork. CI net-cf on main (run 51953962839): anura 5/5 (100%, goal 90%), 20 MB via the relay 14.4 MB/s median (bigger is better; mercurywork was 0.66). iPad: 5 x 20 MB in 1.7-4.0 s (was up to 41 s). Network front closed | done |
 
 ### Memory room (ROOMTEST / ROOM-LAB, 16/12)
 `roomtest` = memory the tab can still take before Safari closes it (bigger is better); the page's own use = tab limit - room.
