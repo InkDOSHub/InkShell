@@ -61,7 +61,10 @@ An outside review scored the product 6.8/10: strong engine, weak on sustainabili
 | PATHS-DOC | one page: when a command runs as catalog WebAssembly, as an Alpine package on JIT2, or on x86jit, and how to tell which | after X86-TIDY |
 | USER-EXPECT | one plain page for users: what works well, what does not, why Safari can close the tab, what to keep in Export | before 1.0 |
 | PROC-SLIM | GERENTE + MANAGERS shrink to one short "how to work here" page any dev or agent can follow; done rows leave this file for `docs/history/` | before 1.0 |
+| CI-PIPES | no CI step may hide a test's exit code behind a pipe (`cmd \| tail`, no `pipefail`). Survey 26/12 (112 workflows, 74 piped test lines): every one checks its log afterwards (`grep -q 'RESULT OK'`, `PIPESTATUS`, `! grep ERR`) except `x86-m3.yml` run-insn, fixed in #992 with red/green proof. New workflows: check the log or use `shell: bash` | done, standing rule |
 | CLAIMS | public text states facts anyone can repeat ("runs with a JIT", measured numbers, the command), never comparisons that age ("the App Store does not have this") | standing rule |
+
+x86 scope (owner 26/12): programs and games are 64-bit only for now; 32-bit (easier) comes later.
 
 Not taken: aggressive marketing and long onboarding tours. Already done: SESSION-OFF (#972, the audit read an older ROADMAP). Open the project to outside contributors or keep it personal: owner decision.
 
