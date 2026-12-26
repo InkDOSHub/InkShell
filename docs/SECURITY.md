@@ -15,7 +15,7 @@ The first full review was SEC1 (2026-12-03, 13 findings); this one re-checks tho
 Inside InkShell (it reads, changes nothing):
 
 ```sh
-curl -sLo seccheck https://raw.githubusercontent.com/InkDOSHub/InkShell/main/bench/seccheck.sh; sh seccheck
+curl -sLo seccheck https://raw.githubusercontent.com/Inkterminal/InkShell/main/bench/seccheck.sh; sh seccheck
 ```
 
 It looks where a backdoor would hide and ends with `SECCHECK v1 ...: N WARN, M OK`:
@@ -103,11 +103,11 @@ git log -p main -- . ':!vendor' ':!*.wasm' ':!*.tar' | grep -nE "(ghp_|github_pa
 | 2 | low | **BOOT-TRACE kept the last lines of the screen** (first ~90 s after a start) in the browser's localStorage and never deleted it. | Something printed right after a start stayed in this browser's storage of the site. | **fixed (build 338):** the trace is deleted when a start reaches the prompt (and an old one at the next load); kept only for a start that failed; `tests/term-open.mjs` checks it |
 | 3 | info | `inkmenu` downloads and runs the InkDOS Hub menu (Python) from `hub.inkdos.workers.dev` over HTTPS when you type it. | Same trust as the page itself (same site and owner). | none (documented) |
 | 4 | info | If our relay is unreachable, the backup relays are third-party (`anura.pro`, `mercurywork.shop`). Connections to Cloudflare-hosted hosts always go through one of them, also with our relay (a Worker cannot reach those hosts). | They see which hosts the Linux connects to and how much; HTTPS stays encrypted end to end; plain `http://` is readable by them. | choose "Off" or a relay of your own in Settings for sensitive work |
-| 5 | info | InkShell shares its web origin with the other InkDOS Hub apps (SEC1 finding 4, ROADMAP SEC6). | A bug in another Hub app could read InkShell's browser storage. | SEC6: InkShell on its own origin (after the beta) |
+| 5 | info | InkShell shares its web origin with the other InkDOS Hub apps (SEC1 finding 4, ROADMAP SEC6). | A bug in another Hub app could read InkShell's browser storage. | **fixed** 26/12/2026 (SEC6): own origin `inkterminal.github.io`; relay ORIGINS and Turnstile updated |
 
 Findings 1 and 2 were fixed as security repairs of the frozen beta (owner's OK, 13/12; PR #562).
 
 ## Reporting a problem
 
-Open an issue at <https://github.com/InkDOSHub/InkShell/issues>. For something that should not be public yet, use GitHub's private
+Open an issue at <https://github.com/Inkterminal/InkShell/issues>. For something that should not be public yet, use GitHub's private
 vulnerability report (Security tab ▸ Report a vulnerability) if it is enabled, or open an issue that only asks for a contact.
