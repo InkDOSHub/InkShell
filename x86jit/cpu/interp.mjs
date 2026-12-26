@@ -17,11 +17,12 @@ import {
   MASK,
   XMM,
 } from './consts.mjs?v=1';
-import { decode } from './decode.mjs?v=1';
+import { decode } from './decode.mjs?v=2';
 import { cond, rflags, setExpl, setFlags, szp } from './flags.mjs?v=1';
 import { lin } from './machine.mjs?v=1';
-import { sse } from './sse.mjs?v=1';
-import { doSyscall } from '../os/syscalls.mjs?v=1';
+import { sse } from './sse.mjs?v=2';
+import { fpstate } from './fpstate.mjs?v=1';
+import { doSyscall } from '../os/syscalls.mjs?v=2';
 
 // ---------------------------------------------------------------- interpreter
 const icache = new Map();
@@ -448,11 +449,13 @@ function step4(m, I) {
       return;
     case 'nop':
     case 'cld':
+      return;
+    case 'cmpf':
     case 'ldmxcsr':
-      return;
     case 'stmxcsr':
-      mset(m, iAddr(m, I.d), 4, 0x1f80n);
-      return;
+    case 'fxsave':
+    case 'fxrstor':
+      return fpstate(m, I);
     case 'jcc':
       if (cond(I.cc, rflags(m))) q[16] = I.target;
       return 'ok';

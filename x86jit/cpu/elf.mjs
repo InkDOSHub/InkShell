@@ -4,7 +4,7 @@
 
 import { BASE, STACK_TOP, XMM } from './consts.mjs?v=1';
 import { lin, page } from './machine.mjs?v=1';
-import { mmapAlloc } from '../os/syscalls.mjs?v=1';
+import { mmapAlloc } from '../os/syscalls.mjs?v=2';
 
 // ELF64 loader: static ET_EXEC, or PIE/dynamic (ET_DYN at BASE, PT_INTERP: the interpreter's bytes in `interp`,
 // loaded below the stack like an mmap, X86-M4). Copies PT_LOAD, zeroes BSS, builds the stack (argv, envp, auxv; rsp 16-byte aligned).

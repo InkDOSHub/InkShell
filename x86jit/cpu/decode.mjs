@@ -343,6 +343,8 @@ const SSE66 = {
   0xf4: 'pmuludq',
   0xe4: 'pmulhuw',
   0xf6: 'psadbw',
+  0x14: 'punpcklqdq', // unpcklpd: 64-bit lanes (without 66, unpcklps is punpckldq: SSEPS)
+  0x15: 'punpckhqdq', // unpckhpd
 };
 const SSEPS = { 0x57: 'pxor', 0x54: 'pand', 0x55: 'pandn', 0x56: 'por', 0x14: 'punpckldq', 0x15: 'punpckhdq' }; // integer-equivalent bit ops on ps/pd
 
@@ -598,12 +600,23 @@ function decode0fC(I, rd, modrm, w, p66, rep, imm, c, badc, xx) {
     xx();
     I.op = 'sse';
     I.sop = { 0x54: 'pand', 0x55: 'pandn', 0x56: 'por', 0x57: 'pxor' }[c];
+  } else if (c === 0xc2) {
+    // cmpps (none), cmppd (66), cmpss (f3), cmpsd (f2): xmm, xmm/m, imm8 predicate (cpu/fpstate.mjs)
+    xx();
+    I.op = 'cmpf';
+    I.sz = p66 || rep === 0xf2 ? 8 : 4;
+    I.scalar = !!rep;
+    I.s2 = imm(BigInt(rd()));
   } else if (c === 0xae) {
+    // group 15: fences (register forms 5..7) are nops, clflush (/7 m) too; the memory forms save or load SSE state
     const x = modrm(false);
     const n = x.reg & 7;
     if (n >= 5 && !(x.rm.k === 'm')) I.op = 'nop';
-    else if (n === 7 || n === 2 || n === 3) {
-      I.op = n === 7 ? 'nop' : n === 2 ? 'ldmxcsr' : 'stmxcsr';
+    else if (x.rm.k === 'm' && n <= 3 && !rep && !p66) {
+      I.op = ['fxsave', 'fxrstor', 'ldmxcsr', 'stmxcsr'][n];
+      I.d = x.rm;
+    } else if (n === 7) {
+      I.op = 'nop';
       I.d = x.rm;
     } else badc();
   } else badc();
