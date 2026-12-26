@@ -80,6 +80,12 @@ const browser = await (WK ? pw.webkit : pw.chromium).launch();
 const rows = [];
 try {
   const p = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+  // the program's Worker marks (wasi.js, ?wasiprof=1): ms from the start message to each phase, one console line per program
+  const marks = [];
+  p.on('console', (m) => {
+    const x = /^\[inkwasi\] \S*shx: (.*\binst [\d.]+.*)$/.exec(m.text());
+    if (x) marks.push(x[1]);
+  });
   await p.goto(`http://localhost:${PORT}/index.html?engine=unkernel&net=0&swap=0&data=0&wasiprof=1`);
   await p.waitForFunction(() => !!w && bootTail === null && window.__uk?.vm && window.__uk.wasi !== 'starting', null, {
     timeout: 240000,
@@ -158,6 +164,19 @@ try {
     lines.push('INFO ' + msg);
   }
   await guest('echo 2 > /proc/sys/kernel/randomize_va_space');
+  // SHORT-PROGS step 2: inside the Worker, from its start message (ms; steady part: the first 20 skipped)
+  const acc = {},
+    seen = {};
+  for (const l of marks.slice(20))
+    for (const [, k, v] of l.matchAll(/(get|deliver|fresh|idle|mod:\w+|imports|inst|rm0|setup|exit|ran) ([\d.]+)/g)) {
+      acc[k] = (acc[k] || 0) + +v;
+      seen[k] = (seen[k] || 0) + 1;
+    }
+  const split = Object.keys(acc)
+    .map((k) => `${k} ${(acc[k] / seen[k]).toFixed(2)} (${seen[k]})`)
+    .join(' | ');
+  console.log('Worker marks: ' + split);
+  lines.push(`INFO Worker marks, ms from its start message (n programs): ${split}`);
   const prof = (await screen()).split('\n').filter((l) => /wasiprof/.test(l));
   console.log('---- wasiprof lines ----\n' + prof.join('\n'));
   lines.push(...prof.slice(-2).map((l) => 'INFO ' + l.trim()));
