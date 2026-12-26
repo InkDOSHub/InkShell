@@ -238,3 +238,10 @@ A lap: write 200 MB in ~, sha256sum it (BusyBox and WebAssembly), `memtest` 90% 
   107 MB) in 51 s in Chromium through the CI relay [CI-Chromium, steamsetup]. A second `steamsetup` writes nothing;
   `steamsetup --remove` takes it away (not `~/Steam`, steamcmd's own login and games). It stops if Alpine's aarch64
   `gcompat` holds `/lib/ld-linux-aarch64.so.1`. steamcmd's first run updates itself to ~200 MB.
+- Added 26/12 (X86-THREADS): x86 programs under `x86run` can start threads (`pthread_create`, musl static and glibc 2.34+
+  dynamic; glibc's `clone3` gets ENOSYS and falls back to `clone`). The threads take turns in the program's one Worker (green
+  threads, a switch at a futex wait, `sched_yield`, `nanosleep` or every 4 ms), so `7zz -mmt2` gives the same archive as on Linux
+  but no more speed than `-mmt1`. A thread blocked in a slow host call (a `read` of the terminal, a network wait) stops all
+  threads of that program until it returns. A program whose threads all wait on each other ends with one line,
+  `x86run: deadlock: all N threads wait on a futex (tids ...)`, and exit code 1, where Linux would hang. Real parallel threads
+  (Workers on shared memory, Plan B): later, with data [Node, x86jit/tests/remote-node.mjs].

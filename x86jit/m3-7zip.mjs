@@ -109,6 +109,8 @@ execFileSync('sh', ['-c', IN], { cwd: nd, env: { TZ: 'UTC', PATH: '/usr/bin:/bin
 const md5 = (s) => execFileSync('md5sum', { input: s }).toString().split(' ')[0];
 const natI = md5(nat(['i']).split('\n').slice(4).join('\n'));
 nat(['a', '-mmt1', 't.7z', 'in.txt']);
+nat(['a', '-mmt2', 't2.7z', 'in.txt']); // X86-THREADS: 2 threads (green threads in x86run) give the same bytes
+const natA2 = md5(fs.readFileSync(path.join(nd, 't2.7z')));
 const natA = md5(fs.readFileSync(path.join(nd, 't.7z'))),
   natIn = md5(fs.readFileSync(path.join(nd, 'in.txt')));
 const rating = (s) => s && (s.match(/Tot:\s+\d+\s+\d+\s+(\d+)/) || [])[1];
@@ -154,6 +156,21 @@ check('x: native archive, exit 0', x, /C=0\s/);
 check('x: extracted bytes = input', x, md5re(natIn));
 const t = await sh('cd /tmp/7a && x86run /tmp/7zzs t t.7z | grep -c "Everything is Ok" | sed "s/^/T=/"; cd /', 600000);
 check('t: own archive tests OK', t, /T=1\s/);
+// X86-THREADS: -mmt2 runs 7-Zip's 2 worker threads as green threads: same archive as native -mmt2, same extracted bytes
+const a2 = await sh(
+  'cd /tmp/7a && rm -f t2.7z && x86run /tmp/7zzs a -mmt2 t2.7z in.txt > a2.out; echo C=$?; md5sum t2.7z | sed "s/^/M=/"; cd /',
+  600000,
+);
+check('a -mmt2: archive byte-equal to native -mmt2', a2, new RegExp(`C=0\\s+M=${natA2}\\b`));
+const x2 = await sh(
+  'cd /tmp/7n && rm -rf out2 && x86run /tmp/7zzs x -mmt2 -y -oout2 t.7z > x2.out; echo C=$?; md5sum out2/in.txt | sed "s/^/M=/"; cd /',
+  600000,
+);
+check('x -mmt2: extracted bytes = input', x2, new RegExp(`C=0\\s+M=${natIn}\\b`));
+const B2 = ['b', '1', '-mmt2', '-md18'],
+  bJ2 = await sh(`x86run /tmp/7zzs ${B2.join(' ')} 2>&1 | tail -4`, 1500000),
+  rJ2 = rating(bJ2);
+check('b -mmt2: x86run rating (2 green threads share one Worker)', bJ2, /Tot:\s+\d+\s+\d+\s+\d+/, rJ2 ? `${rJ2}` : '');
 const bJ = await sh(`x86run /tmp/7zzs ${B.join(' ')} 2>&1 | tail -4`, 1500000),
   rJ = rating(bJ);
 check('b: x86run rating', bJ, /Tot:\s+\d+\s+\d+\s+\d+/, rJ ? `${rJ}` : '');
@@ -177,6 +194,9 @@ console.log(
   `7zzs ${B.join(' ')}: total rating (MIPS, higher = better)\n| path | rating |\n|---|---|\n` +
     `| x86run (x86jit) | ${rJ ?? 'none'}${pct(rJ)} |\n| qemu-x86_64 in the guest | ${rQ ?? 'none'}${pct(rQ)} |\n` +
     `| native on the runner | ${natB} |\n| x86run / qemu | ${rJ && rQ ? (rJ / rQ).toFixed(2) + 'x' : 'none'} |`,
+);
+console.log(
+  `7zzs ${B2.join(' ')}: x86run rating ${rJ2 ?? 'none'} (threads take turns in one Worker: about the -mmt1 rating)`,
 );
 console.log(fails.length ? 'FAIL: ' + fails.join(' / ') : 'OK');
 await b.close();

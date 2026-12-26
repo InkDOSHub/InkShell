@@ -5,21 +5,22 @@
 
 import { RNAMES } from './cpu/consts.mjs?v=1';
 import { rflags } from './cpu/flags.mjs?v=1';
-import { getIns, interpBlock } from './cpu/interp.mjs?v=1';
+import { getIns, interpBlock } from './cpu/interp.mjs?v=2';
 import { jitable, setM1Only } from './jit/ops.mjs?v=1';
-import { compileRegion, setCountJit } from './jit/region.mjs?v=1';
-import { doSyscall } from './os/syscalls.mjs?v=1';
+import { compileRegion, setCountJit } from './jit/region.mjs?v=2';
+import { doSyscall, sayErr } from './os/syscalls.mjs?v=2';
+import { preempt } from './os/threads.mjs?v=1';
 export { exportFiles } from './os/files.mjs?v=1';
 export { forkSnapshot, forkBytes, restoreFork } from './os/fork.mjs?v=1';
 export { BASE } from './cpu/consts.mjs?v=1';
 export { makeMachine } from './cpu/machine.mjs?v=1';
-export { loadElf, elfInterp } from './cpu/elf.mjs?v=1';
+export { loadElf, elfInterp } from './cpu/elf.mjs?v=2';
 export { decode } from './cpu/decode.mjs?v=1';
-export { resetCaches, interpBlock } from './cpu/interp.mjs?v=1';
-export { doSyscall } from './os/syscalls.mjs?v=1';
+export { resetCaches, interpBlock } from './cpu/interp.mjs?v=2';
+export { doSyscall } from './os/syscalls.mjs?v=2';
 export { rflags, flagsOf } from './cpu/flags.mjs?v=1';
 export { setM1Only, jitable } from './jit/ops.mjs?v=1';
-export { PROF_AT, PROF_N, jitProfile, JCOUNT, setCountJit, compileRegion } from './jit/region.mjs?v=1';
+export { PROF_AT, PROF_N, jitProfile, JCOUNT, setCountJit, compileRegion } from './jit/region.mjs?v=2';
 
 // ---------------------------------------------------------------- driver
 // mode: 'interp' | 'jit'. When a block is entered HOT times, the not-yet-compiled blocks seen at least twice
@@ -90,8 +91,10 @@ export function run(
       }
       prev = region;
       const reason = region.run(region.index.get(rip));
-      if (reason === 2) q[16] = region.order[Number(q[16])];
-      else if (reason === 1 && doSyscall(m) === 'exit') break;
+      if (reason === 2) {
+        q[16] = region.order[Number(q[16])];
+        if (m.threads && preempt(m, (t) => sayErr(m, t)) === 'exit') break; // X86-THREADS: a spinning thread yields
+      } else if (reason === 1 && doSyscall(m) === 'exit') break;
       continue;
     }
     if (mode === 'jit') {
@@ -112,6 +115,7 @@ export function run(
     prev = null;
     if (m.blockProf) m.blockProf.set(rip, (m.blockProf.get(rip) || 0) + 1);
     if (interpBlock(m) === 'exit') break;
+    if (m.threads && preempt(m, (t) => sayErr(m, t)) === 'exit') break;
   }
   return { compiles, jitMs, ...(count ? { jitInsns: Number(q[24]) } : {}) };
 }
