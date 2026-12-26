@@ -51,6 +51,19 @@ for _ in range(int(sys.argv[1])):
     for i in range(1, 300000): x += 1.0 / (i * i)
     print(len(c), nq(7), x)
 P
+# JIT2-RET: realbench's Python step (overlay/usr/local/bin/realbench, pyreport) on a 30,000-line log (realbench: 100,000)
+python3 - root/tmp <<'P'
+import random, sys
+random.seed(7); m = 'GET GET GET GET POST'.split(); c = '200 200 200 200 200 200 304 301 404 500'.split()
+p = '/ /index.html /api/v1/items /api/v1/users /static/app.js /static/style.css /login /search /img/logo.png /docs'.split()
+with open(sys.argv[1] + '/access.log', 'w') as f:
+    for i in range(30000):
+        f.write('10.%d.%d.%d - - [10/Dec/2026:%02d:%02d:%02d +0000] "%s %s HTTP/1.1" %s %d\n' % (random.randrange(4), random.randrange(16),
+            random.randrange(32), i // 4200 % 24, i // 70 % 60, i % 60, random.choice(m), random.choice(p), random.choice(c), random.randrange(50000)))
+P
+awk '/^printf .%s/ { on = 1 } on { sub(/> report\.py/, "> root/tmp/report.py"); print } on && /root\/tmp\/report\.py/ { exit }' \
+  "$here/../overlay/usr/local/bin/realbench" > t/rp.sh
+sh t/rp.sh; python3 -c "import ast; ast.parse(open('root/tmp/report.py').read())"; ls -l root/tmp/report.py root/tmp/access.log
 python3 "$here/jit-split/shape.py" && clang --target=aarch64-linux-musl -O2 -ffreestanding -fno-builtin -nostdlib -static \
   -fuse-ld=lld shape.c shape.S -o root/tmp/shape && rm -f shape.c shape.S
 rm -f d.ext4; mke2fs -q -t ext4 -d root d.ext4 300M

@@ -1,0 +1,39 @@
+name: JIT2-RET would a return-prediction stack pay (counts, jump and store cost, warm time)
+# Item JIT2-RET step 1 (docs/briefs/JIT2-RET.md): measure only, no engine change. Needs a jit-build.yml run with modes=["stats"]
+# on this branch (tools/jit2/stats/0003 simulates the stack); its id goes in tests/jit-split/ret.env (STATS_RUN). Counts:
+# hops.sh on the counting engine; jump and store cost: shape bench; warm time: today's engine (vendor/unkernel-jit2). Node 24.
+on: # one trigger per commit (catalog check): a push or PR that changes ret.env or this file, or a manual run
+  push:
+    branches: ['claude/**']
+    paths: ['tests/jit-split/ret.env', '.github/workflows/jit2-ret.yml']
+  workflow_dispatch:
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: jit2-ret-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
+permissions: { contents: read, actions: read }
+defaults: { run: { shell: bash } } # bash -eo pipefail: a failed test piped into tee goes red
+jobs:
+  ret:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - run: sudo apt-get install -y -q --no-install-recommends lld e2fsprogs && clang --version | head -1 && lscpu | grep -E 'Model name|^CPU\(s\)'
+      - name: counting engine from the jit-build run, today's engine
+        run: |
+          . tests/jit-split/ret.env; echo "STATS_RUN=$STATS_RUN" >> "$GITHUB_ENV"
+          gh run download "$STATS_RUN" -n unkernel-stats -D art
+          mkdir -p h; cp "$(find art -name unkernel-stats.wasm)" h/stats.wasm; cp vendor/unkernel-jit2/unkernel.wasm h/engine.wasm
+          sha256sum h/stats.wasm h/engine.wasm; cat vendor/unkernel-jit2/VERSION
+        env: { GH_TOKEN: '${{ github.token }}' }
+      - name: prepare (Alpine root, GBA ROM, lrhost, shape bench, realbench's Python step)
+        run: bash tests/jit-split/hops-prep.sh "$PWD/h"
+      - name: counts, jump and store cost, warm time
+        run: bash tests/jit-split/ret.sh "$PWD/h" | tee ret.txt
+      - name: summary
+        if: always()
+        run: |
+          { echo "### JIT2-RET, counting engine from run $STATS_RUN"; echo '```'; sed -n '/^=== SUMMARY ===$/,$p' ret.txt | tail -n +1; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          tail -1 ret.txt | grep -qx OK

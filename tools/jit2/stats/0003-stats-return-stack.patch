@@ -1,0 +1,199 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: InkShell <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 09:00:00 +0000
+Subject: [PATCH] stats: a simulated return stack of 16/32/64 entries
+ (JIT2-RET)
+
+-Dkwemu-stats builds only; no code is emitted without it. Every call (BL,
+a BL folded into its block, BLR) pushes its return address, every RET
+pops and compares with its target; hits are counted per size, and those
+by RETs that then stayed in the module apart.
+---
+ src/a64/jit/branch.zig |   5 ++
+ src/emu/jitcore.zig    | 125 +++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 130 insertions(+)
+
+diff --git a/src/a64/jit/branch.zig b/src/a64/jit/branch.zig
+index b4579a8..4090eda 100644
+--- a/src/a64/jit/branch.zig
++++ b/src/a64/jit/branch.zig
+@@ -233,11 +233,14 @@ pub fn emit(e: *Emit, o: Op, at: At) void {
+         .bl_f => {
+             e.k64(link(o));
+             cm.set(e, 30);
++            e.statRs(jc.Rs.bl_f);
++            e.statRetPush(link(o));
+         },
+         .b, .bl, .goto => {
+             if (o.h == .bl) {
+                 e.k64(at.b.end_pc);
+                 cm.set(e, 30);
++                e.statRetPush(at.b.end_pc);
+             }
+             if (at.self_loop) {
+                 e.statCx(Cx.term_in + tk(o));
+@@ -261,9 +264,11 @@ pub fn emit(e: *Emit, o: Op, at: At) void {
+             e.get(cm.l_npc);
+             e.op(W.i64_and);
+             e.set(cm.l_npc);
++            if (o.h == .br and o.d != 0) e.statRetPop(cm.l_npc) else e.statRetNone();
+             if (o.h == .blr) {
+                 e.k64(at.b.end_pc);
+                 cm.set(e, 30);
++                e.statRetPush(at.b.end_pc);
+             }
+             e.k64(jc.code_done);
+             e.set(cm.l_code);
+diff --git a/src/emu/jitcore.zig b/src/emu/jitcore.zig
+index 221c6bc..66ab314 100644
+--- a/src/emu/jitcore.zig
++++ b/src/emu/jitcore.zig
+@@ -1059,6 +1059,27 @@ pub const Cx = struct {
+     pub const term_last = 31;
+ };
+ 
++/// -Dkwemu-stats (JIT2-RET): a simulated return-prediction stack of 16, 32 and
++/// 64 entries. Every call (BL, a BL folded into its block, BLR) pushes its
++/// return address; every RET pops and compares with its target. Words in the
++/// free tail of JitStats.hb (past kwemu.Gx, before Cx): folded BLs; hits per
++/// size; hits by RETs that then stayed in the module (so hits by RETs that
++/// left = hits - those); and per size the last RET's hit (0 after BR/BLR)
++/// and the stack index (words, not counts). The stacks: `rs_ring`.
++pub const Rs = struct {
++    pub const base = 140;
++    pub const bl_f = 0;
++    pub const hits = 1;
++    pub const hit_stay = 4;
++    pub const flag = 7;
++    pub const idx = 10;
++    pub const sizes = [_]u64{ 16, 32, 64 };
++    pub const ring_at = [_]u64{ 0, 16, 48 };
++};
++/// The stacks themselves, one after the other. The stats build has one CPU,
++/// and compiled code addresses this by its place in memory.
++var rs_ring: [16 + 32 + 64]u64 = @splat(0);
++
+ /// Branch kinds for Cx.term_out / term_in (JIT2-WHERE): B (and goto),
+ /// B.cond, CBZ/CBNZ/TBZ/TBNZ, BL, RET, BR, BLR.
+ pub const Tk = enum(u8) { b, bcond, cbz_tbz, bl, ret, br, blr };
+@@ -1844,6 +1865,7 @@ pub fn Jit(comptime I: type) type {
+                 e.op(W.i64_eq);
+                 e.open(W.@"if", W.void_t);
+                 e.statCxByLast(Cx.term_in);
++                e.statRetStay();
+                 e.toMember(rg, t);
+                 e.close();
+             }
+@@ -2260,6 +2282,109 @@ pub fn Jit(comptime I: type) type {
+                 e.mem(W.i64_store, 3, hb + 8 * (Cx.base + i));
+             }
+ 
++            fn rsHb(i: usize) u64 {
++                return priv_off + @offsetOf(@FieldType(Cpu, "priv"), "stats") + @offsetOf(kwemu.Stats, "jit") + @offsetOf(kwemu.JitStats, "hb") + 8 * (Rs.base + i);
++            }
++            /// hb[Rs.base + i] += 1
++            pub fn statRs(e: *Emit, i: usize) void {
++                if (!kwemu.stats_on) return;
++                e.get(l_cpu);
++                e.addr();
++                e.get(l_cpu);
++                e.addr();
++                e.mem(W.i64_load, 3, rsHb(i));
++                e.k64(1);
++                e.op(W.i64_add);
++                e.mem(W.i64_store, 3, rsHb(i));
++            }
++            /// Push for size n: leaves the address of ring_n[idx & (n - 1)] (idx as it is now).
++            fn rsSlot(e: *Emit, n: usize) void {
++                e.k64(@intFromPtr(&rs_ring) + 8 * Rs.ring_at[n]);
++                e.get(l_cpu);
++                e.addr();
++                e.mem(W.i64_load, 3, rsHb(Rs.idx + n));
++                e.k64(Rs.sizes[n] - 1);
++                e.op(W.i64_and);
++                e.k64(3);
++                e.op(W.i64_shl);
++                e.op(W.i64_add);
++                e.addr();
++            }
++            /// idx_n += d (d = 1 or -1 as two's complement)
++            fn rsMove(e: *Emit, n: usize, d: u64) void {
++                e.get(l_cpu);
++                e.addr();
++                e.get(l_cpu);
++                e.addr();
++                e.mem(W.i64_load, 3, rsHb(Rs.idx + n));
++                e.k64(d);
++                e.op(W.i64_add);
++                e.mem(W.i64_store, 3, rsHb(Rs.idx + n));
++            }
++            /// -Dkwemu-stats: a call pushes its return address `ret` on each stack.
++            pub fn statRetPush(e: *Emit, ret: u64) void {
++                if (!kwemu.stats_on) return;
++                for (0..Rs.sizes.len) |n| {
++                    e.rsSlot(n);
++                    e.k64(ret);
++                    e.mem(W.i64_store, 3, 0);
++                    e.rsMove(n, 1);
++                }
++            }
++            /// -Dkwemu-stats: a RET to the address in local `l_t` pops each stack and
++            /// counts a hit when the popped address is `l_t`.
++            pub fn statRetPop(e: *Emit, l_t: u32) void {
++                if (!kwemu.stats_on) return;
++                for (0..Rs.sizes.len) |n| {
++                    e.rsMove(n, @bitCast(@as(i64, -1)));
++                    e.get(l_cpu);
++                    e.addr();
++                    e.rsSlot(n);
++                    e.mem(W.i64_load, 3, 0);
++                    e.get(l_t);
++                    e.op(W.i64_eq);
++                    e.op(W.i64_ext_u);
++                    e.mem(W.i64_store, 3, rsHb(Rs.flag + n));
++                    e.get(l_cpu);
++                    e.addr();
++                    e.get(l_cpu);
++                    e.addr();
++                    e.mem(W.i64_load, 3, rsHb(Rs.hits + n));
++                    e.get(l_cpu);
++                    e.addr();
++                    e.mem(W.i64_load, 3, rsHb(Rs.flag + n));
++                    e.op(W.i64_add);
++                    e.mem(W.i64_store, 3, rsHb(Rs.hits + n));
++                }
++            }
++            /// -Dkwemu-stats: BR/BLR: the last indirect jump was no predicted RET.
++            pub fn statRetNone(e: *Emit) void {
++                if (!kwemu.stats_on) return;
++                for (0..Rs.sizes.len) |n| {
++                    e.get(l_cpu);
++                    e.addr();
++                    e.k64(0);
++                    e.mem(W.i64_store, 3, rsHb(Rs.flag + n));
++                }
++            }
++            /// -Dkwemu-stats: the last indirect jump stayed in the module: a RET hit that
++            /// did so is no saving.
++            pub fn statRetStay(e: *Emit) void {
++                if (!kwemu.stats_on) return;
++                for (0..Rs.sizes.len) |n| {
++                    e.get(l_cpu);
++                    e.addr();
++                    e.get(l_cpu);
++                    e.addr();
++                    e.mem(W.i64_load, 3, rsHb(Rs.hit_stay + n));
++                    e.get(l_cpu);
++                    e.addr();
++                    e.mem(W.i64_load, 3, rsHb(Rs.flag + n));
++                    e.op(W.i64_add);
++                    e.mem(W.i64_store, 3, rsHb(Rs.hit_stay + n));
++                }
++            }
++
+             /// -Dkwemu-stats: count Stats.jx[i] in the generated code.
+             pub fn statInc(e: *Emit, i: usize) void {
+                 if (!kwemu.stats_on) return;
+-- 
+2.43.0
+
