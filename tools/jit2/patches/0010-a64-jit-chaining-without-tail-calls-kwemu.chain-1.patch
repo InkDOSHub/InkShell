@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: InkShell <noreply@anthropic.com>
 Date: Fri, 25 Dec 2026 18:44:28 +0000
-Subject: [PATCH] a64/jit: chaining without tail calls (kwemu.chain=loop), from
+Subject: [PATCH] a64/jit: chaining without tail calls (kwemu.chain=1), from
  upstream 9ed4458
 
 Port of upstream 9ed4458 (#342, "work around a Wasm tail-call crash on
@@ -13,7 +13,7 @@ return_call_indirect. v2 still needs tail calls to chain.
 
 The vendored web.mjs never offers cap_chain without cap_tail (iPhone and
 iPad run with KW_JIT_TAIL=0, so today they never chain): the kernel command
-line word kwemu.chain=loop turns it on; a host that offers cap_chain
+line word kwemu.chain=1 turns it on; a host that offers cap_chain
 without cap_tail (the test host: KWEMU_JIT_CHAIN=1 KWEMU_JIT_TAIL=0) gets
 it as upstream. With tail calls nothing changes.
 ---
@@ -42,7 +42,7 @@ index c054553..bd9a42a 100644
 +/// Chaining without tail calls (cap_chain in v1, cap_tail clear): a module
 +/// returns code_chain to `enter`, whose loop calls the next module, instead
 +/// of returning to `run` (upstream 9ed4458, #342). The kernel command line's
-+/// kwemu.chain=loop turns it on where the host offers no cap_chain without
++/// kwemu.chain=1 turns it on where the host offers no cap_chain without
 +/// cap_tail (the vendored web.mjs never does). Set like `table_ok`.
 +pub var chain_loop: bool = false;
  /// Each option's word on the kernel command line, which turns it off.
@@ -52,7 +52,7 @@ index c054553..bd9a42a 100644
      const line = ref.* orelse return 0;
      first_seats = wordSeats(line);
      learn_edges = !hasWord(line, "kwemu.edges=0");
-+    chain_loop = hasWord(line, "kwemu.chain=loop");
++    chain_loop = hasWord(line, "kwemu.chain=1");
      return wordsOff(line);
  }
  /// N of the last word kwemu.seats=N in `line`, 1 to max_members; anything

@@ -8,7 +8,7 @@ export const configs = {
   ios: ["tail", "chain", "fma"], // iPhone, iPad: unkernel.js sets KW_JIT_TAIL=0; no fused multiply-add
   iosfma: ["tail", "chain"], // the same where relaxed SIMD is on and fused
   iosplain: ["tail", "chain", "fma", "wide"],
-  iosloop: ["tail", "fma"], // iPhone/iPad with kwemu.chain=loop (patch 0010): chaining without tail calls
+  iosloop: ["tail", "fma"], // iPhone/iPad with kwemu.chain=1 (patch 0010): chaining without tail calls
   mac: [], // Safari on a Mac: all the engine offers
 };
 
