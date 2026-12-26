@@ -51,7 +51,7 @@ function ukEngine() {
     },
     { once: true },
   );
-  import('./unkernel.js?v=374').then(
+  import('./unkernel.js?v=375').then(
     async (mod) => {
       ss((s) => s.removeItem('uk-import-retry'));
       const t = dead ? null : await tails.start();
@@ -212,7 +212,7 @@ function linuxIsUp(restored) {
 
 /** A file from this device is in Linux (or could not be saved there). */
 function gotSavedFile(m) {
-  if (pasteDone(m) || shotDone(m)) return;
+  if (pasteDone(m) || shotDone(m) || updDone(m)) return;
   if (!typeWait) saySavedFile(m);
   window.__putDone = (window.__putDone || 0) + 1;
   if (typeWait) typeSavedFile(m);

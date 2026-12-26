@@ -1,0 +1,37 @@
+#!/bin/sh
+# inkupdate: installs the newest version of this terminal (the page), as Settings > Update > "Update now" does, then reloads it.
+# Asking is the person's choice: nothing downloads without it (item INK-UPDATE-OSC). The new page comes only from this site.
+# Offline or a file that does not arrive: the installed version is kept. The Linux packages update with apk upgrade.
+# How: an escape sequence (OSC 1337;InkUpdate=...) asks the page; the page puts a random code in a file here, and the update starts
+# when this command sends the code back (text shown in the terminal cannot start an update by itself).
+case $1 in
+  -h|--help) echo "usage: inkupdate   (newest version of the terminal page from this site, then a reload; Linux packages: apk upgrade)"; exit 0 ;;
+  '') ;;
+  *) echo "inkupdate: unknown option $1" >&2; exit 1 ;;
+esac
+f=/tmp/.inkupdate.$$
+rm -f "$f" "$f.res"
+trap 'rm -f "$f" "$f.res"' EXIT
+trap 'exit 130' INT TERM
+osc() { { printf '\033]1337;InkUpdate=%s\a' "$(printf %s "$1" | busybox base64 -w0)" > /dev/tty; } 2>/dev/null; }
+osc "$f" || { echo "inkupdate: needs the terminal" >&2; exit 1; }
+i=0 c=
+while :; do
+  c=$(cat "$f" 2>/dev/null)
+  [ ${#c} -eq 32 ] && break
+  sleep 1; i=$((i + 1))
+  [ $i -lt 15 ] || { echo "inkupdate: the page did not answer (a version before inkupdate: use Settings > Update once)" >&2; exit 1; }
+done
+echo "inkupdate: checking this site for a new version..."
+osc "go:$c"
+# the page reloads when the new version has arrived (this command ends with it); otherwise it writes why here
+i=0
+while [ ! -s "$f.res" ]; do
+  sleep 1; i=$((i + 1))
+  [ $i -lt 300 ] || { echo "inkupdate: no answer from the page in 5 min" >&2; exit 1; }
+done
+r=$(cat "$f.res")
+case $r in
+  same*) echo "inkupdate: you have the newest version (build ${r#same })"; exit 0 ;;
+  *) echo "inkupdate: ${r#fail }" >&2; exit 1 ;;
+esac

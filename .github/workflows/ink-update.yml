@@ -1,0 +1,33 @@
+name: INK-UPDATE-OSC inkupdate in the shell installs the newer build
+# tests/ink-update.mjs: the page is installed (service worker), the site gets a newer build, and `inkupdate` typed in the shell
+# loads it (Settings > Update's path). Also: no newer build = no reload, a forged escape code does nothing, offline keeps the old copy.
+on:
+  pull_request:
+    paths: ['app/update.js', 'app/mac-commands.js', 'overlay/usr/local/bin/inkupdate', 'sw.js', 'tests/ink-update.mjs', '.github/workflows/ink-update.yml']
+  workflow_dispatch:
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: ink-update-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
+jobs:
+  update:
+    name: ink-update (${{ matrix.browser }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy: { fail-fast: false, matrix: { browser: [chromium, webkit] } }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: overlay.tar is current
+        run: mkdir -p $RUNNER_TEMP/ov && tar -xf overlay.tar -C $RUNNER_TEMP/ov && cmp $RUNNER_TEMP/ov/usr/local/bin/inkupdate overlay/usr/local/bin/inkupdate && cmp $RUNNER_TEMP/ov/usr/local/sbin/inksoc-uk-setup overlay/usr/local/sbin/inksoc-uk-setup && echo "overlay.tar is current"
+      - name: Playwright
+        timeout-minutes: 12
+        uses: ./.github/actions/playwright
+        with: { browsers: '${{ matrix.browser }}', xvfb: true }
+      - name: inkupdate (${{ matrix.browser }})
+        timeout-minutes: 10
+        env: { BROWSER: '${{ matrix.browser }}' }
+        run: timeout 560 xvfb-run -a node tests/ink-update.mjs 2>&1 | tee upd.log; test "${PIPESTATUS[0]}" = 0
+      - name: Summary
+        if: always()
+        run: sed -n '/=== SUMMARY ===/,$p' upd.log | tee -a "$GITHUB_STEP_SUMMARY"

@@ -101,58 +101,102 @@ setTimeout(updDot, 8000);
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') updDot();
 });
+// Settings > Update now, and the `inkupdate` command (item INK-UPDATE-OSC): fresh index.html and the versioned files it names, kept
+// only when all arrived. same = false: a page that has the newest version already is left as it is (no reload). say(text): progress.
+async function updNow(say, same = true) {
+  if (!self.caches) throw new Error('no cache in this browser');
+  const html = await updFetch(location.pathname).then((r) => r.text());
+  const v = verOf(html);
+  // every served file's change goes up to app.js?v= (tools/check-versions.mjs): the same number = nothing new to fetch
+  if (!same && v && v === updInstalled()) return { v, n: 0, same: true };
+  const dir = new URL('.', location.href).href,
+    got = new Map(),
+    c = await caches.open(SWCACHE);
+  // Every file with a version, from the page down: a script names the next ones (page > app.js > unkernel.js > the engine), and a
+  // Set also hands out what is added while it is read. "./x" in a script is next to that script, any other name is next to the page.
+  const refs = new Set();
+  const grab = (t, from) => {
+    for (const m of t.matchAll(/["'(=]\s*([\w./-]+\.(?:m?js|css|tar|svg)\?v=[\w.-]+)/g)) {
+      const u = new URL(m[1], m[1].startsWith('.') ? from : dir);
+      if (u.origin === location.origin) refs.add(u.href); // same origin only
+    }
+  };
+  grab(html, dir);
+  say('Updating to ' + relName(relOf(html), v) + '...');
+  for (const u of refs) {
+    // versioned files are immutable under their URL: fetch only those not kept yet. index.html arrived, so we are online: a file
+    // that does not arrive here is fetched at its first use instead
+    const hit = await c.match(u).catch(() => null);
+    const resp = hit || (await updFetch(u).catch(() => null));
+    if (!resp) continue;
+    if (/\.m?js\?/.test(u)) grab(await resp.clone().text(), u);
+    if (!hit) got.set(u, resp);
+  }
+  for (const [u, resp] of got) await c.put(u, resp);
+  await c.put(
+    new URL(location.pathname, location.origin).href,
+    new Response(html, { headers: { 'content-type': 'text/html' } }),
+  ); // last: the page only changes when everything arrived
+  // the older versions of what arrived are of no use now (sw.js does the same for a file that it stores itself)
+  const now = new Map([...got.keys()].map((u) => [new URL(u).pathname, u]));
+  for (const k of await c.keys()) {
+    const old = new URL(k.url);
+    if (old.searchParams.has('v') && now.has(old.pathname) && now.get(old.pathname) !== k.url) await c.delete(k);
+  }
+  try {
+    sessionStorage.setItem('upd-last', 'ok ' + got.size + ' files');
+  } catch (e) {}
+  setTimeout(() => location.reload(), 300);
+  return { v, n: got.size, same: false };
+}
+const updFail = (e) => {
+  try {
+    sessionStorage.setItem('upd-last', 'fail ' + ((e && e.message) || e));
+  } catch (x) {}
+  return (
+    'Could not update (' + ((e && e.message) || e) + '). Your installed version is kept; try again with a connection.'
+  );
+};
 $('upd-btn').onclick = async () => {
   const note = $('upd-note'),
     btn = $('upd-btn');
   btn.disabled = true;
   note.textContent = 'Updating...';
   try {
-    if (!self.caches) throw new Error('no cache in this browser');
-    const html = await updFetch(location.pathname).then((r) => r.text());
-    const dir = new URL('.', location.href).href,
-      got = new Map(),
-      c = await caches.open(SWCACHE);
-    // Every file with a version, from the page down: a script names the next ones (page > app.js > unkernel.js > the engine), and a
-    // Set also hands out what is added while it is read. "./x" in a script is next to that script, any other name is next to the page.
-    const refs = new Set();
-    const grab = (t, from) => {
-      for (const m of t.matchAll(/["'(=]\s*([\w./-]+\.(?:m?js|css|tar|svg)\?v=[\w.-]+)/g))
-        refs.add(new URL(m[1], m[1].startsWith('.') ? from : dir).href);
-    };
-    grab(html, dir);
-    for (const u of refs) {
-      // versioned files are immutable under their URL: fetch only those not kept yet. index.html arrived, so we are online: a file
-      // that does not arrive here is fetched at its first use instead
-      const hit = await c.match(u).catch(() => null);
-      const resp = hit || (await updFetch(u).catch(() => null));
-      if (!resp) continue;
-      if (/\.m?js\?/.test(u)) grab(await resp.clone().text(), u);
-      if (!hit) got.set(u, resp);
-    }
-    for (const [u, resp] of got) await c.put(u, resp);
-    await c.put(
-      new URL(location.pathname, location.origin).href,
-      new Response(html, { headers: { 'content-type': 'text/html' } }),
-    ); // last: the page only changes when everything arrived
-    // the older versions of what arrived are of no use now (sw.js does the same for a file that it stores itself)
-    const now = new Map([...got.keys()].map((u) => [new URL(u).pathname, u]));
-    for (const k of await c.keys()) {
-      const old = new URL(k.url);
-      if (old.searchParams.has('v') && now.has(old.pathname) && now.get(old.pathname) !== k.url) await c.delete(k);
-    }
+    await updNow((t) => (note.textContent = t));
     note.textContent = 'Updated. Reloading...';
-    try {
-      sessionStorage.setItem('upd-last', 'ok ' + got.size + ' files');
-    } catch (e) {}
-    setTimeout(() => location.reload(), 300);
   } catch (e) {
-    try {
-      sessionStorage.setItem('upd-last', 'fail ' + ((e && e.message) || e));
-    } catch (x) {}
-    note.textContent =
-      'Could not update (' +
-      ((e && e.message) || e) +
-      '). Your installed version is kept; try again with a connection.';
+    note.textContent = updFail(e);
     btn.disabled = false;
   }
 };
+// item INK-UPDATE-OSC: `inkupdate` in the shell is the person's ask (nothing downloads without one). Any text shown in the terminal
+// can carry an escape sequence, so a request alone does nothing: the page answers with a random code in a file that only a program
+// in Linux can read (the request names it: /tmp/.inkupdate.PID), and the update starts when the command sends that code back.
+let updAsk = null;
+function inkUpdate(v) {
+  if (/^\/tmp\/\.inkupdate\.\d+$/.test(v)) {
+    const code = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join(
+      '',
+    );
+    updAsk = { path: v, code, at: Date.now() };
+    if (w) w.postMessage({ type: 'put', name: v, file: new File([code], 'code') });
+    return;
+  }
+  const a = updAsk;
+  if (!a || !v.startsWith('go:') || v.slice(3) !== a.code || Date.now() - a.at > 60000) return;
+  updAsk = null;
+  const put = (t) => w && w.postMessage({ type: 'put', name: a.path + '.res', file: new File([t + '\n'], 'res') });
+  const say = (t) => term.write('\r\n\x1b[2m[' + t + ']\x1b[0m\r\n');
+  updNow(say, false).then(
+    (r) => {
+      if (r.same) put('same ' + relName('', r.v));
+      else say('Updated (' + r.n + ' new files). Reloading...');
+    },
+    (e) => put('fail ' + updFail(e)),
+  );
+}
+// the code file and the answer file arrived in Linux: not a file the person sent, so the page says nothing about them
+function updDone(m) {
+  return !!(m && typeof m.path === 'string' && /^\/tmp\/\.inkupdate\.\d+(\.res)?$/.test(m.path));
+}
