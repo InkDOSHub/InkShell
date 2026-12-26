@@ -29,6 +29,7 @@ const configs = {
   nosimd: { simd: false },
   v2: { v2: true, chain: true },
   notail: { tail: false },
+  loop: { tail: false, chain: true }, // patch 0010: chaining through enter's loop (kwemu.chain=1 on iPhone/iPad)
 };
 if (only && !configs[only]) { console.error(`no config ${only}: ${Object.keys(configs).join(" ")}`); process.exit(2); }
 const modules = wasms.map((f) => ({ name: basename(f, ".wasm"), mod: new WebAssembly.Module(readFileSync(f)) }));
