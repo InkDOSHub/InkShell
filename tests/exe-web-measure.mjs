@@ -387,16 +387,24 @@ try {
       const changed = st && st.windows > 0 ? await changedPixels() : 0;
       if (st && st.windows > 0)
         await p.screenshot({ path: path.join(process.env.SHOT_DIR || os.tmpdir(), `zink-${k}.png`) });
+      // the page's vk meter: a row on Zink must show Vulkan submits; a silent fallback to llvmpipe has none
+      const meter =
+        st && st.windows > 0
+          ? await p.evaluate(() => (document.body.innerText.match(/vk [\d.]+ fps · [^\n]*draws/) || [''])[0])
+          : '';
+      const submits = Number((meter.match(/([\d.]+) submits/) || [0, 0])[1]);
       const mem = await memLine(proc);
       const log = last((await run(`pkill ${proc}; sleep 2; tail -4 /tmp/app.log`, 30000)).out, 3);
       info[k] =
-        `window ${st && st.windows > 0 ? 'yes' : 'no'}, ${changed} pixels changed in 1 s, ${fps} frames/s (CI), ${mem}, log: ${log}`;
+        `window ${st && st.windows > 0 ? 'yes' : 'no'}, ${changed} pixels changed in 1 s, ${fps} frames/s (CI), meter: ${meter || 'none'}, ${mem}, log: ${log}`;
       ok(`${k} opens a window`, st && st.windows > 0, info[k]);
       ok(
         `${k} draws (pixels change)`,
         changed > info.idlePixels + 500,
         `${changed} pixels changed in 1 s (idle ${info.idlePixels})`,
       );
+      if (/Zink|Kopper/.test(k))
+        ok(`${k} runs on Zink (vk submits > 0)`, submits > 0, meter || 'no vk meter: not on Vulkan');
       await p.waitForTimeout(3000);
     }
     // GL-ZINK: which Wayland buffer path Mesa's EGL takes with Zink (kopper = Vulkan swapchain, as vkcube; or DRI images)
