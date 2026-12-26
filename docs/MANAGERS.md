@@ -32,7 +32,7 @@ Each session (tab) has one kind of work, in parallel, with no overlap, so the lo
 | Implementing an item | yes | only an item M gave it (`[M→S] CLAIM ITEM`) |
 | Merge to main | engine, disk, network and UI items | only its own docs (`docs/briefs/`, this file's board rows) |
 
-- `CONTROLE: PARAR` stops both. 00h-07h (São Paulo): S only does safe steps (briefs, read-only measures).
+- `CONTROLE: PARAR` stops both. Work runs 24h (owner 25/12): nights are normal work with the same gates.
 - S never undoes an owner decision recorded in `ROADMAP.md` "Not doing" or `docs/history/` without new data, and says which.
 
 ## Brief (what S hands to M)
@@ -74,7 +74,7 @@ work so M and S keep their credit for the engine and the bridge.
   that fails before the fix; one fix per PR, with its item workflow; never a behaviour change "for tidiness".
 - Merge: W merges its own test-only and docs-only PRs when green; page/engine/disk/network PRs are merged by M (W posts
   `[W→M] DONE ITEM: PR #N green, ready`). Version bumps as in "Running items in parallel"; rebump if second.
-- `CONTROLE: PARAR` stops W too. 00h-07h: safe steps only.
+- `CONTROLE: PARAR` stops W too. Nights are normal work (24h).
 
 ### Start a worker session (copiar e colar)
 ```

@@ -18,6 +18,6 @@ Estado e fila: `ROADMAP.md`. Como o gerente trabalha: `docs/GERENTE.md`. Regras,
 - Rodar só o workflow do item, não a bateria inteira.
 - Arquivo servido mudou: subir o `?v=` dele (`app.js`, `unkernel.js`, `uk-*.js`, `overlay.tar`, `inkwasi.js`, `wasi-worker.js`, `sw.js`, `monitor.js`).
 - Teste novo termina com `=== SUMMARY ===` (OK/FAIL + números).
-- 00h–07h (SP) o dono dorme: seguir só com passo seguro.
+- Trabalho 24h (dono 25/12): de madrugada segue normal, com os mesmos portões do dia (CI, merge). Só o que é aprovação pessoal do dono espera por ele.
 - Chave: `git show origin/main:ROADMAP.md | grep ^CONTROLE:` — `PARAR` = parar já. Uma sessão gerente por vez, mais um subgerente abaixo dele (`docs/MANAGERS.md`, canal = issue #694).
 - O histórico de merges é o `git log` do main (título do squash diz item + resultado); não há mais Log manual.
