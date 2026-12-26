@@ -4,9 +4,20 @@
 // MODE=jit) and is OK when stdout and the exit code match. steamcmd cannot match (natively it updates itself over the
 // network, run-node has no sockets), so it reports the last of its start-up lines that x86jit reached.
 // usage: node tests/x86-matrix.mjs   (x86-64 Linux host with gcc, g++, curl, unzip; X86M_DIR = work folder)
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, rmSync, chmodSync } from 'node:fs';
+import {
+  chmodSync,
+  closeSync,
+  existsSync,
+  fstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  readSync,
+  rmSync,
+  statSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -115,6 +126,85 @@ const emu = (prog, args, extra = {}, timeout = 300) => {
     info,
   };
 };
+// A run that may run away (steamcmd past chdir killed the runner twice, 52012312557 and 52014297087): stdout and stderr
+// go to files, not memory; a watchdog reads the child's RSS from /proc every 250 ms and kills it past capMB, after
+// limit seconds or when the stderr file passes logMB. Returns the stdout, the stderr tail and the peak RSS.
+const tailOf = (f, max) => {
+  const fd = openSync(f, 'r');
+  const size = fstatSync(fd).size;
+  const n = Math.min(size, max);
+  const b = Buffer.alloc(n);
+  readSync(fd, b, 0, n, size - n);
+  closeSync(fd);
+  return b.toString('utf8');
+};
+const countSys = (f) => {
+  const fd = openSync(f, 'r');
+  const b = Buffer.alloc(1 << 24);
+  let n = 0,
+    prev = 10,
+    k;
+  while ((k = readSync(fd, b, 0, b.length, null)) > 0) {
+    for (let i = 0; i < k; i++) {
+      if (prev === 10 && b[i] === 115 && b[i + 1] === 121 && b[i + 2] === 115 && b[i + 3] === 32) n++;
+      prev = b[i];
+    }
+  }
+  closeSync(fd);
+  return n;
+};
+const rssMB = (pid) => {
+  try {
+    const m = readFileSync(`/proc/${pid}/status`, 'utf8').match(/^VmRSS:\s+(\d+)/m);
+    return m ? Number(m[1]) >> 10 : 0;
+  } catch {
+    return 0;
+  }
+};
+const emuGuarded = (prog, args, extra, { limit = 120, capMB = 2048, logMB = 1024 } = {}) =>
+  new Promise((done) => {
+    const t0 = Date.now();
+    const fo = W + '/guard.out',
+      fe = W + '/guard.err';
+    const o = openSync(fo, 'w'),
+      e = openSync(fe, 'w');
+    const c = spawn('node', [repo + '/x86jit/run-node.mjs', prog, ...args], {
+      env: { ...env, ...guest, MODE: 'jit', ...extra },
+      stdio: ['ignore', o, e],
+    });
+    closeSync(o);
+    closeSync(e);
+    let peak = 0,
+      killed = '';
+    const dog = setInterval(() => {
+      const r = rssMB(c.pid);
+      if (r > peak) peak = r;
+      const why =
+        r > capMB
+          ? `killed: memory (RSS ${r} MB > ${capMB} MB)`
+          : (Date.now() - t0) / 1000 > limit
+            ? `killed: timeout ${limit} s`
+            : statSync(fe).size > logMB * 1048576
+              ? `killed: stderr log over ${logMB} MB`
+              : '';
+      if (why && !killed) {
+        killed = why;
+        c.kill('SIGKILL');
+      }
+    }, 250);
+    c.on('exit', (code, sig) => {
+      clearInterval(dog);
+      const err = tailOf(fe, 1 << 20);
+      let info = {};
+      for (const l of err.split('\n')) if (l.startsWith('{"mode"')) info = JSON.parse(l);
+      const why = killed || (err.match(/^ERROR (.*)$/m) || err.match(/^\w*Error: (.*)$/m) || [])[1] || '';
+      const r = { out: tailOf(fo, 1 << 20), err, nsys: countSys(fe), code, sig, why, peak, info };
+      r.s = ((Date.now() - t0) / 1000).toFixed(1);
+      rmSync(fo);
+      rmSync(fe);
+      done(r);
+    });
+  });
 const short = (s) => s.replace(/\|/g, '/').replace(/\s+/g, ' ').trim().slice(0, 110);
 const res = [];
 for (const [name, what, prog, args] of ROWS) {
@@ -135,18 +225,22 @@ const LADDER = [
 ];
 {
   // SYSLOG: every guest syscall on stderr ("sys nr(args) = ret"), so the row can say how the run ended
-  const e = emu(sc + '/linux64/steamcmd', ['+quit'], { GUEST_LD_LIBRARY_PATH: sc + '/linux64', SYSLOG: '1' }, 300);
+  const e = await emuGuarded(sc + '/linux64/steamcmd', ['+quit'], {
+    GUEST_LD_LIBRARY_PATH: sc + '/linux64',
+    SYSLOG: '1',
+    STREAM: '1',
+  });
   let reached = 'none';
   for (const [k, re] of LADDER) if (re.test(e.out)) reached = k;
   const ok = reached === LADDER[LADDER.length - 1][0];
   const lines = e.err.split('\n');
   const sys = lines.filter((l) => l.startsWith('sys '));
   const gerr = lines.filter((l) => l && !l.startsWith('sys ') && !l.startsWith('{"mode"'));
-  const end = [`exit ${e.info.exit ?? e.code}`];
+  const end = [`exit ${e.info.exit ?? e.code}`, `peak RSS ${e.peak} MB`];
   if (e.sig) end.push(`signal ${e.sig}`);
   if (e.info.unknownSys) end.push('unknown sys ' + Object.keys(e.info.unknownSys).join(','));
   if (gerr.length) end.push('stderr: ' + gerr[gerr.length - 1]);
-  console.log(`steamcmd tail: ${sys.length} syscalls; last 40, then the last 10 guest stderr and stdout lines`);
+  console.log(`steamcmd tail: ${e.nsys} syscalls; last 40, then the last 10 guest stderr and stdout lines`);
   for (const l of [...sys.slice(-40), '--- stderr', ...gerr.slice(-10), '--- stdout', ...e.out.split('\n').slice(-10)])
     console.log('  ' + l.slice(0, 200));
   res.push({
