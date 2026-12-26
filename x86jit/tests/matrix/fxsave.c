@@ -15,6 +15,8 @@ int main(void) {
   __asm__ volatile("fxrstor %1\n movsd %%xmm7, %0" : "=m"(y) : "m"(area) : "xmm7");
   __asm__ volatile("stmxcsr %0" : "=m"(after));
   __asm__ volatile("ldmxcsr %0" ::"m"(def));
-  printf("mxcsr %04x saved %04x after %04x xmm7 %g\n", out, saved, after, y);
+  unsigned long long yb;
+  memcpy(&yb, &y, 8); // the bits, not %g: printf's float path uses x87 fnstcw, outside what this row checks
+  printf("mxcsr %04x saved %04x after %04x xmm7 %016llx\n", out, saved, after, yb);
   return 0;
 }
