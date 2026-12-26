@@ -1,0 +1,38 @@
+name: MESA-EGL build the patched libEGL (Zink through kopper)
+# Item MESA-KOPPER: builds vendor/mesa-egl/libEGL.so.1.gz (Mesa 26.1.6 + 0001-egl-zink-software-path.patch) natively in an
+# alpine:3.24 arm64 container, checks it against Alpine's own libgallium and libEGL (vendor/mesa-egl/build.sh), and when a
+# built file is already committed, checks that the build gives the same bytes.
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['vendor/mesa-egl/**', '.github/workflows/mesa-egl.yml']
+  workflow_dispatch:
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: mesa-egl-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    name: mesa-egl build (alpine 3.24 arm64)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - name: build and gate
+        timeout-minutes: 35
+        run: |
+          old=$( [ -f vendor/mesa-egl/libEGL.so.1.gz ] && sha256sum vendor/mesa-egl/libEGL.so.1.gz | cut -d' ' -f1 || echo none)
+          set -o pipefail
+          docker run --rm -v "$PWD:/src" -w /src alpine:3.24 sh vendor/mesa-egl/build.sh 2>&1 | tee build.txt
+          new=$(sha256sum vendor/mesa-egl/libEGL.so.1.gz | cut -d' ' -f1)
+          if [ "$old" = none ]; then r="INFO no committed libEGL.so.1.gz yet (built $new)"
+          elif [ "$old" = "$new" ]; then r="OK the build gives the committed libEGL.so.1.gz byte for byte ($new)"
+          else r="FAIL the build differs from the committed libEGL.so.1.gz: committed $old, built $new"; fi
+          echo "$r"
+          { echo '```'; sed -n '/=== SUMMARY ===/,$p' build.txt; echo "$r"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          case $r in FAIL*) exit 1 ;; esac
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mesa-egl
+          path: vendor/mesa-egl/libEGL.so.1.gz
+          if-no-files-found: ignore
