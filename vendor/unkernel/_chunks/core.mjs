@@ -38846,7 +38846,7 @@ const handlers = {
 		let next = 2 * ((order[order.length - 1] ?? -1) + 1);
 		for (const b of order) {
 			const d = bindings.get(b);
-			if (d.count > 1) {
+			if (d.count >= 1) {
 				arrays[b] = {
 					base: next,
 					count: d.count

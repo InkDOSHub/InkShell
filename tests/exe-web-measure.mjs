@@ -145,6 +145,29 @@ async function openWindow(cmd, waitS) {
   }
   return st;
 }
+// GL-ZINK: a window that draws changes pixels between two screenshots 1 s apart (the gears and the cube turn); a window
+// that opens but draws nothing (a failed pipeline) changes none. Decoded in the page, so no PNG library is needed.
+async function changedPixels() {
+  const a = (await p.screenshot()).toString('base64');
+  await p.waitForTimeout(1000);
+  const b = (await p.screenshot()).toString('base64');
+  return p.evaluate(
+    async ([x, y]) => {
+      const px = async (b64) => {
+        const img = await createImageBitmap(await (await fetch('data:image/png;base64,' + b64)).blob());
+        const c = new OffscreenCanvas(img.width, img.height).getContext('2d');
+        c.drawImage(img, 0, 0);
+        return c.getImageData(0, 0, img.width, img.height).data;
+      };
+      const [d1, d2] = [await px(x), await px(y)];
+      let n = 0;
+      for (let i = 0; i < d1.length; i += 4)
+        if (d1[i] !== d2[i] || d1[i + 1] !== d2[i + 1] || d1[i + 2] !== d2[i + 2]) n++;
+      return n;
+    },
+    [a, b],
+  );
+}
 const memLine = async (proc) =>
   (await run(`free -m | sed -n 2p; for q in $(pidof ${proc}); do grep VmRSS /proc/$q/status; done`, 30000)).out
     .trim()
@@ -339,6 +362,9 @@ try {
         .out,
       4,
     );
+    // noise floor: pixels that change with no window open (cursor, meters); a drawing window must change more
+    info.idlePixels = await changedPixels();
+    console.log('IDLE pixels changed in 1 s with no window:', info.idlePixels);
     // windows: vkcube (Vulkan, the path's ceiling), es2gears_wayland on zink and on llvmpipe
     for (const [k, cmd, proc] of [
       ['vkcube', 'wland vkcube', 'vkcube'],
@@ -352,10 +378,17 @@ try {
     ]) {
       const st = await openWindow(cmd, 120);
       const fps = st && st.windows > 0 ? await rate(20) : null;
+      const changed = st && st.windows > 0 ? await changedPixels() : 0;
       const mem = await memLine(proc);
       const log = last((await run(`pkill ${proc}; sleep 2; tail -4 /tmp/app.log`, 30000)).out, 3);
-      info[k] = `window ${st && st.windows > 0 ? 'yes' : 'no'}, ${fps} frames/s (CI), ${mem}, log: ${log}`;
+      info[k] =
+        `window ${st && st.windows > 0 ? 'yes' : 'no'}, ${changed} pixels changed in 1 s, ${fps} frames/s (CI), ${mem}, log: ${log}`;
       ok(`${k} opens a window`, st && st.windows > 0, info[k]);
+      ok(
+        `${k} draws (pixels change)`,
+        changed > info.idlePixels + 500,
+        `${changed} pixels changed in 1 s (idle ${info.idlePixels})`,
+      );
       await p.waitForTimeout(3000);
     }
     await run('apk del -q mesa-demos mesa-utils mesa-dri-gallium vulkan-tools vulkan-loader; echo RC=$?', 120000);

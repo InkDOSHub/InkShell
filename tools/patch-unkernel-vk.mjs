@@ -622,5 +622,9 @@ once('\t\t\t\tconst k = dkey(b, el);\n\t\t\t\tconst prev = set.desc.get(k);',
   '\t\t\t\tif (w.imageInfo?.length ? w.descriptorType !== DT.SAMPLER && !d.imageView : w.bufferInfo?.length && !d.buffer) {\n' +
   '\t\t\t\t\tset.desc.delete(dkey(b, el));\n\t\t\t\t\tel++;\n\t\t\t\t\tcontinue;\n\t\t\t\t}\n' +
   '\t\t\t\tconst k = dkey(b, el);\n\t\t\t\tconst prev = set.desc.get(k);');
+// GL-ZINK: Zink declares every UBO and sampler binding as an array of one element; the shader translator maps an array only
+// through opts.arrays, which the layout built for more than one element alone. Shaders without arrays ignore the entry (the
+// bind group follows the reflection), so give one-element bindings an entry too.
+once('\t\t\tif (d.count > 1) {\n\t\t\t\tarrays[b] = {', '\t\t\tif (d.count >= 1) {\n\t\t\t\tarrays[b] = {');
 fs.writeFileSync(f, s);
-console.log(`${f}: ICD-BIN binary command records, CTS-CRASH device losts (groups A-F), VK-LOST-HANG, GL-ZINK null descriptors`);
+console.log(`${f}: ICD-BIN binary command records, CTS-CRASH device losts (groups A-F), VK-LOST-HANG, GL-ZINK null descriptors and one-element arrays`);
