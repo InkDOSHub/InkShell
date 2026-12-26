@@ -4,7 +4,7 @@
 
 import { M64 } from '../cpu/consts.mjs?v=1';
 import { rflags } from '../cpu/flags.mjs?v=1';
-import { mget, mset } from '../cpu/interp.mjs?v=5';
+import { mget, mset } from '../cpu/interp.mjs?v=6';
 import { lin, page } from '../cpu/machine.mjs?v=1';
 import {
   cstr,
@@ -20,7 +20,7 @@ import {
   truncate,
   writeStat,
 } from './files.mjs?v=1';
-import { threadSys } from './threads.mjs?v=4';
+import { threadSys } from './threads.mjs?v=5';
 
 export function mmapAlloc(m, len) {
   const at = (m.mmapTop - page(len)) & ~4095n;
@@ -509,6 +509,87 @@ function sysBody5(m, nr, a0, a1, a2, a3, ret, fd) {
     case 231:
       m.exited = Number(a0 & 0xffn);
       return 'exit';
+    default:
+      return sysBody6(m, nr, a0, a1, a2, a3, ret, fd);
+  }
+}
+
+// X86-STEAM-SYS1: per-thread state (sigaltstack, thread name) keyed by tid; the main thread is 1000
+function perThread(m) {
+  const tid = m.threads ? m.threads.cur.tid : 1000;
+  m.perThr = m.perThr || new Map();
+  if (!m.perThr.has(tid)) {
+    const exe = (m.exe || 'x86run').split('/').pop();
+    m.perThr.set(tid, { ss: [0n, 2n, 0n], name: new TextEncoder().encode(exe).subarray(0, 15) });
+  }
+  return m.perThr.get(tid);
+}
+
+function sysBody6(m, nr, a0, a1, a2, a3, ret, fd) {
+  // with m.remote (the page) files and fds are the guest Linux's: remote.mjs takes chdir; these stay unanswered there
+  if (m.remote && (nr === 81 || nr === 439 || nr === 73)) return ret(-E.ENOSYS);
+  switch (nr) {
+    case 80:
+    case 81: {
+      // chdir, fchdir: m.cwd is what getcwd and relative paths use
+      const f = nr === 81 ? m.fds.get(fd) : null;
+      if (nr === 81 && !f) return ret(-E.EBADF);
+      const path = nr === 81 ? f.path : cstr(m, a0);
+      if (!path) return ret(-E.ENOENT);
+      const abs = nr === 81 ? path : resolvePath(m, path),
+        n = nr === 81 ? f.node : lookup(m, abs);
+      if (!n) return ret(-E.ENOENT);
+      if (!n.dir) return ret(-E.ENOTDIR);
+      m.cwd = abs;
+      return ret(0);
+    }
+    case 439: {
+      // faccessat2(dirfd, path, mode, flags): AT_SYMLINK_NOFOLLOW, AT_EACCESS, AT_EMPTY_PATH; existence only, as faccessat
+      if (a3 & ~0x1300n || a2 & ~7n) return ret(-E.EINVAL);
+      const path = cstr(m, a1);
+      if (!path && a3 & 0x1000n) return ret(fd === -100 || fd <= 2 || m.fds.has(fd) ? 0 : -E.EBADF);
+      return ret(path && lookup(m, resolvePath(m, path, fd)) ? 0 : -E.ENOENT);
+    }
+    case 201: {
+      const t = BigInt(Math.floor(Date.now() / 1000));
+      if (a0) mset(m, a0, 8, t);
+      return ret(t);
+    } // time
+    case 73: {
+      // flock: one process, so every lock is granted at once
+      if (fd > 2 && !m.fds.has(fd)) return ret(-E.EBADF);
+      const op = a1 & ~4n;
+      return ret(op === 1n || op === 2n || op === 8n ? 0 : -E.EINVAL);
+    }
+    case 131: {
+      // sigaltstack(new, old); stack_t = { sp, flags (int), size }; SS_DISABLE 2, SS_AUTODISARM 1 << 31
+      const t = perThread(m);
+      if (a1) [0, 8, 16].forEach((o, i) => mset(m, a1 + BigInt(o), 8, t.ss[i]));
+      if (a0) {
+        const ss = [mget(m, a0, 8), mget(m, a0 + 8n, 4), mget(m, a0 + 16n, 8)];
+        if (ss[1] & ~0x80000002n) return ret(-E.EINVAL);
+        if (!(ss[1] & 2n) && ss[2] < 2048n) return ret(-E.ENOMEM);
+        t.ss = ss[1] & 2n ? [0n, 2n, 0n] : ss;
+      }
+      return ret(0);
+    }
+    case 157: {
+      // prctl: PR_SET_NAME (15) / PR_GET_NAME (16), 16 bytes with the NUL; the rest is not offered
+      const t = perThread(m);
+      if (a0 === 15n) {
+        const l = lin(a1);
+        let e = l;
+        while (m.u8[e] && e - l < 15) e++;
+        t.name = m.u8.slice(l, e);
+        return ret(0);
+      }
+      if (a0 === 16n) {
+        m.u8.fill(0, lin(a1), lin(a1) + 16);
+        m.u8.set(t.name, lin(a1));
+        return ret(0);
+      }
+      return ret(-E.EINVAL);
+    }
     default:
       m.unknownSys = m.unknownSys || new Map();
       m.unknownSys.set(nr, (m.unknownSys.get(nr) || 0) + 1);

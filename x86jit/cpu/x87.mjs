@@ -8,7 +8,7 @@
 // between them) are exact. Exception flags are not kept and no #MF is raised (every exception is masked on Linux).
 
 import { rflags, setExpl } from './flags.mjs?v=1';
-import { iAddr } from './interp.mjs?v=5';
+import { iAddr } from './interp.mjs?v=6';
 import { lin } from './machine.mjs?v=1';
 
 // Bytes 512..663 of the CPU state (cpu/consts.mjs: free after xmm); exec zeroes them, so each field reads 0 as its reset value
