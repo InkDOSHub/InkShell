@@ -188,8 +188,14 @@ const updSame = (a, b) => {
 };
 function inkUpdate(v) {
   if (!updKey || !updSame(v, updKey)) return;
+  // D547 INKUPDATE-SSH: the answer also goes to /run/inksoc-updres, tagged with the start of this (now used) code, so an inkupdate run
+  // from an SSH or other non-console shell prints it there too
+  const tag = updKey.slice(0, 8);
   updKeyNew();
-  const say = (t) => term.write('\r\n\x1b[2m[' + t + ']\x1b[0m\r\n');
+  const say = (t) => {
+    term.write('\r\n\x1b[2m[' + t + ']\x1b[0m\r\n');
+    if (w) w.postMessage({ type: 'updres', tag, text: t });
+  };
   let at = 0;
   try {
     at = +sessionStorage.getItem('upd-at') || 0;

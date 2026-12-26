@@ -33,7 +33,7 @@ import { mountFolder, fileJob } from './uk-files.js?v=10';
 import { rememberGraphics, shaderErrors, watchPipelines, setUpVulkan, startWindows } from './uk-graphics.js?v=14';
 import { findDistro, bootKernel } from './uk-kernel.js?v=12';
 import { makeStepProf, startGcProbe, chooseTailCalls, hostMemory, putGfxtest } from './uk-measure.js?v=9';
-import { storeSend, storeDo, setUpPrograms, keptModules, keepFiles, storePump } from './uk-programs.js?v=37';
+import { storeSend, storeDo, setUpPrograms, keptModules, keepFiles, storePump } from './uk-programs.js?v=38';
 import { askTokenEarly, chooseRelay } from './uk-relay.js?v=3';
 import { offerSavedSession, loadSavedSession, snapDrop, tellRestored, saveOnLeaving } from './uk-session.js?v=10';
 
@@ -159,7 +159,7 @@ function onMessage(host, m) {
         () => host.emit({ type: 'saved' }),
       );
     else host.emit({ type: 'saved' });
-  } else if (['store', 'store-do', 'mount', 'ls', 'get', 'put', 'rm', 'updkey'].includes(m.type)) {
+  } else if (['store', 'store-do', 'mount', 'ls', 'get', 'put', 'rm', 'updkey', 'updres'].includes(m.type)) {
     if (host.vm) handle(host, m);
     else if (m.type === 'store')
       host.emit({ type: 'store', items: null }); // the page asks again each second
@@ -194,6 +194,18 @@ function handle(host, m) {
         .root(
           'umask 077; printf %s "$0" > /run/inksoc-updkey.n && mv -f /run/inksoc-updkey.n /run/inksoc-updkey',
           [m.key],
+          {
+            timeout: 10000,
+          },
+        )
+        .catch(() => {});
+  } else if (m.type === 'updres') {
+    // D547 INKUPDATE-SSH: the page's answer to `inkupdate`, for a shell that is not the console (tmpfs, anyone may read it)
+    if (/^[0-9a-f]{8}$/.test(m.tag) && typeof m.text === 'string' && /^[\x20-\x7e]{1,300}$/.test(m.text))
+      host
+        .root(
+          'umask 022; printf "%s %s\\n" "$0" "$1" > /run/inksoc-updres.n && mv -f /run/inksoc-updres.n /run/inksoc-updres',
+          [m.tag, m.text],
           {
             timeout: 10000,
           },

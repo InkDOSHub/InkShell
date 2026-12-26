@@ -161,13 +161,33 @@ check(
   /hello-dyn argc=3 \[a\] \[b c\]\s*\ncwd: \/tmp\s*\nC=0/,
 );
 // X86-GLIBC: a small glibc-built program: argv[0] and AT_EXECFN are its own, system() runs the guest's sh without the x86 preload
+// X86-GLIBC-EXE (owner 26/12): the exe= value (readlink /proc/self/exe) is printed as an INFO row, not gated: it is empty for
+// dynamic glibc programs (follow-up item); everything else in these two rows is gated as before
+const exeInfo = (name, s) => {
+  const v = /exe=(\S*)/.exec(s || '');
+  rows.push(`| INFO, not gated, owner 26/12: ${name} | info | exe=${v ? v[1] || '(empty)' : '(no line)'} |`);
+};
+const g1 = await sh('cd /tmp && x86run /tmp/sys-glibc x; echo C=$?', 120000);
 check(
   'glibc program (gcc, sys-glibc): argv0/AT_EXECFN its own, system() -> guest sh, no x86 preload in the child',
-  await sh('cd /tmp && x86run /tmp/sys-glibc x; echo C=$?', 120000),
-  /argv0=\/tmp\/sys-glibc execfn=\/tmp\/sys-glibc argc=2\s*\nSYS-OK\s*\nchild LD_PRELOAD=\[[^\]\n]*\]\s*\nsystem=0\s*\nC=0/,
+  g1,
+  /argv0=\/tmp\/sys-glibc execfn=\/tmp\/sys-glibc argc=2 exe=\S*\s*\nSYS-OK\s*\nchild LD_PRELOAD=\[[^\]\n]*\]\s*\nsystem=0\s*\nC=0/,
 );
+exeInfo('sys-glibc /proc/self/exe (want /tmp/sys-glibc)', g1);
+// D547 X86-RELPATH: run as ./prog from its folder: argv[0] and AT_EXECFN as typed, readlink /proc/self/exe absolute
+const g2 = await sh('cd /tmp && x86run ./sys-glibc; echo C=$?', 120000);
+check(
+  'relative path (cd /tmp; x86run ./sys-glibc): argv0/AT_EXECFN as typed',
+  g2,
+  /argv0=\.\/sys-glibc execfn=\.\/sys-glibc argc=1 exe=\S*\s*\nSYS-OK[\s\S]*system=0\s*\nC=0/,
+);
+exeInfo('./sys-glibc /proc/self/exe (want /tmp/sys-glibc, absolute)', g2);
 if (put.some((x) => x[0] === '/tmp/7zzs'))
-  check('7zzs (static) still runs', await sh('x86run /tmp/7zzs i | head -3; echo C=$?', 300000), /7-Zip[\s\S]*C=0/);
+  check(
+    '7zzs (static) still runs, as ./7zzs from its folder (D547)',
+    await sh('cd /tmp && x86run ./7zzs i | head -3; echo C=$?', 300000),
+    /7-Zip[\s\S]*C=0/,
+  );
 let glibc = 'not tried (no 7zz)';
 if (put.some((x) => x[0] === '/tmp/7zz')) {
   // X86-GLIBC: the cause first. 7zz's PT_INTERP (read here from the ELF), then each hop of it inside the sysroot
@@ -195,6 +215,12 @@ if (put.some((x) => x[0] === '/tmp/7zz')) {
   const [s, iS] = await timed('x86run /tmp/7zz i | head -3; echo C=$?', 300000);
   glibc = /7-Zip \(z\)[\s\S]*C=0/.test(s || '') ? `yes (${iS} s)` : `NO: ${t(s).slice(-160)}`;
   check('7zz (glibc, through gcompat) i from the default sysroot', s, /7-Zip \(z\)[\s\S]*C=0/, `${iS} s`);
+  // D547 X86-RELPATH: glibc's _dl_get_origin asserted on a relative /proc/self/exe
+  check(
+    '7zz (glibc) as ./7zz from its folder (D547)',
+    await sh('cd /tmp && x86run ./7zz i | head -3; echo C=$?', 300000),
+    /7-Zip \(z\)[\s\S]*C=0/,
+  );
   // a/x round trip: what comes out is byte-equal to what went in (text, 1 MB of random bytes, an empty file, a subfolder)
   const [rt, rtS] = await timed(
     'rm -rf /tmp/g && mkdir -p /tmp/g/in/sub /tmp/g/out && cd /tmp/g/in && seq 1 20000 > a.txt && ' +

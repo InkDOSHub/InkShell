@@ -4,7 +4,8 @@
 // does nothing (silence); offline (site 503) keeps the old copy; then inkupdate loads the newer build (this tree with index.html
 // naming app.js?v=N+1) and the code changes. Part 2, sw.js UPD_MIN (owner 26/12): (a) an installed old build gets the new sw.js and
 // two reloads give the new build, no tap; (b) a copy at UPD_MIN fetches nothing when sw.js is installed again; (c) UPD_MIN above
-// what the site has refreshes once per install, no loop. Ends with === SUMMARY ===.
+// what the site has refreshes once per install, no loop. D547: inkupdate from a shell with no console (as over SSH) gets the
+// answer there, with no escape bytes. Ends with === SUMMARY ===.
 // usage: BROWSER=chromium|webkit node tests/ink-update.mjs
 import http from 'node:http';
 import fs from 'node:fs';
@@ -188,6 +189,24 @@ try {
       'no newer build: "already latest", no reload; the code changed',
       !!same && (await marked()) && !!k2 && k2 !== k1,
       same || '',
+    );
+    // D547 INKUPDATE-SSH: from a shell with no console (as over SSH): the sequence goes to /dev/hvc0, never to that shell's
+    // output, and the page's answer is printed there
+    const far = await sh(
+      '( setsid inkupdate < /dev/null > /tmp/iu.out 2>&1; echo RC=$? > /tmp/iu.rc; true ); cat /tmp/iu.rc; ' +
+        'echo ESC=$(tr -dc "\\033\\007" < /tmp/iu.out | wc -c); sed "s/^/OUT: /" /tmp/iu.out; rm -f /tmp/iu.out /tmp/iu.rc',
+      90000,
+    );
+    const [, k2b] = keyOf(await sh(key, 30000));
+    check(
+      'no console (setsid, as over SSH): the page answers there, no escape bytes in its output, the code changed',
+      /RC=0/.test(far || '') &&
+        /ESC=0\b/.test(far || '') &&
+        /OUT: inkupdate: already latest \(build \d+\)/.test(far || '') &&
+        (await marked()) &&
+        !!k2b &&
+        k2b !== k2,
+      (far || 'hang').match(/RC=\d+|ESC=\d+|OUT: inkupdate: [^\n]*/g)?.join('; ') || '',
     );
     site.page = CUR + 1;
     await p.reload({ timeout: 60000 });

@@ -483,6 +483,11 @@ export function remoteBackend(sys, base, size, host = {}) {
     }
     return 0;
   };
+  // the guest's current directory (the program's), or null
+  remote.cwd = () => {
+    const rep = call(79, [base, 4096], null, 4096);
+    return rep.r > 1 && rep.out ? new TextDecoder().decode(rep.out.subarray(0, rep.r - 1)) : null;
+  };
   // the whole of a guest file (the interpreter of a dynamic ELF), or a negative errno
   remote.readFile = (path) => {
     const { d, at } = pack(0, enc.encode(path + '\0')),

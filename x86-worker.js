@@ -8,7 +8,7 @@
 // the guest Linux's. Messages: 'up', 'call' (a call waits), { type: 'done', code }. X86-M5: fork posts { type: 'fork', s, pid }
 // (the used memory and CPU state, x86jit forkSnapshot); the page starts the child in another of these Workers ({ fork: s }).
 import { makeMachine, loadElf, elfInterp, run, restoreFork, resetCaches } from './x86jit/core.mjs?v=9';
-import { remoteBackend } from './x86jit/remote.mjs?v=6';
+import { remoteBackend } from './x86jit/remote.mjs?v=7';
 
 const node =
   typeof process !== 'undefined' && !!(process.versions && process.versions.node) && typeof self === 'undefined';
@@ -23,6 +23,16 @@ const setEnv = (envs, name, value) => {
   for (let i = envs.length - 1; i >= 0; i--) if (envs[i].startsWith(name + '=')) envs.splice(i, 1);
   if (value !== undefined) envs.push(`${name}=${value}`);
 };
+
+// D547 X86-RELPATH: a path made absolute against the current directory (cwd(): asked only when needed), . and .. resolved
+function absPath(p, cwd) {
+  if (p.startsWith('/')) return p;
+  const out = [];
+  for (const x of `${cwd() || '/'}/${p}`.split('/'))
+    if (x === '..') out.pop();
+    else if (x && x !== '.') out.push(x);
+  return '/' + out.join('/');
+}
 
 // X86-GLIBC: a glibc-built program's loader in the sysroot is gcompat's, a small program that execve's the absolute
 // /lib/ld-musl-x86_64.so.1 with libgcompat preloaded; from here that path is the guest's (aarch64) /lib: ENOENT. Do what it does,
@@ -140,8 +150,9 @@ onMsg((m) => {
   try {
     const { path, args, envs } = info(m.info);
     const mach = makeMachine({});
-    mach.exe = path;
     const remote = remoteBackend(sys, m.base, m.size, host);
+    // D547 X86-RELPATH: readlink /proc/self/exe is absolute, as the kernel's (an execve of ./prog by an x86 program, too)
+    mach.exe = absPath(path, () => remote.cwd());
     // X86-M4: a dynamic ELF's interpreter comes from the user's x86-64 sysroot ($X86_ROOT, then /), read through the stub
     const want = elfInterp(m.bytes);
     let interp = null;
