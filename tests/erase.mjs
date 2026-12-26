@@ -55,7 +55,8 @@ try {
   msg = await erase(); const t1 = await pieces(); check(t1.length === 1 && !clean(msg) && /another InkShell tab has a folder open/.test(msg), 'a folder in use in another tab keeps its changes, and the page says so', `${msg} | ${t1.length} pieces`);
   await tab2.close(); await p.waitForTimeout(500); msg = await erase(); const t2 = (await pieces()).length; check(t2 === 0 && clean(msg), 'Erase again, once that tab is closed, works', `${msg} | ${t2} pieces`);
   // the browser fails to open the database (iOS can lose the connection): once is tried again, always is reported
-  await p.reload(); await boot(); await mount(); await sh('echo more >> /mnt/ovl/a.txt; dd if=/dev/zero of=/mnt/ovl/c bs=64k count=2 conv=fsync 2>/dev/null; sync'); const b0 = (await pieces()).length;
+  await p.reload(); await boot(); await mount();
+  await sh('echo more >> /mnt/ovl/a.txt; dd if=/dev/zero of=/mnt/ovl/c bs=64k count=2 conv=fsync 2>/dev/null; sync'); const b0 = (await pieces()).length;
   const fail = (n) => p.evaluate((n) => { const o = window.__open = window.__open || IDBFactory.prototype.open; IDBFactory.prototype.open = function (name, v) { if (name !== 'inkshell-mnt-overlay' || v === undefined || n-- <= 0) return o.call(this, name, v); const r = {}; setTimeout(() => { r.error = new DOMException('connection lost (test)', 'UnknownError'); r.onerror && r.onerror(); }); return r; }; }, n);
   await fail(1e9); msg = await erase(); const b1 = (await pieces()).length; check(b0 > 0 && b1 === b0 && !clean(msg), `the browser refuses to open the changes (${b0} pieces): the page does not say "erased"`, `${msg} | ${b1} pieces`);
   await fail(1); msg = await erase(); const b2 = (await pieces()).length; check(b2 === 0 && clean(msg), 'one failed try is tried again', `${msg} | ${b2} pieces`);
