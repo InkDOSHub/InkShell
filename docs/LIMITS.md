@@ -209,3 +209,6 @@ A lap: write 200 MB in ~, sha256sum it (BusyBox and WebAssembly), `memtest` 90% 
   aarch64 Linux is in the x86-64 sysroot (`/usr/x86_64-alpine/lib`, or `$X86_ROOT/lib`): x86run answers a `readlink` of that
   exact path from the sysroot's file. Only `readlink` of that one path, and only for programs that run through gcompat; an
   `ls -l /lib/ld-musl-x86_64.so.1` still finds nothing there [CI-Chromium, x86-m3].
+- Added 26/12, not doing (X86-FORK-2): keeping the fork window in the reused Worker made `fork` under `x86run` slower, not
+  faster: WebKit 3200 -> 4349 µs per fork (lower = better), because the ~9.5 MB scrub of the window queues ahead of the next
+  fork [CI-WebKit, x86-m3 51935041185]. PR #963 closed; fork stays as it is.
