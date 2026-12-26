@@ -375,7 +375,7 @@ static API VkResult CALL kw_vkEnumerateDeviceExtensionProperties(VkPhysicalDevic
 	if (layer)
 		return VK_ERROR_LAYER_NOT_PRESENT;
 	enum { N = sizeof dev_exts / sizeof *dev_exts };
-	VkExtensionProperties all[N + 4];
+	VkExtensionProperties all[N + 5];
 	uint32_t n = N;
 	memcpy(all, dev_exts, sizeof dev_exts);
 	all[n++] = (VkExtensionProperties){VK_EXT_HOST_QUERY_RESET_EXTENSION_NAME, 1};
@@ -383,6 +383,10 @@ static API VkResult CALL kw_vkEnumerateDeviceExtensionProperties(VkPhysicalDevic
 		all[n++] = (VkExtensionProperties){VK_KHR_SHADER_FLOAT16_INT8_EXTENSION_NAME, 1};
 	all[n++] = (VkExtensionProperties){VK_KHR_16BIT_STORAGE_EXTENSION_NAME, 1};
 	all[n++] = (VkExtensionProperties){VK_KHR_8BIT_STORAGE_EXTENSION_NAME, 1};
+	/* GL-ZINK: nullDescriptor only (Mesa's Zink requires it): a null buffer,
+	 * image view or vertex buffer is sent as id 0, which the page's renderer
+	 * binds as its zeroed placeholder (reads give zeros) */
+	all[n++] = (VkExtensionProperties){VK_EXT_ROBUSTNESS_2_EXTENSION_NAME, 1};
 	return fill_props(all, n, count, out);
 }
 
@@ -4844,6 +4848,13 @@ static API void CALL kw_vkGetPhysicalDeviceFeatures2(VkPhysicalDevice pd, VkPhys
 			 * BaseInstance read 0 (a draw with non-zero bases warns) */
 			((VkPhysicalDeviceShaderDrawParametersFeatures *)s)->shaderDrawParameters = VK_TRUE;
 			break;
+		case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ROBUSTNESS_2_FEATURES_EXT: {
+			VkPhysicalDeviceRobustness2FeaturesEXT *x = (void *)s;
+			x->robustBufferAccess2 = VK_FALSE;
+			x->robustImageAccess2 = VK_FALSE;
+			x->nullDescriptor = VK_TRUE;
+			break;
+		}
 		default:
 			break;
 		}
@@ -4948,6 +4959,12 @@ static API void CALL kw_vkGetPhysicalDeviceProperties2(VkPhysicalDevice pdh, VkP
 			x->maxMultiviewInstanceIndex = 0x7ffffff;
 			x->maxPerSetDescriptors = 1024;
 			x->maxMemoryAllocationSize = pd->max_alloc;
+			break;
+		}
+		case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ROBUSTNESS_2_PROPERTIES_EXT: {
+			VkPhysicalDeviceRobustness2PropertiesEXT *x = (void *)s;
+			x->robustStorageBufferAccessSizeAlignment = 4;
+			x->robustUniformBufferAccessSizeAlignment = 16;
 			break;
 		}
 		default:

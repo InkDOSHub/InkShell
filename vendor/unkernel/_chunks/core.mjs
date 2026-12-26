@@ -30668,7 +30668,7 @@ async function createKernelOn(platform, options = {}) {
 	});
 }
 function loadTailscale() {
-	return import("./client.mjs?v=261211-8c60aa6.b5");
+	return import("./client.mjs?v=261211-8c60aa6.b6");
 }
 async function createTailscaleClient(opts) {
 	const { TailscaleClient } = await loadTailscale();
@@ -38922,6 +38922,11 @@ const handlers = {
 						continue;
 					}
 					Object.assign(d, texelDescriptor(c, info, w.descriptorType));
+				}
+				if (w.imageInfo?.length ? w.descriptorType !== DT.SAMPLER && !d.imageView : w.bufferInfo?.length && !d.buffer) {
+					set.desc.delete(dkey(b, el));
+					el++;
+					continue;
 				}
 				const k = dkey(b, el);
 				const prev = set.desc.get(k);

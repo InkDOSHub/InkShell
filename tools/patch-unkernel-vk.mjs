@@ -615,5 +615,12 @@ once('\t\t\t\tdevice = await adapter.requestDevice({\n\t\t\t\t\trequiredFeatures
     '\t\t\t\t\trequiredFeatures: [...adapter.features],\n\t\t\t\t\trequiredLimits\n\t\t\t\t}));');
 once('\t\t\tthis.#log(`[host] vk: no renderer: ${msg}`);\n',
   '\t\t\tthis.#log(`[host] vk: no renderer: ${msg}`);\n\t\t\tif (!this.#prep.opts.device) this.#renderer = void 0;\n');
+// GL-ZINK: VK_EXT_robustness2 nullDescriptor (the guest ICD's vk-nulldesc.patch; Mesa's Zink requires it). A null buffer or
+// image view comes as id 0: the descriptor is dropped, as a null texel buffer view already was, so binding takes the
+// renderer's own "not written" placeholder (a zeroed buffer, a 1x1 texture): reads give zeros. A sampler write keeps its view.
+once('\t\t\t\tconst k = dkey(b, el);\n\t\t\t\tconst prev = set.desc.get(k);',
+  '\t\t\t\tif (w.imageInfo?.length ? w.descriptorType !== DT.SAMPLER && !d.imageView : w.bufferInfo?.length && !d.buffer) {\n' +
+  '\t\t\t\t\tset.desc.delete(dkey(b, el));\n\t\t\t\t\tel++;\n\t\t\t\t\tcontinue;\n\t\t\t\t}\n' +
+  '\t\t\t\tconst k = dkey(b, el);\n\t\t\t\tconst prev = set.desc.get(k);');
 fs.writeFileSync(f, s);
-console.log(`${f}: ICD-BIN binary command records, CTS-CRASH device losts (groups A-F), VK-LOST-HANG`);
+console.log(`${f}: ICD-BIN binary command records, CTS-CRASH device losts (groups A-F), VK-LOST-HANG, GL-ZINK null descriptors`);
