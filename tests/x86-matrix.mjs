@@ -229,6 +229,7 @@ const LADDER = [
     GUEST_LD_LIBRARY_PATH: sc + '/linux64',
     SYSLOG: '1',
     STREAM: '1',
+    MAXRSS: '1536', // X86-STEAM-RIP: run-node stops first and says where (rip, last 16 block starts)
   });
   let reached = 'none';
   for (const [k, re] of LADDER) if (re.test(e.out)) reached = k;

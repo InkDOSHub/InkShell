@@ -20,10 +20,10 @@ import {
 import { decode } from './decode.mjs?v=5';
 import { cond, rflags, setExpl, setFlags, szp } from './flags.mjs?v=2';
 import { lin } from './machine.mjs?v=2';
-import { sse } from './sse.mjs?v=7';
-import { fpstate } from './fpstate.mjs?v=5';
-import { x87 } from './x87.mjs?v=4';
-import { doSyscall } from '../os/syscalls.mjs?v=7';
+import { sse } from './sse.mjs?v=8';
+import { fpstate } from './fpstate.mjs?v=6';
+import { x87 } from './x87.mjs?v=5';
+import { doSyscall } from '../os/syscalls.mjs?v=8';
 
 // ---------------------------------------------------------------- interpreter
 const icache = new Map();
@@ -106,10 +106,12 @@ export const xset = (m, o, v) => {
   }
 };
 
-// Run one basic block in the interpreter. Returns 'exit' or 'ok'.
+// Run one basic block in the interpreter. Returns 'exit' or 'ok'. X86-STEAM-RIP: a block also ends after 4096
+// instructions, so a jump into data (zeros decode as "add [rax],al" with no branch) comes back to the run loop.
 export function interpBlock(m) {
   const q = m.q;
-  for (;;) {
+  for (let n = 0; ; n++) {
+    if (n === 4096) return 'ok';
     const I = getIns(m, q[16]);
     m.icount++;
     if (m.steplog) {
