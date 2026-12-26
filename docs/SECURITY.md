@@ -32,6 +32,16 @@ It looks where a backdoor would hide and ends with `SECCHECK v1 ...: N WARN, M O
 
 Result on a fresh start in CI (Chromium, build 337): `SECCHECK v1 aarch64: 0 WARN, 11 OK`.
 
+## Relay token (decision, 26/12/2026)
+
+| Question | Answer |
+|---|---|
+| Validity | 10 minutes from `POST /token` (a shorter `ttl` may be asked, minimum 5 s) |
+| Reuse | yes, by design: the same token opens new sessions until it expires, so a reload or a reconnect needs no new Turnstile check |
+| If it leaks | whoever has it can use the relay like the visitor, for at most 10 minutes, with the same limits (allowed ports, no private addresses, stream and traffic caps per session). It gives no access to the visitor's page, files or storage |
+| Renewal | the page asks for a new token (one invisible Turnstile check) when the old one is near its end |
+| Revocation | all tokens at once, by changing the `RELAY_HMAC` secret of the Worker (owner). Single tokens cannot be revoked: that needs per-token storage (Durable Objects/KV), not worth its cost for this risk |
+
 ## What was reviewed (2026-12-13)
 
 | Area | Result |
