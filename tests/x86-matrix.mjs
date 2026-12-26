@@ -103,7 +103,15 @@ const emu = (prog, args, extra = {}, timeout = 300) => {
     r.status === 124
       ? `timeout ${timeout} s`
       : (err.match(/^ERROR (.*)$/m) || err.match(/^\w*Error: (.*)$/m) || [])[1] || '';
-  return { out: r.stdout || '', code: r.status, why, s: ((Date.now() - t0) / 1000).toFixed(1), info };
+  return {
+    out: r.stdout || '',
+    err,
+    code: r.status,
+    sig: r.signal,
+    why,
+    s: ((Date.now() - t0) / 1000).toFixed(1),
+    info,
+  };
 };
 const short = (s) => s.replace(/\|/g, '/').replace(/\s+/g, ' ').trim().slice(0, 110);
 const res = [];
@@ -124,16 +132,27 @@ const LADDER = [
   ['update check', /Checking for available update/],
 ];
 {
-  const e = emu(sc + '/linux64/steamcmd', ['+quit'], { GUEST_LD_LIBRARY_PATH: sc + '/linux64' }, 300);
+  // SYSLOG: every guest syscall on stderr ("sys nr(args) = ret"), so the row can say how the run ended
+  const e = emu(sc + '/linux64/steamcmd', ['+quit'], { GUEST_LD_LIBRARY_PATH: sc + '/linux64', SYSLOG: '1' }, 300);
   let reached = 'none';
   for (const [k, re] of LADDER) if (re.test(e.out)) reached = k;
   const ok = reached === LADDER[LADDER.length - 1][0];
+  const lines = e.err.split('\n');
+  const sys = lines.filter((l) => l.startsWith('sys '));
+  const gerr = lines.filter((l) => l && !l.startsWith('sys ') && !l.startsWith('{"mode"'));
+  const end = [`exit ${e.info.exit ?? e.code}`];
+  if (e.sig) end.push(`signal ${e.sig}`);
+  if (e.info.unknownSys) end.push('unknown sys ' + Object.keys(e.info.unknownSys).join(','));
+  if (gerr.length) end.push('stderr: ' + gerr[gerr.length - 1]);
+  console.log(`steamcmd tail: ${sys.length} syscalls; last 40, then the last 10 guest stderr and stdout lines`);
+  for (const l of [...sys.slice(-40), '--- stderr', ...gerr.slice(-10), '--- stdout', ...e.out.split('\n').slice(-10)])
+    console.log('  ' + l.slice(0, 200));
   res.push({
     name: 'steamcmd',
     what: "Valve's linux64 steamcmd +quit (PIE, glibc, its own libs)",
     ok,
     s: e.s,
-    first: short(`reached: ${reached}` + (e.why ? `; ${e.why}` : '')),
+    first: short(`reached: ${reached}; ${end.join('; ')}` + (e.why ? `; ${e.why}` : '')),
   });
 }
 // linux32 steamcmd: x86jit is 64-bit only (owner 26/12: 32-bit comes later). Listed as 'later', outside the count, so
