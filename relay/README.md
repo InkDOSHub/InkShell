@@ -22,6 +22,9 @@ handled in order).
   `connect()` and before any public relay: a name like `127.0.0.1.nip.io` used to pass the text check, and on Cloudflare's refusal
   went to anura or mercurywork, which resolved it to their own loopback. The Worker opens those public relays with
   `Origin: https://inkterminal.github.io` (measured 26/12: both accept it; they accepted any Origin, even `evil.example`).
+- Anti-rebinding: after the check, `connect()` and a public relay get the checked address (the first A, else AAAA), never the
+  name, so a second lookup cannot answer differently. Plain TCP: TLS and its SNI travel inside the stream unchanged. A CNAME counts by
+  the addresses it ends at.
 - At most 64 streams per WebSocket (16 until RELAY-LIMITS 20/12) (CLOSE 0x49); 8 MB queued per stream at most; 10 s connect timeout.
 - A Worker cannot open sockets to Cloudflare-hosted hosts (R2): `connect()` fails at once for those, and only then that one stream
   is forwarded through a public relay (see Fallback). Every lock above runs BEFORE `connect()` and so before

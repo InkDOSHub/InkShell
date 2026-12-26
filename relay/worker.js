@@ -125,8 +125,10 @@ export function blockedHost(h) {
   return false;
 }
 
-// SEC-DNS: true when the name has an A or AAAA answer and every address is public (blockedHost's private, loopback, link-local,
-// CGNAT and IPv6 checks); false for a private address, no answer, or a resolver that does not answer (closed, not open, on doubt)
+// SEC-DNS: the address to use when the name has an A or AAAA answer and every address is public (blockedHost's private, loopback,
+// link-local, CGNAT and IPv6 checks; a CNAME counts by the addresses it ends at); null for a private address, no answer, or a resolver
+// that does not answer (closed, not open, on doubt). The caller connects to this address, not the name: a second lookup by connect()
+// or a public relay could answer differently (DNS rebinding). Plain TCP, so TLS and its SNI travel inside the stream unchanged.
 export async function publicName(host) {
   const ask = async (type) => {
     const r = await fetch(`${DOH}?name=${encodeURIComponent(host)}&type=${type}`, {
@@ -138,10 +140,11 @@ export async function publicName(host) {
       : [];
   };
   try {
-    const ips = (await Promise.all([ask('A'), ask('AAAA')])).flat();
-    return ips.length > 0 && !ips.some((ip) => blockedHost(ip));
+    const [v4, v6] = await Promise.all([ask('A'), ask('AAAA')]);
+    const ips = [...v4, ...v6];
+    return ips.length > 0 && !ips.some((ip) => blockedHost(ip)) ? ips[0] : null;
   } catch (e) {
-    return false;
+    return null;
   }
 }
 
@@ -335,7 +338,7 @@ function session(ws, legs, onlyHosts) {
   const budget = { spent: 0 }; // NET-REGRESS: outgoing requests in this session
   const upstream = publicRelays(budget);
   const unreachable = new Set(); // hosts whose connect() was refused in this session: the next stream skips it, which saves one connection
-  const dnsOk = new Map(); // SEC-DNS: name -> promise of true (every address public) or false
+  const dnsOk = new Map(); // SEC-DNS: name -> promise of its checked address (null = refuse), once per session
   const killAll = () => {
     for (const s of streams.values()) s.kill();
     streams.clear();
@@ -380,7 +383,7 @@ function session(ws, legs, onlyHosts) {
     if (!port || !ALLOWED_PORTS.has(port) || BAD_PORTS.has(port) || blockedHost(host)) return close(id, R_BLOCKED);
     if (onlyHosts && !onlyHosts.has(host.toLowerCase().replace(/\.$/, ''))) return close(id, R_BLOCKED); // CI test Worker only
     if (streams.size >= MAX_STREAMS) return close(id, R_THROTTLED);
-    if (/^[\d.]+$/.test(host) || host.includes(':')) return start(id, host, port, p); // an IP literal: blockedHost decided
+    if (/^[\d.]+$/.test(host) || host.includes(':')) return start(id, host, port); // an IP literal: blockedHost decided
 
     // SEC-DNS: a name waits for its addresses; the stream keeps what the client sends meanwhile
     const held = [],
@@ -391,17 +394,22 @@ function session(ws, legs, onlyHosts) {
       budget.spent += 2;
       dnsOk.set(host.toLowerCase(), (ok = publicName(host)));
     }
-    ok.then((yes) => {
+    ok.then((ip) => {
       if (streams.get(id) !== wait) return; // the client closed it meanwhile
       streams.delete(id);
-      if (!yes) return close(id, R_BLOCKED);
-      start(id, host, port, p);
+      if (!ip) return close(id, R_BLOCKED);
+      start(id, ip, port); // the checked address, never the name again (anti-rebinding)
       const s = streams.get(id);
       if (s) for (const u8 of held) s.write(u8);
     });
   }
 
-  function start(id, host, port, p) {
+  function start(id, host, port) {
+    // a public relay gets this host (normalized, or the checked address), never the client's own bytes: Wisp CONNECT = TCP, port LE, host
+    const name = new TextEncoder().encode(host),
+      p = new Uint8Array(3 + name.length);
+    p.set([1, port & 255, port >> 8]);
+    p.set(name, 3);
     if (unreachable.has(host)) {
       const s = { write() {}, kill() {} };
       streams.set(id, s);
