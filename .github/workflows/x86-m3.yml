@@ -1,57 +1,19 @@
 name: X86-M3 x86run in the InkShell shell (Chromium + WebKit)
-# Item X86-M3: static x86-64 ELFs typed in the InkShell shell run on x86jit (x86run -> inkwasi stub -> x86-worker.js),
-# with qemu-x86_64 still the default. X86-M4a: dynamic ELFs (PT_INTERP, a library mmapped through the stub). Also the remote backend's quick Node check (fake stub) and the insn diff tests.
-# X86-ROOT-SETUP: x86setup installs the x86-64 sysroot (musl, libgcc, libstdc++, gcompat) and dynamic programs run from it.
-# X86-7ZIP: 7-Zip's 7zzs (LGPL, fetched here at test time, never in the repository) i/a/x/t/b in the shell, b rating vs qemu.
+# PROBE BRANCH ONLY (X86-X87 proposal): this file is replaced by one job that counts the x87 ops steamcmd reaches.
 on:
   workflow_dispatch:
   push:
-    branches: ['claude/x86-*']
-    paths: ['.github/workflows/x86-m3.yml']
-concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
-  group: x86-m3-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
-  cancel-in-progress: true
+    branches: ['claude/x86-x87-probe-*']
 jobs:
-  run:
-    strategy: { fail-fast: false, matrix: { browser: [chromium, webkit] } }
+  probe:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with: { node-version: 24 }
-      - name: overlay.tar is current
-        run: mkdir -p $RUNNER_TEMP/ov && tar -xf overlay.tar -C $RUNNER_TEMP/ov && cmp $RUNNER_TEMP/ov/usr/local/bin/x86run overlay/usr/local/bin/x86run && cmp $RUNNER_TEMP/ov/usr/local/bin/x86setup overlay/usr/local/bin/x86setup && cmp $RUNNER_TEMP/ov/usr/local/sbin/inksoc-uk-setup overlay/usr/local/sbin/inksoc-uk-setup && echo "overlay.tar is current"
-      - name: musl's x86-64 interpreter for the dynamic ELF checks (X86-M4a; MIT, the user's sysroot on a device)
-        run: sudo apt-get install -y -q musl && ls -l /lib/ld-musl-x86_64.so.1
-      - name: remote backend (fake stub) + insn diff tests in Node (chromium leg only)
-        if: matrix.browser == 'chromium'
-        timeout-minutes: 15
-        run: |
-          cd x86jit && timeout 120 node tests/remote-node.mjs 2>&1 | tee ../node.log
-          timeout 600 node tests/run-insn.mjs 2>&1 | tail -4 | tee -a ../node.log
-      - name: Playwright
-        timeout-minutes: 12
-        uses: ./.github/actions/playwright
-        with: { browsers: '${{ matrix.browser }}', xvfb: true }
-      - name: x86run in InkShell (${{ matrix.browser }})
-        timeout-minutes: 25
-        env: { BROWSER: '${{ matrix.browser }}' }
-        run: timeout 1400 xvfb-run -a node x86jit/m3-inkshell.mjs 2>&1 | tee m3.log; test "${PIPESTATUS[0]}" = 0
-      - name: 7-Zip 7zzs 25.01 for X86-7ZIP (LGPL; release asset, checked by sha256, kept in the runner's temp)
-        run: |
-          curl -sSfL -o $RUNNER_TEMP/7z.tar.xz https://github.com/ip7z/7zip/releases/download/25.01/7z2501-linux-x64.tar.xz
-          echo "4ca3b7c6f2f67866b92622818b58233dc70367be2f36b498eb0bdeaaa44b53f4  $RUNNER_TEMP/7z.tar.xz" | sha256sum -c
-          mkdir -p $RUNNER_TEMP/7z && tar -xf $RUNNER_TEMP/7z.tar.xz -C $RUNNER_TEMP/7z 7zz 7zzs License.txt && ls -l $RUNNER_TEMP/7z
-      - name: 7zzs in InkShell, x86run vs qemu (${{ matrix.browser }})
-        timeout-minutes: 50
-        env: { BROWSER: '${{ matrix.browser }}' }
-        run: X86_7Z=$RUNNER_TEMP/7z/7zzs timeout 2900 xvfb-run -a node x86jit/m3-7zip.mjs 2>&1 | tee 7z.log; test "${PIPESTATUS[0]}" = 0
-      - name: x86setup, the sysroot for dynamic x86 programs (X86-ROOT-SETUP; ${{ matrix.browser }})
-        timeout-minutes: 25
-        env: { BROWSER: '${{ matrix.browser }}' }
-        run: X86_7Z_DIR=$RUNNER_TEMP/7z timeout 1450 xvfb-run -a node x86jit/x86-setup.mjs 2>&1 | tee setup.log; test "${PIPESTATUS[0]}" = 0
+      - name: x87 probe
+        run: timeout 2100 node tests/x87-probe.mjs 2>&1 | tee p.log
       - name: Summary
         if: always()
-        run: cat node.log m3.log 7z.log setup.log 2>/dev/null | sed -n '/^[|]/p;/=== SUMMARY ===/,$p;/^FAIL\|^OK/p' | tee -a "$GITHUB_STEP_SUMMARY"
-# rerun 2026-12-25T21:30:00Z (X86-7ZIP: 7zzs i/a/x/t/b, x86run vs qemu)
+        run: grep -E '^(== |X87 |stdout|stderr|ERROR|RESULT|[a-z].*: [0-9]+ x87)' p.log | tee -a "$GITHUB_STEP_SUMMARY"

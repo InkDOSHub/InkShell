@@ -22,6 +22,7 @@ import { cond, rflags, setExpl, setFlags, szp } from './flags.mjs?v=1';
 import { lin } from './machine.mjs?v=1';
 import { sse } from './sse.mjs?v=2';
 import { fpstate } from './fpstate.mjs?v=1';
+import { x87 } from './x87.mjs?v=1';
 import { doSyscall } from '../os/syscalls.mjs?v=2';
 
 // ---------------------------------------------------------------- interpreter
@@ -453,6 +454,8 @@ function step4(m, I) {
     case 'cmpf':
     case 'ldmxcsr':
     case 'stmxcsr':
+    case 'x87':
+      return x87(m, I);
     case 'fxsave':
     case 'fxrstor':
       return fpstate(m, I);

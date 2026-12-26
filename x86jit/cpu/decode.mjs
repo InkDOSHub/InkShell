@@ -118,7 +118,17 @@ export function decode(m, rip) {
     if (b === 0x84) I.w = 1;
     I.d = x.rm;
     I.s = x.regop;
-  } else decodeB(rip, rd, s8, s16, s32, p66, rep, b, W, B, w, reg8, modrm, I, imm, immW, bad);
+  } else if (b >= 0xd8 && b <= 0xdf) {
+    // x87 escape: one op, run by cpu/x87.mjs; mb = the ModRM byte (register forms are decoded from it there)
+    const mb = m.u8[lin(p)],
+      x = modrm(false);
+    I.op = 'x87';
+    I.esc = b;
+    I.r = (mb >> 3) & 7;
+    I.mb = mb;
+    if (mb >> 6 !== 3) I.mem = x.rm;
+  }
+  else decodeB(rip, rd, s8, s16, s32, p66, rep, b, W, B, w, reg8, modrm, I, imm, immW, bad);
   I.next = p;
   I.len = Number(p - rip);
   if (ripRel) {
@@ -272,6 +282,7 @@ function decodeC(rip, rd, s8, s16, s32, p66, rep, b, B, w, modrm, I, imm, immW, 
     I.pop = Number(s16()) & 0xffff;
   } else if (b === 0xc9) I.op = 'leave';
   else if (b === 0x90) I.op = 'nop';
+  else if (b === 0x9b) I.op = 'nop'; // fwait: x87 exceptions are not raised
   else if (b === 0x98) I.op = 'cext';
   else if (b === 0x99) I.op = 'cwdq';
   else if (b === 0xfc) I.op = 'cld';

@@ -60,6 +60,7 @@ const bytes = readFileSync(prog),
     .filter(([k]) => k.startsWith('GUEST_'))
     .map(([k, v]) => k.slice(6) + '=' + v);
 loadElf(m, bytes, [prog, ...args], envp, want ? readFileSync(want) : null);
+if (process.env.X87LOG) m.x87log = new Map();
 const t0 = performance.now();
 let st = {},
   err = null;
@@ -100,6 +101,7 @@ if (m.blockProf)
     .map(([r, n]) => r.toString(16) + ':' + n);
 if (process.env.SYS) info.sys = Object.fromEntries(m.sys || []);
 console.error(JSON.stringify(info));
+if (m.x87log) console.error('X87 ' + JSON.stringify([...m.x87log].sort((a, b) => b[1] - a[1])));
 if (err) {
   console.error('ERROR', err.message);
   if (m.trace)
