@@ -4,7 +4,7 @@ name: VK-ON guest Vulkan on WebGPU
 # device when the engine probes a canvas). vk=0: no kwvk device. default/nogpu: VK-DEFAULT, on without ?vk (tests/vk-on.mjs)
 on:
   pull_request:
-    paths: ['tests/vk-on.mjs', 'tests/vk-1d.mjs', '.github/workflows/vk-on.yml', 'unkernel.js', 'uk-*.js', 'vendor/unkernel/**']
+    paths: ['tests/vk-on.mjs', 'tests/vk-1d.mjs', 'tests/zink-one-index.mjs', '.github/workflows/vk-on.yml', 'unkernel.js', 'uk-*.js', 'vendor/unkernel/**']
   workflow_dispatch:
 concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
   group: vk-on-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
@@ -28,6 +28,10 @@ jobs:
         if: ${{ matrix.vk == '1' }}
         timeout-minutes: 5
         run: sudo apt-get update -qq && sudo apt-get install -y -qq glslang-tools spirv-tools && node tests/vk-1d.mjs
+      - name: null descriptors, one-element descriptor arrays (item VK-FIXES, tests/zink-one-index.mjs)
+        if: ${{ matrix.vk == '1' }}
+        timeout-minutes: 2
+        run: node tests/zink-one-index.mjs
       - name: Playwright 1.65.1 (Chromium)
         timeout-minutes: 12
         uses: ./.github/actions/playwright

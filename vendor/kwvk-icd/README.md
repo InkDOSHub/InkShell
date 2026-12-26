@@ -2,7 +2,7 @@
 
 `libvulkan_kw.so` is the Vulkan driver (ICD) that guest programs load. It sends their Vulkan calls to the page's WebGPU renderer.
 
-- **Source:** the unkernel engine's [`vk/icd`](https://github.com/pithings/unkernel/tree/8c60aa603a3e57e385b2abc7217702faf9a6cf81/vk/icd), at the engine version InkShell vendors (8c60aa6, which is the same `vk/icd` as upstream 580e63d), plus `vk-scan.patch`, `vk-dedicated.patch`, `vk-scan2.patch`, `vk-json.patch`, `vk-bin.patch`, `vk-hot.patch`, `vk-hot2.patch`, `vk-hot3.patch`, `vk-submit-stats.patch`, `vk-win.patch`, `vk-lost.patch` and `vk-callcost.patch`.
+- **Source:** the unkernel engine's [`vk/icd`](https://github.com/pithings/unkernel/tree/8c60aa603a3e57e385b2abc7217702faf9a6cf81/vk/icd), at the engine version InkShell vendors (8c60aa6, which is the same `vk/icd` as upstream 580e63d), plus `vk-scan.patch`, `vk-dedicated.patch`, `vk-scan2.patch`, `vk-json.patch`, `vk-bin.patch`, `vk-hot.patch`, `vk-hot2.patch`, `vk-hot3.patch`, `vk-submit-stats.patch`, `vk-win.patch`, `vk-lost.patch`, `vk-callcost.patch` and `vk-nulldesc.patch` (VK-FIXES: `VK_EXT_robustness2` with `nullDescriptor` only).
 - **License:** GPL-2.0-or-later (`LICENSE`). This is part of the GPL engine, kept in its own folder apart from InkShell's MIT code.
 - **Owner's decision (21/12):** "Faça essa parte sem precisar dos autores".
 
