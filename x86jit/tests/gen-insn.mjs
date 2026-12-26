@@ -400,6 +400,175 @@ add(
   F_ALL,
   { pre: X + '\n  mov r15, rsp\n  and rsp, -16\n  sub rsp, 512', n: 2 }, // in pre: the flags 'and' leaves follow ASLR's rsp
 );
+// X86-X87 (cpu/x87.mjs). Each case starts from fninit and leaves the stack empty. Operands are 32-bit integers (exact in
+// f64), and the arithmetic runs with precision control = double (fldcw 0x27f), where the x87 rounds as f64 does.
+// FSW is masked to C3 C2 C1 C0 and TOP: x86jit keeps no exception flags.
+const CW = (v) => `mov word ptr [r13 + 40], ${v}\n  fldcw [r13 + 40]`,
+  L2 = 'fninit\n  mov [r13 + 32], eax\n  mov [r13 + 36], ebx\n  fild dword ptr [r13 + 32]\n  fild dword ptr [r13 + 36]',
+  P2 = `${L2}\n  ${CW('0x27f')}`,
+  S2 = 'fstp qword ptr [r13]\n  fstp qword ptr [r13 + 16]',
+  SW = (mask) => `fnstsw ax\n  and eax, ${mask}`,
+  B0 = (a, b) => (b & 0xffffffffn) !== 0n;
+for (const op of ['fadd', 'fsub', 'fsubr', 'fmul', 'fdiv', 'fdivr']) {
+  add(`${op} st, st(1)\n  ${S2}`, F_ALL, { pre: P2, n: 4 });
+  add(`${op} st(1), st\n  ${S2}`, F_ALL, { pre: P2, n: 4 });
+  add(`${op}p st(1), st\n  fstp qword ptr [r13]`, F_ALL, { pre: P2, n: 4 });
+  add(`fi${op.slice(1)} dword ptr [r13 + 32]\n  ${S2}`, F_ALL, { pre: P2, n: 3 });
+  add(`fld st(0)\n  fstp qword ptr [r13 + 48]\n  ${op} qword ptr [r13 + 48]\n  ${S2}`, F_ALL, { pre: P2, n: 3 });
+}
+for (const op of ['fcomi', 'fucomi']) {
+  add(`${op} st, st(1)\n  ${S2}`, F_ALL, { pre: P2, n: 6 });
+  add(`${op}p st, st(1)\n  fstp qword ptr [r13]`, F_ALL, { pre: P2, n: 3 });
+}
+add(`fcom st(1)\n  ${SW('0x7d00')}\n  ${S2}`, F_ALL, { pre: P2, n: 6 });
+add(`fcomp st(1)\n  ${SW('0x7d00')}\n  fstp qword ptr [r13]`, F_ALL, { pre: P2, n: 4 });
+add(`fucompp\n  ${SW('0x7d00')}`, F_ALL, { pre: P2, n: 4 });
+add(`fcompp\n  ${SW('0x7d00')}`, F_ALL, { pre: P2, n: 4 });
+add(`fsub st, st\n  fdiv st, st\n  fldz\n  fucomip st, st(1)\n  fstp qword ptr [r13]`, F_ALL, { pre: P2, n: 2 }); // NaN: ZF PF CF
+add(`ftst\n  ${SW('0x7d00')}\n  ${S2}`, F_ALL, { pre: P2, n: 4 });
+add(`fxam\n  ${SW('0x7f00')}\n  ${S2}`, F_ALL, { pre: P2, n: 4 });
+add(`fchs\n  fxam\n  ${SW('0x7f00')}\n  fstp st(0)\n  fxam\n  ${SW('0x7f00')}\n  fstp qword ptr [r13]`, F_ALL, {
+  pre: P2,
+  n: 3,
+});
+for (const s of [
+  'fxch st(1)',
+  'fld st(1)\n  fstp qword ptr [r13 + 48]',
+  'fst st(1)',
+  'fchs',
+  'fabs\n  fsqrt',
+  'frndint',
+])
+  add(`${s}\n  ${S2}`, F_ALL, { pre: P2, n: 3 });
+add(`fstp st(1)\n  fstp qword ptr [r13]`, F_ALL, { pre: P2, n: 3 });
+for (const c of ['fld1', 'fldz', 'fldpi', 'fldl2e', 'fldl2t', 'fldlg2', 'fldln2'])
+  add(`${c}\n  fstp qword ptr [r13]\n  ${S2}`, F_ALL, { pre: L2, n: 1 });
+for (const c of ['fld1', 'fldl2t', 'fldl2e', 'fldpi', 'fldlg2', 'fldln2', 'fldz']) // the 80-bit values themselves
+  add(`${c}\n  fstp tbyte ptr [r13]\n  movzx eax, word ptr [r13 + 8]\n  ${S2}`, F_ALL, { pre: L2, n: 1 });
+// jrcxz / jecxz (glibc's strtold reaches it)
+add('jrcxz 3f\n  inc eax\n3:', F_ALL, { n: 4, c: [0n, 1n, 0x100000000n, 5n] });
+add('jecxz 3f\n  inc eax\n3:', F_ALL, { n: 4, c: [0n, 1n, 0x100000000n, 5n] });
+for (const cc of ['b', 'e', 'be', 'u', 'nb', 'ne', 'nbe', 'nu'])
+  add(`fcmov${cc} st, st(1)\n  ${S2}`, F_ALL, { pre: P2, n: 3 });
+// rounding control: integer stores and frndint after an inexact divide; fisttp truncates whatever RC says
+for (const rc of ['0x27f', '0x67f', '0xa7f', '0xe7f'])
+  for (const s of [
+    'fist dword ptr [r13]\n  fistp qword ptr [r13 + 16]',
+    'fistp word ptr [r13]',
+    'frndint\n  fstp qword ptr [r13]',
+    'fisttp dword ptr [r13]',
+  ])
+    add(`fdivp st(1), st\n  ${CW(rc)}\n  ${s}`, F_ALL, { pre: P2, n: 3, ok: B0 });
+add('fdivp st(1), st\n  fld st(0)\n  fisttp qword ptr [r13]\n  fisttp word ptr [r13 + 16]', F_ALL, {
+  pre: P2,
+  n: 3,
+  ok: B0,
+});
+add('fprem\n  fnstsw ax\n  and eax, 0x4700\n  fstp qword ptr [r13]\n  fstp qword ptr [r13 + 16]', F_ALL, {
+  pre: P2,
+  n: 4,
+  ok: B0,
+});
+add('fprem1\n  fnstsw ax\n  and eax, 0x4700\n  fstp qword ptr [r13]\n  fstp qword ptr [r13 + 16]', F_ALL, {
+  pre: P2,
+  n: 4,
+  ok: B0,
+});
+add(`fscale\n  ${S2}`, F_ALL, {
+  pre: L2.replace('[r13 + 32], eax', 'dword ptr [r13 + 32], 7') + `\n  ${CW('0x27f')}`,
+  n: 3,
+});
+add(`fxtract\n  ${S2}`, F_ALL, { pre: P2, n: 3, ok: B0 });
+// 64-bit integers up to 2^53 load exactly; fild m16 sign-extends
+add(
+  'fild qword ptr [r13 + 32]\n  fistp qword ptr [r13]\n  fild word ptr [r13 + 32]\n  fistp qword ptr [r13 + 16]',
+  F_ALL,
+  {
+    pre: 'fninit\n  mov [r13 + 32], rax',
+    n: 8,
+    ok: (a) => BigInt.asIntN(64, a) < 2n ** 53n && BigInt.asIntN(64, a) > -(2n ** 53n),
+  },
+);
+// fld/fstp m80 copies are exact (64-bit mantissa), also through fld st(i), fxch and fxsave/fxrstor
+const T80 =
+  'fninit\n  mov [r13 + 32], rbx\n  or byte ptr [r13 + 39], 0x80\n  mov word ptr [r13 + 40], 0xc005\n  fld tbyte ptr [r13 + 32]';
+add(
+  'fld st(0)\n  fxch st(1)\n  fstp tbyte ptr [r13]\n  fstp tbyte ptr [r13 + 16]\n  movzx eax, word ptr [r13 + 8]',
+  F_ALL,
+  { pre: T80, n: 4 },
+);
+add('fld tbyte ptr [r13 + 32]\n  faddp st(1), st\n  fstp tbyte ptr [r13]\n  movzx eax, word ptr [r13 + 8]', F_ALL, {
+  pre: T80 + `\n  ${CW('0x27f')}`,
+  n: 2,
+});
+// fnstcw/fldcw (bit 6 reads 1); fnstenv (then all masked) and fldenv; fnsave (then fninit) and frstor; fxsave fields
+add('fnstcw [r13]\n  mov [r13 + 40], cx\n  fldcw [r13 + 40]\n  fnstcw [r13 + 16]\n  fninit', F_ALL, {
+  n: 4,
+  c: [0n, 0xffffn, 0x1234n, 0xc3fn],
+});
+const ENV = 'mov r15, rsp\n  and rsp, -16\n  sub rsp, 512',
+  OUT = 'mov rsp, r15',
+  J = (...l) => l.join('\n  '),
+  HDR = J('mov eax, [rsp]', 'mov ebx, [rsp + 4]', 'mov ecx, [rsp + 8]'); // FCW, FSW, tag word of fnstenv/fnsave
+add(
+  J(
+    CW('0xa72'),
+    'fnstenv [rsp]',
+    HDR,
+    'fnstcw [r13]',
+    'fldenv [rsp]',
+    'fnstcw [r13 + 16]',
+    'fstp qword ptr [r13 + 48]',
+    'fninit',
+    OUT,
+  ),
+  F_ALL,
+  {
+    pre: ENV + '\n  fninit\n  fld1\n  fldz',
+    n: 2,
+  },
+);
+add(
+  J(
+    'fnsave [rsp]',
+    HDR,
+    'mov rdx, [rsp + 28]',
+    'fnstcw [r13 + 16]',
+    'frstor [rsp]',
+    'fstp qword ptr [r13]',
+    'fninit',
+    OUT,
+  ),
+  F_ALL,
+  {
+    pre: ENV + `\n  ${L2}\n  ${CW('0x67f')}`,
+    n: 2,
+  },
+);
+const FXH = J(
+  'movzx eax, word ptr [rsp]',
+  'movzx ebx, word ptr [rsp + 2]',
+  'movzx ecx, byte ptr [rsp + 4]',
+  'mov rdx, [rsp + 32]',
+);
+add(
+  J(
+    'fxsave [rsp]',
+    FXH,
+    'mov rsi, [rsp + 48]',
+    'fninit',
+    'fxrstor [rsp]',
+    'fstp tbyte ptr [r13]',
+    'fstp qword ptr [r13 + 16]',
+    'fninit',
+    OUT,
+  ),
+  F_ALL,
+  {
+    pre: ENV + `\n  ${T80.replace('fninit', `fninit\n  ${CW('0x67f')}\n  fld1`)}`,
+    n: 2,
+  },
+);
 const hex = (v) => '0x' + v.toString(16);
 let s = `# generated by gen-insn.mjs: ${cases.length} cases\n  .intel_syntax noprefix\n  .text\n  .globl _start\n_start:\n  lea r12, [rip + outbuf]\n`;
 cases.forEach((t, i) => {

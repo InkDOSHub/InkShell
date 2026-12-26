@@ -16,12 +16,13 @@ import {
   M64,
   MASK,
   XMM,
-} from './consts.mjs?v=2';
+} from './consts.mjs?v=1';
 import { decode } from './decode.mjs?v=3';
-import { cond, rflags, setExpl, setFlags, szp } from './flags.mjs?v=2';
-import { lin } from './machine.mjs?v=2';
+import { cond, rflags, setExpl, setFlags, szp } from './flags.mjs?v=1';
+import { lin } from './machine.mjs?v=1';
 import { sse } from './sse.mjs?v=4';
 import { fpstate } from './fpstate.mjs?v=2';
+import { x87 } from './x87.mjs?v=1';
 import { doSyscall } from '../os/syscalls.mjs?v=4';
 
 // ---------------------------------------------------------------- interpreter
@@ -450,6 +451,8 @@ function step4(m, I) {
     case 'nop':
     case 'cld':
       return;
+    case 'x87':
+      return x87(m, I);
     case 'cmpf':
     case 'ldmxcsr':
     case 'stmxcsr':
@@ -458,6 +461,9 @@ function step4(m, I) {
       return fpstate(m, I);
     case 'jcc':
       if (cond(I.cc, rflags(m))) q[16] = I.target;
+      return 'ok';
+    case 'jrcxz':
+      if ((I.a32 ? q[1] & 0xffffffffn : q[1]) === 0n) q[16] = I.target;
       return 'ok';
     case 'jmp':
       q[16] = I.target;

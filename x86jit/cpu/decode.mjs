@@ -2,8 +2,8 @@
 // Next: cpu/interp.mjs runs the objects (getIns caches them); jit/ops.mjs says which ones the JIT compiles. ENDS = ops that end a block.
 // MIT, clean room: written from docs/X86-JIT-SPEC.md and the public Intel/AMD manuals.
 
-import { ALU, SHIFTS } from './consts.mjs?v=2';
-import { lin } from './machine.mjs?v=2';
+import { ALU, SHIFTS } from './consts.mjs?v=1';
+import { lin } from './machine.mjs?v=1';
 
 // ---------------------------------------------------------------- decoder
 // Returns {rip, len, next, op, w, d, s, s2, cc, target, rep, ...}.
@@ -118,7 +118,15 @@ export function decode(m, rip) {
     if (b === 0x84) I.w = 1;
     I.d = x.rm;
     I.s = x.regop;
+  } else if (b >= 0xd8 && b <= 0xdf) {
+    // x87 escape (cpu/x87.mjs decodes the rest from the raw ModRM byte); mem: the operand when mod != 3
+    I.op = 'x87';
+    I.esc = b;
+    I.mb = m.u8[lin(p)];
+    const x = modrm(false);
+    if (I.mb < 0xc0) I.mem = x.rm;
   } else decodeB(rip, rd, s8, s16, s32, p66, rep, b, W, B, w, reg8, modrm, I, imm, immW, bad);
+  if (I.op === 'jrcxz') I.a32 = a32;
   I.next = p;
   I.len = Number(p - rip);
   if (ripRel) {
@@ -257,6 +265,9 @@ function decodeC(rip, rd, s8, s16, s32, p66, rep, b, B, w, modrm, I, imm, immW, 
     I.op = 'jcc';
     I.cc = b & 15;
     I.rel = s8();
+  } else if (b === 0xe3) {
+    I.op = 'jrcxz'; // jecxz with the 0x67 prefix (decode sets a32)
+    I.rel = s8();
   } else if (b === 0xeb) {
     I.op = 'jmp';
     I.rel = s8();
@@ -272,6 +283,8 @@ function decodeC(rip, rd, s8, s16, s32, p66, rep, b, B, w, modrm, I, imm, immW, 
     I.pop = Number(s16()) & 0xffff;
   } else if (b === 0xc9) I.op = 'leave';
   else if (b === 0x90) I.op = 'nop';
+  else if (b === 0x9b)
+    I.op = 'nop'; // fwait: x87 exceptions are all masked, none is ever pending
   else if (b === 0x98) I.op = 'cext';
   else if (b === 0x99) I.op = 'cwdq';
   else if (b === 0xfc) I.op = 'cld';
@@ -622,4 +635,4 @@ function decode0fC(I, rd, modrm, w, p66, rep, imm, c, badc, xx) {
   } else badc();
 }
 
-export const ENDS = new Set(['jcc', 'jmp', 'call', 'ret', 'syscall', 'callr', 'jmpr', 'hlt', 'ud2']);
+export const ENDS = new Set(['jcc', 'jrcxz', 'jmp', 'call', 'ret', 'syscall', 'callr', 'jmpr', 'hlt', 'ud2']);

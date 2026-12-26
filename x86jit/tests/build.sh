@@ -21,6 +21,7 @@ command -v musl-gcc >/dev/null && musl-gcc -O2 -s -static -o bin/spawn-x86 spawn
   musl-gcc -O2 -s -static -o bin/exec-x86 exec-x86.c
 # X86-M5: fork
 command -v musl-gcc >/dev/null && musl-gcc -O2 -s -static -o bin/fork-x86 fork-x86.c
+command -v musl-gcc >/dev/null && musl-gcc -O2 -s -static -Wl,-Ttext-segment=0x10000 -o bin/fork-low fork-x86.c # X86-LOWBASE
 gcc -O2 -s -o bin/sys-glibc sys-glibc.c # X86-GLIBC: glibc-built dynamic program (interpreter /lib64/ld-linux-x86-64.so.2), run through gcompat
 # X86-THREADS: pthreads (green threads); the same source as musl static and glibc dynamic (glibc tries clone3 first)
 command -v musl-gcc >/dev/null && musl-gcc -O2 -s -static -o bin/threads-x86 threads-x86.c

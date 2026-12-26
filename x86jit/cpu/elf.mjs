@@ -2,8 +2,8 @@
 // Next: core.mjs run() starts at the entry point it sets; os/syscalls.mjs maps memory after the program (brk, mmap).
 // MIT, clean room: written from docs/X86-JIT-SPEC.md and the public Intel/AMD manuals.
 
-import { PIE_BIAS, STACK_TOP, XMM } from './consts.mjs?v=2';
-import { lin, page } from './machine.mjs?v=2';
+import { PIE_BIAS, STACK_TOP, XMM } from './consts.mjs?v=1';
+import { lin, page } from './machine.mjs?v=1';
 import { mmapAlloc } from '../os/syscalls.mjs?v=4';
 
 // ELF64 loader: static ET_EXEC, or PIE/dynamic (ET_DYN at PIE_BIAS, PT_INTERP: the interpreter's bytes in `interp`,
@@ -61,6 +61,8 @@ export function loadElf(m, bytes, argv = ['prog'], envp = [], interp = null) {
   const hasInterp = h.ph.some((x) => x.type === 3);
   if (hasInterp && !interp) throw new Error('dynamic ELF: no interpreter given (PT_INTERP)');
   const end = loadSegs(m, h, bias);
+  // the lowest mapped page: fork copies [lo, brk) and not the empty window below a program loaded high (os/fork.mjs)
+  m.lo = h.ph.filter((x) => x.type === 1).reduce((a, x) => (bias + x.va < a ? bias + x.va : a), end) & ~4095n;
   const pPhdr = h.ph.find((x) => x.type === 6),
     pFirst = h.ph.find((x) => x.type === 1 && x.off === 0);
   const phdr = pPhdr ? bias + pPhdr.va : pFirst ? bias + pFirst.va + BigInt(h.phoff) : 0n;

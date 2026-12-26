@@ -17,6 +17,7 @@ Each file starts with 2-4 lines: what it does and where to look next.
 | `cpu/flags.mjs` | lazy flags: `rflags`, `cond` |
 | `cpu/interp.mjs` | reference interpreter (`interpBlock`, instruction cache) |
 | `cpu/sse.mjs` | SSE/SSE2 in the interpreter |
+| `cpu/x87.mjs` | x87 FPU in the interpreter (f64 inside, exact 80-bit copies; state at byte 512 of the CPU area) |
 | `os/files.mjs` | in-memory file system, errno |
 | `os/fork.mjs` | fork snapshot / restore |
 | `os/threads.mjs` | pthreads as green threads: clone(THREAD), futex, switch, deadlock line |

@@ -3,8 +3,9 @@
 // Next: os/syscalls.mjs routes the calls here (threadSys); core.mjs run() calls preempt() so a spinning thread yields.
 // MIT, clean room: written from the Linux man pages clone(2), futex(2), set_tid_address(2) and pthreads(7).
 
-import { XMM } from '../cpu/consts.mjs?v=2';
-import { lin } from '../cpu/machine.mjs?v=2';
+import { XMM } from '../cpu/consts.mjs?v=1';
+import { X87, X87_SIZE } from '../cpu/x87.mjs?v=1';
+import { lin } from '../cpu/machine.mjs?v=1';
 import { MXCSR } from '../cpu/fpstate.mjs?v=2';
 
 const ENOSYS = -38,
@@ -38,17 +39,20 @@ const save = (m, t) => {
   t.q.set(m.q.subarray(0, STATE));
   t.xmm.set(m.u8.subarray(XMM, XMM + 256));
   t.mx = m.dv.getUint32(MXCSR, true);
+  t.x87.set(m.u8.subarray(X87, X87 + X87_SIZE));
 };
 const load = (m, t) => {
   m.q.set(t.q);
   m.u8.set(t.xmm, XMM);
   m.dv.setUint32(MXCSR, t.mx, true);
+  m.u8.set(t.x87, X87);
 };
 const newThread = (tid) => ({
   tid,
   q: new BigUint64Array(STATE),
   xmm: new Uint8Array(256),
   mx: 0,
+  x87: new Uint8Array(X87_SIZE),
   wait: null,
   ctid: 0n,
 });
@@ -190,6 +194,7 @@ function cloneThread(m, A) {
   t.q.set(T.cur.q);
   t.xmm.set(T.cur.xmm);
   t.mx = T.cur.mx; // clone(2): the new thread starts with the caller's MXCSR
+  t.x87.set(T.cur.x87);
   t.q[0] = 0n;
   if (stack) t.q[4] = stack;
   if (flags & CLONE_SETTLS) t.q[22] = tls;
