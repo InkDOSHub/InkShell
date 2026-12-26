@@ -373,6 +373,8 @@ try {
     for (const [k, cmd, proc] of [
       ['vkcube', 'wland vkcube', 'vkcube'],
       ['gearsZink', 'wland env GALLIUM_DRIVER=zink es2gears_wayland', 'es2gears_wayland'],
+      // GL-ZINK: EGL picks kopper (Vulkan swapchain) only when the loader is told zink; GALLIUM_DRIVER alone takes drisw
+      ['gearsKopper', 'wland env MESA_LOADER_DRIVER_OVERRIDE=zink es2gears_wayland', 'es2gears_wayland'],
       ['gearsLlvmpipe', 'wland env LIBGL_ALWAYS_SOFTWARE=1 es2gears_wayland', 'es2gears_wayland'],
       [
         'gearsZinkNoVsync',
