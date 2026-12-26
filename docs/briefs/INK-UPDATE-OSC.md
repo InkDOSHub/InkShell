@@ -48,3 +48,17 @@ catup-page, worker-start, wasm-many.
 ## Done when
 `inkupdate` (with the right nonce, no tap) moves a page from an old version to the served one, in chromium and webkit in CI, and the
 full 8 are green.
+
+## Addendum: one automatic update (owner exception 26/12, relayed by G)
+A page on app 538 can't receive `inkupdate` (538 doesn't have it), and the owner won't tap. So, in the same PR:
+- `sw.js` `install` handler (it runs even while the new worker waits): if the cached `index.html` names an `app.js?v=`
+  below the build that ships `inkupdate`, fetch the fresh `index.html` and its versioned files with `no-store` (the
+  same walk as `updRun()`). Write them to `inkshell-files-1` only when all of them arrived; offline keeps the old copy.
+- Reload 1: the browser fetches the changed `sw.js` and installs it, which refreshes the cache. Reload 2: the new build
+  comes from the cache, even with the old worker still in control.
+- A copy already at that build or newer: nothing happens, ever. After that, BOOT-INSTALLED (owner 10/12) holds again:
+  updates come only from the Settings tap or `inkupdate`. Nothing else is automatic.
+- Write it as a dated owner exception in the `sw.js` comment and in ROADMAP.
+- Test (chromium and webkit): a page on an old build gets the new `sw.js`, reloads twice, and the new build loads. A
+  page already on the new build makes no extra fetches (count the requests).
+- After the merge, D does the two reloads from the bridge.
