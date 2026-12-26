@@ -49,6 +49,11 @@ Then, with the owner's go, one D run on the iPad after ~3 h confirms it.
   - a bare `cat`, `python3` or `sh` line waits on stdin;
   - `> file` lines write files.
 
+## Owner baseline (iPad, 26/12): fresh tab
+- Build 551, uptime 11 s: `logs` took **730 / 650 / 670 ms** (smaller is better), MemAvailable 1634680 kB.
+- The earlier aged figure was **3500 ms**, against 770 ms fresh: about 4.5x slower after hours.
+- The aged run on build 551 is still to come from the owner.
+
 ## Paste repro (`tests/paste-hang.mjs`, workflow `paste-hang.yml`)
 G's OK, trimmed: two ages (fresh, then after 5000 short WebAssembly runs; the idle age added nothing in the earlier CI),
 both browsers, one CI round. If nothing hangs, the item stops there.
