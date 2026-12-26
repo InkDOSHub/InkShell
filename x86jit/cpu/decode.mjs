@@ -407,6 +407,15 @@ function decode0f(I, rd, s8, s32, modrm, w, p66, rep, B, bad, imm, rip) {
     I.op = 'imul2';
     I.d = x.regop;
     I.s = x.rm;
+  } else if (c === 0xc7) {
+    // PROBE (branch only): count the 0f c7 forms (group 9) steamcmd reaches
+    const x = modrm(false);
+    I.op = 'probec7';
+    I.r = x.regop.r & 7;
+    I.mb = x.rm.k === 'r' ? 0xc0 : 0;
+    I.W = w === 8;
+    I.p66 = p66;
+    I.d = x.rm;
   } else if (c === 0xb0 || c === 0xb1) {
     const x = modrm(c === 0xb0);
     I.op = 'cmpxchg';

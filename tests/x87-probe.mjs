@@ -25,6 +25,9 @@ const prog = sc + '/linux64/steamcmd';
 console.log('== ldd\n' + spawnSync('ldd', [prog], { encoding: 'utf8', env: { LD_LIBRARY_PATH: sc + '/linux64' } }).stdout);
 const libs = sh('sh', ['-c', `LD_LIBRARY_PATH=${sc}/linux64 ldd ${prog} | grep -o '/[^ ]*' | sort -u`]).trim().split('\n');
 console.log('== static x87 counts\n' + sh('sh', [repo + '/tests/x87count.sh', prog, ...libs]));
+const C7RE = 'cmpxchg16b|cmpxchg8b|rdrand|rdseed|rdpid|vmptrld|xrstors|xsavec|xsaves';
+for (const L of [prog, ...libs]) // 0f c7 (group 9) forms, static
+  console.log('C7STATIC ' + L.split('/').pop() + ': ' + sh('sh', ['-c', `objdump -d --no-show-raw-insn ${L} | grep -oE '\\b(${C7RE})\\b' | sort | uniq -c | tr '\\n' ' '; true`]));
 for (const [tag, extra] of [['jit', { MODE: 'jit' }], ['interp', { MODE: 'interp' }]]) {
   const t0 = Date.now();
   const r = spawnSync('timeout', ['600', 'node', repo + '/x86jit/run-node.mjs', prog, '+quit'], {
@@ -35,7 +38,7 @@ for (const [tag, extra] of [['jit', { MODE: 'jit' }], ['interp', { MODE: 'interp
   const err = r.stderr || '';
   console.log(`== dynamic (${tag}), ${((Date.now() - t0) / 1000).toFixed(1)} s, status ${r.status}`);
   console.log('stdout tail:\n' + (r.stdout || '').split('\n').slice(-15).join('\n'));
-  console.log('stderr (no JSON):\n' + err.split('\n').filter((l) => !l.startsWith('{"mode"')).slice(-12).join('\n'));
+  console.log('stderr (no JSON):\n' + err.split('\n').filter((l) => !l.startsWith('{"mode"')).slice(-25).join('\n'));
   if (tag === 'interp') break;
 }
 console.log('=== SUMMARY ===\nRESULT INFO x87 probe done');

@@ -451,6 +451,8 @@ function step4(m, I) {
     case 'nop':
     case 'cld':
       return;
+    case 'probec7':
+      return probeC7(m, I);
     case 'x87':
       return x87(m, I);
     case 'cmpf':
@@ -659,4 +661,40 @@ function cpuid(m) {
   q[3] = b;
   q[1] = c;
   q[2] = d;
+}
+
+// PROBE (branch only): 0f c7 forms, counted and printed at exit; cmpxchg16b, rdrand, rdseed done simply
+const C7 = new Map();
+process.on('exit', () => {
+  for (const [k, n] of C7) process.stderr.write(`C7COUNT ${k} ${n}\n`);
+});
+function probeC7(m, I) {
+  const mem = I.mb < 0xc0,
+    key = `/${I.r} ${mem ? 'mem' : 'reg'} W${I.W ? 1 : 0} p66${I.p66 ? 1 : 0} rep${I.rep || 0} first@0x${(I.next - BigInt(I.len)).toString(16)}`,
+    short = key.replace(/ first.*/, '');
+  if (![...C7.keys()].some((k) => k.startsWith(short + ' '))) C7.set(key, 0);
+  const k = [...C7.keys()].find((k) => k.startsWith(short + ' '));
+  C7.set(k, C7.get(k) + 1);
+  const q = m.q;
+  if (mem && I.r === 1 && I.W) {
+    const a = iAddr(m, I.d),
+      lo = mget(m, a, 8),
+      hi = mget(m, a + 8n, 8);
+    if (lo === q[0] && hi === q[2]) {
+      mset(m, a, 8, q[3]);
+      mset(m, a + 8n, 8, q[1]);
+      setExpl(m, 0x40);
+    } else {
+      q[0] = lo;
+      q[2] = hi;
+      setExpl(m, 0);
+    }
+    return;
+  }
+  if (!mem && (I.r === 6 || I.r === 7)) {
+    iWrite(m, I.d, I.w, BigInt(Math.floor(Math.random() * 2 ** 32)) * 0x100000001n);
+    setExpl(m, 1);
+    return;
+  }
+  throw new Error('probe: 0f c7 ' + key + ' not done');
 }
