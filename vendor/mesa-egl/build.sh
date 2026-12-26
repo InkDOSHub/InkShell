@@ -65,6 +65,7 @@ grep -q 'zink_asked' "$w/mesa-$V/src/egl/main/eglapi.c" && say OK "the patch is 
 # it loads next to Alpine's libgallium and initializes a display (no Vulkan device here: Zink fails, then llvmpipe as before)
 cat > "$w/t.c" << 'EOF'
 #include <EGL/egl.h>
+#include <EGL/eglext.h>
 #include <stdio.h>
 int main(void) {
   EGLDisplay d = eglGetPlatformDisplay(EGL_PLATFORM_SURFACELESS_MESA, EGL_DEFAULT_DISPLAY, NULL);
