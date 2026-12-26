@@ -38,3 +38,32 @@ catup-page, worker-start, wasm-many), plus the new test. Bump `?v=` of the chang
 ## Done when
 CI shows aged `logs` within 1.2× of fresh (it was 4.5× on the iPad), with the growing counter named and bounded.
 Then, with the owner's go, one D run on the iPad after ~3 h confirms it.
+
+## Owner data point (iPad, 26/12, about 10:00 UTC): the aged tab hung
+- A tab open for hours (build 547) became **fully unresponsive**: no command was accepted, and only a reload brought it
+  back (it then updated). So an aged tab doesn't just slow down, it can hang.
+- Just before, a large paste of an old log went into the terminal, and the shell ran each line as a command. That may
+  have been the trigger.
+- A pasted log can also look like a hang without one, which the repro must tell apart:
+  - a line with an unmatched `'` or `"` leaves `sh` waiting for the rest of the quote (the `>` prompt);
+  - a bare `cat`, `python3` or `sh` line waits on stdin;
+  - `> file` lines write files.
+
+## Repro suggestion: long paste into an aged tab (WebKit first; no CI run yet, needs G's OK)
+Built on `tests/uptime-logs.mjs` (branch `claude/uptime-logs-1798246658`), which already ages the page per run and per
+time:
+1. **Paste the way a person does.** Use `term.paste(text)` in the page, the xterm path that the iPad's paste takes
+   (bracketed paste, line splitting), not the test's `send()`. Also try `page.keyboard.insertText` into xterm's textarea
+   on WebKit.
+2. **Three pastes**, each run fresh, after the per-run ageing (5000 short WebAssembly runs) and after 30 min idle:
+   - (a) 10 KB of harmless `echo` lines (pure input volume);
+   - (b) about 10 KB of a real realbench/terminal log, made in CI and committed as a fixture (no owner data), with
+     prompts, quotes, pipes and `>` as they come;
+   - (c) 100 KB of (a).
+3. **After each paste, tell a hang from a waiting shell:**
+   - page alive: `page.evaluate(() => 1)` answers within 5 s, and the largest `requestAnimationFrame` gap is printed;
+   - then send ^C, ^D and ^C, then `echo alive-N`, and wait up to 10 s for `alive-N` in the terminal;
+   - also print the input queue and SAB/vsock queue lengths, Worker count and JS heap (Chromium) before and after.
+4. **Pass:** `alive-N` comes back at every age, in Chromium and WebKit, and the time from paste to prompt for (a) aged
+   is ≤ 1.2× fresh. A run where the page itself stops answering is a FAIL that names the paste and the age.
+   `=== SUMMARY ===` with the numbers.
