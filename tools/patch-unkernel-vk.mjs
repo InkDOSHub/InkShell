@@ -686,12 +686,163 @@ function defaultIndexDrop(code) {
 	}
 	return new Uint8Array(Uint32Array.from(out).buffer);
 }
-once('function spirv1dTo2d(code) {', `${oneElementIndex.toString()}\n${defaultIndexDrop.toString()}\nfunction spirv1dTo2d(code) {`);
+// GL-ZINK-WEBKIT: Zink declares each uniform block as one array of 32-bit words with stride 4 (its scalar layout); in the
+// uniform address space WGSL takes that stride only with the uniform_buffer_standard_layout language feature, which Safari's
+// WebGPU lacks, so every Zink pipeline failed there. Such an array becomes an array of 4-word vectors with stride 16 (the same
+// bytes) and each index i becomes [i >> 2][i & 3], in every browser. An array used anywhere but a Uniform Block, or reached
+// in another way than access chains, is left as it is. Unit checks: tests/zink-one-index.mjs.
+function uboScan(w) {
+	const m = { w, at: new Map(), type: new Map(), cval: new Map(), ptr: new Map(), stride: new Map(), offs: new Map(), fn: -1 };
+	m.block = new Set();
+	m.ints = new Set();
+	const NO_TYPE = new Set([8, 56, 62, 63, 99, 218, 219, 220, 221, 224, 225, 228, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 317, 4416, 5380]);
+	for (let i = 5; i < w.length; i += w[i] >>> 16 || 1) {
+		const op = w[i] & 65535, n = w[i] >>> 16;
+		if (op === 54 && m.fn < 0) m.fn = i;
+		if (m.fn >= 0) {
+			if (!NO_TYPE.has(op) && n > 2) m.type.set(w[i + 2], w[i + 1]);
+			continue;
+		}
+		if (op >= 19 && op <= 39 && op !== 33) m.at.set(w[i + 1], i);
+		if (op === 21 && w[i + 2] === 32) m.ints.add(w[i + 1]);
+		else if (op === 32) m.ptr.set(w[i + 1], [w[i + 2], w[i + 3]]);
+		else if (op === 71 && w[i + 2] === 6) m.stride.set(w[i + 1], [w[i + 3], i + 3]);
+		else if (op === 71 && w[i + 2] === 2) m.block.add(w[i + 1]);
+		else if (op === 72 && w[i + 3] === 35) m.offs.set(`${w[i + 1]}.${w[i + 2]}`, w[i + 4]);
+		else if (op === 43 && n === 4) m.cval.set(w[i + 2], w[i + 3]);
+		if ((op >= 41 && op <= 52) || op === 59) m.type.set(w[i + 2], w[i + 1]);
+	}
+	m.kids = (t) => {
+		const i = m.at.get(t), op = i === undefined ? 0 : w[i] & 65535;
+		return op === 28 || op === 29 ? [w[i + 2]] : op === 30 ? [...w.subarray(i + 2, i + (w[i] >>> 16))] : [];
+	};
+	return m;
+}
+// the targets: a 32-bit scalar array with stride 4 whose every use is a member at a 16-byte offset of a Block struct (the last
+// member when its length is not a multiple of 4), reached only through Uniform pointers; any other array is left as it is
+function uboTargets(m) {
+	const { w, at } = m, targets = new Map(), bad = new Set();
+	const scalar32 = (t) => {
+		const i = at.get(t);
+		return i !== undefined && ((w[i] & 65535) === 21 || (w[i] & 65535) === 22) && w[i + 2] === 32;
+	};
+	for (const [a, j] of at) {
+		if ((w[j] & 65535) !== 28 || !scalar32(w[j + 2]) || m.stride.get(a)?.[0] !== 4) continue;
+		const len = m.cval.get(w[j + 3]), lenType = m.type.get(w[j + 3]);
+		if (len && m.ints.has(lenType)) targets.set(a, { j, len, lenType, elem: w[j + 2] });
+	}
+	for (const [s, i] of at) {
+		const op = w[i] & 65535;
+		if (op !== 30) {
+			if (op !== 28 && op !== 29) for (const k of m.kids(s)) bad.add(k);
+			continue;
+		}
+		const mem = [...w.subarray(i + 2, i + (w[i] >>> 16))];
+		mem.forEach((a, k) => {
+			if (!targets.has(a)) return;
+			if (!m.block.has(s) || (m.offs.get(`${s}.${k}`) ?? -1) % 16 || (targets.get(a).len % 4 && k !== mem.length - 1)) bad.add(a);
+		});
+	}
+	const holds = (t, a, seen = new Set()) => t === a || (!seen.has(t) && (seen.add(t), m.kids(t).some((k) => holds(k, a, seen))));
+	for (const [, [sc, t]] of m.ptr) if (sc !== 2) for (const a of targets.keys()) if (holds(t, a)) bad.add(a);
+	for (const a of bad) targets.delete(a);
+	return targets;
+}
+// the access chains that index a target (null when a value pointing into one is used in any other way)
+function uboChains(m, targets) {
+	const { w, type, ptr } = m;
+	const holds = (t, seen = new Set()) => targets.has(t) || (!seen.has(t) && (seen.add(t), m.kids(t).some((k) => holds(k, seen))));
+	const vals = new Set();
+	for (const [v, t] of type) if (ptr.has(t) && holds(ptr.get(t)[1])) vals.add(v);
+	const lits = { 61: 4, 62: 3, 81: 4, 79: 5, 251: 3, 8: 1, 246: 3, 247: 2, 43: 3 };
+	for (let i = 5; i < w.length; i += w[i] >>> 16 || 1) {
+		const op = w[i] & 65535, n = w[i] >>> 16;
+		if (op === 15 || op === 5 || op === 6 || op === 71 || op === 72 || op === 332) continue;
+		for (let k = 1; k < Math.min(n, lits[op] || n); k++) {
+			if (!vals.has(w[i + k]) || ((op === 65 || op === 66) && k === 3) || ((op === 65 || op === 66 || op === 59) && k === 2)) continue;
+			if (op !== 12 || k !== 4) return null;
+		}
+	}
+	const edits = [];
+	for (let i = m.fn; i < w.length; i += w[i] >>> 16 || 1) {
+		const op = w[i] & 65535, n = w[i] >>> 16;
+		if ((op !== 65 && op !== 66) || !vals.has(w[i + 3])) continue;
+		let t = ptr.get(type.get(w[i + 3]))?.[1];
+		for (let k = 4; k < n; k++) {
+			if (targets.has(t)) {
+				if (k !== n - 1) return null;
+				edits.push({ i, k, idx: w[i + k], tg: targets.get(t) });
+				break;
+			}
+			const j = m.at.get(t), top = j === undefined ? 0 : w[j] & 65535;
+			if (top === 30) {
+				const c = m.cval.get(w[i + k]);
+				if (c === undefined) return null;
+				t = w[j + 2 + c];
+			} else if (top === 28 || top === 29 || top === 23) t = w[j + 2];
+			else return null;
+		}
+	}
+	return edits;
+}
+function uboVec4(code) {
+	if (code.length < 20 || code.length & 3) return code;
+	const w = new Uint32Array(code.buffer.slice(code.byteOffset, code.byteOffset + code.length));
+	if (w[0] !== 119734787) return code;
+	const m = uboScan(w);
+	if (m.fn < 0) return code;
+	const targets = uboTargets(m);
+	const edits = targets.size ? uboChains(m, targets) : null;
+	if (!edits) return code;
+	// per target: a vec4 type, the new length and the index constants before the first target; a dynamic index gets 2-3 ops
+	const first = Math.min(...[...targets.values()].map((tg) => tg.j));
+	for (const tg of targets.values()) if (m.at.get(tg.lenType) > first || m.at.get(tg.elem) > first) return code;
+	let bound = w[3];
+	const before = new Map(), repl = new Map(), lit = new Map(), cache = new Map(), vec4 = new Map();
+	const put = (pos, words) => before.set(pos, [...(before.get(pos) || []), ...words]);
+	const cst = (t, v) => {
+		if (!cache.has(`${t}.${v}`)) cache.set(`${t}.${v}`, bound), put(first, [4 << 16 | 43, t, bound++, v]);
+		return cache.get(`${t}.${v}`);
+	};
+	for (const [a, tg] of targets) {
+		let v = [...m.at].find(([, i]) => i < first && (w[i] & 65535) === 23 && w[i + 2] === tg.elem && w[i + 3] === 4)?.[0] ?? vec4.get(tg.elem);
+		if (v === undefined) vec4.set(tg.elem, (v = bound++)), put(first, [4 << 16 | 23, v, tg.elem, 4]);
+		repl.set(tg.j, [4 << 16 | 28, a, v, cst(tg.lenType, Math.ceil(tg.len / 4))]);
+		lit.set(m.stride.get(a)[1], 16);
+	}
+	for (const e of edits) {
+		const T = e.tg.lenType, c = m.cval.get(e.idx), it = m.type.get(e.idx);
+		if (!m.ints.has(it)) return code;
+		let q, r, b = e.idx;
+		if (c !== undefined) (q = cst(T, c >>> 2)), (r = cst(T, c & 3));
+		else {
+			const ops = it === T ? [] : [4 << 16 | 124, T, (b = bound++), e.idx];
+			ops.push(5 << 16 | 194, T, (q = bound++), b, cst(T, 2), 5 << 16 | 199, T, (r = bound++), b, cst(T, 3));
+			put(e.i, ops);
+		}
+		const ins = [...w.subarray(e.i, e.i + (w[e.i] >>> 16))];
+		ins.splice(e.k, 1, q, r);
+		ins[0] += 1 << 16;
+		repl.set(e.i, ins);
+	}
+	const out = [];
+	for (let i = 0; i < w.length; ) {
+		const n = i < 5 ? 1 : w[i] >>> 16 || 1;
+		if (before.has(i)) out.push(...before.get(i));
+		if (repl.has(i) && i >= 5) out.push(...repl.get(i));
+		else for (let k = 0; k < n; k++) out.push(lit.has(i + k) ? lit.get(i + k) : w[i + k]);
+		i += n;
+	}
+	out[3] = bound;
+	return new Uint8Array(Uint32Array.from(out).buffer);
+}
+const passes = [oneElementIndex, defaultIndexDrop, uboScan, uboTargets, uboChains, uboVec4].join('\n');
+once('function spirv1dTo2d(code) {', `${passes}\nfunction spirv1dTo2d(code) {`);
 once(
   '\t\tcode = spirv1dTo2d(code.slice());\n\t\tc.put(msg.id, {',
-  '\t\tcode = defaultIndexDrop(oneElementIndex(spirv1dTo2d(code.slice())));\n\t\tc.put(msg.id, {');
+  '\t\tcode = uboVec4(defaultIndexDrop(oneElementIndex(spirv1dTo2d(code.slice()))));\n\t\tc.put(msg.id, {');
 fs.writeFileSync(f, s);
 console.log(
   `${f}: ICD-BIN binary command records, CTS-CRASH device losts (groups A-F), VK-LOST-HANG, ` +
-    'VK-FIXES (null descriptors, one-element arrays), GL-ZINK-PRESENT (default Index 0)',
+    'VK-FIXES (null descriptors, one-element arrays), GL-ZINK-PRESENT (default Index 0), GL-ZINK-WEBKIT (stride-16 uniforms)',
 );
