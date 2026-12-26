@@ -1,6 +1,6 @@
 // Items R1 + R2 + R3 + R4 (R4: the WebSocket needs a short token from POST /token after Turnstile; raw checks run on the CI
 // test Worker `wisp-ci` = same relay/worker.js with Cloudflare's always-pass Turnstile test secret and ONLY_HOSTS, R4 refusals on
-// the production Worker; the page must fall back to anura when Turnstile cannot run) (R3: port allowlist 80/443/22/9418, 60 opens/min and 2 GB per session; R2: Cloudflare-hosted hosts fall back to anura per stream inside the Worker): our own Wisp relay (relay/worker.js on Cloudflare Workers). One job, WebKit.
+// the production Worker; the page must fall back to anura when Turnstile cannot run) (R3: port allowlist 80/443/22/9418, 300 opens/min (MAX_OPENS) and 2 GB per session; R2: Cloudflare-hosted hosts fall back to anura per stream inside the Worker): our own Wisp relay (relay/worker.js on Cloudflare Workers). One job, WebKit.
 // 1. raw Wisp client (node `ws`, Origin http://localhost), one stream, the same ~25 MB Alpine apk as N3 -> MB/s
 // 2. locks: no Origin, foreign Origin, 127.0.0.1, 169.254.x, localhost, port 25, UDP stream -> refused; a Cloudflare-hosted host -> fast CLOSE
 // 3. guest `wget` in the page through the CI Worker -> MB/s
@@ -195,12 +195,12 @@ try {
     const t = setTimeout(() => { got._info += ' timeout msgs=' + nmsg; try { w.terminate(); } catch (e) {} resolve(got); }, 10000);
     w.on('error', (e) => { got._info += ' err ' + e.message; });
     w.on('close', (c) => { got._info += ' close ' + c; });
-    w.on('message', (d) => { nmsg++; const m = Buffer.from(d); if (m[0] === 3 && !up) { up = true; for (let i = 1; i <= 70; i++) w.send(connectPkt(i, 1, '127.0.0.1', 80)); } else if (m[0] === 4) { got[m.readUInt32LE(1)] = m[5]; if (Object.keys(got).length >= 71) { clearTimeout(t); try { w.terminate(); } catch (e) {} resolve(got); } } });
+    w.on('message', (d) => { nmsg++; const m = Buffer.from(d); if (m[0] === 3 && !up) { up = true; for (let i = 1; i <= 310; i++) w.send(connectPkt(i, 1, '127.0.0.1', 80)); } else if (m[0] === 4) { got[m.readUInt32LE(1)] = m[5]; if (Object.keys(got).length >= 311) { clearTimeout(t); try { w.terminate(); } catch (e) {} resolve(got); } } });
   }); };
   let rate = await rateOnce();
   if (Object.keys(rate).length < 2) { say('rate test retry: ' + rate._info); rate = await rateOnce(); }
   const n48 = Object.values(rate).filter((x) => x === 0x48).length, n49 = Object.values(rate).filter((x) => x === 0x49).length;
-  row(n48 === 60 && n49 === 10, 'R3 stream-rate limit: 70 CONNECTs in one session -> 60 refused by lock (0x48), 10 by rate (0x49)', `0x48=${n48} 0x49=${n49} ${rate._info || ''}`);
+  row(n48 === 300 && n49 === 10, 'R3 stream-rate limit: 310 CONNECTs in one session -> 300 refused by lock (0x48), 10 by rate (0x49) (MAX_OPENS 300, RELAY-LIMITS 20/12)', `0x48=${n48} 0x49=${n49} ${rate._info || ''}`);
 
   // ---- 3a. R4 page fallback: Turnstile blocked -> own relay dropped, anura/mercurywork as before, terminal works ----
   {
