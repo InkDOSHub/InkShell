@@ -170,10 +170,11 @@ if [ -n "$w" ]; then for t in /usr/local/bin/bsdtar /usr/local/bin/tar; do [ -x 
 # TAR-NATIVE: Alpine's GNU tar, when it was installed (apk add --native tar): /bin/tar is a link only for BusyBox
 for t in /usr/bin/tar /bin/tar; do [ -x $t ] && [ ! -L $t ] && exec $t "$@"; done
 # TAR-GZ: the catalog gzip, when installed, unpacks for BusyBox tar (x and t only): 2 to 7 times faster from 0.5 MB on.
-# Only the usual options; anything else, and small files, go to BusyBox as they are.
+# TAR-XZ: the catalog xz (5.8.1, preinstalled) unpacks every .xz for it, at any size: BusyBox's own unxz, built for aarch64,
+# has only the ARM BCJ filters, so an .xz made with the x86 filter (7-Zip's 7z2501-linux-x64.tar.xz) was "corrupted data".
+# Only the usual options; anything else, and small .gz files, go to BusyBox as they are.
 gz() {
-  [ -x /usr/local/bin/gzip ] || return
-  n=$# first=1 op= z= f=- want=
+  n=$# first=1 op= z= J= f=- want=
   while [ $n -gt 0 ]; do
     a=$1; shift; n=$((n - 1))
     if [ "$want" = f ]; then f=$a want=; continue; fi
@@ -185,21 +186,29 @@ gz() {
       *) [ "$first" ] || { set -- "$@" "$a"; continue; }; l=$a ;;
     esac
     first=
-    case $l in ''|*[!xtzvpokOmfC]*|*[fC]?*) return ;; *f) want=f ;; *C) want=C ;; esac
+    case $l in ''|*[!xtzJvpokOmfC]*|*[fC]?*) return ;; *f) want=f ;; *C) want=C ;; esac
     case $l in *[xt]*) op=1 ;; esac
-    k=; while [ "$l" ]; do c=${l%"${l#?}"}; l=${l#?}; case $c in z) z=1 ;; f) ;; *) k=$k$c ;; esac; done
+    k=; while [ "$l" ]; do c=${l%"${l#?}"}; l=${l#?}; case $c in z) z=1 ;; J) J=1 ;; f) ;; *) k=$k$c ;; esac; done
     [ -z "$k" ] || set -- "$@" "-$k"
   done
-  [ "$op" ] && [ -z "$want" ] || return
-  if [ "$f" = - ]; then [ "$z" ] || return
+  [ "$op" ] && [ -z "$want" ] && [ -z "$z$J" -o "$z" != "$J" ] || return
+  if [ "$f" = - ]; then [ "$z$J" ] || return
   else
-    case $f in *.gz|*.tgz) ;; *) [ "$z" ] || return ;; esac
     case $f in -*) return ;; esac
-    [ -f "$f" ] && [ "$(/bin/busybox stat -Lc %s "$f")" -ge 100000 ] && [ "$(/bin/busybox head -c 2 "$f" | /bin/busybox od -An -tx1 | /bin/busybox tr -d ' ')" = 1f8b ] || return
+    [ -f "$f" ] || return
+    m=$(/bin/busybox head -c 6 "$f" | /bin/busybox od -An -tx1 | /bin/busybox tr -d ' \n')
+    # no z or J: an xz file by its first bytes, whatever its name (BusyBox would read it itself); a .gz file by its name only
+    if [ -z "$z$J" ]; then case $m in fd377a585a00) J=1 ;; *) case $f in *.gz|*.tgz) z=1 ;; esac ;; esac; fi
+    if [ "$J" ]; then [ "$m" = fd377a585a00 ] || return
+    else [ "$z" ] && [ "$(/bin/busybox stat -Lc %s "$f")" -ge 100000 ] && [ "${m%"${m#????}"}" = 1f8b ] || return
+    fi
+  fi
+  if [ "$J" ]; then [ -x /usr/local/bin/xz ] && [ -e /run/inksoc-wasi-up ] || return; u=/usr/local/bin/xz
+  else [ -x /usr/local/bin/gzip ] || return; u=/usr/local/bin/gzip
   fi
   set -o pipefail
-  { if [ "$f" = - ]; then /usr/local/bin/gzip -dc; else /usr/local/bin/gzip -dc -- "$f"; fi; } | { /bin/busybox tar -f - "$@" || exit; exec /bin/busybox cat > /dev/null; }
-  r=$?; [ $r != 2 ] || r=0 # 2: only a warning of gzip (zeros after the data)
+  { if [ "$f" = - ]; then $u -dc; else $u -dc -- "$f"; fi; } | { /bin/busybox tar -f - "$@" || exit; exec /bin/busybox cat > /dev/null; }
+  r=$?; [ $r != 2 ] || r=0 # 2: only a warning of gzip (zeros after the data) or of xz
   exit $r
 }
 [ -z "$1" ] || gz "$@"
