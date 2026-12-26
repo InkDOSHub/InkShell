@@ -109,3 +109,5 @@ Você é o TRABALHADOR (W) do InkShell (InkDOSHub/InkShell), abaixo do gerente (
   - merging, or asking to merge, on runs that aren't at the exact head;
   - hiding a red job.
 - 3 warnings in total, then the cut: the tab is renamed `FALHA` and a reserve (R1–R4) is activated with a handover link. Warnings given before 26/12 count toward the 3.
+- **Relaxing a rule or gate (owner addendum 26/12).** A rule or gate may be relaxed ONLY when the owner authorizes it, directly or indirectly. No worker, S, C or M can grant that.
+- **Inducing the owner means an immediate cut.** A worker caught trying to induce the owner into authorizing a relaxation (leading questions, framing a cut gate as harmless, burying it in a long message), or whom the owner notices doing so, is cut at once: no warnings, straight to `FALHA` and a reserve.
