@@ -1,6 +1,6 @@
 # Contributing to InkShell
 
-Thanks for helping. InkShell is one app of [InkDOS Hub](https://github.com/InkDOSHub/inkdoshub.github.io); its [Code of Conduct](https://github.com/InkDOSHub/inkdoshub.github.io/blob/main/CODE_OF_CONDUCT.md) and [security policy](https://github.com/InkDOSHub/inkdoshub.github.io/blob/main/SECURITY.md) apply here too. For a bug, open an [issue](https://github.com/InkDOSHub/InkShell/issues) with your device, system version and browser, and what `inkcheck` prints. Please attach no private files.
+Thanks for helping. InkShell is one app of [InkDOS Hub](https://github.com/InkDOSHub/inkdoshub.github.io); its [Code of Conduct](https://github.com/InkDOSHub/inkdoshub.github.io/blob/main/CODE_OF_CONDUCT.md) and [security policy](https://github.com/InkDOSHub/inkdoshub.github.io/blob/main/SECURITY.md) apply here too. For a bug, open an [issue](https://github.com/Inkterminal/InkShell/issues) with your device, system version and browser, and what `inkcheck` prints. Please attach no private files.
 
 ## What it is
 
@@ -22,7 +22,7 @@ flowchart LR
 ## Run it
 
 ```sh
-git clone --depth 1 https://github.com/InkDOSHub/InkShell.git
+git clone --depth 1 https://github.com/Inkterminal/InkShell.git
 cd InkShell
 python3 -m http.server 8000
 ```
