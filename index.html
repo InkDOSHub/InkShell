@@ -100,6 +100,8 @@
   <fieldset><legend>Your Linux</legend>
     <div class="nota" id="data-text"></div>
     <div class="nota">To start over, see <em>Erase and start from zero</em> in the danger zone below.</div>
+    <label class="chk"><input type="checkbox" id="aslr-on"><span><strong>ASLR</strong> (address randomization) <span
+      class="nota">off = faster program start, on = harder to exploit memory bugs inside Linux. Applies at once.</span></span></label>
   </fieldset>
   <fieldset id="danger" class="danger"><legend>Danger zone</legend>
     <p class="aviso"><strong>The defaults are the tested ones.</strong> On iPhone, iPad, Safari and XeOS (WebKit) they
@@ -420,7 +422,7 @@
 <script src="app/terminal.js?v=2"></script>
 <script src="app/memory-plan.js?v=2"></script>
 <script src="app/start-safety.js?v=2"></script>
-<script src="app/settings.js?v=4"></script>
+<script src="app/settings.js?v=5"></script>
 <script src="app/self-test.js?v=2"></script>
 <script src="app/update.js?v=5"></script>
 <script src="app/erase.js?v=2"></script>
@@ -433,7 +435,7 @@
 <script src="app/store.js?v=2"></script>
 <script src="app/mounts.js?v=3"></script>
 <script src="app/mount-changes.js?v=2"></script>
-<script src="app.js?v=556"></script>
+<script src="app.js?v=557"></script>
 <script src="monitor.js?v=16"></script>
 </body>
 </html>
