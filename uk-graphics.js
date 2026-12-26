@@ -2,7 +2,7 @@
 // Never: load the driver or the windows when the person asked for neither.
 /* Vulkan and Wayland windows of the guest (?vk=1, ?wl=1): the driver and the relay put into Linux, the shader errors told
    in the terminal, and repairs for WebKit's shader compiler. */
-import { GFXTEST, WEBKIT_UA, mirrorFetch } from './uk-env.js?v=7';
+import { GFXTEST, WEBKIT_UA, mirrorFetch } from './uk-env.js?v=8';
 
 // item VK-CLIP (owner's iPhone 21/12, GZDoom's main vertex shader): WebKit's WGSL->Metal compiler mistranslates an
 // @builtin(clip_distances) array ("no viable conversion from 'array<float, 5>' to 'float'"), so the pipeline fails and the
@@ -215,7 +215,7 @@ function prefetchVulkan(host) {
   if (vkAsked(host))
     setTimeout(() => {
       for (const f of ['_chunks/vk-host.mjs', '_chunks/vk-shader.mjs', 'kwvk-naga.wasm'])
-        fetch(new URL('vendor/unkernel/' + f + '?v=261211-8c60aa6.b5', location.href))
+        fetch(new URL('vendor/unkernel/' + f + '?v=261211-8c60aa6.b6', location.href))
           .then((r) => r.arrayBuffer())
           .catch(() => {});
     }, 6000);
@@ -245,7 +245,7 @@ function installVulkanDriver(host) {
     };
     return;
   }
-  mirrorFetch(new URL('vendor/kwvk-icd/libvulkan_kw.so.gz?v=13', location.href))
+  mirrorFetch(new URL('vendor/kwvk-icd/libvulkan_kw.so.gz?v=14', location.href))
     .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error('icd ' + r.status))))
     .then(
       (b) =>

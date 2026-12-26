@@ -1,6 +1,6 @@
 /* The guest's disks in this browser's storage: /data (the saved files; moved from IndexedDB to OPFS once), the swap disk,
    how much space each may take, and the lock that gives /data to one tab at a time. */
-import { MiB, WEBKIT_UA } from './uk-env.js?v=7';
+import { MiB, WEBKIT_UA } from './uk-env.js?v=8';
 
 /* item S3: the swap disk. An SDK "data" disk in OPFS (kwdisk/inkswap<slot>-v1), N GiB + 1 MiB (the guest finds it by that size).
    The SDK's OPFS disk keeps 8 MiB extent files and at most 128 open; a write to an extent that is not open waits for an async
@@ -122,7 +122,7 @@ export function dataLostNotice(log) {
 /* item MOVE-CUT: the disk was refused as "an unfinished copy". When its move was cut off and the whole old disk is still in
    IndexedDB, the next start can move it again (datamove-worker.js): it must not find the note that the move is done. */
 export async function moveCutNotice() {
-  const { dataDiskInfo } = await import('./vendor/unkernel/web.mjs?v=13');
+  const { dataDiskInfo } = await import('./vendor/unkernel/web.mjs?v=14');
   const old = await dataDiskInfo();
   if (old.fencedFor !== 'migrating' || !(old.blocks > 0)) return '';
   localStorage.removeItem('inksoc-data-backend');
@@ -153,7 +153,7 @@ async function dataToOpfs(dim) {
   const r = await new Promise((res) => {
     let w;
     try {
-      w = new Worker('datamove-worker.js?v=15', { type: 'module' });
+      w = new Worker('datamove-worker.js?v=16', { type: 'module' });
     } catch (e) {
       res({ err: { name: 'Error', message: String((e && e.message) || e) } });
       return;
@@ -223,7 +223,7 @@ async function dataToOpfs(dim) {
 export async function clearMovedIdb() {
   try {
     if (!indexedDB.databases || !(await indexedDB.databases()).some((d) => d.name === 'kwdisk:kwdata-v1')) return;
-    const { clearMovedDataDisk } = await import('./vendor/unkernel/web.mjs?v=13');
+    const { clearMovedDataDisk } = await import('./vendor/unkernel/web.mjs?v=14');
     const n = await clearMovedDataDisk({ log: (s) => console.log(s) });
     if (n > 0) console.log('[host] data disk: removed ' + n + ' moved blocks from IndexedDB');
   } catch (e) {
