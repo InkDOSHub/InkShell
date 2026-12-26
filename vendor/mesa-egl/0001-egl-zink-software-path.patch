@@ -1,0 +1,38 @@
+From: InkShell <noreply@github.com>
+Subject: [PATCH] egl: with MESA_LOADER_DRIVER_OVERRIDE=zink and no DRM device, try Zink on the software path
+
+On Wayland with no DRM render node, Zink is reached only through the swrast
+init with Options.Zink set, where it presents with kopper on the first Vulkan
+device. eglInitialize's fallback never tries ForceSoftware with Zink kept on, so
+it falls back to llvmpipe. LIBGL_ALWAYS_SOFTWARE cannot force the combination:
+Zink then accepts only a CPU device.
+
+Nothing changes without MESA_LOADER_DRIVER_OVERRIDE=zink, or when the DRM init
+succeeds. If the new try fails, the old fallback (llvmpipe) runs.
+
+Item MESA-KOPPER (docs/briefs/MESA-KOPPER.md). License: MIT, as Mesa's EGL code.
+--- a/src/egl/main/eglapi.c
++++ b/src/egl/main/eglapi.c
+@@ -685,6 +685,7 @@
+ 
+       const char *env = os_get_option("MESA_LOADER_DRIVER_OVERRIDE");
+       disp->Options.Zink = env && !strcmp(env, "zink");
++      const bool zink_asked = disp->Options.Zink;
+ 
+       const char *gallium_hud_env = os_get_option("GALLIUM_HUD");
+       disp->Options.GalliumHudWarn =
+@@ -703,6 +704,14 @@
+                disp->Options.Zink = EGL_TRUE;
+                success = _eglDriver.Initialize(disp);
+             }
++            /* Zink was asked for but there is no DRM device (no render fd): try Zink
++             * through the software path, where it presents with kopper on the
++             * first Vulkan device, before falling back to llvmpipe. Zink does not
++             * see LIBGL_ALWAYS_SOFTWARE, so it does not ask for a CPU device. */
++            if (!success && zink_asked) {
++               disp->Options.ForceSoftware = EGL_TRUE;
++               success = _eglDriver.Initialize(disp);
++            }
+             if (!success) {
+                disp->Options.Zink = EGL_FALSE;
+                disp->Options.ForceSoftware = EGL_TRUE;
