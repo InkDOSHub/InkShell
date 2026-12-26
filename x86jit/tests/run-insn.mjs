@@ -92,3 +92,4 @@ console.log(
     (allOk ? 'OK' : 'FAIL') +
     ` ${cases.length} single-instruction cases, native = interpreter = JIT (and JIT linked at 0x10000)`,
 );
+process.exit(allOk ? 0 : 1); // x86-m3.yml runs this under pipefail: a mismatch fails the step

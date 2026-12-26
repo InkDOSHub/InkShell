@@ -55,7 +55,7 @@ if (process.env.TRACE) m.trace = [];
 if (process.env.STEPLOG) m.steplog = { n: +process.env.STEPLOG, out: [] };
 if (process.env.SYSLOG) m.syslog = (s) => console.error(s);
 const bytes = readFileSync(prog),
-  want = elfInterp(bytes),
+  want = process.env.INTERP || elfInterp(bytes), // INTERP: another interpreter than the ELF's PT_INTERP
   envp = Object.entries(process.env)
     .filter(([k]) => k.startsWith('GUEST_'))
     .map(([k, v]) => k.slice(6) + '=' + v);

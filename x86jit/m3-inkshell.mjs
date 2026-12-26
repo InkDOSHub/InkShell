@@ -205,6 +205,7 @@ else {
     ['/tmp/spawn-x86', 'x86jit/tests/bin/spawn-x86'],
     ['/tmp/exec-x86', 'x86jit/tests/bin/exec-x86'],
     ['/tmp/fork-x86', 'x86jit/tests/bin/fork-x86'],
+    ['/tmp/threads-x86', 'x86jit/tests/bin/threads-x86'],
   ];
   for (const [name, f] of put)
     await p.evaluate(
@@ -240,6 +241,23 @@ else {
   check('M5b: fork in a fork (grandchild)', fk, /grandchild: exit 13/);
   check('M5b: 20 forks in a row', fk, /loop: 20\/20/);
   check('M5b: cap of 8 live forks, then EAGAIN', fk, /cap: 8 forked, 2 EAGAIN\s*\nC=0/);
+  // X86-THREADS: pthreads as green threads in the program's own Worker; a deadlock ends with one line, not a hang
+  const th = await sh('x86run /tmp/threads-x86; echo C=$?', 300000);
+  check(
+    'THREADS: 4 threads, mutex counter + __thread',
+    th,
+    /mutex: counter 400000 \(want 400000\)\s*\ntls: join sum 6006 \(want 6006\)/,
+  );
+  check(
+    'THREADS: condvar, detached + sem, timedwait',
+    th,
+    /condvar: (po){10}\s*\ndetached: 3 posts seen\s*\ntimedwait: ETIMEDOUT\s*\nthreads: OK\s*\nC=0/,
+  );
+  check(
+    'THREADS: deadlock = one line + exit 1',
+    await sh('x86run /tmp/threads-x86 deadlock; echo C=$?', 120000),
+    /x86run: deadlock: all 2 threads wait on a futex \(tids 1000 1001\)\s*\nC=1/,
+  );
   const fk0 = await forkStats();
   const ft = await sh('x86run /tmp/fork-x86 -t 20; echo C=$?', 300000),
     us = ft.match(/= (\d+) us per fork/);

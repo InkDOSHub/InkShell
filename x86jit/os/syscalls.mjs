@@ -4,7 +4,7 @@
 
 import { M64 } from '../cpu/consts.mjs?v=2';
 import { rflags } from '../cpu/flags.mjs?v=2';
-import { mget, mset } from '../cpu/interp.mjs?v=2';
+import { mget, mset } from '../cpu/interp.mjs?v=3';
 import { lin, page } from '../cpu/machine.mjs?v=2';
 import {
   cstr,
@@ -20,11 +20,22 @@ import {
   truncate,
   writeStat,
 } from './files.mjs?v=2';
+import { threadSys } from './threads.mjs?v=1';
 
 export function mmapAlloc(m, len) {
-  m.mmapTop = (m.mmapTop - page(len)) & ~4095n;
-  if (m.mmapTop <= m.brk) return null;
-  return m.mmapTop;
+  const at = (m.mmapTop - page(len)) & ~4095n;
+  if (at <= m.brk) return null; // a failed try uses no address space (glibc tries a 128 MB arena per thread first)
+  m.mmapTop = at;
+  return at;
+}
+
+// one line on the program's stderr from x86jit itself (the threads deadlock message), through the usual write path
+export function sayErr(m, text) {
+  const b = new TextEncoder().encode(text);
+  m.sayBuf = m.sayBuf || mmapAlloc(m, 4096n);
+  if (!m.sayBuf) return;
+  m.u8.set(b.subarray(0, 4096), lin(m.sayBuf));
+  sysBody(m, 1, 2n, m.sayBuf, BigInt(Math.min(b.length, 4096)), 0n, () => 'ok', 2);
 }
 
 export function doSyscall(m) {
@@ -49,6 +60,8 @@ export function doSyscall(m) {
 }
 function sysBody(m, nr, a0, a1, a2, a3, ret, fd) {
   const q = m.q;
+  const tr = threadSys(m, nr, [a0, a1, a2, a3, q[8], q[9]], (t) => sayErr(m, t)); // X86-THREADS
+  if (tr !== undefined) return typeof tr === 'number' ? ret(tr) : tr;
   if (m.remote) {
     const r = m.remote(m, nr, [a0, a1, a2, a3, q[8], q[9]]);
     if (r !== undefined) return ret(r);
@@ -98,6 +111,7 @@ function sysBody(m, nr, a0, a1, a2, a3, ret, fd) {
       for (let i = 0n; i < a2; i++) {
         const base = mget(m, a1 + i * 16n, 8),
           len = mget(m, a1 + i * 16n + 8n, 8);
+        if (!len) continue; // an empty entry may hold a null pointer (musl's flush at exit)
         const s = new TextDecoder().decode(m.u8.slice(lin(base), lin(base) + Number(len)));
         (fd === 2 ? m.err : m.out).push(s);
         n += Number(len);
