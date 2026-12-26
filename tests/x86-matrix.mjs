@@ -126,9 +126,10 @@ const emu = (prog, args, extra = {}, timeout = 300) => {
     info,
   };
 };
-// A run that may run away (steamcmd past chdir killed the runner twice, 52012312557 and 52014297087; its start-up alone peaks near 2.5 GB on Node 24): stdout and stderr
-// go to files, not memory; a watchdog reads the child's RSS from /proc every 250 ms and kills it past capMB, after
-// limit seconds or when the stderr file passes logMB. Returns the stdout, the stderr tail and the peak RSS.
+// A run that may run away (steamcmd past chdir killed the runner twice, 52012312557 and 52014297087; its start-up
+// alone peaks near 2.5 GB on Node 24): stdout and stderr go to files, not memory; a watchdog reads the child's RSS
+// from /proc every 250 ms and kills it past capMB, after limit seconds or when the stderr file passes logMB.
+// Returns the stdout, the stderr tail and the peak RSS.
 const tailOf = (f, max) => {
   const fd = openSync(f, 'r');
   const size = fstatSync(fd).size;
