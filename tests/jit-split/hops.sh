@@ -17,6 +17,7 @@ for r in a b c; do
   job py1-$r 'python3 /tmp/w5.py 1'; job py3-$r 'python3 /tmp/w5.py 3'
   job gb1-$r '/tmp/lrhost /usr/lib/libretro/mgba_libretro.so /tmp/gba.rom 400'; job gb3-$r '/tmp/lrhost /usr/lib/libretro/mgba_libretro.so /tmp/gba.rom 1200'
   [ -n "${RP:-}" ] || continue # JIT2-RET: realbench's Python step, 1 and 3 times
-  job rp1-$r 'sh -c "cd /tmp && python3 report.py"'; job rp3-$r 'sh -c "cd /tmp && python3 report.py && python3 report.py && python3 report.py"'
+  job rp1-$r 'sh -c "cd /mnt && cp /tmp/access.log /tmp/report.py . && python3 report.py"' # /mnt: report.py writes report.json, / is read-only
+  job rp3-$r 'sh -c "cd /mnt && cp /tmp/access.log /tmp/report.py . && python3 report.py && python3 report.py && python3 report.py"'
 done
 python3 "$here/hops.py"

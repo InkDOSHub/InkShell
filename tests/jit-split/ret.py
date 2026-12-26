@@ -19,6 +19,10 @@ def secs(f):
     m = re.search(r'real\s+(\d+)m\s+([\d.]+)s', open(f, errors='replace').read())
     return 60 * int(m[1]) + float(m[2]) if m else None
 
+# a run counts only if the program printed its result (realbench's Python step: once per run of report.py)
+def ran(p, f, n):
+    return p != 'rp' or open(f, errors='replace').read().count('pages 10 codes') == n
+
 v = {}
 for r in 'abc':
     try: t = open(f'shape-{r}.txt', errors='replace').read()
@@ -40,11 +44,14 @@ for p in NAMES:
     for r in 'abc':
         try: a, b = words(f'out-{p}1-{r}.txt'), words(f'out-{p}3-{r}.txt')
         except OSError: a = b = None
-        if not a or not b: bad += 1; continue
-        d = [y - x for x, y in zip(a, b)]; k = d[0] / 1000; w = lambda i: d[1 + i] / k
+        if not a or not b or not ran(p, f'out-{p}1-{r}.txt', 1) or not ran(p, f'out-{p}3-{r}.txt', 3): bad += 1; continue
+        d = [y - x for x, y in zip(a, b)]
+        if d[0] <= 0: bad += 1; continue
+        k = d[0] / 1000; w = lambda i: d[1 + i] / k
         calls = w(OUT + BL) + w(IN + BL) + w(RS + 0) + w(OUT + BLR)
         rets, exits = w(OUT + RET), w(OUT + RET) - w(IN + RET)
         hits = [w(RS + 1 + n) - w(RS + 4 + n) for n in range(3)]
+        if not 0 <= exits <= rets or not all(0 <= h <= exits for h in hits): bad += 1; continue
         R.append([calls, rets, exits] + [h / exits if exits else 0 for h in hits] + [d[0]])
     if not R: continue
     c = [st.median(x) for x in zip(*R)]
@@ -53,7 +60,7 @@ for p in NAMES:
     for r in 'abcde':
         try: t1, t3 = secs(f'time-{p}1-{r}.txt'), secs(f'time-{p}3-{r}.txt')
         except OSError: t1 = t3 = None
-        if t1 is None or t3 is None: bad += 1; continue
+        if t1 is None or t3 is None or t3 <= t1 or not ran(p, f'time-{p}1-{r}.txt', 1) or not ran(p, f'time-{p}3-{r}.txt', 3): bad += 1; continue
         warm.append(t3 - t1)
     if not warm: continue
     ns = st.median(warm) * 1e9 / (icount / 1000); spread = 100 * (max(warm) - min(warm)) / st.median(warm)
