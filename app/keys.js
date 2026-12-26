@@ -2,7 +2,7 @@
 // Never: write to the terminal's screen: keys go to Linux, which answers.
 /* What the person types: the terminal's keys, the key bar (esc, tab, copy, paste ...) and the pad with the arrows. While a
    command runs, the screen stays on and a computer asks before it closes the tab (TERM-AWAKE).
-   Uses `send`, `w` and `term` (terminal.js), `snapPick` (notices.js), `openFiles` (files.js). */
+   Uses `send`, `w` and `term` (terminal.js), `openFiles` (files.js). */
 'use strict';
 
 let ctrl = false;
@@ -70,11 +70,6 @@ document.addEventListener('visibilitychange', () => {
 let lastEnter = 0;
 term.onData((d) => {
   if (!w) return;
-  if (snapPick) {
-    if (/^[\rcC]$/.test(d)) snapPick(true);
-    else if (/^[nN]$/.test(d)) snapPick(false);
-    return;
-  }
   if (/^[\r\n]+$/.test(d)) {
     // one Enter (\r, \n or \r\n); iOS can send it twice for one tap
     const t = performance.now();

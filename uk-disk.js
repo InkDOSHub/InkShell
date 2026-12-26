@@ -321,8 +321,6 @@ async function swapDisks(mb) {
 }
 
 // one tab owns the persistent disk; another tab gets a copy in memory
-// waitMs (TERM-SNAP restore): wait that long for the lock, so the page that saved the session (a reload) has really let go
-// of the disks before they are opened again; WebKit CI saw a restored swap disk that could not be read after a quick reload
 // DISK-WK: a normal boot also waits a little, so a page that is still closing (reload, close then reopen fast) can let go;
 // Chromium CI saw a new tab start on a temporary disk when the old one closed 300 ms after it opened. A real second tab
 // waits LOCK_WAIT_MS and then gets the copy in memory (TAB-WARN).
@@ -361,8 +359,7 @@ function dataLock(waitMs) {
 }
 
 async function removeOldSwap(host, start) {
-  // TERM-SNAP: continuing needs the swap disk of the saved session as it was, so it is not cleaned at this boot
-  if (start.wantSwapDisk && !start.restoring) {
+  if (start.wantSwapDisk) {
     const left = await swapClean(0).catch(() => []);
     host.info.swapCleanLeft = left.length;
     start.swapFreed = left.freed || 0;
@@ -386,26 +383,16 @@ async function removeOldSwap(host, start) {
 // no OPFS (private window, ...): the S2 swap file on /data, capped by the same quota plan (INKSOC_SWAPMB)
 async function openSwapDisks(host, start) {
   start.swapSpecs =
-    start.restoring && start.restoring.swap && start.restoring.swap.length
-      ? start.restoring.swap.map((x) => ({
-          kind: 'data',
-          backend: 'opfs',
-          mode: 'persistent',
-          name: x.name,
-          version: 'v1',
-          template: swapTemplate(x.size),
-          size: x.size,
-        }))
-      : start.swapPlan && start.swapPlan.mb >= 64
-        ? await swapDisks(start.swapPlan.mb).catch((e) => {
-            const n = swapFailNotice(e, start.swapPlan, start.mem);
-            const told = n.priv && host.info.privateTab; // PRIVATE-TAB-MSG: said once (dataLostNotice may have)
-            host.info.privateTab = host.info.privateTab || n.priv;
-            if (!told) host.dim(n.text);
-            host.swapWhy = '';
-            return null;
-          })
-        : null;
+    start.swapPlan && start.swapPlan.mb >= 64
+      ? await swapDisks(start.swapPlan.mb).catch((e) => {
+          const n = swapFailNotice(e, start.swapPlan, start.mem);
+          const told = n.priv && host.info.privateTab; // PRIVATE-TAB-MSG: said once (dataLostNotice may have)
+          host.info.privateTab = host.info.privateTab || n.priv;
+          if (!told) host.dim(n.text);
+          host.swapWhy = '';
+          return null;
+        })
+      : null;
 }
 
 // item S3: the swap DISK (WebKit, where the swap file on /data left ~1 byte of page memory per byte swapped, S2/T1):
@@ -467,25 +454,7 @@ export async function openDisks(host, start) {
   start.disks = [];
   if (host.query.get('data') !== '0') {
     host.info.bootStep = 'dataLock';
-    const tl = performance.now();
-    host.lock = host.memData
-      ? { mode: 'snapshot', release() {} }
-      : await dataLock(start.restoring ? 15000 : LOCK_WAIT_MS);
-    if (start.restoring) {
-      host.info.restoring.lockMs = Math.round(performance.now() - tl);
-      host.info.restoring.lock = host.lock.mode;
-      if (host.lock.mode !== 'persistent') {
-        // another tab owns the disks: the saved session cannot be continued safely here
-        host.out(
-          '\r\n\x1b[33m[The saved session is open in another tab. Starting fresh here; your files are kept.]\x1b[0m\r\n',
-        );
-        try {
-          sessionStorage.setItem('uk-norestore', '1');
-        } catch (e) {}
-        setTimeout(() => location.reload(), 2500);
-        return false;
-      }
-    }
+    host.lock = host.memData ? { mode: 'snapshot', release() {} } : await dataLock(LOCK_WAIT_MS);
     host.info.bootStep = 'dataToOpfs ' + host.lock.mode;
     // in memory (another tab, or BF1): a copy of the saved disk when it is at most 256 MiB, else a fresh /data
     const disk = {
@@ -562,7 +531,7 @@ export function checkSwapDisk(host, start) {
 export function removeSwapOnLeaving(host, start) {
   if (start.swapSpecs)
     addEventListener('pagehide', (ev) => {
-      if (ev.persisted || host.keepSwap) return;
+      if (ev.persisted) return;
       if (!host.vm) return;
       try {
         host.vm.stop();

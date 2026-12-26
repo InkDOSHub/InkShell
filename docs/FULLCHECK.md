@@ -23,7 +23,6 @@ A query is one setting of the page: `default` (what the page takes by itself), o
 | `node` | 1 | 28 tests of the catalog programs, same guest under Node; the page's kernel is put in the npm package |
 | `cts` | 1, Chromium | Vulkan CTS, the `pipeline` shard |
 | `base`, `disk`, `term`, `prog`, `net`, `gfx` | 2 each | boot, memory, files, swap, terminal, C, macOS commands, network, windows |
-| `snap` | 2 | saved sessions |
 | `compat-score`, `realbench-ci` | 2 each | commands; the owner's benchmark, 3 rounds |
 | `native-arm` | 1 | the same benchmark without InkShell on an arm64 runner, 3 rounds; runs with `realbench-ci`. The iPad's numbers are never divided by an x86 number |
 

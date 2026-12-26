@@ -59,52 +59,6 @@ try {
       .catch(() => {});
   }
 } catch (e) {}
-/* TERM-SNAP: the engine found a session saved when the page left the screen (unkernel.js snapMeta): Continue or Start fresh.
-   QUIET-NOTICES (owner 20/12: notices must not get in the way): a slim strip at the top, not a dialog; with no answer in 5 s the
-   saved session continues. Keys: Enter / C = continue now, N = start fresh (keeps the files). */
-let snapPick = null;
-function snapAsk(m) {
-  const when = new Date(m.at).toLocaleString();
-  term.write('\r\n\x1b[2m[saved session from ' + when + ': continuing in 5 s; N = start fresh]\x1b[0m\r\n');
-  const box = document.createElement('div');
-  box.id = 'snap-ask';
-  box.setAttribute('role', 'status');
-  box.style.cssText =
-    'position:fixed;top:calc(env(safe-area-inset-top) + ' +
-    '6px);left:50%;transform:translateX(-50%);z-index:50;display:flex;align-items:center;gap:8px;' +
-    'max-width:calc(100vw - 16px);box-sizing:border-box;padding:4px 6px 4px ' +
-    '12px;border-radius:999px;background:#1d1d23;border:1px solid #2f2f37;color:#c9c9d1;font:12px ' +
-    'system-ui,sans-serif;box-shadow:0 2px 10px #0005;white-space:nowrap';
-  box.innerHTML =
-    '<span></span><button type="button" data-a="0">Start fresh</button><button type="button" data-a="1">Continue</button>';
-  const msg = box.firstChild;
-  let left = 5;
-  const tick = () => {
-    msg.textContent = 'Saved session · continuing in ' + left + ' s';
-  };
-  tick();
-  for (const b of box.querySelectorAll('button')) {
-    b.style.cssText =
-      'font:inherit;padding:4px 10px;border-radius:999px;cursor:pointer;border:1px solid #3a3a44;' +
-      (b.dataset.a === '1' ? 'background:#2b2b33;color:#e6e6ea' : 'background:transparent;color:inherit');
-    b.onclick = () => {
-      if (snapPick) snapPick(b.dataset.a === '1');
-    };
-  }
-  document.body.appendChild(box);
-  const timer = setInterval(() => {
-    if (--left <= 0) {
-      if (snapPick) snapPick(true);
-    } else tick();
-  }, 1000);
-  snapPick = (yes) => {
-    snapPick = null;
-    clearInterval(timer);
-    box.remove();
-    term.write(yes ? '\x1b[2m[continuing the saved session...]\x1b[0m\r\n' : '\x1b[2m[starting fresh]\x1b[0m\r\n');
-    if (w) w.postMessage({ type: 'snap-answer', yes });
-  };
-}
 /* ---- C2: export reminder. Safari erases script-writable site data after ~7 days without use (not for a
    Home Screen app). Not standalone + user files in the home folder + last Export > 3 days ago (or never) =
    a reminder. Not shown inside InkOS (?inkos=1). All text via textContent.

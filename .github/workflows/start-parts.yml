@@ -1,6 +1,6 @@
 name: START-PARTS the engine's start
 # Item TIDY: tests/start-parts.mjs covers the parts of unkernel.js that no other test names (graphics choice, shader errors, the
-# Store, a second tab, a failed start, a session that does not fit). tests/start-time.mjs compares the start with main's.
+# Store, a second tab, a failed start, a fresh start with the files kept). tests/start-time.mjs compares the start with main's.
 on:
   pull_request:
     paths: ['unkernel.js', 'uk-*.js', 'tests/start-parts.mjs', 'tests/start-time.mjs', '.github/workflows/start-parts.yml']

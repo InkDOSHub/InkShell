@@ -58,7 +58,6 @@ const T = {
   'disk-safe': { g: 'disk', t: 45 },
   'move-cut': { g: 'disk', t: 30 },
   'term-open': { g: 'term', t: 10 },
-  'term-awake': { g: 'term', t: 12 },
   'type-lost': { g: 'term', t: 20, env: { LINES: '100', LOAD: '0', HEADED: '1' } },
   'echo-nl': { g: 'term', t: 20 },
   'idle-net0': { g: 'term', t: 8, env: { NET: '0', IDLE: '60' } },
@@ -66,21 +65,6 @@ const T = {
   'dash-subst': { g: 'term', t: 8 },
   'm19-nonblocking-pipe': { g: 'term', t: 20 },
   'stab-session': { g: 'term', t: 30 },
-  // saved sessions; in Chromium with both disks in OPFS, as term-snap.yml does
-  'term-snap': {
-    g: 'snap',
-    t: 30,
-    env: { Q: 'net=0', BIG: '0', UI: '1' },
-    chromium: { Q: 'net=0&swapdisk=1&dataopfs=1' },
-  },
-  'term-snap-500': {
-    g: 'snap',
-    t: 30,
-    f: 'term-snap',
-    env: { Q: 'net=0', BIG: '500', UI: '1', ONE: '1' },
-    chromium: { Q: 'net=0&swapdisk=1&dataopfs=1' },
-  },
-  'snap-snd': { g: 'snap', t: 25 },
   cc: { g: 'prog', t: 40 },
   'mac-cmds': { g: 'prog', t: 10 },
   'mac-cmds2': { g: 'prog', t: 20 },
@@ -160,7 +144,7 @@ if (E.PLAN) {
     reps: '1',
   });
   jobs.push({ name: 'cts chromium', items: 'cts', browser: 'chromium', queries: q, reps: '1' });
-  for (const items of ['base', 'disk', 'compat-score', 'realbench-ci', 'term', 'prog', 'net', 'snap', 'gfx'])
+  for (const items of ['base', 'disk', 'compat-score', 'realbench-ci', 'term', 'prog', 'net', 'gfx'])
     for (const browser of ['chromium', 'webkit'])
       jobs.push({
         name: `${items} ${browser}`,

@@ -175,8 +175,13 @@ async function refused(name, damage) {
   check(b.up && /DataDiskFormatError/.test(b.lost), `${name}: Linux starts, the disk is refused (${said})`);
   check(/could not be read\. Nothing was deleted/.test(b.screen), `${name}: the terminal says that nothing was deleted`);
   if (b.up) await sh(page, 'echo x > ~/in-memory; sync');
-  const saved = await page.evaluate(() => window.__uk.snapSave()).catch((e) => String(e));
-  check(saved === 'skip' && await hasSession() === 0, `${name}: no session is saved while /data is in memory (${saved})`);
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await sleep(2000);
+  const kept = await hasSession();
+  check(kept === 0, `${name}: no session is saved while /data is in memory (SESSION-OFF: never; ${kept} found)`);
   await closed(page);
   const after = await files();
   const counts = `${Object.keys(before).length} data files before, ${Object.keys(after).length} after`;

@@ -27,15 +27,15 @@ import {
   checkSwapDisk,
   removeSwapOnLeaving,
   clearMovedIdb,
-} from './uk-disk.js?v=12';
+} from './uk-disk.js?v=13';
 import { PATH, noSupport, TESTPAGE, pageYields, GFXTEST, mirrorFetch, UK_VERSION } from './uk-env.js?v=8';
 import { mountFolder, fileJob } from './uk-files.js?v=10';
 import { rememberGraphics, shaderErrors, watchPipelines, setUpVulkan, startWindows } from './uk-graphics.js?v=14';
-import { findDistro, bootKernel } from './uk-kernel.js?v=13';
+import { findDistro, bootKernel } from './uk-kernel.js?v=14';
 import { makeStepProf, startGcProbe, chooseTailCalls, hostMemory, putGfxtest } from './uk-measure.js?v=9';
 import { storeSend, storeDo, setUpPrograms, keptModules, keepFiles, storePump } from './uk-programs.js?v=40';
 import { askTokenEarly, chooseRelay } from './uk-relay.js?v=3';
-import { offerSavedSession, loadSavedSession, snapDrop, tellRestored, saveOnLeaving } from './uk-session.js?v=10';
+import { dropOldSession } from './uk-session.js?v=11';
 
 const BUILD = (/v=(\d+)/.exec(import.meta.url) || [])[1] || '?';
 
@@ -75,9 +75,6 @@ function newHost(emit, tails) {
     swapIdx: [],
     swapMB: 8192,
     swapWhy: '',
-    // the saved session
-    keepSwap: false,
-    snapAnswer: null,
     cmdBusy: false,
     ioAt: 0, // REFRESH-QUIET: last terminal output or key (performance.now())
     /* item BOOT-POLISH (BOOT-ORDER): the shell prompt prints first and the welcome lines (Hub commands, WebAssembly catalog, zram
@@ -139,12 +136,6 @@ function onMessage(host, m) {
       host.typed = true; /* not the terminal's own replies (cursor/device reports, focus) */
     host.ioAt = performance.now();
     if (host.vm) Promise.resolve(host.vm.write(m.data)).catch(() => {});
-  } else if (m.type === 'snap-answer') {
-    if (host.snapAnswer) {
-      const r = host.snapAnswer;
-      host.snapAnswer = null;
-      r(!!m.yes);
-    }
   } else if (m.type === 'busy') host.cmdBusy = !!m.on;
   else if (m.type === 'resize') {
     if (host.vm && m.cols && m.rows) host.vm.resize(m.cols, m.rows);
@@ -266,7 +257,7 @@ function describeMachine(host, start) {
 }
 
 /* One start of Linux, step by step. `start` holds what belongs to this start only: the message and settings, the plan
-   (mem, cpus, smp, worker, swapPlan, swapSpecs, opfsData, disks, net, snd) and the saved session (restoring, restore). */
+   (mem, cpus, smp, worker, swapPlan, swapSpecs, opfsData, disks, net, snd). */
 async function begin(host, m) {
   const start = { message: m };
   host.started = true;
@@ -275,7 +266,7 @@ async function begin(host, m) {
   if (!(await checkBrowser(host))) return;
   askTokenEarly(host, start);
   readSettings(host, start);
-  await offerSavedSession(host, start);
+  if (host.query.get('data') !== '0') await dropOldSession(host); // SESSION-OFF: an older version's snapshot
   // test (owner 29/11): ?smp=1 runs the kernel in Web Workers, as unkernel.dev does for more than 1 CPU (needs a
   // cross-origin isolated page, as the Hub). Without it the kernel runs in the page and gets 1 CPU (iPad: nproc 1).
   // Cores > 1 = the kernel in Web Workers (iPad 29/11: 2 awk at once 23.5 s vs ~35 s in the page; one task alone ~20%
@@ -291,11 +282,7 @@ async function begin(host, m) {
   await chooseRelay(host, start);
   if (!(await openDisks(host, start))) return;
   listDisks(host, start);
-  await loadSavedSession(host, start);
-  // GAME-SOUND: the engine refuses a saved session when the devices differ, so a continued one keeps the sound card it was saved with
-  // (snap.json `snd`; saved by an older version, without it: no sound card), as mem and cpus; ?snd= counts at the next fresh start
-  start.sndAsk = host.query.get('snd') === '1';
-  start.snd = start.restoring ? start.restoring.snd === true : start.sndAsk;
+  start.snd = host.query.get('snd') === '1'; // GAME-SOUND
   await findDistro(host, start);
   start.vkShaderError = shaderErrors(host);
   watchPipelines(host, start.vkShaderError);
@@ -313,23 +300,6 @@ async function startFailed(host, start, e) {
   const why = (e && e.message) || String(e);
   if (e && e.stage === 'support' && host.query.get('engine') === 'unkernel') noSupport(why);
   host.vm = null;
-  if (start.restore) {
-    // the saved session does not fit any more (a disk changed after it was saved...): start fresh, nothing else lost
-    host.out(
-      '\r\n\x1b[33m[The saved session could not be continued (' +
-        why.slice(0, 160) +
-        '). Starting fresh; your files are kept.]\x1b[0m\r\n',
-    );
-    // the kernel did start: the reload is not "a start that did not reach the prompt" (app.js BOOT_KEY), so it keeps the settings
-    await snapDrop();
-    try {
-      sessionStorage.setItem('uk-norestore', '1');
-      localStorage.removeItem('inkshell-boot');
-    } catch (e) {}
-    if (host.lock) host.lock.release();
-    setTimeout(() => location.reload(), 2500);
-    return;
-  }
   host.emit({ type: 'done', boot: true, error: 'unkernel: ' + why });
   if (host.lock) host.lock.release();
 }
@@ -341,8 +311,6 @@ function kernelUp(host, start) {
       const r = await host.vm.profile();
       return r ? { text: formatProfile(r, 25), report: r } : null;
     };
-  start.restoredBoot = !!start.restore;
-  start.restore = null; // TERM-SNAP: the saved session (hundreds of MB) is in the machine now: free it
   tellKernelUp(host, start);
   checkSwapDisk(host, start);
   installHubSetup(host, start);
@@ -362,7 +330,6 @@ function kernelUp(host, start) {
     (e) => programsFailed(host, me, e),
   );
   setupP.then(() => readEngineVersion(host));
-  tellRestored(host, start);
   Promise.all([setupP, start.hubLine]).then(
     () => freshPrompt(host, start, me),
     () => freshPrompt(host, start, me),
@@ -372,7 +339,6 @@ function kernelUp(host, start) {
     if (!host.dead && host.vm === me)
       host.emit({ type: 'done', error: r && r.kind !== 'halt' && r.kind !== 'stopped' ? r.reason || r.kind : '' });
   });
-  saveOnLeaving(host, start, me, myLock);
   stopOnLeaving(host, start);
   removeSwapOnLeaving(host, start);
   document.addEventListener('visibilitychange', () => {
@@ -498,7 +464,7 @@ const RESH =
   '== "-sh" && NF == 3 { s[$1] = 1 } { k[$2] = 1 } END { for (i in s) if (!(i in k)) { print i; exit } }\'';
 
 function freshPrompt(host, start, me) {
-  if (start.restoredBoot || host.typed || host.vm !== me || host.dead) return;
+  if (host.typed || host.vm !== me || host.dead) return;
   host
     .root(RESH, [], { timeout: 10000 })
     .then(
@@ -601,4 +567,4 @@ function diskError(host, i, e) {
 
 // what app.js and the tests take from here
 export { relayFromQuery, pickRelay, relayWithToken, tokenizeRelays, relayLabel } from './uk-relay.js?v=3';
-export { swapFailNotice, dataLostNotice } from './uk-disk.js?v=12';
+export { swapFailNotice, dataLostNotice } from './uk-disk.js?v=13';

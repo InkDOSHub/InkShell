@@ -22,8 +22,6 @@ const res = []; const check = (ok, name, extra = '') => { res.push(!!ok); consol
 const boot = async () => { await p.evaluate(() => { if (!w) document.getElementById('start').click(); }); await p.waitForFunction(() => (window.__uk || {}).vm && window.__uk.wasi === 'ready', null, { timeout: 90000 }); };
 const sh = (c) => p.evaluate(async (c) => { const r = await window.__uk.vm.exec('/bin/busybox', ['sh', '-c', c], { user: 'root' }); return (r.stdout + r.stderr).trim(); }, c);
 const erase = async () => { await p.evaluate(() => { document.getElementById('data-text').textContent = ''; document.getElementById('erase').click(); }); await p.waitForFunction(() => document.getElementById('data-text').textContent, null, { timeout: 20000 }); return p.evaluate(() => document.getElementById('data-text').textContent); };
-// a real saved session, as the page makes it when it leaves the screen
-const save = () => p.evaluate(async () => { const r = await window.__uk.snapSave(); let mb = 0; try { const d = await (await navigator.storage.getDirectory()).getDirectoryHandle('inkshell-snap'); mb = Math.round((await (await d.getFileHandle('snap.bin')).getFile()).size / 1048576); } catch (e) {} return { r, mb, snap: window.__uk.snap }; });
 const hold = (dir, sub, file) => p.evaluate(([dir, sub, file]) => new Promise((ok, no) => { // a file kept open, as another tab does
   const src = `(async () => { let k = await (await navigator.storage.getDirectory()).getDirectoryHandle('${dir}', { create: true }); if ('${sub}') k = await k.getDirectoryHandle('${sub}', { create: true }); self.h = await (await k.getFileHandle('${file}', { create: true })).createSyncAccessHandle(); postMessage('held'); })().catch((e) => postMessage(String(e)));`;
   window.__hold = new Worker(URL.createObjectURL(new Blob([src]))); window.__hold.onmessage = (e) => (e.data === 'held' ? ok() : no(new Error(e.data)));
@@ -37,9 +35,7 @@ try {
   await p.goto(`http://localhost:${PORT}/index.html`); await boot();
   await sh('echo keep > /data/marker; sync'); await p.evaluate(() => window.__uk.vm.sync());
   await mount(); await sh('echo private >> /mnt/ovl/a.txt; dd if=/dev/zero of=/mnt/ovl/big bs=1M count=3 2>/dev/null; sync'); const n0 = (await pieces()).length; check(n0 > 1, `changes of a mounted folder are in this browser first: ${n0} pieces`);
-  const saved = await save(); check(saved.r === 'saved' && saved.mb > 1, `a real session is saved first: ${saved.mb} MB of the old Linux's memory`, JSON.stringify(saved));
   let msg = await erase(), left = await opfs();
-  check(!left.includes('inkshell-snap'), 'Erase deletes the saved session too', 'left: ' + left.join(', '));
   check(clean(msg) && !left.includes('kwdisk/kwdata-v1'), 'the disk is gone and the page says so', msg + ' | left: ' + left.join(', '));
   const n1 = (await pieces()).length; check(n1 === 0, 'the changes of the mounted folder are gone too', n1 + ' pieces left');
   await p.reload(); await boot();
@@ -63,13 +59,9 @@ try {
   await fail(1e9); msg = await erase(); const b1 = (await pieces()).length; check(b0 > 0 && b1 === b0 && !clean(msg), `the browser refuses to open the changes (${b0} pieces): the page does not say "erased"`, `${msg} | ${b1} pieces`);
   await fail(1); msg = await erase(); const b2 = (await pieces()).length; check(b2 === 0 && clean(msg), 'one failed try is tried again', `${msg} | ${b2} pieces`);
   await p.reload(); await boot();
-  const m = await sh('cat /data/marker 2>&1'); check(/No such file/.test(m) && !await p.evaluate(() => window.__uk.restoring), 'the next start is a clean Linux, nothing to continue', m);
-  // Erase pressed while the session is being saved: the save must not come back after it
-  await p.evaluate(() => { window.__uk.snapSave(); }); await p.waitForTimeout(+process.env.MID || 150);
-  msg = await erase(); await p.waitForTimeout(3000); left = await opfs();
-  check(clean(msg) && !left.includes('inkshell-snap'), 'Erase during a save leaves no saved session', msg + ' | left: ' + left.join(', '));
+  const m = await sh('cat /data/marker 2>&1'); check(/No such file/.test(m), 'the next start is a clean Linux', m);
   // a file still held: the browser may refuse to delete it, then the page must not say "erased"
-  for (const [what, dir, sub, file] of [['disk', 'kwdisk', 'kwdata-v1', 'held'], ['saved session', 'inkshell-snap', '', 'snap.bin']]) {
+  for (const [what, dir, sub, file] of [['disk', 'kwdisk', 'kwdata-v1', 'held']]) {
     const name = sub ? dir + '/' + sub : dir;
     await hold(dir, sub, file); msg = await erase(); left = await opfs(); const there = left.includes(name);
     check(there ? !clean(msg) : clean(msg), `a ${what} that is held open is reported (${there ? 'this browser refused' : 'this browser deleted it anyway'})`, msg + ' | left: ' + left.join(', '));

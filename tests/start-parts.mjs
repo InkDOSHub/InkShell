@@ -4,7 +4,7 @@
 //   store  the Store's list, install and remove; names outside the catalog are refused
 //   tabs   a second tab says that it does not save, and does not
 //   fail   a start that fails (?ukfail=1) or takes too long (?uktimeout=) says so and lets the disk go
-//   misfit a saved session that does not fit the machine: a fresh start, with the files kept
+//   fresh  every start is a fresh Linux: an old saved session is deleted, none is saved, /data files stay (SESSION-OFF)
 // usage: BROWSER=chromium|webkit node tests/start-parts.mjs   (CASES=gfx,store: only these)
 import fs from 'node:fs';
 import http from 'node:http';
@@ -375,44 +375,50 @@ async function fail(ctx) {
   await failedStart(p, '&data=0&uktimeout=1234&ukfail=0', /^unkernel: no boot within 1234 ms/);
 }
 
-// saves the session as when the page leaves the screen, then says in its description that the machine had a sound card
-async function saveMisfit() {
-  Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
-  window.__uk.snapSave();
-  for (let i = 0; i < 2400 && !window.__uk.snapHeld; i++) await new Promise((r) => setTimeout(r, 50));
-  const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('inkshell-snap');
-  const file = await dir.getFileHandle('snap.json');
-  const about = JSON.parse(await (await file.getFile()).text());
-  about.snd = !about.snd;
-  const o = await file.createWritable();
-  await o.write(JSON.stringify(about));
-  await o.close();
-  return !!window.__uk.snapHeld;
+// SESSION-OFF: what an older version left in OPFS (TERM-SNAP: inkshell-snap/ with snap.bin and snap.json)
+async function plantOldSession() {
+  const top = await navigator.storage.getDirectory();
+  const dir = await top.getDirectoryHandle('inkshell-snap', { create: true });
+  for (const n of ['snap.bin', 'snap.json']) await dir.getFileHandle(n, { create: true });
+  return [...(await Array.fromAsync(top.keys()))].includes('inkshell-snap');
 }
-
-async function misfit(ctx) {
-  const p = await newPage(ctx);
-  await open(p, '&ukhold=1');
-  await booted(p);
-  await guest(p, 'echo kept > /root/file; echo gone > /tmp/file; sync');
-  await p.waitForTimeout(3000);
-  check(await p.evaluate(saveMisfit), 'misfit: the session is saved');
-  await open(p, '&ukrestore=1');
-  const line = await waitForText(p, /The saved session could not be continued[^\]]*/, BOOT_MS);
-  check(/Starting fresh; your files are kept/.test(line), `misfit: the page says why (${line.slice(0, 150)})`);
-  await p.waitForFunction(
-    () => typeof w !== 'undefined' && !!w && bootTail === null && window.__uk?.vm && !window.__uk.restoring,
-    null,
-    {
-      timeout: BOOT_MS,
-      polling: 300,
-    },
+const hasOldSession = (p) =>
+  p.evaluate(async () =>
+    (await Array.fromAsync((await navigator.storage.getDirectory()).keys())).includes('inkshell-snap'),
   );
+
+async function fresh(ctx) {
+  const p = await newPage(ctx);
+  await p.goto(`http://localhost:${PORT}/no-page.html`); // same origin, no page: nothing starts yet
+  check(await p.evaluate(plantOldSession), 'fresh: an old saved session is in this browser first');
+  await open(p, '');
+  await booted(p);
+  const asked = await p.evaluate(() => self.messages.filter((m) => /snap|restor/.test(m.type)).map((m) => m.type));
+  const said = /Saved session|Continued the session|saved session/i.test(await screen(p));
+  check(!asked.length && !said, `fresh: nothing is offered (${asked.join() || 'no message'}, text: ${said})`);
+  const dropped = await p.evaluate(() => window.__uk.oldSessionDropped);
+  check(
+    dropped === true && !(await hasOldSession(p)),
+    `fresh: the old saved session is deleted at the start (${dropped})`,
+  );
+  await guest(p, 'echo kept > /root/file; echo gone > /tmp/file; sync');
+  await p.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await p.waitForTimeout(5000);
+  check(!(await hasOldSession(p)), 'fresh: leaving the screen saves no session');
+  await open(p, '');
+  await booted(p);
   const files = (await guest(p, 'cat /root/file; ls /tmp/file 2>&1 | grep -c "No such"')).replace(/\s+/g, ' ');
-  check(files === 'kept 1', `misfit: a fresh start by itself, with the saved files (${files})`);
+  const again = await p.evaluate(() => window.__uk.oldSessionDropped);
+  check(
+    files === 'kept 1' && again === undefined,
+    `fresh: a reload is a fresh Linux with the files kept (${files}; ${again})`,
+  );
 }
 
-const ALL = { gfx, shader, store, tabs, fail, misfit };
+const ALL = { gfx, shader, store, tabs, fail, fresh };
 const names = (process.env.CASES || Object.keys(ALL).join(',')).split(',');
 for (const name of names) {
   const t = Date.now();

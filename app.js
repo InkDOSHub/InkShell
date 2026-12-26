@@ -51,7 +51,7 @@ function ukEngine() {
     },
     { once: true },
   );
-  import('./unkernel.js?v=384').then(
+  import('./unkernel.js?v=385').then(
     async (mod) => {
       ss((s) => s.removeItem('uk-import-retry'));
       const t = dead ? null : await tails.start();
@@ -141,16 +141,6 @@ function sayStartNotes() {
 /** What the page does with each message of the engine. */
 const engineMessages = {
   out: gotOutput,
-  'snap-ask': (m) => snapAsk(m),
-  restored(m) {
-    // TERM-SNAP: the saved machine runs again (no boot, so no prompt to wait for)
-    linuxIsUp(true);
-    term.write(
-      '\r\n\x1b[33m[Continued the session saved ' +
-        new Date(m.at).toLocaleString() +
-        '. Programs that were running go on; press Enter for a prompt.]\x1b[0m\r\n',
-    );
-  },
   file(m) {
     if (m.to === 'play') playGot(m);
     else dlGot(m);
@@ -194,17 +184,17 @@ function gotOutput(m) {
   if (bootTail === null) return;
   bootTail = (bootTail + m.text).slice(-200);
   if (!/[$#⇒] ?$/.test(bootTail.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\s+$/, ' '))) return;
-  linuxIsUp(false);
+  linuxIsUp();
 }
 
-/** The first prompt, or a saved session that runs again (`restored`): this start is a good one. */
-function linuxIsUp(restored) {
+/** The first prompt: this start is a good one. */
+function linuxIsUp() {
   bootTail = null;
   bootMark(false);
   aliveMark(true);
   ukBooted = true;
   updKeyNew(); // item INK-UPDATE-OSC (app/update.js): a new code for inkupdate at every start
-  if (!restored) mntRestore().catch(() => {});
+  mntRestore().catch(() => {});
   roomLabBoot();
   traceDone();
   bootTries = 0;
