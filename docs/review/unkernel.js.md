@@ -12,7 +12,7 @@ Read at main `255e24d` (after CLEANUP-UA #774), 1379 lines. Status of each findi
 | 100-151 | Swap disk | `swapTemplate` (128 extents pre-touched), `swapPlan` (quota - usage - reserve; S4 lag fix for estimate()), `swapFailNotice` (private-tab text). |
 | 156-211 | `makeStepProf` | `?wasiprof=2` only: per-step timing of realbench from the program log. Measurement code. |
 | 213-265 | `/data` to OPFS | `dataToOpfs` (move worker, 60 s / 180 s watchdog), `keepFiles` (asks sw.js to keep big files), `clearMovedIdb`. |
-| 266-345 | Room, swap clean, snapshot files | `dataRoom`, `swapClean` (only `kwdisk/inkswap*`), TERM-SNAP files (`snap.bin` first, `snap.json` last), `swapDisks` (4 slots). |
+| 266-345 | Room, swap clean, snapshot files | `dataRoom`, `swapClean` (only `kwdisk/inkswap*`), `swapDisks` (4 slots). |
 | 347-372 | `dataLock` | Web Lock for the persistent disk; a second tab gets `snapshot` mode (copy in memory). |
 | 374-505 | Relays | `relayFromQuery` (SEC3: wss only), `pickRelay` (probe, CONTINUE packet), Turnstile + `/token` (R4) with cache, fail memo and in-flight dedupe, labels and banners. |
 | 507-541 | `stripClipDistances` | VK-CLIP: removes `@builtin(clip_distances)` from WGSL for WebKit. |
@@ -41,7 +41,7 @@ Read at main `255e24d` (after CLEANUP-UA #774), 1379 lines. Status of each findi
 ## Dead or legacy flags (checked in tests/, .github/, docs/)
 
 - `?engine=unkernel` (line 1213): only decides whether the "no support" banner shows when `createKernel` fails at stage
-  `support`. Since X86-OUT there is one engine; tests still pass `?engine=unkernel` (vk-cts, term-snap, cc, mac-cmds3, ...).
+  `support`. Since X86-OUT there is one engine; tests still pass `?engine=unkernel` (vk-cts, cc, mac-cmds3, ...).
   **Note**: without the flag a user gets the error line but no banner. Not dead; legacy naming.
 - `?ukgc`, `?ukgcmb`, `?ukrot`, `?jittail`, `?ukprof`, `?ukjit`, `?wasimods`, `?wasiprof`: diagnosis flags, used by
   workflows (net2, perf-game) or documented (JIT-COST, ARCHITECTURE). Not dead.

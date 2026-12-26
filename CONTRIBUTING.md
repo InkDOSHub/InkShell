@@ -60,7 +60,7 @@ Every test starts with a comment that says what it checks and how to run it, and
 | what happens after a failed start or a closed tab, and the notices | `app/start-safety.js`, `app/notices.js` |
 | what the page does with a message of the engine | `app.js` |
 | the start of Linux, step by step | `unkernel.js` (`begin()`) |
-| its disks and swap, its saved session | `uk-disk.js`, `uk-session.js` |
+| its disks and swap; deleting an old saved session (SESSION-OFF) | `uk-disk.js`, `uk-session.js` |
 | its kernel options and console | `uk-kernel.js` |
 | which files, browser and address switches it uses | `uk-env.js` |
 | the network | `uk-relay.js`, `relaymux.js`, `relay/` |

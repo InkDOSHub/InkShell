@@ -1,7 +1,7 @@
 /* The kernel itself: the options the engine is started with, its console and its progress lines. bootKernel() gives the
    running machine, or throws with the reason. */
 import { ConsoleRouter, createAudioOut, createKernel } from './vendor/unkernel/web.mjs?v=14';
-import { dataLostNotice, moveCutNotice } from './uk-disk.js?v=11';
+import { dataLostNotice, moveCutNotice } from './uk-disk.js?v=12';
 import { vkAsked } from './uk-graphics.js?v=14';
 import {
   KERNEL,
@@ -142,7 +142,6 @@ function kernelOptions(host, start, onDiskError) {
       // root; TZ: the browser's time zone
       (vkwin ? ' kw.vkwin=' + vkwin : ''),
     consoleSize: host.size,
-    ...(start.restore ? { restore: start.restore } : {}),
     onOutput: (b) => {
       host.ioAt = performance.now();
       router.write(b);

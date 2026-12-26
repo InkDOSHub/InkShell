@@ -7,7 +7,7 @@ on:
     paths: ['.github/workflows/fullcheck.yml', 'tests/fullcheck.mjs', 'tests/page-q.mjs']
   workflow_dispatch:
     inputs:
-      groups: { description: 'soak node cts base disk compat-score realbench-ci term prog net snap gfx, or one test (empty = all)', default: '' }
+      groups: { description: 'soak node cts base disk compat-score realbench-ci term prog net gfx, or one test (empty = all)', default: '' }
       queries: { description: 'page queries, space between, the first is the reference', default: 'default' }
       soak_minutes: { description: 'soak length per browser and engine (min)', default: '45' }
 permissions: { contents: read }

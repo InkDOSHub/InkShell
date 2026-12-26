@@ -26,15 +26,14 @@ The third row was measured inside the kernel Worker (3 rounds, 0.04 to 0.06). Th
 ## How it would work
 1. **Start, as today.** The page accepts the program's connection, reads its first frames and starts the Worker.
 2. **Handing over.** The page makes one shared block per program (a ring each way and one bell word) and gives it to both Workers, with the state of the
-   connection (`Connection` can already save and load it, for saved sessions). From then on the page drops packets of that connection.
+   connection (`Connection` can already save and load it). From then on the page drops packets of that connection.
 3. **A call.** The program's Worker writes the request into its ring, rings the kernel Worker's bell and sleeps in `Atomics.wait`, as it does now. The kernel
    Worker turns it into a vsock packet, and the packet that answers goes into the other ring, not to the page.
 4. **The kernel Worker must be awake.** An idle kernel waits in its event loop, and waking that costs what a message costs. So after an answer it first
    sleeps in a blocking `Atomics.wait` on its bell, 1 ms at most, and only then goes to the event loop. Without this step the gain is only the page's
    part, 0.06 ms.
 5. **Forks.** Each fork has its own connection. The page still accepts it, then hands it over in the same way.
-6. **End, kill, saved session.** The connection goes back to the page with its state; the page ends the program as today. A session is saved only when no
-   call is under way, as now.
+6. **End, kill.** The connection goes back to the page with its state; the page ends the program as today.
 7. **No shared memory, or the kernel on the page** (Chromium's default): the path of today stays. Two paths to keep and to test.
 
 ## What can go wrong
