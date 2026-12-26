@@ -51,11 +51,15 @@ for p in NAMES:
         calls = w(OUT + BL) + w(IN + BL) + w(RS + 0) + w(OUT + BLR)
         rets, exits = w(OUT + RET), w(OUT + RET) - w(IN + RET)
         hits = [w(RS + 1 + n) - w(RS + 4 + n) for n in range(3)]
-        if not 0 <= exits <= rets or not all(0 <= h <= exits for h in hits): bad += 1; continue
-        R.append([calls, rets, exits] + [h / exits if exits else 0 for h in hits] + [d[0]])
+        if calls <= 0 or rets <= 0 or not all(0 <= w(RS + 1 + n) <= rets for n in range(3)): bad += 1; continue
+        # RET exits (runs - stayed) swing from run to run: what stays depends on when modules got compiled (in the background),
+        # and size 3 - size 1 can even go below 0. Their median is used. A run with no exits gives no hit rate; the rate is
+        # capped at 1: a few stays miss statRetStay (hits - hit_stay above exits by 0.06% seen), so it reads a bit high.
+        R.append([calls, rets, exits] + [min(1, h / exits) if exits > 0 else None for h in hits] + [d[0]])
     if not R: continue
-    c = [st.median(x) for x in zip(*R)]
+    c = [st.median([y for y in x if y is not None] or [0]) for x in zip(*R)]
     calls, rets, exits, rate, icount = c[0], c[1], c[2], c[3:6], c[6]
+    exits = max(exits, 0)
     warm = []
     for r in 'abcde':
         try: t1, t3 = secs(f'time-{p}1-{r}.txt'), secs(f'time-{p}3-{r}.txt')
