@@ -199,3 +199,7 @@ A lap: write 200 MB in ~, sha256sum it (BusyBox and WebAssembly), `memtest` 90% 
   `core.filemode false`: set it to `true` to see changes of permissions there. `python3` too (app 534): `os.stat`, `chmod`, `chown`, `umask`, `getuid`. Not yet: `python3-sci`, `os.access(X_OK)` always says yes, and `sed -i` gives the file to who runs it [CI-Node].
 - Added 24/12 (VK-DEFAULT): Vulkan is on by default, but its parts (renderer, shader translator `kwvk-naga.wasm`, 1.5 MB) are
   fetched at the first Vulkan program. In airplane mode, Vulkan needs one Vulkan run made online before; then they are kept.
+- Added 26/12 (D547-FIXES, TAR-XZ): busybox `tar xJf` (and busybox `unxz`/`xzcat`) cannot read an `.xz` made with the x86
+  BCJ filter, such as 7-Zip's `7z2501-linux-x64.tar.xz` (`--x86 --lzma2`): "corrupted data". Busybox, built for aarch64, has
+  only the ARM filters, and its `tar` takes no outside program (`-I` or `--use-compress-program`). Use the full `xz` (5.8.1,
+  ready out of the box): `xz -dc FILE.tar.xz | tar x` (same 6926848 bytes as `xz` on Linux) [local, Chromium].

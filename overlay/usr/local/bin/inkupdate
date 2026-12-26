@@ -4,7 +4,7 @@
 # The page says the result in the terminal: "already latest", "updating to build N, reloading", or why it could not (offline:
 # the installed version is kept). The Linux packages update with apk upgrade.
 # How: the page keeps a secret code in /run/inksoc-updkey (root only); this command sends it back in an escape sequence
-# (OSC 1337;InkUpdate=CODE), so text shown in the terminal cannot start an update by itself.
+# (OSC 1337;InkUpdate=CODE), so text shown in the terminal cannot start an update by itself. Works from SSH too (see below).
 K=/run/inksoc-updkey
 case $1 in
   -h|--help) echo "usage: inkupdate   (newest version of the terminal page from this site, then a reload; Linux packages: apk upgrade)"; exit 0 ;;
@@ -13,6 +13,26 @@ case $1 in
 esac
 if [ -r "$K" ]; then c=$(cat "$K"); else c=$(sudo cat "$K" 2>/dev/null); fi
 [ ${#c} -eq 32 ] || { echo "inkupdate: no code from the page in $K (a page before inkupdate, or Linux still starting): use Settings > Update" >&2; exit 1; }
-{ printf '\033]1337;InkUpdate=%s\a' "$(printf %s "$c" | busybox base64 -w0)" > /dev/tty; } 2>/dev/null || { echo "inkupdate: needs the terminal" >&2; exit 1; }
-echo "inkupdate: asked the page for the newest version from this site"
-sleep 1 # the page's answer line comes after this one
+s=$(printf '\033]1337;InkUpdate=%s\a' "$(printf %s "$c" | busybox base64 -w0)")
+# D547 INKUPDATE-SSH: the page reads only its console (/dev/hvc0). From another shell (SSH, upterm, no terminal) the sequence goes
+# there, never to this terminal (an SSH client would get the code), and the page's answer comes back in $R, tagged with the code.
+case $(tty 2>/dev/null) in
+  /dev/hvc0|/dev/console)
+    { printf %s "$s" > /dev/tty; } 2>/dev/null || { echo "inkupdate: needs the terminal" >&2; exit 1; }
+    echo "inkupdate: asked the page for the newest version from this site"
+    sleep 1 # the page's answer line comes after this one
+    exit 0 ;;
+esac
+R=/run/inksoc-updres
+t=$(printf %s "$c" | cut -c1-8)
+if [ -w /dev/hvc0 ]; then printf %s "$s" > /dev/hvc0; else printf %s "$s" | sudo tee /dev/hvc0 > /dev/null; fi 2>/dev/null ||
+  { echo "inkupdate: cannot reach the page's console (/dev/hvc0)" >&2; exit 1; }
+echo "inkupdate: asked the page (its console) for the newest version from this site"
+i=0
+while [ $i -lt 120 ]; do # the page checks the site first: up to 60 s
+  a=$(cat "$R" 2>/dev/null)
+  case $a in "$t "*) echo "${a#"$t "}"; exit 0 ;; esac
+  sleep 0.5; i=$((i + 1))
+done
+echo "inkupdate: no answer from the page in 60 s (it may be updating; look at the page)" >&2
+exit 1

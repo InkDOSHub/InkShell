@@ -24,6 +24,16 @@ const setEnv = (envs, name, value) => {
   if (value !== undefined) envs.push(`${name}=${value}`);
 };
 
+// D547 X86-RELPATH: a path made absolute against the current directory (cwd(): asked only when needed), . and .. resolved
+function absPath(p, cwd) {
+  if (p.startsWith('/')) return p;
+  const out = [];
+  for (const x of `${cwd() || '/'}/${p}`.split('/'))
+    if (x === '..') out.pop();
+    else if (x && x !== '.') out.push(x);
+  return '/' + out.join('/');
+}
+
 // X86-GLIBC: a glibc-built program's loader in the sysroot is gcompat's, a small program that execve's the absolute
 // /lib/ld-musl-x86_64.so.1 with libgcompat preloaded; from here that path is the guest's (aarch64) /lib: ENOENT. Do what it does,
 // inside the sysroot: ld-musl is the interpreter and libgcompat (libc.so.6 and friends link to it) is preloaded. As with the
@@ -140,8 +150,9 @@ onMsg((m) => {
   try {
     const { path, args, envs } = info(m.info);
     const mach = makeMachine({});
-    mach.exe = path;
     const remote = remoteBackend(sys, m.base, m.size, host);
+    // D547 X86-RELPATH: readlink /proc/self/exe is absolute, as the kernel's (an execve of ./prog by an x86 program, too)
+    mach.exe = absPath(path, () => remote.cwd());
     // X86-M4: a dynamic ELF's interpreter comes from the user's x86-64 sysroot ($X86_ROOT, then /), read through the stub
     const want = elfInterp(m.bytes);
     let interp = null;
