@@ -131,13 +131,15 @@ const LADDER = [
     first: short(`reached: ${reached}` + (e.why ? `; ${e.why}` : '')),
   });
 }
-// linux32 steamcmd: x86jit is 64-bit only, listed so the gap stays visible
+// linux32 steamcmd: x86jit is 64-bit only (owner 26/12: 32-bit comes later). Listed as 'later', outside the count, so
+// the gap stays visible without counting against the 64-bit rows.
 {
   const e = emu(sc + '/linux32/steamcmd', ['+quit'], {}, 60);
   res.push({
     name: 'steamcmd32',
     what: "Valve's linux32 steamcmd (i386)",
     ok: false,
+    later: 'later (32-bit, owner 26/12)',
     s: e.s,
     first: short(e.why || 'ran?'),
   });
@@ -145,12 +147,18 @@ const LADDER = [
 rmSync('/tmp/x86-matrix.txt', { force: true });
 const glibc = (spawnSync('ldd', ['--version'], { encoding: 'utf8' }).stdout || '').split('\n')[0];
 console.log('| program | what | x86jit (jit) | s | first failure |\n|---|---|---|---|---|');
-for (const r of res) console.log(`| ${r.name} | ${r.what} | ${r.ok ? 'OK' : 'FAIL'} | ${r.s} | ${r.first} |`);
-const okN = res.filter((r) => r.ok).length;
+const tag = (r) => (r.ok ? 'OK' : r.later ? 'LATER' : 'FAIL');
+for (const r of res) console.log(`| ${r.name} | ${r.what} | ${tag(r)} | ${r.s} | ${r.later || r.first} |`);
+const counted = res.filter((r) => !r.later),
+  okN = counted.filter((r) => r.ok).length;
 console.log('=== SUMMARY ===');
 console.log(
   `X86-MATRIX at ${sh('git', ['-C', repo, 'rev-parse', '--short', 'HEAD']).toString().trim()}, host ${glibc}`,
 );
 console.log(`inputs: sha256 OK ${shaOk}/${INPUTS.length}`);
-for (const r of res) console.log(`${r.ok ? 'OK  ' : 'FAIL'} ${r.name}: ${r.ok ? r.s + ' s' : r.first}`);
-console.log(`RESULT INFO ${okN}/${res.length} OK (report-only: rows show what x86jit runs, not a gate)`);
+for (const r of res)
+  console.log(`${tag(r).padEnd(5)} ${r.name}: ${r.ok ? r.s + ' s' : r.later ? r.later + '; ' + r.first : r.first}`);
+const later = res.length - counted.length;
+console.log(
+  `RESULT INFO ${okN}/${counted.length} OK (64-bit rows${later ? `; ${later} later` : ''}; report-only: what x86jit runs, not a gate)`,
+);

@@ -110,7 +110,7 @@ function fakeStub(out, self = 4000) {
           case 1:
             r = pipes.has(a[0])
               ? (pipes.get(a[0]).pp.data.push(...buf.subarray(at(a[1]), at(a[1]) + a[2])), a[2])
-              : a[0] === 1
+              : a[0] === 1 || (a[0] === 2 && out.both)
                 ? (out.push(Buffer.from(buf.subarray(at(a[1]), at(a[1]) + a[2])).toString()), a[2])
                 : fs.writeSync(a[0], buf, at(a[1]), a[2]);
             break;
@@ -188,7 +188,8 @@ const forkHost = (out) => {
 const res = [],
   fails = [];
 const LD = '/lib/ld-musl-x86_64.so.1'; // X86-M4a: musl's interpreter (MIT; musl-tools), read through the fake stub like the worker does
-for (const [name, want, args, envs] of [
+const GLD = '/lib64/ld-linux-x86-64.so.2'; // X86-THREADS: the runner's own glibc, for the glibc-built row
+for (const [name, want, args, envs, code = 0] of [
   ['hello', 'hello from x86-64 (x86jit)\ncwd: /fake/cwd\n'],
   ['sum_reg.10000000', '50000005000000\n'],
   ['hello-dyn', 'hello-dyn argc=3 [a] [b c]\ncwd: /fake/cwd\n', ['a', 'b c']],
@@ -207,16 +208,23 @@ for (const [name, want, args, envs] of [
     ['/tmp/spawn-node.txt'],
     ['PATH=/usr/bin:/bin'],
   ],
+  // X86-THREADS: pthreads as green threads (mutex, __thread, condvar, detached + sem, timedwait); musl static and glibc
+  // dynamic (glibc tries clone3 first: ENOSYS, then clone). A deadlock ends with one line instead of hanging.
+  ['threads-x86', cp.execFileSync(dir + 'threads-x86').toString()],
+  ['threads-glibc', cp.execFileSync(dir + 'threads-glibc').toString()],
+  ['threads-x86', 'x86run: deadlock: all 2 threads wait on a futex (tids 1000 1001)\n', ['deadlock'], [], 1],
 ]) {
   resetCaches();
   const out = [],
     m = makeMachine({});
+  out.both = code !== 0; // a row that must fail checks its stderr line too
   const remote = remoteBackend(fakeStub(out), BASE, SIZE, forkHost(out));
   let interp = null;
-  if (name.startsWith('hello-')) {
-    interp = remote.readFile(LD);
+  if (name.startsWith('hello-') || name.endsWith('-glibc')) {
+    const L = name.endsWith('-glibc') ? GLD : LD;
+    interp = remote.readFile(L);
     if (!(interp instanceof Uint8Array)) {
-      fails.push(`${name}: ${LD} not readable (${interp}); apt-get install musl`);
+      fails.push(`${name}: ${L} not readable (${interp})`);
       continue;
     }
   }
@@ -227,9 +235,11 @@ for (const [name, want, args, envs] of [
   run(m, { mode: 'jit' });
   const ms = performance.now() - t0;
   const got = out.join('') + m.out.join(''),
-    ok = got === want && m.exited === 0;
+    ok = got === want && m.exited === code;
   if (!ok) fails.push(`${name}: ${JSON.stringify(got)} code ${m.exited}`);
-  res.push(`| ${name} | ${ok ? 'yes' : 'NO'} | ${m.exited} | ${ms.toFixed(0)} |`);
+  res.push(
+    `| ${[name, ...(args || [])].join(' ').slice(0, 40)} | ${ok ? 'yes' : 'NO'} | ${m.exited} | ${ms.toFixed(0)} |`,
+  );
 }
 console.log(
   '=== SUMMARY ===\nx86jit remote backend, fake stub (Node)\n| program | output = native | exit | ms |\n|---|---|---|---|\n' +
