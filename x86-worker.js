@@ -148,7 +148,8 @@ onMsg((m) => {
       // the shell's LD_PRELOAD names aarch64 libraries (libkwfast.so): x86-64 ld-musl cannot load them.
       // X86_LD_PRELOAD, if set, is the x86-64 program's own LD_PRELOAD.
       setEnv(envs, 'LD_PRELOAD', env.X86_LD_PRELOAD);
-      const fix = `put an x86-64 sysroot there (apk --arch x86_64 --root ${root} add musl)`;
+      const fix =
+        root === '/usr/x86_64-alpine' ? 'run x86setup to set it up' : `run X86_ROOT=${root} x86setup to set it up`;
       if (!interp) throw new Error(`dynamic ELF needs ${want}: not in ${root} ($X86_ROOT) nor in /; ${fix}`);
     }
     loadElf(mach, m.bytes, args.length ? args : [path], envs, interp);
