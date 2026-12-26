@@ -33,7 +33,7 @@ import { mountFolder, fileJob } from './uk-files.js?v=10';
 import { rememberGraphics, shaderErrors, watchPipelines, setUpVulkan, startWindows } from './uk-graphics.js?v=14';
 import { findDistro, bootKernel } from './uk-kernel.js?v=14';
 import { makeStepProf, startGcProbe, chooseTailCalls, hostMemory, putGfxtest } from './uk-measure.js?v=9';
-import { storeSend, storeDo, setUpPrograms, keptModules, keepFiles, storePump } from './uk-programs.js?v=40';
+import { storeSend, storeDo, setUpPrograms, keptModules, keepFiles, storePump } from './uk-programs.js?v=41';
 import { askTokenEarly, chooseRelay } from './uk-relay.js?v=3';
 import { dropOldSession } from './uk-session.js?v=11';
 
@@ -307,8 +307,9 @@ async function startFailed(host, start, e) {
 
 /* The kernel runs: the guest gets its programs, the page its listeners. All in one go, with no wait in between. */
 /* ASLR-OFF (owner 26/12): the guest's address randomization is off by default, so programs start faster (BusyBox exec 42-55% less,
-   SHORT-PROGS); Settings > ASLR turns it back on. Written at every start (a saved session keeps its old value) and at once when the
-   box changes. ?aslr=1 / ?aslr=0 in the address win (tests). In the guest, `sysctl -w kernel.randomize_va_space=2` lasts one session. */
+   SHORT-PROGS); Settings > ASLR turns it back on. Written when the kernel is up (every load starts fresh, SESSION-OFF) and at once
+   when the box changes. ?aslr=1 / ?aslr=0 in the address win (tests). `sysctl -w kernel.randomize_va_space=2` lasts until reload;
+   inkcheck shows the value. */
 function setAslr(host, on) {
   host.info.aslr = on ? 2 : 0;
   if (!host.vm) return;

@@ -231,6 +231,8 @@ DEVSTR="${dev:+$dev, }$(uname -srm), RAM ${ram:-?} MB"
 echo "inkcheck: $(date -u '+%Y-%m-%d %H:%M UTC'), $DEVSTR"
 [ -s /run/inksoc-hostmem ] && echo "  host (XEOS-MEM2): $(head -c 200 /run/inksoc-hostmem)" # XeOS shares device RAM + memory pressure
 [ -s /run/inksoc-wasi-up ] && echo "  $(head -c 200 /run/inksoc-wasi-up)" # WORKER-START: Workers that did not start, who isolates the page
+a=$(cat /proc/sys/kernel/randomize_va_space 2> /dev/null) # ASLR-OFF (owner 26/12): off by default for faster program starts
+case $a in 0) echo "  ASLR: off (Settings > Your Linux > ASLR turns it on)" ;; '') ;; *) echo "  ASLR: on ($a)" ;; esac
 if [ $MODE = after ]; then
   echo "inkcheck --after: what survived the reload"
   run_step 1 "marker" a_marker 20
