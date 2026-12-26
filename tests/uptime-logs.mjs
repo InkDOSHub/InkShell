@@ -2,7 +2,7 @@
 // after ~3 h)? Times `logs` (the very function of overlay/usr/local/bin/realbench) on a fresh page, after many short
 // WebAssembly runs, and after the page sat idle; next to it, what could grow on the page side (Workers, listeners, timers,
 // the bridge's counters, JS heap and object counts on Chromium) and two controls (one short WebAssembly program, one ELF exec).
-// usage: BROWSER=chromium|webkit [RUNS=5000] [LOOPS=100] [IDLE_MIN=30] node tests/uptime-logs.mjs
+// usage: BROWSER=chromium|webkit [RUNS=5000] [LOOPS=100] [IDLE_MIN=30] [SCROLL=200000] node tests/uptime-logs.mjs
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -16,6 +16,7 @@ const PORT = +process.env.PORT || 8191;
 const RUNS = +(process.env.RUNS ?? 5000); // short WebAssembly programs (shx -c "echo x") in the per-run ageing
 const LOOPS = +(process.env.LOOPS ?? 100); // whole `logs` runs in the per-run ageing (each ~12 WebAssembly programs)
 const IDLE_MIN = +(process.env.IDLE_MIN ?? 30); // minutes the page sits idle in the per-time ageing
+const SCROLL = +(process.env.SCROLL ?? 200000); // lines printed through the terminal in the last ageing
 const REPS = 3;
 const root = process.cwd();
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm' };
@@ -133,23 +134,51 @@ try {
   const inst = await guest(`for x in onetrue-awk:awk sort:sort grep:grep coreutils:wc; do [ -x /usr/local/bin/\${x#*:} ] || /usr/local/bin/apk add -q \${x%%:*} </dev/null 2>&1 | tail -n 2; done; command -v awk sort grep uniq head`);
   say('programs: ' + inst.out.replace(/\s+/g, ' '));
   await guest(
-    `mkdir -p /tmp/ul && sed -n '/^mklog()/,/^}/p;/^logs()/,/^}/p' /usr/local/bin/realbench > /tmp/ul/fn.sh && cat > /tmp/ul/one.sh <<'EOF'
+    `mkdir -p /tmp/ul && sed -n '/^ck=$/,/^}/p;/^mklog()/,/^}/p;/^logs()/,/^}/p' /usr/local/bin/realbench > /tmp/ul/fn.sh && cat > /tmp/ul/one.sh <<'EOF'
 cd /tmp/ul && . ./fn.sh
-out=$(logs 2>&1)
-case $out in *'bytes: '[0-9]*) echo LOGS-OK ;; *) echo "LOGS-BAD $(printf '%s' "$out" | tail -n 2 | tr '\\n' ' ')" ;; esac
+s=$(now); out=$(logs 2>&1); e=$(now)
+case $out in *'bytes: '[0-9]*) echo "LOGS-OK $((e - s)) $ck" ;; *) echo "LOGS-BAD $(printf '%s' "$out" | tail -n 2 | tr '\\n' ' ')" ;; esac
 EOF`,
   );
 
   const median = (a) => [...a].sort((x, y) => x - y)[a.length >> 1];
+  // the page's clock; next to it realbench's own clock (now()), as the iPad command reads it
+  const gms = [];
   async function logsMs() {
     const t = [];
     for (let i = 0; i < REPS; i++) {
       const r = await guest('sh /tmp/ul/one.sh');
-      // the page's clock: the guest clock does not move while Linux is busy (date gave 0 ms)
-      if (!/LOGS-OK/.test(r.out)) throw new Error('logs failed: ' + r.out.slice(0, 200));
+      const m = /LOGS-OK (\d+) (\w*)/.exec(r.out);
+      if (!m) throw new Error('logs failed: ' + r.out.slice(0, 200));
       t.push(Math.round(r.ms));
+      gms.push(`${m[1]}(${m[2]})`);
     }
     return t;
+  }
+  // the same, typed into the page's terminal (xterm): what the owner does on the iPad
+  const tail = () =>
+    p.evaluate(() => {
+      const b = term.buffer.active,
+        end = b.baseY + b.cursorY;
+      let s = '';
+      for (let i = Math.max(0, end - 8); i <= end; i++) s += (b.getLine(i)?.translateToString(true) || '') + '\n';
+      return s;
+    });
+  let tagN = 0;
+  async function typed(cmd, ms) {
+    const tag = `ul-${++tagN}-done`;
+    const t0 = Date.now();
+    await p.evaluate((t) => send(t), `${cmd}; echo ul-$((${tagN}+0))-done\r`);
+    for (;;) {
+      if ((await tail()).includes(tag)) return Date.now() - t0;
+      if (Date.now() - t0 > ms) throw new Error(`no ${tag} in the terminal: ${(await tail()).slice(-300)}`);
+      await p.waitForTimeout(20);
+    }
+  }
+  async function termMs() {
+    const t = [];
+    for (let i = 0; i < REPS; i++) t.push(await typed('sh /tmp/ul/one.sh >/dev/null', 120000));
+    return { term: t, termMed: median(t), termEcho: await typed('true', 30000) };
   }
   // controls: 100 short WebAssembly programs, and 100 ELF execs (BusyBox), ms each (page clock)
   async function controls() {
@@ -193,12 +222,16 @@ EOF`,
   }
   async function phase(name) {
     const t = await logsMs();
+    const tm = await termMs();
     const c = await controls();
     const s = await state();
-    res[name] = { logs: t, med: median(t), ...c, ...s };
-    say(`${name}: logs ms ${t.join('/')} (median ${median(t)}), one wasm ${c.wasm} ms, one ELF ${c.elf} ms | ${JSON.stringify(s)}`);
+    s.xtermLines = await p.evaluate(() => term.buffer.active.length);
+    res[name] = { logs: t, med: median(t), ...tm, ...c, ...s };
+    say(`${name}: logs ms ${t.join('/')} (median ${median(t)}; realbench clock ${gms.splice(0).join('/')}), typed in the terminal ${tm.term.join('/')} (a bare command ${tm.termEcho}), one wasm ${c.wasm} ms, one ELF ${c.elf} ms | ${JSON.stringify(s)}`);
   }
 
+  // the terminal's shell is up (its prompt answers)
+  await typed('true', 120000);
   await phase('fresh');
   // ageing per run: whole `logs` runs, then many short programs
   let t0 = Date.now();
@@ -215,19 +248,28 @@ EOF`,
     say(`idle ${Math.min(m + 5, IDLE_MIN)} min: ${JSON.stringify(await p.evaluate(() => ({ ...self.__ul, live: self.__ulLive?.() })))}`);
   }
   await phase('idle');
+  // ageing by the terminal: 200,000 lines and colored ones through the real xterm (its scrollback keeps the last 5000)
+  t0 = Date.now();
+  const scrollMs = await typed(`seq 1 ${SCROLL}; i=0; while [ $i -lt 3000 ]; do printf '\\033[3%dmcolor line %d\\033[0m\\n' $((i % 8)) $i; i=$((i+1)); done`, 1500000);
+  say(`${SCROLL} + 3000 colored lines through the terminal in ${scrollMs} ms`);
+  await phase('scroll');
 
   const f = res.fresh.med;
-  for (const k of ['runs', 'idle'])
-    lines.push(`INFO ${k}: logs ${res[k].med} ms vs fresh ${f} ms = ${(res[k].med / f).toFixed(2)}x (1.2x = limit); one wasm ${res.fresh.wasm} -> ${res[k].wasm} ms, one ELF ${res.fresh.elf} -> ${res[k].elf} ms`);
-  const grow = Object.keys(res.idle).filter((k) => typeof res.fresh[k] === 'number' && typeof res.idle[k] === 'number' && !['med', 'wasm', 'elf'].includes(k));
-  lines.push('INFO fresh -> runs -> idle: ' + grow.map((k) => `${k} ${res.fresh[k]}/${res.runs[k]}/${res.idle[k]}`).join(', '));
-  for (const k of ['runs', 'idle']) check(res[k].med <= 1.2 * f, `logs after ageing (${k}) within 1.2x of fresh: ${res[k].med} vs ${f} ms`);
+  const ft = res.fresh.termMed;
+  for (const k of ['runs', 'idle', 'scroll'])
+    lines.push(`INFO ${k}: logs ${res[k].med} ms vs fresh ${f} ms = ${(res[k].med / f).toFixed(2)}x, typed ${res[k].termMed} vs ${ft} ms = ${(res[k].termMed / ft).toFixed(2)}x (1.2x = limit); one wasm ${res.fresh.wasm} -> ${res[k].wasm} ms, one ELF ${res.fresh.elf} -> ${res[k].elf} ms`);
+  const grow = Object.keys(res.scroll).filter((k) => typeof res.fresh[k] === 'number' && typeof res.scroll[k] === 'number' && !['med', 'termMed', 'wasm', 'elf'].includes(k));
+  lines.push('INFO fresh -> runs -> idle -> scroll: ' + grow.map((k) => `${k} ${res.fresh[k]}/${res.runs[k]}/${res.idle[k]}/${res.scroll[k]}`).join(', '));
+  for (const k of ['runs', 'idle', 'scroll']) {
+    check(res[k].med <= 1.2 * f, `logs after ageing (${k}) within 1.2x of fresh: ${res[k].med} vs ${f} ms`);
+    check(res[k].termMed <= 1.2 * ft, `logs typed in the terminal after ageing (${k}) within 1.2x of fresh: ${res[k].termMed} vs ${ft} ms`);
+  }
 } catch (e) {
   check(false, `stopped: ${String(e?.message || e).slice(0, 300)}`);
 }
 await browser.close();
 server.close();
-const summary = ['=== SUMMARY ===', `${TAG} UPTIME-LOGS runs=${RUNS} loops=${LOOPS} idle=${IDLE_MIN}min`, ...lines, `RESULT ${bad ? 'FAIL' : 'OK'}`].join('\n');
+const summary = ['=== SUMMARY ===', `${TAG} UPTIME-LOGS runs=${RUNS} loops=${LOOPS} idle=${IDLE_MIN}min scroll=${SCROLL}`, ...lines, `RESULT ${bad ? 'FAIL' : 'OK'}`].join('\n');
 say(`\n${summary}`);
 if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `\`\`\`\n${summary}\n\`\`\`\n`);
 process.exit(bad ? 1 : 0);
