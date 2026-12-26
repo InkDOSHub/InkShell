@@ -140,7 +140,7 @@ const KEY = 'inksoc-data-backend';
 // what the engine finds in both places
 const state = (p) =>
   p.evaluate(async () => {
-    const { dataDiskInfo } = await import('/vendor/unkernel/web.mjs?v=13');
+    const { dataDiskInfo } = await import('/vendor/unkernel/web.mjs?v=14');
     const a = await dataDiskInfo(),
       b = await dataDiskInfo({ backend: 'opfs' });
     return { mark: a.fencedFor || '', blocks: a.blocks, whole: b.complete };
@@ -223,7 +223,7 @@ try {
   await p.goto(`http://localhost:${PORT}/blank`);
   await p.evaluate(async (k) => {
     localStorage.removeItem(k);
-    const { dataDiskStore } = await import('/vendor/unkernel/web.mjs?v=13');
+    const { dataDiskStore } = await import('/vendor/unkernel/web.mjs?v=14');
     const { store } = dataDiskStore(0);
     await store.putMeta({ fenced: 'migrating' });
     await store.close();

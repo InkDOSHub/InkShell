@@ -1,0 +1,40 @@
+name: GL-ZINK measure (Mesa Zink on kwvk, CI Chromium)
+# Item GL-ZINK (docs/briefs/GL-ZINK.md): OpenGL on the guest's Vulkan through Mesa Zink. tests/exe-web-measure.mjs MODE=zink
+# (S's EXE-WEB measure, 02cc302): eglinfo on zink, es2gears_wayland on zink and llvmpipe, vkcube; plus Zink's own reason
+# (ZINK_DEBUG=validation) and what kwvk offers (vulkaninfo). CI Chromium headed under Xvfb, WebGPU on SwiftShader.
+on: # one trigger per commit (catalog check); a branch with a PR: gh workflow run gl-zink.yml --ref BRANCH
+  push:
+    branches: ['claude/gl-zink-*']
+    paths: ['tests/exe-web-measure.mjs', 'tests/zink-one-index.mjs', '.github/workflows/gl-zink.yml']
+  workflow_dispatch:
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: gl-zink-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
+permissions: { contents: read }
+defaults: { run: { shell: bash } } # bash -eo pipefail
+jobs:
+  zink:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: one-element index pre-pass (unit)
+        timeout-minutes: 2
+        run: node tests/zink-one-index.mjs
+      - name: Playwright 1.65.1 (Chromium)
+        timeout-minutes: 12
+        run: timeout 600 sh -c 'npm i -s --no-save --no-package-lock playwright@1.65.1 && npx playwright install --with-deps chromium'
+      - name: measure zink [CI-Chromium]
+        timeout-minutes: 75
+        env: { BROWSER: chromium, MODE: zink, HEADED: '1', SHOT_DIR: shots }
+        run: mkdir -p shots; timeout 4400 xvfb-run -a -s '-screen 0 1280x900x24' node tests/exe-web-measure.mjs 2>&1 | tee m.log; grep -q 'RESULT OK' m.log
+      - name: Summary
+        if: always()
+        run: |
+          { echo '```'; grep -E '^(ZINKWHY|KWVK|VKERR|WLPATH|OK|FAIL) ' m.log | cut -c1-2600; sed -n '/=== SUMMARY ===/,$p' m.log | tail -n 25; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          sed -n '/=== SUMMARY ===/,$p' m.log | tail -n 25
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: gl-zink-shots, path: 'shots/', retention-days: 7 }
