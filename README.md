@@ -11,7 +11,8 @@ Alpine Linux on a real Linux kernel compiled to WebAssembly. Install programs, k
 <img src="docs/img/iphone.png" width="260" alt="InkShell in Safari on an iPhone: a system card with the Alpine logo, Linux 7.3.8 on unkernel (WebAssembly), aarch64, BusyBox ash and dash, memory, swap and disk bars, and the installed programs python3, git, sqlite3, clang, bash, node, lua and jq">
 &nbsp;
 </p>
-<p align="center"><sub>Left: Safari on an iPhone 17 Pro Max (a small shell script draws the card). Right: a desktop browser at tablet size.</sub></p>
+<p align="center"><sub>Left: Safari on an iPhone 17 Pro Max (a small shell script draws the card). 
+</sub></p>
 
 <p align="center">
 <img src="docs/img/claude-code.png" width="260" alt="Claude Code running inside InkShell in Safari on an iPhone: it wrote a prime sieve in C and in Python, compiled the C with clang -O2, ran both and showed a table: both found 348,513 primes, C took 7.74 ms and Python 849.46 ms, about 110 times faster">
