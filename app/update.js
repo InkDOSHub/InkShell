@@ -101,58 +101,112 @@ setTimeout(updDot, 8000);
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') updDot();
 });
+// Settings > Update now, and the `inkupdate` command (item INK-UPDATE-OSC): fresh index.html and the versioned files it names, kept
+// only when all arrived. same = false: a page that has the newest version already is left as it is (no reload). say(text): progress.
+async function updRun(say, same = true) {
+  if (!self.caches) throw new Error('no cache in this browser');
+  const html = await updFetch(location.pathname).then((r) => r.text());
+  const v = verOf(html);
+  // every served file's change goes up to app.js?v= (tools/check-versions.mjs): the same number = nothing new to fetch
+  if (!same && v && v === updInstalled()) return { v, n: 0, same: true };
+  const dir = new URL('.', location.href).href,
+    got = new Map(),
+    c = await caches.open(SWCACHE);
+  // Every file with a version, from the page down: a script names the next ones (page > app.js > unkernel.js > the engine), and a
+  // Set also hands out what is added while it is read. "./x" in a script is next to that script, any other name is next to the page.
+  const refs = new Set();
+  const grab = (t, from) => {
+    for (const m of t.matchAll(/["'(=]\s*([\w./-]+\.(?:m?js|css|tar|svg)\?v=[\w.-]+)/g)) {
+      const u = new URL(m[1], m[1].startsWith('.') ? from : dir);
+      if (u.origin === location.origin) refs.add(u.href); // same origin only
+    }
+  };
+  grab(html, dir);
+  say('Updating to ' + relName(relOf(html), v) + '...');
+  for (const u of refs) {
+    // versioned files are immutable under their URL: fetch only those not kept yet. index.html arrived, so we are online: a file
+    // that does not arrive here is fetched at its first use instead
+    const hit = await c.match(u).catch(() => null);
+    const resp = hit || (await updFetch(u).catch(() => null));
+    if (!resp) continue;
+    if (/\.m?js\?/.test(u)) grab(await resp.clone().text(), u);
+    if (!hit) got.set(u, resp);
+  }
+  for (const [u, resp] of got) await c.put(u, resp);
+  await c.put(
+    new URL(location.pathname, location.origin).href,
+    new Response(html, { headers: { 'content-type': 'text/html' } }),
+  ); // last: the page only changes when everything arrived
+  // the older versions of what arrived are of no use now (sw.js does the same for a file that it stores itself)
+  const now = new Map([...got.keys()].map((u) => [new URL(u).pathname, u]));
+  for (const k of await c.keys()) {
+    const old = new URL(k.url);
+    if (old.searchParams.has('v') && now.has(old.pathname) && now.get(old.pathname) !== k.url) await c.delete(k);
+  }
+  try {
+    sessionStorage.setItem('upd-last', 'ok ' + got.size + ' files');
+  } catch (e) {}
+  return { v, n: got.size, same: false };
+}
+const updFail = (e) => {
+  try {
+    sessionStorage.setItem('upd-last', 'fail ' + ((e && e.message) || e));
+  } catch (x) {}
+  return (
+    'Could not update (' + ((e && e.message) || e) + '). Your installed version is kept; try again with a connection.'
+  );
+};
 $('upd-btn').onclick = async () => {
   const note = $('upd-note'),
     btn = $('upd-btn');
   btn.disabled = true;
   note.textContent = 'Updating...';
   try {
-    if (!self.caches) throw new Error('no cache in this browser');
-    const html = await updFetch(location.pathname).then((r) => r.text());
-    const dir = new URL('.', location.href).href,
-      got = new Map(),
-      c = await caches.open(SWCACHE);
-    // Every file with a version, from the page down: a script names the next ones (page > app.js > unkernel.js > the engine), and a
-    // Set also hands out what is added while it is read. "./x" in a script is next to that script, any other name is next to the page.
-    const refs = new Set();
-    const grab = (t, from) => {
-      for (const m of t.matchAll(/["'(=]\s*([\w./-]+\.(?:m?js|css|tar|svg)\?v=[\w.-]+)/g))
-        refs.add(new URL(m[1], m[1].startsWith('.') ? from : dir).href);
-    };
-    grab(html, dir);
-    for (const u of refs) {
-      // versioned files are immutable under their URL: fetch only those not kept yet. index.html arrived, so we are online: a file
-      // that does not arrive here is fetched at its first use instead
-      const hit = await c.match(u).catch(() => null);
-      const resp = hit || (await updFetch(u).catch(() => null));
-      if (!resp) continue;
-      if (/\.m?js\?/.test(u)) grab(await resp.clone().text(), u);
-      if (!hit) got.set(u, resp);
-    }
-    for (const [u, resp] of got) await c.put(u, resp);
-    await c.put(
-      new URL(location.pathname, location.origin).href,
-      new Response(html, { headers: { 'content-type': 'text/html' } }),
-    ); // last: the page only changes when everything arrived
-    // the older versions of what arrived are of no use now (sw.js does the same for a file that it stores itself)
-    const now = new Map([...got.keys()].map((u) => [new URL(u).pathname, u]));
-    for (const k of await c.keys()) {
-      const old = new URL(k.url);
-      if (old.searchParams.has('v') && now.has(old.pathname) && now.get(old.pathname) !== k.url) await c.delete(k);
-    }
+    await updRun((t) => (note.textContent = t));
     note.textContent = 'Updated. Reloading...';
-    try {
-      sessionStorage.setItem('upd-last', 'ok ' + got.size + ' files');
-    } catch (e) {}
     setTimeout(() => location.reload(), 300);
   } catch (e) {
-    try {
-      sessionStorage.setItem('upd-last', 'fail ' + ((e && e.message) || e));
-    } catch (x) {}
-    note.textContent =
-      'Could not update (' +
-      ((e && e.message) || e) +
-      '). Your installed version is kept; try again with a connection.';
+    note.textContent = updFail(e);
     btn.disabled = false;
   }
 };
+// item INK-UPDATE-OSC (owner 26/12: updates with nobody at the device): `inkupdate` in the shell is the person's ask. Any text shown in
+// the terminal can carry an escape sequence, so a secret stands in for the tap: at every start the page makes a 128-bit code, kept in
+// /run/inksoc-updkey (root only, tmpfs) through unkernel.js; `inkupdate` reads it and sends it back (OSC 1337 InkUpdate=CODE). A wrong
+// or missing code gets silence; each use makes a new one. It updates only to a different app.js?v=, at most once per 10 min.
+let updKey = '';
+function updKeyNew() {
+  updKey = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+  if (w) w.postMessage({ type: 'updkey', key: updKey });
+}
+const updSame = (a, b) => {
+  // constant time: the time of a wrong code says nothing about how much of it was right
+  if (typeof a !== 'string' || a.length !== b.length) return false;
+  let d = 0;
+  for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+};
+function inkUpdate(v) {
+  if (!updKey || !updSame(v, updKey)) return;
+  updKeyNew();
+  const say = (t) => term.write('\r\n\x1b[2m[' + t + ']\x1b[0m\r\n');
+  let at = 0;
+  try {
+    at = +sessionStorage.getItem('upd-at') || 0;
+  } catch (e) {}
+  if (Date.now() - at < 600000) {
+    say('inkupdate: the page updated less than 10 min ago; try again later');
+    return;
+  }
+  updRun(() => {}, false).then(
+    (r) => {
+      if (r.same) return say('inkupdate: already latest (build ' + r.v + ')');
+      try {
+        sessionStorage.setItem('upd-at', String(Date.now()));
+      } catch (e) {}
+      say('inkupdate: updating to build ' + r.v + ' (' + r.n + ' new files), reloading');
+      setTimeout(() => location.reload(), 1500);
+    },
+    (e) => say('inkupdate: ' + updFail(e)),
+  );
+}

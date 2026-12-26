@@ -44,6 +44,7 @@ Short on purpose (owner 14/12: simplify). Every finished item, all old queues, p
 
 | Item | What | State |
 |---|---|---|
+| INK-UPDATE-OSC | owner exception 26/12 ("no taps on the iPad"): `inkupdate` in the shell updates the page with a root-only code (`/run/inksoc-updkey`); `sw.js` `const UPD_MIN = 547`: an installed copy older than that build updates in two reloads, no tap. G may raise UPD_MIN to update the devices; otherwise BOOT-INSTALLED (owner 10/12) holds | this PR (`ink-update.yml`) |
 | DASH-SUBST | a big pipeline inside `$( )` under the WebAssembly dash is sometimes 2x slower on iPad Safari (2210 vs 1210 ms / 200 MB); not reproduced in CI (`dash-subst.yml`) | watch |
 | IPAD-BIGFILE | 200 MB file steps on the iPad 2-4x slower than the iPhone (MB/s, bigger is better: iPhone write ~1000 / sha ~250 / pipe ~240; iPad Safari 580 / 167 / 89); bridge itself fine | watch (same cause as DASH-SUBST) |
 | ALTGR | user request: AltGr characters on a German iPad keyboard (`docs/FEEDBACK.md`) | simulated 18/12 (Chromium, Mac user agent, keydown with Option + the layout's character, as Safari sends it): `@{}[]|~\` all 8 reached the shell (`read -r`); real German iPad still unconfirmed, no change needed so far |
