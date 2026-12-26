@@ -49,21 +49,23 @@ Then, with the owner's go, one D run on the iPad after ~3 h confirms it.
   - a bare `cat`, `python3` or `sh` line waits on stdin;
   - `> file` lines write files.
 
-## Repro suggestion: long paste into an aged tab (WebKit first; no CI run yet, needs G's OK)
-Built on `tests/uptime-logs.mjs` (branch `claude/uptime-logs-1798246658`), which already ages the page per run and per
-time:
-1. **Paste the way a person does.** Use `term.paste(text)` in the page, the xterm path that the iPad's paste takes
-   (bracketed paste, line splitting), not the test's `send()`. Also try `page.keyboard.insertText` into xterm's textarea
-   on WebKit.
-2. **Three pastes**, each run fresh, after the per-run ageing (5000 short WebAssembly runs) and after 30 min idle:
-   - (a) 10 KB of harmless `echo` lines (pure input volume);
-   - (b) about 10 KB of a real realbench/terminal log, made in CI and committed as a fixture (no owner data), with
-     prompts, quotes, pipes and `>` as they come;
-   - (c) 100 KB of (a).
-3. **After each paste, tell a hang from a waiting shell:**
-   - page alive: `page.evaluate(() => 1)` answers within 5 s, and the largest `requestAnimationFrame` gap is printed;
-   - then send ^C, ^D and ^C, then `echo alive-N`, and wait up to 10 s for `alive-N` in the terminal;
-   - also print the input queue and SAB/vsock queue lengths, Worker count and JS heap (Chromium) before and after.
-4. **Pass:** `alive-N` comes back at every age, in Chromium and WebKit, and the time from paste to prompt for (a) aged
-   is ≤ 1.2× fresh. A run where the page itself stops answering is a FAIL that names the paste and the age.
-   `=== SUMMARY ===` with the numbers.
+## Paste repro (`tests/paste-hang.mjs`, workflow `paste-hang.yml`)
+G's OK, trimmed: two ages (fresh, then after 5000 short WebAssembly runs; the idle age added nothing in the earlier CI),
+both browsers, one CI round. If nothing hangs, the item stops there.
+- **Pastes:**
+  - (a) 10 KB of `echo` lines, three times, via `term.paste` (xterm's paste: what Cmd+V and the page's paste key send);
+  - the same 10 KB typed into xterm's textarea, a line at a time with Enter;
+  - (b) the last ~10 KB of a real terminal log, made on the same page (prompts, quotes, pipes, `>`);
+  - (c) 100 KB of `echo` lines.
+- **After each paste:** the page must answer within 5 s, and the paste's own end marker is timed. Then ^C ^C, and a new
+  marker command must print within 60 s. A pasted `bash` line leaves a nested bash; the test leaves it, so every paste
+  starts in the terminal's own shell.
+- **Pass:** the page and the shell answer after every paste in both ages, and (a) aged is ≤ 1.2× fresh.
+
+What making the test showed (local Chromium; not hangs, but how a pasted log can look like one):
+- **A pasted line naming a full-screen program opens it.** `apk info` output contains a bare `nano` line, which opened
+  nano. It takes every key and ^C does not leave it (^X does), so the terminal seems to take no command. The generated
+  log avoids bare program names; this is a candidate for the owner's case.
+- **A pasted `bash` line opens bash,** with BusyBox's prompt shown raw (`\[\]/tmp/ph \[\]⇒`).
+- **Typed Enters closer than 150 ms are dropped** on purpose (`app/keys.js`: iOS can send two for one tap). So text
+  typed line by line faster than that joins into one long line. Xterm's paste is not affected.
