@@ -245,6 +245,7 @@ function installVulkanDriver(host) {
     };
     return;
   }
+  installZinkEgl(host);
   mirrorFetch(new URL('vendor/kwvk-icd/libvulkan_kw.so.gz?v=14', location.href))
     .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error('icd ' + r.status))))
     .then(
@@ -273,6 +274,39 @@ function installVulkanDriver(host) {
       console.log(
         '[vk] the write-tracking ICD was not installed (' + host.info.vkIcd + "): Vulkan apps use the engine's ICD",
       );
+    });
+}
+
+// MESA-KOPPER: Mesa's libEGL with Zink on the software path (vendor/mesa-egl), for GL apps on Zink that present with
+// kopper. It goes to its own folder, never over apk's /usr/lib/libEGL.so.1; the `zink` command (overlay) puts it first
+// when Alpine's libgallium is the version it was built for. Written only when it differs (same as the ICD above).
+function installZinkEgl(host) {
+  mirrorFetch(new URL('vendor/mesa-egl/libEGL.so.1.gz?v=1', location.href))
+    .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error('egl ' + r.status))))
+    .then(
+      (b) =>
+        host.vm &&
+        host.vm.exec(
+          '/bin/busybox',
+          [
+            'sh',
+            '-c',
+            'B=/bin/busybox; D=/usr/lib/inksoc/egl; R=$D/libEGL.so.1; T=/run/zink-egl.new; $B mkdir -p $D && ' +
+              '$B gunzip -c > $T && if $B cmp -s $T $R; then echo same; else $B cp $T $R.new && $B chmod 755 ' +
+              '$R.new && $B mv -f $R.new $R && echo new; fi; r=$?; $B rm -f $T; echo rc=$r',
+          ],
+          { user: 'root', timeout: 60000, input: new Uint8Array(b) },
+        ),
+    )
+    .then((r) => {
+      if (r) {
+        host.info.zinkEgl = (r.stdout + r.stderr).trim().slice(-200);
+        console.log('[vk] zink egl: ' + host.info.zinkEgl);
+      }
+    })
+    .catch((e) => {
+      host.info.zinkEgl = 'failed: ' + ((e && e.message) || e);
+      console.log('[vk] the Zink libEGL was not installed (' + host.info.zinkEgl + '): GL apps on Zink use llvmpipe');
     });
 }
 

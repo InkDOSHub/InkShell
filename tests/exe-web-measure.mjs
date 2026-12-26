@@ -408,6 +408,57 @@ try {
         ok(`${k} runs on Zink (vk submits > 0)`, submits > 0, meter || 'no vk meter: not on Vulkan');
       await p.waitForTimeout(3000);
     }
+    // MESA-KOPPER: es2gears on Zink with the page's patched libEGL (vendor/mesa-egl, /usr/lib/inksoc/egl): kopper presents
+    // on kwvk's swapchain. A new gating row: presents on the page's vk meter, GL_RENDERER "zink", and pixels above a tight
+    // bar: 5x the run's empty window (a Zink row above that opened a window but showed no frames), at least idle + 500.
+    {
+      const k = 'gearsKopperEgl';
+      const egl = await run(
+        'for i in $(seq 60); do [ -e /usr/lib/inksoc/egl/libEGL.so.1 ] && break; sleep 1; done; ' +
+          'ls -l /usr/lib/inksoc/egl/libEGL.so.1 /usr/lib/libgallium-26.1.6.so 2>&1 | sed "s/.* //"; ' +
+          '[ -e /usr/lib/inksoc/egl/libEGL.so.1 ] && [ -e /usr/lib/libgallium-26.1.6.so ]; echo RC=$?',
+        90000,
+      );
+      ok(
+        `${k}: the page installed the Zink libEGL next to Alpine's libgallium 26.1.6`,
+        /RC=0/.test(egl.out),
+        last(egl.out, 3),
+      );
+      const st = await openWindow(
+        'wland env LD_LIBRARY_PATH=/usr/lib/inksoc/egl MESA_LOADER_DRIVER_OVERRIDE=zink es2gears_wayland',
+        120,
+      );
+      const open = !!(st && st.windows > 0);
+      const fps = open ? await rate(20) : null;
+      const changed = open ? await changedPixels() : 0;
+      if (open) await p.screenshot({ path: path.join(process.env.SHOT_DIR || os.tmpdir(), `zink-${k}.png`) });
+      const meter = open
+        ? await p.evaluate(() => (document.body.innerText.match(/vk [\d.]+ fps · [^\n]*draws/) || [''])[0])
+        : '';
+      const presents = Number((meter.match(/vk ([\d.]+) fps/) || [0, 0])[1]);
+      const mem = await memLine('es2gears_wayland');
+      const lg = (
+        await run('pkill es2gears_wayland; sleep 2; grep -m1 GL_RENDERER /tmp/app.log; tail -4 /tmp/app.log', 30000)
+      ).out;
+      const renderer = (lg.match(/GL_RENDERER\s*=\s*([^\n]*)/) || ['', ''])[1].trim();
+      const empty = Math.max(
+        0,
+        ...['gearsZink', 'gearsZinkNoVsync']
+          .map((r) => Number(((info[r] || '').match(/(\d+) pixels changed/) || [0, -1])[1]))
+          .filter((n) => n >= 0 && n <= info.idlePixels + 500),
+      );
+      const bar = Math.max(info.idlePixels + 500, 5 * empty);
+      info[k] =
+        `window ${open ? 'yes' : 'no'}, ${changed} pixels changed in 1 s (bar ${bar}: empty window ${empty}, idle ${info.idlePixels}), ` +
+        `${fps} frames/s (CI; llvmpipe: ${(String(info.gearsLlvmpipe).match(/([\d.]+) frames\/s/) || ['', '?'])[1]}), ` +
+        `meter: ${meter || 'none'}, GL_RENDERER: ${renderer || 'none'}, ${mem}, log: ${last(lg, 3)}`;
+      console.log(k + ':', info[k]);
+      ok(`${k} opens a window`, open, info[k]);
+      ok(`${k} presents on the page (vk fps > 0)`, presents > 0, meter || 'no vk meter: not on Vulkan');
+      ok(`${k} GL_RENDERER is zink`, /zink/i.test(renderer), renderer || 'no GL_RENDERER in the log');
+      ok(`${k} draws above the tight bar`, changed > bar, `${changed} pixels changed in 1 s, bar ${bar}`);
+      await p.waitForTimeout(3000);
+    }
     // GL-ZINK: which Wayland buffer path Mesa's EGL takes with Zink (kopper = Vulkan swapchain, as vkcube; or DRI images)
     const wd = await run(
       'wland env MESA_LOADER_DRIVER_OVERRIDE=zink EGL_LOG_LEVEL=debug MESA_DEBUG=1 ZINK_DEBUG=validation timeout 10 es2gears_wayland > /tmp/wd.txt 2>&1; ' +
