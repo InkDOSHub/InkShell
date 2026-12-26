@@ -54,6 +54,14 @@ if (process.env.PROFB) m.blockProf = new Map();
 if (process.env.TRACE) m.trace = [];
 if (process.env.STEPLOG) m.steplog = { n: +process.env.STEPLOG, out: [] };
 if (process.env.SYSLOG) m.syslog = (s) => console.error(s);
+// STREAM: the guest's stdout and stderr go out as they are written, not kept until exit, so a run that is killed (or
+// prints without end) still shows them and does not grow in memory
+if (process.env.STREAM)
+  for (const [k, w] of [
+    ['out', process.stdout],
+    ['err', process.stderr],
+  ])
+    m[k] = { push: (s) => w.write(s), join: () => '' };
 const bytes = readFileSync(prog),
   want = process.env.INTERP || elfInterp(bytes), // INTERP: another interpreter than the ELF's PT_INTERP
   envp = Object.entries(process.env)
