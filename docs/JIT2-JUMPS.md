@@ -270,23 +270,3 @@ The net is computed as follows:
 No engine patch was written. To get past this, a stack would need RETs that leave their module far more often than today,
 or a push cheaper than a store. Going by the rows above, the gain is 1-4% at most, smaller than the noise of the
 measurements.
-
-## Closing measurement: chaining without tail calls on by default (26/12)
-
-One RAW-SET dispatch on main @4aeee91, run [51950713868](https://github.com/InkDOSHub/InkShell/actions/runs/51950713868)
-(4 cpu jobs, 45/45 checks each, 10 programs, median of 3). Geometric mean of time ratios, smaller is better:
-
-| machine | `jittail=0` vs tail calls | `jittail=0&kwemu=chain=1` vs `jittail=0` | `chain=1` vs tail calls |
-|---|---|---|---|
-| WebKit 1 | 1.18 | **0.88** | 1.04 |
-| WebKit 2 | 1.13 | **0.87** | 0.98 |
-| Chromium 1 | 1.08 | **0.88** | 0.95 |
-| Chromium 2 | 1.14 | **0.91** | 1.04 |
-
-- Without tail calls (the iPhone/iPad setup) jumps between modules still cost 8-18% of the time. Patch 0010 (`kwemu.chain=1`)
-  wins it back, ending within ±5% of tail calls on. So `kwemu.chain=1` is now on by default (`uk-env.js`); with tail calls
-  the kernel ignores it, and `?kwemu=chain=0` turns it off for a comparison.
-- The owner's iPhone check of 0010 (3410-3440 against 3480 ms) used realbench, which cannot see JIT changes (above: JIT2
-  itself ties there).
-- **Grouping is closed (no-go):** after steps 1-2 there are 5.7-22 jumps per 1000 instructions left, worth a few % at most
-  (JIT2-WHERE ceilings), and both changes aimed at them were no-go (JIT2-REGIONS, JIT2-RET). No further region change.
