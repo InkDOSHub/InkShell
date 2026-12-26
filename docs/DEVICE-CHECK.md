@@ -64,10 +64,10 @@ One command, `sh /run/gfxtest`, 1 to 3 minutes. The page puts it in the guest's 
 
 | Test | Address | Then paste |
 |---|---|---|
-| A. windows of 256 KiB, 1, 2 and 4 MiB | `https://hub.inkdos.workers.dev/InkShell/?vk=1&data=0&ukworker=1&vkwin=4` | `sh /run/gfxtest` |
-| B. the same with GZDoom, when it is installed | `https://hub.inkdos.workers.dev/InkShell/?vk=1&wl=1&vkwin=4` | `sh /run/gfxtest` |
-| C1. tail calls off | `https://hub.inkdos.workers.dev/InkShell/?vk=1&data=0&ukworker=1&jittail=0` | `sh /run/gfxtest` |
-| C2. tail calls on (last) | `https://hub.inkdos.workers.dev/InkShell/?vk=1&data=0&ukworker=1&jittail=2` | `sh /run/gfxtest` |
+| A. windows of 256 KiB, 1, 2 and 4 MiB | `https://inkterminal.github.io/InkShell/?vk=1&data=0&ukworker=1&vkwin=4` | `sh /run/gfxtest` |
+| B. the same with GZDoom, when it is installed | `https://inkterminal.github.io/InkShell/?vk=1&wl=1&vkwin=4` | `sh /run/gfxtest` |
+| C1. tail calls off | `https://inkterminal.github.io/InkShell/?vk=1&data=0&ukworker=1&jittail=0` | `sh /run/gfxtest` |
+| C2. tail calls on (last) | `https://inkterminal.github.io/InkShell/?vk=1&data=0&ukworker=1&jittail=2` | `sh /run/gfxtest` |
 
 - **A, C1 and C2 do not touch the saved Linux.** `data=0` opens no saved disk and no swap file. Checked in Chromium by comparing every OPFS file and setting before and after, the tab being killed included. `ukworker=1` keeps the engine in a Worker, as on Safari's normal page.
 - **B uses the saved Linux**, because the game is there. GZDoom's settings, saves and caches go to `/run` (RAM): after a run in Chromium only the shell's own history had changed. It never installs the game.
@@ -84,7 +84,7 @@ WebAssembly tail calls make the engine faster (owner's iPhone, Safari 27.3: 12-2
 
 | Step | Address | Then paste |
 |---|---|---|
-| 1 | `https://hub.inkdos.workers.dev/InkShell/?data=0&vk=1&ukworker=1&jittail=auto` | `sh /run/gfxtest` |
+| 1 | `https://inkterminal.github.io/InkShell/?data=0&vk=1&ukworker=1&jittail=auto` | `sh /run/gfxtest` |
 | 2, only if the tab closed | the same address again | `cat /run/inksoc/jittail` |
 
 - **Read the `wasm tail calls` line.** `ON ... the page chose on: browser version 27.3` and `RESULT` at the end = the iPad is fine with them. `OFF ... this browser is version 27.2` or `does not say its version` = not tried, and why.
@@ -108,7 +108,7 @@ WebAssembly tail calls make the engine faster (owner's iPhone, Safari 27.3: 12-2
 
 ## The lab: a list of tests with one tap (`?lab=1`, item WEBKIT-LAB)
 
-Open `https://inkdoshub.github.io/InkShell/?lab=1` on the device, close other InkShell tabs, plug it in, tap **Start** and leave the page on the screen. The page reloads between tests. At the end tap **Copy** and paste the text; **Clear** deletes what the lab stored.
+Open `https://inkterminal.github.io/InkShell/?lab=1` on the device, close other InkShell tabs, plug it in, tap **Start** and leave the page on the screen. The page reloads between tests. At the end tap **Copy** and paste the text; **Clear** deletes what the lab stored.
 
 | Address | List |
 |---|---|

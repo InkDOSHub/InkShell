@@ -5,7 +5,7 @@
 <p align="center"><b>A real Linux terminal in your browser, made for the iPhone and iPad.</b><br>
 Alpine Linux on a real Linux kernel compiled to WebAssembly. Install programs, keep your files, work offline. Nothing to install.</p>
 
-<p align="center"><a href="https://hub.inkdos.workers.dev/InkShell/"><b>▶ Open InkShell</b></a> · <a href="CHANGELOG.md">1.0 beta 1</a> · <a href="docs/LIMITS.md">limits</a> · <a href="docs/ARCHITECTURE.md">how it works</a> · MIT license</p>
+<p align="center"><a href="https://inkterminal.github.io/InkShell/"><b>▶ Open InkShell</b></a> · <a href="CHANGELOG.md">1.0 beta 1</a> · <a href="docs/LIMITS.md">limits</a> · <a href="docs/ARCHITECTURE.md">how it works</a> · MIT license</p>
 
 <p align="center">
 <img src="docs/img/iphone.png" width="260" alt="InkShell in Safari on an iPhone: a system card with the Alpine logo, Linux 7.3.8 on unkernel (WebAssembly), aarch64, BusyBox ash and dash, memory, swap and disk bars, and the installed programs python3, git, sqlite3, clang, bash, node, lua and jq">
@@ -21,11 +21,11 @@ Alpine Linux on a real Linux kernel compiled to WebAssembly. Install programs, k
 </p>
 <p align="center"><sub>Same iPhone. Left: Claude Code running inside InkShell wrote a prime sieve in C and Python, compiled it with clang and timed both. Right: 3 GB written and read back with about 300 MB of RAM, the rest going to zram and the swap disk.</sub></p>
 
-> **Beta.** Version 1.0 beta 1 is feature-frozen: from here on only fixes. Bug reports are welcome in [Issues](https://github.com/InkDOSHub/InkShell/issues) (please say device, iOS version and browser, and paste what `inkcheck` prints).
+> **Beta.** Version 1.0 beta 1 is feature-frozen: from here on only fixes. Bug reports are welcome in [Issues](https://github.com/Inkterminal/InkShell/issues) (please say device, iOS version and browser, and paste what `inkcheck` prints).
 
 ## Try it in one minute
 
-1. Open **[hub.inkdos.workers.dev/InkShell](https://hub.inkdos.workers.dev/InkShell/)** in Safari on iPhone or iPad (iOS/iPadOS 27), or in Chrome/Edge 137+ on a computer.
+1. Open **[inkterminal.github.io/InkShell](https://inkterminal.github.io/InkShell/)** in Safari on iPhone or iPad (iOS/iPadOS 27), or in Chrome/Edge 137+ on a computer.
 2. Optional, recommended on iPhone/iPad: Share ▸ **Add to Home Screen**. It opens full screen and Safari keeps its data longer.
 
 > **If the tab reloads by itself:** on iPhone and iPad, Safari closes a tab that uses too much memory, together with what the other open tabs use. Your files in `~`, the command history and the current folder are kept; programs that were running stop. The terminal says so on the next start. Fewer open tabs help.
@@ -161,7 +161,7 @@ Short list; full inventory, versions and obligations in [THIRD_PARTY_LICENSES.md
 | InkSoC | x86 engine (retired from the page, X86-OUT) | MIT | [InkDOSHub/InkSoC](https://github.com/InkDOSHub/InkSoC) |
 | WASM catalog (`apk add` only, separate programs): GNU grep, diffutils, patch, make, nano, git and others (vim uses the Vim license); clang/LLVM, OpenSSL, 7-Zip, FFmpeg, ImageMagick, qpdf, SQLite, jq, Lua, ripgrep, CPython, Ruby and others | catalog tools | GPL, LGPL, Apache, MIT, BSD, etc., each its own | table and sources in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) (section 3) |
 
-GPL programs of the catalog never enter the engine or the page: they are separate `.wasm` files downloaded on demand, with source published in the release [wasm-tools-5](https://github.com/InkDOSHub/InkShell/releases/tag/wasm-tools-5) and the later ones named in the inventory. The unkernel kernel (GPL-2.0) is the one exception in the engine, authorized by the owner.
+GPL programs of the catalog never enter the engine or the page: they are separate `.wasm` files downloaded on demand, with source published in the release [wasm-tools-5](https://github.com/Inkterminal/InkShell/releases/tag/wasm-tools-5) and the later ones named in the inventory. The unkernel kernel (GPL-2.0) is the one exception in the engine, authorized by the owner.
 
 ## License
 
@@ -175,6 +175,6 @@ GPL programs of the catalog never enter the engine or the page: they are separat
 
 ## Part of InkDOS Hub
 
-InkShell is one of the apps of [InkDOS Hub](https://hub.inkdos.workers.dev/), a free, open-source home screen of tools for iPad, iPhone and PC. It is published by GitHub Pages at `inkdoshub.github.io/InkShell/`, on the same site as the Hub. The public address `hub.inkdos.workers.dev/InkShell/` is the Hub's Cloudflare Worker, which serves these files with cross-origin isolation.
+InkShell is one of the apps of [InkDOS Hub](https://hub.inkdos.workers.dev/), a free, open-source home screen of tools for iPad, iPhone and PC. Since 26/12/2026 (SEC6) it lives on its own web origin, `inkterminal.github.io/InkShell/` (GitHub Pages, repository [Inkterminal/InkShell](https://github.com/Inkterminal/InkShell)), so its browser storage, service worker and channels are separate from the other Hub apps. The service worker adds cross-origin isolation to every page answer. The old addresses `inkdoshub.github.io/InkShell/` and `hub.inkdos.workers.dev/InkShell/` redirect here; data saved on the old address stays there until exported and imported.
 
-Other InkDOS Hub repositories: [Hub](https://github.com/InkDOSHub/inkdoshub.github.io) · [InkSoC](https://github.com/InkDOSHub/InkSoC) · [InkShell](https://github.com/InkDOSHub/InkShell) · [InkCam](https://github.com/InkDOSHub/InkCam) · [InkMind](https://github.com/InkDOSHub/InkMind) · [InkArcade](https://github.com/InkDOSHub/InkArcade) · [InkBench](https://github.com/InkDOSHub/InkBench)
+Other InkDOS Hub repositories: [Hub](https://github.com/InkDOSHub/inkdoshub.github.io) · [InkSoC](https://github.com/InkDOSHub/InkSoC) · [InkShell](https://github.com/Inkterminal/InkShell) · [InkCam](https://github.com/InkDOSHub/InkCam) · [InkMind](https://github.com/InkDOSHub/InkMind) · [InkArcade](https://github.com/InkDOSHub/InkArcade) · [InkBench](https://github.com/InkDOSHub/InkBench)
