@@ -425,7 +425,7 @@ try {
         last(egl.out, 3),
       );
       const st = await openWindow(
-        'wland env LD_LIBRARY_PATH=/usr/lib/inksoc/egl MESA_LOADER_DRIVER_OVERRIDE=zink es2gears_wayland',
+        'wland env LD_LIBRARY_PATH=/usr/lib/inksoc/egl MESA_LOADER_DRIVER_OVERRIDE=zink EGL_LOG_LEVEL=debug es2gears_wayland',
         120,
       );
       const open = !!(st && st.windows > 0);
@@ -440,6 +440,13 @@ try {
       const lg = (
         await run('pkill es2gears_wayland; sleep 2; grep -m1 GL_RENDERER /tmp/app.log; tail -4 /tmp/app.log', 30000)
       ).out;
+      // MESA-KOPPER diagnostic: which way the patched libEGL went (retry taken, kopper, No DRI config, fallback)
+      const dbg = await run(
+        'grep -viE "^\\[ *[0-9]" /tmp/app.log | grep -iE "libEGL|kopper|zink|dri|swrast|fallback|failed|error" | ' +
+          'sed "s/0x[0-9a-f]*/0x/g" | sort | uniq -c | sort -rn | head -30',
+        30000,
+      );
+      console.log('EGLDBG ' + k + ':', dbg.out.replace(/\s+/g, ' ').trim().slice(0, 2500));
       const renderer = (lg.match(/GL_RENDERER\s*=\s*([^\n]*)/) || ['', ''])[1].trim();
       const empty = Math.max(
         0,
