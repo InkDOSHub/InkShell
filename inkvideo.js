@@ -435,6 +435,15 @@ class Conversion {
     this.encoder = this.ecfg = this.vt = this.cv = this.cx = this.yuv = this.direct = undefined;
     this.probing = false;
     this.ecodec = '';
+    this.asked = 0; // the bitrate the encoder was configured with
+    // the bitrate check: the first 2 s are held in memory until the browser's rate is known (null = no check)
+    this.check = opt.trans && opt.check ? { t0: null, bytes: 0, held: [] } : null;
+    this.raised = ''; // the report's note on a raised bitrate
+    this.redo = 0; // > 0: start again with the bitrate raised by this factor
+    this.made = 0; // bit/s made in the first 2 s, when checked
+    this.checkSeconds = 0; // how long the check took
+    this.t0 = performance.now();
+    this.firstTs = this.lastTs = null;
   }
 
   kick() {
@@ -471,9 +480,13 @@ class Conversion {
 
   async startEncoder() {
     const { opt, w, h } = this;
-    const cfg = await encoderSettings(opt, w, h, this.fps);
+    // a raised bitrate this browser refuses: the asked one, as before
+    const cfg =
+      (await encoderSettings(opt, w, h, this.fps)) ||
+      (opt.raisedFrom ? await encoderSettings({ ...opt, bitrate: opt.raisedFrom }, w, h, this.fps) : null);
     if (!cfg) throw new Error(`${opt.codec} ${w}x${h}: this browser cannot encode it`);
     this.ecodec = cfg.codec;
+    this.asked = cfg.bitrate;
     this.encoder = new VideoEncoder({
       output: (ch, m) => {
         this.encoded.push(ch);
@@ -556,18 +569,61 @@ class Conversion {
 
   takeEncoded(ch) {
     const b = new Uint8Array(ch.byteLength),
-      { mux, vt } = this;
+      key = ch.type === 'key',
+      c = this.check;
     ch.copyTo(b);
+    if (this.firstTs === null) this.firstTs = ch.timestamp;
+    this.lastTs = Math.max(this.lastTs ?? ch.timestamp, ch.timestamp);
+    // the interval ends at the asked key frame (2 s); an early one the encoder chose itself does not end it, and an encoder
+    // that makes no key frame does not keep the pieces in memory for more than 3 s
+    const after = c && c.t0 !== null ? ch.timestamp - c.t0 : 0;
+    if ((key && after >= 1.5e6) || after >= 3e6) this.decideRate(ch.timestamp);
+    if (this.redo) return;
+    if (this.check) {
+      if (c.t0 === null) c.t0 = ch.timestamp;
+      c.bytes += b.length;
+      c.held.push([b, ch.timestamp, key]);
+    } else this.write(b, ch.timestamp, key);
+  }
+
+  write(b, ts, key) {
+    const { mux, vt } = this;
     if (mux) {
       if (!vt.entry) vt.entry = sampleEntry({ codec: this.ecodec, ...(this.ecfg || {}) }, this.w, this.h);
-      mux.sample(vt, b, Math.round(ch.timestamp * 0.09), ch.type === 'key');
+      mux.sample(vt, b, Math.round(ts * 0.09), key);
     } else if (!this.io.write(this.ofd, b)) throw new Error(`${this.opt.output}: write failed (disk full?)`);
     this.outBytes += b.length;
   }
 
+  /**
+   * WEBCODECS-ROUTE bitrate (owner 27/12): WebKit's encoder makes about half the asked bitrate, even in constant mode
+   * ([CI-WebKit] 1004 of 2000 kbit/s; iPhone 1.13 of 2 Mbit/s). The first key-frame interval (2 s) is held, not written;
+   * at the second key frame its bytes say what this browser makes. Under 85% of the asked rate: this run stops and the
+   * conversion starts again from the start with the rate raised by asked / made (at most 2x), so the file has one encoder
+   * setup (one avcC/hvcC) from the first sample. On target: the held pieces are written and the run goes on (no extra time).
+   * `at` = the time of the piece that ends the interval (a clip that ends first: the pieces are written as they are).
+   */
+  decideRate(at) {
+    const c = this.check,
+      seconds = (at - c.t0) / 1e6;
+    this.check = null;
+    this.checkSeconds = (performance.now() - this.t0) / 1000;
+    if (seconds > 0) this.made = (c.bytes * 8) / seconds;
+    if (this.made && this.made < 0.85 * this.asked) this.redo = Math.min(2, this.asked / Math.max(this.made, 1));
+    else for (const [b, ts, key] of c.held) this.write(b, ts, key);
+  }
+
   async drain() {
-    while (this.ready.length) await this.takePicture(this.ready.shift());
-    while (this.encoded.length) this.takeEncoded(this.encoded.shift());
+    while (this.ready.length && !this.redo) await this.takePicture(this.ready.shift());
+    while (this.encoded.length && !this.redo) this.takeEncoded(this.encoded.shift());
+  }
+
+  /** Stops a run that starts again: what the browser still has open is closed, nothing more is written. */
+  abort() {
+    for (const f of this.ready) f.close();
+    this.ready.length = this.encoded.length = 0;
+    if (this.encoder && this.encoder.state !== 'closed') this.encoder.close();
+    if (this.dec.state !== 'closed') this.dec.close();
   }
 
   /** Whether the browser has enough waiting: more would only fill the memory. */
@@ -580,18 +636,26 @@ class Conversion {
       if (this.fail) throw this.fail;
       this.dec.decode(new EncodedVideoChunk({ type: s.key ? 'key' : 'delta', timestamp: s.ts, data: s.data }));
       await this.drain();
-      while (!this.fail && this.isFull()) {
+      while (!this.fail && !this.redo && this.isFull()) {
         await this.idle();
         await this.drain();
       }
+      if (this.redo) return this.abort();
     }
     await this.dec.flush();
     await this.drain();
-    if (this.encoder) {
+    if (this.encoder && !this.redo) {
       await this.encoder.flush();
       await this.drain();
-      this.encoder.close();
     }
+    if (this.redo) return this.abort();
+    if (this.check) {
+      // shorter than one key-frame interval: too little to judge the rate by (the key frame is most of it); kept as made
+      const c = this.check;
+      this.check = null;
+      for (const [b, ts, key] of c.held) this.write(b, ts, key);
+    }
+    if (this.encoder) this.encoder.close();
     this.dec.close();
     if (this.fail) throw this.fail;
   }
@@ -617,6 +681,7 @@ class Conversion {
     let result = '';
     if (this.opt.trans) {
       result = `, ${this.ecodec} ${this.outBytes} bytes${this.mux ? ' in MP4' : ''}`;
+      if (this.raised) result += this.raised;
       if (acount) result += `, audio ${src.audio.etype} copied (${acount} samples)`;
     } else if (this.ofd >= 0) result = `, ${this.wrote} bytes of I420`;
     const done = `${this.opt.trans ? 'transcoded' : 'decoded'} ${frames} frames ${sw}x${sh}${resized}`;
@@ -630,7 +695,7 @@ async function decode(term, trans) {
   if (typeof opt === 'number') return opt;
   const files = openFiles(term, opt);
   if (typeof files === 'number') return files;
-  const job = new Conversion(io, opt, files);
+  let job = new Conversion(io, { ...opt, check: true }, files);
   const t0 = performance.now();
   const cfg = await decoderSettings(files.src, opt.hw);
   if (!cfg) {
@@ -639,6 +704,26 @@ async function decode(term, trans) {
   }
   job.startDecoder(cfg);
   await job.convertVideo();
+  if (job.redo) {
+    // the bitrate check asked for a new start: the output again from nothing, the input again from its start
+    const first = job,
+      kb = (x) => Math.round(x / 1000);
+    io.close(files.ofd);
+    files.ofd = io.open(opt.output, 0x41 | 0x200);
+    if (files.ofd < 0) {
+      err(`${opt.output}: cannot create (${files.ofd})`);
+      return 1;
+    }
+    files.src = openSource(io, files.fd);
+    const bitrate = Math.round(first.asked * first.redo);
+    job = new Conversion(io, { ...opt, bitrate, raisedFrom: first.asked }, files);
+    job.startDecoder(cfg);
+    await job.convertVideo();
+    const span = (job.lastTs - job.firstTs) / 1e6 + 1 / job.fps;
+    job.raised =
+      `, bitrate: this browser made ${kb(first.made)} of ${kb(first.asked)} kbit/s in the first 2 s` +
+      ` (check ${first.checkSeconds.toFixed(2)} s), asked ${kb(job.asked)}: made ${kb((job.outBytes * 8) / span)}`;
+  }
   job.finishMp4();
   io.close(files.fd);
   if (files.ofd >= 0) io.close(files.ofd);
