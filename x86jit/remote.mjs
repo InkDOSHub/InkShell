@@ -7,8 +7,8 @@
 // (a short read/write is legal; libc loops).
 //   m.remote = remoteBackend(sys, base, size, host)   with sys(nr, a, data, outLen) -> { r, out } (inkwasi-worker's sys1)
 //   host (X86-M5, optional): { forkOk() -> bool, fork(snapshot, pid) -> 0 or -errno } runs a forked child elsewhere
-import { lin, forkSnapshot } from './x86.mjs?v=19';
-import { chldInfo, deliver } from './os/signals.mjs?v=1';
+import { lin, forkSnapshot } from './x86.mjs?v=20';
+import { chldInfo, deliver } from './os/signals.mjs?v=2';
 
 const AT_FDCWD = -100,
   ENOSYS = -38,

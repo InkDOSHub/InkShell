@@ -79,6 +79,7 @@ const BUILDS = [
   ['cpp-dyn', 'g++', 'cpp.cc', []],
   ['x87', 'gcc', 'x87.c', ['-pthread'], ['-lm']],
   ['sys-misc', 'gcc', 'sys-misc.c', []],
+  ['sys-fs', 'gcc', 'sys-fs.c', []],
 ];
 for (const [name, cc, file, flags, libs = []] of BUILDS)
   sh(cc, ['-O2', ...flags, '-o', B + '/' + name, src + file, ...libs]);
@@ -96,6 +97,7 @@ const ROWS = [
   ['x87-copy', 'fldt/fstpt copies and fldpi stay exact (80-bit)', B + '/x87', ['copy']],
   ['x87-threads', 'two threads, each its own x87 rounding mode', B + '/x87', ['threads']],
   ['sys-misc', 'chdir/fchdir, faccessat2, time, flock, sigaltstack, prctl name', B + '/sys-misc', []],
+  ['sys-fs', 'statfs, fstatfs, statvfs (free space)', B + '/sys-fs', []],
   // builtins only: run-node has no fork/exec backend (pipes and spawn run through the Worker's, tested by x86-m3)
   ['busybox', 'busybox 1.35.0 static musl: sh builtins, loops, arithmetic', W + '/busybox', ['sh', '-c', BBSH]],
 ];
