@@ -64,7 +64,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with: { fetch-depth: 0 } # CLEANUP-VER compares with the PR's base
-      - name: Served files have one ?v=, and a changed one a new ?v= (CLEANUP-VER)
+      - name: Served files have one ?v=, a changed one a new ?v= (CLEANUP-VER), and SERVED.sha256 is current (SEC-INVENTORY)
         run: |
           if [ -n "${{ github.base_ref }}" ]; then export BASE=origin/${{ github.base_ref }}; fi
           node tools/check-versions.mjs
