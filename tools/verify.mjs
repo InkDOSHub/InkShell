@@ -5,7 +5,7 @@
 // Secrets never enter it: the browser context is fresh (no cookies), host environment values are not recorded (only a fixed
 // list of non-secret names), and every text written is scrubbed of secret-looking values and of the environment's secrets.
 // usage: node tools/verify.mjs --steps FILE.json [--browser chromium|webkit] [--out DIR] [--root DIR]
-//        node tools/verify.mjs --check DIR        (re-hashes a bundle; says whether it matches this checkout's HEAD)
+//        node tools/verify.mjs --check DIR [--anchor DIGEST]   (re-hashes a bundle; this checkout's HEAD? the run's anchor?)
 // steps file: { "query": "?mem=384", "allowConsole": ["regex"], "steps": [
 //   { "name": "arch", "run": "uname -m", "expect": { "rc": 0, "stdout": "^aarch64$" }, "timeout": 30000 },
 //   { "name": "docs", "probe": "documents", "expect": { "equals": 1 } },
@@ -93,18 +93,30 @@ function hashBundle(dir) {
   return `${out.join('\n')}\n`;
 }
 
-function checkBundle(dir) {
+// What --check can and cannot prove. bundle.sha256 catches a file changed after the run, unless the manifest was rewritten too.
+// Against that, the run prints the manifest's own sha256 ("ANCHOR ...") outside the bundle (CI log and job summary, which
+// the bundle's holder cannot edit); --check --anchor DIGEST compares with it. Without an anchor, --check says so.
+function checkBundle(dir, anchor) {
   const want = fs.readFileSync(path.join(dir, 'bundle.sha256'), 'utf8');
   const ev = JSON.parse(fs.readFileSync(path.join(dir, 'evidence.json'), 'utf8'));
   const intact = hashBundle(dir) === want;
+  const digest = sha256(want);
   let head = null;
   try {
     head = repoState(process.cwd()).sha;
   } catch {}
-  console.log(`=== SUMMARY ===\nbundle ${dir}: ${intact ? 'intact' : 'CHANGED after it was written'}`);
+  console.log(
+    `=== SUMMARY ===\nbundle ${dir}: ${intact ? 'intact against its own manifest' : 'CHANGED after it was written'}`,
+  );
+  console.log(
+    anchor
+      ? `anchor: ${anchor === digest ? 'matches the digest printed by the run' : `ANCHOR MISMATCH (manifest ${digest})`}`
+      : `anchor: none given (manifest ${digest}); a rewrite of files AND manifest is not detectable without one`,
+  );
   console.log(`commit ${ev.repo.sha} (tree ${ev.repo.clean ? 'clean' : 'with changes'}), this checkout ${head || '-'}`);
-  const ok = intact && ev.repo.sha === head && ev.repo.clean;
-  console.log(`RESULT ${ok ? 'OK: evidence of this exact head' : 'NOT EVIDENCE OF THIS HEAD'}`);
+  const ok = intact && ev.repo.sha === head && ev.repo.clean && (!anchor || anchor === digest);
+  const how = anchor ? 'anchored' : 'unanchored';
+  console.log(`RESULT ${ok ? `OK: evidence of this exact head (${how})` : 'NOT EVIDENCE OF THIS HEAD'}`);
   return ok ? 0 : 1;
 }
 
@@ -125,7 +137,7 @@ function judge(step, got) {
 }
 
 async function main() {
-  if (args.includes('--check')) return checkBundle(opt('--check'));
+  if (args.includes('--check')) return checkBundle(opt('--check'), opt('--anchor'));
   const stepsFile = opt('--steps');
   if (!stepsFile) {
     console.log('usage: node tools/verify.mjs --steps FILE.json [--browser chromium|webkit] [--out DIR] [--root DIR]');
@@ -167,6 +179,12 @@ async function main() {
   const shots = [];
   const shot = async (p, name) => {
     const f = `${String(shots.length + 1).padStart(2, '0')}-${name.replace(/[^\w-]+/g, '_')}.png`;
+    // an image cannot be scrubbed: with secret-shaped text on screen, the screenshot is not taken at all
+    const screen = await p.screenText();
+    if (screen === null || scrub(screen) !== screen) {
+      shots.push(`${f} withheld: ${screen === null ? 'screen unreadable' : 'secret-shaped text on screen'}`);
+      return;
+    }
     await p.screenshot(path.join(out, f));
     if (fs.existsSync(path.join(out, f))) shots.push(f);
   };
@@ -217,9 +235,10 @@ async function main() {
 
 function writeBundle({ out, spec, stages, results, recoveries, events, shots, repo, env, misses, browserName }) {
   const allow = (spec.allowConsole || []).map((x) => new RegExp(x));
-  const consoleErrors = events.filter(
-    (e) => ['pageerror', 'console.error', 'crash'].includes(e.kind) && !allow.some((re) => re.test(e.data)),
-  );
+  const errorEvents = events.filter((e) => ['pageerror', 'console.error', 'crash'].includes(e.kind));
+  const consoleErrors = errorEvents.filter((e) => !allow.some((re) => re.test(e.data)));
+  // allowed errors are kept too (scrubbed, capped), so a reviewer sees what the allow list let through
+  const consoleAllowed = errorEvents.filter((e) => allow.some((re) => re.test(e.data))).slice(0, 50);
   const stageOk = Object.values(stages).every((s) => s.ok);
   const why = [
     ...Object.entries(stages)
@@ -242,6 +261,7 @@ function writeBundle({ out, spec, stages, results, recoveries, events, shots, re
     steps: results,
     recoveries,
     console_errors: consoleErrors,
+    console_allowed: consoleAllowed,
     events,
     screenshots: shots,
   };
@@ -257,8 +277,12 @@ function writeBundle({ out, spec, stages, results, recoveries, events, shots, re
     `RESULT ${pass ? 'OK' : 'FAIL'}`,
   ].join('\n');
   fs.writeFileSync(path.join(out, 'summary.txt'), `${scrub(summary)}\n`);
-  fs.writeFileSync(path.join(out, 'bundle.sha256'), hashBundle(out));
+  const manifest = hashBundle(out);
+  fs.writeFileSync(path.join(out, 'bundle.sha256'), manifest);
   console.log(scrub(summary));
+  console.log(
+    `ANCHOR ${sha256(manifest)} (sha256 of bundle.sha256; keep it outside the bundle: --check DIR --anchor DIGEST)`,
+  );
   return pass ? 0 : 1;
 }
 const yes = (s) => (s?.ok ? 'yes' : 'no');

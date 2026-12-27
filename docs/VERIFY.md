@@ -42,6 +42,18 @@ errors, HTTP errors, crashes), `summary.txt`, screenshots (after load, after boo
 `exact_head` is true only when the tree had no change at all (new files included). `--check` says whether a bundle is
 intact and belongs to the current HEAD.
 
+What `--check` can and cannot prove:
+
+| Change to a bundle | `--check DIR` | `--check DIR --anchor DIGEST` |
+|---|---|---|
+| a file edited, manifest left alone | caught | caught |
+| files AND `bundle.sha256` rewritten | **not caught** (it says so: "unanchored") | caught (anchor mismatch) |
+| bundle from another commit, or a tree with changes | caught | caught |
+| a fake run with a fake anchor, both made by the same person | not caught | not caught |
+
+The run prints `ANCHOR <sha256 of bundle.sha256>`. Keep it where the bundle's holder cannot edit it: in CI it goes to the
+job log and the job summary. The bundle alone is never proof of authenticity, only of consistency.
+
 ## Secrets
 - The browser context is fresh: no cookies, storage or logins of anyone.
 - Host environment values are never read into the bundle, except a fixed list of non-secret CI names.
@@ -54,10 +66,15 @@ intact and belongs to the current HEAD.
 ## Self-test
 `node tests/verify-selftest.mjs [--browser webkit] [--reps N] [--history]` (CI: `verify.yml`, on every PR that changes the tool):
 known-good suite N times; planted faults (broken `app.js`, wrong output, hung command, page error, text only in the
-typed command, page crash with recovery, secrets, bundle reuse and edits); `--history` replays the night soak of 27/12.
+typed command, page crash with recovery, secrets in env/query/output/stderr/page errors/screen, bundle reuse, edits,
+and forged files with a rewritten manifest); `--history` replays the night soak of 27/12.
 
 ## Known limits
 - CI runners and this container are not the owner's iPhone or iPad: a PASS is `[CI-Chromium]` or `[CI-WebKit]` evidence.
 - `probe: documents` is Chromium only.
 - The page loads Cloudflare Turnstile from the internet; without network the relay check fails and is logged.
 - Output lines longer than the terminal are joined; output past 4000 characters is cut in the bundle.
+- Screenshots cannot be scrubbed: one is not taken while text shaped like a secret is on screen (noted as "withheld").
+  Text the scrubber does not recognise as a secret could still be in an image.
+- The page sometimes logs `ERR_BLOCKED_BY_RESPONSE...Coep` for one resource (seen 3 times in local Chromium runs on 27/12: P5, P2, F2): a real
+  console error of the page, not on the allow list, so such a run is FAIL. Not yet traced to its resource.

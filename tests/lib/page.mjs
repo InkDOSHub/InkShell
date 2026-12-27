@@ -183,6 +183,15 @@ export async function openInkShell(browser, { url, query = '', log = () => {} })
       if (c) within(c.send('Page.crash'), 3000); // never answers: the renderer is gone
       for (let i = 0; i < 20 && !crashed; i++) await sleep(250);
     },
+    /** All text of the terminal and of the page body (null if the page cannot answer). */
+    screenText: () =>
+      crashed
+        ? Promise.resolve('')
+        : within(
+            Promise.all([text(), page.evaluate(() => document.body.innerText)]).then((a) => a.join('\n')),
+            10000,
+            null,
+          ),
     screenshot: (file) =>
       crashed ? Promise.resolve() : within(page.screenshot({ path: file, timeout: 15000 }), 20000).catch(() => {}),
     close: () => within(ctx.close(), 10000),

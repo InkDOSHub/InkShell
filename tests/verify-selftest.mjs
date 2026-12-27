@@ -50,8 +50,10 @@ const check = (name, ok, note) => {
 const errs = (r) => (r.ev?.console_errors || []).map((e) => `${e.kind}: ${e.data}`).join(' | ');
 const failsFor = (r, re) => r.code === 1 && r.ev?.verdict === 'FAIL' && r.ev.why.some((w) => re.test(w));
 
+let p1Out = '';
 for (let i = 1; i <= reps; i++) {
   const r = verify(basic);
+  if (i === 1) p1Out = r.out;
   check(
     `P${i} known-good suite passes`,
     r.code === 0 && r.ev?.verdict === 'PASS',
@@ -117,17 +119,28 @@ if (browser === 'chromium') {
   );
 }
 
-// F7: a token in the environment, one in the query, one typed into a step, one printed by the guest
+// F7: secrets in the environment, the query, a typed step, the guest's output, and a page error message; none may reach
+// any bundle file, and no screenshot is taken while secret-shaped text is on screen (an image cannot be scrubbed)
 const tok = `ghp_${'A1b2C3d4'.repeat(5)}`,
   envOnly = `envsecret-${Date.now()}-value`,
-  qs = 'QUERYSECRET123456';
+  qs = 'QUERYSECRET123456',
+  inError = `github_pat_${'Z9y8X7w6'.repeat(4)}`;
+const temaJs = fs.readFileSync('hub/tema.js', 'utf8');
 r = verify(
   {
     query: `${basic.query}&tsk=${qs}`,
     allowConsole: [...allow, '.'],
+    overrides: {
+      '/hub/tema.js': `${temaJs}\nconsole.error('auth failed for ${inError}');\nsetTimeout(() => { throw new Error('token ${inError}'); }, 0);\n`,
+    },
     steps: [
       { name: 'typed', run: `echo ${tok}` },
       { name: 'printed', run: "printf 'gh%s_%s\\n' p A1b2C3d4A1b2C3d4A1b2C3d4A1b2C3d4" },
+      {
+        name: 'error-text',
+        run: "printf 'Authorization: Bearer %s\\n' abcdefghijklmnop1234 >&2; exit 3",
+        expect: { rc: 3 },
+      },
     ],
   },
   { env: { FAKE_API_TOKEN: tok, OTHER_SECRET: envOnly } },
@@ -138,11 +151,27 @@ const blob = fs.existsSync(r.dir)
       .map((f) => fs.readFileSync(path.join(r.dir, f)).toString('latin1'))
       .join('\n')
   : '';
-const leaks = [tok, envOnly, qs, 'ghp_A1b2C3d4A1b2C3d4'].filter((x) => blob.includes(x));
+const leaks = [tok, envOnly, qs, inError, 'ghp_A1b2C3d4A1b2C3d4', 'abcdefghijklmnop1234'].filter((x) =>
+  blob.includes(x),
+);
+const withheld = (r.ev?.screenshots || []).filter((x) => /withheld: secret/.test(x));
 check(
-  'F7 no secret in any bundle file; a typed secret is not run',
-  blob && !leaks.length && r.ev?.steps[0]?.why.includes('the command holds a secret: not run'),
+  'F7a no secret in any bundle file (env, query, output, stderr, page error)',
+  blob &&
+    !leaks.length &&
+    JSON.stringify(r.ev?.console_allowed).includes('[REDACTED]') &&
+    JSON.stringify(r.ev?.steps[2]).includes('[REDACTED]'),
   leaks.length ? `LEAK ${leaks.length}` : `0 leaks in ${fs.readdirSync(r.dir).length} files`,
+);
+check(
+  'F7b a typed secret is not run',
+  r.ev?.steps[0]?.why.includes('the command holds a secret: not run'),
+  r.ev?.steps[0]?.why,
+);
+check(
+  'F7c no screenshot while secret-shaped text is on screen',
+  withheld.length > 0,
+  `${withheld.length} withheld: ${withheld[0]}`,
 );
 
 // F8: a used folder is refused; an edited bundle is caught
@@ -163,6 +192,39 @@ check(
   'F8b edited bundle caught by --check',
   chk.status === 1 && /CHANGED/.test(chk.stdout),
   chk.stdout.trim().split('\n').slice(1, 2),
+);
+// F8d: files AND manifest rewritten: without an anchor --check cannot tell (and says so); with the run's anchor it can
+const forged = path.join(tmp, 'forged');
+fs.cpSync(path.join(tmp, 'bundle-1'), forged, { recursive: true });
+fs.writeFileSync(
+  path.join(forged, 'evidence.json'),
+  fs.readFileSync(path.join(forged, 'evidence.json'), 'utf8').replace('"tools/verify.mjs"', '"tools/verify.mjs "'),
+);
+const crypto = await import('node:crypto');
+const man = fs
+  .readdirSync(forged)
+  .filter((f) => f !== 'bundle.sha256')
+  .sort()
+  .map(
+    (f) =>
+      `${crypto
+        .createHash('sha256')
+        .update(fs.readFileSync(path.join(forged, f)))
+        .digest('hex')}  ${f}`,
+  );
+fs.writeFileSync(path.join(forged, 'bundle.sha256'), `${man.join('\n')}\n`);
+const anchor = /^ANCHOR ([0-9a-f]{64})/m.exec(p1Out)?.[1];
+const noAnchor = spawnSync(process.execPath, ['tools/verify.mjs', '--check', forged], { encoding: 'utf8' });
+const withAnchor = spawnSync(process.execPath, ['tools/verify.mjs', '--check', forged, '--anchor', anchor || 'none'], {
+  encoding: 'utf8',
+});
+check(
+  'F8d forged files and manifest: unanchored check says it cannot tell; anchored check catches it',
+  anchor &&
+    /a rewrite of files AND manifest is not detectable/.test(noAnchor.stdout) &&
+    withAnchor.status === 1 &&
+    /ANCHOR MISMATCH/.test(withAnchor.stdout),
+  `${anchor ? 'anchor read' : 'NO ANCHOR in the run output'}; anchored: ${withAnchor.stdout.trim().split('\n')[1]}`,
 );
 const chk0 = spawnSync(process.execPath, ['tools/verify.mjs', '--check', path.join(tmp, 'bundle-1')], {
   encoding: 'utf8',

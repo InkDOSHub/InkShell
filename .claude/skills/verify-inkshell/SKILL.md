@@ -13,7 +13,8 @@ A claim about the page counts only with a bundle from `tools/verify.mjs` at the 
 3. Run it: `node tools/verify.mjs --steps FILE --browser chromium --out DIR` (also `--browser webkit` for a WebKit claim),
    or dispatch the VERIFY-INKSHELL workflow at the branch for CI evidence and a kept artifact.
 4. Read `DIR/summary.txt`. Report the verdict, the SHA, the browser and each failed step's reason, as written there.
-   FAIL is reported as FAIL. Do not edit a bundle; `node tools/verify.mjs --check DIR` catches edits.
+   FAIL is reported as FAIL. Do not edit a bundle; `node tools/verify.mjs --check DIR` catches edits to files; report the `ANCHOR` line the run
+   printed, since only `--check DIR --anchor DIGEST` also catches a rewritten manifest.
 5. Never put a token, password or cookie in a steps file: the step is refused and the run fails.
 
 What a PASS is not: proof on the owner's iPhone or iPad. Say `[CI-Chromium]` / `[CI-WebKit]` / `[container-Chromium]`.
