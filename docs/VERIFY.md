@@ -68,7 +68,8 @@ Kept: the bundle 14 days (`retention-days` in `verify.yml`); job logs and summar
 retention (GitHub's default is 90 days; the setting could not be read from the session that wrote this). Only repository
 admins can delete a run's logs. For longer keeping, the owner can copy the two lines into the PR. PR runs of the
 self-test keep no bundle. First walk-through, run 52143488258 (27/12): steps 1-4 worked; step 5 said "tree with changes"
-because the job wrote `run.log` into the checkout. Fixed: the log goes to `$RUNNER_TEMP`.
+because the job wrote `run.log` into the checkout. Fixed: the log goes to `$RUNNER_TEMP`; run 52144053327 at ce5a375
+then passed all 5 steps ("tree clean", anchor matches, `RESULT OK ... (anchored)`).
 
 ## Secrets
 - The browser context is fresh: no cookies, storage or logins of anyone.
