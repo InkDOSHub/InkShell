@@ -23,7 +23,11 @@ const files = execFileSync('git', ['ls-files'], { encoding: 'utf8' })
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 let raised = 0;
 for (let round = 0; round < 20; round++) {
-  const todo = [...check().matchAll(/FAIL (\S+) changed since \S+ but its \?v= did not \((\d+)\)/g)];
+  const out = check();
+  const todo = [
+    ...out.matchAll(/FAIL (\S+) changed since \S+ but its \?v= did not \((\d+)\)/g),
+    ...out.matchAll(/FAIL app\/ changed but (app\.js)\?v= did not \((\d+)\)/g), // app/ files raise app.js (Settings > Update)
+  ];
   if (!todo.length) break;
   for (const [, name, n] of todo) {
     const re = new RegExp(`(^|[/'"\`])${esc(name)}\\?v=${n}\\b`, 'g');
