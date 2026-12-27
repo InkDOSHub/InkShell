@@ -476,6 +476,7 @@ async function options() {
         framerate: 10,
         hardwareAcceleration: 'prefer-hardware',
         avc: { format: 'avc' },
+        bitrateMode: 'constant',
       },
     ],
     decoder: [
@@ -487,6 +488,12 @@ async function options() {
       without(plain.said),
       'transcoded 12 frames 64x64 avc1.64000a (hw) in T, avc1.64001f 186 bytes in MP4, audio mp4a copied (27 samples)\n',
     ],
+  });
+  // 3e: a browser without the constant mode gets the variable one (the default)
+  const vbr = await inkvideo('transcode v o.mp4', { files, browser: { refuses: (c) => c.bitrateMode === 'constant' } });
+  check('transcode: no constant bitrate mode here: the default one', {
+    mode: [vbr.encoder.bitrateMode, undefined],
+    code: [vbr.code, 0],
   });
   const soft = await inkvideo('transcode v o.mp4 --sw --bitrate 5000', { files });
   check('--sw and --bitrate', {
