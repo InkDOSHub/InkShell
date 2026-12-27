@@ -153,3 +153,19 @@ Candidate 3e designs, to compare with the same term-video run:
 - b) keep the canvas, give the encoder an explicit `colorSpace` matching the source (or BT.709 limited range for HD),
   and write the tags. Cheaper; may not fix WebKit's shift.
 Pass = the 3b bar on both browsers, and speed still >= 1.5x ffmpeg.
+
+## 3a result (owner's iPhone, 27/12, published build: without 3e)
+BBB 1080p H.264 10 s (30.7 MB, the #978 clip), the Hub's "Make smaller" line through the ffmpeg door, then the catalog
+ffmpeg (software, mpeg4 `-q:v 4`) on the same file. Smaller time is better.
+| path | [iPhone] | [container-Chromium] same paste |
+|---|---|---|
+| Hub line, hardware (`(hw)` in inkvideo's line) | 3230 ms total; encode 2.19 s = 137.0 fps; 1413450 bytes | 5190 ms; 58.3 fps `(any)` |
+| catalog ffmpeg, software | 13660 ms; 15467803 bytes | 18260 ms |
+| hardware vs software | 4.2x faster (whole line), 6.2x (encode step) | 3.5x |
+Output: 1280x720, 300/300 frames, 30 fps.
+Bitrate: 1413450 bytes in 10 s = 1.13 Mbit/s for 2 Mbit/s asked (56%): the same undershoot as [CI-WebKit] (1004 of 2000
+kbit/s), now seen on a real device. 3e's constant mode request did not change it in CI. Next small step (internal fix,
+same test): after the first seconds, compare the bytes made with the asked rate and raise the encoder's target to
+compensate (`encoder.configure` again at a key frame), bounded at 2x; pass = within 15% of the asked rate in
+[CI-WebKit], colour bar still met.
+Not measured on the device: quality (needs the host ffmpeg), the 3e build (not published until merged).
