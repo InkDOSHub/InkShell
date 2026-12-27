@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import cp from 'node:child_process';
 import { makeMachine, loadElf, run, resetCaches, restoreFork, forkBytes } from '../core.mjs?v=22';
-import { lin } from '../x86.mjs?v=20';
+import { lin } from '../x86.mjs?v=21';
 import { remoteBackend } from '../remote.mjs?v=20';
 const dir = new URL('./bin/', import.meta.url).pathname,
   BASE = 0x7f0000000000,
