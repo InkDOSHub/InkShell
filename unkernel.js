@@ -378,8 +378,11 @@ function tellKernelUp(host, start) {
   host.info.vk = host.query.get('vk') === '1';
   host.info.bootMs = performance.now() - host.t0;
   try {
+    // DISK-CUT: the engine lists no disk for an IndexedDB /data run in the page; 'memory' only when it really is
+    const d0 = (host.vm.disks || [])[0] || {},
+      saved = host.lock && host.lock.mode === 'persistent' && !host.memData && !host.info.dataNotAttached;
     host.info.dataBackend =
-      host.query.get('data') !== '0' ? ((host.vm.disks || [])[0] || {}).backend || 'memory' : 'none';
+      host.query.get('data') === '0' ? 'none' : d0.backend || (d0.persistent === false || !saved ? 'memory' : 'idb');
   } catch (e) {}
 }
 

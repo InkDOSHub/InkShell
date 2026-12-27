@@ -1,0 +1,38 @@
+name: DISK-CUT a cut write gives the old or the new /data, never a broken one
+# tests/disk-cut.mjs on the real page: reload, close and reopen, and a hard kill of the browser while /data is written hard, a kill right
+# after sync, and kills at each step of the move IndexedDB -> OPFS; each start after is checked (files, writable, inkcheck --after).
+# Runs only when the disk's own files change (and by hand).
+on:
+  pull_request:
+    paths: ['tests/disk-cut.mjs', '.github/workflows/disk-cut.yml', 'uk-disk.js', 'datamove-worker.js', 'vendor/unkernel/web.mjs', 'tools/patch-unkernel-opfs.mjs']
+  workflow_dispatch:
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: disk-cut-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
+jobs:
+  disk-cut:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [webkit, chromium]
+    name: disk-cut ${{ matrix.browser }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: syntax
+        run: node --check tests/disk-cut.mjs
+      - name: Playwright 1.65.1
+        timeout-minutes: 12
+        uses: ./.github/actions/playwright
+        with:
+          browsers: ${{ matrix.browser }}
+      - name: DISK-CUT
+        timeout-minutes: 30
+        env: { BROWSER: '${{ matrix.browser }}' }
+        run: timeout 1740 node tests/disk-cut.mjs 2>&1 | tee dc.log; grep -q 'RESULT OK' dc.log
+      - name: Summary
+        if: always()
+        run: sed -n '/=== SUMMARY ===/,$p' dc.log | tee -a "$GITHUB_STEP_SUMMARY"
