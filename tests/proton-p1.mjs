@@ -145,7 +145,21 @@ const runWine = async (name, prefix, cmd, ms) => {
 };
 if (installed) {
   // the page's default x86 path: the kernel's binfmt_misc hands an x86-64 ELF to qemu (QEMU_LD_PREFIX = the sysroot)
-  await runWine('qemu-x86_64 (binfmt)', 'pfxq', `${R}/usr/bin/wine64 cmd /c echo hello-p1`, 1500000);
+  // the binfmt handler the engine ships (its text in the log), then Alpine's own qemu-x86_64 with the sysroot named (-L)
+  console.log('kw-qemu:', one(await sh('cat /etc/kw-qemu', 30000)));
+  const qa = await sh(
+    `C=$(grep -m1 '/main' /etc/apk/repositories | sed 's#/main#/community#'); ${S}apk add -X $C qemu-x86_64 > /tmp/qa.log 2>&1; ` +
+      'echo C=$?; tail -2 /tmp/qa.log; echo Q=$(command -v qemu-x86_64)',
+    600000,
+  );
+  row('apk add qemu-x86_64 (community, aarch64 guest)', one(qa).slice(-160));
+  await runWine('qemu-x86_64 (binfmt)', 'pfxq', `${R}/usr/bin/wine64 cmd /c echo hello-p1`, 600000);
+  await runWine(
+    'qemu-x86_64 -L sysroot',
+    'pfxl',
+    `qemu-x86_64 -L ${R} ${R}/usr/bin/wine64 cmd /c echo hello-p1`,
+    1500000,
+  );
   await runWine('x86run (x86jit)', 'pfxx', `x86run ${R}/usr/bin/wine64 cmd /c echo hello-p1`, 1500000);
 }
 const mem = await sh('free -m | head -2', 60000);
