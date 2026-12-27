@@ -1,0 +1,51 @@
+# Agent operations: inventory and first increment (27/12/2026)
+
+Mission from the owner (27/12): one way of working for every AI agent, built in small reviewed steps. This file is the
+inventory (what exists, from the repository and the GitHub API on 27/12, not from summaries) and the resume point.
+
+## Inventory
+A = done and proven · B = exists, incomplete · C = can be done now, low risk · D = waits for a tool, a decision or an approval
+
+| Area | What exists | Class | Note |
+|---|---|---|---|
+| Entry for agents | `CLAUDE.md` (Claude-loaded, Portuguese), `docs/GERENTE.md` (manager prompt), `docs/MANAGERS.md` (old team roles) | B | no tool-neutral entry; GERENTE start prompt predates the one-account setup |
+| Authority order | `CLAUDE.md` Proteção, owner-only list in `docs/WORKFLOW.md`; `docs/INDEX.md` in PR #1033 | B/D | INDEX waits for owner review |
+| Decisions | scattered in ROADMAP, `docs/history/`, commits; `docs/DECISIONS.md` in PR #1032 (5 rows "to confirm") | D | owner review |
+| Parts and tests map | `CONTRIBUTING.md` table; `docs/PARTS.md` in PR #1034 | D | owner review |
+| How work runs | `docs/WORKFLOW.md` (one item start to finish, owner-only list, budget) | A | merged #1029 |
+| Operational state | ROADMAP "Open or watching", PR bodies "State to continue", issue #694 | B | no single "who works on what now" table → `docs/STATE.md` (this increment) |
+| Briefs | 24 in `docs/briefs/`; format in `docs/MANAGERS.md` "Brief" | B | 0/24 have all fields (goal, tests, done when, status); 3 have no done-when wording; none has a status → `docs/briefs/TEMPLATE.md` |
+| History | `git log` of main (squash titles), `docs/history/` | A | records, not permissions |
+| Deterministic checks | `check-versions`, `check-workflows`, `check-heads`, TIDY (`style.mjs`), `SERVED.sha256` | A | run in CI |
+| Agent-doc checks | none | C | `tools/check-agent-docs.mjs` (this increment) |
+| Merge gate | `tools/merge-gate.mjs` on main (#1030, merged by its own `--merge` before the audit); fix in PR #1035 | D | `--merge` not to be used; owner review |
+| Page verification | `tools/verify.mjs` + trial skill in PR #1036 | D | owner review; 3 clarifications asked 27/12 |
+| Skills / playbooks | one trial skill (`verify-inkshell`, PR #1036) | D | more skills wait for owner approval of the first |
+| Fresh-agent entry test | done for verify only (3 agents) | C | this increment, for the entry docs |
+
+## Conflicts found (recorded, not resolved)
+Listed in `docs/STATE.md`, "Conflicts and questions for the owner": `tests/mem-reload.mjs` in #859 and #1031;
+CLAUDE.md "manager plus sub-manager" vs WORKFLOW "one account, one session"; GERENTE.md hand-over of 15/12 stale; brief
+status unknown for 24 briefs. Also found by the new check: `docs/WORKFLOW.md` named two files that exist only in PR #1036
+(now marked with the PR number).
+
+## This increment (branch `claude/agent-ops-1798390353`)
+| File | New/changed | Why |
+|---|---|---|
+| `AGENTS.md` | new | short tool-neutral entry: who decides, never-without-owner list, the 8-step cycle, delivery fields, which doc for which task, budget |
+| `docs/STATE.md` | new | operational memory: one row per open item with owner, PR, files, last evidence, block, next action, how to resume; conflicts table |
+| `docs/briefs/TEMPLATE.md` | new | brief fields (MANAGERS "Brief" + status, authority, investigate-first, evidence, approvals) |
+| `tools/check-agent-docs.mjs` | new | report-only checks: dead file references in entry docs, brief fields, STATE rows (who, next, date, staleness, shared files), DECISIONS rows (status, source), owner-only files changed |
+| `tests/check-agent-docs-test.mjs` | new | 12 planted mistakes + a clean tree |
+| `docs/WORKFLOW.md` | 2 lines | mark files that exist only in PR #1036 |
+
+Not done on purpose: no workflow added (`.github/` is owner-only), no change to `CLAUDE.md`, GERENTE or MANAGERS, no skill
+added, no brief rewritten (old briefs are counted, not changed).
+
+## Resume
+1. `git fetch origin claude/agent-ops-1798390353 && git checkout FETCH_HEAD`
+2. `node tests/check-agent-docs-test.mjs` (expect 12/12) and `node tools/check-agent-docs.mjs` (expect RESULT OK).
+3. Next: fresh-agent entry test (9 questions of the mission, section 9) using only `AGENTS.md` and the repository;
+   record its mistakes here and fix the cause.
+4. After owner review: CI job for the check (needs owner: `.github/`), brief status for the 24 old briefs (owner
+   classifies), point `CLAUDE.md` and `docs/GERENTE.md` to `AGENTS.md` (owner-only).

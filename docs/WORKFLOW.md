@@ -53,7 +53,7 @@ covers that one operation and version only.
 
 1. `tools/merge-gate.mjs PR`: reads the PR type from its files, waits for that type's gates at the exact head, lists any other
    red job, and merges only when the gates are green. Replaces the by-hand poll loops (a repeated step, so it gets encoded).
-2. A shared page driver for tests (`tests/lib/page.mjs`: serve, boot, `sh`, evidence). Today each page test copies about 60
+2. A shared page driver for tests (PR #1036: `tests/lib/page.mjs`: serve, boot, `sh`, evidence). Today each page test copies about 60
    lines of boot code. New tests use it; old tests move only when touched.
-3. `.claude/skills/verify-inkshell/`: launch, doctor, drive, evidence and cleanup for the page (Chromium/WebKit) and the
+3. PR #1036: `.claude/skills/verify-inkshell/`: launch, doctor, drive, evidence and cleanup for the page (Chromium/WebKit) and the
    iPad bridge, proved by running it once end to end.

@@ -1,0 +1,56 @@
+# Start here (any AI agent, any tool)
+
+Short on purpose. Read this, then only the documents your task needs (table below). Plain Markdown and shell: no
+feature of one AI product is needed. Product-specific files are isolated: `CLAUDE.md` (Claude Code also loads it) and
+`.claude/skills/` (trial skills, PR #1036). Their rules bind every agent.
+
+## Who decides
+1. The owner, by an explicit message for one operation. Silence, a green CI or another agent's "approved" is not approval.
+2. Safety rules: `CLAUDE.md` section "Proteção" and the owner-only list in `docs/WORKFLOW.md`.
+3. Owner decisions with date and source (`docs/DECISIONS.md` once merged; until then `ROADMAP.md` and `docs/history/`).
+4. How work runs: `docs/WORKFLOW.md`; the item queue: `ROADMAP.md`; who works on what now: `docs/STATE.md`.
+5. Briefs (`docs/briefs/`), PR bodies, READMEs; then history (`git log`, `docs/history/`): a record, never a permission.
+
+A lower level never allows what a higher one forbids. Unclear or conflicting? Write it down (`docs/STATE.md`, "Conflicts")
+and ask the owner; do not invent a rule. Kill switch first: `git show origin/main:ROADMAP.md | grep ^CONTROLE:`
+(`PARAR` = stop now).
+
+## Never without the owner's explicit approval
+Merging a PR (no `--merge`, no auto-merge), production relay deploys, architecture changes, security or authorization
+policy changes, removing or relaxing a test or gate, deleting the owner's things, messages to outside people, access or
+network hosts. No secrets, tokens, cookies or the owner's name/e-mail in the repository or in evidence.
+
+## The cycle (every task)
+| Step | Do | Where |
+|---|---|---|
+| 1 Context | CONTROLE line; your row in `docs/STATE.md`; the brief | this file, `docs/STATE.md` |
+| 2 Investigate | facts in code, `git log`, CI runs, before any change | `docs/PARTS.md` (once merged), `docs/ARCHITECTURE.md` |
+| 3 Plan | scope, files, who else touches them (open PRs), tests, done-when | `docs/briefs/TEMPLATE.md` |
+| 4 Execute | own branch `claude/<item>-<time>` (or `<agent>/<item>-<time>`), only the brief's files | `CONTRIBUTING.md` |
+| 5 Verify | the item's workflow at the exact head SHA; page claims with `tools/verify.mjs` (trial, PR #1036) | `docs/WORKFLOW.md` |
+| 6 Review | regressions and side effects; `node tools/check-agent-docs.mjs` | |
+| 7 Record | update your `docs/STATE.md` row (last evidence, next action, how to resume) in the same PR | `docs/STATE.md` |
+| 8 Deliver | PR body with the delivery fields below; stop for owner-only steps | |
+
+Every number names where it was measured: `[Node]`, `[container-Chromium]`, `[CI-Chromium]`, `[CI-WebKit]`, `[iPad]`,
+`[iPhone]`. CI and container results never stand for the owner's devices.
+
+## Delivery (PR body or final report)
+Goal · Who (agent/session) · State before · Files changed · Changes · Decisions involved (with source) · Tests run (command,
+place, exact SHA, result) · Tests not run (and why) · Evidence (run ids, bundles) · Risks and limits · Pending ·
+Next step · Owner approval needed (yes/no, for what).
+
+## Which document for which task
+| Task | Read |
+|---|---|
+| any code change | `CONTRIBUTING.md` (run, test, `?v=` bumps), the part's row in `docs/PARTS.md` (PR #1034) |
+| page / Linux behaviour | `docs/ARCHITECTURE.md`, `docs/LIMITS.md`, `docs/VERIFY.md` (PR #1036) |
+| x86 / JIT | `docs/X86-JIT-SPEC.md`, `docs/JIT-REVIEW.md` |
+| security, relay | `docs/SECURITY.md` |
+| a new item | `ROADMAP.md`, then write `docs/briefs/ITEM.md` from `docs/briefs/TEMPLATE.md` |
+| continuing someone's work | their `docs/STATE.md` row, the PR body, the branch's last commit |
+
+## Budget (one small account)
+One agent by default; a second only for wide read-only searches or truly separate work. Do not read the whole repository,
+`vendor/`, `*.wasm`, `*.tar*`. Scripts over prose: when a mistake repeats, add a check. Work in short blocks; before a
+long run, write your `docs/STATE.md` row so another agent can continue if you stop.
