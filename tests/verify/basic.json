@@ -1,12 +1,55 @@
 {
-  "about": "Known-good checks on any InkShell head: the guest is aarch64 Alpine, exit codes come back, files persist in /tmp.",
+  "about": "Known-good checks on any InkShell head: aarch64 Alpine, /bin/sh is the dash wrapper once the page says ready (SH-CHOICE), exit codes come back, files persist in /tmp.",
   "query": "?mem=384",
-  "allowConsole": ["challenges\\.cloudflare\\.com", "Turnstile", "status of 400", "No available adapters"],
+  "allowConsole": [
+    "challenges\\.cloudflare\\.com",
+    "Turnstile",
+    "status of 400",
+    "No available adapters"
+  ],
   "steps": [
-    { "name": "arch", "run": "uname -m", "expect": { "rc": 0, "stdout": "^aarch64$" } },
-    { "name": "alpine", "run": "cat /etc/alpine-release", "expect": { "rc": 0, "stdout": "^3\\.[0-9]+" } },
-    { "name": "exit-code", "run": "false", "expect": { "rc": 1 } },
-    { "name": "write-read", "run": "echo inkshell-$((6*7)) > /tmp/v && cat /tmp/v", "expect": { "rc": 0, "stdout": "^inkshell-42$" } },
-    { "name": "documents", "probe": "documents" }
+    {
+      "name": "arch",
+      "run": "uname -m",
+      "expect": {
+        "rc": 0,
+        "stdout": "^aarch64$"
+      }
+    },
+    {
+      "name": "alpine",
+      "run": "cat /etc/alpine-release",
+      "expect": {
+        "rc": 0,
+        "stdout": "^3\\.[0-9]+"
+      }
+    },
+    {
+      "name": "sh-is-dash",
+      "run": "readlink -f /bin/sh",
+      "expect": {
+        "rc": 0,
+        "stdout": "^/usr/lib/inksoc/shx$"
+      }
+    },
+    {
+      "name": "exit-code",
+      "run": "false",
+      "expect": {
+        "rc": 1
+      }
+    },
+    {
+      "name": "write-read",
+      "run": "echo inkshell-$((6*7)) > /tmp/v && cat /tmp/v",
+      "expect": {
+        "rc": 0,
+        "stdout": "^inkshell-42$"
+      }
+    },
+    {
+      "name": "documents",
+      "probe": "documents"
+    }
   ]
 }

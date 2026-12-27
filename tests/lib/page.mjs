@@ -25,6 +25,8 @@ const TYPES = {
   '.txt': 'text/plain',
 };
 export const PROMPT = /Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m;
+// the page prints this line when its first-boot set-up has finished (unkernel.js): before it, /bin/sh may still be BusyBox
+export const READY = /· type help/;
 
 /** Serves `root` (Range support, real headers). `overrides` maps a URL path to replacement bytes (planted faults in tests). */
 export function serve({ root, overrides = {} }) {
@@ -128,11 +130,15 @@ export async function openInkShell(browser, { url, query = '', log = () => {} })
     async linuxBooted(ms = 240000) {
       const p = await waitFor((s) => PROMPT.test(s), ms);
       if (!p.ok) return { ...p, why: `no shell prompt: ${p.why}` };
+      // the prompt alone is not enough: the set-up runs until the ready line (found by the first fresh-agent test, 27/12)
+      const r = await waitFor((s) => READY.test(s), Math.max(5000, ms - p.ms));
+      if (!r.ok) return { ...r, ms: p.ms + r.ms, why: `prompt but no ready line: ${r.why}` };
       const probe = await this.run('cat /proc/version', 60000);
       const ok = probe.rc === 0 && /^Linux version /m.test(probe.stdout);
       return {
         ok,
-        ms: p.ms + probe.ms,
+        ms: p.ms + r.ms + probe.ms,
+        prompt_ms: p.ms,
         probe: probe.stdout.slice(0, 200),
         why: ok ? '' : `probe failed: ${probe.why || probe.rc}`,
       };

@@ -47,6 +47,7 @@ const check = (name, ok, note) => {
   rows.push({ name, ok: !!ok, note: String(note).replace(/\n/g, ' ').slice(0, 140) });
   console.log(`${ok ? 'OK  ' : 'FAIL'} ${name}: ${String(note).replace(/\n/g, ' ').slice(0, 200)}`);
 };
+const errs = (r) => (r.ev?.console_errors || []).map((e) => `${e.kind}: ${e.data}`).join(' | ');
 const failsFor = (r, re) => r.code === 1 && r.ev?.verdict === 'FAIL' && r.ev.why.some((w) => re.test(w));
 
 for (let i = 1; i <= reps; i++) {
@@ -54,7 +55,7 @@ for (let i = 1; i <= reps; i++) {
   check(
     `P${i} known-good suite passes`,
     r.code === 0 && r.ev?.verdict === 'PASS',
-    r.ev ? `${r.ev.verdict}: ${r.ev.why.join('; ') || 'all steps'}` : r.out.slice(-300),
+    r.ev ? `${r.ev.verdict}: ${r.ev.why.join('; ') || 'all steps'} ${errs(r)}` : r.out.slice(-300),
   );
 }
 
@@ -166,11 +167,14 @@ check(
 const chk0 = spawnSync(process.execPath, ['tools/verify.mjs', '--check', path.join(tmp, 'bundle-1')], {
   encoding: 'utf8',
 });
-const clean = execFileSync('git', ['status', '--porcelain'], { encoding: 'utf8' }).trim() === '';
+// a bundle is evidence of this head only if it was written from this head with no change in the tree
+const b1 = JSON.parse(fs.readFileSync(path.join(tmp, 'bundle-1', 'evidence.json'), 'utf8'));
+const head = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+const should = b1.exact_head && b1.repo.sha === head;
 check(
-  'F8c --check of an untouched bundle: OK only on a clean head',
-  /intact/.test(chk0.stdout) && (clean ? chk0.status === 0 : chk0.status === 1),
-  `${clean ? 'clean' : 'changed'} tree: ${chk0.stdout.trim().split('\n').at(-1)}`,
+  'F8c --check of an untouched bundle: OK only when written from this exact head',
+  /intact/.test(chk0.stdout) && chk0.status === (should ? 0 : 1),
+  `bundle ${b1.exact_head ? 'clean' : 'with changes'}: ${chk0.stdout.trim().split('\n').at(-1)}`,
 );
 
 if (args.includes('--history') && browser === 'chromium') {
