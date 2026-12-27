@@ -108,13 +108,17 @@ const R = '/data/x86';
 // the sysroot goes on /data (the disk), not in RAM: wine and its dependencies are ~700 MB
 const s1 = Date.now();
 const inst = await sh(
-  `${S}env X86_ROOT=${R} x86setup wine > /tmp/inst.log 2>&1; echo C=$?; tail -3 /tmp/inst.log; ` +
+  // x86setup (musl, libgcc, libstdc++, gcompat) with the guest's repositories, then wine from the same release's community
+  // repository (the guest lists main only, it seems): the repository line is printed so the log shows what was used
+  `cat /etc/apk/repositories; ${S}env X86_ROOT=${R} x86setup > /tmp/inst.log 2>&1 && ` +
+    `C=$(grep -m1 '/main' /etc/apk/repositories | sed 's#/main#/community#') && echo COMMUNITY=$C && ` +
+    `${S}/sbin/apk --root ${R} --arch x86_64 --no-scripts -X $C add wine >> /tmp/inst.log 2>&1; echo C=$?; tail -8 /tmp/inst.log; ` +
     `echo MB=$(du -sm ${R} | cut -f1); ls -l ${R}/usr/bin/wine64 ${R}/usr/lib/wine/x86_64-unix/ntdll.so 2>&1 | wc -l`,
   2400000,
 );
 const installed = /C=0\b/.test(inst || '');
 row(
-  'x86setup wine into /data/x86',
+  'x86setup + apk add wine into /data/x86',
   installed
     ? `yes, ${((Date.now() - s1) / 1000).toFixed(0)} s, ${(inst || '').match(/MB=(\d+)/)?.[1]} MB`
     : `NO: ${one(inst)}`,
