@@ -4,9 +4,9 @@
 
 import { BASE, M64, STACK_SIZE, STACK_TOP, WIN_SIZE } from '../cpu/consts.mjs?v=2';
 import { rflags } from '../cpu/flags.mjs?v=2';
-import { mget, mset } from '../cpu/interp.mjs?v=14';
+import { mget, mset } from '../cpu/interp.mjs?v=15';
 import { lin, page } from '../cpu/machine.mjs?v=2';
-import { fdSys } from './fdio.mjs?v=2';
+import { fdSys } from './fdio.mjs?v=3';
 import {
   cstr,
   devRead,
@@ -22,8 +22,8 @@ import {
   truncate,
   writeStat,
 } from './files.mjs?v=3';
-import { deliver, sigaction, sigreturn } from './signals.mjs?v=5';
-import { threadSys } from './threads.mjs?v=13';
+import { deliver, sigaction, sigreturn } from './signals.mjs?v=6';
+import { threadSys } from './threads.mjs?v=14';
 
 // PROTON-P1: the mapped ranges, as Linux keeps them (m.maps: sorted, disjoint [lo, hi) pairs), so MAP_FIXED_NOREPLACE
 // fails with EEXIST on a used range instead of zeroing it, and an mmap without an address skips a fixed map. The
