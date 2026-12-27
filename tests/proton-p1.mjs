@@ -133,7 +133,7 @@ row(
 );
 // one way of running wine64: time, exit, last lines, the most wine processes seen at once (ps every 2 s)
 const runWine = async (name, prefix, cmd, ms) => {
-  const env = `WINEPREFIX=/data/${prefix} WINEDEBUG=-all QEMU_LD_PREFIX=${R} X86_ROOT=${R} HOME=/tmp`;
+  const env = `-u LD_PRELOAD WINEPREFIX=/data/${prefix} WINEDEBUG=-all QEMU_LD_PREFIX=${R} X86_ROOT=${R} HOME=/tmp`;
   const s = await sh(
     `cd /tmp; (n=0; while [ ! -e /tmp/${prefix}.done ]; do c=$(ps | grep -c '[w]ine'); ` +
       `[ $c -gt $n ] && n=$c && echo $n > /tmp/${prefix}.max; sleep 2; done) & ` +
@@ -160,6 +160,12 @@ if (installed) {
     600000,
   );
   row('apk add qemu-x86_64 (community, aarch64 guest)', one(qa).slice(-160));
+  // the guest's LD_PRELOAD (/usr/lib/inksoc/libkwfast.so, aarch64) reached the x86 loader: dropped above (env -u). kw-qemu's own
+  // sysroot is /usr/gnemul/qemu-x86_64: pointed at the wine sysroot, so the programs wine starts through binfmt find its libraries
+  await sh(
+    `${S}rm -rf /usr/gnemul/qemu-x86_64; ${S}mkdir -p /usr/gnemul; ${S}ln -s ${R} /usr/gnemul/qemu-x86_64; ${S}touch ${R}/.kw-ready`,
+    60000,
+  );
   await runWine('qemu-x86_64 (binfmt)', 'pfxq', `${R}/usr/bin/wine64 cmd /c echo hello-p1`, 600000);
   await runWine(
     'qemu-x86_64 -L sysroot',
