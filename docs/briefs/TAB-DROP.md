@@ -1,6 +1,6 @@
 # Brief: TAB-DROP — less work lost when Safari closes a background tab
 
-Status: proposed (G, 27/12, from the owner's iPhone test). Authority: investigation; any change of what the page does
+Status: option 1 measured and dropped (27/12); option 2 open (G, from the owner's iPhone test). Authority: investigation; any change of what the page does
 when hidden is a small stability change, proposed below; restoring sessions is the owner's (SESSION-OFF #972).
 
 ## Goal
@@ -33,3 +33,14 @@ and that the next program still runs; `=== SUMMARY ===`. Option 2: app-parts sty
 ## Done when
 Option 1 measured in CI with numbers, and the owner's iPhone repeats the 25 min background once (optional) to see if the
 tab survives more often. Nothing claims background execution.
+
+## Option 1 measured (27/12): dropped
+[container-Chromium], cross-origin isolated test server, 18 WebAssembly program runs (sort, awk, grep, gzip, sha256sum,
+wc), then the page's `trim` (spare Workers + compiled programs). RSS of all browser processes, twice (smaller is better):
+| run | before trim | after trim | freed | next `awk` before / after |
+|---|---|---|---|---|
+| 1 | 808 MB | 799 MB | 9 MB | 13 / 369 ms |
+| 2 | 816 MB | 799 MB | 17 MB | 11 / 367 ms |
+1-2% of the page's memory for ~350 ms on the next program: not worth doing on every hide. Programs still ran after
+trim (sort, awk). The memory is in Linux's RAM and the engine, so the lever that matters is the Memory setting, which
+the page already suggests lowering after a drop on WebKit (`lowHint`). Safari's own numbers may differ; not measured.
