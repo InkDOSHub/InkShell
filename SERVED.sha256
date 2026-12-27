@@ -1,6 +1,6 @@
 # SEC-INVENTORY: SHA-256 of every served file (check: sha256sum -c SERVED.sha256). Rewrite: node tools/check-versions.mjs --write-served
 # relay/worker.js is deployed to Cloudflare, not GitHub Pages: compare its line with the deployed script
-21405847e23e86457d14a10a8b4c1d17079540964e93444bf1e8df1d7f709a13  app.js
+2ccb1fc3a9155b3a58b77e58cc2df1c5987bb0316b4ff79081e89f7755cb0abb  app.js
 bda9aad03526d1bca57401529fb62e6bcd231b372b49153f641b0017dee98040  app/erase.js
 92f00fdecc149ab1f6a815662b220de157a94787e98ca2ed8ce27551c7c2b440  app/file-transfer.js
 20b5310d2a44494969d16fe98e0a10eb22d626e8c0c420420c4ecdc98dade4ca  app/files.css
@@ -112,7 +112,7 @@ c6257ba6eb10da037bebc19223d4ac4ca7fa62a82848b8979773af4e55a4fb32  hub/barra.css
 c9ddba415f9c6b1cae589ad7a9473bd622dd8df231e4e345d4a34ad0e6521007  hub/icones.js
 a13d73fd2516e28c2e838c7c7433deda150ffa9a984a822888456cfca3d6e0dd  hub/inkos-bridge.js
 fba5c64e42bf6fd9fbfb8a6656693a64e2e7f3d885f667d1a22f11eb7cbd45f3  hub/tema.js
-0792a2974860e778ead0d5730693c6fe2f76f2620c4327119e7745fa07ad41c2  index.html
+e2b1811abb13e09565513df491f6cfa0bd6ccd2992bad08557d7149ace80a6ea  index.html
 41f02241c32303300eafda6b7baffe9312cc5bc0b6f3589d7d7c5297ba8dd3bb  inktools/index.html
 ff71406dca030dd308fce5368f4eeba94ffb7e302a900bc46328a8f99c189c7f  inktools/inktools-core.js
 a4acbd284c7db8703656ebbd48cded02ff77eac39e1a3590c8f31c4cb53a884b  inktools/inktools-worker.js
@@ -160,7 +160,7 @@ daf5ac7d798082d1852eb0e0fd1b0e1f3971cc4f83b029b15dcba5d369bb545f  uk-programs.js
 d6b4ad168d1f155d9a947dc4d864b93468d46df5fe751dc214cec3902512589d  uk-relay.js
 b179cebac61e556cb93b22dcbf7f342dc6da76fba7382bb6218af0e4bd49ce6c  uk-session.js
 e28fd987085dba1c46d9a29fc1f3c806ec0672f3c3f65d85a1c52a03bcde3e4d  uk-worker-text.js
-354ac640e9a8ebf32c6d3fb56fe14717cd5f281ebfa3b1256f69c0bde6601095  unkernel.js
+6a06c6508a3f77c6c867a6c0afd4549484ede1b285752641746da208dc648cf4  unkernel.js
 e5aec0527a04120a5354d38928c1e5af8b307a61c0043cf07c61cf639f646d74  vendor/kwvk-icd/libvulkan_kw.so.gz
 ea3213a4d66b81b3d601ab153b430623655d2e841880f04fcbeda9439727e633  vendor/unkernel-jit2/unkernel.wasm
 cbe78d9093b1c720a83c14fd35d6424c135a33c26566e4730d991689f108b689  vendor/unkernel/_chunks/client.mjs
