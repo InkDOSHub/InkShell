@@ -86,6 +86,7 @@ a threshold). Stability: term-video's 30 s clip both browsers; a 10-minute clip 
 | fallback | every refused or failed job ends in ffmpeg with no half file (ffmpeg-door 29/29) |
 
 ## Decisions for the owner
+3b done 27/12 (results at the end). New option from it: 3e, keep the source's colour in the scale path (product change).
 Order without the device (iPad out of reach, 27/12): 3b can run now in CI; 3a waits for the iPad.
 1. Approve 3b (CI quality test, no product change) now, and 3a when the iPad is back?
 2. Approve 3c (behaviour: more jobs go to hardware) after 3a/3b numbers?
@@ -98,7 +99,7 @@ better unless said): PSNR Y >= 35 dB, worst frame Y >= 30 dB, SSIM >= 0.95, mean
 (smaller is better), frame count within 2, no decoder error. "As shown" = PSNR after ffmpeg turns each file to RGB by its
 own colour tags. Colour tags different from the source = WARN.
 
-[container-Chromium] 10 s clip (the CI 30 s runs follow below):
+[container-Chromium] 10 s clip (CI 30 s runs below):
 | Output | kbit/s | PSNR Y/U/V dB | worst Y | SSIM | shift Y/U/V | as shown R/G/B dB | tags | result |
 |---|---|---|---|---|---|---|---|---|
 | chip `-s 1280x720` | 3304 | 37.8 / 34.6 / 30.3 | 37.0 | 0.989 | -0.07 / -0.40 / -0.22 | not taken | pc, bt709 | OK, WARN tags |
@@ -117,3 +118,25 @@ Findings:
    frame is made, or write the source's tags; then re-run this test.
 4. In [container-Chromium] and [CI-Chromium] the "chip" is the browser's software H.264 encoder (no GPU); only the iPad
    (3a) says what Apple's hardware encoder gives.
+
+CI run 52155751014 at 87dd3e57, 30 s clip, 900 frames each (software ffmpeg row identical in both: PSNR Y 47.0, SSIM 0.995):
+| Output | place | kbit/s (asked) | PSNR Y/U/V dB | worst Y | SSIM | shift Y/U/V | as shown R/G/B dB | tags | result |
+|---|---|---|---|---|---|---|---|---|---|
+| chip `-s 1280x720` | [CI-Chromium] | 3304 (3318) | 37.8 / 34.6 / 30.3 | 37.0 | 0.989 | -0.08 / -0.42 / -0.23 | 30.0 / 19.4 / 31.2 | pc, bt709 | OK, WARN tags |
+| chip, Hub 2M | [CI-Chromium] | 1992 (2000) | 37.4 / 34.2 / 30.0 | 35.8 | 0.986 | -0.06 / -0.27 / -0.16 | 29.7 / 19.4 / 30.7 | pc, bt709 | OK, WARN tags |
+| chip `-s 1280x720` | [CI-WebKit] | 1660 (3318) | 35.8 / 33.7 / 29.0 | 34.8 | 0.982 | **-2.69** / 0.31 / **1.34** | 23.1 / 30.1 / 26.6 | none | **FAIL** (shift) |
+| chip, Hub 2M | [CI-WebKit] | 1004 (2000) | 35.4 / 33.3 / 28.8 | 33.8 | 0.979 | **-2.68** / 0.44 / **1.52** | 23.0 / 29.4 / 26.5 | none | **FAIL** (shift) |
+
+What CI adds to the findings above:
+5. WebKit (the engine of Safari): the chip's output is darker (Y -2.7 levels, bar 2) and shifted towards red (V +1.3 to +1.5,
+   bar 1); structure and brightness detail still pass (Y >= 35.4 dB, SSIM >= 0.979, no frame under 30 dB). The software ffmpeg
+   file in the same run has no shift, so the shift is in the chip path. Cause not traced (candidate: the canvas colour
+   conversion of `--scale`/`--fit`, as in finding 2).
+6. WebKit's encoder makes about half the asked bitrate (1004 of 2000 kbit/s for the Hub line): smaller files, a little lower
+   quality than asked. Chromium hits the target.
+7. Speed in this run, 1080p -> 720p (bigger is better): chip 47.0 vs ffmpeg 25.6 fps [CI-Chromium] (1.8x), 52.2 vs 33.2
+   [CI-WebKit] (1.6x).
+
+Result of 3b: the bar is met in Chromium and not in WebKit (colour shift). term-video now fails on WebKit until the colour
+path is fixed: that is the test doing its job, not a flaky step. Next (owner's approval, product change): 3e = keep the
+source's colour through the scale path (and its tags), then the same test; 3a (iPad) stays the device check.
