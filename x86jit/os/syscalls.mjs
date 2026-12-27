@@ -21,7 +21,7 @@ import {
   truncate,
   writeStat,
 } from './files.mjs?v=3';
-import { sigaction, sigreturn } from './signals.mjs?v=2';
+import { sigaction, sigreturn } from './signals.mjs?v=3';
 import { threadSys } from './threads.mjs?v=11';
 
 export function mmapAlloc(m, len) {
