@@ -165,7 +165,8 @@ try {
   // Worker. On wisp-ci ONLY_HOSTS refuses every other host with the same 0x48 before connect(), so the layer that refuses cannot be
   // told apart here (tests/relay-fallback.mjs shows it per case, with stand-ins).
   for (const host of ['127.0.0.1.nip.io', '10.0.0.1.sslip.io', 'localtest.me', 'localhost.', '[::ffff:127.0.0.1]', '::ffff:7f00:1',
-    '2130706433', '0x7f000001', '0177.0.0.1', '0x7f.1', '127。0。0。1', '１２７.０.０.１', 'ⓛocalhost', 'evil.com@127.0.0.1', '8.8.8.8:8080']) {
+    '2130706433', '0x7f000001', '0177.0.0.1', '0x7f.1', '127。0。0。1', '１２７.０.０.１', 'ⓛocalhost', 'evil.com@127.0.0.1', '8.8.8.8:8080',
+    'localhost:22', '0:0:0:0:0:0:0:1', '64:ff9b::7f00:1', '2002:7f00:1::1']) { // SEC-FUZZ classes
     const [h, port] = host === '8.8.8.8:8080' ? ['8.8.8.8', 8080] : [host, 80];
     const x = await wisp('http://localhost', { host: h, port, get: '/' }, 1);
     row(x.closed === 0x48 && !x.ok, `SEC-DNS CONNECT ${host} refused (layer not told apart on wisp-ci: ONLY_HOSTS)`,

@@ -22,6 +22,10 @@ handled in order).
   `connect()` and before any public relay: a name like `127.0.0.1.nip.io` used to pass the text check, and on Cloudflare's refusal
   went to anura or mercurywork, which resolved it to their own loopback. The Worker opens those public relays with
   `Origin: https://inkterminal.github.io` (measured 26/12: both accept it; they accepted any Origin, even `evil.example`).
+- SEC-FUZZ: a host with `:` must be one whole IPv6 literal (`127.0.0.1:80`, `localhost:22`, `[::1]:443` are refused) and is read
+  in its short form; IPv6 is refused when loopback, unspecified, unique-local, link-local or multicast, or when it carries a private
+  IPv4 (mapped, compatible, NAT64 `64:ff9b::/96`, 6to4 `2002::/16`). DoH answers are read the same way. `tests/relay-fuzz.mjs` fuzzes
+  hosts and Wisp frames with a fixed seed against an oracle of its own.
 - Anti-rebinding: after the check, `connect()` and a public relay get the checked address (the first A, else AAAA), never the
   name, so a second lookup cannot answer differently. Plain TCP: TLS and its SNI travel inside the stream unchanged. A CNAME counts by
   the addresses it ends at.
