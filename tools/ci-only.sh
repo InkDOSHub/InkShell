@@ -19,4 +19,5 @@ for pass in 1 2 3 4 5; do
   sleep 15
 done
 echo "=== SUMMARY ==="
-echo "OK   CI-ONLY $sha: kept $(gh api "$O/actions/runs?head_sha=$sha&per_page=100" --jq '[.workflow_runs[]|select(.conclusion!="cancelled")|.name]|join(", ")')"
+kept=$(gh api "$O/actions/runs?head_sha=$sha&per_page=100" --jq '[.workflow_runs[]|select(.conclusion!="cancelled")|.name]|join(", ")')
+echo "OK   CI-ONLY $sha: kept $kept"

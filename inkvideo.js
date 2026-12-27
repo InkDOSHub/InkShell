@@ -394,7 +394,8 @@ async function encoderSettings(opt, w, h, fps) {
       };
       // 3e: WebKit's default (variable) mode gave half the asked bitrate (CI 27/12: 1004 of 2000 kbit/s for the Hub line);
       // ffmpeg's -b:v means "about this many bits": ask for a constant rate where the browser takes it
-      if (await supported(VideoEncoder, { ...cfg, bitrateMode: 'constant' })) return { ...cfg, bitrateMode: 'constant' };
+      if (await supported(VideoEncoder, { ...cfg, bitrateMode: 'constant' }))
+        return { ...cfg, bitrateMode: 'constant' };
       if (await supported(VideoEncoder, cfg)) return cfg;
     }
   return null;
