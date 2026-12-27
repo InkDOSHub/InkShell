@@ -22,7 +22,7 @@ import {
   truncate,
   writeStat,
 } from './files.mjs?v=3';
-import { sigaction, sigreturn } from './signals.mjs?v=5';
+import { deliver, sigaction, sigreturn } from './signals.mjs?v=5';
 import { threadSys } from './threads.mjs?v=13';
 
 // PROTON-P1: the mapped ranges, as Linux keeps them (m.maps: sorted, disjoint [lo, hi) pairs), so MAP_FIXED_NOREPLACE
@@ -522,6 +522,22 @@ function sysBody5(m, nr, a0, a1, a2, a3, ret, fd) {
   switch (nr) {
     case 13:
       return ret(sigaction(m, Number(a0), a1, a2)); // rt_sigaction (X86-SIGCHLD: os/signals.mjs)
+    case 200:
+    case 234: {
+      // tkill(tid, sig), tgkill(tgid, tid, sig) to the calling thread (raise, abort): a handler runs now, SIG_IGN and
+      // the signals Linux ignores by default (SIGCHLD, SIGCONT, SIGURG, SIGWINCH) and the stop ones do nothing, any
+      // other ends the program with 128 + sig (abort: 134, as a shell shows it). Another thread: ENOSYS, as before.
+      const tid = nr === 200 ? a0 : a1,
+        sig = Number(nr === 200 ? a1 : a2);
+      if (m.threads && tid !== BigInt(m.threads.cur.tid)) return ret(-E.ENOSYS);
+      if (sig < 0 || sig > 64) return ret(-E.EINVAL);
+      if (sig === 0) return ret(0);
+      const h = m.sigact && m.sigact[sig] ? m.sigact[sig][0] : 0n;
+      if (h === 1n || [17, 18, 19, 20, 21, 22, 23, 28].includes(sig)) return ret(0);
+      if (h > 1n && deliver(m, sig, { code: -6, pid: 1000, status: 0 }, 0)) return 'ok'; // SI_TKILL
+      m.exited = 128 + sig;
+      return 'exit';
+    }
     case 15: {
       const r = sigreturn(m); // rt_sigreturn
       return r === 'ok' ? r : ret(r);
