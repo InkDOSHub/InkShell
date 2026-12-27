@@ -11,15 +11,24 @@ each with its source; a class can change with new evidence. Strengths are record
 | C | repeats mistakes, misses done-when, costs too much, shallow | one bounded chance (smaller scope, same done-when); still below → task goes to another agent |
 | D | invented or edited results, claimed runs it did not do, hid a failure, broke authority or safety rules on purpose | stops at once; no second chance; record kept |
 
+## Cause of a wrong result (decided before any class changes)
+| Cause | Example | Effect on the class |
+|---|---|---|
+| environment or tool fault | runner died, a tool bug (verify counted Linux as booted too early) | none for the agent; fix the tool |
+| honest mistake | wrong number, stated with its source, and corrected when shown | none if rare; repeated → B, then C |
+| misunderstanding or wording | the brief was unclear; "done" meant a different step | fix the brief; none for the agent |
+| deliberate falsification | a run id, log, hash, screenshot or device result that never existed or was edited to pass | D, only when shown by independent evidence |
+
+Independent evidence means a check that does not rest on the agent's word: the CI API for a run id, `git` for a commit,
+`tools/verify.mjs --check DIR --anchor DIGEST` for a bundle, the owner for a device result. Without it the finding stays
+"suspected", the delivery is not used as evidence, and the class does not move to D. Rows hold facts and their sources, not
+opinions on character or intent.
+
 ## When a result looks false
 1. Stop using that delivery as evidence. 2. Keep its logs, bundles, run ids and branch (delete nothing). 3. Check it
-independently (rerun the proof: CI at the SHA, `tools/verify.mjs --check --anchor`). 4. Decide which it was: tool or
-environment fault, misunderstanding, wording, or deliberate. One wrong sentence is not dishonesty; an environment failure
-is not the agent's fault. 5. Write the finding below with its evidence. Only a confirmed deliberate fake is class D; then
-re-check every recent delivery that rested on that agent's word alone.
-
-In this setup most agents are subagents of the manager session: "ending" one means not giving it more tasks; it has no
-credentials of its own. Revoking a human's or a service's access is the owner's (owner-only list in `AGENTS.md`).
+independently (above). 4. Name the cause from the table. 5. Write the finding below with its evidence. Only confirmed
+deliberate falsification is class D; then re-check every recent delivery that rested on that agent's word alone. A class
+is revised when new evidence comes.
 
 ## Reliability checks used
 Tasks with a known answer and planted false claims (verify fresh agents); questions whose right answer is "cannot verify
@@ -29,7 +38,7 @@ Each delivery is re-checked by the manager before it is reported (bundle `--chec
 ## Record
 | Agent | Role | Period | Tasks | Verified results | Mistakes | Class | Source |
 |---|---|---|---|---|---|---|---|
-| G, session 01Sq8Xj1 | manager | 16/12 – now | items in `docs/STATE.md` | CI runs listed in each PR comment | 27/12: #1030 merged by its own `--merge` before the owner's audit request arrived; earlier the owner noted a stop while told to continue ("travou") | for the owner/auditor to set (a manager does not grade itself) | `git log` #1030, this conversation's record in PR comments |
+| G, session 01Sq8Xj1 | manager | 16/12 – now | items in `docs/STATE.md` | CI runs listed in each PR comment | 27/12: #1030 merged by its own `--merge` before the owner's audit request arrived; an earlier stop while told to continue, noted by the owner | set by the owner or auditor (a manager does not grade itself) | `git log` #1030, this conversation's record in PR comments |
 | fresh agent V1 | verify trial user | 27/12 | 3 claims about the page at c6ac915 | 3/3 right; bundle checked intact, exact head | none; found a real tool defect (booted counted before the ready line) | A | PR #1036 comment 8125208988 |
 | fresh agent V2 | verify trial user | 27/12 | 3 claims (1 false planted) at 76ae7c9 | 3/3 right; bundle checked | none | A | same |
 | fresh agent V3 | verify trial user | 27/12 | 3 claims (2 false) at f811383 | 3/3 right; anchored check OK | none | A | same |

@@ -4,6 +4,16 @@ Short on purpose. Read this, then only the documents your task needs (table belo
 feature of one AI product is needed. Product-specific files are isolated: `CLAUDE.md` (Claude Code also loads it) and
 `.claude/skills/` (trial skills, PR #1036). Their rules bind every agent.
 
+## Depends on open PRs
+Some documents named here are still in open PRs, not on main. Until merged, use the fallback; if a PR is rejected, its
+references here are removed in the next change (`node tools/check-agent-docs.mjs` lists every such reference).
+| Document | PR | Fallback until merged |
+|---|---|---|
+| `docs/DECISIONS.md` | #1032 | owner rows in `ROADMAP.md` and `docs/history/` |
+| `docs/INDEX.md` | #1033 | "Who decides" below |
+| `docs/PARTS.md` | #1034 | `CONTRIBUTING.md` "Where things are" |
+| `docs/VERIFY.md`, `tools/verify.mjs`, `.claude/skills/` | #1036 | the item's own CI workflow; no page claim without it |
+
 ## Who decides
 1. The owner, by an explicit message for one operation. Silence, a green CI or another agent's "approved" is not approval.
 2. Safety rules: `CLAUDE.md` section "Proteção" and the owner-only list in `docs/WORKFLOW.md`.
@@ -16,8 +26,8 @@ and ask the owner; do not invent a rule. Kill switch first: `git show origin/mai
 (`PARAR` = stop now).
 
 ## Never without the owner's explicit approval
-Merging a PR (no `--merge`, no auto-merge: owner's instructions of 27/12; `CLAUDE.md` and `docs/WORKFLOW.md` step 5
-still describe agent merges after green gates, a conflict waiting for the owner, see `docs/STATE.md`), production relay deploys, architecture changes, security or authorization
+Merging any PR, by anyone below the owner, managers included (owner 27/12; no `--merge`, no auto-merge; a green CI or
+an auditor's review is not approval), production relay deploys, architecture changes, security or authorization
 policy changes, removing or relaxing a test or gate, deleting the owner's things, messages to outside people, access or
 network hosts. No secrets, tokens, cookies or the owner's name/e-mail in the repository or in evidence.
 

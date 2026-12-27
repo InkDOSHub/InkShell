@@ -38,10 +38,12 @@ status unknown for 24 briefs. Also found by the new check: `docs/WORKFLOW.md` na
 | `tools/check-agent-docs.mjs` | new | report-only checks: dead file references in entry docs, brief fields, STATE rows (who, next, date, staleness, shared files), DECISIONS rows (status, source), owner-only files changed |
 | `tests/check-agent-docs-test.mjs` | new | 12 planted mistakes + a clean tree |
 | `docs/WORKFLOW.md` | 2 lines | mark files that exist only in PR #1036 |
+| `docs/briefs/STATUS.md` | new | state of the 24 old briefs with evidence |
+| `CLAUDE.md`, `docs/GERENTE.md`, `docs/MANAGERS.md` | merge lines | owner/auditor 27/12: merge only with the owner's approval for that PR |
 | `docs/AGENT-RECORD.md` | new | owner's addendum 27/12: classes A-D, what to do when a result looks false, record per agent (facts with sources) |
 
-Not done on purpose: no workflow added (`.github/` is owner-only), no change to `CLAUDE.md`, GERENTE or MANAGERS, no skill
-added, no brief rewritten (old briefs are counted, not changed).
+Not done on purpose: no workflow added (`.github/` is owner-only), no skill added, no brief rewritten. `CLAUDE.md`,
+GERENTE and MANAGERS changed only in their merge lines, as the auditor asked on 27/12.
 
 ## Fresh-agent entry test (E1, at a29a681, 27/12)
 Given only the repository path and the 9 questions of the mission (section 9). Result: 9/9 answered with file and line;
@@ -61,9 +63,20 @@ exists), merge #1034 (no: owner), CI of this branch (none ran), finished briefs 
 (no: open PR, trial). 5/5 right, each with file:line or `gh api` output. It also caught one defect of this branch: STATE
 showed "12/12" without its place; now `[Node, container]`, and it says no CI runs the check yet.
 
+## Auditor's points of 27/12 (second round)
+| Point | Done on this branch |
+|---|---|
+| 1 who merges | `CLAUDE.md`, `docs/WORKFLOW.md` (step 5, owner-only list, merge-gate lever), `docs/GERENTE.md`, `docs/MANAGERS.md` and `AGENTS.md` now all say: no merge by any agent or manager without the owner's explicit approval for that PR |
+| 2 docs depending on open PRs | `AGENTS.md` "Depends on open PRs" (each with a fallback); WORKFLOW levers say "proposed in open PR #1036, not on main"; the check lists every such reference |
+| 3 #859 vs #1031 | `docs/STATE.md` conflicts: different parts of the file, 3-way merge clean, both changes kept, either order with a MEM-RELOAD rerun; nothing closed |
+| 4 old briefs | `docs/briefs/STATUS.md`: 13 done, 11 to confirm, each with evidence; no brief rewritten |
+| 5 update vs progress | STATE: Status, Last update (row edited) and Last evidence (dated proof); 7-day warnings say "not proof of abandonment" |
+| 6 agent record | causes table; D only with independent evidence of deliberate falsification |
+| 7 merge question in the entry test | asked to the next fresh agent (E2) |
+
 ## Resume
 1. `git fetch origin claude/agent-ops-1798390353 && git checkout FETCH_HEAD`
-2. `node tests/check-agent-docs-test.mjs` (expect 12/12) and `node tools/check-agent-docs.mjs` (expect RESULT OK).
+2. `node tests/check-agent-docs-test.mjs` (expect 17/17) and `node tools/check-agent-docs.mjs` (expect RESULT OK).
 3. Next: fresh-agent entry test (9 questions of the mission, section 9) using only `AGENTS.md` and the repository;
    record its mistakes here and fix the cause.
 4. After owner review: CI job for the check (needs owner: `.github/`), brief status for the 24 old briefs (owner

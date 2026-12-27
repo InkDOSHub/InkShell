@@ -15,12 +15,12 @@ const check = (name, ok, info = '') => {
 
 const goodBrief = `# X: goal\n\nStatus: open\n\n## Goal\ng\n\n## Tests\n\`tests/a.mjs\`\n\n## Done when\nn\n`;
 const STATE_HEAD = [
-  '| Item | Who | PR | Files | Last activity | Last evidence | Blocked by | Next action | Resume |',
-  '|---|---|---|---|---|---|---|---|---|',
+  '| Item | Status | Who | PR | Files | Last update | Last evidence | Blocked by | Next action | Resume |',
+  '|---|---|---|---|---|---|---|---|---|---|',
 ];
 const goodState = (rows) => `# s\n\nUpdated: 2026-12-27\n\n## Items\n\n${[...STATE_HEAD, ...rows].join('\n')}\n`;
-const row = (item, who, files, date = '2026-12-27', next = 'review') =>
-  `| ${item} | ${who} | #1 | ${files.map((f) => `\`${f}\``).join(', ')} | ${date} | e | - | ${next} | r |`;
+const row = (item, who, files, date = '2026-12-27', next = 'review', status = 'active', ev = '2026-12-27: run 1') =>
+  `| ${item} | ${status} | ${who} | #1 | ${files.map((f) => `\`${f}\``).join(', ')} | ${date} | ${ev} | - | ${next} | r |`;
 const goodDecisions = '# D\n\n| Decision | Date | Source | Status |\n|---|---|---|---|\n| a | 26/12 | msg | active |\n';
 
 // a small repository; `edit` plants one mistake into it (null = clean)
@@ -107,7 +107,7 @@ const cases = [
   [
     'STATE row with no date',
     (w) => w('docs/STATE.md', goodState([row('B', 'x', ['tests/a.mjs'], 'soon')])),
-    /row B: last activity is not a date/,
+    /row B: last update is not a date/,
     1,
   ],
   [
@@ -119,6 +119,37 @@ const cases = [
       ),
     /WARN docs\/STATE\.md updated 2026-12-01, 26 days ago/,
     0,
+  ],
+  [
+    'STATE row with an unknown status',
+    (w) => w('docs/STATE.md', goodState([row('B', 'x', ['tests/a.mjs'], '2026-12-27', 'go', 'busy')])),
+    /row B: status "busy" not one of/,
+    1,
+  ],
+  [
+    'STATE evidence without a date',
+    (w) => w('docs/STATE.md', goodState([row('B', 'x', ['tests/a.mjs'], '2026-12-27', 'go', 'active', 'looks fine')])),
+    /row B: last evidence must start with/,
+    1,
+  ],
+  [
+    'row edited today but no evidence of progress for weeks: a warning, not a failure',
+    (w) =>
+      w('docs/STATE.md', goodState([row('B', 'x', ['tests/a.mjs'], '2026-12-27', 'go', 'active', '2026-12-01: run')])),
+    /WARN docs\/STATE\.md row B: active, but no evidence of progress since 2026-12-01 \(look; not proof of abandonment\)/,
+    0,
+  ],
+  [
+    'brief status row with an unknown state',
+    (w) => w('docs/briefs/STATUS.md', '| Brief | Status | Evidence |\n|---|---|---|\n| OLD | finished | #1 |\n'),
+    /STATUS\.md OLD: status "finished" not one of/,
+    1,
+  ],
+  [
+    'brief status row without evidence',
+    (w) => w('docs/briefs/STATUS.md', '| Brief | Status | Evidence |\n|---|---|---|\n| OLD | done |  |\n'),
+    /STATUS\.md OLD: no evidence/,
+    1,
   ],
   [
     'two items share a file',

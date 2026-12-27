@@ -1,5 +1,8 @@
 # Manager and sub-manager
 
+**Superseded on merging (owner 27/12):** no one below (M, S, W, the merge gate) merges a PR without the owner's explicit
+approval for that PR. Where this file says "merges", read "asks the owner to merge". Current setup: `docs/WORKFLOW.md`.
+
 Owner 19/12: a **sub-manager** (S) works in parallel with the **manager** (M), always below it. S prepares the work that lets M
 split items over parallel sessions and GitHub runners; M decides, merges and talks to the owner about priorities.
 Goal of both: the terminal as close to 1:1 as possible with a Linux / macOS terminal (commands, polish, speed), measured by

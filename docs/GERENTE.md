@@ -44,7 +44,7 @@ Pendente:
 ## Ciclo de um item
 1. Medir primeiro (CI do item ou 1 comando para o dono no iPhone/iPad) e achar a causa com dado.
 2. Branch `claude/<item>`, PR cedo com "State to continue" no corpo.
-3. CI do item verde (motor/disco/rede) → squash merge. UI/docs → merge direto.
+3. CI do item verde (motor/disco/rede) → pedir o merge ao dono; squash só depois da autorização dele para aquele PR (dono 27/12). UI/docs → também espera o dono.
 4. Atualizar a linha do item no `ROADMAP.md` (no mesmo PR quando der).
 
 ## Ferramentas (proxy da sessão na nuvem)

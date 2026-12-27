@@ -40,20 +40,22 @@ With one session, the work that runs side by side is GitHub runners: up to ~20 j
 2. **Measure first** with an existing test, or a new report-only test that ends with `=== SUMMARY ===`.
 3. **Smallest change** on a branch `claude/<item>-<time>`, one item per PR, body with "State to continue".
 4. **Proof at the exact head**: the item's gates (`docs/history/` and HANDOFF rules: x86, relay, disk, UI/docs). A red job outside the item is named, then rerun once to show whether it repeats.
-5. **Merge** (squash, exact SHA), then update the item's row (ROADMAP, LIMITS or the item's doc) in the same PR when possible.
+5. **Ask the owner to merge** (one PR per approval, owner 27/12). Only after that explicit message: squash at the exact SHA.
+   The item's row (ROADMAP, LIMITS or the item's doc) is updated in the same PR when possible.
 6. **Lesson.** If this item needed a manual fix that could happen again, open a follow-up to make it a check.
 
 ## Owner-only (stop and ask, one decision per message)
 
-Production relay deploys (each one), architecture changes, deleting the owner's things or the old engine, messages to outside
+Merging any PR (each one; no `--merge`, no auto-merge), production relay deploys (each one), architecture changes, deleting the owner's things or the old engine, messages to outside
 authors, access/permissions/network hosts, `CLAUDE.md` safety rules, and any relaxing of a gate, rule or test. An approval
 covers that one operation and version only.
 
 ## Next levers (in this order)
 
 1. `tools/merge-gate.mjs PR`: reads the PR type from its files, waits for that type's gates at the exact head, lists any other
-   red job, and merges only when the gates are green. Replaces the by-hand poll loops (a repeated step, so it gets encoded).
-2. A shared page driver for tests (PR #1036: `tests/lib/page.mjs`: serve, boot, `sh`, evidence). Today each page test copies about 60
+   red job, and says whether the gates are green; it never merges without the owner's approval for that PR (owner 27/12).
+   Replaces the by-hand poll loops (a repeated step, so it gets encoded).
+2. A shared page driver for tests (proposed in open PR #1036, not on main; if it is not merged this lever stays open: `tests/lib/page.mjs`: serve, boot, `sh`, evidence). Today each page test copies about 60
    lines of boot code. New tests use it; old tests move only when touched.
-3. PR #1036: `.claude/skills/verify-inkshell/`: launch, doctor, drive, evidence and cleanup for the page (Chromium/WebKit) and the
+3. Proposed in open PR #1036 (not on main): `.claude/skills/verify-inkshell/`: launch, doctor, drive, evidence and cleanup for the page (Chromium/WebKit) and the
    iPad bridge, proved by running it once end to end.

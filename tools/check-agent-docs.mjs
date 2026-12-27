@@ -13,6 +13,7 @@ const today = opt('--today', new Date().toISOString().slice(0, 10));
 // briefs first written on or after this day must have every field; older ones are only counted (not invented)
 const BRIEF_RULE_FROM = '2026-12-27';
 const STALE_DAYS = 7;
+const STATE_STATUS = ['active', 'waiting for review', 'blocked', 'paused', 'to confirm'];
 
 const errors = [];
 const warnings = [];
@@ -58,16 +59,32 @@ for (const f of ENTRY.filter(exists)) {
 // 2. briefs: goal, tests and a done-when criterion
 const briefDir = 'docs/briefs';
 let briefsOk = 0;
+// docs/briefs/STATUS.md classifies the old briefs without rewriting them: Brief | Status | Evidence
+const BRIEF_STATES = ['active', 'done', 'blocked', 'cancelled', 'history', 'to confirm'];
+const briefStatus = new Map();
+if (exists(`${briefDir}/STATUS.md`))
+  for (const l of read(`${briefDir}/STATUS.md`)
+    .split('\n')
+    .filter((x) => /^\| [A-Z0-9]/.test(x) && !x.startsWith('| Brief'))) {
+    const [, name, state, ev] = l.split('|').map((x) => x.trim());
+    briefStatus.set(name, state);
+    if (!BRIEF_STATES.includes(state))
+      errors.push(`${briefDir}/STATUS.md ${name}: status "${state}" not one of ${BRIEF_STATES.join(', ')}`);
+    if (!ev) errors.push(`${briefDir}/STATUS.md ${name}: no evidence`);
+    if (!exists(`${briefDir}/${name}.md`)) errors.push(`${briefDir}/STATUS.md ${name}: no such brief`);
+  }
 let briefsOld = 0;
 for (const b of exists(briefDir) ? fs.readdirSync(path.join(root, briefDir)).filter((x) => x.endsWith('.md')) : []) {
-  if (b === 'TEMPLATE.md') continue;
+  if (b === 'TEMPLATE.md' || b === 'STATUS.md') continue;
+  if (!briefStatus.has(b.replace(/\.md$/, '')) && !/^status:/im.test(read(`${briefDir}/${b}`)))
+    warnings.push(`${briefDir}/${b}: no status (own Status: line or a row in STATUS.md)`);
   const f = `${briefDir}/${b}`;
   const t = read(f);
   const miss = [];
   if (!/^##\s*(goal|objective)\b/im.test(t)) miss.push('a "## Goal" section');
   if (!/^##\s*done when\b/im.test(t)) miss.push('a "## Done when" section');
   if (!/^##\s*tests?\b/im.test(t)) miss.push('a "## Tests" section');
-  if (!/^status:/im.test(t)) miss.push('a "Status:" line');
+  if (!/^status:/im.test(t) && !briefStatus.has(b.replace(/\.md$/, ''))) miss.push('a "Status:" line');
   if (!miss.length) {
     briefsOk++;
     continue;
@@ -94,15 +111,26 @@ if (exists('docs/STATE.md')) {
   for (const l of lines.slice(2)) {
     const c = l.split('|').map((x) => x.trim());
     const r = { item: c[col('item')], who: c[col('who')], pr: c[col('pr')], next: c[col('next action')] };
-    r.date = c[col('last activity')];
+    r.status = c[col('status')];
+    r.date = c[col('last update')];
+    r.evidence = c[col('last evidence')] || '';
     r.files = [...(c[col('files')] || '').matchAll(/`([^`]+)`/g)].map((m) => m[1]);
     rows.push(r);
     for (const [k, v] of Object.entries({ who: r.who, 'next action': r.next, pr: r.pr }))
       if (!v || v === '-') errors.push(`docs/STATE.md row ${r.item}: no ${k}`);
+    if (!STATE_STATUS.includes(r.status))
+      errors.push(`docs/STATE.md row ${r.item}: status "${r.status}" not one of ${STATE_STATUS.join(', ')}`);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(r.date || ''))
-      errors.push(`docs/STATE.md row ${r.item}: last activity is not a date`);
+      errors.push(`docs/STATE.md row ${r.item}: last update is not a date`);
     else if (days(r.date, today) > STALE_DAYS)
-      warnings.push(`docs/STATE.md row ${r.item}: no activity since ${r.date}`);
+      warnings.push(`docs/STATE.md row ${r.item}: row not updated since ${r.date} (look; not proof of abandonment)`);
+    const ev = /^(\d{4}-\d{2}-\d{2}):/.exec(r.evidence)?.[1];
+    if (!ev && !/^none\b/.test(r.evidence))
+      errors.push(`docs/STATE.md row ${r.item}: last evidence must start with "YYYY-MM-DD:" or "none"`);
+    else if (ev && r.status === 'active' && days(ev, today) > STALE_DAYS)
+      warnings.push(
+        `docs/STATE.md row ${r.item}: active, but no evidence of progress since ${ev} (look; not proof of abandonment)`,
+      );
   }
   for (let i = 0; i < rows.length; i++)
     for (let j = i + 1; j < rows.length; j++) {
