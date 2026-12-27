@@ -17,7 +17,7 @@ import {
   MASK,
   XMM,
 } from './consts.mjs?v=2';
-import { decode } from './decode.mjs?v=5';
+import { decode } from './decode.mjs?v=6';
 import { cond, rflags, setExpl, setFlags, szp } from './flags.mjs?v=2';
 import { lin } from './machine.mjs?v=2';
 import { sse } from './sse.mjs?v=11';
