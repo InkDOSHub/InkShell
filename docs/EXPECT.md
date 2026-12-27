@@ -1,7 +1,7 @@
 # What to expect from InkShell
 
 One page for new users: what works well, what does not, why Safari can close the tab, and what to keep with Export.
-Details and numbers: [LIMITS.md](LIMITS.md). How it works inside: [ARCHITECTURE.md](ARCHITECTURE.md).
+Details and numbers: [LIMITS.md](LIMITS.md). Which engine runs a command: [PATHS.md](PATHS.md). How it works inside: [ARCHITECTURE.md](ARCHITECTURE.md).
 
 InkShell is real Alpine Linux in a browser tab. It is a full Linux shell, but it is still a web page: the browser decides
 how much memory, storage and time in the background it gets.
