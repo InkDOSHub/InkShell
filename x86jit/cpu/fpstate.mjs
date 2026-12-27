@@ -4,9 +4,9 @@
 // MIT, clean room: written from the public Intel/AMD manuals (Intel SDM vol. 2 CMPPS/CMPSD, FXSAVE table 3-53).
 
 import { XMM } from './consts.mjs?v=2';
-import { iAddr, mset, xget, xset } from './interp.mjs?v=12';
+import { iAddr, mset, xget, xset } from './interp.mjs?v=13';
 import { lin } from './machine.mjs?v=2';
-import { fxrstorX87, fxsaveX87 } from './x87.mjs?v=9';
+import { fxrstorX87, fxsaveX87 } from './x87.mjs?v=10';
 
 export const MXCSR = 200; // q[25] of the CPU state (jit/region.mjs JCOUNT is q[24])
 // MXCSR is kept XOR its reset value 0x1f80 (all exceptions masked, round to nearest): loadElf zeroes the CPU state at
