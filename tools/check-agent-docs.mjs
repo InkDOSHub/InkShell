@@ -48,7 +48,7 @@ for (const f of ENTRY.filter(exists)) {
         let p = m[1].replace(/\/\*\*$/, '/');
         if (!PATHLIKE.test(p) || p.includes('<') || /^(ITEM|path$)/.test(path.basename(p))) continue;
         if (exists(p)) continue;
-        const pending = /once merged|until then|\(#\d+|PR #\d+|\| #\d+ \||\(this branch\)/i.test(line);
+        const pending = /once merged|until then|\(#\d+|PR #\d+|\| #\d+ \||\(this branch\)|\(branch `[^`]+`/i.test(line);
         (pending ? notes : errors).push(
           `${f}:${i + 1} \`${p}\` does not exist${pending ? ' (marked as pending a PR)' : ''}`,
         );

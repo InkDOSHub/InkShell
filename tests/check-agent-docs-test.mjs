@@ -81,6 +81,16 @@ const cases = [
     0,
   ],
   [
+    'file on a named branch is only a note',
+    (w) =>
+      w(
+        'docs/STATE.md',
+        goodState([row('B', 'x', ['tests/new.mjs'])]).replace('| #1 |', '| (branch `claude/x-1`, no PR yet) |'),
+      ),
+    /NOTE docs\/STATE\.md:\d+ `tests\/new\.mjs` does not exist \(marked as pending a PR\)/,
+    0,
+  ],
+  [
     'new brief without done-when',
     (w) => w('docs/briefs/NEW.md', goodBrief.replace('## Done when\nn\n', '')),
     /FAIL docs\/briefs\/NEW\.md: missing a "## Done when" section/,

@@ -77,7 +77,7 @@ showed "12/12" without its place; now `[Node, container]`, and it says no CI run
 ## Resume
 1. `git show origin/main:ROADMAP.md | grep ^CONTROLE:` (PARAR = stop).
 2. `git fetch origin claude/agent-ops-1798390353 && git checkout FETCH_HEAD`
-3. `node tests/check-agent-docs-test.mjs` (expect 17/17) and `node tools/check-agent-docs.mjs` (expect RESULT OK, 2 warnings:
+3. `node tests/check-agent-docs-test.mjs` (expect 18/18) and `node tools/check-agent-docs.mjs` (expect RESULT OK, 2 warnings:
    old briefs without template sections, `tests/mem-reload.mjs` shared by #859 and #1031).
 4. Done: inventory, entry contract, STATE, brief template and STATUS, agent record, checks, fresh agents E1, H1, E2.
 5. Next: open the PR for review, without merging. After owner review: a CI job for the check (`.github/` needs the owner),
