@@ -428,7 +428,8 @@ class Conversion {
     this.kick = this.kick.bind(this);
     this.sw = this.sh = this.w = this.h = 0; // picture size: of the input, of the output
     this.frames = this.wrote = this.outBytes = this.acount = 0;
-    this.encoder = this.ecfg = this.vt = this.cv = this.cx = this.yuv = null;
+    this.encoder = this.ecfg = this.vt = this.cv = this.cx = this.yuv = this.direct = undefined;
+    this.probing = false;
     this.ecodec = '';
   }
 
@@ -474,11 +475,11 @@ class Conversion {
         this.encoded.push(ch);
         if (m && m.decoderConfig && !this.ecfg) this.ecfg = m.decoderConfig;
       },
-      error: (x) => this.stop(x),
+      error: (x) => (this.probing ? (this.probeFail = x) : this.stop(x)),
     });
     this.encoder.configure(cfg);
     if (this.encoder.ondequeue !== undefined) this.encoder.ondequeue = this.kick;
-    if (this.mux) this.vt = this.mux.track('vide', 90000, w, h);
+    if (this.mux && !this.vt) this.vt = this.mux.track('vide', 90000, w, h);
   }
 
   /** The first picture tells the size: what waited for it starts here. */
@@ -505,11 +506,40 @@ class Conversion {
     return new VideoFrame(this.cv, init);
   }
 
+  /**
+   * WEBCODECS-ROUTE 3e: a resize for the encoder is done by the encoder itself (WebCodecs: it scales a frame whose size
+   * differs from its configured one), in YUV, keeping the source's colour. The canvas path (YUV -> RGB -> YUV) changed the
+   * colour (CI 27/12: WebKit darker Y -2.7 / redder V +1.5; Chromium tagged the file full range). Tried on the first
+   * picture; a browser that refuses it gets a new encoder and the canvas, as before.
+   */
+  async encoderScales(f, key) {
+    this.probing = true;
+    this.probeFail = null;
+    try {
+      this.encoder.encode(f, key);
+      await this.encoder.flush();
+    } catch (x) {
+      this.probeFail = this.probeFail || x;
+    }
+    this.probing = false;
+    if (!this.probeFail && this.encoded.length) return true;
+    this.encoded.length = 0;
+    this.ecfg = null;
+    if (this.encoder.state !== 'closed') this.encoder.close();
+    await this.startEncoder();
+    return false;
+  }
+
   async takePicture(f) {
     if (!this.w) await this.begin(f);
     this.frames++;
-    const g = this.w !== this.sw || this.h !== this.sh ? this.scaled(f) : f;
-    if (this.opt.trans) this.encoder.encode(g, { keyFrame: this.frames % Math.max(1, Math.round(this.fps * 2)) === 1 });
+    const key = { keyFrame: this.frames % Math.max(1, Math.round(this.fps * 2)) === 1 };
+    const resize = this.w !== this.sw || this.h !== this.sh;
+    if (this.opt.trans && resize && this.direct === undefined) this.direct = await this.encoderScales(f, key);
+    else if (this.opt.trans && resize && this.direct) this.encoder.encode(f, key);
+    if (this.opt.trans && resize && this.direct) return f.close();
+    const g = resize ? this.scaled(f) : f;
+    if (this.opt.trans) this.encoder.encode(g, key);
     else if (this.ofd >= 0) {
       this.yuv = await i420(g, this.w, this.h, this.yuv);
       this.io.write(this.ofd, enc.encode('FRAME\n'));
