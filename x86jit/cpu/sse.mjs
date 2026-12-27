@@ -68,6 +68,27 @@ export function sse(m, I) {
       xset(m, I.d, v);
       return;
     }
+    case 'movddup':
+    case 'movsldup':
+    case 'movshdup': {
+      let src;
+      if (I.s.k === 'm') {
+        const a = lin(iAddr(m, I.s));
+        src = m.u8.slice(a, a + (I.op === 'movddup' ? 8 : 16));
+      } else src = xget(m, I.s);
+      const v = new Uint8Array(16);
+      if (I.op === 'movddup') {
+        v.set(src.subarray(0, 8), 0);
+        v.set(src.subarray(0, 8), 8);
+      } else
+        for (const q of [0, 8]) {
+          const o = q + (I.op === 'movsldup' ? 0 : 4);
+          v.set(src.subarray(o, o + 4), q);
+          v.set(src.subarray(o, o + 4), q + 4);
+        }
+      xset(m, I.d, v);
+      return;
+    }
     case 'movhlps':
     case 'movlhps': {
       const v = xget(m, I.d),
