@@ -206,7 +206,10 @@ else {
     ['/tmp/exec-x86', 'x86jit/tests/bin/exec-x86'],
     ['/tmp/fork-x86', 'x86jit/tests/bin/fork-x86'],
     ['/tmp/threads-x86', 'x86jit/tests/bin/threads-x86'],
+    ['/tmp/wait-x86', 'x86jit/tests/bin/wait-x86'],
+    ...(process.env.X86_BB ? [['/tmp/bb', process.env.X86_BB]] : []), // X86-SIGCHLD: busybox 1.35.0 static musl (x86-m3.yml)
   ];
+  if (!process.env.X86_BB) fails.push('X86_BB is not set: the static x86-64 busybox for the `wait` rows');
   for (const [name, f] of put)
     await p.evaluate(
       ([name, b64]) => {
@@ -241,6 +244,33 @@ else {
   check('M5b: fork in a fork (grandchild)', fk, /grandchild: exit 13/);
   check('M5b: 20 forks in a row', fk, /loop: 20\/20/);
   check('M5b: cap of 8 live forks, then EAGAIN', fk, /cap: 8 forked, 2 EAGAIN\s*\nC=0/);
+  // X86-SIGCHLD: ash's `wait` sleeps in rt_sigsuspend until its SIGCHLD handler ran (main: spun on ENOSYS for ever)
+  const wt = await sh('timeout 90 x86run /tmp/wait-x86; echo C=$?', 120000);
+  check('SIGCHLD: sigaction + sigsuspend, one child', wt, /one: same pid yes, exit 0, handler ran yes/);
+  check('SIGCHLD: exit 7 + siginfo', wt, /seven: same pid yes, exit 7, siginfo pid ok code 1 status 7/);
+  check(
+    'SIGCHLD: 3 children, waitpid(pid), none left',
+    wt,
+    /three: 3 reaped, exit codes sum 6\s*\npid: b ok exit 5, a ok exit 4\s*\nnone left: -1 errno ECHILD\s*\nC=0/,
+  );
+  // the owner's iPad lines, with busybox sh run by x86run (its children are x86 busybox too)
+  const bb = (c) => sh(`timeout 90 x86run /tmp/bb sh -c '${c}'; echo C=$?`, 120000);
+  check(
+    'busybox sh: cmd > f & wait',
+    await bb('/tmp/bb echo CHILD_START > /tmp/w.txt & wait; echo WAIT_FINISHED; /tmp/bb cat /tmp/w.txt'),
+    /\nWAIT_FINISHED\s*\nCHILD_START\s*\nC=0/,
+  );
+  check('busybox sh: true & wait $!', await bb('/tmp/bb true & wait $!; echo WAITPID=$?'), /\nWAITPID=0\s*\nC=0/);
+  check(
+    'busybox sh: exit 3 & wait $! = 3',
+    await bb('/tmp/bb sh -c "exit 3" & wait $!; echo CODE=$?'),
+    /\nCODE=3\s*\nC=0/,
+  );
+  check(
+    'busybox sh: 3 jobs & wait',
+    await bb('for i in 1 2 3; do /tmp/bb true & done; wait; echo THREE_DONE'),
+    /\nTHREE_DONE\s*\nC=0/,
+  );
   // X86-THREADS: pthreads as green threads in the program's own Worker; a deadlock ends with one line, not a hang
   const th = await sh('x86run /tmp/threads-x86; echo C=$?', 300000);
   check(

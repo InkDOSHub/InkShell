@@ -4,7 +4,7 @@
 
 import { M64 } from '../cpu/consts.mjs?v=2';
 import { rflags } from '../cpu/flags.mjs?v=2';
-import { mget, mset } from '../cpu/interp.mjs?v=9';
+import { mget, mset } from '../cpu/interp.mjs?v=10';
 import { lin, page } from '../cpu/machine.mjs?v=2';
 import {
   cstr,
@@ -21,7 +21,8 @@ import {
   truncate,
   writeStat,
 } from './files.mjs?v=3';
-import { threadSys } from './threads.mjs?v=8';
+import { sigaction, sigreturn } from './signals.mjs?v=1';
+import { threadSys } from './threads.mjs?v=9';
 
 export function mmapAlloc(m, len) {
   const at = (m.mmapTop - page(len)) & ~4095n;
@@ -450,10 +451,12 @@ function sysBody4b(m, nr, a0, a1, a2, a3, ret, fd) {
 function sysBody5(m, nr, a0, a1, a2, a3, ret, fd) {
   const q = m.q;
   switch (nr) {
-    case 13: {
-      if (a2) m.u8.fill(0, lin(a2), lin(a2) + 32);
-      return ret(0);
-    } // rt_sigaction
+    case 13:
+      return ret(sigaction(m, Number(a0), a1, a2)); // rt_sigaction (X86-SIGCHLD: os/signals.mjs)
+    case 15: {
+      const r = sigreturn(m); // rt_sigreturn
+      return r === 'ok' ? r : ret(r);
+    }
     case 14: {
       if (a2) m.u8.fill(0, lin(a2), lin(a2) + 8);
       return ret(0);
