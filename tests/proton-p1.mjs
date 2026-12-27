@@ -128,7 +128,7 @@ const installed = /C=0\b/.test(inst || '');
 row(
   'x86setup + apk add wine into /data/x86',
   installed
-    ? `yes, ${((Date.now() - s1) / 1000).toFixed(0)} s, ${(inst || '').match(/MB=(\d+)/)?.[1]} MB`
+    ? `yes (try ${tries} of 3), ${((Date.now() - s1) / 1000).toFixed(0)} s, ${(inst || '').match(/MB=(\d+)/)?.[1]} MB`
     : `NO: ${one(inst)}`,
 );
 // one way of running wine64: time, exit, last lines, the most wine processes seen at once (ps every 2 s)
