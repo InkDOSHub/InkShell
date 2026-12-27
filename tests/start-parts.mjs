@@ -314,10 +314,22 @@ async function tabs(ctx) {
   await guest(first, 'echo one > /root/first; sync');
   await first.waitForTimeout(1500);
   check(!WARN.test(await screen(first)), 'tabs: the first tab gets no warning');
+  // SEC-PERSIST2: the Disk indicator keeps a mark while /data is in memory (app/notices.js diskMark, every 2 s)
+  const MARK = () => {
+    const b = document.querySelector('#ukbar [data-k=disk]');
+    return !!b && b.classList.contains('disk-mem');
+  };
+  const marked = (p) =>
+    p
+      .waitForFunction(MARK, null, { timeout: 8000 })
+      .then(() => true)
+      .catch(() => false);
+  check(!(await first.evaluate(MARK)), 'tabs: the first tab has no "not saved" mark on Disk');
   const second = await newPage(ctx);
   await open(second, '');
   await booted(second);
   check(WARN.test(await screen(second)), 'tabs: the second tab says that its changes are not saved');
+  check(await marked(second), 'tabs: the second tab keeps a "not saved" mark on Disk');
   // WebKit keeps the disk in OPFS, which has no in-memory copy mode (openDisks in uk-disk.js): the second tab starts empty
   const seen = await guest(second, 'cat /root/first 2>/dev/null || echo none');
   if (WK) check(seen === 'none', `tabs: the second tab starts with a fresh disk (${seen})`);

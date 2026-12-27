@@ -106,6 +106,20 @@ body {
   border-radius: 50%;
   background: #e0a030;
 } /* QUIET-NOTICES: export reminder */
+.disk-mem {
+  position: relative;
+  color: #ffd60a !important;
+}
+.disk-mem::after {
+  content: "!";
+  position: absolute;
+  top: 0;
+  right: 1px;
+  font:
+    bold 10px system-ui,
+    sans-serif;
+  color: #ffd60a;
+} /* SEC-PERSIST2: /data in memory, changes NOT saved */
 .dot {
   display: inline-block;
   width: 7px;

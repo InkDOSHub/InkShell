@@ -8,9 +8,42 @@
 /* ---- Save changes (B3): a mount without a real bridge keeps the guest's changes in an overlay (mnt-fs.js);
    this lists them and sends them out: Share sheet where the browser has it, else a download (one file or a .tar) ---- */
 const overlays = () => (window.__uk && window.__uk.overlays) || {};
+/* SEC-PERSIST: when this browser's storage fails, an overlay keeps the changes only in memory (mnt-store.js): lost when the
+   tab closes. One yellow line when it starts, a mark on the Save changes button while it lasts (the store tries again), and
+   one line when a confirmed write to the browser's storage took every change back. */
+const SAVE_TEXT = 'Save changes of mounted folders';
+const unsafe = new Set(); // roots whose changes live only in memory now
+function watchStorage(b) {
+  const all = overlays();
+  for (const root of unsafe) if (!all[root]) unsafe.delete(root); // unmounted or erased
+  for (const [root, fs] of Object.entries(all)) {
+    const mem = !!fs.storage && fs.storage() === 'memory';
+    if (mem && !unsafe.has(root)) {
+      unsafe.add(root);
+      term.write(
+        '\r\n\x1b[33m[' +
+          root +
+          ': browser storage failed (full or unavailable). Changes are only in memory and are LOST when ' +
+          'this tab closes. Use Save changes to keep them.]\x1b[0m\r\n',
+      );
+    } else if (!mem && unsafe.delete(root))
+      term.write('\r\n\x1b[2m[' + root + ': changes are stored in this browser again]\x1b[0m\r\n');
+    if (mem && fs.retry) fs.retry().catch(() => {}); // at most once per 15 s inside the store
+  }
+  if (!b) return;
+  const bad = unsafe.size > 0,
+    text = bad ? '⚠ Save changes: NOT kept in this browser' : SAVE_TEXT;
+  if (b.textContent === text) return;
+  b.textContent = text;
+  b.style.color = bad ? '#ffd60a' : '';
+  b.title = bad
+    ? 'Browser storage failed: changes of ' + [...unsafe].join(', ') + ' are only in memory until it works again'
+    : '';
+}
 const refreshSave = () => {
   const b = $('msave');
   if (b) b.hidden = !Object.keys(overlays()).length;
+  watchStorage(b);
 };
 setInterval(refreshSave, 2000);
 function tarOf(items) {

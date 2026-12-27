@@ -27,11 +27,12 @@ import {
   checkSwapDisk,
   removeSwapOnLeaving,
   clearMovedIdb,
-} from './uk-disk.js?v=16';
+  dataInMemory,
+} from './uk-disk.js?v=17';
 import { PATH, noSupport, TESTPAGE, pageYields, GFXTEST, mirrorFetch, UK_VERSION } from './uk-env.js?v=9';
-import { mountFolder, fileJob } from './uk-files.js?v=11';
+import { mountFolder, fileJob } from './uk-files.js?v=12';
 import { rememberGraphics, shaderErrors, watchPipelines, setUpVulkan, startWindows } from './uk-graphics.js?v=17';
-import { findDistro, bootKernel } from './uk-kernel.js?v=17';
+import { findDistro, bootKernel } from './uk-kernel.js?v=18';
 import { makeStepProf, startGcProbe, chooseTailCalls, hostMemory, putGfxtest } from './uk-measure.js?v=10';
 import { storeSend, storeDo, setUpPrograms, keptModules, keepFiles, storePump } from './uk-programs.js?v=54';
 import { askTokenEarly, chooseRelay } from './uk-relay.js?v=4';
@@ -517,12 +518,13 @@ function restartInMemory(host, why) {
   if (host.memData || host.dead || !host.vm || !host.lock || host.lock.mode !== 'persistent' || !host.startMsg)
     return false;
   host.memData = true;
-  host.info.diskMode = 'memory';
+  dataInMemory(host, 'the saved disk failed; restarted in memory');
+  const warn = (t) => host.out('\x1b[33m' + t + '\x1b[0m\r\n'); // SEC-PERSIST2: yellow like TAB-WARN and DISK-SAFE
   let tag = null;
   try {
     tag = localStorage.getItem('uk-disk-engine');
   } catch (e) {}
-  host.dim(
+  warn(
     '[' +
       why +
       (tag === UK_VERSION
@@ -530,7 +532,7 @@ function restartInMemory(host, why) {
         : ' (this disk was saved by ' + (tag ? 'unkernel ' + tag : 'unkernel 0.2.0 or older') + ')') +
       ']',
   );
-  host.dim(
+  warn(
     '[Restarting Linux with /data as a copy in memory: the WebAssembly catalog works, but changes in this tab ' +
       'are NOT saved. Your saved disk is left as it was. If this repeats: Files window to copy your files out, then Settings, Erase, to reset the disk.]',
   );
@@ -582,4 +584,4 @@ function diskError(host, i, e) {
 
 // what app.js and the tests take from here
 export { relayFromQuery, pickRelay, relayWithToken, tokenizeRelays, relayLabel } from './uk-relay.js?v=4';
-export { swapFailNotice, dataLostNotice } from './uk-disk.js?v=16';
+export { swapFailNotice, dataLostNotice } from './uk-disk.js?v=17';
