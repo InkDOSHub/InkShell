@@ -97,3 +97,21 @@ step 1, uptime, MemTotal/MemAvailable/Swap, load, OOM lines in dmesg, process co
 Read against: owner's iPad fresh 730 / 650 / 670 ms (build 551) and aged 3500 ms; CI aged/fresh 0.94x / 1.01x.
 Limits: no iPhone fresh baseline from the same session (the window must not be disturbed); this ages by idle time only,
 while the iPad's slowdown came after hours of use, and the CI test found that idle age alone added nothing.
+
+## iPhone rest test (owner, 27/12): result
+The rest session did not survive: Safari closed the tab while it was away (the new page said "The browser closed this tab
+last time", then "This tab was in the background for 25 min"). So no aged number came from it. The collection ran on the
+new session (Linux 2337 ms to the prompt), uptime 2 min [iPhone]:
+| measure | [iPhone] fresh, 27/12 | [iPad] fresh 26/12 (b551) | [iPad] aged (before) | CI aged / fresh |
+|---|---|---|---|---|
+| `logs` ms (smaller is better) | 650 / 610 / 590 | 730 / 650 / 670 | 3500 | 0.94x Chromium, 1.01x WebKit |
+| MemAvailable | 898536 of 1021484 kB | 1634680 kB | | |
+| swap free / total | 8900368 / 8900368 kB | | | |
+| load, OOM lines, processes | 0.00, 0, 36 | | | |
+Read: a fresh iPhone page is as fast as the fresh iPad (no regression there). The aged slowdown is still not reproduced
+anywhere: not in CI (both browsers, 4000 programs) and not measured on a device since 26/12, because the only aged
+session tried was closed by Safari. Per the owner (27/12: this is the last investigation step), step 1 closes here:
+"not reproduced; device aged data not obtained". Reopen only if a user or the owner sees `logs` slow after hours again,
+with the same paste (brief above).
+Stability note (fact, not a new item): a page with 1 GB Linux RAM left in the background long enough is closed by iPhone
+Safari (README "If the tab reloads by itself"); files, history and the folder came back as designed.
