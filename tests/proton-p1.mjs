@@ -99,7 +99,8 @@ const row = (name, value) => {
 };
 row('page booted to a prompt', booted ? `yes (${((Date.now() - t0) / 1000).toFixed(0)} s)` : 'NO');
 const probe = await sh(
-  'echo U=$(id -u); df -m /data /tmp 2>&1 | tail -2; free -m | head -2; echo Q=$(command -v qemu-x86_64); ls /etc/kw-qemu 2>&1 | head -3',
+  'echo U=$(id -u); df -m /data /tmp 2>&1 | tail -2; free -m | head -2; ls -la /etc/kw-qemu 2>&1 | head -4; ' +
+    'ls /proc/sys/fs/binfmt_misc 2>&1 | tr "\\n" " "',
   60000,
 );
 console.log('guest:', one(probe));
@@ -131,19 +132,20 @@ const runWine = async (name, prefix, cmd, ms) => {
       `[ $c -gt $n ] && n=$c && echo $n > /tmp/${prefix}.max; sleep 2; done) & ` +
       `t=$(date +%s); env ${env} timeout ${Math.floor(ms / 1000) - 60} ${cmd} > /tmp/${prefix}.log 2>&1; ` +
       `echo C=$? S=$(( $(date +%s) - t )); touch /tmp/${prefix}.done; sleep 3; echo MAXP=$(cat /tmp/${prefix}.max 2>/dev/null || echo 0); ` +
-      `echo PFX=$(du -sm /data/${prefix} 2>/dev/null | cut -f1); tail -12 /tmp/${prefix}.log`,
+      `echo PFX=$(du -sm /data/${prefix} 2>/dev/null | cut -f1); echo LOG""START; tail -12 /tmp/${prefix}.log`,
     ms,
   );
   const c = (s || '').match(/C=(\d+) S=(\d+)/);
-  const ok = /hello-p1/.test((s || '').split(/C=\d+ S=/)[1] || '');
+  const ok = /hello-p1/.test((s || '').split('LOGSTART')[1] || '');
   row(`${name}: wine64 cmd /c echo`, `${ok ? 'OK' : 'stopped'}, exit ${c?.[1] ?? '?'}, ${c?.[2] ?? '?'} s`);
   row(`${name}: most wine processes at once (ps every 2 s)`, (s || '').match(/MAXP=(\d+)/)?.[1] ?? '?');
   row(`${name}: prefix written, MB`, (s || '').match(/PFX=(\d*)/)?.[1] || '0');
-  row(`${name}: last lines`, one((s || '').split(/PFX=\d*/)[1]));
+  row(`${name}: last lines`, one((s || '').split('LOGSTART')[1]?.split(/m\d+-END/)[0]));
   await sh(`pkill -f wineserver; pkill -f wine; ${S}rm -rf /data/${prefix} /tmp/${prefix}.*`, 120000);
 };
 if (installed) {
-  await runWine('qemu-x86_64', 'pfxq', `qemu-x86_64 -L ${R} ${R}/usr/bin/wine64 cmd /c echo hello-p1`, 1500000);
+  // the page's default x86 path: the kernel's binfmt_misc hands an x86-64 ELF to qemu (QEMU_LD_PREFIX = the sysroot)
+  await runWine('qemu-x86_64 (binfmt)', 'pfxq', `${R}/usr/bin/wine64 cmd /c echo hello-p1`, 1500000);
   await runWine('x86run (x86jit)', 'pfxx', `x86run ${R}/usr/bin/wine64 cmd /c echo hello-p1`, 1500000);
 }
 const mem = await sh('free -m | head -2', 60000);
