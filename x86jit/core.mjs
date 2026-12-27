@@ -7,7 +7,7 @@ import { RNAMES } from './cpu/consts.mjs?v=2';
 import { rflags } from './cpu/flags.mjs?v=2';
 import { getIns, interpBlock } from './cpu/interp.mjs?v=12';
 import { jitable, setM1Only } from './jit/ops.mjs?v=1';
-import { compileRegion, setCountJit } from './jit/region.mjs?v=11';
+import { compileRegion, setCountJit } from './jit/region.mjs?v=12';
 import { doSyscall, sayErr } from './os/syscalls.mjs?v=11';
 import { preempt } from './os/threads.mjs?v=10';
 export { exportFiles } from './os/files.mjs?v=3';
@@ -20,7 +20,7 @@ export { resetCaches, interpBlock } from './cpu/interp.mjs?v=12';
 export { doSyscall } from './os/syscalls.mjs?v=11';
 export { rflags, flagsOf } from './cpu/flags.mjs?v=2';
 export { setM1Only, jitable } from './jit/ops.mjs?v=1';
-export { PROF_AT, PROF_N, jitProfile, JCOUNT, setCountJit, compileRegion } from './jit/region.mjs?v=11';
+export { PROF_AT, PROF_N, jitProfile, JCOUNT, setCountJit, compileRegion } from './jit/region.mjs?v=12';
 
 // ---------------------------------------------------------------- driver
 // mode: 'interp' | 'jit'. When a block is entered HOT times, the not-yet-compiled blocks seen at least twice
