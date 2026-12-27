@@ -4,7 +4,7 @@
 // MIT, clean room: written from the public Intel/AMD manuals (Intel SDM vol. 2 CMPPS/CMPSD, FXSAVE table 3-53).
 
 import { XMM } from './consts.mjs?v=2';
-import { iAddr, mset, xget, xset } from './interp.mjs?v=12';
+import { iAddr, mset, xget, xset } from './interp.mjs?v=13';
 import { lin } from './machine.mjs?v=2';
 import { fxrstorX87, fxsaveX87 } from './x87.mjs?v=9';
 

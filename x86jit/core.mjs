@@ -5,7 +5,7 @@
 
 import { RNAMES } from './cpu/consts.mjs?v=2';
 import { rflags } from './cpu/flags.mjs?v=2';
-import { getIns, interpBlock } from './cpu/interp.mjs?v=12';
+import { getIns, interpBlock } from './cpu/interp.mjs?v=13';
 import { jitable, setM1Only } from './jit/ops.mjs?v=1';
 import { compileRegion, setCountJit } from './jit/region.mjs?v=12';
 import { doSyscall, sayErr } from './os/syscalls.mjs?v=13';
@@ -16,7 +16,7 @@ export { BASE } from './cpu/consts.mjs?v=2';
 export { makeMachine } from './cpu/machine.mjs?v=2';
 export { loadElf, elfInterp } from './cpu/elf.mjs?v=12';
 export { decode } from './cpu/decode.mjs?v=6';
-export { resetCaches, interpBlock } from './cpu/interp.mjs?v=12';
+export { resetCaches, interpBlock } from './cpu/interp.mjs?v=13';
 export { doSyscall } from './os/syscalls.mjs?v=13';
 export { rflags, flagsOf } from './cpu/flags.mjs?v=2';
 export { setM1Only, jitable } from './jit/ops.mjs?v=1';
