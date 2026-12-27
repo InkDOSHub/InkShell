@@ -140,3 +140,16 @@ What CI adds to the findings above:
 Result of 3b: the bar is met in Chromium and not in WebKit (colour shift). term-video now fails on WebKit until the colour
 path is fixed: that is the test doing its job, not a flaky step. Next (owner's approval, product change): 3e = keep the
 source's colour through the scale path (and its tags), then the same test; 3a (iPad) stays the device check.
+
+### Where the colour changes (code read, 27/12; no run)
+`inkvideo.js` `scaled()` (lines ~496-506): every `--scale`/`--fit` frame is drawn on an `OffscreenCanvas` 2D context and a
+new `VideoFrame` is made from the canvas. That frame is RGB(A) in the canvas colour space (sRGB), so the encoder converts
+RGB back to YUV with its own choice of matrix and range: Chromium tags the result sRGB / full range / BT.709 (finding 3),
+WebKit's conversion pair does not round-trip (finding 5). The decoder's YUV -> RGB also has to guess the matrix of an
+untagged source. This matches all three colour findings; it is still a reading, the 3e PR must show it with the test.
+Candidate 3e designs, to compare with the same term-video run:
+- a) scale in YUV, without RGB: `VideoFrame.copyTo` the I420 planes, scale them (bilinear, in the Worker), a new I420
+  `VideoFrame` with the source's `colorSpace`. Keeps colour exactly; costs CPU (to measure against today's fps).
+- b) keep the canvas, give the encoder an explicit `colorSpace` matching the source (or BT.709 limited range for HD),
+  and write the tags. Cheaper; may not fix WebKit's shift.
+Pass = the 3b bar on both browsers, and speed still >= 1.5x ffmpeg.
