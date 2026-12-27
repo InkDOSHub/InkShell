@@ -4,7 +4,7 @@
 
 import { M64 } from '../cpu/consts.mjs?v=2';
 import { rflags } from '../cpu/flags.mjs?v=2';
-import { mget, mset } from '../cpu/interp.mjs?v=10';
+import { mget, mset } from '../cpu/interp.mjs?v=11';
 import { lin, page } from '../cpu/machine.mjs?v=2';
 import {
   cstr,
@@ -21,8 +21,8 @@ import {
   truncate,
   writeStat,
 } from './files.mjs?v=3';
-import { sigaction, sigreturn } from './signals.mjs?v=1';
-import { threadSys } from './threads.mjs?v=9';
+import { sigaction, sigreturn } from './signals.mjs?v=2';
+import { threadSys } from './threads.mjs?v=10';
 
 export function mmapAlloc(m, len) {
   const at = (m.mmapTop - page(len)) & ~4095n;
@@ -538,7 +538,7 @@ function perThread(m) {
 
 function sysBody6(m, nr, a0, a1, a2, a3, ret, fd) {
   // with m.remote (the page) files and fds are the guest Linux's: remote.mjs takes chdir; these stay unanswered there
-  if (m.remote && (nr === 81 || nr === 439 || nr === 73)) return ret(-E.ENOSYS);
+  if (m.remote && (nr === 81 || nr === 439 || nr === 73 || nr === 137 || nr === 138)) return ret(-E.ENOSYS);
   switch (nr) {
     case 80:
     case 81: {
@@ -582,6 +582,21 @@ function sysBody6(m, nr, a0, a1, a2, a3, ret, fd) {
         if (!(ss[1] & 2n) && ss[2] < 2048n) return ret(-E.ENOMEM);
         t.ss = ss[1] & 2n ? [0n, 2n, 0n] : ss;
       }
+      return ret(0);
+    }
+    case 137:
+    case 138: {
+      // statfs(path, buf), fstatfs(fd, buf) (X86-STATFS): a fixed ext4-like answer, 64 GB with 48 GB free, so programs
+      // that check free space (steamcmd wants 250 MB) go on; files written land in memory, not on the host disk
+      if (nr === 138 && fd > 2 && !m.fds.has(fd)) return ret(-E.EBADF);
+      const path = nr === 137 ? cstr(m, a0) : '.';
+      if (!path || (nr === 137 && !lookup(m, resolvePath(m, path)))) return ret(-E.ENOENT);
+      const b = lin(a1);
+      lin(a1 + 120n);
+      m.u8.fill(0, b, b + 120);
+      // type, bsize, blocks, bfree, bavail, files, ffree, fsid (2 ints), namelen, frsize, flags (ST_VALID | ST_RELATIME)
+      const v = [0xef53n, 4096n, 16n << 20n, 12n << 20n, 12n << 20n, 4n << 20n, 3n << 20n, 0n, 255n, 4096n, 0x420n];
+      v.forEach((x, i) => mset(m, a1 + BigInt(i * 8), 8, x));
       return ret(0);
     }
     case 157: {
