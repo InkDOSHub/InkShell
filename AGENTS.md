@@ -31,6 +31,22 @@ an auditor's review is not approval), production relay deploys, architecture cha
 policy changes, removing or relaxing a test or gate, deleting the owner's things, messages to outside people, access or
 network hosts. No secrets, tokens, cookies or the owner's name/e-mail in the repository or in evidence.
 
+## Production first (owner 27/12, standing)
+The goal is a better InkShell: function, speed, compatibility, stability. Organisation, docs and audits serve that, never
+replace it.
+1. Pick: `ROADMAP.md` + `docs/STATE.md` -> the next item you can do **without** an approval you do not have. Waiting
+   for the owner on one item = start another, independent one; never sit idle.
+2. Already known? Reuse runs, tests and numbers in STATE, the brief and `git log` before running anything. Enough evidence =
+   no new run.
+3. Small: one PR = one testable step. Independent steps may run in parallel (separate branches, no shared files).
+4. CI: only the item's workflow, once per code change. A docs-only push to a PR whose diff still matches a heavy workflow's
+   paths re-runs it: cancel that run (`gh api -X POST repos/OWNER/REPO/actions/runs/ID/cancel`).
+5. A failing test is a finding: report it, never lower the bar or skip the test to get green.
+6. A mistake that repeats becomes a script or a check, not a paragraph.
+7. One report per delivery (the delivery fields below); no second report on an unchanged question.
+Limits stay: no merge without the owner's approval for that PR; no important product behaviour change without the owner;
+no new agent unless the work is truly separate.
+
 ## The cycle (every task)
 | Step | Do | Where |
 |---|---|---|
