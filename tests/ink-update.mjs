@@ -28,7 +28,7 @@ const TYPES = {
 const CUR = +/app\.js\?v=(\d+)/.exec(fs.readFileSync('index.html', 'utf8'))[1],
   MIN = +/^const UPD_MIN = (\d+);/m.exec(fs.readFileSync('sw.js', 'utf8'))[1];
 // what the site serves: the page's app.js number, sw.js's UPD_MIN, a tail that makes sw.js another file, or down (503)
-const site = { page: CUR, min: MIN, swTail: '', down: false };
+const site = { page: CUR, min: MIN, swTail: '', down: false, wlTail: '' }; // wlTail: SEC-INVENTORY2, a new vendor/wland/engine.mjs
 let asked = 0, // requests of an update (x-ink-update header): Settings > Update, inkupdate, sw.js UPD_MIN
   askedPage = 0; // of them, the page itself (one per refresh)
 const srv = http
@@ -52,6 +52,7 @@ const srv = http
     let all = fs.readFileSync(f);
     if (/index\.html$/.test(f) && site.page !== CUR)
       all = Buffer.from(all.toString('utf8').replace(`app.js?v=${CUR}"`, `app.js?v=${site.page}"`));
+    if (/\/vendor\/wland\/engine\.mjs$/.test(f) && site.wlTail) all = Buffer.concat([all, Buffer.from(site.wlTail)]);
     if (/\/sw\.js$/.test(f))
       all = Buffer.from(
         all.toString('utf8').replace(/^const UPD_MIN = \d+;/m, `const UPD_MIN = ${site.min};`) + site.swTail,
@@ -208,6 +209,17 @@ try {
         k2b !== k2,
       (far || 'hang').match(/RC=\d+|ESC=\d+|OUT: inkupdate: [^\n]*/g)?.join('; ') || '',
     );
+    // SEC-INVENTORY2: a file without ?v= (wland's own imports) is kept by sw.js; a new copy on the site stays unseen until an update
+    const wl = () =>
+      p.evaluate(() =>
+        fetch('vendor/wland/engine.mjs')
+          .then((r) => r.text())
+          .then((t) => t.slice(-40))
+          .catch((e) => 'ERR ' + e.message),
+      );
+    await wl();
+    site.wlTail = '\n// SEC-INVENTORY2 new copy\n';
+    const wlBefore = await wl();
     site.page = CUR + 1;
     await p.reload({ timeout: 60000 });
     const r0 = await booted(CUR);
@@ -242,6 +254,13 @@ try {
     await p.reload({ timeout: 60000 });
     const r1 = await booted(CUR + 1);
     check(`the installed copy is build ${CUR + 1} now (a reload, the site on ${CUR})`, r1 !== 'none', `${r1} s`);
+    const wlAfter = await wl();
+    check(
+      'SEC-INVENTORY2: a file without ?v= (vendor/wland/engine.mjs) is old before the update and new after it',
+      !wlBefore.includes('SEC-INVENTORY2') && wlAfter.includes('SEC-INVENTORY2'),
+      `before: ${wlBefore.includes('SEC-INVENTORY2') ? 'new' : 'old (kept copy)'}; after: ${wlAfter.includes('SEC-INVENTORY2') ? 'new' : 'old'}`,
+    );
+    site.wlTail = '';
     await end();
   }
   // ---- part 2: sw.js UPD_MIN

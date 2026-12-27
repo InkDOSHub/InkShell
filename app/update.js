@@ -132,6 +132,14 @@ async function updRun(say, same = true) {
     if (/\.m?js\?/.test(u)) grab(await resp.clone().text(), u);
     if (!hit) got.set(u, resp);
   }
+  // SEC-INVENTORY2: a script or style kept without a version (sw.js fresh(): cache-first until an update) is fetched anew here,
+  // or it would stay old for good: vendor/wland's own imports (client.mjs?v= imports ./engine.mjs), hub/catppuccin.css
+  for (const k of await c.keys()) {
+    const old = new URL(k.url);
+    if (old.origin !== location.origin || old.search || !/\.(m?js|css)$/.test(old.pathname)) continue;
+    const resp = await updFetch(old.href).catch(() => null); // offline or gone: the kept copy stays
+    if (resp) got.set(old.href, resp);
+  }
   for (const [u, resp] of got) await c.put(u, resp);
   await c.put(
     new URL(location.pathname, location.origin).href,
