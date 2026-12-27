@@ -44,8 +44,13 @@ replace it.
 5. A failing test is a finding: report it, never lower the bar or skip the test to get green.
 6. A mistake that repeats becomes a script or a check, not a paragraph.
 7. One report per delivery (the delivery fields below); no second report on an unchanged question.
+Ask the owner only for: behaviour or architecture changes not in `ROADMAP.md`; irreversible or high-impact decisions;
+external integrations, permissions or costs; merging each PR. Not for a test, a diagnosis, an internal fix or an approved
+item (owner 27/12, "autonomia contínua"). Blocked = write it in `docs/STATE.md` and take the next independent item at once.
+Report only with relevant deliveries or a needed decision, several tasks in one report: produced, test results, PRs,
+real blocks, next deliveries.
 Limits stay: no merge without the owner's approval for that PR; no important product behaviour change without the owner;
-no new agent unless the work is truly separate.
+never lower a quality bar or hide a failure; no new agent unless the work is truly separate.
 
 ## The cycle (every task)
 | Step | Do | Where |
