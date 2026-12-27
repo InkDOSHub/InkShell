@@ -590,6 +590,188 @@ for (const [ins, eqPre] of [
 // (no entropy yet), so retry until it succeeds
 for (const r of ['rax', 'eax', 'ax'])
   for (const op of ['rdrand', 'rdseed']) add(`3:\n  ${op} ${r}\n  jnc 3b\n  mov rax, 0`, F_ALL, { n: 2 });
+// X86-SWEEP (cpu/ssex.mjs): packed float, the rest of SSE2 integer, SSE3, SSSE3, SSE4.1, pcmpgtq, crc32, popcnt. Raw bit
+// patterns (NaN, -0, denormals) and integer-made values; the ops that read xmm0 as a mask write xmm1. Appended last.
+const PD = [
+    'cvtsi2sd xmm0, rax',
+    'cvtsi2sd xmm2, rbx',
+    'unpcklpd xmm0, xmm2',
+    'cvtsi2sd xmm1, rcx',
+    'cvtsi2sd xmm2, rdx',
+    'unpcklpd xmm1, xmm2',
+  ].join('\n  '),
+  PS = [
+    'cvtsi2ss xmm0, eax',
+    'cvtsi2ss xmm2, ebx',
+    'unpcklps xmm0, xmm2',
+    'cvtsi2ss xmm1, ecx',
+    'cvtsi2ss xmm2, edx',
+    'unpcklps xmm1, xmm2',
+    'movlhps xmm0, xmm1',
+    'movlhps xmm1, xmm0',
+  ].join('\n  '),
+  // xmm0 / 4 in every lane: quarters, so the rounding cases see .25, .5 and .75
+  Q4 = (p) =>
+    p === PD
+      ? `${p}\n  mov r8d, 4\n  cvtsi2sd xmm2, r8d\n  unpcklpd xmm2, xmm2\n  divpd xmm0, xmm2`
+      : `${p}\n  mov r8d, 4\n  cvtsi2ss xmm2, r8d\n  shufps xmm2, xmm2, 0\n  divps xmm0, xmm2`;
+for (const k of ['add', 'sub', 'mul', 'div', 'min', 'max', 'sqrt']) {
+  add(`${k}pd xmm0, xmm1`, F_ALL, { pre: X, n: 4 });
+  add(`${k}pd xmm0, xmm1`, F_ALL, { pre: PD, n: 3 });
+  add(`${k}ps xmm0, xmm1`, F_ALL, { pre: X, n: 4 });
+  add(`${k}ps xmm0, xmm1`, F_ALL, { pre: PS, n: 3 });
+}
+add('addpd xmm0, xmmword ptr [r13]', F_ALL, { pre: X, n: 2 });
+for (const s of [
+  'cvtps2pd xmm0, xmm1',
+  'cvtps2pd xmm0, qword ptr [r13]',
+  'cvtpd2ps xmm0, xmm1',
+  'cvtdq2ps xmm0, xmm1',
+  'cvtdq2pd xmm0, xmm1',
+  'cvtdq2pd xmm0, qword ptr [r13]',
+  'cvtps2dq xmm0, xmm1',
+  'cvttps2dq xmm0, xmm1',
+  'cvtpd2dq xmm0, xmm1',
+  'cvttpd2dq xmm0, xmm1',
+  'haddpd xmm0, xmm1',
+  'hsubpd xmm0, xmm1',
+  'haddps xmm0, xmm1',
+  'hsubps xmm0, xmm1',
+  'addsubpd xmm0, xmm1',
+  'addsubps xmm0, xmm1',
+])
+  for (const pre of [X, s.includes('pd') && !s.startsWith('cvtpd') && !s.startsWith('cvttpd') ? PD : PS])
+    add(s, F_ALL, { pre, n: 3 });
+for (const s of ['cvtps2dq xmm0, xmm0', 'cvtpd2dq xmm0, xmm0', 'cvtpd2ps xmm0, xmm0'])
+  add(s, F_ALL, { pre: Q4(s.includes('pd') ? PD : PS), n: 4 });
+for (const s of ['cvtpd2dq xmm0, xmm0', 'cvtps2dq xmm0, xmm0'])
+  for (const rc of ['0x3f80', '0x5f80', '0x7f80'])
+    add(`${MX(rc)}\n  ${s}\n  ${MX('0x1f80')}`, F_ALL, { pre: Q4(s.includes('pd') ? PD : PS), n: 2 });
+for (const op of [
+  'pavgw',
+  'pmulhw',
+  'psubsb',
+  'psubsw',
+  'paddsb',
+  'paddsw',
+  'pminsw',
+  'pmaxsw',
+  'pmaddwd',
+  'psraw',
+  'psrad',
+  'pshufb',
+  'phaddw',
+  'phaddd',
+  'phaddsw',
+  'phsubw',
+  'phsubd',
+  'phsubsw',
+  'pmaddubsw',
+  'psignb',
+  'psignw',
+  'psignd',
+  'pmulhrsw',
+  'pabsb',
+  'pabsw',
+  'pabsd',
+  'pmuldq',
+  'pmulld',
+  'pcmpeqq',
+  'pcmpgtq',
+  'packusdw',
+  'pminsb',
+  'pminsd',
+  'pminuw',
+  'pminud',
+  'pmaxsb',
+  'pmaxsd',
+  'pmaxuw',
+  'pmaxud',
+  'phminposuw',
+  'pmovsxbw',
+  'pmovsxbd',
+  'pmovsxbq',
+  'pmovsxwd',
+  'pmovsxwq',
+  'pmovsxdq',
+  'pmovzxbw',
+  'pmovzxbd',
+  'pmovzxbq',
+  'pmovzxwd',
+  'pmovzxwq',
+  'pmovzxdq',
+])
+  add(`${op} xmm0, xmm1`, F_ALL, { pre: X, n: 5 });
+for (const s of [
+  'pmovzxbd xmm0, dword ptr [r13]',
+  'pmovsxwq xmm0, dword ptr [r13]',
+  'pmovzxbq xmm0, word ptr [r13]',
+  'pmovsxbw xmm0, qword ptr [r13]',
+  'pshufb xmm0, xmmword ptr [r13]',
+  'pmulld xmm0, xmmword ptr [r13]',
+  'lddqu xmm0, [r13]',
+  'movntdqa xmm0, [r13]',
+  'pblendvb xmm1, xmm2',
+  'blendvps xmm1, xmm2',
+  'blendvpd xmm1, xmm2',
+  'ptest xmm0, xmm1',
+  'ptest xmm0, xmm0',
+  'ptest xmm1, xmmword ptr [r13]',
+  'palignr xmm0, xmm1, 0',
+  'palignr xmm0, xmm1, 5',
+  'palignr xmm0, xmm1, 16',
+  'palignr xmm0, xmm1, 27',
+  'palignr xmm0, xmm1, 40',
+  'pblendw xmm0, xmm1, 0xa5',
+  'blendps xmm0, xmm1, 0x6',
+  'blendpd xmm0, xmm1, 0x2',
+  'mpsadbw xmm0, xmm1, 0x5',
+  'mpsadbw xmm0, xmm1, 0x2',
+  'insertps xmm0, xmm1, 0x9c',
+  'insertps xmm0, xmm1, 0x61',
+  'insertps xmm0, dword ptr [r13], 0x30',
+  'pextrb eax, xmm1, 5',
+  'pextrb byte ptr [r13], xmm1, 15',
+  'pextrw eax, xmm1, 6',
+  'pextrw word ptr [r13], xmm1, 3',
+  'pextrd eax, xmm1, 3',
+  'pextrd dword ptr [r13], xmm1, 1',
+  'pextrq rax, xmm1, 1',
+  'pextrq qword ptr [r13], xmm1, 0',
+  'extractps eax, xmm1, 2',
+  'pinsrb xmm0, ebx, 9',
+  'pinsrb xmm0, byte ptr [r13], 0',
+  'pinsrw xmm0, ecx, 7',
+  'pinsrw xmm0, word ptr [r13], 2',
+  'pinsrd xmm0, ebx, 1',
+  'pinsrd xmm0, dword ptr [r13], 3',
+  'pinsrq xmm0, rbx, 1',
+  'pinsrq xmm0, qword ptr [r13], 0',
+  'popcnt rax, rbx',
+  'popcnt eax, ebx',
+  'popcnt ax, bx',
+  'popcnt rax, qword ptr [r13]',
+  'crc32 eax, bl',
+  'crc32 eax, bx',
+  'crc32 eax, ebx',
+  'crc32 rax, rbx',
+  'crc32 eax, byte ptr [r13]',
+  'crc32 rax, qword ptr [r13]',
+])
+  add(s, F_ALL, { pre: X, n: 4 });
+for (const p of [PD, PS])
+  for (const k of ['p', 's'])
+    for (const imm of [0, 1, 2, 3, 4, 8, 9, 0xc]) {
+      const op = `round${k}${p === PD ? 'd' : 's'}`;
+      add(`${op} xmm1, xmm0, ${imm}`, F_ALL, { pre: Q4(p), n: 3 });
+      if (imm === 4) add(`${MX('0x5f80')}\n  ${op} xmm1, xmm0, ${imm}\n  ${MX('0x1f80')}`, F_ALL, { pre: Q4(p), n: 2 });
+    }
+add('roundsd xmm1, qword ptr [r13], 1', F_ALL, { pre: X, n: 3 });
+add('roundps xmm1, xmm0, 2', F_ALL, { pre: X, n: 4 });
+add('dpps xmm0, xmm1, 0xff', F_ALL, { pre: PS, n: 3 });
+add('dpps xmm0, xmm1, 0x73', F_ALL, { pre: PS, n: 3 });
+add('dppd xmm0, xmm1, 0x31', F_ALL, { pre: PD, n: 3 });
+add('dppd xmm0, xmm1, 0x22', F_ALL, { pre: PD, n: 3 });
 const hex = (v) => '0x' + v.toString(16);
 let s = `# generated by gen-insn.mjs: ${cases.length} cases\n  .intel_syntax noprefix\n  .text\n  .globl _start\n_start:\n  lea r12, [rip + outbuf]\n`;
 cases.forEach((t, i) => {

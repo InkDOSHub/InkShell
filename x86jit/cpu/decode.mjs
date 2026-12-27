@@ -359,6 +359,17 @@ const SSE66 = {
   0x14: 'punpcklqdq', // unpcklpd: 64-bit lanes (without 66, unpcklps is punpckldq: SSEPS)
   0x15: 'punpckhqdq', // unpckhpd
 };
+// shifts by xmm/m128 count (66 0F)
+const PSREG = {
+  0xd1: 'psrlw',
+  0xd2: 'psrld',
+  0xd3: 'psrlq',
+  0xe1: 'psraw',
+  0xe2: 'psrad',
+  0xf1: 'psllw',
+  0xf2: 'pslld',
+  0xf3: 'psllq',
+};
 const SSEPS = { 0x57: 'pxor', 0x54: 'pand', 0x55: 'pandn', 0x56: 'por', 0x14: 'punpckldq', 0x15: 'punpckhdq' }; // integer-equivalent bit ops on ps/pd
 
 function decode0f(I, rd, s8, s32, modrm, w, p66, rep, B, bad, imm, rip) {
@@ -571,10 +582,10 @@ function decode0fC(I, rd, modrm, w, p66, rep, imm, c, badc, xx) {
     if (!t) badc();
     I.op = 'psimm';
     I.sop = t;
-  } else if ((c === 0xd3 || c === 0xf3 || c === 0xd2 || c === 0xf2 || c === 0xd1 || c === 0xf1) && p66) {
+  } else if (PSREG[c] && p66) {
     xx();
     I.op = 'psreg';
-    I.sop = { 0xd3: 'psrlq', 0xf3: 'psllq', 0xd2: 'psrld', 0xf2: 'pslld', 0xd1: 'psrlw', 0xf1: 'psllw' }[c];
+    I.sop = PSREG[c];
   } else if (p66 && SSE66[c]) {
     xx();
     I.op = 'sse';
@@ -647,7 +658,182 @@ function decode0fC(I, rd, modrm, w, p66, rep, imm, c, badc, xx) {
       I.op = 'nop';
       I.d = x.rm;
     } else badc();
-  } else badc();
+  } else decode0fD(I, rd, modrm, w, p66, rep, imm, c, badc, xx);
+}
+
+// cpu/ssex.mjs ops. 66 0F map: the rest of SSE2 integer
+const SSE66X = {
+  0xe3: 'pavgw',
+  0xe5: 'pmulhw',
+  0xe8: 'psubsb',
+  0xe9: 'psubsw',
+  0xea: 'pminsw',
+  0xec: 'paddsb',
+  0xed: 'paddsw',
+  0xee: 'pmaxsw',
+  0xf5: 'pmaddwd',
+};
+// packed float (none: ps, 66: pd) and SSE3 (66: pd, f2: ps)
+const FPX = { 0x51: 'sqrt', 0x58: 'add', 0x59: 'mul', 0x5c: 'sub', 0x5d: 'min', 0x5e: 'div', 0x5f: 'max' };
+// 66 0F 38 map (SSSE3, SSE4.1, pcmpgtq): name, or [name, memory bytes] for the pmovsx/pmovzx loads
+const T38 = {
+  0x00: 'pshufb',
+  0x01: 'phaddw',
+  0x02: 'phaddd',
+  0x03: 'phaddsw',
+  0x04: 'pmaddubsw',
+  0x05: 'phsubw',
+  0x06: 'phsubd',
+  0x07: 'phsubsw',
+  0x08: 'psignb',
+  0x09: 'psignw',
+  0x0a: 'psignd',
+  0x0b: 'pmulhrsw',
+  0x10: 'pblendvb',
+  0x14: 'blendvps',
+  0x15: 'blendvpd',
+  0x17: 'ptest',
+  0x1c: 'pabsb',
+  0x1d: 'pabsw',
+  0x1e: 'pabsd',
+  0x20: ['pmovsxbw', 8],
+  0x21: ['pmovsxbd', 4],
+  0x22: ['pmovsxbq', 2],
+  0x23: ['pmovsxwd', 8],
+  0x24: ['pmovsxwq', 4],
+  0x25: ['pmovsxdq', 8],
+  0x28: 'pmuldq',
+  0x29: 'pcmpeqq',
+  0x2a: 'movntdqa',
+  0x2b: 'packusdw',
+  0x30: ['pmovzxbw', 8],
+  0x31: ['pmovzxbd', 4],
+  0x32: ['pmovzxbq', 2],
+  0x33: ['pmovzxwd', 8],
+  0x34: ['pmovzxwq', 4],
+  0x35: ['pmovzxdq', 8],
+  0x37: 'pcmpgtq',
+  0x38: 'pminsb',
+  0x39: 'pminsd',
+  0x3a: 'pminuw',
+  0x3b: 'pminud',
+  0x3c: 'pmaxsb',
+  0x3d: 'pmaxsd',
+  0x3e: 'pmaxuw',
+  0x3f: 'pmaxud',
+  0x40: 'pmulld',
+  0x41: 'phminposuw',
+};
+// 66 0F 3A map (all with imm8): xmm, xmm/m ops; [name, memory bytes] for the scalar rounds
+const T3A = {
+  0x08: 'roundps',
+  0x09: 'roundpd',
+  0x0a: ['roundss', 4],
+  0x0b: ['roundsd', 8],
+  0x0c: 'blendps',
+  0x0d: 'blendpd',
+  0x0e: 'pblendw',
+  0x0f: 'palignr',
+  0x21: ['insertps', 4],
+  0x40: 'dpps',
+  0x41: 'dppd',
+  0x42: 'mpsadbw',
+};
+
+function decode0fD(I, rd, modrm, w, p66, rep, imm, c, badc, xx) {
+  const ib = () => (I.s2 = imm(BigInt(rd())));
+  const ssex = (name, msz) => {
+    xx();
+    I.op = 'ssex';
+    I.sop = name;
+    if (msz) I.msz = msz;
+  };
+  if (c === 0x38 || c === 0x3a) {
+    const c2 = rd(),
+      bad2 = () => {
+        const pre = (p66 ? ' (66)' : '') + (rep ? ' (' + rep.toString(16) + ')' : '');
+        throw new Error(`opcode 0f ${c.toString(16)} ${c2.toString(16)}${pre} at 0x${I.rip.toString(16)} not decoded`);
+      };
+    if (c === 0x38 && rep === 0xf2 && (c2 === 0xf0 || c2 === 0xf1)) {
+      // crc32 r32/r64, r/m8 (f0) or r/m16/32/64 (f1)
+      const x = modrm(c2 === 0xf0, false, false, true);
+      I.op = 'crc32';
+      I.sz = c2 === 0xf0 ? 1 : w;
+      I.d = x.regop;
+      I.s = x.rm;
+      return;
+    }
+    if (!p66 || rep) bad2();
+    if (c === 0x38) {
+      const t = T38[c2];
+      if (!t) bad2();
+      if (Array.isArray(t)) ssex(t[0], t[1]);
+      else ssex(t);
+      return;
+    }
+    const t = T3A[c2];
+    if (t) {
+      if (Array.isArray(t)) ssex(t[0], t[1]);
+      else ssex(t);
+      ib();
+      return;
+    }
+    if (c2 >= 0x14 && c2 <= 0x17) {
+      // pextrb/pextrw/pextrd/pextrq/extractps r/m, xmm, imm8
+      const x = modrm(false, true, false);
+      I.op = 'ssex';
+      I.sop = c2 === 0x14 ? 'pextrb' : c2 === 0x15 ? 'pextrw' : c2 === 0x16 ? 'pextrd' : 'extractps';
+      I.sz = c2 === 0x14 ? 1 : c2 === 0x15 ? 2 : c2 === 0x16 && w === 8 ? 8 : 4;
+      I.d = x.rm;
+      I.s = x.regop;
+      ib();
+      return;
+    }
+    if (c2 === 0x20 || c2 === 0x22) {
+      // pinsrb/pinsrd/pinsrq xmm, r/m, imm8
+      const x = modrm(false, true, false);
+      I.op = 'ssex';
+      I.sop = c2 === 0x20 ? 'pinsrb' : 'pinsrd';
+      I.sz = c2 === 0x20 ? 1 : w === 8 ? 8 : 4;
+      I.d = x.regop;
+      I.s = x.rm;
+      ib();
+      return;
+    }
+    bad2();
+  }
+  if (c === 0xb8 && rep === 0xf3) {
+    const x = modrm(false);
+    I.op = 'popcnt';
+    I.d = x.regop;
+    I.s = x.rm;
+  } else if (c === 0xc4 && p66) {
+    const x = modrm(false, true, false);
+    I.op = 'ssex';
+    I.sop = 'pinsrw';
+    I.sz = 2;
+    I.d = x.regop;
+    I.s = x.rm;
+    ib();
+  } else if (c === 0xc5 && p66) {
+    const x = modrm(false, false, true);
+    I.op = 'ssex';
+    I.sop = 'pextrw';
+    I.sz = 2;
+    I.d = x.regop;
+    I.s = x.rm;
+    ib();
+  } else if (p66 && SSE66X[c]) ssex(SSE66X[c]);
+  else if (FPX[c] && !rep) ssex(FPX[c] + (p66 ? 'pd' : 'ps'));
+  else if (c === 0x5a && !rep) ssex(p66 ? 'cvtpd2ps' : 'cvtps2pd', p66 ? 0 : 8);
+  else if (c === 0x5b) ssex(rep === 0xf3 ? 'cvttps2dq' : p66 ? 'cvtps2dq' : rep ? badc() : 'cvtdq2ps');
+  else if (c === 0xe6 && (p66 || rep))
+    ssex(rep === 0xf3 ? 'cvtdq2pd' : p66 ? 'cvttpd2dq' : 'cvtpd2dq', rep === 0xf3 ? 8 : 0);
+  else if ((c === 0x7c || c === 0x7d) && (p66 || rep === 0xf2))
+    ssex((c === 0x7c ? 'hadd' : 'hsub') + (p66 ? 'pd' : 'ps'));
+  else if (c === 0xd0 && (p66 || rep === 0xf2)) ssex(p66 ? 'addsubpd' : 'addsubps');
+  else if (c === 0xf0 && rep === 0xf2) ssex('lddqu');
+  else badc();
 }
 
 export const ENDS = new Set(['jcc', 'jrcxz', 'jmp', 'call', 'ret', 'syscall', 'callr', 'jmpr', 'hlt', 'ud2']);
