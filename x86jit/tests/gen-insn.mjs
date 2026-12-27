@@ -791,6 +791,18 @@ for (const s of [
   'movdqu xmmword ptr fs:[-32], xmm1',
 ])
   add(s, F_ALL, { n: 3 });
+// lea with an fs/gs prefix (written as a .byte: the assembler warns that it is ineffectual): the effective address has
+// no segment base; native leaves the fs base (scratch + 32, non-zero) out
+for (const s of [
+  '.byte 0x64\n  lea rax, [rbx + 8]',
+  '.byte 0x64\n  lea rax, [-32]',
+  '.byte 0x64\n  lea rcx, [rbx + rdx*4 - 28]',
+  '.byte 0x64\n  lea eax, [rbx + 100]',
+  '.byte 0x64\n  lea rax, [rip + scratch]\n  sub rax, r13',
+  '.byte 0x65\n  lea rdx, [rsi + rdi]',
+  '.byte 0x64\n  lea rax, [rax + rax*2]\n  add rax, rbx',
+])
+  add(s, F_ALL, { n: 3 });
 for (const [A, B, P] of [W.q, W.d]) {
   for (const n of [5, 13, 17, 31, 63, 64])
     for (const op of ['shld', 'shrd']) add(`${op} ${A}, ${B}, ${n}`, F_NOAF & ~0x800, { n: 3 });

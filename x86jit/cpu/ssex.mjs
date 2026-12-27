@@ -8,8 +8,8 @@
 // MIT, clean room: written from the public Intel/AMD manuals.
 
 import { setExpl } from './flags.mjs?v=2';
-import { mxcsr } from './fpstate.mjs?v=12';
-import { iAddr, iRead, iWrite, xget, xset } from './interp.mjs?v=14';
+import { mxcsr } from './fpstate.mjs?v=13';
+import { iAddr, iRead, iWrite, xget, xset } from './interp.mjs?v=15';
 import { lin } from './machine.mjs?v=2';
 
 // the source operand as 16 bytes: an xmm register, or n bytes of memory (the rest 0)

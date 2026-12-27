@@ -20,10 +20,10 @@ import {
 import { decode } from './decode.mjs?v=7';
 import { cond, rflags, setExpl, setFlags, szp } from './flags.mjs?v=2';
 import { lin } from './machine.mjs?v=2';
-import { sse } from './sse.mjs?v=14';
-import { fpstate } from './fpstate.mjs?v=12';
-import { x87 } from './x87.mjs?v=11';
-import { doSyscall } from '../os/syscalls.mjs?v=14';
+import { sse } from './sse.mjs?v=15';
+import { fpstate } from './fpstate.mjs?v=13';
+import { x87 } from './x87.mjs?v=12';
+import { doSyscall } from '../os/syscalls.mjs?v=15';
 
 // ---------------------------------------------------------------- interpreter
 const icache = new Map();
@@ -39,12 +39,13 @@ export function resetCaches() {
   icache.clear();
 }
 
-export function iAddr(m, o) {
+// lea passes noSeg: an effective address never includes the fs/gs base (only memory accesses add it)
+export function iAddr(m, o, noSeg) {
   let a = o.disp;
   if (o.base >= 0) a += m.q[o.base];
   if (o.idx >= 0) a += m.q[o.idx] * BigInt(o.sc);
   if (o.a32) a = BigInt.asUintN(32, a);
-  if (o.seg) a += m.q[o.seg];
+  if (o.seg && !noSeg) a += m.q[o.seg];
   return BigInt.asUintN(64, a);
 }
 export const mget = (m, a, w) => {
@@ -167,7 +168,7 @@ function step(m, I) {
       iWrite(m, I.d, w, BigInt.asUintN(64, sx(iRead(m, I.s, I.sw), I.sw)));
       return;
     case 'lea':
-      iWrite(m, I.d, w, iAddr(m, I.s));
+      iWrite(m, I.d, w, iAddr(m, I.s, true));
       return;
     case 'add':
     case 'sub':
