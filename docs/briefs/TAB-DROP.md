@@ -42,5 +42,9 @@ wc), then the page's `trim` (spare Workers + compiled programs). RSS of all brow
 | 1 | 808 MB | 799 MB | 9 MB | 13 / 369 ms |
 | 2 | 816 MB | 799 MB | 17 MB | 11 / 367 ms |
 1-2% of the page's memory for ~350 ms on the next program: not worth doing on every hide. Programs still ran after
-trim (sort, awk). The memory is in Linux's RAM and the engine, so the lever that matters is the Memory setting, which
-the page already suggests lowering after a drop on WebKit (`lowHint`). Safari's own numbers may differ; not measured.
+trim (sort, awk). Most of the memory is Linux's RAM and the engine. The page already suggests a lower Memory setting
+after a drop on WebKit (`lowHint`); that it makes Safari discard the tab less often is NOT proven (owner 27/12), and
+Safari's own numbers may differ from Chromium's.
+
+## Owner 27/12
+Option 2 (say which programs were running) stays a future improvement, only if it does not restore the Linux session.
