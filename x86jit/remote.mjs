@@ -7,7 +7,8 @@
 // (a short read/write is legal; libc loops).
 //   m.remote = remoteBackend(sys, base, size, host)   with sys(nr, a, data, outLen) -> { r, out } (inkwasi-worker's sys1)
 //   host (X86-M5, optional): { forkOk() -> bool, fork(snapshot, pid) -> 0 or -errno } runs a forked child elsewhere
-import { lin, forkSnapshot } from './x86.mjs?v=18';
+import { lin, forkSnapshot } from './x86.mjs?v=19';
+import { chldInfo, deliver } from './os/signals.mjs?v=1';
 
 const AT_FDCWD = -100,
   ENOSYS = -38,
@@ -215,10 +216,29 @@ export function remoteBackend(sys, base, size, host = {}) {
       case 57:
         return forkCall(m, 0, A);
       case 61: {
-        // wait4(pid, status, options, rusage): no rusage
+        // wait4(pid, status, options, rusage): no rusage. X86-SIGCHLD: a child rt_sigsuspend already reaped comes first
+        const k = (m.reaped || []).findIndex(([p]) => a[0] <= 0 || a[0] === p);
+        if (k >= 0) {
+          const [p, st] = m.reaped.splice(k, 1)[0];
+          if (A[1]) m.dv.setInt32(lin(A[1]), st, true);
+          return p;
+        }
         const rep = call(61, [a[0], base, a[2], 0], null, 4);
         if (rep.r > 0 && A[1] && rep.out) putAt(m, A[1], rep.out.subarray(0, 4));
         return rep.r;
+      }
+      case 130: {
+        // X86-SIGCHLD: rt_sigsuspend(mask). x86jit raises no signal by itself, and what a shell sleeps for here is a
+        // child's exit (busybox ash's `wait`: wait4(-1, WNOHANG) = 0, then sigsuspend until its SIGCHLD handler ran).
+        // So: wait for any child through the stub, keep it for the next wait4, run the SIGCHLD handler, return EINTR.
+        // The mask is not looked at; no children (ECHILD) also gives EINTR, so a caller never sleeps forever.
+        const rep = call(61, [-1, base, 0, 0], null, 4);
+        if (rep.r > 0 && rep.out) {
+          const st = new DataView(rep.out.buffer, rep.out.byteOffset, 4).getInt32(0, true);
+          (m.reaped = m.reaped || []).push([rep.r, st]);
+          deliver(m, 17, chldInfo(rep.r, st), -4);
+        }
+        return -4;
       }
       case 59: {
         // execve of the whole program: the stub becomes the new program; x86jit ends here
