@@ -47,6 +47,27 @@ What Wine needs, measured natively [native] for the same `cmd /c echo`:
 
 This is plain Wine, not Proton. Proton adds DXVK, VKD3D-Proton and its own builds on top, so it needs at least this much.
 
+## 1b. The same test in the page (CI Chromium)
+
+`tests/proton-p1.mjs` (workflow `proton-p1.yml`, run 52124933759) boots InkShell in CI Chromium with `?mem=3072`. It installs
+the guest Alpine release's x86-64 `wine` (that day v3.24 and **wine 11.0-r0**, not the 10.19 above) into `/data/x86`, then runs
+`wine64 cmd /c echo hello-p1` three ways. This is one run, so the times are a ballpark.
+
+| Way | Result | Time | Most `wine` lines in `ps` at once |
+|---|---|---|---|
+| qemu-x86_64 through binfmt (the page's default x86 path) | **OK** (`hello-p1`) | 347 s | 21 |
+| qemu-x86_64 -L sysroot | **OK** (`hello-p1`) | 351 s | 20 |
+| x86run (x86jit) | stop: `could not load ntdll.so ... /usr/lib/inksoc/../lib/wine/...` | 0 s | — |
+
+- Native is ~10 s for the same first run (new prefix), so the page's qemu path is ~35x slower here: one run, [native] container vs [CI-Chromium].
+- x86run's stop: inside the page, `readlink /proc/self/exe` answers the guest stub's path (`/usr/lib/inksoc/inkwasi`) for musl programs. Wine looks for `ntdll.so` next to its own path, so it looks beside the stub. LIMITS already notes that x86run answers that path only for programs that run through gcompat.
+- To get there, the test works around 3 things in the page. These are findings, not product changes:
+  - The guest's `LD_PRELOAD` (`/usr/lib/inksoc/libkwfast.so`, aarch64) reaches the x86 loader and kills it ("unsupported relocation type 1026"). The test drops it for the x86 run.
+  - `/etc/kw-qemu` keeps its own x86 sysroot (`/usr/gnemul/qemu-x86_64`). The test points that at the wine sysroot.
+  - The guest lists only `main`; wine comes from `community`.
+- Install: 711 MB on `/data` in 44 s. One try of three failed with "I/O error" while extracting, and the next try passed (runs 52124250739 and 52124933759 saw the same error). Cause not found yet: a cut download or a `/data` write.
+- Prefix size in the page: not measured (the row printed 0, a test bug).
+
 ## 2. Area by area
 
 | Area | Have | Missing | Risk | Proof |
@@ -89,7 +110,7 @@ emulated (for example a geometry shader as a compute pass), and that is large wo
 
 | Step | What | State |
 |---|---|---|
-| P1 | `wine64 cmd /c echo` | [native] OK; [run-node] stop 3 (address space); **page x86run: not run** |
+| P1 | `wine64 cmd /c echo` | [native] OK; [run-node] stop 3 (address space); [CI-Chromium page] **OK on qemu-x86_64** (~350 s), x86run stops (section 1b) |
 | P2 | wineserver + a program without a window | blocked by unix sockets and the address space |
 | P3 | x86-64 Linux vkcube through kwvk | not started |
 | P4 | a DX9/DX11 sample: via WineD3D → Zink (DXVK isn't viable, section 3) | not started |
