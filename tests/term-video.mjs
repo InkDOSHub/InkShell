@@ -194,14 +194,18 @@ try {
     return dst;
   };
   const rows = [];
-  for (const [f, who] of [
-    ['/tmp/c.mp4', 'chip -s 1280x720'],
-    ['/tmp/s.mp4', 'chip, Hub Make smaller 2M'],
-    ['/tmp/f.mp4', 'ffmpeg mpeg4 -q:v 4 (software)'],
+  // asked bitrate in kbit/s: inkvideo's default (w x h x fps x 0.12) and the Hub's -b:v 2M; the software line asks a quality
+  for (const [f, who, asked] of [
+    ['/tmp/c.mp4', 'chip -s 1280x720', Math.round((1280 * 720 * 30 * 0.12) / 1000)],
+    ['/tmp/s.mp4', 'chip, Hub Make smaller 2M', 2000],
+    ['/tmp/f.mp4', 'ffmpeg mpeg4 -q:v 4 (software)', 0],
   ]) {
-    const r = quality('tests/v.mp4', await pull(f));
+    const r = { ...quality('tests/v.mp4', await pull(f)), asked };
     rows.push({ who, ...r });
     check(r.ok, `quality ${who}: ${line(r)}`);
+    // WEBCODECS-ROUTE bitrate (owner 27/12): the Hub's 2M is made, not about half of it (WebKit before: 1004 of 2000)
+    if (asked === 2000)
+      check(Math.abs(r.kbps - asked) <= 0.15 * asked, `bitrate ${who}: made ${r.kbps} of ${asked} kbit/s (within 15%)`);
   }
   fs.writeFileSync('term-video-quality.json', JSON.stringify({ browser: TAG, sec: SEC, rows }, null, 1) + '\n');
 } catch (e) {

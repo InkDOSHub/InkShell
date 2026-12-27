@@ -121,8 +121,9 @@ export function quality(src, out) {
   return r;
 }
 
+const asked = (r) => (r.asked ? ` of ${r.asked} asked (${Math.round((100 * r.kbps) / r.asked)}%)` : '');
 export const line = (r) =>
-  `${r.file}: ${r.size} ${r.codec} ${r.kbps} kbit/s, PSNR Y/U/V ${r.psnrY}/${r.psnrU}/${r.psnrV} dB ` +
+  `${r.file}: ${r.size} ${r.codec} ${r.kbps} kbit/s${asked(r)}, PSNR Y/U/V ${r.psnrY}/${r.psnrU}/${r.psnrV} dB ` +
   `(worst Y ${r.psnrWorstY}, ${r.below30} frames < 30), SSIM ${r.ssim}, colour shift Y/U/V ${r.shiftY}/${r.shiftU}/${r.shiftV}, ` +
   `as shown R/G/B ${r.shownRGB} dB, ${r.frames}/${r.src_frames} frames, ${r.tags}${r.tagWarn ? ` (WARN: source ${r.srcTags})` : ''}, ` +
   `decode errors ${r.decodeErrors}`;

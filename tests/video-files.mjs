@@ -108,8 +108,10 @@ function fakeBrowser({
   breaksAt = -1,
   swaps = false,
   noScale = false, // WEBCODECS-ROUTE 3e: an encoder that refuses a picture of another size than configured
+  rate = 0, // the bitrate check: pieces of `rate` x the configured bits a picture (0.5 = WebKit's half), 0 = tiny pieces;
+  settles = 0, // the first 60 pieces are this much bigger (an encoder still settling in its first 2 s)
 }) {
-  const seen = { chunks: [], decoder: null, encoder: null, encoded: [], drawn: [] };
+  const seen = { chunks: [], decoder: null, encoder: null, encoded: [], drawn: [], rates: [] };
   Picture.open = 0;
   const supported = async (config) => ({ supported: !refuses(config) });
   globalThis.EncodedVideoChunk = class {
@@ -153,6 +155,7 @@ function fakeBrowser({
     }
     configure(config) {
       seen.encoder = config;
+      seen.rates.push(config.bitrate);
     }
     encode(picture, { keyFrame }) {
       if (noScale && (picture.displayWidth !== seen.encoder.width || picture.displayHeight !== seen.encoder.height)) {
@@ -160,7 +163,9 @@ function fakeBrowser({
         return this.calls.error(new Error('the encoder does not scale'));
       }
       const number = seen.encoded.length;
-      const data = new Uint8Array(10 + number).fill(number + 1);
+      const { bitrate, framerate } = seen.encoder;
+      const k = rate * (number < 60 ? 1 + settles : 1);
+      const data = new Uint8Array(rate ? Math.round((k * bitrate) / 8 / framerate) : 10 + number).fill(number + 1);
       const chunk = { timestamp: picture.timestamp, type: keyFrame ? 'key' : 'delta', byteLength: data.length };
       chunk.copyTo = (to) => to.set(data);
       seen.encoded.push({ width: picture.displayWidth, height: picture.displayHeight, keyFrame });
@@ -636,6 +641,76 @@ async function mistakes() {
   check('--help goes to the output', { said: [help.said.startsWith('usage: inkvideo info'), true] });
 }
 
+/** WEBCODECS-ROUTE bitrate: a browser that makes less than asked gets the conversion again with a raised rate; one on target not. */
+async function checksBitrate() {
+  const { file } = longStream('raw.h264', Array(150).fill(20)); // 5 s at 30 a second: key frames at 0, 2 and 4 s
+  const line = 'transcode v o.mp4 --bitrate 240000';
+  const back = async (run) => {
+    const again = await inkvideo('decode v', { files: { v: run.files.get('o.mp4') } });
+    return [again.chunks.length, again.chunks.flatMap((c, i) => (c.type === 'key' ? [i] : []))];
+  };
+  const half = await inkvideo(line, { files: { v: file }, browser: { rate: 0.5 } });
+  check('bitrate: a browser that makes half: the whole conversion again at 2x, one encoder setup in the file', {
+    rates: [half.rates, [240000, 480000]],
+    note: [
+      / bitrate: .*/.exec(half.said.replace(/check \d+\.\d\d s/, 'check T'))?.[0],
+      ' bitrate: this browser made 120 of 240 kbit/s in 2 s of video (check T), asked 480: made 240',
+    ],
+    file: [await back(half), [150, [0, 60, 120]]],
+    code: [half.code, 0],
+    open: [half.open, 0],
+    pictures: [Picture.open, 0],
+  });
+  const low = await inkvideo(line, { files: { v: file }, browser: { rate: 0.7 } });
+  check('bitrate: 70% of the asked: raised by 1/0.7', { rates: [low.rates, [240000, 342857]], code: [low.code, 0] });
+  const tiny = await inkvideo(line, { files: { v: file }, browser: { rate: 0.1 } });
+  check('bitrate: at most 2x (10% made)', { rates: [tiny.rates, [240000, 480000]], code: [tiny.code, 0] });
+  for (const rate of [1, 0.9]) {
+    const ok = await inkvideo(line, { files: { v: file }, browser: { rate } });
+    check(`bitrate: a browser at ${rate * 100}% of the asked rate is left alone`, {
+      rates: [ok.rates, [240000]],
+      said: [/bitrate:/.test(ok.said), false],
+      file: [await back(ok), [150, [0, 60, 120]]],
+      bytes: [ok.files.get('o.mp4').length > 150 * Math.round((rate * 240000) / 8 / 30), true],
+      code: [ok.code, 0],
+    });
+  }
+  // a raised rate this browser refuses: the asked one, as before
+  const capped = await inkvideo(line, {
+    files: { v: file },
+    browser: { rate: 0.5, refuses: (c) => c.bitrate > 240000 },
+  });
+  check('bitrate: a raised rate the browser refuses: the asked one', {
+    rates: [capped.rates, [240000, 240000]],
+    code: [capped.code, 0],
+  });
+  // WebKit in CI: 57% in the first 2 s, 50% after: judged by the second interval (2-4 s)
+  const settling = await inkvideo(line, { files: { v: file }, browser: { rate: 0.5, settles: 0.14 } });
+  check('bitrate: judged by the second 2 s, not the first (the encoder settles)', {
+    rates: [settling.rates, [240000, 480000]],
+    code: [settling.code, 0],
+  });
+  // 3 s: one interval only, judged by it
+  const { file: three } = longStream('raw.h264', Array(90).fill(20));
+  const mid = await inkvideo(line, { files: { v: three }, browser: { rate: 0.5 } });
+  check('bitrate: a 3 s clip is judged by its first 2 s', {
+    rates: [mid.rates, [240000, 480000]],
+    file: [await back(mid), [90, [0, 60]]],
+    code: [mid.code, 0],
+    open: [mid.open, 0],
+    pictures: [Picture.open, 0],
+  });
+  // shorter than one key-frame interval (1.2 s): too little to judge, kept as made
+  const short = await inkvideo('transcode v o.mp4', { files: { v: sample('h264-aac.mp4') }, browser: { rate: 0.5 } });
+  check('bitrate: a clip shorter than 2 s is not checked', { rates: [short.rates, [4915]], code: [short.code, 0] });
+  // to a raw stream: the same check, and the file starts again from nothing
+  const raw = await inkvideo('transcode v o.h264 --bitrate 240000', { files: { v: file }, browser: { rate: 0.5 } });
+  check('bitrate: raw stream output, raised, the file only of the second run', {
+    rates: [raw.rates, [240000, 480000]],
+    bytes: [raw.files.get('o.h264').length, 150 * Math.round((0.5 * 480000) / 8 / 30)],
+  });
+}
+
 async function selftest() {
   const ofDecoder = await inkvideo('selftest');
   check('selftest', {
@@ -678,6 +753,7 @@ for (const part of [
   writesMp4,
   keepsTimes,
   options,
+  checksBitrate,
   encoderNames,
   writesPictures,
   mistakes,

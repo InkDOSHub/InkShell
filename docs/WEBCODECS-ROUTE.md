@@ -172,3 +172,36 @@ same test): after the first seconds, compare the bytes made with the asked rate 
 compensate (`encoder.configure` again at a key frame), bounded at 2x; pass = within 15% of the asked rate in
 [CI-WebKit], colour bar still met.
 Not measured on the device: quality (needs the host ffmpeg), the 3e build (not published until merged).
+
+## Bitrate (27/12, PR #1043, stacked on #1039)
+Problem: WebKit's encoder makes about half the asked bitrate, also with `bitrateMode: 'constant'` ([CI-WebKit] 1004 of
+2000 kbit/s for the Hub line, 1662 of 3318 for the default rate; iPhone 1.13 of 2 Mbit/s). Chromium is on target.
+Fix (`inkvideo.js` `decideRate`): the first two key-frame intervals (4 s) of a transcode are held in memory, not written;
+the bytes of the second interval give the rate this browser makes. Under 85% of the asked rate the run stops and the
+conversion starts again from the start (output created again, input read again) with the rate raised by asked / made,
+at most 2x. One encoder setup ends in the file (one avcC/hvcC sample entry, no reconfigure mid-stream). On target, the
+held pieces are written and the same run goes on (no extra time). A 2-4 s clip is judged by its first interval; a
+shorter one is kept as made; a raised rate the browser refuses falls back to the asked one.
+Why the second interval: the first design measured 0-2 s; there WebKit made 57% of the asked rate but 50% over the whole
+file, so the raise reached only 1752 of 2000 (run 52181666318). Measuring 2-4 s (49.5%) hit the target.
+
+Made vs asked bitrate, 30 s 1080p clip to 720p (kbit/s; closer to asked is better):
+| line | asked | [CI-WebKit] before | [CI-WebKit] first design | [CI-WebKit] now | [CI-Chromium] now |
+|---|---|---|---|---|---|
+| Hub "Make smaller" `-b:v 2M` | 2000 | 1004 | 1752 (88%) | 2002 (100%) | 1994 (100%) |
+| inkvideo `-s 1280x720`, default rate | 3318 | 1662 | 2909 (88%) | 3320 (100%) | 3303 (100%) |
+Runs: before = #1039's CI; first design 52181666318; now 52182769862 (both browsers OK).
+
+Quality now (bar: PSNR Y >= 35, worst >= 30, SSIM >= 0.95, shift Y <= 2, U/V <= 1; bigger PSNR/SSIM is better):
+| line | browser | PSNR Y/U/V | worst Y | SSIM | shift Y/U/V | frames | decode errors |
+|---|---|---|---|---|---|---|---|
+| Hub 2M | [CI-WebKit] | 42.25/39.75/36.05 | 39.47 | 0.9894 | 0.04/0.17/0.08 | 900/900 | 0 |
+| Hub 2M | [CI-Chromium] | 39.95/37.46/33.67 | 37.22 | 0.9861 | 0.11/0.13/0.12 | 900/900 | 0 |
+| default rate | [CI-WebKit] | 43.83/41.22/36.65 | 41.19 | 0.9925 | 0.02/0.04/0.04 | 900/900 | 0 |
+| default rate | [CI-Chromium] | 40.79/38.15/33.93 | 39.09 | 0.9893 | 0.08/0.03/0.01 | 900/900 | 0 |
+
+Cost of the check: in Chromium none (no second run). In WebKit the first run is thrown away when it stops: 0.59 s (Hub
+line) and 0.74 s (default rate) in [CI-WebKit], against a whole conversion of 6.6 s and 7.9 s (about 9%). The held 4 s
+cost memory: about 1 MB at 2 Mbit/s.
+Open: WebKit made 49.5% in this run, so the raise is at its 2x cap; a device that makes less than half would still be
+under the asked rate (iPhone made 56%: raise 1.77x). Not yet measured on the iPhone (needs the build published).
