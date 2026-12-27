@@ -1,0 +1,49 @@
+name: VERIFY-INKSHELL
+# tools/verify.mjs: steps run in the real page, an evidence bundle per browser (docs/VERIFY.md). On a PR that changes the tool:
+# its self-test (known-good repeated, planted faults, crash recovery, secrets, bundles; Chromium also replays the night
+# soak of 27/12 at fbef2bd, 140e320 and 33fdef2). By hand: any steps file at the exact head, bundle kept as an artifact.
+on:
+  pull_request:
+    paths: ['tools/verify.mjs', 'tests/lib/page.mjs', 'tests/verify-selftest.mjs', 'tests/verify/**', '.github/workflows/verify.yml']
+  workflow_dispatch:
+    inputs:
+      steps: { description: 'steps file in the repository', default: 'tests/verify/basic.json' }
+      browsers: { description: 'JSON list', default: '["chromium", "webkit"]' }
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: verify-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.browsers || '["chromium", "webkit"]') }}
+    steps:
+      - uses: actions/checkout@v5
+        with: { ref: '${{ github.event.pull_request.head.sha || github.sha }}', fetch-depth: 0 }
+      - uses: ./.github/actions/playwright
+        with:
+          browsers: ${{ matrix.browser }}
+          xvfb: true
+      - name: Head under test
+        run: echo "HEAD $(git rev-parse HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Self-test of the verifier
+        if: github.event_name == 'pull_request'
+        run: |
+          set -o pipefail
+          H=$([ "${{ matrix.browser }}" = chromium ] && echo --history || true)
+          timeout 2400 xvfb-run -a node tests/verify-selftest.mjs --browser ${{ matrix.browser }} --reps 5 $H | tee self.log
+          sed -n '/=== SUMMARY ===/,$p' self.log >> "$GITHUB_STEP_SUMMARY"
+      - name: Steps at this head
+        if: github.event_name == 'workflow_dispatch'
+        env: { STEPS: '${{ inputs.steps }}' }
+        run: |
+          set -o pipefail
+          timeout 1500 xvfb-run -a node tools/verify.mjs --steps "$STEPS" --browser ${{ matrix.browser }} --out "verify-bundle" | tee run.log
+          sed -n '/=== SUMMARY ===/,$p' run.log >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep the bundle
+        if: always() && github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with: { name: 'verify-${{ matrix.browser }}-${{ github.sha }}', path: verify-bundle, if-no-files-found: warn, retention-days: 14 }
