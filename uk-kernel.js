@@ -1,7 +1,7 @@
 /* The kernel itself: the options the engine is started with, its console and its progress lines. bootKernel() gives the
    running machine, or throws with the reason. */
 import { ConsoleRouter, createAudioOut, createKernel } from './vendor/unkernel/web.mjs?v=16';
-import { dataLostNotice, moveCutNotice } from './uk-disk.js?v=16';
+import { dataInMemory, dataLostNotice, moveCutNotice } from './uk-disk.js?v=17';
 import { vkAsked } from './uk-graphics.js?v=17';
 import {
   KERNEL,
@@ -87,6 +87,7 @@ function kernelLog(host, start, s) {
   if (/data disk: not attached persistently/.test(s)) {
     const n = dataLostNotice(String(s), start.swapPlan, start.mem, host.info.privateTab);
     host.info.dataNotAttached = n.why.slice(0, 300);
+    dataInMemory(host, 'the saved disk could not be opened');
     if (n.priv) host.info.privateTab = true; // PRIVATE-TAB-MSG: only the private-tab line, never "reload this page"
     if (n.text) host.out('\x1b[33m[' + n.text + ']\x1b[0m\r\n');
     if (/unfinished copy \(migrated\)/.test(n.why))

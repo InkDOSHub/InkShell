@@ -26,7 +26,8 @@ export function forkSnapshot(m) {
     parts.push({ at: o, bytes: m.u8.slice(o, o + Number(hi - lo)) });
   }
   const cpu = m.u8.slice(0, WIN);
-  return { cpu, parts, lo: m.lo, brk: m.brk, brk0: m.brk0, mmapTop: m.mmapTop, umask: m.umask, exe: m.exe };
+  const sigact = m.sigact; // X86-SIGCHLD: a child keeps its parent's handlers
+  return { cpu, parts, lo: m.lo, brk: m.brk, brk0: m.brk0, mmapTop: m.mmapTop, umask: m.umask, exe: m.exe, sigact };
 }
 export function forkBytes(s) {
   return s.cpu.length + s.parts.reduce((n, p) => n + p.bytes.length, 0);
@@ -35,7 +36,15 @@ export function restoreFork(s, host = {}) {
   const m = makeMachine(host);
   m.u8.set(s.cpu, 0);
   for (const p of s.parts) m.u8.set(p.bytes, p.at);
-  Object.assign(m, { lo: s.lo, brk: s.brk, brk0: s.brk0, mmapTop: s.mmapTop, umask: s.umask, exe: s.exe });
+  Object.assign(m, {
+    lo: s.lo,
+    brk: s.brk,
+    brk0: s.brk0,
+    mmapTop: s.mmapTop,
+    umask: s.umask,
+    exe: s.exe,
+    sigact: s.sigact,
+  });
   m.q[0] = 0n; // fork() returns 0 in the child
   const c = s.child || {};
   if (c.stack) m.q[4] = c.stack; // clone(flags, stack, ...): the child's stack

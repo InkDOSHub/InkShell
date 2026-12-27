@@ -42,6 +42,42 @@ Result on a fresh start in CI (Chromium, build 337): `SECCHECK v1 aarch64: 0 WAR
 | Renewal | the page asks for a new token (one invisible Turnstile check) when the old one is near its end |
 | Revocation | all tokens at once, by changing the `RELAY_HMAC` secret of the Worker (owner). Single tokens cannot be revoked: that needs per-token storage (Durable Objects/KV), not worth its cost for this risk |
 
+## Threat model (SEC-THREAT, 27/12/2026)
+
+**Assets:**
+- the user's files: `/data` in OPFS or IndexedDB, the swap disk, files handed in with Files, Mount or `get`;
+- the relay: `relay/worker.js` on the owner's Cloudflare account, and its free-plan request budget;
+- the relay token: `exp.sig`, HMAC with `RELAY_HMAC`, at most 10 minutes.
+
+Every "what holds it" below names the file or test that shows it.
+
+| Attacker | Wants | Boundary | What holds it | Shown by |
+|---|---|---|---|---|
+| A page on another origin | the user's files, the terminal, the token | the browser's same-origin policy; since SEC6 the terminal has its own origin (`inkterminal.github.io`), separate from the other Hub apps | storage is per origin; the service worker answers only its own origin; COOP/COEP are set by `sw.js` (`cross-origin-embedder-policy: require-corp`, `sw.js:287`) | `sw.js`; SEC6 (#1004, #1010) |
+| A page on another origin | the relay (a free open proxy) | the relay's Origin check plus the token | `ORIGINS` (`relay/worker.js:6`); a token only after a Turnstile check (`POST /token`), and the WebSocket needs `?t=` | `tests/r1-relay.mjs`: "foreign Origin refused", "R4 refuse: /token from a foreign Origin", "R4 refuse: production, ..." |
+| A guest program (anything run inside the Linux) | the device's files, other sites' data, the page | the browser tab: the Linux is WebAssembly in a page, with no device access beyond what the page holds | only files the user hands in; `js` scripts run in their own Worker without the page, its storage or the token; `dl` has a host allowlist in the page Worker | "What was reviewed" below; `bench/seccheck.sh` |
+| A guest program, or anyone with a token | internal services through our relay (SSRF: loopback, private ranges, cloud metadata) | `relay/worker.js` `open()` | locks: ports 80, 443, 22, 9418 only; TCP only; `normHost` (IDNA/URL; a host with `:` must be one IPv6 literal); `blockedHost` / `blockedV6` (private, loopback, link-local, CGNAT, multicast; the IPv4 inside mapped, compatible, NAT64 and 6to4 forms); DoH: every name is resolved first (A and AAAA, once per session), and a private address or no answer is refused; IP-pass: `connect()` and the public relays get the checked address, never the name | `tests/relay-fallback.mjs` (58 rows, layer named per case); `tests/relay-fuzz.mjs` (fixed seed, 20000 hosts, 6000 frames); `tests/r1-relay.mjs` (live refusals on wisp-ci) |
+| The relay's users (one session) | to exhaust the relay or the plan | per-session caps | `MAX_OPENS` 300 per minute, `MAX_STREAMS` 64, `MAX_BYTES` 2 GiB, `SESSION_REQUESTS` 45 outgoing requests | `tests/relay-anura-back.mjs`; RELAY-LIMITS (#727) |
+| Whoever holds a leaked token | the relay as that visitor | `TOKEN_TTL` 600 s (`relay/worker.js:49`) | the same limits as the visitor; no access to the page, files or storage | `tests/r1-relay.mjs` "R4 refuse: expired token (ttl 5 s, used after 7 s)"; "Relay token" above |
+| The public relays (anura, mercurywork) | to read or change the user's traffic | none on our side: they see each stream they carry | TLS inside the stream for `https`/`git`/`ssh`; plain `http` (for example `apk` over http) is readable and changeable by them, but `apk` checks package signatures | `uk-relay.js` (`DEFAULT_RELAYS`, `NET_WAIT_MS`); `relay/worker.js` `publicRelays` |
+
+**Inventory (SEC-INVENTORY):** `SERVED.sha256` lists the SHA-256 of every served file and of `relay/worker.js`; check it with `sha256sum -c SERVED.sha256`. CI (test.yml, `tools/check-versions.mjs` check 5) fails when a served file changes without the list.
+
+**Open risks, said plainly:**
+1. **anura and mercurywork are third parties that we can't audit.** Our relay hands them Cloudflare-hosted streams (a Worker can't reach those itself), by checked IP since #1011, and the page also uses them directly. What they log, and how they parse a host, is unknown. We did not probe them.
+2. **The page often starts on anura directly, not through our relay.** If the relay check isn't done within `NET_WAIT_MS` (1.2 s), or the token fails (for example Turnstile error 600010 in a headless browser, seen 26/12), the guest's traffic goes straight to anura (`uk-relay.js:265`). Then none of our relay's locks, DoH or IP-pass apply. Only the browser and anura's own rules stand between a guest program and anura's network.
+3. **Token reuse by design.** One token opens new sessions until it expires (at most 10 minutes). There's no per-token revocation; all tokens are revoked at once by changing `RELAY_HMAC` (owner).
+4. **Was an internal service ever reached?** Before #1011 and #1016, some hosts (`127.0.0.1.nip.io`, `127.0.0.1:80`, `0:0:0:0:0:0:0:1`, ...) got past our locks and reached Cloudflare `connect()`, and after its refusal anura.
+   - A local workerd refused all of them. Cloudflare's edge was not tested.
+   - What anura did with them is unknown.
+   - Production runs #1016 since 2026-12-27 (owner-approved deploy; served code sha256 `7deaaaec…`, the same bytes as `relay/worker.js` on main and as the `wisp-ci` code tested live). Rollback: the #1011 version is `1b2f2955` in Cloudflare's version list.
+   - What the tests show, and what they don't:
+     - Local tests show the lock works: relay-fallback 58/58 (each of the 4 classes, DoH AAAA long form included), relay-fuzz 11/11 on 6 seeds. The #1011 code fails 5 of the 11 fuzz checks (1843 private IPv6 spellings, 16 hosts with a port and 246 malformed hosts pass its locks).
+     - Live tests show the code works on Cloudflare: r1-relay 54/54 on `wisp-ci` before the deploy, and 54/54 after it, with the production refusal rows (no, forged, garbage, CI or expired token; foreign Origin).
+     - On `wisp-ci`, ONLY_HOSTS refuses the 4 classes too, so the live rows don't tell which layer refused.
+     - We never tried to reach an internal service through Cloudflare's edge or anura. Whether one was ever reached before #1016 stays unknown.
+5. **The engine and xterm.js are vendored and checked by checksum, not reviewed line by line** (see "Limits" below).
+
 ## What was reviewed (2026-12-13)
 
 | Area | Result |

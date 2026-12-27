@@ -48,6 +48,10 @@ const MAX_OPENS = 300; // R3: CONNECTs per minute per WebSocket session (fixed w
 const OPEN_WINDOW_MS = 60000;
 const TOKEN_TTL = 600; // R4: seconds a relay token from POST /token is valid (a shorter `ttl` may be asked, min 5)
 const SITEVERIFY = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
+// SEC-DNS (external audit, 26/12): blockedHost reads only the text, so a name that resolves to a private address (127.0.0.1.nip.io)
+// reached connect(), and on a refusal went to a public relay, which resolved it to its own loopback. Every name is now resolved here
+// first (A and AAAA over DNS-over-HTTPS, once per session) and refused when an answer is private or there is no answer.
+const DOH = 'https://cloudflare-dns.com/dns-query';
 
 // Wisp close reasons
 const R_UNSPEC = 0x01,
@@ -77,6 +81,27 @@ function privateV4(a, b) {
     a >= 224
   );
 }
+// SEC-DNS (second review): the name as a resolver reads it, so a lock checks what is reached: IDNA and WHATWG URL rules
+// ('127。0。0。1', fullwidth digits and 'ⓛocalhost' become 127.0.0.1 and localhost; '2130706433' becomes 127.0.0.1), lowercase, no
+// trailing dot. null = refuse: characters a host cannot have ('evil.com@127.0.0.1' would read as 127.0.0.1), or no valid name.
+// SEC-FUZZ: a host with ':' must be one whole IPv6 literal; it comes back in the canonical short form, without brackets, so
+// '127.0.0.1:80', 'localhost:22' and '[::1]:443' are refused and '0:0:0:0:0:0:0:1' becomes '::1' before the locks read it.
+export function normHost(h) {
+  if (!h || /[\/@#?\\%\s]/.test(h)) return null;
+  if (h.includes(':')) {
+    const s = h.replace(/^\[(.*)\]$/, '$1');
+    try {
+      return /^[0-9a-f:.]+$/i.test(s) ? new URL('http://[' + s + ']/').hostname.slice(1, -1) : null;
+    } catch (e) {
+      return null;
+    }
+  }
+  try {
+    return new URL('http://' + h + '/').hostname.replace(/\.$/, '') || null;
+  } catch (e) {
+    return null;
+  }
+}
 // true = refuse: private/loopback/link-local/CGNAT literals, localhost and internal names, odd numeric spellings
 export function blockedHost(h) {
   h = h.toLowerCase().replace(/\.$/, '');
@@ -95,18 +120,50 @@ export function blockedHost(h) {
     const p = v4.slice(1).map(Number);
     return p.some((x) => x > 255) || privateV4(p[0], p[1]);
   }
-  if (h.includes(':')) {
-    // IPv6 literal
-    const s = h.replace(/^\[|\]$/g, '');
-    if (s === '::' || s === '::1') return true;
-    const m = /^::ffff:(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(s);
-    if (m) return privateV4(+m[1], +m[2]);
-    if (/^::ffff:[0-9a-f]+:[0-9a-f]+$/.test(s) || /^::[0-9a-f.:]*$/.test(s)) return true; // mapped or compatible hex forms: refuse
-    return /^f[cd]/.test(s) || /^fe[89ab]/.test(s) || /^ff/.test(s);
-  }
+  if (h.includes(':')) return blockedV6(normHost(h));
   // numeric-looking names that some resolvers read as an IPv4 (2130706433, 0x7f.1, 017700000001)
   if (/^[0-9a-fx.]+$/.test(h) && /^(0x[0-9a-f]+|\d+)(\.(0x[0-9a-f]+|\d+))*$/.test(h)) return true;
   return false;
+}
+
+// SEC-FUZZ: an IPv6 literal (any spelling normHost accepts) is refused when it is unspecified, loopback, unique-local (fc00::/7),
+// link-local (fe80::/10) or multicast (ff00::/8), or when it carries an IPv4 that privateV4 refuses: mapped (::ffff:a.b.c.d),
+// compatible (::a.b.c.d), NAT64 (64:ff9b::/96) or 6to4 (2002::/16). null (no valid IPv6) is refused too.
+function blockedV6(s) {
+  if (!s) return true;
+  const [l, r] = s.split('::'),
+    a = l ? l.split(':') : [],
+    b = r === undefined ? null : r ? r.split(':') : [];
+  const w = (b === null ? a : [...a, ...Array(8 - a.length - b.length).fill('0'), ...b]).map((x) => parseInt(x, 16));
+  const v4 = (hi, lo) => privateV4(hi >> 8, hi & 255) || (hi === 0 && lo <= 1); // ::, ::1 and 0.x.x.x
+  if (w.slice(0, 5).every((x) => x === 0) && (w[5] === 0 || w[5] === 0xffff)) return v4(w[6], w[7]) || w[5] === 0;
+  if (w[0] === 0x64 && w[1] === 0xff9b && w.slice(2, 6).every((x) => x === 0)) return v4(w[6], w[7]);
+  if (w[0] === 0x2002) return v4(w[1], w[2]);
+  return (w[0] & 0xfe00) === 0xfc00 || (w[0] & 0xffc0) === 0xfe80 || (w[0] & 0xff00) === 0xff00;
+}
+
+// SEC-DNS: the address to use when the name has an A or AAAA answer and every address is public (blockedHost's private, loopback,
+// link-local, CGNAT and IPv6 checks; a CNAME counts by the addresses it ends at); null for a private address, no answer, or a resolver
+// that does not answer (closed, not open, on doubt). The caller connects to this address, not the name: a second lookup by connect()
+// or a public relay could answer differently (DNS rebinding). Plain TCP, so TLS and its SNI travel inside the stream unchanged.
+export async function publicName(host) {
+  const ask = async (type) => {
+    const r = await fetch(`${DOH}?name=${encodeURIComponent(host)}&type=${type}`, {
+      headers: { accept: 'application/dns-json' },
+    });
+    const j = await r.json();
+    return j.Status === 0
+      ? (j.Answer || []).filter((a) => a.type === (type === 'A' ? 1 : 28)).map((a) => String(a.data))
+      : [];
+  };
+  try {
+    const [v4, v6] = await Promise.all([ask('A'), ask('AAAA')]);
+    const ips = [...v4, ...v6];
+    const norm = ips.map(normHost); // SEC-FUZZ: an answer is read like a client's host ('0:0:0:0:0:0:0:1' is ::1)
+    return norm.length > 0 && !norm.some((ip) => !ip || blockedHost(ip)) ? norm[0] : null;
+  } catch (e) {
+    return null;
+  }
 }
 
 const pkt = (type, id, payload) => {
@@ -299,6 +356,7 @@ function session(ws, legs, onlyHosts) {
   const budget = { spent: 0 }; // NET-REGRESS: outgoing requests in this session
   const upstream = publicRelays(budget);
   const unreachable = new Set(); // hosts whose connect() was refused in this session: the next stream skips it, which saves one connection
+  const dnsOk = new Map(); // SEC-DNS: name -> promise of its checked address (null = refuse), once per session
   const killAll = () => {
     for (const s of streams.values()) s.kill();
     streams.clear();
@@ -338,10 +396,38 @@ function session(ws, legs, onlyHosts) {
       return close(id, R_INVALID);
     }
     if (kind !== 1) return close(id, R_BLOCKED); // TCP only
+    host = normHost(host); // SEC-DNS: every lock, DoH, connect() and a public relay get the same normalized name
+    if (!host) return close(id, R_BLOCKED);
     if (!port || !ALLOWED_PORTS.has(port) || BAD_PORTS.has(port) || blockedHost(host)) return close(id, R_BLOCKED);
     if (onlyHosts && !onlyHosts.has(host.toLowerCase().replace(/\.$/, ''))) return close(id, R_BLOCKED); // CI test Worker only
     if (streams.size >= MAX_STREAMS) return close(id, R_THROTTLED);
+    if (/^[\d.]+$/.test(host) || host.includes(':')) return start(id, host, port); // an IP literal: blockedHost decided
 
+    // SEC-DNS: a name waits for its addresses; the stream keeps what the client sends meanwhile
+    const held = [],
+      wait = { write: (u8) => held.push(u8.slice()), kill() {} };
+    streams.set(id, wait);
+    let ok = dnsOk.get(host.toLowerCase());
+    if (!ok) {
+      budget.spent += 2;
+      dnsOk.set(host.toLowerCase(), (ok = publicName(host)));
+    }
+    ok.then((ip) => {
+      if (streams.get(id) !== wait) return; // the client closed it meanwhile
+      streams.delete(id);
+      if (!ip) return close(id, R_BLOCKED);
+      start(id, ip, port); // the checked address, never the name again (anti-rebinding)
+      const s = streams.get(id);
+      if (s) for (const u8 of held) s.write(u8);
+    });
+  }
+
+  function start(id, host, port) {
+    // a public relay gets this host (normalized, or the checked address), never the client's own bytes: Wisp CONNECT = TCP, port LE, host
+    const name = new TextEncoder().encode(host),
+      p = new Uint8Array(3 + name.length);
+    p.set([1, port & 255, port >> 8]);
+    p.set(name, 3);
     if (unreachable.has(host)) {
       const s = { write() {}, kill() {} };
       streams.set(id, s);
@@ -556,7 +642,8 @@ function publicRelays(budget = { spent: 0 }) {
 // Opens a WebSocket to a public relay; this Worker is its Wisp client. Resolves when the relay says how much it takes (CONTINUE
 // on stream 0). `gone` is called once when the link can no longer be used.
 async function openLink(url, gone) {
-  const asked = fetch(url, { headers: { Upgrade: 'websocket', Origin: 'https://inkdoshub.github.io' } });
+  // the terminal's own origin (SEC6); measured 26/12: anura and mercurywork accept it (they accepted any Origin, even evil.example)
+  const asked = fetch(url, { headers: { Upgrade: 'websocket', Origin: 'https://inkterminal.github.io' } });
   let r;
   try {
     r = await within(FALLBACK_MS, asked);

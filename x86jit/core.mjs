@@ -5,28 +5,38 @@
 
 import { RNAMES } from './cpu/consts.mjs?v=2';
 import { rflags } from './cpu/flags.mjs?v=2';
-import { getIns, interpBlock } from './cpu/interp.mjs?v=10';
+import { getIns, interpBlock } from './cpu/interp.mjs?v=12';
 import { jitable, setM1Only } from './jit/ops.mjs?v=1';
-import { compileRegion, setCountJit } from './jit/region.mjs?v=10';
-import { doSyscall, sayErr } from './os/syscalls.mjs?v=10';
-import { preempt } from './os/threads.mjs?v=9';
+import { compileRegion, setCountJit } from './jit/region.mjs?v=12';
+import { doSyscall, sayErr } from './os/syscalls.mjs?v=12';
+import { preempt } from './os/threads.mjs?v=11';
 export { exportFiles } from './os/files.mjs?v=3';
-export { forkSnapshot, forkBytes, restoreFork } from './os/fork.mjs?v=2';
+export { forkSnapshot, forkBytes, restoreFork } from './os/fork.mjs?v=3';
 export { BASE } from './cpu/consts.mjs?v=2';
 export { makeMachine } from './cpu/machine.mjs?v=2';
-export { loadElf, elfInterp } from './cpu/elf.mjs?v=10';
-export { decode } from './cpu/decode.mjs?v=5';
-export { resetCaches, interpBlock } from './cpu/interp.mjs?v=10';
-export { doSyscall } from './os/syscalls.mjs?v=10';
+export { loadElf, elfInterp } from './cpu/elf.mjs?v=12';
+export { decode } from './cpu/decode.mjs?v=6';
+export { resetCaches, interpBlock } from './cpu/interp.mjs?v=12';
+export { doSyscall } from './os/syscalls.mjs?v=12';
 export { rflags, flagsOf } from './cpu/flags.mjs?v=2';
 export { setM1Only, jitable } from './jit/ops.mjs?v=1';
-export { PROF_AT, PROF_N, jitProfile, JCOUNT, setCountJit, compileRegion } from './jit/region.mjs?v=10';
+export { PROF_AT, PROF_N, jitProfile, JCOUNT, setCountJit, compileRegion } from './jit/region.mjs?v=12';
 
 // ---------------------------------------------------------------- driver
 // mode: 'interp' | 'jit'. When a block is entered HOT times, the not-yet-compiled blocks seen at least twice
 // (up to MAXB, hottest first) are compiled into a new region. Jumps between regions go through this loop.
 // Regions that hand control to each other often (MERGE times along one edge) are recompiled as one region of up to
 // MAXMERGE blocks, so hot loops that span them stay inside wasm.
+// X86-START-MEM: a merge is also capped by wasm bytes (MERGE_BYTES; MAXMB in the environment). V8's optimizing tier
+// (TurboFan, Node 24) took 300-700 MB of compiler memory per 160-310 KB region function, several at once on its worker
+// threads. Measured 26/12, Node 24 (PR body of X86-START-MEM), peak RSS and 7-Zip `b -mmt1 -md18` ratings:
+//   cap     steamcmd   7z peak   7z compress   7z decompress
+//   none    4277 MB    ~1550 MB  ~1185         ~1650
+//   256 KB  2117 MB    ~1480 MB  ~1065         ~1685
+//   192 KB  1267 MB    ~1010 MB  ~1130         ~1713
+//   128 KB   964 MB     ~650 MB   ~930         ~1800
+// 192 KB keeps most of the memory gain for ~5% of 7-Zip compression. Plain regions (MAXB blocks) stay under ~115 KB.
+export const MERGE_BYTES = 192 << 10;
 export function run(
   m,
   {
@@ -39,6 +49,7 @@ export function run(
     count = false,
     merge = +(globalThis.process?.env?.MERGE ?? 4096),
     maxMerge = +(globalThis.process?.env?.MAXM ?? 256),
+    maxMergeBytes = +(globalThis.process?.env?.MAXMB ?? MERGE_BYTES),
     log = () => {},
     watch = null, // X86-STEAM-RIP: called with each block start; 'exit' stops the run (run-node MAXRSS)
   } = {},
@@ -55,16 +66,23 @@ export function run(
   const edges = new Map();
   let prev = null,
     nextId = 1;
-  const compile = (starts) => {
+  // cap: a merged region over it is dropped before it is installed (its blocks stay in the two smaller regions), so no
+  // merged function can reach the optimizer above the cap even when the size estimate below was low
+  const compile = (starts, cap = Infinity) => {
     const t0 = performance.now();
     const reg = compileRegion(m, starts, tlb, tlbCache);
     compiles++;
+    jitMs += performance.now() - t0;
+    const kind = cap === Infinity ? 'compiled' : 'merged';
+    if (reg.size > cap) {
+      log(`dropped merge: ${starts.length} blocks, ${reg.size} bytes > ${cap}`);
+      return null;
+    }
     reg.starts = starts;
     reg.id = nextId++;
     for (const r of starts) where.set(r, reg);
-    jitMs += performance.now() - t0;
     log(
-      `compiled region #${compiles}: ${starts.length} blocks, ${reg.size} bytes, ${(performance.now() - t0).toFixed(1)} ms`,
+      `${kind} region #${compiles}: ${starts.length} blocks, ${reg.size} bytes, ${(performance.now() - t0).toFixed(1)} ms`,
     );
     return reg;
   };
@@ -84,8 +102,8 @@ export function run(
         edges.set(key, n);
         if (n === merge) {
           const starts = [...new Set([...prev.starts, ...region.starts])];
-          if (starts.length <= maxMerge) {
-            compile(starts);
+          // the merged function is about the sum of the two (each module also has ~1 KB of fixed parts)
+          if (starts.length <= maxMerge && prev.size + region.size <= maxMergeBytes && compile(starts, maxMergeBytes)) {
             prev = null;
             continue;
           }

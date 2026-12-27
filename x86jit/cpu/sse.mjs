@@ -4,7 +4,7 @@
 
 import { MASK, XMM } from './consts.mjs?v=2';
 import { setExpl } from './flags.mjs?v=2';
-import { iAddr, iRead, iWrite, mset, sx, xget, xset } from './interp.mjs?v=10';
+import { iAddr, iRead, iWrite, mset, sx, xget, xset } from './interp.mjs?v=12';
 import { lin } from './machine.mjs?v=2';
 
 // SSE2 integer ops on 16-byte lanes.
@@ -68,6 +68,10 @@ export function sse(m, I) {
       xset(m, I.d, v);
       return;
     }
+    case 'movddup':
+    case 'movsldup':
+    case 'movshdup':
+      return dup(m, I);
     case 'movhlps':
     case 'movlhps': {
       const v = xget(m, I.d),
@@ -464,4 +468,24 @@ function packedOp2(op, d, s) {
       throw new Error('sse op ' + op);
   }
   return o;
+}
+
+// movddup: low double twice; movsldup / movshdup: even / odd singles twice (SSE3)
+function dup(m, I) {
+  let src;
+  if (I.s.k === 'm') {
+    const a = lin(iAddr(m, I.s));
+    src = m.u8.slice(a, a + (I.op === 'movddup' ? 8 : 16));
+  } else src = xget(m, I.s);
+  const v = new Uint8Array(16);
+  if (I.op === 'movddup') {
+    v.set(src.subarray(0, 8), 0);
+    v.set(src.subarray(0, 8), 8);
+  } else
+    for (const q of [0, 8]) {
+      const o = q + (I.op === 'movsldup' ? 0 : 4);
+      v.set(src.subarray(o, o + 4), q);
+      v.set(src.subarray(o, o + 4), q + 4);
+    }
+  xset(m, I.d, v);
 }

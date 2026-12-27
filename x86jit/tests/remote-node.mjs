@@ -3,9 +3,9 @@
 // flat JIT mode with m.remote set and checks their output. Ends with === SUMMARY ===.
 import fs from 'node:fs';
 import cp from 'node:child_process';
-import { makeMachine, loadElf, run, resetCaches, restoreFork, forkBytes } from '../core.mjs?v=19';
-import { lin } from '../x86.mjs?v=19';
-import { remoteBackend } from '../remote.mjs?v=18';
+import { makeMachine, loadElf, run, resetCaches, restoreFork, forkBytes } from '../core.mjs?v=22';
+import { lin } from '../x86.mjs?v=21';
+import { remoteBackend } from '../remote.mjs?v=20';
 const dir = new URL('./bin/', import.meta.url).pathname,
   BASE = 0x7f0000000000,
   SIZE = 1 << 20,
@@ -75,14 +75,16 @@ function fakeProc(nr, a, at, out, str, self) {
       return -5;
     }
     case 61: {
-      const st = kids.get(a[0]);
+      // X86-SIGCHLD: pid -1 = any child (here they have all exited already: the host runs a child at fork)
+      const pid = a[0] === -1 ? kids.keys().next().value : a[0],
+        st = kids.get(pid);
       if (st === undefined) {
         return -10;
       }
-      if (forked.delete(a[0])) live--;
-      kids.delete(a[0]);
+      if (forked.delete(pid)) live--;
+      kids.delete(pid);
       new DataView(buf.buffer, at(a[1]), 4).setInt32(0, st, true);
-      return a[0];
+      return pid;
     }
     default:
       return undefined;
@@ -219,6 +221,8 @@ for (const [name, want, args, envs, code = 0] of [
   ],
   // X86-THREADS: pthreads as green threads (mutex, __thread, condvar, detached + sem, timedwait); musl static and glibc
   // dynamic (glibc tries clone3 first: ENOSYS, then clone). A deadlock ends with one line instead of hanging.
+  // X86-SIGCHLD: busybox ash's `wait`: a SIGCHLD handler, wait4(-1, WNOHANG) and rt_sigsuspend (main: spins on ENOSYS)
+  ['wait-x86', cp.execFileSync(dir + 'wait-x86').toString()],
   ['threads-x86', cp.execFileSync(dir + 'threads-x86').toString()],
   ['threads-glibc', cp.execFileSync(dir + 'threads-glibc').toString()],
   ['threads-x86', 'x86run: deadlock: all 2 threads wait on a futex (tids 1000 1001)\n', ['deadlock'], [], 1],

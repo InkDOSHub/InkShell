@@ -11,11 +11,24 @@ handled in order).
 ## Locks
 
 - R4: and only with a valid relay token (`?t=`, see Token), else HTTP 401.
-- Only WebSocket upgrades whose `Origin` is `https://hub.inkdos.workers.dev`, `https://inkdoshub.github.io`, `https://vfydr2m9wk-ops.github.io` (owner's test fork) or
+- Only WebSocket upgrades whose `Origin` is `https://hub.inkdos.workers.dev`, `https://inkdoshub.github.io`, `https://inkterminal.github.io` (the terminal's own origin, SEC6), `https://vfydr2m9wk-ops.github.io` (owner's test fork) or
   `http://localhost[:port]` (tests). Anything else gets HTTP 403.
 - R3: only TCP ports 80, 443, 22 and 9418 are allowed (anything else CLOSE 0x48). Per WebSocket session, in memory only (no KV): at most 300 CONNECTs per minute (60 until RELAY-LIMITS 20/12) (fixed window, refused attempts count too; over = CLOSE 0x49) and 2 GB of DATA in both directions (over = every stream gets CLOSE 0x49, then the socket closes with code 1000). Counters only, nothing heavier per chunk.
 - Refused (CLOSE 0x48): private, loopback, link-local, CGNAT and multicast IP literals, `localhost` and `.local`/`.internal`
   names, odd numeric spellings of an IPv4; ports 25, 465, 587 (and, since R3, every port not in the allowlist); UDP streams.
+- SEC-DNS: every host is first read as a resolver reads it (IDNA and URL rules: `127。0。0。1` and fullwidth digits are 127.0.0.1;
+  a host with `@`, `/`, `%` or spaces is refused). A name (not an IP literal) is then resolved over DNS-over-HTTPS (`cloudflare-dns.com`, A and AAAA, once per session,
+  2 of the plan's 50 requests) and refused with CLOSE 0x48 when an address is private by the same checks or there is no answer, before
+  `connect()` and before any public relay: a name like `127.0.0.1.nip.io` used to pass the text check, and on Cloudflare's refusal
+  went to anura or mercurywork, which resolved it to their own loopback. The Worker opens those public relays with
+  `Origin: https://inkterminal.github.io` (measured 26/12: both accept it; they accepted any Origin, even `evil.example`).
+- SEC-FUZZ: a host with `:` must be one whole IPv6 literal (`127.0.0.1:80`, `localhost:22`, `[::1]:443` are refused) and is read
+  in its short form; IPv6 is refused when loopback, unspecified, unique-local, link-local or multicast, or when it carries a private
+  IPv4 (mapped, compatible, NAT64 `64:ff9b::/96`, 6to4 `2002::/16`). DoH answers are read the same way. `tests/relay-fuzz.mjs` fuzzes
+  hosts and Wisp frames with a fixed seed against an oracle of its own.
+- Anti-rebinding: after the check, `connect()` and a public relay get the checked address (the first A, else AAAA), never the
+  name, so a second lookup cannot answer differently. Plain TCP: TLS and its SNI travel inside the stream unchanged. A CNAME counts by
+  the addresses it ends at.
 - At most 64 streams per WebSocket (16 until RELAY-LIMITS 20/12) (CLOSE 0x49); 8 MB queued per stream at most; 10 s connect timeout.
 - A Worker cannot open sockets to Cloudflare-hosted hosts (R2): `connect()` fails at once for those, and only then that one stream
   is forwarded through a public relay (see Fallback). Every lock above runs BEFORE `connect()` and so before
