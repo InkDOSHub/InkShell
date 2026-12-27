@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { startRss } from './browser-rss.mjs';
 const pw = createRequire(import.meta.url)(process.env.PW || 'playwright');
 const engine = process.env.BROWSER === 'webkit' ? pw.webkit : pw.chromium;
 const RELAY = process.env.CI_RELAY || 'wss://wisp-ci.feitores-varanda-0a.workers.dev/',
@@ -47,6 +48,7 @@ const srv = http
   })
   .listen(PORT);
 const b = await engine.launch();
+const rss = startRss(); // X86-START-MEM: the page process's peak memory, whole run and during `b -mmt1`
 const p = await b.newPage();
 p.on('pageerror', (e) => console.log('[page error]', String(e).slice(0, 160)));
 p.on('console', (m) => {
@@ -171,8 +173,11 @@ const B2 = ['b', '1', '-mmt2', '-md18'],
   bJ2 = await sh(`x86run /tmp/7zzs ${B2.join(' ')} 2>&1 | tail -4`, 1500000),
   rJ2 = rating(bJ2);
 check('b -mmt2: x86run rating (2 green threads share one Worker)', bJ2, /Tot:\s+\d+\s+\d+\s+\d+/, rJ2 ? `${rJ2}` : '');
+rss.mark();
 const bJ = await sh(`x86run /tmp/7zzs ${B.join(' ')} 2>&1 | tail -4`, 1500000),
-  rJ = rating(bJ);
+  rJ = rating(bJ),
+  rssB = rss.since(),
+  avr = (bJ && bJ.match(/Avr:\s+\d+\s+\d+\s+\d+\s+(\d+)\s+\|\s+\d+\s+\d+\s+\d+\s+(\d+)/)) || [];
 check('b: x86run rating', bJ, /Tot:\s+\d+\s+\d+\s+\d+/, rJ ? `${rJ}` : '');
 // qemu-x86_64 in the guest (today's default path for x86 files), as X86-M0 installs it
 const ins = await sh(
@@ -201,6 +206,13 @@ console.log(
 console.log(
   `7zzs ${B2.join(' ')}: x86run rating ${rJ2 ?? 'none'} (threads take turns in one Worker: about the -mmt1 rating)`,
 );
+console.log(
+  `x86run b -mmt1 ratings: compress ${avr[1] ?? 'none'}, decompress ${avr[2] ?? 'none'} (higher = better; report only)`,
+);
+console.log(
+  `page process peak RSS: ${rssB ?? 'none'} MB during b -mmt1, ${rss.peak() ?? 'none'} MB whole run (lower = better; report only)`,
+);
+rss.stop();
 console.log(fails.length ? 'FAIL: ' + fails.join(' / ') : 'OK');
 await b.close();
 srv.close();
