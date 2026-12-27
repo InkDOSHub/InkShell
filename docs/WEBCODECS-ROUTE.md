@@ -161,8 +161,11 @@ ffmpeg (software, mpeg4 `-q:v 4`) on the same file. Smaller time is better.
 |---|---|---|
 | Hub line, hardware (`(hw)` in inkvideo's line) | 3230 ms total; encode 2.19 s = 137.0 fps; 1413450 bytes | 5190 ms; 58.3 fps `(any)` |
 | catalog ffmpeg, software | 13660 ms; 15467803 bytes | 18260 ms |
-| hardware vs software | 4.2x faster (whole line), 6.2x (encode step) | 3.5x |
+| time ratio, software / hardware | 4.2 (whole line), 6.2 (encode step) | 3.5 |
 Output: 1280x720, 300/300 frames, 30 fps.
+Not a like-for-like benchmark (owner 27/12): the two paths use different codecs and settings (H.264 at 2 Mbit/s in the
+device encoder vs MPEG-4 part 2 `-q:v 4` in WebAssembly, 15.5 MB). It is real evidence that the hardware path works on
+the iPhone and how long the Hub's line takes there, not a measured acceleration factor.
 Bitrate: 1413450 bytes in 10 s = 1.13 Mbit/s for 2 Mbit/s asked (56%): the same undershoot as [CI-WebKit] (1004 of 2000
 kbit/s), now seen on a real device. 3e's constant mode request did not change it in CI. Next small step (internal fix,
 same test): after the first seconds, compare the bytes made with the asked rate and raise the encoder's target to
