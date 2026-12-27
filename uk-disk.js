@@ -95,6 +95,12 @@ export function swapFailNotice(err, plan, memMB) {
   };
 }
 
+/* SEC-PERSIST2: /data runs in memory (another tab, not opened, failed at runtime, ?data=0): changes are NOT saved. The page
+   keeps a mark on the Disk indicator while it lasts (app/notices.js diskMark); it lasts until a reload. */
+export function dataInMemory(host, why) {
+  host.info.diskMode = 'memory';
+  host.info.diskWhy = why;
+}
 /* DISK-SAFE: the terminal's words when the saved disk is not in use and /data is in memory. Two cases: the disk is there but
    the engine refused it (DataDiskFormatError: every file is kept, a reload changes nothing), or it could not be opened now.
    PRIVATE-TAB-MSG: in Safari's private tab "close other tabs and reload" is wrong advice (no file storage there at all): when the
@@ -452,7 +458,8 @@ export async function planData(host, start) {
 // /data: one tab owns it (the lock); false = the page reloads, because another tab has the disks of the saved session
 export async function openDisks(host, start) {
   start.disks = [];
-  if (host.query.get('data') !== '0') {
+  if (host.query.get('data') === '0') dataInMemory(host, 'data=0 in the address');
+  else {
     host.info.bootStep = 'dataLock';
     host.lock = host.memData ? { mode: 'snapshot', release() {} } : await dataLock(LOCK_WAIT_MS);
     host.info.bootStep = 'dataToOpfs ' + host.lock.mode;
@@ -474,11 +481,13 @@ export async function openDisks(host, start) {
     }
     start.disks.push(disk);
     // TAB-WARN (owner 10/12: one Safari tab per terminal): yellow, not dim, and what it means for the person's work
-    if (host.lock.mode !== 'persistent' && !host.memData)
+    if (host.lock.mode !== 'persistent' && !host.memData) {
+      dataInMemory(host, 'another tab has the saved disk');
       host.out(
         '\x1b[33m[This terminal is already open in another tab: that tab keeps your saved disk. Changes made ' +
           'in THIS tab are NOT saved. Close the other tab and reload this one to work on your saved files.]\x1b[0m\r\n',
       );
+    }
   }
   return true;
 }

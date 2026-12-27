@@ -295,19 +295,23 @@
           ].concat(hostRows()),
         );
     } else if (open === 'disk') {
-      const d = S.dRoot;
+      const d = S.dRoot,
+        u = window.__uk || {},
+        mem = u.diskMode === 'memory'; // SEC-PERSIST2
       pop.innerHTML =
-        head('disk', d ? Math.round((100 * +d[2]) / (+d[1] || 1)) + '% full' : '') +
+        head('disk', mem ? 'NOT saved (in memory)' : d ? Math.round((100 * +d[2]) / (+d[1] || 1)) + '% full' : '') +
         `<div class="sc">${rate(dMax)}</div>` +
         graph(hist.disk, dMax) +
-        kv([
-          ['Used', d ? fmtB(+d[2] * 1024) : '—'],
-          [d && d.capped ? 'Size (browser limit)' : 'Size', d ? fmtB(+d[1] * 1024) : '—'],
-          ['Free', d ? fmtB(+d[3] * 1024) : '—'],
-          ['Read', rate(S.rdS)],
-          ['Write', rate(S.wrS)],
-          ['Mounted on', d ? d[5] : '—'],
-        ]);
+        kv(
+          [
+            ['Used', d ? fmtB(+d[2] * 1024) : '—'],
+            [d && d.capped ? 'Size (browser limit)' : 'Size', d ? fmtB(+d[1] * 1024) : '—'],
+            ['Free', d ? fmtB(+d[3] * 1024) : '—'],
+            ['Read', rate(S.rdS)],
+            ['Write', rate(S.wrS)],
+            ['Mounted on', d ? d[5] : '—'],
+          ].concat(mem ? [['Why', u.diskWhy || '—']] : []),
+        );
     } else if (open === 'net') {
       const on = typeof network === 'undefined' || network !== 'off';
       pop.innerHTML =
@@ -365,6 +369,7 @@
   // MON-COST: every 2 s while a card is open (its graph), else every 10 s (the bar's levels). lastSample is set by a sample that really
   // ran, so the first levels after a boot, and the levels of a tab that is shown again, do not wait 10 s
   setInterval(() => {
+    if (window.diskMark) window.diskMark(); // SEC-PERSIST2 (app/notices.js, a global of that script)
     if (open || performance.now() - lastSample >= 9500) sample();
   }, 2000);
 })();

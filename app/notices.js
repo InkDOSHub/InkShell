@@ -176,3 +176,25 @@ function nudgeMarkExport() {
         .catch(() => {});
   } catch (e) {}
 })();
+/* SEC-PERSIST2: while /data runs in memory (window.__uk.diskMode, uk-disk.js dataInMemory) changes are NOT saved: a small
+   mark on the Disk indicator and on Save files now, for as long as it lasts (the terminal says why once). Called by the bar's
+   timer (monitor.js); writes the page only when the state changes. */
+let diskMemShown = false;
+function diskMark() {
+  const u = window.__uk || {},
+    mem = u.diskMode === 'memory';
+  if (mem === diskMemShown) return;
+  diskMemShown = mem;
+  const tip = mem ? 'NOT saved: /data is in memory (' + (u.diskWhy || 'unknown') + ')' : '';
+  const ind = document.querySelector('#ukbar [data-k=disk]'),
+    save = $('save');
+  if (ind) {
+    ind.classList.toggle('disk-mem', mem);
+    ind.title = mem ? 'Disk: ' + tip : 'Disk';
+  }
+  if (save) {
+    save.classList.toggle('disk-mem', mem);
+    save.title = tip;
+    save.textContent = (mem ? '⚠ ' : '') + 'Save files now';
+  }
+}
