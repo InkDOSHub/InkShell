@@ -22,7 +22,7 @@ import { cond, rflags, setExpl, setFlags, szp } from './flags.mjs?v=2';
 import { lin } from './machine.mjs?v=2';
 import { sse } from './sse.mjs?v=12';
 import { fpstate } from './fpstate.mjs?v=10';
-import { x87 } from './x87.mjs?v=9';
+import { x87 } from './x87.mjs?v=10';
 import { doSyscall } from '../os/syscalls.mjs?v=13';
 
 // ---------------------------------------------------------------- interpreter
