@@ -84,9 +84,18 @@ function privateV4(a, b) {
 // SEC-DNS (second review): the name as a resolver reads it, so a lock checks what is reached: IDNA and WHATWG URL rules
 // ('127。0。0。1', fullwidth digits and 'ⓛocalhost' become 127.0.0.1 and localhost; '2130706433' becomes 127.0.0.1), lowercase, no
 // trailing dot. null = refuse: characters a host cannot have ('evil.com@127.0.0.1' would read as 127.0.0.1), or no valid name.
+// SEC-FUZZ: a host with ':' must be one whole IPv6 literal; it comes back in the canonical short form, without brackets, so
+// '127.0.0.1:80', 'localhost:22' and '[::1]:443' are refused and '0:0:0:0:0:0:0:1' becomes '::1' before the locks read it.
 export function normHost(h) {
   if (!h || /[\/@#?\\%\s]/.test(h)) return null;
-  if (h.includes(':')) return h.toLowerCase(); // an IPv6 literal: blockedHost reads it
+  if (h.includes(':')) {
+    const s = h.replace(/^\[(.*)\]$/, '$1');
+    try {
+      return /^[0-9a-f:.]+$/i.test(s) ? new URL('http://[' + s + ']/').hostname.slice(1, -1) : null;
+    } catch (e) {
+      return null;
+    }
+  }
   try {
     return new URL('http://' + h + '/').hostname.replace(/\.$/, '') || null;
   } catch (e) {
@@ -111,18 +120,26 @@ export function blockedHost(h) {
     const p = v4.slice(1).map(Number);
     return p.some((x) => x > 255) || privateV4(p[0], p[1]);
   }
-  if (h.includes(':')) {
-    // IPv6 literal
-    const s = h.replace(/^\[|\]$/g, '');
-    if (s === '::' || s === '::1') return true;
-    const m = /^::ffff:(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(s);
-    if (m) return privateV4(+m[1], +m[2]);
-    if (/^::ffff:[0-9a-f]+:[0-9a-f]+$/.test(s) || /^::[0-9a-f.:]*$/.test(s)) return true; // mapped or compatible hex forms: refuse
-    return /^f[cd]/.test(s) || /^fe[89ab]/.test(s) || /^ff/.test(s);
-  }
+  if (h.includes(':')) return blockedV6(normHost(h));
   // numeric-looking names that some resolvers read as an IPv4 (2130706433, 0x7f.1, 017700000001)
   if (/^[0-9a-fx.]+$/.test(h) && /^(0x[0-9a-f]+|\d+)(\.(0x[0-9a-f]+|\d+))*$/.test(h)) return true;
   return false;
+}
+
+// SEC-FUZZ: an IPv6 literal (any spelling normHost accepts) is refused when it is unspecified, loopback, unique-local (fc00::/7),
+// link-local (fe80::/10) or multicast (ff00::/8), or when it carries an IPv4 that privateV4 refuses: mapped (::ffff:a.b.c.d),
+// compatible (::a.b.c.d), NAT64 (64:ff9b::/96) or 6to4 (2002::/16). null (no valid IPv6) is refused too.
+function blockedV6(s) {
+  if (!s) return true;
+  const [l, r] = s.split('::'),
+    a = l ? l.split(':') : [],
+    b = r === undefined ? null : r ? r.split(':') : [];
+  const w = (b === null ? a : [...a, ...Array(8 - a.length - b.length).fill('0'), ...b]).map((x) => parseInt(x, 16));
+  const v4 = (hi, lo) => privateV4(hi >> 8, hi & 255) || (hi === 0 && lo <= 1); // ::, ::1 and 0.x.x.x
+  if (w.slice(0, 5).every((x) => x === 0) && (w[5] === 0 || w[5] === 0xffff)) return v4(w[6], w[7]) || w[5] === 0;
+  if (w[0] === 0x64 && w[1] === 0xff9b && w.slice(2, 6).every((x) => x === 0)) return v4(w[6], w[7]);
+  if (w[0] === 0x2002) return v4(w[1], w[2]);
+  return (w[0] & 0xfe00) === 0xfc00 || (w[0] & 0xffc0) === 0xfe80 || (w[0] & 0xff00) === 0xff00;
 }
 
 // SEC-DNS: the address to use when the name has an A or AAAA answer and every address is public (blockedHost's private, loopback,
@@ -142,7 +159,8 @@ export async function publicName(host) {
   try {
     const [v4, v6] = await Promise.all([ask('A'), ask('AAAA')]);
     const ips = [...v4, ...v6];
-    return ips.length > 0 && !ips.some((ip) => blockedHost(ip)) ? ips[0] : null;
+    const norm = ips.map(normHost); // SEC-FUZZ: an answer is read like a client's host ('0:0:0:0:0:0:0:1' is ::1)
+    return norm.length > 0 && !norm.some((ip) => !ip || blockedHost(ip)) ? norm[0] : null;
   } catch (e) {
     return null;
   }

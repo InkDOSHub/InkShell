@@ -1,10 +1,11 @@
 name: RELAY-FALLBACK our relay and Cloudflare-hosted hosts
 # A Worker cannot reach those hosts itself. tests/relay-fallback.mjs runs relay/worker.js with stand-ins for Cloudflare and for the two
 # public relays: no network, no browser, no deploy. tests/relay-anura-back.mjs (NET-REGRESS): new streams go back to anura after its link
-# drops, at most 16 anura WebSockets in any 60 s, at most 45 outgoing requests per session.
+# drops, at most 16 anura WebSockets in any 60 s, at most 45 outgoing requests per session. tests/relay-fuzz.mjs (SEC-FUZZ): fixed-seed
+# fuzz of hosts and Wisp frames; nothing throws, nothing private, unclean or on a locked port reaches connect() or a public relay.
 on:
   pull_request:
-    paths: ['relay/worker.js', 'tests/relay-fallback.mjs', 'tests/relay-anura-back.mjs', '.github/workflows/relay-fallback.yml']
+    paths: ['relay/worker.js', 'tests/relay-fallback.mjs', 'tests/relay-anura-back.mjs', 'tests/relay-fuzz.mjs', '.github/workflows/relay-fallback.yml']
   workflow_dispatch:
 concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
   group: relay-fallback-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
@@ -25,6 +26,10 @@ jobs:
         timeout-minutes: 3
         shell: bash
         run: node tests/relay-fallback.mjs 2>&1 | tee rf.log
+      - name: SEC-FUZZ (fixed seed, no network)
+        timeout-minutes: 2
+        shell: bash
+        run: node tests/relay-fuzz.mjs 2>&1 | tee fz.log
       - name: Summary
         if: always()
-        run: sed -n '/=== SUMMARY ===/,$p' rf.log | tee -a "$GITHUB_STEP_SUMMARY" || echo "no SUMMARY block"
+        run: for f in rf.log fz.log; do sed -n '/=== SUMMARY ===/,$p' $f | tee -a "$GITHUB_STEP_SUMMARY" || echo "no SUMMARY block in $f"; done
