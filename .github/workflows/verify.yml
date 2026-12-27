@@ -33,6 +33,7 @@ jobs:
         if: github.event_name == 'pull_request'
         run: |
           set -o pipefail
+          # the log goes outside the checkout: a file in it would make the bundle's tree "with changes" (found 27/12)
           H=$([ "${{ matrix.browser }}" = chromium ] && echo --history || true)
           timeout 2400 xvfb-run -a node tests/verify-selftest.mjs --browser ${{ matrix.browser }} --reps 5 $H | tee self.log
           sed -n '/=== SUMMARY ===/,$p' self.log >> "$GITHUB_STEP_SUMMARY"
@@ -41,10 +42,11 @@ jobs:
         env: { STEPS: '${{ inputs.steps }}' }
         run: |
           set -o pipefail
-          timeout 1500 xvfb-run -a node tools/verify.mjs --steps "$STEPS" --browser ${{ matrix.browser }} --out "verify-bundle" | tee run.log
-          sed -n '/=== SUMMARY ===/,$p' run.log >> "$GITHUB_STEP_SUMMARY"
+          # the log goes outside the checkout: a file in it would make the bundle tree "with changes" (found 27/12)
+          timeout 1500 xvfb-run -a node tools/verify.mjs --steps "$STEPS" --browser ${{ matrix.browser }} --out "verify-bundle" | tee "$RUNNER_TEMP/run.log"
+          sed -n '/=== SUMMARY ===/,$p' "$RUNNER_TEMP/run.log" >> "$GITHUB_STEP_SUMMARY"
           # the anchor lives outside the bundle, where its holder cannot rewrite it (docs/VERIFY.md)
-          { echo; echo "HEAD $(git rev-parse HEAD)"; grep '^ANCHOR ' run.log; } >> "$GITHUB_STEP_SUMMARY"
+          { echo; echo "HEAD $(git rev-parse HEAD)"; grep '^ANCHOR ' "$RUNNER_TEMP/run.log"; } >> "$GITHUB_STEP_SUMMARY"
       - name: Keep the bundle
         if: always() && github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4

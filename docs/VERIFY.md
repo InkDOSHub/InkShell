@@ -54,6 +54,22 @@ What `--check` can and cannot prove:
 The run prints `ANCHOR <sha256 of bundle.sha256>`. Keep it where the bundle's holder cannot edit it: in CI it goes to the
 job log and the job summary. The bundle alone is never proof of authenticity, only of consistency.
 
+### Checking a CI bundle (reviewer)
+Run by hand: `gh workflow run verify.yml --ref BRANCH -f steps=FILE` (or the Actions page). Then, with run id `R`:
+1. `gh api repos/OWNER/REPO/actions/runs/R --jq '.head_sha, .path, .event'`: the commit, and that it is `verify.yml`.
+2. `gh api repos/OWNER/REPO/actions/runs/R/jobs --jq '.jobs[]|"\(.id) \(.name)"'`: one job per browser.
+3. `gh api repos/OWNER/REPO/actions/jobs/JOB/logs | grep -E ' (HEAD|ANCHOR) '`: `HEAD` must equal `.head_sha` of step 1;
+   `ANCHOR` is the digest. The same two lines are in the job summary.
+4. `gh api repos/OWNER/REPO/actions/runs/R/artifacts`, then `gh api .../artifacts/ID/zip > b.zip && unzip b.zip -d bundle`
+   (artifact name `verify-BROWSER-SHA`).
+5. In a clean checkout of that SHA: `node tools/verify.mjs --check bundle --anchor DIGEST` must say `RESULT OK ... (anchored)`.
+
+Kept: the bundle 14 days (`retention-days` in `verify.yml`); job logs and summaries as long as the repository's log
+retention (GitHub's default is 90 days; the setting could not be read from the session that wrote this). Only repository
+admins can delete a run's logs. For longer keeping, the owner can copy the two lines into the PR. PR runs of the
+self-test keep no bundle. First walk-through, run 52143488258 (27/12): steps 1-4 worked; step 5 said "tree with changes"
+because the job wrote `run.log` into the checkout. Fixed: the log goes to `$RUNNER_TEMP`.
+
 ## Secrets
 - The browser context is fresh: no cookies, storage or logins of anyone.
 - Host environment values are never read into the bundle, except a fixed list of non-secret CI names.
@@ -74,7 +90,14 @@ and forged files with a rewritten manifest); `--history` replays the night soak 
 - `probe: documents` is Chromium only.
 - The page loads Cloudflare Turnstile from the internet; without network the relay check fails and is logged.
 - Output lines longer than the terminal are joined; output past 4000 characters is cut in the bundle.
-- Screenshots cannot be scrubbed: one is not taken while text shaped like a secret is on screen (noted as "withheld").
-  Text the scrubber does not recognise as a secret could still be in an image.
-- The page sometimes logs `ERR_BLOCKED_BY_RESPONSE...Coep` for one resource (seen 3 times in local Chromium runs on 27/12: P5, P2, F2): a real
-  console error of the page, not on the allow list, so such a run is FAIL. Not yet traced to its resource.
+- Cloudflare Turnstile and COEP: the page sends `Cross-Origin-Embedder-Policy: require-corp`. Now and then Chromium blocks a
+  Turnstile response (`ERR_BLOCKED_BY_RESPONSE.NotSameOriginAfterDefaultedToSameOriginByCoep`): 2 of 35 loads [container-Chromium,
+  27/12]: once the script `challenges.cloudflare.com/turnstile/v0/api.js` (page `console.error`, so that run is FAIL), once a
+  frame of the challenge (no console error). Each time Cloudflare's answers carried `cross-origin-resource-policy: cross-origin`
+  (logged in the 33 other loads and by `curl`), so the trigger is not traced. Which feature it touches: `uk-relay.js` loads
+  Turnstile only to get a token for our own relay; when the script is blocked it says so and the network uses the public
+  relays ("Never: make the network depend on the token", `uk-relay.js` line 2). The effect on a real network session was not
+  measured. Not on the allow list: a run that hits it is FAIL and is rerun, not hidden.
+- Screenshots: scrubbing works on text only. A screenshot is skipped when secret-shaped text is on screen, but an image can
+  still show a secret the patterns do not know (a password typed in a form, a QR code, a key in a picture). The scrubbing does
+  not guarantee that no secret appears in an image; do not run steps that show private data.
