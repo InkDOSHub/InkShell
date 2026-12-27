@@ -107,6 +107,7 @@ function fakeBrowser({
   refuses = () => false,
   breaksAt = -1,
   swaps = false,
+  noScale = false, // WEBCODECS-ROUTE 3e: an encoder that refuses a picture of another size than configured
 }) {
   const seen = { chunks: [], decoder: null, encoder: null, encoded: [], drawn: [] };
   Picture.open = 0;
@@ -154,6 +155,10 @@ function fakeBrowser({
       seen.encoder = config;
     }
     encode(picture, { keyFrame }) {
+      if (noScale && (picture.displayWidth !== seen.encoder.width || picture.displayHeight !== seen.encoder.height)) {
+        seen.refusedScale = (seen.refusedScale || 0) + 1;
+        return this.calls.error(new Error('the encoder does not scale'));
+      }
       const number = seen.encoded.length;
       const data = new Uint8Array(10 + number).fill(number + 1);
       const chunk = { timestamp: picture.timestamp, type: keyFrame ? 'key' : 'delta', byteLength: data.length };
@@ -492,11 +497,21 @@ async function options() {
     said: [/ \(any\) /.test(soft.said), true],
   });
   for (const [asked, size] of Object.entries({ '32x16': '32x16', '30x-1': '30x30', '-1x33': '34x34', '1:1': '2x2' })) {
+    // 3e: the encoder scales (it gets the 64x64 pictures, nothing drawn); one that refuses: the canvas draws all 12
     const run = await inkvideo(`transcode v o.mp4 -s ${asked}`, { files });
     check(`-s ${asked}`, {
       size: [`${run.encoder.width}x${run.encoder.height}`, size],
-      drawn: [run.drawn, Array(12).fill(size)],
+      drawn: [run.drawn, []],
+      given: [run.encoded.map((e) => `${e.width}x${e.height}`), Array(12).fill('64x64')],
       said: [run.said.includes(`64x64 -> ${size} `), true],
+      pictures: [Picture.open, 0],
+    });
+    const old = await inkvideo(`transcode v o.mp4 -s ${asked}`, { files, browser: { noScale: true } });
+    check(`-s ${asked}, encoder that does not scale: canvas`, {
+      size: [`${old.encoder.width}x${old.encoder.height}`, size],
+      drawn: [old.drawn, Array(12).fill(size)],
+      given: [old.encoded.map((e) => `${e.width}x${e.height}`), Array(12).fill(size)],
+      code: [old.code, 0],
       pictures: [Picture.open, 0],
     });
   }
@@ -505,7 +520,7 @@ async function options() {
     const run = await inkvideo(`transcode v o.mp4 --fit ${asked}`, { files });
     check(`--fit ${asked}`, {
       size: [`${run.encoder.width}x${run.encoder.height}`, size],
-      drawn: [run.drawn, Array(12).fill(size)],
+      drawn: [run.drawn, []],
       said: [run.said.includes(`64x64 -> ${size} `), true],
     });
   }
