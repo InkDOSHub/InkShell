@@ -34,6 +34,7 @@ jobs:
           timeout 200 node tests/runaway.mjs 2>&1 | tee -a ../node.log
           timeout 120 node tests/region-cap.mjs 2>&1 | tee -a ../node.log
           timeout 60 node tests/devfiles.mjs 2>&1 | tee -a ../node.log
+          timeout 60 node tests/readlink.mjs 2>&1 | tee -a ../node.log
           timeout 600 node tests/run-insn.mjs 2>&1 | tee -a ../node.log
       - name: Playwright
         timeout-minutes: 12
