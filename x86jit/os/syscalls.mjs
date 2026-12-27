@@ -22,7 +22,7 @@ import {
   writeStat,
 } from './files.mjs?v=3';
 import { sigaction, sigreturn } from './signals.mjs?v=2';
-import { threadSys } from './threads.mjs?v=10';
+import { threadSys } from './threads.mjs?v=11';
 
 export function mmapAlloc(m, len) {
   const at = (m.mmapTop - page(len)) & ~4095n;
