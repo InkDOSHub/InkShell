@@ -217,7 +217,21 @@ try {
           .then((t) => t.slice(-40))
           .catch((e) => 'ERR ' + e.message),
       );
-    await wl();
+    // the kept copy is put in sw.js's cache directly (under its path, as fresh() keeps it), so "before" does not depend on whether this
+    // page was controlled at its first fetch (CI Chromium, run 52044237903: it was not, and both reads went to the network)
+    const seeded = await p.evaluate(async () => {
+      await navigator.serviceWorker.ready;
+      for (let i = 0; i < 50 && !navigator.serviceWorker.controller; i++) await new Promise((r) => setTimeout(r, 100));
+      const u = new URL('vendor/wland/engine.mjs', location.href).href;
+      const old = await fetch(u + '?upd=seed', { cache: 'no-store', headers: { 'x-ink-update': '1' } }).then((r) =>
+        r.text(),
+      );
+      await (await caches.open('inkshell-files-1')).put(
+        u,
+        new Response(old, { headers: { 'content-type': 'text/javascript' } }),
+      );
+      return !!navigator.serviceWorker.controller;
+    });
     site.wlTail = '\n// SEC-INVENTORY2 new copy\n';
     const wlBefore = await wl();
     site.page = CUR + 1;
@@ -254,11 +268,12 @@ try {
     await p.reload({ timeout: 60000 });
     const r1 = await booted(CUR + 1);
     check(`the installed copy is build ${CUR + 1} now (a reload, the site on ${CUR})`, r1 !== 'none', `${r1} s`);
-    const wlAfter = await wl();
+    const wlAfter = await wl(),
+      st = (t) => (t.includes('SEC-INVENTORY2') ? 'new' : 'old (kept copy)');
     check(
       'SEC-INVENTORY2: a file without ?v= (vendor/wland/engine.mjs) is old before the update and new after it',
-      !wlBefore.includes('SEC-INVENTORY2') && wlAfter.includes('SEC-INVENTORY2'),
-      `before: ${wlBefore.includes('SEC-INVENTORY2') ? 'new' : 'old (kept copy)'}; after: ${wlAfter.includes('SEC-INVENTORY2') ? 'new' : 'old'}`,
+      seeded && !wlBefore.includes('SEC-INVENTORY2') && wlAfter.includes('SEC-INVENTORY2'),
+      `controlled: ${seeded}; before: ${st(wlBefore)}; after: ${st(wlAfter)}`,
     );
     site.wlTail = '';
     await end();
