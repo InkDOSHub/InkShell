@@ -1,0 +1,29 @@
+name: PROTON-P1 upstream Wine in the InkShell page (report-only)
+# docs/PROTON-AUDIT.md section 6: Alpine's x86-64 wine (LGPL, fetched at test time into the guest, never in the repository)
+# installed with x86setup on /data, then `wine64 cmd /c echo` on qemu-x86_64 and on x86run. Measurement only.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['tests/proton-p1.mjs', '.github/workflows/proton-p1.yml']
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: proton-p1-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: Playwright
+        timeout-minutes: 12
+        uses: ./.github/actions/playwright
+        with: { browsers: chromium, xvfb: true }
+      - name: wine64 in InkShell (chromium)
+        timeout-minutes: 100
+        env: { BROWSER: chromium }
+        run: timeout 5900 xvfb-run -a node tests/proton-p1.mjs 2>&1 | tee p1.log; test "${PIPESTATUS[0]}" = 0
+      - name: Summary
+        if: always()
+        run: sed -n '/=== SUMMARY ===/,$p' p1.log | tee -a "$GITHUB_STEP_SUMMARY"
