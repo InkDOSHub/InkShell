@@ -6,7 +6,7 @@
 import { XMM } from '../cpu/consts.mjs?v=2';
 import { X87, X87_SIZE } from '../cpu/x87.mjs?v=10';
 import { lin } from '../cpu/machine.mjs?v=2';
-import { MXCSR } from '../cpu/fpstate.mjs?v=10';
+import { MXCSR } from '../cpu/fpstate.mjs?v=11';
 
 const ENOSYS = -38,
   EAGAIN = -11,
