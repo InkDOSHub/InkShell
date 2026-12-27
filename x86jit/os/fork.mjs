@@ -27,7 +27,18 @@ export function forkSnapshot(m) {
   }
   const cpu = m.u8.slice(0, WIN);
   const sigact = m.sigact; // X86-SIGCHLD: a child keeps its parent's handlers
-  return { cpu, parts, lo: m.lo, brk: m.brk, brk0: m.brk0, mmapTop: m.mmapTop, umask: m.umask, exe: m.exe, sigact };
+  return {
+    cpu,
+    parts,
+    lo: m.lo,
+    brk: m.brk,
+    brk0: m.brk0,
+    mmapTop: m.mmapTop,
+    maps: m.maps,
+    umask: m.umask,
+    exe: m.exe,
+    sigact,
+  };
 }
 export function forkBytes(s) {
   return s.cpu.length + s.parts.reduce((n, p) => n + p.bytes.length, 0);
@@ -41,6 +52,7 @@ export function restoreFork(s, host = {}) {
     brk: s.brk,
     brk0: s.brk0,
     mmapTop: s.mmapTop,
+    maps: s.maps,
     umask: s.umask,
     exe: s.exe,
     sigact: s.sigact,

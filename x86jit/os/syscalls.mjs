@@ -2,7 +2,7 @@
 // Next: os/files.mjs for the file system; a host (remote.mjs in the page) can take calls over instead (m.host.syscall).
 // MIT, clean room: written from docs/X86-JIT-SPEC.md and the public Intel/AMD manuals.
 
-import { M64 } from '../cpu/consts.mjs?v=2';
+import { BASE, M64, STACK_SIZE, STACK_TOP, WIN_SIZE } from '../cpu/consts.mjs?v=2';
 import { rflags } from '../cpu/flags.mjs?v=2';
 import { mget, mset } from '../cpu/interp.mjs?v=14';
 import { lin, page } from '../cpu/machine.mjs?v=2';
@@ -25,10 +25,48 @@ import {
 import { sigaction, sigreturn } from './signals.mjs?v=5';
 import { threadSys } from './threads.mjs?v=13';
 
+// PROTON-P1: the mapped ranges, as Linux keeps them (m.maps: sorted, disjoint [lo, hi) pairs), so MAP_FIXED_NOREPLACE
+// fails with EEXIST on a used range instead of zeroing it, and an mmap without an address skips a fixed map. The
+// stack and the heap [brk0, brk) are always counted as used. Wine reserves its low area with NOREPLACE: before this it
+// got the whole window, wiping the program, its libraries and the stack, and then faulted at 0x0.
+export function mapHit(m, lo, hi) {
+  const sLo = STACK_TOP - STACK_SIZE;
+  if (lo < BASE + BigInt(WIN_SIZE) && hi > sLo) return [sLo, BASE + BigInt(WIN_SIZE)];
+  if (m.brk0 !== undefined && lo < page(m.brk) && hi > m.brk0) return [m.brk0, page(m.brk)];
+  for (const r of m.maps || []) if (lo < r[1] && hi > r[0]) return r;
+  return null;
+}
+export function mapDel(m, lo, hi) {
+  if (!m.maps) return;
+  const out = [];
+  for (const [a, b] of m.maps) {
+    if (b <= lo || a >= hi) out.push([a, b]);
+    else {
+      if (a < lo) out.push([a, lo]);
+      if (b > hi) out.push([hi, b]);
+    }
+  }
+  m.maps = out;
+}
+export function mapAdd(m, lo, hi) {
+  mapDel(m, lo, hi);
+  const all = [...m.maps, [lo, hi]].sort((x, y) => (x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : 0)),
+    out = [];
+  for (const r of all) {
+    const t = out[out.length - 1];
+    if (t && r[0] <= t[1]) t[1] = r[1] > t[1] ? r[1] : t[1];
+    else out.push([r[0], r[1]]);
+  }
+  m.maps = out;
+}
 export function mmapAlloc(m, len) {
-  const at = (m.mmapTop - page(len)) & ~4095n;
+  const n = page(len);
+  let at = (m.mmapTop - n) & ~4095n;
+  // below the lowest mmap so far, as before (a freed range is not handed out again), skipping fixed maps in the way
+  for (let r; at > m.brk && (r = mapHit(m, at, at + n)); ) at = (r[0] - n) & ~4095n;
   if (at <= m.brk) return null; // a failed try uses no address space (glibc tries a 128 MB arena per thread first)
   m.mmapTop = at;
+  mapAdd(m, at, at + n);
   return at;
 }
 
@@ -367,6 +405,7 @@ function sysBody4(m, nr, a0, a1, a2, a3, ret, fd) {
       // brk
       if (a0 === 0n || a0 < m.brk0) return ret(m.brk);
       if (a0 >= m.mmapTop) return ret(m.brk);
+      for (const r of m.maps || []) if (page(m.brk) < r[1] && page(a0) > r[0]) return ret(m.brk); // a map in the way
       const old = m.brk;
       m.brk = a0;
       if (page(a0) > page(old)) {
@@ -377,7 +416,8 @@ function sysBody4(m, nr, a0, a1, a2, a3, ret, fd) {
       return ret(m.brk);
     }
     case 9: {
-      // mmap(addr, len, prot, flags, fd, off); MAP_FIXED(_NOREPLACE) = the address asked (the window is always there)
+      // mmap(addr, len, prot, flags, fd, off); MAP_FIXED = the address asked, replacing what is there; MAP_FIXED_NOREPLACE
+      // = the address asked if nothing is there, else EEXIST; an address outside the window = ENOMEM
       const len = a1,
         flags = Number(a3),
         mfd = Number(BigInt.asIntN(32, q[8] & 0xffffffffn)),
@@ -393,6 +433,8 @@ function sysBody4(m, nr, a0, a1, a2, a3, ret, fd) {
         } catch {
           return ret(-E.ENOMEM);
         }
+        if (!(flags & 0x10) && mapHit(m, at, at + page(len))) return ret(-17); // EEXIST
+        mapAdd(m, at, at + page(len));
         if (m.lo !== undefined && at < m.lo) m.lo = at; // a fixed map below the program: fork must copy it too
       } else {
         at = mmapAlloc(m, len);
@@ -422,9 +464,13 @@ function sysBody4b(m, nr, a0, a1, a2, a3, ret, fd) {
   const q = m.q;
   switch (nr) {
     case 11:
+      // munmap: the range is free again for a fixed map (the memory itself stays; mmapAlloc does not reuse it)
+      if (a0 & 4095n || a1 === 0n) return ret(-E.EINVAL);
+      mapDel(m, a0, a0 + page(a1));
+      return ret(0);
     case 10:
     case 28:
-      return ret(0); // munmap (leaked), mprotect, madvise
+      return ret(0); // mprotect, madvise
     case 25:
       return ret(-E.ENOMEM); // mremap
     case 158: {

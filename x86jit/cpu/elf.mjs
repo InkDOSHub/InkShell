@@ -70,6 +70,7 @@ export function loadElf(m, bytes, argv = ['prog'], envp = [], interp = null) {
     phent = h.phent,
     phnum = h.phnum;
   m.brk = m.brk0 = page(end);
+  m.maps = [[m.lo, m.brk0]]; // the program's image (os/syscalls.mjs mapHit)
   let ibase = 0n,
     start = entry;
   if (hasInterp) {
