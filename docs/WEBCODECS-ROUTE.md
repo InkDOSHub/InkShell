@@ -90,3 +90,30 @@ Order without the device (iPad out of reach, 27/12): 3b can run now in CI; 3a wa
 1. Approve 3b (CI quality test, no product change) now, and 3a when the iPad is back?
 2. Approve 3c (behaviour: more jobs go to hardware) after 3a/3b numbers?
 3. Failure message for H.264 encodes without WebCodecs (3d): yes/no.
+
+## 3b result (27/12): quality of the outputs
+Test: `tests/term-video.mjs` step 4 with `tests/video-quality.mjs` (host ffmpeg). Source: 1080p30 H.264 `testsrc2` clip
+(synthetic, fine moving text: harder than most real video). Reference = source scaled to 1280x720 (bicubic). Bar (bigger is
+better unless said): PSNR Y >= 35 dB, worst frame Y >= 30 dB, SSIM >= 0.95, mean colour shift Y <= 2, U/V <= 1 level
+(smaller is better), frame count within 2, no decoder error. "As shown" = PSNR after ffmpeg turns each file to RGB by its
+own colour tags. Colour tags different from the source = WARN.
+
+[container-Chromium] 10 s clip (the CI 30 s runs follow below):
+| Output | kbit/s | PSNR Y/U/V dB | worst Y | SSIM | shift Y/U/V | as shown R/G/B dB | tags | result |
+|---|---|---|---|---|---|---|---|---|
+| chip `-s 1280x720` | 3304 | 37.8 / 34.6 / 30.3 | 37.0 | 0.989 | -0.07 / -0.40 / -0.22 | not taken | pc, bt709 | OK, WARN tags |
+| chip, Hub "Make smaller" 2M | 1994 | 37.4 / 34.1 / 30.0 | 36.0 | 0.986 | -0.06 / -0.19 / -0.13 | 29.8 / 19.3 / 30.6 | pc, bt709, sRGB transfer | OK, WARN tags |
+| ffmpeg mpeg4 `-q:v 4` (software) | 5392 | 47.0 / 44.9 / 45.2 | 46.4 | 0.995 | 0 / 0.01 / 0.01 | 31.5 / 35.1 / 32.3 | none (as the source) | OK |
+| (for scale) native x264 at 2M, container | 1987 | 45.4 / 45.0 / 45.1 | 42.0 | 0.996 | ~0 | - | none | OK |
+
+Findings:
+1. Brightness and structure pass the bar (Y 37-38 dB, SSIM 0.99, every frame, decodes clean in ffmpeg).
+2. Colour detail is lower: U/V 34/30 dB vs 45 for x264 at the same bitrate. The pixel values keep the source's mean colour
+   (shift < 0.5 level), so this is lost colour detail, not a tint. Likely cause, not proven: the `--scale`/`--fit` path draws
+   each frame on a canvas (YUV -> RGB -> YUV).
+3. Colour tags: the chip's file declares full range ("pc"), BT.709 and the sRGB transfer, the source declares none. A player
+   that follows the tags converts it differently: green "as shown" 19 dB vs 35 for the software file. Whether Safari shows
+   a visible change was not checked. Candidate fix (product change, owner's approval): say the colour space when the canvas
+   frame is made, or write the source's tags; then re-run this test.
+4. In [container-Chromium] and [CI-Chromium] the "chip" is the browser's software H.264 encoder (no GPU); only the iPad
+   (3a) says what Apple's hardware encoder gives.
