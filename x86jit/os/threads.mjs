@@ -4,9 +4,9 @@
 // MIT, clean room: written from the Linux man pages clone(2), futex(2), set_tid_address(2) and pthreads(7).
 
 import { XMM } from '../cpu/consts.mjs?v=2';
-import { X87, X87_SIZE } from '../cpu/x87.mjs?v=9';
+import { X87, X87_SIZE } from '../cpu/x87.mjs?v=10';
 import { lin } from '../cpu/machine.mjs?v=2';
-import { MXCSR } from '../cpu/fpstate.mjs?v=10';
+import { MXCSR } from '../cpu/fpstate.mjs?v=11';
 
 const ENOSYS = -38,
   EAGAIN = -11,
@@ -74,7 +74,14 @@ function expire(T) {
   const now = nowMs();
   let any = false;
   for (const t of T.all) {
-    if (t.wait && t.wait.until !== undefined && t.wait.until <= now) {
+    if (t.wait && t.wait.op) {
+      // an fd wait (blockOn): done when op gives a result, which it always does at the timeout
+      const r = t.wait.op(t.wait.until !== undefined && t.wait.until <= now);
+      if (r !== undefined) {
+        t.q[0] = BigInt.asUintN(64, BigInt(r));
+        t.wait = null;
+      }
+    } else if (t.wait && t.wait.until !== undefined && t.wait.until <= now) {
       t.q[0] = BigInt.asUintN(64, BigInt(t.wait.addr === undefined ? 0 : ETIMEDOUT));
       t.wait = null;
     }
@@ -111,6 +118,24 @@ function next(m, T, say) {
       return 'ok';
     }
   }
+}
+
+// X86-EPOLL: a thread waits on a pipe, eventfd or epoll set (os/fdio.mjs). op(false) gives the result once it can go
+// on, op(true) the result at the timeout (ms; undefined = none). Other threads run meanwhile and are what can wake it.
+// With one thread nothing can change the fd, so it sleeps to the timeout, or, with none, ends like a futex deadlock.
+export function blockOn(m, op, ms, say) {
+  const until = ms === undefined ? undefined : nowMs() + ms;
+  if (!m.threads || alive(m.threads) < 2) {
+    if (until === undefined) {
+      say('x86run: deadlock: the only thread waits on a pipe, eventfd or epoll set that nothing else can change\n');
+      m.exited = 1;
+      return 'exit';
+    }
+    sleepMs(until - nowMs());
+    return op(true);
+  }
+  m.threads.cur.wait = { op, until };
+  return next(m, m.threads, say);
 }
 
 // core.mjs run(): at a budget exit or after an interpreted block, give the CPU to another thread once the slice is over

@@ -78,6 +78,7 @@ const BUILDS = [
   ['fxsave', 'gcc', 'fxsave.c', ['-static', '-no-pie']],
   ['cpp-dyn', 'g++', 'cpp.cc', []],
   ['x87', 'gcc', 'x87.c', ['-pthread'], ['-lm']],
+  ['epoll', 'gcc', 'epoll.c', ['-pthread']],
   ['sys-misc', 'gcc', 'sys-misc.c', []],
   ['sys-fs', 'gcc', 'sys-fs.c', []],
 ];
@@ -96,6 +97,12 @@ const ROWS = [
   ['x87-ld', 'long double: strtold, %Lf, libm *l, fenv, conversions (x87)', B + '/x87', ['ld']],
   ['x87-copy', 'fldt/fstpt copies and fldpi stay exact (80-bit)', B + '/x87', ['copy']],
   ['x87-threads', 'two threads, each its own x87 rounding mode', B + '/x87', ['threads']],
+  [
+    'epoll',
+    'pipe/pipe2, eventfd2, epoll (level, ET, ONESHOT), a thread posting to a blocked epoll_wait',
+    B + '/epoll',
+    [],
+  ],
   ['sys-misc', 'chdir/fchdir, faccessat2, time, flock, sigaltstack, prctl name', B + '/sys-misc', []],
   ['sys-fs', 'statfs, fstatfs, statvfs (free space)', B + '/sys-fs', []],
   // builtins only: run-node has no fork/exec backend (pipes and spawn run through the Worker's, tested by x86-m3)
