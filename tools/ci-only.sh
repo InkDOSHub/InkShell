@@ -9,9 +9,14 @@ O="repos/${REPO:-Inkterminal/InkShell}"
 sha=$(git rev-parse "$1")
 keep=$2
 sleep "${WAIT:-40}"
-gh api "$O/actions/runs?head_sha=$sha&per_page=100" --jq '.workflow_runs[]|select(.status!="completed")|"\(.id)\t\(.name)"' |
-  while IFS=$'\t' read -r id name; do
-    echo "$name" | grep -qE "$keep" || { gh api -X POST "$O/actions/runs/$id/cancel" >/dev/null 2>&1 && echo "cancelled: $name"; }
-  done
+# runs keep appearing for a while after a push: repeat until a pass finds nothing to cancel (at most 5 passes)
+for pass in 1 2 3 4 5; do
+  n=$(gh api "$O/actions/runs?head_sha=$sha&per_page=100" --jq '.workflow_runs[]|select(.status!="completed")|"\(.id)\t\(.name)"' |
+    while IFS=$'\t' read -r id name; do
+      echo "$name" | grep -qE "$keep" || { gh api -X POST "$O/actions/runs/$id/cancel" >/dev/null 2>&1 && echo "cancelled: $name" >&2 && echo x; }
+    done | wc -l)
+  [ "$n" = 0 ] && [ "$pass" -gt 1 ] && break
+  sleep 15
+done
 echo "=== SUMMARY ==="
 echo "OK   CI-ONLY $sha: kept $(gh api "$O/actions/runs?head_sha=$sha&per_page=100" --jq '[.workflow_runs[]|select(.conclusion!="cancelled")|.name]|join(", ")')"
