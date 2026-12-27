@@ -43,7 +43,7 @@ const asks = new Map();
 const DNS = { [CF_HOST]: ['104.16.0.1'], [OWN_HOST]: ['93.184.216.34', '2606:2800:220:1::1'], '127.0.0.1.nip.io': ['127.0.0.1'],
   '10.0.0.1.sslip.io': ['10.0.0.1'], 'localtest.me': ['127.0.0.1', '::1'], 'mixed.example': ['93.184.216.36', '127.0.0.1'],
   'cname.example': { cname: 'internal.example.', ips: ['10.1.2.3'] }, 'rebind.example': (n) => (n === 1 ? ['93.184.216.35'] : ['127.0.0.1']),
-  'rebind-cf.example': (n) => (n === 1 ? ['104.16.0.2'] : ['127.0.0.1']) };
+  'rebind-cf.example': (n) => (n === 1 ? ['104.16.0.2'] : ['127.0.0.1']), 'six.example': ['0:0:0:0:0:0:0:1'] };
 const CF_IPS = new Set(['104.16.0.1', '104.16.0.2']); // Cloudflare addresses: connect() refuses them like a Cloudflare name
 const PRIVATE_NAMES = new Set(['127.0.0.1.nip.io', '10.0.0.1.sslip.io', 'localtest.me']);
 const dnsAsked = [];
@@ -336,6 +336,10 @@ checks.secDns = async (c) => {
     ['127.0.0.1.nip.io', 80], ['10.0.0.1.sslip.io', 443], ['localtest.me', 80], ['nx.example', 80], ['localhost.', 80],
     ['[::ffff:127.0.0.1]', 80], ['::ffff:7f00:1', 80], ['2130706433', 80], ['0x7f000001', 80], ['0177.0.0.1', 80], ['0x7f.1', 80],
     ['8.8.8.8', 8080], ['127。0。0。1', 80], ['１２７.０.０.１', 80], ['ⓛocalhost', 80], ['evil.com@127.0.0.1', 80], ['mixed.example', 80], ['cname.example', 80],
+    // SEC-FUZZ classes (main let them reach connect()): a port in the host, long IPv6 loopback, NAT64/6to4 with 127.0.0.1 inside,
+    // a DoH AAAA answer in the long form
+    ['127.0.0.1:80', 80], ['localhost:22', 22], ['[::1]:443', 443], ['0:0:0:0:0:0:0:1', 80], ['0::1', 80], ['0:0:0:0:0:ffff:7f00:1', 80],
+    ['64:ff9b::7f00:1', 80], ['2002:7f00:1::1', 80], ['six.example', 80],
   ];
   for (const [host, port] of cases) {
     reset();
@@ -352,6 +356,11 @@ checks.secDns = async (c) => {
   const ok = c.open(OWN_HOST, 443, 'hello');
   await until(() => ok.text || ok.reason);
   check(ok.text === 'own hello', `SEC-DNS a public name still connects (${OWN_HOST}: ${ok.text || 'CLOSE 0x' + (ok.reason || 0).toString(16)})`);
+  reset();
+  const c0 = connected.length, v6 = c.open('[2606:4700:0:0::1111]', 443, 'hello');
+  await until(() => v6.text || v6.reason);
+  const got = `${connected.slice(c0).at(-1)}: ${v6.text || 'CLOSE 0x' + (v6.reason || 0).toString(16)}`;
+  check(v6.text === 'own hello' && connected.at(-1) === '2606:4700::1111', `SEC-FUZZ a public IPv6 literal still connects, in the short form (${got})`);
 };
 // SEC-DNS anti-rebinding: a name answers public first and private after; connect() and the public relay must get the 1st checked
 // address, never the name (which they would resolve again). The second stream on the same name uses the session's cached answer.
