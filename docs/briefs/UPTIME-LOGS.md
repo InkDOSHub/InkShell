@@ -74,3 +74,16 @@ What making the test showed (local Chromium; not hangs, but how a pasted log can
 - **A pasted `bash` line opens bash,** with BusyBox's prompt shown raw (`\[\]/tmp/ph \[\]⇒`).
 - **Typed Enters closer than 150 ms are dropped** on purpose (`app/keys.js`: iOS can send two for one tap). So text
   typed line by line faster than that joins into one long line. Xterm's paste is not affected.
+
+## Step 1 result (27/12): not reproduced in CI
+`tests/uptime-logs.mjs` (workflow `uptime-logs.yml`, run 52144336133 at 0c36cfd): realbench `logs` 3x fresh, then 1000
+pipelines of 4 catalog programs (`echo | awk | sort | grep`, 4000 programs), then 3x again. Smaller is better.
+
+| | fresh median | aged median | aged / fresh | Workers made | Workers live | JS heap |
+|---|---|---|---|---|---|---|
+| [CI-Chromium] | 1123 ms | 1055 ms | 0.94x | 25 -> 1562 | 2 -> 2 | 99 -> 116 MB |
+| [CI-WebKit] | 1733 ms | 1747 ms | 1.01x | 24 -> 1755 | 2 -> 2 | not exposed |
+
+So program count alone does not slow `logs`, and no Worker is left behind. Per this brief, no fix is guessed. Not
+covered here: hours of wall-clock time (timers, polls), the owner's device, real use between runs. Next, only with the
+owner's go: one aged `logs` on the iPad (build of the day, after ~3 h up) to see if the 3500 ms is still there.
