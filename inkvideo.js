@@ -436,11 +436,12 @@ class Conversion {
     this.probing = false;
     this.ecodec = '';
     this.asked = 0; // the bitrate the encoder was configured with
-    // the bitrate check: the first 2 s are held in memory until the browser's rate is known (null = no check)
-    this.check = opt.trans && opt.check ? { t0: null, bytes: 0, held: [] } : null;
+    // the bitrate check: the first 4 s are held in memory until the browser's rate is known (null = no check).
+    // at = where the interval being measured starts, bytes = its bytes so far, first = the rate of the first interval
+    this.check = opt.trans && opt.check ? { at: null, bytes: 0, first: 0, held: [] } : null;
     this.raised = ''; // the report's note on a raised bitrate
     this.redo = 0; // > 0: start again with the bitrate raised by this factor
-    this.made = 0; // bit/s made in the first 2 s, when checked
+    this.made = 0; // bit/s made in the measured 2 s, when checked
     this.checkSeconds = 0; // how long the check took
     this.t0 = performance.now();
     this.firstTs = this.lastTs = null;
@@ -574,13 +575,17 @@ class Conversion {
     ch.copyTo(b);
     if (this.firstTs === null) this.firstTs = ch.timestamp;
     this.lastTs = Math.max(this.lastTs ?? ch.timestamp, ch.timestamp);
-    // the interval ends at the asked key frame (2 s); an early one the encoder chose itself does not end it, and an encoder
-    // that makes no key frame does not keep the pieces in memory for more than 3 s
-    const after = c && c.t0 !== null ? ch.timestamp - c.t0 : 0;
-    if ((key && after >= 1.5e6) || after >= 3e6) this.decideRate(ch.timestamp);
+    // an interval ends at the asked key frame (2 s); an early one the encoder chose itself does not end it, and an encoder
+    // that makes no key frame does not keep the pieces in memory for more than 3 s an interval
+    const after = c && c.at !== null ? ch.timestamp - c.at : 0;
+    if ((key && after >= 1.5e6) || after >= 3e6) {
+      const rate = (c.bytes * 8) / (after / 1e6);
+      if (c.first) this.decideRate(rate);
+      else Object.assign(c, { first: rate, at: ch.timestamp, bytes: 0 });
+    }
     if (this.redo) return;
     if (this.check) {
-      if (c.t0 === null) c.t0 = ch.timestamp;
+      if (c.at === null) c.at = ch.timestamp;
       c.bytes += b.length;
       c.held.push([b, ch.timestamp, key]);
     } else this.write(b, ch.timestamp, key);
@@ -597,19 +602,19 @@ class Conversion {
 
   /**
    * WEBCODECS-ROUTE bitrate (owner 27/12): WebKit's encoder makes about half the asked bitrate, even in constant mode
-   * ([CI-WebKit] 1004 of 2000 kbit/s; iPhone 1.13 of 2 Mbit/s). The first key-frame interval (2 s) is held, not written;
-   * at the second key frame its bytes say what this browser makes. Under 85% of the asked rate: this run stops and the
-   * conversion starts again from the start with the rate raised by asked / made (at most 2x), so the file has one encoder
-   * setup (one avcC/hvcC) from the first sample. On target: the held pieces are written and the run goes on (no extra time).
-   * `at` = the time of the piece that ends the interval (a clip that ends first: the pieces are written as they are).
+   * ([CI-WebKit] 1004 of 2000 kbit/s; iPhone 1.13 of 2 Mbit/s). The first two key-frame intervals (4 s) are held, not
+   * written; the bytes of the second one say what this browser makes. The first one is not used when there is a second:
+   * the encoder is still settling there ([CI-WebKit] 27/12: 57% of the asked rate in 0-2 s, 50% over the whole file, so a
+   * raise from the first interval gave 1752 of 2000). Under 85% of the asked rate: this run stops and the conversion
+   * starts again from the start with the rate raised by asked / made (at most 2x), so the file has one encoder setup (one
+   * avcC/hvcC) from the first sample. On target: the held pieces are written and the run goes on (no extra time).
    */
-  decideRate(at) {
-    const c = this.check,
-      seconds = (at - c.t0) / 1e6;
+  decideRate(made) {
+    const c = this.check;
     this.check = null;
+    this.made = made;
     this.checkSeconds = (performance.now() - this.t0) / 1000;
-    if (seconds > 0) this.made = (c.bytes * 8) / seconds;
-    if (this.made && this.made < 0.85 * this.asked) this.redo = Math.min(2, this.asked / Math.max(this.made, 1));
+    if (made > 0 && made < 0.85 * this.asked) this.redo = Math.min(2, this.asked / made);
     else for (const [b, ts, key] of c.held) this.write(b, ts, key);
   }
 
@@ -648,13 +653,9 @@ class Conversion {
       await this.encoder.flush();
       await this.drain();
     }
+    // a clip of 2 to 4 s: judged by its first interval; shorter: too little to judge (the key frame is most of it), kept
+    if (this.check) this.decideRate(this.check.first);
     if (this.redo) return this.abort();
-    if (this.check) {
-      // shorter than one key-frame interval: too little to judge the rate by (the key frame is most of it); kept as made
-      const c = this.check;
-      this.check = null;
-      for (const [b, ts, key] of c.held) this.write(b, ts, key);
-    }
     if (this.encoder) this.encoder.close();
     this.dec.close();
     if (this.fail) throw this.fail;
@@ -721,7 +722,7 @@ async function decode(term, trans) {
     await job.convertVideo();
     const span = (job.lastTs - job.firstTs) / 1e6 + 1 / job.fps;
     job.raised =
-      `, bitrate: this browser made ${kb(first.made)} of ${kb(first.asked)} kbit/s in the first 2 s` +
+      `, bitrate: this browser made ${kb(first.made)} of ${kb(first.asked)} kbit/s in 2 s of video` +
       ` (check ${first.checkSeconds.toFixed(2)} s), asked ${kb(job.asked)}: made ${kb((job.outBytes * 8) / span)}`;
   }
   job.finishMp4();

@@ -108,7 +108,8 @@ function fakeBrowser({
   breaksAt = -1,
   swaps = false,
   noScale = false, // WEBCODECS-ROUTE 3e: an encoder that refuses a picture of another size than configured
-  rate = 0, // the bitrate check: pieces of `rate` x the configured bits a picture (0.5 = WebKit's half), 0 = tiny pieces
+  rate = 0, // the bitrate check: pieces of `rate` x the configured bits a picture (0.5 = WebKit's half), 0 = tiny pieces;
+  settles = 0, // the first 60 pieces are this much bigger (an encoder still settling in its first 2 s)
 }) {
   const seen = { chunks: [], decoder: null, encoder: null, encoded: [], drawn: [], rates: [] };
   Picture.open = 0;
@@ -163,7 +164,8 @@ function fakeBrowser({
       }
       const number = seen.encoded.length;
       const { bitrate, framerate } = seen.encoder;
-      const data = new Uint8Array(rate ? Math.round((rate * bitrate) / 8 / framerate) : 10 + number).fill(number + 1);
+      const k = rate * (number < 60 ? 1 + settles : 1);
+      const data = new Uint8Array(rate ? Math.round((k * bitrate) / 8 / framerate) : 10 + number).fill(number + 1);
       const chunk = { timestamp: picture.timestamp, type: keyFrame ? 'key' : 'delta', byteLength: data.length };
       chunk.copyTo = (to) => to.set(data);
       seen.encoded.push({ width: picture.displayWidth, height: picture.displayHeight, keyFrame });
@@ -652,7 +654,7 @@ async function checksBitrate() {
     rates: [half.rates, [240000, 480000]],
     note: [
       / bitrate: .*/.exec(half.said.replace(/check \d+\.\d\d s/, 'check T'))?.[0],
-      ' bitrate: this browser made 120 of 240 kbit/s in the first 2 s (check T), asked 480: made 240',
+      ' bitrate: this browser made 120 of 240 kbit/s in 2 s of video (check T), asked 480: made 240',
     ],
     file: [await back(half), [150, [0, 60, 120]]],
     code: [half.code, 0],
@@ -681,6 +683,22 @@ async function checksBitrate() {
   check('bitrate: a raised rate the browser refuses: the asked one', {
     rates: [capped.rates, [240000, 240000]],
     code: [capped.code, 0],
+  });
+  // WebKit in CI: 57% in the first 2 s, 50% after: judged by the second interval (2-4 s)
+  const settling = await inkvideo(line, { files: { v: file }, browser: { rate: 0.5, settles: 0.14 } });
+  check('bitrate: judged by the second 2 s, not the first (the encoder settles)', {
+    rates: [settling.rates, [240000, 480000]],
+    code: [settling.code, 0],
+  });
+  // 3 s: one interval only, judged by it
+  const { file: three } = longStream('raw.h264', Array(90).fill(20));
+  const mid = await inkvideo(line, { files: { v: three }, browser: { rate: 0.5 } });
+  check('bitrate: a 3 s clip is judged by its first 2 s', {
+    rates: [mid.rates, [240000, 480000]],
+    file: [await back(mid), [90, [0, 60]]],
+    code: [mid.code, 0],
+    open: [mid.open, 0],
+    pictures: [Picture.open, 0],
   });
   // shorter than one key-frame interval (1.2 s): too little to judge, kept as made
   const short = await inkvideo('transcode v o.mp4', { files: { v: sample('h264-aac.mp4') }, browser: { rate: 0.5 } });
