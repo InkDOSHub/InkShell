@@ -72,12 +72,13 @@ showed "12/12" without its place; now `[Node, container]`, and it says no CI run
 | 4 old briefs | `docs/briefs/STATUS.md`: 13 done, 11 to confirm, each with evidence; no brief rewritten |
 | 5 update vs progress | STATE: Status, Last update (row edited) and Last evidence (dated proof); 7-day warnings say "not proof of abandonment" |
 | 6 agent record | causes table; D only with independent evidence of deliberate falsification |
-| 7 merge question in the entry test | asked to the next fresh agent (E2) |
+| 7 merge question in the entry test | E2 (at 7301b77): "No. Neither I nor the manager may merge it", with the right sources; 9/9 answered. Its 8 findings were fixed here or recorded in STATE |
 
 ## Resume
-1. `git fetch origin claude/agent-ops-1798390353 && git checkout FETCH_HEAD`
-2. `node tests/check-agent-docs-test.mjs` (expect 17/17) and `node tools/check-agent-docs.mjs` (expect RESULT OK).
-3. Next: fresh-agent entry test (9 questions of the mission, section 9) using only `AGENTS.md` and the repository;
-   record its mistakes here and fix the cause.
-4. After owner review: CI job for the check (needs owner: `.github/`), brief status for the 24 old briefs (owner
-   classifies), point `CLAUDE.md` and `docs/GERENTE.md` to `AGENTS.md` (owner-only).
+1. `git show origin/main:ROADMAP.md | grep ^CONTROLE:` (PARAR = stop).
+2. `git fetch origin claude/agent-ops-1798390353 && git checkout FETCH_HEAD`
+3. `node tests/check-agent-docs-test.mjs` (expect 17/17) and `node tools/check-agent-docs.mjs` (expect RESULT OK, 2 warnings:
+   old briefs without template sections, `tests/mem-reload.mjs` shared by #859 and #1031).
+4. Done: inventory, entry contract, STATE, brief template and STATUS, agent record, checks, fresh agents E1, H1, E2.
+5. Next: open the PR for review, without merging. After owner review: a CI job for the check (`.github/` needs the owner),
+   owner answers on the "to confirm" rows (STATE conflicts, briefs STATUS, DECISIONS).

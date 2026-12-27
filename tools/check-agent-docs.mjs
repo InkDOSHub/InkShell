@@ -94,7 +94,9 @@ for (const b of exists(briefDir) ? fs.readdirSync(path.join(root, briefDir)).fil
   else briefsOld++;
 }
 if (briefsOld)
-  warnings.push(`${briefsOld} briefs older than ${BRIEF_RULE_FROM} miss template fields (pending classification)`);
+  warnings.push(
+    `${briefsOld} briefs older than ${BRIEF_RULE_FROM} miss template sections Goal/Tests/Done when (their status is in docs/briefs/STATUS.md; not rewritten)`,
+  );
 
 // 3. docs/STATE.md: every row has who, next action and a date; file overlaps between rows; the table is not stale
 const rows = [];

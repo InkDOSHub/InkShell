@@ -2,7 +2,7 @@
 
 Terminal Alpine Linux no navegador (iPhone Safari, iPad Safari/XeOS). Motor = unkernel (kernel Linux em WebAssembly, `vendor/unkernel/`, Alpine aarch64) + programas WebAssembly do catálogo (`inkwasi*.js`, `wasi*.js`).
 Mapa: `docs/ARCHITECTURE.md` e `docs/graph/SUMMARY.md` (ler antes de abrir código; nunca ler inteiro `vendor/`, `*.tar*`, `*.wasm`).
-Estado e fila: `ROADMAP.md`. Como o gerente trabalha: `docs/GERENTE.md`. Regras, filas e logs antigos: `docs/history/`.
+Entrada comum para qualquer agente: `AGENTS.md`. Estado e fila: `ROADMAP.md`. Como o gerente trabalha: `docs/GERENTE.md`. Regras, filas e logs antigos: `docs/history/`.
 
 ## Proteção (sempre)
 - `main` só por PR (squash). Sem force-push; branch já juntado = nome novo.

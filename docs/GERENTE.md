@@ -48,7 +48,7 @@ Pendente:
 4. Atualizar a linha do item no `ROADMAP.md` (no mesmo PR quando der).
 
 ## Ferramentas (proxy da sessão na nuvem)
-- GitHub só por `gh api` REST (GraphQL bloqueado): criar PR `gh api repos/InkDOSHub/InkShell/pulls -f title=... -f head=... -f base=main -F body=@arquivo`; merge `gh api -X PUT .../pulls/N/merge -f merge_method=squash -f sha=<head>`.
+- GitHub só por `gh api` REST (GraphQL bloqueado): criar PR `gh api repos/InkDOSHub/InkShell/pulls -f title=... -f head=... -f base=main -F body=@arquivo`; merge (só depois da autorização do dono para aquele PR) `gh api -X PUT .../pulls/N/merge -f merge_method=squash -f sha=<head>`.
 - Apagar branch remoto e ver caches do Actions: bloqueado pelo proxy → o dono faz no site (github.com/InkDOSHub/InkShell/branches).
 - CI: `gh api repos/InkDOSHub/InkShell/commits/<sha>/check-runs`; repetir job que caiu por rede: `.../actions/runs/<id>/rerun-failed-jobs`.
 
