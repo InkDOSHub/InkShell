@@ -19,7 +19,7 @@ import { runBusybox } from './inkwasi-busybox.js?v=3';
 import { Link, Reader } from './inkwasi-link.js?v=2';
 import { findModule, fromMirror, kept, stubOf } from './inkwasi-module.js?v=7';
 import { profStart } from './inkwasi-prof.js?v=1';
-import { Program } from './inkwasi-program.js?v=28';
+import { Program } from './inkwasi-program.js?v=29';
 import { dropX86Spare, isNode } from './inkwasi-run.js?v=26';
 import { listenServiceWorker } from './inkwasi-sw.js?v=6';
 
