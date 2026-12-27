@@ -99,6 +99,10 @@ Limits: no iPhone fresh baseline from the same session (the window must not be d
 while the iPad's slowdown came after hours of use, and the CI test found that idle age alone added nothing.
 
 ## iPhone rest test (owner, 27/12): result
+Three states, kept apart (owner 27/12): *suspended* (tab in the background: the browser pauses it, the session continues
+when shown again), *discarded* (Safari closed the tab to free memory: the session is gone), *restarted* (a new Linux boot
+on the next visit). Here the tab was discarded, then restarted; the 25 min are not continuous uptime, and this is the
+browser's tab discard, not a proven kernel fault.
 The rest session did not survive: Safari closed the tab while it was away (the new page said "The browser closed this tab
 last time", then "This tab was in the background for 25 min"). So no aged number came from it. The collection ran on the
 new session (Linux 2337 ms to the prompt), uptime 2 min [iPhone]:
