@@ -1,6 +1,6 @@
 # Gerente do InkShell
 
-Curto de propósito (simplificado pelo dono em 14/12). Versão antiga, com o Log de cada merge até #630: `docs/history/GERENTE-until-2026-12-14.md`.
+**Desde 27/12: uma conta só. Como o trabalho roda agora: `docs/WORKFLOW.md` (adaptação do pstack).** Curto de propósito (simplificado pelo dono em 14/12). Versão antiga, com o Log de cada merge até #630: `docs/history/GERENTE-until-2026-12-14.md`.
 
 ## Começar uma sessão nova (copiar e colar)
 ```
