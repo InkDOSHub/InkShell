@@ -70,7 +70,12 @@ Every "what holds it" below names the file or test that shows it.
 4. **Was an internal service ever reached?** Before #1011 and #1016, some hosts (`127.0.0.1.nip.io`, `127.0.0.1:80`, `0:0:0:0:0:0:0:1`, ...) got past our locks and reached Cloudflare `connect()`, and after its refusal anura.
    - A local workerd refused all of them. Cloudflare's edge was not tested.
    - What anura did with them is unknown.
-   - Production runs #1011; #1016 waits for the owner's deploy approval.
+   - Production runs #1016 since 2026-12-27 (owner-approved deploy; served code sha256 `7deaaaec…`, the same bytes as `relay/worker.js` on main and as the `wisp-ci` code tested live). Rollback: the #1011 version is `1b2f2955` in Cloudflare's version list.
+   - What the tests show, and what they don't:
+     - Local tests show the lock works: relay-fallback 58/58 (each of the 4 classes, DoH AAAA long form included), relay-fuzz 11/11 on 6 seeds. The #1011 code fails 5 of the 11 fuzz checks (1843 private IPv6 spellings, 16 hosts with a port and 246 malformed hosts pass its locks).
+     - Live tests show the code works on Cloudflare: r1-relay 54/54 on `wisp-ci` before the deploy, and 54/54 after it, with the production refusal rows (no, forged, garbage, CI or expired token; foreign Origin).
+     - On `wisp-ci`, ONLY_HOSTS refuses the 4 classes too, so the live rows don't tell which layer refused.
+     - We never tried to reach an internal service through Cloudflare's edge or anura. Whether one was ever reached before #1016 stays unknown.
 5. **The engine and xterm.js are vendored and checked by checksum, not reviewed line by line** (see "Limits" below).
 
 ## What was reviewed (2026-12-13)
