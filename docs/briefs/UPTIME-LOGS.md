@@ -87,3 +87,13 @@ pipelines of 4 catalog programs (`echo | awk | sort | grep`, 4000 programs), the
 So program count alone does not slow `logs`, and no Worker is left behind. Per this brief, no fix is guessed. Not
 covered here: hours of wall-clock time (timers, polls), the owner's device, real use between runs. Next, only with the
 owner's go: one aged `logs` on the iPad (build of the day, after ~3 h up) to see if the 3500 ms is still there.
+
+## iPhone rest test (owner, 27/12): started
+Owner's iPhone, InkShell in the foreground, no interaction during the window (idle age only). Alpine 3.24 aarch64,
+unkernel 0.3.0, kernel 7.3.8+, Linux RAM 1024 MiB, start 2613 ms to the prompt, /data grown to 65536 MiB.
+Collection at the end (one paste, read-only except a scratch folder in /tmp it deletes): the same realbench `logs` x3 as
+step 1, uptime, MemTotal/MemAvailable/Swap, load, OOM lines in dmesg, process count, kernel. Checked once in the real page
+[container-Chromium] (fresh: logs 3700 / 3400 / 1300 ms; the first runs load the programs, the 3rd is the warm one).
+Read against: owner's iPad fresh 730 / 650 / 670 ms (build 551) and aged 3500 ms; CI aged/fresh 0.94x / 1.01x.
+Limits: no iPhone fresh baseline from the same session (the window must not be disturbed); this ages by idle time only,
+while the iPad's slowdown came after hours of use, and the CI test found that idle age alone added nothing.
