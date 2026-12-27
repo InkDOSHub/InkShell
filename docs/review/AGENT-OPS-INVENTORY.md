@@ -38,9 +38,22 @@ status unknown for 24 briefs. Also found by the new check: `docs/WORKFLOW.md` na
 | `tools/check-agent-docs.mjs` | new | report-only checks: dead file references in entry docs, brief fields, STATE rows (who, next, date, staleness, shared files), DECISIONS rows (status, source), owner-only files changed |
 | `tests/check-agent-docs-test.mjs` | new | 12 planted mistakes + a clean tree |
 | `docs/WORKFLOW.md` | 2 lines | mark files that exist only in PR #1036 |
+| `docs/AGENT-RECORD.md` | new | owner's addendum 27/12: classes A-D, what to do when a result looks false, record per agent (facts with sources) |
 
 Not done on purpose: no workflow added (`.github/` is owner-only), no change to `CLAUDE.md`, GERENTE or MANAGERS, no skill
 added, no brief rewritten (old briefs are counted, not changed).
+
+## Fresh-agent entry test (E1, at a29a681, 27/12)
+Given only the repository path and the 9 questions of the mission (section 9). Result: 9/9 answered with file and line;
+the manager re-opened 4 citations (ROADMAP SESSION-OFF, WORKFLOW step 5, CLAUDE.md merge line, ROADMAP USER-EXPECT): all
+right. It found what the manager had missed:
+| Finding | Fix (this branch) |
+|---|---|
+| merge authority conflict: AGENTS.md says owner-only, CLAUDE.md and WORKFLOW step 5 let agents merge | recorded in `docs/STATE.md` conflicts and in AGENTS.md; stricter rule applies until the owner decides (not resolved by inventing a rule) |
+| AGENTS 8 steps vs WORKFLOW 6 steps | same owner decision (WORKFLOW's step 5 is the merge) |
+| `gh pr list` refused (GraphQL), not documented | AGENTS.md "Tool notes" |
+| ROADMAP "Open or watching" mixes done and open, no holder | recorded; holder now in STATE |
+| no rule where a user page lives | open question, not invented |
 
 ## Resume
 1. `git fetch origin claude/agent-ops-1798390353 && git checkout FETCH_HEAD`

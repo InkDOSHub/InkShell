@@ -16,7 +16,8 @@ and ask the owner; do not invent a rule. Kill switch first: `git show origin/mai
 (`PARAR` = stop now).
 
 ## Never without the owner's explicit approval
-Merging a PR (no `--merge`, no auto-merge), production relay deploys, architecture changes, security or authorization
+Merging a PR (no `--merge`, no auto-merge: owner's instructions of 27/12; `CLAUDE.md` and `docs/WORKFLOW.md` step 5
+still describe agent merges after green gates, a conflict waiting for the owner, see `docs/STATE.md`), production relay deploys, architecture changes, security or authorization
 policy changes, removing or relaxing a test or gate, deleting the owner's things, messages to outside people, access or
 network hosts. No secrets, tokens, cookies or the owner's name/e-mail in the repository or in evidence.
 
@@ -49,6 +50,13 @@ Next step · Owner approval needed (yes/no, for what).
 | security, relay | `docs/SECURITY.md` |
 | a new item | `ROADMAP.md`, then write `docs/briefs/ITEM.md` from `docs/briefs/TEMPLATE.md` |
 | continuing someone's work | their `docs/STATE.md` row, the PR body, the branch's last commit |
+
+## Honesty about evidence
+Say "not run", "not enough evidence" or "container only, not the iPad" when that is the truth; a FAIL is reported as FAIL.
+Inventing or editing results ends an agent's work on the project (`docs/AGENT-RECORD.md`).
+
+## Tool notes
+GitHub from cloud sessions: only `gh api` (REST) works; `gh pr list` and other GraphQL commands are refused.
 
 ## Budget (one small account)
 One agent by default; a second only for wide read-only searches or truly separate work. Do not read the whole repository,
