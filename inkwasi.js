@@ -20,7 +20,7 @@ import { Link, Reader } from './inkwasi-link.js?v=2';
 import { findModule, fromMirror, kept, stubOf } from './inkwasi-module.js?v=7';
 import { profStart } from './inkwasi-prof.js?v=1';
 import { Program } from './inkwasi-program.js?v=32';
-import { dropX86Spare, isNode } from './inkwasi-run.js?v=29';
+import { dropX86Spare, isNode } from './inkwasi-run.js?v=30';
 import { listenServiceWorker } from './inkwasi-sw.js?v=6';
 
 export const INKWASI_PORT = 1031;
