@@ -5,7 +5,8 @@
     "challenges\\.cloudflare\\.com",
     "Turnstile",
     "status of 400",
-    "No available adapters"
+    "No available adapters",
+    "Viewport argument key \"interactive-widget\" not recognized"
   ],
   "steps": [
     {
@@ -49,7 +50,10 @@
     },
     {
       "name": "documents",
-      "probe": "documents"
+      "probe": "documents",
+      "browsers": [
+        "chromium"
+      ]
     }
   ]
 }

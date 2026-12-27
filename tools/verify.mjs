@@ -55,7 +55,8 @@ const ENV_KEEP = [
 ];
 
 function loadPlaywright() {
-  const roots = [process.cwd(), ...(process.env.NODE_PATH || '').split(':').filter(Boolean)];
+  const here = path.dirname(path.dirname(new URL(import.meta.url).pathname)); // the tool's own checkout
+  const roots = [process.cwd(), here, ...(process.env.NODE_PATH || '').split(':').filter(Boolean)];
   try {
     roots.push(execFileSync('npm', ['root', '-g'], { encoding: 'utf8' }).trim());
   } catch {}
@@ -263,6 +264,7 @@ function writeBundle({ out, spec, stages, results, recoveries, events, shots, re
 const yes = (s) => (s?.ok ? 'yes' : 'no');
 function stepLine(r) {
   const what = `${r.rc !== undefined ? ` rc=${r.rc}` : ''}${r.value !== undefined ? ` value=${r.value}` : ''}`;
+  if (r.skipped) return `SKIP ${r.name} (${r.skipped})`;
   return `${r.pass ? 'OK  ' : 'FAIL'} ${r.name}${what} ${r.ms ?? 0} ms${r.pass ? '' : ` (${r.why.join('; ')})`}`;
 }
 
@@ -273,6 +275,9 @@ async function runStep(run, step, results) {
   };
   const t0 = Date.now();
   if (!run.up && !step.reload) return { ...r, pass: false, why: ['Linux not running: step not run'], ms: 0 };
+  // a step limited to some browsers is recorded as skipped elsewhere: it neither passes nor fails the run
+  if (step.browsers && !step.browsers.includes(run.browserName))
+    return { ...r, pass: true, skipped: `only for ${step.browsers.join(', ')}`, why: [], ms: 0 };
   const p = run.p;
   if (r.kind === 'run' && scrub(step.run) !== step.run) {
     // a secret typed into the guest would reach the screen and the screenshots: such a step is never run
@@ -318,7 +323,8 @@ async function runStep(run, step, results) {
 }
 
 function loadPlaywrightVersion() {
-  for (const r of [process.cwd(), ...(process.env.NODE_PATH || '').split(':').filter(Boolean)]) {
+  const here = path.dirname(path.dirname(new URL(import.meta.url).pathname));
+  for (const r of [process.cwd(), here, ...(process.env.NODE_PATH || '').split(':').filter(Boolean)]) {
     try {
       return createRequire(path.join(r, 'x.js'))('playwright/package.json').version;
     } catch {}

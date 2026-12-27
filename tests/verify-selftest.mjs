@@ -156,7 +156,7 @@ const copy = path.join(tmp, 'edited');
 fs.cpSync(path.join(tmp, 'bundle-1'), copy, { recursive: true });
 fs.writeFileSync(
   path.join(copy, 'evidence.json'),
-  fs.readFileSync(path.join(copy, 'evidence.json'), 'utf8').replace('"PASS"', '"PASS "'),
+  fs.readFileSync(path.join(copy, 'evidence.json'), 'utf8').replace('"tools/verify.mjs"', '"tools/verify.mjs "'),
 );
 const chk = spawnSync(process.execPath, ['tools/verify.mjs', '--check', copy], { encoding: 'utf8' });
 check(
@@ -202,6 +202,7 @@ if (args.includes('--history') && browser === 'chromium') {
     console.log(
       `H ${c} (${label}): documents ${at[c].docs?.join(' -> ')}, old rule ${old.ev?.verdict}, new rule ${now.ev?.verdict}`,
     );
+    if (!now.ev) console.log(now.out.slice(-600));
   }
   check(
     'H1 before #1009: 1 document, old rule passes',
