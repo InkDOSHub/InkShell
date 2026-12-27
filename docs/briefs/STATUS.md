@@ -25,7 +25,7 @@ States: active · done · blocked · cancelled · history · to confirm
 | MESA-KOPPER | done | merged #968 (no-go note) |
 | NODE-WEBKIT | to confirm | no merge or open PR with this name since 19/12 |
 | POST-KIT | to confirm | no merge or open PR with this name since 20/12 |
-| UPTIME-LOGS | to confirm | only the baseline merged (#967); no fix found |
+| UPTIME-LOGS | blocked | step 1 not reproduced in CI (#1038, run 52144336133); next is an aged iPad run, owner's go |
 | VK-CTS | to confirm | only the brief commit (20/12); no later merge with this name |
 | X86-GLIBC | to confirm | X86-GLIBC-EXE merged #964; rest of the brief not traced |
 | X86-M3 | done | merged #925 |
