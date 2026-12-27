@@ -61,6 +61,8 @@ Every "what holds it" below names the file or test that shows it.
 | Whoever holds a leaked token | the relay as that visitor | `TOKEN_TTL` 600 s (`relay/worker.js:49`) | the same limits as the visitor; no access to the page, files or storage | `tests/r1-relay.mjs` "R4 refuse: expired token (ttl 5 s, used after 7 s)"; "Relay token" above |
 | The public relays (anura, mercurywork) | to read or change the user's traffic | none on our side: they see each stream they carry | TLS inside the stream for `https`/`git`/`ssh`; plain `http` (for example `apk` over http) is readable and changeable by them, but `apk` checks package signatures | `uk-relay.js` (`DEFAULT_RELAYS`, `NET_WAIT_MS`); `relay/worker.js` `publicRelays` |
 
+**Inventory (SEC-INVENTORY):** `SERVED.sha256` lists the SHA-256 of every served file and of `relay/worker.js`; check it with `sha256sum -c SERVED.sha256`. CI (test.yml, `tools/check-versions.mjs` check 5) fails when a served file changes without the list.
+
 **Open risks, said plainly:**
 1. **anura and mercurywork are third parties that we can't audit.** Our relay hands them Cloudflare-hosted streams (a Worker can't reach those itself), by checked IP since #1011, and the page also uses them directly. What they log, and how they parse a host, is unknown. We did not probe them.
 2. **The page often starts on anura directly, not through our relay.** If the relay check isn't done within `NET_WAIT_MS` (1.2 s), or the token fails (for example Turnstile error 600010 in a headless browser, seen 26/12), the guest's traffic goes straight to anura (`uk-relay.js:265`). Then none of our relay's locks, DoH or IP-pass apply. Only the browser and anura's own rules stand between a guest program and anura's network.
