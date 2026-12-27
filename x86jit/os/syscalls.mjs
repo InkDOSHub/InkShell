@@ -4,7 +4,7 @@
 
 import { M64 } from '../cpu/consts.mjs?v=2';
 import { rflags } from '../cpu/flags.mjs?v=2';
-import { mget, mset } from '../cpu/interp.mjs?v=11';
+import { mget, mset } from '../cpu/interp.mjs?v=12';
 import { lin, page } from '../cpu/machine.mjs?v=2';
 import {
   cstr,
@@ -21,8 +21,8 @@ import {
   truncate,
   writeStat,
 } from './files.mjs?v=3';
-import { sigaction, sigreturn } from './signals.mjs?v=2';
-import { threadSys } from './threads.mjs?v=10';
+import { sigaction, sigreturn } from './signals.mjs?v=3';
+import { threadSys } from './threads.mjs?v=11';
 
 export function mmapAlloc(m, len) {
   const at = (m.mmapTop - page(len)) & ~4095n;

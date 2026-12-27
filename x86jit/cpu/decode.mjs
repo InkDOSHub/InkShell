@@ -524,6 +524,12 @@ function decode0fB(I, rd, modrm, w, p66, rep, imm, c, badc, xx) {
     I.op = 'movq_x';
     I.d = x.rm;
     I.s = x.regop;
+  } else if ((c === 0x12 || c === 0x16) && rep && !p66) {
+    // movddup (F2 0F 12: low double twice), movsldup (F3 0F 12: even singles twice), movshdup (F3 0F 16: odd singles twice)
+    const x = modrm(false, true, true);
+    I.op = rep === 0xf2 ? (c === 0x12 ? 'movddup' : badc()) : c === 0x12 ? 'movsldup' : 'movshdup';
+    I.d = x.regop;
+    I.s = x.rm;
   } else if ((c === 0x12 || c === 0x13 || c === 0x16 || c === 0x17) && !rep) {
     const x = modrm(false, true, true);
     I.op = c < 0x16 ? 'movlp' : 'movhp';
