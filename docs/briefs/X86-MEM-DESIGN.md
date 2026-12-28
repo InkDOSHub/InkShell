@@ -313,3 +313,191 @@ The next stops are process creation, not memory. Suggested, each as its own item
   stop recorded.
 - **2b. Unix sockets with SCM_RIGHTS between run-node processes** (wineserver's protocol, PROTON-AUDIT P2).
 - Then step 3 (a private KUSER copy vs real shared memory) as already planned. The page path stays untouched until step 4.
+
+## Step 2a result: processes in Wine mode (owner authorized step 2a only, 28/12)
+
+**What was built** (run-node only, behind `X86_MEM=wine`, off by default; the page never loads it):
+`x86jit/os/proc2.mjs` (the calls) and `x86jit/os/proc2-worker.mjs` (the threads behind them). Without the switch,
+`m.procSys` is never set and every call takes the old path.
+
+- **One guest process = one Node Worker thread** with its own 4 GB wasm memory, JIT and code cache. All processes
+  live in one node process. Why Workers and not one `node` process per guest process: a bare Worker costs ~10–13 MB,
+  a separate node process ~38 MB [Node, measured below]. Synchronous calls (wait4, a blocking pipe read) work through
+  `Atomics.wait` on shared memory.
+- **Process table** in one SharedArrayBuffer: pid, parent, process group, state (running / zombie), wait status and
+  pending signals per slot, and an event counter that every waiter sleeps on. The first process keeps pid 1000 (what
+  getpid answered before); children get 1001, 1002, …
+- **A "supervisor" Worker** (made at the first fork) starts every other process, so a process outlives the one that
+  made it, as on Linux (wineserver daemonizes with a double fork). Node exits when the last process has ended.
+- **fork** (`fork`, `clone` without `CLONE_VM`): the child gets the CPU state and only the touched, non-zero pages of
+  the two areas (everything that is neither in `clean` nor in `lazy`, cpu/mem2.mjs), plus maps, brk, signal handlers,
+  mask, cwd, umask, files the guest wrote and the fd table. `CLONE_PARENT_SETTID` / `CHILD_SETTID` / `CHILD_CLEARTID` /
+  `SETTLS` as Linux. A fixed map (MAP_FIXED at 0x30000000) is copied.
+- **vfork** (`vfork`, `clone(CLONE_VM|CLONE_VFORK)` as glibc's and musl's posix_spawn and system() use it): the child
+  runs in place on the parent's memory, with its own copy of the fd table, signal handlers and pid, while the parent
+  waits (vfork semantics). At `execve` a new Worker starts the new program and the parent resumes with the child's pid;
+  at `_exit` the child becomes a zombie with its status.
+- **execve**: ELF64 x86-64 (with its PT_INTERP) or a `#!` script (interpreter + one argument, argv as Linux builds it);
+  ENOENT / EACCES / ENOEXEC as Linux. In a running process the machine is replaced (new 4 GB memory, empty code
+  cache); pid, cwd, umask, written files, ignored signals, the mask and the fds without CLOEXEC stay.
+- **wait4** (pid, -1, 0, -pgid; WNOHANG; status as Linux: exit code << 8, or the signal), **ECHILD**; orphans go to
+  "init" and are reaped. **SIGCHLD** to the parent with its siginfo (pid, CLD_EXITED/KILLED, status).
+- **Signals between processes**: `kill` (pid, 0, -1, -pgid; ESRCH), `tkill`/`tgkill` to itself, `rt_sigprocmask` (a
+  real mask now), `rt_sigsuspend`, `pause`, `nanosleep` that a signal interrupts. A signal is acted on at the next
+  syscall (a handler runs, the call restarts), inside a waiting call (EINTR, or a restart with SA_RESTART), or between
+  JIT blocks when it ends the process. Default actions as Linux (SIGTERM ends: WIFSIGNALED; SIGCHLD/SIGCONT/SIGURG/
+  SIGWINCH ignored); SIGPIPE on a write without reader.
+- **Pipes shared between processes**: each pipe is its own SharedArrayBuffer ring (64 KB, as Linux), blocking or
+  O_NONBLOCK, EOF when the last writer closes, writes up to 4096 bytes kept whole (PIPE_BUF). They also look like
+  os/fdio.mjs pipes, so epoll works on them; `epoll_wait` waits here so another process can wake it.
+- **fds**: `dup`, `dup2`, `dup3`, `fcntl` F_DUPFD / F_DUPFD_CLOEXEC / F_GETFD / F_SETFD, inheritance, close-on-exec.
+  stdio is node's fds 0–2 written straight through (so output order between processes is kept and binary output is
+  byte-exact); `> /dev/null` or a file dup2'd onto fd 0–2 now works.
+- **Symbolic links** in the in-memory file system: `symlink`/`symlinkat`, `readlink` of them, `lstat`/
+  `newfstatat(AT_SYMLINK_NOFOLLOW)` of guest and host links, `unlink` of a link, and every path lookup follows guest
+  links (also in the middle of a path, 40 hops then ELOOP). `mkdir` makes a directory owned by uid/gid 1000 (getuid).
+- Shared code touched (all no-ops without the switch): `os/syscalls.mjs` (the `m.procSys` hook; in Wine mode only
+  fd calls reach os/fdio.mjs, which read the first argument of any call as an fd: `exit(3)` with a pipe at fd 3 gave
+  EINVAL), `os/files.mjs` (`lookup` follows `m.links` when set), `run-node.mjs` (its host moved to `os/nodehost.mjs`,
+  plus `lstat`). **Pre-existing bug found, not changed in the default path**: without the switch, a call whose first
+  argument equals the number of an open pipe/eventfd/epoll fd (e.g. `exit(3)`, `rt_sigaction(10)`) still gets EINVAL.
+
+**Off-mode identity proof** [Node]. Region hash = SHA-256 over every JIT module, base `f7759e19` (step 1) vs this branch:
+
+| Program                                       | Modules | Base sha256         | This branch |
+| --------------------------------------------- | ------- | ------------------- | ----------- |
+| `tests/run-insn.mjs` (6,693 cases OK)         | 32,364  | `653569de…ddd452c`  | identical   |
+| `tests/bin/sum_mem.10000000`                  | 1       | `ba873f4f…48466f34` | identical   |
+| `7zzs i`                                      | 41      | `4ee4cd02…ab3ae2b`  | identical   |
+| `python3.13 -c 'print(1)'` (stops at `0f 3a`) | 11      | `acf177d6…a158692e` | identical   |
+
+(`7zzs i` gives 41 modules here vs 42 in step 1's table: another 7zzs path and cwd; base and branch were run the same
+way.) The mem2 test's off lines are unchanged (15/15), and so are `tests/proc2.mjs`'s off lines (19 lines recorded on
+the base). Also passing: mmap 12/12, readlink 13/13, raise, devfiles, region-cap 7/7, runaway 2/2; remote-node OK
+except hello-dyn/hello-lib (no musl locally, as on the base).
+
+**Demonstration** (`x86jit/tests/proc2.mjs`, in the X86-M3 Node step): `tests/proc2-x86.c` built at test time with
+`gcc -static` (glibc), twice (the parent and, with `-DCHILD`, another program). Checks: getpid/getppid; fork + wait4
+status 7; the child's own pid, ppid = parent, heap/data/MAP_FIXED copy, parent unchanged; pipes both ways with EOF;
+WNOHANG while the child runs; kill SIGTERM → `killed by signal 15`; a SIGUSR1 handler with sigsuspend → EINTR, exit 3;
+SIGPIPE → `killed by signal 13`; kill of a missing pid → ESRCH; three children reaped by `waitpid(-1)`; ECHILD;
+posix_spawn with `adddup2` into a pipe, argv and envp; posix_spawn of a missing program → 2; vfork + `_exit(9)`;
+vfork + execve; execve keeping argv/envp/cwd, closing an O_CLOEXEC fd and keeping a plain one (it reads from it);
+execve of a missing path → ENOENT; a `#!` script; symlink/readlink/lstat (link, size 8)/stat/open through the
+link/EEXIST/readlink of a file (EINVAL)/unlink; and a final execve of the whole process. No raw pid is printed.
+
+| Program                     | run-node                    | Lines as wanted                 | Processes | node peak RSS MB (smaller is better) | ms (smaller is better)    |
+| --------------------------- | --------------------------- | ------------------------------- | --------- | ------------------------------------ | ------------------------- |
+| proc2-x86 (glibc)           | `X86_MEM=wine` jit          | 40 of 40, byte for byte = Linux | 15        | 202–235                              | 1,186–1,459               |
+| proc2-x86 (glibc)           | `X86_MEM=wine` interp       | 40 of 40                        | 15        | 122–137                              | 1,135–1,342               |
+| proc2-x86 (glibc)           | default (off)               | 19 of 19 = the base's answers   | 1         | 123–145                              | 245–257                   |
+| `tests/bin/fork-x86` (musl) | `X86_MEM=wine` jit / interp | 8 of 8 = Linux                  | 34        | 228–254 / 198–204                    | 1,999–2,802 / 1,802–1,923 |
+| `tests/bin/wait-x86` (musl) | `X86_MEM=wine` jit / interp | 6 of 6 = Linux                  | 8         | 114–116 / 105–107                    | 432–516 / 411–447         |
+
+(ranges = 3 runs on a shared host.) `tests/bin/spawn-x86` (musl `system("echo hi | wc -c")`, which runs the host's
+dynamic glibc `/bin/sh` through x86jit) also works; its `spawn dup2 > file` line differs from Linux because a file
+written by one process is not seen by another (limitation below).
+
+**x86 matrix and program sweep** [Node]:
+
+| Measure                                           | Base, off      | This branch, off           | Base, `X86_MEM=wine` | This branch, `X86_MEM=wine` |
+| ------------------------------------------------- | -------------- | -------------------------- | -------------------- | --------------------------- |
+| x86 matrix, 16 rows                               | (step 1) 15/15 | 15/15 OK, 1 later (32-bit) | (step 1) 15/15       | 15/15 OK, 1 later           |
+| 52-program sweep, stdout + exit identical to base | —              | **52/52 identical**        | —                    | 43 identical, 9 changed     |
+| same as native (bigger is better)                 | 27             | 27                         | 27                   | **36**                      |
+
+The 9 changed Wine-mode programs all became equal to native: `bash_script` and `bash_redir` (fork, dup2 onto stdout),
+`shuf` (dup3; fstat of a file at fd 0), `find` (was `exit 134`), `du`, and `gzip -c`, `bzip2 -c`, `xz -c`, `perl
+pack` (binary stdout is now written byte-exact). The other 16 differences are the same as on the base (undecoded
+SSE4/`0f c4`, …). In the matrix with the switch, steamcmd reaches the same point (update check, exit 254); its
+unknown syscalls drop from 41,56,64,230,292 to 41,64 (socket, semget); peak RSS 616 vs 763 MB. The first Wine-mode
+matrix run found a hang in the epoll row (shared pipes were invisible to epoll); fixed before the numbers above.
+
+**Time, memory, process count** [Node unless marked]:
+
+| Measure                                                        | Result                                                                                                                                      |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| fork + `_exit` + waitpid, `fork-x86 -t 20` (smaller is better) | 52–78 ms per fork [Node] vs 0.84 ms [native]. The copy itself ~3–7 ms; the rest is starting the Worker (module load, a 4 GB memory)         |
+| bytes copied per fork (small static program)                   | 41–45 KB (non-zero touched pages only; 8.4 MB before skipping zero pages)                                                                   |
+| N children alive and blocked (fanout test), node peak RSS      | 0: 97 MB, 1: 107, 4: 153, 8: 199, 16: 305, 32: 534 MB → **~14 MB per idle x86jit process** [Node] vs ~0.25 MB [native]                      |
+| Wine `cmd /c echo hello` to its stop, 3 runs                   | 2.1–2.5 s, **3 processes** (wine64, wineserver, its daemon child), node peak RSS 267–288 MB; off: 1.4–1.8 s, 1 process, 432–435 MB (stop 4) |
+| wineserver's daemon fork                                       | 1.38 MB copied                                                                                                                              |
+
+**The 4 GB-per-process question** (each Wine-mode process has its own 4 GB wasm32 memory; virtual unless touched):
+
+| Measure                                                            | [Node] 22.24                                      | [container-Chromium] 159                             | [container-WebKit] 26.6 (Linux build)                   |
+| ------------------------------------------------------------------ | ------------------------------------------------- | ---------------------------------------------------- | ------------------------------------------------------- |
+| untouched 4 GB memories in one thread/page                         | 13,088, then "could not allocate" (address space) | **~125** per renderer process                        | **11**, then "Out of memory"                            |
+| same with 2 GB / 1 GB memories                                     | 1 GB: 13,084 (the same)                           | 124 / 125 (the same: a fixed reservation per memory) | **23 / 37**                                             |
+| `initial` 1 page, `maximum` 4 GB (grow later)                      | —                                                 | 125                                                  | **400+** (cap of the probe); growing one to 4 GB worked |
+| `initial` 256 MB, `maximum` 4 GB                                   | —                                                 | 124                                                  | 122                                                     |
+| Workers each with a 4 GB memory touching 55 MB: RSS per Worker     | 65–69 MB (16 Workers: 1,080 MB)                   | 58–74 MB (32 Workers: 2.2 GB, all OK)                | 60–81 MB; **16 Workers: 11 OK, 5 "Out of memory"**      |
+| same, untouched memory (Worker cost alone)                         | 10–13 MB                                          | ~2.5 MB per Worker (counted in the browser tree)     | ~1.5–2 MB                                               |
+| separate `node` processes instead of Workers (4 GB, 55 MB touched) | 97 MB each (38 MB untouched)                      | —                                                    | —                                                       |
+
+What this means: the touched pages (~55 MB per Wine process natively) and the Worker cost are the real memory; the
+4 GB reservation costs no RSS. **But WebKit charges a page's wasm memories by their current size: only 11 memories of
+4 GB fit in one web process**, and the page's own wasm (the guest Linux) shares that budget. Native `wine cmd` makes ~8
+processes, so 4 GB per process is already at WebKit's limit in the container. Ways to lower it, none built:
+
+- **Smaller areas.** Wine needs area L up to KUSER_SHARED_DATA at 0x7ffe0000, so L cannot shrink below 2 GB with an
+  identity map; H needs only ~45 MB per Windows process natively (section 2). L 2 GB + H 256 MB = 2.25 GB → ~20 per
+  page in WebKit (23 at 2 GB measured).
+- **Grow on demand** (`initial` = what is used, `maximum` 4 GB): WebKit then fits 400+; but H sits at linear 2 GB, so
+  the memory is 2 GB+ as soon as H is used. Putting the used parts low (H first, L's few used MB and the KUSER page
+  remapped) needs a third check or a page table, i.e. per-access cost (section 5).
+- memory64 (option (c)) has the same charge question; unmeasured.
+
+**Not measured: the iPhone and iPad.** Their limits may be lower than the container WebKit's. For later (not asked
+now), this line in Safari's address bar prints how many memories of 4, 2 and 1 GB one page can hold:
+
+```
+data:text/html,<pre id=o></pre><script>let r=[navigator.userAgent];for(const g of [4,2,1]){let k=[],e='';for(let i=0;i<64;i++){try{k.push(new WebAssembly.Memory({initial:g*16384-(g>3)}))}catch(x){e=x.message;break}}r.push(g+' GB: '+k.length+(e?' ('+e+')':''));k=null}o.textContent=r.join('\n')</script>
+```
+
+(Memories of an earlier size may not be freed before the next size is tried, so the 2 GB and 1 GB counts are lower
+bounds.)
+
+**Wine, `wine64 cmd /c echo hello`** [Node, Alpine wine 11.21 chroot, prefix owned by uid 1000]:
+
+|                           | Step 1                            | Step 2a                                                                                                                                                                                                                                                                                               |
+| ------------------------- | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `WINELOADERNOEXEC=1`      | `wine: could not exec wineserver` | wine64 starts wineserver (vfork + execve); wineserver creates `/tmp/.wine-1000` (needed the mkdir owner fix), forks its daemon child, which stops at **`wineserver: socket: Function not implemented`** (AF_UNIX socket, syscall 41; also `sock_init: ERROR in sock_check_pollhup()`); wine64 exits 1 |
+| without it (exec allowed) | (no exec)                         | wine64 execs `wine64-preloader`, which warns `failed to reserve range 0000000000110000-0000000200000000` and stops at `fault at 0x17ffeefd9` (an address between area L and H: the preloader expects its own layout). **`WINELOADERNOEXEC=1` is still needed**                                        |
+
+**Next stop = step 2b**: unix sockets (`socket(AF_UNIX)`, `bind`/`listen`/`connect`/`accept`, `socketpair`, `poll`,
+`sendmsg`/`recvmsg` with SCM_RIGHTS) between processes. Not started (not authorized). Behind it, as before: shared
+memory (step 3), and files shared between processes (below).
+
+**JavaScript written for what the Linux kernel already provides** (for the Node-vs-page comparison; lines of
+`os/proc2.mjs` + `os/proc2-worker.mjs`, rough split):
+
+| Feature                                                                                    | JS lines                                          |
+| ------------------------------------------------------------------------------------------ | ------------------------------------------------- |
+| process table, pids, process groups/setsid, wait4, kill, exit/orphans                      | ~170                                              |
+| signals: pending set, mask, delivery points, sigsuspend/pause/sleep, SIGCHLD info, SIGPIPE | ~150                                              |
+| pipes between processes (shared ring, blocking, EOF/EPIPE, epoll view)                     | ~140                                              |
+| fd table: dup/dup2/dup3/fcntl, close-on-exec, inheritance, stdio                           | ~190                                              |
+| fork memory copy; fork/vfork/execve (ELF and `#!` checks)                                  | ~310                                              |
+| symlinks in the in-memory file system; mkdir owner                                         | ~130                                              |
+| process start (Worker per process, supervisor)                                             | ~100                                              |
+| **total**                                                                                  | **~1,200** (plus ~30 in shared files; tests ~430) |
+
+**Limitations**
+
+- Files written by one process are not seen by another (each process has its own copy of the in-memory files, taken at
+  fork/exec). File offsets of a dup'd or inherited regular file are not shared. eventfd/epoll objects are copied, not
+  shared, at fork.
+- Signals with a handler run at the next syscall, not between JIT blocks; a process in a pure compute loop gets them
+  late. No stop/continue (SIGSTOP etc. are ignored). No `waitid`, `poll`/`select`, process-directed `/proc/PID`.
+- A multi-threaded process that waits on another process (pipe, wait4) busy-waits (os/threads.mjs has no cross-process
+  wake-up); signals are not looked at on that path. A vfork child inside a vfork child is refused (EAGAIN).
+- Thread ids still start at 1001 in every process (they can equal another process's pid).
+- Wine stops at sockets (step 2b); the preloader cannot run with this layout.
+- iPhone/iPad: nothing measured.
+
+**What step 2b would need** (proposal only): AF_UNIX stream/dgram sockets as shared rings like the pipes, a name
+table for `bind`/`connect` paths (and Linux abstract names), `socketpair`, `poll`/`ppoll` and epoll on them, and
+`sendmsg`/`recvmsg` with SCM_RIGHTS, which means moving an fd (pipe/socket ends, files, later shared memory) into
+another process's table, plus SCM_CREDENTIALS. Estimated another ~600–900 lines of kernel-like JS [estimate], with
+files shared between processes as the next need after it.

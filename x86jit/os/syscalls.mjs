@@ -4,10 +4,10 @@
 
 import { BASE, M64, STACK_SIZE, STACK_TOP, WIN_SIZE } from '../cpu/consts.mjs?v=2';
 import { rflags } from '../cpu/flags.mjs?v=2';
-import { mget, mset } from '../cpu/interp.mjs?v=16';
+import { mget, mset } from '../cpu/interp.mjs?v=17';
 import { lin, page } from '../cpu/machine.mjs?v=3';
 import { wineAlloc, wineFits, wineProtect, wineReserve, wineZero } from '../cpu/mem2.mjs?v=1';
-import { fdSys } from './fdio.mjs?v=4';
+import { fdSys } from './fdio.mjs?v=5';
 import {
   cstr,
   devRead,
@@ -22,9 +22,9 @@ import {
   STDIO_STAT,
   truncate,
   writeStat,
-} from './files.mjs?v=4';
-import { deliver, sigaction, sigreturn } from './signals.mjs?v=7';
-import { threadSys } from './threads.mjs?v=15';
+} from './files.mjs?v=5';
+import { deliver, sigaction, sigreturn } from './signals.mjs?v=8';
+import { threadSys } from './threads.mjs?v=16';
 
 // PROTON-P1: the mapped ranges, as Linux keeps them (m.maps: sorted, disjoint [lo, hi) pairs), so MAP_FIXED_NOREPLACE
 // fails with EEXIST on a used range instead of zeroing it, and an mmap without an address skips a fixed map. The
@@ -110,11 +110,22 @@ export function doSyscall(m) {
   }
   return sysBody(m, nr, a0, a1, a2, a3, ret, fd);
 }
+const FD_NRS = new Set([
+  0, 1, 3, 5, 8, 16, 17, 18, 19, 20, 22, 72, 74, 75, 77, 213, 217, 232, 233, 281, 284, 290, 291, 293,
+]);
 function sysBody(m, nr, a0, a1, a2, a3, ret, fd) {
   const q = m.q;
+  if (m.procSys) {
+    // X86-WINE-PROC step 2a: processes, shared pipes, signals between processes, symlinks (os/proc2.mjs; only with
+    // X86_MEM=wine in run-node: m.procSys is never set otherwise)
+    const r = m.procSys(m, nr, [a0, a1, a2, a3, q[8], q[9]]);
+    if (r !== undefined) return typeof r === 'number' ? ret(r) : r;
+  }
   const tr = threadSys(m, nr, [a0, a1, a2, a3, q[8], q[9]], (t) => sayErr(m, t)); // X86-THREADS
   if (tr !== undefined) return typeof tr === 'number' ? ret(tr) : tr;
-  if (!m.remote) {
+  // X86-WINE-PROC: fdSys reads the first argument of any call as an fd, so exit(3) or rt_sigaction(10) with a pipe at
+  // fd 3 or 10 got EINVAL. With X86_MEM=wine only the calls that take an fd go there (the default path is unchanged).
+  if (!m.remote && !(m.procSys && !FD_NRS.has(nr))) {
     // X86-EPOLL: pipes, eventfds, epoll (in the page the guest Linux owns fds; epoll/eventfd stay ENOSYS there)
     const r = fdSys(m, nr, [a0, a1, a2, a3, q[8], q[9]], (t) => sayErr(m, t));
     if (r !== undefined) return typeof r === 'number' ? ret(r) : r;

@@ -26,10 +26,10 @@ export {
   RNAMES,
 } from './cpu/consts.mjs?v=2';
 export { makeMachine, lin } from './cpu/machine.mjs?v=3';
-export { elfInterp, loadElf } from './cpu/elf.mjs?v=16';
+export { elfInterp, loadElf } from './cpu/elf.mjs?v=17';
 export { decode, ENDS } from './cpu/decode.mjs?v=7';
 export { flagsOf, rflags, cond } from './cpu/flags.mjs?v=2';
-export { getIns, resetCaches, iAddr, interpBlock } from './cpu/interp.mjs?v=16';
-export { exportFiles } from './os/files.mjs?v=4';
+export { getIns, resetCaches, iAddr, interpBlock } from './cpu/interp.mjs?v=17';
+export { exportFiles } from './os/files.mjs?v=5';
 export { forkSnapshot, forkBytes, restoreFork } from './os/fork.mjs?v=5';
-export { doSyscall } from './os/syscalls.mjs?v=16';
+export { doSyscall } from './os/syscalls.mjs?v=17';

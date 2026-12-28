@@ -72,6 +72,7 @@ export function resolvePath(m, path, dirfd = -100) {
   return '/' + out.join('/');
 }
 export function lookup(m, abs) {
+  if (m.links && (abs = m.links(abs)) === null) return null; // X86-WINE-PROC: guest symlinks (X86_MEM=wine only)
   if (m.files.has(abs)) return m.files.get(abs);
   const h = m.host.open ? m.host.open(abs) : null;
   if (!h) return null;
