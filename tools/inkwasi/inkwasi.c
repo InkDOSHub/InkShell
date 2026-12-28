@@ -68,7 +68,9 @@ enum { A_GETCWD = 17, A_DUP3 = 24, A_FCNTL = 25, A_IOCTL = 29, A_MKDIRAT = 34, A
   A_FCHMOD = 52, A_FCHMODAT = 53,
   A_FCHOWNAT = 54, A_FCHOWN = 55, A_UTIMENSAT = 88, A_UMASK = 166, A_GETEUID = 175, A_GETEGID = 177, A_LSEEK = 62, A_READ = 63, A_WRITE = 64, A_PREAD = 67, A_PWRITE = 68, A_PPOLL = 73, A_READLINKAT = 78,
   A_FSTATAT = 79, A_FSTAT = 80, A_EXIT = 93, A_EXIT_GROUP = 94, A_NANOSLEEP = 101, A_KILL = 129, A_GETPID = 172,
-  A_GETPPID = 173, A_SOCKET = 198, A_CONNECT = 203, A_SENDTO = 206, A_CLONE = 220, A_EXECVE = 221, A_MMAP = 222,
+  A_GETPPID = 173, A_SOCKET = 198, A_SOCKETPAIR = 199, A_BIND = 200, A_LISTEN = 201, A_CONNECT = 203,
+  A_GETSOCKNAME = 204, A_GETPEERNAME = 205, A_SENDTO = 206, A_SETSOCKOPT = 208, A_GETSOCKOPT = 209, A_SHUTDOWN = 210,
+  A_SENDMSG = 211, A_RECVMSG = 212, A_ACCEPT4 = 242, A_CLONE = 220, A_EXECVE = 221, A_MMAP = 222,
   A_WAIT4 = 260, A_RENAMEAT2 = 276, A_PREADV2 = 286, A_PWRITEV2 = 287 };
 
 static void *mcpy(void *d, const void *s, u64 n) { u8 *a = d; const u8 *b = s; while (n--) *a++ = *b++; return d; }
@@ -175,6 +177,33 @@ static i64 rw(int wr, i64 *a)
   }
 }
 
+/* X86-BRIDGE-UNIX: a socket call that may wait (accept4, sendmsg, recvmsg). w = 0 (every host that does not know this): the call
+ * blocks here, as the program asked. w > 0 (an x86 program with green threads, which must not all stop while one waits): on a
+ * descriptor the program did not make non-blocking itself, wait w - 1 ms at most and answer AGAIN if it still would block; the
+ * host parks that thread and asks again later. msghdr, iovec, cmsghdr and the socket addresses have the same layout on x86-64
+ * and aarch64, so the host builds them in the buffer and they go to the kernel as they are. */
+static i64 sockwait(u32 nr, i64 *a, i64 w)
+{
+  i64 fd = a[0], fl = S2(A_FCNTL, fd, 3);
+  int acc = nr == 288, out = nr == 46;
+  if (!w || fl < 0 || (fl & 04000) || (!acc && (a[2] & 0x40 /* MSG_DONTWAIT */)))
+    return acc ? S4(A_ACCEPT4, fd, a[1], a[2], a[3]) : S3(out ? A_SENDMSG : A_RECVMSG, fd, a[1], a[2]);
+  for (int k = 0;; k++) {
+    i64 r;
+    if (acc) {
+      struct { i32 fd; i16 ev, rev; } pf = { (i32)fd, 1, 0 };
+      struct { i64 s, ns; } ts = { 0, 0 };
+      r = sc(A_PPOLL, (i64)&pf, 1, (i64)&ts, 0, 8, 0);
+      r = r > 0 ? S4(A_ACCEPT4, fd, a[1], a[2], a[3]) : r < 0 ? r : -11;
+    } else r = S3(out ? A_SENDMSG : A_RECVMSG, fd, a[1], a[2] | 0x40);
+    if (r != -11) return r;
+    if (k || w <= 1) return AGAIN;
+    struct { i32 fd; i16 ev, rev; } pf = { (i32)fd, out ? 4 : 1, 0 };
+    struct { i64 s, ns; } ts = { (w - 1) / 1000, ((w - 1) % 1000) * 1000000 };
+    sc(A_PPOLL, (i64)&pf, 1, (i64)&ts, 0, 8, 0);
+  }
+}
+
 /* SPAWN-VFORK: the child shares this process's memory (CLONE_VM | CLONE_VFORK, as posix_spawn): no copy of the page tables, no
  * copy-on-write faults afterwards, and no error pipe; the parent sleeps until the child's execve worked or it exited, then reads
  * the child's error from sp_err. The child runs sp_child on a stack of its own (it must not touch this function's frame). */
@@ -250,6 +279,16 @@ static i64 call(u32 nr, i64 *a)
   case 41: return S3(A_SOCKET, a[0], a[1], a[2]);
   case 42: return S3(A_CONNECT, a[0], a[1], a[2]);
   case 44: return sc(A_SENDTO, a[0], a[1], a[2], a[3], a[4], a[5]);
+  /* X86-BRIDGE-UNIX: the rest of the socket calls, for x86 programs (x86jit/remote.mjs); same layouts on both */
+  case 46: case 47: case 288: return sockwait(nr, a, a[5]);
+  case 48: return S2(A_SHUTDOWN, a[0], a[1]);
+  case 49: return S3(A_BIND, a[0], a[1], a[2]);
+  case 50: return S2(A_LISTEN, a[0], a[1]);
+  case 51: return S3(A_GETSOCKNAME, a[0], a[1], a[2]);
+  case 52: return S3(A_GETPEERNAME, a[0], a[1], a[2]);
+  case 53: return S4(A_SOCKETPAIR, a[0], a[1], a[2], a[3]);
+  case 54: return S5(A_SETSOCKOPT, a[0], a[1], a[2], a[3], a[4]);
+  case 55: return S5(A_GETSOCKOPT, a[0], a[1], a[2], a[3], a[4]);
   case 59: return S3(A_EXECVE, a[0], a[1], a[2]);
   case 61: return S4(A_WAIT4, a[0], a[1], a[2], a[3]);
   case 62: return S2(A_KILL, a[0], a[1]);

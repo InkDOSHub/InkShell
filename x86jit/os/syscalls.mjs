@@ -121,7 +121,7 @@ function sysBody(m, nr, a0, a1, a2, a3, ret, fd) {
   }
   if (m.remote) {
     const r = m.remote(m, nr, [a0, a1, a2, a3, q[8], q[9]]);
-    if (r !== undefined) return ret(r);
+    if (r !== undefined) return typeof r === 'number' ? ret(r) : r; // a string: a parked thread (X86-BRIDGE-UNIX)
   } // X86-M3 (remote.mjs)
   switch (nr) {
     case 0:
