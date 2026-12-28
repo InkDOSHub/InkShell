@@ -75,6 +75,7 @@ function wineSnap(m) {
     sig: sigSnap(m),
     mem2: { clean: w.clean, lazy: w.lazy, hSize: w.hSize },
     syslog: !!m.syslog,
+    x86Root: m.x86Root, // X86-WINE-NEXT: remote.mjs openName
     shm: shmFork(m), // X86-BRIDGE-SHM: the shared maps (x86-worker.js attaches the child to the same objects)
   };
 }
@@ -88,6 +89,7 @@ export function forkBytes(s) {
 export function restoreFork(s, host = {}) {
   const m = makeMachine(host, s.mem2 ? wineLayout(s.mem2.hSize) : null);
   if (s.mem2) Object.assign(m.mem2, { clean: s.mem2.clean, lazy: s.mem2.lazy });
+  if (s.x86Root) m.x86Root = s.x86Root;
   m.u8.set(s.cpu, 0);
   for (const p of s.parts) m.u8.set(p.bytes, p.at);
   Object.assign(m, {

@@ -254,8 +254,11 @@ if (TAR && !crashed) {
   await wineRun('x86run, X86_MEM=wine', 'x86run', 'X86_MEM=wine');
   info('Wine processes that ended (x86-worker.js)', wineMem.length);
   for (const l of wineMem.splice(0)) info('accessible memory', l);
-  await wineRun(`x86run, X86_MEM=wine X86_WINE_H=${HS}`, 'x86run', `X86_MEM=wine X86_WINE_H=${HS}`);
-  for (const l of wineMem.splice(0)) info('accessible memory', l);
+  // WINE_H=none: only the run with the default area H
+  if (HS !== 'none') {
+    await wineRun(`x86run, X86_MEM=wine X86_WINE_H=${HS}`, 'x86run', `X86_MEM=wine X86_WINE_H=${HS}`);
+    for (const l of wineMem.splice(0)) info('accessible memory', l);
+  }
   // the page's default x86 path, for comparison: qemu-x86_64 in the guest (QEMU_BIN: Alpine's static aarch64 build;
   // kw-qemu's sysroot pointed at the Wine sysroot so the programs Wine execs find their libraries, as PROTON-P1 did)
   if (process.env.QEMU_BIN) {

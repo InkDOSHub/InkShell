@@ -196,10 +196,11 @@ onMsg((m) => {
     mach.exe = absPath(path, () => remote.cwd());
     // X86-M4: a dynamic ELF's interpreter comes from the user's x86-64 sysroot ($X86_ROOT, then /), read through the stub
     const want = elfInterp(m.bytes);
+    const env = Object.fromEntries(envs.map((e) => [e.slice(0, e.indexOf('=')), e.slice(e.indexOf('=') + 1)]));
+    const root = (env.X86_ROOT || '/usr/x86_64-alpine').replace(/\/+$/, '');
+    if (xm) mach.x86Root = root; // X86-WINE-NEXT: Wine mode opens the x86-64 loader by its name from here (remote.mjs)
     let interp = null;
     if (want) {
-      const env = Object.fromEntries(envs.map((e) => [e.slice(0, e.indexOf('=')), e.slice(e.indexOf('=') + 1)]));
-      const root = (env.X86_ROOT || '/usr/x86_64-alpine').replace(/\/+$/, '');
       for (const [dir, p] of [
         [root, root + want],
         ['', want],

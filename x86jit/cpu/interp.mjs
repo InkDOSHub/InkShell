@@ -510,6 +510,19 @@ function step4(m, I) {
     case 'jmpr':
       q[16] = iRead(m, I.d, 8);
       return 'ok';
+    case 'iretq': {
+      // X86-WINE-NEXT: in user mode at the same level: rip, cs, rflags, rsp, ss from the stack. Linux x86-64 user code has
+      // cs 0x33 (64-bit) and ss 0x2b; another cs (32-bit code) is not run. Only the arithmetic flags are kept (as popf).
+      const rip = pop(m),
+        cs = pop(m),
+        fl = pop(m),
+        sp = pop(m);
+      if (cs !== 0x33n) throw new Error(`iretq to cs 0x${cs.toString(16)} at 0x${I.rip.toString(16)}: only 64-bit code`);
+      q[4] = sp;
+      setExpl(m, Number(fl & 0x8d5n));
+      q[16] = rip;
+      return 'ok';
+    }
     case 'ret':
       q[16] = pop(m);
       if (I.pop) q[4] += BigInt(I.pop);
