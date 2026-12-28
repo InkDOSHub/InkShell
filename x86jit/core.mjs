@@ -18,7 +18,7 @@ export { makeMachine } from './cpu/machine.mjs?v=5';
 export { wineLayout } from './cpu/mem2.mjs?v=3'; // X86-WINE-PAGE: x86-worker.js picks it with X86_MEM=wine
 export { loadElf, elfInterp } from './cpu/elf.mjs?v=19';
 export { decode } from './cpu/decode.mjs?v=11';
-export { resetCaches, interpBlock } from './cpu/interp.mjs?v=19';
+export { resetCaches, interpBlock, setRepBulk } from './cpu/interp.mjs?v=19';
 export { doSyscall } from './os/syscalls.mjs?v=19';
 export { rflags, flagsOf } from './cpu/flags.mjs?v=3';
 export { setM1Only, jitable } from './jit/ops.mjs?v=4';
@@ -93,6 +93,35 @@ function regionCompiler(m, C) {
     return reg;
   };
 }
+// X86-WEBKIT-MEM: JavaScriptCore counts a Worker's wasm memory as live heap and lets garbage grow to about that size
+// before it collects (and keeps that memory resident after). One 256 MB machine left 270 MB of BigInt garbage in a
+// container WebKit Worker (V8: ~10 MB). Allocating and dropping an untouched ArrayBuffer of nudgeMb every nudgeMs
+// counts toward JSC's allocation budget, so it collects sooner; untouched, it costs no resident memory. No effect on
+// the program's results. On by default only under JavaScriptCore (Safari and every iOS browser): V8 needs no nudge and
+// paid for it (container Chromium 7-Zip rating -6%, RSS +38 MB; Node python3 start +3%). nudgeMs = 0 turns it off,
+// a number turns it on anywhere (run-node NUDGE=ms, x86run X86_GC_NUDGE=ms).
+const ua = globalThis.navigator?.userAgent || '';
+export const JSC = /AppleWebKit/.test(ua) && !/Chrome\//.test(ua);
+let sink = null;
+export function gcNudge(mb) {
+  sink = new ArrayBuffer(mb << 20);
+  sink = null;
+}
+// a function for the driver loop: every 1,024 calls, a nudge if ms have passed since the last (null when ms = 0)
+function nudger(ms, mb) {
+  if (!ms) return null;
+  let spins = 0,
+    at = performance.now();
+  return () => {
+    if (++spins < 1024) return;
+    spins = 0;
+    const t = performance.now();
+    if (t - at >= ms) {
+      at = t;
+      gcNudge(mb);
+    }
+  };
+}
 export function run(
   m,
   {
@@ -109,6 +138,8 @@ export function run(
     log = () => {},
     watch = null, // X86-STEAM-RIP: called with each block start; 'exit' stops the run (run-node MAXRSS)
     chain = !globalThis.process?.env?.NOCHAIN, // X86-RUNLOOP: region-to-region jumps stay in wasm (jit/chain.mjs)
+    nudgeMs = +(globalThis.process?.env?.NUDGE ?? (JSC ? 50 : 0)),
+    nudgeMb = 32,
   } = {},
 ) {
   setM1Only(jitOps === 'm1');
@@ -125,12 +156,13 @@ export function run(
     prev = null,
     weight = 1; // how many hops the edge count of this entry stands for (SAMPLE after a sampled hop)
   // X86-RUNLOOP: with a watch every block start must come back here, so no chaining then
-  const byId = [],
-    ch = mode === 'jit' && chain && !watch ? makeChain(m) : null;
-  const C = { tlb, tlbCache, log, ch, byId, where, warm, counts, compiles: 0, jitMs: 0, nextId: 1, shmGen: 0 },
+  const ch = mode === 'jit' && chain && !watch ? makeChain(m) : null;
+  const C = { tlb, tlbCache, log, ch, byId: [], where, warm, counts, compiles: 0, jitMs: 0, nextId: 1, shmGen: 0 },
     compile = regionCompiler(m, C);
   const mergeEdge = edgeMerger(edges, merge, maxMerge, maxMergeBytes, compile);
+  const nudge = nudger(nudgeMs, nudgeMb);
   while (m.exited === null) {
+    if (nudge) nudge();
     if (m.shm && m.shm.gen !== C.shmGen) prev = dropRegions(m, C, edges); // X86-BRIDGE-SHM
     const rip = q[16],
       key = Number(rip),
@@ -151,7 +183,7 @@ export function run(
       if (ch) ch.put(rip, region.id, at.k); // the next jump here stays in wasm
       const r = ch ? ch.disp(region.id, at.k) : region.run(at.k) | (region.id << 2),
         reason = r & 3,
-        last = byId[r >>> 2];
+        last = C.byId[r >>> 2];
       prev = last;
       weight = 1;
       if (reason === 3)

@@ -863,6 +863,13 @@ add(
   F_ALL,
   { n: 6 },
 );
+// X86-WEBKIT-MEM: rep movs that overlap (forward: the pattern repeats; backward) and longer rep stos, against native
+add('rep movsb', F_ALL, { pre: 'lea rsi, [r13]\n  lea rdi, [r13 + 1]', c: [5n, 9n, 15n], n: 3 });
+add('rep movsb', F_ALL, { pre: 'lea rsi, [r13 + 9]\n  lea rdi, [r13 + 2]', c: [7n, 20n], n: 2 });
+add('rep movsq', F_ALL, { pre: 'lea rsi, [r13 + 8]\n  lea rdi, [r13]', c: [2n, 3n], n: 2 });
+add('rep movsd', F_ALL, { pre: 'lea rsi, [r13]\n  lea rdi, [r13 + 4]', c: [3n, 5n], n: 2 });
+add('rep stosw', F_ALL, { pre: 'lea rdi, [r13 + 16]', c: [5n, 9n], n: 2 });
+add('rep stosd', F_ALL, { pre: 'lea rdi, [r13 + 12]', c: [3n, 7n], n: 2 });
 const hex = (v) => '0x' + v.toString(16);
 // X86-V2: lahf/sahf (x86-64-v2), cmc/clc/stc, alone and next to ops whose flags the JIT keeps lazily. Appended last.
 for (const s of [

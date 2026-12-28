@@ -234,8 +234,10 @@ onMsg((m) => {
     loadElf(mach, m.bytes, args.length ? args : [path], envs, interp);
     mach.remote = remote;
     mach.mmapFile = remote.mmapFile;
+    // X86-WEBKIT-MEM: X86_GC_NUDGE=ms in the program's environment sets the GC nudge period (0 = off; x86jit/core.mjs)
+    const nudge = envs.find((e) => e.startsWith('X86_GC_NUDGE='));
     try {
-      run(mach, { mode: 'jit', tlb: false });
+      run(mach, { mode: 'jit', tlb: false, ...(nudge ? { nudgeMs: +nudge.slice(13) || 0 } : {}) });
     } finally {
       shmExit(mach);
     }

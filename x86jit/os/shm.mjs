@@ -453,5 +453,7 @@ export function shAcc(m, a) {
   return scr - WIN;
 }
 /** Wine mode: is guest a in this process's own memory (true) or in a shared map (false)? For BASE-relative callers. */
+/** X86-WEBKIT-MEM bulk rep (cpu/interp.mjs): true when [a, a + n) touches a shared map (the element loop then goes there) */
+export const shHits = (m, a, n) => !!(m.shm && m.shm.maps.length && overlaps(m.shm, a, n));
 export const shOwn = (m, a) => !m.shm || !m.shm.maps.length || !at(m, a);
 export { BASE };
