@@ -44,11 +44,20 @@ export const MERGE_BYTES = 192 << 10;
 // browsers (3 paired runs each); 20 and 30 move the rating -2..+2% by browser. So 50 stays the default.
 export const HOT = 50;
 // X86-WARMUP2: hot may be 'LxN' (HOT=10x64, X86_HOT=10x64): threshold L for the first N compiles (start-up), then HOT.
-// Off by default; measured before any default change (docs/briefs/X86-SWEEP.md "Warm-up 2").
+// Or 'LgG' (HOT=10g16): threshold L for a block whose L entries were spread over more than G*L interpreted blocks
+// (start-up code run now and then), HOT for one entered in a quick run (a loop: waiting lets its side paths warm up,
+// so it is compiled once in a fuller region). Off by default; measured in docs/briefs/X86-SWEEP.md "Warm-up 2".
 const warmup = (hot) => {
+  const g = String(hot).split('g').map(Number);
+  if (g.length === 2 && g[0] > 0 && g[1] > 0) return { low: g[0], upto: 0, gap: g[1], hot: HOT };
   const [l, n] = String(hot).split('x').map(Number);
   return n > 0 && l > 0 ? { low: l, upto: n, hot: HOT } : { low: +hot || HOT, upto: 0, hot: +hot || HOT };
 };
+// whether a block (counts entry e) is to be compiled now; ib = blocks interpreted so far
+const due = (hw, e, ib, compiles) =>
+  hw.gap
+    ? e.n === hw.hot || (e.n === hw.low && ib - e.t > hw.gap * hw.low)
+    : e.n === (compiles < hw.upto ? hw.low : hw.hot);
 export function run(
   m,
   {
@@ -76,6 +85,7 @@ export function run(
     stats = m.runStats, // optional counters: region entries, region changes, interpreted blocks, chained hops
     edges = new Map();
   let seq = 0,
+    ib = 0, // blocks interpreted so far (X86-WARMUP2 gap rule)
     hw = warmup(hot),
     compiles = 0,
     jitMs = 0,
@@ -157,12 +167,14 @@ export function run(
       continue;
     }
     if (mode === 'jit') {
-      // X86-JIT-SEG: counts holds { n, j, r, seq } (j = jitable, worked out once; r = the BigInt rip; seq = first-seen
-      // order): picking candidates looked up and decoded every counted block at each compile (python3: ~1 s of 6 [Node])
+      // X86-JIT-SEG: counts holds { n, j, r, seq, t } (j = jitable, worked out once; r = the BigInt rip; seq = first-seen
+      // order; t = ib when first seen): picking candidates looked up and decoded every counted block at each compile
+      // (python3: ~1 s of 6 [Node])
       let e = counts.get(key);
-      if (!e) counts.set(key, (e = { n: 0, j: undefined, r: rip, seq: seq++ }));
+      if (!e) counts.set(key, (e = { n: 0, j: undefined, r: rip, seq: seq++, t: ib }));
+      ib++;
       if (++e.n === 2) warm.set(key, e);
-      if (e.n === (compiles < hw.upto ? hw.low : hw.hot) && (e.j ??= jitable(getIns(m, rip)))) {
+      if (due(hw, e, ib, compiles) && (e.j ??= jitable(getIns(m, rip)))) {
         const cand = pick(m, warm, rip, maxBlocks - 1);
         compile([rip, ...cand]);
         prev = null;
