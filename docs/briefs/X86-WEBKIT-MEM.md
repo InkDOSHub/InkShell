@@ -115,3 +115,41 @@ measure. `pkill -f /tmp/mh` ends them.
 - Wine mode (`X86_MEM=wine`, PR #1062, not on main) gets both parts through `core.mjs`/`interp.mjs` once merged; its
   per-process number was not re-measured here.
 - iOS Safari is not measured (no device run); WPE's JSC is the same engine, not the same memory limits.
+
+## python3 in WebKit (nudge off vs 50)
+
+Item X86-NUDGE-PY (owner 28/12: measure python3 in WebKit before the default is reconsidered; the default stays off).
+Tool: `x86jit/tests/x86run-py-nudge.mjs` in the real page (one page session per browser, `?mem=3072`), with the
+sysroot of `x86jit/tests/py-sysroot.mjs`: Alpine v3.24 x86_64 musl, libgcc, libstdc++, gcompat (x86setup's packages)
+plus python3 3.14.11 and its libraries, fetched at test time, unpacked in the guest at `/tmp/x86root`, run as
+`X86_ROOT=/tmp/x86root x86run /tmp/x86root/usr/bin/python3 ...`. Workloads: a) `-c 'print(1)'`, b) `nudge-cpu.py
+300000` (pure-Python loop, little garbage), c) `nudge-gc.py 6` (builds and drops 20,000-entry dicts, lists, strings).
+Each round runs every workload nudge off and `X86_GC_NUDGE=50`, back to back, the order alternating (off first in even
+rounds, on first in odd ones); one warm-up per workload and mode is not counted. Two sessions of 8 rounds per browser
+(at #1067 heads c53fa907 and 1b37bb4a, same nudge code; the first shared the container with another WebKit job, the
+second ran on a quiet container): 16 pairs per workload. Outputs equal off vs on in all 192 runs.
+Memory = web process RSS from /proc, sampled every 200 ms: peak while python runs minus the RSS just before it.
+Time = page wall time (typing the line to its end marker).
+
+| workload | browser                  | peak RSS added, MB, off -> on (medians of the 2 sessions; lower = better) | wall time median off -> on, ms (lower = better) | on - off per pair, median (pairs with on slower)                     |
+| -------- | ------------------------ | ------------------------------------------------------------------------- | ----------------------------------------------- | -------------------------------------------------------------------- |
+| start    | [container-WebKit 26.6]  | 706 -> 380 / 694 -> 366 (**-46%**)                                        | 4,290 -> 4,223                                  | -0.9% (6 of 16)                                                      |
+| cpu      | [container-WebKit 26.6]  | 841 -> 570 / 826 -> 568 (**-31%**)                                        | 20,539 -> 20,862                                | **+4.7%** (12 of 16; off-first +4.7%, on-first +4.5%)                |
+| gc       | [container-WebKit 26.6]  | 863 -> 612 / 852 -> 618 (**-28%**)                                        | 22,403 -> 23,037                                | +1.9% (11 of 16; off-first +8.7%, on-first -0.5%; one on run 44.7 s) |
+| start    | [container-Chromium 159] | 68 -> 60 / 64 -> 66                                                       | 3,361 -> 3,348                                  | -1.4% (7 of 16)                                                      |
+| cpu      | [container-Chromium 159] | 69 -> 68 / 70 -> 68                                                       | 15,378 -> 14,858                                | -2.4% (7 of 16)                                                      |
+| gc       | [container-Chromium 159] | 81 -> 87 / 86 -> 87                                                       | 15,032 -> 16,096                                | +2.3% (11 of 16; off-first -6.9%, on-first +6.2%)                    |
+
+Read: in WebKit the nudge cuts the peak memory of one python3 by 240-330 MB in every one of the 48 pairs. It costs
+time on the pure-Python loop: about +5%, in both orders (so not an order effect). On the garbage-heavy script the
+median is +2% but the spread is wide and the sign follows the order. Start-up: no change. In Chromium (V8, the nudge
+is not needed there) nothing moves beyond the order effect. The RSS left after each run once it holds still is the
+same off and on (WebKit ~60-95 MB, Chromium ~5-20 MB, medians).
+
+Odd: in WebKit the page's RSS grows by that ~60-95 MB after every python3 run, nudge or not (web process 0.9-1.3 GB
+before the first counted run, 4.0-4.9 GB before the last of 54 in one session); the drops of ~100-250 MB seen now and
+then do not undo it.
+Not from the nudge; not studied here.
+
+So, for the owner's decision: memory clearly better in WebKit; a CPU-bound python3 pays ~5% time with the nudge at
+50 ms. Not measured: other periods (100 ms might cost less), iPhone/iPad.
