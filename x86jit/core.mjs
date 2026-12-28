@@ -43,6 +43,12 @@ export const MERGE_BYTES = 192 << 10;
 // 10 makes python3 start-up ~9% and json/re/hashlib ~16% faster [Node] but the 7zzs rating ~3% lower in both CI
 // browsers (3 paired runs each); 20 and 30 move the rating -2..+2% by browser. So 50 stays the default.
 export const HOT = 50;
+// X86-WARMUP2: hot may be 'LxN' (HOT=10x64, X86_HOT=10x64): threshold L for the first N compiles (start-up), then HOT.
+// Off by default; measured before any default change (docs/briefs/X86-SWEEP.md "Warm-up 2").
+const warmup = (hot) => {
+  const [l, n] = String(hot).split('x').map(Number);
+  return n > 0 && l > 0 ? { low: l, upto: n, hot: HOT } : { low: +hot || HOT, upto: 0, hot: +hot || HOT };
+};
 export function run(
   m,
   {
@@ -70,6 +76,7 @@ export function run(
     stats = m.runStats, // optional counters: region entries, region changes, interpreted blocks, chained hops
     edges = new Map();
   let seq = 0,
+    hw = warmup(hot),
     compiles = 0,
     jitMs = 0,
     reason0 = null,
@@ -155,7 +162,7 @@ export function run(
       let e = counts.get(key);
       if (!e) counts.set(key, (e = { n: 0, j: undefined, r: rip, seq: seq++ }));
       if (++e.n === 2) warm.set(key, e);
-      if (e.n === hot && (e.j ??= jitable(getIns(m, rip)))) {
+      if (e.n === (compiles < hw.upto ? hw.low : hw.hot) && (e.j ??= jitable(getIns(m, rip)))) {
         const cand = pick(m, warm, rip, maxBlocks - 1);
         compile([rip, ...cand]);
         prev = null;

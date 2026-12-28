@@ -153,7 +153,7 @@ onMsg((m) => {
   }
   try {
     const { path, args, envs } = info(m.info);
-    hot = +(envs.findLast((e) => e.startsWith('X86_HOT=')) || '').slice(8) || undefined;
+    hot = (envs.findLast((e) => e.startsWith('X86_HOT=')) || '').slice(8) || undefined; // n, or 'LxN' (X86-WARMUP2)
     const mach = makeMachine({});
     const remote = remoteBackend(sys, m.base, m.size, host);
     // D547 X86-RELPATH: readlink /proc/self/exe is absolute, as the kernel's (an execve of ./prog by an x86 program, too)
