@@ -53,3 +53,83 @@
    a reused reply buffer per Link (saves ~14 MB of the ~55 a run, must keep the reply alive until served), fewer
    copies in the SDK's vsock path (upstream), the test harness copying big files in pieces.
 8. **Bumps**: none (no served file changed).
+
+## Sysroot copy (X86-SYSROOT-COPY, owner 28/12)
+
+9. **Question A**: `wine-page.mjs` took the browser 956 -> 3,427 MB [container-WebKit] (Chromium 717 -> 1,399) before Wine
+   started. Which step costs what, without starting Wine, and is it collected late or kept? Probe
+   `x86jit/tests/sysroot-copy.mjs` (MODE=steps, test only): each step to its end, then the web process settles; per step
+   `smaps_rollup` (Rss, Pss, Private_Dirty, Shared), the whole browser's Rss (what `wine-page.mjs` sums), the guest's
+   `free -m`, the main-thread heap's collections from JSC's GC log (`JSC_logGC=1 DEBUG=pw:browser`), and which mappings
+   grew; then 150 s idle. `sha256sum` is BusyBox's (the catalog's goes through the bridge and adds its own garbage; in a
+   first round it ran between the copy and the unpack, so those unpack rows hold it too).
+10. **Numbers** (`?mem=3072`, web process Rss change per step after it settles, MB, lower = better; ranges over the runs):
+    | Step (as in wine-page.mjs)                                                                                                          | [container-WebKit 26.6]                                                                                                                    | [container-Chromium 159]            |
+    | ----------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------- |
+    | booted                                                                                                                              | 526-591                                                                                                                                    | 374-379                             |
+    | part 1: copy winepage-x86 (53 KB, base64)                                                                                           | +2 to +5                                                                                                                                   | +2 to +3                            |
+    | part 1: `x86run winepage-x86 10` (off), then `X86_MEM=wine`                                                                         | +28 to +33, then -9 to -19                                                                                                                 | +34, then +15 to +17                |
+    | sysroot: copy the 83 MB tarball (page `fetch` + `put`)                                                                              | +40 to +506 (peak about +470; 87 MB of it is the file in guest RAM)                                                                        | +73 to +160 (peak about +300)       |
+    | sysroot: `tar -xzf` (262 MB), no collection during it                                                                               | **+1,862, +1,876** (first round: +1,176 to +2,137, 5 runs); 264 of it the unpacked files in guest RAM                                      | +346 to +436                        |
+    | same, collections during it                                                                                                         | -149 (first round: -116), peak about +600                                                                                                  | -                                   |
+    | `rm` the tarball                                                                                                                    | 0 (guest RAM never shrinks)                                                                                                                | 0                                   |
+    | idle 150 s                                                                                                                          | the main heap's full collection came 3-30 s after the unpack (6 runs) or not in 150 s (2 runs: 2,761 and 2,492 kept); low after it 851-944 | -95 to -209 in 30-40 s; low 703-737 |
+    | Shared stays 145-151 MB (WebKit), 68-75 (Chromium); Pss = Rss - 95 (WebKit): the growth is Private_Dirty, anonymous.                |
+    | The unpacked tree is byte-identical to the host's (944 files; sha256 of the sorted sha256 list `69dd2518...`), WebKit and Chromium. |
+
+    G's 956 -> 3,427 is the browser sum after part 1 + copy + an uncollected unpack (here 2,987-3,670 browser Rss when no
+    collection came). Part 1 costs ~20 MB; the copy ~0.1-0.5 GB; the unpack ~1.6 GB of garbage (0.9-1.9) plus the 264 MB of files.
+11. **What the unpack is** (probes in the same page, [container-WebKit 26.6], Rss change MB):
+    | Probe                                                            | Rss         | s                                    |
+    | ---------------------------------------------------------------- | ----------- | ------------------------------------ |
+    | `dd` 262 MB of zeros to a guest file                             | +263        | 0.2                                  |
+    | `cat` that file to /dev/null                                     | +1          | 0.1                                  |
+    | `cat` that file to a second file                                 | +262        | 0.2                                  |
+    | a 200,000-step shell loop (guest compute only)                   | +36         | 7.1                                  |
+    | `gzip -dc` tarball > /dev/null, catalog gzip (WebAssembly)       | +281        | 1.6                                  |
+    | `/bin/busybox gzip -dc` tarball > /dev/null                      | +20         | 11.1                                 |
+    | `tar -xzf` (default) with `?ukjit=0` (no guest JIT; first round) | +2,127      | -                                    |
+    | `/bin/busybox tar -xzf` (WebKit / Chromium)                      | +311 / +237 | 11.5 / 14.1 (default: 3.0-3.6 / 3.4) |
+
+    Guest file data costs exactly its size in guest RAM (one 3,072 MB mapping); guest compute and the guest JIT cost
+    nothing. The garbage comes from the guest's `tar` stub (`/usr/local/sbin/tar`, TAR-GZ): it pipes a `.tgz` of 100 KB or
+    more through the catalog's WebAssembly gzip, a program in a Worker whose 83 MB in and 262 MB out pass through the
+    page's bridge (the main-thread copies of #1071: reply frames, SDK vsock chunks). The main heap's full collection that
+    ends each drop counted ca = 2.8-4.3 GB allocated since the one before. So it is **collected late, not kept**: the same
+    cause as the python3 growth (the main heap's budget is ~2 x guest RAM, so only JSC's timed full collection frees it,
+    and while the page is idle that can take minutes). Not linked here to Wine's WebKit failure (still open on its own).
+12. **Question B** (owner's option 3: copy big files in pieces in the test). How the tests copied: `wine-page.mjs`,
+    `x86run-grow.mjs`, `x86run-mem.mjs` (and `x86run-py-nudge.mjs` of #1070, not on this branch) put a file as one base64
+    string in one `page.evaluate`, decoded with `Uint8Array.from(atob(..), fn)`; `wine-page.mjs`'s tarball was already
+    fetched by the page from the test's server (`fetch`), and the page's own `put` (`uk-files.js` putBigFile, served) sends
+    a File into the guest in 1 MiB slices. New `x86jit/tests/guest-put.mjs` (test only): `b64` (old), `fetch`, `chunk`
+    (4 MB of base64 per evaluate, a plain decode loop, put as NAME.part and `cat >>` in the guest) and `pieces` (the page
+    fetches each 4 MB range `?o=&n=` from the test's server). `sysroot-copy.mjs` MODE=pairs: one fresh browser per copy,
+    3 pairs in alternating order, guest BusyBox sha256 = host sha256 in every copy that ended (51 of 51 over two rounds;
+    the b64 copy of 83 MB in Chromium never ended, 2 of 2, see below). Medians, web process Rss over the start, MB (lower = better):
+    | File, browser                                     | Way               | Copy s | Peak                                                                                | Settled | After 70 s idle |
+    | ------------------------------------------------- | ----------------- | ------ | ----------------------------------------------------------------------------------- | ------- | --------------- |
+    | python3 sysroot 13.5 MB, [container-WebKit 26.6]  | b64               | 1.8    | +470                                                                                | +317    | +309            |
+    |                                                   | chunk             | 2.2    | +192                                                                                | +158    | +183            |
+    | python3 sysroot 13.5 MB, [container-Chromium 159] | b64               | 2.8    | +415                                                                                | +318    | +27             |
+    |                                                   | chunk             | 2.5    | +91                                                                                 | +90     | +30             |
+    | Wine tarball 83 MB, [container-WebKit 26.6]       | fetch             | 6.6    | +346                                                                                | +90     | +74             |
+    |                                                   | pieces            | 8.4    | +569                                                                                | +552    | +573            |
+    |                                                   | chunk             | 11.3   | +994                                                                                | +965    | +993            |
+    |                                                   | b64 (first round) | 9.9    | +2,334                                                                              | +1,938  | -               |
+    | Wine tarball 83 MB, [container-Chromium 159]      | fetch             | 4.2    | +302                                                                                | +92     | +63             |
+    |                                                   | pieces            | 12.7   | +202                                                                                | +166    | +76             |
+    |                                                   | chunk             | 16.3   | +536                                                                                | +295    | +295            |
+    |                                                   | b64               | -      | the page closed during the copy ("Target page, context or browser has been closed") |         |                 |
+
+    Per pair: python3 sysroot chunk < b64 in peak and settled in 6 of 6 pairs (both rounds, both browsers); Wine tarball
+    fetch < pieces < chunk in WebKit in 3 of 3 pairs. A first round (same ways, same files) agrees: python3 sysroot WebKit
+    peak +433 b64 / +176 chunk, Chromium +391 / +119; its idle column is not used (the catalog sha256sum ran in it).
+13. **Taken into the tests**: base64 copies are now `chunk` (`wine-page.mjs` put, `x86run-grow.mjs` put and PYROOT,
+    `x86run-mem.mjs`; `PUT_WAY=b64` keeps the old way). The Wine tarball stays `fetch` (`WINE_PUT=pieces|chunk` to
+    compare): in WebKit pieces and chunk cost more, because what is left is the page's own `put` path (served code:
+    `uk-files.js` putBigFile 1 MiB slices -> SDK vsock), per byte, whatever the test hands it; Chromium's pieces peak is
+    lower (+202 vs +302) but settles higher, and is 3x slower. Not changed here (served code). The bigger cost is the
+    unpack (point 11): `WINE_UNTAR='/bin/busybox tar'` in `wine-page.mjs` unpacks in the guest without the bridge
+    (+311 vs +1,176-2,137 MB in WebKit; 11.5 s vs 3.5 s); default unchanged (`tar`), so earlier Wine numbers stay comparable.
+14. **Bumps**: none (no served file changed). No iPhone or iPad numbers: container browsers only.

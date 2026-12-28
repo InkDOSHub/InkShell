@@ -68,9 +68,12 @@ const PORT = srv.address().port;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const f0 = (x) => (x == null ? '-' : Math.round(x).toString());
 const now = () => new Date().toISOString();
+const tr = (...cells) => `| ${cells.join(' | ')} |`; // a Markdown table row
+const sg = (x) => `${x >= 0 ? '+' : ''}${f0(x)}`; // a signed MB change
 
 // ---------------------------------------------------------------- JavaScriptCore's GC log (stderr of pw:browser)
-// one heap per thread; the page's main thread is the heap with the largest M (it counts the guest RAM as live)
+// one heap per thread; the page's main thread is the first heap past 1 GB of M (it counts the guest RAM as live, from
+// the boot on; a Wine-mode x86 Worker's heap, which comes later, can be bigger)
 const heaps = new Map(); // id -> max M kb
 const gcs = []; // { t, id, kind, m, ca }
 const write = process.stderr.write.bind(process.stderr);
@@ -84,11 +87,13 @@ process.stderr.write = (chunk, ...a) => {
     for (const m of l.matchAll(/\[GC<(0x[0-9a-f]+)>: START M (\d+)kb(?: => (\w+), ca=([\d.]+)kb)?/g)) {
       const M = +m[2];
       heaps.set(m[1], Math.max(heaps.get(m[1]) || 0, M));
+      if (!mainId && M > 1048576) mainId = m[1];
       gcs.push({ t: Date.now(), id: m[1], kind: m[3] || 'other', m: M, ca: m[4] ? +m[4] : null });
     }
   return write(chunk, ...a);
 };
-const mainHeap = () => [...heaps.entries()].sort((x, y) => y[1] - x[1])[0]?.[0];
+let mainId = null;
+const mainHeap = () => mainId || [...heaps.entries()].sort((x, y) => y[1] - x[1])[0]?.[0];
 const gcSince = (t) => {
   const id = mainHeap(),
     g = gcs.filter((x) => x.id === id && x.t >= t);
@@ -317,12 +322,35 @@ async function step(st, label, work) {
   );
   return row;
 }
+const guestMem = (g) => (g ? `${g.used} / ${g.cache} / ${g.shared}` : '-');
 const row = (x, prev) =>
-  `| ${x.label} | ${x.secs.toFixed(1)} | ${f0(x.s.web.rss)}${prev ? ` (${x.s.web.rss - prev.s.web.rss >= 0 ? '+' : ''}${f0(x.s.web.rss - prev.s.web.rss)})` : ''}` +
-  ` | ${f0(x.s.web.pss)} | ${f0(x.s.web.pd)} | ${f0(x.s.web.shared)} | ${f0(x.s.all.rss)} | ${f0(x.s.all.pss)}` +
-  ` | ${x.pk ? `${f0(x.pk.web)} / ${f0(x.pk.all)}` : '-'} | ${x.g ? `${x.g.used} / ${x.g.cache} / ${x.g.shared}` : '-'} | ${x.gc} |`;
+  tr(
+    x.label,
+    x.secs.toFixed(1),
+    `${f0(x.s.web.rss)}${prev ? ` (${sg(x.s.web.rss - prev.s.web.rss)})` : ''}`,
+    f0(x.s.web.pss),
+    f0(x.s.web.pd),
+    f0(x.s.web.shared),
+    f0(x.s.all.rss),
+    f0(x.s.all.pss),
+    x.pk ? `${f0(x.pk.web)} / ${f0(x.pk.all)}` : '-',
+    guestMem(x.g),
+    x.gc,
+  );
 const head =
-  '| step | s | web Rss (change) | web Pss | web Private_Dirty | web Shared | browser Rss | browser Pss | peak web / browser Rss | guest used / cache / shmem | main heap GC in the step |\n|---|---|---|---|---|---|---|---|---|---|---|';
+  tr(
+    'step',
+    's',
+    'web Rss (change)',
+    'web Pss',
+    'web Private_Dirty',
+    'web Shared',
+    'browser Rss',
+    'browser Pss',
+    'peak web / browser Rss',
+    'guest used / cache / shmem',
+    'main heap GC in the step',
+  ) + '\n|---|---|---|---|---|---|---|---|---|---|---|';
 
 if (MODE === 'steps') {
   const st = await openPage();
@@ -434,7 +462,8 @@ if (MODE === 'steps') {
   if (STEPS.includes('sysroot') && process.env.TREE !== '0') {
     // the unpacked tree, file by file, as the host unpacks it (TREE_HOST: its sha256 list's own sha256)
     const o = await st.sh(
-      'cd /tmp/wr && find . -type f | /bin/busybox sort | xargs /bin/busybox sha256sum | /bin/busybox sha256sum | sed "s/^/TREE /"; find . -type f | wc -l | sed "s/^/FILES /"',
+      'cd /tmp/wr && find . -type f | /bin/busybox sort | xargs /bin/busybox sha256sum | /bin/busybox sha256sum | ' +
+        'sed "s/^/TREE /"; find . -type f | wc -l | sed "s/^/FILES /"',
       900000,
     );
     const tr = o?.match(/TREE ([0-9a-f]{64})/)?.[1];
@@ -450,7 +479,19 @@ if (MODE === 'steps') {
   const last = idle.at(-1);
   if (last)
     console.log(
-      `| idle ${last.s} s after the last step | - | ${f0(last.m.web.rss)} (${f0(last.m.web.rss - rows.at(-1).s.web.rss)}) | ${f0(last.m.web.pss)} | ${f0(last.m.web.pd)} | ${f0(last.m.web.shared)} | ${f0(last.m.all.rss)} | ${f0(last.m.all.pss)} | - | ${g ? `${g.used} / ${g.cache} / ${g.shared}` : '-'} | ${last.gc} |`,
+      tr(
+        `idle ${last.s} s after the last step`,
+        '-',
+        `${f0(last.m.web.rss)} (${sg(last.m.web.rss - rows.at(-1).s.web.rss)})`,
+        f0(last.m.web.pss),
+        f0(last.m.web.pd),
+        f0(last.m.web.shared),
+        f0(last.m.all.rss),
+        f0(last.m.all.pss),
+        '-',
+        guestMem(g),
+        last.gc,
+      ),
     );
   const low = idle.length ? idle.reduce((a, x) => (x.m.web.rss < a.m.web.rss ? x : a)) : null;
   if (low) out.push(`lowest web Rss in the idle time: ${f0(low.m.web.rss)} at ${low.s} s`);
@@ -514,9 +555,12 @@ if (MODE === 'steps') {
       const tr = { pair: i + 1, way, ok, same, secs, base, pk, s, un, idle, g, gcCopy, gcIdle, crashed: st.crashed };
       trials.push(tr);
       console.log(
-        `${now()} pair ${i + 1} ${way}: ok ${ok} sha256 same ${same} ${secs.toFixed(1)} s | web rss ${f0(base.web.rss)} -> peak ${f0(pk.web)} -> settled ${f0(s.web.rss)}` +
-          ` (pss ${f0(s.web.pss)}) -> idle ${IDLE} s ${f0(idle.web.rss)} | browser rss ${f0(base.all.rss)} -> peak ${f0(pk.all)} -> ${f0(s.all.rss)} -> ${f0(idle.all.rss)}` +
-          `${un ? ` | unpack ${un.ok} ${un.secs.toFixed(1)} s peak web ${f0(un.pk.web)} settled ${f0(un.s.web.rss)}` : ''} | GC copy ${gcCopy}, idle ${gcIdle}`,
+        `${now()} pair ${i + 1} ${way}: ok ${ok} sha256 same ${same} ${secs.toFixed(1)} s` +
+          ` | web rss ${f0(base.web.rss)} -> peak ${f0(pk.web)} -> settled ${f0(s.web.rss)} (pss ${f0(s.web.pss)})` +
+          ` -> idle ${IDLE} s ${f0(idle.web.rss)}` +
+          ` | browser rss ${f0(base.all.rss)} -> peak ${f0(pk.all)} -> ${f0(s.all.rss)} -> ${f0(idle.all.rss)}` +
+          `${un ? ` | unpack ${un.ok} ${un.secs.toFixed(1)} s peak web ${f0(un.pk.web)} settled ${f0(un.s.web.rss)}` : ''}` +
+          ` | GC copy ${gcCopy}, idle ${gcIdle}`,
       );
       if (!ok || !same) fails.push(`pair ${i + 1} ${way}: ${ok ? 'sha256 differs' : 'copy did not end'}`);
       if (un && !un.ok) fails.push(`pair ${i + 1} ${way}: unpack failed`);
@@ -528,17 +572,42 @@ if (MODE === 'steps') {
     `\n=== SUMMARY ===\n[${tag()}] X86-SYSROOT-COPY pairs: ${path.basename(FILE)} (${(size / 1048576).toFixed(1)} MB), ` +
       `ways ${WAYS.join(' vs ')}${WAYS.includes('chunk') ? ` (chunk ${CHUNK} MB)` : ''}, ${PAIRS} pairs, ?mem=${MEM}, MB (lower = better)`,
   );
-  console.log(
-    `| pair | way | sha256 guest = host | copy s | web Rss before | peak web Rss | peak web Pss | settled web Rss / Pss / Private_Dirty | web Rss after ${IDLE} s idle | browser Rss before / peak / settled / idle | guest used / cache |${UNPACK ? ' unpack s / peak web Rss / settled |' : ''} main heap GC copy; idle |`,
-  );
-  console.log(`|---|---|---|---|---|---|---|---|---|---|---|${UNPACK ? '---|' : ''}---|`);
+  const cols = [
+    'pair',
+    'way',
+    'sha256 guest = host',
+    'copy s',
+    'web Rss before',
+    'peak web Rss',
+    'peak web Pss',
+    'settled web Rss / Pss / Private_Dirty',
+    `web Rss after ${IDLE} s idle`,
+    'browser Rss before / peak / settled / idle',
+    'guest used / cache',
+    ...(UNPACK ? ['unpack s / peak web Rss / settled'] : []),
+    'main heap GC copy; idle',
+  ];
+  console.log(tr(...cols));
+  console.log(`|${'---|'.repeat(cols.length)}`);
   for (const x of trials.filter((t) => t.failed))
     console.log(`| ${x.pair} | ${x.way} | FAIL: ${x.failed.slice(0, 100)} |`);
   for (const x of trials.filter((t) => !t.failed))
     console.log(
-      `| ${x.pair} | ${x.way} | ${x.same ? 'yes' : 'NO'} | ${x.secs.toFixed(1)} | ${f0(x.base.web.rss)} | ${f0(x.pk.web)} | ${f0(x.pk.webPss)} | ${f0(x.s.web.rss)} / ${f0(x.s.web.pss)} / ${f0(x.s.web.pd)} | ${f0(x.idle.web.rss)} |` +
-        ` ${f0(x.base.all.rss)} / ${f0(x.pk.all)} / ${f0(x.s.all.rss)} / ${f0(x.idle.all.rss)} | ${x.g ? `${x.g.used} / ${x.g.cache}` : '-'} |` +
-        `${UNPACK ? ` ${x.un ? `${x.un.secs.toFixed(1)} / ${f0(x.un.pk.web)} / ${f0(x.un.s.web.rss)}` : '-'} |` : ''} ${x.gcCopy}; ${x.gcIdle} |`,
+      tr(
+        x.pair,
+        x.way,
+        x.same ? 'yes' : 'NO',
+        x.secs.toFixed(1),
+        f0(x.base.web.rss),
+        f0(x.pk.web),
+        f0(x.pk.webPss),
+        `${f0(x.s.web.rss)} / ${f0(x.s.web.pss)} / ${f0(x.s.web.pd)}`,
+        f0(x.idle.web.rss),
+        `${f0(x.base.all.rss)} / ${f0(x.pk.all)} / ${f0(x.s.all.rss)} / ${f0(x.idle.all.rss)}`,
+        x.g ? `${x.g.used} / ${x.g.cache}` : '-',
+        ...(UNPACK ? [x.un ? `${x.un.secs.toFixed(1)} / ${f0(x.un.pk.web)} / ${f0(x.un.s.web.rss)}` : '-'] : []),
+        `${x.gcCopy}; ${x.gcIdle}`,
+      ),
     );
   const med = (a) => {
     const s = [...a].sort((x, y) => x - y);
@@ -549,8 +618,22 @@ if (MODE === 'steps') {
   );
   for (const way of WAYS) {
     const t = trials.filter((x) => x.way === way && !x.failed);
+    if (!t.length) continue;
+    const md = (fn) => sg(med(t.map(fn)));
     console.log(
-      `| median | ${way} | ${t.filter((x) => x.same).length}/${t.length} | ${med(t.map((x) => x.secs)).toFixed(1)} | | +${f0(med(t.map((x) => x.pk.web - x.base.web.rss)))} | | +${f0(med(t.map((x) => x.s.web.rss - x.base.web.rss)))} | +${f0(med(t.map((x) => x.idle.web.rss - x.base.web.rss)))} | | |`,
+      tr(
+        'median',
+        way,
+        `${t.filter((x) => x.same).length}/${t.length}`,
+        med(t.map((x) => x.secs)).toFixed(1),
+        '',
+        md((x) => x.pk.web - x.base.web.rss),
+        '',
+        md((x) => x.s.web.rss - x.base.web.rss),
+        md((x) => x.idle.web.rss - x.base.web.rss),
+        '',
+        '',
+      ),
     );
   }
   console.log(fails.length ? `FAIL: ${fails.join(' / ')}` : 'OK');

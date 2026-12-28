@@ -6,7 +6,7 @@
 // the last lines of Wine's output (how far it gets). Container/local only (Wine is LGPL and ~265 MB; it is not in CI).
 // Ends with === SUMMARY ===.
 //   usage (repository root): [BROWSER=chromium|webkit] [MEM=3072] [WINE_TAR=/abs/wine.tar.gz] [WINE_H=MB|none]
-//     [WINE_DEFAULT=0] node x86jit/tests/wine-page.mjs
+//     [WINE_DEFAULT=0] [WINE_PUT=fetch|pieces|chunk] [WINE_UNTAR=tar] [PUT_WAY=chunk|b64] node x86jit/tests/wine-page.mjs
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -197,15 +197,18 @@ console.log('--- wine\n' + (on || 'hang').split(/C=\d+/)[0].slice(-900));
 if (TAR && !crashed) {
   const R = '/tmp/wr';
   const t1 = Date.now();
-  // X86-SYSROOT-COPY: WINE_PUT=fetch|chunk|pieces (guest-put.mjs); the unpack's own cost: docs/briefs/X86-WEBKIT-GROWTH.md
+  // X86-SYSROOT-COPY: WINE_PUT=fetch (default: the least memory in WebKit of fetch, pieces and chunk) | pieces | chunk
+  // (guest-put.mjs). What this copy and the unpack below cost: docs/briefs/X86-WEBKIT-GROWTH.md, "Sysroot copy"
   await guestPut(p, '/tmp/w.tgz', TAR, {
-    way: process.env.WINE_PUT || 'WINE_PUT_DEFAULT',
+    way: process.env.WINE_PUT || 'fetch',
     url: '/__wine.tar.gz',
     guest: sh,
   });
+  // WINE_UNTAR='/bin/busybox tar': unpack without the catalog's WebAssembly gzip (whose bytes pass through the page's
+  // bridge: ~2 GB of late-collected page garbage in container WebKit, against ~50 MB; 3x slower). Default: the guest's tar
   const un = await sh(
     `mkdir -p ${R} && ` +
-      `tar -xzf /tmp/w.tgz -C ${R}; echo X=$?; rm -f /tmp/w.tgz; du -sm ${R} | cut -f1 | sed 's/^/MB=/'; free -m | sed -n 2p`,
+      `${process.env.WINE_UNTAR || 'tar'} -xzf /tmp/w.tgz -C ${R}; echo X=$?; rm -f /tmp/w.tgz; du -sm ${R} | cut -f1 | sed 's/^/MB=/'; free -m | sed -n 2p`,
     900000,
   );
   check(
