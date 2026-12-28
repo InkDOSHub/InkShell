@@ -1,77 +1,19 @@
 // Run an x86-64 ELF under the interpreter or JIT in Node, with read-only host files. A dynamic ELF gets its PT_INTERP
 // (e.g. /lib64/ld-linux-x86-64.so.2) from the host. GUEST_X=v in the environment becomes X=v in the guest's envp.
 // usage: [MODE=interp|jit] [MEM=flat|tlb] [X86_MEM=wine] [PROF=1] [GUEST_HOME=/tmp] node run-node.mjs PROG [args...]
-import { readFileSync, statSync, readdirSync, readlinkSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { makeMachine, loadElf, elfInterp, run, regsOf, resetCaches, exportFiles } from './core.mjs';
 import { mkdirSync, writeFileSync } from 'node:fs';
+import { host } from './os/nodehost.mjs?v=1';
 const [prog, ...args] = process.argv.slice(2);
 const mode = process.env.MODE || 'jit',
   mem = process.env.MEM || 'flat';
-const toStat = (st) => ({
-  mode: Number(st.mode),
-  size: Number(st.size),
-  ino: st.ino,
-  uid: Number(st.uid),
-  gid: Number(st.gid),
-  mtimeNs: st.mtimeNs,
-  atimeNs: st.atimeNs,
-  ctimeNs: st.ctimeNs,
-});
-const DEVS = { '1:3': 'null', '1:5': 'zero', '1:8': 'random', '1:9': 'urandom' }; // Linux mem-device numbers
-const host = {
-  // PROTON-P1: the real link, or a negative errno (EINVAL: not a link, ENOENT: missing), as Linux's readlink
-  readlink(path) {
-    try {
-      return readlinkSync(path);
-    } catch (e) {
-      return e.code === 'EINVAL'
-        ? -22
-        : e.code === 'ENOENT'
-          ? -2
-          : e.code === 'ENOTDIR'
-            ? -20
-            : e.code === 'EACCES'
-              ? -13
-              : -5;
-    }
-  },
-  stat(path) {
-    try {
-      return toStat(statSync(path));
-    } catch {
-      return null;
-    }
-  },
-  open(path) {
-    try {
-      const st = statSync(path, { bigint: true });
-      if (st.isDirectory()) {
-        const entries = [
-          ['.', 4],
-          ['..', 4],
-          ...readdirSync(path, { withFileTypes: true }).map((d) => [
-            d.name,
-            d.isDirectory() ? 4 : d.isSymbolicLink() ? 10 : 8,
-          ]),
-        ];
-        return { dir: true, entries, stat: toStat(st) };
-      }
-      // X86-DEVFILES: a character device is never read whole (/dev/urandom never ends); os/files.mjs serves the four
-      // below on each read, any other one fails to open (ENXIO)
-      if (st.isCharacterDevice())
-        return { dev: DEVS[`${st.rdev >> 8n}:${st.rdev & 0xffn}`] || 'other', stat: toStat(st) };
-      return { data: new Uint8Array(readFileSync(path)), stat: toStat(st) };
-    } catch {
-      return null;
-    }
-  },
-};
 resetCaches();
 // X86-WINE-MEM2 step 1: X86_MEM=wine picks the two-area layout of cpu/mem2.mjs (test runner only, off by default)
 const mem2 = process.env.X86_MEM === 'wine' ? (await import('./cpu/mem2.mjs?v=1')).WINE : null;
 if (mem2 && mem === 'tlb') throw new Error('X86_MEM=wine has no TLB: use MEM=flat');
 if (process.env.X86_MEM && !mem2) throw new Error('X86_MEM: only "wine" is known');
-const m = makeMachine(host, mem2);
+let m = makeMachine(host, mem2);
 m.exe = (await import('node:path')).resolve(prog);
 m.cwd = process.cwd();
 m.prof = !!process.env.PROF;
@@ -93,6 +35,10 @@ const bytes = readFileSync(prog),
     .filter(([k]) => k.startsWith('GUEST_'))
     .map(([k, v]) => k.slice(6) + '=' + v);
 loadElf(m, bytes, [prog, ...args], envp, want ? readFileSync(want) : null);
+// X86-WINE-PROC step 2a: with X86_MEM=wine this is process 1000 of a process table (fork, vfork, execve, wait4, kill,
+// pipes between processes, symlinks: os/proc2.mjs); stdio goes straight to node's fds 0-2
+const P = mem2 ? await import('./os/proc2.mjs?v=1') : null;
+if (P) P.procInit(m);
 // X86-STEAM-RIP: MAXRSS=<MB> stops a run whose memory passes the cap (a jump into data runs on block after block, each
 // new one kept), printing the rip and the last 16 block starts, oldest first, so the bad jump can be found
 function runaway() {
@@ -115,19 +61,23 @@ function runaway() {
 const t0 = performance.now();
 let st = {},
   err = null;
+let cur = m;
+const opts = {
+  mode,
+  tlb: mem === 'tlb',
+  hot: +(process.env.HOT || 50),
+  jitOps: process.env.JITOPS || 'all',
+  count: !!process.env.COUNT,
+  log: (s) => process.env.LOG && console.error(s),
+  watch: P ? P.procWatch(() => cur, runaway()) : runaway(),
+};
 try {
-  st = run(m, {
-    mode,
-    tlb: mem === 'tlb',
-    hot: +(process.env.HOT || 50),
-    jitOps: process.env.JITOPS || 'all',
-    count: !!process.env.COUNT,
-    log: (s) => process.env.LOG && console.error(s),
-    watch: runaway(),
-  });
+  if (P) ({ m, st, err } = P.runProc(m, run, opts, (x) => (cur = x)));
+  else st = run(m, opts);
 } catch (e) {
   err = e;
 }
+if (P) P.procExit(m, err);
 const ms = performance.now() - t0;
 if (m.steplog) {
   (await import('node:fs')).writeFileSync(process.env.STEPOUT || 'emu.trace', m.steplog.out.join('\n') + '\n');
@@ -150,6 +100,10 @@ const info = {
   ms: +ms.toFixed(1),
   icount: m.icount,
   exit: m.exited,
+  ...(P && m.killedBy ? { signal: m.killedBy } : {}),
+  ...(P && (m.forkStats || m.vforks || (m.stats && m.stats.execs))
+    ? { forks: m.forkStats, vforks: m.vforks, execs: m.stats && m.stats.execs }
+    : {}),
   ...st,
   regs: regsOf(m),
 };
