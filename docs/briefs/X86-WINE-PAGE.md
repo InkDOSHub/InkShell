@@ -170,8 +170,11 @@ data:text/html,<pre id=o></pre><script>let r=[navigator.userAgent],k=[];for(let 
 | Wine `cmd /c echo`, first run | native ~10 s; qemu in the page 347 s; x86jit not reached | PROTON-AUDIT [CI-Chromium] |
 
 So a forwarded call costs ~0.1 ms on the page path, ~15-25x a qemu syscall. Wine's start makes thousands of
-forwarded calls (644 sendmsg, plus file and wait calls; the full count of non-memory calls was not measured), so the
-bridge alone would add on the order of seconds, before CPU time. x86jit's CPU speed (7-Zip 5-7x faster than qemu,
+forwarded calls. The native `strace -f -c` of the same run (X86-MEM-DESIGN section 2, all processes incl. wineserver)
+counts 200,117 syscalls: read 53,180, write 20,625, epoll_pwait 17,488, writev 17,141, mmap 8,624, readlink 4,524,
+pread64 2,488, recvmsg 646, sendmsg 644 [native]. Without the memory calls x86jit answers itself (mmap/munmap/mprotect,
+~15k), about 185k would cross the bridge: at ~0.1 ms each that is ~18-20 s of bridge time [estimate], before CPU time,
+against 347 s on qemu today. x86jit's CPU speed (7-Zip 5-7x faster than qemu,
 PROTON-AUDIT) is where the page path could beat qemu; whether it wins overall for Wine is **not measured**.
 
 ## 7. Comparison: Node steps 2b + 3 vs page integration (Step 4)
