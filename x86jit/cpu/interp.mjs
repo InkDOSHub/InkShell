@@ -668,8 +668,9 @@ function cpuid(m) {
   } else if (leaf === 1) {
     a = 0x000006f6n;
     b = 0x00010800n;
-    // SSE2 only by default: glibc would pick its SSE4.2 string functions, whose pcmpistri runs in the interpreter
-    // (17x slower strcspn/strcmp loops [Node]). X86_CPUID=v2 (Node only, for tests) offers what x86jit has of
+    // SSE2 only by default: with v2, glibc picks its SSE4.2 string functions; the JIT compiles their pcmpistri
+    // (X86-V2-JIT), but strcmp/strncmp of long strings stay 5-27% slower than the SSE2 ones [Node], so the default
+    // stays (docs/briefs/X86-SWEEP.md, "v2 JIT"). X86_CPUID=v2 (Node only, for tests) offers what x86jit has of
     // x86-64-v2: SSE3, SSSE3, CX16, SSE4.1, SSE4.2, POPCNT (LAHF is in 0x80000001). Never AVX, MOVBE, AES, PCLMUL.
     c = globalThis.process?.env?.X86_CPUID === 'v2' ? 0x00982201n : 0n;
     d = 0x078bfbffn & ~(1n << 28n);

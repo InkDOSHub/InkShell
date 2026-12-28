@@ -107,8 +107,25 @@ export const setM1Only = (v) => {
   m1Only = v;
 };
 const NOJIT = new Set((globalThis.process?.env?.JITNO || '').split(',').filter(Boolean)); // debugging: keep these ops in the interpreter
+// X86-V2-JIT: the ssex ops the JIT compiles: the SSE4.2 string compares, pshufb and palignr (glibc's string and memmove
+// functions with CPUID v2), and SSE4.1 ops that are one wasm SIMD op ([opcode after 0xfd]); the others stay in the
+// interpreter
+export const PCMPSTR = new Set(['pcmpestri', 'pcmpestrm', 'pcmpistri', 'pcmpistrm']);
+export const SSEX_SIMD = {
+  pminsb: 0x76,
+  pmaxsb: 0x78,
+  pminuw: 0x97,
+  pmaxuw: 0x99,
+  pmulld: 0xb5,
+  pminsd: 0xb6,
+  pminud: 0xb7,
+  pmaxsd: 0xb8,
+  pmaxud: 0xb9,
+};
+const SSEX_JIT = (op) => PCMPSTR.has(op) || op === 'pshufb' || op === 'palignr' || SSEX_SIMD[op] !== undefined;
 export function jitable(I) {
   if (NOJIT.has(I.op) || NOJIT.has(I.sop)) return false;
+  if (I.op === 'ssex') return !m1Only && SSEX_JIT(I.sop) && I.d.k === 'x' && (I.s.k === 'x' || I.s.k === 'm');
   if (!JOPS.has(I.op) || I.pop) return false; // (string ops with rep are not in JOPS)
   if (m1Only && (!M1OPS.has(I.op) || (I.op === 'mov' ? I.w === 2 : I.w < 4))) return false;
   if (W48.has(I.op) && I.w !== 4 && I.w !== 8) return false;
