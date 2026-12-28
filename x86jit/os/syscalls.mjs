@@ -532,11 +532,11 @@ function sysBody4(m, nr, a0, a1, a2, a3, ret, fd) {
       if (m.mem2 && !a2 && flags & 0x20) wineReserve(m, at, at + page(len));
       else if (m.mem2) wineZero(m, at, at + page(len));
       else m.u8.fill(0, l, l + Number(page(len)));
-      // X86-BRIDGE-SHM (Wine mode with the page's pool only): MAP_SHARED goes to the pool (os/shm.mjs); null = a read-only
-      // map of a file no process maps shared: the private copy below, as before
+      // X86-BRIDGE-SHM (Wine mode with the page's pool only): MAP_SHARED goes to the pool (os/shm.mjs), and MAP_PRIVATE of a
+      // file that has an object there (X86-WINE-NEXT2); null = the private copy below, as before
       if (m.shm) {
-        const r =
-          (flags & 3) === 1 ? shmMap(m, at, len, Number(a2), flags, mfd, off) : (shmUnmap(m, at, at + page(len)), null);
+        const r = (flags & 3) === 1 || !(flags & 0x20) ? shmMap(m, at, len, Number(a2), flags, mfd, off) : null;
+        if (r === null) shmUnmap(m, at, at + page(len));
         if (typeof r === 'number') {
           if (r < 0) mapDel(m, at, at + page(len));
           return ret(r < 0 ? r : at);

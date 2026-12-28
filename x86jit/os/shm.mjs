@@ -154,8 +154,14 @@ export function shmMap(m, at, len, prot, flags, fd, off) {
   const s = m.shm,
     p = s.p,
     io = m.remote && m.remote.io,
-    n = Number(pg(len));
-  let id;
+    cow = (flags & 3) === 2;
+  let n = Number(pg(len)),
+    id;
+  // X86-WINE-NEXT2: MAP_PRIVATE of a file: Linux gives the file's pages until the process writes one (then that page is
+  // its own copy), so a private map sees what other processes write to a shared map of the file. Wine relies on it: its
+  // read-only views are MAP_PRIVATE (ntdll map_file_into_view), e.g. every client's view of wineserver's session memory.
+  // Routed to the object while one exists (another process maps the file shared); a write copies the page (cowPages).
+  if (cow && (flags & 0x20 || !io || !Atomics.load(p.i32, 3))) return null;
   if (flags & 0x20) {
     lock(p);
     const k = ++p.i32[2];
@@ -172,7 +178,9 @@ export function shmMap(m, at, len, prot, flags, fd, off) {
       Number(st.ino & 0xffffffffn) | 0,
       Number(st.ino >> 32n) | 0,
     ];
-    if (!(prot & 2) && !has(p, k)) return null;
+    if ((cow || !(prot & 2)) && !has(p, k)) return null;
+    if (cow && st.size <= off) return null;
+    if (cow) n = Math.min(n, Number(pg(BigInt(st.size - off)))); // past the file's end: zero pages of its own
     let fresh = false;
     lock(p);
     id = findOrMake(p, 1, ...k, Math.max(off + n, st.size), (u8, o, c) => {
@@ -210,8 +218,8 @@ export function shmMap(m, at, len, prot, flags, fd, off) {
     p.i32[E(id) + 1]--; // findOrMake counted this process again
     unlock(p);
   } else s.objs.set(id, (o = { fd: -1 }));
-  if (prot & 2 && !(flags & 0x20) && o.fd < 0 && io) o.fd = io.keep(fd);
-  s.maps.push({ lo: at, hi: at + pg(len), id, off: BigInt(off) });
+  if (prot & 2 && !(flags & 0x20) && !cow && o.fd < 0 && io) o.fd = io.keep(fd);
+  s.maps.push({ lo: at, hi: at + BigInt(n), id, off: BigInt(off), ...(cow ? { cow } : {}) });
   s.maps.sort((x, y) => (x.lo < y.lo ? -1 : 1));
   windows(m);
   return 0;
@@ -372,6 +380,21 @@ const dirty = (s, r) => {
   if (!s.p.i32[E(r.id) + 5]) Atomics.store(s.p.i32, E(r.id) + 5, 1);
 };
 
+// a write to a private map (r.cow) at [lo, hi): its pages get the object's bytes as they are now, in this process's
+// own memory, and leave the map (the JIT's windows change: compiled regions go at the next block)
+function cowPages(m, r, lo, hi) {
+  const s = m.shm,
+    a = (lo & ~4095n) > r.lo ? lo & ~4095n : r.lo,
+    b = pg(hi) < r.hi ? pg(hi) : r.hi;
+  views(s.p);
+  for (let g = a; g < b; g += 4096n) m.u8.set(s.p.u8.subarray(poolAt(s, r, g), poolAt(s, r, g) + 4096), lin(g));
+  const keep = s.maps.filter((x) => x !== r);
+  if (r.lo < a) keep.push({ ...r, hi: a });
+  if (r.hi > b) keep.push({ ...r, lo: b, off: r.off + (b - r.lo) });
+  s.maps = keep.sort((x, y) => (x.lo < y.lo ? -1 : 1));
+  if (!keep.some((x) => x.id === r.id)) detach(m, r.id, s.objs.get(r.id));
+  windows(m);
+}
 /** n bytes at guest a, from the pool where shared (null when no byte of them is shared: the caller reads its memory). */
 export function shGet(m, a, n) {
   const s = m.shm;
@@ -398,7 +421,8 @@ export function shPut(m, a, b) {
   for (let i = 0; i < n; ) {
     const g = a + BigInt(i),
       r = at(m, g);
-    if (r) {
+    if (r && r.cow) cowPages(m, r, g, g + 1n);
+    else if (r) {
       const k = Math.min(n - i, Number(r.hi - g));
       s.p.u8.set(b.subarray(i, i + k), poolAt(s, r, g));
       dirty(s, r);
@@ -439,6 +463,12 @@ export function shAcc(m, a) {
     else m.u8.set(shGet(m, a, n), scr);
     return scr - WIN;
   }
+  if (st && r.cow) {
+    cowPages(m, r, a, a + BigInt(n)); // the page is this process's own now
+    const l = lin(a);
+    m.u8.set(m.u8.subarray(scr, scr + n), l);
+    return scr - WIN;
+  }
   const p = views(s.p),
     o = poolAt(s, r, a);
   if (n === 4 && !(o & 3)) {
@@ -452,8 +482,8 @@ export function shAcc(m, a) {
   if (st) dirty(s, r);
   return scr - WIN;
 }
-/** Wine mode: is guest a in this process's own memory (true) or in a shared map (false)? For BASE-relative callers. */
 /** X86-WEBKIT-MEM bulk rep (cpu/interp.mjs): true when [a, a + n) touches a shared map (the element loop then goes there) */
 export const shHits = (m, a, n) => !!(m.shm && m.shm.maps.length && overlaps(m.shm, a, n));
+/** Wine mode: is guest a in this process's own memory (true) or in a shared map (false)? For BASE-relative callers. */
 export const shOwn = (m, a) => !m.shm || !m.shm.maps.length || !at(m, a);
 export { BASE };
