@@ -553,6 +553,14 @@ function decode0fB(I, rd, modrm, w, p66, rep, imm, c, badc, xx) {
       I.s = x.rm;
     }
     if (x.rm.k === 'x' && !(c & 1)) I.op = c === 0x12 ? 'movhlps' : 'movlhps';
+  } else if ((c === 0xc4 || c === 0xc5) && p66) {
+    // X86-WINE-NEXT: pinsrw xmm, r32/m16, imm8 and pextrw r32, xmm, imm8 (SSE2; interpreter only, cpu/sse.mjs)
+    const x = c === 0xc4 ? modrm(false, true, false) : modrm(false, false, true);
+    if (c === 0xc5 && x.rm.k !== 'x') badc();
+    I.op = c === 0xc4 ? 'pinsrw' : 'pextrw';
+    I.d = x.regop;
+    I.s = x.rm;
+    I.s2 = imm(BigInt(rd()));
   } else if (c === 0xd7 && p66) {
     const x = modrm(false, false, true);
     I.op = 'pmovmskb';

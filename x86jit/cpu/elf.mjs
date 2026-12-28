@@ -97,8 +97,18 @@ export function loadElf(m, bytes, argv = ['prog'], envp = [], interp = null) {
     m.u8.set(e, lin(sp));
     return sp;
   };
-  const av = argv.map(putStr),
-    ev = envp.map(putStr),
+  // X86-WINE-NEXT: argv then envp strings in ascending order, as the kernel copies them (wine-preloader takes
+  // argv[1] - argv[0] as the length of argv[0] when it drops itself from argv); same total size, so rsp is unchanged
+  const strs = [...argv, ...envp].map((s) => new TextEncoder().encode(s + '\0'));
+  sp -= BigInt(strs.reduce((n, e) => n + e.length, 0));
+  let at = sp;
+  const ptrs = strs.map((e) => {
+    m.u8.set(e, lin(at));
+    at += BigInt(e.length);
+    return at - BigInt(e.length);
+  });
+  const av = ptrs.slice(0, argv.length),
+    ev = ptrs.slice(argv.length),
     plat = putStr('x86_64'),
     execfn = av[0];
   sp &= ~15n;

@@ -81,6 +81,21 @@ export function sse(m, I) {
       xset(m, I.d, v);
       return;
     }
+    case 'pextrw': {
+      const v = xget(m, I.s),
+        k = Number(I.s2.v & 7n) * 2;
+      iWrite(m, I.d, 4, BigInt(v[k] | (v[k + 1] << 8)));
+      return;
+    }
+    case 'pinsrw': {
+      const v = xget(m, I.d),
+        k = Number(I.s2.v & 7n) * 2,
+        x = Number(iRead(m, I.s, 2) & 0xffffn);
+      v[k] = x & 255;
+      v[k + 1] = x >> 8;
+      xset(m, I.d, v);
+      return;
+    }
     case 'pmovmskb': {
       const v = xget(m, I.s);
       let r = 0;

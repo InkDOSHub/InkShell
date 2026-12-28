@@ -605,6 +605,18 @@ for (const ins of [
   'mov word ptr [r13], gs',
 ])
   add(ins, F_ALL, { n: 2 });
+// pextrw / pinsrw (66 0f c5 / c4, SSE2), as Wine's Unix side uses them
+for (const ins of [
+  'pextrw eax, xmm0, 0',
+  'pextrw ebx, xmm1, 3',
+  'pextrw rcx, xmm0, 7',
+  'pextrw edx, xmm1, 13',
+  'pinsrw xmm0, eax, 0',
+  'pinsrw xmm1, ebx, 5',
+  'pinsrw xmm0, word ptr [r13], 7',
+  'pinsrw xmm1, word ptr [r13 + 2], 2',
+])
+  add(ins, F_ALL, { n: 3 });
 // iretq (48 cf) in user mode: a frame of the label, cs 0x33, the flags with the arithmetic ones flipped, rsp, ss 0x2b
 add(
   'mov r11, rsp\n  lea r10, [rip + 4f]\n  push 0x2b\n  push r11\n  pushfq\n  xor qword ptr [rsp], 0x8d5\n  push 0x33\n' +
