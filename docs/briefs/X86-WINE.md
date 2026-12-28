@@ -211,12 +211,16 @@ tests (remote-node, runaway, region-cap, devfiles, readlink, mmap, raise, mem2, 
 ## Step 6: X86-WINE-NEXT2 (main and #1067 merged; Wine prints `hello-page` in container Chromium)
 
 Branch `claude/x86-wine-next2-1798468060`, on step 5 (`claude/x86-wine-next-1798461884`), with `origin/main` (the
-SSE4.2/JIT chain #1047-#1057) and #1067 (X86-WEBKIT-MEM: JavaScriptCore GC nudge, bulk `rep stos/movs`) merged in.
+SSE4.2/JIT chain #1047-#1057) and #1067 (X86-WEBKIT-MEM: JavaScriptCore GC nudge, bulk `rep stos/movs`) merged in;
+#1067 merged again at its later head, where the GC nudge is **off by default** (owner 28/12; `X86_GC_NUDGE=50` turns
+it on).
 Same run as step 5: `wine cmd /c echo hello-page`, uid 1000, `X86_MEM=wine WINELOADERNOEXEC=1`,
 `x86jit/tests/wine-page.mjs` with the Wine 11.21 sysroot (`WINE_TAR`, kept out of the repository).
 
 **Result [container-Chromium]: Wine prints `hello-page`** (`HELLO=1` in the guest's `/tmp/w.log`, exit `C=0`), in
-320 s, with at most 8 x86 processes at once (21 ended) and browser RSS +1,202 MB. Natively in the Alpine x86-64 chroot
+320-323 s, with at most 8 x86 processes at once and browser RSS +1,077 to +1,202 MB (three runs: 320 s/+1,202 before
+the copy-on-write maps' last form, 322 s/+1,137 and, at the final head with #1067's nudge-off default, 323 s/+1,077;
+V8 never had the nudge on). Natively in the Alpine x86-64 chroot
 the same command takes 23 s and at most 9 processes (strace). Container WebKit does not get there yet (below).
 
 ### Findings
@@ -226,7 +230,7 @@ the same command takes 23 s and at most 9 processes (strace). Container WebKit d
 | the shared session object: a client's view of it was a snapshot | Wine maps every read-only view `MAP_PRIVATE` (ntdll `map_file_into_view`: on Linux a private map shows the file's pages until the process writes one); win32u maps wineserver's `__wine_session` section that way (`map_shared_session_block`, `PAGE_READONLY`). x86jit gave a private map a copy made at map time, so objects the server added later (the desktop) never appeared: `Failed to get shared session object`, `get_desktop_window failed to create desktop window` | Wine mode with the page's pool: a `MAP_PRIVATE` map of a file that has an object in the pool reads the object until the process writes a page; the write copies that page into the process's own memory and takes it out of the map (`os/shm.mjs` `cow` maps, `cowPages`; interpreter, bridge and the JIT's slow path). New procipc row `memfd_private_view`: Wine mode FAIL before (later writes not seen), OK after |
 | 49-54 x86 processes at once (natively at most 9)                | win32u `get_desktop_window` starts `explorer.exe /desktop` whenever the thread has no desktop window and waits up to 10 s for it; explorer could not create the desktop (finding above), so every thread that asked started one more explorer: a respawn loop caused by the failure, not a process-creation bug                                                                                                                                                                 | none of its own: with the private maps fixed, at most 8 processes at once [container-Chromium], 7 [container-WebKit]                                                                                                                                                                                                                                                                                                  |
 | "the page does not answer for 90 s after Wine ends" (step 5)    | not the page: `wine-page.mjs` left a 90 s timer per terminal read that fired anyway and marked the page crashed while it answered, and the end-of-run command was a quoted `${...}` the shell refused (no end marker, counted as a hang). Fixed, the page answers 0.1 s after Wine's end [container-WebKit]; the harness also read `C=1` out of `WINELOADERNOEXEC=1`                                                                                                            | harness only: timer cleared when the page answers, template string, `^C=` match; new row "page answers after Wine's end"                                                                                                                                                                                                                                                                                              |
-| WebKit, does it still OOM (task 1)                              | one Wine-mode x86 process (`memhold-x86 20`, `tests/x86run-mem.mjs`, K=6) costs 30 MB RSS (31 MB with `X86_WINE_H=512`; step 4 measured ~1.1 GB per Wine-mode Worker before #1067). The whole Wine run is still too big for container WebKit: see the table                                                                                                                                                                                                                     | none here                                                                                                                                                                                                                                                                                                                                                                                                             |
+| WebKit, does it still OOM (task 1)                              | one Wine-mode x86 process (`memhold-x86 20`, `tests/x86run-mem.mjs`, K=6, nudge on) costs 30 MB RSS (31 MB with `X86_WINE_H=512`; step 4 measured ~1.1 GB per Wine-mode Worker before #1067). The whole Wine run is still too big for container WebKit: see the table                                                                                                                                                                                                           | none here                                                                                                                                                                                                                                                                                                                                                                                                             |
 
 Merges: main's `cpu/ssex.mjs` replaces this branch's pextrw/pinsrw, packed conversions and packed float math (main's
 are exact and compiled); `core.mjs` keeps main's wasm-side jump cache and clears it when a shared map moves the JIT's
@@ -238,13 +242,20 @@ host `readlink` (PROTON-P1). With both put back as on main, its hash is main's (
 
 ### Wine's stop now
 
-| `wine cmd /c echo hello-page`          | container Chromium            | container WebKit (default area H)                                                         | container WebKit (`X86_WINE_H=512`)                         |
-| -------------------------------------- | ----------------------------- | ----------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
-| result                                 | **`hello-page` printed**, C=0 | stop: `could not load kernel32.dll, status c0000135` (C=53) after `x86run: Out of memory` | page ended before Wine did (WebKit closed it at 9.5 GB RSS) |
-| time (lower = better)                  | 320 s (natively 23 s)         | 52 s                                                                                      | -                                                           |
-| browser RSS peak, MB (lower = better)  | 2,640 (+1,202)                | 6,934 (+3,976)                                                                            | 9,504 (sampled every 2 s)                                   |
-| x86 processes at once (lower = better) | 8 (step 5: 49-54)             | 7                                                                                         | -                                                           |
-| page answers after Wine's end          | yes                           | 0.1 s                                                                                     | -                                                           |
+GC nudge column: whether #1067's JavaScriptCore GC nudge was on in the x86 Workers (V8 is not affected by it).
+
+| `wine cmd /c echo hello-page`          | container Chromium            | WebKit, nudge on (#1067 1a9e0ad1 default) | WebKit, nudge on (`X86_GC_NUDGE=50`, final head) | WebKit, nudge off (final head default, 2 runs) | WebKit, `X86_WINE_H=512`, nudge on |
+| -------------------------------------- | ----------------------------- | ----------------------------------------- | ------------------------------------------------ | ---------------------------------------------- | ---------------------------------- |
+| result                                 | **`hello-page` printed**, C=0 | stop: kernel32.dll c0000135 (C=53)        | stop: kernel32.dll c0000135 (C=53)               | page crashed before Wine ended (see below)     | page ended (WebKit closed it)      |
+| time (lower = better)                  | 320-323 s (natively 23 s)     | 52 s                                      | 121 s                                            | -                                              | -                                  |
+| browser RSS peak, MB (lower = better)  | 2,518-2,640 (+1,077-+1,202)   | 6,934 (+3,976)                            | 7,633 (+4,228)                                   | -                                              | 9,504 (sampled every 2 s)          |
+| x86 processes at once (lower = better) | 8 (step 5: 49-54)             | 7                                         | 7                                                | -                                              | -                                  |
+| page answers after Wine's end          | 0.1 s                         | 0.1 s                                     | yes                                              | -                                              | -                                  |
+
+Nudge on, both stops follow `x86run: Out of memory` (a new Worker's memory refused) and `try_map_free_area mmap()
+error Out of memory`. Nudge off, the WebKit page crashed after 7 and 10 Wine processes had started; in the second run
+the container's kernel killed a process for lack of memory (16 GB for everything, while another session's WebKit test
+held 3-4 GB), so the nudge-off runs say "worse than nudge on here" but not by how much in a clean container.
 
 In container WebKit, new x86 Workers get `RangeError: Out of memory` once about 7 Wine-mode processes are alive (each
 asks a 4 GB memory; the page has a budget for all of them, ~44 GB measured in step 4), and in one run the guest
@@ -255,8 +266,9 @@ low reserve and `map_fixed_area out of memory for 0x140000000` (step 5), `x86run
 display driver (expected without X11).
 
 Gates [container]: run-insn 9,220/9,220 (native = interpreter = JIT, also at 0x10000); procipc both browsers: native
-32/32, x86run 22/32, Wine mode 29/32 (as step 5), gates 20/20 and 4/4, syslogd/logger OK; new row
-`memfd_private_view` OK in Wine mode; Node tests (remote-node, runaway, region-cap, devfiles, readlink, mmap, raise,
+33/33, x86run 22/33, Wine mode 30/33 (before the copy-on-write maps 32 rows: 32, 22, 29), gates 20/20 and 4/4,
+syslogd/logger OK; the new row `memfd_private_view` is the added Wine-mode OK (WebKit re-run at the final head with the
+nudge off by default: same counts); Node tests (remote-node, runaway, region-cap, devfiles, readlink, mmap, raise,
 mem2, shm, sweep-fds, sse42-real, rep-bulk) all OK. No iPhone or iPad run.
 
 Left: WebKit's budget for Wine-mode memories (fewer or smaller memories per Wine process, e.g. area H sized per

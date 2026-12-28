@@ -282,13 +282,16 @@ if (TAR && !crashed) {
   info('accessible memory, part 1 processes (Wine mode)', wineMem.splice(0).join(' ; ') || 'none seen');
   // WINE_PE=MB: the first run with X86_WINE_PE (cpu/mem2.mjs: area H starts that much below 8 GB, for Wine's PE images)
   const pe = process.env.WINE_PE ? ` X86_WINE_PE=${process.env.WINE_PE}` : '';
+  // WINE_ENV='A=1 B=2': more environment for every Wine run (e.g. X86_GC_NUDGE=50)
+  const xe = process.env.WINE_ENV ? ` ${process.env.WINE_ENV}` : '';
   // WINE_DEFAULT=0: no run with the default area H (container WebKit: its memory budget, so only the WINE_H run)
-  if (process.env.WINE_DEFAULT !== '0') await wineRun(`x86run, X86_MEM=wine${pe}`, 'x86run', `X86_MEM=wine${pe}`);
+  if (process.env.WINE_DEFAULT !== '0')
+    await wineRun(`x86run, X86_MEM=wine${pe}${xe}`, 'x86run', `X86_MEM=wine${pe}${xe}`);
   info('Wine processes that ended (x86-worker.js)', wineMem.length);
   for (const l of wineMem.splice(0)) info('accessible memory', l);
   // WINE_H=none: only the run with the default area H
   if (HS !== 'none') {
-    await wineRun(`x86run, X86_MEM=wine X86_WINE_H=${HS}`, 'x86run', `X86_MEM=wine X86_WINE_H=${HS}`);
+    await wineRun(`x86run, X86_MEM=wine X86_WINE_H=${HS}${xe}`, 'x86run', `X86_MEM=wine X86_WINE_H=${HS}${xe}`);
     for (const l of wineMem.splice(0)) info('accessible memory', l);
   }
   // the page's default x86 path, for comparison: qemu-x86_64 in the guest (QEMU_BIN: Alpine's static aarch64 build;
