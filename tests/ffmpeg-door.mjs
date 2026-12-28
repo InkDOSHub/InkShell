@@ -20,14 +20,28 @@ echo "IV $*" >> "$LOG"
 case $1 in
   info) [ -n "$NOWC" ] && exit 69
     a=", audio mp4a 44100 Hz 431 samples"; [ "$AUDIO" = none ] && a=; [ -n "$AUDIO" ] && [ "$AUDIO" != none ] && a=", audio $AUDIO 48000 Hz 9 samples"
-    echo "$2: MP4, video avc1.640028 1920x1080, 300 frames, 30.00 fps$a" ;;
+    video=\${VIDEO:-avc1.640028}
+    echo "$2: MP4, video $video 1920x1080, 300 frames, 30.00 fps$a" ;;
+  decode) [ -n "$FAIL_DECODE" ] && { echo "VideoDecoder: unsupported" >&2; exit 69; }
+    echo "decoded 300 frames 1920x1080 avc1.640028 (any) in 1.2 s: 250.0 fps" ;;
   transcode) [ -n "$NOWC" ] && exit 69
     if [ -n "$FAIL" ]; then echo half > "$3"; echo "VideoEncoder: closed" >&2; exit 1; fi
     echo whole > "$3"; echo "transcoded 300 frames 1920x1080 -> 1280x720 avc1.64001f (hw) in 1.2 s" ;;
 esac
 `,
 );
-writeFileSync(join(dir, 'real'), '#!/bin/sh\necho "REAL $*" >> "$LOG"\n');
+writeFileSync(
+  join(dir, 'real'),
+  `#!/bin/sh
+echo "REAL $*" >> "$LOG"
+if [ -n "$REAL_IO" ]; then
+  for a do printf 'ARG<%s>\\n' "$a" >> "$LOG"; done
+  printf 'real-stdout\\n'
+  printf 'real-stderr\\n' >&2
+  exit "\${REAL_RC:-0}"
+fi
+`,
+);
 chmodSync(join(dir, 'iv'), 0o755);
 chmodSync(join(dir, 'real'), 0o755);
 writeFileSync(join(dir, 'v.mp4'), 'x');
@@ -102,7 +116,35 @@ const table = [
   ['Hub no sound (-c:v copy)', `${H} -i v.mp4 -an -c:v copy o.mp4`, {}, 'REAL'],
   ['inkfinder wav -> mp3', '-nostdin -hide_banner -loglevel error -i a.wav a.mp3', {}, 'REAL'],
   ['output to a pipe (-)', '-i v.mp4 -c:v libx264 -f mp4 -', {}, 'REAL'],
-  ["decode only (-f null -): inkvideo's own fallback", '-v error -i v.mp4 -f null -', {}, 'REAL'],
+  ['decode only stays ffmpeg by default', '-v error -i v.mp4 -an -f null -', {}, 'REAL'],
+  [
+    'opt-in H.264 decode-only null output',
+    '-nostdin -hide_banner -v error -i v.mp4 -an -stats -f null -',
+    { INKVIDEO_DECODE: '1' },
+    'IV decode v.mp4',
+  ],
+  [
+    'non-H.264/HEVC decode is rejected',
+    '-v error -i v.mp4 -an -f null -',
+    { INKVIDEO_DECODE: '1', VIDEO: 'vp09.00.10.08' },
+    'REAL',
+  ],
+  ['decode with -ss is rejected', '-ss 2 -i v.mp4 -an -f null -', { INKVIDEO_DECODE: '1' }, 'REAL'],
+  ['decode without -an is rejected', '-i v.mp4 -f null -', { INKVIDEO_DECODE: '1' }, 'REAL'],
+  ['decode with a second input is rejected', '-i v.mp4 -i a.wav -an -f null -', { INKVIDEO_DECODE: '1' }, 'REAL'],
+  [
+    'decode with a video filter is rejected',
+    '-i v.mp4 -an -vf scale=320:240 -f null -',
+    { INKVIDEO_DECODE: '1' },
+    'REAL',
+  ],
+  ['Y4M output is rejected', '-i v.mp4 -an -f yuv4mpegpipe -', { INKVIDEO_DECODE: '1' }, 'REAL'],
+  [
+    'INKVIDEO=0 disables opt-in decode',
+    '-i v.mp4 -an -f null -',
+    { INKVIDEO: '0', INKVIDEO_DECODE: '1' },
+    'REAL',
+  ],
   ['output pipe:1', '-i v.mp4 -c:v libx264 pipe:1', {}, 'REAL'],
   ['-ss', '-ss 5 -i v.mp4 -c:v libx264 o.mp4', {}, 'REAL'],
   ['two inputs', '-i v.mp4 -i a.wav -c:v libx264 o.mp4', {}, 'REAL'],
@@ -125,7 +167,9 @@ for (const [what, line, env, want] of table) {
 // the output: whole on success, never half on failure; one line on stderr
 let r = door(`${H} -i v.mp4 -c:v libx264 -b:v 2M ${SCALE} s.mp4`);
 check(
-  readFileSync(join(dir, 's.mp4'), 'utf8') === 'whole\n' && r.err.split('\n').length === 1,
+  readFileSync(join(dir, 's.mp4'), 'utf8') === 'whole\n' &&
+    r.err.split('\n').length === 1 &&
+    !/hardware/.test(r.err),
   `success: the file is inkvideo's, stderr one line (${r.err})`,
 );
 r = door(`-loglevel quiet -i v.mp4 -c:v libx264 o.mp4`);
@@ -152,6 +196,29 @@ r = door('-i v.mp4 -c:v libx264 o.mp4', { FFMPEG_REAL: join(dir, 'none'), NOWC: 
 check(r.code === 127 && /not installed/.test(r.err), `no WebCodecs and no ffmpeg: exit ${r.code}, "${r.err}"`);
 r = door('-i v.mp4 -c:v libx264 o.mp4', { FFMPEG_REAL: join(dir, 'none') });
 check(r.code === 0 && r.last.startsWith('IV transcode'), 'ffmpeg not installed: the simple job still runs (inkvideo)');
+
+writeFileSync(join(dir, 'v space.mp4'), 'x');
+const fallback = "-nostdin -hide_banner -v error -i 'v space.mp4' -an -f null -";
+r = door(fallback, { INKVIDEO_DECODE: '1', FAIL_DECODE: '1', REAL_IO: '1', REAL_RC: '23' });
+check(
+  r.code === 23 &&
+    r.out === 'real-stdout\n' &&
+    r.err === 'real-stderr' &&
+    r.log.filter((line) => line.startsWith('REAL ')).length === 1 &&
+    r.log.slice(3).join('\n') === [
+      'ARG<-nostdin>',
+      'ARG<-hide_banner>',
+      'ARG<-v>',
+      'ARG<error>',
+      'ARG<-i>',
+      'ARG<v space.mp4>',
+      'ARG<-an>',
+      'ARG<-f>',
+      'ARG<null>',
+      'ARG<->',
+    ].join('\n'),
+  `WebCodecs failure falls back once with original args, stdout, stderr and status (${r.code})`,
+);
 
 rmSync(dir, { recursive: true, force: true });
 const ok = checks.filter(Boolean).length;

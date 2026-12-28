@@ -1,7 +1,7 @@
 // Item WEBCODECS-VIDEO (owner 24/12, measure first): decode only, the same lines the owner runs on the iPad. Two 10 s 1080p
-// clips (H.264 h.mp4, HEVC e.mp4) decoded by inkvideo (WebCodecs: the device's decoder) and by the catalog ffmpeg (WebAssembly,
-// one thread: its own final fps=, one core busy the whole time). On a runner WebCodecs is software; the iPad's numbers come from the
-// owner's paste (docs/DEVICE-CHECK.md style). Measure only: rows without a decoder here are INFO.
+// clips (H.264 h.mp4, HEVC e.mp4) decoded by inkvideo, the opt-in ffmpeg route, and the original catalog ffmpeg (WebAssembly,
+// one thread: its own final fps=, one core busy the whole time). The iPad's numbers come from the owner's paste
+// (docs/DEVICE-CHECK.md style). Report Chromium and WebKit separately; never infer hardware from WebCodecs.
 // usage: BROWSER=chromium|webkit node tests/video-decode.mjs  (needs tests/h.mp4, tests/e.mp4 and tests/ffmpeg.wasm)
 import http from 'node:http';
 import fs from 'node:fs';
@@ -112,30 +112,43 @@ try {
     ['h', 'H.264'],
     ['e', 'HEVC'],
   ]) {
-    // the owner's lines (DEVICE-CHECK): inkvideo decode, then ffmpeg -benchmark to null
+    // Compare the explicit WebCodecs command, the real ffmpeg baseline, and the opt-in ffmpeg front door.
     const a = await run(`inkvideo decode /mnt/v/${f}.mp4 2>&1 | tail -n 1`, 900000);
     const b = await run(
-      `ffmpeg -nostdin -hide_banner -v error -stats -i /mnt/v/${f}.mp4 -an -f null - 2>&1 | tr "\\r" "\\n" | grep "frame=" | tail -n 1`,
+      `INKVIDEO=0 ffmpeg -nostdin -hide_banner -v error -stats -i /mnt/v/${f}.mp4 -an -f null - 2>&1 | tr "\\r" "\\n" | tail -n 1`,
       1800000,
     );
-    console.log(a.out + b.out);
+    const c = await run(
+      `INKVIDEO_DECODE=1 ffmpeg -nostdin -hide_banner -v error -stats -i /mnt/v/${f}.mp4 -an -f null - 2>&1 | tr "\\r" "\\n" | tail -n 1`,
+      900000,
+    );
     const fa = +(/decoded (\d+) frames/.exec(a.out) || [])[1] || 0,
-      fpsA = +(/([\d.]+) fps/.exec(a.out) || [])[1] || 0,
-      hw = (/\((\S+)\) in/.exec(a.out) || [])[1] || '-';
+      fpsA = +(/([\d.]+) fps/.exec(a.out) || [])[1] || 0;
     const fb = +([...b.out.matchAll(/frame=\s*(\d+)/g)].pop() || [])[1] || 0,
-      fpsB = +([...b.out.matchAll(/fps=\s*([\d.]+)/g)].pop() || [])[1] || 0;
+      fpsB = +([...b.out.matchAll(/fps=\s*([\d.]+)/g)].pop() || [])[1] || 0,
+      fc = +(/decoded (\d+) frames/.exec(c.out) || [...c.out.matchAll(/frame=\s*(\d+)/g)].pop() || [])[1] || 0,
+      fpsC =
+        +(/([\d.]+) fps/.exec(c.out) || [])[1] ||
+        +([...c.out.matchAll(/fps=\s*([\d.]+)/g)].pop() || [])[1] ||
+        0,
+      route = /WebCodecs via inkvideo/.test(c.out) ? 'WebCodecs' : 'real ffmpeg fallback';
     check(
       fb > 0,
-      `${name}: inkvideo (WebCodecs, ${hw}) ${fa} frames ${fpsA} fps | ffmpeg (wasm) ${fb} frames ${fpsB} fps` +
+      `${name}: inkvideo (WebCodecs) ${fa} frames ${fpsA} fps | ffmpeg (wasm) ${fb} frames ${fpsB} fps` +
         (fpsA && fpsB
           ? ` | WebCodecs/ffmpeg ${(fpsA / fpsB).toFixed(1)}x (bigger = WebCodecs faster)`
           : ' | no WebCodecs decoder here (INFO)'),
+    );
+    check(
+      fc > 0,
+      `${name}: opt-in -f null - route ${route}: ${fc} frames ${fpsC} fps` +
+        (fpsC && fpsB ? ` | route/real ffmpeg ${(fpsC / fpsB).toFixed(1)}x (bigger = faster)` : ''),
     );
   }
 } catch (e) {
   err = String(e).slice(0, 300);
 }
-const ok = !err && checks.length === 2 && checks.every((c) => c.ok);
+const ok = !err && checks.length === 4 && checks.every((c) => c.ok);
 const sum = [
   '=== SUMMARY ===',
   `${ok ? 'OK  ' : 'FAIL'} WEBCODECS-VIDEO decode ${TAG} (measure only; fps bigger is better)`,

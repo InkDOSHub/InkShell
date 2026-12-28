@@ -1,17 +1,74 @@
 #!/bin/busybox sh
-# WEBCODECS-VIDEO (26/12): ffmpeg's simple H.264/HEVC video jobs go to inkvideo (WebCodecs: the device's hardware; owner's iPad decodes
-# 1080p 12x (H.264) and 28x (HEVC) faster than ffmpeg). The catalog ffmpeg (/usr/local/bin) has no H.264/HEVC encoder (LGPL, no x264),
+# WEBCODECS-VIDEO: ffmpeg's simple H.264/HEVC video jobs go to inkvideo (WebCodecs: the browser's decoder; may be software or
+# hardware). The owner's iPad measured 1080p decode 12x (H.264) and 28x (HEVC) faster than ffmpeg. The catalog ffmpeg (/usr/local/bin) has no H.264/HEVC encoder (LGPL, no x264),
 # so a line like the Hub's "Make smaller" (-c:v libx264 -b:v 2M -vf scale=w=1280:h=1280:force_original_aspect_ratio=decrease) failed.
-# Before /usr/local/bin on PATH (/usr/local/sbin, like python). Taken only when every option is one known here and the output is a
-# regular .mp4/.mov/.m4v file. Anything else (pipes, `-f null -`, -ss/-t/-to, other filters, several -i, other codecs or audio) runs
-# the real ffmpeg unchanged. inkvideo failed = its output removed (never half a file), then the real ffmpeg.
-# One line on stderr, nothing on stdout. INKVIDEO=0: always the real ffmpeg.
+# Before /usr/local/bin on PATH (/usr/local/sbin, like python). Transcode is taken only when every option is known and output is a
+# regular .mp4/.mov/.m4v file. Decode to `-f null -` is separate and opt-in (`INKVIDEO_DECODE=1`), video-only (`-an`), H.264/HEVC.
+# Anything else (including decode by default, pipes, -ss/-t/-to, other filters, several -i, other codecs or audio) runs real ffmpeg.
+# A failed transcode removes its partial output (never leaves half a file) before real ffmpeg. INKVIDEO=0 always forces real ffmpeg.
+# Successful WebCodecs routing reports on stderr only; INKVIDEO=0 always forces real ffmpeg.
 IV=${INKVIDEO_WEBCODECS:-/usr/local/libexec/inkvideo-webcodecs}
 
 real() {
   for f in ${FFMPEG_REAL:-/usr/local/bin/ffmpeg /usr/bin/ffmpeg}; do [ -x "$f" ] && exec "$f" "$@"; done
   echo "ffmpeg: not installed (sudo apk add ffmpeg)" >&2
   exit 127
+}
+
+# Decode-only null output is opt-in. Keep the original ffmpeg path unless the caller
+# explicitly enables this route, and let unsupported input/options fall through unchanged.
+decode_door() {
+  [ "${INKVIDEO_DECODE:-}" = 1 ] || return 1
+  d_in= d_fmt= d_out= d_an= d_log=info d_stats= d_seen_input=
+  while [ $# -gt 0 ]; do
+    d_a=$1
+    shift
+    case $d_a in
+      -nostdin | -hide_banner) ;;
+      -nostats) d_stats= ;;
+      -stats) d_stats=1 ;;
+      -loglevel | -v)
+        [ $# -gt 0 ] || return 1
+        d_log=$1
+        case $d_log in
+          quiet | -8 | panic | 0 | fatal | 8 | error | 16 | warning | 24 | info | 32 | verbose | 40 | debug | 48 | trace | 56) ;;
+          *) return 1 ;;
+        esac
+        shift
+        ;;
+      -i)
+        [ -z "$d_seen_input" ] && [ -z "$d_out" ] && [ $# -gt 0 ] || return 1
+        d_in=$1
+        d_seen_input=1
+        shift
+        ;;
+      -an) [ -n "$d_seen_input" ] && [ -z "$d_out" ] || return 1; d_an=1 ;;
+      -f)
+        [ -n "$d_seen_input" ] && [ -z "$d_fmt" ] && [ -z "$d_out" ] && [ $# -gt 0 ] || return 1
+        d_fmt=$1
+        shift
+        ;;
+      -) [ -z "$d_out" ] || return 1; d_out=- ;;
+      *) return 1 ;;
+    esac
+  done
+  [ -n "$d_seen_input" ] && [ -n "$d_an" ] && [ "$d_fmt" = null ] && [ "$d_out" = - ] &&
+    [ -f "$d_in" ] && [ -x "$IV" ] || return 1
+  d_info=$("$IV" info "$d_in" 2>/dev/null) || return 1
+  case $d_info in *"video avc1"* | *"video avc3"* | *"video hvc1"* | *"video hev1"* | *"raw H.264"* | *"raw HEVC"*) ;; *) return 1 ;; esac
+  if d_res=$("$IV" decode "$d_in" 2>&1); then
+    d_report=$(echo "$d_res" | tail -n 1 | sed 's/ (hw)//g')
+    case $d_log in
+      quiet | -8 | panic | 0 | fatal | 8)
+        ;;
+      error | 16 | warning | 24)
+        [ -n "$d_stats" ] && echo "ffmpeg: WebCodecs via inkvideo: $d_report" >&2
+        ;;
+      *) echo "ffmpeg: WebCodecs via inkvideo: $d_report" >&2 ;;
+    esac
+    return 0
+  fi
+  return 1
 }
 
 # 2M, 500k, 1500000 -> bits per second
@@ -94,7 +151,7 @@ door() {
   [ -n "$size" ] && set -- "$@" -s "$size"
   [ -n "$noa" ] && set -- "$@" --no-audio
   if res=$("$IV" "$@" 2>&1); then
-    case $log in quiet | -8 | panic | fatal) ;; *) echo "ffmpeg: WebCodecs (hardware) via inkvideo: $(echo "$res" | tail -n 1)" >&2 ;; esac
+    case $log in quiet | -8 | panic | fatal) ;; *) echo "ffmpeg: WebCodecs via inkvideo: $(echo "$res" | tail -n 1 | sed 's/ (hw)//g')" >&2 ;; esac
     return 0
   fi
   rm -f "$out"
@@ -102,5 +159,8 @@ door() {
   return 1
 }
 
-if [ "${INKVIDEO:-1}" != 0 ] && door "$@"; then exit 0; fi
+if [ "${INKVIDEO:-1}" != 0 ]; then
+  if decode_door "$@"; then exit 0; fi
+  if door "$@"; then exit 0; fi
+fi
 real "$@"
