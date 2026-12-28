@@ -49,6 +49,14 @@ external integrations, permissions or costs; merging each PR. Not for a test, a 
 item (owner 27/12, "autonomia contínua"). Blocked = write it in `docs/STATE.md` and take the next independent item at once.
 Report only with relevant deliveries or a needed decision, several tasks in one report: produced, test results, PRs,
 real blocks, next deliveries.
+Owner 28/12, also standing:
+- Experimental optimisations and modes are off-able (an env/URL switch or a flag) and, when not proven on every program,
+  off by default; show that the off path is unchanged (same output; same region hash for x86jit).
+- Performance: measure before and after, each number with its place ([Node], [container-*], [CI-Chromium], [CI-WebKit],
+  [iPhone], [iPad]); a gain that slows another program beyond noise is not accepted.
+- "Works" for a feature or an instruction set needs reproducible tests on real programs that depend on it.
+- Verify what is needed once, then spend the effort on implementation and tests: no repeated audits or re-checks.
+- Finished a task: record it in `docs/STATE.md` and start the next authorised independent item at once.
 Limits stay: no merge without the owner's approval for that PR; no important product behaviour change without the owner;
 never lower a quality bar or hide a failure; no new agent unless the work is truly separate.
 
