@@ -180,6 +180,11 @@ for (const f of (process.env.PUT || '').split(',').filter(Boolean)) {
 }
 // PRE: shell commands run once before the measurements (e.g. a new stub: PUT=file=/tmp/inkwasi.new
 // PRE='cp /tmp/inkwasi.new /usr/lib/inksoc/inkwasi.n && mv /usr/lib/inksoc/inkwasi.n /usr/lib/inksoc/inkwasi')
+// SETUP: e.g. `x86setup python3` (needs RELAY): the x86-64 sysroot for the dynamic programs in PROGS
+if (process.env.SETUP) {
+  const o = await sh(`${process.env.SETUP} 2>&1 | tail -4; ls -l /usr/x86_64-alpine/usr/bin/python3 2>&1`, 1500000);
+  console.log('SETUP:', (o || 'hang').replace(/\s+/g, ' ').slice(-400));
+}
 if (process.env.PRE)
   console.log('PRE:', ((await sh(process.env.PRE + ' 2>&1 | tail -3', 1200000)) || 'hang').trim().slice(-300));
 
@@ -275,11 +280,13 @@ function chains(all) {
 const res = [];
 const runOne = async (label, mode, cmd, re) => {
   const env = mode ? `export X86_BRIDGE=${mode}; ` : 'unset X86_BRIDGE; ';
+  await sleep(500); // the previous run's last profile messages
   logs.length = 0;
   await onOff(true);
   const t0 = Date.now();
   const o = await sh(`cd /tmp && ${env}${cmd} 2>&1 | tail -5`, 600000);
   const ms = Date.now() - t0;
+  await sleep(300); // this run's last profile messages
   const all = STAMP ? await collect() : [];
   await onOff(false);
   const m = o && o.match(re);
@@ -288,28 +295,41 @@ const runOne = async (label, mode, cmd, re) => {
     r.chain = chains(all);
     r.types = all.map((c) => [c.url.replace(/\?.*$/, '').slice(-40), c.types]);
   }
-  const io = logs.find((s) => / IO /.test(s));
-  if (io)
-    try {
-      // per call, us: x86 Worker -> page (wake), page copy in, page -> stub -> page (req), copy out, page reply -> x86 Worker
-      // running again (hw), whole call as the x86 Worker saw it (in); all calls of the run, every kind
-      const j = JSON.parse(io.replace(/^.*? IO /, '')),
-        ops = Object.values(j.host.ops),
-        n = ops.reduce((s, o) => s + o.n, 0),
-        sum = (k) => ops.reduce((s, o) => s + o[k], 0),
-        us = (x) => +((x * 1000) / n).toFixed(1);
-      r.step = {
-        n,
-        wake: us(sum('wake')),
-        in: us(sum('in')),
-        req: us(sum('req')),
-        out: us(sum('out')),
-        hw: us(j.hw),
-        all: us(j.inMs),
-      };
-    } catch {
-      r.io = io;
-    }
+  // per call, us: x86 Worker -> page (wake), page copy in, page -> stub -> page (req), copy out, page reply -> x86 Worker
+  // running again (hw), whole call as the x86 Worker saw it (in); all calls of every x86 program of the run, every kind;
+  // top: the most frequent calls (x86-64 number x count)
+  const ios = logs
+    .filter((x) => / IO /.test(x))
+    .map((x) => {
+      try {
+        return JSON.parse(x.replace(/^.*? IO /, ''));
+      } catch {
+        return null;
+      }
+    });
+  if (ios.length && ios.every(Boolean)) {
+    const ops = ios.flatMap((j) => Object.entries(j.host?.ops || {})),
+      n = ops.reduce((s, [, o]) => s + o.n, 0) || 1,
+      sum = (k) => ops.reduce((s, [, o]) => s + o[k], 0),
+      us = (x) => +((x * 1000) / n).toFixed(1),
+      by = {};
+    for (const [nr, o] of ops) by[nr] = (by[nr] || 0) + o.n;
+    r.step = {
+      progs: ios.length,
+      n,
+      wake: us(sum('wake')),
+      in: us(sum('in')),
+      req: us(sum('req')),
+      out: us(sum('out')),
+      hw: us(ios.reduce((s, j) => s + (j.hw || 0), 0)),
+      all: us(ios.reduce((s, j) => s + (j.inMs || 0), 0)),
+      top: Object.entries(by)
+        .sort((x, y) => y[1] - x[1])
+        .slice(0, 8)
+        .map(([k, v]) => `${k}x${v}`)
+        .join(' '),
+    };
+  }
   res.push(r);
   console.log(JSON.stringify(process.env.VERBOSE ? r : { label, mode: r.mode, out: r.out, step: r.step }));
   return r;
