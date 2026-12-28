@@ -6,8 +6,8 @@
 import { RNAMES } from './cpu/consts.mjs?v=2';
 import { rflags } from './cpu/flags.mjs?v=2';
 import { getIns, interpBlock } from './cpu/interp.mjs?v=14';
-import { jitable, setM1Only } from './jit/ops.mjs?v=1';
-import { compileRegion, setCountJit } from './jit/region.mjs?v=14';
+import { jitable, setM1Only } from './jit/ops.mjs?v=2';
+import { compileRegion, setCountJit } from './jit/region.mjs?v=15';
 import { doSyscall, sayErr } from './os/syscalls.mjs?v=14';
 import { preempt } from './os/threads.mjs?v=13';
 export { exportFiles } from './os/files.mjs?v=4';
@@ -19,8 +19,8 @@ export { decode } from './cpu/decode.mjs?v=7';
 export { resetCaches, interpBlock } from './cpu/interp.mjs?v=14';
 export { doSyscall } from './os/syscalls.mjs?v=14';
 export { rflags, flagsOf } from './cpu/flags.mjs?v=2';
-export { setM1Only, jitable } from './jit/ops.mjs?v=1';
-export { PROF_AT, PROF_N, jitProfile, JCOUNT, setCountJit, compileRegion } from './jit/region.mjs?v=14';
+export { setM1Only, jitable } from './jit/ops.mjs?v=2';
+export { PROF_AT, PROF_N, jitProfile, JCOUNT, setCountJit, compileRegion } from './jit/region.mjs?v=15';
 
 // ---------------------------------------------------------------- driver
 // mode: 'interp' | 'jit'. When a block is entered HOT times, the not-yet-compiled blocks seen at least twice
@@ -80,7 +80,10 @@ export function run(
     }
     reg.starts = starts;
     reg.id = nextId++;
-    for (const r of starts) where.set(r, reg);
+    for (const r of starts) {
+      where.set(r, reg);
+      counts.delete(r); // X86-JIT-SEG: a compiled start is never counted again nor a candidate
+    }
     log(
       `${kind} region #${compiles}: ${starts.length} blocks, ${reg.size} bytes, ${(performance.now() - t0).toFixed(1)} ms`,
     );
@@ -118,14 +121,16 @@ export function run(
       continue;
     }
     if (mode === 'jit') {
-      const n = (counts.get(rip) || 0) + 1;
-      counts.set(rip, n);
-      if (n === hot && jitable(getIns(m, rip))) {
-        const cand = [...counts.entries()]
-          .filter(([r, c]) => c >= 2 && r !== rip && !where.has(r) && jitable(getIns(m, r)))
-          .sort((x, y) => y[1] - x[1])
-          .slice(0, maxBlocks - 1)
-          .map(([r]) => r);
+      // X86-JIT-SEG: counts holds { n, j } (j = jitable, worked out once): picking candidates looked up and decoded every
+      // counted block at each compile (python3 start-up: ~1 s of 6 in getIns/jitable [Node])
+      let e = counts.get(rip);
+      if (!e) counts.set(rip, (e = { n: 0, j: undefined }));
+      if (++e.n === hot && (e.j ??= jitable(getIns(m, rip)))) {
+        const cand = [];
+        for (const [r, x] of counts) if (x.n >= 2 && r !== rip && (x.j ??= jitable(getIns(m, r)))) cand.push([r, x.n]);
+        cand.sort((x, y) => y[1] - x[1]);
+        cand.length = Math.min(cand.length, maxBlocks - 1);
+        for (let k = 0; k < cand.length; k++) cand[k] = cand[k][0];
         compile([rip, ...cand]);
         prev = null;
         continue;
