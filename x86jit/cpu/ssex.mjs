@@ -1,15 +1,16 @@
 // What: the SSE ops past the SSE2 integer core, in the interpreter: packed float (ps/pd) arithmetic and conversions, the
-// rest of SSE2 integer (saturating, signed min/max, pmaddwd, pinsrw/pextrw), SSE3, SSSE3, SSE4.1, pcmpgtq and crc32 of
-// SSE4.2, and popcnt. Programs built for x86-64-v2 (e.g. a Python built with -march=x86-64-v2) use them without asking
-// CPUID. CPUID still says SSE2 only (cpu/interp.mjs): the SSE4.2 string ops (pcmpXstrX) are not here, so glibc keeps
-// picking its SSE2 string functions.
-// Next: cpu/decode.mjs (decode0fD) makes the 'ssex' and 'popcnt' ops; cpu/sse.mjs sends them here. None is in the JIT
+// rest of SSE2 integer (saturating, signed min/max, pmaddwd, pinsrw/pextrw), SSE3, SSSE3, SSE4.1, SSE4.2 (pcmpgtq,
+// crc32, the string compares pcmpestri/pcmpestrm/pcmpistri/pcmpistrm), popcnt, and lahf/sahf/cmc/clc/stc. Programs
+// built for x86-64-v2 (e.g. a Python built with -march=x86-64-v2) use them without asking CPUID. CPUID still says SSE2
+// only by default (cpu/interp.mjs, X86_CPUID=v2 in Node offers the v2 set): these run in the interpreter, so glibc's
+// SSE4.2 string functions would be slower than its SSE2 ones, which the JIT compiles.
+// Next: cpu/decode.mjs (decode0fD) makes the 'ssex', 'popcnt' and flag ops; cpu/sse.mjs sends them here. None is in the JIT
 // (jit/ops.mjs): each ends its block and runs here.
 // MIT, clean room: written from the public Intel/AMD manuals.
 
-import { setExpl } from './flags.mjs?v=3';
-import { mxcsr } from './fpstate.mjs?v=14';
-import { iAddr, iRead, iWrite, xget, xset } from './interp.mjs?v=16';
+import { rflags, setExpl } from './flags.mjs?v=3';
+import { mxcsr } from './fpstate.mjs?v=15';
+import { iAddr, iRead, iWrite, xget, xset } from './interp.mjs?v=17';
 import { lin } from './machine.mjs?v=3';
 
 // the source operand as 16 bytes: an xmm register, or n bytes of memory (the rest 0)
@@ -36,8 +37,14 @@ export function ssex(m, I) {
     return;
   }
   if (I.op === 'crc32') return crc32(m, I);
+  if (FLAGOPS[I.op]) return setExpl(m, FLAGOPS[I.op](m, rflags(m)) & 0x8d5);
   const op = I.sop;
   switch (op) {
+    case 'pcmpestri':
+    case 'pcmpestrm':
+    case 'pcmpistri':
+    case 'pcmpistrm':
+      return pcmpstr(m, I, op);
     case 'ptest': {
       const d = xget(m, I.d),
         s = src(m, I.s);
@@ -491,6 +498,86 @@ function rint(x, mode) {
 const widen = (bits) => new Float32Array(new Uint32Array([bits]).buffer)[0];
 const nan32to64 = (b) => (BigInt(b & 0x80000000) << 32n) | 0x7ff8000000000000n | (BigInt(b & 0x3fffff) << 29n);
 const nan64to32 = (b) => (Number(b >> 32n) & 0x80000000) | 0x7fc00000 | Number((b >> 29n) & 0x3fffffn);
+
+// lahf/sahf (AH <-> SF ZF AF PF CF; x86-64-v2 has them in 64-bit mode), cmc/clc/stc: return the new flags
+const FLAGOPS = {
+  lahf: (m, f) => {
+    m.q[0] = (m.q[0] & ~0xff00n) | BigInt(((f & 0xd5) | 2) << 8);
+    return f;
+  },
+  sahf: (m, f) => (f & 0x800) | (Number((m.q[0] >> 8n) & 0xffn) & 0xd5),
+  cmc: (m, f) => f ^ 1,
+  clc: (m, f) => f & ~1,
+  stc: (m, f) => f | 1,
+};
+
+// pcmpestri/pcmpestrm/pcmpistri/pcmpistrm (SSE4.2): compare the string in xmm (first operand, "a") with the one in
+// xmm/m128 ("b"). imm8: bits 1:0 element (ub, uw, sb, sw), 3:2 aggregation (equal any, ranges, equal each, equal
+// ordered), 5:4 polarity (+, -, +, masked -), 6 index MSB / byte-or-word mask. Lengths: explicit = |eax| or |rax| (a)
+// and |edx| or |rdx| (b) saturated to the element count, implicit = up to the first zero element. Elements past a
+// length are invalid and the result bit is forced as the manual's table says. The i forms write the index (or the
+// element count when no bit is set) to ecx; the m forms write xmm0. CF = result != 0, ZF = b is short, SF = a is short,
+// OF = result bit 0, AF = PF = 0.
+function pcmpstr(m, I, op) {
+  const imm = Number(I.s2.v & 0xffn),
+    word = imm & 1,
+    n = word ? 8 : 16,
+    T = [Uint8Array, Uint16Array, Int8Array, Int16Array][imm & 3],
+    A = view(xget(m, I.d), T),
+    B = view(src(m, I.s), T),
+    agg = (imm >> 2) & 3;
+  const len = (v, X) => {
+    if (op[4] === 'e') {
+      const x = I.w === 8 ? BigInt.asIntN(64, m.q[v]) : BigInt.asIntN(32, m.q[v] & 0xffffffffn),
+        a = x < 0n ? -x : x;
+      return a > BigInt(n) ? n : Number(a);
+    }
+    let k = 0;
+    while (k < n && X[k] !== 0) k++;
+    return k;
+  };
+  const la = len(0, A),
+    lb = len(2, B);
+  // bool[i][j]: a[i] against b[j], with the forced value when either element is past its length
+  const bool = (i, j) => {
+    const va = i < la,
+      vb = j < lb;
+    if (!va || !vb) return agg === 3 ? !va : agg === 2 ? !va && !vb : false;
+    if (agg === 1) return i & 1 ? B[j] <= A[i] : B[j] >= A[i];
+    return A[i] === B[j];
+  };
+  let r = 0;
+  for (let j = 0; j < n; j++) {
+    let v = false;
+    if (agg === 0) for (let i = 0; i < n && !v; i++) v = bool(i, j);
+    else if (agg === 1) for (let i = 0; i < n && !v; i += 2) v = bool(i, j) && bool(i + 1, j);
+    else if (agg === 2) v = bool(j, j);
+    else {
+      v = true;
+      for (let k = 0; k < n - j && v; k++) v = bool(k, j + k);
+    }
+    if (v) r |= 1 << j;
+  }
+  const all = (1 << n) - 1,
+    pol = (imm >> 4) & 3;
+  if (pol === 1) r ^= all;
+  else if (pol === 3) r ^= (1 << lb) - 1;
+  setExpl(m, (r ? 1 : 0) | (lb < n ? 0x40 : 0) | (la < n ? 0x80 : 0) | (r & 1 ? 0x800 : 0));
+  if (op.endsWith('i')) {
+    const idx = !r ? n : imm & 0x40 ? 31 - Math.clz32(r) : 31 - Math.clz32(r & -r);
+    m.q[1] = BigInt(idx);
+    return;
+  }
+  const o = new Uint8Array(16);
+  if (imm & 0x40) {
+    const O = view(o, word ? Uint16Array : Uint8Array);
+    for (let j = 0; j < n; j++) O[j] = (r >> j) & 1 ? -1 : 0;
+  } else {
+    o[0] = r & 0xff;
+    o[1] = r >> 8;
+  }
+  xset(m, { k: 'x', r: 0 }, o);
+}
 
 // crc32 (SSE4.2): CRC-32C (Castagnoli, reflected 0x82f63b78) of the source bytes, folded into the low 32 bits of the
 // destination; the result is zero-extended to 64 bits

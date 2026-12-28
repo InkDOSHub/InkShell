@@ -28,8 +28,8 @@ import {
   WIN_SIZE,
   XMM,
 } from '../cpu/consts.mjs?v=3';
-import { ENDS } from '../cpu/decode.mjs?v=8';
-import { getIns } from '../cpu/interp.mjs?v=16';
+import { ENDS } from '../cpu/decode.mjs?v=9';
+import { getIns } from '../cpu/interp.mjs?v=17';
 import { lin } from '../cpu/machine.mjs?v=3';
 import { flagsFuncBody, tlbFuncBody } from './helpers.mjs?v=3';
 import { jitable, SIMD } from './ops.mjs?v=3';
