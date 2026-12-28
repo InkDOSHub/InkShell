@@ -53,6 +53,7 @@ jobs:
         timeout-minutes: 25
         # the X86-WINE-PAGE harness, x86run column only; the socket and signal rows are gates, the rest are findings; plus
         # busybox syslogd + logger over /dev/log and busybox sh trap / timeout against the guest's own busybox, and the round-trip cost
+        # (X86RUN-EXEC: the signal rows are gates when GATE is set, timeout and kill on the pid of x86run itself included)
         env:
           BROWSER: "${{ matrix.browser }}"
           ONLY: x86run
