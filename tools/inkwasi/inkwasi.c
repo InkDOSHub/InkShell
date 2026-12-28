@@ -505,13 +505,78 @@ static __attribute__((noreturn)) void serve(void)
   }
 }
 
+/* X86RUN-EXEC: /usr/local/bin/x86run is a link to this program, so the pid a shell sees for `x86run PROG` is the one that serves
+ * the x86 program and a signal sent to it (timeout, kill $!) reaches that program, as after a real exec on Linux. Until then
+ * x86run was a shell script whose last `exec` the WebAssembly sh runs as spawn + wait: the signal ended only the script.
+ * Same steps as that script: usage, PROG found through $PATH when it has no slash (first regular file, as dash's command -v;
+ * the shell's builtins are not looked at), "not found" / "no such file" with status 127, the program's real path (as the
+ * kernel gives /proc/self/exe, D547 X86-RELPATH) as the file and argv[0] as typed. Returns the path; 0 = no PROG to run. */
+static const char x86_usage[] = "usage: x86run PROG [ARGS...]   (static x86-64 ELF, run on x86jit instead of qemu-x86_64)\n";
+static int isreg(const char *p)
+{
+  u8 st[128]; u32 mode;
+  if (S4(A_FSTATAT, -100, p, st, 0) < 0) return 0;
+  mcpy(&mode, st + 16, 4);
+  return (mode & 0170000) == 0100000;
+}
+static void say3(const char *a, const char *b, const char *c) { say(a); say(b); say(c); }
+static const char *x86run_path(int argc, char **argv, char **envp)
+{
+  static char found[4096 + 256], real[4096];
+  if (argc < 2 || !argv[1][0]) { say(x86_usage); die(2); }
+  const char *n = argv[1], *p = n;
+  if ((n[0] == '-' && n[1] == 'h' && !n[2]) || (n[0] == '-' && n[1] == '-' && n[2] == 'h' && n[3] == 'e' && n[4] == 'l' && n[5] == 'p' && !n[6])) {
+    S3(A_WRITE, 1, x86_usage, sizeof x86_usage - 1); die(0);
+  }
+  int slash = 0; for (const char *q = n; *q; q++) if (*q == '/') slash = 1;
+  if (!slash) {
+    const char *path = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"; /* dash's when PATH is unset */
+    for (char **e = envp; *e; e++) if ((*e)[0] == 'P' && (*e)[1] == 'A' && (*e)[2] == 'T' && (*e)[3] == 'H' && (*e)[4] == '=') { path = *e + 5; break; }
+    p = 0;
+    for (const char *d = path;;) {
+      const char *end = d; while (*end && *end != ':') end++;
+      u64 dl = (u64)(end - d), nl = slen(n);
+      if (dl + nl + 2 <= sizeof found) {
+        mcpy(found, d, dl); u64 k = dl;
+        if (dl) found[k++] = '/'; /* an empty entry is the current folder, as in dash */
+        mcpy(found + k, n, nl + 1);
+        if (isreg(found)) { p = found; break; }
+      }
+      if (!*end) break;
+      d = end + 1;
+    }
+    if (!p) { say3("x86run: ", n, ": not found\n"); die(127); }
+  }
+  if (!isreg(p)) { say3("x86run: ", n, ": no such file\n"); die(127); }
+  /* the real path: the kernel's name of the opened file (realpath(3) without libc) */
+  i64 fd = S4(A_OPENAT, -100, p, 0x200000 | 0x80000 /* O_PATH | O_CLOEXEC */, 0), r = -1;
+  if (fd >= 0) {
+    char lk[32] = "/proc/self/fd/"; int i = 14; char dg[12]; int nd = 0; i64 v = fd;
+    do dg[nd++] = (char)('0' + v % 10); while ((v /= 10));
+    while (nd) lk[i++] = dg[--nd];
+    lk[i] = 0;
+    r = S4(A_READLINKAT, -100, lk, real, sizeof real - 1);
+    S1(A_CLOSE, fd);
+  }
+  if (r <= 0 || real[0] != '/') { say3("x86run: ", n, ": cannot get its real path\n"); die(127); }
+  real[r] = 0;
+  return real;
+}
+
 __attribute__((used)) void cmain(i64 *sp)
 {
   int argc = (int)sp[0];
   char **argv = (char **)(sp + 1), **envp = argv + argc + 1;
-  /* flag P: [this, file, the caller's argv[0], argv[1]...] */
-  if (argc < 3) { say("inkwasi: run by binfmt_misc (flag P) only\n"); die(126); }
-  const char *file = argv[1], *a0 = argv[2];
+  const char *file, *a0, *base = argv[0];
+  for (const char *q = argv[0]; *q; q++) if (*q == '/') base = q + 1;
+  int first; /* argv index of the program's argv[1] */
+  if (base[0] == 'x' && base[1] == '8' && base[2] == '6' && base[3] == 'r' && base[4] == 'u' && base[5] == 'n' && !base[6]) {
+    file = x86run_path(argc, argv, envp); a0 = argv[1]; first = 2;
+  } else {
+    /* flag P: [this, file, the caller's argv[0], argv[1]...] */
+    if (argc < 3) { say("inkwasi: run by binfmt_misc (flag P) only\n"); die(126); }
+    file = argv[1]; a0 = argv[2]; first = 3;
+  }
   int slash = 0; for (const char *p = a0; *p; p++) if (*p == '/') slash = 1;
   if (!slash) a0 = file; /* found through $PATH: the path exec ran (a link's own name), as kwwasi does */
   i64 fd = S4(A_OPENAT, -100, file, 0x80000, 0);
@@ -546,7 +611,7 @@ __attribute__((used)) void cmain(i64 *sp)
 #define ADD(s) do { u64 l_ = slen(s) + 1; if (n + l_ + 1 > BUFSZ) { say("inkwasi: arguments too long\n"); die(126); } mcpy(buf + n, s, l_); n += l_; } while (0)
   ADD(file); ADD(a0);
   u64 empty = 0;
-  for (int i = 3; i < argc; i++) { ADD(argv[i]); if (!argv[i][0]) empty++; }
+  for (int i = first; i < argc; i++) { ADD(argv[i]); if (!argv[i][0]) empty++; }
   buf[n++] = 0;
   for (char **e = envp; *e; e++) {
     if (!**e) continue; /* not a variable; it would look like an empty argument's \0 at the end */
