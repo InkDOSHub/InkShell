@@ -287,6 +287,8 @@ function decodeC(rip, rd, s8, s16, s32, p66, rep, b, B, w, modrm, I, imm, immW, 
     I.op = 'nop'; // fwait: x87 exceptions are all masked, none is ever pending
   else if (b === 0x98) I.op = 'cext';
   else if (b === 0x99) I.op = 'cwdq';
+  else if (b === 0x9e || b === 0x9f || b === 0xf5 || b === 0xf8 || b === 0xf9)
+    I.op = { 0x9e: 'sahf', 0x9f: 'lahf', 0xf5: 'cmc', 0xf8: 'clc', 0xf9: 'stc' }[b]; // cpu/ssex.mjs
   else if (b === 0xfc) I.op = 'cld';
   else if (b === 0x9c) {
     I.op = 'pushf';
@@ -738,6 +740,10 @@ const T3A = {
   0x40: 'dpps',
   0x41: 'dppd',
   0x42: 'mpsadbw',
+  0x60: 'pcmpestrm',
+  0x61: 'pcmpestri',
+  0x62: 'pcmpistrm',
+  0x63: 'pcmpistri',
 };
 
 function decode0fD(I, rd, modrm, w, p66, rep, imm, c, badc, xx) {

@@ -66,7 +66,77 @@ file, diff, git --version and openssl version equal.
   real location of ...` on stderr and `ls -l` shows the wrong link target. Checked with #1044 merged locally: both go.
 - No fork/exec in run-node (pipes and `$( )` in bash, `sh -c 'a | b'`): tested in the page/Worker backend, not here.
 - No stdin in run-node (tr, bc reading stdin get EBADF).
-- SSE4.2 string ops (pcmpXstrX), AES-NI, PCLMUL, SHA, AVX: not implemented; CPUID does not offer them.
+- AES-NI, PCLMUL, SHA, ADX, MOVBE, AVX: not implemented; CPUID does not offer them (SSE4.2 string ops: see v2 below).
 - statx (332) stays ENOSYS (glibc falls back to newfstatat, which is now right).
 - Speed: python3 start-up is ~6 s in JIT mode [Node]; the new ops run in the interpreter (they are rare in hot loops in
   the programs above).
+
+## v2: the rest of x86-64-v2 (pcmpXstrX, lahf/sahf), and why CPUID still says SSE2
+
+Inventory (`node tools/decode-inventory.mjs FILE...`: objdump -d, every instruction through cpu/decode.mjs, rejected
+mnemonics counted). Before this item, outside VEX/EVEX (AVX, not offered):
+
+| file                           | rejected legacy ops that matter                                                                                 |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------- |
+| libc.so.6 (glibc 2.39)         | pcmpistri 202 (imm 0x1a, 0x3a, 0x12, 0x02: SSE4.2 strcmp/strcasecmp/strcspn...), std 1                          |
+| python3.13                     | AES-NI, PCLMUL, SHA, ADX, MOVBE (HACL/OpenSSL paths, chosen by CPUID)                                           |
+| php8.3, runc, lto-dump, pandoc | pcmpestrm (php imm 0x00, pandoc 0x0a), pcmpestri (runc 0x0c, lto-dump 0x00), lahf/sahf (pandoc ~2.6k each, GHC) |
+| libstdc++, libz, libm          | none (libm: only VEX/FMA, chosen by CPUID)                                                                      |
+
+After: libc keeps only TSX/CET/PKU ops (xtest, rstorssp, rdpkru...), movbe (v3) and one std, all behind CPUID or
+not reached; python3.13, php8.3, runc keep only AES-NI/PCLMUL/SHA/ADX/MOVBE/AVX. So x86-64-v2 (SSE3, SSSE3, SSE4.1,
+SSE4.2, POPCNT, CMPXCHG16B, LAHF/SAHF) is complete in the decoder and interpreter. (objdump also disassembles data in
+text: libcrypto's in/out/lret/lahf "ops" are not code.)
+
+Added (cpu/decode.mjs, cpu/ssex.mjs, interpreter only; the JIT ends its block before each, as for the other rare ops):
+
+- pcmpestri, pcmpestrm, pcmpistri, pcmpistrm: every imm8 mode (unsigned/signed bytes/words; equal any, ranges, equal
+  each, equal ordered; polarity +, -, masked -; LSB/MSB index; bit or byte/word mask), explicit lengths from
+  eax/edx or rax/rdx with REX.W (absolute value, saturated), implicit lengths, the invalid-element override table,
+  flags CF ZF SF OF (AF PF 0), index zero-extended into rcx, mask into xmm0.
+- lahf, sahf (OF kept), and cmc, clc, stc (base ops, same path). CPUID leaf 0x80000001 already offered LAHF.
+
+Checks:
+
+- `tests/gen-insn.mjs` +1304 cases: each of the 4 ops with all 128 imm8 values (bit 7 ignored, checked too) on 2
+  string pairs each, from 11 pairs with a zero in the middle, none, an empty string, a needle cut off at the end,
+  signed bytes, words with a zero word; e lengths -3, 0, 2, 5, 8, 15, 16, 17, -20, 1000; signed ranges; a memory
+  second operand; REX.W lengths (0x100000005, -0x100000000, 0x7fffffff...); lahf/sahf/cmc/clc/stc alone and next to
+  JIT-compiled flag setters. `tests/run-insn.mjs`: 8816/8816 native = interpreter = JIT = JIT at 0x10000.
+- The cases catch bugs: 15 single mutations of the new code (ranges <= vs <, masked polarity with the wrong length,
+  equal-ordered window, MSB/LSB, REX.W ignored, ZF/SF swapped, signed read as unsigned, byte mask, the equal-each and
+  equal-any overrides, lahf bit 1, sahf OF, OF from bit 1, implicit length off by one, saturation) each failed 1 to
+  446 of the first 8660 cases; the two weakest (signed as unsigned 1, sahf OF 1) got the signed-range and sahf cases,
+  and together then fail 43 cases. They also found one real bug before commit: sahf read AH with `Number(rax >> 8)`, which loses the low bits
+  when rax is large (fixed with a mask first).
+- Region hash: with the base gen-insn.mjs the JIT builds the base modules (34881, sha256 dc7db798...a72f); with the new
+  cases 38865 modules, sha256 9a83488d...7431 (new cases only).
+- A real program: `tests/sse42-real.mjs` builds `tests/sse42-real.c` with `cc -O2 -march=x86-64-v2` (a tokenizer, a
+  substring search, ranges, masks, word elements, equal each through the SSE4.2 intrinsics; crc32, popcnt; glibc's
+  strcspn/strspn/strpbrk/strstr/strcmp/strncmp/strcasecmp on non-constant strings) and compares stdout native vs
+  x86jit jit, interp, and jit with `X86_CPUID=v2`; each run must execute all four string ops: OK 3/3. Before this item
+  it stops at `opcode 0f 3a 60 (66) ... not decoded`. In x86-m3.yml's Node step.
+- pandoc (GHC, the main lahf/sahf user here) does not start under run-node for other reasons: timerfd_create
+  (ENOSYS), and with `+RTS -V0` the GHC heap reservation (osReserveHeapMemory, a 1 TB mmap). So lahf/sahf are checked
+  by the instruction cases only.
+
+CPUID decision: unchanged (SSE2 only). Measured with an experiment switch `X86_CPUID=v2` (Node only; leaf 1 ecx
+0x982201 = SSE3, SSSE3, CX16, SSE4.1, SSE4.2, POPCNT; glibc's `ld.so --list-diagnostics` under run-node shows them
+active):
+
+| [Node], run-node jit                                                           | CPUID SSE2 (default) | CPUID v2                |
+| ------------------------------------------------------------------------------ | -------------------- | ----------------------- |
+| 52-program sweep, stdout + exit = native                                       | 52/52                | 52/52                   |
+| guest blocks run (icount), sweep total                                         | 107.5 M              | 109.3 M (+1.7%)         |
+| python3 startup programs, icount                                               | base                 | +1.1% to +2.4%          |
+| python3.13 json+re, 3 runs each, alternating (ms)                              | 12258, 10956, 11596  | 12639, 9925, 9630       |
+| C loop: strcspn+strspn+strcmp+strncmp+strcasecmp, 4000-byte strings x2000 (ms) | 274, 265             | 4635, 4407 (17x slower) |
+
+The sweep wall times are noise (4 parallel jobs on a loaded 4-core host; lower is better, and the alternating python
+runs do not show a difference). The string loop does: with v2, glibc runs its SSE4.2 functions, whose pcmpistri runs
+in the interpreter and ends the JIT block every 16 bytes, while the SSE2 functions are fully JIT-compiled. So offering
+v2 would be correct but slower for string-heavy programs; CPUID stays SSE2 until the JIT compiles pcmpXstrX.
+`X86_CPUID=v2` stays as an opt-in for tests (sse42-real runs glibc's SSE4.2 functions with it).
+
+Left: pcmpXstrX in the JIT (then CPUID v2 can be measured again); AES-NI, PCLMUL, SHA, ADX, MOVBE, AVX (v3) not
+implemented and not offered; pandoc needs timerfd_create and a large address-space reservation in run-node.

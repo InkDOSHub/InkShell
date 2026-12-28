@@ -17,13 +17,13 @@ import {
   MASK,
   XMM,
 } from './consts.mjs?v=2';
-import { decode } from './decode.mjs?v=7';
+import { decode } from './decode.mjs?v=8';
 import { cond, rflags, setExpl, setFlags, szp } from './flags.mjs?v=2';
 import { lin } from './machine.mjs?v=2';
-import { sse } from './sse.mjs?v=14';
-import { fpstate } from './fpstate.mjs?v=12';
-import { x87 } from './x87.mjs?v=11';
-import { doSyscall } from '../os/syscalls.mjs?v=14';
+import { sse } from './sse.mjs?v=15';
+import { fpstate } from './fpstate.mjs?v=13';
+import { x87 } from './x87.mjs?v=12';
+import { doSyscall } from '../os/syscalls.mjs?v=15';
 
 // ---------------------------------------------------------------- interpreter
 const icache = new Map();
@@ -664,7 +664,10 @@ function cpuid(m) {
   } else if (leaf === 1) {
     a = 0x000006f6n;
     b = 0x00010800n;
-    c = 0n;
+    // SSE2 only by default: glibc would pick its SSE4.2 string functions, whose pcmpistri runs in the interpreter
+    // (17x slower strcspn/strcmp loops [Node]). X86_CPUID=v2 (Node only, for tests) offers what x86jit has of
+    // x86-64-v2: SSE3, SSSE3, CX16, SSE4.1, SSE4.2, POPCNT (LAHF is in 0x80000001). Never AVX, MOVBE, AES, PCLMUL.
+    c = globalThis.process?.env?.X86_CPUID === 'v2' ? 0x00982201n : 0n;
     d = 0x078bfbffn & ~(1n << 28n);
   } else if (leaf === 0x80000000) a = 0x80000001n;
   else if (leaf === 0x80000001) {
