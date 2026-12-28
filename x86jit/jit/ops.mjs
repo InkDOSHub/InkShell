@@ -78,7 +78,8 @@ export const SIMD = {
 };
 const W48 = new Set(['lea', 'rol', 'ror', 'imul2', 'imul3', 'cmov', 'movzx', 'movsx']);
 // X86-JIT-SEG: fs/gs memory operands are compiled (the base is read from q[22]/q[23] at run time; glibc and python
-// read the thread pointer as mov %fs:..., which kept those blocks in the interpreter); lea with a segment stays out
+// read the thread pointer as mov %fs:..., which kept those blocks in the interpreter); lea ignores the segment (no base
+// is added to an effective address), like the interpreter
 const plainOp = (o) => !o || o.k === 'r' || o.k === 'i' || o.k === 'x' || o.k === 'm';
 const M1OPS = new Set([
   'mov',
@@ -114,7 +115,6 @@ export function jitable(I) {
   if (['shl', 'shr', 'sar'].includes(I.op) && I.w < 4 && !(I.w === 2 && I.s.k === 'i' && (I.s.v & 31n) < 16n))
     return false; // 16-bit only with a small immediate
   if (I.op === 'sse' && !SIMD[I.sop]) return false;
-  if (I.op === 'lea' && I.s.seg) return false;
   // X86-JIT-SEG: shld/shrd (clang's 64-bit rotate in siphash) with a non-zero immediate count, 32 or 64 bits
   if ((I.op === 'shld' || I.op === 'shrd') && (I.w < 4 || I.s2.k !== 'i' || !(I.s2.v & (I.w === 8 ? 63n : 31n))))
     return false;

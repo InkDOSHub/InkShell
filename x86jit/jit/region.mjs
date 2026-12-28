@@ -27,12 +27,12 @@ import {
   WIN,
   WIN_SIZE,
   XMM,
-} from '../cpu/consts.mjs?v=2';
-import { ENDS } from '../cpu/decode.mjs?v=7';
-import { getIns } from '../cpu/interp.mjs?v=14';
-import { lin } from '../cpu/machine.mjs?v=2';
-import { flagsFuncBody, tlbFuncBody } from './helpers.mjs?v=2';
-import { jitable, SIMD } from './ops.mjs?v=2';
+} from '../cpu/consts.mjs?v=3';
+import { ENDS } from '../cpu/decode.mjs?v=8';
+import { getIns } from '../cpu/interp.mjs?v=15';
+import { lin } from '../cpu/machine.mjs?v=3';
+import { flagsFuncBody, tlbFuncBody } from './helpers.mjs?v=3';
+import { jitable, SIMD } from './ops.mjs?v=3';
 import { I32, I64, OP, section, sleb, str, uleb, vec } from './wasm.mjs?v=1';
 
 // ---------------------------------------------------------------- JIT
@@ -181,9 +181,9 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
     TLBF = 4;
 
   // §3 push guest address of memory operand (i64)
-  const addr = (o) => {
+  const addr = (o, noSeg) => {
     const segAdd = (o) => {
-      if (!o.seg) return;
+      if (!o.seg || noSeg) return; // lea: an effective address has no segment base
       // X86-JIT-SEG: + fs/gs base, read from q[22]/q[23] in memory (only arch_prctl changes it; a syscall ends the region)
       i32(0);
       c.push(OP.i64load, 3);
@@ -1722,7 +1722,7 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
             } // read() of 4 bytes is zero-extended
             case 'lea': {
               const v = t64();
-              addr(I.s);
+              addr(I.s, true);
               s(v);
               write(I.d, w, v);
               break;
