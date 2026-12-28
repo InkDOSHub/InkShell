@@ -104,21 +104,24 @@ Not done, and why:
 ## Results, off vs `X86_BRIDGE=fast`, paired and alternated in the same job
 
 Per call / per round trip, us (lower = better), three runs each, [CI], `x86-bridge-cost.yml` runs 52235269598 (first)
-and 52236417363 (second, other runners: compare inside a row only):
+52236417363 (second) and 52237226661 (third); runners differ between runs and jobs: compare inside a cell only:
 
 | | Chromium, kernel in page | WebKit, kernel in page | Chromium, kernel in Worker | WebKit, kernel in Worker |
 |---|---|---|---|---|
 | `fcntl`, run 1 | 106-110 -> **48-56** | 82-103 -> **42-56** | 202-218 -> **163-178** | 129-152 -> **95-103** |
 | `fcntl`, run 2 | 140-174 -> **64-75** | 132-140 -> **60-79** | 110-129 -> **80-93** | 291-346 -> **234-250** (slow runner) |
+| `fcntl`, run 3 | 145-152 -> **71-80** | 116-127 -> **61-62** | 121-130 -> **79-86** | 138-150 -> **105-112** |
 | socketpair round trip, run 1 | 211-217 -> **83-114** | 162-187 -> **89-106** | 420-451 -> **337-359** | 277-282 -> **186-200** |
 | socketpair round trip, run 2 | 280-315 -> **131-152** | 264-280 -> **104-159** | 238-280 -> **154-174** | 568-604 -> **453-462** |
+| socketpair round trip, run 3 | 300-320 -> **131-149** | 267-272 -> **97-126** | 234-270 -> **154-164** | 282-306 -> **196-213** |
 | pipe round trip, run 1 | 212-232 -> **89-105** | 178-218 -> **97-114** | 447-465 -> **350-352** | 270-295 -> **186-225** |
 
-Real programs, ms per run (wall clock of the test around the shell command; lower = better), run 2 (with Python):
+Real programs, ms per run (wall clock of the test around the shell command; lower = better), run 2 (run 1 had no Python), plus the Python script in run 3:
 
 | program | Chromium, page | WebKit, page | Chromium, Worker | WebKit, Worker |
 |---|---|---|---|---|
 | python3 script: 300 small files written/stat/read, 500 pipe round trips (6.5k bridge calls) | 24032-28078 -> 23781-23880 | 23965-27025 -> 24669-25352 | 15917-19089 -> 15792-16090 | 26241-27844 -> 25463-27488 |
+| python3 script, run 3 | 24232-26370 -> 23969-24446 | 20353-23815 -> 19769-20447 | 15360-17474 -> 15549-16523 | 19224-21202 -> 18803-19322 |
 | python3 start + `import json, re, os` (606 calls) | 13882-13903 -> 13756-13845 | 12864-13640 -> 13145-13754 | 8576-8896 -> 8733-8824 | 26241-27844 -> 25463-27488S |
 | 7zzs `a -mx1` of ~5 MB of files, then `t` (~423 calls) | 6479-6529 -> 6442-6527 | 4594-4626 -> 4622-4688 | 3979-4061 -> 3941-4032 | 5573-5799 -> 5715-5892 |
 | 7zzs `b 1 -mmt1 -md18` | 26237-26352 -> 26133-26550 | 27251-27848 -> 27730-28426 | 17715-18406 -> 17724-17753 | 37365-38533 -> 37724-38442 |
@@ -142,7 +145,7 @@ kernel in a Worker ~24-28 s off -> ~18 s fast [CI-WebKit]. Wine itself was not r
 - `x86jit/tests/procipc-page.mjs` (the X86-WINE-PAGE harness, 24 rows, x86run column) with `X86_BRIDGE=fast`:
   every row the same OK/FAIL and the same detail text as the normal path, [container-Chromium] and [container-WebKit]
   (kernel in the page), 11/24 OK both ways, gate 8/8, busybox syslogd + logger the same log lines as the guest's own
-  busybox. CI: `x86-bridge-cost.yml` runs it with `X86_BRIDGE=fast` in all four jobs (socket rows gated), RESULT_EQ_CI.
+  busybox. CI: `x86-bridge-cost.yml` runs it with `X86_BRIDGE=fast` in all four jobs (socket rows gated): run 52237226661, all four jobs 24 rows identical to the normal path's (same OK/FAIL and detail), gate 8/8, busybox syslogd + logger lines the same, kernel in the page and in a Worker, Chromium and WebKit.
 - Normal path unchanged: `x86-m3.yml` (m3-inkshell, procipc, 7-Zip, x86setup) green (run 52236651773, Chromium + WebKit); `x86jit/tests/remote-node.mjs`
   OK (Node); X86-MATRIX, TIDY, Linux test on the PR.
 
