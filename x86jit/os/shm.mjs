@@ -156,7 +156,7 @@ export function shmMap(m, at, len, prot, flags, fd, off) {
     id = findOrMake(p, 2, k, 0, 0, 0, n, null);
     unlock(p);
   } else {
-    if (!io) return -19;
+    if (!io) return null; // no kernel file calls (run-node): the private copy, as before
     const st = io.fstat(fd);
     if (st.r < 0) return st.r;
     if ((st.mode & 0o170000) !== 0o100000) return -19; // a shared map of a device or pipe: ENODEV, as before

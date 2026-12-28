@@ -26,8 +26,14 @@ static unsigned work(volatile unsigned *p, int n, int words) {
 int main(int argc, char **argv) {
   int n = argc > 2 ? atoi(argv[2]) : 2000000;
   int map = argc > 1 && strcmp(argv[1], "nomap") && strcmp(argv[1], "costnomap");
-  volatile unsigned *sh = 0;
+  volatile unsigned *sh = 0, *lo = 0;
   if (map) {
+    // area L too (KUSER_SHARED_DATA's place in Wine): the L fast window ends below it
+    lo = mmap((void *)0x7ffe0000, 1 << 16, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS | MAP_FIXED, -1, 0);
+    if (lo == MAP_FAILED) {
+      printf("T shm FAIL mmap fixed\n");
+      return 1;
+    }
     sh = mmap(0, 1 << 16, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
     if (sh == MAP_FAILED) {
       printf("T shm FAIL mmap\n");
@@ -46,12 +52,15 @@ int main(int argc, char **argv) {
   double t2 = now();
   unsigned c = work(pv, n, 4096);
   double t3 = now();
+  unsigned d = lo ? work(lo, n / 10, 4096) : 0, dref = 0;
   unsigned ref = 0;
   {
     static unsigned r[4096];
     ref = work(r, n, 4096);
+    static unsigned r2[4096];
+    dref = lo ? work(r2, n / 10, 4096) : 0;
   }
-  int ok = a == ref && c == ref && (!sh || b == ref) && !strcmp(buf, "199-abc-3bdb");
+  int ok = a == ref && c == ref && (!sh || b == ref) && d == dref && !strcmp(buf, "199-abc-3bdb");
   printf("T shm %s heap %u shared %u private %u ref %u str %s\n", ok ? "OK" : "FAIL", a, b, c, ref, buf);
   if (argc > 1 && strstr(argv[1], "cost"))
     printf("COST n=%d ns/iter heap %.1f shared %.1f private %.1f\n", n, (t1 - t0) / n, (t2 - t1) / n, (t3 - t2) / n);
