@@ -96,12 +96,13 @@ function dropPending(m, sig) {
 }
 
 // a siginfo (128 bytes): the kernel's from the stub, or made here (tgkill from inside: SI_TKILL, this process's pid)
-export function infoOf(sig, code, pid) {
+export function infoOf(sig, code, pid, status = 0) {
   const b = new Uint8Array(128),
     v = new DataView(b.buffer);
   v.setInt32(0, sig, true);
   v.setInt32(8, code, true);
   v.setInt32(16, pid, true);
+  v.setInt32(24, status, true); // SIGCHLD's si_status
   return b;
 }
 

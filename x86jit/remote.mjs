@@ -8,7 +8,7 @@
 //   m.remote = remoteBackend(sys, base, size, host)   with sys(nr, a, data, outLen) -> { r, out } (inkwasi-worker's sys1)
 //   host (X86-M5, optional): { forkOk() -> bool, fork(snapshot, pid) -> 0 or -errno } runs a forked child elsewhere
 import { lin, forkSnapshot } from './x86.mjs?v=24';
-import { sigConfig, th, UNBLOCKABLE } from './os/signals.mjs?v=6';
+import { infoOf, queue, sigConfig, th, UNBLOCKABLE } from './os/signals.mjs?v=6';
 import { blockOn } from './os/threads.mjs?v=14';
 
 const AT_FDCWD = -100,
@@ -173,9 +173,14 @@ export function remoteBackend(sys, base, size, host = {}) {
       }
       case 60:
       case 231: {
+        // the child ended without exec. X86-BRIDGE-SIG: the parent's wait4 gets it first (a process the child forked meanwhile,
+        // e.g. busybox timeout's watcher, is the stub's child here: wait4(-1) must not wait for it), with its SIGCHLD
+        const st = (Number(A[0]) & 0xff) << 8;
         restore(m, v);
+        (m.vforkDone ||= []).push([NOPID, st]);
+        queue(m, 17, infoOf(17, 1, NOPID, st >> 8));
         return NOPID;
-      } // the child ended without exec
+      }
       default:
         return undefined;
     }
@@ -223,7 +228,13 @@ export function remoteBackend(sys, base, size, host = {}) {
       case 57:
         return forkCall(m, 0, A);
       case 61: {
-        // wait4(pid, status, options, rusage): no rusage
+        // wait4(pid, status, options, rusage): no rusage; a vfork child that ended without exec first (inChild)
+        const k = (m.vforkDone || []).findIndex(([p]) => a[0] === -1 || a[0] === p);
+        if (k >= 0) {
+          const [p, st] = m.vforkDone.splice(k, 1)[0];
+          if (A[1]) m.dv.setInt32(lin(A[1]), st, true);
+          return p;
+        }
         const rep = call(61, [a[0], base, a[2], 0], null, 4);
         if (rep.r > 0 && A[1] && rep.out) putAt(m, A[1], rep.out.subarray(0, 4));
         return rep.r;
@@ -385,8 +396,8 @@ export function remoteBackend(sys, base, size, host = {}) {
       case 62:
         return plain(62, [a[0], a[1]]); // kill: the kernel routes it (this program's own pid is the stub's)
       // X86-BRIDGE-SIG: the kernel's answers and timers; a signal to another process's thread (own threads: os/sigsys.mjs)
-      case 110:
-        return plain(110, []); // getppid
+      case 110: // getppid; a vfork child (run in place, X86-M4b) is this program's child: its parent is this process
+        return m.vfork && m.pid ? m.pid : plain(110, []);
       case 200:
         return plain(200, [a[0], a[1]]);
       case 234:
@@ -587,12 +598,13 @@ export function remoteBackend(sys, base, size, host = {}) {
     }
   }
 
+  // X86-BRIDGE-SIG: dispositions and masks changed since the last call: the stub catches/ignores in step first (not for a
+  // fork or spawn, which musl makes with every signal blocked for a moment: that would cost two calls each time)
+  const NOSYNC = new Set([56, 57, 58, 59]);
   const remote = function remote(m, nr, A) {
     const a = A.map(sx),
       fd = sx32(A[0]);
-    // X86-BRIDGE-SIG: dispositions and masks changed since the last call: the stub catches/ignores in step first (not for a
-    // fork or spawn, which musl makes with every signal blocked for a moment: that would cost two calls each time)
-    if (m.sigDirty && !m.vfork && nr !== 56 && nr !== 57 && nr !== 58 && nr !== 59) remote.sigSync(m);
+    if (m.sigDirty && !m.vfork && !NOSYNC.has(nr)) remote.sigSync(m);
     if (m.vfork) {
       const r = inChild(m, nr, A);
       if (r !== undefined) return r;

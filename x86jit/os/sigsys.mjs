@@ -117,9 +117,7 @@ export function sigSys(m, nr, A, say) {
       const set = mget(m, A[0], 8) & ~UNBLOCKABLE,
         inSet = (s) => !!(set & bit(s)),
         ok = takeable(m, t);
-      const until = A[2]
-        ? nowMs() + Number(mget(m, A[2], 8)) * 1000 + Number(mget(m, A[2] + 8n, 8)) / 1e6
-        : Infinity;
+      const until = A[2] ? nowMs() + Number(mget(m, A[2], 8)) * 1000 + Number(mget(m, A[2] + 8n, 8)) / 1e6 : Infinity;
       const r = waitFor(m, nr, () => !!(pendingFor(m, t, inSet) || pendingFor(m, t, ok)), until, say, -11);
       if (r !== 0) return r;
       const e = pendingFor(m, t, inSet);
