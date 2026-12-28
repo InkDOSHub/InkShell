@@ -7,7 +7,7 @@
 // over the same SharedArrayBuffer channel as inkwasi-worker.js (x86jit/remote.mjs), so its files and terminal are
 // the guest Linux's. Messages: 'up', 'call' (a call waits), { type: 'done', code }. X86-M5: fork posts { type: 'fork', s, pid }
 // (the used memory and CPU state, x86jit forkSnapshot); the page starts the child in another of these Workers ({ fork: s }).
-import { makeMachine, loadElf, elfInterp, run, restoreFork, resetCaches } from './x86jit/core.mjs?v=26';
+import { makeMachine, loadElf, elfInterp, run, restoreFork, resetCaches, wineLayout } from './x86jit/core.mjs?v=26';
 import { remoteBackend } from './x86jit/remote.mjs?v=24';
 
 const node =
@@ -60,6 +60,16 @@ function info(bytes) {
     atEnd = parts.length - 1 - parts.findLastIndex((s) => s),
     sep = k > 0 && Number.isInteger(k) && atEnd > k ? empty[k] : empty[0];
   return { path: parts[0], args: parts.slice(1, sep), envs: parts.slice(sep + 1).filter((s) => s) };
+}
+
+// X86-WINE-PAGE: in Wine mode only, one console line per x86 process at its end: the memory it made accessible (its two
+// areas minus what was never made accessible; an upper bound of what it touched), for the step 4 memory numbers
+function wineMem(mach, name) {
+  const w = mach.mem2;
+  if (!w) return;
+  const clean = w.clean.reduce((n, [a, b]) => n + (b - a), 0n);
+  const mb = Number(w.lSize + w.hSize - clean) / 1048576;
+  console.log(`x86run wine-mode: ${name} made ${mb.toFixed(1)} MB accessible`);
 }
 
 const epoch = () => performance.timeOrigin + performance.now(),
@@ -133,10 +143,12 @@ onMsg((m) => {
       fp.restored = epoch();
       fp.mem = mach.u8.buffer.byteLength;
       const remote = remoteBackend(sys, m.base, m.size, host);
+      remote.wine = !!mach.mem2; // X86-WINE-PAGE: a fork of a Wine-mode program stays in Wine mode (its execve too)
       mach.remote = remote;
       mach.mmapFile = remote.mmapFile;
       fp.jitMs = run(mach, { mode: 'jit', tlb: false }).jitMs;
       code = mach.exited ?? 134;
+      wineMem(mach, mach.exe + ' (fork)');
     } catch (e) {
       say('x86run: ' + ((e && e.message) || e));
     }
@@ -150,8 +162,15 @@ onMsg((m) => {
   }
   try {
     const { path, args, envs } = info(m.info);
-    const mach = makeMachine({});
+    // X86-WINE-PAGE step 4: X86_MEM=wine in the program's environment picks x86jit's Wine memory layout (cpu/mem2.mjs:
+    // two areas in one 4 GB memory, reserve is not commit). Off by default: without it, nothing below changes.
+    // X86_WINE_H=MB (16 .. 2047, default 2047) sizes area H: the memory is 2 GB + H, which the browser counts against its budget.
+    const xm = envs.find((e) => e.startsWith('X86_MEM=')),
+      xh = envs.find((e) => e.startsWith('X86_WINE_H='));
+    if (xm && xm !== 'X86_MEM=wine') throw new Error('X86_MEM: only "wine" is known');
+    const mach = makeMachine({}, xm ? wineLayout(xh ? BigInt(xh.slice(11)) << 20n : undefined) : null);
     const remote = remoteBackend(sys, m.base, m.size, host);
+    remote.wine = !!xm;
     // D547 X86-RELPATH: readlink /proc/self/exe is absolute, as the kernel's (an execve of ./prog by an x86 program, too)
     mach.exe = absPath(path, () => remote.cwd());
     // X86-M4: a dynamic ELF's interpreter comes from the user's x86-64 sysroot ($X86_ROOT, then /), read through the stub
@@ -190,6 +209,7 @@ onMsg((m) => {
     mach.mmapFile = remote.mmapFile;
     run(mach, { mode: 'jit', tlb: false });
     code = mach.exited ?? 134;
+    wineMem(mach, mach.exe);
   } catch (e) {
     say('x86run: ' + ((e && e.message) || e));
     code = 134;

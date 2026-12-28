@@ -4,6 +4,7 @@
 
 import { BASE, STACK_SIZE, STACK_TOP, WIN, WIN_SIZE } from '../cpu/consts.mjs?v=2';
 import { lin, makeMachine } from '../cpu/machine.mjs?v=3';
+import { wineCopy, wineLayout } from '../cpu/mem2.mjs?v=1';
 
 // X86-M5: fork. The CPU state (bytes 0..WIN) and only the used parts of the window, as plain buffers that a
 // postMessage can transfer: [lo, brk) (the ELF images and the heap), [mmapTop, stack low) (mmaps) and the stack from
@@ -11,6 +12,7 @@ import { lin, makeMachine } from '../cpu/machine.mjs?v=3';
 // lo is the lowest mapped page (loadElf, or a MAP_FIXED below it), not BASE: since BASE = 0x10000 a program at 0x400000
 // would otherwise copy 4 MB of empty window per fork. The child's machine starts zeroed, so nothing is lost.
 export function forkSnapshot(m) {
+  if (m.mem2) return wineSnap(m);
   const end = BASE + BigInt(WIN_SIZE),
     stackLo = STACK_TOP - STACK_SIZE,
     rsp = m.q[4],
@@ -40,11 +42,41 @@ export function forkSnapshot(m) {
     sigact,
   };
 }
+// X86-WINE-PAGE step 4: the Wine layout (cpu/mem2.mjs). Its maps are spread over two areas and Wine reserves ~2 GB
+// PROT_NONE, so only what can hold data is copied: the program's maps, heap and stack (from below rsp) minus the parts
+// never made accessible (mem2 clean) and the reserves not yet committed (mem2 lazy). The child gets the same lists, so
+// what was not copied is zero there and is zeroed again when it is made accessible.
+function wineSnap(m) {
+  const w = m.mem2,
+    stackLo = w.stackTop - STACK_SIZE,
+    rsp = m.q[4],
+    spLo = rsp > stackLo && rsp <= w.end ? (rsp - 4096n) & ~4095n : stackLo;
+  const want = [...(m.maps || []), [m.brk0 ?? m.lo, (m.brk + 4095n) & ~4095n], [spLo, w.end]];
+  const parts = [];
+  for (const [lo, hi] of wineCopy(m, want)) {
+    const o = w.lin(lo);
+    parts.push({ at: o, bytes: m.u8.slice(o, o + Number(hi - lo)) });
+  }
+  return {
+    cpu: m.u8.slice(0, WIN),
+    parts,
+    lo: m.lo,
+    brk: m.brk,
+    brk0: m.brk0,
+    mmapTop: m.mmapTop,
+    maps: m.maps,
+    umask: m.umask,
+    exe: m.exe,
+    sigact: m.sigact,
+    mem2: { clean: w.clean, lazy: w.lazy, hSize: w.hSize },
+  };
+}
 export function forkBytes(s) {
   return s.cpu.length + s.parts.reduce((n, p) => n + p.bytes.length, 0);
 }
 export function restoreFork(s, host = {}) {
-  const m = makeMachine(host);
+  const m = makeMachine(host, s.mem2 ? wineLayout(s.mem2.hSize) : null);
+  if (s.mem2) Object.assign(m.mem2, { clean: s.mem2.clean, lazy: s.mem2.lazy });
   m.u8.set(s.cpu, 0);
   for (const p of s.parts) m.u8.set(p.bytes, p.at);
   Object.assign(m, {

@@ -27,3 +27,4 @@ gcc -O2 -s -o bin/sys-glibc sys-glibc.c # X86-GLIBC: glibc-built dynamic program
 # X86-THREADS: pthreads (green threads); the same source as musl static and glibc dynamic (glibc tries clone3 first)
 command -v musl-gcc >/dev/null && musl-gcc -O2 -s -static -o bin/threads-x86 threads-x86.c
 gcc -O2 -s -o bin/threads-glibc threads-x86.c -lpthread
+command -v musl-gcc >/dev/null && musl-gcc -O2 -s -static -o bin/winepage-x86 winepage-x86.c # X86-WINE-PAGE step 4 (m3-inkshell.mjs, tests/wine-page.mjs)

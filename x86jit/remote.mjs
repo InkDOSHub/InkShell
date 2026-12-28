@@ -136,6 +136,32 @@ export function remoteBackend(sys, base, size, host = {}) {
       return o == null ? [] : [enc.encode(o + '\0')];
     });
   };
+  // X86-WINE-PAGE step 4: in Wine mode (x86-worker.js X86_MEM=wine) an execve of an x86-64 ELF stays on x86jit, in the
+  // same mode: it becomes an execve of the guest stub on that file, as `x86run` does (`inkwasi FILE ARGV0 ARGS...`), with
+  // X86_MEM=wine kept in the environment. Otherwise the kernel's binfmt_misc would give it to qemu-x86_64. Any other file
+  // (a script, an aarch64 program) and every execve outside Wine mode go to the kernel unchanged.
+  const STUB = enc.encode('/usr/lib/inksoc/inkwasi\0'),
+    WINE_ENV = enc.encode('X86_MEM=wine\0');
+  const isX86Elf = (path) => {
+    const { d, at } = pack(64, path),
+      fd = call(257, [AT_FDCWD, at[0], 0x80000, 0], d).r; // O_RDONLY|O_CLOEXEC
+    if (fd < 0) return false;
+    const rep = call(17, [fd, base, 64, 0], null, 64);
+    plain(3, [fd]);
+    const h = rep.r >= 20 && rep.out;
+    // \x7fELF, 64-bit, little-endian, e_machine 62 (x86-64)
+    return !!h && h[0] === 0x7f && h[1] === 0x45 && h[2] === 0x4c && h[3] === 0x46 && h[4] === 2 && h[18] === 62;
+  };
+  const wineExec = (path, av, ev, cwd) => {
+    if (!remote.wine) return null;
+    let p = new TextDecoder().decode(path.subarray(0, -1));
+    if (!p.startsWith('/')) p = `${cwd || remote.cwd() || ''}/${p}`;
+    const abs = enc.encode(p + '\0');
+    if (!isX86Elf(abs)) return null;
+    const dec = new TextDecoder(),
+      env = ev.filter((b) => !dec.decode(b).startsWith('X86_MEM='));
+    return [STUB, [STUB, abs, ...(av.length ? av : [path])], [...env, WINE_ENV]];
+  };
   const inChild = (m, nr, A) => {
     const v = m.vfork,
       a = A.map(sx);
@@ -157,10 +183,12 @@ export function remoteBackend(sys, base, size, host = {}) {
         return 0; // fchdir: not carried over
       case 59: {
         // execve: the whole spawn in the stub
-        const path = cstr(m, A[0]),
+        let path = cstr(m, A[0]),
           av = strs(m, A[1]),
           ev = envOf(m, A[2]);
         if (!av.length) av.push(path);
+        const wx = wineExec(path, av, ev, v.cwd && new TextDecoder().decode(v.cwd.subarray(0, -1)));
+        if (wx) [path, av, ev] = wx;
         const head = new Uint8Array(12),
           hv = new DataView(head.buffer);
         for (let i = 0; i < 3; i++) hv.setInt32(i * 4, v.fd[i], true);
@@ -255,9 +283,11 @@ export function remoteBackend(sys, base, size, host = {}) {
       }
       case 59: {
         // execve of the whole program: the stub becomes the new program; x86jit ends here
-        const path = cstr(m, A[0]),
+        let path = cstr(m, A[0]),
           av = strs(m, A[1]),
           ev = envOf(m, A[2]);
+        const wx = wineExec(path, av, ev);
+        if (wx) [path, av, ev] = wx;
         const { d, at } = pack(0, path, ...av, ...ev),
           ptr = new Uint8Array((av.length + ev.length + 2) * 8),
           pv = new DataView(ptr.buffer);

@@ -14,6 +14,7 @@ export { exportFiles } from './os/files.mjs?v=4';
 export { forkSnapshot, forkBytes, restoreFork } from './os/fork.mjs?v=5';
 export { BASE } from './cpu/consts.mjs?v=2';
 export { makeMachine } from './cpu/machine.mjs?v=3';
+export { wineLayout } from './cpu/mem2.mjs?v=1'; // X86-WINE-PAGE: x86-worker.js picks it with X86_MEM=wine
 export { loadElf, elfInterp } from './cpu/elf.mjs?v=16';
 export { decode } from './cpu/decode.mjs?v=7';
 export { resetCaches, interpBlock } from './cpu/interp.mjs?v=16';
