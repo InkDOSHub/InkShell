@@ -11,7 +11,7 @@
 // TESTS = run only these tests; X86_BB = the static x86-64 busybox 1.35.0 (x86-m3.yml, the matrix's pinned file): a real
 // program on AF_UNIX, busybox syslogd + logger over /dev/log, x86run against the guest's own (aarch64) busybox, both
 // ways mixed too (gated with GATE set); sockcost = a pipe and a socketpair round trip on each path.
-//   usage (repository root): [BROWSER=chromium|webkit] [ONLY=qemu|x86run] [MEM4G=0] [GATE=a,b] [TESTS=a,b] [X86_BB=file]
+//   usage (repository root): [BROWSER=chromium|webkit] [ONLY=qemu|x86run] [MEM4G=0] [GATE=a,b] [TESTS=a,b] [X86_BB=file] [X86_BRIDGE=fast]
 //     node x86jit/tests/procipc-page.mjs
 import http from 'node:http';
 import fs from 'node:fs';
@@ -21,7 +21,7 @@ import { execFileSync } from 'node:child_process';
 const pw = createRequire(import.meta.url)(process.env.PW || 'playwright');
 const engine = process.env.BROWSER === 'webkit' ? pw.webkit : pw.chromium;
 const root = process.cwd(),
-  PORT = 8198,
+  PORT = +(process.env.PORT || 8198),
   BIN = 'x86jit/tests/bin/procipc-x86';
 const T = {
   '.html': 'text/html',
@@ -50,7 +50,10 @@ const srv = http
 const b = await engine.launch();
 const p = await b.newPage();
 p.on('pageerror', (e) => console.log('[page error]', String(e).slice(0, 160)));
-await p.goto(`http://localhost:${PORT}/index.html?engine=unkernel&data=0&net=0`);
+// X86-BRIDGE-COST: UKWORKER=1 = the kernel in a Worker (as on Safari with its OPFS disk)
+await p.goto(
+  `http://localhost:${PORT}/index.html?engine=unkernel&data=0&net=0${process.env.UKWORKER === '1' ? '&ukworker=1' : ''}`,
+);
 await p.evaluate(() => (window.w ? 0 : document.getElementById('start')?.click())).catch(() => {});
 const text = () =>
   p.evaluate(() => {
@@ -120,13 +123,15 @@ const names = execFileSync(BIN, ['list'], { encoding: 'utf8' })
   .trim()
   .split('\n') // the runner is x86-64 Linux
   .filter((t) => !process.env.TESTS || process.env.TESTS.split(',').includes(t));
+const BRIDGE = process.env.X86_BRIDGE ? `env X86_BRIDGE=${process.env.X86_BRIDGE} ` : '';
 const gate = (process.env.GATE || '').split(',').filter(Boolean);
 if (process.env.X86_BB) await put('/tmp/busybox', process.env.X86_BB);
 const ways = [
   ['native', null],
   ...(process.env.A64_BIN ? [['aarch64', (t) => `cd /tmp && timeout 60 /tmp/procipc-a64 ${t}`]] : []),
   ['qemu', (t) => `cd /tmp && timeout 60 /tmp/procipc-x86 ${t}`],
-  ['x86run', (t) => `cd /tmp && timeout 60 x86run /tmp/procipc-x86 ${t}`],
+  // X86-BRIDGE-COST: X86_BRIDGE=fast (or fast:W:P) runs the x86run column on the opt-in bridge path
+  ['x86run', (t) => `cd /tmp && ${BRIDGE}timeout 60 x86run /tmp/procipc-x86 ${t}`],
 ].filter(([w]) => !process.env.ONLY || w === 'native' || w === process.env.ONLY);
 const res = {}; // res[test][way] = { ok, detail, ms }
 for (const t of names) {
@@ -195,7 +200,7 @@ for (const [way, cmd] of ways) {
 // compared without its time and host name ("user.notice tag: text").
 const real = [];
 if (process.env.X86_BB && (!process.env.ONLY || process.env.ONLY === 'x86run')) {
-  const X = 'x86run /tmp/busybox',
+  const X = `${BRIDGE}x86run /tmp/busybox`,
     N = 'busybox';
   const pre = await sh('ls -l /dev/log 2>&1; pidof syslogd; echo PRE', 30000);
   console.log('\n/dev/log before:', (pre || '').replace(/\s+/g, ' ').slice(-160));

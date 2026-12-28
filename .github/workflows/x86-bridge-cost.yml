@@ -31,7 +31,20 @@ jobs:
           curl -sSfL -o $RUNNER_TEMP/7z.tar.xz https://github.com/ip7z/7zip/releases/download/25.01/7z2501-linux-x64.tar.xz
           echo "4ca3b7c6f2f67866b92622818b58233dc70367be2f36b498eb0bdeaaa44b53f4  $RUNNER_TEMP/7z.tar.xz" | sha256sum -c
           mkdir -p $RUNNER_TEMP/7z && tar -xf $RUNNER_TEMP/7z.tar.xz -C $RUNNER_TEMP/7z 7zzs
+      - name: equivalence, the X86-WINE-PAGE harness (24 rows, x86run column) with X86_BRIDGE=fast (${{ matrix.browser }}, kernel in the ${{ matrix.kernel }})
+        timeout-minutes: 25
+        # the same socket rows are gates as in x86-m3.yml (normal path); the other rows are compared off/on in the brief
+        env:
+          BROWSER: '${{ matrix.browser }}'
+          ONLY: x86run
+          MEM4G: '0'
+          X86_BRIDGE: fast
+          UKWORKER: "${{ matrix.kernel == 'worker' && '1' || '0' }}"
+          X86_BB: '${{ runner.temp }}/busybox'
+          GATE: socketpair_stream,socketpair_dgram,socketpair_seqpacket,unix_bind_connect,unix_abstract,scm_rights,unix_thread_wait,unix_names_opts
+        run: timeout 1400 xvfb-run -a node x86jit/tests/procipc-page.mjs 2>&1 | tee unix-fast.log; test "${PIPESTATUS[0]}" = 0
       - name: bridge cost, kernel in the ${{ matrix.kernel }} (${{ matrix.browser }})
+        if: success() || failure()
         timeout-minutes: 60
         env:
           BROWSER: '${{ matrix.browser }}'
@@ -51,4 +64,4 @@ jobs:
         run: timeout 3500 xvfb-run -a node x86jit/tests/bridge-cost-page.mjs 2>&1 | tee cost.log; test "${PIPESTATUS[0]}" = 0
       - name: Summary
         if: always()
-        run: sed -n '/^{/p;/=== SUMMARY ===/,$p' cost.log | tee -a "$GITHUB_STEP_SUMMARY"
+        run: cat unix-fast.log cost.log 2>/dev/null | sed -n '/^[|]/p;/^{/p;/=== SUMMARY ===/,$p' | tee -a "$GITHUB_STEP_SUMMARY"
