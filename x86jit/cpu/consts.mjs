@@ -5,6 +5,7 @@
 // One wasm memory holds the CPU state, a software TLB and a flat guest window:
 //   q[0..15] r0..r15  q[16] rip  q[17] fk  q[18] fa  q[19] fb  q[20] fr  q[21] fc  q[22] fs base  q[23] gs base
 //   bytes 256..511: xmm0..xmm15     65536..: guest window (WIN_SIZE)     then the TLB (TLB_N x {tag, addend})
+//   bytes 512..: x87 state (cpu/x87.mjs)     4096..36863: region lookup cache of the run loop (jit/chain.mjs)
 // Flags are lazy: fk = kind*16 + width (bytes). K_EXPL keeps the status bits in fr.
 
 // BASE is the lowest guest address: Linux's default vm.mmap_min_addr (64 KiB), so a program linked low (busybox-style

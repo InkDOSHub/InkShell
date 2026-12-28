@@ -16,22 +16,25 @@ import {
   M64,
   MASK,
   XMM,
-} from './consts.mjs?v=2';
-import { decode } from './decode.mjs?v=7';
-import { cond, rflags, setExpl, setFlags, szp } from './flags.mjs?v=2';
-import { lin } from './machine.mjs?v=2';
+} from './consts.mjs?v=3';
+import { decode } from './decode.mjs?v=8';
+import { cond, rflags, setExpl, setFlags, szp } from './flags.mjs?v=3';
+import { lin } from './machine.mjs?v=3';
 import { sse } from './sse.mjs?v=15';
 import { fpstate } from './fpstate.mjs?v=13';
 import { x87 } from './x87.mjs?v=12';
 import { doSyscall } from '../os/syscalls.mjs?v=15';
 
 // ---------------------------------------------------------------- interpreter
+// X86-RUNLOOP: keyed by Number(rip): guest code addresses are below 2^53 (exact), and a BigInt key cost ~0.25 us per
+// lookup (hashing; python3 start-up: ~0.5 s of 4 [Node]). A rip of 2^53 or more cannot decode (outside the window).
 const icache = new Map();
 export function getIns(m, rip) {
-  let i = icache.get(rip);
+  const k = Number(rip);
+  let i = icache.get(k);
   if (!i) {
     i = decode(m, rip);
-    icache.set(rip, i);
+    icache.set(k, i);
   }
   return i;
 }

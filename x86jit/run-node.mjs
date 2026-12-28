@@ -66,6 +66,7 @@ m.exe = (await import('node:path')).resolve(prog);
 m.cwd = process.cwd();
 m.prof = !!process.env.PROF;
 if (process.env.PROFB) m.blockProf = new Map();
+if (process.env.RUNSTATS) m.runStats = { entries: 0, switches: 0, interpBlocks: 0 }; // run loop counters (core.mjs)
 if (process.env.TRACE) m.trace = [];
 if (process.env.STEPLOG) m.steplog = { n: +process.env.STEPLOG, out: [] };
 if (process.env.SYSLOG) m.syslog = (s) => console.error(s);
@@ -136,6 +137,7 @@ if (process.env.OUTDIR) {
   }
 }
 const info = { mode, mem, ms: +ms.toFixed(1), icount: m.icount, exit: m.exited, ...st, regs: regsOf(m) };
+if (m.runStats) info.runStats = m.runStats;
 if (m.unknownSys) info.unknownSys = Object.fromEntries(m.unknownSys);
 if (m.prof) info.ops = Object.fromEntries([...m.ops].sort((a, b) => b[1] - a[1]));
 if (m.blockProf)
