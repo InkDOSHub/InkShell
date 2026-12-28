@@ -227,6 +227,8 @@ if (process.env.X86_BB && (!process.env.ONLY || process.env.ONLY === 'x86run')) 
 // went on as an orphan); every row is gated, the kill rows with "LEFT" when a process of the program is still there.
 const sigReal = [],
   startMs = [];
+let feOut = '',
+  feOk = true;
 if (process.env.X86_BB && (!process.env.ONLY || process.env.ONLY === 'x86run')) {
   // X86RUN-EXEC: x86run's start, measured in the guest before the signal rows (a program they leave
   // behind cannot slow it; no terminal round trip; /proc/uptime, busybox date has no %N):
@@ -240,6 +242,40 @@ if (process.env.X86_BB && (!process.env.ONLY || process.env.ONLY === 'x86run')) 
     startMs.push(+(o?.match(/START=(\d+)/)?.[1] ?? NaN));
   }
   console.log(`x86run start (x86run /tmp/busybox true, mean of 20, two sets): ${startMs.join(' ')} ms`);
+  // X86RUN-EXEC: x86run's own answers, as the script gave them (usage, --help, a name found through $PATH, a relative path,
+  // not found, no such file): output lines and exit codes
+  {
+    const o = await sh(
+      '(cd /tmp && x86run; echo rc=$?; x86run ""; echo rc=$?; x86run -h; echo rc=$?; x86run --help | wc -l; ' +
+        'PATH=/tmp:$PATH x86run busybox echo found; echo rc=$?; x86run ./busybox sh -c \'echo "$0"; exit 5\'; echo rc=$?; ' +
+        'x86run no-such-x86; echo rc=$?; x86run ./no-such-x86; echo rc=$?; x86run /tmp; echo rc=$?) 2>&1 | sed "s/^/FE /"',
+      120000,
+    );
+    feOut = [...(o || '').matchAll(/^FE (.*)$/gm)].map((x) => x[1].trim()).join(' / ');
+    const u = 'usage: x86run PROG [ARGS...]   (static x86-64 ELF, run on x86jit instead of qemu-x86_64)';
+    feOk =
+      feOut ===
+      [
+        u,
+        'rc=2',
+        u,
+        'rc=2',
+        u,
+        'rc=0',
+        '1',
+        'found',
+        'rc=0',
+        'sh',
+        'rc=5',
+        'x86run: no-such-x86: not found',
+        'rc=127',
+        'x86run: ./no-such-x86: no such file',
+        'rc=127',
+        'x86run: /tmp: no such file',
+        'rc=127',
+      ].join(' / ');
+    console.log(`x86run answers: ${feOk ? 'OK' : 'FAIL'} ${feOut}`);
+  }
   const cmds = [
     ['trap self', (B) => `${B} sh -c 'trap "echo GOT-USR1" USR1; kill -USR1 $$; echo after'`],
     [
@@ -285,7 +321,7 @@ if (process.env.X86_BB && (!process.env.ONLY || process.env.ONLY === 'x86run')) 
     console.log(`signals ${name.padEnd(20)} native: ${row[1]} (${row[2]} ms) | x86run: ${row[3]} (${row[4]} ms)`);
   }
 }
-const sigRealOk = sigReal.every((r) => r[5]);
+const sigRealOk = sigReal.every((r) => r[5]) && feOk;
 const realOk = real.length > 0 && real.every(([, l]) => l === real[0][1]) && /second-line/.test(real[0]?.[1] || '');
 // 4 GB wasm32 memories in Workers next to the booted guest: how many, and their RSS before/after touching 55 MB each
 const mem = [];
@@ -371,6 +407,7 @@ if (sigReal.length)
       `${sigReal.length} rows match native (output identical: ${sigReal.filter((r) => r[1] === r[3]).length})`,
   );
 if (startMs.length) console.log(`x86run start ms (mean of 20, lower = better): ${startMs.join(' ')}`);
+if (feOut) console.log(`x86run answers (usage, $PATH, 127s): ${feOk ? 'OK' : 'FAIL'}`);
 if (cost.x86run) console.log(`x86run round trip ns: pipe ${cost.x86run[0]}, socketpair ${cost.x86run[1]}`);
 const gateBad = gate.filter((t) => !res[t]?.x86run?.ok);
 if (gate.length)
