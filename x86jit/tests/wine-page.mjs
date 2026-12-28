@@ -5,7 +5,8 @@
 // the repository): `wine cmd /c echo` under x86run in Wine mode, with the time, the browser's RSS, the x86 processes and
 // the last lines of Wine's output (how far it gets). Container/local only (Wine is LGPL and ~265 MB; it is not in CI).
 // Ends with === SUMMARY ===.
-//   usage (repository root): [BROWSER=chromium|webkit] [MEM=3072] [WINE_TAR=/abs/wine.tar.gz] node x86jit/tests/wine-page.mjs
+//   usage (repository root): [BROWSER=chromium|webkit] [MEM=3072] [WINE_TAR=/abs/wine.tar.gz] [WINE_H=MB|none]
+//     [WINE_DEFAULT=0] node x86jit/tests/wine-page.mjs
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -250,13 +251,19 @@ if (TAR && !crashed) {
     }
     const secs = ((Date.now() - t2) / 1000).toFixed(0);
     const fr = out.match(/Mem:.*/)?.[0]?.replace(/\s+/g, ' ') || '?';
-    const log = await sh(
-      'echo HELLO=$(grep -c "^hello-page" /tmp/w.log); tail -${process.env.WINE_TAIL || 25} /tmp/w.log; ls -la /tmp/pfx /tmp/.wine-* 2>&1 | head -20',
-      180000,
+    // X86-WINE-NEXT2: a template string (in quotes, the shell got `${...}` and stopped: no answer, counted as a hang)
+    const tA = Date.now(),
+      log = await sh(
+        `echo HELLO=$(grep -c "^hello-page" /tmp/w.log); tail -${process.env.WINE_TAIL || 25} /tmp/w.log; ls -la /tmp/pfx /tmp/.wine-* 2>&1 | head -20`,
+        180000,
+      );
+    info(
+      `${way}: page answers after Wine's end, s (lower = better)`,
+      log ? ((Date.now() - tA) / 1000).toFixed(1) : 'no',
     );
     const ok = /HELLO=[1-9]/.test(log || '');
     rows.push(
-      `| ${way}: \`wine ${WINE_CMD}\` | ${ok ? 'OK' : 'STOP'} | ${secs} s, ${out.match(/C=\d+/)?.[0] || 'no end'} |`,
+      `| ${way}: \`wine ${WINE_CMD}\` | ${ok ? 'OK' : 'STOP'} | ${secs} s, ${out.match(/^C=\d+/m)?.[0] || 'no end'} |`,
     );
     if (!ok) {
       const stop = (log || '')
@@ -275,7 +282,8 @@ if (TAR && !crashed) {
   info('accessible memory, part 1 processes (Wine mode)', wineMem.splice(0).join(' ; ') || 'none seen');
   // WINE_PE=MB: the first run with X86_WINE_PE (cpu/mem2.mjs: area H starts that much below 8 GB, for Wine's PE images)
   const pe = process.env.WINE_PE ? ` X86_WINE_PE=${process.env.WINE_PE}` : '';
-  await wineRun(`x86run, X86_MEM=wine${pe}`, 'x86run', `X86_MEM=wine${pe}`);
+  // WINE_DEFAULT=0: no run with the default area H (container WebKit: its memory budget, so only the WINE_H run)
+  if (process.env.WINE_DEFAULT !== '0') await wineRun(`x86run, X86_MEM=wine${pe}`, 'x86run', `X86_MEM=wine${pe}`);
   info('Wine processes that ended (x86-worker.js)', wineMem.length);
   for (const l of wineMem.splice(0)) info('accessible memory', l);
   // WINE_H=none: only the run with the default area H
