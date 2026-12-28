@@ -359,6 +359,19 @@ export function remoteBackend(sys, base, size, host = {}) {
       }
       case 80:
         return path1(m, A[0], 80, (p) => [p]);
+      case 81: {
+        // X86-WINE-PAGE step 4, Wine mode only: fchdir(fd), which the stub does not make, as chdir to the directory the
+        // guest names in /proc/self/fd/N (wineserver: fchdir(config_dir_fd)). Outside Wine mode: x86jit's ENOSYS, as before.
+        if (!remote.wine) return undefined;
+        const { d, at } = pack(4096, enc.encode(`/proc/self/fd/${fd}\0`)),
+          rep = call(267, [AT_FDCWD, at[0], base, 4096], d, 4096);
+        if (rep.r < 0) return rep.r === -2 ? -9 : rep.r; // no such fd: EBADF
+        if (!rep.out || rep.out[0] !== 0x2f) return -20; // not a directory (a pipe, a socket): ENOTDIR
+        const dir = new Uint8Array(rep.r + 1);
+        dir.set(rep.out.subarray(0, rep.r));
+        const p = pack(0, dir);
+        return call(80, [p.at[0]], p.d).r;
+      }
       case 87:
         return path1(m, A[0], 263, (p) => [AT_FDCWD, p, 0]);
       case 84:

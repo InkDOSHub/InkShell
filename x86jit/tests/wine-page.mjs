@@ -14,7 +14,7 @@ import { execFileSync } from 'node:child_process';
 const pw = createRequire(import.meta.url)(process.env.PW || 'playwright');
 const engine = process.env.BROWSER === 'webkit' ? pw.webkit : pw.chromium;
 const root = process.cwd(),
-  PORT = 8199,
+  PORT = +(process.env.PORT || 8199),
   MEM = process.env.MEM || '3072',
   TAR = process.env.WINE_TAR || '',
   WINE_CMD = process.env.WINE_CMD || 'cmd /c echo hello-page',
@@ -59,7 +59,8 @@ const wineMem = []; // x86-worker.js, Wine mode: one line per x86 process at its
 p.on('console', (m) => {
   const s = m.text();
   if (s.startsWith('x86run wine-mode: ')) wineMem.push(s.slice(18));
-  if (/x86|error/i.test(s)) console.log('[console]', s.slice(0, 200));
+  if (process.env.SYSLOG_FILE && /^x86 \d+ sys /.test(s)) fs.appendFileSync(process.env.SYSLOG_FILE, s + '\n');
+  if (/x86|error/i.test(s) && !/^x86 \d+ sys /.test(s)) console.log('[console]', s.slice(0, 200));
 });
 await p.goto(`http://localhost:${PORT}/index.html?engine=unkernel&data=0&net=0&mem=${MEM}`);
 await p.evaluate(() => (window.w ? 0 : document.getElementById('start')?.click())).catch(() => {});
@@ -177,7 +178,7 @@ if (TAR && !crashed) {
   // so the run is made as uid 1000 (the files it makes are then its own, as on Linux)
   const wineRun = async (way, pre, mode) => {
     await sh(`rm -rf /tmp/pfx /tmp/.wine-${U} /tmp/w.end; mkdir -p /tmp/pfx && chown ${U} /tmp/pfx`, 60000);
-    const env = `-u LD_PRELOAD ${mode} X86_ROOT=${R} WINEPREFIX=/tmp/pfx WINEDEBUG=${process.env.WINEDEBUG || 'err'} WINELOADERNOEXEC=1 HOME=/tmp PATH=${R}/usr/bin:/usr/local/bin:/usr/bin:/bin`;
+    const env = `-u LD_PRELOAD ${mode} X86_ROOT=${R} WINEPREFIX=/tmp/pfx WINEDEBUG=${process.env.WINEDEBUG || 'err'} WINELOADERNOEXEC=1 ${process.env.SYSLOG_FILE ? 'X86_SYSLOG=1 ' : ''}HOME=/tmp PATH=${R}/usr/bin:/usr/local/bin:/usr/bin:/bin`;
     const run = `env ${env} timeout ${WINE_S} ${pre} ${R}/usr/bin/wine ${WINE_CMD}`;
     await sleep(3000);
     const base = rss();

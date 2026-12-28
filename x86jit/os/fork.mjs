@@ -69,6 +69,7 @@ function wineSnap(m) {
     exe: m.exe,
     sigact: m.sigact,
     mem2: { clean: w.clean, lazy: w.lazy, hSize: w.hSize },
+    syslog: !!m.syslog,
   };
 }
 export function forkBytes(s) {

@@ -144,6 +144,7 @@ onMsg((m) => {
       fp.mem = mach.u8.buffer.byteLength;
       const remote = remoteBackend(sys, m.base, m.size, host);
       remote.wine = !!mach.mem2; // X86-WINE-PAGE: a fork of a Wine-mode program stays in Wine mode (its execve too)
+      if (mach.mem2 && m.fork.syslog) mach.syslog = (s) => console.log(`x86 ${m.pid} ${s}`);
       mach.remote = remote;
       mach.mmapFile = remote.mmapFile;
       fp.jitMs = run(mach, { mode: 'jit', tlb: false }).jitMs;
@@ -171,6 +172,8 @@ onMsg((m) => {
     const mach = makeMachine({}, xm ? wineLayout(xh ? BigInt(xh.slice(11)) << 20n : undefined) : null);
     const remote = remoteBackend(sys, m.base, m.size, host);
     remote.wine = !!xm;
+    // X86-WINE-PAGE: X86_SYSLOG=1 (with X86_MEM=wine only) logs each system call to the browser console, to find a stop
+    if (xm && envs.includes('X86_SYSLOG=1')) mach.syslog = (s) => console.log(`x86 ${m.pid} ${s}`);
     // D547 X86-RELPATH: readlink /proc/self/exe is absolute, as the kernel's (an execve of ./prog by an x86 program, too)
     mach.exe = absPath(path, () => remote.cwd());
     // X86-M4: a dynamic ELF's interpreter comes from the user's x86-64 sysroot ($X86_ROOT, then /), read through the stub
