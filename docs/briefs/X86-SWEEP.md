@@ -345,3 +345,81 @@ v2 would be correct but slower for string-heavy programs; CPUID stays SSE2 until
 
 Left: pcmpXstrX in the JIT (then CPUID v2 can be measured again); AES-NI, PCLMUL, SHA, ADX, MOVBE, AVX (v3) not
 implemented and not offered; pandoc needs timerfd_create and a large address-space reservation in run-node.
+
+## v2 JIT (X86-V2-JIT): pcmpXstrX, pshufb, palignr and SSE4.1 min/max compiled
+
+Before (the merged #1053 base): with `X86_CPUID=v2`, glibc's SSE4.2 string functions run one interpreted pcmpistri per
+16 bytes (the C string loop: 4.3-6.1 s vs 0.2-0.3 s with SSE2), and python3.13 `print(1)` runs 23,507 interpreted
+palignr (glibc's SSSE3 memmove/strcmp paths) plus the blocks after them: 2.09 M instructions in the interpreter vs 2.00 M
+with SSE2.
+
+Changes (x86jit/jit/ssex.mjs, new; jit/ops.mjs, jit/region.mjs):
+
+- pcmpestri, pcmpestrm, pcmpistri, pcmpistrm: code specialized on imm8 at compile time. Valid elements of a and b as
+  bit masks (implicit: below the lowest zero element, from i8x16/i16x8.eq + bitmask; explicit: |eax|/|rax| saturated);
+  equal each = one compare; equal any, ranges, equal ordered = a wasm loop over the valid elements of a (a[k] broadcast
+  by swizzle, compared with all of b, bitmask); polarity; CF ZF SF OF (AF PF 0) as explicit flag bits, skipped when no
+  later instruction reads them, and a jcc/setcc/cmov in the same block reads them straight from those bits; index into
+  rcx or the mask (bits or byte/word lanes) into xmm0. Same results as cpu/ssex.mjs.
+- pshufb (swizzle of the index & 0x8f), palignr (one shuffle; imm >= 16 shuffles with zero), pminsb, pmaxsb, pminuw,
+  pmaxuw, pminsd, pminud, pmaxsd, pmaxud, pmulld (one wasm SIMD op each).
+- Off switch: `JITNO=pcmpistri,palignr,...` keeps any of them in the interpreter (as before); `X86_CPUID=sse2|v2` stays.
+
+Checks:
+
+- `tests/gen-insn.mjs` +68 cases, appended last: pcmpXstrX followed by setcc of every flag in the same block (the only
+  path where the JIT reads its flag bits directly), pshufb indexes 16..127 next to bit-7 ones, palignr 1/15/17/31/32/255
+  and a memory source, the SSE4.1 ops with memory and in pairs. `tests/run-insn.mjs` 9037/9037 native = interpreter =
+  JIT = JIT at 0x10000.
+- Mutations of the new JIT code (run while it was written, before the move into jit/ssex.mjs), each must fail run-insn: ranges ge as gt (119 cases), ZF/SF swapped (544), no length
+  saturation (511), REX.W ignored (4), equal-ordered high fill (7), masked polarity over all (118), equal-each invalid
+  pairs (98), word mask lanes (18), signed ranges as unsigned (18), MSB as LSB (185), OF from bit 1 (188), index 32
+  instead of n (102), implicit length +1 (424), loop bound - 1 (185), direct flag read of the wrong local (37), pshufb
+  without the mask (6), palignr without the zero lanes (16) or with swapped sources (14), pminud/pmaxuw as signed (6/7).
+- Region hash of run-insn: base 40041 modules, sha256 693d1b83...74c6. With this change and the same gen-insn.mjs:
+  43935 modules, 301a262d...6faf (blocks with these ops now compile instead of ending at them); with the same file and
+  `JITNO` listing the new ops: 40041, 693d1b83...74c6 again, so nothing else changed. With the new cases: 44343 modules,
+  8093005c...6b15.
+- 52-program sweep: 52/52 the same as native with CPUID SSE2 and with v2. sse42-real 3/3 (and its v2 row), devfiles,
+  sweep-fds, region-cap, runaway, remote-node: OK.
+
+Instructions run in the interpreter (`icount`, deterministic) [Node]:
+
+| run                    | base SSE2  | base v2    | new SSE2   | new v2     |
+| ---------------------- | ---------- | ---------- | ---------- | ---------- |
+| 52-program sweep total | 55,602,314 | 57,478,569 | 55,605,809 | 55,630,496 |
+| python3.13 `print(1)`  | 1,997,795  | 2,088,247  | 1,997,795  | 2,000,610  |
+
+Speed [Node], this container (4 cores shared with other jobs, load 2-12: single runs vary by 30%). Interleaved,
+3 rounds, ms (lower = better) except 7zzs (rating, higher = better). C loop = strcspn+strspn+strcmp+strncmp+strcasecmp
+on 4000-byte strings x2000; J = `python3.13 -c 'import json,re; s=json.dumps({...20000 keys...}); json.loads; re.findall;
+re.split...'`:
+
+| run          | base SSE2          | base v2              | new SSE2             | new v2              |
+| ------------ | ------------------ | -------------------- | -------------------- | ------------------- |
+| C loop       | 343 / 202 / 235    | 6143 / 4767 / 4831   | 356 / 284 / 334      | 250 / 240 / 344     |
+| P `print(1)` | 4453 / 2870 / 3279 | 3803 / 3539 / 4363   | 4561 / 3395 / 3271   | 3061 / 3241 / 4064  |
+| J json + re  | 8667 / 8560 / 8959 | 10342 / 8703 / 11332 | 10837 / 9470 / 10060 | 8990 / 8615 / 11270 |
+| 7zzs rating  | 1818 / 1820 / 1866 | 1565 / 1910 / 1660   | 1786 / 1861 / 1892   | 1865 / 1988 / 1984  |
+
+The load swings more than the differences, so CPUID SSE2 vs v2 was also run as pairs started at the same time (same
+load), new code, v2 time / SSE2 time (lower = v2 faster):
+
+| run (paired, 3 pairs)                     | v2 / SSE2                                |
+| ----------------------------------------- | ---------------------------------------- |
+| C loop x2000                              | 1.01 / 1.36 / 1.17                       |
+| C loop x200000 (steady state)             | 0.97 / 1.03 / 0.98                       |
+| strcmp only, equal 4000-byte strings x1e6 | 1.24 / 1.16 / 1.27                       |
+| strncmp only, same                        | 1.14 / 1.15 / 1.05                       |
+| P `print(1)`                              | 0.98 / 1.06 / 1.00                       |
+| J json + re                               | 0.99 / 0.99 / 0.97                       |
+| 7zzs rating, SSE2 vs v2 (higher = better) | 1356 vs 1310, 1627 vs 1673, 1657 vs 1835 |
+
+Outputs are the same everywhere. **CPUID decision: unchanged, SSE2 by default.** v2 is now about as fast as SSE2 on
+python, 7zzs and the mixed string loop (was 17x slower), but glibc's `__strcmp_sse42`/`__strncmp_sse42` (one pcmpistri
+per 16 bytes, ~100 wasm ops each) stay 5-27% slower than its SSE2 strcmp on long equal strings, and the owner's rule is
+no slower case beyond noise. `X86_CPUID=v2` stays as the opt-in.
+
+Left: a cheaper pcmpistri equal-each (lazy flags instead of building CF ZF SF OF each time: dropping SF/OF alone saved
+~10% of the strcmp loop in an experiment), then measure v2 again; `leave` is still interpreted (one per call in both
+modes).

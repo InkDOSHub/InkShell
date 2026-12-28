@@ -2,15 +2,15 @@
 // rest of SSE2 integer (saturating, signed min/max, pmaddwd, pinsrw/pextrw), SSE3, SSSE3, SSE4.1, SSE4.2 (pcmpgtq,
 // crc32, the string compares pcmpestri/pcmpestrm/pcmpistri/pcmpistrm), popcnt, and lahf/sahf/cmc/clc/stc. Programs
 // built for x86-64-v2 (e.g. a Python built with -march=x86-64-v2) use them without asking CPUID. CPUID still says SSE2
-// only by default (cpu/interp.mjs, X86_CPUID=v2 in Node offers the v2 set): these run in the interpreter, so glibc's
-// SSE4.2 string functions would be slower than its SSE2 ones, which the JIT compiles.
-// Next: cpu/decode.mjs (decode0fD) makes the 'ssex', 'popcnt' and flag ops; cpu/sse.mjs sends them here. None is in the JIT
-// (jit/ops.mjs): each ends its block and runs here.
+// only by default (cpu/interp.mjs, X86_CPUID=v2 in Node offers the v2 set).
+// Next: cpu/decode.mjs (decode0fD) makes the 'ssex', 'popcnt' and flag ops; cpu/sse.mjs sends them here. The JIT
+// compiles pcmpXstrX, pshufb, palignr and the SSE4.1 min/max/pmulld (jit/ssex.mjs, same results); every other op here
+// ends its block and runs here.
 // MIT, clean room: written from the public Intel/AMD manuals.
 
 import { rflags, setExpl } from './flags.mjs?v=3';
-import { mxcsr } from './fpstate.mjs?v=15';
-import { iAddr, iRead, iWrite, xget, xset } from './interp.mjs?v=17';
+import { mxcsr } from './fpstate.mjs?v=16';
+import { iAddr, iRead, iWrite, xget, xset } from './interp.mjs?v=18';
 import { lin } from './machine.mjs?v=3';
 
 // the source operand as 16 bytes: an xmm register, or n bytes of memory (the rest 0)
