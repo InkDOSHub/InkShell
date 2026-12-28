@@ -1,7 +1,7 @@
 // Item WEBCODECS-VIDEO (owner 24/12, measure first): decode only, the same lines the owner runs on the iPad. Two 10 s 1080p
-// clips (H.264 h.mp4, HEVC e.mp4) decoded by inkvideo, the opt-in ffmpeg route, and the original catalog ffmpeg (WebAssembly,
-// one thread: its own final fps=, one core busy the whole time). The iPad's numbers come from the owner's paste
-// (docs/DEVICE-CHECK.md style). Report Chromium and WebKit separately; never infer hardware from WebCodecs.
+// clips (H.264 h.mp4, HEVC e.mp4) decoded by the opt-in ffmpeg route and original catalog ffmpeg (WebAssembly, one thread).
+// One warm-up, then five alternating A/B runs; report median and range separately for Chromium and WebKit.
+// The iPad's numbers come from the owner's paste (docs/DEVICE-CHECK.md style). Never infer hardware from WebCodecs.
 // usage: BROWSER=chromium|webkit node tests/video-decode.mjs  (needs tests/h.mp4, tests/e.mp4 and tests/ffmpeg.wasm)
 import http from 'node:http';
 import fs from 'node:fs';
@@ -106,43 +106,52 @@ try {
     (t) => window.__uk.vm.exec('sh', ['-c', 'cat > /etc/inksoc/wasm-catalog.local'], { user: 'root', input: t }),
     c.join('\t') + '\n',
   );
-  console.log((await run('inkvideo info 2>&1 | tail -n 6', 60000)).out);
+  await run('inkvideo info 2>&1 | tail -n 6', 60000);
   console.log((await run('apk add ffmpeg 2>&1 | tail -n 1', 300000)).out);
   for (const [f, name] of [
     ['h', 'H.264'],
     ['e', 'HEVC'],
   ]) {
-    // Compare the explicit WebCodecs command, the real ffmpeg baseline, and the opt-in ffmpeg front door.
-    const a = await run(`inkvideo decode /mnt/v/${f}.mp4 2>&1 | tail -n 1`, 900000);
-    const b = await run(
-      `INKVIDEO=0 ffmpeg -nostdin -hide_banner -v error -stats -i /mnt/v/${f}.mp4 -an -f null - 2>&1 | tr "\\r" "\\n" | tail -n 1`,
-      1800000,
-    );
-    const c = await run(
-      `INKVIDEO_DECODE=1 ffmpeg -nostdin -hide_banner -v error -stats -i /mnt/v/${f}.mp4 -an -f null - 2>&1 | tr "\\r" "\\n" | tail -n 1`,
-      900000,
-    );
-    const fa = +(/decoded (\d+) frames/.exec(a.out) || [])[1] || 0,
-      fpsA = +(/([\d.]+) fps/.exec(a.out) || [])[1] || 0;
-    const fb = +([...b.out.matchAll(/frame=\s*(\d+)/g)].pop() || [])[1] || 0,
-      fpsB = +([...b.out.matchAll(/fps=\s*([\d.]+)/g)].pop() || [])[1] || 0,
-      fc = +(/decoded (\d+) frames/.exec(c.out) || [...c.out.matchAll(/frame=\s*(\d+)/g)].pop() || [])[1] || 0,
-      fpsC =
-        +(/([\d.]+) fps/.exec(c.out) || [])[1] ||
-        +([...c.out.matchAll(/fps=\s*([\d.]+)/g)].pop() || [])[1] ||
-        0,
-      route = /WebCodecs via inkvideo/.test(c.out) ? 'WebCodecs' : 'real ffmpeg fallback';
+    const realCmd = `INKVIDEO=0 ffmpeg -nostdin -hide_banner -v error -stats -i /mnt/v/${f}.mp4 -an -f null - 2>&1 | tr "\\r" "\\n" | tail -n 1`;
+    const routeCmd = `INKVIDEO_DECODE=1 ffmpeg -nostdin -hide_banner -v error -stats -i /mnt/v/${f}.mp4 -an -f null - 2>&1 | tr "\\r" "\\n" | tail -n 1`;
+    const sample = (out, mode) => ({
+      frames: +(/decoded (\d+) frames/.exec(out) || [...out.matchAll(/frame=\s*(\d+)/g)].pop() || [])[1] || 0,
+      fps: +(/([\d.]+) fps/.exec(out) || [...out.matchAll(/fps=\s*([\d.]+)/g)].pop() || [])[1] || 0,
+      kind: mode === 'route' && /WebCodecs via inkvideo/.test(out) ? 'WebCodecs' : 'real ffmpeg',
+    });
+    const median = (rows) => {
+      const sorted = rows.map((r) => r.fps).sort((a, b) => a - b);
+      return sorted[Math.floor(sorted.length / 2)];
+    };
+    const range = (rows) => {
+      const values = rows.map((r) => r.fps);
+      return `${Math.min(...values).toFixed(1)}-${Math.max(...values).toFixed(1)}`;
+    };
+    const real = [],
+      route = [];
+    for (const [mode, cmd] of [
+      ['real', realCmd],
+      ['route', routeCmd],
+    ]) {
+      const warmup = await run(cmd, 1800000);
+      if (sample(warmup.out, mode).frames !== 300) throw new Error(`${name}: ${mode} warm-up did not decode all frames`);
+    }
+    for (let i = 0; i < 5; i++) {
+      const order = i % 2 ? ['route', 'real'] : ['real', 'route'];
+      for (const mode of order) {
+        const runResult = await run(mode === 'real' ? realCmd : routeCmd, 1800000);
+        const result = sample(runResult.out, mode);
+        (mode === 'real' ? real : route).push(result);
+        if (result.frames !== 300 || !result.fps) throw new Error(`${name}: ${mode} round ${i + 1} did not decode all frames`);
+      }
+    }
+    const routeKinds = new Set(route.map((r) => r.kind));
+    const routeType = routeKinds.size === 1 ? [...routeKinds][0] : 'mixed WebCodecs/fallback';
+    const ratio = routeType === 'WebCodecs' ? ` | WebCodecs/real ${(median(route) / median(real)).toFixed(2)}x` : '';
+    check(true, `${name}: real ffmpeg median ${median(real).toFixed(1)} fps, range ${range(real)} (5 runs)`);
     check(
-      fb > 0,
-      `${name}: inkvideo (WebCodecs) ${fa} frames ${fpsA} fps | ffmpeg (wasm) ${fb} frames ${fpsB} fps` +
-        (fpsA && fpsB
-          ? ` | WebCodecs/ffmpeg ${(fpsA / fpsB).toFixed(1)}x (bigger = WebCodecs faster)`
-          : ' | no WebCodecs decoder here (INFO)'),
-    );
-    check(
-      fc > 0,
-      `${name}: opt-in -f null - route ${route}: ${fc} frames ${fpsC} fps` +
-        (fpsC && fpsB ? ` | route/real ffmpeg ${(fpsC / fpsB).toFixed(1)}x (bigger = faster)` : ''),
+      true,
+      `${name}: opt-in route ${routeType}, median ${median(route).toFixed(1)} fps, range ${range(route)} (5 alternating runs)${ratio}`,
     );
   }
 } catch (e) {
