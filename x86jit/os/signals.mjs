@@ -9,8 +9,8 @@
 // handler when the handler has SA_RESTART (and the call can restart), or when no handler ran at all (the signal was blocked).
 // MIT, clean room: from the Linux man pages (signal(7), sigaction(2), sigreturn(2), sigprocmask(2), sigsuspend(2),
 // rt_sigtimedwait(2), tgkill(2)) and the x86-64 SysV ABI (ucontext layout from the public kernel uapi headers' field list).
-import { mget, mset } from '../cpu/interp.mjs?v=14';
-import { lin } from '../cpu/machine.mjs?v=2';
+import { mget, mset } from '../cpu/interp.mjs?v=15';
+import { lin } from '../cpu/machine.mjs?v=3';
 import { rflags, setExpl } from '../cpu/flags.mjs?v=2';
 
 const SA_RESTORER = 0x04000000n,
@@ -116,7 +116,7 @@ export function queue(m, sig, info, t = null) {
 // a thread waiting (futex, nanosleep, a parked socket or pipe call) is woken by a signal it will take: its call gives EINTR
 function interrupt(t) {
   if (!t.wait) return;
-  t.intrNr = t.wait.nr || 0;
+  t.intrNr = t.wait.nr ?? -1;
   t.wait = null;
   t.q[0] = BigInt.asUintN(64, BigInt(EINTR));
 }
@@ -159,15 +159,15 @@ function die(m, sig) {
 
 /**
  * At a safe point (q[16] = the next instruction): deliver one pending signal to the running thread, if one is deliverable.
- * intr = the number of the system call that just gave EINTR because a caught signal came (0: none). Returns 'exit' when
+ * intr = the number of the system call that just gave EINTR because a caught signal came (-1: none). Returns 'exit' when
  * the program ended (default action), 'run' when a handler frame was set up, else 'ok'.
  */
-export function sigCheck(m, intr = 0) {
+export function sigCheck(m, intr = -1) {
   const F = m.sigF;
   F[1] = 0;
   const t = th(m);
-  if (!intr && t.intrNr) intr = t.intrNr;
-  t.intrNr = 0;
+  if (intr < 0 && t.intrNr !== undefined && t.intrNr >= 0) intr = t.intrNr;
+  t.intrNr = -1;
   if (!gather(m)) return 'exit';
   let r = 'ok';
   const qs = [t.sigq, m.sigq];
@@ -190,7 +190,8 @@ export function sigCheck(m, intr = 0) {
     // rt_sigsuspend woke for a signal another thread took meanwhile: its mask back, EINTR
     t.sigmask = t.sigSusp;
     t.sigSusp = undefined;
-  } else if (r === 'ok' && intr) {
+  }
+  if (r === 'ok' && intr >= 0) {
     m.q[16] -= 2n; // no handler ran: the call is made again (syscall = 2 bytes), as Linux does for a blocked or ignored signal
     m.q[0] = BigInt(intr);
   }
@@ -205,17 +206,17 @@ const UC_GREGS = 40,
   UC_MASK = 296;
 
 // Run the handler of `sig` now. intr: as sigCheck. False when there is no handler to run (SIG_DFL, SIG_IGN, no restorer).
-export function deliver(m, sig, info, intr = 0) {
+export function deliver(m, sig, info, intr = -1) {
   const a = act(m, sig);
   if (a[0] <= 1n || !(a[1] & SA_RESTORER)) return false;
   const q = m.q,
     t = th(m),
     cpu = m.u8.slice(0, CPU),
     cv = new BigUint64Array(cpu.buffer, 0, 32);
-  if (intr && a[1] & SA_RESTART && !NO_RESTART.has(intr) && t.sigSusp === undefined) {
+  if (intr >= 0 && a[1] & SA_RESTART && !NO_RESTART.has(intr) && t.sigSusp === undefined) {
     cv[16] -= 2n; // after the handler the interrupted call is made again
     cv[0] = BigInt(intr);
-  } else if (intr || t.sigSusp !== undefined) cv[0] = BigInt.asUintN(64, BigInt(EINTR));
+  } else if (intr >= 0 || t.sigSusp !== undefined) cv[0] = BigInt.asUintN(64, BigInt(EINTR));
   const mask = t.sigSusp !== undefined ? t.sigSusp : t.sigmask || 0n;
   t.sigSusp = undefined;
   // SA_ONSTACK: the thread's sigaltstack (os/syscalls.mjs perThread), unless it runs on it already

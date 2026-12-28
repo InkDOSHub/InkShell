@@ -28,9 +28,9 @@ import {
   WIN_SIZE,
   XMM,
 } from '../cpu/consts.mjs?v=2';
-import { ENDS } from '../cpu/decode.mjs?v=6';
-import { getIns } from '../cpu/interp.mjs?v=14';
-import { lin } from '../cpu/machine.mjs?v=2';
+import { ENDS } from '../cpu/decode.mjs?v=7';
+import { getIns } from '../cpu/interp.mjs?v=15';
+import { lin } from '../cpu/machine.mjs?v=3';
 import { flagsFuncBody, tlbFuncBody } from './helpers.mjs?v=2';
 import { jitable, SIMD } from './ops.mjs?v=1';
 import { I32, I64, OP, section, sleb, str, uleb, vec } from './wasm.mjs?v=1';

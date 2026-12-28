@@ -4,9 +4,9 @@
 
 import { M64 } from '../cpu/consts.mjs?v=2';
 import { rflags } from '../cpu/flags.mjs?v=2';
-import { mget, mset } from '../cpu/interp.mjs?v=14';
-import { lin, page } from '../cpu/machine.mjs?v=2';
-import { fdSys } from './fdio.mjs?v=2';
+import { mget, mset } from '../cpu/interp.mjs?v=15';
+import { lin, page } from '../cpu/machine.mjs?v=3';
+import { fdSys } from './fdio.mjs?v=3';
 import {
   cstr,
   devRead,
@@ -21,7 +21,7 @@ import {
   STDIO_STAT,
   truncate,
   writeStat,
-} from './files.mjs?v=3';
+} from './files.mjs?v=4';
 import { sigCheck, sigreturn } from './signals.mjs?v=6';
 import { sigSys } from './sigsys.mjs?v=1';
 import { threadSys } from './threads.mjs?v=14';
@@ -65,8 +65,12 @@ export function doSyscall(m) {
   const c1 = m.threads ? m.threads.cur : null;
   if (c0 && c0 !== c1 && c0.wait) c0.wait.nr = nr;
   if (r !== 'ok') return r;
-  const intr = m.remote && c0 === c1 && q[0] === EINTR_U ? nr : 0;
-  if ((intr || m.sigF[0] || m.sigF[1]) && sigCheck(m, intr) === 'exit') return 'exit';
+  let intr = -1;
+  if (m.remote && m.remote.intr) {
+    m.remote.intr = false;
+    if (c0 === c1 && q[0] === EINTR_U) intr = nr;
+  }
+  if ((intr >= 0 || m.sigF[0] || m.sigF[1]) && sigCheck(m, intr) === 'exit') return 'exit';
   return r;
 }
 const EINTR_U = BigInt.asUintN(64, -4n);

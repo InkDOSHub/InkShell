@@ -4,8 +4,8 @@
 // Waiting for a signal: with one thread the Worker sleeps on the page's flag (m.sigF[0], remote.mjs sigWait) while the stub
 // waits for its next call (a signal wakes it, inkwasi.c get()); with green threads the thread is parked (blockOn) and the
 // others run. MIT, clean room: from the Linux man pages (sigsuspend(2), pause(2), rt_sigtimedwait(2), tgkill(2)).
-import { mget, mset } from '../cpu/interp.mjs?v=14';
-import { lin } from '../cpu/machine.mjs?v=2';
+import { mget, mset } from '../cpu/interp.mjs?v=15';
+import { lin } from '../cpu/machine.mjs?v=3';
 import { blockOn } from './threads.mjs?v=14';
 import {
   UNBLOCKABLE,
@@ -106,7 +106,7 @@ export function sigSys(m, nr, A, say) {
       const ok = takeable(m, t),
         r = waitFor(m, nr, () => !!pendingFor(m, t, ok), Infinity, say);
       if (r !== 0) return r;
-      const d = sigCheck(m, 0);
+      const d = sigCheck(m);
       if (d === 'ok') m.q[0] = BigInt.asUintN(64, -4n); // no handler after all (another thread took it): EINTR
       return d === 'exit' ? 'exit' : 'ok';
     }
@@ -143,7 +143,7 @@ export function sigSys(m, nr, A, say) {
       if (sigIgnored(m, sig) && !(to.sigmask & bit(sig))) return 0;
       queue(m, sig, infoOf(sig, -6, pid), to === m ? null : to); // SI_TKILL
       if (to !== t && to.wait && !(to.sigmask & bit(sig))) {
-        to.intrNr = to.wait.nr || 0;
+        to.intrNr = to.wait.nr ?? -1;
         to.wait = null;
         to.q[0] = BigInt.asUintN(64, -4n);
       }

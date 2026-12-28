@@ -166,16 +166,16 @@ for (const t of names)
         .join(' | ') +
       ' |',
   );
-// cost of one system call on each path: getppid (x86jit answers it alone) and fcntl (the kernel answers it)
+// cost of one system call on each path: getpid (x86jit answers it alone) and fcntl (the kernel answers it)
 console.log(
-  '\nns per call, mean of N calls (lower = better)\n| path | N | getppid | fcntl(F_GETFD) |\n|---|---|---|---|',
+  '\nns per call, mean of N calls (lower = better)\n| path | N | getpid | fcntl(F_GETFD) |\n|---|---|---|---|',
 );
 for (const [way, cmd] of ways) {
   const n = way === 'native' ? 200000 : 2000;
   let o;
   if (!cmd) o = execFileSync(path.resolve(BIN), ['callcost', String(n)], { encoding: 'utf8' });
   else o = await sh(cmd('callcost ' + n), 120000);
-  const m = o?.match(/CALLCOST n=\d+ getppid (\d+) ns fcntl (\d+) ns/);
+  const m = o?.match(/CALLCOST n=\d+ getpid (\d+) ns fcntl (\d+) ns/);
   console.log(`| ${way} | ${n} | ${m ? m[1] : '?'} | ${m ? m[2] : '?'} |`);
 }
 // X86-BRIDGE-UNIX: one round trip (write 1 byte, read it back) on a pipe and on an AF_UNIX socketpair
@@ -217,6 +217,32 @@ if (process.env.X86_BB && (!process.env.ONLY || process.env.ONLY === 'x86run')) 
     console.log(`${name.padEnd(32)} ${real.at(-1)[1]}`);
   }
 }
+// X86-BRIDGE-SIG: real programs on signals, the same busybox 1.35.0 x86-64 under x86run against the guest's own: ash `trap`
+// on a signal sent to itself, a TERM from a background child while ash sleeps (EINTR, then the trap), and `timeout`
+// (its child ended by SIGTERM: the status the parent's wait4 sees). Output lines without the time are compared.
+const sigReal = [];
+if (process.env.X86_BB && (!process.env.ONLY || process.env.ONLY === 'x86run')) {
+  const cmds = [
+    ['trap self', (B) => `${B} sh -c 'trap "echo GOT-USR1" USR1; kill -USR1 $$; echo after'`],
+    [
+      'trap while sleeping',
+      (B) => `${B} sh -c 'trap "echo GOT-TERM; exit 3" TERM; (sleep 1; kill -TERM $$) & while :; do sleep 0.2; done'; echo rc=$?`,
+    ],
+    ['timeout', (B) => `${B} timeout 1 ${B} sleep 5; echo rc=$?`],
+  ];
+  for (const [name, c] of cmds) {
+    const row = [name];
+    for (const B of ['busybox', 'x86run /tmp/busybox']) {
+      const t0 = Date.now(),
+        o = await sh(`(cd /tmp && ${c(B)}) 2>&1 | sed "s/^/SIG /"`, 60000);
+      const lines = [...(o || '').matchAll(/^SIG (.*)$/gm)].map((x) => x[1].trim()).filter((l) => !/END/.test(l));
+      row.push(lines.join(' / ') || 'none', Date.now() - t0);
+    }
+    sigReal.push(row);
+    console.log(`signals ${name.padEnd(20)} native: ${row[1]} (${row[2]} ms) | x86run: ${row[3]} (${row[4]} ms)`);
+  }
+}
+const sigRealOk = sigReal.every((r) => r[1] === r[3] && r[1] !== 'none');
 const realOk = real.length > 0 && real.every(([, l]) => l === real[0][1]) && /second-line/.test(real[0]?.[1] || '');
 // 4 GB wasm32 memories in Workers next to the booted guest: how many, and their RSS before/after touching 55 MB each
 const mem = [];
@@ -296,13 +322,17 @@ const native = nOk('native') === names.length;
 console.log(`browser: ${engine.name()} ${b.version()}`);
 if (real.length)
   console.log(`real program (busybox syslogd + logger over /dev/log): ${realOk ? 'OK' : 'FAIL'} ${real[0][1]}`);
+if (sigReal.length)
+  console.log(
+    `real program (busybox sh trap, timeout): ${sigRealOk ? 'OK' : 'FAIL'} ${sigReal.filter((r) => r[1] === r[3]).length}/${sigReal.length} same as native`,
+  );
 if (cost.x86run) console.log(`x86run round trip ns: pipe ${cost.x86run[0]}, socketpair ${cost.x86run[1]}`);
 const gateBad = gate.filter((t) => !res[t]?.x86run?.ok);
 if (gate.length)
   console.log(
     `gate (x86run): ${gate.length - gateBad.length}/${gate.length} OK${gateBad.length ? ' FAIL: ' + gateBad.join(' ') : ''}`,
   );
-const ok = native && !gateBad.length && (!gate.length || !process.env.X86_BB || realOk);
+const ok = native && !gateBad.length && (!gate.length || !process.env.X86_BB || (realOk && sigRealOk));
 console.log(
   `RESULT ${ok ? 'OK' : 'FAIL'} (OK = the native reference passed every test` +
     (gate.length

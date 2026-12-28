@@ -3,8 +3,8 @@
 // MIT, clean room: written from docs/X86-JIT-SPEC.md and the public Intel/AMD manuals.
 
 import { PIE_BIAS, STACK_TOP, XMM } from './consts.mjs?v=2';
-import { lin, page } from './machine.mjs?v=2';
-import { mmapAlloc } from '../os/syscalls.mjs?v=14';
+import { lin, page } from './machine.mjs?v=3';
+import { mmapAlloc } from '../os/syscalls.mjs?v=15';
 
 // ELF64 loader: static ET_EXEC, or PIE/dynamic (ET_DYN at PIE_BIAS, PT_INTERP: the interpreter's bytes in `interp`,
 // loaded below the stack like an mmap, X86-M4). Copies PT_LOAD, zeroes BSS, builds the stack (argv, envp, auxv; rsp 16-byte aligned).

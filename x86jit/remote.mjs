@@ -7,7 +7,7 @@
 // (a short read/write is legal; libc loops).
 //   m.remote = remoteBackend(sys, base, size, host)   with sys(nr, a, data, outLen) -> { r, out } (inkwasi-worker's sys1)
 //   host (X86-M5, optional): { forkOk() -> bool, fork(snapshot, pid) -> 0 or -errno } runs a forked child elsewhere
-import { lin, forkSnapshot } from './x86.mjs?v=23';
+import { lin, forkSnapshot } from './x86.mjs?v=24';
 import { sigConfig, th, UNBLOCKABLE } from './os/signals.mjs?v=6';
 import { blockOn } from './os/threads.mjs?v=14';
 
@@ -56,7 +56,12 @@ export function remoteBackend(sys, base, size, host = {}) {
     for (const [o, b] of parts) d.set(b, o);
     return { d, at };
   };
-  const call = (nr, a, d = null, outLen = 0) => sys(nr, a, d, outLen);
+  // X86-BRIDGE-SIG: remote.intr = a stub call gave EINTR (a caught signal cut it): os/syscalls.mjs then applies Linux's rules
+  const call = (nr, a, d = null, outLen = 0) => {
+    const rep = sys(nr, a, d, outLen);
+    if (rep.r === -4) remote.intr = true;
+    return rep;
+  };
   // a call with no pointers
   const plain = (nr, a) => call(nr, a).r;
   // one path in, nothing out: build the a[] with fn(pathPtr)
@@ -625,6 +630,7 @@ export function remoteBackend(sys, base, size, host = {}) {
           parts = [];
         let tot = 0;
         for (const [p, l] of v) {
+          if (!l) continue; // an empty entry (musl: an empty FILE buffer first) is skipped, not the end
           const k = Math.min(l, CH - tot);
           if (k <= 0) break;
           parts.push(bytesAt(m, p, k));

@@ -17,13 +17,13 @@ import {
   MASK,
   XMM,
 } from './consts.mjs?v=2';
-import { decode } from './decode.mjs?v=6';
+import { decode } from './decode.mjs?v=7';
 import { cond, rflags, setExpl, setFlags, szp } from './flags.mjs?v=2';
-import { lin } from './machine.mjs?v=2';
-import { sse } from './sse.mjs?v=14';
-import { fpstate } from './fpstate.mjs?v=12';
-import { x87 } from './x87.mjs?v=11';
-import { doSyscall } from '../os/syscalls.mjs?v=14';
+import { lin } from './machine.mjs?v=3';
+import { sse } from './sse.mjs?v=15';
+import { fpstate } from './fpstate.mjs?v=13';
+import { x87 } from './x87.mjs?v=12';
+import { doSyscall } from '../os/syscalls.mjs?v=15';
 
 // ---------------------------------------------------------------- interpreter
 const icache = new Map();

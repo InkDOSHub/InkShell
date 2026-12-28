@@ -5,23 +5,23 @@
 
 import { RNAMES } from './cpu/consts.mjs?v=2';
 import { rflags } from './cpu/flags.mjs?v=2';
-import { getIns, interpBlock } from './cpu/interp.mjs?v=14';
+import { getIns, interpBlock } from './cpu/interp.mjs?v=15';
 import { jitable, setM1Only } from './jit/ops.mjs?v=1';
-import { compileRegion, setCountJit } from './jit/region.mjs?v=14';
-import { doSyscall, sayErr } from './os/syscalls.mjs?v=14';
+import { compileRegion, setCountJit } from './jit/region.mjs?v=15';
+import { doSyscall, sayErr } from './os/syscalls.mjs?v=15';
 import { preempt } from './os/threads.mjs?v=14';
 import { sigCheck } from './os/signals.mjs?v=6';
-export { exportFiles } from './os/files.mjs?v=3';
-export { forkSnapshot, forkBytes, restoreFork } from './os/fork.mjs?v=3';
+export { exportFiles } from './os/files.mjs?v=4';
+export { forkSnapshot, forkBytes, restoreFork } from './os/fork.mjs?v=4';
 export { BASE } from './cpu/consts.mjs?v=2';
-export { makeMachine } from './cpu/machine.mjs?v=2';
-export { loadElf, elfInterp } from './cpu/elf.mjs?v=14';
-export { decode } from './cpu/decode.mjs?v=6';
-export { resetCaches, interpBlock } from './cpu/interp.mjs?v=14';
-export { doSyscall } from './os/syscalls.mjs?v=14';
+export { makeMachine } from './cpu/machine.mjs?v=3';
+export { loadElf, elfInterp } from './cpu/elf.mjs?v=15';
+export { decode } from './cpu/decode.mjs?v=7';
+export { resetCaches, interpBlock } from './cpu/interp.mjs?v=15';
+export { doSyscall } from './os/syscalls.mjs?v=15';
 export { rflags, flagsOf } from './cpu/flags.mjs?v=2';
 export { setM1Only, jitable } from './jit/ops.mjs?v=1';
-export { PROF_AT, PROF_N, jitProfile, JCOUNT, setCountJit, compileRegion } from './jit/region.mjs?v=14';
+export { PROF_AT, PROF_N, jitProfile, JCOUNT, setCountJit, compileRegion } from './jit/region.mjs?v=15';
 
 // ---------------------------------------------------------------- driver
 // mode: 'interp' | 'jit'. When a block is entered HOT times, the not-yet-compiled blocks seen at least twice
@@ -115,8 +115,12 @@ export function run(
       if (reason === 2) {
         q[16] = region.order[Number(q[16])];
         if (m.threads && preempt(m, (t) => sayErr(m, t)) === 'exit') break; // X86-THREADS: a spinning thread yields
-        if ((m.sigF[0] | m.sigF[1]) !== 0 && sigCheck(m) === 'exit') break; // X86-BRIDGE-SIG: a signal while computing
-      } else if (reason === 1 && doSyscall(m) === 'exit') break;
+      } else if (reason === 1) {
+        if (doSyscall(m) === 'exit') break;
+        continue;
+      }
+      // X86-BRIDGE-SIG: a signal while computing, at a region exit (budget exits included: reason 2, and 0 on a loop's back edge)
+      if ((m.sigF[0] | m.sigF[1]) !== 0 && sigCheck(m) === 'exit') break;
       continue;
     }
     if (mode === 'jit') {

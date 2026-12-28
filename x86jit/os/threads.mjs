@@ -4,9 +4,9 @@
 // MIT, clean room: written from the Linux man pages clone(2), futex(2), set_tid_address(2) and pthreads(7).
 
 import { XMM } from '../cpu/consts.mjs?v=2';
-import { X87, X87_SIZE } from '../cpu/x87.mjs?v=11';
-import { lin } from '../cpu/machine.mjs?v=2';
-import { MXCSR } from '../cpu/fpstate.mjs?v=12';
+import { X87, X87_SIZE } from '../cpu/x87.mjs?v=12';
+import { lin } from '../cpu/machine.mjs?v=3';
+import { MXCSR } from '../cpu/fpstate.mjs?v=13';
 import { gather } from './signals.mjs?v=6';
 
 const ENOSYS = -38,
@@ -49,7 +49,7 @@ const load = (m, t) => {
   m.u8.set(t.xmm, XMM);
   m.dv.setUint32(MXCSR, t.mx, true);
   m.u8.set(t.x87, X87);
-  if ((t.sigq && t.sigq.length) || (m.sigq && m.sigq.length) || t.intrNr) m.sigF[1] = 1; // X86-BRIDGE-SIG: look at its signals
+  if ((t.sigq && t.sigq.length) || (m.sigq && m.sigq.length) || t.intrNr >= 0) m.sigF[1] = 1; // X86-BRIDGE-SIG: look at its signals
 };
 const newThread = (tid) => ({
   tid,
@@ -73,7 +73,7 @@ function table(m) {
     main.ctid = m.tidAddr || 0n;
     main.sigmask = m.sigmask || 0n;
     main.sigSaved = m.sigSaved || [];
-    main.intrNr = m.intrNr || 0;
+    main.intrNr = m.intrNr ?? -1;
     m.threads = { all: [main], cur: main, next: m.pid ? 4194305 : 1001, sliceAt: performance.now() };
   }
   return m.threads;
