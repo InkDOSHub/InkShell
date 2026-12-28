@@ -214,10 +214,11 @@ Wine only.**
 
 **Decision record (28/12/2026).** Owner question: is it worth running Wine's own code as WebAssembly and leaving x86jit
 only for the game's x86-64 code, instead of running all of an unchanged Alpine x86-64 Wine on x86jit? Conclusion:
-**keep A** (today's plan). B is not proven superior: its full form has a hard blocker (no compiler makes Windows-ABI
-WebAssembly), and its feasible form (only Wine's Unix side in wasm) keeps most of A's problems and saves little game
-time. Step 1 (two-segment layout, run-node, off by default) is unaffected. Pending owner decision: none needed now;
-the cheap later checks at the end are optional. No experiment was rerun: the numbers below come from sections 1–8,
+**keep A** (today's plan). B is not proven superior: its full form is blocked with the tools and architecture evaluated (no existing compiler
+makes Windows-ABI WebAssembly; an own compiler, ABI extensions or explicit conversions could in principle get around
+parts of it, but none is demonstrated and none would clearly pay for itself), and its feasible form (only Wine's Unix side in wasm) keeps most of A's problems and saves little game
+time. Step 1 (two-segment layout, run-node, off by default) is unaffected. **Closed (owner 28/12): do not reopen A vs
+B without new evidence.** The later checks at the end are NOT to be opened now (owner 28/12). No experiment was rerun: the numbers below come from sections 1–8,
 X86-WINE (#1046), PROTON-AUDIT and ARCHITECTURE, plus the public sources listed at the end.
 
 Labels as above, plus [web] = a public source, cited; [clang] = one command in this container (clang 18.1.3);
@@ -276,15 +277,18 @@ matches the x64 layout is not documented [web], so it is a claim, not evidence.
 - Estimate: all effort sizes; the share of a game's CPU time in Wine's own code (small for D3D games, except
   DXVK/wined3d, which are PE code); B2's start-up gain.
 
-**Conclusion.** Keep **A**. B2 has a hard blocker: x86-64 games share 64-bit, LLP64 structures and call Wine's PE DLLs
-directly, and no compiler targets Windows-ABI WebAssembly (clang has no such triple; wasm32 pointers are 4 bytes).
+**Conclusion.** Keep **A**. B2 is blocked with the tools and architecture evaluated: x86-64 games share 64-bit, LLP64
+structures and call Wine's PE DLLs directly, and no existing compiler targets Windows-ABI WebAssembly (clang has no
+such triple; wasm32 pointers are 4 bytes; wasm64 `long` is 8 bytes). This is not a proof that no implementation could
+ever do it: an own compiler, ABI extensions or explicit conversions might, at a cost nobody has shown to be worth it.
 B1 is buildable in principle (it is Hangover's split), but it keeps every hard part of A (fork/exec, wineserver
 sockets with fd passing, signals, threads, one shared address space with x86jit, memory on the iPhone). It adds a
 Wine fork we would maintain, and it saves little game time, because the game and the D3D translation stay x86 code.
 B's real gain is Wine's start-up and UI-heavy programs. That gain needs B2, which needs the missing compiler. Neither B
 is proven superior.
 
-**Cheap later checks (not to be done now; each under an hour, no code in the repo):**
+**Later checks (owner 28/12: do not open now).** Check 1 only if new evidence shows gex solves the 64-bit Windows data
+layout in wasm; check 2 only once a game runs on path A (before that it would measure no real workload):
 
 1. Read gex's Wine sources (AGPL, read only, nothing copied into the repo) to see how it handles 64-bit PE pointers
    with a wasm32 Unix side. If it solved LLP64 in wasm, B2's blocker becomes effort, not impossibility.
