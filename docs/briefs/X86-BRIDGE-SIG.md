@@ -88,6 +88,19 @@ script). Ctrl-C reaches both (same process group). Fix later: x86run as a native
 real execve for a native program in the WebAssembly sh. The gated `timeout` row runs the x86 child through the stub itself,
 which is what x86run ends in.
 
+Cost of the safe-point check, paired on the same CI runner (the main measure). Scratch branch
+`claude/x86-bridge-sig-ab-1798440000` (not for merge), run 52293710513: one job per browser (AMD EPYC 9V45, 4 cores)
+checks out #1059 head f560c72 (A) next to this PR's head 88e7a5d (B, code as f063370), boots the page from each in turn
+(A B B A A B B A) and runs `x86run /tmp/7zzs b 1 -mmt1 -md18` twice per boot. Tot rating, higher = better:
+
+| browser | A = #1059 (8 runs) | B = this PR (8 runs) | B / A mean | B / A per pair (boot means) |
+| --- | --- | --- | --- | --- |
+| [CI-Chromium] | mean 2200, median 2181, sd 63 (2173 2196 2135 2188 2140 2173 2282 2309) | mean 2194, median 2178, sd 47 (2238 2176 2131 2179 2150 2177 2231 2267) | 0.997 | 1.010 0.997 1.003 0.980 |
+| [CI-WebKit] | mean 1935, median 1941, sd 26 (1917 1955 1957 1888 1935 1919 1946 1966) | mean 1943, median 1944, sd 57 (1933 2033 1943 1921 1945 1835 1948 1988) | 1.004 | 1.024 1.005 0.981 1.006 |
+
+No cost beyond the paired noise: -0.3 % [CI-Chromium] and +0.4 % [CI-WebKit], with pairs spread ±2 %. The -6 % / -3 %
+below came from different runners. Nothing was changed after this measure.
+
 Cost of the safe-point check (7zzs 25.01 `b 1 -mmt1 -md18` Tot rating, higher = better). [node] paired runs on the same
 container, before (#1059 head) and after alternating, 5 pairs per set, single shared host:
 
