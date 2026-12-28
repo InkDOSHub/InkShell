@@ -2,10 +2,11 @@
 // Next: cpu/interp.mjs calls sse(); jit/ops.mjs SIMD lists the packed ops the JIT does with wasm SIMD instead.
 // MIT, clean room: written from docs/X86-JIT-SPEC.md and the public Intel/AMD manuals.
 
-import { MASK, XMM } from './consts.mjs?v=2';
-import { setExpl } from './flags.mjs?v=2';
-import { iAddr, iRead, iWrite, mset, sx, xget, xset } from './interp.mjs?v=18';
-import { lin } from './machine.mjs?v=4';
+import { MASK, XMM } from './consts.mjs?v=3';
+import { setExpl } from './flags.mjs?v=3';
+import { iAddr, iRead, iWrite, mset, sx, xget, xset } from './interp.mjs?v=19';
+import { lin } from './machine.mjs?v=5';
+import { ssex } from './ssex.mjs?v=5';
 
 // SSE2 integer ops on 16-byte lanes.
 export function sse(m, I) {
@@ -225,90 +226,8 @@ function sse3(m, I) {
       return;
     }
     default:
-      return sse4(m, I);
+      return ssex(m, I);
   }
-}
-// X86-WINE-NEXT: pextrw, pinsrw, packed conversions and packed float math
-function sse4(m, I) {
-  switch (I.op) {
-    case 'pextrw': {
-      const v = xget(m, I.s),
-        k = Number(I.s2.v & 7n) * 2;
-      iWrite(m, I.d, 4, BigInt(v[k] | (v[k + 1] << 8)));
-      return;
-    }
-    case 'pinsrw': {
-      const v = xget(m, I.d),
-        k = Number(I.s2.v & 7n) * 2,
-        x = Number(iRead(m, I.s, 2) & 0xffffn);
-      v[k] = x & 255;
-      v[k + 1] = x >> 8;
-      xset(m, I.d, v);
-      return;
-    }
-    case 'cvtp': {
-      // packed: int32 <-> float, float <-> double; a float out of int32 range or NaN gives 0x80000000 (as cvtf2si)
-      const s = new DataView(xget(m, I.s).buffer),
-        o = new DataView(new ArrayBuffer(16)),
-        i32 = (f) => (Number.isFinite(f) && f < 2 ** 31 && f >= -(2 ** 31) ? f | 0 : -0x80000000);
-      const cv = I.cv;
-      if (cv === 'dq2ps') for (let i = 0; i < 4; i++) o.setFloat32(i * 4, s.getInt32(i * 4, true), true);
-      else if (cv === 'ps2dq' || cv === 'tps2dq')
-        for (let i = 0; i < 4; i++) {
-          const f = s.getFloat32(i * 4, true);
-          o.setInt32(i * 4, i32(cv === 'tps2dq' ? Math.trunc(f) : roundEven(f)), true);
-        }
-      else if (cv === 'ps2pd') for (let i = 0; i < 2; i++) o.setFloat64(i * 8, s.getFloat32(i * 4, true), true);
-      else if (cv === 'pd2ps') for (let i = 0; i < 2; i++) o.setFloat32(i * 4, s.getFloat64(i * 8, true), true);
-      else if (cv === 'dq2pd') for (let i = 0; i < 2; i++) o.setFloat64(i * 8, s.getInt32(i * 4, true), true);
-      else
-        for (let i = 0; i < 2; i++) {
-          const f = s.getFloat64(i * 8, true);
-          o.setInt32(i * 4, i32(cv === 'tpd2dq' ? Math.trunc(f) : roundEven(f)), true);
-        }
-      xset(m, I.d, new Uint8Array(o.buffer));
-      return;
-    }
-    case 'fpp':
-      return xset(m, I.d, packedFp(xget(m, I.d), xget(m, I.s), I.sop, I.sz));
-    default:
-      throw new Error(`no interpreter for ${I.op} at 0x${I.rip.toString(16)}`);
-  }
-}
-// X86-WINE-NEXT: addps/pd ... sqrtps/pd lane by lane with the SSE NaN rules: a NaN operand comes out quieted (the first
-// one when both are), min/max give the second operand when either is NaN (or both are zero), an invalid result
-// (inf - inf, 0 / 0, sqrt of a negative) is the default NaN (sign set). float32 math in doubles, then rounded once: exact.
-function packedFp(av, bv, op, sz) {
-  const a = new DataView(av.buffer),
-    b = new DataView(bv.buffer),
-    o = new DataView(new ArrayBuffer(16)),
-    f4 = sz === 4,
-    get = (v, i) => (f4 ? v.getFloat32(i, true) : v.getFloat64(i, true)),
-    nan = (v, i) => (f4 ? (v.getUint32(i, true) & 0x7fffffff) > 0x7f800000 : Number.isNaN(v.getFloat64(i, true))),
-    copy = (v, i, quiet) => {
-      if (f4) o.setUint32(i, v.getUint32(i, true) | (quiet ? 0x400000 : 0), true);
-      else o.setBigUint64(i, v.getBigUint64(i, true) | (quiet ? 1n << 51n : 0n), true);
-    };
-  for (let i = 0; i < 16; i += sz) {
-    const x = get(a, i),
-      y = get(b, i);
-    if (op === 'min' || op === 'max') {
-      if (nan(a, i) || nan(b, i) || (x === 0 && y === 0) || !(op === 'min' ? x < y : x > y)) copy(b, i, false);
-      else copy(a, i, false);
-      continue;
-    }
-    if (op !== 'sqrt' && nan(a, i)) copy(a, i, true);
-    else if (nan(b, i)) copy(b, i, true);
-    else {
-      const r = { add: x + y, sub: x - y, mul: x * y, div: x / y, sqrt: Math.sqrt(y) }[op];
-      if (Number.isNaN(r)) {
-        if (f4) o.setUint32(i, 0xffc00000, true);
-        else o.setBigUint64(i, 0xfff8000000000000n, true);
-      } else if (f4) o.setFloat32(i, r, true);
-      else o.setFloat64(i, r, true);
-    }
-  }
-  return new Uint8Array(o.buffer);
 }
 function fget(m, o, sz) {
   const v =

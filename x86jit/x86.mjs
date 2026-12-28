@@ -24,12 +24,12 @@ export {
   K_SBB,
   K_MUL,
   RNAMES,
-} from './cpu/consts.mjs?v=2';
-export { makeMachine, lin } from './cpu/machine.mjs?v=4';
-export { elfInterp, loadElf } from './cpu/elf.mjs?v=18';
-export { decode, ENDS } from './cpu/decode.mjs?v=10';
-export { flagsOf, rflags, cond } from './cpu/flags.mjs?v=2';
-export { getIns, resetCaches, iAddr, interpBlock } from './cpu/interp.mjs?v=18';
-export { exportFiles } from './os/files.mjs?v=6';
-export { forkSnapshot, forkBytes, restoreFork } from './os/fork.mjs?v=7';
-export { doSyscall } from './os/syscalls.mjs?v=18';
+} from './cpu/consts.mjs?v=3';
+export { makeMachine, lin } from './cpu/machine.mjs?v=5';
+export { elfInterp, loadElf } from './cpu/elf.mjs?v=19';
+export { decode, ENDS } from './cpu/decode.mjs?v=11';
+export { flagsOf, rflags, cond } from './cpu/flags.mjs?v=3';
+export { getIns, resetCaches, iAddr, interpBlock } from './cpu/interp.mjs?v=19';
+export { exportFiles } from './os/files.mjs?v=7';
+export { forkSnapshot, forkBytes, restoreFork } from './os/fork.mjs?v=8';
+export { doSyscall } from './os/syscalls.mjs?v=19';
