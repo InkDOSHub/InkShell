@@ -131,7 +131,8 @@ const ways = [
   // in WINE_TESTS (comma list; default all); WINE_GATE = those that must be OK in it
   ...(process.env.WINE ? [['x86wine', (t) => `cd /tmp && X86_MEM=wine timeout 60 x86run /tmp/procipc-x86 ${t}`]] : []),
 ].filter(
-  ([w]) => !process.env.ONLY || w === 'native' || w === process.env.ONLY || (w === 'x86wine' && process.env.ONLY === 'x86run'),
+  ([w]) =>
+    !process.env.ONLY || w === 'native' || w === process.env.ONLY || (w === 'x86wine' && process.env.ONLY === 'x86run'),
 );
 const wineTests = (process.env.WINE_TESTS || '').split(',').filter(Boolean),
   wineGate = (process.env.WINE_GATE || '').split(',').filter(Boolean);

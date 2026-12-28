@@ -247,101 +247,7 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
       c.push(OP.end);
       return 0;
     }
-    // X86-WINE-MEM2 (cpu/mem2.mjs, X86_MEM=wine only): area L first (one subtract + compare, as the flat check), then
-    // area H (a second subtract + compare and an add); any other address traps like the flat check. The flat layout
-    // never comes here, so its modules stay byte-identical.
-    if (!tlbMode && m.mem2) {
-      const lay = m.mem2;
-      // X86-BRIDGE-SHM (os/shm.mjs): with a shared map, the fast windows end below the lowest one in area L and start
-      // above the highest one in area H (same check, other constants); any other address calls shAcc (import 0, which
-      // the Wine layout never uses for the TLB). Without one: the constants and code of before, byte for byte.
-      const shm = !!(m.shm && m.shm.maps.length),
-        fL = shm ? lay.fastL : lay.lEnd,
-        fH = shm ? lay.fastH : lay.hBase;
-      const t = t64();
-      i64(BASE);
-      c.push(OP.i64sub);
-      s(t);
-      g(t);
-      i64(fL - BASE - 16n);
-      c.push(OP.i64ltu, OP.if, I32);
-      g(t);
-      c.push(OP.wrap);
-      c.push(OP.else);
-      g(t);
-      i64(fH - BASE);
-      c.push(OP.i64sub);
-      s(t);
-      g(t);
-      i64(lay.end - fH - 16n);
-      if (!shm) {
-        c.push(OP.i64geu, OP.if, 0x40, OP.unreachable, OP.end);
-        g(t);
-        c.push(OP.wrap);
-        i32(lay.hDelta);
-        c.push(OP.i32add);
-      } else {
-        c.push(OP.i64ltu, OP.if, I32);
-        g(t);
-        c.push(OP.wrap);
-        i32((lay.hDelta + Number(fH - lay.hBase)) | 0);
-        c.push(OP.i32add);
-        c.push(OP.else);
-        // outside the windows: the guest address again; in a shared map (each one's bounds are constants here, as
-        // any change of the maps recompiles) or up to 16 bytes below it: shAcc; else the program's own memory, inline
-        g(t);
-        i64(fH);
-        c.push(OP.i64add);
-        s(t);
-        c.push(OP.block, I32);
-        const sw = (lay.scr - WIN) | 0;
-        for (const r of m.shm.maps) {
-          g(t);
-          i64(r.lo - 16n);
-          c.push(OP.i64sub);
-          i64(r.hi - r.lo + 16n);
-          c.push(OP.i64ltu, OP.if, 0x40);
-          // the access's width and kind at scratch + 24, a store's value at the scratch, then shAcc(guest address)
-          i32(sw);
-          i32(w | (acc && acc.st ? 256 : 0));
-          c.push(0x36, 2);
-          uleb(c, WIN + 24);
-          if (acc && acc.st) {
-            i32(sw);
-            g(acc.val);
-            if (acc.v) {
-              simd(0x0b);
-              c.push(0);
-            } else st(w);
-            uleb(c, WIN);
-          }
-          g(t);
-          c.push(OP.call, 0, OP.br, 1, OP.end);
-        }
-        g(t);
-        i64(BASE);
-        c.push(OP.i64sub);
-        s(t);
-        g(t);
-        i64(lay.lSize - 16n);
-        c.push(OP.i64ltu, OP.if, I32);
-        g(t);
-        c.push(OP.wrap, OP.else);
-        g(t);
-        i64(lay.hBase - BASE);
-        c.push(OP.i64sub);
-        s(t);
-        g(t);
-        i64(lay.hSize - 16n);
-        c.push(OP.i64geu, OP.if, 0x40, OP.unreachable, OP.end);
-        g(t);
-        c.push(OP.wrap);
-        i32(lay.hDelta);
-        c.push(OP.i32add, OP.end, OP.end, OP.end);
-      }
-      c.push(OP.end);
-      return WIN;
-    }
+    if (!tlbMode && m.mem2) return wineLinear({ m, c, g, s, i64, i32, t64, st, simd }, w, acc);
     if (!tlbMode) {
       const t = t64();
       i64(BASE);
@@ -1803,6 +1709,111 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
   };
   emitExit(); // exit block, then store regs, rip, flags and return the reason
   return finishRegion(m, c, temps64, temps32, tempsV, pending, index, starts, RUN);
+}
+
+function wineLinear(E, w, acc) {
+  const { m, c, g, s, i64, i32, t64 } = E;
+  // X86-WINE-MEM2 (cpu/mem2.mjs, X86_MEM=wine only): area L first (one subtract + compare, as the flat check), then
+  // area H (a second subtract + compare and an add); any other address traps like the flat check. The flat layout
+  // never comes here, so its modules stay byte-identical.
+  const lay = m.mem2;
+  // X86-BRIDGE-SHM (os/shm.mjs): with a shared map, the fast windows end below the lowest one in area L and start
+  // above the highest one in area H (same check, other constants); any other address calls shAcc (import 0, which
+  // the Wine layout never uses for the TLB). Without one: the constants and code of before, byte for byte.
+  const shm = !!(m.shm && m.shm.maps.length),
+    fL = shm ? lay.fastL : lay.lEnd,
+    fH = shm ? lay.fastH : lay.hBase;
+  const t = t64();
+  i64(BASE);
+  c.push(OP.i64sub);
+  s(t);
+  g(t);
+  i64(fL - BASE - 16n);
+  c.push(OP.i64ltu, OP.if, I32);
+  g(t);
+  c.push(OP.wrap);
+  c.push(OP.else);
+  g(t);
+  i64(fH - BASE);
+  c.push(OP.i64sub);
+  s(t);
+  g(t);
+  i64(lay.end - fH - 16n);
+  if (!shm) {
+    c.push(OP.i64geu, OP.if, 0x40, OP.unreachable, OP.end);
+    g(t);
+    c.push(OP.wrap);
+    i32(lay.hDelta);
+    c.push(OP.i32add);
+  } else {
+    c.push(OP.i64ltu, OP.if, I32);
+    g(t);
+    c.push(OP.wrap);
+    i32((lay.hDelta + Number(fH - lay.hBase)) | 0);
+    c.push(OP.i32add);
+    c.push(OP.else);
+    shmSlow(E, w, acc, t, fH);
+  }
+  c.push(OP.end);
+  return WIN;
+}
+
+// X86-BRIDGE-SHM: the part of wineLinear outside the fast windows (guest address - fH in t): a shared byte calls shAcc,
+// the rest is translated inline. Leaves the access's i32 address (linear - WIN) on the stack.
+function shmSlow(E, w, acc, t, fH) {
+  const { m, c, g, s, i64, i32, st, simd } = E,
+    lay = m.mem2;
+  // outside the windows: the guest address again; in a shared map (each one's bounds are constants here, as
+  // any change of the maps recompiles) or up to 16 bytes below it: shAcc; else the program's own memory, inline
+  g(t);
+  i64(fH);
+  c.push(OP.i64add);
+  s(t);
+  c.push(OP.block, I32);
+  const sw = (lay.scr - WIN) | 0;
+  for (const r of m.shm.maps) {
+    g(t);
+    i64(r.lo - 16n);
+    c.push(OP.i64sub);
+    i64(r.hi - r.lo + 16n);
+    c.push(OP.i64ltu, OP.if, 0x40);
+    // the access's width and kind at scratch + 24, a store's value at the scratch, then shAcc(guest address)
+    i32(sw);
+    i32(w | (acc && acc.st ? 256 : 0));
+    c.push(0x36, 2);
+    uleb(c, WIN + 24);
+    if (acc && acc.st) {
+      i32(sw);
+      g(acc.val);
+      if (acc.v) {
+        simd(0x0b);
+        c.push(0);
+      } else st(w);
+      uleb(c, WIN);
+    }
+    g(t);
+    c.push(OP.call, 0, OP.br, 1, OP.end);
+  }
+  g(t);
+  i64(BASE);
+  c.push(OP.i64sub);
+  s(t);
+  g(t);
+  i64(lay.lSize - 16n);
+  c.push(OP.i64ltu, OP.if, I32);
+  g(t);
+  c.push(OP.wrap, OP.else);
+  g(t);
+  i64(lay.hBase - BASE);
+  c.push(OP.i64sub);
+  s(t);
+  g(t);
+  i64(lay.hSize - 16n);
+  c.push(OP.i64geu, OP.if, 0x40, OP.unreachable, OP.end);
+  g(t);
+  c.push(OP.wrap);
+  i32(lay.hDelta);
+  c.push(OP.i32add, OP.end, OP.end, OP.end);
 }
 
 // Allocate the temps, then wrap the run body with the flags and TLB helpers into a wasm module and instantiate it.

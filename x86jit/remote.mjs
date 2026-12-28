@@ -661,12 +661,11 @@ export function remoteBackend(sys, base, size, host = {}) {
     }
     const r4 = spawnCall(m, nr, A);
     if (r4 !== undefined) return r4;
+    if (m.shm && (nr === 0 || nr === 17 || nr === 19)) shmFlushFd(m, fd); // X86-BRIDGE-SHM: the kernel answers what the maps hold
     switch (nr) {
       case 0:
-        if (m.shm) shmFlushFd(m, fd); // X86-BRIDGE-SHM: the kernel answers what the shared maps hold
         return readInto(m, 0, fd, A[1], a[2], 0);
       case 17:
-        if (m.shm) shmFlushFd(m, fd);
         return readInto(m, 17, fd, A[1], a[2], a[3]);
       case 1:
         return writeFrom(m, 1, fd, A[1], a[2], 0);
@@ -674,7 +673,6 @@ export function remoteBackend(sys, base, size, host = {}) {
         return writeFrom(m, 18, fd, A[1], a[2], a[3]);
       case 19: {
         // readv: one read, then spread over the vectors
-        if (m.shm) shmFlushFd(m, fd);
         const v = iov(m, A[1], a[2]),
           tot = v.reduce((s, x) => s + x[1], 0),
           c = Math.min(tot, CH);
@@ -718,8 +716,7 @@ export function remoteBackend(sys, base, size, host = {}) {
         return call(257, [fd, at[0], a[2], a[3]], d).r;
       } // openat
       case 3:
-        remote.forget(fd);
-        return plain(3, [fd]);
+        return (remote.forget(fd), plain(3, [fd]));
       case 8:
         return plain(8, [fd, a[1], a[2]]);
       case 5: {
@@ -778,7 +775,12 @@ export function remoteBackend(sys, base, size, host = {}) {
       const o = { r: rep.r };
       if (rep.r === 0 && rep.out) {
         const v = new DataView(rep.out.buffer, rep.out.byteOffset, 144);
-        Object.assign(o, { dev: v.getBigUint64(0, true), ino: v.getBigUint64(8, true), mode: v.getUint32(24, true), size: Number(v.getBigInt64(48, true)) });
+        Object.assign(o, {
+          dev: v.getBigUint64(0, true),
+          ino: v.getBigUint64(8, true),
+          mode: v.getUint32(24, true),
+          size: Number(v.getBigInt64(48, true)),
+        });
       }
       if (cached) stCache.set(fd, o);
       return o;

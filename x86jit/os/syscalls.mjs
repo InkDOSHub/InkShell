@@ -464,7 +464,8 @@ function sysBody4(m, nr, a0, a1, a2, a3, ret, fd) {
       // X86-BRIDGE-SHM (Wine mode with the page's pool only): MAP_SHARED goes to the pool (os/shm.mjs); null = a read-only
       // map of a file no process maps shared: the private copy below, as before
       if (m.shm) {
-        const r = (flags & 3) === 1 ? shmMap(m, at, len, Number(a2), flags, mfd, off) : (shmUnmap(m, at, at + page(len)), null);
+        const r =
+          (flags & 3) === 1 ? shmMap(m, at, len, Number(a2), flags, mfd, off) : (shmUnmap(m, at, at + page(len)), null);
         if (typeof r === 'number') {
           if (r < 0) mapDel(m, at, at + page(len));
           return ret(r < 0 ? r : at);

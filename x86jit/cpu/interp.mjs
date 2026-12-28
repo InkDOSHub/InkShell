@@ -53,7 +53,13 @@ const shRead = (m, a, w) => {
   const b = shGet(m, a, w);
   if (!b) return null;
   const d = new DataView(b.buffer);
-  return w === 8 ? d.getBigUint64(0, true) : w === 4 ? BigInt(d.getUint32(0, true)) : w === 2 ? BigInt(d.getUint16(0, true)) : BigInt(b[0]);
+  return w === 8
+    ? d.getBigUint64(0, true)
+    : w === 4
+      ? BigInt(d.getUint32(0, true))
+      : w === 2
+        ? BigInt(d.getUint16(0, true))
+        : BigInt(b[0]);
 };
 const shWrite = (m, a, w, v) => {
   const b = new Uint8Array(w);

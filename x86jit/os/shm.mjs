@@ -91,8 +91,14 @@ const freeEntry = (p) => {
 function findOrMake(p, kind, k1, k2, k3, k4, need, fill) {
   for (let id = 0; id < NOBJ; id++) {
     const e = E(id);
-    if (p.i32[e] === 1 && p.i32[e + 6] === kind && p.i32[e + 8] === k1 && p.i32[e + 9] === k2 && p.i32[e + 10] === k3 && p.i32[e + 11] === k4)
-    {
+    if (
+      p.i32[e] === 1 &&
+      p.i32[e + 6] === kind &&
+      p.i32[e + 8] === k1 &&
+      p.i32[e + 9] === k2 &&
+      p.i32[e + 10] === k3 &&
+      p.i32[e + 11] === k4
+    ) {
       if (!grow(p, id, need)) return -12;
       p.i32[e + 1]++;
       return id;
@@ -160,10 +166,17 @@ export function shmMap(m, at, len, prot, flags, fd, off) {
     const st = io.fstat(fd);
     if (st.r < 0) return st.r;
     if ((st.mode & 0o170000) !== 0o100000) return -19; // a shared map of a device or pipe: ENODEV, as before
-    const k = [Number(st.dev & 0xffffffffn) | 0, Number(st.dev >> 32n) | 0, Number(st.ino & 0xffffffffn) | 0, Number(st.ino >> 32n) | 0];
+    const k = [
+      Number(st.dev & 0xffffffffn) | 0,
+      Number(st.dev >> 32n) | 0,
+      Number(st.ino & 0xffffffffn) | 0,
+      Number(st.ino >> 32n) | 0,
+    ];
     if (!(prot & 2) && !has(p, k)) return null;
+    let fresh = false;
     lock(p);
     id = findOrMake(p, 1, ...k, Math.max(off + n, st.size), (u8, o, c) => {
+      fresh = true;
       for (let d = 0; d < Math.min(c, st.size); ) {
         const b = io.pread(fd, d, Math.min(c, st.size) - d);
         if (!(b instanceof Uint8Array) || !b.length) break;
@@ -174,7 +187,7 @@ export function shmMap(m, at, len, prot, flags, fd, off) {
     if (id >= 0) {
       const e = E(id);
       // the file grew since the object was made (ftruncate before this map): its new part is read now
-      if (st.size > p.i32[e + 4]) {
+      if (!fresh && st.size > p.i32[e + 4]) {
         const o = p.i32[e + 2];
         for (let d = p.i32[e + 4]; d < st.size; ) {
           const b = io.pread(fd, d, st.size - d);
@@ -206,7 +219,14 @@ export function shmMap(m, at, len, prot, flags, fd, off) {
 const has = (p, k) => {
   for (let id = 0; id < NOBJ; id++) {
     const e = E(id);
-    if (p.i32[e] === 1 && p.i32[e + 6] === 1 && p.i32[e + 8] === k[0] && p.i32[e + 9] === k[1] && p.i32[e + 10] === k[2] && p.i32[e + 11] === k[3])
+    if (
+      p.i32[e] === 1 &&
+      p.i32[e + 6] === 1 &&
+      p.i32[e + 8] === k[0] &&
+      p.i32[e + 9] === k[1] &&
+      p.i32[e + 10] === k[2] &&
+      p.i32[e + 11] === k[3]
+    )
       return true;
   }
   return false;
@@ -298,11 +318,24 @@ export function shmFlushFd(m, fd) {
   const st = io.fstat(fd, true);
   if (st.r < 0 || (st.mode & 0o170000) !== 0o100000) return;
   const p = s.p,
-    k = [Number(st.dev & 0xffffffffn) | 0, Number(st.dev >> 32n) | 0, Number(st.ino & 0xffffffffn) | 0, Number(st.ino >> 32n) | 0];
+    k = [
+      Number(st.dev & 0xffffffffn) | 0,
+      Number(st.dev >> 32n) | 0,
+      Number(st.ino & 0xffffffffn) | 0,
+      Number(st.ino >> 32n) | 0,
+    ];
   lock(p);
   for (let id = 0; id < NOBJ; id++) {
     const e = E(id);
-    if (p.i32[e] === 1 && p.i32[e + 6] === 1 && p.i32[e + 5] && p.i32[e + 8] === k[0] && p.i32[e + 9] === k[1] && p.i32[e + 10] === k[2] && p.i32[e + 11] === k[3]) {
+    if (
+      p.i32[e] === 1 &&
+      p.i32[e + 6] === 1 &&
+      p.i32[e + 5] &&
+      p.i32[e + 8] === k[0] &&
+      p.i32[e + 9] === k[1] &&
+      p.i32[e + 10] === k[2] &&
+      p.i32[e + 11] === k[3]
+    ) {
       p.i32[e + 5] = 0;
       writeBack(p, id, io, fd);
     }
