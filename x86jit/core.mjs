@@ -38,15 +38,17 @@ export { PROF_AT, PROF_N, jitProfile, JCOUNT, setCountJit, compileRegion } from 
 //   128 KB   964 MB     ~650 MB   ~930         ~1800
 // 192 KB keeps most of the memory gain for ~5% of 7-Zip compression. Plain regions (MAXB blocks) stay under ~115 KB.
 export const MERGE_BYTES = 192 << 10;
-// X86-WARMUP: entries before a block is compiled (run's `hot`). Switch: HOT in run-node's environment, X86_HOT in the
-// guest environment of an x86 program on the page (x86-worker.js). Measured 28/12 (docs/briefs/X86-SWEEP.md "Warm-up"):
-// 10 makes python3 start-up ~9% and json/re/hashlib ~16% faster [Node] but the 7zzs rating ~3% lower in both CI
-// browsers (3 paired runs each); 20 and 30 move the rating -2..+2% by browser. So 50 stays the default.
+// X86-WARMUP: entries before a block is compiled. Switch: HOT in run-node's environment, X86_HOT in the guest environment
+// of an x86 program on the page (x86-worker.js). Measured 28/12 (docs/briefs/X86-SWEEP.md "Warm-up"): a plain 10 makes
+// python3 start-up ~9% and json/re/hashlib ~16% faster [Node] but the 7zzs rating ~3% lower in both CI browsers.
 export const HOT = 50;
-// X86-WARMUP2: hot may be 'LxN' (HOT=10x64, X86_HOT=10x64): threshold L for the first N compiles (start-up), then HOT.
-// Or 'LgG' (HOT=10g16): threshold L for a block whose L entries were spread over more than G*L interpreted blocks
-// (start-up code run now and then), HOT for one entered in a quick run (a loop: waiting lets its side paths warm up,
-// so it is compiled once in a fuller region). Off by default; measured in docs/briefs/X86-SWEEP.md "Warm-up 2".
+// X86-WARMUP2: run's `hot` may also be 'LxN' (threshold L for the first N compiles, then HOT) or 'LgG': threshold L for
+// a block whose L entries were spread over more than G*L interpreted blocks (start-up code run now and then), HOT for
+// one that got there in a quick run (a loop: waiting lets its side paths warm up, so it is compiled once in a fuller
+// region instead of a small one and again in a merge). Default 10g256, measured 28/12 (X86-SWEEP.md "Warm-up 2"):
+// Ubuntu python3 -11..-13% and steamcmd -4..-6% [CI-Node], 7zzs rating within +-1% of HOT 50 in 3 paired runs in
+// [CI-Chromium] and [CI-WebKit]. Off: HOT=50 / X86_HOT=50 (a plain number is that threshold for every block).
+export const WARMUP = '10g256';
 const warmup = (hot) => {
   const g = String(hot).split('g').map(Number);
   if (g.length === 2 && g[0] > 0 && g[1] > 0) return { low: g[0], upto: 0, gap: g[1], hot: HOT };
@@ -64,7 +66,7 @@ export function run(
     mode = 'jit',
     tlb = false,
     tlbCache = 'auto',
-    hot = HOT,
+    hot = WARMUP,
     maxBlocks = 128,
     jitOps = 'all',
     count = false,
