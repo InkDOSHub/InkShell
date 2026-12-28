@@ -71,7 +71,7 @@ enum { A_GETCWD = 17, A_DUP3 = 24, A_FCNTL = 25, A_IOCTL = 29, A_MKDIRAT = 34, A
   A_GETPPID = 173, A_SOCKET = 198, A_SOCKETPAIR = 199, A_BIND = 200, A_LISTEN = 201, A_CONNECT = 203,
   A_GETSOCKNAME = 204, A_GETPEERNAME = 205, A_SENDTO = 206, A_SETSOCKOPT = 208, A_GETSOCKOPT = 209, A_SHUTDOWN = 210,
   A_SENDMSG = 211, A_RECVMSG = 212, A_ACCEPT4 = 242, A_CLONE = 220, A_EXECVE = 221, A_MMAP = 222,
-  A_WAIT4 = 260, A_RENAMEAT2 = 276, A_PREADV2 = 286, A_PWRITEV2 = 287 };
+  A_WAIT4 = 260, A_RENAMEAT2 = 276, A_MEMFD_CREATE = 279, A_PREADV2 = 286, A_PWRITEV2 = 287 };
 
 static void *mcpy(void *d, const void *s, u64 n) { u8 *a = d; const u8 *b = s; while (n--) *a++ = *b++; return d; }
 static u64 slen(const char *s) { u64 n = 0; while (s[n]) n++; return n; }
@@ -365,6 +365,8 @@ static i64 call(u32 nr, i64 *a)
   case 268: return S3(A_FCHMODAT, a[0], a[1], a[2]);
   case 280: return S4(A_UTIMENSAT, a[0], a[1], a[2], a[3]);
   case 293: return S2(A_PIPE2, a[0], a[1]);
+  /* X86-BRIDGE-SHM: memfd_create(name, flags) for x86 programs in Wine mode (x86jit/os/shm.mjs maps it shared) */
+  case 319: return S2(A_MEMFD_CREATE, a[0], a[1]);
   default: return -38; /* ENOSYS */
   }
 }

@@ -7,8 +7,9 @@
 // over the same SharedArrayBuffer channel as inkwasi-worker.js (x86jit/remote.mjs), so its files and terminal are
 // the guest Linux's. Messages: 'up', 'call' (a call waits), { type: 'done', code }. X86-M5: fork posts { type: 'fork', s, pid }
 // (the used memory and CPU state, x86jit forkSnapshot); the page starts the child in another of these Workers ({ fork: s }).
-import { makeMachine, loadElf, elfInterp, run, restoreFork, resetCaches, wineLayout } from './x86jit/core.mjs?v=26';
-import { remoteBackend } from './x86jit/remote.mjs?v=24';
+import { makeMachine, loadElf, elfInterp, run, restoreFork, resetCaches, wineLayout } from './x86jit/core.mjs?v=27';
+import { remoteBackend } from './x86jit/remote.mjs?v=25';
+import { shmAttach, shmExit, shmRestore } from './x86jit/os/shm.mjs?v=1';
 
 const node =
   typeof process !== 'undefined' && !!(process.versions && process.versions.node) && typeof self === 'undefined';
@@ -88,10 +89,15 @@ function runFork(m, sys, say, host) {
     fp.mem = mach.u8.buffer.byteLength;
     const remote = remoteBackend(sys, m.base, m.size, host);
     remote.wine = !!mach.mem2; // X86-WINE-PAGE: a fork of a Wine-mode program stays in Wine mode (its execve too)
+    if (mach.mem2) shmRestore(mach, m.shm, m.fork.shm); // X86-BRIDGE-SHM: the parent's shared maps, the same objects
     if (mach.mem2 && m.fork.syslog) mach.syslog = (s) => console.log(`x86 ${m.pid} ${s}`);
     mach.remote = remote;
     mach.mmapFile = remote.mmapFile;
-    fp.jitMs = run(mach, { mode: 'jit', tlb: false }).jitMs;
+    try {
+      fp.jitMs = run(mach, { mode: 'jit', tlb: false }).jitMs;
+    } finally {
+      shmExit(mach);
+    }
     code = mach.exited ?? 134;
     wineMem(mach, mach.exe + ' (fork)');
   } catch (e) {
@@ -174,6 +180,8 @@ onMsg((m) => {
     const mach = makeMachine({}, xm ? wineLayout(xh ? BigInt(xh.slice(11)) << 20n : undefined) : null);
     const remote = remoteBackend(sys, m.base, m.size, host);
     remote.wine = !!xm;
+    // X86-BRIDGE-SHM: Wine mode shares MAP_SHARED maps with the other Wine-mode programs through the page's pool
+    if (xm) shmAttach(mach, m.shm);
     // X86-WINE-PAGE: X86_SYSLOG=1 (with X86_MEM=wine only) logs each system call to the browser console, to find a stop
     if (xm && envs.includes('X86_SYSLOG=1')) mach.syslog = (s) => console.log(`x86 ${m.pid} ${s}`);
     // D547 X86-RELPATH: readlink /proc/self/exe is absolute, as the kernel's (an execve of ./prog by an x86 program, too)
@@ -212,7 +220,11 @@ onMsg((m) => {
     loadElf(mach, m.bytes, args.length ? args : [path], envs, interp);
     mach.remote = remote;
     mach.mmapFile = remote.mmapFile;
-    run(mach, { mode: 'jit', tlb: false });
+    try {
+      run(mach, { mode: 'jit', tlb: false });
+    } finally {
+      shmExit(mach);
+    }
     code = mach.exited ?? 134;
     wineMem(mach, mach.exe);
   } catch (e) {

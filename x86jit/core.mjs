@@ -5,23 +5,23 @@
 
 import { RNAMES } from './cpu/consts.mjs?v=2';
 import { rflags } from './cpu/flags.mjs?v=2';
-import { getIns, interpBlock } from './cpu/interp.mjs?v=16';
+import { getIns, interpBlock } from './cpu/interp.mjs?v=17';
 import { jitable, setM1Only } from './jit/ops.mjs?v=1';
-import { compileRegion, setCountJit } from './jit/region.mjs?v=16';
-import { doSyscall, sayErr } from './os/syscalls.mjs?v=16';
-import { preempt } from './os/threads.mjs?v=15';
+import { compileRegion, setCountJit } from './jit/region.mjs?v=17';
+import { doSyscall, sayErr } from './os/syscalls.mjs?v=17';
+import { preempt } from './os/threads.mjs?v=16';
 export { exportFiles } from './os/files.mjs?v=4';
-export { forkSnapshot, forkBytes, restoreFork } from './os/fork.mjs?v=5';
+export { forkSnapshot, forkBytes, restoreFork } from './os/fork.mjs?v=6';
 export { BASE } from './cpu/consts.mjs?v=2';
 export { makeMachine } from './cpu/machine.mjs?v=3';
 export { wineLayout } from './cpu/mem2.mjs?v=1'; // X86-WINE-PAGE: x86-worker.js picks it with X86_MEM=wine
-export { loadElf, elfInterp } from './cpu/elf.mjs?v=16';
+export { loadElf, elfInterp } from './cpu/elf.mjs?v=17';
 export { decode } from './cpu/decode.mjs?v=7';
-export { resetCaches, interpBlock } from './cpu/interp.mjs?v=16';
-export { doSyscall } from './os/syscalls.mjs?v=16';
+export { resetCaches, interpBlock } from './cpu/interp.mjs?v=17';
+export { doSyscall } from './os/syscalls.mjs?v=17';
 export { rflags, flagsOf } from './cpu/flags.mjs?v=2';
 export { setM1Only, jitable } from './jit/ops.mjs?v=1';
-export { PROF_AT, PROF_N, jitProfile, JCOUNT, setCountJit, compileRegion } from './jit/region.mjs?v=16';
+export { PROF_AT, PROF_N, jitProfile, JCOUNT, setCountJit, compileRegion } from './jit/region.mjs?v=17';
 
 // ---------------------------------------------------------------- driver
 // mode: 'interp' | 'jit'. When a block is entered HOT times, the not-yet-compiled blocks seen at least twice
@@ -87,7 +87,15 @@ export function run(
     );
     return reg;
   };
+  let shmGen = 0;
   while (m.exited === null) {
+    // X86-BRIDGE-SHM: a shared map moved the JIT's fast windows (os/shm.mjs): the compiled regions go
+    if (m.shm && m.shm.gen !== shmGen) {
+      shmGen = m.shm.gen;
+      where.clear();
+      edges.clear();
+      prev = null;
+    }
     const rip = q[16],
       region = where.get(rip);
     if (watch && watch(rip) === 'exit') break;

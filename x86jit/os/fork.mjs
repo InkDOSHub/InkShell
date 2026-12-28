@@ -5,6 +5,7 @@
 import { BASE, STACK_SIZE, STACK_TOP, WIN, WIN_SIZE } from '../cpu/consts.mjs?v=2';
 import { lin, makeMachine } from '../cpu/machine.mjs?v=3';
 import { wineCopy, wineLayout } from '../cpu/mem2.mjs?v=1';
+import { shmFork } from './shm.mjs?v=1';
 
 // X86-M5: fork. The CPU state (bytes 0..WIN) and only the used parts of the window, as plain buffers that a
 // postMessage can transfer: [lo, brk) (the ELF images and the heap), [mmapTop, stack low) (mmaps) and the stack from
@@ -70,6 +71,7 @@ function wineSnap(m) {
     sigact: m.sigact,
     mem2: { clean: w.clean, lazy: w.lazy, hSize: w.hSize },
     syslog: !!m.syslog,
+    shm: shmFork(m), // X86-BRIDGE-SHM: the shared maps (x86-worker.js attaches the child to the same objects)
   };
 }
 export function forkBytes(s) {

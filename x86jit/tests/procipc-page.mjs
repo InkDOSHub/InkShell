@@ -127,11 +127,19 @@ const ways = [
   ...(process.env.A64_BIN ? [['aarch64', (t) => `cd /tmp && timeout 60 /tmp/procipc-a64 ${t}`]] : []),
   ['qemu', (t) => `cd /tmp && timeout 60 /tmp/procipc-x86 ${t}`],
   ['x86run', (t) => `cd /tmp && timeout 60 x86run /tmp/procipc-x86 ${t}`],
-].filter(([w]) => !process.env.ONLY || w === 'native' || w === process.env.ONLY);
+  // X86-BRIDGE-SHM: WINE=1 adds x86run in Wine mode (X86_MEM=wine: shared memory between x86 processes), for the tests
+  // in WINE_TESTS (comma list; default all); WINE_GATE = those that must be OK in it
+  ...(process.env.WINE ? [['x86wine', (t) => `cd /tmp && X86_MEM=wine timeout 60 x86run /tmp/procipc-x86 ${t}`]] : []),
+].filter(
+  ([w]) => !process.env.ONLY || w === 'native' || w === process.env.ONLY || (w === 'x86wine' && process.env.ONLY === 'x86run'),
+);
+const wineTests = (process.env.WINE_TESTS || '').split(',').filter(Boolean),
+  wineGate = (process.env.WINE_GATE || '').split(',').filter(Boolean);
 const res = {}; // res[test][way] = { ok, detail, ms }
 for (const t of names) {
   res[t] = {};
   for (const [way, cmd] of ways) {
+    if (way === 'x86wine' && wineTests.length && !wineTests.includes(t)) continue;
     let out, ms;
     const t0 = Date.now();
     if (!cmd) {
@@ -161,6 +169,7 @@ for (const t of names)
       ways
         .map(([w]) => {
           const r = res[t][w];
+          if (!r) return '—';
           return `${r.ok ? 'OK' : 'FAIL'} (${r.ms} ms) ${r.ok ? '' : r.detail}`;
         })
         .join(' | ') +
@@ -171,6 +180,7 @@ console.log(
   '\nns per call, mean of N calls (lower = better)\n| path | N | getppid | fcntl(F_GETFD) |\n|---|---|---|---|',
 );
 for (const [way, cmd] of ways) {
+  if (way === 'x86wine') continue;
   const n = way === 'native' ? 200000 : 2000;
   let o;
   if (!cmd) o = execFileSync(path.resolve(BIN), ['callcost', String(n)], { encoding: 'utf8' });
@@ -182,6 +192,7 @@ for (const [way, cmd] of ways) {
 console.log('\nns per round trip, mean of N (lower = better)\n| path | N | pipe | socketpair |\n|---|---|---|---|');
 const cost = {};
 for (const [way, cmd] of ways) {
+  if (way === 'x86wine') continue;
   const n = way === 'native' ? 200000 : 1000;
   let o;
   if (!cmd) o = execFileSync(path.resolve(BIN), ['sockcost', String(n)], { encoding: 'utf8' });
@@ -291,7 +302,8 @@ if (process.env.MEM4G !== '0') {
 }
 const nOk = (w) => names.filter((t) => res[t][w]?.ok).length;
 console.log('\n=== SUMMARY ===');
-for (const [w] of ways) console.log(`${w}: ${nOk(w)}/${names.length} OK`);
+for (const [w] of ways)
+  console.log(`${w}: ${nOk(w)}/${w === 'x86wine' && wineTests.length ? wineTests.length : names.length} OK`);
 const native = nOk('native') === names.length;
 console.log(`browser: ${engine.name()} ${b.version()}`);
 if (real.length)
@@ -302,7 +314,12 @@ if (gate.length)
   console.log(
     `gate (x86run): ${gate.length - gateBad.length}/${gate.length} OK${gateBad.length ? ' FAIL: ' + gateBad.join(' ') : ''}`,
   );
-const ok = native && !gateBad.length && (!gate.length || !process.env.X86_BB || realOk);
+const wineBad = wineGate.filter((t) => !res[t]?.x86wine?.ok);
+if (wineGate.length)
+  console.log(
+    `gate (x86run, X86_MEM=wine): ${wineGate.length - wineBad.length}/${wineGate.length} OK${wineBad.length ? ' FAIL: ' + wineBad.join(' ') : ''}`,
+  );
+const ok = native && !gateBad.length && !wineBad.length && (!gate.length || !process.env.X86_BB || realOk);
 console.log(
   `RESULT ${ok ? 'OK' : 'FAIL'} (OK = the native reference passed every test` +
     (gate.length

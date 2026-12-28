@@ -29,10 +29,11 @@ import {
   XMM,
 } from '../cpu/consts.mjs?v=2';
 import { ENDS } from '../cpu/decode.mjs?v=7';
-import { getIns } from '../cpu/interp.mjs?v=16';
+import { getIns } from '../cpu/interp.mjs?v=17';
 import { lin } from '../cpu/machine.mjs?v=3';
 import { flagsFuncBody, tlbFuncBody } from './helpers.mjs?v=2';
 import { jitable, SIMD } from './ops.mjs?v=1';
+import { shAcc } from '../os/shm.mjs?v=1';
 import { I32, I64, OP, section, sleb, str, uleb, vec } from './wasm.mjs?v=1';
 
 // ---------------------------------------------------------------- JIT
@@ -216,7 +217,7 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
   // run time with one subtract + compare, so writes to the register need no invalidation. Locals 22..55.
   const PG = (sl) => 22 + 2 * sl,
     AD = (sl) => 23 + 2 * sl;
-  const linear = (w, slot) => {
+  const linear = (w, slot, acc = null) => {
     if (tlbMode && (tlbCache || CACHE_SLOTS.has(slot) || blockSlots.has(slot))) {
       const A = t64(),
         L = t32();
@@ -251,27 +252,93 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
     // never comes here, so its modules stay byte-identical.
     if (!tlbMode && m.mem2) {
       const lay = m.mem2;
+      // X86-BRIDGE-SHM (os/shm.mjs): with a shared map, the fast windows end below the lowest one in area L and start
+      // above the highest one in area H (same check, other constants); any other address calls shAcc (import 0, which
+      // the Wine layout never uses for the TLB). Without one: the constants and code of before, byte for byte.
+      const shm = !!(m.shm && m.shm.maps.length),
+        fL = shm ? lay.fastL : lay.lEnd,
+        fH = shm ? lay.fastH : lay.hBase;
       const t = t64();
       i64(BASE);
       c.push(OP.i64sub);
       s(t);
       g(t);
-      i64(lay.lSize - 16n);
+      i64(fL - BASE - 16n);
       c.push(OP.i64ltu, OP.if, I32);
       g(t);
       c.push(OP.wrap);
       c.push(OP.else);
       g(t);
-      i64(lay.hBase - BASE);
+      i64(fH - BASE);
       c.push(OP.i64sub);
       s(t);
       g(t);
-      i64(lay.hSize - 16n);
-      c.push(OP.i64geu, OP.if, 0x40, OP.unreachable, OP.end);
-      g(t);
-      c.push(OP.wrap);
-      i32(lay.hDelta);
-      c.push(OP.i32add);
+      i64(lay.end - fH - 16n);
+      if (!shm) {
+        c.push(OP.i64geu, OP.if, 0x40, OP.unreachable, OP.end);
+        g(t);
+        c.push(OP.wrap);
+        i32(lay.hDelta);
+        c.push(OP.i32add);
+      } else {
+        c.push(OP.i64ltu, OP.if, I32);
+        g(t);
+        c.push(OP.wrap);
+        i32((lay.hDelta + Number(fH - lay.hBase)) | 0);
+        c.push(OP.i32add);
+        c.push(OP.else);
+        // outside the windows: the guest address again; in a shared map (each one's bounds are constants here, as
+        // any change of the maps recompiles) or up to 16 bytes below it: shAcc; else the program's own memory, inline
+        g(t);
+        i64(fH);
+        c.push(OP.i64add);
+        s(t);
+        c.push(OP.block, I32);
+        const sw = (lay.scr - WIN) | 0;
+        for (const r of m.shm.maps) {
+          g(t);
+          i64(r.lo - 16n);
+          c.push(OP.i64sub);
+          i64(r.hi - r.lo + 16n);
+          c.push(OP.i64ltu, OP.if, 0x40);
+          // the access's width and kind at scratch + 24, a store's value at the scratch, then shAcc(guest address)
+          i32(sw);
+          i32(w | (acc && acc.st ? 256 : 0));
+          c.push(0x36, 2);
+          uleb(c, WIN + 24);
+          if (acc && acc.st) {
+            i32(sw);
+            g(acc.val);
+            if (acc.v) {
+              simd(0x0b);
+              c.push(0);
+            } else st(w);
+            uleb(c, WIN);
+          }
+          g(t);
+          c.push(OP.call, 0, OP.br, 1, OP.end);
+        }
+        g(t);
+        i64(BASE);
+        c.push(OP.i64sub);
+        s(t);
+        g(t);
+        i64(lay.lSize - 16n);
+        c.push(OP.i64ltu, OP.if, I32);
+        g(t);
+        c.push(OP.wrap, OP.else);
+        g(t);
+        i64(lay.hBase - BASE);
+        c.push(OP.i64sub);
+        s(t);
+        g(t);
+        i64(lay.hSize - 16n);
+        c.push(OP.i64geu, OP.if, 0x40, OP.unreachable, OP.end);
+        g(t);
+        c.push(OP.wrap);
+        i32(lay.hDelta);
+        c.push(OP.i32add, OP.end, OP.end, OP.end);
+      }
       c.push(OP.end);
       return WIN;
     }
@@ -396,7 +463,7 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
   const memOp = (o, w, kind, valLocal) => {
     // kind 'ld' pushes value; 'st' stores valLocal
     addr(o);
-    const off = linear(w, o.base >= 0 ? o.base : 16);
+    const off = linear(w, o.base >= 0 ? o.base : 16, kind === 'ld' ? null : { st: true, val: valLocal });
     if (kind === 'ld') {
       ld(w);
       uleb(c, off);
@@ -511,7 +578,7 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
       uleb(c, XMM + o.r * 16);
     } else {
       addr(o);
-      const off = linear(16, o.base >= 0 ? o.base : 16);
+      const off = linear(16, o.base >= 0 ? o.base : 16, { st: true, v: true, val: t });
       g(t);
       simd(0x0b);
       c.push(0);
@@ -1813,7 +1880,7 @@ function finishRegion(m, c, temps64, temps32, tempsV, pending, index, starts, RU
   const inst = new WebAssembly.Instance(mod, {
     e: {
       mem: m.memory,
-      tlbfill: (a) => tlbFill(m, a),
+      tlbfill: m.shm ? (a) => shAcc(m, a) : (a) => tlbFill(m, a), // X86-BRIDGE-SHM: Wine mode has no TLB
       mulovf: (a, b) =>
         BigInt.asIntN(64, a) * BigInt.asIntN(64, b) !== BigInt.asIntN(64, BigInt.asIntN(64, a) * BigInt.asIntN(64, b))
           ? 1
