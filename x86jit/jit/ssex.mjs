@@ -11,7 +11,46 @@ const RL = (r) => 1 + r; // register r's local
 // X86-V2-FLAGS: lazy flag kind of pcmpXstrX, used inside a JIT region only (cpu/consts.mjs K_* end at 12): width 1 =
 // bytes (16 elements), 2 = words (8); fa = IntRes2 bits, fb, fr = valid elements of a, b as bit masks
 export const K_PCMP = 13;
-export const pcmpAll = (w) => (w === 1 ? 0xffff : 0xff);
+const pcmpAll = (w) => (w === 1 ? 0xffff : 0xff);
+
+// X86-V2-FLAGS: condition cc (base = cc >> 1, neg = cc & 1) from the K_PCMP lazy state of width w, as i32, for
+// jit/region.mjs condExpr: CF = fa != 0, ZF = fr != all, SF = fb != all, OF = fa bit 0, PF = 0
+export function pcmpCond({ c, g, i32, i64 }, base, neg, w) {
+  const all = pcmpAll(w);
+  const ne = (l) => {
+    g(l);
+    i64(all);
+    c.push(OP.i64ne);
+  };
+  const of = () => {
+    g(LF.fa);
+    c.push(OP.wrap);
+    i32(1);
+    c.push(OP.i32and);
+  };
+  if (base === 0) of();
+  else if (base === 1) {
+    g(LF.fa);
+    c.push(OP.i64eqz, OP.i32eqz);
+  } else if (base === 2) ne(LF.fr);
+  else if (base === 3) {
+    g(LF.fa);
+    c.push(OP.i64eqz, OP.i32eqz);
+    ne(LF.fr);
+    c.push(OP.i32or);
+  } else if (base === 4) ne(LF.fb);
+  else if (base === 5) i32(0);
+  else {
+    ne(LF.fb);
+    of();
+    c.push(OP.i32xor);
+    if (base === 7) {
+      ne(LF.fr);
+      c.push(OP.i32or);
+    }
+  }
+  if (neg) c.push(OP.i32eqz);
+}
 
 // e: the emit helpers of one compileRegion (code array, locals, SIMD loads and stores, register write)
 export function ssexEmitter(e) {

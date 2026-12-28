@@ -951,7 +951,12 @@ for (const [k, op] of ['pcmpistri', 'pcmpestri', 'pcmpistrm', 'pcmpestrm'].entri
 for (const [t, imm] of [0x1a, 0x18, 0x08, 0x3a].entries())
   for (const st of [0, 2, 4, 9])
     add(
-      `mov r9d, 3\n2:\n  pcmpistri xmm0, xmm1, ${hex(imm)}\n  lea rdx, [rdx + 16]\n  jbe 3f\n  dec r9d\n  jnz 2b\n3:\n  jae 4f\n  setc bl\n  seto bh\n4:\n  sets sil`,
+      [
+        'mov r9d, 3\n2:',
+        `pcmpistri xmm0, xmm1, ${hex(imm)}`,
+        'lea rdx, [rdx + 16]\n  jbe 3f\n  dec r9d\n  jnz 2b\n3:',
+        'jae 4f\n  setc bl\n  seto bh\n4:\n  sets sil',
+      ].join('\n  '),
       F_ALL,
       { n: 1, pre: SX(...STR[(st + t) % STR.length], 0, 0) },
     );
@@ -959,12 +964,18 @@ const LV = 'mov r15, rsp';
 for (const [pre, insn] of [
   [LV + '\n  mov rbp, r13', 'leave\n  mov rsi, rsp\n  sub rsi, r13\n  mov rdi, rbp\n  mov rsp, r15'],
   [LV + '\n  lea rbp, [r13 + 16]', 'leave\n  lea rsi, [rsp - 24]\n  sub rsi, r13\n  mov rdi, rbp\n  mov rsp, r15'],
-  [LV + '\n  push rax\n  mov rbp, rsp\n  push rbx\n  push rcx', 'leave\n  mov rsi, rsp\n  sub rsi, r15\n  mov rdi, rbp\n  mov rsp, r15'],
+  [
+    LV + '\n  push rax\n  mov rbp, rsp\n  push rbx\n  push rcx',
+    'leave\n  mov rsi, rsp\n  sub rsi, r15\n  mov rdi, rbp\n  mov rsp, r15',
+  ],
   [LV + '\n  mov ebp, r13d', 'leave\n  mov ecx, ebp\n  mov edx, esp\n  sub edx, r13d\n  mov rsp, r15'],
   [LV + '\n  mov ebp, r13d', 'add ebp, 0\n  leave\n  add ebp, 0\n  mov rdi, rbp\n  mov rsp, r15'],
   [LV, 'mov ebp, r13d\n  leave\n  shr ebp, 1\n  mov rdi, rbp\n  mov rsp, r15'],
   [LV, 'mov ebp, r13d\n  leave\n  mov ecx, ebp\n  mov rsp, r15'],
-  [LV + '\n  push rdx\n  mov rbp, rsp', 'cmp rax, rbx\n  leave\n  setb cl\n  setl dl\n  mov rsi, rsp\n  sub rsi, r15\n  mov rsp, r15'],
+  [
+    LV + '\n  push rdx\n  mov rbp, rsp',
+    'cmp rax, rbx\n  leave\n  setb cl\n  setl dl\n  mov rsi, rsp\n  sub rsi, r15\n  mov rsp, r15',
+  ],
   [
     '',
     'call 2f\n  jmp 3f\n2:\n  push rbp\n  mov rbp, rsp\n  sub rsp, 32\n  mov [rbp - 8], rax\n  add rax, [rbp - 8]\n  leave\n  ret\n3:\n  mov rsi, rbp',
