@@ -5,22 +5,22 @@
 
 import { RNAMES } from './cpu/consts.mjs?v=2';
 import { rflags } from './cpu/flags.mjs?v=2';
-import { getIns, interpBlock } from './cpu/interp.mjs?v=13';
+import { getIns, interpBlock } from './cpu/interp.mjs?v=14';
 import { jitable, setM1Only } from './jit/ops.mjs?v=1';
-import { compileRegion, setCountJit } from './jit/region.mjs?v=13';
-import { doSyscall, sayErr } from './os/syscalls.mjs?v=13';
-import { preempt } from './os/threads.mjs?v=12';
-export { exportFiles } from './os/files.mjs?v=3';
+import { compileRegion, setCountJit } from './jit/region.mjs?v=14';
+import { doSyscall, sayErr } from './os/syscalls.mjs?v=14';
+import { preempt } from './os/threads.mjs?v=13';
+export { exportFiles } from './os/files.mjs?v=4';
 export { forkSnapshot, forkBytes, restoreFork } from './os/fork.mjs?v=3';
 export { BASE } from './cpu/consts.mjs?v=2';
 export { makeMachine } from './cpu/machine.mjs?v=2';
-export { loadElf, elfInterp } from './cpu/elf.mjs?v=13';
-export { decode } from './cpu/decode.mjs?v=6';
-export { resetCaches, interpBlock } from './cpu/interp.mjs?v=13';
-export { doSyscall } from './os/syscalls.mjs?v=13';
+export { loadElf, elfInterp } from './cpu/elf.mjs?v=14';
+export { decode } from './cpu/decode.mjs?v=7';
+export { resetCaches, interpBlock } from './cpu/interp.mjs?v=14';
+export { doSyscall } from './os/syscalls.mjs?v=14';
 export { rflags, flagsOf } from './cpu/flags.mjs?v=2';
 export { setM1Only, jitable } from './jit/ops.mjs?v=1';
-export { PROF_AT, PROF_N, jitProfile, JCOUNT, setCountJit, compileRegion } from './jit/region.mjs?v=13';
+export { PROF_AT, PROF_N, jitProfile, JCOUNT, setCountJit, compileRegion } from './jit/region.mjs?v=14';
 
 // ---------------------------------------------------------------- driver
 // mode: 'interp' | 'jit'. When a block is entered HOT times, the not-yet-compiled blocks seen at least twice

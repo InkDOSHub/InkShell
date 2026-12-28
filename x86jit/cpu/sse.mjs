@@ -4,8 +4,9 @@
 
 import { MASK, XMM } from './consts.mjs?v=2';
 import { setExpl } from './flags.mjs?v=2';
-import { iAddr, iRead, iWrite, mset, sx, xget, xset } from './interp.mjs?v=13';
+import { iAddr, iRead, iWrite, mset, sx, xget, xset } from './interp.mjs?v=14';
 import { lin } from './machine.mjs?v=2';
+import { ssex } from './ssex.mjs?v=1';
 
 // SSE2 integer ops on 16-byte lanes.
 export function sse(m, I) {
@@ -225,7 +226,7 @@ function sse3(m, I) {
       return;
     }
     default:
-      throw new Error(`no interpreter for ${I.op} at 0x${I.rip.toString(16)}`);
+      return ssex(m, I);
   }
 }
 function fget(m, o, sz) {
