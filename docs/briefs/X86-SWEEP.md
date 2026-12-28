@@ -315,16 +315,44 @@ rounds: P 2715 / 3044, W 4244 / 4561, Z 1992; HOT 10: P 2204 / 2565, W 3163 / 37
 No better than plain 10 for P and W, so it was not kept. Z ratings of every run of every batch: HOT 50 mean 2029 (13
 runs), HOT 10 mean 2020 (12 runs), medians 2068 / 2076: the same within noise.
 
-**Decision: HOT = 10.** P (-9% mean, batch B) and W (-16%) improve; the 7zzs rating and peak RSS do not get worse beyond
-noise (RSS is a little lower: fewer instructions decoded by the interpreter). CPU time stays about the same (V8 compiles
-more, smaller functions on its background threads). What grows: wasm modules (P 2.4x, Z 2.3x) and wasm bytes (P +36%,
-W +22%, Z +64%), because more blocks are compiled once in a small region and again in the merge that joins them. 5
-interprets a little less again but builds 1.7x the modules of 10 for no measured gain. 20 is between 50 and 10 on
-every count. `HOT=50` (run-node) / `X86_HOT=50` (page) gives the old behaviour back.
+**[Node] alone said 10.** P (-9% mean, batch B) and W (-16%) improve; the 7zzs rating and peak RSS do not move beyond
+noise in Node. CPU time stays about the same (V8 compiles more, smaller functions on its background threads). What
+grows: wasm modules (P 2.4x, Z 2.3x) and wasm bytes (P +36%, W +22%, Z +64%), because more blocks are compiled once in a
+small region and again in the merge that joins them.
+
+**CI, paired on one runner** (scratch branch `claude/x86-warmup-ab-1798419798`, not for merge; one CI runner per run
+gave base 3.6-4.0 s vs head 5.0-5.2 s for the X86-MATRIX python3 row, so single runs across runners were not compared).
+X86-MATRIX [CI-Node] (Node 24, AMD EPYC, 4 CPUs; run 52203603444), each row 3 times per threshold, alternating:
+
+| HOT | python3 (Ubuntu) s | steamcmd s | steamcmd peak RSS MB | cpp-dyn / epoll / hello-static s |
+| --- | ------------------ | ---------- | -------------------- | -------------------------------- |
+| 50  | 4.6 / 4.5 / 4.4    | 4.0 x3     | 643 / 580 / 575      | 0.3 / 0.3 / 0.1-0.2              |
+| 10  | 3.9 / 3.9 / 3.9    | 3.9 x3     | 646 / 646 / 596      | 0.3 / 0.3 / 0.1                  |
+
+X86-M3 `7zzs b 1 -mmt1 -md18` rating in the page, `X86_HOT=n x86run ...` (higher = better), alternating in one page:
+
+| run                       | HOT 50             | HOT 10             | HOT 20             | HOT 30             |
+| ------------------------- | ------------------ | ------------------ | ------------------ | ------------------ |
+| [CI-Chromium] 52204375525 | 1922 / 1933 / 1939 | 1871 / 1881 / 1882 |                    |                    |
+| [CI-WebKit] 52204375525   | 1436 / 1437 / 1443 | 1384 / 1393 / 1394 |                    |                    |
+| [CI-Chromium] 52205856780 | 1725 / 1768 / 1759 |                    | 1818 / 1775 / 1758 | 1714 / 1723 / 1712 |
+| [CI-WebKit] 52205856780   | 2336 / 2373 / 2380 |                    | 2289 / 2335 / 2336 | 2360 / 2377 / 2361 |
+
+Chromium page-process peak RSS during each run: 469-483 MB at 50, 474-492 at 10 (about the same).
+
+**Decision: HOT stays 50.** 10 lowers the 7zzs rating ~3% in both browsers (every run of 10 below every run of 50, in
+both), which the owner's rule does not accept for the start-up gain. 20 and 30 keep most or some of the gain in Node (P
+-6% / W -9% at 20) but move the rating by about 2% one way or the other depending on the browser (20: Chromium +1.9%,
+WebKit -1.8%; 30: Chromium -2.0%, WebKit 0%), and Z's peak RSS in Node at 20 averaged 220 MB vs 208 at 50: no lower
+threshold is clean. The switch stays for trying it per program: `HOT=10` (run-node), `X86_HOT=10 x86run prog` (page).
+Why 10 costs in the long run: 7zzs builds 247 regions instead of 109 (3.0 vs 1.9 MB of wasm) and part of that compiling
+happens inside the timed benchmark; in Node it is ~0.1 s of ~16 s, in the browsers apparently more.
+Next idea, not done: a lower threshold only for start-up (e.g. the first N compiles), or fewer twice-compiled blocks.
 
 **Proof.** run-insn 7665/7665 (it runs with `hot: 1`, so its region hash is unchanged: 36057 modules, 57409159 bytes,
 f3ff3996...38a9). P with `HOT=50 NOCHAIN=1 GUEST_PYTHONHASHSEED=0`, run from the same directory as the base: 203
 modules, 4609325 bytes, 7b82bd83...d2b2 on both (the region bytes depend on the directory run-node runs from: the
-guest's cwd string). With the new default P builds 484 modules, 6.12 MB: the change of default is the reason. The
-52-program sweep: 52/52 same stdout and exit code as native. devfiles, sweep-fds, region-cap, runaway: OK. remote-node:
-OK except hello-dyn/hello-lib (no musl on this host).
+guest's cwd string); with the default kept at 50 the regions are the base's. With HOT=10, P builds 484 modules, 6.12
+MB. The 52-program sweep with HOT=10: 52/52 same stdout and exit code as native. devfiles, sweep-fds, region-cap,
+runaway: OK. remote-node: OK except hello-dyn/hello-lib (no musl on this host). `X86_HOT` reaching the Worker is shown
+by the paired page runs above (each threshold builds a different rating).
