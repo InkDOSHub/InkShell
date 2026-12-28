@@ -15,6 +15,21 @@ self.onmessage = async (e) => {
       // n x 10,000 steps: 64-bit BigInt arithmetic only (g64), read q[7] (gread), write q[7] = BigInt (gwrite)
       // opts.mem: a wasm memory exists in this Worker first (pages), opts.big: as a plain ArrayBuffer instead
       if (e.data.pmem) keep.push(e.data.pmem, new Uint8Array(e.data.pmem.buffer));
+      if (opts.modmem) {
+        // a memory defined and exported by a module (not new WebAssembly.Memory)
+        const u = [];
+        for (let x = opts.modmem; ; ) {
+          const b = x & 0x7f;
+          x >>>= 7;
+          if (!x) {
+            u.push(b);
+            break;
+          }
+          u.push(b | 0x80);
+        }
+        const mb = [0, 0x61, 0x73, 0x6d, 1, 0, 0, 0, 5, 1 + 1 + u.length, 1, 0, ...u, 7, 5, 1, 1, 0x6d, 2, 0];
+        keep.push(new WebAssembly.Instance(new WebAssembly.Module(new Uint8Array(mb))).exports.m);
+      }
       if (opts.mem) keep.push(new WebAssembly.Memory({ initial: opts.mem }));
       if (opts.smem) keep.push(new WebAssembly.Memory({ initial: opts.smem, maximum: opts.smem, shared: true }));
       if (opts.sab) keep.push(new SharedArrayBuffer(opts.sab << 16));
@@ -86,6 +101,9 @@ self.onmessage = async (e) => {
           const r = core.run(m, { mode: s === 'interp' ? 'interp' : 'jit', tlb: false, ...opts });
           info.compiles = r.compiles;
           info.exit = m.exited;
+          // 7-Zip's benchmark: its total rating (Tot: line, last number = rating, MIPS)
+          const tot = m.out.join('').match(/Tot:\s+\d+\s+(\d+)\s+(\d+)/);
+          if (tot) info.rating = +tot[2];
           m.u8.fill(1, 65536 + (32 << 20), 65536 + (32 << 20) + (mb << 20));
           if (s === 'regmod' || s === 'reginst') {
             // one region's bytes (captured from compileRegion), then n Modules of them (regmod), or one Module and

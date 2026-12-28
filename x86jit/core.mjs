@@ -37,6 +37,16 @@ export { PROF_AT, PROF_N, jitProfile, JCOUNT, setCountJit, compileRegion } from 
 //   128 KB   964 MB     ~650 MB   ~930         ~1800
 // 192 KB keeps most of the memory gain for ~5% of 7-Zip compression. Plain regions (MAXB blocks) stay under ~115 KB.
 export const MERGE_BYTES = 192 << 10;
+// X86-WEBKIT-MEM: JavaScriptCore counts a Worker's wasm memory as live heap and lets garbage grow to about that size
+// before it collects (and keeps that memory resident after). One 256 MB machine left 270 MB of BigInt garbage in a
+// container WebKit Worker (V8: ~10 MB). Allocating and dropping an untouched ArrayBuffer of nudgeMb every nudgeMs
+// counts toward JSC's allocation budget, so it collects sooner; untouched, it costs no resident memory. No effect on
+// the program's results. nudgeMs = 0 turns it off (run-node NUDGE=0, x86run X86_GC_NUDGE=0).
+let sink = null;
+export function gcNudge(mb) {
+  sink = new ArrayBuffer(mb << 20);
+  sink = null;
+}
 export function run(
   m,
   {
@@ -52,6 +62,8 @@ export function run(
     maxMergeBytes = +(globalThis.process?.env?.MAXMB ?? MERGE_BYTES),
     log = () => {},
     watch = null, // X86-STEAM-RIP: called with each block start; 'exit' stops the run (run-node MAXRSS)
+    nudgeMs = +(globalThis.process?.env?.NUDGE ?? 20),
+    nudgeMb = 32,
   } = {},
 ) {
   setM1Only(jitOps === 'm1');
@@ -86,7 +98,17 @@ export function run(
     );
     return reg;
   };
+  let spins = 0,
+    nudgeAt = performance.now();
   while (m.exited === null) {
+    if (nudgeMs && ++spins === 1024) {
+      spins = 0;
+      const t = performance.now();
+      if (t - nudgeAt >= nudgeMs) {
+        nudgeAt = t;
+        gcNudge(nudgeMb);
+      }
+    }
     const rip = q[16],
       region = where.get(rip);
     if (watch && watch(rip) === 'exit') break;
