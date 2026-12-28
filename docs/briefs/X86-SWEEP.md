@@ -423,3 +423,76 @@ no slower case beyond noise. `X86_CPUID=v2` stays as the opt-in.
 Left: a cheaper pcmpistri equal-each (lazy flags instead of building CF ZF SF OF each time: dropping SF/OF alone saved
 ~10% of the strcmp loop in an experiment), then measure v2 again; `leave` is still interpreted (one per call in both
 modes).
+
+## v2 flags (X86-V2-FLAGS): lazy pcmpXstrX flags and leave compiled
+
+Before (#1057): each pcmpXstrX whose flags a later instruction could read built CF ZF SF OF as explicit bits (K_EXPL in
+`fr`), and the JIT's flag liveness is all-or-CF, so glibc's `pcmpistri; [lea]; jbe` loop built all four every 16 bytes
+(the jbe target reads CF again with jae). `leave` ran in the interpreter (one block end per call, both CPUIDs).
+
+Changes (x86jit/jit/ssex.mjs, jit/region.mjs, jit/helpers.mjs, jit/ops.mjs):
+
+- pcmpXstrX sets a lazy flag state like the other flag writers: a JIT-only kind `K_PCMP` (13; cpu/consts.mjs kinds end
+  at 12) with `fa` = IntRes2 bits, `fb`/`fr` = valid elements of a/b, width 1 (bytes) or 2 (words). Nothing is worked
+  out at the instruction: four `local.set`s. A jcc/setcc/cmov in the same block computes only what its condition needs
+  (`pcmpCond`: jbe = `fa != 0 | fr != all`); anything else (adc/sbb/inc carry-in, rol/ror, a count-0 shift keeping the
+  old state, a successor block in the region) goes through the region's `flags()` function, which handles `K_PCMP` in
+  regions that contain pcmpXstrX (`flagsFuncBody(pcmp)`). K_PCMP never leaves a region: in a region with pcmpXstrX the
+  exit turns it into K_EXPL bits before storing the state, so the interpreter, other regions and cpu/flags.mjs never
+  see it. Regions without pcmpXstrX emit the same bytes as before.
+- `leave` compiled: load [rbp] first (nothing changes before it), rsp = rbp + 8, rbp = the value; clears the
+  known-zero-upper-half set like push/pop. `66 c9` (16-bit) stays in the interpreter. Leaf inlining now also takes
+  `leave; ret` callees.
+
+Checks [Node]:
+
+- `tests/gen-insn.mjs` +219 cases (appended last): pcmpXstrX then flag readers after non-flag instructions; jbe/ja/jno
+  ending the block with flags read again on both edges; adc, sbb, inc, rol, a count-0 shl, cmp overwriting, cmov; a
+  pcmpistri/lea/jbe/dec/jnz loop like glibc's strcmp, then jae/setcc; leave on a stack frame, on a scratch frame, after
+  a 32-bit write of ebp in the same block (upper-half tracking), next to setcc, and in an inlined `leave; ret` leaf. The
+  1304 earlier pcmpXstrX cases end their block right after the op (pushfq), so they check the exit conversion.
+  `tests/run-insn.mjs`: 9256/9256 native = interpreter = JIT = JIT at 0x10000.
+- Mutations of the new code, each run through run-insn (cases failing out of 9256 [Node]): flags() ZF from fb (602 of
+  9250 before the last two leave cases), OF from bit 1 (220), bytes/words `all` swapped (826), CF inverted (1420);
+  condition B inverted (40), BE without ZF (13), Z from fb (14), S from fr (21), L as or (18), LE without ZF (4), P = 1
+  (16), O from bit 1 (34), `all` swapped in the condition (38); no exit conversion (1371); fb/fr swapped in the state
+  (602), width code swapped (826); leave without +8 (the run crashes: ret to a garbage address), leave loading at rsp
+  (17), leave not clearing the upper-half set (3, after adding the case `mov ebp, r13d; leave; mov ecx, ebp`: the first
+  version of the cases missed it). Control: forgetting the known state after pcmpXstrX (slower, still exact) passes
+  9256/9256, as it should.
+- Region hash, #1057's gen-insn.mjs, `JITNO=pcmpestri,pcmpestrm,pcmpistri,pcmpistrm,leave` on both: #1057 40563
+  modules, sha256 b87a5a7e...c277; this change the same. python3.13 `print(1)` with `X86_CPUID=v2` and the same JITNO:
+  204 modules, 39033892...ee43 on both, when both trees run from the same directory (the guest sees the cwd, python's
+  string hashes and so its hot blocks depend on it: the same tree in two directories gave 204 vs 203 modules). Full
+  run-insn with the new cases: 45921 modules, 3afc8206...b871.
+- 52-program sweep: 52/52 the same as native with CPUID SSE2 and with v2; instructions run in the interpreter (icount)
+  53,922,289 (SSE2) and 53,973,514 (v2), was 55,605,809 / 55,630,496 (leave compiled). sse42-real 3/3, devfiles 3/3,
+  sweep-fds 2/2, region-cap 7 ok, runaway 2/2, remote-node OK.
+
+Speed [Node], this container (4 cores shared with other agents' jobs). Each line = 3 pairs started at the same time
+(same load), ratio = second / first (lower = second faster; for 7zzs the rating, higher = better). strcmp/strncmp =
+equal 4000-byte strings x1e6, C loop = strcspn+strspn+strcmp+strncmp+strcasecmp, P = python3.13 `print(1)`, J = json+re
+(as in the v2 JIT section):
+
+| run                  | noise: SSE2 / SSE2  | v2 / SSE2, new code   | new / #1057, CPUID v2 | new / #1057, CPUID SSE2 |
+| -------------------- | ------------------- | --------------------- | --------------------- | ----------------------- |
+| strcmp only          | 0.990, 1.029, 0.974 | 1.053, 1.050, 1.059   | 0.876, 0.923, 0.853   | 0.994, 0.992, 1.021     |
+| strncmp only         | 0.986, 0.980, 0.987 | 1.019, 1.046, 1.017   | 0.876, 0.903, 0.844   | 0.956, 0.962, 0.970     |
+| C loop x2000         |                     | 1.075, 1.100, 1.040   | 0.972, 0.964, 0.847   | 0.829, 1.128, 1.138     |
+| C loop x200000       |                     | 0.924, 0.953, 0.931   | 0.754, 0.879, 0.869   | 0.903, 0.965, 0.941     |
+| P `print(1)`         |                     | 1.109, 1.084, 0.973   | 0.992, 1.043, 1.027   | 0.956, 0.978, 1.059     |
+| J json + re          |                     | 1.017, 1.001, 1.000   | 0.990, 1.042, 0.985   | 0.950, 1.047, 1.002     |
+| 7zzs rating (higher) |                     | 2071/2041, 1984/1919, | 2058/2072, 2032/2004, | 1888/2010, 2012/1985,   |
+|                      |                     | 1938/1926 (SSE2/v2)   | 1689/1757 (#1057/new) | 1900/1909 (#1057/new)   |
+
+Outputs are the same in every pair (7zzs: no error). The lazy flags take 8-16% off glibc's SSE4.2 strcmp/strncmp
+(v2: new / #1057), and leave 3-4% off strncmp with SSE2. v2 / SSE2 on strcmp went from 1.16-1.27 (#1057) to
+1.05-1.06, strncmp from 1.05-1.15 to 1.02-1.05; the SSE2/SSE2 pairs stay within 0.97-1.03.
+
+**CPUID decision: unchanged, SSE2 by default.** strcmp with v2 is still 5-6% slower in every pair (above the 0.97-1.03
+noise), and the short C loop x2000 4-10%; the owner's rule is no slower case beyond noise. So no CI A/B branch was run
+for a switch. `X86_CPUID=v2` stays as the opt-in.
+
+Left: the rest of the strcmp gap is the pcmpistri work itself (two valid-length masks, the equal-each mask, ctz, rcx
+per 16 bytes) and glibc's 16-bytes-per-iteration loop vs the SSE2 version; a cheaper implicit-length equal-each path
+could be tried, then measure v2 again.
