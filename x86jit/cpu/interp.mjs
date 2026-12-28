@@ -601,6 +601,7 @@ function stringOp(m, I) {
     W = BigInt(w),
     rep = I.rep;
   if (rep && q[1] === 0n) return;
+  if (rep && REP_BULK && (I.op === 'stos' || I.op === 'movs') && repBulk(m, I.op, w, W)) return;
   for (;;) {
     switch (I.op) {
       case 'movs':
@@ -641,6 +642,52 @@ function stringOp(m, I) {
       if (rep === 0xf3 ? !zf : zf) return;
     }
   }
+}
+
+// X86-WEBKIT-MEM: rep stos / rep movs (musl's memset and memcpy) done in one typed-array call instead of one BigInt
+// step per element. The element loop above made ~5 BigInts per element: a 20 MB memset left ~300 MB of garbage that
+// JavaScriptCore kept as the Worker's resident memory (container WebKit, x86jit/tests/worker-mem.mjs). Same results
+// as the loop (forward only: std is not decoded; rcx/rsi/rdi/icount as after the last element). Falls back to the loop
+// (returns false) when a range leaves the window (the loop faults at the same element) or when movs overlaps forward
+// (dst inside (src, src + n): the loop repeats a pattern there, copyWithin would not).
+let REP_BULK = !globalThis.process?.env?.NOREPBULK;
+/** tests (tests/rep-bulk.mjs): false = the element loop only, as before X86-WEBKIT-MEM */
+export const setRepBulk = (v) => {
+  REP_BULK = v;
+};
+function repBulk(m, op, w, W) {
+  const q = m.q,
+    n = q[1],
+    bytes = n * W;
+  if (bytes > 1n << 32n) return false;
+  const nb = Number(bytes),
+    d0 = q[7];
+  let dl, sl;
+  try {
+    dl = lin(d0);
+    if (lin(d0 + bytes - 1n) !== dl + nb - 1) return false;
+    if (op === 'movs') {
+      sl = lin(q[6]);
+      if (lin(q[6] + bytes - 1n) !== sl + nb - 1) return false;
+      if (dl > sl && dl < sl + nb) return false;
+    }
+  } catch {
+    return false;
+  }
+  const u8 = m.u8;
+  if (op === 'movs') {
+    u8.copyWithin(dl, sl, sl + nb);
+    q[6] += bytes;
+  } else {
+    let v = q[0] & MASK[w];
+    for (let i = 0; i < w; i++, v >>= 8n) u8[dl + i] = Number(v & 0xffn);
+    // pattern doubling: each copy is from earlier, already written bytes and never overlaps its source
+    for (let have = w; have < nb; have *= 2) u8.copyWithin(dl + have, dl, dl + Math.min(have, nb - have));
+  }
+  q[7] += bytes;
+  q[1] = 0n;
+  m.icount += Number(n);
+  return true;
 }
 
 // CPUID: a plain x86-64 CPU up to SSE2 (spec 1, rule 4).
