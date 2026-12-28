@@ -29,10 +29,11 @@ import {
   XMM,
 } from '../cpu/consts.mjs?v=3';
 import { ENDS } from '../cpu/decode.mjs?v=9';
-import { getIns } from '../cpu/interp.mjs?v=16';
+import { getIns } from '../cpu/interp.mjs?v=17';
 import { lin } from '../cpu/machine.mjs?v=3';
 import { flagsFuncBody, tlbFuncBody } from './helpers.mjs?v=3';
-import { jitable, SIMD } from './ops.mjs?v=3';
+import { jitable, PCMPSTR, SIMD } from './ops.mjs?v=4';
+import { ssexEmitter } from './ssex.mjs?v=1';
 import { I32, I64, OP, section, sleb, str, uleb, vec } from './wasm.mjs?v=1';
 
 // ---------------------------------------------------------------- JIT
@@ -141,9 +142,9 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
     return temps32[u32++];
   };
   const tempsV = [];
-  const tv = () => {
-    if (!tempsV.length) tempsV.push({ k: 0x7b });
-    return tempsV[0];
+  const tv = (n = 0) => {
+    while (tempsV.length <= n) tempsV.push({ k: 0x7b });
+    return tempsV[n];
   };
   // §2 fixed locals: 0 param idx(i32); 1..16 regs i64; 17 fk i32; 18-20 fa fb fr i64; 21 fc i64; then temps
   const c = [];
@@ -606,7 +607,11 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
       return;
     }
     const f = t32();
-    flagsNow();
+    if (known && known.direct) {
+      // X86-V2-JIT: fr holds the flag bits (K_EXPL), as flags() would return them; set by pcmpXstrX only
+      g(LF.fr);
+      c.push(OP.wrap);
+    } else flagsNow();
     s(f);
     const bit = (n) => {
       g(f);
@@ -838,6 +843,11 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
           'shrd',
         ].includes(op)
       ) {
+        need[i] = liveAll || liveCf;
+        liveAll = false;
+        liveCf = false;
+      } else if (op === 'ssex' && PCMPSTR.has(I.sop)) {
+        // X86-V2-JIT: pcmpXstrX write CF ZF SF OF and clear AF PF (pshufb, the other ssex op compiled, writes none)
         need[i] = liveAll || liveCf;
         liveAll = false;
         liveCf = false;
@@ -1710,6 +1720,11 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
               write(I.d, w, r);
               break;
             }
+            case 'ssex': {
+              const e = { c, g, s, i32, i64, simd, vzero, vload, vstore, tv, t32, t64, write };
+              if (ssexEmitter(e)(I, need[i])) known = { kind: K_EXPL, w: 8, direct: true };
+              break;
+            }
             default:
               throw new Error('jit op ' + I.op);
           }
@@ -1836,7 +1851,7 @@ function finishRegion(m, c, temps64, temps32, tempsV, pending, index, starts, RU
       [34, I64],
       ...(temps64.length ? [[temps64.length, I64]] : []),
       ...(temps32.length ? [[temps32.length, I32]] : []),
-      ...(tempsV.length ? [[1, 0x7b]] : []),
+      ...(tempsV.length ? [[tempsV.length, 0x7b]] : []),
     ].map(([n, t]) => {
       const o = [];
       uleb(o, n);
