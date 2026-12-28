@@ -83,7 +83,7 @@ export function run(
     log = () => {},
     watch = null, // X86-STEAM-RIP: called with each block start; 'exit' stops the run (run-node MAXRSS)
     chain = !globalThis.process?.env?.NOCHAIN, // X86-RUNLOOP: region-to-region jumps stay in wasm (jit/chain.mjs)
-    nudgeMs = +(globalThis.process?.env?.NUDGE ?? (JSC ? 20 : 0)),
+    nudgeMs = +(globalThis.process?.env?.NUDGE ?? (JSC ? 50 : 0)),
     nudgeMb = 32,
   } = {},
 ) {
