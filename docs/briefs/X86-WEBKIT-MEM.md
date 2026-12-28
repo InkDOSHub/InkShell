@@ -80,8 +80,13 @@ The container is shared with other jobs, so single ratings swing by +-10%; compa
 | [container-WebKit 26.6]  | 346-353 -> **107-191**     | 1,797                | 1,792 (-0.3%)                            |
 | [container-Chromium 159] | 52-95 -> 52-96 (nudge off) | 1,553                | 1,483 (pairs -134, -119, -141, +22, +22) |
 
-Chromium has the nudge off, so only `repBulk` differs there; the previous 4-pair Chromium run with the nudge already off
-gave the opposite sign (1,373 -> 1,436): over the 9 pairs the median difference is +22, i.e. no change beyond noise.
+Chromium has the nudge off, so only `repBulk` differs there. The pairs always ran "before" first; 4 more pairs ran
+"before" first again (-190, -208, -59, -48) and then 4 with "after" first (+115, +224, +354, -114): the first run of a
+pair is favoured, so the per-pair sign is mostly order. Over the 17 Chromium pairs there is no regression beyond that.
+Node (V8, `run-node 7zzs b 1 -mmt1 -md18`, 4 rounds, main bfac26d1 / this branch with NOREPBULK=1 / this branch):
+mean rating 1,552 / 1,622 / 1,650 (higher = better). CI, X86-M3 at this PR's first head f024e683 against main bfac26d1
+(one run each, different runners): x86run rating [CI-WebKit] 2,193 -> 2,974, [CI-Chromium] 2,079 -> 1,894; main's own
+runs swing more than that (1,362-2,079 on Chromium at 5316f835 and bfac26d1).
 Choosing the period (WebKit, same code, 6 paired rounds: nudge off / 20 ms / 50 ms): RSS 348 / 96-165 / 104-113 MB,
 rating mean 1,781 / 1,730 / 1,789. 50 ms keeps the memory gain with no measured cost; 20 ms looked ~3% slower.
 Before the JSC-only default, the nudge was on everywhere: Chromium rating -6% and RSS +38 MB, which is why V8 has it off.
