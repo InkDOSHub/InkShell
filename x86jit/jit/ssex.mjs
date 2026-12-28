@@ -3,7 +3,7 @@
 // Next: jit/region.mjs calls ssexOp for each such instruction; cpu/ssex.mjs is the interpreter with the same results.
 // MIT, clean room: written from docs/X86-JIT-SPEC.md and the public Intel/AMD manuals.
 
-import { SSEX_SIMD } from './ops.mjs?v=4';
+import { SSEX_SIMD } from './ops.mjs?v=5';
 import { OP } from './wasm.mjs?v=1';
 
 const LF = { fk: 17, fa: 18, fb: 19, fr: 20 }; // jit/region.mjs: lazy flag kind and result locals
