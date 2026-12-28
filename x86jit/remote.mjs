@@ -690,13 +690,14 @@ export function remoteBackend(sys, base, size, host = {}) {
         return rep.r;
       }
       case 20: {
-        // writev: one write of the joined vectors
+        // writev: one write of the joined vectors (an empty vector is skipped: musl's flush sends [empty buffer, data])
         const v = iov(m, A[1], a[2]),
           parts = [];
         let tot = 0;
         for (const [p, l] of v) {
+          if (tot >= CH) break;
           const k = Math.min(l, CH - tot);
-          if (k <= 0) break;
+          if (k <= 0) continue;
           parts.push(bytesAt(m, p, k));
           tot += k;
         }
