@@ -95,9 +95,10 @@
     nothing. The garbage comes from the guest's `tar` stub (`/usr/local/sbin/tar`, TAR-GZ): it pipes a `.tgz` of 100 KB or
     more through the catalog's WebAssembly gzip, a program in a Worker whose 83 MB in and 262 MB out pass through the
     page's bridge (the main-thread copies of #1071: reply frames, SDK vsock chunks). The main heap's full collection that
-    ends each drop counted ca = 2.8-4.3 GB allocated since the one before. So it is **collected late, not kept**: the same
-    cause as the python3 growth (the main heap's budget is ~2 x guest RAM, so only JSC's timed full collection frees it,
-    and while the page is idle that can take minutes). Not linked here to Wine's WebKit failure (still open on its own).
+    ends each drop counted ca = 2.8-4.3 GB allocated since the one before. So it is **collected late, not kept**. This
+    matches the pattern found for the python3 growth in #1071 (the main heap's budget is ~2 x guest RAM, so only JSC's
+    timed full collection frees it, and while the page is idle that can take minutes); that it is the same cause is
+    likely, not proven. Not linked here to Wine's WebKit failure (still open on its own).
 12. **Question B** (owner's option 3: copy big files in pieces in the test). How the tests copied: `wine-page.mjs`,
     `x86run-grow.mjs`, `x86run-mem.mjs` (and `x86run-py-nudge.mjs` of #1070, not on this branch) put a file as one base64
     string in one `page.evaluate`, decoded with `Uint8Array.from(atob(..), fn)`; `wine-page.mjs`'s tarball was already
