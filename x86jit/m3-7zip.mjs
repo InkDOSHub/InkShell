@@ -179,7 +179,7 @@ const bJ = await sh(`x86run /tmp/7zzs ${B.join(' ')} 2>&1 | tail -4`, 1500000),
   rssB = rss.since(),
   avr = (bJ && bJ.match(/Avr:\s+\d+\s+\d+\s+\d+\s+(\d+)\s+\|\s+\d+\s+\d+\s+\d+\s+(\d+)/)) || [];
 check('b: x86run rating', bJ, /Tot:\s+\d+\s+\d+\s+\d+/, rJ ? `${rJ}` : '');
-for (const h of [50, 10, 50, 10, 50, 10]) {
+for (const h of [50, 20, 30, 50, 20, 30, 50, 20, 30]) {
   rss.mark();
   const o = await sh(`X86_HOT=${h} x86run /tmp/7zzs ${B.join(' ')} 2>&1 | tail -4`, 1500000);
   console.log(`AB X86_HOT=${h} rating ${rating(o)} rss ${rss.since()} MB`);
