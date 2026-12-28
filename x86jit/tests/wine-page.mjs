@@ -65,16 +65,22 @@ p.on('console', (m) => {
 await p.goto(`http://localhost:${PORT}/index.html?engine=unkernel&data=0&net=0&mem=${MEM}`);
 await p.evaluate(() => (window.w ? 0 : document.getElementById('start')?.click())).catch(() => {});
 // a page that died (WebKit past its memory budget) may never answer: 90 s without an answer counts as crashed
-const text = () =>
-  Promise.race([
-    textOf(),
-    sleep(90000).then(() => {
-      if (!crashed) console.log('[page does not answer in 90 s: counted as crashed]');
-      if (!crashed && process.env.HANG_STACK && process.env.BROWSER !== 'webkit') hangStack();
-      crashed = true;
-      return '';
+// X86-WINE-NEXT2: the timer is cleared when the page answers; before, every call's timer fired 90 s later anyway and
+// marked the page crashed while it answered (the "page does not answer after Wine" of step 5 was this)
+const text = () => {
+  let t;
+  return Promise.race([
+    textOf().finally(() => clearTimeout(t)),
+    new Promise((r) => {
+      t = setTimeout(() => {
+        if (!crashed) console.log('[page does not answer in 90 s: counted as crashed]');
+        if (!crashed && process.env.HANG_STACK && process.env.BROWSER !== 'webkit') hangStack();
+        crashed = true;
+        r('');
+      }, 90000);
     }),
   ]);
+};
 // HANG_STACK=1 (Chromium): where the page's main thread is when it stops answering (debugging aid)
 const hangStack = async () => {
   const c = await p.context().newCDPSession(p);
