@@ -16,7 +16,8 @@ Tools: `x86jit/tests/worker-mem.mjs` (K Workers in one cross-origin isolated pag
 K live `x86run memhold-x86 20 600`, program `x86jit/tests/memhold-x86.c`). All RSS below = whole browser tree, MB
 added per Worker or process, lower = better; network/GPU processes moved by 0-1 MB in every row (all in the web process).
 
-Worker probe, [container-WebKit 26.6] (Chromium for contrast where measured):
+Worker probe, [container-WebKit 26.6] (Chromium for contrast where measured; taken on main b103b0ce, before #1048-#1051
+were merged; the before/after numbers further down are on main 5316f835):
 
 | scenario (one Worker holds...)                                                 | WebKit                   | Chromium 159 |
 | ------------------------------------------------------------------------------ | ------------------------ | ------------ |
@@ -52,7 +53,7 @@ process. JSC options (BBQ/OMG tiers) are not settable from a page and were not n
    caught) and 13 new native-checked cases in `tests/gen-insn.mjs` (overlapping movs, longer stos):
    `run-insn` native = interpreter = JIT. No compiled code changes (the region compiler is untouched, so region hashes
    are unchanged by construction). NOREPBULK=1 in Node turns it off.
-2. **GC nudge under JavaScriptCore** (`core.mjs` `gcNudge`): every 20 ms of the driver loop (checked each 1,024
+2. **GC nudge under JavaScriptCore** (`core.mjs` `gcNudge`): every 50 ms of the driver loop (checked each 1,024
    iterations) an untouched 32 MB ArrayBuffer is allocated and dropped. It counts toward JSC's allocation budget, so
    JSC collects long before the garbage reaches the memory's size; untouched, it costs no resident memory. On by
    default only when the user agent is WebKit and not Chrome (Safari, and every browser on iOS); V8 does not need it
@@ -70,13 +71,24 @@ Real page, `x86run memhold-x86 20 600` x6 live, `?mem=3072` (MB per process, low
 | [container-WebKit 26.6]  | 565 (946 -> 4,338)     | **34** (963 -> 1,167) |
 | [container-Chromium 159] | 31                     | 30                    |
 
-7-Zip `7zzs b 1 -mmt1 -md18` in one probe Worker (RSS added by the Worker after the run; rating = 7-Zip's total MIPS,
-higher = better; 4 paired rounds, before/after alternating): see the table filled from the final run below.
+7-Zip `7zzs b 1 -mmt1 -md18` in one probe Worker (`worker-mem.mjs jit`, PROG=7zzs): RSS the Worker adds after the run
+(lower = better) and 7-Zip's total rating (MIPS, higher = better), 5 paired rounds, before/after alternating, final code.
+The container is shared with other jobs, so single ratings swing by +-10%; compare the means.
 
-RESULTS_7Z
+| browser                  | RSS before -> after, MB    | rating before (mean) | rating after (mean)                      |
+| ------------------------ | -------------------------- | -------------------- | ---------------------------------------- |
+| [container-WebKit 26.6]  | 346-353 -> **107-191**     | 1,797                | 1,792 (-0.3%)                            |
+| [container-Chromium 159] | 52-95 -> 52-96 (nudge off) | 1,553                | 1,483 (pairs -134, -119, -141, +22, +22) |
 
-python3 start (`run-node /usr/bin/python3 -c 'print(1)'`, [Node 22], 10 paired rounds, median ms, lower = better):
-RESULTS_PY
+Chromium has the nudge off, so only `repBulk` differs there; the previous 4-pair Chromium run with the nudge already off
+gave the opposite sign (1,373 -> 1,436): over the 9 pairs the median difference is +22, i.e. no change beyond noise.
+Choosing the period (WebKit, same code, 6 paired rounds: nudge off / 20 ms / 50 ms): RSS 348 / 96-165 / 104-113 MB,
+rating mean 1,781 / 1,730 / 1,789. 50 ms keeps the memory gain with no measured cost; 20 ms looked ~3% slower.
+Before the JSC-only default, the nudge was on everywhere: Chromium rating -6% and RSS +38 MB, which is why V8 has it off.
+
+python3 start (`run-node /usr/bin/python3 -c 'print(1)'`, [Node 22] = V8, nudge off, 10 paired rounds, lower = better):
+median 3,960 ms before, 3,906 ms after (pair median -32 ms): no change beyond noise. WebKit python3 was not measured
+(it needs the x86 sysroot's files; the probe Worker has none).
 
 ## Device check (owner, later; not run)
 
