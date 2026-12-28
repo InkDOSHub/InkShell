@@ -73,7 +73,7 @@ Real programs, busybox 1.35.0 static x86-64 (the matrix's pinned file) against t
 | --- | --- | --- | --- | --- |
 | `sh -c 'trap "echo GOT-USR1" USR1; kill -USR1 $$; echo after'` | GOT-USR1 / after | `sh: can't kill pid 1000` / after | same as native | same as native |
 | `sh -c 'trap "...; exit 3" TERM; (sleep 1; kill -TERM $$) & while :; do sleep 0.2; done'` | GOT-TERM / rc=3 | hang (60 s) | same as native (1.7 s) | same as native (1.6 s) |
-| `timeout 1 sleep 5` (x86 child run by the stub) | Terminated / rc=143 (1.0 s) | hang (60 s) | rc=143 (1.2 s) | CI_WK |
+| `timeout 1 sleep 5` (x86 child run by the stub) | Terminated / rc=143 (1.0 s) | hang (60 s) | rc=143 (1.2 s) | rc=143 (1.1 s) [CI-WebKit] |
 | `timeout 1 x86run sleep 5` (through the script) | Terminated / rc=143 (1.0 s) | hang (60 s) | rc=143 but 5.3 s | rc=143, 5.2 s [CI-WebKit] |
 
 `timeout`: same exit status and time, but the shell's "Terminated" line does not follow the x86 `timeout` (found, not
@@ -98,7 +98,29 @@ container, before (#1059 head) and after alternating, 5 pairs per set, single sh
 | 3 (flags read from a local, final code) | 1817 (1855 1866 1806 1786 1773) | 1820 (1833 1827 1838 1811 1789) | 1.00 |
 
 Set 3 is the code in this PR (the check reads `m.sigF` once per run instead of at every exit): no cost seen beyond the
-noise (spread within a set ~5 %). CI_7Z
+noise (spread within a set ~5 %). 
+CI single runs (different runners, so x86run is also given over qemu on the same runner; higher = better):
+
+| | #1059 head f560c72, run 52231122236 | this PR f063370, run 52243564681 |
+| --- | --- | --- |
+| [CI-Chromium] 7zzs b rating x86run / qemu | 1729 / 278 = 6.2x | 1199 / 206 = 5.8x |
+| [CI-WebKit] 7zzs b rating x86run / qemu | 1154 / 220 = 5.2x | 979 / 193 = 5.1x |
+
+The runners of this PR's run were slower (qemu -26 % / -12 %); over qemu x86run is -6 % [CI-Chromium] and -3 % [CI-WebKit],
+one run each, within what one runner to the next gives.
+
+[container-Chromium] 3 pairs of the CI test itself (`x86jit/m3-7zip.mjs`, same 7zzs, same container, one after the other;
+x86run rating, qemu rating):
+
+| pair | order | before (#1059 head) | after (this PR) | after / before |
+| --- | --- | --- | --- | --- |
+| 1 | before first | 1775 (qemu 237) | 1407 (qemu 256) | 0.79 |
+| 2 | before first | 1550 (qemu 265) | 1529 (qemu 238) | 0.99 |
+| 3 | after first | 1267 (qemu 208) | 1236 (qemu 185) | 0.98 |
+
+Pairs 2 and 3 agree with [node] (about -1 % to -2 %); pair 1 is -21 % with qemu itself moving 12 % between the two runs of
+pair 2 and 3. The shared container is too noisy to prove a cost below a few percent; no cost of the size of pair 1 shows in
+[node] (10 pairs) or in pairs 2 and 3. A paired run of both heads on one CI runner was not done.
 
 `callcost` (ns per call, lower = better): getpid answered by x86jit 8500 [container-Chromium] / 11500 [container-WebKit];
 fcntl through the stub ~102000-118500 (single runs, shared host).
