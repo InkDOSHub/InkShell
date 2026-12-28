@@ -18,7 +18,8 @@ const root = process.cwd(),
   MEM = process.env.MEM || '3072',
   TAR = process.env.WINE_TAR || '',
   WINE_CMD = process.env.WINE_CMD || 'cmd /c echo hello-page',
-  WINE_S = +(process.env.WINE_S || 900);
+  WINE_S = +(process.env.WINE_S || 900),
+  HS = process.env.WINE_H || '256'; // area H, MB, for the second Wine run (X86_WINE_H)
 const T = {
   '.html': 'text/html',
   '.js': 'text/javascript',
@@ -48,6 +49,11 @@ const srv = http
   .listen(PORT);
 const b = await engine.launch();
 const p = await b.newPage();
+let crashed = false;
+p.on('crash', () => {
+  crashed = true;
+  console.log('[page crashed]');
+});
 p.on('pageerror', (e) => console.log('[page error]', String(e).slice(0, 160)));
 const wineMem = []; // x86-worker.js, Wine mode: one line per x86 process at its end
 p.on('console', (m) => {
@@ -75,6 +81,7 @@ await sleep(3000);
 let k = 0;
 const sh = async (cmd, ms = 300000) => {
   const id = 'm' + ++k;
+  if (crashed) return null;
   await p.evaluate(() => term.clear());
   // biome-ignore lint/correctness/noUndeclaredVariables: send is the page terminal's input function (app/terminal.js)
   await p.evaluate((c) => send(c), `${cmd}; echo ${id}""-END\r`);
@@ -150,41 +157,8 @@ const fo = off && off.match(/forkwait: (\d+)\/(\d+), (\d+) us per fork/);
 info('off: 10 forks + exit + wait', fo ? `${fo[1]}/${fo[2]}, ${fo[3]} us per fork` : 'none');
 console.log('--- off\n' + (off || 'hang').split(/C=\d+/)[0].slice(-900));
 console.log('--- wine\n' + (on || 'hang').split(/C=\d+/)[0].slice(-900));
-// ---------------------------------------------------------------- part 1b: how many Wine-mode processes fit
-// N live processes, each a Wine-sized one (KUSER + 20 MB touched), with area H at its default (memory 4 GB) and at
-// WINE_H MB (memory 2 GB + H): the browser counts each wasm memory's size against a per-page budget
-const HS = process.env.WINE_H || '256',
-  N = +(process.env.HOLD_N || 24);
-for (const h of ['', HS]) {
-  const tag = h ? `X86_WINE_H=${h}` : 'H default (2047 MB)';
-  await sleep(3000);
-  const before = rss();
-  await sh(
-    `rm -f /tmp/h*.txt; for i in $(seq ${N}); do X86_MEM=wine ${h ? `X86_WINE_H=${h} ` : ''}x86run /tmp/winepage-x86 hold 70 > /tmp/h$i.txt 2>&1 & done; echo started`,
-    60000,
-  );
-  let ready = 0,
-    o = '';
-  const t0 = Date.now();
-  for (; Date.now() - t0 < 60000; await sleep(2000)) {
-    o = await sh('echo READY=$(cat /tmp/h*.txt 2>/dev/null | grep -c "hold: ready") BAD=$(cat /tmp/h*.txt | grep -v "hold: ready" | sort | uniq -c | head -3)', 30000);
-    ready = +([...(o || '').matchAll(/READY=(\d+)/g)].pop()?.[1] || 0);
-    if (ready >= N) break;
-  }
-  await sleep(2000);
-  const after = rss(),
-    bad = ([...(o || '').matchAll(/BAD=(.*)/g)].pop()?.[1] || '').replace(/echo m\d+""-END.*/, '').trim();
-  const fr = await sh('free -m | sed -n 2p; echo ALIVE=$(sh -c "echo yes")', 30000);
-  info(
-    `${tag}: ${N} live Wine-mode processes (KUSER + 20 MB)`,
-    `${ready}/${N} ready; RSS ${before} -> ${after} MB (+${after - before}); shell ${/ALIVE=yes/.test(fr || '') ? 'answers' : 'NO'}${bad ? '; others: ' + bad.slice(0, 160) : ''}`,
-  );
-  await sh('pkill -f "winepage-x86 hold"; sleep 3; echo done', 60000);
-  await sleep(4000);
-}
-wineMem.splice(0);
 // ---------------------------------------------------------------- part 2: Wine
-if (TAR) {
+if (TAR && !crashed) {
   const R = '/tmp/wr';
   const t1 = Date.now();
   await p.evaluate(async () => {
@@ -258,6 +232,40 @@ if (TAR) {
     await wineRun('qemu-x86_64', `qemu-x86_64 -L ${R}`, '');
   }
   await sh(`pkill -f 'inkwasi /tmp/wr'; sleep 2; rm -rf ${R} /tmp/pfx /tmp/.wine-*`, 120000);
+}
+// ---------------------------------------------------------------- part 3: how many Wine-mode processes fit
+// Wine-sized live processes (KUSER + 20 MB touched) started one at a time (each must say "hold: ready" before the
+// next), until HOLD_N or until one fails or the page dies. Area H at HOLD_H MB (memory 2 GB + H) or at its default
+// (HOLD_H=0: 2047 MB, memory 4 GB). Container WebKit counts each wasm memory's size against a per-page budget and
+// kills the whole page past it, so this part runs last.
+const HH = process.env.HOLD_H ?? HS,
+  N = +(process.env.HOLD_N || 24);
+if (N > 0 && !crashed) {
+  const tag = HH !== '0' ? `X86_WINE_H=${HH}` : 'H default (2047 MB)';
+  await sh('pkill -f "inkwasi /tmp/wr"; rm -rf /tmp/wr; rm -f /tmp/h*.txt; echo ok', 60000);
+  await sleep(4000);
+  const before = rss();
+  let ready = 0,
+    fail = '';
+  for (let i = 1; i <= N && !crashed; i++) {
+    const o = await sh(
+      `(X86_MEM=wine ${HH !== '0' ? `X86_WINE_H=${HH} ` : ''}x86run /tmp/winepage-x86 hold 600 > /tmp/h${i}.txt 2>&1 &); ` +
+        `n=0; while [ $n -lt 60 ] && ! grep -q . /tmp/h${i}.txt 2>/dev/null; do sleep 0.5; n=$((n+1)); done; echo GOT=$(cat /tmp/h${i}.txt)`,
+      60000,
+    );
+    const got = [...(o || '').matchAll(/GOT=(.*)/g)].pop()?.[1] || '';
+    if (/hold: ready/.test(got)) ready = i;
+    else {
+      fail = crashed ? 'the page crashed' : got.trim().slice(0, 160) || 'no answer in 30 s';
+      break;
+    }
+  }
+  const after = crashed ? null : rss();
+  info(
+    `${tag}: Wine-mode processes alive at once (KUSER + 20 MB each), started one by one`,
+    `${ready} ready${fail ? `, #${ready + 1}: ${fail}` : ` (all ${N})`}; RSS ${before} -> ${after ?? '?'} MB`,
+  );
+  if (!crashed) await sh('pkill -f "winepage-x86 hold"; sleep 3; echo done', 60000);
 }
 console.log(`\n=== SUMMARY ===\n${engine.name()} ${b.version()}: X86-WINE-PAGE step 4\n| check | result | note |\n|---|---|---|`);
 console.log(rows.join('\n'));
