@@ -79,6 +79,11 @@ export const setCountJit = (v) => {
 //   §11 exit: store registers and flags
 //   §12 locals, function body and module assembly
 // It stays one function: the sections share its locals (N, depth, temps, TLB slots) through closures.
+// X86-COMPILE-COST: a region with indirect jumps (ret, call/jmp through a register) has one more wasm block, D,
+// between the exit block and the block list: each indirect jump stores its target in NRIP and branches to D, whose
+// end holds the one binary search over the block starts (§6). It was emitted again at every indirect jump: 67% of
+// the wasm bytes of python3 start-up. Without indirect jumps no D, and the code is as before.
+const hasIndirect = (L) => L.some((I) => I.op === 'ret' || I.op === 'callr' || I.op === 'jmpr');
 const slotOf = (o) => (o.base >= 0 && !o.seg ? o.base : 16); // TLB page-cache slot: fs/gs and absolute share 16
 export function compileRegion(m, starts, tlbMode, tlbCache = true) {
   if (FALL) starts = [...starts].sort((x, y) => (x < y ? -1 : x > y ? 1 : 0)); // address order: a jump to the next block falls through
@@ -631,8 +636,9 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
     }
     if (neg) c.push(OP.i32eqz);
   };
-  const depthL = (k) => N - 1 - k + 1 + depth; // §6 branch depth to the dispatch loop from block k
-  const depthX = (k) => N - 1 - k + depth; // branch depth to the exit block
+  const DX = blocks.some(hasIndirect) ? 1 : 0; // 1: block D (X86-COMPILE-COST, above hasIndirect)
+  const depthL = (k) => N - 1 - k + 1 + DX + depth; // §6 branch depth to the dispatch loop from block k
+  const depthX = (k) => N - 1 - k + DX + depth; // branch depth to the exit block
   const NRIP = t64(),
     REASON = t32(),
     BUD = t32();
@@ -697,9 +703,18 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
       uleb(c, depthX(k));
     }
   };
-  // indirect target: binary search over the sorted block starts (log2 N compares), else leave the region
-  const sorted = [...index].sort((x, y) => (x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : 0));
   const goDynamic = (k, tl) => {
+    // indirect target: NRIP = target, to block D: a binary search over the sorted block starts, else leave the region
+    if (!DX) throw new Error('indirect jump without block D');
+    g(tl);
+    s(NRIP);
+    c.push(OP.br);
+    uleb(c, depthX(k) - 1);
+  };
+  const emitDynamic = () => {
+    // the end of block D (after the last guest block): depth 0 is the exit block, 1 the dispatch loop
+    const tl = NRIP,
+      sorted = [...index].sort((x, y) => (x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : 0));
     const tree = (lo, hi) => {
       // entries [lo, hi)
       if (hi - lo <= 3) {
@@ -711,7 +726,7 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
           i32(sorted[e][1]);
           s(0);
           c.push(OP.br);
-          uleb(c, depthL(k));
+          uleb(c, 1 + depth);
           depth--;
           c.push(OP.end);
         }
@@ -729,12 +744,9 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
       c.push(OP.end);
     };
     tree(0, sorted.length);
-    g(tl);
-    s(NRIP);
-    i32(0);
+    i32(0); // not a block start: leave with NRIP = the target
     s(REASON);
-    c.push(OP.br);
-    uleb(c, depthX(k));
+    c.push(OP.br, 0); // to the exit block (its end follows)
   };
 
   // §7 prologue: load regs and flags
@@ -768,6 +780,7 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
     i32(BUDGET);
     s(BUD);
     c.push(OP.loop, 0x40, OP.block, 0x40);
+    if (DX) c.push(OP.block, 0x40); // block D
     for (let k = 0; k < N; k++) c.push(OP.block, 0x40);
   };
   emitEntry(); // load regs and flags
@@ -882,13 +895,13 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
     i32(2);
     s(REASON);
     c.push(OP.br);
-    uleb(c, N + 1);
+    uleb(c, N + 1 + DX);
     c.push(OP.end);
     g(0);
     c.push(OP.br_table);
     uleb(c, N);
     for (let k = 0; k < N; k++) uleb(c, k);
-    uleb(c, N);
+    uleb(c, N + DX);
   };
   emitDispatch(); // budget check, then br_table on the block index
   const emitBlocks = () => {
@@ -1765,6 +1778,11 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
   emitBlocks(); // one wasm block per guest block
   const emitExit = () => {
     // §11
+    if (DX) {
+      c.push(OP.br, 1, OP.end); // code that falls off the last block goes to the exit block as before; end of D
+      depth = 0;
+      emitDynamic();
+    }
     c.push(OP.end); // exit block
     // epilogue: store regs, rip, flags; return reason
     for (let r = 0; r < 16; r++) {
