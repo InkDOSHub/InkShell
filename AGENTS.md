@@ -57,6 +57,8 @@ Owner 28/12, also standing:
 - "Works" for a feature or an instruction set needs reproducible tests on real programs that depend on it.
 - Verify what is needed once, then spend the effort on implementation and tests: no repeated audits or re-checks.
 - Finished a task: record it in `docs/STATE.md` and start the next authorised independent item at once.
+- After a usage-limit reset (alarm wake-up), first review what changed meanwhile: new PRs, branches and commits by
+  other sessions, STATE, issue #694; build on their work instead of redoing it. Owner 28/12.
 - Reuse before rebuilding: never re-implement in a test runner (run-node) what the real Linux kernel (unkernel) already
   gives the product (processes, sockets, fd passing, shared memory). Owner 28/12, after the InkSoC dead end of endless repairs.
 Limits stay: no merge without the owner's approval for that PR; no important product behaviour change without the owner;
