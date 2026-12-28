@@ -272,16 +272,17 @@ if (process.env.X86_BB && (!process.env.ONLY || process.env.ONLY === 'x86run')) 
     sigReal.push(row);
     console.log(`signals ${name.padEnd(20)} native: ${row[1]} (${row[2]} ms) | x86run: ${row[3]} (${row[4]} ms)`);
   }
-  // X86RUN-EXEC: x86run's start, measured in the guest (no terminal round trip): 10 x `x86run busybox true` in a row
+  // X86RUN-EXEC: x86run's start, measured in the guest (no terminal round trip; /proc/uptime, busybox date has no %N):
+  // 20 x `x86run busybox true` in a row
   for (let i = 0; i < 2; i++) {
     const o = await sh(
-      'cd /tmp && a=$(date +%s%N); for i in 1 2 3 4 5 6 7 8 9 10; do x86run /tmp/busybox true; done; ' +
-        'echo START=$(( ($(date +%s%N) - a) / 10000000 ))',
+      'cd /tmp && a=$(cut -d" " -f1 /proc/uptime); for i in $(seq 20); do x86run /tmp/busybox true; done; ' +
+        'echo START=$(awk -v a=$a \'{ printf "%d", ($1 - a) * 1000 / 20 }\' /proc/uptime)',
       120000,
     );
     startMs.push(+(o?.match(/START=(\d+)/)?.[1] ?? NaN));
   }
-  console.log(`x86run start (x86run /tmp/busybox true, mean of 10, two sets): ${startMs.join(' ')} ms`);
+  console.log(`x86run start (x86run /tmp/busybox true, mean of 20, two sets): ${startMs.join(' ')} ms`);
 }
 const sigRealOk = sigReal.every((r) => r[5]);
 const realOk = real.length > 0 && real.every(([, l]) => l === real[0][1]) && /second-line/.test(real[0]?.[1] || '');
@@ -368,7 +369,7 @@ if (sigReal.length)
     `real program (busybox sh trap, timeout): ${sigRealOk ? 'OK' : 'FAIL'} ${sigReal.filter((r) => r[5]).length}/` +
       `${sigReal.length} rows match native (output identical: ${sigReal.filter((r) => r[1] === r[3]).length})`,
   );
-if (startMs.length) console.log(`x86run start ms (mean of 10, lower = better): ${startMs.join(' ')}`);
+if (startMs.length) console.log(`x86run start ms (mean of 20, lower = better): ${startMs.join(' ')}`);
 if (cost.x86run) console.log(`x86run round trip ns: pipe ${cost.x86run[0]}, socketpair ${cost.x86run[1]}`);
 const gateBad = gate.filter((t) => !res[t]?.x86run?.ok);
 if (gate.length)
