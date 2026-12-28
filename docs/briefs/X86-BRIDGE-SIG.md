@@ -73,13 +73,32 @@ Real programs, busybox 1.35.0 static x86-64 (the matrix's pinned file) against t
 | --- | --- | --- | --- | --- |
 | `sh -c 'trap "echo GOT-USR1" USR1; kill -USR1 $$; echo after'` | GOT-USR1 / after | `sh: can't kill pid 1000` / after | same as native | same as native |
 | `sh -c 'trap "...; exit 3" TERM; (sleep 1; kill -TERM $$) & while :; do sleep 0.2; done'` | GOT-TERM / rc=3 | hang (60 s) | same as native (1.7 s) | same as native (1.6 s) |
-| `timeout 1 sleep 5` | Terminated / rc=143 (1.0 s) | hang (60 s) | rc=143 (1.1 s) | rc=143 (1.1 s) |
+| `timeout 1 sleep 5` (x86 child run by the stub) | Terminated / rc=143 (1.0 s) | hang (60 s) | rc=143 (1.2 s) | CI_WK |
+| `timeout 1 x86run sleep 5` (through the script) | Terminated / rc=143 (1.0 s) | hang (60 s) | rc=143 but 5.3 s | rc=143, 5.2 s [CI-WebKit] |
 
 `timeout`: same exit status and time, but the shell's "Terminated" line does not follow the x86 `timeout` (found, not
 explained yet; the row gates rc and time, and prints both outputs). Before the vfork `getppid` fix it took 6.2 s and
 signalled the shell instead of the program.
 
-Cost of the safe-point check: HOTPATH
+Known gap, not gated (found by this item's CI, older than it): `x86run` is a shell script, and the WebAssembly `sh` runs
+its last `exec` as spawn + wait, so the x86 program is a child of the script's process, not that process. A signal sent to
+the pid of `x86run` (here by `timeout`, or `kill $!` after `x86run prog &`) ends the script; the x86 program goes on as an
+orphan until it ends by itself (5 s above; the pipe stays open until then). Same on #1059 (`ps`: the stub is a child of the
+script). Ctrl-C reaches both (same process group). Fix later: x86run as a native front-end of the stub (no script), or a
+real execve for a native program in the WebAssembly sh. The gated `timeout` row runs the x86 child through the stub itself,
+which is what x86run ends in.
+
+Cost of the safe-point check (7zzs 25.01 `b 1 -mmt1 -md18` Tot rating, higher = better). [node] paired runs on the same
+container, before (#1059 head) and after alternating, 5 pairs per set, single shared host:
+
+| set | before mean | after mean | after / before |
+| --- | --- | --- | --- |
+| 1 (before first) | 1820 (1864 1825 1727 1814 1870) | 1790 (1866 1796 1726 1768 1795) | 0.98 |
+| 2 (after first) | 1861 (1888 1842 1862 1840 1875) | 1811 (1848 1835 1713 1840 1817) | 0.97 |
+| 3 (flags read from a local, final code) | 1817 (1855 1866 1806 1786 1773) | 1820 (1833 1827 1838 1811 1789) | 1.00 |
+
+Set 3 is the code in this PR (the check reads `m.sigF` once per run instead of at every exit): no cost seen beyond the
+noise (spread within a set ~5 %). CI_7Z
 
 `callcost` (ns per call, lower = better): getpid answered by x86jit 8500 [container-Chromium] / 11500 [container-WebKit];
 fcntl through the stub ~102000-118500 (single runs, shared host).
