@@ -7,7 +7,7 @@
 // over the same SharedArrayBuffer channel as inkwasi-worker.js (x86jit/remote.mjs), so its files and terminal are
 // the guest Linux's. Messages: 'up', 'call' (a call waits), { type: 'done', code }. X86-M5: fork posts { type: 'fork', s, pid }
 // (the used memory and CPU state, x86jit forkSnapshot); the page starts the child in another of these Workers ({ fork: s }).
-import { makeMachine, loadElf, elfInterp, run, restoreFork, resetCaches } from './x86jit/core.mjs?v=27';
+import { makeMachine, loadElf, elfInterp, run, restoreFork, resetCaches } from './x86jit/core.mjs?v=28';
 import { remoteBackend } from './x86jit/remote.mjs?v=23';
 
 const node =
@@ -72,6 +72,8 @@ onMsg((m) => {
     f64 = new Float64Array(m.sab, 32, 7),
     data = new Uint8Array(m.sab, 128);
   let gone = false;
+  // X86-WARMUP: X86_HOT=n in the program's environment sets x86jit's compile threshold (core.mjs HOT); its forks keep it
+  let hot = m.fork?.hot;
   // one call to the stub, as inkwasi-worker.js sys1 (no profiling); -1000 = AGAIN on a pipe: ask again
   const sys = (nr, a = [], d = null, outLen = 0) => {
     for (;;) {
@@ -116,6 +118,7 @@ onMsg((m) => {
         fork: (s, pid) => {
           Atomics.add(live, 0, 1);
           s.sent = epoch();
+          s.hot = hot;
           post({ type: 'fork', s, pid }, [s.cpu.buffer, ...s.parts.map((p) => p.bytes.buffer)]);
           return 0;
         },
@@ -135,7 +138,7 @@ onMsg((m) => {
       const remote = remoteBackend(sys, m.base, m.size, host);
       mach.remote = remote;
       mach.mmapFile = remote.mmapFile;
-      fp.jitMs = run(mach, { mode: 'jit', tlb: false }).jitMs;
+      fp.jitMs = run(mach, { mode: 'jit', tlb: false, hot }).jitMs;
       code = mach.exited ?? 134;
     } catch (e) {
       say('x86run: ' + ((e && e.message) || e));
@@ -150,6 +153,7 @@ onMsg((m) => {
   }
   try {
     const { path, args, envs } = info(m.info);
+    hot = +(envs.findLast((e) => e.startsWith('X86_HOT=')) || '').slice(8) || undefined;
     const mach = makeMachine({});
     const remote = remoteBackend(sys, m.base, m.size, host);
     // D547 X86-RELPATH: readlink /proc/self/exe is absolute, as the kernel's (an execve of ./prog by an x86 program, too)
@@ -188,7 +192,7 @@ onMsg((m) => {
     loadElf(mach, m.bytes, args.length ? args : [path], envs, interp);
     mach.remote = remote;
     mach.mmapFile = remote.mmapFile;
-    run(mach, { mode: 'jit', tlb: false });
+    run(mach, { mode: 'jit', tlb: false, hot });
     code = mach.exited ?? 134;
   } catch (e) {
     say('x86run: ' + ((e && e.message) || e));

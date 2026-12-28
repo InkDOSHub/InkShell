@@ -38,13 +38,21 @@ export { PROF_AT, PROF_N, jitProfile, JCOUNT, setCountJit, compileRegion } from 
 //   128 KB   964 MB     ~650 MB   ~930         ~1800
 // 192 KB keeps most of the memory gain for ~5% of 7-Zip compression. Plain regions (MAXB blocks) stay under ~115 KB.
 export const MERGE_BYTES = 192 << 10;
+// X86-WARMUP: entries before a block is compiled (run's `hot`). Switch: HOT in run-node's environment, X86_HOT in the
+// guest environment of an x86 program on the page (x86-worker.js). 50 until 28/12; with regions cheaper to build
+// (X86-COMPILE-COST) 10 interprets 2.5x fewer instructions while code warms up. [Node], 3-5 rounds, wall ms min / mean:
+//   HOT   python3 -c 'print(1)'   json,re,hashlib   7zzs b rating   wasm modules / MB (python3)   peak RSS (python3)
+//   50    2356 / 2563            3767 / 4019       ~2030           203 / 4.6                      ~380 MB
+//   10    2187 / 2323            3139 / 3389       ~2020           482 / 6.2                      ~377 MB
+// More, smaller regions; merges still join the hot ones. Table and browser numbers: docs/briefs/X86-SWEEP.md "Warm-up".
+export const HOT = 10;
 export function run(
   m,
   {
     mode = 'jit',
     tlb = false,
     tlbCache = 'auto',
-    hot = 50,
+    hot = HOT,
     maxBlocks = 128,
     jitOps = 'all',
     count = false,
