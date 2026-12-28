@@ -517,7 +517,8 @@ function step4(m, I) {
         cs = pop(m),
         fl = pop(m),
         sp = pop(m);
-      if (cs !== 0x33n) throw new Error(`iretq to cs 0x${cs.toString(16)} at 0x${I.rip.toString(16)}: only 64-bit code`);
+      if (cs !== 0x33n)
+        throw new Error(`iretq to cs 0x${cs.toString(16)} at 0x${I.rip.toString(16)}: only 64-bit code`);
       q[4] = sp;
       setExpl(m, Number(fl & 0x8d5n));
       q[16] = rip;

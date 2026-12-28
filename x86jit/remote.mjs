@@ -21,7 +21,13 @@ const enc = new TextEncoder();
 const sx = (v) => Number(BigInt.asIntN(64, v)); // a register as a signed number
 const sx32 = (v) => Number(BigInt.asIntN(32, v & 0xffffffffn));
 
+// X86-WINE-NEXT: in Wine mode, open of an x86-64 loader by its absolute name (wine-preloader loads it itself) opens the
+// sysroot's ($X86_ROOT, as PT_INTERP): the guest's /lib is aarch64. Only these exact names; other paths are the guest's.
 const X86_LOADERS = new Set(['/lib/ld-musl-x86_64.so.1', '/lib64/ld-linux-x86-64.so.2']);
+function openName(b, m, wine) {
+  const s = wine && m.x86Root ? new TextDecoder().decode(b.subarray(0, -1)) : '';
+  return X86_LOADERS.has(s) ? new TextEncoder().encode(`${m.x86Root}${s}\0`) : b;
+}
 export function remoteBackend(sys, base, size, host = {}) {
   const CH = Math.min(size, 1 << 20) - 4096; // room left for nothing else in a read/write call
   // X86-BRIDGE-SHM: bytes in a shared map (Wine mode, os/shm.mjs) are the pool's
@@ -47,13 +53,6 @@ export function remoteBackend(sys, base, size, host = {}) {
     const b = new Uint8Array(e - l + 1);
     b.set(m.u8.subarray(l, e));
     return b;
-  };
-  // X86-WINE-NEXT: in Wine mode, open of an x86-64 loader by its absolute name (wine-preloader loads it itself) opens the
-  // sysroot's ($X86_ROOT, as PT_INTERP): the guest's /lib is aarch64. Only these exact names; other paths are the guest's.
-  const openName = (m, p) => {
-    const b = cstr(m, p),
-      s = remote.wine && m.x86Root ? new TextDecoder().decode(b.subarray(0, -1)) : '';
-    return X86_LOADERS.has(s) ? new TextEncoder().encode(`${m.x86Root}${s}\0`) : b;
   };
   // inputs after an output area of outLen bytes; returns the data and each input's pointer in the stub's buffer
   const pack = (outLen, ...ins) => {
@@ -101,9 +100,9 @@ export function remoteBackend(sys, base, size, host = {}) {
     if (rep.r === 0 && rep.out) putAt(m, st, rep.out.subarray(0, 144));
     return rep.r;
   };
-  // X86-WINE-NEXT: read with two or more green threads only tries (once: AGAIN instead of waiting in the Worker) and
-  // the thread is parked as for sockets (waitCall), so the others go on (Wine: a thread waits on its server pipe)
   const readInto = (m, nr, fd, buf, n, off) => {
+    // X86-WINE-NEXT: read with two or more green threads only tries (once: AGAIN instead of waiting in the Worker) and
+    // the thread is parked as for sockets (waitCall), so the others go on (Wine: a thread waits on its server pipe)
     const c = Math.min(n, CH),
       a = nr === 17 ? [fd, base, c, off] : [fd, base, c],
       once = (t) => {
@@ -754,11 +753,11 @@ export function remoteBackend(sys, base, size, host = {}) {
         return call(1, [fd, base, tot], j).r;
       }
       case 2: {
-        const { d, at } = pack(0, openName(m, A[0]));
+        const { d, at } = pack(0, openName(cstr(m, A[0]), m, remote.wine));
         return call(257, [AT_FDCWD, at[0], a[1], a[2]], d).r;
       } // open
       case 257: {
-        const { d, at } = pack(0, openName(m, A[1]));
+        const { d, at } = pack(0, openName(cstr(m, A[1]), m, remote.wine));
         return call(257, [fd, at[0], a[2], a[3]], d).r;
       } // openat
       case 3:

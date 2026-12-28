@@ -81,21 +81,6 @@ export function sse(m, I) {
       xset(m, I.d, v);
       return;
     }
-    case 'pextrw': {
-      const v = xget(m, I.s),
-        k = Number(I.s2.v & 7n) * 2;
-      iWrite(m, I.d, 4, BigInt(v[k] | (v[k + 1] << 8)));
-      return;
-    }
-    case 'pinsrw': {
-      const v = xget(m, I.d),
-        k = Number(I.s2.v & 7n) * 2,
-        x = Number(iRead(m, I.s, 2) & 0xffffn);
-      v[k] = x & 255;
-      v[k + 1] = x >> 8;
-      xset(m, I.d, v);
-      return;
-    }
     case 'pmovmskb': {
       const v = xget(m, I.s);
       let r = 0;
@@ -194,29 +179,6 @@ function sse2(m, I) {
       setExpl(m, Number.isNaN(a) || Number.isNaN(b) ? 0x45 : a < b ? 0x1 : a === b ? 0x40 : 0);
       return;
     }
-    case 'cvtp': {
-      // packed: int32 <-> float, float <-> double; a float out of int32 range or NaN gives 0x80000000 (as cvtf2si)
-      const s = new DataView(xget(m, I.s).buffer),
-        o = new DataView(new ArrayBuffer(16)),
-        i32 = (f) => (Number.isFinite(f) && f < 2 ** 31 && f >= -(2 ** 31) ? f | 0 : -0x80000000);
-      const cv = I.cv;
-      if (cv === 'dq2ps') for (let i = 0; i < 4; i++) o.setFloat32(i * 4, s.getInt32(i * 4, true), true);
-      else if (cv === 'ps2dq' || cv === 'tps2dq')
-        for (let i = 0; i < 4; i++) {
-          const f = s.getFloat32(i * 4, true);
-          o.setInt32(i * 4, i32(cv === 'tps2dq' ? Math.trunc(f) : roundEven(f)), true);
-        }
-      else if (cv === 'ps2pd') for (let i = 0; i < 2; i++) o.setFloat64(i * 8, s.getFloat32(i * 4, true), true);
-      else if (cv === 'pd2ps') for (let i = 0; i < 2; i++) o.setFloat32(i * 4, s.getFloat64(i * 8, true), true);
-      else if (cv === 'dq2pd') for (let i = 0; i < 2; i++) o.setFloat64(i * 8, s.getInt32(i * 4, true), true);
-      else
-        for (let i = 0; i < 2; i++) {
-          const f = s.getFloat64(i * 8, true);
-          o.setInt32(i * 4, i32(cv === 'tpd2dq' ? Math.trunc(f) : roundEven(f)), true);
-        }
-      xset(m, I.d, new Uint8Array(o.buffer));
-      return;
-    }
     case 'cvtf2f': {
       const f = fget(m, I.s, I.sz),
         v = xget(m, I.d),
@@ -260,6 +222,51 @@ function sse3(m, I) {
       if (I.sz === 8) x.setFloat64(0, R(r), true);
       else x.setFloat32(0, R(r), true);
       xset(m, I.d, v);
+      return;
+    }
+    default:
+      return sse4(m, I);
+  }
+}
+// X86-WINE-NEXT: pextrw, pinsrw, packed conversions and packed float math
+function sse4(m, I) {
+  switch (I.op) {
+    case 'pextrw': {
+      const v = xget(m, I.s),
+        k = Number(I.s2.v & 7n) * 2;
+      iWrite(m, I.d, 4, BigInt(v[k] | (v[k + 1] << 8)));
+      return;
+    }
+    case 'pinsrw': {
+      const v = xget(m, I.d),
+        k = Number(I.s2.v & 7n) * 2,
+        x = Number(iRead(m, I.s, 2) & 0xffffn);
+      v[k] = x & 255;
+      v[k + 1] = x >> 8;
+      xset(m, I.d, v);
+      return;
+    }
+    case 'cvtp': {
+      // packed: int32 <-> float, float <-> double; a float out of int32 range or NaN gives 0x80000000 (as cvtf2si)
+      const s = new DataView(xget(m, I.s).buffer),
+        o = new DataView(new ArrayBuffer(16)),
+        i32 = (f) => (Number.isFinite(f) && f < 2 ** 31 && f >= -(2 ** 31) ? f | 0 : -0x80000000);
+      const cv = I.cv;
+      if (cv === 'dq2ps') for (let i = 0; i < 4; i++) o.setFloat32(i * 4, s.getInt32(i * 4, true), true);
+      else if (cv === 'ps2dq' || cv === 'tps2dq')
+        for (let i = 0; i < 4; i++) {
+          const f = s.getFloat32(i * 4, true);
+          o.setInt32(i * 4, i32(cv === 'tps2dq' ? Math.trunc(f) : roundEven(f)), true);
+        }
+      else if (cv === 'ps2pd') for (let i = 0; i < 2; i++) o.setFloat64(i * 8, s.getFloat32(i * 4, true), true);
+      else if (cv === 'pd2ps') for (let i = 0; i < 2; i++) o.setFloat32(i * 4, s.getFloat64(i * 8, true), true);
+      else if (cv === 'dq2pd') for (let i = 0; i < 2; i++) o.setFloat64(i * 8, s.getInt32(i * 4, true), true);
+      else
+        for (let i = 0; i < 2; i++) {
+          const f = s.getFloat64(i * 8, true);
+          o.setInt32(i * 4, i32(cv === 'tpd2dq' ? Math.trunc(f) : roundEven(f)), true);
+        }
+      xset(m, I.d, new Uint8Array(o.buffer));
       return;
     }
     case 'fpp':

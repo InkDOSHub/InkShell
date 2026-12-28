@@ -112,7 +112,9 @@ const sh = async (cmd, ms = 300000) => {
     if (crashed) return null;
     if (s.includes(id + '-END')) return s;
   }
-  console.log(`[no answer in ${ms} ms to: ${cmd.slice(0, 80)}] screen: ${(await text()).slice(-400).replace(/\n/g, ' / ')}`);
+  console.log(
+    `[no answer in ${ms} ms to: ${cmd.slice(0, 80)}] screen: ${(await text()).slice(-400).replace(/\n/g, ' / ')}`,
+  );
   return null;
 };
 // browser RSS, MB: every process below this Node process (Playwright starts the browser as its child), minus Node
@@ -228,7 +230,8 @@ if (TAR && !crashed) {
       // biome-ignore lint/correctness/noUndeclaredVariables: send is the page terminal's input function (app/terminal.js)
       (c) => send(c),
       `cd /tmp; (su -s /bin/sh $(awk -F: '$3==${U}{print $1;exit}' /etc/passwd) -c '${run} < /dev/null > /tmp/w.log 2>&1; echo C=$? > /tmp/w.end') & ` +
-        `while [ ! -e /tmp/w.end ]; do echo PS $(${ps}); sleep 2; done; cat /tmp/w.end; tail -n ${process.env.WINE_TAIL || 25} /tmp/w.log; free -m | sed -n 2p; echo WINE""-END\r`,
+        `while [ ! -e /tmp/w.end ]; do echo PS $(${ps}); sleep 2; done; cat /tmp/w.end; ` +
+        `tail -n ${process.env.WINE_TAIL || 25} /tmp/w.log; free -m | sed -n 2p; echo WINE""-END\r`,
     );
     let peak = base,
       maxP = 0,
