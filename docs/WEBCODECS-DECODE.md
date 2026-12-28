@@ -28,12 +28,18 @@ they are not evidence of hardware acceleration. This route does not label succes
 The targeted `video-decode` workflow runs each browser separately. Record the route and real-FFmpeg fps from its own run below;
 higher fps is better. A route that falls back is reported as such, not counted as a WebCodecs speedup.
 
-| Browser | Clip | Opt-in route | Real FFmpeg | Route / real |
+Run 52226252050 on `e545266` (one warm-up per mode, then five alternating A/B runs; fps is higher-is-better):
+
+| Browser | Clip | Opt-in route median (range) | Real FFmpeg median (range) | Route / real |
 |---|---|---:|---:|---:|
-| CI-Chromium | H.264 | pending | pending | pending |
-| CI-Chromium | HEVC | pending | pending | pending |
-| CI-WebKit | H.264 | pending | pending | pending |
-| CI-WebKit | HEVC | pending | pending | pending |
+| CI-Chromium | H.264 | WebCodecs 92.1 (88.2-92.5) | 300.0 (300.0-300.0) | 0.31x |
+| CI-Chromium | HEVC | real FFmpeg fallback 300.0 (300.0-300.0) | 300.0 (300.0-300.0) | n/a |
+| CI-WebKit | H.264 | WebCodecs 63.3 (63.3-65.1) | 300.0 (300.0-300.0) | 0.21x |
+| CI-WebKit | HEVC | WebCodecs 45.1 (44.9-45.8) | 300.0 (300.0-300.0) | 0.15x |
+
+These runner results show no speedup for the opt-in WebCodecs route. Chromium has no HEVC WebCodecs decoder and correctly falls
+back to real FFmpeg. This does not establish whether an iPad uses hardware decoding; no iPad run was performed here.
+FPS is higher-is-better; a route/real value below 1 means the WebCodecs route was slower in that browser.
 
 ## Files and proof
 
@@ -47,15 +53,17 @@ higher fps is better. A route that falls back is reported as such, not counted a
 - `tests/video-decode.mjs`: compares standalone `inkvideo decode`, forced real FFmpeg, and the opt-in route. Its CI matrix
   reports Chromium and WebKit separately.
 
-Local result: `tests/ffmpeg-door.mjs` passed 38/38. JavaScript syntax, shell syntax, and whitespace checks passed. Browser
-measurements and CI gates are pending; no browser timing or hardware claim is recorded here yet.
+Local result: `tests/ffmpeg-door.mjs` passed 38/38. JavaScript syntax, shell syntax, whitespace, and archive-content checks
+passed. The targeted Chromium/WebKit measurement workflow passed on `e545266` (run 52226252050). The Linux test and page
+checks passed on `b9222ec` (run 52225547392); its catalog gate failed because the overlay cache version and `SERVED.sha256`
+could not be updated.
 
 ## Limitations and next steps
 
 - CI runners do not establish device hardware decode or battery impact. Do not claim either based on these measurements.
 - The route is video-only and requires `-an`; audio decode remains the real FFmpeg's responsibility.
-- The version/cache and served-file-inventory gates must pass before merge; neither is represented as passing.
-- Record the Chromium and WebKit workflow results in the table above after CI, then request permission to complete the
-  blocked cache-version and inventory updates.
+- The version/cache and served-file-inventory gates must pass before merge; neither is represented as passing. `uk-programs.js`
+  still references `overlay.tar?v=216`, and `SERVED.sha256` still has the old archive hash.
+- Complete those two blocked updates only with explicit authorization, then rerun the Linux/catalog gate at the new head.
 - After the per-browser CI results are recorded, preserve this narrow scope. Any broader FFmpeg option set, Y4M, or audio work
   requires its own approved design and tests.
