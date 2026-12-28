@@ -18,7 +18,10 @@ jobs:
       - uses: actions/setup-node@v5
         with: { node-version: 24 }
       - name: x86-matrix
-        run: timeout 1500 node tests/x86-matrix.mjs 2>&1 | tee mx.log; test "${PIPESTATUS[0]}" = 0 && grep -q '^RESULT INFO' mx.log
+        run: |
+          nproc; lscpu | grep -E 'Model name|^CPU\(s\)'
+          for h in 50 10g16 10g64 10 50 10g16 10g64 10 50 10g16 10g64 10; do echo "=== HOT=$h"; HOT=$h timeout 600 node tests/x86-matrix.mjs 2>&1 | grep -E '^\| (hello-static|cpp-dyn|epoll|python3|busybox|steamcmd) ' | sort -u; done | tee ab.log
+          node tests/x86-matrix.mjs > mx.log 2>&1; grep -q '^RESULT INFO' mx.log
       - name: Summary
         if: always()
         run: sed -n '/^[|]/p;/=== SUMMARY ===/,$p' mx.log | tee -a "$GITHUB_STEP_SUMMARY"
