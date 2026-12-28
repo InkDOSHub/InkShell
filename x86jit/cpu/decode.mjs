@@ -658,6 +658,12 @@ function decode0fC(I, rd, modrm, w, p66, rep, imm, c, badc, xx) {
     I.op = 'fp';
     I.sop = { 0x51: 'sqrt', 0x58: 'add', 0x59: 'mul', 0x5c: 'sub', 0x5d: 'min', 0x5e: 'div', 0x5f: 'max' }[c];
     I.sz = rep === 0xf2 ? 8 : 4;
+  } else if ([0x51, 0x58, 0x59, 0x5c, 0x5d, 0x5e, 0x5f].includes(c)) {
+    // X86-WINE-NEXT: the packed forms (ps, pd with 66), interpreter only (cpu/sse.mjs fpp)
+    xx();
+    I.op = 'fpp';
+    I.sop = { 0x51: 'sqrt', 0x58: 'add', 0x59: 'mul', 0x5c: 'sub', 0x5d: 'min', 0x5e: 'div', 0x5f: 'max' }[c];
+    I.sz = p66 ? 8 : 4;
   } else if ([0x54, 0x55, 0x56, 0x57].includes(c) && p66) {
     xx();
     I.op = 'sse';

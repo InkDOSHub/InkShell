@@ -630,6 +630,12 @@ for (const ins of [
   'cvtdq2ps xmm0, [r13]',
 ])
   add(ins, F_ALL, { n: 4 });
+// packed float math (0f 51/58/59/5c/5d/5e/5f, ps and pd), NaN and zero rules included (random bit patterns)
+for (const op of ['add', 'sub', 'mul', 'div', 'min', 'max', 'sqrt'])
+  for (const t of ['ps', 'pd']) {
+    add(`${op}${t} xmm0, xmm1`, F_ALL, { n: 4 });
+    add(`${op}${t} xmm1, [r13]`, F_ALL, { n: 2 });
+  }
 // iretq (48 cf) in user mode: a frame of the label, cs 0x33, the flags with the arithmetic ones flipped, rsp, ss 0x2b
 add(
   'mov r11, rsp\n  lea r10, [rip + 4f]\n  push 0x2b\n  push r11\n  pushfq\n  xor qword ptr [rsp], 0x8d5\n  push 0x33\n' +
