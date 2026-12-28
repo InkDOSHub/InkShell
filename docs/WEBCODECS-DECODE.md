@@ -58,6 +58,9 @@ passed. The targeted Chromium/WebKit measurement workflow passed on `e545266` (r
 checks passed on `b9222ec` (run 52225547392); its catalog gate failed because the overlay cache version and `SERVED.sha256`
 could not be updated.
 
+TIDY is still pending: its PR run is `action_required`, and `tidy.yml` has no manual-dispatch trigger. The local
+`node tools/style.mjs check origin/main` could not run because the style tools are absent; dependency setup was not performed.
+
 ## Limitations and next steps
 
 - CI runners do not establish device hardware decode or battery impact. Do not claim either based on these measurements.
@@ -65,5 +68,6 @@ could not be updated.
 - The version/cache and served-file-inventory gates must pass before merge; neither is represented as passing. `uk-programs.js`
   still references `overlay.tar?v=216`, and `SERVED.sha256` still has the old archive hash.
 - Complete those two blocked updates only with explicit authorization, then rerun the Linux/catalog gate at the new head.
+- Get the TIDY workflow approval or run its approved equivalent after its style tools are available.
 - After the per-browser CI results are recorded, preserve this narrow scope. Any broader FFmpeg option set, Y4M, or audio work
   requires its own approved design and tests.
