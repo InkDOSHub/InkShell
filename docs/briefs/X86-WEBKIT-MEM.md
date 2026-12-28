@@ -51,8 +51,8 @@ process. JSC options (BBQ/OMG tiers) are not settable from a page and were not n
    pattern). Proof: `tests/rep-bulk.mjs` (5,000 random cases, every width, rep/repne, counts 0..5000 and huge,
    overlap both ways, window end: registers, rip, icount, error and bytes equal to the loop; two deliberate bugs were
    caught) and 13 new native-checked cases in `tests/gen-insn.mjs` (overlapping movs, longer stos):
-   `run-insn` native = interpreter = JIT. No compiled code changes (the region compiler is untouched, so region hashes
-   are unchanged by construction). NOREPBULK=1 in Node turns it off.
+   `run-insn` native = interpreter = JIT. No compiled code changes: the region compiler is untouched, and `tests/region-hash.mjs run-node.mjs 7zzs i`
+   gives the same 42 modules, 422,071 bytes, sha256 57353a01... before and after. NOREPBULK=1 in Node turns it off.
 2. **GC nudge under JavaScriptCore** (`core.mjs` `gcNudge`): every 50 ms of the driver loop (checked each 1,024
    iterations) an untouched 32 MB ArrayBuffer is allocated and dropped. It counts toward JSC's allocation budget, so
    JSC collects long before the garbage reaches the memory's size; untouched, it costs no resident memory. On by
