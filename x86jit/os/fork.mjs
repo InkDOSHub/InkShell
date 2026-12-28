@@ -27,7 +27,10 @@ export function forkSnapshot(m) {
   }
   const cpu = m.u8.slice(0, WIN);
   const sigact = m.sigact; // X86-SIGCHLD: a child keeps its parent's handlers
-  return { cpu, parts, lo: m.lo, brk: m.brk, brk0: m.brk0, mmapTop: m.mmapTop, umask: m.umask, exe: m.exe, sigact };
+  // X86-BRIDGE-SIG: and the forking thread's mask; the child stub, a fork of the parent's, catches what the parent's did
+  const t = (m.threads && m.threads.cur) || m,
+    sig = { mask: t.sigmask || 0n, up: m.sigUp, cfg: m.sigCfg };
+  return { cpu, parts, lo: m.lo, brk: m.brk, brk0: m.brk0, mmapTop: m.mmapTop, umask: m.umask, exe: m.exe, sigact, sig };
 }
 export function forkBytes(s) {
   return s.cpu.length + s.parts.reduce((n, p) => n + p.bytes.length, 0);
@@ -45,6 +48,7 @@ export function restoreFork(s, host = {}) {
     exe: s.exe,
     sigact: s.sigact,
   });
+  if (s.sig) Object.assign(m, { sigmask: s.sig.mask, sigUp: s.sig.up, sigCfg: s.sig.cfg });
   m.q[0] = 0n; // fork() returns 0 in the child
   const c = s.child || {};
   if (c.stack) m.q[4] = c.stack; // clone(flags, stack, ...): the child's stack

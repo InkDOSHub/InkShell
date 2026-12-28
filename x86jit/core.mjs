@@ -9,7 +9,8 @@ import { getIns, interpBlock } from './cpu/interp.mjs?v=14';
 import { jitable, setM1Only } from './jit/ops.mjs?v=1';
 import { compileRegion, setCountJit } from './jit/region.mjs?v=14';
 import { doSyscall, sayErr } from './os/syscalls.mjs?v=14';
-import { preempt } from './os/threads.mjs?v=13';
+import { preempt } from './os/threads.mjs?v=14';
+import { sigCheck } from './os/signals.mjs?v=6';
 export { exportFiles } from './os/files.mjs?v=3';
 export { forkSnapshot, forkBytes, restoreFork } from './os/fork.mjs?v=3';
 export { BASE } from './cpu/consts.mjs?v=2';
@@ -114,6 +115,7 @@ export function run(
       if (reason === 2) {
         q[16] = region.order[Number(q[16])];
         if (m.threads && preempt(m, (t) => sayErr(m, t)) === 'exit') break; // X86-THREADS: a spinning thread yields
+        if ((m.sigF[0] | m.sigF[1]) !== 0 && sigCheck(m) === 'exit') break; // X86-BRIDGE-SIG: a signal while computing
       } else if (reason === 1 && doSyscall(m) === 'exit') break;
       continue;
     }
@@ -136,6 +138,7 @@ export function run(
     if (m.blockProf) m.blockProf.set(rip, (m.blockProf.get(rip) || 0) + 1);
     if (interpBlock(m) === 'exit') break;
     if (m.threads && preempt(m, (t) => sayErr(m, t)) === 'exit') break;
+    if ((m.sigF[0] | m.sigF[1]) !== 0 && sigCheck(m) === 'exit') break;
   }
   return { compiles, jitMs, ...(count ? { jitInsns: Number(q[24]) } : {}) };
 }

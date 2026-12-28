@@ -23,6 +23,7 @@ export function makeMachine(host = {}) {
     mmapTop: STACK_TOP - STACK_SIZE,
     umask: 0o22n,
     ops: new Map(),
+    sigF: new Int32Array(2), // X86-BRIDGE-SIG: [0] the page says the stub caught a signal, [1] look at pending signals
   };
   for (let i = 0; i < TLB_N; i++) m.dv.setBigUint64(TLB + i * 16, M64, true);
   return m;

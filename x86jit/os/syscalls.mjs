@@ -22,8 +22,9 @@ import {
   truncate,
   writeStat,
 } from './files.mjs?v=3';
-import { sigaction, sigreturn } from './signals.mjs?v=5';
-import { threadSys } from './threads.mjs?v=13';
+import { sigCheck, sigreturn } from './signals.mjs?v=6';
+import { sigSys } from './sigsys.mjs?v=1';
+import { threadSys } from './threads.mjs?v=14';
 
 export function mmapAlloc(m, len) {
   const at = (m.mmapTop - page(len)) & ~4095n;
@@ -54,17 +55,27 @@ export function doSyscall(m) {
   const fd = Number(BigInt.asIntN(32, a0 & 0xffffffffn));
   m.sys = m.sys || new Map();
   m.sys.set(nr, (m.sys.get(nr) || 0) + 1);
-  if (m.syslog) {
-    const r = sysBody(m, nr, a0, a1, a2, a3, ret, fd);
+  const c0 = m.threads ? m.threads.cur : null,
+    r = sysBody(m, nr, a0, a1, a2, a3, ret, fd);
+  if (m.syslog)
     m.syslog(`sys ${nr}(${[a0, a1, a2, a3].map((x) => x.toString(16)).join(',')}) = ${BigInt.asIntN(64, q[0])}`);
-    return r;
-  }
-  return sysBody(m, nr, a0, a1, a2, a3, ret, fd);
+  // X86-BRIDGE-SIG: a call that parked its thread is remembered on it (a signal makes it again, os/signals.mjs). A call of the
+  // stub that gave EINTR was cut by a caught signal; then, or when the page raised the flag, signals go out before the
+  // program runs on (a handler frame, or the call made again)
+  const c1 = m.threads ? m.threads.cur : null;
+  if (c0 && c0 !== c1 && c0.wait) c0.wait.nr = nr;
+  if (r !== 'ok') return r;
+  const intr = m.remote && c0 === c1 && q[0] === EINTR_U ? nr : 0;
+  if ((intr || m.sigF[0] || m.sigF[1]) && sigCheck(m, intr) === 'exit') return 'exit';
+  return r;
 }
+const EINTR_U = BigInt.asUintN(64, -4n);
 function sysBody(m, nr, a0, a1, a2, a3, ret, fd) {
   const q = m.q;
   const tr = threadSys(m, nr, [a0, a1, a2, a3, q[8], q[9]], (t) => sayErr(m, t)); // X86-THREADS
   if (tr !== undefined) return typeof tr === 'number' ? ret(tr) : tr;
+  const sr = sigSys(m, nr, [a0, a1, a2, a3, q[8], q[9]], (t) => sayErr(m, t)); // X86-BRIDGE-SIG
+  if (sr !== undefined) return typeof sr === 'number' ? ret(sr) : sr;
   if (!m.remote) {
     // X86-EPOLL: pipes, eventfds, epoll (in the page the guest Linux owns fds; epoll/eventfd stay ENOSYS there)
     const r = fdSys(m, nr, [a0, a1, a2, a3, q[8], q[9]], (t) => sayErr(m, t));
@@ -436,7 +447,7 @@ function sysBody4b(m, nr, a0, a1, a2, a3, ret, fd) {
       return ret(0);
     }
     case 218:
-      return ret(1000); // set_tid_address
+      return ret(m.pid || 1000); // set_tid_address (X86-BRIDGE-SIG: the stub's real pid in the page)
     case 39:
     case 186:
     case 102:
@@ -444,7 +455,7 @@ function sysBody4b(m, nr, a0, a1, a2, a3, ret, fd) {
     case 107:
     case 108:
     case 110:
-      return ret(1000); // getpid gettid getuid getgid geteuid getegid getppid
+      return ret(1000); // getuid getgid geteuid getegid getppid (getpid, gettid: os/sigsys.mjs; getppid: the stub in the page)
     case 273:
       return ret(0); // set_robust_list
     case 334:
@@ -457,16 +468,10 @@ function sysBody4b(m, nr, a0, a1, a2, a3, ret, fd) {
 function sysBody5(m, nr, a0, a1, a2, a3, ret, fd) {
   const q = m.q;
   switch (nr) {
-    case 13:
-      return ret(sigaction(m, Number(a0), a1, a2)); // rt_sigaction (X86-SIGCHLD: os/signals.mjs)
     case 15: {
       const r = sigreturn(m); // rt_sigreturn
       return r === 'ok' ? r : ret(r);
     }
-    case 14: {
-      if (a2) m.u8.fill(0, lin(a2), lin(a2) + 8);
-      return ret(0);
-    } // rt_sigprocmask
     case 302: {
       // prlimit64(pid, res, new, old)
       if (a3) {
@@ -531,9 +536,9 @@ function sysBody5(m, nr, a0, a1, a2, a3, ret, fd) {
   }
 }
 
-// X86-STEAM-SYS1: per-thread state (sigaltstack, thread name) keyed by tid; the main thread is 1000
+// X86-STEAM-SYS1: per-thread state (sigaltstack, thread name) keyed by tid; the main thread is the pid (1000 outside the page)
 function perThread(m) {
-  const tid = m.threads ? m.threads.cur.tid : 1000;
+  const tid = m.threads ? m.threads.cur.tid : m.pid || 1000;
   m.perThr = m.perThr || new Map();
   if (!m.perThr.has(tid)) {
     const exe = (m.exe || 'x86run').split('/').pop();
@@ -581,6 +586,7 @@ function sysBody6(m, nr, a0, a1, a2, a3, ret, fd) {
     case 131: {
       // sigaltstack(new, old); stack_t = { sp, flags (int), size }; SS_DISABLE 2, SS_AUTODISARM 1 << 31
       const t = perThread(m);
+      m.altStack = (mm) => perThread(mm).ss; // X86-BRIDGE-SIG: SA_ONSTACK handlers (os/signals.mjs deliver)
       if (a1) [0, 8, 16].forEach((o, i) => mset(m, a1 + BigInt(o), 8, t.ss[i]));
       if (a0) {
         const ss = [mget(m, a0, 8), mget(m, a0 + 8n, 4), mget(m, a0 + 16n, 8)];
