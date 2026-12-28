@@ -27,7 +27,9 @@ window.spawn = (msg) => new Promise((ok) => {
   ws.push(w);
   w.onmessage = (e) => ok(e.data);
   w.onerror = (e) => ok({ ok: false, err: 'worker error ' + (e.message || '') });
-  w.postMessage(msg);
+  // opts.pagemem: the page makes a shared wasm memory of that many pages and sends it (msg.pmem)
+  const pm = msg.opts && msg.opts.pagemem;
+  w.postMessage(pm ? { ...msg, pmem: new WebAssembly.Memory({ initial: pm, maximum: pm, shared: true }) } : msg);
 });
 window.isolated = () => self.crossOriginIsolated;
 </script>`;
