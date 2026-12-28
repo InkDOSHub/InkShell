@@ -89,7 +89,7 @@ self.onmessage = async (e) => {
         keep.push(inst);
       }
     } else {
-      const core = await import('../core.mjs?v=24');
+      const core = await import('../core.mjs?v=28');
       if (s !== 'import') {
         const m = core.makeMachine({});
         keep.push(m);
