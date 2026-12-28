@@ -66,7 +66,7 @@ static i64 sc(i64 n, i64 a, i64 b, i64 c, i64 d, i64 e, i64 f)
 enum { A_GETCWD = 17, A_DUP3 = 24, A_FCNTL = 25, A_IOCTL = 29, A_MKDIRAT = 34, A_UNLINKAT = 35, A_SYMLINKAT = 36,
   A_LINKAT = 37, A_FTRUNCATE = 46, A_CHDIR = 49, A_OPENAT = 56, A_CLOSE = 57, A_PIPE2 = 59, A_GETDENTS64 = 61,
   A_FCHMOD = 52, A_FCHMODAT = 53,
-  A_FCHOWNAT = 54, A_FCHOWN = 55, A_UTIMENSAT = 88, A_UMASK = 166, A_GETEUID = 175, A_GETEGID = 177, A_LSEEK = 62, A_READ = 63, A_WRITE = 64, A_PREAD = 67, A_PWRITE = 68, A_PPOLL = 73, A_READLINKAT = 78,
+  A_FCHOWNAT = 54, A_FCHOWN = 55, A_UTIMENSAT = 88, A_UMASK = 166, A_GETEUID = 175, A_GETEGID = 177, A_LSEEK = 62, A_READ = 63, A_WRITE = 64, A_WRITEV = 66, A_PREAD = 67, A_PWRITE = 68, A_PPOLL = 73, A_READLINKAT = 78,
   A_FSTATAT = 79, A_FSTAT = 80, A_EXIT = 93, A_EXIT_GROUP = 94, A_NANOSLEEP = 101, A_KILL = 129, A_GETPID = 172,
   A_GETPPID = 173, A_SOCKET = 198, A_SOCKETPAIR = 199, A_BIND = 200, A_LISTEN = 201, A_CONNECT = 203,
   A_GETSOCKNAME = 204, A_GETPEERNAME = 205, A_SENDTO = 206, A_SETSOCKOPT = 208, A_GETSOCKOPT = 209, A_SHUTDOWN = 210,
@@ -93,10 +93,23 @@ static int get(void *p, u64 n)
   while (n) { i64 r = S3(A_READ, ch, b, n); if (r == -4) continue; if (r <= 0) return -1; b += r; n -= (u64)r; }
   return 0;
 }
+/* X86-BRIDGE-COST (X86_BRIDGE=fast in this process's environment, off by default): a frame in one writev, so the host gets one
+   vsock packet instead of up to three (header, result, data) and the guest makes one system call instead of three */
+static int onepkt;
 static int frame(u32 type, const void *p, u32 n, const void *q, u32 m)
 {
   u32 h[2] = { n + m, type };
-  return put(h, 8) || put(p, n) || (m && put(q, m)) ? -1 : 0;
+  if (!onepkt) return put(h, 8) || put(p, n) || (m && put(q, m)) ? -1 : 0;
+  struct { const u8 *b; u64 n; } v[3] = { { (const u8 *)h, 8 }, { p, n }, { q, m } };
+  int i = 0, k = m ? 3 : 2;
+  while (i < k) {
+    i64 w = S3(A_WRITEV, ch, v + i, k - i);
+    if (w == -4) continue;
+    if (w <= 0) return -1;
+    while (i < k && (u64)w >= v[i].n) w -= (i64)v[i++].n;
+    if (i < k) { v[i].b += w; v[i].n -= (u64)w; }
+  }
+  return 0;
 }
 
 static int connect_host(void)
@@ -372,8 +385,12 @@ static i64 call(u32 nr, i64 *a)
 static __attribute__((noreturn)) void serve(void)
 {
   for (;;) {
-    u32 h[2]; struct { u32 nr, outlen, datalen, pad; i64 a[6]; } c;
-    if (get(h, 8) || h[1] != 17 || h[0] < sizeof c || get(&c, sizeof c)) die(126);
+    struct { u32 h[2]; struct { u32 nr, outlen, datalen, pad; i64 a[6]; } c; } f;
+    u32 *h = f.h;
+    /* X86-BRIDGE-COST (onepkt): the header and the call in one read; a CALL frame is never shorter than the call */
+    if (onepkt ? get(&f, sizeof f) || h[1] != 17 || h[0] < sizeof f.c
+               : get(h, 8) || h[1] != 17 || h[0] < sizeof f.c || get(&f.c, sizeof f.c)) die(126);
+#define c f.c
     if (c.datalen != h[0] - sizeof c || c.datalen > BUFSZ || c.outlen > BUFSZ) die(126);
     if (get(buf, c.datalen)) die(126);
     i64 r;
@@ -389,6 +406,7 @@ static __attribute__((noreturn)) void serve(void)
       }
     } else r = call(c.nr, c.a);
     if (frame(5, &r, 8, buf, c.outlen)) die(126);
+#undef c
   }
 }
 
@@ -441,6 +459,9 @@ __attribute__((used)) void cmain(i64 *sp)
     const char *v = *e, *k = "INK_PIPEBIG=0"; int j = 0;
     while (k[j] && v[j] == k[j]) j++;
     if (!k[j] && !v[j]) bigpipe = 0;
+    const char *x = "X86_BRIDGE=fast"; j = 0;
+    while (x[j] && v[j] == x[j]) j++;
+    if (!x[j] && (!v[j] || v[j] == ':')) onepkt = 1;
   }
   if (n + empty > BUFSZ) { say("inkwasi: arguments too long\n"); die(126); }
   while (empty--) buf[n++] = 0;

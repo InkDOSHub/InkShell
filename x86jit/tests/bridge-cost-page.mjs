@@ -7,7 +7,9 @@
 // (serve: wake, copy in, guest round trip, copy out) and the x86 Worker's (x86-worker.js m.prof: reply -> running).
 // The guest program is x86jit/tests/bin/procipc-x86 (callcost N: getppid stays in x86jit, fcntl(F_GETFD) is forwarded;
 // sockcost N: pipe and socketpair round trips). Off/on pairs: X86_BRIDGE (empty = the normal path) is passed to x86run.
-//   usage (repository root): [BROWSER=chromium|webkit] [N=2000] [MODES=,fast] [ROUNDS=2] [PROGS=cmd;cmd]
+//   usage (repository root): [BROWSER=chromium|webkit] [N=2000] [MODES=,fast] [ROUNDS=2] [PROGS='label::cmd::md5;;...']
+//     [UKWORKER=1: the kernel in a Worker, as on Safari with its OPFS disk] [RELAY=wss://... SETUP='x86setup python3']
+//     [PUT=file=/guest/path,...] [PRE='shell command']
 //     node x86jit/tests/bridge-cost-page.mjs
 // Ends with === SUMMARY === and RESULT (OK = every run printed its numbers and every program gave the same output off/on).
 import http from 'node:http';
@@ -16,6 +18,12 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 const pw = createRequire(import.meta.url)(process.env.PW || 'playwright');
 const engine = process.env.BROWSER === 'webkit' ? pw.webkit : pw.chromium;
+// PROGS: 'label::command::md5|rc' entries separated by ';;' (commands run in the guest shell, in /tmp)
+const PROGS = (process.env.PROGS || '')
+  .split(';;')
+  .filter(Boolean)
+  .map((x) => x.split('::').map((y) => y.trim()))
+  .filter((x) => x[0]);
 const root = process.cwd(),
   PORT = +(process.env.PORT || 8199),
   BIN = 'x86jit/tests/bin/procipc-x86',
@@ -122,7 +130,11 @@ p.on('console', (m) => {
   const s = m.text();
   if (/\[inkwasi\].*(IO|prof)/.test(s)) logs.push(s);
 });
-await p.goto(`http://localhost:${PORT}/index.html?engine=unkernel&data=0&net=0&wasiprof=1${process.env.UKWORKER === "1" ? "&ukworker=1" : ""}`);
+// network only with RELAY (x86setup of a sysroot: the CI relay, as x86jit/x86-setup.mjs)
+const net = process.env.RELAY ? `wisp=${encodeURIComponent(process.env.RELAY)}&tsk=1x00000000000000000000BB` : 'net=0';
+await p.goto(
+  `http://localhost:${PORT}/index.html?engine=unkernel&data=0&${net}&wasiprof=1${process.env.UKWORKER === '1' ? '&ukworker=1' : ''}`,
+);
 await p.evaluate(() => (window.w ? 0 : document.getElementById('start')?.click())).catch(() => {});
 const text = () =>
   p.evaluate(() => {
@@ -166,6 +178,10 @@ for (const f of (process.env.PUT || '').split(',').filter(Boolean)) {
   const [file, name] = f.split('=');
   await put(name, file);
 }
+// PRE: shell commands run once before the measurements (e.g. a new stub: PUT=file=/tmp/inkwasi.new
+// PRE='cp /tmp/inkwasi.new /usr/lib/inksoc/inkwasi.n && mv /usr/lib/inksoc/inkwasi.n /usr/lib/inksoc/inkwasi')
+if (process.env.PRE)
+  console.log('PRE:', ((await sh(process.env.PRE + ' 2>&1 | tail -3', 1200000)) || 'hang').trim().slice(-300));
 
 // all contexts: start / stop stamping, then collect
 const ctxs = () => [p, ...workers];
@@ -189,8 +205,11 @@ const onOff = async (on) => {
 const collect = async () => {
   const all = [];
   for (const c of ctxs()) {
-    const r = await c.evaluate(() => globalThis.__bc && { ev: globalThis.__bc.ev, types: globalThis.__bc.types }).catch(() => null);
-    if (process.env.DEBUG) console.log('ctx', (c.url && c.url()).slice(0, 60), r ? Object.keys(r.types).length : 'no __bc');
+    const r = await c
+      .evaluate(() => globalThis.__bc && { ev: globalThis.__bc.ev, types: globalThis.__bc.types })
+      .catch(() => null);
+    if (process.env.DEBUG)
+      console.log('ctx', (c.url && c.url()).slice(0, 60), r ? Object.keys(r.types).length : 'no __bc');
     if (r && r.ev.length) all.push({ url: (c.url && c.url()) || 'page', ...r });
     else if (r && Object.keys(r.types).length) all.push({ url: (c.url && c.url()) || 'page', ev: [], types: r.types });
   }
@@ -241,7 +260,13 @@ function chains(all) {
   for (const [k, v] of Object.entries(count)) out.perCall[k] = +(v / n).toFixed(2);
   const pct = (v, q) => v.slice().sort((x, y) => x - y)[Math.min(v.length - 1, Math.floor(v.length * q))];
   // trimmed: the last 1% (the call that ends the run, the shell's own work) left out of the mean
-  const tmean = (v) => mean(v.slice().sort((x, y) => x - y).slice(0, Math.ceil(v.length * 0.99)));
+  const tmean = (v) =>
+    mean(
+      v
+        .slice()
+        .sort((x, y) => x - y)
+        .slice(0, Math.ceil(v.length * 0.99)),
+    );
   for (const [s, v] of Object.entries(steps))
     out[s] = { n: v.length, med: +med(v).toFixed(1), p90: +pct(v, 0.9).toFixed(1), mean99: +tmean(v).toFixed(1) };
   return out;
@@ -249,7 +274,7 @@ function chains(all) {
 
 const res = [];
 const runOne = async (label, mode, cmd, re) => {
-  const env = mode ? `X86_BRIDGE=${mode} ` : '';
+  const env = mode ? `export X86_BRIDGE=${mode}; ` : 'unset X86_BRIDGE; ';
   logs.length = 0;
   await onOff(true);
   const t0 = Date.now();
@@ -273,7 +298,15 @@ const runOne = async (label, mode, cmd, re) => {
         n = ops.reduce((s, o) => s + o.n, 0),
         sum = (k) => ops.reduce((s, o) => s + o[k], 0),
         us = (x) => +((x * 1000) / n).toFixed(1);
-      r.step = { n, wake: us(sum('wake')), in: us(sum('in')), req: us(sum('req')), out: us(sum('out')), hw: us(j.hw), all: us(j.inMs) };
+      r.step = {
+        n,
+        wake: us(sum('wake')),
+        in: us(sum('in')),
+        req: us(sum('req')),
+        out: us(sum('out')),
+        hw: us(j.hw),
+        all: us(j.inMs),
+      };
     } catch {
       r.io = io;
     }
@@ -284,17 +317,55 @@ const runOne = async (label, mode, cmd, re) => {
 
 for (let round = 0; round < ROUNDS; round++)
   for (const mode of round % 2 ? MODES.slice().reverse() : MODES) {
-    await runOne('callcost', mode, `x86run /tmp/procipc-x86 callcost ${N}`, /CALLCOST n=\d+ getppid (\d+) ns fcntl (\d+) ns/);
-    await runOne('sockcost', mode, `x86run /tmp/procipc-x86 sockcost ${N >> 1}`, /SOCKCOST n=\d+ pipe (\d+) ns socket (-?\d+) ns/);
-    for (const c of (process.env.PROGS || '').split(';').filter(Boolean))
-      await runOne(c, mode, `{ time -p ${c} ; } 2>&1 | md5sum; { time -p ${c} ; } 2>&1 | tail -3 | tr '\\n' ' '`, /real ([\d.]+)/);
+    await runOne(
+      'callcost',
+      mode,
+      `x86run /tmp/procipc-x86 callcost ${N}`,
+      /CALLCOST n=\d+ getppid (\d+) ns fcntl (\d+) ns/,
+    );
+    await runOne(
+      'sockcost',
+      mode,
+      `x86run /tmp/procipc-x86 sockcost ${N >> 1}`,
+      /SOCKCOST n=\d+ pipe (\d+) ns socket (-?\d+) ns/,
+    );
+    for (const [label, cmd, check] of PROGS) {
+      // one real program: its time (ms, the shell's clock around it), exit code and the md5 of its output (check 'md5': the
+      // same off and on; 'rc': only the exit code, for output with timings in it such as 7-Zip's b)
+      const r = await runOne(
+        label,
+        mode,
+        `${cmd} > /tmp/bc.out 2>&1; echo "PROG rc=$? md5=$(md5sum < /tmp/bc.out | cut -c1-12)"; tail -c 300 /tmp/bc.out`,
+        /PROG rc=(\d+) md5=(\w+)/,
+      );
+      r.out = `${r.ms} ${r.out}`; // ms: the test's clock around the shell command (it polls the terminal every 20 ms)
+      r.check = check;
+    }
   }
 
 console.log('\n=== SUMMARY ===');
 const by = {};
 for (const r of res) (by[r.label] ||= {})[r.mode] = [...((by[r.label] || {})[r.mode] || []), r.out];
-for (const [l, v] of Object.entries(by)) console.log(`${l}: ${Object.entries(v).map(([m, o]) => `${m} [${o.join(' | ')}]`).join('  ')}`);
-const ok = res.every((r) => !/^none/.test(r.out));
+for (const [l, v] of Object.entries(by))
+  console.log(
+    `${l}: ${Object.entries(v)
+      .map(([m, o]) => `${m} [${o.join(' | ')}]`)
+      .join('  ')}`,
+  );
+// programs: the same exit code (and output, check md5) in every mode and round
+const same = [];
+for (const label of new Set(res.filter((r) => r.check).map((r) => r.label))) {
+  const rs = res.filter((r) => r.label === label),
+    key = (r) => (r.check === 'md5' ? r.out.split(' ').slice(1).join(' ') : r.out.split(' ')[1]);
+  const ok = rs.every((r) => !/^none/.test(r.out) && key(r) === key(rs[0]) && r.out.split(' ')[1] === '0');
+  same.push([label, ok]);
+  const ms = (m) => rs.filter((r) => r.mode === m).map((r) => +r.out.split(' ')[0]);
+  console.log(
+    `program ${label}: ${ok ? 'same result in every run' : 'DIFFERENT or failed'}; ms ` +
+      [...new Set(rs.map((r) => r.mode))].map((m) => `${m} ${ms(m).join('/')}`).join(', '),
+  );
+}
+const ok = res.every((r) => !/^none/.test(r.out)) && same.every(([, o]) => o);
 console.log(`RESULT ${ok ? 'OK' : 'FAIL'} (${process.env.BROWSER || 'chromium'}, N=${N})`);
 await b.close();
 srv.close();

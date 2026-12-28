@@ -67,7 +67,9 @@ const epoch = () => performance.timeOrigin + performance.now(),
 post('up');
 // X86-FORK-POOL: a Worker the page keeps as a spare (fresh, or its fork ended) holds no window: each run makes its own machine
 let uses = 0;
-onMsg((m) => {
+/** The channel to the stub (inkwasi-run.js serve): sys(nr, args, data, outLen) -> { r, out } (r -5 once the stub is gone), and
+ *  done() = the profile message (?wasiprof=1) or null. */
+function channel(m) {
   const ctl = new Int32Array(m.sab, 0, 8),
     f64 = new Float64Array(m.sab, 32, 7),
     data = new Uint8Array(m.sab, 128);
@@ -79,7 +81,7 @@ onMsg((m) => {
     // X86-BRIDGE-COST (X86_BRIDGE=fast, inkwasi-run.js x86Bridge; off by default): watch for the answer up to `spin` us before sleeping
     spin = m.bridge && m.bridge.spin ? m.bridge.spin / 1000 : 0,
     watch = new Int32Array(m.sab, 120, 1); // 1 = the page is watching for this call (inkwasi-run.js serve): no message
-  // one call to the stub, as inkwasi-worker.js sys1 (no profiling); -1000 = AGAIN on a pipe: ask again
+  // one call to the stub, as inkwasi-worker.js sys1; -1000 = AGAIN on a pipe: ask again
   const sys = (nr, a = [], d = null, outLen = 0) => {
     for (;;) {
       if (gone) return { r: -5, out: null };
@@ -109,6 +111,12 @@ onMsg((m) => {
       if (r !== -1000 || (nr !== 0 && nr !== 1)) return { r, out };
     }
   };
+  const done = () => PR && { type: 'prof', marks: 'x86', io: { n: PR.n, inMs: PR.in, hw: PR.hw, hwn: PR.n } };
+  return { sys, done };
+}
+
+onMsg((m) => {
+  const { sys, done } = channel(m);
   const say = (s) => {
     const b = new TextEncoder().encode(s + '\n');
     sys(1, [2, m.base, b.length], b);
@@ -209,7 +217,8 @@ onMsg((m) => {
     say('x86run: ' + ((e && e.message) || e));
     code = 134;
   }
-  if (PR) post({ type: 'prof', marks: 'x86', io: { n: PR.n, inMs: PR.in, hw: PR.hw, hwn: PR.n } });
+  const pf = done();
+  if (pf) post(pf);
   sys(231, [code]); // the stub ends here; its connection's end tells inkwasi.js
   post({ type: 'done', code });
 });
