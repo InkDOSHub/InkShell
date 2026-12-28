@@ -28,9 +28,9 @@ import {
   WIN_SIZE,
   XMM,
 } from '../cpu/consts.mjs?v=2';
-import { ENDS } from '../cpu/decode.mjs?v=6';
-import { getIns } from '../cpu/interp.mjs?v=15';
-import { lin } from '../cpu/machine.mjs?v=2';
+import { ENDS } from '../cpu/decode.mjs?v=7';
+import { getIns } from '../cpu/interp.mjs?v=16';
+import { lin } from '../cpu/machine.mjs?v=3';
 import { flagsFuncBody, tlbFuncBody } from './helpers.mjs?v=2';
 import { jitable, SIMD } from './ops.mjs?v=1';
 import { I32, I64, OP, section, sleb, str, uleb, vec } from './wasm.mjs?v=1';
@@ -245,6 +245,35 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
       g(L);
       c.push(OP.end);
       return 0;
+    }
+    // X86-WINE-MEM2 (cpu/mem2.mjs, X86_MEM=wine only): area L first (one subtract + compare, as the flat check), then
+    // area H (a second subtract + compare and an add); any other address traps like the flat check. The flat layout
+    // never comes here, so its modules stay byte-identical.
+    if (!tlbMode && m.mem2) {
+      const lay = m.mem2;
+      const t = t64();
+      i64(BASE);
+      c.push(OP.i64sub);
+      s(t);
+      g(t);
+      i64(lay.lSize - 16n);
+      c.push(OP.i64ltu, OP.if, I32);
+      g(t);
+      c.push(OP.wrap);
+      c.push(OP.else);
+      g(t);
+      i64(lay.hBase - BASE);
+      c.push(OP.i64sub);
+      s(t);
+      g(t);
+      i64(lay.hSize - 16n);
+      c.push(OP.i64geu, OP.if, 0x40, OP.unreachable, OP.end);
+      g(t);
+      c.push(OP.wrap);
+      i32(lay.hDelta);
+      c.push(OP.i32add);
+      c.push(OP.end);
+      return WIN;
     }
     if (!tlbMode) {
       const t = t64();

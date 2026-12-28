@@ -1,6 +1,6 @@
 // Run an x86-64 ELF under the interpreter or JIT in Node, with read-only host files. A dynamic ELF gets its PT_INTERP
 // (e.g. /lib64/ld-linux-x86-64.so.2) from the host. GUEST_X=v in the environment becomes X=v in the guest's envp.
-// usage: [MODE=interp|jit] [MEM=flat|tlb] [PROF=1] [GUEST_HOME=/tmp] node run-node.mjs PROG [args...]
+// usage: [MODE=interp|jit] [MEM=flat|tlb] [X86_MEM=wine] [PROF=1] [GUEST_HOME=/tmp] node run-node.mjs PROG [args...]
 import { readFileSync, statSync, readdirSync, readlinkSync } from 'node:fs';
 import { makeMachine, loadElf, elfInterp, run, regsOf, resetCaches, exportFiles } from './core.mjs';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -67,7 +67,11 @@ const host = {
   },
 };
 resetCaches();
-const m = makeMachine(host);
+// X86-WINE-MEM2 step 1: X86_MEM=wine picks the two-area layout of cpu/mem2.mjs (test runner only, off by default)
+const mem2 = process.env.X86_MEM === 'wine' ? (await import('./cpu/mem2.mjs?v=1')).WINE : null;
+if (mem2 && mem === 'tlb') throw new Error('X86_MEM=wine has no TLB: use MEM=flat');
+if (process.env.X86_MEM && !mem2) throw new Error('X86_MEM: only "wine" is known');
+const m = makeMachine(host, mem2);
 m.exe = (await import('node:path')).resolve(prog);
 m.cwd = process.cwd();
 m.prof = !!process.env.PROF;
@@ -139,7 +143,16 @@ if (process.env.OUTDIR) {
     writeFileSync(dst, data);
   }
 }
-const info = { mode, mem, ms: +ms.toFixed(1), icount: m.icount, exit: m.exited, ...st, regs: regsOf(m) };
+const info = {
+  mode,
+  mem,
+  ...(mem2 ? { x86mem: 'wine' } : {}),
+  ms: +ms.toFixed(1),
+  icount: m.icount,
+  exit: m.exited,
+  ...st,
+  regs: regsOf(m),
+};
 if (m.unknownSys) info.unknownSys = Object.fromEntries(m.unknownSys);
 if (m.prof) info.ops = Object.fromEntries([...m.ops].sort((a, b) => b[1] - a[1]));
 if (m.blockProf)

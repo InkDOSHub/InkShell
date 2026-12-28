@@ -3,8 +3,8 @@
 // guest stack with sa_restorer as its return address; rt_sigreturn then puts the saved CPU state back.
 // Why: busybox ash's `wait` does wait4(-1, WNOHANG) and then sleeps in rt_sigsuspend until its SIGCHLD handler ran.
 // MIT, clean room: from the Linux man pages (sigaction(2), sigreturn(2), sigsuspend(2)) and the x86-64 SysV ABI.
-import { mget, mset } from '../cpu/interp.mjs?v=15';
-import { lin } from '../cpu/machine.mjs?v=2';
+import { mget, mset } from '../cpu/interp.mjs?v=16';
+import { lin } from '../cpu/machine.mjs?v=3';
 
 const SA_RESTORER = 0x04000000n,
   SA_RESETHAND = 0x80000000n,

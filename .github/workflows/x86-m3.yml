@@ -37,6 +37,7 @@ jobs:
           timeout 60 node tests/readlink.mjs 2>&1 | tee -a ../node.log
           timeout 60 node tests/mmap.mjs 2>&1 | tee -a ../node.log
           timeout 60 node tests/raise.mjs 2>&1 | tee -a ../node.log
+          timeout 120 node tests/mem2.mjs 2>&1 | tee -a ../node.log
           timeout 600 node tests/run-insn.mjs 2>&1 | tee -a ../node.log
       - name: Playwright
         timeout-minutes: 12
