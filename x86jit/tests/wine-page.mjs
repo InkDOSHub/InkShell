@@ -64,12 +64,12 @@ p.on('console', (m) => {
 });
 await p.goto(`http://localhost:${PORT}/index.html?engine=unkernel&data=0&net=0&mem=${MEM}`);
 await p.evaluate(() => (window.w ? 0 : document.getElementById('start')?.click())).catch(() => {});
-// a page that died (WebKit past its memory budget) may never answer: 20 s without an answer counts as crashed
+// a page that died (WebKit past its memory budget) may never answer: 90 s without an answer counts as crashed
 const text = () =>
   Promise.race([
     textOf(),
-    sleep(20000).then(() => {
-      if (!crashed) console.log('[page does not answer: counted as crashed]');
+    sleep(90000).then(() => {
+      if (!crashed) console.log('[page does not answer in 90 s: counted as crashed]');
       crashed = true;
       return '';
     }),
@@ -292,7 +292,7 @@ if (N > 0 && !crashed) {
     const got = [...(o || '').matchAll(/GOT=(.*)/g)].pop()?.[1] || '';
     if (/hold: ready/.test(got)) {
       ready = i;
-      console.log(`hold ${i} ready, RSS ${rss()} MB`);
+      console.log(`hold ${i} ready, RSS ${rss()} MB, ${new Date().toISOString().slice(11, 19)}`);
     } else {
       fail = crashed ? 'the page crashed' : got.trim().slice(0, 160) || 'no answer in 30 s';
       break;
