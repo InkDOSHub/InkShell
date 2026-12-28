@@ -605,7 +605,8 @@ function stringOp(m, I) {
     W = BigInt(w),
     rep = I.rep;
   if (rep && q[1] === 0n) return;
-  if (rep && REP_BULK && (I.op === 'stos' || I.op === 'movs') && repBulk(m, I.op, w, W)) return;
+  // short ones (under 16 elements) stay on the loop: the range checks would cost more than they save
+  if (rep && REP_BULK && q[1] >= 16n && (I.op === 'stos' || I.op === 'movs') && repBulk(m, I.op, w, W)) return;
   for (;;) {
     switch (I.op) {
       case 'movs':

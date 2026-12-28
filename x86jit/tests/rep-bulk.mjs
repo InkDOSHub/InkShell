@@ -81,7 +81,13 @@ for (let c = 0; c < N; c++) {
       err = e.message;
     }
     t[i] += performance.now() - t0;
-    res.push({ q: [...m.q.slice(0, 17)].join(','), ic: m.icount, err, mem: m.u8.slice(lo, hi), smem: m.u8.slice(slo, shi) });
+    res.push({
+      q: [...m.q.slice(0, 17)].join(','),
+      ic: m.icount,
+      err,
+      mem: m.u8.slice(lo, hi),
+      smem: m.u8.slice(slo, shi),
+    });
   }
   const [a, b] = res;
   const same =

@@ -42,11 +42,30 @@ export const MERGE_BYTES = 192 << 10;
 // before it collects (and keeps that memory resident after). One 256 MB machine left 270 MB of BigInt garbage in a
 // container WebKit Worker (V8: ~10 MB). Allocating and dropping an untouched ArrayBuffer of nudgeMb every nudgeMs
 // counts toward JSC's allocation budget, so it collects sooner; untouched, it costs no resident memory. No effect on
-// the program's results. nudgeMs = 0 turns it off (run-node NUDGE=0, x86run X86_GC_NUDGE=0).
+// the program's results. On by default only under JavaScriptCore (Safari and every iOS browser): V8 needs no nudge and
+// paid for it (container Chromium 7-Zip rating -6%, RSS +38 MB; Node python3 start +3%). nudgeMs = 0 turns it off,
+// a number turns it on anywhere (run-node NUDGE=ms, x86run X86_GC_NUDGE=ms).
+const ua = globalThis.navigator?.userAgent || '';
+export const JSC = /AppleWebKit/.test(ua) && !/Chrome\//.test(ua);
 let sink = null;
 export function gcNudge(mb) {
   sink = new ArrayBuffer(mb << 20);
   sink = null;
+}
+// a function for the driver loop: every 1,024 calls, a nudge if ms have passed since the last (null when ms = 0)
+function nudger(ms, mb) {
+  if (!ms) return null;
+  let spins = 0,
+    at = performance.now();
+  return () => {
+    if (++spins < 1024) return;
+    spins = 0;
+    const t = performance.now();
+    if (t - at >= ms) {
+      at = t;
+      gcNudge(mb);
+    }
+  };
 }
 export function run(
   m,
@@ -64,7 +83,7 @@ export function run(
     log = () => {},
     watch = null, // X86-STEAM-RIP: called with each block start; 'exit' stops the run (run-node MAXRSS)
     chain = !globalThis.process?.env?.NOCHAIN, // X86-RUNLOOP: region-to-region jumps stay in wasm (jit/chain.mjs)
-    nudgeMs = +(globalThis.process?.env?.NUDGE ?? 20),
+    nudgeMs = +(globalThis.process?.env?.NUDGE ?? (JSC ? 20 : 0)),
     nudgeMb = 32,
   } = {},
 ) {
@@ -125,17 +144,9 @@ export function run(
     // the merged function is about the sum of the two (each module also has ~1 KB of fixed parts)
     return starts.length <= maxMerge && a.size + b.size <= maxMergeBytes && !!compile(starts, maxMergeBytes);
   };
-  let spins = 0,
-    nudgeAt = performance.now();
+  const nudge = nudger(nudgeMs, nudgeMb);
   while (m.exited === null) {
-    if (nudgeMs && ++spins === 1024) {
-      spins = 0;
-      const t = performance.now();
-      if (t - nudgeAt >= nudgeMs) {
-        nudgeAt = t;
-        gcNudge(nudgeMb);
-      }
-    }
+    if (nudge) nudge();
     const rip = q[16],
       key = Number(rip),
       at = where.get(key);

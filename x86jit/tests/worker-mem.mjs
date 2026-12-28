@@ -157,7 +157,9 @@ console.log('| scenario | Workers | MB RSS per Worker (all) | PSS (all) | web | 
 console.log('|---|---|---|---|---|---|---|---|');
 for (const r of rows)
   console.log(
-    `| ${r.s} | ${r.started}/${K} | ${r.all.toFixed(1)} | ${r.allP.toFixed(1)} | ${r.web.toFixed(1)} | ${r.gpu.toFixed(1)} | ${r.net.toFixed(1)} | ${JSON.stringify(r.info)} |`,
+    `| ${r.s} | ${r.started}/${K} | ` +
+      [r.all, r.allP, r.web, r.gpu, r.net].map((v) => v.toFixed(1)).join(' | ') +
+      ` | ${JSON.stringify(r.info)} |`,
   );
 console.log('=== SUMMARY ===');
 console.log(`${ok ? 'OK' : 'FAIL'} ${rows.map((r) => `${r.s}=${r.all.toFixed(0)}MB`).join(' ')}`);

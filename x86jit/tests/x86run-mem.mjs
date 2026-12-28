@@ -18,7 +18,13 @@ const root = process.cwd(),
   ARGS = process.env.ARGS || '20 600',
   READY = new RegExp(process.env.READY || 'memhold: ready'),
   SETTLE = +(process.env.SETTLE || 3000);
-const T = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm' };
+const T = {
+  '.html': 'text/html',
+  '.js': 'text/javascript',
+  '.mjs': 'text/javascript',
+  '.css': 'text/css',
+  '.wasm': 'application/wasm',
+};
 const srv = http
   .createServer((q, r) => {
     const p = path.join(root, decodeURIComponent(new URL(q.url, 'http://x').pathname));
@@ -139,11 +145,18 @@ const bytes = fs.readFileSync(PROG);
 await p.evaluate(
   ([b64]) => {
     // biome-ignore lint/correctness/noUndeclaredVariables: w is the page's unkernel worker
-    w.postMessage({ type: 'put', name: '/tmp/prog-x86', file: new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], 'x') });
+    w.postMessage({
+      type: 'put',
+      name: '/tmp/prog-x86',
+      file: new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], 'x'),
+    });
   },
   [bytes.toString('base64')],
 );
-await sh(`while [ "$(wc -c < /tmp/prog-x86 2>/dev/null)" != ${bytes.length} ]; do sleep 1; done; chmod +x /tmp/prog-x86`, 60000);
+await sh(
+  `while [ "$(wc -c < /tmp/prog-x86 2>/dev/null)" != ${bytes.length} ]; do sleep 1; done; chmod +x /tmp/prog-x86`,
+  60000,
+);
 await sleep(SETTLE);
 const t0 = tree();
 console.log(`before: ${fmt(t0)}`);
@@ -169,9 +182,22 @@ for (let i = 1; i <= K && !crashed; i++) {
 const per = (kk, f) => (ready ? ((last[kk]?.[f] || 0) - (t0[kk]?.[f] || 0)) / ready : 0);
 const tag = `container-${engine.name() === 'webkit' ? 'WebKit' : 'Chromium'} ${b.version()}`;
 console.log(`\n=== SUMMARY ===\n[${tag}] x86run ${path.basename(PROG)} ${ARGS}${ENVX ? ` (${ENVX})` : ''}`);
-console.log(`| live processes | RSS all before -> after, MB | MB RSS per process (lower = better) | PSS per process | web | network | gpu | browser |`);
 console.log(
-  `| ${ready}/${K}${fail ? ` (#${ready + 1}: ${fail})` : ''} | ${Math.round(t0.all.rss)} -> ${Math.round(last.all.rss)} | ${per('all', 'rss').toFixed(0)} | ${per('all', 'pss').toFixed(0)} | ${per('web', 'rss').toFixed(0)} | ${per('network', 'rss').toFixed(0)} | ${per('gpu', 'rss').toFixed(0)} | ${per('browser', 'rss').toFixed(0)} |`,
+  `| live processes | RSS all before -> after, MB | MB RSS per process (lower = better) | PSS per process | web | network | gpu | browser |`,
+);
+console.log(
+  `| ${ready}/${K}${fail ? ` (#${ready + 1}: ${fail})` : ''} | ${Math.round(t0.all.rss)} -> ${Math.round(last.all.rss)} | ` +
+    [
+      per('all', 'rss'),
+      per('all', 'pss'),
+      per('web', 'rss'),
+      per('network', 'rss'),
+      per('gpu', 'rss'),
+      per('browser', 'rss'),
+    ]
+      .map((v) => v.toFixed(0))
+      .join(' | ') +
+    ' |',
 );
 console.log(ready === K ? 'OK' : 'FAIL');
 await b.close().catch(() => {});
