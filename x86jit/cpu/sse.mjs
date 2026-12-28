@@ -194,6 +194,29 @@ function sse2(m, I) {
       setExpl(m, Number.isNaN(a) || Number.isNaN(b) ? 0x45 : a < b ? 0x1 : a === b ? 0x40 : 0);
       return;
     }
+    case 'cvtp': {
+      // packed: int32 <-> float, float <-> double; a float out of int32 range or NaN gives 0x80000000 (as cvtf2si)
+      const s = new DataView(xget(m, I.s).buffer),
+        o = new DataView(new ArrayBuffer(16)),
+        i32 = (f) => (Number.isFinite(f) && f < 2 ** 31 && f >= -(2 ** 31) ? f | 0 : -0x80000000);
+      const cv = I.cv;
+      if (cv === 'dq2ps') for (let i = 0; i < 4; i++) o.setFloat32(i * 4, s.getInt32(i * 4, true), true);
+      else if (cv === 'ps2dq' || cv === 'tps2dq')
+        for (let i = 0; i < 4; i++) {
+          const f = s.getFloat32(i * 4, true);
+          o.setInt32(i * 4, i32(cv === 'tps2dq' ? Math.trunc(f) : roundEven(f)), true);
+        }
+      else if (cv === 'ps2pd') for (let i = 0; i < 2; i++) o.setFloat64(i * 8, s.getFloat32(i * 4, true), true);
+      else if (cv === 'pd2ps') for (let i = 0; i < 2; i++) o.setFloat32(i * 4, s.getFloat64(i * 8, true), true);
+      else if (cv === 'dq2pd') for (let i = 0; i < 2; i++) o.setFloat64(i * 8, s.getInt32(i * 4, true), true);
+      else
+        for (let i = 0; i < 2; i++) {
+          const f = s.getFloat64(i * 8, true);
+          o.setInt32(i * 4, i32(cv === 'tpd2dq' ? Math.trunc(f) : roundEven(f)), true);
+        }
+      xset(m, I.d, new Uint8Array(o.buffer));
+      return;
+    }
     case 'cvtf2f': {
       const f = fget(m, I.s, I.sz),
         v = xget(m, I.d),

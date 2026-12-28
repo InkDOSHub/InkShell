@@ -617,6 +617,19 @@ for (const ins of [
   'pinsrw xmm1, word ptr [r13 + 2], 2',
 ])
   add(ins, F_ALL, { n: 3 });
+// packed conversions (SSE2: 0f 5b, 0f 5a, 0f e6), as Wine's user32 uses them
+for (const ins of [
+  'cvtdq2ps xmm0, xmm1',
+  'cvtps2dq xmm0, xmm1',
+  'cvttps2dq xmm1, xmm0',
+  'cvtps2pd xmm0, xmm1',
+  'cvtpd2ps xmm1, xmm0',
+  'cvtdq2pd xmm0, xmm1',
+  'cvttpd2dq xmm1, xmm0',
+  'cvtpd2dq xmm0, xmm1',
+  'cvtdq2ps xmm0, [r13]',
+])
+  add(ins, F_ALL, { n: 4 });
 // iretq (48 cf) in user mode: a frame of the label, cs 0x33, the flags with the arithmetic ones flipped, rsp, ss 0x2b
 add(
   'mov r11, rsp\n  lea r10, [rip + 4f]\n  push 0x2b\n  push r11\n  pushfq\n  xor qword ptr [rsp], 0x8d5\n  push 0x33\n' +

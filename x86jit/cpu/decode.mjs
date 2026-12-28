@@ -570,7 +570,21 @@ function decode0fB(I, rd, modrm, w, p66, rep, imm, c, badc, xx) {
 }
 
 function decode0fC(I, rd, modrm, w, p66, rep, imm, c, badc, xx) {
-  if (c === 0x70 && p66) {
+  // X86-WINE-NEXT: packed conversions (SSE2), interpreter only (cpu/sse.mjs cvtp)
+  const cv =
+    c === 0x5b
+      ? [rep === 0xf3 ? 'tps2dq' : rep ? '' : p66 ? 'ps2dq' : 'dq2ps']
+      : c === 0x5a && !rep
+        ? [p66 ? 'pd2ps' : 'ps2pd']
+        : c === 0xe6
+          ? [rep === 0xf3 ? 'dq2pd' : rep === 0xf2 ? 'pd2dq' : p66 ? 'tpd2dq' : '']
+          : null;
+  if (cv) {
+    if (!cv[0]) badc();
+    xx();
+    I.op = 'cvtp';
+    I.cv = cv[0];
+  } else if (c === 0x70 && p66) {
     xx();
     I.op = 'pshufd';
     I.s2 = imm(BigInt(rd()));
