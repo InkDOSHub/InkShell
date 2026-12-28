@@ -16,6 +16,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { guestPut } from './guest-put.mjs';
 const pw = createRequire(import.meta.url)(process.env.PW || 'playwright');
 const engine = process.env.BROWSER === 'webkit' ? pw.webkit : pw.chromium;
 const root = process.cwd(),
@@ -175,16 +176,10 @@ const guest = (cmd, ms = 600000) =>
 const put = async (name, file) => {
   const bytes = fs.readFileSync(file),
     a = roll();
-  await p.evaluate(
-    ([name, b64]) => {
-      // biome-ignore lint/correctness/noUndeclaredVariables: w is the page's unkernel worker
-      w.postMessage({ type: 'put', name, file: new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], 'x') });
-    },
-    [name, bytes.toString('base64')],
-  );
-  await guest(`while [ "$(wc -c < ${name} 2>/dev/null)" != ${bytes.length} ]; do sleep 1; done`, 120000);
+  // X86-SYSROOT-COPY: in pieces (guest-put.mjs); PUT_WAY=b64 for the old one-string copy (main-thread garbage, many times
+  // the file's size)
+  await guestPut(p, name, file, { way: process.env.PUT_WAY || 'chunk', guest, ms: 120000 });
   const z = roll();
-  // the copy itself (base64 through the test's page.evaluate) is main-thread garbage of the page, many times the file's size
   console.log(
     `copy of ${path.basename(file)} (${(bytes.length / 1048576).toFixed(1)} MB) into the guest: web Rss ${a.rss.toFixed(0)} -> ${z.rss.toFixed(0)} MB`,
   );

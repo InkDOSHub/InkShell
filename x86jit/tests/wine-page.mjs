@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
+import { guestPut, servePiece } from './guest-put.mjs';
 const pw = createRequire(import.meta.url)(process.env.PW || 'playwright');
 const engine = process.env.BROWSER === 'webkit' ? pw.webkit : pw.chromium;
 const root = process.cwd(),
@@ -45,7 +46,7 @@ const srv = http
       'cross-origin-embedder-policy': 'require-corp',
       'cross-origin-resource-policy': 'same-origin',
     });
-    fs.createReadStream(p).pipe(r);
+    (p === TAR ? servePiece(q, TAR) : fs.createReadStream(p)).pipe(r);
   })
   .listen(PORT);
 const b = await engine.launch();
@@ -154,16 +155,10 @@ const check = (name, s, re, note = '') => {
   return ok;
 };
 const info = (name, v) => rows.push(`| ${name} | INFO | ${String(v).replace(/\|/g, '/')} |`);
+// X86-SYSROOT-COPY: files go into the guest in pieces (guest-put.mjs; PUT_WAY=b64 for the old one-string copy)
 const put = async (name, file) => {
-  const bytes = fs.readFileSync(file);
-  await p.evaluate(
-    ([name, b64]) => {
-      // biome-ignore lint/correctness/noUndeclaredVariables: w is the page's unkernel worker
-      w.postMessage({ type: 'put', name, file: new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], 'x') });
-    },
-    [name, bytes.toString('base64')],
-  );
-  await sh(`while [ "$(wc -c < ${name} 2>/dev/null)" != ${bytes.length} ]; do sleep 1; done; chmod +x ${name}`, 60000);
+  await guestPut(p, name, file, { way: process.env.PUT_WAY || 'chunk', guest: sh, ms: 120000 });
+  await sh(`chmod +x ${name}`, 60000);
 };
 info('page booted', `${((Date.now() - t00) / 1000).toFixed(0)} s, ${rss()} MB`);
 // ---------------------------------------------------------------- part 1
@@ -202,14 +197,14 @@ console.log('--- wine\n' + (on || 'hang').split(/C=\d+/)[0].slice(-900));
 if (TAR && !crashed) {
   const R = '/tmp/wr';
   const t1 = Date.now();
-  await p.evaluate(async () => {
-    const f = await (await fetch('/__wine.tar.gz')).blob();
-    // biome-ignore lint/correctness/noUndeclaredVariables: w is the page's unkernel worker
-    w.postMessage({ type: 'put', name: '/tmp/w.tgz', file: new File([f], 'w.tgz') });
+  // X86-SYSROOT-COPY: WINE_PUT=fetch|chunk|pieces (guest-put.mjs); the unpack's own cost: docs/briefs/X86-WEBKIT-GROWTH.md
+  await guestPut(p, '/tmp/w.tgz', TAR, {
+    way: process.env.WINE_PUT || 'WINE_PUT_DEFAULT',
+    url: '/__wine.tar.gz',
+    guest: sh,
   });
-  const size = fs.statSync(TAR).size;
   const un = await sh(
-    `while [ "$(wc -c < /tmp/w.tgz 2>/dev/null)" != ${size} ]; do sleep 1; done; mkdir -p ${R} && ` +
+    `mkdir -p ${R} && ` +
       `tar -xzf /tmp/w.tgz -C ${R}; echo X=$?; rm -f /tmp/w.tgz; du -sm ${R} | cut -f1 | sed 's/^/MB=/'; free -m | sed -n 2p`,
     900000,
   );

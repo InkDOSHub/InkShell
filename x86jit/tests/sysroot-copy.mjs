@@ -7,7 +7,7 @@
 //   steps), gunzip (the tarball to /dev/null; GZIP='/bin/busybox gzip' for BusyBox's). UNTAR='/bin/busybox tar' unpacks
 //   without the catalog gzip. QUERY='&ukjit=0' is added to the page's URL. After the last step: IDLE seconds, sampled
 //   every 10 s (collected late, or kept?).
-// MODE=pairs (owner question B): FILE copied with each of WAYS (guest-put.mjs: b64, fetch, chunk), one fresh browser
+// MODE=pairs (owner question B): FILE copied with each of WAYS (guest-put.mjs: b64, fetch, chunk, pieces), one fresh browser
 //   per copy, PAIRS pairs in alternating order; sha256 in the guest vs the host, copy time, peak and settled memory,
 //   then IDLE seconds. UNPACK=1 also unpacks FILE (a .tar.gz) in the guest after the copy.
 // Per step: the web process's smaps_rollup (Rss, Pss, Private_Dirty, Shared), the whole browser (every process below
@@ -22,7 +22,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
-import { guestPut } from './guest-put.mjs';
+import { guestPut, servePiece } from './guest-put.mjs';
 const pw = createRequire(import.meta.url)(process.env.PW || 'playwright');
 const engine = process.env.BROWSER === 'webkit' ? pw.webkit : pw.chromium;
 const root = process.cwd(),
@@ -60,7 +60,7 @@ const srv = http
       'cross-origin-embedder-policy': 'require-corp',
       'cross-origin-resource-policy': 'same-origin',
     });
-    fs.createReadStream(p).pipe(r);
+    (p === FILE ? servePiece(q, FILE) : fs.createReadStream(p)).pipe(r);
   })
   .listen(0);
 await new Promise((ok) => srv.on('listening', ok));
@@ -361,7 +361,7 @@ if (MODE === 'steps') {
         guestPut(st.p, '/tmp/w.tgz', TAR, { way: 'fetch', url: '/__file', guest: st.sh }),
       ),
     );
-    const hs = await st.sh('sha256sum /tmp/w.tgz', 120000);
+    const hs = await st.sh('/bin/busybox sha256sum /tmp/w.tgz', 120000);
     if (!hs?.includes(sha(TAR))) fails.push('sysroot: sha256 in the guest differs from the host');
     else console.log('sysroot tarball sha256 in the guest = host');
     const un = await step(st, `sysroot: ${UNTAR} -xzf in the guest (262 MB)`, () =>
@@ -372,7 +372,11 @@ if (MODE === 'steps') {
     rows.push(await step(st, 'sysroot: rm the tarball', () => st.sh('rm -f /tmp/w.tgz', 60000)));
     // unpack2: the same tarball unpacked a second time (copied again first), to a second folder: does it cost again?
     if (STEPS.includes('unpack2')) {
-      await guestPut(st.p, '/tmp/w.tgz', TAR, { way: 'fetch', url: '/__file', guest: st.sh });
+      rows.push(
+        await step(st, 'sysroot: copy the tarball again', () =>
+          guestPut(st.p, '/tmp/w.tgz', TAR, { way: 'fetch', url: '/__file', guest: st.sh }),
+        ),
+      );
       rows.push(
         await step(st, `sysroot: ${UNTAR} -xzf again, to a second folder`, () =>
           st.sh(`mkdir -p /tmp/wr2 && ${UNTAR} -xzf /tmp/w.tgz -C /tmp/wr2; echo X=$?; rm -f /tmp/w.tgz`, 900000),
@@ -401,7 +405,11 @@ if (MODE === 'steps') {
     );
   // gunzip: the tarball decompressed to /dev/null in the guest (gzip's work, no file written)
   if (STEPS.includes('gunzip')) {
-    await guestPut(st.p, '/tmp/w.tgz', TAR, { way: 'fetch', url: '/__file', guest: st.sh });
+    rows.push(
+      await step(st, 'gunzip: copy the tarball (page fetch + put)', () =>
+        guestPut(st.p, '/tmp/w.tgz', TAR, { way: 'fetch', url: '/__file', guest: st.sh }),
+      ),
+    );
     rows.push(
       await step(st, `guest: ${process.env.GZIP || 'gzip'} -dc the tarball > /dev/null`, () =>
         st.sh(`${process.env.GZIP || 'gzip'} -dc /tmp/w.tgz > /dev/null; echo X=$?; rm -f /tmp/w.tgz`, 900000),
@@ -426,7 +434,7 @@ if (MODE === 'steps') {
   if (STEPS.includes('sysroot') && process.env.TREE !== '0') {
     // the unpacked tree, file by file, as the host unpacks it (TREE_HOST: its sha256 list's own sha256)
     const o = await st.sh(
-      'cd /tmp/wr && find . -type f | sort | xargs sha256sum | sha256sum | sed "s/^/TREE /"; find . -type f | wc -l | sed "s/^/FILES /"',
+      'cd /tmp/wr && find . -type f | /bin/busybox sort | xargs /bin/busybox sha256sum | /bin/busybox sha256sum | sed "s/^/TREE /"; find . -type f | wc -l | sed "s/^/FILES /"',
       900000,
     );
     const tr = o?.match(/TREE ([0-9a-f]{64})/)?.[1];
@@ -463,12 +471,30 @@ if (MODE === 'steps') {
       console.log(`${now()} MARK pair ${i + 1} ${way} copy start`);
       const t = Date.now(),
         stop = peakWatch();
-      const ok = await guestPut(st.p, '/tmp/copy.bin', FILE, { way, chunkMB: CHUNK, url: '/__file', guest: st.sh });
+      // a copy that kills the page (Chromium, b64 of 83 MB: "Target page, context or browser has been closed") is a FAIL row
+      let err = '';
+      const ok = await guestPut(st.p, '/tmp/copy.bin', FILE, {
+        way,
+        chunkMB: CHUNK,
+        url: '/__file',
+        guest: st.sh,
+      }).catch((e) => {
+        err = String(e.message || e).split('\n')[0];
+        return false;
+      });
+      if (err) {
+        stop();
+        console.log(`${now()} pair ${i + 1} ${way}: the copy failed: ${err}`);
+        fails.push(`pair ${i + 1} ${way}: ${err.slice(0, 120)}`);
+        trials.push({ pair: i + 1, way, failed: err });
+        await st.b.close().catch(() => {});
+        continue;
+      }
       const secs = (Date.now() - t) / 1000;
       const pk = stop();
       const gcCopy = gcSince(t);
       const s = await settle();
-      const h = await st.sh('sha256sum /tmp/copy.bin', 300000);
+      const h = await st.sh('/bin/busybox sha256sum /tmp/copy.bin', 300000);
       const same = !!h?.includes(want);
       let un = null;
       if (UNPACK) {
@@ -506,7 +532,9 @@ if (MODE === 'steps') {
     `| pair | way | sha256 guest = host | copy s | web Rss before | peak web Rss | peak web Pss | settled web Rss / Pss / Private_Dirty | web Rss after ${IDLE} s idle | browser Rss before / peak / settled / idle | guest used / cache |${UNPACK ? ' unpack s / peak web Rss / settled |' : ''} main heap GC copy; idle |`,
   );
   console.log(`|---|---|---|---|---|---|---|---|---|---|---|${UNPACK ? '---|' : ''}---|`);
-  for (const x of trials)
+  for (const x of trials.filter((t) => t.failed))
+    console.log(`| ${x.pair} | ${x.way} | FAIL: ${x.failed.slice(0, 100)} |`);
+  for (const x of trials.filter((t) => !t.failed))
     console.log(
       `| ${x.pair} | ${x.way} | ${x.same ? 'yes' : 'NO'} | ${x.secs.toFixed(1)} | ${f0(x.base.web.rss)} | ${f0(x.pk.web)} | ${f0(x.pk.webPss)} | ${f0(x.s.web.rss)} / ${f0(x.s.web.pss)} / ${f0(x.s.web.pd)} | ${f0(x.idle.web.rss)} |` +
         ` ${f0(x.base.all.rss)} / ${f0(x.pk.all)} / ${f0(x.s.all.rss)} / ${f0(x.idle.all.rss)} | ${x.g ? `${x.g.used} / ${x.g.cache}` : '-'} |` +
@@ -520,7 +548,7 @@ if (MODE === 'steps') {
     '| median | way | | copy s | | peak web Rss (over before) | | settled web Rss (over before) | idle (over before) | | |',
   );
   for (const way of WAYS) {
-    const t = trials.filter((x) => x.way === way);
+    const t = trials.filter((x) => x.way === way && !x.failed);
     console.log(
       `| median | ${way} | ${t.filter((x) => x.same).length}/${t.length} | ${med(t.map((x) => x.secs)).toFixed(1)} | | +${f0(med(t.map((x) => x.pk.web - x.base.web.rss)))} | | +${f0(med(t.map((x) => x.s.web.rss - x.base.web.rss)))} | +${f0(med(t.map((x) => x.idle.web.rss - x.base.web.rss)))} | | |`,
     );
