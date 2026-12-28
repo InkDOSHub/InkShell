@@ -267,7 +267,9 @@ if (TAR && !crashed) {
   };
   const U = process.env.WINE_USER || '1000';
   info('accessible memory, part 1 processes (Wine mode)', wineMem.splice(0).join(' ; ') || 'none seen');
-  await wineRun('x86run, X86_MEM=wine', 'x86run', 'X86_MEM=wine');
+  // WINE_PE=MB: the first run with X86_WINE_PE (cpu/mem2.mjs: area H starts that much below 8 GB, for Wine's PE images)
+  const pe = process.env.WINE_PE ? ` X86_WINE_PE=${process.env.WINE_PE}` : '';
+  await wineRun(`x86run, X86_MEM=wine${pe}`, 'x86run', `X86_MEM=wine${pe}`);
   info('Wine processes that ended (x86-worker.js)', wineMem.length);
   for (const l of wineMem.splice(0)) info('accessible memory', l);
   // WINE_H=none: only the run with the default area H

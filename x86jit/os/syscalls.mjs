@@ -6,7 +6,7 @@ import { BASE, M64, STACK_SIZE, STACK_TOP, WIN_SIZE } from '../cpu/consts.mjs?v=
 import { rflags } from '../cpu/flags.mjs?v=2';
 import { mget, mset } from '../cpu/interp.mjs?v=18';
 import { lin, page } from '../cpu/machine.mjs?v=4';
-import { wineAlloc, wineFits, wineProtect, wineReserve, wineZero } from '../cpu/mem2.mjs?v=1';
+import { wineAlloc, wineFits, wineProtect, wineReserve, wineZero } from '../cpu/mem2.mjs?v=2';
 import { fdSys } from './fdio.mjs?v=6';
 import { shmMap, shmUnmap } from './shm.mjs?v=2';
 import {

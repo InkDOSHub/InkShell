@@ -182,9 +182,13 @@ onMsg((m) => {
     // two areas in one 4 GB memory, reserve is not commit). Off by default: without it, nothing below changes.
     // X86_WINE_H=MB (16 .. 2047, default 2047) sizes area H: the memory is 2 GB + H, which the browser counts against its budget.
     const xm = envs.find((e) => e.startsWith('X86_MEM=')),
-      xh = envs.find((e) => e.startsWith('X86_WINE_H='));
+      xh = envs.find((e) => e.startsWith('X86_WINE_H=')),
+      xp = envs.find((e) => e.startsWith('X86_WINE_PE=')); // X86-WINE-NEXT: cpu/mem2.mjs pe (off when absent)
     if (xm && xm !== 'X86_MEM=wine') throw new Error('X86_MEM: only "wine" is known');
-    const mach = makeMachine({}, xm ? wineLayout(xh ? BigInt(xh.slice(11)) << 20n : undefined) : null);
+    const mach = makeMachine(
+      {},
+      xm ? wineLayout(xh ? BigInt(xh.slice(11)) << 20n : undefined, xp ? BigInt(xp.slice(12)) << 20n : 0n) : null,
+    );
     mach.pid = m.pid; // X86-BRIDGE-SIG: getpid is the stub's pid, the kernel's process for this program
     mach.sigF = sigF;
     const remote = remoteBackend(sys, m.base, m.size, host);
