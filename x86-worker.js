@@ -124,7 +124,8 @@ onMsg((m) => {
   const sigF = m.sig ? new Int32Array(m.sig) : new Int32Array(2);
   let gone = false;
   // one call to the stub, as inkwasi-worker.js sys1 (no profiling); -1000 = AGAIN on a pipe: ask again
-  const sys = (nr, a = [], d = null, outLen = 0) => {
+  // once (X86-WINE-NEXT): a read that would wait answers AGAIN (-1000) instead of asking again here (remote.mjs readInto)
+  const sys = (nr, a = [], d = null, outLen = 0, once = false) => {
     for (;;) {
       if (gone) return { r: -5, out: null };
       ctl[1] = m.pid;
@@ -142,7 +143,7 @@ onMsg((m) => {
         out = !gone && n > 0 ? data.slice(0, n) : null;
       Atomics.store(ctl, 0, 0);
       if (gone) return { r: -5, out: null };
-      if (r !== -1000 || (nr !== 0 && nr !== 1)) return { r, out };
+      if (r !== -1000 || (nr !== 0 && nr !== 1) || once) return { r, out };
       if (sigF[0]) return { r: -4, out: null };
     }
   };

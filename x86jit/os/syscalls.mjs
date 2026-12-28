@@ -92,6 +92,24 @@ export function sayErr(m, text) {
   sysBody(m, 1, 2n, m.sayBuf, BigInt(Math.min(b.length, 4096)), 0n, () => 'ok', 2);
 }
 
+// X86_SYSLOG (Wine mode): the path a call names, to read a stop from the log
+const PATH0 = new Set([2, 4, 6, 21, 59, 80, 83, 84, 87, 89]),
+  PATH1 = new Set([257, 258, 262, 263, 267, 269, 322]);
+function logPath(m, nr, a0, a1) {
+  const p = PATH0.has(nr) ? a0 : PATH1.has(nr) ? a1 : 0n;
+  if (!p) return '';
+  try {
+    const b = [];
+    for (let i = 0; i < 300; i++) {
+      const c = m.u8[lin(p + BigInt(i))];
+      if (!c) break;
+      b.push(c);
+    }
+    return ' ' + JSON.stringify(String.fromCharCode(...b));
+  } catch {
+    return '';
+  }
+}
 export function doSyscall(m) {
   const q = m.q,
     nr = Number(q[0]);
@@ -108,7 +126,9 @@ export function doSyscall(m) {
   const c0 = m.threads ? m.threads.cur : null,
     r = sysBody(m, nr, a0, a1, a2, a3, ret, fd);
   if (m.syslog)
-    m.syslog(`sys ${nr}(${[a0, a1, a2, a3].map((x) => x.toString(16)).join(',')}) = ${BigInt.asIntN(64, q[0])}`);
+    m.syslog(
+      `sys ${nr}(${[a0, a1, a2, a3].map((x) => x.toString(16)).join(',')}) = ${BigInt.asIntN(64, q[0])}${logPath(m, nr, a0, a1)}`,
+    );
   // X86-BRIDGE-SIG: a call that parked its thread is remembered on it (a signal makes it again, os/signals.mjs). A call of the
   // stub that gave EINTR was cut by a caught signal; then, or when the page raised the flag, signals go out before the
   // program runs on (a handler frame, or the call made again)

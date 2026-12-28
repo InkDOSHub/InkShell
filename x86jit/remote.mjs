@@ -70,8 +70,8 @@ export function remoteBackend(sys, base, size, host = {}) {
     return { d, at };
   };
   // X86-BRIDGE-SIG: remote.intr = a stub call gave EINTR (a caught signal cut it): os/syscalls.mjs then applies Linux's rules
-  const call = (nr, a, d = null, outLen = 0) => {
-    const rep = sys(nr, a, d, outLen);
+  const call = (nr, a, d = null, outLen = 0, once = false) => {
+    const rep = sys(nr, a, d, outLen, once);
     if (rep.r === -4) remote.intr = true;
     return rep;
   };
@@ -101,11 +101,17 @@ export function remoteBackend(sys, base, size, host = {}) {
     if (rep.r === 0 && rep.out) putAt(m, st, rep.out.subarray(0, 144));
     return rep.r;
   };
+  // X86-WINE-NEXT: read with two or more green threads only tries (once: AGAIN instead of waiting in the Worker) and
+  // the thread is parked as for sockets (waitCall), so the others go on (Wine: a thread waits on its server pipe)
   const readInto = (m, nr, fd, buf, n, off) => {
     const c = Math.min(n, CH),
-      rep = call(nr, nr === 17 ? [fd, base, c, off] : [fd, base, c], null, c);
-    if (rep.r > 0 && rep.out) putAt(m, buf, rep.out.subarray(0, rep.r));
-    return rep.r;
+      a = nr === 17 ? [fd, base, c, off] : [fd, base, c],
+      once = (t) => {
+        const rep = call(nr, a, null, c, !!t);
+        if (rep.r > 0 && rep.out) putAt(m, buf, rep.out.subarray(0, rep.r));
+        return rep.r;
+      };
+    return nr === 0 ? waitCall(m, once) : once(0);
   };
   const writeFrom = (m, nr, fd, buf, n, off) => {
     const c = Math.min(n, CH),
@@ -421,6 +427,12 @@ export function remoteBackend(sys, base, size, host = {}) {
     const a = A.map(sx),
       fd = sx32(A[0]);
     switch (nr) {
+      case 88:
+      case 266: {
+        // X86-WINE-NEXT: symlink, symlinkat (Wine makes its prefix's dosdevices/c: -> ../drive_c with it); was ENOSYS
+        const { d, at } = pack(0, cstr(m, A[0]), cstr(m, nr === 88 ? A[1] : A[2]));
+        return call(266, [at[0], nr === 88 ? AT_FDCWD : fd, at[1]], d).r;
+      }
       case 89:
       case 267: {
         // readlink(at): /proc/self/exe stays x86jit's (the program, not the stub)

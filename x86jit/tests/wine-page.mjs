@@ -230,7 +230,7 @@ if (TAR && !crashed) {
     const secs = ((Date.now() - t2) / 1000).toFixed(0);
     const fr = out.match(/Mem:.*/)?.[0]?.replace(/\s+/g, ' ') || '?';
     const log = await sh(
-      'echo HELLO=$(grep -c "^hello-page" /tmp/w.log); tail -25 /tmp/w.log; ls -la /tmp/pfx /tmp/.wine-* 2>&1 | head -20',
+      'echo HELLO=$(grep -c "^hello-page" /tmp/w.log); tail -${process.env.WINE_TAIL || 25} /tmp/w.log; ls -la /tmp/pfx /tmp/.wine-* 2>&1 | head -20',
       60000,
     );
     const ok = /HELLO=[1-9]/.test(log || '');
