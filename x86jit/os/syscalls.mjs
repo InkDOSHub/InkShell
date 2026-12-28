@@ -4,9 +4,9 @@
 
 import { M64 } from '../cpu/consts.mjs?v=2';
 import { rflags } from '../cpu/flags.mjs?v=2';
-import { mget, mset } from '../cpu/interp.mjs?v=13';
+import { mget, mset } from '../cpu/interp.mjs?v=14';
 import { lin, page } from '../cpu/machine.mjs?v=2';
-import { fdSys } from './fdio.mjs?v=1';
+import { fdSys } from './fdio.mjs?v=2';
 import {
   cstr,
   devRead,
@@ -22,8 +22,8 @@ import {
   truncate,
   writeStat,
 } from './files.mjs?v=3';
-import { sigaction, sigreturn } from './signals.mjs?v=4';
-import { threadSys } from './threads.mjs?v=12';
+import { sigaction, sigreturn } from './signals.mjs?v=5';
+import { threadSys } from './threads.mjs?v=13';
 
 export function mmapAlloc(m, len) {
   const at = (m.mmapTop - page(len)) & ~4095n;
@@ -72,7 +72,7 @@ function sysBody(m, nr, a0, a1, a2, a3, ret, fd) {
   }
   if (m.remote) {
     const r = m.remote(m, nr, [a0, a1, a2, a3, q[8], q[9]]);
-    if (r !== undefined) return ret(r);
+    if (r !== undefined) return typeof r === 'number' ? ret(r) : r; // a string: a parked thread (X86-BRIDGE-UNIX)
   } // X86-M3 (remote.mjs)
   switch (nr) {
     case 0:

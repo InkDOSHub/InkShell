@@ -27,3 +27,5 @@ gcc -O2 -s -o bin/sys-glibc sys-glibc.c # X86-GLIBC: glibc-built dynamic program
 # X86-THREADS: pthreads (green threads); the same source as musl static and glibc dynamic (glibc tries clone3 first)
 command -v musl-gcc >/dev/null && musl-gcc -O2 -s -static -o bin/threads-x86 threads-x86.c
 gcc -O2 -s -o bin/threads-glibc threads-x86.c -lpthread
+# X86-WINE-PAGE: process/IPC features Wine's wineserver model uses (static musl, Alpine x86-64: gcc -static ... -lpthread)
+command -v musl-gcc >/dev/null && musl-gcc -O1 -s -static -o bin/procipc-x86 procipc-x86.c -lpthread
