@@ -68,5 +68,210 @@ file, diff, git --version and openssl version equal.
 - No stdin in run-node (tr, bc reading stdin get EBADF).
 - SSE4.2 string ops (pcmpXstrX), AES-NI, PCLMUL, SHA, AVX: not implemented; CPUID does not offer them.
 - statx (332) stays ENOSYS (glibc falls back to newfstatat, which is now right).
-- Speed: python3 start-up is ~6 s in JIT mode [Node]; the new ops run in the interpreter (they are rare in hot loops in
-  the programs above).
+- Speed: see "JIT" below (python3 start-up ~6 s -> ~3.6 s [Node]).
+
+## JIT (X86-JIT-SEG): what python3 spends its time on, and the fix
+
+Measured first [Node], `python3.13 -c 'print(1)'` (P) and `-c 'import json,re,hashlib;print(sum(range(10**6)))'` (W),
+counting the instructions each interpreted block runs by the reason it was not compiled:
+
+| instructions run in the interpreter          | P before  | W before   | P after   | W after   |
+| -------------------------------------------- | --------- | ---------- | --------- | --------- |
+| block starts with `mov ..., %fs:...` (TLS)   | 1,560,985 | 16,882,626 | 0         | 0         |
+| block starts with `shld` (siphash rotate)    | 828,834   | 1,933,913  | 0         | 0         |
+| block not hot yet (< 50 runs)                | 1,700,769 | 2,380,612  | 1,734,810 | 2,418,881 |
+| the #1047 ops (pinsrd, pmovzxbd, ... popcnt) | ~8,000    | ~12,000    | same      | same      |
+| total (`icount`)                             | 4,388,012 | 21,892,007 | 2,001,932 | 3,057,594 |
+
+The SSE4.1/SSSE3 ops of #1047 are not a cost here (0.2% of the interpreted instructions; python's hot paths do not use
+them), so they stay in the interpreter. The costs were: memory operands with an fs/gs prefix (python reads its thread
+state as `mov %fs:-8,%rax` at the top of `_PyObject_Malloc`, `_PyObject_Free`, `PyDict_SetItem`...), so every such block
+ran in the interpreter; `shld r,r,imm` (clang's 64-bit rotate in `pysiphash`); and, from a CPU profile, picking the
+compile candidates (each compile looked up and decoded every counted block: ~1 s of P) and copying each module's 50 KB of
+code byte by byte through JS arrays four times (~0.6 s of P; P builds 10 MB of wasm in 200 modules).
+
+Changes (x86jit/jit/ops.mjs, jit/region.mjs, core.mjs):
+
+- fs/gs memory operands are compiled: the address adds q[22]/q[23] (fs/gs base), read from memory at run time (only
+  arch_prctl changes it, and a syscall ends the region; threads swap q in place). `lea` with a segment stayed in the
+  interpreter here; X86-LEA-SEG (below) compiles it.
+- shld/shrd with an immediate count 1..31 (32-bit) or 1..63 (64-bit) are compiled; flags as the interpreter (CF last bit
+  out, OF sign change, SF ZF PF, AF 0), skipped when no later instruction reads them.
+- core.mjs: the hot counter keeps `{ n, j }` per block (j = jitable, worked out once) and drops compiled blocks; the
+  candidate list is the same, in the same order.
+- region.mjs `finishRegion`: the code section is written straight into the final Uint8Array. Same bytes: the region
+  hash of `tests/run-insn.mjs` with only this change is the baseline (34881 modules, dc7db798…a72f).
+
+Speed [Node], 3 runs each, this container (4 cores), lower = better:
+
+| run                                                 | before (ms)           | after (ms)         |
+| --------------------------------------------------- | --------------------- | ------------------ |
+| P `print(1)`                                        | 5667 / 5723 / 6208    | 3544 / 3718 / 3569 |
+| W json, re, hashlib, sum(range(1e6))                | 13937 / 15374 / 14713 | 6203 / 6759 / 6513 |
+| W compile time (`jitMs`)                            | 2519 / 2785 / 2660    | 1255 / 1358 / 1274 |
+| 7zzs `b 1 -mmt1 -md18` Tot rating (higher = better) | 1825 / 1797           | 1863 / 1796        |
+
+Check: `tests/gen-insn.mjs` sets fs to the scratch area in `_start` and adds 132 cases (fs loads/stores of 1..16 bytes
+with and without base/index, add/sub/cmp/test with fs memory, movdqu through fs; shld/shrd 5..64 on 32/64-bit
+registers, memory destination, same register): `tests/run-insn.mjs` 7644/7644 native = interpreter = JIT = JIT at
+0x10000 (a wrong CF bit fails 18 shld cases; dropping the fs base crashes the run). Region hash of run-insn: 35928 modules,
+sha256 3722c40e…9e73 (was 34881, dc7db798…a72f): the new cases, plus blocks that now start at an fs or shld instruction
+are compiled instead of interpreted (with the old gen-insn.mjs: 35169 modules = 34881 + 72 shld/shrd cases x 4 JIT runs).
+The 52-program sweep: 52/52 same as native. devfiles, sweep-fds, region-cap, runaway: OK.
+
+Left: P still runs 2.0 M instructions in the interpreter while blocks warm up (a lower HOT compiles more and is slower:
+HOT=20 4.4 s vs 4.1 s); the rest of P is the run loop and JS-to-wasm calls per region entry (~1.2 s in a CPU profile) and
+compiling (~0.5 s). The JIT code itself runs ~0.3 s.
+
+## Run loop (X86-RUNLOOP) and lea with a segment (X86-LEA-SEG)
+
+**lea with fs/gs.** The interpreter added the fs/gs base to `lea %fs:...`; a CPU never does (an effective address has no
+segment base; docs/X86-JIT-SPEC.md agrees). Fixed in `cpu/interp.mjs` (`iAddr(m, o, noSeg)`), and the JIT now compiles
+such a lea like a plain one. `tests/gen-insn.mjs`: 7 cases with a 0x64/0x65 prefix (fs base non-zero); the old
+interpreter fails them, a JIT that adds the base fails 18 runs of them. run-insn 7665/7665.
+
+**Measured first** [Node], this container (4 cores, shared with other jobs: load 2-5, so single runs vary by 20%).
+`RUNSTATS=1 node run-node.mjs ...` now prints the loop counters.
+
+| before                          | P `print(1)` | W json, re, hashlib, sum | 7zzs `b 1 -mmt1 -md18` |
+| ------------------------------- | ------------ | ------------------------ | ---------------------- |
+| region entries from the JS loop | 1,484,905    | 11,856,754               | 22,360,631             |
+| of them a change of region      | 1,430,402    | 11,748,690               | 22,349,254             |
+| interpreted blocks              | 442,395      | 662,170                  | 52,230                 |
+
+CPU profile of P before (self time, ms of ~5,500): run loop `run` 791, `js-to-wasm` 645, `getIns` 526, GC 438, JIT code
+362. What they are:
+
+- `getIns` and most of `run`: Maps keyed by BigInt (the instruction cache, `where`, `counts`, `region.index`). A BigInt key
+  costs ~0.25 us per lookup (hashing); P does ~4 M of them.
+- `js-to-wasm` is not the call itself: a JS call into a tiny wasm function costs ~23 ns, a wasm-to-wasm `call_indirect`
+  ~7 ns (micro-benchmark). It is V8's lazy compile of each region function on its first call (Liftoff), charged to the
+  caller: with `--no-wasm-lazy-compilation` it moves to `Module` (679 ms) and all wasm code (regions and dispatcher)
+  takes 220 ms of P.
+- The rest of `run`: picking compile candidates scanned every block ever counted at each of P's 204 compiles.
+
+**Changes** (`core.mjs`, new `jit/chain.mjs`, `cpu/interp.mjs`):
+
+1. Region chaining in wasm (`jit/chain.mjs`, ~170 lines). One small module per `run()` holds a funcref table (region id ->
+   its `run`) and `disp(id, idx)`: it calls the region; when the region leaves with reason 0 (jump out) it looks the new
+   rip up in a direct-mapped cache in the CPU page (2048 entries of { rip, region id, block index } at bytes
+   4096..36863) and calls that region straight away. Back to JS only on a syscall (1), a budget exit (2, the block
+   index is in the last region, which disp returns), a cache miss (0) or one hop in 16 (3, sampled). The JS loop fills
+   the cache at each compile and at each entry. Region code is not changed: the same modules, only called from disp.
+2. Merges still work: a sampled hop counts 16 on its region edge (merge when the count crosses MERGE instead of hitting
+   it). Without sampling the JS loop would never see the edges and no hot region pair would merge.
+3. Maps keyed by `Number(rip)` (exact below 2^53; a guest code address is below 2^31 here, and a rip >= 2^53 cannot
+   decode). The candidate scan reads `warm` (blocks counted twice or more) sorted by count, then first-seen order: the
+   same list in the same order as before.
+
+What stays as it was: threads switch only in the JS loop (after a budget exit or an interpreted block, as before; a
+chained hop is a reason-0 exit, which never switched), signals and `m.exited` come from syscalls (always back in JS), fork
+starts a new `run()` (new table, cache cleared; fork copies the CPU page, which the child clears). A `watch` (run-node
+`MAXRSS`, the runaway guard) needs every block start, so it turns chaining off; `NOCHAIN=1` turns it off too. x86jit
+has no self-modifying-code invalidation (none before either): the cache only mirrors `where`, and a merge rewrites the
+entries of its starts.
+
+**Proof the emitted code is the same.** Region hash of run-insn with `NOCHAIN=1`: 36054 modules, d04c5776...8061, the
+same as before this change (with the new lea cases; without them 35928, 3722c40e...9e73 as in #1048). With chaining on:
+36057 modules, 57409138 bytes, d60fdd97...181a: the same regions plus the 3 dispatcher modules (one per JIT `run()`
+of run-insn, 236 bytes each: 57408430 + 3 x 236). P with `NOCHAIN=1` from the same directory: 204 modules, a9a1e04e...cda0 both before and after (the candidate
+change gives the same regions).
+
+**After** (counters): P 284,538 JS entries + 1,182,689 chained hops; W 1,141,328 + 10,692,542; 7zzs 1,477,258 +
+20,854,345 (93% of region changes stay in wasm). One hop in 64 or 256 instead of 16: no measurable change on 7zzs.
+
+Speed [Node], 3 runs each, interleaved before/after, same host load, lower = better except the rating:
+
+| run                               | before             | after              |
+| --------------------------------- | ------------------ | ------------------ |
+| P `print(1)` wall ms              | 4589 / 4563 / 3726 | 4441 / 3612 / 3387 |
+| W wall ms                         | 5989 / 7415 / 7461 | 6046 / 7075 / 5894 |
+| 7zzs `b 1 -mmt1 -md18` Tot rating | 1885 / 1900 / 1918 | 2017 / 2085 / 2004 |
+
+Means: P 4293 -> 3814 ms (-11%), W 6955 -> 6338 ms (-9%), 7zzs 1901 -> 2035 (+7%; native on this host 7465-7920, so
+24% -> 26% of native). An earlier pair under heavier load: 7zzs 1648 -> 1916.
+
+**Found on the way, not changed:** P uses 14-17 s of CPU for 4 s of wall time: V8 tiers the region functions up to
+TurboFan on background threads (with `--liftoff-only` P takes 3.7 s wall and 5.3 s CPU). On a loaded or small machine
+that competes with the program. Each module also carries its own copy of the flags and TLB helpers (compiled again per
+module).
+
+**Left (plan, not done):**
+
+- A chained hop still stores 21 values (registers, flags) at the region's exit and loads them at the next entry, and the
+  next region sets up its 17 page-cache slots: in 7zzs ~21 M hops. Passing the registers as parameters, or keeping hot
+  region pairs merged past the 256-block cap, would remove that; both change emitted code and need the region-hash
+  proof again.
+- Short programs (P): compile is now the larger part (JS-side compile `jitMs` ~1.1 s, V8 lazy compile ~0.6 s, the 2 M
+  instructions interpreted while blocks warm up). Sharing the flags/TLB helpers across modules (one imported copy)
+  would cut both the bytes and V8's compile work.
+
+## Compile cost (X86-COMPILE-COST)
+
+**Measured first** [Node], this container (4 cores, shared). P = `python3.13 -c 'print(1)'`, W = json, re, hashlib,
+sum(range(1e6)). Wrapping `WebAssembly.Module`/`Instance` with timers and a CPU profile of P (before):
+
+| P before                                      | value                                   |
+| --------------------------------------------- | --------------------------------------- |
+| regions compiled / wasm bytes                 | 206 / 12.4 MB (mean 59 KB, max 274 KB)  |
+| JS-side compile (`jitMs`)                     | 1.27-1.41 s                             |
+| of it `WebAssembly.Module` + `Instance`       | ~0.2 s (V8 compiles lazily)             |
+| the same with `--no-wasm-lazy-compilation`    | `Module` 1.0-1.3 s (Liftoff, eager)     |
+| emitting: `emitBlocks` / `goDynamic` / `sleb` | 550 / 295 / 171 ms (CPU profile)        |
+| bytes of the indirect-jump search trees       | 8.36 MB of 12.44 MB = **67%**           |
+| flags + TLB helper functions per module       | 628 bytes (522 + 106) = ~1% of a module |
+
+The cost was not the helpers: it was `goDynamic`. Every indirect jump (each `ret`, `call *reg`, `jmp *reg`) emitted its
+own binary search over all block starts of the region (~128 compares with 64-bit constants, ~3.5 KB), and P's regions
+have 2384 of them. That code is emitted in JS (with `sleb` of each constant), compiled by Liftoff, then again by
+TurboFan on background threads (P's 14 s of CPU for ~5 s of wall time), and makes the merged regions big.
+
+**Change** (`jit/region.mjs`): a region with an indirect jump gets one more wasm block, D, between the exit block and the
+block list. An indirect jump stores its target in NRIP (the exit's rip local) and branches to D; the end of D holds the
+one search tree (match: block index into local 0, branch to the dispatch loop as before; miss: leave with reason 0 and
+rip = the target, as before; every other exit sets NRIP itself). One extra `br` per indirect jump at run time. A region
+without indirect jumps has no D and its code is byte-identical to before.
+Sharing the helpers was not done: 1% of the bytes, and the helpers are compiled only when called.
+
+**Proof the code does the same.** `tests/run-insn.mjs` 7665/7665 (native = interpreter = JIT = JIT at 0x10000). Region
+hash: chaining on 36057 modules, 57409159 bytes, f3ff3996...38a9 (was 57409138 bytes, d60fdd97...181a); `NOCHAIN=1` 36054
+modules, 57408451 bytes, b29526be...75ad (was d04c5776...8061). Module by module (`NOCHAIN=1`): 3 of 36054 differ, +21
+bytes: the 3 regions of run-insn's case runner that end in `ret` (one per JIT run); every other module is byte-identical.
+P (`GUEST_PYTHONHASHSEED=0 NOCHAIN=1`): 205 -> 203 modules, 12.25 -> 4.61 MB; the regions differ from the first one with
+a `ret`, and the merges differ because a merge is capped by bytes (MERGE_BYTES) and the regions are now smaller. The
+52-program sweep: 52/52 same output and exit code as native. devfiles, sweep-fds, region-cap, runaway: OK. remote-node:
+OK (fork, threads rows pass) except hello-dyn/hello-lib (no musl on this host).
+
+**After** [Node]:
+
+| run (one run each, load 2-3)  | regions before -> after | wasm bytes     | max region   | `jitMs`              |
+| ----------------------------- | ----------------------- | -------------- | ------------ | -------------------- |
+| P                             | 206 -> 204              | 12.4 -> 4.6 MB | 274 -> 52 KB | 1268 -> 454 ms       |
+| W                             | 289 -> 282              | 19.1 -> 6.6 MB | 288 -> 53 KB | 2820 -> 1025 ms      |
+| 7zzs `b 1 -mmt1 -md18`        | 108 -> 106              | 4.1 -> 1.8 MB  | 252 -> 77 KB | 482 -> 296 ms        |
+| P eager Liftoff (`Module` ms) |                         |                |              | 1008-1274 -> 196-238 |
+
+Final code (NRIP as the search target), load 6-9: P 203 regions 4.58 MB, W 282 regions 6.62 MB, 7zzs 106 regions 1.83
+MB, the same largest regions.
+
+Speed [Node], 3 rounds interleaved before/after (min / mean), lower = better except the rating. The host is shared with
+other jobs; the second set ran under load 6-9 (the final code), the first under load 2-3 (the same change with the
+search target in an extra local instead of NRIP):
+
+| run                               | before, load 2-3 | after, load 2-3 | before, load 6-9 | after, load 6-9 |
+| --------------------------------- | ---------------- | --------------- | ---------------- | --------------- |
+| P wall ms                         | 4592 / 5617      | 2401 / 2845     | 6437 / 6795      | 3073 / 3260     |
+| P CPU s (user + sys), mean        | 14.12            | 5.77            | 14.48            | 6.28            |
+| W wall ms                         | 7570 / 9156      | 3465 / 4057     | 10363 / 10724    | 4747 / 4984     |
+| W CPU s, mean                     | 21.43            | 8.27            | 22.96            | 9.01            |
+| 7zzs Tot rating (higher = better) | 1983 / 2017      | 2027 / 2047     | 1593 / 1766      | 1735 / 1847     |
+
+Peak RSS (one run, MB, lower = better): P 665 -> 385-404, 7zzs 383 -> 182-223 (TurboFan works on smaller functions).
+
+The page runs the same `core.mjs` `run()` in `x86-worker.js`, so it gets the same smaller modules. What carries over to
+WebKit: the bytes its wasm tiers (BBQ, then OMG) must compile drop by about 2.7x, and the biggest functions by 4-5x;
+the V8 numbers above (lazy Liftoff, TurboFan on background threads) do not.
+
+**Left:** P now spends ~1.0 s of ~2.5 s in the interpreter (the 2.0 M instructions run while blocks warm up) and ~0.4 s
+emitting. With compile cheaper, a lower HOT may now pay off (one run each: HOT=50 2.5-2.7 s, HOT=20 1.95-2.2 s,
+HOT=10 1.8-2.1 s for P); it changes which regions are built, so it needs its own measurement on W, 7zzs and memory.
