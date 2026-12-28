@@ -52,6 +52,7 @@ const JOPS = new Set([
   'bt',
   'shld',
   'shrd',
+  'leave',
 ]);
 // SSE2 ops the JIT emits with wasm SIMD: [opcode after 0xfd, swap operands]
 export const SIMD = {
@@ -140,5 +141,6 @@ export function jitable(I) {
     if (I.w < 4) return false;
   }
   if ((I.op === 'push' || I.op === 'pop') && (I.s || I.d).k !== 'r') return false;
+  if (I.op === 'leave' && I.w === 2) return false; // X86-V2-FLAGS: 66 c9 (16-bit leave) stays in the interpreter
   return plainOp(I.d) && plainOp(I.s);
 }

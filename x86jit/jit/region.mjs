@@ -31,9 +31,9 @@ import {
 import { ENDS } from '../cpu/decode.mjs?v=9';
 import { getIns } from '../cpu/interp.mjs?v=16';
 import { lin } from '../cpu/machine.mjs?v=3';
-import { flagsFuncBody, tlbFuncBody } from './helpers.mjs?v=3';
+import { flagsFuncBody, tlbFuncBody } from './helpers.mjs?v=4';
 import { jitable, PCMPSTR, SIMD } from './ops.mjs?v=4';
-import { ssexEmitter } from './ssex.mjs?v=1';
+import { K_PCMP, pcmpAll, ssexEmitter } from './ssex.mjs?v=2';
 import { I32, I64, OP, section, sleb, str, uleb, vec } from './wasm.mjs?v=1';
 
 // ---------------------------------------------------------------- JIT
@@ -47,7 +47,7 @@ const LOOPS = !globalThis.process?.env?.NOLOOPS; // direct wasm loops for self-l
 const BLOCKC = !!globalThis.process?.env?.BLOCKC,
   BLOCKC_N = +(globalThis.process?.env?.BLOCKCN || 4); // block-local TLB page cache for bases used BLOCKC_N+ times
 const ZX = !globalThis.process?.env?.NOZX;
-const ZX_CLEAR = new Set(['push', 'pop', 'call', 'ret', 'callr', 'jmpr', 'syscall', 'shl', 'shr', 'sar', 'rol', 'ror']);
+const ZX_CLEAR = new Set(['push', 'pop', 'leave', 'call', 'ret', 'callr', 'jmpr', 'syscall', 'shl', 'shr', 'sar', 'rol', 'ror']);
 const INLINE_MAX = +(globalThis.process?.env?.INLINE ?? 8); // max callee length for call inlining (0 = off)
 const BUDGET = +(globalThis.process?.env?.BUDGET || 1 << 20);
 const TLBINL = +(globalThis.process?.env?.TLBINL ?? 2); // 0: tlbf helper; 1: full inline check; 2: inline aligned hit + helper
@@ -539,6 +539,7 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
     }
   };
   let curSlot = null;
+  let hasPcmp = false; // X86-V2-FLAGS: a pcmpXstrX sets the lazy K_PCMP state somewhere in this region
   const flagsNow = () => {
     if (curSlot) curSlot.flagCalls++;
     g(LF.fk);
@@ -552,6 +553,44 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
   const condExpr = (cc, known) => {
     const base = cc >> 1,
       neg = cc & 1;
+    if (known && known.kind === K_PCMP) {
+      // X86-V2-FLAGS: pcmpXstrX lazy state: CF = fa != 0, ZF = fr != all, SF = fb != all, OF = fa bit 0, PF = 0
+      const all = pcmpAll(known.w);
+      const ne = (l) => {
+        g(l);
+        i64(all);
+        c.push(OP.i64ne);
+      };
+      const of = () => {
+        g(LF.fa);
+        c.push(OP.wrap);
+        i32(1);
+        c.push(OP.i32and);
+      };
+      if (base === 0) of();
+      else if (base === 1) {
+        g(LF.fa);
+        c.push(OP.i64eqz, OP.i32eqz);
+      } else if (base === 2) ne(LF.fr);
+      else if (base === 3) {
+        g(LF.fa);
+        c.push(OP.i64eqz, OP.i32eqz);
+        ne(LF.fr);
+        c.push(OP.i32or);
+      } else if (base === 4) ne(LF.fb);
+      else if (base === 5) i32(0);
+      else {
+        ne(LF.fb);
+        of();
+        c.push(OP.i32xor);
+        if (base === 7) {
+          ne(LF.fr);
+          c.push(OP.i32or);
+        }
+      }
+      if (neg) c.push(OP.i32eqz);
+      return;
+    }
     if (known && known.w < 4 && known.kind === K_SUB && [1, 2, 3, 6, 7].includes(base)) {
       // 8/16-bit: fa, fb are zero-extended
       const tbl = { 1: ['ltu', 'geu'], 2: ['eq', 'ne'], 3: ['leu', 'gtu'], 6: ['lts', 'ges'], 7: ['les', 'gts'] }[base][
@@ -607,11 +646,7 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
       return;
     }
     const f = t32();
-    if (known && known.direct) {
-      // X86-V2-JIT: fr holds the flag bits (K_EXPL), as flags() would return them; set by pcmpXstrX only
-      g(LF.fr);
-      c.push(OP.wrap);
-    } else flagsNow();
+    flagsNow();
     s(f);
     const bit = (n) => {
       g(f);
@@ -1069,6 +1104,19 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
               s(RL(4));
               g(v);
               s(RL(I.d.r));
+              break;
+            }
+            case 'leave': {
+              // X86-V2-FLAGS: mov rsp, rbp; pop rbp (64-bit; the load first, so nothing changes before it)
+              const v = t64();
+              memOp({ k: 'm', base: 5, idx: -1, sc: 1, disp: 0n }, 8, 'ld');
+              s(v);
+              g(RL(5));
+              i64(8);
+              c.push(OP.i64add);
+              s(RL(4));
+              g(v);
+              s(RL(5));
               break;
             }
             case 'jcc':
@@ -1722,7 +1770,9 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
             }
             case 'ssex': {
               const e = { c, g, s, i32, i64, simd, vzero, vload, vstore, tv, t32, t64, write };
-              if (ssexEmitter(e)(I, need[i])) known = { kind: K_EXPL, w: 8, direct: true };
+              const kf = ssexEmitter(e)(I, need[i]);
+              if (kf) hasPcmp = true;
+              if (kf !== null) known = kf || null;
               break;
             }
             default:
@@ -1800,6 +1850,20 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
     }
     c.push(OP.end); // exit block
     // epilogue: store regs, rip, flags; return reason
+    if (hasPcmp) {
+      // X86-V2-FLAGS: K_PCMP stays inside the region (the interpreter and other regions do not know it): explicit bits
+      g(LF.fk);
+      i32(4);
+      c.push(OP.i32shru);
+      i32(K_PCMP);
+      c.push(OP.i32eq, OP.if, 0x40);
+      flagsNow();
+      c.push(OP.extu);
+      s(LF.fr);
+      i32(K_EXPL * 16 + 8);
+      s(LF.fk);
+      c.push(OP.end);
+    }
     for (let r = 0; r < 16; r++) {
       i32(0);
       g(RL(r));
@@ -1830,11 +1894,11 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
     c.push(OP.unreachable, OP.end); // end func
   };
   emitExit(); // exit block, then store regs, rip, flags and return the reason
-  return finishRegion(m, c, temps64, temps32, tempsV, pending, index, starts, RUN);
+  return finishRegion(m, c, temps64, temps32, tempsV, pending, index, starts, RUN, hasPcmp);
 }
 
 // Allocate the temps, then wrap the run body with the flags and TLB helpers into a wasm module and instantiate it.
-function finishRegion(m, c, temps64, temps32, tempsV, pending, index, starts, RUN) {
+function finishRegion(m, c, temps64, temps32, tempsV, pending, index, starts, RUN, pcmp) {
   // §12 allocate temps: i64 after 21, then i32
   let li = 56;
   for (const t of temps64) t.i = li++;
@@ -1893,7 +1957,7 @@ function finishRegion(m, c, temps64, temps32, tempsV, pending, index, starts, RU
   section(out, 7, vec([[...str('run'), 0, RUN]]));
   // X86-JIT-SEG: the code section goes straight into the final Uint8Array; it was copied byte by byte through JS
   // arrays four times (python3 start-up: 10 MB of code in 200 modules, ~0.6 s [Node]). Same bytes as before.
-  const fb = flagsFuncBody(),
+  const fb = flagsFuncBody(pcmp),
     tb = tlbFuncBody(),
     lens = [fb.length, locals.length + c.length, tb.length].map((n) => {
       const o = [];
