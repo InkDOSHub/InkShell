@@ -20,7 +20,7 @@ jobs:
       - name: x86-matrix
         run: |
           nproc; lscpu | grep -E 'Model name|^CPU\(s\)'
-          for h in 50 10g256 10g1024 10x64 50 10g256 10g1024 10x64 50 10g256 10g1024 10x64; do echo "=== HOT=$h"; HOT=$h timeout 600 node tests/x86-matrix.mjs 2>&1 | grep -E '^\| (hello-static|cpp-dyn|epoll|python3|busybox|steamcmd) ' | sort -u; done | tee ab.log
+          for h in 50 10g256 10g1024 50 10g256 10g1024 50 10g256 10g1024 50 10g256 10g1024; do echo "=== HOT=$h"; HOT=$h timeout 600 node tests/x86-matrix.mjs 2>&1 | grep -E '^\| (hello-static|cpp-dyn|epoll|python3|busybox|steamcmd) ' | sort -u; done | tee ab.log
           node tests/x86-matrix.mjs > mx.log 2>&1; grep -q '^RESULT INFO' mx.log
       - name: Summary
         if: always()
