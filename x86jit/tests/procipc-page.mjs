@@ -228,6 +228,18 @@ if (process.env.X86_BB && (!process.env.ONLY || process.env.ONLY === 'x86run')) 
 const sigReal = [],
   startMs = [];
 if (process.env.X86_BB && (!process.env.ONLY || process.env.ONLY === 'x86run')) {
+  // X86RUN-EXEC: x86run's start, measured in the guest before the signal rows (a program they leave
+  // behind cannot slow it; no terminal round trip; /proc/uptime, busybox date has no %N):
+  // 20 x `x86run busybox true` in a row
+  for (let i = 0; i < 2; i++) {
+    const o = await sh(
+      'cd /tmp && a=$(cut -d" " -f1 /proc/uptime); for i in $(seq 20); do x86run /tmp/busybox true; done; ' +
+        'echo START=$(awk -v a=$a \'{ printf "%d", ($1 - a) * 1000 / 20 }\' /proc/uptime)',
+      120000,
+    );
+    startMs.push(+(o?.match(/START=(\d+)/)?.[1] ?? NaN));
+  }
+  console.log(`x86run start (x86run /tmp/busybox true, mean of 20, two sets): ${startMs.join(' ')} ms`);
   const cmds = [
     ['trap self', (B) => `${B} sh -c 'trap "echo GOT-USR1" USR1; kill -USR1 $$; echo after'`],
     [
@@ -272,17 +284,6 @@ if (process.env.X86_BB && (!process.env.ONLY || process.env.ONLY === 'x86run')) 
     sigReal.push(row);
     console.log(`signals ${name.padEnd(20)} native: ${row[1]} (${row[2]} ms) | x86run: ${row[3]} (${row[4]} ms)`);
   }
-  // X86RUN-EXEC: x86run's start, measured in the guest (no terminal round trip; /proc/uptime, busybox date has no %N):
-  // 20 x `x86run busybox true` in a row
-  for (let i = 0; i < 2; i++) {
-    const o = await sh(
-      'cd /tmp && a=$(cut -d" " -f1 /proc/uptime); for i in $(seq 20); do x86run /tmp/busybox true; done; ' +
-        'echo START=$(awk -v a=$a \'{ printf "%d", ($1 - a) * 1000 / 20 }\' /proc/uptime)',
-      120000,
-    );
-    startMs.push(+(o?.match(/START=(\d+)/)?.[1] ?? NaN));
-  }
-  console.log(`x86run start (x86run /tmp/busybox true, mean of 20, two sets): ${startMs.join(' ')} ms`);
 }
 const sigRealOk = sigReal.every((r) => r[5]);
 const realOk = real.length > 0 && real.every(([, l]) => l === real[0][1]) && /second-line/.test(real[0]?.[1] || '');
