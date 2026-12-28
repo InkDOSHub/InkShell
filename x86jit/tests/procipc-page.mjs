@@ -21,7 +21,7 @@ import { execFileSync } from 'node:child_process';
 const pw = createRequire(import.meta.url)(process.env.PW || 'playwright');
 const engine = process.env.BROWSER === 'webkit' ? pw.webkit : pw.chromium;
 const root = process.cwd(),
-  PORT = 8198,
+  PORT = +(process.env.PORT || 8198),
   BIN = 'x86jit/tests/bin/procipc-x86';
 const T = {
   '.html': 'text/html',
