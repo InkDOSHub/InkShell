@@ -209,3 +209,93 @@ Wine only.**
    and the choice becomes (b) for Wine processes or (g).
 4. Only then the page path (x86-worker) and the device test of section 4. (c) can replace (d) later if Safari's
    memory64 proves cheap on the device.
+
+## 9. Alternative: Wine itself in WebAssembly (owner 28/12)
+
+**Decision record (28/12/2026).** Owner question: is it worth running Wine's own code as WebAssembly and leaving x86jit
+only for the game's x86-64 code, instead of running all of an unchanged Alpine x86-64 Wine on x86jit? Conclusion:
+**keep A** (today's plan). B is not proven superior: its full form has a hard blocker (no compiler makes Windows-ABI
+WebAssembly), and its feasible form (only Wine's Unix side in wasm) keeps most of A's problems and saves little game
+time. Step 1 (two-segment layout, run-node, off by default) is unaffected. Pending owner decision: none needed now;
+the cheap later checks at the end are optional. No experiment was rerun: the numbers below come from sections 1–8,
+X86-WINE (#1046), PROTON-AUDIT and ARCHITECTURE, plus the public sources listed at the end.
+
+Labels as above, plus [web] = a public source, cited; [clang] = one command in this container (clang 18.1.3);
+[estimate] = reasoning, not measured.
+
+**The two options**
+
+- **A (today):** Alpine's x86-64 Wine, unchanged, runs on x86jit like any program: wine, wineserver, ntdll.so, the PE
+  DLLs and the game are all x86-64 code translated to wasm. Graphics end at the guest's Vulkan (kwvk -> WebGPU).
+- **B:** Wine's own code is built for wasm; x86jit runs only the game's PE code, with thunks where the game calls Wine.
+  Two depths: **B1** = only Wine's Unix side in wasm (loader, ntdll.so, win32u.so, winevulkan.so, drivers,
+  wineserver); Wine's PE DLLs stay x86-64 and run on x86jit. **B2** = the PE DLLs (kernel32, user32, d3d*, …) too.
+
+**Real-world analogues** [web]
+
+| Project | What runs as host code | What is emulated | Boundary | State |
+|---|---|---|---|---|
+| Hangover (Wine + FEX/Box64, ARM64 Linux) | all of Wine's Unix side ("everything Unix related is never emulated"); for x86-64 apps also Wine's PE DLLs, built as ARM64EC | the app; for 32-bit apps also Wine's i386 PE DLLs | Win32 syscall / Wine unix call (WoW64 CPU backend DLLs: `wow64cpu`, `libwow64fex`, `wowbox64`); ARM64EC for 64-bit | 11.0 (01/2026), ~10 patches on upstream Wine |
+| Upstream Wine 9.0+ | same split, built in | via an external CPU DLL (FEX built as PE) | x86 emulation interface (`HKLM\Software\Microsoft\Wow64\x86`) | upstream |
+| Boxedwine (GPL-2.0) | its own Linux-kernel emulation (C++, Emscripten in the browser) | **all** of a normal 32-bit Wine + the app (like A) | Linux syscalls | 26R2: wasm JIT, D3D up to 9.0c; README: web build "still slow", 16/32-bit apps only |
+| gex (Puter, AGPL-3.0) | Wine's Unix side "built as wasm32", its own Rust kernel with NT and Linux APIs; README: builtin DLLs as "native wasm modules", WoW64 i386 DLLs "still translated" | the app (x86 block -> wasm function) | not documented | labs demo; "slower than native, not every program works"; Chrome/Edge best; no Mono, Gecko, GStreamer; no published speed numbers |
+
+ARM64EC is what makes Hangover's 64-bit B2 possible: Microsoft defined an ARM64 ABI with the x64 data layout and
+calling conventions, so native DLLs and emulated x64 code call each other directly, and LLVM/MinGW build Wine's PE
+side for it. **WebAssembly has no such ABI.** [clang] clang 18 rejects `wasm32-*-windows` and `wasm64-*-windows`
+("unknown target triple"); `wasm32` is ILP32 (long 4, pointer 4) and `wasm64` is LP64 (long 8, pointer 8), while
+x86-64 Windows is LLP64 (long 4, pointer 8). gex reports wasm builds of Wine's DLLs with its own compilers; how it
+matches the x64 layout is not documented [web], so it is a claim, not evidence.
+
+**Comparison** (A's facts from sections 1–8; B's from the sources and [estimate])
+
+| Point | A: all of Wine on x86jit | B1: Unix side in wasm | B2: + PE DLLs in wasm |
+|---|---|---|---|
+| Effort | x86jit work already on the ladder (memory step 1, sockets + SCM_RIGHTS, signals, fork by maps). Wine unchanged from Alpine | port Wine's Unix side to a wasm libc (mmap, signals, threads, sockets, dlopen of `.so` unixlibs) and keep it in step with each Wine release; build wineserver for wasm; a new x86jit <-> wasm call bridge [estimate: months] | B1 + a new Windows-ABI wasm compiler target (LLP64, x64 struct layout, SEH unwind, x64 calling convention at every export and callback) [estimate: a compiler project] |
+| Who maintains | Alpine builds Wine; we maintain x86jit only | we maintain a Wine fork (gex does this in its own tree) | we maintain a Wine fork and a compiler |
+| License (repo rule) | Wine (LGPL) stays an Alpine package in the guest: fits | a wasm Wine is LGPL code we ship: only as separate catalog files with source + THIRD_PARTY_LICENSES; never in the page, worker or bridge. Fits only as a catalog program | same as B1 |
+| Game calls into Wine | plain x86-64 calls inside one translated program: nothing new | unchanged: the game calls x86 PE DLLs; only Wine's syscalls/unix calls cross (Hangover's WoW64 boundary) | every export, COM vtable and callback crosses x86jit <-> wasm; needs per-function thunks (ARM64EC gets these from the compiler; wasm would need them generated) |
+| SEH, x87/SSE state, TEB/gs | x86jit already models them for the whole process | exceptions start in the Unix side (signals) and must be delivered into x86jit's state; CPU state saved/restored at each crossing | B1 + unwinding through wasm frames that have no x64 unwind data: **hard** |
+| Pointer width | 64-bit guest everywhere | wasm32 Unix side: 32-bit pointers vs the game's 64-bit ones; Wine has thunks only for 32-bit PE -> 64-bit Unix (WoW64), not the reverse, so every ntdll/win32u syscall and unixlib entry (hundreds) needs a new 64->32 thunk. wasm64 (memory64) avoids that: LP64 like Linux x86-64 | wasm32: **blocker** (the game reads Wine-made structures directly: PEB/TEB, loader lists, heaps, COM objects with 8-byte pointers). wasm64: needs LLP64, which no wasm compiler offers [clang] |
+| Memory | one x86jit guest space per process (sections 1–6: needs ~4 GB room + KUSER; step 1 tests that) | Wine's wasm code must read and write the game's memory in place (buffers, views, mapped PE images), so x86jit's guest space and Wine's wasm heap must be **one** wasm memory with guest = linear (or a copy per call). wasm32: all guest addresses < 4 GB, as (d); exes at 0x140000000 need relocation. wasm64: memory64, unmeasured on the owner's iPhone/iPad (iPad reported "no" on 13/12, ARCHITECTURE) | same as B1, plus Wine's PE heaps in the shared space |
+| Processes | ~8 Windows processes + wineserver as x86jit Workers (fork snapshot, cap 8; spawn/exec exist; SCM_RIGHTS missing) | each Windows process = one wasm Wine + x86jit in the same Worker/memory; catalog wasm programs cannot fork (ARCHITECTURE 3.2), so Wine's 17 forks + 13 execs need a new spawn path; wineserver as a catalog program needs unix sockets + fd passing through the bridge | same as B1 |
+| Threads | green threads in one Worker (X86-THREADS); real parallel threads = later (shared memory) | same limit: Wine's 41–47 threads [PROTON-AUDIT] in one Worker, or shared wasm memory across Workers for both Wine and x86jit; thread suspend by signals needs the same work as A | same as B1 |
+| Graphics | Wine/DXVK (x86 PE) -> guest Vulkan -> kwvk -> WebGPU; DXVK/VKD3D on WebGPU not viable now (PROTON-AUDIT), wined3d -> GL/Vulkan is the path | same chain; DXVK/wined3d are PE DLLs, so still x86jit. winevulkan's Unix half in wasm would call kwvk directly (saves one hop) [estimate] | wined3d/DXVK as wasm only with the B2 compiler; DXVK is MinGW C++ |
+| Speed: Wine start | `cmd /c echo` native 10.8 s (new prefix); qemu in the page 347 s; x86jit at ~10% of native -> ~30–100 s [PROTON-AUDIT estimate] | start is mostly Wine code, but much of it is PE (kernel32, user32, services, wineboot): B1 saves only the Unix part [estimate: well under half] | **the real win**: most start code runs as compiled wasm [estimate: several times faster start] |
+| Speed: game frames | game + d3d/DXVK on x86jit | same: the game and the D3D translation (the heavy Wine-side work) stay x86 [estimate: a few % saved] | saves D3D translation time if DXVK/wined3d build for wasm; game code unchanged [estimate] |
+| Device | memory step (d) (wasm32, all browsers) or memory64; ~8 Workers within the tab limit (iPhone 1984 MB) | wasm Wine code (tens of MB per process) on top of x86jit's code cache; memory64 if wasm64 | B1 + the DLLs as wasm modules: more compile time and code memory per process (WebKit compile is ~4x V8, ARCHITECTURE 3.3) |
+
+**What is evidence and what is estimate**
+
+- Evidence: Wine's real host/emulated split is the syscall/unix-call boundary (Hangover, upstream WoW64 CPU backends)
+  [web]; 64-bit native PE DLLs beside emulated x64 code need the ARM64EC ABI [web]; no Windows-ABI wasm target in
+  clang 18, and wasm32/wasm64 data models differ from x86-64 Windows [clang]; catalog wasm programs do not fork
+  (ARCHITECTURE 3.2); Wine needs ~8 processes, sockets with fd passing and 41–47 threads [native, PROTON-AUDIT];
+  the only public "Wine Unix side as wasm" (gex) is a labs demo with its own kernel and compilers, AGPL, no
+  speed numbers [web]; Boxedwine, the browser Wine that works today, is architecture A (emulate all of Wine) [web].
+- Estimate: all effort sizes; the share of a game's CPU time in Wine's own code (small for D3D games, except
+  DXVK/wined3d, which are PE code); B2's start-up gain.
+
+**Conclusion.** Keep **A**. B2 has a hard blocker: x86-64 games share 64-bit, LLP64 structures and call Wine's PE DLLs
+directly, and no compiler targets Windows-ABI WebAssembly (clang has no such triple; wasm32 pointers are 4 bytes).
+B1 is buildable in principle (it is Hangover's split), but it keeps every hard part of A (fork/exec, wineserver
+sockets with fd passing, signals, threads, one shared address space with x86jit, memory on the iPhone). It adds a
+Wine fork we would maintain, and it saves little game time, because the game and the D3D translation stay x86 code.
+B's real gain is Wine's start-up and UI-heavy programs. That gain needs B2, which needs the missing compiler. Neither B
+is proven superior.
+
+**Cheap later checks (not to be done now; each under an hour, no code in the repo):**
+
+1. Read gex's Wine sources (AGPL, read only, nothing copied into the repo) to see how it handles 64-bit PE pointers
+   with a wasm32 Unix side. If it solved LLP64 in wasm, B2's blocker becomes effort, not impossibility.
+2. With `perf` [native], measure how much of a small D3D9 demo's CPU time is in the game, in Wine's PE DLLs, and in
+   Wine's Unix side. That turns B's speed estimate into a number.
+3. The section 4 memory64 line on the owner's iPhone and iPad, when a device test is next needed anyway.
+
+**Sources** (read 28/12/2026)
+
+- Hangover README: https://github.com/AndreRH/hangover · Hangover 11.0: https://phoronix.com/news/hangover-11.0-released
+- FEX ARM64EC/WoW64 notes: https://wiki.fex-emu.com/index.php/Development:ARM64EC
+- Wine 9.0 (ARM64EC, x86 emulation interface): https://www.winehq.org/news/25 · https://linuxcompatible.org/story/wine-90-released
+- Boxedwine README: https://github.com/danoon2/Boxedwine
+- gex: https://developer.puter.com/labs/wine-web/ · https://github.com/HeyPuter/gex (README, `LLM-README.md`, `wine/README.md`)
