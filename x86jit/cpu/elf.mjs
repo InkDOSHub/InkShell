@@ -3,8 +3,8 @@
 // MIT, clean room: written from docs/X86-JIT-SPEC.md and the public Intel/AMD manuals.
 
 import { PIE_BIAS, STACK_SIZE, STACK_TOP, XMM } from './consts.mjs?v=2';
-import { lin, page } from './machine.mjs?v=3';
-import { mmapAlloc } from '../os/syscalls.mjs?v=17';
+import { lin, page } from './machine.mjs?v=4';
+import { mmapAlloc } from '../os/syscalls.mjs?v=18';
 import { wineZero } from './mem2.mjs?v=1';
 
 // ELF64 loader: static ET_EXEC, or PIE/dynamic (ET_DYN at PIE_BIAS, PT_INTERP: the interpreter's bytes in `interp`,

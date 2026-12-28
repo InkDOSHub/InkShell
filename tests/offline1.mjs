@@ -121,7 +121,7 @@ try {
       const c = await caches.open('inkshell-files-1');
       let n = 0;
       for (const k of await c.keys()) if (/\.(m?js|css|tar)\?v=/.test(k.url)) n += await c.delete(k);
-      await c.put('app.js?v=1', new Response('an older version'));
+      await c.put('app.js?v=587', new Response('an older version'));
       return n;
     });
     versioned = new Set();

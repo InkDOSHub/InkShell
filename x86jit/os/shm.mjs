@@ -13,7 +13,7 @@
 //   dev lo/hi, ino lo/hi (kind 1) or the anonymous id (kind 2)
 //   data from DATA, blocks in 64 KB units; the memory grows when the top passes its end (all Workers see it)
 import { BASE, WIN } from '../cpu/consts.mjs?v=2';
-import { lin } from '../cpu/machine.mjs?v=3';
+import { lin } from '../cpu/machine.mjs?v=4';
 
 const MAGIC = 0x53484d31,
   NOBJ = 1000,

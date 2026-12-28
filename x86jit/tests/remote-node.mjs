@@ -3,9 +3,9 @@
 // flat JIT mode with m.remote set and checks their output. Ends with === SUMMARY ===.
 import fs from 'node:fs';
 import cp from 'node:child_process';
-import { makeMachine, loadElf, run, resetCaches, restoreFork, forkBytes } from '../core.mjs?v=27';
-import { lin } from '../x86.mjs?v=26';
-import { remoteBackend } from '../remote.mjs?v=25';
+import { makeMachine, loadElf, run, resetCaches, restoreFork, forkBytes } from '../core.mjs?v=29';
+import { lin } from '../x86.mjs?v=27';
+import { remoteBackend } from '../remote.mjs?v=26';
 const dir = new URL('./bin/', import.meta.url).pathname,
   BASE = 0x7f0000000000,
   SIZE = 1 << 20,
@@ -19,6 +19,8 @@ let nextFd = 1000,
 // X86-M5: forked children (pid -> unreaped), live = not yet reaped (the host's cap counts these)
 const forked = new Set();
 let live = 0;
+const sigs = []; // X86-BRIDGE-SIG: siginfos for the running row's program
+let main = null; // its machine (the fake page raises its flag)
 // X86-M4b: the fake stub's pipes and processes (pipe2, SPAWN-FAST, wait4); undefined for the rest
 function fakeProc(nr, a, at, out, str, self) {
   switch (nr) {
@@ -74,6 +76,18 @@ function fakeProc(nr, a, at, out, str, self) {
       kids.set(self, (k.status & 255) << 8);
       return -5;
     }
+    // X86-BRIDGE-SIG: the stub's signal calls. A child that ended (the host below runs it at fork) is a SIGCHLD of the
+    // program: kept here and handed over by SIG-TAKE, as the real stub hands over what the kernel sent it
+    case 1005:
+      if (a[2] === 1) buf.fill(0, at(a[3]), at(a[3]) + 16);
+      return 0;
+    case 1006: {
+      const n = Math.min(sigs.length, a[1]);
+      sigs.splice(0, n).forEach((b, i) => buf.set(b, at(a[0]) + 128 * i));
+      return n;
+    }
+    case 1007:
+      return 0;
     case 61: {
       // X86-SIGCHLD: pid -1 = any child (here they have all exited already: the host runs a child at fork)
       const pid = a[0] === -1 ? kids.keys().next().value : a[0],
@@ -182,6 +196,15 @@ const forkHost = (out) => {
       cm.mmapFile = r.mmapFile;
       run(cm, { mode: 'jit' });
       if (!kids.has(pid)) kids.set(pid, (cm.exited & 255) << 8);
+      const st = kids.get(pid),
+        info = new Uint8Array(128),
+        v = new DataView(info.buffer);
+      v.setInt32(0, 17, true); // SIGCHLD, CLD_EXITED, the child's pid and exit code
+      v.setInt32(8, 1, true);
+      v.setInt32(16, pid, true);
+      v.setInt32(24, (st >> 8) & 255, true);
+      sigs.push(info);
+      if (main) main.sigF[0] = 1;
       return 0;
     },
   };
@@ -230,6 +253,8 @@ for (const [name, want, args, envs, code = 0] of [
   resetCaches();
   const out = [],
     m = makeMachine({});
+  main = m;
+  sigs.length = 0;
   out.both = code !== 0; // a row that must fail checks its stderr line too
   const remote = remoteBackend(fakeStub(out), BASE, SIZE, forkHost(out));
   let interp = null;

@@ -5,23 +5,24 @@
 
 import { RNAMES } from './cpu/consts.mjs?v=2';
 import { rflags } from './cpu/flags.mjs?v=2';
-import { getIns, interpBlock } from './cpu/interp.mjs?v=17';
+import { getIns, interpBlock } from './cpu/interp.mjs?v=18';
 import { jitable, setM1Only } from './jit/ops.mjs?v=1';
-import { compileRegion, setCountJit } from './jit/region.mjs?v=17';
-import { doSyscall, sayErr } from './os/syscalls.mjs?v=17';
-import { preempt } from './os/threads.mjs?v=16';
-export { exportFiles } from './os/files.mjs?v=4';
-export { forkSnapshot, forkBytes, restoreFork } from './os/fork.mjs?v=6';
+import { compileRegion, setCountJit } from './jit/region.mjs?v=19';
+import { doSyscall, sayErr } from './os/syscalls.mjs?v=18';
+import { preempt } from './os/threads.mjs?v=17';
+import { sigCheck } from './os/signals.mjs?v=9';
+export { exportFiles } from './os/files.mjs?v=6';
+export { forkSnapshot, forkBytes, restoreFork } from './os/fork.mjs?v=7';
 export { BASE } from './cpu/consts.mjs?v=2';
-export { makeMachine } from './cpu/machine.mjs?v=3';
+export { makeMachine } from './cpu/machine.mjs?v=4';
 export { wineLayout } from './cpu/mem2.mjs?v=1'; // X86-WINE-PAGE: x86-worker.js picks it with X86_MEM=wine
-export { loadElf, elfInterp } from './cpu/elf.mjs?v=17';
-export { decode } from './cpu/decode.mjs?v=7';
-export { resetCaches, interpBlock } from './cpu/interp.mjs?v=17';
-export { doSyscall } from './os/syscalls.mjs?v=17';
+export { loadElf, elfInterp } from './cpu/elf.mjs?v=18';
+export { decode } from './cpu/decode.mjs?v=10';
+export { resetCaches, interpBlock } from './cpu/interp.mjs?v=18';
+export { doSyscall } from './os/syscalls.mjs?v=18';
 export { rflags, flagsOf } from './cpu/flags.mjs?v=2';
 export { setM1Only, jitable } from './jit/ops.mjs?v=1';
-export { PROF_AT, PROF_N, jitProfile, JCOUNT, setCountJit, compileRegion } from './jit/region.mjs?v=17';
+export { PROF_AT, PROF_N, jitProfile, JCOUNT, setCountJit, compileRegion } from './jit/region.mjs?v=19';
 
 // ---------------------------------------------------------------- driver
 // mode: 'interp' | 'jit'. When a block is entered HOT times, the not-yet-compiled blocks seen at least twice
@@ -58,6 +59,7 @@ export function run(
   setM1Only(jitOps === 'm1');
   setCountJit(count);
   const q = m.q,
+    SF = m.sigF, // X86-BRIDGE-SIG: the signal flags, read at each region exit (os/signals.mjs)
     counts = new Map(),
     where = new Map();
   let compiles = 0,
@@ -123,7 +125,12 @@ export function run(
       if (reason === 2) {
         q[16] = region.order[Number(q[16])];
         if (m.threads && preempt(m, (t) => sayErr(m, t)) === 'exit') break; // X86-THREADS: a spinning thread yields
-      } else if (reason === 1 && doSyscall(m) === 'exit') break;
+      } else if (reason === 1) {
+        if (doSyscall(m) === 'exit') break;
+        continue;
+      }
+      // X86-BRIDGE-SIG: a signal while computing, at a region exit (budget exits included: reason 2, and 0 on a loop's back edge)
+      if ((SF[0] | SF[1]) !== 0 && sigCheck(m) === 'exit') break;
       continue;
     }
     if (mode === 'jit') {
@@ -145,6 +152,7 @@ export function run(
     if (m.blockProf) m.blockProf.set(rip, (m.blockProf.get(rip) || 0) + 1);
     if (interpBlock(m) === 'exit') break;
     if (m.threads && preempt(m, (t) => sayErr(m, t)) === 'exit') break;
+    if ((SF[0] | SF[1]) !== 0 && sigCheck(m) === 'exit') break;
   }
   return { compiles, jitMs, ...(count ? { jitInsns: Number(q[24]) } : {}) };
 }

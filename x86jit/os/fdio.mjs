@@ -3,9 +3,9 @@
 // In the page (m.remote) the guest Linux owns the fds: pipe goes there, epoll/eventfd stay ENOSYS (docs/LIMITS.md).
 // MIT, clean room: written from the Linux man pages pipe(2), pipe(7), eventfd(2), epoll(7), epoll_ctl(2), epoll_wait(2).
 
-import { lin } from '../cpu/machine.mjs?v=3';
-import { writeStat } from './files.mjs?v=4';
-import { blockOn } from './threads.mjs?v=16';
+import { lin } from '../cpu/machine.mjs?v=4';
+import { writeStat } from './files.mjs?v=6';
+import { blockOn } from './threads.mjs?v=17';
 
 const EBADF = -9,
   EAGAIN = -11,
