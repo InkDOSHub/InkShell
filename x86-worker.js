@@ -74,6 +74,36 @@ function wineMem(mach, name) {
 
 const epoch = () => performance.timeOrigin + performance.now(),
   loaded = epoch(); // X86-FORK-POOL: this Worker's start + module load = loaded - performance.timeOrigin
+// X86-M5: a forked child: its machine from the parent's snapshot, run to its end
+function runFork(m, sys, say, host) {
+  let code = 134;
+  // X86-FORK-POOL: where a fork's time goes (epoch ms), summed by the page (stats.fork)
+  const fp = { type: 'forkprof', snap: m.fork.snapMs || 0, sent: m.fork.sent || 0, born: performance.timeOrigin };
+  fp.loaded = loaded;
+  fp.recv = epoch();
+  fp.uses = ++uses;
+  try {
+    const mach = restoreFork(m.fork);
+    fp.restored = epoch();
+    fp.mem = mach.u8.buffer.byteLength;
+    const remote = remoteBackend(sys, m.base, m.size, host);
+    remote.wine = !!mach.mem2; // X86-WINE-PAGE: a fork of a Wine-mode program stays in Wine mode (its execve too)
+    if (mach.mem2 && m.fork.syslog) mach.syslog = (s) => console.log(`x86 ${m.pid} ${s}`);
+    mach.remote = remote;
+    mach.mmapFile = remote.mmapFile;
+    fp.jitMs = run(mach, { mode: 'jit', tlb: false }).jitMs;
+    code = mach.exited ?? 134;
+    wineMem(mach, mach.exe + ' (fork)');
+  } catch (e) {
+    say('x86run: ' + ((e && e.message) || e));
+  }
+  fp.end = epoch();
+  post(fp);
+  sys(231, [code]); // the page counts this child out when it sees this call (or any other end)
+  // X86-FORK-POOL: the page may keep this Worker for the next fork: no decoded code of this one is kept
+  resetCaches();
+  post({ type: 'done', code });
+}
 post('up');
 // X86-FORK-POOL: a Worker the page keeps as a spare (fresh, or its fork ended) holds no window: each run makes its own machine
 let uses = 0;
@@ -132,35 +162,7 @@ onMsg((m) => {
       }
     : {};
   let code = 134;
-  if (m.fork) {
-    // X86-FORK-POOL: where a fork's time goes (epoch ms), summed by the page (stats.fork)
-    const fp = { type: 'forkprof', snap: m.fork.snapMs || 0, sent: m.fork.sent || 0, born: performance.timeOrigin };
-    fp.loaded = loaded;
-    fp.recv = epoch();
-    fp.uses = ++uses;
-    try {
-      const mach = restoreFork(m.fork);
-      fp.restored = epoch();
-      fp.mem = mach.u8.buffer.byteLength;
-      const remote = remoteBackend(sys, m.base, m.size, host);
-      remote.wine = !!mach.mem2; // X86-WINE-PAGE: a fork of a Wine-mode program stays in Wine mode (its execve too)
-      if (mach.mem2 && m.fork.syslog) mach.syslog = (s) => console.log(`x86 ${m.pid} ${s}`);
-      mach.remote = remote;
-      mach.mmapFile = remote.mmapFile;
-      fp.jitMs = run(mach, { mode: 'jit', tlb: false }).jitMs;
-      code = mach.exited ?? 134;
-      wineMem(mach, mach.exe + ' (fork)');
-    } catch (e) {
-      say('x86run: ' + ((e && e.message) || e));
-    }
-    fp.end = epoch();
-    post(fp);
-    sys(231, [code]); // the page counts this child out when it sees this call (or any other end)
-    // X86-FORK-POOL: the page may keep this Worker for the next fork: no decoded code of this one is kept
-    resetCaches();
-    post({ type: 'done', code });
-    return;
-  }
+  if (m.fork) return runFork(m, sys, say, host);
   try {
     const { path, args, envs } = info(m.info);
     // X86-WINE-PAGE step 4: X86_MEM=wine in the program's environment picks x86jit's Wine memory layout (cpu/mem2.mjs:

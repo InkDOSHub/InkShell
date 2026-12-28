@@ -335,12 +335,20 @@ else {
     /^(?![\s\S]*probe: x86jit=1[\s\S]*probe: x86jit=1)[\s\S]*vfork \+ execve: exit \d+/,
   );
   const wn = await sh('cd /tmp && X86_MEM=wine x86run /tmp/winepage-x86 10; echo C=$?', 300000);
-  check('WINE-PAGE wine: Wine layout + KUSER, low reserve, view', wn, /probe: x86jit=1 wine=1\s*\nmaps: kuser ok, reserve ok, view ok, commit ok/);
+  check(
+    'WINE-PAGE wine: Wine layout + KUSER, low reserve, view',
+    wn,
+    /probe: x86jit=1 wine=1\s*\nmaps: kuser ok, reserve ok, view ok, commit ok/,
+  );
   check('WINE-PAGE wine: fork copies the maps', wn, /fork: child sees the maps yes, parent keeps its own yes/);
   check(
     'WINE-PAGE wine: execve / posix_spawn / vfork of an x86 ELF stay on x86jit in Wine mode',
     wn,
-    /probe: x86jit=1 wine=1\s*\nfork \+ execve: exit 0\s*\nprobe: x86jit=1 wine=1\s*\nposix_spawn: err 0 exit 0\s*\nprobe: x86jit=1 wine=1\s*\nvfork \+ execve: exit 0/,
+    new RegExp(
+      ['fork \\+ execve: exit 0', 'posix_spawn: err 0 exit 0', 'vfork \\+ execve: exit 0']
+        .map((l) => 'probe: x86jit=1 wine=1\\s*\\n' + l)
+        .join('\\s*\\n'),
+    ),
   );
   const wf = wn && wn.match(/forkwait: 10\/10, (\d+) us/);
   check('WINE-PAGE wine: 10 forks + exit + wait', wn, /forkwait: 10\/10.*\nC=0/, wf ? `${wf[1]} us per fork` : '');

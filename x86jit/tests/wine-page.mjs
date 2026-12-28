@@ -64,7 +64,17 @@ p.on('console', (m) => {
 });
 await p.goto(`http://localhost:${PORT}/index.html?engine=unkernel&data=0&net=0&mem=${MEM}`);
 await p.evaluate(() => (window.w ? 0 : document.getElementById('start')?.click())).catch(() => {});
+// a page that died (WebKit past its memory budget) may never answer: 20 s without an answer counts as crashed
 const text = () =>
+  Promise.race([
+    textOf(),
+    sleep(20000).then(() => {
+      if (!crashed) console.log('[page does not answer: counted as crashed]');
+      crashed = true;
+      return '';
+    }),
+  ]);
+const textOf = () =>
   p.evaluate(() => {
     const bb = term.buffer.active;
     let s = '';
@@ -88,6 +98,7 @@ const sh = async (cmd, ms = 300000) => {
   await p.evaluate((c) => send(c), `${cmd}; echo ${id}""-END\r`);
   for (const e = Date.now(); Date.now() - e < ms; await sleep(50)) {
     const s = await text();
+    if (crashed) return null;
     if (s.includes(id + '-END')) return s;
   }
   return null;
@@ -148,8 +159,16 @@ check(
 const on = await sh('cd /tmp && X86_MEM=wine x86run /tmp/winepage-x86 10 2>&1; echo C=$?', 300000);
 check('wine: probe = x86jit, Wine layout', on, /^probe: x86jit=1 wine=1/m);
 check('wine: KUSER 0x7ffe0000, 1 GB low reserve, view, commit', on, /maps: kuser ok, reserve ok, view ok, commit ok/);
-check('wine: fork copies the maps, parent keeps its own', on, /fork: child sees the maps yes, parent keeps its own yes/);
-check('wine: fork + execve of an x86 ELF stays on x86jit in Wine mode', on, /probe: x86jit=1 wine=1\s*\nfork \+ execve: exit 0/);
+check(
+  'wine: fork copies the maps, parent keeps its own',
+  on,
+  /fork: child sees the maps yes, parent keeps its own yes/,
+);
+check(
+  'wine: fork + execve of an x86 ELF stays on x86jit in Wine mode',
+  on,
+  /probe: x86jit=1 wine=1\s*\nfork \+ execve: exit 0/,
+);
 check('wine: posix_spawn of an x86 ELF, same', on, /probe: x86jit=1 wine=1\s*\nposix_spawn: err 0 exit 0/);
 check('wine: vfork + execve of an x86 ELF, same', on, /probe: x86jit=1 wine=1\s*\nvfork \+ execve: exit 0/);
 const fw = on && on.match(/forkwait: (\d+)\/(\d+), (\d+) us per fork/);
@@ -173,23 +192,31 @@ if (TAR && !crashed) {
       `tar -xzf /tmp/w.tgz -C ${R}; echo X=$?; rm -f /tmp/w.tgz; du -sm ${R} | cut -f1 | sed 's/^/MB=/'; free -m | sed -n 2p`,
     900000,
   );
-  check('Wine sysroot in the guest', un, /X=0/, `${((Date.now() - t1) / 1000).toFixed(0)} s, ${un?.match(/MB=(\d+)/)?.[1]} MB`);
+  check(
+    'Wine sysroot in the guest',
+    un,
+    /X=0/,
+    `${((Date.now() - t1) / 1000).toFixed(0)} s, ${un?.match(/MB=(\d+)/)?.[1]} MB`,
+  );
   // Wine checks that its prefix and server directories belong to getuid(); x86jit answers 1000 and the console is root,
   // so the run is made as uid 1000 (the files it makes are then its own, as on Linux)
   const wineRun = async (way, pre, mode) => {
     await sh(`rm -rf /tmp/pfx /tmp/.wine-${U} /tmp/w.end; mkdir -p /tmp/pfx && chown ${U} /tmp/pfx`, 60000);
-    const env = `-u LD_PRELOAD ${mode} X86_ROOT=${R} WINEPREFIX=/tmp/pfx WINEDEBUG=${process.env.WINEDEBUG || 'err'} WINELOADERNOEXEC=1 ${process.env.SYSLOG_FILE ? 'X86_SYSLOG=1 ' : ''}HOME=/tmp PATH=${R}/usr/bin:/usr/local/bin:/usr/bin:/bin`;
+    const env =
+      `-u LD_PRELOAD ${mode} X86_ROOT=${R} WINEPREFIX=/tmp/pfx WINEDEBUG=${process.env.WINEDEBUG || 'err'} ` +
+      `WINELOADERNOEXEC=1 ${process.env.SYSLOG_FILE ? 'X86_SYSLOG=1 ' : ''}HOME=/tmp PATH=${R}/usr/bin:/usr/local/bin:/usr/bin:/bin`;
     const run = `env ${env} timeout ${WINE_S} ${pre} ${R}/usr/bin/wine ${WINE_CMD}`;
     await sleep(3000);
     const base = rss();
     info(`${way}: browser RSS before, MB`, base);
     const t2 = Date.now();
     await p.evaluate(() => term.clear());
-    // biome-ignore lint/correctness/noUndeclaredVariables: send is the page terminal's input function (app/terminal.js)
+    const ps = "ps -o args | grep -c '^[^ ]*[i]nkwasi /tmp/wr\\|^[^ ]*[q]emu-x86_64\\|^/tmp/wr'";
     await p.evaluate(
+      // biome-ignore lint/correctness/noUndeclaredVariables: send is the page terminal's input function (app/terminal.js)
       (c) => send(c),
       `cd /tmp; (su -s /bin/sh $(awk -F: '$3==${U}{print $1;exit}' /etc/passwd) -c '${run} > /tmp/w.log 2>&1; echo C=$? > /tmp/w.end') & ` +
-        `while [ ! -e /tmp/w.end ]; do echo PS $(ps -o args | grep -c '^[^ ]*[i]nkwasi /tmp/wr\\|^[^ ]*[q]emu-x86_64\\|^/tmp/wr'); sleep 2; done; cat /tmp/w.end; free -m | sed -n 2p; echo WINE""-END\r`,
+        `while [ ! -e /tmp/w.end ]; do echo PS $(${ps}); sleep 2; done; cat /tmp/w.end; free -m | sed -n 2p; echo WINE""-END\r`,
     );
     let peak = base,
       maxP = 0,
@@ -202,11 +229,18 @@ if (TAR && !crashed) {
     }
     const secs = ((Date.now() - t2) / 1000).toFixed(0);
     const fr = out.match(/Mem:.*/)?.[0]?.replace(/\s+/g, ' ') || '?';
-    const log = await sh('echo HELLO=$(grep -c "^hello-page" /tmp/w.log); tail -25 /tmp/w.log; ls -la /tmp/pfx /tmp/.wine-* 2>&1 | head -20', 60000);
+    const log = await sh(
+      'echo HELLO=$(grep -c "^hello-page" /tmp/w.log); tail -25 /tmp/w.log; ls -la /tmp/pfx /tmp/.wine-* 2>&1 | head -20',
+      60000,
+    );
     const ok = /HELLO=[1-9]/.test(log || '');
-    rows.push(`| ${way}: \`wine ${WINE_CMD}\` | ${ok ? 'OK' : 'STOP'} | ${secs} s, ${out.match(/C=\d+/)?.[0] || 'no end'} |`);
+    rows.push(
+      `| ${way}: \`wine ${WINE_CMD}\` | ${ok ? 'OK' : 'STOP'} | ${secs} s, ${out.match(/C=\d+/)?.[0] || 'no end'} |`,
+    );
     if (!ok) {
-      const stop = (log || '').split('\n').filter((l) => /^(wine|wineserver|sock_init|x86run)[:\w ]*:|err:/.test(l.trim()));
+      const stop = (log || '')
+        .split('\n')
+        .filter((l) => /^(wine|wineserver|sock_init|x86run)[:\w ]*:|err:/.test(l.trim()));
       info(`${way}: Wine's last lines`, stop.slice(-3).join(' // ') || 'none');
     }
     info(`${way}: browser RSS peak, MB (lower = better)`, `${peak} (+${peak - base})`);
@@ -242,21 +276,24 @@ if (TAR && !crashed) {
 const HH = process.env.HOLD_H ?? HS,
   N = +(process.env.HOLD_N || 24);
 if (N > 0 && !crashed) {
-  const tag = HH !== '0' ? `X86_WINE_H=${HH}` : 'H default (2047 MB)';
+  const tag = HH === 'off' ? 'mode off (flat window)' : HH !== '0' ? `X86_WINE_H=${HH}` : 'H default (2047 MB)';
   await sh('pkill -f "inkwasi /tmp/wr"; rm -rf /tmp/wr; rm -f /tmp/h*.txt; echo ok', 60000);
   await sleep(4000);
   const before = rss();
+  const modeEnv = HH === 'off' ? '' : `X86_MEM=wine ${HH !== '0' ? `X86_WINE_H=${HH} ` : ''}`;
   let ready = 0,
     fail = '';
   for (let i = 1; i <= N && !crashed; i++) {
     const o = await sh(
-      `(X86_MEM=wine ${HH !== '0' ? `X86_WINE_H=${HH} ` : ''}x86run /tmp/winepage-x86 hold 600 > /tmp/h${i}.txt 2>&1 &); ` +
+      `(${modeEnv}x86run /tmp/winepage-x86 hold 600 > /tmp/h${i}.txt 2>&1 &); ` +
         `n=0; while [ $n -lt 60 ] && ! grep -q . /tmp/h${i}.txt 2>/dev/null; do sleep 0.5; n=$((n+1)); done; echo GOT=$(cat /tmp/h${i}.txt)`,
       60000,
     );
     const got = [...(o || '').matchAll(/GOT=(.*)/g)].pop()?.[1] || '';
-    if (/hold: ready/.test(got)) ready = i;
-    else {
+    if (/hold: ready/.test(got)) {
+      ready = i;
+      console.log(`hold ${i} ready, RSS ${rss()} MB`);
+    } else {
       fail = crashed ? 'the page crashed' : got.trim().slice(0, 160) || 'no answer in 30 s';
       break;
     }
@@ -268,7 +305,9 @@ if (N > 0 && !crashed) {
   );
   if (!crashed) await sh('pkill -f "winepage-x86 hold"; sleep 3; echo done', 60000);
 }
-console.log(`\n=== SUMMARY ===\n${engine.name()} ${b.version()}: X86-WINE-PAGE step 4\n| check | result | note |\n|---|---|---|`);
+console.log(
+  `\n=== SUMMARY ===\n${engine.name()} ${b.version()}: X86-WINE-PAGE step 4\n| check | result | note |\n|---|---|---|`,
+);
 console.log(rows.join('\n'));
 console.log(fails.length ? 'FAIL: ' + fails.join(' / ') : 'OK');
 await b.close();

@@ -41,9 +41,9 @@ int main(int argc, char **argv) {
     /* hold S: a Wine-sized live process (KUSER at 0x7ffe0000, 20 MB touched in an mmap(NULL) view) for S seconds */
     char *ku = mmap((void *)0x7ffe0000UL, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0);
     char *v = mmap(0, 20 << 20, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-    if (ku == MAP_FAILED || v == MAP_FAILED) return printf("hold: map failed\n"), 1;
+    if (v == MAP_FAILED) return printf("hold: map failed\n"), 1;
     memset(v, 1, 20 << 20);
-    ku[0] = 1;
+    if (ku != MAP_FAILED) ku[0] = 1; /* the flat layout (mode off) has no 0x7ffe0000: the view only */
     printf("hold: ready\n");
     fflush(stdout);
     sleep(atoi(argv[2]));

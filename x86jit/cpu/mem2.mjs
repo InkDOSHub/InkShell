@@ -137,11 +137,9 @@ export function wineCopy(m, ranges) {
   let all = [];
   for (const [lo, hi] of ranges) if (hi > lo) all = radd(all, lo, hi);
   let out = [];
-  for (const [lo, hi] of all) for (const [a, b] of rnot(s.lazy, lo, hi)) for (const r of rnot(s.clean, a, b)) out.push(r);
-  out = out.flatMap(([a, b]) => [
-    ...rand([[BASE, L_END]], a, b),
-    ...rand([[H_BASE, s.end]], a, b),
-  ]);
+  for (const [lo, hi] of all)
+    for (const [a, b] of rnot(s.lazy, lo, hi)) for (const r of rnot(s.clean, a, b)) out.push(r);
+  out = out.flatMap(([a, b]) => [...rand([[BASE, L_END]], a, b), ...rand([[H_BASE, s.end]], a, b)]);
   return out;
 }
 /**
