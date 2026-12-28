@@ -133,11 +133,11 @@ interpreter fails them, a JIT that adds the base fails 18 runs of them. run-insn
 **Measured first** [Node], this container (4 cores, shared with other jobs: load 2-5, so single runs vary by 20%).
 `RUNSTATS=1 node run-node.mjs ...` now prints the loop counters.
 
-| before                         | P `print(1)` | W json, re, hashlib, sum | 7zzs `b 1 -mmt1 -md18` |
-| ------------------------------ | ------------ | ------------------------ | ---------------------- |
-| region entries from the JS loop | 1,484,905   | 11,856,754               | 22,360,631             |
-| of them a change of region      | 1,430,402   | 11,748,690               | 22,349,254             |
-| interpreted blocks              | 442,395     | 662,170                  | 52,230                 |
+| before                          | P `print(1)` | W json, re, hashlib, sum | 7zzs `b 1 -mmt1 -md18` |
+| ------------------------------- | ------------ | ------------------------ | ---------------------- |
+| region entries from the JS loop | 1,484,905    | 11,856,754               | 22,360,631             |
+| of them a change of region      | 1,430,402    | 11,748,690               | 22,349,254             |
+| interpreted blocks              | 442,395      | 662,170                  | 52,230                 |
 
 CPU profile of P before (self time, ms of ~5,500): run loop `run` 791, `js-to-wasm` 645, `getIns` 526, GC 438, JIT code
 362. What they are:
@@ -182,11 +182,11 @@ change gives the same regions).
 
 Speed [Node], 3 runs each, interleaved before/after, same host load, lower = better except the rating:
 
-| run                                      | before                | after                 |
-| ---------------------------------------- | --------------------- | --------------------- |
-| P `print(1)` wall ms                     | 4589 / 4563 / 3726    | 4441 / 3612 / 3387    |
-| W wall ms                                | 5989 / 7415 / 7461    | 6046 / 7075 / 5894    |
-| 7zzs `b 1 -mmt1 -md18` Tot rating        | 1885 / 1900 / 1918    | 2017 / 2085 / 2004    |
+| run                               | before             | after              |
+| --------------------------------- | ------------------ | ------------------ |
+| P `print(1)` wall ms              | 4589 / 4563 / 3726 | 4441 / 3612 / 3387 |
+| W wall ms                         | 5989 / 7415 / 7461 | 6046 / 7075 / 5894 |
+| 7zzs `b 1 -mmt1 -md18` Tot rating | 1885 / 1900 / 1918 | 2017 / 2085 / 2004 |
 
 Means: P 4293 -> 3814 ms (-11%), W 6955 -> 6338 ms (-9%), 7zzs 1901 -> 2035 (+7%; native on this host 7465-7920, so
 24% -> 26% of native). An earlier pair under heavier load: 7zzs 1648 -> 1916.
@@ -206,3 +206,72 @@ module).
   instructions interpreted while blocks warm up). Sharing the flags/TLB helpers across modules (one imported copy)
   would cut both the bytes and V8's compile work.
 
+## Compile cost (X86-COMPILE-COST)
+
+**Measured first** [Node], this container (4 cores, shared). P = `python3.13 -c 'print(1)'`, W = json, re, hashlib,
+sum(range(1e6)). Wrapping `WebAssembly.Module`/`Instance` with timers and a CPU profile of P (before):
+
+| P before                                      | value                                   |
+| --------------------------------------------- | --------------------------------------- |
+| regions compiled / wasm bytes                 | 206 / 12.4 MB (mean 59 KB, max 274 KB)  |
+| JS-side compile (`jitMs`)                     | 1.27-1.41 s                             |
+| of it `WebAssembly.Module` + `Instance`       | ~0.2 s (V8 compiles lazily)             |
+| the same with `--no-wasm-lazy-compilation`    | `Module` 1.0-1.3 s (Liftoff, eager)     |
+| emitting: `emitBlocks` / `goDynamic` / `sleb` | 550 / 295 / 171 ms (CPU profile)        |
+| bytes of the indirect-jump search trees       | 8.36 MB of 12.44 MB = **67%**           |
+| flags + TLB helper functions per module       | 628 bytes (522 + 106) = ~1% of a module |
+
+The cost was not the helpers: it was `goDynamic`. Every indirect jump (each `ret`, `call *reg`, `jmp *reg`) emitted its
+own binary search over all block starts of the region (~128 compares with 64-bit constants, ~3.5 KB), and P's regions
+have 2384 of them. That code is emitted in JS (with `sleb` of each constant), compiled by Liftoff, then again by
+TurboFan on background threads (P's 14 s of CPU for ~5 s of wall time), and makes the merged regions big.
+
+**Change** (`jit/region.mjs`): a region with an indirect jump gets one more wasm block, D, between the exit block and the
+block list. An indirect jump stores its target in NRIP (the exit's rip local) and branches to D; the end of D holds the
+one search tree (match: block index into local 0, branch to the dispatch loop as before; miss: leave with reason 0 and
+rip = the target, as before; every other exit sets NRIP itself). One extra `br` per indirect jump at run time. A region
+without indirect jumps has no D and its code is byte-identical to before.
+Sharing the helpers was not done: 1% of the bytes, and the helpers are compiled only when called.
+
+**Proof the code does the same.** `tests/run-insn.mjs` 7665/7665 (native = interpreter = JIT = JIT at 0x10000). Region
+hash: chaining on 36057 modules, 57409159 bytes, f3ff3996...38a9 (was 57409138 bytes, d60fdd97...181a); `NOCHAIN=1` 36054
+modules, 57408451 bytes, b29526be...75ad (was d04c5776...8061). Module by module (`NOCHAIN=1`): 3 of 36054 differ, +21
+bytes: the 3 regions of run-insn's case runner that end in `ret` (one per JIT run); every other module is byte-identical.
+P (`GUEST_PYTHONHASHSEED=0 NOCHAIN=1`): 205 -> 203 modules, 12.25 -> 4.61 MB; the regions differ from the first one with
+a `ret`, and the merges differ because a merge is capped by bytes (MERGE_BYTES) and the regions are now smaller. The
+52-program sweep: 52/52 same output and exit code as native. devfiles, sweep-fds, region-cap, runaway: OK. remote-node:
+OK (fork, threads rows pass) except hello-dyn/hello-lib (no musl on this host).
+
+**After** [Node]:
+
+| run (one run each, load 2-3)  | regions before -> after | wasm bytes     | max region   | `jitMs`              |
+| ----------------------------- | ----------------------- | -------------- | ------------ | -------------------- |
+| P                             | 206 -> 204              | 12.4 -> 4.6 MB | 274 -> 52 KB | 1268 -> 454 ms       |
+| W                             | 289 -> 282              | 19.1 -> 6.6 MB | 288 -> 53 KB | 2820 -> 1025 ms      |
+| 7zzs `b 1 -mmt1 -md18`        | 108 -> 106              | 4.1 -> 1.8 MB  | 252 -> 77 KB | 482 -> 296 ms        |
+| P eager Liftoff (`Module` ms) |                         |                |              | 1008-1274 -> 196-238 |
+
+Final code (NRIP as the search target), load 6-9: P 203 regions 4.58 MB, W 282 regions 6.62 MB, 7zzs 106 regions 1.83
+MB, the same largest regions.
+
+Speed [Node], 3 rounds interleaved before/after (min / mean), lower = better except the rating. The host is shared with
+other jobs; the second set ran under load 6-9 (the final code), the first under load 2-3 (the same change with the
+search target in an extra local instead of NRIP):
+
+| run                               | before, load 2-3 | after, load 2-3 | before, load 6-9 | after, load 6-9 |
+| --------------------------------- | ---------------- | --------------- | ---------------- | --------------- |
+| P wall ms                         | 4592 / 5617      | 2401 / 2845     | 6437 / 6795      | 3073 / 3260     |
+| P CPU s (user + sys), mean        | 14.12            | 5.77            | 14.48            | 6.28            |
+| W wall ms                         | 7570 / 9156      | 3465 / 4057     | 10363 / 10724    | 4747 / 4984     |
+| W CPU s, mean                     | 21.43            | 8.27            | 22.96            | 9.01            |
+| 7zzs Tot rating (higher = better) | 1983 / 2017      | 2027 / 2047     | 1593 / 1766      | 1735 / 1847     |
+
+Peak RSS (one run, MB, lower = better): P 665 -> 385-404, 7zzs 383 -> 182-223 (TurboFan works on smaller functions).
+
+The page runs the same `core.mjs` `run()` in `x86-worker.js`, so it gets the same smaller modules. What carries over to
+WebKit: the bytes its wasm tiers (BBQ, then OMG) must compile drop by about 2.7x, and the biggest functions by 4-5x;
+the V8 numbers above (lazy Liftoff, TurboFan on background threads) do not.
+
+**Left:** P now spends ~1.0 s of ~2.5 s in the interpreter (the 2.0 M instructions run while blocks warm up) and ~0.4 s
+emitting. With compile cheaper, a lower HOT may now pay off (one run each: HOT=50 2.5-2.7 s, HOT=20 1.95-2.2 s,
+HOT=10 1.8-2.1 s for P); it changes which regions are built, so it needs its own measurement on W, 7zzs and memory.
