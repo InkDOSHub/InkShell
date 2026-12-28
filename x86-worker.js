@@ -7,7 +7,7 @@
 // over the same SharedArrayBuffer channel as inkwasi-worker.js (x86jit/remote.mjs), so its files and terminal are
 // the guest Linux's. Messages: 'up', 'call' (a call waits), { type: 'done', code }. X86-M5: fork posts { type: 'fork', s, pid }
 // (the used memory and CPU state, x86jit forkSnapshot); the page starts the child in another of these Workers ({ fork: s }).
-import { makeMachine, loadElf, elfInterp, run, restoreFork, resetCaches, wineLayout } from './x86jit/core.mjs?v=30';
+import { makeMachine, loadElf, elfInterp, run, restoreFork, resetCaches, wineLayout } from './x86jit/core.mjs?v=32';
 import { remoteBackend } from './x86jit/remote.mjs?v=27';
 import { shmAttach, shmExit, shmRestore } from './x86jit/os/shm.mjs?v=3';
 
@@ -234,7 +234,7 @@ onMsg((m) => {
     loadElf(mach, m.bytes, args.length ? args : [path], envs, interp);
     mach.remote = remote;
     mach.mmapFile = remote.mmapFile;
-    // X86-WEBKIT-MEM: X86_GC_NUDGE=ms in the program's environment sets the GC nudge period (0 = off; x86jit/core.mjs)
+    // X86-WEBKIT-MEM: X86_GC_NUDGE=ms in the program's environment sets the GC nudge period (off by default; 50 measured; x86jit/core.mjs)
     const nudge = envs.find((e) => e.startsWith('X86_GC_NUDGE='));
     try {
       run(mach, { mode: 'jit', tlb: false, ...(nudge ? { nudgeMs: +nudge.slice(13) || 0 } : {}) });

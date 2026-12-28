@@ -55,9 +55,10 @@ process. JSC options (BBQ/OMG tiers) are not settable from a page and were not n
    gives the same 42 modules, 422,071 bytes, sha256 57353a01... before and after. NOREPBULK=1 in Node turns it off.
 2. **GC nudge under JavaScriptCore** (`core.mjs` `gcNudge`): every 50 ms of the driver loop (checked each 1,024
    iterations) an untouched 32 MB ArrayBuffer is allocated and dropped. It counts toward JSC's allocation budget, so
-   JSC collects long before the garbage reaches the memory's size; untouched, it costs no resident memory. On by
-   default only when the user agent is WebKit and not Chrome (Safari, and every browser on iOS); V8 does not need it
-   and paid for it (below). `X86_GC_NUDGE=ms` in an x86run program's environment (0 = off), `NUDGE=ms` for run-node.
+   JSC collects long before the garbage reaches the memory's size; untouched, it costs no resident memory. **Off by
+   default** (owner 28/12: an optimization not yet measured on every program stays off; python3 in WebKit is not
+   measured yet, so the default is reconsidered after that measure). V8 does not need it and paid for it (below).
+   `X86_GC_NUDGE=50` in an x86run program's environment turns it on, `NUDGE=50` for run-node.
 
 Not done (not needed by the numbers, or no gain measured): fewer/larger modules, a shared table, reusing instances,
 shared or differently declared memory (shared memory gave the same 273 MB; a page-made memory doubled it).
@@ -100,11 +101,11 @@ median 3,960 ms before, 3,906 ms after (pair median -32 ms): no change beyond no
 In InkShell's terminal on the iPad/iPhone (Safari), after this is on the page:
 
 ```
-wget -qO /tmp/mh https://inkterminal.github.io/InkShell/x86jit/tests/bin/memhold-x86 && chmod +x /tmp/mh && for i in 1 2 3 4 5 6 7 8 9 10 11 12; do x86run /tmp/mh 20 600 > /tmp/mh$i.txt 2>&1 & sleep 4; done; sleep 5; echo READY=$(cat /tmp/mh*.txt | grep -c ready)
+wget -qO /tmp/mh https://inkterminal.github.io/InkShell/x86jit/tests/bin/memhold-x86 && chmod +x /tmp/mh && for i in 1 2 3 4 5 6 7 8 9 10 11 12; do X86_GC_NUDGE=50 x86run /tmp/mh 20 600 > /tmp/mh$i.txt 2>&1 & sleep 4; done; sleep 5; echo READY=$(cat /tmp/mh*.txt | grep -c ready)
 ```
 
-`READY=12` with the tab alive = 12 x86 processes fit (before the fix that was ~7 GB in container WebKit). Repeat with
-`X86_GC_NUDGE=0 x86run ...` to see the nudge's share. Safari gives a page no memory number, so the count is the
+`READY=12` with the tab alive = 12 x86 processes fit (before the fix that was ~7 GB in container WebKit). Repeat without
+`X86_GC_NUDGE=50` (the default, off) to see the nudge's share. Safari gives a page no memory number, so the count is the
 measure. `pkill -f /tmp/mh` ends them.
 
 ## Left

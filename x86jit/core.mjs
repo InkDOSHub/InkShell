@@ -7,7 +7,7 @@ import { RNAMES } from './cpu/consts.mjs?v=3';
 import { rflags } from './cpu/flags.mjs?v=3';
 import { getIns, interpBlock } from './cpu/interp.mjs?v=19';
 import { jitable, setM1Only } from './jit/ops.mjs?v=4';
-import { compileRegion, setCountJit } from './jit/region.mjs?v=20';
+import { compileRegion, setCountJit } from './jit/region.mjs?v=21';
 import { doSyscall, sayErr } from './os/syscalls.mjs?v=19';
 import { preempt } from './os/threads.mjs?v=18';
 import { sigCheck } from './os/signals.mjs?v=10';
@@ -23,7 +23,7 @@ export { doSyscall } from './os/syscalls.mjs?v=19';
 export { rflags, flagsOf } from './cpu/flags.mjs?v=3';
 export { setM1Only, jitable } from './jit/ops.mjs?v=4';
 import { SAMPLE, makeChain } from './jit/chain.mjs?v=1';
-export { PROF_AT, PROF_N, jitProfile, JCOUNT, setCountJit, compileRegion } from './jit/region.mjs?v=20';
+export { PROF_AT, PROF_N, jitProfile, JCOUNT, setCountJit, compileRegion } from './jit/region.mjs?v=21';
 
 // ---------------------------------------------------------------- driver
 // mode: 'interp' | 'jit'. When a block is entered HOT times, the not-yet-compiled blocks seen at least twice
@@ -97,9 +97,9 @@ function regionCompiler(m, C) {
 // before it collects (and keeps that memory resident after). One 256 MB machine left 270 MB of BigInt garbage in a
 // container WebKit Worker (V8: ~10 MB). Allocating and dropping an untouched ArrayBuffer of nudgeMb every nudgeMs
 // counts toward JSC's allocation budget, so it collects sooner; untouched, it costs no resident memory. No effect on
-// the program's results. On by default only under JavaScriptCore (Safari and every iOS browser): V8 needs no nudge and
-// paid for it (container Chromium 7-Zip rating -6%, RSS +38 MB; Node python3 start +3%). nudgeMs = 0 turns it off,
-// a number turns it on anywhere (run-node NUDGE=ms, x86run X86_GC_NUDGE=ms).
+// the program's results. Off by default (owner 28/12: an optimization not yet measured on every program stays off; python3
+// in WebKit is not measured yet). Useful only under JavaScriptCore: V8 needs no nudge and paid for it (container
+// Chromium 7-Zip rating -6%, RSS +38 MB). A number turns it on (run-node NUDGE=ms, x86run X86_GC_NUDGE=ms, 50 measured).
 const ua = globalThis.navigator?.userAgent || '';
 export const JSC = /AppleWebKit/.test(ua) && !/Chrome\//.test(ua);
 let sink = null;
@@ -138,7 +138,7 @@ export function run(
     log = () => {},
     watch = null, // X86-STEAM-RIP: called with each block start; 'exit' stops the run (run-node MAXRSS)
     chain = !globalThis.process?.env?.NOCHAIN, // X86-RUNLOOP: region-to-region jumps stay in wasm (jit/chain.mjs)
-    nudgeMs = +(globalThis.process?.env?.NUDGE ?? (JSC ? 50 : 0)),
+    nudgeMs = +(globalThis.process?.env?.NUDGE ?? 0),
     nudgeMb = 32,
   } = {},
 ) {
