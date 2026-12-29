@@ -5,7 +5,7 @@
 <p align="center"><b>A real Linux terminal in your browser, made for the iPhone and iPad.</b><br>
 Alpine Linux on a real Linux kernel compiled to WebAssembly. Install programs, keep your files, work offline. Nothing to install.</p>
 
-<p align="center"><a href="https://inkterminal.github.io/InkShell/"><b>▶ Open InkShell</b></a> · <a href="CHANGELOG.md">1.0 beta 1</a> · <a href="docs/LIMITS.md">limits</a> · <a href="docs/ARCHITECTURE.md">how it works</a> · MIT license</p>
+<p align="center"><a href="https://inkterminal.github.io/InkShell/"><b>▶ Open InkShell</b></a> · <a href="CHANGELOG.md">1.0 beta 1</a> · <a href="docs/EXPECT.md">what to expect</a> · <a href="docs/LIMITS.md">limits</a> · <a href="docs/ARCHITECTURE.md">how it works</a> · MIT license</p>
 
 <p align="center">
 <img src="docs/img/iphone.png" width="260" alt="InkShell in Safari on an iPhone: a system card with the Alpine logo, Linux 7.3.8 on unkernel (WebAssembly), aarch64, BusyBox ash and dash, memory, swap and disk bars, and the installed programs python3, git, sqlite3, clang, bash, node, lua and jq">
