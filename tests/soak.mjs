@@ -256,7 +256,12 @@ if (SOAK_MIN >= 20) check('a long run has page loads long enough for the leak ru
 // the old process can keep one page for a while)
 const floors = segs.map((s) => { const a = s.map((m) => m.pss).filter(Boolean); return a.length ? Math.round(Math.min(...a)) : null; }).filter(Boolean);
 const kept = floors.length > 2 ? Math.round((floors.at(-1) - floors[1]) / (floors.length - 2)) : null, live = segs.map((s) => s.at(-1).docs);
-if (reloads && live.some((d) => d != null)) check('one live document after every reload', live.every((d) => d === 1), live.join(' '));
+// one page counts its own image documents too (an <img> of an SVG is a document in Chromium: hub/terminal.svg since #1009), so
+// the first page load, which has no page before it, is the count of one live page; a held old page adds at least one more
+const one = segs[0]?.find((m) => m.docs != null)?.docs ?? null;
+if (reloads && one != null) {
+  check('one live page after every reload (documents as on the first load)', live.every((d) => d === one), `${live.join(' ')} (one page = ${one})`);
+}
 if (kept !== null) check('reloads give the memory back (under 256 MiB more per reload)', kept < 256, `${floors.join(' / ')} MiB`);
 const pass = fails.length === 0 && hangs.length === 0 && !leaks.length && round >= 3 && !crashed;
 say('\n=== SUMMARY ===');

@@ -1,7 +1,7 @@
 // Run an x86-64 ELF under the interpreter or JIT in Node, with read-only host files. A dynamic ELF gets its PT_INTERP
 // (e.g. /lib64/ld-linux-x86-64.so.2) from the host. GUEST_X=v in the environment becomes X=v in the guest's envp.
 // usage: [MODE=interp|jit] [MEM=flat|tlb] [PROF=1] [GUEST_HOME=/tmp] node run-node.mjs PROG [args...]
-import { readFileSync, statSync, readdirSync } from 'node:fs';
+import { readFileSync, statSync, lstatSync, readdirSync } from 'node:fs';
 import { makeMachine, loadElf, elfInterp, run, regsOf, resetCaches, exportFiles } from './core.mjs';
 import { mkdirSync, writeFileSync } from 'node:fs';
 const [prog, ...args] = process.argv.slice(2);
@@ -16,9 +16,19 @@ const toStat = (st) => ({
   mtimeNs: st.mtimeNs,
   atimeNs: st.atimeNs,
   ctimeNs: st.ctimeNs,
+  nlink: Number(st.nlink),
+  blocks: Number(st.blocks),
 });
 const DEVS = { '1:3': 'null', '1:5': 'zero', '1:8': 'random', '1:9': 'urandom' }; // Linux mem-device numbers
 const host = {
+  // X86-SWEEP: lstat / fstatat(AT_SYMLINK_NOFOLLOW) see the link itself (ls -l)
+  lstat(path) {
+    try {
+      return toStat(lstatSync(path, { bigint: true }));
+    } catch {
+      return null;
+    }
+  },
   stat(path) {
     try {
       return toStat(statSync(path));
@@ -56,6 +66,7 @@ m.exe = (await import('node:path')).resolve(prog);
 m.cwd = process.cwd();
 m.prof = !!process.env.PROF;
 if (process.env.PROFB) m.blockProf = new Map();
+if (process.env.RUNSTATS) m.runStats = { entries: 0, switches: 0, interpBlocks: 0 }; // run loop counters (core.mjs)
 if (process.env.TRACE) m.trace = [];
 if (process.env.STEPLOG) m.steplog = { n: +process.env.STEPLOG, out: [] };
 if (process.env.SYSLOG) m.syslog = (s) => console.error(s);
@@ -67,6 +78,8 @@ if (process.env.STREAM)
     ['err', process.stderr],
   ])
     m[k] = { push: (s) => w.write(s), join: () => '' };
+// X86-SWEEP: stdout keeps the program's bytes as written (gzip -c, xz -c); text decoding is only for stderr
+if (!process.env.STREAM) m.rawOut = [];
 const bytes = readFileSync(prog),
   want = process.env.INTERP || elfInterp(bytes), // INTERP: another interpreter than the ELF's PT_INTERP
   envp = Object.entries(process.env)
@@ -112,7 +125,7 @@ const ms = performance.now() - t0;
 if (m.steplog) {
   (await import('node:fs')).writeFileSync(process.env.STEPOUT || 'emu.trace', m.steplog.out.join('\n') + '\n');
 }
-process.stdout.write(m.out.join(''));
+process.stdout.write(m.rawOut ? Buffer.concat(m.rawOut) : m.out.join(''));
 process.stderr.write(m.err.join(''));
 if (process.env.OUTDIR) {
   // copy the files the guest wrote (in memory) to OUTDIR, keeping paths relative to cwd
@@ -124,6 +137,7 @@ if (process.env.OUTDIR) {
   }
 }
 const info = { mode, mem, ms: +ms.toFixed(1), icount: m.icount, exit: m.exited, ...st, regs: regsOf(m) };
+if (m.runStats) info.runStats = m.runStats;
 if (m.unknownSys) info.unknownSys = Object.fromEntries(m.unknownSys);
 if (m.prof) info.ops = Object.fromEntries([...m.ops].sort((a, b) => b[1] - a[1]));
 if (m.blockProf)
