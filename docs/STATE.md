@@ -13,6 +13,8 @@ Updated: 2026-12-28
 **Priority rule 2026-12-29 (owner):** when a choice must be made between WebKit and Chrome, WebKit wins, in performance and
 in the order of work. This does not allow breaking a function in Chrome.
 
+**Direction 2026-12-29 (owner, manager chat), replaces the order below:** "Esquece a 1.0, só ver o que aconteceu enquanto esteve parado e seguir com o x86 e wine." x86 and Wine resume from their PR heads (rows marked paused); the 1.0 order (audit, P0/P1 fixes) is set aside. The WebKit-first rule and all merge rules stay.
+
 **Direction 2026-12-28 (source: owner, relayed by the auditor session and confirmed by the owner in the manager's chat):**
 quality of the terminal experience before Wine, one thing at a time: (1) x86 and Wine paused, nothing lost, open PRs
 stay open; (2) JIT2 resumes from #882 (JIT2-JUMPS): patches 0007 + 0008 together (`kwemu.edges=1 kwemu.seats=12`),
