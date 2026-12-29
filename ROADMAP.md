@@ -9,10 +9,10 @@ order of work. This does not allow breaking a function in Chrome.
 ## Order to 1.0 (owner 28/12)
 Quality of the terminal experience comes before Wine. One step at a time, in this order:
 1. **x86 and Wine paused.** Nothing lost: their PRs stay open and `docs/STATE.md` says how to resume each one.
-2. **JIT2 from #882 (JIT2-JUMPS):** patches 0007 + 0008 together (`kwemu.edges=1 kwemu.seats=12`). Exit: a gain in both
-   browsers and no program slower beyond noise (this owner rule wins over the 3% in `docs/JIT2-JUMPS.md`), then a check
-   on the owner's iPad. No gain: write why, leave it off and go to step 3; JIT2 does not hold 1.0. Turning it on in the
-   served engine is a PR of its own, with its gates and the owner's approval.
+2. **JIT2-JUMPS: done.** `kwemu.edges=1 kwemu.seats=12` has been on in the served engine since #896 (app 535, 23/12;
+   patches 0007-0009). The owner's iPhone confirmed the gain on 29/12 (trial page, one run each, ms, smaller is better:
+   sh loop 6422 -> 3791, spawn median 327 -> 274, spawn after the loop 289 -> 244). Still open, not blocking: spawn after a
+   long loop is 0-11% slower in CI WebKit only (`tests/jit-split/spawn/` on the #882 branch).
 3. **Terminal experience audit, read only:** shell, keys, terminal (ANSI, UTF-8, resize, paste), full-screen programs,
    processes and jobs, files, everyday tools, SSH, iPhone/iPad behaviour, latency, clear errors, accessibility. Same
    script on native Alpine and macOS Terminal (on iPad also a-Shell and iSH); real behaviour, not that a command exists.
