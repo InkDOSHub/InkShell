@@ -1,6 +1,6 @@
 # SEC-INVENTORY: SHA-256 of every served file (check: sha256sum -c SERVED.sha256). Rewrite: node tools/check-versions.mjs --write-served
 # relay/worker.js is deployed to Cloudflare, not GitHub Pages: compare its line with the deployed script
-cb3c222757b1eb79336014fc99650ac53e93dbc0a5784f6c184b2ece3480a531  app.js
+cdb926a87aa700a461c4bf448705783e13935e35ce02eede7ff296150e50aac5  app.js
 bda9aad03526d1bca57401529fb62e6bcd231b372b49153f641b0017dee98040  app/erase.js
 92f00fdecc149ab1f6a815662b220de157a94787e98ca2ed8ce27551c7c2b440  app/file-transfer.js
 20b5310d2a44494969d16fe98e0a10eb22d626e8c0c420420c4ecdc98dade4ca  app/files.css
