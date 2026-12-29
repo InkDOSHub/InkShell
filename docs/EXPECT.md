@@ -17,11 +17,15 @@ how much memory, storage and time in the background it gets.
 
 ## Slower than a computer
 
-- CPU-heavy work (compressing, compiling big projects, long loops) is about 20-70x slower than the same machine natively.
-  Short commands feel normal.
+- Speed depends on which build runs a program ([PATHS.md](PATHS.md)); short commands feel normal either way:
+  - **Fast: the WebAssembly programs of the catalog** (`apk add NAME`: python3, git, sqlite, jq, gzip, zstd...): about 6x
+    slower than native on average; plain compression and sorting about 1.6-1.7x [CI].
+  - **Slow: programs inside the emulated Linux** (BusyBox tools, shell loops, Alpine packages): about 20-70x slower than
+    native for CPU-heavy work (shell loop 68x, awk 37x) [CI]. Prefer the WebAssembly build when there is one.
 - x86-64 programs (`x86run`) work for a growing list of programs (7-Zip, BusyBox, python3), much slower than natively;
   there is no measured ratio for users yet. 64-bit only for now. Windows programs (Wine) are not supported before 1.0.
-- 3D: Vulkan programs draw through the page's WebGPU; OpenGL apps in windows draw on the CPU (slow); see LIMITS.
+- 3D: Vulkan programs draw through the page's WebGPU. OpenGL apps in windows draw on the CPU by default (slow);
+  `zink PROGRAM` runs one on Zink, OpenGL over Vulkan on WebGPU, about 2x the frame rate in one test (see LIMITS).
 
 ## What a web page cannot do
 
