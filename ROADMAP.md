@@ -6,6 +6,21 @@ BETA: 1.0 beta 1 is out. LAUNCH (owner 18/12): work now aims at the 1.0 launch, 
 ## WebKit first (owner 29/12)
 When a choice must be made between WebKit (Safari, every iOS browser) and Chrome, WebKit wins, in performance and in the
 order of work. This does not allow breaking a function in Chrome.
+## Order to 1.0 (owner 28/12)
+Quality of the terminal experience comes before Wine. One step at a time, in this order:
+1. **x86 and Wine paused.** Nothing lost: their PRs stay open and `docs/STATE.md` says how to resume each one.
+2. **JIT2 from #882 (JIT2-JUMPS):** patches 0007 + 0008 together (`kwemu.edges=1 kwemu.seats=12`). Exit: a gain in both
+   browsers and no program slower beyond noise (this owner rule wins over the 3% in `docs/JIT2-JUMPS.md`), then a check
+   on the owner's iPad. No gain: write why, leave it off and go to step 3; JIT2 does not hold 1.0. Turning it on in the
+   served engine is a PR of its own, with its gates and the owner's approval.
+3. **Terminal experience audit, read only:** shell, keys, terminal (ANSI, UTF-8, resize, paste), full-screen programs,
+   processes and jobs, files, everyday tools, SSH, iPhone/iPad behaviour, latency, clear errors, accessibility. Same
+   script on native Alpine and macOS Terminal (on iPad also a-Shell and iSH); real behaviour, not that a command exists.
+   Each item classed (works / partial / real incompatibility / Safari or iOS limit / not for a browser / not tested)
+   and rated P0 (loses data or hangs), P1 (hurts daily use) or P2 (annoys).
+4. **Fixes for 1.0:** P0 and P1 only. Exit: no P0 left, and each P1 fixed or accepted by the owner. No trading
+   stability, memory or speed for surface features.
+5. **Wine:** full focus after 1.0, keeping room for serious 1.0 defects.
 
 ## Launch principles (owner 18/12)
 Every item is weighed against these, in this order. Every hypothesis is checked against the manager's records (this file,
