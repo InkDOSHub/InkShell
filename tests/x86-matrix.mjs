@@ -86,6 +86,11 @@ for (const [name, cc, file, flags, libs = []] of BUILDS)
   sh(cc, ['-O2', ...flags, '-o', B + '/' + name, src + file, ...libs]);
 
 const BBSH = 'x=; for i in 1 2 3 4 5; do x=$x$i; done; echo $x $((6*7)) ${#x}; set -- a b c; echo $# "$2"';
+// X86-SWEEP: the runner's own python3 (Ubuntu's, dynamic glibc): start-up plus json, re, hashlib, sqlite3, zlib, floats
+const PY =
+  'import json,re,hashlib,sqlite3,zlib; c=sqlite3.connect(":memory:"); print(json.dumps({"re":re.findall(r"\\d+","a1b22"),' +
+  '"sha":hashlib.sha256(b"abc").hexdigest()[:16],"sql":c.execute("select 6*7").fetchone()[0],"z":zlib.crc32(b"x"),' +
+  '"f":round(2.675,2)}))';
 const ROWS = [
   ['hello-static', 'static glibc, non-PIE at 0x400000', B + '/hello-static', ['a']],
   ['hello-low', 'static glibc linked at 0x10000 (below x86jit BASE)', B + '/hello-low', ['a']],
@@ -105,6 +110,7 @@ const ROWS = [
   ],
   ['sys-misc', 'chdir/fchdir, faccessat2, time, flock, sigaltstack, prctl name', B + '/sys-misc', []],
   ['sys-fs', 'statfs, fstatfs, statvfs (free space)', B + '/sys-fs', []],
+  ['python3', "Ubuntu's python3: json, re, hashlib, sqlite3, zlib", '/usr/bin/python3', ['-c', PY]],
   // builtins only: run-node has no fork/exec backend (pipes and spawn run through the Worker's, tested by x86-m3)
   ['busybox', 'busybox 1.35.0 static musl: sh builtins, loops, arithmetic', W + '/busybox', ['sh', '-c', BBSH]],
 ];

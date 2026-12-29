@@ -2,11 +2,11 @@
 // Next: os/files.mjs for the file system; a host (remote.mjs in the page) can take calls over instead (m.host.syscall).
 // MIT, clean room: written from docs/X86-JIT-SPEC.md and the public Intel/AMD manuals.
 
-import { M64 } from '../cpu/consts.mjs?v=2';
-import { rflags } from '../cpu/flags.mjs?v=2';
-import { mget, mset } from '../cpu/interp.mjs?v=13';
-import { lin, page } from '../cpu/machine.mjs?v=2';
-import { fdSys } from './fdio.mjs?v=1';
+import { M64 } from '../cpu/consts.mjs?v=3';
+import { rflags } from '../cpu/flags.mjs?v=3';
+import { mget, mset } from '../cpu/interp.mjs?v=17';
+import { lin, page } from '../cpu/machine.mjs?v=3';
+import { fdSys } from './fdio.mjs?v=5';
 import {
   cstr,
   devRead,
@@ -21,9 +21,9 @@ import {
   STDIO_STAT,
   truncate,
   writeStat,
-} from './files.mjs?v=3';
-import { sigaction, sigreturn } from './signals.mjs?v=4';
-import { threadSys } from './threads.mjs?v=12';
+} from './files.mjs?v=5';
+import { sigaction, sigreturn } from './signals.mjs?v=8';
+import { threadSys } from './threads.mjs?v=16';
 
 export function mmapAlloc(m, len) {
   const at = (m.mmapTop - page(len)) & ~4095n;
@@ -61,7 +61,14 @@ export function doSyscall(m) {
   }
   return sysBody(m, nr, a0, a1, a2, a3, ret, fd);
 }
+// X86-SWEEP: an fd that dup made of stdio 0..2 (os/fdio.mjs dupFd) acts as that stream, except to close or dup it
 function sysBody(m, nr, a0, a1, a2, a3, ret, fd) {
+  const sd = m.fds.get(fd)?.std;
+  if (sd !== undefined && nr !== 3 && nr !== 32 && nr !== 33 && nr !== 292 && nr !== 72)
+    return sysBody1(m, nr, BigInt(sd), a1, a2, a3, ret, sd);
+  return sysBody1(m, nr, a0, a1, a2, a3, ret, fd);
+}
+function sysBody1(m, nr, a0, a1, a2, a3, ret, fd) {
   const q = m.q;
   const tr = threadSys(m, nr, [a0, a1, a2, a3, q[8], q[9]], (t) => sayErr(m, t)); // X86-THREADS
   if (tr !== undefined) return typeof tr === 'number' ? ret(tr) : tr;
@@ -98,7 +105,8 @@ function sysBody(m, nr, a0, a1, a2, a3, ret, fd) {
       const len = Number(a2),
         l = lin(a1);
       lin(a1 + a2);
-      if (fd >= 3) {
+      if (fd >= 3 || m.fds.has(fd)) {
+        // a file (also one dup2 put on 0..2)
         const f = m.fds.get(fd);
         if (!f || f.node.dir || !(f.flags & 3)) return ret(-E.EBADF);
         if (f.node.dev) return ret(len); // a device takes every byte (random: Linux mixes them into its pool)
@@ -120,6 +128,7 @@ function sysBody(m, nr, a0, a1, a2, a3, ret, fd) {
     }
     case 20: {
       // writev
+      if (!m.remote) return ret(writev(m, a0, a1, a2, fd));
       let n = 0;
       for (let i = 0n; i < a2; i++) {
         const base = mget(m, a1 + i * 16n, 8),
@@ -146,6 +155,46 @@ function sysBody(m, nr, a0, a1, a2, a3, ret, fd) {
     default:
       return sysBody2(m, nr, a0, a1, a2, a3, ret, fd);
   }
+}
+
+// X86-SWEEP: writev in run-node: each entry goes the way write goes (files, pipes, raw stdout bytes); a short write ends it
+function writev(m, a0, a1, a2, fd) {
+  let n = 0;
+  for (let i = 0n; i < a2; i++) {
+    const base = mget(m, a1 + i * 16n, 8),
+      len = mget(m, a1 + i * 16n + 8n, 8);
+    if (!len) continue; // an empty entry may hold a null pointer (musl's flush at exit)
+    let r = 0;
+    sysBody(m, 1, a0, base, len, 0n, (v) => ((r = Number(BigInt.asIntN(64, BigInt(v)))), 'ok'), fd);
+    if (r < 0) return n || r;
+    n += r;
+    if (r < Number(len)) break;
+  }
+  return n;
+}
+
+// stat, lstat, newfstatat: 0 or -errno
+function statPath(m, nr, a0, a1, a2, a3, fd) {
+  let st;
+  const path = cstr(m, nr === 262 ? a1 : a0);
+  if (nr === 262 && path === '' && Number(a3) & 0x1000) {
+    const f = m.fds.get(fd);
+    st = f ? nodeStat(f.node) : fd <= 2 ? STDIO_STAT : null;
+    if (!st) return -E.EBADF;
+  } else {
+    const abs = resolvePath(m, path, nr === 262 ? fd : -100),
+      nofollow = nr === 6 || (nr === 262 && Number(a3) & 0x100), // lstat, AT_SYMLINK_NOFOLLOW
+      ls = nofollow && !m.files.has(abs) && m.host.lstat ? m.host.lstat(abs) : null;
+    if (ls && (ls.mode & 0o170000) === 0o120000)
+      st = ls; // X86-SWEEP: the link itself (ls -l)
+    else {
+      const n = lookup(m, abs);
+      if (!n) return -E.ENOENT;
+      st = nodeStat(n);
+    }
+  }
+  writeStat(m, nr === 262 ? a2 : a1, st);
+  return 0;
 }
 
 function sysBody2(m, nr, a0, a1, a2, a3, ret, fd) {
@@ -181,25 +230,11 @@ function sysBody2(m, nr, a0, a1, a2, a3, ret, fd) {
     }
     case 4:
     case 6:
-    case 262: {
-      // stat, lstat, newfstatat
-      let st,
-        path = cstr(m, nr === 262 ? a1 : a0);
-      if (nr === 262 && path === '' && Number(a3) & 0x1000) {
-        const f = m.fds.get(fd);
-        st = fd <= 2 ? STDIO_STAT : f ? nodeStat(f.node) : null;
-        if (!st) return ret(-E.EBADF);
-      } else {
-        const n = lookup(m, resolvePath(m, path, nr === 262 ? fd : -100));
-        if (!n) return ret(-E.ENOENT);
-        st = nodeStat(n);
-      }
-      writeStat(m, nr === 262 ? a2 : a1, st);
-      return ret(0);
-    }
+    case 262: // stat, lstat, newfstatat
+      return ret(statPath(m, nr, a0, a1, a2, a3, fd));
     case 5: {
       const f = m.fds.get(fd);
-      const st = fd <= 2 ? STDIO_STAT : f ? nodeStat(f.node) : null;
+      const st = f ? nodeStat(f.node) : fd <= 2 ? STDIO_STAT : null;
       if (!st) return ret(-E.EBADF);
       writeStat(m, a1, st);
       return ret(0);
@@ -239,6 +274,7 @@ function sysBody2(m, nr, a0, a1, a2, a3, ret, fd) {
     case 75:
       return ret(0); // fsync, fdatasync
     case 72:
+      if (fd > 2 && !m.fds.has(fd)) return ret(-E.EBADF); // X86-SWEEP: bash asks F_GETFD whether an fd is open
       return ret(a1 === 1n || a1 === 3n ? (a1 === 3n ? (m.fds.get(fd) || {}).flags || 0 : 0) : 0); // fcntl
     default:
       return sysBody3(m, nr, a0, a1, a2, a3, ret, fd);
