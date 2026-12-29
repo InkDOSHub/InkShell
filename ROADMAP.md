@@ -3,6 +3,10 @@
 CONTROLE: seguir (gerente: sessão Claude 01Sq8Xj1, 2026-12-16)
 BETA: 1.0 beta 1 is out. LAUNCH (owner 18/12): work now aims at the 1.0 launch, not the beta freeze: fixes plus function gains, measured first.
 
+## WebKit first (owner 29/12)
+When a choice must be made between WebKit (Safari, every iOS browser) and Chrome, WebKit wins, in performance and in the
+order of work. This does not allow breaking a function in Chrome.
+
 ## Launch principles (owner 18/12)
 Every item is weighed against these, in this order. Every hypothesis is checked against the manager's records (this file,
 `docs/history/`, `git log` of main, `docs/LIMITS.md`, `docs/COMPARE.md`) and real numbers before any change, even when it costs
