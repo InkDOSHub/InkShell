@@ -1,0 +1,194 @@
+SB 0 jit2@jittail=0 E 0 1365060 
+SB 0 jit2@jittail=0 E 1 1308840 
+SB 0 jit2@jittail=0 E 2 1222740 
+SB 0 jit2@jittail=0 E 3 1196360 
+SB 0 jit2@jittail=0&kwemu=seats=16 E 0 1306140 kwemu.seats=16
+SB 0 jit2@jittail=0&kwemu=seats=16 E 1 1300260 kwemu.seats=16
+SB 0 jit2@jittail=0&kwemu=seats=16 E 2 1338060 kwemu.seats=16
+SB 0 jit2@jittail=0&kwemu=seats=16 E 3 1293240 kwemu.seats=16
+SB 0 jit2@jittail=0&kwemu=seats=12 E 0 1380360 kwemu.seats=12
+SB 0 jit2@jittail=0&kwemu=seats=12 E 1 1324940 kwemu.seats=12
+SB 0 jit2@jittail=0&kwemu=seats=12 E 2 1263800 kwemu.seats=12
+SB 0 jit2@jittail=0&kwemu=seats=12 E 3 1264860 kwemu.seats=12
+SB 0 jit2@jittail=0&kwemu=edges=1.seats=12 E 0 1297740 kwemu.edges=1,kwemu.seats=12
+SB 0 jit2@jittail=0&kwemu=edges=1.seats=12 E 1 1274080 kwemu.edges=1,kwemu.seats=12
+SB 0 jit2@jittail=0&kwemu=edges=1.seats=12 E 2 1280140 kwemu.edges=1,kwemu.seats=12
+SB 0 jit2@jittail=0&kwemu=edges=1.seats=12 E 3 1208560 kwemu.edges=1,kwemu.seats=12
+SB 1 jit2@jittail=0&kwemu=edges=1.seats=12 E 0 1163500 kwemu.edges=1,kwemu.seats=12
+SB 1 jit2@jittail=0&kwemu=edges=1.seats=12 E 1 1137040 kwemu.edges=1,kwemu.seats=12
+SB 1 jit2@jittail=0&kwemu=edges=1.seats=12 E 2 1091480 kwemu.edges=1,kwemu.seats=12
+SB 1 jit2@jittail=0&kwemu=edges=1.seats=12 E 3 1061500 kwemu.edges=1,kwemu.seats=12
+SB 1 jit2@jittail=0&kwemu=seats=12 E 0 1488040 kwemu.seats=12
+SB 1 jit2@jittail=0&kwemu=seats=12 E 1 1353340 kwemu.seats=12
+SB 1 jit2@jittail=0&kwemu=seats=12 E 2 1362720 kwemu.seats=12
+SB 1 jit2@jittail=0&kwemu=seats=12 E 3 1351640 kwemu.seats=12
+SB 1 jit2@jittail=0&kwemu=seats=16 E 0 1552960 kwemu.seats=16
+SB 1 jit2@jittail=0&kwemu=seats=16 E 1 1557100 kwemu.seats=16
+SB 1 jit2@jittail=0&kwemu=seats=16 E 2 1457980 kwemu.seats=16
+SB 1 jit2@jittail=0&kwemu=seats=16 E 3 1393220 kwemu.seats=16
+SB 1 jit2@jittail=0 E 0 1308780 
+SB 1 jit2@jittail=0 E 1 1323380 
+SB 1 jit2@jittail=0 E 2 1213940 
+SB 1 jit2@jittail=0 E 3 1162940 
+SB 2 jit2@jittail=0 E 0 1319220 
+SB 2 jit2@jittail=0 E 1 1153380 
+SB 2 jit2@jittail=0 E 2 1168500 
+SB 2 jit2@jittail=0 E 3 1182400 
+SB 2 jit2@jittail=0&kwemu=seats=16 E 0 1308640 kwemu.seats=16
+SB 2 jit2@jittail=0&kwemu=seats=16 E 1 1246360 kwemu.seats=16
+SB 2 jit2@jittail=0&kwemu=seats=16 E 2 1229320 kwemu.seats=16
+SB 2 jit2@jittail=0&kwemu=seats=16 E 3 1090080 kwemu.seats=16
+SB 2 jit2@jittail=0&kwemu=seats=12 E 0 1255380 kwemu.seats=12
+SB 2 jit2@jittail=0&kwemu=seats=12 E 1 1179400 kwemu.seats=12
+SB 2 jit2@jittail=0&kwemu=seats=12 E 2 1092260 kwemu.seats=12
+SB 2 jit2@jittail=0&kwemu=seats=12 E 3 1159300 kwemu.seats=12
+SB 2 jit2@jittail=0&kwemu=edges=1.seats=12 E 0 1148260 kwemu.edges=1,kwemu.seats=12
+SB 2 jit2@jittail=0&kwemu=edges=1.seats=12 E 1 1164920 kwemu.edges=1,kwemu.seats=12
+SB 2 jit2@jittail=0&kwemu=edges=1.seats=12 E 2 1116980 kwemu.edges=1,kwemu.seats=12
+SB 2 jit2@jittail=0&kwemu=edges=1.seats=12 E 3 1089800 kwemu.edges=1,kwemu.seats=12
+SB 3 jit2@jittail=0&kwemu=edges=1.seats=12 E 0 1418760 kwemu.edges=1,kwemu.seats=12
+SB 3 jit2@jittail=0&kwemu=edges=1.seats=12 E 1 1255560 kwemu.edges=1,kwemu.seats=12
+SB 3 jit2@jittail=0&kwemu=edges=1.seats=12 E 2 1221440 kwemu.edges=1,kwemu.seats=12
+SB 3 jit2@jittail=0&kwemu=edges=1.seats=12 E 3 1224720 kwemu.edges=1,kwemu.seats=12
+SB 3 jit2@jittail=0&kwemu=seats=12 E 0 1212060 kwemu.seats=12
+SB 3 jit2@jittail=0&kwemu=seats=12 E 1 1225220 kwemu.seats=12
+SB 3 jit2@jittail=0&kwemu=seats=12 E 2 1149080 kwemu.seats=12
+SB 3 jit2@jittail=0&kwemu=seats=12 E 3 1103700 kwemu.seats=12
+SB 3 jit2@jittail=0&kwemu=seats=16 E 0 1345000 kwemu.seats=16
+SB 3 jit2@jittail=0&kwemu=seats=16 E 1 1243040 kwemu.seats=16
+SB 3 jit2@jittail=0&kwemu=seats=16 E 2 1318720 kwemu.seats=16
+SB 3 jit2@jittail=0&kwemu=seats=16 E 3 1283480 kwemu.seats=16
+SB 3 jit2@jittail=0 E 0 1430220 
+SB 3 jit2@jittail=0 E 1 1407780 
+SB 3 jit2@jittail=0 E 2 1291340 
+SB 3 jit2@jittail=0 E 3 1244940 
+SB 4 jit2@jittail=0 E 0 1570220 
+SB 4 jit2@jittail=0 E 1 1469880 
+SB 4 jit2@jittail=0 E 2 1381620 
+SB 4 jit2@jittail=0 E 3 1349900 
+SB 4 jit2@jittail=0&kwemu=seats=16 E 0 1456000 kwemu.seats=16
+SB 4 jit2@jittail=0&kwemu=seats=16 E 1 1356760 kwemu.seats=16
+SB 4 jit2@jittail=0&kwemu=seats=16 E 2 1358060 kwemu.seats=16
+SB 4 jit2@jittail=0&kwemu=seats=16 E 3 1339740 kwemu.seats=16
+SB 4 jit2@jittail=0&kwemu=seats=12 E 0 1472680 kwemu.seats=12
+SB 4 jit2@jittail=0&kwemu=seats=12 E 1 1426380 kwemu.seats=12
+SB 4 jit2@jittail=0&kwemu=seats=12 E 2 1336400 kwemu.seats=12
+SB 4 jit2@jittail=0&kwemu=seats=12 E 3 1350360 kwemu.seats=12
+SB 4 jit2@jittail=0&kwemu=edges=1.seats=12 E 0 1352740 kwemu.edges=1,kwemu.seats=12
+SB 4 jit2@jittail=0&kwemu=edges=1.seats=12 E 1 1415480 kwemu.edges=1,kwemu.seats=12
+SB 4 jit2@jittail=0&kwemu=edges=1.seats=12 E 2 1340700 kwemu.edges=1,kwemu.seats=12
+SB 4 jit2@jittail=0&kwemu=edges=1.seats=12 E 3 1297880 kwemu.edges=1,kwemu.seats=12
+SB 5 jit2@jittail=0&kwemu=edges=1.seats=12 E 0 1372440 kwemu.edges=1,kwemu.seats=12
+SB 5 jit2@jittail=0&kwemu=edges=1.seats=12 E 1 1351320 kwemu.edges=1,kwemu.seats=12
+SB 5 jit2@jittail=0&kwemu=edges=1.seats=12 E 2 1360880 kwemu.edges=1,kwemu.seats=12
+SB 5 jit2@jittail=0&kwemu=edges=1.seats=12 E 3 1285720 kwemu.edges=1,kwemu.seats=12
+SB 5 jit2@jittail=0&kwemu=seats=12 E 0 1379600 kwemu.seats=12
+SB 5 jit2@jittail=0&kwemu=seats=12 E 1 1338020 kwemu.seats=12
+SB 5 jit2@jittail=0&kwemu=seats=12 E 2 1294260 kwemu.seats=12
+SB 5 jit2@jittail=0&kwemu=seats=12 E 3 1236440 kwemu.seats=12
+SB 5 jit2@jittail=0&kwemu=seats=16 E 0 1411900 kwemu.seats=16
+SB 5 jit2@jittail=0&kwemu=seats=16 E 1 1278940 kwemu.seats=16
+SB 5 jit2@jittail=0&kwemu=seats=16 E 2 1265600 kwemu.seats=16
+SB 5 jit2@jittail=0&kwemu=seats=16 E 3 1348020 kwemu.seats=16
+SB 5 jit2@jittail=0 E 0 1324240 
+SB 5 jit2@jittail=0 E 1 1350840 
+SB 5 jit2@jittail=0 E 2 1287400 
+SB 5 jit2@jittail=0 E 3 1332160 
+SB 6 jit2@jittail=0 E 0 1391440 
+SB 6 jit2@jittail=0 E 1 1374580 
+SB 6 jit2@jittail=0 E 2 1302880 
+SB 6 jit2@jittail=0 E 3 1379820 
+SB 6 jit2@jittail=0&kwemu=seats=16 E 0 1412120 kwemu.seats=16
+SB 6 jit2@jittail=0&kwemu=seats=16 E 1 1491900 kwemu.seats=16
+SB 6 jit2@jittail=0&kwemu=seats=16 E 2 1303160 kwemu.seats=16
+SB 6 jit2@jittail=0&kwemu=seats=16 E 3 1292020 kwemu.seats=16
+SB 6 jit2@jittail=0&kwemu=seats=12 E 0 1452660 kwemu.seats=12
+SB 6 jit2@jittail=0&kwemu=seats=12 E 1 1268460 kwemu.seats=12
+SB 6 jit2@jittail=0&kwemu=seats=12 E 2 1375360 kwemu.seats=12
+SB 6 jit2@jittail=0&kwemu=seats=12 E 3 1257200 kwemu.seats=12
+SB 6 jit2@jittail=0&kwemu=edges=1.seats=12 E 0 1431720 kwemu.edges=1,kwemu.seats=12
+SB 6 jit2@jittail=0&kwemu=edges=1.seats=12 E 1 1306820 kwemu.edges=1,kwemu.seats=12
+SB 6 jit2@jittail=0&kwemu=edges=1.seats=12 E 2 1370140 kwemu.edges=1,kwemu.seats=12
+SB 6 jit2@jittail=0&kwemu=edges=1.seats=12 E 3 1301040 kwemu.edges=1,kwemu.seats=12
+SB 7 jit2@jittail=0&kwemu=edges=1.seats=12 E 0 1387660 kwemu.edges=1,kwemu.seats=12
+SB 7 jit2@jittail=0&kwemu=edges=1.seats=12 E 1 1345480 kwemu.edges=1,kwemu.seats=12
+SB 7 jit2@jittail=0&kwemu=edges=1.seats=12 E 2 1387100 kwemu.edges=1,kwemu.seats=12
+SB 7 jit2@jittail=0&kwemu=edges=1.seats=12 E 3 1228960 kwemu.edges=1,kwemu.seats=12
+SB 7 jit2@jittail=0&kwemu=seats=12 E 0 1134120 kwemu.seats=12
+SB 7 jit2@jittail=0&kwemu=seats=12 E 1 1174940 kwemu.seats=12
+SB 7 jit2@jittail=0&kwemu=seats=12 E 2 1221480 kwemu.seats=12
+SB 7 jit2@jittail=0&kwemu=seats=12 E 3 1215760 kwemu.seats=12
+SB 7 jit2@jittail=0&kwemu=seats=16 E 0 1420400 kwemu.seats=16
+SB 7 jit2@jittail=0&kwemu=seats=16 E 1 1184080 kwemu.seats=16
+SB 7 jit2@jittail=0&kwemu=seats=16 E 2 1285020 kwemu.seats=16
+SB 7 jit2@jittail=0&kwemu=seats=16 E 3 1249180 kwemu.seats=16
+SB 7 jit2@jittail=0 E 0 1365260 
+SB 7 jit2@jittail=0 E 1 1245160 
+SB 7 jit2@jittail=0 E 2 1361500 
+SB 7 jit2@jittail=0 E 3 1366180 
+SB 8 jit2@jittail=0 E 0 1208060 
+SB 8 jit2@jittail=0 E 1 1124220 
+SB 8 jit2@jittail=0 E 2 1194120 
+SB 8 jit2@jittail=0 E 3 1153500 
+SB 8 jit2@jittail=0&kwemu=seats=16 E 0 1201460 kwemu.seats=16
+SB 8 jit2@jittail=0&kwemu=seats=16 E 1 1184540 kwemu.seats=16
+SB 8 jit2@jittail=0&kwemu=seats=16 E 2 1209860 kwemu.seats=16
+SB 8 jit2@jittail=0&kwemu=seats=16 E 3 1156360 kwemu.seats=16
+SB 8 jit2@jittail=0&kwemu=seats=12 E 0 1390380 kwemu.seats=12
+SB 8 jit2@jittail=0&kwemu=seats=12 E 1 1376940 kwemu.seats=12
+SB 8 jit2@jittail=0&kwemu=seats=12 E 2 1229080 kwemu.seats=12
+SB 8 jit2@jittail=0&kwemu=seats=12 E 3 1284920 kwemu.seats=12
+SB 8 jit2@jittail=0&kwemu=edges=1.seats=12 E 0 1357880 kwemu.edges=1,kwemu.seats=12
+SB 8 jit2@jittail=0&kwemu=edges=1.seats=12 E 1 1316300 kwemu.edges=1,kwemu.seats=12
+SB 8 jit2@jittail=0&kwemu=edges=1.seats=12 E 2 1211560 kwemu.edges=1,kwemu.seats=12
+SB 8 jit2@jittail=0&kwemu=edges=1.seats=12 E 3 1290580 kwemu.edges=1,kwemu.seats=12
+SB 9 jit2@jittail=0&kwemu=edges=1.seats=12 E 0 1420620 kwemu.edges=1,kwemu.seats=12
+SB 9 jit2@jittail=0&kwemu=edges=1.seats=12 E 1 1299980 kwemu.edges=1,kwemu.seats=12
+SB 9 jit2@jittail=0&kwemu=edges=1.seats=12 E 2 1246000 kwemu.edges=1,kwemu.seats=12
+SB 9 jit2@jittail=0&kwemu=edges=1.seats=12 E 3 1237920 kwemu.edges=1,kwemu.seats=12
+SB 9 jit2@jittail=0&kwemu=seats=12 E 0 1232280 kwemu.seats=12
+SB 9 jit2@jittail=0&kwemu=seats=12 E 1 1197960 kwemu.seats=12
+SB 9 jit2@jittail=0&kwemu=seats=12 E 2 1126500 kwemu.seats=12
+SB 9 jit2@jittail=0&kwemu=seats=12 E 3 1066840 kwemu.seats=12
+SB 9 jit2@jittail=0&kwemu=seats=16 E 0 1208500 kwemu.seats=16
+SB 9 jit2@jittail=0&kwemu=seats=16 E 1 1133900 kwemu.seats=16
+SB 9 jit2@jittail=0&kwemu=seats=16 E 2 1255740 kwemu.seats=16
+SB 9 jit2@jittail=0&kwemu=seats=16 E 3 1201120 kwemu.seats=16
+SB 9 jit2@jittail=0 E 0 1318260 
+SB 9 jit2@jittail=0 E 1 1308340 
+SB 9 jit2@jittail=0 E 2 1251040 
+SB 9 jit2@jittail=0 E 3 1238960 
+SB 10 jit2@jittail=0 E 0 1355560 
+SB 10 jit2@jittail=0 E 1 1274800 
+SB 10 jit2@jittail=0 E 2 1236980 
+SB 10 jit2@jittail=0 E 3 1243120 
+SB 10 jit2@jittail=0&kwemu=seats=16 E 0 1206740 kwemu.seats=16
+SB 10 jit2@jittail=0&kwemu=seats=16 E 1 1109000 kwemu.seats=16
+SB 10 jit2@jittail=0&kwemu=seats=16 E 2 1156800 kwemu.seats=16
+SB 10 jit2@jittail=0&kwemu=seats=16 E 3 1027340 kwemu.seats=16
+SB 10 jit2@jittail=0&kwemu=seats=12 E 0 1357540 kwemu.seats=12
+SB 10 jit2@jittail=0&kwemu=seats=12 E 1 1285620 kwemu.seats=12
+SB 10 jit2@jittail=0&kwemu=seats=12 E 2 1250080 kwemu.seats=12
+SB 10 jit2@jittail=0&kwemu=seats=12 E 3 1321100 kwemu.seats=12
+SB 10 jit2@jittail=0&kwemu=edges=1.seats=12 E 0 1359660 kwemu.edges=1,kwemu.seats=12
+SB 10 jit2@jittail=0&kwemu=edges=1.seats=12 E 1 1283280 kwemu.edges=1,kwemu.seats=12
+SB 10 jit2@jittail=0&kwemu=edges=1.seats=12 E 2 1259200 kwemu.edges=1,kwemu.seats=12
+SB 10 jit2@jittail=0&kwemu=edges=1.seats=12 E 3 1277360 kwemu.edges=1,kwemu.seats=12
+SB 11 jit2@jittail=0&kwemu=edges=1.seats=12 E 0 1436140 kwemu.edges=1,kwemu.seats=12
+SB 11 jit2@jittail=0&kwemu=edges=1.seats=12 E 1 1312440 kwemu.edges=1,kwemu.seats=12
+SB 11 jit2@jittail=0&kwemu=edges=1.seats=12 E 2 1206280 kwemu.edges=1,kwemu.seats=12
+SB 11 jit2@jittail=0&kwemu=edges=1.seats=12 E 3 1191960 kwemu.edges=1,kwemu.seats=12
+SB 11 jit2@jittail=0&kwemu=seats=12 E 0 1338600 kwemu.seats=12
+SB 11 jit2@jittail=0&kwemu=seats=12 E 1 1279380 kwemu.seats=12
+SB 11 jit2@jittail=0&kwemu=seats=12 E 2 1235260 kwemu.seats=12
+SB 11 jit2@jittail=0&kwemu=seats=12 E 3 1251180 kwemu.seats=12
+SB 11 jit2@jittail=0&kwemu=seats=16 E 0 1379620 kwemu.seats=16
+SB 11 jit2@jittail=0&kwemu=seats=16 E 1 1242200 kwemu.seats=16
+SB 11 jit2@jittail=0&kwemu=seats=16 E 2 1194000 kwemu.seats=16
+SB 11 jit2@jittail=0&kwemu=seats=16 E 3 1125840 kwemu.seats=16
+SB 11 jit2@jittail=0 E 0 1216060 
+SB 11 jit2@jittail=0 E 1 1167740 
+SB 11 jit2@jittail=0 E 2 1138180 
+SB 11 jit2@jittail=0 E 3 1146860 
+=== SUMMARY ===
+done
