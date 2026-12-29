@@ -57,8 +57,12 @@ Owner 28/12, also standing:
 - "Works" for a feature or an instruction set needs reproducible tests on real programs that depend on it.
 - Verify what is needed once, then spend the effort on implementation and tests: no repeated audits or re-checks.
 - Finished a task: record it in `docs/STATE.md` and start the next authorised independent item at once.
-- Commit trailers: no model names (owner rule, auditor 28/12). Use `Co-Authored-By: Claude <noreply@anthropic.com>`.
-- A merge approved by the owner in chat is also recorded on the PR as a comment quoting the approval, before merging.
+- No model names anywhere in commits (trailers and squash messages; owner rules 28/12 and 29/12). Use
+  `Co-Authored-By: Claude <noreply@anthropic.com>`. When squashing, remove model names carried by the branch's old commits.
+- Approval is by PR number: the owner names the PR. It is recorded on that PR as a comment quoting it, before the merge.
+- Every test cancelled or skipped on a PR (for example by ci-only) is explained in the PR before the merge.
+- Anything published outside this repository (test pages, other sites, the Cloudflare copy) is checked at every address
+  it is served from, and removed from all of them when the test ends.
 - After a usage-limit reset (alarm wake-up), first review what changed meanwhile: new PRs, branches and commits by
   other sessions, STATE, issue #694; build on their work instead of redoing it. Owner 28/12.
 - Reuse before rebuilding: never re-implement in a test runner (run-node) what the real Linux kernel (unkernel) already
