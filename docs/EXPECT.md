@@ -19,8 +19,9 @@ how much memory, storage and time in the background it gets.
 
 - CPU-heavy work (compressing, compiling big projects, long loops) is about 20-70x slower than the same machine natively.
   Short commands feel normal.
-- x86-64 programs (`x86run`) work for a growing list of programs, at about a fifth of native speed. 64-bit only for now.
-- Games and 3D apps run through Vulkan on the page's WebGPU; OpenGL apps draw on the CPU.
+- x86-64 programs (`x86run`) work for a growing list of programs (7-Zip, BusyBox, python3), much slower than natively;
+  there is no measured ratio for users yet. 64-bit only for now. Windows programs (Wine) are not supported before 1.0.
+- 3D: Vulkan programs draw through the page's WebGPU; OpenGL apps in windows draw on the CPU (slow); see LIMITS.
 
 ## What a web page cannot do
 
