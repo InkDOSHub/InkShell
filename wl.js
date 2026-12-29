@@ -84,6 +84,9 @@ const PAD_BUTTONS = [
   ['Jump ␣', 57, 92, 36, 54],
   ['Enter', 28, 16, 188, 48],
   ['Esc', 1, 76, 188, 48],
+  // LIMITS "a game's menu cannot be steered" (27/12): arrow keys for menus, above Enter and Esc (KEY_UP 103, KEY_DOWN 108)
+  ['▲', 103, 16, 244, 48],
+  ['▼', 108, 76, 244, 48],
 ];
 export const isTouch = () => navigator.maxTouchPoints > 0 || matchMedia('(pointer: coarse)').matches;
 // One long function on purpose: only small helpers around the state of the touches they share.
