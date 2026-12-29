@@ -18,8 +18,8 @@ how much memory, storage and time in the background it gets.
 ## Slower than a computer
 
 - Speed depends on which build runs a program ([PATHS.md](PATHS.md)); short commands feel normal either way:
-  - **Fast: the WebAssembly programs of the catalog** (`apk add NAME`: python3, git, sqlite, jq, gzip, zstd...): about 6x
-    slower than native on average; plain compression and sorting about 1.6-1.7x [CI].
+  - **Fast: the WebAssembly programs of the catalog** (`apk add NAME`: python3, git, sqlite, jq, gzip, zstd...): about 3.5x
+    slower than native on average; compression and sorting about 1.1-1.2x [iPhone, catalog Python, 20/12, see LIMITS].
   - **Slow: programs inside the emulated Linux** (BusyBox tools, shell loops, Alpine packages): about 20-70x slower than
     native for CPU-heavy work (shell loop 68x, awk 37x) [CI]. Prefer the WebAssembly build when there is one.
 - x86-64 programs (`x86run`) work for a growing list of programs (7-Zip, BusyBox, python3), much slower than natively;
