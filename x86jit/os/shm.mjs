@@ -57,7 +57,9 @@ export function shmAttach(m, mem) {
   if (!mem || !m.mem2) return;
   const p = views({ mem, len: -1 });
   if (p.i32[1] !== MAGIC) return;
-  m.shm = { p, maps: [], objs: new Map(), gen: 0 }; // objs: id -> { n: maps of it here, fd: kept descriptor or -1 }
+  // objs: id -> { n: maps of it here, fd: kept descriptor or -1 }; ops: this file's calls, for the modules that never
+  // import it (cpu/interp, jit/region, os/syscalls, os/fork, remote): a machine without the pool never loads it
+  m.shm = { p, maps: [], objs: new Map(), gen: 0, ops: OPS };
   // scratch: the page after area H (the Wine layout has one), for the JIT's slow path
   m.mem2.scr = m.mem2.hDelta + WIN + Number(m.mem2.hSize);
 }
@@ -482,8 +484,18 @@ export function shAcc(m, a) {
   if (st) dirty(s, r);
   return scr - WIN;
 }
-/** X86-WEBKIT-MEM bulk rep (cpu/interp.mjs): true when [a, a + n) touches a shared map (the element loop then goes there) */
-export const shHits = (m, a, n) => !!(m.shm && m.shm.maps.length && overlaps(m.shm, a, n));
 /** Wine mode: is guest a in this process's own memory (true) or in a shared map (false)? For BASE-relative callers. */
 export const shOwn = (m, a) => !m.shm || !m.shm.maps.length || !at(m, a);
 export { BASE };
+
+// X86-BRIDGE-SHM: what the other modules call through m.shm.ops (shmAttach)
+const OPS = {
+  get: shGet,
+  put: shPut,
+  acc: shAcc,
+  map: shmMap,
+  unmap: shmUnmap,
+  fork: shmFork,
+  exit: shmExit,
+  flushFd: shmFlushFd,
+};

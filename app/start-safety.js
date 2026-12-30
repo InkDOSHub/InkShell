@@ -265,12 +265,13 @@ let lowHint = '',
     localStorage.removeItem(ALIVE_KEY);
   } catch (e) {}
   const lower = MEM_PTS.filter((p) => p < memEff()).pop();
-  // TAB-DROP: say it in the terminal too, where the user is looking (the first thing a new user meets on an iPhone)
+  // TAB-DROP: say it in the terminal too, where the user is looking (the first thing a new user meets on an iPhone).
+  // Since SESSION-OFF (#972) no running session is kept: the note must not promise one (owner 27/12, iPhone).
   if (was)
     dropNote =
-      'The browser closed this tab last time (on iPhone/iPad Safari does it to free memory). Your files in ~, ' +
-      'the command history and the folder you were in are kept; programs that were running stopped, unless ' +
-      'the session saved when the page left the screen continues below.';
+      'The browser closed this tab last time (on iPhone/iPad Safari does it to free memory, more often when the tab ' +
+      'is in the background). Linux started fresh: your files in ~ and /data, the command history and the folder ' +
+      'you were in are kept; programs that were running stopped.';
   if (was && WEBKIT && lower)
     lowHint =
       ` The last session ended without closing (Safari may have closed the tab for memory). If it happens again, ` +

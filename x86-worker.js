@@ -7,9 +7,8 @@
 // over the same SharedArrayBuffer channel as inkwasi-worker.js (x86jit/remote.mjs), so its files and terminal are
 // the guest Linux's. Messages: 'up', 'call' (a call waits), { type: 'done', code }. X86-M5: fork posts { type: 'fork', s, pid }
 // (the used memory and CPU state, x86jit forkSnapshot); the page starts the child in another of these Workers ({ fork: s }).
-import { makeMachine, loadElf, elfInterp, run, restoreFork, resetCaches, wineLayout } from './x86jit/core.mjs?v=32';
-import { remoteBackend } from './x86jit/remote.mjs?v=27';
-import { shmAttach, shmExit, shmRestore } from './x86jit/os/shm.mjs?v=3';
+import { makeMachine, loadElf, elfInterp, run, restoreFork, resetCaches, wineLayout } from './x86jit/core.mjs?v=41';
+import { remoteBackend } from './x86jit/remote.mjs?v=36';
 
 const node =
   typeof process !== 'undefined' && !!(process.versions && process.versions.node) && typeof self === 'undefined';
@@ -76,6 +75,7 @@ function wineMem(mach, name) {
 const epoch = () => performance.timeOrigin + performance.now(),
   loaded = epoch(); // X86-FORK-POOL: this Worker's start + module load = loaded - performance.timeOrigin
 // X86-M5: a forked child: its machine from the parent's snapshot, run to its end
+let shm = null; // X86-BRIDGE-SHM: os/shm.mjs, loaded by the first message that brings the page's pool
 function runFork(m, sys, say, host, sigF) {
   let code = 134;
   // X86-FORK-POOL: where a fork's time goes (epoch ms), summed by the page (stats.fork)
@@ -91,14 +91,14 @@ function runFork(m, sys, say, host, sigF) {
     fp.mem = mach.u8.buffer.byteLength;
     const remote = remoteBackend(sys, m.base, m.size, host);
     remote.wine = !!mach.mem2; // X86-WINE-PAGE: a fork of a Wine-mode program stays in Wine mode (its execve too)
-    if (mach.mem2) shmRestore(mach, m.shm, m.fork.shm); // X86-BRIDGE-SHM: the parent's shared maps, the same objects
+    if (mach.mem2 && shm) shm.shmRestore(mach, m.shm, m.fork.shm); // X86-BRIDGE-SHM: the parent's shared maps, the same objects
     if (mach.mem2 && m.fork.syslog) mach.syslog = (s) => console.log(`x86 ${m.pid} ${s}`);
     mach.remote = remote;
     mach.mmapFile = remote.mmapFile;
     try {
       fp.jitMs = run(mach, { mode: 'jit', tlb: false }).jitMs;
     } finally {
-      shmExit(mach);
+      if (mach.shm) mach.shm.ops.exit(mach);
     }
     code = mach.exited ?? 134;
     wineMem(mach, mach.exe + ' (fork)');
@@ -115,7 +115,9 @@ function runFork(m, sys, say, host, sigF) {
 post('up');
 // X86-FORK-POOL: a Worker the page keeps as a spare (fresh, or its fork ended) holds no window: each run makes its own machine
 let uses = 0;
-onMsg((m) => {
+/** The channel to the stub (inkwasi-run.js serve): sys(nr, args, data, outLen) -> { r, out } (r -5 once the stub is gone), and
+ *  done() = the profile message (?wasiprof=1) or null. */
+function channel(m) {
   const ctl = new Int32Array(m.sab, 0, 8),
     f64 = new Float64Array(m.sab, 32, 7),
     data = new Uint8Array(m.sab, 128);
@@ -123,7 +125,14 @@ onMsg((m) => {
   // at its safe points (os/signals.mjs), and a pipe read or write that would wait is given up for it (EINTR, then Linux's rules)
   const sigF = m.sig ? new Int32Array(m.sig) : new Int32Array(2);
   let gone = false;
-  // one call to the stub, as inkwasi-worker.js sys1 (no profiling); -1000 = AGAIN on a pipe: ask again
+  // X86-BRIDGE-COST (?wasiprof=1 only, m.prof): ts[0] = call posted, ts[1] = the page's reply stamp (inkwasi-run.js serve);
+  // here: calls, ms inside them, and reply stamp -> this thread running again
+  const ts = new Float64Array(m.sab, 88, 5),
+    PR = m.prof ? { n: 0, in: 0, hw: 0 } : null,
+    // X86-BRIDGE-COST (X86_BRIDGE=fast, inkwasi-run.js x86Bridge; off by default): watch for the answer up to `spin` us before sleeping
+    spin = m.bridge && m.bridge.spin ? m.bridge.spin / 1000 : 0,
+    watch = new Int32Array(m.sab, 120, 1); // 1 = the page is watching for this call (inkwasi-run.js serve): no message
+  // one call to the stub, as inkwasi-worker.js sys1; -1000 = AGAIN on a pipe: ask again
   // once (X86-WINE-NEXT): a read that would wait answers AGAIN (-1000) instead of asking again here (remote.mjs readInto)
   const sys = (nr, a = [], d = null, outLen = 0, once = false) => {
     for (;;) {
@@ -134,9 +143,17 @@ onMsg((m) => {
       ctl[4] = d ? d.length : 0;
       for (let i = 0; i < 6; i++) f64[i] = a[i] || 0;
       if (d && d.length) data.set(d);
+      const c0 = PR ? (ts[0] = epoch()) : 0;
       Atomics.store(ctl, 0, 1);
-      post('call');
+      if (!spin || Atomics.load(watch, 0) !== 1) post('call');
+      if (spin) for (const end = performance.now() + spin; Atomics.load(ctl, 0) !== 2 && performance.now() < end; );
       while (Atomics.load(ctl, 0) !== 2) Atomics.wait(ctl, 0, 1, 1000);
+      if (PR) {
+        const c1 = epoch();
+        PR.n++;
+        PR.in += c1 - c0;
+        PR.hw += c1 - ts[1];
+      }
       gone = ctl[5] !== 0;
       const n = ctl[6],
         r = f64[6],
@@ -147,6 +164,14 @@ onMsg((m) => {
       if (sigF[0]) return { r: -4, out: null };
     }
   };
+  const done = () => PR && { type: 'prof', marks: 'x86', io: { n: PR.n, inMs: PR.in, hw: PR.hw, hwn: PR.n } };
+  return { sys, done, sigF };
+}
+
+onMsg(async (m) => {
+  // X86-BRIDGE-SHM: os/shm.mjs only once the page has a pool (a Wine-mode program ran): other programs never load it
+  if (m.shm && !shm) shm = await import('./x86jit/os/shm.mjs?v=3');
+  const { sys, done, sigF } = channel(m);
   const say = (s) => {
     const b = new TextEncoder().encode(s + '\n');
     sys(1, [2, m.base, b.length], b);
@@ -194,7 +219,7 @@ onMsg((m) => {
     const remote = remoteBackend(sys, m.base, m.size, host);
     remote.wine = !!xm;
     // X86-BRIDGE-SHM: Wine mode shares MAP_SHARED maps with the other Wine-mode programs through the page's pool
-    if (xm) shmAttach(mach, m.shm);
+    if (xm && shm) shm.shmAttach(mach, m.shm);
     // X86-WINE-PAGE: X86_SYSLOG=1 (with X86_MEM=wine only) logs each system call to the browser console, to find a stop
     if (xm && envs.includes('X86_SYSLOG=1')) mach.syslog = (s) => console.log(`x86 ${m.pid} ${s}`);
     // D547 X86-RELPATH: readlink /proc/self/exe is absolute, as the kernel's (an execve of ./prog by an x86 program, too)
@@ -239,7 +264,7 @@ onMsg((m) => {
     try {
       run(mach, { mode: 'jit', tlb: false, ...(nudge ? { nudgeMs: +nudge.slice(13) || 0 } : {}) });
     } finally {
-      shmExit(mach);
+      if (mach.shm) mach.shm.ops.exit(mach);
     }
     code = mach.exited ?? 134;
     wineMem(mach, mach.exe);
@@ -247,6 +272,8 @@ onMsg((m) => {
     say('x86run: ' + ((e && e.message) || e));
     code = 134;
   }
+  const pf = done();
+  if (pf) post(pf);
   sys(231, [code]); // the stub ends here; its connection's end tells inkwasi.js
   post({ type: 'done', code });
 });
