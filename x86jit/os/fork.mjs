@@ -74,6 +74,7 @@ function wineSnap(m) {
     sigact: m.sigact,
     mem2: { clean: w.clean, lazy: w.lazy, hSize: w.hSize },
     syslog: !!m.syslog,
+    shm: m.shm ? m.shm.ops.fork(m) : null, // X86-BRIDGE-SHM: the shared maps (x86-worker.js attaches the child to the same objects)
   };
 }
 export function forkBytes(s) {

@@ -3,9 +3,9 @@
 // flat JIT mode with m.remote set and checks their output. Ends with === SUMMARY ===.
 import fs from 'node:fs';
 import cp from 'node:child_process';
-import { makeMachine, loadElf, run, resetCaches, restoreFork, forkBytes } from '../core.mjs?v=35';
-import { lin } from '../x86.mjs?v=32';
-import { remoteBackend } from '../remote.mjs?v=31';
+import { makeMachine, loadElf, run, resetCaches, restoreFork, forkBytes } from '../core.mjs?v=38';
+import { lin } from '../x86.mjs?v=34';
+import { remoteBackend } from '../remote.mjs?v=33';
 const dir = new URL('./bin/', import.meta.url).pathname,
   BASE = 0x7f0000000000,
   SIZE = 1 << 20,

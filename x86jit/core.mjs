@@ -5,25 +5,25 @@
 
 import { RNAMES } from './cpu/consts.mjs?v=3';
 import { rflags } from './cpu/flags.mjs?v=3';
-import { getIns, interpBlock } from './cpu/interp.mjs?v=23';
+import { getIns, interpBlock } from './cpu/interp.mjs?v=25';
 import { jitable, setM1Only } from './jit/ops.mjs?v=4';
-import { compileRegion, setCountJit } from './jit/region.mjs?v=25';
+import { compileRegion, setCountJit } from './jit/region.mjs?v=27';
 import { SAMPLE, makeChain } from './jit/chain.mjs?v=1';
-import { doSyscall, sayErr } from './os/syscalls.mjs?v=23';
-import { sigCheck } from './os/signals.mjs?v=7';
-import { preempt } from './os/threads.mjs?v=22';
+import { doSyscall, sayErr } from './os/syscalls.mjs?v=25';
+import { sigCheck } from './os/signals.mjs?v=9';
+import { preempt } from './os/threads.mjs?v=24';
 export { exportFiles } from './os/files.mjs?v=7';
-export { forkSnapshot, forkBytes, restoreFork } from './os/fork.mjs?v=8';
+export { forkSnapshot, forkBytes, restoreFork } from './os/fork.mjs?v=10';
 export { BASE } from './cpu/consts.mjs?v=3';
 export { makeMachine } from './cpu/machine.mjs?v=5';
 export { wineLayout } from './cpu/mem2.mjs?v=2'; // X86-WINE-PAGE: x86-worker.js picks it with X86_MEM=wine
-export { loadElf, elfInterp } from './cpu/elf.mjs?v=23';
+export { loadElf, elfInterp } from './cpu/elf.mjs?v=25';
 export { decode } from './cpu/decode.mjs?v=11';
-export { resetCaches, interpBlock } from './cpu/interp.mjs?v=23';
-export { doSyscall } from './os/syscalls.mjs?v=23';
+export { resetCaches, interpBlock } from './cpu/interp.mjs?v=25';
+export { doSyscall } from './os/syscalls.mjs?v=25';
 export { rflags, flagsOf } from './cpu/flags.mjs?v=3';
 export { setM1Only, jitable } from './jit/ops.mjs?v=4';
-export { PROF_AT, PROF_N, jitProfile, JCOUNT, setCountJit, compileRegion } from './jit/region.mjs?v=25';
+export { PROF_AT, PROF_N, jitProfile, JCOUNT, setCountJit, compileRegion } from './jit/region.mjs?v=27';
 
 // ---------------------------------------------------------------- driver
 // mode: 'interp' | 'jit'. When a block is entered HOT times, the not-yet-compiled blocks seen at least twice
@@ -74,11 +74,11 @@ export function run(
     prev = null,
     nextId = 1,
     weight = 1; // how many hops the edge count of this entry stands for (SAMPLE after a sampled hop)
-  // X86-RUNLOOP: with a watch every block start must come back here, so no chaining then
   const byId = [],
-    ch = mode === 'jit' && chain && !watch ? makeChain(m) : null;
-  // cap: a merged region over it is dropped before install (its blocks stay where they were): none reaches the optimizer
+    ch = mode === 'jit' && chain && !watch ? makeChain(m) : null, // X86-RUNLOOP: with a watch every block start must come back here, so no chaining then
+    shmMoved = m.shm ? shmWatch(m, ch, where, edges) : null; // m.shm is attached before run (x86-worker.js, run-node.mjs)
   const compile = (starts, cap = Infinity) => {
+    // cap: a merged region over it is dropped before install (its blocks stay where they were): none reaches the optimizer
     const t0 = performance.now();
     const reg = compileRegion(m, starts, tlb, tlbCache);
     compiles++;
@@ -116,6 +116,7 @@ export function run(
     return starts.length <= maxMerge && a.size + b.size <= maxMergeBytes && !!compile(starts, maxMergeBytes);
   };
   while (m.exited === null) {
+    if (shmMoved && shmMoved()) prev = null;
     const rip = q[16],
       key = Number(rip),
       at = where.get(key);
@@ -175,6 +176,19 @@ export function run(
   return { compiles, jitMs, ...(count ? { jitInsns: Number(q[24]) } : {}) };
 }
 
+// X86-BRIDGE-SHM: true when a shared map moved the JIT's fast windows (os/shm.mjs) since the last call: the compiled
+// regions are dropped, with their chain entries (jit/chain.mjs), which would jump back into them.
+function shmWatch(m, ch, where, edges) {
+  let gen = 0;
+  return () => {
+    if (!m.shm || m.shm.gen === gen) return false;
+    gen = m.shm.gen;
+    where.clear();
+    edges.clear();
+    if (ch) ch.clear();
+    return true;
+  };
+}
 // X86-RUNLOOP: compile candidates come from warm (blocks seen twice or more), not from every block ever seen; sorted by
 // count, then first-seen order (seq), they are the same list in the same order as a scan of counts gave
 function pick(m, warm, rip, max) {

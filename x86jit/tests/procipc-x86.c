@@ -538,11 +538,17 @@ static int t_shm_open(void) {
   const char *n = "shm_open";
   char nm[32];
   snprintf(nm, sizeof nm, "/procipc-%d", (int)getpid());
+  shm_unlink(nm); // a name an earlier run left (a failed run returns before its unlink)
   int fd = shm_open(nm, O_RDWR | O_CREAT | O_EXCL, 0600);
   if (fd < 0) FAILE(n, "shm_open");
   ftruncate(fd, 4096);
   volatile int *a = mmap(0, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-  if (a == MAP_FAILED) FAILE(n, "mmap");
+  if (a == MAP_FAILED) {
+    int e = errno;
+    shm_unlink(nm);
+    errno = e;
+    FAILE(n, "mmap");
+  }
   a[0] = 0;
   pid_t c = fork();
   if (c == 0) {

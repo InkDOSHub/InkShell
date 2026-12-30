@@ -30,3 +30,5 @@ gcc -O2 -s -o bin/threads-glibc threads-x86.c -lpthread
 # X86-WINE-PAGE: process/IPC features Wine's wineserver model uses (static musl, Alpine x86-64: gcc -static ... -lpthread)
 command -v musl-gcc >/dev/null && musl-gcc -O1 -s -static -o bin/procipc-x86 procipc-x86.c -lpthread
 command -v musl-gcc >/dev/null && musl-gcc -O2 -s -static -o bin/winepage-x86 winepage-x86.c # X86-WINE-PAGE step 4 (m3-inkshell.mjs, tests/wine-page.mjs)
+# X86-BRIDGE-SHM: shared maps in one process (tests/shm.mjs)
+command -v musl-gcc >/dev/null && musl-gcc -O2 -s -static -o bin/shm-x86 shm-x86.c

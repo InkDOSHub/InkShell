@@ -6,12 +6,25 @@ const HDR = 128;
 export const isNode =
   typeof process !== 'undefined' && !!(process.versions && process.versions.node) && typeof window === 'undefined';
 
-const X86_WORKER_URL = new URL('./x86-worker.js?v=38', import.meta.url); // X86-M3
+const X86_WORKER_URL = new URL('./x86-worker.js?v=41', import.meta.url); // X86-M3
 let nodeWorker = null; // node:worker_threads' Worker, loaded once
 
 /** WASM-MANY: a Worker ends after this many programs. The memory of an ended program (8 MB for a small one) stays with its Worker until that
  *  Worker cleans up, and no other one can: Chromium has room for about 124 per page, then no program starts ("Cannot allocate Wasm memory"). */
 const MAX_RUNS = 8;
+
+/** X86-BRIDGE-SHM: X86_MEM=wine in a program's "path\0argv...\0\0ENV=1\0..." (inkwasi.c HELLO) */
+const wineEnv = (info) => {
+  const t = typeof info === 'string' ? info : new TextDecoder('latin1').decode(info);
+  return t.includes('\0X86_MEM=wine\0') || t.endsWith('\0X86_MEM=wine');
+};
+/** X86-BRIDGE-SHM: the page's pool for memory shared between Wine-mode x86 programs (x86jit/os/shm.mjs, MAGIC at slot 1):
+ *  a shared wasm memory of 1 MB that grows up to 256 MB */
+function shmNewPool() {
+  const mem = new WebAssembly.Memory({ initial: 16, maximum: 4096, shared: true });
+  new Int32Array(mem.buffer)[1] = 0x53484d31;
+  return mem;
+}
 
 /** A message of a program Worker, for the program it runs now: 'up' = its file is loaded (SW-SWITCH); 'call' = a Linux call waits in the
  *  shared memory; a number = CALL-LESS: a Linux fd to close, nobody waits for the answer. */
@@ -170,7 +183,10 @@ export async function runShared(prog, start, srv) {
   // X86-BRIDGE-SIG: the signal flag of this x86 program, raised by its stub's frame 7 (inkwasi-link.js)
   const sig = start.x86 ? new SharedArrayBuffer(8) : undefined;
   if (sig) prog.links.get(prog.pid)?.sigTo(sig);
-  w.postMessage({ ...start, sab, sig });
+  // X86-BRIDGE-SHM: one pool of shared memory for all Wine-mode x86 programs of the page (x86jit/os/shm.mjs), made at
+  // the first one (X86_MEM=wine in its environment); other programs never get one
+  if (start.x86 && !srv.shm && start.info && wineEnv(start.info)) srv.shm = shmNewPool();
+  w.postMessage({ ...start, sab, sig, shm: start.x86 ? srv.shm : undefined });
   watchStart(prog, w, srv);
   return serve(prog, prog, sab, srv);
 }
@@ -245,7 +261,18 @@ export async function runKid(prog, m, srv) {
     sig = new SharedArrayBuffer(8); // X86-BRIDGE-SIG: the child stub's frame 7 raises it
   prog.kid(m.pid).then((l) => l && l.sigTo(sig));
   w.postMessage(
-    { x86: true, fork: s, pid: m.pid, base, size, live: prog.start.live, sab, sig, bridge: prog.start.bridge },
+    {
+      x86: true,
+      fork: s,
+      pid: m.pid,
+      base,
+      size,
+      live: prog.start.live,
+      sab,
+      sig,
+      bridge: prog.start.bridge,
+      shm: srv.shm,
+    },
     [s.cpu.buffer, ...s.parts.map((p) => p.bytes.buffer)],
   );
   return serve(prog, kid, sab, srv);

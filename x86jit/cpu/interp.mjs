@@ -20,10 +20,10 @@ import {
 import { decode } from './decode.mjs?v=11';
 import { cond, rflags, setExpl, setFlags, szp } from './flags.mjs?v=3';
 import { lin } from './machine.mjs?v=5';
-import { sse } from './sse.mjs?v=23';
-import { fpstate } from './fpstate.mjs?v=21';
-import { x87 } from './x87.mjs?v=20';
-import { doSyscall } from '../os/syscalls.mjs?v=23';
+import { sse } from './sse.mjs?v=25';
+import { fpstate } from './fpstate.mjs?v=23';
+import { x87 } from './x87.mjs?v=22';
+import { doSyscall } from '../os/syscalls.mjs?v=25';
 
 // ---------------------------------------------------------------- interpreter
 // X86-RUNLOOP: keyed by Number(rip): guest code addresses are below 2^53 (exact), and a BigInt key cost ~0.25 us per
@@ -51,7 +51,29 @@ export function iAddr(m, o, noSeg) {
   if (o.seg && !noSeg) a += m.q[o.seg];
   return BigInt.asUintN(64, a);
 }
+// X86-BRIDGE-SHM: a machine with shared maps (Wine mode, os/shm.mjs) reads and writes them in the page's pool
+const shRead = (m, a, w) => {
+  const b = m.shm.ops.get(m, a, w);
+  if (!b) return null;
+  const d = new DataView(b.buffer);
+  return w === 8
+    ? d.getBigUint64(0, true)
+    : w === 4
+      ? BigInt(d.getUint32(0, true))
+      : w === 2
+        ? BigInt(d.getUint16(0, true))
+        : BigInt(b[0]);
+};
+const shWrite = (m, a, w, v) => {
+  const b = new Uint8Array(w);
+  for (let i = 0; i < w; i++) b[i] = Number((v >> BigInt(8 * i)) & 0xffn);
+  return m.shm.ops.put(m, a, b);
+};
 export const mget = (m, a, w) => {
+  if (m.shm) {
+    const v = shRead(m, a, w);
+    if (v !== null) return v;
+  }
   const l = lin(a);
   return w === 8
     ? m.dv.getBigUint64(l, true)
@@ -62,6 +84,7 @@ export const mget = (m, a, w) => {
         : BigInt(m.u8[l]);
 };
 export const mset = (m, a, w, v) => {
+  if (m.shm && shWrite(m, a, w, v)) return;
   const l = lin(a);
   if (w === 8) m.dv.setBigUint64(l, v & M64, true);
   else if (w === 4) m.dv.setUint32(l, Number(v & 0xffffffffn), true);
@@ -97,6 +120,8 @@ const pop = (m) => {
 // 16-byte xmm/memory access
 export const xget = (m, o) => {
   if (o.k === 'x') return m.u8.slice(XMM + o.r * 16, XMM + o.r * 16 + 16);
+  const sb = m.shm && m.shm.ops.get(m, iAddr(m, o), 16);
+  if (sb) return sb;
   const l = lin(iAddr(m, o));
   lin(iAddr(m, o) + 15n);
   return m.u8.slice(l, l + 16);
@@ -105,6 +130,7 @@ export const xset = (m, o, v) => {
   if (o.k === 'x') m.u8.set(v, XMM + o.r * 16);
   else {
     const a = iAddr(m, o);
+    if (m.shm && m.shm.ops.put(m, a, v)) return;
     lin(a + 15n);
     m.u8.set(v, lin(a));
   }

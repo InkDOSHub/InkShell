@@ -7,9 +7,9 @@
 // (a short read/write is legal; libc loops).
 //   m.remote = remoteBackend(sys, base, size, host)   with sys(nr, a, data, outLen) -> { r, out } (inkwasi-worker's sys1)
 //   host (X86-M5, optional): { forkOk() -> bool, fork(snapshot, pid) -> 0 or -errno } runs a forked child elsewhere
-import { lin, forkSnapshot } from './x86.mjs?v=32';
-import { infoOf, queue, sigConfig, th, UNBLOCKABLE } from './os/signals.mjs?v=7';
-import { blockOn } from './os/threads.mjs?v=22';
+import { lin, forkSnapshot } from './x86.mjs?v=34';
+import { infoOf, queue, sigConfig, th, UNBLOCKABLE } from './os/signals.mjs?v=9';
+import { blockOn } from './os/threads.mjs?v=24';
 
 const AT_FDCWD = -100,
   AGAIN = -1000, // the stub's "would block, ask again" (inkwasi.c), never an errno
@@ -20,16 +20,54 @@ const enc = new TextEncoder();
 const sx = (v) => Number(BigInt.asIntN(64, v)); // a register as a signed number
 const sx32 = (v) => Number(BigInt.asIntN(32, v & 0xffffffffn));
 
+// X86-BRIDGE-SHM (os/shm.mjs): the file calls of shared maps. keep = a descriptor of its own (close-on-exec, 512 or
+// above, out of the program's usual range) so the object can be written back after the program closed its own.
+// fstat(fd, cached): the answer kept per descriptor until it is closed (reads of other files ask once each).
+function shmIo(call, plain, base, CH) {
+  const stCache = new Map();
+  const io = {
+    fstat(fd, cached = false) {
+      if (cached && stCache.has(fd)) return stCache.get(fd);
+      const rep = call(5, [fd, base], null, 144);
+      const o = { r: rep.r };
+      if (rep.r === 0 && rep.out) {
+        const v = new DataView(rep.out.buffer, rep.out.byteOffset, 144);
+        Object.assign(o, {
+          dev: v.getBigUint64(0, true),
+          ino: v.getBigUint64(8, true),
+          mode: v.getUint32(24, true),
+          size: Number(v.getBigInt64(48, true)),
+        });
+      }
+      if (cached) stCache.set(fd, o);
+      return o;
+    },
+    pread(fd, off, n) {
+      const c = Math.min(n, CH),
+        rep = call(17, [fd, base, c, off], null, c);
+      return rep.r > 0 && rep.out ? rep.out.slice(0, rep.r) : rep.r;
+    },
+    pwrite: (fd, off, b) => call(18, [fd, base, b.length, off], b).r,
+    keep: (fd) => plain(72, [fd, 1030, 512]),
+    close: (fd) => plain(3, [fd]),
+  };
+  return { io, forget: (fd) => stCache.delete(fd) };
+}
+
 export function remoteBackend(sys, base, size, host = {}) {
   const CH = Math.min(size, 1 << 20) - 4096; // room left for nothing else in a read/write call
+  // X86-BRIDGE-SHM: bytes in a shared map (Wine mode, os/shm.mjs) are the pool's
   const bytesAt = (m, p, n) => {
     if (!n) return new Uint8Array(0);
+    const sb = m.shm && m.shm.ops.get(m, p, n);
+    if (sb) return sb;
     const l = lin(p);
     lin(p + BigInt(n - 1));
     return m.u8.slice(l, l + n);
   };
   const putAt = (m, p, b) => {
     if (!b || !b.length) return;
+    if (m.shm && m.shm.ops.put(m, p, b)) return;
     const l = lin(p);
     lin(p + BigInt(b.length - 1));
     m.u8.set(b, l);
@@ -92,6 +130,22 @@ export function remoteBackend(sys, base, size, host = {}) {
     const c = Math.min(n, CH),
       rep = call(nr, nr === 17 ? [fd, base, c, off] : [fd, base, c], null, c);
     if (rep.r > 0 && rep.out) putAt(m, buf, rep.out.subarray(0, rep.r));
+    return rep.r;
+  };
+  // readv: one read, then spread over the vectors
+  const readvInto = (m, fd, iovp, n) => {
+    const v = iov(m, iovp, n),
+      tot = v.reduce((s, x) => s + x[1], 0),
+      c = Math.min(tot, CH);
+    const rep = call(0, [fd, base, c], null, c);
+    if (rep.r <= 0 || !rep.out) return rep.r;
+    let o = 0;
+    for (const [p, l] of v) {
+      if (o >= rep.r) break;
+      const k = Math.min(l, rep.r - o);
+      putAt(m, p, rep.out.subarray(o, o + k));
+      o += k;
+    }
     return rep.r;
   };
   const writeFrom = (m, nr, fd, buf, n, off) => {
@@ -296,6 +350,7 @@ export function remoteBackend(sys, base, size, host = {}) {
         all.set(d);
         all.set(ptr, d.length);
         if (all.length > CH) return -7;
+        if (m.shm) m.shm.ops.exit(m); // X86-BRIDGE-SHM: written back while the kept descriptors exist (the maps go with the exec)
         const pa = base + d.length,
           r = call(59, [at[0], pa, pa + (av.length + 1) * 8], all).r;
         if (r === -5 || r === 0) {
@@ -336,8 +391,10 @@ export function remoteBackend(sys, base, size, host = {}) {
       case 32:
         return plain(72, [fd, 0, 0]); // dup = fcntl F_DUPFD 0
       case 33:
+        remote.forget(a[1]);
         return plain(33, [fd, a[1]]);
       case 292:
+        remote.forget(a[1]);
         return a[2] ? ENOSYS : plain(33, [fd, a[1]]); // dup3 without O_CLOEXEC
       case 22:
       case 293: {
@@ -589,6 +646,12 @@ export function remoteBackend(sys, base, size, host = {}) {
     const a = A.map(sx),
       fd = sx32(A[0]);
     switch (nr) {
+      case 319: {
+        // X86-BRIDGE-SHM, Wine mode only: memfd_create(name, flags) in the stub, a real kernel memfd (SCM_RIGHTS stays real)
+        if (!remote.wine) return undefined;
+        const { d, at } = pack(0, cstr(m, A[0]));
+        return call(319, [at[0], a[1]], d).r;
+      }
       case 41: // socket(domain, type, protocol): SOCK_NONBLOCK and SOCK_CLOEXEC are the same numbers on both
         return plain(41, [a[0], a[1], a[2]]);
       case 53: {
@@ -670,6 +733,7 @@ export function remoteBackend(sys, base, size, host = {}) {
     }
     const r4 = spawnCall(m, nr, A);
     if (r4 !== undefined) return r4;
+    if (m.shm && (nr === 0 || nr === 17 || nr === 19)) m.shm.ops.flushFd(m, fd); // X86-BRIDGE-SHM: the kernel answers what the maps hold
     switch (nr) {
       case 0:
         return readInto(m, 0, fd, A[1], a[2], 0);
@@ -679,22 +743,8 @@ export function remoteBackend(sys, base, size, host = {}) {
         return writeFrom(m, 1, fd, A[1], a[2], 0);
       case 18:
         return writeFrom(m, 18, fd, A[1], a[2], a[3]);
-      case 19: {
-        // readv: one read, then spread over the vectors
-        const v = iov(m, A[1], a[2]),
-          tot = v.reduce((s, x) => s + x[1], 0),
-          c = Math.min(tot, CH);
-        const rep = call(0, [fd, base, c], null, c);
-        if (rep.r <= 0 || !rep.out) return rep.r;
-        let o = 0;
-        for (const [p, l] of v) {
-          if (o >= rep.r) break;
-          const k = Math.min(l, rep.r - o);
-          putAt(m, p, rep.out.subarray(o, o + k));
-          o += k;
-        }
-        return rep.r;
-      }
+      case 19:
+        return readvInto(m, fd, A[1], a[2]);
       case 20: {
         // writev: one write of the joined vectors
         const v = iov(m, A[1], a[2]),
@@ -724,7 +774,7 @@ export function remoteBackend(sys, base, size, host = {}) {
         return call(257, [fd, at[0], a[2], a[3]], d).r;
       } // openat
       case 3:
-        return plain(3, [fd]);
+        return (remote.forget(fd), plain(3, [fd]));
       case 8:
         return plain(8, [fd, a[1], a[2]]);
       case 5: {
@@ -816,6 +866,7 @@ export function remoteBackend(sys, base, size, host = {}) {
     if (m.sigF.buffer instanceof SharedArrayBuffer) Atomics.wait(m.sigF, 0, 0, Math.max(0, ms));
     else Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Math.max(0, ms));
   };
+  Object.assign(remote, shmIo(call, plain, base, CH)); // X86-BRIDGE-SHM: remote.io, remote.forget
   // the guest's current directory (the program's), or null
   remote.cwd = () => {
     const rep = call(79, [base, 4096], null, 4096);
