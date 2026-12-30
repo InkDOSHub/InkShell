@@ -4,9 +4,10 @@
 // MIT, clean room: written from the Linux man pages clone(2), futex(2), set_tid_address(2) and pthreads(7).
 
 import { XMM } from '../cpu/consts.mjs?v=3';
-import { X87, X87_SIZE } from '../cpu/x87.mjs?v=15';
-import { lin } from '../cpu/machine.mjs?v=3';
-import { MXCSR } from '../cpu/fpstate.mjs?v=16';
+import { X87, X87_SIZE } from '../cpu/x87.mjs?v=24';
+import { lin } from '../cpu/machine.mjs?v=5';
+import { MXCSR } from '../cpu/fpstate.mjs?v=25';
+import { gather } from './signals.mjs?v=11';
 
 const ENOSYS = -38,
   EAGAIN = -11,
@@ -24,9 +25,11 @@ const PREEMPT_MS = 4; // a running thread is switched out after this long, at th
 const u32 = (m, a) => m.dv.getUint32(lin(a), true);
 const put32 = (m, a, v) => m.dv.setInt32(lin(a), v, true);
 const nowMs = () => performance.now() + performance.timeOrigin; // the same clock as clock_gettime (Date.now)
-const sleepMs = (ms) => {
+// X86-BRIDGE-SIG: in the page the wait ends early when the page raises the signal flag (m.sigF, shared with it)
+const sleepMs = (ms, m) => {
   if (ms <= 0) return;
-  if (typeof SharedArrayBuffer === 'function') Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  if (m && m.sigF && m.sigF.buffer instanceof SharedArrayBuffer) Atomics.wait(m.sigF, 0, 0, ms);
+  else if (typeof SharedArrayBuffer === 'function') Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
   else for (const end = performance.now() + ms; performance.now() < end; );
 };
 // a timespec at guest address p, as ms (relative or absolute is up to the caller)
@@ -46,6 +49,7 @@ const load = (m, t) => {
   m.u8.set(t.xmm, XMM);
   m.dv.setUint32(MXCSR, t.mx, true);
   m.u8.set(t.x87, X87);
+  if ((t.sigq && t.sigq.length) || (m.sigq && m.sigq.length) || t.intrNr >= 0) m.sigF[1] = 1; // X86-BRIDGE-SIG: look at its signals
 };
 const newThread = (tid) => ({
   tid,
@@ -55,14 +59,22 @@ const newThread = (tid) => ({
   x87: new Uint8Array(X87_SIZE),
   wait: null,
   ctid: 0n,
+  sigmask: 0n, // X86-BRIDGE-SIG: each thread's signal mask, signals sent to it, handler frames (os/signals.mjs)
+  sigq: [],
+  sigSaved: [],
 });
 
-// the first clone makes the table; the caller becomes the main thread (tid = pid, 1000)
+// the first clone makes the table; the caller becomes the main thread (tid = pid: the stub's real pid in the page, else 1000).
+// X86-BRIDGE-SIG: with a real pid the other threads get tids above the kernel's largest pid (4194304), so a tid never names
+// another process; tgkill to one of them stays inside this machine (os/sigsys.mjs).
 function table(m) {
   if (!m.threads) {
-    const main = newThread(1000);
+    const main = newThread(m.pid || 1000);
     main.ctid = m.tidAddr || 0n;
-    m.threads = { all: [main], cur: main, next: 1001, sliceAt: performance.now() };
+    main.sigmask = m.sigmask || 0n;
+    main.sigSaved = m.sigSaved || [];
+    main.intrNr = m.intrNr ?? -1;
+    m.threads = { all: [main], cur: main, next: m.pid ? 4194305 : 1001, sliceAt: performance.now() };
   }
   return m.threads;
 }
@@ -96,6 +108,8 @@ function next(m, T, say) {
   const cur = T.cur;
   if (cur) save(m, cur);
   for (;;) {
+    if (m.sigF && m.sigF[0]) gather(m); // X86-BRIDGE-SIG: a signal for a waiting thread wakes it (EINTR)
+    if (m.exited !== null) return 'exit';
     if (expire(T)) break;
     const until = Math.min(...T.all.map((t) => t.wait.until ?? Infinity));
     if (until === Infinity) {
@@ -105,7 +119,7 @@ function next(m, T, say) {
       m.exited = 1;
       return 'exit';
     }
-    sleepMs(until - nowMs());
+    sleepMs(until - nowMs(), m);
   }
   const i = T.all.indexOf(cur),
     n = T.all.length;
@@ -220,6 +234,7 @@ function cloneThread(m, A) {
   t.xmm.set(T.cur.xmm);
   t.mx = T.cur.mx; // clone(2): the new thread starts with the caller's MXCSR
   t.x87.set(T.cur.x87);
+  t.sigmask = T.cur.sigmask; // clone(2): the new thread starts with the caller's signal mask
   t.q[0] = 0n;
   if (stack) t.q[4] = stack;
   if (flags & CLONE_SETTLS) t.q[22] = tls;

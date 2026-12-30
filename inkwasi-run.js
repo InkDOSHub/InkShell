@@ -6,12 +6,25 @@ const HDR = 128;
 export const isNode =
   typeof process !== 'undefined' && !!(process.versions && process.versions.node) && typeof window === 'undefined';
 
-const X86_WORKER_URL = new URL('./x86-worker.js?v=32', import.meta.url); // X86-M3
+const X86_WORKER_URL = new URL('./x86-worker.js?v=43', import.meta.url); // X86-M3
 let nodeWorker = null; // node:worker_threads' Worker, loaded once
 
 /** WASM-MANY: a Worker ends after this many programs. The memory of an ended program (8 MB for a small one) stays with its Worker until that
  *  Worker cleans up, and no other one can: Chromium has room for about 124 per page, then no program starts ("Cannot allocate Wasm memory"). */
 const MAX_RUNS = 8;
+
+/** X86-BRIDGE-SHM: X86_MEM=wine in a program's "path\0argv...\0\0ENV=1\0..." (inkwasi.c HELLO) */
+const wineEnv = (info) => {
+  const t = typeof info === 'string' ? info : new TextDecoder('latin1').decode(info);
+  return t.includes('\0X86_MEM=wine\0') || t.endsWith('\0X86_MEM=wine');
+};
+/** X86-BRIDGE-SHM: the page's pool for memory shared between Wine-mode x86 programs (x86jit/os/shm.mjs, MAGIC at slot 1):
+ *  a shared wasm memory of 1 MB that grows up to 256 MB */
+function shmNewPool() {
+  const mem = new WebAssembly.Memory({ initial: 16, maximum: 4096, shared: true });
+  new Int32Array(mem.buffer)[1] = 0x53484d31;
+  return mem;
+}
 
 /** A message of a program Worker, for the program it runs now: 'up' = its file is loaded (SW-SWITCH); 'call' = a Linux call waits in the
  *  shared memory; a number = CALL-LESS: a Linux fd to close, nobody waits for the answer. */
@@ -123,6 +136,18 @@ function watchStart(prog, w, srv) {
   }, ms);
 }
 
+/** X86-BRIDGE-COST (opt-in, off by default): `X86_BRIDGE=fast` in an x86 program's environment. Where a forwarded call's time went
+ *  (docs/briefs/X86-BRIDGE-COST.md): about half is two thread wake-ups, the page's 'call' message and the x86 Worker's Atomics.wait. With
+ *  it, both ends watch the channel for a moment before they sleep: the x86 Worker up to `spin` us for its answer, the page up to
+ *  `pspin` us for the next call (no message needed when it comes in time). Same calls, same order, same answers; only CPU time
+ *  is spent waiting. `X86_BRIDGE=fast:W:P` sets both times (us). null = the normal path. */
+export function x86Bridge(info) {
+  if (!info) return null;
+  const m = new TextDecoder().decode(info).match(/\0X86_BRIDGE=fast(?::(\d+):(\d+))?\0/);
+  if (!m) return null;
+  return { spin: Math.min(5000, m[1] ? +m[1] : 300), pspin: Math.min(1000, m[2] ? +m[2] : 50) };
+}
+
 /** Runs `prog` in a Worker with a SharedArrayBuffer channel (Node; pages that are cross-origin isolated).
  *  Workers whose program ended by itself are kept (srv.idle, 2 at most) for the next one: no Worker start, wasi.js already loaded. */
 export async function runShared(prog, start, srv) {
@@ -154,7 +179,14 @@ export async function runShared(prog, start, srv) {
     ); // a spare for the next program
   // X86-M5: the x86 program and its forks share one count of live forks (x86-worker.js MAX_KIDS)
   if (start.x86 && !start.live) start.live = new SharedArrayBuffer(4);
-  w.postMessage({ ...start, sab });
+  if (start.x86 && start.bridge === undefined) start.bridge = x86Bridge(start.info);
+  // X86-BRIDGE-SIG: the signal flag of this x86 program, raised by its stub's frame 7 (inkwasi-link.js)
+  const sig = start.x86 ? new SharedArrayBuffer(8) : undefined;
+  if (sig) prog.links.get(prog.pid)?.sigTo(sig);
+  // X86-BRIDGE-SHM: one pool of shared memory for all Wine-mode x86 programs of the page (x86jit/os/shm.mjs), made at
+  // the first one (X86_MEM=wine in its environment); other programs never get one
+  if (start.x86 && !srv.shm && start.info && wineEnv(start.info)) srv.shm = shmNewPool();
+  w.postMessage({ ...start, sab, sig, shm: start.x86 ? srv.shm : undefined });
   watchStart(prog, w, srv);
   return serve(prog, prog, sab, srv);
 }
@@ -225,11 +257,24 @@ export async function runKid(prog, m, srv) {
   if (kid.ended) return parkX86(srv, w); // its stub went before it had a Worker
   w.prog = kid;
   const { base, size } = prog.start,
-    s = m.s;
-  w.postMessage({ x86: true, fork: s, pid: m.pid, base, size, live: prog.start.live, sab }, [
-    s.cpu.buffer,
-    ...s.parts.map((p) => p.bytes.buffer),
-  ]);
+    s = m.s,
+    sig = new SharedArrayBuffer(8); // X86-BRIDGE-SIG: the child stub's frame 7 raises it
+  prog.kid(m.pid).then((l) => l && l.sigTo(sig));
+  w.postMessage(
+    {
+      x86: true,
+      fork: s,
+      pid: m.pid,
+      base,
+      size,
+      live: prog.start.live,
+      sab,
+      sig,
+      bridge: prog.start.bridge,
+      shm: srv.shm,
+    },
+    [s.cpu.buffer, ...s.parts.map((p) => p.bytes.buffer)],
+  );
   return serve(prog, kid, sab, srv);
 }
 
@@ -271,7 +316,9 @@ async function serve(prog, who, sab, srv) {
   // BRIDGE-IO (opt-in, srv.opts.prof): host side counters per call kind: worker -> host wake, copy in, guest round trip (vsock, stub, kernel), copy out
   const ts = new Float64Array(sab, 88, 5),
     HP = srv.opts.prof && who === prog ? (prog.hio = { ops: {}, wake: 0 }) : null,
-    epoch = () => performance.timeOrigin + performance.now();
+    epoch = () => performance.timeOrigin + performance.now(),
+    pspin = (prog.start && prog.start.bridge && prog.start.bridge.pspin) || 0, // X86-BRIDGE-COST (x86Bridge)
+    watch = new Int32Array(sab, 120, 1); // X86-BRIDGE-COST: the last Float64 slot of ts, as an Int32 (x86-worker.js)
   for (;;) {
     // answer the program's calls; the worker sleeps in Atomics.wait meanwhile. WAKE-MESSAGE: it wakes this page with a message, not with
     // Atomics.waitAsync, which made every call of a program 2.4 times as long in WebKit (0.57 ms against 0.24, tests/call-cost.mjs)
@@ -323,6 +370,15 @@ async function serve(prog, who, sab, srv) {
     }
     Atomics.store(ctl, 0, 2);
     Atomics.notify(ctl, 0);
+    if (pspin) {
+      // X86-BRIDGE-COST: the program's next call often comes within microseconds; seen here, it needs no 'call' message.
+      // watch[0] = 1 while this page watches: the x86 Worker then posts none. Cleared before the loop looks at ctl[0] again,
+      // so a call stored after the Worker saw 1 is still found there (both sides use Atomics: one order for all).
+      Atomics.store(watch, 0, 1);
+      const end = performance.now() + pspin / 1000;
+      while (Atomics.load(ctl, 0) !== 1 && performance.now() < end);
+      Atomics.store(watch, 0, 0);
+    }
   }
 }
 

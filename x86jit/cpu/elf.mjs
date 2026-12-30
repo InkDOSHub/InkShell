@@ -2,9 +2,10 @@
 // Next: core.mjs run() starts at the entry point it sets; os/syscalls.mjs maps memory after the program (brk, mmap).
 // MIT, clean room: written from docs/X86-JIT-SPEC.md and the public Intel/AMD manuals.
 
-import { PIE_BIAS, STACK_TOP, XMM } from './consts.mjs?v=3';
-import { lin, page } from './machine.mjs?v=3';
-import { mmapAlloc } from '../os/syscalls.mjs?v=18';
+import { PIE_BIAS, STACK_SIZE, STACK_TOP, XMM } from './consts.mjs?v=3';
+import { lin, page } from './machine.mjs?v=5';
+import { mmapAlloc } from '../os/syscalls.mjs?v=27';
+import { wineZero } from './mem2.mjs?v=3';
 
 // ELF64 loader: static ET_EXEC, or PIE/dynamic (ET_DYN at PIE_BIAS, PT_INTERP: the interpreter's bytes in `interp`,
 // loaded below the stack like an mmap, X86-M4). Copies PT_LOAD, zeroes BSS, builds the stack (argv, envp, auxv; rsp 16-byte aligned).
@@ -57,7 +58,7 @@ function loadSegs(m, h, bias) {
 export function loadElf(m, bytes, argv = ['prog'], envp = [], interp = null) {
   const h = elfHead(bytes, 'program'),
     dyn = h.type === 3,
-    bias = dyn ? PIE_BIAS : 0n;
+    bias = dyn ? (m.mem2 ? m.mem2.pie : PIE_BIAS) : 0n;
   const hasInterp = h.ph.some((x) => x.type === 3);
   if (hasInterp && !interp) throw new Error('dynamic ELF: no interpreter given (PT_INTERP)');
   const end = loadSegs(m, h, bias);
@@ -70,6 +71,7 @@ export function loadElf(m, bytes, argv = ['prog'], envp = [], interp = null) {
     phent = h.phent,
     phnum = h.phnum;
   m.brk = m.brk0 = page(end);
+  m.maps = [[m.lo, m.brk0]]; // the program's image (os/syscalls.mjs mapHit)
   let ibase = 0n,
     start = entry;
   if (hasInterp) {
@@ -81,17 +83,32 @@ export function loadElf(m, bytes, argv = ['prog'], envp = [], interp = null) {
     if (ibase === null) throw new Error('no room for the interpreter');
     loadSegs(m, ih, ibase);
     start = ibase + ih.entry;
+    if (m.mem2 && ibase) wineZero(m, ibase, page(ibase + span)); // X86-WINE-MEM2: no longer clean (cpu/mem2.mjs)
+  }
+  if (m.mem2) {
+    wineZero(m, m.lo, m.brk0);
+    wineZero(m, m.mem2.stackTop - STACK_SIZE, m.mem2.end);
   }
   // strings at the top, then auxv/envp/argv below
-  let sp = STACK_TOP;
+  let sp = m.mem2 ? m.mem2.stackTop : STACK_TOP;
   const putStr = (s) => {
     const e = new TextEncoder().encode(s + '\0');
     sp -= BigInt(e.length);
     m.u8.set(e, lin(sp));
     return sp;
   };
-  const av = argv.map(putStr),
-    ev = envp.map(putStr),
+  // X86-WINE-NEXT: argv then envp strings in ascending order, as the kernel copies them (wine-preloader takes
+  // argv[1] - argv[0] as the length of argv[0] when it drops itself from argv); same total size, so rsp is unchanged
+  const strs = [...argv, ...envp].map((s) => new TextEncoder().encode(s + '\0'));
+  sp -= BigInt(strs.reduce((n, e) => n + e.length, 0));
+  let at = sp;
+  const ptrs = strs.map((e) => {
+    m.u8.set(e, lin(at));
+    at += BigInt(e.length);
+    return at - BigInt(e.length);
+  });
+  const av = ptrs.slice(0, argv.length),
+    ev = ptrs.slice(argv.length),
     plat = putStr('x86_64'),
     execfn = av[0];
   sp &= ~15n;

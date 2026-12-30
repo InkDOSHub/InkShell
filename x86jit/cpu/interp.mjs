@@ -17,13 +17,13 @@ import {
   MASK,
   XMM,
 } from './consts.mjs?v=3';
-import { decode } from './decode.mjs?v=9';
+import { decode } from './decode.mjs?v=12';
 import { cond, rflags, setExpl, setFlags, szp } from './flags.mjs?v=3';
-import { lin } from './machine.mjs?v=3';
-import { sse } from './sse.mjs?v=18';
-import { fpstate } from './fpstate.mjs?v=16';
-import { x87 } from './x87.mjs?v=15';
-import { doSyscall } from '../os/syscalls.mjs?v=18';
+import { lin } from './machine.mjs?v=5';
+import { sse } from './sse.mjs?v=27';
+import { fpstate } from './fpstate.mjs?v=25';
+import { x87 } from './x87.mjs?v=24';
+import { doSyscall } from '../os/syscalls.mjs?v=27';
 
 // ---------------------------------------------------------------- interpreter
 // X86-RUNLOOP: keyed by Number(rip): guest code addresses are below 2^53 (exact), and a BigInt key cost ~0.25 us per
@@ -51,7 +51,29 @@ export function iAddr(m, o, noSeg) {
   if (o.seg && !noSeg) a += m.q[o.seg];
   return BigInt.asUintN(64, a);
 }
+// X86-BRIDGE-SHM: a machine with shared maps (Wine mode, os/shm.mjs) reads and writes them in the page's pool
+const shRead = (m, a, w) => {
+  const b = m.shm.ops.get(m, a, w);
+  if (!b) return null;
+  const d = new DataView(b.buffer);
+  return w === 8
+    ? d.getBigUint64(0, true)
+    : w === 4
+      ? BigInt(d.getUint32(0, true))
+      : w === 2
+        ? BigInt(d.getUint16(0, true))
+        : BigInt(b[0]);
+};
+const shWrite = (m, a, w, v) => {
+  const b = new Uint8Array(w);
+  for (let i = 0; i < w; i++) b[i] = Number((v >> BigInt(8 * i)) & 0xffn);
+  return m.shm.ops.put(m, a, b);
+};
 export const mget = (m, a, w) => {
+  if (m.shm) {
+    const v = shRead(m, a, w);
+    if (v !== null) return v;
+  }
   const l = lin(a);
   return w === 8
     ? m.dv.getBigUint64(l, true)
@@ -62,6 +84,7 @@ export const mget = (m, a, w) => {
         : BigInt(m.u8[l]);
 };
 export const mset = (m, a, w, v) => {
+  if (m.shm && shWrite(m, a, w, v)) return;
   const l = lin(a);
   if (w === 8) m.dv.setBigUint64(l, v & M64, true);
   else if (w === 4) m.dv.setUint32(l, Number(v & 0xffffffffn), true);
@@ -97,6 +120,8 @@ const pop = (m) => {
 // 16-byte xmm/memory access
 export const xget = (m, o) => {
   if (o.k === 'x') return m.u8.slice(XMM + o.r * 16, XMM + o.r * 16 + 16);
+  const sb = m.shm && m.shm.ops.get(m, iAddr(m, o), 16);
+  if (sb) return sb;
   const l = lin(iAddr(m, o));
   lin(iAddr(m, o) + 15n);
   return m.u8.slice(l, l + 16);
@@ -105,6 +130,7 @@ export const xset = (m, o, v) => {
   if (o.k === 'x') m.u8.set(v, XMM + o.r * 16);
   else {
     const a = iAddr(m, o);
+    if (m.shm && m.shm.ops.put(m, a, v)) return;
     lin(a + 15n);
     m.u8.set(v, lin(a));
   }
@@ -487,6 +513,20 @@ function step4(m, I) {
     case 'jmpr':
       q[16] = iRead(m, I.d, 8);
       return 'ok';
+    case 'iretq': {
+      // X86-WINE-NEXT: in user mode at the same level: rip, cs, rflags, rsp, ss from the stack. Linux x86-64 user code has
+      // cs 0x33 (64-bit) and ss 0x2b; another cs (32-bit code) is not run. Only the arithmetic flags are kept (as popf).
+      const rip = pop(m),
+        cs = pop(m),
+        fl = pop(m),
+        sp = pop(m);
+      if (cs !== 0x33n)
+        throw new Error(`iretq to cs 0x${cs.toString(16)} at 0x${I.rip.toString(16)}: only 64-bit code`);
+      q[4] = sp;
+      setExpl(m, Number(fl & 0x8d5n));
+      q[16] = rip;
+      return 'ok';
+    }
     case 'ret':
       q[16] = pop(m);
       if (I.pop) q[4] += BigInt(I.pop);
@@ -654,13 +694,15 @@ function stringOp(m, I) {
 // JavaScriptCore kept as the Worker's resident memory (container WebKit, x86jit/tests/worker-mem.mjs). Same results
 // as the loop (forward only: std is not decoded; rcx/rsi/rdi/icount as after the last element). Falls back to the loop
 // (returns false) when a range leaves the window (the loop faults at the same element) or when movs overlaps forward
-// (dst inside (src, src + n): the loop repeats a pattern there, copyWithin would not).
+// (dst inside (src, src + n): the loop repeats a pattern there, copyWithin would not), and while the
+// machine has shared maps (Wine mode, os/shm.mjs: their bytes live in the page's pool).
 let REP_BULK = !globalThis.process?.env?.NOREPBULK;
 /** tests (tests/rep-bulk.mjs): false = the element loop only, as before X86-WEBKIT-MEM */
 export const setRepBulk = (v) => {
   REP_BULK = v;
 };
 function repBulk(m, op, w, W) {
+  if (m.shm && m.shm.maps.length) return false; // shared maps (os/shm.mjs) go through mget/mset, element by element
   const q = m.q,
     n = q[1],
     bytes = n * W;

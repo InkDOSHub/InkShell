@@ -810,6 +810,28 @@ for (const [A, B, P] of [W.q, W.d]) {
   add(`shrd ${P} ptr [r13], ${B}, 9`, F_NOAF & ~0x800, { n: 3 });
   add(`shld ${A}, ${A}, 13`, F_NOAF & ~0x800, { n: 3 });
 }
+// X86-WINE-NEXT: mov r/m, Sreg (8c), as Wine reads cs: the selectors Linux x86-64 gives a process (cs 0x33, ss 0x2b, the
+// others 0), zero-extended into a register, 16 bits into memory (the 6 bytes after it keep their value)
+for (const ins of [
+  'mov eax, cs',
+  'mov rax, ss',
+  'mov ax, ds',
+  'mov ebx, es',
+  'mov ecx, fs',
+  'mov rdx, gs',
+  'mov r8d, cs',
+  'mov word ptr [r13], cs',
+  'mov word ptr [r13 + 2], ss',
+  'mov word ptr [r13], gs',
+])
+  add(ins, F_ALL, { n: 2 });
+// iretq (48 cf) in user mode: a frame of the label, cs 0x33, the flags with the arithmetic ones flipped, rsp, ss 0x2b
+add(
+  'mov r11, rsp\n  lea r10, [rip + 4f]\n  push 0x2b\n  push r11\n  pushfq\n  xor qword ptr [rsp], 0x8d5\n  push 0x33\n' +
+    '  push r10\n  iretq\n4:',
+  F_ALL,
+  { n: 6 },
+);
 // X86-WEBKIT-MEM: rep movs that overlap (forward: the pattern repeats; backward) and longer rep stos, against native
 add('rep movsb', F_ALL, { pre: 'lea rsi, [r13]\n  lea rdi, [r13 + 1]', c: [5n, 9n, 15n], n: 3 });
 add('rep movsb', F_ALL, { pre: 'lea rsi, [r13 + 9]\n  lea rdi, [r13 + 2]', c: [7n, 20n], n: 2 });
@@ -817,6 +839,55 @@ add('rep movsq', F_ALL, { pre: 'lea rsi, [r13 + 8]\n  lea rdi, [r13]', c: [2n, 3
 add('rep movsd', F_ALL, { pre: 'lea rsi, [r13]\n  lea rdi, [r13 + 4]', c: [3n, 5n], n: 2 });
 add('rep stosw', F_ALL, { pre: 'lea rdi, [r13 + 16]', c: [5n, 9n], n: 2 });
 add('rep stosd', F_ALL, { pre: 'lea rdi, [r13 + 12]', c: [3n, 7n], n: 2 });
+// X86-WEBKIT-MEM: rep stos/movs long enough for the bulk path (16 elements or more) on a 12 KB area ('big', filled
+// with a byte pattern first): counts 0, 1, 16 and in the thousands, ranges that cross 4 KB pages, movs that overlap both
+// ways and disjoint ones. After the op, [r13] and [r13 + 16] get two sums of the whole area (flags kept for the dump).
+const BIG_INIT = [
+  'lea r10, [rip + big]',
+  'xor r9d, r9d',
+  '2:',
+  'imul r11d, r9d, 7',
+  'add r11d, 13',
+  'mov [r10 + r9], r11b',
+  'inc r9d',
+  'cmp r9d, 12288',
+  'jb 2b',
+].join('\n  ');
+const BIG_SUM = [
+  'pushfq',
+  'xor r8d, r8d',
+  'xor r15d, r15d',
+  'xor r9d, r9d',
+  '3:',
+  'mov r11, [r10 + r9 * 8]',
+  'imul r8, r8, 31',
+  'add r8, r11',
+  'xor r15, r11',
+  'inc r9d',
+  'cmp r9d, 1536',
+  'jb 3b',
+  'mov [r13], r8',
+  'mov [r13 + 16], r15',
+  'popfq',
+].join('\n  ');
+for (const [op, src, dst, c] of [
+  ['rep stosb', 0, 4059, [0n, 1n, 16n, 17n, 100n, 4100n]],
+  ['rep stosw', 0, 4091, [16n, 33n, 2049n]],
+  ['rep stosd', 0, 8186, [16n, 1000n]],
+  ['rep stosq', 0, 4072, [16n, 512n, 1000n]],
+  ['rep movsb', 0, 6000, [16n, 4100n, 5000n]], // disjoint, both cross pages
+  ['rep movsb', 100, 4046, [16n, 4000n]], // forward overlap (dst inside the source): the element loop
+  ['rep movsb', 4100, 4000, [16n, 3000n]], // backward overlap
+  ['rep movsw', 4090, 9000, [17n, 1500n]],
+  ['rep movsd', 0, 4, [16n, 2000n]], // forward overlap
+  ['rep movsq', 8, 0, [16n, 1000n]], // backward overlap
+  ['rep movsq', 4000, 8100, [16n, 500n]],
+])
+  add(`${op}\n  ${BIG_SUM}`, F_ALL, {
+    pre: `${BIG_INIT}\n  lea rsi, [r10 + ${src}]\n  lea rdi, [r10 + ${dst}]`,
+    c,
+    n: c.length,
+  });
 const hex = (v) => '0x' + v.toString(16);
 // X86-V2: lahf/sahf (x86-64-v2), cmc/clc/stc, alone and next to ops whose flags the JIT keeps lazily. Appended last.
 for (const s of [
@@ -941,7 +1012,7 @@ s += `dump:\n  mov [r12], rax\n  mov [r12 + 8], rbx\n  mov [r12 + 16], rcx\n  mo
 s += `  mov [r12 + 32], rsi\n  mov [r12 + 40], rdi\n  mov [r12 + 48], r14\n`;
 s += `  mov r15, [r13]\n  mov [r12 + 56], r15\n  mov r15, [r13 + 16]\n  mov [r12 + 64], r15\n`;
 s += `  movdqu [r12 + 72], xmm0\n  movdqu [r12 + 88], xmm1\n  add r12, 104\n  ret\n`;
-s += `  .section .bss\n  .balign 16\nscratch: .skip 64\noutbuf: .skip ${cases.length * 104 + 64}\n`;
+s += `  .section .bss\n  .balign 16\nscratch: .skip 64\noutbuf: .skip ${cases.length * 104 + 64}\n  .balign 4096\nbig: .skip 12288\n`;
 const dir = new URL('.', import.meta.url).pathname;
 writeFileSync(dir + 'insn.s', s);
 writeFileSync(dir + 'insn-cases.json', JSON.stringify(cases.map((c) => c.insn)));
