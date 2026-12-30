@@ -4,7 +4,7 @@
 
 import { PIE_BIAS, STACK_TOP, XMM } from './consts.mjs?v=3';
 import { lin, page } from './machine.mjs?v=3';
-import { mmapAlloc } from '../os/syscalls.mjs?v=18';
+import { mmapAlloc } from '../os/syscalls.mjs?v=19';
 
 // ELF64 loader: static ET_EXEC, or PIE/dynamic (ET_DYN at PIE_BIAS, PT_INTERP: the interpreter's bytes in `interp`,
 // loaded below the stack like an mmap, X86-M4). Copies PT_LOAD, zeroes BSS, builds the stack (argv, envp, auxv; rsp 16-byte aligned).
@@ -70,6 +70,7 @@ export function loadElf(m, bytes, argv = ['prog'], envp = [], interp = null) {
     phent = h.phent,
     phnum = h.phnum;
   m.brk = m.brk0 = page(end);
+  m.maps = [[m.lo, m.brk0]]; // the program's image (os/syscalls.mjs mapHit)
   let ibase = 0n,
     start = entry;
   if (hasInterp) {
