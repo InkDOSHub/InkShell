@@ -2,6 +2,7 @@ name: X86-M3 x86run in the InkShell shell (Chromium + WebKit)
 # Item X86-M3: static x86-64 ELFs typed in the InkShell shell run on x86jit (x86run -> inkwasi stub -> x86-worker.js),
 # with qemu-x86_64 still the default. X86-M4a: dynamic ELFs (PT_INTERP, a library mmapped through the stub). Also the remote backend's quick Node check (fake stub) and the insn diff tests.
 # X86-ROOT-SETUP: x86setup installs the x86-64 sysroot (musl, libgcc, libstdc++, gcompat) and dynamic programs run from it.
+# X86-BRIDGE-UNIX: AF_UNIX sockets (socketpair, path, abstract, SCM_RIGHTS, a waiting thread) under x86run, x86jit/tests/procipc-page.mjs.
 # X86-7ZIP: 7-Zip's 7zzs (LGPL, fetched here at test time, never in the repository) i/a/x/t/b in the shell, b rating vs qemu.
 on:
   workflow_dispatch:
@@ -53,6 +54,17 @@ jobs:
         timeout-minutes: 25
         env: { BROWSER: "${{ matrix.browser }}", X86_BB: "${{ runner.temp }}/bb" }
         run: timeout 1400 xvfb-run -a node x86jit/m3-inkshell.mjs 2>&1 | tee m3.log; test "${PIPESTATUS[0]}" = 0
+      - name: AF_UNIX sockets and SCM_RIGHTS under x86run (X86-BRIDGE-UNIX; ${{ matrix.browser }})
+        timeout-minutes: 25
+        # the X86-WINE-PAGE harness, x86run column only; the socket rows are gates, the rest are findings; plus busybox
+        # syslogd + logger over /dev/log against the guest's own busybox, and the round-trip cost
+        env:
+          BROWSER: '${{ matrix.browser }}'
+          ONLY: x86run
+          MEM4G: '0'
+          X86_BB: '${{ runner.temp }}/bb'
+          GATE: socketpair_stream,socketpair_dgram,socketpair_seqpacket,unix_bind_connect,unix_abstract,scm_rights,unix_thread_wait,unix_names_opts
+        run: timeout 1400 xvfb-run -a node x86jit/tests/procipc-page.mjs 2>&1 | tee unix.log; test "${PIPESTATUS[0]}" = 0
       - name: 7-Zip 7zzs 25.01 for X86-7ZIP (LGPL; release asset, checked by sha256, kept in the runner's temp)
         run: |
           curl -sSfL -o $RUNNER_TEMP/7z.tar.xz https://github.com/ip7z/7zip/releases/download/25.01/7z2501-linux-x64.tar.xz
@@ -68,5 +80,5 @@ jobs:
         run: X86_7Z_DIR=$RUNNER_TEMP/7z timeout 1450 xvfb-run -a node x86jit/x86-setup.mjs 2>&1 | tee setup.log; test "${PIPESTATUS[0]}" = 0
       - name: Summary
         if: always()
-        run: cat node.log m3.log 7z.log setup.log 2>/dev/null | sed -n '/^[|]/p;/=== SUMMARY ===/,$p;/^FAIL\|^OK/p' | tee -a "$GITHUB_STEP_SUMMARY"
+        run: cat node.log m3.log unix.log 7z.log setup.log 2>/dev/null | sed -n '/^[|]/p;/=== SUMMARY ===/,$p;/^FAIL\|^OK/p' | tee -a "$GITHUB_STEP_SUMMARY"
 # rerun 2026-12-25T21:30:00Z (X86-7ZIP: 7zzs i/a/x/t/b, x86run vs qemu)

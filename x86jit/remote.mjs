@@ -7,10 +7,12 @@
 // (a short read/write is legal; libc loops).
 //   m.remote = remoteBackend(sys, base, size, host)   with sys(nr, a, data, outLen) -> { r, out } (inkwasi-worker's sys1)
 //   host (X86-M5, optional): { forkOk() -> bool, fork(snapshot, pid) -> 0 or -errno } runs a forked child elsewhere
-import { lin, forkSnapshot } from './x86.mjs?v=29';
-import { chldInfo, deliver } from './os/signals.mjs?v=11';
+import { lin, forkSnapshot } from './x86.mjs?v=30';
+import { chldInfo, deliver } from './os/signals.mjs?v=12';
+import { blockOn } from './os/threads.mjs?v=20';
 
 const AT_FDCWD = -100,
+  AGAIN = -1000, // the stub's "would block, ask again" (inkwasi.c), never an errno
   ENOSYS = -38,
   ENOTTY = -25,
   ENODEV = -19;
@@ -412,6 +414,182 @@ export function remoteBackend(sys, base, size, host = {}) {
         return plain(62, [a[0], a[1]]);
       case 95:
         return plain(95, [a[0]]);
+      default:
+        return remoteS(m, nr, A);
+    }
+  }
+
+  // X86-BRIDGE-UNIX: sockets (AF_UNIX and the rest the guest kernel has) are the stub's, as files are. Every struct
+  // (sockaddr, msghdr, iovec, cmsghdr, ucred, int options) has the same layout on x86-64 and aarch64, so it is copied
+  // into the stub's buffer with its pointers turned into buffer addresses. Descriptors in SCM_RIGHTS are the stub's
+  // descriptors, which are the program's: nothing to translate. A call that may wait (accept, recvmsg, sendmsg) blocks
+  // in the stub; with two or more green threads it only tries (a[5] = 1: AGAIN if it would block) and the thread is
+  // parked (os/threads.mjs blockOn) and tried again every PARK_MS, so the program's other threads go on.
+  const PARK_MS = 5;
+  const u64At = (m, p) => m.dv.getBigUint64(lin(p), true);
+  const say = (t) => call(1, [2, base, t.length], enc.encode(t));
+  const waitCall = (m, attempt) => {
+    if (!m.threads || m.threads.all.length < 2) return attempt(0);
+    const r = attempt(1);
+    if (r !== AGAIN) return r;
+    const th = m.threads.cur;
+    return blockOn(
+      m,
+      (late) => {
+        const v = attempt(1);
+        if (v !== AGAIN) return v;
+        if (late) th.wait.until = performance.timeOrigin + performance.now() + PARK_MS; // not yet: look again later
+        return undefined;
+      },
+      PARK_MS,
+      say,
+    );
+  };
+  // sendmsg/recvmsg in the stub's buffer: [msghdr 56][iovec 16][name][control][data], one iovec for all the data.
+  // h = { nameP, nameN, vec: [[ptr, len]...], ctlP, ctlN }; done(out view) writes a recvmsg's lengths and flags back.
+  const msgCall = (m, nr, fd, h, flags, done) => {
+    const nl = h.nameP ? Math.min(h.nameN, 128) : 0,
+      cl = h.ctlP ? Math.min(h.ctlN, 65536) : 0,
+      head = 72 + ((nl + 7) & ~7),
+      dOff = head + ((cl + 7) & ~7),
+      tot = h.vec.reduce((s, x) => s + x[1], 0),
+      dl = Math.max(0, Math.min(tot, CH - dOff));
+    const send = nr === 46,
+      b = new Uint8Array(send ? dOff + dl : dOff),
+      v = new DataView(b.buffer);
+    v.setBigUint64(0, nl ? BigInt(base + 72) : 0n, true);
+    v.setUint32(8, nl, true);
+    v.setBigUint64(16, BigInt(base + 56), true);
+    v.setBigUint64(24, 1n, true);
+    v.setBigUint64(32, cl ? BigInt(base + head) : 0n, true);
+    v.setBigUint64(40, BigInt(cl), true);
+    v.setBigUint64(56, BigInt(base + dOff), true);
+    v.setBigUint64(64, BigInt(dl), true);
+    if (send) {
+      if (nl) b.set(bytesAt(m, h.nameP, nl), 72);
+      if (cl) b.set(bytesAt(m, h.ctlP, cl), head);
+      let o = dOff;
+      for (const [p, l] of h.vec) {
+        const k = Math.min(l, dOff + dl - o);
+        if (k <= 0) break;
+        b.set(bytesAt(m, p, k), o);
+        o += k;
+      }
+      return waitCall(m, (w) => call(46, [fd, base, flags, 0, 0, w], b).r);
+    }
+    return waitCall(m, (w) => {
+      const rep = call(47, [fd, base, flags, 0, 0, w], b, dOff + dl);
+      if (rep.r < 0 || !rep.out) return rep.r;
+      const o = rep.out,
+        ov = new DataView(o.buffer, o.byteOffset, o.length),
+        gotN = ov.getUint32(8, true),
+        gotC = Number(ov.getBigUint64(40, true));
+      if (nl) putAt(m, h.nameP, o.subarray(72, 72 + Math.min(gotN, nl)));
+      if (cl && gotC) putAt(m, h.ctlP, o.subarray(head, head + Math.min(gotC, cl)));
+      const got = Math.min(rep.r, dl); // more with MSG_TRUNC: the rest was not received
+      let k = 0;
+      for (const [p, l] of h.vec) {
+        if (k >= got) break;
+        const n = Math.min(l, got - k);
+        putAt(m, p, o.subarray(dOff + k, dOff + k + n));
+        k += n;
+      }
+      done(gotN, gotC, ov.getInt32(48, true));
+      return rep.r;
+    });
+  };
+  // the program's struct msghdr (56 bytes, the same on both)
+  const msgOf = (m, M) => ({
+    nameP: u64At(m, M),
+    nameN: m.dv.getUint32(lin(M + 8n), true),
+    vec: iov(m, u64At(m, M + 16n), Number(u64At(m, M + 24n))),
+    ctlP: u64At(m, M + 32n),
+    ctlN: Number(u64At(m, M + 40n)),
+  });
+  // accept4, getsockname, getpeername: an address out, its length in and out; the buffer: [address 128][u32 length]
+  const addrOut = (m, nr, A, extra) => {
+    const fd = sx32(A[0]),
+      n = A[1] && A[2] ? Math.min(m.dv.getUint32(lin(A[2]), true), 128) : 0,
+      d = new Uint8Array(132);
+    new DataView(d.buffer).setUint32(128, n, true);
+    const go = (w) => {
+      const rep = call(nr, [fd, n ? base : 0, n ? base + 128 : 0, ...extra, w], d, 132);
+      if (rep.r >= 0 && n && rep.out) {
+        const got = new DataView(rep.out.buffer, rep.out.byteOffset + 128, 4).getUint32(0, true);
+        putAt(m, A[1], rep.out.subarray(0, Math.min(got, n)));
+        m.dv.setUint32(lin(A[2]), got, true);
+      }
+      return rep.r;
+    };
+    return nr === 288 ? waitCall(m, go) : go(0);
+  };
+  function remoteS(m, nr, A) {
+    const a = A.map(sx),
+      fd = sx32(A[0]);
+    switch (nr) {
+      case 41: // socket(domain, type, protocol): SOCK_NONBLOCK and SOCK_CLOEXEC are the same numbers on both
+        return plain(41, [a[0], a[1], a[2]]);
+      case 53: {
+        // socketpair
+        const rep = call(53, [a[0], a[1], a[2], base], null, 8);
+        if (rep.r === 0 && rep.out) putAt(m, A[3], rep.out.subarray(0, 8));
+        return rep.r;
+      }
+      case 42: // connect, bind
+      case 49: {
+        const n = Math.min(a[2] >>> 0, 128);
+        return call(nr, [fd, base, n], bytesAt(m, A[1], n)).r;
+      }
+      case 50:
+        return plain(50, [fd, a[1]]);
+      case 48:
+        return plain(48, [fd, a[1]]);
+      case 43: // accept = accept4 with no flags
+        return addrOut(m, 288, A, [0, 0]);
+      case 288:
+        return addrOut(m, 288, A, [a[3], 0]);
+      case 51:
+      case 52:
+        return addrOut(m, nr, A, []);
+      case 54: {
+        // setsockopt(fd, level, name, value, len)
+        const n = Math.min(a[4] >>> 0, 4096),
+          { d, at } = pack(0, bytesAt(m, A[3], n));
+        return call(54, [fd, a[1], a[2], n ? at[0] : 0, n], d).r;
+      }
+      case 55: {
+        // getsockopt(fd, level, name, value, *len)
+        const n = A[4] ? Math.min(m.dv.getUint32(lin(A[4]), true), 4096) : 0,
+          d = new Uint8Array(4100);
+        new DataView(d.buffer).setUint32(4096, n, true);
+        const rep = call(55, [fd, a[1], a[2], base, base + 4096], d, 4100);
+        if (rep.r === 0 && rep.out && A[4]) {
+          const got = new DataView(rep.out.buffer, rep.out.byteOffset + 4096, 4).getUint32(0, true);
+          putAt(m, A[3], rep.out.subarray(0, Math.min(got, n)));
+          m.dv.setUint32(lin(A[4]), got, true);
+        }
+        return rep.r;
+      }
+      case 46:
+      case 47: {
+        // sendmsg, recvmsg
+        const M = A[1];
+        return msgCall(m, nr, fd, msgOf(m, M), a[2], (gotN, gotC, fl) => {
+          if (m.dv.getBigUint64(lin(M), true)) m.dv.setUint32(lin(M + 8n), gotN, true);
+          if (m.dv.getBigUint64(lin(M + 32n), true)) m.dv.setBigUint64(lin(M + 40n), BigInt(gotC), true);
+          m.dv.setInt32(lin(M + 48n), fl, true);
+        });
+      }
+      case 44: // sendto(fd, buf, n, flags, addr, addrlen) = sendmsg with one iovec
+        return msgCall(m, 46, fd, { nameP: A[4], nameN: a[4] ? a[5] >>> 0 : 0, vec: [[A[1], a[2]]], ctlP: 0n }, a[3]);
+      case 45: {
+        // recvfrom(fd, buf, n, flags, addr, *addrlen) = recvmsg with one iovec
+        const lenP = A[4] ? A[5] : 0n,
+          nameN = lenP ? m.dv.getUint32(lin(lenP), true) : 0;
+        return msgCall(m, 47, fd, { nameP: lenP ? A[4] : 0n, nameN, vec: [[A[1], a[2]]], ctlP: 0n }, a[3], (gotN) => {
+          if (lenP) m.dv.setUint32(lin(lenP), gotN, true);
+        });
+      }
       default:
         return undefined; // x86jit's own (memory, clocks, exit, ...)
     }
