@@ -810,6 +810,28 @@ for (const [A, B, P] of [W.q, W.d]) {
   add(`shrd ${P} ptr [r13], ${B}, 9`, F_NOAF & ~0x800, { n: 3 });
   add(`shld ${A}, ${A}, 13`, F_NOAF & ~0x800, { n: 3 });
 }
+// X86-WINE-NEXT: mov r/m, Sreg (8c), as Wine reads cs: the selectors Linux x86-64 gives a process (cs 0x33, ss 0x2b, the
+// others 0), zero-extended into a register, 16 bits into memory (the 6 bytes after it keep their value)
+for (const ins of [
+  'mov eax, cs',
+  'mov rax, ss',
+  'mov ax, ds',
+  'mov ebx, es',
+  'mov ecx, fs',
+  'mov rdx, gs',
+  'mov r8d, cs',
+  'mov word ptr [r13], cs',
+  'mov word ptr [r13 + 2], ss',
+  'mov word ptr [r13], gs',
+])
+  add(ins, F_ALL, { n: 2 });
+// iretq (48 cf) in user mode: a frame of the label, cs 0x33, the flags with the arithmetic ones flipped, rsp, ss 0x2b
+add(
+  'mov r11, rsp\n  lea r10, [rip + 4f]\n  push 0x2b\n  push r11\n  pushfq\n  xor qword ptr [rsp], 0x8d5\n  push 0x33\n' +
+    '  push r10\n  iretq\n4:',
+  F_ALL,
+  { n: 6 },
+);
 const hex = (v) => '0x' + v.toString(16);
 // X86-V2: lahf/sahf (x86-64-v2), cmc/clc/stc, alone and next to ops whose flags the JIT keeps lazily. Appended last.
 for (const s of [

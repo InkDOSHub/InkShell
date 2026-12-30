@@ -5,7 +5,7 @@
 
 import { lin } from '../cpu/machine.mjs?v=5';
 import { writeStat } from './files.mjs?v=7';
-import { blockOn } from './threads.mjs?v=24';
+import { blockOn } from './threads.mjs?v=25';
 
 const EBADF = -9,
   EAGAIN = -11,

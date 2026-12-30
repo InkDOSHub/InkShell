@@ -70,10 +70,21 @@ const text = () =>
     textOf(),
     sleep(90000).then(() => {
       if (!crashed) console.log('[page does not answer in 90 s: counted as crashed]');
+      if (!crashed && process.env.HANG_STACK && process.env.BROWSER !== 'webkit') hangStack();
       crashed = true;
       return '';
     }),
   ]);
+// HANG_STACK=1 (Chromium): where the page's main thread is when it stops answering (debugging aid)
+const hangStack = async () => {
+  const c = await p.context().newCDPSession(p);
+  c.on('Debugger.paused', (e) => {
+    for (const f of e.callFrames.slice(0, 12))
+      console.log(`[hang] ${f.functionName || '?'} ${f.url.split('/').pop()}:${f.location.lineNumber + 1}`);
+  });
+  await c.send('Debugger.enable');
+  await c.send('Debugger.pause');
+};
 const textOf = () =>
   p.evaluate(() => {
     const bb = term.buffer.active;
@@ -101,6 +112,9 @@ const sh = async (cmd, ms = 300000) => {
     if (crashed) return null;
     if (s.includes(id + '-END')) return s;
   }
+  console.log(
+    `[no answer in ${ms} ms to: ${cmd.slice(0, 80)}] screen: ${(await text()).slice(-400).replace(/\n/g, ' / ')}`,
+  );
   return null;
 };
 // browser RSS, MB: every process below this Node process (Playwright starts the browser as its child), minus Node
@@ -215,8 +229,9 @@ if (TAR && !crashed) {
     await p.evaluate(
       // biome-ignore lint/correctness/noUndeclaredVariables: send is the page terminal's input function (app/terminal.js)
       (c) => send(c),
-      `cd /tmp; (su -s /bin/sh $(awk -F: '$3==${U}{print $1;exit}' /etc/passwd) -c '${run} > /tmp/w.log 2>&1; echo C=$? > /tmp/w.end') & ` +
-        `while [ ! -e /tmp/w.end ]; do echo PS $(${ps}); sleep 2; done; cat /tmp/w.end; free -m | sed -n 2p; echo WINE""-END\r`,
+      `cd /tmp; (su -s /bin/sh $(awk -F: '$3==${U}{print $1;exit}' /etc/passwd) -c '${run} < /dev/null > /tmp/w.log 2>&1; echo C=$? > /tmp/w.end') & ` +
+        `while [ ! -e /tmp/w.end ]; do echo PS $(${ps}); sleep 2; done; cat /tmp/w.end; ` +
+        `tail -n ${process.env.WINE_TAIL || 25} /tmp/w.log; free -m | sed -n 2p; echo WINE""-END\r`,
     );
     let peak = base,
       maxP = 0,
@@ -230,8 +245,8 @@ if (TAR && !crashed) {
     const secs = ((Date.now() - t2) / 1000).toFixed(0);
     const fr = out.match(/Mem:.*/)?.[0]?.replace(/\s+/g, ' ') || '?';
     const log = await sh(
-      'echo HELLO=$(grep -c "^hello-page" /tmp/w.log); tail -25 /tmp/w.log; ls -la /tmp/pfx /tmp/.wine-* 2>&1 | head -20',
-      60000,
+      'echo HELLO=$(grep -c "^hello-page" /tmp/w.log); tail -${process.env.WINE_TAIL || 25} /tmp/w.log; ls -la /tmp/pfx /tmp/.wine-* 2>&1 | head -20',
+      180000,
     );
     const ok = /HELLO=[1-9]/.test(log || '');
     rows.push(
@@ -246,16 +261,22 @@ if (TAR && !crashed) {
     info(`${way}: browser RSS peak, MB (lower = better)`, `${peak} (+${peak - base})`);
     info(`${way}: most x86 processes at once (ps every 2 s)`, maxP);
     info(`${way}: guest free -m at the end`, fr);
-    console.log(`--- ${way} log\n` + (log || 'hang'));
+    // the log as the terminal showed it when Wine ended (the page may stop answering later)
+    console.log(`--- ${way} log\n` + (log || 'hang; at the end:\n' + out.slice(-4000)));
     await sh(`pkill -f 'inkwasi /tmp/wr'; pkill -f wineserver; pkill -f qemu-x86_64; sleep 2`, 120000);
   };
   const U = process.env.WINE_USER || '1000';
   info('accessible memory, part 1 processes (Wine mode)', wineMem.splice(0).join(' ; ') || 'none seen');
-  await wineRun('x86run, X86_MEM=wine', 'x86run', 'X86_MEM=wine');
+  // WINE_PE=MB: the first run with X86_WINE_PE (cpu/mem2.mjs: area H starts that much below 8 GB, for Wine's PE images)
+  const pe = process.env.WINE_PE ? ` X86_WINE_PE=${process.env.WINE_PE}` : '';
+  await wineRun(`x86run, X86_MEM=wine${pe}`, 'x86run', `X86_MEM=wine${pe}`);
   info('Wine processes that ended (x86-worker.js)', wineMem.length);
   for (const l of wineMem.splice(0)) info('accessible memory', l);
-  await wineRun(`x86run, X86_MEM=wine X86_WINE_H=${HS}`, 'x86run', `X86_MEM=wine X86_WINE_H=${HS}`);
-  for (const l of wineMem.splice(0)) info('accessible memory', l);
+  // WINE_H=none: only the run with the default area H
+  if (HS !== 'none') {
+    await wineRun(`x86run, X86_MEM=wine X86_WINE_H=${HS}`, 'x86run', `X86_MEM=wine X86_WINE_H=${HS}`);
+    for (const l of wineMem.splice(0)) info('accessible memory', l);
+  }
   // the page's default x86 path, for comparison: qemu-x86_64 in the guest (QEMU_BIN: Alpine's static aarch64 build;
   // kw-qemu's sysroot pointed at the Wine sysroot so the programs Wine execs find their libraries, as PROTON-P1 did)
   if (process.env.QEMU_BIN) {

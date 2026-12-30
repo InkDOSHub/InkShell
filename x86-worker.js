@@ -7,8 +7,8 @@
 // over the same SharedArrayBuffer channel as inkwasi-worker.js (x86jit/remote.mjs), so its files and terminal are
 // the guest Linux's. Messages: 'up', 'call' (a call waits), { type: 'done', code }. X86-M5: fork posts { type: 'fork', s, pid }
 // (the used memory and CPU state, x86jit forkSnapshot); the page starts the child in another of these Workers ({ fork: s }).
-import { makeMachine, loadElf, elfInterp, run, restoreFork, resetCaches, wineLayout } from './x86jit/core.mjs?v=38';
-import { remoteBackend } from './x86jit/remote.mjs?v=33';
+import { makeMachine, loadElf, elfInterp, run, restoreFork, resetCaches, wineLayout } from './x86jit/core.mjs?v=39';
+import { remoteBackend } from './x86jit/remote.mjs?v=34';
 
 const node =
   typeof process !== 'undefined' && !!(process.versions && process.versions.node) && typeof self === 'undefined';
@@ -133,7 +133,8 @@ function channel(m) {
     spin = m.bridge && m.bridge.spin ? m.bridge.spin / 1000 : 0,
     watch = new Int32Array(m.sab, 120, 1); // 1 = the page is watching for this call (inkwasi-run.js serve): no message
   // one call to the stub, as inkwasi-worker.js sys1; -1000 = AGAIN on a pipe: ask again
-  const sys = (nr, a = [], d = null, outLen = 0) => {
+  // once (X86-WINE-NEXT): a read that would wait answers AGAIN (-1000) instead of asking again here (remote.mjs readInto)
+  const sys = (nr, a = [], d = null, outLen = 0, once = false) => {
     for (;;) {
       if (gone) return { r: -5, out: null };
       ctl[1] = m.pid;
@@ -159,7 +160,7 @@ function channel(m) {
         out = !gone && n > 0 ? data.slice(0, n) : null;
       Atomics.store(ctl, 0, 0);
       if (gone) return { r: -5, out: null };
-      if (r !== -1000 || (nr !== 0 && nr !== 1)) return { r, out };
+      if (r !== -1000 || (nr !== 0 && nr !== 1) || once) return { r, out };
       if (sigF[0]) return { r: -4, out: null };
     }
   };
@@ -206,9 +207,13 @@ onMsg(async (m) => {
     // two areas in one 4 GB memory, reserve is not commit). Off by default: without it, nothing below changes.
     // X86_WINE_H=MB (16 .. 2047, default 2047) sizes area H: the memory is 2 GB + H, which the browser counts against its budget.
     const xm = envs.find((e) => e.startsWith('X86_MEM=')),
-      xh = envs.find((e) => e.startsWith('X86_WINE_H='));
+      xh = envs.find((e) => e.startsWith('X86_WINE_H=')),
+      xp = envs.find((e) => e.startsWith('X86_WINE_PE=')); // X86-WINE-NEXT: cpu/mem2.mjs pe (off when absent)
     if (xm && xm !== 'X86_MEM=wine') throw new Error('X86_MEM: only "wine" is known');
-    const mach = makeMachine({}, xm ? wineLayout(xh ? BigInt(xh.slice(11)) << 20n : undefined) : null);
+    const mach = makeMachine(
+      {},
+      xm ? wineLayout(xh ? BigInt(xh.slice(11)) << 20n : undefined, xp ? BigInt(xp.slice(12)) << 20n : 0n) : null,
+    );
     mach.pid = m.pid; // X86-BRIDGE-SIG: getpid is the stub's pid, the kernel's process for this program
     mach.sigF = sigF;
     const remote = remoteBackend(sys, m.base, m.size, host);
@@ -221,10 +226,11 @@ onMsg(async (m) => {
     mach.exe = absPath(path, () => remote.cwd());
     // X86-M4: a dynamic ELF's interpreter comes from the user's x86-64 sysroot ($X86_ROOT, then /), read through the stub
     const want = elfInterp(m.bytes);
+    const env = Object.fromEntries(envs.map((e) => [e.slice(0, e.indexOf('=')), e.slice(e.indexOf('=') + 1)]));
+    const root = (env.X86_ROOT || '/usr/x86_64-alpine').replace(/\/+$/, '');
+    if (xm) mach.x86Root = root; // X86-WINE-NEXT: Wine mode opens the x86-64 loader by its name from here (remote.mjs)
     let interp = null;
     if (want) {
-      const env = Object.fromEntries(envs.map((e) => [e.slice(0, e.indexOf('=')), e.slice(e.indexOf('=') + 1)]));
-      const root = (env.X86_ROOT || '/usr/x86_64-alpine').replace(/\/+$/, '');
       for (const [dir, p] of [
         [root, root + want],
         ['', want],

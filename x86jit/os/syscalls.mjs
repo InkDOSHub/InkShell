@@ -4,10 +4,10 @@
 
 import { BASE, M64, STACK_SIZE, STACK_TOP, WIN_SIZE } from '../cpu/consts.mjs?v=3';
 import { rflags } from '../cpu/flags.mjs?v=3';
-import { mget, mset } from '../cpu/interp.mjs?v=25';
+import { mget, mset } from '../cpu/interp.mjs?v=26';
 import { lin, page } from '../cpu/machine.mjs?v=5';
-import { wineAlloc, wineFits, wineProtect, wineReserve, wineZero } from '../cpu/mem2.mjs?v=2';
-import { fdSys } from './fdio.mjs?v=13';
+import { wineAlloc, wineFits, wineProtect, wineReserve, wineZero } from '../cpu/mem2.mjs?v=3';
+import { fdSys } from './fdio.mjs?v=14';
 import {
   cstr,
   devRead,
@@ -23,9 +23,9 @@ import {
   truncate,
   writeStat,
 } from './files.mjs?v=7';
-import { sigCheck, sigreturn } from './signals.mjs?v=9';
-import { sigSys } from './sigsys.mjs?v=4';
-import { threadSys } from './threads.mjs?v=24';
+import { sigCheck, sigreturn } from './signals.mjs?v=10';
+import { sigSys } from './sigsys.mjs?v=5';
+import { threadSys } from './threads.mjs?v=25';
 
 // PROTON-P1: the mapped ranges, as Linux keeps them (m.maps: sorted, disjoint [lo, hi) pairs), so MAP_FIXED_NOREPLACE
 // fails with EEXIST on a used range instead of zeroing it, and an mmap without an address skips a fixed map. The
@@ -91,6 +91,24 @@ export function sayErr(m, text) {
   sysBody(m, 1, 2n, m.sayBuf, BigInt(Math.min(b.length, 4096)), 0n, () => 'ok', 2);
 }
 
+// X86_SYSLOG (Wine mode): the path a call names, to read a stop from the log
+const PATH0 = new Set([2, 4, 6, 21, 59, 80, 83, 84, 87, 89]),
+  PATH1 = new Set([257, 258, 262, 263, 267, 269, 322]);
+function logPath(m, nr, a0, a1) {
+  const p = PATH0.has(nr) ? a0 : PATH1.has(nr) ? a1 : 0n;
+  if (!p) return '';
+  try {
+    const b = [];
+    for (let i = 0; i < 300; i++) {
+      const c = m.u8[lin(p + BigInt(i))];
+      if (!c) break;
+      b.push(c);
+    }
+    return ' ' + JSON.stringify(String.fromCharCode(...b));
+  } catch {
+    return '';
+  }
+}
 export function doSyscall(m) {
   const q = m.q,
     nr = Number(q[0]);
@@ -107,7 +125,9 @@ export function doSyscall(m) {
   const c0 = m.threads ? m.threads.cur : null,
     r = sysBody(m, nr, a0, a1, a2, a3, ret, fd);
   if (m.syslog)
-    m.syslog(`sys ${nr}(${[a0, a1, a2, a3].map((x) => x.toString(16)).join(',')}) = ${BigInt.asIntN(64, q[0])}`);
+    m.syslog(
+      `sys ${nr}(${[a0, a1, a2, a3].map((x) => x.toString(16)).join(',')}) = ${BigInt.asIntN(64, q[0])}${logPath(m, nr, a0, a1)}`,
+    );
   // X86-BRIDGE-SIG: a call that parked its thread is remembered on it (a signal makes it again, os/signals.mjs). A call of the
   // stub that gave EINTR was cut by a caught signal; then, or when the page raised the flag, signals go out before the
   // program runs on (a handler frame, or the call made again)

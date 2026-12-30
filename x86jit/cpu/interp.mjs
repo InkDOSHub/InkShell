@@ -17,13 +17,13 @@ import {
   MASK,
   XMM,
 } from './consts.mjs?v=3';
-import { decode } from './decode.mjs?v=11';
+import { decode } from './decode.mjs?v=12';
 import { cond, rflags, setExpl, setFlags, szp } from './flags.mjs?v=3';
 import { lin } from './machine.mjs?v=5';
-import { sse } from './sse.mjs?v=25';
-import { fpstate } from './fpstate.mjs?v=23';
-import { x87 } from './x87.mjs?v=22';
-import { doSyscall } from '../os/syscalls.mjs?v=25';
+import { sse } from './sse.mjs?v=26';
+import { fpstate } from './fpstate.mjs?v=24';
+import { x87 } from './x87.mjs?v=23';
+import { doSyscall } from '../os/syscalls.mjs?v=26';
 
 // ---------------------------------------------------------------- interpreter
 // X86-RUNLOOP: keyed by Number(rip): guest code addresses are below 2^53 (exact), and a BigInt key cost ~0.25 us per
@@ -513,6 +513,20 @@ function step4(m, I) {
     case 'jmpr':
       q[16] = iRead(m, I.d, 8);
       return 'ok';
+    case 'iretq': {
+      // X86-WINE-NEXT: in user mode at the same level: rip, cs, rflags, rsp, ss from the stack. Linux x86-64 user code has
+      // cs 0x33 (64-bit) and ss 0x2b; another cs (32-bit code) is not run. Only the arithmetic flags are kept (as popf).
+      const rip = pop(m),
+        cs = pop(m),
+        fl = pop(m),
+        sp = pop(m);
+      if (cs !== 0x33n)
+        throw new Error(`iretq to cs 0x${cs.toString(16)} at 0x${I.rip.toString(16)}: only 64-bit code`);
+      q[4] = sp;
+      setExpl(m, Number(fl & 0x8d5n));
+      q[16] = rip;
+      return 'ok';
+    }
     case 'ret':
       q[16] = pop(m);
       if (I.pop) q[4] += BigInt(I.pop);
