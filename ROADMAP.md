@@ -6,21 +6,17 @@ BETA: 1.0 beta 1 is out. LAUNCH (owner 18/12): work now aims at the 1.0 launch, 
 ## WebKit first (owner 29/12)
 When a choice must be made between WebKit (Safari, every iOS browser) and Chrome, WebKit wins, in performance and in the
 order of work. This does not allow breaking a function in Chrome.
-## Order to 1.0 (owner 28/12)
-Quality of the terminal experience comes before Wine. One step at a time, in this order:
-1. **x86 and Wine paused.** Nothing lost: their PRs stay open and `docs/STATE.md` says how to resume each one.
-2. **JIT2-JUMPS: done.** `kwemu.edges=1 kwemu.seats=12` has been on in the served engine since #896 (app 535, 23/12;
-   patches 0007-0009). The owner's iPhone confirmed the gain on 29/12 (trial page, one run each, ms, smaller is better:
-   sh loop 6422 -> 3791, spawn median 327 -> 274, spawn after the loop 289 -> 244). Still open, not blocking: spawn after a
-   long loop is 0-11% slower in CI WebKit only (`tests/jit-split/spawn/` on the #882 branch).
-3. **Terminal experience audit, read only:** shell, keys, terminal (ANSI, UTF-8, resize, paste), full-screen programs,
-   processes and jobs, files, everyday tools, SSH, iPhone/iPad behaviour, latency, clear errors, accessibility. Same
-   script on native Alpine and macOS Terminal (on iPad also a-Shell and iSH); real behaviour, not that a command exists.
-   Each item classed (works / partial / real incompatibility / Safari or iOS limit / not for a browser / not tested)
-   and rated P0 (loses data or hangs), P1 (hurts daily use) or P2 (annoys).
-4. **Fixes for 1.0:** P0 and P1 only. Exit: no P0 left, and each P1 fixed or accepted by the owner. No trading
-   stability, memory or speed for surface features.
-5. **Wine:** full focus after 1.0, keeping room for serious 1.0 defects.
+## Direction (owner 29/12)
+"Esquece a 1.0": x86 and Wine resume from their paused PRs (`docs/STATE.md` says where each one stopped). The 28/12 order
+(terminal audit, then P0/P1 fixes for 1.0) is set aside. WebKit first and every merge rule stay.
+
+- **JIT2-JUMPS: done.** `kwemu.edges=1 kwemu.seats=12` is on in the served engine since #896 (app 535, 23/12; patches
+  0007-0009). The owner's iPhone confirmed a gain on 29/12, with limits: one run per variant, on the trial kernel, which
+  lacks patch 0010 (chain) that the served kernel has; ms, smaller is better: sh loop 6422 -> 3791, spawn median
+  327 -> 274, spawn after the loop 289 -> 244. Open, not blocking: spawn after a long loop is 0-11% slower in CI WebKit
+  and 8-11% in container WebKit (`tests/jit-split/spawn/` on the #882 branch); the iPhone did not show it.
+- Parked by the owner 29/12, not resumed until asked: #859 (DISK-CHROME), NIGHTLY-7Z-JIT2, and #1056 (kept as a
+  research reference for Wine).
 
 ## Launch principles (owner 18/12)
 Every item is weighed against these, in this order. Every hypothesis is checked against the manager's records (this file,
