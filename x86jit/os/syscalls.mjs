@@ -4,10 +4,10 @@
 
 import { BASE, M64, STACK_SIZE, STACK_TOP, WIN_SIZE } from '../cpu/consts.mjs?v=3';
 import { rflags } from '../cpu/flags.mjs?v=3';
-import { mget, mset } from '../cpu/interp.mjs?v=20';
+import { mget, mset } from '../cpu/interp.mjs?v=21';
 import { lin, page } from '../cpu/machine.mjs?v=4';
 import { wineAlloc, wineFits, wineProtect, wineReserve, wineZero } from '../cpu/mem2.mjs?v=1';
-import { fdSys } from './fdio.mjs?v=8';
+import { fdSys } from './fdio.mjs?v=9';
 import {
   cstr,
   devRead,
@@ -23,8 +23,8 @@ import {
   truncate,
   writeStat,
 } from './files.mjs?v=6';
-import { deliver, sigaction, sigreturn } from './signals.mjs?v=11';
-import { threadSys } from './threads.mjs?v=19';
+import { deliver, sigaction, sigreturn } from './signals.mjs?v=12';
+import { threadSys } from './threads.mjs?v=20';
 
 // PROTON-P1: the mapped ranges, as Linux keeps them (m.maps: sorted, disjoint [lo, hi) pairs), so MAP_FIXED_NOREPLACE
 // fails with EEXIST on a used range instead of zeroing it, and an mmap without an address skips a fixed map. The
