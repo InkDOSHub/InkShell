@@ -3,10 +3,10 @@
 // Next: os/syscalls.mjs routes the calls here (threadSys); core.mjs run() calls preempt() so a spinning thread yields.
 // MIT, clean room: written from the Linux man pages clone(2), futex(2), set_tid_address(2) and pthreads(7).
 
-import { XMM } from '../cpu/consts.mjs?v=2';
-import { X87, X87_SIZE } from '../cpu/x87.mjs?v=12';
-import { lin } from '../cpu/machine.mjs?v=2';
-import { MXCSR } from '../cpu/fpstate.mjs?v=13';
+import { XMM } from '../cpu/consts.mjs?v=3';
+import { X87, X87_SIZE } from '../cpu/x87.mjs?v=15';
+import { lin } from '../cpu/machine.mjs?v=3';
+import { MXCSR } from '../cpu/fpstate.mjs?v=16';
 
 const ENOSYS = -38,
   EAGAIN = -11,

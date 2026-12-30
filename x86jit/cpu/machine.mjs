@@ -2,7 +2,7 @@
 // Next: cpu/elf.mjs loads a program into it; cpu/interp.mjs and jit/region.mjs run it.
 // MIT, clean room: written from docs/X86-JIT-SPEC.md and the public Intel/AMD manuals.
 
-import { BASE, M64, PROF_SIZE, STACK_SIZE, STACK_TOP, TLB, TLB_N, WIN, WIN_SIZE } from './consts.mjs?v=2';
+import { BASE, M64, PROF_SIZE, STACK_SIZE, STACK_TOP, TLB, TLB_N, WIN, WIN_SIZE } from './consts.mjs?v=3';
 
 // ---------------------------------------------------------------- machine
 export function makeMachine(host = {}) {
