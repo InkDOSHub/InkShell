@@ -22,39 +22,71 @@ const once = (from, to) => {
   s = s.replace(from, () => to);
 };
 // 1. VsockDevice: the reused array, on when the kernel says its packets are read at once
-once('\t#queue = [];\n\t#head = 0;\n\t#memory;\n\t#raise;\n\t#retry;\n\t#closed = false;\n',
-  '\t#queue = [];\n\t#head = 0;\n\t#memory;\n\t#raise;\n\t#retry;\n\t#closed = false;\n\t#sync = false;\n\t#scratch;\n');
-once('\t\tthis.onPacket = opts.onPacket;\n\t\tthis.onInit = opts.onInit;\n\t}',
-  '\t\tthis.onPacket = opts.onPacket;\n\t\tthis.onInit = opts.onInit;\n\t\tthis.#sync = !!opts.syncPacket;\n\t}');
-once('\t\t\t\tconst pkt = new Uint8Array(44 + n);',
+once(
+  '\t#queue = [];\n\t#head = 0;\n\t#memory;\n\t#raise;\n\t#retry;\n\t#closed = false;\n',
+  '\t#queue = [];\n\t#head = 0;\n\t#memory;\n\t#raise;\n\t#retry;\n\t#closed = false;\n\t#sync = false;\n\t#scratch;\n',
+);
+once(
+  '\t\tthis.onPacket = opts.onPacket;\n\t\tthis.onInit = opts.onInit;\n\t}',
+  '\t\tthis.onPacket = opts.onPacket;\n\t\tthis.onInit = opts.onInit;\n\t\tthis.#sync = !!opts.syncPacket;\n\t}',
+);
+once(
+  '\t\t\t\tconst pkt = new Uint8Array(44 + n);',
   '\t\t\t\tif (this.#sync && !(this.#scratch?.length >= 44 + n)) this.#scratch = new Uint8Array(Math.max(44 + n, 65580));\n' +
-    '\t\t\t\tconst pkt = this.#sync ? this.#scratch.subarray(0, 44 + n) : new Uint8Array(44 + n);');
-once('\t\t\tonPacket: opts.onVsockPacket,', '\t\t\tonPacket: opts.onVsockPacket,\n\t\t\tsyncPacket: opts.vsockSyncPacket,');
-once('\t\t\tonVsockPacket: raw ? raw.onPacket : vsock && ((pkt) => vsock.receive(pkt)),',
-  '\t\t\tonVsockPacket: raw ? raw.onPacket : vsock && ((pkt) => vsock.receive(pkt)),\n\t\t\tvsockSyncPacket: !raw && !!vsock,');
+    '\t\t\t\tconst pkt = this.#sync ? this.#scratch.subarray(0, 44 + n) : new Uint8Array(44 + n);',
+);
+once(
+  '\t\t\tonPacket: opts.onVsockPacket,',
+  '\t\t\tonPacket: opts.onVsockPacket,\n\t\t\tsyncPacket: opts.vsockSyncPacket,',
+);
+once(
+  '\t\t\tonVsockPacket: raw ? raw.onPacket : vsock && ((pkt) => vsock.receive(pkt)),',
+  '\t\t\tonVsockPacket: raw ? raw.onPacket : vsock && ((pkt) => vsock.receive(pkt)),\n\t\t\tvsockSyncPacket: !raw && !!vsock,',
+);
 // 2. Connection: ownedWrites
-once('\tonEstablished;\n\tconstructor(host, localPort, remotePort, state) {',
-  '\tonEstablished;\n\townedWrites = false;\n\tconstructor(host, localPort, remotePort, state) {');
+once(
+  '\tonEstablished;\n\tconstructor(host, localPort, remotePort, state) {',
+  '\tonEstablished;\n\townedWrites = false;\n\tconstructor(host, localPort, remotePort, state) {',
+);
 once('\t\t\t\tdata: data.slice(),', '\t\t\t\tdata: this.ownedWrites ? data : data.slice(),');
 // 3. A data packet to the guest is made by copying the written bytes after a 44-byte header (encodeVsockPacket) and waits in the
 //    device's queue until the kernel takes it. The bytes are the connection's own already (a copy, or an owned write) and are
 //    never changed: with the kernel option the host's own vsock sets (sendParts), the queue keeps the header and a view of them,
 //    and the kernel's read copies both (one copy fewer per byte from the page to the guest).
-once('\tdeliver(pkt) {\n\t\tif (!this.enabled || this.#closed) return;\n\t\tthis.#queue.push(pkt);\n\t\tthis.#raise();\n\t}\n',
+once(
+  '\tdeliver(pkt) {\n\t\tif (!this.enabled || this.#closed) return;\n\t\tthis.#queue.push(pkt);\n\t\tthis.#raise();\n\t}\n',
   '\tdeliver(pkt) {\n\t\tif (!this.enabled || this.#closed) return;\n\t\tthis.#queue.push(pkt);\n\t\tthis.#raise();\n\t}\n' +
     '\tdeliverParts(h, payload) {\n\t\tif (!this.enabled || this.#closed) return;\n\t\tconst hd = encodeVsockPacket(h);\n' +
-    '\t\tnew DataView(hd.buffer).setUint32(24, payload.length, true);\n\t\tthis.#queue.push({\n\t\t\tlength: 44 + payload.length,\n\t\t\thd,\n\t\t\tpayload\n\t\t});\n\t\tthis.#raise();\n\t}\n');
-once('\t\t\t\tif (buf) {\n\t\t\t\t\tnew Uint8Array(this.#memory().buffer).set(pkt.subarray(0, max >>> 0), Number(buf));',
+    '\t\tnew DataView(hd.buffer).setUint32(24, payload.length, true);\n' +
+    '\t\tthis.#queue.push({\n\t\t\tlength: 44 + payload.length,\n\t\t\thd,\n\t\t\tpayload\n\t\t});\n\t\tthis.#raise();\n\t}\n',
+);
+once(
+  '\t\t\t\tif (buf) {\n\t\t\t\t\tnew Uint8Array(this.#memory().buffer).set(pkt.subarray(0, max >>> 0), Number(buf));',
   '\t\t\t\tif (buf && pkt.hd) {\n\t\t\t\t\tconst u8 = new Uint8Array(this.#memory().buffer), m = max >>> 0;\n' +
     '\t\t\t\t\tu8.set(pkt.hd.subarray(0, m), Number(buf));\n\t\t\t\t\tif (m > 44) u8.set(pkt.payload.subarray(0, m - 44), Number(buf) + 44);\n' +
     '\t\t\t\t\tthis.stats.toGuest++;\n\t\t\t\t\tthis.stats.toGuestBytes += pkt.length;\n\t\t\t\t} else if (buf) {\n' +
-    '\t\t\t\t\tnew Uint8Array(this.#memory().buffer).set(pkt.subarray(0, max >>> 0), Number(buf));');
-once('\t\t\tthis.#send(5, 0, item.data.subarray(item.at, item.at + n));',
-  '\t\t\tthis.#host.sendData(this.header(5, 0), item.data.subarray(item.at, item.at + n));');
-once('\tsendPacket(pkt) {\n\t\tif (!this.#down) this.#send(pkt);\n\t}\n',
+    '\t\t\t\t\tnew Uint8Array(this.#memory().buffer).set(pkt.subarray(0, max >>> 0), Number(buf));',
+);
+once(
+  '\t\t\tthis.#send(5, 0, item.data.subarray(item.at, item.at + n));',
+  '\t\t\tthis.#host.sendData(this.header(5, 0), item.data.subarray(item.at, item.at + n));',
+);
+once(
+  '\tsendPacket(pkt) {\n\t\tif (!this.#down) this.#send(pkt);\n\t}\n',
   '\tsendPacket(pkt) {\n\t\tif (!this.#down) this.#send(pkt);\n\t}\n' +
-    '\tsendData(h, payload) {\n\t\tif (this.#down) return;\n\t\tif (this.#sendParts) this.#sendParts(h, payload);\n\t\telse this.#send(encodeVsockPacket(h, payload));\n\t}\n');
-once('\tlog;\n\t#send;\n\t#conns = /* @__PURE__ */ new Map();', '\tlog;\n\t#send;\n\t#sendParts;\n\t#conns = /* @__PURE__ */ new Map();');
-once('\t\tthis.#send = opts.send;\n\t\tthis.bufferSize =', '\t\tthis.#send = opts.send;\n\t\tthis.#sendParts = opts.sendParts;\n\t\tthis.bufferSize =');
-once('\t\tsend: (pkt) => kernelRef?.vsock.deliver(pkt),\n', '\t\tsend: (pkt) => kernelRef?.vsock.deliver(pkt),\n\t\tsendParts: (h, payload) => kernelRef?.vsock.deliverParts(h, payload),\n');
+    '\tsendData(h, payload) {\n\t\tif (this.#down) return;\n' +
+    '\t\tif (this.#sendParts) this.#sendParts(h, payload);\n\t\telse this.#send(encodeVsockPacket(h, payload));\n\t}\n',
+);
+once(
+  '\tlog;\n\t#send;\n\t#conns = /* @__PURE__ */ new Map();',
+  '\tlog;\n\t#send;\n\t#sendParts;\n\t#conns = /* @__PURE__ */ new Map();',
+);
+once(
+  '\t\tthis.#send = opts.send;\n\t\tthis.bufferSize =',
+  '\t\tthis.#send = opts.send;\n\t\tthis.#sendParts = opts.sendParts;\n\t\tthis.bufferSize =',
+);
+once(
+  '\t\tsend: (pkt) => kernelRef?.vsock.deliver(pkt),\n',
+  '\t\tsend: (pkt) => kernelRef?.vsock.deliver(pkt),\n\t\tsendParts: (h, payload) => kernelRef?.vsock.deliverParts(h, payload),\n',
+);
 fs.writeFileSync(core, s);
