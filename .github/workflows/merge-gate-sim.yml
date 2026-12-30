@@ -1,0 +1,26 @@
+name: MERGE-GATE-SIM
+# tools/merge-gate.mjs against a fake GitHub (tests/merge-gate-sim.mjs): 29 audit cases + regressions, no network, no merge.
+# It also prints the head it ran at, so the result can be matched to the PR's exact head.
+on:
+  pull_request:
+    paths: ['tools/merge-gate.mjs', 'tests/merge-gate-sim.mjs', '.github/workflows/merge-gate-sim.yml']
+  workflow_dispatch:
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: merge-gate-sim-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
+jobs:
+  sim:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with: { ref: '${{ github.event.pull_request.head.sha || github.sha }}' }
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: Head under test
+        run: echo "HEAD $(git rev-parse HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Simulation
+        run: |
+          set -o pipefail
+          timeout 300 node tests/merge-gate-sim.mjs | tee sim.log
+          sed -n '/=== SUMMARY ===/,$p' sim.log >> "$GITHUB_STEP_SUMMARY"

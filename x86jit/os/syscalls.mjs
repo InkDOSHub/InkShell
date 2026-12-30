@@ -2,11 +2,12 @@
 // Next: os/files.mjs for the file system; a host (remote.mjs in the page) can take calls over instead (m.host.syscall).
 // MIT, clean room: written from docs/X86-JIT-SPEC.md and the public Intel/AMD manuals.
 
-import { M64 } from '../cpu/consts.mjs?v=2';
-import { rflags } from '../cpu/flags.mjs?v=2';
-import { mget, mset } from '../cpu/interp.mjs?v=15';
-import { lin, page } from '../cpu/machine.mjs?v=3';
-import { fdSys } from './fdio.mjs?v=3';
+import { BASE, M64, STACK_SIZE, STACK_TOP, WIN_SIZE } from '../cpu/consts.mjs?v=3';
+import { rflags } from '../cpu/flags.mjs?v=3';
+import { mget, mset } from '../cpu/interp.mjs?v=22';
+import { lin, page } from '../cpu/machine.mjs?v=5';
+import { wineAlloc, wineFits, wineProtect, wineReserve, wineZero } from '../cpu/mem2.mjs?v=1';
+import { fdSys } from './fdio.mjs?v=10';
 import {
   cstr,
   devRead,
@@ -21,22 +22,70 @@ import {
   STDIO_STAT,
   truncate,
   writeStat,
-} from './files.mjs?v=4';
+} from './files.mjs?v=7';
 import { sigCheck, sigreturn } from './signals.mjs?v=6';
 import { sigSys } from './sigsys.mjs?v=1';
-import { threadSys } from './threads.mjs?v=14';
+import { threadSys } from './threads.mjs?v=21';
 
+// PROTON-P1: the mapped ranges, as Linux keeps them (m.maps: sorted, disjoint [lo, hi) pairs), so MAP_FIXED_NOREPLACE
+// fails with EEXIST on a used range instead of zeroing it, and an mmap without an address skips a fixed map. The
+// stack and the heap [brk0, brk) are always counted as used. Wine reserves its low area with NOREPLACE: before this it
+// got the whole window, wiping the program, its libraries and the stack, and then faulted at 0x0.
+export function mapHit(m, lo, hi) {
+  const w = m.mem2, // X86-WINE-MEM2: the stack is at the top of area H (cpu/mem2.mjs)
+    sLo = (w ? w.stackTop : STACK_TOP) - STACK_SIZE,
+    sHi = w ? w.end : BASE + BigInt(WIN_SIZE);
+  if (lo < sHi && hi > sLo) return [sLo, sHi];
+  if (m.brk0 !== undefined && lo < page(m.brk) && hi > m.brk0) return [m.brk0, page(m.brk)];
+  for (const r of m.maps || []) if (lo < r[1] && hi > r[0]) return r;
+  return null;
+}
+export function mapDel(m, lo, hi) {
+  if (!m.maps) return;
+  const out = [];
+  for (const [a, b] of m.maps) {
+    if (b <= lo || a >= hi) out.push([a, b]);
+    else {
+      if (a < lo) out.push([a, lo]);
+      if (b > hi) out.push([hi, b]);
+    }
+  }
+  m.maps = out;
+}
+export function mapAdd(m, lo, hi) {
+  mapDel(m, lo, hi);
+  const all = [...m.maps, [lo, hi]].sort((x, y) => (x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : 0)),
+    out = [];
+  for (const r of all) {
+    const t = out[out.length - 1];
+    if (t && r[0] <= t[1]) t[1] = r[1] > t[1] ? r[1] : t[1];
+    else out.push([r[0], r[1]]);
+  }
+  m.maps = out;
+}
 export function mmapAlloc(m, len) {
-  const at = (m.mmapTop - page(len)) & ~4095n;
+  const n = page(len);
+  if (m.mem2) {
+    // X86-WINE-MEM2: the highest free gap of area H, freed ranges included (cpu/mem2.mjs)
+    const at = wineAlloc(m, n);
+    if (at === null) return null;
+    if (at < m.mmapTop) m.mmapTop = at;
+    mapAdd(m, at, at + n);
+    return at;
+  }
+  let at = (m.mmapTop - n) & ~4095n;
+  // below the lowest mmap so far, as before (a freed range is not handed out again), skipping fixed maps in the way
+  for (let r; at > m.brk && (r = mapHit(m, at, at + n)); ) at = (r[0] - n) & ~4095n;
   if (at <= m.brk) return null; // a failed try uses no address space (glibc tries a 128 MB arena per thread first)
   m.mmapTop = at;
+  mapAdd(m, at, at + n);
   return at;
 }
 
 // one line on the program's stderr from x86jit itself (the threads deadlock message), through the usual write path
 export function sayErr(m, text) {
   const b = new TextEncoder().encode(text);
-  m.sayBuf = m.sayBuf || mmapAlloc(m, 4096n);
+  if (!m.sayBuf && (m.sayBuf = mmapAlloc(m, 4096n)) && m.mem2) wineZero(m, m.sayBuf, m.sayBuf + 4096n);
   if (!m.sayBuf) return;
   m.u8.set(b.subarray(0, 4096), lin(m.sayBuf));
   sysBody(m, 1, 2n, m.sayBuf, BigInt(Math.min(b.length, 4096)), 0n, () => 'ok', 2);
@@ -74,7 +123,14 @@ export function doSyscall(m) {
   return r;
 }
 const EINTR_U = BigInt.asUintN(64, -4n);
+// X86-SWEEP: an fd that dup made of stdio 0..2 (os/fdio.mjs dupFd) acts as that stream, except to close or dup it
 function sysBody(m, nr, a0, a1, a2, a3, ret, fd) {
+  const sd = m.fds.get(fd)?.std;
+  if (sd !== undefined && nr !== 3 && nr !== 32 && nr !== 33 && nr !== 292 && nr !== 72)
+    return sysBody1(m, nr, BigInt(sd), a1, a2, a3, ret, sd);
+  return sysBody1(m, nr, a0, a1, a2, a3, ret, fd);
+}
+function sysBody1(m, nr, a0, a1, a2, a3, ret, fd) {
   const q = m.q;
   const tr = threadSys(m, nr, [a0, a1, a2, a3, q[8], q[9]], (t) => sayErr(m, t)); // X86-THREADS
   if (tr !== undefined) return typeof tr === 'number' ? ret(tr) : tr;
@@ -113,7 +169,8 @@ function sysBody(m, nr, a0, a1, a2, a3, ret, fd) {
       const len = Number(a2),
         l = lin(a1);
       lin(a1 + a2);
-      if (fd >= 3) {
+      if (fd >= 3 || m.fds.has(fd)) {
+        // a file (also one dup2 put on 0..2)
         const f = m.fds.get(fd);
         if (!f || f.node.dir || !(f.flags & 3)) return ret(-E.EBADF);
         if (f.node.dev) return ret(len); // a device takes every byte (random: Linux mixes them into its pool)
@@ -135,6 +192,7 @@ function sysBody(m, nr, a0, a1, a2, a3, ret, fd) {
     }
     case 20: {
       // writev
+      if (!m.remote) return ret(writev(m, a0, a1, a2, fd));
       let n = 0;
       for (let i = 0n; i < a2; i++) {
         const base = mget(m, a1 + i * 16n, 8),
@@ -161,6 +219,46 @@ function sysBody(m, nr, a0, a1, a2, a3, ret, fd) {
     default:
       return sysBody2(m, nr, a0, a1, a2, a3, ret, fd);
   }
+}
+
+// X86-SWEEP: writev in run-node: each entry goes the way write goes (files, pipes, raw stdout bytes); a short write ends it
+function writev(m, a0, a1, a2, fd) {
+  let n = 0;
+  for (let i = 0n; i < a2; i++) {
+    const base = mget(m, a1 + i * 16n, 8),
+      len = mget(m, a1 + i * 16n + 8n, 8);
+    if (!len) continue; // an empty entry may hold a null pointer (musl's flush at exit)
+    let r = 0;
+    sysBody(m, 1, a0, base, len, 0n, (v) => ((r = Number(BigInt.asIntN(64, BigInt(v)))), 'ok'), fd);
+    if (r < 0) return n || r;
+    n += r;
+    if (r < Number(len)) break;
+  }
+  return n;
+}
+
+// stat, lstat, newfstatat: 0 or -errno
+function statPath(m, nr, a0, a1, a2, a3, fd) {
+  let st;
+  const path = cstr(m, nr === 262 ? a1 : a0);
+  if (nr === 262 && path === '' && Number(a3) & 0x1000) {
+    const f = m.fds.get(fd);
+    st = f ? nodeStat(f.node) : fd <= 2 ? STDIO_STAT : null;
+    if (!st) return -E.EBADF;
+  } else {
+    const abs = resolvePath(m, path, nr === 262 ? fd : -100),
+      nofollow = nr === 6 || (nr === 262 && Number(a3) & 0x100), // lstat, AT_SYMLINK_NOFOLLOW
+      ls = nofollow && !m.files.has(abs) && m.host.lstat ? m.host.lstat(abs) : null;
+    if (ls && (ls.mode & 0o170000) === 0o120000)
+      st = ls; // X86-SWEEP: the link itself (ls -l)
+    else {
+      const n = lookup(m, abs);
+      if (!n) return -E.ENOENT;
+      st = nodeStat(n);
+    }
+  }
+  writeStat(m, nr === 262 ? a2 : a1, st);
+  return 0;
 }
 
 function sysBody2(m, nr, a0, a1, a2, a3, ret, fd) {
@@ -196,25 +294,11 @@ function sysBody2(m, nr, a0, a1, a2, a3, ret, fd) {
     }
     case 4:
     case 6:
-    case 262: {
-      // stat, lstat, newfstatat
-      let st,
-        path = cstr(m, nr === 262 ? a1 : a0);
-      if (nr === 262 && path === '' && Number(a3) & 0x1000) {
-        const f = m.fds.get(fd);
-        st = fd <= 2 ? STDIO_STAT : f ? nodeStat(f.node) : null;
-        if (!st) return ret(-E.EBADF);
-      } else {
-        const n = lookup(m, resolvePath(m, path, nr === 262 ? fd : -100));
-        if (!n) return ret(-E.ENOENT);
-        st = nodeStat(n);
-      }
-      writeStat(m, nr === 262 ? a2 : a1, st);
-      return ret(0);
-    }
+    case 262: // stat, lstat, newfstatat
+      return ret(statPath(m, nr, a0, a1, a2, a3, fd));
     case 5: {
       const f = m.fds.get(fd);
-      const st = fd <= 2 ? STDIO_STAT : f ? nodeStat(f.node) : null;
+      const st = f ? nodeStat(f.node) : fd <= 2 ? STDIO_STAT : null;
       if (!st) return ret(-E.EBADF);
       writeStat(m, a1, st);
       return ret(0);
@@ -254,6 +338,7 @@ function sysBody2(m, nr, a0, a1, a2, a3, ret, fd) {
     case 75:
       return ret(0); // fsync, fdatasync
     case 72:
+      if (fd > 2 && !m.fds.has(fd)) return ret(-E.EBADF); // X86-SWEEP: bash asks F_GETFD whether an fd is open
       return ret(a1 === 1n || a1 === 3n ? (a1 === 3n ? (m.fds.get(fd) || {}).flags || 0 : 0) : 0); // fcntl
     default:
       return sysBody3(m, nr, a0, a1, a2, a3, ret, fd);
@@ -346,28 +431,48 @@ function sysBody3(m, nr, a0, a1, a2, a3, ret, fd) {
   }
 }
 
+// the link's text, or a negative errno: the program's path for its own exe (self, thread-self, pid 1000 as getpid says)
+function readlinkOf(m, path, dirfd) {
+  const exe = m.exe || '/prog';
+  if (/^\/proc\/(self|thread-self|1000)\/exe$/.test(path)) return exe;
+  if (!m.host || !m.host.readlink) return exe; // a host that cannot tell (the page asks the guest in remote.mjs first)
+  const abs = resolvePath(m, path, dirfd);
+  if (abs === '/proc/self') return '1000'; // not the host's own pid (run-node: node's), so realpath reaches the exe rule
+  if (abs === '/proc/thread-self') return '1000/task/1000';
+  if (abs === '/proc/1000' || abs === '/proc/1000/task' || abs === '/proc/1000/task/1000') return -22; // directories
+  if (m.files.has(abs)) return m.files.get(abs) ? -22 : -2; // in-memory files are never links: EINVAL; deleted: ENOENT
+  return m.host.readlink(abs);
+}
+
 function sysBody4(m, nr, a0, a1, a2, a3, ret, fd) {
   const q = m.q;
   switch (nr) {
-    case 89: {
-      const s = new TextEncoder().encode(m.exe || '/prog');
-      const n = Math.min(s.length, Number(a2));
-      m.u8.set(s.subarray(0, n), lin(a1));
-      return ret(n);
-    } // readlink
+    case 89:
     case 267: {
-      const s = new TextEncoder().encode(m.exe || '/prog');
-      const n = Math.min(s.length, Number(a3));
-      m.u8.set(s.subarray(0, n), lin(a2));
+      // readlink(at). PROTON-P1: it answered the program's own path for ANY path, so musl's realpath could not resolve
+      // /usr/bin/wine64 and Wine stopped ("cannot get path to ntdll.so"). Now: the program's path only for its own exe;
+      // other paths ask the host (run-node: the real file system), or keep the old answer on a host without readlink.
+      const at = nr === 89 ? -100 : fd,
+        path = cstr(m, nr === 89 ? a0 : a1),
+        buf = nr === 89 ? a1 : a2,
+        len = Number(nr === 89 ? a2 : a3);
+      const r = readlinkOf(m, path, at);
+      if (typeof r === 'number') return ret(r);
+      const b = new TextEncoder().encode(r),
+        n = Math.min(b.length, len);
+      m.u8.set(b.subarray(0, n), lin(buf));
       return ret(n);
-    } // readlinkat
+    }
     case 12: {
       // brk
       if (a0 === 0n || a0 < m.brk0) return ret(m.brk);
       if (a0 >= m.mmapTop) return ret(m.brk);
+      for (const r of m.maps || []) if (page(m.brk) < r[1] && page(a0) > r[0]) return ret(m.brk); // a map in the way
+      if (m.mem2 && !wineFits(m.brk0, page(a0))) return ret(m.brk); // X86-WINE-MEM2: past the end of its area
       const old = m.brk;
       m.brk = a0;
-      if (page(a0) > page(old)) {
+      if (page(a0) > page(old) && m.mem2) wineZero(m, page(old), page(a0));
+      else if (page(a0) > page(old)) {
         const l0 = lin(page(old)),
           l1 = lin(page(a0) - 1n) + 1;
         m.u8.fill(0, l0, l1);
@@ -375,7 +480,8 @@ function sysBody4(m, nr, a0, a1, a2, a3, ret, fd) {
       return ret(m.brk);
     }
     case 9: {
-      // mmap(addr, len, prot, flags, fd, off); MAP_FIXED(_NOREPLACE) = the address asked (the window is always there)
+      // mmap(addr, len, prot, flags, fd, off); MAP_FIXED = the address asked, replacing what is there; MAP_FIXED_NOREPLACE
+      // = the address asked if nothing is there, else EEXIST; an address outside the window = ENOMEM
       const len = a1,
         flags = Number(a3),
         mfd = Number(BigInt.asIntN(32, q[8] & 0xffffffffn)),
@@ -391,6 +497,9 @@ function sysBody4(m, nr, a0, a1, a2, a3, ret, fd) {
         } catch {
           return ret(-E.ENOMEM);
         }
+        if (m.mem2 && !wineFits(at, at + page(len))) return ret(-E.ENOMEM); // from one area into the other
+        if (!(flags & 0x10) && mapHit(m, at, at + page(len))) return ret(-17); // EEXIST
+        mapAdd(m, at, at + page(len));
         if (m.lo !== undefined && at < m.lo) m.lo = at; // a fixed map below the program: fork must copy it too
       } else {
         at = mmapAlloc(m, len);
@@ -398,7 +507,10 @@ function sysBody4(m, nr, a0, a1, a2, a3, ret, fd) {
       }
       const l = lin(at),
         n = Number(len);
-      m.u8.fill(0, l, l + Number(page(len)));
+      // X86-WINE-MEM2: an anonymous PROT_NONE map (a reserve) writes nothing; others zero only what is not clean
+      if (m.mem2 && !a2 && flags & 0x20) wineReserve(m, at, at + page(len));
+      else if (m.mem2) wineZero(m, at, at + page(len));
+      else m.u8.fill(0, l, l + Number(page(len)));
       if (!(flags & 0x20)) {
         if (m.mmapFile) {
           const r = m.mmapFile(m, mfd, off, n, at, Number(a2), flags);
@@ -420,9 +532,15 @@ function sysBody4b(m, nr, a0, a1, a2, a3, ret, fd) {
   const q = m.q;
   switch (nr) {
     case 11:
+      // munmap: the range is free again for a fixed map (the memory itself stays; mmapAlloc does not reuse it)
+      if (a0 & 4095n || a1 === 0n) return ret(-E.EINVAL);
+      mapDel(m, a0, a0 + page(a1));
+      return ret(0);
     case 10:
+      if (m.mem2 && !(a0 & 4095n)) wineProtect(m, a0, a0 + page(a1), a2); // X86-WINE-MEM2: zero a reserve made accessible
+      return ret(0); // mprotect
     case 28:
-      return ret(0); // munmap (leaked), mprotect, madvise
+      return ret(0); // madvise
     case 25:
       return ret(-E.ENOMEM); // mremap
     case 158: {
