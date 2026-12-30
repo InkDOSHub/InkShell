@@ -4,11 +4,10 @@
 
 import { BASE, M64, STACK_SIZE, STACK_TOP, WIN_SIZE } from '../cpu/consts.mjs?v=3';
 import { rflags } from '../cpu/flags.mjs?v=3';
-import { mget, mset } from '../cpu/interp.mjs?v=24';
+import { mget, mset } from '../cpu/interp.mjs?v=25';
 import { lin, page } from '../cpu/machine.mjs?v=5';
 import { wineAlloc, wineFits, wineProtect, wineReserve, wineZero } from '../cpu/mem2.mjs?v=2';
-import { fdSys } from './fdio.mjs?v=12';
-import { shmMap, shmUnmap } from './shm.mjs?v=1';
+import { fdSys } from './fdio.mjs?v=13';
 import {
   cstr,
   devRead,
@@ -24,9 +23,9 @@ import {
   truncate,
   writeStat,
 } from './files.mjs?v=7';
-import { sigCheck, sigreturn } from './signals.mjs?v=8';
-import { sigSys } from './sigsys.mjs?v=3';
-import { threadSys } from './threads.mjs?v=23';
+import { sigCheck, sigreturn } from './signals.mjs?v=9';
+import { sigSys } from './sigsys.mjs?v=4';
+import { threadSys } from './threads.mjs?v=24';
 
 // PROTON-P1: the mapped ranges, as Linux keeps them (m.maps: sorted, disjoint [lo, hi) pairs), so MAP_FIXED_NOREPLACE
 // fails with EEXIST on a used range instead of zeroing it, and an mmap without an address skips a fixed map. The
@@ -516,7 +515,9 @@ function sysBody4(m, nr, a0, a1, a2, a3, ret, fd) {
       // map of a file no process maps shared: the private copy below, as before
       if (m.shm) {
         const r =
-          (flags & 3) === 1 ? shmMap(m, at, len, Number(a2), flags, mfd, off) : (shmUnmap(m, at, at + page(len)), null);
+          (flags & 3) === 1
+            ? m.shm.ops.map(m, at, len, Number(a2), flags, mfd, off)
+            : (m.shm.ops.unmap(m, at, at + page(len)), null);
         if (typeof r === 'number') {
           if (r < 0) mapDel(m, at, at + page(len));
           return ret(r < 0 ? r : at);
@@ -546,7 +547,7 @@ function sysBody4b(m, nr, a0, a1, a2, a3, ret, fd) {
       // munmap: the range is free again for a fixed map (the memory itself stays; mmapAlloc does not reuse it)
       if (a0 & 4095n || a1 === 0n) return ret(-E.EINVAL);
       mapDel(m, a0, a0 + page(a1));
-      if (m.shm) shmUnmap(m, a0, a0 + page(a1)); // X86-BRIDGE-SHM
+      if (m.shm) m.shm.ops.unmap(m, a0, a0 + page(a1)); // X86-BRIDGE-SHM
       return ret(0);
     case 10:
       if (m.mem2 && !(a0 & 4095n)) wineProtect(m, a0, a0 + page(a1), a2); // X86-WINE-MEM2: zero a reserve made accessible

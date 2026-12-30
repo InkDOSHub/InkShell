@@ -7,9 +7,8 @@
 // over the same SharedArrayBuffer channel as inkwasi-worker.js (x86jit/remote.mjs), so its files and terminal are
 // the guest Linux's. Messages: 'up', 'call' (a call waits), { type: 'done', code }. X86-M5: fork posts { type: 'fork', s, pid }
 // (the used memory and CPU state, x86jit forkSnapshot); the page starts the child in another of these Workers ({ fork: s }).
-import { makeMachine, loadElf, elfInterp, run, restoreFork, resetCaches, wineLayout } from './x86jit/core.mjs?v=37';
-import { remoteBackend } from './x86jit/remote.mjs?v=32';
-import { shmAttach, shmExit, shmRestore } from './x86jit/os/shm.mjs?v=1';
+import { makeMachine, loadElf, elfInterp, run, restoreFork, resetCaches, wineLayout } from './x86jit/core.mjs?v=38';
+import { remoteBackend } from './x86jit/remote.mjs?v=33';
 
 const node =
   typeof process !== 'undefined' && !!(process.versions && process.versions.node) && typeof self === 'undefined';
@@ -76,6 +75,7 @@ function wineMem(mach, name) {
 const epoch = () => performance.timeOrigin + performance.now(),
   loaded = epoch(); // X86-FORK-POOL: this Worker's start + module load = loaded - performance.timeOrigin
 // X86-M5: a forked child: its machine from the parent's snapshot, run to its end
+let shm = null; // X86-BRIDGE-SHM: os/shm.mjs, loaded by the first message that brings the page's pool
 function runFork(m, sys, say, host, sigF) {
   let code = 134;
   // X86-FORK-POOL: where a fork's time goes (epoch ms), summed by the page (stats.fork)
@@ -91,14 +91,14 @@ function runFork(m, sys, say, host, sigF) {
     fp.mem = mach.u8.buffer.byteLength;
     const remote = remoteBackend(sys, m.base, m.size, host);
     remote.wine = !!mach.mem2; // X86-WINE-PAGE: a fork of a Wine-mode program stays in Wine mode (its execve too)
-    if (mach.mem2) shmRestore(mach, m.shm, m.fork.shm); // X86-BRIDGE-SHM: the parent's shared maps, the same objects
+    if (mach.mem2 && shm) shm.shmRestore(mach, m.shm, m.fork.shm); // X86-BRIDGE-SHM: the parent's shared maps, the same objects
     if (mach.mem2 && m.fork.syslog) mach.syslog = (s) => console.log(`x86 ${m.pid} ${s}`);
     mach.remote = remote;
     mach.mmapFile = remote.mmapFile;
     try {
       fp.jitMs = run(mach, { mode: 'jit', tlb: false }).jitMs;
     } finally {
-      shmExit(mach);
+      if (mach.shm) mach.shm.ops.exit(mach);
     }
     code = mach.exited ?? 134;
     wineMem(mach, mach.exe + ' (fork)');
@@ -167,7 +167,9 @@ function channel(m) {
   return { sys, done, sigF };
 }
 
-onMsg((m) => {
+onMsg(async (m) => {
+  // X86-BRIDGE-SHM: os/shm.mjs only once the page has a pool (a Wine-mode program ran): other programs never load it
+  if (m.shm && !shm) shm = await import('./x86jit/os/shm.mjs?v=2');
   const { sys, done, sigF } = channel(m);
   const say = (s) => {
     const b = new TextEncoder().encode(s + '\n');
@@ -212,7 +214,7 @@ onMsg((m) => {
     const remote = remoteBackend(sys, m.base, m.size, host);
     remote.wine = !!xm;
     // X86-BRIDGE-SHM: Wine mode shares MAP_SHARED maps with the other Wine-mode programs through the page's pool
-    if (xm) shmAttach(mach, m.shm);
+    if (xm && shm) shm.shmAttach(mach, m.shm);
     // X86-WINE-PAGE: X86_SYSLOG=1 (with X86_MEM=wine only) logs each system call to the browser console, to find a stop
     if (xm && envs.includes('X86_SYSLOG=1')) mach.syslog = (s) => console.log(`x86 ${m.pid} ${s}`);
     // D547 X86-RELPATH: readlink /proc/self/exe is absolute, as the kernel's (an execve of ./prog by an x86 program, too)
@@ -254,7 +256,7 @@ onMsg((m) => {
     try {
       run(mach, { mode: 'jit', tlb: false });
     } finally {
-      shmExit(mach);
+      if (mach.shm) mach.shm.ops.exit(mach);
     }
     code = mach.exited ?? 134;
     wineMem(mach, mach.exe);

@@ -4,7 +4,6 @@
 import { readFileSync, statSync, lstatSync, readdirSync, readlinkSync } from 'node:fs';
 import { makeMachine, loadElf, elfInterp, run, regsOf, resetCaches, exportFiles } from './core.mjs';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { shmAttach, shmNewPool } from './os/shm.mjs';
 const [prog, ...args] = process.argv.slice(2);
 const mode = process.env.MODE || 'jit',
   mem = process.env.MEM || 'flat';
@@ -90,7 +89,10 @@ if (process.env.X86_MEM && !mem2) throw new Error('X86_MEM: only "wine" is known
 const m = makeMachine(host, mem2);
 // X86-BRIDGE-SHM: X86_SHM=1 (with X86_MEM=wine) gives the machine a pool of its own, so MAP_SHARED maps go to it
 // (os/shm.mjs); one process only here (no fork in Node), for the JIT's slow path and its cost
-if (mem2 && process.env.X86_SHM === '1') shmAttach(m, shmNewPool());
+if (mem2 && process.env.X86_SHM === '1') {
+  const { shmAttach, shmNewPool } = await import('./os/shm.mjs');
+  shmAttach(m, shmNewPool());
+}
 m.exe = (await import('node:path')).resolve(prog);
 m.cwd = process.cwd();
 m.prof = !!process.env.PROF;

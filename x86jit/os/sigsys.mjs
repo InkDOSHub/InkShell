@@ -4,9 +4,9 @@
 // Waiting for a signal: with one thread the Worker sleeps on the page's flag (m.sigF[0], remote.mjs sigWait) while the stub
 // waits for its next call (a signal wakes it, inkwasi.c get()); with green threads the thread is parked (blockOn) and the
 // others run. MIT, clean room: from the Linux man pages (sigsuspend(2), pause(2), rt_sigtimedwait(2), tgkill(2)).
-import { mget, mset } from '../cpu/interp.mjs?v=24';
+import { mget, mset } from '../cpu/interp.mjs?v=25';
 import { lin } from '../cpu/machine.mjs?v=5';
-import { blockOn } from './threads.mjs?v=23';
+import { blockOn } from './threads.mjs?v=24';
 import {
   UNBLOCKABLE,
   gather,
@@ -20,7 +20,7 @@ import {
   sigprocmask,
   takePending,
   th,
-} from './signals.mjs?v=8';
+} from './signals.mjs?v=9';
 
 const bit = (s) => 1n << BigInt(s - 1);
 const sx = (v) => Number(BigInt.asIntN(64, v));

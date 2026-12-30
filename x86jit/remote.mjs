@@ -7,10 +7,9 @@
 // (a short read/write is legal; libc loops).
 //   m.remote = remoteBackend(sys, base, size, host)   with sys(nr, a, data, outLen) -> { r, out } (inkwasi-worker's sys1)
 //   host (X86-M5, optional): { forkOk() -> bool, fork(snapshot, pid) -> 0 or -errno } runs a forked child elsewhere
-import { lin, forkSnapshot } from './x86.mjs?v=33';
-import { infoOf, queue, sigConfig, th, UNBLOCKABLE } from './os/signals.mjs?v=8';
-import { blockOn } from './os/threads.mjs?v=23';
-import { shmExit, shGet, shPut, shmFlushFd } from './os/shm.mjs?v=1';
+import { lin, forkSnapshot } from './x86.mjs?v=34';
+import { infoOf, queue, sigConfig, th, UNBLOCKABLE } from './os/signals.mjs?v=9';
+import { blockOn } from './os/threads.mjs?v=24';
 
 const AT_FDCWD = -100,
   AGAIN = -1000, // the stub's "would block, ask again" (inkwasi.c), never an errno
@@ -60,7 +59,7 @@ export function remoteBackend(sys, base, size, host = {}) {
   // X86-BRIDGE-SHM: bytes in a shared map (Wine mode, os/shm.mjs) are the pool's
   const bytesAt = (m, p, n) => {
     if (!n) return new Uint8Array(0);
-    const sb = m.shm && shGet(m, p, n);
+    const sb = m.shm && m.shm.ops.get(m, p, n);
     if (sb) return sb;
     const l = lin(p);
     lin(p + BigInt(n - 1));
@@ -68,7 +67,7 @@ export function remoteBackend(sys, base, size, host = {}) {
   };
   const putAt = (m, p, b) => {
     if (!b || !b.length) return;
-    if (m.shm && shPut(m, p, b)) return;
+    if (m.shm && m.shm.ops.put(m, p, b)) return;
     const l = lin(p);
     lin(p + BigInt(b.length - 1));
     m.u8.set(b, l);
@@ -351,7 +350,7 @@ export function remoteBackend(sys, base, size, host = {}) {
         all.set(d);
         all.set(ptr, d.length);
         if (all.length > CH) return -7;
-        if (m.shm) shmExit(m); // X86-BRIDGE-SHM: written back while the kept descriptors exist (the maps go with the exec)
+        if (m.shm) m.shm.ops.exit(m); // X86-BRIDGE-SHM: written back while the kept descriptors exist (the maps go with the exec)
         const pa = base + d.length,
           r = call(59, [at[0], pa, pa + (av.length + 1) * 8], all).r;
         if (r === -5 || r === 0) {
@@ -734,7 +733,7 @@ export function remoteBackend(sys, base, size, host = {}) {
     }
     const r4 = spawnCall(m, nr, A);
     if (r4 !== undefined) return r4;
-    if (m.shm && (nr === 0 || nr === 17 || nr === 19)) shmFlushFd(m, fd); // X86-BRIDGE-SHM: the kernel answers what the maps hold
+    if (m.shm && (nr === 0 || nr === 17 || nr === 19)) m.shm.ops.flushFd(m, fd); // X86-BRIDGE-SHM: the kernel answers what the maps hold
     switch (nr) {
       case 0:
         return readInto(m, 0, fd, A[1], a[2], 0);
