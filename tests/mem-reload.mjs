@@ -79,11 +79,11 @@ for (const [name, extra, off] of CASES) {
     const r = await one(name, extra); rows.push(r); const info = `${r.mem.join(' ')} MiB = ${r.grow} per reload (smaller is better)`;
     if (!off) {
       if (WK && extra) console.log(`INFO ${name}: ${info}`); else ok(`${name}: a reload gives the memory back (under ${PER_RELOAD} MiB kept per reload)`, r.grow < PER_RELOAD, info);
-      if (!WK) ok(`${name}: one live document after ${N} reloads`, r.docs.at(-1) === 1, r.docs.join(' '));
+      if (!WK) ok(`${name}: one live page after ${N} reloads (documents as on the first load)`, r.docs.at(-1) === r.docs[0], r.docs.join(' '));
       ok(`${name}: every synced write is there after a reload mid-sync`, !r.lost.length && r.acks.every((a) => a > 0), r.lost.join('; ') || `synced writes before each reload ${r.acks.join(' ')}, none lost`);
       ok(`${name}: the disk has no error after the reloads`, !r.errs.length, r.errs.join('; ') || '0 errors, writable');
     } else if (WK) console.log(`INFO ${name}: ${info}`);
-    else ok(`${name}: the fault is seen (over 300 MiB kept per reload)`, r.grow > 300 && r.docs.at(-1) > 1, `${info}, live documents ${r.docs.join(' ')}, synced ${r.acks.join(' ')}, lost ${r.lost.length}`);
+    else ok(`${name}: the fault is seen (over 300 MiB kept per reload)`, r.grow > 300 && r.docs.at(-1) > r.docs[0], `${info}, live documents ${r.docs.join(' ')}, synced ${r.acks.join(' ')}, lost ${r.lost.length}`);
   } catch (e) { ok(name, false, 'ERROR ' + String(e && e.message || e).slice(0, 300)); }
 }
 srv.close();

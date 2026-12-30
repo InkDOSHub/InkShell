@@ -2,10 +2,11 @@
 // Next: cpu/interp.mjs calls sse(); jit/ops.mjs SIMD lists the packed ops the JIT does with wasm SIMD instead.
 // MIT, clean room: written from docs/X86-JIT-SPEC.md and the public Intel/AMD manuals.
 
-import { MASK, XMM } from './consts.mjs?v=2';
-import { setExpl } from './flags.mjs?v=2';
-import { iAddr, iRead, iWrite, mset, sx, xget, xset } from './interp.mjs?v=14';
-import { lin } from './machine.mjs?v=2';
+import { MASK, XMM } from './consts.mjs?v=3';
+import { setExpl } from './flags.mjs?v=3';
+import { iAddr, iRead, iWrite, mset, sx, xget, xset } from './interp.mjs?v=18';
+import { lin } from './machine.mjs?v=3';
+import { ssex } from './ssex.mjs?v=5';
 
 // SSE2 integer ops on 16-byte lanes.
 export function sse(m, I) {
@@ -225,7 +226,7 @@ function sse3(m, I) {
       return;
     }
     default:
-      throw new Error(`no interpreter for ${I.op} at 0x${I.rip.toString(16)}`);
+      return ssex(m, I);
   }
 }
 function fget(m, o, sz) {
