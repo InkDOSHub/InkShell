@@ -274,3 +274,96 @@ mem2, shm, sweep-fds, sse42-real, rep-bulk) all OK. No iPhone or iPad run.
 Left: WebKit's budget for Wine-mode memories (fewer or smaller memories per Wine process, e.g. area H sized per
 program, or why a busy Wine process costs ~560 MB in WebKit against ~150 MB in Chromium); Wine's speed (320 s against
 23 s natively); the `fault at 0x0` process; 32-bit Windows code.
+
+## Step 7: X86-WINE-WEBKIT (WebKit first: why Wine stops in container WebKit)
+
+Branch `claude/x86-wine-webkit-1798599630`, on #1072 (`claude/x86-sysroot-copy-1798488399`). Same run as step 6
+(`wine cmd /c echo hello-page`, `x86jit/tests/wine-page.mjs`, Wine 11.21 sysroot kept out of the repository), one
+browser test at a time in the container. Logs: `X86_MEMLOG=1` (Wine mode) prints each x86 process's wasm memory size at
+its start and end, and every mmap that answers ENOMEM; a sampler outside the browser read the WebKit web process's RSS
+and `/proc/PID/maps` count every 2 s.
+
+### Two limits of container WebKit (WPE 26.6), neither in Chromium
+
+| limit                                                                                                                                                                                          | evidence                                                                                                                                                                                                                                                                                                                                                                                                                 | effect on Wine                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **wasm memory space per page**: JavaScriptCore puts every wasm memory of the web process in one space; new memories fail with `RangeError: Out of memory` once their sizes add up to ~44-46 GB | probe page [container-WebKit]: 11 memories of 4 GB, 23 of 2 GB, 39 of 1 GB, 129 of 256 MB, then `Out of memory`; a 16 MB memory with a 4 GB maximum: 400 made (the size counts, not the maximum). 9 Workers that each made and dropped a 4 GB memory, then stayed idle: only 2 more 4 GB memories could be made; after `terminate()` of the 9, 4 more were made (an ended process's memory counts until its Worker goes) | each Wine-mode process had a 4 GB memory (area L 2 GB + area H 2047 MB). With ~7 Wine processes alive plus ended ones not yet collected, new fork children got `x86run: Out of memory` (4 in one run), one running process got the same `RangeError` from an allocation of unknown size (right after, 4,352 MB in 256 MB memories could still be made) and, in another run, the kernel host's own `get buffer` (then the page crashed) |
+| **`vm.max_map_count` = 65,530** (Linux default; the container's)                                                                                                                               | the web process's mappings reached 65,531 in every long Wine run; then `mprotect failed: Cannot allocate memory` (WebKit's log) and the page crashed, or the page stopped answering with RSS flat. `smaps`: tens of thousands of alternating 16 KB entries, live (`rd wr mr mw me nr`) and released (`... dd`, RSS 0), in JavaScriptCore heap regions; Chromium's renderer peaked at 5,853 mappings in the same run      | hit by both layouts, nudge on or off                                                                                                                                                                                                                                                                                                                                                                                                   |
+
+GC log (`JSC_logGC=1`, Wine x86 Worker, 272 MB memory): after a full collection the heap is ~565 MB with ~1 MB of
+objects visited, so the memory is counted about twice as live (step 6 and #1071 saw the same on the main thread); the
+heap grows to ~1.1 GB before the next collection.
+
+### kernel32.dll c0000135 (owner 28/12: "not proven caused by mmap OOM")
+
+- **Not caused by Wine's own `mmap() error Out of memory` lines.** The same lines (`map_fixed_area out of memory for
+  0x140000000`, `map_free_area couldn't map free area ... size 0x46000`) are in the Chromium runs that print
+  `hello-page`: they are addresses the Wine layout does not have (between and above its two areas), and Wine falls back.
+- **Caused by x86 processes that could not start** (proven both ways):
+  - in container Chromium, failing 4 Wine-mode fork children with the same `RangeError: Out of memory` from the 14th
+    Wine-mode machine on (local test hook, not committed; the 4 GB layout) gives WebKit's stop exactly: `wine: could not load
+    kernel32.dll, status c0000135`, C=53, 38 s, the same last 3 lines; without the hook the same code prints
+    `hello-page`;
+  - in container WebKit with the smaller memories below, no process is refused (`K=0`: no kernel32 line in any run) and,
+    with the mapping limit raised, `hello-page` prints.
+- Likely mechanism (c0000135 = DLL not found): wineboot's helper processes die, so the new prefix never gets its
+  `system32\kernel32.dll`. One container Chromium run at this branch's head shows the same stop without any refused
+  memory, after `run_wineboot boot event wait timed out` (wineboot slower than Wine's wait: 307 s run): a second way to
+  the same missing file, not an OOM.
+
+### Change: Wine-mode memory 4 GB -> 272 MB per process (page only)
+
+Measured first: each Wine process makes 10-67 MB accessible; in area L only KUSER_SHARED_DATA (0x7ffe0000) and, with
+the 4 GB layout, Wine's low heap at 0x10000-0x110000; in area H its program, libraries, stack and mmaps.
+
+|                                               | before                                    | after                                                                                                                                       |
+| --------------------------------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| area L                                        | guest 0x10000-0x80000000 (2 GB, identity) | top 16 MB (0x7f000000-0x80000000), or down to the image of a program that is not PIE (a static x86 ELF at 0x400000 gets the 2 GB of before) |
+| area H                                        | 2047 MB at 8 GB                           | 256 MB at 8 GB                                                                                                                              |
+| wasm memory per Wine process (lower = better) | 4,096 MB                                  | 272 MB (`X86_WINE_L=2047 X86_WINE_H=2047`: 4,096 MB as before)                                                                              |
+| Wine's low reserve (preloader)                | 0x10000-0x110000 reserved                 | not available (`preloader: Warning: failed to reserve range`); 64-bit Wine places that memory in area H                                     |
+
+`cpu/mem2.mjs` `wineLayout(hSize, pe, lSize)`: area L = `0x80000000 - lSize .. 0x80000000` at linear 0x10000, area H
+right after it; the JIT's area check uses the area's base as a constant (`jit/region.mjs`); a Wine-mode module's memory
+import asks at most the machine's pages. Off mode and the 4 GB Wine layout emit the same modules as before
+(region hashes [Node]: sum_mem 48e2a96a and 7zzs i 57353a01 off; sum_mem `X86_MEM=wine` 81a36b60 = base). `X86_WINE_H=64`
+is too small for Wine (area H full: `mmap ENOMEM`, then a JIT trap; C=53); 128 works.
+
+### Numbers
+
+[container-Chromium], `wine cmd /c echo hello-page` (time and RSS: lower = better; same session, alternating):
+
+|                                  | base (4 GB)            | this branch (272 MB)                                          |
+| -------------------------------- | ---------------------- | ------------------------------------------------------------- |
+| result                           | `hello-page` 3/3       | `hello-page` 5/6 (1 STOP: wineboot wait timed out, see above) |
+| time                             | 175, 231, 235 s        | 157, 191, 223, 272, 311 s; STOP at 307 s                      |
+| browser RSS peak over before, MB | +1,027, +1,079, +1,234 | +980 (STOP), +1,030, +1,047, +1,062, +1,227, +1,273           |
+| x86 processes at once            | 7                      | 7                                                             |
+
+Wine's time in container Chromium varies a lot between runs (step 6: 320-323 s); these runs show no difference beyond
+that noise and do not exclude a small one. Two of the branch's runs (223, 272 s) had `X86_MEMLOG=1` and `X86_WINE_L=16
+X86_WINE_H=256` set by hand, before they became the default.
+
+[container-WebKit], nudge off (default), `vm.max_map_count` 65,530 unless said:
+
+| run                                                              | result                                                                   | time  | browser RSS before -> peak, MB (lower = better) | x86 memories refused                                                            | most mappings              |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------ | ----- | ----------------------------------------------- | ------------------------------------------------------------------------------- | -------------------------- |
+| base (4 GB), `X86_GC_NUDGE=50`                                   | STOP `kernel32.dll c0000135`, C=53                                       | 44 s  | 3,388 -> 6,644 (+3,256)                         | 4 fork children (`new WebAssembly.Memory({ initial: 65536 })` in `restoreFork`) | not sampled                |
+| base (4 GB), `X86_GC_NUDGE=50`, 2 more runs                      | page crashed (once after the kernel host's `RangeError` in `get buffer`) | -     | container memory used ~8.5-10 GB at the end     | 1 running process, then the host                                                | not sampled                |
+| 4 GB layout, nudge off                                           | no end in 782 s, page stopped answering                                  | -     | 3,393 -> 8,990 (+5,597)                         | 0                                                                               | 65,531 from ~135 s on      |
+| **this branch**, nudge off                                       | page crashed at ~160 s (mapping limit)                                   | -     | 3,395 -> 8,147                                  | **0** (K=0: kernel32 loaded)                                                    | 65,531                     |
+| this branch, `X86_WINE_H=128`, `X86_GC_NUDGE=50`                 | page crashed                                                             | -     | 6,338 at the last sample                        | 0                                                                               | 51,349 (sampled every 2 s) |
+| this branch, `vm.max_map_count` raised to 1,048,576 (diagnostic) | **`hello-page`, C=0**                                                    | 225 s | 1,312 -> 9,221 (+7,909)                         | 0                                                                               | 103,895                    |
+| `X86_WINE_H=128`, limit raised (diagnostic)                      | **`hello-page`, C=0**                                                    | 246 s | 3,401 -> 7,715 (+4,314)                         | 0                                                                               | ~75,000                    |
+
+At most 7 x86 processes at once in every run. Memory of each x86 Worker (`X86_MEMLOG=1`): Wine mode before, initial
+65,536 pages = 4,096 MB, no maximum (current = initial); after, 4,353 pages = 272.06 MB; the shared pool (one per page)
+1 -> 1.44 MB current, maximum 256 MB. "RSS before" includes the sysroot unpack's garbage when it was not collected yet
+(#1072: 1.3 or 3.4 GB). The one process that stops with `fault at 0x0` in WebKit is the one step 6 saw in Chromium.
+
+The remaining stop in container WebKit is the mapping limit, a host setting (`vm.max_map_count`) that WebKit's heap
+reaches when GBs of JavaScript garbage are released; iPhone/iPad Safari have no such Linux setting and were not run.
+
+Left: the mapping count (fewer GBs of garbage per Wine process: the x86 Workers' heaps grow to ~2x their memory before
+collecting, the interpreter and syscalls make the garbage; or fewer Workers made and ended per Wine process); the
+`fault at 0x0` process; 32-bit Windows code; Wine's speed.
