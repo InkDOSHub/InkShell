@@ -4,7 +4,7 @@
 // MIT, clean room: written from docs/X86-JIT-SPEC.md and the public Intel/AMD manuals.
 
 import { K_EXPL } from '../cpu/consts.mjs?v=3';
-import { SSEX_SIMD } from './ops.mjs?v=4';
+import { SSEX_SIMD } from './ops.mjs?v=5';
 import { OP } from './wasm.mjs?v=1';
 
 const LF = { fk: 17, fr: 20 }; // jit/region.mjs: lazy flag kind and result locals

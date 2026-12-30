@@ -125,6 +125,11 @@ export const SSEX_SIMD = {
 const SSEX_JIT = (op) => PCMPSTR.has(op) || op === 'pshufb' || op === 'palignr' || SSEX_SIMD[op] !== undefined;
 export function jitable(I) {
   if (NOJIT.has(I.op) || NOJIT.has(I.sop)) return false;
+  // X86-JIT-MOVSMUL (jit/region.mjs emitOps12, emitMovs): movs/rep movs, one-operand mul/imul and cdqe/cwde/cqo/cdq of
+  // 32 and 64 bits; the 8/16-bit forms (al/ax results) stay in the interpreter
+  if (I.op === 'movs') return !m1Only;
+  if (I.op === 'mul1' || I.op === 'imul1') return !m1Only && (I.w === 4 || I.w === 8) && plainOp(I.d);
+  if (I.op === 'cext' || I.op === 'cwdq') return !m1Only && (I.w === 4 || I.w === 8);
   if (I.op === 'ssex') return !m1Only && SSEX_JIT(I.sop) && I.d.k === 'x' && (I.s.k === 'x' || I.s.k === 'm');
   if (!JOPS.has(I.op) || I.pop) return false; // (string ops with rep are not in JOPS)
   if (m1Only && (!M1OPS.has(I.op) || (I.op === 'mov' ? I.w === 2 : I.w < 4))) return false;
@@ -139,6 +144,8 @@ export function jitable(I) {
   if (I.op === 'bsf' || I.op === 'bt') {
     if (I.w < 4) return false;
   }
-  if ((I.op === 'push' || I.op === 'pop') && (I.s || I.d).k !== 'r') return false;
+  if (I.op === 'pop' && I.d.k !== 'r') return false;
+  // X86-JIT-MOVSMUL: push of an immediate or of memory too (push 0x..., push qword ptr [...])
+  if (I.op === 'push' && I.s.k !== 'r' && (m1Only || (I.s.k !== 'i' && I.s.k !== 'm'))) return false;
   return plainOp(I.d) && plainOp(I.s);
 }

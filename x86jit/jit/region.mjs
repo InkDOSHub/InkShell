@@ -32,8 +32,8 @@ import { ENDS } from '../cpu/decode.mjs?v=11';
 import { getIns } from '../cpu/interp.mjs?v=25';
 import { lin } from '../cpu/machine.mjs?v=5';
 import { flagsFuncBody, tlbFuncBody } from './helpers.mjs?v=3';
-import { jitable, PCMPSTR, SIMD } from './ops.mjs?v=4';
-import { ssexEmitter } from './ssex.mjs?v=1';
+import { jitable, PCMPSTR, SIMD } from './ops.mjs?v=5';
+import { ssexEmitter } from './ssex.mjs?v=2';
 import { I32, I64, OP, section, sleb, str, uleb, vec } from './wasm.mjs?v=1';
 
 // ---------------------------------------------------------------- JIT
@@ -47,7 +47,21 @@ const LOOPS = !globalThis.process?.env?.NOLOOPS; // direct wasm loops for self-l
 const BLOCKC = !!globalThis.process?.env?.BLOCKC,
   BLOCKC_N = +(globalThis.process?.env?.BLOCKCN || 4); // block-local TLB page cache for bases used BLOCKC_N+ times
 const ZX = !globalThis.process?.env?.NOZX;
-const ZX_CLEAR = new Set(['push', 'pop', 'call', 'ret', 'callr', 'jmpr', 'syscall', 'shl', 'shr', 'sar', 'rol', 'ror']);
+const ZX_CLEAR = new Set([
+  'push',
+  'pop',
+  'call',
+  'ret',
+  'callr',
+  'jmpr',
+  'syscall',
+  'shl',
+  'shr',
+  'sar',
+  'rol',
+  'ror',
+  'movs',
+]);
 const INLINE_MAX = +(globalThis.process?.env?.INLINE ?? 8); // max callee length for call inlining (0 = off)
 const BUDGET = +(globalThis.process?.env?.BUDGET || 1 << 20);
 const TLBINL = +(globalThis.process?.env?.TLBINL ?? 2); // 0: tlbf helper; 1: full inline check; 2: inline aligned hit + helper
@@ -840,6 +854,8 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
           'sar',
           'imul2',
           'imul3',
+          'mul1',
+          'imul1',
           'shld',
           'shrd',
         ].includes(op)
@@ -1051,7 +1067,8 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
             }
             case 'push': {
               const v = t64();
-              g(RL(I.s.r));
+              if (I.s.k === 'r') g(RL(I.s.r));
+              else read(I.s, 8); // X86-JIT-MOVSMUL: push imm (sign-extended) / push mem (read before rsp moves)
               s(v);
               g(RL(4));
               i64(8);
@@ -1726,6 +1743,305 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
               if (ssexEmitter(e)(I, need[i])) known = { kind: K_EXPL, w: 8, direct: true };
               break;
             }
+            default:
+              emitOps12(I, w, i);
+          }
+        };
+        const emitMovs = (I, w) => {
+          // X86-JIT-MOVSMUL: movs / rep movs (DF is always 0: std is not decoded, as in cpu/interp.mjs stringOp). rep: rcx = 0
+          // does nothing; else elements are copied forward one at a time, rsi/rdi/rcx stepping as in the interpreter. Without
+          // the TLB, a range that lies inside one area of the window and does not overlap forward (rdi in (rsi, rsi + n))
+          // is one memory.copy (same bytes as the forward loop then); everything else takes the loop.
+          const SI = { k: 'm', base: 6, idx: -1, sc: 1, disp: 0n },
+            DI = { k: 'm', base: 7, idx: -1, sc: 1, disp: 0n };
+          const movsOne = (w) => {
+            const v = t64();
+            memOp(SI, w, 'ld');
+            s(v);
+            memOp(DI, w, 'st', v);
+            for (const r of [6, 7]) {
+              g(RL(r));
+              i64(w);
+              c.push(OP.i64add);
+              s(RL(r));
+            }
+          };
+          // window offset of [A, A + n) in one area (i32 on the stack), or -1: OK local set to 0
+          const rangeWin = (A, n, ok) => {
+            // the windows of wineLinear: with a shared map (X86-BRIDGE-SHM) only its fast windows, the rest takes the loop
+            const lay = m.mem2,
+              shm = !!(lay && m.shm && m.shm.maps.length),
+              fL = lay && (shm ? lay.fastL : lay.lEnd),
+              fH = lay && (shm ? lay.fastH : lay.hBase);
+            const areas = lay
+              ? [
+                  [BASE, fL - BASE - 16n, 0],
+                  [fH, lay.end - fH - 16n, lay.hDelta + Number(fH - lay.hBase)],
+                ]
+              : [[BASE, BigInt(WIN_SIZE - 16), 0]];
+            const t = t64(),
+              r = t32();
+            i32(-1);
+            s(r);
+            for (const [base, lim, delta] of areas) {
+              // off = A - base; inside when off <= lim and n <= lim - off
+              g(A);
+              i64(base);
+              c.push(OP.i64sub);
+              s(t);
+              g(t);
+              i64(lim);
+              c.push(OP.i64leu);
+              i64(lim);
+              g(t);
+              c.push(OP.i64sub);
+              g(n);
+              c.push(OP.i64geu, OP.i32and, OP.if, 0x40);
+              g(t);
+              c.push(OP.wrap);
+              i32((WIN + Number(delta)) | 0); // wraps: area H lies above 2 GiB of the window
+              c.push(OP.i32add);
+              s(r);
+              c.push(OP.end);
+            }
+            g(r);
+            i32(-1);
+            c.push(OP.i32ne);
+            s(ok);
+            g(r);
+          };
+          const movsCode = (I, w) => {
+            if (!I.rep) return movsOne(w);
+            const sh = [0, 0, 1, 0, 2, 0, 0, 0, 3][w];
+            c.push(OP.block, 0x40);
+            g(RL(1));
+            c.push(OP.i64eqz, OP.br_if, 0);
+            if (!tlbMode) {
+              const n = t64(),
+                ok = t32(),
+                okS = t32(),
+                dw = t32(),
+                sw = t32();
+              // n = rcx * w bytes, only when rcx is small (no overflow; the window is far smaller)
+              g(RL(1));
+              i64(1 << 30);
+              c.push(OP.i64ltu, OP.if, 0x40);
+              g(RL(1));
+              i64(sh);
+              c.push(OP.i64shl);
+              s(n);
+              rangeWin(RL(6), n, okS);
+              s(sw);
+              rangeWin(RL(7), n, ok);
+              s(dw);
+              // and not a forward overlap: rdi - rsi in (0, n) (unsigned) keeps the element loop
+              g(ok);
+              g(okS);
+              c.push(OP.i32and);
+              g(RL(7));
+              g(RL(6));
+              c.push(OP.i64sub);
+              i64(1);
+              c.push(OP.i64sub);
+              g(n);
+              i64(1);
+              c.push(OP.i64sub);
+              c.push(OP.i64geu, OP.i32and, OP.if, 0x40);
+              g(dw);
+              g(sw);
+              g(n);
+              c.push(OP.wrap, 0xfc, 10, 0, 0); // memory.copy
+              for (const r of [6, 7]) {
+                g(RL(r));
+                g(n);
+                c.push(OP.i64add);
+                s(RL(r));
+              }
+              i64(0);
+              s(RL(1));
+              c.push(OP.br, 2, OP.end, OP.end);
+            }
+            c.push(OP.loop, 0x40);
+            movsOne(w);
+            g(RL(1));
+            i64(1);
+            c.push(OP.i64sub);
+            s(RL(1));
+            g(RL(1));
+            c.push(OP.i64eqz, OP.i32eqz, OP.br_if, 0, OP.end, OP.end);
+          };
+          movsCode(I, w);
+        };
+        const mulHi64 = (sg, a, b, lo, hi) => {
+          // 64 x 64 -> 128 bits without a helper call (no new import, so other modules keep their bytes): lo = a * b,
+          // hi from the 32-bit halves; mul compares hi with 0, imul with the sign of lo (pushed for the caller's i64ne)
+          // 64 x 64 -> 128 from 32-bit halves: hi = a1*b1 + (a0*b1 >> 32) + (a1*b0 >> 32) + carry of the middle
+          const a0 = t64(),
+            a1 = t64(),
+            b0 = t64(),
+            b1 = t64(),
+            p1 = t64(),
+            p2 = t64(),
+            mid = t64();
+          const half = (x, lo0, hi0) => {
+            g(x);
+            i64(0xffffffff);
+            c.push(OP.i64and);
+            s(lo0);
+            g(x);
+            i64(32);
+            c.push(OP.i64shru);
+            s(hi0);
+          };
+          half(a, a0, a1);
+          half(b, b0, b1);
+          g(a0);
+          g(b1);
+          c.push(OP.i64mul);
+          s(p1);
+          g(a1);
+          g(b0);
+          c.push(OP.i64mul);
+          s(p2);
+          g(a0);
+          g(b0);
+          c.push(OP.i64mul);
+          i64(32);
+          c.push(OP.i64shru);
+          g(p1);
+          i64(0xffffffff);
+          c.push(OP.i64and, OP.i64add);
+          g(p2);
+          i64(0xffffffff);
+          c.push(OP.i64and, OP.i64add);
+          s(mid);
+          g(a1);
+          g(b1);
+          c.push(OP.i64mul);
+          g(p1);
+          i64(32);
+          c.push(OP.i64shru, OP.i64add);
+          g(p2);
+          i64(32);
+          c.push(OP.i64shru, OP.i64add);
+          g(mid);
+          i64(32);
+          c.push(OP.i64shru, OP.i64add);
+          s(hi);
+          if (sg) {
+            // signed high half = unsigned - (a < 0 ? b : 0) - (b < 0 ? a : 0)
+            g(hi);
+            g(a);
+            i64(63);
+            c.push(OP.i64shrs);
+            g(b);
+            c.push(OP.i64and, OP.i64sub);
+            g(b);
+            i64(63);
+            c.push(OP.i64shrs);
+            g(a);
+            c.push(OP.i64and, OP.i64sub);
+            s(hi);
+          }
+          g(a);
+          g(b);
+          c.push(OP.i64mul);
+          s(lo);
+          g(hi);
+          if (sg) {
+            g(lo);
+            i64(63);
+            c.push(OP.i64shrs);
+          } else i64(0);
+        };
+        const emitMul1 = (I, w, i) => {
+          const sg = I.op === 'imul1',
+            a = t64(),
+            b = t64(),
+            lo = t64(),
+            hi = t64(),
+            ov = t64();
+          read(I.d, w);
+          s(b);
+          g(RL(0));
+          s(a);
+          if (w === 4) {
+            const p = t64();
+            g(a);
+            if (sg) c.push(OP.ext32s);
+            else {
+              i64(0xffffffff);
+              c.push(OP.i64and);
+            }
+            g(b); // read() of 4 bytes is zero-extended
+            if (sg) c.push(OP.ext32s);
+            c.push(OP.i64mul);
+            s(p);
+            g(p);
+            i64(0xffffffff);
+            c.push(OP.i64and);
+            s(lo);
+            g(p);
+            i64(32);
+            c.push(OP.i64shru);
+            i64(0xffffffff);
+            c.push(OP.i64and);
+            s(hi);
+            // overflow: mul = high half not 0; imul = the product is not the sign extension of the low half
+            if (sg) {
+              g(lo);
+              c.push(OP.ext32s);
+              g(p);
+            } else {
+              g(hi);
+              i64(0);
+            }
+          } else mulHi64(sg, a, b, lo, hi);
+          c.push(OP.i64ne, OP.extu);
+          s(ov);
+          write({ k: 'r', r: 0 }, w, lo, w === 4);
+          write({ k: 'r', r: 2 }, w, hi, w === 4);
+          if (need[i]) {
+            // K_MUL as imul2: fc = overflow (CF = OF), fr = low half (SF ZF PF from it, as cpu/interp.mjs)
+            g(ov);
+            s(LF.fc);
+            i32(K_MUL * 16 + w);
+            s(LF.fk);
+            i64(0);
+            s(LF.fa);
+            i64(0);
+            s(LF.fb);
+            g(lo);
+            s(LF.fr);
+            known = { kind: K_EXPL, w };
+          }
+        };
+        const emitOps12 = (I, w, i) => {
+          // X86-JIT-MOVSMUL: one-operand mul/imul (32/64 bits), cdqe/cwde/cqo/cdq and movs/rep movs, which kept the blocks
+          // that start with them in the interpreter (wineserver: 56% of its interpreted blocks; cpu/interp.mjs is the reference)
+          switch (I.op) {
+            case 'mul1':
+            case 'imul1':
+              emitMul1(I, w, i);
+              break;
+            case 'cext':
+            case 'cwdq': {
+              // cdqe (w 8) / cwde (w 4): rax = sign extension of its low half; cqo / cdq: rdx = sign of rax
+              const v = t64();
+              g(RL(0));
+              if (I.op === 'cext') c.push(w === 8 ? OP.ext32s : OP.ext16s);
+              else {
+                if (w === 4) c.push(OP.ext32s);
+                i64(63);
+                c.push(OP.i64shrs);
+              }
+              s(v);
+              write({ k: 'r', r: I.op === 'cext' ? 0 : 2 }, w, v);
+              break;
+            }
+            case 'movs':
+              emitMovs(I, w);
+              break;
             default:
               throw new Error('jit op ' + I.op);
           }
