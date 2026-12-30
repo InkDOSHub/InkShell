@@ -1847,18 +1847,19 @@ function wineLinear(E, w, acc) {
   const shm = !!(m.shm && m.shm.maps.length),
     fL = shm ? lay.fastL : lay.lEnd,
     fH = shm ? lay.fastH : lay.hBase;
-  const t = t64();
-  i64(BASE);
+  const t = t64(),
+    lb = lay.lBase; // X86-WINE-WEBKIT: area L's first guest address (linear WIN); BASE unless X86_WINE_L shrinks it
+  i64(lb);
   c.push(OP.i64sub);
   s(t);
   g(t);
-  i64(fL - BASE - 16n);
+  i64(fL - lb - 16n);
   c.push(OP.i64ltu, OP.if, I32);
   g(t);
   c.push(OP.wrap);
   c.push(OP.else);
   g(t);
-  i64(fH - BASE);
+  i64(fH - lb);
   c.push(OP.i64sub);
   s(t);
   g(t);
@@ -1919,7 +1920,7 @@ function shmSlow(E, w, acc, t, fH) {
     c.push(OP.call, 0, OP.br, 1, OP.end);
   }
   g(t);
-  i64(BASE);
+  i64(lay.lBase);
   c.push(OP.i64sub);
   s(t);
   g(t);
@@ -1928,7 +1929,7 @@ function shmSlow(E, w, acc, t, fH) {
   g(t);
   c.push(OP.wrap, OP.else);
   g(t);
-  i64(lay.hBase - BASE);
+  i64(lay.hBase - lay.lBase);
   c.push(OP.i64sub);
   s(t);
   g(t);
@@ -1990,7 +1991,9 @@ function finishRegion(m, c, temps64, temps32, tempsV, pending, index, starts, RU
         0,
         ...(() => {
           const o = [];
-          uleb(o, (WIN + WIN_SIZE) >> 16);
+          // X86-WINE-WEBKIT: a Wine-mode memory can be smaller than the flat window (X86_WINE_L/H); the flat modules keep
+          // their bytes
+          uleb(o, Math.min(m.mem2 ? m.mem2.pages : 1e9, (WIN + WIN_SIZE) >> 16));
           return o;
         })(),
       ],

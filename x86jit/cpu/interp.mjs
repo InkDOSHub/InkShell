@@ -23,7 +23,7 @@ import { lin } from './machine.mjs?v=5';
 import { sse } from './sse.mjs?v=19';
 import { fpstate } from './fpstate.mjs?v=17';
 import { x87 } from './x87.mjs?v=16';
-import { doSyscall } from '../os/syscalls.mjs?v=19';
+import { doSyscall } from '../os/syscalls.mjs?v=20';
 import { shGet, shHits, shPut } from '../os/shm.mjs?v=3';
 
 // ---------------------------------------------------------------- interpreter
