@@ -5,7 +5,7 @@
 // x86 Worker runs again. The page and every Worker are stamped from outside (Playwright init script and worker.evaluate:
 // message arrivals and postMessage calls, epoch microseconds); ?wasiprof=1 adds the host's own per call counters
 // (serve: wake, copy in, guest round trip, copy out) and the x86 Worker's (x86-worker.js m.prof: reply -> running).
-// The guest program is x86jit/tests/bin/procipc-x86 (callcost N: getppid stays in x86jit, fcntl(F_GETFD) is forwarded;
+// The guest program is x86jit/tests/bin/procipc-x86 (callcost N: getpid (getppid before #1063) stays in x86jit, fcntl(F_GETFD) is forwarded;
 // sockcost N: pipe and socketpair round trips). Off/on pairs: X86_BRIDGE (empty = the normal path) is passed to x86run.
 //   usage (repository root): [BROWSER=chromium|webkit] [N=2000] [MODES=,fast] [ROUNDS=2] [PROGS='label::cmd::md5;;...']
 //     [UKWORKER=1: the kernel in a Worker, as on Safari with its OPFS disk] [RELAY=wss://... SETUP='x86setup python3']
@@ -341,7 +341,7 @@ for (let round = 0; round < ROUNDS; round++)
       'callcost',
       mode,
       `x86run /tmp/procipc-x86 callcost ${N}`,
-      /CALLCOST n=\d+ getppid (\d+) ns fcntl (\d+) ns/,
+      /CALLCOST n=\d+ getp?pid (\d+) ns fcntl (\d+) ns/, // getpid since X86-BRIDGE-SIG (#1063)
     );
     await runOne(
       'sockcost',
