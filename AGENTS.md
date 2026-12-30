@@ -69,6 +69,11 @@ Owner 28/12, also standing:
   quote is recorded on the PR before the merge. Anything doubtful still goes to the owner.
 - WebKit is the priority (owner 30/12): a change that helps Chromium but makes WebKit worse is not merged. Every
   no-slowdown check shows WebKit per measure (quiet machine, alternating rounds, 6 or more), equal or better.
+- Proton path (owner 30/12, after the iPhone test where Alpine's aarch64 Wine 11 ran `wine cmd /c echo ola`: 5.26 s
+  first, 1.42 s second): "a etapa mais sensível podemos deixar nesse ponte de emulação e de resto que for mais direto, vale
+  muito a pena colocar em modo nativo de webassembly". So: only the game's x86 code is emulated (FEX or x86jit as Wine's
+  emulator DLL); everything else (Wine's own parts, DXVK/VKD3D, graphics) goes as direct WebAssembly where measured worth it,
+  heaviest part first, each step measured against the aarch64 build it replaces.
 - Before testing any new hypothesis, search the manager's records for earlier work on it (`docs/history/`, `git log`,
   ROADMAP, LIMITS, COMPARE, STATE, open and closed PRs) and build on it; list in the report what was already tried and
   why the new attempt differs. Owner 30/12, after the forced GC nudge was tested a second time.
