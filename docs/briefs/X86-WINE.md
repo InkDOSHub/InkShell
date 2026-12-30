@@ -34,7 +34,7 @@ the run and harmless.
 
 With `X86_MEM=wine` [Node]: past stop 4 and the KUSER_SHARED_DATA map at 0x7ffe0000, then
 `wine: '/tmp' is not owned by you` (x86jit's uid 1000 vs root's /tmp; a prefix owned by uid 1000 passes it), then
-`wine: could not exec wineserver` (run-node has no `clone(CLONE_VFORK)`/exec). Details: X86-MEM-DESIGN section 9.
+`wine: could not exec wineserver` (run-node has no `clone(CLONE_VFORK)`/exec). Details: X86-MEM-DESIGN section 10.
 
 ## After stop 4 (local probe, not committed)
 

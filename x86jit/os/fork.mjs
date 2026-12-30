@@ -2,9 +2,9 @@
 // Next: x86-worker.js starts the child in another Worker; os/syscalls.mjs answers fork/clone through the host.
 // MIT, clean room: written from docs/X86-JIT-SPEC.md and the public Intel/AMD manuals.
 
-import { BASE, STACK_SIZE, STACK_TOP, WIN, WIN_SIZE } from '../cpu/consts.mjs?v=2';
-import { lin, makeMachine } from '../cpu/machine.mjs?v=3';
-import { wineCopy, wineLayout } from '../cpu/mem2.mjs?v=1';
+import { BASE, STACK_SIZE, STACK_TOP, WIN, WIN_SIZE } from '../cpu/consts.mjs?v=3';
+import { lin, makeMachine } from '../cpu/machine.mjs?v=5';
+import { wineCopy, wineLayout } from '../cpu/mem2.mjs?v=2';
 
 // X86-M5: fork. The CPU state (bytes 0..WIN) and only the used parts of the window, as plain buffers that a
 // postMessage can transfer: [lo, brk) (the ELF images and the heap), [mmapTop, stack low) (mmaps) and the stack from
@@ -29,6 +29,9 @@ export function forkSnapshot(m) {
   }
   const cpu = m.u8.slice(0, WIN);
   const sigact = m.sigact; // X86-SIGCHLD: a child keeps its parent's handlers
+  // X86-BRIDGE-SIG: and the forking thread's mask; the child stub, a fork of the parent's, catches what the parent's did
+  const t = (m.threads && m.threads.cur) || m,
+    sig = { mask: t.sigmask || 0n, up: m.sigUp, cfg: m.sigCfg };
   return {
     cpu,
     parts,
@@ -40,6 +43,7 @@ export function forkSnapshot(m) {
     umask: m.umask,
     exe: m.exe,
     sigact,
+    sig,
   };
 }
 // X86-WINE-PAGE step 4: the Wine layout (cpu/mem2.mjs). Its maps are spread over two areas and Wine reserves ~2 GB
@@ -90,6 +94,7 @@ export function restoreFork(s, host = {}) {
     exe: s.exe,
     sigact: s.sigact,
   });
+  if (s.sig) Object.assign(m, { sigmask: s.sig.mask, sigUp: s.sig.up, sigCfg: s.sig.cfg });
   m.q[0] = 0n; // fork() returns 0 in the child
   const c = s.child || {};
   if (c.stack) m.q[4] = c.stack; // clone(flags, stack, ...): the child's stack

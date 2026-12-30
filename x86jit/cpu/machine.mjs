@@ -2,7 +2,7 @@
 // Next: cpu/elf.mjs loads a program into it; cpu/interp.mjs and jit/region.mjs run it.
 // MIT, clean room: written from docs/X86-JIT-SPEC.md and the public Intel/AMD manuals.
 
-import { BASE, M64, PROF_SIZE, STACK_SIZE, STACK_TOP, TLB, TLB_N, WIN, WIN_SIZE } from './consts.mjs?v=2';
+import { BASE, M64, PROF_SIZE, STACK_SIZE, STACK_TOP, TLB, TLB_N, WIN, WIN_SIZE } from './consts.mjs?v=3';
 
 // ---------------------------------------------------------------- machine
 // mem2: another layout (cpu/mem2.mjs WINE, run-node.mjs with X86_MEM=wine only); null = the flat window, as always.
@@ -26,6 +26,7 @@ export function makeMachine(host = {}, mem2 = null) {
     mmapTop: (mem2 ? mem2.stackTop : STACK_TOP) - STACK_SIZE,
     umask: 0o22n,
     ops: new Map(),
+    sigF: new Int32Array(2), // X86-BRIDGE-SIG: [0] the page says the stub caught a signal, [1] look at pending signals
   };
   if (mem2) {
     m.mem2 = mem2.state(); // no TLB: the Wine layout has no room for it (cpu/mem2.mjs)
