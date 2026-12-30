@@ -16,22 +16,25 @@ import {
   M64,
   MASK,
   XMM,
-} from './consts.mjs?v=2';
-import { decode } from './decode.mjs?v=7';
-import { cond, rflags, setExpl, setFlags, szp } from './flags.mjs?v=2';
-import { lin } from './machine.mjs?v=3';
-import { sse } from './sse.mjs?v=16';
-import { fpstate } from './fpstate.mjs?v=14';
-import { x87 } from './x87.mjs?v=13';
-import { doSyscall } from '../os/syscalls.mjs?v=16';
+} from './consts.mjs?v=3';
+import { decode } from './decode.mjs?v=10';
+import { cond, rflags, setExpl, setFlags, szp } from './flags.mjs?v=3';
+import { lin } from './machine.mjs?v=4';
+import { sse } from './sse.mjs?v=20';
+import { fpstate } from './fpstate.mjs?v=18';
+import { x87 } from './x87.mjs?v=17';
+import { doSyscall } from '../os/syscalls.mjs?v=20';
 
 // ---------------------------------------------------------------- interpreter
+// X86-RUNLOOP: keyed by Number(rip): guest code addresses are below 2^53 (exact), and a BigInt key cost ~0.25 us per
+// lookup (hashing; python3 start-up: ~0.5 s of 4 [Node]). A rip of 2^53 or more cannot decode (outside the window).
 const icache = new Map();
 export function getIns(m, rip) {
-  let i = icache.get(rip);
+  const k = Number(rip);
+  let i = icache.get(k);
   if (!i) {
     i = decode(m, rip);
-    icache.set(rip, i);
+    icache.set(k, i);
   }
   return i;
 }
@@ -39,12 +42,13 @@ export function resetCaches() {
   icache.clear();
 }
 
-export function iAddr(m, o) {
+// lea passes noSeg: an effective address never includes the fs/gs base (only memory accesses add it)
+export function iAddr(m, o, noSeg) {
   let a = o.disp;
   if (o.base >= 0) a += m.q[o.base];
   if (o.idx >= 0) a += m.q[o.idx] * BigInt(o.sc);
   if (o.a32) a = BigInt.asUintN(32, a);
-  if (o.seg) a += m.q[o.seg];
+  if (o.seg && !noSeg) a += m.q[o.seg];
   return BigInt.asUintN(64, a);
 }
 export const mget = (m, a, w) => {
@@ -167,7 +171,7 @@ function step(m, I) {
       iWrite(m, I.d, w, BigInt.asUintN(64, sx(iRead(m, I.s, I.sw), I.sw)));
       return;
     case 'lea':
-      iWrite(m, I.d, w, iAddr(m, I.s));
+      iWrite(m, I.d, w, iAddr(m, I.s, true));
       return;
     case 'add':
     case 'sub':
@@ -664,7 +668,11 @@ function cpuid(m) {
   } else if (leaf === 1) {
     a = 0x000006f6n;
     b = 0x00010800n;
-    c = 0n;
+    // SSE2 only by default: with v2, glibc picks its SSE4.2 string functions; the JIT compiles their pcmpistri
+    // (X86-V2-JIT), but strcmp/strncmp of long strings stay 5-27% slower than the SSE2 ones [Node], so the default
+    // stays (docs/briefs/X86-SWEEP.md, "v2 JIT"). X86_CPUID=v2 (Node only, for tests) offers what x86jit has of
+    // x86-64-v2: SSE3, SSSE3, CX16, SSE4.1, SSE4.2, POPCNT (LAHF is in 0x80000001). Never AVX, MOVBE, AES, PCLMUL.
+    c = globalThis.process?.env?.X86_CPUID === 'v2' ? 0x00982201n : 0n;
     d = 0x078bfbffn & ~(1n << 28n);
   } else if (leaf === 0x80000000) a = 0x80000001n;
   else if (leaf === 0x80000001) {

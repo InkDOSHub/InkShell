@@ -3,6 +3,21 @@
 CONTROLE: seguir (gerente: sessão Claude 01Sq8Xj1, 2026-12-16)
 BETA: 1.0 beta 1 is out. LAUNCH (owner 18/12): work now aims at the 1.0 launch, not the beta freeze: fixes plus function gains, measured first.
 
+## WebKit first (owner 29/12)
+When a choice must be made between WebKit (Safari, every iOS browser) and Chrome, WebKit wins, in performance and in the
+order of work. This does not allow breaking a function in Chrome.
+## Direction (owner 29/12)
+"Esquece a 1.0": x86 and Wine resume from their paused PRs (`docs/STATE.md` says where each one stopped). The 28/12 order
+(terminal audit, then P0/P1 fixes for 1.0) is set aside. WebKit first and every merge rule stay.
+
+- **JIT2-JUMPS: done.** `kwemu.edges=1 kwemu.seats=12` is on in the served engine since #896 (app 535, 23/12; patches
+  0007-0009). The owner's iPhone confirmed a gain on 29/12, with limits: one run per variant, on the trial kernel, which
+  lacks patch 0010 (chain) that the served kernel has; ms, smaller is better: sh loop 6422 -> 3791, spawn median
+  327 -> 274, spawn after the loop 289 -> 244. Open, not blocking: spawn after a long loop is 0-11% slower in CI WebKit
+  and 8-11% in container WebKit (`tests/jit-split/spawn/` on the #882 branch); the iPhone did not show it.
+- Parked by the owner 29/12, not resumed until asked: #859 (DISK-CHROME), NIGHTLY-7Z-JIT2, and #1056 (kept as a
+  research reference for Wine).
+
 ## Launch principles (owner 18/12)
 Every item is weighed against these, in this order. Every hypothesis is checked against the manager's records (this file,
 `docs/history/`, `git log` of main, `docs/LIMITS.md`, `docs/COMPARE.md`) and real numbers before any change, even when it costs

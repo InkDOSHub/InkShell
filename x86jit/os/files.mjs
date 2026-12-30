@@ -2,7 +2,7 @@
 // Next: os/syscalls.mjs uses it for open/read/write/stat/getdents; exportFiles hands the written files back to the host.
 // MIT, clean room: written from docs/X86-JIT-SPEC.md and the public Intel/AMD manuals.
 
-import { lin } from '../cpu/machine.mjs?v=3';
+import { lin } from '../cpu/machine.mjs?v=4';
 
 // ---------------------------------------------------------------- Linux syscalls
 // File access goes through m.host (Node: read-only host files). Unknown calls return -ENOSYS and are logged.
@@ -30,14 +30,14 @@ export function writeStat(m, a, st) {
   const dv = m.dv,
     ns = BigInt(st.mtimeNs || 0n);
   dv.setBigUint64(l + 8, BigInt(st.ino || 1), true);
-  dv.setBigUint64(l + 16, 1n, true);
+  dv.setBigUint64(l + 16, BigInt(st.nlink || 1), true);
   dv.setUint32(l + 24, st.mode, true);
   dv.setUint32(l + 28, st.uid || 0, true);
   dv.setUint32(l + 32, st.gid || 0, true);
   dv.setBigUint64(l + 40, BigInt(st.rdev || 0), true);
   dv.setBigUint64(l + 48, BigInt(st.size || 0), true);
   dv.setBigUint64(l + 56, 4096n, true);
-  dv.setBigUint64(l + 64, BigInt(Math.ceil((st.size || 0) / 512)), true);
+  dv.setBigUint64(l + 64, BigInt(st.blocks ?? Math.ceil((st.size || 0) / 512)), true); // a host file's own count
   const at = st.atimeNs !== undefined ? BigInt(st.atimeNs) : ns,
     ct = st.ctimeNs !== undefined ? BigInt(st.ctimeNs) : ns;
   for (const [off, t] of [
@@ -84,7 +84,9 @@ export function lookup(m, abs) {
   return node;
 }
 export function nodeStat(n) {
-  return { ...n.st, size: n.dir ? 4096 : n.size };
+  const st = { ...n.st, size: n.dir ? 4096 : n.size };
+  if (n.written) delete st.blocks; // the host's block count is for the host's bytes
+  return st;
 }
 export function newNode(m, dir, mode) {
   const t = BigInt(Date.now()) * 1000000n;
