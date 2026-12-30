@@ -76,8 +76,7 @@ export function run(
   // X86-RUNLOOP: with a watch every block start must come back here, so no chaining then
   const byId = [],
     ch = mode === 'jit' && chain && !watch ? makeChain(m) : null;
-  // cap: a merged region over it is dropped before it is installed (its blocks stay in the two smaller regions), so no
-  // merged function can reach the optimizer above the cap even when the size estimate below was low
+  // cap: a merged region over it is dropped before install (its blocks stay where they were): none reaches the optimizer
   const compile = (starts, cap = Infinity) => {
     const t0 = performance.now();
     const reg = compileRegion(m, starts, tlb, tlbCache);
