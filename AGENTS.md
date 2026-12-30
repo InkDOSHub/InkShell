@@ -67,6 +67,8 @@ Owner 28/12, also standing:
   automático se ficar comprovado a melhora". Under it the manager merges a PR without asking only when the gain is
   proven by the PR's own evidence, its gates are green at the exact head, nothing gets slower by default, and the
   quote is recorded on the PR before the merge. Anything doubtful still goes to the owner.
+- WebKit is the priority (owner 30/12): a change that helps Chromium but makes WebKit worse is not merged. Every
+  no-slowdown check shows WebKit per measure (quiet machine, alternating rounds, 6 or more), equal or better.
 - Before testing any new hypothesis, search the manager's records for earlier work on it (`docs/history/`, `git log`,
   ROADMAP, LIMITS, COMPARE, STATE, open and closed PRs) and build on it; list in the report what was already tried and
   why the new attempt differs. Owner 30/12, after the forced GC nudge was tested a second time.
