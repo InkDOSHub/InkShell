@@ -63,6 +63,13 @@ Owner 28/12, also standing:
 - Every test cancelled or skipped on a PR (for example by ci-only) is explained in the PR before the merge.
 - Anything published outside this repository (test pages, other sites, the Cloudflare copy) is checked at every address
   it is served from, and removed from all of them when the test ends.
+- Owner 30/12, verbatim: "Continue sem interrupções, seguindo o melhor caminho sem pedir, pode realizar o merge
+  automático se ficar comprovado a melhora". Under it the manager merges a PR without asking only when the gain is
+  proven by the PR's own evidence, its gates are green at the exact head, nothing gets slower by default, and the
+  quote is recorded on the PR before the merge. Anything doubtful still goes to the owner.
+- Before testing any new hypothesis, search the manager's records for earlier work on it (`docs/history/`, `git log`,
+  ROADMAP, LIMITS, COMPARE, STATE, open and closed PRs) and build on it; list in the report what was already tried and
+  why the new attempt differs. Owner 30/12, after the forced GC nudge was tested a second time.
 - After a usage-limit reset (alarm wake-up), first review what changed meanwhile: new PRs, branches and commits by
   other sessions, STATE, issue #694; build on their work instead of redoing it. Owner 28/12.
 - Reuse before rebuilding: never re-implement in a test runner (run-node) what the real Linux kernel (unkernel) already
