@@ -222,11 +222,60 @@ if (process.env.X86_BB && (!process.env.ONLY || process.env.ONLY === 'x86run')) 
 // (its child ended by SIGTERM: the status the parent's wait4 sees). Output lines are compared; for `timeout` only its exit
 // status (rc=143) and that it ends within 3 s: the shell's "Terminated" line does not come after the x86 timeout (a known
 // difference, docs/briefs/X86-BRIDGE-SIG.md), and it is printed, not hidden. `timeout` runs its x86 child through the stub
-// itself (what x86run ends in); the row "timeout via x86run" (the script) is printed but not gated: x86run is a script run by
-// the WebAssembly sh, whose `exec` is a spawn + wait, so a signal to that pid ends the script and the x86 program goes on as
-// an orphan (5 s here, the pipe open until then). Known gap, not of this item (docs/briefs/X86-BRIDGE-SIG.md).
-const sigReal = [];
+// itself; the x86run rows send the signal to the pid of x86run (timeout, kill $!). X86RUN-EXEC: x86run is the stub itself
+// (it was a script whose `exec` the WebAssembly sh ran as spawn + wait, so the signal ended the script and the x86 program
+// went on as an orphan); every row is gated, the kill rows with "LEFT" when a process of the program is still there.
+const sigReal = [],
+  startMs = [];
+let feOut = '',
+  feOk = true;
 if (process.env.X86_BB && (!process.env.ONLY || process.env.ONLY === 'x86run')) {
+  // X86RUN-EXEC: x86run's start, measured in the guest before the signal rows (a program they leave
+  // behind cannot slow it; no terminal round trip; /proc/uptime, busybox date has no %N):
+  // 20 x `x86run busybox true` in a row
+  for (let i = 0; i < 2; i++) {
+    const o = await sh(
+      'cd /tmp && a=$(cut -d" " -f1 /proc/uptime); for i in $(seq 20); do x86run /tmp/busybox true; done; ' +
+        'echo START=$(awk -v a=$a \'{ printf "%d", ($1 - a) * 1000 / 20 }\' /proc/uptime)',
+      120000,
+    );
+    startMs.push(+(o?.match(/START=(\d+)/)?.[1] ?? NaN));
+  }
+  console.log(`x86run start (x86run /tmp/busybox true, mean of 20, two sets): ${startMs.join(' ')} ms`);
+  // X86RUN-EXEC: x86run's own answers, as the script gave them (usage, --help, a name found through $PATH, a relative path,
+  // not found, no such file): output lines and exit codes
+  {
+    const o = await sh(
+      '(cd /tmp && x86run; echo rc=$?; x86run ""; echo rc=$?; x86run -h; echo rc=$?; x86run --help | wc -l; ' +
+        'PATH=/tmp:$PATH x86run busybox echo found; echo rc=$?; x86run ./busybox sh -c \'echo "$0"; exit 5\'; echo rc=$?; ' +
+        'x86run no-such-x86; echo rc=$?; x86run ./no-such-x86; echo rc=$?; x86run /tmp; echo rc=$?) 2>&1 | sed "s/^/FE /"',
+      120000,
+    );
+    feOut = [...(o || '').matchAll(/^FE (.*)$/gm)].map((x) => x[1].trim()).join(' / ');
+    const u = 'usage: x86run PROG [ARGS...]   (static x86-64 ELF, run on x86jit instead of qemu-x86_64)';
+    feOk =
+      feOut ===
+      [
+        u,
+        'rc=2',
+        u,
+        'rc=2',
+        u,
+        'rc=0',
+        '1',
+        'found',
+        'rc=0',
+        'sh',
+        'rc=5',
+        'x86run: no-such-x86: not found',
+        'rc=127',
+        'x86run: ./no-such-x86: no such file',
+        'rc=127',
+        'x86run: /tmp: no such file',
+        'rc=127',
+      ].join(' / ');
+    console.log(`x86run answers: ${feOk ? 'OK' : 'FAIL'} ${feOut}`);
+  }
   const cmds = [
     ['trap self', (B) => `${B} sh -c 'trap "echo GOT-USR1" USR1; kill -USR1 $$; echo after'`],
     [
@@ -240,6 +289,24 @@ if (process.env.X86_BB && (!process.env.ONLY || process.env.ONLY === 'x86run')) 
       (o) => o.replace(/^Terminated \/ /, ''),
     ],
     ['timeout via x86run', (B) => `${B} timeout 1 ${B} sleep 5; echo rc=$?`, (o) => o.replace(/^Terminated \/ /, '')],
+    // X86RUN-EXEC: a signal sent to the pid of x86run itself (the guest's own timeout and kill, as a user types them), and
+    // whether the program is still there after it ("sleep 5" in a process name: the orphan of the old x86run script)
+    ['timeout -s INT via x86run', (B) => `timeout -s INT 1 ${B} sleep 5; echo rc=$?`],
+    // (no INT row with `&`: a background job of a shell without job control starts with SIGINT ignored, natively too; the
+    // timeout -s INT row sends it instead)
+    ...['TERM', 'HUP', 'KILL'].map((s) => [
+      `kill -${s} $! (x86run &)`,
+      (B) =>
+        `${B} sleep 5 & p=$!; sleep 1; kill -${s} $p; wait $p; echo rc=$?; ` +
+        'pgrep -f "sleep 5" > /dev/null && echo LEFT || echo GONE',
+      (o) => o.replace(/^(Terminated|Hangup|Killed)[^/]* \/ /, ''),
+    ]),
+    [
+      'kill -USR1 $! caught (x86run &)',
+      (B) =>
+        `${B} sh -c 'trap "echo GOT-USR1; exit 4" USR1; while :; do sleep 0.2; done' & p=$!; sleep 1; kill -USR1 $p; ` +
+        'wait $p; echo rc=$?',
+    ],
   ];
   for (const [name, c, key = (o) => o] of cmds) {
     const row = [name];
@@ -249,12 +316,12 @@ if (process.env.X86_BB && (!process.env.ONLY || process.env.ONLY === 'x86run')) 
       const lines = [...(o || '').matchAll(/^SIG (.*)$/gm)].map((x) => x[1].trim()).filter((l) => !/END/.test(l));
       row.push(lines.join(' / ') || 'none', Date.now() - t0);
     }
-    row.push(key(row[1]) === key(row[3]) && row[1] !== 'none' && (!/timeout/.test(name) || row[4] < 3000));
+    row.push(key(row[1]) === key(row[3]) && row[1] !== 'none' && (!/timeout|kill/.test(name) || row[4] < 3000));
     sigReal.push(row);
     console.log(`signals ${name.padEnd(20)} native: ${row[1]} (${row[2]} ms) | x86run: ${row[3]} (${row[4]} ms)`);
   }
 }
-const sigRealOk = sigReal.every((r) => r[5] || r[0] === 'timeout via x86run');
+const sigRealOk = sigReal.every((r) => r[5]) && feOk;
 const realOk = real.length > 0 && real.every(([, l]) => l === real[0][1]) && /second-line/.test(real[0]?.[1] || '');
 // 4 GB wasm32 memories in Workers next to the booted guest: how many, and their RSS before/after touching 55 MB each
 const mem = [];
@@ -337,9 +404,10 @@ if (real.length)
 if (sigReal.length)
   console.log(
     `real program (busybox sh trap, timeout): ${sigRealOk ? 'OK' : 'FAIL'} ${sigReal.filter((r) => r[5]).length}/` +
-      `${sigReal.length} rows match native (output identical: ${sigReal.filter((r) => r[1] === r[3]).length}; ` +
-      `"timeout via x86run" not gated: known gap of the x86run script)`,
+      `${sigReal.length} rows match native (output identical: ${sigReal.filter((r) => r[1] === r[3]).length})`,
   );
+if (startMs.length) console.log(`x86run start ms (mean of 20, lower = better): ${startMs.join(' ')}`);
+if (feOut) console.log(`x86run answers (usage, $PATH, 127s): ${feOk ? 'OK' : 'FAIL'}`);
 if (cost.x86run) console.log(`x86run round trip ns: pipe ${cost.x86run[0]}, socketpair ${cost.x86run[1]}`);
 const gateBad = gate.filter((t) => !res[t]?.x86run?.ok);
 if (gate.length)
