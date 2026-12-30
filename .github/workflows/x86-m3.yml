@@ -3,6 +3,7 @@ name: X86-M3 x86run in the InkShell shell (Chromium + WebKit)
 # with qemu-x86_64 still the default. X86-M4a: dynamic ELFs (PT_INTERP, a library mmapped through the stub). Also the remote backend's quick Node check (fake stub) and the insn diff tests.
 # X86-ROOT-SETUP: x86setup installs the x86-64 sysroot (musl, libgcc, libstdc++, gcompat) and dynamic programs run from it.
 # X86-BRIDGE-UNIX: AF_UNIX sockets (socketpair, path, abstract, SCM_RIGHTS, a waiting thread) under x86run, x86jit/tests/procipc-page.mjs.
+# X86-BRIDGE-SIG: signals through the stub (handlers, SIGCHLD siginfo, tgkill, masks, async delivery, EINTR/SA_RESTART, real pid), same harness.
 # X86-7ZIP: 7-Zip's 7zzs (LGPL, fetched here at test time, never in the repository) i/a/x/t/b in the shell, b rating vs qemu.
 on:
   workflow_dispatch:
@@ -54,16 +55,16 @@ jobs:
         timeout-minutes: 25
         env: { BROWSER: "${{ matrix.browser }}", X86_BB: "${{ runner.temp }}/bb" }
         run: timeout 1400 xvfb-run -a node x86jit/m3-inkshell.mjs 2>&1 | tee m3.log; test "${PIPESTATUS[0]}" = 0
-      - name: AF_UNIX sockets and SCM_RIGHTS under x86run (X86-BRIDGE-UNIX; ${{ matrix.browser }})
+      - name: AF_UNIX sockets, SCM_RIGHTS and signals under x86run (X86-BRIDGE-UNIX, X86-BRIDGE-SIG; ${{ matrix.browser }})
         timeout-minutes: 25
-        # the X86-WINE-PAGE harness, x86run column only; the socket rows are gates, the rest are findings; plus busybox
-        # syslogd + logger over /dev/log against the guest's own busybox, and the round-trip cost
+        # the X86-WINE-PAGE harness, x86run column only; the socket and signal rows are gates, the rest are findings; plus
+        # busybox syslogd + logger over /dev/log and busybox sh trap / timeout against the guest's own busybox, and the round-trip cost
         env:
-          BROWSER: '${{ matrix.browser }}'
+          BROWSER: "${{ matrix.browser }}"
           ONLY: x86run
-          MEM4G: '0'
-          X86_BB: '${{ runner.temp }}/bb'
-          GATE: socketpair_stream,socketpair_dgram,socketpair_seqpacket,unix_bind_connect,unix_abstract,scm_rights,unix_thread_wait,unix_names_opts
+          MEM4G: "0"
+          X86_BB: "${{ runner.temp }}/bb"
+          GATE: socketpair_stream,socketpair_dgram,socketpair_seqpacket,unix_bind_connect,unix_abstract,scm_rights,unix_thread_wait,unix_names_opts,kill_handler,sigchld,kill_child,tgkill_thread,pid_real,default_action,sigmask_pending,async_compute,eintr_read,sa_restart_read,sigchld_siginfo,sigtimedwait
         run: timeout 1400 xvfb-run -a node x86jit/tests/procipc-page.mjs 2>&1 | tee unix.log; test "${PIPESTATUS[0]}" = 0
       - name: 7-Zip 7zzs 25.01 for X86-7ZIP (LGPL; release asset, checked by sha256, kept in the runner's temp)
         run: |

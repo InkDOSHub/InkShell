@@ -3,7 +3,8 @@
 //   procipc-x86            run every test in order (a hang stops the rest: prefer one test per run)
 //   procipc-x86 NAME...    run only these tests
 //   procipc-x86 list       print the test names
-//   procipc-x86 callcost N  ns per call: getppid (x86jit answers it alone) vs fcntl(0, F_GETFD) (goes to the kernel)
+//   procipc-x86 callcost N  ns per call: getpid (x86jit answers it alone; X86-BRIDGE-SIG: getppid now asks the kernel) vs
+//                          fcntl(0, F_GETFD) (goes to the kernel)
 //   procipc-x86 sockcost N  ns per round trip (write 1 byte + read it): pipe, then AF_UNIX socketpair (send/recv)
 //   procipc-x86 hold MB S  touch MB megabytes, print "HOLD ready", sleep S seconds (memory cost of a live process)
 // Each test prints "T name OK detail" or "T name FAIL detail". Deterministic; no timing in the OK/FAIL words.
@@ -330,6 +331,142 @@ static int t_tgkill(void) {
   return res("tgkill_thread", !e && got == SIGUSR1 && gotTid == thrTid, "pthread_kill=%d handler ran in target thread: %s", e,
              gotTid == thrTid ? "yes" : "no");
 }
+// X86-BRIDGE-SIG: the real pid, default actions, masks, async delivery, EINTR / SA_RESTART, siginfo, sigtimedwait
+static int t_pid(void) {
+  char b[32] = "";
+  readlink("/proc/self", b, sizeof b - 1); // the kernel's own pid for this process
+  int me = getpid(), k[2];
+  if (pipe(k)) FAILE("pid_real", "pipe");
+  pid_t p = fork();
+  if (p < 0) FAILE("pid_real", "fork");
+  if (p == 0) {
+    char c[32] = "";
+    readlink("/proc/self", c, sizeof c - 1);
+    int v[2] = {getppid(), getpid() == atoi(c)};
+    write(k[1], v, sizeof v);
+    _exit(0);
+  }
+  int v[2] = {0, 0}, st;
+  read(k[0], v, sizeof v);
+  waitpid(p, &st, 0);
+  return res("pid_real", me == atoi(b) && v[0] == me && v[1], "getpid %d /proc/self %s; child: getppid %d, getpid = /proc/self %s", me,
+             b, v[0], v[1] ? "yes" : "no");
+}
+static int t_default(void) {
+  int st1 = 0, st2 = 0;
+  pid_t p = fork();
+  if (p == 0) {
+    kill(getpid(), SIGUSR1); // no handler: the default action ends the process
+    _exit(0);
+  }
+  waitpid(p, &st1, 0);
+  p = fork();
+  if (p == 0) {
+    raise(SIGUSR2); // musl: tkill(own tid)
+    _exit(0);
+  }
+  waitpid(p, &st2, 0);
+  return res("default_action", WIFSIGNALED(st1) && WTERMSIG(st1) == SIGUSR1 && WIFSIGNALED(st2) && WTERMSIG(st2) == SIGUSR2,
+             "kill self: signal %d, raise: signal %d", WIFSIGNALED(st1) ? WTERMSIG(st1) : -1, WIFSIGNALED(st2) ? WTERMSIG(st2) : -1);
+}
+static int t_mask(void) {
+  struct sigaction sa = {.sa_sigaction = h_usr1, .sa_flags = SA_SIGINFO};
+  sigaction(SIGUSR1, &sa, 0);
+  sigset_t s, pend;
+  sigemptyset(&s);
+  sigaddset(&s, SIGUSR1);
+  sigprocmask(SIG_BLOCK, &s, 0);
+  got = 0;
+  kill(getpid(), SIGUSR1);
+  int held = got == 0;
+  sigpending(&pend);
+  int isp = sigismember(&pend, SIGUSR1);
+  sigprocmask(SIG_UNBLOCK, &s, 0);
+  int ran = got == SIGUSR1; // delivered before sigprocmask returned
+  return res("sigmask_pending", held && isp && ran, "held while blocked %s, sigpending %d, ran at unblock %s", held ? "yes" : "no",
+             isp, ran ? "yes" : "no");
+}
+static volatile sig_atomic_t alrm;
+static void h_alrm(int s) { alrm = s; }
+static int t_async(void) {
+  struct sigaction sa = {.sa_handler = h_alrm};
+  sigaction(SIGALRM, &sa, 0);
+  alrm = 0;
+  alarm(1);
+  volatile unsigned long i = 0; // no system call in the loop: only a delivery while computing stops it
+  while (!alrm && i < (1ul << 40)) i++;
+  return res("async_compute", alrm == SIGALRM, "SIGALRM (alarm 1 s) ran its handler inside a loop without system calls: %s",
+             alrm == SIGALRM ? "yes" : "no");
+}
+static int t_eintr(void) {
+  struct sigaction sa = {.sa_handler = h_alrm}; // no SA_RESTART
+  sigaction(SIGALRM, &sa, 0);
+  int k[2];
+  if (pipe(k)) FAILE("eintr_read", "pipe");
+  alrm = 0;
+  alarm(1);
+  char c;
+  errno = 0;
+  ssize_t n = read(k[0], &c, 1); // nobody writes
+  int e = errno;
+  close(k[0]), close(k[1]);
+  return res("eintr_read", n == -1 && e == EINTR && alrm == SIGALRM, "read = %d errno %d (EINTR %d), handler %s", (int)n, e, EINTR,
+             alrm ? "ran" : "no");
+}
+static int t_restart(void) {
+  struct sigaction sa = {.sa_handler = h_alrm, .sa_flags = SA_RESTART};
+  sigaction(SIGALRM, &sa, 0);
+  int k[2];
+  if (pipe(k)) FAILE("sa_restart_read", "pipe");
+  pid_t p = fork();
+  if (p == 0) {
+    usleep(2000000);
+    write(k[1], "x", 1);
+    _exit(0);
+  }
+  alrm = 0;
+  alarm(1);
+  char c = 0;
+  ssize_t n = read(k[0], &c, 1); // the handler runs at 1 s, the read goes on until the byte at 2 s
+  int st;
+  waitpid(p, &st, 0);
+  close(k[0]), close(k[1]);
+  return res("sa_restart_read", n == 1 && c == 'x' && alrm == SIGALRM, "read = %d '%c', handler %s", (int)n, c ? c : '?',
+             alrm ? "ran" : "no");
+}
+static volatile int ci_pid, ci_code, ci_status;
+static void h_chldi(int s, siginfo_t *i, void *u) {
+  (void)s, (void)u;
+  ci_pid = i->si_pid, ci_code = i->si_code, ci_status = i->si_status;
+}
+static int t_chldinfo(void) {
+  struct sigaction sa = {.sa_sigaction = h_chldi, .sa_flags = SA_SIGINFO};
+  sigaction(SIGCHLD, &sa, 0);
+  ci_pid = 0;
+  pid_t p = fork();
+  if (p == 0) _exit(5);
+  for (int i = 0; i < 300 && !ci_pid; i++) usleep(10000);
+  int st;
+  waitpid(p, &st, 0);
+  signal(SIGCHLD, SIG_DFL);
+  return res("sigchld_siginfo", ci_pid == p && ci_code == CLD_EXITED && ci_status == 5, "si_pid %s, si_code %d, si_status %d",
+             ci_pid == p ? "= child" : "wrong", ci_code, ci_status);
+}
+static int t_timedwait(void) {
+  sigset_t s;
+  sigemptyset(&s);
+  sigaddset(&s, SIGUSR2);
+  sigprocmask(SIG_BLOCK, &s, 0);
+  struct timespec ts = {0, 200000000};
+  siginfo_t in;
+  int none = sigtimedwait(&s, &in, &ts), e = errno; // nothing pending: EAGAIN after 200 ms
+  kill(getpid(), SIGUSR2);
+  ts.tv_sec = 5;
+  int r = sigtimedwait(&s, &in, &ts);
+  sigprocmask(SIG_UNBLOCK, &s, 0);
+  return res("sigtimedwait", none == -1 && e == EAGAIN && r == SIGUSR2 && in.si_pid == getpid(),
+             "empty: %d errno %d; after kill: %d, si_pid %s", none, e, r, in.si_pid == getpid() ? "= self" : "wrong");
+}
 static sigjmp_buf jb;
 static void h_segv(int s) { siglongjmp(jb, s); }
 static int t_segv(void) {
@@ -467,6 +604,14 @@ static struct {
   {"sigchld", t_sigchld},
   {"kill_child", t_kill_child},
   {"tgkill_thread", t_tgkill},
+  {"pid_real", t_pid},
+  {"default_action", t_default},
+  {"sigmask_pending", t_mask},
+  {"async_compute", t_async},
+  {"eintr_read", t_eintr},
+  {"sa_restart_read", t_restart},
+  {"sigchld_siginfo", t_chldinfo},
+  {"sigtimedwait", t_timedwait},
   {"sigsegv_handler", t_segv},
   {"mapshared_anon_fork", t_shared_anon},
   {"memfd_two_maps", t_memfd},
@@ -493,12 +638,12 @@ int main(int argc, char **argv) {
     int n = atoi(argv[2]);
     struct timespec a, b, c;
     clock_gettime(CLOCK_MONOTONIC, &a);
-    for (int i = 0; i < n; i++) syscall(SYS_getppid);
+    for (int i = 0; i < n; i++) syscall(SYS_getpid);
     clock_gettime(CLOCK_MONOTONIC, &b);
     for (int i = 0; i < n; i++) fcntl(0, F_GETFD);
     clock_gettime(CLOCK_MONOTONIC, &c);
     double l = (b.tv_sec - a.tv_sec) * 1e9 + (b.tv_nsec - a.tv_nsec), k = (c.tv_sec - b.tv_sec) * 1e9 + (c.tv_nsec - b.tv_nsec);
-    printf("CALLCOST n=%d getppid %.0f ns fcntl %.0f ns\n", n, l / n, k / n);
+    printf("CALLCOST n=%d getpid %.0f ns fcntl %.0f ns\n", n, l / n, k / n);
     return 0;
   }
   if (argc > 2 && !strcmp(argv[1], "sockcost")) {

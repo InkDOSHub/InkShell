@@ -29,6 +29,9 @@
  * [i64 r (0 or -errno)][x86-64 struct stat, 144 bytes]; the result is N. A stub without it answers ENOSYS (-38: the host stops asking).
  * nr 1001 (SPAWN-FAST) = a whole spawn in one call, see spawn(). nr 1002 (HELLO-PREFETCH) = a program's first questions in one call.
  * nr 1003 (OPEN-READ) = openat + fstat + the whole of a small regular file in one call (see the case).
+ * X86-BRIDGE-SIG: nr 1005-1007 (signals, see sigset()): once a host asked for them, a signal the stub catches is recorded
+ * (with its siginfo) and the stub tells the host with frame 7 SIGNAL (guest -> host, no payload): sent before the next REPLY, or
+ * at once while the stub waits for a call; a host that does not know it ignores it (inkwasi-link.js reads only type 5).
  * nr 231 (exit_group) ends this process; nr 59 (execve) answers only when it fails (the vsock socket is
  * close-on-exec: the host reads the close as success); nr 57 (fork) answers the child's pid.
  * Built freestanding (no libc): tools/inkwasi/build.sh. */
@@ -67,7 +70,8 @@ enum { A_GETCWD = 17, A_DUP3 = 24, A_FCNTL = 25, A_IOCTL = 29, A_MKDIRAT = 34, A
   A_LINKAT = 37, A_FTRUNCATE = 46, A_CHDIR = 49, A_OPENAT = 56, A_CLOSE = 57, A_PIPE2 = 59, A_GETDENTS64 = 61,
   A_FCHMOD = 52, A_FCHMODAT = 53,
   A_FCHOWNAT = 54, A_FCHOWN = 55, A_UTIMENSAT = 88, A_UMASK = 166, A_GETEUID = 175, A_GETEGID = 177, A_LSEEK = 62, A_READ = 63, A_WRITE = 64, A_PREAD = 67, A_PWRITE = 68, A_PPOLL = 73, A_READLINKAT = 78,
-  A_FSTATAT = 79, A_FSTAT = 80, A_EXIT = 93, A_EXIT_GROUP = 94, A_NANOSLEEP = 101, A_KILL = 129, A_GETPID = 172,
+  A_FSTATAT = 79, A_FSTAT = 80, A_EXIT = 93, A_EXIT_GROUP = 94, A_NANOSLEEP = 101, A_KILL = 129, A_TKILL = 130, A_TGKILL = 131, A_SIGACTION = 134, A_SIGPROCMASK = 135, A_GETPID = 172,
+  A_GETITIMER = 102, A_SETITIMER = 103,
   A_GETPPID = 173, A_SOCKET = 198, A_SOCKETPAIR = 199, A_BIND = 200, A_LISTEN = 201, A_CONNECT = 203,
   A_GETSOCKNAME = 204, A_GETPEERNAME = 205, A_SENDTO = 206, A_SETSOCKOPT = 208, A_GETSOCKOPT = 209, A_SHUTDOWN = 210,
   A_SENDMSG = 211, A_RECVMSG = 212, A_ACCEPT4 = 242, A_CLONE = 220, A_EXECVE = 221, A_MMAP = 222,
@@ -87,10 +91,28 @@ static int put(const void *p, u64 n)
   while (n) { i64 w = S3(A_WRITE, ch, b, n); if (w == -4) continue; if (w <= 0) return -1; b += w; n -= (u64)w; }
   return 0;
 }
+static int frame(u32 type, const void *p, u32 n, const void *q, u32 m);
+/* X86-BRIDGE-SIG: signals the host asked to see (sigset) land in sig_h, which records them; sig_tell sends frame 7 once per batch */
+static volatile u64 sig_pend;    /* bit s - 1 = signal s recorded and not yet taken (nr 1006) */
+static u8 sig_info[64][128];     /* its siginfo (the last one: standard signals do not queue, as on Linux) */
+static int sig_on, sig_told, sig_pipe[2] = { -1, -1 }; /* self-pipe: a signal that comes just before a wait still wakes it */
+static void sig_tell(void)
+{
+  if (sig_on && sig_pend && !sig_told) { sig_told = 1; frame(7, 0, 0, 0, 0); }
+}
 static int get(void *p, u64 n)
 {
   u8 *b = p;
-  while (n) { i64 r = S3(A_READ, ch, b, n); if (r == -4) continue; if (r <= 0) return -1; b += r; n -= (u64)r; }
+  while (n) {
+    if (sig_on) { /* wait for the host or a signal, whichever comes first (the pipe has a byte for each signal) */
+      struct { i32 fd; i16 ev, rev; } pf[2] = { { ch, 1, 0 }, { sig_pipe[0], 1, 0 } };
+      i64 k = sc(A_PPOLL, (i64)pf, 2, 0, 0, 8, 0);
+      if (pf[1].rev) { u8 junk[64]; while (S3(A_READ, sig_pipe[0], junk, sizeof junk) > 0) {} }
+      sig_tell();
+      if (k == -4 || !(pf[0].rev)) continue;
+    }
+    i64 r = S3(A_READ, ch, b, n); if (r == -4) continue; if (r <= 0) return -1; b += r; n -= (u64)r;
+  }
   return 0;
 }
 static int frame(u32 type, const void *p, u32 n, const void *q, u32 m)
@@ -204,6 +226,78 @@ static i64 sockwait(u32 nr, i64 *a, i64 w)
   }
 }
 
+/* X86-BRIDGE-SIG: the program's signals are this process's (the kernel routes them, as kill, tgkill, a child's exit, a timer or
+ * Ctrl-C send them). The host keeps the program's handlers and masks; here a signal it wants is caught (sig_h records it and
+ * wakes get()), one it ignores is ignored, and the rest keep the kernel's default (terminate, with the status the parent's wait4
+ * sees). Caught signals interrupt this process's waiting call (no SA_RESTART: EINTR), and the host decides, as Linux does from
+ * the program's SA_RESTART, whether to make it again. */
+static u8 sig_mode[65]; /* 0 default, 1 ignore, 2 caught */
+static void sig_h(int s, u8 *si, void *uc)
+{
+  (void)uc;
+  if (s >= 1 && s <= 64) { mcpy(sig_info[s - 1], si, 128); sig_pend |= 1ul << (s - 1); }
+  u8 c = 0;
+  S3(A_WRITE, sig_pipe[1], &c, 1);
+}
+__attribute__((naked, used)) static void sig_ret(void) { __asm__ volatile("mov x8, #139\n\tsvc 0"); } /* rt_sigreturn */
+struct ksa { u64 h, fl, r, mask; };
+/* nr 1005 SIG-SET: at a[0] (the buffer) u64 signals to catch, u64 signals to ignore (bit s - 1), the rest default (64-bit masks
+ * do not fit the call's numbers, which the host carries as doubles). a[2] = 1: only start
+ * (the self-pipe, this process's mask cleared) and answer at a[3]: u64 signals ignored now (inherited, e.g. `nohup`, `&`),
+ * u64 the mask this process had. */
+static i64 sigset(i64 *a)
+{
+  if (!sig_on) {
+    i64 r = S2(A_PIPE2, sig_pipe, 0x80000 | 0x800); /* O_CLOEXEC | O_NONBLOCK */
+    if (r < 0) return r;
+    sig_on = 1;
+    u64 ign = 0, old = 0, none = 0;
+    for (int s = 1; s <= 64; s++) {
+      struct ksa o = { 0, 0, 0, 0 };
+      if (s != 9 && s != 19 && S4(A_SIGACTION, s, 0, &o, 8) == 0 && o.h == 1) { sig_mode[s] = 1; ign |= 1ul << (s - 1); }
+    }
+    S4(A_SIGPROCMASK, 2 /* SIG_SETMASK */, &none, &old, 8);
+    if (a[2] == 1 && a[3]) { mcpy((u8 *)a[3], &ign, 8); mcpy((u8 *)a[3] + 8, &old, 8); }
+  }
+  if (a[2] == 1) return 0;
+  u64 cat, ign;
+  mcpy(&cat, (u8 *)a[0], 8); mcpy(&ign, (u8 *)a[0] + 8, 8);
+  for (int s = 1; s <= 64; s++) {
+    u64 bit = 1ul << (s - 1);
+    int want = (cat & bit) ? 2 : (ign & bit) ? 1 : 0;
+    if (s == 9 || s == 19 || want == sig_mode[s]) continue;
+    struct ksa n = { want == 2 ? (u64)sig_h : (u64)want, want == 2 ? 4 | 0x04000000 : 0, want == 2 ? (u64)sig_ret : 0, ~0ul };
+    if (S4(A_SIGACTION, s, &n, 0, 8) == 0) sig_mode[s] = (u8)want;
+  }
+  return 0;
+}
+/* nr 1006 SIG-TAKE: the recorded signals, lowest first, as [siginfo 128] each at a[0], a[1] at most; the answer is how many */
+static i64 sigtake(i64 *a)
+{
+  u64 all = ~0ul, old = 0;
+  S4(A_SIGPROCMASK, 2, &all, &old, 8);
+  i64 n = 0;
+  for (int s = 1; s <= 64 && n < a[1]; s++)
+    if (sig_pend & (1ul << (s - 1))) { mcpy((u8 *)a[0] + 128 * n++, sig_info[s - 1], 128); sig_pend &= ~(1ul << (s - 1)); }
+  sig_told = 0;
+  S4(A_SIGPROCMASK, 2, &old, 0, 8);
+  return n;
+}
+/* nr 1007 SIG-DIE: end as the kernel ends a process for signal a[0] (the program's default action, when the signal was raised
+ * inside the program or was held while blocked): default disposition, unblocked, sent to itself. 0 when it lives on (stop). */
+static i64 sigdie(i64 *a)
+{
+  i64 s = a[0];
+  if (s < 1 || s > 64) return -22;
+  struct ksa n = { 0, 0, 0, 0 };
+  u64 bit = 1ul << (s - 1);
+  S4(A_SIGACTION, s, &n, 0, 8);
+  sig_mode[s] = 0;
+  S4(A_SIGPROCMASK, 1 /* SIG_UNBLOCK */, &bit, 0, 8);
+  S2(A_KILL, S0(A_GETPID), s);
+  return 0;
+}
+
 /* SPAWN-VFORK: the child shares this process's memory (CLONE_VM | CLONE_VFORK, as posix_spawn): no copy of the page tables, no
  * copy-on-write faults afterwards, and no error pipe; the parent sleeps until the child's execve worked or it exited, then reads
  * the child's error from sp_err. The child runs sp_child on a stack of its own (it must not touch this function's frame). */
@@ -275,7 +369,7 @@ static i64 call(u32 nr, i64 *a)
   case 17: return S4(A_PREAD, a[0], a[1], a[2], a[3]);
   case 18: return S4(A_PWRITE, a[0], a[1], a[2], a[3]);
   case 33: if (a[0] == a[1]) { r = S2(A_FCNTL, a[0], 1); return r < 0 ? r : a[1]; } return S3(A_DUP3, a[0], a[1], 0);
-  case 35: return S2(A_NANOSLEEP, a[0], a[1]);
+  case 35: return S2(A_NANOSLEEP, a[0], a[1]); /* a[1]: the remainder (X86-BRIDGE-SIG: EINTR) */
   case 41: return S3(A_SOCKET, a[0], a[1], a[2]);
   case 42: return S3(A_CONNECT, a[0], a[1], a[2]);
   case 44: return sc(A_SENDTO, a[0], a[1], a[2], a[3], a[4], a[5]);
@@ -292,6 +386,19 @@ static i64 call(u32 nr, i64 *a)
   case 59: return S3(A_EXECVE, a[0], a[1], a[2]);
   case 61: return S4(A_WAIT4, a[0], a[1], a[2], a[3]);
   case 62: return S2(A_KILL, a[0], a[1]);
+  case 110: return S0(A_GETPPID);
+  case 200: return S2(A_TKILL, a[0], a[1]);
+  case 234: return S3(A_TGKILL, a[0], a[1], a[2]);
+  case 36: return S2(A_GETITIMER, a[0], a[1]);
+  case 37: { /* alarm(s) = setitimer(ITIMER_REAL), the seconds left rounded as Linux does */
+    struct { i64 is, iu, vs, vu; } n = { 0, 0, a[0], 0 }, o = { 0, 0, 0, 0 };
+    r = S3(A_SETITIMER, 0, &n, &o);
+    return r < 0 ? r : o.vs + (o.vu >= 500000 || (!o.vs && o.vu));
+  }
+  case 38: return S3(A_SETITIMER, a[0], a[1], a[2]);
+  case 1005: return sigset(a);
+  case 1006: return sigtake(a);
+  case 1007: return sigdie(a);
   case 72: /* fcntl: F_GETFL's answer and F_SETFL's argument carry open flags */
     if (a[1] == 3) return oflags_out(S2(A_FCNTL, a[0], 3));
     if (a[1] == 4) return S3(A_FCNTL, a[0], 4, oflags_in(a[2]));
@@ -382,12 +489,18 @@ static __attribute__((noreturn)) void serve(void)
       r = sc(A_CLONE, 17 /* SIGCHLD */, 0, 0, 0, 0, 0);
       if (r == 0) {
         S1(A_CLOSE, ch); ch = -1;
+        if (sig_on) { /* its own self-pipe; no signal is pending in a new process */
+          S1(A_CLOSE, sig_pipe[0]); S1(A_CLOSE, sig_pipe[1]);
+          sig_pend = 0; sig_told = 0;
+          if (S2(A_PIPE2, sig_pipe, 0x80000 | 0x800) < 0) die(126);
+        }
         if (connect_host()) die(126);
         u32 k[2] = { (u32)S0(A_GETPID), (u32)S0(A_GETPPID) };
         if (frame(2, k, 8, 0, 0)) die(126);
         continue;
       }
     } else r = call(c.nr, c.a);
+    sig_tell(); /* X86-BRIDGE-SIG: a signal that came during the call is known to the host before the answer */
     if (frame(5, &r, 8, buf, c.outlen)) die(126);
   }
 }

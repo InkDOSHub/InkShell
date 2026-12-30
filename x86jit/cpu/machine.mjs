@@ -26,6 +26,7 @@ export function makeMachine(host = {}, mem2 = null) {
     mmapTop: (mem2 ? mem2.stackTop : STACK_TOP) - STACK_SIZE,
     umask: 0o22n,
     ops: new Map(),
+    sigF: new Int32Array(2), // X86-BRIDGE-SIG: [0] the page says the stub caught a signal, [1] look at pending signals
   };
   if (mem2) {
     m.mem2 = mem2.state(); // no TLB: the Wine layout has no room for it (cpu/mem2.mjs)

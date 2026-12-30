@@ -5,23 +5,24 @@
 
 import { RNAMES } from './cpu/consts.mjs?v=3';
 import { rflags } from './cpu/flags.mjs?v=3';
-import { getIns, interpBlock } from './cpu/interp.mjs?v=21';
+import { getIns, interpBlock } from './cpu/interp.mjs?v=22';
 import { jitable, setM1Only } from './jit/ops.mjs?v=4';
-import { compileRegion, setCountJit } from './jit/region.mjs?v=23';
+import { compileRegion, setCountJit } from './jit/region.mjs?v=24';
 import { SAMPLE, makeChain } from './jit/chain.mjs?v=1';
-import { doSyscall, sayErr } from './os/syscalls.mjs?v=21';
-import { preempt } from './os/threads.mjs?v=20';
-export { exportFiles } from './os/files.mjs?v=6';
-export { forkSnapshot, forkBytes, restoreFork } from './os/fork.mjs?v=6';
+import { doSyscall, sayErr } from './os/syscalls.mjs?v=22';
+import { sigCheck } from './os/signals.mjs?v=6';
+import { preempt } from './os/threads.mjs?v=21';
+export { exportFiles } from './os/files.mjs?v=7';
+export { forkSnapshot, forkBytes, restoreFork } from './os/fork.mjs?v=7';
 export { BASE } from './cpu/consts.mjs?v=3';
-export { makeMachine } from './cpu/machine.mjs?v=4';
-export { loadElf, elfInterp } from './cpu/elf.mjs?v=21';
-export { decode } from './cpu/decode.mjs?v=10';
-export { resetCaches, interpBlock } from './cpu/interp.mjs?v=21';
-export { doSyscall } from './os/syscalls.mjs?v=21';
+export { makeMachine } from './cpu/machine.mjs?v=5';
+export { loadElf, elfInterp } from './cpu/elf.mjs?v=22';
+export { decode } from './cpu/decode.mjs?v=11';
+export { resetCaches, interpBlock } from './cpu/interp.mjs?v=22';
+export { doSyscall } from './os/syscalls.mjs?v=22';
 export { rflags, flagsOf } from './cpu/flags.mjs?v=3';
 export { setM1Only, jitable } from './jit/ops.mjs?v=4';
-export { PROF_AT, PROF_N, jitProfile, JCOUNT, setCountJit, compileRegion } from './jit/region.mjs?v=23';
+export { PROF_AT, PROF_N, jitProfile, JCOUNT, setCountJit, compileRegion } from './jit/region.mjs?v=24';
 
 // ---------------------------------------------------------------- driver
 // mode: 'interp' | 'jit'. When a block is entered HOT times, the not-yet-compiled blocks seen at least twice
@@ -59,6 +60,7 @@ export function run(
   setM1Only(jitOps === 'm1');
   setCountJit(count);
   const q = m.q,
+    SF = m.sigF, // X86-BRIDGE-SIG: the signal flags, read at each region exit (os/signals.mjs)
     counts = new Map(),
     warm = new Map(), // the entries of counts with n >= 2
     where = new Map(),
@@ -74,8 +76,7 @@ export function run(
   // X86-RUNLOOP: with a watch every block start must come back here, so no chaining then
   const byId = [],
     ch = mode === 'jit' && chain && !watch ? makeChain(m) : null;
-  // cap: a merged region over it is dropped before it is installed (its blocks stay in the two smaller regions), so no
-  // merged function can reach the optimizer above the cap even when the size estimate below was low
+  // cap: a merged region over it is dropped before install (its blocks stay where they were): none reaches the optimizer
   const compile = (starts, cap = Infinity) => {
     const t0 = performance.now();
     const reg = compileRegion(m, starts, tlb, tlbCache);
@@ -141,7 +142,12 @@ export function run(
       else if (reason === 2) {
         q[16] = last.order[Number(q[16])];
         if (m.threads && preempt(m, (t) => sayErr(m, t)) === 'exit') break; // X86-THREADS: a spinning thread yields
-      } else if (reason === 1 && doSyscall(m) === 'exit') break;
+      } else if (reason === 1) {
+        if (doSyscall(m) === 'exit') break;
+        continue;
+      }
+      // X86-BRIDGE-SIG: a signal while computing, at a region exit (budget exits included: reason 2, and 0 on a loop's back edge)
+      if ((SF[0] | SF[1]) !== 0 && sigCheck(m) === 'exit') break;
       continue;
     }
     if (mode === 'jit') {
@@ -162,6 +168,7 @@ export function run(
     if (m.blockProf) m.blockProf.set(rip, (m.blockProf.get(rip) || 0) + 1);
     if (interpBlock(m) === 'exit') break;
     if (m.threads && preempt(m, (t) => sayErr(m, t)) === 'exit') break;
+    if ((SF[0] | SF[1]) !== 0 && sigCheck(m) === 'exit') break;
   }
   if (stats && ch) stats.chained = ch.hops();
   return { compiles, jitMs, ...(count ? { jitInsns: Number(q[24]) } : {}) };

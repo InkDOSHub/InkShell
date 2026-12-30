@@ -25,11 +25,11 @@ export {
   K_MUL,
   RNAMES,
 } from './cpu/consts.mjs?v=3';
-export { makeMachine, lin } from './cpu/machine.mjs?v=4';
-export { elfInterp, loadElf } from './cpu/elf.mjs?v=21';
-export { decode, ENDS } from './cpu/decode.mjs?v=10';
+export { makeMachine, lin } from './cpu/machine.mjs?v=5';
+export { elfInterp, loadElf } from './cpu/elf.mjs?v=22';
+export { decode, ENDS } from './cpu/decode.mjs?v=11';
 export { flagsOf, rflags, cond } from './cpu/flags.mjs?v=3';
-export { getIns, resetCaches, iAddr, interpBlock } from './cpu/interp.mjs?v=21';
-export { exportFiles } from './os/files.mjs?v=6';
-export { forkSnapshot, forkBytes, restoreFork } from './os/fork.mjs?v=6';
-export { doSyscall } from './os/syscalls.mjs?v=21';
+export { getIns, resetCaches, iAddr, interpBlock } from './cpu/interp.mjs?v=22';
+export { exportFiles } from './os/files.mjs?v=7';
+export { forkSnapshot, forkBytes, restoreFork } from './os/fork.mjs?v=7';
+export { doSyscall } from './os/syscalls.mjs?v=22';

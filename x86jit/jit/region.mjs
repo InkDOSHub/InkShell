@@ -28,9 +28,9 @@ import {
   WIN_SIZE,
   XMM,
 } from '../cpu/consts.mjs?v=3';
-import { ENDS } from '../cpu/decode.mjs?v=10';
-import { getIns } from '../cpu/interp.mjs?v=21';
-import { lin } from '../cpu/machine.mjs?v=4';
+import { ENDS } from '../cpu/decode.mjs?v=11';
+import { getIns } from '../cpu/interp.mjs?v=22';
+import { lin } from '../cpu/machine.mjs?v=5';
 import { flagsFuncBody, tlbFuncBody } from './helpers.mjs?v=3';
 import { jitable, PCMPSTR, SIMD } from './ops.mjs?v=4';
 import { ssexEmitter } from './ssex.mjs?v=1';

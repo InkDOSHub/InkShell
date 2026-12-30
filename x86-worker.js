@@ -7,8 +7,8 @@
 // over the same SharedArrayBuffer channel as inkwasi-worker.js (x86jit/remote.mjs), so its files and terminal are
 // the guest Linux's. Messages: 'up', 'call' (a call waits), { type: 'done', code }. X86-M5: fork posts { type: 'fork', s, pid }
 // (the used memory and CPU state, x86jit forkSnapshot); the page starts the child in another of these Workers ({ fork: s }).
-import { makeMachine, loadElf, elfInterp, run, restoreFork, resetCaches } from './x86jit/core.mjs?v=33';
-import { remoteBackend } from './x86jit/remote.mjs?v=29';
+import { makeMachine, loadElf, elfInterp, run, restoreFork, resetCaches } from './x86jit/core.mjs?v=34';
+import { remoteBackend } from './x86jit/remote.mjs?v=30';
 
 const node =
   typeof process !== 'undefined' && !!(process.versions && process.versions.node) && typeof self === 'undefined';
@@ -71,6 +71,9 @@ onMsg((m) => {
   const ctl = new Int32Array(m.sab, 0, 8),
     f64 = new Float64Array(m.sab, 32, 7),
     data = new Uint8Array(m.sab, 128);
+  // X86-BRIDGE-SIG: [0] = 1 when the page heard from the stub that it caught a signal (inkwasi.c frame 7); x86jit looks at it
+  // at its safe points (os/signals.mjs), and a pipe read or write that would wait is given up for it (EINTR, then Linux's rules)
+  const sigF = m.sig ? new Int32Array(m.sig) : new Int32Array(2);
   let gone = false;
   // one call to the stub, as inkwasi-worker.js sys1 (no profiling); -1000 = AGAIN on a pipe: ask again
   const sys = (nr, a = [], d = null, outLen = 0) => {
@@ -92,6 +95,7 @@ onMsg((m) => {
       Atomics.store(ctl, 0, 0);
       if (gone) return { r: -5, out: null };
       if (r !== -1000 || (nr !== 0 && nr !== 1)) return { r, out };
+      if (sigF[0]) return { r: -4, out: null };
     }
   };
   const say = (s) => {
@@ -130,6 +134,8 @@ onMsg((m) => {
     fp.uses = ++uses;
     try {
       const mach = restoreFork(m.fork);
+      mach.pid = m.pid; // X86-BRIDGE-SIG: the child stub's pid
+      mach.sigF = sigF;
       fp.restored = epoch();
       fp.mem = mach.u8.buffer.byteLength;
       const remote = remoteBackend(sys, m.base, m.size, host);
@@ -151,6 +157,8 @@ onMsg((m) => {
   try {
     const { path, args, envs } = info(m.info);
     const mach = makeMachine({});
+    mach.pid = m.pid; // X86-BRIDGE-SIG: getpid is the stub's pid, the kernel's process for this program
+    mach.sigF = sigF;
     const remote = remoteBackend(sys, m.base, m.size, host);
     // D547 X86-RELPATH: readlink /proc/self/exe is absolute, as the kernel's (an execve of ./prog by an x86 program, too)
     mach.exe = absPath(path, () => remote.cwd());
