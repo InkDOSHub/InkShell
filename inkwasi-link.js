@@ -70,8 +70,21 @@ export class Link {
   call(nr, a, data, outLen, into) {
     if (this.closed) return Promise.resolve({ closed: true });
     const dl = data ? data.length : 0,
-      b = new Uint8Array(72 + dl),
+      n = 72 + dl;
+    // no call waits for its answer: the guest has read every frame written before (its answer came after it), so the frame
+    // array of the last call can hold this one (up to 256 KB; the SDK keeps a written chunk at most until the guest read it)
+    let b, d;
+    if (!this.waits.length && n <= 262144) {
+      if (!(this.fb?.length >= n)) {
+        this.fb = new Uint8Array(Math.max(n, 16384));
+        this.fv = new DataView(this.fb.buffer);
+      }
+      b = this.fb.subarray(0, n);
+      d = this.fv;
+    } else {
+      b = new Uint8Array(n);
       d = new DataView(b.buffer);
+    }
     d.setUint32(0, 64 + dl, true);
     d.setUint32(4, 17, true);
     d.setUint32(8, nr, true);
