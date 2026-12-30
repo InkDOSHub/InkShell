@@ -4,10 +4,10 @@
 // MIT, clean room: written from the Linux man pages clone(2), futex(2), set_tid_address(2) and pthreads(7).
 
 import { XMM } from '../cpu/consts.mjs?v=3';
-import { X87, X87_SIZE } from '../cpu/x87.mjs?v=17';
+import { X87, X87_SIZE } from '../cpu/x87.mjs?v=20';
 import { lin } from '../cpu/machine.mjs?v=5';
-import { MXCSR } from '../cpu/fpstate.mjs?v=18';
-import { gather } from './signals.mjs?v=11';
+import { MXCSR } from '../cpu/fpstate.mjs?v=21';
+import { gather } from './signals.mjs?v=12';
 
 const ENOSYS = -38,
   EAGAIN = -11,
@@ -110,6 +110,7 @@ function next(m, T, say) {
   for (;;) {
     if (m.sigF && m.sigF[0]) gather(m); // X86-BRIDGE-SIG: a signal for a waiting thread wakes it (EINTR)
     if (m.exited !== null) return 'exit';
+    parked(m, T, 0); // X86-WINE-GARBAGE2: fds of parked stub calls that became ready (no wait; at most every PARK_POLL_MS)
     if (expire(T)) break;
     const until = Math.min(...T.all.map((t) => t.wait.until ?? Infinity));
     if (until === Infinity) {
@@ -119,7 +120,8 @@ function next(m, T, say) {
       m.exited = 1;
       return 'exit';
     }
-    sleepMs(until - nowMs(), m);
+    // no thread can run: with parked stub calls, one poll in the stub waits for their fds, the first timeout or a signal
+    if (!parked(m, T, until - nowMs())) sleepMs(until - nowMs(), m);
   }
   const i = T.all.indexOf(cur),
     n = T.all.length;
@@ -137,7 +139,8 @@ function next(m, T, say) {
 // X86-EPOLL: a thread waits on a pipe, eventfd or epoll set (os/fdio.mjs). op(false) gives the result once it can go
 // on, op(true) the result at the timeout (ms; undefined = none). Other threads run meanwhile and are what can wake it.
 // With one thread nothing can change the fd, so it sleeps to the timeout, or, with none, ends like a futex deadlock.
-export function blockOn(m, op, ms, say) {
+// X86-WINE-GARBAGE2: extra = { pfd, pev } for a parked stub call (os/remote.mjs waitCall): its fd and poll events
+export function blockOn(m, op, ms, say, extra) {
   const until = ms === undefined ? undefined : nowMs() + ms;
   if (!m.threads || alive(m.threads) < 2) {
     if (until === undefined) {
@@ -145,11 +148,46 @@ export function blockOn(m, op, ms, say) {
       m.exited = 1;
       return 'exit';
     }
+    if (extra && m.remote && m.remote.pollFds) {
+      // the only thread left: wait in the stub for its fd (or RECHECK) and try again, until the call gives an answer
+      for (;;) {
+        m.remote.pollFds([[extra.pfd, extra.pev]], Math.min(1000, Math.ceil(ms)));
+        if (m.sigF && m.sigF[0]) return -4; // EINTR: a signal cut the stub's poll (remote.intr is set, as for any stub call)
+        const r = op(true);
+        if (r !== undefined || m.exited !== null) return r;
+      }
+    }
     sleepMs(until - nowMs());
     return op(true);
   }
-  m.threads.cur.wait = { op, until };
+  m.threads.cur.wait = extra ? { op, until, ...extra } : { op, until };
   return next(m, m.threads, say);
+}
+
+// X86-WINE-GARBAGE2: parked stub calls (blockOn extra) are not tried again at every switch: one poll(2) in the stub for all
+// of their fds marks the ready ones (wait.ready; their op then tries). ms = 0: no wait, at most every PARK_POLL_MS (other
+// threads run); ms > 0: wait up to ms (capped at 1 s; no thread can run). False when no call is parked.
+const PARK_POLL_MS = 10;
+function parked(m, T, ms) {
+  if (!m.remote || !m.remote.pollFds) return false;
+  const list = T.all.filter((t) => t.wait && t.wait.pfd !== undefined && !t.wait.ready);
+  if (!list.length) return false;
+  const now = nowMs();
+  if (ms <= 0) {
+    if (now - (T.pollAt || 0) < PARK_POLL_MS) return true;
+    ms = 0;
+  }
+  T.pollAt = now;
+  const rev = m.remote.pollFds(
+    list.map((t) => [t.wait.pfd, t.wait.pev]),
+    Math.min(1000, Math.ceil(ms)),
+  );
+  if (!rev) {
+    if (ms > 0) sleepMs(Math.min(ms, PARK_POLL_MS), m); // an error (EINTR: the signal is gathered next): no busy loop
+    return true;
+  }
+  for (let i = 0; i < list.length; i++) if (rev[i] && list[i].wait) list[i].wait.ready = true;
+  return true;
 }
 
 // core.mjs run(): at a budget exit or after an interpreted block, give the CPU to another thread once the slice is over

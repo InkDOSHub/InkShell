@@ -1,5 +1,5 @@
 // Item X86-WINE-GARBAGE: small patch of the vendored SDK's vsock host (vendor/unkernel/_chunks/core.mjs, the kernel in the page),
-// three opt-ins that drop a copy of every byte that crosses; without them the SDK does what it did.
+// opt-ins that drop a copy of every byte that crosses (1-3) and most idle timers (4); without them the SDK does what it did.
 // The page's main thread made 2-3 new arrays of every byte between an x86 program and its stub; WebKit collects that main-thread
 // garbage only at its timed full collection (about every 30 s, docs/briefs/X86-WEBKIT-GROWTH.md), so Wine's hello-page freed
 // 0.7-2.3 GB at once and the web process passed vm.max_map_count (65530) and crashed.
@@ -88,5 +88,31 @@ once(
 once(
   '\t\tsend: (pkt) => kernelRef?.vsock.deliver(pkt),\n',
   '\t\tsend: (pkt) => kernelRef?.vsock.deliver(pkt),\n\t\tsendParts: (h, payload) => kernelRef?.vsock.deliverParts(h, payload),\n',
+);
+// 4. (X86-WINE-GARBAGE2) An idle wait of the kernel (poll_oneoff that must wait) made a setTimeout for its deadline (and an
+//    Atomics.waitAsync for a wait of 1-4 ms) and cleared it when an interrupt woke it first: one or two timers per idle, about
+//    45,000 idles per 10 s while Wine runs. With the kernel option lightIdle (set by the page, uk-kernel.js) one timer is kept
+//    for the earliest deadline asked: a timer that fires for an older deadline is set again for the current one, and the
+//    wait ends when the timer for its own deadline (or an earlier one) fires, as before.
+once(
+  'function yieldToEventLoop() {',
+  'function idleArm(k, at) {\n\tk.idleAt = at;\n\tif (at === Infinity) return;\n\tconst wait = at - performance.now();\n' +
+    '\tif (!(k.idleTAt <= at)) {\n\t\tif (k.idleT !== void 0) clearTimeout(k.idleT);\n\t\tk.idleTAt = at;\n' +
+    '\t\tk.idleT = setTimeout(() => {\n\t\t\tk.idleT = void 0;\n\t\t\tk.idleTAt = void 0;\n\t\t\tidleFire(k, at);\n\t\t}, Math.max(0, wait));\n\t}\n' +
+    '\tif (wait >= 1 && wait < SHORT_WAIT_MS && !(k.idleSAt <= at)) {\n\t\tk.idleSAt = at;\n' +
+    '\t\tshortWait(() => {\n\t\t\tif (k.idleSAt === at) k.idleSAt = void 0;\n\t\t\tidleFire(k, at);\n\t\t}, wait);\n\t}\n}\n' +
+    'function idleFire(k, at) {\n\tconst w = k.idleWake;\n\tif (!w) return;\n\tif (k.idleAt <= at) w();\n\telse idleArm(k, k.idleAt);\n}\n' +
+    'function yieldToEventLoop() {',
+);
+once(
+  '\t\t\t\t\tk.idleWake = done;\n\t\t\t\t\tif (wait !== 1e400) timer = setTimeout(done, Math.max(0, wait));\n' +
+    '\t\t\t\t\tif (wait >= 1 && wait < SHORT_WAIT_MS) shortWait(done, wait);\n',
+  '\t\t\t\t\tk.idleWake = done;\n\t\t\t\t\tif (k.opts.lightIdle) idleArm(k, wait === 1e400 ? Infinity : performance.now() + Math.max(0, wait));\n' +
+    '\t\t\t\t\telse {\n\t\t\t\t\t\tif (wait !== 1e400) timer = setTimeout(done, Math.max(0, wait));\n' +
+    '\t\t\t\t\t\tif (wait >= 1 && wait < SHORT_WAIT_MS) shortWait(done, wait);\n\t\t\t\t\t}\n',
+);
+once(
+  '\t\t\tvsockSyncPacket: !raw && !!vsock,',
+  '\t\t\tvsockSyncPacket: !raw && !!vsock,\n\t\t\tlightIdle: !!opts.lightIdle,',
 );
 fs.writeFileSync(core, s);

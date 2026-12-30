@@ -14966,6 +14966,33 @@ function shortWait(done, ms) {
 }
 let yieldChannel;
 const yieldWaiters = [];
+function idleArm(k, at) {
+	k.idleAt = at;
+	if (at === Infinity) return;
+	const wait = at - performance.now();
+	if (!(k.idleTAt <= at)) {
+		if (k.idleT !== void 0) clearTimeout(k.idleT);
+		k.idleTAt = at;
+		k.idleT = setTimeout(() => {
+			k.idleT = void 0;
+			k.idleTAt = void 0;
+			idleFire(k, at);
+		}, Math.max(0, wait));
+	}
+	if (wait >= 1 && wait < SHORT_WAIT_MS && !(k.idleSAt <= at)) {
+		k.idleSAt = at;
+		shortWait(() => {
+			if (k.idleSAt === at) k.idleSAt = void 0;
+			idleFire(k, at);
+		}, wait);
+	}
+}
+function idleFire(k, at) {
+	const w = k.idleWake;
+	if (!w) return;
+	if (k.idleAt <= at) w();
+	else idleArm(k, k.idleAt);
+}
 function yieldToEventLoop() {
 	if (typeof setImmediate === "function") return new Promise((r) => setImmediate(r));
 	if (!yieldChannel) {
@@ -15294,8 +15321,11 @@ var WasiHost = class {
 						resolve(ERRNO.SUCCESS);
 					};
 					k.idleWake = done;
-					if (wait !== 1e400) timer = setTimeout(done, Math.max(0, wait));
-					if (wait >= 1 && wait < SHORT_WAIT_MS) shortWait(done, wait);
+					if (k.opts.lightIdle) idleArm(k, wait === 1e400 ? Infinity : performance.now() + Math.max(0, wait));
+					else {
+						if (wait !== 1e400) timer = setTimeout(done, Math.max(0, wait));
+						if (wait >= 1 && wait < SHORT_WAIT_MS) shortWait(done, wait);
+					}
 					k.watchIrqWord(done, wait === 1e400 ? 6e4 : Math.max(0, wait));
 				});
 			}),
@@ -22321,6 +22351,7 @@ async function bootLocalKernel(platform, opts, { vopt, raw, mounts, commands, pr
 			vsock: !!vopt,
 			onVsockPacket: raw ? raw.onPacket : vsock && ((pkt) => vsock.receive(pkt)),
 			vsockSyncPacket: !raw && !!vsock,
+			lightIdle: !!opts.lightIdle,
 			onVsockInit: raw ? raw.onInit : vsock && ((cid, rxMax) => vsock.deviceReady(cid, rxMax)),
 			shm: !!opts.shm,
 			serialPorts: nSerial,
@@ -30700,7 +30731,7 @@ async function createKernelOn(platform, options = {}) {
 	});
 }
 function loadTailscale() {
-	return import("./client.mjs?v=261211-8c60aa6.b9");
+	return import("./client.mjs?v=261211-8c60aa6.b10");
 }
 async function createTailscaleClient(opts) {
 	const { TailscaleClient } = await loadTailscale();

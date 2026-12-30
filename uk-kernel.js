@@ -1,8 +1,8 @@
 /* The kernel itself: the options the engine is started with, its console and its progress lines. bootKernel() gives the
    running machine, or throws with the reason. */
-import { ConsoleRouter, createAudioOut, createKernel } from './vendor/unkernel/web.mjs?v=17';
-import { dataInMemory, dataLostNotice, moveCutNotice } from './uk-disk.js?v=18';
-import { vkAsked } from './uk-graphics.js?v=18';
+import { ConsoleRouter, createAudioOut, createKernel } from './vendor/unkernel/web.mjs?v=18';
+import { dataInMemory, dataLostNotice, moveCutNotice } from './uk-disk.js?v=19';
+import { vkAsked } from './uk-graphics.js?v=19';
 import {
   KERNEL,
   DISTRO_SHA,
@@ -119,6 +119,9 @@ function kernelOptions(host, start, onDiskError) {
     disks: start.disks,
     worker: start.worker,
     ...(start.cpus > 1 ? { cpus: start.cpus } : {}),
+    // X86-WINE-GARBAGE2: one idle timer kept for the earliest deadline instead of a set/clear per idle wait (the SDK's
+    // option, tools/patch-unkernel-vsock.mjs 4); ?lightidle=0 = the SDK's own idle path
+    lightIdle: host.query.get('lightidle') !== '0',
     // item VK-ON (owner 20/12): ?vk=1 gives the guest the engine's Vulkan (its ICD libvulkan_kw.so sends the calls over vsock to a
     // WebGPU renderer on this page; shaders become WGSL through vendor/unkernel/kwvk-naga.wasm, loaded on the first Vulkan program)
     ...(host.query.get('vk') === '1' ? { vk: true } : {}),

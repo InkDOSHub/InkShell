@@ -7,9 +7,9 @@
 // (a short read/write is legal; libc loops).
 //   m.remote = remoteBackend(sys, base, size, host)   with sys(nr, a, data, outLen) -> { r, out } (inkwasi-worker's sys1)
 //   host (X86-M5, optional): { forkOk() -> bool, fork(snapshot, pid) -> 0 or -errno } runs a forked child elsewhere
-import { lin, forkSnapshot } from './x86.mjs?v=29';
-import { infoOf, queue, sigConfig, th, UNBLOCKABLE, chldInfo, deliver } from './os/signals.mjs?v=11';
-import { blockOn } from './os/threads.mjs?v=19';
+import { lin, forkSnapshot } from './x86.mjs?v=32';
+import { infoOf, queue, sigConfig, th, UNBLOCKABLE, chldInfo, deliver } from './os/signals.mjs?v=12';
+import { blockOn } from './os/threads.mjs?v=22';
 import { shmExit, shGet, shPut, shmFlushFd } from './os/shm.mjs?v=3';
 
 const AT_FDCWD = -100,
@@ -20,6 +20,53 @@ const AT_FDCWD = -100,
 const enc = new TextEncoder();
 const sx = (v) => Number(BigInt.asIntN(64, v)); // a register as a signed number
 const sx32 = (v) => Number(BigInt.asIntN(32, v & 0xffffffffn));
+
+// poll(2) through the stub for parked calls: fds [[fd, events]], ms (0 = do not wait). The revents of each, or null
+// (an error; EINTR: a signal for the stub, which the page tells the program as for any call)
+function stubPoll(call, base, fds, ms) {
+  const n = fds.length,
+    b = new Uint8Array(n * 8),
+    v = new DataView(b.buffer);
+  for (let i = 0; i < n; i++) {
+    v.setInt32(i * 8, fds[i][0], true);
+    v.setInt16(i * 8 + 4, fds[i][1], true);
+  }
+  const rep = call(7, [base, n, Math.max(0, Math.floor(ms))], b, n * 8);
+  if (rep.r < 0 || !rep.out) return null;
+  const o = new DataView(rep.out.buffer, rep.out.byteOffset, n * 8),
+    out = [];
+  for (let i = 0; i < n; i++) out.push(o.getInt16(i * 8 + 6, true));
+  return out;
+}
+
+// X86-WINE-GARBAGE2: a parked call names its fd and poll events (fd < 0: none known). It is not tried again at every
+// thread switch nor every PARK_MS: os/threads.mjs asks the stub once for all parked fds (remote.pollFds): a poll that
+// waits when no thread can run (one call until one is ready, a timeout or a signal: EINTR), and one that does not wait
+// at most every PARK_MS while other threads run. The call is tried again when its fd is ready, and every RECHECK_MS anyway.
+const RECHECK_MS = 1000,
+  PARK_MS = 5;
+function parkCall(m, attempt, fd, ev, say) {
+  if (!m.threads || m.threads.all.length < 2) return attempt(0);
+  const r = attempt(1);
+  if (r !== AGAIN) return r;
+  const th = m.threads.cur,
+    gap = fd >= 0 ? RECHECK_MS : PARK_MS;
+  return blockOn(
+    m,
+    (late) => {
+      const w = th.wait;
+      if (!late && !(w && w.ready)) return undefined;
+      if (w) w.ready = false;
+      const v = attempt(1);
+      if (v !== AGAIN) return v;
+      if (th.wait) th.wait.until = performance.timeOrigin + performance.now() + gap; // not yet: look again later
+      return undefined;
+    },
+    gap,
+    say,
+    fd >= 0 ? { pfd: fd, pev: ev } : undefined,
+  );
+}
 
 // X86-WINE-NEXT: in Wine mode, open of an x86-64 loader by its absolute name (wine-preloader loads it itself) opens the
 // sysroot's ($X86_ROOT, as PT_INTERP): the guest's /lib is aarch64. Only these exact names; other paths are the guest's.
@@ -110,7 +157,7 @@ export function remoteBackend(sys, base, size, host = {}) {
         if (rep.r > 0 && rep.out) putAt(m, buf, rep.out.subarray(0, rep.r));
         return rep.r;
       };
-    return nr === 0 ? waitCall(m, once) : once(0);
+    return nr === 0 ? waitCall(m, once, fd, 1) : once(0);
   };
   const writeFrom = (m, nr, fd, buf, n, off) => {
     const c = Math.min(n, CH),
@@ -514,26 +561,9 @@ export function remoteBackend(sys, base, size, host = {}) {
   // descriptors, which are the program's: nothing to translate. A call that may wait (accept, recvmsg, sendmsg) blocks
   // in the stub; with two or more green threads it only tries (a[5] = 1: AGAIN if it would block) and the thread is
   // parked (os/threads.mjs blockOn) and tried again every PARK_MS, so the program's other threads go on.
-  const PARK_MS = 5;
   const u64At = (m, p) => m.dv.getBigUint64(lin(p), true);
   const say = (t) => call(1, [2, base, t.length], enc.encode(t));
-  const waitCall = (m, attempt) => {
-    if (!m.threads || m.threads.all.length < 2) return attempt(0);
-    const r = attempt(1);
-    if (r !== AGAIN) return r;
-    const th = m.threads.cur;
-    return blockOn(
-      m,
-      (late) => {
-        const v = attempt(1);
-        if (v !== AGAIN) return v;
-        if (late) th.wait.until = performance.timeOrigin + performance.now() + PARK_MS; // not yet: look again later
-        return undefined;
-      },
-      PARK_MS,
-      say,
-    );
-  };
+  const waitCall = (m, attempt, fd = -1, ev = 1) => parkCall(m, attempt, fd, ev, say);
   // sendmsg/recvmsg in the stub's buffer: [msghdr 56][iovec 16][name][control][data], one iovec for all the data.
   // h = { nameP, nameN, vec: [[ptr, len]...], ctlP, ctlN }; done(out view) writes a recvmsg's lengths and flags back.
   const msgCall = (m, nr, fd, h, flags, done) => {
@@ -564,9 +594,9 @@ export function remoteBackend(sys, base, size, host = {}) {
         b.set(bytesAt(m, p, k), o);
         o += k;
       }
-      return waitCall(m, (w) => call(46, [fd, base, flags, 0, 0, w], b).r);
+      return waitCall(m, (w) => call(46, [fd, base, flags, 0, 0, w], b).r, fd, 4);
     }
-    return waitCall(m, (w) => {
+    const recv = (w) => {
       const rep = call(47, [fd, base, flags, 0, 0, w], b, dOff + dl);
       if (rep.r < 0 || !rep.out) return rep.r;
       const o = rep.out,
@@ -585,7 +615,8 @@ export function remoteBackend(sys, base, size, host = {}) {
       }
       done(gotN, gotC, ov.getInt32(48, true));
       return rep.r;
-    });
+    };
+    return waitCall(m, recv, fd, 1);
   };
   // the program's struct msghdr (56 bytes, the same on both)
   const msgOf = (m, M) => ({
@@ -610,7 +641,7 @@ export function remoteBackend(sys, base, size, host = {}) {
       }
       return rep.r;
     };
-    return nr === 288 ? waitCall(m, go) : go(0);
+    return nr === 288 ? waitCall(m, go, fd, 1) : go(0);
   };
   function remoteS(m, nr, A) {
     const a = A.map(sx),
@@ -797,6 +828,7 @@ export function remoteBackend(sys, base, size, host = {}) {
         return remoteB(m, nr, A);
     }
   };
+  remote.pollFds = (fds, ms) => stubPoll(call, base, fds, ms);
   // X86-M4: mmap of a file = x86jit's zeroed pages filled by pread through the stub (a private copy).
   // A shared writable mapping cannot stay in step with the file from here: ENODEV.
   remote.mmapFile = (m, fd, off, n, at, prot, flags) => {
