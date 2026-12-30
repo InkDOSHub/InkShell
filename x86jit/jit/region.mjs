@@ -28,12 +28,11 @@ import {
   WIN_SIZE,
   XMM,
 } from '../cpu/consts.mjs?v=3';
-import { ENDS } from '../cpu/decode.mjs?v=11';
-import { getIns } from '../cpu/interp.mjs?v=19';
+import { ENDS } from '../cpu/decode.mjs?v=12';
+import { getIns } from '../cpu/interp.mjs?v=27';
 import { lin } from '../cpu/machine.mjs?v=5';
 import { flagsFuncBody, tlbFuncBody } from './helpers.mjs?v=3';
-import { jitable, SIMD, PCMPSTR } from './ops.mjs?v=4';
-import { shAcc } from '../os/shm.mjs?v=3';
+import { jitable, PCMPSTR, SIMD } from './ops.mjs?v=4';
 import { ssexEmitter } from './ssex.mjs?v=1';
 import { I32, I64, OP, section, sleb, str, uleb, vec } from './wasm.mjs?v=1';
 
@@ -2022,7 +2021,7 @@ function finishRegion(m, c, temps64, temps32, tempsV, pending, index, starts, RU
   const inst = new WebAssembly.Instance(mod, {
     e: {
       mem: m.memory,
-      tlbfill: m.shm ? (a) => shAcc(m, a) : (a) => tlbFill(m, a), // X86-BRIDGE-SHM: Wine mode has no TLB
+      tlbfill: m.shm ? (a) => m.shm.ops.acc(m, a) : (a) => tlbFill(m, a), // X86-BRIDGE-SHM: Wine mode has no TLB
       mulovf: (a, b) =>
         BigInt.asIntN(64, a) * BigInt.asIntN(64, b) !== BigInt.asIntN(64, BigInt.asIntN(64, a) * BigInt.asIntN(64, b))
           ? 1

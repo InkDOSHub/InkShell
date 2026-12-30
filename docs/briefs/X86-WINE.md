@@ -34,7 +34,7 @@ the run and harmless.
 
 With `X86_MEM=wine` [Node]: past stop 4 and the KUSER_SHARED_DATA map at 0x7ffe0000, then
 `wine: '/tmp' is not owned by you` (x86jit's uid 1000 vs root's /tmp; a prefix owned by uid 1000 passes it), then
-`wine: could not exec wineserver` (run-node has no `clone(CLONE_VFORK)`/exec). Details: X86-MEM-DESIGN section 9.
+`wine: could not exec wineserver` (run-node has no `clone(CLONE_VFORK)`/exec). Details: X86-MEM-DESIGN section 10.
 
 ## After stop 4 (local probe, not committed)
 
@@ -234,7 +234,7 @@ the same command takes 23 s and at most 9 processes (strace). Container WebKit d
 
 Merges: main's `cpu/ssex.mjs` replaces this branch's pextrw/pinsrw, packed conversions and packed float math (main's
 are exact and compiled); `core.mjs` keeps main's wasm-side jump cache and clears it when a shared map moves the JIT's
-fast windows; #1067's bulk `rep` falls back to the element loop when its range touches a shared map. Off mode
+fast windows; #1067's bulk `rep` falls back to the element loop while the process has shared maps. Off mode
 (region hashes vs `origin/main`, Node): sum_mem 48e2a96a, 7zzs i 57353a01 and run-insn with main's case list 8093005c
 are identical; python3 `print(1)` (with `PYTHONHASHSEED=0`, run from the same directory) differs, from two guest-visible
 Linux-accuracy changes of step 5, not from the JIT: argv/envp strings in ascending order (`cpu/elf.mjs`) and run-node's
