@@ -4,6 +4,8 @@ export class Reader {
     this.r = rs.getReader();
     this.q = [];
     this.n = 0;
+    this.h8 = new Uint8Array(8); // X86-WINE-GARBAGE: frame heads are read into this (no new array per frame)
+    this.hv = new DataView(this.h8.buffer);
   }
   async need(n) {
     while (this.n < n) {
@@ -32,9 +34,8 @@ export class Reader {
   }
   async head() {
     if (!(await this.need(8))) return null;
-    const h = this.take(8),
-      d = new DataView(h.buffer);
-    return { len: d.getUint32(0, true), type: d.getUint32(4, true) };
+    this.take(8, this.h8);
+    return { len: this.hv.getUint32(0, true), type: this.hv.getUint32(4, true) };
   }
   async frame(into, at) {
     const h = await this.head();
@@ -49,9 +50,11 @@ export class Link {
   constructor(conn, reader) {
     this.conn = conn;
     this.reader = reader;
+    conn.ownedWrites = true; // X86-WINE-GARBAGE: every frame written here is new and never touched after: the SDK keeps it without a copy
     this.w = conn.writable.getWriter();
     this.closed = false;
     this.waits = []; // who waits for an answer; the stub answers in order
+    this.intos = []; // where each waiting answer's bytes go (null: a new array)
   }
   send(type, payload) {
     const b = new Uint8Array(8 + payload.length),
@@ -61,19 +64,25 @@ export class Link {
     b.set(payload, 8);
     return this.w.write(b).catch(() => {});
   }
-  call(nr, a, data, outLen) {
+  /** One call to the stub; its REPLY resolves { r, out }. X86-WINE-GARBAGE: `into` (optional) is where the reply's bytes go
+   *  (the caller's shared buffer: out is then a view of it), and the frame is written as it is made (no second copy in send):
+   *  the page's main thread kept 2-3 copies of every byte that crossed, collected only by WebKit's timed full collection. */
+  call(nr, a, data, outLen, into) {
     if (this.closed) return Promise.resolve({ closed: true });
     const dl = data ? data.length : 0,
-      p = new Uint8Array(64 + dl),
-      d = new DataView(p.buffer);
-    d.setUint32(0, nr, true);
-    d.setUint32(4, outLen, true);
-    d.setUint32(8, dl, true);
-    for (let i = 0; i < 6; i++) d.setBigInt64(16 + 8 * i, BigInt(Math.trunc(Number(a[i] || 0))), true);
-    if (dl) p.set(data, 64);
+      b = new Uint8Array(72 + dl),
+      d = new DataView(b.buffer);
+    d.setUint32(0, 64 + dl, true);
+    d.setUint32(4, 17, true);
+    d.setUint32(8, nr, true);
+    d.setUint32(12, outLen, true);
+    d.setUint32(16, dl, true);
+    for (let i = 0; i < 6; i++) d.setBigInt64(24 + 8 * i, BigInt(Math.trunc(Number(a[i] || 0))), true);
+    if (dl) b.set(data, 72);
     return new Promise((res) => {
       this.waits.push(res);
-      this.send(17, p);
+      this.intos.push(into || null);
+      this.w.write(b).catch(() => {});
     });
   }
   /** X86-BRIDGE-SIG: frame 7 (inkwasi.c): raise the flag the program's x86 Worker looks at; one that comes before the Worker's
@@ -89,19 +98,26 @@ export class Link {
   }
   /** Reads REPLY frames until the connection ends; then onEnd. */
   async loop(onEnd) {
+    const rd = this.reader;
     for (;;) {
-      const f = await this.reader.frame().catch(() => null);
-      if (!f) break;
-      if (f.type === 5 && this.waits.length) {
-        const d = new DataView(f.p.buffer, f.p.byteOffset),
-          r = Number(d.getBigInt64(0, true)),
-          w = this.waits.shift();
-        // READ-COPY (20/12): a view, not a copy: f.p is this frame's own new array (Reader.take); a 1 MiB read was copied once more here
-        // [Node 64 MB WASM cat > /dev/null: median 303 -> 211 ms]
-        w({ r, out: f.p.length > 8 ? f.p.subarray(8) : null });
-      } else if (f.type === 7) this.signal(); // X86-BRIDGE-SIG: the stub caught a signal of its program
+      const h = await rd.head().catch(() => null);
+      if (!h || !(await rd.need(h.len).catch(() => false))) break;
+      if (h.type === 5 && h.len >= 8 && this.waits.length) {
+        const w = this.waits.shift(),
+          into = this.intos.shift(),
+          n = h.len - 8;
+        rd.take(8, rd.h8);
+        const r = Number(rd.hv.getBigInt64(0, true));
+        // READ-COPY (20/12): a view, not a copy [Node 64 MB WASM cat > /dev/null: median 303 -> 211 ms]; X86-WINE-GARBAGE: into the
+        // caller's buffer when it gave one that holds it (nothing new on the page's heap)
+        w({ r, out: n > 0 ? (into && n <= into.length ? rd.take(n, into).subarray(0, n) : rd.take(n)) : null });
+      } else {
+        rd.take(h.len);
+        if (h.type === 7) this.signal(); // X86-BRIDGE-SIG: the stub caught a signal of its program
+      }
     }
     this.closed = true;
+    this.intos.length = 0;
     for (const w of this.waits.splice(0)) w({ closed: true });
     try {
       this.conn.close();

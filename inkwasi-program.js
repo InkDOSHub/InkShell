@@ -1,6 +1,6 @@
 // A running program of inkwasi.js: its Linux processes, its calls, its Worker and how it ends.
 import { profEnd, profOfWorker } from './inkwasi-prof.js?v=1';
-import { reusable, runKid, runShared } from './inkwasi-run.js?v=39';
+import { reusable, runKid, runShared } from './inkwasi-run.js?v=40';
 import { runViaServiceWorker } from './inkwasi-sw.js?v=6';
 
 /** A program: its main process and the forks it drives. */
@@ -47,7 +47,7 @@ export class Program {
     }
   }
   /** One call of process `to` (this program or a fork of it) -> { r, out } or { gone: true }. */
-  async request(to, nr, a, data, outLen) {
+  async request(to, nr, a, data, outLen, into) {
     if (to === this.pid) this.calls++;
     const pf = this.pf,
       c0 = pf ? performance.now() : 0;
@@ -61,7 +61,7 @@ export class Program {
     } // exit_group: no answer comes
     const link = to === this.pid ? this.links.get(to) : await this.kid(to);
     if (!link) return { gone: true };
-    const rep = await link.call(nr, a, data, outLen);
+    const rep = await link.call(nr, a, data, outLen, into);
     if (pf) {
       const ms = performance.now() - c0;
       pf.cn++;

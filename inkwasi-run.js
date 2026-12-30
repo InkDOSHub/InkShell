@@ -312,11 +312,12 @@ async function serve(prog, who, sab, srv) {
       who.exitSent = true;
       who.free();
     }
+    // X86-WINE-GARBAGE: the call's bytes as a view (Link.call copies them into its frame at once), its answer straight into data
     const a = Array.from(f64.subarray(0, 6)),
-      d = dl ? data.slice(0, dl) : null;
+      d = dl ? data.subarray(0, dl) : null;
     const h1 = HP ? performance.now() : 0;
     prog.step = 'call ' + nr;
-    const rep = await prog.request(to, nr, a, d, outLen);
+    const rep = await prog.request(to, nr, a, d, outLen, data);
     prog.step = 'answered ' + nr;
     const h2 = HP ? performance.now() : 0;
     // a fork's Worker is gone already; X86-FORK-IPAD: but its exit_group is still answered when its stub ended first (inkwasi.js
@@ -329,7 +330,7 @@ async function serve(prog, who, sab, srv) {
       ctl[5] = 0;
       f64[6] = rep.r;
       const n = rep.out ? Math.min(rep.out.length, BUFSZ) : 0;
-      if (n) data.set(rep.out.subarray(0, n));
+      if (n && (rep.out.buffer !== sab || rep.out.byteOffset !== HDR)) data.set(rep.out.subarray(0, n));
       ctl[6] = n;
     }
     if (HP) {
