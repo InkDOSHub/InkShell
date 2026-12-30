@@ -7,9 +7,9 @@
 // (a short read/write is legal; libc loops).
 //   m.remote = remoteBackend(sys, base, size, host)   with sys(nr, a, data, outLen) -> { r, out } (inkwasi-worker's sys1)
 //   host (X86-M5, optional): { forkOk() -> bool, fork(snapshot, pid) -> 0 or -errno } runs a forked child elsewhere
-import { lin, forkSnapshot } from './x86.mjs?v=23';
-import { chldInfo, deliver } from './os/signals.mjs?v=5';
-import { blockOn } from './os/threads.mjs?v=13';
+import { lin, forkSnapshot } from './x86.mjs?v=29';
+import { chldInfo, deliver } from './os/signals.mjs?v=11';
+import { blockOn } from './os/threads.mjs?v=19';
 
 const AT_FDCWD = -100,
   AGAIN = -1000, // the stub's "would block, ask again" (inkwasi.c), never an errno
@@ -57,6 +57,19 @@ export function remoteBackend(sys, base, size, host = {}) {
     return { d, at };
   };
   const call = (nr, a, d = null, outLen = 0) => sys(nr, a, d, outLen);
+  // this process's pid in the guest (readlink /proc/self), asked once, for isOwnExe
+  let ownPid = null;
+  const isOwnExe = (name) => {
+    const k = /^\/proc\/(self|thread-self|\d+)\/exe$/.exec(name);
+    if (!k) return false;
+    if (k[1] === 'self' || k[1] === 'thread-self') return true;
+    if (ownPid === null) {
+      const { d, at } = pack(32, new TextEncoder().encode('/proc/self\0')),
+        rep = call(267, [AT_FDCWD, at[0], base, 32], d, 32);
+      ownPid = rep.r > 0 && rep.out ? new TextDecoder().decode(rep.out.subarray(0, rep.r)) : '';
+    }
+    return k[1] === ownPid;
+  };
   // a call with no pointers
   const plain = (nr, a) => call(nr, a).r;
   // one path in, nothing out: build the a[] with fn(pathPtr)
@@ -358,7 +371,10 @@ export function remoteBackend(sys, base, size, host = {}) {
           buf = nr === 89 ? A[1] : A[2],
           n = nr === 89 ? a[2] : a[3];
         const name = new TextDecoder().decode(s.subarray(0, -1));
-        if (name === '/proc/self/exe') return undefined;
+        // PROTON-P1: musl's realpath reads one component at a time: /proc/self -> "123", then /proc/123/exe, which the guest
+        // answers with the stub (/usr/lib/inksoc/inkwasi); Wine then looks for ntdll.so beside the stub. Every name of this
+        // process's own exe stays x86jit's: self, thread-self and its pid as the guest gives it.
+        if (isOwnExe(name)) return undefined;
         // X86-GLIBC-EXE: libgcompat's readlink("/proc/self/exe") first does realpath(LINKER), LINKER = /lib/ld-musl-x86_64.so.1
         // (musl's realpath only calls readlink per component). x86-worker.js runs that loader from the sysroot, so here the
         // guest's (aarch64) /lib has none: ENOENT, and libgcompat gave -1 (exe empty). Only this exact path, only readlink and
