@@ -3,7 +3,7 @@
 // MIT, clean room: written from docs/X86-JIT-SPEC.md and the public Intel/AMD manuals.
 
 import { ALU, SHIFTS } from './consts.mjs?v=3';
-import { lin } from './machine.mjs?v=3';
+import { lin } from './machine.mjs?v=4';
 
 // ---------------------------------------------------------------- decoder
 // Returns {rip, len, next, op, w, d, s, s2, cc, target, rep, ...}.

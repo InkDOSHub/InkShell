@@ -4,9 +4,10 @@
 
 import { BASE, M64, STACK_SIZE, STACK_TOP, WIN_SIZE } from '../cpu/consts.mjs?v=3';
 import { rflags } from '../cpu/flags.mjs?v=3';
-import { mget, mset } from '../cpu/interp.mjs?v=19';
-import { lin, page } from '../cpu/machine.mjs?v=3';
-import { fdSys } from './fdio.mjs?v=7';
+import { mget, mset } from '../cpu/interp.mjs?v=20';
+import { lin, page } from '../cpu/machine.mjs?v=4';
+import { wineAlloc, wineFits, wineProtect, wineReserve, wineZero } from '../cpu/mem2.mjs?v=1';
+import { fdSys } from './fdio.mjs?v=8';
 import {
   cstr,
   devRead,
@@ -21,17 +22,19 @@ import {
   STDIO_STAT,
   truncate,
   writeStat,
-} from './files.mjs?v=5';
-import { deliver, sigaction, sigreturn } from './signals.mjs?v=10';
-import { threadSys } from './threads.mjs?v=18';
+} from './files.mjs?v=6';
+import { deliver, sigaction, sigreturn } from './signals.mjs?v=11';
+import { threadSys } from './threads.mjs?v=19';
 
 // PROTON-P1: the mapped ranges, as Linux keeps them (m.maps: sorted, disjoint [lo, hi) pairs), so MAP_FIXED_NOREPLACE
 // fails with EEXIST on a used range instead of zeroing it, and an mmap without an address skips a fixed map. The
 // stack and the heap [brk0, brk) are always counted as used. Wine reserves its low area with NOREPLACE: before this it
 // got the whole window, wiping the program, its libraries and the stack, and then faulted at 0x0.
 export function mapHit(m, lo, hi) {
-  const sLo = STACK_TOP - STACK_SIZE;
-  if (lo < BASE + BigInt(WIN_SIZE) && hi > sLo) return [sLo, BASE + BigInt(WIN_SIZE)];
+  const w = m.mem2, // X86-WINE-MEM2: the stack is at the top of area H (cpu/mem2.mjs)
+    sLo = (w ? w.stackTop : STACK_TOP) - STACK_SIZE,
+    sHi = w ? w.end : BASE + BigInt(WIN_SIZE);
+  if (lo < sHi && hi > sLo) return [sLo, sHi];
   if (m.brk0 !== undefined && lo < page(m.brk) && hi > m.brk0) return [m.brk0, page(m.brk)];
   for (const r of m.maps || []) if (lo < r[1] && hi > r[0]) return r;
   return null;
@@ -61,6 +64,14 @@ export function mapAdd(m, lo, hi) {
 }
 export function mmapAlloc(m, len) {
   const n = page(len);
+  if (m.mem2) {
+    // X86-WINE-MEM2: the highest free gap of area H, freed ranges included (cpu/mem2.mjs)
+    const at = wineAlloc(m, n);
+    if (at === null) return null;
+    if (at < m.mmapTop) m.mmapTop = at;
+    mapAdd(m, at, at + n);
+    return at;
+  }
   let at = (m.mmapTop - n) & ~4095n;
   // below the lowest mmap so far, as before (a freed range is not handed out again), skipping fixed maps in the way
   for (let r; at > m.brk && (r = mapHit(m, at, at + n)); ) at = (r[0] - n) & ~4095n;
@@ -73,7 +84,7 @@ export function mmapAlloc(m, len) {
 // one line on the program's stderr from x86jit itself (the threads deadlock message), through the usual write path
 export function sayErr(m, text) {
   const b = new TextEncoder().encode(text);
-  m.sayBuf = m.sayBuf || mmapAlloc(m, 4096n);
+  if (!m.sayBuf && (m.sayBuf = mmapAlloc(m, 4096n)) && m.mem2) wineZero(m, m.sayBuf, m.sayBuf + 4096n);
   if (!m.sayBuf) return;
   m.u8.set(b.subarray(0, 4096), lin(m.sayBuf));
   sysBody(m, 1, 2n, m.sayBuf, BigInt(Math.min(b.length, 4096)), 0n, () => 'ok', 2);
@@ -442,9 +453,11 @@ function sysBody4(m, nr, a0, a1, a2, a3, ret, fd) {
       if (a0 === 0n || a0 < m.brk0) return ret(m.brk);
       if (a0 >= m.mmapTop) return ret(m.brk);
       for (const r of m.maps || []) if (page(m.brk) < r[1] && page(a0) > r[0]) return ret(m.brk); // a map in the way
+      if (m.mem2 && !wineFits(m.brk0, page(a0))) return ret(m.brk); // X86-WINE-MEM2: past the end of its area
       const old = m.brk;
       m.brk = a0;
-      if (page(a0) > page(old)) {
+      if (page(a0) > page(old) && m.mem2) wineZero(m, page(old), page(a0));
+      else if (page(a0) > page(old)) {
         const l0 = lin(page(old)),
           l1 = lin(page(a0) - 1n) + 1;
         m.u8.fill(0, l0, l1);
@@ -469,6 +482,7 @@ function sysBody4(m, nr, a0, a1, a2, a3, ret, fd) {
         } catch {
           return ret(-E.ENOMEM);
         }
+        if (m.mem2 && !wineFits(at, at + page(len))) return ret(-E.ENOMEM); // from one area into the other
         if (!(flags & 0x10) && mapHit(m, at, at + page(len))) return ret(-17); // EEXIST
         mapAdd(m, at, at + page(len));
         if (m.lo !== undefined && at < m.lo) m.lo = at; // a fixed map below the program: fork must copy it too
@@ -478,7 +492,10 @@ function sysBody4(m, nr, a0, a1, a2, a3, ret, fd) {
       }
       const l = lin(at),
         n = Number(len);
-      m.u8.fill(0, l, l + Number(page(len)));
+      // X86-WINE-MEM2: an anonymous PROT_NONE map (a reserve) writes nothing; others zero only what is not clean
+      if (m.mem2 && !a2 && flags & 0x20) wineReserve(m, at, at + page(len));
+      else if (m.mem2) wineZero(m, at, at + page(len));
+      else m.u8.fill(0, l, l + Number(page(len)));
       if (!(flags & 0x20)) {
         if (m.mmapFile) {
           const r = m.mmapFile(m, mfd, off, n, at, Number(a2), flags);
@@ -505,8 +522,10 @@ function sysBody4b(m, nr, a0, a1, a2, a3, ret, fd) {
       mapDel(m, a0, a0 + page(a1));
       return ret(0);
     case 10:
+      if (m.mem2 && !(a0 & 4095n)) wineProtect(m, a0, a0 + page(a1), a2); // X86-WINE-MEM2: zero a reserve made accessible
+      return ret(0); // mprotect
     case 28:
-      return ret(0); // mprotect, madvise
+      return ret(0); // madvise
     case 25:
       return ret(-E.ENOMEM); // mremap
     case 158: {

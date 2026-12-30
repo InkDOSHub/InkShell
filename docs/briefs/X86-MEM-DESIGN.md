@@ -49,12 +49,12 @@ point and stopped at `failed to map the shared user data` for 0x7ffe0000, which 
 Native measure [native]: `wine64 cmd` with an existing prefix, held open after `echo hello`, then `/proc/PID/maps`
 and `smaps` read, and one `strace -f -c` of `wine64 cmd /c echo hello`.
 
-| Process (one run) | Mapped (VSZ) | of it PROT_NONE reserve | Accessible | RSS |
-|---|---|---|---|---|
-| cmd.exe | 32,811 MB | 32,755 MB | 55 MB | 11.8 MB |
-| start.exe, services, svchost, plugplay, winedevice x2 | ~32.8 GB each | ~32.7 GB each | 36–74 MB each | 6.3–14.4 MB each |
-| wineserver | 16 MB | 0 | 16 MB | 14.3 MB |
-| **all 8 processes** | | | **~390 MB** | **~87 MB** |
+| Process (one run)                                     | Mapped (VSZ)  | of it PROT_NONE reserve | Accessible    | RSS              |
+| ----------------------------------------------------- | ------------- | ----------------------- | ------------- | ---------------- |
+| cmd.exe                                               | 32,811 MB     | 32,755 MB               | 55 MB         | 11.8 MB          |
+| start.exe, services, svchost, plugplay, winedevice x2 | ~32.8 GB each | ~32.7 GB each           | 36–74 MB each | 6.3–14.4 MB each |
+| wineserver                                            | 16 MB         | 0                       | 16 MB         | 14.3 MB          |
+| **all 8 processes**                                   |               |                         | **~390 MB**   | **~87 MB**       |
 
 cmd.exe's accessible memory sits in about 7 clusters: low 0x10000–0xb10000 (10.5 MB of NLS files, apiset, heaps),
 KUSER at 0x7ffe0000, cmd.exe at its preferred base 0x140000000 (1.9 MB), the PE DLLs at 0x6ffffe790000–0x6ffffffff000
@@ -62,15 +62,15 @@ KUSER at 0x7ffe0000, cmd.exe at its preferred base 0x140000000 (1.9 MB), the PE 
 puts `mmap(NULL)`), and the stack. strace counted 8,624 mmap, 4,432 munmap, 4,296 mprotect, 17 fork, 36 clone,
 13 execve, 644 sendmsg, 9 socketpair, 2 memfd_create and 11 tgkill.
 
-| Required (evidence) | Hypothesis / future (why not proven) |
-|---|---|
-| **Room for the Unix side's `mmap(NULL)` outside Wine's low reserve.** Evidence: stop 4 [Node] | **A sparse 47-bit space.** Wine adapts to the limit the emulator reports (4 GB under x86jit). The stop-4 run went on with that limit until the view block. The 0x6fff…/0x7ff0… addresses are Wine's choice on a 47-bit host [source] |
-| **KUSER_SHARED_DATA at fixed 0x7ffe0000.** Evidence: stop after 4 [Node], `virtual.c` | **Guest addresses above 4 GB.** Needed only by exes that have a fixed base (0x140000000) and no relocations. Wine relocates the others. Not measured on real games |
-| **PROT_NONE/NORESERVE reservations must cost no memory.** Evidence: 32.7 GB reserved per process vs 55 MB accessible [native] | **Page protections that fault** (guard pages, write watch, SEH on access violation). x86jit enforces none today. No evidence that cmd needs them. .NET runtimes and games probably do. Not measured |
-| **Real backing only for touched pages: ~55 MB accessible, ~12 MB RSS per Windows process; ~8 processes.** Evidence: table above [native] | **Real shared memory between processes** (USD `MAP_SHARED`, 2 memfd). Wine maps it. Whether a private copy is enough has not been tried |
-| **munmap'd ranges reusable** (4,432 munmap per run [native]). Today's allocator never reuses them [source] | DXVK/VKD3D-Proton: future, and not viable on WebGPU (PROTON-AUDIT) |
-| **Fork/exec that follows the maps.** 17 fork, 13 execve [native]. Today fork copies [lo, brk), [mmapTop, stack) and misses fixed maps (X86-WINE) | 32-bit (WoW64) programs: later (owner) |
-| Not memory, but it blocks the next step: unix sockets with SCM_RIGHTS (PROTON-AUDIT P2) | |
+| Required (evidence)                                                                                                                              | Hypothesis / future (why not proven)                                                                                                                                                                                                 |
+| ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Room for the Unix side's `mmap(NULL)` outside Wine's low reserve.** Evidence: stop 4 [Node]                                                    | **A sparse 47-bit space.** Wine adapts to the limit the emulator reports (4 GB under x86jit). The stop-4 run went on with that limit until the view block. The 0x6fff…/0x7ff0… addresses are Wine's choice on a 47-bit host [source] |
+| **KUSER_SHARED_DATA at fixed 0x7ffe0000.** Evidence: stop after 4 [Node], `virtual.c`                                                            | **Guest addresses above 4 GB.** Needed only by exes that have a fixed base (0x140000000) and no relocations. Wine relocates the others. Not measured on real games                                                                   |
+| **PROT_NONE/NORESERVE reservations must cost no memory.** Evidence: 32.7 GB reserved per process vs 55 MB accessible [native]                    | **Page protections that fault** (guard pages, write watch, SEH on access violation). x86jit enforces none today. No evidence that cmd needs them. .NET runtimes and games probably do. Not measured                                  |
+| **Real backing only for touched pages: ~55 MB accessible, ~12 MB RSS per Windows process; ~8 processes.** Evidence: table above [native]         | **Real shared memory between processes** (USD `MAP_SHARED`, 2 memfd). Wine maps it. Whether a private copy is enough has not been tried                                                                                              |
+| **munmap'd ranges reusable** (4,432 munmap per run [native]). Today's allocator never reuses them [source]                                       | DXVK/VKD3D-Proton: future, and not viable on WebGPU (PROTON-AUDIT)                                                                                                                                                                   |
+| **Fork/exec that follows the maps.** 17 fork, 13 execve [native]. Today fork copies [lo, brk), [mmapTop, stack) and misses fixed maps (X86-WINE) | 32-bit (WoW64) programs: later (owner)                                                                                                                                                                                               |
+| Not memory, but it blocks the next step: unix sockets with SCM_RIGHTS (PROTON-AUDIT P2)                                                          |                                                                                                                                                                                                                                      |
 
 The deciding fact: **Wine needs about 4 GB of address room and a separate area for its Unix side, not 47 bits.**
 The real memory it touches is about 55 MB per Windows process.
@@ -80,26 +80,26 @@ The real memory it touches is about 55 MB per Windows process.
 Per-access costs are from section 5: min ns per access, sequential / random over 16 MB, on
 [container-Chromium | container-WebKit].
 
-| | How it works | Satisfies | Cost per access vs today (0.43/1.43 \| 0.40/1.48 ns) | Code and effort [estimate] | Risks |
-|---|---|---|---|---|---|
-| **(a) Bigger flat window** (1–4 GB wasm32) | Same check with a bigger limit; identity map | KUSER only | **same** (flat on a 4 GB memory: 0.36/1.46 \| 0.45/1.45) | ~1 day | **Fails stop 4 alone.** Wine reserves every free byte below its limit, so `mmap(NULL)` has no room. It must be combined with (d) |
-| **(b) Software page table** (4 KB pages behind the existing TLB) | `tlbFill` walks a per-process table instead of `lin()`. The JIT fast path is the existing `MEM=tlb` code | Everything, plus protections, lazy file maps and a basis for shared pages | **+1.3–1.9 ns** (tlb 1.68/3.02 \| 2.05/3.35). Real JIT, `7zzs b`, `MEM=tlb` vs flat [Node]: rating 905–1044 vs 1225–1409, **−25 to −36%** | Moderate. The fast path exists; add a table, faults to SIGSEGV, and a page allocator | Slowest. Its TLB fill and miss paths are in JS |
-| **(c) memory64** | Guest = linear up to 8–16 GB, one compare; x86jit places the Unix side above Wine's 8 GB | Room above 8 GB, KUSER, exes at 0x140000000 | Chromium **same** (0.47/1.47); WebKit **+0.2–0.35 ns** (0.75/1.70) | Moderate: i64 addresses in every emitted access, and a second module flavour | **Maybe on the owner's devices**: the iPhone ran iOS 27.3 in the README's background test (LIMITS' bench of 7/12 was on 27.2.1); unmeasured there. Safari has it since 27.3, "at a performance cost" [spec]. Not sparse: the linear size is real virtual memory |
-| **(d) Two-segment window, "reserve is not commit"** (recommended) | One wasm32 memory: segment L = guest 0x10000 to ~2.25–3 GB, identity (holds KUSER and Wine's reserve). Segment H = the ELF, interpreter, `mmap(NULL)` and stack at a high guest base, e.g. 0x7f0000000000, placed in linear memory after L. PROT_NONE maps are bookkeeping only, with no zero-fill. Freed ranges are reused | All the "required" rows except shared memory | L side **+0.1–0.2 ns** (0.61/1.48 \| 0.55/1.57). H side **+0.4–0.9 ns** (1.29/2.00 \| 0.95/1.90) | ~3–5 days: layout per machine instead of constants, 88 `lin()` call sites, the check emitter, mmap/munmap, fork by maps | 4 GB wasm32 memory on iOS is unmeasured. No protections. Shared memory between processes still missing |
-| (e1) Blink's design (ISC) | 4-level page table + 16-entry TLB, or "linear" identity + skew on hosts with a huge address space [source: Blink README] | = (b) or a native-only (a) | as (b) | — | Linear mode needs host virtual memory a page does not have |
-| (e2) v86 (BSD-2) | `tlb_data[addr >> 12]` with valid/readonly flags on every access [source: `cpu.rs`] | = (b) | as (b) | — | — |
-| (e3) box64, FEX (MIT) | Guest address = host address (native mmap) | — | — | not possible in wasm | — |
-| (f) qemu-x86_64 in the guest | The kernel gives the full 47-bit space, sockets and shared memory | Everything; **it already runs Wine in the page** | slow (not compared per access) | none | 347 s for `cmd /c echo` [CI-Chromium, PROTON-AUDIT] |
-| (g) x86jit in the kernel (spec M3) | The kernel's page tables through the same inline TLB | Everything Linux does | as (b) | Kernel work (GPL side), large | The long-term answer, not a step |
+|                                                                   | How it works                                                                                                                                                                                                                                                                                                                | Satisfies                                                                 | Cost per access vs today (0.43/1.43 \| 0.40/1.48 ns)                                                                                      | Code and effort [estimate]                                                                                              | Risks                                                                                                                                                                                                                                                           |
+| ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **(a) Bigger flat window** (1–4 GB wasm32)                        | Same check with a bigger limit; identity map                                                                                                                                                                                                                                                                                | KUSER only                                                                | **same** (flat on a 4 GB memory: 0.36/1.46 \| 0.45/1.45)                                                                                  | ~1 day                                                                                                                  | **Fails stop 4 alone.** Wine reserves every free byte below its limit, so `mmap(NULL)` has no room. It must be combined with (d)                                                                                                                                |
+| **(b) Software page table** (4 KB pages behind the existing TLB)  | `tlbFill` walks a per-process table instead of `lin()`. The JIT fast path is the existing `MEM=tlb` code                                                                                                                                                                                                                    | Everything, plus protections, lazy file maps and a basis for shared pages | **+1.3–1.9 ns** (tlb 1.68/3.02 \| 2.05/3.35). Real JIT, `7zzs b`, `MEM=tlb` vs flat [Node]: rating 905–1044 vs 1225–1409, **−25 to −36%** | Moderate. The fast path exists; add a table, faults to SIGSEGV, and a page allocator                                    | Slowest. Its TLB fill and miss paths are in JS                                                                                                                                                                                                                  |
+| **(c) memory64**                                                  | Guest = linear up to 8–16 GB, one compare; x86jit places the Unix side above Wine's 8 GB                                                                                                                                                                                                                                    | Room above 8 GB, KUSER, exes at 0x140000000                               | Chromium **same** (0.47/1.47); WebKit **+0.2–0.35 ns** (0.75/1.70)                                                                        | Moderate: i64 addresses in every emitted access, and a second module flavour                                            | **Maybe on the owner's devices**: the iPhone ran iOS 27.3 in the README's background test (LIMITS' bench of 7/12 was on 27.2.1); unmeasured there. Safari has it since 27.3, "at a performance cost" [spec]. Not sparse: the linear size is real virtual memory |
+| **(d) Two-segment window, "reserve is not commit"** (recommended) | One wasm32 memory: segment L = guest 0x10000 to ~2.25–3 GB, identity (holds KUSER and Wine's reserve). Segment H = the ELF, interpreter, `mmap(NULL)` and stack at a high guest base, e.g. 0x7f0000000000, placed in linear memory after L. PROT_NONE maps are bookkeeping only, with no zero-fill. Freed ranges are reused | All the "required" rows except shared memory                              | L side **+0.1–0.2 ns** (0.61/1.48 \| 0.55/1.57). H side **+0.4–0.9 ns** (1.29/2.00 \| 0.95/1.90)                                          | ~3–5 days: layout per machine instead of constants, 88 `lin()` call sites, the check emitter, mmap/munmap, fork by maps | 4 GB wasm32 memory on iOS is unmeasured. No protections. Shared memory between processes still missing                                                                                                                                                          |
+| (e1) Blink's design (ISC)                                         | 4-level page table + 16-entry TLB, or "linear" identity + skew on hosts with a huge address space [source: Blink README]                                                                                                                                                                                                    | = (b) or a native-only (a)                                                | as (b)                                                                                                                                    | —                                                                                                                       | Linear mode needs host virtual memory a page does not have                                                                                                                                                                                                      |
+| (e2) v86 (BSD-2)                                                  | `tlb_data[addr >> 12]` with valid/readonly flags on every access [source: `cpu.rs`]                                                                                                                                                                                                                                         | = (b)                                                                     | as (b)                                                                                                                                    | —                                                                                                                       | —                                                                                                                                                                                                                                                               |
+| (e3) box64, FEX (MIT)                                             | Guest address = host address (native mmap)                                                                                                                                                                                                                                                                                  | —                                                                         | —                                                                                                                                         | not possible in wasm                                                                                                    | —                                                                                                                                                                                                                                                               |
+| (f) qemu-x86_64 in the guest                                      | The kernel gives the full 47-bit space, sockets and shared memory                                                                                                                                                                                                                                                           | Everything; **it already runs Wine in the page**                          | slow (not compared per access)                                                                                                            | none                                                                                                                    | 347 s for `cmd /c echo` [CI-Chromium, PROTON-AUDIT]                                                                                                                                                                                                             |
+| (g) x86jit in the kernel (spec M3)                                | The kernel's page tables through the same inline TLB                                                                                                                                                                                                                                                                        | Everything Linux does                                                     | as (b)                                                                                                                                    | Kernel work (GPL side), large                                                                                           | The long-term answer, not a step                                                                                                                                                                                                                                |
 
 ## 4. Browser facts
 
-| | Node 22.24 [Node] | Chromium 159 [container-Chromium] | WebKit 26.6 [container-WebKit] |
-|---|---|---|---|
-| Largest wasm32 memory | 4 GB (initial and grow) | 4 GB | 4 GB |
-| RSS of a new 4 GB memory, then after touching 55 MB | +2 MB, then +61 MB | +4 MB, then +66 MB (all browser processes) | +8 MB, then +64 MB |
-| memory64 module 4–8 GB, load/store past 4 GB | OK (also 16 GB) | OK; 16 GB: "Out of memory" | OK (also 16 GB) |
-| memory64 JS API | `index: 'i64'`, Number (old form) | `address: 'i64'`, BigInt | `address: 'i64'`, BigInt |
+|                                                     | Node 22.24 [Node]                 | Chromium 159 [container-Chromium]          | WebKit 26.6 [container-WebKit] |
+| --------------------------------------------------- | --------------------------------- | ------------------------------------------ | ------------------------------ |
+| Largest wasm32 memory                               | 4 GB (initial and grow)           | 4 GB                                       | 4 GB                           |
+| RSS of a new 4 GB memory, then after touching 55 MB | +2 MB, then +61 MB                | +4 MB, then +66 MB (all browser processes) | +8 MB, then +64 MB             |
+| memory64 module 4–8 GB, load/store past 4 GB        | OK (also 16 GB)                   | OK; 16 GB: "Out of memory"                 | OK (also 16 GB)                |
+| memory64 JS API                                     | `index: 'i64'`, Number (old form) | `address: 'i64'`, BigInt                   | `address: 'i64'`, BigInt       |
 
 So in all three, untouched pages of a large memory cost almost nothing, and "reserve is not commit" comes free
 from the OS **if x86jit does not zero-fill reservations**.
@@ -122,16 +122,16 @@ on a test page later.
 **Micro benchmark** (prototype, hand-emitted wasm). Each loop step makes one i64 load and one i64 store, each
 translated. Addresses are sequential or random (LCG) over 16 MB. ns per access, min of 9 rounds (seq / random); smaller is better.
 
-| Scheme | [Node] | [container-Chromium] | [container-WebKit] |
-|---|---|---|---|
-| no check (unsafe floor) | 0.45 / 1.45 | 0.40 / 1.45 | 0.38 / 1.45 |
-| **today's flat check** | 0.51 / 1.56 | 0.43 / 1.43 | 0.40 / 1.48 |
-| flat check on a 4 GB memory | 0.42 / 1.52 | 0.36 / 1.46 | 0.45 / 1.45 |
-| (d) two segments, access in L | 0.77–1.14 / 1.57 | 0.61 / 1.48 | 0.55 / 1.57 |
-| (d) two segments, access in H | 0.86 / 2.06 | 1.29 / 2.00 | 0.95 / 1.90 |
-| (b) product TLB, inline hit | 1.29 / 3.12 | 1.68 / 3.02 | 2.05 / 3.35 |
-| (b) 2-level table walk, no TLB | 1.34 / 2.96 | 1.96 / 2.88 | 2.05 / 2.95 |
-| (c) memory64, guest at > 4 GB | 0.40 / 1.46 | 0.47 / 1.47 | 0.75 / 1.70 |
+| Scheme                         | [Node]           | [container-Chromium] | [container-WebKit] |
+| ------------------------------ | ---------------- | -------------------- | ------------------ |
+| no check (unsafe floor)        | 0.45 / 1.45      | 0.40 / 1.45          | 0.38 / 1.45        |
+| **today's flat check**         | 0.51 / 1.56      | 0.43 / 1.43          | 0.40 / 1.48        |
+| flat check on a 4 GB memory    | 0.42 / 1.52      | 0.36 / 1.46          | 0.45 / 1.45        |
+| (d) two segments, access in L  | 0.77–1.14 / 1.57 | 0.61 / 1.48          | 0.55 / 1.57        |
+| (d) two segments, access in H  | 0.86 / 2.06      | 1.29 / 2.00          | 0.95 / 1.90        |
+| (b) product TLB, inline hit    | 1.29 / 3.12      | 1.68 / 3.02          | 2.05 / 3.35        |
+| (b) 2-level table walk, no TLB | 1.34 / 2.96      | 1.96 / 2.88          | 2.05 / 2.95        |
+| (c) memory64, guest at > 4 GB  | 0.40 / 1.46      | 0.47 / 1.47          | 0.75 / 1.70        |
 
 **Real program** [Node]: `7zzs b 1 -mmt1 -md18` under `run-node.mjs`, 3 interleaved pairs, rating (bigger is
 better): flat 1398 / 1409 / 1225, `MEM=tlb` 1044 / 890 / 905.
@@ -139,11 +139,11 @@ better): flat 1398 / 1409 / 1225, `MEM=tlb` 1044 / 890 / 905.
 **Whole-program estimate** for 7zzs (X86-POC: 34.6 G instructions, 22% touch memory, so about 7.6 G accesses in
 ~27 s):
 
-| Scheme | Extra time per access | Estimate | Measured |
-|---|---|---|---|
-| (b) TLB | +1.3–1.9 ns | +35–50% time | rating −25 to −36% |
-| (c) memory64 | WebKit +0.2–0.35 ns, Chromium ~0 | +6–10% WebKit | — |
-| (d) for programs that opt in | L +0.05–0.2 ns, H +0.4–0.9 ns | +2–5% for L-heavy code, up to +25% for H-heavy code | — |
+| Scheme                       | Extra time per access            | Estimate                                            | Measured           |
+| ---------------------------- | -------------------------------- | --------------------------------------------------- | ------------------ |
+| (b) TLB                      | +1.3–1.9 ns                      | +35–50% time                                        | rating −25 to −36% |
+| (c) memory64                 | WebKit +0.2–0.35 ns, Chromium ~0 | +6–10% WebKit                                       | —                  |
+| (d) for programs that opt in | L +0.05–0.2 ns, H +0.4–0.9 ns    | +2–5% for L-heavy code, up to +25% for H-heavy code | —                  |
 
 **(d) is opt-in, so 7zzs and every program that works today pay 0%.** The H cost could be cut by ordering the check
 by the segment the block's code lives in, or with the existing per-register page cache. That is unmeasured.
@@ -191,17 +191,17 @@ threads, and ~8 processes' memory on a 1 GB iPhone. Wine already runs in the pag
 **If the owner wants to keep walking the Wine ladder on x86jit: option (d), the two-segment layout, opt-in for
 Wine only.**
 
-- *Why:* it meets every required row except shared memory. It runs on every browser today (wasm32). It costs
+- _Why:_ it meets every required row except shared memory. It runs on every browser today (wasm32). It costs
   nothing for programs that work now. For Wine it is close to flat speed (+0.1–0.9 ns per access vs +1.3–1.9 ns
   for a page table, which cost 25–36% on 7zzs).
-- *Cost:* about 3–5 days of agent work [estimate]. Speed: 0% by default, and a few % to ~25% for Wine processes [estimate].
-- *Uncertain:* whether iOS Safari gives a 3–4 GB wasm32 memory per Worker; whether Wine works with a private USD
+- _Cost:_ about 3–5 days of agent work [estimate]. Speed: 0% by default, and a few % to ~25% for Wine processes [estimate].
+- _Uncertain:_ whether iOS Safari gives a 3–4 GB wasm32 memory per Worker; whether Wine works with a private USD
   copy; whether real games need fixed bases above 4 GB or page protections (then (b) is needed, at its measured cost);
   device memory for ~8 processes.
 
 **Staged plan:**
 
-1. *Small and reversible:* in run-node only, behind `X86_MEM=wine` (default off), add PROT_NONE as bookkeeping
+1. _Small and reversible:_ in run-node only, behind `X86_MEM=wine` (default off), add PROT_NONE as bookkeeping
    (no zero-fill), munmap reuse, and the per-machine two-segment layout. Gate: tests 1–6. Result: Wine's next stop
    recorded. Revert = remove the flag path.
 2. Unix sockets + SCM_RIGHTS (its own item, PROTON-AUDIT P2).
@@ -303,3 +303,106 @@ layout in wasm; check 2 only once a game runs on path A (before that it would me
 - Wine 9.0 (ARM64EC, x86 emulation interface): https://www.winehq.org/news/25 · https://linuxcompatible.org/story/wine-90-released
 - Boxedwine README: https://github.com/danoon2/Boxedwine
 - gex: https://developer.puter.com/labs/wine-web/ · https://github.com/HeyPuter/gex (README, `LLM-README.md`, `wine/README.md`)
+## 10. Step 1 result (owner authorized step 1 only, 28/12)
+
+**What was built** (option (d), opt-in, test runner only): `X86_MEM=wine node x86jit/run-node.mjs PROG`. Without the
+switch nothing changes. The page (`x86-worker.js`, `remote.mjs`) never picks the layout; its files only got the `?v=`
+raises the version rule asks for.
+
+- `cpu/mem2.mjs` (new): the layout and its helpers. One 4 GB wasm32 memory (65,536 pages). **Area L** = guest
+  0x10000 to 0x80000000, identity like the flat window: Wine's low reserve and KUSER_SHARED_DATA. **Area H** = guest
+  0x200000000 (8 GB) to +2 GB-64 KB at linear 0x80000000: a PIE program (bias 8 GB + 4 MB), its interpreter,
+  `mmap(NULL)` and the stack. Any other address faults / gets ENOMEM. No TLB and no JIT profile area (MEM=tlb is refused).
+- "Reserve is not commit": a `clean` list (never made accessible, so still zero) and a `lazy` list (PROT_NONE maps
+  whose zeroing waits for `mprotect`). An anonymous PROT_NONE mmap writes nothing; an accessible mmap zeroes only its
+  non-clean part; `mprotect` to an accessible protection zeroes the lazy part.
+- `mmap(NULL)` = the highest free gap of area H below the stack (munmapped ranges are reused, like Linux top-down).
+- The JIT: in `jit/region.mjs` `linear()`, only when `m.mem2` is set, a second check flavour: area L (subtract +
+  compare, as today), else area H (subtract + compare + add), else trap. The interpreter and syscalls use `lin`, now
+  a binding that `makeMachine` sets once per machine (the flat function unless the layout is given).
+- **Why H starts at 8 GB** [Node, measured]: the first try put H at 0x7f0000000000. Wine's top probe then answered
+  4 GB, and Wine sized its page-protection table from it. Its first `mmap(NULL)` view above 4 GB stopped at
+  `Assertion failed: end <= pages_vprot_size << pages_vprot_shift` (`alloc_pages_vprot`). With H at exactly 2^33 the
+  probe at 2^33 maps, so Wine's limit is 16 GB and covers H. H also starts where Wine's low reserve (0x10000 to
+  8 GB) ends, so the reserve never takes H.
+
+**Off-mode identity proof** [Node]. Region hash = SHA-256 over every JIT module, base `d3588698` vs this branch:
+
+| Program                                                            | Modules | Base sha256         | This branch |
+| ------------------------------------------------------------------ | ------- | ------------------- | ----------- |
+| `tests/run-insn.mjs` (6,693 cases OK)                              | 32,364  | `653569de…ddd452c`  | identical   |
+| `tests/bin/sum_mem.10000000`                                       | 1       | `ba873f4f…48466f34` | identical   |
+| `7zzs i`                                                           | 42      | `488ff1d6…5b654ad6` | identical   |
+| `python3.13 -c 'print(1)'` (stops at an undecoded `0f 3a` on both) | 11      | `acf177d6…a158692e` | identical   |
+
+`threads-glibc` and `sys-glibc` are not usable for this: the base alone gave 3 and 2 different hashes in repeated runs
+(thread timing). Tests with the switch off, this branch: run-insn OK, devfiles OK, readlink 13/13, mmap 12/12,
+raise OK, region-cap 7/7, runaway 2/2, remote-node OK except hello-dyn/hello-lib (no musl locally, as on the base).
+
+**Wine, `wine64 cmd /c echo hello`, `WINELOADERNOEXEC=1`** [Node in the Alpine wine 11.21 chroot, 3 interleaved runs]:
+
+|                                                   | Off (today)                                                 | `X86_MEM=wine`                                                                          |
+| ------------------------------------------------- | ----------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| Stop                                              | `Assertion failed: view_block_start != MAP_FAILED` (stop 4) | past stop 4 and the KUSER map, then `wine: '/tmp' is not owned by you` (prefix /tmp/pj) |
+| With a prefix owned by uid 1000 (`/tmp/u1000/pj`) | same stop 4                                                 | `wine: could not exec wineserver`                                                       |
+| Instructions to the stop                          | 423,148                                                     | 260,018                                                                                 |
+| run-node ms (smaller is better)                   | 1,141 / 1,180 / 1,229                                       | 961 / 966 / 998                                                                         |
+| node peak RSS (smaller is better)                 | 427 / 429 / 433 MB                                          | 235 / 245 / 252 MB                                                                      |
+| wasm memory (virtual)                             | 4,109 pages = 257 MB                                        | 65,536 pages = 4 GB                                                                     |
+
+Syscall log (`SYSLOG=1`, on): `mmap(0x7ffe0000, 0x1000, PROT_READ, MAP_FIXED|…) = 0x7ffe0000`, the view block and
+the 1 MB views come from area H. **Success criterion met: past stop 4 and past the KUSER_SHARED_DATA map.**
+
+The next stops, recorded only (not fixed; step 2 is not authorized):
+
+1. `'/tmp' is not owned by you`: x86jit's `getuid` answers 1000 and the chroot's /tmp is owned by root. This is the
+   test setup, not memory: a prefix directory owned by uid 1000 passes it.
+2. `could not exec wineserver`: musl's `posix_spawn` calls `clone(CLONE_VM|CLONE_VFORK|SIGCHLD)` (4 times), which
+   run-node answers ENOSYS. `symlink` (88) is ENOSYS too. run-node has no process creation (the page's x86run has
+   spawn/exec). After that Wine needs wineserver's unix socket with fd passing (PROTON-AUDIT P2).
+
+**Comparison with today's implementation** [Node, host shared with other jobs (load 3–8 on 4 cores), so ±10%]:
+
+| Measure                                                                      | Base                                                                   | Off (this branch)                                     | `X86_MEM=wine`                                             |
+| ---------------------------------------------------------------------------- | ---------------------------------------------------------------------- | ----------------------------------------------------- | ---------------------------------------------------------- |
+| `7zzs b 1 -mmt1 -md18` rating, 6 / 6 / 3 interleaved runs (bigger is better) | 1833 1749 1781 1857 1788 1791, mean 1800                               | 1707 1801 1814 1785 1820 1708, mean 1773              | 1582 1522 1450, mean 1518 (−14% vs off in the same rounds) |
+| `sum_mem.1000000000` JIT ms, 5 interleaved runs (smaller is better)          | median 1903                                                            | median 1925                                           | median 2160 (+12%)                                         |
+| `sum_mem.10000000` interpreter ms, 11 / 11 / 5 runs (smaller is better)      | median 13,762, min 13,167                                              | median 14,160, min 13,296; paired median diff −0.01 s | median 13,298                                              |
+| `tests/mem2.mjs` node peak RSS                                               | —                                                                      | 390–458 MB                                            | 210–254 MB (the ~2 GB reserve costs nothing)               |
+| steamcmd (matrix row) peak RSS                                               | —                                                                      | 770 MB                                                | 632 MB                                                     |
+| x86 matrix, 16 rows                                                          | —                                                                      | 15/15 OK, 1 later (32-bit)                            | 15/15 OK, 1 later (32-bit)                                 |
+| 52-program sweep (`sweep2.sh`), stdout + exit vs base                        | 27 SAME as native, 25 DIFF (missing opcodes etc. on this stacked base) | 52/52 identical to base                               | 52/52 identical to base                                    |
+
+The off-mode JIT code is byte-identical, so its 7zzs and sum_mem gaps are noise. The interpreter (not the default)
+calls `lin` on each access: medians +3%, minimum +1%, paired median 0, all within the run-to-run spread. The Wine
+layout costs 12–14% on memory-heavy code (7zzs keeps most of its data in area H, so it pays the second check).
+
+**Tests** (`x86jit/tests/mem2.mjs`, in the X86-M3 Node step): `tests/mem2-x86.c` built with `-static` (program in area L)
+and `-static-pie` (area H). Wine's pattern, 22 lines: brk, top probe, NOREPLACE on a used range, munmap then
+`mmap(NULL)` reuse, PROT_NONE over a dirty range then `mprotect` (zero), `mprotect` keeps data, the low reserve,
+`mmap(NULL)` after it (stop 4), MAP_FIXED at 0x7ffe0000, a commit inside the reserve, 64 more 1 MB maps. With the
+switch: JIT and interpreter print what Linux prints (22/22, both builds). Without it: the 15 lines the base printed
+(checked against the base). Peak RSS with the switch < 1 GB: the bar fails (2.2–2.3 GB) when a reserve is zero-filled.
+`X86_MEM=other` and `X86_MEM=wine MEM=tlb` are refused. Fork is not tested: run-node has no fork.
+
+**Limitations**
+
+- run-node only; no fork, spawn or exec there, so Wine's processes cannot start yet. `os/fork.mjs` still snapshots the
+  flat window: the Wine layout must not be used where fork exists (the page) until fork follows the maps.
+- No page protections: PROT_NONE is not enforced and a bad access ends the program, not SIGSEGV.
+- Area H holds 2 GB; area L 2 GB. Wine believes in a 16 GB space: 2–8 GB and 10–16 GB answer ENOMEM, which Wine
+  treats as taken. A Windows exe with a fixed base at 0x140000000 and no relocations would not load.
+- File maps are still eager copies. No shared memory between processes (KUSER is a private copy).
+- One 4 GB wasm memory per process. Node, Chromium and WebKit in the container allow it (section 4); the iPhone and
+  iPad are unmeasured.
+
+**Proposal for step 2 (proposal only; not started)**
+
+The next stops are process creation, not memory. Suggested, each as its own item with its own approval:
+
+- **2a. Processes in run-node for the Wine layout:** `clone(CLONE_VFORK)`/`fork` + `execve` as a child run-node
+  process (the same switch), fork copying only the accessible maps (~55 MB per Windows process natively), and
+  `symlink`. Gate: a C test with posix_spawn, fork with a fixed map, exec; matrix and sweep unchanged; Wine's next
+  stop recorded.
+- **2b. Unix sockets with SCM_RIGHTS between run-node processes** (wineserver's protocol, PROTON-AUDIT P2).
+- Then step 3 (a private KUSER copy vs real shared memory) as already planned. The page path stays untouched until step 4.
