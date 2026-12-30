@@ -292,7 +292,8 @@ else {
   check(
     'THREADS: deadlock = one line + exit 1',
     await sh('x86run /tmp/threads-x86 deadlock; echo C=$?', 120000),
-    /x86run: deadlock: all 2 threads wait on a futex \(tids 1000 1001\)\s*\nC=1/,
+    // X86-BRIDGE-SIG: the main thread's tid is the program's real pid now; other threads count from 4194305
+    /x86run: deadlock: all 2 threads wait on a futex \(tids \d+ 4194305\)\s*\nC=1/,
   );
   const fk0 = await forkStats();
   const ft = await sh('x86run /tmp/fork-x86 -t 20; echo C=$?', 300000),

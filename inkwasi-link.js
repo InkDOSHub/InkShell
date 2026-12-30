@@ -76,6 +76,17 @@ export class Link {
       this.send(17, p);
     });
   }
+  /** X86-BRIDGE-SIG: frame 7 (inkwasi.c): raise the flag the program's x86 Worker looks at; one that comes before the Worker's
+   *  flag is known is kept for it (sigTo). */
+  signal() {
+    if (!this.sig) return void (this.sigEarly = true);
+    Atomics.store(this.sig, 0, 1);
+    Atomics.notify(this.sig, 0);
+  }
+  sigTo(sab) {
+    this.sig = new Int32Array(sab);
+    if (this.sigEarly) this.signal();
+  }
   /** Reads REPLY frames until the connection ends; then onEnd. */
   async loop(onEnd) {
     for (;;) {
@@ -88,7 +99,7 @@ export class Link {
         // READ-COPY (20/12): a view, not a copy: f.p is this frame's own new array (Reader.take); a 1 MiB read was copied once more here
         // [Node 64 MB WASM cat > /dev/null: median 303 -> 211 ms]
         w({ r, out: f.p.length > 8 ? f.p.subarray(8) : null });
-      }
+      } else if (f.type === 7) this.signal(); // X86-BRIDGE-SIG: the stub caught a signal of its program
     }
     this.closed = true;
     for (const w of this.waits.splice(0)) w({ closed: true });

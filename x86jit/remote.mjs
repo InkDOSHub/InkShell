@@ -7,9 +7,9 @@
 // (a short read/write is legal; libc loops).
 //   m.remote = remoteBackend(sys, base, size, host)   with sys(nr, a, data, outLen) -> { r, out } (inkwasi-worker's sys1)
 //   host (X86-M5, optional): { forkOk() -> bool, fork(snapshot, pid) -> 0 or -errno } runs a forked child elsewhere
-import { lin, forkSnapshot } from './x86.mjs?v=23';
-import { chldInfo, deliver } from './os/signals.mjs?v=5';
-import { blockOn } from './os/threads.mjs?v=13';
+import { lin, forkSnapshot } from './x86.mjs?v=31';
+import { infoOf, queue, sigConfig, th, UNBLOCKABLE } from './os/signals.mjs?v=6';
+import { blockOn } from './os/threads.mjs?v=21';
 
 const AT_FDCWD = -100,
   AGAIN = -1000, // the stub's "would block, ask again" (inkwasi.c), never an errno
@@ -56,7 +56,25 @@ export function remoteBackend(sys, base, size, host = {}) {
     for (const [o, b] of parts) d.set(b, o);
     return { d, at };
   };
-  const call = (nr, a, d = null, outLen = 0) => sys(nr, a, d, outLen);
+  // X86-BRIDGE-SIG: remote.intr = a stub call gave EINTR (a caught signal cut it): os/syscalls.mjs then applies Linux's rules
+  const call = (nr, a, d = null, outLen = 0) => {
+    const rep = sys(nr, a, d, outLen);
+    if (rep.r === -4) remote.intr = true;
+    return rep;
+  };
+  // this process's pid in the guest (readlink /proc/self), asked once, for isOwnExe
+  let ownPid = null;
+  const isOwnExe = (name) => {
+    const k = /^\/proc\/(self|thread-self|\d+)\/exe$/.exec(name);
+    if (!k) return false;
+    if (k[1] === 'self' || k[1] === 'thread-self') return true;
+    if (ownPid === null) {
+      const { d, at } = pack(32, new TextEncoder().encode('/proc/self\0')),
+        rep = call(267, [AT_FDCWD, at[0], base, 32], d, 32);
+      ownPid = rep.r > 0 && rep.out ? new TextDecoder().decode(rep.out.subarray(0, rep.r)) : '';
+    }
+    return k[1] === ownPid;
+  };
   // a call with no pointers
   const plain = (nr, a) => call(nr, a).r;
   // one path in, nothing out: build the a[] with fn(pathPtr)
@@ -168,9 +186,14 @@ export function remoteBackend(sys, base, size, host = {}) {
       }
       case 60:
       case 231: {
+        // the child ended without exec. X86-BRIDGE-SIG: the parent's wait4 gets it first (a process the child forked meanwhile,
+        // e.g. busybox timeout's watcher, is the stub's child here: wait4(-1) must not wait for it), with its SIGCHLD
+        const st = (Number(A[0]) & 0xff) << 8;
         restore(m, v);
+        (m.vforkDone ||= []).push([NOPID, st]);
+        queue(m, 17, infoOf(17, 1, NOPID, st >> 8));
         return NOPID;
-      } // the child ended without exec
+      }
       default:
         return undefined;
     }
@@ -218,29 +241,16 @@ export function remoteBackend(sys, base, size, host = {}) {
       case 57:
         return forkCall(m, 0, A);
       case 61: {
-        // wait4(pid, status, options, rusage): no rusage. X86-SIGCHLD: a child rt_sigsuspend already reaped comes first
-        const k = (m.reaped || []).findIndex(([p]) => a[0] <= 0 || a[0] === p);
+        // wait4(pid, status, options, rusage): no rusage; a vfork child that ended without exec first (inChild)
+        const k = (m.vforkDone || []).findIndex(([p]) => a[0] === -1 || a[0] === p);
         if (k >= 0) {
-          const [p, st] = m.reaped.splice(k, 1)[0];
+          const [p, st] = m.vforkDone.splice(k, 1)[0];
           if (A[1]) m.dv.setInt32(lin(A[1]), st, true);
           return p;
         }
         const rep = call(61, [a[0], base, a[2], 0], null, 4);
         if (rep.r > 0 && A[1] && rep.out) putAt(m, A[1], rep.out.subarray(0, 4));
         return rep.r;
-      }
-      case 130: {
-        // X86-SIGCHLD: rt_sigsuspend(mask). x86jit raises no signal by itself, and what a shell sleeps for here is a
-        // child's exit (busybox ash's `wait`: wait4(-1, WNOHANG) = 0, then sigsuspend until its SIGCHLD handler ran).
-        // So: wait for any child through the stub, keep it for the next wait4, run the SIGCHLD handler, return EINTR.
-        // The mask is not looked at; no children (ECHILD) also gives EINTR, so a caller never sleeps forever.
-        const rep = call(61, [-1, base, 0, 0], null, 4);
-        if (rep.r > 0 && rep.out) {
-          const st = new DataView(rep.out.buffer, rep.out.byteOffset, 4).getInt32(0, true);
-          (m.reaped = m.reaped || []).push([rep.r, st]);
-          deliver(m, 17, chldInfo(rep.r, st), -4);
-        }
-        return -4;
       }
       case 59: {
         // execve of the whole program: the stub becomes the new program; x86jit ends here
@@ -288,9 +298,11 @@ export function remoteBackend(sys, base, size, host = {}) {
         return ENOTTY;
       }
       case 35: {
-        const rep = call(35, [base, 0], bytesAt(m, A[0], 16));
+        // nanosleep(req, rem): rem is written when a signal cut it (EINTR, X86-BRIDGE-SIG)
+        const rep = call(35, [base, A[1] ? base + 16 : 0], bytesAt(m, A[0], 16), A[1] ? 32 : 0);
+        if (rep.r === -4 && A[1] && rep.out) putAt(m, A[1], rep.out.subarray(16, 32));
         return rep.r;
-      } // nanosleep (no remainder)
+      }
       case 32:
         return plain(72, [fd, 0, 0]); // dup = fcntl F_DUPFD 0
       case 33:
@@ -358,7 +370,10 @@ export function remoteBackend(sys, base, size, host = {}) {
           buf = nr === 89 ? A[1] : A[2],
           n = nr === 89 ? a[2] : a[3];
         const name = new TextDecoder().decode(s.subarray(0, -1));
-        if (name === '/proc/self/exe') return undefined;
+        // PROTON-P1: musl's realpath reads one component at a time: /proc/self -> "123", then /proc/123/exe, which the guest
+        // answers with the stub (/usr/lib/inksoc/inkwasi); Wine then looks for ntdll.so beside the stub. Every name of this
+        // process's own exe stays x86jit's: self, thread-self and its pid as the guest gives it.
+        if (isOwnExe(name)) return undefined;
         // X86-GLIBC-EXE: libgcompat's readlink("/proc/self/exe") first does realpath(LINKER), LINKER = /lib/ld-musl-x86_64.so.1
         // (musl's realpath only calls readlink per component). x86-worker.js runs that loader from the sysroot, so here the
         // guest's (aarch64) /lib has none: ENOENT, and libgcompat gave -1 (exe empty). Only this exact path, only readlink and
@@ -395,7 +410,27 @@ export function remoteBackend(sys, base, size, host = {}) {
         return call(280, [fd, ptr[0] < 0 ? 0 : at[ptr[0]], ptr[1] < 0 ? 0 : at[ptr[1]], a[3]], d).r;
       }
       case 62:
-        return plain(62, [a[0], a[1]]);
+        return plain(62, [a[0], a[1]]); // kill: the kernel routes it (this program's own pid is the stub's)
+      // X86-BRIDGE-SIG: the kernel's answers and timers; a signal to another process's thread (own threads: os/sigsys.mjs)
+      case 110: // getppid; a vfork child (run in place, X86-M4b) is this program's child: its parent is this process
+        return m.vfork && m.pid ? m.pid : plain(110, []);
+      case 200:
+        return plain(200, [a[0], a[1]]);
+      case 234:
+        return plain(234, [a[0], a[1], a[2]]);
+      case 37:
+        return plain(37, [a[0] >>> 0]); // alarm: the stub's ITIMER_REAL, so SIGALRM comes from the kernel
+      case 36: {
+        const rep = call(36, [a[0], base], null, 32);
+        if (rep.r === 0 && rep.out) putAt(m, A[1], rep.out.subarray(0, 32));
+        return rep.r;
+      }
+      case 38: {
+        // setitimer(which, new, old): struct itimerval is the same on both
+        const rep = call(38, [a[0], base, A[2] ? base + 32 : 0], bytesAt(m, A[1], 32), A[2] ? 64 : 0);
+        if (rep.r === 0 && A[2] && rep.out) putAt(m, A[2], rep.out.subarray(32, 64));
+        return rep.r;
+      }
       case 95:
         return plain(95, [a[0]]);
       default:
@@ -579,9 +614,13 @@ export function remoteBackend(sys, base, size, host = {}) {
     }
   }
 
+  // X86-BRIDGE-SIG: dispositions and masks changed since the last call: the stub catches/ignores in step first (not for a
+  // fork or spawn, which musl makes with every signal blocked for a moment: that would cost two calls each time)
+  const NOSYNC = new Set([56, 57, 58, 59]);
   const remote = function remote(m, nr, A) {
     const a = A.map(sx),
       fd = sx32(A[0]);
+    if (m.sigDirty && !m.vfork && !NOSYNC.has(nr)) remote.sigSync(m);
     if (m.vfork) {
       const r = inChild(m, nr, A);
       if (r !== undefined) return r;
@@ -619,6 +658,7 @@ export function remoteBackend(sys, base, size, host = {}) {
           parts = [];
         let tot = 0;
         for (const [p, l] of v) {
+          if (!l) continue; // an empty entry (musl: an empty FILE buffer first) is skipped, not the end
           const k = Math.min(l, CH - tot);
           if (k <= 0) break;
           parts.push(bytesAt(m, p, k));
@@ -688,6 +728,50 @@ export function remoteBackend(sys, base, size, host = {}) {
       done += r;
     }
     return 0;
+  };
+  // X86-BRIDGE-SIG: the stub's signal calls (inkwasi.c sigset, sigtake, sigdie). sigInit once per program, at its first signal
+  // call: from then on the stub catches what the program handles; signals ignored when it started (`nohup`, `&`) stay ignored.
+  remote.sigInit = (m) => {
+    if (m.sigUp) return;
+    const rep = call(1005, [0, 0, 1, base], null, 16);
+    m.sigUp = rep.r === 0 ? 1 : -1; // -1: an older stub (ENOSYS), signals stay as they were
+    if (m.sigUp < 0 || !rep.out) return;
+    const v = new DataView(rep.out.buffer, rep.out.byteOffset, 16),
+      ign = v.getBigUint64(0, true);
+    m.sigact = m.sigact || {};
+    for (let s = 1; s <= 64; s++)
+      if (ign & (1n << BigInt(s - 1)) && !(m.sigact[s] && m.sigact[s][0])) m.sigact[s] = [1n, 0n, 0n, 0n];
+    const t = th(m);
+    t.sigmask = (t.sigmask || 0n) | (v.getBigUint64(8, true) & ~UNBLOCKABLE);
+    m.sigCfg = [0n, ign];
+    m.sigDirty = true;
+  };
+  remote.sigSync = (m) => {
+    m.sigDirty = false;
+    if (m.sigUp !== 1) return;
+    const [c, i] = sigConfig(m);
+    if (m.sigCfg && m.sigCfg[0] === c && m.sigCfg[1] === i) return;
+    m.sigCfg = [c, i];
+    const d = new Uint8Array(16),
+      v = new DataView(d.buffer);
+    v.setBigUint64(0, c, true);
+    v.setBigUint64(8, i, true);
+    call(1005, [base, 0, 0], d);
+  };
+  remote.sigTake = () => {
+    const rep = call(1006, [base, 16], null, 16 * 128),
+      out = [];
+    for (let i = 0; i < rep.r && rep.out; i++) {
+      const info = rep.out.slice(i * 128, i * 128 + 128);
+      out.push({ sig: new DataView(info.buffer).getInt32(0, true), info });
+    }
+    return out;
+  };
+  remote.sigDie = (sig) => call(1007, [sig]);
+  // sleep until the page raises the flag (the stub told it of a signal) or ms pass
+  remote.sigWait = (m, ms) => {
+    if (m.sigF.buffer instanceof SharedArrayBuffer) Atomics.wait(m.sigF, 0, 0, Math.max(0, ms));
+    else Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Math.max(0, ms));
   };
   // the guest's current directory (the program's), or null
   remote.cwd = () => {

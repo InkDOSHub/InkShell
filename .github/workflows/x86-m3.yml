@@ -3,12 +3,13 @@ name: X86-M3 x86run in the InkShell shell (Chromium + WebKit)
 # with qemu-x86_64 still the default. X86-M4a: dynamic ELFs (PT_INTERP, a library mmapped through the stub). Also the remote backend's quick Node check (fake stub) and the insn diff tests.
 # X86-ROOT-SETUP: x86setup installs the x86-64 sysroot (musl, libgcc, libstdc++, gcompat) and dynamic programs run from it.
 # X86-BRIDGE-UNIX: AF_UNIX sockets (socketpair, path, abstract, SCM_RIGHTS, a waiting thread) under x86run, x86jit/tests/procipc-page.mjs.
+# X86-BRIDGE-SIG: signals through the stub (handlers, SIGCHLD siginfo, tgkill, masks, async delivery, EINTR/SA_RESTART, real pid), same harness.
 # X86-7ZIP: 7-Zip's 7zzs (LGPL, fetched here at test time, never in the repository) i/a/x/t/b in the shell, b rating vs qemu.
 on:
   workflow_dispatch:
   push:
-    branches: ['claude/x86-*']
-    paths: ['.github/workflows/x86-m3.yml']
+    branches: ["claude/x86-*"]
+    paths: [".github/workflows/x86-m3.yml"]
 concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
   group: x86-m3-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
   cancel-in-progress: true
@@ -35,29 +36,36 @@ jobs:
           timeout 200 node tests/runaway.mjs 2>&1 | tee -a ../node.log
           timeout 120 node tests/region-cap.mjs 2>&1 | tee -a ../node.log
           timeout 60 node tests/devfiles.mjs 2>&1 | tee -a ../node.log
+          timeout 60 node tests/readlink.mjs 2>&1 | tee -a ../node.log
+          timeout 60 node tests/mmap.mjs 2>&1 | tee -a ../node.log
+          timeout 60 node tests/raise.mjs 2>&1 | tee -a ../node.log
+          timeout 120 node tests/sweep-fds.mjs 2>&1 | tee -a ../node.log
+          timeout 300 node tests/sse42-real.mjs 2>&1 | tee -a ../node.log
+          timeout 120 node tests/mem2.mjs 2>&1 | tee -a ../node.log
           timeout 600 node tests/run-insn.mjs 2>&1 | tee -a ../node.log
       - name: Playwright
         timeout-minutes: 12
         uses: ./.github/actions/playwright
-        with: { browsers: '${{ matrix.browser }}', xvfb: true }
+        with: { browsers: "${{ matrix.browser }}", xvfb: true }
       - name: busybox 1.35.0 static x86-64 musl for the `wait` rows (X86-SIGCHLD; GPL-2.0 tool, the matrix's pinned file)
         run: |
           curl -fsSL --retry 3 -m 300 -o $RUNNER_TEMP/bb https://busybox.net/downloads/binaries/1.35.0-x86_64-linux-musl/busybox
           echo "6e123e7f3202a8c1e9b1f94d8941580a25135382b99e8d3e34fb858bba311348  $RUNNER_TEMP/bb" | sha256sum -c
       - name: x86run in InkShell (${{ matrix.browser }})
         timeout-minutes: 25
-        env: { BROWSER: '${{ matrix.browser }}', X86_BB: '${{ runner.temp }}/bb' }
+        env: { BROWSER: "${{ matrix.browser }}", X86_BB: "${{ runner.temp }}/bb" }
         run: timeout 1400 xvfb-run -a node x86jit/m3-inkshell.mjs 2>&1 | tee m3.log; test "${PIPESTATUS[0]}" = 0
-      - name: AF_UNIX sockets and SCM_RIGHTS under x86run (X86-BRIDGE-UNIX; ${{ matrix.browser }})
+      - name: AF_UNIX sockets, SCM_RIGHTS and signals under x86run (X86-BRIDGE-UNIX, X86-BRIDGE-SIG; ${{ matrix.browser }})
         timeout-minutes: 25
-        # the X86-WINE-PAGE harness, x86run column only; the socket rows are gates, the rest are findings; plus busybox
-        # syslogd + logger over /dev/log against the guest's own busybox, and the round-trip cost
+        # the X86-WINE-PAGE harness, x86run column only; the socket and signal rows are gates, the rest are findings; plus
+        # busybox syslogd + logger over /dev/log and busybox sh trap / timeout against the guest's own busybox, and the round-trip cost
+        # (X86RUN-EXEC: the signal rows are gates when GATE is set, timeout and kill on the pid of x86run itself included)
         env:
-          BROWSER: '${{ matrix.browser }}'
+          BROWSER: "${{ matrix.browser }}"
           ONLY: x86run
-          MEM4G: '0'
-          X86_BB: '${{ runner.temp }}/bb'
-          GATE: socketpair_stream,socketpair_dgram,socketpair_seqpacket,unix_bind_connect,unix_abstract,scm_rights,unix_thread_wait,unix_names_opts
+          MEM4G: "0"
+          X86_BB: "${{ runner.temp }}/bb"
+          GATE: socketpair_stream,socketpair_dgram,socketpair_seqpacket,unix_bind_connect,unix_abstract,scm_rights,unix_thread_wait,unix_names_opts,kill_handler,sigchld,kill_child,tgkill_thread,pid_real,default_action,sigmask_pending,async_compute,eintr_read,sa_restart_read,sigchld_siginfo,sigtimedwait
         run: timeout 1400 xvfb-run -a node x86jit/tests/procipc-page.mjs 2>&1 | tee unix.log; test "${PIPESTATUS[0]}" = 0
       - name: 7-Zip 7zzs 25.01 for X86-7ZIP (LGPL; release asset, checked by sha256, kept in the runner's temp)
         run: |
@@ -66,11 +74,11 @@ jobs:
           mkdir -p $RUNNER_TEMP/7z && tar -xf $RUNNER_TEMP/7z.tar.xz -C $RUNNER_TEMP/7z 7zz 7zzs License.txt && ls -l $RUNNER_TEMP/7z
       - name: 7zzs in InkShell, x86run vs qemu (${{ matrix.browser }})
         timeout-minutes: 50
-        env: { BROWSER: '${{ matrix.browser }}' }
+        env: { BROWSER: "${{ matrix.browser }}" }
         run: X86_7Z=$RUNNER_TEMP/7z/7zzs timeout 2900 xvfb-run -a node x86jit/m3-7zip.mjs 2>&1 | tee 7z.log; test "${PIPESTATUS[0]}" = 0
       - name: x86setup, the sysroot for dynamic x86 programs (X86-ROOT-SETUP; ${{ matrix.browser }})
         timeout-minutes: 25
-        env: { BROWSER: '${{ matrix.browser }}' }
+        env: { BROWSER: "${{ matrix.browser }}" }
         run: X86_7Z_DIR=$RUNNER_TEMP/7z timeout 1450 xvfb-run -a node x86jit/x86-setup.mjs 2>&1 | tee setup.log; test "${PIPESTATUS[0]}" = 0
       - name: Summary
         if: always()

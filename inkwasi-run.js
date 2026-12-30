@@ -6,7 +6,7 @@ const HDR = 128;
 export const isNode =
   typeof process !== 'undefined' && !!(process.versions && process.versions.node) && typeof window === 'undefined';
 
-const X86_WORKER_URL = new URL('./x86-worker.js?v=27', import.meta.url); // X86-M3
+const X86_WORKER_URL = new URL('./x86-worker.js?v=37', import.meta.url); // X86-M3
 let nodeWorker = null; // node:worker_threads' Worker, loaded once
 
 /** WASM-MANY: a Worker ends after this many programs. The memory of an ended program (8 MB for a small one) stays with its Worker until that
@@ -167,7 +167,10 @@ export async function runShared(prog, start, srv) {
   // X86-M5: the x86 program and its forks share one count of live forks (x86-worker.js MAX_KIDS)
   if (start.x86 && !start.live) start.live = new SharedArrayBuffer(4);
   if (start.x86 && start.bridge === undefined) start.bridge = x86Bridge(start.info);
-  w.postMessage({ ...start, sab });
+  // X86-BRIDGE-SIG: the signal flag of this x86 program, raised by its stub's frame 7 (inkwasi-link.js)
+  const sig = start.x86 ? new SharedArrayBuffer(8) : undefined;
+  if (sig) prog.links.get(prog.pid)?.sigTo(sig);
+  w.postMessage({ ...start, sab, sig });
   watchStart(prog, w, srv);
   return serve(prog, prog, sab, srv);
 }
@@ -238,11 +241,13 @@ export async function runKid(prog, m, srv) {
   if (kid.ended) return parkX86(srv, w); // its stub went before it had a Worker
   w.prog = kid;
   const { base, size } = prog.start,
-    s = m.s;
-  w.postMessage({ x86: true, fork: s, pid: m.pid, base, size, live: prog.start.live, sab, bridge: prog.start.bridge }, [
-    s.cpu.buffer,
-    ...s.parts.map((p) => p.bytes.buffer),
-  ]);
+    s = m.s,
+    sig = new SharedArrayBuffer(8); // X86-BRIDGE-SIG: the child stub's frame 7 raises it
+  prog.kid(m.pid).then((l) => l && l.sigTo(sig));
+  w.postMessage(
+    { x86: true, fork: s, pid: m.pid, base, size, live: prog.start.live, sab, sig, bridge: prog.start.bridge },
+    [s.cpu.buffer, ...s.parts.map((p) => p.bytes.buffer)],
+  );
   return serve(prog, kid, sab, srv);
 }
 
