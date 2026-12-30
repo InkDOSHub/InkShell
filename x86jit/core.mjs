@@ -3,25 +3,27 @@
 //   cpu/* = machine, loader, decoder, interpreter;  os/* = files, fork, syscalls;  jit/* = the compiler
 // MIT, clean room: written from docs/X86-JIT-SPEC.md and the public Intel/AMD manuals.
 
-import { RNAMES } from './cpu/consts.mjs?v=2';
-import { rflags } from './cpu/flags.mjs?v=2';
-import { getIns, interpBlock } from './cpu/interp.mjs?v=17';
-import { jitable, setM1Only } from './jit/ops.mjs?v=1';
-import { compileRegion, setCountJit } from './jit/region.mjs?v=17';
-import { doSyscall, sayErr } from './os/syscalls.mjs?v=17';
-import { preempt } from './os/threads.mjs?v=16';
-export { exportFiles } from './os/files.mjs?v=4';
-export { forkSnapshot, forkBytes, restoreFork } from './os/fork.mjs?v=6';
-export { BASE } from './cpu/consts.mjs?v=2';
-export { makeMachine } from './cpu/machine.mjs?v=3';
-export { wineLayout } from './cpu/mem2.mjs?v=1'; // X86-WINE-PAGE: x86-worker.js picks it with X86_MEM=wine
-export { loadElf, elfInterp } from './cpu/elf.mjs?v=17';
-export { decode } from './cpu/decode.mjs?v=7';
-export { resetCaches, interpBlock } from './cpu/interp.mjs?v=17';
-export { doSyscall } from './os/syscalls.mjs?v=17';
-export { rflags, flagsOf } from './cpu/flags.mjs?v=2';
-export { setM1Only, jitable } from './jit/ops.mjs?v=1';
-export { PROF_AT, PROF_N, jitProfile, JCOUNT, setCountJit, compileRegion } from './jit/region.mjs?v=17';
+import { RNAMES } from './cpu/consts.mjs?v=3';
+import { rflags } from './cpu/flags.mjs?v=3';
+import { getIns, interpBlock } from './cpu/interp.mjs?v=24';
+import { jitable, setM1Only } from './jit/ops.mjs?v=4';
+import { compileRegion, setCountJit } from './jit/region.mjs?v=26';
+import { SAMPLE, makeChain } from './jit/chain.mjs?v=1';
+import { doSyscall, sayErr } from './os/syscalls.mjs?v=24';
+import { sigCheck } from './os/signals.mjs?v=8';
+import { preempt } from './os/threads.mjs?v=23';
+export { exportFiles } from './os/files.mjs?v=7';
+export { forkSnapshot, forkBytes, restoreFork } from './os/fork.mjs?v=9';
+export { BASE } from './cpu/consts.mjs?v=3';
+export { makeMachine } from './cpu/machine.mjs?v=5';
+export { wineLayout } from './cpu/mem2.mjs?v=2'; // X86-WINE-PAGE: x86-worker.js picks it with X86_MEM=wine
+export { loadElf, elfInterp } from './cpu/elf.mjs?v=24';
+export { decode } from './cpu/decode.mjs?v=11';
+export { resetCaches, interpBlock } from './cpu/interp.mjs?v=24';
+export { doSyscall } from './os/syscalls.mjs?v=24';
+export { rflags, flagsOf } from './cpu/flags.mjs?v=3';
+export { setM1Only, jitable } from './jit/ops.mjs?v=4';
+export { PROF_AT, PROF_N, jitProfile, JCOUNT, setCountJit, compileRegion } from './jit/region.mjs?v=26';
 
 // ---------------------------------------------------------------- driver
 // mode: 'interp' | 'jit'. When a block is entered HOT times, the not-yet-compiled blocks seen at least twice
@@ -53,23 +55,30 @@ export function run(
     maxMergeBytes = +(globalThis.process?.env?.MAXMB ?? MERGE_BYTES),
     log = () => {},
     watch = null, // X86-STEAM-RIP: called with each block start; 'exit' stops the run (run-node MAXRSS)
+    chain = !globalThis.process?.env?.NOCHAIN, // X86-RUNLOOP: region-to-region jumps stay in wasm (jit/chain.mjs)
   } = {},
 ) {
   setM1Only(jitOps === 'm1');
   setCountJit(count);
   const q = m.q,
+    SF = m.sigF, // X86-BRIDGE-SIG: the signal flags, read at each region exit (os/signals.mjs)
     counts = new Map(),
-    where = new Map();
-  let compiles = 0,
-    jitMs = 0;
-  const stats = m.runStats;
-  let reason0 = null; // optional counters: region entries, region changes, interpreted blocks
-  const edges = new Map();
-  let prev = null,
-    nextId = 1;
-  // cap: a merged region over it is dropped before it is installed (its blocks stay in the two smaller regions), so no
-  // merged function can reach the optimizer above the cap even when the size estimate below was low
+    warm = new Map(), // the entries of counts with n >= 2
+    where = new Map(),
+    stats = m.runStats, // optional counters: region entries, region changes, interpreted blocks, chained hops
+    edges = new Map();
+  let seq = 0,
+    compiles = 0,
+    jitMs = 0,
+    reason0 = null,
+    prev = null,
+    nextId = 1,
+    weight = 1; // how many hops the edge count of this entry stands for (SAMPLE after a sampled hop)
+  const byId = [],
+    ch = mode === 'jit' && chain && !watch ? makeChain(m) : null, // X86-RUNLOOP: with a watch every block start must come back here, so no chaining then
+    shmMoved = shmWatch(m, ch, where, edges);
   const compile = (starts, cap = Infinity) => {
+    // cap: a merged region over it is dropped before install (its blocks stay where they were): none reaches the optimizer
     const t0 = performance.now();
     const reg = compileRegion(m, starts, tlb, tlbCache);
     compiles++;
@@ -81,60 +90,76 @@ export function run(
     }
     reg.starts = starts;
     reg.id = nextId++;
-    for (const r of starts) where.set(r, reg);
+    byId[reg.id] = reg;
+    if (ch) ch.add(reg.id, reg.run);
+    for (const r of starts) {
+      const k = reg.index.get(r);
+      where.set(Number(r), { reg, k }); // X86-RUNLOOP: Number keys (exact below 2^53), BigInt keys hash slowly
+      warm.delete(Number(r));
+      counts.delete(Number(r)); // X86-JIT-SEG: a compiled start is never counted again nor a candidate
+      if (ch) ch.put(r, reg.id, k); // a merge overwrites the entries of its starts
+    }
     log(
       `${kind} region #${compiles}: ${starts.length} blocks, ${reg.size} bytes, ${(performance.now() - t0).toFixed(1)} ms`,
     );
     return reg;
   };
-  let shmGen = 0;
+  // count control going from region a to b (weight = hops it stands for); at MERGE, recompile them as one region
+  const mergeEdge = (a, b) => {
+    const key = a.id * 1048576 + b.id,
+      n0 = edges.get(key) || 0,
+      n = n0 + weight;
+    edges.set(key, n);
+    if (n0 >= merge || n < merge) return false;
+    const starts = [...new Set([...a.starts, ...b.starts])];
+    // the merged function is about the sum of the two (each module also has ~1 KB of fixed parts)
+    return starts.length <= maxMerge && a.size + b.size <= maxMergeBytes && !!compile(starts, maxMergeBytes);
+  };
   while (m.exited === null) {
-    // X86-BRIDGE-SHM: a shared map moved the JIT's fast windows (os/shm.mjs): the compiled regions go
-    if (m.shm && m.shm.gen !== shmGen) {
-      shmGen = m.shm.gen;
-      where.clear();
-      edges.clear();
-      prev = null;
-    }
+    if (shmMoved()) prev = null;
     const rip = q[16],
-      region = where.get(rip);
+      key = Number(rip),
+      at = where.get(key);
     if (watch && watch(rip) === 'exit') break;
-    if (region) {
+    if (at) {
+      const region = at.reg;
       if (stats) {
         stats.entries++;
         if (reason0 !== region) stats.switches++;
         reason0 = region;
       }
-      if (merge && prev && prev !== region) {
-        const key = prev.id * 1048576 + region.id,
-          n = (edges.get(key) || 0) + 1;
-        edges.set(key, n);
-        if (n === merge) {
-          const starts = [...new Set([...prev.starts, ...region.starts])];
-          // the merged function is about the sum of the two (each module also has ~1 KB of fixed parts)
-          if (starts.length <= maxMerge && prev.size + region.size <= maxMergeBytes && compile(starts, maxMergeBytes)) {
-            prev = null;
-            continue;
-          }
-        }
+      if (merge && prev && prev !== region && mergeEdge(prev, region)) {
+        prev = null;
+        continue;
       }
-      prev = region;
-      const reason = region.run(region.index.get(rip));
-      if (reason === 2) {
-        q[16] = region.order[Number(q[16])];
+      // X86-RUNLOOP: disp() runs the region and the regions it jumps to; it returns the reason and the last region
+      if (ch) ch.put(rip, region.id, at.k); // the next jump here stays in wasm
+      const r = ch ? ch.disp(region.id, at.k) : region.run(at.k) | (region.id << 2),
+        reason = r & 3,
+        last = byId[r >>> 2];
+      prev = last;
+      weight = 1;
+      if (reason === 3)
+        weight = SAMPLE; // a sampled hop between two regions: q[16] holds the target
+      else if (reason === 2) {
+        q[16] = last.order[Number(q[16])];
         if (m.threads && preempt(m, (t) => sayErr(m, t)) === 'exit') break; // X86-THREADS: a spinning thread yields
-      } else if (reason === 1 && doSyscall(m) === 'exit') break;
+      } else if (reason === 1) {
+        if (doSyscall(m) === 'exit') break;
+        continue;
+      }
+      // X86-BRIDGE-SIG: a signal while computing, at a region exit (budget exits included: reason 2, and 0 on a loop's back edge)
+      if ((SF[0] | SF[1]) !== 0 && sigCheck(m) === 'exit') break;
       continue;
     }
     if (mode === 'jit') {
-      const n = (counts.get(rip) || 0) + 1;
-      counts.set(rip, n);
-      if (n === hot && jitable(getIns(m, rip))) {
-        const cand = [...counts.entries()]
-          .filter(([r, c]) => c >= 2 && r !== rip && !where.has(r) && jitable(getIns(m, r)))
-          .sort((x, y) => y[1] - x[1])
-          .slice(0, maxBlocks - 1)
-          .map(([r]) => r);
+      // X86-JIT-SEG: counts holds { n, j, r, seq } (j = jitable, worked out once; r = the BigInt rip; seq = first-seen
+      // order): picking candidates looked up and decoded every counted block at each compile (python3: ~1 s of 6 [Node])
+      let e = counts.get(key);
+      if (!e) counts.set(key, (e = { n: 0, j: undefined, r: rip, seq: seq++ }));
+      if (++e.n === 2) warm.set(key, e);
+      if (e.n === hot && (e.j ??= jitable(getIns(m, rip)))) {
+        const cand = pick(m, warm, rip, maxBlocks - 1);
         compile([rip, ...cand]);
         prev = null;
         continue;
@@ -145,8 +170,36 @@ export function run(
     if (m.blockProf) m.blockProf.set(rip, (m.blockProf.get(rip) || 0) + 1);
     if (interpBlock(m) === 'exit') break;
     if (m.threads && preempt(m, (t) => sayErr(m, t)) === 'exit') break;
+    if ((SF[0] | SF[1]) !== 0 && sigCheck(m) === 'exit') break;
   }
+  if (stats && ch) stats.chained = ch.hops();
   return { compiles, jitMs, ...(count ? { jitInsns: Number(q[24]) } : {}) };
+}
+
+// X86-BRIDGE-SHM: true when a shared map moved the JIT's fast windows (os/shm.mjs) since the last call: the compiled
+// regions are dropped, with their chain entries (jit/chain.mjs), which would jump back into them.
+function shmWatch(m, ch, where, edges) {
+  let gen = 0;
+  return () => {
+    if (!m.shm || m.shm.gen === gen) return false;
+    gen = m.shm.gen;
+    where.clear();
+    edges.clear();
+    if (ch) ch.clear();
+    return true;
+  };
+}
+// X86-RUNLOOP: compile candidates come from warm (blocks seen twice or more), not from every block ever seen; sorted by
+// count, then first-seen order (seq), they are the same list in the same order as a scan of counts gave
+function pick(m, warm, rip, max) {
+  const cand = [];
+  for (const [k, x] of warm)
+    if (x.r !== rip)
+      if ((x.j ??= jitable(getIns(m, x.r)))) cand.push(x);
+      else warm.delete(k); // never a candidate
+  cand.sort((x, y) => y.n - x.n || x.seq - y.seq);
+  cand.length = Math.min(cand.length, max);
+  return cand.map((x) => x.r);
 }
 
 export function regsOf(m) {

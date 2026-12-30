@@ -14,7 +14,7 @@
 // Any other guest address faults (mmap answers ENOMEM), so Wine's probe for the top of the address space gives it a
 // 4 GB limit, as before. The software TLB (MEM=tlb) and the JIT profile counters have no room: X86_MEM=wine runs the
 // flat JIT check (the default) or the interpreter.
-import { BASE, STACK_SIZE, WIN } from './consts.mjs?v=2';
+import { BASE, STACK_SIZE, WIN } from './consts.mjs?v=3';
 
 const L_END = 0x80000000n,
   H_BASE = 0x200000000n,

@@ -2,12 +2,12 @@
 // Next: os/files.mjs for the file system; a host (remote.mjs in the page) can take calls over instead (m.host.syscall).
 // MIT, clean room: written from docs/X86-JIT-SPEC.md and the public Intel/AMD manuals.
 
-import { BASE, M64, STACK_SIZE, STACK_TOP, WIN_SIZE } from '../cpu/consts.mjs?v=2';
-import { rflags } from '../cpu/flags.mjs?v=2';
-import { mget, mset } from '../cpu/interp.mjs?v=17';
-import { lin, page } from '../cpu/machine.mjs?v=3';
-import { wineAlloc, wineFits, wineProtect, wineReserve, wineZero } from '../cpu/mem2.mjs?v=1';
-import { fdSys } from './fdio.mjs?v=5';
+import { BASE, M64, STACK_SIZE, STACK_TOP, WIN_SIZE } from '../cpu/consts.mjs?v=3';
+import { rflags } from '../cpu/flags.mjs?v=3';
+import { mget, mset } from '../cpu/interp.mjs?v=24';
+import { lin, page } from '../cpu/machine.mjs?v=5';
+import { wineAlloc, wineFits, wineProtect, wineReserve, wineZero } from '../cpu/mem2.mjs?v=2';
+import { fdSys } from './fdio.mjs?v=12';
 import { shmMap, shmUnmap } from './shm.mjs?v=1';
 import {
   cstr,
@@ -23,9 +23,10 @@ import {
   STDIO_STAT,
   truncate,
   writeStat,
-} from './files.mjs?v=4';
-import { deliver, sigaction, sigreturn } from './signals.mjs?v=8';
-import { threadSys } from './threads.mjs?v=16';
+} from './files.mjs?v=7';
+import { sigCheck, sigreturn } from './signals.mjs?v=8';
+import { sigSys } from './sigsys.mjs?v=3';
+import { threadSys } from './threads.mjs?v=23';
 
 // PROTON-P1: the mapped ranges, as Linux keeps them (m.maps: sorted, disjoint [lo, hi) pairs), so MAP_FIXED_NOREPLACE
 // fails with EEXIST on a used range instead of zeroing it, and an mmap without an address skips a fixed map. The
@@ -104,17 +105,38 @@ export function doSyscall(m) {
   const fd = Number(BigInt.asIntN(32, a0 & 0xffffffffn));
   m.sys = m.sys || new Map();
   m.sys.set(nr, (m.sys.get(nr) || 0) + 1);
-  if (m.syslog) {
-    const r = sysBody(m, nr, a0, a1, a2, a3, ret, fd);
+  const c0 = m.threads ? m.threads.cur : null,
+    r = sysBody(m, nr, a0, a1, a2, a3, ret, fd);
+  if (m.syslog)
     m.syslog(`sys ${nr}(${[a0, a1, a2, a3].map((x) => x.toString(16)).join(',')}) = ${BigInt.asIntN(64, q[0])}`);
-    return r;
+  // X86-BRIDGE-SIG: a call that parked its thread is remembered on it (a signal makes it again, os/signals.mjs). A call of the
+  // stub that gave EINTR was cut by a caught signal; then, or when the page raised the flag, signals go out before the
+  // program runs on (a handler frame, or the call made again)
+  const c1 = m.threads ? m.threads.cur : null;
+  if (c0 && c0 !== c1 && c0.wait) c0.wait.nr = nr;
+  if (r !== 'ok') return r;
+  let intr = -1;
+  if (m.remote && m.remote.intr) {
+    m.remote.intr = false;
+    if (c0 === c1 && q[0] === EINTR_U) intr = nr;
   }
-  return sysBody(m, nr, a0, a1, a2, a3, ret, fd);
+  if ((intr >= 0 || m.sigF[0] || m.sigF[1]) && sigCheck(m, intr) === 'exit') return 'exit';
+  return r;
 }
+const EINTR_U = BigInt.asUintN(64, -4n);
+// X86-SWEEP: an fd that dup made of stdio 0..2 (os/fdio.mjs dupFd) acts as that stream, except to close or dup it
 function sysBody(m, nr, a0, a1, a2, a3, ret, fd) {
+  const sd = m.fds.get(fd)?.std;
+  if (sd !== undefined && nr !== 3 && nr !== 32 && nr !== 33 && nr !== 292 && nr !== 72)
+    return sysBody1(m, nr, BigInt(sd), a1, a2, a3, ret, sd);
+  return sysBody1(m, nr, a0, a1, a2, a3, ret, fd);
+}
+function sysBody1(m, nr, a0, a1, a2, a3, ret, fd) {
   const q = m.q;
   const tr = threadSys(m, nr, [a0, a1, a2, a3, q[8], q[9]], (t) => sayErr(m, t)); // X86-THREADS
   if (tr !== undefined) return typeof tr === 'number' ? ret(tr) : tr;
+  const sr = sigSys(m, nr, [a0, a1, a2, a3, q[8], q[9]], (t) => sayErr(m, t)); // X86-BRIDGE-SIG
+  if (sr !== undefined) return typeof sr === 'number' ? ret(sr) : sr;
   if (!m.remote) {
     // X86-EPOLL: pipes, eventfds, epoll (in the page the guest Linux owns fds; epoll/eventfd stay ENOSYS there)
     const r = fdSys(m, nr, [a0, a1, a2, a3, q[8], q[9]], (t) => sayErr(m, t));
@@ -148,7 +170,8 @@ function sysBody(m, nr, a0, a1, a2, a3, ret, fd) {
       const len = Number(a2),
         l = lin(a1);
       lin(a1 + a2);
-      if (fd >= 3) {
+      if (fd >= 3 || m.fds.has(fd)) {
+        // a file (also one dup2 put on 0..2)
         const f = m.fds.get(fd);
         if (!f || f.node.dir || !(f.flags & 3)) return ret(-E.EBADF);
         if (f.node.dev) return ret(len); // a device takes every byte (random: Linux mixes them into its pool)
@@ -170,6 +193,7 @@ function sysBody(m, nr, a0, a1, a2, a3, ret, fd) {
     }
     case 20: {
       // writev
+      if (!m.remote) return ret(writev(m, a0, a1, a2, fd));
       let n = 0;
       for (let i = 0n; i < a2; i++) {
         const base = mget(m, a1 + i * 16n, 8),
@@ -196,6 +220,46 @@ function sysBody(m, nr, a0, a1, a2, a3, ret, fd) {
     default:
       return sysBody2(m, nr, a0, a1, a2, a3, ret, fd);
   }
+}
+
+// X86-SWEEP: writev in run-node: each entry goes the way write goes (files, pipes, raw stdout bytes); a short write ends it
+function writev(m, a0, a1, a2, fd) {
+  let n = 0;
+  for (let i = 0n; i < a2; i++) {
+    const base = mget(m, a1 + i * 16n, 8),
+      len = mget(m, a1 + i * 16n + 8n, 8);
+    if (!len) continue; // an empty entry may hold a null pointer (musl's flush at exit)
+    let r = 0;
+    sysBody(m, 1, a0, base, len, 0n, (v) => ((r = Number(BigInt.asIntN(64, BigInt(v)))), 'ok'), fd);
+    if (r < 0) return n || r;
+    n += r;
+    if (r < Number(len)) break;
+  }
+  return n;
+}
+
+// stat, lstat, newfstatat: 0 or -errno
+function statPath(m, nr, a0, a1, a2, a3, fd) {
+  let st;
+  const path = cstr(m, nr === 262 ? a1 : a0);
+  if (nr === 262 && path === '' && Number(a3) & 0x1000) {
+    const f = m.fds.get(fd);
+    st = f ? nodeStat(f.node) : fd <= 2 ? STDIO_STAT : null;
+    if (!st) return -E.EBADF;
+  } else {
+    const abs = resolvePath(m, path, nr === 262 ? fd : -100),
+      nofollow = nr === 6 || (nr === 262 && Number(a3) & 0x100), // lstat, AT_SYMLINK_NOFOLLOW
+      ls = nofollow && !m.files.has(abs) && m.host.lstat ? m.host.lstat(abs) : null;
+    if (ls && (ls.mode & 0o170000) === 0o120000)
+      st = ls; // X86-SWEEP: the link itself (ls -l)
+    else {
+      const n = lookup(m, abs);
+      if (!n) return -E.ENOENT;
+      st = nodeStat(n);
+    }
+  }
+  writeStat(m, nr === 262 ? a2 : a1, st);
+  return 0;
 }
 
 function sysBody2(m, nr, a0, a1, a2, a3, ret, fd) {
@@ -231,25 +295,11 @@ function sysBody2(m, nr, a0, a1, a2, a3, ret, fd) {
     }
     case 4:
     case 6:
-    case 262: {
-      // stat, lstat, newfstatat
-      let st,
-        path = cstr(m, nr === 262 ? a1 : a0);
-      if (nr === 262 && path === '' && Number(a3) & 0x1000) {
-        const f = m.fds.get(fd);
-        st = fd <= 2 ? STDIO_STAT : f ? nodeStat(f.node) : null;
-        if (!st) return ret(-E.EBADF);
-      } else {
-        const n = lookup(m, resolvePath(m, path, nr === 262 ? fd : -100));
-        if (!n) return ret(-E.ENOENT);
-        st = nodeStat(n);
-      }
-      writeStat(m, nr === 262 ? a2 : a1, st);
-      return ret(0);
-    }
+    case 262: // stat, lstat, newfstatat
+      return ret(statPath(m, nr, a0, a1, a2, a3, fd));
     case 5: {
       const f = m.fds.get(fd);
-      const st = fd <= 2 ? STDIO_STAT : f ? nodeStat(f.node) : null;
+      const st = f ? nodeStat(f.node) : fd <= 2 ? STDIO_STAT : null;
       if (!st) return ret(-E.EBADF);
       writeStat(m, a1, st);
       return ret(0);
@@ -289,6 +339,7 @@ function sysBody2(m, nr, a0, a1, a2, a3, ret, fd) {
     case 75:
       return ret(0); // fsync, fdatasync
     case 72:
+      if (fd > 2 && !m.fds.has(fd)) return ret(-E.EBADF); // X86-SWEEP: bash asks F_GETFD whether an fd is open
       return ret(a1 === 1n || a1 === 3n ? (a1 === 3n ? (m.fds.get(fd) || {}).flags || 0 : 0) : 0); // fcntl
     default:
       return sysBody3(m, nr, a0, a1, a2, a3, ret, fd);
@@ -530,7 +581,7 @@ function sysBody4b(m, nr, a0, a1, a2, a3, ret, fd) {
       return ret(0);
     }
     case 218:
-      return ret(1000); // set_tid_address
+      return ret(m.pid || 1000); // set_tid_address (X86-BRIDGE-SIG: the stub's real pid in the page)
     case 39:
     case 186:
     case 102:
@@ -538,7 +589,7 @@ function sysBody4b(m, nr, a0, a1, a2, a3, ret, fd) {
     case 107:
     case 108:
     case 110:
-      return ret(1000); // getpid gettid getuid getgid geteuid getegid getppid
+      return ret(1000); // getuid getgid geteuid getegid getppid (getpid, gettid: os/sigsys.mjs; getppid: the stub in the page)
     case 273:
       return ret(0); // set_robust_list
     case 334:
@@ -551,32 +602,10 @@ function sysBody4b(m, nr, a0, a1, a2, a3, ret, fd) {
 function sysBody5(m, nr, a0, a1, a2, a3, ret, fd) {
   const q = m.q;
   switch (nr) {
-    case 13:
-      return ret(sigaction(m, Number(a0), a1, a2)); // rt_sigaction (X86-SIGCHLD: os/signals.mjs)
-    case 200:
-    case 234: {
-      // tkill(tid, sig), tgkill(tgid, tid, sig) to the calling thread (raise, abort): a handler runs now, SIG_IGN and
-      // the signals Linux ignores by default (SIGCHLD, SIGCONT, SIGURG, SIGWINCH) and the stop ones do nothing, any
-      // other ends the program with 128 + sig (abort: 134, as a shell shows it). Another thread: ENOSYS, as before.
-      const tid = nr === 200 ? a0 : a1,
-        sig = Number(nr === 200 ? a1 : a2);
-      if (m.threads && tid !== BigInt(m.threads.cur.tid)) return ret(-E.ENOSYS);
-      if (sig < 0 || sig > 64) return ret(-E.EINVAL);
-      if (sig === 0) return ret(0);
-      const h = m.sigact && m.sigact[sig] ? m.sigact[sig][0] : 0n;
-      if (h === 1n || [17, 18, 19, 20, 21, 22, 23, 28].includes(sig)) return ret(0);
-      if (h > 1n && deliver(m, sig, { code: -6, pid: 1000, status: 0 }, 0)) return 'ok'; // SI_TKILL
-      m.exited = 128 + sig;
-      return 'exit';
-    }
     case 15: {
       const r = sigreturn(m); // rt_sigreturn
       return r === 'ok' ? r : ret(r);
     }
-    case 14: {
-      if (a2) m.u8.fill(0, lin(a2), lin(a2) + 8);
-      return ret(0);
-    } // rt_sigprocmask
     case 302: {
       // prlimit64(pid, res, new, old)
       if (a3) {
@@ -641,9 +670,9 @@ function sysBody5(m, nr, a0, a1, a2, a3, ret, fd) {
   }
 }
 
-// X86-STEAM-SYS1: per-thread state (sigaltstack, thread name) keyed by tid; the main thread is 1000
+// X86-STEAM-SYS1: per-thread state (sigaltstack, thread name) keyed by tid; the main thread is the pid (1000 outside the page)
 function perThread(m) {
-  const tid = m.threads ? m.threads.cur.tid : 1000;
+  const tid = m.threads ? m.threads.cur.tid : m.pid || 1000;
   m.perThr = m.perThr || new Map();
   if (!m.perThr.has(tid)) {
     const exe = (m.exe || 'x86run').split('/').pop();
@@ -691,6 +720,7 @@ function sysBody6(m, nr, a0, a1, a2, a3, ret, fd) {
     case 131: {
       // sigaltstack(new, old); stack_t = { sp, flags (int), size }; SS_DISABLE 2, SS_AUTODISARM 1 << 31
       const t = perThread(m);
+      m.altStack = (mm) => perThread(mm).ss; // X86-BRIDGE-SIG: SA_ONSTACK handlers (os/signals.mjs deliver)
       if (a1) [0, 8, 16].forEach((o, i) => mset(m, a1 + BigInt(o), 8, t.ss[i]));
       if (a0) {
         const ss = [mget(m, a0, 8), mget(m, a0 + 8n, 4), mget(m, a0 + 16n, 8)];

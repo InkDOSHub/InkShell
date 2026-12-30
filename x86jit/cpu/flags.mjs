@@ -16,7 +16,7 @@ import {
   K_SUB,
   M64,
   MASK,
-} from './consts.mjs?v=2';
+} from './consts.mjs?v=3';
 
 // ---------------------------------------------------------------- flags (reference, BigInt)
 export function flagsOf(fk, a, b, r, fc) {
