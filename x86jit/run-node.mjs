@@ -78,7 +78,12 @@ const host = {
 };
 resetCaches();
 // X86-WINE-MEM2 step 1: X86_MEM=wine picks the two-area layout of cpu/mem2.mjs (test runner only, off by default)
-const mem2 = process.env.X86_MEM === 'wine' ? (await import('./cpu/mem2.mjs?v=1')).WINE : null;
+const mem2 =
+  process.env.X86_MEM === 'wine'
+    ? (await import('./cpu/mem2.mjs?v=2')).wineLayout(
+        process.env.X86_WINE_H ? BigInt(process.env.X86_WINE_H) << 20n : undefined,
+      )
+    : null;
 if (mem2 && mem === 'tlb') throw new Error('X86_MEM=wine has no TLB: use MEM=flat');
 if (process.env.X86_MEM && !mem2) throw new Error('X86_MEM: only "wine" is known');
 const m = makeMachine(host, mem2);

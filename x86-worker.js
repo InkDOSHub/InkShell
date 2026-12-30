@@ -7,8 +7,8 @@
 // over the same SharedArrayBuffer channel as inkwasi-worker.js (x86jit/remote.mjs), so its files and terminal are
 // the guest Linux's. Messages: 'up', 'call' (a call waits), { type: 'done', code }. X86-M5: fork posts { type: 'fork', s, pid }
 // (the used memory and CPU state, x86jit forkSnapshot); the page starts the child in another of these Workers ({ fork: s }).
-import { makeMachine, loadElf, elfInterp, run, restoreFork, resetCaches } from './x86jit/core.mjs?v=34';
-import { remoteBackend } from './x86jit/remote.mjs?v=30';
+import { makeMachine, loadElf, elfInterp, run, restoreFork, resetCaches, wineLayout } from './x86jit/core.mjs?v=35';
+import { remoteBackend } from './x86jit/remote.mjs?v=31';
 
 const node =
   typeof process !== 'undefined' && !!(process.versions && process.versions.node) && typeof self === 'undefined';
@@ -62,8 +62,50 @@ function info(bytes) {
   return { path: parts[0], args: parts.slice(1, sep), envs: parts.slice(sep + 1).filter((s) => s) };
 }
 
+// X86-WINE-PAGE: in Wine mode only, one console line per x86 process at its end: the memory it made accessible (its two
+// areas minus what was never made accessible; an upper bound of what it touched), for the step 4 memory numbers
+function wineMem(mach, name) {
+  const w = mach.mem2;
+  if (!w) return;
+  const clean = w.clean.reduce((n, [a, b]) => n + (b - a), 0n);
+  const mb = Number(w.lSize + w.hSize - clean) / 1048576;
+  console.log(`x86run wine-mode: ${name} made ${mb.toFixed(1)} MB accessible`);
+}
+
 const epoch = () => performance.timeOrigin + performance.now(),
   loaded = epoch(); // X86-FORK-POOL: this Worker's start + module load = loaded - performance.timeOrigin
+// X86-M5: a forked child: its machine from the parent's snapshot, run to its end
+function runFork(m, sys, say, host, sigF) {
+  let code = 134;
+  // X86-FORK-POOL: where a fork's time goes (epoch ms), summed by the page (stats.fork)
+  const fp = { type: 'forkprof', snap: m.fork.snapMs || 0, sent: m.fork.sent || 0, born: performance.timeOrigin };
+  fp.loaded = loaded;
+  fp.recv = epoch();
+  fp.uses = ++uses;
+  try {
+    const mach = restoreFork(m.fork);
+    mach.pid = m.pid; // X86-BRIDGE-SIG: the child stub's pid
+    mach.sigF = sigF;
+    fp.restored = epoch();
+    fp.mem = mach.u8.buffer.byteLength;
+    const remote = remoteBackend(sys, m.base, m.size, host);
+    remote.wine = !!mach.mem2; // X86-WINE-PAGE: a fork of a Wine-mode program stays in Wine mode (its execve too)
+    if (mach.mem2 && m.fork.syslog) mach.syslog = (s) => console.log(`x86 ${m.pid} ${s}`);
+    mach.remote = remote;
+    mach.mmapFile = remote.mmapFile;
+    fp.jitMs = run(mach, { mode: 'jit', tlb: false }).jitMs;
+    code = mach.exited ?? 134;
+    wineMem(mach, mach.exe + ' (fork)');
+  } catch (e) {
+    say('x86run: ' + ((e && e.message) || e));
+  }
+  fp.end = epoch();
+  post(fp);
+  sys(231, [code]); // the page counts this child out when it sees this call (or any other end)
+  // X86-FORK-POOL: the page may keep this Worker for the next fork: no decoded code of this one is kept
+  resetCaches();
+  post({ type: 'done', code });
+}
 post('up');
 // X86-FORK-POOL: a Worker the page keeps as a spare (fresh, or its fork ended) holds no window: each run makes its own machine
 let uses = 0;
@@ -149,40 +191,22 @@ onMsg((m) => {
       }
     : {};
   let code = 134;
-  if (m.fork) {
-    // X86-FORK-POOL: where a fork's time goes (epoch ms), summed by the page (stats.fork)
-    const fp = { type: 'forkprof', snap: m.fork.snapMs || 0, sent: m.fork.sent || 0, born: performance.timeOrigin };
-    fp.loaded = loaded;
-    fp.recv = epoch();
-    fp.uses = ++uses;
-    try {
-      const mach = restoreFork(m.fork);
-      mach.pid = m.pid; // X86-BRIDGE-SIG: the child stub's pid
-      mach.sigF = sigF;
-      fp.restored = epoch();
-      fp.mem = mach.u8.buffer.byteLength;
-      const remote = remoteBackend(sys, m.base, m.size, host);
-      mach.remote = remote;
-      mach.mmapFile = remote.mmapFile;
-      fp.jitMs = run(mach, { mode: 'jit', tlb: false }).jitMs;
-      code = mach.exited ?? 134;
-    } catch (e) {
-      say('x86run: ' + ((e && e.message) || e));
-    }
-    fp.end = epoch();
-    post(fp);
-    sys(231, [code]); // the page counts this child out when it sees this call (or any other end)
-    // X86-FORK-POOL: the page may keep this Worker for the next fork: no decoded code of this one is kept
-    resetCaches();
-    post({ type: 'done', code });
-    return;
-  }
+  if (m.fork) return runFork(m, sys, say, host, sigF);
   try {
     const { path, args, envs } = info(m.info);
-    const mach = makeMachine({});
+    // X86-WINE-PAGE step 4: X86_MEM=wine in the program's environment picks x86jit's Wine memory layout (cpu/mem2.mjs:
+    // two areas in one 4 GB memory, reserve is not commit). Off by default: without it, nothing below changes.
+    // X86_WINE_H=MB (16 .. 2047, default 2047) sizes area H: the memory is 2 GB + H, which the browser counts against its budget.
+    const xm = envs.find((e) => e.startsWith('X86_MEM=')),
+      xh = envs.find((e) => e.startsWith('X86_WINE_H='));
+    if (xm && xm !== 'X86_MEM=wine') throw new Error('X86_MEM: only "wine" is known');
+    const mach = makeMachine({}, xm ? wineLayout(xh ? BigInt(xh.slice(11)) << 20n : undefined) : null);
     mach.pid = m.pid; // X86-BRIDGE-SIG: getpid is the stub's pid, the kernel's process for this program
     mach.sigF = sigF;
     const remote = remoteBackend(sys, m.base, m.size, host);
+    remote.wine = !!xm;
+    // X86-WINE-PAGE: X86_SYSLOG=1 (with X86_MEM=wine only) logs each system call to the browser console, to find a stop
+    if (xm && envs.includes('X86_SYSLOG=1')) mach.syslog = (s) => console.log(`x86 ${m.pid} ${s}`);
     // D547 X86-RELPATH: readlink /proc/self/exe is absolute, as the kernel's (an execve of ./prog by an x86 program, too)
     mach.exe = absPath(path, () => remote.cwd());
     // X86-M4: a dynamic ELF's interpreter comes from the user's x86-64 sysroot ($X86_ROOT, then /), read through the stub
@@ -221,6 +245,7 @@ onMsg((m) => {
     mach.mmapFile = remote.mmapFile;
     run(mach, { mode: 'jit', tlb: false });
     code = mach.exited ?? 134;
+    wineMem(mach, mach.exe);
   } catch (e) {
     say('x86run: ' + ((e && e.message) || e));
     code = 134;

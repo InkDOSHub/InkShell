@@ -7,9 +7,9 @@
 // (a short read/write is legal; libc loops).
 //   m.remote = remoteBackend(sys, base, size, host)   with sys(nr, a, data, outLen) -> { r, out } (inkwasi-worker's sys1)
 //   host (X86-M5, optional): { forkOk() -> bool, fork(snapshot, pid) -> 0 or -errno } runs a forked child elsewhere
-import { lin, forkSnapshot } from './x86.mjs?v=31';
-import { infoOf, queue, sigConfig, th, UNBLOCKABLE } from './os/signals.mjs?v=6';
-import { blockOn } from './os/threads.mjs?v=21';
+import { lin, forkSnapshot } from './x86.mjs?v=32';
+import { infoOf, queue, sigConfig, th, UNBLOCKABLE } from './os/signals.mjs?v=7';
+import { blockOn } from './os/threads.mjs?v=22';
 
 const AT_FDCWD = -100,
   AGAIN = -1000, // the stub's "would block, ask again" (inkwasi.c), never an errno
@@ -143,6 +143,32 @@ export function remoteBackend(sys, base, size, host = {}) {
       return o == null ? [] : [enc.encode(o + '\0')];
     });
   };
+  // X86-WINE-PAGE step 4: in Wine mode (x86-worker.js X86_MEM=wine) an execve of an x86-64 ELF stays on x86jit, in the
+  // same mode: it becomes an execve of the guest stub on that file, as `x86run` does (`inkwasi FILE ARGV0 ARGS...`), with
+  // X86_MEM=wine kept in the environment. Otherwise the kernel's binfmt_misc would give it to qemu-x86_64. Any other file
+  // (a script, an aarch64 program) and every execve outside Wine mode go to the kernel unchanged.
+  const STUB = enc.encode('/usr/lib/inksoc/inkwasi\0'),
+    WINE_ENV = enc.encode('X86_MEM=wine\0');
+  const isX86Elf = (path) => {
+    const { d, at } = pack(64, path),
+      fd = call(257, [AT_FDCWD, at[0], 0x80000, 0], d).r; // O_RDONLY|O_CLOEXEC
+    if (fd < 0) return false;
+    const rep = call(17, [fd, base, 64, 0], null, 64);
+    plain(3, [fd]);
+    const h = rep.r >= 20 && rep.out;
+    // \x7fELF, 64-bit, little-endian, e_machine 62 (x86-64)
+    return !!h && h[0] === 0x7f && h[1] === 0x45 && h[2] === 0x4c && h[3] === 0x46 && h[4] === 2 && h[18] === 62;
+  };
+  const wineExec = (path, av, ev, cwd) => {
+    if (!remote.wine) return null;
+    let p = new TextDecoder().decode(path.subarray(0, -1));
+    if (!p.startsWith('/')) p = `${cwd || remote.cwd() || ''}/${p}`;
+    const abs = enc.encode(p + '\0');
+    if (!isX86Elf(abs)) return null;
+    const dec = new TextDecoder(),
+      env = ev.filter((b) => !dec.decode(b).startsWith('X86_MEM='));
+    return [STUB, [STUB, abs, ...(av.length ? av : [path])], [...env, WINE_ENV]];
+  };
   const inChild = (m, nr, A) => {
     const v = m.vfork,
       a = A.map(sx);
@@ -164,10 +190,12 @@ export function remoteBackend(sys, base, size, host = {}) {
         return 0; // fchdir: not carried over
       case 59: {
         // execve: the whole spawn in the stub
-        const path = cstr(m, A[0]),
+        let path = cstr(m, A[0]),
           av = strs(m, A[1]),
           ev = envOf(m, A[2]);
         if (!av.length) av.push(path);
+        const wx = wineExec(path, av, ev, v.cwd && new TextDecoder().decode(v.cwd.subarray(0, -1)));
+        if (wx) [path, av, ev] = wx;
         const head = new Uint8Array(12),
           hv = new DataView(head.buffer);
         for (let i = 0; i < 3; i++) hv.setInt32(i * 4, v.fd[i], true);
@@ -254,9 +282,11 @@ export function remoteBackend(sys, base, size, host = {}) {
       }
       case 59: {
         // execve of the whole program: the stub becomes the new program; x86jit ends here
-        const path = cstr(m, A[0]),
+        let path = cstr(m, A[0]),
           av = strs(m, A[1]),
           ev = envOf(m, A[2]);
+        const wx = wineExec(path, av, ev);
+        if (wx) [path, av, ev] = wx;
         const { d, at } = pack(0, path, ...av, ...ev),
           ptr = new Uint8Array((av.length + ev.length + 2) * 8),
           pv = new DataView(ptr.buffer);
@@ -328,6 +358,19 @@ export function remoteBackend(sys, base, size, host = {}) {
       }
       case 80:
         return path1(m, A[0], 80, (p) => [p]);
+      case 81: {
+        // X86-WINE-PAGE step 4, Wine mode only: fchdir(fd), which the stub does not make, as chdir to the directory the
+        // guest names in /proc/self/fd/N (wineserver: fchdir(config_dir_fd)). Outside Wine mode: x86jit's ENOSYS, as before.
+        if (!remote.wine) return undefined;
+        const { d, at } = pack(4096, enc.encode(`/proc/self/fd/${fd}\0`)),
+          rep = call(267, [AT_FDCWD, at[0], base, 4096], d, 4096);
+        if (rep.r < 0) return rep.r === -2 ? -9 : rep.r; // no such fd: EBADF
+        if (!rep.out || rep.out[0] !== 0x2f) return -20; // not a directory (a pipe, a socket): ENOTDIR
+        const dir = new Uint8Array(rep.r + 1);
+        dir.set(rep.out.subarray(0, rep.r));
+        const p = pack(0, dir);
+        return call(80, [p.at[0]], p.d).r;
+      }
       case 87:
         return path1(m, A[0], 263, (p) => [AT_FDCWD, p, 0]);
       case 84:

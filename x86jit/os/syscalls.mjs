@@ -4,10 +4,10 @@
 
 import { BASE, M64, STACK_SIZE, STACK_TOP, WIN_SIZE } from '../cpu/consts.mjs?v=3';
 import { rflags } from '../cpu/flags.mjs?v=3';
-import { mget, mset } from '../cpu/interp.mjs?v=22';
+import { mget, mset } from '../cpu/interp.mjs?v=23';
 import { lin, page } from '../cpu/machine.mjs?v=5';
-import { wineAlloc, wineFits, wineProtect, wineReserve, wineZero } from '../cpu/mem2.mjs?v=1';
-import { fdSys } from './fdio.mjs?v=10';
+import { wineAlloc, wineFits, wineProtect, wineReserve, wineZero } from '../cpu/mem2.mjs?v=2';
+import { fdSys } from './fdio.mjs?v=11';
 import {
   cstr,
   devRead,
@@ -23,9 +23,9 @@ import {
   truncate,
   writeStat,
 } from './files.mjs?v=7';
-import { sigCheck, sigreturn } from './signals.mjs?v=6';
-import { sigSys } from './sigsys.mjs?v=1';
-import { threadSys } from './threads.mjs?v=21';
+import { sigCheck, sigreturn } from './signals.mjs?v=7';
+import { sigSys } from './sigsys.mjs?v=2';
+import { threadSys } from './threads.mjs?v=22';
 
 // PROTON-P1: the mapped ranges, as Linux keeps them (m.maps: sorted, disjoint [lo, hi) pairs), so MAP_FIXED_NOREPLACE
 // fails with EEXIST on a used range instead of zeroing it, and an mmap without an address skips a fixed map. The
@@ -468,7 +468,7 @@ function sysBody4(m, nr, a0, a1, a2, a3, ret, fd) {
       if (a0 === 0n || a0 < m.brk0) return ret(m.brk);
       if (a0 >= m.mmapTop) return ret(m.brk);
       for (const r of m.maps || []) if (page(m.brk) < r[1] && page(a0) > r[0]) return ret(m.brk); // a map in the way
-      if (m.mem2 && !wineFits(m.brk0, page(a0))) return ret(m.brk); // X86-WINE-MEM2: past the end of its area
+      if (m.mem2 && !wineFits(m, m.brk0, page(a0))) return ret(m.brk); // X86-WINE-MEM2: past the end of its area
       const old = m.brk;
       m.brk = a0;
       if (page(a0) > page(old) && m.mem2) wineZero(m, page(old), page(a0));
@@ -497,7 +497,7 @@ function sysBody4(m, nr, a0, a1, a2, a3, ret, fd) {
         } catch {
           return ret(-E.ENOMEM);
         }
-        if (m.mem2 && !wineFits(at, at + page(len))) return ret(-E.ENOMEM); // from one area into the other
+        if (m.mem2 && !wineFits(m, at, at + page(len))) return ret(-E.ENOMEM); // from one area into the other
         if (!(flags & 0x10) && mapHit(m, at, at + page(len))) return ret(-17); // EEXIST
         mapAdd(m, at, at + page(len));
         if (m.lo !== undefined && at < m.lo) m.lo = at; // a fixed map below the program: fork must copy it too

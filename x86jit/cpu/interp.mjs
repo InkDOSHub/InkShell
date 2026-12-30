@@ -20,10 +20,10 @@ import {
 import { decode } from './decode.mjs?v=11';
 import { cond, rflags, setExpl, setFlags, szp } from './flags.mjs?v=3';
 import { lin } from './machine.mjs?v=5';
-import { sse } from './sse.mjs?v=22';
-import { fpstate } from './fpstate.mjs?v=20';
-import { x87 } from './x87.mjs?v=19';
-import { doSyscall } from '../os/syscalls.mjs?v=22';
+import { sse } from './sse.mjs?v=23';
+import { fpstate } from './fpstate.mjs?v=21';
+import { x87 } from './x87.mjs?v=20';
+import { doSyscall } from '../os/syscalls.mjs?v=23';
 
 // ---------------------------------------------------------------- interpreter
 // X86-RUNLOOP: keyed by Number(rip): guest code addresses are below 2^53 (exact), and a BigInt key cost ~0.25 us per

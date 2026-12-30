@@ -5,24 +5,25 @@
 
 import { RNAMES } from './cpu/consts.mjs?v=3';
 import { rflags } from './cpu/flags.mjs?v=3';
-import { getIns, interpBlock } from './cpu/interp.mjs?v=22';
+import { getIns, interpBlock } from './cpu/interp.mjs?v=23';
 import { jitable, setM1Only } from './jit/ops.mjs?v=4';
-import { compileRegion, setCountJit } from './jit/region.mjs?v=24';
+import { compileRegion, setCountJit } from './jit/region.mjs?v=25';
 import { SAMPLE, makeChain } from './jit/chain.mjs?v=1';
-import { doSyscall, sayErr } from './os/syscalls.mjs?v=22';
-import { sigCheck } from './os/signals.mjs?v=6';
-import { preempt } from './os/threads.mjs?v=21';
+import { doSyscall, sayErr } from './os/syscalls.mjs?v=23';
+import { sigCheck } from './os/signals.mjs?v=7';
+import { preempt } from './os/threads.mjs?v=22';
 export { exportFiles } from './os/files.mjs?v=7';
-export { forkSnapshot, forkBytes, restoreFork } from './os/fork.mjs?v=7';
+export { forkSnapshot, forkBytes, restoreFork } from './os/fork.mjs?v=8';
 export { BASE } from './cpu/consts.mjs?v=3';
 export { makeMachine } from './cpu/machine.mjs?v=5';
-export { loadElf, elfInterp } from './cpu/elf.mjs?v=22';
+export { wineLayout } from './cpu/mem2.mjs?v=2'; // X86-WINE-PAGE: x86-worker.js picks it with X86_MEM=wine
+export { loadElf, elfInterp } from './cpu/elf.mjs?v=23';
 export { decode } from './cpu/decode.mjs?v=11';
-export { resetCaches, interpBlock } from './cpu/interp.mjs?v=22';
-export { doSyscall } from './os/syscalls.mjs?v=22';
+export { resetCaches, interpBlock } from './cpu/interp.mjs?v=23';
+export { doSyscall } from './os/syscalls.mjs?v=23';
 export { rflags, flagsOf } from './cpu/flags.mjs?v=3';
 export { setM1Only, jitable } from './jit/ops.mjs?v=4';
-export { PROF_AT, PROF_N, jitProfile, JCOUNT, setCountJit, compileRegion } from './jit/region.mjs?v=24';
+export { PROF_AT, PROF_N, jitProfile, JCOUNT, setCountJit, compileRegion } from './jit/region.mjs?v=25';
 
 // ---------------------------------------------------------------- driver
 // mode: 'interp' | 'jit'. When a block is entered HOT times, the not-yet-compiled blocks seen at least twice
