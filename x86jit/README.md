@@ -27,6 +27,7 @@ Each file starts with 2-4 lines: what it does and where to look next.
 | `jit/wasm.mjs` | wasm binary writer (LEB128, sections, opcodes) |
 | `jit/helpers.mjs` | wasm helper functions in every module: flags, TLB fill |
 | `jit/region.mjs` | `compileRegion`: the JIT (table of contents above the function) |
+| `jit/chain.mjs` | region chaining: a wasm dispatcher calls the next region itself (`call_indirect`), so the JS run loop sees only syscalls, budget exits and misses (`NOCHAIN=1` turns it off) |
 
 Next to split: `compileRegion` in `jit/region.mjs` (~1700 lines). Not yet, because its 12 sections share the function's
 locals (block count, branch depth, temp and TLB-slot numbering) through closures; splitting it first needs those passed
@@ -46,7 +47,7 @@ as one explicit context object, which is a code change, not a pure move, and nee
 | ENOSYS or -errno where Linux succeeds | `os/syscalls.mjs` (doSyscall, sysBody*); files `os/files.mjs`; fork `os/fork.mjs` |
 | a shell's `wait` or `cmd &` hangs | `os/signals.mjs` + rt_sigsuspend/wait4 in `remote.mjs`; test `tests/wait-x86.c` |
 | wrong output or a hang with threads; `x86run: deadlock` | `os/threads.mjs` (next = the switch, futex, cloneThread); test `tests/threads-x86.c` |
-| slow: recompiles, TLB misses | `core.mjs` run() (region choice), `jit/region.mjs` (tlbFill, jitProfile) |
+| slow: recompiles, TLB misses | `core.mjs` run() (region choice), `jit/region.mjs` (tlbFill, jitProfile); `RUNSTATS=1` (run-node) counts region entries, chained hops, interpreted blocks |
 | libc picks an odd CPU path | `cpu/interp.mjs` cpuid (plain x86-64 + SSE2; highest leaf 1) |
 | Worker, file or pipe traffic in the page | `remote.mjs` and `../x86-worker.js` |
 

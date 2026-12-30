@@ -538,7 +538,7 @@ static int t_shm_open(void) {
   const char *n = "shm_open";
   char nm[32];
   snprintf(nm, sizeof nm, "/procipc-%d", (int)getpid());
-  shm_unlink(nm); // a name an earlier run left (x86jit's getpid is always 1000; a failed run returns before its unlink)
+  shm_unlink(nm); // a name an earlier run left (a failed run returns before its unlink)
   int fd = shm_open(nm, O_RDWR | O_CREAT | O_EXCL, 0600);
   if (fd < 0) FAILE(n, "shm_open");
   ftruncate(fd, 4096);

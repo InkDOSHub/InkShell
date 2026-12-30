@@ -39,6 +39,8 @@ jobs:
           timeout 60 node tests/readlink.mjs 2>&1 | tee -a ../node.log
           timeout 60 node tests/mmap.mjs 2>&1 | tee -a ../node.log
           timeout 60 node tests/raise.mjs 2>&1 | tee -a ../node.log
+          timeout 120 node tests/sweep-fds.mjs 2>&1 | tee -a ../node.log
+          timeout 300 node tests/sse42-real.mjs 2>&1 | tee -a ../node.log
           timeout 120 node tests/mem2.mjs 2>&1 | tee -a ../node.log
           timeout 300 node tests/shm.mjs 2>&1 | tee -a ../node.log
           timeout 600 node tests/run-insn.mjs 2>&1 | tee -a ../node.log
@@ -58,6 +60,7 @@ jobs:
         timeout-minutes: 25
         # the X86-WINE-PAGE harness, x86run column only; the socket and signal rows are gates, the rest are findings; plus
         # busybox syslogd + logger over /dev/log and busybox sh trap / timeout against the guest's own busybox, and the round-trip cost
+        # (X86RUN-EXEC: the signal rows are gates when GATE is set, timeout and kill on the pid of x86run itself included)
         env:
           BROWSER: "${{ matrix.browser }}"
           ONLY: x86run

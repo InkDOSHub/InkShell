@@ -12,8 +12,8 @@
 //   off, cap (bytes, the block), size (bytes the file has; written back), dirty, kind (1 file, 2 anonymous), pad,
 //   dev lo/hi, ino lo/hi (kind 1) or the anonymous id (kind 2)
 //   data from DATA, blocks in 64 KB units; the memory grows when the top passes its end (all Workers see it)
-import { BASE, WIN } from '../cpu/consts.mjs?v=2';
-import { lin } from '../cpu/machine.mjs?v=4';
+import { BASE, WIN } from '../cpu/consts.mjs?v=3';
+import { lin } from '../cpu/machine.mjs?v=5';
 
 const MAGIC = 0x53484d31,
   NOBJ = 1000,
@@ -57,7 +57,9 @@ export function shmAttach(m, mem) {
   if (!mem || !m.mem2) return;
   const p = views({ mem, len: -1 });
   if (p.i32[1] !== MAGIC) return;
-  m.shm = { p, maps: [], objs: new Map(), gen: 0 }; // objs: id -> { n: maps of it here, fd: kept descriptor or -1 }
+  // objs: id -> { n: maps of it here, fd: kept descriptor or -1 }; ops: this file's calls, for the modules that never
+  // import it (cpu/interp, jit/region, os/syscalls, os/fork, remote): a machine without the pool never loads it
+  m.shm = { p, maps: [], objs: new Map(), gen: 0, ops: OPS };
   // scratch: the page after area H (the Wine layout has one), for the JIT's slow path
   m.mem2.scr = m.mem2.hDelta + WIN + Number(m.mem2.hSize);
 }
@@ -455,3 +457,15 @@ export function shAcc(m, a) {
 /** Wine mode: is guest a in this process's own memory (true) or in a shared map (false)? For BASE-relative callers. */
 export const shOwn = (m, a) => !m.shm || !m.shm.maps.length || !at(m, a);
 export { BASE };
+
+// X86-BRIDGE-SHM: what the other modules call through m.shm.ops (shmAttach)
+const OPS = {
+  get: shGet,
+  put: shPut,
+  acc: shAcc,
+  map: shmMap,
+  unmap: shmUnmap,
+  fork: shmFork,
+  exit: shmExit,
+  flushFd: shmFlushFd,
+};

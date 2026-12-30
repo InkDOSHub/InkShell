@@ -1,0 +1,67 @@
+name: X86-BRIDGE-COST where a forwarded x86run call's time goes, X86_BRIDGE off vs fast (Chromium + WebKit)
+# Item X86-BRIDGE-COST: x86jit/tests/bridge-cost-page.mjs stamps each step of a forwarded call (x86 Worker -> page -> kernel ->
+# stub -> back) in the real page, with the kernel in the page (Chromium's default) and in a Worker (?ukworker=1, as on Safari
+# with its OPFS disk), and runs real programs off and with X86_BRIDGE=fast (opt-in), alternated, same output required.
+# Measuring only: nothing here gates a merge of another item.
+on:
+  workflow_dispatch:
+  push:
+    branches: ['claude/x86-bridge-cost-*']
+    paths: ['.github/workflows/x86-bridge-cost.yml']
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: x86-bridge-cost-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
+jobs:
+  run:
+    strategy: { fail-fast: false, matrix: { browser: [chromium, webkit], kernel: [page, worker] } }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: Playwright
+        timeout-minutes: 12
+        uses: ./.github/actions/playwright
+        with: { browsers: '${{ matrix.browser }}', xvfb: true }
+      - name: busybox 1.35.0 static x86-64 musl and 7-Zip 7zzs 25.01 (fetched here, checked by sha256, never in the repository)
+        run: |
+          curl -fsSL --retry 3 -m 300 -o $RUNNER_TEMP/busybox https://busybox.net/downloads/binaries/1.35.0-x86_64-linux-musl/busybox
+          echo "6e123e7f3202a8c1e9b1f94d8941580a25135382b99e8d3e34fb858bba311348  $RUNNER_TEMP/busybox" | sha256sum -c
+          curl -sSfL -o $RUNNER_TEMP/7z.tar.xz https://github.com/ip7z/7zip/releases/download/25.01/7z2501-linux-x64.tar.xz
+          echo "4ca3b7c6f2f67866b92622818b58233dc70367be2f36b498eb0bdeaaa44b53f4  $RUNNER_TEMP/7z.tar.xz" | sha256sum -c
+          mkdir -p $RUNNER_TEMP/7z && tar -xf $RUNNER_TEMP/7z.tar.xz -C $RUNNER_TEMP/7z 7zzs
+      - name: equivalence, the X86-WINE-PAGE harness (24 rows, x86run column) with X86_BRIDGE=fast (${{ matrix.browser }}, kernel in the ${{ matrix.kernel }})
+        timeout-minutes: 25
+        # the same socket rows are gates as in x86-m3.yml (normal path); the other rows are compared off/on in the brief
+        env:
+          BROWSER: '${{ matrix.browser }}'
+          ONLY: x86run
+          MEM4G: '0'
+          X86_BRIDGE: fast
+          UKWORKER: "${{ matrix.kernel == 'worker' && '1' || '0' }}"
+          X86_BB: '${{ runner.temp }}/busybox'
+          GATE: socketpair_stream,socketpair_dgram,socketpair_seqpacket,unix_bind_connect,unix_abstract,scm_rights,unix_thread_wait,unix_names_opts
+        run: timeout 1400 xvfb-run -a node x86jit/tests/procipc-page.mjs 2>&1 | tee unix-fast.log; test "${PIPESTATUS[0]}" = 0
+      - name: bridge cost, kernel in the ${{ matrix.kernel }} (${{ matrix.browser }})
+        if: success() || failure()
+        timeout-minutes: 60
+        env:
+          BROWSER: '${{ matrix.browser }}'
+          UKWORKER: "${{ matrix.kernel == 'worker' && '1' || '0' }}"
+          RELAY: 'wss://wisp-ci.feitores-varanda-0a.workers.dev/'
+          SETUP: 'x86setup python3'
+          ROUNDS: '3'
+          N: '2000'
+          PUT: '${{ runner.temp }}/7z/7zzs=/tmp/7zzs,${{ runner.temp }}/busybox=/tmp/busybox,x86jit/tests/bridge-cost.py=/tmp/bridge-cost.py'
+          PROGS: >-
+            python::x86run /usr/x86_64-alpine/usr/bin/python3 /tmp/bridge-cost.py /tmp/pyb::md5;;
+            python-start::x86run /usr/x86_64-alpine/usr/bin/python3 -c "import json, re, os; print(len(os.listdir('/')))"::md5;;
+            7z-a::rm -f /tmp/e.7z; x86run /tmp/7zzs a -bd -mx1 /tmp/e.7z /usr/lib/inksoc /usr/share/apk >/dev/null && x86run /tmp/7zzs t /tmp/e.7z | grep -E "^(Everything|Files|Folders|Size)"::md5;;
+            7z-b::x86run /tmp/7zzs b 1 -mmt1 -md18::rc;;
+            bb-find::x86run /tmp/busybox find /usr /etc | x86run /tmp/busybox wc -l::md5;;
+            bb-syslog::rm -f /tmp/sl.log; (x86run /tmp/busybox syslogd -n -O /tmp/sl.log &); sleep 2; for i in $(seq 20); do x86run /tmp/busybox logger -t t m$i; done; sleep 1; pkill -f "syslogd -n -O /tmp/sl.log"; sleep 1; grep -c " t: m" /tmp/sl.log::md5
+        run: timeout 3500 xvfb-run -a node x86jit/tests/bridge-cost-page.mjs 2>&1 | tee cost.log; test "${PIPESTATUS[0]}" = 0
+      - name: Summary
+        if: always()
+        run: cat unix-fast.log cost.log 2>/dev/null | sed -n '/^[|]/p;/^{/p;/=== SUMMARY ===/,$p' | tee -a "$GITHUB_STEP_SUMMARY"

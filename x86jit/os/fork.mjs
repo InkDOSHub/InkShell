@@ -2,10 +2,9 @@
 // Next: x86-worker.js starts the child in another Worker; os/syscalls.mjs answers fork/clone through the host.
 // MIT, clean room: written from docs/X86-JIT-SPEC.md and the public Intel/AMD manuals.
 
-import { BASE, STACK_SIZE, STACK_TOP, WIN, WIN_SIZE } from '../cpu/consts.mjs?v=2';
-import { lin, makeMachine } from '../cpu/machine.mjs?v=4';
-import { wineCopy, wineLayout } from '../cpu/mem2.mjs?v=2';
-import { shmFork } from './shm.mjs?v=2';
+import { BASE, STACK_SIZE, STACK_TOP, WIN, WIN_SIZE } from '../cpu/consts.mjs?v=3';
+import { lin, makeMachine } from '../cpu/machine.mjs?v=5';
+import { wineCopy, wineLayout } from '../cpu/mem2.mjs?v=3';
 
 // X86-M5: fork. The CPU state (bytes 0..WIN) and only the used parts of the window, as plain buffers that a
 // postMessage can transfer: [lo, brk) (the ELF images and the heap), [mmapTop, stack low) (mmaps) and the stack from
@@ -31,7 +30,8 @@ export function forkSnapshot(m) {
   const cpu = m.u8.slice(0, WIN);
   const sigact = m.sigact; // X86-SIGCHLD: a child keeps its parent's handlers
   // X86-BRIDGE-SIG: and the forking thread's mask; the child stub, a fork of the parent's, catches what the parent's did
-  const sig = sigSnap(m);
+  const t = (m.threads && m.threads.cur) || m,
+    sig = { mask: t.sigmask || 0n, up: m.sigUp, cfg: m.sigCfg };
   return {
     cpu,
     parts,
@@ -72,16 +72,11 @@ function wineSnap(m) {
     umask: m.umask,
     exe: m.exe,
     sigact: m.sigact,
-    sig: sigSnap(m),
     mem2: { clean: w.clean, lazy: w.lazy, hSize: w.hSize, pe: w.pe },
     syslog: !!m.syslog,
     x86Root: m.x86Root, // X86-WINE-NEXT: remote.mjs openName
-    shm: shmFork(m), // X86-BRIDGE-SHM: the shared maps (x86-worker.js attaches the child to the same objects)
+    shm: m.shm ? m.shm.ops.fork(m) : null, // X86-BRIDGE-SHM: the shared maps (x86-worker.js attaches the child to the same objects)
   };
-}
-function sigSnap(m) {
-  const t = (m.threads && m.threads.cur) || m;
-  return { mask: t.sigmask || 0n, up: m.sigUp, cfg: m.sigCfg };
 }
 export function forkBytes(s) {
   return s.cpu.length + s.parts.reduce((n, p) => n + p.bytes.length, 0);
