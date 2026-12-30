@@ -35,3 +35,24 @@
    9k `Atomics.waitAsync`, 75k kernel task switches (one JSPI suspension and a Promise each), 45k idle waits
    (`poll_oneoff`: subscription objects, BigInts, a Promise, a timer: ~830 bytes each, microbenchmark), ~21k bridge calls.
    That is the SDK's design (a JSPI stack per guest task), not a copy; cutting it is an upstream question.
+7. **Next step, X86-WINE-GARBAGE2** (branch on top of this item): the two cuts left above, then the same WebKit check.
+   - Records first: parked reads came with X86-WINE-NEXT (b34abef8: a read with two or more green threads answers AGAIN and
+     the thread is parked, `remote.mjs` waitCall, tried again every 5 ms by the scheduler); X86-EPOLL (#1028) waits on the
+     program's own pipes/eventfds/epoll sets in `os/fdio.mjs` (not stub fds); X86-BRIDGE-SIG (#1063) makes a parked call give
+     EINTR on a signal; X86RUN-EXEC (#1066) does not touch the parked path. No earlier change waited on a stub fd's readiness
+     and no earlier change touched the SDK's idle timers.
+   - x86jit: a parked stub call (read, recvmsg, sendmsg, accept4) names its fd and poll events; the scheduler asks the stub
+     once for all parked fds (`poll(2)`, no wait, at most every 10 ms while a thread runs; when no thread can run, one poll
+     that waits up to the first timeout (cap 1 s), cut by a signal with EINTR as any stub call), and tries a call again only
+     when its fd is ready (or every 1 s). Stub calls of the three Wine processes that park a thread, one hello-page run each
+     [container-WebKit 26.6, test-only counter]: 20.5k / 17.7k / 14.9k -> 12.9k / 9.6k / 7.1k; reads tried with AGAIN allowed
+     (parked tries plus first tries) 13.8k / 14.1k / 11.5k -> 4.3k / 1.4k / 1.7k, plus 3.0k / 1.4k / 2.0k shared polls.
+   - SDK (patch 4, opt-in kernel option `lightIdle`, set by `uk-kernel.js`; `?lightidle=0` = the SDK's own path; tag `.b10`):
+     one timer kept for the earliest idle deadline instead of a setTimeout (and an Atomics.waitAsync for 1-4 ms) set and
+     cleared per idle wait. A kernel task switch still makes one Promise (a JSPI suspension needs one): not cut.
+   - Counted on the page main thread, Wine steady phase, per 10 s [container-WebKit 26.6, test-only counter]: setTimeout
+     ~55k -> ~6.6k; idle waits ~55k -> ~27k; new Promise ~300k -> ~250k; bridge messages ~25k -> ~22k. JSC's own count of the
+     main heap's allocation over the whole hello-page run (GC log, one run each): 16.3 GB (#1078) -> 14.3 GB.
+   - WebKit hello-page (see the PR): no proven change in max mappings or in runs that end with the page answering; the
+     biggest allocator in JSC's GC log is not the main thread but the wineserver's x86 Worker (34-48 GB counted over the
+     run, ~95 collections), and mappings jump at Wine's end, when its Workers end. Next lead: the x86 Workers' heaps.
