@@ -7,9 +7,9 @@
 // (a short read/write is legal; libc loops).
 //   m.remote = remoteBackend(sys, base, size, host)   with sys(nr, a, data, outLen) -> { r, out } (inkwasi-worker's sys1)
 //   host (X86-M5, optional): { forkOk() -> bool, fork(snapshot, pid) -> 0 or -errno } runs a forked child elsewhere
-import { lin, forkSnapshot } from './x86.mjs?v=37';
-import { infoOf, queue, sigConfig, th, UNBLOCKABLE } from './os/signals.mjs?v=12';
-import { blockOn } from './os/threads.mjs?v=27';
+import { lin, forkSnapshot } from './x86.mjs?v=38';
+import { infoOf, queue, sigConfig, th, UNBLOCKABLE } from './os/signals.mjs?v=13';
+import { blockOn } from './os/threads.mjs?v=28';
 
 const AT_FDCWD = -100,
   AGAIN = -1000, // the stub's "would block, ask again" (inkwasi.c), never an errno

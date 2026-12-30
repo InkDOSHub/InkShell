@@ -588,6 +588,45 @@ static int t_fixed_map(void) {
                  -1, 0);
   return res(n, k == (void *)0x7ffe0000 && r == (void *)0x100000000, "0x7ffe0000 -> %p, 1 GB reserve at 4 GB -> %p", k, r);
 }
+static int t_memfd_private(void) {
+  // Wine's read-only views are MAP_PRIVATE (ntdll map_file_into_view): a client's view of wineserver's session memory
+  // must see what the server writes later through its MAP_SHARED map; a page the viewer writes becomes its own
+  const char *n = "memfd_private_view";
+  int fd = memfd_create("procipc3", 0), ready[2], go[2], done[2];
+  if (fd < 0) FAILE(n, "memfd_create");
+  if (ftruncate(fd, 8192)) FAILE(n, "ftruncate");
+  volatile int *a = mmap(0, 8192, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+  if (a == MAP_FAILED) FAILE(n, "mmap");
+  if (pipe(ready) || pipe(go) || pipe(done)) FAILE(n, "pipe");
+  char b = 0;
+  pid_t c = fork();
+  if (c < 0) FAILE(n, "fork");
+  if (c == 0) {
+    volatile int *v = mmap(0, 8192, PROT_READ | PROT_WRITE, MAP_PRIVATE, fd, 0);
+    if (v == MAP_FAILED) _exit(9);
+    write(ready[1], &b, 1);
+    read(go[0], &b, 1); // the server wrote 11 and 22
+    int seen = v[0] == 11 && v[1024] == 22;
+    v[0] = 99; // this page is the viewer's own now
+    write(ready[1], &b, 1);
+    read(go[0], &b, 1); // the server wrote 33 and 44
+    _exit(seen && v[0] == 99 && v[1024] == 44 ? 0 : 1 + (v[0] == 99) + 2 * (v[1024] == 44) + 4 * seen);
+  }
+  read(ready[0], &b, 1);
+  a[0] = 11;
+  a[1024] = 22;
+  write(go[1], &b, 1);
+  read(ready[0], &b, 1);
+  int mine = a[0];
+  a[0] = 33;
+  a[1024] = 44;
+  write(go[1], &b, 1);
+  int st;
+  waitpid(c, &st, 0);
+  return res(n, mine == 11 && WIFEXITED(st) && !WEXITSTATUS(st),
+             "viewer saw later writes, its own write stayed its own: exit %d, server page after %d",
+             WIFEXITED(st) ? WEXITSTATUS(st) : -1, mine);
+}
 
 static struct {
   const char *name;
@@ -625,6 +664,7 @@ static struct {
   {"shm_open", t_shm_open},
   {"eventfd_epoll", t_eventfd_epoll},
   {"fixed_maps", t_fixed_map},
+  {"memfd_private_view", t_memfd_private},
 };
 #define NT (int)(sizeof T / sizeof T[0])
 
