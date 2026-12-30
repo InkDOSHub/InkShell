@@ -29,7 +29,7 @@ import {
   XMM,
 } from '../cpu/consts.mjs?v=3';
 import { ENDS } from '../cpu/decode.mjs?v=9';
-import { getIns } from '../cpu/interp.mjs?v=17';
+import { getIns } from '../cpu/interp.mjs?v=18';
 import { lin } from '../cpu/machine.mjs?v=3';
 import { flagsFuncBody, tlbFuncBody } from './helpers.mjs?v=3';
 import { jitable, PCMPSTR, SIMD } from './ops.mjs?v=4';

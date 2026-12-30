@@ -4,9 +4,9 @@
 
 import { M64 } from '../cpu/consts.mjs?v=3';
 import { rflags } from '../cpu/flags.mjs?v=3';
-import { mget, mset } from '../cpu/interp.mjs?v=17';
+import { mget, mset } from '../cpu/interp.mjs?v=18';
 import { lin, page } from '../cpu/machine.mjs?v=3';
-import { fdSys } from './fdio.mjs?v=5';
+import { fdSys } from './fdio.mjs?v=6';
 import {
   cstr,
   devRead,
@@ -22,8 +22,8 @@ import {
   truncate,
   writeStat,
 } from './files.mjs?v=5';
-import { sigaction, sigreturn } from './signals.mjs?v=8';
-import { threadSys } from './threads.mjs?v=16';
+import { sigaction, sigreturn } from './signals.mjs?v=9';
+import { threadSys } from './threads.mjs?v=17';
 
 export function mmapAlloc(m, len) {
   const at = (m.mmapTop - page(len)) & ~4095n;
@@ -367,21 +367,38 @@ function sysBody3(m, nr, a0, a1, a2, a3, ret, fd) {
   }
 }
 
+// the link's text, or a negative errno: the program's path for its own exe (self, thread-self, pid 1000 as getpid says)
+function readlinkOf(m, path, dirfd) {
+  const exe = m.exe || '/prog';
+  if (/^\/proc\/(self|thread-self|1000)\/exe$/.test(path)) return exe;
+  if (!m.host || !m.host.readlink) return exe; // a host that cannot tell (the page asks the guest in remote.mjs first)
+  const abs = resolvePath(m, path, dirfd);
+  if (abs === '/proc/self') return '1000'; // not the host's own pid (run-node: node's), so realpath reaches the exe rule
+  if (abs === '/proc/thread-self') return '1000/task/1000';
+  if (abs === '/proc/1000' || abs === '/proc/1000/task' || abs === '/proc/1000/task/1000') return -22; // directories
+  if (m.files.has(abs)) return m.files.get(abs) ? -22 : -2; // in-memory files are never links: EINVAL; deleted: ENOENT
+  return m.host.readlink(abs);
+}
+
 function sysBody4(m, nr, a0, a1, a2, a3, ret, fd) {
   const q = m.q;
   switch (nr) {
-    case 89: {
-      const s = new TextEncoder().encode(m.exe || '/prog');
-      const n = Math.min(s.length, Number(a2));
-      m.u8.set(s.subarray(0, n), lin(a1));
-      return ret(n);
-    } // readlink
+    case 89:
     case 267: {
-      const s = new TextEncoder().encode(m.exe || '/prog');
-      const n = Math.min(s.length, Number(a3));
-      m.u8.set(s.subarray(0, n), lin(a2));
+      // readlink(at). PROTON-P1: it answered the program's own path for ANY path, so musl's realpath could not resolve
+      // /usr/bin/wine64 and Wine stopped ("cannot get path to ntdll.so"). Now: the program's path only for its own exe;
+      // other paths ask the host (run-node: the real file system), or keep the old answer on a host without readlink.
+      const at = nr === 89 ? -100 : fd,
+        path = cstr(m, nr === 89 ? a0 : a1),
+        buf = nr === 89 ? a1 : a2,
+        len = Number(nr === 89 ? a2 : a3);
+      const r = readlinkOf(m, path, at);
+      if (typeof r === 'number') return ret(r);
+      const b = new TextEncoder().encode(r),
+        n = Math.min(b.length, len);
+      m.u8.set(b.subarray(0, n), lin(buf));
       return ret(n);
-    } // readlinkat
+    }
     case 12: {
       // brk
       if (a0 === 0n || a0 < m.brk0) return ret(m.brk);
