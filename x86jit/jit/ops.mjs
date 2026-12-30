@@ -50,6 +50,8 @@ const JOPS = new Set([
   'movhp',
   'bsf',
   'bt',
+  'shld',
+  'shrd',
 ]);
 // SSE2 ops the JIT emits with wasm SIMD: [opcode after 0xfd, swap operands]
 export const SIMD = {
@@ -75,7 +77,10 @@ export const SIMD = {
   pmaxub: [0x79],
 };
 const W48 = new Set(['lea', 'rol', 'ror', 'imul2', 'imul3', 'cmov', 'movzx', 'movsx']);
-const plainOp = (o) => !o || o.k === 'r' || o.k === 'i' || o.k === 'x' || (o.k === 'm' && !o.seg);
+// X86-JIT-SEG: fs/gs memory operands are compiled (the base is read from q[22]/q[23] at run time; glibc and python
+// read the thread pointer as mov %fs:..., which kept those blocks in the interpreter); lea ignores the segment (no base
+// is added to an effective address), like the interpreter
+const plainOp = (o) => !o || o.k === 'r' || o.k === 'i' || o.k === 'x' || o.k === 'm';
 const M1OPS = new Set([
   'mov',
   'lea',
@@ -102,14 +107,34 @@ export const setM1Only = (v) => {
   m1Only = v;
 };
 const NOJIT = new Set((globalThis.process?.env?.JITNO || '').split(',').filter(Boolean)); // debugging: keep these ops in the interpreter
+// X86-V2-JIT: the ssex ops the JIT compiles: the SSE4.2 string compares, pshufb and palignr (glibc's string and memmove
+// functions with CPUID v2), and SSE4.1 ops that are one wasm SIMD op ([opcode after 0xfd]); the others stay in the
+// interpreter
+export const PCMPSTR = new Set(['pcmpestri', 'pcmpestrm', 'pcmpistri', 'pcmpistrm']);
+export const SSEX_SIMD = {
+  pminsb: 0x76,
+  pmaxsb: 0x78,
+  pminuw: 0x97,
+  pmaxuw: 0x99,
+  pmulld: 0xb5,
+  pminsd: 0xb6,
+  pminud: 0xb7,
+  pmaxsd: 0xb8,
+  pmaxud: 0xb9,
+};
+const SSEX_JIT = (op) => PCMPSTR.has(op) || op === 'pshufb' || op === 'palignr' || SSEX_SIMD[op] !== undefined;
 export function jitable(I) {
   if (NOJIT.has(I.op) || NOJIT.has(I.sop)) return false;
+  if (I.op === 'ssex') return !m1Only && SSEX_JIT(I.sop) && I.d.k === 'x' && (I.s.k === 'x' || I.s.k === 'm');
   if (!JOPS.has(I.op) || I.pop) return false; // (string ops with rep are not in JOPS)
   if (m1Only && (!M1OPS.has(I.op) || (I.op === 'mov' ? I.w === 2 : I.w < 4))) return false;
   if (W48.has(I.op) && I.w !== 4 && I.w !== 8) return false;
   if (['shl', 'shr', 'sar'].includes(I.op) && I.w < 4 && !(I.w === 2 && I.s.k === 'i' && (I.s.v & 31n) < 16n))
     return false; // 16-bit only with a small immediate
   if (I.op === 'sse' && !SIMD[I.sop]) return false;
+  // X86-JIT-SEG: shld/shrd (clang's 64-bit rotate in siphash) with a non-zero immediate count, 32 or 64 bits
+  if ((I.op === 'shld' || I.op === 'shrd') && (I.w < 4 || I.s2.k !== 'i' || !(I.s2.v & (I.w === 8 ? 63n : 31n))))
+    return false;
   if (I.op === 'bt' && I.d.k === 'm' && I.s.k !== 'i') return false;
   if (I.op === 'bsf' || I.op === 'bt') {
     if (I.w < 4) return false;
