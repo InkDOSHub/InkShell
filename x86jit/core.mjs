@@ -76,7 +76,7 @@ export function run(
     weight = 1; // how many hops the edge count of this entry stands for (SAMPLE after a sampled hop)
   const byId = [],
     ch = mode === 'jit' && chain && !watch ? makeChain(m) : null, // X86-RUNLOOP: with a watch every block start must come back here, so no chaining then
-    shmMoved = shmWatch(m, ch, where, edges);
+    shmMoved = m.shm ? shmWatch(m, ch, where, edges) : null; // m.shm is attached before run (x86-worker.js, run-node.mjs)
   const compile = (starts, cap = Infinity) => {
     // cap: a merged region over it is dropped before install (its blocks stay where they were): none reaches the optimizer
     const t0 = performance.now();
@@ -116,7 +116,7 @@ export function run(
     return starts.length <= maxMerge && a.size + b.size <= maxMergeBytes && !!compile(starts, maxMergeBytes);
   };
   while (m.exited === null) {
-    if (shmMoved()) prev = null;
+    if (shmMoved && shmMoved()) prev = null;
     const rip = q[16],
       key = Number(rip),
       at = where.get(key);

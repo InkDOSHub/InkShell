@@ -7,7 +7,7 @@
 // over the same SharedArrayBuffer channel as inkwasi-worker.js (x86jit/remote.mjs), so its files and terminal are
 // the guest Linux's. Messages: 'up', 'call' (a call waits), { type: 'done', code }. X86-M5: fork posts { type: 'fork', s, pid }
 // (the used memory and CPU state, x86jit forkSnapshot); the page starts the child in another of these Workers ({ fork: s }).
-import { makeMachine, loadElf, elfInterp, run, restoreFork, resetCaches, wineLayout } from './x86jit/core.mjs?v=36';
+import { makeMachine, loadElf, elfInterp, run, restoreFork, resetCaches, wineLayout } from './x86jit/core.mjs?v=37';
 import { remoteBackend } from './x86jit/remote.mjs?v=32';
 import { shmAttach, shmExit, shmRestore } from './x86jit/os/shm.mjs?v=1';
 
