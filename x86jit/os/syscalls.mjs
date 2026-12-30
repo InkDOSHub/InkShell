@@ -4,10 +4,10 @@
 
 import { BASE, M64, STACK_SIZE, STACK_TOP, WIN_SIZE } from '../cpu/consts.mjs?v=3';
 import { rflags } from '../cpu/flags.mjs?v=3';
-import { mget, mset } from '../cpu/interp.mjs?v=27';
+import { mget, mset } from '../cpu/interp.mjs?v=28';
 import { lin, page } from '../cpu/machine.mjs?v=5';
 import { wineAlloc, wineFits, wineProtect, wineReserve, wineZero } from '../cpu/mem2.mjs?v=3';
-import { fdSys } from './fdio.mjs?v=15';
+import { fdSys } from './fdio.mjs?v=16';
 import {
   cstr,
   devRead,
@@ -23,9 +23,9 @@ import {
   truncate,
   writeStat,
 } from './files.mjs?v=7';
-import { sigCheck, sigreturn } from './signals.mjs?v=11';
-import { sigSys } from './sigsys.mjs?v=6';
-import { threadSys } from './threads.mjs?v=26';
+import { sigCheck, sigreturn } from './signals.mjs?v=12';
+import { sigSys } from './sigsys.mjs?v=7';
+import { threadSys } from './threads.mjs?v=27';
 
 // PROTON-P1: the mapped ranges, as Linux keeps them (m.maps: sorted, disjoint [lo, hi) pairs), so MAP_FIXED_NOREPLACE
 // fails with EEXIST on a used range instead of zeroing it, and an mmap without an address skips a fixed map. The
@@ -531,13 +531,11 @@ function sysBody4(m, nr, a0, a1, a2, a3, ret, fd) {
       if (m.mem2 && !a2 && flags & 0x20) wineReserve(m, at, at + page(len));
       else if (m.mem2) wineZero(m, at, at + page(len));
       else m.u8.fill(0, l, l + Number(page(len)));
-      // X86-BRIDGE-SHM (Wine mode with the page's pool only): MAP_SHARED goes to the pool (os/shm.mjs); null = a read-only
-      // map of a file no process maps shared: the private copy below, as before
+      // X86-BRIDGE-SHM (Wine mode with the page's pool only): MAP_SHARED goes to the pool (os/shm.mjs), and MAP_PRIVATE of a
+      // file that has an object there (X86-WINE-NEXT2); null = the private copy below, as before
       if (m.shm) {
-        const r =
-          (flags & 3) === 1
-            ? m.shm.ops.map(m, at, len, Number(a2), flags, mfd, off)
-            : (m.shm.ops.unmap(m, at, at + page(len)), null);
+        const r = (flags & 3) === 1 || !(flags & 0x20) ? m.shm.ops.map(m, at, len, Number(a2), flags, mfd, off) : null;
+        if (r === null) m.shm.ops.unmap(m, at, at + page(len));
         if (typeof r === 'number') {
           if (r < 0) mapDel(m, at, at + page(len));
           return ret(r < 0 ? r : at);
