@@ -67,7 +67,9 @@ const epoch = () => performance.timeOrigin + performance.now(),
 post('up');
 // X86-FORK-POOL: a Worker the page keeps as a spare (fresh, or its fork ended) holds no window: each run makes its own machine
 let uses = 0;
-onMsg((m) => {
+/** The channel to the stub (inkwasi-run.js serve): sys(nr, args, data, outLen) -> { r, out } (r -5 once the stub is gone), and
+ *  done() = the profile message (?wasiprof=1) or null. */
+function channel(m) {
   const ctl = new Int32Array(m.sab, 0, 8),
     f64 = new Float64Array(m.sab, 32, 7),
     data = new Uint8Array(m.sab, 128);
@@ -75,7 +77,14 @@ onMsg((m) => {
   // at its safe points (os/signals.mjs), and a pipe read or write that would wait is given up for it (EINTR, then Linux's rules)
   const sigF = m.sig ? new Int32Array(m.sig) : new Int32Array(2);
   let gone = false;
-  // one call to the stub, as inkwasi-worker.js sys1 (no profiling); -1000 = AGAIN on a pipe: ask again
+  // X86-BRIDGE-COST (?wasiprof=1 only, m.prof): ts[0] = call posted, ts[1] = the page's reply stamp (inkwasi-run.js serve);
+  // here: calls, ms inside them, and reply stamp -> this thread running again
+  const ts = new Float64Array(m.sab, 88, 5),
+    PR = m.prof ? { n: 0, in: 0, hw: 0 } : null,
+    // X86-BRIDGE-COST (X86_BRIDGE=fast, inkwasi-run.js x86Bridge; off by default): watch for the answer up to `spin` us before sleeping
+    spin = m.bridge && m.bridge.spin ? m.bridge.spin / 1000 : 0,
+    watch = new Int32Array(m.sab, 120, 1); // 1 = the page is watching for this call (inkwasi-run.js serve): no message
+  // one call to the stub, as inkwasi-worker.js sys1; -1000 = AGAIN on a pipe: ask again
   const sys = (nr, a = [], d = null, outLen = 0) => {
     for (;;) {
       if (gone) return { r: -5, out: null };
@@ -85,9 +94,17 @@ onMsg((m) => {
       ctl[4] = d ? d.length : 0;
       for (let i = 0; i < 6; i++) f64[i] = a[i] || 0;
       if (d && d.length) data.set(d);
+      const c0 = PR ? (ts[0] = epoch()) : 0;
       Atomics.store(ctl, 0, 1);
-      post('call');
+      if (!spin || Atomics.load(watch, 0) !== 1) post('call');
+      if (spin) for (const end = performance.now() + spin; Atomics.load(ctl, 0) !== 2 && performance.now() < end; );
       while (Atomics.load(ctl, 0) !== 2) Atomics.wait(ctl, 0, 1, 1000);
+      if (PR) {
+        const c1 = epoch();
+        PR.n++;
+        PR.in += c1 - c0;
+        PR.hw += c1 - ts[1];
+      }
       gone = ctl[5] !== 0;
       const n = ctl[6],
         r = f64[6],
@@ -98,6 +115,12 @@ onMsg((m) => {
       if (sigF[0]) return { r: -4, out: null };
     }
   };
+  const done = () => PR && { type: 'prof', marks: 'x86', io: { n: PR.n, inMs: PR.in, hw: PR.hw, hwn: PR.n } };
+  return { sys, done, sigF };
+}
+
+onMsg((m) => {
+  const { sys, done, sigF } = channel(m);
   const say = (s) => {
     const b = new TextEncoder().encode(s + '\n');
     sys(1, [2, m.base, b.length], b);
@@ -202,6 +225,8 @@ onMsg((m) => {
     say('x86run: ' + ((e && e.message) || e));
     code = 134;
   }
+  const pf = done();
+  if (pf) post(pf);
   sys(231, [code]); // the stub ends here; its connection's end tells inkwasi.js
   post({ type: 'done', code });
 });
