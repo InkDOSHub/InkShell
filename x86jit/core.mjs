@@ -5,20 +5,20 @@
 
 import { RNAMES } from './cpu/consts.mjs?v=3';
 import { rflags } from './cpu/flags.mjs?v=3';
-import { getIns, interpBlock } from './cpu/interp.mjs?v=19';
+import { getIns, interpBlock } from './cpu/interp.mjs?v=20';
 import { jitable, setM1Only } from './jit/ops.mjs?v=4';
 import { compileRegion, setCountJit } from './jit/region.mjs?v=22';
 import { doSyscall, sayErr } from './os/syscalls.mjs?v=20';
-import { preempt } from './os/threads.mjs?v=18';
-import { sigCheck } from './os/signals.mjs?v=10';
+import { preempt } from './os/threads.mjs?v=19';
+import { sigCheck } from './os/signals.mjs?v=11';
 export { exportFiles } from './os/files.mjs?v=7';
 export { forkSnapshot, forkBytes, restoreFork } from './os/fork.mjs?v=9';
 export { BASE } from './cpu/consts.mjs?v=3';
 export { makeMachine } from './cpu/machine.mjs?v=5';
 export { wineLayout } from './cpu/mem2.mjs?v=4'; // X86-WINE-PAGE: x86-worker.js picks it with X86_MEM=wine
-export { loadElf, elfInterp } from './cpu/elf.mjs?v=19';
+export { loadElf, elfInterp } from './cpu/elf.mjs?v=20';
 export { decode } from './cpu/decode.mjs?v=11';
-export { resetCaches, interpBlock, setRepBulk } from './cpu/interp.mjs?v=19';
+export { resetCaches, interpBlock, setRepBulk } from './cpu/interp.mjs?v=20';
 export { doSyscall } from './os/syscalls.mjs?v=20';
 export { rflags, flagsOf } from './cpu/flags.mjs?v=3';
 export { setM1Only, jitable } from './jit/ops.mjs?v=4';
