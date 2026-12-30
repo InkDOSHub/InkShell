@@ -27,12 +27,13 @@ import {
   WIN,
   WIN_SIZE,
   XMM,
-} from '../cpu/consts.mjs?v=2';
-import { ENDS } from '../cpu/decode.mjs?v=7';
-import { getIns } from '../cpu/interp.mjs?v=15';
-import { lin } from '../cpu/machine.mjs?v=3';
-import { flagsFuncBody, tlbFuncBody } from './helpers.mjs?v=2';
-import { jitable, SIMD } from './ops.mjs?v=1';
+} from '../cpu/consts.mjs?v=3';
+import { ENDS } from '../cpu/decode.mjs?v=11';
+import { getIns } from '../cpu/interp.mjs?v=22';
+import { lin } from '../cpu/machine.mjs?v=5';
+import { flagsFuncBody, tlbFuncBody } from './helpers.mjs?v=3';
+import { jitable, PCMPSTR, SIMD } from './ops.mjs?v=4';
+import { ssexEmitter } from './ssex.mjs?v=1';
 import { I32, I64, OP, section, sleb, str, uleb, vec } from './wasm.mjs?v=1';
 
 // ---------------------------------------------------------------- JIT
@@ -79,6 +80,12 @@ export const setCountJit = (v) => {
 //   §11 exit: store registers and flags
 //   §12 locals, function body and module assembly
 // It stays one function: the sections share its locals (N, depth, temps, TLB slots) through closures.
+// X86-COMPILE-COST: a region with indirect jumps (ret, call/jmp through a register) has one more wasm block, D,
+// between the exit block and the block list: each indirect jump stores its target in NRIP and branches to D, whose
+// end holds the one binary search over the block starts (§6). It was emitted again at every indirect jump: 67% of
+// the wasm bytes of python3 start-up. Without indirect jumps no D, and the code is as before.
+const hasIndirect = (L) => L.some((I) => I.op === 'ret' || I.op === 'callr' || I.op === 'jmpr');
+const slotOf = (o) => (o.base >= 0 && !o.seg ? o.base : 16); // TLB page-cache slot: fs/gs and absolute share 16
 export function compileRegion(m, starts, tlbMode, tlbCache = true) {
   if (FALL) starts = [...starts].sort((x, y) => (x < y ? -1 : x > y ? 1 : 0)); // address order: a jump to the next block falls through
   // §1 a direct call to a short leaf (straight code ending in ret) is inlined: call pushes as usual, the callee's code
@@ -135,9 +142,9 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
     return temps32[u32++];
   };
   const tempsV = [];
-  const tv = () => {
-    if (!tempsV.length) tempsV.push({ k: 0x7b });
-    return tempsV[0];
+  const tv = (n = 0) => {
+    while (tempsV.length <= n) tempsV.push({ k: 0x7b });
+    return tempsV[n];
   };
   // §2 fixed locals: 0 param idx(i32); 1..16 regs i64; 17 fk i32; 18-20 fa fb fr i64; 21 fc i64; then temps
   const c = [];
@@ -180,7 +187,15 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
     TLBF = 4;
 
   // §3 push guest address of memory operand (i64)
-  const addr = (o) => {
+  const addr = (o, noSeg) => {
+    const segAdd = (o) => {
+      if (!o.seg || noSeg) return; // lea: an effective address has no segment base
+      // X86-JIT-SEG: + fs/gs base, read from q[22]/q[23] in memory (only arch_prctl changes it; a syscall ends the region)
+      i32(0);
+      c.push(OP.i64load, 3);
+      uleb(c, o.seg * 8);
+      c.push(OP.i64add);
+    };
     if (o.abs || o.base < 0) {
       i64(o.disp);
       if (o.base < 0 && o.idx < 0) {
@@ -188,7 +203,7 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
           i64(0xffffffff);
           c.push(OP.i64and);
         }
-        return;
+        return segAdd(o);
       }
     } else {
       g(RL(o.base));
@@ -210,6 +225,7 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
       i64(0xffffffff);
       c.push(OP.i64and);
     } // 67 prefix: 32-bit effective address
+    segAdd(o);
   };
   // push linear i32 address for guest address on stack; offset immediate returned for the access
   // TLB page cache (spec 4.4): per base register a recently translated page (PG) and its addend (AD), checked at
@@ -245,6 +261,35 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
       g(L);
       c.push(OP.end);
       return 0;
+    }
+    // X86-WINE-MEM2 (cpu/mem2.mjs, X86_MEM=wine only): area L first (one subtract + compare, as the flat check), then
+    // area H (a second subtract + compare and an add); any other address traps like the flat check. The flat layout
+    // never comes here, so its modules stay byte-identical.
+    if (!tlbMode && m.mem2) {
+      const lay = m.mem2;
+      const t = t64();
+      i64(BASE);
+      c.push(OP.i64sub);
+      s(t);
+      g(t);
+      i64(lay.lSize - 16n);
+      c.push(OP.i64ltu, OP.if, I32);
+      g(t);
+      c.push(OP.wrap);
+      c.push(OP.else);
+      g(t);
+      i64(lay.hBase - BASE);
+      c.push(OP.i64sub);
+      s(t);
+      g(t);
+      i64(lay.hSize - 16n);
+      c.push(OP.i64geu, OP.if, 0x40, OP.unreachable, OP.end);
+      g(t);
+      c.push(OP.wrap);
+      i32(lay.hDelta);
+      c.push(OP.i32add);
+      c.push(OP.end);
+      return WIN;
     }
     if (!tlbMode) {
       const t = t64();
@@ -367,7 +412,7 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
   const memOp = (o, w, kind, valLocal) => {
     // kind 'ld' pushes value; 'st' stores valLocal
     addr(o);
-    const off = linear(w, o.base >= 0 ? o.base : 16);
+    const off = linear(w, slotOf(o));
     if (kind === 'ld') {
       ld(w);
       uleb(c, off);
@@ -464,7 +509,7 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
       uleb(c, XMM + o.r * 16);
     } else {
       addr(o);
-      const off = linear(16, o.base >= 0 ? o.base : 16);
+      const off = linear(16, slotOf(o));
       simd(0);
       c.push(0);
       uleb(c, off);
@@ -482,7 +527,7 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
       uleb(c, XMM + o.r * 16);
     } else {
       addr(o);
-      const off = linear(16, o.base >= 0 ? o.base : 16);
+      const off = linear(16, slotOf(o));
       g(t);
       simd(0x0b);
       c.push(0);
@@ -591,7 +636,11 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
       return;
     }
     const f = t32();
-    flagsNow();
+    if (known && known.direct) {
+      // X86-V2-JIT: fr holds the flag bits (K_EXPL), as flags() would return them; set by pcmpXstrX only
+      g(LF.fr);
+      c.push(OP.wrap);
+    } else flagsNow();
     s(f);
     const bit = (n) => {
       g(f);
@@ -621,8 +670,9 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
     }
     if (neg) c.push(OP.i32eqz);
   };
-  const depthL = (k) => N - 1 - k + 1 + depth; // §6 branch depth to the dispatch loop from block k
-  const depthX = (k) => N - 1 - k + depth; // branch depth to the exit block
+  const DX = blocks.some(hasIndirect) ? 1 : 0; // 1: block D (X86-COMPILE-COST, above hasIndirect)
+  const depthL = (k) => N - 1 - k + 1 + DX + depth; // §6 branch depth to the dispatch loop from block k
+  const depthX = (k) => N - 1 - k + DX + depth; // branch depth to the exit block
   const NRIP = t64(),
     REASON = t32(),
     BUD = t32();
@@ -687,9 +737,18 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
       uleb(c, depthX(k));
     }
   };
-  // indirect target: binary search over the sorted block starts (log2 N compares), else leave the region
-  const sorted = [...index].sort((x, y) => (x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : 0));
   const goDynamic = (k, tl) => {
+    // indirect target: NRIP = target, to block D: a binary search over the sorted block starts, else leave the region
+    if (!DX) throw new Error('indirect jump without block D');
+    g(tl);
+    s(NRIP);
+    c.push(OP.br);
+    uleb(c, depthX(k) - 1);
+  };
+  const emitDynamic = () => {
+    // the end of block D (after the last guest block): depth 0 is the exit block, 1 the dispatch loop
+    const tl = NRIP,
+      sorted = [...index].sort((x, y) => (x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : 0));
     const tree = (lo, hi) => {
       // entries [lo, hi)
       if (hi - lo <= 3) {
@@ -701,7 +760,7 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
           i32(sorted[e][1]);
           s(0);
           c.push(OP.br);
-          uleb(c, depthL(k));
+          uleb(c, 1 + depth);
           depth--;
           c.push(OP.end);
         }
@@ -719,12 +778,9 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
       c.push(OP.end);
     };
     tree(0, sorted.length);
-    g(tl);
-    s(NRIP);
-    i32(0);
+    i32(0); // not a block start: leave with NRIP = the target
     s(REASON);
-    c.push(OP.br);
-    uleb(c, depthX(k));
+    c.push(OP.br, 0); // to the exit block (its end follows)
   };
 
   // §7 prologue: load regs and flags
@@ -758,6 +814,7 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
     i32(BUDGET);
     s(BUD);
     c.push(OP.loop, 0x40, OP.block, 0x40);
+    if (DX) c.push(OP.block, 0x40); // block D
     for (let k = 0; k < N; k++) c.push(OP.block, 0x40);
   };
   emitEntry(); // load regs and flags
@@ -797,8 +854,29 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
         liveAll = false;
         liveCf = true;
       } else if (
-        ['add', 'sub', 'cmp', 'and', 'or', 'xor', 'test', 'neg', 'shl', 'shr', 'sar', 'imul2', 'imul3'].includes(op)
+        [
+          'add',
+          'sub',
+          'cmp',
+          'and',
+          'or',
+          'xor',
+          'test',
+          'neg',
+          'shl',
+          'shr',
+          'sar',
+          'imul2',
+          'imul3',
+          'shld',
+          'shrd',
+        ].includes(op)
       ) {
+        need[i] = liveAll || liveCf;
+        liveAll = false;
+        liveCf = false;
+      } else if (op === 'ssex' && PCMPSTR.has(I.sop)) {
+        // X86-V2-JIT: pcmpXstrX write CF ZF SF OF and clear AF PF (pshufb, the other ssex op compiled, writes none)
         need[i] = liveAll || liveCf;
         liveAll = false;
         liveCf = false;
@@ -856,13 +934,13 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
     i32(2);
     s(REASON);
     c.push(OP.br);
-    uleb(c, N + 1);
+    uleb(c, N + 1 + DX);
     c.push(OP.end);
     g(0);
     c.push(OP.br_table);
     uleb(c, N);
     for (let k = 0; k < N; k++) uleb(c, k);
-    uleb(c, N);
+    uleb(c, N + DX);
   };
   emitDispatch(); // budget check, then br_table on the block index
   const emitBlocks = () => {
@@ -1606,6 +1684,76 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
               known = { kind: K_EXPL, w: 8 };
               break;
             }
+            case 'shld':
+            case 'shrd': {
+              // X86-JIT-SEG: immediate count 1..bits-1 (jitable); flags as cpu/interp.mjs: CF last bit out, OF = sign
+              // changed, SF ZF PF of the result, AF 0
+              const B = w * 8,
+                n = Number(I.s2.v & BigInt(B - 1)),
+                a = t64(),
+                r = t64(),
+                x = t64(),
+                f = t32(),
+                shl = I.op === 'shld';
+              read(I.d, w);
+              s(a);
+              g(a);
+              i64(n);
+              c.push(shl ? OP.i64shl : OP.i64shru);
+              read(I.s, w);
+              i64(B - n);
+              c.push(shl ? OP.i64shru : OP.i64shl, OP.i64or);
+              mask(w);
+              s(r);
+              if (need[i]) {
+                const bit = (l, k) => {
+                  g(l);
+                  i64(k);
+                  c.push(OP.i64shru);
+                  i64(1);
+                  c.push(OP.i64and, OP.wrap);
+                };
+                bit(a, shl ? B - n : n - 1); // CF
+                g(r);
+                g(a);
+                c.push(OP.i64xor);
+                s(x);
+                bit(x, B - 1);
+                i32(11);
+                c.push(OP.i32shl, OP.i32or); // OF
+                g(r);
+                c.push(OP.i64eqz);
+                i32(6);
+                c.push(OP.i32shl, OP.i32or); // ZF
+                bit(r, B - 1);
+                i32(7);
+                c.push(OP.i32shl, OP.i32or); // SF
+                g(r);
+                c.push(OP.wrap);
+                i32(0xff);
+                c.push(OP.i32and, OP.i32popcnt);
+                i32(1);
+                c.push(OP.i32and);
+                i32(1);
+                c.push(OP.i32xor);
+                i32(2);
+                c.push(OP.i32shl, OP.i32or); // PF: even number of ones
+                s(f);
+                i32(K_EXPL * 16 + 8);
+                s(LF.fk);
+                g(f);
+                c.push(OP.extu);
+                s(LF.fr);
+                known = { kind: K_EXPL, w: 8 };
+              }
+              write(I.d, w, r);
+              break;
+            }
+            case 'ssex': {
+              const e = { c, g, s, i32, i64, simd, vzero, vload, vstore, tv, t32, t64, write };
+              if (ssexEmitter(e)(I, need[i])) known = { kind: K_EXPL, w: 8, direct: true };
+              break;
+            }
             default:
               throw new Error('jit op ' + I.op);
           }
@@ -1631,7 +1779,7 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
             } // read() of 4 bytes is zero-extended
             case 'lea': {
               const v = t64();
-              addr(I.s);
+              addr(I.s, true);
               s(v);
               write(I.d, w, v);
               break;
@@ -1674,6 +1822,11 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
   emitBlocks(); // one wasm block per guest block
   const emitExit = () => {
     // §11
+    if (DX) {
+      c.push(OP.br, 1, OP.end); // code that falls off the last block goes to the exit block as before; end of D
+      depth = 0;
+      emitDynamic();
+    }
     c.push(OP.end); // exit block
     // epilogue: store regs, rip, flags; return reason
     for (let r = 0; r < 16; r++) {
@@ -1727,7 +1880,7 @@ function finishRegion(m, c, temps64, temps32, tempsV, pending, index, starts, RU
       [34, I64],
       ...(temps64.length ? [[temps64.length, I64]] : []),
       ...(temps32.length ? [[temps32.length, I32]] : []),
-      ...(tempsV.length ? [[1, 0x7b]] : []),
+      ...(tempsV.length ? [[tempsV.length, 0x7b]] : []),
     ].map(([n, t]) => {
       const o = [];
       uleb(o, n);
@@ -1735,7 +1888,6 @@ function finishRegion(m, c, temps64, temps32, tempsV, pending, index, starts, RU
       return o;
     }),
   );
-  const runBody = [...locals, ...c];
   const out = [0, 0x61, 0x73, 0x6d, 1, 0, 0, 0];
   section(
     out,
@@ -1768,18 +1920,26 @@ function finishRegion(m, c, temps64, temps32, tempsV, pending, index, starts, RU
   );
   section(out, 3, vec([[1], [2], [3]]));
   section(out, 7, vec([[...str('run'), 0, RUN]]));
+  // X86-JIT-SEG: the code section goes straight into the final Uint8Array; it was copied byte by byte through JS
+  // arrays four times (python3 start-up: 10 MB of code in 200 modules, ~0.6 s [Node]). Same bytes as before.
   const fb = flagsFuncBody(),
-    rb = runBody;
-  const tb = tlbFuncBody();
-  const code = vec(
-    [fb, rb, tb].map((b) => {
+    tb = tlbFuncBody(),
+    lens = [fb.length, locals.length + c.length, tb.length].map((n) => {
       const o = [];
-      uleb(o, b.length);
-      return [...o, ...b];
+      uleb(o, n);
+      return o;
     }),
-  );
-  section(out, 10, code);
-  const bytes = new Uint8Array(out);
+    parts = [[3], lens[0], fb, lens[1], locals, c, lens[2], tb];
+  let codeLen = 0;
+  for (const a of parts) codeLen += a.length;
+  out.push(10);
+  uleb(out, codeLen);
+  const bytes = new Uint8Array(out.length + codeLen);
+  let at = 0;
+  for (const a of [out, ...parts]) {
+    bytes.set(a, at);
+    at += a.length;
+  }
   const mod = new WebAssembly.Module(bytes);
   const inst = new WebAssembly.Instance(mod, {
     e: {
