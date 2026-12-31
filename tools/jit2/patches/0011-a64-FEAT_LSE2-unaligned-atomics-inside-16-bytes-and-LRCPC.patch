@@ -144,7 +144,7 @@ index 674219b..03cc971 100644
  /// nothing for one CPU.
  pub inline fn barrier(s: St) void {
 diff --git a/src/a64/excl.zig b/src/a64/excl.zig
-index a717da2..81ad38f 100644
+index a717da2..ab1254b 100644
 --- a/src/a64/excl.zig
 +++ b/src/a64/excl.zig
 @@ -13,6 +13,8 @@
@@ -233,7 +233,7 @@ index a717da2..81ad38f 100644
      return switch (size) {
          0 => try casT(s, u8, va, @truncate(old), @truncate(new)),
          1 => try casT(s, u16, va, @truncate(old), @truncate(new)),
-@@ -241,6 +255,69 @@ inline fn casT(s: c.St, comptime T: type, va: u64, old: T, new: T) c.Error!bool
+@@ -241,6 +255,75 @@ inline fn casT(s: c.St, comptime T: type, va: u64, old: T, new: T) c.Error!bool
      return @cmpxchgStrong(T, host(T, try s.m.rmwPtr(T, va)), old, new, .seq_cst, .seq_cst) == null;
  }
  
@@ -265,8 +265,14 @@ index a717da2..81ad38f 100644
 +pub fn granuleShared(s: c.St, va: u64, size: u2, kind: GranuleKind, a: u64, b: u64, op: lse.Op) c.Error!u64 {
 +    const base = va & ~@as(u64, 15);
 +    const p = host([2]u64, if (kind == .load) try s.m.readPtr([2]u64, base) else try s.m.rmwPtr([2]u64, base));
-+    const sh: u7 = @intCast((va & 15) * 8);
-+    const m: u128 = (@as(u128, 1) << (@as(u7, 8) << size)) - 1;
++    return granuleAtomic(p, @truncate(va & 15), size, kind, a, b, op);
++}
++
++/// The host side of `granuleShared`, on the granule's two words (also run
++/// natively on host threads by the tests).
++pub fn granuleAtomic(p: *[2]u64, off: u4, size: u2, kind: GranuleKind, a: u64, b: u64, op: lse.Op) u64 {
++    const sh: u7 = @as(u7, off) * 8;
++    const m: u128 = sizeMask(size);
 +    pairLock();
 +    defer pairUnlock();
 +    while (true) {
@@ -368,7 +374,7 @@ index 5d50cb2..b887b77 100644
  
  fn event(cpu: *Cpu, kind: core.Kind, access: u32, addr: u64, insn: u64) u32 {
 diff --git a/src/a64/tests_excl.zig b/src/a64/tests_excl.zig
-index 181b3ea..cac602c 100644
+index 181b3ea..2b140ce 100644
 --- a/src/a64/tests_excl.zig
 +++ b/src/a64/tests_excl.zig
 @@ -198,6 +198,8 @@ test "a64 excl: alignment faults and precise page faults" {
@@ -380,7 +386,46 @@ index 181b3ea..cac602c 100644
      const cases = [_]struct { inst: u32, addr: u64 }{
          .{ .inst = ldxr(3, 0, 1), .addr = 0x20004 },
          .{ .inst = ldxr(1, 0, 1), .addr = 0x20001 },
-@@ -357,6 +359,37 @@ test "a64 system: CNTVCT_EL0 counts retired instructions, CNTFRQ_EL0" {
+@@ -320,6 +322,38 @@ test "a64 excl: 128-bit STXP is atomic between threads (shared-memory scheme)" {
+     try t.expectEqual(@as(u64, 8), cell[1]);
+ }
+ 
++test "a64 excl: LSE2 unaligned CAS and LDADD are exact between threads (shared-memory scheme)" {
++    // The SMP path of an unaligned access inside a 16-byte granule, run
++    // natively on host threads: counters at offsets 3 (32-bit, by CAS) and
++    // 6 (64-bit, crossing the two words, by LDADD), plus a 16-bit one at 13
++    // by LDADD; the bytes around them must stay untouched.
++    const per = 20000;
++    const nthreads = 4;
++    var g: [2]u64 align(16) = .{ 0, 0 };
++    const Worker = struct {
++        fn work(p: *[2]u64) void {
++            var i: usize = 0;
++            while (i < per) {
++                const old = excl.granuleAtomic(p, 3, 2, .load, 0, 0, .swp);
++                if (excl.granuleAtomic(p, 3, 2, .cas, old, (old + 1) & 0xffff_ffff, .swp) == old) i += 1;
++            }
++            for (0..per) |_| {
++                _ = excl.granuleAtomic(p, 7, 3, .rmw, 1 << 8, 0, .add);
++                _ = excl.granuleAtomic(p, 15, 0, .rmw, 1, 0, .add);
++            }
++        }
++    };
++    var th: [nthreads]std.Thread = undefined;
++    for (&th) |*h| h.* = try std.Thread.spawn(.{}, Worker.work, .{&g});
++    for (th) |h| h.join();
++    const all = @as(u128, g[0]) | (@as(u128, g[1]) << 64);
++    try t.expectEqual(@as(u64, per * nthreads), @as(u32, @truncate(all >> 24)));
++    // the 64-bit counter at 7 adds 1 << 8: its byte 0 (offset 7) stays 0
++    try t.expectEqual(@as(u64, per * nthreads), @as(u64, @truncate(all >> 64)) & 0xff_ffff_ffff_ffff);
++    try t.expectEqual(@as(u8, @truncate(per * nthreads)), @as(u8, @truncate(all >> 120)));
++    try t.expectEqual(@as(u64, 0), @as(u64, @truncate(all)) & 0x00ff_ffff);
++}
++
+ // ---- system space (branch.zig) ---------------------------------------------------
+ 
+ test "a64 system: CNTVCT_EL0 counts retired instructions, CNTFRQ_EL0" {
+@@ -357,6 +391,37 @@ test "a64 system: CNTVCT_EL0 counts retired instructions, CNTFRQ_EL0" {
      m.cpu.irq_pending = null;
  }
  
