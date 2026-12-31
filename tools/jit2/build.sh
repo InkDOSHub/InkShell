@@ -76,7 +76,7 @@ cp vendor/build/bundle/unkernel.wasm "$dst"
 # such a call is an unresolved import that stops the page when it runs (X86-LSE2: __lshrti3, only with 2+ CPUs).
 # Match only an import entry ("env" + name), in the main module or the SMP kwpatch: the main module's name section
 # also lists __multi3, a function the kernel defines itself (in every bundle, upstream's too), which is not an import
-ti3=$(LC_ALL=C grep -aoP '\x03env[\x07-\x09]__(lshr|ashl|ashr|mul|udiv|div|umod|mod)ti3' "$dst" | LC_ALL=C tr -d '\000-\011' | sort -u | tr '\n' ' ')
+ti3=$( { LC_ALL=C grep -aoP '\x03env[\x07-\x09]__(lshr|ashl|ashr|mul|udiv|div|umod|mod)ti3' "$dst" || true; } | LC_ALL=C tr -d '\000-\011' | sort -u | tr '\n' ' ')
 if [ -n "$ti3" ]; then echo "the bundle imports a compiler-rt 128-bit helper: $ti3"; exit 1; fi
 [ "$MODE" = jit2 ] && [ -z "$TRIAL" ] && echo "8c60aa6+$(ls "$here"/patches/*.patch | wc -l)p $(sha256sum "$dst" | cut -c1-12)" > "$out/VERSION"
 echo "built $MODE: $(stat -c %s "$dst") bytes, sha256 $(sha256sum "$dst" | cut -d' ' -f1)"
