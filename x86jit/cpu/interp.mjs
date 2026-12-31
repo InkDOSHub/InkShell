@@ -20,10 +20,10 @@ import {
 import { decode } from './decode.mjs?v=13';
 import { cond, rflags, setExpl, setFlags, szp } from './flags.mjs?v=3';
 import { lin } from './machine.mjs?v=5';
-import { sse } from './sse.mjs?v=29';
-import { fpstate, Q_DF } from './fpstate.mjs?v=27';
-import { x87 } from './x87.mjs?v=26';
-import { doSyscall } from '../os/syscalls.mjs?v=29';
+import { sse } from './sse.mjs?v=30';
+import { fpstate, Q_DF } from './fpstate.mjs?v=28';
+import { x87 } from './x87.mjs?v=27';
+import { doSyscall } from '../os/syscalls.mjs?v=30';
 
 // ---------------------------------------------------------------- interpreter
 // X86-RUNLOOP: keyed by Number(rip): guest code addresses are below 2^53 (exact), and a BigInt key cost ~0.25 us per
@@ -660,7 +660,14 @@ function stringOp(m, I) {
     rep = I.rep;
   if (rep && q[1] === 0n) return;
   // short ones (under 16 elements) stay on the loop: the range checks would cost more than they save
-  if (rep && REP_BULK && q[1] >= 16n && (I.op === 'stos' || I.op === 'movs') && repBulk(m, I.op, w, down)) return;
+  if (
+    rep &&
+    REP_BULK &&
+    q[1] >= 16n &&
+    (I.op === 'stos' || I.op === 'movs') &&
+    (down ? repBulkDown(m, I.op, w) : repBulk(m, I.op, w, W))
+  )
+    return;
   for (;;) {
     switch (I.op) {
       case 'movs':
@@ -706,7 +713,7 @@ function stringOp(m, I) {
 // X86-WEBKIT-MEM: rep stos / rep movs (musl's memset and memcpy) done in one typed-array call instead of one BigInt
 // step per element. The element loop above made ~5 BigInts per element: a 20 MB memset left ~300 MB of garbage that
 // JavaScriptCore kept as the Worker's resident memory (container WebKit, x86jit/tests/worker-mem.mjs). Same results
-// as the loop (rcx/rsi/rdi/icount as after the last element; X86-STD-DF: with DF = 1 the range ends at rdi/rsi and goes
+// as the loop (rcx/rsi/rdi/icount as after the last element; X86-STD-DF: with DF = 1, repBulkDown: the range ends at rdi/rsi and goes
 // down). Falls back to the loop (returns false) when a range leaves the window (the loop faults at the same element) or
 // when movs overlaps in the direction it walks (forward: dst inside (src, src + n); down: src inside (dst, dst + n):
 // the loop repeats a pattern there, copyWithin would not), and while the
@@ -716,17 +723,61 @@ let REP_BULK = !globalThis.process?.env?.NOREPBULK;
 export const setRepBulk = (v) => {
   REP_BULK = v;
 };
-function repBulk(m, op, w, down) {
+function repBulk(m, op, w, W) {
   if (m.shm && m.shm.maps.length) return false; // shared maps (os/shm.mjs) go through mget/mset, element by element
+  const q = m.q,
+    n = q[1],
+    bytes = n * W;
+  if (bytes > 1n << 32n) return false;
+  const nb = Number(bytes),
+    d0 = q[7];
+  let dl, sl;
+  try {
+    dl = lin(d0);
+    if (lin(d0 + bytes - 1n) !== dl + nb - 1) return false;
+    if (op === 'movs') {
+      sl = lin(q[6]);
+      if (lin(q[6] + bytes - 1n) !== sl + nb - 1) return false;
+      if (dl > sl && dl < sl + nb) return false;
+    }
+  } catch {
+    return false;
+  }
+  const u8 = m.u8;
+  if (op === 'movs') {
+    u8.copyWithin(dl, sl, sl + nb);
+    q[6] += bytes;
+  } else {
+    let v = q[0] & MASK[w];
+    for (let i = 0; i < w; i++, v >>= 8n) u8[dl + i] = Number(v & 0xffn);
+    // pattern doubling: each copy is from earlier, already written bytes and never overlaps its source
+    for (let have = w; have < nb; have *= 2) u8.copyWithin(dl + have, dl, dl + Math.min(have, nb - have));
+  }
+  q[7] += bytes;
+  q[1] = 0n;
+  m.icount += Number(n);
+  return true;
+}
+
+// rep stos's bytes with DF = 1: as repBulk's (one element, then pattern doubling)
+function bulkFill(u8, dl, nb, rax, w) {
+  let v = rax & MASK[w];
+  for (let i = 0; i < w; i++, v >>= 8n) u8[dl + i] = Number(v & 0xffn);
+  for (let have = w; have < nb; have *= 2) u8.copyWithin(dl + have, dl, dl + Math.min(have, nb - have));
+}
+
+// X86-STD-DF: repBulk with DF = 1 (kept apart so that the DF = 0 path above does the same work as before): the range
+// ends at rdi (rsi), its lowest element n - 1 elements below; movs falls back when src is inside (dst, dst + n)
+function repBulkDown(m, op, w) {
+  if (m.shm && m.shm.maps.length) return false;
   const q = m.q,
     n = q[1],
     W = BigInt(w),
     bytes = n * W;
   if (bytes > 1n << 32n) return false;
   const nb = Number(bytes),
-    back = down ? bytes - W : 0n, // X86-STD-DF: DF = 1: the lowest element is n - 1 elements below rdi (rsi)
-    d0 = q[7] - back,
-    s0 = q[6] - back;
+    d0 = q[7] - bytes + W,
+    s0 = q[6] - bytes + W;
   let dl, sl;
   try {
     dl = lin(d0);
@@ -734,23 +785,16 @@ function repBulk(m, op, w, down) {
     if (op === 'movs') {
       sl = lin(s0);
       if (lin(s0 + bytes - 1n) !== sl + nb - 1) return false;
-      if (down ? sl > dl && sl < dl + nb : dl > sl && dl < sl + nb) return false;
+      if (sl > dl && sl < dl + nb) return false;
     }
   } catch {
     return false;
   }
-  const u8 = m.u8,
-    step = down ? -bytes : bytes; // the registers wrap as on x86 (BigUint64Array)
   if (op === 'movs') {
-    u8.copyWithin(dl, sl, sl + nb);
-    q[6] += step;
-  } else {
-    let v = q[0] & MASK[w];
-    for (let i = 0; i < w; i++, v >>= 8n) u8[dl + i] = Number(v & 0xffn);
-    // pattern doubling: each copy is from earlier, already written bytes and never overlaps its source
-    for (let have = w; have < nb; have *= 2) u8.copyWithin(dl + have, dl, dl + Math.min(have, nb - have));
-  }
-  q[7] += step;
+    m.u8.copyWithin(dl, sl, sl + nb);
+    q[6] -= bytes; // the registers wrap as on x86 (BigUint64Array)
+  } else bulkFill(m.u8, dl, nb, q[0], w);
+  q[7] -= bytes;
   q[1] = 0n;
   m.icount += Number(n);
   return true;

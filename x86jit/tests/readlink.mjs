@@ -7,9 +7,9 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { makeMachine } from '../core.mjs?v=42';
-import { lin } from '../x86.mjs?v=38';
-import { remoteBackend } from '../remote.mjs?v=37';
+import { makeMachine } from '../core.mjs?v=43';
+import { lin } from '../x86.mjs?v=39';
+import { remoteBackend } from '../remote.mjs?v=38';
 
 const here = path.dirname(new URL(import.meta.url).pathname);
 const dir = mkdtempSync(tmpdir() + '/readlink-'),
