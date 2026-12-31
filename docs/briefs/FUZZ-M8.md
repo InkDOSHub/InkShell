@@ -17,4 +17,4 @@
    no local engine build (quick local `git apply --check` is fine); wait in the background with one sleep-loop.
 5. **Done when.** "Planted bugs" ends `OK 8 FAIL 0` and mutant 8 is caught (the log line `OK mutant 8-jit2-stale-base:
    caught after N programs`); the run id goes in the PR.
-6. **Bumps.** None. Test-only: the worker may merge it when green (MANAGERS.md, Worker), or G merges.
+6. **Bumps.** None. Test-only: the worker may merge it when green (history/MANAGERS.md, Worker), or G merges.

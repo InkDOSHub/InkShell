@@ -2,7 +2,7 @@
 
 Terminal Alpine Linux no navegador (iPhone Safari, iPad Safari/XeOS). Motor = unkernel (kernel Linux em WebAssembly, `vendor/unkernel/`, Alpine aarch64) + programas WebAssembly do catálogo (`inkwasi*.js`, `wasi*.js`).
 Mapa: `docs/ARCHITECTURE.md` e `docs/graph/SUMMARY.md` (ler antes de abrir código; nunca ler inteiro `vendor/`, `*.tar*`, `*.wasm`).
-Estado e fila: `ROADMAP.md`. Como o gerente trabalha: `docs/GERENTE.md`. Regras, filas e logs antigos: `docs/history/`.
+Estado e fila: `docs/STATE.md`, `ROADMAP.md`. Como o gerente trabalha: `AGENTS.md` (antigo: `docs/history/GERENTE.md`). Regras, filas e logs antigos: `docs/history/`.
 
 ## Proteção (sempre)
 - `main` só por PR (squash). Sem force-push; branch já juntado = nome novo.
@@ -19,5 +19,5 @@ Estado e fila: `ROADMAP.md`. Como o gerente trabalha: `docs/GERENTE.md`. Regras,
 - Arquivo servido mudou: subir o `?v=` dele (`app.js`, `unkernel.js`, `uk-*.js`, `overlay.tar`, `inkwasi.js`, `wasi-worker.js`, `sw.js`, `monitor.js`).
 - Teste novo termina com `=== SUMMARY ===` (OK/FAIL + números).
 - Trabalho 24h (dono 25/12): de madrugada segue normal, com os mesmos portões do dia (CI, merge). Só o que é aprovação pessoal do dono espera por ele.
-- Chave: `git show origin/main:ROADMAP.md | grep ^CONTROLE:` — `PARAR` = parar já. Uma sessão gerente por vez, mais um subgerente abaixo dele (`docs/MANAGERS.md`, canal = issue #694).
+- Chave: `git show origin/main:ROADMAP.md | grep ^CONTROLE:` — `PARAR` = parar já. Uma sessão gerente por vez, mais um subgerente abaixo dele (`docs/history/MANAGERS.md`, canal = issue #694).
 - O histórico de merges é o `git log` do main (título do squash diz item + resultado); não há mais Log manual.

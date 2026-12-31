@@ -2,7 +2,7 @@
 
 This adapts Lauren Tan's pstack (public: `cursor/plugins`, folder `pstack`) to InkShell's real setup. There is **one Claude
 Code Pro account and one manager session** (G), so tokens and the 5-hour window are scarce. GitHub runners are not.
-`docs/MANAGERS.md` describes the old multi-account team. Its warnings and its cheating rules still apply; its roles don't,
+`docs/history/MANAGERS.md` describes the old multi-account team. Its warnings and its cheating rules still apply; its roles don't,
 until the owner adds accounts again.
 
 ## What we took, and why it fits
@@ -29,7 +29,7 @@ until the owner adds accounts again.
 
 ## The parallel workforce is CI, not agents
 
-With one session, the work that runs side by side is GitHub runners: up to ~20 jobs at once (`docs/MANAGERS.md`, CI budget).
+With one session, the work that runs side by side is GitHub runners: up to ~20 jobs at once (`AGENTS.md`, CI budget).
 - **Swarm** (different slices at once) = several item workflows dispatched together, each on its own branch.
 - **Arena** (one question, competing answers) = 2-3 prototype branches measured by the same workflow, same-run A/B.
 - **Architect first**: when two slices would touch one file or interface, settle the interface in one PR before the slices start.

@@ -113,7 +113,7 @@ The browser keeps files by their address, such as `app.js?v=495`. If you change 
 4. GitHub runs the tests of the files you changed. If one fails for another reason, say which and why.
 5. A maintainer reviews it and merges it as one commit.
 
-Much of InkShell is written by AI agents under the owner's rules. Those rules and the work queue are in `CLAUDE.md`, `ROADMAP.md` and `docs/GERENTE.md`, partly in Portuguese; you do not need them to contribute.
+Much of InkShell is written by AI agents under the owner's rules. Those rules and the work queue are in `CLAUDE.md`, `AGENTS.md` and `ROADMAP.md`, partly in Portuguese; you do not need them to contribute.
 
 ## License
 
