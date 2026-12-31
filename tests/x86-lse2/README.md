@@ -9,7 +9,7 @@ Scripts (copied from the agent scratchpad; `r3.sh`, `ab.sh`, `gate.sh` hold scra
   `PHASE=b`: A/B bench (BusyBox sh loop, GNU gzip -6 x3, python3, 7zz a -mx=3), ms from /proc/uptime.
 - Files served at http://mirror.test/files/ (not committed, binaries): `ua.b64`/`st.b64` (base64 of ua.c/st.c),
   `fexl.tgz` (hello32.exe, hello64.exe from tests/x86-wine-fex/hello.c, mingw), `ec.tgz` (FEX PPA 2612
-  libwow64fex.dll + libarm64ecfex.dll), `trim.txt` (436 Wine files removed to fit the 2 GB root). Built as in PR #1081.
+  libwow64fex.dll + libarm64ecfex.dll), `trim.txt` (here: 436 Wine files removed to fit the 2 GB root). Built as in PR #1081.
 - Example: `TREE=<checkout> PH=x ./r3.sh W wk-x.log`; `CPUS=2 ... PH=x`; `REPS=1 ./ab.sh 6 ab.txt` (A = main, B = head).
 
 Results (`results/`, WebKit, ?data=0&mem=4096):
