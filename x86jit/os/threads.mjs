@@ -4,10 +4,10 @@
 // MIT, clean room: written from the Linux man pages clone(2), futex(2), set_tid_address(2) and pthreads(7).
 
 import { XMM } from '../cpu/consts.mjs?v=3';
-import { X87, X87_SIZE } from '../cpu/x87.mjs?v=26';
+import { X87, X87_SIZE } from '../cpu/x87.mjs?v=28';
 import { lin } from '../cpu/machine.mjs?v=5';
-import { MXCSR } from '../cpu/fpstate.mjs?v=27';
-import { gather } from './signals.mjs?v=13';
+import { MXCSR, Q_DF } from '../cpu/fpstate.mjs?v=29';
+import { gather } from './signals.mjs?v=15';
 
 const ENOSYS = -38,
   EAGAIN = -11,
@@ -42,12 +42,14 @@ const save = (m, t) => {
   t.q.set(m.q.subarray(0, STATE));
   t.xmm.set(m.u8.subarray(XMM, XMM + 256));
   t.mx = m.dv.getUint32(MXCSR, true);
+  t.df = m.q[Q_DF]; // X86-STD-DF: the direction flag is per thread, like the rest of rflags
   t.x87.set(m.u8.subarray(X87, X87 + X87_SIZE));
 };
 const load = (m, t) => {
   m.q.set(t.q);
   m.u8.set(t.xmm, XMM);
   m.dv.setUint32(MXCSR, t.mx, true);
+  m.q[Q_DF] = t.df;
   m.u8.set(t.x87, X87);
   if ((t.sigq && t.sigq.length) || (m.sigq && m.sigq.length) || t.intrNr >= 0) m.sigF[1] = 1; // X86-BRIDGE-SIG: look at its signals
 };
@@ -56,6 +58,7 @@ const newThread = (tid) => ({
   q: new BigUint64Array(STATE),
   xmm: new Uint8Array(256),
   mx: 0,
+  df: 0n,
   x87: new Uint8Array(X87_SIZE),
   wait: null,
   ctid: 0n,
@@ -233,6 +236,7 @@ function cloneThread(m, A) {
   t.q.set(T.cur.q);
   t.xmm.set(T.cur.xmm);
   t.mx = T.cur.mx; // clone(2): the new thread starts with the caller's MXCSR
+  t.df = T.cur.df;
   t.x87.set(T.cur.x87);
   t.sigmask = T.cur.sigmask; // clone(2): the new thread starts with the caller's signal mask
   t.q[0] = 0n;

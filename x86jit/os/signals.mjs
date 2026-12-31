@@ -9,7 +9,8 @@
 // handler when the handler has SA_RESTART (and the call can restart), or when no handler ran at all (the signal was blocked).
 // MIT, clean room: from the Linux man pages (signal(7), sigaction(2), sigreturn(2), sigprocmask(2), sigsuspend(2),
 // rt_sigtimedwait(2), tgkill(2)) and the x86-64 SysV ABI (ucontext layout from the public kernel uapi headers' field list).
-import { mget, mset } from '../cpu/interp.mjs?v=29';
+import { dfBit, mget, mset } from '../cpu/interp.mjs?v=31';
+import { Q_DF } from '../cpu/fpstate.mjs?v=29';
 import { lin } from '../cpu/machine.mjs?v=5';
 import { rflags, setExpl } from '../cpu/flags.mjs?v=3';
 
@@ -234,9 +235,11 @@ export function deliver(m, sig, info, intr = -1) {
   else mset(m, si, 4, BigInt(sig));
   if (ss) [0, 8, 16].forEach((o, i) => mset(m, uc + 16n + BigInt(o), 8, ss[i]));
   GREG.forEach((r, i) => mset(m, uc + BigInt(UC_GREGS + 8 * i), 8, cv[r]));
-  mset(m, uc + BigInt(UC_GREGS + 8 * 17), 8, BigInt(rflags(m) | 0x202));
+  const efl = rflags(m) | 0x202 | dfBit(m);
+  mset(m, uc + BigInt(UC_GREGS + 8 * 17), 8, BigInt(efl));
   mset(m, uc + BigInt(UC_MASK), 8, mask);
-  (t.sigSaved ||= []).push({ cpu, uc, efl: rflags(m) | 0x202 });
+  (t.sigSaved ||= []).push({ cpu, uc, efl });
+  q[Q_DF] = 0n; // X86-STD-DF: Linux enters a handler with DF clear (the x86-64 ABI's state at a call)
   if (t.sigSaved.length > 64) t.sigSaved.shift(); // handlers left by siglongjmp never come back
   sp = (sp & ~15n) - 8n; // a function's entry: rsp + 8 is 16-aligned
   mset(m, sp, 8, a[2]); // returns to sa_restorer, which calls rt_sigreturn
@@ -257,8 +260,10 @@ export function sigreturn(m) {
   GREG.forEach((r, i) => {
     q[r] = mget(m, f.uc + BigInt(UC_GREGS + 8 * i), 8);
   });
-  const efl = Number(mget(m, f.uc + BigInt(UC_GREGS + 8 * 17), 8) & 0x8d5n);
+  const fl = mget(m, f.uc + BigInt(UC_GREGS + 8 * 17), 8),
+    efl = Number(fl & 0x8d5n);
   if (efl !== (f.efl & 0x8d5)) setExpl(m, efl);
+  q[Q_DF] = (fl >> 10n) & 1n; // X86-STD-DF: DF as the ucontext holds it
   t.sigmask = mget(m, f.uc + BigInt(UC_MASK), 8) & ~UNBLOCKABLE;
   changed(m);
   return 'ok';

@@ -17,13 +17,13 @@ import {
   MASK,
   XMM,
 } from './consts.mjs?v=3';
-import { decode } from './decode.mjs?v=12';
+import { decode } from './decode.mjs?v=13';
 import { cond, rflags, setExpl, setFlags, szp } from './flags.mjs?v=3';
 import { lin } from './machine.mjs?v=5';
-import { sse } from './sse.mjs?v=29';
-import { fpstate } from './fpstate.mjs?v=27';
-import { x87 } from './x87.mjs?v=26';
-import { doSyscall } from '../os/syscalls.mjs?v=29';
+import { sse } from './sse.mjs?v=31';
+import { fpstate, Q_DF } from './fpstate.mjs?v=29';
+import { x87 } from './x87.mjs?v=28';
+import { doSyscall } from '../os/syscalls.mjs?v=31';
 
 // ---------------------------------------------------------------- interpreter
 // X86-RUNLOOP: keyed by Number(rip): guest code addresses are below 2^53 (exact), and a BigInt key cost ~0.25 us per
@@ -475,13 +475,11 @@ function step4(m, I) {
       q[5] = pop(m);
       return;
     case 'pushf':
-      push(m, BigInt(rflags(m) | 0x202));
-      return;
     case 'popf':
-      setExpl(m, Number(pop(m) & 0x8d5n));
-      return;
-    case 'nop':
     case 'cld':
+    case 'std':
+      return flagOp(m, I.op);
+    case 'nop':
       return;
     case 'x87':
       return x87(m, I);
@@ -524,6 +522,7 @@ function step4(m, I) {
         throw new Error(`iretq to cs 0x${cs.toString(16)} at 0x${I.rip.toString(16)}: only 64-bit code`);
       q[4] = sp;
       setExpl(m, Number(fl & 0x8d5n));
+      q[Q_DF] = (fl >> 10n) & 1n;
       q[16] = rip;
       return 'ok';
     }
@@ -639,14 +638,36 @@ function shift(m, I) {
   iWrite(m, I.d, w, r);
 }
 
+// pushf/popf, and cld/std (X86-STD-DF): popf takes the five status flags and DF; pushf shows them with IF and bit 1
+function flagOp(m, op) {
+  const q = m.q;
+  if (op === 'pushf') push(m, BigInt(rflags(m) | 0x202 | dfBit(m)));
+  else if (op === 'popf') {
+    const f = pop(m);
+    setExpl(m, Number(f & 0x8d5n));
+    q[Q_DF] = (f >> 10n) & 1n;
+  } else q[Q_DF] = op === 'std' ? 1n : 0n;
+}
+
+// X86-STD-DF: the direction flag as rflags shows it (bit 10), for pushf, syscall's r11 and a signal's ucontext
+export const dfBit = (m) => (m.q[Q_DF] ? 0x400 : 0);
+
 function stringOp(m, I) {
   const q = m.q,
     w = I.w,
-    W = BigInt(w),
+    down = q[Q_DF] !== 0n,
+    W = down ? -BigInt(w) : BigInt(w), // X86-STD-DF: DF = 1 steps rsi/rdi down (the registers wrap as on x86)
     rep = I.rep;
   if (rep && q[1] === 0n) return;
   // short ones (under 16 elements) stay on the loop: the range checks would cost more than they save
-  if (rep && REP_BULK && q[1] >= 16n && (I.op === 'stos' || I.op === 'movs') && repBulk(m, I.op, w, W)) return;
+  if (
+    rep &&
+    REP_BULK &&
+    q[1] >= 16n &&
+    (I.op === 'stos' || I.op === 'movs') &&
+    (down ? repBulkDown(m, I.op, w) : repBulk(m, I.op, w, W))
+  )
+    return;
   for (;;) {
     switch (I.op) {
       case 'movs':
@@ -692,9 +713,10 @@ function stringOp(m, I) {
 // X86-WEBKIT-MEM: rep stos / rep movs (musl's memset and memcpy) done in one typed-array call instead of one BigInt
 // step per element. The element loop above made ~5 BigInts per element: a 20 MB memset left ~300 MB of garbage that
 // JavaScriptCore kept as the Worker's resident memory (container WebKit, x86jit/tests/worker-mem.mjs). Same results
-// as the loop (forward only: std is not decoded; rcx/rsi/rdi/icount as after the last element). Falls back to the loop
-// (returns false) when a range leaves the window (the loop faults at the same element) or when movs overlaps forward
-// (dst inside (src, src + n): the loop repeats a pattern there, copyWithin would not), and while the
+// as the loop (rcx/rsi/rdi/icount as after the last element; X86-STD-DF: with DF = 1, repBulkDown: the range ends at rdi/rsi and goes
+// down). Falls back to the loop (returns false) when a range leaves the window (the loop faults at the same element) or
+// when movs overlaps in the direction it walks (forward: dst inside (src, src + n); down: src inside (dst, dst + n):
+// the loop repeats a pattern there, copyWithin would not), and while the
 // machine has shared maps (Wine mode, os/shm.mjs: their bytes live in the page's pool).
 let REP_BULK = !globalThis.process?.env?.NOREPBULK;
 /** tests (tests/rep-bulk.mjs): false = the element loop only, as before X86-WEBKIT-MEM */
@@ -732,6 +754,47 @@ function repBulk(m, op, w, W) {
     for (let have = w; have < nb; have *= 2) u8.copyWithin(dl + have, dl, dl + Math.min(have, nb - have));
   }
   q[7] += bytes;
+  q[1] = 0n;
+  m.icount += Number(n);
+  return true;
+}
+
+// rep stos's bytes with DF = 1: as repBulk's (one element, then pattern doubling)
+function bulkFill(u8, dl, nb, rax, w) {
+  let v = rax & MASK[w];
+  for (let i = 0; i < w; i++, v >>= 8n) u8[dl + i] = Number(v & 0xffn);
+  for (let have = w; have < nb; have *= 2) u8.copyWithin(dl + have, dl, dl + Math.min(have, nb - have));
+}
+
+// X86-STD-DF: repBulk with DF = 1 (kept apart so that the DF = 0 path above does the same work as before): the range
+// ends at rdi (rsi), its lowest element n - 1 elements below; movs falls back when src is inside (dst, dst + n)
+function repBulkDown(m, op, w) {
+  if (m.shm && m.shm.maps.length) return false;
+  const q = m.q,
+    n = q[1],
+    W = BigInt(w),
+    bytes = n * W;
+  if (bytes > 1n << 32n) return false;
+  const nb = Number(bytes),
+    d0 = q[7] - bytes + W,
+    s0 = q[6] - bytes + W;
+  let dl, sl;
+  try {
+    dl = lin(d0);
+    if (lin(d0 + bytes - 1n) !== dl + nb - 1) return false;
+    if (op === 'movs') {
+      sl = lin(s0);
+      if (lin(s0 + bytes - 1n) !== sl + nb - 1) return false;
+      if (sl > dl && sl < dl + nb) return false;
+    }
+  } catch {
+    return false;
+  }
+  if (op === 'movs') {
+    m.u8.copyWithin(dl, sl, sl + nb);
+    q[6] -= bytes; // the registers wrap as on x86 (BigUint64Array)
+  } else bulkFill(m.u8, dl, nb, q[0], w);
+  q[7] -= bytes;
   q[1] = 0n;
   m.icount += Number(n);
   return true;
