@@ -8,6 +8,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { guestPut } from './guest-put.mjs';
 const pw = createRequire(import.meta.url)(process.env.PW || 'playwright');
 const engine = process.env.BROWSER === 'webkit' ? pw.webkit : pw.chromium;
 const root = process.cwd(),
@@ -141,22 +142,9 @@ const sh = async (cmd, ms = 300000) => {
   }
   return null;
 };
-const bytes = fs.readFileSync(PROG);
-await p.evaluate(
-  ([b64]) => {
-    // biome-ignore lint/correctness/noUndeclaredVariables: w is the page's unkernel worker
-    w.postMessage({
-      type: 'put',
-      name: '/tmp/prog-x86',
-      file: new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], 'x'),
-    });
-  },
-  [bytes.toString('base64')],
-);
-await sh(
-  `while [ "$(wc -c < /tmp/prog-x86 2>/dev/null)" != ${bytes.length} ]; do sleep 1; done; chmod +x /tmp/prog-x86`,
-  60000,
-);
+// X86-SYSROOT-COPY: in pieces (guest-put.mjs); PUT_WAY=b64 for the old one-string copy
+await guestPut(p, '/tmp/prog-x86', PROG, { way: process.env.PUT_WAY || 'chunk', guest: sh, ms: 60000 });
+await sh('chmod +x /tmp/prog-x86', 60000);
 await sleep(SETTLE);
 const t0 = tree();
 console.log(`before: ${fmt(t0)}`);

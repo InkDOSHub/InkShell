@@ -7,7 +7,7 @@
 // over the same SharedArrayBuffer channel as inkwasi-worker.js (x86jit/remote.mjs), so its files and terminal are
 // the guest Linux's. Messages: 'up', 'call' (a call waits), { type: 'done', code }. X86-M5: fork posts { type: 'fork', s, pid }
 // (the used memory and CPU state, x86jit forkSnapshot); the page starts the child in another of these Workers ({ fork: s }).
-import { makeMachine, loadElf, elfInterp, run, restoreFork, resetCaches, wineLayout } from './x86jit/core.mjs?v=43';
+import { makeMachine, loadElf, elfInterp, run, restoreFork, resetCaches, wineLayout } from './x86jit/core.mjs?v=44';
 import { remoteBackend } from './x86jit/remote.mjs?v=38';
 
 const node =
@@ -169,7 +169,7 @@ function channel(m) {
 }
 
 onMsg(async (m) => {
-  // X86-WARMUP: X86_HOT=n in the program's environment sets x86jit's compile threshold (core.mjs HOT); its forks keep it
+  // X86-WARMUP: X86_HOT=n in the program's environment sets x86jit's compile threshold (core.mjs HOT, WARMUP); its forks keep it
   let hot = m.fork?.hot;
   // X86-BRIDGE-SHM: os/shm.mjs only once the page has a pool (a Wine-mode program ran): other programs never load it
   if (m.shm && !shm) shm = await import('./x86jit/os/shm.mjs?v=3');
@@ -206,7 +206,7 @@ onMsg(async (m) => {
   if (m.fork) return runFork(m, sys, say, host, sigF);
   try {
     const { path, args, envs } = info(m.info);
-    hot = +(envs.findLast((e) => e.startsWith('X86_HOT=')) || '').slice(8) || undefined;
+    hot = (envs.findLast((e) => e.startsWith('X86_HOT=')) || '').slice(8) || undefined; // n, 'LxN' or 'LgG' (X86-WARMUP2)
     // X86-WINE-PAGE step 4: X86_MEM=wine in the program's environment picks x86jit's Wine memory layout (cpu/mem2.mjs:
     // two areas in one 4 GB memory, reserve is not commit). Off by default: without it, nothing below changes.
     // X86_WINE_H=MB (16 .. 2047, default 2047) sizes area H: the memory is 2 GB + H, which the browser counts against its budget.
