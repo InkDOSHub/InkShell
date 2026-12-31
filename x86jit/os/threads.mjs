@@ -4,10 +4,10 @@
 // MIT, clean room: written from the Linux man pages clone(2), futex(2), set_tid_address(2) and pthreads(7).
 
 import { XMM } from '../cpu/consts.mjs?v=3';
-import { X87, X87_SIZE } from '../cpu/x87.mjs?v=17';
+import { X87, X87_SIZE } from '../cpu/x87.mjs?v=26';
 import { lin } from '../cpu/machine.mjs?v=5';
-import { MXCSR } from '../cpu/fpstate.mjs?v=18';
-import { gather } from './signals.mjs?v=11';
+import { MXCSR } from '../cpu/fpstate.mjs?v=27';
+import { gather } from './signals.mjs?v=13';
 
 const ENOSYS = -38,
   EAGAIN = -11,
