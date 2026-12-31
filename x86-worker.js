@@ -96,7 +96,7 @@ function runFork(m, sys, say, host, sigF) {
     mach.remote = remote;
     mach.mmapFile = remote.mmapFile;
     try {
-      fp.jitMs = run(mach, { mode: 'jit', tlb: false }).jitMs;
+      fp.jitMs = run(mach, { mode: 'jit', tlb: false, hot: m.fork.hot }).jitMs;
     } finally {
       if (mach.shm) mach.shm.ops.exit(mach);
     }
@@ -169,6 +169,8 @@ function channel(m) {
 }
 
 onMsg(async (m) => {
+  // X86-WARMUP: X86_HOT=n in the program's environment sets x86jit's compile threshold (core.mjs HOT); its forks keep it
+  let hot = m.fork?.hot;
   // X86-BRIDGE-SHM: os/shm.mjs only once the page has a pool (a Wine-mode program ran): other programs never load it
   if (m.shm && !shm) shm = await import('./x86jit/os/shm.mjs?v=3');
   const { sys, done, sigF } = channel(m);
@@ -194,6 +196,7 @@ onMsg(async (m) => {
         fork: (s, pid) => {
           Atomics.add(live, 0, 1);
           s.sent = epoch();
+          s.hot = hot;
           post({ type: 'fork', s, pid }, [s.cpu.buffer, ...s.parts.map((p) => p.bytes.buffer)]);
           return 0;
         },
@@ -203,6 +206,7 @@ onMsg(async (m) => {
   if (m.fork) return runFork(m, sys, say, host, sigF);
   try {
     const { path, args, envs } = info(m.info);
+    hot = +(envs.findLast((e) => e.startsWith('X86_HOT=')) || '').slice(8) || undefined;
     // X86-WINE-PAGE step 4: X86_MEM=wine in the program's environment picks x86jit's Wine memory layout (cpu/mem2.mjs:
     // two areas in one 4 GB memory, reserve is not commit). Off by default: without it, nothing below changes.
     // X86_WINE_H=MB (16 .. 2047, default 2047) sizes area H: the memory is 2 GB + H, which the browser counts against its budget.
@@ -262,7 +266,7 @@ onMsg(async (m) => {
     // X86-WEBKIT-MEM: X86_GC_NUDGE=ms in the program's environment sets the GC nudge period (off by default; 50 measured; x86jit/core.mjs)
     const nudge = envs.find((e) => e.startsWith('X86_GC_NUDGE='));
     try {
-      run(mach, { mode: 'jit', tlb: false, ...(nudge ? { nudgeMs: +nudge.slice(13) || 0 } : {}) });
+      run(mach, { mode: 'jit', tlb: false, hot, ...(nudge ? { nudgeMs: +nudge.slice(13) || 0 } : {}) });
     } finally {
       if (mach.shm) mach.shm.ops.exit(mach);
     }
