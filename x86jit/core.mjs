@@ -69,18 +69,39 @@ function nudger(ms, mb) {
     }
   };
 }
-// X86-WARMUP: entries before a block is compiled (run's `hot`). Switch: HOT in run-node's environment, X86_HOT in the
-// guest environment of an x86 program on the page (x86-worker.js). Measured 28/12 (docs/briefs/X86-SWEEP.md "Warm-up"):
-// 10 makes python3 start-up ~9% and json/re/hashlib ~16% faster [Node] but the 7zzs rating ~3% lower in both CI
-// browsers (3 paired runs each); 20 and 30 move the rating -2..+2% by browser. So 50 stays the default.
+// X86-WARMUP: entries before a block is compiled. Switch: HOT in run-node's environment, X86_HOT in the guest environment
+// of an x86 program on the page (x86-worker.js). Measured 28/12 (docs/briefs/X86-SWEEP.md "Warm-up"): a plain 10 makes
+// python3 start-up ~9% and json/re/hashlib ~16% faster [Node] but the 7zzs rating ~3% lower in both CI browsers.
 export const HOT = 50;
+// X86-WARMUP2: run's `hot` may also be 'LxN' (threshold L for the first N compiles, then HOT) or 'LgG': threshold L for
+// a block whose L entries were spread over more than G*L interpreted blocks (start-up code run now and then), HOT for
+// one that got there in a quick run (a loop: waiting lets its side paths warm up, so it is compiled once in a fuller
+// region instead of a small one and again in a merge). Default 10g256, measured 28/12 (X86-SWEEP.md "Warm-up 2"):
+// Ubuntu python3 -11..-13% and steamcmd -4..-6% [CI-Node], 7zzs rating within +-1% of HOT 50 in 3 paired runs in
+// [CI-Chromium] and [CI-WebKit]. Off: HOT=50 / X86_HOT=50 (a plain number is that threshold for every block).
+export const WARMUP = '10g256';
+const warmup = (hot) => {
+  const g = String(hot).split('g').map(Number);
+  if (g.length === 2 && g[0] > 0 && g[1] > 0) return { low: g[0], upto: 0, gap: g[1], hot: HOT, ib: 0 };
+  const [l, n] = String(hot).split('x').map(Number);
+  return n > 0 && l > 0 ? { low: l, upto: n, hot: HOT, ib: 0 } : { low: +hot || HOT, upto: 0, hot: +hot || HOT, ib: 0 };
+};
+// whether a block (counts entry e) is to be compiled now; hw.ib = blocks interpreted so far, counted here (e.t: hw.ib when
+// e was first seen). X86-JIT-SEG: e keeps jitable (j) and the BigInt rip (r), worked out once: picking candidates looked
+// up and decoded every counted block at each compile (python3: ~1 s of 6 [Node]); seq = first-seen order
+const due = (hw, e, compiles) => {
+  const ib = ++hw.ib;
+  return hw.gap
+    ? e.n === hw.hot || (e.n === hw.low && ib - e.t > hw.gap * hw.low)
+    : e.n === (compiles < hw.upto ? hw.low : hw.hot);
+};
 export function run(
   m,
   {
     mode = 'jit',
     tlb = false,
     tlbCache = 'auto',
-    hot = HOT,
+    hot = WARMUP,
     maxBlocks = 128,
     jitOps = 'all',
     count = false,
@@ -103,6 +124,7 @@ export function run(
     stats = m.runStats, // optional counters: region entries, region changes, interpreted blocks, chained hops
     edges = new Map();
   let seq = 0,
+    hw = warmup(hot),
     compiles = 0,
     jitMs = 0,
     reason0 = null,
@@ -187,12 +209,11 @@ export function run(
       continue;
     }
     if (mode === 'jit') {
-      // X86-JIT-SEG: counts holds { n, j, r, seq } (j = jitable, worked out once; r = the BigInt rip; seq = first-seen
-      // order): picking candidates looked up and decoded every counted block at each compile (python3: ~1 s of 6 [Node])
+      // X86-JIT-SEG: counts holds { n, j, r, seq, t } (j = jitable once, r = BigInt rip, seq = order, t: see due)
       let e = counts.get(key);
-      if (!e) counts.set(key, (e = { n: 0, j: undefined, r: rip, seq: seq++ }));
+      if (!e) counts.set(key, (e = { n: 0, j: undefined, r: rip, seq: seq++, t: hw.ib }));
       if (++e.n === 2) warm.set(key, e);
-      if (e.n === hot && (e.j ??= jitable(getIns(m, rip)))) {
+      if (due(hw, e, compiles) && (e.j ??= jitable(getIns(m, rip)))) {
         const cand = pick(m, warm, rip, maxBlocks - 1);
         compile([rip, ...cand]);
         prev = null;
