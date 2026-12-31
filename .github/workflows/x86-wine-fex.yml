@@ -40,6 +40,13 @@ jobs:
           - { cell: ubu-ho,   wine: ho,  emu: ho,  need: ho,  box: '' }            # (c) glibc: Hangover Wine + its FEX
           - { cell: ubu-hoppa, wine: ho, emu: ppa, need: 'ho ppa', box: '' }       #     glibc: Hangover Wine + PPA FEX
           - { cell: ubu-apt,  wine: apt, emu: ppa, need: ppa, box: 'ubuntu:25.10' } #    Ubuntu distro wine + PPA FEX
+          # same Alpine cells, the .exe under proot / proot + qemu-aarch64 (as in the study), to find what the page shares
+          - { cell: alp-apk-proot, wine: apk, emu: apk, need: '',  box: alpine:edge, wrap: proot }
+          - { cell: alp-apk-qmax,  wine: apk, emu: apk, need: '',  box: alpine:edge, wrap: qemu, qcpu: max }
+          - { cell: alp-apk-qn1,   wine: apk, emu: apk, need: '',  box: alpine:edge, wrap: qemu, qcpu: neoverse-n1 }
+          - { cell: alp-apk-qa53,  wine: apk, emu: apk, need: '',  box: alpine:edge, wrap: qemu, qcpu: cortex-a53 }
+          - { cell: alp-ppa-qmax,  wine: apk, emu: ppa, need: ppa, box: alpine:edge, wrap: qemu, qcpu: max }
+          - { cell: alp-ppa-qa53,  wine: apk, emu: ppa, need: ppa, box: alpine:edge, wrap: qemu, qcpu: cortex-a53 }
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
@@ -53,7 +60,7 @@ jobs:
         run: |
           mkdir -p out dl
           if [ -n "${{ matrix.box }}" ]; then
-            docker run --rm -e CELL=${{ matrix.cell }} -e WINE_SRC=${{ matrix.wine }} -e FEX_SRC=${{ matrix.emu }} \
+            docker run --rm --cap-add SYS_PTRACE --security-opt seccomp=unconfined -e WRAP=${{ matrix.wrap }} -e QCPU=${{ matrix.qcpu }} -e CELL=${{ matrix.cell }} -e WINE_SRC=${{ matrix.wine }} -e FEX_SRC=${{ matrix.emu }} \
               -v "$PWD:/w" ${{ matrix.box }} sh /w/tests/x86-wine-fex/cell.sh 2>&1 | tee cell.log
           else
             CELL=${{ matrix.cell }} WINE_SRC=${{ matrix.wine }} FEX_SRC=${{ matrix.emu }} DL=$PWD/dl EXE=$PWD/exe OUT=$PWD/out/${{ matrix.cell }} \
