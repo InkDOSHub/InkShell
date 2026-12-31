@@ -245,7 +245,7 @@ index 674219b..03cc971 100644
  /// nothing for one CPU.
  pub inline fn barrier(s: St) void {
 diff --git a/src/a64/excl.zig b/src/a64/excl.zig
-index a717da2..ab1254b 100644
+index a717da2..545a7b2 100644
 --- a/src/a64/excl.zig
 +++ b/src/a64/excl.zig
 @@ -13,6 +13,8 @@
@@ -334,7 +334,7 @@ index a717da2..ab1254b 100644
      return switch (size) {
          0 => try casT(s, u8, va, @truncate(old), @truncate(new)),
          1 => try casT(s, u16, va, @truncate(old), @truncate(new)),
-@@ -241,6 +255,75 @@ inline fn casT(s: c.St, comptime T: type, va: u64, old: T, new: T) c.Error!bool
+@@ -241,6 +255,79 @@ inline fn casT(s: c.St, comptime T: type, va: u64, old: T, new: T) c.Error!bool
      return @cmpxchgStrong(T, host(T, try s.m.rmwPtr(T, va)), old, new, .seq_cst, .seq_cst) == null;
  }
  
@@ -372,8 +372,9 @@ index a717da2..ab1254b 100644
 +/// The host side of `granuleShared`, on the granule's two words (also run
 +/// natively on host threads by the tests).
 +pub fn granuleAtomic(p: *[2]u64, off: u4, size: u2, kind: GranuleKind, a: u64, b: u64, op: lse.Op) u64 {
-+    const sh: u7 = @as(u7, off) * 8;
-+    const m: u128 = sizeMask(size);
++    // bytes, not u128 shifts: those call compiler-rt (__lshrti3), which the
++    // kernel's wasm module does not link
++    const n = @as(usize, 1) << size;
 +    pairLock();
 +    defer pairUnlock();
 +    while (true) {
@@ -382,8 +383,11 @@ index a717da2..ab1254b 100644
 +        // the low word again: a racing aligned writer between the two
 +        // loads makes a torn value, so read once more
 +        if (@atomicLoad(u64, &p[0], .seq_cst) != w0) continue;
-+        const all = @as(u128, w0) | (@as(u128, w1) << 64);
-+        const old: u64 = @truncate((all >> sh) & m);
++        var g: [16]u8 = undefined;
++        std.mem.writeInt(u64, g[0..8], w0, .little);
++        std.mem.writeInt(u64, g[8..16], w1, .little);
++        var old: u64 = 0;
++        for (0..n) |k| old |= @as(u64, g[off + k]) << @intCast(8 * k);
 +        const new: u64 = switch (kind) {
 +            .load => return old,
 +            .store => a,
@@ -395,9 +399,9 @@ index a717da2..ab1254b 100644
 +                3 => lse.apply(u64, op, old, a),
 +            },
 +        };
-+        const nall = (all & ~(m << sh)) | ((@as(u128, new) & m) << sh);
-+        const n0: u64 = @truncate(nall);
-+        const n1: u64 = @truncate(nall >> 64);
++        for (0..n) |k| g[off + k] = @truncate(new >> @intCast(8 * k));
++        const n0 = std.mem.readInt(u64, g[0..8], .little);
++        const n1 = std.mem.readInt(u64, g[8..16], .little);
 +        if (@cmpxchgStrong(u64, &p[0], w0, n0, .seq_cst, .seq_cst) != null) continue;
 +        if (@cmpxchgStrong(u64, &p[1], w1, n1, .seq_cst, .seq_cst) != null) {
 +            _ = @cmpxchgStrong(u64, &p[0], n0, w0, .seq_cst, .seq_cst);
